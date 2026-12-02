@@ -181,18 +181,288 @@ export function program(over: Partial<Program> & { id: string }): Program {
   };
 }
 
-/** プロトタイプと同じ id の制度（規則は id で決まる） */
+/**
+ * 実際のデータ（yukue/data/programs/curated.json）と同じ id・同じ条件（rules）をもつ制度の抜粋。
+ * 設定との照合（lib/match.ts）は、この条件で決まる
+ */
 export const programs: Program[] = [
-  program({ id: 'jidou', name: '児童手当', aud: ['family'], apply: { where: '市区町村', whereNote: '', url: 'https://myna.go.jp/', needs: [{ id: 'id', name: '本人確認書類', note: '' }], draft: null } }),
-  program({ id: 'shugaku', name: '高等学校等就学支援金', aud: ['family'], theme: 'edu' }),
-  program({ id: 'kunren', name: '教育訓練給付金', aud: ['person'] }),
-  program({ id: 'kougaku', name: '高額療養費制度', aud: ['person', 'family'] }),
-  program({ id: 'jizoku-p', name: '小規模事業者持続化補助金（創業型）第4回', kind: '補助金', aud: ['biz'], theme: 'industry' }),
-  program({ id: 'gx-p', name: 'GX地域共創補助金2026（2次公募）', kind: '補助金', aud: ['biz'], theme: 'industry' }),
-  program({ id: 'gyomu', name: '業務改善助成金', kind: '助成金', aud: ['biz', 'npo'], theme: 'industry' }),
-  program({ id: 'career', name: 'キャリアアップ助成金（正社員化コース）', kind: '助成金', aud: ['biz', 'npo'] }),
-  program({ id: 'kyumin', name: '休眠預金等活用事業', kind: '助成', aud: ['npo'], theme: 'other' }),
-  program({ id: 'juten', name: '重点支援地方交付金', kind: '交付金', aud: ['local'], theme: 'local' })
+  program({
+    id: 'jidou',
+    name: '児童手当',
+    aud: ['family'],
+    apply: {
+      where: '市区町村',
+      whereNote: '',
+      url: 'https://myna.go.jp/',
+      needs: [{ id: 'id', name: '本人確認書類', note: '' }],
+      draft: null
+    },
+    rules: [
+      {
+        field: 'kids',
+        anyOf: ['pre', 'school', 'high'],
+        yes: '高校生年代までの子どもがいる',
+        no: '高校生年代までの子どもを育てている人が対象',
+        ask: '子どもの年齢'
+      }
+    ],
+    confirm: ['すでに児童手当を受け取っているか（受け取っていなければ、市区町村への申請が必要です）']
+  }),
+  program({
+    id: 'shugaku',
+    name: '高等学校等就学支援金',
+    aud: ['family'],
+    theme: 'edu',
+    rules: [
+      {
+        field: 'kids',
+        anyOf: ['pre', 'school', 'high'],
+        yes: '高校生年代までの子どもがいる',
+        no: '高校などに通う生徒のいる世帯が対象',
+        ask: '子どもの年齢'
+      },
+      {
+        field: 'kids',
+        anyOf: ['high'],
+        yes: '高校生年代の子どもがいる',
+        no: '子どもが高校などに入るときに対象になる',
+        ask: '子どもの年齢',
+        otherwise: 'later'
+      }
+    ],
+    confirm: ['通う学校が対象の学校の種類にあたるか']
+  }),
+  program({
+    id: 'kunren',
+    name: '教育訓練給付金',
+    aud: ['person'],
+    rules: [
+      {
+        field: 'koyo',
+        anyOf: ['yes', 'unk'],
+        yes: '雇用保険に入っている（入っていた）',
+        no: '雇用保険に一定の期間入っていることが条件',
+        ask: '雇用保険に入っているか'
+      },
+      {
+        field: 'koyo',
+        anyOf: ['yes'],
+        yes: '雇用保険に入っている（入っていた）',
+        no: '雇用保険に入っているか（入っていたか）を確かめてください',
+        ask: '雇用保険に入っているか',
+        otherwise: 'maybe'
+      }
+    ],
+    confirm: [
+      '雇用保険に入っていた期間が足りているか（3年以上。初めての人は1年以上、専門実践を初めて受ける人は2年以上）',
+      '受けたい講座が厚生労働大臣の指定講座か'
+    ]
+  }),
+  program({
+    id: 'kougaku',
+    name: '高額療養費制度',
+    aud: ['person', 'family'],
+    whenNote: '1か月の医療費の自己負担が上限額を超えたときに使えます。上限額は年齢と所得で決まります。',
+    rules: [],
+    confirm: ['加入している医療保険（保険者）がどこか']
+  }),
+  program({
+    id: 'jizoku-p',
+    name: '小規模事業者持続化補助金（創業型）第4回',
+    kind: '補助金',
+    aud: ['biz', 'npo'],
+    theme: 'industry',
+    rules: [
+      {
+        field: 'bform',
+        anyOf: ['sole', 'sme'],
+        yes: '小規模な事業者',
+        no: '小規模事業者が対象（大企業は対象外）',
+        ask: '事業の形'
+      },
+      {
+        field: 'staff',
+        max: 20,
+        yes: '従業員が20人以下',
+        no: '常時使用する従業員が20人以下（商業・サービス業は5人以下）の事業者が対象',
+        ask: '従業員の数'
+      },
+      {
+        field: 'staff',
+        max: 5,
+        yes: '従業員が5人以下',
+        no: '商業・サービス業（宿泊業・娯楽業を除く）は、常時使用する従業員が5人以下であることが条件です（製造業その他と、要件を満たすNPO法人は20人以下）',
+        ask: '従業員の数',
+        otherwise: 'maybe'
+      },
+      {
+        field: 'years',
+        max: 1,
+        yes: '創業から1年以内',
+        no: '開業日が公募締切から過去1年以内の事業者が対象',
+        ask: '創業からの年数'
+      },
+      {
+        field: 'oform',
+        anyOf: ['npo'],
+        yes: 'NPO法人',
+        no: '団体のうち対象になりうるのはNPO法人だけです（一般社団法人・財団法人、任意団体などは対象外）',
+        ask: '団体の形'
+      },
+      {
+        field: 'oform',
+        anyOf: [],
+        yes: 'NPO法人は、法人税法上の収益事業をしていて、認定NPO法人でない場合に限り対象です',
+        no: 'NPO法人は、法人税法上の収益事業をしていて、認定NPO法人でない場合に限り対象です',
+        ask: 'NPO法人なら、法人税法上の収益事業をしていて、認定NPO法人でないか',
+        otherwise: 'maybe'
+      }
+    ],
+    confirm: [
+      '市区町村の「特定創業支援等事業」の支援を受け、証明書をもらっているか',
+      '商業・サービス業（宿泊業・娯楽業を除く）なら、常時使用する従業員が5人以下か'
+    ]
+  }),
+  program({
+    id: 'gx-p',
+    name: 'GX地域共創補助金2026（2次公募）',
+    kind: '補助金',
+    aud: ['biz'],
+    theme: 'industry',
+    rules: [
+      {
+        field: 'aims',
+        anyOf: ['gx'],
+        yes: '脱炭素（GX）の投資に取り組みたい',
+        no: '脱炭素電源を使う大型の設備投資が対象',
+        ask: '取り組みたいこと'
+      },
+      {
+        field: 'industry',
+        anyOf: ['make', 'it'],
+        yes: '製造業・情報通信業',
+        no: '製造業・情報通信業（工場・データセンター）が対象',
+        ask: '業種',
+        otherwise: 'maybe'
+      },
+      {
+        field: 'aims',
+        anyOf: [],
+        yes: '投資額10億円以上（大企業は20億円以上）で、使う電力をすべて脱炭素電力でまかなう投資が対象です',
+        no: '投資額10億円以上（大企業は20億円以上）で、使う電力をすべて脱炭素電力でまかなう投資が対象です',
+        ask: '投資額10億円以上（大企業は20億円以上）で、使う電力をすべて脱炭素電力でまかなう投資か',
+        otherwise: 'maybe'
+      }
+    ],
+    confirm: ['投資額が10億円以上（大企業は20億円以上）か', '使う電力をすべて脱炭素電力でまかなえるか']
+  }),
+  program({
+    id: 'gyomu',
+    name: '業務改善助成金',
+    kind: '助成金',
+    aud: ['biz', 'npo'],
+    theme: 'industry',
+    rules: [
+      {
+        field: 'bform',
+        anyOf: ['sole', 'sme'],
+        yes: '中小企業・小規模事業者',
+        no: '中小企業・小規模事業者が対象',
+        ask: '事業の形'
+      },
+      {
+        field: 'aims',
+        anyOf: ['wage'],
+        yes: '賃上げに取り組みたい',
+        no: '事業場内最低賃金の引上げと設備投資をする事業者が対象',
+        ask: '賃上げと設備投資の予定があるか',
+        otherwise: 'maybe'
+      },
+      {
+        field: 'oform',
+        anyOf: [],
+        yes: 'NPO法人などは、常時使用する労働者の数で中小企業にあたるかが決まります',
+        no: 'NPO法人などは、常時使用する労働者の数で中小企業にあたるかが決まります',
+        ask: '常時使用する労働者の数で中小企業にあたるか',
+        otherwise: 'maybe'
+      },
+      {
+        field: 'staff',
+        min: 1,
+        yes: '従業員がいる',
+        no: '労働者（従業員）がいない場合は対象になりません',
+        ask: '従業員の数'
+      },
+      {
+        field: 'staff',
+        anyOf: [],
+        yes: '事業場内最低賃金（事業場で最も低い時給）が地域別最低賃金未満で、雇い入れから6か月を過ぎた雇用保険に入っている従業員の賃金を引き上げることが条件です',
+        no: '事業場内最低賃金（事業場で最も低い時給）が地域別最低賃金未満で、雇い入れから6か月を過ぎた雇用保険に入っている従業員の賃金を引き上げることが条件です',
+        ask: '事業場内最低賃金が地域別最低賃金未満で、雇い入れから6か月を過ぎた雇用保険に入っている従業員がいるか',
+        otherwise: 'maybe'
+      }
+    ],
+    confirm: ['事業場内最低賃金が地域別最低賃金未満か', '雇入れから6か月を過ぎた、雇用保険に入っている従業員がいるか']
+  }),
+  program({
+    id: 'career',
+    name: 'キャリアアップ助成金（正社員化コース）',
+    kind: '助成金',
+    aud: ['biz', 'npo'],
+    rules: [
+      {
+        field: 'aims',
+        anyOf: ['hire'],
+        yes: '正社員化に取り組みたい',
+        no: '有期雇用の人を正社員にする事業主が対象',
+        ask: '有期雇用の人を正社員にする予定があるか',
+        otherwise: 'maybe'
+      },
+      {
+        field: 'staff',
+        min: 1,
+        yes: '従業員がいる',
+        no: '雇っている有期雇用・パートなどの人を正社員にしたときの助成金です。従業員がいない事業者は、まだ対象になりません',
+        ask: '従業員の数'
+      },
+      {
+        field: 'staff',
+        anyOf: [],
+        yes: '雇っている有期雇用・パートなどの人を正社員にしたときの助成金です',
+        no: '雇っている有期雇用・パートなどの人を正社員にしたときの助成金です',
+        ask: '正社員にする有期雇用・パートなどの従業員がいるか',
+        otherwise: 'maybe'
+      }
+    ],
+    confirm: ['対象になる有期雇用・パートの人がいるか', 'キャリアアップ計画を転換の前日までに出せるか']
+  }),
+  program({
+    id: 'kyumin',
+    name: '休眠預金等活用事業',
+    kind: '助成',
+    aud: ['npo'],
+    theme: 'other',
+    rules: [
+      {
+        field: 'oform',
+        anyOf: [],
+        yes: '公募中の助成のテーマに活動が合うかで決まります',
+        no: '公募中の助成のテーマに活動が合うかで決まります',
+        ask: '公募中の助成のテーマに活動が合うか',
+        otherwise: 'maybe'
+      }
+    ],
+    confirm: ['公募中の助成のテーマに活動が合うか']
+  }),
+  program({
+    id: 'juten',
+    name: '重点支援地方交付金',
+    kind: '交付金',
+    aud: ['local'],
+    theme: 'local',
+    rules: [],
+    confirm: ['追加分の実施計画の提出締切がいつか']
+  })
 ];
 
 export function appData(over: Partial<AppData> = {}): AppData {

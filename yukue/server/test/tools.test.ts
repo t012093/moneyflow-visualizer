@@ -243,6 +243,10 @@ describe('find_programs', () => {
   test('いま受付中・締切が近い・地域', () => {
     const open = call('find_programs', { openNow: true });
     assert.deepEqual(open.curated.items.map((p: { id: string }) => p.id).sort(), ['jidou', 'jizoku-p']);
+    // 受付が終わった制度（status: closed）は、一覧には出すが「いま受付中」には入れない
+    const closed = call('find_programs', { source: 'curated' }).curated.items.find((p: { id: string }) => p.id === 'gyomu');
+    assert.equal(closed.openNow, false);
+    assert.match(closed.status, /受付は終わりました/);
     assert.equal(open.jgrants.total, 3, '11月26日に締め切ったものは外す');
     const soon = call('find_programs', { source: 'jgrants', deadlineWithinDays: 3 });
     assert.deepEqual(soon.jgrants.items.map((g: { id: string }) => g.id), ['a0WJ200000CDbyjMAD']);

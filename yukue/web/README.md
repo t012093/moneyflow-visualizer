@@ -64,7 +64,7 @@ src/
     matters.ts             案件（matters.json、無ければ段階の付いた動きから組み立てる）と、動きから案件を引く索引
     watch.ts               ウォッチ：保存する形、ことばを条件に読みかえる規則（standPhrase・readCond）、
                            条件に合うもの（hitsOf）と合った理由、前回見たときからの変化の数え方、締切の並べ方
-    profile.ts, match.ts   プロフィールと、制度に合うかどうかの規則
+    profile.ts, match.ts   プロフィールと、制度に合うかどうかの判定（条件は、制度のデータの rules）
     apply.ts, storage.ts   申請の準備の記録、この端末への保存
   state/
     store.ts               画面の状態と操作（試作の st・pf・apps・ウォッチと、それを書きかえる関数）

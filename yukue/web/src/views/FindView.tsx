@@ -58,8 +58,9 @@ export function ProgramCard({ p, m }: { p: Program; m: Match | null }) {
       {m && (
         <p className={`match ${m.lv}`}>
           <b>{LV[m.lv].n}</b>
-          {m.why.length > 0 && <span>{m.why.join('、')}</span>}
-          {m.ask.length > 0 && <span>{`たしかめること：${m.ask.join('、')}`}</span>}
+          {m.why.length > 0 && <span>{m.why.map(w => w.replace(/。$/, '')).join('、')}</span>}
+          {m.ask.length > 0 && <span>{`設定に入れると、はっきりします：${m.ask.join('、')}`}</span>}
+          {m.confirm.length > 0 && <span>{`たしかめること：${m.confirm.join('、')}`}</span>}
         </p>
       )}
       <dl className="prog-dl">
@@ -239,7 +240,7 @@ export function FindView() {
             ))}
           </div>
         ) : (
-          <p className="empty">いまの設定に合いそうな制度は、サンプルには入っていません。</p>
+          <p className="empty">いまの設定に合いそうな制度は、いまの一覧にはありません。</p>
         )}
         {no.length > 0 && (
           <details className="more">
@@ -262,7 +263,7 @@ export function FindView() {
         ))}
       </div>
     ) : (
-      <p className="empty">この立場に合う制度は、サンプルには入っていません。</p>
+      <p className="empty">この立場に合う制度は、いまの一覧にはありません。</p>
     );
   }
 
@@ -314,8 +315,8 @@ export function FindView() {
       {mode !== 'jgrants' && (
         <p className="cap find-note">
           {mode === 'match'
-            ? '判定は、設定をもとにしたサンプルの規則によるめやすです。金額や状態にもサンプルの値が含まれます。正式な条件は、担当省庁のページで確認してください。'
-            : '金額や状態にはサンプルの値が含まれます。申請の前に、担当省庁のページで最新の条件を確認してください。'}
+            ? '判定は、設定をもとにしためやすです（公式ページの対象の条件を、設定で分かる範囲に簡単にして見くらべています）。正式な条件は、担当省庁のページや公募要領で確認してください。'
+            : '金額と条件は、公式ページで確かめた日の内容です。申請の前に、担当省庁のページで最新の条件を確認してください。'}
         </p>
       )}
       {body}

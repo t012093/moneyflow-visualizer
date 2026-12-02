@@ -13,15 +13,15 @@ const m = (id: string, over: Partial<Profile>): Match | null => matchProgram(byI
 const levels = (profile: Profile): Record<string, string> =>
   Object.fromEntries(matchPrograms(programs, profile).map(x => [x.p.id, x.m.lv]));
 
-describe('設定と制度の照合（サンプルの規則）', () => {
+describe('設定と制度の照合（制度のデータに付いている条件で決まる）', () => {
   it('立場が未設定なら、判定しない', () => {
     expect(matchProgram(byId('jidou'), PF0)).toBeNull();
     expect(matchPrograms(programs, PF0)).toEqual([]);
   });
 
   it('立場が合わない制度は「対象外の見込み」。理由に、対象の立場を書く', () => {
-    expect(m('jidou', { kind: 'biz' })).toEqual({ lv: 'no', why: ['子育て世帯が対象'], ask: [] });
-    expect(m('gyomu', { kind: 'person' })).toEqual({ lv: 'no', why: ['事業者・中小企業・NPO・団体が対象'], ask: [] });
+    expect(m('jidou', { kind: 'biz' })).toEqual({ lv: 'no', why: ['子育て世帯が対象'], ask: [], confirm: [], checks: [] });
+    expect(m('gyomu', { kind: 'person' })?.why).toEqual(['事業者・中小企業・NPO・団体が対象']);
     expect(m('juten', { kind: 'npo' })?.lv).toBe('no');
   });
 
@@ -30,86 +30,108 @@ describe('設定と制度の照合（サンプルの規則）', () => {
     expect(m('kunren', { kind: 'person' })?.lv).toBe('maybe');
   });
 
-  it('児童手当：子どもの年齢で決まる', () => {
-    expect(m('jidou', { kind: 'person', kids: ['pre'] })).toEqual({ lv: 'high', why: ['高校生年代までの子どもがいる'], ask: [] });
-    expect(m('jidou', { kind: 'person', kids: ['high'] })?.lv).toBe('high');
-    expect(m('jidou', { kind: 'person', kids: ['none'] })).toEqual({
-      lv: 'no',
-      why: ['高校生年代までの子どもを育てている世帯が対象'],
-      ask: []
-    });
-    expect(m('jidou', { kind: 'person', kids: [] })).toEqual({ lv: 'maybe', why: [], ask: ['子どもの年齢'] });
+  it('選択肢の条件：どれか1つでも合えば合う。設定が空なら、その項目をたずねて「条件しだい」', () => {
+    expect(m('jidou', { kind: 'person', kids: ['pre'] })).toMatchObject({ lv: 'high', why: ['高校生年代までの子どもがいる'], ask: [] });
+    expect(m('jidou', { kind: 'person', kids: ['none', 'high'] })?.lv).toBe('high');
+    expect(m('jidou', { kind: 'person', kids: ['none'] })).toMatchObject({ lv: 'no', why: ['高校生年代までの子どもを育てている人が対象'], ask: [] });
+    expect(m('jidou', { kind: 'person', kids: [] })).toMatchObject({ lv: 'maybe', why: [], ask: ['子どもの年齢'] });
   });
 
-  it('就学支援金：高校生年代なら対象、それより下なら「これから対象になる」', () => {
-    expect(m('shugaku', { kind: 'person', kids: ['high'] })?.lv).toBe('high');
-    expect(m('shugaku', { kind: 'person', kids: ['school'] })).toEqual({
-      lv: 'later',
-      why: ['子どもが高校などに入るときに対象になる'],
-      ask: []
-    });
-    expect(m('shugaku', { kind: 'person', kids: ['none'] })?.lv).toBe('no');
+  it('同じ項目に条件が2つある制度：就学支援金は「子どもがいなければ対象外」「高校生年代でなければ、これから」', () => {
+    expect(m('shugaku', { kind: 'person', kids: ['high'] })).toMatchObject({ lv: 'high', why: ['高校生年代までの子どもがいる', '高校生年代の子どもがいる'] });
+    expect(m('shugaku', { kind: 'person', kids: ['school'] })).toMatchObject({ lv: 'later', why: ['子どもが高校などに入るときに対象になる'] });
+    // 合わない条件が2つあるときは、いちばん厳しいものと、その理由だけ
+    expect(m('shugaku', { kind: 'person', kids: ['none'] })).toMatchObject({ lv: 'no', why: ['高校などに通う生徒のいる世帯が対象'] });
+    // 同じことは1回だけたずねる
     expect(m('shugaku', { kind: 'person' })?.ask).toEqual(['子どもの年齢']);
   });
 
-  it('教育訓練給付金：雇用保険で決まる', () => {
-    expect(m('kunren', { kind: 'person', koyo: 'yes' })).toEqual({
-      lv: 'high',
-      why: ['雇用保険に入っている（入っていた）'],
-      ask: ['加入していた期間が足りているか']
-    });
-    expect(m('kunren', { kind: 'person', koyo: 'no' })?.lv).toBe('no');
-    expect(m('kunren', { kind: 'person', koyo: 'unk' })).toEqual({ lv: 'maybe', why: [], ask: ['雇用保険に入っているか'] });
+  it('教育訓練給付金：雇用保険「わからない」は「条件しだい」。本人がたしかめることは、データから', () => {
+    const yes = m('kunren', { kind: 'person', koyo: 'yes' });
+    expect(yes).toMatchObject({ lv: 'high', why: ['雇用保険に入っている（入っていた）'], ask: [] });
+    expect(yes?.confirm).toEqual(byId('kunren').confirm);
+    expect(yes?.checks).toEqual([{ field: 'koyo', state: 'ok', text: '雇用保険に入っている（入っていた）' }]);
+    expect(m('kunren', { kind: 'person', koyo: 'no' })).toMatchObject({ lv: 'no', why: ['雇用保険に一定の期間入っていることが条件'], ask: [], confirm: [] });
+    expect(m('kunren', { kind: 'person', koyo: 'unk' })).toMatchObject({ lv: 'maybe', why: ['雇用保険に入っているか（入っていたか）を確かめてください'], ask: [] });
   });
 
-  it('高額療養費：必要なときに使える。年収を入れると、理由が1つ増える', () => {
-    expect(m('kougaku', { kind: 'person' })).toEqual({ lv: 'when', why: ['医療費の自己負担が高額になった月に使える'], ask: [] });
-    expect(m('kougaku', { kind: 'person', income: 'b' })?.why).toEqual([
-      '医療費の自己負担が高額になった月に使える',
-      '上限の額は所得の区分で決まる'
-    ]);
+  it('必要なときに使える制度：理由は、そのときの説明', () => {
+    const p = byId('kougaku');
+    expect(m('kougaku', { kind: 'person' })).toMatchObject({ lv: 'when', why: [p.whenNote], ask: [] });
+    // 条件がある制度は、条件に合ってはじめて「必要なときに使える」
+    const sick = program({ id: 'sick', whenNote: '仕事を休んだときに使えます。', rules: [{ field: 'work', anyOf: ['emp'], yes: '勤めている', no: '勤め先の健康保険に入っている人が対象', ask: '働き方', otherwise: 'maybe' }] });
+    expect(matchProgram(sick, pf({ kind: 'person', work: 'emp' }))).toMatchObject({ lv: 'when', why: ['仕事を休んだときに使えます。', '勤めている'] });
+    expect(matchProgram(sick, pf({ kind: 'person', work: 'part' }))?.lv).toBe('maybe');
+    expect(matchProgram(sick, pf({ kind: 'person' }))).toMatchObject({ lv: 'maybe', ask: ['働き方'] });
   });
 
-  it('持続化補助金：従業員20名以下・創業3年以内。分からない項目は「たしかめること」に回す', () => {
-    expect(m('jizoku-p', { kind: 'biz', staff: '3', years: '2' })).toEqual({
+  it('数の条件：上限と下限。数として読めない入力は、未入力として扱う', () => {
+    expect(m('jizoku-p', { kind: 'biz', bform: 'sole', staff: '3', years: '1' })).toMatchObject({
       lv: 'high',
-      why: ['従業員が20名以下', '創業から3年以内'],
+      why: ['小規模な事業者', '従業員が20人以下', '従業員が5人以下', '創業から1年以内'],
       ask: []
     });
-    expect(m('jizoku-p', { kind: 'biz', staff: '20', years: '3' })?.lv).toBe('high');
-    expect(m('jizoku-p', { kind: 'biz', staff: '21', years: '1' })).toEqual({ lv: 'no', why: ['従業員20名以下の事業者が対象'], ask: [] });
-    expect(m('jizoku-p', { kind: 'biz', staff: '3', years: '4' })?.lv).toBe('no');
-    expect(m('jizoku-p', { kind: 'biz', bform: 'large', staff: '3', years: '1' })).toEqual({ lv: 'no', why: ['小規模な事業者が対象'], ask: [] });
-    expect(m('jizoku-p', { kind: 'biz', staff: '3' })).toEqual({ lv: 'maybe', why: ['従業員が20名以下'], ask: ['創業からの年数'] });
-    expect(m('jizoku-p', { kind: 'biz' })).toEqual({ lv: 'maybe', why: [], ask: ['従業員の数', '創業からの年数'] });
-    // 数字として読めない入力は、未入力として扱う
-    expect(m('jizoku-p', { kind: 'biz', staff: 'たくさん', years: '2' })?.ask).toEqual(['従業員の数']);
-    // 0 は「入力あり」
-    expect(m('jizoku-p', { kind: 'biz', staff: '0', years: '0' })?.lv).toBe('high');
-  });
-
-  it('GX補助金・業務改善助成金・キャリアアップ助成金：取り組みたいことで決まる', () => {
-    expect(m('gx-p', { kind: 'biz', aims: ['gx'] })?.lv).toBe('maybe');
-    expect(m('gx-p', { kind: 'biz', aims: ['sales'] })).toEqual({ lv: 'no', why: ['脱炭素電源を使う設備投資が対象'], ask: [] });
-    expect(m('gx-p', { kind: 'biz' })).toEqual({ lv: 'maybe', why: [], ask: ['取り組みたいこと'] });
-    expect(m('gyomu', { kind: 'biz', aims: ['wage'] })?.lv).toBe('high');
-    expect(m('gyomu', { kind: 'biz', aims: ['wage'], bform: 'large' })?.lv).toBe('no');
-    expect(m('gyomu', { kind: 'npo' })?.lv).toBe('maybe');
-    expect(m('career', { kind: 'biz', aims: ['hire'] })?.lv).toBe('high');
-    expect(m('career', { kind: 'biz' })?.ask).toEqual(['有期雇用の人を正社員にする予定があるか']);
-  });
-
-  it('NPO・自治体向けの制度', () => {
-    expect(m('kyumin', { kind: 'npo' })).toEqual({
-      lv: 'maybe',
-      why: ['NPOなどの団体が対象'],
-      ask: ['公募中の助成のテーマに活動が合うか']
+    // 21人以上は対象外、6〜20人は「条件しだい」（理由は、いちばん厳しい段階のものだけ）
+    expect(m('jizoku-p', { kind: 'biz', bform: 'sme', staff: '21', years: '1' })).toMatchObject({
+      lv: 'no',
+      why: ['常時使用する従業員が20人以下（商業・サービス業は5人以下）の事業者が対象']
     });
-    expect(m('juten', { kind: 'local' })).toEqual({ lv: 'high', why: ['都道府県・市区町村が対象'], ask: [] });
+    expect(m('jizoku-p', { kind: 'biz', bform: 'sme', staff: '10', years: '0' })?.lv).toBe('maybe');
+    expect(m('jizoku-p', { kind: 'biz', bform: 'sole', staff: '3', years: '2' })?.lv).toBe('no');
+    expect(m('jizoku-p', { kind: 'biz', bform: 'large', staff: '3', years: '1' })).toMatchObject({ lv: 'no', why: ['小規模事業者が対象（大企業は対象外）'] });
+    expect(m('jizoku-p', { kind: 'biz', staff: '3' })).toMatchObject({ lv: 'maybe', why: ['従業員が20人以下', '従業員が5人以下'], ask: ['事業の形', '創業からの年数'] });
+    expect(m('jizoku-p', { kind: 'biz', bform: 'sole', staff: 'たくさん', years: '1' })).toMatchObject({ lv: 'maybe', ask: ['従業員の数'] });
+    expect(m('jizoku-p', { kind: 'biz', bform: 'sole', staff: '-1', years: '1' })?.ask).toEqual(['従業員の数']);
+    // 0 は「入力あり」
+    expect(m('jizoku-p', { kind: 'biz', bform: 'sole', staff: '0', years: '0' })?.lv).toBe('high');
+    // 下限：従業員が1人以上
+    expect(m('career', { kind: 'biz', staff: '0', aims: ['hire'] })).toMatchObject({ lv: 'no', ask: [], confirm: [] });
+    const range = program({ id: 'range', aud: ['biz'], rules: [{ field: 'staff', min: 2, max: 4, yes: '2〜4人', no: '2〜4人の事業者が対象', ask: '従業員の数' }] });
+    expect(['1', '2', '4', '5'].map(staff => matchProgram(range, pf({ kind: 'biz', staff }))?.lv)).toEqual(['no', 'high', 'high', 'no']);
   });
 
-  it('規則のない制度は、立場が合えば「条件しだい」', () => {
-    expect(matchProgram(program({ id: 'new-one', aud: ['biz'] }), pf({ kind: 'biz' }))).toEqual({ lv: 'maybe', why: [], ask: [] });
+  it('設定では分からない条件がある制度は、どの設定でも「条件しだい」まで。設定の入力はたずねない', () => {
+    for (const oform of ['', 'npo', 'vol'] as const) {
+      expect(m('kyumin', { kind: 'npo', oform })).toMatchObject({
+        lv: 'maybe',
+        why: ['公募中の助成のテーマに活動が合うかで決まります'],
+        ask: [],
+        confirm: ['公募中の助成のテーマに活動が合うか'],
+        checks: [{ field: 'oform', state: 'cap', lv: 'maybe' }]
+      });
+    }
+    expect(m('gyomu', { kind: 'biz', bform: 'sme', staff: '3', aims: ['wage'] })?.lv).toBe('maybe');
+    expect(m('gyomu', { kind: 'biz', bform: 'sme', staff: '0', aims: ['wage'] })).toMatchObject({ lv: 'no', why: ['労働者（従業員）がいない場合は対象になりません'] });
+    expect(m('gx-p', { kind: 'biz', industry: 'make', aims: ['gx'] })?.lv).toBe('maybe');
+    expect(m('gx-p', { kind: 'biz', aims: ['sales'] })).toMatchObject({ lv: 'no', why: ['脱炭素電源を使う大型の設備投資が対象'] });
+  });
+
+  it('その立場の設定の画面にない項目の条件は、使わない（たずねもしない）', () => {
+    const npo = m('jizoku-p', { kind: 'npo' });
+    expect(npo?.lv).toBe('maybe');
+    expect(npo?.ask).toEqual(['従業員の数', '団体の形']);
+    expect(npo?.checks.map(c => c.field)).toEqual(['staff', 'oform', 'oform']);
+    expect(m('jizoku-p', { kind: 'biz' })?.ask).toEqual(['事業の形', '従業員の数', '創業からの年数']);
+    // 事業者には、団体の形の条件（一般社団・任意団体は対象外）を当てはめない
+    expect(m('jizoku-p', { kind: 'npo', oform: 'assoc', staff: '4' })?.lv).toBe('no');
+    expect(m('jizoku-p', { kind: 'biz', bform: 'sole', staff: '4', years: '1', oform: 'assoc' })?.lv).toBe('high');
+  });
+
+  it('合わない条件が2つ以上あるときは、いちばん厳しいもの（対象外 ＞ 条件しだい ＞ これから）', () => {
+    const rule = (field: 'kids' | 'work' | 'koyo', otherwise?: 'no' | 'later' | 'maybe') => ({ field, anyOf: ['x'], yes: `${field} ok`, no: `${field} ${otherwise ?? 'no'}`, ask: field, otherwise });
+    const lv = (...rules: ReturnType<typeof rule>[]) => matchProgram(program({ id: 'mix', rules }), pf({ kind: 'person', kids: ['pre'], work: 'emp', koyo: 'yes' }));
+    expect(lv(rule('kids', 'later'), rule('work', 'maybe'))).toMatchObject({ lv: 'maybe', why: ['work maybe'] });
+    expect(lv(rule('kids', 'maybe'), rule('work', 'later'), rule('koyo'))).toMatchObject({ lv: 'no', why: ['koyo no'] });
+    expect(lv(rule('kids', 'later'))).toMatchObject({ lv: 'later', why: ['kids later'] });
+  });
+
+  it('条件が書かれていない制度は判定しない（条件しだい）。条件が空の制度は、立場だけで決まる', () => {
+    expect(matchProgram(program({ id: 'new-one', aud: ['biz'] }), pf({ kind: 'biz' }))).toEqual({ lv: 'maybe', why: [], ask: [], confirm: [], checks: [] });
+    expect(m('juten', { kind: 'local' })).toMatchObject({ lv: 'high', why: ['自治体が対象'], ask: [], checks: [] });
+    // 見くらべるものが何もない条件は、合ったことにしない
+    const odd = program({ id: 'odd', rules: [{ field: 'staff', yes: 'ok', no: '読めない条件', ask: '従業員の数' }] });
+    expect(matchProgram(odd, pf({ kind: 'person' }))?.lv).toBe('high');
+    expect(matchProgram({ ...odd, aud: ['biz'] }, pf({ kind: 'biz', staff: '3' }))).toMatchObject({ lv: 'no', why: ['読めない条件'] });
   });
 
   it('例「子育て中の会社員」：合う制度が上に、対象外が下に並ぶ', () => {
@@ -135,9 +157,9 @@ describe('設定と制度の照合（サンプルの規則）', () => {
   it('例「創業2年の個人事業主」：例を切り替えると、合う制度が入れ替わる', () => {
     const profile = applyPreset('biz', PF0);
     expect(levels(profile)).toEqual({
-      'jizoku-p': 'high',
-      gyomu: 'high',
+      gyomu: 'maybe',
       career: 'maybe',
+      'jizoku-p': 'no',
       'gx-p': 'no',
       jidou: 'no',
       shugaku: 'no',
@@ -146,7 +168,7 @@ describe('設定と制度の照合（サンプルの規則）', () => {
       kyumin: 'no',
       juten: 'no'
     });
-    expect(matchPrograms(programs, profile).filter(x => x.m.lv !== 'no').map(x => x.p.id)).toEqual(['jizoku-p', 'gyomu', 'career']);
+    expect(matchPrograms(programs, profile).filter(x => x.m.lv !== 'no').map(x => x.p.id)).toEqual(['gyomu', 'career']);
   });
 });
 

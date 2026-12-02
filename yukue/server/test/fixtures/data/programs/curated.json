@@ -126,8 +126,8 @@
   "amtNote": "賃上げの額と人数で変わる（サンプル）",
   "who": "最低賃金を引き上げ、設備投資をする中小企業など",
   "by": "厚生労働省",
-  "status": "soon",
-  "statusText": "予算がなくなり次第終了",
+  "status": "closed",
+  "statusText": "2026年度の受付は終わりました（次の受付は未発表）",
   "link": {
    "name": "厚生労働省",
    "url": "https://www.mhlw.go.jp/"

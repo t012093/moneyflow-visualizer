@@ -310,7 +310,8 @@ function matterLite(data: DataStore, m: Matter) {
 /* ---------- 制度 ---------- */
 
 function curatedOpen(p: Prog, today: string): boolean {
-  if (p.status === 'soon') return false;
+  // soon：受付の前か、日程の発表待ち／closed：この年度（この回）の受付は終わった
+  if (p.status === 'soon' || p.status === 'closed') return false;
   return !p.deadline || p.deadline >= today;
 }
 

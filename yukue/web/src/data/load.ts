@@ -23,6 +23,7 @@ import type {
   OpenPoint,
   Program,
   ProgramApply,
+  ProgramRule,
   RunReport,
   SourceLink,
   SourceStatus,
@@ -242,11 +243,76 @@ function cleanApply(v: unknown): ProgramApply | undefined {
   };
 }
 
+/** 条件が見る設定の項目。pick は選択肢（anyOf で見る）、num は数の入力欄（min・max で見る） */
+const RULE_FIELDS: Record<ProgramRule['field'], 'pick' | 'num'> = {
+  kids: 'pick',
+  koyo: 'pick',
+  work: 'pick',
+  income: 'pick',
+  bform: 'pick',
+  aims: 'pick',
+  industry: 'pick',
+  oform: 'pick',
+  staff: 'num',
+  years: 'num'
+};
+
+/**
+ * 設定と見くらべる条件（rules）を読む。1つでも読めない条件があれば null を返し、呼ぶ側はその制度ごと出さない
+ * （条件を1つ落としたまま判定すると、合わない人に「対象の可能性が高い」と言ってしまうため）。
+ * 見るもの：項目の名前、3つの文、anyOf（文字の並び。数の項目では、空のものだけ）、min・max（数の項目だけ）、otherwise。
+ */
+function cleanRules(v: unknown): ProgramRule[] | null {
+  if (!Array.isArray(v)) return null;
+  const out: ProgramRule[] = [];
+  for (const r of v) {
+    if (!isObj(r) || !isStr(r.field) || !Object.hasOwn(RULE_FIELDS, r.field)) return null;
+    if (!isStr(r.yes) || !isStr(r.no) || !isStr(r.ask)) return null;
+    const field = r.field as ProgramRule['field'];
+    const rule: ProgramRule = { field, yes: r.yes, no: r.no, ask: r.ask };
+    const hasMin = r.min !== undefined;
+    const hasMax = r.max !== undefined;
+    if (r.anyOf !== undefined) {
+      if (!Array.isArray(r.anyOf) || !r.anyOf.every(isStr)) return null;
+      if (hasMin || hasMax || (RULE_FIELDS[field] === 'num' && r.anyOf.length > 0)) return null;
+      rule.anyOf = [...r.anyOf];
+    } else {
+      if (RULE_FIELDS[field] !== 'num' || (!hasMin && !hasMax)) return null;
+      if (hasMin) {
+        if (!isNum(r.min)) return null;
+        rule.min = r.min;
+      }
+      if (hasMax) {
+        if (!isNum(r.max)) return null;
+        rule.max = r.max;
+      }
+      if (rule.min !== undefined && rule.max !== undefined && rule.min > rule.max) return null;
+    }
+    if (r.otherwise !== undefined) {
+      if (r.otherwise !== 'no' && r.otherwise !== 'later' && r.otherwise !== 'maybe') return null;
+      rule.otherwise = r.otherwise;
+    }
+    out.push(rule);
+  }
+  return out;
+}
+
+/** 文の並び（空の文は捨てる）。並びでなければ undefined */
+const cleanTexts = (v: unknown): string[] | undefined =>
+  Array.isArray(v) ? v.filter((x): x is string => isStr(x) && x.trim() !== '') : undefined;
+
 function cleanProgram(v: unknown): Program | null {
   if (!isObj(v) || !isStr(v.id) || !v.id || !isStr(v.name)) return null;
   const aud: Audience[] = [];
   if (Array.isArray(v.aud)) for (const a of v.aud) if (isStr(a) && isAudId(a) && a !== 'all') aud.push(a);
   const link = isObj(v.link) ? { name: strOr(v.link.name, ''), url: strOr(v.link.url, '') } : { name: '', url: '' };
+  let rules: ProgramRule[] | undefined;
+  if (v.rules !== undefined) {
+    const read = cleanRules(v.rules);
+    // 条件を読めない制度は、判定をまちがえるより、出さない
+    if (!read) return null;
+    rules = read;
+  }
   return {
     id: v.id,
     name: v.name,
@@ -257,12 +323,19 @@ function cleanProgram(v: unknown): Program | null {
     amtNote: strOr(v.amtNote, ''),
     who: strOr(v.who, ''),
     by: strOr(v.by, ''),
-    status: v.status === 'open' || v.status === 'soon' ? v.status : 'always',
+    status: v.status === 'open' || v.status === 'soon' || v.status === 'closed' ? v.status : 'always',
     statusText: strOr(v.statusText, ''),
     link,
     apply: cleanApply(v.apply),
+    criteria: cleanTexts(v.criteria),
+    rules,
+    confirm: cleanTexts(v.confirm),
+    whenNote: isStr(v.whenNote) && v.whenNote.trim() ? v.whenNote : undefined,
     // 締切のある制度は「締切をウォッチ」できる
-    deadline: isStr(v.deadline) && YMD.test(v.deadline) ? v.deadline : undefined
+    deadline: isStr(v.deadline) && YMD.test(v.deadline) ? v.deadline : undefined,
+    // もとにした公式ページ。https のリンクだけを残す
+    sources: Array.isArray(v.sources) ? cleanLinks(v.sources).filter(l => isHttpsUrl(l.url)) : undefined,
+    checkedAt: isStr(v.checkedAt) && YMD.test(v.checkedAt) ? v.checkedAt : undefined
   };
 }
 

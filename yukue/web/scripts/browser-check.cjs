@@ -722,8 +722,13 @@ async function run() {
       await page.waitForSelector('#v-find .seg button[aria-pressed="true"]:has-text("あなたに合う制度")');
       const person = await names();
       check(where, '例（会社員）：あなたに合う制度が上に並ぶ', person[0] === '児童手当' && person.length === data.programs.length, person.slice(0, 4));
-      check(where, '例（会社員）：判定の理由が付く', (await count('#v-find .match')) === data.programs.length && (await count('#v-find .match.high')) === 2, await count('#v-find .match.high'));
-      check(where, '例（会社員）：対象外は折りたたむ', (await text('#v-find details.more summary')) === '対象外の見込みの制度（6件）', await text('#v-find details.more summary'));
+      // 制度の数や条件は、年ごとの見直しで変わる。ここでは、数そのものではなく、画面のなかのつじつまを見る
+      const personHigh = await count('#v-find .match.high');
+      const highNames = () => page.locator('#v-find .prog:has(.match.high) .prog-name').allInnerTexts();
+      const audOf = name => (data.programs.find(p => p.name === name) || { aud: [] }).aud;
+      check(where, '例（会社員）：判定の理由が付く', (await count('#v-find .match')) === data.programs.length && personHigh >= 1, personHigh);
+      check(where, '例（会社員）：対象の可能性が高いのは、個人・子育て世帯向けの制度だけ', (await highNames()).every(n => audOf(n).some(a => a === 'person' || a === 'family')), await highNames());
+      check(where, '例（会社員）：対象外は折りたたむ', (await text('#v-find details.more summary')) === `対象外の見込みの制度（${await count('#v-find .match.no')}件）` && (await count('#v-find .match.no')) >= 1, await text('#v-find details.more summary'));
       check(where, '設定の要約', (await text('#v-find .pf-bar')).includes('個人 ・ 東京都 ・ 子ども：小・中学生 ・ 会社員・公務員'), await text('#v-find .pf-bar'));
       const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('yukue.profile')));
       check(where, '設定はこの端末に保存する（yukue.profile）', saved && saved.kind === 'person' && saved.pref === '東京都', saved);
@@ -731,7 +736,7 @@ async function run() {
       await shot('find-match');
       // 設定を消して、もう1つの例
       await go('me');
-      check(where, 'マイページ：合う制度の数', (await page.locator('#v-me .big-n').first().innerText()).startsWith('2'), await page.locator('#v-me .big-n').first().innerText());
+      check(where, 'マイページ：合う制度の数', (await page.locator('#v-me .big-n').first().innerText()).startsWith(String(personHigh)), await page.locator('#v-me .big-n').first().innerText());
       await page.click('#v-me button:has-text("この端末の設定を消す")');
       check(where, '消す前に、もう一度たしかめる', (await count('#v-me button:has-text("もう一度押すと消えます")')) === 1, undefined);
       await page.click('#v-me button:has-text("もう一度押すと消えます")');
@@ -742,14 +747,16 @@ async function run() {
       await page.click('#v-me button:has-text("合う制度を見る")');
       await page.waitForSelector('section.view[data-view="find"]');
       const biz = await names();
-      check(where, '例（事業主）：一覧が入れ替わる', biz[0] === '小規模事業者持続化補助金（創業型）第4回' && JSON.stringify(biz) !== JSON.stringify(person), biz.slice(0, 4));
-      check(where, '例（事業主）：対象の可能性が高いのは2件', (await count('#v-find .match.high')) === 2, await count('#v-find .match.high'));
-      // マイページ：項目を変えると、判定が変わる
+      check(where, '例（事業主）：一覧が入れ替わる', audOf(biz[0]).includes('biz') && JSON.stringify(biz) !== JSON.stringify(person), biz.slice(0, 4));
+      check(where, '例（事業主）：対象の可能性が高いのは、事業者向けの制度だけ', (await count('#v-find .match.high')) >= 1 && (await highNames()).every(n => audOf(n).includes('biz')), await highNames());
+      // マイページ：項目を変えると、判定が変わる（従業員の数に上限のある制度が、対象外に回る）
+      const bizHigh = await highNames();
+      const staffCap = data.programs.filter(p => bizHigh.includes(p.name) && (p.rules || []).some(r => r.field === 'staff' && typeof r.max === 'number' && r.max < 30 && (r.otherwise || 'no') === 'no'));
       await go('me');
       await page.fill('#pf-staff', '30');
       await go('find');
-      const after = await names();
-      check(where, '従業員を30名にすると、持続化補助金は対象外に回る', after[0] !== '小規模事業者持続化補助金（創業型）第4回', after.slice(0, 3));
+      const afterHigh = await highNames();
+      check(where, '従業員を30名にすると、従業員の数に上限のある制度は「対象の可能性が高い」から外れる', staffCap.length >= 1 && staffCap.every(p => !afterHigh.includes(p.name)) && afterHigh.length < bizHigh.length, { before: bizHigh, after: afterHigh });
       await go('me');
       await page.fill('#pf-staff', '3');
       // アカウントやログインはない

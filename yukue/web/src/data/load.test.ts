@@ -238,6 +238,60 @@ describe('発表に付いていた資料と、資料のポイント', () => {
     expect(file?.items[1]?.points).toBeUndefined();
   });
 
+  it('制度の条件・公式の文・出典は、形の合うものだけを通す', () => {
+    const rules = [
+      { field: 'kids', anyOf: ['pre', 'school'], yes: '子どもがいる', no: '子育て世帯が対象', ask: '子どもの年齢' },
+      { field: 'staff', min: 1, max: 20, yes: '1〜20人', no: '1〜20人の事業者が対象', ask: '従業員の数', otherwise: 'maybe' },
+      { field: 'staff', anyOf: [], yes: '', no: '設定では分からない条件', ask: '', otherwise: 'maybe' }
+    ];
+    const list = cleanPrograms([
+      {
+        id: 'a',
+        name: '制度',
+        status: 'closed',
+        criteria: ['対象の文', '', 3],
+        confirm: ['たしかめること'],
+        whenNote: '必要なとき',
+        checkedAt: '2026-12-02',
+        sources: [{ name: '省', url: 'https://example.go.jp/a' }, { name: 'ちがう形', url: 'javascript:alert(1)' }, { name: 'http', url: 'http://example.go.jp/' }, { name: 'URLなし' }],
+        rules
+      },
+      { id: 'b', name: '条件の書かれていない制度', checkedAt: '12月2日', whenNote: ' ' }
+    ]);
+    expect(list?.[0]).toMatchObject({
+      status: 'closed',
+      criteria: ['対象の文'],
+      confirm: ['たしかめること'],
+      whenNote: '必要なとき',
+      checkedAt: '2026-12-02',
+      sources: [{ name: '省', url: 'https://example.go.jp/a' }]
+    });
+    expect(list?.[0]?.rules).toEqual(rules);
+    expect(list?.[1]).toMatchObject({ rules: undefined, criteria: undefined, confirm: undefined, sources: undefined, checkedAt: undefined, whenNote: undefined });
+  });
+
+  it('条件を1つでも読めない制度は、出さない（条件を落としたまま判定しない）', () => {
+    const ok = { field: 'kids', anyOf: ['pre'], yes: 'y', no: 'n', ask: 'a' };
+    const bad: unknown[] = [
+      { ...ok, field: 'pets' },
+      { field: 'kids', yes: 'y', no: 'n', ask: 'a' },
+      { ...ok, anyOf: 'pre' },
+      { ...ok, anyOf: ['pre', 3] },
+      { field: 'kids', anyOf: ['pre'], yes: 'y', no: 'n' },
+      { ...ok, otherwise: 'yes' },
+      { ...ok, max: 3 },
+      { field: 'staff', anyOf: ['3'], yes: 'y', no: 'n', ask: 'a' },
+      { field: 'staff', max: '20', yes: 'y', no: 'n', ask: 'a' },
+      { field: 'staff', min: 5, max: 1, yes: 'y', no: 'n', ask: 'a' },
+      { field: 'years', min: Number.NaN, yes: 'y', no: 'n', ask: 'a' },
+      '条件ではないもの'
+    ];
+    for (const r of bad) expect(cleanPrograms([{ id: 'a', name: '制度', rules: [ok, r] }]), JSON.stringify(r)).toEqual([]);
+    expect(cleanPrograms([{ id: 'a', name: '制度', rules: '条件' }])).toEqual([]);
+    // ほかの制度は、そのまま出す
+    expect(cleanPrograms([{ id: 'a', name: '制度', rules: [bad[0]] }, { id: 'b', name: '別の制度', rules: [ok] }])?.map(p => p.id)).toEqual(['b']);
+  });
+
   it('制度の締切は、日付の形のときだけ残す（締切をウォッチできる）', () => {
     const list = cleanPrograms([
       { id: 'a', name: '締切のある制度', deadline: '2026-12-15' },

@@ -161,7 +161,7 @@ const ProgramS = z.object({
   amtNote: z.string().catch(''),
   who: z.string().catch(''),
   by: z.string().catch(''),
-  status: z.enum(['open', 'soon', 'always']).catch('always'),
+  status: z.enum(['open', 'soon', 'always', 'closed']).catch('always'),
   statusText: z.string().catch(''),
   link: Link,
   apply: ApplyS.optional().catch(undefined),

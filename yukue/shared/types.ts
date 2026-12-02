@@ -217,7 +217,7 @@ export interface ProgramApply {
   };
 }
 
-/** 人が整えた制度。合うかどうかの規則は web 側が id で持つ。 */
+/** 人が整えた制度。設定に合うかどうかは、rules を web 側（src/lib/match.ts）が読んで決める。出典は yukue/docs/programs-sources.md */
 export interface Program {
   id: string;
   name: string;
@@ -228,7 +228,11 @@ export interface Program {
   amtNote: string;
   who: string;
   by: string;
-  status: 'open' | 'soon' | 'always';
+  /**
+   * 受付の状態。open：受付中／soon：これから（受付の前、または日程の発表待ち）／always：通年／
+   * closed：この年度（この回）の受付は終わった（次の受付は未発表）。くわしい言い方は statusText
+   */
+  status: 'open' | 'soon' | 'always' | 'closed';
   statusText: string;
   link: SourceLink;
   apply?: ProgramApply;
@@ -256,6 +260,8 @@ export interface ProgramRule {
   field: 'kids' | 'koyo' | 'work' | 'income' | 'bform' | 'staff' | 'years' | 'aims' | 'industry' | 'oform';
   /** 設定の値がこのどれかなら合う（kids・aims は、どれか1つでも入っていれば合う） */
   anyOf?: string[];
+  /** 数の下限（staff：従業員が1人以上なら min: 1）。max と両方あれば、その間に入っていれば合う */
+  min?: number;
   /** 数の上限（staff：従業員の数、years：創業からの年数） */
   max?: number;
   /** 合ったときの理由（「高校生年代までの子どもがいる」） */

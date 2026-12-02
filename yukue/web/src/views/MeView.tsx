@@ -145,7 +145,7 @@ export function MeView() {
                     </option>
                   ))}
                 </select>
-                <p className="f-h">地域の制度をさがすのに使います（このサンプルに入っているのは国の制度だけです）。</p>
+                <p className="f-h">地域の補助金をさがすのに使います（人が整えた制度の一覧に入っているのは、国の制度です）。</p>
               </div>
             )}
             {k === 'person' && (
@@ -278,7 +278,7 @@ export function MeView() {
                     <Ic name="chev" />
                   </button>
                 </div>
-                <p className="cap">判定は、サンプルの規則によるめやすです。</p>
+                <p className="cap">判定は、設定をもとにしためやすです。正式な条件は、公式の案内で確かめてください。</p>
               </>
             ) : (
               <p>立場をえらぶと、合いそうな制度の数がここに出ます。</p>

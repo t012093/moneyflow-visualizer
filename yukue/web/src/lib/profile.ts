@@ -5,6 +5,20 @@ export type KindId = keyof typeof KIND;
 export type KidsId = keyof typeof KIDS;
 export type AimId = keyof typeof AIMS;
 
+/** 制度の条件と見くらべる設定の項目（都道府県と「AIに使うか」を除いたもの） */
+export type ProfileField = 'kids' | 'work' | 'koyo' | 'income' | 'bform' | 'industry' | 'years' | 'staff' | 'aims' | 'oform';
+
+/**
+ * 立場ごとに、設定の画面（views/MeView.tsx）に出る項目。
+ * 制度の条件のうち、その立場の画面にない項目のものは、その人には使わない（たずねもしない）。
+ */
+export const PROFILE_FIELDS: Record<KindId, readonly ProfileField[]> = {
+  person: ['kids', 'work', 'koyo', 'income'],
+  biz: ['bform', 'industry', 'years', 'staff', 'aims'],
+  npo: ['oform', 'staff', 'aims'],
+  local: []
+};
+
 export interface Profile {
   /** 立場。'' は未設定 */
   kind: KindId | '';

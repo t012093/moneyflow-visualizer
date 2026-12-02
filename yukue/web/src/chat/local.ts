@@ -193,19 +193,19 @@ function ansUpdate(u: UpdateItem): ChatReply {
 
 function ansPrograms(aud: AudId, ctx: ChatContext): ChatReply {
   const list = ctx.model.programs.filter(p => aud === 'all' || p.aud.includes(aud));
-  if (!list.length) return { text: 'その立場に合う制度は、このサンプルのデータには含まれていません。' };
+  if (!list.length) return { text: 'その立場に合う制度は、いまの一覧にはありません。' };
   return {
-    text: `${aud === 'all' ? 'サンプルに入っている' : AUD[aud] + 'が使える'}制度は${list.length}件あります。\n${list
+    text: `${aud === 'all' ? '一覧にある' : AUD[aud] + 'が使える'}制度は${list.length}件あります。\n${list
       .slice(0, 5)
       .map(p => `・${p.name}：${p.amt}（${p.statusText}）`)
-      .join('\n')}\n金額や締切はサンプルです。申請の前に、担当省庁のページで最新の条件を確認してください。`,
+      .join('\n')}\n金額と条件は、公式ページで確かめた日の内容です。申請の前に、担当省庁のページで最新の条件を確認してください。`,
     action: { label: '制度をさがす を表示', run: { kind: 'programs', aud } }
   };
 }
 
 function ansProgram(p: Program): ChatReply {
   return {
-    text: `${p.name}は、${p.who}が対象の${p.kind}です。金額の目安は${p.amt}（${p.amtNote}）、担当は${p.by}、いまの状態は「${p.statusText}」です。\n金額や締切はサンプルです。くわしい条件は担当省庁のページで確認してください。`,
+    text: `${p.name}は、${p.who}が対象の${p.kind}です。金額の目安は${p.amt}（${p.amtNote}）、担当は${p.by}、いまの状態は「${p.statusText}」です。\n金額と条件は、公式ページで確かめた日の内容です。くわしい条件は担当省庁のページで確認してください。`,
     action: { label: '制度をさがす を表示', run: { kind: 'programs', aud: p.aud[0] ?? 'all' } }
   };
 }
@@ -223,7 +223,7 @@ function ansMatched(ctx: ChatContext): ChatReply {
   const summary = profileSummary(pf);
   if (!ms.length) {
     return {
-      text: `いまの設定（${summary}）に合いそうな制度は、このサンプルのデータには含まれていません。`,
+      text: `いまの設定（${summary}）に合いそうな制度は、いまの一覧にはありません。`,
       action: { label: '制度をさがす を表示', run: { kind: 'programs', aud: 'all', matched: true } }
     };
   }
@@ -240,7 +240,7 @@ function ansApply(p: Program): ChatReply {
   const ap = p.apply;
   if (!ap) return ansProgram(p);
   return {
-    text: `${p.name}の提出先は、${ap.where}です。${ap.whereNote}\nそろえるもの（サンプル）は次のとおりです。\n${ap.needs
+    text: `${p.name}の提出先は、${ap.where}です。${ap.whereNote}\nそろえるものは次のとおりです。\n${ap.needs
       .map(n => `・${n.name}`)
       .join('\n')}\n提出はご本人が行います。正式に必要なものは、公募要領や窓口で確認してください。`,
     action: { label: '申請の準備を開く', run: { kind: 'apply', id: p.id } }

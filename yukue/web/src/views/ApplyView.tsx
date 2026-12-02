@@ -125,14 +125,20 @@ export function ApplyView() {
                 </li>
               ))}
               {m.ask.map(w => (
-                <li key={w}>
+                <li key={`a-${w}`}>
+                  <Ic name="search" />
+                  {`設定に入れると、はっきりします：${w}`}
+                </li>
+              ))}
+              {m.confirm.map(w => (
+                <li key={`c-${w}`}>
                   <Ic name="search" />
                   {`たしかめること：${w}`}
                 </li>
               ))}
             </ul>
             <p className="cap">
-              {`設定（${profileSummary(st.pf)}）をもとにした、サンプルの規則によるめやすです。正式な条件は、公募要領などで確認してください。`}
+              {`設定（${profileSummary(st.pf)}）をもとにした、めやすです。正式な条件は、公募要領などで確認してください。`}
             </p>
           </>
         ) : (
@@ -175,7 +181,7 @@ export function ApplyView() {
             </li>
           ))}
         </ul>
-        <p className="cap">サンプルの一覧です。正式に必要なものは、公募要領や窓口で確認してください。</p>
+        <p className="cap">公式の案内をもとにした一覧です。人によって変わるので、正式に必要なものは、公募要領や窓口で確認してください。</p>
         {nav(0, 2)}
       </>
     );
