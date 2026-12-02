@@ -1,6 +1,6 @@
 name: Yukue CI
 
-# yukue/ 以下（収集システムと画面）の型検査・テスト・ビルド。
+# yukue/ 以下（収集システム・サーバー・画面）の型検査・テスト・ビルド。
 # 毎日の収集が送るデータのコミットでは動かない（GITHUB_TOKEN での push は、ほかのワークフローを起こさないため）。
 
 on:
@@ -41,6 +41,34 @@ jobs:
       - name: Type check
         run: npm run typecheck
 
+      - name: Test
+        run: npm test
+
+  server:
+    name: Server
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: yukue/server
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: yukue/server/package-lock.json
+
+      - name: Install
+        run: npm ci
+
+      - name: Type check
+        run: npm run typecheck
+
+      # 通信はしない。AIはにせのクライアントに差し替えて確かめる（ANTHROPIC_API_KEY は使わない）
       - name: Test
         run: npm test
 

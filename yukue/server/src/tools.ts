@@ -1,0 +1,1001 @@
+import { z } from 'zod';
+import type { ChatAction, ChatViewId } from '../../shared/chat.ts';
+import type { CatalogItem, JGrant, Matter, RsProject, RsProjectLite, SourceLink, ThemeId, UpdateItem } from '../../shared/types.ts';
+import { looselyIncludes, ministryName, type Budget, type BudgetEntry, type DataStore, type Indexed, type Prog, type RsIdx } from './data.ts';
+import { addDays, capLimit, clip, dedupeSources, fmtCho, fmtYen, isHttps, norm, pct, perPerson, score, terms, YMD_RE } from './text.ts';
+
+/**
+ * データを調べる道具。MCPサーバーと「AIに聞く」の両方が、この定義をそのまま使う。
+ * 1つの道具は、名前・日本語の説明（AIが「いつ使うか」を判断する材料）・入力の形（zod）・処理（純粋な関数）からなる。
+ * 結果は、そのまま JSON にできる小さなデータと、もとにした公式のページ（sources）。
+ */
+
+export interface ToolContext {
+  data: DataStore;
+  /** きょう（日本時間、YYYY-MM-DD） */
+  today: string;
+}
+
+/** 画面に出すための操作（「AIに聞く」では action のイベントになる） */
+export interface ScreenAction {
+  label: string;
+  action: ChatAction;
+}
+
+export interface ToolResult {
+  sources: SourceLink[];
+  /** 画面に表示するための操作。MCP ではデータの一部として返す */
+  screen?: ScreenAction;
+  [key: string]: unknown;
+}
+
+export type ToolRun = { ok: true; result: ToolResult } | { ok: false; error: string };
+
+export interface Tool {
+  name: string;
+  /** 画面や Claude の一覧に出す日本語の名前 */
+  title: string;
+  /** 「AIに聞く」で、調べているあいだに出す言い方 */
+  label: string;
+  description: string;
+  schema: z.ZodObject;
+  /** 「AIに聞く」の中だけで使う（MCP には出さない） */
+  chatOnly?: boolean;
+  run(input: unknown, ctx: ToolContext): ToolRun;
+}
+
+function tool<S extends z.ZodObject>(def: {
+  name: string;
+  title: string;
+  label: string;
+  description: string;
+  input: S;
+  chatOnly?: boolean;
+  handler: (input: z.infer<S>, ctx: ToolContext) => ToolResult;
+}): Tool {
+  return {
+    name: def.name,
+    title: def.title,
+    label: def.label,
+    description: def.description,
+    schema: def.input,
+    chatOnly: def.chatOnly,
+    run(input, ctx) {
+      const parsed = def.input.safeParse(input ?? {});
+      if (!parsed.success) {
+        return { ok: false, error: '入力の形が合いません：' + parsed.error.issues.map(i => `${i.path.join('.') || '入力'}：${i.message}`).join('、') };
+      }
+      try {
+        return { ok: true, result: def.handler(parsed.data, ctx) };
+      } catch (e) {
+        return { ok: false, error: '道具の実行に失敗しました：' + (e instanceof Error ? e.message : String(e)) };
+      }
+    }
+  };
+}
+
+/** AIに渡す入力の形（JSON Schema）。$schema は外す */
+export function inputJsonSchema(t: Tool): { type: 'object'; [k: string]: unknown } {
+  const { $schema: _drop, ...rest } = z.toJSONSchema(t.schema, { io: 'input' }) as Record<string, unknown>;
+  return { ...rest, type: 'object' };
+}
+
+/* ---------- 共通の言い方 ---------- */
+
+export const NOT_LOADED = 'このデータはまだ取り込まれていません';
+
+const TYPE_NAMES: Record<string, string> = { law: '法律', budget: '予算', tax: '税', system: '制度', grant: '補助金', news: '発表' };
+const THEME_NAMES: Record<ThemeId, string> = {
+  social: '社会保障',
+  debt: '国債費',
+  local: '地方',
+  defense: '防衛',
+  infra: '公共事業',
+  edu: '教育・科学',
+  industry: '産業・エネルギー',
+  other: 'その他',
+  whole: '予算全体・税'
+};
+const AUD_NAMES: Record<string, string> = { family: '子育て世帯', person: '個人', biz: '事業者・中小企業', npo: 'NPO・団体', local: '自治体' };
+const VIEW_NAMES: Record<ChatViewId, string> = {
+  home: 'ホーム',
+  flow: 'お金の流れ',
+  updates: '政策の動き',
+  find: '制度をさがす',
+  watch: 'ウォッチ',
+  me: 'マイページ',
+  apply: '申請の準備',
+  connect: 'AIとつなぐ',
+  about: 'このサイトについて'
+};
+const WRITTEN_BY: Record<string, string> = { curated: '人が確かめて書いた', ai: 'AIが発表の本文から整えた', rules: '題と発表元から規則で分類した' };
+
+/** 行政事業レビューのデータを使うときに、必ず添える注意 */
+export const RS_CAVEATS = [
+  '行政事業レビューの対象の事業だけです。国の支出のすべてではありません。',
+  '支出先の金額は、事業の中で支出の段階（国から法人へ、その法人からさらに先へ）が重なると、二重に数えていることがあります。',
+  '金額は円です。今年度の当初予算は、一般会計と特別会計の合計です。'
+];
+
+const themeName = (data: DataStore, t: string): string => data.budget()?.themes[t as ThemeId]?.name ?? THEME_NAMES[t as ThemeId] ?? t;
+
+const UPDATE_TYPE_IDS = ['law', 'budget', 'tax', 'system', 'grant', 'news'] as const;
+const THEME_IDS = ['social', 'debt', 'local', 'defense', 'infra', 'edu', 'industry', 'other', 'whole'] as const;
+const AUD_IDS = ['family', 'person', 'biz', 'npo', 'local'] as const;
+
+const limitArg = z.number().optional().describe('返す件数（既定10、最大30）');
+const ymdArg = (d: string) => z.string().regex(YMD_RE).optional().describe(d);
+
+/** 検索の結果を、点数の高い順（同点は tie の順）に並べる */
+function rank<T>(list: readonly Indexed<T>[], ts: string[], tie: (a: T, b: T) => number, keep: (x: T) => boolean = () => true, boost: (x: T) => number = () => 1): T[] {
+  const hits: { x: T; s: number }[] = [];
+  for (const { item, fields } of list) {
+    if (!keep(item)) continue;
+    const s = score(fields, ts) * boost(item);
+    if (s > 0) hits.push({ x: item, s });
+  }
+  return hits.sort((a, b) => b.s - a.s || tie(a.x, b.x)).map(h => h.x);
+}
+
+const byDateDesc = (a: { date: string }, b: { date: string }): number => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0);
+
+/* ---------- 予算 ---------- */
+
+function budgetSources(b: Budget, ids: (string | undefined)[]): SourceLink[] {
+  const picked = ids.flatMap(id => b.sources.filter(s => s.id === id));
+  return dedupeSources(picked.length ? picked : b.sources);
+}
+
+function budgetBase(b: Budget) {
+  return {
+    year: `${b.fy.label}（${b.fy.west}）`,
+    budgetKind: b.fy.kind,
+    unit: '兆円',
+    ...(b.fy.sampleNote ? { dataNote: b.fy.sampleNote } : {}),
+    // 出典のURLがデータにないときは、出典の書き方だけでも渡す
+    ...(!b.sources.length && b.fy.srcShort ? { sourceNote: b.fy.srcShort } : {})
+  };
+}
+
+function trendOf(b: Budget, trend: number[] | undefined): { year: number; v: number; text: string }[] | undefined {
+  if (!trend?.length) return undefined;
+  const years = b.fy.years.slice(-trend.length);
+  if (years.length !== trend.length) return undefined;
+  return trend.map((v, i) => ({ year: years[i] as number, v, text: fmtCho(v) }));
+}
+
+const amount = (b: Budget, v: number) => ({ v, text: fmtCho(v), shareOfTotal: pct(v, b.fy.total), perPerson: perPerson(v, b.fy.pop) });
+
+function relatedProjects(data: DataStore, cats: string[] | undefined) {
+  if (!cats?.length) return undefined;
+  const idx = data.rsIndex();
+  if (!idx) return { available: false, note: NOT_LOADED + '（行政事業レビュー）' };
+  const want = new Set(cats);
+  const hits = idx.list.filter(p => want.has(p.item.c)).map(p => p.item).sort((a, b) => b.b - a.b);
+  return {
+    matchedBy: `行政事業レビューの「主要経費」が ${cats.join('・')} の事業`,
+    total: hits.length,
+    top: hits.slice(0, 5).map(p => projectLite(idx, p)),
+    caveats: RS_CAVEATS
+  };
+}
+
+function budgetEntryResult(data: DataStore, b: Budget, e: BudgetEntry): ToolResult {
+  const base = budgetBase(b);
+  if (e.kind === 'src') {
+    const s = e.src;
+    return {
+      found: true,
+      kind: '財源',
+      ...base,
+      id: s.id,
+      name: s.name,
+      amount: { v: s.v, text: fmtCho(s.v), shareOfRevenue: pct(s.v, b.fy.total) },
+      tax: !!s.tax,
+      desc: s.desc,
+      ...(trendOf(b, s.trend) ? { trend: trendOf(b, s.trend) } : {}),
+      sources: budgetSources(b, [])
+    };
+  }
+  if (e.kind === 'use') {
+    const u = e.use;
+    const items = [...(u.drill?.items ?? [])].sort((x, y) => y.v - x.v);
+    return {
+      found: true,
+      kind: '使いみち（主要経費）',
+      ...base,
+      id: u.id,
+      name: u.name,
+      longName: u.long || u.name,
+      theme: themeName(data, u.theme),
+      amount: amount(b, u.v),
+      desc: u.desc,
+      ...(trendOf(b, u.trend) ? { trend: trendOf(b, u.trend) } : {}),
+      breakdown: items.map(d => ({ id: d.id, name: d.name, text: fmtCho(d.v), shareOfGroup: pct(d.v, u.v) })),
+      sources: budgetSources(b, [u.src, ...items.map(d => d.src)])
+    };
+  }
+  const d = e.item;
+  const rel = relatedProjects(data, d.cats);
+  return {
+    found: true,
+    kind: '内訳',
+    ...base,
+    id: d.id,
+    name: d.name,
+    parent: { id: e.parent.id, name: e.parent.name },
+    amount: { ...amount(b, d.v), shareOfGroup: pct(d.v, e.parent.v) },
+    desc: d.desc,
+    ...(d.cats?.length ? { categories: d.cats } : {}),
+    ...(rel ? { projects: rel } : {}),
+    sources: dedupeSources([...budgetSources(b, [d.src, e.parent.src]), ...(rel && 'total' in rel ? [rsSource(data.rsIndex())] : [])])
+  };
+}
+
+/* ---------- 事業（行政事業レビュー） ---------- */
+
+const rsSource = (idx: RsIdx | null): SourceLink => ({ name: idx?.source.name ?? '行政事業レビュー見える化サイト', url: idx?.source.url ?? 'https://rssystem.go.jp' });
+
+function projectLite(idx: RsIdx, p: RsProjectLite) {
+  return {
+    id: p.id,
+    name: p.n,
+    ministry: ministryName(idx, p.m),
+    category: p.c,
+    budget: fmtYen(p.b),
+    ...(p.g !== p.b ? { generalAccount: fmtYen(p.g) } : {}),
+    lastYearExecuted: fmtYen(p.e),
+    lastYearRate: p.r == null ? null : p.r + '%',
+    nextRequest: fmtYen(p.q)
+  };
+}
+
+const YEAR_KEYS = ['initial', 'supplementary', 'carriedIn', 'reserve', 'available', 'executed'] as const;
+
+function yearRow(y: RsProject['years'][number]) {
+  const row: Record<string, string | number | null> = { year: y[0] };
+  YEAR_KEYS.forEach((k, i) => {
+    const v = y[i + 1] as number | null;
+    if (v != null && (v !== 0 || k === 'initial' || k === 'executed')) row[k] = fmtYen(v);
+  });
+  row.rate = y[7] == null ? null : y[7] + '%';
+  row.request = fmtYen(y[8]);
+  return row;
+}
+
+/* ---------- 動き・案件 ---------- */
+
+function updateLite(data: DataStore, u: UpdateItem) {
+  return {
+    id: u.id,
+    date: u.date,
+    type: TYPE_NAMES[u.type] ?? u.type,
+    theme: themeName(data, u.theme),
+    title: u.title,
+    summary: clip(u.summary, 140),
+    ministry: u.ministry,
+    ...(u.stage ? { stage: u.stage.label || u.stage.steps[u.stage.index] } : {}),
+    ...(u.deadline ? { deadline: u.deadline } : {}),
+    ...(u.amount ? { amount: u.amount } : {}),
+    ...(u.noise ? { routine: true } : {})
+  };
+}
+
+function matterLite(data: DataStore, m: Matter) {
+  return {
+    id: m.id,
+    title: m.title,
+    type: TYPE_NAMES[m.type] ?? m.type,
+    theme: themeName(data, m.theme),
+    stage: m.steps[m.cur],
+    progress: `${m.cur + 1}/${m.steps.length}`,
+    updatedAt: m.updatedAt,
+    ...(m.next ? { next: { what: m.next.what, when: m.next.when } } : {}),
+    openPoints: m.open?.length ?? 0,
+    ...(m.top ? { active: true } : {})
+  };
+}
+
+/* ---------- 制度 ---------- */
+
+function curatedOpen(p: Prog, today: string): boolean {
+  if (p.status === 'soon') return false;
+  return !p.deadline || p.deadline >= today;
+}
+
+function jgrantOpen(g: JGrant, today: string): boolean {
+  return (!g.start || g.start <= today) && (!g.end || g.end >= today);
+}
+
+function programLite(p: Prog, today: string) {
+  return {
+    id: p.id,
+    name: p.name,
+    kind: p.kind,
+    audience: p.aud.map(a => AUD_NAMES[a] ?? a),
+    who: p.who,
+    amount: p.amt,
+    amountNote: p.amtNote,
+    by: p.by,
+    status: p.statusText,
+    openNow: curatedOpen(p, today),
+    ...(p.deadline ? { deadline: p.deadline } : {}),
+    ...(p.criteria?.length ? { criteria: p.criteria.slice(0, 4) } : {}),
+    ...(p.apply?.draft ? { draftHelp: true } : {}),
+    checkedAt: p.checkedAt ?? null,
+    link: p.link
+  };
+}
+
+function jgrantLite(g: JGrant) {
+  return {
+    id: g.id,
+    title: g.title,
+    area: g.area,
+    maxAmount: fmtYen(g.maxAmount),
+    start: g.start,
+    end: g.end,
+    ...(g.employees ? { employees: g.employees } : {}),
+    url: g.url
+  };
+}
+
+function datasetLite(c: CatalogItem, orgName: string) {
+  return { id: c.id, title: c.t, org: orgName, formats: c.f, updated: c.m, files: c.n, url: `https://data.e-gov.go.jp/data/dataset/${encodeURIComponent(c.id)}` };
+}
+
+const unavailable = (what: string) => ({ available: false, note: `${NOT_LOADED}（${what}）`, total: 0, items: [] as unknown[], sources: [] as SourceLink[] });
+
+/* ---------- 道具 ---------- */
+
+const showFlow = tool({
+  name: 'show_flow',
+  title: 'お金の流れを表示する',
+  label: 'お金の流れを調べています',
+  description:
+    '国の一般会計予算のお金の流れ（財源 → 使いみち）を返し、画面に図を表示します。id を省くと全体（財源と使いみちの一覧、総額に占める割合、国民1人あたり）。' +
+    '使いみちの id（social・debt・local・defense・infra・edu・industry・other）を指定すると、その内訳。内訳や財源の id でも、その項目をえらんだ図になります。' +
+    '「予算の全体像」「何にいくら使っているか」「〇〇の内訳を見せて」と聞かれたら使います。金額の単位は兆円。いまは令和8年度の当初予算だけです。',
+  input: z.object({
+    id: z.string().optional().describe('使いみち・内訳・財源の id。省くと全体'),
+    drill: z.boolean().optional().describe('使いみちの内訳まで開くか（既定 true）')
+  }),
+  handler: ({ id, drill }, { data }) => {
+    const b = data.budget();
+    if (!b) return { ...unavailable('予算'), sources: [] };
+    const base = budgetBase(b);
+    if (!id) {
+      return {
+        ...base,
+        total: { v: b.fy.total, text: fmtCho(b.fy.total), perPerson: perPerson(b.fy.total, b.fy.pop), population: b.fy.popNote },
+        revenue: [...b.src].sort((x, y) => y.v - x.v).map(s => ({ id: s.id, name: s.name, text: fmtCho(s.v), share: pct(s.v, b.fy.total), tax: !!s.tax })),
+        spending: [...b.use].sort((x, y) => y.v - x.v).map(u => ({ id: u.id, name: u.name, text: fmtCho(u.v), share: pct(u.v, b.fy.total), perPerson: perPerson(u.v, b.fy.pop), hasBreakdown: !!u.drill?.items.length })),
+        screen: { label: 'お金の流れを表示', action: { kind: 'view', view: 'flow' } },
+        sources: budgetSources(b, [])
+      };
+    }
+    const e = b.entries.find(x => x.item.id === id)?.item;
+    if (!e) return { found: false, note: `「${id}」という項目は予算のデータにありません。id を省いて全体を見てください。`, sources: [] };
+    const result = budgetEntryResult(data, b, e);
+    const groupId = e.kind === 'use' ? e.id : e.kind === 'drill' ? e.parent.id : null;
+    return {
+      ...result,
+      screen: {
+        label: `お金の流れ › ${e.kind === 'drill' ? e.parent.name + ' › ' : ''}${e.name} を表示`,
+        action: { kind: 'flow', id: e.id, drill: e.kind === 'drill' ? true : groupId ? drill !== false : false }
+      }
+    };
+  }
+});
+
+const getBudgetItem = tool({
+  name: 'get_budget_item',
+  title: '予算の項目をくわしく見る',
+  label: '予算の項目を調べています',
+  description:
+    '予算の1項目（使いみち・その内訳・財源）または行政事業レビューの事業1件について、金額、総額に占める割合、国民1人あたり、推移（あれば）、説明、出典を返します。' +
+    '「防衛費はいくら？」「年金にいくら使っている？」のように、特定の項目の金額を聞かれたら使います。id が分からなければ name に名前を入れます。' +
+    '内訳に行政事業レビューの「主要経費」がひも付いていれば、その区分の大きな事業も返します。予算の金額は兆円、事業の金額は円です。',
+  input: z.object({
+    id: z.string().optional().describe('項目の id（例：defense、s-pension）か、予算事業ID（6桁）'),
+    name: z.string().optional().describe('id が分からないときの名前（例：年金、消費税）')
+  }),
+  handler: ({ id, name }, { data }) => {
+    if (id && /^\d{6}$/.test(id)) {
+      const idx = data.rsIndex();
+      if (!idx) return { ...unavailable('行政事業レビュー'), found: false };
+      const hit = idx.byId.get(id);
+      if (!hit) return { found: false, note: `予算事業ID ${id} の事業は見つかりません。`, sources: [] };
+      return { found: true, kind: '事業（行政事業レビュー）', sheetYear: idx.sheetYear, ...projectLite(idx, hit.lite), more: 'くわしくは get_project', caveats: RS_CAVEATS, sources: [rsSource(idx)] };
+    }
+    const b = data.budget();
+    if (!b) return { ...unavailable('予算'), found: false };
+    let e = id ? b.entries.find(x => x.item.id === id)?.item : undefined;
+    if (!e && (name || id)) {
+      const ts = terms(name ?? id);
+      e = rank(b.entries, ts, (x, y) => y.v - x.v)[0];
+    }
+    if (!e) return { found: false, note: '予算のデータに、その項目は見つかりません。show_flow で全体の一覧を見てください。', sources: [] };
+    return budgetEntryResult(data, b, e);
+  }
+});
+
+const listUpdates = tool({
+  name: 'list_updates',
+  title: '政策の動きを一覧する',
+  label: '政策の動きを調べています',
+  description:
+    '各府省・国会・首相官邸の発表から集めた「政策の動き」（法律・予算・税・制度・補助金・その他の発表）を、新しい順に一覧します。' +
+    '種類・分野・期間・発表元・ことばで絞り込めます。「最近の動き」「成立した法律」「社会保障の動き」「今週の発表」などを聞かれたら使います。' +
+    '人事・入札・会議資料の掲載のような定型の発表は、includeNoise を true にしない限り外します。1件をくわしく見るときは get_update。',
+  input: z.object({
+    type: z.enum([...UPDATE_TYPE_IDS, 'all']).optional().describe('種類：law 法律、budget 予算、tax 税、system 制度、grant 補助金、news その他の発表'),
+    theme: z.enum([...THEME_IDS, 'all']).optional().describe('分野：social 社会保障、debt 国債、local 地方、defense 防衛、infra 公共事業・防災、edu 教育・科学、industry 産業・エネルギー・農業、whole 予算全体・税、other その他'),
+    from: ymdArg('この日から（YYYY-MM-DD）'),
+    to: ymdArg('この日まで（YYYY-MM-DD）'),
+    days: z.number().optional().describe('きょうから数えて、さかのぼる日数（from の代わり）'),
+    ministry: z.string().optional().describe('発表元（府省の名前の一部でよい）'),
+    query: z.string().optional().describe('ことば。空白で区切ると、すべてを含むもの'),
+    includeNoise: z.boolean().optional().describe('定型の発表も含める'),
+    limit: limitArg
+  }),
+  handler: (q, { data, today }) => {
+    const idx = data.updates();
+    if (!idx) return unavailable('政策の動き');
+    const ts = terms(q.query);
+    const from = q.from ?? (q.days != null ? addDays(today, -Math.max(0, Math.round(q.days))) : undefined);
+    const keep = (u: UpdateItem) =>
+      (q.includeNoise || !u.noise) &&
+      (!q.type || q.type === 'all' || u.type === q.type) &&
+      (!q.theme || q.theme === 'all' || u.theme === q.theme) &&
+      (!from || u.date >= from) &&
+      (!q.to || u.date <= q.to) &&
+      (!q.ministry || looselyIncludes(u.ministry, q.ministry));
+    const hits = ts.length ? rank(idx.list, ts, byDateDesc, keep) : idx.list.map(x => x.item).filter(keep);
+    const limit = capLimit(q.limit);
+    const items = hits.slice(0, limit);
+    return {
+      generatedAt: idx.generatedAt,
+      total: hits.length,
+      limit,
+      items: items.map(u => updateLite(data, u)),
+      sources: dedupeSources(items.flatMap(u => u.links.slice(0, 1)))
+    };
+  }
+});
+
+const getUpdate = tool({
+  name: 'get_update',
+  title: '政策の動きを1件くわしく見る',
+  label: '政策の動きをくわしく見ています',
+  description:
+    '政策の動き1件の全体を返します：要約、いまの段階、「何が変わる／だれに関係／いつから」（あれば）、発表に付いていた資料と、資料から作ったポイント（ページと元の文つき）、一次情報のリンク、関係する案件。' +
+    'list_updates や search で見つけた動きについて、くわしく聞かれたら使います。',
+  input: z.object({ id: z.string().min(1).describe('動きのID（list_updates・search の結果の id）') }),
+  handler: ({ id }, { data }) => {
+    const idx = data.updates();
+    if (!idx) return { ...unavailable('政策の動き'), found: false };
+    const u = idx.byId.get(id);
+    if (!u) return { found: false, note: 'そのIDの動きは見つかりません。list_updates か search で探してください。', sources: [] };
+    const matter = data.matters()?.list.find(m => m.item.id === u.id || m.item.updateIds.includes(u.id))?.item;
+    const docs = u.docs ?? [];
+    return {
+      found: true,
+      id: u.id,
+      date: u.date,
+      type: TYPE_NAMES[u.type] ?? u.type,
+      theme: themeName(data, u.theme),
+      title: u.title,
+      ...(u.originalTitle && u.originalTitle !== u.title ? { originalTitle: u.originalTitle } : {}),
+      summary: u.summary,
+      ministry: u.ministry,
+      ...(u.amount ? { amount: u.amount } : {}),
+      ...(u.stage ? { stage: { now: u.stage.label || u.stage.steps[u.stage.index], steps: u.stage.steps, index: u.stage.index } } : {}),
+      ...(u.deadline ? { deadline: u.deadline } : {}),
+      ...(u.qa ? { whatChanges: u.qa.what, whoIsAffected: u.qa.who, when: u.qa.when } : {}),
+      ...(docs.length ? { documents: docs.map(d => ({ title: d.title, kind: d.kind, url: d.url })) } : {}),
+      ...(u.points?.length
+        ? { points: u.points.map(p => ({ text: p.text, document: docs[p.doc]?.title ?? null, page: p.page, quote: p.quote, by: 'AIが資料から作成' })) }
+        : {}),
+      writtenBy: WRITTEN_BY[u.enriched] ?? u.enriched,
+      ...(u.noise ? { routine: true } : {}),
+      links: u.links,
+      ...(matter ? { matter: { id: matter.id, title: matter.title, stage: matter.steps[matter.cur] } } : {}),
+      sources: dedupeSources([...u.links, ...docs.map(d => ({ name: d.title, url: d.url }))])
+    };
+  }
+});
+
+const findPrograms = tool({
+  name: 'find_programs',
+  title: '制度・補助金をさがす',
+  label: '制度・補助金をさがしています',
+  description:
+    '個人・家庭・事業者などが使える制度と補助金をさがします。2種類を分けて返します：人が公式ページをもとに整えた主な制度（curated）と、Jグランツ（国の補助金の電子申請サイト）で受付中の補助金（jgrants）。' +
+    '立場・地域・ことば・いま受付中か・締切が何日以内か、で絞り込めます。「子育て世帯が使える制度は？」「東京都の中小企業向けの補助金」「締切が近い補助金」などを聞かれたら使います。' +
+    'Jグランツの補助金には立場の情報がないので、立場では絞り込みません。対象になるかの判断はせず、条件は公式ページで確かめるよう伝えてください。',
+  input: z.object({
+    audience: z.enum(AUD_IDS).optional().describe('立場：family 子育て世帯、person 個人、biz 事業者・中小企業、npo NPO・団体、local 自治体'),
+    area: z.string().optional().describe('都道府県（例：東京都）。Jグランツの対象地域で絞り込む（「全国」のものは含める）'),
+    query: z.string().optional().describe('ことば（例：省エネ 設備）'),
+    openNow: z.boolean().optional().describe('いま受け付けているものだけ'),
+    deadlineWithinDays: z.number().optional().describe('締切が、きょうから何日以内のものだけ'),
+    source: z.enum(['all', 'curated', 'jgrants']).optional().describe('どちらから探すか（既定 all）'),
+    limit: limitArg
+  }),
+  handler: (q, { data, today }) => {
+    const ts = terms(q.query);
+    const limit = capLimit(q.limit);
+    const until = q.deadlineWithinDays != null ? addDays(today, Math.max(0, Math.round(q.deadlineWithinDays))) : null;
+    const notes: string[] = [];
+    const out: Record<string, unknown> = { today };
+    const sources: SourceLink[] = [];
+
+    if (q.source !== 'jgrants') {
+      const curated = data.curated();
+      if (!curated) out.curated = unavailable('制度');
+      else {
+        const keep = (p: Prog) =>
+          (!q.audience || p.aud.includes(q.audience)) &&
+          (!q.openNow || curatedOpen(p, today)) &&
+          (!until || (!!p.deadline && p.deadline >= today && p.deadline <= until));
+        const hits = ts.length ? rank(curated, ts, () => 0, keep) : curated.map(x => x.item).filter(keep);
+        const items = hits.slice(0, limit);
+        out.curated = { total: hits.length, items: items.map(p => programLite(p, today)) };
+        sources.push(...items.flatMap(p => [p.link, ...(p.sources ?? [])]));
+        if (q.area) notes.push('主な制度（curated）は国の制度で、地域では絞り込んでいません。');
+        if (items.some(p => !p.checkedAt)) notes.push('checkedAt のない制度は、金額や条件を公式ページで確かめる前のものです。');
+      }
+    }
+    if (q.source !== 'curated') {
+      const jg = data.jgrants();
+      if (!jg) out.jgrants = unavailable('Jグランツ');
+      else {
+        const area = q.area ? norm(q.area) : null;
+        const keep = (g: JGrant) =>
+          (!area || norm(g.area).includes(area) || g.area.includes('全国')) &&
+          (!q.openNow || jgrantOpen(g, today)) &&
+          (!until || (!!g.end && g.end >= today && g.end <= until));
+        const soonest = (a: JGrant, b: JGrant) => (a.end ?? '9999') < (b.end ?? '9999') ? -1 : (a.end ?? '9999') > (b.end ?? '9999') ? 1 : 0;
+        const hits = ts.length ? rank(jg.list, ts, soonest, keep) : jg.list.map(x => x.item).filter(keep).sort(soonest);
+        const items = hits.slice(0, limit);
+        out.jgrants = { generatedAt: jg.generatedAt, total: hits.length, items: items.map(jgrantLite) };
+        sources.push(...items.map(g => ({ name: `Jグランツ：${g.title}`, url: g.url })));
+        if (q.audience) notes.push('Jグランツの補助金には立場の情報がないため、立場では絞り込んでいません。');
+      }
+    }
+    if (notes.length) out.notes = notes;
+    return { ...out, sources: dedupeSources(sources) };
+  }
+});
+
+const search = tool({
+  name: 'search',
+  title: 'まとめて検索する',
+  label: 'データ全体から探しています',
+  description:
+    'ことばで、政策の動き・制度と補助金・案件・予算の項目・行政事業レビューの事業・国のデータの目録をまとめて検索し、種類ごとに返します。' +
+    '何について聞かれているか、どの道具で調べればよいかが分からないときに、最初に使います。空白で区切ると、すべてを含むものを探します（カタカナとひらがな、全角と半角は区別しません）。',
+  input: z.object({
+    query: z.string().min(1).describe('探すことば'),
+    limit: z.number().optional().describe('種類ごとに返す件数（既定5、最大10）')
+  }),
+  handler: ({ query, limit }, { data, today }) => {
+    const ts = terms(query);
+    const n = capLimit(limit, 5, 10);
+    const groups: Record<string, unknown> = {};
+    const sources: SourceLink[] = [];
+
+    const up = data.updates();
+    if (!up) groups.updates = unavailable('政策の動き');
+    else {
+      // 定型の発表は下げる
+      const hits = rank(up.list, ts, byDateDesc, () => true, u => (u.noise ? 0.4 : 1));
+      groups.updates = { total: hits.length, items: hits.slice(0, n).map(u => updateLite(data, u)) };
+      sources.push(...hits.slice(0, n).flatMap(u => u.links.slice(0, 1)));
+    }
+
+    const programs: unknown[] = [];
+    let programTotal = 0;
+    const cur = data.curated();
+    if (cur) {
+      const hits = rank(cur, ts, () => 0);
+      programTotal += hits.length;
+      programs.push(...hits.slice(0, n).map(p => ({ from: '主な制度', ...programLite(p, today) })));
+      sources.push(...hits.slice(0, n).map(p => p.link));
+    }
+    const jg = data.jgrants();
+    if (jg) {
+      const hits = rank(jg.list, ts, () => 0);
+      programTotal += hits.length;
+      programs.push(...hits.slice(0, Math.max(0, n - programs.length)).map(g => ({ from: 'Jグランツ', ...jgrantLite(g) })));
+    }
+    groups.programs = cur || jg ? { total: programTotal, items: programs.slice(0, n) } : unavailable('制度');
+
+    const mt = data.matters();
+    if (!mt) groups.matters = unavailable('案件');
+    else {
+      const hits = rank(mt.list, ts, (a, b) => (a.updatedAt < b.updatedAt ? 1 : -1));
+      groups.matters = { total: hits.length, items: hits.slice(0, n).map(m => matterLite(data, m)) };
+      sources.push(...hits.slice(0, n).flatMap(m => m.links.slice(0, 1)));
+    }
+
+    const b = data.budget();
+    if (!b) groups.budget = unavailable('予算');
+    else {
+      const hits = rank(b.entries, ts, (x, y) => y.v - x.v);
+      groups.budget = {
+        unit: '兆円',
+        total: hits.length,
+        items: hits.slice(0, n).map(e => ({ id: e.id, kind: e.kind === 'src' ? '財源' : e.kind === 'use' ? '使いみち' : '内訳', name: e.name, ...(e.kind === 'drill' ? { parent: e.parent.name } : {}), text: fmtCho(e.v), share: pct(e.v, b.fy.total) }))
+      };
+      if (hits.length) sources.push(...budgetSources(b, []));
+    }
+
+    const rs = data.rsIndex();
+    if (!rs) groups.projects = unavailable('行政事業レビュー');
+    else {
+      const hits = rank(rs.list, ts, (x, y) => y.b - x.b);
+      groups.projects = { total: hits.length, items: hits.slice(0, n).map(p => projectLite(rs, p)), caveats: RS_CAVEATS };
+      if (hits.length) sources.push(rsSource(rs));
+    }
+
+    const cat = data.catalog();
+    if (!cat) groups.datasets = unavailable('国のデータの目録');
+    else {
+      const hits = rank(cat.list, ts, (x, y) => (x.m < y.m ? 1 : x.m > y.m ? -1 : 0));
+      const items = hits.slice(0, n).map(c => datasetLite(c, cat.orgs.get(c.o)?.name ?? c.o));
+      groups.datasets = { total: hits.length, items };
+      sources.push(...items.map(i => ({ name: i.title, url: i.url })));
+    }
+
+    return { query, groups, sources: dedupeSources(sources) };
+  }
+});
+
+const listMatters = tool({
+  name: 'list_matters',
+  title: '案件の進み具合を一覧する',
+  label: '案件の進み具合を調べています',
+  description:
+    '時間をかけて進む案件（国会に出ている法案、来年度予算・補正予算の編成など）を一覧します。いまの段階、次に起きること、まだ決まっていないことの数を返します。' +
+    '「いま国会で審議中の法案は？」「予算の編成はどこまで進んだ？」「追いかける価値のある動きは？」などを聞かれたら使います。1件をくわしく見るときは get_matter。',
+  input: z.object({
+    type: z.enum(['law', 'budget', 'tax', 'system', 'grant']).optional().describe('種類'),
+    theme: z.enum(THEME_IDS).optional().describe('分野'),
+    query: z.string().optional().describe('ことば'),
+    active: z.boolean().optional().describe('いま動いている主な案件だけ'),
+    limit: limitArg
+  }),
+  handler: (q, { data }) => {
+    const mt = data.matters();
+    if (!mt) return unavailable('案件');
+    const ts = terms(q.query);
+    const keep = (m: Matter) => (!q.type || m.type === q.type) && (!q.theme || m.theme === q.theme) && (!q.active || !!m.top);
+    const hits = ts.length ? rank(mt.list, ts, (a, b) => (a.updatedAt < b.updatedAt ? 1 : -1), keep) : mt.list.map(x => x.item).filter(keep);
+    const limit = capLimit(q.limit);
+    const items = hits.slice(0, limit);
+    return { generatedAt: mt.generatedAt, total: hits.length, limit, items: items.map(m => matterLite(data, m)), sources: dedupeSources(items.flatMap(m => m.links.slice(0, 1))) };
+  }
+});
+
+const getMatter = tool({
+  name: 'get_matter',
+  title: '案件を1件くわしく見る',
+  label: '案件の経過を調べています',
+  description:
+    '案件1件の全体を返します：段階の並びといまの段階、日付つきの出来事、まだ決まっていないこと（発表で「未定」とされたものか、発表に書かれていないものかの区別と、元の言葉）、次の節目、一次情報。' +
+    '「この法案はいまどうなっている？」「何がまだ決まっていない？」「次はいつ動く？」と聞かれたら使います。',
+  input: z.object({ id: z.string().min(1).describe('案件のID（list_matters・search の結果の id）') }),
+  handler: ({ id }, { data }) => {
+    const mt = data.matters();
+    if (!mt) return { ...unavailable('案件'), found: false };
+    const m = mt.byId.get(id);
+    if (!m) return { found: false, note: 'そのIDの案件は見つかりません。list_matters か search で探してください。', sources: [] };
+    const up = data.updates();
+    const related = m.updateIds.slice(0, 10).flatMap(uid => {
+      const u = up?.byId.get(uid);
+      return u ? [{ id: u.id, date: u.date, title: u.title }] : [];
+    });
+    return {
+      found: true,
+      id: m.id,
+      title: m.title,
+      type: TYPE_NAMES[m.type] ?? m.type,
+      theme: themeName(data, m.theme),
+      origin: m.origin === 'bill' ? '国会の議案から自動で組み立てた' : '人が定義し、動きを自動でひも付けた',
+      steps: m.steps,
+      stage: { now: m.steps[m.cur], index: m.cur },
+      ...(m.amount ? { amount: m.amount } : {}),
+      ...(m.summary ? { summary: m.summary } : {}),
+      ...(m.qa ? { whatChanges: m.qa.what, whoIsAffected: m.qa.who, when: m.qa.when } : {}),
+      events: m.events.map(e => ({ date: e.date, stage: m.steps[e.at] ?? null, text: e.text, ...(e.links?.length ? { links: e.links } : {}) })),
+      open: (m.open ?? []).map(p => ({
+        question: p.q,
+        basis: p.basis === 'said' ? '発表で「未定」とされている' : '発表に書かれていない',
+        ...(p.quote ? { quote: p.quote } : {}),
+        decidedAt: m.steps[p.at] ?? null,
+        ...(p.due ? { due: p.due } : {}),
+        writtenBy: p.by === 'ai' ? 'AI' : '人'
+      })),
+      ...(m.next ? { next: { what: m.next.what, when: m.next.when, stage: m.steps[m.next.at] ?? null, ...(m.next.note ? { note: m.next.note } : {}) } } : {}),
+      updatedAt: m.updatedAt,
+      relatedUpdates: related,
+      links: m.links,
+      sources: dedupeSources([...m.links, ...m.events.flatMap(e => e.links ?? [])])
+    };
+  }
+});
+
+const searchProjects = tool({
+  name: 'search_projects',
+  title: '事業をさがす（行政事業レビュー）',
+  label: '国の事業を調べています',
+  description:
+    '行政事業レビューに載っている国の事業（約5,800件）を、ことば・府省庁・主要経費の区分でさがし、今年度の当初予算、前年度の執行額と執行率、翌年度の要求額を返します。' +
+    '「〇〇の事業にいくら使われている？」「〇〇省の大きい事業は？」と、予算の内訳より細かい事業の単位で聞かれたら使います。金額は円。' +
+    'レビューの対象の事業だけで国の支出のすべてではないこと、支出の段階が重なると合計が二重になることがあることを、答えに添えてください。1件をくわしく見るときは get_project。',
+  input: z.object({
+    query: z.string().optional().describe('ことば（事業名・区分・府省庁）'),
+    ministry: z.string().optional().describe('府省庁の名前（一部でよい）'),
+    category: z.string().optional().describe('主要経費の区分（例：防衛関係費、医療給付費）'),
+    sort: z.enum(['relevance', 'budget']).optional().describe('並べ方（既定：ことばがあれば合う順、なければ予算の大きい順）'),
+    limit: limitArg
+  }),
+  handler: (q, { data }) => {
+    const idx = data.rsIndex();
+    if (!idx) return { ...unavailable('行政事業レビュー'), caveats: RS_CAVEATS };
+    const ts = terms(q.query);
+    const keep = (p: RsProjectLite) =>
+      (!q.ministry || looselyIncludes(ministryName(idx, p.m), q.ministry)) && (!q.category || looselyIncludes(p.c, q.category));
+    const byBudget = (a: RsProjectLite, b: RsProjectLite) => b.b - a.b;
+    let hits = ts.length ? rank(idx.list, ts, byBudget, keep) : idx.list.map(x => x.item).filter(keep).sort(byBudget);
+    if (q.sort === 'budget' && ts.length) hits = [...hits].sort(byBudget);
+    const limit = capLimit(q.limit);
+    return {
+      sheetYear: idx.sheetYear,
+      asOf: idx.asOf,
+      unit: '円',
+      total: hits.length,
+      limit,
+      items: hits.slice(0, limit).map(p => projectLite(idx, p)),
+      caveats: RS_CAVEATS,
+      sources: [rsSource(idx)]
+    };
+  }
+});
+
+const getProject = tool({
+  name: 'get_project',
+  title: '事業を1件くわしく見る（行政事業レビュー）',
+  label: '事業の予算と支出先を調べています',
+  description:
+    '行政事業レビューの事業1件について、目的と概要、実施方法、年度ごとの予算と執行、主な支出先（法人名・金額・契約の方式・役割）、公式のレビューシートを返します。' +
+    '「この事業のお金はどこに払われている？」「執行率は？」と聞かれたら使います。金額は円。支出先の金額は、支出の段階が重なると二重に数えていることがあります。',
+  input: z.object({
+    id: z.string().regex(/^\d{6}$/).describe('予算事業ID（6桁）'),
+    payeeLimit: z.number().optional().describe('返す支出先の数（既定10、最大30）')
+  }),
+  handler: ({ id, payeeLimit }, { data }) => {
+    const idx = data.rsIndex();
+    if (!idx) return { ...unavailable('行政事業レビュー'), found: false, caveats: RS_CAVEATS };
+    const hit = data.rsProject(id);
+    if (!hit) return { found: false, note: `予算事業ID ${id} の事業は見つかりません。search_projects で探してください。`, sources: [rsSource(idx)] };
+    const base = { found: true, sheetYear: idx.sheetYear, unit: '円', ...projectLite(idx, hit.lite), caveats: RS_CAVEATS };
+    const d = hit.detail;
+    if (!d) return { ...base, note: 'この事業のくわしいデータ（支出先など）は、まだ取り込まれていません', sources: [rsSource(idx)] };
+    const n = capLimit(payeeLimit);
+    return {
+      ...base,
+      bureau: d.bureau,
+      categories: d.cats,
+      kind: d.kind,
+      period: { start: d.start, end: d.end },
+      purpose: clip(d.purpose, 500),
+      overview: clip(d.overview, 600),
+      methods: d.methods,
+      accounts: d.accounts,
+      years: d.years.map(yearRow),
+      payees: d.payees.slice(0, n).map(p => ({
+        name: p.name,
+        corporateNumber: p.corp,
+        amount: fmtYen(p.amount),
+        contracts: p.n,
+        method: p.method,
+        what: p.what,
+        role: p.role,
+        paidBy: p.direct ? '担当の府省庁から直接' : 'その先の支出'
+      })),
+      payeeCount: d.payeeCount,
+      ...(d.sheet ? { sheet: d.sheet } : {}),
+      ...(d.url ? { ministryPage: d.url } : {}),
+      sources: dedupeSources([
+        ...(d.sheet ? [{ name: `レビューシート：${d.name}`, url: d.sheet }] : []),
+        ...(d.url ? [{ name: `${d.ministry}：${d.name}`, url: d.url }] : []),
+        rsSource(idx)
+      ])
+    };
+  }
+});
+
+const searchPayees = tool({
+  name: 'search_payees',
+  title: '支出先の法人をさがす',
+  label: '支出先を調べています',
+  description:
+    '行政事業レビューで、国の事業からお金を受け取った法人を、名前か法人番号（13桁）でさがします。記載された支出額の合計、記載の件数、金額の大きい事業を返します。' +
+    '「〇〇株式会社は国からいくら受け取っている？」と聞かれたら使います。金額は円。支出の段階が重なると二重に数えていることがあり、レビューの対象の事業だけの合計です。',
+  input: z.object({
+    query: z.string().min(1).describe('法人名（一部でよい）か法人番号（13桁）'),
+    limit: limitArg
+  }),
+  handler: ({ query, limit }, { data }) => {
+    const idx = data.rsIndex();
+    const p = data.payees();
+    if (!p) return { ...unavailable('支出先'), caveats: RS_CAVEATS };
+    const q = query.normalize('NFKC').replace(/[\s-]/g, '');
+    const hits = /^\d{13}$/.test(q) ? (p.byCorp.get(q) ? [p.byCorp.get(q)!] : []) : rank(p.list, terms(query), (a, b) => b.a - a.a);
+    const n = capLimit(limit);
+    return {
+      unit: '円',
+      total: hits.length,
+      limit: n,
+      items: hits.slice(0, n).map(c => ({
+        corporateNumber: c.id,
+        name: c.n,
+        total: fmtYen(c.a),
+        records: c.k,
+        projects: c.p.map(pid => ({ id: pid, name: idx?.byId.get(pid)?.lite.n ?? null }))
+      })),
+      caveats: RS_CAVEATS,
+      sources: [rsSource(idx)]
+    };
+  }
+});
+
+const searchDatasets = tool({
+  name: 'search_datasets',
+  title: '国のデータの目録をさがす',
+  label: '国のデータの目録を探しています',
+  description:
+    'e-Govデータポータルの、国や自治体が公開しているデータセットの目録を、ことば・機関・ファイルの形式（CSV・XLSX・PDF など）でさがします。題、機関、形式、更新日、ページのURLを返します。' +
+    '「〇〇の統計データはどこにある？」「CSVで手に入るデータは？」と聞かれたら使います。データの中身は返しません。',
+  input: z.object({
+    query: z.string().optional().describe('ことば'),
+    org: z.string().optional().describe('機関の名前（一部でよい）'),
+    format: z.string().optional().describe('ファイルの形式（例：CSV）'),
+    limit: limitArg
+  }),
+  handler: (q, { data }) => {
+    const cat = data.catalog();
+    if (!cat) return unavailable('国のデータの目録');
+    const ts = terms(q.query);
+    const fmt = q.format ? q.format.normalize('NFKC').trim().toUpperCase() : null;
+    const orgName = (c: CatalogItem) => cat.orgs.get(c.o)?.name ?? c.o;
+    const keep = (c: CatalogItem) => (!fmt || c.f.some(f => f.toUpperCase() === fmt)) && (!q.org || looselyIncludes(orgName(c), q.org));
+    const newest = (a: CatalogItem, b: CatalogItem) => (a.m < b.m ? 1 : a.m > b.m ? -1 : 0);
+    const hits = ts.length ? rank(cat.list, ts, newest, keep) : cat.list.map(x => x.item).filter(keep).sort(newest);
+    const n = capLimit(q.limit);
+    const items = hits.slice(0, n).map(c => datasetLite(c, orgName(c)));
+    return {
+      generatedAt: cat.generatedAt,
+      catalogTotal: cat.total,
+      total: hits.length,
+      limit: n,
+      items,
+      license: cat.source.license,
+      sources: dedupeSources([{ name: cat.source.name, url: cat.source.url }, ...items.map(i => ({ name: i.title, url: i.url }))])
+    };
+  }
+});
+
+const getCalendar = tool({
+  name: 'get_calendar',
+  title: 'これからの予定を見る',
+  label: 'これからの予定を見ています',
+  description:
+    'これからの予定（締切、会議、予算の決定の時期など）を、日付の近い順に返します。「今月の締切は？」「来週なにがある？」と聞かれたら使います。日付が決まっていないものは、目安の時期（「12月下旬」など）で書いてあります。',
+  input: z.object({
+    days: z.number().optional().describe('きょうから何日先までか（既定60、最大366）'),
+    limit: limitArg
+  }),
+  handler: ({ days, limit }, { data, today }) => {
+    const cal = data.calendar();
+    if (!cal) return unavailable('予定');
+    const until = addDays(today, Math.min(366, Math.max(0, Math.round(days ?? 60))));
+    const up = data.updates();
+    const hits = cal.filter(c => c.date >= today && c.date <= until);
+    const n = capLimit(limit);
+    const items = hits.slice(0, n).map(c => {
+      const u = c.updateId ? up?.byId.get(c.updateId) : undefined;
+      return { date: c.date, when: c.when, title: c.title, note: c.note, ...(u ? { update: { id: u.id, title: u.title } } : {}) };
+    });
+    const linked = hits.slice(0, n).flatMap(c => (c.updateId ? (up?.byId.get(c.updateId)?.links.slice(0, 1) ?? []) : []));
+    return { today, until, total: hits.length, limit: n, items, sources: dedupeSources(linked) };
+  }
+});
+
+const showOnScreen = tool({
+  name: 'show_on_screen',
+  title: '画面に表示する',
+  label: '画面を切り替えています',
+  chatOnly: true,
+  description:
+    '答えに合わせて、利用者が見ている画面を切り替えます。答えに出てきた1件の動き・案件・事業・制度の一覧などを、利用者がその場で確かめられるようにしたいときに使います（1回の答えで1回まで）。' +
+    'kind ごとに使う項目：update（id：動きのID）、updates（type・theme で絞り込んだ政策の動き）、programs（aud：立場、matched：あなたに合う制度）、apply（id：制度のID、申請の準備）、' +
+    'watch（id：案件のID）、project（id：予算事業ID）、search（query：横断検索のことば）、view（view：home・flow・updates・find・watch・me・apply・connect・about）。お金の流れの図は show_flow を使います。',
+  input: z.object({
+    kind: z.enum(['update', 'updates', 'programs', 'apply', 'watch', 'project', 'search', 'view']),
+    id: z.string().optional(),
+    type: z.enum([...UPDATE_TYPE_IDS, 'all']).optional(),
+    theme: z.enum([...THEME_IDS, 'all']).optional(),
+    aud: z.enum([...AUD_IDS, 'all']).optional(),
+    matched: z.boolean().optional(),
+    query: z.string().optional(),
+    view: z.enum(['home', 'flow', 'updates', 'find', 'watch', 'me', 'apply', 'connect', 'about']).optional()
+  }),
+  handler: (q, { data }) => {
+    const fail = (note: string): ToolResult => ({ ok: false, note, sources: [] });
+    const done = (screen: ScreenAction): ToolResult => ({ ok: true, screen, sources: [] });
+    switch (q.kind) {
+      case 'update': {
+        const u = q.id ? data.updates()?.byId.get(q.id) : undefined;
+        return u ? done({ label: 'この動きを開く', action: { kind: 'update', id: u.id } }) : fail('そのIDの動きはありません。');
+      }
+      case 'updates':
+        return done({ label: '政策の動きを表示', action: { kind: 'updates', type: q.type ?? 'all', theme: q.theme ?? 'all' } });
+      case 'programs':
+        return done({
+          label: q.matched ? 'あなたに合う制度を表示' : '制度をさがす を表示',
+          action: { kind: 'programs', aud: q.aud ?? 'all', ...(q.matched ? { matched: true } : {}) }
+        });
+      case 'apply': {
+        const p = q.id ? data.program(q.id) : null;
+        return p?.apply ? done({ label: '申請の準備を開く', action: { kind: 'apply', id: p.id } }) : fail('その制度には、申請の準備の画面がありません。');
+      }
+      case 'watch': {
+        const mt = data.matters();
+        if (!mt) return fail(NOT_LOADED + '（案件）');
+        const m = q.id ? mt.byId.get(q.id) : undefined;
+        return m ? done({ label: 'この案件を開く', action: { kind: 'watch', id: m.id } }) : fail('そのIDの案件はありません。');
+      }
+      case 'project': {
+        const idx = data.rsIndex();
+        if (!idx) return fail(NOT_LOADED + '（行政事業レビュー）');
+        return q.id && idx.byId.has(q.id) ? done({ label: 'この事業を開く', action: { kind: 'project', id: q.id } }) : fail('その予算事業IDの事業はありません。');
+      }
+      case 'search': {
+        const query = clip(q.query, 60);
+        return query ? done({ label: `「${query}」で探す`, action: { kind: 'search', query } }) : fail('query を入れてください。');
+      }
+      case 'view':
+        return q.view ? done({ label: `${VIEW_NAMES[q.view]}を開く`, action: { kind: 'view', view: q.view } }) : fail('view を入れてください。');
+    }
+  }
+});
+
+/** すべての道具（並びは固定。AIに渡す定義が毎回同じになるように） */
+export const TOOLS: readonly Tool[] = [
+  showFlow,
+  getBudgetItem,
+  listUpdates,
+  getUpdate,
+  findPrograms,
+  search,
+  listMatters,
+  getMatter,
+  searchProjects,
+  getProject,
+  searchPayees,
+  searchDatasets,
+  getCalendar,
+  showOnScreen
+];
+
+export const TOOL_BY_NAME: ReadonlyMap<string, Tool> = new Map(TOOLS.map(t => [t.name, t]));
+
+/** MCP に出す道具（画面を動かす道具は外す） */
+export const MCP_TOOLS: readonly Tool[] = TOOLS.filter(t => !t.chatOnly);
+
+/** 出典の名前に使える https のリンクか（テストと chat から使う） */
+export const isSourceLink = (s: unknown): s is SourceLink => !!s && typeof s === 'object' && isHttps((s as SourceLink).url);

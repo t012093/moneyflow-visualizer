@@ -1,0 +1,153 @@
+{
+ "generatedAt": "2026-11-25T00:00:00.000Z",
+ "items": [
+  {
+   "id": "m:vat",
+   "title": "飲食料品の消費税率を1%に下げる法案",
+   "type": "tax",
+   "theme": "whole",
+   "steps": [
+    "要望",
+    "与党大綱",
+    "閣議決定",
+    "国会審議",
+    "成立",
+    "施行"
+   ],
+   "cur": 3,
+   "amount": "減収の見込みは未公表",
+   "summary": "2027年4月から2年間、飲食料品の消費税率を8%から1%に下げ、中低所得の就業者に支援金を出す法案。11月6日に衆議院で可決された。",
+   "qa": {
+    "what": "飲食料品にかかる消費税率が8%から1%になる。あわせて「就業者負担軽減支援金」をつくる。支給額は政令で決める。",
+    "who": "食料品を買うすべての人。支援金は中低所得で働いている人。",
+    "when": "成立すれば2027年4月から2年間。"
+   },
+   "events": [
+    {
+     "date": "2026-11-06",
+     "at": 3,
+     "text": "衆議院で可決された。",
+     "updateId": "curated:vat",
+     "links": [
+      {
+       "name": "衆議院 議案経過",
+       "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE342E.htm"
+      }
+     ]
+    }
+   ],
+   "open": [
+    {
+     "q": "減収の見込み",
+     "s": "減収",
+     "at": 4,
+     "basis": "said",
+     "quote": "減収の見込みは未公表",
+     "by": "curated"
+    },
+    {
+     "q": "支援金の支給額",
+     "s": "支給額",
+     "at": 5,
+     "basis": "said",
+     "quote": "支給額は政令で決める",
+     "by": "curated"
+    }
+   ],
+   "links": [
+    {
+     "name": "衆議院 議案経過",
+     "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE342E.htm"
+    }
+   ],
+   "updateIds": [
+    "curated:vat"
+   ],
+   "origin": "curated",
+   "top": true,
+   "updatedAt": "2026-11-06"
+  },
+  {
+   "id": "m:fy27",
+   "title": "令和9年度予算の編成",
+   "type": "budget",
+   "theme": "whole",
+   "steps": [
+    "概算要求",
+    "政府案",
+    "国会審議",
+    "成立",
+    "執行",
+    "決算"
+   ],
+   "cur": 1,
+   "amount": "概算要求 143.1兆円",
+   "summary": "来年度予算をどういう考え方で組むかを示す「基本方針」の原案が、経済財政諮問会議に示された。与党との調整を経て成案になる。",
+   "qa": {
+    "what": "来年度予算の重点と規律の考え方が固まる。これをもとに年末の政府案をつくる。",
+    "who": "来年度の国の事業すべて。",
+    "when": "成案は次回の諮問会議に。政府案の決定時期は未定（例年は12月下旬）。"
+   },
+   "events": [
+    {
+     "date": "2026-11-24",
+     "at": 1,
+     "text": "「編成の基本方針」の原案が経済財政諮問会議に示された。",
+     "updateId": "curated:fy27",
+     "links": [
+      {
+       "name": "経済財政諮問会議",
+       "url": "https://www5.cao.go.jp/keizai-shimon/kaigi/minutes/2026/1124agenda.html"
+      }
+     ]
+    }
+   ],
+   "open": [
+    {
+     "q": "政府案の決定時期",
+     "s": "時期",
+     "at": 1,
+     "basis": "said",
+     "quote": "政府案の決定時期は未定（例年は12月下旬）",
+     "by": "curated"
+    }
+   ],
+   "next": {
+    "at": 1,
+    "when": "例年は12月下旬",
+    "s": "政府案",
+    "what": "政府案の決定"
+   },
+   "links": [
+    {
+     "name": "経済財政諮問会議",
+     "url": "https://www5.cao.go.jp/keizai-shimon/kaigi/minutes/2026/1124agenda.html"
+    },
+    {
+     "name": "財務省 概算要求",
+     "url": "https://www.mof.go.jp/policy/budget/budger_workflow/budget/fy2027/sy20260904.pdf"
+    }
+   ],
+   "updateIds": [
+    "curated:fy27",
+    "curated:hosei2"
+   ],
+   "origin": "curated",
+   "top": true,
+   "updatedAt": "2026-11-24"
+  },
+  {
+   "id": "m:bad",
+   "title": "段階のない壊れた案件",
+   "type": "law",
+   "theme": "other",
+   "steps": [],
+   "cur": 0,
+   "events": [],
+   "links": [],
+   "updateIds": [],
+   "origin": "curated",
+   "updatedAt": "2026-11-01"
+  }
+ ]
+}

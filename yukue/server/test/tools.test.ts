@@ -1,0 +1,388 @@
+import assert from 'node:assert/strict';
+import { describe, test } from 'node:test';
+import { inputJsonSchema, MCP_TOOLS, NOT_LOADED, RS_CAVEATS, TOOL_BY_NAME, TOOLS } from '../src/tools.ts';
+import { ctx, store, tempData } from './helpers.ts';
+
+const data = store();
+
+/** 道具を呼び、成功したことを確かめて結果を返す */
+// 結果の中身は道具ごとにちがうので、テストでは形を決めずに読む
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+function call(name: string, input: unknown, d = data): Record<string, any> {
+  const t = TOOL_BY_NAME.get(name);
+  assert.ok(t, `道具 ${name} がある`);
+  const r = t.run(input, ctx(d));
+  assert.ok(r.ok, `${name} が成功する：${r.ok ? '' : r.error}`);
+  // どの結果も、そのまま JSON にでき、出典の並びを持つ
+  assert.doesNotThrow(() => JSON.stringify(r.result));
+  assert.ok(Array.isArray(r.result.sources));
+  for (const s of r.result.sources) assert.match(s.url, /^https:\/\//);
+  return r.result;
+}
+
+/** 任意のファイルを消したデータで呼ぶ */
+function withoutOptional<T>(fn: (d: ReturnType<typeof store>) => T): T {
+  const { dir, cleanup } = tempData(['matters.json', 'rs', 'catalog', 'runs/datasets.json']);
+  try {
+    return fn(store(dir));
+  } finally {
+    cleanup();
+  }
+}
+
+describe('道具の定義', () => {
+  test('名前は重ならず、説明は日本語、入力の形は object の JSON Schema', () => {
+    assert.equal(new Set(TOOLS.map(t => t.name)).size, TOOLS.length);
+    for (const t of TOOLS) {
+      assert.match(t.description, /[ぁ-ん]/);
+      assert.match(t.title, /[ぁ-んァ-ン一-龠]/);
+      const s = inputJsonSchema(t);
+      assert.equal(s.type, 'object');
+      assert.equal('$schema' in s, false);
+    }
+    // web アプリが案内している道具がそろっている
+    for (const n of ['show_flow', 'get_budget_item', 'list_updates', 'get_update', 'find_programs', 'search']) assert.ok(TOOL_BY_NAME.has(n));
+    assert.deepEqual(
+      MCP_TOOLS.map(t => t.name),
+      TOOLS.filter(t => t.name !== 'show_on_screen').map(t => t.name)
+    );
+  });
+
+  test('入力の形が合わないときは、例外ではなく失敗を返す', () => {
+    const r = TOOL_BY_NAME.get('get_project')!.run({ id: '12' }, ctx(data));
+    assert.equal(r.ok, false);
+    assert.match(r.ok ? '' : r.error, /入力の形が合いません/);
+    const r2 = TOOL_BY_NAME.get('list_updates')!.run({ type: '法律' }, ctx(data));
+    assert.equal(r2.ok, false);
+  });
+});
+
+describe('show_flow', () => {
+  test('全体：財源と使いみち、画面の操作、出典', () => {
+    const r = call('show_flow', {});
+    assert.equal(r.unit, '兆円');
+    assert.equal(r.total.text, '122.3兆円');
+    assert.equal(r.revenue.length, 6);
+    assert.equal(r.spending.length, 8);
+    assert.equal(r.spending[0].id, 'social', '大きい順');
+    assert.deepEqual(r.screen, { label: 'お金の流れを表示', action: { kind: 'view', view: 'flow' } });
+    assert.deepEqual(r.sources, [{ name: '財務省', url: 'https://www.mof.go.jp/' }]);
+    assert.ok(r.dataNote, 'サンプルの注意を渡す');
+  });
+
+  test('使いみち：内訳と、内訳まで開く操作', () => {
+    const r = call('show_flow', { id: 'defense' });
+    assert.equal(r.kind, '使いみち（主要経費）');
+    assert.equal(r.breakdown.length, 4);
+    assert.deepEqual(r.screen.action, { kind: 'flow', id: 'defense', drill: true });
+    assert.deepEqual(call('show_flow', { id: 'defense', drill: false }).screen.action, { kind: 'flow', id: 'defense', drill: false });
+  });
+
+  test('内訳：主要経費のひも付けから、関係する事業を返す', () => {
+    const r = call('show_flow', { id: 'o-admin' });
+    assert.equal(r.kind, '内訳');
+    assert.equal(r.parent.id, 'other');
+    assert.equal(r.projects.total, 2);
+    assert.equal(r.projects.top[0].id, '000031', '予算の大きい順');
+    assert.deepEqual(r.projects.caveats, RS_CAVEATS);
+    assert.match(r.screen.label, /その他 › 国の行政の運営など/);
+    assert.ok(r.sources.some((s: { url: string }) => s.url === 'https://rssystem.go.jp'));
+  });
+
+  test('ない項目・予算のファイルがないとき', () => {
+    assert.equal(call('show_flow', { id: 'nope' }).found, false);
+    const { dir, cleanup } = tempData(['budget']);
+    try {
+      const r = call('show_flow', {}, store(dir));
+      assert.equal(r.available, false);
+      assert.match(r.note, new RegExp(NOT_LOADED));
+    } finally {
+      cleanup();
+    }
+  });
+});
+
+describe('get_budget_item', () => {
+  test('名前で：金額、割合、1人あたり、親の項目', () => {
+    const r = call('get_budget_item', { name: '年金' });
+    assert.equal(r.id, 's-pension');
+    assert.equal(r.amount.text, '13.9兆円');
+    assert.equal(r.amount.shareOfTotal, '11.4%');
+    assert.equal(r.amount.perPerson, '約11.4万円');
+    assert.equal(r.parent.name, '社会保障');
+  });
+
+  test('財源・使いみち（推移つき）・事業ID', () => {
+    const src = call('get_budget_item', { id: 'consumption' });
+    assert.equal(src.kind, '財源');
+    assert.equal(src.tax, true);
+    const use = call('get_budget_item', { id: 'social' });
+    assert.equal(use.trend.length, 10);
+    assert.equal(use.trend.at(-1).year, 2026);
+    const p = call('get_budget_item', { id: '000031' });
+    assert.equal(p.kind, '事業（行政事業レビュー）');
+    assert.equal(p.budget, '1.5億円');
+  });
+
+  test('見つからないとき・事業のデータがないとき', () => {
+    assert.equal(call('get_budget_item', { name: 'まったくない項目' }).found, false);
+    const r = withoutOptional(d => call('get_budget_item', { id: '000031' }, d));
+    assert.equal(r.found, false);
+    assert.match(r.note, new RegExp(NOT_LOADED));
+  });
+});
+
+describe('list_updates', () => {
+  test('既定では定型の発表を外し、新しい順', () => {
+    const r = call('list_updates', {});
+    assert.equal(r.total, 10);
+    assert.ok(!r.items.some((u: { routine?: boolean }) => u.routine));
+    assert.equal(call('list_updates', { includeNoise: true }).total, 12);
+    assert.equal(r.items[0].date, '2026-11-25');
+  });
+
+  test('種類・分野・期間・発表元で絞り込む', () => {
+    assert.deepEqual(call('list_updates', { type: 'law' }).items.map((u: { id: string }) => u.id), ['gian:kaku-222-14']);
+    assert.equal(call('list_updates', { type: 'tax', theme: 'whole' }).items[0].id, 'curated:vat');
+    const recent = call('list_updates', { days: 7 });
+    assert.ok(recent.items.every((u: { date: string }) => u.date >= '2026-11-25'));
+    assert.ok(call('list_updates', { from: '2026-11-19', to: '2026-11-20' }).items.every((u: { date: string }) => u.date >= '2026-11-19' && u.date <= '2026-11-20'));
+    assert.deepEqual(call('list_updates', { ministry: '財務' }).items.map((u: { id: string }) => u.id), ['curated:hosei2']);
+  });
+
+  test('日本語のことば：かな・全角半角のちがいを吸収し、空白区切りは AND', () => {
+    const ids = (q: string) => call('list_updates', { query: q }).items.map((u: { id: string }) => u.id);
+    assert.deepEqual(ids('でじたる'), ['curated:aidx'], 'ひらがなでカタカナに合う');
+    assert.deepEqual(ids('ﾃﾞｼﾞﾀﾙ'), ['curated:aidx'], '半角カナでも合う');
+    assert.deepEqual(ids('ＡＩ'), ['curated:aidx'], '全角英字でも合う');
+    assert.deepEqual(ids('消費税　法案'), ['curated:vat'], '全角の空白で区切っても AND');
+    assert.deepEqual(ids('消費税 防衛'), [], 'どちらも含むものはない');
+  });
+
+  test('件数の上限と、ないとき', () => {
+    const r = call('list_updates', { limit: 1 });
+    assert.equal(r.items.length, 1);
+    assert.equal(r.total, 10);
+    assert.equal(call('list_updates', { limit: 100 }).limit, 30);
+    assert.equal(call('list_updates', { query: '存在しないことば' }).total, 0);
+    const { dir, cleanup } = tempData(['updates']);
+    try {
+      assert.equal(call('list_updates', {}, store(dir)).available, false);
+    } finally {
+      cleanup();
+    }
+  });
+});
+
+describe('get_update', () => {
+  test('資料とポイント（ページと元の文つき）', () => {
+    const r = call('get_update', { id: 'test:docs' });
+    assert.equal(r.documents.length, 1);
+    assert.deepEqual(r.points[0], { text: 'テスト用のポイントです。', document: 'テスト用の資料', page: 3, quote: 'テスト用の元の文', by: 'AIが資料から作成' });
+    assert.equal(r.writtenBy, 'AIが発表の本文から整えた');
+    assert.ok(r.sources.some((s: { url: string }) => s.url === 'https://example.com/test/doc.pdf'));
+  });
+
+  test('段階・何が変わる・関係する案件', () => {
+    const r = call('get_update', { id: 'curated:vat' });
+    assert.equal(r.stage.now, '国会審議');
+    assert.ok(r.whatChanges);
+    assert.equal(r.matter.id, 'm:vat');
+    assert.equal(call('get_update', { id: 'curated:hosei2' }).matter.id, 'm:fy27');
+    assert.equal(withoutOptional(d => call('get_update', { id: 'curated:vat' }, d)).matter, undefined, '案件のデータがなくても動く');
+  });
+
+  test('ないID', () => {
+    assert.equal(call('get_update', { id: 'nope' }).found, false);
+  });
+});
+
+describe('find_programs', () => {
+  test('立場で絞り込む（Jグランツは立場の情報がないので絞らず、そう伝える）', () => {
+    const r = call('find_programs', { audience: 'family' });
+    assert.deepEqual(r.curated.items.map((p: { id: string }) => p.id), ['jidou']);
+    assert.equal(r.jgrants.total, 4);
+    assert.ok(r.notes.some((n: string) => n.includes('立場')));
+  });
+
+  test('いま受付中・締切が近い・地域', () => {
+    const open = call('find_programs', { openNow: true });
+    assert.deepEqual(open.curated.items.map((p: { id: string }) => p.id).sort(), ['jidou', 'jizoku-p']);
+    assert.equal(open.jgrants.total, 3, '11月26日に締め切ったものは外す');
+    const soon = call('find_programs', { source: 'jgrants', deadlineWithinDays: 3 });
+    assert.deepEqual(soon.jgrants.items.map((g: { id: string }) => g.id), ['a0WJ200000CDbyjMAD']);
+    assert.equal(soon.curated, undefined);
+    assert.equal(call('find_programs', { source: 'jgrants', area: '大阪府' }).jgrants.total, 2, '全国のものだけ');
+    assert.equal(call('find_programs', { source: 'jgrants', area: '東京都' }).jgrants.total, 4);
+  });
+
+  test('ことば（かなのちがいを吸収）', () => {
+    assert.equal(call('find_programs', { source: 'jgrants', query: 'ぜろえみっしょん' }).jgrants.total, 2);
+    assert.equal(call('find_programs', { source: 'jgrants', query: 'ｾﾞﾛｴﾐｯｼｮﾝ 東京都' }).jgrants.total, 1);
+    assert.equal(call('find_programs', { query: '存在しないことば' }).curated.total, 0);
+  });
+
+  test('Jグランツのファイルがないとき', () => {
+    const { dir, cleanup } = tempData(['programs/jgrants.json']);
+    try {
+      const r = call('find_programs', {}, store(dir));
+      assert.equal(r.jgrants.available, false);
+      assert.equal(r.curated.total, 3);
+    } finally {
+      cleanup();
+    }
+  });
+});
+
+describe('search', () => {
+  test('種類ごとにまとめて返す', () => {
+    const r = call('search', { query: '消費税' });
+    assert.ok(r.groups.updates.items.some((u: { id: string }) => u.id === 'curated:vat'));
+    assert.ok(r.groups.budget.items.some((b: { id: string }) => b.id === 'consumption'));
+    assert.ok(r.groups.matters.items.some((m: { id: string }) => m.id === 'm:vat'));
+    assert.equal(r.groups.datasets.total, 0);
+    assert.equal(call('search', { query: '福岡' }).groups.datasets.total, 2);
+    assert.equal(call('search', { query: '研修' }).groups.projects.items[0].id, '000001');
+  });
+
+  test('任意のデータがないときは、その種類に「まだ取り込まれていません」', () => {
+    const r = withoutOptional(d => call('search', { query: '消費税' }, d));
+    for (const g of ['matters', 'projects', 'datasets']) {
+      assert.equal(r.groups[g].available, false);
+      assert.match(r.groups[g].note, new RegExp(NOT_LOADED));
+    }
+    assert.ok(r.groups.updates.total > 0);
+  });
+
+  test('件数は種類ごとに既定5・最大10', () => {
+    const r = call('search', { query: '内閣', limit: 50 });
+    assert.ok(r.groups.updates.items.length <= 10);
+    assert.equal(call('search', { query: 'の' }).groups.updates.items.length, 5);
+  });
+});
+
+describe('list_matters・get_matter', () => {
+  test('一覧と絞り込み', () => {
+    assert.equal(call('list_matters', {}).total, 2);
+    assert.deepEqual(call('list_matters', { type: 'tax' }).items.map((m: { id: string }) => m.id), ['m:vat']);
+    assert.deepEqual(call('list_matters', { query: '予算' }).items.map((m: { id: string }) => m.id), ['m:fy27']);
+    assert.equal(call('list_matters', { active: true }).total, 2);
+  });
+
+  test('1件：決まっていないこと（根拠つき）と次の節目', () => {
+    const r = call('get_matter', { id: 'm:fy27' });
+    assert.equal(r.stage.now, '政府案');
+    assert.equal(r.open[0].basis, '発表で「未定」とされている');
+    assert.equal(r.open[0].quote, '政府案の決定時期は未定（例年は12月下旬）');
+    assert.equal(r.next.what, '政府案の決定');
+    assert.deepEqual(r.relatedUpdates.map((u: { id: string }) => u.id), ['curated:fy27', 'curated:hosei2']);
+    assert.equal(call('get_matter', { id: 'nope' }).found, false);
+  });
+
+  test('案件のファイルがないとき', () => {
+    withoutOptional(d => {
+      assert.match(call('list_matters', {}, d).note, new RegExp(NOT_LOADED));
+      assert.equal(call('get_matter', { id: 'm:vat' }, d).available, false);
+    });
+  });
+});
+
+describe('search_projects・get_project・search_payees', () => {
+  test('事業をさがす：予算の大きい順、府省庁・区分で絞る、注意を添える', () => {
+    const r = call('search_projects', {});
+    assert.deepEqual(r.items.map((p: { id: string }) => p.id), ['000031', '000001']);
+    assert.equal(r.unit, '円');
+    assert.deepEqual(r.caveats, RS_CAVEATS);
+    assert.equal(call('search_projects', { query: '国土' }).total, 1);
+    assert.equal(call('search_projects', { ministry: '内閣官房' }).total, 2);
+    assert.equal(call('search_projects', { ministry: '防衛省' }).total, 0);
+    assert.equal(call('search_projects', { category: 'その他' }).total, 2);
+    assert.equal(call('search_projects', { limit: 1 }).items.length, 1);
+  });
+
+  test('事業1件：年度ごとの予算と執行、支出先、レビューシート', () => {
+    const r = call('get_project', { id: '000001' });
+    assert.equal(r.name, '内閣人事局経費（研修事業）');
+    assert.equal(r.payees.length, 3);
+    assert.equal(r.payeeCount, 12);
+    assert.equal(r.payees[0].paidBy, '担当の府省庁から直接');
+    const y2025 = r.years.find((y: { year: number }) => y.year === 2025);
+    assert.equal(y2025.executed, '1,681万円');
+    assert.equal(y2025.rate, '48.7%');
+    assert.ok(r.sources.some((s: { url: string }) => s.url.startsWith('https://rssystem.go.jp/project/')));
+    assert.equal(call('get_project', { id: '000001', payeeLimit: 1 }).payees.length, 1);
+    assert.equal(call('get_project', { id: '999999' }).found, false);
+  });
+
+  test('くわしいデータ・事業のデータがないとき', () => {
+    const { dir, cleanup } = tempData(['rs/detail']);
+    try {
+      const r = call('get_project', { id: '000001' }, store(dir));
+      assert.equal(r.found, true);
+      assert.match(r.note, /まだ取り込まれていません/);
+    } finally {
+      cleanup();
+    }
+    const r2 = withoutOptional(d => call('get_project', { id: '000001' }, d));
+    assert.equal(r2.available, false);
+    assert.deepEqual(r2.caveats, RS_CAVEATS);
+  });
+
+  test('支出先：名前（カナのちがいを吸収）と法人番号（全角の数字も）', () => {
+    const byName = call('search_payees', { query: 'いんそーす' });
+    assert.equal(byName.items[0].corporateNumber, '5010001080795');
+    const byCorp = call('search_payees', { query: '３０１１７０１０１４７９６' });
+    assert.equal(byCorp.items[0].name, '株式会社トーガシ');
+    assert.deepEqual(byCorp.items[0].projects, [{ id: '000001', name: '内閣人事局経費（研修事業）' }]);
+    assert.deepEqual(byCorp.caveats, RS_CAVEATS);
+    assert.equal(call('search_payees', { query: '存在しない法人' }).total, 0);
+    assert.equal(withoutOptional(d => call('search_payees', { query: 'トーガシ' }, d)).available, false);
+  });
+});
+
+describe('search_datasets', () => {
+  test('ことば・機関・形式', () => {
+    const r = call('search_datasets', { query: '個人情報' });
+    assert.equal(r.items[0].url, 'https://data.e-gov.go.jp/data/dataset/ppc_20261125_0001');
+    assert.equal(r.items[0].org, '個人情報保護委員会');
+    assert.equal(call('search_datasets', { org: '福岡' }).total, 2);
+    assert.equal(call('search_datasets', { format: 'csv' }).total, 1);
+    assert.equal(call('search_datasets', { query: 'ない' }).total, 0);
+    assert.equal(withoutOptional(d => call('search_datasets', { query: '福岡' }, d)).available, false);
+  });
+});
+
+describe('get_calendar', () => {
+  test('きょうから先の予定だけ、近い順', () => {
+    const r = call('get_calendar', {});
+    assert.deepEqual(r.items.map((c: { date: string }) => c.date), ['2026-12-14', '2026-12-15', '2026-12-18', '2026-12-25']);
+    // 関係する動きがデータにあれば、その題と一次情報も返す（curated:gx はテスト用データにない）
+    assert.equal(r.items[0].update, undefined);
+    assert.equal(r.items[1].update.id, 'curated:jizoku');
+    assert.deepEqual(r.sources.map((s: { name: string }) => s.name), ['Jグランツ', 'e-Gov パブリック・コメント']);
+    assert.equal(call('get_calendar', { days: 13 }).total, 2);
+    assert.equal(call('get_calendar', { limit: 1 }).items.length, 1);
+  });
+});
+
+describe('show_on_screen', () => {
+  const screen = (input: unknown, d = data) => call('show_on_screen', input, d);
+  test('あるものだけを画面に出す', () => {
+    assert.deepEqual(screen({ kind: 'update', id: 'curated:vat' }).screen.action, { kind: 'update', id: 'curated:vat' });
+    assert.equal(screen({ kind: 'update', id: 'nope' }).ok, false);
+    assert.deepEqual(screen({ kind: 'watch', id: 'm:vat' }).screen.action, { kind: 'watch', id: 'm:vat' });
+    assert.deepEqual(screen({ kind: 'project', id: '000001' }).screen.action, { kind: 'project', id: '000001' });
+    assert.deepEqual(screen({ kind: 'apply', id: 'jizoku-p' }).screen.action, { kind: 'apply', id: 'jizoku-p' });
+    assert.deepEqual(screen({ kind: 'programs', aud: 'biz', matched: true }).screen.action, { kind: 'programs', aud: 'biz', matched: true });
+    assert.deepEqual(screen({ kind: 'search', query: '消費税' }).screen, { label: '「消費税」で探す', action: { kind: 'search', query: '消費税' } });
+    assert.equal(screen({ kind: 'view', view: 'about' }).screen.label, 'このサイトについてを開く');
+    assert.equal(screen({ kind: 'search' }).ok, false);
+  });
+
+  test('案件・事業のデータがないときは、そう返す', () => {
+    withoutOptional(d => {
+      assert.match(screen({ kind: 'watch', id: 'm:vat' }, d).note, new RegExp(NOT_LOADED));
+      assert.match(screen({ kind: 'project', id: '000001' }, d).note, new RegExp(NOT_LOADED));
+    });
+  });
+});
