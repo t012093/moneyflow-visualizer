@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { budget } from '../test/fixtures.ts';
-import { cleanBriefing, cleanCalendar, cleanJGrants, cleanPrograms, cleanRun, cleanUpdates, isBudget } from './load.ts';
+import { cleanBriefing, cleanCalendar, cleanDocs, cleanJGrants, cleanMatters, cleanPrograms, cleanRun, cleanUpdates, isBudget } from './load.ts';
 
 describe('読み込んだデータの形を確かめる', () => {
   it('収集の記録：情報源ごとの新しい項目（変化なし・確認の日時・続けて失敗した回数・最後の成功）を残す', () => {
@@ -104,5 +104,146 @@ describe('読み込んだデータの形を確かめる', () => {
     expect(isBudget({ ...budget, src: [{ id: 'x', name: '名前だけ' }] })).toBe(false);
     expect(isBudget({ ...budget, use: [{ ...budget.use[0], drill: { items: [{ id: 'i', name: '内訳', v: 1, desc: '' }] } }] })).toBe(false);
     expect(isBudget(null)).toBe(false);
+  });
+});
+
+describe('案件（matters.json）', () => {
+  const LAW = ['検討', '閣議決定', '国会審議', '成立', '公布', '施行'];
+  const good = {
+    id: 'gian:kaku-222-21',
+    title: '商法及び国際海上物品運送法の一部を改正する法律案',
+    type: 'law',
+    theme: 'other',
+    steps: LAW,
+    cur: 2,
+    summary: '10月13日に提出、11月6日に衆議院で可決。',
+    events: [
+      { date: '2026-11-06', at: 2, text: '衆議院で可決', updateId: 'gian:kaku-222-21', links: [{ name: '衆議院', url: 'https://www.shugiin.go.jp/x' }, { name: 1 }] },
+      { date: '2026-10-13', at: 1, text: '提出' },
+      { date: '10月', at: 1, text: '日付の読めない出来事' },
+      { date: '2026-11', at: 99, text: '月だけの出来事（段階は端にそろえる）' },
+      { date: '2026-11-07', text: '   ' }
+    ],
+    open: [
+      { q: '施行日（いつから）', s: '施行日', at: 5, basis: 'silent', due: '公布のとき', by: 'ai' },
+      { q: '規模', at: 7, basis: 'said', quote: '規模は未定', by: 'curated' },
+      { q: '根拠のない点', basis: 'たぶん' },
+      { s: '問いのない点', basis: 'said' }
+    ],
+    next: { at: 3, when: '日程は未定', s: '日程未定', what: '参議院での採決' },
+    links: [{ name: '衆議院 議案経過', url: 'https://www.shugiin.go.jp/x' }],
+    updateIds: ['gian:kaku-222-21', 'curated:vat', 'gian:kaku-222-21', 3],
+    origin: 'bill',
+    top: true,
+    updatedAt: '2026-11-06'
+  };
+
+  it('形のおかしい出来事・未定の点は1件ずつ捨て、出来事は古い順に並べ直す', () => {
+    const file = cleanMatters({ generatedAt: '2026-12-01T21:00:00.000Z', items: [good] });
+    const m = file?.items[0];
+    expect(file?.generatedAt).toBe('2026-12-01T21:00:00.000Z');
+    expect(m).toMatchObject({ id: 'gian:kaku-222-21', type: 'law', cur: 2, origin: 'bill', top: true, updatedAt: '2026-11-06', updateIds: ['gian:kaku-222-21', 'curated:vat'] });
+    expect(m?.events.map(e => [e.date, e.at, e.text])).toEqual([
+      ['2026-10-13', 1, '提出'],
+      ['2026-11', 5, '月だけの出来事（段階は端にそろえる）'],
+      ['2026-11-06', 2, '衆議院で可決']
+    ]);
+    expect(m?.events[2]?.links).toEqual([{ name: '衆議院', url: 'https://www.shugiin.go.jp/x' }]);
+    expect(m?.open).toEqual([
+      { q: '施行日（いつから）', s: '施行日', at: 5, basis: 'silent', quote: undefined, due: '公布のとき', by: 'ai' },
+      { q: '規模', s: '規模', at: 5, basis: 'said', quote: '規模は未定', due: undefined, by: 'curated' }
+    ]);
+    expect(m?.next).toEqual({ at: 3, when: '日程は未定', s: '日程未定', what: '参議院での採決', note: undefined });
+  });
+
+  it('こわれた案件は捨て、同じIDは最初のものを使う。知らない種類は「制度」、知らない分野は「その他」', () => {
+    const file = cleanMatters({
+      items: [
+        good,
+        { ...good, title: '同じID' },
+        { id: 'm:x', title: '段階のない案件', cur: 0, steps: [] },
+        { id: 'm:y', title: '今の段階のない案件', steps: ['a', 'b'] },
+        { id: '', title: 'IDなし', steps: ['a'], cur: 0 },
+        { id: 'm:z', title: '最小の案件', steps: ['検討', '決定'], cur: 9, type: 'news', theme: 'mars', events: 'x', open: 'x' },
+        'もじれつ',
+        null
+      ]
+    });
+    expect(file?.items.map(m => m.id)).toEqual(['gian:kaku-222-21', 'm:z']);
+    expect(file?.items[1]).toMatchObject({ type: 'system', theme: 'other', cur: 1, events: [], links: [], updateIds: [], origin: 'curated', updatedAt: '' });
+    expect(file?.items[1]?.open).toBeUndefined();
+    expect(cleanMatters({ items: 'x' })).toBeNull();
+    expect(cleanMatters([])).toBeNull();
+  });
+});
+
+describe('発表に付いていた資料と、資料のポイント', () => {
+  it('資料は https だけ。ポイントは残った資料を指し直し、元の文のないもの・指す資料のないものは捨てる', () => {
+    const r = cleanDocs(
+      [
+        { title: '概要（PDF：1.2MB）', url: 'https://www.mof.go.jp/a.pdf', kind: 'pdf' },
+        { title: 'http の資料', url: 'http://example.go.jp/b.pdf', kind: 'pdf' },
+        { title: '', url: 'https://www.mof.go.jp/data/c.xlsx', kind: 'sheet' },
+        { title: '知らない種類', url: 'https://www.mof.go.jp/d.bin', kind: 'mystery' },
+        'もじれつ'
+      ],
+      [
+        { text: '総額は3兆円', doc: 0, page: 3, quote: '総額は3兆円とする。' },
+        { text: '捨てた資料を指す', doc: 1, page: 1, quote: '…' },
+        { text: '表のポイント', doc: 2, page: null, quote: '表の1行目' },
+        { text: '元の文がない', doc: 0, page: 1, quote: '' },
+        { text: 'ページの読めない点', doc: 3, page: 0, quote: '元の文' },
+        { text: '範囲の外', doc: 9, page: 1, quote: '元の文' }
+      ]
+    );
+    expect(r.docs).toEqual([
+      { title: '概要（PDF：1.2MB）', url: 'https://www.mof.go.jp/a.pdf', kind: 'pdf' },
+      { title: 'c.xlsx', url: 'https://www.mof.go.jp/data/c.xlsx', kind: 'sheet' },
+      { title: '知らない種類', url: 'https://www.mof.go.jp/d.bin', kind: 'other' }
+    ]);
+    expect(r.points).toEqual([
+      { text: '総額は3兆円', doc: 0, page: 3, quote: '総額は3兆円とする。' },
+      { text: '表のポイント', doc: 1, page: null, quote: '表の1行目' },
+      { text: 'ページの読めない点', doc: 2, page: null, quote: '元の文' }
+    ]);
+    expect(cleanDocs(undefined, undefined)).toEqual({ docs: undefined, points: undefined });
+    // 資料が無ければ、ポイントも残らない
+    expect(cleanDocs([], [{ text: 'a', doc: 0, page: 1, quote: 'b' }]).points).toBeUndefined();
+  });
+
+  it('政策の動きの項目に、資料・ポイントと、確かめた日時を残す（今のデータには無い項目）', () => {
+    const file = cleanUpdates({
+      items: [
+        {
+          id: 'mof:1',
+          date: '2026-11-24',
+          type: 'budget',
+          theme: 'whole',
+          title: '補正予算の概要',
+          docs: [{ title: '概要', url: 'https://www.mof.go.jp/a.pdf', kind: 'pdf' }],
+          docsChecked: '2026-11-25T00:00:00.000Z',
+          points: [{ text: '総額', doc: 0, page: 2, quote: '総額は…' }],
+          pointsChecked: '2026-11-25T00:01:00.000Z'
+        },
+        { id: 'mof:2', date: '2026-11-24', type: 'news', theme: 'other', title: '資料なし', docs: 'x', points: [{}] }
+      ]
+    });
+    expect(file?.items[0]).toMatchObject({
+      docs: [{ title: '概要', url: 'https://www.mof.go.jp/a.pdf', kind: 'pdf' }],
+      docsChecked: '2026-11-25T00:00:00.000Z',
+      points: [{ text: '総額', doc: 0, page: 2, quote: '総額は…' }],
+      pointsChecked: '2026-11-25T00:01:00.000Z'
+    });
+    expect(file?.items[1]?.docs).toBeUndefined();
+    expect(file?.items[1]?.points).toBeUndefined();
+  });
+
+  it('制度の締切は、日付の形のときだけ残す（締切をウォッチできる）', () => {
+    const list = cleanPrograms([
+      { id: 'a', name: '締切のある制度', deadline: '2026-12-15' },
+      { id: 'b', name: '形のちがう締切', deadline: '12月15日' }
+    ]);
+    expect(list?.[0]?.deadline).toBe('2026-12-15');
+    expect(list?.[1]?.deadline).toBeUndefined();
   });
 });

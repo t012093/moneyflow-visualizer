@@ -1,7 +1,10 @@
 /** 「いま見ている画面」の言い方と、画面に合わせた質問の例。 */
 import { AUD, VIEW_NAMES } from '../content.ts';
 import type { Model } from '../data/model.ts';
+import { exampleConditions } from '../lib/watch.ts';
+import { todayJst } from '../lib/dates.ts';
 import { applyProgramOf, currentFlow, findModeOf, type UiState } from '../state/store.ts';
+import { ptName } from './watch.ts';
 
 /** 例：「お金の流れ › 防衛 › 装備品の購入・開発」 */
 export function screenLabel(model: Model, st: UiState): string {
@@ -29,8 +32,23 @@ export function screenLabel(model: Model, st: UiState): string {
   return t;
 }
 
-/** 入力欄の上に出す質問の例 */
-export function suggestions(model: Model, st: UiState): string[] {
+/** ウォッチの画面の質問の例：追っている案件（なければ候補）の進み具合、データにある話題の待ち受け、締切 */
+function watchSuggestions(model: Model, st: UiState, today: string): string[] {
+  const watched = st.watch.matters
+    .map(w => model.matterOf(w.id))
+    .filter(m => m != null)
+    .sort((a, b) => (a.updatedAt < b.updatedAt ? 1 : -1));
+  const m = watched[0] ?? model.matters.find(x => x.top);
+  const ex = exampleConditions(model.watchIndex, today, model.themeName, st.pf, st.watch.conds, 1)[0];
+  return [
+    m ? `「${m.title}」は、その後どうなった？` : 'いま何をウォッチしている？',
+    ex ? `${ex.phrase}が出たら教えて` : '待ち受けって何？',
+    '締切が近いものは？'
+  ];
+}
+
+/** 入力欄の上に出す質問の例。today（日本時間）は、ウォッチの例を選ぶのに使う */
+export function suggestions(model: Model, st: UiState, today: string = todayJst()): string[] {
   if (st.view === 'flow') {
     const nd = currentFlow(model, st).node;
     if (nd && model.useById.has(nd.id)) {
@@ -39,7 +57,14 @@ export function suggestions(model: Model, st: UiState): string[] {
     if (nd && model.srcById.has(nd.id)) return [`${nd.name}は全体のどれくらい？`, '税収はどこから来ている？', 'いちばん大きい支出は？'];
     return ['いちばん大きい支出は？', '国の借金の返済にいくら使っている？', '税収はどこから来ている？'];
   }
-  if (st.view === 'updates') return ['きょうの動きをまとめて教えて', '最近、成立した法律は？', '社会保障に関係する動きは？'];
+  if (st.view === 'updates') {
+    // 開いている項目の案件に、まだ決まっていないことがあれば、それを待つ聞き方を出す
+    const open = st.openUp ? model.matterOf(model.matterIdOf(st.openUp))?.open : undefined;
+    const first = open?.[0];
+    if (first) return [`${ptName(first)}が決まったら教えて`, 'この件は、その後どうなった？', 'きょうの動きをまとめて教えて'];
+    return ['きょうの動きをまとめて教えて', '最近、成立した法律は？', '社会保障に関係する動きは？'];
+  }
+  if (st.view === 'watch') return watchSuggestions(model, st, today);
   if (st.view === 'find') {
     return st.pf.kind
       ? ['私に合う制度は？', '中小企業が申請できる補助金は？', 'NPOが使える助成は？']

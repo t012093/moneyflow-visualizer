@@ -5,6 +5,7 @@
 import { useEffect, useLayoutEffect, useRef } from 'react';
 import type { ChatMessage } from '../chat/controller.ts';
 import { screenLabel, suggestions } from '../chat/screen.ts';
+import { todayJst } from '../lib/dates.ts';
 import { fmtCho } from '../lib/format.ts';
 import { useMediaQuery } from '../lib/hooks.ts';
 import { useApp, useChatState, useUi } from '../state/context.ts';
@@ -120,7 +121,7 @@ export function Dock() {
       </div>
       <div className="sugg">
         {!cs.busy &&
-          suggestions(model, st).map(q => (
+          suggestions(model, st, todayJst(store.now())).map(q => (
             <button key={q} type="button" onClick={() => void chat.ask(q)}>
               {q}
             </button>

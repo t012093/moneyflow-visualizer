@@ -1,0 +1,120 @@
+import { describe, expect, it } from 'vitest';
+import { matter, update } from '../test/fixtures.ts';
+import { buildMatterIndex, deriveMatters, isDeciding, isMoving, matterFromUpdate, stoppedWord } from './matters.ts';
+
+const LAW = ['検討', '閣議決定', '国会審議', '成立', '公布', '施行'];
+const BUDGET = ['概算要求', '政府案', '国会審議', '成立', '執行', '決算'];
+
+/** 実際のデータと同じ形の動き（議案・人が書いた動き・府省の発表） */
+const updates = [
+  update({
+    id: 'gian:kaku-222-21',
+    date: '2026-11-16',
+    type: 'law',
+    sourceId: 'shugiin',
+    importance: 72,
+    title: '商法及び国際海上物品運送法の一部を改正する法律案',
+    summary: '10月13日に提出、11月6日に衆議院で可決。',
+    stage: { steps: LAW, index: 2, label: '参議院で審議中' },
+    links: [{ name: '衆議院 議案経過', url: 'https://www.shugiin.go.jp/x.htm' }, { name: 'http', url: 'http://example.go.jp/' }]
+  }),
+  update({ id: 'gian:kaku-222-14', date: '2026-11-20', type: 'law', sourceId: 'shugiin', importance: 78, title: '公害健康被害の補償等に関する法律の一部を改正する法律', stage: { steps: LAW, index: 4, label: '公布' } }),
+  update({ id: 'gian:shu-221-28', date: '2026-10-05', type: 'law', sourceId: 'shugiin', importance: 80, title: '衆議院議員の選挙制度改革及び定数削減に関する法律案', stage: { steps: LAW, index: 2, label: '撤回' } }),
+  update({ id: 'gian:san-222-4', date: '2026-11-13', type: 'law', sourceId: 'shugiin', importance: 55, title: '街頭演説の妨害の防止に関する法律案', stage: { steps: LAW, index: 2, label: '参議院で審議中' } }),
+  update({
+    id: 'curated:hosei2',
+    date: '2026-11-24',
+    type: 'budget',
+    theme: 'whole',
+    sourceId: 'curated',
+    enriched: 'curated',
+    importance: 95,
+    title: '令和8年度の第2次補正予算、首相が編成を指示',
+    summary: '首相が財務相に第2次補正予算の編成を指示した。規模と日程はまだ公表されていない。',
+    amount: '規模は未公表',
+    qa: { what: '追加の支出が上乗せされる見通し。', who: 'まだ分からない。', when: '未公表。' },
+    stage: { steps: BUDGET, index: 0, label: '編成を指示' }
+  }),
+  update({ id: 'curated:kessan', date: '2026-11-20', type: 'budget', sourceId: 'curated', enriched: 'curated', importance: 72, title: '令和7年度の決算を国会に提出', stage: { steps: BUDGET, index: 5, label: '決算' } }),
+  update({ id: 'mhlw:1', date: '2026-11-24', type: 'system', sourceId: 'mhlw', importance: 80, title: '審議会の開催', stage: { steps: ['検討', '意見募集', '決定', '開始'], index: 0, label: '検討' } }),
+  update({ id: 'mof:1', date: '2026-11-21', type: 'news', title: '年金の検討会を開催', summary: '検討会を開いた。' }),
+  update({ id: 'gian:noise', date: '2026-11-21', type: 'law', sourceId: 'shugiin', noise: true, title: '雑音', stage: { steps: LAW, index: 1, label: '閣議決定' } })
+];
+const byId = new Map(updates.map(u => [u.id, u]));
+
+describe('動き1件から作る、いちばん小さい案件', () => {
+  it('段階・出来事・リンクを動きから取る。議案の出来事は段階の言い方、ほかは要約の1文目', () => {
+    const bill = matterFromUpdate(updates[0]!);
+    expect(bill).toMatchObject({ id: 'gian:kaku-222-21', type: 'law', steps: LAW, cur: 2, origin: 'bill', updateIds: ['gian:kaku-222-21'], updatedAt: '2026-11-16' });
+    expect(bill.events).toEqual([
+      { date: '2026-11-16', at: 2, text: '参議院で審議中', updateId: 'gian:kaku-222-21', links: [{ name: '衆議院 議案経過', url: 'https://www.shugiin.go.jp/x.htm' }] }
+    ]);
+    // https でないリンクは持たない
+    expect(bill.links).toHaveLength(1);
+    const hosei = matterFromUpdate(byId.get('curated:hosei2')!);
+    expect(hosei.events[0]?.text).toBe('首相が財務相に第2次補正予算の編成を指示した。');
+    expect(hosei).toMatchObject({ origin: 'curated', amount: '規模は未公表', qa: { what: '追加の支出が上乗せされる見通し。' } });
+  });
+
+  it('段階のない発表は「発表」の1段だけ。種類は「制度」として持つ', () => {
+    const m = matterFromUpdate(byId.get('mof:1')!);
+    expect(m).toMatchObject({ steps: ['発表'], cur: 0, type: 'system' });
+    expect(m.events[0]).toMatchObject({ date: '2026-11-21', at: 0, text: '検討会を開いた。' });
+  });
+
+  it('段階の番号が範囲の外なら、端にそろえる', () => {
+    const m = matterFromUpdate(update({ id: 'x', stage: { steps: ['a', 'b'], index: 7, label: '' } }));
+    expect(m.cur).toBe(1);
+  });
+});
+
+describe('matters.json が無いときの案件の一覧', () => {
+  const list = deriveMatters(updates);
+
+  it('国会の議案と、人が書いた段階のある動きだけを案件にする（府省の発表や雑音は入れない）。新しい順、同じ日はIDの順', () => {
+    expect(list.map(m => m.id)).toEqual(['curated:hosei2', 'curated:kessan', 'gian:kaku-222-14', 'gian:kaku-222-21', 'gian:san-222-4', 'gian:shu-221-28']);
+  });
+
+  it('top は、中身が決まっていく途中で重要度70以上のものだけ（公布のあと・最後の段階・撤回は付けない）', () => {
+    expect(list.filter(m => m.top).map(m => m.id)).toEqual(['curated:hosei2', 'gian:kaku-222-21']);
+  });
+
+  it('動いているか・決まっていく途中か・撤回か', () => {
+    const get = (id: string) => list.find(m => m.id === id)!;
+    expect(isMoving(get('gian:kaku-222-14'))).toBe(true);
+    expect(isDeciding(get('gian:kaku-222-14'))).toBe(false);
+    expect(isMoving(get('curated:kessan'))).toBe(false);
+    expect(stoppedWord(get('gian:shu-221-28'))).toBe('撤回');
+    expect(isMoving(get('gian:shu-221-28'))).toBe(false);
+    expect(isDeciding(get('curated:hosei2'))).toBe(true);
+  });
+});
+
+describe('案件の索引', () => {
+  it('ファイルが無ければ動きから組み立て、一覧に無い動きも小さな案件として引ける（同じものを返す）', () => {
+    const idx = buildMatterIndex([], updates, byId);
+    expect(idx.fromFile).toBe(false);
+    expect(idx.matters.length).toBe(6);
+    const a = idx.matterOf('mof:1');
+    expect(a?.title).toBe('年金の検討会を開催');
+    expect(idx.matterOf('mof:1')).toBe(a);
+    expect(idx.matterOf('どこにもない')).toBeNull();
+    expect(idx.matterIdOf('mof:1')).toBe('mof:1');
+  });
+
+  it('ファイルがあればそれを使い、動きのIDを、それが属する案件のIDに読みかえる', () => {
+    const file = [
+      matter({ id: 'm:hosei2', title: '令和8年度 第2次補正予算', updateIds: ['curated:hosei2'], top: true }),
+      matter({ id: 'gian:kaku-222-21', type: 'law', steps: LAW, cur: 2, origin: 'bill', updateIds: ['gian:kaku-222-21', 'curated:vat'] })
+    ];
+    const idx = buildMatterIndex(file, updates, byId);
+    expect(idx.fromFile).toBe(true);
+    expect(idx.matters).toBe(file);
+    expect(idx.matterIdOf('curated:hosei2')).toBe('m:hosei2');
+    expect(idx.matterIdOf('curated:vat')).toBe('gian:kaku-222-21');
+    expect(idx.matterIdOf('gian:kaku-222-21')).toBe('gian:kaku-222-21');
+    expect(idx.matterOf('m:hosei2')?.title).toBe('令和8年度 第2次補正予算');
+    // ファイルに無い動きは、その動きだけの案件
+    expect(idx.matterOf('gian:san-222-4')?.origin).toBe('bill');
+  });
+});

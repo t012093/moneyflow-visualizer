@@ -1,8 +1,8 @@
 /**
  * 画面の状態と、それを動かす操作。React からは useSyncExternalStore で読む。
- * プロトタイプの st（画面の状態）、pf（設定）、login、apps（申請の記録）と、それを書きかえる関数をまとめたもの。
- * 設定・ログインの再現・申請の記録は、プロトタイプと同じキー（yukue.profile / yukue.login / yukue.apps / yukue.dock）で
- * この端末に保存する。
+ * プロトタイプの st（画面の状態）、pf（設定）、login、apps（申請の記録）、W（ウォッチ）と、それを書きかえる関数をまとめたもの。
+ * 設定・ログインの再現・申請の記録・ウォッチは、プロトタイプと同じキー
+ * （yukue.profile / yukue.login / yukue.apps / yukue.dock / yukue.watch）でこの端末に保存する。
  */
 import { PAGE_SIZE, VIEWS, isAudId, isThemeId, isUpdateType, type AudId, type ViewId } from '../content.ts';
 import type { Model } from '../data/model.ts';
@@ -10,6 +10,7 @@ import { cleanAppRecords, localDraft, newAppRecord, type AppRecord, type AppReco
 import { monthDay, todayJst } from '../lib/dates.ts';
 import { findNode, parentUseOf, POOL_ID, type FlowModel, type FlowNode } from '../lib/flowModel.ts';
 import type { Unit } from '../lib/format.ts';
+import { filterJGrants } from '../lib/jgrants.ts';
 import {
   applyPreset,
   cleanProfile,
@@ -23,13 +24,25 @@ import {
 } from '../lib/profile.ts';
 import { storage } from '../lib/storage.ts';
 import { filterUpdates } from '../lib/updates.ts';
+import {
+  cleanCondition,
+  cleanWatch,
+  deadlineInfo,
+  emptyWatch,
+  nearCondition,
+  summarizeWatch,
+  type Condition,
+  type WatchState,
+  type WatchSummary
+} from '../lib/watch.ts';
 import type { Program, ThemeId, UpdateType } from '../types.ts';
 
 export type FindMode = 'match' | 'all' | 'jgrants';
 export type FlowMode = 'flow' | 'table';
 
 export interface Reveal {
-  kind: 'up' | 'prog';
+  /** up：政策の動き／prog：制度／jg：Jグランツの補助金／watch：ウォッチの画面の中の要素（id そのもの） */
+  kind: 'up' | 'prog' | 'jg' | 'watch';
   id: string;
   /** 同じ相手をもう一度指したときにも動くように、毎回ふやす */
   n: number;
@@ -68,6 +81,8 @@ export interface UiState {
   pf: Profile;
   login: boolean;
   apps: AppRecords;
+  /** ウォッチ（追っている案件・待ち受け・締切・追う分野・前回見た日時） */
+  watch: WatchState;
   /** 画面を切り替えたあと、見える位置まで動かす相手 */
   reveal: Reveal | null;
 }
@@ -157,6 +172,7 @@ export class AppStore {
       pf: cleanProfile(storage.get('profile')),
       login: storage.get('login') === true,
       apps: cleanAppRecords(storage.get('apps')),
+      watch: cleanWatch(storage.get('watch'), env.now()),
       reveal: null
     };
   }
@@ -173,6 +189,10 @@ export class AppStore {
   private set(patch: Partial<UiState>): void {
     this.state = { ...this.state, ...patch };
     for (const fn of [...this.listeners]) fn();
+  }
+
+  private nextReveal(kind: Reveal['kind'], id: string): Reveal {
+    return { kind, id, n: (this.state.reveal?.n ?? 0) + 1 };
   }
 
   /* ---------- 画面の切り替え ---------- */
@@ -262,7 +282,7 @@ export class AppStore {
       upAll,
       upLimit,
       openUp: id,
-      reveal: { kind: 'up', id, n: (this.state.reveal?.n ?? 0) + 1 }
+      reveal: this.nextReveal('up', id)
     });
   };
 
@@ -282,7 +302,15 @@ export class AppStore {
 
   /** 1つの制度を、すべての制度の一覧の中で見せる */
   showProgram = (id: string): void => {
-    this.go('find', { aud: 'all', findMode: 'all', reveal: { kind: 'prog', id, n: (this.state.reveal?.n ?? 0) + 1 } });
+    this.go('find', { aud: 'all', findMode: 'all', reveal: this.nextReveal('prog', id) });
+  };
+
+  /** Jグランツの補助金を1件、受付中の一覧の中で見せる（絞り込みは外し、その件まで表示をふやす） */
+  showJGrant = (id: string): void => {
+    const list = filterJGrants(this.model.data.jgrants.items, { query: '', area: '' }, todayJst(this.env.now()));
+    const at = list.findIndex(g => g.id === id);
+    const jgLimit = Math.max(PAGE_SIZE, Math.ceil((at + 1) / PAGE_SIZE) * PAGE_SIZE);
+    this.go('find', { findMode: 'jgrants', jgQuery: '', jgArea: '', jgLimit, reveal: this.nextReveal('jg', id) });
   };
 
   setJgQuery = (jgQuery: string): void => this.set({ jgQuery, jgLimit: PAGE_SIZE });
@@ -324,6 +352,111 @@ export class AppStore {
     storage.del('profile');
     storage.del('apps');
     this.set({ pf: cleanProfile(null), apps: {} });
+  };
+
+  /* ---------- ウォッチ ---------- */
+
+  private summaryCache: { watch: WatchState; today: string; sum: WatchSummary } | null = null;
+
+  /** いまのウォッチの中身と、前回見たときからの変化。ナビの数字・ホーム・ウォッチの画面は、どれもこれを使う */
+  watchSummary = (): WatchSummary => {
+    const today = todayJst(this.env.now());
+    const watch = this.state.watch;
+    const c = this.summaryCache;
+    if (c && c.watch === watch && c.today === today) return c.sum;
+    const sum = summarizeWatch(watch, this.model.watchIndex, { matterOf: this.model.matterOf, themeName: this.model.themeName }, today);
+    this.summaryCache = { watch, today, sum };
+    return sum;
+  };
+
+  private saveWatch(watch: WatchState, patch: Partial<UiState> = {}): void {
+    storage.set('watch', watch);
+    this.set({ ...patch, watch });
+  }
+
+  /** ウォッチの画面を開く。target があれば、その要素（wm-…／ws-…／wd-… など）まで動かす */
+  showWatch = (target?: string): void => {
+    this.go('watch', target ? { reveal: this.nextReveal('watch', target) } : {});
+  };
+
+  isWatching = (matterId: string): boolean => this.state.watch.matters.some(m => m.id === matterId);
+
+  /** 案件をウォッチに足す。足したときは true（すでにあれば何もしない） */
+  watchMatter = (id: string): boolean => {
+    if (this.isWatching(id)) return false;
+    const m = this.model.matterOf(id);
+    if (!m) return false;
+    const w = this.state.watch;
+    this.saveWatch({ ...w, matters: [...w.matters, { id, cur: m.cur, title: m.title }] });
+    return true;
+  };
+
+  unwatchMatter = (id: string): void => {
+    const w = this.state.watch;
+    if (!w.matters.some(m => m.id === id)) return;
+    this.saveWatch({ ...w, matters: w.matters.filter(m => m.id !== id) });
+  };
+
+  /** 「ウォッチする／ウォッチ中」。足したときは true */
+  toggleMatter = (id: string): boolean => {
+    if (this.isWatching(id)) {
+      this.unwatchMatter(id);
+      return false;
+    }
+    return this.watchMatter(id);
+  };
+
+  /** 待ち受けを足す。同じ条件や、ことばの重なる条件がすでにあれば、足さずにそれを返す */
+  addCondition = (c: Condition): Condition => {
+    const w = this.state.watch;
+    const near = nearCondition(w.conds, c);
+    if (near) return near;
+    const clean = cleanCondition(c);
+    if (!clean) return c;
+    this.saveWatch({ ...w, conds: [clean, ...w.conds] });
+    return clean;
+  };
+
+  removeCondition = (id: string): void => {
+    const w = this.state.watch;
+    this.saveWatch({ ...w, conds: w.conds.filter(c => c.id !== id) });
+  };
+
+  isDeadlineWatched = (key: string): boolean => this.state.watch.deadlines.some(d => d.key === key);
+
+  /** 「締切をウォッチ」。データに締切のないものは足さない。足したときは true */
+  toggleDeadline = (key: string): boolean => {
+    const w = this.state.watch;
+    if (this.isDeadlineWatched(key)) {
+      this.saveWatch({ ...w, deadlines: w.deadlines.filter(d => d.key !== key) });
+      return false;
+    }
+    const info = deadlineInfo(this.model.watchIndex, key);
+    if (!info) return false;
+    this.saveWatch({ ...w, deadlines: [...w.deadlines, { key, title: info.title, date: info.date }] });
+    return true;
+  };
+
+  toggleFollow = (theme: ThemeId): void => {
+    const w = this.state.watch;
+    const follow = w.follow.includes(theme) ? w.follow.filter(t => t !== theme) : [...w.follow, theme];
+    this.saveWatch({ ...w, follow });
+  };
+
+  /** 「確認しました」：前回見た日時をいまにし、案件の段階の控えも、いまの段階にそろえる */
+  markSeen = (): void => {
+    const w = this.state.watch;
+    const matters = w.matters.map(x => {
+      const m = this.model.matterOf(x.id);
+      return m ? { id: x.id, cur: m.cur, title: m.title } : x;
+    });
+    this.saveWatch({ ...w, matters, seen: this.env.now().toISOString() });
+  };
+
+  /** 「ウォッチをすべて消す」 */
+  clearWatch = (): void => {
+    storage.del('watch');
+    this.set({ watch: emptyWatch(this.env.now()) });
   };
 
   /* ---------- 申請の準備 ---------- */

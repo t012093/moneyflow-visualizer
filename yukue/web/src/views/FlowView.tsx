@@ -4,6 +4,7 @@ import { Dot, Seg } from '../components/Bits.tsx';
 import { TrendChart } from '../components/Charts.tsx';
 import { FlowDiagram } from '../components/FlowDiagram.tsx';
 import { Ic } from '../components/Icons.tsx';
+import { StandThemeButton } from '../components/WatchBits.tsx';
 import { typeInfo } from '../content.ts';
 import { shortDate, todayJst } from '../lib/dates.ts';
 import { findNode, type FlowModel, type FlowNode } from '../lib/flowModel.ts';
@@ -325,6 +326,8 @@ function Detail({ flow, node: nd }: { flow: FlowModel; node: FlowNode }) {
           AIに聞く
         </button>
       </div>
+      {/* 国債費には補助金がないので、待ち受けは出さない */}
+      {u && u.theme !== 'debt' && <StandThemeButton theme={u.theme} />}
       <p className="src">{nd.kind === 'item' || nd.kind === 'recip' ? fy.srcDrill : fy.srcShort}</p>
     </>
   );

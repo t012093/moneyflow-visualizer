@@ -1,14 +1,15 @@
-/** ホーム：きょうの国の動き、今年度の予算のあらまし、フォロー中のテーマ、これからの予定。 */
+/** ホーム：きょうの国の動き、今年度の予算のあらまし、ウォッチ中の動き（と追っている分野の動き）、これからの予定。 */
 import { useMemo } from 'react';
 import { Chip, Dot } from '../components/Bits.tsx';
 import { Sparkline } from '../components/Charts.tsx';
 import { FlowDiagram } from '../components/FlowDiagram.tsx';
 import { Ic } from '../components/Icons.tsx';
-import { FOLLOW, typeInfo } from '../content.ts';
+import { typeInfo } from '../content.ts';
 import { shortDate, stampJst, todayJst } from '../lib/dates.ts';
 import { fmtCho, n1, yoyOf } from '../lib/format.ts';
 import { pickByTheme, resolveBriefing, safeLinks, stageName, upcoming } from '../lib/updates.ts';
-import { useApp } from '../state/context.ts';
+import { CHANGE_LABEL, hasWatches } from '../lib/watch.ts';
+import { useApp, useUi } from '../state/context.ts';
 import type { UpdateItem } from '../types.ts';
 
 /** 「予算 ・ 国会審議 ・ 財務省」のような一行（無いものは飛ばす） */
@@ -16,13 +17,16 @@ const metaLine = (parts: (string | null | undefined)[]): string => parts.filter(
 
 export function HomeView() {
   const { store, chat, model } = useApp();
+  const st = useUi();
   const { fy, fmt, data } = model;
   const today = todayJst(store.now());
+  const sum = store.watchSummary();
+  const follow = st.watch.follow;
 
   const stamp = stampJst(data.updates.generatedAt);
   const tops = useMemo(() => resolveBriefing(data.briefing, model.updates), [data.briefing, model.updates]);
   const sources = tops.reduce((n, t) => n + safeLinks(t.update.links).length, 0);
-  const followed = useMemo(() => FOLLOW.flatMap(t => pickByTheme(model.updates, t, 1, today)), [model.updates, today]);
+  const followed = useMemo(() => follow.flatMap(t => pickByTheme(model.updates, t, 1, today)), [model.updates, follow, today]);
   const agenda = useMemo(() => upcoming(data.calendar, model.updates, today), [data.calendar, model.updates, today]);
   const yoy = yoyOf(fy.trend);
   const rowMeta = (u: UpdateItem): string => metaLine([model.themeName(u.theme), typeInfo(u.type).n, stageName(u)]);
@@ -95,25 +99,76 @@ export function HomeView() {
       <div className="home-low">
         <section>
           <h2 className="sec-h">
-            フォロー中のテーマ<small>動きがあると通知します</small>
+            ウォッチ中の動き
+            <small>
+              {sum.changes.length
+                ? `前回見たときからの変化 ・ ${sum.changes.length}件`
+                : hasWatches(st.watch)
+                  ? 'これからの節目と締切'
+                  : '追いかけたいことを置いておけます'}
+            </small>
+            <a className="lnk sec-more" href="#watch">
+              すべて見る
+            </a>
           </h2>
-          <div className="chips follow-chips">
-            {FOLLOW.map(k => (
-              <Chip key={k} onClick={() => store.showUpdates('all', k)}>
-                <Dot color={model.themeVar(k)} />
-                {model.themeName(k)}
-              </Chip>
-            ))}
-            <Chip onClick={() => store.go('updates')}>＋ テーマを追加</Chip>
+          <div className="rows" id="homeWatchRows">
+            {sum.changes.length
+              ? sum.changes.slice(0, 3).map(c => (
+                  <button className="row" type="button" key={c.key} onClick={() => store.showWatch(c.target)}>
+                    <span className="row-d">{shortDate(c.date)}</span>
+                    <span className="row-t">{c.text}</span>
+                    <span className="row-s">{`${CHANGE_LABEL[c.kind]} ・ ${c.of}`}</span>
+                  </button>
+                ))
+              : sum.upcoming.slice(0, 3).map(r => (
+                  <button className="row" type="button" key={r.target + r.text} onClick={() => store.showWatch(r.target)}>
+                    <span className="row-d">{r.date ? shortDate(r.date) : 'これから'}</span>
+                    <span className="row-t">{r.text}</span>
+                    <span className="row-s">{`${CHANGE_LABEL[r.kind]} ・ ${r.of}`}</span>
+                  </button>
+                ))}
           </div>
-          <div className="rows">
-            {followed.map(u => (
-              <button className="row" type="button" key={u.id} onClick={() => store.openUpdate(u.id)}>
-                <span className="row-d">{shortDate(u.date)}</span>
-                <span className="row-t">{u.title}</span>
-                <span className="row-s">{rowMeta(u)}</span>
-              </button>
-            ))}
+          {!sum.changes.length && !sum.upcoming.length && (
+            <p className="empty">
+              {hasWatches(st.watch)
+                ? '前回見たときから、変化はありません。これからの締切や節目も、いまはありません。'
+                : '案件・待ち受け・締切を、ウォッチに置いておくと、動きがあったときにここに出します。'}{' '}
+              <a className="lnk" href="#watch">
+                {hasWatches(st.watch) ? 'ウォッチを開く' : 'ウォッチを始める'}
+              </a>
+            </p>
+          )}
+          <div className="home-follow">
+            <p className="d-sub">追っている分野の動き</p>
+            {follow.length ? (
+              <>
+                <div className="chips follow-chips">
+                  {follow.map(k => (
+                    <Chip key={k} onClick={() => store.showUpdates('all', k)}>
+                      <Dot color={model.themeVar(k)} />
+                      {model.themeName(k)}
+                    </Chip>
+                  ))}
+                  <Chip onClick={() => store.showWatch('w-follow')}>＋ 分野を選ぶ</Chip>
+                </div>
+                <div className="rows">
+                  {followed.map(u => (
+                    <button className="row" type="button" key={u.id} onClick={() => store.openUpdate(u.id)}>
+                      <span className="row-d">{shortDate(u.date)}</span>
+                      <span className="row-t">{u.title}</span>
+                      <span className="row-s">{rowMeta(u)}</span>
+                    </button>
+                  ))}
+                </div>
+              </>
+            ) : (
+              <p className="cap">
+                分野を選ぶと、その分野の新しい動きを、ここに1件ずつ出します。{' '}
+                <button className="lnk" type="button" onClick={() => store.showWatch('w-follow')}>
+                  分野を選ぶ
+                </button>
+              </p>
+            )}
           </div>
         </section>
         <section>

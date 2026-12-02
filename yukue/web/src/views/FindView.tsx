@@ -5,12 +5,14 @@
 import { useMemo } from 'react';
 import { Chip, Dot, Seg, SrcLink } from '../components/Bits.tsx';
 import { Ic } from '../components/Icons.tsx';
+import { DeadlineButton } from '../components/WatchBits.tsx';
 import { AUD, LV, type AudId } from '../content.ts';
 import { dateTimeLabel, todayJst, untilLabel } from '../lib/dates.ts';
 import { fmtYen } from '../lib/format.ts';
 import { areaLabel, filterJGrants, jgrantAreas, jgrantStatus } from '../lib/jgrants.ts';
 import { matchPrograms, type Match } from '../lib/match.ts';
 import { profileSummary, type PresetId } from '../lib/profile.ts';
+import { jgrantKey, programKey } from '../lib/watch.ts';
 import { useApp, useUi } from '../state/context.ts';
 import { findModeOf, type FindMode } from '../state/store.ts';
 import type { JGrant, Program } from '../types.ts';
@@ -38,6 +40,7 @@ export function PresetButtons({ onUse }: { onUse?: () => void }) {
 
 export function ProgramCard({ p, m }: { p: Program; m: Match | null }) {
   const { store, chat, model } = useApp();
+  const today = todayJst(store.now());
   return (
     <article className="panel prog" id={`prog-${p.id}`}>
       <div className="prog-top">
@@ -68,6 +71,12 @@ export function ProgramCard({ p, m }: { p: Program; m: Match | null }) {
           <dt>担当</dt>
           <dd>{p.by}</dd>
         </div>
+        {p.deadline && (
+          <div>
+            <dt>締切</dt>
+            <dd>{untilLabel(p.deadline, today) ?? '締切を過ぎました'}</dd>
+          </div>
+        )}
       </dl>
       <div className="prog-act">
         {p.apply && (
@@ -75,6 +84,7 @@ export function ProgramCard({ p, m }: { p: Program; m: Match | null }) {
             申請の準備をする
           </button>
         )}
+        {p.deadline && p.deadline >= today && <DeadlineButton dkey={programKey(p.id)} />}
         <button className="btn btn-ghost" type="button" onClick={() => void chat.ask(`「${p.name}」の対象になる条件を教えて`)}>
           <Ic name="spark" />
           条件をAIに確認
@@ -91,7 +101,7 @@ function JGrantCard({ g, today }: { g: JGrant; today: string }) {
   const until = untilLabel(g.end, today);
   const area = areaLabel(g.area);
   return (
-    <article className="panel prog" id={`jg-${g.id}`}>
+    <article className="panel prog" id={`jg-${g.id}`} tabIndex={-1}>
       <div className="prog-top">
         <span className="prog-kind wrap">補助金{area ? ` ・ ${area}` : ''}</span>
         <span className={`st ${status.cls}`}>{status.text}</span>
@@ -118,6 +128,7 @@ function JGrantCard({ g, today }: { g: JGrant; today: string }) {
         )}
       </dl>
       <div className="prog-act">
+        {g.end && g.end >= today && <DeadlineButton dkey={jgrantKey(g.id)} />}
         <SrcLink link={{ name: 'Jグランツ', url: g.url }} />
       </div>
     </article>

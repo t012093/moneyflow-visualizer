@@ -1,12 +1,17 @@
-/** 政策の動き：法律・予算・税・制度・補助金・そのほかの発表を、種類と段階をそろえて並べる。 */
+/**
+ * 政策の動き：法律・予算・税・制度・補助金・そのほかの発表を、種類と段階をそろえて並べる。
+ * どの項目も「ウォッチする」ことができ、ウォッチ中の項目には、たたんだ行にも印を付ける。
+ */
 import { useMemo } from 'react';
 import { Chip, Dot, SrcLinks, Steps } from '../components/Bits.tsx';
 import { Ic } from '../components/Icons.tsx';
+import { DeadlineButton, OpenPoints, WatchButton } from '../components/WatchBits.tsx';
 import { TYPES, TYPE_IDS, isThemeId, typeInfo } from '../content.ts';
 import { dateLabel, deadlineLabel, todayJst } from '../lib/dates.ts';
 import { filterUpdates, groupByDay, safeLinks, stageName } from '../lib/updates.ts';
+import { updateKey } from '../lib/watch.ts';
 import { useApp, useUi } from '../state/context.ts';
-import type { ThemeId, UpdateItem } from '../types.ts';
+import type { DocKind, DocLink, DocPoint, ThemeId, UpdateItem } from '../types.ts';
 
 export function UpdatesView() {
   const { store, model } = useApp();
@@ -19,6 +24,7 @@ export function UpdatesView() {
   );
   const shown = list.slice(0, st.upLimit);
   const days = groupByDay(shown);
+  const watched = useMemo(() => new Set(st.watch.matters.map(m => m.id)), [st.watch.matters]);
 
   /** 絞り込みに出す分野：いまの一覧（人事などを含めるかどうかで変わる）に出てくるものだけ */
   const themes = useMemo(() => {
@@ -95,7 +101,7 @@ export function UpdatesView() {
                 {dateLabel(g.date)}
               </h2>
               {g.items.map(u => (
-                <UpdateCard key={u.id} u={u} open={st.openUp === u.id} today={today} />
+                <UpdateCard key={u.id} u={u} open={st.openUp === u.id} today={today} watched={watched.has(model.matterIdOf(u.id))} />
               ))}
             </section>
           ))
@@ -117,7 +123,69 @@ export function UpdatesView() {
   );
 }
 
-function UpdateCard({ u, open, today }: { u: UpdateItem; open: boolean; today: string }) {
+/** 資料の種類の印 */
+const DOC_MARK: Record<DocKind, string> = { pdf: 'PDF', sheet: '表', csv: 'CSV', zip: 'ZIP', doc: '文書', slide: 'スライド', other: 'ファイル' };
+
+/** PDF はそのページを開く（#page=N）。ほかの資料は、資料そのものを開く */
+const pageUrl = (d: DocLink, page: number | null): string => (d.kind === 'pdf' && page ? `${d.url.replace(/#.*$/, '')}#page=${page}` : d.url);
+
+/** 発表に付いていた資料（PDF・表など）と、AIが資料から作ったポイント（どのページの、どの文にもとづくか） */
+function Docs({ docs, points }: { docs: DocLink[]; points: DocPoint[] }) {
+  return (
+    <>
+      {docs.length > 0 && (
+        <div className="up-docs">
+          <p className="d-sub">資料</p>
+          <ul className="docs">
+            {docs.map((d, i) => (
+              <li key={i}>
+                <span className="doc-k">{DOC_MARK[d.kind]}</span>
+                <a className="lnk" href={d.url} target="_blank" rel="noopener">
+                  {d.title}
+                  <Ic name="ext" />
+                </a>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+      {points.length > 0 && (
+        <div className="up-docs">
+          <p className="d-sub">
+            <span>
+              資料のポイント <span className="tag">AIが作成</span>
+            </span>
+            <small>ページの元の文と照らして確かめてください</small>
+          </p>
+          <ul className="pts">
+            {points.map((p, i) => {
+              const d = docs[p.doc];
+              return (
+                <li key={i}>
+                  <p className="pt-t">
+                    {p.text}
+                    {d && (
+                      <>
+                        {' '}
+                        <a className="pt-p" href={pageUrl(d, p.page)} target="_blank" rel="noopener">
+                          {p.page ? `${docs.length > 1 ? d.title + '・' : ''}${p.page}ページ` : d.title}
+                          <Ic name="ext" />
+                        </a>
+                      </>
+                    )}
+                  </p>
+                  <p className="pt-q">{`「${p.quote}」`}</p>
+                </li>
+              );
+            })}
+          </ul>
+        </div>
+      )}
+    </>
+  );
+}
+
+function UpdateCard({ u, open, today, watched }: { u: UpdateItem; open: boolean; today: string; watched: boolean }) {
   const { store, chat, model } = useApp();
   const type = typeInfo(u.type);
   const stage = u.stage;
@@ -126,6 +194,11 @@ function UpdateCard({ u, open, today }: { u: UpdateItem; open: boolean; today: s
   const bodyId = `upb-${u.id}`;
   const links = safeLinks(u.links);
   const formal = u.originalTitle && u.originalTitle !== u.title ? u.originalTitle : null;
+  const matterId = model.matterIdOf(u.id);
+  /** この項目の案件に、まだ決まっていないことがあれば、開いた中に出す */
+  const matter = open ? model.matterOf(matterId) : null;
+  const docs = u.docs ?? [];
+  const points = u.points ?? [];
   return (
     <article className="up" id={`up-${u.id}`}>
       <button className="up-h" type="button" aria-expanded={open} aria-controls={open ? bodyId : undefined} onClick={() => store.toggleUp(u.id)}>
@@ -150,41 +223,56 @@ function UpdateCard({ u, open, today }: { u: UpdateItem; open: boolean; today: s
           {u.amount && <span>{u.amount}</span>}
           {deadline && <span>{deadline}</span>}
           {u.enriched === 'ai' && <span className="tag">AI要約</span>}
+          {watched && (
+            <span className="w-on">
+              <Ic name="eye" />
+              ウォッチ中
+            </span>
+          )}
         </span>
       </button>
       {open && (
         <div className="up-body" id={bodyId}>
-          {/* 「何が変わる／だれに関係／いつから」は、人かAIが書いたときだけ。無ければ、一次情報と段階だけを出す */}
+          {/* 「何が変わる／だれに関係／いつから」は、人かAIが書いたときだけ。無ければ、ウォッチと一次情報と段階だけを出す */}
           {u.qa && (
-            <>
-              <dl className="qa">
-                <div>
-                  <dt>何が変わる</dt>
-                  <dd>{u.qa.what}</dd>
-                </div>
-                <div>
-                  <dt>だれに関係</dt>
-                  <dd>{u.qa.who}</dd>
-                </div>
-                <div>
-                  <dt>いつから</dt>
-                  <dd>{u.qa.when}</dd>
-                </div>
-              </dl>
-              <div className="up-acts">
-                {model.useById.has(u.theme) && (
-                  <button className="btn btn-ghost" type="button" onClick={() => store.selectFlow(u.theme)}>
-                    <Ic name="flow" />
-                    お金の流れで見る
-                  </button>
-                )}
-                <button className="btn btn-ghost" type="button" onClick={() => void chat.ask(`「${u.title}」をわかりやすく説明して`)}>
-                  <Ic name="spark" />
-                  AIに聞く
-                </button>
+            <dl className="qa">
+              <div>
+                <dt>何が変わる</dt>
+                <dd>{u.qa.what}</dd>
               </div>
-            </>
+              <div>
+                <dt>だれに関係</dt>
+                <dd>{u.qa.who}</dd>
+              </div>
+              <div>
+                <dt>いつから</dt>
+                <dd>{u.qa.when}</dd>
+              </div>
+            </dl>
           )}
+          {matter?.open && matter.open.length > 0 && (
+            <div>
+              <p className="d-sub">まだ決まっていないこと</p>
+              <OpenPoints m={matter} />
+            </div>
+          )}
+          <div className="up-acts">
+            <WatchButton id={matterId} />
+            {deadline && <DeadlineButton dkey={updateKey(u.id)} />}
+            {u.qa && model.useById.has(u.theme) && (
+              <button className="btn btn-ghost" type="button" onClick={() => store.selectFlow(u.theme)}>
+                <Ic name="flow" />
+                お金の流れで見る
+              </button>
+            )}
+            {u.qa && (
+              <button className="btn btn-ghost" type="button" onClick={() => void chat.ask(`「${u.title}」をわかりやすく説明して`)}>
+                <Ic name="spark" />
+                AIに聞く
+              </button>
+            )}
+          </div>
+          <Docs docs={docs} points={points} />
           {formal && <p className="src">{`正式な名前：${formal}`}</p>}
           {links.length > 0 && (
             <p className="srcs">
@@ -195,7 +283,7 @@ function UpdateCard({ u, open, today }: { u: UpdateItem; open: boolean; today: s
           {stage && (
             <p className="src">{`段階：${stage.steps.map((s, i) => (i === stage.index ? `【${s}】` : s)).join(' → ')}`}</p>
           )}
-          {!u.qa && !formal && !links.length && !stage && <p className="src">この発表には、一次情報のリンクがありません。</p>}
+          {!u.qa && !formal && !links.length && !stage && !docs.length && <p className="src">この発表には、一次情報のリンクがありません。</p>}
         </div>
       )}
     </article>

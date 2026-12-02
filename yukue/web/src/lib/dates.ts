@@ -39,6 +39,20 @@ export function daysBetween(from: string, to: string): number | null {
   return Math.round((utcOf(b) - utcOf(a)) / DAY_MS);
 }
 
+/** 'YYYY-MM-DD' の n 日あと（n が負なら前）。読めない日付はそのまま返す */
+export function addDays(ymd: string, n: number): string {
+  const p = parseYmd(ymd);
+  if (!p) return ymd;
+  return new Date(utcOf(p) + n * DAY_MS).toISOString().slice(0, 10);
+}
+
+/** ISO 8601 の日時が、日本時間で何日か（'YYYY-MM-DD'）。読めないときは null */
+export function jstDayOf(iso: string | null | undefined): string | null {
+  if (!iso) return null;
+  const t = Date.parse(iso);
+  return Number.isNaN(t) ? null : todayJst(new Date(t));
+}
+
 /** 「11月24日（火）」 */
 export function dateLabel(ymd: string): string {
   const p = parseYmd(ymd);
@@ -115,6 +129,30 @@ export function dayLabel(ymd: string, today: string): string {
   if (!p) return ymd;
   const t = parseYmd(today);
   return t && t.y !== p.y ? `${p.y}年${p.m}月${p.d}日` : `${p.m}月${p.d}日`;
+}
+
+/** 締切までの残りを言葉で（「あと12日」「きょうまで」「締切を過ぎました」） */
+export function leftText(n: number): string {
+  return n > 0 ? `あと${n}日` : n === 0 ? 'きょうまで' : '締切を過ぎました';
+}
+
+/**
+ * 出来事の日付を長く書く。'YYYY-MM'（日が分からない）は「2026年6月」。
+ * 日まで分かるものは「11月24日（火）」で、きょうと年がちがえば年も書く。
+ */
+export function eventDateLabel(d: string, today: string): string {
+  const month = /^(\d{4})-(\d{2})$/.exec(d);
+  if (month) return `${month[1]}年${Number(month[2])}月`;
+  const p = parseYmd(d);
+  if (!p) return d;
+  return (today.slice(0, 4) === String(p.y) ? '' : `${p.y}年`) + dateLabel(d);
+}
+
+/** 段階の線に載せる短い日付（「11.24」。日が分からないものは「2026.6」） */
+export function trackDate(d: string): string {
+  const month = /^(\d{4})-(\d{2})$/.exec(d);
+  if (month) return `${month[1]}.${Number(month[2])}`;
+  return shortDate(d);
 }
 
 /** 「12月14日（あと20日）」。きょうが締切なら「（きょうまで）」。過ぎていれば null */

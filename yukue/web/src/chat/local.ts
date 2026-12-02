@@ -1,6 +1,7 @@
 /**
  * かんたん応答：AIを使わず、手元の規則だけで答える。
  * プロトタイプの localAnswer とその仲間（ansTheme など）を、読み込んだデータに合わせて移したもの。
+ * ウォッチに関わる聞き方（chat/watch.ts）は、ほかより先に見る。
  * 答えの根拠は、画面に出しているデータだけ。
  */
 import { AUD, CHAT_FOOTNOTE, CHAT_MODE_LABEL, LV, typeInfo, type AudId } from '../content.ts';
@@ -12,6 +13,7 @@ import { isPassedLaw, pickByTheme, resolveBriefing, stageName } from '../lib/upd
 import { applyProgramOf } from '../state/store.ts';
 import type { Program, ThemeId, UpdateItem } from '../types.ts';
 import type { ChatContext, ChatProvider, ChatReply } from './types.ts';
+import { watchAnswer } from './watch.ts';
 
 /** 質問のことばから分野を当てる（上から順に見る） */
 const THEME_RE: readonly (readonly [ThemeId, RegExp])[] = [
@@ -51,6 +53,8 @@ const NOT_IN_DATA = 'その条件に合う動きは、この試作版のデー�
 export function localAnswer(question: string, ctx: ChatContext): ChatReply {
   const q = question;
   const { model, state } = ctx;
+  const w = watchAnswer(q, ctx);
+  if (w) return w;
   const quoted = (/「(.+?)」/.exec(q) ?? [])[1];
   if (quoted) {
     const u = model.updates.find(x => x.title === quoted);

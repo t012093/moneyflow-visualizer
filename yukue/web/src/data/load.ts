@@ -1,6 +1,7 @@
 /**
  * 画面のデータを、サイトと同じ場所の data/ から読み込む（ビルドには埋め込まない）。
  * 予算・動き・制度の3つは必須。そのほかは、読めなくても画面を出す（その旨を「このサイトについて」に示す）。
+ * 案件（matters.json）は、まだ無いこともあるファイル。無いときは知らせずに、動きから案件を組み立てる。
  * 収集システムが書きかえるファイルなので、形のおかしい項目は1件ずつ捨てて、画面が止まらないようにする。
  */
 import { isAudId, isThemeId, isUpdateType } from '../content.ts';
@@ -10,8 +11,16 @@ import type {
   Briefing,
   BudgetFile,
   CalendarEntry,
+  DocKind,
+  DocLink,
+  DocPoint,
   JGrant,
   JGrantsFile,
+  Matter,
+  MatterEvent,
+  MatterNext,
+  MattersFile,
+  OpenPoint,
   Program,
   ProgramApply,
   RunReport,
@@ -29,12 +38,19 @@ export interface AppData {
   calendar: CalendarEntry[];
   jgrants: JGrantsFile;
   run: RunReport | null;
+  /** 案件。ファイルが無いときは items が空 */
+  matters: MattersFile;
   /** 読めなかった（必須でない）ファイル */
   missing: { path: string; reason: string }[];
 }
 
+type DataKey = 'budget' | 'updates' | 'programs' | 'briefing' | 'calendar' | 'jgrants' | 'run' | 'matters';
+
 /** 読み込むファイル（data/ からの相対パス）。scripts/sync-data.mjs と開発サーバーも、同じ一覧を使う */
-export const DATA_FILES: Readonly<Record<'budget' | 'updates' | 'programs' | 'briefing' | 'calendar' | 'jgrants' | 'run', string>> = files;
+export const DATA_FILES: Readonly<Record<DataKey, string>> = files;
+
+/** ファイルが置かれていない（404、またはJSONの代わりにページが返ってきた） */
+class AbsentError extends Error {}
 
 /** 必須のファイルが読めなかったときのエラー */
 export class DataLoadError extends Error {
@@ -62,7 +78,10 @@ async function fetchJson(path: string, signal?: AbortSignal): Promise<unknown> {
     if (signal?.aborted) throw e;
     throw new Error('サーバーにつながりませんでした');
   }
+  if (res.status === 404) throw new AbsentError(`サーバーの応答が ${res.status} でした`);
   if (!res.ok) throw new Error(`サーバーの応答が ${res.status} でした`);
+  // 置かれていないファイルに、サイトの入口のページ（HTML）を返すサーバーがある
+  if ((res.headers.get('content-type') ?? '').includes('text/html')) throw new AbsentError('ファイルが見つかりませんでした');
   try {
     return (await res.json()) as unknown;
   } catch (e) {
@@ -106,6 +125,41 @@ function cleanLinks(v: unknown): SourceLink[] {
   return out;
 }
 
+const DOC_KINDS: Record<DocKind, true> = { pdf: true, sheet: true, csv: true, zip: true, doc: true, slide: true, other: true };
+const isHttpsUrl = (v: unknown): v is string => isStr(v) && /^https:\/\/[^\s]+$/.test(v);
+const isInt = (v: unknown): v is number => isNum(v) && Number.isInteger(v);
+const YMD = /^\d{4}-\d{2}-\d{2}$/;
+
+/**
+ * 発表に付いていた資料と、AIが資料から作ったポイント。
+ * 資料は https のリンクだけを残す。ポイントは、残った資料のどれか（何番目か）を指し、元の文を持つものだけを残す
+ * （資料を捨てて番号がずれても、ポイントが別の資料を指さないように、番号を付け直す）。
+ */
+export function cleanDocs(docsRaw: unknown, pointsRaw: unknown): { docs?: DocLink[]; points?: DocPoint[] } {
+  const docs: DocLink[] = [];
+  const renumber = new Map<number, number>();
+  if (Array.isArray(docsRaw)) {
+    docsRaw.forEach((d, i) => {
+      if (docs.length >= 12 || !isObj(d) || !isHttpsUrl(d.url)) return;
+      const title = isStr(d.title) && d.title.trim() ? d.title.trim() : d.url.split('/').pop() || d.url;
+      const kind = isStr(d.kind) && Object.hasOwn(DOC_KINDS, d.kind) ? (d.kind as DocKind) : 'other';
+      renumber.set(i, docs.length);
+      docs.push({ title, url: d.url, kind });
+    });
+  }
+  const points: DocPoint[] = [];
+  if (Array.isArray(pointsRaw)) {
+    for (const p of pointsRaw) {
+      if (!isObj(p) || !isStr(p.text) || !p.text.trim() || !isInt(p.doc) || !isStr(p.quote) || !p.quote.trim()) continue;
+      const doc = renumber.get(p.doc);
+      if (doc == null) continue;
+      const page = isInt(p.page) && p.page >= 1 ? p.page : null;
+      points.push({ text: p.text.trim(), doc, page, quote: p.quote.trim() });
+    }
+  }
+  return { docs: docs.length ? docs : undefined, points: points.length ? points : undefined };
+}
+
 function cleanUpdate(v: unknown): UpdateItem | null {
   if (!isObj(v) || !isStr(v.id) || !v.id || !isStr(v.date) || !isStr(v.title) || !isStr(v.type) || !isStr(v.theme)) return null;
   if (!/^\d{4}-\d{2}-\d{2}$/.test(v.date)) return null;
@@ -113,10 +167,8 @@ function cleanUpdate(v: unknown): UpdateItem | null {
     isObj(v.stage) && Array.isArray(v.stage.steps) && v.stage.steps.every(isStr) && v.stage.steps.length > 0 && isNum(v.stage.index)
       ? { steps: v.stage.steps, index: v.stage.index, label: strOr(v.stage.label, '') }
       : undefined;
-  const qa =
-    isObj(v.qa) && isStr(v.qa.what) && isStr(v.qa.who) && isStr(v.qa.when)
-      ? { what: v.qa.what, who: v.qa.who, when: v.qa.when }
-      : undefined;
+  const qa = cleanQa(v.qa);
+  const { docs, points } = cleanDocs(v.docs, v.points);
   return {
     id: v.id,
     date: v.date,
@@ -136,8 +188,16 @@ function cleanUpdate(v: unknown): UpdateItem | null {
     firstSeen: strOr(v.firstSeen, ''),
     importance: isNum(v.importance) ? v.importance : 0,
     noise: v.noise === true,
-    enriched: v.enriched === 'ai' || v.enriched === 'curated' ? v.enriched : 'rules'
+    enriched: v.enriched === 'ai' || v.enriched === 'curated' ? v.enriched : 'rules',
+    docs,
+    docsChecked: isStr(v.docsChecked) && v.docsChecked ? v.docsChecked : undefined,
+    points,
+    pointsChecked: isStr(v.pointsChecked) && v.pointsChecked ? v.pointsChecked : undefined
   };
+}
+
+function cleanQa(v: unknown): UpdateItem['qa'] {
+  return isObj(v) && isStr(v.what) && isStr(v.who) && isStr(v.when) ? { what: v.what, who: v.who, when: v.when } : undefined;
 }
 
 export function cleanUpdates(v: unknown): UpdatesFile | null {
@@ -200,7 +260,9 @@ function cleanProgram(v: unknown): Program | null {
     status: v.status === 'open' || v.status === 'soon' ? v.status : 'always',
     statusText: strOr(v.statusText, ''),
     link,
-    apply: cleanApply(v.apply)
+    apply: cleanApply(v.apply),
+    // 締切のある制度は「締切をウォッチ」できる
+    deadline: isStr(v.deadline) && YMD.test(v.deadline) ? v.deadline : undefined
   };
 }
 
@@ -287,30 +349,117 @@ export function cleanRun(v: unknown): RunReport | null {
   };
 }
 
+/* ---------- 案件（matters.json） ---------- */
+
+const MATTER_TYPES: Record<Matter['type'], true> = { law: true, budget: true, tax: true, system: true, grant: true };
+const EVENT_DATE = /^\d{4}-\d{2}(-\d{2})?$/;
+const optStr = (v: unknown): string | undefined => (isStr(v) && v.trim() ? v : undefined);
+const clampStep = (v: unknown, n: number, d: number): number => (isNum(v) ? Math.min(n - 1, Math.max(0, Math.round(v))) : d);
+
+function cleanOpenPoint(v: unknown, n: number, cur: number): OpenPoint | null {
+  if (!isObj(v) || !isStr(v.q) || !v.q.trim()) return null;
+  if (v.basis !== 'said' && v.basis !== 'silent') return null;
+  return {
+    q: v.q.trim(),
+    s: isStr(v.s) && v.s.trim() ? v.s.trim() : v.q.trim(),
+    at: clampStep(v.at, n, Math.min(n - 1, cur + 1)),
+    basis: v.basis,
+    quote: optStr(v.quote),
+    due: optStr(v.due),
+    by: v.by === 'curated' ? 'curated' : 'ai'
+  };
+}
+
+function cleanMatter(v: unknown): Matter | null {
+  if (!isObj(v) || !isStr(v.id) || !v.id || !isStr(v.title) || !v.title.trim()) return null;
+  if (!Array.isArray(v.steps) || !v.steps.length || !v.steps.every(isStr) || !isNum(v.cur)) return null;
+  const steps: string[] = v.steps;
+  const n = steps.length;
+  const cur = clampStep(v.cur, n, 0);
+  const events: MatterEvent[] = [];
+  if (Array.isArray(v.events)) {
+    for (const e of v.events) {
+      if (!isObj(e) || !isStr(e.date) || !EVENT_DATE.test(e.date) || !isStr(e.text) || !e.text.trim()) continue;
+      const links = cleanLinks(e.links);
+      events.push({
+        date: e.date,
+        at: clampStep(e.at, n, cur),
+        text: e.text.trim(),
+        updateId: optStr(e.updateId),
+        links: links.length ? links : undefined
+      });
+    }
+  }
+  // 古い順に並べ直す（同じ日付は、もとの順）
+  const sorted = events.map((e, i) => ({ e, i })).sort((a, b) => (a.e.date < b.e.date ? -1 : a.e.date > b.e.date ? 1 : a.i - b.i));
+  const open = Array.isArray(v.open)
+    ? v.open.map(o => cleanOpenPoint(o, n, cur)).filter((o): o is OpenPoint => o !== null)
+    : undefined;
+  let next: MatterNext | undefined;
+  if (isObj(v.next) && isStr(v.next.what) && v.next.what.trim() && isStr(v.next.when)) {
+    next = { at: clampStep(v.next.at, n, Math.min(n - 1, cur + 1)), when: v.next.when, s: optStr(v.next.s), what: v.next.what.trim(), note: optStr(v.next.note) };
+  }
+  const latest = sorted[sorted.length - 1]?.e.date ?? '';
+  return {
+    id: v.id,
+    title: v.title.trim(),
+    type: isStr(v.type) && Object.hasOwn(MATTER_TYPES, v.type) ? (v.type as Matter['type']) : 'system',
+    theme: isStr(v.theme) && isThemeId(v.theme) ? v.theme : 'other',
+    steps,
+    cur,
+    amount: optStr(v.amount),
+    summary: optStr(v.summary),
+    qa: cleanQa(v.qa),
+    events: sorted.map(x => x.e),
+    open,
+    next,
+    links: cleanLinks(v.links),
+    updateIds: Array.isArray(v.updateIds) ? [...new Set(v.updateIds.filter((x): x is string => isStr(x) && !!x))] : [],
+    origin: v.origin === 'bill' ? 'bill' : 'curated',
+    top: v.top === true ? true : undefined,
+    updatedAt: isStr(v.updatedAt) && YMD.test(v.updatedAt) ? v.updatedAt : latest
+  };
+}
+
+export function cleanMatters(v: unknown): MattersFile | null {
+  if (!isObj(v) || !Array.isArray(v.items)) return null;
+  const items: Matter[] = [];
+  const seen = new Set<string>();
+  for (const raw of v.items) {
+    const m = cleanMatter(raw);
+    if (m && !seen.has(m.id)) {
+      seen.add(m.id);
+      items.push(m);
+    }
+  }
+  return { generatedAt: strOr(v.generatedAt, ''), items };
+}
+
 const BAD_SHAPE = '中身の形が、想定とちがいます';
 
 /* ---------- 読み込み ---------- */
 
 export async function loadData(signal?: AbortSignal): Promise<AppData> {
-  type Outcome<T> = { ok: true; value: T } | { ok: false; reason: string };
+  type Outcome<T> = { ok: true; value: T } | { ok: false; reason: string; absent: boolean };
   async function read<T>(path: string, clean: (v: unknown) => T | null): Promise<Outcome<T>> {
     try {
       const value = clean(await fetchJson(path, signal));
-      return value == null ? { ok: false, reason: BAD_SHAPE } : { ok: true, value };
+      return value == null ? { ok: false, reason: BAD_SHAPE, absent: false } : { ok: true, value };
     } catch (e) {
       if (signal?.aborted) throw e;
-      return { ok: false, reason: e instanceof Error ? e.message : String(e) };
+      return { ok: false, reason: e instanceof Error ? e.message : String(e), absent: e instanceof AbsentError };
     }
   }
 
-  const [budget, updates, programs, briefing, calendar, jgrants, run] = await Promise.all([
+  const [budget, updates, programs, briefing, calendar, jgrants, run, matters] = await Promise.all([
     read(DATA_FILES.budget, v => (isBudget(v) ? v : null)),
     read(DATA_FILES.updates, cleanUpdates),
     read(DATA_FILES.programs, cleanPrograms),
     read(DATA_FILES.briefing, cleanBriefing),
     read(DATA_FILES.calendar, cleanCalendar),
     read(DATA_FILES.jgrants, cleanJGrants),
-    read(DATA_FILES.run, cleanRun)
+    read(DATA_FILES.run, cleanRun),
+    read(DATA_FILES.matters, cleanMatters)
   ]);
 
   const failures: { path: string; reason: string }[] = [];
@@ -324,6 +473,8 @@ export async function loadData(signal?: AbortSignal): Promise<AppData> {
   if (!calendar.ok) missing.push({ path: DATA_FILES.calendar, reason: calendar.reason });
   if (!jgrants.ok) missing.push({ path: DATA_FILES.jgrants, reason: jgrants.reason });
   if (!run.ok) missing.push({ path: DATA_FILES.run, reason: run.reason });
+  // 案件のファイルは、まだ作られていないことがある。置かれていないだけなら知らせない
+  if (!matters.ok && !matters.absent) missing.push({ path: DATA_FILES.matters, reason: matters.reason });
 
   return {
     budget: budget.value,
@@ -333,6 +484,7 @@ export async function loadData(signal?: AbortSignal): Promise<AppData> {
     calendar: calendar.ok ? calendar.value : [],
     jgrants: jgrants.ok ? jgrants.value : { generatedAt: '', items: [] },
     run: run.ok ? run.value : null,
+    matters: matters.ok ? matters.value : { generatedAt: '', items: [] },
     missing
   };
 }

@@ -1,7 +1,7 @@
 /** テスト用の小さなデータ。数字は令和8年度当初予算の画面用データと同じ並び。 */
 import { buildModel, type Model } from '../data/model.ts';
 import type { AppData } from '../data/load.ts';
-import type { BudgetFile, Program, UpdateItem } from '../types.ts';
+import type { BudgetFile, JGrant, Matter, Program, UpdateItem } from '../types.ts';
 
 export const budget: BudgetFile = {
   fy: {
@@ -119,6 +119,51 @@ export function update(over: Partial<UpdateItem> & { id: string }): UpdateItem {
   };
 }
 
+export function jgrant(over: Partial<JGrant> & { id: string }): JGrant {
+  return {
+    title: over.id,
+    area: '全国',
+    maxAmount: null,
+    start: '2026-11-01',
+    end: '2026-12-31',
+    employees: '従業員数の制約なし',
+    url: `https://www.jgrants-portal.go.jp/subsidy/${over.id}`,
+    ...over
+  };
+}
+
+export function matter(over: Partial<Matter> & { id: string }): Matter {
+  return {
+    title: over.id,
+    type: 'budget',
+    theme: 'whole',
+    steps: ['編成を指示', '政府案を決定', '国会に提出', '成立', '執行', '決算'],
+    cur: 0,
+    events: [{ date: '2026-11-24', at: 0, text: '首相が編成を指示' }],
+    links: [],
+    updateIds: [],
+    origin: 'curated',
+    updatedAt: '2026-11-24',
+    ...over
+  };
+}
+
+/** この端末に保存する場所（localStorage）の代わり。テストの中だけで使う */
+export function fakeStorage(): Storage & { data: Map<string, string> } {
+  const data = new Map<string, string>();
+  return {
+    data,
+    get length() {
+      return data.size;
+    },
+    clear: () => data.clear(),
+    getItem: k => data.get(k) ?? null,
+    key: i => [...data.keys()][i] ?? null,
+    removeItem: k => void data.delete(k),
+    setItem: (k, v) => void data.set(k, String(v))
+  };
+}
+
 export function program(over: Partial<Program> & { id: string }): Program {
   return {
     name: over.id,
@@ -159,6 +204,7 @@ export function appData(over: Partial<AppData> = {}): AppData {
     calendar: [],
     jgrants: { generatedAt: '', items: [] },
     run: null,
+    matters: { generatedAt: '', items: [] },
     missing: [],
     ...over
   };

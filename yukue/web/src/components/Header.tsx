@@ -1,4 +1,4 @@
-/** 上のナビと、スマホの下のタブ。 */
+/** 上のナビと、スマホ（と、文字のナビが入りきらない幅）の下のタブ。 */
 import type { ViewId } from '../content.ts';
 import { Ic, Seal } from './Icons.tsx';
 
@@ -8,6 +8,8 @@ interface NavProps {
   login: boolean;
   /** 「AIに聞く」を開いているか */
   dock: boolean;
+  /** ウォッチの、前回見たときからの変化の数（データの読み込み中は無し） */
+  changes?: number;
   /** データの読み込みが済むまでは undefined（ボタンは押せない） */
   onToggleDock?: () => void;
   onOpenDock?: () => void;
@@ -18,12 +20,13 @@ const NAV: readonly (readonly [ViewId, string])[] = [
   ['flow', 'お金の流れ'],
   ['updates', '政策の動き'],
   ['find', '制度をさがす'],
+  ['watch', 'ウォッチ'],
   ['connect', 'AIとつなぐ']
 ];
 
 const current = (view: ViewId, v: ViewId): 'page' | undefined => (view === v ? 'page' : undefined);
 
-export function Header({ view, login, dock, onToggleDock }: NavProps) {
+export function Header({ view, login, dock, changes = 0, onToggleDock }: NavProps) {
   return (
     <header className="hdr">
       <div className="hdr-in">
@@ -36,10 +39,26 @@ export function Header({ view, login, dock, onToggleDock }: NavProps) {
           {NAV.map(([v, name]) => (
             <a key={v} href={`#${v}`} aria-current={current(view, v)}>
               {name}
+              {v === 'watch' && changes > 0 && (
+                <span className="nav-n">
+                  {changes}
+                  <span className="sr">件の変化</span>
+                </span>
+              )}
             </a>
           ))}
         </nav>
         <div className="hdr-act">
+          {/* 文字のナビが入りきらない幅では、ウォッチは目のアイコンにし、変化があれば点を付ける */}
+          <a
+            className="hdr-link m-only"
+            href="#watch"
+            aria-current={current(view, 'watch')}
+            aria-label={changes > 0 ? `ウォッチ（${changes}件の変化）` : 'ウォッチ'}
+          >
+            <Ic name="eye" />
+            {changes > 0 && <i className="nav-dot" />}
+          </a>
           <a className="hdr-link m-only" href="#connect" aria-current={current(view, 'connect')} aria-label="AIとつなぐ">
             <Ic name="plug" />
           </a>

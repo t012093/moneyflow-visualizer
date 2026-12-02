@@ -1,0 +1,253 @@
+import { describe, expect, it } from 'vitest';
+import { AppStore, type Env } from '../state/store.ts';
+import { jgrant, makeModel, matter, update } from '../test/fixtures.ts';
+import { applyChatEffects, runViewAction } from './actions.ts';
+import { ChatController } from './controller.ts';
+import { createLocalProvider, localAnswer } from './local.ts';
+import { screenLabel, suggestions } from './screen.ts';
+import type { ChatContext } from './types.ts';
+import { watchAnswer } from './watch.ts';
+
+const TODAY = '2026-12-02';
+const LAW = ['検討', '閣議決定', '国会審議', '成立', '公布', '施行'];
+const updates = [
+  update({
+    id: 'curated:hosei2',
+    date: '2026-11-24',
+    type: 'budget',
+    theme: 'whole',
+    sourceId: 'curated',
+    enriched: 'curated',
+    importance: 95,
+    title: '令和8年度の第2次補正予算、首相が編成を指示',
+    summary: '首相が財務相に第2次補正予算の編成を指示した。',
+    stage: { steps: ['概算要求', '政府案', '国会審議', '成立', '執行', '決算'], index: 0, label: '編成を指示' },
+    links: [{ name: '首相官邸', url: 'https://www.kantei.go.jp/' }]
+  }),
+  update({ id: 'gian:kaku-222-21', date: '2026-11-16', type: 'law', sourceId: 'shugiin', importance: 63, title: '商法及び国際海上物品運送法の一部を改正する法律案', stage: { steps: LAW, index: 2, label: '参議院で審議中' } }),
+  update({ id: 'mof:1', date: '2026-11-21', type: 'news', title: '年金の検討会を開催' })
+];
+const hosei = matter({
+  id: 'm:hosei2',
+  title: '令和8年度 第2次補正予算',
+  cur: 1,
+  top: true,
+  updateIds: ['curated:hosei2'],
+  events: [
+    { date: '2026-11-24', at: 0, text: '首相が、財務相に編成を指示', updateId: 'curated:hosei2' },
+    { date: '2026-11-28', at: 1, text: '政府案を閣議決定' }
+  ],
+  open: [
+    { q: '規模（総額）', s: '規模', at: 1, basis: 'said', quote: '規模はまだ公表されていない', due: '政府案の閣議決定のとき', by: 'curated' },
+    { q: '財源（国債を追加で発行するか）', s: '財源', at: 1, basis: 'silent', by: 'curated' }
+  ],
+  next: { at: 2, when: '日程は未公表', s: '日程未定', what: '国会に提出' },
+  links: [{ name: '首相官邸', url: 'https://www.kantei.go.jp/' }]
+});
+const grants = [
+  jgrant({ id: 'j1', title: '中小企業の省エネルギー設備導入支援（省エネ補助金）', start: '2026-11-20', end: '2026-12-10' }),
+  jgrant({ id: 'j2', title: '受付が近く終わる補助金', start: '2026-11-01', end: '2026-12-05' })
+];
+
+function setup() {
+  let hash = 'home';
+  const env: Env = { readHash: () => hash, writeHash: v => void (hash = v), isOverlay: () => false, now: () => new Date('2026-12-02T03:00:00Z') };
+  const model = makeModel({
+    updates: { generatedAt: '2026-12-01T21:00:00.000Z', items: updates },
+    jgrants: { generatedAt: '2026-12-01T22:00:00.000Z', items: grants },
+    matters: { generatedAt: '', items: [hosei] }
+  });
+  const store = new AppStore(model, env);
+  const ctx = (): ChatContext => ({ model, state: store.getState(), screen: screenLabel(model, store.getState()), today: TODAY });
+  /** 答えを返し、書きかえ（ウォッチに足すなど）と画面の移動も行う */
+  const ask = (q: string) => {
+    const a = localAnswer(q, ctx());
+    if (a.effects) applyChatEffects(store, a.effects);
+    if (a.action) runViewAction(store, a.action.run);
+    return a;
+  };
+  return { store, model, ctx, ask };
+}
+
+describe('AIに聞く：ウォッチの聞き方', () => {
+  it('「〜は、その後どうなった？」：段階、これまでの動き、まだ決まっていないこと、次の節目', () => {
+    const { ask, store } = setup();
+    const a = ask('「令和8年度 第2次補正予算」は、その後どうなった？');
+    expect(a.text).toContain('「令和8年度 第2次補正予算」は、いま「政府案を決定」の段階です。');
+    expect(a.text).toContain('・11月28日（土） 政府案を閣議決定');
+    expect(a.text).toContain('・規模（総額）：発表で「未定」とされている（目安：政府案の閣議決定のとき）');
+    expect(a.text).toContain('・財源（国債を追加で発行するか）：発表には書かれていない');
+    expect(a.text).toContain('次の節目：国会に提出');
+    expect(a.text).toContain('この案件は、まだウォッチしていません。');
+    expect(a.effects).toBeUndefined();
+    // ウォッチしていなければ、もとの動きを開く
+    expect(a.action?.run).toEqual({ kind: 'update', id: 'curated:hosei2' });
+    expect(store.getState().view).toBe('updates');
+    expect(a.source).toBe('出典：首相官邸');
+  });
+
+  it('名前の一部でも、似ている案件をさがす。「この件」は、政策の動きで開いている項目のこと', () => {
+    const { ask, store } = setup();
+    expect(ask('商法の改正案は、その後どうなった？').text).toContain('いま「国会審議」の段階です。');
+    store.openUpdate('curated:hosei2');
+    const a = ask('この件は、その後どうなった？');
+    expect(a.text).toContain('「令和8年度 第2次補正予算」は、いま');
+    // 動きのIDから、その動きが属する案件を引く
+    store.openUpdate('mof:1');
+    expect(ask('この件は、その後どうなった？').text).toContain('「年金の検討会を開催」は、いま「発表」の段階です。');
+  });
+
+  it('ありふれたことば（「法律の改正案」）だけでは、どの案件とも決めない', () => {
+    const { ctx } = setup();
+    expect(watchAnswer('法律の改正案は、その後どうなった？', ctx())).toBeNull();
+    expect(watchAnswer('予算は、その後どうなった？', ctx())).toBeNull();
+  });
+
+  it('matters.json が無いときは、段階の付いた動きから組み立てた案件で答える', () => {
+    let hash = 'home';
+    const env: Env = { readHash: () => hash, writeHash: v => void (hash = v), isOverlay: () => false, now: () => new Date('2026-12-02T03:00:00Z') };
+    const model = makeModel({ updates: { generatedAt: '2026-12-01T21:00:00.000Z', items: updates } });
+    expect(model.mattersFromFile).toBe(false);
+    const store = new AppStore(model, env);
+    const ctx = (): ChatContext => ({ model, state: store.getState(), screen: screenLabel(model, store.getState()), today: TODAY });
+    const a = watchAnswer('商法の改正案は、その後どうなった？', ctx());
+    expect(a?.text).toContain('「商法及び国際海上物品運送法の一部を改正する法律案」は、いま「国会審議」の段階です。');
+    expect(a?.text).toContain('・11月16日（月） 参議院で審議中');
+    expect(a?.text).toContain('この案件の未定の点は、まだ整理されていません。');
+    expect(a?.text).toContain('次の段階：成立（時期は、まだ示されていません）');
+    const b = watchAnswer('令和8年度の第2次補正予算が決まったら教えて', ctx());
+    expect(b?.effects).toEqual([{ kind: 'watch-matter', id: 'curated:hosei2' }]);
+  });
+
+  it('「〜をウォッチして」「ウォッチに足して」：その案件を足す。「この件」は開いている項目', () => {
+    const { ask, store } = setup();
+    const a = ask('第2次補正予算をウォッチして');
+    expect(a.effects).toEqual([{ kind: 'watch-matter', id: 'm:hosei2' }]);
+    expect(a.text).toContain('まだ決まっていないこと：規模、財源');
+    store.openUpdate('gian:kaku-222-21');
+    const b = ask('この件をウォッチに足して');
+    expect(b.effects).toEqual([{ kind: 'watch-matter', id: 'gian:kaku-222-21' }]);
+    expect(store.getState().watch.matters.map(m => m.id)).toEqual(['m:hosei2', 'gian:kaku-222-21']);
+    // 「ウォッチしている」「待ち受けている」は、頼みごとではなく、いまの中身を聞いている
+    const c = ask('ウォッチしている案件は？');
+    expect(c.effects).toBeUndefined();
+    expect(c.text).toContain('いまウォッチしているのは、案件2件、待ち受け0件、締切0件です。');
+    const d = ask('待ち受けている条件はある？');
+    expect(d.effects).toBeUndefined();
+    expect(d.text).toContain('いまウォッチしているのは');
+  });
+
+  it('「〜が決まったら教えて」：その案件をウォッチに足し、言われた未定の点を答える。2回目は足さない', () => {
+    const { ask, store } = setup();
+    const a = ask('第2次補正予算の規模が決まったら教えて');
+    expect(a.effects).toEqual([{ kind: 'watch-matter', id: 'm:hosei2' }]);
+    expect(a.text).toContain('ウォッチに足しました：「令和8年度 第2次補正予算」');
+    expect(a.text).toContain('・規模（総額）：発表で「未定」とされている（分かる時期の目安：政府案の閣議決定のとき）');
+    expect(store.getState().watch.matters.map(m => m.id)).toEqual(['m:hosei2']);
+    expect(store.getState()).toMatchObject({ view: 'watch', reveal: { kind: 'watch', id: 'wm-m:hosei2' } });
+    const b = ask('第2次補正予算が決まったら教えて');
+    expect(b.effects).toBeUndefined();
+    expect(b.text).toContain('すでにウォッチしています');
+    expect(b.text).toContain('まだ決まっていないこと：規模、財源');
+  });
+
+  it('名前を言わなくても、開いている項目の未定の点を言えば、その案件のこと', () => {
+    const { ask, store } = setup();
+    store.openUpdate('curated:hosei2');
+    const a = ask('財源が決まったら教えて');
+    expect(a.effects).toEqual([{ kind: 'watch-matter', id: 'm:hosei2' }]);
+    expect(a.text).toContain('・財源（国債を追加で発行するか）：発表には書かれていない');
+  });
+
+  it('どの案件か分からないときは、そう答えて何もしない', () => {
+    const { ask, store } = setup();
+    const a = ask('コーヒー豆の値段が決まったら教えて');
+    expect(a.text).toContain('どの案件のことか、分かりませんでした。');
+    expect(a.effects).toBeUndefined();
+    expect(store.getState().watch.matters).toEqual([]);
+  });
+
+  it('「〜が出たら教えて」：条件にして待ち受ける。近い条件がすでにあれば、足さずにそれを使う', () => {
+    const { ask, store } = setup();
+    const a = ask('省エネの補助金が出たら教えて');
+    expect(a.text).toContain('待ち受けに足しました：「省エネの補助金」');
+    expect(a.text).toContain('・種類：補助金・助成金');
+    expect(a.text).toContain('・ことば：省エネ');
+    expect(a.text).toContain('・地域：全国');
+    expect(a.text).toContain('条件に合うものが、いま1件あります：中小企業の省エネルギー設備導入支援（省エネ補助金）');
+    expect(a.effects?.[0]?.kind).toBe('add-condition');
+    const id = store.getState().watch.conds[0]?.id;
+    expect(store.getState()).toMatchObject({ view: 'watch', reveal: { kind: 'watch', id: `ws-${id}` } });
+    const b = ask('省エネの補助金を待ち受けたい');
+    expect(b.text).toContain('すでに、近い条件で待ち受けています：「省エネの補助金」');
+    expect(b.effects).toBeUndefined();
+    expect(store.getState().watch.conds).toHaveLength(1);
+    // 合うものがまだ無い条件も、待ち受けられる
+    expect(ask('半導体の補助金が出たら知らせて').text).toContain('条件に合う補助金や制度が出たら、ウォッチとホームに出します。');
+  });
+
+  it('「出たら」を含むだけの質問は、頼みごととして受け取らない', () => {
+    const { ctx, store } = setup();
+    for (const q of ['補助金が出たらどうなるの？', 'AIの補助金が出たら、申請はだれがするの？', '結果が出たら、すぐ使える？']) {
+      expect(watchAnswer(q, ctx()), q).toBeNull();
+      expect(localAnswer(q, ctx()).effects, q).toBeUndefined();
+    }
+    expect(store.getState().watch.conds).toEqual([]);
+  });
+
+  it('「締切が近いものは？」：ウォッチしている締切を近い順に。無ければ、受付中の補助金の締切の近いもの', () => {
+    const { ask, store } = setup();
+    const empty = ask('締切が近いものは？');
+    expect(empty.text).toContain('いま、締切をウォッチしているものはありません。');
+    expect(empty.text).toContain('・受付が近く終わる補助金：12月5日まで');
+    store.toggleDeadline('jg:j1');
+    store.toggleDeadline('jg:j2');
+    const a = ask('締切が近いものは？');
+    expect(a.text).toContain('ウォッチしている締切は2件です。');
+    expect(a.text.indexOf('受付が近く終わる補助金：12月5日まで（あと3日）')).toBeLessThan(a.text.indexOf('（あと8日）'));
+    expect(a.action?.run).toEqual({ kind: 'watch', target: 'w-dl' });
+  });
+
+  it('「いま何をウォッチしている？」と「待ち受けって何？」', () => {
+    const { ask, store } = setup();
+    store.watchMatter('m:hosei2');
+    ask('省エネの補助金が出たら教えて');
+    const a = ask('いま何をウォッチしている？');
+    expect(a.text).toContain('いまウォッチしているのは、案件1件、待ち受け1件、締切0件です。');
+    expect(a.text).toContain('・令和8年度 第2次補正予算（政府案を決定）');
+    expect(a.text).toContain('・「省エネの補助金」');
+    expect(a.action?.run).toEqual({ kind: 'watch' });
+    const h = ask('待ち受けって何？');
+    // 例は、いまのデータで合うものがある話題から作る
+    expect(h.text).toContain('「省エネの補助金が出たら教えて」');
+    expect(h.action?.run).toEqual({ kind: 'watch', target: 'w-stand' });
+  });
+
+  it('答えが届くと、ウォッチの書きかえと画面の移動を1回だけ行う（ボタンを押し直しても、足すことはしない）', async () => {
+    const { store } = setup();
+    const chat = new ChatController(store, createLocalProvider(), () => true);
+    await chat.ask('第2次補正予算が決まったら教えて');
+    expect(store.getState().watch.matters.map(m => m.id)).toEqual(['m:hosei2']);
+    expect(store.getState().view).toBe('watch');
+    store.unwatchMatter('m:hosei2');
+    const msg = chat.getState().messages.at(-1);
+    expect(msg?.action?.label).toBe('ウォッチでこの案件を見る');
+    chat.runAction(msg!.action!.run);
+    expect(store.getState().watch.matters).toEqual([]);
+  });
+
+  it('質問の例：ウォッチの画面と、未定の点のある項目を開いたとき。どれも答えて画面を動かす', () => {
+    const { store, model, ctx } = setup();
+    store.go('watch');
+    const qs = suggestions(model, store.getState(), TODAY);
+    expect(qs).toEqual(['「令和8年度 第2次補正予算」は、その後どうなった？', '省エネの補助金が出たら教えて', '締切が近いものは？']);
+    for (const q of qs) expect(localAnswer(q, ctx()).action, q).toBeDefined();
+    store.openUpdate('curated:hosei2');
+    const up = suggestions(model, store.getState(), TODAY);
+    expect(up).toEqual(['規模が決まったら教えて', 'この件は、その後どうなった？', 'きょうの動きをまとめて教えて']);
+    for (const q of up) expect(localAnswer(q, ctx()).action, q).toBeDefined();
+    // 未定の点のない項目では、ふだんの例
+    store.openUpdate('mof:1');
+    expect(suggestions(model, store.getState(), TODAY)[0]).toBe('きょうの動きをまとめて教えて');
+  });
+});

@@ -5,7 +5,7 @@
 import { CHAT_GREETING } from '../content.ts';
 import { todayJst } from '../lib/dates.ts';
 import type { AppStore } from '../state/store.ts';
-import { runViewAction } from './actions.ts';
+import { applyChatEffects, runViewAction } from './actions.ts';
 import { screenLabel } from './screen.ts';
 import type { ChatProvider, ChatReply, ViewAction } from './types.ts';
 
@@ -111,7 +111,8 @@ export class ChatController {
           }
         }
       );
-      // 画面は、答えを表示しはじめる前に動かす
+      // ウォッチの書きかえと画面の移動は、答えを表示しはじめる前に行う
+      if (reply.effects?.length) applyChatEffects(store, reply.effects);
       if (reply.action) runViewAction(store, reply.action.run);
       if (!streamed && !this.reducedMotion()) {
         for (let i = 0; i <= reply.text.length && !ctl.signal.aborted; i += 3) {

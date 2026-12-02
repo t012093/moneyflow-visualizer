@@ -1,0 +1,929 @@
+/**
+ * ウォッチ：あとで知りたいことを置いておく場所。
+ *   上：前回からの動き（前回「確認しました」を押してからの変化の数と、その中身）。何も置いていないときは、はじめの一歩
+ *   左：追っている案件（段階の線が主役。くわしい中身はたたむ）と、ほかに動いている案件
+ *   右：待ち受け（ことばを条件にして、合うものを待つ）と、締切
+ *   下：分野をまとめて追う、知らせ方
+ * 中身はこの端末にだけ保存する（state/store.ts の watch）。規則は lib/watch.ts。
+ */
+import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
+import { Chip, Dot, SrcLink, SrcLinks } from '../components/Bits.tsx';
+import { Ic, type IconName } from '../components/Icons.tsx';
+import { revealElement } from '../components/reveal.ts';
+import { DeadlineButton, OpenPoints } from '../components/WatchBits.tsx';
+import { isThemeId, typeInfo } from '../content.ts';
+import { dateTimeLabel, dayLabel, eventDateLabel, leftText, monthDay, shortDate, todayJst, trackDate } from '../lib/dates.ts';
+import { isDeciding, isMoving, nextStepName, stepName } from '../lib/matters.ts';
+import { prefersReducedMotion } from '../lib/hooks.ts';
+import {
+  BASIS,
+  CHANGE_LABEL,
+  COND_FIELDS,
+  COND_LABELS,
+  exampleConditions,
+  hasWatches,
+  hitsOf,
+  isAfterDay,
+  isSavable,
+  readCond,
+  standPhrase,
+  stoppedNote,
+  type ChangeKind,
+  type Candidate,
+  type Condition,
+  type CondField,
+  type CondView,
+  type DeadlineTile,
+  type Hit,
+  type WatchChange,
+  type WatchSummary
+} from '../lib/watch.ts';
+import { safeLinks } from '../lib/updates.ts';
+import { useApp, useUi } from '../state/context.ts';
+import type { Matter, MatterNext, ThemeId } from '../types.ts';
+
+const KICON: Record<ChangeKind, IconName> = { matter: 'eye', cond: 'bell', deadline: 'clock' };
+/** 待ち受けに合ったものを、はじめに出す数 */
+const HIT_LIMIT = 4;
+/** 「ほかに動いている案件」に出す数 */
+const MORE_LIMIT = 8;
+
+/** 数の小さな丸（画面の読み上げでは「N件」） */
+function Count({ n }: { n: number }) {
+  return n > 0 ? (
+    <span className="w-cnt">
+      {n}
+      <span className="sr">件</span>
+    </span>
+  ) : null;
+}
+
+/** 1文目だけ（カードの「ひとことで」） */
+const firstSentence = (s: string | undefined): string => (s ? (/^.+?。/.exec(s)?.[0] ?? s) : '');
+
+/** 画面の中の要素まで動かして、フォーカスを移す（このあと描かれる要素は、描き終えてから） */
+function useFocusLater(): (id: string) => void {
+  const [pending, setPending] = useState<{ id: string; n: number } | null>(null);
+  useEffect(() => {
+    if (!pending) return;
+    const frame = requestAnimationFrame(() => {
+      const el = document.getElementById(pending.id);
+      if (el) revealElement(el, { smooth: !prefersReducedMotion(), focus: true, mark: true });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [pending]);
+  return id => setPending(p => ({ id, n: (p?.n ?? 0) + 1 }));
+}
+
+/** 案件の種類の呼び名。段階のない発表から作った案件は、もとの動きの種類（発表）を出す */
+function useTypeOf(): (m: Matter) => { n: string; i: IconName } {
+  const { model } = useApp();
+  return m => typeInfo(model.upById.get(m.id)?.type ?? m.type);
+}
+
+export function WatchView() {
+  const { store, model } = useApp();
+  const st = useUi();
+  const sum = store.watchSummary();
+  const w = st.watch;
+  const today = todayJst(store.now());
+  const focusLater = useFocusLater();
+  const has = hasWatches(w);
+
+  const watchedIds = useMemo(() => new Set(w.matters.map(m => m.id)), [w.matters]);
+  /** ほかに動いている案件：top の付いたもの、中身が決まっていく途中のもの、そのほか動いているものの順 */
+  const moving = useMemo(() => {
+    const list = model.matters.filter(m => isMoving(m) && !watchedIds.has(m.id));
+    const rank = (m: Matter): number => (m.top ? 0 : isDeciding(m) ? 1 : 2);
+    return list.map((m, i) => ({ m, i })).sort((a, b) => rank(a.m) - rank(b.m) || a.i - b.i).map(x => x.m);
+  }, [model.matters, watchedIds]);
+  /** はじめの一歩に出す候補：top の付いた案件（無ければ、いま動いている案件から） */
+  const suggested = useMemo(() => {
+    const top = moving.filter(m => m.top);
+    return (top.length ? top : moving).slice(0, 6);
+  }, [moving]);
+  const examples = useMemo(
+    () => exampleConditions(model.watchIndex, today, model.themeName, st.pf, w.conds),
+    [model, today, st.pf, w.conds]
+  );
+
+  const addMatter = (id: string): void => {
+    store.watchMatter(id);
+    store.showWatch('wm-' + id);
+  };
+  const addExample = (c: Condition): void => {
+    const saved = store.addCondition(c);
+    store.showWatch('ws-' + saved.id);
+  };
+
+  return (
+    <section className="view" id="v-watch" data-view="watch">
+      <header className="vh">
+        <p className="eyebrow">あとで知りたいことを、ここに置いておく</p>
+        <h1 className="vt">ウォッチ</h1>
+      </header>
+      <div className="watch">
+        {has ? (
+          <Digest sum={sum} />
+        ) : (
+          <section className="panel w-start" aria-labelledby="w-start-h">
+            <h2 className="sec-h" id="w-start-h">
+              はじめに
+            </h2>
+            <p className="w-start-p">
+              追いかけたい案件、待っている補助金や制度、申し込みの締切をここに置くと、次に開いたとき、前回から動いたことを上にまとめて出します。
+            </p>
+            {suggested.length > 0 && (
+              <div className="w-start-g">
+                <p className="d-sub">いま動いている案件から選ぶ</p>
+                <div className="chips">
+                  {suggested.map(m => (
+                    <AddMatterChip key={m.id} m={m} onAdd={addMatter} />
+                  ))}
+                </div>
+              </div>
+            )}
+            {examples.length > 0 && (
+              <div className="w-start-g">
+                <p className="d-sub">
+                  待ち受けの例<small>押すと、その条件で待ち受けます</small>
+                </p>
+                <div className="chips">
+                  {examples.map(x => (
+                    <button className="chip wc w-addc" type="button" key={x.phrase} onClick={() => addExample(x.cond)}>
+                      <Ic name="bell" />
+                      <span>{`${x.phrase}が出たら`}</span>
+                      <small>{`いま${x.hits}件`}</small>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+            <p className="cap">締切は、「制度をさがす」と「政策の動き」の「締切をウォッチ」から置けます。</p>
+          </section>
+        )}
+
+        <div className="w-grid">
+          <section className="w-sec" aria-labelledby="w-mh">
+            <h2 className="sec-h w-h" id="w-mh" tabIndex={-1}>
+              <Ic name="eye" />
+              追っている案件
+              <Count n={sum.matters.length} />
+              {sum.matters.some(v => v.m?.open?.length) && (
+                <span className="w-legend" aria-hidden="true">
+                  <span className="qchip said">未定</span>発表で「未定」
+                  <span className="qchip silent">未定</span>発表に書かれていない
+                </span>
+              )}
+            </h2>
+            <div className="w-list">
+              {sum.matters.map(v =>
+                v.m ? <MatterCard key={v.w.id} m={v.m} seenDay={sum.seenDay} focusLater={focusLater} /> : <GoneMatter key={v.w.id} id={v.w.id} title={v.w.title} />
+              )}
+            </div>
+            <div className="w-more-list">
+              {!sum.matters.length && (
+                <p className="d-empty">
+                  {has || !suggested.length
+                    ? 'いま追っている案件はありません。「政策の動き」で項目を開き、「ウォッチする」を押すと、ここに並びます。'
+                    : 'いま追っている案件はありません。上の候補から選ぶか、「政策の動き」で「ウォッチする」を押してください。'}
+                </p>
+              )}
+              {(has || !suggested.length) && moving.length > 0 && (
+                <>
+                  <p className="d-sub">ほかに動いている案件</p>
+                  <div className="chips">
+                    {moving.slice(0, MORE_LIMIT).map(m => (
+                      <AddMatterChip key={m.id} m={m} onAdd={addMatter} />
+                    ))}
+                  </div>
+                </>
+              )}
+            </div>
+          </section>
+          <div className="w-side">
+            <Stands sum={sum} examples={has ? examples : []} focusLater={focusLater} />
+            <Deadlines tiles={sum.deadlines} today={today} />
+          </div>
+        </div>
+
+        <section className="w-sec w-how" id="w-follow" tabIndex={-1} aria-labelledby="w-fh">
+          <h2 className="sec-h" id="w-fh">
+            分野をまとめて追う<small>ホームに、分野ごとの動きを出します</small>
+          </h2>
+          <div className="chips" role="group" aria-label="追う分野">
+            {Object.keys(model.budget.themes)
+              .filter((k): k is ThemeId => isThemeId(k))
+              .map(k => (
+                <Chip key={k} pressed={w.follow.includes(k)} onClick={() => store.toggleFollow(k)}>
+                  <Dot color={model.themeVar(k)} />
+                  {model.themeName(k)}
+                </Chip>
+              ))}
+          </div>
+          <p className="cap w-notify-t">
+            いまは、このページとホームを開いたときに、前回からの変化を出します。メールやアプリへのお知らせは、ログインの機能とあわせて、これから用意します。
+          </p>
+          <div className="chips w-notify" role="group" aria-label="知らせ方（ログインが必要で、まだ使えません）">
+            <span className="w-notify-l">知らせ方</span>
+            <button className="chip" type="button" disabled>
+              メールで知らせる
+            </button>
+            <button className="chip" type="button" disabled>
+              アプリで知らせる
+            </button>
+          </div>
+        </section>
+      </div>
+    </section>
+  );
+}
+
+/* ---------- 前回からの動き ---------- */
+
+function Digest({ sum }: { sum: WatchSummary }) {
+  const { store } = useApp();
+  const ref = useRef<HTMLElement>(null);
+  const n = sum.changes.length;
+  const md = monthDay(sum.seenDay);
+  return (
+    <section className="panel w-digest" id="w-digest" ref={ref} tabIndex={-1} aria-live="polite" aria-label="前回からの変化">
+      <div className={n ? 'wg-n' : 'wg-n z'} aria-hidden="true">
+        <b>{n}</b>
+        <span>件の動き</span>
+        <small>{`${md}に見てから`}</small>
+      </div>
+      {n > 0 ? (
+        <>
+          <p className="sr">{`前回見たとき（${md}）から、${n}件の変化があります`}</p>
+          <div className="rows">
+            {sum.changes.map(c => (
+              <ChangeRow key={c.key} c={c} />
+            ))}
+          </div>
+          <div className="d-act">
+            <button
+              className="btn btn-solid"
+              type="button"
+              onClick={() => {
+                store.markSeen();
+                ref.current?.focus();
+              }}
+            >
+              確認しました
+            </button>
+          </div>
+        </>
+      ) : (
+        <p className="wg-calm">
+          <Ic name="check" />
+          前回見たときから、変化はありません
+        </p>
+      )}
+    </section>
+  );
+}
+
+function ChangeRow({ c }: { c: WatchChange }) {
+  const { store } = useApp();
+  return (
+    <button className="row" type="button" onClick={() => store.showWatch(c.target)}>
+      <span className="wk on">
+        <Ic name={KICON[c.kind]} />
+      </span>
+      <span className="row-t">
+        <span className="sr">{`${CHANGE_LABEL[c.kind]}：`}</span>
+        {c.text}
+      </span>
+      <span className="row-s">
+        <time dateTime={c.date}>{shortDate(c.date)}</time>
+        {c.of}
+      </span>
+    </button>
+  );
+}
+
+/* ---------- 追っている案件 ---------- */
+
+function AddMatterChip({ m, onAdd }: { m: Matter; onAdd: (id: string) => void }) {
+  return (
+    <button className="chip wc w-addc" type="button" id={`wa-${m.id}`} onClick={() => onAdd(m.id)}>
+      <Ic name="eye" />
+      <span className="sr">ウォッチに足す：</span>
+      <span>{m.title}</span>
+      <small>{stepName(m)}</small>
+    </button>
+  );
+}
+
+function GoneMatter({ id, title }: { id: string; title: string }) {
+  const { store } = useApp();
+  return (
+    <div className="panel wm" id={`wm-${id}`} tabIndex={-1}>
+      <h3 className="wm-title">{title || id}</h3>
+      <p className="d-empty">いまのデータには見当たりません。一覧から外れたか、名前が変わったのかもしれません。</p>
+      <div className="up-acts">
+        <button className="qbtn" type="button" onClick={() => store.unwatchMatter(id)}>
+          ウォッチをやめる
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function MatterCard({ m, seenDay, focusLater }: { m: Matter; seenDay: string; focusLater: (id: string) => void }) {
+  const { store, chat, model } = useApp();
+  const typeOf = useTypeOf();
+  const [open, setOpen] = useState(false);
+  const today = todayJst(store.now());
+  const type = typeOf(m);
+  const logId = `wlog-${m.id}`;
+  const gist = firstSentence(m.qa?.what || m.summary);
+  const links = safeLinks(m.links);
+  const u = m.updateIds.map(id => model.upById.get(id)).find(x => x != null);
+  const qa = m.qa ? ([['何が変わる', m.qa.what], ['だれに関係', m.qa.who], ['いつから', m.qa.when]] as const).filter(x => x[1]) : [];
+  const nx = nextStepName(m);
+  const stopped = stoppedNote(m);
+  /** 詳しい中身を開いて、その中の1か所まで動かす */
+  const showIn = (id: string): void => {
+    setOpen(true);
+    focusLater(id);
+  };
+
+  return (
+    <article className="panel wm" id={`wm-${m.id}`} tabIndex={-1} aria-labelledby={`wmt-${m.id}`}>
+      <header className="wm-top">
+        <span className="up-type">
+          <Ic name={type.i} />
+          {type.n}
+        </span>
+        <span className="wm-th">
+          <Dot color={model.themeVar(m.theme)} />
+          {model.themeName(m.theme)}
+        </span>
+        <span className="wm-acts">
+          <button className="mini" type="button" onClick={() => void chat.ask(`「${m.title}」は、その後どうなった？`)}>
+            <Ic name="spark" />
+            <span>
+              その後は？<span className="sr">（AIに聞く）</span>
+            </span>
+          </button>
+        </span>
+        <h3 className="wm-title" id={`wmt-${m.id}`}>
+          {m.title}
+        </h3>
+        {(gist || m.amount) && (
+          <p className="wm-gist">
+            {m.amount && <b>{m.amount}</b>}
+            {gist}
+          </p>
+        )}
+      </header>
+      <StageTrack m={m} seenDay={seenDay} today={today} onEvent={i => showIn(`wev-${m.id}-${i}`)} onOpen={() => showIn(`wo-${m.id}`)} />
+      <div className="wm-foot">
+        <button className="mini wm-open" type="button" aria-expanded={open} aria-controls={logId} onClick={() => setOpen(!open)}>
+          内容と経過を見る
+          <Ic name="chev" />
+        </button>
+        {links.length > 0 && (
+          <span className="wm-src">
+            <small>一次情報</small>
+            <SrcLinks links={links.slice(0, 3)} />
+          </span>
+        )}
+      </div>
+      <div className="wm-more" id={logId} hidden={!open}>
+        <div className="wm-body">
+          <p className="d-sub">内容</p>
+          {m.summary ? <p className="wm-sum">{m.summary}</p> : !qa.length && <p className="d-empty">この案件の要約は、まだありません。</p>}
+          {qa.length > 0 && (
+            <dl className="qa">
+              {qa.map(([k, v]) => (
+                <div key={k}>
+                  <dt>{k}</dt>
+                  <dd>{v}</dd>
+                </div>
+              ))}
+            </dl>
+          )}
+          {(u || model.useById.has(m.theme)) && (
+            <div className="up-acts">
+              {u && (
+                <button className="btn btn-ghost" type="button" onClick={() => store.openUpdate(u.id)}>
+                  <Ic name={typeInfo(u.type).i} />
+                  政策の動きで読む
+                </button>
+              )}
+              {model.useById.has(m.theme) && (
+                <button className="btn btn-ghost" type="button" onClick={() => store.selectFlow(m.theme)}>
+                  <Ic name="flow" />
+                  お金の流れで見る
+                </button>
+              )}
+            </div>
+          )}
+        </div>
+        <div className="wm-cols">
+          <div id={`wo-${m.id}`} tabIndex={-1}>
+            <p className="d-sub">まだ決まっていないこと</p>
+            <OpenPoints m={m} />
+          </div>
+          <div className="wm-side">
+            <div>
+              <p className="d-sub">次の節目</p>
+              <p className="w-next">
+                {m.next ? (
+                  <>
+                    <span>{m.next.when}</span>
+                    <b>{m.next.what}</b>
+                    {m.next.note && <small>{m.next.note}</small>}
+                  </>
+                ) : stopped ? (
+                  <small>{stopped}</small>
+                ) : nx ? (
+                  <>
+                    <b>{nx}</b>
+                    <small>次の段階です。日程は、まだ示されていません</small>
+                  </>
+                ) : (
+                  <small>最後の段階まで進んでいます</small>
+                )}
+              </p>
+            </div>
+            <div>
+              <p className="d-sub">これまでの経過</p>
+              <ul className="wm-ev">
+                {m.events
+                  .map((e, i) => ({ e, i }))
+                  .reverse()
+                  .map(({ e, i }) => {
+                    const fresh = isAfterDay(e.date, seenDay);
+                    return (
+                      <li key={i} id={`wev-${m.id}-${i}`} tabIndex={-1}>
+                        <time dateTime={e.date}>{eventDateLabel(e.date, today)}</time>
+                        {fresh && <NewPill />}
+                        {fresh ? <b>{e.text}</b> : <span>{e.text}</span>}
+                        <SrcLinks links={safeLinks(e.links)} />
+                      </li>
+                    );
+                  })}
+              </ul>
+            </div>
+          </div>
+        </div>
+        <div className="up-acts">
+          <button
+            className="qbtn"
+            type="button"
+            onClick={() => {
+              store.unwatchMatter(m.id);
+              document.getElementById('w-mh')?.focus();
+            }}
+          >
+            ウォッチをやめる
+          </button>
+        </div>
+      </div>
+    </article>
+  );
+}
+
+function NewPill() {
+  return (
+    <span className="pill-n">
+      新<span className="sr">しい</span>
+    </span>
+  );
+}
+
+/**
+ * 次の節目の段階に載せる、分かる時期の短い言い方。
+ * 短い名前（s）が段階の名前と同じこと（「政府案」）しか言っていなければ、時期（「例年は12月下旬」）を、かっこの前まで出す
+ */
+function nextMark(next: MatterNext, step: string): string {
+  const s = next.s?.trim();
+  if (s && !step.includes(s) && !s.includes(step)) return s;
+  return next.when.replace(/[（(].*$/, '').trim() || next.when;
+}
+
+/**
+ * 段階の線。通った段階には出来事の日付（押すと、その出来事を開く）、いまの段階には「いまここ」、
+ * 次の節目の段階には分かる時期、まだ決まっていないことは、それが決まる段階の下に小さな札で出す
+ * （塗りつぶし＝発表で「未定」とされている、点線＝発表に書かれていない）。
+ */
+function StageTrack(props: { m: Matter; seenDay: string; today: string; onEvent: (i: number) => void; onOpen: () => void }) {
+  const { m, seenDay, today } = props;
+  const n = m.steps.length;
+  const nextAt = m.next ? m.next.at : -1;
+  const open = m.open ?? [];
+  return (
+    <ol className="life wn" style={{ '--n': n } as CSSProperties} aria-label="この案件の段階">
+      {m.steps.map((x, i) => {
+        const latest = m.events
+          .map((e, idx) => ({ e, idx }))
+          .filter(({ e }) => e.at === i)
+          .sort((a, b) => (a.e.date < b.e.date ? 1 : a.e.date > b.e.date ? -1 : b.idx - a.idx))[0];
+        const qs = open.filter(o => o.at === i);
+        return (
+          <li key={i} className={i < m.cur ? 'done' : i === m.cur ? 'now' : undefined} aria-current={i === m.cur ? 'step' : undefined}>
+            <span className="tk-l">{x}</span>
+            {latest ? (
+              <button
+                className="tk-d tk-b"
+                type="button"
+                title={latest.e.text}
+                aria-label={`${x}（${eventDateLabel(latest.e.date, today)}）の内容を見る`}
+                onClick={() => props.onEvent(latest.idx)}
+              >
+                <time dateTime={latest.e.date}>{trackDate(latest.e.date)}</time>
+                {isAfterDay(latest.e.date, seenDay) && <NewPill />}
+              </button>
+            ) : i === m.cur ? (
+              <span className="tk-d">いまここ</span>
+            ) : null}
+            {i === nextAt && m.next && (
+              <span className="tk-x" title={m.next.when}>
+                {nextMark(m.next, x)}
+              </span>
+            )}
+            {qs.length > 0 && (
+              <span className="tk-q">
+                <small>未定</small>
+                {qs.map((o, k) => (
+                  <button
+                    key={k}
+                    className={`qchip ${o.basis}`}
+                    type="button"
+                    title={`${o.q}：${BASIS[o.basis]}`}
+                    aria-label={`まだ決まっていないこと：${o.q}（${BASIS[o.basis]}）`}
+                    onClick={props.onOpen}
+                  >
+                    {o.s || o.q}
+                  </button>
+                ))}
+              </span>
+            )}
+          </li>
+        );
+      })}
+    </ol>
+  );
+}
+
+/* ---------- 待ち受け ---------- */
+
+function condValue(k: CondField, v: string, themeName: (t: ThemeId) => string): string {
+  return k === 'theme' && isThemeId(v) ? themeName(v) : v;
+}
+
+function Stands(props: { sum: WatchSummary; examples: { phrase: string; cond: Condition; hits: number }[]; focusLater: (id: string) => void }) {
+  const { store, model } = useApp();
+  const st = useUi();
+  const today = todayJst(store.now());
+  const [input, setInput] = useState('');
+  const [draft, setDraft] = useState<Condition | null>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
+  const saveRef = useRef<HTMLButtonElement>(null);
+  const draftRef = useRef<HTMLDivElement>(null);
+  /** 下書きを描いたあとで、どこにフォーカスを移すか */
+  const [draftFocus, setDraftFocus] = useState<{ to: 'save' | 'chip'; n: number } | null>(null);
+  const conds = props.sum.conds;
+  const draftHits = useMemo(() => (draft ? hitsOf(draft, model.watchIndex, today, model.themeName).length : 0), [draft, model, today]);
+  /** 地域の条件をはずしたら合うものの数（地域だけで外れているときに、そう伝える） */
+  const withoutArea = useMemo(
+    () => (draft && !draftHits && draft.area.length ? hitsOf({ ...draft, area: [] }, model.watchIndex, today, model.themeName).length : 0),
+    [draft, draftHits, model, today]
+  );
+  const placeholder = props.examples[0]?.phrase ?? exampleConditions(model.watchIndex, today, model.themeName, undefined, [], 1)[0]?.phrase ?? 'AIの補助金';
+  const checked = dateTimeLabel(model.watchIndex.checkedAt);
+
+  // 下書きができたら「保存する」へ、条件をはずしたら残りの条件（無ければ「やめる」）へ、フォーカスを移す
+  useEffect(() => {
+    if (!draftFocus) return;
+    const box = draftRef.current;
+    const save = saveRef.current;
+    if (draftFocus.to === 'save' && save && !save.disabled) save.focus();
+    else (box?.querySelector<HTMLButtonElement>('.chips button') ?? box?.querySelector<HTMLButtonElement>('.d-act .btn-ghost'))?.focus();
+  }, [draftFocus]);
+  const focusDraftOn = (to: 'save' | 'chip'): void => setDraftFocus(p => ({ to, n: (p?.n ?? 0) + 1 }));
+
+  const removeFromDraft = (k: CondField, i: number): void => {
+    if (!draft) return;
+    setDraft({ ...draft, [k]: draft[k].filter((_, j) => j !== i) });
+    focusDraftOn('chip');
+  };
+
+  return (
+    <section className="w-sec" id="w-stand" tabIndex={-1} aria-labelledby="w-sh">
+      <h2 className="sec-h w-h" id="w-sh">
+        <Ic name="bell" />
+        待ち受け
+        <Count n={conds.length} />
+        <small>まだ出ていないものを、条件で待つ</small>
+      </h2>
+      <form
+        className="w-add"
+        onSubmit={e => {
+          e.preventDefault();
+          const v = input.trim();
+          const q = standPhrase(v) || v;
+          if (!q) {
+            inputRef.current?.focus();
+            return;
+          }
+          setDraft(readCond(q, st.pf));
+          focusDraftOn('save');
+        }}
+      >
+        <label className="sr" htmlFor="standInput">
+          待ち受けたい条件
+        </label>
+        <input
+          className="inp"
+          id="standInput"
+          ref={inputRef}
+          type="text"
+          maxLength={60}
+          autoComplete="off"
+          placeholder={`例：${placeholder}が出たら`}
+          value={input}
+          onChange={e => setInput(e.target.value)}
+        />
+        <button className="btn btn-solid" type="submit">
+          条件にする
+        </button>
+      </form>
+      <div aria-live="polite" ref={draftRef}>
+        {draft && (
+          <div className="w-draft">
+            <p className="d-sub">
+              この条件で待ち受けます<small>いらない条件は、押すとはずせます</small>
+            </p>
+            <div className="chips">
+              {COND_FIELDS.flatMap(k =>
+                draft[k].map((v, i) => (
+                  <button
+                    className="chip wc"
+                    type="button"
+                    key={`${k}:${i}`}
+                    aria-label={`${COND_LABELS[k]}「${condValue(k, v, model.themeName)}」をはずす`}
+                    onClick={() => removeFromDraft(k, i)}
+                  >
+                    <small>{COND_LABELS[k]}</small>
+                    {condValue(k, v, model.themeName)}
+                    <Ic name="x" />
+                  </button>
+                ))
+              )}
+            </div>
+            <p className="cap">
+              {draftHits
+                ? `いまのデータで、この条件に合うものは${draftHits}件です。`
+                : withoutArea
+                  ? `いまのデータには、この条件に合うものはありません（地域の条件をはずすと、${withoutArea}件あります）。出てきたら知らせます。`
+                  : 'いまのデータには、この条件に合うものはありません。出てきたら知らせます。'}
+            </p>
+            <div className="d-act">
+              <button
+                className="btn btn-solid"
+                type="button"
+                ref={saveRef}
+                disabled={!isSavable(draft)}
+                onClick={() => {
+                  const saved = store.addCondition(draft);
+                  setDraft(null);
+                  setInput('');
+                  props.focusLater('ws-' + saved.id);
+                }}
+              >
+                保存する
+              </button>
+              <button
+                className="btn btn-ghost"
+                type="button"
+                onClick={() => {
+                  setDraft(null);
+                  inputRef.current?.focus();
+                }}
+              >
+                やめる
+              </button>
+            </div>
+          </div>
+        )}
+      </div>
+      {props.examples.length > 0 && !conds.length && (
+        <div className="chips">
+          {props.examples.map(x => (
+            <button
+              className="chip wc w-addc"
+              type="button"
+              key={x.phrase}
+              onClick={() => {
+                const saved = store.addCondition(x.cond);
+                props.focusLater('ws-' + saved.id);
+              }}
+            >
+              <Ic name="bell" />
+              <span>{`${x.phrase}が出たら`}</span>
+              <small>{`いま${x.hits}件`}</small>
+            </button>
+          ))}
+        </div>
+      )}
+      <div className="w-list">
+        {conds.map(cv => (
+          <StandCard key={cv.cond.id} cv={cv} checked={checked} onRemoved={() => inputRef.current?.focus()} />
+        ))}
+      </div>
+      {!conds.length && <p className="d-empty">待ち受けは、まだありません。上の欄に、待ちたいものを入れてください。</p>}
+    </section>
+  );
+}
+
+function StandCard({ cv, checked, onRemoved }: { cv: CondView; checked: string | null; onRemoved: () => void }) {
+  const { store, model } = useApp();
+  const [all, setAll] = useState(false);
+  const { cond, hits, fresh } = cv;
+  const shown = all ? hits : hits.slice(0, HIT_LIMIT);
+  const listId = `wsl-${cond.id}`;
+  return (
+    <article className="panel ws" id={`ws-${cond.id}`} tabIndex={-1} aria-labelledby={`wst-${cond.id}`}>
+      <header className="ws-top">
+        <span className={hits.length ? 'wk on' : 'wk'}>
+          <Ic name="bell" />
+        </span>
+        <h3 className="wm-title" id={`wst-${cond.id}`}>
+          {`「${cond.q}」`}
+          {fresh.size > 0 && <NewPill />}
+        </h3>
+        <button
+          className="icon-btn w-x"
+          type="button"
+          aria-label={`待ち受け「${cond.q}」をやめる`}
+          title="やめる"
+          onClick={() => {
+            store.removeCondition(cond.id);
+            onRemoved();
+          }}
+        >
+          <Ic name="x" />
+        </button>
+      </header>
+      <div className="chips">
+        {COND_FIELDS.filter(k => cond[k].length).map(k => (
+          <span className="chip wc" key={k}>
+            <small>{COND_LABELS[k]}</small>
+            {cond[k].map(v => condValue(k, v, model.themeName)).join('・')}
+          </span>
+        ))}
+      </div>
+      {hits.length ? (
+        <>
+          <p className="w-row-m">
+            <span>{`いま合うもの ${hits.length}件${fresh.size ? `（うち前回から ${fresh.size}件）` : ''}`}</span>
+          </p>
+          <div className="w-hits" id={listId}>
+            {shown.map(h => (
+              <HitRow key={h.c.key} h={h} fresh={fresh.has(h.c.key)} />
+            ))}
+          </div>
+          {hits.length > HIT_LIMIT && (
+            <div className="w-row-a">
+              <button className="mini" type="button" aria-expanded={all} aria-controls={listId} onClick={() => setAll(!all)}>
+                {all ? 'はじめの4件だけにする' : `ほかの${hits.length - HIT_LIMIT}件も見る`}
+                <Ic name="chev" />
+              </button>
+            </div>
+          )}
+        </>
+      ) : (
+        <p className="ws-none">
+          <span>まだ出ていません</span>
+          {checked && <small>{`最後に確かめた：${checked}`}</small>}
+        </p>
+      )}
+    </article>
+  );
+}
+
+/** 待ち受けに合った1件。題を押すと、画面の中のその件へ */
+function HitRow({ h, fresh }: { h: Hit; fresh: boolean }) {
+  const { store } = useApp();
+  const today = todayJst(store.now());
+  const c = h.c;
+  return (
+    <div className="whit">
+      <p className="w-row-t">
+        <button className="w-lk" type="button" onClick={() => openCandidate(store, c)}>
+          {c.title}
+        </button>
+        {fresh && <NewPill />}
+      </p>
+      <p className="w-row-m">
+        <span>{c.src === 'jgrant' ? 'Jグランツ' : c.kind}</span>
+        {c.end && c.end >= today && <span>{`締切 ${dayLabel(c.end, today)}`}</span>}
+        {c.amount && <span>{c.amount}</span>}
+      </p>
+      <p className="w-why">{h.why}</p>
+      {(c.end && c.end >= today) || c.url ? (
+        <div className="w-row-a">
+          {c.end && c.end >= today && <DeadlineButton dkey={c.key} />}
+          {c.url && <SrcLink link={{ name: c.urlName || '公式のページ', url: c.url }} />}
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+function openCandidate(store: ReturnType<typeof useApp>['store'], c: Candidate): void {
+  if (c.src === 'jgrant') store.showJGrant(c.id);
+  else if (c.src === 'program') store.showProgram(c.id);
+  else store.openUpdate(c.id);
+}
+
+/* ---------- 締切 ---------- */
+
+function Deadlines({ tiles, today }: { tiles: DeadlineTile[]; today: string }) {
+  return (
+    <section className="w-sec" id="w-dl" tabIndex={-1} aria-labelledby="w-dh">
+      <h2 className="sec-h w-h" id="w-dh">
+        <Ic name="clock" />
+        締切
+        <Count n={tiles.length} />
+      </h2>
+      <div className="w-list">
+        {tiles.map(d => (
+          <DeadlineRow key={d.key} d={d} today={today} />
+        ))}
+      </div>
+      {!tiles.length && (
+        <p className="d-empty">
+          締切をウォッチしているものはありません。「制度をさがす」の「受付中の補助金（Jグランツ）」などで「締切をウォッチ」を押すと、ここに並びます。
+        </p>
+      )}
+    </section>
+  );
+}
+
+function DeadlineRow({ d, today }: { d: DeadlineTile; today: string }) {
+  const { store, model } = useApp();
+  const c = d.c;
+  const near = d.left >= 0 && d.left <= 7;
+  const bar = Math.max(4, Math.min(100, Math.round((1 - d.left / 60) * 100)));
+  const prog = c?.src === 'program' ? model.programs.find(p => p.id === c.id) : undefined;
+  return (
+    <div className={`panel w-row wd${near ? ' near' : ''}${d.left < 0 ? ' past' : ''}`} id={`wd-${d.key}`} tabIndex={-1}>
+      <span className="wd-left">
+        {d.left > 0 ? (
+          <>
+            <small>あと</small>
+            <b>{d.left}</b>
+            <small>日</small>
+          </>
+        ) : (
+          <b className="wd-t">{leftText(d.left)}</b>
+        )}
+      </span>
+      <div className="w-row-b">
+        <p className="w-row-t">
+          {c ? (
+            <button className="w-lk" type="button" onClick={() => openCandidate(store, c)}>
+              {d.title}
+            </button>
+          ) : (
+            d.title
+          )}
+        </p>
+        <p className="w-row-m">
+          <span>{`締切 ${eventDateLabel(d.date, today)}`}</span>
+          {c?.amount && <span>{c.amount}</span>}
+          {c?.url && <SrcLink link={{ name: c.urlName || '公式のページ', url: c.url }} />}
+        </p>
+      </div>
+      <button
+        className="icon-btn w-x"
+        type="button"
+        aria-label={`「${d.title}」の締切のウォッチをやめる`}
+        title="やめる"
+        onClick={() => {
+          store.toggleDeadline(d.key);
+          document.getElementById('w-dl')?.focus();
+        }}
+      >
+        <Ic name="x" />
+      </button>
+      <span className="wd-bar" aria-hidden="true">
+        <i style={{ width: `${bar}%` }} />
+      </span>
+      {prog?.apply && d.left >= 0 && (
+        <div className="w-row-a">
+          <button className="mini" type="button" onClick={() => store.startApply(prog.id)}>
+            申請の準備へ
+            <Ic name="chev" />
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}

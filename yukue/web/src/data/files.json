@@ -5,5 +5,6 @@
   "briefing": "briefing.json",
   "calendar": "calendar.json",
   "jgrants": "programs/jgrants.json",
-  "run": "runs/latest.json"
+  "run": "runs/latest.json",
+  "matters": "matters.json"
 }

@@ -5,6 +5,7 @@
  */
 import type { ViewId } from '../content.ts';
 import type { Model } from '../data/model.ts';
+import type { Condition } from '../lib/watch.ts';
 import type { UiState } from '../state/store.ts';
 import type { ThemeId } from '../types.ts';
 
@@ -24,7 +25,22 @@ export type ViewAction =
   /** 画面を切り替えるだけ */
   | { kind: 'view'; view: ViewId }
   /** 申請の準備を始める */
-  | { kind: 'apply'; id: string };
+  | { kind: 'apply'; id: string }
+  /**
+   * ウォッチの画面を開く。id は案件のID（その案件のカードまで動かす）。
+   * target はウォッチの画面の中の要素の id（待ち受け「ws-…」、締切「wd-…」、欄「w-stand」など）。
+   */
+  | { kind: 'watch'; id?: string; target?: string };
+
+/**
+ * 答えと一緒に、この端末のウォッチを書きかえる操作。答えが届いたときに1回だけ行う
+ * （あとから押し直せるボタンは、画面を動かすだけ）。
+ */
+export type ChatEffect =
+  /** 案件をウォッチに足す */
+  | { kind: 'watch-matter'; id: string }
+  /** 待ち受けを足す（近い条件がすでにあれば、足さない） */
+  | { kind: 'add-condition'; cond: Condition };
 
 export interface FigureItem {
   name: string;
@@ -37,6 +53,8 @@ export interface ChatReply {
   text: string;
   /** 答えと一緒に画面を動かす操作。届いたときに1回実行し、あとから押し直せるボタンも出す */
   action?: { label: string; run: ViewAction };
+  /** この端末のウォッチを書きかえる操作（届いたときに1回だけ） */
+  effects?: ChatEffect[];
   /** 横棒の小さな図 */
   figure?: { title: string; items: FigureItem[] };
   /** 出典の一行 */

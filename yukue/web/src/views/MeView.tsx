@@ -1,10 +1,11 @@
-/** マイページ：ログイン（画面の再現）、プロフィール、合う制度の数、情報の扱い、申請の記録。 */
+/** マイページ：ログイン（画面の再現）、プロフィール、合う制度の数、情報の扱い（この端末の設定・ウォッチを消す）、申請の記録。 */
 import { useState } from 'react';
 import { Chip } from '../components/Bits.tsx';
 import { Ic } from '../components/Icons.tsx';
 import { AIMS, ASTEPS, BFORM, INCOME, INDUSTRY, KIDS, KIND, KOYO, OFORM, PREFS, WORK } from '../content.ts';
 import { matchPrograms } from '../lib/match.ts';
 import { cleanProfile, type AimId, type KidsId, type KindId, type Profile } from '../lib/profile.ts';
+import { hasWatches } from '../lib/watch.ts';
 import { useApp, useUi } from '../state/context.ts';
 import { PresetButtons } from './FindView.tsx';
 
@@ -30,12 +31,17 @@ export function MeView() {
   const k = pf.kind;
   /** 「保存しました」を出すか（この画面で何か変えたあとだけ） */
   const [saved, setSaved] = useState(false);
-  /** 消す前に、もう一度押してもらう */
+  /** 消す前に、もう一度押してもらう（設定と申請の記録／ウォッチ） */
   const [wipeArm, setWipeArm] = useState(false);
+  const [watchArm, setWatchArm] = useState(false);
+  /** ウォッチを消したことを伝える */
+  const [watchCleared, setWatchCleared] = useState(false);
+  const watching = hasWatches(st.watch) || st.watch.follow.length > 0;
 
   const touch = (): void => {
     setSaved(true);
     setWipeArm(false);
+    setWatchArm(false);
   };
   /** 入力欄・選択欄：知っている値だけを受け取り、値が変わったときだけ保存する */
   const setField = <K extends keyof Profile>(key: K, raw: string): void => {
@@ -372,6 +378,7 @@ export function MeView() {
                 className="btn btn-ghost"
                 type="button"
                 onClick={() => {
+                  setWatchArm(false);
                   if (!wipeArm) {
                     setWipeArm(true);
                     return;
@@ -383,7 +390,28 @@ export function MeView() {
               >
                 {wipeArm ? 'もう一度押すと消えます' : 'この端末の設定を消す'}
               </button>
+              <button
+                className="btn btn-ghost"
+                type="button"
+                disabled={!watching}
+                onClick={() => {
+                  setWipeArm(false);
+                  if (!watchArm) {
+                    setWatchArm(true);
+                    setWatchCleared(false);
+                    return;
+                  }
+                  setWatchArm(false);
+                  setWatchCleared(true);
+                  store.clearWatch();
+                }}
+              >
+                {watchArm ? 'もう一度押すと、ウォッチが消えます' : 'ウォッチをすべて消す'}
+              </button>
             </div>
+            <p className="f-save" role="status">
+              {watchCleared ? 'ウォッチを、すべて消しました' : ''}
+            </p>
           </section>
 
           <section className="panel me-card">

@@ -1,7 +1,7 @@
 /**
  * 画面全体の組み立て。
  * データ（data/*.json）を読み込み、読めたら状態（store）と会話（chat）を作って、いまの画面を出す。
- * 画面の切り替えは、プロトタイプと同じく URL の # で行う（#home、#flow、#updates、#find、#me、#apply、#connect、#about）。
+ * 画面の切り替えは、プロトタイプと同じく URL の # で行う（#home、#flow、#updates、#find、#watch、#me、#apply、#connect、#about）。
  */
 import { useEffect, useLayoutEffect, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { ChatController } from './chat/controller.ts';
@@ -9,6 +9,7 @@ import { createLocalProvider } from './chat/local.ts';
 import { Dock, Scrim } from './components/Dock.tsx';
 import { Header, TabBar } from './components/Header.tsx';
 import { IconSprite } from './components/Icons.tsx';
+import { revealElement } from './components/reveal.ts';
 import { TipLayer } from './components/Tip.tsx';
 import { hideTip } from './components/tip.ts';
 import { VIEW_NAMES, type ViewId } from './content.ts';
@@ -17,7 +18,7 @@ import { buildModel } from './data/model.ts';
 import { prefersReducedMotion } from './lib/hooks.ts';
 import { storage } from './lib/storage.ts';
 import { AppContext, useApp, useUi, type AppServices } from './state/context.ts';
-import { AppStore, viewFromHash } from './state/store.ts';
+import { AppStore, viewFromHash, type Reveal } from './state/store.ts';
 import { AboutView } from './views/AboutView.tsx';
 import { ApplyView } from './views/ApplyView.tsx';
 import { ConnectView } from './views/ConnectView.tsx';
@@ -26,6 +27,7 @@ import { FlowView } from './views/FlowView.tsx';
 import { HomeView } from './views/HomeView.tsx';
 import { MeView } from './views/MeView.tsx';
 import { UpdatesView } from './views/UpdatesView.tsx';
+import { WatchView } from './views/WatchView.tsx';
 
 const SITE_TITLE = 'ゆくえ（試作版）';
 
@@ -54,16 +56,23 @@ const VIEW: Record<ViewId, () => ReactNode> = {
   flow: FlowView,
   updates: UpdatesView,
   find: FindView,
+  watch: WatchView,
   me: MeView,
   apply: ApplyView,
   connect: ConnectView,
   about: AboutView
 };
 
+/** 見せる相手の要素の id */
+const revealTarget = (r: Reveal): string =>
+  r.kind === 'up' ? 'up-' + r.id : r.kind === 'prog' ? 'prog-' + r.id : r.kind === 'jg' ? 'jg-' + r.id : r.id;
+
 function Shell() {
   const { store } = useApp();
   const st = useUi();
   const View = VIEW[st.view];
+  // ナビの数字・ホーム・ウォッチの画面は、どれも同じまとめ（store.watchSummary）から数える
+  const changes = store.watchSummary().changes.length;
 
   // URL の # が変わったら（リンク、戻る・進む）、その画面にする
   useEffect(() => {
@@ -83,22 +92,23 @@ function Shell() {
     document.title = st.view === 'home' ? SITE_TITLE : `${VIEW_NAMES[st.view]} ・ ${SITE_TITLE}`;
   }, [st.view]);
 
-  // 1件の動き・1つの制度を指して開いたときは、それが見える位置まで動かす
+  // 1件の動き・1つの制度・ウォッチの1件を指して開いたときは、画面を描いたあとで、それが見える位置まで動かす。
+  // ウォッチの1件にはフォーカスも移し、しばらく枠を付けて、どれのことか分かるようにする
   const reveal = st.reveal;
   useEffect(() => {
     if (!reveal) return;
     const frame = requestAnimationFrame(() => {
-      const el = document.getElementById((reveal.kind === 'up' ? 'up-' : 'prog-') + reveal.id);
+      const el = document.getElementById(revealTarget(reveal));
       if (!el) return;
-      const smooth = reveal.kind === 'up' && !prefersReducedMotion();
-      el.scrollIntoView({ block: 'center', behavior: smooth ? 'smooth' : 'auto' });
+      const smooth = reveal.kind !== 'prog' && !prefersReducedMotion();
+      revealElement(el, { smooth, focus: reveal.kind === 'watch', mark: reveal.kind === 'watch' || reveal.kind === 'jg' });
     });
     return () => cancelAnimationFrame(frame);
   }, [reveal]);
 
   return (
     <>
-      <Header view={st.view} login={st.login} dock={st.dock} onToggleDock={() => store.setDock(!st.dock, true)} />
+      <Header view={st.view} login={st.login} dock={st.dock} changes={changes} onToggleDock={() => store.setDock(!st.dock, true)} />
       <div className={st.dock ? 'shell dock-open' : 'shell'} id="shell">
         <main className="main" id="main">
           <SampleNote />
