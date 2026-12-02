@@ -9,6 +9,7 @@ import type { Matter, MattersFile, UpdateItem, UpdatesFile } from '../../shared/
 import { stageOf } from '../src/classify.ts';
 import { buildMatters, loadCuratedMatters, type CuratedMatterDef } from '../src/derive/matters.ts';
 import type { BillState } from '../src/sources/types.ts';
+import { kakugiToItems } from '../src/sources/kakugi.ts';
 
 const CLI = fileURLToPath(new URL('../src/cli.ts', import.meta.url));
 const CURATED = fileURLToPath(new URL('../../data/matters/curated.json', import.meta.url));
@@ -147,6 +148,57 @@ test('data/matters/curated.json：「成立を前提に」のような、まだ�
   assert.deepEqual(at('令和8年度補正予算（第2号）が成立しました', ''), { 'm:r8-hosei2': [3, 3] });
   assert.deepEqual(at('令和9年度予算の政府案を閣議決定', ''), { 'm:r9-budget': [1, 1] });
   assert.deepEqual(at('令和9年度予算が成立しました', ''), { 'm:r9-budget': [3, 3] });
+  // 財務省のページの書き方（「政府案」と「どおり」の間に空白が入ることがある）
+  assert.deepEqual(at('令和8年度補正予算（第2号）', '令和8年度補正予算は 政府案 どおり成立しました。'), { 'm:r8-hosei2': [3, 3] });
+  assert.deepEqual(at('令和8年度第2次補正予算案閣議決定（令和８年12月10日）', ''), { 'm:r8-hosei2': [1, 1] });
+});
+
+test('data/matters/curated.json：条件や打ち消しの書き方（「成立しなかった場合」「成立した後」「成立すれば」「成立が前提」）では、段階を進めない', () => {
+  const { defs } = loadCuratedMatters(CURATED);
+  const at = (title: string, summary: string) => {
+    const u = item({ id: 'x:1', date: '2026-12-03', title, summary });
+    const ms = buildMatters({ items: [u], hidden: [], defs, gian: {}, prev: [] }).matters;
+    return Object.fromEntries(ms.filter(m => m.updateIds.includes('x:1')).map(m => [m.id, m.cur]));
+  };
+  const base = Object.fromEntries(defs.map(d => [d.id, d.cur]));
+  const r9 = '令和9年度予算に係る事業の公募';
+  const h2 = '令和8年度補正予算（第2号）に係る事業の公募';
+  for (const [title, summary, id] of [
+    [r9, '令和9年度予算が成立しなかった場合は、採択を取り消すことがあります。', 'm:r9-budget'],
+    [r9, '令和9年度予算が成立した後に、交付を決定します。', 'm:r9-budget'],
+    [r9, '令和9年度予算が成立すれば、4月に交付を決定します。', 'm:r9-budget'],
+    [r9, '令和9年度予算が成立しましたら、交付を決定します。', 'm:r9-budget'],
+    [r9, '令和9年度予算が成立していない場合は、交付できません。', 'm:r9-budget'],
+    [r9, '令和9年度予算の成立の見通しが立ち次第、お知らせします。', 'm:r9-budget'],
+    ['令和9年度予算に係る事業の公募（予算の成立が前提）', '', 'm:r9-budget'],
+    [r9, '令和9年度予算案が閣議決定されたら、内容をお知らせします。', 'm:r9-budget'],
+    [h2, '補正予算（第2号）が成立しなかった場合は、公募を取りやめます。', 'm:r8-hosei2'],
+    [h2, '本公募は、補正予算（第2号）の成立が前提です。', 'm:r8-hosei2'],
+    [h2, '補正予算（第2号）が成立すれば、受付を始めます。', 'm:r8-hosei2'],
+    [h2, '補正予算（第2号）が国会に提出された後に、公募を始めます。', 'm:r8-hosei2'],
+    [h2, '補正予算（第2号）案が閣議決定しなかった場合は、公募を取りやめます。', 'm:r8-hosei2']
+  ] as const) {
+    assert.deepEqual(at(title, summary), { [id]: base[id] }, `${title} ／ ${summary}`);
+  }
+});
+
+test('data/matters/curated.json：閣議案件（首相官邸）の「…補正予算（第2号）等について」「…の閣議で決定。」で、第2次補正は政府案の決定に進む', () => {
+  const { defs } = loadCuratedMatters(CURATED);
+  // 2026年6月3日の閣議案件のページ（第1号のとき）と同じ書き方で、第2号の場合を作る
+  const items = kakugiToItems([
+    { section: '一般案件', title: '令和8年度一般会計補正予算（第2号）等について（決定）', raw: '令和８年度一般会計補正予算（第２号）等について（決定）', ministry: '財務省' },
+    { section: '一般案件', title: '令和8年度一般会計補正予算（第2号）について（決定）', raw: '令和８年度一般会計補正予算（第２号）について（決定）', ministry: '財務省' },
+    { section: '一般案件', title: '令和9年度一般会計歳入歳出概算について（決定）', raw: '令和９年度一般会計歳入歳出概算について（決定）', ministry: '財務省' }
+  ], '2026121001', 'https://www.kantei.go.jp/jp/kakugi/2026/kakugi-2026121001.html', new Date('2026-12-10T12:00:00Z'));
+  assert.ok(items.some(u => u.summary === '12月10日の閣議で決定。' && !u.noise), '閣議案件の要約は「X月X日の閣議で決定。」');
+  const ms = buildMatters({ items, hidden: [], defs, gian: {}, prev: [] }).matters;
+  const h2 = ms.find(m => m.id === 'm:r8-hosei2')!;
+  assert.equal(h2.cur, 1);
+  assert.deepEqual(h2.events.filter(e => items.some(u => u.id === e.updateId)).map(e => e.at), [1, 1]);
+  // 政府案の閣議決定（令和9年度予算）も、題に「予算」がなくてもひも付き、政府案の段階に置かれる
+  const r9 = ms.find(m => m.id === 'm:r9-budget')!;
+  assert.deepEqual(r9.events.filter(e => items.some(u => u.id === e.updateId)).map(e => [e.at, e.text]), [[1, '令和9年度一般会計歳入歳出概算について']]);
+  assert.equal(r9.cur, 1);
 });
 
 test('matters コマンド：通信をせずに作り直し、--dry-run では書き出さない', () => {
