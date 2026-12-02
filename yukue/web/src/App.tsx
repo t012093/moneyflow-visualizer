@@ -46,9 +46,9 @@ function SampleNote() {
     <p className="sample-note">
       <span className="tag">試作版</span>
       <span>
-        内訳や届け先の一部は、サンプルの値です。
+        数字と動きは、府省が公表した資料から集めています。
         <a className="lnk" href="#about">
-          くわしく見る
+          出典と集め方
         </a>
       </span>
     </p>

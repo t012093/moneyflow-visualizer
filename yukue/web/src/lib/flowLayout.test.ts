@@ -417,12 +417,14 @@ describe('実際のデータ（yukue/data/budget/fy2026.json）', () => {
     }
   });
 
-  it.skipIf(!real)('内訳の図：どの使いみちも、幅 300px では横スクロールになる', () => {
+  it.skipIf(!real)('内訳の図：どの使いみちにも内訳があり、幅 300px と 1000px でラベルが重ならず、金額と形が合う', () => {
     for (const u of real!.use) {
       const m = drillModel(real!, u.id);
+      expect(m, u.id).not.toBeNull();
       if (!m) continue;
+      // 幅 300px では、収まらない図だけを横スクロールにする（名前の長い内訳や、届け先まである3段の図）。どちらでもラベルは重ならない
       const narrow = lay(m, 300);
-      expect(narrow.scrolled).toBe(true);
+      expect(narrow.width, u.id).toBe(narrow.scrolled ? narrow.need : narrow.available);
       expectNoLabelOverlap(narrow);
       expectTotalsPreserved(m, narrow);
       expectNoLabelOverlap(lay(m, 1000));

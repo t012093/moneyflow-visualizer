@@ -16,11 +16,11 @@ export const budget: BudgetFile = {
     poolDesc: '国の基本的な財布です。',
     lifeNote: '',
     capRoot: '出典：財務省「令和8年度予算」',
-    capDrill: '内訳の一部と、届け先ごとの金額は画面確認用のサンプルです。',
+    capDrill: '内訳は、財務省の説明資料の金額です。',
     srcShort: '出典：財務省「令和8年度予算」（当初）',
-    srcDrill: '内訳の一部と届け先はサンプル',
+    srcDrill: '出典：財務省「令和8年度予算及び財政投融資計画の説明」',
     srcChip: '財務省「令和8年度予算」',
-    sampleNote: '内訳の一部、届け先はサンプル。'
+    sampleNote: 'お金の流れの数字は、すべて財務省が公表した資料からとっています。'
   },
   themes: {
     social: { name: '社会保障', c: '--t1' },

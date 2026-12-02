@@ -101,7 +101,7 @@ function ansTheme(id: ThemeId, ctx: ChatContext): ChatReply {
     text,
     action: { label: `お金の流れ › ${u.name} を表示`, run: { kind: 'flow', id, drill: true } },
     figure: items.length ? { title: `${u.name}の内訳`, items: items.map(i => ({ name: i.name, v: i.v, theme: u.theme })) } : undefined,
-    source: `出典：${fy.srcChip}（内訳はサンプル）`
+    source: items.length ? fy.srcDrill : `出典：${fy.srcChip}`
   };
 }
 

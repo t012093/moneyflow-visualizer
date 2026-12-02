@@ -86,7 +86,7 @@ export function ConnectView() {
                         pct={fmt.pct}
                         themeVar={model.themeVar}
                         compact
-                        label="防衛費の内訳と届け先"
+                        label="防衛費の内訳"
                       />
                     </div>
                   </div>
@@ -94,12 +94,12 @@ export function ConnectView() {
               )}
               {d && t0 && t1 && (
                 <p>
-                  {`${fy.label}の${d.long || d.name}は${fmtCho(d.v)}で、一般会計の${fmt.pct(d.v)}です。いちばん大きいのは${t0.name}（${fmtCho(t0.v)}）、次が${t1.name}（${fmtCho(t1.v)}）です。図の項目を押すと、届け先ごとの金額を確認できます。`}
+                  {`${fy.label}の${d.long || d.name}は${fmtCho(d.v)}で、一般会計の${fmt.pct(d.v)}です。いちばん大きいのは${t0.name}（${fmtCho(t0.v)}）、次が${t1.name}（${fmtCho(t1.v)}）です。「お金の流れ」では、内訳ごとの説明と関連する動きを確認できます。`}
                 </p>
               )}
               <p className="srcs">
                 出典<span className="srcl">{fy.srcChip}</span>
-                <span className="srcl">内訳はサンプル</span>
+                <span className="srcl">{fy.srcDrill.replace(/^出典：/, '')}</span>
               </p>
             </div>
           </div>

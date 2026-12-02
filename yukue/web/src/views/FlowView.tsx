@@ -1,4 +1,4 @@
-/** お金の流れ：財源 → 一般会計 → 使いみち。使いみちを押すと、内訳 → 届け先まで進める。 */
+/** お金の流れ：財源 → 一般会計 → 使いみち。使いみちを押すと、内訳まで進める（届け先は、データにあるときだけ出す）。 */
 import { Fragment, useCallback, useState } from 'react';
 import { Dot, Seg } from '../components/Bits.tsx';
 import { TrendChart } from '../components/Charts.tsx';
@@ -31,6 +31,8 @@ export function FlowView() {
   const flow = currentFlow(model, st);
   const { model: fm, isRoot, node } = flow;
   const openUse = isRoot ? null : (model.useById.get(fm.key) ?? null);
+  // 届け先ごとの金額は、確かな公表値があるデータのときだけ図に出る
+  const hasRecips = fm.cols.some(c => c.nodes.some(n => n.kind === 'recip'));
   const isTable = st.mode === 'table';
   const unitFmt = fmt.by(st.unit);
   const [wide, setWide] = useState(false);
@@ -112,7 +114,7 @@ export function FlowView() {
                 pct={fmt.pct}
                 themeVar={model.themeVar}
                 sel={node?.id ?? null}
-                label={isRoot || !openUse ? `${fy.label}一般会計の財源と使いみち` : `${openUse.name}の内訳と届け先`}
+                label={isRoot || !openUse ? `${fy.label}一般会計の財源と使いみち` : `${openUse.name}の内訳${hasRecips ? 'と届け先' : ''}`}
                 onSelect={store.pickNode}
                 onScrolledChange={onScrolled}
               />
@@ -150,10 +152,12 @@ export function FlowView() {
                   <i style={{ background: model.themeVar(openUse.theme) }} />
                   {`${openUse.name}のお金`}
                 </span>
-                <span className="lg">
-                  <i style={{ background: 'var(--flow-neutral)' }} />
-                  届け先
-                </span>
+                {hasRecips && (
+                  <span className="lg">
+                    <i style={{ background: 'var(--flow-neutral)' }} />
+                    届け先
+                  </span>
+                )}
               </>
             )}
           </div>

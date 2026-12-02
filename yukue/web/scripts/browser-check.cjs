@@ -287,8 +287,9 @@ async function run() {
         return { sw: el.scrollWidth, cw: el.clientWidth };
       });
       if (size.width < 760) {
-        check(where, '狭い画面の内訳は、図だけが横にスクロールする', scroll.sw > scroll.cw + 8, scroll);
-        check(where, '「横にスクロールできます」を出す', (await count('.crumb-hint')) === 1, undefined);
+        // 収まらない図（名前の長い内訳や、届け先まである3段の図）だけ、図の中を横にスクロールさせて、そう伝える
+        const scrolls = scroll.sw > scroll.cw + 8;
+        check(where, '狭い画面の内訳：図が収まらないときだけ「横にスクロールできます」を出す', ((await count('.crumb-hint')) === 1) === scrolls, { ...scroll, hint: await count('.crumb-hint') });
       } else {
         check(where, '広い画面の内訳は、スクロールなしで入る', scroll.sw <= scroll.cw + 1 && (await count('.crumb-hint')) === 0, scroll);
       }
@@ -297,9 +298,14 @@ async function run() {
       // 内訳の項目をえらぶ → 説明が変わる
       await page.locator('#v-flow g.nd').nth(1).click();
       check(where, '内訳の項目をえらぶと、説明が変わる', (await text('.detail .d-h1')) === drill[0].name, await text('.detail .d-h1'));
-      // 届け先をえらぶ → どの内訳から届くか
       await page.locator('#v-flow g.nd').last().click();
-      check(where, '届け先をえらぶと「どの内訳から届くか」を出す', (await page.locator('.detail').innerText()).includes('どの内訳から届くか'), undefined);
+      if (recips.size) {
+        // 届け先をえらぶ → どの内訳から届くか
+        check(where, '届け先をえらぶと「どの内訳から届くか」を出す', (await page.locator('.detail').innerText()).includes('どの内訳から届くか'), undefined);
+      } else {
+        // 届け先ごとの金額がないデータでは、図は内訳までで、凡例にも「届け先」を出さない
+        check(where, '届け先のないデータ：最後の項目は内訳で、凡例に「届け先」を出さない', (await text('.detail .d-h1')) === drill[drill.length - 1].name && !(await page.locator('#v-flow .legend').allInnerTexts()).join('').includes('届け先'), await text('.detail .d-h1'));
+      }
       // 全体に戻る
       await page.click('.crumb button');
       check(where, '全体に戻る', (await count('.crumb button')) === 0 && (await text('.sel-bar b')) === first.name, await text('.sel-bar b'));
@@ -895,7 +901,7 @@ async function run() {
       /* ---------- このサイトについて ---------- */
       await go('about');
       const aboutText = await text('#v-about');
-      check(where, 'このサイトについて：サンプルの説明', aboutText.includes(data.budget.fy.sampleNote) && aboutText.includes('サンプルの値'), undefined);
+      check(where, 'このサイトについて：数字の出どころの説明', aboutText.includes(data.budget.fy.sampleNote) && aboutText.includes('数字と情報の出どころ') && !aboutText.includes('サンプル'), undefined);
       if (data.run && data.run.sources.length) {
         const rowTexts = (await page.locator('#v-about table.tbl tbody tr').allInnerTexts()).map(t => t.replace(/\s+/g, ' '));
         check(where, 'このサイトについて：収集元の表', rowTexts.length === data.run.sources.length, rowTexts.length);

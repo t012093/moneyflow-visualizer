@@ -61,7 +61,7 @@ describe('かんたん応答（手元の規則で答える）', () => {
     expect(a.action).toEqual({ label: 'お金の流れ › 防衛 を表示', run: { kind: 'flow', id: 'defense', drill: true } });
     expect(a.figure?.title).toBe('防衛の内訳');
     expect(a.figure?.items.map(i => i.name)).toEqual(['装備品の購入・開発', '人件・糧食費', '維持整備・弾薬・燃料', '施設・基地対策']);
-    expect(a.source).toBe('出典：財務省「令和8年度予算」（内訳はサンプル）');
+    expect(a.source).toBe('出典：財務省「令和8年度予算及び財政投融資計画の説明」');
   });
 
   it('関連する最近の動きは、重要度の高いものをえらぶ。ふだん外している発表（noise）からは選ばない', () => {
