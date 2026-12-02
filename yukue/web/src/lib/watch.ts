@@ -267,7 +267,7 @@ export interface Candidate {
   theme: ThemeId | null;
   /** 対象地域（Jグランツだけ） */
   area: string | null;
-  /** 対象（人が整えた制度だけ） */
+  /** 対象（人が整えた制度と、制度と同じものとしてまとめたJグランツの補助金だけ） */
   aud: Audience[] | null;
   who: string | null;
   /** 表示と並べ替えの日付（動きの日付、Jグランツの受付開始日） */
@@ -307,9 +307,43 @@ export const programKey = (id: string): string => 'prog:' + id;
 /** 動きのキー。Jグランツから集めた動き（jgrants:ID）は、その補助金と同じキーにする */
 export const updateKey = (id: string): string => (id.startsWith('jgrants:') ? jgrantKey(id.slice('jgrants:'.length)) : 'up:' + id);
 
-/** Jグランツの補助金のページ（https://www.jgrants-portal.go.jp/subsidy/ID）から、補助金のIDを取り出す */
+/**
+ * Jグランツの補助金のページ（https://www.jgrants-portal.go.jp/subsidy/ID）か、
+ * Jグランツの公開APIの1件（https://api.jgrants-portal.go.jp/exp/v1/public/subsidies/id/ID）から、補助金のIDを取り出す
+ */
 const JG_URL = /^https:\/\/(?:www\.)?jgrants-portal\.go\.jp\/subsidy\/([A-Za-z0-9]+)(?:[/?#]|$)/;
-export const jgrantIdOfUrl = (url: string | undefined): string | null => (url ? (JG_URL.exec(url)?.[1] ?? null) : null);
+const JG_API_URL = /^https:\/\/api\.jgrants-portal\.go\.jp\/exp\/v\d+\/public\/subsidies\/id\/([A-Za-z0-9]+)(?:[/?#]|$)/;
+export const jgrantIdOfUrl = (url: string | undefined): string | null =>
+  url ? (JG_URL.exec(url)?.[1] ?? JG_API_URL.exec(url)?.[1] ?? null) : null;
+
+/**
+ * 人が整えた制度が、どのJグランツの補助金と同じか。公式のページがJグランツならそれ、
+ * 無ければ、もとにしたページ（sources）に出てくるJグランツの補助金が1つだけのとき、それ
+ * （いくつも出てくるときは、Jグランツのデータにあるものが1つだけなら、それ）
+ */
+function programGrantId(p: Program, isGrant: (id: string) => boolean): string | null {
+  const own = jgrantIdOfUrl(p.link.url);
+  if (own) return own;
+  const ids = [...new Set((p.sources ?? []).map(s => jgrantIdOfUrl(s.url)).filter((x): x is string => !!x))];
+  if (ids.length <= 1) return ids[0] ?? null;
+  const known = ids.filter(isGrant);
+  return known.length === 1 ? (known[0] ?? null) : null;
+}
+
+/**
+ * 同じ補助金として1つにまとめるとき、先に作ったもの（Jグランツの補助金など）に無い項目を、
+ * あとのもの（人が整えた制度や、人が書いた動き）で埋める。分野と対象は、人が整えたデータにしかない
+ */
+function fillGaps(into: Candidate, from: Candidate): void {
+  into.theme ??= from.theme;
+  if (!into.aud && from.aud) {
+    into.aud = from.aud;
+    // 対象の言い方は、対象と同じところから（Jグランツの従業員数の条件は、対象の言い方にしない）
+    into.who = from.who;
+  }
+  into.amount ??= from.amount;
+  into.end ??= from.end;
+}
 
 /** 同じものを1つに数えるためのキー（索引に無いキーは、そのまま） */
 export const canonicalKey = (index: Pick<WatchIndex, 'byKey'>, key: string): string => index.byKey.get(key)?.key ?? key;
@@ -353,14 +387,9 @@ export function buildWatchIndex(src: {
     byKey.set(c.key, c);
   }
   for (const p of src.programs) {
-    // Jグランツの補助金のページを公式のページにしている制度は、その補助金と同じもの
-    const jg = jgrantIdOfUrl(p.link.url);
+    // Jグランツの補助金のページを公式のページや、もとにしたページにしている制度は、その補助金と同じもの
+    const jg = programGrantId(p, id => byKey.get(jgrantKey(id))?.src === 'jgrant');
     const key = jg ? jgrantKey(jg) : programKey(p.id);
-    const same = byKey.get(key);
-    if (same) {
-      byKey.set(programKey(p.id), same);
-      continue;
-    }
     const c: Candidate = {
       key,
       src: 'program',
@@ -380,6 +409,12 @@ export function buildWatchIndex(src: {
       amount: p.amt || null,
       news: null
     };
+    const same = byKey.get(key);
+    if (same) {
+      fillGaps(same, c);
+      byKey.set(programKey(p.id), same);
+      continue;
+    }
     candidates.push(c);
     byKey.set(c.key, c);
     byKey.set(programKey(p.id), c);
@@ -416,6 +451,7 @@ export function buildWatchIndex(src: {
     // 人が書いた動きは、新しく出たことを知らせるために、その補助金の側に控える
     const same = byKey.get(key);
     if (same) {
+      fillGaps(same, c);
       byKey.set(own, same);
       if (own !== key && u.firstSeen && (!same.news || same.news.firstSeen < u.firstSeen)) same.news = { title: u.title, firstSeen: u.firstSeen };
       continue;

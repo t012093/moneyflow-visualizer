@@ -135,7 +135,8 @@ describe('条件に合うものをさがす', () => {
   it('分野の待ち受け（お金の流れから）は、分野の分かるものだけから選ぶ', () => {
     const c: Condition = { id: 'th-industry', q: '産業・エネルギーの補助金', kind: ['補助金・助成金'], words: [], aud: [], theme: ['industry'], area: [] };
     const hits = hitsOf(c, index, TODAY, themeName);
-    expect(hits.map(h => h.c.key)).toEqual(['up:curated:gx', 'prog:jizoku-p', 'prog:gx-p', 'prog:gyomu', 'prog:hojo']);
+    // Jグランツの補助金は、同じ補助金の動き（jgrants:shoene）の分野で分かる。動きの無い補助金（jg:later など）は外す
+    expect(hits.map(h => h.c.key)).toEqual(['up:curated:gx', 'jg:shoene', 'prog:jizoku-p', 'prog:gx-p', 'prog:gyomu', 'prog:hojo']);
     expect(hits[0]?.why).toBe('分野が「産業・エネルギー」');
   });
 
@@ -361,6 +362,83 @@ describe('同じ補助金を1つに数える', () => {
     const w: WatchState = { ...emptyWatch(new Date('2026-11-15T00:00:00.000Z')), conds: [readCond('GXの補助金')], matters: [{ id: m.id, cur: 0, title: '' }] };
     const sum = summarizeWatch(w, ix, { matterOf: id => (id === m.id ? m : null), themeName }, TODAY);
     expect(sum.changes.map(c => c.key)).toEqual([key]);
+  });
+
+  it('まとめた補助金は、制度に書かれた分野と対象で、待ち受けに合う・合わないが決まる', () => {
+    const industry: Condition = { id: 'th-industry', q: '産業・エネルギーの補助金', kind: ['補助金・助成金'], words: [], aud: [], theme: ['industry'], area: [] };
+    const hits = hitsOf(industry, ix, TODAY, themeName);
+    expect(hits.map(h => h.c.key)).toEqual([key]);
+    expect(hits[0]?.why).toBe('分野が「産業・エネルギー」');
+    const biz: Condition = { id: 'biz', q: '事業者のGXの補助金', kind: ['補助金・助成金'], words: ['GX'], aud: ['事業者'], theme: [], area: [] };
+    expect(hitsOf(biz, ix, TODAY, themeName).map(h => h.c.key)).toEqual([key]);
+    // 制度の対象は事業者だけなので、NPO向けの待ち受けには合わない
+    const npo: Condition = { ...biz, id: 'npo', q: 'NPOのGXの補助金', aud: ['NPO・団体'] };
+    expect(hitsOf(npo, ix, TODAY, themeName)).toEqual([]);
+  });
+
+  it('Jグランツだけの補助金と、制度の無い動きだけの補助金では、分野を動きから埋める', () => {
+    const viaUpdate = buildWatchIndex({ updates: [u], updatesAt: '', jgrants: [g], jgrantsAt: '', programs: [] });
+    expect(viaUpdate.byKey.get(key)).toMatchObject({ src: 'jgrant', theme: 'industry', aud: null });
+    const bare = buildWatchIndex({ updates: [], updatesAt: '', jgrants: [g], jgrantsAt: '', programs: [] });
+    expect(bare.byKey.get(key)).toMatchObject({ theme: null, aud: null });
+  });
+});
+
+describe('制度の公式ページが事務局のページで、Jグランツのページは「もとにしたページ」にだけあるとき', () => {
+  // 小規模事業者持続化補助金＜創業型＞：公式のページは事務局、Jグランツのページはもとにしたページの1つ
+  const ID = 'a0WfQ000003kEuHUAU';
+  const key = 'jg:' + ID;
+  const g = jgrant({ id: ID, title: '小規模事業者持続化補助金＜創業型＞ 第4回受付締切', start: '2026-11-05', end: '2026-12-15', employees: '20名以下', maxAmount: 2000000 });
+  const p = program({
+    id: 'jizoku-p',
+    name: '小規模事業者持続化補助金（創業型）第4回',
+    kind: '補助金',
+    aud: ['biz', 'npo'],
+    who: '創業した小規模事業者',
+    theme: 'industry',
+    deadline: '2026-12-15',
+    link: { name: '小規模事業者持続化補助金＜創業型＞（補助金事務局）', url: 'https://r6.jizokukahojokin.info/sogyo/' },
+    sources: [
+      { name: '公募要領', url: 'https://r6.jizokukahojokin.info/sogyo/doc/r6_koubover9_sogyo4.pdf' },
+      { name: 'Jグランツ：小規模事業者持続化補助金＜創業型＞第4回受付締切', url: `https://www.jgrants-portal.go.jp/subsidy/${ID}` },
+      // キーワードでさがすAPIは、補助金を1つに決めないので使わない
+      { name: 'Jグランツの検索', url: 'https://api.jgrants-portal.go.jp/exp/v1/public/subsidies?keyword=%E6%8C%81%E7%B6%9A%E5%8C%96&acceptance=1' }
+    ]
+  });
+  const ix = buildWatchIndex({ updates: [], updatesAt: '', jgrants: [g], jgrantsAt: '', programs: [p] });
+
+  it('制度はJグランツの補助金と同じキーになり、合うものは1件', () => {
+    expect(canonicalKey(ix, 'prog:jizoku-p')).toBe(key);
+    expect(ix.candidates.map(c => c.key)).toEqual([key]);
+    expect(hitsOf(readCond('創業の補助金'), ix, TODAY, themeName).map(h => h.c.key)).toEqual([key]);
+    // 分野と対象は制度から（対象の言い方も制度から。Jグランツの従業員数は使わない）
+    expect(ix.byKey.get(key)).toMatchObject({ src: 'jgrant', theme: 'industry', aud: ['biz', 'npo'], who: '創業した小規模事業者', end: '2026-12-15' });
+  });
+
+  it('どちらの入口から締切をウォッチしても1枚、前回からの変化も1件', () => {
+    const w: WatchState = {
+      ...emptyWatch(new Date('2026-11-02T00:00:00.000Z')),
+      conds: [readCond('創業の補助金')],
+      deadlines: [
+        { key, title: '', date: '2026-12-15' },
+        { key: 'prog:jizoku-p', title: '', date: '2026-12-15' }
+      ]
+    };
+    const sum = summarizeWatch(w, ix, { matterOf: () => null, themeName }, TODAY);
+    expect(sum.deadlines.map(d => d.key)).toEqual([key]);
+    expect(sum.changes.map(c => c.key)).toEqual([key]);
+  });
+
+  it('もとにしたページにJグランツの補助金がいくつもあれば、データにあるものが1つのときだけ同じものにする', () => {
+    const other = { name: 'Jグランツ（前の回）', url: 'https://api.jgrants-portal.go.jp/exp/v1/public/subsidies/id/a0WfQ000003OLDxUAE' };
+    const two = program({ ...p, sources: [...(p.sources ?? []), other] });
+    const one = buildWatchIndex({ updates: [], updatesAt: '', jgrants: [g], jgrantsAt: '', programs: [two] });
+    expect(canonicalKey(one, 'prog:jizoku-p')).toBe(key);
+    const none = buildWatchIndex({ updates: [], updatesAt: '', jgrants: [], jgrantsAt: '', programs: [two] });
+    expect(canonicalKey(none, 'prog:jizoku-p')).toBe('prog:jizoku-p');
+    // 1つだけなら、Jグランツのデータに無くても同じ補助金のキーにする（あとで同じページを指す動きと1つにするため）
+    const solo = buildWatchIndex({ updates: [], updatesAt: '', jgrants: [], jgrantsAt: '', programs: [p] });
+    expect(canonicalKey(solo, 'prog:jizoku-p')).toBe(key);
   });
 });
 
