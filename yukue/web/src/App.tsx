@@ -2,6 +2,7 @@
  * 画面全体の組み立て。
  * データ（data/*.json）を読み込み、読めたら状態（store）と会話（chat）を作って、いまの画面を出す。
  * 画面の切り替えは、プロトタイプと同じく URL の # で行う（#home、#flow、#updates、#find、#watch、#me、#apply、#connect、#about）。
+ * 1件を指す画面や、条件つきの一覧は「#画面/そのさき」の形（#project/001234、#search/ことば など。state/route.ts）。
  */
 import { useEffect, useLayoutEffect, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { ChatController } from './chat/controller.ts';
@@ -26,6 +27,10 @@ import { FindView } from './views/FindView.tsx';
 import { FlowView } from './views/FlowView.tsx';
 import { HomeView } from './views/HomeView.tsx';
 import { MeView } from './views/MeView.tsx';
+import { PayeeView } from './views/PayeeView.tsx';
+import { ProjectView } from './views/ProjectView.tsx';
+import { ProjectsView } from './views/ProjectsView.tsx';
+import { SearchView } from './views/SearchView.tsx';
 import { UpdatesView } from './views/UpdatesView.tsx';
 import { WatchView } from './views/WatchView.tsx';
 
@@ -60,12 +65,19 @@ const VIEW: Record<ViewId, () => ReactNode> = {
   me: MeView,
   apply: ApplyView,
   connect: ConnectView,
-  about: AboutView
+  about: AboutView,
+  projects: ProjectsView,
+  project: ProjectView,
+  payee: PayeeView,
+  search: SearchView
 };
 
 /** 見せる相手の要素の id */
 const revealTarget = (r: Reveal): string =>
   r.kind === 'up' ? 'up-' + r.id : r.kind === 'prog' ? 'prog-' + r.id : r.kind === 'jg' ? 'jg-' + r.id : r.id;
+
+/** 「そのさき」が変わったら別のページとして扱う画面（1件を指す画面）。条件つきの一覧では、打つたびに上へ戻さない */
+const PAGE_PER_ARG: ReadonlySet<ViewId> = new Set<ViewId>(['project', 'payee']);
 
 function Shell() {
   const { store } = useApp();
@@ -82,11 +94,12 @@ function Shell() {
     return () => window.removeEventListener('hashchange', onHash);
   }, [store]);
 
-  // 画面を切り替えたら、いちばん上から見せる
+  // 画面を切り替えたら、いちばん上から見せる（1件を指す画面は、指す相手が変わったときも）
+  const page = PAGE_PER_ARG.has(st.view) ? `${st.view}/${st.arg}` : st.view;
   useLayoutEffect(() => {
     window.scrollTo(0, 0);
     hideTip();
-  }, [st.view]);
+  }, [page]);
 
   useEffect(() => {
     document.title = st.view === 'home' ? SITE_TITLE : `${VIEW_NAMES[st.view]} ・ ${SITE_TITLE}`;

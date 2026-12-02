@@ -4,7 +4,7 @@
  * 設定・ログインの再現・申請の記録・ウォッチは、プロトタイプと同じキー
  * （yukue.profile / yukue.login / yukue.apps / yukue.dock / yukue.watch）でこの端末に保存する。
  */
-import { PAGE_SIZE, VIEWS, isAudId, isThemeId, isUpdateType, type AudId, type ViewId } from '../content.ts';
+import { PAGE_SIZE, isAudId, isThemeId, isUpdateType, type AudId, type ViewId } from '../content.ts';
 import type { Model } from '../data/model.ts';
 import { cleanAppRecords, localDraft, newAppRecord, type AppRecord, type AppRecords } from '../lib/apply.ts';
 import { monthDay, todayJst } from '../lib/dates.ts';
@@ -35,6 +35,7 @@ import {
   type WatchState,
   type WatchSummary
 } from '../lib/watch.ts';
+import { parseRoute, routePath } from './route.ts';
 import type { Program, ThemeId, UpdateType } from '../types.ts';
 
 export type FindMode = 'match' | 'all' | 'jgrants';
@@ -50,6 +51,8 @@ export interface Reveal {
 
 export interface UiState {
   view: ViewId;
+  /** URL の「#画面/」よりあと（1件を指すIDや、さがす条件）。なければ空文字。読み方は state/route.ts */
+  arg: string;
   /* お金の流れ */
   unit: Unit;
   mode: FlowMode;
@@ -90,7 +93,10 @@ export interface UiState {
 /** ブラウザーとのやりとり（テストでは差し替える） */
 export interface Env {
   readHash(): string;
-  writeHash(view: ViewId): void;
+  /** # を除いた形（「画面」か「画面/そのさき」）を書く */
+  writeHash(path: string): void;
+  /** 履歴を積まずに書きかえる（打つたびに「戻る」がふえないように）。なければ writeHash を使う */
+  replaceHash?(path: string): void;
   /** 「AIに聞く」が本文にかぶさる幅か（1180px 未満） */
   isOverlay(): boolean;
   now(): Date;
@@ -100,8 +106,12 @@ export const OVERLAY_QUERY = '(max-width:1179.98px)';
 
 export const browserEnv: Env = {
   readHash: () => location.hash.slice(1),
-  writeHash: view => {
-    location.hash = view;
+  writeHash: path => {
+    location.hash = path;
+  },
+  // replaceState では hashchange が起きないので、画面の状態は呼ぶ側（setArg）が先に変えておく
+  replaceHash: path => {
+    history.replaceState(history.state, '', '#' + path);
   },
   isOverlay: () => matchMedia(OVERLAY_QUERY).matches,
   now: () => new Date()
@@ -109,9 +119,7 @@ export const browserEnv: Env = {
 
 /** URL の # 以下から画面をえらぶ。知らない名前はホーム。昔の #notes は「このサイトについて」へ */
 export function viewFromHash(hash: string): ViewId {
-  const v = hash.replace(/^#/, '');
-  if (v === 'notes') return 'about';
-  return (VIEWS as readonly string[]).includes(v) ? (v as ViewId) : 'home';
+  return parseRoute(hash).view;
 }
 
 export interface CurrentFlow {
@@ -149,8 +157,10 @@ export class AppStore {
   constructor(model: Model, env: Env = browserEnv) {
     this.model = model;
     this.env = env;
+    const route = parseRoute(env.readHash());
     this.state = {
-      view: viewFromHash(env.readHash()),
+      view: route.view,
+      arg: route.arg,
       unit: 'cho',
       mode: 'flow',
       path: [],
@@ -199,13 +209,28 @@ export class AppStore {
 
   /** URL の # が変わったとき */
   show = (hash: string): void => {
-    const view = viewFromHash(hash);
-    if (view !== this.state.view) this.set({ view });
+    const { view, arg } = parseRoute(hash);
+    if (view !== this.state.view || arg !== this.state.arg) this.set({ view, arg });
   };
 
+  /** 画面を変える。そのさき（arg）は、patch に入れたときだけ付く。入れなければ、画面だけの URL になる */
   go = (view: ViewId, patch: Partial<UiState> = {}): void => {
-    this.set({ ...patch, view });
-    if (this.env.readHash() !== view) this.env.writeHash(view);
+    const arg = patch.arg ?? '';
+    this.set({ ...patch, view, arg });
+    const path = routePath(view, arg);
+    if (this.env.readHash() !== path) this.env.writeHash(path);
+  };
+
+  /**
+   * いまの画面のまま、そのさき（arg）だけを書きかえる。さがす条件を打っている間などに使う。
+   * 履歴は積まない。「戻る」で1つ前の条件に戻したい区切り（条件をえらび直した、など）では go を使う。
+   */
+  setArg = (arg: string): void => {
+    if (arg === this.state.arg) return;
+    this.set({ arg });
+    const path = routePath(this.state.view, arg);
+    if (this.env.replaceHash) this.env.replaceHash(path);
+    else this.env.writeHash(path);
   };
 
   /* ---------- お金の流れ ---------- */

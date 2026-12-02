@@ -1,0 +1,302 @@
+/**
+ * 大きくて、いつも要るわけではないデータを、要るときに読み込む。
+ *   ・事業の一覧（行政事業レビュー）  data/rs/index.json
+ *   ・事業のくわしい中身             data/rs/detail/NNN.json（100件ずつ）
+ *   ・支出先（法人）の一覧           data/rs/payees.json
+ *   ・国のデータの目録               data/catalog/datasets.json
+ *
+ * 一度読んだものは覚えておく（同時に何度呼ばれても、通信は1回）。
+ * まだ取り込まれていない（ファイルがない）ときと、通信に失敗したときは、理由を分けて返す。
+ * 形のおかしい項目は1件ずつ捨てて、画面が止まらないようにする（data/load.ts と同じ考え方）。
+ *
+ * ここで読むファイルの一覧は lazy-files.json（scripts/sync-data.mjs と開発サーバーも同じ一覧を使う）。
+ */
+import { useEffect, useState } from 'react';
+import type { CatalogFile, CatalogItem, RsCategory, RsCorp, RsDetailFile, RsIndexFile, RsMinistry, RsPayeesFile, RsProject, RsProjectLite } from '../types.ts';
+
+/** なぜ読めなかったか。absent：まだ取り込まれていない／failed：通信の失敗／shape：中身の形がちがう */
+export type LazyFailure = 'absent' | 'failed' | 'shape';
+
+export class LazyLoadError extends Error {
+  readonly kind: LazyFailure;
+  constructor(kind: LazyFailure, message: string) {
+    super(message);
+    this.name = 'LazyLoadError';
+    this.kind = kind;
+  }
+}
+
+export type Lazy<T> =
+  | { status: 'loading' }
+  | { status: 'ready'; value: T }
+  | { status: 'error'; kind: LazyFailure; message: string; retry: () => void };
+
+type Json = Record<string, unknown>;
+const isObj = (v: unknown): v is Json => typeof v === 'object' && v !== null && !Array.isArray(v);
+const isStr = (v: unknown): v is string => typeof v === 'string';
+const isNum = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
+const strOr = (v: unknown, d: string): string => (isStr(v) ? v : d);
+const numOr = (v: unknown, d: number): number => (isNum(v) ? v : d);
+const numOrNull = (v: unknown): number | null => (isNum(v) ? v : null);
+const strOrNull = (v: unknown): string | null => (isStr(v) && v ? v : null);
+
+const dataUrl = (path: string): string => `${import.meta.env.BASE_URL}data/${path}`;
+
+async function fetchJson(path: string): Promise<unknown> {
+  let res: Response;
+  try {
+    res = await fetch(dataUrl(path), { cache: 'no-cache' });
+  } catch {
+    throw new LazyLoadError('failed', 'サーバーにつながりませんでした');
+  }
+  if (res.status === 404) throw new LazyLoadError('absent', 'このデータは、まだ取り込まれていません');
+  if (!res.ok) throw new LazyLoadError('failed', `サーバーの応答が ${res.status} でした`);
+  // ファイルがないときに、サイトの最初のページ（HTML）を返す置き場所もある。JSON でなければ「ない」とみなす
+  const type = res.headers.get('content-type') ?? '';
+  if (type.includes('text/html')) throw new LazyLoadError('absent', 'このデータは、まだ取り込まれていません');
+  try {
+    return (await res.json()) as unknown;
+  } catch {
+    throw new LazyLoadError('shape', 'JSON として読めませんでした');
+  }
+}
+
+/* ---------- 一度読んだものを覚えておく ---------- */
+
+const cache = new Map<string, Promise<unknown>>();
+
+/** 同じ key なら、前に始めた読み込みをそのまま返す。失敗したものは覚えない（もう一度ためせるように） */
+function once<T>(key: string, load: () => Promise<T>): Promise<T> {
+  const hit = cache.get(key);
+  if (hit) return hit as Promise<T>;
+  const p = load();
+  cache.set(key, p);
+  p.catch(() => {
+    if (cache.get(key) === p) cache.delete(key);
+  });
+  return p;
+}
+
+/** テスト用：覚えているものを捨てる */
+export function resetLazyCache(): void {
+  cache.clear();
+}
+
+/* ---------- 形の確認 ---------- */
+
+const SHAPE = '中身の形が、想定とちがいます';
+
+function cleanSource(v: unknown): { name: string; url: string; license: string } {
+  const s = isObj(v) ? v : {};
+  return { name: strOr(s.name, ''), url: strOr(s.url, ''), license: strOr(s.license, '') };
+}
+
+function cleanLite(v: unknown): RsProjectLite | null {
+  if (!isObj(v) || !isStr(v.id) || !v.id || !isStr(v.n)) return null;
+  return {
+    id: v.id,
+    n: v.n,
+    m: strOr(v.m, ''),
+    c: strOr(v.c, ''),
+    b: numOr(v.b, 0),
+    g: numOr(v.g, 0),
+    e: numOrNull(v.e),
+    r: numOrNull(v.r),
+    q: numOrNull(v.q)
+  };
+}
+
+export function cleanRsIndex(v: unknown): RsIndexFile | null {
+  if (!isObj(v) || !Array.isArray(v.projects) || !isNum(v.shardSize) || !(v.shardSize > 0)) return null;
+  // 並び順が detail/NNN.json の場所を決めるので、形のおかしい項目も場所は空けておく（捨てると、うしろがずれる）
+  const projects: RsProjectLite[] = [];
+  for (const raw of v.projects) projects.push(cleanLite(raw) ?? { id: '', n: '', m: '', c: '', b: 0, g: 0, e: null, r: null, q: null });
+  const ministries: RsMinistry[] = [];
+  if (Array.isArray(v.ministries)) {
+    for (const m of v.ministries) {
+      if (!isObj(m) || !isStr(m.id) || !isStr(m.name)) continue;
+      ministries.push({
+        id: m.id,
+        name: m.name,
+        projects: numOr(m.projects, 0),
+        general: numOr(m.general, 0),
+        special: numOr(m.special, 0),
+        exec: numOr(m.exec, 0)
+      });
+    }
+  }
+  const categories: RsCategory[] = [];
+  if (Array.isArray(v.categories)) {
+    for (const c of v.categories) {
+      if (!isObj(c) || !isStr(c.name)) continue;
+      const by: Record<string, number> = {};
+      if (isObj(c.by)) for (const [k, n] of Object.entries(c.by)) if (isNum(n)) by[k] = n;
+      categories.push({ name: c.name, budget: numOr(c.budget, 0), projects: numOr(c.projects, 0), by });
+    }
+  }
+  const t = isObj(v.totals) ? v.totals : {};
+  return {
+    generatedAt: strOr(v.generatedAt, ''),
+    sheetYear: numOr(v.sheetYear, 0),
+    asOf: strOrNull(v.asOf),
+    source: cleanSource(v.source),
+    shardSize: v.shardSize,
+    totals: { projects: numOr(t.projects, projects.length), general: numOr(t.general, 0), special: numOr(t.special, 0), exec: numOr(t.exec, 0) },
+    ministries,
+    categories,
+    projects
+  };
+}
+
+const strList = (v: unknown): string[] => (Array.isArray(v) ? v.filter(isStr) : []);
+
+function cleanProject(v: unknown): RsProject | null {
+  if (!isObj(v) || !isStr(v.id) || !v.id || !isStr(v.name)) return null;
+  const years: RsProject['years'] = [];
+  if (Array.isArray(v.years)) {
+    for (const y of v.years) {
+      if (!Array.isArray(y) || y.length < 9 || !isNum(y[0])) continue;
+      years.push([y[0], numOr(y[1], 0), numOr(y[2], 0), numOr(y[3], 0), numOr(y[4], 0), numOrNull(y[5]), numOrNull(y[6]), numOrNull(y[7]), numOrNull(y[8])]);
+    }
+  }
+  const payees: RsProject['payees'] = [];
+  if (Array.isArray(v.payees)) {
+    for (const p of v.payees) {
+      if (!isObj(p) || !isStr(p.name) || !isNum(p.amount)) continue;
+      payees.push({
+        name: p.name,
+        corp: strOrNull(p.corp),
+        amount: p.amount,
+        n: numOr(p.n, 1),
+        method: strOrNull(p.method),
+        what: strOrNull(p.what),
+        role: strOrNull(p.role),
+        direct: p.direct !== false
+      });
+    }
+  }
+  return {
+    id: v.id,
+    name: v.name,
+    ministry: strOr(v.ministry, ''),
+    bureau: strOrNull(v.bureau),
+    cats: strList(v.cats),
+    kind: strOrNull(v.kind),
+    start: numOrNull(v.start),
+    end: numOrNull(v.end),
+    purpose: strOr(v.purpose, ''),
+    overview: strOr(v.overview, ''),
+    url: strOrNull(v.url),
+    methods: strList(v.methods),
+    accounts: strList(v.accounts),
+    years,
+    payees,
+    payeeCount: numOr(v.payeeCount, payees.length),
+    sheet: strOrNull(v.sheet)
+  };
+}
+
+export function cleanRsDetail(v: unknown): RsDetailFile | null {
+  if (!isObj(v) || !Array.isArray(v.items)) return null;
+  const items: RsProject[] = [];
+  for (const raw of v.items) {
+    const p = cleanProject(raw);
+    if (p) items.push(p);
+  }
+  return { items };
+}
+
+export function cleanRsPayees(v: unknown): RsPayeesFile | null {
+  if (!isObj(v) || !Array.isArray(v.items)) return null;
+  const items: RsCorp[] = [];
+  for (const c of v.items) {
+    if (!isObj(c) || !isStr(c.id) || !c.id || !isStr(c.n)) continue;
+    items.push({ id: c.id, n: c.n, a: numOr(c.a, 0), k: numOr(c.k, 0), p: strList(c.p) });
+  }
+  return { generatedAt: strOr(v.generatedAt, ''), items };
+}
+
+export function cleanCatalog(v: unknown): CatalogFile | null {
+  if (!isObj(v) || !Array.isArray(v.items)) return null;
+  const items: CatalogItem[] = [];
+  for (const d of v.items) {
+    if (!isObj(d) || !isStr(d.id) || !d.id || !isStr(d.t)) continue;
+    items.push({ id: d.id, t: d.t, o: strOr(d.o, ''), f: strList(d.f), m: strOr(d.m, ''), n: numOr(d.n, 0) });
+  }
+  const orgs: CatalogFile['orgs'] = [];
+  if (Array.isArray(v.orgs)) {
+    for (const o of v.orgs) if (isObj(o) && isStr(o.id) && isStr(o.name)) orgs.push({ id: o.id, name: o.name, count: numOr(o.count, 0) });
+  }
+  return { generatedAt: strOr(v.generatedAt, ''), source: cleanSource(v.source), total: numOr(v.total, items.length), orgs, items };
+}
+
+async function read<T>(path: string, clean: (v: unknown) => T | null): Promise<T> {
+  const value = clean(await fetchJson(path));
+  if (value == null) throw new LazyLoadError('shape', SHAPE);
+  return value;
+}
+
+/* ---------- 読み込み ---------- */
+
+/** 事業の一覧（軽い索引）と、府省・分野ごとの合計 */
+export const loadRsIndex = (): Promise<RsIndexFile> => once('rs/index', () => read('rs/index.json', cleanRsIndex));
+
+/** 支出先（法人）の一覧 */
+export const loadRsPayees = (): Promise<RsPayeesFile> => once('rs/payees', () => read('rs/payees.json', cleanRsPayees));
+
+/** 国のデータの目録 */
+export const loadCatalog = (): Promise<CatalogFile> => once('catalog', () => read('catalog/datasets.json', cleanCatalog));
+
+/** detail/NNN.json のファイル名（3桁） */
+export const shardName = (n: number): string => String(n).padStart(3, '0');
+
+const loadRsShard = (n: number): Promise<RsDetailFile> => once(`rs/detail/${n}`, () => read(`rs/detail/${shardName(n)}.json`, cleanRsDetail));
+
+/** 1つの事業のくわしい中身。その事業が一覧にないときは null */
+export async function loadRsProject(id: string): Promise<RsProject | null> {
+  const index = await loadRsIndex();
+  const at = index.projects.findIndex(p => p.id === id);
+  if (at < 0) return null;
+  const shard = await loadRsShard(Math.floor(at / index.shardSize));
+  return shard.items.find(p => p.id === id) ?? null;
+}
+
+/** いくつかの事業のくわしい中身を、まとめて読む（同じファイルに入っているものは、1回の通信ですむ）。ないものは飛ばす */
+export async function loadRsProjects(ids: readonly string[]): Promise<RsProject[]> {
+  const found = await Promise.all(ids.map(id => loadRsProject(id)));
+  return found.filter((p): p is RsProject => p !== null);
+}
+
+/* ---------- React から使う ---------- */
+
+/**
+ * 読み込みの状態を返す。load は、同じものを指すかぎり同じ関数を渡す（上の loadRsIndex など。
+ * 引数つきで使うときは、key に引数を入れる。key が変わると読み直す）。
+ */
+export function useLazy<T>(load: () => Promise<T>, key = ''): Lazy<T> {
+  const [attempt, setAttempt] = useState(0);
+  const [state, setState] = useState<{ key: string; attempt: number; value: Lazy<T> } | null>(null);
+
+  useEffect(() => {
+    let alive = true;
+    const retry = (): void => setAttempt(n => n + 1);
+    load().then(
+      value => {
+        if (alive) setState({ key, attempt, value: { status: 'ready', value } });
+      },
+      (e: unknown) => {
+        if (!alive) return;
+        const kind = e instanceof LazyLoadError ? e.kind : 'failed';
+        const message = e instanceof Error ? e.message : String(e);
+        setState({ key, attempt, value: { status: 'error', kind, message, retry } });
+      }
+    );
+    return () => {
+      alive = false;
+    };
+    // load は、呼ぶ側が「同じものなら同じ関数」を渡す約束。読み直すかどうかは key と attempt で決める
+  }, [key, attempt]);
+
+  // key が変わった直後や、もう一度ためしている間は、前の結果を出さない
+  return state && state.key === key && state.attempt === attempt ? state.value : { status: 'loading' };
+}
