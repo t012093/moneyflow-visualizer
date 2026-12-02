@@ -4,8 +4,6 @@ import { Ic, Seal } from './Icons.tsx';
 
 interface NavProps {
   view: ViewId;
-  /** ログイン（の再現）をしているか */
-  login: boolean;
   /** 「AIに聞く」を開いているか */
   dock: boolean;
   /** ウォッチの、前回見たときからの変化の数（データの読み込み中は無し） */
@@ -26,7 +24,7 @@ const NAV: readonly (readonly [ViewId, string])[] = [
 
 const current = (view: ViewId, v: ViewId): 'page' | undefined => (view === v ? 'page' : undefined);
 
-export function Header({ view, login, dock, changes = 0, onToggleDock }: NavProps) {
+export function Header({ view, dock, changes = 0, onToggleDock }: NavProps) {
   return (
     <header className="hdr">
       <div className="hdr-in">
@@ -68,7 +66,7 @@ export function Header({ view, login, dock, changes = 0, onToggleDock }: NavProp
           </a>
           <a className="hdr-link" href="#me" aria-current={current(view, 'me')} aria-label="マイページ">
             <Ic name="user" />
-            <span>{login ? 'マイページ' : 'ログイン'}</span>
+            <span>マイページ</span>
           </a>
           <button
             className="btn btn-ai"

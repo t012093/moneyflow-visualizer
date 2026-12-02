@@ -1,4 +1,4 @@
-/** マイページ：ログイン（画面の再現）、プロフィール、合う制度の数、情報の扱い（この端末の設定・ウォッチを消す）、申請の記録。 */
+/** マイページ：プロフィール、合う制度の数、情報の扱い（この端末の設定・ウォッチを消す）、申請の記録。 */
 import { useState } from 'react';
 import { Chip } from '../components/Bits.tsx';
 import { Ic } from '../components/Icons.tsx';
@@ -27,7 +27,7 @@ function Options({ map, empty = 'えらぶ' }: { map: Record<string, string>; em
 export function MeView() {
   const { store, model } = useApp();
   const st = useUi();
-  const { pf, login } = st;
+  const { pf } = st;
   const k = pf.kind;
   /** 「保存しました」を出すか（この画面で何か変えたあとだけ） */
   const [saved, setSaved] = useState(false);
@@ -104,72 +104,6 @@ export function MeView() {
       </header>
       <div className="me-grid">
         <div className="me-col">
-          <section className="panel me-card">
-            {login ? (
-              <>
-                <h2 className="sec-h">
-                  ログイン中<small>サンプルのアカウント</small>
-                </h2>
-                <ul className="chk">
-                  <li className="ok">
-                    <Ic name="check" />
-                    設定を、ほかの端末でも使える
-                  </li>
-                  <li className="ok">
-                    <Ic name="check" />
-                    フォロー中のテーマと締切を通知する
-                  </li>
-                  <li className="ok">
-                    <Ic name="check" />
-                    申請の準備と記録を残す
-                  </li>
-                </ul>
-                <div className="d-act">
-                  <button
-                    className="btn btn-ghost"
-                    type="button"
-                    onClick={() => {
-                      store.setLogin(false);
-                      touch();
-                    }}
-                  >
-                    ログアウト
-                  </button>
-                </div>
-              </>
-            ) : (
-              <>
-                <h2 className="sec-h">ログイン</h2>
-                <p>
-                  ログインすると、設定をほかの端末でも使えて、締切の通知と申請の記録ができます。ログインしなくても、この端末に保存して使えます。
-                </p>
-                <div className="d-act">
-                  <button
-                    className="btn btn-solid"
-                    type="button"
-                    onClick={() => {
-                      store.setLogin(true);
-                      touch();
-                    }}
-                  >
-                    メールアドレスでログイン
-                  </button>
-                  <button
-                    className="btn btn-ghost"
-                    type="button"
-                    onClick={() => {
-                      store.setLogin(true);
-                      touch();
-                    }}
-                  >
-                    パスキーでログイン
-                  </button>
-                </div>
-                <p className="cap">サンプルなので、実際の認証は行いません。押すと、ログインした状態の画面になります。</p>
-              </>
-            )}
-          </section>
-
           <section className="panel me-card">
             <h2 className="sec-h">
               プロフィール<small>どの項目も任意です</small>
@@ -318,7 +252,7 @@ export function MeView() {
               </>
             )}
             <p className="f-save" role="status">
-              {saved && k ? (login ? '保存しました（ログイン中のほかの端末にも反映されます）' : 'この端末に保存しました') : ''}
+              {saved && k ? 'この端末に保存しました' : ''}
             </p>
           </section>
         </div>
@@ -362,7 +296,7 @@ export function MeView() {
             <ul className="chk">
               <li className="ok">
                 <Ic name="check" />
-                保存する場所は、この端末です。ログインすると、暗号化して同期します。
+                保存する場所は、この端末だけです。
               </li>
               <li className="ok">
                 <Ic name="check" />

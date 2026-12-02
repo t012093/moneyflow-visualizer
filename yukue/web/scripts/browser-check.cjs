@@ -752,11 +752,9 @@ async function run() {
       check(where, '従業員を30名にすると、持続化補助金は対象外に回る', after[0] !== '小規模事業者持続化補助金（創業型）第4回', after.slice(0, 3));
       await go('me');
       await page.fill('#pf-staff', '3');
-      // ログインの再現
-      await page.click('#v-me button:has-text("メールアドレスでログイン")');
-      check(where, 'ログインの再現', (await text('#v-me .me-card h2')).startsWith('ログイン中') && (await page.evaluate(() => localStorage.getItem('yukue.login'))) === 'true', undefined);
-      check(where, 'ヘッダーの表示が変わる', (await page.locator('.hdr a[href="#me"]').innerText()).trim() === (size.width < 760 ? '' : 'マイページ'), undefined);
-      await page.click('#v-me button:has-text("ログアウト")');
+      // アカウントやログインはない
+      check(where, 'ログインのボタンはなく、前の版の記録も残さない', (await count('#v-me button:has-text("ログイン")')) === 0 && (await page.evaluate(() => localStorage.getItem('yukue.login'))) === null, undefined);
+      check(where, 'ヘッダーは「マイページ」', (await page.locator('.hdr a[href="#me"]').innerText()).trim() === (size.width < 760 ? '' : 'マイページ'), undefined);
       await noOverflow('me（事業者）');
 
       // Jグランツ
@@ -862,7 +860,7 @@ async function run() {
       const answer = await page.locator('.dock .msg.ai .bub').last().innerText();
       check(where, 'チャット：質問の例に答える', debt ? answer.includes(`${debt.long || debt.name}は`) && answer.includes('兆円') : answer.length > 20, answer.slice(0, 80));
       check(where, 'チャット：答えに図と出典が付く', (await count('.dock .msg.ai .fig .hb')) >= 2 && (await count('.dock .msg.ai .msrc')) === 1, undefined);
-      check(where, 'チャット：画面を動かす', (await page.evaluate(() => location.hash)) === '#flow' && (await count('section.view[data-view="flow"]')) === 1, await page.evaluate(() => location.hash));
+      check(where, 'チャット：画面を動かす（アドレスは、指した項目つき）', (await page.evaluate(() => location.hash)) === '#flow/debt' && (await count('section.view[data-view="flow"]')) === 1, await page.evaluate(() => location.hash));
       if (debt) check(where, 'チャット：流れ図でその項目を開く', (await text('.crumb .cur')) === debt.name, await text('.crumb .cur'));
       check(where, 'チャット：質問の例が画面に合わせて変わる', (await page.locator('.dock .sugg button').first().innerText()).includes('は何に使われているの？'), undefined);
       if (isOverlay) {
@@ -1205,7 +1203,7 @@ async function run() {
     await page.keyboard.press('Enter');
     await page.waitForSelector('.dock .msg.ai .act');
     const ans = await page.locator('.dock .msg.ai .bub').last().innerText();
-    check(where, 'チャット：1件の動きを説明して開く', ans.includes('AIが整えた要約です。') && ans.includes('いまの段階は「審議中」です。') && (await page.evaluate(() => location.hash)) === '#updates', ans);
+    check(where, 'チャット：1件の動きを説明して開く', ans.includes('AIが整えた要約です。') && ans.includes('いまの段階は「審議中」です。') && (await page.evaluate(() => location.hash)).startsWith('#updates/'), ans + ' ／ ' + (await page.evaluate(() => location.hash)));
     check(where, 'コンソールにエラーや警告がない', errors.length === 0, errors.slice(0, 5));
     await context.close();
   }

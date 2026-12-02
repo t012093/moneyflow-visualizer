@@ -17,7 +17,6 @@ import { VIEW_NAMES, type ViewId } from './content.ts';
 import { DataLoadError, loadData } from './data/load.ts';
 import { buildModel } from './data/model.ts';
 import { prefersReducedMotion } from './lib/hooks.ts';
-import { storage } from './lib/storage.ts';
 import { AppContext, useApp, useUi, type AppServices } from './state/context.ts';
 import { AppStore, viewFromHash, type Reveal } from './state/store.ts';
 import { AboutView } from './views/AboutView.tsx';
@@ -121,7 +120,7 @@ function Shell() {
 
   return (
     <>
-      <Header view={st.view} login={st.login} dock={st.dock} changes={changes} onToggleDock={() => store.setDock(!st.dock, true)} />
+      <Header view={st.view} dock={st.dock} changes={changes} onToggleDock={() => store.setDock(!st.dock, true)} />
       <div className={st.dock ? 'shell dock-open' : 'shell'} id="shell">
         <main className="main" id="main">
           <SampleNote />
@@ -130,7 +129,7 @@ function Shell() {
         <Dock />
       </div>
       <Scrim />
-      <TabBar view={st.view} login={st.login} dock={st.dock} onOpenDock={() => store.setDock(true, true)} />
+      <TabBar view={st.view} dock={st.dock} onOpenDock={() => store.setDock(true, true)} />
     </>
   );
 }
@@ -143,10 +142,9 @@ const subscribeHash = (onChange: () => void): (() => void) => {
 /** 読み込み中と、読み込めなかったとき。上のナビは先に出しておく */
 function BootScreen({ boot, onRetry }: { boot: Exclude<Boot, { status: 'ready' }>; onRetry: () => void }) {
   const view = useSyncExternalStore(subscribeHash, () => viewFromHash(window.location.hash));
-  const login = storage.get('login') === true;
   return (
     <>
-      <Header view={view} login={login} dock={false} />
+      <Header view={view} dock={false} />
       <div className="shell" id="shell">
         <main className="main" id="main">
           {boot.status === 'loading' ? (
@@ -173,7 +171,7 @@ function BootScreen({ boot, onRetry }: { boot: Exclude<Boot, { status: 'ready' }
           )}
         </main>
       </div>
-      <TabBar view={view} login={login} dock={false} />
+      <TabBar view={view} dock={false} />
     </>
   );
 }

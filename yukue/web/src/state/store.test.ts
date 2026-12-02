@@ -100,7 +100,8 @@ describe('お金の流れ', () => {
     store.setMode('table');
     store.selectFlow('defense', { drill: true });
     expect(store.getState()).toMatchObject({ view: 'flow', sel: 'defense', path: ['defense'], mode: 'flow' });
-    expect(env.hash).toBe('flow');
+    // アドレスは、指した項目つきになる（#flow/defense）
+    expect(env.hash).toBe('flow/defense');
     store.selectFlow('bond');
     expect(store.getState()).toMatchObject({ sel: 'bond', path: [] });
     store.selectFlow('s-care');
