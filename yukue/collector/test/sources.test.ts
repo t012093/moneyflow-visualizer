@@ -155,6 +155,15 @@ test('Jグランツ：APIの行を補助金にし、全国向けは動きにも�
   assert.equal(grantFromApi({ id: '../x', title: 'だめなID' }), null);
 });
 
+test('Jグランツ：締切がほかの年なら、年も書く（何年も先の締切を、近い日付に見せない）', () => {
+  const g = { id: 'a0W000', title: '事業再構築補助金（交付申請等）', area: '全国', maxAmount: null, start: '2023-09-22', end: '2031-01-21', employees: null, url: 'https://www.jgrants-portal.go.jp/subsidy/a0W000' };
+  assert.match(grantToItem(g, NOW).summary, /締切は2031年1月21日。/);
+  assert.match(grantToItem({ ...g, end: '2027-01-21' }, NOW).summary, /締切は2027年1月21日。/);
+  assert.match(grantToItem({ ...g, end: '2026-12-15' }, NOW).summary, /締切は12月15日。/);
+  // 年の境目は日本時間で見る（UTC では 12月31日、日本では 1月1日）
+  assert.match(grantToItem({ ...g, end: '2027-01-21' }, new Date('2026-12-31T16:00:00Z')).summary, /締切は1月21日。/);
+});
+
 test('Jグランツ：対象地域は、全国ならひとことに、多いときは数にまとめる', () => {
   assert.equal(areaLabel('全国'), '全国');
   assert.equal(areaLabel('全国 / 北海道 / 青森県 / 岩手県 / 沖縄県'), '全国');

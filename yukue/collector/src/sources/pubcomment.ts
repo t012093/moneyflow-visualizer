@@ -1,7 +1,7 @@
 import type { UpdateItem } from '../../../shared/types.ts';
 import { importanceOf, stageOf, themeOf } from '../classify.ts';
 import { parseFeed, type FeedEntry } from '../feeds.ts';
-import { jstDate, parseJaDate, shortJaDate } from '../text.ts';
+import { deadlineJa, jstDate, parseJaDate } from '../text.ts';
 import type { Source } from './types.ts';
 
 const URL = 'https://public-comment.e-gov.go.jp/rss/pcm_list.xml';
@@ -32,7 +32,7 @@ export function pubcommentItems(entries: FeedEntry[], now: Date): UpdateItem[] {
       type: 'system',
       theme: themeOf(`${e.title} ${category}`, ministry),
       title: e.title,
-      summary: `意見を募集しています。${deadline ? `締切は${shortJaDate(deadline)}。` : ''}${category ? `分野：${category}。` : ''}`,
+      summary: `意見を募集しています。${deadline ? `締切は${deadlineJa(deadline, now)}。` : ''}${category ? `分野：${category}。` : ''}`,
       ministry,
       stage,
       ...(deadline ? { deadline } : {}),

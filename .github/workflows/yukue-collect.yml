@@ -97,7 +97,16 @@ jobs:
           # 集めているあいだに別のコミットが入っていたら、その上に載せ直してからもう一度送る
           for attempt in 1 2 3; do
             if git push; then exit 0; fi
-            git pull --rebase
+            if ! git pull --rebase; then
+              if [ -d "$(git rev-parse --git-path rebase-merge)" ] || [ -d "$(git rev-parse --git-path rebase-apply)" ]; then
+                # 同じファイルの同じところを、別のコミット（データの取り込みなど）も書きかえていた。載せ直しをやめて知らせる
+                git rebase --abort || true
+                echo "::error::集めたデータを、ブランチの新しいコミットの上に載せ直せませんでした（同じファイルが別のコミットでも書きかえられています）。次の定時の実行で集め直されます。急ぐときは、このワークフローをもう一度実行してください。"
+              else
+                echo "::error::ブランチの新しいコミットを受け取れませんでした。次の定時の実行で集め直されます。"
+              fi
+              exit 1
+            fi
           done
           echo "::error::集めたデータを送れませんでした。ブランチの保護の設定で、このワークフローからの書き込みが止められていないか確かめてください。"
           exit 1

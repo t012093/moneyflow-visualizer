@@ -1,6 +1,6 @@
 import type { JGrant, UpdateItem } from '../../../shared/types.ts';
 import { importanceOf, stageOf, themeOf } from '../classify.ts';
-import { cleanTitle, jstDate, parseDate, shortJaDate } from '../text.ts';
+import { cleanTitle, deadlineJa, jstDate, parseDate } from '../text.ts';
 import type { Source } from './types.ts';
 
 const API = 'https://api.jgrants-portal.go.jp/exp/v1/public/subsidies';
@@ -72,7 +72,7 @@ export function grantToItem(g: JGrant, now: Date): UpdateItem {
     theme: themeOf(subject, '', true),
     title: `${g.title}、受付中`,
     originalTitle: g.title,
-    summary: `Jグランツで申請を受け付けています。${g.end ? `締切は${shortJaDate(g.end)}。` : ''}対象地域：${g.area}。`,
+    summary: `Jグランツで申請を受け付けています。${g.end ? `締切は${deadlineJa(g.end, now)}。` : ''}対象地域：${g.area}。`,
     ministry: 'Jグランツ掲載',
     ...(amount ? { amount } : {}),
     stage,

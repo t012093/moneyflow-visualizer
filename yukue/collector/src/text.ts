@@ -77,6 +77,15 @@ export function shortJaDate(iso: string): string {
   return `${m}月${d}日`;
 }
 
+/**
+ * 締切の書き方。今年（日本時間）のうちなら「12月15日」、ほかの年なら「2027年1月21日」。
+ * 何年も先まで開いている窓口の締切を、近い日付に読みちがえないようにする。
+ */
+export function deadlineJa(iso: string, now: Date): string {
+  const year = iso.slice(0, 4);
+  return year === jstDate(now).slice(0, 4) ? shortJaDate(iso) : `${Number(year)}年${shortJaDate(iso)}`;
+}
+
 /** 文中の最初の金額（「6,519億円」「1兆1,481億円」「200万円」）を取り出す。 */
 export function extractAmount(text: string): string | undefined {
   const m = toHalfWidth(text).match(/約?\d[\d,.]*\s*(?:兆|億|万)(?:\d[\d,]*億)?(?:\d[\d,]*万)?円/);
