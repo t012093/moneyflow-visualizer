@@ -52,12 +52,31 @@ export interface MergeResult {
   /** 今回はじめて加わったもの、または段階が進んで出し直したもの */
   touched: UpdateItem[];
   addedIds: string[];
+  /**
+   * 人が書いた動きと同じ一次情報を指すため一覧には出さない、国会の議案の項目と、その人が書いた動きのID。
+   * 案件（matters.json）は、こちらの実際の経過から組み立てる
+   */
+  shadowed: { bill: UpdateItem; curatedId: string }[];
+}
+
+/**
+ * 前回の項目に付けた資料とポイントを、新しく集めた項目に引き継ぐ。
+ * 集め直した項目にはこれらが入っていないので、引き継がないと毎回取り直しになる（段階や題が変わっても引き継ぐ）。
+ */
+export function carryDerived(old: UpdateItem, next: UpdateItem): UpdateItem {
+  const out = { ...next };
+  if (out.docs === undefined && old.docs !== undefined) out.docs = old.docs;
+  if (out.docsChecked === undefined && old.docsChecked !== undefined) out.docsChecked = old.docsChecked;
+  if (out.points === undefined && old.points !== undefined) out.points = old.points;
+  if (out.pointsChecked === undefined && old.pointsChecked !== undefined) out.pointsChecked = old.pointsChecked;
+  return out;
 }
 
 /**
  * 前回までの一覧に、今回集めたものを重ねる。
- * - 人が整えた項目（curated）は常に残し、同じ一次情報を指す収集分は捨てる
- * - 同じIDは上書きするが、最初に見つけた日時は保つ
+ * - 人が整えた項目（curated）は常に残し、同じ一次情報を指す収集分は一覧に出さない
+ *   ただし国会の議案なら、人が書いた文はそのままに、段階だけを実際の経過に合わせる（shadowed として返す）
+ * - 同じIDは上書きするが、最初に見つけた日時と、付けた資料・ポイントは保つ
  * - 同じリンクを指す項目は、重要度の高いほうだけ残す
  */
 export function mergeUpdates(prev: UpdateItem[], curated: UpdateItem[], incoming: UpdateItem[], now: Date): MergeResult {
@@ -72,12 +91,12 @@ export function mergeUpdates(prev: UpdateItem[], curated: UpdateItem[], incoming
       addedIds.push(it.id);
       touched.push(it);
     } else if (changed(old, it)) {
-      const next = { ...it, firstSeen: old.firstSeen };
+      const next = carryDerived(old, { ...it, firstSeen: old.firstSeen });
       byId.set(it.id, next);
       touched.push(next);
     } else if (old.enriched !== 'ai') {
       // 日付のないフィードの項目が、取りに行くたびに「きょう」へ動かないよう、日付は前のものを保つ
-      byId.set(it.id, { ...it, firstSeen: old.firstSeen, date: old.date });
+      byId.set(it.id, carryDerived(old, { ...it, firstSeen: old.firstSeen, date: old.date }));
     }
   }
   // 同じ法律が「閣議での公布決定」と「国会の議案」の両方から来るので、経過の詳しい議案のほうにまとめる
@@ -94,7 +113,10 @@ export function mergeUpdates(prev: UpdateItem[], curated: UpdateItem[], incoming
     }
     byId.delete(it.id);
   }
-  const curatedUrls = new Set(curated.flatMap(c => c.links.map(l => l.url)));
+  // 人が整えた項目が指しているリンク → その項目（同じリンクを指す収集分は、一覧に出さない）
+  const curatedByUrl = new Map<string, UpdateItem>();
+  for (const c of curated) for (const l of c.links) if (!curatedByUrl.has(l.url)) curatedByUrl.set(l.url, c);
+  const shadowed: MergeResult['shadowed'] = [];
   const today = jstDate(now);
   // 重要なものほど長く残す（月ごとの保管用ファイルには、どれも残る）
   const keepFrom = (it: UpdateItem) => addDays(today, -(it.noise ? KEEP_DAYS_NOISE : it.importance >= 50 ? KEEP_DAYS : it.importance >= 40 ? KEEP_DAYS_MID : KEEP_DAYS_LOW));
@@ -103,16 +125,30 @@ export function mergeUpdates(prev: UpdateItem[], curated: UpdateItem[], incoming
   const rest: UpdateItem[] = [];
   for (const it of [...byId.values()].sort((a, b) => b.importance - a.importance || byNewest(a, b))) {
     const url = it.links[0]?.url ?? it.id;
+    const hand = curatedByUrl.get(url);
+    if (hand) {
+      if (it.sourceId === 'shugiin') shadowed.push({ bill: it, curatedId: hand.id });
+      continue;
+    }
     const owner = seenUrl.get(url);
-    if (it.date < keepFrom(it) || curatedUrls.has(url) || (owner !== undefined && owner !== it.sourceId)) continue;
+    if (it.date < keepFrom(it) || (owner !== undefined && owner !== it.sourceId)) continue;
     seenUrl.set(url, it.sourceId);
     rest.push(it);
   }
   // 件数の上限を超えるときは、定型の発表の古いものから先に外す
   rest.sort((a, b) => Number(!!a.noise) - Number(!!b.noise) || byNewest(a, b));
-  const items = [...curated, ...rest.slice(0, LATEST_LIMIT)].sort(byNewest);
+  // 人が書いた動きが法案そのもの（最初のリンクが同じ経過のページ）なら、段階は実際の経過に合わせる
+  const live = new Map<string, UpdateItem>();
+  for (const s of shadowed) {
+    const hand = curated.find(c => c.id === s.curatedId);
+    if (!s.bill.stage || hand?.links[0]?.url !== s.bill.links[0]?.url) continue;
+    const before = live.get(s.curatedId);
+    if (!before || s.bill.date > before.date) live.set(s.curatedId, s.bill);
+  }
+  const hands = curated.map(c => (live.has(c.id) ? { ...c, stage: live.get(c.id)!.stage } : c));
+  const items = [...hands, ...rest.slice(0, LATEST_LIMIT)].sort(byNewest);
   const kept = new Set(items.map(i => i.id));
-  return { items, touched: touched.filter(t => kept.has(t.id)), addedIds: addedIds.filter(id => kept.has(id)) };
+  return { items, touched: touched.filter(t => kept.has(t.id)), addedIds: addedIds.filter(id => kept.has(id)), shadowed };
 }
 
 /** 月ごとの保管用ファイルに、今回触った項目を重ねる。latest.json から落ちた古い項目も、ここには残る。 */

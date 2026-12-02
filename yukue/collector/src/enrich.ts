@@ -128,8 +128,11 @@ export interface EnrichOptions {
   log: (msg: string) => void;
 }
 
-/** 重要度の高い順に、まだ規則のままの項目をAIで整える。失敗した項目はそのまま残す。 */
-export async function enrichItems(items: UpdateItem[], enricher: Enricher, http: PoliteClient, opts: EnrichOptions): Promise<{ items: UpdateItem[]; done: number }> {
+/**
+ * 重要度の高い順に、まだ規則のままの項目をAIで整える。失敗した項目はそのまま残す。
+ * http には、資料を集める段と共有するページの入れ物（derive/pages.ts の PageCache）も渡せる。同じページは1回の実行で1度だけ取る。
+ */
+export async function enrichItems(items: UpdateItem[], enricher: Enricher, http: Pick<PoliteClient, 'get'>, opts: EnrichOptions): Promise<{ items: UpdateItem[]; done: number }> {
   const targets = items
     .filter(i => i.enriched === 'rules' && !i.noise && i.importance >= opts.minImportance)
     .sort((a, b) => b.date.localeCompare(a.date) || b.importance - a.importance)

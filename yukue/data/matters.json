@@ -1,0 +1,1526 @@
+{
+  "generatedAt": "2026-12-02T17:16:09.191Z",
+  "items": [
+    {
+      "id": "m:r8-hosei2",
+      "title": "令和8年度 第2次補正予算",
+      "type": "budget",
+      "theme": "whole",
+      "steps": [
+        "編成を指示",
+        "政府案を決定",
+        "国会に提出",
+        "成立",
+        "執行",
+        "決算"
+      ],
+      "cur": 0,
+      "amount": "規模は未公表",
+      "summary": "首相が11月24日の経済財政諮問会議で、財務相に令和8年度の第2次補正予算の編成を指示しました。補正予算は「災害対応など、真に必要な場合に限定」する方針です。日程は、11月27日の財務相の会見の時点で、まだ決まっていません。規模も公表されていません。",
+      "qa": {
+        "what": "今年度（令和8年度）の予算に、追加の支出を上乗せします。6月に成立した補正予算（第1号）に続く2回目です。",
+        "who": "中身が決まるまで、対象は分かりません。",
+        "when": "政府案の閣議決定と国会への提出の日程は、まだ公表されていません。"
+      },
+      "events": [
+        {
+          "date": "2026-11-24",
+          "at": 0,
+          "text": "首相が経済財政諮問会議で、財務相に第2次補正予算の編成を指示",
+          "updateId": "curated:hosei2",
+          "links": [
+            {
+              "name": "首相官邸",
+              "url": "https://www.kantei.go.jp/jp/105/actions/202611/24keizai.html"
+            }
+          ]
+        }
+      ],
+      "open": [
+        {
+          "q": "規模（総額）",
+          "s": "規模",
+          "at": 1,
+          "basis": "silent",
+          "due": "政府案の閣議決定のとき",
+          "by": "curated"
+        },
+        {
+          "q": "政府案の閣議決定と、国会への提出の日程",
+          "s": "日程",
+          "at": 1,
+          "basis": "said",
+          "quote": "編成指示が出てまだ３日しかたっていないので、スケジュールはまだいろいろと鋭意やっておりまして",
+          "by": "curated"
+        },
+        {
+          "q": "ガソリンなど燃料油の価格を抑える措置の財源（中東情勢等対応予備費）を、来年以降の分まで積み増すか",
+          "s": "燃料油",
+          "at": 1,
+          "basis": "said",
+          "quote": "12月までは規模を確保しているんですが、まだその先もありますし、状況も見通せませんから、当然そういう議論をしております",
+          "by": "curated"
+        },
+        {
+          "q": "何に使うか（盛り込む施策）",
+          "s": "中身",
+          "at": 1,
+          "basis": "silent",
+          "due": "政府案の閣議決定のとき",
+          "by": "curated"
+        }
+      ],
+      "next": {
+        "at": 1,
+        "when": "日程は未公表",
+        "s": "政府案",
+        "what": "第2次補正予算の政府案の閣議決定"
+      },
+      "links": [
+        {
+          "name": "首相官邸 経済財政諮問会議（11月24日）",
+          "url": "https://www.kantei.go.jp/jp/105/actions/202611/24keizai.html"
+        },
+        {
+          "name": "財務大臣 記者会見（11月27日）",
+          "url": "https://www.mof.go.jp/public_relations/conference/my20261127.html"
+        },
+        {
+          "name": "財務省 令和8年度予算",
+          "url": "https://www.mof.go.jp/policy/budget/budger_workflow/budget/fy2026/index.html"
+        }
+      ],
+      "updateIds": [
+        "curated:hosei2"
+      ],
+      "origin": "curated",
+      "top": true,
+      "updatedAt": "2026-11-24"
+    },
+    {
+      "id": "m:r9-budget",
+      "title": "令和9年度予算",
+      "type": "budget",
+      "theme": "whole",
+      "steps": [
+        "概算要求",
+        "政府案",
+        "国会審議",
+        "成立",
+        "執行",
+        "決算"
+      ],
+      "cur": 1,
+      "amount": "概算要求 143.1兆円",
+      "summary": "来年度（令和9年度）の国の予算です。各府省の概算要求の額が9月4日に公表され、11月24日の経済財政諮問会議に「予算編成の基本方針」の原案が示されました。基本方針は、与党との調整を経て、次回の諮問会議に成案が出されます。",
+      "qa": {
+        "what": "来年度の国の事業に使うお金の総額と内訳が決まります。",
+        "who": "来年度の国の事業すべて。",
+        "when": "政府案を閣議決定する日は未公表です（例年は12月下旬。令和8年度予算は令和7年12月26日でした）。"
+      },
+      "events": [
+        {
+          "date": "2026-07-30",
+          "at": 0,
+          "text": "概算要求の基本的な方針を閣議了解",
+          "links": [
+            {
+              "name": "財務省 令和9年度予算",
+              "url": "https://www.mof.go.jp/policy/budget/budger_workflow/budget/fy2027/index.html"
+            }
+          ]
+        },
+        {
+          "date": "2026-09-04",
+          "at": 0,
+          "text": "各府省の概算要求の額を、財務省が公表",
+          "links": [
+            {
+              "name": "財務省 概算要求",
+              "url": "https://www.mof.go.jp/policy/budget/budger_workflow/budget/fy2027/sy20260904.pdf"
+            }
+          ]
+        },
+        {
+          "date": "2026-11-20",
+          "at": 1,
+          "text": "令和9年度予算の編成等に関する建議",
+          "updateId": "mof:2602b950bf59",
+          "links": [
+            {
+              "name": "財務省",
+              "url": "https://www.mof.go.jp/about_mof/councils/fiscal_system_council/sub-of_fiscal_system/report/zaiseia20261120/index.html"
+            }
+          ]
+        },
+        {
+          "date": "2026-11-24",
+          "at": 1,
+          "text": "経済財政諮問会議に「予算編成の基本方針」の原案を提示",
+          "updateId": "curated:fy27",
+          "links": [
+            {
+              "name": "経済財政諮問会議",
+              "url": "https://www5.cao.go.jp/keizai-shimon/kaigi/minutes/2026/1124agenda.html"
+            }
+          ]
+        }
+      ],
+      "open": [
+        {
+          "q": "予算の総額（どこまでの規模にするか）",
+          "s": "総額",
+          "at": 1,
+          "basis": "said",
+          "quote": "可能となる財政規模を精査し、適切にコントロールする",
+          "due": "政府案の閣議決定のとき",
+          "by": "curated"
+        },
+        {
+          "q": "「予算編成の基本方針」の成案（与党との調整の結果）",
+          "s": "基本方針",
+          "at": 1,
+          "basis": "said",
+          "quote": "この原案をベースに与党との調整を行った上で、次回の会議にその成案を提出してください",
+          "due": "次回の経済財政諮問会議（日程は未公表）",
+          "by": "curated"
+        },
+        {
+          "q": "介護報酬・障害福祉報酬の改定",
+          "s": "報酬改定",
+          "at": 1,
+          "basis": "said",
+          "quote": "令和９年度介護報酬・障害福祉報酬改定の検討を進めてください",
+          "by": "curated"
+        },
+        {
+          "q": "就業者負担軽減支援金の対象となる年収の上限",
+          "s": "支援金",
+          "at": 1,
+          "basis": "said",
+          "quote": "予算編成過程で確定させていただきたい",
+          "due": "予算編成の過程（12月1日の財務相の会見）",
+          "by": "curated"
+        }
+      ],
+      "next": {
+        "at": 1,
+        "when": "例年は12月下旬（令和8年度予算は令和7年12月26日）",
+        "s": "政府案",
+        "what": "政府案の閣議決定"
+      },
+      "links": [
+        {
+          "name": "首相官邸 経済財政諮問会議（11月24日）",
+          "url": "https://www.kantei.go.jp/jp/105/actions/202611/24keizai.html"
+        },
+        {
+          "name": "経済財政諮問会議 第17回 会議資料",
+          "url": "https://www5.cao.go.jp/keizai-shimon/kaigi/minutes/2026/1124agenda.html"
+        },
+        {
+          "name": "財務省 令和9年度予算",
+          "url": "https://www.mof.go.jp/policy/budget/budger_workflow/budget/fy2027/index.html"
+        },
+        {
+          "name": "財務省 概算要求",
+          "url": "https://www.mof.go.jp/policy/budget/budger_workflow/budget/fy2027/sy20260904.pdf"
+        },
+        {
+          "name": "財務大臣 記者会見（12月1日）",
+          "url": "https://www.mof.go.jp/public_relations/conference/my20261201.html"
+        },
+        {
+          "name": "財務省 令和8年度予算（前年の日程）",
+          "url": "https://www.mof.go.jp/policy/budget/budger_workflow/budget/fy2026/index.html"
+        }
+      ],
+      "updateIds": [
+        "curated:fy27",
+        "mof:2602b950bf59"
+      ],
+      "origin": "curated",
+      "top": true,
+      "updatedAt": "2026-11-24"
+    },
+    {
+      "id": "gian:kaku-222-14",
+      "title": "公害健康被害の補償等に関する法律の一部を改正する法律",
+      "type": "law",
+      "theme": "other",
+      "steps": [
+        "検討",
+        "閣議決定",
+        "国会審議",
+        "成立",
+        "公布",
+        "施行"
+      ],
+      "cur": 4,
+      "summary": "内閣提出の法案。10月13日に提出、11月6日に衆議院で可決、11月13日に参議院で可決、11月20日に公布（法律第87号）。",
+      "events": [
+        {
+          "date": "2026-10-13",
+          "at": 2,
+          "text": "提出"
+        },
+        {
+          "date": "2026-11-06",
+          "at": 2,
+          "text": "衆議院で可決"
+        },
+        {
+          "date": "2026-11-13",
+          "at": 3,
+          "text": "参議院で可決し、成立"
+        },
+        {
+          "date": "2026-11-20",
+          "at": 4,
+          "text": "公布（法律第87号）"
+        }
+      ],
+      "links": [
+        {
+          "name": "衆議院 議案経過",
+          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE3532.htm"
+        },
+        {
+          "name": "法案の本文",
+          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/honbun/g22209014.htm"
+        },
+        {
+          "name": "首相官邸 閣議案件",
+          "url": "https://www.kantei.go.jp/jp/kakugi/2026/kakugi-2026111701.html#:~:text=%E5%85%AC%E5%AE%B3%E5%81%A5%E5%BA%B7%E8%A2%AB%E5%AE%B3%E3%81%AE%E8%A3%9C%E5%84%9F%E7%AD%89%E3%81%AB%E9%96%A2%E3%81%99%E3%82%8B%E6%B3%95%E5%BE%8B%E3%81%AE%E4%B8%80%E9%83%A8%E3%82%92%E6%94%B9%E6%AD%A3%E3%81%99%E3%82%8B%E6%B3%95%E5%BE%8B"
+        }
+      ],
+      "updateIds": [
+        "gian:kaku-222-14"
+      ],
+      "origin": "bill",
+      "updatedAt": "2026-11-20"
+    },
+    {
+      "id": "gian:kaku-222-5",
+      "title": "地方公務員災害補償法及び地方公務員等共済組合法の一部を改正する法律",
+      "type": "law",
+      "theme": "other",
+      "steps": [
+        "検討",
+        "閣議決定",
+        "国会審議",
+        "成立",
+        "公布",
+        "施行"
+      ],
+      "cur": 4,
+      "summary": "内閣提出の法案。10月9日に提出、10月30日に衆議院で可決、11月13日に参議院で可決、11月20日に公布（法律第86号）。",
+      "events": [
+        {
+          "date": "2026-10-09",
+          "at": 2,
+          "text": "提出"
+        },
+        {
+          "date": "2026-10-30",
+          "at": 2,
+          "text": "衆議院で可決"
+        },
+        {
+          "date": "2026-11-13",
+          "at": 3,
+          "text": "参議院で可決し、成立"
+        },
+        {
+          "date": "2026-11-20",
+          "at": 4,
+          "text": "公布（法律第86号）"
+        }
+      ],
+      "links": [
+        {
+          "name": "衆議院 議案経過",
+          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE347E.htm"
+        },
+        {
+          "name": "法案の本文",
+          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/honbun/g22209005.htm"
+        },
+        {
+          "name": "首相官邸 閣議案件",
+          "url": "https://www.kantei.go.jp/jp/kakugi/2026/kakugi-2026111701.html#:~:text=%E5%9C%B0%E6%96%B9%E5%85%AC%E5%8B%99%E5%93%A1%E7%81%BD%E5%AE%B3%E8%A3%9C%E5%84%9F%E6%B3%95%E5%8F%8A%E3%81%B3%E5%9C%B0%E6%96%B9%E5%85%AC%E5%8B%99%E5%93%A1%E7%AD%89%E5%85%B1%E6%B8%88%E7%B5%84%E5%90%88%E6%B3%95%E3%81%AE%E4%B8%80%E9%83%A8%E3%82%92%E6%94%B9%E6%AD%A3%E3%81%99%E3%82%8B%E6%B3%95%E5%BE%8B"
+        }
+      ],
+      "updateIds": [
+        "gian:kaku-222-5"
+      ],
+      "origin": "bill",
+      "updatedAt": "2026-11-20"
+    },
+    {
+      "id": "gian:kaku-222-2",
+      "title": "一般職の職員の給与に関する法律等の一部を改正する法律",
+      "type": "law",
+      "theme": "other",
+      "steps": [
+        "検討",
+        "閣議決定",
+        "国会審議",
+        "成立",
+        "公布",
+        "施行"
+      ],
+      "cur": 4,
+      "summary": "内閣提出の法案。10月9日に提出、10月30日に衆議院で可決、11月11日に参議院で可決、11月18日に公布（法律第79号）。",
+      "events": [
+        {
+          "date": "2026-10-09",
+          "at": 2,
+          "text": "提出"
+        },
+        {
+          "date": "2026-10-30",
+          "at": 2,
+          "text": "衆議院で可決"
+        },
+        {
+          "date": "2026-11-11",
+          "at": 3,
+          "text": "参議院で可決し、成立"
+        },
+        {
+          "date": "2026-11-18",
+          "at": 4,
+          "text": "公布（法律第79号）"
+        }
+      ],
+      "links": [
+        {
+          "name": "衆議院 議案経過",
+          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE3442.htm"
+        },
+        {
+          "name": "法案の本文",
+          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/honbun/g22209002.htm"
+        },
+        {
+          "name": "首相官邸 閣議案件",
+          "url": "https://www.kantei.go.jp/jp/kakugi/2026/kakugi-2026111301.html#:~:text=%E4%B8%80%E8%88%AC%E8%81%B7%E3%81%AE%E8%81%B7%E5%93%A1%E3%81%AE%E7%B5%A6%E4%B8%8E%E3%81%AB%E9%96%A2%E3%81%99%E3%82%8B%E6%B3%95%E5%BE%8B%E7%AD%89%E3%81%AE%E4%B8%80%E9%83%A8%E3%82%92%E6%94%B9%E6%AD%A3%E3%81%99%E3%82%8B%E6%B3%95%E5%BE%8B"
+        }
+      ],
+      "updateIds": [
+        "gian:kaku-222-2"
+      ],
+      "origin": "bill",
+      "updatedAt": "2026-11-18"
+    },
+    {
+      "id": "gian:kaku-222-3",
+      "title": "特別職の職員の給与に関する法律及び二千二十七年国際園芸博覧会政府委員の設置に関する臨時措置法の一部を改正する法律",
+      "type": "law",
+      "theme": "other",
+      "steps": [
+        "検討",
+        "閣議決定",
+        "国会審議",
+        "成立",
+        "公布",
+        "施行"
+      ],
+      "cur": 4,
+      "summary": "内閣提出の法案。10月9日に提出、10月30日に衆議院で可決、11月11日に参議院で可決、11月18日に公布（法律第80号）。",
+      "events": [
+        {
+          "date": "2026-10-09",
+          "at": 2,
+          "text": "提出"
+        },
+        {
+          "date": "2026-10-30",
+          "at": 2,
+          "text": "衆議院で可決"
+        },
+        {
+          "date": "2026-11-11",
+          "at": 3,
+          "text": "参議院で可決し、成立"
+        },
+        {
+          "date": "2026-11-18",
+          "at": 4,
+          "text": "公布（法律第80号）"
+        }
+      ],
+      "links": [
+        {
+          "name": "衆議院 議案経過",
+          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE3456.htm"
+        },
+        {
+          "name": "法案の本文",
+          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/honbun/g22209003.htm"
+        }
+      ],
+      "updateIds": [
+        "gian:kaku-222-3"
+      ],
+      "origin": "bill",
+      "updatedAt": "2026-11-18"
+    },
+    {
+      "id": "gian:kaku-222-4",
+      "title": "国家公務員災害補償法及び国家公務員共済組合法の一部を改正する法律",
+      "type": "law",
+      "theme": "other",
+      "steps": [
+        "検討",
+        "閣議決定",
+        "国会審議",
+        "成立",
+        "公布",
+        "施行"
+      ],
+      "cur": 4,
+      "summary": "内閣提出の法案。10月9日に提出、10月30日に衆議院で可決、11月11日に参議院で可決、11月18日に公布（法律第82号）。",
+      "events": [
+        {
+          "date": "2026-10-09",
+          "at": 2,
+          "text": "提出"
+        },
+        {
+          "date": "2026-10-30",
+          "at": 2,
+          "text": "衆議院で可決"
+        },
+        {
+          "date": "2026-11-11",
+          "at": 3,
+          "text": "参議院で可決し、成立"
+        },
+        {
+          "date": "2026-11-18",
+          "at": 4,
+          "text": "公布（法律第82号）"
+        }
+      ],
+      "links": [
+        {
+          "name": "衆議院 議案経過",
+          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE346A.htm"
+        },
+        {
+          "name": "法案の本文",
+          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/honbun/g22209004.htm"
+        },
+        {
+          "name": "首相官邸 閣議案件",
+          "url": "https://www.kantei.go.jp/jp/kakugi/2026/kakugi-2026111301.html#:~:text=%E5%9B%BD%E5%AE%B6%E5%85%AC%E5%8B%99%E5%93%A1%E7%81%BD%E5%AE%B3%E8%A3%9C%E5%84%9F%E6%B3%95%E5%8F%8A%E3%81%B3%E5%9B%BD%E5%AE%B6%E5%85%AC%E5%8B%99%E5%93%A1%E5%85%B1%E6%B8%88%E7%B5%84%E5%90%88%E6%B3%95%E3%81%AE%E4%B8%80%E9%83%A8%E3%82%92%E6%94%B9%E6%AD%A3%E3%81%99%E3%82%8B%E6%B3%95%E5%BE%8B"
+        }
+      ],
+      "updateIds": [
+        "gian:kaku-222-4"
+      ],
+      "origin": "bill",
+      "updatedAt": "2026-11-18"
+    },
+    {
+      "id": "gian:kaku-222-6",
+      "title": "裁判官の報酬等に関する法律の一部を改正する法律",
+      "type": "law",
+      "theme": "other",
+      "steps": [
+        "検討",
+        "閣議決定",
+        "国会審議",
+        "成立",
+        "公布",
+        "施行"
+      ],
+      "cur": 4,
+      "summary": "内閣提出の法案。10月9日に提出、10月30日に衆議院で可決、11月11日に参議院で可決、11月18日に公布（法律第84号）。",
+      "events": [
+        {
+          "date": "2026-10-09",
+          "at": 2,
+          "text": "提出"
+        },
+        {
+          "date": "2026-10-30",
+          "at": 2,
+          "text": "衆議院で可決"
+        },
+        {
+          "date": "2026-11-11",
+          "at": 3,
+          "text": "参議院で可決し、成立"
+        },
+        {
+          "date": "2026-11-18",
+          "at": 4,
+          "text": "公布（法律第84号）"
+        }
+      ],
+      "links": [
+        {
+          "name": "衆議院 議案経過",
+          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE3492.htm"
+        },
+        {
+          "name": "法案の本文",
+          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/honbun/g22209006.htm"
+        },
+        {
+          "name": "首相官邸 閣議案件",
+          "url": "https://www.kantei.go.jp/jp/kakugi/2026/kakugi-2026111301.html#:~:text=%E8%A3%81%E5%88%A4%E5%AE%98%E3%81%AE%E5%A0%B1%E9%85%AC%E7%AD%89%E3%81%AB%E9%96%A2%E3%81%99%E3%82%8B%E6%B3%95%E5%BE%8B%E3%81%AE%E4%B8%80%E9%83%A8%E3%82%92%E6%94%B9%E6%AD%A3%E3%81%99%E3%82%8B%E6%B3%95%E5%BE%8B"
+        }
+      ],
+      "updateIds": [
+        "gian:kaku-222-6"
+      ],
+      "origin": "bill",
+      "updatedAt": "2026-11-18"
+    },
+    {
+      "id": "gian:kaku-222-7",
+      "title": "検察官の俸給等に関する法律の一部を改正する法律",
+      "type": "law",
+      "theme": "other",
+      "steps": [
+        "検討",
+        "閣議決定",
+        "国会審議",
+        "成立",
+        "公布",
+        "施行"
+      ],
+      "cur": 4,
+      "summary": "内閣提出の法案。10月9日に提出、10月30日に衆議院で可決、11月11日に参議院で可決、11月18日に公布（法律第85号）。",
+      "events": [
+        {
+          "date": "2026-10-09",
+          "at": 2,
+          "text": "提出"
+        },
+        {
+          "date": "2026-10-30",
+          "at": 2,
+          "text": "衆議院で可決"
+        },
+        {
+          "date": "2026-11-11",
+          "at": 3,
+          "text": "参議院で可決し、成立"
+        },
+        {
+          "date": "2026-11-18",
+          "at": 4,
+          "text": "公布（法律第85号）"
+        }
+      ],
+      "links": [
+        {
+          "name": "衆議院 議案経過",
+          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE34A6.htm"
+        },
+        {
+          "name": "法案の本文",
+          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/honbun/g22209007.htm"
+        },
+        {
+          "name": "首相官邸 閣議案件",
+          "url": "https://www.kantei.go.jp/jp/kakugi/2026/kakugi-2026111301.html#:~:text=%E6%A4%9C%E5%AF%9F%E5%AE%98%E3%81%AE%E4%BF%B8%E7%B5%A6%E7%AD%89%E3%81%AB%E9%96%A2%E3%81%99%E3%82%8B%E6%B3%95%E5%BE%8B%E3%81%AE%E4%B8%80%E9%83%A8%E3%82%92%E6%94%B9%E6%AD%A3%E3%81%99%E3%82%8B%E6%B3%95%E5%BE%8B"
+        }
+      ],
+      "updateIds": [
+        "gian:kaku-222-7"
+      ],
+      "origin": "bill",
+      "updatedAt": "2026-11-18"
+    },
+    {
+      "id": "gian:san-222-5",
+      "title": "特別児童扶養手当等の支給に関する法律の一部を改正する法律案",
+      "type": "law",
+      "theme": "social",
+      "steps": [
+        "検討",
+        "閣議決定",
+        "国会審議",
+        "成立",
+        "公布",
+        "施行"
+      ],
+      "cur": 2,
+      "summary": "参議院議員提出の法案。11月18日に提出。いまは参議院で審議中。",
+      "events": [
+        {
+          "date": "2026-11-18",
+          "at": 2,
+          "text": "提出"
+        }
+      ],
+      "links": [
+        {
+          "name": "衆議院 議案経過",
+          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE37BA.htm"
+        }
+      ],
+      "updateIds": [
+        "gian:san-222-5"
+      ],
+      "origin": "bill",
+      "updatedAt": "2026-11-18"
+    },
+    {
+      "id": "gian:shu-222-2",
+      "title": "国会議員の秘書の給与等に関する法律の一部を改正する法律",
+      "type": "law",
+      "theme": "other",
+      "steps": [
+        "検討",
+        "閣議決定",
+        "国会審議",
+        "成立",
+        "公布",
+        "施行"
+      ],
+      "cur": 4,
+      "summary": "衆議院議員提出の法案。10月30日に提出、10月30日に衆議院で可決、11月11日に参議院で可決、11月18日に公布（法律第81号）。",
+      "events": [
+        {
+          "date": "2026-10-30",
+          "at": 2,
+          "text": "提出"
+        },
+        {
+          "date": "2026-10-30",
+          "at": 2,
+          "text": "衆議院で可決"
+        },
+        {
+          "date": "2026-11-11",
+          "at": 3,
+          "text": "参議院で可決し、成立"
+        },
+        {
+          "date": "2026-11-18",
+          "at": 4,
+          "text": "公布（法律第81号）"
+        }
+      ],
+      "links": [
+        {
+          "name": "衆議院 議案経過",
+          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE374A.htm"
+        },
+        {
+          "name": "法案の本文",
+          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/honbun/g22205002.htm"
+        },
+        {
+          "name": "首相官邸 閣議案件",
+          "url": "https://www.kantei.go.jp/jp/kakugi/2026/kakugi-2026111301.html#:~:text=%E5%9B%BD%E4%BC%9A%E8%AD%B0%E5%93%A1%E3%81%AE%E7%A7%98%E6%9B%B8%E3%81%AE%E7%B5%A6%E4%B8%8E%E7%AD%89%E3%81%AB%E9%96%A2%E3%81%99%E3%82%8B%E6%B3%95%E5%BE%8B%E3%81%AE%E4%B8%80%E9%83%A8%E3%82%92%E6%94%B9%E6%AD%A3%E3%81%99%E3%82%8B%E6%B3%95%E5%BE%8B"
+        }
+      ],
+      "updateIds": [
+        "gian:shu-222-2"
+      ],
+      "origin": "bill",
+      "updatedAt": "2026-11-18"
+    },
+    {
+      "id": "gian:san-222-4",
+      "title": "公職にある者の街頭演説に対する妨害の防止に関する法律案",
+      "type": "law",
+      "theme": "other",
+      "steps": [
+        "検討",
+        "閣議決定",
+        "国会審議",
+        "成立",
+        "公布",
+        "施行"
+      ],
+      "cur": 2,
+      "summary": "参議院議員提出の法案。11月13日に提出。いまは参議院で審議中。",
+      "events": [
+        {
+          "date": "2026-11-13",
+          "at": 2,
+          "text": "提出"
+        }
+      ],
+      "links": [
+        {
+          "name": "衆議院 議案経過",
+          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE37A2.htm"
+        }
+      ],
+      "updateIds": [
+        "gian:san-222-4"
+      ],
+      "origin": "bill",
+      "updatedAt": "2026-11-13"
+    },
+    {
+      "id": "gian:shu-222-3",
+      "title": "現行の衆議院選挙制度の見直しのための公職選挙法の一部を改正する等の法律案",
+      "type": "law",
+      "theme": "other",
+      "steps": [
+        "検討",
+        "閣議決定",
+        "国会審議",
+        "成立",
+        "公布",
+        "施行"
+      ],
+      "cur": 2,
+      "summary": "衆議院議員提出の法案。11月12日に提出。いまは衆議院で審議中。",
+      "events": [
+        {
+          "date": "2026-11-12",
+          "at": 2,
+          "text": "提出"
+        }
+      ],
+      "links": [
+        {
+          "name": "衆議院 議案経過",
+          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE378A.htm"
+        },
+        {
+          "name": "法案の本文",
+          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/honbun/g22205003.htm"
+        }
+      ],
+      "updateIds": [
+        "gian:shu-222-3"
+      ],
+      "origin": "bill",
+      "updatedAt": "2026-11-12"
+    },
+    {
+      "id": "gian:san-222-3",
+      "title": "就業者の租税及び社会保険料による負担の軽減のために講ずべき措置に関する法律案",
+      "type": "tax",
+      "theme": "whole",
+      "steps": [
+        "要望",
+        "与党大綱",
+        "閣議決定",
+        "国会審議",
+        "成立",
+        "施行"
+      ],
+      "cur": 3,
+      "summary": "参議院議員提出の法案。11月11日に提出。いまは参議院で審議中。",
+      "events": [
+        {
+          "date": "2026-11-11",
+          "at": 3,
+          "text": "提出"
+        }
+      ],
+      "links": [
+        {
+          "name": "衆議院 議案経過",
+          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE377A.htm"
+        },
+        {
+          "name": "法案の本文",
+          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/honbun/g22206003.htm"
+        }
+      ],
+      "updateIds": [
+        "gian:san-222-3"
+      ],
+      "origin": "bill",
+      "updatedAt": "2026-11-11"
+    },
+    {
+      "id": "gian:kaku-222-11",
+      "title": "原油等の安定的な輸送の確保のための指定水路の利用の合理化に関する法律案",
+      "type": "law",
+      "theme": "other",
+      "steps": [
+        "検討",
+        "閣議決定",
+        "国会審議",
+        "成立",
+        "公布",
+        "施行"
+      ],
+      "cur": 2,
+      "summary": "内閣提出の法案。10月13日に提出、11月10日に衆議院で可決。いまは参議院で審議中。",
+      "events": [
+        {
+          "date": "2026-10-13",
+          "at": 2,
+          "text": "提出"
+        },
+        {
+          "date": "2026-11-10",
+          "at": 2,
+          "text": "衆議院で可決"
+        }
+      ],
+      "links": [
+        {
+          "name": "衆議院 議案経過",
+          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE34F6.htm"
+        },
+        {
+          "name": "法案の本文",
+          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/honbun/g22209011.htm"
+        }
+      ],
+      "updateIds": [
+        "gian:kaku-222-11"
+      ],
+      "origin": "bill",
+      "updatedAt": "2026-11-10"
+    },
+    {
+      "id": "gian:kaku-222-12",
+      "title": "特定貨物保険契約及び特定船舶保険契約の履行の確保に関する特別措置法案",
+      "type": "law",
+      "theme": "other",
+      "steps": [
+        "検討",
+        "閣議決定",
+        "国会審議",
+        "成立",
+        "公布",
+        "施行"
+      ],
+      "cur": 2,
+      "summary": "内閣提出の法案。10月13日に提出、11月10日に衆議院で可決。いまは参議院で審議中。",
+      "events": [
+        {
+          "date": "2026-10-13",
+          "at": 2,
+          "text": "提出"
+        },
+        {
+          "date": "2026-11-10",
+          "at": 2,
+          "text": "衆議院で可決"
+        }
+      ],
+      "links": [
+        {
+          "name": "衆議院 議案経過",
+          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE350A.htm"
+        },
+        {
+          "name": "法案の本文",
+          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/honbun/g22209012.htm"
+        }
+      ],
+      "updateIds": [
+        "gian:kaku-222-12"
+      ],
+      "origin": "bill",
+      "updatedAt": "2026-11-10"
+    },
+    {
+      "id": "gian:kaku-222-15",
+      "title": "警察官職務執行法の一部を改正する法律案",
+      "type": "law",
+      "theme": "other",
+      "steps": [
+        "検討",
+        "閣議決定",
+        "国会審議",
+        "成立",
+        "公布",
+        "施行"
+      ],
+      "cur": 2,
+      "summary": "内閣提出の法案。10月16日に提出、11月10日に衆議院で可決。いまは参議院で審議中。",
+      "events": [
+        {
+          "date": "2026-10-16",
+          "at": 2,
+          "text": "提出"
+        },
+        {
+          "date": "2026-11-10",
+          "at": 2,
+          "text": "衆議院で可決"
+        }
+      ],
+      "links": [
+        {
+          "name": "衆議院 議案経過",
+          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE3626.htm"
+        },
+        {
+          "name": "法案の本文",
+          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/honbun/g22209015.htm"
+        }
+      ],
+      "updateIds": [
+        "gian:kaku-222-15"
+      ],
+      "origin": "bill",
+      "updatedAt": "2026-11-10"
+    },
+    {
+      "id": "gian:kaku-222-21",
+      "title": "商法及び国際海上物品運送法の一部を改正する法律案",
+      "type": "law",
+      "theme": "other",
+      "steps": [
+        "検討",
+        "閣議決定",
+        "国会審議",
+        "成立",
+        "公布",
+        "施行"
+      ],
+      "cur": 2,
+      "summary": "内閣提出の法案。10月23日に提出、11月10日に衆議院で可決。いまは参議院で審議中。",
+      "events": [
+        {
+          "date": "2026-10-23",
+          "at": 2,
+          "text": "提出"
+        },
+        {
+          "date": "2026-11-10",
+          "at": 2,
+          "text": "衆議院で可決"
+        }
+      ],
+      "links": [
+        {
+          "name": "衆議院 議案経過",
+          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE3706.htm"
+        },
+        {
+          "name": "法案の本文",
+          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/honbun/g22209021.htm"
+        }
+      ],
+      "updateIds": [
+        "gian:kaku-222-21"
+      ],
+      "origin": "bill",
+      "updatedAt": "2026-11-10"
+    },
+    {
+      "id": "gian:kaku-222-8",
+      "title": "公立学校の学校医、学校歯科医及び学校薬剤師の公務災害補償に関する法律の一部を改正する法律案",
+      "type": "law",
+      "theme": "infra",
+      "steps": [
+        "検討",
+        "閣議決定",
+        "国会審議",
+        "成立",
+        "公布",
+        "施行"
+      ],
+      "cur": 2,
+      "summary": "内閣提出の法案。10月9日に提出、11月6日に衆議院で可決。いまは参議院で審議中。",
+      "events": [
+        {
+          "date": "2026-10-09",
+          "at": 2,
+          "text": "提出"
+        },
+        {
+          "date": "2026-11-06",
+          "at": 2,
+          "text": "衆議院で可決"
+        }
+      ],
+      "links": [
+        {
+          "name": "衆議院 議案経過",
+          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE34BA.htm"
+        },
+        {
+          "name": "法案の本文",
+          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/honbun/g22209008.htm"
+        }
+      ],
+      "updateIds": [
+        "gian:kaku-222-8"
+      ],
+      "origin": "bill",
+      "updatedAt": "2026-11-06"
+    },
+    {
+      "id": "gian:shu-222-1",
+      "title": "就業者の租税及び社会保険料による負担の軽減のために講ずべき措置に関する法律案",
+      "type": "tax",
+      "theme": "whole",
+      "steps": [
+        "要望",
+        "与党大綱",
+        "閣議決定",
+        "国会審議",
+        "成立",
+        "施行"
+      ],
+      "cur": 3,
+      "summary": "衆議院議員提出の法案。10月20日に提出、11月6日に衆議院で否決。いまは本院議了。",
+      "events": [
+        {
+          "date": "2026-10-20",
+          "at": 3,
+          "text": "提出"
+        },
+        {
+          "date": "2026-11-06",
+          "at": 3,
+          "text": "衆議院で否決"
+        }
+      ],
+      "links": [
+        {
+          "name": "衆議院 議案経過",
+          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE36B6.htm"
+        },
+        {
+          "name": "法案の本文",
+          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/honbun/g22205001.htm"
+        }
+      ],
+      "updateIds": [
+        "gian:shu-222-1"
+      ],
+      "origin": "bill",
+      "updatedAt": "2026-11-06"
+    },
+    {
+      "id": "gian:kaku-222-17",
+      "title": "特定タンカーに係る特定賠償義務履行担保契約等に関する特別措置法の一部を改正する法律案",
+      "type": "law",
+      "theme": "other",
+      "steps": [
+        "検討",
+        "閣議決定",
+        "国会審議",
+        "成立",
+        "公布",
+        "施行"
+      ],
+      "cur": 2,
+      "summary": "内閣提出の法案。10月16日に提出、10月30日に衆議院で可決。いまは参議院で審議中。",
+      "events": [
+        {
+          "date": "2026-10-16",
+          "at": 2,
+          "text": "提出"
+        },
+        {
+          "date": "2026-10-30",
+          "at": 2,
+          "text": "衆議院で可決"
+        }
+      ],
+      "links": [
+        {
+          "name": "衆議院 議案経過",
+          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE364E.htm"
+        },
+        {
+          "name": "法案の本文",
+          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/honbun/g22209017.htm"
+        }
+      ],
+      "updateIds": [
+        "gian:kaku-222-17"
+      ],
+      "origin": "bill",
+      "updatedAt": "2026-10-30"
+    },
+    {
+      "id": "gian:san-222-2",
+      "title": "消費税の税率を当分の間の措置として引き下げる等のために講ずべき措置に関する法律案",
+      "type": "tax",
+      "theme": "whole",
+      "steps": [
+        "要望",
+        "与党大綱",
+        "閣議決定",
+        "国会審議",
+        "成立",
+        "施行"
+      ],
+      "cur": 3,
+      "summary": "参議院議員提出の法案。10月30日に提出。いまは参議院で審議中。",
+      "events": [
+        {
+          "date": "2026-10-30",
+          "at": 3,
+          "text": "提出"
+        }
+      ],
+      "links": [
+        {
+          "name": "衆議院 議案経過",
+          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE3762.htm"
+        },
+        {
+          "name": "法案の本文",
+          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/honbun/g22206002.htm"
+        }
+      ],
+      "updateIds": [
+        "gian:san-222-2"
+      ],
+      "origin": "bill",
+      "updatedAt": "2026-10-30"
+    },
+    {
+      "id": "gian:kaku-222-18",
+      "title": "重要施設周辺及び国境離島等における土地等の利用状況の調査及び利用の規制等に関する法律の一部を改正する法律案",
+      "type": "law",
+      "theme": "other",
+      "steps": [
+        "検討",
+        "閣議決定",
+        "国会審議",
+        "成立",
+        "公布",
+        "施行"
+      ],
+      "cur": 2,
+      "summary": "内閣提出の法案。10月23日に提出。いまは衆議院で審議中。",
+      "events": [
+        {
+          "date": "2026-10-23",
+          "at": 2,
+          "text": "提出"
+        }
+      ],
+      "links": [
+        {
+          "name": "衆議院 議案経過",
+          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE36CA.htm"
+        },
+        {
+          "name": "法案の本文",
+          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/honbun/g22209018.htm"
+        }
+      ],
+      "updateIds": [
+        "gian:kaku-222-18"
+      ],
+      "origin": "bill",
+      "updatedAt": "2026-10-23"
+    },
+    {
+      "id": "gian:kaku-222-19",
+      "title": "法人等の実質的支配者に係る情報の把握等に関する法律案",
+      "type": "law",
+      "theme": "other",
+      "steps": [
+        "検討",
+        "閣議決定",
+        "国会審議",
+        "成立",
+        "公布",
+        "施行"
+      ],
+      "cur": 2,
+      "summary": "内閣提出の法案。10月23日に提出。いまは衆議院で審議中。",
+      "events": [
+        {
+          "date": "2026-10-23",
+          "at": 2,
+          "text": "提出"
+        }
+      ],
+      "links": [
+        {
+          "name": "衆議院 議案経過",
+          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE36DE.htm"
+        },
+        {
+          "name": "法案の本文",
+          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/honbun/g22209019.htm"
+        }
+      ],
+      "updateIds": [
+        "gian:kaku-222-19"
+      ],
+      "origin": "bill",
+      "updatedAt": "2026-10-23"
+    },
+    {
+      "id": "gian:kaku-222-20",
+      "title": "法人等の実質的支配者に係る情報の把握等に関する法律の施行に伴う関係法律の整備等に関する法律案",
+      "type": "law",
+      "theme": "other",
+      "steps": [
+        "検討",
+        "閣議決定",
+        "国会審議",
+        "成立",
+        "公布",
+        "施行"
+      ],
+      "cur": 2,
+      "summary": "内閣提出の法案。10月23日に提出。いまは衆議院で審議中。",
+      "events": [
+        {
+          "date": "2026-10-23",
+          "at": 2,
+          "text": "提出"
+        }
+      ],
+      "links": [
+        {
+          "name": "衆議院 議案経過",
+          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE36F2.htm"
+        },
+        {
+          "name": "法案の本文",
+          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/honbun/g22209020.htm"
+        }
+      ],
+      "updateIds": [
+        "gian:kaku-222-20"
+      ],
+      "origin": "bill",
+      "updatedAt": "2026-10-23"
+    },
+    {
+      "id": "gian:kaku-222-13",
+      "title": "独立行政法人エネルギー・金属鉱物資源機構法の一部を改正する法律案",
+      "type": "law",
+      "theme": "industry",
+      "steps": [
+        "検討",
+        "閣議決定",
+        "国会審議",
+        "成立",
+        "公布",
+        "施行"
+      ],
+      "cur": 2,
+      "summary": "内閣提出の法案。10月13日に提出。いまは衆議院で審議中。",
+      "events": [
+        {
+          "date": "2026-10-13",
+          "at": 2,
+          "text": "提出"
+        }
+      ],
+      "links": [
+        {
+          "name": "衆議院 議案経過",
+          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE351E.htm"
+        },
+        {
+          "name": "法案の本文",
+          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/honbun/g22209013.htm"
+        }
+      ],
+      "updateIds": [
+        "gian:kaku-222-13"
+      ],
+      "origin": "bill",
+      "updatedAt": "2026-10-13"
+    },
+    {
+      "id": "gian:shu-221-28",
+      "title": "衆議院議員の選挙制度改革及び定数削減に関する法律案",
+      "type": "law",
+      "theme": "other",
+      "steps": [
+        "検討",
+        "閣議決定",
+        "国会審議",
+        "成立",
+        "公布",
+        "施行"
+      ],
+      "cur": 2,
+      "summary": "衆議院議員提出の法案。10月5日に政治改革に関する特別委員会に付託。いまは撤回。",
+      "events": [
+        {
+          "date": "2026-10-05",
+          "at": 2,
+          "text": "政治改革に関する特別委員会に付託"
+        }
+      ],
+      "links": [
+        {
+          "name": "衆議院 議案経過",
+          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE2D42.htm"
+        },
+        {
+          "name": "法案の本文",
+          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/honbun/g22105028.htm"
+        }
+      ],
+      "updateIds": [
+        "gian:shu-221-28"
+      ],
+      "origin": "bill",
+      "updatedAt": "2026-10-05"
+    },
+    {
+      "id": "gian:shu-221-30",
+      "title": "賃金上昇を上回る所得税の負担増加に対処するために所得税に関し講ずべき措置に関する法律案",
+      "type": "tax",
+      "theme": "whole",
+      "steps": [
+        "要望",
+        "与党大綱",
+        "閣議決定",
+        "国会審議",
+        "成立",
+        "施行"
+      ],
+      "cur": 3,
+      "summary": "衆議院議員提出の法案。10月5日に財務金融委員会に付託。いまは撤回。",
+      "events": [
+        {
+          "date": "2026-10-05",
+          "at": 3,
+          "text": "財務金融委員会に付託"
+        }
+      ],
+      "links": [
+        {
+          "name": "衆議院 議案経過",
+          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE2D72.htm"
+        },
+        {
+          "name": "法案の本文",
+          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/honbun/g22105030.htm"
+        }
+      ],
+      "updateIds": [
+        "gian:shu-221-30"
+      ],
+      "origin": "bill",
+      "updatedAt": "2026-10-05"
+    },
+    {
+      "id": "gian:shu-221-31",
+      "title": "賃金上昇を上回る個人住民税の負担増加等に対処するために個人住民税に関し講ずべき措置に関する法律案",
+      "type": "law",
+      "theme": "other",
+      "steps": [
+        "検討",
+        "閣議決定",
+        "国会審議",
+        "成立",
+        "公布",
+        "施行"
+      ],
+      "cur": 2,
+      "summary": "衆議院議員提出の法案。10月5日に総務委員会に付託。いまは撤回。",
+      "events": [
+        {
+          "date": "2026-10-05",
+          "at": 2,
+          "text": "総務委員会に付託"
+        }
+      ],
+      "links": [
+        {
+          "name": "衆議院 議案経過",
+          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE2D32.htm"
+        },
+        {
+          "name": "法案の本文",
+          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/honbun/g22105031.htm"
+        }
+      ],
+      "updateIds": [
+        "gian:shu-221-31"
+      ],
+      "origin": "bill",
+      "updatedAt": "2026-10-05"
+    },
+    {
+      "id": "m:r8-hosei1",
+      "title": "令和8年度 補正予算（第1号）",
+      "type": "budget",
+      "theme": "whole",
+      "steps": [
+        "編成を指示",
+        "政府案を決定",
+        "国会に提出",
+        "成立",
+        "執行",
+        "決算"
+      ],
+      "cur": 3,
+      "amount": "3兆1,135億円（一般会計の追加）",
+      "summary": "今年度（令和8年度）の一般会計に3兆1,135億円を追加した補正予算です。6月3日に政府案を閣議決定して国会に出し、6月5日に政府案どおり成立しました。追加の財源は特例公債（赤字国債）で、補正後の一般会計の総額は125兆4,228億円です。",
+      "qa": {
+        "what": "今年度の予算に3兆1,135億円の支出が加わりました。項目は、重点支援地方交付金と、今後への万全の備え（一般予備費・中東情勢等対応予備費）です。",
+        "who": "国の予算全体です。",
+        "when": "6月5日に成立しました。"
+      },
+      "events": [
+        {
+          "date": "2026-06-03",
+          "at": 1,
+          "text": "補正予算案を閣議決定",
+          "links": [
+            {
+              "name": "財務省 令和8年度補正予算",
+              "url": "https://www.mof.go.jp/policy/budget/budger_workflow/budget/fy2026/20260603.html"
+            }
+          ]
+        },
+        {
+          "date": "2026-06-03",
+          "at": 2,
+          "text": "国会に提出（財務相が財政演説）",
+          "links": [
+            {
+              "name": "財務省 令和8年度予算",
+              "url": "https://www.mof.go.jp/policy/budget/budger_workflow/budget/fy2026/index.html"
+            }
+          ]
+        },
+        {
+          "date": "2026-06-05",
+          "at": 3,
+          "text": "政府案どおり成立",
+          "links": [
+            {
+              "name": "財務省 令和8年度予算",
+              "url": "https://www.mof.go.jp/policy/budget/budger_workflow/budget/fy2026/index.html"
+            }
+          ]
+        }
+      ],
+      "links": [
+        {
+          "name": "財務省 令和8年度予算",
+          "url": "https://www.mof.go.jp/policy/budget/budger_workflow/budget/fy2026/index.html"
+        },
+        {
+          "name": "財務省 令和8年度補正予算",
+          "url": "https://www.mof.go.jp/policy/budget/budger_workflow/budget/fy2026/20260603.html"
+        },
+        {
+          "name": "補正予算（第1号）等について",
+          "url": "https://www.mof.go.jp/policy/budget/budger_workflow/budget/fy2026/hosei260603b.pdf"
+        },
+        {
+          "name": "補正後予算フレーム",
+          "url": "https://www.mof.go.jp/policy/budget/budger_workflow/budget/fy2026/hosei260603d.pdf"
+        }
+      ],
+      "updateIds": [],
+      "origin": "curated",
+      "updatedAt": "2026-06-05"
+    }
+  ]
+}

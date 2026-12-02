@@ -1,0 +1,43 @@
+[
+  {
+    "name": "ds-e",
+    "title": "統計表 その５",
+    "organization": { "name": "org_b", "title": "あおぞら省", "type": "organization" },
+    "metadata_modified": "2026-11-25T13:05:44.862583",
+    "metadata_created": "2026-11-25T13:03:53.439395",
+    "num_resources": 2,
+    "resources": [{ "format": "PDF", "name": "資料１" }, { "format": "pdf", "name": "資料２" }]
+  },
+  {
+    "name": "ds-d",
+    "title": "会議の資料\n（第3回）",
+    "organization": { "name": "org_a", "title": "みどり庁", "type": "organization" },
+    "metadata_modified": "2026-11-25T09:00:00.000000",
+    "num_resources": 3,
+    "resources": [{ "format": " .csv" }, { "format": "ＣＳＶ" }, { "format": "XLSX" }]
+  },
+  {
+    "name": "ds-c",
+    "title": "統計表 その３",
+    "organization": { "name": "org_a", "title": "みどり庁", "type": "organization" },
+    "metadata_modified": "2026-11-20T10:00:00.000000",
+    "num_resources": 2,
+    "resources": [{ "format": " " }, { "format": "HTML" }]
+  },
+  {
+    "name": "ds-b",
+    "title": "統計表 その２",
+    "organization": { "name": "org_a", "title": "みどり庁", "type": "organization" },
+    "metadata_modified": "2026-11-18T10:00:00.000000",
+    "num_resources": 1,
+    "resources": [{ "format": null }]
+  },
+  {
+    "name": "ds-a",
+    "title": "統計表 その１",
+    "organization": { "name": "org_b", "title": "あおぞら省", "type": "organization" },
+    "metadata_modified": "2026-10-01T10:00:00.000000",
+    "num_resources": 1,
+    "resources": [{ "format": "ZIP" }]
+  }
+]

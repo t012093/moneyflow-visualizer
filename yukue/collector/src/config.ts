@@ -50,3 +50,24 @@ export const FEED_ENTRY_LIMIT = 80;
 /** AIによる整形（任意）。1回の実行で整える件数の上限と、使うモデル。 */
 export const ENRICH_LIMIT = num('YUKUE_ENRICH_LIMIT', 25, 0);
 export const ENRICH_MODEL = env('YUKUE_MODEL') ?? 'claude-opus-5-5';
+
+/**
+ * 発表ページに付いた資料（PDF・Excel など）を集める段。1回の実行で読む発表ページの数の上限（0で止める）。
+ * 対象は、定型でなく、重要度が ATTACH_MIN_IMPORTANCE 以上の、フィードと新着ページから集めた項目。
+ */
+export const ATTACH_LIMIT = num('YUKUE_ATTACH_LIMIT', 30, 0);
+export const ATTACH_MIN_IMPORTANCE = 45;
+/** 1つの発表から残す資料の数 */
+export const DOCS_PER_ITEM = 12;
+
+/**
+ * 資料からポイントを作る段（AI、ANTHROPIC_API_KEY があるときだけ）。1回の実行で読む資料の数の上限（0で止める）。
+ * 対象は、資料があり、重要度が POINTS_MIN_IMPORTANCE 以上の項目。
+ */
+export const POINTS_LIMIT = num('YUKUE_POINTS_LIMIT', 5, 0);
+export const POINTS_MIN_IMPORTANCE = 60;
+/** 読み込むPDFの大きさの上限（バイト） */
+export const PDF_MAX_BYTES = 20 * 1024 * 1024;
+
+/** 案件の「まだ決まっていないこと」をAIに尋ねる、1回の実行あたりの案件の数の上限 */
+export const OPEN_POINTS_LIMIT = 5;

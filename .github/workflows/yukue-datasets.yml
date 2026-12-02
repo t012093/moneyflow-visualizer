@@ -1,0 +1,108 @@
+name: Yukue datasets
+
+# まとまったデータ（行政事業レビュー、e-Govデータポータルの目録）を週に1回取り込み、yukue/data を更新する。
+#
+# ・予定どおりの実行（schedule）は、既定のブランチ（main）にこのファイルがあるときだけ動く
+# ・取り込んだ結果は、このワークフローが動いたブランチに、そのままコミットする
+# ・main 以外のブランチでこのファイルを書き換えたときは、書き出しをしない試運転だけを行う
+# ・片方が失敗しても、もう片方は続けて、取り込めた分と実行の記録（runs/datasets.json）をコミットしてから、失敗として知らせる
+
+on:
+  schedule:
+    # 毎週月曜 5:41（日本時間）。時刻はUTCで書くので、日曜 20:41 になる。ちょうどの時刻は混み合うので、少しずらしている
+    - cron: '41 20 * * 0'
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: 書き出さずに、結果だけを見る
+        type: boolean
+        default: false
+  push:
+    branches-ignore:
+      - main
+    paths:
+      - .github/workflows/yukue-datasets.yml
+
+permissions:
+  contents: write
+
+# 同じブランチで2つ同時に動くと、コミットがぶつかる。あとから来たほうは、前のが終わるまで待たせる
+concurrency:
+  group: yukue-datasets-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  datasets:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: yukue/collector
+    env:
+      DRY_RUN: ${{ github.event_name == 'push' || inputs.dry_run == true }}
+      # 任意。入れていなければ、既定の名乗りで取りに行く
+      YUKUE_USER_AGENT: ${{ vars.YUKUE_USER_AGENT }}
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: yukue/collector/package-lock.json
+
+      - name: Install
+        run: npm ci
+
+      - name: Test
+        run: npm test
+
+      # 行政事業レビュー。元の CSV が前回から変わっていなければ、作り直さない
+      - name: Review sheets (rs)
+        id: rs
+        continue-on-error: true
+        run: |
+          args=()
+          if [ "$DRY_RUN" = "true" ]; then args+=(--dry-run); fi
+          node src/cli.ts rs "${args[@]}"
+
+      # 国のデータの目録。週に1回は全件を読み直し、ポータルから消えたものを外す
+      - name: Data catalogue (catalog --full)
+        id: catalog
+        continue-on-error: true
+        run: |
+          args=(--full)
+          if [ "$DRY_RUN" = "true" ]; then args+=(--dry-run); fi
+          node src/cli.ts catalog "${args[@]}"
+
+      - name: Commit data
+        if: env.DRY_RUN != 'true'
+        working-directory: .
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add yukue/data/rs yukue/data/catalog yukue/data/runs/datasets.json yukue/data/state
+          if git diff --cached --quiet; then
+            echo "変更はありません。"
+            exit 0
+          fi
+          git commit -m "Update datasets ($(TZ=Asia/Tokyo date '+%Y-%m-%d %H:%M') JST)"
+          # 取り込んでいるあいだに別のコミットが入っていたら、その上に載せ直してからもう一度送る
+          for attempt in 1 2 3; do
+            if git push; then exit 0; fi
+            git pull --rebase
+          done
+          echo "::error::取り込んだデータを送れませんでした。ブランチの保護の設定で、このワークフローからの書き込みが止められていないか確かめてください。"
+          exit 1
+
+      # どちらかが失敗していたら、この実行を失敗にして知らせる（取り込めた分と記録は、上で保存ずみ）
+      - name: Report failures
+        if: steps.rs.outcome == 'failure' || steps.catalog.outcome == 'failure'
+        working-directory: .
+        run: |
+          if [ "${{ steps.rs.outcome }}" = "failure" ]; then echo "::error::行政事業レビューの取り込みに失敗しました。くわしくは「Review sheets (rs)」の記録を見てください。"; fi
+          if [ "${{ steps.catalog.outcome }}" = "failure" ]; then echo "::error::国のデータの目録の取り込みに失敗しました。くわしくは「Data catalogue (catalog --full)」の記録を見てください。"; fi
+          exit 1

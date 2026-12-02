@@ -1,0 +1,149 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { test } from 'node:test';
+import type { UpdateItem } from '../../shared/types.ts';
+import { stageOf } from '../src/classify.ts';
+import { rememberBills } from '../src/derive/run.ts';
+import { PoliteClient } from '../src/http.ts';
+import { billEventsFromSummary, billProgress, billToItem, parseKeika, shugiinSource, type BillRow } from '../src/sources/shugiin.ts';
+import type { BillState, CollectorState, Ctx } from '../src/sources/types.ts';
+import { mergeUpdates } from '../src/store.ts';
+
+const NOW = new Date('2026-11-24T16:00:00Z');
+const bytes = (name: string) => readFileSync(new URL(`./fixtures/${name}`, import.meta.url));
+const sjis = (name: string) => new TextDecoder('shift_jis').decode(bytes(name));
+const row = (over: Partial<BillRow>): BillRow => ({ kind: '閣法', kaiji: '222', no: '1', title: '', status: '', keikaUrl: 'https://www.shugiin.go.jp/k.htm', honbunUrl: 'https://www.shugiin.go.jp/h.htm', ...over });
+
+function item(over: Partial<UpdateItem> & { id: string }): UpdateItem {
+  return {
+    date: '2026-11-24', type: 'news', theme: 'other', title: over.id, summary: '', ministry: '財務省',
+    links: [{ name: '財務省', url: `https://www.mof.go.jp/${over.id}.html` }], sourceId: 'mof',
+    firstSeen: '2026-11-24T00:00:00.000Z', importance: 30, enriched: 'rules', ...over
+  };
+}
+
+test('議案の出来事：公布された法律。提出・付託・各院の議決・成立・公布を、段階の線の上に置く', () => {
+  const keika = parseKeika(sjis('shugiin-keika-promulgated.html'));
+  const { item: it, events } = billProgress(row({ no: '9', title: keika['議案件名'], status: '成立' }), keika, NOW);
+  assert.equal(it.stage?.label, '公布');
+  assert.deepEqual(events, [
+    { date: '2026-10-09', at: 2, text: '提出' },
+    { date: '2026-10-27', at: 2, text: '衆議院の厚生労働委員会に付託' },
+    { date: '2026-11-06', at: 2, text: '衆議院で可決' },
+    { date: '2026-11-09', at: 2, text: '参議院の厚生労働委員会に付託' },
+    { date: '2026-11-13', at: 3, text: '参議院で可決し、成立' },
+    { date: '2026-11-20', at: 4, text: '公布（法律第88号）' }
+  ]);
+  assert.equal(it.summary, billToItem(row({ no: '9', title: keika['議案件名'], status: '成立' }), keika, NOW).summary);
+});
+
+test('議案の出来事：税の法案は、税の段階の並び（国会審議は4番目）に置く', () => {
+  const keika = parseKeika(sjis('shugiin-keika-pending.html'));
+  const { item: it, events } = billProgress(row({ title: keika['議案件名'], status: '参議院で審議中' }), keika, NOW);
+  assert.equal(it.type, 'tax');
+  assert.deepEqual(events.map(e => [e.date, e.at, e.text]), [
+    ['2026-10-09', 3, '提出'],
+    ['2026-10-20', 3, '衆議院の財務金融委員会に付託'],
+    ['2026-11-06', 3, '衆議院で可決'],
+    ['2026-11-11', 3, '参議院の消費税・支援金法案に関する特別委員会に付託']
+  ]);
+});
+
+test('議案の出来事：記録する前に集めた法案は、収集システムが書いた要約の文から読み戻す', () => {
+  const keika = parseKeika(sjis('shugiin-keika-promulgated.html'));
+  const it = billToItem(row({ no: '9', title: keika['議案件名'], status: '成立' }), keika, NOW);
+  assert.deepEqual(billEventsFromSummary(it), [
+    { date: '2026-10-09', at: 2, text: '提出' },
+    { date: '2026-11-06', at: 2, text: '衆議院で可決' },
+    { date: '2026-11-13', at: 3, text: '参議院で可決し、成立' },
+    { date: '2026-11-20', at: 4, text: '公布（法律第88号）' }
+  ]);
+  // 年は、項目の日付（いちばん新しい出来事）からさかのぼって決める
+  const acrossYear = item({ id: 'gian:kaku-223-1', sourceId: 'shugiin', type: 'law', date: '2027-01-20', stage: stageOf('law', 2, '参議院で審議中'), summary: '内閣提出の法案。12月10日に提出、1月20日に衆議院で可決。いまは参議院で審議中。' });
+  assert.deepEqual(billEventsFromSummary(acrossYear), [{ date: '2026-12-10', at: 2, text: '提出' }, { date: '2027-01-20', at: 2, text: '衆議院で可決' }]);
+  const carried = item({ id: 'gian:shu-221-1', sourceId: 'shugiin', type: 'law', date: '2026-10-05', stage: stageOf('law', 2, '衆議院で審議中'), summary: '衆議院議員提出の法案。10月5日に政治改革に関する特別委員会に付託。いまは衆議院で審議中。' });
+  assert.deepEqual(billEventsFromSummary(carried), [{ date: '2026-10-05', at: 2, text: '政治改革に関する特別委員会に付託' }]);
+  // AIが書き直した要約は読まない
+  assert.deepEqual(billEventsFromSummary({ ...acrossYear, enriched: 'ai' }), []);
+});
+
+test('議案：人が書いた動きが指す法案は、経過を記録していなければ、一覧が変わっていなくても1回だけ読む', async () => {
+  const LIST = 'https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/menu.htm';
+  const VAT = 'https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE342E.htm';
+  const sjisHtml = { 'content-type': 'text/html; charset=Shift_JIS' };
+  const calls: string[] = [];
+  const state: CollectorState = { http: {}, seen: {}, gian: {} };
+  const http = new PoliteClient({
+    userAgent: 'yukue-collector/0.1 (test)', minIntervalMs: 0, timeoutMs: 5000, state: state.http, sleep: async () => {},
+    fetchImpl: (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.endsWith('/robots.txt')) return new Response('User-agent: *\nDisallow:\n');
+      calls.push(url);
+      const headers = (init?.headers ?? {}) as Record<string, string>;
+      if (url === LIST) return headers['if-none-match'] === '"v1"' ? new Response(null, { status: 304 }) : new Response(bytes('shugiin-list.html'), { headers: { ...sjisHtml, etag: '"v1"' } });
+      return new Response(bytes('shugiin-keika-pending.html'), { headers: sjisHtml });
+    }) as typeof fetch
+  });
+  const ctx: Ctx = { http, now: NOW, state, log: () => {} };
+  await shugiinSource().run(ctx);
+  assert.ok(state.gian['gian:kaku-222-1'].events?.length, '経過を読んだ法案は、出来事を記録する');
+  assert.equal(state.gian['gian:kaku-222-1'].url, VAT);
+
+  // 出来事を記録する前の形の記録（審議状況だけ）に戻し、人が書いた動きがこの法案を指しているとする
+  state.gian['gian:kaku-222-1'] = { status: state.gian['gian:kaku-222-1'].status };
+  calls.length = 0;
+  const wanted = await shugiinSource().run({ ...ctx, wantBills: new Set([VAT, 'https://www.shugiin.go.jp/gone.htm']) });
+  assert.deepEqual(calls, [LIST, VAT], '一覧は条件なしで受け取り、その法案の経過だけを読む');
+  assert.deepEqual(wanted.items.map(i => i.id), ['gian:kaku-222-1']);
+  assert.ok(state.gian['gian:kaku-222-1'].events?.length);
+  assert.ok(state.seen['gian-want:https://www.shugiin.go.jp/gone.htm'], '一覧にない法案は、探しつづけない');
+
+  // 記録できたら、ふだんどおり（一覧が変わっていなければ何もしない）
+  calls.length = 0;
+  assert.deepEqual(await shugiinSource().run({ ...ctx, wantBills: new Set([VAT, 'https://www.shugiin.go.jp/gone.htm']) }), { items: [], fetched: 0, unchanged: true });
+  assert.deepEqual(calls, [LIST]);
+});
+
+test('重ね合わせ：資料とポイントは、段階や題が変わっても前の項目から引き継ぐ', () => {
+  const derived = { docs: [{ title: '概要', url: 'https://www.mof.go.jp/a.pdf', kind: 'pdf' as const }], docsChecked: '2026-11-20T00:00:00.000Z', points: [{ text: '点', doc: 0, page: 1, quote: '元の文' }], pointsChecked: '2026-11-21T00:00:00.000Z' };
+  const old = item({ id: 'mof:a', importance: 60, ...derived });
+  const same = mergeUpdates([old], [], [item({ id: 'mof:a', importance: 60 })], NOW).items[0];
+  assert.deepEqual([same.docs, same.docsChecked, same.points, same.pointsChecked], [derived.docs, derived.docsChecked, derived.points, derived.pointsChecked]);
+  const moved = mergeUpdates([old], [], [item({ id: 'mof:a', importance: 60, title: '新しい題' })], NOW);
+  assert.deepEqual([moved.items[0].title, moved.items[0].docs, moved.items[0].pointsChecked], ['新しい題', derived.docs, derived.pointsChecked]);
+  assert.deepEqual(moved.touched[0].docs, derived.docs, '保管用ファイルに書く項目にも引き継ぐ');
+});
+
+test('重ね合わせ：人が書いた法案の動きは、文はそのままに、段階だけを実際の経過に合わせる', () => {
+  const KEIKA = 'https://www.shugiin.go.jp/keika/1DE342E.htm';
+  const hand = item({ id: 'curated:vat', sourceId: 'curated', enriched: 'curated', type: 'tax', importance: 92, title: '人が書いた題', summary: '人が書いた要約', stage: stageOf('tax', 3, '国会審議'), links: [{ name: '衆議院 議案経過', url: KEIKA }] });
+  const other = item({ id: 'curated:other', sourceId: 'curated', enriched: 'curated', importance: 70, stage: stageOf('budget', 1), links: [{ name: '財務省', url: 'https://www.mof.go.jp/x.html' }, { name: '関連の法案', url: 'https://www.shugiin.go.jp/keika/2.htm' }] });
+  const bill = item({ id: 'gian:kaku-222-1', sourceId: 'shugiin', type: 'tax', title: '消費税法案', date: '2026-12-05', stage: stageOf('tax', 4, '成立'), links: [{ name: '衆議院 議案経過', url: KEIKA }] });
+  const bill2 = item({ id: 'gian:kaku-222-2', sourceId: 'shugiin', type: 'law', stage: stageOf('law', 3, '成立'), links: [{ name: '衆議院 議案経過', url: 'https://www.shugiin.go.jp/keika/2.htm' }] });
+  const r = mergeUpdates([], [hand, other], [bill, bill2], NOW);
+  assert.deepEqual(r.items.map(i => i.id).sort(), ['curated:other', 'curated:vat'], '法案そのものは一覧に出さない');
+  const vat = r.items.find(i => i.id === 'curated:vat')!;
+  assert.deepEqual([vat.title, vat.summary, vat.stage?.label, vat.stage?.index], ['人が書いた題', '人が書いた要約', '成立', 4]);
+  assert.equal(r.items.find(i => i.id === 'curated:other')!.stage?.label, '政府案', '2つ目以降のリンクが法案なだけなら、段階は変えない');
+  assert.deepEqual(r.shadowed.map(s => [s.bill.id, s.curatedId]).sort(), [['gian:kaku-222-1', 'curated:vat'], ['gian:kaku-222-2', 'curated:other']]);
+
+  // 次の実行：法案の経過が変わらず、収集分に来なくても、記録しておいた法案の項目から段階を合わせる
+  const gian: Record<string, BillState> = { 'gian:kaku-222-1': { status: '成立' }, 'gian:kaku-222-2': { status: '成立' }, 'gian:kaku-222-3': { status: '成立', item: bill2 } };
+  rememberBills(gian, r.items, r.shadowed);
+  assert.equal(gian['gian:kaku-222-1'].item, bill);
+  const hidden = Object.values(gian).map(g => g.item).filter((i): i is UpdateItem => !!i);
+  const next = mergeUpdates([...r.items, ...hidden], [hand, other], [], NOW);
+  assert.equal(next.items.find(i => i.id === 'curated:vat')!.stage?.label, '成立');
+});
+
+test('議案の記録：隠れた法案の項目を残し、出来事のない記録には要約から読み戻した出来事を1回だけ入れる', () => {
+  const keika = parseKeika(sjis('shugiin-keika-promulgated.html'));
+  const bill = billToItem(row({ no: '9', title: keika['議案件名'], status: '成立' }), keika, NOW);
+  const gian: Record<string, BillState> = { [bill.id]: { status: '成立' }, 'gian:old': { status: '成立', item: item({ id: 'gian:old', sourceId: 'shugiin' }) } };
+  rememberBills(gian, [bill], []);
+  assert.equal(gian['gian:old'].item, undefined, 'もう隠れていない法案の項目は消す');
+  assert.equal(gian[bill.id].events?.length, 4);
+  gian[bill.id].events = [{ date: '2026-11-20', at: 4, text: '記録ずみ' }];
+  rememberBills(gian, [bill], []);
+  assert.equal(gian[bill.id].events![0].text, '記録ずみ', '記録があれば上書きしない');
+});

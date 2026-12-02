@@ -21,6 +21,30 @@
     "hash": "d50fe3594342216891361f8a415ae189a581b81a",
     "fetchedAt": "2026-11-24T22:07:09.355Z"
   },
+  "https://rssystem.go.jp/files/2026/rs/1-2_RS_2026_%E5%9F%BA%E6%9C%AC%E6%83%85%E5%A0%B1_%E4%BA%8B%E6%A5%AD%E6%A6%82%E8%A6%81%E7%AD%89.zip": {
+    "etag": "\"022d203de9b2b9b47623ebeec6b564a6\"",
+    "lastModified": "Fri, 27 Nov 2026 04:26:24 GMT",
+    "hash": "3ac93860de74a919204b14867480ec5ad0bb3434",
+    "fetchedAt": "2026-12-02T20:33:11.208Z"
+  },
+  "https://rssystem.go.jp/files/2026/rs/2-1_RS_2026_%E4%BA%88%E7%AE%97%E3%83%BB%E5%9F%B7%E8%A1%8C_%E3%82%B5%E3%83%9E%E3%83%AA.zip": {
+    "etag": "\"cd3502a35809a5871acbc1e3537659f6\"",
+    "lastModified": "Fri, 27 Nov 2026 04:26:24 GMT",
+    "hash": "a8cd8eaf7694be4fcc02c74022b49e22fef39ce8",
+    "fetchedAt": "2026-12-02T20:33:13.036Z"
+  },
+  "https://rssystem.go.jp/files/2026/rs/5-1_RS_2026_%E6%94%AF%E5%87%BA%E5%85%88_%E6%94%AF%E5%87%BA%E6%83%85%E5%A0%B1.zip": {
+    "etag": "\"a0e968c1cc9406315bf260868de7438e\"",
+    "lastModified": "Fri, 27 Nov 2026 04:26:24 GMT",
+    "hash": "515a106d9a09d8bb10c4f6a34104c4e627fb7ae6",
+    "fetchedAt": "2026-12-02T20:33:14.676Z"
+  },
+  "https://rssystem.go.jp/files/2026/rs/5-2_RS_2026_%E6%94%AF%E5%87%BA%E5%85%88_%E6%94%AF%E5%87%BA%E3%83%96%E3%83%AD%E3%83%83%E3%82%AF%E3%81%AE%E3%81%A4%E3%81%AA%E3%81%8C%E3%82%8A.zip": {
+    "etag": "\"6c435887ee235e71a305ef97b9830da9\"",
+    "lastModified": "Fri, 27 Nov 2026 04:26:24 GMT",
+    "hash": "371bc1113a9ab135fbc075a122885c2166af6231",
+    "fetchedAt": "2026-12-02T20:33:15.859Z"
+  },
   "https://www.caa.go.jp/news.rss": {
     "etag": "W/\"a81621440f9e9aca8d2d8a649fed55bf\"",
     "lastModified": "Tue, 24 Nov 2026 09:24:22 GMT",

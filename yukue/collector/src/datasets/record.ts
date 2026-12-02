@@ -1,0 +1,158 @@
+import { appendFileSync, mkdirSync, renameSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import type { CatalogFile, RsIndexFile, RunReport, SourceStatus } from '../../../shared/types.ts';
+import { env as envVar } from '../config.ts';
+import type { HttpState, PoliteClient } from '../http.ts';
+import { loadState, mergeReportSources, readJson, saveState, writeJson } from '../store.ts';
+import { jstDate } from '../text.ts';
+
+/**
+ * まとまったデータの取り込み（rs・catalog）に共通の部分：
+ * 実行の記録（runs/datasets.json）、通信の記録（state/http.json）の保存、ファイルの書き出し。
+ */
+
+export interface DatasetDef {
+  id: string;
+  name: string;
+  kind: SourceStatus['kind'];
+  url: string;
+}
+
+/** 取り込むデータの一覧。runs/datasets.json には、この順で並ぶ */
+export const DATASETS = {
+  rs: { id: 'rs', name: '行政事業レビュー（事業ごとの予算・執行・支出先）', kind: 'file', url: 'https://rssystem.go.jp/download-csv' },
+  catalog: { id: 'catalog', name: 'e-Govデータポータル（国のデータの目録）', kind: 'api', url: 'https://data.e-gov.go.jp/data/dataset' }
+} as const satisfies Record<string, DatasetDef>;
+
+/** 1回の実行に使うもの。テストでは、にせの通信相手と一時フォルダーに差し替える */
+export interface DatasetEnv {
+  /** 書き出し先（yukue/data） */
+  dataDir: string;
+  http: PoliteClient;
+  /** http が書きかえていく通信の記録（state/http.json の中身） */
+  httpState: HttpState;
+  /** 始めたときの httpState の写し。今回さわったURLを見分けるのに使う */
+  httpBefore: HttpState;
+  now: Date;
+  log: (msg: string) => void;
+}
+
+export function openEnv(dataDir: string, makeClient: (state: HttpState) => PoliteClient, now = new Date(), log: (msg: string) => void = msg => console.log(msg)): DatasetEnv {
+  const httpState = loadState(dataDir).http;
+  return { dataDir, http: makeClient(httpState), httpState, httpBefore: { ...httpState }, now, log };
+}
+
+/** 取り込みの結果。失敗は例外で知らせる */
+export interface Outcome {
+  /** 受け取った件数（事業・データセット） */
+  fetched: number;
+  /** そのうち、手元になかったもの */
+  added: number;
+  /** 前回から変わっていなかったので、作り直さなかった */
+  unchanged?: boolean;
+  /**
+   * 通信の記録（state/http.json）に残すURL。次の実行で「変わったか」を確かめたいものだけを入れる
+   * （一覧のページのように毎回すべて読み直すものは、記録しても役に立たず、ファイルがふくらむだけなので入れない）
+   */
+  keep?: string[];
+}
+
+/**
+ * 1つのデータの取り込みを実行し、結果を記録して、終了コードを返す。
+ * 失敗したときは、データにも通信の記録にも触らず、失敗したことだけを記録する
+ * （通信の記録を残すと、次の実行で「変わっていない」と見なして、作り直さなくなってしまう）。
+ */
+export async function runDataset(env: DatasetEnv, def: DatasetDef, dryRun: boolean, body: () => Promise<Outcome>): Promise<number> {
+  const t0 = Date.now();
+  const base = { id: def.id, name: def.name, kind: def.kind, url: def.url, checkedAt: env.now.toISOString() };
+  let status: SourceStatus;
+  try {
+    const out = await body();
+    if (!dryRun) saveHttpState(env, out.keep ?? []);
+    status = { ...base, ok: true, fetched: out.fetched, added: out.added, ...(out.unchanged ? { unchanged: true } : {}), ms: Date.now() - t0 };
+  } catch (e) {
+    const error = e instanceof Error ? e.message : String(e);
+    status = { ...base, ok: false, fetched: 0, added: 0, error, ms: Date.now() - t0 };
+    env.log(`  × ${def.name}: ${error}`);
+  }
+  if (dryRun) env.log('  --dry-run のため、書き出していません。');
+  else recordRun(env.dataDir, status, env.now);
+  ciSummary(status, dryRun, env.now);
+  return status.ok ? 0 : 1;
+}
+
+/** いま手元にある件数（事業とデータセットの合計） */
+function held(dataDir: string): number {
+  const rs = readJson<Partial<RsIndexFile> | null>(join(dataDir, 'rs/index.json'), null);
+  const catalog = readJson<Partial<CatalogFile> | null>(join(dataDir, 'catalog/datasets.json'), null);
+  return (Array.isArray(rs?.projects) ? rs.projects.length : 0) + (Array.isArray(catalog?.items) ? catalog.items.length : 0);
+}
+
+/**
+ * 実行の記録（runs/datasets.json）に、今回の結果を重ねる。もう片方のデータの記録は、前のまま残す。
+ * 続けて失敗した回数と、最後に成功した日時も、前の記録から引きついで入れる。
+ */
+export function recordRun(dataDir: string, status: SourceStatus, startedAt: Date, finishedAt = new Date()): RunReport {
+  const file = join(dataDir, 'runs/datasets.json');
+  const read = readJson<RunReport | null>(file, null);
+  const prev = read && Array.isArray(read.sources) ? read : null;
+  const before = prev?.sources.find(s => s.id === status.id);
+  const health = status.ok
+    ? { failures: 0, lastOk: startedAt.toISOString() }
+    : { failures: (before?.failures ?? 0) + 1, ...(before?.lastOk ? { lastOk: before.lastOk } : {}) };
+  const sources = mergeReportSources(prev, Object.keys(DATASETS), [{ ...status, ...health }]);
+  const report: RunReport = {
+    startedAt: startedAt.toISOString(),
+    finishedAt: finishedAt.toISOString(),
+    sources,
+    totals: { fetched: sources.reduce((n, s) => n + s.fetched, 0), added: sources.reduce((n, s) => n + s.added, 0), items: held(dataDir) }
+  };
+  writeJson(file, report);
+  return report;
+}
+
+/**
+ * 通信の記録のうち、今回さわったURLで、keep に入っているものを保存する。
+ * 保存の直前に読み直して重ねる。取り込みには数分かかるので、そのあいだに毎日の収集などが書いた記録を、古い内容で上書きしないため。
+ */
+export function saveHttpState(env: DatasetEnv, keep: readonly string[]): void {
+  const wanted = new Set(keep);
+  const touched = Object.entries(env.httpState).filter(([url, entry]) => wanted.has(url) && env.httpBefore[url] !== entry);
+  if (!touched.length) return;
+  const fresh = loadState(env.dataDir);
+  for (const [url, entry] of touched) fresh.http[url] = entry;
+  saveState(env.dataDir, fresh, env.now);
+}
+
+/**
+ * すき間を入れないJSONで書く（画面が読み込む大きなファイル用）。書いたバイト数を返す。
+ * 途中で止まっても壊れたファイルを残さないよう、別名で書いてから置き換える。
+ */
+export function writeCompact(file: string, value: unknown): number {
+  mkdirSync(dirname(file), { recursive: true });
+  const text = JSON.stringify(value) + '\n';
+  const tmp = file + '.tmp';
+  writeFileSync(tmp, text);
+  renameSync(tmp, file);
+  return Buffer.byteLength(text);
+}
+
+/** GitHub Actions で動いているときは、実行のまとめのページに結果を出し、失敗を注意として目立たせる。 */
+function ciSummary(s: SourceStatus, dryRun: boolean, now: Date): void {
+  const file = envVar('GITHUB_STEP_SUMMARY');
+  if (!file) return;
+  const result = !s.ok ? `× ${(s.error ?? '').replace(/\s+/g, ' ')}` : s.unchanged ? '○ 前回から変更なし' : `○ 取得 ${count(s.fetched)}件 ・ 追加 ${count(s.added)}件`;
+  try {
+    appendFileSync(file, `### ゆくえ データの取り込み：${s.name}（${jstDate(now)}）\n\n${result}（${(s.ms / 1000).toFixed(1)}秒）${dryRun ? ' ／ 試運転（書き出しなし）' : ''}\n\n`);
+  } catch { /* まとめが書けなくても、取り込みそのものは続ける */ }
+  if (!s.ok) console.log(`::warning title=取り込めなかったデータ::${s.name}: ${(s.error ?? '').replace(/\r?\n/g, ' ')}`);
+}
+
+/* ---------- 表示用 ---------- */
+
+export const count = (n: number): string => n.toLocaleString('ja-JP');
+
+/** バイト数を「1.2MB」「340KB」の形にする */
+export function size(bytes: number): string {
+  return bytes >= 1024 * 1024 ? `${(bytes / 1024 / 1024).toFixed(1)}MB` : `${Math.max(1, Math.round(bytes / 1024))}KB`;
+}

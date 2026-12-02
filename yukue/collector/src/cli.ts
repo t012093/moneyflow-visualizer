@@ -5,8 +5,13 @@ import type { Briefing, JGrant, JGrantsFile, RunReport, SourceStatus, UpdateItem
 import { DATASET_HELP, runDatasetCommand } from './commands/datasets.ts';
 import { DERIVE_HELP, runDeriveCommand } from './commands/derive.ts';
 import { politeClient, type CommandFlags } from './commands/shared.ts';
-import { DATA_DIR, ENRICH_LIMIT, env } from './config.ts';
+import { ATTACH_LIMIT, DATA_DIR, ENRICH_LIMIT, POINTS_LIMIT, env } from './config.ts';
 import { compareModels, pickSamples, renderReport } from './compare.ts';
+import { attachDocs } from './derive/attachments.ts';
+import { createClaudeOpenPointWriter } from './derive/openPoints.ts';
+import { PageCache } from './derive/pages.ts';
+import { createPointsClient, writePoints } from './derive/points.ts';
+import { billUrlsOf, countMatters, makeMatters, rememberBills } from './derive/run.ts';
 import { createClaudeEnricher, enrichItems } from './enrich.ts';
 import { findFeedLinks, parseFeed } from './feeds.ts';
 import type { PoliteClient } from './http.ts';
@@ -54,7 +59,9 @@ async function collect(opts: { only?: string[]; dryRun: boolean; enrich: boolean
   const now = new Date();
   const state = loadState(DATA_DIR);
   const http = newClient(state);
-  const ctx: Ctx = { http, now, state, log: msg => console.log(`    ${msg}`) };
+  const curated = readJson<UpdatesFile>(join(DATA_DIR, 'updates/curated.json'), { generatedAt: '', items: [] }).items;
+  // 人が書いた動きが指す法案は、案件を実際の経過から組み立てられるよう、経過を読んでおく
+  const ctx: Ctx = { http, now, state, log: msg => console.log(`    ${msg}`), wantBills: billUrlsOf(curated) };
   const registered = allSources();
   const sources = registered.filter(s => !opts.only || opts.only.includes(s.id));
   if (!sources.length) { console.error('実行する情報源がありません。`sources` で一覧を確認してください。'); return 2; }
@@ -83,17 +90,53 @@ async function collect(opts: { only?: string[]; dryRun: boolean; enrich: boolean
 
   const latestFile = join(DATA_DIR, 'updates/latest.json');
   const prev = readJson<UpdatesFile>(latestFile, { generatedAt: '', items: [] });
-  const curated = readJson<UpdatesFile>(join(DATA_DIR, 'updates/curated.json'), { generatedAt: '', items: [] }).items;
-  const merged = mergeUpdates(prev.items, curated, incoming, now);
+  // 人が書いた動きの陰に隠れた法案（一覧には出さない）も、前回の分として重ねる。段階を人が書いた動きに映すため
+  const prevIds = new Set(prev.items.map(i => i.id));
+  const hidden = Object.values(state.gian).map(g => g.item).filter((i): i is UpdateItem => !!i && !prevIds.has(i.id));
+  const merged = mergeUpdates([...prev.items, ...hidden], curated, incoming, now);
   let items = merged.items;
   for (const st of statuses) st.added = merged.addedIds.filter(id => items.find(i => i.id === id)?.sourceId === st.id).length;
+  rememberBills(state.gian, items, merged.shadowed);
+
+  // ここから先の段：資料 → AIによる整形 → 資料のポイント → 案件。同じページは1回の実行で1度だけ取る
+  const allFailed = statuses.every(s => !s.ok);
+  const pages = new PageCache(http);
+  const ai = opts.enrich && !!env('ANTHROPIC_API_KEY');
+  const noKey = opts.enrich ? '飛ばしました（ANTHROPIC_API_KEY が設定されていません）' : '飛ばしました（--no-enrich）';
+  const derived = new Map<string, UpdateItem>();
+
+  let withDocs = 0;
+  if (ATTACH_LIMIT > 0 && !allFailed) {
+    const r = await attachDocs(items, pages, { limit: ATTACH_LIMIT, sources: new Set(classifyDefs().keys()), now, log: ctx.log });
+    items = r.items;
+    withDocs = r.withDocs;
+    for (const c of r.changed) derived.set(c.id, c);
+    console.log(`  ○ 発表に付いた資料: ${r.changed.length}件を確かめ、${r.withDocs}件に資料${r.failed ? `（${r.failed}件は取得できず、次回やり直し）` : ''}`);
+  } else console.log(`  － 発表に付いた資料: ${allFailed ? '飛ばしました（どの情報源も取得できなかったため）' : '止めています（YUKUE_ATTACH_LIMIT=0）'}`);
 
   let enriched = 0;
-  if (opts.enrich && ENRICH_LIMIT > 0 && env('ANTHROPIC_API_KEY')) {
-    const r = await enrichItems(items, createClaudeEnricher(), http, { limit: ENRICH_LIMIT, minImportance: 50, log: ctx.log });
+  if (ai && ENRICH_LIMIT > 0 && !allFailed) {
+    const r = await enrichItems(items, createClaudeEnricher(), pages, { limit: ENRICH_LIMIT, minImportance: 50, log: ctx.log });
     items = r.items;
     enriched = r.done;
-  }
+    console.log(`  ○ AIによる整形: ${enriched}件`);
+  } else console.log(`  － AIによる整形: ${ai ? '止めています' : noKey}`);
+
+  let pointed = 0;
+  if (ai && POINTS_LIMIT > 0 && !allFailed) {
+    const r = await writePoints(items, { client: createPointsClient(), pages }, { limit: POINTS_LIMIT, now, log: ctx.log });
+    items = r.items;
+    pointed = r.made;
+    for (const c of r.changed) derived.set(c.id, c);
+    console.log(`  ○ 資料のポイント（AI）: ${r.tried}件を試し、${r.made}件にポイント`);
+  } else console.log(`  － 資料のポイント（AI）: ${ai ? '止めています' : noKey}`);
+
+  const matters = await makeMatters({
+    dataDir: DATA_DIR, items, gian: state.gian, now,
+    ...(ai && !allFailed ? { ai: { writer: createClaudeOpenPointWriter(), pages, log: ctx.log } } : {})
+  });
+  for (const e of matters.errors) console.log(`  × 人が定義した案件を読めませんでした: ${e}`);
+  console.log(`  ○ 案件: ${countMatters(matters.file.items)}` + (matters.asked ? ` ／ まだ決まっていないことをAIに${matters.asked}件尋ね、${matters.added}点` : ''));
 
   const briefing = buildBriefing(items, readJson<Briefing | null>(join(DATA_DIR, 'briefing.json'), null), now);
   const reportFile = join(DATA_DIR, 'runs/latest.json');
@@ -104,22 +147,26 @@ async function collect(opts: { only?: string[]; dryRun: boolean; enrich: boolean
     totals: { fetched: statuses.reduce((n, s) => n + s.fetched, 0), added: merged.addedIds.length, items: items.length }
   };
 
-  console.log(`\n  取得 ${report.totals.fetched}件 ／ 新しく加わったもの ${report.totals.added}件 ／ 一覧 ${items.length}件` + (enriched ? ` ／ AIで整形 ${enriched}件` : '') + ` ／ 通信 ${http.requests}回`);
+  const derivedTotals = ` ／ 資料つき ${withDocs}件` + (enriched ? ` ／ AIで整形 ${enriched}件` : '') + (pointed ? ` ／ 資料のポイント ${pointed}件` : '') + ` ／ 案件 ${matters.file.items.length}件`;
+  console.log(`\n  取得 ${report.totals.fetched}件 ／ 新しく加わったもの ${report.totals.added}件 ／ 一覧 ${items.length}件` + derivedTotals + ` ／ 通信 ${http.requests}回`);
   const fresh = items.filter(i => merged.addedIds.includes(i.id) && !i.noise).sort((a, b) => b.importance - a.importance).slice(0, 12);
   if (fresh.length) {
     console.log('\n  新しく加わったもの（重要度の高い順）');
     for (const i of fresh) console.log(`    ${String(i.importance).padStart(3)}  ${i.date}  [${i.type}/${i.theme}] ${i.title.slice(0, 60)}${i.stage ? `（${i.stage.label}）` : ''}`);
   }
 
-  const allFailed = statuses.every(s => !s.ok);
-  ciSummary(statuses, `取得 ${report.totals.fetched}件 ／ 新しく加わったもの ${report.totals.added}件 ／ 一覧 ${items.length}件` + (enriched ? ` ／ AIで整形 ${enriched}件` : '') + (opts.dryRun ? ' ／ 試運転（書き出しなし）' : ''), now);
+  ciSummary(statuses, `取得 ${report.totals.fetched}件 ／ 新しく加わったもの ${report.totals.added}件 ／ 一覧 ${items.length}件` + derivedTotals + (opts.dryRun ? ' ／ 試運転（書き出しなし）' : ''), now);
   if (opts.dryRun) { console.log('\n  --dry-run のため、書き出していません。'); return allFailed ? 1 : 0; }
   if (!allFailed) {
     writeJson(latestFile, { generatedAt: now.toISOString(), items } satisfies UpdatesFile);
-    const enrichedById = new Map(items.map(i => [i.id, i] as const));
-    writeArchive(DATA_DIR, merged.touched.map(t => enrichedById.get(t.id) ?? t), now);
+    // 保管用ファイルには、今回触った項目と、資料やポイントを付けた項目を、最後の姿で書く
+    const finalById = new Map(items.map(i => [i.id, i] as const));
+    const archived = new Map(merged.touched.map(t => [t.id, finalById.get(t.id) ?? t] as const));
+    for (const id of derived.keys()) if (finalById.has(id)) archived.set(id, finalById.get(id)!);
+    writeArchive(DATA_DIR, [...archived.values()], now);
     writeJson(join(DATA_DIR, 'briefing.json'), briefing);
     if (grants) writeJson(join(DATA_DIR, 'programs/jgrants.json'), { generatedAt: now.toISOString(), items: grants } satisfies JGrantsFile);
+    writeJson(join(DATA_DIR, 'matters.json'), matters.file);
     saveState(DATA_DIR, state, now);
   }
   writeJson(healthFile, Object.fromEntries(registered.filter(s => health[s.id]).map(s => [s.id, health[s.id]])));
