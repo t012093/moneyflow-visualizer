@@ -19,6 +19,23 @@ export function terms(query: string | undefined | null): string[] {
   return [...new Set(norm(query).split(/[\s,、，]+/).filter(Boolean))];
 }
 
+/**
+ * 合うものがなかったときに、ゆるめて探し直すことば。
+ * 「防衛費」「社会保障費」のような「〇〇費」は、予算の名前では「防衛」「社会保障関係費」と書かれることが多いので、
+ * 終わりの「費」を外す（外したあとが2字以上のときだけ）。ゆるめられることばがなければ null。
+ */
+export function looserTerms(ts: readonly string[]): string[] | null {
+  let changed = false;
+  const out = ts.map(t => {
+    if (t.length >= 3 && t.endsWith('費')) {
+      changed = true;
+      return t.slice(0, -1);
+    }
+    return t;
+  });
+  return changed ? [...new Set(out)] : null;
+}
+
 /** 探す対象の欄。text は norm() したもの、w はその欄の重み */
 export interface Field {
   text: string;

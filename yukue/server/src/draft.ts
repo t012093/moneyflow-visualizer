@@ -1,4 +1,5 @@
 import { betaZodOutputFormat } from '@anthropic-ai/sdk/helpers/beta/zod';
+import type { BetaMessage } from '@anthropic-ai/sdk/resources/beta/messages/messages';
 import { z } from 'zod';
 import type { ChatErrorBody, ChatUsage, DraftRequest, DraftResponse, DraftSection } from '../../shared/chat.ts';
 import { fallbackParams, isApiError, readUsage, type ModelClient } from './anthropic.ts';
@@ -28,6 +29,28 @@ export const DRAFT_SYSTEM = `あなたは、本人が自分で申請書を書く
 export const DraftOutput = z.object({
   sections: z.array(z.object({ id: z.string(), name: z.string(), text: z.string() }))
 });
+
+/** API に渡す形の指定（JSON スキーマ）。読み取りは readJson() と DraftOutput で行う */
+const { type: formatType, schema: formatSchema } = betaZodOutputFormat(DraftOutput);
+const DRAFT_FORMAT = { type: formatType, schema: formatSchema };
+
+/**
+ * 答えの文を JSON として読む。引き継ぎ（fallback）があったときは、最後の区切りより後の文だけを使う。
+ * 読めないときは null（呼ぶ側で 502 にする）。
+ */
+export function readJson(msg: BetaMessage): unknown {
+  const content = msg.content;
+  const boundary = content.map(b => b.type).lastIndexOf('fallback');
+  const textOut = content
+    .slice(boundary + 1)
+    .flatMap(b => (b.type === 'text' ? [b.text] : []))
+    .join('');
+  try {
+    return JSON.parse(textOut);
+  } catch {
+    return null;
+  }
+}
 
 export const DRAFT_NOTE =
   'これは、ご自身の申請書を書くための下書きです。内容を確かめて直し、【要記入：…】の部分を埋めてから、ご自身で提出してください。ゆくえが提出することはありません。';
@@ -121,13 +144,13 @@ export async function runDraft(req: DraftRequest, deps: DraftDeps, signal: Abort
   if (!p.apply?.draft) return fail(400, 'invalid_request', 'この制度には、下書きを作る項目がありません。');
   const usage: ChatUsage = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, turns: 1 };
   try {
-    const msg = await deps.client.parse(
+    const msg = await deps.client.create(
       {
         model: deps.chat.model,
         max_tokens: deps.chat.maxTokens,
         system: [{ type: 'text', text: DRAFT_SYSTEM, cache_control: { type: 'ephemeral' } }],
         messages: [{ role: 'user', content: draftPrompt(p, req) }],
-        output_config: { effort: deps.chat.effort, format: betaZodOutputFormat(DraftOutput) },
+        output_config: { effort: deps.chat.effort, format: DRAFT_FORMAT },
         ...fallbackParams(deps.chat.model)
       },
       { signal }
@@ -136,10 +159,12 @@ export async function runDraft(req: DraftRequest, deps: DraftDeps, signal: Abort
     const { fallbackModel, ...used } = readUsage(msg.usage);
     Object.assign(usage, used);
     const fb = fallbackModel ? { fallbackModel } : {};
+    // 止まった理由を先に見る。途中で切れた答え・控えた答えは、決まった形として読まない
     if (msg.stop_reason === 'refusal') return { status: 200, body: { stop: 'refusal', programId: p.id, message: MSG.refusal, usage }, log: { stop: 'refusal', usage, ...fb } };
-    if (msg.stop_reason === 'max_tokens') return { status: 200, body: { stop: 'limit', programId: p.id, message: MSG.limit, usage }, log: { stop: 'limit', usage, ...fb } };
-    const parsed = DraftOutput.safeParse(msg.parsed_output);
-    if (!parsed.success) return fail(502, 'upstream', 'AIの下書きを読み取れませんでした。もう一度お試しください。', 'parse');
+    if (msg.stop_reason === 'max_tokens' || msg.stop_reason === 'model_context_window_exceeded')
+      return { status: 200, body: { stop: 'limit', programId: p.id, message: MSG.limit, usage }, log: { stop: 'limit', usage, ...fb } };
+    const parsed = DraftOutput.safeParse(readJson(msg));
+    if (!parsed.success) return { ...fail(502, 'upstream', 'AIの下書きを読み取れませんでした。もう一度お試しください。', 'parse'), log: { stop: 'error', error: 'parse', usage, ...fb } };
     return {
       status: 200,
       body: { stop: 'end', programId: p.id, sections: alignSections(p, parsed.data.sections), note: DRAFT_NOTE, usage },

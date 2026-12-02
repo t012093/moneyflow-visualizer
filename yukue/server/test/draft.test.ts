@@ -18,15 +18,18 @@ async function draft(turn: FakeTurn, body: unknown = { programId: 'jizoku-p', an
 
 test('下書き：制度が決めた節の順・数にそろえ、AIが書かなかった節は【要記入】にする', async () => {
   const { client, out, body } = await draft({
-    content: [text('{}')],
-    stop_reason: 'end_turn',
-    parsed: {
-      sections: [
-        { id: 'kouka', name: '期待できる効果', text: '【要記入：売上の見込み】を見込みます。' },
-        { id: 'gaiyo', name: '事業の概要', text: '自家焙煎のコーヒー豆を店頭で販売しています。開業は【要記入：開業した年月】です。' },
-        { id: 'extra', name: '頼んでいない節', text: '捨てられる' }
-      ]
-    }
+    content: [
+      text(
+        JSON.stringify({
+          sections: [
+            { id: 'kouka', name: '期待できる効果', text: '【要記入：売上の見込み】を見込みます。' },
+            { id: 'gaiyo', name: '事業の概要', text: '自家焙煎のコーヒー豆を店頭で販売しています。開業は【要記入：開業した年月】です。' },
+            { id: 'extra', name: '頼んでいない節', text: '捨てられる' }
+          ]
+        })
+      )
+    ],
+    stop_reason: 'end_turn'
   });
   assert.equal(out.status, 200);
   assert.equal(body.stop, 'end');
@@ -38,10 +41,10 @@ test('下書き：制度が決めた節の順・数にそろえ、AIが書かな
   assert.match(body.note, /ご自身で提出/);
 
   // AIへの渡し方：構造化した出力、フォールバック、未入力の印、データとしての扱い
-  const p = client.parseCalls[0]!;
+  const p = client.createCalls[0]!;
   assert.equal(p.model, 'claude-opus-5-5');
   assert.equal(p.output_config?.effort, 'low');
-  assert.ok(p.output_config?.format, '決まった形で受け取る');
+  assert.equal(p.output_config?.format?.type, 'json_schema', '決まった形で受け取る');
   assert.equal(p.fallbacks, 'default');
   const prompt = p.messages[0]!.content as string;
   assert.match(prompt, /自家焙煎のコーヒー豆を店頭で売っています。/);
@@ -57,8 +60,13 @@ test('下書き：答えを控えた（refusal）・長すぎた（max_tokens）
   assert.equal(refused.out.status, 200);
   assert.equal(refused.body.stop, 'refusal');
   assert.match('message' in refused.body ? refused.body.message : '', /作れませんでした/);
-  const long = await draft({ content: [text('{')], stop_reason: 'max_tokens' });
+  const long = await draft({ content: [text('{"sections":[{"id":"gaiyo","name":"事業の概要","text":"自家焙煎の')], stop_reason: 'max_tokens' });
+  assert.equal(long.out.status, 200);
   assert.equal(long.body.stop, 'limit');
+  // 文を書きかけてから控えたとき
+  const partial = await draft({ content: [text('{"sections":[')], stop_reason: 'refusal' });
+  assert.equal(partial.out.status, 200);
+  assert.equal(partial.body.stop, 'refusal');
   // 引き継ぎ先のモデルも断ったとき：使った量は両方の合計で、ログに答えたモデルを残す
   const chain = await draft({
     content: [],
@@ -80,9 +88,12 @@ test('下書き：答えを控えた（refusal）・長すぎた（max_tokens）
 });
 
 test('下書き：AIの答えが決まった形でないときは 502', async () => {
-  const r = await draft({ content: [text('x')], stop_reason: 'end_turn', parsed: { wrong: true } });
+  const r = await draft({ content: [text('{"wrong":true}')], stop_reason: 'end_turn' });
   assert.equal(r.out.status, 502);
   assert.equal(r.body.error?.code, 'upstream');
+  // JSON として読めない文も 502（500 にはしない）
+  const bad = await draft({ content: [text('{"sections":[')], stop_reason: 'end_turn' });
+  assert.equal(bad.out.status, 502);
 });
 
 test('下書き：ない制度は 404、下書きの項目のない制度は 400', async () => {
@@ -92,7 +103,7 @@ test('下書き：ない制度は 404、下書きの項目のない制度は 400
   assert.equal(nf.status, 404);
   const nd = await runDraft({ programId: 'jidou', answers: {} }, deps, new AbortController().signal);
   assert.equal(nd.status, 400);
-  assert.equal(client.parseCalls.length, 0, 'AIは呼ばない');
+  assert.equal(client.createCalls.length, 0, 'AIは呼ばない');
 });
 
 test('下書き：受け取るものの確かめ', () => {

@@ -163,10 +163,13 @@ export function createApp(deps: AppDeps): App {
     if (req.method === 'OPTIONS') return preflight(req, res, 'Content-Type, Accept, Authorization, Mcp-Protocol-Version, Mcp-Session-Id, Last-Event-ID', expose);
     // ブラウザーから呼ばれたときは、許可した画面からだけ受ける（DNS リバインディング対策）
     if (!checkOrigin(req, res, expose)) return sendJson(res, 403, { jsonrpc: '2.0', error: { code: -32000, message: 'この場所からは呼べません。' }, id: null });
-    if (req.method !== 'POST') return sendJson(res, 405, { jsonrpc: '2.0', error: { code: -32000, message: 'Method not allowed.' }, id: null }, { Allow: 'POST, OPTIONS' });
+    if (req.method !== 'POST') return sendJson(res, 405, { jsonrpc: '2.0', error: { code: -32000, message: 'POST で呼んでください。' }, id: null }, { Allow: 'POST, OPTIONS' });
     if (!admit(req, res, mcpLimiter, false)) return;
     const body = await readJson(req, config.limits.maxBodyBytes);
     if (!body.ok) return sendJson(res, body.status, { jsonrpc: '2.0', error: { code: body.status === 400 ? -32700 : -32600, message: body.message }, id: null });
+    // まとめて送る形（バッチ）は受けない。1回の POST で道具を何十回も呼べると、回数の制限が効かなくなるため。
+    // いまの MCP の決まり（2025-06-18 版）には、バッチはない
+    if (Array.isArray(body.value)) return sendJson(res, 400, { jsonrpc: '2.0', error: { code: -32600, message: 'まとめて送る形（バッチ）には対応していません。1回に1つずつ送ってください。' }, id: null });
     // セッションを持たないので、リクエストごとにサーバーと受け口を作って捨てる
     const server = buildMcpServer(data, () => new Date(clock()));
     const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });

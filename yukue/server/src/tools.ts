@@ -2,7 +2,7 @@ import { z } from 'zod';
 import type { ChatAction, ChatViewId } from '../../shared/chat.ts';
 import type { CatalogItem, JGrant, Matter, RsProject, RsProjectLite, SourceLink, ThemeId, UpdateItem } from '../../shared/types.ts';
 import { looselyIncludes, ministryName, type Budget, type BudgetEntry, type DataStore, type Indexed, type Prog, type RsIdx } from './data.ts';
-import { addDays, capLimit, clip, dedupeSources, fmtCho, fmtYen, isHttps, norm, pct, perPerson, score, terms, YMD_RE } from './text.ts';
+import { addDays, capLimit, clip, dedupeSources, fmtCho, fmtYen, isHttps, looserTerms, norm, pct, perPerson, score, terms, YMD_RE } from './text.ts';
 
 /**
  * データを調べる道具。MCPサーバーと「AIに聞く」の両方が、この定義をそのまま使う。
@@ -123,17 +123,28 @@ const UPDATE_TYPE_IDS = ['law', 'budget', 'tax', 'system', 'grant', 'news'] as c
 const THEME_IDS = ['social', 'debt', 'local', 'defense', 'infra', 'edu', 'industry', 'other', 'whole'] as const;
 const AUD_IDS = ['family', 'person', 'biz', 'npo', 'local'] as const;
 
+/** 必ず入れることば。空白や読点だけのものは受けない（すべてに合ってしまうため） */
+const queryArg = (desc: string) => z.string().refine(v => terms(v).length > 0, { message: 'ことばを入れてください' }).describe(desc);
 const limitArg = z.number().optional().describe('返す件数（既定10、最大30）');
 const ymdArg = (d: string) => z.string().regex(YMD_RE).optional().describe(d);
 
-/** 検索の結果を、点数の高い順（同点は tie の順）に並べる */
+/**
+ * 検索の結果を、点数の高い順（同点は tie の順）に並べる。
+ * ひとつも合わなかったときは、「〇〇費」を「〇〇」にゆるめて探し直す（looserTerms）。
+ */
 function rank<T>(list: readonly Indexed<T>[], ts: string[], tie: (a: T, b: T) => number, keep: (x: T) => boolean = () => true, boost: (x: T) => number = () => 1): T[] {
-  const hits: { x: T; s: number }[] = [];
-  for (const { item, fields } of list) {
-    if (!keep(item)) continue;
-    const s = score(fields, ts) * boost(item);
-    if (s > 0) hits.push({ x: item, s });
-  }
+  const run = (words: string[]) => {
+    const hits: { x: T; s: number }[] = [];
+    for (const { item, fields } of list) {
+      if (!keep(item)) continue;
+      const s = score(fields, words) * boost(item);
+      if (s > 0) hits.push({ x: item, s });
+    }
+    return hits;
+  };
+  let hits = run(ts);
+  const looser = hits.length ? null : looserTerms(ts);
+  if (looser) hits = run(looser);
   return hits.sort((a, b) => b.s - a.s || tie(a.x, b.x)).map(h => h.x);
 }
 
@@ -327,12 +338,24 @@ function programLite(p: Prog, today: string) {
   };
 }
 
-function jgrantLite(g: JGrant) {
+/** Jグランツの補助金の受付の状態（きょうの日付で決める） */
+function jgrantStatus(g: JGrant, today: string): '受付中' | '受付開始前' | '締切済み' {
+  if (g.end && g.end < today) return '締切済み';
+  if (g.start && g.start > today) return '受付開始前';
+  return '受付中';
+}
+
+/** 締切を過ぎていないか（受付開始前のものは含む） */
+const jgrantNotClosed = (g: JGrant, today: string): boolean => !g.end || g.end >= today;
+
+function jgrantLite(g: JGrant, today: string) {
   return {
     id: g.id,
     title: g.title,
     area: g.area,
     maxAmount: fmtYen(g.maxAmount),
+    status: jgrantStatus(g, today),
+    openNow: jgrantOpen(g, today),
     start: g.start,
     end: g.end,
     ...(g.employees ? { employees: g.employees } : {}),
@@ -413,7 +436,8 @@ const getBudgetItem = tool({
     let e = id ? b.entries.find(x => x.item.id === id)?.item : undefined;
     if (!e && (name || id)) {
       const ts = terms(name ?? id);
-      e = rank(b.entries, ts, (x, y) => y.v - x.v)[0];
+      // 空白だけの名前では探さない（すべてに合ってしまうため）
+      if (ts.length) e = rank(b.entries, ts, (x, y) => y.v - x.v)[0];
     }
     if (!e) return { found: false, note: '予算のデータに、その項目は見つかりません。show_flow で全体の一覧を見てください。', sources: [] };
     return budgetEntryResult(data, b, e);
@@ -511,7 +535,8 @@ const findPrograms = tool({
   title: '制度・補助金をさがす',
   label: '制度・補助金をさがしています',
   description:
-    '個人・家庭・事業者などが使える制度と補助金をさがします。2種類を分けて返します：人が公式ページをもとに整えた主な制度（curated）と、Jグランツ（国の補助金の電子申請サイト）で受付中の補助金（jgrants）。' +
+    '個人・家庭・事業者などが使える制度と補助金をさがします。2種類を分けて返します：人が公式ページをもとに整えた主な制度（curated）と、Jグランツ（国の補助金の電子申請サイト）に載っている補助金（jgrants）。' +
+    'Jグランツの補助金は、締切を過ぎたものを除いて返します（includeClosed で含められます）。受付開始前のものも含むので、項目ごとの status（受付中・受付開始前・締切済み）と openNow を伝えてください。' +
     '立場・地域・ことば・いま受付中か・締切が何日以内か、で絞り込めます。「子育て世帯が使える制度は？」「東京都の中小企業向けの補助金」「締切が近い補助金」などを聞かれたら使います。' +
     'Jグランツの補助金には立場の情報がないので、立場では絞り込みません。対象になるかの判断はせず、条件は公式ページで確かめるよう伝えてください。',
   input: z.object({
@@ -519,6 +544,7 @@ const findPrograms = tool({
     area: z.string().optional().describe('都道府県（例：東京都）。Jグランツの対象地域で絞り込む（「全国」のものは含める）'),
     query: z.string().optional().describe('ことば（例：省エネ 設備）'),
     openNow: z.boolean().optional().describe('いま受け付けているものだけ'),
+    includeClosed: z.boolean().optional().describe('締切を過ぎたJグランツの補助金も含める（既定は含めない）'),
     deadlineWithinDays: z.number().optional().describe('締切が、きょうから何日以内のものだけ'),
     source: z.enum(['all', 'curated', 'jgrants']).optional().describe('どちらから探すか（既定 all）'),
     limit: limitArg
@@ -554,14 +580,19 @@ const findPrograms = tool({
         const area = q.area ? norm(q.area) : null;
         const keep = (g: JGrant) =>
           (!area || norm(g.area).includes(area) || g.area.includes('全国')) &&
+          (q.includeClosed || jgrantNotClosed(g, today)) &&
           (!q.openNow || jgrantOpen(g, today)) &&
           (!until || (!!g.end && g.end >= today && g.end <= until));
-        const soonest = (a: JGrant, b: JGrant) => (a.end ?? '9999') < (b.end ?? '9999') ? -1 : (a.end ?? '9999') > (b.end ?? '9999') ? 1 : 0;
+        // 受付中 → 受付開始前 → 締切済み の順に、その中は締切の近い順
+        const rankOf = (g: JGrant) => ['受付中', '受付開始前', '締切済み'].indexOf(jgrantStatus(g, today));
+        const soonest = (a: JGrant, b: JGrant) =>
+          rankOf(a) - rankOf(b) || ((a.end ?? '9999') < (b.end ?? '9999') ? -1 : (a.end ?? '9999') > (b.end ?? '9999') ? 1 : 0);
         const hits = ts.length ? rank(jg.list, ts, soonest, keep) : jg.list.map(x => x.item).filter(keep).sort(soonest);
         const items = hits.slice(0, limit);
-        out.jgrants = { generatedAt: jg.generatedAt, total: hits.length, items: items.map(jgrantLite) };
+        out.jgrants = { generatedAt: jg.generatedAt, total: hits.length, items: items.map(g => jgrantLite(g, today)) };
         sources.push(...items.map(g => ({ name: `Jグランツ：${g.title}`, url: g.url })));
         if (q.audience) notes.push('Jグランツの補助金には立場の情報がないため、立場では絞り込んでいません。');
+        if (!q.includeClosed) notes.push('Jグランツの補助金は、締切を過ぎたものを除いています。');
       }
     }
     if (notes.length) out.notes = notes;
@@ -577,7 +608,7 @@ const search = tool({
     'ことばで、政策の動き・制度と補助金・案件・予算の項目・行政事業レビューの事業・国のデータの目録をまとめて検索し、種類ごとに返します。' +
     '何について聞かれているか、どの道具で調べればよいかが分からないときに、最初に使います。空白で区切ると、すべてを含むものを探します（カタカナとひらがな、全角と半角は区別しません）。',
   input: z.object({
-    query: z.string().min(1).describe('探すことば'),
+    query: queryArg('探すことば'),
     limit: z.number().optional().describe('種類ごとに返す件数（既定5、最大10）')
   }),
   handler: ({ query, limit }, { data, today }) => {
@@ -606,9 +637,10 @@ const search = tool({
     }
     const jg = data.jgrants();
     if (jg) {
-      const hits = rank(jg.list, ts, () => 0);
+      // 締切を過ぎた補助金は出さない
+      const hits = rank(jg.list, ts, () => 0, g => jgrantNotClosed(g, today));
       programTotal += hits.length;
-      programs.push(...hits.slice(0, Math.max(0, n - programs.length)).map(g => ({ from: 'Jグランツ', ...jgrantLite(g) })));
+      programs.push(...hits.slice(0, Math.max(0, n - programs.length)).map(g => ({ from: 'Jグランツ', ...jgrantLite(g, today) })));
     }
     groups.programs = cur || jg ? { total: programTotal, items: programs.slice(0, n) } : unavailable('制度');
 
@@ -826,7 +858,7 @@ const searchPayees = tool({
     '行政事業レビューで、国の事業からお金を受け取った法人を、名前か法人番号（13桁）でさがします。記載された支出額の合計、記載の件数、金額の大きい事業を返します。' +
     '「〇〇株式会社は国からいくら受け取っている？」と聞かれたら使います。金額は円。支出の段階が重なると二重に数えていることがあり、レビューの対象の事業だけの合計です。',
   input: z.object({
-    query: z.string().min(1).describe('法人名（一部でよい）か法人番号（13桁）'),
+    query: queryArg('法人名（一部でよい）か法人番号（13桁）'),
     limit: limitArg
   }),
   handler: ({ query, limit }, { data }) => {

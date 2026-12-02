@@ -8,10 +8,10 @@ const data = store();
 /** 道具を呼び、成功したことを確かめて結果を返す */
 // 結果の中身は道具ごとにちがうので、テストでは形を決めずに読む
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-function call(name: string, input: unknown, d = data): Record<string, any> {
+function call(name: string, input: unknown, d = data, today?: string): Record<string, any> {
   const t = TOOL_BY_NAME.get(name);
   assert.ok(t, `道具 ${name} がある`);
-  const r = t.run(input, ctx(d));
+  const r = t.run(input, ctx(d, today));
   assert.ok(r.ok, `${name} が成功する：${r.ok ? '' : r.error}`);
   // どの結果も、そのまま JSON にでき、出典の並びを持つ
   assert.doesNotThrow(() => JSON.stringify(r.result));
@@ -124,6 +124,19 @@ describe('get_budget_item', () => {
     assert.equal(p.budget, '1.5億円');
   });
 
+  test('「〇〇費」の言い方でも見つける（防衛費 → 防衛、社会保障費 → 社会保障）', () => {
+    assert.equal(call('get_budget_item', { name: '防衛費' }).id, 'defense');
+    assert.equal(call('get_budget_item', { name: '社会保障費' }).id, 'social');
+    // そのままの名前で合うものがあれば、ゆるめない
+    assert.equal(call('get_budget_item', { name: '国債費' }).id, 'debt');
+    assert.ok(call('search', { query: '防衛費' }).groups.budget.items.some((b: { id: string }) => b.id === 'defense'));
+    assert.equal(call('search_projects', { query: '研修費' }).items[0].id, '000001');
+  });
+
+  test('空白だけの名前では、いちばん大きい項目を返したりしない', () => {
+    assert.equal(call('get_budget_item', { name: '   ' }).found, false);
+  });
+
   test('見つからないとき・事業のデータがないとき', () => {
     assert.equal(call('get_budget_item', { name: 'まったくない項目' }).found, false);
     const r = withoutOptional(d => call('get_budget_item', { id: '000031' }, d));
@@ -201,8 +214,30 @@ describe('find_programs', () => {
   test('立場で絞り込む（Jグランツは立場の情報がないので絞らず、そう伝える）', () => {
     const r = call('find_programs', { audience: 'family' });
     assert.deepEqual(r.curated.items.map((p: { id: string }) => p.id), ['jidou']);
-    assert.equal(r.jgrants.total, 4);
+    assert.equal(r.jgrants.total, 3, '締切を過ぎたものは既定で外す');
     assert.ok(r.notes.some((n: string) => n.includes('立場')));
+  });
+
+  test('Jグランツ：締切を過ぎたものは既定で外し、項目ごとに受付の状態を付ける', () => {
+    const r = call('find_programs', { source: 'jgrants' });
+    assert.equal(r.jgrants.total, 3);
+    assert.ok(r.jgrants.items.every((g: { status: string; openNow: boolean }) => g.status === '受付中' && g.openNow === true));
+    assert.ok(r.notes.some((n: string) => n.includes('締切を過ぎたもの')));
+    const all = call('find_programs', { source: 'jgrants', includeClosed: true });
+    assert.equal(all.jgrants.total, 4);
+    // 受付中のものが先、締め切ったものは最後
+    const last = all.jgrants.items.at(-1);
+    assert.equal(last.id, 'a0WfQ000003CYIjUAO');
+    assert.equal(last.status, '締切済み');
+    assert.equal(last.openNow, false);
+    // 受付開始前
+    const early = call('find_programs', { source: 'jgrants' }, data, '2026-04-01');
+    assert.ok(early.jgrants.items.some((g: { status: string; openNow: boolean }) => g.status === '受付開始前' && !g.openNow));
+    // まとめて検索でも、締め切ったものは出さない
+    const s = call('search', { query: 'ポスト5G' });
+    assert.equal(s.groups.programs.items.filter((p: { from: string }) => p.from === 'Jグランツ').length, 0);
+    const z = call('search', { query: 'ゼロエミッション' });
+    assert.ok(z.groups.programs.items.every((p: { from: string; status?: string }) => p.from !== 'Jグランツ' || p.status === '受付中'));
   });
 
   test('いま受付中・締切が近い・地域', () => {
@@ -212,8 +247,9 @@ describe('find_programs', () => {
     const soon = call('find_programs', { source: 'jgrants', deadlineWithinDays: 3 });
     assert.deepEqual(soon.jgrants.items.map((g: { id: string }) => g.id), ['a0WJ200000CDbyjMAD']);
     assert.equal(soon.curated, undefined);
-    assert.equal(call('find_programs', { source: 'jgrants', area: '大阪府' }).jgrants.total, 2, '全国のものだけ');
-    assert.equal(call('find_programs', { source: 'jgrants', area: '東京都' }).jgrants.total, 4);
+    assert.equal(call('find_programs', { source: 'jgrants', area: '大阪府', includeClosed: true }).jgrants.total, 2, '全国のものだけ');
+    assert.equal(call('find_programs', { source: 'jgrants', area: '東京都', includeClosed: true }).jgrants.total, 4);
+    assert.equal(call('find_programs', { source: 'jgrants', area: '東京都' }).jgrants.total, 3);
   });
 
   test('ことば（かなのちがいを吸収）', () => {
@@ -258,6 +294,14 @@ describe('search', () => {
     const r = call('search', { query: '内閣', limit: 50 });
     assert.ok(r.groups.updates.items.length <= 10);
     assert.equal(call('search', { query: 'の' }).groups.updates.items.length, 5);
+  });
+
+  test('空白や読点だけのことばは受けない（すべてに合ってしまうため）', () => {
+    for (const [name, query] of [['search', '   '], ['search', '、　'], ['search_payees', ' ']] as const) {
+      const r = TOOL_BY_NAME.get(name)!.run({ query }, ctx(data));
+      assert.equal(r.ok, false, `${name}「${query}」`);
+      assert.match(r.ok ? '' : r.error, /ことばを入れてください/);
+    }
   });
 });
 

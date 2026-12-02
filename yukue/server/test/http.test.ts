@@ -125,7 +125,7 @@ describe('HTTP', () => {
 
   test('POST /api/draft：節ごとの下書きを JSON で返す', async () => {
     const d = await start({
-      client: fakeClient([{ content: [text('{}')], stop_reason: 'end_turn', parsed: { sections: [{ id: 'gaiyo', name: '事業の概要', text: 'コーヒー豆を販売しています。' }] } }])
+      client: fakeClient([{ content: [text(JSON.stringify({ sections: [{ id: 'gaiyo', name: '事業の概要', text: 'コーヒー豆を販売しています。' }] }))], stop_reason: 'end_turn' }])
     });
     try {
       const res = await post(d.base + '/api/draft', { programId: 'jizoku-p', answers: { q1: 'コーヒー豆を販売' } }, { origin: ORIGIN });
@@ -154,6 +154,14 @@ describe('HTTP', () => {
     }
     const get = await fetch(s.base + '/mcp');
     assert.equal(get.status, 405);
+    assert.match(((await get.json()) as { error: { message: string } }).error.message, /POST で呼んでください/);
+    // まとめて送る形（バッチ）は受けない（回数の制限をすり抜けられないように）
+    const call = (id: number) => ({ jsonrpc: '2.0', id, method: 'tools/call', params: { name: 'search', arguments: { query: '予算' } } });
+    const batch = await post(s.base + '/mcp', [call(1), call(2)], { accept: 'application/json, text/event-stream' });
+    assert.equal(batch.status, 400);
+    const bb = (await batch.json()) as { error: { code: number; message: string } };
+    assert.equal(bb.error.code, -32600);
+    assert.match(bb.error.message, /バッチ/);
     const evil = await post(s.base + '/mcp', { jsonrpc: '2.0', id: 1, method: 'tools/list' }, { origin: 'https://evil.example', accept: 'application/json, text/event-stream' });
     assert.equal(evil.status, 403);
   });

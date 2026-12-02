@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { addDays, capLimit, dedupeSources, field, fmtCho, fmtYen, norm, perPerson, score, terms, todayJst } from '../src/text.ts';
+import { addDays, capLimit, dedupeSources, field, fmtCho, fmtYen, looserTerms, norm, perPerson, score, terms, todayJst } from '../src/text.ts';
 
 test('文字合わせ：全角・半角、大文字・小文字、カタカナ・ひらがなをそろえる', () => {
   assert.equal(norm('ﾎｼﾞｮｷﾝ'), norm('ほじょきん'));
@@ -65,4 +65,12 @@ test('出典：同じURLは1つにまとめ、https でないものは外す', (
     { name: 'A', url: 'https://example.com/a' },
     { name: 'https://example.com/c', url: 'https://example.com/c' }
   ]);
+});
+
+test('ゆるめた探し直し：終わりの「費」を外す', () => {
+  assert.deepEqual(looserTerms(['防衛費']), ['防衛']);
+  assert.deepEqual(looserTerms(['社会保障費', '年金']), ['社会保障', '年金']);
+  assert.equal(looserTerms(['年金']), null, 'ゆるめられることばがない');
+  assert.equal(looserTerms(['経費'.slice(1)]), null, '「費」だけは外さない');
+  assert.equal(looserTerms(['旅費']), null, '外すと1字になるものは外さない');
 });

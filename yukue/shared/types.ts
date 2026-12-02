@@ -268,7 +268,10 @@ export interface ProgramRule {
   otherwise?: 'no' | 'later' | 'maybe';
 }
 
-/** Jグランツの公開APIから取った、受付中の補助金。 */
+/**
+ * Jグランツの公開APIから取った補助金。取った時点で受付中だったもの。
+ * あとで締切を過ぎたものも、次に取り直すまでは残る。受付中かどうかは、読む側が start と end を今日の日付とくらべて決める。
+ */
 export interface JGrant {
   id: string;
   title: string;

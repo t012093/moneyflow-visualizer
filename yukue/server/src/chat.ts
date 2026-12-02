@@ -241,6 +241,7 @@ export async function runChat(req: ChatRequest, deps: ChatDeps, emit: (ev: ChatE
 
   try {
     let retries = 0;
+    const announced = new Set<string>();
     for (let turn = 1; turn <= chat.maxTurns; ) {
       const last = turn === chat.maxTurns;
       const stream = client.stream(
@@ -261,10 +262,22 @@ export async function runChat(req: ChatRequest, deps: ChatDeps, emit: (ev: ChatE
       );
       let streamedText = false;
       let msg: BetaMessage;
+      // この回で届いた分の使った量（途中で失敗したときに数えるため）
+      const seen = { started: false, input: 0, output: 0, cacheRead: 0, cacheWrite: 0 };
       try {
         for await (const ev of stream) {
-          if (ev.type === 'content_block_start' && ev.content_block.type === 'tool_use') {
-            emit({ type: 'tool', name: ev.content_block.name, label: TOOL_BY_NAME.get(ev.content_block.name)?.label ?? 'データを調べています' });
+          if (ev.type === 'message_start') {
+            const u = ev.message.usage;
+            Object.assign(seen, { started: true, input: u.input_tokens ?? 0, output: u.output_tokens ?? 0, cacheRead: u.cache_read_input_tokens ?? 0, cacheWrite: u.cache_creation_input_tokens ?? 0 });
+          } else if (ev.type === 'message_delta') {
+            seen.output = ev.usage.output_tokens ?? seen.output;
+          } else if (ev.type === 'content_block_start' && ev.content_block.type === 'tool_use') {
+            // やり直した回で、同じ道具をもう一度知らせない
+            const key = `${ev.index}:${ev.content_block.name}`;
+            if (!announced.has(key)) {
+              announced.add(key);
+              emit({ type: 'tool', name: ev.content_block.name, label: TOOL_BY_NAME.get(ev.content_block.name)?.label ?? 'データを調べています' });
+            }
           } else if (ev.type === 'content_block_delta' && ev.delta.type === 'text_delta' && ev.delta.text) {
             streamedText = true;
             emit({ type: 'text', text: ev.delta.text });
@@ -272,13 +285,22 @@ export async function runChat(req: ChatRequest, deps: ChatDeps, emit: (ev: ChatE
         }
         msg = await stream.finalMessage();
       } catch (e) {
-        // 道具の入力のJSONが読めなかった・通信が途中で切れたときは、同じ回をやり直す（2回まで）。
+        // 失敗した回も料金がかかるので、届いていた分の使った量を数え、呼んだ回に入れる
+        usage.input += seen.input;
+        usage.output += seen.output;
+        usage.cacheRead += seen.cacheRead;
+        usage.cacheWrite += seen.cacheWrite;
+        if (seen.started) usage.turns++;
+        // 道具の入力のJSONが読めなかった・通信が途中で切れたときは、同じ回をやり直す（続けて2回まで）。
+        // やり直しも呼んだ回に数え、上限（maxTurns）を超えては呼ばない。
         // API のエラー、中断、すでに文を流したあとは、やり直さない
-        if (signal.aborted || isApiError(e) || streamedText || retries >= 2) throw e;
+        if (signal.aborted || isApiError(e) || streamedText || retries >= 2 || turn >= chat.maxTurns) throw e;
         retries++;
+        turn++;
         continue;
       }
       retries = 0;
+      announced.clear();
       turn++;
       usage.turns++;
       // 引き継ぎがあった回は、断ったモデルの分も数える（usage.iterations）

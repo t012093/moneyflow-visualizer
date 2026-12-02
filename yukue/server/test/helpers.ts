@@ -3,7 +3,6 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { APIUserAbortError } from '@anthropic-ai/sdk';
-import type { ParsedBetaMessage } from '@anthropic-ai/sdk/lib/beta-parser';
 import type { BetaMessage, BetaRawMessageStreamEvent, MessageCreateParamsBase, MessageCreateParamsNonStreaming } from '@anthropic-ai/sdk/resources/beta/messages/messages';
 import type { ModelClient, ModelStream } from '../src/anthropic.ts';
 import { loadConfig, type Config } from '../src/config.ts';
@@ -60,8 +59,8 @@ export interface FakeTurn {
   usage?: Record<string, unknown>;
   /** イベントを流している途中で、この例外を投げる（JSON が読めない・通信が切れた などのまね） */
   throwInStream?: Error;
-  /** parse（下書き）で返す parsed_output */
-  parsed?: unknown;
+  /** throwInStream を投げる位置（何番目のイベントの前か。既定 1 = message_start の直後） */
+  throwAt?: number;
 }
 
 export const text = (t: string) => ({ type: 'text', text: t, citations: null });
@@ -108,14 +107,14 @@ function toEvents(msg: BetaMessage): BetaRawMessageStreamEvent[] {
 export interface FakeClient extends ModelClient {
   /** stream に渡されたもの（そのときの写し） */
   calls: MessageCreateParamsBase[];
-  /** parse に渡されたもの */
-  parseCalls: MessageCreateParamsNonStreaming[];
+  /** create（下書き）に渡されたもの */
+  createCalls: MessageCreateParamsNonStreaming[];
 }
 
 /** 決まった返事を順に返す、にせのクライアント */
 export function fakeClient(turns: FakeTurn[] | ((params: MessageCreateParamsBase, i: number) => FakeTurn)): FakeClient {
   const calls: MessageCreateParamsBase[] = [];
-  const parseCalls: MessageCreateParamsNonStreaming[] = [];
+  const createCalls: MessageCreateParamsNonStreaming[] = [];
   const next = (params: MessageCreateParamsBase, i: number): FakeTurn => {
     const t = typeof turns === 'function' ? turns(params, i) : turns[i];
     if (!t) throw new Error(`にせのクライアント：${i + 1}回目の返事が用意されていません`);
@@ -123,7 +122,7 @@ export function fakeClient(turns: FakeTurn[] | ((params: MessageCreateParamsBase
   };
   return {
     calls,
-    parseCalls,
+    createCalls,
     stream(params, { signal }): ModelStream {
       calls.push(structuredClone(params));
       const i = calls.length - 1;
@@ -134,7 +133,7 @@ export function fakeClient(turns: FakeTurn[] | ((params: MessageCreateParamsBase
         async *[Symbol.asyncIterator]() {
           for (const [k, e] of events.entries()) {
             if (signal.aborted) throw new APIUserAbortError();
-            if (turn.throwInStream && k === 1) throw turn.throwInStream;
+            if (turn.throwInStream && k === (turn.throwAt ?? 1)) throw turn.throwInStream;
             yield e;
             await new Promise(r => setImmediate(r));
           }
@@ -145,11 +144,11 @@ export function fakeClient(turns: FakeTurn[] | ((params: MessageCreateParamsBase
         }
       };
     },
-    async parse(params, { signal }): Promise<ParsedBetaMessage<unknown>> {
-      parseCalls.push(params);
+    async create(params, { signal }): Promise<BetaMessage> {
+      createCalls.push(params);
       if (signal.aborted) throw new APIUserAbortError();
-      const turn = next(params, parseCalls.length - 1 + calls.length);
-      return { ...toMessage(turn, params.model, parseCalls.length), parsed_output: turn.parsed ?? null } as ParsedBetaMessage<unknown>;
+      const turn = next(params, createCalls.length - 1 + calls.length);
+      return toMessage(turn, params.model, createCalls.length);
     }
   };
 }

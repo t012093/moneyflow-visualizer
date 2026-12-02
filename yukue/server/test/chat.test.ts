@@ -170,7 +170,18 @@ describe('会話の進行（にせのクライアント）', () => {
     ]);
     assert.equal(r.client.calls.length, 2);
     assert.equal(r.done.stop, 'end');
-    assert.equal(r.done.usage.turns, 1, 'やり直した回は数えない');
+    // やり直した回も料金がかかるので、呼んだ回と使った量に入れる
+    assert.equal(r.done.usage.turns, 2);
+    assert.equal(r.done.usage.input, 200);
+  });
+
+  test('やり直しは上限の回数に数え、同じ道具の表示はくり返さない', async () => {
+    const broken: FakeTurn = { content: [toolUse('t', 'search', { query: 'x' })], stop_reason: 'tool_use', throwInStream: new SyntaxError('Bad JSON'), throwAt: 3 };
+    const r = await chat([broken, broken, broken], {}, { maxTurns: 2 });
+    assert.equal(r.client.calls.length, 2, '上限（2回）までしか呼ばない');
+    assert.equal(r.of('tool').length, 1, '「調べています」は1回だけ');
+    assert.equal(r.done.stop, 'error');
+    assert.equal(r.done.usage.turns, 2);
   });
 
   test('API のエラー：error を流してから done（error）', async () => {

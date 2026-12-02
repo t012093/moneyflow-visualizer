@@ -1,5 +1,4 @@
 import Anthropic from '@anthropic-ai/sdk';
-import type { ParsedBetaMessage } from '@anthropic-ai/sdk/lib/beta-parser';
 import type {
   BetaMessage,
   BetaRawMessageStreamEvent,
@@ -21,17 +20,29 @@ export interface ModelStream extends AsyncIterable<BetaRawMessageStreamEvent> {
 export interface ModelClient {
   /** 逐次表示で呼ぶ（チャット） */
   stream(params: MessageCreateParamsBase, options: { signal: AbortSignal }): ModelStream;
-  /** 決まった形（output_config.format）の答えを受け取る（下書き） */
-  parse(params: MessageCreateParamsNonStreaming, options: { signal: AbortSignal }): Promise<ParsedBetaMessage<unknown>>;
+  /**
+   * 1回で全体を受け取る（下書き）。決まった形（output_config.format）の読み取りは呼ぶ側が行う。
+   * SDK の parse() は、stop_reason を見る前に読み取ろうとして、途中で切れた答えで例外を投げるため使わない。
+   */
+  create(params: MessageCreateParamsNonStreaming, options: { signal: AbortSignal }): Promise<BetaMessage>;
+}
+
+/** テストで、本物の SDK を、にせの通信（fetch）で動かすための指定 */
+export interface ClientTestOptions {
+  apiKey?: string;
+  baseURL?: string;
+  fetch?: (url: string | URL | Request, init?: RequestInit) => Promise<Response>;
+  maxRetries?: number;
 }
 
 /** 本物の Anthropic クライアントで作る。鍵は ANTHROPIC_API_KEY（など）から SDK が読む */
-export function createAnthropicClient(opts: { timeoutMs: number }): ModelClient {
+export function createAnthropicClient(opts: { timeoutMs: number } & ClientTestOptions): ModelClient {
   // 再試行は SDK の既定（2回）に任せる。待ち時間の上限は、チャット全体の制限時間に合わせる
-  const client = new Anthropic({ timeout: opts.timeoutMs });
+  const { timeoutMs, ...rest } = opts;
+  const client = new Anthropic({ timeout: timeoutMs, ...rest });
   return {
     stream: (params, options) => client.beta.messages.stream(params, options),
-    parse: (params, options) => client.beta.messages.parse(params, options)
+    create: (params, options) => client.beta.messages.create(params, options)
   };
 }
 
