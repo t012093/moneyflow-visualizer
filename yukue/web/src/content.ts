@@ -2,9 +2,34 @@
 import type { Audience, SourceLink, SourceStatus, ThemeId, UpdateType } from './types.ts';
 import type { IconName } from './components/Icons.tsx';
 
-export type ViewId = 'home' | 'flow' | 'updates' | 'find' | 'me' | 'apply' | 'connect' | 'about';
+export type ViewId =
+  | 'home'
+  | 'flow'
+  | 'updates'
+  | 'find'
+  | 'me'
+  | 'apply'
+  | 'connect'
+  | 'about'
+  | 'projects'
+  | 'project'
+  | 'payee'
+  | 'search';
 
-export const VIEWS: readonly ViewId[] = ['home', 'flow', 'updates', 'find', 'me', 'apply', 'connect', 'about'];
+export const VIEWS: readonly ViewId[] = [
+  'home',
+  'flow',
+  'updates',
+  'find',
+  'me',
+  'apply',
+  'connect',
+  'about',
+  'projects',
+  'project',
+  'payee',
+  'search'
+];
 
 export const VIEW_NAMES: Record<ViewId, string> = {
   home: 'ホーム',
@@ -14,7 +39,11 @@ export const VIEW_NAMES: Record<ViewId, string> = {
   me: 'マイページ',
   apply: '申請の準備',
   connect: 'AIとつなぐ',
-  about: 'このサイトについて'
+  about: 'このサイトについて',
+  projects: '事業と支出先',
+  project: '事業',
+  payee: '支出先',
+  search: 'さがす'
 };
 
 /** 動きの種類。'news' は、どれにも当てはまらない発表 */

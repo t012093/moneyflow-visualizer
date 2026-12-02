@@ -1,0 +1,77 @@
+/**
+ * ことばでさがすときの、文字のそろえ方。
+ * 全角と半角、大文字と小文字、カタカナとひらがなのちがいを気にせずにさがせるようにする。
+ */
+
+/** カタカナ（ァ〜ヶ）を、ひらがなにする */
+const toHiragana = (s: string): string => s.replace(/[ァ-ヶ]/g, ch => String.fromCharCode(ch.charCodeAt(0) - 0x60));
+
+/** 全角・半角、大文字・小文字、カタカナ・ひらがなをそろえる。空白の並びは1つの空白にし、前後の空白は取る */
+export function foldText(s: string): string {
+  return toHiragana(s.normalize('NFKC').toLowerCase()).replace(/\s+/g, ' ').trim();
+}
+
+/** さがすことばを、空白で区切る（そろえた形で返す。同じことばは1つにまとめる） */
+export function queryTerms(query: string): string[] {
+  return [...new Set(foldText(query).split(' ').filter(Boolean))];
+}
+
+/** そろえた文字列 folded が、ことばをすべて含むか。ことばが1つもなければ true */
+export function hasAllTerms(folded: string, terms: readonly string[]): boolean {
+  return terms.every(t => folded.includes(t));
+}
+
+/** 題などの文字列を、画面に出すために整える（改行や全角の空白の並びを、1つの空白にする） */
+export function tidyText(s: string): string {
+  return s.replace(/[\s　]+/g, ' ').trim();
+}
+
+export interface TextPart {
+  text: string;
+  /** さがしたことばに当たっている部分 */
+  hit: boolean;
+}
+
+/**
+ * 文字列を、さがしたことばに当たる部分と、そうでない部分に分ける（当たった所に印を付けて見せるため）。
+ * もとの文字列は書きかえない。全角・半角などをそろえてくらべ、当たった範囲をもとの文字に戻して返す。
+ * terms は queryTerms の結果（そろえた形）。
+ */
+export function markTerms(text: string, terms: readonly string[]): TextPart[] {
+  if (!text) return [];
+  const live = terms.filter(Boolean);
+  if (!live.length) return [{ text, hit: false }];
+
+  // もとの1文字（合成用の濁点などは前の字と組にする）ごとにそろえて、そろえた側の各文字が、もとのどの組から来たかを覚える
+  const units = text.match(/[\s\S][゙゚ﾞﾟ]?/gu) ?? [];
+  let folded = '';
+  const owner: number[] = [];
+  units.forEach((unit, i) => {
+    const f = toHiragana(unit.normalize('NFKC').toLowerCase()).replace(/\s/g, ' ');
+    for (let k = 0; k < f.length; k++) owner.push(i);
+    folded += f;
+  });
+
+  const hit = new Array<boolean>(units.length).fill(false);
+  for (const term of live) {
+    let from = 0;
+    for (;;) {
+      const at = folded.indexOf(term, from);
+      if (at < 0) break;
+      for (let k = at; k < at + term.length; k++) {
+        const o = owner[k];
+        if (o !== undefined) hit[o] = true;
+      }
+      from = at + 1;
+    }
+  }
+
+  const parts: TextPart[] = [];
+  units.forEach((unit, i) => {
+    const h = hit[i] === true;
+    const last = parts[parts.length - 1];
+    if (last && last.hit === h) last.text += unit;
+    else parts.push({ text: unit, hit: h });
+  });
+  return parts;
+}
