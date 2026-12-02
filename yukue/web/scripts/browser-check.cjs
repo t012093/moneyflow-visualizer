@@ -712,6 +712,70 @@ async function run() {
         );
         await go('watch');
         check(where, 'ウォッチ：消したあとは「はじめに」に戻る', (await count(`${W} .w-start`)) === 1 && (await headerCount()) === 0, undefined);
+
+        // 9. まだウォッチしていない案件を、アドレスで指して開く（さがした結果などから来たとき）
+        if (data.matters && data.matters.items.length) {
+          // 候補のボタンに並ばない案件でも開けること（一覧のいちばん後ろの案件でためす）
+          const pm = data.matters.items[data.matters.items.length - 1];
+          const openAt = async id => {
+            await page.evaluate(h => {
+              window.location.hash = h;
+            }, 'watch/' + encodeURIComponent(id));
+            await page.waitForSelector(`article[id="wa-${id}"]`);
+            await page.waitForTimeout(150);
+          };
+          await openAt(pm.id);
+          const pv = `article[id="wa-${pm.id}"]`;
+          check(
+            where,
+            'ウォッチ：まだウォッチしていない案件をアドレスで開くと、その中身をいちばん上に出す',
+            (await count(`[id="wa-${pm.id}"]`)) === 1 &&
+              (await text(`${pv} .wm-title`)) === pm.title &&
+              (await count(`${pv} ol.life > li`)) === pm.steps.length &&
+              (await count(`${pv} .wm-more:not([hidden])`)) === 1 &&
+              (await count(`${pv} button:has-text("ウォッチする")`)) >= 1 &&
+              (await page.evaluate(id => document.activeElement && document.activeElement.id === 'wa-' + id, pm.id)) &&
+              (await page.evaluate(() => localStorage.getItem('yukue.watch'))) === null,
+            { title: await text(`${pv} .wm-title`), focus: await page.evaluate(() => document.activeElement && document.activeElement.id) }
+          );
+          await noOverflow('watch（まだウォッチしていない案件）');
+          await shot('watch-preview');
+          await page.click(`${pv} .up-acts button:has-text("閉じる")`);
+          await page.waitForSelector(pv, { state: 'detached' });
+          check(where, 'ウォッチ：「閉じる」で、いつものウォッチに戻る', (await page.evaluate(() => location.hash)) === '#watch' && (await count(`${W} .w-start`)) === 1, await page.evaluate(() => location.hash));
+          await openAt(pm.id);
+          await page.click(`${pv} .wm-acts button:has-text("ウォッチする")`);
+          await page.waitForSelector(`article[id="wm-${pm.id}"]`);
+          check(
+            where,
+            'ウォッチ：そのカードの「ウォッチする」で、追っている案件に入る',
+            (await count(pv)) === 0 &&
+              (await page.evaluate(() => location.hash)) === '#watch' &&
+              (await page.evaluate(id => JSON.parse(localStorage.getItem('yukue.watch')).matters.some(m => m.id === id), pm.id)),
+            await page.evaluate(() => location.hash)
+          );
+          // ウォッチしている案件を指したときは、追っている案件のカードまで動かす（上には出さない）
+          await go('home');
+          await page.evaluate(h => {
+            window.location.hash = h;
+          }, 'watch/' + encodeURIComponent(pm.id));
+          await page.waitForSelector(`article[id="wm-${pm.id}"]`);
+          await page.waitForTimeout(150);
+          check(
+            where,
+            'ウォッチ：ウォッチしている案件をアドレスで開くと、そのカードまで動かす',
+            (await count(`[id="wa-${pm.id}"]`)) === 0 && (await page.evaluate(id => document.activeElement && document.activeElement.id === 'wm-' + id, pm.id)),
+            await page.evaluate(() => document.activeElement && document.activeElement.id)
+          );
+          // もとに戻す
+          await page.evaluate(() => {
+            localStorage.removeItem('yukue.watch');
+            window.location.hash = 'home';
+          });
+          await page.reload();
+          await page.waitForSelector('section.view[data-view="home"]');
+          if (isOverlay) await closeDock();
+        }
       }
 
       /* ---------- 制度をさがす ---------- */

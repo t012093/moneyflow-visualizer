@@ -429,7 +429,7 @@ export class AppStore {
     this.go('watch', target ? { reveal: this.nextReveal('watch', target) } : {});
   };
 
-  /** 案件を指す要素の id。ウォッチ中ならそのカード、まだなら「足す」ボタン */
+  /** 案件を指す要素の id。ウォッチ中ならそのカード（wm-…）、まだなら、上に出す中身のカード（wa-…。「足す」ボタンと同じ id） */
   private watchTarget(matterId: string): string {
     return (this.isWatching(matterId) ? 'wm-' : 'wa-') + matterId;
   }

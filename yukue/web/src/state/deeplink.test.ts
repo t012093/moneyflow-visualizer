@@ -174,7 +174,7 @@ describe('1件を指すアドレス', () => {
       expect(store.getState().reveal).toMatchObject({ kind: 'watch', id: 'wm-m:hosei' });
     });
 
-    it('まだウォッチしていない案件なら、「足す」ボタンまで動かす', () => {
+    it('まだウォッチしていない案件なら、上に出す中身のカード（wa-…）まで動かす', () => {
       const { store } = setup('watch/' + encodeURIComponent('m:budget'));
       expect(store.getState().reveal).toMatchObject({ kind: 'watch', id: 'wa-m:budget' });
     });

@@ -1,6 +1,7 @@
 /**
  * ウォッチ：あとで知りたいことを置いておく場所。
  *   上：前回からの動き（前回「確認しました」を押してからの変化の数と、その中身）。何も置いていないときは、はじめの一歩
+ *   アドレスが、まだウォッチしていない案件を指しているとき（#watch/案件）は、いちばん上に、その案件の中身を出す
  *   左：追っている案件（段階の線が主役。くわしい中身はたたむ）と、ほかに動いている案件
  *   右：待ち受け（ことばを条件にして、合うものを待つ）と、締切
  *   下：分野をまとめて追う、知らせ方
@@ -40,6 +41,7 @@ import {
 } from '../lib/watch.ts';
 import { safeLinks } from '../lib/updates.ts';
 import { useApp, useUi } from '../state/context.ts';
+import { argText } from '../state/route.ts';
 import type { Matter, MatterNext, ThemeId } from '../types.ts';
 
 const KICON: Record<ChangeKind, IconName> = { matter: 'eye', cond: 'bell', deadline: 'clock' };
@@ -91,12 +93,17 @@ export function WatchView() {
   const has = hasWatches(w);
 
   const watchedIds = useMemo(() => new Set(w.matters.map(m => m.id)), [w.matters]);
+  /** アドレスが指している案件（#watch/案件）。まだウォッチしていなければ、中身をいちばん上に出す */
+  const pointed = st.arg ? model.matterOf(argText(st.arg)) : null;
+  const preview = pointed && !watchedIds.has(pointed.id) ? pointed : null;
+  const previewId = preview?.id;
   /** ほかに動いている案件：top の付いたもの、中身が決まっていく途中のもの、そのほか動いているものの順 */
   const moving = useMemo(() => {
-    const list = model.matters.filter(m => isMoving(m) && !watchedIds.has(m.id));
+    // 上に中身を出している案件は、候補には並べない
+    const list = model.matters.filter(m => isMoving(m) && !watchedIds.has(m.id) && m.id !== previewId);
     const rank = (m: Matter): number => (m.top ? 0 : isDeciding(m) ? 1 : 2);
     return list.map((m, i) => ({ m, i })).sort((a, b) => rank(a.m) - rank(b.m) || a.i - b.i).map(x => x.m);
-  }, [model.matters, watchedIds]);
+  }, [model.matters, watchedIds, previewId]);
   /** はじめの一歩に出す候補：top の付いた案件（無ければ、いま動いている案件から） */
   const suggested = useMemo(() => {
     const top = moving.filter(m => m.top);
@@ -123,6 +130,22 @@ export function WatchView() {
         <h1 className="vt">ウォッチ</h1>
       </header>
       <div className="watch">
+        {preview && (
+          <section className="w-sec" aria-labelledby="w-ph">
+            <h2 className="sec-h w-h" id="w-ph">
+              <Ic name="eye" />
+              この案件
+              <small>まだウォッチしていません</small>
+            </h2>
+            <MatterCard
+              key={preview.id}
+              m={preview}
+              seen={w.seen}
+              focusLater={focusLater}
+              preview={{ onWatch: () => addMatter(preview.id), onClose: () => store.showWatch('w-mh') }}
+            />
+          </section>
+        )}
         {has ? (
           <Digest sum={sum} />
         ) : (
@@ -331,10 +354,20 @@ function GoneMatter({ id, title }: { id: string; title: string }) {
   );
 }
 
-function MatterCard({ m, seen, focusLater }: { m: Matter; seen: string; focusLater: (id: string) => void }) {
+/**
+ * 案件のカード。preview を渡すと、まだウォッチしていない案件を見せる形になる
+ * （id は「足す」ボタンと同じ wa-…、中身は開いておき、「ウォッチする」と「閉じる」を出す）
+ */
+function MatterCard(props: {
+  m: Matter;
+  seen: string;
+  focusLater: (id: string) => void;
+  preview?: { onWatch: () => void; onClose: () => void };
+}) {
+  const { m, seen, focusLater, preview } = props;
   const { store, chat, model } = useApp();
   const typeOf = useTypeOf();
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(!!preview);
   const today = todayJst(store.now());
   const type = typeOf(m);
   const logId = `wlog-${m.id}`;
@@ -351,7 +384,7 @@ function MatterCard({ m, seen, focusLater }: { m: Matter; seen: string; focusLat
   };
 
   return (
-    <article className="panel wm" id={`wm-${m.id}`} tabIndex={-1} aria-labelledby={`wmt-${m.id}`}>
+    <article className="panel wm" id={`${preview ? 'wa' : 'wm'}-${m.id}`} tabIndex={-1} aria-labelledby={`wmt-${m.id}`}>
       <header className="wm-top">
         <span className="up-type">
           <Ic name={type.i} />
@@ -368,6 +401,12 @@ function MatterCard({ m, seen, focusLater }: { m: Matter; seen: string; focusLat
               その後は？<span className="sr">（AIに聞く）</span>
             </span>
           </button>
+          {preview && (
+            <button className="mini wm-add" type="button" onClick={preview.onWatch}>
+              <Ic name="eye" />
+              ウォッチする
+            </button>
+          )}
         </span>
         <h3 className="wm-title" id={`wmt-${m.id}`}>
           {m.title}
@@ -472,16 +511,28 @@ function MatterCard({ m, seen, focusLater }: { m: Matter; seen: string; focusLat
           </div>
         </div>
         <div className="up-acts">
-          <button
-            className="qbtn"
-            type="button"
-            onClick={() => {
-              store.unwatchMatter(m.id);
-              document.getElementById('w-mh')?.focus();
-            }}
-          >
-            ウォッチをやめる
-          </button>
+          {preview ? (
+            <>
+              <button className="btn btn-solid" type="button" onClick={preview.onWatch}>
+                <Ic name="eye" />
+                ウォッチする
+              </button>
+              <button className="qbtn" type="button" onClick={preview.onClose}>
+                閉じる
+              </button>
+            </>
+          ) : (
+            <button
+              className="qbtn"
+              type="button"
+              onClick={() => {
+                store.unwatchMatter(m.id);
+                document.getElementById('w-mh')?.focus();
+              }}
+            >
+              ウォッチをやめる
+            </button>
+          )}
         </div>
       </div>
     </article>
