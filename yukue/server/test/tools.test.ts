@@ -347,6 +347,9 @@ describe('search_datasets', () => {
     assert.equal(r.items[0].org, '個人情報保護委員会');
     assert.equal(call('search_datasets', { org: '福岡' }).total, 2);
     assert.equal(call('search_datasets', { format: 'csv' }).total, 1);
+    // ことばに形式が入っていても当たる
+    assert.equal(call('search_datasets', { query: '福岡市 CSV' }).items[0].title, '福岡市の大気環境測定結果（直近48時間）');
+    assert.equal(call('search_datasets', { query: '福岡市 ｃｓｖ' }).total, 1);
     assert.equal(call('search_datasets', { query: 'ない' }).total, 0);
     assert.equal(withoutOptional(d => call('search_datasets', { query: '福岡' }, d)).available, false);
   });
@@ -362,6 +365,44 @@ describe('get_calendar', () => {
     assert.deepEqual(r.sources.map((s: { name: string }) => s.name), ['Jグランツ', 'e-Gov パブリック・コメント']);
     assert.equal(call('get_calendar', { days: 13 }).total, 2);
     assert.equal(call('get_calendar', { limit: 1 }).items.length, 1);
+  });
+
+  test('先に予定がないとき・予定のファイルがないとき', () => {
+    const none = call('get_calendar', { days: 0 });
+    assert.equal(none.total, 0);
+    assert.deepEqual(none.items, []);
+    assert.deepEqual(none.sources, []);
+    const { dir, cleanup } = tempData(['calendar.json']);
+    try {
+      const r = call('get_calendar', {}, store(dir));
+      assert.equal(r.available, false);
+      assert.match(r.note, new RegExp(NOT_LOADED));
+    } finally {
+      cleanup();
+    }
+  });
+});
+
+describe('件数の上限', () => {
+  // 一覧を返す道具は、どれも既定10件・最大30件で、上限を結果に書く
+  test('多すぎる指定は30件に、1件の指定は1件に', () => {
+    const lists: [string, Record<string, unknown>][] = [
+      ['list_updates', {}],
+      ['list_matters', {}],
+      ['search_projects', {}],
+      ['search_payees', { query: '株式会社' }],
+      ['search_datasets', {}],
+      ['get_calendar', {}]
+    ];
+    for (const [name, input] of lists) {
+      assert.equal(call(name, input).limit, 10, `${name} の既定`);
+      assert.equal(call(name, { ...input, limit: 100 }).limit, 30, `${name} の最大`);
+      const one = call(name, { ...input, limit: 1 });
+      assert.equal(one.items.length, 1, `${name} を1件に`);
+      assert.ok(one.total >= 1);
+    }
+    assert.equal(call('find_programs', { limit: 1 }).curated.items.length, 1);
+    assert.equal(call('get_project', { id: '000001', payeeLimit: 100 }).payees.length, 3);
   });
 });
 

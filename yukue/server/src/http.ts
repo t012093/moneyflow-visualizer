@@ -220,7 +220,7 @@ export function createApp(deps: AppDeps): App {
         },
         ctl.signal
       );
-      Object.assign(meta, { stop: summary.stop, turns: summary.usage.turns, in: summary.usage.input, out: summary.usage.output, cacheRead: summary.usage.cacheRead, cacheWrite: summary.usage.cacheWrite, tools: summary.tools.join(','), ...(summary.error ? { error: summary.error } : {}) });
+      Object.assign(meta, { stop: summary.stop, turns: summary.usage.turns, in: summary.usage.input, out: summary.usage.output, cacheRead: summary.usage.cacheRead, cacheWrite: summary.usage.cacheWrite, tools: summary.tools.join(','), ...(summary.fallbackModels ? { fallback: summary.fallbackModels.join(',') } : {}), ...(summary.error ? { error: summary.error } : {}) });
     } finally {
       clearTimeout(timer);
       clearInterval(ping);
@@ -252,7 +252,12 @@ export function createApp(deps: AppDeps): App {
     });
     try {
       const out = await runDraft(v.value, { client, data, chat: config.chat }, ctl.signal);
-      Object.assign(meta, { stop: out.log.stop, ...(out.log.usage ? { in: out.log.usage.input, out: out.log.usage.output } : {}), ...(out.log.error ? { error: out.log.error } : {}) });
+      Object.assign(meta, {
+        stop: out.log.stop,
+        ...(out.log.usage ? { in: out.log.usage.input, out: out.log.usage.output, cacheRead: out.log.usage.cacheRead, cacheWrite: out.log.usage.cacheWrite } : {}),
+        ...(out.log.fallbackModel ? { fallback: out.log.fallbackModel } : {}),
+        ...(out.log.error ? { error: out.log.error } : {})
+      });
       sendJson(res, out.status, out.body);
     } finally {
       clearTimeout(timer);

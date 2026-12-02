@@ -3,6 +3,7 @@ import type { ParsedBetaMessage } from '@anthropic-ai/sdk/lib/beta-parser';
 import type {
   BetaMessage,
   BetaRawMessageStreamEvent,
+  BetaUsage,
   MessageCreateParamsBase,
   MessageCreateParamsNonStreaming
 } from '@anthropic-ai/sdk/resources/beta/messages/messages';
@@ -36,10 +37,43 @@ export function createAnthropicClient(opts: { timeoutMs: number }): ModelClient 
 
 /**
  * 安全上の理由でモデルが答えを控えたとき、API側で別のモデルに引き継ぐ指定（サーバー側のフォールバック）。
- * Haiku はこの仕組みに対応していないので付けない。
+ * 公式の説明（Refusals and fallback）で引き継ぎ先があるとされるモデル（下の名前の並び）にだけ付ける。
+ * Haiku には引き継ぎ先がなく、古いモデルには、この仕組みの対象になる断り方がないため付けない。
  */
 export function fallbackParams(model: string): { betas: ['server-side-fallback-2026-07-01']; fallbacks: 'default' } | Record<string, never> {
-  return /^claude-haiku/.test(model) ? {} : { betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default' };
+  return /^claude-(opus-5|sonnet-5-5|fable-5)/.test(model) ? { betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default' } : {};
+}
+
+/** 1回の呼び出しで使ったトークン数（ログと画面への報告用） */
+export interface UsageCount {
+  input: number;
+  output: number;
+  cacheRead: number;
+  cacheWrite: number;
+  /** 別のモデルに引き継がれたときの、答えたモデル */
+  fallbackModel?: string;
+}
+
+/**
+ * 返事の usage を数にする。
+ * 引き継ぎが起きた回は、いちばん上の数は答えたモデルの分だけなので、usage.iterations（断ったモデルの分も含む、試みごとの記録）を足し合わせる。
+ */
+export function readUsage(u: BetaUsage | null | undefined): UsageCount {
+  const zero = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 };
+  if (!u) return zero;
+  const its = (u.iterations ?? []).filter(i => i.type === 'message' || i.type === 'fallback_message');
+  const fb = its.find(i => i.type === 'fallback_message');
+  const rows: Array<{ input_tokens?: number | null; output_tokens?: number | null; cache_read_input_tokens?: number | null; cache_creation_input_tokens?: number | null }> = fb ? its : [u];
+  const sum = rows.reduce(
+    (s, r) => ({
+      input: s.input + (r.input_tokens ?? 0),
+      output: s.output + (r.output_tokens ?? 0),
+      cacheRead: s.cacheRead + (r.cache_read_input_tokens ?? 0),
+      cacheWrite: s.cacheWrite + (r.cache_creation_input_tokens ?? 0)
+    }),
+    zero
+  );
+  return fb ? { ...sum, fallbackModel: String(fb.model) } : sum;
 }
 
 /** SDK の API のエラーか（再試行の判断と、エラーの言い分けに使う） */

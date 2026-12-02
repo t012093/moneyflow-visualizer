@@ -5,6 +5,7 @@ import type { BetaContentBlock, BetaMessageParam, BetaToolResultBlockParam } fro
 import type { ChatEvent, ChatRequest } from '../../shared/chat.ts';
 import { buildMessages, echoContent, fitJson, runChat, SYSTEM_PROMPT, validateChatRequest, type ChatDeps } from '../src/chat.ts';
 import { fakeClient, store, testConfig, text, toolUse, type FakeTurn } from './helpers.ts';
+import { fallbackParams, readUsage } from '../src/anthropic.ts';
 
 const data = store();
 const NOW = () => new Date('2026-12-02T03:00:00Z');
@@ -199,7 +200,18 @@ describe('会話の進行（にせのクライアント）', () => {
           text('後半'),
           toolUse('after', 'search', { query: '予算' })
         ],
-        stop_reason: 'tool_use'
+        stop_reason: 'tool_use',
+        // いちばん上の数は答えたモデルの分だけ。試みごとの記録（iterations）には断ったモデルの分もある
+        usage: {
+          input_tokens: 300,
+          output_tokens: 40,
+          cache_read_input_tokens: 0,
+          cache_creation_input_tokens: 0,
+          iterations: [
+            { type: 'message', model: 'claude-opus-5-5', input_tokens: 200, output_tokens: 15, cache_read_input_tokens: 70, cache_creation_input_tokens: 0 },
+            { type: 'fallback_message', model: 'claude-opus-5', input_tokens: 300, output_tokens: 40, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 }
+          ]
+        }
       },
       { content: [text('答え')], stop_reason: 'end_turn' }
     ]);
@@ -208,6 +220,9 @@ describe('会話の進行（にせのクライアント）', () => {
     assert.deepEqual(echoed.map(b => b.type), ['text', 'fallback', 'text', 'tool_use']);
     assert.deepEqual(toolResults(second).map(t => t.tool_use_id), ['after']);
     assert.deepEqual(r.summary.tools, ['search']);
+    // 使った量は、断ったモデルの分も足す（2回目は引き継ぎなし：100・20・50・10）
+    assert.deepEqual(r.done.usage, { input: 600, output: 75, cacheRead: 120, cacheWrite: 10, turns: 2 });
+    assert.deepEqual(r.summary.fallbackModels, ['claude-opus-5']);
   });
 });
 
@@ -263,5 +278,21 @@ describe('部品', () => {
     assert.match(parsed.truncated, /省きました/);
     const small = { a: 1 };
     assert.equal(fitJson(small, 2000), '{"a":1}');
+  });
+});
+
+describe('AIの呼び出しの設定', () => {
+  test('引き継ぎ（フォールバック）の指定は、引き継ぎ先があるモデルにだけ付ける', () => {
+    for (const m of ['claude-opus-5-5', 'claude-opus-5', 'claude-sonnet-5-5', 'claude-fable-5-2']) {
+      assert.deepEqual(fallbackParams(m), { betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default' }, m);
+    }
+    for (const m of ['claude-haiku-5-5', 'claude-haiku-4-5', 'claude-sonnet-4-6', 'claude-opus-4-8']) assert.deepEqual(fallbackParams(m), {}, m);
+  });
+
+  test('使った量：引き継ぎがなければいちばん上の数、あれば試みごとの合計', () => {
+    const top = { input_tokens: 10, output_tokens: 2, cache_read_input_tokens: 3, cache_creation_input_tokens: 4 };
+    assert.deepEqual(readUsage(top as never), { input: 10, output: 2, cacheRead: 3, cacheWrite: 4 });
+    assert.deepEqual(readUsage({ ...top, iterations: [{ type: 'message', model: 'claude-opus-5-5', ...top }] } as never), { input: 10, output: 2, cacheRead: 3, cacheWrite: 4 });
+    assert.deepEqual(readUsage(null), { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 });
   });
 });

@@ -69,6 +69,7 @@ export type ChatAction =
 
 /* ---------- 受け取るもの（SSE のイベント） ---------- */
 
+/** 使った量。安全上の理由で別のモデルに引き継がれた回は、断ったモデルと答えたモデルの分の合計 */
 export interface ChatUsage {
   /** キャッシュを使わずに読んだ入力のトークン数 */
   input: number;

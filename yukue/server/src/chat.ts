@@ -6,12 +6,11 @@ import type {
   BetaTextBlockParam,
   BetaTool,
   BetaToolResultBlockParam,
-  BetaToolUseBlock,
-  BetaUsage
+  BetaToolUseBlock
 } from '@anthropic-ai/sdk/resources/beta/messages/messages';
 import type { ChatErrorCode, ChatEvent, ChatRequest, ChatStop, ChatTurn, ChatUsage } from '../../shared/chat.ts';
 import type { SourceLink } from '../../shared/types.ts';
-import { fallbackParams, isApiError, type ModelClient } from './anthropic.ts';
+import { fallbackParams, isApiError, readUsage, type ModelClient } from './anthropic.ts';
 import type { Config } from './config.ts';
 import type { DataStore } from './data.ts';
 import { dedupeSources, todayJst } from './text.ts';
@@ -200,15 +199,9 @@ export interface ChatSummary {
   stop: ChatStop;
   usage: ChatUsage;
   tools: string[];
+  /** 安全上の理由で別のモデルに引き継がれた回があれば、答えたモデル */
+  fallbackModels?: string[];
   error?: string;
-}
-
-function addUsage(u: ChatUsage, x: BetaUsage | null | undefined): void {
-  if (!x) return;
-  u.input += x.input_tokens ?? 0;
-  u.output += x.output_tokens ?? 0;
-  u.cacheRead += x.cache_read_input_tokens ?? 0;
-  u.cacheWrite += x.cache_creation_input_tokens ?? 0;
 }
 
 export async function runChat(req: ChatRequest, deps: ChatDeps, emit: (ev: ChatEvent) => void, signal: AbortSignal): Promise<ChatSummary> {
@@ -219,6 +212,7 @@ export async function runChat(req: ChatRequest, deps: ChatDeps, emit: (ev: ChatE
   const sources: SourceLink[] = [];
   const toolsUsed: string[] = [];
   const shown = new Set<string>();
+  const fallbackModels = new Set<string>();
   let stop: ChatStop = 'end';
   let message: string | undefined;
   let error: string | undefined;
@@ -287,7 +281,13 @@ export async function runChat(req: ChatRequest, deps: ChatDeps, emit: (ev: ChatE
       retries = 0;
       turn++;
       usage.turns++;
-      addUsage(usage, msg.usage);
+      // 引き継ぎがあった回は、断ったモデルの分も数える（usage.iterations）
+      const used = readUsage(msg.usage);
+      usage.input += used.input;
+      usage.output += used.output;
+      usage.cacheRead += used.cacheRead;
+      usage.cacheWrite += used.cacheWrite;
+      if (used.fallbackModel) fallbackModels.add(used.fallbackModel);
 
       if (msg.stop_reason === 'refusal') {
         stop = 'refusal';
@@ -337,5 +337,5 @@ export async function runChat(req: ChatRequest, deps: ChatDeps, emit: (ev: ChatE
 
   emit({ type: 'sources', sources: dedupeSources(sources) });
   emit({ type: 'done', stop, usage, ...(message ? { message } : {}) });
-  return { stop, usage, tools: toolsUsed, ...(error ? { error } : {}) };
+  return { stop, usage, tools: toolsUsed, ...(fallbackModels.size ? { fallbackModels: [...fallbackModels] } : {}), ...(error ? { error } : {}) };
 }

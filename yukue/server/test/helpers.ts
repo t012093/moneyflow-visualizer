@@ -56,7 +56,8 @@ export function testConfig(patch: { chat?: Partial<Config['chat']>; limits?: Par
 export interface FakeTurn {
   content: Record<string, unknown>[];
   stop_reason: string;
-  usage?: Record<string, number>;
+  /** usage の上書き（iterations など、数でないものも入れられる） */
+  usage?: Record<string, unknown>;
   /** イベントを流している途中で、この例外を投げる（JSON が読めない・通信が切れた などのまね） */
   throwInStream?: Error;
   /** parse（下書き）で返す parsed_output */

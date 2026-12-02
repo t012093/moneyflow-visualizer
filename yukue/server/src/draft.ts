@@ -1,7 +1,7 @@
 import { betaZodOutputFormat } from '@anthropic-ai/sdk/helpers/beta/zod';
 import { z } from 'zod';
 import type { ChatErrorBody, ChatUsage, DraftRequest, DraftResponse, DraftSection } from '../../shared/chat.ts';
-import { fallbackParams, isApiError, type ModelClient } from './anthropic.ts';
+import { fallbackParams, isApiError, readUsage, type ModelClient } from './anthropic.ts';
 import type { Checked, InputLimits } from './chat.ts';
 import type { Config } from './config.ts';
 import type { DataStore, Prog } from './data.ts';
@@ -106,7 +106,7 @@ export interface DraftOutcome {
   status: number;
   body: DraftResponse | ChatErrorBody;
   /** ログ用（中身は入れない） */
-  log: { stop: string; usage?: ChatUsage; error?: string };
+  log: { stop: string; usage?: ChatUsage; fallbackModel?: string; error?: string };
 }
 
 const fail = (status: number, code: ChatErrorBody['error']['code'], message: string, error?: string): DraftOutcome => ({
@@ -132,18 +132,18 @@ export async function runDraft(req: DraftRequest, deps: DraftDeps, signal: Abort
       },
       { signal }
     );
-    usage.input = msg.usage.input_tokens ?? 0;
-    usage.output = msg.usage.output_tokens ?? 0;
-    usage.cacheRead = msg.usage.cache_read_input_tokens ?? 0;
-    usage.cacheWrite = msg.usage.cache_creation_input_tokens ?? 0;
-    if (msg.stop_reason === 'refusal') return { status: 200, body: { stop: 'refusal', programId: p.id, message: MSG.refusal, usage }, log: { stop: 'refusal', usage } };
-    if (msg.stop_reason === 'max_tokens') return { status: 200, body: { stop: 'limit', programId: p.id, message: MSG.limit, usage }, log: { stop: 'limit', usage } };
+    // 引き継ぎがあったときは、断ったモデルの分も数える（usage.iterations）
+    const { fallbackModel, ...used } = readUsage(msg.usage);
+    Object.assign(usage, used);
+    const fb = fallbackModel ? { fallbackModel } : {};
+    if (msg.stop_reason === 'refusal') return { status: 200, body: { stop: 'refusal', programId: p.id, message: MSG.refusal, usage }, log: { stop: 'refusal', usage, ...fb } };
+    if (msg.stop_reason === 'max_tokens') return { status: 200, body: { stop: 'limit', programId: p.id, message: MSG.limit, usage }, log: { stop: 'limit', usage, ...fb } };
     const parsed = DraftOutput.safeParse(msg.parsed_output);
     if (!parsed.success) return fail(502, 'upstream', 'AIの下書きを読み取れませんでした。もう一度お試しください。', 'parse');
     return {
       status: 200,
       body: { stop: 'end', programId: p.id, sections: alignSections(p, parsed.data.sections), note: DRAFT_NOTE, usage },
-      log: { stop: 'end', usage }
+      log: { stop: 'end', usage, ...fb }
     };
   } catch (e) {
     if (signal.aborted && signal.reason === 'timeout') return fail(504, 'timeout', '下書きに時間がかかりすぎたため、止めました。もう一度お試しください。', 'timeout');

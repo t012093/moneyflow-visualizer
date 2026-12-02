@@ -59,6 +59,24 @@ test('下書き：答えを控えた（refusal）・長すぎた（max_tokens）
   assert.match('message' in refused.body ? refused.body.message : '', /作れませんでした/);
   const long = await draft({ content: [text('{')], stop_reason: 'max_tokens' });
   assert.equal(long.body.stop, 'limit');
+  // 引き継ぎ先のモデルも断ったとき：使った量は両方の合計で、ログに答えたモデルを残す
+  const chain = await draft({
+    content: [],
+    stop_reason: 'refusal',
+    usage: {
+      input_tokens: 0,
+      output_tokens: 0,
+      cache_read_input_tokens: 0,
+      cache_creation_input_tokens: 0,
+      iterations: [
+        { type: 'message', model: 'claude-opus-5-5', input_tokens: 500, output_tokens: 0, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 },
+        { type: 'fallback_message', model: 'claude-opus-5', input_tokens: 480, output_tokens: 0, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 }
+      ]
+    }
+  });
+  assert.equal(chain.body.stop, 'refusal');
+  assert.equal(chain.out.log.fallbackModel, 'claude-opus-5');
+  assert.equal(chain.out.log.usage?.input, 980);
 });
 
 test('下書き：AIの答えが決まった形でないときは 502', async () => {

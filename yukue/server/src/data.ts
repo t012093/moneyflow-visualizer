@@ -578,7 +578,8 @@ const parseCatalog: Parser<CatalogIdx> = (raw, log) => {
     source: source.data,
     total: Number(o.total) || items.length,
     orgs,
-    list: items.map(c => ({ item: c, fields: [field(c.t, 3), field(orgs.get(c.o)?.name, 1.2)] }))
+    // ことばに形式（「人口 CSV」の CSV）が入っていても当たるよう、形式も軽く数える
+    list: items.map(c => ({ item: c, fields: [field(c.t, 3), field(orgs.get(c.o)?.name, 1.2), field(c.f.join(' '), 0.5)] }))
   };
 };
 
