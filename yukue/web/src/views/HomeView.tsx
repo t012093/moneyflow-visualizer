@@ -8,7 +8,7 @@ import { typeInfo } from '../content.ts';
 import { shortDate, stampJst, todayJst } from '../lib/dates.ts';
 import { fmtCho, n1, yoyOf } from '../lib/format.ts';
 import { pickByTheme, resolveBriefing, safeLinks, stageName, upcoming } from '../lib/updates.ts';
-import { CHANGE_LABEL, hasWatches } from '../lib/watch.ts';
+import { changeMeta, hasWatches } from '../lib/watch.ts';
 import { useApp, useUi } from '../state/context.ts';
 import type { UpdateItem } from '../types.ts';
 
@@ -117,14 +117,14 @@ export function HomeView() {
                   <button className="row" type="button" key={c.key} onClick={() => store.showWatch(c.target)}>
                     <span className="row-d">{shortDate(c.date)}</span>
                     <span className="row-t">{c.text}</span>
-                    <span className="row-s">{`${CHANGE_LABEL[c.kind]} ・ ${c.of}`}</span>
+                    <span className="row-s">{changeMeta(c.kind, c.of)}</span>
                   </button>
                 ))
               : sum.upcoming.slice(0, 3).map(r => (
                   <button className="row" type="button" key={r.target + r.text} onClick={() => store.showWatch(r.target)}>
                     <span className="row-d">{r.date ? shortDate(r.date) : 'これから'}</span>
                     <span className="row-t">{r.text}</span>
-                    <span className="row-s">{`${CHANGE_LABEL[r.kind]} ・ ${r.of}`}</span>
+                    <span className="row-s">{changeMeta(r.kind, r.of)}</span>
                   </button>
                 ))}
           </div>

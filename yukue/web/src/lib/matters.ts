@@ -121,7 +121,9 @@ export function buildMatterIndex(fileItems: readonly Matter[], updates: readonly
     matters,
     fromFile,
     matterOf(id) {
-      const m = byId.get(id) ?? small.get(id);
+      // 案件の一覧ができる前に動きのIDでウォッチしたものも、いまその動きを含む案件として引く
+      const owner = byUpdate.get(id);
+      const m = byId.get(id) ?? (owner ? byId.get(owner) : undefined) ?? small.get(id);
       if (m) return m;
       const u = upById.get(id);
       if (!u) return null;

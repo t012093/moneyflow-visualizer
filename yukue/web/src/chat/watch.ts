@@ -15,7 +15,7 @@ import {
   COND_LABELS,
   exampleConditions,
   hitsOf,
-  isAfterDay,
+  isFreshEvent,
   nearCondition,
   readCond,
   standPhrase,
@@ -31,8 +31,25 @@ const WHEN_SET = /決まったら|きまったら|分かったら|わかった�
 
 /** 「この件」「それ」など、名前のかわりの言い方 */
 const vague = (s: string): boolean => !s || /^(これ|この|それ|その|あれ)/.test(s);
-/** 決まっていない点の短い名前（「規模（総額）」→「規模」） */
-export const ptName = (o: Pick<OpenPoint, 'q'>): string => o.q.split(/[（(]/)[0] ?? o.q;
+/** 決まっていない点の短い名前。段階の線の札と同じ名前（s）を使い、無ければ問いのかっこの前（「規模（総額）」→「規模」） */
+export const ptName = (o: Pick<OpenPoint, 'q' | 's'>): string => o.s?.trim() || (o.q.split(/[（(]/)[0] ?? o.q);
+
+/** 問いの中の、意味のある語（「介護報酬・障害福祉報酬の改定」→「介護報酬」「障害福祉報酬」）。3文字以上で、ありふれたことばは除く */
+const pointWords = (q: string): string[] =>
+  q
+    .normalize('NFKC')
+    .split(/[（）()「」、・のをはがにとやへでなど\s]+/)
+    .filter(w => w.length >= 3 && !GENERIC.test(w));
+
+/**
+ * 質問が、その決まっていない点の名前を言っているか。
+ * 札の短い名前（「燃料油」「日程」）、問いのかっこの前（「規模」）、問いの中の意味のある語（「介護報酬」）のどれかが入っていればよい
+ */
+export function mentionsPoint(question: string, o: Pick<OpenPoint, 'q' | 's'>): boolean {
+  const q = question.normalize('NFKC');
+  const names = [o.s?.trim() ?? '', o.q.split(/[（(]/)[0]?.trim() ?? '', ...pointWords(o.q)].map(x => x.normalize('NFKC'));
+  return names.some(n => n.length >= 2 && q.includes(n));
+}
 
 /** いちばん長く続けて同じ文字の並び */
 function lcs(a: string, b: string): number {
@@ -127,8 +144,15 @@ function matterAnswer(q: string, ctx: ChatContext): ChatReply | null {
   const x = standPhrase(q).replace(/[\s、「」]/g, '');
   const quoted = /「(.+?)」/.exec(q)?.[1];
   const cm = ctxMatter(ctx);
-  const pts = (m: Matter): OpenPoint[] => (m.open ?? []).filter(o => q.includes(ptName(o)));
-  const m = vague(x) && cm ? cm : (x && pickMatter(x, quoted, 3, ctx)) || (cm && pts(cm).length ? cm : null);
+  const pts = (m: Matter): OpenPoint[] => (m.open ?? []).filter(o => mentionsPoint(q, o));
+  /** 名前も開いている項目もないとき：ウォッチ中の案件と一覧の案件のうち、言われた未定の点を持つものが1つだけなら、それ */
+  const byPoint = (): Matter | null => {
+    const { model, state } = ctx;
+    const ids = [...new Set([...state.watch.matters.map(w => w.id), ...model.matters.map(x => x.id)])];
+    const found = ids.map(id => model.matterOf(id)).filter((x): x is Matter => !!x && pts(x).length > 0);
+    return found.length === 1 ? (found[0] ?? null) : null;
+  };
+  const m = vague(x) && cm ? cm : (x && pickMatter(x, quoted, 3, ctx)) || (cm && pts(cm).length ? cm : null) || byPoint();
   if (!m) return null;
   const was = isWatched(ctx, m.id);
   const hit = pts(m);
@@ -164,7 +188,7 @@ function namedMatter(q: string, ctx: ChatContext, sum: WatchSummary): Matter | n
   if (cm) return cm;
   if (body.length >= 2) return null;
   const watched = sum.matters.map(v => v.m).filter((m): m is Matter => !!m);
-  return watched.find(m => m.events.some(e => isAfterDay(e.date, sum.seenDay))) ?? watched[0] ?? null;
+  return watched.find(m => m.events.some(e => isFreshEvent(e, ctx.model.watchIndex, ctx.state.watch.seen))) ?? watched[0] ?? null;
 }
 
 export function watchAnswer(q: string, ctx: ChatContext): ChatReply | null {

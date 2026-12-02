@@ -25,11 +25,13 @@ import {
 import { storage } from '../lib/storage.ts';
 import { filterUpdates } from '../lib/updates.ts';
 import {
+  canonicalKey,
   cleanCondition,
   cleanWatch,
   deadlineInfo,
   emptyWatch,
   nearCondition,
+  resolveMatterIds,
   summarizeWatch,
   type Condition,
   type WatchState,
@@ -180,7 +182,7 @@ export class AppStore {
       focusAsk: 0,
       pf: cleanProfile(storage.get('profile')),
       apps: cleanAppRecords(storage.get('apps')),
-      watch: cleanWatch(storage.get('watch'), env.now()),
+      watch: resolveMatterIds(cleanWatch(storage.get('watch'), env.now()), model.matterIdOf),
       reveal: null
     };
     // 1件を指すアドレスで開いたとき（#updates/…　など）は、その1件が見える状態から始める
@@ -480,18 +482,24 @@ export class AppStore {
     this.saveWatch({ ...w, conds: w.conds.filter(c => c.id !== id) });
   };
 
-  isDeadlineWatched = (key: string): boolean => this.state.watch.deadlines.some(d => d.key === key);
+  /** 締切をウォッチしているか。同じ補助金なら、ちがう入口（Jグランツ・制度・動き）のキーでも同じものとみなす */
+  isDeadlineWatched = (key: string): boolean => {
+    const k = canonicalKey(this.model.watchIndex, key);
+    return this.state.watch.deadlines.some(d => canonicalKey(this.model.watchIndex, d.key) === k);
+  };
 
-  /** 「締切をウォッチ」。データに締切のないものは足さない。足したときは true */
+  /** 「締切をウォッチ」。データに締切のないものは足さない。足したときは true。控えるキーは、同じものに共通のキー */
   toggleDeadline = (key: string): boolean => {
     const w = this.state.watch;
+    const index = this.model.watchIndex;
+    const k = canonicalKey(index, key);
     if (this.isDeadlineWatched(key)) {
-      this.saveWatch({ ...w, deadlines: w.deadlines.filter(d => d.key !== key) });
+      this.saveWatch({ ...w, deadlines: w.deadlines.filter(d => canonicalKey(index, d.key) !== k) });
       return false;
     }
-    const info = deadlineInfo(this.model.watchIndex, key);
+    const info = deadlineInfo(index, k);
     if (!info) return false;
-    this.saveWatch({ ...w, deadlines: [...w.deadlines, { key, title: info.title, date: info.date }] });
+    this.saveWatch({ ...w, deadlines: [...w.deadlines, { key: k, title: info.title, date: info.date }] });
     return true;
   };
 

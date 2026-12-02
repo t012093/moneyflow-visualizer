@@ -92,13 +92,17 @@ export function cleanCondition(v: unknown): Condition | null {
   const q = text(v.q, 60);
   if (!q) return null;
   const id = text(v.id, 40).replace(/[^\w-]/g, '') || condIdOf(q);
+  const rawTheme = strList(v.theme);
+  const theme = rawTheme.filter(isThemeId);
+  // 分野の条件が、どれも知らない分野だったときは、条件の意味が変わってしまう（すべての分野に合う）ので捨てる
+  if (rawTheme.length && !theme.length) return null;
   return {
     id,
     q,
     kind: strList(v.kind),
     words: strList(v.words),
     aud: strList(v.aud),
-    theme: strList(v.theme).filter(isThemeId),
+    theme,
     area: strList(v.area)
   };
 }
@@ -120,7 +124,8 @@ export function cleanWatch(raw: unknown, now: Date): WatchState {
   if (Array.isArray(raw.conds)) {
     for (const c of raw.conds) {
       const n = cleanCondition(c);
-      if (n && !conds.some(x => x.id === n.id)) conds.push(n);
+      // 地域のほかに条件が1つも残らないものは、すべてに合ってしまうので捨てる
+      if (n && isSavable(n) && !conds.some(x => x.id === n.id)) conds.push(n);
     }
   }
   const deadlines: WatchedDeadline[] = [];
@@ -142,6 +147,29 @@ export function cleanWatch(raw: unknown, now: Date): WatchState {
     follow,
     seen: Number.isNaN(t) ? now.toISOString() : new Date(t).toISOString()
   };
+}
+
+/**
+ * 追っている案件のIDを、いまの案件のIDにそろえる（matters.json が無いときに動きのIDでウォッチしたものを、
+ * その動きを含む案件に読みかえる）。同じ案件になったものは1つにする。変わらなければ、同じものを返す
+ */
+export function resolveMatterIds(w: WatchState, matterIdOf: (id: string) => string): WatchState {
+  const matters: WatchedMatter[] = [];
+  let changed = false;
+  for (const m of w.matters) {
+    const id = matterIdOf(m.id);
+    if (id !== m.id) changed = true;
+    const at = matters.findIndex(x => x.id === id);
+    if (at >= 0) {
+      changed = true;
+      // もともとその案件のIDでウォッチしていたほう（段階の控えが正しいほう）を残す
+      if (id === m.id) matters[at] = m;
+      continue;
+    }
+    // 案件が変われば段階の数え方も変わるので、段階の控えは「分からない」にする
+    matters.push(id === m.id ? m : { id, cur: -1, title: m.title });
+  }
+  return changed ? { ...w, matters } : w;
 }
 
 /* ---------- ことばを条件に読みかえる ---------- */
@@ -208,19 +236,20 @@ export function readCond(q: string, pf?: { kind: keyof typeof KIND | ''; pref: s
 /** 保存してよい条件か（地域のほかに、何か1つは条件がある） */
 export const isSavable = (c: Condition): boolean => COND_FIELDS.some(k => k !== 'area' && c[k].length > 0);
 
-/** 条件の中身が同じか、ことばが重なる待ち受け（すでにあれば、足さずにそれを使う） */
+/** 欄の値を、順番と「（マイページから）」の有無を気にせずにくらべる形にする */
+const sameSet = (a: readonly string[], b: readonly string[]): boolean => {
+  const x = [...new Set(a.map(baseLabel))].sort().join('\n');
+  const y = [...new Set(b.map(baseLabel))].sort().join('\n');
+  return x === y;
+};
+
+/**
+ * 同じ待ち受け（すでにあれば、足さずにそれを使う）。
+ * 入れたことばが同じか、種類・ことば・対象・分野・地域のどれもが同じものだけを同じとみなす
+ * （「東京都の省エネの補助金」と「大阪府の省エネの補助金」、「子育ての補助金」と「事業者向けの子育ての補助金」は別のもの）。
+ */
 export function nearCondition(conds: readonly Condition[], c: Condition): Condition | null {
-  return (
-    conds.find(
-      s =>
-        s.id === c.id ||
-        s.q === c.q ||
-        (c.words.length > 0 &&
-          s.kind.join() === c.kind.join() &&
-          s.theme.join() === c.theme.join() &&
-          c.words.every(w => s.words.includes(w) || s.aud.some(a => a.includes(w))))
-    ) ?? null
-  );
+  return conds.find(s => s.id === c.id || s.q === c.q || COND_FIELDS.every(k => sameSet(s[k], c[k]))) ?? null;
 }
 
 /* ---------- 条件に合うものをさがす ---------- */
@@ -252,13 +281,23 @@ export interface Candidate {
   url: string | null;
   urlName: string;
   amount: string | null;
+  /**
+   * 同じ補助金を指す動き（人が書いた「2次公募を受付中」など）のうち、いちばん新しく見つけたもの。
+   * Jグランツの補助金と同じものとして1件に数えたうえで、その動きが新しく出たことも知らせるために持つ
+   */
+  news: { title: string; firstSeen: string } | null;
 }
 
 export interface WatchIndex {
   /** 待ち受けで照合するもの（受付の終わったJグランツは、照合のときに外す） */
   candidates: readonly Candidate[];
-  /** 締切や、変化の行き先を引くための索引（すべての動き・Jグランツ・制度） */
+  /**
+   * 締切や、変化の行き先を引くための索引（すべての動き・Jグランツ・制度）。
+   * 同じ補助金を指すもの（Jグランツの補助金と、そのページへのリンクを持つ制度や動き）は、どのキーからも同じものを引く
+   */
   byKey: ReadonlyMap<string, Candidate>;
+  /** 動きのIDから、その動きを最初に見つけた日時（ISO）。案件の出来事が新しいかを見るのに使う */
+  updateSeen: ReadonlyMap<string, string>;
   /** データの新しさ（「最後に確かめた」） */
   checkedAt: string;
 }
@@ -267,6 +306,13 @@ export const jgrantKey = (id: string): string => 'jg:' + id;
 export const programKey = (id: string): string => 'prog:' + id;
 /** 動きのキー。Jグランツから集めた動き（jgrants:ID）は、その補助金と同じキーにする */
 export const updateKey = (id: string): string => (id.startsWith('jgrants:') ? jgrantKey(id.slice('jgrants:'.length)) : 'up:' + id);
+
+/** Jグランツの補助金のページ（https://www.jgrants-portal.go.jp/subsidy/ID）から、補助金のIDを取り出す */
+const JG_URL = /^https:\/\/(?:www\.)?jgrants-portal\.go\.jp\/subsidy\/([A-Za-z0-9]+)(?:[/?#]|$)/;
+export const jgrantIdOfUrl = (url: string | undefined): string | null => (url ? (JG_URL.exec(url)?.[1] ?? null) : null);
+
+/** 同じものを1つに数えるためのキー（索引に無いキーは、そのまま） */
+export const canonicalKey = (index: Pick<WatchIndex, 'byKey'>, key: string): string => index.byKey.get(key)?.key ?? key;
 
 const UPDATE_KIND: Partial<Record<UpdateItem['type'], string>> = { grant: '補助金・助成金', system: '制度', law: '法律', tax: '税' };
 
@@ -300,14 +346,23 @@ export function buildWatchIndex(src: {
       end: g.end,
       url: isHttps(g.url) ? g.url : null,
       urlName: 'Jグランツ',
-      amount: amount ? `上限 ${amount}` : null
+      amount: amount ? `上限 ${amount}` : null,
+      news: null
     };
     candidates.push(c);
     byKey.set(c.key, c);
   }
   for (const p of src.programs) {
+    // Jグランツの補助金のページを公式のページにしている制度は、その補助金と同じもの
+    const jg = jgrantIdOfUrl(p.link.url);
+    const key = jg ? jgrantKey(jg) : programKey(p.id);
+    const same = byKey.get(key);
+    if (same) {
+      byKey.set(programKey(p.id), same);
+      continue;
+    }
     const c: Candidate = {
-      key: programKey(p.id),
+      key,
       src: 'program',
       id: p.id,
       title: p.name,
@@ -322,14 +377,21 @@ export function buildWatchIndex(src: {
       end: p.deadline ?? null,
       url: isHttps(p.link.url) ? p.link.url : null,
       urlName: p.link.name || '公式のページ',
-      amount: p.amt || null
+      amount: p.amt || null,
+      news: null
     };
     candidates.push(c);
     byKey.set(c.key, c);
+    byKey.set(programKey(p.id), c);
   }
+  const updateSeen = new Map<string, string>();
   for (const u of src.updates) {
+    if (u.firstSeen) updateSeen.set(u.id, u.firstSeen);
     if (u.noise) continue;
-    const key = updateKey(u.id);
+    const own = updateKey(u.id);
+    // Jグランツの補助金のページへのリンクを持つ動き（「〜、受付中」）は、その補助金と同じもの
+    const jg = own.startsWith('up:') ? (u.links.map(l => jgrantIdOfUrl(l.url)).find(Boolean) ?? null) : null;
+    const key = jg ? jgrantKey(jg) : own;
     const first = u.links.find(l => isHttps(l.url));
     const c: Candidate = {
       key,
@@ -347,15 +409,23 @@ export function buildWatchIndex(src: {
       end: u.deadline ?? null,
       url: first?.url ?? null,
       urlName: first?.name ?? '',
-      amount: u.amount ?? null
+      amount: u.amount ?? null,
+      news: null
     };
-    // Jグランツの補助金と同じものは、補助金のほうを使う
-    if (byKey.has(key)) continue;
+    // Jグランツの補助金（や、同じ補助金の制度）と同じものは、そちらを使う。
+    // 人が書いた動きは、新しく出たことを知らせるために、その補助金の側に控える
+    const same = byKey.get(key);
+    if (same) {
+      byKey.set(own, same);
+      if (own !== key && u.firstSeen && (!same.news || same.news.firstSeen < u.firstSeen)) same.news = { title: u.title, firstSeen: u.firstSeen };
+      continue;
+    }
     byKey.set(key, c);
+    byKey.set(own, c);
     if (UPDATE_KIND[u.type]) candidates.push(c);
   }
   const checkedAt = [src.updatesAt, src.jgrantsAt].filter(Boolean).sort().pop() ?? '';
-  return { candidates, byKey, checkedAt };
+  return { candidates, byKey, updateSeen, checkedAt };
 }
 
 /** 条件の「対象」を、制度の対象（Audience）に読みかえる */
@@ -430,18 +500,39 @@ export function hitsOf(cond: Condition, index: WatchIndex, today: string, themeN
     .map(x => x.h);
 }
 
-/** 前回見たときより後に出てきたか（Jグランツは受付開始日、動きは最初に見つけた日時。制度は対象外） */
+/** 日時 a が、日時 b より後か（どちらかが読めなければ false） */
+const isLater = (a: string | null | undefined, b: string): boolean => {
+  const x = a ? Date.parse(a) : NaN;
+  const y = Date.parse(b);
+  return !Number.isNaN(x) && !Number.isNaN(y) && x > y;
+};
+
+/** Jグランツの補助金の受付開始日が、前回見た日より後で、きょうまでに来ているか */
+const startedSince = (c: Candidate, seen: string, today: string): boolean => {
+  const seenDay = jstDayOf(seen) ?? '';
+  return c.src === 'jgrant' && !!c.start && c.start > seenDay && c.start <= today;
+};
+
+/**
+ * 前回見たときより後に出てきたか。Jグランツは受付開始日（同じ補助金を指す動きを、前回より後に見つけたときも）、
+ * 動きは最初に見つけた日時、制度は同じ補助金を指す動きを見つけた日時で見る
+ */
 export function isFreshHit(c: Candidate, seen: string, today: string): boolean {
-  if (c.src === 'jgrant') {
-    const seenDay = jstDayOf(seen) ?? '';
-    return !!c.start && c.start > seenDay && c.start <= today;
-  }
-  if (c.src === 'update') {
-    const a = c.firstSeen ? Date.parse(c.firstSeen) : NaN;
-    const b = Date.parse(seen);
-    return !Number.isNaN(a) && !Number.isNaN(b) && a > b;
-  }
-  return false;
+  if (startedSince(c, seen, today)) return true;
+  if (c.src === 'update') return isLater(c.firstSeen, seen);
+  return isLater(c.news?.firstSeen, seen);
+}
+
+/**
+ * 案件の出来事が、前回見たときより後に出てきたか。
+ * もとの動きを最初に見つけた日時が分かればそれで（動きは、その日付より1日以上あとに集まることが多い）、
+ * 分からなければ出来事の日付で見る
+ */
+export function isFreshEvent(e: Pick<Matter['events'][number], 'date' | 'updateId'>, index: Pick<WatchIndex, 'updateSeen'>, seen: string): boolean {
+  const first = e.updateId ? index.updateSeen.get(e.updateId) : undefined;
+  if (first && !Number.isNaN(Date.parse(first))) return isLater(first, seen);
+  const seenDay = jstDayOf(seen);
+  return !!seenDay && isAfterDay(e.date, seenDay);
 }
 
 /**
@@ -490,7 +581,15 @@ export function deadlineInfo(index: WatchIndex, key: string): { title: string; d
 
 /** 締切の一覧。近い順に並べ、過ぎたものは最後に */
 export function deadlineTiles(w: WatchState, index: WatchIndex, today: string): DeadlineTile[] {
+  // 同じ補助金を、ちがう入口（Jグランツ・制度・動き）からウォッチしていても、1枚にする
+  const seenKeys = new Set<string>();
   return w.deadlines
+    .filter(d => {
+      const k = canonicalKey(index, d.key);
+      if (seenKeys.has(k)) return false;
+      seenKeys.add(k);
+      return true;
+    })
     .map(d => {
       const live = deadlineInfo(index, d.key);
       const date = live?.date ?? d.date;
@@ -523,6 +622,9 @@ export interface WatchChange {
 }
 
 export const CHANGE_LABEL: Record<ChangeKind, string> = { matter: '追っている案件', cond: '待ち受け', deadline: '締切' };
+
+/** ホームの行の2行目（「締切 ・ 〜」）。of がすでに種類の名前で始まっていれば（「待ち受け「〜」」）、くり返さない */
+export const changeMeta = (kind: ChangeKind, of: string): string => (of.startsWith(CHANGE_LABEL[kind]) ? of : `${CHANGE_LABEL[kind]} ・ ${of}`);
 
 /** 出来事の日付が、前回見た日より後か（日の分からない出来事は、月で比べる） */
 export function isAfterDay(date: string, seenDay: string): boolean {
@@ -602,8 +704,12 @@ export function summarizeWatch(w: WatchState, index: WatchIndex, deps: WatchDeps
       push({
         key: h.c.key,
         kind: 'cond',
-        date: (h.c.src === 'jgrant' ? h.c.start : (jstDayOf(h.c.firstSeen) ?? h.c.date)) ?? today,
-        text: h.c.src === 'jgrant' ? `「${h.c.title}」の受付が始まりました` : `「${h.c.title}」が出ました`,
+        date: (startedSince(h.c, w.seen, today) ? h.c.start : (jstDayOf(h.c.firstSeen ?? h.c.news?.firstSeen) ?? h.c.date)) ?? today,
+        text: startedSince(h.c, w.seen, today)
+          ? `「${h.c.title}」の受付が始まりました`
+          : h.c.src !== 'update' && h.c.news
+            ? `「${h.c.news.title}」が出ました`
+            : `「${h.c.title}」が出ました`,
         of: `待ち受け「${cv.cond.q}」`,
         target: 'ws-' + cv.cond.id
       });
@@ -614,9 +720,9 @@ export function summarizeWatch(w: WatchState, index: WatchIndex, deps: WatchDeps
     if (!m) continue;
     let fresh = false;
     m.events.forEach((e, i) => {
-      if (!isAfterDay(e.date, seenDay)) return;
+      if (!isFreshEvent(e, index, w.seen)) return;
       fresh = true;
-      push({ key: e.updateId ? updateKey(e.updateId) : `ev:${m.id}:${i}`, kind: 'matter', date: e.date, text: e.text, of: m.title, target: 'wm-' + m.id });
+      push({ key: e.updateId ? canonicalKey(index, updateKey(e.updateId)) : `ev:${m.id}:${i}`, kind: 'matter', date: e.date, text: e.text, of: m.title, target: 'wm-' + m.id });
     });
     if (!fresh && wm.cur >= 0 && m.cur > wm.cur) {
       const last = m.events[m.events.length - 1]?.date;
@@ -636,7 +742,7 @@ export function summarizeWatch(w: WatchState, index: WatchIndex, deps: WatchDeps
     const before = daysBetween(seenDay, d.date);
     if (before == null || before <= NEAR_DAYS || d.left < 0 || d.left > NEAR_DAYS) continue;
     push({
-      key: d.key,
+      key: canonicalKey(index, d.key),
       kind: 'deadline',
       date: d.date,
       text: d.left === 0 ? 'きょうが締切です' : `締切が近づいています（あと${d.left}日）`,

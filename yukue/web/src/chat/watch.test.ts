@@ -49,13 +49,13 @@ const grants = [
   jgrant({ id: 'j2', title: '受付が近く終わる補助金', start: '2026-11-01', end: '2026-12-05' })
 ];
 
-function setup() {
+function setup(matters = [hosei]) {
   let hash = 'home';
   const env: Env = { readHash: () => hash, writeHash: v => void (hash = v), isOverlay: () => false, now: () => new Date('2026-12-02T03:00:00Z') };
   const model = makeModel({
     updates: { generatedAt: '2026-12-01T21:00:00.000Z', items: updates },
     jgrants: { generatedAt: '2026-12-01T22:00:00.000Z', items: grants },
-    matters: { generatedAt: '', items: [hosei] }
+    matters: { generatedAt: '', items: matters }
   });
   const store = new AppStore(model, env);
   const ctx = (): ChatContext => ({ model, state: store.getState(), screen: screenLabel(model, store.getState()), today: TODAY });
@@ -159,6 +159,47 @@ describe('AIに聞く：ウォッチの聞き方', () => {
     expect(a.text).toContain('・財源（国債を追加で発行するか）：発表には書かれていない');
   });
 
+  it('未定の点は、段階の線の札と同じ短い名前でも、問いの中のことばでも分かる（いまの matters.json と同じ書き方）', () => {
+    // matters.json の m:r8-hosei2 と同じ未定の点（q は長い問い、s は札の短い名前）
+    const real = {
+      ...hosei,
+      open: [
+        { q: '規模（総額）', s: '規模', at: 1, basis: 'silent' as const, by: 'curated' as const },
+        { q: '政府案の閣議決定と、国会への提出の日程', s: '日程', at: 1, basis: 'said' as const, by: 'curated' as const },
+        { q: 'ガソリンなど燃料油の価格を抑える措置の財源（中東情勢等対応予備費の使い方）', s: '燃料油', at: 1, basis: 'silent' as const, by: 'curated' as const },
+        { q: '介護報酬・障害福祉報酬の改定', s: '報酬改定', at: 1, basis: 'silent' as const, by: 'curated' as const }
+      ]
+    };
+    const opened = setup([real]);
+    opened.store.openUpdate('curated:hosei2');
+    for (const [q, point] of [
+      ['日程が決まったら教えて', '・政府案の閣議決定と、国会への提出の日程：'],
+      ['燃料油が決まったら教えて', '・ガソリンなど燃料油の価格を抑える措置の財源'],
+      ['報酬改定が決まったら教えて', '・介護報酬・障害福祉報酬の改定：'],
+      ['介護報酬が決まったら知らせて', '・介護報酬・障害福祉報酬の改定：']
+    ] as const) {
+      const a = opened.ask(q);
+      expect(a.text, q).toContain(point);
+      expect(a.text, q).not.toContain('どの案件のことか');
+      opened.store.openUpdate('curated:hosei2');
+    }
+    expect(opened.store.getState().watch.matters.map(m => m.id)).toEqual(['m:hosei2']);
+    // 何も開いていなくても、案件の名前と点の短い名前で、その点だけを答える
+    const plain = setup([real]);
+    const b = plain.ask('第2次補正予算の燃料油が決まったら教えて');
+    expect(b.effects).toEqual([{ kind: 'watch-matter', id: 'm:hosei2' }]);
+    expect(b.text).toContain('・ガソリンなど燃料油の価格を抑える措置の財源');
+    expect(b.text).not.toContain('日程');
+    expect(b.text).not.toContain('まだ決まっていないこと：');
+    // 名前も開いている項目もなくても、その点を持つ案件が1つだけなら、その案件のこと
+    const bare = setup([real]);
+    const c = bare.ask('燃料油が決まったら教えて');
+    expect(c.effects).toEqual([{ kind: 'watch-matter', id: 'm:hosei2' }]);
+    expect(c.text).toContain('・ガソリンなど燃料油の価格を抑える措置の財源');
+    // 2回目に、点を言わずに聞けば、札と同じ短い名前で並べる
+    expect(plain.ask('第2次補正予算が決まったら教えて').text).toContain('まだ決まっていないこと：規模、日程、燃料油、報酬改定');
+  });
+
   it('どの案件か分からないときは、そう答えて何もしない', () => {
     const { ask, store } = setup();
     const a = ask('コーヒー豆の値段が決まったら教えて');
@@ -182,6 +223,12 @@ describe('AIに聞く：ウォッチの聞き方', () => {
     expect(b.text).toContain('すでに、近い条件で待ち受けています：「省エネの補助金」');
     expect(b.effects).toBeUndefined();
     expect(store.getState().watch.conds).toHaveLength(1);
+    // 地域や対象だけがちがう条件は、近い条件として使わず、別に足す
+    const c = ask('東京都の省エネの補助金が出たら教えて');
+    expect(c.text).toContain('待ち受けに足しました：「東京都の省エネの補助金」');
+    const d = ask('大阪府の省エネの補助金が出たら教えて');
+    expect(d.text).toContain('待ち受けに足しました：「大阪府の省エネの補助金」');
+    expect(store.getState().watch.conds.map(x => x.q)).toEqual(['大阪府の省エネの補助金', '東京都の省エネの補助金', '省エネの補助金']);
     // 合うものがまだ無い条件も、待ち受けられる
     expect(ask('半導体の補助金が出たら知らせて').text).toContain('条件に合う補助金や制度が出たら、ウォッチとホームに出します。');
   });

@@ -20,7 +20,7 @@
  *   ・ウォッチ：はじめの一歩（候補の案件・待ち受けの例）→ 案件を足して中身を開く → 待ち受けを保存する
  *     → 制度をさがすで締切をウォッチする → 変化の数がナビ・ホーム・ウォッチでそろう → 「確認しました」で0件
  *     → 読み込み直しても残る → マイページで、すべて消す。案件のファイル（matters.json）が無いときも
- *   ・ウォッチは、ほかの幅（320・600・760・919・920・1180px）でも、はみ出さず、ヘッダーが重ならない
+ *   ・ウォッチは、ほかの幅（320・600・760・919・920・1100・1125・1150・1180・1240px）でも、はみ出さず、ヘッダーが重ならず、ナビのことばが途中で折れない
  */
 const { chromium } = require('playwright');
 const fs = require('fs');
@@ -1254,7 +1254,7 @@ async function run() {
   }
 
   /* ---------- ウォッチ：いろいろな幅で、はみ出さない・ヘッダーが重ならない ---------- */
-  for (const width of [320, 600, 760, 919, 920, 1180]) {
+  for (const width of [320, 600, 760, 919, 920, 1100, 1125, 1150, 1180, 1240]) {
     for (const scheme of SCHEMES) {
       const where = `ウォッチ/${width}/${scheme}`;
       const context = await browser.newContext({ viewport: { width, height: 900 }, colorScheme: scheme, locale: 'ja-JP' });
@@ -1300,9 +1300,22 @@ async function run() {
           const navShown = shown(nav);
           const left = Math.min(...[...act.children].filter(shown).map(x => x.getBoundingClientRect().left));
           const right = navShown ? Math.max(...[...nav.querySelectorAll('a')].map(a => a.getBoundingClientRect().right)) : brand.getBoundingClientRect().right;
-          return { navShown, eyeShown: shown(document.querySelector('.hdr a.hdr-link[href="#watch"]')), right: Math.round(right), left: Math.round(left), end: Math.round(act.getBoundingClientRect().right), win: innerWidth };
+          // ナビとリンクの文字が、ことばの途中で2行に折れていないか（読み上げ用の文字は見ない）
+          const wrapped = [...nav.querySelectorAll('a'), ...act.children].filter(shown).filter(el => {
+            const tops = new Set();
+            const tw = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+            for (let n = tw.nextNode(); n; n = tw.nextNode()) {
+              if (n.parentElement.closest('.sr') || !n.textContent.trim()) continue;
+              const r = document.createRange();
+              r.selectNodeContents(n);
+              for (const x of r.getClientRects()) if (x.width > 2) tops.add(Math.round(x.top / 4));
+            }
+            return tops.size > 1;
+          }).map(el => el.textContent.trim().slice(0, 10));
+          return { navShown, eyeShown: shown(document.querySelector('.hdr a.hdr-link[href="#watch"]')), right: Math.round(right), left: Math.round(left), end: Math.round(act.getBoundingClientRect().right), win: innerWidth, navOver: navShown ? nav.scrollWidth - nav.clientWidth : 0, wrapped };
         });
         check(where, `ヘッダーが重ならない：${label}`, h.right <= h.left && h.end <= h.win, h);
+        check(where, `ヘッダーのナビが枠からはみ出さず、ことばの途中で折れない：${label}`, h.navOver <= 0 && h.wrapped.length === 0, h);
         check(where, `ヘッダー：920px からは文字のナビ、それより狭いと目のアイコン：${label}`, width >= 920 ? h.navShown && !h.eyeShown : !h.navShown && h.eyeShown, h);
       };
       await page.goto(BASE + '#watch');
