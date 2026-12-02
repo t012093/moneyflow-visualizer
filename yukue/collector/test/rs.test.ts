@@ -433,6 +433,56 @@ test('取り込み：シートの一覧が読めなくても止めず、シー�
   assert.ok(detail.items.every(p => p.sheet === null));
 });
 
+test('取り込み：一覧を読めずリンクが欠けたときは、ZIP を「取得ずみ」と記録せず、次の実行で作り直してリンクを入れる', async () => {
+  const dir = tmp();
+  const s = site2026();
+  const list = s.files.get(rsSheetListUrl(2026, 1));
+  assert.ok(list);
+  s.files.set(rsSheetListUrl(2026, 1), { status: 503 });
+  const first = await run(dir, s);
+  assert.equal(first.code, 0, first.log);
+  assert.match(first.log, /シートへのリンクのない事業が \d+件残りました。次の実行で一覧を読み直せるように、今回は ZIP を「取得ずみ」と記録しません。/);
+  const kept = existsSync(join(dir, 'state/http.json')) ? Object.keys(read<Record<string, unknown>>(dir, 'state/http.json')) : [];
+  assert.deepEqual(kept.filter(u => RS_FILES.some(f => u === rsZipUrl(2026, f))), []);
+
+  // 一覧が戻ったら、ZIP が変わっていなくても作り直して、リンクが入る
+  s.files.set(rsSheetListUrl(2026, 1), list);
+  const second = await run(dir, s);
+  assert.equal(second.code, 0, second.log);
+  assert.match(second.log, /2026年度の CSV を取り直して、作り直します（前回の取得の記録がありません）。/);
+  assert.equal(read<RsDetailFile>(dir, 'rs/detail/000.json').items.filter(p => p.sheet).length, 3);
+
+  // そのあとは、いつもどおり「変わっていない」で止まる
+  const third = await run(dir, s);
+  assert.match(third.log, /前回から変わっていません。作り直しません/);
+});
+
+test('取り込み：前の記録があっても、リンクが欠けた回のあとは ZIP の記録を消して、次の実行で作り直す', async () => {
+  const dir = tmp();
+  const s = site2026();
+  assert.equal((await run(dir, s)).code, 0);
+  const zipUrls = RS_FILES.map(f => rsZipUrl(2026, f));
+  const recorded = (): string[] => Object.keys(read<Record<string, unknown>>(dir, 'state/http.json')).filter(u => zipUrls.includes(u));
+  assert.equal(recorded().length, 4);
+
+  // 引きつげるリンクが手元になく（事業ごとのファイルがない）、その回に一覧も読めなかった
+  rmSync(join(dir, 'rs/detail'), { recursive: true });
+  const list = s.files.get(rsSheetListUrl(2026, 1));
+  assert.ok(list);
+  s.files.set(rsSheetListUrl(2026, 1), { status: 503 });
+  const forced = await run(dir, s, { force: true });
+  assert.equal(forced.code, 0, forced.log);
+  assert.match(forced.log, /シートへのリンクのない事業が \d+件残りました/);
+  assert.deepEqual(recorded(), []);
+
+  // 一覧が戻れば、ZIP が同じでも次の実行で作り直して、リンクが入る
+  s.files.set(rsSheetListUrl(2026, 1), list);
+  const next = await run(dir, s);
+  assert.match(next.log, /取り直して、作り直します（前回の取得の記録がありません）/);
+  assert.equal(read<RsDetailFile>(dir, 'rs/detail/000.json').items.filter(p => p.sheet).length, 3);
+  assert.equal(recorded().length, 4);
+});
+
 test('取り込み：途中で失敗したときは、前のデータも通信の記録も書きかえず、失敗だけを記録する', async () => {
   const dir = tmp();
   const s = site2026();
@@ -557,6 +607,13 @@ test('--from：4つそろわない、同じ種類が2つ、年度がそろわな
   assert.throws(() => findZips(mixed), /4つの ZIP の年度がそろっていません/);
   // --year があれば、その年度のものだけを使う（2-1 は 2025 しかないので足りない）
   assert.throws(() => findZips(mixed, 2026), /2-1（予算・執行_サマリ）の ZIP がありません/);
+
+  // Mac から写したファイルは、名前の濁点などが分かれた形（NFD）で保存されていることがある。そのままの名前で開ける
+  const nfd = folder(2026, (code, name) => `${code}_RS_2026_${name}.zip`.normalize('NFD'));
+  const got = findZips(nfd);
+  assert.equal(got.year, 2026);
+  assert.deepEqual(got.files.map(f => existsSync(f)), [true, true, true, true]);
+  assert.ok(got.files.some(f => f !== f.normalize('NFC')), 'テストの前提：名前が NFD で保存されている');
 
   const plain = folder(2026, code => `${code}_data.zip`);
   assert.throws(() => findZips(plain), /ファイル名から年度が分かりません.*--year で年度を指定してください/);

@@ -119,6 +119,7 @@ export async function importRs(env: DatasetEnv, opts: RsOptions): Promise<Outcom
   }
   env.log(opts.force ? `  ${year}年度の CSV から作り直します（--force）。`
     : !haveOutput ? `  ${year}年度の CSV から作ります（手元にこの年度のデータがありません）。`
+    : urls.every(u => !env.httpBefore[u]) ? `  ${year}年度の CSV を取り直して、作り直します（前回の取得の記録がありません）。`
     : `  ${year}年度の CSV が更新されています（${changed.map(f => f.code).join('、')}）。作り直します。`);
 
   // 「変わっていない」と返ってきたファイルも、作り直すには中身が要るので、条件を付けずに取り直す
@@ -140,8 +141,12 @@ export async function importRs(env: DatasetEnv, opts: RsOptions): Promise<Outcom
   const lastModified = pages[1].lastModified ?? env.httpState[urls[1]]?.lastModified;
   const asOf = lastModified && !Number.isNaN(Date.parse(lastModified)) ? jstDate(new Date(lastModified)) : null;
 
-  const out = await buildAndWrite(env, { year, tables, asOf, prevIds, dryRun: opts.dryRun, requestsBefore });
-  return { ...out, keep: urls };
+  const { linksMissing, ...out } = await buildAndWrite(env, { year, tables, asOf, prevIds, dryRun: opts.dryRun, requestsBefore });
+  if (!linksMissing) return { ...out, keep: urls };
+  // シートの一覧を読めず、リンクのない事業が残った。ZIP を「取得ずみ」と記録すると、ZIP が変わるまで作り直さず、リンクも欠けたままになる。
+  // そこで ZIP の通信の記録を消しておき、次の実行で（ZIP が変わっていなくても）作り直して、一覧を読み直す
+  if (!opts.dryRun) env.log(`  シートへのリンクのない事業が ${count(linksMissing)}件残りました。次の実行で一覧を読み直せるように、今回は ZIP を「取得ずみ」と記録しません。`);
+  return { ...out, keep: [], forget: urls };
 }
 
 /**
@@ -199,7 +204,7 @@ export async function importRsFrom(env: DatasetEnv, opts: RsFromOptions): Promis
   }
 
   const prevIds = new Set(heldIndex(env.dataDir)?.projects?.map(p => p.id) ?? []);
-  const out = await buildAndWrite(env, { year, tables, asOf, prevIds, dryRun: opts.dryRun, requestsBefore });
+  const { linksMissing: _, ...out } = await buildAndWrite(env, { year, tables, asOf, prevIds, dryRun: opts.dryRun, requestsBefore });
   return { ...out, keep: [] };
 }
 
@@ -208,7 +213,9 @@ export function findZips(folder: string, year?: number): { year: number; files: 
   let names: string[];
   try {
     if (!statSync(folder).isDirectory()) throw new Error();
-    names = readdirSync(folder).map(n => n.normalize('NFC'));
+    // 名前は、保存されているままの形で使う（Mac から写したファイルは濁点などが分かれた形のことがあり、形を変えると開けなくなる）。
+    // 見分けに使うのは、先頭の番号と RS_年度 と拡張子だけ
+    names = readdirSync(folder);
   } catch {
     throw new Error(`フォルダーが見つかりません: ${folder}`);
   }
@@ -250,8 +257,13 @@ interface BuildArgs {
   requestsBefore: number;
 }
 
+interface Built extends Outcome {
+  /** シートの一覧を最後まで読めず、リンクのないまま残った事業の数（一覧を読めていれば 0） */
+  linksMissing: number;
+}
+
 /** シートの一覧を読み、組み立てて、確かめてから書き出す（dryRun なら書かない） */
-async function buildAndWrite(env: DatasetEnv, a: BuildArgs): Promise<Outcome> {
+async function buildAndWrite(env: DatasetEnv, a: BuildArgs): Promise<Built> {
   const [projects, budgets, payments, links] = a.tables;
   const { sheets, carried, note } = await sheetsFor(env, a.year);
   const out = buildRs({ year: a.year, projects, budgets, payments, links, sheets, generatedAt: env.now.toISOString(), asOf: a.asOf });
@@ -260,15 +272,16 @@ async function buildAndWrite(env: DatasetEnv, a: BuildArgs): Promise<Outcome> {
   const added = ix.projects.filter(p => !a.prevIds.has(p.id)).length;
   const linked = ix.projects.filter(p => sheets.has(p.id)).length;
   if (note) env.log(note(ix.projects.filter(p => carried.has(p.id)).length));
+  const linksMissing = note ? ix.projects.length - linked : 0;
 
   env.log(`  事業 ${count(ix.totals.projects)}件（新しく加わったもの ${count(added)}件）／ 府省庁 ${ix.ministries.length} ／ 主要経費 ${ix.categories.length} ／ 支出先の法人 ${count(out.payees.items.length)}`);
   env.log(`  ${a.year}年度の当初予算：一般会計 ${trillion(ix.totals.general)}、特別会計 ${trillion(ix.totals.special)} ／ 前年度の執行額 ${trillion(ix.totals.exec)}`);
   env.log(`  公式のレビューシートへのリンク：${count(linked)}件 ／ 元のファイルの更新日：${a.asOf ?? '不明'} ／ 通信 ${env.http.requests - a.requestsBefore}回`);
-  if (a.dryRun) return { fetched: ix.projects.length, added };
+  if (a.dryRun) return { fetched: ix.projects.length, added, linksMissing };
 
   const sizes = writeRs(env.dataDir, out);
   env.log(`  書き出しました：rs/index.json ${size(sizes.index)}、rs/payees.json ${size(sizes.payees)}、rs/detail/ ${out.details.length}ファイル（計 ${size(sizes.detail)}）`);
-  return { fetched: ix.projects.length, added };
+  return { fetched: ix.projects.length, added, linksMissing };
 }
 
 /**

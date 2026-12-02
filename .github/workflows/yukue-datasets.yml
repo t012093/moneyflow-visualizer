@@ -73,7 +73,7 @@ jobs:
           code=0
           node src/cli.ts rs "${args[@]}" || code=$?
           if [ "$code" -eq 3 ]; then
-            echo "::warning title=行政事業レビューは手で更新します::見える化サイトが、このランナーにファイルを渡してくれませんでした。このデータは手で更新します（yukue/docs/datasets.md の「手で更新する」を見てください）。"
+            echo "::warning title=行政事業レビューは手で更新します::見える化サイトが、GitHub のサーバーにファイルを渡してくれませんでした。このデータは手で更新します（yukue/docs/datasets.md の「手で更新する」を見てください）。"
             exit 0
           fi
           exit "$code"
@@ -103,9 +103,13 @@ jobs:
           for attempt in 1 2 3; do
             if git push; then exit 0; fi
             if ! git pull --rebase; then
-              # 同じファイルの同じところを、別のコミット（毎日の収集など）も書きかえていた。載せ直しをやめて知らせる
-              git rebase --abort || true
-              echo "::error::取り込んだデータを、ブランチの新しいコミットの上に載せ直せませんでした（同じファイルが別のコミットでも書きかえられています）。もう一度このワークフローを実行してください。"
+              if [ -d "$(git rev-parse --git-path rebase-merge)" ] || [ -d "$(git rev-parse --git-path rebase-apply)" ]; then
+                # 同じファイルの同じところを、別のコミット（毎日の収集など）も書きかえていた。載せ直しをやめて知らせる
+                git rebase --abort || true
+                echo "::error::取り込んだデータを、ブランチの新しいコミットの上に載せ直せませんでした（同じファイルが別のコミットでも書きかえられています）。もう一度このワークフローを実行してください。"
+              else
+                echo "::error::ブランチの新しいコミットを受け取れませんでした。しばらくしてから、もう一度このワークフローを実行してください。"
+              fi
               exit 1
             fi
           done

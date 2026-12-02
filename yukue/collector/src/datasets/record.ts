@@ -64,6 +64,11 @@ export interface Outcome {
    * （一覧のページのように毎回すべて読み直すものは、記録しても役に立たず、ファイルがふくらむだけなので入れない）
    */
   keep?: string[];
+  /**
+   * 通信の記録から消すURL。次の実行で、変わっていなくても取り直したいもの
+   * （作ったデータに欠けがあり、もう一度作り直したいとき）。
+   */
+  forget?: string[];
 }
 
 /**
@@ -78,7 +83,7 @@ export async function runDataset(env: DatasetEnv, def: DatasetDef, dryRun: boole
   let notServed = false;
   try {
     const out = await body();
-    if (!dryRun) saveHttpState(env, out.keep ?? []);
+    if (!dryRun) saveHttpState(env, out.keep ?? [], out.forget ?? []);
     status = { ...base, ok: true, fetched: out.fetched, added: out.added, ...(out.unchanged ? { unchanged: true } : {}), ms: Date.now() - t0 };
   } catch (e) {
     const error = e instanceof Error ? e.message : String(e);
@@ -123,15 +128,18 @@ export function recordRun(dataDir: string, status: SourceStatus, startedAt: Date
 }
 
 /**
- * 通信の記録のうち、今回さわったURLで、keep に入っているものを保存する。
+ * 通信の記録のうち、今回さわったURLで、keep に入っているものを保存する。forget に入っているURLの記録は消す。
  * 保存の直前に読み直して重ねる。取り込みには数分かかるので、そのあいだに毎日の収集などが書いた記録を、古い内容で上書きしないため。
  */
-export function saveHttpState(env: DatasetEnv, keep: readonly string[]): void {
+export function saveHttpState(env: DatasetEnv, keep: readonly string[], forget: readonly string[] = []): void {
   const wanted = new Set(keep);
   const touched = Object.entries(env.httpState).filter(([url, entry]) => wanted.has(url) && env.httpBefore[url] !== entry);
-  if (!touched.length) return;
+  if (!touched.length && !forget.length) return;
   const fresh = loadState(env.dataDir);
+  const gone = forget.filter(url => url in fresh.http);
+  if (!touched.length && !gone.length) return;
   for (const [url, entry] of touched) fresh.http[url] = entry;
+  for (const url of gone) delete fresh.http[url];
   saveState(env.dataDir, fresh, env.now);
 }
 
