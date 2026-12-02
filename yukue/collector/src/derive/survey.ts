@@ -8,7 +8,7 @@ import { findFeedLinks, parseFeed } from '../feeds.ts';
 import { extractList } from '../sources/list.ts';
 import { jstDate } from '../text.ts';
 import { docKind } from './attachments.ts';
-import type { PageGetter } from './pages.ts';
+import { isGovUrl, type PageGetter } from './pages.ts';
 
 /**
  * 情報源さがし（survey）。府省のサイトのどこに資料が置かれているかを、人が見つける手助けをする。
@@ -195,8 +195,12 @@ export interface CandidatesFile {
 
 const FEEDISH = /^\s*(<\?xml|<rss|<rdf:RDF|<feed)/i;
 
-/** 候補を、AI を使わずに確かめる。フィードは読めるか、一覧のページは日付つきのリンクを何件読めるか */
+/**
+ * 候補を、AI を使わずに確かめる。フィードは読めるか、一覧のページは日付つきのリンクを何件読めるか。
+ * 候補のURLはページのリンクから来た値なので、取りに行くのは国の機関のサイト（go.jp）の https のURLだけ。ほかは確かめずに返す
+ */
 export async function verifyCandidate(c: SourceProposal, http: PageGetter, now: Date): Promise<CandidateCheck> {
+  if (!isGovUrl(c.url)) return { ok: false, error: '国の機関のサイト（go.jp）の https のURLではないため、確かめていません' };
   try {
     if (c.kind === 'file') {
       const page = await http.get(c.url, { binary: true, conditional: false });

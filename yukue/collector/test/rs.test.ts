@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -7,8 +7,9 @@ import { strToU8, zipSync } from 'fflate';
 import type { RsDetailFile, RsIndexFile, RsPayeesFile, RunReport } from '../../shared/types.ts';
 import { parseCsvTable } from '../src/datasets/csv.ts';
 import { DATASETS, openEnv, runDataset } from '../src/datasets/record.ts';
-import { importRs, type RsOptions } from '../src/datasets/rs-import.ts';
+import { findZips, heldSheets, importRs, importRsFrom, type RsFromOptions, type RsOptions } from '../src/datasets/rs-import.ts';
 import { addSheets, buildRs, clip, compareText, isCorporateNumber, num, projectId, rate, RS_FILES, rsSheetListUrl, rsZipUrl, type RsOutput } from '../src/datasets/rs.ts';
+import { zipCsvTimes } from '../src/datasets/zip.ts';
 import { PoliteClient } from '../src/http.ts';
 
 /**
@@ -224,10 +225,12 @@ interface Served { body?: Uint8Array<ArrayBuffer> | string; etag?: string; lastM
 
 /**
  * 見える化サイトの代わり。ETag が合えば 304 を返す。
- * shell のときは、本物と同じく、ないファイルにも 200 でサイトの画面（index.html）を返す
+ * shell のときは、置いていないファイルに 200 でサイトの画面（index.html）を返す（ファイルを渡してもらえないときの様子）
  */
 function site(shell = false) {
   const files = new Map<string, Served>();
+  /** 置いてあっても、サイトの画面を返すURL */
+  const shellFor = new Set<string>();
   const calls: { url: string; headers: Record<string, string> }[] = [];
   const fetchImpl = (async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input);
@@ -235,7 +238,7 @@ function site(shell = false) {
     const headers = (init?.headers ?? {}) as Record<string, string>;
     calls.push({ url, headers });
     const f = files.get(url);
-    if (!f && shell) return new Response('<!doctype html><html lang="ja"><head><title>行政事業レビュー見える化サイト</title></head><body><div id="root"></div></body></html>', { headers: { 'content-type': 'text/html' } });
+    if (shellFor.has(url) || (!f && shell)) return new Response('<!doctype html><html lang="ja"><head><title>行政事業レビュー見える化サイト</title></head><body><div id="root"></div></body></html>', { headers: { 'content-type': 'text/html' } });
     if (!f) return new Response('not found', { status: 404 });
     if (f.status) return new Response('error', { status: f.status });
     if (f.etag && headers['if-none-match'] === f.etag) return new Response(null, { status: 304 });
@@ -244,7 +247,7 @@ function site(shell = false) {
     if (f.lastModified) h['last-modified'] = f.lastModified;
     return new Response(f.body ?? '', { headers: h });
   }) as typeof fetch;
-  return { files, calls, fetchImpl };
+  return { files, shellFor, calls, fetchImpl };
 }
 
 const zipOf = (code: string, csv: string) => zipSync({ [`${code}_RS_2026.csv`]: strToU8(csv) });
@@ -346,29 +349,66 @@ test('取り込み：今年の CSV がまだ出ていなければ（404）、前
   const dir = tmp();
   const r = await run(dir, site2026(), {}, new Date('2027-01-10T03:00:00Z'));
   assert.equal(r.code, 0, r.log);
-  assert.match(r.log, /2027年度の CSV が見つかりません（1-2 基本情報_事業概要等 の ZIP がありません（HTTP 404））。まだ公開されていないとみて、2026年度を試します。/);
+  assert.match(r.log, /2027年度の CSV を受け取れませんでした（1-2 基本情報_事業概要等 の ZIP がありません（HTTP 404））。手元にこの年度のデータはないので、まだ公開されていない場合も考えて、2026年度を試します。/);
   assert.equal(read<RsIndexFile>(dir, 'rs/index.json').sheetYear, 2026);
 });
 
-test('取り込み：ないファイルに 200 でサイトの画面（HTML）が返ってきても、ないものとして扱い、ZIP として読もうとしない', async () => {
+test('取り込み：ZIP の代わりにサイトの画面（HTML）が返ってきたら、ZIP として読もうとしない。手元にその年度のデータがなければ、前の年を試す', async () => {
   const dir = tmp();
   const s = site2026(2026, true);
   const r = await run(dir, s, {}, new Date('2027-01-10T03:00:00Z'));
   assert.equal(r.code, 0, r.log);
-  assert.match(r.log, /2027年度の CSV が見つかりません（1-2 基本情報_事業概要等 の ZIP の代わりに、サイトの画面（HTML）が返ってきました。/);
+  assert.match(r.log, /2027年度の CSV を受け取れませんでした（1-2 基本情報_事業概要等 の ZIP の代わりに、サイトの画面（HTML）が返ってきました。サイトが、このコンピューターにファイルを渡していません（取得を断られたか、ファイルの場所が変わった可能性があります））。手元にこの年度のデータはないので/);
   assert.equal(read<RsIndexFile>(dir, 'rs/index.json').sheetYear, 2026);
   // 2027年度は1つ目で止め、ほかの3つは取りに行かない
   assert.equal(s.calls.filter(c => c.url.includes('/files/2027/')).length, 1);
 
-  // どの年度も HTML なら、失敗として記録し、何も書かない
+  // どの年度も HTML なら、受け取れなかったとして記録し、終了コード 3。何も書かない。理由には両方の年度を入れる
   const empty = tmp();
   const none = site(true);
   const failed = await run(empty, none);
-  assert.equal(failed.code, 1);
+  assert.equal(failed.code, 3);
   assert.equal(existsSync(join(empty, 'rs')), false);
   const st = read<RunReport>(empty, 'runs/datasets.json').sources[0];
-  assert.match(st.error ?? '', /2025年度の CSV が見つかりません（1-2 基本情報_事業概要等 の ZIP の代わりに、サイトの画面（HTML）が返ってきました。ファイルの場所が変わったか、取得を断られている可能性があります）/);
+  assert.deepEqual([st.ok, st.failures], [false, 1]);
+  assert.match(st.error ?? '', /^2026年度と2025年度の CSV を受け取れませんでした（2026年度：1-2 基本情報_事業概要等 の ZIP の代わりに、サイトの画面（HTML）が返ってきました。.*／2025年度：1-2 基本情報_事業概要等 の ZIP の代わりに/);
   assert.deepEqual(none.calls.map(c => c.url), [rsZipUrl(2026, RS_FILES[0]), rsZipUrl(2025, RS_FILES[0])]);
+});
+
+/** 2026年度のデータを持っている状態から、2026年度の ZIP が受け取れなくなったサイト（2025年度は受け取れる） */
+async function held2026(refuse: (s: ReturnType<typeof site>) => void) {
+  const dir = tmp();
+  const s = site2026();
+  assert.equal((await run(dir, s)).code, 0);
+  for (const f of RS_FILES) s.files.set(rsZipUrl(2025, f), { body: zipOf(f.code, fixture(`${f.code}.csv`)), etag: `"${f.code}-2025"` });
+  s.files.set(rsSheetListUrl(2025, 1), { body: fixture('sheets-1.json') });
+  refuse(s);
+  const files = () => ['rs/index.json', 'rs/payees.json', 'rs/detail/000.json', 'state/http.json'].map(p => readFileSync(join(dir, p), 'utf8'));
+  const before = files();
+  s.calls.length = 0;
+  const r = await run(dir, s, {}, new Date('2026-12-07T00:00:00Z'));
+  return { dir, s, r, unchangedFiles: () => assert.deepEqual(files(), before), status: () => read<RunReport>(dir, 'runs/datasets.json').sources[0] };
+}
+
+test('取り込み：手元にある年度の ZIP の代わりにサイトの画面が返ってきたら、前の年に切りかえず、データを残して終了コード 3', async () => {
+  // 2026年度は、2-1 だけがサイトの画面になる（1-2 は「変わっていない」と返る）
+  const t = await held2026(s => { s.shellFor.add(rsZipUrl(2026, RS_FILES[1])); });
+  assert.equal(t.r.code, 3, t.r.log);
+  t.unchangedFiles();
+  assert.equal(read<RsIndexFile>(t.dir, 'rs/index.json').sheetYear, 2026);
+  assert.equal(t.s.calls.some(c => c.url.includes('/files/2025/')), false);
+  assert.doesNotMatch(t.r.log, /2025年度を試します|まだ公開されていない/);
+  const st = t.status();
+  assert.deepEqual([st.ok, st.failures, st.lastOk], [false, 1, NOW.toISOString()]);
+  assert.match(st.error ?? '', /^2026年度の CSV を受け取れませんでした（2-1 予算・執行_サマリ の ZIP の代わりに、サイトの画面（HTML）が返ってきました。サイトが、このコンピューターにファイルを渡していません.*）。手元の2026年度のデータは、そのまま残します。/);
+});
+
+test('取り込み：手元にある年度の ZIP が 404 になったら、前の年に切りかえず、データを残して失敗（終了コード 1）', async () => {
+  const t = await held2026(s => { s.files.delete(rsZipUrl(2026, RS_FILES[0])); });
+  assert.equal(t.r.code, 1, t.r.log);
+  t.unchangedFiles();
+  assert.equal(t.s.calls.some(c => c.url.includes('/files/2025/')), false);
+  assert.match(t.status().error ?? '', /^2026年度の CSV が見つかりません（1-2 基本情報_事業概要等 の ZIP がありません（HTTP 404））。手元にこの年度以降のデータがあるので、前の年度には切りかえません。/);
 });
 
 test('取り込み：--year の年度の CSV がなければ、失敗として記録し、データは書かない', async () => {
@@ -427,4 +467,121 @@ test('取り込み：--dry-run は取りに行って合計を表示するが、�
   assert.match(r.log, /事業 4件/);
   assert.match(r.log, /--dry-run のため、書き出していません。/);
   assert.deepEqual(readdirSync(dir), []);
+});
+
+test('取り込み：シートの一覧が読めないときは、手元の同じ年度のデータにあるリンクを、事業ごとに引きつぐ', async () => {
+  const dir = tmp();
+  const s = site2026();
+  assert.equal((await run(dir, s)).code, 0);
+  const before = read<RsDetailFile>(dir, 'rs/detail/000.json');
+  assert.equal(before.items.filter(p => p.sheet).length, 3);
+  assert.equal(heldSheets(dir, 2026).get('000012'), '00000000-0000-4000-8000-000000000012');
+  assert.equal(heldSheets(dir, 2025).size, 0); // ちがう年度のリンクは使わない
+
+  s.files.set(rsSheetListUrl(2026, 1), { status: 503 });
+  const r = await run(dir, s, { force: true }, new Date('2026-12-07T00:00:00Z'));
+  assert.equal(r.code, 0, r.log);
+  assert.match(r.log, /公式のシートの一覧を読めませんでした（HTTP 503 .*）。読めなかった事業のリンクは、手元のデータ（2026年度）にあったものを 3件引きつぎました。/);
+  assert.deepEqual(read<RsDetailFile>(dir, 'rs/detail/000.json').items.map(p => [p.id, p.sheet]), before.items.map(p => [p.id, p.sheet]));
+});
+
+/* ---------- 手元の ZIP から（--from） ---------- */
+
+/** サイトのファイル名で4つの ZIP を置いたフォルダー。CSV の更新日時は、5-1 だけ新しい */
+function folder(year = 2026, names?: (code: string, name: string) => string) {
+  const dir = tmp();
+  for (const f of RS_FILES) {
+    const mtime = f.code === '5-1' ? new Date(2026, 10, 17, 4, 21, 54) : new Date(2026, 10, 16, 10, 44, 44);
+    const zip = zipSync({ [`${f.code}_RS_${year}.csv`]: [strToU8(fixture(`${f.code}.csv`)), { mtime }] });
+    writeFileSync(join(dir, names ? names(f.code, f.name) : `${f.code}_RS_${year}_${f.name}.zip`), zip);
+  }
+  return dir;
+}
+
+async function runFrom(dir: string, s: ReturnType<typeof site>, opts: Partial<RsFromOptions> & { folder: string }) {
+  const logs: string[] = [];
+  const env = openEnv(dir, state => new PoliteClient({ userAgent: 'yukue-collector/0.1 (test)', minIntervalMs: 1500, timeoutMs: 5000, state, sleep: async () => {}, fetchImpl: s.fetchImpl }), NOW, m => logs.push(m));
+  const o: RsFromOptions = { dryRun: false, ...opts };
+  const code = await runDataset(env, DATASETS.rs, o.dryRun, () => importRsFrom(env, o));
+  return { code, logs, log: logs.join('\n') };
+}
+
+test('--from：保存した4つの ZIP から作る。ZIP は取りに行かず、日付は ZIP の中の CSV のいちばん新しい更新日', async () => {
+  const dir = tmp();
+  const s = site2026();
+  const r = await runFrom(dir, s, { folder: folder() });
+  assert.equal(r.code, 0, r.log);
+  assert.deepEqual(read<RsIndexFile>(dir, 'rs/index.json'), { ...expected.index, generatedAt: NOW.toISOString(), asOf: '2026-11-17' });
+  assert.deepEqual(read(dir, 'rs/detail/000.json'), expected.details[0]);
+  assert.deepEqual(read(dir, 'rs/payees.json'), { ...expected.payees, generatedAt: NOW.toISOString() });
+  // 通信はシートの一覧だけ。ZIP の取得の記録は残さない
+  assert.deepEqual(s.calls.map(c => c.url), [rsSheetListUrl(2026, 1)]);
+  assert.equal(existsSync(join(dir, 'state/http.json')), false);
+  const st = read<RunReport>(dir, 'runs/datasets.json').sources[0];
+  assert.deepEqual([st.ok, st.fetched, st.added, st.failures], [true, 4, 4, 0]);
+  assert.match(r.log, /2026年度の CSV を、手元のファイルから取り込みます/);
+  assert.match(r.log, /元のファイルの更新日：2026-11-17 ／ 通信 2回/); // robots.txt とシートの一覧
+});
+
+test('--from：--as-of で日付を指定できる。--dry-run は何も書かない', async () => {
+  const dir = tmp();
+  const r = await runFrom(dir, site2026(), { folder: folder(), asOf: '2026-11-27', dryRun: true });
+  assert.equal(r.code, 0, r.log);
+  assert.match(r.log, /事業 4件（新しく加わったもの 4件）/);
+  assert.match(r.log, /元のファイルの更新日：2026-11-27/);
+  assert.deepEqual(readdirSync(dir), []);
+});
+
+test('--from：シートの一覧が読めなければ、手元の同じ年度のデータにあるリンクを引きつぐ', async () => {
+  const dir = tmp();
+  const s = site2026();
+  assert.equal((await runFrom(dir, s, { folder: folder() })).code, 0);
+  s.files.set(rsSheetListUrl(2026, 1), { status: 500 });
+  const r = await runFrom(dir, s, { folder: folder() });
+  assert.equal(r.code, 0, r.log);
+  assert.match(r.log, /3件引きつぎました/);
+  assert.equal(read<RsDetailFile>(dir, 'rs/detail/000.json').items.filter(p => p.sheet).length, 3);
+  assert.equal(read<RunReport>(dir, 'runs/datasets.json').sources[0].ok, true);
+});
+
+test('--from：4つそろわない、同じ種類が2つ、年度がそろわない、年度が分からないときは、何も書かずに止める', async () => {
+  const two = folder();
+  writeFileSync(join(two, '1-2_RS_2026_基本情報_事業概要等 (1).zip'), zipSync({ 'a.csv': strToU8('x') }));
+  assert.throws(() => findZips(two), /1-2 の ZIP が2つあります（.*）。1つだけにしてください/);
+
+  const short = folder();
+  rmSync(join(short, `5-2_RS_2026_${RS_FILES[3].name}.zip`));
+  assert.throws(() => findZips(short), /そろっていません：5-2（支出先_支出ブロックのつながり）の ZIP がありません。サイトの「CSVデータ」のページから、1-2_RS_2026_基本情報_事業概要等\.zip、/);
+
+  const mixed = folder(2026, (code, name) => `${code}_RS_${code === '2-1' ? 2025 : 2026}_${name}.zip`);
+  assert.throws(() => findZips(mixed), /4つの ZIP の年度がそろっていません/);
+  // --year があれば、その年度のものだけを使う（2-1 は 2025 しかないので足りない）
+  assert.throws(() => findZips(mixed, 2026), /2-1（予算・執行_サマリ）の ZIP がありません/);
+
+  const plain = folder(2026, code => `${code}_data.zip`);
+  assert.throws(() => findZips(plain), /ファイル名から年度が分かりません.*--year で年度を指定してください/);
+  assert.deepEqual(findZips(plain, 2026).year, 2026);
+  assert.throws(() => findZips(join(plain, 'ない')), /フォルダーが見つかりません/);
+
+  // ZIP でないもの（ブラウザーが保存したサイトの画面など）
+  const html = folder();
+  writeFileSync(join(html, `2-1_RS_2026_${RS_FILES[1].name}.zip`), '<!doctype html><html></html>');
+  const dir = tmp();
+  const r = await runFrom(dir, site2026(), { folder: html });
+  assert.equal(r.code, 1);
+  assert.equal(existsSync(join(dir, 'rs')), false);
+  assert.match(read<RunReport>(dir, 'runs/datasets.json').sources[0].error ?? '', /は ZIP ではありません/);
+});
+
+test('ZIP の中の日時：拡張の日時（UTC）があれば日本時間に直し、なければ書かれた日時をそのまま使う。CSV 以外は見ない', () => {
+  const ut = new Uint8Array(5);
+  ut[0] = 1;
+  new DataView(ut.buffer).setUint32(1, Date.UTC(2026, 10, 26, 20, 0, 0) / 1000, true);
+  const zip = zipSync({
+    'a.csv': [strToU8('x'), { mtime: new Date(2026, 10, 16, 10, 44, 44), extra: { 0x5455: ut } }],
+    'b.CSV': [strToU8('y'), { mtime: new Date(2026, 0, 2, 3, 4, 6) }],
+    'c.txt': [strToU8('z'), { mtime: new Date(2027, 0, 1) }]
+  });
+  assert.deepEqual(zipCsvTimes(zip), ['2026-11-27T05:00:00', '2026-01-02T03:04:06']);
+  assert.deepEqual(zipCsvTimes(strToU8('not a zip')), []);
 });

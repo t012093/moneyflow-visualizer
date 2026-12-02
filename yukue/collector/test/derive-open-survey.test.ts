@@ -148,6 +148,16 @@ test('情報源さがし：候補を、AIを使わずに確かめる（フィー
   assert.match((await verifyCandidate(c('https://www.example.go.jp/missing', 'list'), pages, NOW)).error ?? '', /404/);
 });
 
+test('情報源さがし：go.jp の https でない候補は、取りに行かずに「確かめていない」とする', async () => {
+  const { pages, calls } = site({});
+  const c = (url: string): SourceProposal => ({ url, kind: 'list', title: 't', category: 'その他', why: 'w' });
+  for (const url of ['http://www.example.go.jp/list.html', 'https://www.example.com/list.html', 'https://localhost/list.html', 'https://www.example.go.jp:8443/list.html', 'https://user@www.example.go.jp/list.html']) {
+    const r = await verifyCandidate(c(url), pages, NOW);
+    assert.deepEqual([r.ok, r.error], [false, '国の機関のサイト（go.jp）の https のURLではないため、確かめていません'], url);
+  }
+  assert.deepEqual(calls, [], '1件も取りに行かない');
+});
+
 test('情報源さがし：通して動かすと、読んだページにないURLは捨て、確かめた数字つきの候補になる', async () => {
   const { pages, calls } = site({
     'https://www.example.go.jp/': html(SURVEY_HOME),

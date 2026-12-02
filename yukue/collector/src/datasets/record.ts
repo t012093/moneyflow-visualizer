@@ -42,6 +42,15 @@ export function openEnv(dataDir: string, makeClient: (state: HttpState) => Polit
   return { dataDir, http: makeClient(httpState), httpState, httpBefore: { ...httpState }, now, log };
 }
 
+/**
+ * 取得先が、このコンピューターにファイルを渡さなかった（ファイルの代わりにサイトの画面が返ってきた、など）。
+ * ほかの失敗と同じく記録するが、終了コードを 3 にして分ける（毎週の自動実行では、注意として知らせるだけにする）。
+ */
+export class NotServed extends Error {}
+
+/** NotServed で止まったときの終了コード */
+export const EXIT_NOT_SERVED = 3;
+
 /** 取り込みの結果。失敗は例外で知らせる */
 export interface Outcome {
   /** 受け取った件数（事業・データセット） */
@@ -58,7 +67,7 @@ export interface Outcome {
 }
 
 /**
- * 1つのデータの取り込みを実行し、結果を記録して、終了コードを返す。
+ * 1つのデータの取り込みを実行し、結果を記録して、終了コードを返す（成功 0、失敗 1、ファイルを渡してもらえなかった 3）。
  * 失敗したときは、データにも通信の記録にも触らず、失敗したことだけを記録する
  * （通信の記録を残すと、次の実行で「変わっていない」と見なして、作り直さなくなってしまう）。
  */
@@ -66,19 +75,21 @@ export async function runDataset(env: DatasetEnv, def: DatasetDef, dryRun: boole
   const t0 = Date.now();
   const base = { id: def.id, name: def.name, kind: def.kind, url: def.url, checkedAt: env.now.toISOString() };
   let status: SourceStatus;
+  let notServed = false;
   try {
     const out = await body();
     if (!dryRun) saveHttpState(env, out.keep ?? []);
     status = { ...base, ok: true, fetched: out.fetched, added: out.added, ...(out.unchanged ? { unchanged: true } : {}), ms: Date.now() - t0 };
   } catch (e) {
     const error = e instanceof Error ? e.message : String(e);
+    notServed = e instanceof NotServed;
     status = { ...base, ok: false, fetched: 0, added: 0, error, ms: Date.now() - t0 };
     env.log(`  × ${def.name}: ${error}`);
   }
   if (dryRun) env.log('  --dry-run のため、書き出していません。');
   else recordRun(env.dataDir, status, env.now);
-  ciSummary(status, dryRun, env.now);
-  return status.ok ? 0 : 1;
+  ciSummary(status, dryRun, env.now, notServed);
+  return status.ok ? 0 : notServed ? EXIT_NOT_SERVED : 1;
 }
 
 /** いま手元にある件数（事業とデータセットの合計） */
@@ -137,15 +148,18 @@ export function writeCompact(file: string, value: unknown): number {
   return Buffer.byteLength(text);
 }
 
-/** GitHub Actions で動いているときは、実行のまとめのページに結果を出し、失敗を注意として目立たせる。 */
-function ciSummary(s: SourceStatus, dryRun: boolean, now: Date): void {
+/**
+ * GitHub Actions で動いているときは、実行のまとめのページに結果を出し、失敗を注意として目立たせる。
+ * ファイルを渡してもらえなかったとき（notServed）の注意は、ワークフローのほうで1行だけ出すので、ここでは出さない。
+ */
+function ciSummary(s: SourceStatus, dryRun: boolean, now: Date, notServed: boolean): void {
   const file = envVar('GITHUB_STEP_SUMMARY');
   if (!file) return;
   const result = !s.ok ? `× ${(s.error ?? '').replace(/\s+/g, ' ')}` : s.unchanged ? '○ 前回から変更なし' : `○ 取得 ${count(s.fetched)}件 ・ 追加 ${count(s.added)}件`;
   try {
     appendFileSync(file, `### ゆくえ データの取り込み：${s.name}（${jstDate(now)}）\n\n${result}（${(s.ms / 1000).toFixed(1)}秒）${dryRun ? ' ／ 試運転（書き出しなし）' : ''}\n\n`);
   } catch { /* まとめが書けなくても、取り込みそのものは続ける */ }
-  if (!s.ok) console.log(`::warning title=取り込めなかったデータ::${s.name}: ${(s.error ?? '').replace(/\r?\n/g, ' ')}`);
+  if (!s.ok && !notServed) console.log(`::warning title=取り込めなかったデータ::${s.name}: ${(s.error ?? '').replace(/\r?\n/g, ' ')}`);
 }
 
 /* ---------- 表示用 ---------- */

@@ -6,6 +6,8 @@ name: Yukue datasets
 # ・取り込んだ結果は、このワークフローが動いたブランチに、そのままコミットする
 # ・main 以外のブランチでこのファイルを書き換えたときは、書き出しをしない試運転だけを行う
 # ・片方が失敗しても、もう片方は続けて、取り込めた分と実行の記録（runs/datasets.json）をコミットしてから、失敗として知らせる
+# ・行政事業レビューの見える化サイトは、GitHub のサーバーにはファイルを渡してくれない（ZIP の代わりにサイトの画面が返る）。
+#   そのとき rs は終了コード 3 で終わるので、注意を1行出すだけにして、失敗にはしない。このデータは手で更新する（yukue/docs/datasets.md）
 
 on:
   schedule:
@@ -61,13 +63,20 @@ jobs:
         run: npm test
 
       # 行政事業レビュー。元の CSV が前回から変わっていなければ、作り直さない
+      # 終了コード 3 は「サイトがこのコンピューターにファイルを渡さなかった」。注意だけ出して、この段は成功にする
       - name: Review sheets (rs)
         id: rs
         continue-on-error: true
         run: |
           args=()
           if [ "$DRY_RUN" = "true" ]; then args+=(--dry-run); fi
-          node src/cli.ts rs "${args[@]}"
+          code=0
+          node src/cli.ts rs "${args[@]}" || code=$?
+          if [ "$code" -eq 3 ]; then
+            echo "::warning title=行政事業レビューは手で更新します::見える化サイトが、このランナーにファイルを渡してくれませんでした。このデータは手で更新します（yukue/docs/datasets.md の「手で更新する」を見てください）。"
+            exit 0
+          fi
+          exit "$code"
 
       # 国のデータの目録。週に1回は全件を読み直し、ポータルから消えたものを外す
       - name: Data catalogue (catalog --full)
@@ -93,7 +102,12 @@ jobs:
           # 取り込んでいるあいだに別のコミットが入っていたら、その上に載せ直してからもう一度送る
           for attempt in 1 2 3; do
             if git push; then exit 0; fi
-            git pull --rebase
+            if ! git pull --rebase; then
+              # 同じファイルの同じところを、別のコミット（毎日の収集など）も書きかえていた。載せ直しをやめて知らせる
+              git rebase --abort || true
+              echo "::error::取り込んだデータを、ブランチの新しいコミットの上に載せ直せませんでした（同じファイルが別のコミットでも書きかえられています）。もう一度このワークフローを実行してください。"
+              exit 1
+            fi
           done
           echo "::error::取り込んだデータを送れませんでした。ブランチの保護の設定で、このワークフローからの書き込みが止められていないか確かめてください。"
           exit 1

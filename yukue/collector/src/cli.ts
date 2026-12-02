@@ -2,14 +2,14 @@ import { appendFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 import type { Briefing, JGrant, JGrantsFile, RunReport, SourceStatus, UpdateItem, UpdatesFile } from '../../shared/types.ts';
-import { DATASET_HELP, runDatasetCommand } from './commands/datasets.ts';
+import { DATASET_HELP, runDatasetCommand, type DatasetFlags } from './commands/datasets.ts';
 import { DERIVE_HELP, runDeriveCommand } from './commands/derive.ts';
 import { politeClient, type CommandFlags } from './commands/shared.ts';
 import { ATTACH_LIMIT, DATA_DIR, ENRICH_LIMIT, POINTS_LIMIT, env } from './config.ts';
 import { compareModels, pickSamples, renderReport } from './compare.ts';
 import { attachDocs } from './derive/attachments.ts';
 import { createClaudeOpenPointWriter } from './derive/openPoints.ts';
-import { PageCache } from './derive/pages.ts';
+import { PageCache, forgetPages } from './derive/pages.ts';
 import { createPointsClient, writePoints } from './derive/points.ts';
 import { billUrlsOf, countMatters, makeMatters, rememberBills } from './derive/run.ts';
 import { createClaudeEnricher, enrichItems } from './enrich.ts';
@@ -21,13 +21,18 @@ import type { Ctx } from './sources/types.ts';
 import { buildBriefing, loadState, mergeReportSources, mergeUpdates, readArchive, readJson, rebuildFromArchive, reclassify, saveState, trackHealth, writeArchive, writeJson, type HealthState } from './store.ts';
 import { jstDate } from './text.ts';
 
+/** ほかのファイルが持つコマンドの説明を、前後の改行の付け方によらず、空行1つで区切って並べる */
+function helpBlocks(...blocks: string[]): string {
+  return blocks.map(b => b.replace(/^\n+|\s+$/g, '')).filter(Boolean).map(b => `\n${b}\n`).join('');
+}
+
 const HELP = `ゆくえ 収集システム
 
   node src/cli.ts collect [--only id,id] [--dry-run] [--no-enrich]
       各情報源から集めて、yukue/data に書き出す
         --only       指定した情報源だけ実行する（例：--only mof,kakugi）
         --dry-run    書き出さずに、結果だけ表示する
-        --no-enrich  AIによる整形を行わない（ANTHROPIC_API_KEY があっても）
+        --no-enrich  AIを使う段（整形・資料のポイント・まだ決まっていないこと）をすべて行わない（ANTHROPIC_API_KEY があっても）
 
   node src/cli.ts health [--max-failures 回数]
       前回の実行の記録を見て、続けて失敗している情報源があれば、終了コード1で知らせる（既定は6回）
@@ -49,7 +54,7 @@ const HELP = `ゆくえ 収集システム
 
   node src/cli.ts sources
       登録してある情報源の一覧を表示する
-${DATASET_HELP}${DERIVE_HELP}`;
+${helpBlocks(DATASET_HELP, DERIVE_HELP)}`;
 
 function newClient(state: Ctx['state']): PoliteClient {
   return politeClient(state.http);
@@ -101,14 +106,17 @@ async function collect(opts: { only?: string[]; dryRun: boolean; enrich: boolean
   // ここから先の段：資料 → AIによる整形 → 資料のポイント → 案件。同じページは1回の実行で1度だけ取る
   const allFailed = statuses.every(s => !s.ok);
   const pages = new PageCache(http);
+  const httpBefore = { ...state.http };
   const ai = opts.enrich && !!env('ANTHROPIC_API_KEY');
   const noKey = opts.enrich ? '飛ばしました（ANTHROPIC_API_KEY が設定されていません）' : '飛ばしました（--no-enrich）';
   const derived = new Map<string, UpdateItem>();
 
+  let docsChecked = 0;
   let withDocs = 0;
   if (ATTACH_LIMIT > 0 && !allFailed) {
     const r = await attachDocs(items, pages, { limit: ATTACH_LIMIT, sources: new Set(classifyDefs().keys()), now, log: ctx.log });
     items = r.items;
+    docsChecked = r.changed.length;
     withDocs = r.withDocs;
     for (const c of r.changed) derived.set(c.id, c);
     console.log(`  ○ 発表に付いた資料: ${r.changed.length}件を確かめ、${r.withDocs}件に資料${r.failed ? `（${r.failed}件は取得できず、次回やり直し）` : ''}`);
@@ -135,6 +143,8 @@ async function collect(opts: { only?: string[]; dryRun: boolean; enrich: boolean
     dataDir: DATA_DIR, items, gian: state.gian, now,
     ...(ai && !allFailed ? { ai: { writer: createClaudeOpenPointWriter(), pages, log: ctx.log } } : {})
   });
+  // この先の段で読んだページは、変化を見る記録（state/http.json）に残さない
+  forgetPages(state.http, httpBefore, pages.urls());
   for (const e of matters.errors) console.log(`  × 人が定義した案件を読めませんでした: ${e}`);
   console.log(`  ○ 案件: ${countMatters(matters.file.items)}` + (matters.asked ? ` ／ まだ決まっていないことをAIに${matters.asked}件尋ね、${matters.added}点` : ''));
 
@@ -147,7 +157,7 @@ async function collect(opts: { only?: string[]; dryRun: boolean; enrich: boolean
     totals: { fetched: statuses.reduce((n, s) => n + s.fetched, 0), added: merged.addedIds.length, items: items.length }
   };
 
-  const derivedTotals = ` ／ 資料つき ${withDocs}件` + (enriched ? ` ／ AIで整形 ${enriched}件` : '') + (pointed ? ` ／ 資料のポイント ${pointed}件` : '') + ` ／ 案件 ${matters.file.items.length}件`;
+  const derivedTotals = ` ／ 資料を確かめた ${docsChecked}件（うち資料あり ${withDocs}件）` + (enriched ? ` ／ AIで整形 ${enriched}件` : '') + (pointed ? ` ／ 資料のポイント ${pointed}件` : '') + ` ／ 案件 ${matters.file.items.length}件`;
   console.log(`\n  取得 ${report.totals.fetched}件 ／ 新しく加わったもの ${report.totals.added}件 ／ 一覧 ${items.length}件` + derivedTotals + ` ／ 通信 ${http.requests}回`);
   const fresh = items.filter(i => merged.addedIds.includes(i.id) && !i.noise).sort((a, b) => b.importance - a.importance).slice(0, 12);
   if (fresh.length) {
@@ -308,10 +318,11 @@ const { values, positionals } = parseArgs({
     only: { type: 'string' }, 'dry-run': { type: 'boolean', default: false }, 'no-enrich': { type: 'boolean', default: false }, 'max-failures': { type: 'string' },
     models: { type: 'string' }, limit: { type: 'string' }, out: { type: 'string' },
     force: { type: 'boolean', default: false }, full: { type: 'boolean', default: false }, year: { type: 'string' }, model: { type: 'string' },
+    from: { type: 'string' }, 'as-of': { type: 'string' },
     help: { type: 'boolean', short: 'h', default: false }
   }
 });
-const flags: CommandFlags = { dryRun: values['dry-run'], force: values.force, full: values.full, only: values.only, limit: values.limit, year: values.year, model: values.model, out: values.out };
+const flags: CommandFlags & DatasetFlags = { dryRun: values['dry-run'], force: values.force, full: values.full, only: values.only, limit: values.limit, year: values.year, model: values.model, out: values.out, from: values.from, asOf: values['as-of'] };
 const [command, ...rest] = positionals;
 let code = 0;
 if (values.help || !command) console.log(HELP);

@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import type { RunReport, SourceStatus } from '../../shared/types.ts';
-import { DATASETS, openEnv, recordRun, runDataset } from '../src/datasets/record.ts';
+import { DATASETS, NotServed, openEnv, recordRun, runDataset } from '../src/datasets/record.ts';
 import { PoliteClient } from '../src/http.ts';
 
 /** まとまったデータの取り込みに共通の部分：実行の記録（runs/datasets.json）と、失敗したときに何も書きかえないこと */
@@ -103,6 +103,27 @@ test('取り込みの外側：失敗したら、データにも通信の記録�
   assert.match(logs.join('\n'), /× 行政事業レビュー.*: 5-1 支出先_支出情報 に行がありません。/);
 });
 
+test('取り込みの外側：ファイルを渡してもらえなかったとき（NotServed）は、失敗として記録して終了コード3。GitHub の注意の行は出さない（ワークフローが出す）', async () => {
+  const dir = tmp();
+  const summary = join(dir, 'summary.md');
+  const printed: string[] = [];
+  const log = console.log;
+  process.env.GITHUB_STEP_SUMMARY = summary;
+  console.log = (...a: unknown[]) => { printed.push(a.join(' ')); };
+  let code: number;
+  try {
+    const { env } = envFor(dir, T2);
+    code = await runDataset(env, DATASETS.rs, false, async () => { throw new NotServed('2026年度の CSV を受け取れませんでした。'); });
+  } finally {
+    console.log = log;
+    delete process.env.GITHUB_STEP_SUMMARY;
+  }
+  assert.equal(code, 3);
+  assert.deepEqual(report(dir).sources.map(s => [s.id, s.ok, s.error ?? null, s.failures]), [['rs', false, '2026年度の CSV を受け取れませんでした。', 1]]);
+  assert.match(readFileSync(summary, 'utf8'), /× 2026年度の CSV を受け取れませんでした。/);
+  assert.equal(printed.filter(l => l.startsWith('::warning')).length, 0);
+});
+
 test('取り込みの外側：--dry-run では、実行の記録も通信の記録も書かない', async () => {
   const dir = tmp();
   const { env, logs } = envFor(dir);
@@ -125,8 +146,19 @@ test('コマンド：指定のまちがいは、通信をせずに終了コー�
   const extra = cli('catalog', 'all');
   assert.equal(extra.status, 2);
   assert.match(extra.stderr, /catalog に余分な指定があります: all/);
+  const asOf = cli('rs', '--as-of', '2026-11-27');
+  assert.equal(asOf.status, 2);
+  assert.match(asOf.stderr, /--as-of は --from といっしょに使います/);
+  const badDate = cli('rs', '--from', dir, '--as-of', '2026-02-30');
+  assert.equal(badDate.status, 2);
+  assert.match(badDate.stderr, /--as-of は YYYY-MM-DD の形の日付で指定してください/);
+  const notRs = cli('catalog', '--from', dir);
+  assert.equal(notRs.status, 2);
+  assert.match(notRs.stderr, /--from と --as-of は rs だけの指定です/);
   const help = cli('--help');
-  assert.match(help.stdout, /\n\n  node src\/cli\.ts rs \[--year 年度\] \[--force\] \[--dry-run\]\n/);
-  assert.match(help.stdout, /node src\/cli\.ts catalog \[--full\] \[--dry-run\]/);
+  assert.match(help.stdout, /\n\n  node src\/cli\.ts rs \[--year 年度\] \[--force\] \[--from フォルダー \[--as-of 日付\]\] \[--dry-run\]\n/);
+  assert.match(help.stdout, /\n        --from {5}.*\n        --as-of {4}/);
+  // catalog の説明のあとにも、ほかのコマンドと同じく空の行が1つ入る
+  assert.match(help.stdout, /node src\/cli\.ts catalog \[--full\] \[--dry-run\]\n(?:.+\n)+?        --dry-run  書き出さずに、結果だけ表示する\n\n  node src\/cli\.ts /);
   assert.equal(existsSync(join(dir, 'runs')), false);
 });

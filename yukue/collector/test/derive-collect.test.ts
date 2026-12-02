@@ -47,6 +47,7 @@ test('collect：議案を集め、資料を付け、人が書いた法案の動�
   const r = run(dir, []);
   assert.equal(r.status, 0, r.stdout + r.stderr);
   assert.match(r.stdout, /○ 発表に付いた資料: 1件を確かめ、1件に資料/);
+  assert.match(r.stdout, /資料を確かめた 1件（うち資料あり 1件）/, 'まとめの行は、この実行で確かめた数だと分かる書き方');
   assert.match(r.stdout, /－ AIによる整形: 飛ばしました（ANTHROPIC_API_KEY が設定されていません）/);
   assert.match(r.stdout, /○ 案件: \d+件（国会の議案 \d+件、人が定義した案件 1件/);
   const latest = JSON.parse(readFileSync(join(dir, 'updates/latest.json'), 'utf8')) as UpdatesFile;
@@ -62,6 +63,9 @@ test('collect：議案を集め、資料を付け、人が書いた法案の動�
   const vat = matters.items.find(m => m.id === 'gian:kaku-222-1')!;
   assert.deepEqual([vat.origin, vat.updateIds.includes('curated:vat'), vat.top], ['bill', true, true]);
   assert.ok(matters.items.some(m => m.id === 'm:x'));
+  const http = JSON.parse(readFileSync(join(dir, 'state/http.json'), 'utf8')) as Record<string, unknown>;
+  assert.ok(Object.keys(http).some(u => u.includes('www.shugiin.go.jp')), '情報源の取得は、変化を見る記録に残す');
+  assert.deepEqual(Object.keys(http).filter(u => u.includes('www.mof.go.jp')), [], '資料を探して読んだ発表ページは、記録に残さない（ファイルが増えつづけないように）');
   const archive = readFileSync(join(dir, `updates/archive/${today.slice(0, 7)}.json`), 'utf8');
   assert.match(archive, /gaiyo\.pdf/, '資料を付けた項目は、保管用ファイルにも書く');
 

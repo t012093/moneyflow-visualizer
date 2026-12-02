@@ -1,4 +1,4 @@
-import type { Page, PoliteClient } from '../http.ts';
+import type { HttpState, Page, PoliteClient } from '../http.ts';
 
 /** ページを取る口。PoliteClient そのものか、それを包んだ PageCache */
 export type PageGetter = Pick<PoliteClient, 'get'>;
@@ -25,6 +25,23 @@ export class PageCache implements PageGetter {
       this.pages.set(key, p);
     }
     return p;
+  }
+
+  /** この入れ物を通して取りに行ったページのURL（取れなかったものも含む） */
+  urls(): string[] {
+    return [...new Set([...this.pages.keys()].map(k => k.slice(k.indexOf(' ') + 1)))];
+  }
+}
+
+/**
+ * 前回からの変化を見るための記録（state/http.json）を、PageCache で取ったページについては、取る前の姿に戻す。
+ * PageCache はいつも本文を受け取るので、この記録を使わない。残すと、発表ページや資料のURLが毎日の実行のたびに増えつづける。
+ * 情報源が同じURLを取っていた場合は、情報源の記録（before）に戻す。
+ */
+export function forgetPages(http: HttpState, before: HttpState, urls: Iterable<string>): void {
+  for (const url of urls) {
+    if (Object.hasOwn(before, url)) http[url] = before[url];
+    else delete http[url];
   }
 }
 

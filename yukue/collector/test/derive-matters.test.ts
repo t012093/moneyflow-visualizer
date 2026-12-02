@@ -126,6 +126,29 @@ test('data/matters/curated.json：書きまちがいがなく、人が書いた�
   }
 });
 
+test('data/matters/curated.json：「成立を前提に」のような、まだ起きていないことを指す発表では、段階を進めない', () => {
+  const { defs } = loadCuratedMatters(CURATED);
+  const at = (title: string, summary: string) => {
+    const u = item({ id: 'x:1', date: '2026-12-03', title, summary });
+    const ms = buildMatters({ items: [u], hidden: [], defs, gian: {}, prev: [] }).matters;
+    return Object.fromEntries(ms.filter(m => m.updateIds.includes('x:1')).map(m => [m.id, [m.cur, m.events.find(e => e.updateId === 'x:1')?.at]]));
+  };
+  const base = Object.fromEntries(defs.map(d => [d.id, d.cur]));
+  // 進めてはいけないもの
+  assert.deepEqual(at('令和8年度第2次補正予算に係る事業の公募予告', '令和8年度第2次補正予算の成立を前提に、公募の予告を行います。'), { 'm:r8-hosei2': [base['m:r8-hosei2'], base['m:r8-hosei2']] });
+  assert.deepEqual(at('令和9年度予算の成立を前提とした事前着手の受付', '令和9年度予算の成立を前提とした事前の受付です。'), { 'm:r9-budget': [base['m:r9-budget'], base['m:r9-budget']] });
+  assert.deepEqual(at('総合経済対策を閣議決定しました', '経済対策を閣議決定しました。第2次補正予算の編成を急ぎます。'), { 'm:r8-hosei2': [base['m:r8-hosei2'], base['m:r8-hosei2']] }, '補正予算に触れただけの閣議決定');
+  assert.deepEqual(at('第2次補正予算案の閣議決定に向けた調整', '第2次補正予算案は、来週に閣議決定する予定です。'), { 'm:r8-hosei2': [base['m:r8-hosei2'], base['m:r8-hosei2']] });
+  assert.deepEqual(at('第2次補正予算の成立後に始める事業', '補正予算（第2号）の成立後、速やかに受付を始めます。'), { 'm:r8-hosei2': [base['m:r8-hosei2'], base['m:r8-hosei2']] });
+  assert.deepEqual(at('令和8年度補正予算（第1号）の成立を前提とした公募', ''), { 'm:r8-hosei1': [3, 3] }, '第1号はもう成立済み。出来事の段階は決まりに合わないので、いまの段階');
+  // 進めてよいもの
+  assert.deepEqual(at('令和8年度第2次補正予算案を閣議決定', ''), { 'm:r8-hosei2': [1, 1] });
+  assert.deepEqual(at('令和8年度補正予算（第２号）を国会に提出しました', ''), { 'm:r8-hosei2': [2, 2] });
+  assert.deepEqual(at('令和8年度補正予算（第2号）が成立しました', ''), { 'm:r8-hosei2': [3, 3] });
+  assert.deepEqual(at('令和9年度予算の政府案を閣議決定', ''), { 'm:r9-budget': [1, 1] });
+  assert.deepEqual(at('令和9年度予算が成立しました', ''), { 'm:r9-budget': [3, 3] });
+});
+
 test('matters コマンド：通信をせずに作り直し、--dry-run では書き出さない', () => {
   const dir = mkdtempSync(join(tmpdir(), 'yukue-matters-cli-'));
   mkdirSync(join(dir, 'updates'), { recursive: true });
