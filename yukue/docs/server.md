@@ -161,7 +161,7 @@ claude mcp add --transport stdio yukue -- node /Users/username/moneyflow-visuali
 https://（公開した場所）/mcp
 ```
 
-**Claude（ウェブ・デスクトップ）**：プランによって手順がちがいます。どちらも、名前と上の URL を入れて「Continue」を押し、「Authentication」では「No sign in」を選んで（このコネクターはログインなしで読むだけです）、最後に「Add」を押します。
+**Claude（ウェブ・デスクトップ）**：プランによって手順がちがいます。どちらも、名前と上の URL を入れて「Continue」を押し、見つかった認証の設定を確かめてもう一度「Continue」を押します。「Authentication」では「No sign in」を選んで（このコネクターはログインなしで読むだけです）、最後に「Add」を押します。
 
 - Pro・Max：「Customize」→「Connectors」を開き、「+ Add」→「Add custom connector」を選びます
 - Team・Enterprise：組織の管理者（Owner など）が「Organization settings」→「Connectors」を開き、「Add」を押して「Custom」→「Web」を選びます。メンバーは「Customize」→「Connectors」で、そのコネクターを見つけて「Connect」を押します
