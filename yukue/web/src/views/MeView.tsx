@@ -1,5 +1,5 @@
 /** マイページ：プロフィール、合う制度の数、情報の扱い（この端末の設定・ウォッチを消す）、申請の記録。 */
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { Chip } from '../components/Bits.tsx';
 import { Ic } from '../components/Icons.tsx';
 import { AIMS, ASTEPS, BFORM, INCOME, INDUSTRY, KIDS, KIND, KOYO, OFORM, PREFS, WORK } from '../content.ts';
@@ -36,6 +36,7 @@ export function MeView() {
   const [watchArm, setWatchArm] = useState(false);
   /** ウォッチを消したことを伝える */
   const [watchCleared, setWatchCleared] = useState(false);
+  const watchStatusRef = useRef<HTMLParagraphElement>(null);
   const watching = hasWatches(st.watch) || st.watch.follow.length > 0;
 
   const touch = (): void => {
@@ -338,12 +339,14 @@ export function MeView() {
                   setWatchArm(false);
                   setWatchCleared(true);
                   store.clearWatch();
+                  // ボタンは押せなくなるので、フォーカスを知らせの文に移す（ページの先頭に飛ばないように）
+                  requestAnimationFrame(() => watchStatusRef.current?.focus());
                 }}
               >
                 {watchArm ? 'もう一度押すと、ウォッチが消えます' : 'ウォッチをすべて消す'}
               </button>
             </div>
-            <p className="f-save" role="status">
+            <p className="f-save" role="status" ref={watchStatusRef} tabIndex={-1}>
               {watchCleared ? 'ウォッチを、すべて消しました' : ''}
             </p>
           </section>

@@ -10,7 +10,7 @@ import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { Chip, Dot, SrcLink, SrcLinks } from '../components/Bits.tsx';
 import { Ic, type IconName } from '../components/Icons.tsx';
 import { revealElement } from '../components/reveal.ts';
-import { DeadlineButton, OpenPoints } from '../components/WatchBits.tsx';
+import { DeadlineButton, OpenPoints, THEME_SCOPE_NOTE } from '../components/WatchBits.tsx';
 import { isThemeId, typeInfo } from '../content.ts';
 import { dateTimeLabel, dayLabel, eventDateLabel, leftText, monthDay, shortDate, todayJst, trackDate } from '../lib/dates.ts';
 import { isDeciding, isMoving, nextStepName, stepName } from '../lib/matters.ts';
@@ -23,7 +23,7 @@ import {
   exampleConditions,
   hasWatches,
   hitsOf,
-  isAfterDay,
+  isFreshEvent,
   isSavable,
   readCond,
   standPhrase,
@@ -178,7 +178,7 @@ export function WatchView() {
             </h2>
             <div className="w-list">
               {sum.matters.map(v =>
-                v.m ? <MatterCard key={v.w.id} m={v.m} seenDay={sum.seenDay} focusLater={focusLater} /> : <GoneMatter key={v.w.id} id={v.w.id} title={v.w.title} />
+                v.m ? <MatterCard key={v.w.id} m={v.m} seen={w.seen} focusLater={focusLater} /> : <GoneMatter key={v.w.id} id={v.w.id} title={v.w.title} />
               )}
             </div>
             <div className="w-more-list">
@@ -331,7 +331,7 @@ function GoneMatter({ id, title }: { id: string; title: string }) {
   );
 }
 
-function MatterCard({ m, seenDay, focusLater }: { m: Matter; seenDay: string; focusLater: (id: string) => void }) {
+function MatterCard({ m, seen, focusLater }: { m: Matter; seen: string; focusLater: (id: string) => void }) {
   const { store, chat, model } = useApp();
   const typeOf = useTypeOf();
   const [open, setOpen] = useState(false);
@@ -379,7 +379,7 @@ function MatterCard({ m, seenDay, focusLater }: { m: Matter; seenDay: string; fo
           </p>
         )}
       </header>
-      <StageTrack m={m} seenDay={seenDay} today={today} onEvent={i => showIn(`wev-${m.id}-${i}`)} onOpen={() => showIn(`wo-${m.id}`)} />
+      <StageTrack m={m} seen={seen} today={today} onEvent={i => showIn(`wev-${m.id}-${i}`)} onOpen={() => showIn(`wo-${m.id}`)} />
       <div className="wm-foot">
         <button className="mini wm-open" type="button" aria-expanded={open} aria-controls={logId} onClick={() => setOpen(!open)}>
           内容と経過を見る
@@ -457,7 +457,7 @@ function MatterCard({ m, seenDay, focusLater }: { m: Matter; seenDay: string; fo
                   .map((e, i) => ({ e, i }))
                   .reverse()
                   .map(({ e, i }) => {
-                    const fresh = isAfterDay(e.date, seenDay);
+                    const fresh = isFreshEvent(e, model.watchIndex, seen);
                     return (
                       <li key={i} id={`wev-${m.id}-${i}`} tabIndex={-1}>
                         <time dateTime={e.date}>{eventDateLabel(e.date, today)}</time>
@@ -511,8 +511,9 @@ function nextMark(next: MatterNext, step: string): string {
  * 次の節目の段階には分かる時期、まだ決まっていないことは、それが決まる段階の下に小さな札で出す
  * （塗りつぶし＝発表で「未定」とされている、点線＝発表に書かれていない）。
  */
-function StageTrack(props: { m: Matter; seenDay: string; today: string; onEvent: (i: number) => void; onOpen: () => void }) {
-  const { m, seenDay, today } = props;
+function StageTrack(props: { m: Matter; seen: string; today: string; onEvent: (i: number) => void; onOpen: () => void }) {
+  const { m, seen, today } = props;
+  const { model } = useApp();
   const n = m.steps.length;
   const nextAt = m.next ? m.next.at : -1;
   const open = m.open ?? [];
@@ -536,7 +537,7 @@ function StageTrack(props: { m: Matter; seenDay: string; today: string; onEvent:
                 onClick={() => props.onEvent(latest.idx)}
               >
                 <time dateTime={latest.e.date}>{trackDate(latest.e.date)}</time>
-                {isAfterDay(latest.e.date, seenDay) && <NewPill />}
+                {isFreshEvent(latest.e, model.watchIndex, seen) && <NewPill />}
               </button>
             ) : i === m.cur ? (
               <span className="tk-d">いまここ</span>
@@ -645,7 +646,7 @@ function Stands(props: { sum: WatchSummary; examples: { phrase: string; cond: Co
           type="text"
           maxLength={60}
           autoComplete="off"
-          placeholder={`例：${placeholder}が出たら`}
+          placeholder={`例：${placeholder}`}
           value={input}
           onChange={e => setInput(e.target.value)}
         />
@@ -778,6 +779,7 @@ function StandCard({ cv, checked, onRemoved }: { cv: CondView; checked: string |
           </span>
         ))}
       </div>
+      {cond.theme.length > 0 && <p className="cap">{THEME_SCOPE_NOTE}</p>}
       {hits.length ? (
         <>
           <p className="w-row-m">
@@ -887,7 +889,8 @@ function DeadlineRow({ d, today }: { d: DeadlineTile; today: string }) {
       </span>
       <div className="w-row-b">
         <p className="w-row-t">
-          {c ? (
+          {/* 受付の終わったJグランツの補助金は「制度をさがす」の一覧に出ないので、画面の中へは開かない（公式のページだけ） */}
+          {c && !(c.src === 'jgrant' && d.left < 0) ? (
             <button className="w-lk" type="button" onClick={() => openCandidate(store, c)}>
               {d.title}
             </button>

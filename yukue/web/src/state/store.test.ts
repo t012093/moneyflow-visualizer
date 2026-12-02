@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { PAGE_SIZE, type ViewId } from '../content.ts';
 import { POOL_ID, recipNodeId } from '../lib/flowModel.ts';
 import { readCond } from '../lib/watch.ts';
-import { fakeStorage, jgrant, makeModel, matter, update } from '../test/fixtures.ts';
+import { fakeStorage, jgrant, makeModel, matter, program, update } from '../test/fixtures.ts';
 import { AppStore, applyProgramOf, currentFlow, findModeOf, viewFromHash, type Env } from './store.ts';
 
 function setup(opts: { hash?: string; overlay?: boolean; updates?: ReturnType<typeof update>[] } = {}) {
@@ -298,10 +298,10 @@ describe('ウォッチ', () => {
     expect(JSON.parse(ls.data.get('yukue.watch')!).matters).toEqual([{ id: 'mof:1', cur: 0, title: '発表' }]);
   });
 
-  it('待ち受けを足す。近い条件がすでにあれば、足さずにそれを返す。消せる', () => {
+  it('待ち受けを足す。同じ条件がすでにあれば、足さずにそれを返す。消せる', () => {
     const { store } = make();
     const a = store.addCondition(readCond('生成AIの補助金'));
-    const b = store.addCondition(readCond('AIの補助金'));
+    const b = store.addCondition(readCond('生成ＡＩの補助金'));
     expect(b.id).toBe(a.id);
     const c = store.addCondition(readCond('省エネの補助金'));
     expect(store.getState().watch.conds.map(x => x.q)).toEqual(['省エネの補助金', '生成AIの補助金']);
@@ -322,6 +322,31 @@ describe('ウォッチ', () => {
     expect(store.isDeadlineWatched('jg:j1')).toBe(true);
     expect(store.toggleDeadline('jg:j1')).toBe(false);
     expect(store.getState().watch.deadlines.map(d => d.key)).toEqual(['up:mof:1']);
+  });
+
+  it('締切：同じ補助金は、Jグランツ・制度・動きのどの入口から押しても1つ。どこでも「ウォッチ中」になる', () => {
+    const JG = 'https://www.jgrants-portal.go.jp/subsidy/j1';
+    const { store } = make({
+      updates: { generatedAt: '', items: [...updates, update({ id: 'curated:j1', type: 'grant', title: '省エネ補助金、受付中', deadline: '2026-12-10', links: [{ name: 'Jグランツ', url: JG }] })] },
+      programs: [program({ id: 'p1', name: '省エネ補助金', deadline: '2026-12-10', link: { name: 'Jグランツ', url: JG } })]
+    });
+    expect(store.toggleDeadline('up:curated:j1')).toBe(true);
+    expect(store.getState().watch.deadlines).toEqual([{ key: 'jg:j1', title: '省エネ補助金', date: '2026-12-10' }]);
+    for (const k of ['jg:j1', 'prog:p1', 'up:curated:j1']) expect(store.isDeadlineWatched(k), k).toBe(true);
+    // 別の入口から押すと、やめる
+    expect(store.toggleDeadline('prog:p1')).toBe(false);
+    expect(store.getState().watch.deadlines).toEqual([]);
+  });
+
+  it('案件の一覧ができる前に動きのIDでウォッチしたものは、読み込むときに、その動きを含む案件にそろえる', () => {
+    ls.data.set('yukue.watch', JSON.stringify({ matters: [{ id: 'curated:hosei2', cur: 0, title: '補正予算の編成を指示' }], conds: [], deadlines: [], follow: [], seen: clock.toISOString() }));
+    const hosei = matter({ id: 'm:hosei2', title: '令和8年度 第2次補正予算', updateIds: ['curated:hosei2'] });
+    const { store, model } = make({ matters: { generatedAt: '', items: [hosei] } });
+    expect(store.getState().watch.matters.map(m => m.id)).toEqual(['m:hosei2']);
+    expect(store.isWatching(model.matterIdOf('curated:hosei2'))).toBe(true);
+    // 動きのIDで引いても、その案件
+    expect(model.matterOf('curated:hosei2')?.id).toBe('m:hosei2');
+    expect(store.watchSummary().matters.map(v => v.m?.id)).toEqual(['m:hosei2']);
   });
 
   it('読み込み直しても残る。保存された値がこわれていれば、空から始める', () => {

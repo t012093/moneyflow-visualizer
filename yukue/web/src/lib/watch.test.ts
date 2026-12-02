@@ -10,10 +10,14 @@ import {
   exampleConditions,
   hitsOf,
   isAfterDay,
+  canonicalKey,
+  changeMeta,
+  isFreshEvent,
   isFreshHit,
   isSavable,
   nearCondition,
   readCond,
+  resolveMatterIds,
   standPhrase,
   summarizeWatch,
   updateKey,
@@ -71,12 +75,23 @@ describe('ことばを条件に読みかえる', () => {
     expect(readCond('愛知県の中小企業の補助金', { kind: 'npo', pref: '大阪府' })).toMatchObject({ aud: ['事業者'], area: ['愛知県'] });
   });
 
-  it('地域だけの条件は保存しない。近い条件はまとめる', () => {
+  it('地域だけの条件は保存しない。中身のすべてが同じ条件だけを、同じものとしてまとめる', () => {
     expect(isSavable({ ...readCond('x'), words: [], kind: [], aud: [] })).toBe(false);
     expect(isSavable(readCond('AIの補助金'))).toBe(true);
-    const saved = [readCond('生成AIの補助金')];
-    expect(nearCondition(saved, readCond('AIの補助金'))?.q).toBe('生成AIの補助金');
-    expect(nearCondition(saved, readCond('AIの給付'))).toBeNull();
+    // 書き方がちがうだけ（全角・半角、「（マイページから）」の有無）なら同じもの
+    expect(nearCondition([readCond('AIの補助金')], readCond('ＡＩの補助金'))?.q).toBe('AIの補助金');
+    expect(nearCondition([readCond('東京都の省エネの補助金')], readCond('省エネの補助金', { kind: '', pref: '東京都' }))?.q).toBe('東京都の省エネの補助金');
+    // ことばの広さがちがう（「生成AI」と「AI」）、種類がちがうものは別
+    expect(nearCondition([readCond('生成AIの補助金')], readCond('AIの補助金'))).toBeNull();
+    expect(nearCondition([readCond('AIの補助金')], readCond('AIの給付'))).toBeNull();
+  });
+
+  it('地域だけ、対象だけがちがう条件は、別の待ち受けとして足せる', () => {
+    expect(nearCondition([readCond('東京都の省エネの補助金')], readCond('大阪府の省エネの補助金'))).toBeNull();
+    expect(nearCondition([readCond('事業者向けの子育ての補助金')], readCond('子育ての補助金'))).toBeNull();
+    expect(nearCondition([readCond('子育ての補助金')], readCond('事業者向けの子育ての補助金'))).toBeNull();
+    // マイページの地域で読んだものと、ちがう都道府県を言ったものも別
+    expect(nearCondition([readCond('省エネの補助金', { kind: '', pref: '東京都' })], readCond('大阪府の省エネの補助金'))).toBeNull();
   });
 });
 
@@ -207,11 +222,12 @@ describe('前回見たときからの変化', () => {
   it('案件の新しい出来事、待ち受けに新しく合ったもの、締切が近づいたもの、段階が進んだものを、1件ずつ数える', () => {
     const sum = summarizeWatch(base, index, deps, TODAY);
     expect(sum.seenDay).toBe('2026-11-25');
-    // 新しい順。東京都の補助金は、2つの待ち受けに合っても1件。法律案は「出てきた」ことと「成立まで進んだ」ことの2つ
+    // 新しい順。東京都の補助金は、2つの待ち受けに合っても1件
     expect(sum.changes.map(c => [c.kind, c.key, c.date, c.text])).toEqual([
       // 前回（11月25日）から、締切まで14日以内に入った（12月10日の14日前は11月26日）。日付は締切の日なので、いちばん上
       ['deadline', 'jg:shoene', '2026-12-10', '締切が近づいています（あと8日）'],
-      ['matter', 'stage:gian:shoene', TODAY, '段階が「成立」に進みました'],
+      // 法律案の出来事（11月20日の日付）は、もとの動きを前回より後（11月30日）に見つけたので、新しい出来事。
+      // 待ち受けに出てきたことと同じ1つの出来事なので、1件に数える（段階が進んだことは、出来事があるので別に数えない）
       ['cond', 'up:gian:shoene', '2026-11-30', '「省エネ法の一部を改正する法律案」が出ました'],
       ['cond', 'jg:tokyo', '2026-11-28', '「【東京都】省エネ型設備の導入支援」の受付が始まりました'],
       ['matter', 'ev:m:hosei2:1', '2026-11-28', '政府案を閣議決定']
@@ -244,6 +260,42 @@ describe('前回見たときからの変化', () => {
     ]);
   });
 
+  it('新しい出来事が無いのに段階が進んだ案件は、そのことを1件として数える', () => {
+    const w: WatchState = { ...base, matters: [{ id: 'm:quiet', cur: 1, title: '' }], conds: [], deadlines: [] };
+    const sum = summarizeWatch(w, index, deps, TODAY);
+    expect(sum.changes.map(c => [c.kind, c.key, c.text])).toEqual([['matter', 'stage:m:quiet', '段階が「国会に提出」に進みました']]);
+  });
+
+  it('出来事の新しさは、もとの動きを見つけた日時で見る（前回見た日より前の日付でも、前回より後に集まったものは新しい）', () => {
+    // 前回見たのは 11月24日 12時（日本時間）。11月24日の出来事は、同じ日の18時に集まった
+    const seen = '2026-11-24T03:00:00.000Z';
+    const ups = [
+      update({ id: 'curated:fy27', title: '令和9年度予算、「編成の基本方針」の原案を提示', firstSeen: '2026-11-24T09:00:00.000Z' }),
+      update({ id: 'mof:kengi', title: '令和9年度予算の編成等に関する建議', firstSeen: '2026-11-24T22:06:00.000Z' }),
+      update({ id: 'mof:old', title: '前からある発表', firstSeen: '2026-11-20T00:00:00.000Z' })
+    ];
+    const ix = buildWatchIndex({ updates: ups, updatesAt: '', jgrants: [], jgrantsAt: '', programs: [] });
+    expect(isFreshEvent({ date: '2026-11-24', updateId: 'curated:fy27' }, ix, seen)).toBe(true);
+    expect(isFreshEvent({ date: '2026-11-20', updateId: 'mof:kengi' }, ix, seen)).toBe(true);
+    // 前回より前に見つけていたものは、日付が後でも新しくない
+    expect(isFreshEvent({ date: '2026-11-26', updateId: 'mof:old' }, ix, seen)).toBe(false);
+    // もとの動きが分からないものは、日付で見る
+    expect(isFreshEvent({ date: '2026-11-25' }, ix, seen)).toBe(true);
+    expect(isFreshEvent({ date: '2026-11-24' }, ix, seen)).toBe(false);
+    const budget = matter({
+      id: 'm:r9-budget',
+      title: '令和9年度予算',
+      cur: 1,
+      events: [
+        { date: '2026-11-20', at: 1, text: '建議', updateId: 'mof:kengi' },
+        { date: '2026-11-24', at: 1, text: '基本方針の原案', updateId: 'curated:fy27' }
+      ]
+    });
+    const w: WatchState = { ...emptyWatch(new Date(seen)), matters: [{ id: budget.id, cur: 1, title: '' }] };
+    const sum = summarizeWatch(w, ix, { matterOf: id => (id === budget.id ? budget : null), themeName }, TODAY);
+    expect(sum.changes.map(c => c.text)).toEqual(['基本方針の原案', '建議']);
+  });
+
   it('日の分からない出来事（YYYY-MM）は、月で比べる', () => {
     expect(isAfterDay('2026-12', '2026-11-25')).toBe(true);
     expect(isAfterDay('2026-11', '2026-11-25')).toBe(false);
@@ -257,7 +309,90 @@ describe('前回見たときからの変化', () => {
   });
 });
 
+describe('同じ補助金を1つに数える', () => {
+  // 1つの補助金を、Jグランツ・人が書いた動き・人が整えた制度の3つが指している
+  const JG = 'https://www.jgrants-portal.go.jp/subsidy/a0WfQ000003dVevUAE';
+  const g = jgrant({ id: 'a0WfQ000003dVevUAE', title: 'GX地域共創補助金2026', start: '2026-11-09', end: '2026-12-14' });
+  const u = update({ id: 'curated:gx', type: 'grant', theme: 'industry', title: 'GX地域共創補助金2026、2次公募を受付中', firstSeen: '2026-11-24T09:00:00.000Z', deadline: '2026-12-14', links: [{ name: 'Jグランツ', url: JG }] });
+  const p = program({ id: 'gx-p', name: 'GX地域共創補助金2026（2次公募）', kind: '補助金', aud: ['biz'], theme: 'industry', deadline: '2026-12-14', link: { name: 'Jグランツ', url: JG } });
+  const ix = buildWatchIndex({ updates: [u], updatesAt: '', jgrants: [g], jgrantsAt: '', programs: [p] });
+  const key = 'jg:a0WfQ000003dVevUAE';
+
+  it('Jグランツのページを指す動きと制度は、その補助金と同じキーになり、合うものの数は1件', () => {
+    expect(canonicalKey(ix, 'up:curated:gx')).toBe(key);
+    expect(canonicalKey(ix, 'prog:gx-p')).toBe(key);
+    expect(ix.candidates.map(c => c.key)).toEqual([key]);
+    expect(hitsOf(readCond('GXの補助金'), ix, TODAY, themeName).map(h => h.c.key)).toEqual([key]);
+    expect(exampleConditions(ix, TODAY, themeName).find(x => x.phrase === 'GXの補助金')?.hits).toBe(1);
+  });
+
+  it('Jグランツに無い補助金でも、動きと制度が同じページを指していれば1つにする', () => {
+    const only = buildWatchIndex({ updates: [u], updatesAt: '', jgrants: [], jgrantsAt: '', programs: [p] });
+    expect(only.candidates.map(c => c.key)).toEqual([key]);
+    expect(canonicalKey(only, 'up:curated:gx')).toBe(key);
+    expect(hitsOf(readCond('GXの補助金'), only, TODAY, themeName)).toHaveLength(1);
+  });
+
+  it('締切は、どの入口からウォッチしても1枚。変化も1件', () => {
+    const w: WatchState = {
+      ...emptyWatch(new Date('2026-11-01T00:00:00.000Z')),
+      conds: [readCond('GXの補助金')],
+      deadlines: [
+        { key, title: '', date: '2026-12-14' },
+        { key: 'up:curated:gx', title: '', date: '2026-12-14' },
+        { key: 'prog:gx-p', title: '', date: '2026-12-14' }
+      ]
+    };
+    const sum = summarizeWatch(w, ix, { matterOf: () => null, themeName }, TODAY);
+    expect(sum.deadlines.map(d => d.key)).toEqual([key]);
+    // 受付開始（11月9日）は前回（11月1日）より後。2次公募の知らせも、締切が近づいたことも、同じ補助金のことなので、合わせて1件
+    expect(sum.changes.map(c => [c.kind, c.key, c.text])).toEqual([['cond', key, '「GX地域共創補助金2026」の受付が始まりました']]);
+  });
+
+  it('受付が前から始まっていた補助金でも、同じ補助金の新しい知らせを前回より後に見つけたら、1件として知らせる', () => {
+    const w: WatchState = { ...emptyWatch(new Date('2026-11-15T00:00:00.000Z')), conds: [readCond('GXの補助金')] };
+    const sum = summarizeWatch(w, ix, { matterOf: () => null, themeName }, TODAY);
+    expect(sum.changes.map(c => [c.key, c.date, c.text])).toEqual([[key, '2026-11-24', '「GX地域共創補助金2026、2次公募を受付中」が出ました']]);
+    expect(sum.conds[0]?.fresh.has(key)).toBe(true);
+  });
+
+  it('案件の出来事のもとの動きが、待ち受けに合った補助金と同じなら、1回だけ数える', () => {
+    const m = matter({ id: 'm:gx', title: 'GX地域共創補助金', events: [{ date: '2026-11-24', at: 0, text: '2次公募', updateId: 'curated:gx' }] });
+    const w: WatchState = { ...emptyWatch(new Date('2026-11-15T00:00:00.000Z')), conds: [readCond('GXの補助金')], matters: [{ id: m.id, cur: 0, title: '' }] };
+    const sum = summarizeWatch(w, ix, { matterOf: id => (id === m.id ? m : null), themeName }, TODAY);
+    expect(sum.changes.map(c => c.key)).toEqual([key]);
+  });
+});
+
+describe('ホームの行', () => {
+  it('種類の名前をくり返さない', () => {
+    expect(changeMeta('cond', '待ち受け「GXの補助金」')).toBe('待ち受け「GXの補助金」');
+    expect(changeMeta('deadline', 'GX地域共創補助金2026')).toBe('締切 ・ GX地域共創補助金2026');
+  });
+});
+
 describe('保存されていた値の確認', () => {
+  it('動きのIDでウォッチしていたものは、いまその動きを含む案件のIDにそろえる', () => {
+    const w: WatchState = {
+      ...emptyWatch(new Date('2026-12-01T00:00:00.000Z')),
+      matters: [
+        { id: 'curated:fy27', cur: 0, title: '基本方針の原案' },
+        { id: 'm:r9-budget', cur: 1, title: '令和9年度予算' },
+        { id: 'mof:1', cur: 0, title: '発表' }
+      ]
+    };
+    const of = (id: string): string => (id === 'curated:fy27' ? 'm:r9-budget' : id);
+    expect(resolveMatterIds(w, of).matters).toEqual([
+      { id: 'm:r9-budget', cur: 1, title: '令和9年度予算' },
+      { id: 'mof:1', cur: 0, title: '発表' }
+    ]);
+    const solo: WatchState = { ...w, matters: [{ id: 'curated:fy27', cur: 0, title: '基本方針の原案' }] };
+    expect(resolveMatterIds(solo, of).matters).toEqual([{ id: 'm:r9-budget', cur: -1, title: '基本方針の原案' }]);
+    // 変わらなければ同じもの
+    const same = { ...w, matters: [w.matters[2]!] };
+    expect(resolveMatterIds(same, of)).toBe(same);
+  });
+
   const now = new Date('2026-12-02T03:00:00.000Z');
 
   it('こわれていれば空にし、前回見た日時はいまにする', () => {
@@ -280,7 +415,12 @@ describe('保存されていた値の確認', () => {
           { id: 's1', q: '同じID' },
           { q: '' },
           { q: 'IDのない条件', words: ['省エネ'] },
-          { id: '<script>', q: 'あやしいID' }
+          { id: '<script>', q: 'あやしいID', words: ['GX'] },
+          // 条件が1つも残らないもの（すべてに合ってしまう）は捨てる
+          { id: 's9', q: 'GXの補助金', kind: 'nope', words: [3] },
+          { id: 's8', q: '地域だけ', area: ['東京都'] },
+          // 分野がどれも知らないものだと、すべての分野に合う条件にかわってしまうので捨てる
+          { id: 's7', q: 'なにかの分野の補助金', kind: ['補助金・助成金'], theme: ['public'] }
         ],
         deadlines: [{ key: 'jg:1', title: 'J', date: '2026-12-10' }, { key: 'jg:1', date: '2026-12-11' }, { key: 'x:1', date: '2026-12-10' }, { key: 'up:2', date: '12月10日' }],
         follow: ['social', 'social', 'mars', 1],
