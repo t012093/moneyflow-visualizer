@@ -80,6 +80,8 @@ export interface Env {
   readHash(): string;
   /** # を除いた形（「画面」か「画面/そのさき」）を書く */
   writeHash(path: string): void;
+  /** 履歴を積まずに書きかえる（打つたびに「戻る」がふえないように）。なければ writeHash を使う */
+  replaceHash?(path: string): void;
   /** 「AIに聞く」が本文にかぶさる幅か（1180px 未満） */
   isOverlay(): boolean;
   now(): Date;
@@ -91,6 +93,10 @@ export const browserEnv: Env = {
   readHash: () => location.hash.slice(1),
   writeHash: path => {
     location.hash = path;
+  },
+  // replaceState では hashchange が起きないので、画面の状態は呼ぶ側（setArg）が先に変えておく
+  replaceHash: path => {
+    history.replaceState(history.state, '', '#' + path);
   },
   isOverlay: () => matchMedia(OVERLAY_QUERY).matches,
   now: () => new Date()
@@ -193,6 +199,18 @@ export class AppStore {
     this.set({ ...patch, view, arg });
     const path = routePath(view, arg);
     if (this.env.readHash() !== path) this.env.writeHash(path);
+  };
+
+  /**
+   * いまの画面のまま、そのさき（arg）だけを書きかえる。さがす条件を打っている間などに使う。
+   * 履歴は積まない。「戻る」で1つ前の条件に戻したい区切り（条件をえらび直した、など）では go を使う。
+   */
+  setArg = (arg: string): void => {
+    if (arg === this.state.arg) return;
+    this.set({ arg });
+    const path = routePath(this.state.view, arg);
+    if (this.env.replaceHash) this.env.replaceHash(path);
+    else this.env.writeHash(path);
   };
 
   /* ---------- お金の流れ ---------- */
