@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { RsPayee, RsProject, RsYear } from '../types.ts';
 import {
   EXCEED_TOLERANCE,
+  RATE_LIMIT,
   accountSplit,
   budgetFigure,
   colorByKey,
@@ -15,9 +16,11 @@ import {
   paidShow,
   payeeListKind,
   payeeProjects,
+  payeeScale,
   payeeTotalYear,
   payeeYearOf,
   paymentsTo,
+  rateOver,
   requestFigure,
   shareBase,
   yearBars,
@@ -90,6 +93,19 @@ describe('年度ごとの予算と執行', () => {
 
   it('執行額0の年度も「執行のある年度」として扱う', () => {
     expect(latestSpent(yearRows(project([[2025, 10, 0, 0, 0, 10, 0, 0, null]])))?.spent).toBe(0);
+  });
+
+  it('執行率が100%を超える年度は、シートの数字が合わない（100.0% は千円の丸めの端数なので、合うものとする）', () => {
+    expect(RATE_LIMIT).toBe(100);
+    expect(rateOver(77644.3)).toBe(true);
+    expect(rateOver(100.1)).toBe(true);
+    expect(rateOver(100)).toBe(false);
+    expect(rateOver(64.3)).toBe(false);
+    expect(rateOver(null)).toBe(false);
+    expect(rateOver(undefined)).toBe(false);
+    expect(rateOver(Number.NaN)).toBe(false);
+    // シートに執行率が無いときは、執行額 ÷ 使えたお金 で出した値で決まる
+    expect(rateOver(yearRow([2025, 100, 0, 0, 0, 100, 130, null, null]).rate)).toBe(true);
   });
 });
 
@@ -218,6 +234,33 @@ describe('「お金のゆくえ」の横棒', () => {
     expect(b).toMatchObject({ available: 100, spent: 114, unspent: 0, scale: 114 });
   });
 
+  it('執行率100%超の年度はシートの数字が合わないので、支出先の割合も「一覧に載っていない分」も出さない', () => {
+    const b = flowBars(project([[2025, 100, 0, 0, 0, 100, 114, 114, null]], [payee('Ａ', 50)]), 2025);
+    expect(b).toMatchObject({ unreconciled: true, rate: 114, payees: { kind: 'unreconciled', listed: 50 } });
+    expect(colorByKey(b ?? null).size).toBe(0);
+    // 006511（児童虐待防止対策費）の令和7年度：使えたお金 3,090.3万円に、執行額 239.9億円・執行率 77,644.3% と書かれている
+    const real = flowBars(
+      project(
+        [
+          [2024, 30903000, 0, 0, 0, 30903000, 19866000, 64.3, 30903000],
+          [2025, 30903000, 0, 0, 0, 30903000, 23994423000, 77644.3, 30903000]
+        ],
+        [payee('株式会社イマージュ', 6075000), payee('ユアサハラ法律特許事務所', 2358000)]
+      ),
+      2025
+    );
+    expect(real?.unreconciled).toBe(true);
+    expect(real?.payees).toEqual({ kind: 'unreconciled', listed: 8433000 });
+    // 支出先の年度とちがう年度でも、合わないことは分かる
+    expect(flowBars(project([[2023, 10, 0, 0, 0, 10, 12, 120, null]], [payee('Ａ', 5)]), 2025)).toMatchObject({ unreconciled: true, payees: { kind: 'other-year' } });
+  });
+
+  it('執行率がちょうど100%（執行額を千円に丸めた端数で、わずかに上回るものを含む）は合うものとして描く', () => {
+    const b = flowBars(project([[2025, 1000, 0, 0, 0, 1000, 1000.4, 100, null]], [payee('Ａ', 600)]), 2025);
+    expect(b).toMatchObject({ unreconciled: false, payees: { kind: 'split' } });
+    expect(flowBars(project(years, [payee('Ａ', 600)]), 2025)?.unreconciled).toBe(false);
+  });
+
   it('予算の記載が無い年度は、使ったお金だけ', () => {
     const b = flowBars(project([[2025, 0, 0, 0, 0, null, 246, null, null]], [payee('Ａ', 200)]), 2025);
     expect(b).toMatchObject({ available: null, spent: 246, unspent: 0, rate: null, scale: 246 });
@@ -321,6 +364,51 @@ describe('予算と執行の推移', () => {
     ]);
   });
 
+  it('シートの数字が合わない年度（執行率100%超）の使ったお金は、目盛りを決めず、いちばん上で止める', () => {
+    // 006511 の形：令和7年度だけ、使えたお金の777倍の執行額
+    const { bars, max } = yearBars(
+      yearRows(
+        project([
+          [2023, 30903000, 0, 0, 0, 30903000, 23504000, 76.1, 30903000],
+          [2024, 30903000, 0, 0, 0, 30903000, 19866000, 64.3, 30903000],
+          [2025, 30903000, 0, 0, 0, 30903000, 23994423000, 77644.3, 30903000],
+          [2026, 30903000, 0, 0, 0, 30903000, null, null, 30903000]
+        ])
+      )
+    );
+    expect(max).toBe(30903000);
+    expect(bars.map(b => [b.year, b.doubt, b.capped, b.availPct, Math.round(b.spentPct)])).toEqual([
+      [2023, false, false, 100, 76],
+      [2024, false, false, 100, 64],
+      [2025, true, true, 100, 100],
+      [2026, false, false, 100, 0]
+    ]);
+    // ほかに数がなければ、その数で目盛りを決める（止めてはいない）
+    const only = yearBars(yearRows(project([[2025, 0, 0, 0, 0, null, 500, 120, null]])));
+    expect(only.max).toBe(500);
+    expect(only.bars[0]).toMatchObject({ doubt: true, capped: false, spentPct: 100 });
+  });
+
+  it('合わない年度でも、使ったお金が目盛りの中に収まれば、止めずに実際の高さで描く（capped は false）', () => {
+    // 000050 の形：令和4年度は使えたお金 3,200万円に対して使ったお金 3,400万円（執行率106.3%）。いちばん上は令和6年度の 4,024.2万円
+    const { bars, max } = yearBars(
+      yearRows(
+        project([
+          [2021, 32000000, 0, 0, 0, 32000000, 24000000, 75, 37000000],
+          [2022, 32000000, 0, 0, 0, 32000000, 34000000, 106.3, 35000000],
+          [2023, 28000000, 0, 0, 0, 28000000, 27121000, 96.9, 28000000],
+          [2024, 22242000, 18000000, 0, 0, 40242000, 21826000, 54.2, 30000000],
+          [2025, 21618000, 0, 18000000, 0, 39618000, 27381000, 69.1, null]
+        ])
+      )
+    );
+    expect(max).toBe(40242000);
+    const y2022 = bars.find(b => b.year === 2022);
+    expect(y2022).toMatchObject({ doubt: true, capped: false });
+    expect(y2022!.spentPct).toBeCloseTo((34000000 / 40242000) * 100, 6);
+    expect(bars.some(b => b.capped)).toBe(false);
+  });
+
   it('とても小さい値も見えるように残す。年度が無ければ空', () => {
     const { bars } = yearBars(yearRows(project([[2025, 1e9, 0, 0, 0, 1e9, 1, 0, null]])));
     expect(bars[0]?.spentPct).toBeGreaterThan(0);
@@ -414,6 +502,14 @@ describe('支出先の割合の分母', () => {
     expect(shareBase(0, 1000)).toBe(1000);
     expect(shareBase(10, 0)).toBeNull();
     expect(shareBase(10, null)).toBeNull();
+  });
+
+  it('支出先の一覧：割合の分母と横棒の目盛り。シートの数字が合わない年度は割合を出さず、目盛りは支出先の金額だけ', () => {
+    expect(payeeScale([600, 300], 900, 1000, false)).toEqual({ base: 1000, max: 1000 });
+    expect(payeeScale([600, 300], 900, null, false)).toEqual({ base: null, max: 600 });
+    // 006511：執行額 239.9億円に対しては割合を出さず、横棒は いちばん大きい支出先 607.5万円 を目盛りにする
+    expect(payeeScale([6075000, 2358000], 8433000, 23994423000, true)).toEqual({ base: null, max: 6075000 });
+    expect(payeeScale([], 0, 100, true)).toEqual({ base: null, max: 0 });
   });
 
   it('府省から直接の合計（その先は数えない）', () => {

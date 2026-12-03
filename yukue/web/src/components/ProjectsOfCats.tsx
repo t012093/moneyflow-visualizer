@@ -17,7 +17,10 @@ import '../styles/cats.css';
 export interface ProjectsOfCatsProps {
   cats: readonly string[];
   limit?: number;
-  /** 予算の資料の、この項目の金額（兆円、一般会計）。渡すと、事業の一般会計の分の合計とくらべる */
+  /**
+   * 予算の資料の、この項目の金額（兆円、一般会計）。渡すと、事業の一般会計の分の合計とくらべる。
+   * 正確な金額（lib/format.ts の choOf。お金の流れの図の項目の金額）を渡す。0.01兆円に丸めた値では、文の金額が画面の金額とずれる
+   */
   amount?: number;
 }
 

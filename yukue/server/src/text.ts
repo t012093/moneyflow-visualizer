@@ -81,10 +81,49 @@ export function clip(s: string | null | undefined, max: number): string {
 const group = (n: number): string => n.toLocaleString('ja-JP');
 const n1 = (v: number): string => (Math.round(v * 10) / 10).toFixed(1);
 
-/** 兆円の値を書く。1兆円に満たないときは億円にする（例：39.1兆円、6,519億円） */
-export function fmtCho(v: number): string {
-  return v >= 1 ? n1(v) + '兆円' : group(Math.round(v * 10000)) + '億円';
+/**
+ * 予算の金額の書き方。受け取るのは公表の正確な金額（億円。データの exact.oku）。
+ * 億円に四捨五入し、1兆円からは兆円（小数1桁）、それより小さければ億円で書く。1億円に満たないときは「1億円未満」。
+ * 画面（web の src/lib/format.ts の fmtOku）と同じ決まりなので、画面と道具の答えで金額の文字が食いちがわない
+ */
+export function fmtOku(oku: number): string {
+  const r = Math.round(oku);
+  if (Math.abs(r) >= 1e4) return n1(r / 1e4) + '兆円';
+  if (r === 0 && oku > 0) return '1億円未満';
+  return group(r) + '億円';
 }
+
+/**
+ * 兆円の値を書く（fmtOku と同じ決まり。例：39.1兆円、6,519億円）。
+ * v は正確な金額を兆円にしたもの（choOf）を渡す。データの v（0.01兆円に丸めた値）から億円を出すと、公表の金額とずれる
+ */
+export function fmtCho(v: number): string {
+  return fmtOku(v * 1e4);
+}
+
+/** 正確な金額（億円）を持ちうる予算の項目 */
+export interface Amountish {
+  /** 兆円（0.01兆円に丸めた値） */
+  v: number;
+  /** 公表の正確な金額（oku：億円） */
+  exact?: { oku: number } | null;
+}
+
+/**
+ * 正確な金額（oku）が v と合うか：億円に四捨五入して、兆円の小数第2位に四捨五入すると v になる（yukue/docs/budget-sources.md の決まり。
+ * web の読み込み（src/data/load.ts）と同じ確かめ方）
+ */
+const exactFits = (x: Amountish): x is Amountish & { exact: { oku: number } } =>
+  !!x.exact && Number.isFinite(x.exact.oku) && Math.round(Math.round(x.exact.oku) / 100) === Math.round(x.v * 100);
+
+/** 項目の金額（兆円）。v と合う正確な金額があればそれを兆円にした値、なければ v。割合と1人あたりは、これから出す */
+export const choOf = (x: Amountish): number => (exactFits(x) ? x.exact.oku / 1e4 : x.v);
+
+/**
+ * 項目の金額の文字（「456億円」「13.9兆円」）。v と合う正確な金額があればそれから。
+ * なければ v を兆円のまま書く（1兆円に満たなくても億円にはしない：「0.05兆円」。丸めた値から億円を出すと、公表の金額とずれるため）
+ */
+export const amountText = (x: Amountish): string => (exactFits(x) ? fmtOku(x.exact.oku) : (x.v >= 1 ? n1(x.v) : x.v.toFixed(2)) + '兆円');
 
 /** 円の値を書く（表示用に丸める。例：3,493万円、5.9億円、1,535億円、14.7兆円） */
 export function fmtYen(yen: number | null | undefined): string | null {

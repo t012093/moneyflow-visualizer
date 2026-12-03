@@ -20,6 +20,8 @@
  *   ・区切りのことばから打ちかえると、戻るで前のことばに戻れる
  *   ・法人番号（全角・区切りつき）で支出先、見つからないことば（2語なら1語ずつの案内）
  *   ・府省の名前（国土交通省）：事業が支出先より先。当初予算の無い事業は「0円」ではなく「当初予算なし」
+ *   ・予算の項目の金額は、お金の流れと同じ文字（公表の金額 exact.oku を億円に四捨五入、1兆円からは兆円の小数1桁）。
+ *     「雇用」の雇用・労災は 456億円（0.01兆円に丸めた値からの 500億円ではない）。1440px・ライトでは、56項目すべてを1つずつ確かめる
  *   ・当たったのが定例の発表だけのことば：「見つからない」と言わず、「定例の発表も出す」を押せる
  *   ・追える案件の結果を開くと、その案件（またはその案件のいちばん新しい動き）が開いた画面に行く
  *   ・ことばが空で絞り込みだけのアドレスは、何も付かない形に直る
@@ -191,7 +193,23 @@ async function run() {
   const payees = await getJson('rs/payees.json');
   const index = await getJson('rs/index.json');
   const catalog = await getJson('catalog/datasets.json');
+  const budget = await getJson('budget/fy2026.json');
   const corp = payees.items.find(c => c.id === CORP);
+  // 予算の項目（財源・使いみち・内訳）と、画面に出るはずの金額の文字（公表の金額を億円に四捨五入。1兆円からは兆円の小数1桁。お金の流れと同じ）
+  const budgetItems = [...budget.src, ...budget.use, ...budget.use.flatMap(u => (u.drill ? u.drill.items : []))];
+  const officialText = node => {
+    const r = Math.round(node.exact.oku);
+    return r >= 1e4 ? (Math.round(r / 1000) / 10).toFixed(1) + '兆円' : r.toLocaleString('ja-JP') + '億円';
+  };
+  /** 予算の項目だけに絞った結果で、その項目の行（#flow/<ID>）の金額の文字。行が無ければ null */
+  const budgetRowAmount = async (page, item) => {
+    const href = '#flow/' + encodeURIComponent(item.id);
+    await page.evaluate(h => (location.hash = h), 'search/q=' + encodeURIComponent(item.name) + '&k=budget');
+    const row = page.locator(`#v-search .sx-g:has(#sx-g-budget) a.sx-row[href="${href}"]`).first();
+    await row.waitFor({ timeout: 5000 }).catch(() => {});
+    if (!(await row.count())) return null;
+    return row.locator('.sx-yen').evaluate(el => el.textContent.replace(/\s+/g, ''));
+  };
   // 実際のデータで、WORD がいくつの種類に当たるか（題・名前だけの、ゆるい見積もり）
   const w = fold(WORD);
   const roughKinds = [
@@ -453,6 +471,27 @@ async function run() {
         check(where, '当初予算の無い事業は「0円」ではなく「当初予算なし」、棒も出さない', zr.includes('当初予算なし') && !/(^|\D)0円/.test(zr) && (await page.locator('#v-search .sx-g:has(#sx-g-projects) .sx-bar').count()) === 0, zr);
         if (size.width > 500 && scheme === 'light') await shot('search-zero');
       }
+
+      /* ---------- 予算の項目の金額（お金の流れと同じ文字） ---------- */
+      const koyo = budgetItems.find(i => i.id === 's-work');
+      if (koyo && koyo.exact) {
+        const got = await budgetRowAmount(page, koyo);
+        check(where, `予算の項目の金額は公表の金額（${koyo.name}：${officialText(koyo)}）`, got === officialText(koyo), { got, want: officialText(koyo) });
+        await noOverflow('予算の項目だけ');
+        if (size.width > 500 && scheme === 'light') await shot('search-budget');
+      } else check(where, 'データに、雇用・労災（s-work）と公表の金額がある', false);
+      if (size.width > 500 && scheme === 'light') {
+        // 56項目すべて：その項目の名前でさがし、行の金額の文字が公表の金額と同じ
+        const bad = [];
+        for (const it of budgetItems) {
+          const got = it.exact ? await budgetRowAmount(page, it) : null;
+          if (!it.exact || got !== officialText(it)) bad.push({ id: it.id, name: it.name, got, want: it.exact ? officialText(it) : '（公表の金額なし）' });
+        }
+        check(where, `予算の項目（${budgetItems.length}項目）の金額が、すべて公表の金額と同じ`, budgetItems.length >= 50 && bad.length === 0, bad.slice(0, 8));
+      }
+      // 絞り込み（予算の項目だけ）を外して、最初の画面に戻す（このあとの確かめは、すべての種類で見る）
+      await page.evaluate(() => (location.hash = 'search'));
+      await page.waitForSelector('#v-search .sx-land');
 
       /* ---------- 当たったのが定例の発表だけ ---------- */
       if (noiseWord) {

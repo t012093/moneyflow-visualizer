@@ -40,6 +40,7 @@ import {
   type ProjectsSort,
   type ProjectsTab
 } from '../lib/projects.ts';
+import { rateOver } from '../lib/project.ts';
 import { markTerms, queryTerms } from '../lib/text.ts';
 import { fmtRate, fmtYen } from '../lib/yen.ts';
 import { useApp, useUi } from '../state/context.ts';
@@ -390,7 +391,15 @@ function ProjectLink(props: { row: ProjectRow; max: number; sort: ProjectsSort; 
             { pct: barPct(special, max), color: ACCOUNT_COLOR.special }
           ]}
         />
-        {sort === 'rate' && <span className="pj-row-x">{p.r != null ? `前年度の執行率 ${fmtRate(p.r)}` : '執行率の記載なし'}</span>}
+        {/* 100%を超える執行率は、使えたお金より多く使ったと書かれていて合わないので、数として出さない（くわしいことと公式のシートは、事業の画面に） */}
+        {sort === 'rate' &&
+          (p.r == null ? (
+            <span className="pj-row-x">執行率の記載なし</span>
+          ) : rateOver(p.r) ? (
+            <span className="pj-row-x warn">前年度のシートの数字が合いません</span>
+          ) : (
+            <span className="pj-row-x">{`前年度の執行率 ${fmtRate(p.r)}`}</span>
+          ))}
         {sort === 'request' && (
           <span className="pj-row-x">
             {ch == null ? '来年度の要求の記載なし' : `今年度より ${fmtYenChange(ch.diff)}（${ch.pct != null ? fmtChange(ch.pct) : '今年度は当初予算なし'}）`}

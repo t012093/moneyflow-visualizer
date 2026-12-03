@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { addDays, capLimit, dedupeSources, field, fmtCho, fmtYen, looserTerms, norm, perPerson, score, terms, todayJst } from '../src/text.ts';
+import { addDays, amountText, capLimit, choOf, dedupeSources, field, fmtCho, fmtOku, fmtYen, looserTerms, norm, perPerson, score, terms, todayJst } from '../src/text.ts';
 
 test('文字合わせ：全角・半角、大文字・小文字、カタカナ・ひらがなをそろえる', () => {
   assert.equal(norm('ﾎｼﾞｮｷﾝ'), norm('ほじょきん'));
@@ -37,6 +37,22 @@ test('件数の上限：既定10、最大30、1より小さくしない', () => 
 test('金額の書き方', () => {
   assert.equal(fmtCho(39.06), '39.1兆円');
   assert.equal(fmtCho(0.6519), '6,519億円');
+  // 予算の金額：公表の正確な金額（億円）を億円に四捨五入。1兆円からは兆円の小数1桁
+  assert.equal(fmtOku(456.46721), '456億円');
+  assert.equal(fmtOku(8156), '8,156億円');
+  assert.equal(fmtOku(9999.6), '1.0兆円');
+  assert.equal(fmtOku(23456.95), '2.3兆円');
+  assert.equal(fmtOku(1223092.47035), '122.3兆円');
+  assert.equal(fmtOku(0.3), '1億円未満');
+  assert.equal(fmtOku(0), '0億円');
+  // 項目の金額：正確な金額が v と合えばそれから。なければ（または合わなければ）v を兆円のまま（億円にしない）
+  assert.equal(amountText({ v: 0.05, exact: { oku: 456.46721 } }), '456億円');
+  assert.equal(choOf({ v: 0.05, exact: { oku: 456.46721 } }), 0.045646721);
+  assert.equal(amountText({ v: 0.05 }), '0.05兆円');
+  assert.equal(amountText({ v: 0.05, exact: { oku: 700 } }), '0.05兆円');
+  assert.equal(choOf({ v: 0.05, exact: { oku: 700 } }), 0.05);
+  assert.equal(amountText({ v: 2.35, exact: { oku: 23456.95 } }), '2.3兆円');
+  assert.equal(amountText({ v: 2.35 }), '2.4兆円');
   assert.equal(fmtYen(34928000), '3,493万円');
   assert.equal(fmtYen(590000000), '5.9億円');
   assert.equal(fmtYen(153463000000), '1,535億円');

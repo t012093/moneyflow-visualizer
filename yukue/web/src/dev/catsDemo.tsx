@@ -8,6 +8,7 @@ import { StrictMode, useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { ProjectsOfCats } from '../components/ProjectsOfCats.tsx';
 import { IconSprite } from '../components/Icons.tsx';
+import { choOf } from '../lib/format.ts';
 import type { BudgetFile, DrillItem } from '../types.ts';
 import '../styles.css';
 
@@ -36,7 +37,7 @@ function Demo() {
           {widths.map(w => (
             <aside key={w} className="panel detail" data-w={w} style={{ width: w, maxWidth: '100%' }}>
               <p className="d-sub">{`${item.name}（${item.cats?.join('・')}）・ 幅 ${w}px`}</p>
-              <ProjectsOfCats cats={item.cats ?? []} amount={item.v} />
+              <ProjectsOfCats cats={item.cats ?? []} amount={choOf(item)} />
             </aside>
           ))}
         </section>

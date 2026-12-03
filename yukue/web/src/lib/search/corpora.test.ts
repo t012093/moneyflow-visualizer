@@ -14,7 +14,7 @@ const first = (c: Corpus, q: string): SearchHit => {
 
 /** どの種類の結果も、同じ形（決まった名前の欄と、決まった型）になっているか */
 function expectUniform(hit: SearchHit): void {
-  const keys = ['kind', 'id', 'title', 'context', 'yen', 'noYen', 'date', 'dateRole', 'badge', 'steps', 'source', 'href', 'external', 'excerpt', 'score', 'exact'];
+  const keys = ['kind', 'id', 'title', 'context', 'yen', 'amount', 'noYen', 'date', 'dateRole', 'badge', 'steps', 'source', 'href', 'external', 'excerpt', 'score', 'exact'];
   expect(Object.keys(hit).filter(k => !keys.includes(k))).toEqual([]);
   expect(SEARCH_KINDS).toContain(hit.kind);
   expect(typeof hit.id).toBe('string');
@@ -26,8 +26,9 @@ function expectUniform(hit: SearchHit): void {
   if (hit.external) expect(hit.href).toMatch(/^https:\/\//);
   else expect(hit.href).toMatch(/^#[a-z]+(\/.+)?$/);
   if (hit.yen !== undefined) expect(Number.isFinite(hit.yen) && hit.yen > 0).toBe(true);
-  // 金額と「金額なし」の言い方は、どちらか1つだけ
+  // 金額と「金額なし」の言い方は、どちらか1つだけ。金額の文字は、金額があるときだけ
   expect(hit.yen !== undefined && hit.noYen !== undefined).toBe(false);
+  if (hit.amount !== undefined) expect(hit.yen !== undefined && hit.amount.num !== '' && hit.amount.unit !== '').toBe(true);
   if (hit.date !== undefined) expect(hit.date).toMatch(/^\d{4}-\d{2}-\d{2}$/);
   if (hit.date !== undefined) expect(hit.dateRole).toBeDefined();
   if (hit.badge) expect(hit.badge.text).not.toBe('');
@@ -206,6 +207,27 @@ describe('結果の形（種類ごと）', () => {
     expect(drill).toMatchObject({ id: 's-pension', context: '社会保障の内訳', href: '#flow/s-pension' });
   });
 
+  it('予算の項目：金額は公表の正確な金額（exact.oku）から。画面の文字はお金の流れと同じ（億円に四捨五入）、並べ方と棒の円も同じ金額', () => {
+    // 雇用・労災の形：v は 0.05兆円（0.01兆円に丸めた値）、公表は 456.46721億円。v からだと 500億円になってしまう
+    const exactBudget: BudgetFile = {
+      ...budget,
+      src: [
+        { id: 'w', name: '雇用・労災', v: 0.05, desc: '', exact: { oku: 456.46721, okuPrev: 457, src: 'a', where: '' } },
+        { id: 'n', name: '正確な金額のない収入', v: 0.05, desc: '' }
+      ],
+      use: []
+    };
+    const c = budgetCorpus(exactBudget);
+    const hit = first(c, '雇用');
+    expectUniform(hit);
+    expect(hit.amount).toEqual({ num: '456', unit: '億円' });
+    expect(hit.yen).toBeCloseTo(456.46721e8, 0);
+    // 正確な金額が無いときは、v を兆円のまま（億円にはしない）
+    expect(first(c, '正確な金額のない収入').amount).toEqual({ num: '0.05', unit: '兆円' });
+    // 並べ方の金額も正確な金額（同じ点数なら、456億円は 0.05兆円 より下）
+    expect(c.docs[0]!.rank).toBeLessThan(c.docs[1]!.rank);
+  });
+
   it('予算の項目：金額のもとにした資料（https のもの）を付ける。内訳に無ければ使いみちの資料', () => {
     const withSrc: BudgetFile = {
       ...budget,
@@ -230,6 +252,7 @@ describe('結果の形（種類ごと）', () => {
     const hit = first(budgetCorpus(bad), '謎の収入');
     expectUniform(hit);
     expect(hit.yen).toBeUndefined();
+    expect(hit.amount).toBeUndefined();
     expect(hit.noYen).toBe('金額なし');
     expect(budgetCorpus(bad).docs[0]?.rank).toBe(0);
   });

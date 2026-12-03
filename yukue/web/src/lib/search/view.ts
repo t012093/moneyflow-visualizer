@@ -3,10 +3,11 @@
  *   ・種類ごとの件数と、データの状態（読み込み中・まだ無い・失敗）のまとめ
  *   ・まとまりを出す順（当たったもの → まだ読めていない大きなデータ）
  *   ・読み上げる文、見つからなかったときの次の手
- *   ・行の右に出す日付と、金額の棒の長さ、まとまりの下の出典
+ *   ・行の右に出す日付と金額、金額の棒の長さ、まとまりの下の出典
  */
 import { paramsArg, routeHref } from '../../state/route.ts';
 import { parseYmd } from '../dates.ts';
+import { yenParts, type YenParts } from '../yen.ts';
 import { orderKinds, type Query, type SearchResults } from './engine.ts';
 import { KIND_NAMES, LAZY_KINDS, SEARCH_KINDS, type SearchHit, type SearchKind, type Strength } from './types.ts';
 
@@ -161,6 +162,15 @@ export function rowsMaxYen(hits: readonly Pick<SearchHit, 'yen'>[]): number {
   let max = 0;
   for (const h of hits) if (typeof h.yen === 'number' && Number.isFinite(h.yen) && h.yen > max) max = h.yen;
   return max;
+}
+
+/**
+ * 行の右に出す金額（数字と単位）。金額が無ければ null。
+ * 金額の文字が決まっている結果（予算の項目：お金の流れと同じ文字。lib/format.ts の amountParts）はそれを、ほかは円の金額から書く
+ */
+export function rowAmount(hit: Pick<SearchHit, 'yen' | 'amount'>): YenParts | null {
+  if (hit.yen === undefined) return null;
+  return hit.amount ?? yenParts(hit.yen);
 }
 
 /** 金額の棒の長さ（いちばん大きい金額に対する割合、0〜100）。0より大きい金額は、見えるように最低1にする */

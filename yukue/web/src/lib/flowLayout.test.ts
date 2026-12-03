@@ -693,7 +693,10 @@ describe('実際のデータ（yukue/data/budget/fy2026.json）', () => {
       const items = m.cols[1]!.nodes;
       expect(Math.abs(sum(items.map(n => n.v)) - u.v), u.id).toBeLessThanOrEqual(0.02 + 1e-9);
       expect(sum(m.links.map(l => l.v)), u.id).toBeCloseTo(sum(items.map(n => n.v)), 9);
-      for (const n of items) expect(n.share, n.id).toBeCloseTo(n.v / u.v, 9);
+      // 割合は、分野の正確な金額に対するもの（図の項目の金額は正確な金額。lib/flowModel.ts）
+      const group = m.cols[0]!.nodes[0]!;
+      expect(group.v, u.id).toBeCloseTo(u.exact!.oku / 1e4, 12);
+      for (const n of items) expect(n.share, n.id).toBeCloseTo(n.v / group.v, 9);
     }
   });
 

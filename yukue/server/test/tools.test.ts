@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
-import { copyFileSync, existsSync } from 'node:fs';
+import { copyFileSync, cpSync, existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { ACTION_LABEL_RULE, inputJsonSchema, MCP_TOOLS, NOT_LOADED, RS_CAVEATS, SCREEN_KINDS, SCREEN_VIEWS, searchLabel, TOOL_BY_NAME, TOOL_FAILED, TOOLS } from '../src/tools.ts';
+import { ACTION_LABEL_RULE, inputJsonSchema, MCP_TOOLS, NOT_LOADED, RATE_UNRECONCILED, RS_CAVEATS, SCREEN_KINDS, SCREEN_VIEWS, searchLabel, TOOL_BY_NAME, TOOL_FAILED, TOOLS } from '../src/tools.ts';
 import { ctx, store, tempData } from './helpers.ts';
 
 const data = store();
@@ -205,6 +205,41 @@ describe('前年度の当初予算からの増減（実際の予算のファイ�
     });
   });
 
+  test('金額の文字は、公表の正確な金額を億円に四捨五入したもの（0.01兆円に丸めた v からは出さない）。画面と同じ書き方', { skip: !existsSync(real) }, () => {
+    withReal(d => {
+      const b = d.budget()!;
+      /** 公表の金額（億円）を、画面の決まりで書いたもの：億円に四捨五入し、1兆円からは兆円の小数1桁 */
+      const official = (oku: number): string => {
+        const r = Math.round(oku);
+        return r >= 1e4 ? `${(Math.round(r / 1000) / 10).toFixed(1)}兆円` : `${r.toLocaleString('ja-JP')}億円`;
+      };
+      let n = 0;
+      for (const e of b.entries) {
+        const node = e.item.kind === 'src' ? e.item.src : e.item.kind === 'use' ? e.item.use : e.item.item;
+        assert.ok(node.exact, `${e.item.id}：正確な金額がある`);
+        const want = official(node.exact.oku);
+        assert.equal(call('get_budget_item', { id: e.item.id }, d).amount.text, want, e.item.id);
+        n++;
+      }
+      assert.equal(n, b.src.length + b.use.length + b.use.reduce((s, u) => s + (u.drill?.items.length ?? 0), 0));
+      // 内訳の一覧・全体の一覧・さがす の金額も同じ
+      for (const u of b.use) {
+        const r = call('show_flow', { id: u.id }, d);
+        for (const x of r.breakdown) assert.equal(x.text, official(u.drill!.items.find(i => i.id === x.id)!.exact!.oku), x.id);
+      }
+      const whole = call('show_flow', {}, d);
+      assert.equal(whole.total.text, official(b.fy.exact!.oku));
+      for (const x of [...whole.revenue, ...whole.spending]) assert.equal(x.text, official([...b.src, ...b.use].find(y => y.id === x.id)!.exact!.oku), x.id);
+      // 例：雇用・労災は公表 456億円（v は 0.05兆円）、地方特例交付金は 8,156億円、地方防衛局は 233億円、海上自衛隊は 23,456.95億円 → 2.3兆円
+      const text = (id: string) => call('get_budget_item', { id }, d).amount.text;
+      assert.deepEqual(['s-work', 'l-special', 'f-local', 'o-pension', 'f-msdf'].map(text), ['456億円', '8,156億円', '233億円', '493億円', '2.3兆円']);
+      const found = call('search', { query: '雇用' }, d).groups.budget.items.find((x: { id: string }) => x.id === 's-work');
+      assert.equal(found?.text, '456億円');
+      // 割合も正確な金額から（地方特例交付金：8,156 ÷ 208,778億円 = 3.9%）
+      assert.equal(call('get_budget_item', { id: 'l-special' }, d).amount.shareOfGroup, '3.9%');
+    });
+  });
+
   test('正確な金額のないデータ（テスト用の予算）では、増減を出さない', () => {
     assert.equal(call('get_budget_item', { id: 'defense' }).changeFromPreviousYear, undefined);
     assert.equal(call('show_flow', {}).total.changeFromPreviousYear, undefined);
@@ -403,6 +438,8 @@ describe('list_matters・get_matter', () => {
 });
 
 describe('search_projects・get_project・search_payees', () => {
+  const realRs = fileURLToPath(new URL('../../data/rs', import.meta.url));
+
   test('事業をさがす：予算の大きい順、府省庁・区分で絞る、注意を添える', () => {
     const r = call('search_projects', {});
     assert.deepEqual(r.items.map((p: { id: string }) => p.id), ['000031', '000001']);
@@ -427,6 +464,41 @@ describe('search_projects・get_project・search_payees', () => {
     assert.ok(r.sources.some((s: { url: string }) => s.url.startsWith('https://rssystem.go.jp/project/')));
     assert.equal(call('get_project', { id: '000001', payeeLimit: 1 }).payees.length, 1);
     assert.equal(call('get_project', { id: '999999' }).found, false);
+  });
+
+  test('執行率が100%を超えて書かれた年度（シートの数字が合わない）は、執行率を事実として返さず、合わないことを知らせる（実際のデータ yukue/data/rs）', { skip: !existsSync(realRs) }, () => {
+    const { dir, cleanup } = tempData(['rs']);
+    try {
+      cpSync(realRs, join(dir, 'rs'), { recursive: true });
+      const d = store(dir);
+      // 児童虐待防止対策費：令和7年度は、歳出予算現額 3,090万円に執行額 240億円・執行率 77,644.3% と書かれている
+      const r = call('get_project', { id: '006511' }, d);
+      assert.equal(r.lastYearRate, null);
+      assert.equal(r.lastYearCheck, RATE_UNRECONCILED);
+      const y2025 = r.years.find((y: { year: number }) => y.year === 2025);
+      assert.equal(y2025.rate, null);
+      assert.equal(y2025.check, RATE_UNRECONCILED);
+      assert.equal(r.years.find((y: { year: number }) => y.year === 2024).rate, '64.3%');
+      assert.equal(r.years.find((y: { year: number }) => y.year === 2024).check, undefined);
+      assert.ok(!JSON.stringify(r).includes('77644.3'));
+      // さがす道具でも同じ
+      const hit = call('search_projects', { query: '児童虐待防止対策費' }, d).items.find((p: { id: string }) => p.id === '006511');
+      assert.equal(hit.lastYearRate, null);
+      assert.equal(hit.lastYearCheck, RATE_UNRECONCILED);
+      // 索引で100%を超えるすべての事業：どの道具も、100%を超える執行率を返さない。100.0%（千円の丸めの端数）は、そのまま返す
+      const index = JSON.parse(readFileSync(join(realRs, 'index.json'), 'utf8')) as { projects: { id: string; r: number | null }[] };
+      const over = index.projects.filter(p => p.r != null && p.r > 100);
+      assert.ok(over.length > 0);
+      for (const p of over) {
+        const g = call('get_project', { id: p.id }, d);
+        assert.equal(g.lastYearRate, null, p.id);
+        for (const y of g.years ?? []) if (y.rate != null) assert.ok(parseFloat(y.rate) <= 100, `${p.id} ${y.year} ${y.rate}`);
+      }
+      const full = index.projects.find(p => p.r === 100);
+      if (full) assert.equal(call('get_project', { id: full.id }, d).lastYearRate, '100%');
+    } finally {
+      cleanup();
+    }
   });
 
   test('くわしいデータ・事業のデータがないとき', () => {

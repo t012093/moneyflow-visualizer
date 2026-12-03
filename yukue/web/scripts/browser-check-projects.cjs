@@ -66,10 +66,32 @@ const tidy = s => s.replace(/[\s　]+/g, ' ').trim();
 const terms = q => [...new Set(fold(q).split(' ').filter(Boolean))];
 const num = n => n.toLocaleString('ja-JP');
 const fmtRate = p => p.toLocaleString('ja-JP', { minimumFractionDigits: 1, maximumFractionDigits: 1 }) + '%';
+/** 予算の公表の金額（億円）を、画面の決まりで書いたもの（億円に四捨五入。1兆円からは兆円の小数1桁） */
+const official = oku => {
+  const r = Math.round(oku);
+  return r >= 1e4 ? (Math.round(r / 1000) / 10).toFixed(1) + '兆円' : r.toLocaleString('ja-JP') + '億円';
+};
 const paramsArg = o => {
   const u = new URLSearchParams();
   for (const [k, v] of Object.entries(o)) if (v) u.set(k, v);
   return u.toString();
+};
+/**
+ * 予算と執行の推移の目盛り（lib/project.ts の yearBars と同じ）：使えたお金と、合う年度の使ったお金の最大。
+ * 合わない年度（執行率100%超）の使ったお金がそれをこえるときだけ、いちばん上で止める（capped）
+ */
+const yearScale = p => {
+  const rows = p.years.map(y => {
+    const sum = y[1] + y[2] + y[3] + y[4];
+    const available = y[5] ?? (sum > 0 ? sum : null);
+    const rate = y[7] ?? (available != null && available > 0 && y[6] != null ? Math.round((y[6] / available) * 1000) / 10 : null);
+    return { available, spent: y[6], doubt: rate != null && rate > 100 };
+  });
+  const live = rows.filter(r => (r.available ?? 0) > 0 || r.spent != null);
+  const top = sure => Math.max(0, ...live.map(r => Math.max(r.available ?? 0, sure && r.doubt ? 0 : (r.spent ?? 0))));
+  const max = top(true) || top(false);
+  const doubtSpent = Math.max(0, ...live.filter(r => r.doubt).map(r => r.spent ?? 0));
+  return { doubt: live.some(r => r.doubt), capped: live.some(r => r.spent != null && max > 0 && r.spent > max), low: doubtSpent < max * 0.98 };
 };
 const latestSpent = p => {
   const ys = [...p.years].sort((a, b) => a[0] - b[0]);
@@ -85,10 +107,11 @@ async function getJson(file) {
 
 /**
  * 確かめに使う、実際のデータの中の事業：支出先が執行額を超える／少し（1%以内）超える・特別会計だけ・執行の記録がない・
- * 支出先の金額がどれも0・支出先の年度の執行額が無いのに金額のある支出先がある・区分が2つ以上・とても長い名前
+ * 支出先の金額がどれも0・支出先の年度の執行額が無いのに金額のある支出先がある・区分が2つ以上・とても長い名前・
+ * シートの数字が合わない（支出先の年度の執行率が100%を超える。006511 があればそれ）・合わない年度があるが推移の目盛りの中に収まる
  */
 async function pickProjects(index) {
-  const out = { exceed: null, band: null, specialOnly: null, noExec: null, namesOnly: null, noExecPaid: null, multiCat: null, longName: null };
+  const out = { exceed: null, band: null, specialOnly: null, noExec: null, namesOnly: null, noExecPaid: null, multiCat: null, longName: null, unreconciled: null, doubtShown: null };
   const py = index.sheetYear - 1;
   const shards = Math.ceil(index.projects.length / index.shardSize);
   for (let n = 0; n < shards && Object.values(out).some(v => !v); n++) {
@@ -98,14 +121,22 @@ async function pickProjects(index) {
       const l = latestSpent(p);
       const direct = p.payees.filter(x => x.direct).reduce((s, x) => s + x.amount, 0);
       const pyRow = p.years.find(y => y[0] === py);
-      if (!out.exceed && l && l[0] === py && l[6] > 0 && direct > l[6] * 1.01) out.exceed = p;
-      if (!out.band && l && l[0] === py && l[6] > 0 && direct > l[6] && direct <= l[6] * 1.01 && p.payees.filter(x => x.direct).length >= 2) out.band = p;
+      // 執行率が100%を超える年度は、支出先とくらべずに「合わない」と出すので、超える・少し超えるの例には使わない
+      const over = l && l[7] != null && l[7] > 100;
+      if (!out.exceed && l && l[0] === py && l[6] > 0 && !over && direct > l[6] * 1.01) out.exceed = p;
+      if (!out.band && l && l[0] === py && l[6] > 0 && !over && direct > l[6] && direct <= l[6] * 1.01 && p.payees.filter(x => x.direct).length >= 2) out.band = p;
+      if (l && l[0] === py && over && p.payees.some(x => x.direct && x.amount > 0) && (!out.unreconciled || p.id === '006511')) out.unreconciled = p;
       if (!out.specialOnly && lite && lite.g === 0 && lite.b > 0 && p.accounts.length === 1 && p.accounts[0] !== '一般会計') out.specialOnly = p;
       if (!out.noExec && !l && p.years.length) out.noExec = p;
       if (!out.namesOnly && p.payees.length && p.payees.every(x => x.amount === 0)) out.namesOnly = p;
       if (!out.noExecPaid && p.payees.some(x => x.amount > 0) && (!pyRow || pyRow[6] == null)) out.noExecPaid = p;
       if (!out.multiCat && p.cats.length > 1) out.multiCat = p;
       if (!out.longName && tidy(p.name).length > 150) out.longName = p;
+      // 合わない年度があるが、その使ったお金が目盛りの中に収まる（止めずに実際の高さで描く）事業
+      if (!out.doubtShown) {
+        const ys = yearScale(p);
+        if (ys.doubt && !ys.capped && ys.low) out.doubtShown = p;
+      }
     }
   }
   return out;
@@ -397,10 +428,24 @@ async function run() {
       await page.waitForSelector('.pj-list > li');
       await page.locator('.pj-sels select').nth(2).selectOption('rate');
       await page.waitForFunction(() => /sort=rate/.test(location.hash));
-      const withRate = lite.filter(p => p.m === m0.id && p.r != null).sort((a, b) => a.r - b.r || b.b - a.b || (a.id < b.id ? -1 : 1));
+      // 100%を超える執行率（シートの数字が合わない）は、その数で順位を付けない（合う執行率のあと）
+      const withRate = lite.filter(p => p.m === m0.id && p.r != null && p.r <= 100).sort((a, b) => a.r - b.r || b.b - a.b || (a.id < b.id ? -1 : 1));
       const firstX = await page.locator('.pj-list .pj-row-x').first().innerText();
       check(where, '執行率の低い順', withRate.length > 0 && firstX.includes(fmtRate(withRate[0].r)), { firstX, want: withRate[0] && withRate[0].r });
       check(where, '並べ方を変えても全体の姿は出さない', (await page.locator('.pj-over').count()) === 0);
+      // 執行率が100%を超える事業（シートの数字が合わない。006511 があればそれ）：行に、その執行率を事実として出さない
+      const overLite = lite.find(p => p.id === '006511' && p.r > 100) || lite.find(p => p.r != null && p.r > 100);
+      if (overLite) {
+        await go('projects/' + paramsArg({ q: overLite.id, sort: 'rate' }));
+        const overRow = page.locator(`.pj-list a.pj-row[href="#project/${overLite.id}"]`);
+        await overRow.waitFor();
+        const overX = await overRow.locator('.pj-row-x').innerText();
+        check(where, '執行率の低い順：100%を超える執行率は出さず「シートの数字が合いません」', overX.includes('シートの数字が合いません') && !overX.includes('%') && !(await overRow.innerText()).includes(fmtRate(overLite.r)), { id: overLite.id, overX });
+        check(where, '執行率の低い順：その行は、目立つ色（合わない印）', (await overRow.locator('.pj-row-x.warn').count()) === 1);
+        await noOverflow('#projects（執行率が合わない行）');
+        await go('projects/' + paramsArg({ m: m0.id, sort: 'rate' }));
+        await page.waitForSelector('.pj-list > li');
+      } else check(where, 'データに、前年度の執行率が100%を超える事業がある', false);
       await page.locator('.pj-sels select').nth(2).selectOption('request');
       await page.waitForFunction(() => /sort=request/.test(location.hash));
       const req = lite
@@ -490,6 +535,62 @@ async function run() {
         await noOverflow('#project（超える）');
         await shot('project-exceed');
       }
+      if (picks.unreconciled) {
+        const p = picks.unreconciled;
+        const l = latestSpent(p);
+        await go('project/' + p.id);
+        await page.waitForSelector('#v-project .pj-flow');
+        const main = await page.locator('#v-project').innerText();
+        const fig = await page.locator('.pj-keys .pj-figs').innerText();
+        check(where, '数字が合わない事業：大きく出す数字に、執行率の代わりに「シートの数字が合いません」', fig.includes('シートの数字が合いません') && !fig.includes('執行率'), { id: p.id, fig });
+        check(where, '数字が合わない事業：100%を超える執行率を、ページのどこにも出さない', !main.includes(fmtRate(l[7])), { id: p.id, rate: fmtRate(l[7]) });
+        const warn = page.locator('.pj-flow .pj-note.warn');
+        const warnText = (await warn.count()) ? await warn.innerText() : '';
+        check(where, '数字が合わない事業：お金のゆくえに、合わないことと、記入のまちがいかもしれないこと', warnText.includes('シートの数字が合いません') && warnText.includes('記入のまちがい'), warnText);
+        if (p.sheet) {
+          const link = warn.locator(`a[href="${p.sheet}"]`);
+          check(where, '数字が合わない事業：その知らせから公式のシートへ1回で（新しいタブ）', (await link.count()) === 1 && (await link.getAttribute('target')) === '_blank');
+        }
+        check(
+          where,
+          '数字が合わない事業：支出先の棒・割合・「一覧に載っていない分」を出さない',
+          (await page.locator('.pj-flow .pj-fb').count()) <= 2 && (await page.locator('.pj-flow-key .pj-flow-kv').count()) === 0 && !main.includes('一覧に載っていない分'),
+          p.id
+        );
+        check(where, '数字が合わない事業：使ったお金の横棒は、合わない印（しま）で描く', (await page.locator('.pj-flow .pj-fb i.pj-doubt').count()) === 1);
+        check(where, '数字が合わない事業：支出先の一覧に割合を出さず、そのことを1行で', (await page.locator('.pj-pg-v > small').count()) === 0 && main.includes('使ったお金に対する割合は出していません'));
+        // 支出先の横棒は、支出先の金額で目盛りを決める（まちがっているかもしれない執行額にそろえない）。いちばん大きい支出先は、いっぱいまで
+        const fill = await page.locator('.pj-pl').first().locator('.pj-bar').first().evaluate(el => {
+          const i = el.querySelector('i');
+          return i ? i.getBoundingClientRect().width / el.getBoundingClientRect().width : 0;
+        });
+        check(where, '数字が合わない事業：支出先の横棒は、支出先の金額の目盛り', fill > 0.9, fill);
+        // 推移：合わない年度の使ったお金はいちばん上で止め、印を付ける。ほかの年度の横棒が見える
+        const yr = await page.evaluate(() =>
+          [...document.querySelectorAll('.pj-yr-b')].map(b => [...b.querySelectorAll('i')].map(i => ({ h: i.getBoundingClientRect().height / b.getBoundingClientRect().height, doubt: i.classList.contains('pj-doubt') })))
+        );
+        const doubtBars = yr.flat().filter(x => x.doubt);
+        const others = yr.flat().filter(x => !x.doubt);
+        check(where, '数字が合わない事業：推移の目盛りは、合わない年度の執行額で決めない', doubtBars.length >= 1 && doubtBars.every(x => x.h <= 1.01) && Math.max(...others.map(x => x.h)) > 0.9, yr);
+        // 凡例の「いちばん上で止めています」は、止めた年度があるときだけ
+        const legend = await page.locator('#pjYearH ~ .pj-legend').innerText();
+        check(where, '数字が合わない事業：推移の凡例は、止めたときだけ「いちばん上で止めています」', legend.includes('数字が合わない年度') && legend.includes('いちばん上で止めています') === yearScale(p).capped, { id: p.id, legend });
+        await page.locator('.pj-tbl summary').click();
+        const tblText = await page.locator('.pj-tbl').innerText();
+        check(where, '数字が合わない事業：表の執行率は「合わない」、理由を1行で', tblText.includes('合わない') && tblText.includes('シートの数字が合いません') && !tblText.includes(fmtRate(l[7])), tblText.slice(0, 200));
+        await noOverflow('#project（数字が合わない）');
+        await shot('project-unreconciled');
+      } else check(where, 'データに、支出先の年度の執行率が100%を超える事業がある', false);
+      if (picks.doubtShown) {
+        // 合わない年度の使ったお金が目盛りの中に収まる事業：実際の高さで描き、凡例に「いちばん上で止めています」と書かない
+        const p = picks.doubtShown;
+        await go('project/' + p.id);
+        await page.waitForSelector('#v-project .pj-years');
+        const legend = await page.locator('#pjYearH ~ .pj-legend').innerText();
+        check(where, '合わない年度が目盛りの中に収まる事業：凡例は「数字が合わない年度」だけ', legend.includes('数字が合わない年度') && !legend.includes('いちばん上で止めています'), { id: p.id, legend });
+        const yr = await page.evaluate(() => [...document.querySelectorAll('.pj-yr-b i.pj-doubt')].map(i => i.getBoundingClientRect().height / i.parentElement.getBoundingClientRect().height));
+        check(where, '合わない年度が目盛りの中に収まる事業：その横棒は、いちばん上より低い', yr.length >= 1 && yr.every(h => h < 0.999), { id: p.id, yr });
+      } else check(where, 'データに、合わない年度が推移の目盛りの中に収まる事業がある', false);
       if (picks.band) {
         await go('project/' + picks.band.id);
         await page.waitForSelector('#v-project .pj-title');
@@ -811,7 +912,8 @@ async function run() {
           // 一覧の下の1行：一般会計の分の合計が予算の資料とほぼ同じか合わないか（50億円か1%の大きいほうまでなら、ほぼ同じ）。
           // くわしい説明（主要経費の名前と、くらべた2つの金額）は「数え方のちがい」にたたんである（たたんだ中は textContent で読む）
           const general = want.reduce((s, p) => s + p.g, 0);
-          const amount = item.v * 1e12;
+          // 予算の資料の金額は、公表の正確な金額（exact.oku）。お金の流れの画面と同じ文字で出す
+          const amount = item.exact ? item.exact.oku * 1e8 : item.v * 1e12;
           const close = Math.abs(general - amount) <= Math.max(50e8, amount * 0.01);
           const line = await card.locator('.pjc-line').evaluate(el => ({ t: el.textContent, h: el.getBoundingClientRect().height, lh: parseFloat(getComputedStyle(el).lineHeight) }));
           check(where, `${item.id}・幅${w}：予算の資料とのくらべを1行で`, line.t.includes(close ? 'ほぼ同じ' : '合いません') && line.h <= line.lh * 1.5, { line, close });
@@ -821,7 +923,11 @@ async function run() {
           check(
             where,
             `${item.id}・幅${w}：主要経費の名前と、予算の資料とのくらべ（たたんだ説明）`,
-            note.includes('数え方がちがう') && note.includes('一般会計の分を足すと') && note.includes(close ? 'ほぼ同じです' : 'とは合いません') && item.cats.every(c => note.includes(`「${c}」`)),
+            note.includes('数え方がちがう') &&
+              note.includes('一般会計の分を足すと') &&
+              note.includes(close ? 'ほぼ同じです' : 'とは合いません') &&
+              item.cats.every(c => note.includes(`「${c}」`)) &&
+              (!item.exact || note.includes(`予算の資料の ${official(item.exact.oku)} `)),
             { note, close }
           );
           // 最後に出典（行政事業レビュー見える化サイトと、加工したこと）

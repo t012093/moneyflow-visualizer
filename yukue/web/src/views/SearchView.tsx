@@ -36,6 +36,7 @@ import {
   noHitHelp,
   NOISE_NAME,
   programsWhat,
+  rowAmount,
   rowDate,
   rowsMaxYen,
   stateOf,
@@ -49,7 +50,6 @@ import {
 } from '../lib/search/view.ts';
 import { markTerms, tidyText } from '../lib/text.ts';
 import { isHttps } from '../lib/updates.ts';
-import { yenParts } from '../lib/yen.ts';
 import { useApp, useUi } from '../state/context.ts';
 import { routeHref } from '../state/route.ts';
 import type { CatalogFile, RsIndexFile, RsPayeesFile } from '../types.ts';
@@ -722,7 +722,8 @@ function WaitGroup({ block, retry }: { block: WaitBlock; retry: (kind: SearchKin
 /** 1件の行。行ぜんたいが1つのリンク */
 function Row({ hit, terms, today, maxYen }: { hit: SearchHit; terms: readonly string[]; today: string; maxYen: number }) {
   const date = rowDate(hit, today);
-  const yen = hit.yen !== undefined ? yenParts(hit.yen) : null;
+  // 予算の項目は、お金の流れと同じ文字（rowAmount）
+  const yen = rowAmount(hit);
   const pct = barPercent(hit.yen, maxYen);
   const ext = hit.external ? { target: '_blank', rel: 'noopener' } : {};
   return (

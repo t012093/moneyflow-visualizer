@@ -5,6 +5,7 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import type { ChatEvent, HealthResponse } from '../../shared/chat.ts';
 import type { ModelClient } from '../src/anthropic.ts';
+import { FIXED_CHARS } from '../src/chat.ts';
 import type { Config } from '../src/config.ts';
 import { createApp, sseFrame, waitPhrase } from '../src/http.ts';
 import { fakeClient, store, testConfig, text, toolUse, type FakeClient, type FakeTurn } from './helpers.ts';
@@ -345,7 +346,7 @@ describe('HTTP：使いすぎの数えは、受け付けたものだけ', () => 
     // 1回目の呼び出しで input 30,000・cacheWrite 10・cacheRead 50・output 20
     // ＝ (30,000×4 + 10×5 + 50×0.2 + 20×20) ÷ 1,000,000 ＝ 0.12046ドル（既定の料金）。
     // 2回目に取っておく額は、読む量 30,080 トークン＋道具の結果で 0.16 + 30,080 × 5 ÷ 1,000,000 ＝ 0.3104ドルより多く、
-    // 0.12046 と合わせると、全体の額 0.28ドルに入らない（最初の1回の分 約0.217ドルは入る）
+    // 0.12046 と合わせると、全体の額 0.28ドルに入らない（最初の1回の分 約0.22ドルは入る）
     let i = 0;
     const client: FakeClient = fakeClient(() =>
       i++ === 0 ? { content: [toolUse('a', 'get_calendar', {})], stop_reason: 'tool_use', usage: { input_tokens: 30000 } } : { content: [text('答え')], stop_reason: 'end_turn' }
@@ -406,17 +407,24 @@ describe('HTTP：同時にたくさん届いたとき（額を取っておく）
     return { client, release, inner };
   }
   const settle = () => new Promise(r => setTimeout(r, 50));
-  /** 最初の呼び出しで取っておく額（指示文と道具の定義と、この質問の字数から。既定の料金と、1字1トークンの見込み） */
-  const R1 = 0.216575;
+  /**
+   * 最初の呼び出しで取っておく額（既定の料金と、1字1トークンの見込み）：
+   * 書く量の上限 8,000トークン × 20ドル ＝ 0.16ドルと、読む量の見込み（指示文と道具の定義の字数 ＋ この質問の JSON 134字）× 5ドル（キャッシュに書く料金）。
+   * 道具の説明を書きかえると指示文と道具の定義の字数が変わるので、字数だけはコードから取り、額の計算はここで別に書く
+   */
+  const R1 = 0.16 + ((FIXED_CHARS + 134) * 5) / 1e6;
+  /** 既定の上限で、全体（10ドル）に同時に入る数。1人の分（0.5ドル）に入るのは2件（docs/server.md にも同じ数を書いている） */
+  const AT_ONCE_ALL = Math.floor(10 / R1);
 
   test('1人から同時に20件：取っておいた額がその人の分（0.5ドル）に入る2件だけを受け付け、ほかは少し待つよう 429。使った額は分を超えない', async () => {
     // 1回の呼び出しで読む 8,000（キャッシュなし）・書く 2,000 トークン ＝ 0.032 + 0.04 ＝ 0.072ドル（見込みの中）
     const h = held(fakeClient(() => ({ content: [text('答え')], stop_reason: 'end_turn', usage: { input_tokens: 8000, output_tokens: 2000, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 } })));
     const s = await start({ client: h.client, config: testConfig({ limits: { rate: 1000 } }) });
     try {
+      assert.ok(2 * R1 <= 0.5 && 0.5 < 3 * R1, '指示文や道具の説明の長さが変わって、1人が同時に聞ける数が2件でなくなった（docs/server.md の説明も直す）');
       const all = Array.from({ length: 20 }, () => post(s.base + '/api/chat', QUESTION));
       await settle();
-      // どれも答えを返していないうちに、受け付けたのは2件だけ（2 × 0.2166 ≦ 0.5 < 3 × 0.2166）
+      // どれも答えを返していないうちに、受け付けたのは2件だけ（2 × R1 ≦ 0.5 < 3 × R1）
       assert.equal(s.app.daily.used, 2);
       assert.equal(s.app.daily.heldUsd.toFixed(6), (2 * R1).toFixed(6));
       assert.equal(s.app.daily.spentUsd, 0);
@@ -442,6 +450,8 @@ describe('HTTP：同時にたくさん届いたとき（額を取っておく）
       assert.equal(again.status, 200);
       await again.text();
     } finally {
+      // 途中の確かめに失敗しても、止めていた答えを流してから閉じる（流さないと、閉じるのを待ったまま終わらない）
+      h.release();
       await s.close();
     }
   });
@@ -462,19 +472,21 @@ describe('HTTP：同時にたくさん届いたとき（額を取っておく）
           );
       // 全部が届くまで待つ（断ったものは、AIが答えなくても返ってくる）
       for (let i = 0; i < 200 && done.length < 300; i++) await settle();
-      // 10 ÷ 0.2166 ＝ 46.2 → 46件
-      assert.equal(s.app.daily.used, 46);
+      // 10 ÷ R1 を切り捨てた数
+      assert.equal(s.app.daily.used, AT_ONCE_ALL);
       assert.ok(s.app.daily.heldUsd <= 10);
       h.release();
       const res = await Promise.all(all);
       const codes = res.map(r => r.status);
-      assert.equal(codes.filter(c => c === 200).length, 46);
-      assert.equal(codes.filter(c => c === 429).length, 254);
+      assert.equal(codes.filter(c => c === 200).length, AT_ONCE_ALL);
+      assert.equal(codes.filter(c => c === 429).length, 300 - AT_ONCE_ALL);
       await Promise.all(res.map(r => r.text()));
-      assert.equal(h.inner.calls.length, 46);
+      assert.equal(h.inner.calls.length, AT_ONCE_ALL);
       assert.ok(s.app.daily.spentUsd <= 10, String(s.app.daily.spentUsd));
-      assert.equal(s.app.daily.spentUsd.toFixed(3), (46 * 0.072).toFixed(3));
+      assert.equal(s.app.daily.spentUsd.toFixed(3), (AT_ONCE_ALL * 0.072).toFixed(3));
     } finally {
+      // 途中の確かめに失敗しても、止めていた答えを流してから閉じる（流さないと、閉じるのを待ったまま終わらない）
+      h.release();
       await s.close();
     }
   });
@@ -491,11 +503,13 @@ describe('HTTP：同時にたくさん届いたとき（額を取っておく）
       h.release();
       const res = await Promise.all(all);
       await Promise.all(res.map(r => r.text()));
-      // 呼んだのは2回だけ（2回目の呼び出しの分は入らない）。超えたのは 2 × (0.32 − 0.2166) ＝ 0.2069ドル
+      // 呼んだのは2回だけ（2回目の呼び出しの分は入らない）。超えたのは 2 × (0.32 − R1) ドル（約0.2ドル）
       assert.equal(h.inner.calls.length, 2);
       assert.equal(s.app.daily.spentUsd.toFixed(2), '0.64');
       assert.ok(s.app.daily.spentUsd - 0.5 <= 2 * (0.32 - R1) + 1e-9);
     } finally {
+      // 途中の確かめに失敗しても、止めていた答えを流してから閉じる（流さないと、閉じるのを待ったまま終わらない）
+      h.release();
       await s.close();
     }
   });
@@ -518,6 +532,8 @@ describe('HTTP：同時にたくさん届いたとき（額を取っておく）
       assert.equal(s.app.daily.spentUsd.toFixed(6), (0.00086 + R1).toFixed(6));
       assert.equal(s.app.daily.heldUsd, 0);
     } finally {
+      // 途中の確かめに失敗しても、止めていた答えを流してから閉じる（流さないと、閉じるのを待ったまま終わらない）
+      h.release();
       await s.close();
     }
   });

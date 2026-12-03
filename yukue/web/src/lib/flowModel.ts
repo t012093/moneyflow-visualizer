@@ -4,6 +4,7 @@
  * どちらも、財務省が公表した数字だけで描く（内訳より先の、お金の受け取り手ごとの公表値はないので描かない）。
  */
 import type { BudgetFile, DrillItem, FlowUse, ThemeId } from '../types.ts';
+import { choOf, totalOf } from './format.ts';
 
 export type NodeKind = 'src' | 'pool' | 'use' | 'item';
 
@@ -12,7 +13,10 @@ export interface FlowNode {
   name: string;
   /** 狭い画面で使う短い名前 */
   short?: string;
-  /** 兆円 */
+  /**
+   * 兆円。データに正確な金額（exact.oku、億円）があれば、それを兆円にした値（丸めない。choOf）。
+   * 図のラベル・説明の欄・表の金額と割合・1人あたりは、どれもこの値から出すので、億円の金額は公表の金額を億円に四捨五入したものになる
+   */
   v: number;
   kind: NodeKind;
   theme?: ThemeId;
@@ -67,9 +71,9 @@ export function rootModel(budget: BudgetFile): FlowModel {
       {
         title: '財源（どこから）',
         titleShort: '財源',
-        nodes: budget.src.map(s => ({ id: s.id, name: s.name, short: s.short, v: s.v, kind: 'src' as const }))
+        nodes: budget.src.map(s => ({ id: s.id, name: s.name, short: s.short, v: choOf(s), kind: 'src' as const }))
       },
-      { title: '一般会計', showValue: true, nodes: [{ id: POOL_ID, name: '一般会計', v: budget.fy.total, kind: 'pool' }] },
+      { title: '一般会計', showValue: true, nodes: [{ id: POOL_ID, name: '一般会計', v: totalOf(budget.fy), kind: 'pool' }] },
       {
         title: '使いみち（どこへ）',
         titleShort: '使いみち',
@@ -77,7 +81,7 @@ export function rootModel(budget: BudgetFile): FlowModel {
           id: u.id,
           name: u.name,
           short: u.short,
-          v: u.v,
+          v: choOf(u),
           theme: u.theme,
           kind: 'use' as const,
           drill: hasDrill(u)
@@ -85,8 +89,8 @@ export function rootModel(budget: BudgetFile): FlowModel {
       }
     ],
     links: [
-      ...budget.src.map(s => ({ s: s.id, t: POOL_ID, v: s.v, c: null })),
-      ...budget.use.map(u => ({ s: POOL_ID, t: u.id, v: u.v, c: u.theme }))
+      ...budget.src.map(s => ({ s: s.id, t: POOL_ID, v: choOf(s), c: null })),
+      ...budget.use.map(u => ({ s: POOL_ID, t: u.id, v: choOf(u), c: u.theme }))
     ]
   };
 }
@@ -96,20 +100,21 @@ export function drillModel(budget: BudgetFile, id: string): FlowModel | null {
   const u = budget.use.find(x => x.id === id);
   if (!u || !u.drill || !hasDrill(u)) return null;
   const items = u.drill.items;
+  const uv = choOf(u);
   return {
     key: u.id,
     endLabels: true,
     cols: [
-      { title: '分野', nodes: [{ id: u.id, name: u.name, short: u.short, v: u.v, theme: u.theme, kind: 'use' }] },
+      { title: '分野', nodes: [{ id: u.id, name: u.name, short: u.short, v: uv, theme: u.theme, kind: 'use' }] },
       {
         title: '内訳',
         // ラベルの割合は、全体ではなく分野の中の割合なので、図の見出しにそう書く
         headNote: `（${u.name}の中の割合）`,
         headNoteShort: `（${u.short ?? u.name}の中の割合）`,
-        nodes: items.map(it => ({ id: it.id, name: it.name, v: it.v, theme: u.theme, kind: 'item' as const, share: u.v > 0 ? it.v / u.v : 0 }))
+        nodes: items.map(it => ({ id: it.id, name: it.name, v: choOf(it), theme: u.theme, kind: 'item' as const, share: uv > 0 ? choOf(it) / uv : 0 }))
       }
     ],
-    links: items.map(it => ({ s: u.id, t: it.id, v: it.v, c: u.theme }))
+    links: items.map(it => ({ s: u.id, t: it.id, v: choOf(it), c: u.theme }))
   };
 }
 

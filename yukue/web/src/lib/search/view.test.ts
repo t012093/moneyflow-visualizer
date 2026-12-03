@@ -19,6 +19,7 @@ import {
   nextRows,
   noHitHelp,
   programsWhat,
+  rowAmount,
   rowDate,
   rowsMaxYen,
   stateOf,
@@ -279,6 +280,17 @@ describe('件数・リンク・日付・棒', () => {
     expect(barPercent(Number.NaN, 100)).toBe(0);
     expect(barPercent(10, 0)).toBe(0);
     expect(barPercent(300, 200)).toBe(100);
+  });
+
+  it('行の金額：決まった文字（予算の項目）があればそれ、無ければ円の金額から。金額が無ければ出さない', () => {
+    // 1兆円からの書き方がちがう：円の金額からだと 8.98兆円、お金の流れと同じ文字は 9.0兆円
+    expect(rowAmount({ yen: 8.98e12, amount: { num: '9.0', unit: '兆円' } })).toEqual({ num: '9.0', unit: '兆円' });
+    expect(rowAmount({ yen: 8.98e12 })).toEqual({ num: '8.98', unit: '兆円' });
+    expect(rowAmount({ yen: 456.46721e8, amount: { num: '456', unit: '億円' } })).toEqual({ num: '456', unit: '億円' });
+    expect(rowAmount({ yen: 12.34e8 })).toEqual({ num: '12.3', unit: '億円' });
+    expect(rowAmount({ yen: 3.4e7 })).toEqual({ num: '3,400', unit: '万円' });
+    expect(rowAmount({})).toBeNull();
+    expect(rowAmount({ amount: { num: '456', unit: '億円' } })).toBeNull();
   });
 
   it('棒のもと：出している行の中のいちばん大きい金額（金額の無い行・数でない金額は数えない）', () => {

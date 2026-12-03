@@ -10,6 +10,7 @@
  */
 import type { BudgetFile, BudgetSource, DrillItem, ExactAmount, FlowSource, FlowUse } from '../types.ts';
 import { POOL_ID, parentUseOf, sharedCats, type FlowModel, type FlowNode } from './flowModel.ts';
+import { choOf, totalOf } from './format.ts';
 
 /* ---------- 文を分ける ---------- */
 
@@ -370,7 +371,8 @@ export function amountAndChangeSources(budget: BudgetFile, node: Pick<FlowNode, 
 
 /** 図と同じ内容の表の行（1つの項目に1行）。並びは図と同じ */
 export function flowRows(budget: BudgetFile, fm: FlowModel): FlowRow[] {
-  const total = budget.fy.total;
+  // 項目の金額（node.v）は正確な金額なので、分母も総額の正確な金額
+  const total = totalOf(budget.fy);
   const max = Math.max(0, ...fm.cols.flatMap(c => c.nodes.map(n => n.v)));
   return fm.cols.flatMap(c =>
     c.nodes.map(node => {
@@ -398,9 +400,9 @@ export function sourceNotes(rows: readonly FlowRow[], extra: readonly BudgetSour
 /* ---------- 内訳の大きさ ---------- */
 
 /** 内訳を開いた分野が、全体（一般会計の総額）の中でどれくらいか */
-export function groupScale(budget: BudgetFile, u: Pick<FlowUse, 'v'>): { share: number; total: number } {
-  const total = budget.fy.total;
-  return { share: total > 0 ? u.v / total : 0, total };
+export function groupScale(budget: BudgetFile, u: Pick<FlowUse, 'v' | 'exact'>): { share: number; total: number } {
+  const total = totalOf(budget.fy);
+  return { share: total > 0 ? choOf(u) / total : 0, total };
 }
 
 /** 項目（分野か内訳）の DrillItem。なければ null */

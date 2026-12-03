@@ -2,6 +2,8 @@
  * 1つの事業（#project/予算事業ID）：行政事業レビューシートの中身を、数字と横棒で先に見せる。
  * 上から：いまどこか（パンくず・名前・区分）、大きく出す数字、お金のゆくえ（予算 → 使ったお金 → 支払った先）、
  * 支出先（法人ごとにまとめ、府省から直接とその先を分ける）、予算と執行の推移、目的と概要、公式のシートへのリンク。
+ * シートの数字が合わない年度（使ったお金が使えたお金より多く書かれている。執行率100%超）は、執行率を事実として出さず、
+ * 「合わない」と書いて公式のシートへのリンクを添える。その年度の使ったお金からは、割合を出さない。
  */
 import { useId, useState, type PointerEvent } from 'react';
 import { Ic } from '../components/Icons.tsx';
@@ -18,9 +20,10 @@ import {
   latestSpent,
   methodsOf,
   payeeListKind,
+  payeeScale,
   payeeYearOf,
+  rateOver,
   requestFigure,
-  shareBase,
   yearBars,
   yearRows,
   type FlowBars,
@@ -135,7 +138,7 @@ function ProjectPage({ data, project: p }: { data: PageData; project: RsProject 
           {bars && <small>{`${fyLabel(bars.year)}（使ったお金の記録がある、いちばん新しい年度）`}</small>}
         </h2>
         {bars ? (
-          <FlowFigure bars={bars} project={p} payeeYear={payeeYear} />
+          <FlowFigure bars={bars} project={p} payeeYear={payeeYear} sheet={sheet} />
         ) : (
           <p className="pj-note">
             この事業には、まだ使ったお金（執行額）の記録がありません。
@@ -146,7 +149,7 @@ function ProjectPage({ data, project: p }: { data: PageData; project: RsProject 
 
       <Payees project={p} rows={rows} bars={bars} payeeYear={payeeYear} sheet={sheet} />
 
-      <YearsChart rows={rows} />
+      <YearsChart rows={rows} sheet={sheet} />
 
       {(p.purpose || p.overview) && (
         <section className="pj-sec pj-texts" aria-labelledby="pjTextH">
@@ -237,7 +240,12 @@ function KeyFigures({ project: p, rows, lite, sheetYear, sheet }: { project: RsP
             <dd>
               <Yen yen={spent.spent} />
             </dd>
-            <dd className="pj-fig-s">{spent.rate != null ? `執行率 ${fmtRate(spent.rate)}` : '執行率の記載なし'}</dd>
+            {rateOver(spent.rate) ? (
+              // 執行率の代わりに。くわしいこと（使えたお金より多く書かれている）は、すぐ下の「お金のゆくえ」に書く
+              <dd className="pj-fig-s pj-fig-warn">シートの数字が合いません</dd>
+            ) : (
+              <dd className="pj-fig-s">{spent.rate != null ? `執行率 ${fmtRate(spent.rate)}` : '執行率の記載なし'}</dd>
+            )}
           </div>
         )}
         {request && (
@@ -287,8 +295,27 @@ const segName = (s: FlowSegment, beyond: boolean): string =>
 const segClass = (s: FlowSegment): string | undefined => (s.color < 0 ? 'pj-unlisted' : undefined);
 const segColor = (s: FlowSegment): string | undefined => (s.color < 0 ? undefined : payeeColor(s.color));
 
-function FlowFigure({ bars, project, payeeYear }: { bars: FlowBars; project: RsProject; payeeYear: number }) {
-  const { scale, available, spent, unspent, payees } = bars;
+/**
+ * シートの数字が合わない年度の知らせ（使ったお金が、使えたお金より多く書かれている）。公式のシートへのリンクを添える。
+ * skipped：支出先の割合を出していないことも言う
+ */
+function Unreconciled({ sheet, skipped }: { sheet: string | null; skipped: boolean }) {
+  return (
+    <p className="pj-note warn">
+      <b>シートの数字が合いません</b>
+      {`使ったお金が、使えたお金より多く書かれています。記入のまちがいかもしれません。${skipped ? '支払った先の割合は出していません。' : ''}`}
+      {sheet && (
+        <a className="lnk" href={sheet} target="_blank" rel="noopener">
+          公式のシートで確かめる
+          <Ic name="ext" />
+        </a>
+      )}
+    </p>
+  );
+}
+
+function FlowFigure({ bars, project, payeeYear, sheet }: { bars: FlowBars; project: RsProject; payeeYear: number; sheet: string | null }) {
+  const { scale, available, spent, unspent, payees, unreconciled } = bars;
   const w = (v: number): string => `${Math.max(0, Math.min(100, (v / scale) * 100))}%`;
   const directCount = groupPayees(project.payees).direct.length;
   const split = payees.kind === 'split' ? payees : null;
@@ -332,11 +359,17 @@ function FlowFigure({ bars, project, payeeYear }: { bars: FlowBars; project: RsP
         <div className="pj-fb">
           <span className="pj-fb-l">
             使ったお金
-            <small>{bars.rate != null ? `執行率 ${fmtRate(bars.rate)}` : '執行額'}</small>
+            <small className={unreconciled ? 'pj-warn-t' : undefined}>{unreconciled ? '数字が合わない' : bars.rate != null ? `執行率 ${fmtRate(bars.rate)}` : '執行額'}</small>
           </span>
           <span className="pj-fb-t">
             <span className="pj-fb-s" style={{ width: w(spent + unspent) }}>
-              {spent > 0 && <i style={{ flexGrow: spent, background: 'var(--accent-solid)' }} {...tip('使ったお金', spent, available)} />}
+              {/* 合わない年度の使ったお金は、しまの模様で描き、使えたお金に対する割合を出さない */}
+              {spent > 0 &&
+                (unreconciled ? (
+                  <i className="pj-doubt" style={{ flexGrow: spent }} {...tip('使ったお金（シートの数字が合いません）', spent, null)} />
+                ) : (
+                  <i style={{ flexGrow: spent, background: 'var(--accent-solid)' }} {...tip('使ったお金', spent, available)} />
+                ))}
               {unspent > 0 && <i className="pj-unspent" style={{ flexGrow: unspent }} {...tip('使わなかったお金', unspent, available)} />}
             </span>
           </span>
@@ -382,6 +415,7 @@ function FlowFigure({ bars, project, payeeYear }: { bars: FlowBars; project: RsP
             ))}
         </ul>
       )}
+      {unreconciled && <Unreconciled sheet={sheet} skipped={payees.kind === 'unreconciled'} />}
       {note && <p className="pj-note">{note}</p>}
 
       <div className="sr">
@@ -396,7 +430,9 @@ function FlowFigure({ bars, project, payeeYear }: { bars: FlowBars; project: RsP
             )}
             <tr>
               <th scope="row">使ったお金（執行額）</th>
-              <td>{`${fmtYen(spent)}${bars.rate != null ? `（執行率 ${fmtRate(bars.rate)}）` : ''}`}</td>
+              <td>
+                {`${fmtYen(spent)}${unreconciled ? '（使えたお金より多い記載で、シートの数字が合いません）' : bars.rate != null ? `（執行率 ${fmtRate(bars.rate)}）` : ''}`}
+              </td>
             </tr>
             {unspent > 0 && (
               <tr>
@@ -430,10 +466,12 @@ function Payees({ project: p, rows, bars, payeeYear, sheet }: { project: RsProje
   const { direct, further } = groupPayees(p.payees);
   const colors = colorByKey(bars);
   const kind = payeeListKind(p.payees, rows, payeeYear);
-  // 支出先の年度の執行額がある事業だけ、その年度の支払いとして、使ったお金に対する割合を出す
-  const spent = kind === 'year' ? (rows.find(r => r.year === payeeYear)?.spent ?? null) : null;
-  const base = shareBase(directTotal(direct), spent);
-  const max = Math.max(spent ?? 0, ...p.payees.map(x => x.amount), 0);
+  // 支出先の年度の執行額がある事業だけ、その年度の支払いとして、使ったお金に対する割合を出す。
+  // その年度のシートの数字が合わない（執行率100%超）ときは、まちがっているかもしれない執行額にくらべない（割合も「使ったお金より大きい」の印も出さない）
+  const row = kind === 'year' ? rows.find(r => r.year === payeeYear) : undefined;
+  const unreconciled = rateOver(row?.rate);
+  const spent = row && !unreconciled ? row.spent : null;
+  const { base, max } = payeeScale(p.payees.map(x => x.amount), directTotal(direct), row?.spent ?? null, unreconciled);
   const more = Math.max(0, p.payeeCount - p.payees.length);
   const n = p.payees.length;
   const sub = kind === 'year' ? `${fyLabel(payeeYear)}・支出額の大きい順に${n}件` : kind === 'no-exec' ? `支出額の大きい順に${n}件` : `${n}件・金額の記載なし`;
@@ -449,6 +487,7 @@ function Payees({ project: p, rows, bars, payeeYear, sheet }: { project: RsProje
       ) : (
         <>
           {kind === 'names-only' && <p className="pj-note">このシートには、支出先の名前だけが載っています（金額の記載なし）。</p>}
+          {unreconciled && <p className="pj-note">{`${fyLabel(payeeYear)}のシートの数字が合わないため、使ったお金に対する割合は出していません。`}</p>}
           {kind === 'no-exec' && (
             <p className="pj-note">{`この事業には${fyLabel(payeeYear)}の使ったお金（執行額）の記録がないため、支出先の年度は書いていません。金額はシートの記載のままです。`}</p>
           )}
@@ -570,14 +609,18 @@ function PayeeRow({ g, color, spent, base, max, amounts }: Omit<ListProps, 'colo
 /** 年度の短い書き方（「令和3」） */
 const fyShort = (year: number): string => fyLabel(year).replace(/年度$/, '');
 
-function YearsChart({ rows }: { rows: YearRow[] }) {
+function YearsChart({ rows, sheet }: { rows: YearRow[]; sheet: string | null }) {
   const { bars, max } = yearBars(rows);
   if (!bars.length) return null;
   const first = bars[0];
   const last = bars[bars.length - 1];
+  const doubt = bars.filter(b => b.doubt).map(b => fyLabel(b.year));
+  // 合わない年度の使ったお金が目盛りをこえて、いちばん上で止めた年度があるときだけ、凡例にそう書く（ふつうは実際の高さで描いている）
+  const capped = bars.some(b => b.capped);
   const summary =
     first && last
-      ? `${fyLabel(first.year)}から${fyLabel(last.year)}までの、使えたお金と使ったお金。${fyLabel(last.year)}は使えたお金 ${fmtYen(last.available)}、使ったお金 ${last.spent != null ? fmtYen(last.spent) : 'まだなし'}。`
+      ? `${fyLabel(first.year)}から${fyLabel(last.year)}までの、使えたお金と使ったお金。${fyLabel(last.year)}は使えたお金 ${fmtYen(last.available)}、使ったお金 ${last.spent != null ? fmtYen(last.spent) : 'まだなし'}。` +
+        (doubt.length ? `${doubt.join('・')}は、使ったお金が使えたお金より多く書かれていて、シートの数字が合いません。` : '')
       : '';
   return (
     <section className="pj-sec" aria-labelledby="pjYearH">
@@ -594,6 +637,12 @@ function YearsChart({ rows }: { rows: YearRow[] }) {
           <i className="pj-key" style={{ background: 'var(--accent-solid)' }} />
           使ったお金
         </span>
+        {doubt.length > 0 && (
+          <span>
+            <i className="pj-key pj-doubt" />
+            {capped ? '数字が合わない年度（いちばん上で止めています）' : '数字が合わない年度'}
+          </span>
+        )}
       </p>
       <div className="pj-years" role="img" aria-label={summary}>
         {bars.map(b => (
@@ -605,8 +654,15 @@ function YearsChart({ rows }: { rows: YearRow[] }) {
                 onPointerLeave={hideTip}
               />
               <i
-                style={{ height: `${b.spentPct}%`, background: 'var(--accent-solid)' }}
-                onPointerMove={e => showTip(e, b.spent != null ? fmtYen(b.spent) : 'まだなし', `${fyLabel(b.year)} 使ったお金${b.rate != null ? `（執行率 ${fmtRate(b.rate)}）` : ''}`)}
+                className={b.doubt ? 'pj-doubt' : undefined}
+                style={{ height: `${b.spentPct}%`, background: b.doubt ? undefined : 'var(--accent-solid)' }}
+                onPointerMove={e =>
+                  showTip(
+                    e,
+                    b.spent != null ? fmtYen(b.spent) : 'まだなし',
+                    `${fyLabel(b.year)} 使ったお金${b.doubt ? '（シートの数字が合いません）' : b.rate != null ? `（執行率 ${fmtRate(b.rate)}）` : ''}`
+                  )
+                }
                 onPointerLeave={hideTip}
               />
             </span>
@@ -645,7 +701,7 @@ function YearsChart({ rows }: { rows: YearRow[] }) {
                   </th>
                   <td>{fmtYen(r.available)}</td>
                   <td>{r.spent != null ? fmtYen(r.spent) : '—'}</td>
-                  <td>{fmtRate(r.rate)}</td>
+                  <td>{rateOver(r.rate) ? <span className="pj-mk warn">合わない</span> : fmtRate(r.rate)}</td>
                   <td>{fmtYen(r.initial)}</td>
                   <td>{fmtYen(r.supplementary)}</td>
                   <td>{fmtYen(r.carried)}</td>
@@ -656,6 +712,16 @@ function YearsChart({ rows }: { rows: YearRow[] }) {
             </tbody>
           </table>
         </div>
+        {doubt.length > 0 && (
+          <p className="cap">
+            {`「合わない」の年度（${doubt.join('・')}）は、使ったお金が使えたお金より多く書かれていて、シートの数字が合いません。`}
+            {sheet && (
+              <a className="lnk" href={sheet} target="_blank" rel="noopener">
+                公式のシートで確かめる
+              </a>
+            )}
+          </p>
+        )}
       </details>
     </section>
   );

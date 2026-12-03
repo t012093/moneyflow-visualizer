@@ -44,6 +44,11 @@ export interface SearchHit {
   context: string;
   /** 比べるための金額（円）。0より大きいときだけ入る */
   yen?: number;
+  /**
+   * 画面に出す金額（数字と単位）。yen があるときだけ入りうる。無ければ画面は yen を yenParts で書く。
+   * 予算の項目は、お金の流れと同じ決まり（lib/format.ts の amountParts：公表の金額を億円に四捨五入）で作り、どちらの画面でも同じ文字にする
+   */
+  amount?: { num: string; unit: string };
   /** 金額で比べる種類なのに金額が無いとき、金額の代わりに出す短い言い方（「当初予算なし」）。「0円」とは出さない */
   noYen?: string;
   /** 比べるための日付（YYYY-MM-DD） */

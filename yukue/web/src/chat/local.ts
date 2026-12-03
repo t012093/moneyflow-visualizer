@@ -5,16 +5,16 @@
  * 答えの根拠は、画面に出しているデータだけ。お金の流れの数字には、予算データ（yukue/data/budget）の出典のリンクを付ける。
  */
 import { AUD, CHAT_FOOTNOTE, CHAT_MODE_LABEL, LV, typeInfo, type AudId } from '../content.ts';
-import { slashDate } from '../lib/dates.ts';
+import { dayLabel, daysBetween, jstDayOf, parseYmd, slashDate } from '../lib/dates.ts';
 import { cutNextText, cutoffOf, namesDate, statusLine, statusWord } from '../lib/find.ts';
 import { changeOf, changeSentence, type Change } from '../lib/flowDetail.ts';
 import { sharePct } from '../lib/flowLayout.ts';
-import { fmtCho } from '../lib/format.ts';
+import { amountText, choOf, fmtCho, totalOf } from '../lib/format.ts';
 import { matchPrograms } from '../lib/match.ts';
 import { profileSummary } from '../lib/profile.ts';
 import { isHttps, isPassedLaw, safeLinks, pickByTheme, resolveBriefing, stageName } from '../lib/updates.ts';
 import { applyProgramOf } from '../state/store.ts';
-import type { BudgetFile, DrillItem, FlowSource, FlowUse, Program, SourceLink, ThemeId, UpdateItem } from '../types.ts';
+import type { Briefing, BudgetFile, DrillItem, FlowSource, FlowUse, Program, SourceLink, ThemeId, UpdateItem } from '../types.ts';
 import type { ChatContext, ChatProvider, ChatReply } from './types.ts';
 import { watchAnswer } from './watch.ts';
 
@@ -178,14 +178,15 @@ function ansTheme(id: string, ctx: ChatContext): ChatReply {
   const { fmt, fy } = model;
   const u = model.useById.get(id);
   if (!u) return { text: NOT_IN_DATA };
-  const items = u.drill ? [...u.drill.items].sort((a, b) => b.v - a.v) : [];
+  const items = u.drill ? [...u.drill.items].sort((a, b) => choOf(b) - choOf(a)) : [];
   const rel = pickByTheme(model.updates, u.theme, 1, ctx.today)[0];
+  // 金額・割合・1人あたりは、公表の正確な金額から（お金の流れの画面と同じ書き方。億円は公表の金額を億円に四捨五入したもの）。
   // 1人あたりは、総人口（人口推計）で割った値なので「人口1人あたり」と言う（国民だけで割ったものではない）
-  let text = `${u.long || u.name}は${fmtCho(u.v)}で、一般会計の${fmt.pct(u.v)}にあたります。人口1人あたりにすると${fmt.pc(u.v)}です。`;
+  let text = `${u.long || u.name}は${amountText(u)}で、一般会計の${fmt.pct(choOf(u))}にあたります。人口1人あたりにすると${fmt.pc(choOf(u))}です。`;
   const change = changeOf(model.budget, { id: u.id, kind: 'use' });
   text += changeLine(change);
   const [i0, i1] = items;
-  if (i0 && i1) text += `\n内訳で大きいのは${i0.name}（${fmtCho(i0.v)}）と${i1.name}（${fmtCho(i1.v)}）です。`;
+  if (i0 && i1) text += `\n内訳で大きいのは${i0.name}（${amountText(i0)}）と${i1.name}（${amountText(i1)}）です。`;
   // 推移は、各年度の当初予算（fy.years の最後の年に、そろえて並んでいる）。値は 0.1兆円に丸めてあるので、
   // 最初と最後の年度の値を並べるだけにして、差は出さない（丸めた値どうしの差は、公表の増減とずれることがある）
   const trend = u.trend ?? [];
@@ -195,13 +196,14 @@ function ansTheme(id: string, ctx: ChatContext): ChatReply {
   const y0 = years[0];
   const y1 = years[years.length - 1];
   if (trend.length > 1 && years.length === trend.length && a != null && b != null && y0 != null && y1 != null) {
-    text += `\n当初予算の推移では、${y0}年度が${fmtCho(a)}、${y1}年度が${fmtCho(b)}です。`;
+    text += `\n当初予算の推移では、${y0}年度が${amountText({ v: a })}、${y1}年度が${amountText({ v: b })}です。`;
   }
   if (rel) text += `\n関連する最近の動きは「${rel.title}」${stageNote(rel)}です。`;
   return {
     text,
     action: { label: `お金の流れ › ${u.name} を表示`, run: { kind: 'flow', id, drill: true } },
-    figure: items.length ? { title: `${u.name}の内訳`, items: items.map(i => ({ name: i.name, v: i.v, theme: u.theme })) } : undefined,
+    // 図の金額も正確な金額（Dock.tsx の図は fmtCho で書く）
+    figure: items.length ? { title: `${u.name}の内訳`, items: items.map(i => ({ name: i.name, v: choOf(i), theme: u.theme })) } : undefined,
     source: items.length ? fy.srcDrill : `出典：${fy.srcChip}`,
     sources: budgetLinks(ctx, [u.src, ...items.map(i => i.src), change ? u.exact?.src : undefined, trend.length > 1 ? 'mof-stat19' : undefined, 'stat-pop'])
   };
@@ -210,17 +212,17 @@ function ansTheme(id: string, ctx: ChatContext): ChatReply {
 function ansBiggest(ctx: ChatContext): ChatReply {
   const { model } = ctx;
   const { fmt } = model;
-  const items = [...model.budget.use].sort((a, b) => b.v - a.v);
+  const items = [...model.budget.use].sort((a, b) => choOf(b) - choOf(a));
   const [a, b, c] = items;
   if (!a) return { text: NOT_IN_DATA };
-  let text = `使いみちでいちばん大きいのは${a.name}の${fmtCho(a.v)}で、全体の${fmt.pct(a.v)}です。`;
+  let text = `使いみちでいちばん大きいのは${a.name}の${amountText(a)}で、全体の${fmt.pct(choOf(a))}です。`;
   if (b && c) {
-    text += `次が${b.name}（${fmtCho(b.v)}）、${c.name}（${fmtCho(c.v)}）で、この3つで全体の${fmt.pct(a.v + b.v + c.v)}を占めます。`;
+    text += `次が${b.name}（${amountText(b)}）、${c.name}（${amountText(c)}）で、この3つで全体の${fmt.pct(choOf(a) + choOf(b) + choOf(c))}を占めます。`;
   }
   return {
     text,
     action: { label: 'お金の流れを表示', run: { kind: 'flow', id: a.id, drill: false } },
-    figure: { title: '使いみち（大きい順）', items: items.map(i => ({ name: i.name, v: i.v, theme: i.theme })) },
+    figure: { title: '使いみち（大きい順）', items: items.map(i => ({ name: i.name, v: choOf(i), theme: i.theme })) },
     source: `出典：${model.fy.srcChip}`,
     sources: budgetLinks(ctx, items.map(i => i.src))
   };
@@ -232,12 +234,13 @@ function ansBiggest(ctx: ChatContext): ChatReply {
  */
 function ansItem(u: FlowUse, it: DrillItem, ctx: ChatContext): ChatReply {
   const { model } = ctx;
-  const items = [...(u.drill?.items ?? [])].sort((a, b) => b.v - a.v);
+  const items = [...(u.drill?.items ?? [])].sort((a, b) => choOf(b) - choOf(a));
   const change = changeOf(model.budget, { id: it.id, kind: 'item' });
+  const uv = choOf(u);
   return {
-    text: `${it.name}は${fmtCho(it.v)}で、${u.long || u.name}の中の${sharePct(u.v > 0 ? it.v / u.v : 0)}にあたります。${changeLine(change)}${it.desc ? '\n' + it.desc : ''}`,
+    text: `${it.name}は${amountText(it)}で、${u.long || u.name}の中の${sharePct(uv > 0 ? choOf(it) / uv : 0)}にあたります。${changeLine(change)}${it.desc ? '\n' + it.desc : ''}`,
     action: { label: `お金の流れ › ${u.name} › ${it.name} を表示`, run: { kind: 'flow', id: it.id, drill: false } },
-    figure: { title: `${u.name}の内訳`, items: items.map(i => ({ name: i.name, v: i.v, theme: u.theme })) },
+    figure: { title: `${u.name}の内訳`, items: items.map(i => ({ name: i.name, v: choOf(i), theme: u.theme })) },
     source: model.fy.srcDrill,
     sources: budgetLinks(ctx, [it.src, change ? it.exact?.src : undefined])
   };
@@ -254,19 +257,20 @@ function ansRevenue(one: FlowSource | undefined, topTax: boolean, ctx: ChatConte
   if (one) {
     const change = changeOf(model.budget, { id: one.id, kind: 'src' });
     return {
-      text: `${one.name}は${fmtCho(one.v)}で、一般会計の財源の${fmt.pct(one.v)}です。${changeLine(change)}${one.desc}`,
+      text: `${one.name}は${amountText(one)}で、一般会計の財源の${fmt.pct(choOf(one))}です。${changeLine(change)}${one.desc}`,
       action: { label: `お金の流れ › ${one.name} を表示`, run: { kind: 'flow', id: one.id, drill: false } },
       source: `出典：${fy.srcChip}`,
       // 税目ごとの金額は「予算のポイント」、国債とその他収入は「歳入歳出概算」。前年度との比較は、正確な金額の資料
       sources: budgetLinks(ctx, [one.tax ? 'mof-point' : 'mof-gaisan', change ? one.exact?.src : undefined])
     };
   }
-  const items = [...src].sort((a, b) => b.v - a.v);
+  const items = [...src].sort((a, b) => choOf(b) - choOf(a));
   const first = items[0];
   if (!first) return { text: NOT_IN_DATA };
-  // 税収は、総額から税でない財源（国債・その他収入）を引いて求める。税目ごとの値（0.01兆円単位）を足すと、
-  // 四捨五入の重なりで公表の税収（83.7兆円）とずれることがあるため
-  const tax = fy.total - src.filter(s => !s.tax).reduce((a, s) => a + s.v, 0);
+  // 税収は、総額から税でない財源（国債・その他収入）を引いて求める（どれも正確な金額。正確な金額がなければ、0.01兆円単位の値。
+  // 税目ごとの丸めた値を足すと、四捨五入の重なりで公表の税収（83.7兆円）とずれることがあるため）
+  const total = totalOf(fy);
+  const tax = total - src.filter(s => !s.tax).reduce((a, s) => a + choOf(s), 0);
   // 税収の前年度からの増減：税目の正確な金額（千円の整数）を足して引く。正確な金額のない税目があれば言わない
   const taxes = src.filter(s => s.tax).map(s => changeOf(model.budget, { id: s.id, kind: 'src' }));
   const taxChange = taxes.length && taxes.every(c => c) ? sumChange(taxes as Change[]) : null;
@@ -274,12 +278,12 @@ function ansRevenue(one: FlowSource | undefined, topTax: boolean, ctx: ChatConte
   const top = topTax ? items.find(s => s.tax) : undefined;
   return {
     text:
-      (top ? `税でいちばん大きいのは${top.name}の${fmtCho(top.v)}です。` : '') +
-      `財源${fmtCho(fy.total)}のうち、税収は${fmtCho(tax)}（${fmt.pct(tax)}）${taxTail}。` +
-      `\n財源をすべて大きい順に並べると、${items.map(s => `${s.short ?? s.name}（${fmtCho(s.v)}）`).join('、')}です。` +
+      (top ? `税でいちばん大きいのは${top.name}の${amountText(top)}です。` : '') +
+      `財源${amountText({ v: fy.total, exact: fy.exact })}のうち、税収は${fmtCho(tax)}（${fmt.pct(tax)}）${taxTail}。` +
+      `\n財源をすべて大きい順に並べると、${items.map(s => `${s.short ?? s.name}（${amountText(s)}）`).join('、')}です。` +
       `税収とその他収入で足りない分を、国債の発行（借金）でまかなっています。`,
     action: { label: 'お金の流れを表示', run: { kind: 'flow', id: (top ?? first).id, drill: false } },
-    figure: { title: '財源（大きい順）', items: items.map(s => ({ name: s.name, v: s.v })) },
+    figure: { title: '財源（大きい順）', items: items.map(s => ({ name: s.name, v: choOf(s) })) },
     source: `出典：${fy.srcChip}`,
     sources: budgetLinks(ctx, ['mof-gaisan', 'mof-point', taxChange ? src.find(s => s.tax)?.exact?.src : undefined])
   };
@@ -292,13 +296,34 @@ function sumChange(cs: readonly Change[]): Pick<Change, 'sen' | 'rate'> {
   return { sen, rate: prevSen > 0 ? (sen / prevSen) * 100 : null };
 }
 
+/**
+ * まとめの答えのはじめの文。いつのまとめかを、データの日付で言う（「きょう」と言うのは、データの日付がきょうのときだけ。集めた時刻は分からないので「けさ」とは言わない）。
+ *   ・まとめ（briefing.json）から：その日付（date。なければ generatedAt の日本時間の日）。きょうでなければ、何日前のもので、きょうの分ではないことを言う
+ *   ・まとめの項目が一覧に見つからず、直近1週間の動きから選んだとき（resolveBriefing）：いちばん新しい動きの日付まで、と言う
+ * 日付が読めなければ、日付を言わない
+ */
+export function briefLead(briefing: Briefing | null, tops: readonly { update: Pick<UpdateItem, 'id' | 'date'> }[], today: string): string {
+  const n = tops.length;
+  const fromBriefing = !!briefing && tops.some(t => briefing.items.some(i => i.id === t.update.id));
+  if (!fromBriefing) {
+    const latest = tops.reduce((m, t) => (parseYmd(t.update.date) && t.update.date > m ? t.update.date : m), '');
+    return latest ? `${dayLabel(latest, today)}までの1週間に発表された動きのうち、とくに大きなものは次の${n}件です。` : `最近の動きのうち、とくに大きなものは次の${n}件です。`;
+  }
+  const day = parseYmd(briefing.date) ? briefing.date : jstDayOf(briefing.generatedAt);
+  if (!day) return `いちばん新しいまとめでは、とくに大きな動きは次の${n}件です。`;
+  const ago = daysBetween(day, today);
+  if (ago === 0) return `きょう（${dayLabel(day, today)}）集めた中で、とくに大きな動きは次の${n}件です。`;
+  const head = `${dayLabel(day, today)}に集めた中で、とくに大きな動きは次の${n}件です。`;
+  return ago != null && ago > 0 ? `${head}${ago}日前のまとめで、きょうの分ではありません。` : head;
+}
+
 function ansBrief(ctx: ChatContext): ChatReply {
   const { model } = ctx;
   const tops = resolveBriefing(model.data.briefing, model.updates).slice(0, 3);
   if (!tops.length) return ansUpdates(undefined, false, ctx);
   const names = [...new Set(tops.flatMap(t => t.update.links.map(l => l.name)))].slice(0, 4);
   return {
-    text: `けさ集めた中で、とくに大きな動きは次の${tops.length}件です。\n${tops.map(t => `・${t.text}${stageNote(t.update)}`).join('\n')}`,
+    text: `${briefLead(model.data.briefing, tops, ctx.today)}\n${tops.map(t => `・${t.text}${stageNote(t.update)}`).join('\n')}`,
     action: { label: '政策の動きを表示', run: { kind: 'updates', type: 'all', theme: 'all' } },
     source: names.length ? `出典：${names.join('、')}` : undefined,
     sources: updateLinks(tops.map(t => t.update))

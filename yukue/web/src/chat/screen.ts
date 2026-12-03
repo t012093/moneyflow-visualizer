@@ -47,6 +47,12 @@ function watchSuggestions(model: Model, st: UiState, today: string): string[] {
   ];
 }
 
+/**
+ * いちばん新しいまとめ（briefing.json）を聞く例。データがきょうのものとはかぎらないので「きょうの」とは言わない
+ * （答え：chat/local.ts の ansBrief。いつ集めたまとめかを、データの日付で言う）
+ */
+export const BRIEF_QUESTION = '最近の大きな動きをまとめて教えて';
+
 /** 入力欄の上に出す質問の例。today（日本時間）は、ウォッチの例を選ぶのに使う */
 export function suggestions(model: Model, st: UiState, today: string = todayJst()): string[] {
   if (st.view === 'flow') {
@@ -63,8 +69,8 @@ export function suggestions(model: Model, st: UiState, today: string = todayJst(
     // 開いている項目の案件に、まだ決まっていないことがあれば、それを待つ聞き方を出す
     const open = st.openUp ? model.matterOf(model.matterIdOf(st.openUp))?.open : undefined;
     const first = open?.[0];
-    if (first) return [`${ptName(first)}が決まったら教えて`, 'この件は、その後どうなった？', 'きょうの動きをまとめて教えて'];
-    return ['きょうの動きをまとめて教えて', '最近、成立した法律は？', '社会保障に関係する動きは？'];
+    if (first) return [`${ptName(first)}が決まったら教えて`, 'この件は、その後どうなった？', BRIEF_QUESTION];
+    return [BRIEF_QUESTION, '最近、成立した法律は？', '社会保障に関係する動きは？'];
   }
   if (st.view === 'watch') return watchSuggestions(model, st, today);
   if (st.view === 'find') {
@@ -78,5 +84,5 @@ export function suggestions(model: Model, st: UiState, today: string = todayJst(
     return p ? [`「${p.name}」の申請で気をつけることは？`, '私に合う制度は？'] : ['私に合う制度は？'];
   }
   if (st.view === 'connect') return ['防衛費は何に使われているの？', '社会保障の内訳を見せて'];
-  return ['きょうの動きをまとめて教えて', '国の借金の返済にいくら使っている？', '子育て世帯が使える制度は？'];
+  return [BRIEF_QUESTION, '国の借金の返済にいくら使っている？', '子育て世帯が使える制度は？'];
 }

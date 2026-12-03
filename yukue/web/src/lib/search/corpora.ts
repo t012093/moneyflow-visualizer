@@ -8,6 +8,7 @@ import type { Model } from '../../data/model.ts';
 import { routeHref, textArg } from '../../state/route.ts';
 import type { BudgetFile, CatalogFile, JGrant, Matter, Program, RsIndexFile, RsPayeesFile, UpdateItem } from '../../types.ts';
 import { cutNextText, cutoffOf, statusWord } from '../find.ts';
+import { amountParts, choOf } from '../format.ts';
 import { areaLabel, filterJGrants } from '../jgrants.ts';
 import { isHttps, safeLinks, stageName } from '../updates.ts';
 import { canonicalKey, programKey } from '../watch.ts';
@@ -296,8 +297,10 @@ interface BudgetRow {
   group: string;
   context: string;
   desc: string;
-  /** 兆円 */
+  /** 兆円（0.01兆円に丸めた値） */
   v: number;
+  /** 公表の正確な金額（億円）。画面に出す金額・並べ方・棒は、これから（lib/format.ts の choOf・amountParts） */
+  exact?: { oku: number } | null;
   /** 金額の出典（BudgetFile.sources の id） */
   src?: string;
 }
@@ -307,22 +310,25 @@ function budgetRows(budget: BudgetFile): BudgetRow[] {
   const rows: BudgetRow[] = [];
   for (const s of budget.src) {
     const names = [s.short ?? '', ...(s.alias ?? [])].filter(n => n && n !== s.name);
-    rows.push({ id: s.id, name: s.name, names, group: s.tax ? '財源 税' : '財源', context: s.tax ? '財源（税）' : '財源', desc: s.desc, v: s.v });
+    rows.push({ id: s.id, name: s.name, names, group: s.tax ? '財源 税' : '財源', context: s.tax ? '財源（税）' : '財源', desc: s.desc, v: s.v, exact: s.exact });
   }
   for (const u of budget.use) {
     const names = [u.short ?? '', u.long].filter(n => n && n !== u.name);
-    rows.push({ id: u.id, name: u.name, names, group: '使いみち', context: join(['使いみち', u.long !== u.name ? u.long : '']), desc: u.desc, v: u.v, src: u.src });
+    rows.push({ id: u.id, name: u.name, names, group: '使いみち', context: join(['使いみち', u.long !== u.name ? u.long : '']), desc: u.desc, v: u.v, exact: u.exact, src: u.src });
   }
   for (const u of budget.use) {
     for (const d of u.drill?.items ?? []) {
       const cats = (d.cats ?? []).filter(c => c && c !== d.name);
-      rows.push({ id: d.id, name: d.name, names: cats, group: u.name, context: join([`${u.name}の内訳`, cats.join('、')]), desc: d.desc, v: d.v, src: d.src ?? u.src });
+      rows.push({ id: d.id, name: d.name, names: cats, group: u.name, context: join([`${u.name}の内訳`, cats.join('、')]), desc: d.desc, v: d.v, exact: d.exact, src: d.src ?? u.src });
     }
   }
   return rows;
 }
 
-/** 予算の項目（財源、使いみち、使いみちの内訳）。同じ点数なら金額の大きい順。行き先は、お金の流れのその項目（#flow/<ID>） */
+/**
+ * 予算の項目（財源、使いみち、使いみちの内訳）。同じ点数なら金額の大きい順。行き先は、お金の流れのその項目（#flow/<ID>）。
+ * 金額は公表の正確な金額から：並べ方と棒は choOf、画面の文字は amountParts（お金の流れと同じ決まり。0.01兆円に丸めた v から億円を出すと、公表とずれる）
+ */
 export function budgetCorpus(budget: BudgetFile): Corpus {
   // 出典は https のものだけ。財源（src）には出典の印がないので付けない。名前の終わりの「（閣議決定の日など）」は、出典の行では外す
   const sources = new Map((budget.sources ?? []).filter(s => isHttps(s.url)).map(s => [s.id, { name: s.name.replace(/\s*（[^（）]*）$/, '') || s.name, url: s.url }]));
@@ -331,7 +337,7 @@ export function budgetCorpus(budget: BudgetFile): Corpus {
     BUDGET_FIELDS,
     budgetRows(budget),
     r => [r.name, r.names, r.group, r.desc],
-    (r, v) => makeDoc(v, r.v * 1e12),
+    (r, v) => makeDoc(v, choOf(r) * 1e12),
     r => {
       const out: HitBase = {
         kind: 'budget',
@@ -341,7 +347,9 @@ export function budgetCorpus(budget: BudgetFile): Corpus {
         href: routeHref('flow', textArg(r.id)),
         external: false
       };
-      return withSource(withYen(out, r.v * 1e12, '金額なし'), r.src ? sources.get(r.src) : undefined);
+      withYen(out, choOf(r) * 1e12, '金額なし');
+      if (out.yen !== undefined) out.amount = amountParts(r);
+      return withSource(out, r.src ? sources.get(r.src) : undefined);
     }
   );
 }

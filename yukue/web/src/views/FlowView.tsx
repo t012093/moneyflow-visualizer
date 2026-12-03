@@ -36,7 +36,7 @@ import {
 import { sharePct } from '../lib/flowLayout.ts';
 import { projectCatsOf, sharedCats, type FlowModel, type FlowNode } from '../lib/flowModel.ts';
 import { breakdownPatch, pickAction, revealDelta, selectionArg, wholePatch, type Band } from '../lib/flowNav.ts';
-import { fmtCho, type Unit } from '../lib/format.ts';
+import { choOf, fmtCho, totalOf, type Unit } from '../lib/format.ts';
 import { fmtShare } from '../lib/yen.ts';
 import { prefersReducedMotion } from '../lib/hooks.ts';
 import { pickByTheme, stageName } from '../lib/updates.ts';
@@ -189,7 +189,8 @@ export function FlowView() {
     return () => cancelAnimationFrame(frame);
   }, [after]);
 
-  const total = fy.total;
+  // 割合の分母は、一般会計の総額の正確な金額（図の項目の金額も正確な金額。lib/flowModel.ts）
+  const total = totalOf(fy);
   const life = lifeSources(budget);
   const figName = isRoot || !openUse ? `${fy.label}一般会計の財源と使いみち` : `${openUse.name}の内訳`;
 
@@ -271,11 +272,11 @@ export function FlowView() {
             <div className="fv-scale">
               <p>
                 <b>{openUse.name}</b>
-                <span className="fv-scale-v">{unitFmt(openUse.v)}</span>
-                <span className="fv-scale-s">{`一般会計 ${unitFmt(total)} の ${pctOf(openUse.v, total)}`}</span>
+                <span className="fv-scale-v">{unitFmt(choOf(openUse))}</span>
+                <span className="fv-scale-s">{`一般会計 ${unitFmt(total)} の ${pctOf(choOf(openUse), total)}`}</span>
               </p>
               <span className="fv-bar" aria-hidden="true">
-                <i style={{ width: `${Math.min(100, (openUse.v / total) * 100).toFixed(2)}%`, background: model.themeVar(openUse.theme) }} />
+                <i style={{ width: `${Math.min(100, (choOf(openUse) / total) * 100).toFixed(2)}%`, background: model.themeVar(openUse.theme) }} />
               </span>
             </div>
           )}
@@ -506,7 +507,7 @@ function FlowTable({ fm, sel, onSelect }: { fm: FlowModel; sel: string | null; o
                         </td>
                       )}
                       <td role="cell" data-l="全体の中">
-                        {pctOf(r.node.v, budget.fy.total)}
+                        {pctOf(r.node.v, totalOf(budget.fy))}
                       </td>
                       {group && (
                         <td role="cell" data-l={inGroupLabel}>
@@ -538,7 +539,7 @@ function FlowTable({ fm, sel, onSelect }: { fm: FlowModel; sel: string | null; o
   );
 }
 
-/** 金額を、数と単位に分けて大きく出す */
+/** 金額を、数と単位に分けて大きく出す。v は図の項目の金額（正確な金額。億円は公表の金額を億円に四捨五入したもの） */
 function BigAmount({ v }: { v: number }) {
   const text = fmtCho(v);
   const m = /^(.*?)(兆円|億円)$/.exec(text);
@@ -687,7 +688,7 @@ function Detail({ flow, node: nd, nav }: { flow: FlowModel; node: FlowNode; nav:
             <span>財源と使いみちの合計</span>
           ) : (
             <span>
-              全体の<b>{pctOf(nd.v, fy.total)}</b>
+              全体の<b>{pctOf(nd.v, totalOf(fy))}</b>
             </span>
           )}
           {nd.share != null && parent && (

@@ -372,10 +372,10 @@ describe('AIに聞く：ウォッチの聞き方', () => {
     for (const q of qs) expect(localAnswer(q, ctx()).action, q).toBeDefined();
     store.openUpdate('curated:hosei2');
     const up = suggestions(model, store.getState(), TODAY);
-    expect(up).toEqual(['規模が決まったら教えて', 'この件は、その後どうなった？', 'きょうの動きをまとめて教えて']);
+    expect(up).toEqual(['規模が決まったら教えて', 'この件は、その後どうなった？', '最近の大きな動きをまとめて教えて']);
     for (const q of up) expect(localAnswer(q, ctx()).action, q).toBeDefined();
     // 未定の点のない項目では、ふだんの例
     store.openUpdate('mof:1');
-    expect(suggestions(model, store.getState(), TODAY)[0]).toBe('きょうの動きをまとめて教えて');
+    expect(suggestions(model, store.getState(), TODAY)[0]).toBe('最近の大きな動きをまとめて教えて');
   });
 });

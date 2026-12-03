@@ -1,12 +1,17 @@
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { describe, expect, it, vi } from 'vitest';
 import { CHAT_MODE_LABEL } from '../content.ts';
+import { addDays, dayLabel, monthDay } from '../lib/dates.ts';
+import { briefHeading, briefQuestion } from '../lib/home.ts';
 import { applyPreset, PF0 } from '../lib/profile.ts';
 import { AppStore, type Env } from '../state/store.ts';
 import { makeModel, program, update } from '../test/fixtures.ts';
+import type { BudgetFile } from '../types.ts';
 import { runViewAction } from './actions.ts';
 import { ChatController } from './controller.ts';
-import { createLocalProvider, localAnswer } from './local.ts';
-import { screenLabel, suggestions } from './screen.ts';
+import { briefLead, createLocalProvider, localAnswer } from './local.ts';
+import { BRIEF_QUESTION, screenLabel, suggestions } from './screen.ts';
 import type { ChatContext, ChatProvider } from './types.ts';
 
 const LAW = ['検討', '閣議決定', '国会審議', '成立', '公布', '施行'];
@@ -103,11 +108,81 @@ describe('かんたん応答（手元の規則で答える）', () => {
     expect(ask('公債の発行はどれくらい？').action?.run).toEqual({ kind: 'flow', id: 'bond', drill: false });
   });
 
-  it('きょうの動き：briefing.json のまとめを使う', () => {
+  it('きょうの動き：briefing.json のまとめを使い、いつ集めたかをデータの日付で言う', () => {
     const a = setup().ask('きょうの動きをまとめて教えて');
-    expect(a.text).toBe('けさ集めた中で、とくに大きな動きは次の1件です。\n・首相が、第2次補正予算を編成するよう指示した。（編成を指示）');
+    expect(a.text).toBe('きょう（11月24日）集めた中で、とくに大きな動きは次の1件です。\n・首相が、第2次補正予算を編成するよう指示した。（編成を指示）');
     expect(a.action?.run).toEqual({ kind: 'updates', type: 'all', theme: 'all' });
     expect(a.source).toBe('出典：首相官邸');
+  });
+
+  it('きょうの動き：まとめがきょうのものでなければ、その日付と何日前かを言い、「けさ」「きょう集めた」とは言わない', () => {
+    const { model, store } = setup();
+    const later = (today: string) => localAnswer('きょうの動きをまとめて教えて', { model, state: store.getState(), screen: screenLabel(model, store.getState()), today });
+    const old = later('2026-12-03');
+    expect(old.text).toBe('11月24日に集めた中で、とくに大きな動きは次の1件です。9日前のまとめで、きょうの分ではありません。\n・首相が、第2次補正予算を編成するよう指示した。（編成を指示）');
+    expect(old.text).not.toMatch(/けさ|今朝|きょう集め|きょう（/);
+    expect(later('2026-11-25').text).toMatch(/^11月24日に集めた中で、とくに大きな動きは次の1件です。1日前のまとめで、きょうの分ではありません。/);
+    // 年がちがえば年も書く
+    expect(later('2027-01-05').text).toMatch(/^2026年11月24日に集めた中で、/);
+  });
+
+  it('質問の例のまとめの聞き方（「きょうの」と言わない）も、まとめで答える', () => {
+    const a = setup().ask(BRIEF_QUESTION);
+    expect(BRIEF_QUESTION).not.toMatch(/きょう|今日|けさ|今朝/);
+    expect(a.text).toMatch(/^きょう（11月24日）集めた中で、とくに大きな動きは次の1件です。/);
+    expect(a.action?.run).toEqual({ kind: 'updates', type: 'all', theme: 'all' });
+  });
+
+  it('ホームの「このまとめについて聞く」の質問（briefQuestion：見出しと同じ日の言い方）は、どの形でも日付つきのまとめで答える', () => {
+    const { model, store } = setup();
+    const askOn = (m: typeof model, q: string, today: string) => localAnswer(q, { model: m, state: store.getState(), screen: screenLabel(m, store.getState()), today });
+    const item = '\n・首相が、第2次補正予算を編成するよう指示した。（編成を指示）';
+    const cases: [today: string, heading: string, lead: string][] = [
+      ['2026-11-24', 'きょうの動き', 'きょう（11月24日）集めた中で、とくに大きな動きは次の1件です。'],
+      ['2026-11-25', 'きのうの動き', '11月24日に集めた中で、とくに大きな動きは次の1件です。1日前のまとめで、きょうの分ではありません。'],
+      ['2026-12-03', '11月24日の動き', '11月24日に集めた中で、とくに大きな動きは次の1件です。9日前のまとめで、きょうの分ではありません。']
+    ];
+    for (const [today, heading, lead] of cases) {
+      // 質問は、ホームと同じ作り方（見出し → 質問）で作る
+      expect(briefHeading(briefing.date, today)).toBe(heading);
+      const q = briefQuestion(heading);
+      const a = askOn(model, q, today);
+      expect(a.text, q).toBe(lead + item);
+      expect(a.action?.run, q).toEqual({ kind: 'updates', type: 'all', theme: 'all' });
+      expect(a.source, q).toBe('出典：首相官邸');
+    }
+    // まとめの日付が分からないとき（見出しは「最新の動き」）も、まとめで答える
+    const undated = makeModel({ updates: { generatedAt: '2026-11-24T09:00:00.000Z', items: updates }, briefing: { ...briefing, date: '', generatedAt: '' } });
+    const q0 = briefQuestion(briefHeading('', '2026-12-03'));
+    expect(q0).toBe('最新の動きをまとめて教えて');
+    expect(askOn(undated, q0, '2026-12-03').text).toBe('いちばん新しいまとめでは、とくに大きな動きは次の1件です。' + item);
+    // どの月・日の見出しも（「1月1日の動き」〜「12月31日の動き」）、実際の予算の名前（内訳・財源・別名）と取りちがえない。
+    // 答えの日付は、きょうと年がちがえば年も書く（12月29日のまとめを、年が明けて聞いたとき）
+    const real = JSON.parse(readFileSync(fileURLToPath(new URL('../../../data/budget/fy2026.json', import.meta.url)), 'utf8')) as BudgetFile;
+    const m = makeModel({ budget: real, updates: { generatedAt: '2026-11-24T09:00:00.000Z', items: updates }, briefing });
+    const asked: string[] = [];
+    for (let day = '2026-01-01'; day <= '2026-12-31'; day = addDays(day, 1)) {
+      const today = addDays(day, 3);
+      const q = briefQuestion(briefHeading(day, today));
+      expect(q).toBe(`${monthDay(day)}の動きをまとめて教えて`);
+      const a = askOn({ ...m, data: { ...m.data, briefing: { ...briefing, date: day } } }, q, today);
+      expect(a.text, q).toMatch(new RegExp(`^${dayLabel(day, today)}に集めた中で、とくに大きな動きは次の1件です。3日前のまとめで、きょうの分ではありません。\\n・`));
+      expect(a.action?.run, q).toEqual({ kind: 'updates', type: 'all', theme: 'all' });
+      asked.push(q);
+    }
+    expect(asked.length).toBe(365);
+  });
+
+  it('まとめのはじめの文（briefLead）：まとめの日付・日付がないとき・まとめが使えず直近1週間から選んだとき', () => {
+    const tops = [{ update: { id: 'curated:hosei2', date: '2026-11-24' } }];
+    // 日付の欄がなければ、作った時刻の日本時間の日（2026-11-24T22:39Z は 11月25日）
+    expect(briefLead({ ...briefing, date: '', generatedAt: '2026-11-24T22:39:28Z' }, tops, '2026-11-25')).toBe('きょう（11月25日）集めた中で、とくに大きな動きは次の1件です。');
+    // どちらも読めなければ、日付を言わない
+    expect(briefLead({ ...briefing, date: '', generatedAt: '' }, tops, '2026-11-25')).toBe('いちばん新しいまとめでは、とくに大きな動きは次の1件です。');
+    // まとめの項目が一覧になく、直近1週間の動きから選んだとき：いちばん新しい動きの日付まで
+    const fallback = [{ update: { id: 'a', date: '2026-11-20' } }, { update: { id: 'b', date: '2026-11-22' } }];
+    expect(briefLead(briefing, fallback, '2026-12-03')).toBe('11月22日までの1週間に発表された動きのうち、とくに大きなものは次の2件です。');
+    expect(briefLead(null, fallback, '2026-12-03')).toBe('11月22日までの1週間に発表された動きのうち、とくに大きなものは次の2件です。');
   });
 
   it('最近の動き：分野や「成立した法律」で絞る。段階のない発表は、種類だけ添える', () => {

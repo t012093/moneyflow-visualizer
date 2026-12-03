@@ -2,7 +2,7 @@ import { z } from 'zod';
 import type { ActionLabelRule, ChatAction, ChatActionKind, ChatViewId } from '../../shared/chat.ts';
 import type { CatalogItem, JGrant, Matter, RsProject, RsProjectLite, SourceLink, ThemeId, UpdateItem } from '../../shared/types.ts';
 import { looselyIncludes, ministryName, type Budget, type BudgetEntry, type DataStore, type Indexed, type Prog, type RsIdx } from './data.ts';
-import { addDays, capLimit, clip, dedupeSources, fmtCho, fmtYen, isHttps, looserTerms, norm, pct, perPerson, score, terms, YMD_RE } from './text.ts';
+import { addDays, amountText, capLimit, choOf, clip, dedupeSources, fmtYen, isHttps, looserTerms, norm, pct, perPerson, score, terms, YMD_RE, type Amountish } from './text.ts';
 
 /**
  * データを調べる道具。MCPサーバーと「AIに聞く」の両方が、この定義をそのまま使う。
@@ -238,10 +238,18 @@ function trendOf(b: Budget, trend: number[] | undefined): { year: number; v: num
   if (!trend?.length) return undefined;
   const years = b.fy.years.slice(-trend.length);
   if (years.length !== trend.length) return undefined;
-  return trend.map((v, i) => ({ year: years[i] as number, v, text: fmtCho(v) }));
+  // 推移は兆円に丸めた値なので、1兆円に満たなくても億円にはしない（amountText）
+  return trend.map((v, i) => ({ year: years[i] as number, v, text: amountText({ v }) }));
 }
 
-const amount = (b: Budget, v: number) => ({ v, text: fmtCho(v), shareOfTotal: pct(v, b.fy.total), perPerson: perPerson(v, b.fy.pop) });
+/** 一般会計の総額（兆円）。正確な金額があればそれ（割合の分母） */
+const totalOf = (b: Budget): number => choOf({ v: b.fy.total, exact: b.fy.exact });
+
+/**
+ * 金額（v はデータの兆円の値のまま）。文字・割合・1人あたりは、公表の正確な金額から出す（画面と同じ書き方。text.ts の amountText）。
+ * 1兆円に満たない項目の億円は、公表の金額を億円に四捨五入したもの（0.01兆円に丸めた v から出すと、雇用・労災が 500億円になる。公表は456億円）
+ */
+const amount = (b: Budget, x: Amountish) => ({ v: x.v, text: amountText(x), shareOfTotal: pct(choOf(x), totalOf(b)), perPerson: perPerson(choOf(x), b.fy.pop) });
 
 /** 億円の整数を「3,153億円」「8兆6,691億円」と書く（符号なし。画面の書き方と同じ） */
 function okuText(oku: number): string {
@@ -306,7 +314,7 @@ function budgetEntryResult(data: DataStore, b: Budget, e: BudgetEntry): ToolResu
       ...base,
       id: s.id,
       name: s.name,
-      amount: { v: s.v, text: fmtCho(s.v), shareOfRevenue: pct(s.v, b.fy.total) },
+      amount: { v: s.v, text: amountText(s), shareOfRevenue: pct(choOf(s), totalOf(b)) },
       tax: !!s.tax,
       desc: s.desc,
       ...(s.exact ? { changeFromPreviousYear: changeOf(b, s.exact) } : {}),
@@ -325,11 +333,11 @@ function budgetEntryResult(data: DataStore, b: Budget, e: BudgetEntry): ToolResu
       name: u.name,
       longName: u.long || u.name,
       theme: themeName(data, u.theme),
-      amount: amount(b, u.v),
+      amount: amount(b, u),
       desc: u.desc,
       ...(u.exact ? { changeFromPreviousYear: changeOf(b, u.exact) } : {}),
       ...(trendOf(b, u.trend) ? { trend: trendOf(b, u.trend) } : {}),
-      breakdown: items.map(d => ({ id: d.id, name: d.name, text: fmtCho(d.v), shareOfGroup: pct(d.v, u.v), ...changeShort(b, d.exact) })),
+      breakdown: items.map(d => ({ id: d.id, name: d.name, text: amountText(d), shareOfGroup: pct(choOf(d), choOf(u)), ...changeShort(b, d.exact) })),
       sources: budgetSources(b, [u.src, u.exact?.src, ...items.map(d => d.src)])
     };
   }
@@ -342,7 +350,7 @@ function budgetEntryResult(data: DataStore, b: Budget, e: BudgetEntry): ToolResu
     id: d.id,
     name: d.name,
     parent: { id: e.parent.id, name: e.parent.name },
-    amount: { ...amount(b, d.v), shareOfGroup: pct(d.v, e.parent.v) },
+    amount: { ...amount(b, d), shareOfGroup: pct(choOf(d), choOf(e.parent)) },
     ...(d.exact ? { changeFromPreviousYear: changeOf(b, d.exact) } : {}),
     desc: d.desc,
     ...(d.cats?.length ? { categories: d.cats } : {}),
@@ -355,7 +363,25 @@ function budgetEntryResult(data: DataStore, b: Budget, e: BudgetEntry): ToolResu
 
 const rsSource = (idx: RsIdx | null): SourceLink => ({ name: idx?.source.name ?? '行政事業レビュー見える化サイト', url: idx?.source.url ?? 'https://rssystem.go.jp' });
 
+/**
+ * 執行率（％）がこれを超える年度は、シートの数字が合わない：執行額が、歳出予算現額（使えたお金）より多く書かれている。
+ * 記入のまちがいかもしれないので、その執行率は事実として返さない（web の src/lib/project.ts の RATE_LIMIT と同じ決まり）。
+ * シートの執行率は小数第1位まで。執行額を千円に丸めた端数でわずかに上回る年度は 100.0% と書かれているので、合うものとする
+ */
+export const RATE_LIMIT = 100;
+
+/** 執行率がないときは、執行額 ÷ 歳出予算現額 で確かめる（web と同じく、小数第1位に丸めて） */
+const rateOver = (rate: number | null | undefined, available?: number | null, executed?: number | null): boolean => {
+  if (rate != null) return Number.isFinite(rate) && rate > RATE_LIMIT;
+  return available != null && available > 0 && executed != null && Math.round((executed / available) * 1000) / 10 > RATE_LIMIT;
+};
+
+/** 執行率の代わりに返す、合わないことの知らせ */
+export const RATE_UNRECONCILED =
+  'シートの数字が合いません：執行額が、歳出予算現額（使えたお金）より多く書かれています。記入のまちがいかもしれないので、執行率は出していません。公式のレビューシートで確かめてください。';
+
 function projectLite(idx: RsIdx, p: RsProjectLite) {
+  const over = rateOver(p.r);
   return {
     id: p.id,
     name: p.n,
@@ -364,7 +390,8 @@ function projectLite(idx: RsIdx, p: RsProjectLite) {
     budget: fmtYen(p.b),
     ...(p.g !== p.b ? { generalAccount: fmtYen(p.g) } : {}),
     lastYearExecuted: fmtYen(p.e),
-    lastYearRate: p.r == null ? null : p.r + '%',
+    lastYearRate: p.r == null || over ? null : p.r + '%',
+    ...(over ? { lastYearCheck: RATE_UNRECONCILED } : {}),
     nextRequest: fmtYen(p.q)
   };
 }
@@ -377,7 +404,9 @@ function yearRow(y: RsProject['years'][number]) {
     const v = y[i + 1] as number | null;
     if (v != null && (v !== 0 || k === 'initial' || k === 'executed')) row[k] = fmtYen(v);
   });
-  row.rate = y[7] == null ? null : y[7] + '%';
+  const over = rateOver(y[7], y[5] ?? y[1] + y[2] + y[3] + y[4], y[6]);
+  row.rate = y[7] == null || over ? null : y[7] + '%';
+  if (over) row.check = RATE_UNRECONCILED;
   row.request = fmtYen(y[8]);
   return row;
 }
@@ -534,15 +563,17 @@ const showFlow = tool({
         ...base,
         total: {
           v: b.fy.total,
-          text: fmtCho(b.fy.total),
-          perPerson: perPerson(b.fy.total, b.fy.pop),
+          text: amountText({ v: b.fy.total, exact: b.fy.exact }),
+          perPerson: perPerson(totalOf(b), b.fy.pop),
           population: b.fy.popNote,
           ...(b.fy.exact ? { changeFromPreviousYear: changeOf(b, b.fy.exact) } : {})
         },
-        revenue: [...b.src].sort((x, y) => y.v - x.v).map(s => ({ id: s.id, name: s.name, text: fmtCho(s.v), share: pct(s.v, b.fy.total), tax: !!s.tax, ...changeShort(b, s.exact) })),
+        revenue: [...b.src]
+          .sort((x, y) => choOf(y) - choOf(x))
+          .map(s => ({ id: s.id, name: s.name, text: amountText(s), share: pct(choOf(s), totalOf(b)), tax: !!s.tax, ...changeShort(b, s.exact) })),
         spending: [...b.use]
-          .sort((x, y) => y.v - x.v)
-          .map(u => ({ id: u.id, name: u.name, text: fmtCho(u.v), share: pct(u.v, b.fy.total), perPerson: perPerson(u.v, b.fy.pop), hasBreakdown: !!u.drill?.items.length, ...changeShort(b, u.exact) })),
+          .sort((x, y) => choOf(y) - choOf(x))
+          .map(u => ({ id: u.id, name: u.name, text: amountText(u), share: pct(choOf(u), totalOf(b)), perPerson: perPerson(choOf(u), b.fy.pop), hasBreakdown: !!u.drill?.items.length, ...changeShort(b, u.exact) })),
         screen: { label: 'お金の流れを表示', action: { kind: 'view', view: 'flow' } },
         sources: budgetSources(b, [])
       };
@@ -816,7 +847,11 @@ const search = tool({
       groups.budget = {
         unit: '兆円',
         total: hits.length,
-        items: hits.slice(0, n).map(e => ({ id: e.id, kind: e.kind === 'src' ? '財源' : e.kind === 'use' ? '使いみち' : '内訳', name: e.name, ...(e.kind === 'drill' ? { parent: e.parent.name } : {}), text: fmtCho(e.v), share: pct(e.v, b.fy.total) }))
+        items: hits.slice(0, n).map(e => {
+          // 金額の文字と割合は、その項目の正確な金額から（画面と同じ書き方）
+          const node = e.kind === 'src' ? e.src : e.kind === 'use' ? e.use : e.item;
+          return { id: e.id, kind: e.kind === 'src' ? '財源' : e.kind === 'use' ? '使いみち' : '内訳', name: e.name, ...(e.kind === 'drill' ? { parent: e.parent.name } : {}), text: amountText(node), share: pct(choOf(node), totalOf(b)) };
+        })
       };
       if (hits.length) sources.push(...budgetSources(b, []));
     }
@@ -926,7 +961,8 @@ const searchProjects = tool({
   description:
     '行政事業レビューに載っている国の事業（約5,800件）を、ことば・府省庁・主要経費の区分でさがし、今年度の当初予算、前年度の執行額と執行率、翌年度の要求額を返します。' +
     '「〇〇の事業にいくら使われている？」「〇〇省の大きい事業は？」と、予算の内訳より細かい事業の単位で聞かれたら使います。金額は円。' +
-    'レビューの対象の事業だけで国の支出のすべてではないこと、支出の段階が重なると合計が二重になることがあることを、答えに添えてください。1件をくわしく見るときは get_project。',
+    'レビューの対象の事業だけで国の支出のすべてではないこと、支出の段階が重なると合計が二重になることがあることを、答えに添えてください。' +
+    '執行率が100%を超えて書かれた事業は、シートの数字が合わない（記入のまちがいかもしれない）ので、執行率を返さず lastYearCheck で知らせます。そのときは執行率を答えず、合わないことを伝えてください。1件をくわしく見るときは get_project。',
   input: z.object({
     query: wordsArg().optional().describe('ことば（事業名・区分・府省庁）'),
     ministry: z.string().max(MAX.name).optional().describe('府省庁の名前（一部でよい）'),
@@ -964,7 +1000,8 @@ const getProject = tool({
   label: '事業の予算と支出先を調べています',
   description:
     '行政事業レビューの事業1件について、目的と概要、実施方法、年度ごとの予算と執行、主な支出先（法人名・金額・契約の方式・役割）、公式のレビューシートを返します。' +
-    '「この事業のお金はどこに払われている？」「執行率は？」と聞かれたら使います。金額は円。支出先の金額は、支出の段階が重なると二重に数えていることがあります。',
+    '「この事業のお金はどこに払われている？」「執行率は？」と聞かれたら使います。金額は円。支出先の金額は、支出の段階が重なると二重に数えていることがあります。' +
+    '執行額が歳出予算現額より多く書かれた年度（執行率100%超）は、シートの数字が合わないので、執行率を返さず check で知らせます。そのときは執行率を答えず、合わないことと公式のシートを伝えてください。',
   input: z.object({
     id: z.string().max(6).regex(/^\d{6}$/).describe('予算事業ID（6桁）'),
     payeeLimit: z.number().min(1).max(MAX.limit).optional().describe('返す支出先の数（既定10、最大30）')

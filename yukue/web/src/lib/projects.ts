@@ -8,6 +8,8 @@
  */
 import { argParams, paramsArg } from '../state/route.ts';
 import type { RsCategory, RsCorp, RsIndexFile, RsMinistry, RsProjectLite } from '../types.ts';
+import { fmtCho } from './format.ts';
+import { rateOver } from './project.ts';
 import { foldText, hasAllTerms, tidyText } from './text.ts';
 import { fmtYen } from './yen.ts';
 
@@ -109,15 +111,29 @@ function lastIfMissing(a: number | null, b: number | null, cmp: (x: number, y: n
 const byId = (a: ProjectRow, b: ProjectRow): number => (a.p.id < b.p.id ? -1 : a.p.id > b.p.id ? 1 : 0);
 
 /**
+ * 執行率で並べるときの組。0：執行率で並べる、1：シートの数字が合わない（執行率100%超。lib/project.ts の rateOver）、2：執行率の記載なし。
+ * 合わない執行率は、まちがっているかもしれない数なので、それで順位を付けない
+ */
+export function rateGroup(r: number | null): 0 | 1 | 2 {
+  if (r == null) return 2;
+  return rateOver(r) ? 1 : 0;
+}
+
+/**
  * 並べ方。どれも、数の無い事業はうしろに回し、同じなら ID の順。
  *   budget  今年度の当初予算（一般会計＋特別会計）の大きい順
- *   rate    前年度の執行率の低い順（執行率の記載がない事業はうしろ）
+ *   rate    前年度の執行率の低い順。シートの数字が合わない事業（執行率100%超）は、そのあとに当初予算の大きい順で、
+ *           執行率の記載がない事業はいちばんうしろ
  *   request 来年度の要求額が今年度の当初予算より増える額の大きい順（円の差で並べる。割合で並べると、当初予算が数千円の事業が
  *           何万％で先頭に来るため。行には円の差と割合の両方を出す。要求の記載がない事業はうしろ）
  */
 export function sortProjects(rows: readonly ProjectRow[], sort: ProjectsSort): ProjectRow[] {
   const out = [...rows];
-  if (sort === 'rate') out.sort((a, b) => lastIfMissing(a.p.r, b.p.r, (x, y) => x - y) || b.p.b - a.p.b || byId(a, b));
+  if (sort === 'rate')
+    out.sort((a, b) => {
+      const ga = rateGroup(a.p.r);
+      return ga - rateGroup(b.p.r) || (ga === 0 ? (a.p.r as number) - (b.p.r as number) : 0) || b.p.b - a.p.b || byId(a, b);
+    });
   else if (sort === 'request')
     out.sort((a, b) => lastIfMissing(requestChange(a.p)?.diff ?? null, requestChange(b.p)?.diff ?? null, (x, y) => y - x) || byId(a, b));
   else out.sort((a, b) => b.p.b - a.p.b || byId(a, b));
@@ -265,7 +281,7 @@ export function projectsOfCats(rows: readonly ProjectRow[], cats: readonly strin
 
 /**
  * 予算の資料の金額（一般会計、円）と、レビューのシートの一般会計の合計（円）をくらべる。
- * 予算の資料の金額は 0.01兆円（100億円）に丸めてあるので、差が 50億円か 1% のどちらか大きいほうまでなら「ほぼ同じ」とする。
+ * 数え方のちがう2つの資料なので、差が 50億円か 1% のどちらか大きいほうまでなら「ほぼ同じ」とする。
  * 金額が分からなければ null
  */
 export function compareWithBudget(general: number, amount: number | null | undefined): 'close' | 'apart' | null {
@@ -275,14 +291,15 @@ export function compareWithBudget(general: number, amount: number | null | undef
 
 /**
  * 「この区分の事業」の上に置く1行：区分（主要経費）の名前と、予算の資料とのくらべ。
- * どの項目でも本当のことを言うように、合うかどうかは compareWithBudget で決める。amount（兆円）がなければ、くらべずに合わないことだけを言う
+ * どの項目でも本当のことを言うように、合うかどうかは compareWithBudget で決める。amount（兆円）がなければ、くらべずに合わないことだけを言う。
+ * amount は予算の資料の正確な金額（兆円。lib/format.ts の choOf）。お金の流れの画面と同じ書き方（fmtCho）で書くので、画面の金額と同じ文字になる
  */
 export function catsNote(names: readonly string[], sum: Pick<CatsSummary, 'general' | 'count'>, amount?: number | null): string {
   const head = `行政事業レビューのシートで、主要経費${names.map(c => `「${c}」`).join('')}に入れられている事業です。`;
   const yen = amount != null && Number.isFinite(amount) ? amount * 1e12 : null;
   const cmp = sum.count > 0 ? compareWithBudget(sum.general, yen) : null;
   if (cmp && amount != null) {
-    const pair = `一般会計の分を足すと ${fmtYen(sum.general)} で、予算の資料の ${fmtYen(amount * 1e12)} `;
+    const pair = `一般会計の分を足すと ${fmtYen(sum.general)} で、予算の資料の ${fmtCho(amount)} `;
     return cmp === 'close' ? `${head}予算の資料とは数え方がちがいますが、${pair}とほぼ同じです。` : `${head}予算の資料とは数え方がちがうので、${pair}とは合いません。`;
   }
   return `${head}予算の資料とは数え方がちがうので、合計は合いません。`;

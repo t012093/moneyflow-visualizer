@@ -26,6 +26,8 @@
  *   ・事業の一覧：数と一覧が先、断り書きは1行、説明はたたむ、最後に出典。財源の出典はその数字が載っている資料だけ。推移の図は縦軸0から
  *   ・図の入れかえ：「内訳を見る」・分野の柱・「分野の事業を見る」のあと、図の上端とえらんだ項目（または一覧の見出し）が見え、
  *     フォーカスがそこへ移る。「戻る」でひとつ前の図に戻る。下のほうの小さい内訳に直接来ても、えらんだ柱が見える
+ *   ・金額：図のラベル・説明の欄の大きな金額・表の金額の列が、公表の正確な金額（exact.oku）を億円に四捨五入したもの（1兆円からは兆円の小数1桁）。
+ *     0.01兆円に丸めた v からは出さない（雇用・労災は 500億円 ではなく 456億円）
  *   ・「サンプル」ということばを出さない
  * そのほか：事業のデータが無いとき・読み込めないとき（もう一度読み込む）、動きを減らす設定（直接のアドレスや「内訳を見る」でもすぐに動く）、
  *          390px での最初の画面の文字数と、ページの高さ（画面いくつ分か）を表に出す。
@@ -233,6 +235,15 @@ async function run() {
     return items.length > 0 && keys[0] !== '' && keys.every(k => k === keys[0]);
   };
   const largest = u => u.drill.items.reduce((a, b) => (b.v > a.v ? b : a));
+  /** 金額の、画面に出るはずの書き方：公表の正確な金額（億円）を億円に四捨五入。1兆円からは兆円の小数1桁 */
+  const official = node => {
+    const r = Math.round(node.exact.oku);
+    return r >= 1e4 ? (Math.round(r / 1000) / 10).toFixed(1) + '兆円' : r.toLocaleString('ja-JP') + '億円';
+  };
+  /** 図の柱の順ごとの、ラベルの金額（「兆」は「兆円」にそろえる。ラベルの無い柱は空） */
+  const labelAmounts = page =>
+    page.locator('#v-flow svg.fl g.nd').evaluateAll(gs => gs.map(g => (g.querySelector('text.lab .lv')?.textContent ?? '').replace(/兆$/, '兆円')));
+  const bigAmount = page => page.locator('#v-flow .detail .fv-amt').first().evaluate(el => el.textContent.replace(/\s+/g, ''));
   // 前年度の当初予算からの増減の、画面に出るはずの書き方（データの exact から。千円の整数で引き、億円に四捨五入）
   const changeWant = node => {
     const e = node.exact;
@@ -365,6 +376,15 @@ async function run() {
           const got = await changeShown(page);
           check(w2, '前年度の当初予算からの増減：正確な金額の差、矢印と符号、比べる相手、出典の場所', changeOk(got, changeWant(it)), { got, want: changeWant(it) });
         }
+        {
+          // 金額：図のラベルと説明の欄の大きな金額は、公表の金額を億円に四捨五入したもの
+          const shown = await labelAmounts(page);
+          const want = [u, ...u.drill.items].map(official);
+          const off = shown.map((t, i) => [t, want[i]]).filter(([t, w]) => t && t !== w);
+          check(w2, '金額：図のラベルは公表の金額（億円に四捨五入）', shown.length === want.length && shown.some(Boolean) && off.length === 0, { off, shown });
+          const big = await bigAmount(page);
+          check(w2, '金額：説明の欄の大きな金額は公表の金額', big === official(it), { big, want: official(it) });
+        }
         const src = sourceById.get(it.src);
         check(w2, '説明の出典：資料のリンクと場所', !!src && (await page.locator('#v-flow .detail .fv-src a').first().getAttribute('href')) === src.url && (await page.locator('#v-flow .detail .fv-where').count()) >= 1);
         const wantPj = it.cats && it.cats.length ? (sameCats(u) ? 'to-group' : 'pjc') : 'none';
@@ -469,6 +489,9 @@ async function run() {
         );
         const want = [...budget.src.map(changeWant), changeWant(fy), ...budget.use.map(changeWant)];
         check(where, '表：どの行の増減も、正確な金額の差', cells.join('|') === want.join('|'), { cells, want });
+        const amounts = await page.locator('#v-flow .fv-tbl tbody tr:not(.grp) td.fv-v').allInnerTexts();
+        const wantAmounts = [...budget.src, fy, ...budget.use].map(official);
+        check(where, '表：金額の列は公表の金額（億円に四捨五入）', amounts.join('|') === wantAmounts.join('|'), { amounts, wantAmounts });
       }
       check(where, '表：1人あたりの列に、人口の資料のリンク', (await page.locator(`#v-flow .fv-tbl thead a[href="${sourceById.get('stat-pop').url}"]`).count()) === 1);
       check(where, 'はみ出さない：表', (await layoutProblems(page)).length === 0, await layoutProblems(page));
@@ -483,6 +506,9 @@ async function run() {
         );
         const want = [budget.use[0], ...budget.use[0].drill.items].map(changeWant);
         check(where, '内訳の表：どの行の増減も、正確な金額の差', cells.join('|') === want.join('|'), { cells, want });
+        const amounts = await page.locator('#v-flow .fv-tbl tbody tr:not(.grp) td.fv-v').allInnerTexts();
+        const wantAmounts = [budget.use[0], ...budget.use[0].drill.items].map(official);
+        check(where, '内訳の表：金額の列は公表の金額', amounts.join('|') === wantAmounts.join('|'), { amounts, wantAmounts });
         await checkChangeLabels(page, where, '内訳の表', look.display);
       }
       check(where, 'はみ出さない：内訳の表', (await layoutProblems(page)).length === 0, await layoutProblems(page));

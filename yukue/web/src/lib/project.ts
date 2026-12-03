@@ -2,6 +2,7 @@
  * 1つの事業（#project/）と1つの支出先（#payee/）の計算。画面に依らないので、ここにまとめてテストする。
  *   ・年度ごとの予算と執行（歳出予算現額が空のときの補い方、執行のある最新の年度）
  *   ・「お金のゆくえ」の3本の横棒（予算・使ったお金・支出先）と、支出先の合計が執行額を超えるときの扱い
+ *   ・シートの数字が合わない年度（使ったお金が使えたお金より多い。執行率100%超）の扱い
  *   ・支出先を、法人ごと・「府省から直接」と「その先」に分けてまとめる
  *   ・1つの法人に支払った事業
  * 金額はどれも円。
@@ -43,6 +44,19 @@ export function yearRow(y: RsYear): YearRow {
 export function yearRows(p: Pick<RsProject, 'years'>): YearRow[] {
   return p.years.map(yearRow).sort((a, b) => a.year - b.year);
 }
+
+/* ---------- シートの数字が合わない年度 ---------- */
+
+/**
+ * 執行率（％）がこれを超える年度は、シートの数字が合わないとみなす：使ったお金（執行額）が、使えたお金（歳出予算現額）より多く書かれている。
+ * 使えたお金より多くは使えないので、どちらかの記入のまちがい（桁のちがいなど）か、流用などで増えた分がシートに載っていないことが考えられる。
+ * シートの執行率は小数第1位まで。執行額を千円に丸めた端数のために、執行額が使えたお金をわずかに上回る年度は 100.0% と書かれているので、それは合うものとする。
+ * 合わない年度の執行額からは、割合（執行率のほかの、支出先の割合や「一覧に載っていない分」）を出さない
+ */
+export const RATE_LIMIT = 100;
+
+/** 執行率が100%を超える（シートの数字が合わない）か。執行率がなければ false */
+export const rateOver = (rate: number | null | undefined): boolean => rate != null && Number.isFinite(rate) && rate > RATE_LIMIT;
 
 /** 執行額のある、いちばん新しい年度。無ければ null */
 export function latestSpent(rows: readonly YearRow[]): YearRow | null {
@@ -121,6 +135,18 @@ export function shareBase(listed: number, spent: number | null): number | null {
   return Math.max(spent, listed);
 }
 
+/**
+ * 支出先の一覧の、割合の分母（base）と横棒の目盛り（max）。
+ * 支出先の年度の執行額（spent。その年度の支払いとして出せないときは null）に対する割合を出す。
+ * その年度のシートの数字が合わない（unreconciled：執行率100%超）ときは、割合を出さず、目盛りも支出先の金額だけで決める
+ * （まちがっているかもしれない執行額にそろえると、支出先の横棒が見えなくなる）
+ */
+export function payeeScale(amounts: readonly number[], listed: number, spent: number | null, unreconciled: boolean): { base: number | null; max: number } {
+  const top = Math.max(0, ...amounts);
+  if (unreconciled) return { base: null, max: top };
+  return { base: shareBase(listed, spent), max: Math.max(spent ?? 0, top) };
+}
+
 /** 府省から直接の支出先の合計 */
 export const directTotal = (groups: readonly Pick<PayeeGroup, 'amount' | 'direct'>[]): number => groups.reduce((s, g) => s + (g.direct ? g.amount : 0), 0);
 
@@ -154,6 +180,8 @@ export type PayeeBar =
   | { kind: 'split'; segments: FlowSegment[]; listed: number; base: number }
   /** 府省から直接の支出先の合計が、執行額より大きい（割合を描かない） */
   | { kind: 'exceed'; listed: number }
+  /** その年度のシートの数字が合わない（執行率100%超）。まちがっているかもしれない執行額に対する割合は描かない */
+  | { kind: 'unreconciled'; listed: number }
   /** 府省から直接の支出先が書かれていない、または執行額が0 */
   | { kind: 'none' }
   /** 支出先と執行額の年度がちがう */
@@ -167,6 +195,8 @@ export interface FlowBars {
   /** 使わなかったお金（使えたお金 − 執行額。マイナスなら 0） */
   unspent: number;
   rate: number | null;
+  /** シートの数字が合わない年度（使ったお金が使えたお金より多い。執行率100%超。rateOver） */
+  unreconciled: boolean;
   /** 3本の横棒に共通の目盛りの最大値 */
   scale: number;
   payees: PayeeBar;
@@ -181,6 +211,7 @@ export const TOP_PAYEES = 5;
  * 3本目は使ったお金の内訳：大きい支出先（府省から直接）を top 先まで色分けし、一覧に載っているほかの支出先を「そのほか」、
  * 使ったお金のうち一覧に載っていない分（上位10件の外の支出先など）を「一覧に載っていない分」にする。
  * 府省から直接の支出先の合計が執行額を超えるときは、まちがった割合を描かないように、支出先の棒は作らない。
+ * シートの数字が合わない年度（執行率100%超）も、支出先の棒は作らない（執行額がまちがっているかもしれないので、それに対する割合も「一覧に載っていない分」も出さない）。
  */
 export function flowBars(p: Pick<RsProject, 'years' | 'payees'>, payeeYear: number, top = TOP_PAYEES): FlowBars | null {
   const latest = latestSpent(yearRows(p));
@@ -190,9 +221,11 @@ export function flowBars(p: Pick<RsProject, 'years' | 'payees'>, payeeYear: numb
   const unspent = available != null ? Math.max(0, available - spent) : 0;
   const { direct } = groupPayees(p.payees);
   const listed = direct.reduce((s, g) => s + g.amount, 0);
+  const unreconciled = rateOver(latest.rate);
 
   let payees: PayeeBar;
   if (latest.year !== payeeYear) payees = { kind: 'other-year' };
+  else if (unreconciled) payees = { kind: 'unreconciled', listed };
   else if (!direct.length || !(listed > 0) || !(spent > 0)) payees = { kind: 'none' };
   else if (exceedsSpent(listed, spent)) payees = { kind: 'exceed', listed };
   else {
@@ -212,6 +245,7 @@ export function flowBars(p: Pick<RsProject, 'years' | 'payees'>, payeeYear: numb
     spent,
     unspent,
     rate: latest.rate,
+    unreconciled,
     scale: Math.max(available ?? 0, spent, payeeTotal),
     payees
   };
@@ -310,18 +344,36 @@ export interface YearBar {
   available: number | null;
   spent: number | null;
   rate: number | null;
+  /** シートの数字が合わない年度（執行率100%超。rateOver） */
+  doubt: boolean;
+  /** 使ったお金が目盛りをこえるので、いちばん上で止めている（合わない年度だけに起こる。目盛りは、ほかの年度の数で決めるため） */
+  capped: boolean;
   /** 横棒の長さ（％、全年度に共通の目盛り） */
   availPct: number;
   spentPct: number;
 }
 
-/** 年度ごとの「使えたお金」と「使ったお金」を、1つの目盛りの横棒にする。古い順。数の無い年度は除く */
+/**
+ * 年度ごとの「使えたお金」と「使ったお金」を、1つの目盛りの横棒にする。古い順。数の無い年度は除く。
+ * シートの数字が合わない年度（doubt）の使ったお金は、目盛りを決めない（まちがっているかもしれない1つの数のために、ほかの年度の横棒が見えなくならないように）。
+ * その横棒は、目盛りをこえるときはいちばん上で止める（capped。画面では、合わない年度の印を付けて描き、止めた年度があるときだけ凡例にそう書く）。ほかに数がなければ、その数で目盛りを決める
+ */
 export function yearBars(rows: readonly YearRow[]): { bars: YearBar[]; max: number } {
   const live = rows.filter(r => (r.available ?? 0) > 0 || r.spent != null);
-  const max = Math.max(0, ...live.map(r => Math.max(r.available ?? 0, r.spent ?? 0)));
+  const top = (sure: boolean): number => Math.max(0, ...live.map(r => Math.max(r.available ?? 0, sure && rateOver(r.rate) ? 0 : (r.spent ?? 0))));
+  const max = top(true) || top(false);
   const pct = (v: number | null): number => (v != null && v > 0 && max > 0 ? Math.min(100, Math.max(0.6, (v / max) * 100)) : 0);
   return {
-    bars: live.map(r => ({ year: r.year, available: r.available, spent: r.spent, rate: r.rate, availPct: pct(r.available), spentPct: pct(r.spent) })),
+    bars: live.map(r => ({
+      year: r.year,
+      available: r.available,
+      spent: r.spent,
+      rate: r.rate,
+      doubt: rateOver(r.rate),
+      capped: r.spent != null && max > 0 && r.spent > max,
+      availPct: pct(r.available),
+      spentPct: pct(r.spent)
+    })),
     max
   };
 }

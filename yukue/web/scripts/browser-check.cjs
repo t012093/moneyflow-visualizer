@@ -1531,10 +1531,17 @@ async function run() {
         await openDock();
       }
       // 入力して聞く
-      await page.fill('#q', 'きょうの動きをまとめて教えて');
+      await page.fill('#q', '最近の大きな動きをまとめて教えて');
       await page.keyboard.press('Enter');
       await page.waitForFunction(() => document.querySelectorAll('.dock .msg.ai .act').length >= 2, null, { timeout: 15000 });
       check(where, 'チャット：入力して聞くと、政策の動きを開く', (await page.evaluate(() => location.hash)) === '#updates', await page.evaluate(() => location.hash));
+      {
+        // まとめの答えは、いつ集めたものかを書く（まとめの日がきょうでなくても「けさ」とは言わない）
+        const lead = (await page.locator('.dock .msg.ai .bub').last().innerText()).split('\n')[0];
+        const bday = data.briefing && /^\d{4}-\d{2}-\d{2}$/.test(data.briefing.date) ? data.briefing.date : null;
+        const dated = lead.includes('集めた中で') ? !!bday && lead.includes(`${Number(bday.slice(5, 7))}月${Number(bday.slice(8, 10))}日`) : /1週間に発表された|最近の動き|いちばん新しいまとめ/.test(lead);
+        check(where, 'チャット：まとめの答えは、集めた日を書く（「けさ」とは言わない）', !lead.includes('けさ') && dated, lead);
+      }
       check(where, 'チャット：入力欄は空に戻る', (await page.locator('#q').inputValue()) === '', undefined);
       check(where, 'チャット：会話が積み重なる', (await count('.dock .msg.user')) === 2 && (await count('.dock .msg.ai')) === 3, undefined);
       // 設定を使った答え
