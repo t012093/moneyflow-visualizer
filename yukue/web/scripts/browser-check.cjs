@@ -21,6 +21,9 @@
  *     → 制度をさがすで締切をウォッチする → 変化の数がナビ・ホーム・ウォッチでそろう → 「確認しました」で0件
  *     → 読み込み直しても残る → マイページで、すべて消す。案件のファイル（matters.json）が無いときも
  *   ・ウォッチは、ほかの幅（320・600・760・919・920・1100・1125・1150・1180・1240px）でも、はみ出さず、ヘッダーが重ならず、ナビのことばが途中で折れない
+ *   ・ウォッチの締切（時計を動かして。締切より前に済ませる手順の期限のある制度のデータから、期限の前日・当日・翌日、締切の当日・翌日）：
+ *     期限の前は、期限まであと何日かを大きく、何がいつまでかの札と締切。期限を過ぎたら「あと何日」と言わず、受付中の札のあとに並べ、
+ *     制度のカードと同じ注意の文。前回からの変化・ホームの行・チャットの答え・待ち受けに合った行も、同じ日とことば。札の題から制度のカードを開く
  */
 const { chromium } = require('playwright');
 const fs = require('fs');
@@ -695,9 +698,16 @@ async function run() {
         if (jg) {
           const tile = await page.evaluate(() => {
             const t = document.querySelector('#v-watch .wd');
-            return t && { title: t.querySelector('.w-row-t').textContent, left: t.querySelector('.wd-left').textContent, bar: !!t.querySelector('.wd-bar i'), links: [...t.querySelectorAll('a')].map(a => a.getAttribute('href')) };
+            const shown = el => [...el.childNodes].filter(n => !(n.classList && n.classList.contains('sr'))).map(n => n.textContent).join('');
+            return t && { title: t.querySelector('.w-row-t').textContent, left: shown(t.querySelector('.wd-left')), bar: !!t.querySelector('.wd-bar i'), links: [...t.querySelectorAll('a')].map(a => a.getAttribute('href')) };
           });
-          const leftWant = jgLeft > 0 ? `あと${jgLeft}日` : 'きょうまで';
+          // 締切より前に済ませる手順の期限のある制度と同じ補助金なら、大きな数はその期限まで。期限を過ぎていれば「依頼済みの人だけ」
+          const same = data.programs.find(p => (p.cutoffs || []).length && p.status !== 'closed' && [p.link, ...(p.sources || [])].some(l => l && (l.url || '').includes('/subsidy/' + jg.id.slice(3))));
+          const cuts = same ? [...same.cutoffs].sort((a, b) => (a.date < b.date ? -1 : 1)) : [];
+          const nextCut = cuts.find(c => c.date >= today);
+          const passedCut = cuts.filter(c => c.date < today).pop();
+          const cutLeft = nextCut ? daysUntil(today, nextCut.date) : null;
+          const leftWant = nextCut ? (cutLeft > 0 ? `あと${cutLeft}日` : 'きょうまで') : passedCut ? '依頼済みの人だけ' : jgLeft > 0 ? `あと${jgLeft}日` : 'きょうまで';
           check(where, '締切：残りの日数を大きく、棒と、リンク', !!tile && tile.title === jg.title && tile.left === leftWant && tile.bar && tile.links.every(h => h.startsWith('https://')), { tile, leftWant });
         }
 
@@ -998,13 +1008,15 @@ async function run() {
       const bOrder = await cardOrder();
       check(where, '例（事業主）：並べ方（段階 → 締切の近い順 → データの順）', bOrder.length === data.programs.length && inOrder(bOrder), bOrder.map(x => `${x.lv}:${x.id}`));
       const overCards = bOrder.filter(x => x.over);
+      // 受付が終わった札は、日によっては折りたたんだ「対象外の見込みの制度」の中にある（描かれていないので innerText は空）。中身の文字で見る
+      const rawText = async sel => ((await page.locator(sel).first().textContent()) || '').trim();
       for (const x of overCards.slice(0, 2)) {
         const sel = `[id="prog-${x.id}"]`;
         check(
           where,
           `受付が終わった制度（${x.id}）：「受付終了」か「締切を過ぎました」と書き、申請の準備・締切のウォッチを出さない`,
-          /^(受付終了|締切を過ぎました)$/.test((await text(`${sel} .fd-due`)).trim()) && (await count(`${sel} .prog-act button:has-text("申請の準備をする")`)) === 0 && (await count(`${sel} .prog-act button:has-text("締切をウォッチ")`)) === 0 && !(await text(`${sel} .prog-top`)).includes('受付中'),
-          await text(`${sel} .prog-top`)
+          /^(受付終了|締切を過ぎました)$/.test(await rawText(`${sel} .fd-due`)) && (await count(`${sel} .prog-act button:has-text("申請の準備をする")`)) === 0 && (await count(`${sel} .prog-act button:has-text("締切をウォッチ")`)) === 0 && !(await rawText(`${sel} .prog-top`)).includes('受付中'),
+          await rawText(`${sel} .prog-top`)
         );
       }
       const many = (await page.evaluate(() => [...document.querySelectorAll('#v-find .fd-card')].filter(a => a.querySelector('.fd-tmore')).map(a => a.id)))[0];
@@ -1184,8 +1196,12 @@ async function run() {
         await page.click('#v-apply .apply-card button:has-text("次へ：提出")');
         check(where, '申請の準備：4 提出', (await stepNow()) === '提出' && (await text('#v-apply .apply-card h2')) === '提出する', await stepNow());
         check(where, '提出：書き足すところが残っていると伝える', (await text('#v-apply .apply-card .fd-why')).includes(`${holes(v0)}か所あります`) && (await count('#v-apply .apply-card button:has-text("下書きにもどる")')) === 1, await text('#v-apply .apply-card .fd-why'));
-        const href = await page.locator('#v-apply .apply-card a.btn-solid').getAttribute('href');
+        // 窓口を開くボタンは、先に済ませる手順の期限を過ぎていれば、依頼した人のために出すが目立たせない（強さの印ではさがさない）
+        const extLink = page.locator('#v-apply .apply-card a.btn[target="_blank"]');
+        const href = await extLink.getAttribute('href');
         check(where, '提出：公式の窓口へのリンク', href === target.apply.url && href.startsWith('https://'), href);
+        const extCls = (await extLink.getAttribute('class')) || '';
+        check(where, `提出：窓口を開くボタンは、手順の期限を${isCutPastP(target) ? '過ぎたので目立たせない' : '過ぎていなければ目立たせる'}`, extCls.split(/\s+/).includes(isCutPastP(target) ? 'btn-ghost' : 'btn-solid'), extCls);
         await page.click('#v-apply .apply-card button:has-text("下書きをコピー")');
         await page.waitForTimeout(150);
         const copied = await text('#v-apply .apply-card button:has(svg use[href="#i-copy"]) span');
@@ -1754,6 +1770,269 @@ async function run() {
       await noOverflow('updates（ウォッチのボタン）');
       check(where, 'コンソールにエラーや警告がない', errors.length === 0, errors.slice(0, 5));
       await context.close();
+    }
+  }
+
+  /* ---------- ウォッチ：締切より前に済ませる手順の期限（時計を動かして） ---------- */
+  // 期限（cutoffs）のある制度のデータから、日を決める：期限の前日・当日・翌日、締切の当日・翌日（日本時間の正午）。
+  // その制度の締切をウォッチした札・前回からの変化・ホームの行・チャットの答えが、同じ日（動く日）とことばになっているか
+  {
+    const cutProgs = data.programs.filter(p => (p.cutoffs || []).length && p.deadline && p.status !== 'closed');
+    const addDays = (ymd, n) => new Date(Date.parse(ymd + 'T00:00:00Z') + n * 86400000).toISOString().slice(0, 10);
+    const md = ymd => `${Number(ymd.slice(5, 7))}月${Number(ymd.slice(8, 10))}日`;
+    const mdw = ymd => `${md(ymd)}（${'日月火水木金土'[new Date(ymd + 'T00:00:00Z').getUTCDay()]}）`;
+    const flat = t => t.replace(/\s+/g, '');
+    if (cutProgs.length) {
+      const p0 = cutProgs[0];
+      const cut0 = [...p0.cutoffs].sort((a, b) => (a.date < b.date ? -1 : 1))[0];
+      const days = [addDays(cut0.date, -1), cut0.date, addDays(cut0.date, 1), p0.deadline, addDays(p0.deadline, 1)];
+      // 前回見たのは、期限の20日前（期限が14日以内に入ったことも、期限を過ぎたことも、前回のあと）
+      const seenDay = addDays(cut0.date, -20);
+      const seen = `${seenDay}T03:00:00.000Z`;
+      // 並びを見るために、期限と締切の間に締切のある、手順の期限の無い補助金（Jグランツ）を1つ足す（データにあれば）
+      const cutKeys = new Set(cutProgs.flatMap(p => [p.link, ...(p.sources || [])].map(l => (/\/subsidy\/([A-Za-z0-9]+)/.exec((l && l.url) || '') || [])[1]).filter(Boolean)));
+      const mid = data.jgrants.items.find(g => g.end && g.end > cut0.date && g.end < p0.deadline && (!g.start || g.start <= days[0]) && !cutKeys.has(g.id));
+      const keys = [...cutProgs.map(p => 'prog:' + p.id), ...(mid ? ['jg:' + mid.id] : [])];
+      // 待ち受けに合った行：制度の名前のかっこの前（「小規模事業者持続化補助金」）を、ことばの条件にする。
+      // Jグランツの補助金と同じものとしてまとめた制度は、その補助金の題で出る
+      const condWords = [...new Set(cutProgs.map(p => p.name.split(/[（(＜<【\s]/)[0]).filter(w => w.length >= 2))];
+      const jgOf = p =>
+        [p.link, ...(p.sources || [])]
+          .map(l => (/\/subsidy\/([A-Za-z0-9]+)/.exec((l && l.url) || '') || [])[1])
+          .filter(Boolean)
+          .map(id => data.jgrants.items.find(g => g.id === id))
+          .find(Boolean);
+      const hitTitle = p => (jgOf(p) || { title: p.name }).title;
+      const runs = [];
+      for (const size of SIZES) {
+        for (const day of days) runs.push({ size, scheme: 'light', day });
+        for (const day of [days[0], days[2], days[4]]) runs.push({ size, scheme: 'dark', day });
+      }
+      // いちばん狭い幅（320px）でも、期限の前・過ぎたあと・締切の当日に、日付が途中で折れないか
+      for (const day of [days[0], days[2], days[3]]) runs.push({ size: { name: '320', width: 320, height: 700 }, scheme: 'light', day });
+      for (const { size, scheme, day } of runs) {
+        const where = `ウォッチ/時計 ${day}/${size.name}/${scheme}`;
+        console.log(`\n== ${where} ==`);
+        const context = await browser.newContext({ viewport: { width: size.width, height: size.height }, colorScheme: scheme, locale: 'ja-JP' });
+        await context.route('**/*', route => (route.request().url().startsWith(BASE) ? route.continue() : route.abort()));
+        const page = await context.newPage();
+        const errors = [];
+        page.on('console', m => {
+          if ((m.type() === 'error' || m.type() === 'warning') && !(m.location().url || '').startsWith('https://fonts.')) errors.push(m.text());
+        });
+        page.on('pageerror', e => errors.push('pageerror: ' + String(e)));
+        await page.clock.setFixedTime(new Date(`${day}T03:00:00Z`));
+        await page.addInitScript(
+          ([keys, seen]) => {
+            if (sessionStorage.getItem('seeded')) return;
+            sessionStorage.setItem('seeded', '1');
+            localStorage.setItem('yukue.watch', JSON.stringify({ matters: [], conds: [], follow: [], seen, deadlines: keys.map(key => ({ key, title: '', date: '2000-01-01' })) }));
+          },
+          [keys, seen]
+        );
+        const text = sel => page.locator(sel).first().innerText();
+        const count = sel => page.locator(sel).count();
+        const isOverlay = size.width < 1180;
+        await page.goto(BASE + '#watch');
+        await page.waitForSelector('#w-dl .wd');
+        if (isOverlay && (await count('#shell.dock-open'))) {
+          await page.click('.dock .icon-btn');
+          await page.waitForSelector('#shell:not(.dock-open)');
+        }
+        const tiles = await page.$$eval('#w-dl .wd', ts =>
+          ts.map(t => ({
+            id: t.id,
+            cls: t.className,
+            left: [...t.querySelector('.wd-left').childNodes].filter(n => !(n.classList && n.classList.contains('sr'))).map(n => n.textContent).join(''),
+            sr: (t.querySelector('.wd-left .sr') || { textContent: '' }).textContent,
+            title: t.querySelector('.w-row-t').textContent,
+            step: (t.querySelector('.wd-step') || { textContent: '' }).textContent,
+            cutpast: (t.querySelector('.fd-cutpast') || { textContent: '' }).textContent,
+            meta: t.querySelector('.w-row-m').textContent,
+            apply: !!t.querySelector('.w-row-a button')
+          }))
+        );
+        // 変化の文（読み上げだけの「締切：」は見ない）
+        const digest = await page.$$eval('#w-digest .rows .row .row-t', rs => rs.map(r => [...r.childNodes].filter(n => !(n.classList && n.classList.contains('sr'))).map(n => n.textContent).join('').trim()));
+        const wants = [];
+        /** 前回からの変化として出るはずの文（同じ期限の制度がいくつあれば、その数だけ） */
+        const changes = [];
+        for (const p of cutProgs) {
+          const tile = tiles.find(t => t.id === 'wd-prog:' + p.id);
+          const cuts = [...p.cutoffs].sort((a, b) => (a.date < b.date ? -1 : 1));
+          const over = p.deadline < day;
+          const next = over ? null : cuts.find(c => c.date >= day);
+          const passed = over ? null : cuts.filter(c => c.date < day).pop();
+          const left = next ? daysUntil(day, next.date) : daysUntil(day, p.deadline);
+          wants.push({ p, tile, next, passed, over, left });
+          if (!tile) {
+            check(where, `${p.id}：締切の札がある`, false, tiles.map(t => t.id));
+            continue;
+          }
+          check(where, `${p.id}：札の締切は、制度の締切`, flat(tile.meta).startsWith(flat(`締切 ${mdw(p.deadline)}`)), tile.meta);
+          if (over) {
+            check(where, `${p.id}：締切を過ぎたら、手順の期限のことは言わず「締切を過ぎました」`, tile.left === '締切を過ぎました' && tile.cls.includes('past') && !tile.step && !tile.cutpast && !tile.apply, tile);
+            check(where, `${p.id}：締切を過ぎたら、変化として知らせない`, !digest.some(t => cuts.some(c => t.startsWith(c.what))), digest);
+          } else if (next) {
+            const want = left === 0 ? 'きょうまで' : `あと${left}日`;
+            check(
+              where,
+              `${p.id}：期限（${next.date}）の前は、大きな数は期限まで（${want}）。何がいつまでかの札と、締切`,
+              tile.left === want && tile.sr === `（${next.what}の期限）` && flat(tile.step) === flat(`${next.what}${mdw(next.date)}まで`) && !tile.cutpast && tile.cls.includes('near') === left <= 7 && tile.apply === !!p.apply,
+              tile
+            );
+            // 前回見たときは、まだ14日より先で、いま14日以内なら、変化
+            if (daysUntil(seenDay, next.date) > 14 && left <= 14) changes.push(left === 0 ? `${next.what}は、きょうが期限です` : `${next.what}の期限が近づいています（あと${left}日）`);
+            else check(where, `${p.id}：手順の期限が前回から14日以内のままなら、変化として知らせない`, !digest.some(t => t.startsWith(next.what)), digest);
+          } else if (passed) {
+            check(
+              where,
+              `${p.id}：期限（${passed.date}）を過ぎたら「あと何日」ではなく、ひとことと、制度のカードと同じ注意の文`,
+              tile.left === '依頼済みの人だけ' && tile.cls.includes('wd-cutpast') && !tile.cls.includes('near') && !tile.step && flat(tile.cutpast) === flat(`${passed.what}は${md(passed.date)}で締め切られました。すでに依頼した人だけが申請できます。`) && tile.apply === !!p.apply,
+              tile
+            );
+            if (passed.date >= seenDay) changes.push(`${passed.what}は${md(passed.date)}で締め切られました`);
+          }
+        }
+        for (const c of new Set(changes)) {
+          const n = changes.filter(x => x === c).length;
+          check(where, `前回からの変化：「${c}」を、制度ごとに1件（${n}件）`, digest.filter(t => t === c).length === n, digest);
+        }
+        // 並び：受付中（動く日の近い順）→ 手順の期限を過ぎたもの → 締切を過ぎたもの
+        const rank = t => (t.cls.includes('past') && !t.cls.includes('wd-cutpast') ? 2 : t.cls.includes('wd-cutpast') ? 1 : 0);
+        const ranks = tiles.map(rank);
+        check(where, '締切の札の並び：受付中 → 手順の期限を過ぎたもの → 締切を過ぎたもの', ranks.every((r, i) => i === 0 || ranks[i - 1] <= r), tiles.map(t => `${rank(t)}:${t.id}`));
+        if (mid) {
+          const at = tiles.findIndex(t => t.id === 'wd-jg:' + mid.id);
+          const w0 = wants.find(x => x.tile);
+          const j = w0 ? tiles.indexOf(w0.tile) : -1;
+          if (at >= 0 && j >= 0 && mid.end >= day) {
+            const before = w0.next ? true : w0.passed ? false : null;
+            if (before !== null) check(where, `並び：手順の期限の前は期限の日で並べ、過ぎたら受付中の補助金（${mid.end}締切）のあと`, before ? j < at : j > at, tiles.map(t => t.id));
+          }
+        }
+        if (SHOTS) {
+          fs.mkdirSync(SHOTS, { recursive: true });
+          await page.locator('#w-dl').screenshot({ path: path.join(SHOTS, `watch-cutoff-${day}-${size.name}-${scheme}.png`) });
+        }
+        // 横にはみ出さない
+        const m = await page.evaluate(() => ({ doc: document.documentElement.scrollWidth, body: document.body.scrollWidth, win: window.innerWidth }));
+        check(where, '横にはみ出さない：ウォッチ（時計を動かす）', m.doc <= m.win && m.body <= m.win, m);
+
+        if (size.name === '1440' && scheme === 'light') {
+          // チャット：「締切が近いものは？」も、同じ日とことば
+          if (!(await count('#shell.dock-open'))) {
+            await page.click('.hdr .btn-ai');
+            await page.waitForSelector('#shell.dock-open');
+          }
+          const k = await count('.dock .msg.ai');
+          await page.fill('#q', '締切が近いものは？');
+          await page.keyboard.press('Enter');
+          await page.waitForFunction(k => document.querySelectorAll('.dock .msg.ai').length > k && document.querySelectorAll('.dock .msg.ai .act').length > 0, k, { timeout: 15000 });
+          await page.waitForTimeout(200);
+          const ans = await page.locator('.dock .msg.ai .bub').last().innerText();
+          for (const w of wants) {
+            if (!w.tile) continue;
+            const line = (ans.split('\n').find(l => l.startsWith(`・${w.tile.title}：`)) || '').trim();
+            if (w.over) check(where, `チャット：${w.p.id} の締切を過ぎたら「締切を過ぎました」`, line.endsWith('（締切を過ぎました）'), line);
+            else if (w.next)
+              check(
+                where,
+                `チャット：${w.p.id} は、手順の期限を先に言う`,
+                line.includes(w.left === 0 ? `${w.next.what}は、きょう（${md(w.next.date)}）まで。申請の締切は${md(w.p.deadline)}` : `${w.next.what}は${md(w.next.date)}まで（あと${w.left}日）。申請の締切は${md(w.p.deadline)}`),
+                line
+              );
+            else if (w.passed) check(where, `チャット：${w.p.id} は、期限を過ぎたことを言い、「あと何日」と言わない`, line.includes(`${w.passed.what}は${md(w.passed.date)}で締め切られました。すでに依頼した人だけが、${md(w.p.deadline)}`) && !line.includes('あと'), line);
+          }
+          // 「確認しました」のあと、ホームの「これからの節目と締切」も同じ日とことば（ホームに出る3行の中のもの）
+          if (await count('#w-digest button:has-text("確認しました")')) await page.click('#w-digest button:has-text("確認しました")');
+          await page.evaluate(() => {
+            window.location.hash = 'home';
+          });
+          await page.waitForSelector('section.view[data-view="home"]');
+          const rows = await page.$$eval('#homeWatchRows .row', rs => rs.map(r => ({ d: r.querySelector('.row-d').textContent, t: r.querySelector('.row-t').textContent, s: r.querySelector('.row-s').textContent })));
+          for (const w of wants) {
+            if (!w.tile || w.over || tiles.indexOf(w.tile) >= 3) continue;
+            const dot = ymd => `${ymd.slice(5, 7)}.${ymd.slice(8, 10)}`;
+            if (w.next) check(where, `ホーム：${w.p.id} の行は、期限の日と名前`, rows.some(r => r.d === dot(w.next.date) && r.t === `${w.next.what}の期限` && r.s.includes(w.tile.title)), rows);
+            else if (w.passed) check(where, `ホーム：${w.p.id} の行は、締切の日と、期限を過ぎたこと`, rows.some(r => r.d === dot(w.p.deadline) && r.t === `${w.tile.title}の締切` && r.s.includes(`${w.passed.what}は${md(w.passed.date)}で締め切られました`)), rows);
+          }
+          // 札の題から、制度のカード（手順の期限の札と説明がある）を開く
+          await page.evaluate(() => {
+            window.location.hash = 'watch';
+          });
+          await page.waitForSelector('#w-dl .wd');
+          const w0 = wants.find(x => x.tile && !x.over);
+          if (w0) {
+            await page.click(`[id="wd-prog:${w0.p.id}"] .w-row-t button`);
+            await page.waitForSelector(`[id="prog-${w0.p.id}"]`);
+            const hash = await page.evaluate(() => location.hash);
+            const card = `[id="prog-${w0.p.id}"]`;
+            check(where, `札の題から、制度のカード（#find/${w0.p.id}）を開き、同じ期限の札か注意の文がある`, hash === `#find/${w0.p.id}` && (await count(w0.next ? `${card} .fd-cut` : `${card} .fd-cutpast`)) === 1, hash);
+          }
+        }
+
+        // 待ち受けに合った行も、同じ補助金の制度の手順の期限で読む：期限の前は何がいつまでかの札（制度のカードと同じことば）と締切、
+        // 過ぎたら「依頼済みの人だけ」と制度のカードと同じ注意の文（受付中のようには見せない）。締切を過ぎたら、どちらも出さない
+        if (condWords.length) {
+          await page.evaluate(words => {
+            const w = JSON.parse(localStorage.getItem('yukue.watch'));
+            w.conds = words.map((word, i) => ({ id: `bc-cut-${i}`, q: `${word}が出たら`, kind: [], words: [word], aud: [], theme: [], area: [] }));
+            localStorage.setItem('yukue.watch', JSON.stringify(w));
+          }, condWords);
+          await page.goto(BASE + '#watch');
+          await page.reload();
+          await page.waitForSelector('[id="ws-bc-cut-0"]');
+          if (isOverlay && (await count('#shell.dock-open'))) {
+            await page.click('.dock .icon-btn');
+            await page.waitForSelector('#shell:not(.dock-open)');
+          }
+          for (const b of await page.locator('[id^="ws-bc-cut-"] button[aria-controls^="wsl-"][aria-expanded="false"]').all()) await b.click();
+          const hits = await page.$$eval('[id^="ws-bc-cut-"] .whit', rs =>
+            rs.map(r => ({
+              title: r.querySelector('.w-row-t .w-lk').textContent,
+              meta: r.querySelector('.w-row-m').textContent,
+              st: (r.querySelector('.w-row-m .st') || { textContent: '' }).textContent,
+              step: (r.querySelector('.wd-step') || { textContent: '' }).textContent,
+              cutpast: (r.querySelector('.fd-cutpast') || { textContent: '' }).textContent,
+              watchBtn: !!r.querySelector('.w-row-a button')
+            }))
+          );
+          for (const w of wants) {
+            const title = hitTitle(w.p);
+            const h = hits.find(x => x.title === title);
+            if (w.over) {
+              check(where, `待ち受けの行：${w.p.id} は締切を過ぎたら、手順の期限のことも締切も出さない`, !h || (!h.st && !h.step && !h.cutpast && !h.meta.includes('締切') && !h.watchBtn), h || hits.map(x => x.title));
+            } else if (!h) {
+              check(where, `待ち受けの行：${w.p.id}（「${title}」）が条件に合う`, false, hits.map(x => x.title));
+            } else if (w.next) {
+              check(
+                where,
+                `待ち受けの行：${w.p.id} は期限（${w.next.date}）の前、何がいつまでかの札（制度のカードと同じことば）と締切`,
+                flat(h.step) === flat(`${w.next.what}${w.left === 0 ? 'きょうまで' : `あと${w.left}日`}（${md(w.next.date)}まで）`) && !h.st && !h.cutpast && flat(h.meta).includes('締切') && h.watchBtn,
+                h
+              );
+            } else if (w.passed) {
+              check(
+                where,
+                `待ち受けの行：${w.p.id} は期限（${w.passed.date}）を過ぎたら「依頼済みの人だけ」と注意の文。何がいつまでかの札は出さない`,
+                h.st === '依頼済みの人だけ' && !h.step && flat(h.cutpast) === flat(`${w.passed.what}は${md(w.passed.date)}で締め切られました。すでに依頼した人だけが申請できます。`) && flat(h.meta).includes('締切'),
+                h
+              );
+            }
+          }
+          // 日付・時刻・「あと何日」は、途中で折り返さない（「12」と「月4日」、「17」と「時」に分かれない）
+          const torn = await page.$$eval('#w-dl .w-nw, #w-stand .w-nw', es => es.filter(e => e.getClientRects().length > 1).map(e => e.textContent));
+          check(where, '締切の札と待ち受けの行：日付・時刻・「あと何日」は途中で折り返さない', (await count('#w-dl .w-nw')) > 0 && torn.length === 0, torn);
+          if (SHOTS) await page.locator('#w-stand').screenshot({ path: path.join(SHOTS, `watch-cutoff-hits-${day}-${size.name}-${scheme}.png`) });
+          const m2 = await page.evaluate(() => ({ doc: document.documentElement.scrollWidth, body: document.body.scrollWidth, win: window.innerWidth }));
+          check(where, '横にはみ出さない：待ち受けに合った行（時計を動かす）', m2.doc <= m2.win && m2.body <= m2.win, m2);
+        }
+        check(where, 'コンソールにエラーや警告がない', errors.length === 0, errors.slice(0, 5));
+        await context.close();
+      }
+    } else {
+      console.log('\n（先に済ませる手順の期限のある制度がないので、ウォッチの締切で時計を動かす確かめはしない）');
     }
   }
 

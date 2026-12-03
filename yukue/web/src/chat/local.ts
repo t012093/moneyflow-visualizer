@@ -6,7 +6,7 @@
  */
 import { AUD, CHAT_FOOTNOTE, CHAT_MODE_LABEL, LV, typeInfo, type AudId } from '../content.ts';
 import { slashDate } from '../lib/dates.ts';
-import { statusLine, statusWord } from '../lib/find.ts';
+import { cutNextText, cutoffOf, namesDate, statusLine, statusWord } from '../lib/find.ts';
 import { changeOf, changeSentence, type Change } from '../lib/flowDetail.ts';
 import { sharePct } from '../lib/flowLayout.ts';
 import { fmtCho } from '../lib/format.ts';
@@ -341,7 +341,11 @@ function ansPrograms(aud: AudId, ctx: ChatContext): ChatReply {
   return {
     text: `${aud === 'all' ? '一覧にある' : AUD[aud] + 'が使える'}制度は${list.length}件あります。\n${list
       .slice(0, 5)
-      .map(p => `・${p.name}：${p.amt}（${programStateShort(p, ctx.today)}）`)
+      .map(p => {
+        const state = programStateShort(p, ctx.today);
+        const cut = cutAhead(p, ctx.today, state);
+        return `・${p.name}：${p.amt}（${state}）${cut ? `。${cut}` : ''}`;
+      })
       .join('\n')}\n金額と条件は、公式ページで確かめた日の内容です。申請の前に、担当省庁のページで最新の条件を確認してください。`,
     action: { label: '制度をさがす を表示', run: { kind: 'programs', aud } }
   };
@@ -357,7 +361,17 @@ function programStateShort(p: Program, today: string): string {
 
 function programStateSentence(p: Program, today: string): string {
   const line = statusLine(p, today);
-  return line === p.statusText ? `担当は${p.by}、いまの状態は「${p.statusText}」です。` : `担当は${p.by}です。${line}`;
+  const cut = cutAhead(p, today, line);
+  return (line === p.statusText ? `担当は${p.by}、いまの状態は「${p.statusText}」です。` : `担当は${p.by}です。${line}`) + (cut ? `${cut}です。` : '');
+}
+
+/**
+ * まだ来ていない、締切より前に済ませる手順の期限（「書類の発行依頼は12月4日まで（あと1日）」。カードの札と同じことば）。
+ * 答えに出す受付の文（shown）がその日をすでに言っていれば（持続化補助金の「書類の依頼は2026年12月4日まで」）、くり返さないので ''
+ */
+function cutAhead(p: Program, today: string, shown: string): string {
+  const next = cutoffOf(p, today).next;
+  return next && !namesDate(shown, next.date) ? cutNextText(next) : '';
 }
 
 function ansProgram(p: Program, today: string): ChatReply {
@@ -397,9 +411,11 @@ function ansApply(p: Program, today: string): ChatReply {
   const ap = p.apply;
   if (!ap) return ansProgram(p, today);
   // 受付が終わった制度や、締切・先に済ませる手順の期限を過ぎた制度は、まずそのことを言う
-  // （そろえるものだけを答えて、いまも出せるように読ませない）
+  // （そろえるものだけを答えて、いまも出せるように読ませない）。先に済ませる手順の期限がまだなら、その期限を先に言う。
+  // ただし、この答えに出す提出先の案内がその日をすでに言っていれば（持続化補助金の「…2026年12月4日までに依頼してください」）、くり返さない
   const line = statusLine(p, today);
-  const first = p.status === 'closed' || line !== p.statusText ? `${line.replace(/。?$/, '。')}\n` : '';
+  const cut = cutAhead(p, today, `${ap.where}${ap.whereNote}`);
+  const first = p.status === 'closed' || line !== p.statusText ? `${line.replace(/。?$/, '。')}\n` : cut ? `${cut}です。\n` : '';
   return {
     text: `${first}${p.name}の提出先は、${ap.where}です。${ap.whereNote}\nそろえるものは次のとおりです。\n${ap.needs
       .map(n => `・${n.name}`)

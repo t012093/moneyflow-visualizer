@@ -109,6 +109,26 @@ export const cutPastText = (c: { what: string; date: string }): string => `${c.w
 export const CUT_PAST_NOTE = 'すでに依頼した人だけが申請できます。';
 
 /**
+ * まだの期限を、文の中で言うとき（「事業支援計画書（様式4）の発行依頼は12月4日まで（あと1日）」、当日は「…は、きょう（12月4日）まで」）。
+ * チャットの答え、さがすの行、ウォッチの締切で同じことばを使う
+ */
+export const cutNextText = (c: { what: string; date: string; left: number }): string =>
+  c.left === 0 ? `${c.what}は、きょう（${shortDate(c.date)}）まで` : `${c.what}は${shortDate(c.date)}まで（あと${c.left}日）`;
+
+/**
+ * 文が、その日（YYYY-MM-DD）を「12月4日」「2026年12月4日」の形で言っているか。
+ * 「12月14日」「2月4日」（「12月4日」の一部）や、年のちがう日とは取りちがえない。読めない日付は false
+ */
+export function namesDate(text: string, ymd: string): boolean {
+  const d = /^(\d{4})-(\d{2})-(\d{2})$/.exec(ymd);
+  if (!d) return false;
+  for (const m of text.normalize('NFKC').matchAll(/(?:(\d{4})年)?(?<!\d)(\d{1,2})月(\d{1,2})日/g)) {
+    if (Number(m[2]) === Number(d[2]) && Number(m[3]) === Number(d[3]) && (!m[1] || m[1] === d[1])) return true;
+  }
+  return false;
+}
+
+/**
  * 受付の文。データの文（「受付中 ・ 2026年12月15日 17時まで…」）は、締切や先の手順の期限を過ぎたら使わない。
  * 受付が終わった制度（closed）は、データの文のまま（「2026年度の受付は終わりました…」）
  */

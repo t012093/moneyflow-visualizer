@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { program, programs } from '../test/fixtures.ts';
 import type { Program } from '../types.ts';
-import { askFields, cardChecks, CARD_TICKS, cutoffOf, deadlineTime, dueOf, fieldLabel, fullDate, isCutPast, isOpenNow, isOver, LEVELS, levelCounts, orderMatches, shortDate, statusLine, statusWord } from './find.ts';
+import { askFields, cardChecks, CARD_TICKS, cutNextText, cutoffOf, deadlineTime, dueOf, fieldLabel, fullDate, isCutPast, isOpenNow, isOver, LEVELS, levelCounts, namesDate, orderMatches, shortDate, statusLine, statusWord } from './find.ts';
 import { matchPrograms, type Match, type ProgramMatch } from './match.ts';
 import { PF0, type Profile } from './profile.ts';
 
@@ -230,5 +230,26 @@ describe('締切より前の手順の期限（cutoffs）と、受付の文', () 
     expect(ids(orderMatches([always, gx, closed, jz], '2026-12-05'))).toEqual(['gx', 'always', 'jz', 'closed']);
     // 締切を過ぎたら、受付が終わったものと同じ組（その中はデータの順）
     expect(ids(orderMatches([always, gx, closed, jz], '2026-12-16'))).toEqual(['always', 'gx', 'closed', 'jz']);
+  });
+});
+
+describe('まだの手順の期限を、文の中で言う', () => {
+  it('期限の前は「…は12月4日まで（あと1日）」、当日は「…は、きょう（12月4日）まで」', () => {
+    const at = (today: string) => cutoffOf(JIZOKU, today).next;
+    expect(cutNextText(at('2026-12-03')!)).toBe('事業支援計画書（様式4）の発行依頼は12月4日まで（あと1日）');
+    expect(cutNextText(at('2026-11-20')!)).toBe('事業支援計画書（様式4）の発行依頼は12月4日まで（あと14日）');
+    expect(cutNextText(at('2026-12-04')!)).toBe('事業支援計画書（様式4）の発行依頼は、きょう（12月4日）まで');
+    expect(at('2026-12-05')).toBeNull();
+  });
+
+  it('受付の文が、その日をすでに言っているか（「12月14日」「2月4日」や、年のちがう日とは取りちがえない）', () => {
+    expect(namesDate(JIZOKU.statusText, '2026-12-04')).toBe(true);
+    expect(namesDate('受付中 ・ 12月4日まで', '2026-12-04')).toBe(true);
+    expect(namesDate('受付中 ・ １２月４日まで', '2026-12-04')).toBe(true);
+    expect(namesDate('受付中 ・ 2026年12月15日 17時まで', '2026-12-04')).toBe(false);
+    expect(namesDate('受付中 ・ 12月14日まで', '2026-12-04')).toBe(false);
+    expect(namesDate('受付中 ・ 12月4日まで', '2027-02-04')).toBe(false);
+    expect(namesDate('受付中 ・ 2025年12月4日まで', '2026-12-04')).toBe(false);
+    expect(namesDate('受付中', 'あした')).toBe(false);
   });
 });

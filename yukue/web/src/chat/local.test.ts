@@ -169,10 +169,12 @@ describe('かんたん応答（手元の規則で答える）', () => {
     const env: Env = { readHash: () => 'home', writeHash: () => {}, isOverlay: () => false, now: () => new Date('2026-12-03T03:00:00Z') };
     const store = new AppStore(model, env);
     const ask = (q: string, today: string) => localAnswer(q, { model, state: store.getState(), screen: '', today });
-    // 期限の前：データの文のまま
-    expect(ask('中小企業が申請できる補助金は？', '2026-12-04').text).toContain('・見本の補助金：上限50万円（受付中 ・ 2026年12月15日 17時まで）');
-    expect(ask('「見本の補助金」について教えて', '2026-12-04').text).toContain('担当は中小企業庁、いまの状態は「受付中 ・ 2026年12月15日 17時まで」です。');
-    expect(ask('「見本の補助金」の申請で気をつけることは？', '2026-12-04').text).toMatch(/^見本の補助金の提出先は、電子申請です。/);
+    // 期限の前：データの文のまま。データの文が手順の期限を言っていないので、何がいつまでかを足す（カードの札と同じことば）
+    expect(ask('中小企業が申請できる補助金は？', '2026-12-03').text).toContain('・見本の補助金：上限50万円（受付中 ・ 2026年12月15日 17時まで）。書類の発行依頼は12月4日まで（あと1日）\n');
+    expect(ask('中小企業が申請できる補助金は？', '2026-12-04').text).toContain('・見本の補助金：上限50万円（受付中 ・ 2026年12月15日 17時まで）。書類の発行依頼は、きょう（12月4日）まで\n');
+    expect(ask('「見本の補助金」について教えて', '2026-12-03').text).toContain('担当は中小企業庁、いまの状態は「受付中 ・ 2026年12月15日 17時まで」です。書類の発行依頼は12月4日まで（あと1日）です。\n');
+    expect(ask('「見本の補助金」について教えて', '2026-12-04').text).toContain('担当は中小企業庁、いまの状態は「受付中 ・ 2026年12月15日 17時まで」です。書類の発行依頼は、きょう（12月4日）までです。\n');
+    expect(ask('「見本の補助金」の申請で気をつけることは？', '2026-12-04').text).toMatch(/^書類の発行依頼は、きょう（12月4日）までです。\n見本の補助金の提出先は、電子申請です。/);
     // 手順の期限を過ぎた：済ませた人だけ
     const cut = ask('中小企業が申請できる補助金は？', '2026-12-05').text;
     expect(cut).toContain('・見本の補助金：上限50万円（依頼済みの人だけ）');
@@ -187,6 +189,80 @@ describe('かんたん応答（手元の規則で答える）', () => {
     expect(past).not.toContain('受付中');
     expect(ask('「見本の補助金」について教えて', '2026-12-16').text).toContain('担当は中小企業庁です。締切（2026年12月15日 17時）を過ぎました。次の受付は、公式ページで確かめてください。');
     expect(ask('「見本の補助金」の申請で気をつけることは？', '2026-12-16').text).toMatch(/^締切（2026年12月15日 17時）を過ぎました。次の受付は、公式ページで確かめてください。\n見本の補助金の提出先/);
+  });
+
+  it('制度の答え：受付の文が手順の期限の日をすでに言っていれば（持続化補助金）、日付をくり返さない。期限を過ぎたら、ほかの制度と同じ', () => {
+    // 持続化補助金（一般型 通常枠）と同じ受付の文と期限
+    const jizoku = program({
+      id: 'jizoku-tsujo',
+      name: '小規模事業者持続化補助金（一般型 通常枠）第20回',
+      kind: '補助金',
+      aud: ['biz'],
+      amt: '上限 50万円',
+      by: '中小企業庁',
+      status: 'open',
+      statusText: '受付中 ・ 2026年12月15日 17時まで（商工会・商工会議所の書類の依頼は2026年12月4日まで）',
+      deadline: '2026-12-15',
+      cutoffs: [{ date: '2026-12-04', what: '事業支援計画書（様式4）の発行依頼' }],
+      apply: { where: '電子申請（Jグランツ）', whereNote: '', url: 'https://www.jgrants-portal.go.jp/', needs: [{ id: 'f4', name: '事業支援計画書（様式4）', note: '' }], draft: null }
+    });
+    const model = makeModel({ programs: [jizoku] });
+    const env: Env = { readHash: () => 'home', writeHash: () => {}, isOverlay: () => false, now: () => new Date('2026-12-03T03:00:00Z') };
+    const store = new AppStore(model, env);
+    const ask = (q: string, today: string) => localAnswer(q, { model, state: store.getState(), screen: '', today }).text;
+    const days = (t: string) => t.match(/12月4日/g)?.length ?? 0;
+    for (const today of ['2026-12-03', '2026-12-04']) {
+      const list = ask('中小企業が申請できる補助金は？', today);
+      expect(list).toContain(`・小規模事業者持続化補助金（一般型 通常枠）第20回：上限 50万円（${jizoku.statusText}）\n`);
+      expect(days(list)).toBe(1);
+      const one = ask('「小規模事業者持続化補助金（一般型 通常枠）第20回」について教えて', today);
+      expect(one).toContain(`いまの状態は「${jizoku.statusText}」です。\n`);
+      expect(days(one)).toBe(1);
+    }
+    // 申請の答えは受付の文を出さないので、手順の期限を先に言う
+    expect(ask('「小規模事業者持続化補助金（一般型 通常枠）第20回」の申請で気をつけることは？', '2026-12-03')).toMatch(
+      /^事業支援計画書（様式4）の発行依頼は12月4日まで（あと1日）です。\n小規模事業者持続化補助金（一般型 通常枠）第20回の提出先は、/
+    );
+    // 期限を過ぎたら、カードと同じことば（あと何日、は言わない）
+    const cut = ask('中小企業が申請できる補助金は？', '2026-12-05');
+    expect(cut).toContain('・小規模事業者持続化補助金（一般型 通常枠）第20回：上限 50万円（依頼済みの人だけ）\n');
+    expect(cut).not.toContain('あと');
+  });
+
+  it('申請の答え：提出先の案内が手順の期限の日をすでに言っていれば（持続化補助金のいまのデータ）、日付を先にくり返さない', () => {
+    // yukue/data/programs/curated.json の jizoku-tsujo と同じ受付の文・期限・提出先の案内
+    const jizoku = program({
+      id: 'jizoku-tsujo',
+      name: '小規模事業者持続化補助金（一般型 通常枠）第20回',
+      kind: '補助金',
+      aud: ['biz'],
+      amt: '上限 50万円',
+      by: '中小企業庁（小規模事業者持続化補助金事務局）',
+      status: 'open',
+      statusText: '受付中 ・ 2026年12月15日 17時まで（商工会・商工会議所の書類の依頼は2026年12月4日まで）',
+      deadline: '2026-12-15',
+      cutoffs: [{ date: '2026-12-04', what: '事業支援計画書（様式4）の発行依頼' }],
+      apply: {
+        where: '持続化補助金の電子申請システム',
+        whereNote:
+          'オンラインだけで申請できます。GビズIDプライム（またはメンバー）のアカウントが必要で、取得には数週間かかります。地域の商工会・商工会議所に「事業支援計画書」の発行を2026年12月4日までに依頼してください。商工会地区と商工会議所地区で問い合わせ先が違います。',
+        url: 'https://www.jizokuka-portal.info/',
+        needs: [{ id: 'f4', name: '事業支援計画書（様式4）', note: '' }],
+        draft: null
+      }
+    });
+    const model = makeModel({ programs: [jizoku] });
+    const env: Env = { readHash: () => 'home', writeHash: () => {}, isOverlay: () => false, now: () => new Date('2026-12-03T03:00:00Z') };
+    const store = new AppStore(model, env);
+    const ask = (today: string) => localAnswer('「小規模事業者持続化補助金（一般型 通常枠）第20回」の申請で気をつけることは？', { model, state: store.getState(), screen: '', today }).text;
+    for (const today of ['2026-12-03', '2026-12-04']) {
+      const a = ask(today);
+      expect(a, today).toMatch(/^小規模事業者持続化補助金（一般型 通常枠）第20回の提出先は、持続化補助金の電子申請システムです。/);
+      expect(a.match(/12月4日/g)?.length, today).toBe(1);
+      expect(a).toContain('「事業支援計画書」の発行を2026年12月4日までに依頼してください。');
+    }
+    // 期限を過ぎたら、まずそのことを言う（案内の文の日付は、データの文のまま残る）
+    expect(ask('2026-12-05')).toMatch(/^事業支援計画書（様式4）の発行依頼は12月4日で締め切られました。すでに依頼した人だけが、2026年12月15日 17時まで申請できます。\n/);
   });
 
   it('「申請の準備」の画面で制度をえらんでいないときは、ほかの制度の申請のしかたを答えない', () => {

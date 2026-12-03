@@ -6,7 +6,8 @@
  */
 import { AUD, KIND, PREFS, isThemeId } from '../content.ts';
 import type { Audience, JGrant, Matter, Program, ThemeId, UpdateItem } from '../types.ts';
-import { daysBetween, jstDayOf, parseYmd } from './dates.ts';
+import { dayLabel, daysBetween, jstDayOf, leftText, parseYmd } from './dates.ts';
+import { cutNextText, cutoffOf, cutPastText, deadlineTime } from './find.ts';
 import { fmtYen } from './format.ts';
 import { areaParts } from './jgrants.ts';
 import { isMoving, nextStepName, stoppedWord } from './matters.ts';
@@ -303,6 +304,11 @@ export interface Candidate {
    * Jグランツの補助金と同じものとして1件に数えたうえで、その動きが新しく出たことも知らせるために持つ
    */
   news: { title: string; firstSeen: string } | null;
+  /**
+   * 人が整えた制度（制度そのものと、制度と同じものとしてまとめたJグランツの補助金・動き）。
+   * 受付の状態と、締切より前に済ませる手順の期限（cutoffs）を、締切の札で読むために持つ
+   */
+  prog: Program | null;
 }
 
 export interface WatchIndex {
@@ -360,6 +366,8 @@ function fillGaps(into: Candidate, from: Candidate): void {
   }
   into.amount ??= from.amount;
   into.end ??= from.end;
+  // 締切より前に済ませる手順の期限は、人が整えた制度にしかない（持続化補助金の様式4の発行依頼など）
+  into.prog ??= from.prog;
 }
 
 /** 同じものを1つに数えるためのキー（索引に無いキーは、そのまま） */
@@ -398,7 +406,8 @@ export function buildWatchIndex(src: {
       url: isHttps(g.url) ? g.url : null,
       urlName: 'Jグランツ',
       amount: amount ? `上限 ${amount}` : null,
-      news: null
+      news: null,
+      prog: null
     };
     candidates.push(c);
     byKey.set(c.key, c);
@@ -424,7 +433,8 @@ export function buildWatchIndex(src: {
       url: isHttps(p.link.url) ? p.link.url : null,
       urlName: p.link.name || '公式のページ',
       amount: p.amt || null,
-      news: null
+      news: null,
+      prog: p
     };
     const same = byKey.get(key);
     if (same) {
@@ -462,7 +472,8 @@ export function buildWatchIndex(src: {
       url: first?.url ?? null,
       urlName: first?.name ?? '',
       amount: u.amount ?? null,
-      news: null
+      news: null,
+      prog: null
     };
     // Jグランツの補助金（や、同じ補助金の制度）と同じものは、そちらを使う。
     // 人が書いた動きは、新しく出たことを知らせるために、その補助金の側に控える
@@ -618,10 +629,25 @@ export function exampleConditions(
 export interface DeadlineTile {
   key: string;
   title: string;
-  /** YYYY-MM-DD */
+  /**
+   * 動く日（YYYY-MM-DD）。締切より前に済ませる手順の期限がまだ来ていなければ、その期限（step.date）、ほかは締切。
+   * 並べる順、あと何日か、締切が近づいたことの知らせは、この日で決める
+   */
   date: string;
-  /** 締切まであと何日か（きょうなら0、過ぎていれば負） */
+  /** date まであと何日か（きょうなら0、過ぎていれば負） */
   left: number;
+  /** 締切（YYYY-MM-DD）。手順の期限が無ければ date と同じ */
+  end: string;
+  /** 締切の時刻（制度の受付の文に書かれていれば「17時」、無ければ ''） */
+  time: string;
+  /** まだ来ていない、締切より前に済ませる手順の期限（lib/find.ts の cutoffOf の next）。あれば date と left は、この期限のもの */
+  step: { what: string; date: string; left: number } | null;
+  /**
+   * 締切はまだだが、過ぎてしまった手順の期限（cutoffOf の passed）。その手順を済ませた人だけが申請できるので、
+   * 受付中としては数えず、受付中のものと締切を過ぎたものの間に並べる。
+   * 言うときは、まだの手順の期限（step）があっても、こちらを先に言う（date と left は、step があればそのもの、無ければ締切のもの）
+   */
+  stepPast: { what: string; date: string } | null;
   /** 画面の中で開く先（データに無いときは null） */
   c: Candidate | null;
 }
@@ -632,7 +658,44 @@ export function deadlineInfo(index: WatchIndex, key: string): { title: string; d
   return c && c.end && parseYmd(c.end) ? { title: c.title, date: c.end } : null;
 }
 
-/** 締切の一覧。近い順に並べ、過ぎたものは最後に */
+/** 締切の札の組：0 受付中（動く日の近い順）／1 先に済ませる手順の期限を過ぎたもの（動く日の近い順）／2 締切を過ぎたもの（新しく過ぎた順） */
+export const deadlineRank = (d: Pick<DeadlineTile, 'left' | 'stepPast'>): 0 | 1 | 2 => (d.left < 0 ? 2 : d.stepPast ? 1 : 0);
+
+/**
+ * 締切の札を1枚つくる（d はウォッチの控え。データにあれば、データの名前と締切を使う）。
+ * ウォッチしていない補助金を、チャットで札と同じ順とことばで言うときにも使う
+ */
+export function deadlineTile(index: WatchIndex, d: { key: string; title: string; date: string }, today: string): DeadlineTile {
+  const live = deadlineInfo(index, d.key);
+  const end = live?.date ?? d.date;
+  const c = index.byKey.get(d.key) ?? null;
+  const p = c?.prog ?? null;
+  // 手順の期限は、制度の締切と同じ締切の札でだけ読む（制度が無い・受付が終わった・締切を過ぎたものには無い）
+  const cut = p ? cutoffOf({ status: p.status, deadline: end, cutoffs: p.cutoffs }, today) : null;
+  const step = cut?.next ?? null;
+  const endLeft = daysBetween(today, end) ?? 0;
+  return {
+    key: d.key,
+    title: live?.title ?? (d.title || d.key),
+    date: step?.date ?? end,
+    left: step ? step.left : endLeft,
+    end,
+    time: p && p.deadline === end ? deadlineTime(p) : '',
+    step,
+    stepPast: cut?.passed ?? null,
+    c
+  };
+}
+
+/** 締切の札の並べ方：組（deadlineRank）の順。受付中と手順の期限を過ぎたものは動く日の近い順、締切を過ぎたものは新しく過ぎた順 */
+export function byDeadline(a: DeadlineTile, b: DeadlineTile): number {
+  const ra = deadlineRank(a);
+  const rb = deadlineRank(b);
+  if (ra !== rb) return ra - rb;
+  return ra === 2 ? b.left - a.left : a.left - b.left;
+}
+
+/** 締切の一覧。動く日の近い順に並べ、先に済ませる手順の期限を過ぎたものはそのあと、締切を過ぎたものは最後に */
 export function deadlineTiles(w: WatchState, index: WatchIndex, today: string): DeadlineTile[] {
   // 同じ補助金を、ちがう入口（Jグランツ・制度・動き）からウォッチしていても、1枚にする
   const seenKeys = new Set<string>();
@@ -643,17 +706,23 @@ export function deadlineTiles(w: WatchState, index: WatchIndex, today: string): 
       seenKeys.add(k);
       return true;
     })
-    .map(d => {
-      const live = deadlineInfo(index, d.key);
-      const date = live?.date ?? d.date;
-      return { key: d.key, title: live?.title ?? (d.title || d.key), date, left: daysBetween(today, date) ?? 0, c: index.byKey.get(d.key) ?? null };
-    })
-    .sort((a, b) => {
-      const pa = a.left < 0;
-      const pb = b.left < 0;
-      if (pa !== pb) return pa ? 1 : -1;
-      return pa ? b.left - a.left : a.left - b.left;
-    });
+    .map(d => deadlineTile(index, d, today))
+    .sort(byDeadline);
+}
+
+/** 締切の日（「12月15日 17時」）。時刻が分からなければ日だけ */
+export const endLabel = (d: Pick<DeadlineTile, 'end' | 'time'>, today: string): string => `${dayLabel(d.end, today)}${d.time ? ` ${d.time}` : ''}`;
+
+/**
+ * 締切の札を、文の中で言うとき（チャットの答え）。札の組（deadlineRank）、制度の受付の文（statusLine）、変化の一覧と同じ順に読む：
+ * 手順の期限を過ぎて締切の前は、まずそのこと（制度の受付の文と同じことば）、次の手順の期限がまだあれば、そのあとに。
+ * 手順の期限の前は、その期限を先に（「…は12月4日まで（あと1日）」）。ほかは「12月15日まで（あと12日）」
+ */
+export function deadlinePhrase(d: DeadlineTile, today: string): string {
+  if (d.left >= 0 && d.stepPast)
+    return `${cutPastText(d.stepPast)}。すでに依頼した人だけが、${endLabel(d, today)}まで申請できます${d.step ? `。${cutNextText(d.step)}です` : ''}`;
+  if (d.left >= 0 && d.step) return `${cutNextText(d.step)}。申請の締切は${endLabel(d, today)}です`;
+  return `${endLabel(d, today)}まで（${leftText(d.left)}）`;
 }
 
 /* ---------- 変化 ---------- */
@@ -726,7 +795,8 @@ export interface WatchDeps {
 /**
  * いまのウォッチの中身と、前回見たときからの変化をまとめる。
  * 変化として数えるのは：追っている案件の、前回見た日より後の日付の出来事／待ち受けに新しく合ったもの／
- * 前回から締切まで14日以内に入ったもの／段階が進んだ案件（その案件の新しい出来事を数えていないとき）。
+ * 前回から締切（締切より前に済ませる手順の期限があれば、その期限）まで14日以内に入ったもの、または前回のあとで手順の期限を過ぎたもの／
+ * 段階が進んだ案件（その案件の新しい出来事を数えていないとき）。
  * 現実の1つの出来事は、1回だけ数える（同じ補助金が2つの待ち受けに合っても、案件の出来事でもあっても1件）。
  */
 export function summarizeWatch(w: WatchState, index: WatchIndex, deps: WatchDeps, today: string): WatchSummary {
@@ -789,35 +859,48 @@ export function summarizeWatch(w: WatchState, index: WatchIndex, deps: WatchDeps
       });
     }
   }
-  // 4. 前回から、締切まで14日以内に入ったもの。日付は締切の日（「12.03 きょうが締切です」と読めるように）。
-  //    新しい順に並べると、これからの締切は、ほかの変化より上に来る
+  // 4. 前回から、動く日（締切か、締切より前に済ませる手順の期限）まで14日以内に入ったもの。
+  //    日付は動く日（「12.03 きょうが締切です」と読めるように）。新しい順に並べると、これからの締切は、ほかの変化より上に来る。
+  //    前回見たときにはまだだった手順の期限を過ぎたものは、そのこと（「…は12月4日で締め切られました」）を1件にする
   for (const d of deadlines) {
+    if (d.left < 0) continue;
+    const key = canonicalKey(index, d.key);
+    const target = 'wd-' + d.key;
+    if (d.stepPast) {
+      const was = daysBetween(seenDay, d.stepPast.date);
+      if (was != null && was >= 0) push({ key, kind: 'deadline', date: d.stepPast.date, text: cutPastText(d.stepPast), of: d.title, target });
+      continue;
+    }
     const before = daysBetween(seenDay, d.date);
-    if (before == null || before <= NEAR_DAYS || d.left < 0 || d.left > NEAR_DAYS) continue;
-    push({
-      key: canonicalKey(index, d.key),
-      kind: 'deadline',
-      date: d.date,
-      text: d.left === 0 ? 'きょうが締切です' : `締切が近づいています（あと${d.left}日）`,
-      of: d.title,
-      target: 'wd-' + d.key
-    });
+    if (before == null || before <= NEAR_DAYS || d.left > NEAR_DAYS) continue;
+    const text = d.step
+      ? d.left === 0
+        ? `${d.step.what}は、きょうが期限です`
+        : `${d.step.what}の期限が近づいています（あと${d.left}日）`
+      : d.left === 0
+        ? 'きょうが締切です'
+        : `締切が近づいています（あと${d.left}日）`;
+    push({ key, kind: 'deadline', date: d.date, text, of: d.title, target });
   }
   const ordered = changes
     .map((c, i) => ({ c, i }))
     .sort((a, b) => (a.c.date < b.c.date ? 1 : a.c.date > b.c.date ? -1 : a.i - b.i))
     .map(x => x.c);
 
+  // これからの締切（締切の札と同じ順）。手順の期限を過ぎて締切の前は、締切の日とそのこと（次の手順の期限がまだあれば、そのあとに）。
+  // 手順の期限の前は、その期限の日と名前
   const upcoming: UpcomingRow[] = [
     ...deadlines
       .filter(d => d.left >= 0)
-      .map(d => ({
-        date: d.date,
-        text: `${d.title}の締切`,
-        of: d.left === 0 ? 'きょうまで' : `あと${d.left}日`,
-        kind: 'deadline' as const,
-        target: 'wd-' + d.key
-      })),
+      .map((d): UpcomingRow => {
+        const target = 'wd-' + d.key;
+        if (d.stepPast) {
+          const of = d.step ? `${cutPastText(d.stepPast)} ・ ${cutNextText(d.step)}` : cutPastText(d.stepPast);
+          return { date: d.end, text: `${d.title}の締切`, of, kind: 'deadline', target };
+        }
+        if (d.step) return { date: d.date, text: `${d.step.what}の期限`, of: `${d.title} ・ ${leftText(d.left)}`, kind: 'deadline', target };
+        return { date: d.date, text: `${d.title}の締切`, of: leftText(d.left), kind: 'deadline', target };
+      }),
     ...matters.flatMap(({ m }): UpcomingRow[] => {
       if (!m) return [];
       if (m.next) return [{ date: null, text: m.next.what, of: `${m.title} ・ ${m.next.when}`, kind: 'matter', target: 'wm-' + m.id }];

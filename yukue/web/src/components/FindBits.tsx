@@ -236,7 +236,8 @@ export function CutChip({ p, today }: { p: Program; today: string }) {
   );
 }
 
-export function CutPast({ p, today }: { p: Program; today: string }) {
+/** ウォッチの締切の札でも使う（その札の締切で読むので、受付の事実だけを受け取る） */
+export function CutPast({ p, today }: { p: Pick<Program, 'status' | 'deadline' | 'cutoffs'>; today: string }) {
   const { passed } = cutoffOf(p, today);
   if (!passed) return null;
   return (

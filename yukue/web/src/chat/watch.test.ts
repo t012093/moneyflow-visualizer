@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { AppStore, type Env } from '../state/store.ts';
-import { jgrant, makeModel, matter, update } from '../test/fixtures.ts';
+import { jgrant, makeModel, matter, program, update } from '../test/fixtures.ts';
 import { applyChatEffects, runViewAction } from './actions.ts';
 import { ChatController } from './controller.ts';
 import { createLocalProvider, localAnswer } from './local.ts';
@@ -253,6 +253,87 @@ describe('AIに聞く：ウォッチの聞き方', () => {
     expect(a.text).toContain('ウォッチしている締切は2件です。');
     expect(a.text.indexOf('受付が近く終わる補助金：12月5日まで（あと3日）')).toBeLessThan(a.text.indexOf('（あと8日）'));
     expect(a.action?.run).toEqual({ kind: 'watch', target: 'w-dl' });
+  });
+
+  it('「締切が近いものは？」：締切より前に済ませる手順の期限があれば、その期限で並べ、その期限を先に言う。過ぎたら、そのこと', () => {
+    // 持続化補助金（一般型 通常枠）と同じ形：申請の締切は12月15日 17時、事業支援計画書（様式4）の発行依頼は12月4日まで
+    const tsujo = program({
+      id: 'jizoku-tsujo',
+      name: '小規模事業者持続化補助金（一般型 通常枠）第20回',
+      kind: '補助金',
+      aud: ['biz'],
+      theme: 'industry',
+      status: 'open',
+      statusText: '受付中 ・ 2026年12月15日 17時まで（商工会・商工会議所の書類の依頼は2026年12月4日まで）',
+      deadline: '2026-12-15',
+      cutoffs: [{ date: '2026-12-04', what: '事業支援計画書（様式4）の発行依頼' }]
+    });
+    const model = makeModel({ jgrants: { generatedAt: '2026-12-01T22:00:00.000Z', items: grants }, programs: [tsujo] });
+    const env: Env = { readHash: () => 'home', writeHash: () => {}, isOverlay: () => false, now: () => new Date('2026-12-03T03:00:00Z') };
+    const store = new AppStore(model, env);
+    store.toggleDeadline('jg:j1');
+    store.toggleDeadline('prog:jizoku-tsujo');
+    const ask = (q: string, today: string) => watchAnswer(q, { model, state: store.getState(), screen: '', today })!;
+    const NAME = '小規模事業者持続化補助金（一般型 通常枠）第20回';
+    const before = ask('締切が近いものは？', '2026-12-03').text;
+    expect(before).toContain(`・${NAME}：事業支援計画書（様式4）の発行依頼は12月4日まで（あと1日）。申請の締切は12月15日 17時です`);
+    // 締切（12月15日）ではなく、手順の期限（12月4日）で並べる
+    expect(before.indexOf(NAME)).toBeLessThan(before.indexOf('中小企業の省エネルギー設備導入支援'));
+    expect(before).toContain('・中小企業の省エネルギー設備導入支援（省エネ補助金）：12月10日まで（あと7日）');
+    expect(ask('締切が近いものは？', '2026-12-04').text).toContain(`・${NAME}：事業支援計画書（様式4）の発行依頼は、きょう（12月4日）まで。申請の締切は12月15日 17時です`);
+    const after = ask('締切が近いものは？', '2026-12-05').text;
+    expect(after).toContain(`・${NAME}：事業支援計画書（様式4）の発行依頼は12月4日で締め切られました。すでに依頼した人だけが、12月15日 17時まで申請できます`);
+    expect(after).not.toContain('あと10日');
+    // 受付中のもののあとに並べる
+    expect(after.indexOf(NAME)).toBeGreaterThan(after.indexOf('中小企業の省エネルギー設備導入支援'));
+    expect(ask('締切が近いものは？', '2026-12-16').text).toContain(`・${NAME}：12月15日 17時まで（締切を過ぎました）`);
+    // 「いま何をウォッチしている？」も、同じことばで
+    expect(ask('いま何をウォッチしている？', '2026-12-03').text).toContain(`・${NAME}：事業支援計画書（様式4）の発行依頼は12月4日まで（あと1日）。申請の締切は12月15日 17時です`);
+    expect(ask('いま何をウォッチしている？', '2026-12-05').text).toContain(`・${NAME}：事業支援計画書（様式4）の発行依頼は12月4日で締め切られました。`);
+  });
+
+  it('「締切が近いものは？」（ウォッチしている締切が無いとき）：受付中の補助金も、同じ補助金の制度の手順の期限で読む。期限を過ぎたものは受付中として出さない', () => {
+    // 持続化補助金（創業型）と同じ形：Jグランツの補助金と、それをもとにしたページに持つ制度。申請の締切は12月15日 17時、様式4の発行依頼は12月4日まで
+    const JG = 'a0WfQ000003kEuHUAU';
+    const TITLE = '小規模事業者持続化補助金＜創業型＞ 第4回受付締切';
+    const sogyo = program({
+      id: 'jizoku-p',
+      name: '小規模事業者持続化補助金（創業型）第4回',
+      kind: '補助金',
+      aud: ['biz'],
+      theme: 'industry',
+      status: 'open',
+      statusText: '受付中 ・ 2026年12月15日 17時まで（商工会・商工会議所の書類の依頼は2026年12月4日まで）',
+      deadline: '2026-12-15',
+      cutoffs: [{ date: '2026-12-04', what: '事業支援計画書（様式4）の発行依頼' }],
+      link: { name: '補助金事務局', url: 'https://r6.jizokukahojokin.info/sogyo/' },
+      sources: [{ name: 'Jグランツ', url: `https://www.jgrants-portal.go.jp/subsidy/${JG}` }]
+    });
+    const items = [
+      jgrant({ id: 'a', title: 'きょうまでの補助金', start: '2026-11-01', end: '2026-12-03' }),
+      jgrant({ id: JG, title: TITLE, start: '2026-11-05', end: '2026-12-15' }),
+      jgrant({ id: 'b', title: '12月11日までの補助金', start: '2026-11-01', end: '2026-12-11' }),
+      jgrant({ id: 'c', title: '12月15日までの補助金', start: '2026-11-01', end: '2026-12-15' }),
+      jgrant({ id: 'd', title: '12月20日までの補助金', start: '2026-11-01', end: '2026-12-20' })
+    ];
+    const model = makeModel({ jgrants: { generatedAt: '2026-12-01T22:00:00.000Z', items }, programs: [sogyo] });
+    const env: Env = { readHash: () => 'home', writeHash: () => {}, isOverlay: () => false, now: () => new Date('2026-12-03T03:00:00Z') };
+    const store = new AppStore(model, env);
+    const ask = (today: string) => watchAnswer('締切が近いものは？', { model, state: store.getState(), screen: '', today })!.text;
+    const lines = (today: string) => ask(today).split('\n').filter(l => l.startsWith('・'));
+    // 期限の前：手順の期限（12月4日）で並べ、その期限を先に言う
+    expect(lines('2026-12-03')).toEqual([
+      '・きょうまでの補助金：12月3日まで（きょうまで）',
+      `・${TITLE}：事業支援計画書（様式4）の発行依頼は12月4日まで（あと1日）。申請の締切は12月15日 17時です`,
+      '・12月11日までの補助金：12月11日まで（あと8日）'
+    ]);
+    expect(lines('2026-12-04')[0]).toBe(`・${TITLE}：事業支援計画書（様式4）の発行依頼は、きょう（12月4日）まで。申請の締切は12月15日 17時です`);
+    // 期限を過ぎたら、締切の日（12月15日）が来ても、受付中としては出さない
+    for (const today of ['2026-12-05', '2026-12-15']) {
+      expect(ask(today), today).not.toContain(TITLE);
+      expect(ask(today), today).toContain('受付中の補助金（Jグランツ）で、締切の近いものは次のとおりです。');
+    }
+    expect(lines('2026-12-15')).toEqual(['・12月15日までの補助金：12月15日まで（きょうまで）', '・12月20日までの補助金：12月20日まで（あと5日）']);
   });
 
   it('「いま何をウォッチしている？」と「待ち受けって何？」', () => {

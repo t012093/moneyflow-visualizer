@@ -9,11 +9,13 @@
  */
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { Chip, Dot, SrcLink, SrcLinks } from '../components/Bits.tsx';
+import { CutPast } from '../components/FindBits.tsx';
 import { Ic, type IconName } from '../components/Icons.tsx';
 import { revealElement } from '../components/reveal.ts';
 import { DeadlineButton, OpenPoints, THEME_SCOPE_NOTE } from '../components/WatchBits.tsx';
 import { isThemeId, typeInfo } from '../content.ts';
 import { dateTimeLabel, dayLabel, eventDateLabel, leftText, monthDay, shortDate, todayJst, trackDate } from '../lib/dates.ts';
+import { cutoffOf, shortDate as dayOnly, statusWord } from '../lib/find.ts';
 import { isDeciding, isMoving, nextStepName, stepName } from '../lib/matters.ts';
 import { prefersReducedMotion } from '../lib/hooks.ts';
 import {
@@ -21,6 +23,7 @@ import {
   CHANGE_LABEL,
   COND_FIELDS,
   COND_LABELS,
+  deadlineRank,
   exampleConditions,
   hasWatches,
   hitsOf,
@@ -43,6 +46,9 @@ import { safeLinks } from '../lib/updates.ts';
 import { useApp, useUi } from '../state/context.ts';
 import { argText } from '../state/route.ts';
 import type { Matter, MatterNext, ThemeId } from '../types.ts';
+// 締切の札で、制度のカードと同じ手順の期限の札（.fd-cut・.fd-cutpast）を使う
+import '../styles/find.css';
+import '../styles/watch.css';
 
 const KICON: Record<ChangeKind, IconName> = { matter: 'eye', cond: 'bell', deadline: 'clock' };
 /** 待ち受けに合ったものを、はじめに出す数 */
@@ -860,11 +866,17 @@ function StandCard({ cv, checked, onRemoved }: { cv: CondView; checked: string |
   );
 }
 
-/** 待ち受けに合った1件。題を押すと、画面の中のその件へ */
+/**
+ * 待ち受けに合った1件。題を押すと、画面の中のその件へ。
+ * 同じ補助金の制度に、締切より前に済ませる手順の期限があれば、締切の札と同じに読む（この行の締切で）：
+ * 期限の前は何がいつまでかの札、過ぎたら「依頼済みの人だけ」と制度のカードと同じ注意の文（受付中のようには見せない）
+ */
 function HitRow({ h, fresh }: { h: Hit; fresh: boolean }) {
   const { store } = useApp();
   const today = todayJst(store.now());
   const c = h.c;
+  const facts = c.prog && c.end ? { status: c.prog.status, deadline: c.end, cutoffs: c.prog.cutoffs } : null;
+  const cut = facts ? cutoffOf(facts, today) : null;
   return (
     <div className="whit">
       <p className="w-row-t">
@@ -875,9 +887,21 @@ function HitRow({ h, fresh }: { h: Hit; fresh: boolean }) {
       </p>
       <p className="w-row-m">
         <span>{c.src === 'jgrant' ? 'Jグランツ' : c.kind}</span>
-        {c.end && c.end >= today && <span>{`締切 ${dayLabel(c.end, today)}`}</span>}
+        {facts && cut?.passed && <span className="st">{statusWord(facts, today)}</span>}
+        {c.end && c.end >= today && (
+          <span>
+            {'締切 '}
+            <span className="w-nw">{dayLabel(c.end, today)}</span>
+          </span>
+        )}
         {c.amount && <span>{c.amount}</span>}
       </p>
+      {cut?.next && (
+        <p className="wd-step">
+          <StepChip step={cut.next} today={today} near={cut.next.left <= 7} withLeft />
+        </p>
+      )}
+      {facts && cut?.passed && <CutPast p={facts} today={today} />}
       <p className="w-why">{h.why}</p>
       {(c.end && c.end >= today) || c.url ? (
         <div className="w-row-a">
@@ -919,16 +943,55 @@ function Deadlines({ tiles, today }: { tiles: DeadlineTile[]; today: string }) {
   );
 }
 
-function DeadlineRow({ d, today }: { d: DeadlineTile; today: string }) {
-  const { store, model } = useApp();
-  const c = d.c;
-  const near = d.left >= 0 && d.left <= 7;
-  const bar = Math.max(4, Math.min(100, Math.round((1 - d.left / 60) * 100)));
-  const prog = c?.src === 'program' ? model.programs.find(p => p.id === c.id) : undefined;
+/**
+ * 締切より前に済ませる手順の期限の札（制度のカードの .fd-cut と同じ形）。日付と「あと何日」は、途中で折り返さない。
+ * 締切の札では大きな数があと何日かを言うので、日だけ（「…の発行依頼 12月4日（金）まで」）。
+ * 待ち受けの行では、制度のカードの札と同じことば（「…の発行依頼 あと1日（12月4日まで）」）
+ */
+function StepChip({ step, today, near, withLeft = false }: { step: { what: string; date: string; left: number }; today: string; near: boolean; withLeft?: boolean }) {
   return (
-    <div className={`panel w-row wd${near ? ' near' : ''}${d.left < 0 ? ' past' : ''}`} id={`wd-${d.key}`} tabIndex={-1}>
+    <span className={`fd-cut${near ? ' near' : ''}`}>
+      <Ic name="clock" />
+      <span>
+        {`${step.what} `}
+        {withLeft ? (
+          <>
+            <b className="w-nw">{step.left === 0 ? 'きょうまで' : `あと${step.left}日`}</b>
+            <span className="w-nw">{`（${dayOnly(step.date)}まで）`}</span>
+          </>
+        ) : (
+          <span className="w-nw">
+            <b>{eventDateLabel(step.date, today)}</b>まで
+          </span>
+        )}
+      </span>
+    </span>
+  );
+}
+
+/**
+ * 締切の札。大きな数は、動く日（締切より前に済ませる手順の期限がまだなら、その期限）まであと何日か。
+ * 手順の期限の前は、何がいつまでかを札（制度のカードと同じ色）で添え、締切はその下に。
+ * 手順の期限を過ぎて締切の前は、「あと何日」ではなく、ひとこと（「依頼済みの人だけ」）と、制度のカードと同じ注意の文
+ */
+function DeadlineRow({ d, today }: { d: DeadlineTile; today: string }) {
+  const { store } = useApp();
+  const c = d.c;
+  const p = c?.prog ?? null;
+  const rank = deadlineRank(d);
+  const near = rank === 0 && d.left <= 7;
+  const bar = Math.max(4, Math.min(100, Math.round((1 - d.left / 60) * 100)));
+  /** 受付の事実。手順の期限は、この札の締切で読む（lib/watch.ts の deadlineTiles と同じ） */
+  const facts = p ? { status: p.status, deadline: d.end, cutoffs: p.cutoffs } : null;
+  // 人が整えた制度があれば、そのカード（手順の期限の札と説明がある）を開く。
+  // 受付の終わったJグランツの補助金は「制度をさがす」の一覧に出ないので、画面の中へは開かない（公式のページだけ）
+  const open = p ? () => store.showProgram(p.id) : c && !(c.src === 'jgrant' && d.left < 0) ? () => openCandidate(store, c) : null;
+  return (
+    <div className={`panel w-row wd${near ? ' near' : ''}${rank === 1 ? ' wd-cutpast' : ''}${rank === 2 ? ' past' : ''}`} id={`wd-${d.key}`} tabIndex={-1}>
       <span className="wd-left">
-        {d.left > 0 ? (
+        {rank === 1 && facts ? (
+          <b className="wd-t">{statusWord(facts, today)}</b>
+        ) : d.left > 0 ? (
           <>
             <small>あと</small>
             <b>{d.left}</b>
@@ -937,20 +1000,36 @@ function DeadlineRow({ d, today }: { d: DeadlineTile; today: string }) {
         ) : (
           <b className="wd-t">{leftText(d.left)}</b>
         )}
+        {rank === 0 && d.step && <span className="sr">{`（${d.step.what}の期限）`}</span>}
       </span>
       <div className="w-row-b">
         <p className="w-row-t">
-          {/* 受付の終わったJグランツの補助金は「制度をさがす」の一覧に出ないので、画面の中へは開かない（公式のページだけ） */}
-          {c && !(c.src === 'jgrant' && d.left < 0) ? (
-            <button className="w-lk" type="button" onClick={() => openCandidate(store, c)}>
+          {open ? (
+            <button className="w-lk" type="button" onClick={open}>
               {d.title}
             </button>
           ) : (
             d.title
           )}
         </p>
+        {/* 過ぎた手順の期限を先に、まだの手順の期限はそのあとに（札の組、制度の受付の文、チャットのことばと同じ順） */}
+        {d.stepPast && facts && <CutPast p={facts} today={today} />}
+        {d.step && (
+          <p className="wd-step">
+            <StepChip step={d.step} today={today} near={near} />
+          </p>
+        )}
         <p className="w-row-m">
-          <span>{`締切 ${eventDateLabel(d.date, today)}`}</span>
+          <span>
+            {'締切 '}
+            <span className="w-nw">{eventDateLabel(d.end, today)}</span>
+            {d.time && (
+              <>
+                {' '}
+                <span className="w-nw">{d.time}</span>
+              </>
+            )}
+          </span>
           {c?.amount && <span>{c.amount}</span>}
           {c?.url && <SrcLink link={{ name: c.urlName || '公式のページ', url: c.url }} />}
         </p>
@@ -970,9 +1049,9 @@ function DeadlineRow({ d, today }: { d: DeadlineTile; today: string }) {
       <span className="wd-bar" aria-hidden="true">
         <i style={{ width: `${bar}%` }} />
       </span>
-      {prog?.apply && d.left >= 0 && (
+      {p?.apply && rank < 2 && (
         <div className="w-row-a">
-          <button className="mini" type="button" onClick={() => store.startApply(prog.id)}>
+          <button className="mini" type="button" onClick={() => store.startApply(p.id)}>
             申請の準備へ
             <Ic name="chev" />
           </button>

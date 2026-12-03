@@ -1,10 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { jgrant, matter, program, programs, update } from '../test/fixtures.ts';
 import type { Matter, ThemeId } from '../types.ts';
+import { statusLine } from './find.ts';
 import {
   buildWatchIndex,
   cleanWatch,
   condIdOf,
+  deadlinePhrase,
+  deadlineRank,
   deadlineTiles,
   emptyWatch,
   exampleConditions,
@@ -186,6 +189,199 @@ describe('締切', () => {
     expect(tiles[4]).toMatchObject({ title: 'もう載っていない補助金', c: null });
     // 時計を進めると、日数も変わる
     expect(deadlineTiles(w, index, '2026-12-10')[0]).toMatchObject({ key: 'jg:shoene', left: 0 });
+  });
+});
+
+describe('締切より前に済ませる手順の期限（持続化補助金の様式4の発行依頼）', () => {
+  // 公式ページ（r6.jizokukahojokin.info）：申請の締切は12月15日 17時、事業支援計画書（様式4）の発行依頼は12月4日まで
+  const WHAT = '事業支援計画書（様式4）の発行依頼';
+  const jizoku = (over: Partial<Parameters<typeof program>[0]> & { id: string }) =>
+    program({
+      kind: '補助金',
+      aud: ['biz'],
+      theme: 'industry',
+      status: 'open',
+      statusText: '受付中 ・ 2026年12月15日 17時まで（商工会・商工会議所の書類の依頼は2026年12月4日まで）',
+      deadline: '2026-12-15',
+      cutoffs: [{ date: '2026-12-04', what: WHAT }],
+      ...over
+    });
+  const TSUJO = jizoku({ id: 'jizoku-tsujo', name: '小規模事業者持続化補助金（一般型 通常枠）第20回', amt: '上限 50万円', link: { name: '補助金事務局', url: 'https://r6.jizokukahojokin.info/' } });
+  // 創業型は、Jグランツの補助金と同じものとして1つにまとまる（公式のページは事務局、Jグランツのページはもとにしたページ）
+  const JG = 'a0WfQ000003kEuHUAU';
+  const SOGYO = jizoku({
+    id: 'jizoku-p',
+    name: '小規模事業者持続化補助金（創業型）第4回',
+    link: { name: '補助金事務局', url: 'https://r6.jizokukahojokin.info/sogyo/' },
+    sources: [{ name: 'Jグランツ', url: `https://www.jgrants-portal.go.jp/subsidy/${JG}` }]
+  });
+  const ix = buildWatchIndex({
+    updates: [],
+    updatesAt: '',
+    jgrants: [
+      jgrant({ id: JG, title: '小規模事業者持続化補助金＜創業型＞ 第4回受付締切', start: '2026-11-05', end: '2026-12-15' }),
+      jgrant({ id: 'shoene', title: '省エネ補助金', start: '2026-11-01', end: '2026-12-10' }),
+      jgrant({ id: 'gone', title: '受付の終わった補助金', start: '2026-10-01', end: '2026-12-01' })
+    ],
+    jgrantsAt: '',
+    programs: [TSUJO, SOGYO]
+  });
+  const watching = (seen: string, keys: string[]): WatchState => ({
+    ...emptyWatch(new Date(seen)),
+    deadlines: keys.map(key => ({ key, title: '', date: key === 'jg:shoene' ? '2026-12-10' : key === 'jg:gone' ? '2026-12-01' : '2026-12-15' }))
+  });
+  const ALL = ['jg:gone', 'jg:shoene', 'prog:jizoku-tsujo'];
+  const tiles = (today: string, keys = ALL) => deadlineTiles(watching('2026-11-01T00:00:00.000Z', keys), ix, today);
+  const deps = { matterOf: () => null, themeName };
+
+  it('制度の手順の期限は、Jグランツの補助金とまとめたときも、締切の札で読める', () => {
+    expect(ix.byKey.get('prog:jizoku-tsujo')?.prog?.id).toBe('jizoku-tsujo');
+    expect(ix.byKey.get('jg:' + JG)).toMatchObject({ src: 'jgrant', end: '2026-12-15' });
+    expect(ix.byKey.get('jg:' + JG)?.prog?.id).toBe('jizoku-p');
+    expect(ix.byKey.get('jg:shoene')?.prog).toBeNull();
+  });
+
+  it('期限の前と当日：動く日は手順の期限（あと何日か、並べる順も）。締切はとなりに出す', () => {
+    const t = tiles('2026-12-03');
+    expect(t.map(x => [x.key, x.date, x.left, deadlineRank(x)])).toEqual([
+      ['prog:jizoku-tsujo', '2026-12-04', 1, 0],
+      ['jg:shoene', '2026-12-10', 7, 0],
+      ['jg:gone', '2026-12-01', -2, 2]
+    ]);
+    expect(t[0]).toMatchObject({ end: '2026-12-15', time: '17時', step: { what: WHAT, date: '2026-12-04', left: 1 }, stepPast: null });
+    // 手順の期限の無いものは、動く日が締切
+    expect(t[1]).toMatchObject({ end: '2026-12-10', time: '', step: null, stepPast: null });
+    expect(deadlinePhrase(t[0]!, '2026-12-03')).toBe(`${WHAT}は12月4日まで（あと1日）。申請の締切は12月15日 17時です`);
+    expect(deadlinePhrase(t[1]!, '2026-12-03')).toBe('12月10日まで（あと7日）');
+    const on = tiles('2026-12-04');
+    expect(on[0]).toMatchObject({ key: 'prog:jizoku-tsujo', date: '2026-12-04', left: 0, step: { left: 0 } });
+    expect(deadlinePhrase(on[0]!, '2026-12-04')).toBe(`${WHAT}は、きょう（12月4日）まで。申請の締切は12月15日 17時です`);
+  });
+
+  it('期限を過ぎて締切の前：受付中としては数えず、受付中のもののあと、締切を過ぎたものの前。「あと何日」ではなく、そのことを言う', () => {
+    for (const today of ['2026-12-05', '2026-12-15']) {
+      const t = tiles(today);
+      expect(t.map(x => [x.key, deadlineRank(x)])).toEqual(
+        today === '2026-12-05'
+          ? [
+              ['jg:shoene', 0],
+              ['prog:jizoku-tsujo', 1],
+              ['jg:gone', 2]
+            ]
+          : [
+              ['prog:jizoku-tsujo', 1],
+              ['jg:shoene', 2],
+              ['jg:gone', 2]
+            ]
+      );
+      const jz = t.find(x => x.key === 'prog:jizoku-tsujo')!;
+      expect(jz).toMatchObject({ date: '2026-12-15', end: '2026-12-15', step: null, stepPast: { what: WHAT, date: '2026-12-04' } });
+      expect(deadlinePhrase(jz, today)).toBe(`${WHAT}は12月4日で締め切られました。すでに依頼した人だけが、12月15日 17時まで申請できます`);
+    }
+  });
+
+  it('締切を過ぎたら、手順の期限のことは言わず、ほかの締切を過ぎたものと同じ', () => {
+    const jz = tiles('2026-12-16').find(x => x.key === 'prog:jizoku-tsujo')!;
+    expect(jz).toMatchObject({ date: '2026-12-15', left: -1, step: null, stepPast: null });
+    expect(deadlineRank(jz)).toBe(2);
+    expect(deadlinePhrase(jz, '2026-12-16')).toBe('12月15日 17時まで（締切を過ぎました）');
+  });
+
+  it('Jグランツの補助金とまとめた制度も、どちらの入口からウォッチしても、手順の期限で1枚', () => {
+    for (const key of ['jg:' + JG, 'prog:jizoku-p']) {
+      const [t] = tiles('2026-12-03', [key]);
+      expect(t).toMatchObject({ date: '2026-12-04', left: 1, end: '2026-12-15', time: '17時', step: { what: WHAT } });
+      expect(tiles('2026-12-05', [key])[0]).toMatchObject({ left: 10, step: null, stepPast: { what: WHAT } });
+    }
+  });
+
+  it('前回からの変化：手順の期限まで14日以内に入ったら、その期限のこととして知らせる', () => {
+    const sum = summarizeWatch(watching('2026-11-15T00:00:00.000Z', ['prog:jizoku-tsujo']), ix, deps, '2026-12-03');
+    expect(sum.changes.map(c => [c.kind, c.key, c.date, c.text, c.of, c.target])).toEqual([
+      ['deadline', 'prog:jizoku-tsujo', '2026-12-04', `${WHAT}の期限が近づいています（あと1日）`, '小規模事業者持続化補助金（一般型 通常枠）第20回', 'wd-prog:jizoku-tsujo']
+    ]);
+    expect(summarizeWatch(watching('2026-11-15T00:00:00.000Z', ['prog:jizoku-tsujo']), ix, deps, '2026-12-04').changes.map(c => c.text)).toEqual([`${WHAT}は、きょうが期限です`]);
+    // 前回見たとき（11月25日）に、手順の期限はもう14日以内だった。締切（12月15日）が14日以内に入ったことは、別には知らせない
+    expect(summarizeWatch(watching('2026-11-25T00:00:00.000Z', ['prog:jizoku-tsujo']), ix, deps, '2026-12-03').changes).toEqual([]);
+  });
+
+  it('前回からの変化：前回見たときにはまだだった手順の期限を過ぎたら、そのことを1件。過ぎてから見ていれば数えない', () => {
+    const closed = [['deadline', 'prog:jizoku-tsujo', '2026-12-04', `${WHAT}は12月4日で締め切られました`]];
+    const at = (seen: string, today: string) =>
+      summarizeWatch(watching(seen, ['prog:jizoku-tsujo']), ix, deps, today).changes.map(c => [c.kind, c.key, c.date, c.text]);
+    expect(at('2026-12-02T03:00:00.000Z', '2026-12-05')).toEqual(closed);
+    // 期限の当日（まだ間に合う日）に見ていても、そのあと過ぎたことは変化
+    expect(at('2026-12-04T03:00:00.000Z', '2026-12-05')).toEqual(closed);
+    expect(at('2026-12-04T03:00:00.000Z', '2026-12-14')).toEqual(closed);
+    expect(at('2026-12-05T03:00:00.000Z', '2026-12-06')).toEqual([]);
+    // 締切を過ぎたあとは、何も知らせない
+    expect(at('2026-12-02T03:00:00.000Z', '2026-12-16')).toEqual([]);
+  });
+
+  it('これからの締切：手順の期限の前は、その期限の日と名前。期限を過ぎて締切の前は、締切の日とそのこと', () => {
+    const rows = (today: string) =>
+      summarizeWatch({ ...watching(`${today}T03:00:00.000Z`, ALL) }, ix, deps, today).upcoming.map(r => [r.date, r.text, r.of, r.target]);
+    expect(rows('2026-12-03')).toEqual([
+      ['2026-12-04', `${WHAT}の期限`, '小規模事業者持続化補助金（一般型 通常枠）第20回 ・ あと1日', 'wd-prog:jizoku-tsujo'],
+      ['2026-12-10', '省エネ補助金の締切', 'あと7日', 'wd-jg:shoene']
+    ]);
+    expect(rows('2026-12-05')).toEqual([
+      ['2026-12-10', '省エネ補助金の締切', 'あと5日', 'wd-jg:shoene'],
+      ['2026-12-15', '小規模事業者持続化補助金（一般型 通常枠）第20回の締切', `${WHAT}は12月4日で締め切られました`, 'wd-prog:jizoku-tsujo']
+    ]);
+    expect(rows('2026-12-16')).toEqual([]);
+  });
+
+  it('手順の期限が2つあって、1つ目を過ぎ、2つ目がまだ：札の組、受付の文、チャットのことば、これからの締切のどれも、過ぎたことを先に言う', () => {
+    // いまのデータには無い形（期限が1つの制度だけ）。札・受付の文（statusLine）・変化の一覧と同じ順に読むことを確かめる
+    const two = program({
+      id: 'two',
+      name: '二段の制度',
+      kind: '補助金',
+      status: 'open',
+      statusText: '受付中 ・ 2026年12月25日まで',
+      deadline: '2026-12-25',
+      cutoffs: [
+        { date: '2026-12-10', what: '書類の発行依頼' },
+        { date: '2026-12-04', what: '事前の届け出' }
+      ]
+    });
+    const ix2 = buildWatchIndex({ updates: [], updatesAt: '', jgrants: [jgrant({ id: 'g', title: 'ふつうの補助金', start: '2026-11-01', end: '2026-12-08' })], jgrantsAt: '', programs: [two] });
+    const w = (seen: string): WatchState => ({
+      ...emptyWatch(new Date(seen)),
+      deadlines: [
+        { key: 'prog:two', title: '', date: '2026-12-25' },
+        { key: 'jg:g', title: '', date: '2026-12-08' }
+      ]
+    });
+    const today = '2026-12-05';
+    const t = deadlineTiles(w('2026-12-05T03:00:00.000Z'), ix2, today);
+    // 受付中のもの（12月8日）のあと。動く日は、まだの手順の期限（12月10日）
+    expect(t.map(x => [x.key, deadlineRank(x), x.date, x.left])).toEqual([
+      ['jg:g', 0, '2026-12-08', 3],
+      ['prog:two', 1, '2026-12-10', 5]
+    ]);
+    const tw = t[1]!;
+    expect(tw).toMatchObject({ end: '2026-12-25', step: { what: '書類の発行依頼', date: '2026-12-10', left: 5 }, stepPast: { what: '事前の届け出', date: '2026-12-04' } });
+    expect(statusLine(two, today)).toBe('事前の届け出は12月4日で締め切られました。すでに依頼した人だけが、2026年12月25日まで申請できます。');
+    expect(deadlinePhrase(tw, today)).toBe('事前の届け出は12月4日で締め切られました。すでに依頼した人だけが、12月25日まで申請できます。書類の発行依頼は12月10日まで（あと5日）です');
+    const sum = summarizeWatch(w('2026-12-05T03:00:00.000Z'), ix2, deps, today);
+    expect(sum.upcoming.map(r => [r.date, r.text, r.of])).toEqual([
+      ['2026-12-08', 'ふつうの補助金の締切', 'あと3日'],
+      ['2026-12-25', '二段の制度の締切', '事前の届け出は12月4日で締め切られました ・ 書類の発行依頼は12月10日まで（あと5日）']
+    ]);
+    // 前回見たのが1つ目の期限より前なら、変化は「締め切られました」の1件（2つ目の期限が近いことは、別には数えない）
+    expect(summarizeWatch(w('2026-12-02T03:00:00.000Z'), ix2, deps, today).changes.filter(c => c.key === 'prog:two').map(c => [c.date, c.text])).toEqual([
+      ['2026-12-04', '事前の届け出は12月4日で締め切られました']
+    ]);
+    // 1つ目の期限の前は、近いほうの期限だけを言う（ふつうの手順の期限と同じ）
+    const before = deadlineTiles(w('2026-12-03T03:00:00.000Z'), ix2, '2026-12-03').find(x => x.key === 'prog:two')!;
+    expect(deadlineRank(before)).toBe(0);
+    expect(deadlinePhrase(before, '2026-12-03')).toBe('事前の届け出は12月4日まで（あと1日）。申請の締切は12月25日です');
+    // 2つとも過ぎたら、遅いほうの期限を過ぎたことを言う
+    const both = deadlineTiles(w('2026-12-11T03:00:00.000Z'), ix2, '2026-12-11').find(x => x.key === 'prog:two')!;
+    expect(both).toMatchObject({ date: '2026-12-25', left: 14, step: null, stepPast: { what: '書類の発行依頼', date: '2026-12-10' } });
+    expect(deadlinePhrase(both, '2026-12-11')).toBe('書類の発行依頼は12月10日で締め切られました。すでに依頼した人だけが、12月25日まで申請できます');
   });
 });
 

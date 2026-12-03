@@ -7,7 +7,7 @@ import { typeInfo } from '../../content.ts';
 import type { Model } from '../../data/model.ts';
 import { routeHref, textArg } from '../../state/route.ts';
 import type { BudgetFile, CatalogFile, JGrant, Matter, Program, RsIndexFile, RsPayeesFile, UpdateItem } from '../../types.ts';
-import { statusWord } from '../find.ts';
+import { cutNextText, cutoffOf, statusWord } from '../find.ts';
 import { areaLabel, filterJGrants } from '../jgrants.ts';
 import { isHttps, safeLinks, stageName } from '../updates.ts';
 import { canonicalKey, programKey } from '../watch.ts';
@@ -251,11 +251,14 @@ export function programsCorpus(programs: readonly Program[], grants: readonly JG
     (x, v) => makeDoc(v, 'p' in x ? PROGRAM_RANK : x.g.end ? PROGRAM_RANK / 2 - ymdNumber(x.g.end) : 0),
     x => {
       if ('p' in x) {
+        // 締切より前に済ませる手順の期限がまだなら、何がいつまでかを説明の先頭に（右の日付は締切のまま）。
+        // 「制度をさがす」のカードの札と同じことば（lib/find.ts の cutNextText）
+        const next = today ? cutoffOf(x.p, today).next : null;
         const out: HitBase = {
           kind: 'programs',
           id: x.p.id,
           title: x.p.name,
-          context: join([shortWho(x.p.who), x.p.amt]),
+          context: join([next ? cutNextText(next) : '', shortWho(x.p.who), x.p.amt]),
           badge: programBadge(x.p, today),
           href: routeHref('find', textArg(x.p.id)),
           external: false

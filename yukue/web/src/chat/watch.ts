@@ -6,16 +6,21 @@
  *   ・「締切が近いものは？」「いま何をウォッチしている？」「待ち受けって何？」
  * 「出たら」を含むだけの質問（「補助金が出たらどうなる？」）は、頼みごととしては受け取らない。
  */
-import { dayLabel, eventDateLabel, leftText } from '../lib/dates.ts';
+import { eventDateLabel } from '../lib/dates.ts';
 import { filterJGrants } from '../lib/jgrants.ts';
 import { isMoving, nextStepName, stepName } from '../lib/matters.ts';
 import {
   BASIS,
+  byDeadline,
   COND_FIELDS,
   COND_LABELS,
+  deadlinePhrase,
+  deadlineRank,
+  deadlineTile,
   exampleConditions,
   hitsOf,
   isFreshEvent,
+  jgrantKey,
   nearCondition,
   readCond,
   standPhrase,
@@ -246,29 +251,32 @@ export function watchAnswer(q: string, ctx: ChatContext): ChatReply | null {
         `いまウォッチしているのは、案件${ms.length}件、待ち受け${sum.conds.length}件、締切${sum.deadlines.length}件です。`,
         ...part('追っている案件', ms.map(m => `・${m.title}（${stepName(m)}）`)),
         ...part('待ち受け', sum.conds.map(v => `・「${v.cond.q}」`)),
-        ...part('締切', sum.deadlines.map(d => `・${d.title}：${dayLabel(d.date, today)}まで`)),
+        ...part('締切', sum.deadlines.map(d => `・${d.title}：${deadlinePhrase(d, today)}`)),
         n ? `前回見たときから、${n}件の変化があります。` : '前回見たときから、変化はありません。'
       ].join('\n'),
       action: { label: 'ウォッチを開く', run: { kind: 'watch' } }
     };
   }
   if (/締切|しめきり/.test(q) && /近|迫|せま/.test(q)) {
+    // 並びは締切の札と同じ（締切より前に済ませる手順の期限がまだなら、その期限の近い順。期限を過ぎたものは、受付中のもののあと）
     const list = sum.deadlines;
     if (list.length) {
       return {
-        text: `ウォッチしている締切は${list.length}件です。近い順に並べます。\n${list
-          .map(d => `・${d.title}：${dayLabel(d.date, today)}まで（${leftText(d.left)}）`)
-          .join('\n')}`,
+        text: `ウォッチしている締切は${list.length}件です。近い順に並べます。\n${list.map(d => `・${d.title}：${deadlinePhrase(d, today)}`).join('\n')}`,
         action: { label: 'ウォッチで締切を見る', run: { kind: 'watch', target: 'w-dl' } }
       };
     }
-    const soon = filterJGrants(model.data.jgrants.items, { query: '', area: '' }, today).filter(g => g.end).slice(0, 3);
+    // 受付中の補助金を、締切の札と同じ読み方で（同じ補助金の制度に、締切より前に済ませる手順の期限があれば、その期限で並べ、先に言う）。
+    // その期限を過ぎたもの（依頼した人だけが申請できるもの）は、受付中としては数えないので出さない
+    const soon = filterJGrants(model.data.jgrants.items, { query: '', area: '' }, today)
+      .flatMap(g => (g.end ? [deadlineTile(model.watchIndex, { key: jgrantKey(g.id), title: g.title, date: g.end }, today)] : []))
+      .filter(d => deadlineRank(d) === 0)
+      .sort(byDeadline)
+      .slice(0, 3);
     return {
       text: [
         'いま、締切をウォッチしているものはありません。「制度をさがす」で「締切をウォッチ」を押すと、ウォッチに並びます。',
-        ...(soon.length
-          ? ['受付中の補助金（Jグランツ）で、締切の近いものは次のとおりです。', ...soon.map(g => `・${g.title}：${dayLabel(g.end ?? '', today)}まで`)]
-          : [])
+        ...(soon.length ? ['受付中の補助金（Jグランツ）で、締切の近いものは次のとおりです。', ...soon.map(d => `・${d.title}：${deadlinePhrase(d, today)}`)] : [])
       ].join('\n'),
       action: soon.length
         ? { label: '受付中の補助金を表示', run: { kind: 'programs', aud: 'all' } }

@@ -554,11 +554,13 @@ async function run() {
       await page.click('#v-me button:has-text("この内容で置きかえる")');
       await page.waitForFunction(() => (document.querySelector('#v-me .fd-store .f-save') || {}).textContent?.startsWith('ファイルから読み込みました'), null, { timeout: 5000 }).catch(() => {});
       const back = await stored(page);
+      // 下書きを見る制度が無い日（下書きのある制度が、どれも締切を過ぎた）は申請の記録を作らないので、保存の前は記録が無く（null）、読み込むと空の記録（{}）。どちらも「記録なし」
+      const appsOf = v => JSON.stringify(v || {});
       check(
         where,
         '読み込むと、設定・申請の記録・ウォッチがもどる（ページは読み直さない）',
         JSON.stringify(back.profile) === JSON.stringify(before.profile) &&
-          JSON.stringify(back.apps) === JSON.stringify(before.apps) &&
+          appsOf(back.apps) === appsOf(before.apps) &&
           (await text('#v-me .fd-store .f-save')) === 'ファイルから読み込みました。設定・ウォッチ・申請の記録を置きかえました。' &&
           (await page.evaluate(() => window.__noReload === true)) &&
           (await page.locator('#pf-staff').inputValue()) === String(before.profile.staff),
@@ -621,8 +623,11 @@ async function run() {
         await page.click('#v-apply .apply-card button:has-text("次へ：提出")');
         check(where, '提出：書き足すところが残っていると伝え、下書きにもどれる', (await count('#v-apply .apply-card .fd-why')) === 1 && (await count('#v-apply .apply-card button:has-text("下書きにもどる")')) === 1, undefined);
         check(where, '提出：ご本人が提出すると書き、「このサイトについて」へ', (await text('#v-apply .apply-card .fd-law')).includes('提出は、ご本人が行います') && (await page.locator('#v-apply .apply-card .fd-law a').getAttribute('href')) === '#about', undefined);
-        const ext = await page.locator('#v-apply .apply-card a.btn-solid').evaluate(a => ({ href: a.getAttribute('href'), target: a.target, rel: a.rel }));
+        // 窓口を開くボタンは、先に済ませる手順の期限を過ぎていれば目立たせない（強さの印ではさがさない。日によって変わる）
+        const ext = await page.locator('#v-apply .apply-card a.btn[target="_blank"]').evaluate(a => ({ href: a.getAttribute('href'), target: a.target, rel: a.rel, cls: a.className }));
         check(where, '提出：公式の窓口は新しいタブ', ext.href === draftTarget.apply.url && ext.target === '_blank' && ext.rel.includes('noopener'), ext);
+        const extWant = isCutPastOn(draftTarget, today) ? 'btn-ghost' : 'btn-solid';
+        check(where, `提出：窓口を開くボタンは、手順の期限を${extWant === 'btn-ghost' ? '過ぎたので目立たせない' : '過ぎていなければ目立たせる'}`, ext.cls.split(/\s+/).includes(extWant), ext);
         await noOverflow('申請の準備（提出）', '#v-apply');
         await shot('apply-4');
         await page.click('#v-apply .apply-card button:has-text("下書きにもどる")');
