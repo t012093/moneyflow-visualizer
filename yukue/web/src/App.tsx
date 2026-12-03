@@ -7,6 +7,7 @@
 import { useEffect, useLayoutEffect, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { ChatController } from './chat/controller.ts';
 import { createLocalProvider } from './chat/local.ts';
+import { createRemoteProvider } from './chat/remote.ts';
 import { Dock, Scrim } from './components/Dock.tsx';
 import { Header, TabBar } from './components/Header.tsx';
 import { IconSprite } from './components/Icons.tsx';
@@ -16,6 +17,7 @@ import { hideTip } from './components/tip.ts';
 import { VIEW_NAMES, type ViewId } from './content.ts';
 import { DataLoadError, loadData } from './data/load.ts';
 import { buildModel } from './data/model.ts';
+import { apiBase } from './lib/api.ts';
 import { prefersReducedMotion } from './lib/hooks.ts';
 import { AppContext, useApp, useUi, type AppServices } from './state/context.ts';
 import { AppStore, viewFromHash, type Reveal } from './state/store.ts';
@@ -172,7 +174,10 @@ export function App() {
         if (ctl.signal.aborted) return;
         const model = buildModel(data);
         const store = new AppStore(model);
-        const chat = new ChatController(store, createLocalProvider(), prefersReducedMotion);
+        // サーバーの場所（VITE_YUKUE_API）があればサーバーのAIが答え、なければ（AIにつながらないときも）かんたん応答が答える
+        const api = apiBase();
+        const provider = api ? createRemoteProvider({ base: api, fallback: createLocalProvider() }) : createLocalProvider();
+        const chat = new ChatController(store, provider, prefersReducedMotion);
         setBoot({ status: 'ready', services: { store, chat, model } });
       },
       (e: unknown) => {

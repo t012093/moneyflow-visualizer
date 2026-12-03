@@ -1,8 +1,9 @@
 /**
  * AIのサーバー（yukue/server）とのやりとりの入口。
  *
- * サーバーの場所は、ビルドのときの VITE_YUKUE_API で決まる（例：https://api.example.jp）。
- * 入れていなければ、サーバーを使う機能（AIに聞く・申請の下書き）は端末の中だけの動きに戻り、何も送らない。
+ * サーバーの場所は、ビルドのときの環境変数 VITE_YUKUE_API で決まる（https の URL。手元で試すときだけ、localhost・127.0.0.1 の http も使える）。
+ * 入れていなければ、「AIに聞く」は端末の中の決まった規則（かんたん応答）で答え、何も送らない。
+ * いま画面がサーバーを使うのは「AIに聞く」だけ（chat/remote.ts）。申請の下書きを頼む requestDraft は用意してあるが、まだどの画面からも呼んでいない。
  * 送るもの・受け取るものの約束は yukue/shared/chat.ts、サーバーの説明は yukue/docs/server.md。
  */
 import type { ChatErrorCode, DraftRequest, DraftResponse, DraftSection } from '../../../shared/chat.ts';

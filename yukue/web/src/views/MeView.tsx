@@ -301,7 +301,7 @@ export function MeView() {
               </li>
               <li className="ok">
                 <Ic name="check" />
-                合う制度の判定と、申請の下書きにだけ使います。
+                合う制度の判定と、申請の下書きに使います。上のスイッチがオンなら、「AIに聞く」でAIが答えるとき、短い要約を質問に添えて、このサイトのサーバーとAIの提供元に送ります。
               </li>
               <li className="ok">
                 <Ic name="check" />

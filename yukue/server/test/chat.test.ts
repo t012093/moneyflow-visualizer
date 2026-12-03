@@ -65,6 +65,11 @@ describe('会話の進行（にせのクライアント）', () => {
     assert.match(blocks[0]!.text, /事業者（中小企業）/);
     assert.equal(blocks[1]!.text, '防衛費はいくら？');
     assert.doesNotMatch(SYSTEM_PROMPT, /2026/);
+    // 画面を動かせる行き先（支出先を含む）を、指示文でも伝える
+    assert.match(SYSTEM_PROMPT, /支出先（法人）/);
+    // データはどれも本物：「サンプル」の注意を伝えさせる文は、もう入れない。注意書きは、道具の結果にある名前で伝える
+    assert.doesNotMatch(SYSTEM_PROMPT, /サンプル|試作/);
+    assert.match(SYSTEM_PROMPT, /dataNote・notes・caveats/);
   });
 
   test('道具を呼んでから答える：調べている表示、道具の結果、出典', async () => {
@@ -100,6 +105,14 @@ describe('会話の進行（にせのクライアント）', () => {
     const body = JSON.parse(results[0]!.content as string);
     assert.equal(body.screen, '画面に「お金の流れ › 防衛 を表示」を表示しました。');
     assert.equal(body.breakdown.length, 4, 'データも返す');
+  });
+
+  test('支出先を開く操作も流す', async () => {
+    const r = await chat([
+      { content: [toolUse('a', 'show_on_screen', { kind: 'payee', id: '5010001080795' })], stop_reason: 'tool_use' },
+      { content: [text('この法人の支出を表示しました。')], stop_reason: 'end_turn' }
+    ]);
+    assert.deepEqual(r.of('action'), [{ type: 'action', label: 'この支出先を開く', action: { kind: 'payee', id: '5010001080795' } }]);
   });
 
   test('出典は重なりを除く', async () => {

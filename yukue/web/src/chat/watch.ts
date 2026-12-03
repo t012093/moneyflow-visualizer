@@ -23,7 +23,8 @@ import {
   type Condition,
   type WatchSummary
 } from '../lib/watch.ts';
-import type { Matter, OpenPoint } from '../types.ts';
+import type { Matter, OpenPoint, SourceLink } from '../types.ts';
+import { safeLinks } from '../lib/updates.ts';
 import type { ChatContext, ChatReply } from './types.ts';
 
 const WHEN_NEW = /出たら|でたら|始まったら/;
@@ -138,6 +139,11 @@ function pickMatter(body: string, quoted: string | undefined, min: number, ctx: 
 }
 
 const sourceOf = (m: Matter): string | undefined => (m.links.length ? `出典：${m.links.map(l => l.name).join('、')}` : undefined);
+/** 案件の一次情報のリンク（https だけ。4件まで） */
+const linksOf = (m: Matter): SourceLink[] | undefined => {
+  const ls = safeLinks(m.links).slice(0, 4).map(l => ({ name: l.name, url: l.url }));
+  return ls.length ? ls : undefined;
+};
 
 /** 「〜が決まったら教えて」：案件をウォッチに足す。名前がなければ、いま開いている項目のこととして読む */
 function matterAnswer(q: string, ctx: ChatContext): ChatReply | null {
@@ -165,7 +171,8 @@ function matterAnswer(q: string, ctx: ChatContext): ChatReply | null {
     text: lines.join('\n'),
     effects: was ? undefined : [{ kind: 'watch-matter', id: m.id }],
     action: { label: 'ウォッチでこの案件を見る', run: { kind: 'watch', id: m.id } },
-    source: sourceOf(m)
+    source: sourceOf(m),
+    sources: linksOf(m)
   };
 }
 
@@ -294,6 +301,7 @@ export function watchAnswer(q: string, ctx: ChatContext): ChatReply | null {
       : up
         ? { label: 'この動きを開く', run: { kind: 'update', id: up } }
         : { label: 'ウォッチを開く', run: { kind: 'watch' } },
-    source: sourceOf(m)
+    source: sourceOf(m),
+    sources: linksOf(m)
   };
 }

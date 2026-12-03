@@ -121,9 +121,16 @@ jobs:
         with:
           node-version: 24
           cache: npm
-          cache-dependency-path: yukue/web/package-lock.json
+          cache-dependency-path: |
+            yukue/web/package-lock.json
+            yukue/server/package-lock.json
 
       - name: Install
+        run: npm ci
+
+      # 「AIに聞く」の確かめは、本物のサーバー（キーなし）も立てるので、サーバーの依存も入れておく
+      - name: Install the server
+        working-directory: yukue/server
         run: npm ci
 
       # Playwright は、この確かめにしか使わないので、パッケージの依存には入れていない
@@ -155,3 +162,8 @@ jobs:
 
       - name: Check the search view
         run: npm run browser-check-search
+
+      # 「AIに聞く」と「AIとつなぐ」：にせのAIサーバーと、キーのない本物のサーバーを自分で立てて確かめる
+      # （4351・4352）。3通りのビルドを自分で作るので、ほかの確かめのあとに置く。外へは通信しない。
+      - name: Check the chat and the connector page
+        run: npm run browser-check-chat

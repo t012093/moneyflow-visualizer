@@ -1,0 +1,81 @@
+/* 「AIに聞く」（components/Dock.tsx）。色と大きさは styles.css のトークンだけを使う。
+   このファイルは styles.css より前に出るので、全体の部品を上書きするときは .dock を前に付ける */
+
+/* 見出し：だれが答えるか。AIにつながらないときは、札の横にそう出す */
+.dock .dock-t{flex-wrap:wrap;row-gap:2px;min-width:0}
+.dock .ch-who[data-state="local"],.dock .ch-who[data-state="down"],.dock .ch-who[data-state="unknown"]{background:var(--surface-2);color:var(--ink-2)}
+.ch-state{display:inline-flex;align-items:center;gap:5px;font-size:11px;font-weight:600;color:var(--warn);white-space:nowrap}
+.ch-state::before{content:"";width:7px;height:7px;border-radius:50%;background:var(--warn);flex:none}
+
+/* 答えのいちばん上の印：だれが答えたか（AIにつながらず代わりに答えたときは、そのことも） */
+.ch-by{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 8px;font-size:11px;line-height:1.5;color:var(--ink-3);min-width:0}
+.ch-by-l{font-family:var(--font-mono);letter-spacing:.04em;padding:1px 6px;border-radius:5px;background:var(--surface-2);color:var(--ink-2);white-space:nowrap}
+.ch-by[data-by="ai"] .ch-by-l{background:var(--accent-wash);color:var(--accent)}
+.ch-by-n{color:var(--ink-2);overflow-wrap:anywhere;min-width:0}
+.ch-by-n[data-kind="fallback"]{color:var(--warn);font-weight:600}
+
+/* 調べている1行（1行。新しいものに置きかわる） */
+.ch-act{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--ink-3);line-height:1.5;min-width:0}
+.ch-dot{flex:none;width:7px;height:7px;border-radius:50%;background:var(--accent);animation:ch-pulse 1.2s ease-in-out infinite}
+@keyframes ch-pulse{0%,100%{opacity:.25}50%{opacity:1}}
+@media (prefers-reduced-motion:reduce){.ch-dot{animation:none}}
+
+/* 画面を動かすボタン（いくつでも。折り返す） */
+.ch-acts{display:flex;flex-wrap:wrap;gap:6px;min-width:0}
+.ch-acts .act{max-width:100%;text-align:left;line-height:1.45}
+.ch-acts .act .ic{flex:none}
+
+/* 出典：小さなリンク。長い名前は折り返して、全部読めるようにする */
+.ch-src{display:flex;flex-wrap:wrap;align-items:center;gap:5px 6px;min-width:0}
+.ch-src-h{font-size:11px;color:var(--ink-3);margin-right:2px}
+.dock .ch-chip{max-width:100%;min-width:0;text-align:left;line-height:1.45}
+.ch-chip-n{min-width:0;overflow-wrap:anywhere}
+.ch-chip .ic{flex:none}
+.ch-more{font-size:11.5px;color:var(--accent);padding:3px 6px;border-radius:6px}
+.ch-more:hover{background:var(--accent-wash)}
+
+/* 控えめな知らせ（上限・止めた・待ち時間・失敗・控えた） */
+.ch-note{font-size:12px;line-height:1.6;color:var(--ink-2);background:var(--surface-2);border-left:3px solid var(--line-2);border-radius:0 8px 8px 0;padding:6px 10px;overflow-wrap:anywhere}
+.ch-note[data-kind="wait"],.ch-note[data-kind="error"],.ch-note[data-kind="refusal"]{border-left-color:var(--warn)}
+
+/* 入力欄のそばの知らせ（長すぎる質問など） */
+.ch-notice{margin:8px 14px 0;font-size:12px;line-height:1.55;color:var(--ink);border-left:3px solid var(--warn);padding:2px 0 2px 9px;overflow-wrap:anywhere}
+.ch-notice[hidden]{display:none}
+
+/* 入力欄の下の説明：1行と「くわしく」。開くと残りが出る */
+.ch-foot{display:flex;align-items:baseline;gap:4px 10px;min-width:0}
+.ch-foot-l{flex:1;min-width:0;overflow-wrap:anywhere}
+/* 1つの文。行が足りないときは、文の切れ目で折り返す（1文が1行より長いときだけ、文の中で折り返す） */
+.ch-s{display:inline-block;max-width:100%}
+.ch-foot-l a,.ch-foot-m a{color:var(--accent);text-decoration:underline;text-underline-offset:2px}
+.ch-foot-b{flex:none;display:inline-flex;align-items:center;gap:2px;font-size:11px;font-weight:600;color:var(--accent);white-space:nowrap}
+.ch-foot-b .ic{width:12px;height:12px;transition:transform .15s}
+.ch-foot-b[aria-expanded="true"] .ic{transform:rotate(90deg)}
+@media (prefers-reduced-motion:reduce){.ch-foot-b .ic{transition:none}}
+.ch-foot-m{margin-top:6px;overflow-wrap:anywhere}
+.ch-foot-m[hidden]{display:none}
+
+/* 狭い画面：質問例は横に流れる1列にして、入力欄が下へ押し出されないようにする。
+   隣の質問例が端で切れて見えるのが、まだあるしるし。キーボードで移ると、その質問例が全部見えるところまで動く */
+@media (max-width:919px){
+  .dock .sugg{flex-wrap:nowrap;overflow-x:auto;overscroll-behavior-x:contain;scroll-snap-type:x proximity;scroll-padding-inline:14px;padding-bottom:8px;scrollbar-width:thin}
+  .dock .sugg button{flex:none;max-width:calc(100% - 40px);text-align:left;scroll-snap-align:start}
+  .dock .msgs{padding:14px}
+}
+@media (max-height:560px){
+  .dock .sugg{display:none}
+  .dock .ctx{display:none}
+}
+
+/* 指で押すところは、狭い画面と指で操作する端末では 44px 以上にする */
+@media (max-width:919px),(pointer:coarse){
+  .dock .icon-btn,.dock .send{width:44px;height:44px}
+  .dock .sugg button,.ch-acts .act,.dock .ch-chip,.ch-more{min-height:44px}
+  .dock .ch-chip,.ch-more{padding-top:6px;padding-bottom:6px}
+  .dock .dock-foot{padding-top:2px;padding-bottom:16px}
+  /* 1行の説明の中のリンクと「くわしく」は、見た目の大きさのまま、押せる範囲だけを上下に広げる（44px 以上。
+     上は入力欄にかからないところまで、下は「AIに聞く」の下の端まで） */
+  .ch-hit{position:relative}
+  .dock .ch-foot-l a.ch-hit{padding:1px 0}
+  .ch-hit::after{content:"";position:absolute;left:-6px;right:-6px;top:-13px;bottom:-16px}
+}

@@ -81,6 +81,10 @@ export default defineConfig({
     target: 'es2022',
     sourcemap: false
   },
-  server: { host: '127.0.0.1' },
+  server: {
+    host: '127.0.0.1',
+    // 画面のフォルダーの外では、コネクターの道具の一覧（サーバーが書き出した JSON）だけを読ませる
+    fs: { allow: [here, resolve(here, '../server/connector-tools.json')] }
+  },
   preview: { host: '127.0.0.1' }
 });

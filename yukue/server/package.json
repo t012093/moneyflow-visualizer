@@ -10,6 +10,7 @@
   "scripts": {
     "start": "node src/main.ts",
     "mcp": "node src/mcp-stdio.ts",
+    "tools-json": "node src/write-connector-tools.ts",
     "test": "node --test \"test/*.test.ts\"",
     "typecheck": "tsc --noEmit"
   },

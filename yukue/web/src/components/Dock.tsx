@@ -1,15 +1,22 @@
 /**
  * 「AIに聞く」。広い画面では右の列に常設し、狭い画面では上にかぶせて開く。
  * 答えるのは chat（ChatController）で、ここは表示と入力だけを受け持つ。
+ * だれが答えるか（AI か、決まった規則の「かんたん応答」か）は、見出しの札・入力欄の下の1行・答えのいちばん上の印で、いつも本当のことを言う。
+ * 答えの下には、画面を動かすボタン、出典のリンク（新しいタブで開く）、控えめな知らせ（上限・止めた・待ち時間 など）を出す。
  */
-import { useEffect, useLayoutEffect, useRef } from 'react';
-import type { ChatMessage } from '../chat/controller.ts';
+import { memo, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { replyButtons, type ChatMessage } from '../chat/controller.ts';
+import { profileForAi } from '../chat/request.ts';
 import { screenLabel, suggestions } from '../chat/screen.ts';
+import { BY_LABEL, whoAnswers } from '../chat/texts.ts';
 import { todayJst } from '../lib/dates.ts';
 import { fmtCho } from '../lib/format.ts';
 import { useMediaQuery } from '../lib/hooks.ts';
+import { isHttps } from '../lib/updates.ts';
 import { useApp, useChatState, useUi } from '../state/context.ts';
 import { OVERLAY_QUERY } from '../state/store.ts';
+import '../styles/chat.css';
+import type { SourceLink } from '../types.ts';
 import { Ic } from './Icons.tsx';
 
 function Figure({ figure }: { figure: NonNullable<ChatMessage['figure']> }) {
@@ -34,6 +41,86 @@ function Figure({ figure }: { figure: NonNullable<ChatMessage['figure']> }) {
   );
 }
 
+/** はじめに見せる出典の数。ほかは「ほか N件」で開く */
+const SOURCES_SHOWN = 3;
+
+/** 出典：小さなリンク（名前 → 公式のページ。新しいタブで開く） */
+function Sources({ links }: { links: readonly SourceLink[] }) {
+  const [open, setOpen] = useState(false);
+  const ok = links.filter(l => isHttps(l.url));
+  if (!ok.length) return null;
+  const shown = open ? ok : ok.slice(0, SOURCES_SHOWN);
+  const rest = ok.length - SOURCES_SHOWN;
+  return (
+    <div className="ch-src">
+      <span className="ch-src-h">出典</span>
+      {shown.map((l, i) => (
+        <a key={`${i}:${l.url}`} className="srcl ch-chip" href={l.url} target="_blank" rel="noopener">
+          <span className="ch-chip-n">{l.name}</span>
+          <Ic name="ext" />
+          <span className="sr">（新しいタブで開きます）</span>
+        </a>
+      ))}
+      {rest > 0 && (
+        <button type="button" className="ch-more" aria-expanded={open} onClick={() => setOpen(!open)}>
+          {open ? '出典をたたむ' : `ほか${rest}件`}
+        </button>
+      )}
+    </div>
+  );
+}
+
+/** 1つの答え。中身が変わらない答えは描き直さない（少しずつ届くあいだに、前の答えまで描き直さないため） */
+const AiMessage = memo(function AiMessage({ m }: { m: ChatMessage }) {
+  const { chat } = useApp();
+  const buttons = replyButtons(m);
+  const activity = m.activity ?? null;
+  const showText = !m.thinking && m.text !== '';
+  const fallback = m.note?.kind === 'fallback' ? m.note : null;
+  const note = m.note && !fallback ? m.note : null;
+  // 答えの中身があるときだけ、だれが答えたかを、いちばん上に出す（あいさつ・断りの知らせだけのときは出さない）
+  const answered = showText || !!m.figure || buttons.length > 0 || !!m.sources?.length || !!m.source;
+  return (
+    <div className="msg ai">
+      {m.by && (answered || fallback) && (
+        <p className="ch-by" data-by={m.by}>
+          <span className="ch-by-l">{BY_LABEL[m.by]}</span>
+          {fallback && (
+            <span className="ch-by-n" data-kind="fallback">
+              {fallback.text}
+            </span>
+          )}
+        </p>
+      )}
+      {m.thinking && !activity && <div className="bub thinking">考えています…</div>}
+      {showText && <div className="bub">{m.text}</div>}
+      {activity && (
+        <p className="ch-act" aria-hidden="true">
+          <span className="ch-dot" />
+          {activity}
+        </p>
+      )}
+      {m.figure && <Figure figure={m.figure} />}
+      {buttons.length > 0 && (
+        <div className="ch-acts">
+          {buttons.map((a, i) => (
+            <button key={i} className="act" type="button" onClick={() => chat.runAction(a.run)}>
+              <Ic name="arrow" />
+              {a.label}
+            </button>
+          ))}
+        </div>
+      )}
+      {m.sources?.length ? <Sources links={m.sources} /> : m.source ? <p className="msrc">{m.source}</p> : null}
+      {note && (
+        <p className="ch-note" data-kind={note.kind}>
+          {note.text}
+        </p>
+      )}
+    </div>
+  );
+});
+
 export function Dock() {
   const { store, chat, model } = useApp();
   const st = useUi();
@@ -41,17 +128,31 @@ export function Dock() {
   const overlay = useMediaQuery(OVERLAY_QUERY);
   const msgsRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
+  /** いちばん下を見ているか（上へ戻って読んでいるあいだは、届いた答えで動かさない） */
+  const stick = useRef(true);
+  /** 直前に見た位置（上へ戻したのが利用者かどうかを見分ける） */
+  const lastTop = useRef(0);
+  const count = useRef(cs.messages.length);
 
-  // 会話が進んだら、いちばん下を見せる
+  // 会話が進んだら、いちばん下を見せる（新しい質問を送ったときは、かならず）
   useLayoutEffect(() => {
     const el = msgsRef.current;
-    if (el) el.scrollTop = el.scrollHeight;
+    if (cs.messages.length !== count.current) {
+      count.current = cs.messages.length;
+      stick.current = true;
+    }
+    if (el && stick.current) el.scrollTop = el.scrollHeight;
   }, [cs.messages, st.dock]);
 
   // ボタンで開いたときは、入力欄にフォーカスを移す
   useEffect(() => {
     if (st.focusAsk > 0) inputRef.current?.focus();
   }, [st.focusAsk]);
+
+  // 開いたら、サーバーのAIにつながるかを確かめる（1回だけ。だれが答えるかを、最初から正しく示すため）
+  useEffect(() => {
+    if (st.dock) void chat.probe();
+  }, [st.dock, chat]);
 
   // 本文にかぶさっているあいだは、うしろの画面をスクロールさせない
   useEffect(() => {
@@ -83,13 +184,40 @@ export function Dock() {
     void chat.ask(cs.input);
   };
 
+  const ai = chat.provider.kind === 'ai';
+  const last = cs.messages[cs.messages.length - 1];
+  const activity = cs.busy && last?.role === 'ai' ? (last.activity ?? '') : '';
+  const over = chat.overLimit(cs.input);
+  const max = chat.provider.maxQuestionChars;
+  const notice = cs.notice ?? (over ? `${over.chars.toLocaleString('ja-JP')}字です。${over.max.toLocaleString('ja-JP')}字までにしてから送ってください。` : null);
+  const who = whoAnswers(ai ? 'ai' : 'local', cs.ai);
+  // AIにつながると分かっているときだけ、AIの提供元に送ると言う（設定の要約も、そのときだけ送る）
+  const up = ai && cs.ai === 'up';
+  const sendsProfile = up && profileForAi(st.pf) !== undefined;
+  const toMe = (): void => {
+    if (store.isOverlay()) store.setDock(false);
+  };
+  const meLink = (
+    <a className="ch-hit" href="#me" onClick={toMe} aria-label="設定（マイページで、送るかどうかを決められます）">
+      設定
+    </a>
+  );
+
   return (
     <aside className="dock" id="dock" aria-label="AIに聞く">
       <header className="dock-h">
         <div className="dock-t">
           <Ic name="spark" />
           <strong>AIに聞く</strong>
-          <span className="tag">{chat.provider.modeLabel}</span>
+          <span className="tag ch-who" data-state={ai ? cs.ai : 'local'} title={who.title}>
+            {who.tag}
+            <span className="sr">（{who.title}）</span>
+          </span>
+          {who.state && (
+            <span className="ch-state" aria-hidden="true">
+              {who.state}
+            </span>
+          )}
         </div>
         <button className="icon-btn" type="button" aria-label="閉じる" onClick={() => store.setDock(false)}>
           <Ic name="x" />
@@ -98,35 +226,56 @@ export function Dock() {
       <p className="ctx">
         いま見ている画面：<b>{screenLabel(model, st)}</b>
       </p>
-      <div className="msgs" ref={msgsRef} role="log" aria-live="polite" aria-busy={cs.busy}>
+      <div
+        className="msgs"
+        ref={msgsRef}
+        role="log"
+        aria-live="polite"
+        aria-busy={cs.busy}
+        onScroll={e => {
+          // 下まで見ていれば、届いた答えについていく。上へ戻したときだけ、ついていくのをやめる
+          // （答えがのびて下が遠くなっただけのときは、やめない）
+          const el = e.currentTarget;
+          if (el.scrollHeight - el.scrollTop - el.clientHeight < 48) stick.current = true;
+          else if (el.scrollTop < lastTop.current - 2) stick.current = false;
+          lastTop.current = el.scrollTop;
+        }}
+      >
         {cs.messages.map(m =>
           m.role === 'user' ? (
             <div className="msg user" key={m.id}>
               <div className="bub">{m.text}</div>
             </div>
           ) : (
-            <div className="msg ai" key={m.id}>
-              <div className={'bub' + (m.thinking ? ' thinking' : '')}>{m.thinking ? '考えています…' : m.text}</div>
-              {m.figure && <Figure figure={m.figure} />}
-              {m.action && (
-                <button className="act" type="button" onClick={() => m.action && chat.runAction(m.action.run)}>
-                  <Ic name="arrow" />
-                  {m.action.label}
-                </button>
-              )}
-              {m.source && <p className="msrc">{m.source}</p>}
-            </div>
+            <AiMessage key={m.id} m={m} />
           )
         )}
       </div>
+      {/* 調べていることは、読み上げでも1行ずつ伝える（答えの欄は、答え終わるまで読み上げを待つ） */}
+      <p className="sr" role="status">
+        {activity}
+      </p>
       <div className="sugg">
         {!cs.busy &&
           suggestions(model, st, todayJst(store.now())).map(q => (
-            <button key={q} type="button" onClick={() => void chat.ask(q)}>
+            <button
+              key={q}
+              type="button"
+              onClick={() => void chat.ask(q)}
+              // 狭い画面では横に流れる1列なので、キーボードで移ったら、その質問例を左の端にそろえて全部見せる
+              // （列は質問例の左の端にぴたりと止まる作り（scroll-snap）なので、端にそろえないと、もとの位置に戻ってしまう）。
+              // 指やマウスで押したときは動かさない（押しているあいだに動くと、押したことにならない）
+              onFocus={e => {
+                if (e.currentTarget.matches(':focus-visible')) e.currentTarget.scrollIntoView({ block: 'nearest', inline: 'start' });
+              }}
+            >
               {q}
             </button>
           ))}
       </div>
+      <p className="ch-notice" id="q-notice" role="status" hidden={!notice}>
+        {notice}
+      </p>
       <form
         className="composer"
         onSubmit={e => {
@@ -135,7 +284,7 @@ export function Dock() {
         }}
       >
         <label className="sr" htmlFor="q">
-          質問を入力
+          質問を入力{max ? `（${max.toLocaleString('ja-JP')}字まで）` : ''}
         </label>
         <textarea
           id="q"
@@ -143,6 +292,8 @@ export function Dock() {
           rows={1}
           placeholder="例：防衛費はどこへ行く？"
           value={cs.input}
+          aria-invalid={over ? true : undefined}
+          aria-describedby={notice ? 'q-notice' : undefined}
           onChange={e => chat.setInput(e.target.value)}
           onKeyDown={e => {
             if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
@@ -161,8 +312,73 @@ export function Dock() {
           </button>
         )}
       </form>
-      <p className="dock-foot">{chat.provider.footnote}</p>
+      <Foot
+        line={
+          !ai ? (
+            <Sentences text={chat.provider.footnote || who.line} />
+          ) : !up ? (
+            <Sentences text={who.line} />
+          ) : sendsProfile ? (
+            <>質問と{meLink}の要約を、AIの提供元にも送ります。</>
+          ) : (
+            <>
+              <Sentences text={who.line} />
+              <span className="ch-s">{meLink}は送りません。</span>
+            </>
+          )
+        }
+        more={
+          <>
+            {who.more}
+            {up && (
+              <>
+                {sendsProfile ? 'マイページの設定の要約（立場・都道府県など）も、質問といっしょに送ります。送りたくないときは、' : 'マイページの設定は送りません。送る・送らないは、'}
+                <a href="#me" onClick={toMe}>
+                  マイページ
+                </a>
+                {sendsProfile ? 'で切りかえられます。' : 'で決められます。'}
+              </>
+            )}
+          </>
+        }
+      />
     </aside>
+  );
+}
+
+/** 文を「。」ごとにまとめて、折り返すときは文の切れ目で折り返す（文の途中で行が変わらないように） */
+function Sentences({ text }: { text: string }) {
+  return (
+    <>
+      {text
+        .split(/(?<=。)/)
+        .filter(Boolean)
+        .map((s, i) => (
+          <span className="ch-s" key={i}>
+            {s}
+          </span>
+        ))}
+    </>
+  );
+}
+
+/** 入力欄の下の説明：1行と、「くわしく」で開く残り */
+function Foot({ line, more }: { line: ReactNode; more: ReactNode }) {
+  const [open, setOpen] = useState(false);
+  const id = useId();
+  return (
+    <div className="dock-foot">
+      <div className="ch-foot">
+        <p className="ch-foot-l">{line}</p>
+        <button type="button" className="ch-foot-b ch-hit" aria-expanded={open} aria-controls={id} onClick={() => setOpen(!open)}>
+          {open ? 'とじる' : 'くわしく'}
+          <Ic name="chev" />
+        </button>
+      </div>
+      <p className="ch-foot-m" id={id} hidden={!open}>
+        {more}
+      </p>
+    </div>
   );
 }
 

@@ -6,7 +6,7 @@ import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/
 import type { ChatEvent, HealthResponse } from '../../shared/chat.ts';
 import type { ModelClient } from '../src/anthropic.ts';
 import type { Config } from '../src/config.ts';
-import { createApp, sseFrame } from '../src/http.ts';
+import { createApp, sseFrame, waitPhrase } from '../src/http.ts';
 import { fakeClient, store, testConfig, text, toolUse, type FakeTurn } from './helpers.ts';
 
 const ORIGIN = 'https://yukue.example';
@@ -70,6 +70,16 @@ describe('HTTP', () => {
     assert.equal(h.chat, true);
   });
 
+  test('GET /healthz：許可した画面からは読める（「AIに聞く」が、AIが答えるかを最初から示すため）。ほかの画面には許可を出さない', async () => {
+    const ok = await fetch(s.base + '/healthz', { headers: { origin: ORIGIN } });
+    assert.equal(ok.status, 200);
+    assert.equal(ok.headers.get('access-control-allow-origin'), ORIGIN);
+    assert.equal(ok.headers.get('access-control-expose-headers'), null);
+    assert.equal(((await ok.json()) as HealthResponse).chat, true);
+    const other = await fetch(s.base + '/healthz', { headers: { origin: 'https://other.invalid' } });
+    assert.equal(other.headers.get('access-control-allow-origin'), null);
+  });
+
   test('POST /api/chat：SSE で、text・tool・action・sources・done の順に届く', async () => {
     const res = await post(s.base + '/api/chat', QUESTION, { origin: ORIGIN });
     assert.equal(res.status, 200);
@@ -102,8 +112,11 @@ describe('HTTP', () => {
     assert.match(ok.headers.get('access-control-allow-headers') ?? '', /Content-Type/);
     const ng = await fetch(s.base + '/api/chat', { method: 'OPTIONS', headers: { origin: 'https://evil.example' } });
     assert.equal(ng.status, 403);
+    // 許可していない画面には、読んでよいという見出しを付けない（ブラウザーは事前確認で止め、画面には通信の失敗として見える。docs/server.md）
+    assert.equal(ng.headers.get('access-control-allow-origin'), null);
     const post403 = await post(s.base + '/api/chat', QUESTION, { origin: 'https://evil.example' });
     assert.equal(post403.status, 403);
+    assert.equal(post403.headers.get('access-control-allow-origin'), null);
     assert.equal(((await post403.json()) as { error: { code: string } }).error.code, 'forbidden_origin');
   });
 
@@ -168,6 +181,16 @@ describe('HTTP', () => {
 });
 
 describe('HTTP：鍵がないとき・使いすぎ', () => {
+  test('待ち時間の言い方：分か時間（秒では言わない）', () => {
+    assert.equal(waitPhrase(1), '約1分');
+    assert.equal(waitPhrase(30), '約1分');
+    assert.equal(waitPhrase(61), '約2分');
+    assert.equal(waitPhrase(600), '約10分');
+    assert.equal(waitPhrase(3599), '約60分');
+    assert.equal(waitPhrase(3600), '約1時間');
+    assert.equal(waitPhrase(12 * 3600 + 100), '約12時間');
+  });
+
   test('AIの鍵がないときは 503（MCP とデータの道具は使える）', async () => {
     const s = await start({ client: null });
     try {
@@ -179,6 +202,10 @@ describe('HTTP：鍵がないとき・使いすぎ', () => {
       assert.equal((await post(s.base + '/api/draft', { programId: 'jizoku-p', answers: {} })).status, 503);
       const h = (await (await fetch(s.base + '/healthz')).json()) as HealthResponse;
       assert.equal(h.chat, false);
+      // 許可した画面からも、鍵がないことが読める
+      const fromPage = await fetch(s.base + '/healthz', { headers: { origin: ORIGIN } });
+      assert.equal(fromPage.headers.get('access-control-allow-origin'), ORIGIN);
+      assert.equal(((await fromPage.json()) as HealthResponse).chat, false);
       const mcp = await post(s.base + '/mcp', { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'get_calendar', arguments: {} } }, { accept: 'application/json, text/event-stream' });
       assert.equal(mcp.status, 200);
     } finally {
@@ -194,7 +221,11 @@ describe('HTTP：鍵がないとき・使いすぎ', () => {
       const res = await post(s.base + '/api/chat', QUESTION);
       assert.equal(res.status, 429);
       assert.equal(res.headers.get('retry-after'), '300');
-      assert.equal(((await res.json()) as { error: { code: string } }).error.code, 'rate_limited');
+      const err = ((await res.json()) as { error: { code: string; message: string } }).error;
+      assert.equal(err.code, 'rate_limited');
+      // 待ち時間は分で言う（秒では言わない）
+      assert.match(err.message, /約5分待ってから/);
+      assert.doesNotMatch(err.message, /秒/);
     } finally {
       await s.close();
     }

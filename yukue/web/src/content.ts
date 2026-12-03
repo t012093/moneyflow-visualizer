@@ -143,20 +143,6 @@ export const PAGE_SIZE = 60;
 /** 収集の取り方の呼び名 */
 export const FETCH_KIND: Record<SourceStatus['kind'], string> = { rss: 'RSS', api: 'API', html: 'ページの巡回', file: 'ファイルの一括取得' };
 
-/** 「AIとつなぐ」に出す、コネクターの道具の一覧 */
-export const TOOLS: readonly { name: string; desc: string; badge?: string }[] = [
-  { name: 'show_flow', desc: 'お金の流れを図で表示する（年度・分野・階層を指定）' },
-  { name: 'get_budget_item', desc: '予算の項目や事業の金額、推移、出典を返す' },
-  { name: 'list_updates', desc: '政策の動きを、種類・分野・期間で一覧する' },
-  { name: 'get_update', desc: '1件の動きの要点、いまの段階、一次情報を返す' },
-  { name: 'find_programs', desc: '立場や地域に合う制度・補助金をさがす' },
-  { name: 'search', desc: '事業・法律・制度をキーワードで横断検索する' },
-  { name: 'match_programs', desc: 'ログインした人の設定に合う制度を、理由つきで返す', badge: 'ログインが必要' },
-  { name: 'prepare_application', desc: '申請に必要なものの一覧と、文章の下書きを返す（提出はしない）', badge: 'ログインが必要' }
-];
-
-export const MCP_URL = 'https://mcp.yukue.example/mcp';
-
 /** 「このサイトについて」：提出は本人が行う理由 */
 export const LAW_NOTE =
   '他人の依頼を受け、報酬を得て官公署に出す書類を作ることは、行政書士法で行政書士に限られています。2026年1月施行の改正で「いかなる名目によるかを問わず」と明記されました。雇用関係の助成金（キャリアアップ助成金など）は、社会保険労務士法で社会保険労務士の業務です。総務省の回答例では、利用者が自分の判断で書類を作るための道具なら、作成者は利用者本人とされています。一方、AIが文章の中身まで書くことについての公式の見解は、まだ見当たりません。そのため、ゆくえは本人が自分で書いて自分で出すのを助ける道具にとどめ、送信の代行はしません。下書きの機能を有料の範囲に入れる前に、専門家と所管の窓口に確認します。';
@@ -168,7 +154,10 @@ export const LAW_LINKS: readonly SourceLink[] = [
   { name: '外国にある第三者への提供（個人情報保護委員会）', url: 'https://www.ppc.go.jp/personalinfo/legal/guidelines_offshore/' }
 ];
 
-/** 「AIに聞く」の今の答え方（手元の規則で答える） */
-export const CHAT_MODE_LABEL = 'かんたん応答（試作）';
-export const CHAT_FOOTNOTE = 'あらかじめ用意した規則で答える、かんたん応答です。公開版では、出典つきでAIが答えます。';
-export const CHAT_GREETING = '国のお金の流れや、最近の政策の動きについて聞いてください。答えに合わせて、左の画面も動かします。';
+/**
+ * 「AIに聞く」を、決まった規則で答える「かんたん応答」が受け持つときの呼び名と、入力欄の下の1行（chat/local.ts）。
+ * 「くわしく」で開く説明と、サーバーのAIが答えるときの呼び名と説明は chat/texts.ts。
+ */
+export const CHAT_MODE_LABEL = 'かんたん応答';
+export const CHAT_FOOTNOTE = 'AIではなく、決まった規則で答えます。何も送りません。';
+export const CHAT_GREETING = '国のお金の流れや、最近の政策の動きについて聞いてください。答えに合わせて、サイトの画面も切り替えます。';

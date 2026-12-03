@@ -1,17 +1,19 @@
 /**
  * 「AIに聞く」の答え手（provider）の約束ごと。
- * いまは手元の規則で答える provider だけ（chat/local.ts）。
- * サーバーで動くAIの provider を足すときは、この ChatProvider を実装して App で差し替える。
+ * 答え手は2つ：手元の規則で答える「かんたん応答」（chat/local.ts）と、サーバーのAIが答えるもの（chat/remote.ts）。
+ * どちらを使うかは App.tsx で決める（ビルドのときにサーバーの場所 VITE_YUKUE_API があれば、サーバーのAI）。
  */
+import type { ChatAction, ChatTurn } from '../../../shared/chat.ts';
 import type { ViewId } from '../content.ts';
 import type { Model } from '../data/model.ts';
 import type { Condition } from '../lib/watch.ts';
 import type { UiState } from '../state/store.ts';
-import type { ThemeId } from '../types.ts';
+import type { SourceLink, ThemeId } from '../types.ts';
 
 /**
- * 画面を動かす操作。関数ではなく値で表すので、サーバーから返すこともできる。
- * 実行するのは chat/actions.ts の runViewAction。
+ * 画面を動かす操作。関数ではなく値で表すので、サーバーから返すこともできる（サーバーの ChatAction と同じ形）。
+ * 実行するのは chat/actions.ts の runViewAction。行き先のアドレスは、#flow/項目、#updates/動き、#watch/案件、
+ * #project/予算事業ID、#payee/法人番号、#search/ことば など。
  */
 export type ViewAction =
   /** お金の流れで項目をえらぶ。drill なら内訳まで開く */
@@ -30,7 +32,22 @@ export type ViewAction =
    * ウォッチの画面を開く。id は案件のID（その案件のカードまで動かす）。
    * target はウォッチの画面の中の要素の id（待ち受け「ws-…」、締切「wd-…」、欄「w-stand」など）。
    */
-  | { kind: 'watch'; id?: string; target?: string };
+  | { kind: 'watch'; id?: string; target?: string }
+  /** 行政事業レビューの事業を1件開く（予算事業ID、6桁） */
+  | { kind: 'project'; id: string }
+  /** 支出先の法人を1つ開く（法人番号、13桁） */
+  | { kind: 'payee'; id: string }
+  /** さがす を、このことばで開く */
+  | { kind: 'search'; query: string };
+
+/** サーバーの操作（ChatAction）は、どれもそのまま画面の操作として実行できる（できなければ、型の検査で止まる） */
+export const asViewAction = (a: ChatAction): ViewAction => a;
+
+/** 答えに付けるボタン。label はボタンの文字 */
+export interface ReplyAction {
+  label: string;
+  run: ViewAction;
+}
 
 /**
  * 答えと一緒に、この端末のウォッチを書きかえる操作。答えが届いたときに1回だけ行う
@@ -49,16 +66,40 @@ export interface FigureItem {
   theme?: ThemeId;
 }
 
+/**
+ * 答えに添える、控えめな知らせ。
+ * limit：上限で止まった（答えは残す）／refusal：AIが答えを控えた（答えの文と出典は捨て、画面を動かしたボタンは残す）／
+ * error：途中で失敗した（届いた分は残す）／wait：使いすぎで受け付けられなかった（待ち時間つき）／
+ * fallback：AIにつながらないので、かんたん応答が答えた（画面は、答えのいちばん上に「かんたん応答」と並べて出す）／stopped：利用者が止めた
+ */
+export interface ChatNote {
+  kind: 'limit' | 'refusal' | 'error' | 'wait' | 'fallback' | 'stopped';
+  text: string;
+}
+
 export interface ChatReply {
   text: string;
-  /** 答えと一緒に画面を動かす操作。届いたときに1回実行し、あとから押し直せるボタンも出す */
-  action?: { label: string; run: ViewAction };
+  /** 答えた側。'ai'：サーバーのAI／'local'：手元の規則（かんたん応答）。省くと、その provider の kind */
+  by?: 'ai' | 'local';
+  /** 画面を動かす操作が1つのとき（かんたん応答）。届いたときに1回実行し、あとから押し直せるボタンも出す */
+  action?: ReplyAction;
+  /** 画面を動かす操作がいくつもあるとき（サーバーのAI。届いた順）。最初の1つだけを実行し、どれもボタンとして残す。action があれば、その後ろに並ぶ */
+  actions?: ReplyAction[];
   /** この端末のウォッチを書きかえる操作（届いたときに1回だけ） */
   effects?: ChatEffect[];
   /** 横棒の小さな図 */
   figure?: { title: string; items: FigureItem[] };
-  /** 出典の一行 */
+  /** 答えのもとにした公式のページ。答えの下に、小さなリンクで出す */
+  sources?: SourceLink[];
+  /** 出典の一行（リンクにできないとき） */
   source?: string;
+  /** 答えに添える知らせ */
+  note?: ChatNote;
+  /**
+   * この答えで分かった、サーバーのAIにつながるか（サーバーのAIの provider だけが入れる）。
+   * up：サーバーが受けた（答えた・使いすぎで断った など）／down：AIにつながらず、かんたん応答が答えた
+   */
+  reach?: 'up' | 'down';
 }
 
 export interface ChatContext {
@@ -73,6 +114,10 @@ export interface ChatContext {
   screen: string;
   /** きょう（日本時間、YYYY-MM-DD） */
   today: string;
+  /** これまでのやりとり（古い順。最初のあいさつと、いまの質問は含まない） */
+  history?: readonly ChatTurn[];
+  /** サーバーのAIにつながるか（画面が知っていること）。'up' と分かるまで（'unknown'・'down'）は、設定の要約を送らない */
+  ai?: AiStatus;
 }
 
 export interface AskOptions {
@@ -80,12 +125,32 @@ export interface AskOptions {
   signal?: AbortSignal;
   /** 少しずつ届く答えを、その時点の全文で知らせる（使わなければ、届いた全文を画面側が順に表示する） */
   onText?: (textSoFar: string) => void;
+  /** いま調べていること（1行。「政策の動きを調べています」）。null で消す */
+  onActivity?: (label: string | null) => void;
+  /** 画面を動かす操作が届いた（届いた順）。画面は、この答えで最初の1つだけを、届いたときに実行する */
+  onAction?: (action: ReplyAction) => void;
 }
 
+/**
+ * サーバーのAIが、いま答えられるか。
+ * unknown：まだ分からない（確かめている）／up：AIが答える／down：AIにつながらない（鍵がない・サーバーに届かない）。
+ * down のあいだも質問はサーバーへ送り、AIが答えたら up に戻る。
+ */
+export type AiStatus = 'unknown' | 'up' | 'down';
+
 export interface ChatProvider {
-  /** 見出しの横に出す、答え方の呼び名 */
+  /** 'ai'：サーバーのAIが答える／'local'：手元の規則で答える。省くと 'local' */
+  readonly kind?: 'ai' | 'local';
+  /** 見出しの横に出す、答え方の呼び名（'local' のとき。'ai' のときは、AIにつながるかで画面が言い分ける） */
   readonly modeLabel: string;
-  /** 入力欄の下の説明 */
+  /** 入力欄の下の説明（1行。'local' のとき） */
   readonly footnote: string;
+  /** 1回に送れる質問の長さ（字）。超えたら送らずに、そう知らせる。省くと決まりなし */
+  readonly maxQuestionChars?: number;
+  /**
+   * サーバーのAIが、いま答えられるか確かめる（'ai' の provider だけ。サーバーの GET /healthz の chat を読む）。
+   * 読めなかったときも 'down'（このページからサーバーに届かない）
+   */
+  probe?(signal?: AbortSignal): Promise<'up' | 'down'>;
   ask(question: string, context: ChatContext, options?: AskOptions): Promise<ChatReply>;
 }

@@ -928,7 +928,11 @@ async function run() {
       if (isOverlay) await closeDock();
       await go('home');
       await openDock();
-      check(where, 'AIに聞く：答え方の表示', (await text('.dock .dock-t .tag')) === 'かんたん応答（試作）', await text('.dock .dock-t .tag'));
+      // サーバーの場所を入れずにビルドした画面：決まった規則で答える「かんたん応答」が答え、AIではないと名乗る
+      // 札の文字（読み上げ用の説明は除く）
+      const tagText = await page.locator('.dock .dock-t .tag').first().evaluate(el => el.firstChild.textContent);
+      check(where, 'AIに聞く：答え方の表示', tagText === 'かんたん応答', tagText);
+      check(where, 'AIに聞く：AIではなく決まった規則で答え、何も送らないと説明する', /AIではなく/.test(await text('.dock .dock-foot')) && /何も送りません/.test(await text('.dock .dock-foot')), await text('.dock .dock-foot'));
       const ctxLine = (await text('.dock .ctx')).replace(/\s+/g, '');
       check(where, 'AIに聞く：いま見ている画面', ctxLine === 'いま見ている画面：ホーム', ctxLine);
       const debt = data.budget.use.find(u => u.id === 'debt');
@@ -936,7 +940,8 @@ async function run() {
       await page.waitForSelector('.dock .msg.ai .act', { timeout: 15000 });
       const answer = await page.locator('.dock .msg.ai .bub').last().innerText();
       check(where, 'チャット：質問の例に答える', debt ? answer.includes(`${debt.long || debt.name}は`) && answer.includes('兆円') : answer.length > 20, answer.slice(0, 80));
-      check(where, 'チャット：答えに図と出典が付く', (await count('.dock .msg.ai .fig .hb')) >= 2 && (await count('.dock .msg.ai .msrc')) === 1, undefined);
+      const srcHrefs = await page.locator('.dock .msg.ai .ch-src a.srcl').evaluateAll(as => as.map(a => [a.getAttribute('href'), a.getAttribute('target')]));
+      check(where, 'チャット：答えに図と出典（公式のページへのリンク、新しいタブ）が付く', (await count('.dock .msg.ai .fig .hb')) >= 2 && srcHrefs.length >= 1 && srcHrefs.every(([h, t]) => h.startsWith('https://') && t === '_blank'), srcHrefs);
       check(where, 'チャット：画面を動かす（アドレスは、指した項目つき）', (await page.evaluate(() => location.hash)) === '#flow/debt' && (await count('section.view[data-view="flow"]')) === 1, await page.evaluate(() => location.hash));
       if (debt) check(where, 'チャット：流れ図でその項目を開く', (await text('.crumb .cur')) === debt.name, await text('.crumb .cur'));
       check(where, 'チャット：質問の例が画面に合わせて変わる', (await page.locator('.dock .sugg button').first().innerText()).includes('は何に使われているの？'), undefined);
@@ -1000,14 +1005,23 @@ async function run() {
 
       /* ---------- AIとつなぐ ---------- */
       await go('connect');
-      check(where, 'AIとつなぐ：会話の中の図', (await count('#v-connect svg.fl g.nd')) > 3, await count('#v-connect svg.fl g.nd'));
-      check(where, 'AIとつなぐ：道具の一覧', (await count('#v-connect .tool')) === 8, await count('#v-connect .tool'));
-      await page.click('#v-connect .url button');
+      // 道具の一覧は、サーバーの道具の定義から書き出したもの（yukue/server/connector-tools.json）と同じ
+      const connectorTools = JSON.parse(fs.readFileSync(path.join(__dirname, '../../server/connector-tools.json'), 'utf8')).tools.map(t => t.name);
+      const shownTools = await page.locator('#v-connect .cn-tool code').allInnerTexts();
+      check(where, 'AIとつなぐ：道具の一覧（サーバーの定義と同じ）', JSON.stringify(shownTools) === JSON.stringify(connectorTools), shownTools);
+      // この確かめは、公開しているコネクターの場所を入れずにビルドした画面で行う
+      // アプリごとの手順は、名前のついた開閉にたたんである。手元で動かす方法の「Claude Code」を開いて確かめる
+      check(where, 'AIとつなぐ：アプリごとの手順は、はじめはたたんである', (await count('#v-connect details[open]')) === 0, undefined);
+      const codeSteps = page.locator('#v-connect details.cn-app', { has: page.locator('summary span', { hasText: /^Claude Code$/ }) }).last();
+      await codeSteps.locator('summary').click();
+      check(where, 'AIとつなぐ：公開していないと言い、手元で動かす手順を出す', (await count('#v-connect .cn-none')) === 1 && (await text('#v-connect')).includes('claude mcp add --transport stdio'), undefined);
+      await codeSteps.locator('.cn-copy').click();
       await page.waitForTimeout(100);
-      check(where, 'AIとつなぐ：URLをコピー', ['コピーしました', '選択しました'].includes(await text('#v-connect .url button span')), await text('#v-connect .url button span'));
-      await page.click('#v-connect .widget-h button');
-      await page.waitForSelector('section.view[data-view="flow"]');
-      check(where, 'AIとつなぐ：「ゆくえで開く」で内訳を開く', (await text('.crumb .cur')) === '防衛', await text('.crumb .cur'));
+      check(where, 'AIとつなぐ：コマンドをコピー', (await codeSteps.locator('.cn-copy span').first().innerText()) === 'コピー済み', await codeSteps.locator('.cn-copy span').first().innerText());
+      const connectLinks = await page.locator('#v-connect a[target="_blank"]').evaluateAll(as => as.map(a => a.getAttribute('href')));
+      check(where, 'AIとつなぐ：公式の説明へのリンクは https', connectLinks.length >= 3 && connectLinks.every(h => h.startsWith('https://')), connectLinks);
+      await noOverflow('connect');
+      await go('flow');
 
       /* ---------- 戻る・進む、直接のURL ---------- */
       await page.goBack();

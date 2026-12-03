@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { CHAT_MODE_LABEL } from '../content.ts';
 import { applyPreset, PF0 } from '../lib/profile.ts';
 import { AppStore, type Env } from '../state/store.ts';
@@ -57,11 +57,20 @@ describe('かんたん応答（手元の規則で答える）', () => {
     const a = ask('防衛費は何に使われているの？');
     expect(a.text).toContain('防衛関係費は9.0兆円で、一般会計の7.3%にあたります。');
     expect(a.text).toContain('内訳で大きいのは装備品の購入・開発（3.6兆円）と人件・糧食費（2.3兆円）です。');
-    expect(a.text).toContain('2017年度の5.1兆円から、10年で3.9兆円増えています。');
+    // 推移は2017〜2026年度の当初予算（10年度分なので、9年での変化）
+    expect(a.text).toContain('当初予算で比べると、2017年度の5.1兆円から2026年度の9.0兆円へ、9年で3.9兆円増えています。');
     expect(a.action).toEqual({ label: 'お金の流れ › 防衛 を表示', run: { kind: 'flow', id: 'defense', drill: true } });
     expect(a.figure?.title).toBe('防衛の内訳');
     expect(a.figure?.items.map(i => i.name)).toEqual(['装備品の購入・開発', '人件・糧食費', '維持整備・弾薬・燃料', '施設・基地対策']);
     expect(a.source).toBe('出典：財務省「令和8年度予算及び財政投融資計画の説明」');
+  });
+
+  it('設定の扱いを聞かれたら、マイページと同じことを言う（AIが答えるときだけ、サーバーとAIの提供元に要約を送る）', () => {
+    const a = setup().ask('設定はどう扱われるの？');
+    expect(a.text).toContain('この端末に保存されます');
+    expect(a.text).toContain('「AIに聞く」でAIが答えるとき、短い要約を質問に添えて、このサイトのサーバーとAIの提供元に送ります。');
+    expect(a.text).not.toMatch(/にだけ使います|AIに渡ります/);
+    expect(a.action).toEqual({ label: 'マイページを開く', run: { kind: 'view', view: 'me' } });
   });
 
   it('関連する最近の動きは、重要度の高いものをえらぶ。ふだん外している発表（noise）からは選ばない', () => {
@@ -78,7 +87,8 @@ describe('かんたん応答（手元の規則で答える）', () => {
     expect(big.action?.run).toEqual({ kind: 'flow', id: 'social', drill: false });
     expect(big.figure?.items).toHaveLength(8);
     const rev = ask('税収はどこから来ている？');
-    expect(rev.text).toContain('財源122.3兆円のうち、税収は83.8兆円（68.5%）です。');
+    // 公表の税収は83.7兆円（837,350億円。yukue/docs/budget-sources.md）。税目の値を足すと四捨五入で83.8になるため、総額から税でない財源を引く
+    expect(rev.text).toContain('財源122.3兆円のうち、税収は83.7兆円（68.5%）です。');
     expect(rev.action?.run).toEqual({ kind: 'flow', id: 'bond', drill: false });
     const one = ask('消費税は全体のどれくらい？');
     expect(one.text).toContain('消費税は26.7兆円で、一般会計の財源の21.8%です。');
@@ -105,7 +115,7 @@ describe('かんたん応答（手元の規則で答える）', () => {
       '社会保障に関係する動きです。\n・11/21 年金の検討会を開催（発表）\n・11/20 B型肝炎の給付金、請求できる期限を延ばす改正法が公布（法律・公布）'
     );
     expect(social.action?.run).toEqual({ kind: 'updates', type: 'all', theme: 'social' });
-    expect(ask('防衛に関係する最近の動きは？').text).toBe('その条件に合う動きは、この試作版のデータには含まれていません。');
+    expect(ask('防衛に関係する最近の動きは？').text).toBe('その条件に合う動きは、このサイトのデータにはありません。');
   });
 
   it('「題」で聞かれたら、その動きを説明して開く。要点（qa）や段階がなければ、要約だけ', () => {
@@ -150,7 +160,9 @@ describe('かんたん応答（手元の規則で答える）', () => {
     const { ask } = setup();
     expect(ask('入れた情報は何に使われるの？').action?.run).toEqual({ kind: 'view', view: 'me' });
     const other = ask('こんにちは');
-    expect(other.text).toContain('令和8年度一般会計の流れ、最近の政策の動き、制度の一覧について答えられます。');
+    expect(other.text).toContain('かんたん応答は、決まった規則で、このサイトのデータから答えます。');
+    expect(other.text).toContain('令和8年度一般会計のお金の流れ（財源・使いみち・その内訳と推移）、最近の政策の動き、制度の一覧、ウォッチの案件についてです。');
+    expect(other.text).not.toMatch(/試作|サンプル/);
     expect(other.action).toBeUndefined();
   });
 
@@ -273,11 +285,13 @@ describe('会話の進行', () => {
     const done = chat.ask('なにか');
     await Promise.resolve();
     expect(chat.getState().busy).toBe(true);
-    expect(chat.getState().messages[2]).toMatchObject({ text: '途中まで', thinking: false });
+    // 届いた文は、次の1こまで出す
+    await vi.waitFor(() => expect(chat.getState().messages[2]).toMatchObject({ text: '途中まで', thinking: false }));
     chat.stop();
     await done;
     expect(chat.getState().busy).toBe(false);
-    expect(chat.getState().messages[2]?.text).toBe('途中まで\n（止めました）');
+    // 届いたところまでを残し、止めたことを添える
+    expect(chat.getState().messages[2]).toMatchObject({ text: '途中まで', thinking: false, note: { kind: 'stopped', text: '止めました。ここまでの答えです。' } });
   });
 
   it('答えを取得できなかったときは、そのことを伝える', async () => {
@@ -285,7 +299,7 @@ describe('会話の進行', () => {
     const broken: ChatProvider = { modeLabel: '', footnote: '', ask: () => Promise.reject(new Error('down')) };
     const chat = new ChatController(store, broken, () => true);
     await chat.ask('なにか');
-    expect(chat.getState().messages[2]?.text).toBe('うまく答えを取得できませんでした。もう一度お試しください。');
+    expect(chat.getState().messages[2]).toMatchObject({ text: '', thinking: false, note: { kind: 'error', text: 'うまく答えを取得できませんでした。もう一度お試しください。' } });
     expect(chat.getState().busy).toBe(false);
   });
 

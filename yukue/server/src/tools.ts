@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import type { ChatAction, ChatViewId } from '../../shared/chat.ts';
+import type { ChatAction, ChatActionKind, ChatViewId } from '../../shared/chat.ts';
 import type { CatalogItem, JGrant, Matter, RsProject, RsProjectLite, SourceLink, ThemeId, UpdateItem } from '../../shared/types.ts';
 import { looselyIncludes, ministryName, type Budget, type BudgetEntry, type DataStore, type Indexed, type Prog, type RsIdx } from './data.ts';
 import { addDays, capLimit, clip, dedupeSources, fmtCho, fmtYen, isHttps, looserTerms, norm, pct, perPerson, score, terms, YMD_RE } from './text.ts';
@@ -35,6 +35,8 @@ export interface Tool {
   name: string;
   /** 画面や Claude の一覧に出す日本語の名前 */
   title: string;
+  /** 人に向けた1行の説明（画面の「AIとつなぐ」の道具の一覧に出す。connector-tools.json） */
+  summary: string;
   /** 「AIに聞く」で、調べているあいだに出す言い方 */
   label: string;
   description: string;
@@ -47,6 +49,7 @@ export interface Tool {
 function tool<S extends z.ZodObject>(def: {
   name: string;
   title: string;
+  summary: string;
   label: string;
   description: string;
   input: S;
@@ -56,6 +59,7 @@ function tool<S extends z.ZodObject>(def: {
   return {
     name: def.name,
     title: def.title,
+    summary: def.summary,
     label: def.label,
     description: def.description,
     schema: def.input,
@@ -97,6 +101,7 @@ const THEME_NAMES: Record<ThemeId, string> = {
   whole: '予算全体・税'
 };
 const AUD_NAMES: Record<string, string> = { family: '子育て世帯', person: '個人', biz: '事業者・中小企業', npo: 'NPO・団体', local: '自治体' };
+/** 「画面を切り替えるだけ」で開ける画面と、その名前（ChatViewId のすべて。足りないと型の検査で止まる） */
 const VIEW_NAMES: Record<ChatViewId, string> = {
   home: 'ホーム',
   flow: 'お金の流れ',
@@ -106,8 +111,31 @@ const VIEW_NAMES: Record<ChatViewId, string> = {
   me: 'マイページ',
   apply: '申請の準備',
   connect: 'AIとつなぐ',
-  about: 'このサイトについて'
+  about: 'このサイトについて',
+  projects: '事業と支出先',
+  search: 'さがす'
 };
+
+/** show_on_screen の view で選べる画面（VIEW_NAMES の並び） */
+export const SCREEN_VIEWS = Object.keys(VIEW_NAMES) as [ChatViewId, ...ChatViewId[]];
+
+/**
+ * show_on_screen で頼める操作の種類と、それぞれに使う項目（AIへの説明）。
+ * お金の流れ（flow）は show_flow が出すので、ここにはない。ChatAction のほかの種類は、すべてここにある（足りないと型の検査で止まる）
+ */
+const SCREEN_KIND_NOTES: Record<Exclude<ChatActionKind, 'flow'>, string> = {
+  update: 'id：動きのID',
+  updates: 'type・theme で絞り込んだ政策の動き',
+  programs: 'aud：立場、matched：あなたに合う制度',
+  apply: 'id：制度のID、申請の準備',
+  watch: 'id：案件のID',
+  project: 'id：予算事業ID（6桁）',
+  payee: 'id：支出先の法人番号（13桁）',
+  search: 'query：横断検索のことば',
+  view: 'view：' + SCREEN_VIEWS.join('・')
+};
+
+export const SCREEN_KINDS = Object.keys(SCREEN_KIND_NOTES) as [Exclude<ChatActionKind, 'flow'>, ...Exclude<ChatActionKind, 'flow'>[]];
 const WRITTEN_BY: Record<string, string> = { curated: '人が確かめて書いた', ai: 'AIが発表の本文から整えた', rules: '題と発表元から規則で分類した' };
 
 /** 行政事業レビューのデータを使うときに、必ず添える注意 */
@@ -375,6 +403,7 @@ const unavailable = (what: string) => ({ available: false, note: `${NOT_LOADED}�
 const showFlow = tool({
   name: 'show_flow',
   title: 'お金の流れを表示する',
+  summary: '予算の財源と使いみちの全体、または1つの分野の内訳を返します',
   label: 'お金の流れを調べています',
   description:
     '国の一般会計予算のお金の流れ（財源 → 使いみち）を返し、画面に図を表示します。id を省くと全体（財源と使いみちの一覧、総額に占める割合、国民1人あたり）。' +
@@ -415,6 +444,7 @@ const showFlow = tool({
 const getBudgetItem = tool({
   name: 'get_budget_item',
   title: '予算の項目をくわしく見る',
+  summary: '予算の項目1つ（または事業1件）の金額・割合・1人あたりの額・推移を返します',
   label: '予算の項目を調べています',
   description:
     '予算の1項目（使いみち・その内訳・財源）または行政事業レビューの事業1件について、金額、総額に占める割合、国民1人あたり、推移（あれば）、説明、出典を返します。' +
@@ -448,6 +478,7 @@ const getBudgetItem = tool({
 const listUpdates = tool({
   name: 'list_updates',
   title: '政策の動きを一覧する',
+  summary: '政策の動きを、種類・分野・期間・発表元・ことばで絞り、新しい順に返します',
   label: '政策の動きを調べています',
   description:
     '各府省・国会・首相官邸の発表から集めた「政策の動き」（法律・予算・税・制度・補助金・その他の発表）を、新しい順に一覧します。' +
@@ -492,6 +523,7 @@ const listUpdates = tool({
 const getUpdate = tool({
   name: 'get_update',
   title: '政策の動きを1件くわしく見る',
+  summary: '政策の動き1件の要約・いまの段階・資料・一次情報のリンクを返します',
   label: '政策の動きをくわしく見ています',
   description:
     '政策の動き1件の全体を返します：要約、いまの段階、「何が変わる／だれに関係／いつから」（あれば）、発表に付いていた資料と、資料から作ったポイント（ページと元の文つき）、一次情報のリンク、関係する案件。' +
@@ -534,6 +566,7 @@ const getUpdate = tool({
 const findPrograms = tool({
   name: 'find_programs',
   title: '制度・補助金をさがす',
+  summary: '制度とJグランツの補助金を、立場・地域・ことば・締切でさがします',
   label: '制度・補助金をさがしています',
   description:
     '個人・家庭・事業者などが使える制度と補助金をさがします。2種類を分けて返します：人が公式ページをもとに整えた主な制度（curated）と、Jグランツ（国の補助金の電子申請サイト）に載っている補助金（jgrants）。' +
@@ -604,6 +637,7 @@ const findPrograms = tool({
 const search = tool({
   name: 'search',
   title: 'まとめて検索する',
+  summary: '動き・制度・案件・予算・事業・データの目録を、ことばでまとめて探します',
   label: 'データ全体から探しています',
   description:
     'ことばで、政策の動き・制度と補助金・案件・予算の項目・行政事業レビューの事業・国のデータの目録をまとめて検索し、種類ごとに返します。' +
@@ -689,6 +723,7 @@ const search = tool({
 const listMatters = tool({
   name: 'list_matters',
   title: '案件の進み具合を一覧する',
+  summary: '法案や予算の編成など、時間をかけて進む案件と、いまの段階を返します',
   label: '案件の進み具合を調べています',
   description:
     '時間をかけて進む案件（国会に出ている法案、来年度予算・補正予算の編成など）を一覧します。いまの段階、次に起きること、まだ決まっていないことの数を返します。' +
@@ -715,6 +750,7 @@ const listMatters = tool({
 const getMatter = tool({
   name: 'get_matter',
   title: '案件を1件くわしく見る',
+  summary: '案件1件の経過、まだ決まっていないこと、次の節目を返します',
   label: '案件の経過を調べています',
   description:
     '案件1件の全体を返します：段階の並びといまの段階、日付つきの出来事、まだ決まっていないこと（発表で「未定」とされたものか、発表に書かれていないものかの区別と、元の言葉）、次の節目、一次情報。' +
@@ -763,6 +799,7 @@ const getMatter = tool({
 const searchProjects = tool({
   name: 'search_projects',
   title: '事業をさがす（行政事業レビュー）',
+  summary: '行政事業レビューの事業を、ことば・府省庁・区分でさがします',
   label: '国の事業を調べています',
   description:
     '行政事業レビューに載っている国の事業（約5,800件）を、ことば・府省庁・主要経費の区分でさがし、今年度の当初予算、前年度の執行額と執行率、翌年度の要求額を返します。' +
@@ -801,6 +838,7 @@ const searchProjects = tool({
 const getProject = tool({
   name: 'get_project',
   title: '事業を1件くわしく見る（行政事業レビュー）',
+  summary: '事業1件の年度ごとの予算と執行、主な支出先を返します',
   label: '事業の予算と支出先を調べています',
   description:
     '行政事業レビューの事業1件について、目的と概要、実施方法、年度ごとの予算と執行、主な支出先（法人名・金額・契約の方式・役割）、公式のレビューシートを返します。' +
@@ -854,6 +892,7 @@ const getProject = tool({
 const searchPayees = tool({
   name: 'search_payees',
   title: '支出先の法人をさがす',
+  summary: '国の事業からお金を受け取った法人を、名前か法人番号でさがします',
   label: '支出先を調べています',
   description:
     '行政事業レビューで、国の事業からお金を受け取った法人を、名前か法人番号（13桁）でさがします。記載された支出額の合計、記載の件数、金額の大きい事業を返します。' +
@@ -889,6 +928,7 @@ const searchPayees = tool({
 const searchDatasets = tool({
   name: 'search_datasets',
   title: '国のデータの目録をさがす',
+  summary: 'e-Govデータポータルにある、国のデータの目録をさがします',
   label: '国のデータの目録を探しています',
   description:
     'e-Govデータポータルの、国や自治体が公開しているデータセットの目録を、ことば・機関・ファイルの形式（CSV・XLSX・PDF など）でさがします。題、機関、形式、更新日、ページのURLを返します。' +
@@ -925,6 +965,7 @@ const searchDatasets = tool({
 const getCalendar = tool({
   name: 'get_calendar',
   title: 'これからの予定を見る',
+  summary: 'これからの締切や会議などの予定を、日付の近い順に返します',
   label: 'これからの予定を見ています',
   description:
     'これからの予定（締切、会議、予算の決定の時期など）を、日付の近い順に返します。「今月の締切は？」「来週なにがある？」と聞かれたら使います。日付が決まっていないものは、目安の時期（「12月下旬」など）で書いてあります。',
@@ -951,21 +992,23 @@ const getCalendar = tool({
 const showOnScreen = tool({
   name: 'show_on_screen',
   title: '画面に表示する',
+  summary: '「AIに聞く」の答えに合わせて、このサイトの画面を切り替えます',
   label: '画面を切り替えています',
   chatOnly: true,
   description:
-    '答えに合わせて、利用者が見ている画面を切り替えます。答えに出てきた1件の動き・案件・事業・制度の一覧などを、利用者がその場で確かめられるようにしたいときに使います（1回の答えで1回まで）。' +
-    'kind ごとに使う項目：update（id：動きのID）、updates（type・theme で絞り込んだ政策の動き）、programs（aud：立場、matched：あなたに合う制度）、apply（id：制度のID、申請の準備）、' +
-    'watch（id：案件のID）、project（id：予算事業ID）、search（query：横断検索のことば）、view（view：home・flow・updates・find・watch・me・apply・connect・about）。お金の流れの図は show_flow を使います。',
+    '答えに合わせて、利用者が見ている画面を切り替えます。答えに出てきた1件の動き・案件・事業・支出先や、制度の一覧・検索の結果などを、利用者がその場で確かめられるようにしたいときに使います（1回の答えで1回まで）。' +
+    'kind ごとに使う項目：' +
+    SCREEN_KINDS.map(k => `${k}（${SCREEN_KIND_NOTES[k]}）`).join('、') +
+    '。お金の流れの図は show_flow を使います。',
   input: z.object({
-    kind: z.enum(['update', 'updates', 'programs', 'apply', 'watch', 'project', 'search', 'view']),
+    kind: z.enum(SCREEN_KINDS),
     id: z.string().optional(),
     type: z.enum([...UPDATE_TYPE_IDS, 'all']).optional(),
     theme: z.enum([...THEME_IDS, 'all']).optional(),
     aud: z.enum([...AUD_IDS, 'all']).optional(),
     matched: z.boolean().optional(),
     query: z.string().optional(),
-    view: z.enum(['home', 'flow', 'updates', 'find', 'watch', 'me', 'apply', 'connect', 'about']).optional()
+    view: z.enum(SCREEN_VIEWS).optional()
   }),
   handler: (q, { data }) => {
     const fail = (note: string): ToolResult => ({ ok: false, note, sources: [] });
@@ -996,6 +1039,15 @@ const showOnScreen = tool({
         const idx = data.rsIndex();
         if (!idx) return fail(NOT_LOADED + '（行政事業レビュー）');
         return q.id && idx.byId.has(q.id) ? done({ label: 'この事業を開く', action: { kind: 'project', id: q.id } }) : fail('その予算事業IDの事業はありません。');
+      }
+      case 'payee': {
+        const p = data.payees();
+        if (!p) return fail(NOT_LOADED + '（支出先）');
+        // 法人番号は、全角・空白・ハイフンが混じっていても読む（search_payees と同じ）
+        const corp = (q.id ?? '').normalize('NFKC').replace(/[\s-]/g, '');
+        return /^\d{13}$/.test(corp) && p.byCorp.has(corp)
+          ? done({ label: 'この支出先を開く', action: { kind: 'payee', id: corp } })
+          : fail('その法人番号の支出先はありません。search_payees で探してください。');
       }
       case 'search': {
         const query = clip(q.query, 60);

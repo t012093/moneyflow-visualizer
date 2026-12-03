@@ -68,7 +68,7 @@ function SourceRow({ s, listed, grants }: { s: SourceStatus; listed: number; gra
 }
 
 export function AboutView() {
-  const { store, model } = useApp();
+  const { store, model, chat } = useApp();
   const { fy, data } = model;
   const run = data.run;
   const finished = dateTimeLabel(run?.finishedAt);
@@ -123,7 +123,9 @@ export function AboutView() {
             <div>
               <dt>右側の「AIに聞く」</dt>
               <dd>
-                いまは、あらかじめ用意した規則で答える「かんたん応答」です。答えの根拠は、この画面に出しているデータだけです。公開版では、出典つきでAIが答えます。
+                {chat.provider.kind === 'ai'
+                  ? 'AIが、このサイトに載せているデータを調べて答え、出典を付けます。AIにつながらないときは、決まった規則で答える「かんたん応答」が代わりに答えます。'
+                  : 'AIではなく、決まった規則で答える「かんたん応答」です。答えの根拠は、このサイトに載せているデータだけです。'}
               </dd>
             </div>
             <div>

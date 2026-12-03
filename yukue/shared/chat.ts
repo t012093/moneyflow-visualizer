@@ -39,13 +39,19 @@ export interface ChatRequest {
 
 /* ---------- 画面を動かす操作 ---------- */
 
-/** 画面のID（yukue/web/src/content.ts の ViewId と同じ値） */
-export type ChatViewId = 'home' | 'flow' | 'updates' | 'find' | 'watch' | 'me' | 'apply' | 'connect' | 'about';
+/**
+ * 「画面を切り替えるだけ」（kind: 'view'）で開ける画面のID。yukue/web/src/content.ts の ViewId のうち、
+ * 1件を指さなくても開ける画面（1件の事業・1つの支出先は、project・payee の操作で開く）。
+ * サーバーの show_on_screen の view の選択肢（yukue/server/src/tools.ts の SCREEN_VIEWS）と、そろえておく。
+ */
+export type ChatViewId = 'home' | 'flow' | 'updates' | 'find' | 'watch' | 'me' | 'apply' | 'connect' | 'about' | 'projects' | 'search';
 
 /**
- * AIが「画面にこれを出して」と頼む操作。
- * flow〜watch は、画面の ViewAction（yukue/web/src/chat/types.ts）と同じ形。
- * project・search は、これから画面に足す行き先。
+ * AIが「画面にこれを出して」と頼む操作。画面の ViewAction（yukue/web/src/chat/types.ts）と同じ形で、
+ * 画面はどれも実行できる（行き先のアドレスは #flow/項目、#updates/動き、#watch/案件、#project/予算事業ID、
+ * #payee/法人番号、#search/ことば など）。
+ * サーバーが送る種類（kind）は、tools.ts の SCREEN_KINDS（show_on_screen）と show_flow の flow。
+ * 種類を足すときは、サーバーと画面の両方のテストにある一覧も直す。
  */
 export type ChatAction =
   /** お金の流れで項目をえらぶ。drill なら内訳まで開く */
@@ -64,8 +70,13 @@ export type ChatAction =
   | { kind: 'watch'; id?: string; target?: string }
   /** 行政事業レビューの事業を開く（予算事業ID、6桁） */
   | { kind: 'project'; id: string }
+  /** 行政事業レビューの支出先（法人）を開く（法人番号、13桁） */
+  | { kind: 'payee'; id: string }
   /** 横断検索を、このことばで開く */
   | { kind: 'search'; query: string };
+
+/** 操作の種類の名前 */
+export type ChatActionKind = ChatAction['kind'];
 
 /* ---------- 受け取るもの（SSE のイベント） ---------- */
 

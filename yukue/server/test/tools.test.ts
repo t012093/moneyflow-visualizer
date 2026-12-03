@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
-import { inputJsonSchema, MCP_TOOLS, NOT_LOADED, RS_CAVEATS, TOOL_BY_NAME, TOOLS } from '../src/tools.ts';
+import { inputJsonSchema, MCP_TOOLS, NOT_LOADED, RS_CAVEATS, SCREEN_KINDS, SCREEN_VIEWS, TOOL_BY_NAME, TOOLS } from '../src/tools.ts';
 import { ctx, store, tempData } from './helpers.ts';
 
 const data = store();
@@ -472,6 +472,34 @@ describe('show_on_screen', () => {
     withoutOptional(d => {
       assert.match(screen({ kind: 'watch', id: 'm:vat' }, d).note, new RegExp(NOT_LOADED));
       assert.match(screen({ kind: 'project', id: '000001' }, d).note, new RegExp(NOT_LOADED));
+      assert.match(screen({ kind: 'payee', id: '5010001080795' }, d).note, new RegExp(NOT_LOADED));
     });
+  });
+
+  test('支出先（法人番号）：あるものだけ。全角や区切りの混じった番号も読む', () => {
+    assert.deepEqual(screen({ kind: 'payee', id: '5010001080795' }).screen, { label: 'この支出先を開く', action: { kind: 'payee', id: '5010001080795' } });
+    assert.deepEqual(screen({ kind: 'payee', id: '５０１０００１-０８０７９５' }).screen.action, { kind: 'payee', id: '5010001080795' });
+    assert.equal(screen({ kind: 'payee', id: '1234567890123' }).ok, false);
+    assert.equal(screen({ kind: 'payee', id: '501000108079' }).ok, false);
+    assert.equal(screen({ kind: 'payee' }).ok, false);
+  });
+
+  test('画面を切り替えるだけ：事業と支出先、さがす も開ける', () => {
+    assert.deepEqual(screen({ kind: 'view', view: 'projects' }).screen, { label: '事業と支出先を開く', action: { kind: 'view', view: 'projects' } });
+    assert.deepEqual(screen({ kind: 'view', view: 'search' }).screen, { label: 'さがすを開く', action: { kind: 'view', view: 'search' } });
+    assert.equal(TOOL_BY_NAME.get('show_on_screen')!.run({ kind: 'view', view: 'project' }, ctx(data)).ok, false, '1件を指す画面は view では開かない');
+  });
+
+  // 画面（yukue/web/src/chat/actions.test.ts）にも同じ一覧がある。種類を足すときは、両方を直す
+  test('頼める操作の種類と画面の一覧（画面の側と同じ）', () => {
+    assert.deepEqual(['flow', ...SCREEN_KINDS], ['flow', 'update', 'updates', 'programs', 'apply', 'watch', 'project', 'payee', 'search', 'view']);
+    assert.deepEqual(SCREEN_VIEWS, ['home', 'flow', 'updates', 'find', 'watch', 'me', 'apply', 'connect', 'about', 'projects', 'search']);
+    const schema = inputJsonSchema(TOOL_BY_NAME.get('show_on_screen')!) as unknown as { properties: Record<string, { enum?: string[] }> };
+    assert.deepEqual(schema.properties.kind!.enum, [...SCREEN_KINDS]);
+    assert.deepEqual(schema.properties.view!.enum, [...SCREEN_VIEWS]);
+    // AIへの説明にも、すべての種類と画面が書いてある
+    const desc = TOOL_BY_NAME.get('show_on_screen')!.description;
+    for (const k of SCREEN_KINDS) assert.ok(desc.includes(`${k}（`), k);
+    for (const v of SCREEN_VIEWS) assert.ok(desc.includes(v), v);
   });
 });

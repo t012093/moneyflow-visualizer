@@ -1,17 +1,17 @@
 /**
- * かんたん応答：AIを使わず、手元の規則だけで答える。
- * プロトタイプの localAnswer とその仲間（ansTheme など）を、読み込んだデータに合わせて移したもの。
+ * かんたん応答：AIを使わず、決まった規則で、このサイトのデータから答える。
+ * サーバーのAIがないとき（VITE_YUKUE_API を入れずにビルドしたとき）と、AIにつながらなかったときに答える。
  * ウォッチに関わる聞き方（chat/watch.ts）は、ほかより先に見る。
- * 答えの根拠は、画面に出しているデータだけ。
+ * 答えの根拠は、画面に出しているデータだけ。お金の流れの数字には、予算データ（yukue/data/budget）の出典のリンクを付ける。
  */
 import { AUD, CHAT_FOOTNOTE, CHAT_MODE_LABEL, LV, typeInfo, type AudId } from '../content.ts';
 import { slashDate } from '../lib/dates.ts';
 import { fmtCho } from '../lib/format.ts';
 import { matchPrograms } from '../lib/match.ts';
 import { profileSummary } from '../lib/profile.ts';
-import { isPassedLaw, pickByTheme, resolveBriefing, stageName } from '../lib/updates.ts';
+import { isHttps, isPassedLaw, safeLinks, pickByTheme, resolveBriefing, stageName } from '../lib/updates.ts';
 import { applyProgramOf } from '../state/store.ts';
-import type { Program, ThemeId, UpdateItem } from '../types.ts';
+import type { Program, SourceLink, ThemeId, UpdateItem } from '../types.ts';
 import type { ChatContext, ChatProvider, ChatReply } from './types.ts';
 import { watchAnswer } from './watch.ts';
 
@@ -48,7 +48,28 @@ const stageNote = (u: UpdateItem): string => {
   return s ? `（${s}）` : '';
 };
 
-const NOT_IN_DATA = 'その条件に合う動きは、この試作版のデータには含まれていません。';
+const NOT_IN_DATA = 'その条件に合う動きは、このサイトのデータにはありません。';
+
+/**
+ * 予算データの出典（budget.sources）のうち、id で指したものをリンクにする（重なりなし、https だけ）。
+ * mof-stat19（各年度の当初予算の推移）・stat-pop（人口）・mof-point（税の内訳）は yukue/docs/budget-sources.md の id。
+ */
+function budgetLinks(ctx: ChatContext, ids: readonly (string | undefined)[]): SourceLink[] | undefined {
+  const all = ctx.model.budget.sources ?? [];
+  const out: SourceLink[] = [];
+  for (const id of ids) {
+    const s = id ? all.find(x => x.id === id) : undefined;
+    if (s && isHttps(s.url) && !out.some(o => o.url === s.url)) out.push({ name: s.name, url: s.url });
+  }
+  return out.length ? out : undefined;
+}
+
+/** 動きの一次情報のリンク（https だけ。4件まで） */
+const updateLinks = (us: readonly UpdateItem[]): SourceLink[] | undefined => {
+  const out: SourceLink[] = [];
+  for (const l of us.flatMap(u => safeLinks(u.links))) if (!out.some(o => o.url === l.url)) out.push({ name: l.name, url: l.url });
+  return out.length ? out.slice(0, 4) : undefined;
+};
 
 export function localAnswer(question: string, ctx: ChatContext): ChatReply {
   const q = question;
@@ -76,7 +97,7 @@ export function localAnswer(question: string, ctx: ChatContext): ChatReply {
   if (/税収|財源|どこから|消費税|所得税|法人税|発行|全体のどれくらい/.test(q)) return ansRevenue(q, ctx);
   if (theme) return ansTheme(theme, ctx);
   return {
-    text: `この試作版では、${model.fy.label}一般会計の流れ、最近の政策の動き、制度の一覧について答えられます。下の質問例から試してみてください。`
+    text: `かんたん応答は、決まった規則で、このサイトのデータから答えます。答えられるのは、${model.fy.label}一般会計のお金の流れ（財源・使いみち・その内訳と推移）、最近の政策の動き、制度の一覧、ウォッチの案件についてです。下の質問例から試してみてください。`
   };
 }
 
@@ -90,18 +111,24 @@ function ansTheme(id: ThemeId, ctx: ChatContext): ChatReply {
   let text = `${u.long || u.name}は${fmtCho(u.v)}で、一般会計の${fmt.pct(u.v)}にあたります。国民1人あたりにすると${fmt.pc(u.v)}です。`;
   const [i0, i1] = items;
   if (i0 && i1) text += `\n内訳で大きいのは${i0.name}（${fmtCho(i0.v)}）と${i1.name}（${fmtCho(i1.v)}）です。`;
-  const a = u.trend?.[0];
-  const b = u.trend?.[u.trend.length - 1];
-  const y0 = fy.years[0];
-  if (u.trend && u.trend.length > 1 && a != null && b != null && y0 != null) {
-    text += `\n${y0}年度の${fmtCho(a)}から、${u.trend.length}年で${b > a ? `${fmtCho(b - a)}増えて` : b < a ? `${fmtCho(a - b)}減って` : '横ばいで'}います。`;
+  // 推移は、各年度の当初予算（fy.years の最後の年に、そろえて並んでいる）
+  const trend = u.trend ?? [];
+  const years = fy.years.slice(-trend.length);
+  const a = trend[0];
+  const b = trend[trend.length - 1];
+  const y0 = years[0];
+  const y1 = years[years.length - 1];
+  if (trend.length > 1 && years.length === trend.length && a != null && b != null && y0 != null && y1 != null) {
+    const diff = Math.round((b - a) * 10) / 10;
+    text += `\n当初予算で比べると、${y0}年度の${fmtCho(a)}から${y1}年度の${fmtCho(b)}へ、${y1 - y0}年で${diff > 0 ? `${fmtCho(diff)}増えています` : diff < 0 ? `${fmtCho(-diff)}減っています` : 'ほぼ変わっていません'}。`;
   }
   if (rel) text += `\n関連する最近の動きは「${rel.title}」${stageNote(rel)}です。`;
   return {
     text,
     action: { label: `お金の流れ › ${u.name} を表示`, run: { kind: 'flow', id, drill: true } },
     figure: items.length ? { title: `${u.name}の内訳`, items: items.map(i => ({ name: i.name, v: i.v, theme: u.theme })) } : undefined,
-    source: items.length ? fy.srcDrill : `出典：${fy.srcChip}`
+    source: items.length ? fy.srcDrill : `出典：${fy.srcChip}`,
+    sources: budgetLinks(ctx, [u.src, ...items.map(i => i.src), trend.length > 1 ? 'mof-stat19' : undefined, 'stat-pop'])
   };
 }
 
@@ -119,7 +146,8 @@ function ansBiggest(ctx: ChatContext): ChatReply {
     text,
     action: { label: 'お金の流れを表示', run: { kind: 'flow', id: a.id, drill: false } },
     figure: { title: '使いみち（大きい順）', items: items.map(i => ({ name: i.name, v: i.v, theme: i.theme })) },
-    source: `出典：${model.fy.srcChip}`
+    source: `出典：${model.fy.srcChip}`,
+    sources: budgetLinks(ctx, items.map(i => i.src))
   };
 }
 
@@ -132,21 +160,26 @@ function ansRevenue(q: string, ctx: ChatContext): ChatReply {
     return {
       text: `${one.name}は${fmtCho(one.v)}で、一般会計の財源の${fmt.pct(one.v)}です。${one.desc}`,
       action: { label: `お金の流れ › ${one.name} を表示`, run: { kind: 'flow', id: one.id, drill: false } },
-      source: `出典：${fy.srcChip}`
+      source: `出典：${fy.srcChip}`,
+      // 税目ごとの金額は「予算のポイント」、国債とその他収入は「歳入歳出概算」
+      sources: budgetLinks(ctx, one.tax ? ['mof-point'] : ['mof-gaisan'])
     };
   }
   const items = [...src].sort((a, b) => b.v - a.v);
   const first = items[0];
   if (!first) return { text: NOT_IN_DATA };
-  const tax = src.filter(s => s.tax).reduce((a, s) => a + s.v, 0);
+  // 税収は、総額から税でない財源（国債・その他収入）を引いて求める。税目ごとの値（0.01兆円単位）を足すと、
+  // 四捨五入の重なりで公表の税収（83.7兆円）とずれることがあるため
+  const tax = fy.total - src.filter(s => !s.tax).reduce((a, s) => a + s.v, 0);
   return {
     text: `財源${fmtCho(fy.total)}のうち、税収は${fmtCho(tax)}（${fmt.pct(tax)}）です。大きい順に${items
       .slice(0, 3)
-      .map(s => `${s.name}（${fmtCho(s.v)}）`)
+      .map(s => `${s.short ?? s.name}（${fmtCho(s.v)}）`)
       .join('、')}。税で足りない分は国債の発行でまかなっています。`,
     action: { label: 'お金の流れを表示', run: { kind: 'flow', id: first.id, drill: false } },
     figure: { title: '財源（大きい順）', items: items.map(s => ({ name: s.name, v: s.v })) },
-    source: `出典：${fy.srcChip}`
+    source: `出典：${fy.srcChip}`,
+    sources: budgetLinks(ctx, ['mof-gaisan', 'mof-point'])
   };
 }
 
@@ -158,7 +191,8 @@ function ansBrief(ctx: ChatContext): ChatReply {
   return {
     text: `けさ集めた中で、とくに大きな動きは次の${tops.length}件です。\n${tops.map(t => `・${t.text}${stageNote(t.update)}`).join('\n')}`,
     action: { label: '政策の動きを表示', run: { kind: 'updates', type: 'all', theme: 'all' } },
-    source: names.length ? `出典：${names.join('、')}` : undefined
+    source: names.length ? `出典：${names.join('、')}` : undefined,
+    sources: updateLinks(tops.map(t => t.update))
   };
 }
 
@@ -187,7 +221,8 @@ function ansUpdate(u: UpdateItem): ChatReply {
   return {
     text: lines.join('\n'),
     action: { label: 'この動きを開く', run: { kind: 'update', id: u.id } },
-    source: u.links.length ? `出典：${u.links.map(l => l.name).join('、')}` : undefined
+    source: u.links.length ? `出典：${u.links.map(l => l.name).join('、')}` : undefined,
+    sources: updateLinks([u])
   };
 }
 
@@ -249,7 +284,8 @@ function ansApply(p: Program): ChatReply {
 
 function ansPrivacy(): ChatReply {
   return {
-    text: '入れた設定は、この端末に保存されます。合う制度の判定と、申請の下書きにだけ使います。AIに質問するときは、設定の要約がAIに渡ります。渡したくないときは、マイページの「情報の扱い」でオフにできます。',
+    // マイページの「情報の扱い」の文と同じことを言う（AIにつながらない作りでも本当のことになるように、「AIが答えるとき」に限って言う）
+    text: '入れた設定は、この端末に保存されます。合う制度の判定と、申請の下書きに使います。「AIの回答に、この設定を使う」がオンなら、「AIに聞く」でAIが答えるとき、短い要約を質問に添えて、このサイトのサーバーとAIの提供元に送ります。送りたくないときは、マイページの「情報の扱い」でオフにできます。',
     action: { label: 'マイページを開く', run: { kind: 'view', view: 'me' } }
   };
 }
@@ -257,6 +293,7 @@ function ansPrivacy(): ChatReply {
 /** 手元の規則で答える provider。答えはすぐに決まるので、逐次の表示（onText）は使わない */
 export function createLocalProvider(): ChatProvider {
   return {
+    kind: 'local',
     modeLabel: CHAT_MODE_LABEL,
     footnote: CHAT_FOOTNOTE,
     ask: (question, context) => Promise.resolve(localAnswer(question, context))

@@ -11,7 +11,7 @@ import { buildMcpServer } from './mcp.ts';
 
 /**
  * HTTP の受け口。
- *   GET  /healthz    データの新しさと、任意のデータが読めるか
+ *   GET  /healthz    データの新しさと、任意のデータが読めるか、「AIに聞く」が使えるか（許可した画面からも読める）
  *   POST /mcp        MCP（Streamable HTTP、セッションを持たない）
  *   POST /api/chat   「AIに聞く」（SSE）
  *   POST /api/draft  申請の下書き（JSON）
@@ -48,6 +48,12 @@ function sendJson(res: ServerResponse, status: number, body: unknown, headers: R
 }
 
 const errorBody = (code: ChatErrorCode, message: string): ChatErrorBody => ({ error: { code, message } });
+
+/** 待ち時間（秒）を、画面にそのまま出せる言い方にする（「約10分」「約3時間」。秒では言わない） */
+export function waitPhrase(sec: number): string {
+  if (sec < 3600) return `約${Math.max(1, Math.ceil(sec / 60))}分`;
+  return `約${Math.round(sec / 3600)}時間`;
+}
 
 /** SSE の1件。event の行と data の行（JSON は改行を含まない） */
 export const sseFrame = (ev: ChatEvent): string => `event: ${ev.type}\ndata: ${JSON.stringify(ev)}\n\n`;
@@ -103,7 +109,7 @@ export function createApp(deps: AppDeps): App {
     if (!allowed.has(origin)) return false;
     res.setHeader('Access-Control-Allow-Origin', origin);
     res.setHeader('Vary', 'Origin');
-    res.setHeader('Access-Control-Expose-Headers', expose);
+    if (expose) res.setHeader('Access-Control-Expose-Headers', expose);
     return true;
   }
 
@@ -124,7 +130,7 @@ export function createApp(deps: AppDeps): App {
   function admit(req: IncomingMessage, res: ServerResponse, lim: RateLimiter, withDaily: boolean): boolean {
     const r = lim.take(clientIp(req, config.trustProxy));
     if (!r.ok) {
-      sendJson(res, 429, errorBody('rate_limited', `短い時間に多く使われています。${r.retryAfterSec}秒ほど待ってから、もう一度お試しください。`), { 'Retry-After': String(r.retryAfterSec) });
+      sendJson(res, 429, errorBody('rate_limited', `短い時間に多く使われています。${waitPhrase(r.retryAfterSec)}待ってから、もう一度お試しください。`), { 'Retry-After': String(r.retryAfterSec) });
       return false;
     }
     if (withDaily) {
@@ -137,7 +143,12 @@ export function createApp(deps: AppDeps): App {
     return true;
   }
 
-  function health(res: ServerResponse): void {
+  /**
+   * 動いているかの確認。許可した画面（YUKUE_ALLOWED_ORIGINS）からも読めるようにする：
+   * 「AIに聞く」は、chat を見て「いまAIが答えるか」を最初から正しく示す
+   */
+  function health(req: IncomingMessage, res: ServerResponse): void {
+    checkOrigin(req, res, '');
     const budget = data.budget();
     const updates = data.updates();
     const body: HealthResponse = {
@@ -276,7 +287,7 @@ export function createApp(deps: AppDeps): App {
       if (path !== '/healthz') log(JSON.stringify({ t: new Date().toISOString(), method: req.method, path, status: res.statusCode, ms: Date.now() - t0, ...extra }));
     });
     const handle = async (): Promise<void> => {
-      if (path === '/healthz' && (req.method === 'GET' || req.method === 'HEAD')) return health(res);
+      if (path === '/healthz' && (req.method === 'GET' || req.method === 'HEAD')) return health(req, res);
       if (path === '/mcp') return mcp(req, res);
       if (path === '/api/chat' || path === '/api/draft') {
         const expose = 'Retry-After';

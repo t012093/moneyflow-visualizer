@@ -1,0 +1,162 @@
+{
+  "about": "scripts/record-chat-streams.mjs で、本物のサーバーのコード（yukue/server）を AIの代わりのクライアントと実際のデータで動かして記録したもの。手で書きかえないでください。",
+  "streams": {
+    "text": {
+      "question": "防衛費はいくら？",
+      "status": 200,
+      "headers": {
+        "content-type": "text/event-stream; charset=utf-8",
+        "cache-control": "no-store",
+        "access-control-expose-headers": "Retry-After"
+      },
+      "body": "event: text\ndata: {\"type\":\"text\",\"text\":\"令和8年度の\"}\n\nevent: text\ndata: {\"type\":\"text\",\"text\":\"当初予算で、\"}\n\nevent: text\ndata: {\"type\":\"text\",\"text\":\"防衛関係費は\"}\n\nevent: text\ndata: {\"type\":\"text\",\"text\":\"9.0兆円で\"}\n\nevent: text\ndata: {\"type\":\"text\",\"text\":\"す。一般会計\"}\n\nevent: text\ndata: {\"type\":\"text\",\"text\":\"の7.3%に\"}\n\nevent: text\ndata: {\"type\":\"text\",\"text\":\"あたります。\"}\n\nevent: sources\ndata: {\"type\":\"sources\",\"sources\":[]}\n\nevent: done\ndata: {\"type\":\"done\",\"stop\":\"end\",\"usage\":{\"input\":100,\"output\":20,\"cacheRead\":50,\"cacheWrite\":10,\"turns\":1}}\n\n"
+    },
+    "tools": {
+      "question": "防衛費の内訳は？",
+      "status": 200,
+      "headers": {
+        "content-type": "text/event-stream; charset=utf-8",
+        "cache-control": "no-store",
+        "access-control-expose-headers": "Retry-After"
+      },
+      "body": "event: tool\ndata: {\"type\":\"tool\",\"name\":\"show_flow\",\"label\":\"お金の流れを調べています\"}\n\nevent: action\ndata: {\"type\":\"action\",\"label\":\"お金の流れ › 防衛 を表示\",\"action\":{\"kind\":\"flow\",\"id\":\"defense\",\"drill\":true}}\n\nevent: text\ndata: {\"type\":\"text\",\"text\":\"令和8年度の\"}\n\nevent: text\ndata: {\"type\":\"text\",\"text\":\"当初予算で、\"}\n\nevent: text\ndata: {\"type\":\"text\",\"text\":\"防衛関係費は\"}\n\nevent: text\ndata: {\"type\":\"text\",\"text\":\"9.0兆円（\"}\n\nevent: text\ndata: {\"type\":\"text\",\"text\":\"一般会計の7\"}\n\nevent: text\ndata: {\"type\":\"text\",\"text\":\".3%）です\"}\n\nevent: text\ndata: {\"type\":\"text\",\"text\":\"。\\n\\n内訳で\"}\n\nevent: text\ndata: {\"type\":\"text\",\"text\":\"大きいのは、\"}\n\nevent: text\ndata: {\"type\":\"text\",\"text\":\"陸上自衛隊（\"}\n\nevent: text\ndata: {\"type\":\"text\",\"text\":\"2.5兆円）\"}\n\nevent: text\ndata: {\"type\":\"text\",\"text\":\"、海上自衛隊\"}\n\nevent: text\ndata: {\"type\":\"text\",\"text\":\"（2.4兆円\"}\n\nevent: text\ndata: {\"type\":\"text\",\"text\":\"）、航空自衛\"}\n\nevent: text\ndata: {\"type\":\"text\",\"text\":\"隊（1.9兆\"}\n\nevent: text\ndata: {\"type\":\"text\",\"text\":\"円）です。\\n\"}\n\nevent: text\ndata: {\"type\":\"text\",\"text\":\"\\n2017年\"}\n\nevent: text\ndata: {\"type\":\"text\",\"text\":\"度の当初予算\"}\n\nevent: text\ndata: {\"type\":\"text\",\"text\":\"は5.1兆円\"}\n\nevent: text\ndata: {\"type\":\"text\",\"text\":\"でした。\"}\n\nevent: sources\ndata: {\"type\":\"sources\",\"sources\":[{\"name\":\"財務省「令和８年度一般会計歳入歳出概算」（令和7年12月26日閣議決定。令和8年4月7日に政府案どおり成立）\",\"url\":\"https://www.mof.go.jp/policy/budget/budger_workflow/budget/fy2026/seifuan2026/03.pdf\"},{\"name\":\"財務省「令和８年度予算及び財政投融資計画の説明」\",\"url\":\"https://www.mof.go.jp/policy/budget/budger_workflow/budget/fy2026/tousyoyosetsu.pdf\"}]}\n\nevent: done\ndata: {\"type\":\"done\",\"stop\":\"end\",\"usage\":{\"input\":200,\"output\":40,\"cacheRead\":100,\"cacheWrite\":20,\"turns\":2}}\n\n"
+    },
+    "actions": {
+      "question": "全国健康保険協会には、いくら出ている？",
+      "status": 200,
+      "headers": {
+        "content-type": "text/event-stream; charset=utf-8",
+        "cache-control": "no-store",
+        "access-control-expose-headers": "Retry-After"
+      },
+      "body": "event: tool\ndata: {\"type\":\"tool\",\"name\":\"search_payees\",\"label\":\"支出先を調べています\"}\n\nevent: tool\ndata: {\"type\":\"tool\",\"name\":\"get_project\",\"label\":\"事業の予算と支出先を調べています\"}\n\nevent: tool\ndata: {\"type\":\"tool\",\"name\":\"show_on_screen\",\"label\":\"画面を切り替えています\"}\n\nevent: tool\ndata: {\"type\":\"tool\",\"name\":\"show_on_screen\",\"label\":\"画面を切り替えています\"}\n\nevent: tool\ndata: {\"type\":\"tool\",\"name\":\"show_on_screen\",\"label\":\"画面を切り替えています\"}\n\nevent: action\ndata: {\"type\":\"action\",\"label\":\"この支出先を開く\",\"action\":{\"kind\":\"payee\",\"id\":\"7010005013337\"}}\n\nevent: action\ndata: {\"type\":\"action\",\"label\":\"この事業を開く\",\"action\":{\"kind\":\"project\",\"id\":\"002304\"}}\n\nevent: action\ndata: {\"type\":\"action\",\"label\":\"「全国健康保険協会」で探す\",\"action\":{\"kind\":\"search\",\"query\":\"全国健康保険協会\"}}\n\nevent: text\ndata: {\"type\":\"text\",\"text\":\"行政事業レビ\"}\n\nevent: text\ndata: {\"type\":\"text\",\"text\":\"ューでは、全\"}\n\nevent: text\ndata: {\"type\":\"text\",\"text\":\"国健康保険協\"}\n\nevent: text\ndata: {\"type\":\"text\",\"text\":\"会への支出の\"}\n\nevent: text\ndata: {\"type\":\"text\",\"text\":\"記録は13件\"}\n\nevent: text\ndata: {\"type\":\"text\",\"text\":\"あり、合わせ\"}\n\nevent: text\ndata: {\"type\":\"text\",\"text\":\"て13.5兆\"}\n\nevent: text\ndata: {\"type\":\"text\",\"text\":\"円です。\\n\\n\"}\n\nevent: text\ndata: {\"type\":\"text\",\"text\":\"いちばん大き\"}\n\nevent: text\ndata: {\"type\":\"text\",\"text\":\"いのは、厚生\"}\n\nevent: text\ndata: {\"type\":\"text\",\"text\":\"労働省の「保\"}\n\nevent: text\ndata: {\"type\":\"text\",\"text\":\"険料等交付金\"}\n\nevent: text\ndata: {\"type\":\"text\",\"text\":\"に必要な経費\"}\n\nevent: text\ndata: {\"type\":\"text\",\"text\":\"（年金特別会\"}\n\nevent: text\ndata: {\"type\":\"text\",\"text\":\"計健康勘定）\"}\n\nevent: text\ndata: {\"type\":\"text\",\"text\":\"」で、令和8\"}\n\nevent: text\ndata: {\"type\":\"text\",\"text\":\"年度の予算は\"}\n\nevent: text\ndata: {\"type\":\"text\",\"text\":\"13.1兆円\"}\n\nevent: text\ndata: {\"type\":\"text\",\"text\":\"です。\\n\\nこ\"}\n\nevent: text\ndata: {\"type\":\"text\",\"text\":\"れは行政事業\"}\n\nevent: text\ndata: {\"type\":\"text\",\"text\":\"レビューの対\"}\n\nevent: text\ndata: {\"type\":\"text\",\"text\":\"象の事業だけ\"}\n\nevent: text\ndata: {\"type\":\"text\",\"text\":\"で、国の支出\"}\n\nevent: text\ndata: {\"type\":\"text\",\"text\":\"のすべてでは\"}\n\nevent: text\ndata: {\"type\":\"text\",\"text\":\"ありません。\"}\n\nevent: text\ndata: {\"type\":\"text\",\"text\":\"支出の段階が\"}\n\nevent: text\ndata: {\"type\":\"text\",\"text\":\"重なると、二\"}\n\nevent: text\ndata: {\"type\":\"text\",\"text\":\"重に数えてい\"}\n\nevent: text\ndata: {\"type\":\"text\",\"text\":\"ることがあり\"}\n\nevent: text\ndata: {\"type\":\"text\",\"text\":\"ます。\"}\n\nevent: sources\ndata: {\"type\":\"sources\",\"sources\":[{\"name\":\"行政事業レビュー見える化サイト\",\"url\":\"https://rssystem.go.jp\"},{\"name\":\"レビューシート：保険料等交付金に必要な経費（年金特別会計健康勘定）\",\"url\":\"https://rssystem.go.jp/project/77403a0c-a00c-403c-9c01-8e9c1234c37a\"}]}\n\nevent: done\ndata: {\"type\":\"done\",\"stop\":\"end\",\"usage\":{\"input\":300,\"output\":60,\"cacheRead\":150,\"cacheWrite\":30,\"turns\":3}}\n\n"
+    },
+    "mixed": {
+      "question": "社会保障の内訳を見せて",
+      "status": 200,
+      "headers": {
+        "content-type": "text/event-stream; charset=utf-8",
+        "cache-control": "no-store",
+        "access-control-expose-headers": "Retry-After"
+      },
+      "body": "event: text\ndata: {\"type\":\"text\",\"text\":\"社会保障関係\"}\n\nevent: text\ndata: {\"type\":\"text\",\"text\":\"費の内訳を、\"}\n\nevent: text\ndata: {\"type\":\"text\",\"text\":\"お金の流れの\"}\n\nevent: text\ndata: {\"type\":\"text\",\"text\":\"データで調べ\"}\n\nevent: text\ndata: {\"type\":\"text\",\"text\":\"ます。\"}\n\nevent: tool\ndata: {\"type\":\"tool\",\"name\":\"show_flow\",\"label\":\"お金の流れを調べています\"}\n\nevent: action\ndata: {\"type\":\"action\",\"label\":\"お金の流れ › 社会保障 を表示\",\"action\":{\"kind\":\"flow\",\"id\":\"social\",\"drill\":true}}\n\nevent: text\ndata: {\"type\":\"text\",\"text\":\"令和8年度の\"}\n\nevent: text\ndata: {\"type\":\"text\",\"text\":\"当初予算で、\"}\n\nevent: text\ndata: {\"type\":\"text\",\"text\":\"社会保障関係\"}\n\nevent: text\ndata: {\"type\":\"text\",\"text\":\"費は39.1\"}\n\nevent: text\ndata: {\"type\":\"text\",\"text\":\"兆円（一般会\"}\n\nevent: text\ndata: {\"type\":\"text\",\"text\":\"計の31.9\"}\n\nevent: text\ndata: {\"type\":\"text\",\"text\":\"%）です。\\n\"}\n\nevent: text\ndata: {\"type\":\"text\",\"text\":\"\\n内訳で大き\"}\n\nevent: text\ndata: {\"type\":\"text\",\"text\":\"いのは、年金\"}\n\nevent: text\ndata: {\"type\":\"text\",\"text\":\"（13.9兆\"}\n\nevent: text\ndata: {\"type\":\"text\",\"text\":\"円）、医療（\"}\n\nevent: text\ndata: {\"type\":\"text\",\"text\":\"12.7兆円\"}\n\nevent: text\ndata: {\"type\":\"text\",\"text\":\"）、生活保護\"}\n\nevent: text\ndata: {\"type\":\"text\",\"text\":\"・福祉（4.\"}\n\nevent: text\ndata: {\"type\":\"text\",\"text\":\"7兆円）です\"}\n\nevent: text\ndata: {\"type\":\"text\",\"text\":\"。\"}\n\nevent: sources\ndata: {\"type\":\"sources\",\"sources\":[{\"name\":\"財務省「令和８年度一般会計歳入歳出概算」（令和7年12月26日閣議決定。令和8年4月7日に政府案どおり成立）\",\"url\":\"https://www.mof.go.jp/policy/budget/budger_workflow/budget/fy2026/seifuan2026/03.pdf\"},{\"name\":\"財務省「令和８年度予算及び財政投融資計画の説明」\",\"url\":\"https://www.mof.go.jp/policy/budget/budger_workflow/budget/fy2026/tousyoyosetsu.pdf\"}]}\n\nevent: done\ndata: {\"type\":\"done\",\"stop\":\"end\",\"usage\":{\"input\":200,\"output\":40,\"cacheRead\":100,\"cacheWrite\":20,\"turns\":2}}\n\n"
+    },
+    "long": {
+      "question": "防衛費の内訳と、これまでの推移をくわしく教えて",
+      "status": 200,
+      "headers": {
+        "content-type": "text/event-stream; charset=utf-8",
+        "cache-control": "no-store",
+        "access-control-expose-headers": "Retry-After"
+      },
+      "body": "event: tool\ndata: {\"type\":\"tool\",\"name\":\"show_flow\",\"label\":\"お金の流れを調べています\"}\n\nevent: action\ndata: {\"type\":\"action\",\"label\":\"お金の流れ › 防衛 を表示\",\"action\":{\"kind\":\"flow\",\"id\":\"defense\",\"drill\":true}}\n\nevent: text\ndata: {\"type\":\"text\",\"text\":\"令和8年度の\"}\n\nevent: text\ndata: {\"type\":\"text\",\"text\":\"当初予算で、\"}\n\nevent: text\ndata: {\"type\":\"text\",\"text\":\"防衛関係費は\"}\n\nevent: text\ndata: {\"type\":\"text\",\"text\":\"9.0兆円で\"}\n\nevent: text\ndata: {\"type\":\"text\",\"text\":\"す。一般会計\"}\n\nevent: text\ndata: {\"type\":\"text\",\"text\":\"の7.3%で\"}\n\nevent: text\ndata: {\"type\":\"text\",\"text\":\"、1人あたり\"}\n\nevent: text\ndata: {\"type\":\"text\",\"text\":\"約7.3万円\"}\n\nevent: text\ndata: {\"type\":\"text\",\"text\":\"にあたります\"}\n\nevent: text\ndata: {\"type\":\"text\",\"text\":\"。\\n\\n内訳は\"}\n\nevent: text\ndata: {\"type\":\"text\",\"text\":\"次のとおりで\"}\n\nevent: text\ndata: {\"type\":\"text\",\"text\":\"す。\\n・陸上\"}\n\nevent: text\ndata: {\"type\":\"text\",\"text\":\"自衛隊：2.\"}\n\nevent: text\ndata: {\"type\":\"text\",\"text\":\"5兆円（27\"}\n\nevent: text\ndata: {\"type\":\"text\",\"text\":\".7%）\\n・\"}\n\nevent: text\ndata: {\"type\":\"text\",\"text\":\"海上自衛隊：\"}\n\nevent: text\ndata: {\"type\":\"text\",\"text\":\"2.4兆円（\"}\n\nevent: text\ndata: {\"type\":\"text\",\"text\":\"26.2%）\"}\n\nevent: text\ndata: {\"type\":\"text\",\"text\":\"\\n・航空自衛\"}\n\nevent: text\ndata: {\"type\":\"text\",\"text\":\"隊：1.9兆\"}\n\nevent: text\ndata: {\"type\":\"text\",\"text\":\"円（20.7\"}\n\nevent: text\ndata: {\"type\":\"text\",\"text\":\"%）\\n・防衛\"}\n\nevent: text\ndata: {\"type\":\"text\",\"text\":\"省の本省（大\"}\n\nevent: text\ndata: {\"type\":\"text\",\"text\":\"臣官房・各局\"}\n\nevent: text\ndata: {\"type\":\"text\",\"text\":\"）：9,30\"}\n\nevent: text\ndata: {\"type\":\"text\",\"text\":\"0億円（10\"}\n\nevent: text\ndata: {\"type\":\"text\",\"text\":\".4%）\\n・\"}\n\nevent: text\ndata: {\"type\":\"text\",\"text\":\"防衛装備庁：\"}\n\nevent: text\ndata: {\"type\":\"text\",\"text\":\"8,900億\"}\n\nevent: text\ndata: {\"type\":\"text\",\"text\":\"円（9.9%\"}\n\nevent: text\ndata: {\"type\":\"text\",\"text\":\"）\\n・陸海空\"}\n\nevent: text\ndata: {\"type\":\"text\",\"text\":\"をまとめる部\"}\n\nevent: text\ndata: {\"type\":\"text\",\"text\":\"門（統合幕僚\"}\n\nevent: text\ndata: {\"type\":\"text\",\"text\":\"監部）：1,\"}\n\nevent: text\ndata: {\"type\":\"text\",\"text\":\"900億円（\"}\n\nevent: text\ndata: {\"type\":\"text\",\"text\":\"2.1%）\\n\"}\n\nevent: text\ndata: {\"type\":\"text\",\"text\":\"・情報の収集\"}\n\nevent: text\ndata: {\"type\":\"text\",\"text\":\"（情報本部）\"}\n\nevent: text\ndata: {\"type\":\"text\",\"text\":\"：1,800\"}\n\nevent: text\ndata: {\"type\":\"text\",\"text\":\"億円（2.0\"}\n\nevent: text\ndata: {\"type\":\"text\",\"text\":\"%）\\n・防衛\"}\n\nevent: text\ndata: {\"type\":\"text\",\"text\":\"大学校など：\"}\n\nevent: text\ndata: {\"type\":\"text\",\"text\":\"600億円（\"}\n\nevent: text\ndata: {\"type\":\"text\",\"text\":\"0.7%）\\n\"}\n\nevent: text\ndata: {\"type\":\"text\",\"text\":\"・地方防衛局\"}\n\nevent: text\ndata: {\"type\":\"text\",\"text\":\"：200億円\"}\n\nevent: text\ndata: {\"type\":\"text\",\"text\":\"（0.2%）\"}\n\nevent: text\ndata: {\"type\":\"text\",\"text\":\"\\n\\n当初予算\"}\n\nevent: text\ndata: {\"type\":\"text\",\"text\":\"の推移は次の\"}\n\nevent: text\ndata: {\"type\":\"text\",\"text\":\"とおりです。\"}\n\nevent: text\ndata: {\"type\":\"text\",\"text\":\"\\n・2017\"}\n\nevent: text\ndata: {\"type\":\"text\",\"text\":\"年度：5.1\"}\n\nevent: text\ndata: {\"type\":\"text\",\"text\":\"兆円\\n・20\"}\n\nevent: text\ndata: {\"type\":\"text\",\"text\":\"18年度：5\"}\n\nevent: text\ndata: {\"type\":\"text\",\"text\":\".2兆円\\n・\"}\n\nevent: text\ndata: {\"type\":\"text\",\"text\":\"2019年度\"}\n\nevent: text\ndata: {\"type\":\"text\",\"text\":\"：5.3兆円\"}\n\nevent: text\ndata: {\"type\":\"text\",\"text\":\"\\n・2020\"}\n\nevent: text\ndata: {\"type\":\"text\",\"text\":\"年度：5.3\"}\n\nevent: text\ndata: {\"type\":\"text\",\"text\":\"兆円\\n・20\"}\n\nevent: text\ndata: {\"type\":\"text\",\"text\":\"21年度：5\"}\n\nevent: text\ndata: {\"type\":\"text\",\"text\":\".3兆円\\n・\"}\n\nevent: text\ndata: {\"type\":\"text\",\"text\":\"2022年度\"}\n\nevent: text\ndata: {\"type\":\"text\",\"text\":\"：5.4兆円\"}\n\nevent: text\ndata: {\"type\":\"text\",\"text\":\"\\n・2023\"}\n\nevent: text\ndata: {\"type\":\"text\",\"text\":\"年度：10.\"}\n\nevent: text\ndata: {\"type\":\"text\",\"text\":\"2兆円\\n・2\"}\n\nevent: text\ndata: {\"type\":\"text\",\"text\":\"024年度：\"}\n\nevent: text\ndata: {\"type\":\"text\",\"text\":\"7.9兆円\\n\"}\n\nevent: text\ndata: {\"type\":\"text\",\"text\":\"・2025年\"}\n\nevent: text\ndata: {\"type\":\"text\",\"text\":\"度：8.7兆\"}\n\nevent: text\ndata: {\"type\":\"text\",\"text\":\"円\\n・202\"}\n\nevent: text\ndata: {\"type\":\"text\",\"text\":\"6年度：9.\"}\n\nevent: text\ndata: {\"type\":\"text\",\"text\":\"0兆円\\n\\n2\"}\n\nevent: text\ndata: {\"type\":\"text\",\"text\":\"023年度は\"}\n\nevent: text\ndata: {\"type\":\"text\",\"text\":\"、次の年度か\"}\n\nevent: text\ndata: {\"type\":\"text\",\"text\":\"らの防衛費に\"}\n\nevent: text\ndata: {\"type\":\"text\",\"text\":\"あてるお金を\"}\n\nevent: text\ndata: {\"type\":\"text\",\"text\":\"積み立てる「\"}\n\nevent: text\ndata: {\"type\":\"text\",\"text\":\"防衛力強化資\"}\n\nevent: text\ndata: {\"type\":\"text\",\"text\":\"金」への繰入\"}\n\nevent: text\ndata: {\"type\":\"text\",\"text\":\"れ3.4兆円\"}\n\nevent: text\ndata: {\"type\":\"text\",\"text\":\"を含むため、\"}\n\nevent: text\ndata: {\"type\":\"text\",\"text\":\"その年だけ大\"}\n\nevent: text\ndata: {\"type\":\"text\",\"text\":\"きくなってい\"}\n\nevent: text\ndata: {\"type\":\"text\",\"text\":\"ます。\"}\n\nevent: sources\ndata: {\"type\":\"sources\",\"sources\":[{\"name\":\"財務省「令和８年度一般会計歳入歳出概算」（令和7年12月26日閣議決定。令和8年4月7日に政府案どおり成立）\",\"url\":\"https://www.mof.go.jp/policy/budget/budger_workflow/budget/fy2026/seifuan2026/03.pdf\"},{\"name\":\"財務省「令和８年度予算及び財政投融資計画の説明」\",\"url\":\"https://www.mof.go.jp/policy/budget/budger_workflow/budget/fy2026/tousyoyosetsu.pdf\"}]}\n\nevent: done\ndata: {\"type\":\"done\",\"stop\":\"end\",\"usage\":{\"input\":200,\"output\":40,\"cacheRead\":100,\"cacheWrite\":20,\"turns\":2}}\n\n"
+    },
+    "limit": {
+      "question": "防衛費について、くわしく教えて",
+      "status": 200,
+      "headers": {
+        "content-type": "text/event-stream; charset=utf-8",
+        "cache-control": "no-store",
+        "access-control-expose-headers": "Retry-After"
+      },
+      "body": "event: text\ndata: {\"type\":\"text\",\"text\":\"令和8年度の\"}\n\nevent: text\ndata: {\"type\":\"text\",\"text\":\"当初予算で、\"}\n\nevent: text\ndata: {\"type\":\"text\",\"text\":\"防衛関係費は\"}\n\nevent: text\ndata: {\"type\":\"text\",\"text\":\"9.0兆円で\"}\n\nevent: text\ndata: {\"type\":\"text\",\"text\":\"す。内訳で大\"}\n\nevent: text\ndata: {\"type\":\"text\",\"text\":\"きいのは\"}\n\nevent: sources\ndata: {\"type\":\"sources\",\"sources\":[]}\n\nevent: done\ndata: {\"type\":\"done\",\"stop\":\"limit\",\"usage\":{\"input\":100,\"output\":20,\"cacheRead\":50,\"cacheWrite\":10,\"turns\":1},\"message\":\"答えが長くなりすぎたため、途中で止まりました。質問をしぼって、もう一度お試しください。\"}\n\n"
+    },
+    "refusal": {
+      "question": "この答えは控えられる",
+      "status": 200,
+      "headers": {
+        "content-type": "text/event-stream; charset=utf-8",
+        "cache-control": "no-store",
+        "access-control-expose-headers": "Retry-After"
+      },
+      "body": "event: text\ndata: {\"type\":\"text\",\"text\":\"途中まで書い\"}\n\nevent: text\ndata: {\"type\":\"text\",\"text\":\"た答えです。\"}\n\nevent: sources\ndata: {\"type\":\"sources\",\"sources\":[]}\n\nevent: done\ndata: {\"type\":\"done\",\"stop\":\"refusal\",\"usage\":{\"input\":100,\"output\":20,\"cacheRead\":50,\"cacheWrite\":10,\"turns\":1},\"message\":\"この質問には、お答えできませんでした。聞き方を変えて、もう一度お試しください。\"}\n\n"
+    },
+    "refusalAfterAction": {
+      "question": "全国健康保険協会の支出先を見せて",
+      "status": 200,
+      "headers": {
+        "content-type": "text/event-stream; charset=utf-8",
+        "cache-control": "no-store",
+        "access-control-expose-headers": "Retry-After"
+      },
+      "body": "event: tool\ndata: {\"type\":\"tool\",\"name\":\"show_on_screen\",\"label\":\"画面を切り替えています\"}\n\nevent: action\ndata: {\"type\":\"action\",\"label\":\"この支出先を開く\",\"action\":{\"kind\":\"payee\",\"id\":\"7010005013337\"}}\n\nevent: text\ndata: {\"type\":\"text\",\"text\":\"途中まで書い\"}\n\nevent: text\ndata: {\"type\":\"text\",\"text\":\"た答えです。\"}\n\nevent: sources\ndata: {\"type\":\"sources\",\"sources\":[]}\n\nevent: done\ndata: {\"type\":\"done\",\"stop\":\"refusal\",\"usage\":{\"input\":200,\"output\":40,\"cacheRead\":100,\"cacheWrite\":20,\"turns\":2},\"message\":\"この質問には、お答えできませんでした。聞き方を変えて、もう一度お試しください。\"}\n\n"
+    },
+    "view": {
+      "question": "事業の一覧を開いて",
+      "status": 200,
+      "headers": {
+        "content-type": "text/event-stream; charset=utf-8",
+        "cache-control": "no-store",
+        "access-control-expose-headers": "Retry-After"
+      },
+      "body": "event: tool\ndata: {\"type\":\"tool\",\"name\":\"show_on_screen\",\"label\":\"画面を切り替えています\"}\n\nevent: action\ndata: {\"type\":\"action\",\"label\":\"事業と支出先を開く\",\"action\":{\"kind\":\"view\",\"view\":\"projects\"}}\n\nevent: text\ndata: {\"type\":\"text\",\"text\":\"行政事業レビ\"}\n\nevent: text\ndata: {\"type\":\"text\",\"text\":\"ューの事業の\"}\n\nevent: text\ndata: {\"type\":\"text\",\"text\":\"一覧を開きま\"}\n\nevent: text\ndata: {\"type\":\"text\",\"text\":\"した。\"}\n\nevent: sources\ndata: {\"type\":\"sources\",\"sources\":[]}\n\nevent: done\ndata: {\"type\":\"done\",\"stop\":\"end\",\"usage\":{\"input\":200,\"output\":40,\"cacheRead\":100,\"cacheWrite\":20,\"turns\":2}}\n\n"
+    },
+    "error": {
+      "question": "防衛費の推移は？",
+      "status": 200,
+      "headers": {
+        "content-type": "text/event-stream; charset=utf-8",
+        "cache-control": "no-store",
+        "access-control-expose-headers": "Retry-After"
+      },
+      "body": "event: text\ndata: {\"type\":\"text\",\"text\":\"令和8年度の\"}\n\nevent: text\ndata: {\"type\":\"text\",\"text\":\"当初予算で、\"}\n\nevent: text\ndata: {\"type\":\"text\",\"text\":\"防衛関係費は\"}\n\nevent: error\ndata: {\"type\":\"error\",\"code\":\"upstream\",\"message\":\"AIの応答を受け取れませんでした。少し時間をおいて、もう一度お試しください。\"}\n\nevent: sources\ndata: {\"type\":\"sources\",\"sources\":[]}\n\nevent: done\ndata: {\"type\":\"done\",\"stop\":\"error\",\"usage\":{\"input\":100,\"output\":20,\"cacheRead\":50,\"cacheWrite\":10,\"turns\":1},\"message\":\"AIの応答を受け取れませんでした。少し時間をおいて、もう一度お試しください。\"}\n\n"
+    }
+  },
+  "refusals": {
+    "not_configured": {
+      "status": 503,
+      "headers": {
+        "content-type": "application/json; charset=utf-8",
+        "cache-control": "no-store",
+        "access-control-expose-headers": "Retry-After"
+      },
+      "body": "{\"error\":{\"code\":\"not_configured\",\"message\":\"AIの鍵がサーバーに設定されていないため、いまは使えません。手元の規則で答える「かんたん応答」をお使いください。\"}}"
+    },
+    "rate_limited": {
+      "status": 429,
+      "headers": {
+        "content-type": "application/json; charset=utf-8",
+        "retry-after": "600",
+        "cache-control": "no-store",
+        "access-control-expose-headers": "Retry-After"
+      },
+      "body": "{\"error\":{\"code\":\"rate_limited\",\"message\":\"短い時間に多く使われています。約10分待ってから、もう一度お試しください。\"}}"
+    },
+    "daily_limit": {
+      "status": 429,
+      "headers": {
+        "content-type": "application/json; charset=utf-8",
+        "retry-after": "43200",
+        "cache-control": "no-store",
+        "access-control-expose-headers": "Retry-After"
+      },
+      "body": "{\"error\":{\"code\":\"daily_limit\",\"message\":\"きょう受け付けられる回数の上限に達しました。日付が変わってから、もう一度お試しください。\"}}"
+    },
+    "forbidden_origin": {
+      "status": 403,
+      "headers": {
+        "content-type": "application/json; charset=utf-8",
+        "cache-control": "no-store"
+      },
+      "body": "{\"error\":{\"code\":\"forbidden_origin\",\"message\":\"この場所からは呼べません。\"}}"
+    },
+    "invalid_request": {
+      "status": 400,
+      "headers": {
+        "content-type": "application/json; charset=utf-8",
+        "cache-control": "no-store",
+        "access-control-expose-headers": "Retry-After"
+      },
+      "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"質問（messages）がありません。\"}}"
+    },
+    "too_large": {
+      "status": 413,
+      "headers": {
+        "content-type": "application/json; charset=utf-8",
+        "cache-control": "no-store",
+        "access-control-expose-headers": "Retry-After"
+      },
+      "body": "{\"error\":{\"code\":\"too_large\",\"message\":\"1つのメッセージが長すぎます（2,000字まで）。\"}}"
+    }
+  }
+}
