@@ -101,3 +101,45 @@ jobs:
 
       - name: Build
         run: npm run build
+
+  # ビルドした画面を、実際のブラウザー（Chromium）で開いて確かめる：どの画面も横にはみ出さない、
+  # コンソールにエラーが出ない、主な操作が進む（yukue/web/scripts/browser-check.cjs）。
+  # 外へのリクエストはすべて止めるので、通信はしない。
+  browser:
+    name: Web in a browser
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: yukue/web
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: yukue/web/package-lock.json
+
+      - name: Install
+        run: npm ci
+
+      # Playwright は、この確かめにしか使わないので、パッケージの依存には入れていない
+      - name: Install Playwright and Chromium
+        run: |
+          npm install --no-save playwright@1.63.0
+          npx playwright install --with-deps chromium
+
+      - name: Build
+        run: npm run build
+
+      - name: Check in the browser
+        run: |
+          npx vite preview --port 4173 --strictPort > preview.log 2>&1 &
+          for i in $(seq 1 30); do
+            if curl -sf http://127.0.0.1:4173/ > /dev/null; then break; fi
+            sleep 1
+          done
+          npm run browser-check
