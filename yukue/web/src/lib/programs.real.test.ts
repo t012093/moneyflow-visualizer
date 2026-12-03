@@ -93,6 +93,7 @@ describe('実際の制度データ（programs/curated.json）', () => {
       expect(p.sources, p.id).toEqual(src?.sources);
       expect(p.whenNote, p.id).toBe(src?.whenNote);
       expect(p.deadline, p.id).toBe(src?.deadline);
+      expect(p.cutoffs, p.id).toEqual(src?.cutoffs);
       expect(p.checkedAt, p.id).toBe(src?.checkedAt);
       expect(p.status, p.id).toBe(src?.status);
       expect(p.apply, p.id).toEqual(src?.apply);
@@ -383,12 +384,40 @@ describe('実際の制度データ（programs/curated.json）', () => {
       // もとから変わらないこと
       ['jidou', PERSON_PRESET, 'high'],
       ['shugaku', PERSON_PRESET, 'later'],
-      ['kunren', PERSON_PRESET, 'high'],
+      // 2026年12月3日の見直し：教育訓練給付金は加入期間（3年、初回1年・2年）と、辞めた人は離職から1年以内が条件。
+      // 設定の「雇用保険」だけでは分からないので「条件しだい」まで（前は「対象の可能性が高い」）
+      ['kunren', PERSON_PRESET, 'maybe'],
+      ['kunren', PART_TIMER, 'maybe'],
+      ['kunren', pf({ kind: 'person', work: 'seek', koyo: 'yes' }), 'maybe'],
+      ['kunren', pf({ kind: 'person', work: 'emp', koyo: 'no' }), 'no'],
+      // 基本手当は離職前2年間に被保険者期間12か月以上が条件。「必要なときに使える」にしない（前は「必要なときに使える」）
+      ['kihon', PERSON_PRESET, 'maybe'],
+      ['kihon', pf({ kind: 'person', work: 'pension', koyo: 'yes' }), 'maybe'],
+      ['kihon', pf({ kind: 'person', work: 'emp', koyo: 'no' }), 'no'],
+      // 雇用調整助成金は雇用保険の適用事業主（従業員を雇っている）が対象
+      ['koyouchousei', BIZ_PRESET, 'when'],
+      ['koyouchousei', pf({ kind: 'biz', bform: 'sole', staff: '0' }), 'no'],
+      ['koyouchousei', pf({ kind: 'biz', bform: 'sme' }), 'maybe'],
+      ['koyouchousei', NPO, 'when'],
+      ['koyouchousei', NPO_EMPTY, 'maybe'],
       ['kougaku', PERSON_PRESET, 'when'],
       ['juten', pf({ kind: 'local' }), 'high'],
       ['career', NPO_EMPTY, 'maybe']
     ];
     for (const [id, profile, lv] of cases) expect(level(id, profile), `${id} ${JSON.stringify(profile)}`).toBe(lv);
+  });
+
+  it('締切より前の手順の期限（cutoffs）は、公式の日付で、締切より後にならない', () => {
+    for (const p of programs) {
+      for (const c of p.cutoffs ?? []) {
+        expect(c.date, p.id).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+        expect(c.what.trim(), p.id).not.toBe('');
+        expect(p.deadline, p.id).toBeDefined();
+        expect(c.date <= (p.deadline ?? ''), p.id).toBe(true);
+      }
+    }
+    // 持続化補助金（創業型・一般型）：事業支援計画書（様式4）の発行依頼は2026年12月4日まで（公募要領 第9版）
+    for (const id of ['jizoku-p', 'jizoku-tsujo']) expect(byId.get(id)?.cutoffs, id).toEqual([{ date: '2026-12-04', what: '事業支援計画書（様式4）の発行依頼' }]);
   });
 
   it('その立場の設定にない項目は、たずねない', () => {

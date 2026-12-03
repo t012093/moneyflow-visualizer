@@ -242,6 +242,14 @@ export interface ProgramApply {
   };
 }
 
+/** 締切より前に済ませる手順の期限（Program.cutoffs） */
+export interface ProgramCutoff {
+  /** 期限（YYYY-MM-DD）。この日まで受け付ける。締切（deadline）より後にはならない */
+  date: string;
+  /** 何をするか。公式ページの言い方で、短く（「事業支援計画書（様式4）の発行依頼」）。画面では「〜 あと1日」「〜は12月4日で締め切られました」と使う */
+  what: string;
+}
+
 /** 人が整えた制度。設定に合うかどうかは、rules を web 側（src/lib/match.ts）が読んで決める。出典は yukue/docs/programs-sources.md */
 export interface Program {
   id: string;
@@ -271,6 +279,11 @@ export interface Program {
   whenNote?: string;
   /** 締切（YYYY-MM-DD）。通年の制度にはない */
   deadline?: string;
+  /**
+   * 締切より前に済ませないと申請できなくなる手順と、その期限（商工会・商工会議所への書類の発行依頼など）。
+   * 公式ページに日付が書かれているものだけ。読めないものが1つでもあれば、その制度は出さない（手順の期限を落として見せないため）
+   */
+  cutoffs?: ProgramCutoff[];
   /** 金額や条件のもとにした公式ページ */
   sources?: SourceLink[];
   /** 公式ページで中身を確かめた日（YYYY-MM-DD） */

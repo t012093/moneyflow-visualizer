@@ -110,3 +110,16 @@ describe('送るものを組み立てる', () => {
     expect(clipChars(s, 3).length).toBeLessThanOrEqual(3);
   });
 });
+
+describe('設定の要約は、下書き・マイページと同じ1つの関数', () => {
+  it('chat/request.ts の要約は lib/aiProfile.ts のもの（送る文と、マイページに出す文が同じ）', async () => {
+    const lib = await import('../lib/aiProfile.ts');
+    const draft = await import('../lib/draft.ts');
+    expect(aiProfileSummary).toBe(lib.aiProfileSummary);
+    expect(profileForAi).toBe(lib.profileForAi);
+    expect(lib.MAX_PROFILE_CHARS).toBe(CHAT_LIMITS.maxProfileChars);
+    const biz = applyPreset('biz', PF0);
+    expect(draft.draftProfile(biz)).toBe(profileForAi(biz));
+    expect(draft.draftProfile({ ...biz, useInAi: false })).toBeUndefined();
+  });
+});

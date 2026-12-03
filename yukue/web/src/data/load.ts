@@ -23,6 +23,7 @@ import type {
   OpenPoint,
   Program,
   ProgramApply,
+  ProgramCutoff,
   ProgramRule,
   RunReport,
   SourceLink,
@@ -346,6 +347,28 @@ function cleanRules(v: unknown): ProgramRule[] | null {
 const cleanTexts = (v: unknown): string[] | undefined =>
   Array.isArray(v) ? v.filter((x): x is string => isStr(x) && x.trim() !== '') : undefined;
 
+/** 実在する日付（YYYY-MM-DD）か */
+const isDay = (v: unknown): v is string => {
+  if (!isStr(v) || !YMD.test(v)) return false;
+  const d = new Date(`${v}T00:00:00Z`);
+  return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === v;
+};
+
+/**
+ * 締切より前に済ませる手順の期限（Program.cutoffs）。1つでも読めなければ null（呼ぶ側で、その制度を出さない）。
+ * 読めないもの：並びでない、日付が無い・実在しない、何をするかが空、締切より後
+ */
+function cleanCutoffs(v: unknown, deadline: string | undefined): ProgramCutoff[] | null {
+  if (!Array.isArray(v)) return null;
+  const out: ProgramCutoff[] = [];
+  for (const c of v) {
+    if (!isObj(c) || !isDay(c.date) || !isStr(c.what) || !c.what.trim()) return null;
+    if (deadline && c.date > deadline) return null;
+    out.push({ date: c.date, what: c.what.trim() });
+  }
+  return out;
+}
+
 function cleanProgram(v: unknown): Program | null {
   if (!isObj(v) || !isStr(v.id) || !v.id || !isStr(v.name)) return null;
   const aud: Audience[] = [];
@@ -357,6 +380,14 @@ function cleanProgram(v: unknown): Program | null {
     // 条件を読めない制度は、判定をまちがえるより、出さない
     if (!read) return null;
     rules = read;
+  }
+  const deadline = isStr(v.deadline) && YMD.test(v.deadline) ? v.deadline : undefined;
+  let cutoffs: ProgramCutoff[] | undefined;
+  if (v.cutoffs !== undefined) {
+    const read = cleanCutoffs(v.cutoffs, deadline);
+    // 先に済ませる手順の期限を読めない制度は、その期限を落として見せるより、出さない
+    if (!read) return null;
+    cutoffs = read;
   }
   return {
     id: v.id,
@@ -377,7 +408,8 @@ function cleanProgram(v: unknown): Program | null {
     confirm: cleanTexts(v.confirm),
     whenNote: isStr(v.whenNote) && v.whenNote.trim() ? v.whenNote : undefined,
     // 締切のある制度は「締切をウォッチ」できる
-    deadline: isStr(v.deadline) && YMD.test(v.deadline) ? v.deadline : undefined,
+    deadline,
+    cutoffs,
     // もとにした公式ページ。https のリンクだけを残す
     sources: Array.isArray(v.sources) ? cleanLinks(v.sources).filter(l => isHttpsUrl(l.url)) : undefined,
     checkedAt: isStr(v.checkedAt) && YMD.test(v.checkedAt) ? v.checkedAt : undefined

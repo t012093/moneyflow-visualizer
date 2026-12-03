@@ -1,0 +1,254 @@
+/**
+ * 制度をさがす：合う制度の並べ方、段階ごとの数、「答えると分かること」、カードに出す条件の並べ方、締切。
+ * どれも純粋な関数（「きょう」は引数で受け取る）。判定そのものは match.ts（制度のデータの rules）が行う。
+ */
+import { LV, type MatchLevel } from '../content.ts';
+import type { Program } from '../types.ts';
+import { daysBetween } from './dates.ts';
+import type { Match, ProgramMatch, RuleCheck } from './match.ts';
+import { PROFILE_FIELDS, type KindId, type ProfileField } from './profile.ts';
+
+/** 段階（合いそうな順） */
+export const LEVELS: readonly MatchLevel[] = (Object.keys(LV) as MatchLevel[]).sort((a, b) => LV[a].o - LV[b].o);
+
+/** 設定の項目の名前（マイページの見出しと同じ言い方）。従業員の数は、NPO・団体では「職員の数」 */
+export const FIELD_LABEL: Record<ProfileField, string> = {
+  kids: '子ども',
+  work: '働き方',
+  koyo: '雇用保険',
+  income: '世帯の年収のめやす',
+  bform: '事業の形',
+  industry: '業種',
+  staff: '従業員の数',
+  years: '創業からの年数',
+  aims: '取り組みたいこと',
+  oform: '団体の形'
+};
+
+export const fieldLabel = (field: ProfileField, kind: KindId | ''): string => (field === 'staff' && kind === 'npo' ? '職員の数' : FIELD_LABEL[field]);
+
+/* ---------- 締切と受付 ---------- */
+
+export interface Due {
+  /** 締切（YYYY-MM-DD） */
+  date: string;
+  /** あと何日か（きょうが締切なら 0）。過ぎていれば null */
+  left: number | null;
+  past: boolean;
+}
+
+/** 締切までの日数。締切のない制度・読めない日付は null */
+export function dueOf(p: Pick<Program, 'deadline'>, today: string): Due | null {
+  if (!p.deadline) return null;
+  const n = daysBetween(today, p.deadline);
+  if (n === null) return null;
+  return { date: p.deadline, left: n < 0 ? null : n, past: n < 0 };
+}
+
+/** 受付が終わっている：この回の受付が終わった（closed）か、締切を過ぎた。受付中とは言わない */
+export function isOver(p: Pick<Program, 'status' | 'deadline'>, today: string): boolean {
+  if (p.status === 'closed') return true;
+  const d = dueOf(p, today);
+  return !!d && d.past;
+}
+
+/** 「2026年12月2日」（公式ページで確かめた日など。年もつける）。読めない日付は、そのまま */
+export function fullDate(ymd: string): string {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(ymd);
+  return m ? `${Number(m[1])}年${Number(m[2])}月${Number(m[3])}日` : ymd;
+}
+
+/** 「12月4日」（年はつけない。札の中など、短く言うとき）。読めない日付は、そのまま */
+export function shortDate(ymd: string): string {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(ymd);
+  return m ? `${Number(m[2])}月${Number(m[3])}日` : ymd;
+}
+
+/** 締切の時刻（受付の文の「12月15日 17時まで」から「17時」）。書かれていなければ '' */
+export function deadlineTime(p: Pick<Program, 'statusText'>): string {
+  const m = /(\d{1,2})時(?:(\d{1,2})分)?\s*まで/.exec(p.statusText);
+  if (!m) return '';
+  const h = Number(m[1]);
+  if (h > 24) return '';
+  return m[2] && Number(m[2]) ? `${h}時${Number(m[2])}分` : `${h}時`;
+}
+
+export interface CutoffState {
+  /** これから来る期限のうち、いちばん近いもの（left はあと何日か。きょうなら 0） */
+  next: { what: string; date: string; left: number } | null;
+  /** 過ぎた期限のうち、いちばん遅いもの */
+  passed: { what: string; date: string } | null;
+}
+
+/**
+ * 締切より前に済ませる手順の期限（持続化補助金の「事業支援計画書（様式4）の発行依頼」など）。
+ * 期限の日まで間に合う（その日のうちは next）。受付が終わった制度・締切を過ぎた制度は、どちらも null（締切のほうを伝える）
+ */
+export function cutoffOf(p: Pick<Program, 'status' | 'deadline' | 'cutoffs'>, today: string): CutoffState {
+  const none: CutoffState = { next: null, passed: null };
+  if (!p.cutoffs?.length || isOver(p, today)) return none;
+  const list = [...p.cutoffs].sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
+  let next: CutoffState['next'] = null;
+  let passed: CutoffState['passed'] = null;
+  for (const c of list) {
+    const n = daysBetween(today, c.date);
+    if (n === null) continue;
+    if (n < 0) passed = { what: c.what, date: c.date };
+    else if (!next) next = { what: c.what, date: c.date, left: n };
+  }
+  return { next, passed };
+}
+
+/** 締切は過ぎていないが、先に済ませる手順の期限を過ぎた（その手順を済ませた人だけが申請できる）。「受付中」とは言わない */
+export const isCutPast = (p: Pick<Program, 'status' | 'deadline' | 'cutoffs'>, today: string): boolean => !!cutoffOf(p, today).passed;
+
+/** 期限を過ぎたことの1行目（「事業支援計画書（様式4）の発行依頼は12月4日で締め切られました」） */
+export const cutPastText = (c: { what: string; date: string }): string => `${c.what}は${shortDate(c.date)}で締め切られました`;
+
+/** 期限を過ぎたあとの2行目 */
+export const CUT_PAST_NOTE = 'すでに依頼した人だけが申請できます。';
+
+/**
+ * 受付の文。データの文（「受付中 ・ 2026年12月15日 17時まで…」）は、締切や先の手順の期限を過ぎたら使わない。
+ * 受付が終わった制度（closed）は、データの文のまま（「2026年度の受付は終わりました…」）
+ */
+export function statusLine(p: Pick<Program, 'status' | 'statusText' | 'deadline' | 'cutoffs'>, today: string): string {
+  if (p.status === 'closed') return p.statusText;
+  const due = dueOf(p, today);
+  if (due?.past) {
+    const t = deadlineTime(p);
+    return `締切（${fullDate(due.date)}${t ? ` ${t}` : ''}）を過ぎました。次の受付は、公式ページで確かめてください。`;
+  }
+  const { passed } = cutoffOf(p, today);
+  if (passed && p.deadline) {
+    const t = deadlineTime(p);
+    return `${cutPastText(passed)}。すでに依頼した人だけが、${fullDate(p.deadline)}${t ? ` ${t}` : ''}まで申請できます。`;
+  }
+  return p.statusText;
+}
+
+/** 受付の状態をひとことで（「受付中」「これから」「通年」「受付終了」「締切を過ぎました」「依頼済みの人だけ」） */
+export function statusWord(p: Pick<Program, 'status' | 'deadline' | 'cutoffs'>, today: string): string {
+  if (p.status === 'closed') return '受付終了';
+  if (dueOf(p, today)?.past) return '締切を過ぎました';
+  if (isCutPast(p, today)) return '依頼済みの人だけ';
+  return p.status === 'open' ? '受付中' : p.status === 'soon' ? 'これから' : '通年';
+}
+
+/* ---------- 並べ方 ---------- */
+
+/**
+ * 同じ段階のなかの順：締切のあるもの（近い順）→ 締切のないもの → 先に済ませる手順の期限を過ぎたもの → 受付が終わったもの。
+ * 期限を過ぎたものは、まだ申請できる人もいるが、受付中のものと同じ並びには入れない
+ */
+const dueRank = (p: Program, today: string): number => (isOver(p, today) ? 3 : isCutPast(p, today) ? 2 : dueOf(p, today) ? 0 : 1);
+
+/** 近いほうの、動くべき日（まだの手順の期限か、締切） */
+const actBy = (p: Program, today: string): string => cutoffOf(p, today).next?.date ?? p.deadline ?? '';
+
+/**
+ * 合う制度の並べ方：段階の順（対象の可能性が高い → … → 対象外の見込み）、
+ * 同じ段階のなかでは締切の近い順（受付が終わったもの・締切を過ぎたものは、その段階のいちばん後ろ）、そのあとはデータの順。
+ */
+export function orderMatches(list: readonly ProgramMatch[], today: string): ProgramMatch[] {
+  return list
+    .map((x, i) => ({ x, i, r: dueRank(x.p, today) }))
+    .sort((a, b) => {
+      const lv = LV[a.x.m.lv].o - LV[b.x.m.lv].o;
+      if (lv) return lv;
+      if (a.r !== b.r) return a.r - b.r;
+      if (a.r === 0) {
+        const da = actBy(a.x.p, today);
+        const db = actBy(b.x.p, today);
+        if (da !== db) return da < db ? -1 : 1;
+      }
+      return a.i - b.i;
+    })
+    .map(y => y.x);
+}
+
+/** いま受付中として数えるもの（受付が終わった・締切を過ぎた・先の手順の期限を過ぎた、のどれでもない） */
+export const isOpenNow = (p: Program, today: string): boolean => !isOver(p, today) && !isCutPast(p, today);
+
+/** 段階ごとの数（どの段階も 0 から） */
+export function levelCounts(list: readonly ProgramMatch[]): Record<MatchLevel, number> {
+  const out = { high: 0, when: 0, later: 0, maybe: 0, no: 0 } satisfies Record<MatchLevel, number>;
+  for (const x of list) out[x.m.lv]++;
+  return out;
+}
+
+/* ---------- 答えると分かること ---------- */
+
+export interface AskField {
+  field: ProfileField;
+  /** 設定の項目の名前 */
+  label: string;
+  /** 答えると判定がはっきりする制度の名前（並びはデータの順） */
+  programs: string[];
+}
+
+/**
+ * 設定がまだの項目のうち、答えると判定が変わりうるもの。対象外の見込みの制度は、答えても変わらないので数えない。
+ * 項目ごとに1つ。関係する制度の多い順（同じなら、マイページの項目の順）
+ */
+export function askFields(list: readonly ProgramMatch[], kind: KindId | ''): AskField[] {
+  if (!kind) return [];
+  const by = new Map<ProfileField, string[]>();
+  for (const x of list) {
+    if (x.m.lv === 'no') continue;
+    for (const c of x.m.checks) {
+      if (c.state !== 'ask') continue;
+      const names = by.get(c.field) ?? [];
+      if (!names.includes(x.p.name)) names.push(x.p.name);
+      by.set(c.field, names);
+    }
+  }
+  const order = PROFILE_FIELDS[kind];
+  return [...by.entries()]
+    .map(([field, programs]) => ({ field, label: fieldLabel(field, kind), programs }))
+    .sort((a, b) => b.programs.length - a.programs.length || order.indexOf(a.field) - order.indexOf(b.field));
+}
+
+/* ---------- カードの条件 ---------- */
+
+export interface CardCheck {
+  state: RuleCheck['state'];
+  text: string;
+  /** 設定の項目（ask のとき、マイページのどこで答えるか）。立場だけで決まったものにはない */
+  field?: ProfileField;
+  /** 合わなかったときの段階（ng のとき）。「対象外の見込み」でないもの（条件しだい・これから）は、×ではなく、その段階の印で出す */
+  lv?: RuleCheck['lv'];
+}
+
+/** カードに最初から出す条件の数。残りは「理由をすべて見る」で開く */
+export const CARD_TICKS = 3;
+
+/**
+ * カードに出す条件の並び。段階を決めた条件（合わない・設定では分からない）を先に、
+ * そのあとにほかの合わない条件、設定で答える項目、合った条件。同じ組のなかはデータの順。
+ * 条件の無い制度（立場だけで決まったもの）は、判定の理由（why）を出す。「必要なときに使える」の説明（whenNote）は別に出すので入れない。
+ */
+export function cardChecks(m: Match, p: Pick<Program, 'whenNote'>): CardCheck[] {
+  if (!m.checks.length) {
+    return m.why.filter(w => w !== p.whenNote).map(text => ({ state: m.lv === 'no' ? 'ng' : 'ok', text }));
+  }
+  const group = (c: RuleCheck): number => {
+    if (c.state === 'ng' || c.state === 'cap') return c.lv === m.lv ? 0 : 1;
+    return c.state === 'ask' ? 2 : 3;
+  };
+  return m.checks
+    .map((c, i) => ({ c, i, g: group(c) }))
+    .sort((a, b) => a.g - b.g || a.i - b.i)
+    .map(({ c }) => ({ state: c.state, text: c.text, field: c.field, ...(c.state === 'ng' && c.lv ? { lv: c.lv } : {}) }));
+}
+
+/** 条件の印の段階：合わなかった条件のうち「対象外の見込み」でないものは、その段階（条件しだい・これから）。ほかは null */
+export const tickLevel = (c: CardCheck): 'maybe' | 'later' | null => (c.state === 'ng' && (c.lv === 'maybe' || c.lv === 'later') ? c.lv : null);
+
+/** 条件の印の読み上げ（画面では形と色で示す） */
+export const CHECK_WORD: Record<RuleCheck['state'], string> = {
+  ok: '合う',
+  ng: '合わない',
+  ask: '設定で答える',
+  cap: '設定では分からない'
+};

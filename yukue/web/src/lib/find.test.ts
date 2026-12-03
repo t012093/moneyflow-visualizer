@@ -1,0 +1,234 @@
+import { describe, expect, it } from 'vitest';
+import { program, programs } from '../test/fixtures.ts';
+import type { Program } from '../types.ts';
+import { askFields, cardChecks, CARD_TICKS, cutoffOf, deadlineTime, dueOf, fieldLabel, fullDate, isCutPast, isOpenNow, isOver, LEVELS, levelCounts, orderMatches, shortDate, statusLine, statusWord } from './find.ts';
+import { matchPrograms, type Match, type ProgramMatch } from './match.ts';
+import { PF0, type Profile } from './profile.ts';
+
+const TODAY = '2026-12-03';
+const pf = (over: Partial<Profile>): Profile => ({ ...PF0, kids: [], aims: [], ...over });
+const mt = (lv: Match['lv'], over: Partial<Match> = {}): Match => ({ lv, why: [], ask: [], confirm: [], checks: [], ...over });
+const pm = (id: string, lv: Match['lv'], over: Partial<Program> = {}, m: Partial<Match> = {}): ProgramMatch => ({ p: program({ id, ...over }), m: mt(lv, m) });
+const ids = (list: readonly ProgramMatch[]): string[] => list.map(x => x.p.id);
+
+describe('締切と受付', () => {
+  it('締切までの日数。きょうが締切なら 0、過ぎていれば past', () => {
+    expect(dueOf({ deadline: '2026-12-15' }, TODAY)).toEqual({ date: '2026-12-15', left: 12, past: false });
+    expect(dueOf({ deadline: TODAY }, TODAY)).toEqual({ date: TODAY, left: 0, past: false });
+    expect(dueOf({ deadline: '2026-12-02' }, TODAY)).toEqual({ date: '2026-12-02', left: null, past: true });
+  });
+
+  it('確かめた日は年もつけて書く', () => {
+    expect(fullDate('2026-12-02')).toBe('2026年12月2日');
+    expect(fullDate('2027-01-07')).toBe('2027年1月7日');
+    expect(fullDate('きのう')).toBe('きのう');
+  });
+
+  it('締切のない制度・読めない日付は null', () => {
+    expect(dueOf({}, TODAY)).toBeNull();
+    expect(dueOf({ deadline: '' }, TODAY)).toBeNull();
+    expect(dueOf({ deadline: '12月15日' }, TODAY)).toBeNull();
+  });
+
+  it('受付終了（closed）と、締切を過ぎたものは「終わっている」。受付中とは言わない', () => {
+    expect(isOver({ status: 'closed' }, TODAY)).toBe(true);
+    expect(isOver({ status: 'open', deadline: '2026-12-01' }, TODAY)).toBe(true);
+    expect(isOver({ status: 'open', deadline: TODAY }, TODAY)).toBe(false);
+    expect(isOver({ status: 'always' }, TODAY)).toBe(false);
+    expect(statusWord({ status: 'open', deadline: '2026-12-01' }, TODAY)).toBe('締切を過ぎました');
+    expect(statusWord({ status: 'closed', deadline: '2026-12-01' }, TODAY)).toBe('受付終了');
+    expect(statusWord({ status: 'open', deadline: '2026-12-15' }, TODAY)).toBe('受付中');
+    expect(statusWord({ status: 'soon' }, TODAY)).toBe('これから');
+    expect(statusWord({ status: 'always' }, TODAY)).toBe('通年');
+  });
+});
+
+describe('合う制度の並べ方', () => {
+  it('段階の順が先。段階は合いそうな順に5つ', () => {
+    expect(LEVELS).toEqual(['high', 'when', 'later', 'maybe', 'no']);
+    const list = [pm('a', 'no'), pm('b', 'maybe'), pm('c', 'high'), pm('d', 'when'), pm('e', 'later')];
+    expect(ids(orderMatches(list, TODAY))).toEqual(['c', 'd', 'e', 'b', 'a']);
+  });
+
+  it('同じ段階では締切の近い順、締切のないものはそのあと（データの順）', () => {
+    const list = [
+      pm('none1', 'high'),
+      pm('late', 'high', { status: 'open', deadline: '2027-01-07' }),
+      pm('none2', 'high'),
+      pm('soon', 'high', { status: 'open', deadline: '2026-12-14' }),
+      pm('today', 'high', { status: 'open', deadline: TODAY })
+    ];
+    expect(ids(orderMatches(list, TODAY))).toEqual(['today', 'soon', 'late', 'none1', 'none2']);
+  });
+
+  it('受付が終わった制度と、締切を過ぎた制度は、その段階のいちばん後ろ（ほかの段階より前には出ない）', () => {
+    const list = [
+      pm('closed', 'high', { status: 'closed' }),
+      pm('past', 'high', { status: 'open', deadline: '2026-11-30' }),
+      pm('open', 'high', { status: 'open', deadline: '2026-12-20' }),
+      pm('always', 'high'),
+      pm('maybe', 'maybe', { status: 'open', deadline: '2026-12-04' })
+    ];
+    expect(ids(orderMatches(list, TODAY))).toEqual(['open', 'always', 'closed', 'past', 'maybe']);
+  });
+
+  it('同じ締切なら、データの順。もとの並びは変えない', () => {
+    const list = [pm('x', 'maybe', { deadline: '2026-12-15' }), pm('y', 'maybe', { deadline: '2026-12-15' })];
+    const before = ids(list);
+    expect(ids(orderMatches(list, TODAY))).toEqual(['x', 'y']);
+    expect(ids(list)).toEqual(before);
+    expect(orderMatches([], TODAY)).toEqual([]);
+  });
+
+  it('段階ごとの数（ない段階は 0）', () => {
+    expect(levelCounts([])).toEqual({ high: 0, when: 0, later: 0, maybe: 0, no: 0 });
+    expect(levelCounts([pm('a', 'high'), pm('b', 'high'), pm('c', 'no')])).toEqual({ high: 2, when: 0, later: 0, maybe: 0, no: 1 });
+    const all = matchPrograms(programs, pf({ kind: 'person' }));
+    const n = levelCounts(all);
+    expect(Object.values(n).reduce((a, b) => a + b, 0)).toBe(programs.length);
+  });
+});
+
+describe('答えると分かること', () => {
+  it('立場がまだなら空', () => {
+    expect(askFields([], '')).toEqual([]);
+  });
+
+  it('設定がまだの項目を、項目ごとに1つ。関係する制度の多い順', () => {
+    const list = matchPrograms(programs, pf({ kind: 'biz' }));
+    const asks = askFields(list, 'biz');
+    // 従業員の数・取り組みたいことは3制度ずつ（同じ数なら、マイページの項目の順）、事業の形は2制度、業種と創業からの年数は1制度ずつ
+    expect(asks.map(a => [a.field, a.programs.length])).toEqual([['staff', 3], ['aims', 3], ['bform', 2], ['industry', 1], ['years', 1]]);
+    expect(asks[0]).toEqual({ field: 'staff', label: '従業員の数', programs: ['小規模事業者持続化補助金（創業型）第4回', '業務改善助成金', 'キャリアアップ助成金（正社員化コース）'] });
+    // 同じ制度が同じ項目を2回たずねても、制度は1回だけ数える
+    const first = asks[0]?.programs ?? [];
+    expect(new Set(first).size).toBe(first.length);
+  });
+
+  it('対象外の見込みの制度は数えない（答えても変わらない）', () => {
+    const list = [
+      pm('a', 'no', {}, { checks: [{ field: 'staff', state: 'ask', text: '従業員の数' }] }),
+      pm('b', 'maybe', { name: 'B' }, { checks: [{ field: 'kids', state: 'ask', text: '子どもの年齢' }] })
+    ];
+    expect(askFields(list, 'person')).toEqual([{ field: 'kids', label: '子ども', programs: ['B'] }]);
+  });
+
+  it('答えた項目は出ない。NPO・団体では「職員の数」と呼ぶ', () => {
+    const list = matchPrograms(programs, pf({ kind: 'person', kids: ['school'], koyo: 'yes' }));
+    expect(askFields(list, 'person')).toEqual([]);
+    expect(fieldLabel('staff', 'npo')).toBe('職員の数');
+    expect(fieldLabel('staff', 'biz')).toBe('従業員の数');
+    const npo = askFields(matchPrograms(programs, pf({ kind: 'npo' })), 'npo');
+    expect(npo.find(a => a.field === 'staff')?.label).toBe('職員の数');
+  });
+});
+
+describe('カードに出す条件', () => {
+  it('段階を決めた条件が先、そのあと、ほかの合わない条件・設定で答える項目・合った条件', () => {
+    const m = mt('maybe', {
+      checks: [
+        { field: 'bform', state: 'ok', text: '小規模な事業者' },
+        { field: 'years', state: 'ask', text: '創業からの年数' },
+        { field: 'aims', state: 'ng', text: 'later の条件', lv: 'later' },
+        { field: 'oform', state: 'cap', text: '設定では分からない条件', lv: 'maybe' }
+      ]
+    });
+    expect(cardChecks(m, {}).map(c => c.state)).toEqual(['cap', 'ng', 'ask', 'ok']);
+    expect(cardChecks(m, {})[2]).toEqual({ state: 'ask', text: '創業からの年数', field: 'years' });
+  });
+
+  it('実際の条件：持続化補助金（創業型）を、創業2年・従業員3人の個人事業主で', () => {
+    const p = programs.find(x => x.id === 'jizoku-p') as Program;
+    const x = matchPrograms([p], pf({ kind: 'biz', bform: 'sole', staff: '3', years: '2', industry: 'shop' }))[0] as ProgramMatch;
+    expect(x.m.lv).toBe('no');
+    const list = cardChecks(x.m, p);
+    expect(list[0]).toMatchObject({ state: 'ng', text: '開業日が公募締切から過去1年以内の事業者が対象' });
+    expect(list.slice(1).map(c => c.state)).toEqual(['ok', 'ok', 'ok']);
+    expect(list.length).toBeGreaterThan(CARD_TICKS);
+  });
+
+  it('条件の無い制度は、判定の理由を出す（「必要なときに使える」の説明は別に出すので入れない）', () => {
+    expect(cardChecks(mt('no', { why: ['子育て世帯が対象'] }), {})).toEqual([{ state: 'ng', text: '子育て世帯が対象' }]);
+    expect(cardChecks(mt('high', { why: ['地方公共団体が対象'] }), {})).toEqual([{ state: 'ok', text: '地方公共団体が対象' }]);
+    const note = '1か月の医療費の自己負担が上限額を超えたときに使えます。';
+    expect(cardChecks(mt('when', { why: [note] }), { whenNote: note })).toEqual([]);
+    expect(cardChecks(mt('maybe'), {})).toEqual([]);
+  });
+});
+
+/** 持続化補助金（一般型）と同じ形：締切は12月15日 17時、事業支援計画書（様式4）の発行依頼は12月4日まで */
+const JIZOKU = program({
+  id: 'jz',
+  status: 'open',
+  statusText: '受付中 ・ 2026年12月15日 17時まで（商工会・商工会議所の書類の依頼は2026年12月4日まで）',
+  deadline: '2026-12-15',
+  cutoffs: [{ date: '2026-12-04', what: '事業支援計画書（様式4）の発行依頼' }]
+});
+
+describe('締切より前の手順の期限（cutoffs）と、受付の文', () => {
+  it('期限の前と当日は、あと何日か。過ぎたら passed（締切を過ぎたら、どちらも出さない）', () => {
+    expect(cutoffOf(JIZOKU, '2026-12-03')).toEqual({ next: { what: '事業支援計画書（様式4）の発行依頼', date: '2026-12-04', left: 1 }, passed: null });
+    expect(cutoffOf(JIZOKU, '2026-12-04').next?.left).toBe(0);
+    expect(cutoffOf(JIZOKU, '2026-12-05')).toEqual({ next: null, passed: { what: '事業支援計画書（様式4）の発行依頼', date: '2026-12-04' } });
+    expect(cutoffOf(JIZOKU, '2026-12-16')).toEqual({ next: null, passed: null });
+    expect(cutoffOf(program({ id: 'x', deadline: '2026-12-15' }), '2026-12-05')).toEqual({ next: null, passed: null });
+    expect(isCutPast(JIZOKU, '2026-12-04')).toBe(false);
+    expect(isCutPast(JIZOKU, '2026-12-05')).toBe(true);
+    expect(isCutPast(JIZOKU, '2026-12-16')).toBe(false);
+  });
+
+  it('いくつかあるときは、いちばん近いまだのものと、いちばん遅い過ぎたもの', () => {
+    const p = program({ id: 'y', deadline: '2026-12-20', cutoffs: [{ date: '2026-12-10', what: 'B' }, { date: '2026-12-01', what: 'A' }, { date: '2026-12-02', what: 'C' }] });
+    expect(cutoffOf(p, '2026-12-05')).toEqual({ next: { what: 'B', date: '2026-12-10', left: 5 }, passed: { what: 'C', date: '2026-12-02' } });
+  });
+
+  it('締切の時刻を、受付の文から読む', () => {
+    expect(deadlineTime(JIZOKU)).toBe('17時');
+    expect(deadlineTime({ statusText: '受付中 ・ 2026年12月14日 12時まで' })).toBe('12時');
+    expect(deadlineTime({ statusText: '受付中 ・ 2026年12月25日 15時30分まで' })).toBe('15時30分');
+    expect(deadlineTime({ statusText: '通年' })).toBe('');
+    expect(shortDate('2026-12-04')).toBe('12月4日');
+  });
+
+  it('受付の文：期限の前は、データの文のまま', () => {
+    for (const today of ['2026-12-03', '2026-12-04']) {
+      expect(statusLine(JIZOKU, today)).toBe(JIZOKU.statusText);
+      expect(statusWord(JIZOKU, today)).toBe('受付中');
+      expect(isOpenNow(JIZOKU, today)).toBe(true);
+    }
+  });
+
+  it('受付の文：期限を過ぎて締切の前は「受付中」と言わない。すでに依頼した人だけが申請できる', () => {
+    for (const today of ['2026-12-05', '2026-12-15']) {
+      expect(statusLine(JIZOKU, today)).toBe('事業支援計画書（様式4）の発行依頼は12月4日で締め切られました。すでに依頼した人だけが、2026年12月15日 17時まで申請できます。');
+      expect(statusLine(JIZOKU, today)).not.toContain('受付中');
+      expect(statusWord(JIZOKU, today)).toBe('依頼済みの人だけ');
+      expect(isOpenNow(JIZOKU, today)).toBe(false);
+      expect(isOver(JIZOKU, today)).toBe(false);
+    }
+  });
+
+  it('受付の文：締切を過ぎたら、データの「受付中…」の文は使わない', () => {
+    for (const today of ['2026-12-16', '2027-02-01']) {
+      expect(statusLine(JIZOKU, today)).toBe('締切（2026年12月15日 17時）を過ぎました。次の受付は、公式ページで確かめてください。');
+      expect(statusWord(JIZOKU, today)).toBe('締切を過ぎました');
+      expect(isOpenNow(JIZOKU, today)).toBe(false);
+    }
+    const open = program({ id: 'o', status: 'open', statusText: '受付中 ・ 12月1日まで', deadline: '2026-12-01' });
+    expect(statusLine(open, TODAY)).toBe('締切（2026年12月1日）を過ぎました。次の受付は、公式ページで確かめてください。');
+    // 受付が終わった制度は、データの文のまま（「受付は終わりました」）
+    const closed = program({ id: 'c', status: 'closed', statusText: '2026年度の受付は終わりました', deadline: '2026-12-01' });
+    expect(statusLine(closed, TODAY)).toBe('2026年度の受付は終わりました');
+  });
+
+  it('並べ方：まだの期限が近いものが先。期限を過ぎたものは、受付中のものと締切のないもののあと、受付が終わったものの前', () => {
+    const gx = pm('gx', 'high', { deadline: '2026-12-14' });
+    const jz = { p: { ...JIZOKU, id: 'jz' }, m: mt('high') };
+    const always = pm('always', 'high');
+    const closed = pm('closed', 'high', { status: 'closed' });
+    expect(ids(orderMatches([always, gx, closed, jz], '2026-12-03'))).toEqual(['jz', 'gx', 'always', 'closed']);
+    expect(ids(orderMatches([always, gx, closed, jz], '2026-12-05'))).toEqual(['gx', 'always', 'jz', 'closed']);
+    // 締切を過ぎたら、受付が終わったものと同じ組（その中はデータの順）
+    expect(ids(orderMatches([always, gx, closed, jz], '2026-12-16'))).toEqual(['always', 'gx', 'closed', 'jz']);
+  });
+});

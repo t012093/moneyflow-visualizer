@@ -1,98 +1,95 @@
 /**
- * 制度をさがす：設定に合う制度（規則で判定）、すべての制度、Jグランツで受付中の補助金。
+ * 制度をさがす：設定に合う制度（制度のデータの条件で判定）、すべての制度、Jグランツで受付中の補助金。
  * 前の2つは人が整えた制度（programs/curated.json）、3つめは Jグランツの公開APIから集めたもの。
+ * 合う制度は、段階 → 締切の近い順（受付が終わったもの・締切を過ぎたものは、その段階の後ろ） → データの順に並べる（lib/find.ts）。
  */
-import { useMemo } from 'react';
-import { Chip, Dot, Seg, SrcLink } from '../components/Bits.tsx';
+import { useMemo, useState } from 'react';
+import { Chip, Seg, SrcLink } from '../components/Bits.tsx';
+import { AskLinks, CheckLegend, LevelFilter, PresetButtons, ProgramCard } from '../components/FindBits.tsx';
 import { Ic } from '../components/Icons.tsx';
 import { DeadlineButton } from '../components/WatchBits.tsx';
-import { AUD, LV, type AudId } from '../content.ts';
+import { AUD, LV, type AudId, type MatchLevel } from '../content.ts';
 import { dateTimeLabel, todayJst, untilLabel } from '../lib/dates.ts';
+import { askFields, levelCounts, orderMatches } from '../lib/find.ts';
 import { fmtYen } from '../lib/format.ts';
 import { areaLabel, filterJGrants, jgrantAreas, jgrantStatus } from '../lib/jgrants.ts';
-import { matchPrograms, type Match } from '../lib/match.ts';
-import { profileSummary, type PresetId } from '../lib/profile.ts';
-import { jgrantKey, programKey } from '../lib/watch.ts';
+import { matchPrograms, type ProgramMatch } from '../lib/match.ts';
+import { profileSummary } from '../lib/profile.ts';
+import { fetchJGrants, isAbsentReason, jgrantsState } from '../lib/jgrantsFile.ts';
+import { jgrantKey } from '../lib/watch.ts';
+import { DATA_FILES } from '../data/load.ts';
 import { useApp, useUi } from '../state/context.ts';
 import { findModeOf, type FindMode } from '../state/store.ts';
-import type { JGrant, Program } from '../types.ts';
+import type { JGrant, JGrantsFile } from '../types.ts';
+import '../styles/find.css';
 
 const AUD_IDS = Object.keys(AUD) as AudId[];
 
-/** 「例でためす」のボタン（設定がまだのときに出す） */
-export function PresetButtons({ onUse }: { onUse?: () => void }) {
-  const { store } = useApp();
-  const use = (id: PresetId): void => {
-    store.usePreset(id);
-    onUse?.();
-  };
+/** 一覧の上に1回だけ出す、めやすであることの1行 */
+const MATCH_NOTE = 'くらべた結果は、公式の条件を設定で分かる範囲に簡単にした、めやすです。対象かどうかは、担当の窓口が決めます。';
+const ALL_NOTE = '金額と条件は、公式ページで確かめた日の内容です。申請の前に、公式ページで最新の条件を確かめてください。';
+
+function Cards({ list, today }: { list: readonly ProgramMatch[]; today: string }) {
   return (
-    <>
-      <button className="btn btn-ghost" type="button" onClick={() => use('person')}>
-        例でためす：子育て中の会社員
-      </button>
-      <button className="btn btn-ghost" type="button" onClick={() => use('biz')}>
-        例でためす：創業2年の個人事業主
-      </button>
-    </>
+    <div className="progs">
+      {list.map(x => (
+        <ProgramCard key={x.p.id} p={x.p} m={x.m} today={today} />
+      ))}
+    </div>
   );
 }
 
-export function ProgramCard({ p, m }: { p: Program; m: Match | null }) {
-  const { store, chat, model } = useApp();
-  const today = todayJst(store.now());
+/** 段階の絞りこみ。ほかの画面へ行って戻っても（戻るボタンでも）、このタブを開いているあいだは覚えておく */
+let lastLevel: MatchLevel | '' = '';
+
+/** Jグランツの案内のページ（出典） */
+const JG_SOURCE = { name: 'Jグランツ（補助金の電子申請システム）', url: 'https://www.jgrants-portal.go.jp/' };
+
+/** あなたに合う制度：段階ごとの数（絞りこみ）、答えると分かること、カード。対象外の見込みは、たたむ */
+function MatchList({ matches, today }: { matches: readonly ProgramMatch[]; today: string }) {
+  const st = useUi();
+  const [lv, setLvState] = useState<MatchLevel | ''>(lastLevel);
+  const setLv = (next: MatchLevel | ''): void => {
+    lastLevel = next;
+    setLvState(next);
+  };
+  const ordered = useMemo(() => orderMatches(matches, today), [matches, today]);
+  const counts = useMemo(() => levelCounts(matches), [matches]);
+  const asks = useMemo(() => askFields(matches, st.pf.kind), [matches, st.pf.kind]);
+  // 絞った段階が、設定を変えて 0 件になったら、すべてにもどす
+  const level = lv && counts[lv] ? lv : '';
+  const shown = level ? ordered.filter(x => x.m.lv === level) : ordered.filter(x => x.m.lv !== 'no');
+  const no = level ? [] : ordered.filter(x => x.m.lv === 'no');
+
   return (
-    <article className="panel prog" id={`prog-${p.id}`}>
-      <div className="prog-top">
-        <span className="prog-kind">
-          <Dot color={model.themeVar(p.theme)} />
-          {`${p.kind} ・ ${model.themeName(p.theme)}`}
-        </span>
-        <span className={`st ${p.status}`}>{p.statusText}</span>
-      </div>
-      <h2 className="prog-name">{p.name}</h2>
-      <p className="prog-amt">
-        {p.amt}
-        <small>{p.amtNote}</small>
+    <>
+      <LevelFilter counts={counts} value={level} onChange={setLv} />
+      <p className="sr" role="status">
+        {level ? `${LV[level].n}の制度、${shown.length}件` : `合いそうな制度 ${shown.length}件、対象外の見込み ${no.length}件`}
       </p>
-      {m && (
-        <p className={`match ${m.lv}`}>
-          <b>{LV[m.lv].n}</b>
-          {m.why.length > 0 && <span>{m.why.map(w => w.replace(/。$/, '')).join('、')}</span>}
-          {m.ask.length > 0 && <span>{`設定に入れると、はっきりします：${m.ask.join('、')}`}</span>}
-          {m.confirm.length > 0 && <span>{`たしかめること：${m.confirm.join('、')}`}</span>}
-        </p>
+      <AskLinks asks={asks} />
+      <p className="fd-note">
+        <Ic name="law" />
+        <span>{MATCH_NOTE}</span>
+      </p>
+      <CheckLegend />
+      {shown.length ? (
+        <Cards list={shown} today={today} />
+      ) : (
+        <div className="fd-empty">
+          <p>いまの設定で合いそうな制度は、この一覧にはありません。</p>
+          <a className="btn btn-ghost" href="#me">
+            設定を見直す
+          </a>
+        </div>
       )}
-      <dl className="prog-dl">
-        <div>
-          <dt>対象</dt>
-          <dd>{p.who}</dd>
-        </div>
-        <div>
-          <dt>担当</dt>
-          <dd>{p.by}</dd>
-        </div>
-        {p.deadline && (
-          <div>
-            <dt>締切</dt>
-            <dd>{untilLabel(p.deadline, today) ?? '締切を過ぎました'}</dd>
-          </div>
-        )}
-      </dl>
-      <div className="prog-act">
-        {p.apply && (
-          <button className="btn btn-solid" type="button" onClick={() => store.startApply(p.id)}>
-            申請の準備をする
-          </button>
-        )}
-        {p.deadline && p.deadline >= today && <DeadlineButton dkey={programKey(p.id)} />}
-        <button className="btn btn-ghost" type="button" onClick={() => void chat.ask(`「${p.name}」の対象になる条件を教えて`)}>
-          <Ic name="spark" />
-          条件をAIに確認
-        </button>
-        <SrcLink link={p.link} />
-      </div>
-    </article>
+      {no.length > 0 && (
+        <details className="more">
+          <summary>{`対象外の見込みの制度（${no.length}件）`}</summary>
+          <Cards list={no} today={today} />
+        </details>
+      )}
+    </>
   );
 }
 
@@ -136,11 +133,16 @@ function JGrantCard({ g, today }: { g: JGrant; today: string }) {
   );
 }
 
+/** 「もう一度読み込む」で読めたファイル（このタブを開いているあいだ使う） */
+let reloaded: JGrantsFile | null = null;
+
 function JGrantList() {
   const { store, model } = useApp();
   const st = useUi();
   const today = todayJst(store.now());
-  const file = model.data.jgrants;
+  const [again, setAgain] = useState<{ busy: boolean; reason: string; file: JGrantsFile | null }>({ busy: false, reason: '', file: reloaded });
+  const failed = again.file ? undefined : model.data.missing.find(x => x.path === DATA_FILES.jgrants);
+  const file = again.file ?? model.data.jgrants;
   const areas = useMemo(() => jgrantAreas(file.items), [file.items]);
   const open = useMemo(() => filterJGrants(file.items, { query: '', area: '' }, today), [file.items, today]);
   const list = useMemo(
@@ -149,8 +151,51 @@ function JGrantList() {
   );
   const shown = list.slice(0, st.jgLimit);
   const asOf = dateTimeLabel(file.generatedAt);
+  const state = jgrantsState(file, failed, open.length);
+  const retry = async (): Promise<void> => {
+    setAgain({ busy: true, reason: '', file: null });
+    try {
+      const f = await fetchJGrants();
+      reloaded = f;
+      setAgain({ busy: false, reason: '', file: f });
+    } catch (e) {
+      setAgain({ busy: false, reason: e instanceof Error ? e.message : String(e), file: null });
+    }
+  };
 
-  if (!open.length) return <p className="empty">受付中の補助金は、いまのところありません。</p>;
+  if (state.kind === 'missing') {
+    const reason = again.reason || state.reason;
+    const absent = isAbsentReason(reason);
+    return (
+      <div className="state fd-jg-state" role="status">
+        <h2>{absent ? 'Jグランツの補助金は、まだ集めていません' : 'Jグランツの補助金を読み込めませんでした'}</h2>
+        <p>
+          {absent
+            ? `補助金の一覧（${DATA_FILES.jgrants}）が、まだ置かれていません。`
+            : `補助金の一覧（${DATA_FILES.jgrants}）を読めませんでした（${reason}）。`}
+          受付中の補助金は、Jグランツで直接さがせます。
+        </p>
+        <div className="fd-acts">
+          <button className="btn btn-ghost" type="button" disabled={again.busy} onClick={() => void retry()}>
+            {again.busy ? '読み込んでいます…' : 'もう一度読み込む'}
+          </button>
+          <SrcLink link={JG_SOURCE} />
+        </div>
+      </div>
+    );
+  }
+  if (state.kind !== 'ok') {
+    return (
+      <div className="fd-jg-none">
+        <p className="empty">
+          {state.kind === 'empty'
+            ? `Jグランツの公開APIから集めた補助金は、0件でした${asOf ? `（${asOf} 時点）` : ''}。`
+            : `Jグランツの公開APIから集めた補助金${state.total.toLocaleString('ja-JP')}件のうち、いま受付中のものはありません${asOf ? `（${asOf} 時点）` : ''}。`}
+        </p>
+        <SrcLink link={JG_SOURCE} />
+      </div>
+    );
+  }
   return (
     <>
       <div className="ctrl">
@@ -217,7 +262,9 @@ export function FindView() {
   const pf = st.pf;
   const has = !!pf.kind;
   const mode = findModeOf(st);
+  const today = todayJst(store.now());
   const matches = useMemo(() => matchPrograms(model.programs, pf), [model.programs, pf]);
+  const byId = useMemo(() => new Map(matches.map(x => [x.p.id, x.m])), [matches]);
 
   const modes: (readonly [FindMode, string])[] = [
     ...(has ? [['match', 'あなたに合う制度'] as const] : []),
@@ -228,51 +275,38 @@ export function FindView() {
   let body;
   if (mode === 'jgrants') {
     body = <JGrantList />;
+  } else if (!model.programs.length) {
+    body = <p className="empty">制度の一覧が、まだありません。</p>;
   } else if (mode === 'match') {
-    const yes = matches.filter(x => x.m.lv !== 'no');
-    const no = matches.filter(x => x.m.lv === 'no');
+    body = <MatchList matches={matches} today={today} />;
+  } else {
+    const list = model.programs.filter(p => st.aud === 'all' || p.aud.includes(st.aud));
     body = (
       <>
-        {yes.length ? (
+        <p className="fd-note">
+          <Ic name="law" />
+          <span>{has ? MATCH_NOTE : ALL_NOTE}</span>
+        </p>
+        {has && <CheckLegend />}
+        {list.length ? (
           <div className="progs">
-            {yes.map(x => (
-              <ProgramCard key={x.p.id} p={x.p} m={x.m} />
+            {list.map(p => (
+              <ProgramCard key={p.id} p={p} m={byId.get(p.id) ?? null} today={today} />
             ))}
           </div>
         ) : (
-          <p className="empty">いまの設定に合いそうな制度は、いまの一覧にはありません。</p>
-        )}
-        {no.length > 0 && (
-          <details className="more">
-            <summary>{`対象外の見込みの制度（${no.length}件）`}</summary>
-            <div className="progs">
-              {no.map(x => (
-                <ProgramCard key={x.p.id} p={x.p} m={x.m} />
-              ))}
-            </div>
-          </details>
+          <p className="empty">この立場に合う制度は、いまの一覧にはありません。</p>
         )}
       </>
-    );
-  } else {
-    const list = model.programs.filter(p => st.aud === 'all' || p.aud.includes(st.aud));
-    body = list.length ? (
-      <div className="progs">
-        {list.map(p => (
-          <ProgramCard key={p.id} p={p} m={null} />
-        ))}
-      </div>
-    ) : (
-      <p className="empty">この立場に合う制度は、いまの一覧にはありません。</p>
     );
   }
 
   return (
-    <section className="view" id="v-find" data-view="find">
+    <section className="view fd" id="v-find" data-view="find">
       <header className="vh">
         <p className="eyebrow">給付 ・ 補助金 ・ 助成金 ・ 減税</p>
         <h1 className="vt">制度をさがす</h1>
-        <p className="lead">自分の状況を入れておくと、合う制度が上に並びます。申請の準備も、ここから進められます。</p>
+        <p className="lead">合いそうな制度をさがして、申請の準備まで進められます。</p>
       </header>
 
       {has ? (
@@ -289,7 +323,7 @@ export function FindView() {
       ) : (
         <div className="pf-invite">
           <p>
-            <b>自分の状況を入れておくと、合う制度が分かります。</b> 入力は任意で、この端末に保存されます。
+            <b>自分の状況を入れておくと、合いそうな制度が分かります。</b> 入力は任意で、このブラウザーの中にだけ保存します。
           </p>
           <div className="pf-act">
             <a className="btn btn-solid" href="#me">
@@ -312,13 +346,6 @@ export function FindView() {
           </div>
         )}
       </div>
-      {mode !== 'jgrants' && (
-        <p className="cap find-note">
-          {mode === 'match'
-            ? '判定は、設定をもとにしためやすです（公式ページの対象の条件を、設定で分かる範囲に簡単にして見くらべています）。正式な条件は、担当省庁のページや公募要領で確認してください。'
-            : '金額と条件は、公式ページで確かめた日の内容です。申請の前に、担当省庁のページで最新の条件を確認してください。'}
-        </p>
-      )}
       {body}
     </section>
   );

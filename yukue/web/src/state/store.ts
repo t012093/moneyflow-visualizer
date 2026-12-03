@@ -415,6 +415,18 @@ export class AppStore {
     this.set({ pf: cleanProfile(null), apps: {} });
   };
 
+  /**
+   * ファイルから読み込んだ中身（読み直しずみの設定・申請の記録・ウォッチ）で置きかえる。保存して、画面にすぐ出す（読み込み直さない）。
+   * 追っている案件のIDは、起動のときと同じく、いまの案件のIDにそろえる
+   */
+  restore = (d: { pf: Profile; apps: AppRecords; watch: WatchState }): void => {
+    const watch = resolveMatterIds(d.watch, this.model.matterIdOf);
+    storage.set('profile', d.pf);
+    storage.set('apps', d.apps);
+    storage.set('watch', watch);
+    this.set({ pf: d.pf, apps: d.apps, watch });
+  };
+
   /* ---------- ウォッチ ---------- */
 
   private summaryCache: { watch: WatchState; today: string; sum: WatchSummary } | null = null;

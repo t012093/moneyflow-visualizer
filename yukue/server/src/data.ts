@@ -151,6 +151,13 @@ const ApplyS = z.object({
   needs: z.array(z.object({ id: z.string(), name: z.string(), note: z.string().catch('') })).catch([]),
   draft: DraftS.nullable().catch(null)
 });
+/** 実在する日付（YYYY-MM-DD） */
+const Day = Ymd.refine(v => {
+  const d = new Date(`${v}T00:00:00Z`);
+  return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === v;
+});
+/** 締切より前に済ませる手順の期限（shared/types.ts の ProgramCutoff）。読めないものは捨てずに、制度ごと外す（画面の load.ts と同じ） */
+const CutoffS = z.object({ date: Day, what: z.string().trim().min(1) });
 const ProgramS = z.object({
   id: z.string().min(1),
   name: z.string().min(1),
@@ -169,9 +176,11 @@ const ProgramS = z.object({
   confirm: z.array(z.string()).optional().catch(undefined),
   whenNote: optStr,
   deadline: Ymd.optional().catch(undefined),
+  // .catch を付けない：期限を読めない制度は、期限を落として「受付中」と見せるより、出さない
+  cutoffs: z.array(CutoffS).optional(),
   sources: Links.optional(),
   checkedAt: optStr
-});
+}).refine(p => !p.cutoffs || !p.deadline || p.cutoffs.every(c => c.date <= (p.deadline as string)), { message: '締切より後の期限' });
 export type Prog = z.infer<typeof ProgramS>;
 
 const JGrantS = z.object({

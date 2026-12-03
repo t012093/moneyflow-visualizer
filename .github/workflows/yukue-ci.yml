@@ -170,3 +170,8 @@ jobs:
       # （4351・4352）。3通りのビルドを自分で作るので、ほかの確かめのあとに置く。外へは通信しない。
       - name: Check the chat and the connector page
         run: npm run browser-check-chat
+
+      # 「制度をさがす」「申請の準備」「マイページ」：2通りのビルド（AIのサーバーの場所なし／あり）を自分で作り、
+      # 自分で出して確かめる（4341）。AIのサーバーへの通信はブラウザーの中で差しかえるので、外へは通信しない。
+      - name: Check the programme, application and settings views
+        run: npm run browser-check-find

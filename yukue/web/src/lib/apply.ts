@@ -41,13 +41,14 @@ type DraftSpec = NonNullable<ProgramApply['draft']>;
 
 /**
  * 下書きのひな形。本人の答えをそのまま置き、足りないところを【要記入】で示す。
- * 事実や数字は作らない。
+ * 事実や数字、本人が書いていない目標は作らない。
  */
 export function localDraft(spec: DraftSpec, q1: string, q2: string): Record<string, string> {
   const known: Record<string, string> = {
     gaiyo: `${q1.trim()}\n【要記入：創業の時期、主な商品やサービス、お客さまの層】`,
     torikumi: `この補助金を使って、次のことに取り組みます。${q2.trim()}\n【要記入：具体的な内容、行う時期、かかる費用の内訳】`,
-    kouka: `この取り組みで、新しいお客さまに知ってもらい、売上を伸ばすことをめざします。\n【要記入：目標にする売上や客数と、その根拠】`
+    // めざすことは本人しか書けないので、決めつけずに【要記入】にする
+    kouka: `【要記入：この取り組みでめざすこと（新しいお客さま・売上など）】\n【要記入：目標にする売上や客数と、その根拠】`
   };
   const out: Record<string, string> = {};
   for (const part of spec.parts) out[part.id] = known[part.id] ?? `【要記入：${part.name}】`;

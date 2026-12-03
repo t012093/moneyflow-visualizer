@@ -379,10 +379,37 @@ function matterLite(data: DataStore, m: Matter) {
 
 /* ---------- 制度 ---------- */
 
+/** 2つの日付（YYYY-MM-DD）の間の日数 */
+const daysBetween = (from: string, to: string): number => Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86400000);
+
+/** 締切より前の手順の期限のうち、過ぎたもの（いちばん遅いもの）と、まだのもの（いちばん近いもの） */
+function cutoffState(p: Prog, today: string) {
+  const list = [...(p.cutoffs ?? [])].sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
+  return { passed: list.filter(c => c.date < today).at(-1), next: list.find(c => c.date >= today) };
+}
+
 function curatedOpen(p: Prog, today: string): boolean {
   // soon：受付の前か、日程の発表待ち／closed：この年度（この回）の受付は終わった
   if (p.status === 'soon' || p.status === 'closed') return false;
-  return !p.deadline || p.deadline >= today;
+  if (p.deadline && p.deadline < today) return false;
+  // 先に済ませる手順の期限を過ぎたら、すでに済ませた人しか申請できないので「いま受付中」とはしない
+  return !cutoffState(p, today).passed;
+}
+
+/** 受付の状態の文。締切や、先に済ませる手順の期限を過ぎたら、データの「受付中…」の文は使わない */
+function curatedStatus(p: Prog, today: string): string {
+  if (p.status === 'soon' || p.status === 'closed') return p.statusText;
+  if (p.deadline && p.deadline < today) return `締切（${p.deadline}）を過ぎました。次の受付は公式ページで確かめてください。`;
+  const { passed } = cutoffState(p, today);
+  if (passed) return `${passed.what}は${passed.date}で締め切られました。すでに依頼した人だけが${p.deadline ? `、${p.deadline}までに` : ''}申請できます。`;
+  return p.statusText;
+}
+
+/** 次に動くべき日：まだの手順の期限か、締切の近いほう */
+function actBy(p: Prog, today: string): string | undefined {
+  const next = cutoffState(p, today).next?.date;
+  const deadline = p.deadline && p.deadline >= today ? p.deadline : undefined;
+  return next && (!deadline || next <= deadline) ? next : deadline;
 }
 
 function jgrantOpen(g: JGrant, today: string): boolean {
@@ -399,9 +426,13 @@ function programLite(p: Prog, today: string) {
     amount: p.amt,
     amountNote: p.amtNote,
     by: p.by,
-    status: p.statusText,
+    status: curatedStatus(p, today),
     openNow: curatedOpen(p, today),
-    ...(p.deadline ? { deadline: p.deadline } : {}),
+    ...(p.deadline ? { deadline: p.deadline, ...(p.deadline >= today ? { daysLeft: daysBetween(today, p.deadline) } : {}) } : {}),
+    // 締切より前に済ませる手順の期限。「締切まであと◯日」より先に伝える
+    ...(p.cutoffs?.length
+      ? { cutoffs: p.cutoffs.map(c => ({ date: c.date, what: c.what, passed: c.date < today, ...(c.date >= today ? { daysLeft: daysBetween(today, c.date) } : {}) })) }
+      : {}),
     ...(p.criteria?.length ? { criteria: p.criteria.slice(0, 4) } : {}),
     ...(p.apply?.draft ? { draftHelp: true } : {}),
     checkedAt: p.checkedAt ?? null,
@@ -624,7 +655,8 @@ const findPrograms = tool({
     '個人・家庭・事業者などが使える制度と補助金をさがします。2種類を分けて返します：人が公式ページをもとに整えた主な制度（curated）と、Jグランツ（国の補助金の電子申請サイト）に載っている補助金（jgrants）。' +
     'Jグランツの補助金は、締切を過ぎたものを除いて返します（includeClosed で含められます）。受付開始前のものも含むので、項目ごとの status（受付中・受付開始前・締切済み）と openNow を伝えてください。' +
     '立場・地域・ことば・いま受付中か・締切が何日以内か、で絞り込めます。「子育て世帯が使える制度は？」「東京都の中小企業向けの補助金」「締切が近い補助金」などを聞かれたら使います。' +
-    'Jグランツの補助金には立場の情報がないので、立場では絞り込みません。対象になるかの判断はせず、条件は公式ページで確かめるよう伝えてください。',
+    'Jグランツの補助金には立場の情報がないので、立場では絞り込みません。対象になるかの判断はせず、条件は公式ページで確かめるよう伝えてください。' +
+    '主な制度に cutoffs（締切より前に済ませる手順の期限）があるときは、締切までの日数（daysLeft）より先に、その期限と残りの日数を伝えてください。passed が true の期限を過ぎた制度は、その手順を済ませた人だけが申請できます（status のとおりに伝え、「受付中」とは言わないでください）。',
   input: z.object({
     audience: z.enum(AUD_IDS).optional().describe('立場：family 子育て世帯、person 個人、biz 事業者・中小企業、npo NPO・団体、local 自治体'),
     area: z.string().optional().describe('都道府県（例：東京都）。Jグランツの対象地域で絞り込む（「全国」のものは含める）'),
@@ -650,7 +682,7 @@ const findPrograms = tool({
         const keep = (p: Prog) =>
           (!q.audience || p.aud.includes(q.audience)) &&
           (!q.openNow || curatedOpen(p, today)) &&
-          (!until || (!!p.deadline && p.deadline >= today && p.deadline <= until));
+          (!until || ((d => !!d && d <= until)(actBy(p, today))));
         const hits = ts.length ? rank(curated, ts, () => 0, keep) : curated.map(x => x.item).filter(keep);
         const items = hits.slice(0, limit);
         out.curated = { total: hits.length, items: items.map(p => programLite(p, today)) };

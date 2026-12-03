@@ -19,6 +19,7 @@
     "browser-check-search": "node scripts/browser-check-search.cjs",
     "browser-check-flow": "node scripts/browser-check-flow.cjs",
     "browser-check-chat": "node scripts/browser-check-chat.cjs",
+    "browser-check-find": "node scripts/browser-check-find.cjs",
     "record-chat": "node scripts/record-chat-streams.mjs"
   },
   "engines": {

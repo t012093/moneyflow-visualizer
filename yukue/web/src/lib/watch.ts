@@ -107,44 +107,61 @@ export function cleanCondition(v: unknown): Condition | null {
   };
 }
 
-/** 保存されていた値を読み直す。形がちがう部分は捨て、全体がこわれていれば空にする */
+/** 読み直したあとに残す数 */
+const KEEP = { matters: 200, conds: 50, deadlines: 200 } as const;
+/** 1つの並びから読む項目の数の上限。とても長い並び（こわれた・手で書きかえたもの）でも、読む手間をここで止める */
+export const WATCH_READ_LIMIT = 5000;
+
+/** 並びの先頭から、上限までだけを返す */
+const head = (v: unknown): readonly unknown[] => (Array.isArray(v) ? (v.length > WATCH_READ_LIMIT ? v.slice(0, WATCH_READ_LIMIT) : v) : []);
+
+/**
+ * 保存されていた値を読み直す。形がちがう部分は捨て、全体がこわれていれば空にする。
+ * 重なりは Set で見て、残す数に届いたら読むのをやめる（並びが長くても、かかる手間は長さに比例し、上限で止まる）
+ */
 export function cleanWatch(raw: unknown, now: Date): WatchState {
   if (!isObj(raw)) return emptyWatch(now);
   const matters: WatchedMatter[] = [];
-  if (Array.isArray(raw.matters)) {
-    for (const m of raw.matters) {
-      if (!isObj(m)) continue;
-      const id = text(m.id, 200);
-      if (!id || matters.some(x => x.id === id)) continue;
-      const cur = typeof m.cur === 'number' && Number.isInteger(m.cur) && m.cur >= 0 ? m.cur : -1;
-      matters.push({ id, cur, title: text(m.title, 300) });
-    }
+  const matterIds = new Set<string>();
+  for (const m of head(raw.matters)) {
+    if (matters.length >= KEEP.matters) break;
+    if (!isObj(m)) continue;
+    const id = text(m.id, 200);
+    if (!id || matterIds.has(id)) continue;
+    matterIds.add(id);
+    const cur = typeof m.cur === 'number' && Number.isInteger(m.cur) && m.cur >= 0 ? m.cur : -1;
+    matters.push({ id, cur, title: text(m.title, 300) });
   }
   const conds: Condition[] = [];
-  if (Array.isArray(raw.conds)) {
-    for (const c of raw.conds) {
-      const n = cleanCondition(c);
-      // 地域のほかに条件が1つも残らないものは、すべてに合ってしまうので捨てる
-      if (n && isSavable(n) && !conds.some(x => x.id === n.id)) conds.push(n);
+  const condIds = new Set<string>();
+  for (const c of head(raw.conds)) {
+    if (conds.length >= KEEP.conds) break;
+    const n = cleanCondition(c);
+    // 地域のほかに条件が1つも残らないものは、すべてに合ってしまうので捨てる
+    if (n && isSavable(n) && !condIds.has(n.id)) {
+      condIds.add(n.id);
+      conds.push(n);
     }
   }
   const deadlines: WatchedDeadline[] = [];
-  if (Array.isArray(raw.deadlines)) {
-    for (const d of raw.deadlines) {
-      if (!isObj(d)) continue;
-      const key = text(d.key, 210);
-      const date = text(d.date, 10);
-      if (!KEY_RE.test(key) || !YMD_RE.test(date) || deadlines.some(x => x.key === key)) continue;
-      deadlines.push({ key, title: text(d.title, 300), date });
-    }
+  const keys = new Set<string>();
+  for (const d of head(raw.deadlines)) {
+    if (deadlines.length >= KEEP.deadlines) break;
+    if (!isObj(d)) continue;
+    const key = text(d.key, 210);
+    const date = text(d.date, 10);
+    if (!KEY_RE.test(key) || !YMD_RE.test(date) || keys.has(key)) continue;
+    keys.add(key);
+    deadlines.push({ key, title: text(d.title, 300), date });
   }
-  const follow = Array.isArray(raw.follow) ? [...new Set(raw.follow.filter((x): x is ThemeId => typeof x === 'string' && isThemeId(x)))] : [];
+  const follow = new Set<ThemeId>();
+  for (const x of head(raw.follow)) if (typeof x === 'string' && isThemeId(x)) follow.add(x);
   const t = typeof raw.seen === 'string' ? Date.parse(raw.seen) : NaN;
   return {
-    matters: matters.slice(0, 200),
-    conds: conds.slice(0, 50),
-    deadlines: deadlines.slice(0, 200),
-    follow,
+    matters,
+    conds,
+    deadlines,
+    follow: [...follow],
     seen: Number.isNaN(t) ? now.toISOString() : new Date(t).toISOString()
   };
 }

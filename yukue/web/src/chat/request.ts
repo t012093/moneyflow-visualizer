@@ -5,8 +5,6 @@
  * 設定の要約は、利用者が「AIの回答に、この設定を使う」を入れているときだけ付ける。
  */
 import type { ChatRequest, ChatTurn } from '../../../shared/chat.ts';
-import { AIMS, BFORM, INCOME, INDUSTRY, KIDS, KIND, KOYO, OFORM, WORK } from '../content.ts';
-import { PROFILE_FIELDS, type Profile, type ProfileField } from '../lib/profile.ts';
 
 /** サーバーの上限（yukue/server/src/config.ts の既定、yukue/docs/server.md）。本文は、上限より少し小さくしておく */
 export const CHAT_LIMITS = {
@@ -79,71 +77,5 @@ export function buildChatRequest(parts: RequestParts, lim: typeof CHAT_LIMITS = 
 
 /* ---------- 設定の要約 ---------- */
 
-const FIELD_LABEL: Record<ProfileField, string> = {
-  kids: '子ども',
-  work: '働き方',
-  koyo: '雇用保険',
-  income: '世帯の年収のめやす',
-  bform: '事業の形',
-  industry: '業種',
-  years: '創業からの年数',
-  staff: '人数',
-  aims: '取り組みたいこと',
-  oform: '団体の形'
-};
-
-/** 数の入力（従業員の数・創業からの年数）。数字だけのときに使う */
-const num = (v: string): string | null => (/^\d{1,6}$/.test(v.trim()) ? String(Number(v.trim())) : null);
-
-function fieldText(pf: Profile, f: ProfileField): string | null {
-  switch (f) {
-    case 'kids':
-      return pf.kids.length ? pf.kids.map(k => KIDS[k]).join('・') : null;
-    case 'work':
-      return pf.work ? WORK[pf.work] : null;
-    case 'koyo':
-      return pf.koyo ? KOYO[pf.koyo] : null;
-    case 'income':
-      return pf.income ? INCOME[pf.income] : null;
-    case 'bform':
-      return pf.bform ? BFORM[pf.bform] : null;
-    case 'industry':
-      return pf.industry ? INDUSTRY[pf.industry] : null;
-    case 'years': {
-      const n = num(pf.years);
-      return n == null ? null : n + '年';
-    }
-    case 'staff': {
-      const n = num(pf.staff);
-      return n == null ? null : n + '人';
-    }
-    case 'aims':
-      return pf.aims.length ? pf.aims.map(a => AIMS[a]).join('・') : null;
-    case 'oform':
-      return pf.oform ? OFORM[pf.oform] : null;
-  }
-}
-
-/**
- * AIに渡す設定の要約（マイページの項目の名前と、えらんだものの言い方。600字まで）。
- * 立場をえらんでいなければ空。その立場の画面にない項目（ほかの立場のときに入れた値）は入れない。
- * 例：「立場：個人／住んでいる都道府県：東京都／子ども：小・中学生／働き方：会社員・公務員」
- */
-export function aiProfileSummary(pf: Profile): string {
-  if (!pf.kind) return '';
-  const parts = [`立場：${KIND[pf.kind]}`];
-  if (pf.pref.trim()) parts.push(`${pf.kind === 'person' ? '住んでいる' : '活動している'}都道府県：${pf.pref.trim().slice(0, 10)}`);
-  for (const f of PROFILE_FIELDS[pf.kind]) {
-    const v = fieldText(pf, f);
-    if (!v) continue;
-    const label = f === 'staff' ? (pf.kind === 'npo' ? '職員の数' : '従業員の数') : FIELD_LABEL[f];
-    parts.push(`${label}：${v}`);
-  }
-  return clipChars(parts.join('／'), CHAT_LIMITS.maxProfileChars);
-}
-
-/** 送る設定の要約。利用者が「AIの回答に、この設定を使う」を切っているとき、何も入れていないときは undefined */
-export function profileForAi(pf: Profile): string | undefined {
-  if (!pf.useInAi) return undefined;
-  return aiProfileSummary(pf) || undefined;
-}
+// 設定の要約は、下書き（lib/draft.ts）とマイページの表示と同じ1つの関数（lib/aiProfile.ts）で作る。画面に出す文と、送る文が同じになるように
+export { aiProfileSummary, profileForAi } from '../lib/aiProfile.ts';
