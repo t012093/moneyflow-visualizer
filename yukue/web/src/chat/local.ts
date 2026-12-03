@@ -6,6 +6,7 @@
  */
 import { AUD, CHAT_FOOTNOTE, CHAT_MODE_LABEL, LV, typeInfo, type AudId } from '../content.ts';
 import { slashDate } from '../lib/dates.ts';
+import { statusLine, statusWord } from '../lib/find.ts';
 import { changeOf, changeSentence, type Change } from '../lib/flowDetail.ts';
 import { sharePct } from '../lib/flowLayout.ts';
 import { fmtCho } from '../lib/format.ts';
@@ -127,11 +128,11 @@ export function localAnswer(question: string, ctx: ChatContext): ChatReply {
     const u = model.updates.find(x => x.title === quoted);
     if (u) return ansUpdate(u);
     const p = model.programs.find(x => x.name === quoted);
-    if (p) return p.apply && /申請|書類|提出/.test(q) ? ansApply(p) : ansProgram(p);
+    if (p) return p.apply && /申請|書類|提出/.test(q) ? ansApply(p, ctx.today) : ansProgram(p, ctx.today);
   }
   if (state.view === 'apply' && /申請|書類|そろえ|提出/.test(q)) {
     const p = applyProgramOf(model, state);
-    if (p) return ansApply(p);
+    if (p) return ansApply(p, ctx.today);
   }
   // 予算の名前（分野・内訳・財源）を先に探し、聞き方は、その名前を除いた残りのことばで見分ける
   // （内訳「国立大学・私学などへの助成」の「私」「助成」や、「陸海空をまとめる部門」の「まとめ」を、制度やまとめの質問と取りちがえない）
@@ -340,15 +341,28 @@ function ansPrograms(aud: AudId, ctx: ChatContext): ChatReply {
   return {
     text: `${aud === 'all' ? '一覧にある' : AUD[aud] + 'が使える'}制度は${list.length}件あります。\n${list
       .slice(0, 5)
-      .map(p => `・${p.name}：${p.amt}（${p.statusText}）`)
+      .map(p => `・${p.name}：${p.amt}（${programStateShort(p, ctx.today)}）`)
       .join('\n')}\n金額と条件は、公式ページで確かめた日の内容です。申請の前に、担当省庁のページで最新の条件を確認してください。`,
     action: { label: '制度をさがす を表示', run: { kind: 'programs', aud } }
   };
 }
 
-function ansProgram(p: Program): ChatReply {
+/**
+ * 制度の受付の状態。締切や、先に済ませる手順の期限を過ぎていたら、データの文（「受付中 ・ …まで」）は使わない
+ * （lib/find.ts の statusLine・statusWord。「制度をさがす」のカードと同じことば）
+ */
+function programStateShort(p: Program, today: string): string {
+  return statusLine(p, today) === p.statusText ? p.statusText : statusWord(p, today);
+}
+
+function programStateSentence(p: Program, today: string): string {
+  const line = statusLine(p, today);
+  return line === p.statusText ? `担当は${p.by}、いまの状態は「${p.statusText}」です。` : `担当は${p.by}です。${line}`;
+}
+
+function ansProgram(p: Program, today: string): ChatReply {
   return {
-    text: `${p.name}は、${p.who}が対象の${p.kind}です。金額の目安は${p.amt}（${p.amtNote}）、担当は${p.by}、いまの状態は「${p.statusText}」です。\n金額と条件は、公式ページで確かめた日の内容です。くわしい条件は担当省庁のページで確認してください。`,
+    text: `${p.name}は、${p.who}が対象の${p.kind}です。金額の目安は${p.amt}（${p.amtNote}）、${programStateSentence(p, today)}\n金額と条件は、公式ページで確かめた日の内容です。くわしい条件は担当省庁のページで確認してください。`,
     action: { label: '制度をさがす を表示', run: { kind: 'programs', aud: p.aud[0] ?? 'all' } }
   };
 }
@@ -379,11 +393,15 @@ function ansMatched(ctx: ChatContext): ChatReply {
   };
 }
 
-function ansApply(p: Program): ChatReply {
+function ansApply(p: Program, today: string): ChatReply {
   const ap = p.apply;
-  if (!ap) return ansProgram(p);
+  if (!ap) return ansProgram(p, today);
+  // 受付が終わった制度や、締切・先に済ませる手順の期限を過ぎた制度は、まずそのことを言う
+  // （そろえるものだけを答えて、いまも出せるように読ませない）
+  const line = statusLine(p, today);
+  const first = p.status === 'closed' || line !== p.statusText ? `${line.replace(/。?$/, '。')}\n` : '';
   return {
-    text: `${p.name}の提出先は、${ap.where}です。${ap.whereNote}\nそろえるものは次のとおりです。\n${ap.needs
+    text: `${first}${p.name}の提出先は、${ap.where}です。${ap.whereNote}\nそろえるものは次のとおりです。\n${ap.needs
       .map(n => `・${n.name}`)
       .join('\n')}\n提出はご本人が行います。正式に必要なものは、公募要領や窓口で確認してください。`,
     action: { label: '申請の準備を開く', run: { kind: 'apply', id: p.id } }

@@ -139,9 +139,12 @@ export function currentFlow(model: Model, st: Pick<UiState, 'path' | 'sel'>): Cu
   return { model: fm, isRoot, node };
 }
 
-/** いま準備している制度。指定がなければ、申請の準備ができる最初の制度 */
+/**
+ * いま準備している制度。指定がない・一覧にない・申請の準備ができない制度なら null
+ * （ほかの制度を代わりに出さない。「申請の準備」の画面も、そのときは制度をえらぶ案内を出す：views/ApplyView.tsx の applyTarget）
+ */
 export function applyProgramOf(model: Model, st: Pick<UiState, 'applyId'>): Program | null {
-  return model.programs.find(p => p.id === st.applyId && p.apply) ?? model.programs.find(p => p.apply) ?? null;
+  return model.programs.find(p => p.id === st.applyId && p.apply) ?? null;
 }
 
 /** 「制度をさがす」で実際に出す一覧。設定がまだなら「あなたに合う制度」は出せないので「すべて」にする */

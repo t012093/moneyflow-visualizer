@@ -7,6 +7,7 @@ import { typeInfo } from '../../content.ts';
 import type { Model } from '../../data/model.ts';
 import { routeHref, textArg } from '../../state/route.ts';
 import type { BudgetFile, CatalogFile, JGrant, Matter, Program, RsIndexFile, RsPayeesFile, UpdateItem } from '../../types.ts';
+import { statusWord } from '../find.ts';
 import { areaLabel, filterJGrants } from '../jgrants.ts';
 import { isHttps, safeLinks, stageName } from '../updates.ts';
 import { canonicalKey, programKey } from '../watch.ts';
@@ -193,6 +194,17 @@ const PROGRAM_STATUS: Record<Program['status'], HitBadge> = {
   closed: { text: '受付終了', tone: 'closed' }
 };
 
+/**
+ * 制度の受付の札。きょうの日付が分かるときは、締切や、先に済ませる手順の期限を過ぎた制度を「受付中」と書かない
+ * （lib/find.ts の statusWord。「制度をさがす」のカードと同じことば）
+ */
+export function programBadge(p: Program, today: string): HitBadge {
+  const base = PROGRAM_STATUS[p.status] ?? { text: p.statusText };
+  if (!today) return base;
+  const text = statusWord(p, today);
+  return text === base.text ? base : { text, tone: 'closed' };
+}
+
 type ProgramLike = { p: Program; g: JGrant | null } | { g: JGrant };
 
 /** 対象の言い方を、1行の説明に入る長さにする（終わりの「（…）」の補足は、行き先の画面で読める） */
@@ -244,7 +256,7 @@ export function programsCorpus(programs: readonly Program[], grants: readonly JG
           id: x.p.id,
           title: x.p.name,
           context: join([shortWho(x.p.who), x.p.amt]),
-          badge: PROGRAM_STATUS[x.p.status] ?? { text: x.p.statusText },
+          badge: programBadge(x.p, today),
           href: routeHref('find', textArg(x.p.id)),
           external: false
         };

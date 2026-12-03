@@ -116,6 +116,23 @@ describe('結果の形（種類ごと）', () => {
     expect(first(programsCorpus([{ ...p, status: 'open' }], []), '医療の制度').badge).toEqual({ text: '受付中', tone: 'open' });
   });
 
+  it('制度：締切や、先に済ませる手順の期限を過ぎたら「受付中」と書かない（きょうの日付を渡したとき）', () => {
+    const p = { ...programs[0]!, id: 'p1', name: '医療の制度', status: 'open' as const, deadline: '2026-12-15', cutoffs: [{ date: '2026-12-04', what: '書類の発行依頼' }] };
+    const badge = (today?: string) => first(programsCorpus([p], [], today ? { today } : {}), '医療の制度').badge;
+    expect(badge('2026-12-03')).toEqual({ text: '受付中', tone: 'open' });
+    // 期限の日は、まだ間に合う
+    expect(badge('2026-12-04')).toEqual({ text: '受付中', tone: 'open' });
+    expect(badge('2026-12-05')).toEqual({ text: '依頼済みの人だけ', tone: 'closed' });
+    expect(badge('2026-12-15')).toEqual({ text: '依頼済みの人だけ', tone: 'closed' });
+    expect(badge('2026-12-16')).toEqual({ text: '締切を過ぎました', tone: 'closed' });
+    // きょうの日付が分からないときは、データの状態のまま
+    expect(badge()).toEqual({ text: '受付中', tone: 'open' });
+    // 手順の期限がない制度は、締切の日まで「受付中」
+    const plain = { ...p, cutoffs: undefined };
+    expect(first(programsCorpus([plain], [], { today: '2026-12-15' }), '医療の制度').badge).toEqual({ text: '受付中', tone: 'open' });
+    expect(first(programsCorpus([plain], [], { today: '2026-12-16' }), '医療の制度').badge).toEqual({ text: '締切を過ぎました', tone: 'closed' });
+  });
+
   it('補助金（Jグランツ）：締切を右に、地域と上限を説明に。行き先は「制度をさがす」のその補助金（#find/<補助金のID>）', () => {
     const hit = first(programsCorpus(programs, grants), '医療DX');
     expectUniform(hit);

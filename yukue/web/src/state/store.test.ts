@@ -193,9 +193,13 @@ describe('制度をさがす・申請の準備', () => {
 
   it('申請の準備：記録を作り、段階と入力を残す', () => {
     const { store, model } = setup();
-    expect(applyProgramOf(model, store.getState())?.id).toBe('jidou');
+    // 制度をえらぶ前は、どの制度でもない（最初の制度を代わりに出さない）。一覧にない制度・申請の準備ができない制度も同じ
+    expect(applyProgramOf(model, store.getState())).toBeNull();
+    expect(applyProgramOf(model, { applyId: 'nope' })).toBeNull();
+    expect(applyProgramOf(model, { applyId: 'juten' })).toBeNull();
     store.startApply('jidou');
     expect(store.getState()).toMatchObject({ view: 'apply', applyId: 'jidou' });
+    expect(applyProgramOf(model, store.getState())?.id).toBe('jidou');
     expect(store.getState().apps.jidou).toEqual({ step: 0, checks: {}, q1: '', q2: '', draft: {}, done: '' });
     store.setStep('jidou', 1);
     store.setCheck('jidou', 'id', true);

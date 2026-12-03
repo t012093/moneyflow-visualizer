@@ -100,7 +100,7 @@ export function fmtYen(yen: number | null | undefined): string | null {
   return sign + n1(a / 1e12) + '兆円';
 }
 
-/** 兆円の値を、国民1人あたりの円にして書く（例：約31.9万円） */
+/** 兆円の値を、人口1人あたりの円にして書く（例：約31.9万円） */
 export function perPerson(v: number, pop: number): string | null {
   if (!pop || !Number.isFinite(v)) return null;
   const yen = (v * 1e12) / pop;

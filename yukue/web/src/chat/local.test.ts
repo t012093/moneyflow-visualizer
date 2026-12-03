@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { CHAT_MODE_LABEL } from '../content.ts';
 import { applyPreset, PF0 } from '../lib/profile.ts';
 import { AppStore, type Env } from '../state/store.ts';
-import { makeModel, update } from '../test/fixtures.ts';
+import { makeModel, program, update } from '../test/fixtures.ts';
 import { runViewAction } from './actions.ts';
 import { ChatController } from './controller.ts';
 import { createLocalProvider, localAnswer } from './local.ts';
@@ -149,6 +149,53 @@ describe('かんたん応答（手元の規則で答える）', () => {
     const apply = ask('「児童手当」の申請で気をつけることは？');
     expect(apply.text).toContain('児童手当の提出先は、市区町村です。');
     expect(apply.action).toEqual({ label: '申請の準備を開く', run: { kind: 'apply', id: 'jidou' } });
+  });
+
+  it('制度の答え：締切や、先に済ませる手順の期限を過ぎたら「受付中」と言わない（「制度をさがす」のカードと同じことば）', () => {
+    const hojo = program({
+      id: 'hojo',
+      name: '見本の補助金',
+      kind: '補助金',
+      aud: ['biz'],
+      amt: '上限50万円',
+      by: '中小企業庁',
+      status: 'open',
+      statusText: '受付中 ・ 2026年12月15日 17時まで',
+      deadline: '2026-12-15',
+      cutoffs: [{ date: '2026-12-04', what: '書類の発行依頼' }],
+      apply: { where: '電子申請', whereNote: '', url: 'https://example.go.jp/', needs: [{ id: 'plan', name: '計画書', note: '' }], draft: null }
+    });
+    const model = makeModel({ programs: [hojo] });
+    const env: Env = { readHash: () => 'home', writeHash: () => {}, isOverlay: () => false, now: () => new Date('2026-12-03T03:00:00Z') };
+    const store = new AppStore(model, env);
+    const ask = (q: string, today: string) => localAnswer(q, { model, state: store.getState(), screen: '', today });
+    // 期限の前：データの文のまま
+    expect(ask('中小企業が申請できる補助金は？', '2026-12-04').text).toContain('・見本の補助金：上限50万円（受付中 ・ 2026年12月15日 17時まで）');
+    expect(ask('「見本の補助金」について教えて', '2026-12-04').text).toContain('担当は中小企業庁、いまの状態は「受付中 ・ 2026年12月15日 17時まで」です。');
+    expect(ask('「見本の補助金」の申請で気をつけることは？', '2026-12-04').text).toMatch(/^見本の補助金の提出先は、電子申請です。/);
+    // 手順の期限を過ぎた：済ませた人だけ
+    const cut = ask('中小企業が申請できる補助金は？', '2026-12-05').text;
+    expect(cut).toContain('・見本の補助金：上限50万円（依頼済みの人だけ）');
+    expect(cut).not.toContain('受付中');
+    const one = ask('「見本の補助金」について教えて', '2026-12-05').text;
+    expect(one).toContain('担当は中小企業庁です。書類の発行依頼は12月4日で締め切られました。すでに依頼した人だけが、2026年12月15日 17時まで申請できます。');
+    expect(one).not.toContain('受付中');
+    expect(ask('「見本の補助金」の申請で気をつけることは？', '2026-12-05').text).toMatch(/^書類の発行依頼は12月4日で締め切られました。すでに依頼した人だけが、2026年12月15日 17時まで申請できます。\n見本の補助金の提出先は、電子申請です。/);
+    // 締切を過ぎた
+    const past = ask('中小企業が申請できる補助金は？', '2026-12-16').text;
+    expect(past).toContain('・見本の補助金：上限50万円（締切を過ぎました）');
+    expect(past).not.toContain('受付中');
+    expect(ask('「見本の補助金」について教えて', '2026-12-16').text).toContain('担当は中小企業庁です。締切（2026年12月15日 17時）を過ぎました。次の受付は、公式ページで確かめてください。');
+    expect(ask('「見本の補助金」の申請で気をつけることは？', '2026-12-16').text).toMatch(/^締切（2026年12月15日 17時）を過ぎました。次の受付は、公式ページで確かめてください。\n見本の補助金の提出先/);
+  });
+
+  it('「申請の準備」の画面で制度をえらんでいないときは、ほかの制度の申請のしかたを答えない', () => {
+    const { store, model } = setup('apply');
+    expect(store.getState().view).toBe('apply');
+    expect(screenLabel(model, store.getState())).toBe('申請の準備');
+    expect(suggestions(model, store.getState(), '2026-11-24')).toEqual(['私に合う制度は？']);
+    const a = localAnswer('申請に必要な書類は？', { model, state: store.getState(), screen: '申請の準備', today: '2026-11-24' });
+    expect(a.text).not.toContain('の提出先は、');
   });
 
   it('私に合う制度：設定がなければマイページへ。あれば、合う制度を理由つきで', () => {
