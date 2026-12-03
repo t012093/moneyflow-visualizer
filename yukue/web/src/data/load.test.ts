@@ -1,3 +1,5 @@
+import { existsSync, readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { budget } from '../test/fixtures.ts';
 import { cleanBriefing, cleanCalendar, cleanDocs, cleanJGrants, cleanMatters, cleanPrograms, cleanRun, cleanUpdates, isBudget } from './load.ts';
@@ -102,8 +104,53 @@ describe('読み込んだデータの形を確かめる', () => {
     expect(isBudget({ ...budget, use: [] })).toBe(false);
     expect(isBudget({ ...budget, fy: { ...budget.fy, total: 0 } })).toBe(false);
     expect(isBudget({ ...budget, src: [{ id: 'x', name: '名前だけ' }] })).toBe(false);
-    expect(isBudget({ ...budget, use: [{ ...budget.use[0], drill: { items: [{ id: 'i', name: '内訳', v: 1, desc: '' }] } }] })).toBe(false);
+    // 内訳の項目の形がちがう（金額が数でない、主要経費が文字列の並びでない）
+    expect(isBudget({ ...budget, use: [{ ...budget.use[0], drill: { items: [{ id: 'i', name: '内訳', v: '1', desc: '' }] } }] })).toBe(false);
+    expect(isBudget({ ...budget, use: [{ ...budget.use[0], drill: { items: [{ id: 'i', name: '内訳', v: 1, desc: '', cats: '年金給付費' }] } }] })).toBe(false);
     expect(isBudget(null)).toBe(false);
+  });
+
+  describe('予算：2段（分野と内訳）のファイルと、出典', () => {
+    const file = fileURLToPath(new URL('../../../data/budget/fy2026.json', import.meta.url));
+    const real = existsSync(file) ? (JSON.parse(readFileSync(file, 'utf8')) as Record<string, unknown>) : null;
+    const withSources = {
+      ...budget,
+      sources: [
+        { id: 'gaisan', name: '財務省「歳入歳出概算」', url: 'https://www.mof.go.jp/a.pdf', where: '3ページ' },
+        { id: 'yosetsu', name: '財務省「予算の説明」', url: 'https://www.mof.go.jp/b.pdf' }
+      ],
+      use: budget.use.map(u => ({ ...u, src: 'gaisan', drill: u.drill ? { items: u.drill.items.map(i => ({ ...i, src: 'yosetsu', cats: ['年金給付費'] })) } : undefined }))
+    };
+
+    it.skipIf(!real)('実際のファイル（届け先のない2段の形）を通す', () => {
+      expect(isBudget(real)).toBe(true);
+      expect(real).not.toHaveProperty('recips');
+      const uses = real!.use as { drill?: { items: Record<string, unknown>[] } }[];
+      for (const u of uses) for (const i of u.drill?.items ?? []) expect(i).not.toHaveProperty('to');
+    });
+
+    it('届け先（to・recips）がなくても通す。前の形の余分な欄が残っていても、読み飛ばす', () => {
+      expect(isBudget(withSources)).toBe(true);
+      expect(isBudget({ ...withSources, recips: { a: 'A' } })).toBe(true);
+    });
+
+    it('使いみちや内訳が指す出典が sources にないファイルは、通さない', () => {
+      expect(isBudget({ ...withSources, use: withSources.use.map((u, i) => (i === 0 ? { ...u, src: 'nothing' } : u)) })).toBe(false);
+      const items = withSources.use[0]!.drill!.items;
+      expect(isBudget({ ...withSources, use: [{ ...withSources.use[0]!, drill: { items: [{ ...items[0]!, src: 'nothing' }, ...items.slice(1)] } }, ...withSources.use.slice(1)] })).toBe(false);
+      // sources そのものが無いのに、出典を指している
+      const { sources: _drop, ...noSources } = withSources;
+      expect(isBudget(noSources)).toBe(false);
+      // 出典を指さないファイル（前の形）は、sources が無くても通す
+      expect(isBudget(budget)).toBe(true);
+    });
+
+    it('sources の形がちがえば通さない（http のリンク、IDのない資料、空のID）', () => {
+      expect(isBudget({ ...withSources, sources: [...withSources.sources, { id: 'x', name: 'http', url: 'http://www.mof.go.jp/' }] })).toBe(false);
+      expect(isBudget({ ...withSources, sources: [...withSources.sources, { name: 'IDなし', url: 'https://www.mof.go.jp/' }] })).toBe(false);
+      expect(isBudget({ ...withSources, sources: 'gaisan' })).toBe(false);
+      expect(isBudget({ ...withSources, use: withSources.use.map((u, i) => (i === 0 ? { ...u, src: '' } : u)) })).toBe(false);
+    });
   });
 });
 

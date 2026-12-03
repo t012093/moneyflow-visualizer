@@ -1,0 +1,48 @@
+/* 「この区分の事業」（components/ProjectsOfCats.tsx）のうち、projects.css にない部品。
+   色・余白・書体は styles.css のトークンだけを使う（ライトとダークは、トークンが切りかえる）。
+   projects.css の .pjc の決まりを変えるときは、.pjc を前に付けて強くする。 */
+
+/* 行の印（特別会計のみ）と府省の名前のあいだをあける */
+.pjc .pjc-m{display:flex;flex-wrap:wrap;align-items:center;gap:2px 6px}
+
+/* 一覧の下の1行の断り書きと、たたんだ説明 */
+.pjc-line{font-size:11.5px;line-height:1.6;color:var(--ink-2)}
+.pjc-fold summary{list-style:none;cursor:pointer;width:fit-content;display:flex;align-items:center;gap:4px;min-height:32px;font-size:12px;font-weight:600;color:var(--ink-2)}
+.pjc-fold summary::-webkit-details-marker{display:none}
+.pjc-fold summary:hover{color:var(--accent)}
+.pjc-fold summary .ic{width:13px;height:13px;flex:none;transform:rotate(90deg)}
+.pjc-fold[open] summary .ic{transform:rotate(-90deg)}
+.pjc-fold .pjc-note,.pjc-fold .pjc-special{margin-top:2px}
+.pjc .pj-credit{margin-top:0}
+
+/* 指で押す画面：押すところは高さ44px以上 */
+@media (pointer:coarse){
+  .pjc-fold summary,.pjc-links li{min-height:44px}
+}
+
+/* 読み込み中：届いたあとと同じ並び・同じ文字の大きさで形だけを出す（ProjectsOfCats の Skeleton）。
+   届いたあとの部品とは別の名前にしてあるので、projects.css の .pjc-head・.pjc-row・.pjc-links などと同じ大きさをここにも書く。
+   文字は透明にして、行ごとの灰色の帯にする */
+.pjc-sk{display:grid;gap:8px;min-width:0}
+.pjc-skt{color:transparent;background:var(--surface-2);border-radius:5px;box-shadow:inset 0 0 0 1px var(--line);-webkit-box-decoration-break:clone;box-decoration-break:clone}
+.pjc-sk-head{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 6px;font-size:12px}
+.pjc-sk-head b{font-size:20px;font-weight:600;line-height:1.2}
+.pjc-sk-head small{font-size:11.5px;margin-left:4px}
+.pjc-sk-list{border-top:1px solid var(--line)}
+.pjc-sk-list > li{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 10px;align-items:baseline;padding:8px 2px;border-bottom:1px solid var(--line)}
+.pjc-sk-n{font-size:13px;font-weight:600;line-height:1.45}
+.pjc-sk-v{font-size:13.5px;font-weight:600;text-align:right;white-space:nowrap}
+.pjc-sk-m{grid-column:1 / -1;font-size:11.5px}
+.pjc-sk-bar{grid-column:1 / -1;display:block;height:5px;margin-top:2px;width:70%;border-radius:3px;background:var(--surface-2)}
+.pjc-sk-list > li:nth-child(n+3) .pjc-sk-bar{width:36%}
+.pjc-sk-line{font-size:11.5px;line-height:1.6}
+.pjc-sk-fold{display:flex;align-items:center;min-height:32px;padding-left:17px;font-size:12px;font-weight:600}
+.pjc-sk-links{display:grid;gap:2px}
+.pjc-sk-links li{display:flex;align-items:center;min-height:32px;padding-right:17px;font-size:12.5px}
+.pjc-sk-credit{font-size:11.5px}
+@media (prefers-reduced-motion:no-preference){
+  .pjc-skt,.pjc-sk-bar{animation:pj-pulse 1.4s ease-in-out infinite alternate}
+}
+@media (pointer:coarse){
+  .pjc-sk-fold,.pjc-sk-links li{min-height:44px}
+}

@@ -206,16 +206,29 @@ export function ministryNames(index: Pick<RsIndexFile, 'ministries'>): Map<strin
 /* ---------- 主要経費ごとの大きな事業（お金の流れの横に出すもの） ---------- */
 
 export interface CatsSummary {
-  /** 一般会計の当初予算の大きい順（一般会計が0の事業は除く） */
+  /** 今年度の当初予算（一般会計と特別会計の合計）の大きい順（当初予算が0の事業は除く） */
   top: ProjectRow[];
-  /** その区分に入る事業の数（一般会計が0の事業も数える） */
+  /** その区分に入る事業の数（当初予算が0の事業も数える） */
   count: number;
   /** その区分の、一般会計の当初予算の合計 */
   general: number;
+  /** その区分の、当初予算（一般会計と特別会計）の合計 */
+  budget: number;
   /** 区分ごとの事業の数（渡した順。同じ名前は1つ） */
   perCat: { name: string; count: number }[];
-  /** 一般会計が0で、特別会計だけでまかなう事業（top には入らない）：数と、今年度の当初予算の合計 */
+  /** 一般会計が0で、特別会計だけから払う事業：数と、今年度の当初予算の合計 */
   specialOnly: { count: number; budget: number };
+  /** 一般会計と特別会計の両方から払う事業：数と、そのうち特別会計の分の合計 */
+  partSpecial: { count: number; special: number };
+}
+
+/** 1つの事業が、どの会計から払うか（general：一般会計だけ ／ part：一部を特別会計から ／ special：特別会計だけ ／ none：当初予算なし） */
+export type AccountKind = 'general' | 'part' | 'special' | 'none';
+
+export function accountKind(p: Pick<RsProjectLite, 'b' | 'g'>): AccountKind {
+  if (!(p.b > 0)) return 'none';
+  if (!(p.g > 0)) return 'special';
+  return p.g < p.b ? 'part' : 'general';
 }
 
 /** 主要経費（先頭の区分）が cats のどれかに当たる事業をまとめる */
@@ -225,22 +238,77 @@ export function projectsOfCats(rows: readonly ProjectRow[], cats: readonly strin
   const per = new Map<string, number>(names.map(n => [n, 0]));
   const hit: ProjectRow[] = [];
   let general = 0;
+  let budget = 0;
   const specialOnly = { count: 0, budget: 0 };
+  const partSpecial = { count: 0, special: 0 };
   for (const r of rows) {
     if (!want.has(r.p.c)) continue;
     hit.push(r);
     general += r.p.g;
+    budget += r.p.b;
     per.set(r.p.c, (per.get(r.p.c) ?? 0) + 1);
-    if (r.p.g <= 0 && r.p.b > 0) {
+    const kind = accountKind(r.p);
+    if (kind === 'special') {
       specialOnly.count++;
       specialOnly.budget += r.p.b;
+    } else if (kind === 'part') {
+      partSpecial.count++;
+      partSpecial.special += r.p.b - r.p.g;
     }
   }
   const top = hit
-    .filter(r => r.p.g > 0)
-    .sort((a, b) => b.p.g - a.p.g || byId(a, b))
+    .filter(r => r.p.b > 0)
+    .sort((a, b) => b.p.b - a.p.b || byId(a, b))
     .slice(0, Math.max(0, limit));
-  return { top, count: hit.length, general, perCat: names.map(name => ({ name, count: per.get(name) ?? 0 })), specialOnly };
+  return { top, count: hit.length, general, budget, perCat: names.map(name => ({ name, count: per.get(name) ?? 0 })), specialOnly, partSpecial };
+}
+
+/**
+ * 予算の資料の金額（一般会計、円）と、レビューのシートの一般会計の合計（円）をくらべる。
+ * 予算の資料の金額は 0.01兆円（100億円）に丸めてあるので、差が 50億円か 1% のどちらか大きいほうまでなら「ほぼ同じ」とする。
+ * 金額が分からなければ null
+ */
+export function compareWithBudget(general: number, amount: number | null | undefined): 'close' | 'apart' | null {
+  if (amount == null || !Number.isFinite(amount) || !(amount > 0) || !Number.isFinite(general)) return null;
+  return Math.abs(general - amount) <= Math.max(50e8, amount * 0.01) ? 'close' : 'apart';
+}
+
+/**
+ * 「この区分の事業」の上に置く1行：区分（主要経費）の名前と、予算の資料とのくらべ。
+ * どの項目でも本当のことを言うように、合うかどうかは compareWithBudget で決める。amount（兆円）がなければ、くらべずに合わないことだけを言う
+ */
+export function catsNote(names: readonly string[], sum: Pick<CatsSummary, 'general' | 'count'>, amount?: number | null): string {
+  const head = `行政事業レビューのシートで、主要経費${names.map(c => `「${c}」`).join('')}に入れられている事業です。`;
+  const yen = amount != null && Number.isFinite(amount) ? amount * 1e12 : null;
+  const cmp = sum.count > 0 ? compareWithBudget(sum.general, yen) : null;
+  if (cmp && amount != null) {
+    const pair = `一般会計の分を足すと ${fmtYen(sum.general)} で、予算の資料の ${fmtYen(amount * 1e12)} `;
+    return cmp === 'close' ? `${head}予算の資料とは数え方がちがいますが、${pair}とほぼ同じです。` : `${head}予算の資料とは数え方がちがうので、${pair}とは合いません。`;
+  }
+  return `${head}予算の資料とは数え方がちがうので、合計は合いません。`;
+}
+
+/**
+ * 「この区分の事業」の一覧のすぐ下に置く、1行の断り書き（くわしい説明 catsNote は、すぐ下の「数え方のちがい」にたたんでおく）。
+ * 事業の一般会計の分の合計が、予算の資料とほぼ同じか合わないか（compareWithBudget で決める。どの項目でも本当のことを言うため）。
+ * くらべられないとき（予算の資料の金額がない・事業がない）は、数え方がちがうことだけを言う。
+ * 説明の欄のいちばんせまい枠（幅 320px の画面で約256px、11.5px の字）でも1行に入るように、21字まで
+ */
+export function catsLine(sum: Pick<CatsSummary, 'general' | 'count'>, amount?: number | null): string {
+  const yen = amount != null && Number.isFinite(amount) ? amount * 1e12 : null;
+  const cmp = sum.count > 0 ? compareWithBudget(sum.general, yen) : null;
+  if (cmp === 'close') return '一般会計の分は、予算の資料とほぼ同じです。';
+  if (cmp === 'apart') return '一般会計の分は、予算の資料と合いません。';
+  return '予算の資料とは、数え方がちがいます。';
+}
+
+/** 特別会計から払う事業の数の1文（たたんだ説明に入れる）。なければ空 */
+export function specialNote(sum: Pick<CatsSummary, 'specialOnly' | 'partSpecial'>): string {
+  const parts = [
+    sum.specialOnly.count > 0 ? `${count(sum.specialOnly.count)}事業（当初予算 計 ${fmtYen(sum.specialOnly.budget)}）は特別会計だけから` : '',
+    sum.partSpecial.count > 0 ? `${count(sum.partSpecial.count)}事業は一部を特別会計から` : ''
+  ].filter(Boolean);
+  return parts.length ? parts.join('、') + '払います。特別会計の分は、予算の資料の一般会計の金額とはくらべられません。' : '';
 }
 
 /* ---------- 支出先（法人）の検索 ---------- */

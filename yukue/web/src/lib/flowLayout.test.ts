@@ -2,10 +2,10 @@ import { existsSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { budget } from '../test/fixtures.ts';
-import type { BudgetFile } from '../types.ts';
-import { LABEL_GAP, layoutFlow, neighborhood, ribbonPath, spreadLabels, type FlowLayout, type LaidNode } from './flowLayout.ts';
-import { drillModel, findNode, parentUseOf, POOL_ID, recipNodeId, rootModel, type FlowModel } from './flowModel.ts';
-import { fmtCho, makeFormatters } from './format.ts';
+import type { BudgetFile, DrillItem, FlowUse } from '../types.ts';
+import { LABEL_GAP, LABEL_GAP_2, SLOT_1, SLOT_TOUCH, layoutFlow, neighborhood, ribbonPath, sharePct, spreadLabels, type FlowLayout, type LaidNode } from './flowLayout.ts';
+import { drillModel, findNode, largestItem, parentUseOf, POOL_ID, projectCatsOf, rootModel, sharedCats, type FlowModel } from './flowModel.ts';
+import { fmtCho, makeFormatters, textWidth } from './format.ts';
 
 const root = rootModel(budget);
 const social = drillModel(budget, 'social');
@@ -31,7 +31,9 @@ function expectNoLabelOverlap(l: FlowLayout): void {
   for (const n of l.nodes) cols.set(n.col, [...(cols.get(n.col) ?? []), n]);
   for (const nodes of cols.values()) {
     const ys = nodes.flatMap(n => (n.label ? [n.label.y] : [])).sort((a, b) => a - b);
-    for (let i = 1; i < ys.length; i++) expect(ys[i]! - ys[i - 1]!).toBeGreaterThanOrEqual(LABEL_GAP - 1e-6);
+    // 2行のラベルは、2行分（28px）はなす
+    const gap = nodes.some(n => n.label?.lines === 2) ? LABEL_GAP_2 : LABEL_GAP;
+    for (let i = 1; i < ys.length; i++) expect(ys[i]! - ys[i - 1]!).toBeGreaterThanOrEqual(gap - 1e-6);
     for (const y of ys) {
       expect(y).toBeGreaterThanOrEqual(0);
       expect(y).toBeLessThanOrEqual(l.height);
@@ -52,6 +54,52 @@ function expectNoLabelOverlap(l: FlowLayout): void {
       if (a.col === b.col || !Number.isFinite(a.min)) continue;
       for (const [x0, x1] of b.bars) expect(a.max <= x0 || a.min >= x1).toBe(true);
     }
+  }
+}
+
+/** 図の上の1点を押したときに当たる項目（あとに描く項目が上に重なるので、当たるもののうち最後） */
+const nodeAt = (l: FlowLayout, x: number, y: number): string | null => {
+  let hit: string | null = null;
+  for (const n of l.nodes) {
+    const inHit = x >= n.hit.x && x <= n.hit.x + n.hit.w && y >= n.hit.y && y <= n.hit.y + n.hit.h;
+    const inBar = x >= n.x && x <= n.x + n.w && y >= n.y && y <= n.y + n.h;
+    if (inHit || inBar) hit = n.node.id;
+  }
+  return hit;
+};
+
+/** ラベルの縦の半分の高さ（1行・2行） */
+const labelHalf = (n: LaidNode): number => (n.label?.lines === 2 ? 14 : 11);
+
+/**
+ * 押すところと、ラベルの置き場所：
+ * どの柱も、柱の上・真ん中・下のどこを押しても、その項目に当たる。ラベルの真ん中を押しても、その項目に当たる。
+ * 内訳の図の内訳の列では、ラベルは自分の柱の真横（柱の中心の高さ）にあり、押せる範囲はとなりと重ならない
+ */
+function expectOwnTargets(l: FlowLayout, endLabels: boolean): void {
+  for (const n of l.nodes) {
+    const cx = n.x + n.w / 2;
+    for (const y of [n.y + 0.5, n.y + n.h / 2, n.y + n.h - 0.5]) expect(nodeAt(l, cx, y), `${n.node.id} の柱（${y.toFixed(1)}）`).toBe(n.node.id);
+    if (n.label) {
+      const mid = n.label.anchor === 'start' ? n.label.x + n.label.width / 2 : n.label.x - n.label.width / 2;
+      expect(nodeAt(l, mid, n.label.y), `${n.node.id} のラベル`).toBe(n.node.id);
+    }
+  }
+  if (!endLabels) return;
+  const items = l.nodes.filter(n => n.col === 1).sort((a, b) => a.idx - b.idx);
+  for (const n of items) {
+    // ラベルの中心は、自分の柱の中心の高さ
+    expect(Math.abs(n.label!.y - (n.y + n.h / 2)), `${n.node.id} のラベルの高さ`).toBeLessThan(0.5);
+    // ラベルの上下は、押せる範囲の中
+    expect(n.hit.y).toBeLessThanOrEqual(n.label!.y - labelHalf(n) + 1e-6);
+    expect(n.hit.y + n.hit.h).toBeGreaterThanOrEqual(n.label!.y + labelHalf(n) - 1e-6);
+  }
+  for (let i = 1; i < items.length; i++) {
+    const a = items[i - 1]!;
+    const b = items[i]!;
+    // 押せる範囲は重ならず、ラベルどうしもはなれている
+    expect(b.hit.y).toBeGreaterThanOrEqual(a.hit.y + a.hit.h - 1e-6);
+    expect(b.label!.y - a.label!.y).toBeGreaterThanOrEqual(2 * labelHalf(a) - 1e-6);
   }
 }
 
@@ -106,19 +154,23 @@ describe('流れ図の内容（モデル）', () => {
     expect(findNode(root, 'consumption')?.drill).toBeUndefined();
   });
 
-  it('内訳：分野 → 内訳 → 届け先。届け先の金額は、届く帯の合計', () => {
+  it('内訳：分野 → 内訳の2段だけ。内訳の合計は分野の金額で、どの内訳も分野の中の割合を持つ', () => {
     expect(social).not.toBeNull();
     const m = social!;
     expect(m.key).toBe('social');
-    expect(m.cols.map(c => c.nodes.length)).toEqual([1, 7, 6]);
+    expect(m.endLabels).toBe(true);
+    expect(m.cols.map(c => c.title)).toEqual(['分野', '内訳']);
+    expect(m.cols.map(c => c.nodes.length)).toEqual([1, 7]);
+    expect(m.cols[0]!.nodes[0]).toMatchObject({ id: 'social', name: '社会保障', kind: 'use', v: 39.06, theme: 'social' });
     const items = m.cols[1]!.nodes;
+    expect(items.every(n => n.kind === 'item' && n.theme === 'social')).toBe(true);
     expect(sum(items.map(n => n.v))).toBeCloseTo(39.06, 6);
-    const recips = m.cols[2]!.nodes;
-    expect(sum(recips.map(n => n.v))).toBeCloseTo(39.06, 6);
-    for (const r of recips) expect(sum(m.links.filter(l => l.t === r.id).map(l => l.v))).toBeCloseTo(r.v, 9);
-    // 届け先は、データに書かれた順（recips の順）
-    expect(recips.map(n => n.name)).toEqual(['年金の受給者', '医療保険（病院への支払い）', '子育て世帯', '個人・世帯', '自治体', '事業者']);
-    expect(findNode(m, recipNodeId('muni'))?.v).toBeCloseTo(3.1 + 3.8 + 0.9 + 0.3, 9);
+    // 割合は 分野の中で（年金 13.9 ÷ 39.06）。合わせると 1
+    expect(findNode(m, 's-pension')?.share).toBeCloseTo(13.9 / 39.06, 9);
+    expect(sum(items.map(n => n.share ?? 0))).toBeCloseTo(1, 9);
+    // 帯は 分野 → 内訳 の1本ずつ。金額は内訳の金額
+    expect(m.links).toHaveLength(7);
+    for (const it of items) expect(m.links.find(l => l.t === it.id)).toEqual({ s: 'social', t: it.id, v: it.v, c: 'social' });
   });
 
   it('内訳のない使いみち・知らないIDは null', () => {
@@ -126,26 +178,68 @@ describe('流れ図の内容（モデル）', () => {
     expect(drillModel(budget, 'nothing')).toBeNull();
   });
 
-  it('届け先のIDが内訳のIDと同じでも、別の項目として扱う。名前の登録がない届け先も落とさない', () => {
-    const b: BudgetFile = {
+  it('前の形の届け先（to・recips）がファイルに残っていても、図には出さない', () => {
+    const legacy = {
       ...budget,
       recips: { x: '届け先X' },
       use: [{ id: 'u', name: '使いみち', long: '', v: 3, theme: 'other', desc: '', drill: { items: [{ id: 'x', name: '内訳X', v: 3, desc: '', to: { x: 2, y: 1 } }] } }]
-    };
-    const m = drillModel(b, 'u')!;
-    expect(m.cols[1]!.nodes.map(n => n.id)).toEqual(['x']);
-    expect(m.cols[2]!.nodes.map(n => [n.id, n.name, n.v])).toEqual([
-      [recipNodeId('x'), '届け先X', 2],
-      [recipNodeId('y'), 'y', 1]
-    ]);
+    } as unknown as BudgetFile;
+    const m = drillModel(legacy, 'u')!;
+    expect(m.cols.map(c => c.nodes.map(n => n.id))).toEqual([['u'], ['x']]);
+    expect(m.links).toEqual([{ s: 'u', t: 'x', v: 3, c: 'other' }]);
     const l = lay(m, 800);
-    expect(l.nodes).toHaveLength(4);
-    expect(l.ribbons).toHaveLength(3);
+    expect(l.nodes).toHaveLength(2);
+    expect(l.ribbons).toHaveLength(1);
   });
 
   it('内訳のIDから、親の使いみちをさがせる', () => {
     expect(parentUseOf(budget, 'f-equip')?.id).toBe('defense');
     expect(parentUseOf(budget, 'social')).toBeNull();
+  });
+
+  it('内訳を開いたときにえらぶのは、いちばん大きい内訳（同じ金額なら先の方）', () => {
+    const use = (id: string): FlowUse => budget.use.find(u => u.id === id)!;
+    expect(largestItem(use('social'))?.id).toBe('s-pension');
+    expect(largestItem(use('defense'))?.id).toBe('f-equip');
+    expect(largestItem(use('debt'))).toBeNull();
+    const tie = withItems([item('a', 1), item('b', 2), item('c', 2)]);
+    expect(largestItem(tie.use[0]!)?.id).toBe('b');
+  });
+});
+
+/** 主要経費（cats）を変えて試すための、内訳だけの小さな予算 */
+const item = (id: string, v: number, cats?: string[]): DrillItem => ({ id, name: id, v, desc: '', ...(cats ? { cats } : {}) });
+const withItems = (items: DrillItem[]): BudgetFile => ({
+  ...budget,
+  use: [{ id: 'g', name: '分野', long: '分野の経費', v: sum(items.map(i => i.v)), theme: 'other', desc: '', drill: { items } }]
+});
+
+describe('事業の一覧を出す主要経費（cats）', () => {
+  it('すべての内訳が同じ主要経費を指すときだけ、分野の主要経費とする（順と重なりは問わない）', () => {
+    expect(sharedCats(withItems([item('a', 1, ['防衛関係費']), item('b', 2, ['防衛関係費'])]).use[0]!)).toEqual(['防衛関係費']);
+    expect(sharedCats(withItems([item('a', 1, ['X', 'Y']), item('b', 2, ['Y', 'X', 'X'])]).use[0]!)).toEqual(['X', 'Y']);
+    // ちがう主要経費・主要経費のない内訳がある・内訳が1つだけ・どれも空 は、分野にまとめない
+    expect(sharedCats(withItems([item('a', 1, ['X']), item('b', 2, ['Y'])]).use[0]!)).toBeNull();
+    expect(sharedCats(withItems([item('a', 1, ['X']), item('b', 2)]).use[0]!)).toBeNull();
+    expect(sharedCats(withItems([item('a', 1, ['X'])]).use[0]!)).toBeNull();
+    expect(sharedCats(withItems([item('a', 1, []), item('b', 2, [])]).use[0]!)).toBeNull();
+    expect(sharedCats(withItems([item('a', 1, ['']), item('b', 2, [''])]).use[0]!)).toBeNull();
+  });
+
+  it('分野でまとめて出すときは内訳には出さない。主要経費のない内訳にも出さない', () => {
+    const shared = withItems([item('a', 1, ['防衛関係費']), item('b', 2, ['防衛関係費'])]);
+    expect(projectCatsOf(shared, { id: 'g', kind: 'use' })).toEqual(['防衛関係費']);
+    expect(projectCatsOf(shared, { id: 'a', kind: 'item' })).toBeNull();
+    const each = withItems([item('a', 1, ['年金給付費', '年金給付費']), item('b', 2, []), item('c', 3)]);
+    expect(projectCatsOf(each, { id: 'g', kind: 'use' })).toBeNull();
+    expect(projectCatsOf(each, { id: 'a', kind: 'item' })).toEqual(['年金給付費']);
+    expect(projectCatsOf(each, { id: 'b', kind: 'item' })).toBeNull();
+    expect(projectCatsOf(each, { id: 'c', kind: 'item' })).toBeNull();
+    // 財源・一般会計・知らないID
+    expect(projectCatsOf(each, { id: 'bond', kind: 'src' })).toBeNull();
+    expect(projectCatsOf(each, { id: POOL_ID, kind: 'pool' })).toBeNull();
+    expect(projectCatsOf(each, { id: 'zz', kind: 'item' })).toBeNull();
+    expect(projectCatsOf(each, { id: 'zz', kind: 'use' })).toBeNull();
   });
 });
 
@@ -292,48 +386,142 @@ describe('流れ図の配置：全体（財源 → 一般会計 → 使いみち
   });
 });
 
-describe('流れ図の配置：内訳（分野 → 内訳 → 届け先）', () => {
-  it('幅 300px：入りきらないので、横スクロールにする', () => {
-    const l = lay(social!, 300);
-    expect(l.scrolled).toBe(true);
-    expect(l.need).toBeGreaterThan(300 + 8);
-    expect(l.width).toBe(l.need);
-    expect(l.outside).toBe(false);
-    expectNoLabelOverlap(l);
-    expectTotalsPreserved(social!, l);
-    // 必要な幅で描けば、ラベルはすべて図の中に収まる
+describe('流れ図の配置：内訳（分野 → 内訳）', () => {
+  /** ラベルがすべて図の幅の中にあること */
+  const expectLabelsInside = (l: FlowLayout): void => {
     for (const n of l.nodes) {
       const span = labelSpan(n);
       if (!span) continue;
       expect(span[0]).toBeGreaterThanOrEqual(0);
-      expect(span[1]).toBeLessThanOrEqual(l.width);
+      expect(span[1]).toBeLessThanOrEqual(l.width + 1e-6);
+    }
+  };
+
+  it.each([1000, 760, 600, 560, 559, 480, 400, 390, 360, 332, 300, 260])('幅 %ipx：金額と形が合い、ラベルが重ならず、図の中に収まる', width => {
+    for (const m of [social!, defense!]) {
+      for (const compact of [false, true]) {
+        const l = lay(m, width, compact);
+        expectTotalsPreserved(m, l);
+        expectNoLabelOverlap(l);
+        expectLabelsInside(l);
+        // 内訳のラベルは、いつも柱の右に、名前を省かずに出す
+        for (const n of l.nodes.filter(x => x.col === 1)) {
+          expect(n.side).toBe('R');
+          expect(n.label).toMatchObject({ anchor: 'start', halo: false, name: n.node.name, share: sharePct(n.node.share!) });
+          expect(n.label!.x).toBeGreaterThan(n.x + n.w);
+        }
+      }
     }
   });
 
-  it('幅 300px：防衛の内訳も、横スクロールにする', () => {
-    const l = lay(defense!, 300, true);
-    expect(l.scrolled).toBe(true);
-    expectNoLabelOverlap(l);
-    expectTotalsPreserved(defense!, l);
-  });
-
-  it('幅 1000px：横スクロールなしで入る。内訳のラベルは柱の右に、ふち付きで置く', () => {
+  it('幅 1000px：分野のラベルは柱の左、内訳のラベルは柱の右（金額と、分野の中の割合）', () => {
     const l = lay(social!, 1000);
-    expect(l.scrolled).toBe(false);
     expect(l.outside).toBe(true);
-    expectNoLabelOverlap(l);
-    expectTotalsPreserved(social!, l);
-    expect(byId(l, 'social').side).toBe('L');
-    expect(byId(l, 's-pension').label).toMatchObject({ anchor: 'start', halo: true });
-    expect(byId(l, recipNodeId('elder')).label).toMatchObject({ anchor: 'start', halo: false });
+    expect(l.scrolled).toBe(false);
+    expect(byId(l, 'social')).toMatchObject({ side: 'L' });
+    expect(byId(l, 'social').label).toMatchObject({ anchor: 'end', name: '社会保障', value: '39.1兆円', share: null, lines: 1 });
+    expect(byId(l, 's-pension').label).toMatchObject({ name: '年金', value: '13.9兆円', share: '35.6%', lines: 1 });
+    expect(byId(l, 's-work').label).toMatchObject({ name: '雇用・労災', share: '0.7%' });
+    expect(l.headers.map(h => [h.text, h.anchor])).toEqual([
+      ['分野', 'end'],
+      ['内訳（社会保障の中の割合）', 'start']
+    ]);
+    // 内訳の図には「内訳に進める」しるしはない
     expect(l.nodes.some(n => n.chevron)).toBe(false);
   });
 
-  it('入りきるぎりぎりの幅（必要な幅 − 8px）までは、横スクロールにしない', () => {
-    const need = lay(social!, 1000).need;
-    expect(need).toBeGreaterThanOrEqual(560);
-    expect(lay(social!, need - 8).scrolled).toBe(false);
-    expect(lay(social!, need - 9).scrolled).toBe(true);
+  it('幅 390px：分野の柱にはラベルを付けず（見出しにある）、内訳のラベルを右の外側に1行で置く', () => {
+    const l = lay(social!, 390);
+    expect(l.outside).toBe(false);
+    expect(l.narrow).toBe(true);
+    expect(l.scrolled).toBe(false);
+    expect(byId(l, 'social').label).toBeNull();
+    expect(byId(l, 's-pension').label).toMatchObject({ name: '年金', value: '13.9兆', share: '35.6%', lines: 1 });
+    // 列のあいだは 40px 以上
+    expect(byId(l, 's-pension').x - byId(l, 'social').x - l.nodeW).toBeGreaterThanOrEqual(40);
+    // 分野の柱も押せる
+    expect(byId(l, 'social').hit.h).toBeGreaterThanOrEqual(22);
+  });
+
+  it('1行で入らない名前は、名前と金額を2行に分ける（ラベルのあいだは 28px）', () => {
+    const long = '陸海空をまとめる部門（統合幕僚監部）';
+    const m: FlowModel = {
+      key: 'g',
+      endLabels: true,
+      cols: [
+        { title: '分野', nodes: [{ id: 'g', name: '分野', v: 3, kind: 'use' }] },
+        {
+          title: '内訳',
+          nodes: [
+            { id: 'a', name: long, v: 2, kind: 'item', share: 2 / 3 },
+            { id: 'b', name: 'B', v: 1, kind: 'item', share: 1 / 3 }
+          ]
+        }
+      ],
+      links: [
+        { s: 'g', t: 'a', v: 2, c: null },
+        { s: 'g', t: 'b', v: 1, c: null }
+      ]
+    };
+    const l = lay(m, 300);
+    const a = byId(l, 'a');
+    expect(a.label).toMatchObject({ lines: 2, name: long, value: '2.0兆', share: '66.7%' });
+    expect(l.scrolled).toBe(false);
+    // 1行に並べると幅をこえる長さで、2行なら入る
+    const one = textWidth(long) + 7 + textWidth('2.0兆') + 7 + textWidth('66.7%');
+    expect(a.label!.x + one).toBeGreaterThan(l.width);
+    expect(a.label!.width).toBeCloseTo(Math.max(textWidth(long), textWidth('2.0兆') + 7 + textWidth('66.7%')), 6);
+    expect(Math.abs(byId(l, 'b').label!.y - a.label!.y)).toBeGreaterThanOrEqual(LABEL_GAP_2 - 1e-6);
+    expectNoLabelOverlap(l);
+    expectLabelsInside(l);
+    // 押せる範囲は、2行のラベル（中心から上下 14px）をおおう
+    expect(a.hit.y).toBeLessThanOrEqual(a.label!.y - 14 + 1e-6);
+    expect(a.hit.y + a.hit.h).toBeGreaterThanOrEqual(a.label!.y + 14 - 1e-6);
+    // 幅があれば1行のまま
+    expect(byId(lay(m, 1000), 'a').label!.lines).toBe(1);
+  });
+
+  it('2行でも入らないほど長い名前は、図を必要な幅で描いて横スクロールにする', () => {
+    const m = drillModel(withItems([item('長い名前'.repeat(12), 2), item('b', 1)]), 'g')!;
+    const l = lay(m, 300);
+    expect(l.scrolled).toBe(true);
+    expect(l.width).toBe(l.need);
+    expect(byId(l, '長い名前'.repeat(12)).label!.lines).toBe(2);
+    expectNoLabelOverlap(l);
+    expectLabelsInside(l);
+  });
+
+  it('入りきるぎりぎりの幅までは横スクロールにしない（全体の図は必要な幅 − 8px、内訳の図はラベルが外側なので − 6px）', () => {
+    // 全体の図（狭い画面の置き方のまま、幅だけ変える）
+    const need = lay(root, 399).need;
+    expect(need).toBeGreaterThanOrEqual(260 + 9);
+    expect(need).toBeLessThan(400);
+    expect(lay(root, need - 8).scrolled).toBe(false);
+    expect(lay(root, need - 9).scrolled).toBe(true);
+    // 内訳の図：2行のラベルにしても入らなくなる幅から、横スクロール
+    const m = drillModel(withItems([item('陸海空をまとめる部門（統合幕僚監部）', 2), item('b', 1)]), 'g')!;
+    const two = lay(m, 300);
+    expect(two.nodes.find(n => n.node.id !== 'g')!.label!.lines).toBe(2);
+    expect(two.need).toBeGreaterThanOrEqual(260 + 7);
+    const edge = lay(m, two.need - 6);
+    expect(edge.scrolled).toBe(false);
+    for (const n of edge.nodes) if (n.label) expect(n.label.x + n.label.width).toBeLessThanOrEqual(edge.width);
+    expect(lay(m, two.need - 7).scrolled).toBe(true);
+  });
+
+  it('単位を変えても、割合は分野の中の割合のまま', () => {
+    const l = layoutFlow(social!, 1000, { fmt: fmt.pc });
+    expect(byId(l, 's-pension').label).toMatchObject({ value: '約11.4万円', share: '35.6%' });
+    expectNoLabelOverlap(l);
+    expectNoLabelOverlap(layoutFlow(social!, 390, { fmt: fmt.man }));
+  });
+
+  it('列が2つでない図では、内訳の置き方を使わない', () => {
+    const three: FlowModel = { ...root, endLabels: true };
+    const l = lay(three, 1000);
+    expect(byId(l, 'consumption').side).toBe('L');
+    expect(byId(l, 'social').label).toMatchObject({ share: null, lines: 1 });
+    expectNoLabelOverlap(l);
   });
 
   it('項目の多い列に合わせて、高さを足す（1項目あたり 27px）', () => {
@@ -349,6 +537,9 @@ describe('流れ図の配置：内訳（分野 → 内訳 → 届け先）', () 
     expect(l.height).toBe(26 + 8 + 20 * 27);
     expectNoLabelOverlap(l);
     expectTotalsPreserved(many, l);
+    const ends = lay({ ...many, endLabels: true }, 390);
+    expectNoLabelOverlap(ends);
+    expectTotalsPreserved(many, ends);
   });
 
   it('空の列や、行き先のない帯があっても止まらない', () => {
@@ -357,7 +548,7 @@ describe('流れ図の配置：内訳（分野 → 内訳 → 届け先）', () 
       cols: [
         { title: 'A', nodes: [{ id: 'a', name: 'A', v: 2, kind: 'use' }] },
         { title: '空', nodes: [] },
-        { title: 'B', nodes: [{ id: 'b', name: 'B', v: 2, kind: 'recip' }] }
+        { title: 'B', nodes: [{ id: 'b', name: 'B', v: 2, kind: 'item' }] }
       ],
       links: [
         { s: 'a', t: 'b', v: 2, c: null },
@@ -417,17 +608,92 @@ describe('実際のデータ（yukue/data/budget/fy2026.json）', () => {
     }
   });
 
-  it.skipIf(!real)('内訳の図：どの使いみちにも内訳があり、幅 300px と 1000px でラベルが重ならず、金額と形が合う', () => {
+  it.skipIf(!real)('使いみちを合わせると総額、財源を合わせても総額（どちらも 0.02兆円の内）', () => {
+    expect(Math.abs(sum(real!.use.map(u => u.v)) - real!.fy.total)).toBeLessThanOrEqual(0.02 + 1e-9);
+    expect(Math.abs(sum(real!.src.map(s => s.v)) - real!.fy.total)).toBeLessThanOrEqual(0.02 + 1e-9);
+  });
+
+  it.skipIf(!real)('どの使いみちも2段の内訳を持ち、内訳を合わせると分野の金額になる（0.02兆円の内）', () => {
     for (const u of real!.use) {
       const m = drillModel(real!, u.id);
       expect(m, u.id).not.toBeNull();
       if (!m) continue;
-      // 幅 300px では、収まらない図だけを横スクロールにする（名前の長い内訳や、届け先まである3段の図）。どちらでもラベルは重ならない
-      const narrow = lay(m, 300);
-      expect(narrow.width, u.id).toBe(narrow.scrolled ? narrow.need : narrow.available);
-      expectNoLabelOverlap(narrow);
-      expectTotalsPreserved(m, narrow);
-      expectNoLabelOverlap(lay(m, 1000));
+      expect(m.cols.map(c => c.nodes.length), u.id).toEqual([1, u.drill!.items.length]);
+      expect(m.cols.flatMap(c => c.nodes).every(n => n.kind === 'use' || n.kind === 'item'), u.id).toBe(true);
+      const items = m.cols[1]!.nodes;
+      expect(Math.abs(sum(items.map(n => n.v)) - u.v), u.id).toBeLessThanOrEqual(0.02 + 1e-9);
+      expect(sum(m.links.map(l => l.v)), u.id).toBeCloseTo(sum(items.map(n => n.v)), 9);
+      for (const n of items) expect(n.share, n.id).toBeCloseTo(n.v / u.v, 9);
     }
+  });
+
+  it.skipIf(!real)('内訳の図：幅 1000・560・390・360・300px でラベルが重ならず、名前を省かずに図の中に収まる', () => {
+    for (const u of real!.use) {
+      const m = drillModel(real!, u.id)!;
+      for (const width of [1000, 560, 390, 360, 300]) {
+        const l = lay(m, width);
+        expect(l.scrolled, `${u.id} ${width}`).toBe(false);
+        expectNoLabelOverlap(l);
+        expectTotalsPreserved(m, l);
+        for (const n of l.nodes.filter(x => x.col === 1)) {
+          expect(n.label?.name).toBe(n.node.name);
+          expect(n.label!.x + n.label!.width).toBeLessThanOrEqual(l.width + 1e-6);
+        }
+      }
+      // 260px（いちばん狭い画面）でも、ラベルは重ならない
+      expectNoLabelOverlap(lay(m, 260));
+    }
+  });
+
+  it.skipIf(!real)('内訳の図：電話の幅（300〜430px）も広い幅も、どの柱を押してもその項目に当たり、ラベルは自分の柱の真横にある', () => {
+    for (const u of real!.use) {
+      const m = drillModel(real!, u.id)!;
+      for (const width of [300, 320, 340, 360, 375, 390, 414, 430, 480, 560, 600, 760, 1000]) {
+        for (const coarse of [false, true]) {
+          const l = layoutFlow(m, width, { fmt: fmtCho, coarse });
+          expectOwnTargets(l, true);
+          expectTotalsPreserved(m, l);
+          expectNoLabelOverlap(l);
+          const items = l.nodes.filter(n => n.col === 1);
+          // 押せる高さ：指で押す画面は 44px 以上、ほかは 22px 以上
+          for (const n of items) expect(n.hit.h, `${u.id} ${width} ${n.node.id}`).toBeGreaterThanOrEqual((coarse ? SLOT_TOUCH : SLOT_1) - 1e-6);
+          // ラベルも柱も図の中
+          for (const n of items) {
+            expect(n.label!.y - labelHalf(n)).toBeGreaterThanOrEqual(0);
+            expect(n.label!.y + labelHalf(n)).toBeLessThanOrEqual(l.height);
+          }
+        }
+      }
+    }
+  });
+
+  it.skipIf(!real)('全体の図：どの幅でも、どの柱を押してもその項目に当たる', () => {
+    const m = rootModel(real!);
+    for (const width of [300, 320, 360, 390, 430, 480, 560, 760, 1000]) expectOwnTargets(lay(m, width), false);
+  });
+
+  it.skipIf(!real)('内訳の図の高さ：細い項目が続く防衛は、電話の幅で高くなる（ラベルを柱からずらさないかわりに）', () => {
+    const m = drillModel(real!, 'defense')!;
+    const fine = layoutFlow(m, 390, { fmt: fmtCho });
+    const touch = layoutFlow(m, 390, { fmt: fmtCho, coarse: true });
+    expect(fine.height).toBeGreaterThan(400);
+    expect(touch.height).toBeGreaterThan(fine.height);
+    // わくが入りきる図（同じくらいの2つの内訳）は、もとの高さのまま
+    const even = drillModel(withItems([item('a', 2), item('b', 1.5)]), 'g')!;
+    expect(layoutFlow(even, 1000, { fmt: fmtCho }).height).toBe(440);
+    expect(layoutFlow(even, 390, { fmt: fmtCho, coarse: true }).height).toBe(400);
+  });
+
+  it.skipIf(!real)('事業の一覧：防衛は分野に1回だけ。主要経費のない国債費・地方交付税・予備費には出さない', () => {
+    const b = real!;
+    const use = (id: string): FlowUse => b.use.find(u => u.id === id)!;
+    expect(sharedCats(use('defense'))).toEqual(['防衛関係費']);
+    expect(projectCatsOf(b, { id: 'defense', kind: 'use' })).toEqual(['防衛関係費']);
+    for (const it of use('defense').drill!.items) expect(projectCatsOf(b, { id: it.id, kind: 'item' }), it.id).toBeNull();
+    for (const id of ['d-principal', 'd-interest', 'd-admin', 'l-tax', 'l-special', 'o-reserve']) expect(projectCatsOf(b, { id, kind: 'item' }), id).toBeNull();
+    expect(projectCatsOf(b, { id: 's-pension', kind: 'item' })).toEqual(['年金給付費']);
+    expect(projectCatsOf(b, { id: 'i-road', kind: 'item' })).toEqual(['道路整備事業費']);
+    // 防衛のほかに、分野でまとめる使いみちはない
+    expect(b.use.filter(u => sharedCats(u)).map(u => u.id)).toEqual(['defense']);
   });
 });

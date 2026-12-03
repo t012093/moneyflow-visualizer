@@ -11,7 +11,11 @@ interface TrendProps {
   unit: string;
 }
 
-/** 推移の折れ線。ポインターを合わせると、その年度の値を出す */
+/**
+ * 推移の折れ線。ポインターを合わせると、その年度の値を出す。
+ * 金額の推移なので、縦軸は 0 から（0 からでないと、小さな増減が何倍もの差に見える）。はじめと最後の値に加え、
+ * いちばん大きい値がそのどちらでもなければ、その値にも数字を付ける
+ */
 export function TrendChart({ values, years, color, unit }: TrendProps) {
   const [at, setAt] = useState<number | null>(null);
   const n = values.length;
@@ -24,11 +28,11 @@ export function TrendChart({ values, years, color, unit }: TrendProps) {
   const r = 5;
   const t = 22;
   const b = 18;
-  const min = Math.min(...values);
-  const max = Math.max(...values);
-  const span = max - min || 1;
-  const lo = min - span * 0.18;
-  const hi = max + span * 0.08;
+  const max = Math.max(...values, 0);
+  const lo = Math.min(0, ...values);
+  const hi = max > lo ? max + (max - lo) * 0.04 : lo + 1;
+  const peak = values.indexOf(Math.max(...values));
+  const peakV = values[peak];
   const X = (i: number): number => l + ((W - l - r) * i) / (n - 1);
   const Y = (v: number): number => t + (H - t - b) * (1 - (v - lo) / (hi - lo));
   const d = values.map((v, i) => (i ? 'L' : 'M') + X(i).toFixed(1) + ',' + Y(v).toFixed(1)).join('');
@@ -54,7 +58,7 @@ export function TrendChart({ values, years, color, unit }: TrendProps) {
       viewBox={`0 0 ${W} ${H}`}
       className="trend"
       role="img"
-      aria-label={`${yearOf(0)} ${first}${unit} から ${yearOf(n - 1)} ${last}${unit} への推移`}
+      aria-label={`${yearOf(0)} ${first}${unit} から ${yearOf(n - 1)} ${last}${unit} への推移（縦軸は0から）`}
     >
       <line x1={l} x2={W - r} y1={H - b} y2={H - b} style={{ stroke: 'var(--line-2)' }} strokeWidth={1} />
       <path d={`${d}L${X(n - 1).toFixed(1)},${H - b}L${X(0).toFixed(1)},${H - b}Z`} style={{ fill: color }} fillOpacity={0.1} />
@@ -71,6 +75,11 @@ export function TrendChart({ values, years, color, unit }: TrendProps) {
       <text x={l} y={Y(first) - 8} textAnchor="start">
         {n1(first)}
       </text>
+      {peak > 0 && peak < n - 1 && peakV != null && peakV > first && peakV > last && (
+        <text x={X(peak)} y={Y(peakV) - 7} textAnchor="middle">
+          {n1(peakV)}
+        </text>
+      )}
       <text className="tv" x={W - r} y={Y(last) - 10} textAnchor="end">
         {n1(last) + unit}
       </text>

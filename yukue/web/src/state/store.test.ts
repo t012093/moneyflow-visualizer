@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { PAGE_SIZE, type ViewId } from '../content.ts';
-import { POOL_ID, recipNodeId } from '../lib/flowModel.ts';
+import { POOL_ID } from '../lib/flowModel.ts';
 import { readCond } from '../lib/watch.ts';
 import { fakeStorage, jgrant, makeModel, matter, program, update } from '../test/fixtures.ts';
 import { AppStore, applyProgramOf, currentFlow, findModeOf, viewFromHash, type Env } from './store.ts';
@@ -89,8 +89,8 @@ describe('お金の流れ', () => {
     store.drill('defense');
     store.selectNode('f-equip');
     expect(currentFlow(model, store.getState()).node?.name).toBe('装備品の購入・開発');
-    store.selectNode(recipNodeId('dind'));
-    expect(currentFlow(model, store.getState()).node?.kind).toBe('recip');
+    store.selectNode('f-base');
+    expect(currentFlow(model, store.getState()).node).toMatchObject({ id: 'f-base', kind: 'item' });
     store.toRoot();
     expect(store.getState()).toMatchObject({ sel: 'defense', path: [] });
   });

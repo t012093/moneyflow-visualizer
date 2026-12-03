@@ -41,18 +41,6 @@ export const budget: BudgetFile = {
     { id: 'bond', name: '国債（借金）', short: '国債', v: 29.58, alias: ['国債', '借金', '公債'], desc: '足りない分を借りる。' },
     { id: 'otherrev', name: 'その他収入', v: 8.99, desc: '税以外の収入。' }
   ],
-  recips: {
-    elder: '年金の受給者',
-    insurer: '医療保険（病院への支払い）',
-    family: '子育て世帯',
-    person: '個人・世帯',
-    muni: '自治体',
-    sdf: '自衛隊員（給与など）',
-    dind: '国内の防衛関連企業',
-    fms: '海外からの調達',
-    build: '建設事業者',
-    biz: '事業者'
-  },
   use: [
     {
       id: 'social',
@@ -64,13 +52,13 @@ export const budget: BudgetFile = {
       trend: [32.5, 33.0, 34.1, 35.9, 35.8, 36.3, 36.9, 37.7, 38.3, 39.1],
       drill: {
         items: [
-          { id: 's-pension', name: '年金', v: 13.9, desc: '', to: { elder: 13.9 } },
-          { id: 's-medical', name: '医療', v: 12.7, desc: '', to: { insurer: 12.7 } },
-          { id: 's-welfare', name: '生活保護・福祉', v: 4.4, desc: '', to: { muni: 3.1, person: 1.3 } },
-          { id: 's-care', name: '介護', v: 3.8, desc: '', to: { muni: 3.8 } },
-          { id: 's-child', name: '子ども・子育て', v: 3.5, desc: '', to: { family: 2.6, muni: 0.9 } },
-          { id: 's-health', name: '保健・衛生', v: 0.5, desc: '', to: { muni: 0.3, biz: 0.2 } },
-          { id: 's-work', name: '雇用・労災', v: 0.26, desc: '', to: { person: 0.26 } }
+          { id: 's-pension', name: '年金', v: 13.9, desc: '' },
+          { id: 's-medical', name: '医療', v: 12.7, desc: '' },
+          { id: 's-welfare', name: '生活保護・福祉', v: 4.4, desc: '' },
+          { id: 's-care', name: '介護', v: 3.8, desc: '' },
+          { id: 's-child', name: '子ども・子育て', v: 3.5, desc: '' },
+          { id: 's-health', name: '保健・衛生', v: 0.5, desc: '' },
+          { id: 's-work', name: '雇用・労災', v: 0.26, desc: '' }
         ]
       }
     },
@@ -86,10 +74,10 @@ export const budget: BudgetFile = {
       trend: [5.1, 5.2, 5.3, 5.3, 5.3, 5.4, 6.8, 7.9, 8.7, 9.0],
       drill: {
         items: [
-          { id: 'f-equip', name: '装備品の購入・開発', v: 3.6, desc: '', to: { dind: 2.6, fms: 1.0 } },
-          { id: 'f-staff', name: '人件・糧食費', v: 2.3, desc: '', to: { sdf: 2.3 } },
-          { id: 'f-maint', name: '維持整備・弾薬・燃料', v: 2.2, desc: '', to: { dind: 1.9, fms: 0.3 } },
-          { id: 'f-base', name: '施設・基地対策', v: 0.88, desc: '', to: { build: 0.48, muni: 0.4 } }
+          { id: 'f-equip', name: '装備品の購入・開発', v: 3.6, desc: '' },
+          { id: 'f-staff', name: '人件・糧食費', v: 2.3, desc: '' },
+          { id: 'f-maint', name: '維持整備・弾薬・燃料', v: 2.2, desc: '' },
+          { id: 'f-base', name: '施設・基地対策', v: 0.88, desc: '' }
         ]
       }
     },

@@ -1,7 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import type { RsCorp, RsMinistry, RsProjectLite } from '../types.ts';
 import {
+  accountKind,
   barPct,
+  catsLine,
+  catsNote,
+  compareWithBudget,
   corpIdOf,
   corpRows,
   filterCorps,
@@ -22,6 +26,7 @@ import {
   rankMinistries,
   requestChange,
   sortProjects,
+  specialNote,
   sumProjects,
   withListMark,
   yearsRun,
@@ -192,29 +197,49 @@ describe('府省・主要経費の順位と横棒', () => {
 
 describe('主要経費ごとの大きな事業', () => {
   const rows = projectRows([
-    lite('000001', { c: '医療給付費', g: 10 }),
+    lite('000001', { c: '医療給付費', g: 10, b: 10 }),
     lite('000002', { c: '医療給付費', g: 0, b: 999 }),
-    lite('000003', { c: '介護給付費', g: 30 }),
-    lite('000004', { c: '医療給付費', g: 20 }),
-    lite('000005', { c: '防衛関係費', g: 99 })
+    lite('000003', { c: '介護給付費', g: 30, b: 30 }),
+    lite('000004', { c: '医療給付費', g: 20, b: 50 }),
+    lite('000005', { c: '防衛関係費', g: 99, b: 99 }),
+    lite('000006', { c: '医療給付費', g: 0, b: 0 })
   ]);
 
-  it('一般会計の大きい順に limit 件。一般会計0の事業は並べないが、数には入れる', () => {
+  it('当初予算（一般会計と特別会計の合計）の大きい順に limit 件。特別会計だけの事業も並べる。当初予算0の事業は並べないが、数には入れる', () => {
     const s = projectsOfCats(rows, ['医療給付費', '介護給付費'], 2);
-    expect(s.top.map(r => r.p.id)).toEqual(['000003', '000004']);
-    expect(s.count).toBe(4);
+    expect(s.top.map(r => r.p.id)).toEqual(['000002', '000004']);
+    expect(projectsOfCats(rows, ['医療給付費', '介護給付費'], 5).top.map(r => r.p.id)).toEqual(['000002', '000004', '000003', '000001']);
+    expect(s.count).toBe(5);
     expect(s.general).toBe(60);
+    expect(s.budget).toBe(1089);
     expect(s.perCat).toEqual([
-      { name: '医療給付費', count: 3 },
+      { name: '医療給付費', count: 4 },
       { name: '介護給付費', count: 1 }
     ]);
   });
 
-  it('特別会計だけの事業（並べない事業）の数と当初予算の合計を返す', () => {
-    expect(projectsOfCats(rows, ['医療給付費', '介護給付費'], 2).specialOnly).toEqual({ count: 1, budget: 999 });
+  it('同じ当初予算なら ID の順', () => {
+    const tie = projectRows([lite('000012', { c: 'X', b: 5, g: 5 }), lite('000011', { c: 'X', b: 5, g: 1 })]);
+    expect(projectsOfCats(tie, ['X'], 5).top.map(r => r.p.id)).toEqual(['000011', '000012']);
+  });
+
+  it('特別会計だけの事業と、一部を特別会計から払う事業の数と金額を返す', () => {
+    const s = projectsOfCats(rows, ['医療給付費', '介護給付費'], 2);
+    expect(s.specialOnly).toEqual({ count: 1, budget: 999 });
+    expect(s.partSpecial).toEqual({ count: 1, special: 30 });
     expect(projectsOfCats(rows, ['介護給付費'], 5).specialOnly).toEqual({ count: 0, budget: 0 });
+    expect(projectsOfCats(rows, ['介護給付費'], 5).partSpecial).toEqual({ count: 0, special: 0 });
     // 当初予算も0の事業は「特別会計だけ」に数えない
     expect(projectsOfCats(projectRows([lite('000009', { c: '年金給付費', g: 0, b: 0 })]), ['年金給付費'], 5).specialOnly).toEqual({ count: 0, budget: 0 });
+  });
+
+  it('事業がどの会計から払うか', () => {
+    expect(accountKind({ b: 10, g: 10 })).toBe('general');
+    expect(accountKind({ b: 50, g: 20 })).toBe('part');
+    expect(accountKind({ b: 999, g: 0 })).toBe('special');
+    expect(accountKind({ b: 0, g: 0 })).toBe('none');
+    // 記載の食いちがいで一般会計が合計より大きくても、一般会計だけとして扱う
+    expect(accountKind({ b: 10, g: 12 })).toBe('general');
   });
 
   it('当たる区分が無い・空の一覧・同じ区分の重なり', () => {
@@ -222,12 +247,63 @@ describe('主要経費ごとの大きな事業', () => {
       top: [],
       count: 0,
       general: 0,
+      budget: 0,
       perCat: [{ name: '存在しない', count: 0 }],
-      specialOnly: { count: 0, budget: 0 }
+      specialOnly: { count: 0, budget: 0 },
+      partSpecial: { count: 0, special: 0 }
     });
     expect(projectsOfCats([], ['医療給付費'], 5).count).toBe(0);
-    expect(projectsOfCats(rows, ['医療給付費', '医療給付費', ''], 5).perCat).toEqual([{ name: '医療給付費', count: 3 }]);
+    expect(projectsOfCats(rows, ['医療給付費', '医療給付費', ''], 5).perCat).toEqual([{ name: '医療給付費', count: 4 }]);
     expect(projectsOfCats(rows, ['医療給付費'], 0).top).toEqual([]);
+  });
+
+  it('予算の資料の金額（0.01兆円に丸めた値）と、レビューのシートの一般会計の合計をくらべる', () => {
+    // 介護：37,466億円と 3.78兆円は 1% の内
+    expect(compareWithBudget(37_466e8, 3.78e12)).toBe('close');
+    // 奨学金：1,215億円と 0.12兆円は、丸めの幅（50億円）の内
+    expect(compareWithBudget(1_215e8, 0.12e12)).toBe('close');
+    expect(compareWithBudget(1_251e8, 0.12e12)).toBe('apart');
+    // 道路：17,856億円と 1.68兆円、年金：7,192億円と 13.9兆円は合わない
+    expect(compareWithBudget(17_856e8, 1.68e12)).toBe('apart');
+    expect(compareWithBudget(7_192e8, 13.9e12)).toBe('apart');
+    // 金額が分からないときは、くらべない
+    expect(compareWithBudget(100, null)).toBeNull();
+    expect(compareWithBudget(100, 0)).toBeNull();
+    expect(compareWithBudget(Number.NaN, 1e12)).toBeNull();
+  });
+
+  it('上に置く1行は、区分の名前と、合うかどうか（数で決める）', () => {
+    const close = catsNote(['介護給付費'], { general: 37_466e8, count: 3 }, 3.78);
+    expect(close).toBe(
+      '行政事業レビューのシートで、主要経費「介護給付費」に入れられている事業です。予算の資料とは数え方がちがいますが、一般会計の分を足すと 3.75兆円 で、予算の資料の 3.78兆円 とほぼ同じです。'
+    );
+    const apart = catsNote(['年金給付費'], { general: 7_192e8, count: 15 }, 13.9);
+    expect(apart).toBe(
+      '行政事業レビューのシートで、主要経費「年金給付費」に入れられている事業です。予算の資料とは数え方がちがうので、一般会計の分を足すと 7,192億円 で、予算の資料の 13.9兆円 とは合いません。'
+    );
+    // 金額がない・事業がない：くらべずに、合わないことだけ
+    expect(catsNote(['X', 'Y'], { general: 1, count: 1 })).toBe('行政事業レビューのシートで、主要経費「X」「Y」に入れられている事業です。予算の資料とは数え方がちがうので、合計は合いません。');
+    expect(catsNote(['X'], { general: 0, count: 0 }, 1)).toContain('合計は合いません');
+  });
+
+  it('一覧の下の1行：一般会計の分が合うかどうか（数で決める）。説明の欄でいちばんせまい枠でも1行に入る長さ', () => {
+    expect(catsLine({ general: 37_466e8, count: 3 }, 3.78)).toBe('一般会計の分は、予算の資料とほぼ同じです。');
+    expect(catsLine({ general: 7_192e8, count: 15 }, 13.9)).toBe('一般会計の分は、予算の資料と合いません。');
+    // くらべられないとき（金額がない・事業がない）は、合う合わないを言わない
+    expect(catsLine({ general: 1, count: 1 })).toBe('予算の資料とは、数え方がちがいます。');
+    expect(catsLine({ general: 0, count: 0 }, 3.78)).toBe('予算の資料とは、数え方がちがいます。');
+    expect(catsLine({ general: 0, count: 0 }, 0)).toBe('予算の資料とは、数え方がちがいます。');
+    for (const t of [catsLine({ general: 37_466e8, count: 3 }, 3.78), catsLine({ general: 7_192e8, count: 15 }, 13.9), catsLine({ general: 1, count: 1 })]) expect(t.length).toBeLessThanOrEqual(21);
+  });
+
+  it('特別会計から払う事業の1文（なければ空）', () => {
+    expect(specialNote({ specialOnly: { count: 11, budget: 56.0e12 }, partSpecial: { count: 0, special: 0 } })).toBe(
+      '11事業（当初予算 計 56.0兆円）は特別会計だけから払います。特別会計の分は、予算の資料の一般会計の金額とはくらべられません。'
+    );
+    expect(specialNote({ specialOnly: { count: 1, budget: 5e8 }, partSpecial: { count: 2, special: 1e8 } })).toBe(
+      '1事業（当初予算 計 5.0億円）は特別会計だけから、2事業は一部を特別会計から払います。特別会計の分は、予算の資料の一般会計の金額とはくらべられません。'
+    );
+    expect(specialNote({ specialOnly: { count: 0, budget: 0 }, partSpecial: { count: 0, special: 0 } })).toBe('');
   });
 });
 

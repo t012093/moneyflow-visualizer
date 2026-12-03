@@ -9,6 +9,16 @@
  * ・必要な幅が入れ物の幅 + 8px を超えたら、図は必要な幅で描き、横スクロールにする
  * ・400px より狭いときは、短い名前と「兆」を使う
  * ・同じ列のラベルは、15px 以上はなして重ならないようにする
+ *
+ * 内訳の図（model.endLabels。分野 → 内訳の2列）は、内訳の名前を省かずに出すため、決まりを変える：
+ * ・内訳のラベル（名前・金額・分野の中の割合）は、幅にかかわらず内訳の柱の右（図の外側）に置く
+ * ・560px より狭いときは、分野の柱にラベルを付けない（分野の名前と金額は、図の上の見出しにある）。列のあいだは 40px から
+ * ・1行で入りきらなければ、名前と金額を2行に分けて置く。それでも入らなければ横スクロール
+ * ・ラベルが右の外側にあるので、横スクロールにするのは、必要な幅が入れ物の幅 + 6px を超えたとき
+ * ・ラベルはいつも自分の柱の真横（柱の中心の高さ）に置く。細い項目が続くところは、ラベルをずらすのではなく、
+ *   柱のあいだを広げる（そのぶん図が高くなる）。1つの項目の「わく」（1行のラベルなら 22px、2行なら 30px、
+ *   指で押す画面なら 44px 以上で、柱がそれより高ければ柱の高さ）が、となりの項目のわくに重ならないようにする
+ * ・押せる範囲は、そのわくを、となりのわくとのすきまの真ん中まで広げたもの。となりの項目の柱やラベルにはかからない
  */
 import { textWidth } from './format.ts';
 import type { FlowLink, FlowModel, FlowNode } from './flowModel.ts';
@@ -20,6 +30,8 @@ export interface LayoutOptions {
   compact?: boolean;
   /** 文字幅の見積もり。指定しなければ textWidth */
   measure?: (s: string, fontSize?: number) => number;
+  /** 指で押す画面（pointer: coarse）。内訳の図で、1つの項目の押せる高さを 44px 以上にする */
+  coarse?: boolean;
 }
 
 export type Side = 'L' | 'R';
@@ -33,7 +45,11 @@ export interface LaidLabel {
   anchor: 'start' | 'end';
   name: string;
   value: string;
-  /** 見積もった幅（名前 + すきま 7px + 金額） */
+  /** 分野の中に占める割合（内訳の図だけ。「35.6%」）。なければ null */
+  share: string | null;
+  /** 1：名前と金額を1行に並べる ／ 2：名前の下の行に金額を置く */
+  lines: 1 | 2;
+  /** 見積もった幅（1行なら 名前 + すきま 7px + 金額（+ すきま + 割合）。2行なら長いほうの行） */
   width: number;
   /** 帯の上に重なるので、文字にふちを付ける */
   halo: boolean;
@@ -50,7 +66,7 @@ export interface LaidNode {
   side: Side;
   /** 一般会計の柱にはラベルがない */
   label: LaidLabel | null;
-  /** 押せる範囲（四角とラベルをおおう） */
+  /** 押せる範囲（四角とラベルをおおう。内訳の図の内訳の列では、となりの項目の柱とラベルにかからない） */
   hit: { x: number; y: number; w: number; h: number };
   /** 「内訳に進める」しるしの path。なければ null */
   chevron: string | null;
@@ -100,6 +116,12 @@ export interface FlowLayout {
 
 export const MIN_WIDTH = 260;
 export const LABEL_GAP = 15;
+/** 2行のラベルのあいだ */
+export const LABEL_GAP_2 = 28;
+/** 内訳の図の、1つの項目のわくの高さ（柱がそれより低いとき）：1行のラベル・2行のラベル・指で押す画面 */
+export const SLOT_1 = 22;
+export const SLOT_2 = 30;
+export const SLOT_TOUCH = 44;
 const TOP = 26;
 const BOTTOM = 8;
 
@@ -113,6 +135,9 @@ export function ribbonPath(xa: number, ya: number, xb: number, yb: number, th: n
   const f = (n: number): string => n.toFixed(1);
   return `M${f(xa)},${f(y0)}C${f(mx)},${f(y0)} ${f(mx)},${f(y1)} ${f(xb)},${f(y1)}L${f(xb)},${f(y1 + t)}C${f(mx)},${f(y1 + t)} ${f(mx)},${f(y0 + t)} ${f(xa)},${f(y0 + t)}Z`;
 }
+
+/** 割合（0〜1）を「35.6%」の形に */
+export const sharePct = (share: number): string => (Number.isFinite(share) ? (share * 100).toFixed(1) : '0.0') + '%';
 
 /** ラベルを上から順に minGap 以上はなす。下にはみ出したら、下から詰め直す */
 export function spreadLabels<T extends { y: number }>(labs: T[], minGap: number, lo: number, hi: number): void {
@@ -141,6 +166,8 @@ interface Pos {
   h: number;
   col: number;
   idx: number;
+  /** わくの高さ（柱の中心が、わくの中心） */
+  slot: number;
 }
 
 export function layoutFlow(model: FlowModel, containerWidth: number, options: LayoutOptions): FlowLayout {
@@ -154,36 +181,67 @@ export function layoutFlow(model: FlowModel, containerWidth: number, options: La
   const nc = cols.length;
   const base = options.compact ? (W0 < 480 ? 290 : 310) : W0 < 480 ? 400 : 440;
   const maxN = Math.max(1, ...cols.map(c => c.nodes.length));
-  const height = Math.max(base, TOP + BOTTOM + maxN * 27);
-  const innerH = height - TOP - BOTTOM;
+  // はじめに決める高さ。内訳の図では、細い項目のわくのぶん、あとで高くすることがある
+  const height0 = Math.max(base, TOP + BOTTOM + maxN * 27);
+  const innerH0 = height0 - TOP - BOTTOM;
 
   const firstCol = cols[0];
   const lastCol = cols[nc - 1];
   if (!firstCol || !lastCol) {
-    return { width: W0, height, available: W0, need: 0, scrolled: false, outside, narrow, nodeW, scale: 0, nodes: [], ribbons: [], headers: [] };
+    return { width: W0, height: height0, available: W0, need: 0, scrolled: false, outside, narrow, nodeW, scale: 0, nodes: [], ribbons: [], headers: [] };
   }
 
-  const padY = Math.max(6, Math.min(16, (innerH * 0.2) / Math.max(1, maxN - 1)));
+  const padY = Math.max(6, Math.min(16, (innerH0 * 0.2) / Math.max(1, maxN - 1)));
   const nm = (nd: FlowNode): string => (narrow && nd.short) || nd.name;
   const val = (nd: FlowNode): string => (narrow ? f(nd.v).replace('兆円', '兆') : f(nd.v));
-  const labW = (nd: FlowNode): number => (nd.kind === 'pool' ? 0 : tw(nm(nd)) + 7 + tw(val(nd)));
-  const maxLab = (c: { nodes: FlowNode[] }): number => Math.max(0, ...c.nodes.map(labW));
+  const pctOf = (nd: FlowNode): string | null => (nd.share != null ? sharePct(nd.share) : null);
+  // 内訳の図：狭いときは分野の柱にラベルを付けない。内訳のラベルは、1行で入らなければ2行にする
+  const endLabels = !!model.endLabels && nc === 2;
+  const bare = (ci: number): boolean => endLabels && !outside && ci === 0;
+  const oneLine = (nd: FlowNode): number => {
+    const p = pctOf(nd);
+    return tw(nm(nd)) + 7 + tw(val(nd)) + (p ? 7 + tw(p) : 0);
+  };
+  const twoLine = (nd: FlowNode): number => {
+    const p = pctOf(nd);
+    return Math.max(tw(nm(nd)), tw(val(nd)) + (p ? 7 + tw(p) : 0));
+  };
 
-  /* ラベルの置き場所：幅があれば両端は図の外、中の列は右側。狭いときは全部を図の内側に置く */
-  const sideOf = (ci: number): Side => (outside ? (ci === 0 && nc > 1 ? 'L' : 'R') : ci === nc - 1 && nc > 1 ? 'L' : 'R');
+  /* ラベルの置き場所：幅があれば両端は図の外、中の列は右側。狭いときは全部を図の内側に置く（内訳の図は、内訳のラベルをいつも右の外側に） */
+  const sideOf = (ci: number): Side =>
+    endLabels ? (ci === 0 ? (outside ? 'L' : 'R') : 'R') : outside ? (ci === 0 && nc > 1 ? 'L' : 'R') : ci === nc - 1 && nc > 1 ? 'L' : 'R';
+  /** その列のラベルが図の外側（左右の余白）に出るか */
+  const outer = (ci: number): boolean => (outside && (ci === 0 || ci === nc - 1)) || (endLabels && ci === nc - 1);
   const chev = outside && !options.compact && lastCol.nodes.some(n => n.drill);
-  const mL = outside ? maxLab(firstCol) + 14 : 1;
-  const mR = outside ? maxLab(lastCol) + 14 + (chev ? 16 : 0) : 1;
-  const gaps: number[] = [];
-  for (let i = 0; i < nc - 1; i++) {
-    const ca = cols[i];
-    const cb = cols[i + 1];
-    const a = ca && sideOf(i) === 'R' ? maxLab(ca) : 0;
-    const b = cb && sideOf(i + 1) === 'L' ? maxLab(cb) : 0;
-    gaps.push(Math.max(64, (a ? a + 18 : 0) + (b ? b + 18 : 0)));
+  const measureWith = (lines: 1 | 2) => {
+    const labW = (nd: FlowNode, ci: number): number =>
+      nd.kind === 'pool' || bare(ci) ? 0 : lines === 2 && endLabels && ci === nc - 1 ? twoLine(nd) : oneLine(nd);
+    const maxLab = (ci: number): number => Math.max(0, ...(cols[ci]?.nodes ?? []).map(nd => labW(nd, ci)));
+    const mL = outside ? maxLab(0) + 14 : 1;
+    const mR = outer(nc - 1) ? maxLab(nc - 1) + 14 + (chev ? 16 : 0) : 1;
+    const gaps: number[] = [];
+    for (let i = 0; i < nc - 1; i++) {
+      const a = sideOf(i) === 'R' && !outer(i) ? maxLab(i) : 0;
+      const b = sideOf(i + 1) === 'L' && !outer(i + 1) ? maxLab(i + 1) : 0;
+      const floor = endLabels && !outside ? 40 : 64;
+      gaps.push(Math.max(floor, (a ? a + 18 : 0) + (b ? b + 18 : 0)));
+    }
+    const need = Math.ceil(mL + mR + nodeW * nc + gaps.reduce((x, y) => x + y, 0));
+    return { labW, mL, gaps, need };
+  };
+  // 入りきらないとみなす超過の幅。内訳の図はラベルが右の外側にあるので、余白（14px）の内に収まる 6px まで
+  const slack = endLabels ? 6 : 8;
+  let lines: 1 | 2 = 1;
+  let m = measureWith(1);
+  if (endLabels && m.need > W0 + slack) {
+    const two = measureWith(2);
+    if (two.need < m.need) {
+      lines = 2;
+      m = two;
+    }
   }
-  const need = Math.ceil(mL + mR + nodeW * nc + gaps.reduce((x, y) => x + y, 0));
-  const scrolled = need > W0 + 8;
+  const { labW, mL, gaps, need } = m;
+  const scrolled = need > W0 + slack;
   const width = scrolled ? need : W0;
   const extra = Math.max(0, width - need) / Math.max(1, nc - 1);
   const xs: number[] = [mL];
@@ -193,20 +251,38 @@ export function layoutFlow(model: FlowModel, containerWidth: number, options: La
   let ky = Infinity;
   for (const c of cols) {
     const sum = c.nodes.reduce((a, b) => a + b.v, 0);
-    if (sum > 0) ky = Math.min(ky, (innerH - padY * (c.nodes.length - 1)) / sum);
+    if (sum > 0) ky = Math.min(ky, (innerH0 - padY * (c.nodes.length - 1)) / sum);
   }
   if (!Number.isFinite(ky) || ky < 0) ky = 0;
+
+  /* 列の中の並べ方。内訳の図の内訳の列は、項目ごとのわく（ラベルの高さか、指で押す高さ）が重ならないように、柱のあいだを広げる */
+  const slotMin = endLabels ? Math.max(lines === 2 ? SLOT_2 : SLOT_1, options.coarse ? SLOT_TOUCH : 0) : 0;
+  const spaced = (ci: number): boolean => endLabels && ci === nc - 1;
+  const plans = cols.map((c, ci) => {
+    const hs = c.nodes.map(nd => Math.max(nd.v * ky, 2));
+    const ss = hs.map(h => (spaced(ci) ? Math.max(h, slotMin) : h));
+    // となりのわくとのあいだ（柱と柱のあいだ）。わくが柱より高いぶんの半分ずつを、上下に足す
+    const pads = hs.slice(1).map((h, j) => Math.max(padY, ((ss[j] ?? 0) - (hs[j] ?? 0)) / 2 + ((ss[j + 1] ?? 0) - h) / 2));
+    const n = hs.length;
+    const used = hs.reduce((a, b) => a + b, 0) + pads.reduce((a, b) => a + b, 0) + ((ss[0] ?? 0) - (hs[0] ?? 0)) / 2 + ((ss[n - 1] ?? 0) - (hs[n - 1] ?? 0)) / 2;
+    return { hs, ss, pads, used };
+  });
+  // 内訳の図は、わくが入りきらなければ図を高くする（ラベルを柱からずらさないため）
+  const tallest = endLabels ? Math.max(0, ...plans.map(p => p.used)) : 0;
+  const height = Math.max(height0, Math.ceil(TOP + BOTTOM + tallest - 1e-6));
+  const innerH = height - TOP - BOTTOM;
 
   const pos = new Map<string, Pos>();
   cols.forEach((c, i) => {
     const x = xs[i] ?? mL;
-    const hs = c.nodes.map(nd => Math.max(nd.v * ky, 2));
-    const used = hs.reduce((a, b) => a + b, 0) + padY * (c.nodes.length - 1);
-    let y = TOP + (innerH - used) / 2;
+    const plan = plans[i];
+    if (!plan) return;
+    const { hs, ss, pads, used } = plan;
+    let y = TOP + (innerH - used) / 2 + ((ss[0] ?? 0) - (hs[0] ?? 0)) / 2;
     c.nodes.forEach((nd, j) => {
       const h = hs[j] ?? 2;
-      pos.set(nd.id, { x, y, h, col: i, idx: j });
-      y += h + padY;
+      pos.set(nd.id, { x, y, h, col: i, idx: j, slot: ss[j] ?? h });
+      y += h + (pads[j] ?? padY);
     });
   });
 
@@ -273,8 +349,8 @@ export function layoutFlow(model: FlowModel, containerWidth: number, options: La
       hx = outside ? p0.x + nodeW : p0.x;
       anchor = outside ? 'end' : 'start';
     } else if (isLast) {
-      hx = outside ? p0.x : p0.x + nodeW;
-      anchor = outside ? 'start' : 'end';
+      hx = outer(ci) ? p0.x : p0.x + nodeW;
+      anchor = outer(ci) ? 'start' : 'end';
     } else {
       hx = p0.x + nodeW / 2;
       anchor = 'middle';
@@ -284,28 +360,48 @@ export function layoutFlow(model: FlowModel, containerWidth: number, options: La
       x: hx,
       y: 12,
       anchor,
-      text: ((narrow && c.titleShort) || c.title) + (c.showValue ? '　' + val(head) : '')
+      text: ((narrow && c.titleShort) || c.title) + ((narrow && c.headNoteShort) || c.headNote || '') + (c.showValue ? '　' + val(head) : '')
     });
 
     const side = sideOf(ci);
-    const halo = !outside || (!isFirst && !isLast);
+    const halo = !outer(ci) || (!isFirst && !isLast);
+    const colLines: 1 | 2 = lines === 2 && endLabels && isLast ? 2 : 1;
+    const half = colLines === 2 ? 14 : 11;
     const labs: { id: string; y: number }[] = [];
     for (const nd of c.nodes) {
       const p = pos.get(nd.id);
-      if (p && nd.kind !== 'pool') labs.push({ id: nd.id, y: p.y + p.h / 2 });
+      if (p && nd.kind !== 'pool' && !bare(ci)) labs.push({ id: nd.id, y: p.y + p.h / 2 });
     }
-    spreadLabels(labs, LABEL_GAP, TOP + 6, height - 6);
+    // 内訳の図の内訳の列は、わくが重ならないように並べてあるので、ラベルは柱の中心の高さのまま（ここでは動かない）
+    spreadLabels(labs, colLines === 2 ? LABEL_GAP_2 : LABEL_GAP, TOP + (colLines === 2 ? 12 : 6), height - (colLines === 2 ? 14 : 6));
     const labelY = new Map(labs.map(l => [l.id, l.y]));
 
-    for (const nd of c.nodes) {
+    // わくの上端と下端（並び順）。押せる範囲は、となりのわくとのすきまの真ん中まで
+    const slots = c.nodes.flatMap(nd => {
       const p = pos.get(nd.id);
-      if (!p) continue;
+      return p ? [{ top: p.y + p.h / 2 - p.slot / 2, bottom: p.y + p.h / 2 + p.slot / 2 }] : [];
+    });
+    const slotHit = (j: number): { y: number; h: number } => {
+      const s = slots[j];
+      if (!s) return { y: 0, h: 0 };
+      const prev = slots[j - 1];
+      const next = slots[j + 1];
+      const top = prev ? (prev.bottom + s.top) / 2 : s.top;
+      const bottom = next ? (s.bottom + next.top) / 2 : s.bottom;
+      return { y: top, h: bottom - top };
+    };
+
+    c.nodes.forEach((nd, j) => {
+      const p = pos.get(nd.id);
+      if (!p) return;
       const isPool = nd.kind === 'pool';
-      const lw = isPool ? 0 : labW(nd);
+      const noLabel = isPool || bare(ci);
+      const lw = noLabel ? 0 : labW(nd, ci);
       const y = labelY.get(nd.id) ?? p.y + p.h / 2;
       const hitH = Math.max(p.h, 22);
-      const hitY = Math.min(p.y, y - 11);
+      const hitY = Math.min(p.y, y - half);
       const hitX = side === 'L' ? p.x - lw - 10 : p.x - 6;
+      const hitV = spaced(ci) ? slotHit(j) : { y: hitY, h: Math.max(hitH, y + half - hitY) };
       nodes.push({
         node: nd,
         col: ci,
@@ -315,7 +411,7 @@ export function layoutFlow(model: FlowModel, containerWidth: number, options: La
         w: nodeW,
         h: p.h,
         side,
-        label: isPool
+        label: noLabel
           ? null
           : {
               x: side === 'L' ? p.x - 8 : p.x + nodeW + 8,
@@ -323,13 +419,15 @@ export function layoutFlow(model: FlowModel, containerWidth: number, options: La
               anchor: side === 'L' ? 'end' : 'start',
               name: nm(nd),
               value: val(nd),
+              share: pctOf(nd),
+              lines: colLines,
               width: lw,
               halo
             },
-        hit: { x: hitX, y: hitY, w: lw + nodeW + 18, h: Math.max(hitH, y + 11 - hitY) },
+        hit: { x: hitX, y: hitV.y, w: lw + nodeW + 18, h: hitV.h },
         chevron: chev && nd.drill && !isPool ? `M${width - 9},${(y - 4).toFixed(1)}l4,4l-4,4` : null
       });
-    }
+    });
   });
 
   return { width, height, available: W0, need, scrolled, outside, narrow, nodeW, scale: ky, nodes, ribbons, headers };

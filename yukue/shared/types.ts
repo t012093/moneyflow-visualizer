@@ -138,8 +138,6 @@ export interface DrillItem {
   name: string;
   v: number;
   desc: string;
-  /** 届け先ID → 兆円 */
-  to: Record<string, number>;
   /** 行政事業レビューの「主要経費」の名前。この内訳に入る事業をさがすのに使う */
   cats?: string[];
   /** 出典（BudgetFile.sources の id） */
@@ -191,7 +189,6 @@ export interface BudgetFile {
   themes: Record<ThemeId, Theme>;
   src: FlowSource[];
   use: FlowUse[];
-  recips: Record<string, string>;
   life: { k: string; d: string; s: '' | 'done' | 'now' }[];
   tiles: { label: string; value: string; unit: string; delta: string; series: number[] }[];
   /** 数字の出典。use[].src と drill.items[].src がここを指す */

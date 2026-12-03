@@ -95,27 +95,41 @@ async function fetchJson(path: string, signal?: AbortSignal): Promise<unknown> {
 
 const isNumList = (v: unknown): v is number[] => Array.isArray(v) && v.every(isNum);
 const isNode = (v: unknown): v is Json => isObj(v) && isStr(v.id) && isStr(v.name) && isNum(v.v) && v.v >= 0 && isStr(v.desc);
-const isDrillItem = (v: unknown): boolean => isNode(v) && isObj(v.to) && Object.values(v.to).every(isNum);
+/** 出典のID（sources の id）。無くてもよいが、あるなら文字列 */
+const isSrcRef = (v: unknown): boolean => v === undefined || (isStr(v) && v !== '');
+const isDrillItem = (v: unknown): boolean => isNode(v) && (v.cats === undefined || (Array.isArray(v.cats) && v.cats.every(isStr))) && isSrcRef(v.src);
 const isUse = (v: unknown): boolean =>
   isNode(v) &&
   isStr(v.theme) &&
   isStr(v.long) &&
+  isSrcRef(v.src) &&
   (v.trend === undefined || isNumList(v.trend)) &&
   (v.drill === undefined || (isObj(v.drill) && Array.isArray(v.drill.items) && v.drill.items.every(isDrillItem)));
 const isSrc = (v: unknown): boolean =>
   isNode(v) && (v.trend === undefined || isNumList(v.trend)) && (v.alias === undefined || (Array.isArray(v.alias) && v.alias.every(isStr)));
+const isBudgetSource = (v: unknown): boolean => isObj(v) && isStr(v.id) && v.id !== '' && isStr(v.name) && isHttpsUrl(v.url) && (v.where === undefined || isStr(v.where));
 
-/** 予算のファイルは人が整えるものなので、形がちがえば全体を読み込みの失敗として扱う */
+/**
+ * 予算のファイルは人が整えるものなので、形がちがえば全体を読み込みの失敗として扱う。
+ * 使いみちと内訳が指す出典（src）は、すべて sources にあること（画面は、そこから資料の名前・場所・リンクを出す）
+ */
 export function isBudget(v: unknown): v is BudgetFile {
-  if (!isObj(v) || !isObj(v.fy) || !isObj(v.themes) || !isObj(v.recips)) return false;
+  if (!isObj(v) || !isObj(v.fy) || !isObj(v.themes)) return false;
   const fy = v.fy;
   if (!isNum(fy.total) || !(fy.total > 0) || !isNum(fy.pop) || !(fy.pop > 0)) return false;
   if (!isStr(fy.label) || !isStr(fy.west) || !isStr(fy.kind) || !isNumList(fy.years) || !isNumList(fy.trend)) return false;
   if (!Object.values(v.themes).every(t => isObj(t) && isStr(t.name) && isStr(t.c))) return false;
-  if (!Object.values(v.recips).every(isStr)) return false;
   if (!Array.isArray(v.src) || !v.src.length || !v.src.every(isSrc)) return false;
   if (!Array.isArray(v.use) || !v.use.length || !v.use.every(isUse)) return false;
   if (!Array.isArray(v.life) || !v.life.every(x => isObj(x) && isStr(x.k) && isStr(x.d))) return false;
+  if (v.sources !== undefined && !(Array.isArray(v.sources) && v.sources.every(isBudgetSource))) return false;
+  const known = new Set((Array.isArray(v.sources) ? v.sources : []).map(s => (s as Json).id));
+  const refs = v.use.flatMap(u => {
+    const use = u as Json;
+    const items = isObj(use.drill) && Array.isArray(use.drill.items) ? (use.drill.items as Json[]) : [];
+    return [use.src, ...items.map(i => i.src)].filter(isStr);
+  });
+  if (!refs.every(id => known.has(id))) return false;
   return Array.isArray(v.tiles) && v.tiles.every(x => isObj(x) && isStr(x.label) && isStr(x.value) && isNumList(x.series));
 }
 

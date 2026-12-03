@@ -1,7 +1,11 @@
-/** 流れ図に描く内容（列・項目・帯）を、予算のデータから組み立てる。 */
-import type { BudgetFile, FlowUse, ThemeId } from '../types.ts';
+/**
+ * 流れ図に描く内容（列・項目・帯）を、予算のデータから組み立てる。
+ * 図は2つ：全体（財源 → 一般会計 → 使いみち）と、使いみち1つの内訳（分野 → 内訳）。
+ * どちらも、財務省が公表した数字だけで描く（内訳より先の、お金の受け取り手ごとの公表値はないので描かない）。
+ */
+import type { BudgetFile, DrillItem, FlowUse, ThemeId } from '../types.ts';
 
-export type NodeKind = 'src' | 'pool' | 'use' | 'item' | 'recip';
+export type NodeKind = 'src' | 'pool' | 'use' | 'item';
 
 export interface FlowNode {
   id: string;
@@ -14,6 +18,8 @@ export interface FlowNode {
   theme?: ThemeId;
   /** 押すと内訳に進める */
   drill?: boolean;
+  /** 内訳の図で、分野の中に占める割合（0〜1）。ラベルの金額の横に出す */
+  share?: number;
 }
 
 export interface FlowCol {
@@ -21,6 +27,9 @@ export interface FlowCol {
   titleShort?: string;
   /** 見出しに金額も出す（一般会計の列） */
   showValue?: boolean;
+  /** 図の見出しだけに添える説明（表のまとまりの名前には付けない）。headNoteShort は狭い図で使う */
+  headNote?: string;
+  headNoteShort?: string;
   nodes: FlowNode[];
 }
 
@@ -39,11 +48,14 @@ export interface FlowModel {
   key: string;
   cols: FlowCol[];
   links: FlowLink[];
+  /**
+   * 内訳の図（分野 → 内訳）。ラベルはいつも内訳の柱の右に置き、内訳の名前を省かずに出す。
+   * 狭い図では、分野の柱のラベルを省く（分野の名前と金額は、図の上の見出しに出している）
+   */
+  endLabels?: boolean;
 }
 
 export const POOL_ID = 'pool';
-/** 届け先のIDは、内訳のIDと重ならないように印を付ける */
-export const recipNodeId = (recipId: string): string => `recip:${recipId}`;
 
 const hasDrill = (u: FlowUse): boolean => !!u.drill && u.drill.items.length > 0;
 
@@ -79,40 +91,25 @@ export function rootModel(budget: BudgetFile): FlowModel {
   };
 }
 
-/** 内訳：分野 → 内訳 → 届け先。内訳のない使いみちなら null */
+/** 内訳：分野 → 内訳。内訳のない使いみちなら null */
 export function drillModel(budget: BudgetFile, id: string): FlowModel | null {
   const u = budget.use.find(x => x.id === id);
   if (!u || !u.drill || !hasDrill(u)) return null;
   const items = u.drill.items;
-  const received = new Map<string, number>();
-  const links: FlowLink[] = [];
-  for (const it of items) {
-    links.push({ s: u.id, t: it.id, v: it.v, c: u.theme });
-    for (const [r, v] of Object.entries(it.to)) {
-      if (!(v > 0)) continue;
-      received.set(r, (received.get(r) ?? 0) + v);
-      links.push({ s: it.id, t: recipNodeId(r), v, c: u.theme });
-    }
-  }
-  // 届け先は、データに書かれた順に並べる。名前の登録がないものは最後に、IDのまま出す
-  const known = Object.keys(budget.recips).filter(r => received.has(r));
-  const unknown = [...received.keys()].filter(r => !Object.hasOwn(budget.recips, r));
   return {
     key: u.id,
+    endLabels: true,
     cols: [
-      { title: '分野', nodes: [{ id: u.id, name: u.name, v: u.v, theme: u.theme, kind: 'use' }] },
-      { title: '内訳', nodes: items.map(it => ({ id: it.id, name: it.name, v: it.v, theme: u.theme, kind: 'item' as const })) },
+      { title: '分野', nodes: [{ id: u.id, name: u.name, short: u.short, v: u.v, theme: u.theme, kind: 'use' }] },
       {
-        title: '届け先（おもな受け取り手）',
-        nodes: [...known, ...unknown].map(r => ({
-          id: recipNodeId(r),
-          name: budget.recips[r] ?? r,
-          v: received.get(r) ?? 0,
-          kind: 'recip' as const
-        }))
+        title: '内訳',
+        // ラベルの割合は、全体ではなく分野の中の割合なので、図の見出しにそう書く
+        headNote: `（${u.name}の中の割合）`,
+        headNoteShort: `（${u.short ?? u.name}の中の割合）`,
+        nodes: items.map(it => ({ id: it.id, name: it.name, v: it.v, theme: u.theme, kind: 'item' as const, share: u.v > 0 ? it.v / u.v : 0 }))
       }
     ],
-    links
+    links: items.map(it => ({ s: u.id, t: it.id, v: it.v, c: u.theme }))
   };
 }
 
@@ -127,4 +124,45 @@ export function findNode(model: FlowModel, id: string): FlowNode | null {
 /** 内訳の項目IDから、それを持つ使いみちをさがす */
 export function parentUseOf(budget: BudgetFile, itemId: string): FlowUse | null {
   return budget.use.find(u => !!u.drill && u.drill.items.some(i => i.id === itemId)) ?? null;
+}
+
+/** 内訳を開いたときに、はじめにえらぶ項目（いちばん大きい内訳。同じなら先の方）。内訳がなければ null */
+export function largestItem(u: FlowUse): DrillItem | null {
+  let best: DrillItem | null = null;
+  for (const it of u.drill?.items ?? []) if (!best || it.v > best.v) best = it;
+  return best;
+}
+
+/** 主要経費の名前の組（順と重なりを無視して、同じかどうかをくらべるための形） */
+const catsKey = (cats: readonly string[] | undefined): string => [...new Set((cats ?? []).filter(Boolean))].sort().join('\u0000');
+
+/**
+ * 分野のすべての内訳が、同じ主要経費（cats）を指しているか。そうなら、その主要経費（防衛：防衛関係費）。
+ * 内訳が2つ以上あり、どれも同じで空でないときだけ返す。事業の一覧は、内訳ごとではなく分野に1回だけ出す
+ */
+export function sharedCats(u: FlowUse): string[] | null {
+  const items = u.drill?.items ?? [];
+  if (items.length < 2) return null;
+  const first = catsKey(items[0]?.cats);
+  if (!first || !items.every(i => catsKey(i.cats) === first)) return null;
+  return [...new Set((items[0]?.cats ?? []).filter(Boolean))];
+}
+
+/**
+ * えらんだ項目の説明に出す、事業の一覧の主要経費。出さないときは null。
+ *   ・分野：すべての内訳が同じ主要経費を指すときだけ（防衛）
+ *   ・内訳：その内訳の主要経費。分野ですでに出すとき（防衛）と、主要経費がないとき（国債費・地方交付税・予備費）は出さない
+ */
+export function projectCatsOf(budget: BudgetFile, node: { id: string; kind: NodeKind }): string[] | null {
+  if (node.kind === 'use') {
+    const u = budget.use.find(x => x.id === node.id);
+    return u ? sharedCats(u) : null;
+  }
+  if (node.kind !== 'item') return null;
+  const parent = parentUseOf(budget, node.id);
+  const item = parent?.drill?.items.find(i => i.id === node.id);
+  if (!parent || !item) return null;
+  if (sharedCats(parent)) return null;
+  const cats = [...new Set((item.cats ?? []).filter(Boolean))];
+  return cats.length ? cats : null;
 }

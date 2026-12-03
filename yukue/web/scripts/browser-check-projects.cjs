@@ -30,7 +30,9 @@
  *   ・見つからない事業・支出先、データが無いとき、読み込みに失敗したとき（もう一度読み込む）
  *   ・キーボードで届く、フォーカスの枠が見える
  *   ・ほかの幅（320・600・760・919・920・1180px）でも、はみ出さない
- *   ・部品「この区分の事業」：実際の内訳の主要経費で、幅 320・440・560px の枠に入る
+ *   ・部品「この区分の事業」：実際の内訳の主要経費で、幅 320・440・560px の枠に入る。予算（一般会計と特別会計）の大きい順で、
+ *     特別会計から払う事業に印。予算の資料とのくらべ（ほぼ同じ／合わない）を一覧の下に1行で。くわしい説明と特別会計から払う事業の数は
+ *     「数え方のちがい」にたたむ。最後に出典
  */
 const { chromium } = require('playwright');
 const fs = require('fs');
@@ -793,20 +795,50 @@ async function run() {
           const fit = await card.evaluate(el => ({ sw: el.scrollWidth, cw: el.clientWidth }));
           check(where, `${item.id}・幅${w}：枠に入る`, fit.sw <= fit.cw, fit);
           check(where, `${item.id}・幅${w}：事業の数`, (await card.locator('.pjc-head b').innerText()) === num(want.length));
-          const top = want.filter(p => p.g > 0).sort((a, b) => b.g - a.g || (a.id < b.id ? -1 : 1)).slice(0, 5);
+          // 当初予算（一般会計と特別会計の合計）の大きい順。当初予算が0の事業は入らない
+          const top = want.filter(p => p.b > 0).sort((a, b) => b.b - a.b || (a.id < b.id ? -1 : 1)).slice(0, 5);
           const hrefs = await card.locator('a.pjc-row').evaluateAll(as => as.map(a => a.getAttribute('href')));
-          check(where, `${item.id}・幅${w}：一般会計の大きい順に5つまで`, hrefs.join() === top.map(p => '#project/' + p.id).join(), hrefs);
+          check(where, `${item.id}・幅${w}：予算（一般会計と特別会計）の大きい順に5つまで`, hrefs.join() === top.map(p => '#project/' + p.id).join(), hrefs);
+          const head = await card.locator('.pjc-head small').innerText();
+          check(where, `${item.id}・幅${w}：何の順かを書く`, head === `予算（一般会計と特別会計）の大きい順に${top.length}つ`, head);
+          // 特別会計から払う事業には印（特別会計のみ／一部 特別会計）
+          const kindOf = p => (!(p.g > 0) ? 'special' : p.g < p.b ? 'part' : 'general');
+          const marks = await card.locator('a.pjc-row').evaluateAll(as => as.map(a => a.querySelector('.pj-mk')?.textContent ?? ''));
+          const wantMarks = top.map(p => ({ special: '特別会計のみ', part: '一部 特別会計', general: '' })[kindOf(p)]);
+          check(where, `${item.id}・幅${w}：特別会計から払う事業に印`, marks.join('|') === wantMarks.join('|'), { marks, wantMarks });
           const links = await card.locator('.pjc-links a').evaluateAll(as => as.map(a => a.getAttribute('href')));
           check(where, `${item.id}・幅${w}：区分ごとの一覧へのリンク`, links.join() === item.cats.map(c => '#projects/' + paramsArg({ c })).join(), links);
-          const note = await card.locator('.pjc-note').innerText();
-          check(where, `${item.id}・幅${w}：主要経費の名前と、数え方がちがうことを1行で`, note.includes('合計は合いません') && item.cats.every(c => note.includes(`「${c}」`)), note);
-          const specialOnly = want.filter(p => p.g === 0 && p.b > 0).length;
-          const special = await card.locator('.pjc-special').allInnerTexts();
+          // 一覧の下の1行：一般会計の分の合計が予算の資料とほぼ同じか合わないか（50億円か1%の大きいほうまでなら、ほぼ同じ）。
+          // くわしい説明（主要経費の名前と、くらべた2つの金額）は「数え方のちがい」にたたんである（たたんだ中は textContent で読む）
+          const general = want.reduce((s, p) => s + p.g, 0);
+          const amount = item.v * 1e12;
+          const close = Math.abs(general - amount) <= Math.max(50e8, amount * 0.01);
+          const line = await card.locator('.pjc-line').evaluate(el => ({ t: el.textContent, h: el.getBoundingClientRect().height, lh: parseFloat(getComputedStyle(el).lineHeight) }));
+          check(where, `${item.id}・幅${w}：予算の資料とのくらべを1行で`, line.t.includes(close ? 'ほぼ同じ' : '合いません') && line.h <= line.lh * 1.5, { line, close });
+          const fold = await card.locator('details.pjc-fold').evaluate(el => ({ open: el.open, summary: el.querySelector('summary').textContent }));
+          check(where, `${item.id}・幅${w}：くわしい説明はたたむ`, !fold.open && fold.summary.startsWith('数え方のちがい'), fold);
+          const note = await card.locator('.pjc-note').evaluate(el => el.textContent);
           check(
             where,
-            `${item.id}・幅${w}：特別会計だけの事業（順に入らない）の数を1行で`,
-            specialOnly === 0 ? special.length === 0 : special.length === 1 && special[0].includes(`${num(specialOnly)}事業`),
-            { specialOnly, special }
+            `${item.id}・幅${w}：主要経費の名前と、予算の資料とのくらべ（たたんだ説明）`,
+            note.includes('数え方がちがう') && note.includes('一般会計の分を足すと') && note.includes(close ? 'ほぼ同じです' : 'とは合いません') && item.cats.every(c => note.includes(`「${c}」`)),
+            { note, close }
+          );
+          // 最後に出典（行政事業レビュー見える化サイトと、加工したこと）
+          const credit = await card.locator('.pjc > .pj-credit').evaluate(el => ({ t: el.textContent, href: el.querySelector('a')?.getAttribute('href') ?? '' }));
+          check(where, `${item.id}・幅${w}：出典`, credit.t.includes('加工') && /^https:\/\//.test(credit.href), credit);
+          const specialOnly = want.filter(p => p.b > 0 && !(p.g > 0)).length;
+          const partSpecial = want.filter(p => p.b > 0 && p.g > 0 && p.g < p.b).length;
+          const special = await card.locator('.pjc-special').evaluateAll(els => els.map(el => el.textContent));
+          check(
+            where,
+            `${item.id}・幅${w}：特別会計から払う事業の数を1行で`,
+            specialOnly + partSpecial === 0
+              ? special.length === 0
+              : special.length === 1 &&
+                  (specialOnly === 0 || special[0].includes(`${num(specialOnly)}事業（当初予算 計`)) &&
+                  (partSpecial === 0 || special[0].includes(`${num(partSpecial)}事業は一部を特別会計から`)),
+            { specialOnly, partSpecial, special }
           );
         }
       }

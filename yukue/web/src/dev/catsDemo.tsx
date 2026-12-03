@@ -36,7 +36,7 @@ function Demo() {
           {widths.map(w => (
             <aside key={w} className="panel detail" data-w={w} style={{ width: w, maxWidth: '100%' }}>
               <p className="d-sub">{`${item.name}（${item.cats?.join('・')}）・ 幅 ${w}px`}</p>
-              <ProjectsOfCats cats={item.cats ?? []} />
+              <ProjectsOfCats cats={item.cats ?? []} amount={item.v} />
             </aside>
           ))}
         </section>

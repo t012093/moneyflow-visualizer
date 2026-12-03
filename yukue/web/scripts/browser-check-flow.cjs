@@ -1,0 +1,653 @@
+/**
+ * 「お金の流れ」（#flow）を、ビルドしたものを実際のブラウザーで確かめる（Playwright）。
+ *
+ * 使い方（scripts/browser-check.cjs と同じ）：
+ *   npm run build && npx vite preview --port 4173 --strictPort &
+ *   node scripts/browser-check-flow.cjs
+ * Playwright はこのパッケージの依存には入れていない（NODE_PATH で、別に入れた node_modules を指す）。
+ * 環境変数： YUKUE_URL（既定 http://127.0.0.1:4173/）、YUKUE_SHOTS（スクリーンショットの保存先。無ければ撮らない）
+ *
+ * 見るところ：幅 320・390・600・760・919・920・1180・1440px、ライトとダークで、
+ *   ・コンソールのエラーがない（外へのリクエストはすべて止める）。ページが横にはみ出さず、要素が本文の外にはみ出さない。
+ *     図の文字が図の外に切れず、1行の文字（金額など）が枠の中で切れない
+ *   ・全体の図（#flow）：財源・一般会計・分野の3列。アドレスはえらんでいる分野
+ *   ・内訳のある分野は、どれも #flow/内訳 のアドレスで直接開ける：2段（分野と内訳）、内訳の名前を省かない、
+ *     えらんだ内訳が画面に入る、アドレスがそのまま、説明の見出しと出典のリンク
+ *   ・事業の一覧：主要経費のある内訳には出す。どの内訳も同じ主要経費の分野（防衛）は、分野の説明に1回だけ出し、
+ *     内訳からは分野へ案内する。主要経費の無いもの（国債費・地方交付税など）には何も出さない
+ *   ・表：1行に1項目、どの行にも出典のリンクと大きさの横棒。表の枠が狭いときは、1行を名前と数字の2段にする（横スクロールなし）。
+ *     前年度からの増減は出さない（丸めた数の差は、公表の増減とずれるため）
+ *   ・押すところ：図のどの柱とラベルを押しても、その項目に当たる。内訳のラベルは自分の柱の真横（電話の幅 320〜430px、指で押す画面も）。
+ *     指で押す画面では、内訳の押すところ・階層・たたんだ説明・表の行などが44px以上
+ *   ・事業の一覧：数と一覧が先、断り書きは1行、説明はたたむ、最後に出典。財源の出典はその数字が載っている資料だけ。推移の図は縦軸0から
+ *   ・図の入れかえ：「内訳を見る」・分野の柱・「分野の事業を見る」のあと、図の上端とえらんだ項目（または一覧の見出し）が見え、
+ *     フォーカスがそこへ移る。「戻る」でひとつ前の図に戻る。下のほうの小さい内訳に直接来ても、えらんだ柱が見える
+ *   ・「サンプル」ということばを出さない
+ * そのほか：事業のデータが無いとき・読み込めないとき（もう一度読み込む）、動きを減らす設定（直接のアドレスや「内訳を見る」でもすぐに動く）、
+ *          390px での最初の画面の文字数と、ページの高さ（画面いくつ分か）を表に出す。
+ */
+const { chromium } = require('playwright');
+const fs = require('fs');
+const path = require('path');
+
+const BASE = process.env.YUKUE_URL || 'http://127.0.0.1:4173/';
+const SHOTS = process.env.YUKUE_SHOTS || '';
+const WIDTHS = [320, 390, 600, 760, 919, 920, 1180, 1440];
+/** すべての分野を直接のアドレスで開いて確かめる幅（ほかの幅は、全体・内訳ひとつ・表で、はみ出しだけを見る） */
+const FULL = [390, 1440];
+const SCHEMES = ['light', 'dark'];
+
+const failures = [];
+const report = [];
+let checks = 0;
+function check(where, label, ok, detail) {
+  checks++;
+  if (!ok) {
+    failures.push(`[${where}] ${label}${detail !== undefined ? ' — ' + JSON.stringify(detail) : ''}`);
+    console.log(`  NG  ${label}`, detail !== undefined ? detail : '');
+  }
+}
+
+async function getJson(file) {
+  const res = await fetch(BASE + 'data/' + file);
+  if (!res.ok) throw new Error(`${file}: ${res.status}`);
+  return res.json();
+}
+
+async function newPage(browser, opts, routeFn) {
+  const context = await browser.newContext({ deviceScaleFactor: 1, locale: 'ja-JP', ...opts });
+  const blocked = new Set();
+  await context.route('**/*', route => {
+    const url = route.request().url();
+    if (!url.startsWith(BASE)) {
+      blocked.add(url);
+      return route.abort();
+    }
+    return routeFn ? routeFn(route, url) : route.continue();
+  });
+  const page = await context.newPage();
+  const errors = [];
+  page.on('console', m => {
+    if (m.type() !== 'error' && m.type() !== 'warning') return;
+    const url = m.location().url || '';
+    if (m.type() === 'error' && blocked.has(url)) return;
+    // 事業のデータを、わざと読めなくしたとき（下の「そのほか」）の失敗は数えない
+    if (m.type() === 'error' && /data\/rs\/index\.json/.test(url + m.text())) return;
+    errors.push(`${m.type()}: ${m.text()} ${url}`);
+  });
+  page.on('pageerror', e => errors.push('pageerror: ' + String(e)));
+  return { context, page, errors };
+}
+
+/** 読み込み直して、そのアドレスで開く（ハッシュだけが変わる移動では、読み込み直さないため） */
+async function arrive(page, hash) {
+  await page.goto('about:blank');
+  await page.goto(BASE + '#' + hash);
+  await page.waitForSelector('#v-flow svg.fl g.nd');
+  await page.waitForTimeout(250);
+}
+
+/** はみ出し：ページの横幅、本文の外、図の文字が図の外、1行の文字が枠の中で切れる */
+const layoutProblems = page =>
+  page.evaluate(() => {
+    const out = [];
+    const doc = document.documentElement;
+    if (doc.scrollWidth > innerWidth || document.body.scrollWidth > innerWidth) out.push(`page ${doc.scrollWidth}/${innerWidth}`);
+    const main = document.querySelector('#main').getBoundingClientRect();
+    const scrollers = [...document.querySelectorAll('#v-flow .flow-scroll')];
+    const inScroller = el => scrollers.some(s => s.contains(el) && s.scrollWidth > s.clientWidth + 1);
+    // 読み上げだけのもの（1px の枠に入れて見えなくしたもの。狭い表の見出しの行も）は見ない
+    const hidden = el => {
+      for (let e = el; e && e !== document.body; e = e.parentElement) {
+        const r = e.getBoundingClientRect();
+        if (r.width <= 1 || r.height <= 1) return true;
+      }
+      return false;
+    };
+    for (const el of document.querySelectorAll('#v-flow *')) {
+      const r = el.getBoundingClientRect();
+      if (!r.width || !r.height || inScroller(el) || hidden(el)) continue;
+      if (r.right > main.right + 1 || r.left < main.left - 1) out.push(`outside ${el.tagName.toLowerCase()}.${el.getAttribute('class') || ''} ${Math.round(r.left)}-${Math.round(r.right)}`);
+      if (out.length > 5) return out;
+    }
+    for (const svg of document.querySelectorAll('#v-flow svg.fl')) {
+      const b = svg.getBoundingClientRect();
+      for (const t of svg.querySelectorAll('text')) {
+        const r = t.getBoundingClientRect();
+        if (!r.width) continue;
+        if (r.left < b.left - 1 || r.right > b.right + 1 || r.top < b.top - 1 || r.bottom > b.bottom + 1) out.push(`svg text 「${t.textContent.slice(0, 16)}」 ${Math.round(r.left)}-${Math.round(r.right)} / ${Math.round(b.left)}-${Math.round(b.right)}`);
+      }
+    }
+    // 折り返さない文字（金額・割合・ボタン）が、自分の枠の中で切れていない
+    for (const el of document.querySelectorAll('#v-flow *')) {
+      const cs = getComputedStyle(el);
+      if (cs.whiteSpace !== 'nowrap' || !el.textContent.trim() || el.closest('svg') || inScroller(el) || hidden(el)) continue;
+      if (cs.overflowX !== 'visible' && el.scrollWidth > el.clientWidth + 1) out.push(`clipped ${el.tagName.toLowerCase()}.${el.getAttribute('class') || ''} 「${el.textContent.trim().slice(0, 16)}」`);
+      const p = el.parentElement.getBoundingClientRect();
+      const r = el.getBoundingClientRect();
+      if (r.width && p.width && (r.right > p.right + 1 || r.left < p.left - 1) && getComputedStyle(el.parentElement).overflowX !== 'visible') out.push(`cut ${el.tagName.toLowerCase()}.${el.getAttribute('class') || ''} 「${el.textContent.trim().slice(0, 16)}」`);
+      if (out.length > 5) break;
+    }
+    return out.slice(0, 6);
+  });
+
+/**
+ * 押すところ：図のどの柱（上端・真ん中・下端）を押しても、ラベルの真ん中を押しても、その項目に当たる（となりの項目の押すところが
+ * かぶらない）。内訳の図では、内訳のラベルが自分の柱の真横にある（ラベルの縦の真ん中が柱の中。細い柱なら柱の真ん中から ±8px）。
+ * 返すのは、ずれた項目と、内訳（分野の柱のほか）の押すところのいちばん低い高さ
+ */
+const targetProblems = page =>
+  page.evaluate(() => {
+    const out = [];
+    const gs = [...document.querySelectorAll('#v-flow svg.fl g.nd')];
+    const isRoot = !document.querySelector('#v-flow .crumb button');
+    const nameOf = el => {
+      const g = el && el.closest('g.nd');
+      return g ? g.getAttribute('aria-label').split(' ')[0] : 'none';
+    };
+    let minHit = Infinity;
+    for (const g of gs) {
+      const name = nameOf(g);
+      const bar = g.querySelector('rect.bar');
+      bar.scrollIntoView({ block: 'center' });
+      const r = bar.getBoundingClientRect();
+      for (const y of [r.top + 0.6, r.top + r.height / 2, r.bottom - 0.6]) {
+        const hit = nameOf(document.elementFromPoint(r.left + r.width / 2, y));
+        if (hit !== name) out.push(`柱 ${name} → ${hit}`);
+      }
+      const lab = g.querySelector('text.lab');
+      if (lab) {
+        const lr = lab.getBoundingClientRect();
+        const hit = nameOf(document.elementFromPoint(lr.left + lr.width / 2, lr.top + lr.height / 2));
+        if (hit !== name) out.push(`ラベル ${name} → ${hit}`);
+        if (!isRoot && g !== gs[0]) {
+          const c = lr.top + lr.height / 2;
+          const mid = r.top + r.height / 2;
+          if (c < Math.min(r.top, mid - 8) || c > Math.max(r.bottom, mid + 8)) out.push(`ラベルが柱の横にない ${name} ${Math.round(c)} / ${Math.round(r.top)}-${Math.round(r.bottom)}`);
+          if (lr.left < r.right - 1 || lr.left - r.right > 20) out.push(`ラベルが柱から離れる ${name} ${Math.round(lr.left - r.right)}px`);
+        }
+      }
+      if (!isRoot && g !== gs[0]) minHit = Math.min(minHit, g.querySelector('rect.hit').getBoundingClientRect().height);
+    }
+    window.scrollTo(0, 0);
+    return { out: out.slice(0, 6), minHit: Math.round(minHit * 10) / 10 };
+  });
+
+/** 見えている帯（上のナビの下から、下のタブの上まで） */
+const viewBand = page =>
+  page.evaluate(() => {
+    const top = document.querySelector('.hdr')?.getBoundingClientRect().bottom ?? 0;
+    const tab = document.querySelector('.tabbar');
+    const bottom = tab && getComputedStyle(tab).display !== 'none' ? tab.getBoundingClientRect().top : innerHeight;
+    return { top: Math.round(top), bottom: Math.round(bottom) };
+  });
+
+/** 要素の上端と下端（画面の上からの px） */
+const bandOf = (page, sel) =>
+  page.evaluate(s => {
+    const el = document.querySelector(s);
+    if (!el) return null;
+    const r = el.getBoundingClientRect();
+    return { top: Math.round(r.top), bottom: Math.round(r.bottom) };
+  }, sel);
+
+/** なめらかに動くのが止まるまで待つ */
+async function settle(page) {
+  let y = -1;
+  for (let i = 0; i < 30; i++) {
+    await page.waitForTimeout(100);
+    const now = await page.evaluate(() => scrollY);
+    if (now === y) return;
+    y = now;
+  }
+}
+
+/** フォーカスのある要素（クラス名つき） */
+const focused = page =>
+  page.evaluate(() => {
+    const el = document.activeElement;
+    return el ? `${el.tagName.toLowerCase()}.${el.getAttribute('class') || ''}` : 'none';
+  });
+
+/** 説明の欄に出ている事業の一覧の形：pjc（一覧）／ to-group（分野へ案内）／ none */
+const projectsShown = page =>
+  page.evaluate(() => {
+    const d = document.querySelector('#v-flow .detail');
+    if (d.querySelector('.pjc')) return 'pjc';
+    if (d.querySelector('.fv-pj .btn')) return 'to-group';
+    return d.querySelector('.fv-pj') ? 'other' : 'none';
+  });
+
+async function run() {
+  const budget = await getJson('budget/fy2026.json');
+  const fy = budget.fy;
+  const sourceById = new Map(budget.sources.map(s => [s.id, s]));
+  const groups = budget.use.filter(u => u.drill && u.drill.items.length);
+  const sameCats = u => {
+    const items = u.drill ? u.drill.items : [];
+    const keys = items.map(i => (i.cats || []).join('|'));
+    return items.length > 0 && keys[0] !== '' && keys.every(k => k === keys[0]);
+  };
+  const largest = u => u.drill.items.reduce((a, b) => (b.v > a.v ? b : a));
+  const rootNodes = budget.src.length + 1 + budget.use.length;
+  const browser = await chromium.launch();
+
+  for (const scheme of SCHEMES) {
+    for (const width of WIDTHS) {
+      const where = `${width}/${scheme}`;
+      console.log(`== ${where} ==`);
+      const height = width <= 600 ? 844 : 900;
+      const { context, page, errors } = await newPage(browser, { viewport: { width, height }, colorScheme: scheme });
+      const shot = async name => {
+        if (!SHOTS || ![390, 1440].includes(width)) return;
+        fs.mkdirSync(SHOTS, { recursive: true });
+        await page.screenshot({ path: path.join(SHOTS, `flow-${width}-${scheme}-${name}.png`), fullPage: true });
+      };
+
+      // 全体の図
+      await arrive(page, 'flow');
+      await page.waitForFunction(id => location.hash === '#flow/' + id, budget.use[0].id);
+      check(where, '全体の図：財源・一般会計・分野', (await page.locator('#v-flow svg.fl g.nd').count()) === rootNodes);
+      check(where, '「サンプル」ということばを出さない', !/サンプル|sample/i.test(await page.locator('#v-flow').innerText()));
+      check(where, 'はみ出さない：全体の図', (await layoutProblems(page)).length === 0, await layoutProblems(page));
+      check(where, '図の名前は短く（読み上げ）', (await page.locator('#v-flow .flow-card').getAttribute('aria-label')) === `${fy.label}一般会計の財源と使いみちの図`, await page.locator('#v-flow .flow-card').getAttribute('aria-label'));
+      check(where, '全体の図：えらんでいる項目を伝える（aria-pressed）', (await page.locator('#v-flow svg.fl g.nd[aria-pressed="true"]').count()) === 1 && (await page.locator('#v-flow svg.fl g.nd:not([aria-pressed])').count()) === 0);
+      {
+        const tp = await targetProblems(page);
+        check(where, '押すところ：全体の図のどの柱とラベルも、その項目に当たる', tp.out.length === 0, tp.out);
+      }
+      if (width === 390) {
+        // 最初の画面に見える、地の文の文字数と、ページの高さ（画面いくつ分か）
+        const m = await page.evaluate(() => {
+          window.scrollTo(0, 0);
+          const vh = innerHeight;
+          let chars = 0;
+          const walker = document.createTreeWalker(document.querySelector('#main'), NodeFilter.SHOW_TEXT);
+          for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+            const el = n.parentElement;
+            if (!el || el.closest('svg, button, .seg, nav, .sr, [aria-hidden="true"], summary')) continue;
+            const t = n.textContent.replace(/\s+/g, '');
+            if (!t) continue;
+            const range = document.createRange();
+            range.selectNodeContents(n);
+            const r = range.getBoundingClientRect();
+            if (r.height && r.top < vh && r.bottom > 0 && getComputedStyle(el).visibility !== 'hidden') chars += t.length;
+          }
+          return { chars, pages: document.documentElement.scrollHeight / vh };
+        });
+        report.push(`${where} 全体の図：最初の画面の地の文 ${m.chars} 文字、ページの高さ 画面 ${m.pages.toFixed(1)} 個分`);
+      }
+      await shot('whole');
+
+      // 内訳：すべての分野（広い幅と電話の幅）か、いちばん上の分野（ほかの幅）
+      for (const u of FULL.includes(width) ? groups : groups.slice(0, 1)) {
+        const it = largest(u);
+        await arrive(page, 'flow/' + it.id);
+        const w2 = `${where} ${u.id}`;
+        check(w2, '直接のアドレス：内訳の図（分野と内訳の2段）', (await page.locator('#v-flow svg.fl g.nd').count()) === 1 + u.drill.items.length);
+        check(w2, '直接のアドレス：階層に分野の名前', (await page.locator('#v-flow .crumb .cur').innerText()).trim() === u.name);
+        check(w2, '直接のアドレス：アドレスはそのまま', (await page.evaluate(() => location.hash)) === '#flow/' + it.id, await page.evaluate(() => location.hash));
+        check(w2, '直接のアドレス：説明はその内訳', (await page.locator('#v-flow .detail .d-h1').innerText()).startsWith(it.name));
+        const names = await page.locator('#v-flow g.nd text.lab .ln').evaluateAll(els => els.map(e => e.textContent));
+        const itemNames = names.length === u.drill.items.length + 1 ? names.slice(1) : names;
+        check(w2, '内訳の名前を省かない', itemNames.join('|') === u.drill.items.map(i => i.name).join('|'), itemNames);
+        // えらんだ内訳が画面に入っている（電話の幅では、図は見出しの下にある）
+        const seen = await page.evaluate(() => {
+          const g = document.querySelector('#v-flow g.nd.sel');
+          if (!g) return null;
+          const r = g.getBoundingClientRect();
+          const top = document.querySelector('.hdr')?.getBoundingClientRect().bottom ?? 0;
+          return { top: Math.round(r.top), bottom: Math.round(r.bottom), from: Math.round(top), to: innerHeight };
+        });
+        check(w2, '直接のアドレス：えらんだ内訳が画面に入る', !!seen && seen.top >= seen.from - 2 && seen.top < seen.to, seen);
+        // 下のタブにも隠れず、下に切れない
+        const band = await viewBand(page);
+        check(w2, '直接のアドレス：えらんだ内訳が下に切れない', !!seen && seen.bottom <= band.bottom + 1, { seen, band });
+        check(w2, '図の名前は短く（読み上げ）', (await page.locator('#v-flow .flow-card').getAttribute('aria-label')) === `${u.name}の内訳の図`, await page.locator('#v-flow .flow-card').getAttribute('aria-label'));
+        // 内訳の柱は「えらんでいるか」を伝える。分野の柱は、押すと全体の図に戻ることを伝える（えらぶボタンではない）
+        const pressed = await page.locator('#v-flow svg.fl g.nd').evaluateAll(gs => gs.map(g => [g.getAttribute('aria-pressed'), g.classList.contains('sel'), g.getAttribute('aria-label')]));
+        check(w2, '内訳の柱：えらんでいるもの（aria-pressed）', pressed.slice(1).every(([p, s]) => p === String(s)) && pressed.slice(1).filter(([p]) => p === 'true').length === 1, pressed.map(x => x[0]));
+        check(w2, '分野の柱：押すと全体の図に戻ると伝える', pressed[0][0] === null && pressed[0][2].includes('全体の図に戻ります'), pressed[0]);
+        check(w2, '前年度からの増減を出さない（丸めた数の差は公表の数とずれるため）', !(await page.locator('#v-flow').innerText()).includes('前年度から'));
+        const src = sourceById.get(it.src);
+        check(w2, '説明の出典：資料のリンクと場所', !!src && (await page.locator('#v-flow .detail .fv-src a').first().getAttribute('href')) === src.url && (await page.locator('#v-flow .detail .fv-where').count()) >= 1);
+        const wantPj = it.cats && it.cats.length ? (sameCats(u) ? 'to-group' : 'pjc') : 'none';
+        check(w2, `事業の一覧（${wantPj}）`, (await projectsShown(page)) === wantPj, await projectsShown(page));
+        check(w2, 'はみ出さない：内訳', (await layoutProblems(page)).length === 0, await layoutProblems(page));
+        if (u === groups[0]) await shot('breakdown');
+        if (wantPj === 'pjc' && FULL.includes(width) && SHOTS && u.id === 'social') {
+          await page.waitForSelector('#v-flow .detail .pjc-list, #v-flow .detail .pj-fail');
+          await page.locator('#v-flow .detail').screenshot({ path: path.join(SHOTS, `flow-${width}-${scheme}-panel.png`) });
+        }
+        // 事業の一覧の並び：事業の数と一覧が先。断り書きは1行、くわしい説明はたたむ。最後に出典（行政事業レビュー見える化サイトと、加工したこと）
+        if (wantPj === 'pjc') {
+          await page.waitForSelector('#v-flow .detail .pjc-list, #v-flow .detail .pj-fail');
+          const pj = await page.evaluate(() => {
+            const p = document.querySelector('#v-flow .detail .pjc');
+            const kids = [...p.children].map(c => c.className.split(' ')[0]);
+            const line = p.querySelector('.pjc-line');
+            const credit = p.querySelector('.pj-credit');
+            return {
+              kids,
+              lineH: line ? Math.round(line.getBoundingClientRect().height) : 0,
+              lh: line ? parseFloat(getComputedStyle(line).lineHeight) : 0,
+              fold: !!p.querySelector('details.pjc-fold:not([open]) .pjc-note'),
+              credit: credit ? credit.textContent : '',
+              href: credit && credit.querySelector('a') ? credit.querySelector('a').getAttribute('href') : ''
+            };
+          });
+          check(
+            w2,
+            '事業の一覧：数と一覧が先、断り書きは1行、説明はたたむ、最後に出典',
+            pj.kids[0] === 'pjc-head' &&
+              pj.kids.indexOf('pjc-list') > 0 &&
+              pj.kids.indexOf('pjc-list') < pj.kids.indexOf('pjc-line') &&
+              pj.lineH <= pj.lh * 1.5 &&
+              pj.fold &&
+              pj.kids[pj.kids.length - 1] === 'src' &&
+              /^https:\/\//.test(pj.href) &&
+              pj.credit.includes('加工'),
+            pj
+          );
+        }
+        // 押すところ（柱とラベル）。電話の幅は、下の「電話の幅の押すところ」でも、ほかの幅と指で押す画面を見る
+        const tp = await targetProblems(page);
+        check(w2, '押すところ：どの柱とラベルもその項目に当たり、ラベルは自分の柱の横', tp.out.length === 0, tp.out);
+      }
+
+      // 分野の説明：どの内訳も同じ主要経費の分野だけに、事業の一覧を1回。ほかの分野（内訳のない分野も）には出さない
+      for (const u of FULL.includes(width) ? budget.use : []) {
+        await arrive(page, 'flow/' + u.id);
+        const want = sameCats(u) ? 'pjc' : 'none';
+        check(`${where} ${u.id}`, `分野の説明の事業の一覧（${want}）`, (await projectsShown(page)) === want, await projectsShown(page));
+        check(`${where} ${u.id}`, '直接のアドレス：全体の図でその分野', (await page.locator('#v-flow .detail .d-h1').innerText()).startsWith(u.name) && (await page.locator('#v-flow .crumb button').count()) === 0);
+        // 推移の図は縦軸を0から（面で塗るので、0から始めないと伸びが大きく見える）
+        if (u.trend) check(`${where} ${u.id}`, '推移の図：縦軸は0から', ((await page.locator('#v-flow .detail svg.trend').getAttribute('aria-label')) || '').includes('縦軸は0から'));
+        // 1人あたりの金額に使った人口の資料（総務省統計局）へのリンク
+        const pop = sourceById.get('stat-pop');
+        check(`${where} ${u.id}`, '出典：1人あたりに使った人口の資料', !!pop && (await page.locator(`#v-flow .detail .fv-src a[href="${pop.url}"]`).count()) === 1);
+      }
+      // 財源の説明の出典：その数字が載っている資料だけ（税目ごとの数字は、総額だけの「概算」の1ページ目には無い）
+      for (const s of FULL.includes(width) ? budget.src : []) {
+        await arrive(page, 'flow/' + s.id);
+        const hrefs = await page.locator('#v-flow .detail .fv-src a').evaluateAll(as => as.map(a => a.getAttribute('href')));
+        const gaisan = sourceById.get('mof-gaisan').url;
+        const isTax = !['bond', 'otherrev'].includes(s.id);
+        if (isTax) check(`${where} ${s.id}`, '税の出典：税目ごとの数字が載っている資料だけ', hrefs.length >= 2 && !hrefs.includes(gaisan) && hrefs.includes(sourceById.get('mof-point').url), hrefs);
+        if (s.id === 'bond') check(`${where} ${s.id}`, '国債の出典：概算の資料', hrefs.includes(gaisan), hrefs);
+      }
+
+      // 表：全体と内訳。どの行にも出典のリンク。狭い枠では2段の行（横スクロールなし）
+      await arrive(page, 'flow/' + budget.use[0].id);
+      await page.click('#v-flow .seg button:has-text("表")');
+      await page.waitForSelector('#v-flow .fv-tbl');
+      const rows = await page.locator('#v-flow .fv-tbl tbody tr:not(.grp)').count();
+      check(where, '表：全体の項目が1行ずつ', rows === rootNodes, rows);
+      const fn = await page.locator('#v-flow .fv-tbl tbody tr:not(.grp)').evaluateAll(trs => trs.map(tr => [...tr.querySelectorAll('.fv-fn a')].map(a => a.getAttribute('href'))));
+      check(where, '表：どの行にも出典のリンク', fn.every(h => h.length > 0 && h.every(x => /^https:\/\//.test(x))), fn.filter(h => !h.length).length);
+      const look = await page.evaluate(() => {
+        const box = document.querySelector('#v-flow .fv-tbl-box');
+        const tr = document.querySelector('#v-flow .fv-tbl tbody tr:not(.grp)');
+        return { box: box.clientWidth, sw: box.scrollWidth, display: getComputedStyle(tr).display };
+      });
+      check(where, '表：枠が狭いときは2段の行、広いときは表の行', look.box < 580 ? look.display === 'flex' : look.display === 'table-row', look);
+      check(where, '表：横スクロールなし', look.sw <= look.box + 1, look);
+      // どの行にも大きさの横棒（表の行のとき見せる）。前年度からの増減の列は出さない。1人あたりの列に人口の資料
+      const tbars = await page.locator('#v-flow .fv-tbl tbody tr:not(.grp) .fv-tbar').count();
+      check(where, '表：どの行にも大きさの横棒', tbars === rows, tbars);
+      if (look.display === 'table-row') check(where, '表：横棒が見える（表の行のとき）', await page.locator('#v-flow .fv-tbl tbody tr:not(.grp) .fv-tbar').first().isVisible());
+      check(where, '表：前年度からの増減の列を出さない', !(await page.locator('#v-flow .fv-tbl').innerText()).includes('前年度から'));
+      check(where, '表：1人あたりの列に、人口の資料のリンク', (await page.locator(`#v-flow .fv-tbl thead a[href="${sourceById.get('stat-pop').url}"]`).count()) === 1);
+      check(where, 'はみ出さない：表', (await layoutProblems(page)).length === 0, await layoutProblems(page));
+      await shot('table');
+      await page.click('#v-flow .sel-bar .btn');
+      await page.waitForSelector('#v-flow .crumb button');
+      const drillRows = await page.locator('#v-flow .fv-tbl tbody tr:not(.grp)').count();
+      check(where, '表：内訳を開いても表のまま（分野と、内訳が1行ずつ）', drillRows === 1 + budget.use[0].drill.items.length, drillRows);
+      check(where, 'はみ出さない：内訳の表', (await layoutProblems(page)).length === 0, await layoutProblems(page));
+      await page.click('#v-flow .seg button:has-text("流れ")');
+
+      check(where, 'コンソールのエラーがない', errors.length === 0, errors.slice(0, 5));
+      await context.close();
+    }
+  }
+
+  // 電話の幅の押すところ：すべての分野の内訳で、どの柱とラベルもその項目に当たり、ラベルは自分の柱の横。
+  // 押すところの高さは、マウスで22px以上、指で押す画面（pointer: coarse）で44px以上
+  for (const [touch, widths] of [
+    [false, [320, 360, 390, 430]],
+    [true, [320, 390]]
+  ]) {
+    for (const width of widths) {
+      const where = `電話の幅の押すところ/${width}${touch ? '/指' : ''}`;
+      const opts = { viewport: { width, height: 844 }, colorScheme: 'light', ...(touch ? { hasTouch: true, isMobile: true } : {}) };
+      const { context, page, errors } = await newPage(browser, opts);
+      for (const u of groups) {
+        await arrive(page, 'flow/' + largest(u).id);
+        const tp = await targetProblems(page);
+        check(`${where} ${u.id}`, 'どの柱とラベルもその項目に当たり、ラベルは自分の柱の横', tp.out.length === 0, tp.out);
+        check(`${where} ${u.id}`, `押すところの高さ ${touch ? 44 : 22}px 以上`, tp.minHit >= (touch ? 44 : 22) - 0.5, tp.minHit);
+        check(`${where} ${u.id}`, 'はみ出さない', (await layoutProblems(page)).length === 0, await layoutProblems(page));
+      }
+      if (touch && width === 390) {
+        // 指で押すところは44px以上：階層の「全体」、図の下の「数字について」、事業の一覧のたたんだ説明とリンク、表の行の名前、表の出典の番号
+        const u = groups.find(g => !sameCats(g) && g.drill.items.some(i => i.cats && i.cats.length));
+        const it = u.drill.items.find(i => i.cats && i.cats.length);
+        const size = sel =>
+          page.evaluate(s => {
+            const el = document.querySelector(s);
+            if (!el) return null;
+            const r = el.getBoundingClientRect();
+            return { w: Math.round(r.width), h: Math.round(r.height) };
+          }, sel);
+        await arrive(page, 'flow/' + u.id);
+        for (const sel of ['#v-flow .sel-bar .btn', '#v-flow .legend button.lg']) {
+          const s = await size(sel);
+          check(where, `指で押すところ 44px 以上：${sel}`, !!s && s.h >= 44 && s.w >= 44, s);
+        }
+        await arrive(page, 'flow/' + it.id);
+        await page.waitForSelector('#v-flow .detail .pjc-list');
+        for (const sel of ['#v-flow .crumb button', '#v-flow .flow-card details.fv-fold summary', '#v-flow .detail .pjc-fold summary', '#v-flow .detail .pjc-links li']) {
+          const s = await size(sel);
+          check(where, `指で押すところ 44px 以上：${sel}`, !!s && s.h >= 44 && s.w >= 44, s);
+        }
+        await page.click('#v-flow .seg button:has-text("表")');
+        await page.waitForSelector('#v-flow .fv-tbl');
+        const row = await size('#v-flow .fv-tbl .fv-row');
+        check(where, '指で押すところ 44px 以上：表の行の名前', !!row && row.h >= 44, row);
+        // 出典の番号は小さいので、まわり10pxも押せる（上に8pxずれて押しても、そのリンクに当たる）
+        const fnHit = await page.evaluate(() => {
+          const a = document.querySelector('#v-flow .fv-tbl tbody .fv-fn a');
+          a.scrollIntoView({ block: 'center' });
+          const r = a.getBoundingClientRect();
+          const at = (x, y) => document.elementFromPoint(x, y)?.closest('a') === a;
+          return { w: Math.round(r.width), up: at(r.left + r.width / 2, r.top - 8), down: at(r.left + r.width / 2, r.bottom + 8), left: at(r.left - 8, r.top + r.height / 2) };
+        });
+        check(where, '指で押すところ：表の出典の番号のまわりも押せる', fnHit.up && fnHit.down && fnHit.left, fnHit);
+        await page.click('#v-flow .seg button:has-text("流れ")');
+      }
+      check(where, 'コンソールのエラーがない', errors.length === 0, errors.slice(0, 5));
+      await context.close();
+    }
+  }
+
+  // 下のほうの小さい内訳に直接来たとき（パソコンの幅でも電話の幅でも）：えらんだ柱が、上のナビにも下にも切れずに見える
+  for (const [width, height] of [
+    [1440, 900],
+    [390, 844]
+  ]) {
+    const where = `小さい内訳に直接/${width}`;
+    const { context, page, errors } = await newPage(browser, { viewport: { width, height }, colorScheme: 'light' });
+    for (const u of groups) {
+      const it = u.drill.items[u.drill.items.length - 1];
+      await arrive(page, 'flow/' + it.id);
+      await settle(page);
+      const sel = await bandOf(page, '#v-flow g.nd.sel rect.bar');
+      const band = await viewBand(page);
+      check(`${where} ${it.id}`, 'えらんだ柱が見える', !!sel && sel.top >= band.top - 1 && sel.bottom <= band.bottom + 1, { sel, band });
+    }
+    check(where, 'コンソールのエラーがない', errors.length === 0, errors.slice(0, 5));
+    await context.close();
+  }
+
+  // 内訳を開く・全体に戻る・分野の事業を見る：図の上端（階層と分野の大きさ）とえらんだ項目を見せ、フォーカスを図（事業を見るときは一覧の見出し）に移す。
+  // 「戻る」で、ひとつ前の図に戻る。分野の柱で全体に戻ったアドレス（#flow/分野）は、開き直しても全体の図
+  {
+    const grp = groups.find(sameCats) || groups[0];
+    const [a, b] = [largest(grp), grp.drill.items.find(i => i !== largest(grp))];
+    for (const [width, height] of [
+      [390, 844],
+      [1440, 900]
+    ]) {
+      for (const scheme of SCHEMES) {
+        const where = `図の入れかえ/${width}/${scheme}`;
+        const { context, page, errors } = await newPage(browser, { viewport: { width, height }, colorScheme: scheme });
+        const hash = () => page.evaluate(() => location.hash);
+        const selName = () => page.locator('#v-flow .sel-bar b').innerText();
+        const isWhole = async () => (await page.locator('#v-flow .crumb button').count()) === 0;
+        /** 図の上端（階層）とえらんだ柱が、見えている帯に入っているか */
+        const figureSeen = async () => {
+          const band = await viewBand(page);
+          const crumb = await bandOf(page, '#v-flow .flow-card .crumb');
+          const sel = await bandOf(page, '#v-flow g.nd.sel rect.bar');
+          return { ok: !!crumb && !!sel && crumb.top >= band.top - 1 && crumb.top < band.bottom && sel.top >= band.top - 1 && sel.bottom <= band.bottom + 1, crumb, sel, band };
+        };
+
+        // 全体の図 → 「内訳を見る」（えらんだ分野の下のボタン）
+        await arrive(page, 'flow/' + grp.id);
+        await page.evaluate(() => window.scrollTo(0, 0));
+        await page.click('#v-flow .sel-bar .btn');
+        await page.waitForSelector('#v-flow .crumb button');
+        await settle(page);
+        let seen = await figureSeen();
+        check(where, '「内訳を見る」：階層・分野の大きさ・えらんだ内訳が見える', seen.ok, seen);
+        check(where, '「内訳を見る」：分野の大きさの見出しが見える', !!(await bandOf(page, '#v-flow .fv-scale')) && (await bandOf(page, '#v-flow .fv-scale')).top >= seen.band.top - 1);
+        check(where, '「内訳を見る」：フォーカスは図に', (await focused(page)).startsWith('figure.') && (await focused(page)).includes('flow-card'), await focused(page));
+        check(where, '「内訳を見る」：アドレスはいちばん大きい内訳', (await hash()) === '#flow/' + a.id, await hash());
+
+        // 内訳の中でえらび直す（アドレスを書きかえるだけ）→ 分野の柱を押すと、全体の図でその分野（履歴を積む）
+        await page.locator(`#v-flow g.nd[aria-label^="${b.name} "]`).click();
+        check(where, '内訳をえらび直す：アドレス', (await hash()) === '#flow/' + b.id, await hash());
+        await page.locator('#v-flow svg.fl g.nd').first().click();
+        await page.waitForFunction(() => !document.querySelector('#v-flow .crumb button'));
+        await settle(page);
+        check(where, '分野の柱：全体の図でその分野をえらぶ', (await hash()) === '#flow/' + grp.id && (await selName()) === grp.name, await hash());
+        seen = await figureSeen();
+        check(where, '分野の柱：全体の図とえらんだ分野が見え、フォーカスは図に', seen.ok && (await focused(page)).includes('flow-card'), { seen, f: await focused(page) });
+        // 「戻る」：内訳の図（最後にえらんだ内訳）→ もう一度「戻る」：全体の図
+        await page.goBack();
+        await page.waitForSelector('#v-flow .crumb button');
+        check(where, '「戻る」1回で内訳の図（最後にえらんだ内訳）', (await hash()) === '#flow/' + b.id && (await selName()) === b.name, await hash());
+        await page.goBack();
+        await page.waitForFunction(() => !document.querySelector('#v-flow .crumb button'));
+        check(where, '「戻る」2回で全体の図', (await hash()) === '#flow/' + grp.id && (await isWhole()), await hash());
+        // 分野のアドレスを開き直しても、全体の図
+        await arrive(page, 'flow/' + grp.id);
+        check(where, '分野のアドレスを開き直すと全体の図', (await isWhole()) && (await selName()) === grp.name);
+
+        // 内訳の説明の「全体の図で、分野の事業を見る」→ 全体の図で分野をえらび、事業の一覧を見せて、その見出しにフォーカス
+        if (sameCats(grp)) {
+          await arrive(page, 'flow/' + b.id);
+          await page.locator('#v-flow .detail .fv-pj .btn').click();
+          await page.waitForFunction(() => !document.querySelector('#v-flow .crumb button'));
+          await settle(page);
+          check(where, '「分野の事業を見る」：全体の図でその分野', (await hash()) === '#flow/' + grp.id && (await selName()) === grp.name, await hash());
+          check(where, '「分野の事業を見る」：フォーカスは事業の一覧の見出し', (await focused(page)).includes('fv-pj-h'), await focused(page));
+          const head = await bandOf(page, '#v-flow .detail .fv-pj-h');
+          const band = await viewBand(page);
+          check(where, '「分野の事業を見る」：一覧の見出しが見える', !!head && head.top >= band.top - 1 && head.bottom <= band.bottom, { head, band });
+          check(where, '「分野の事業を見る」：事業の一覧', (await page.locator('#v-flow .detail .pjc').count()) === 1);
+          await page.goBack();
+          await page.waitForSelector('#v-flow .crumb button');
+          check(where, '「分野の事業を見る」のあと「戻る」で内訳に', (await hash()) === '#flow/' + b.id, await hash());
+        }
+
+        // 説明の欄の「内訳を見る」（電話の幅では図の下にある）
+        await arrive(page, 'flow/' + grp.id);
+        await page.locator('#v-flow .detail .d-act .btn-solid').scrollIntoViewIfNeeded();
+        await page.locator('#v-flow .detail .d-act .btn-solid').click();
+        await page.waitForSelector('#v-flow .crumb button');
+        await settle(page);
+        seen = await figureSeen();
+        check(where, '説明の欄の「内訳を見る」：図の上端とえらんだ内訳が見え、フォーカスは図に', seen.ok && (await focused(page)).includes('flow-card'), { seen, f: await focused(page) });
+        check(where, 'コンソールのエラーがない', errors.length === 0, errors.slice(0, 5));
+        await context.close();
+      }
+    }
+  }
+
+  // 事業のデータが無いとき・読み込めないとき（説明の欄の中で小さく知らせる。もう一度読み込める）
+  {
+    const item = groups.flatMap(u => (sameCats(u) ? [] : u.drill.items)).find(i => i.cats && i.cats.length);
+    for (const scheme of SCHEMES) {
+      const where = `事業のデータ/${scheme}`;
+      let mode = 'absent';
+      const { context, page, errors } = await newPage(browser, { viewport: { width: 390, height: 844 }, colorScheme: scheme }, (route, url) => {
+        if (/data\/rs\/index\.json/.test(url) && mode === 'absent') return route.fulfill({ status: 404, contentType: 'application/json', body: '{}' });
+        if (/data\/rs\/index\.json/.test(url) && mode === 'fail') return route.abort();
+        return route.continue();
+      });
+      await arrive(page, 'flow/' + item.id);
+      await page.waitForSelector('#v-flow .detail .pj-fail.compact');
+      check(where, 'まだ取り込まれていないことを小さく知らせる', (await page.locator('#v-flow .detail .pj-fail.compact').innerText()).includes('まだ取り込まれていません'));
+      mode = 'fail';
+      await arrive(page, 'flow/' + item.id);
+      await page.waitForSelector('#v-flow .detail .pj-fail.compact .btn');
+      check(where, '読み込めないときは「もう一度読み込む」', (await page.locator('#v-flow .detail .pj-fail.compact .btn').innerText()).includes('もう一度'));
+      mode = 'ok';
+      await page.locator('#v-flow .detail .pj-fail.compact .btn').click();
+      await page.waitForSelector('#v-flow .detail a.pjc-row');
+      check(where, 'もう一度読み込むと、事業の一覧が出る', (await page.locator('#v-flow .detail a.pjc-row').count()) >= 1);
+      check(where, 'はみ出さない', (await layoutProblems(page)).length === 0, await layoutProblems(page));
+      check(where, 'コンソールのエラーがない', errors.length === 0, errors.slice(0, 5));
+      await context.close();
+    }
+  }
+
+  // 動きを減らす設定：直接のアドレスで来たとき、図まで一度に動く（なめらかに動かさない）
+  {
+    const where = '動きを減らす';
+    const { context, page, errors } = await newPage(browser, { viewport: { width: 390, height: 844 }, reducedMotion: 'reduce' });
+    const it = largest(groups[groups.length - 1]);
+    await page.goto('about:blank');
+    await page.goto(BASE + '#flow/' + it.id);
+    await page.waitForSelector('#v-flow g.nd.sel');
+    await page.waitForTimeout(150);
+    const y1 = await page.evaluate(() => scrollY);
+    await page.waitForTimeout(400);
+    const y2 = await page.evaluate(() => scrollY);
+    check(where, '図まで動いている', y1 > 0, y1);
+    check(where, 'なめらかに動かさない（すぐに止まっている）', y1 === y2, { y1, y2 });
+    // 説明の欄の「内訳を見る」のあとも、図の上端まで一度に動く
+    await page.goto('about:blank');
+    await page.goto(BASE + '#flow/' + groups[0].id);
+    await page.waitForSelector('#v-flow .detail .d-act .btn-solid');
+    await page.waitForTimeout(200);
+    await page.locator('#v-flow .detail .d-act .btn-solid').scrollIntoViewIfNeeded();
+    const y0 = await page.evaluate(() => scrollY);
+    await page.locator('#v-flow .detail .d-act .btn-solid').click();
+    await page.waitForSelector('#v-flow .crumb button');
+    await page.waitForTimeout(150);
+    const y3 = await page.evaluate(() => scrollY);
+    await page.waitForTimeout(400);
+    const y4 = await page.evaluate(() => scrollY);
+    const crumb = await bandOf(page, '#v-flow .flow-card .crumb');
+    const band = await viewBand(page);
+    check(where, '「内訳を見る」のあと、図の上端まで一度に動く', y3 !== y0 && y3 === y4 && !!crumb && crumb.top >= band.top - 1 && crumb.top < band.bottom, { y0, y3, y4, crumb, band });
+    check(where, 'コンソールのエラーがない', errors.length === 0, errors.slice(0, 5));
+    await context.close();
+  }
+
+  await browser.close();
+  console.log('\n' + report.join('\n'));
+  console.log(`\n${checks} checks, ${failures.length} failures`);
+  if (failures.length) {
+    console.log(failures.join('\n'));
+    process.exit(1);
+  }
+}
+
+run().catch(e => {
+  console.error(e);
+  process.exit(1);
+});

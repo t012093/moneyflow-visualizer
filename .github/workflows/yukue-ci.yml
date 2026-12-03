@@ -163,6 +163,9 @@ jobs:
       - name: Check the search view
         run: npm run browser-check-search
 
+      - name: Check the money-flow view
+        run: npm run browser-check-flow
+
       # 「AIに聞く」と「AIとつなぐ」：にせのAIサーバーと、キーのない本物のサーバーを自分で立てて確かめる
       # （4351・4352）。3通りのビルドを自分で作るので、ほかの確かめのあとに置く。外へは通信しない。
       - name: Check the chat and the connector page
