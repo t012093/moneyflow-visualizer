@@ -22,20 +22,35 @@ export function parseKakugiIndex(html: string, base: string): { key: string; url
   return [...found].sort((a, b) => b[0].localeCompare(a[0])).map(([key, url]) => ({ key, url }));
 }
 
-/** 1回分の閣議案件。案件名の段落の次に、右寄せで担当府省が書かれている（「同上」は直前と同じ）。 */
+/**
+ * 1回分の閣議案件。案件名の段落の次に、右寄せで担当府省が書かれている（「同上」は直前と同じ）。
+ * ページの作りは2通りある：いまの作り（.article-content の中、右寄せは style）と、
+ * 令和8年の初めごろまでの作り（article の .block-center の中、右寄せは class="aly_tx_right"）。
+ * 案件のあとに続く「議事録」などの囲み（section）の中は、案件ではないので読まない。
+ */
 export function parseKakugiMeeting(html: string): KakugiItem[] {
-  const body = parse(html).querySelector('.article-content');
+  const root = parse(html);
+  const body = root.querySelector('.article-content') ?? root.querySelector('article .block-center');
   if (!body) return [];
+  /** 案件の並びの中に入れ子になった囲み（議事録へのリンクなど）の中か */
+  const nested = (el: { parentNode: unknown }): boolean => {
+    for (let p = el.parentNode as { tagName?: string; parentNode: unknown } | null; p && p !== body; p = p.parentNode as typeof p) {
+      if (p.tagName === 'SECTION') return true;
+    }
+    return false;
+  };
   const items: KakugiItem[] = [];
   let section = '';
   let lastMinistry = '';
   for (const el of body.querySelectorAll('h2, p')) {
+    if (nested(el)) continue;
     const raw = el.text.replace(/\s+/g, ' ').trim();
     const txt = toHalfWidth(raw);
     if (!txt) continue;
     if (el.tagName === 'H2') { section = txt.replace(/\s/g, ''); lastMinistry = ''; continue; }
     if (!section || section === '用語解説') continue;
-    if (/text-align:\s*right/i.test(el.getAttribute('style') ?? '')) {
+    const right = /text-align:\s*right/i.test(el.getAttribute('style') ?? '') || /(^|\s)aly_tx_right(\s|$)/.test(el.getAttribute('class') ?? '');
+    if (right) {
       const name = txt.replace(/^[（(]\s*|\s*[）)]$/g, '');
       const ministry = name === '同上' ? lastMinistry : name;
       lastMinistry = ministry;
@@ -145,10 +160,17 @@ export function kakugiSource(maxMeetings = 4): Source {
       const out: UpdateItem[] = [];
       let fetched = 0;
       let done = 0;
+      /** 案件を1件も読み取れなかった回（ページの作りが変わったときに起きる）。見たことにはせず、次の実行でもう一度試す */
+      const unreadable: string[] = [];
       for (const m of unseen.slice(0, maxMeetings)) {
         try {
           const page = await ctx.http.get(m.url, { accept: 'text/html', conditional: false });
           const parsed = parseKakugiMeeting(page.text);
+          if (!parsed.length) {
+            unreadable.push(m.key);
+            ctx.log(`閣議 ${m.key}: 案件を読み取れませんでした（ページの作りが変わった可能性があります。次の実行でもう一度試します）`);
+            continue;
+          }
           fetched += parsed.length;
           out.push(...kakugiToItems(parsed, m.key, m.url, ctx.now));
           ctx.state.seen[`kakugi:${m.key}`] = ctx.now.toISOString();
@@ -162,6 +184,10 @@ export function kakugiSource(maxMeetings = 4): Source {
         }
       }
       if (done < unseen.length) revisit();
+      // 読めた回が1つもなく、読み取れない回だけだったときは、この情報源の失敗として知らせる
+      if (!done && unreadable.length) {
+        throw new Error(`閣議案件のページから案件を読み取れませんでした（ページの作りが変わった可能性があります）: ${unreadable.join('、')}`);
+      }
       return { items: out, fetched };
     }
   };

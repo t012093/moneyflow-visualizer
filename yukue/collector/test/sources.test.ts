@@ -74,6 +74,18 @@ test('閣議案件：見出しごとに案件を読み、右寄せの担当府�
   assert.ok(items.filter(i => i.section === '一般案件').every(i => i.ministry), '一般案件には担当府省が付く');
 });
 
+test('閣議案件：令和8年の初めごろまでのページの作り（.block-center、右寄せは class）も読む。議事録の囲みは案件にしない', () => {
+  const items = parseKakugiMeeting(utf8('kakugi-meeting-old.html'));
+  assert.deepEqual([...new Set(items.map(i => i.section))], ['一般案件', '政令', '人事', '配布']);
+  assert.equal(items.length, 10);
+  // 「（同上）」は、直前の府省
+  assert.deepEqual(items.filter(i => i.section === '一般案件').map(i => i.ministry), ['外務省', '外務省']);
+  assert.deepEqual(items.filter(i => i.section === '政令').map(i => i.ministry), ['財務省', '厚生労働・財務省']);
+  assert.equal(items.filter(i => i.section === '人事').length, 5);
+  assert.deepEqual(items.at(-1), { section: '配布', title: '家計調査報告', raw: '家計調査報告', ministry: '総務省' });
+  assert.ok(items.every(i => !/議事録|PDF/.test(i.title)), '議事録へのリンクや注意書きは、案件ではない');
+});
+
 test('閣議案件：動きに直す。公布は法律、政令は制度、人事は定型として扱う', () => {
   const url = 'https://www.kantei.go.jp/jp/kakugi/2026/kakugi-2026111301.html';
   const items = kakugiToItems(parseKakugiMeeting(utf8('kakugi-meeting.html')), '2026111301', url, NOW);

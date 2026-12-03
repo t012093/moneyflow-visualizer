@@ -211,6 +211,33 @@ test('閣議案件：途中の回が取れなくても、そこまでに読め�
   await assert.rejects(kakugiSource().run(dead.ctx), /HTTP 404/);
 });
 
+test('閣議案件：案件を読み取れない回は見たことにせず、読めた回が1つも無ければ失敗として知らせる', async () => {
+  const INDEX = 'https://www.kantei.go.jp/jp/kakugi/index.html';
+  const html = { headers: { 'content-type': 'text/html; charset=utf-8' } };
+  const changed = '<html><body><main><p>作りの変わったページ</p></main></body></html>';
+  let broken = true;
+  const { ctx, state, logs } = site(url => {
+    if (url === INDEX) return new Response(bytes('kakugi-index.html'), html);
+    if (broken && url.endsWith('kakugi-2026112401.html')) return new Response(changed, html);
+    return new Response(bytes('kakugi-meeting.html'), html);
+  });
+  // 読み取れない回があっても、ほかの回は読む。読み取れない回は、見たことにしない
+  const first = await kakugiSource(2).run(ctx);
+  assert.ok(first.items.length > 0);
+  assert.deepEqual(Object.keys(state.seen), ['kakugi:2026112001']);
+  assert.match(logs.join('\n'), /閣議 2026112401: 案件を読み取れませんでした/);
+  // 読めるようになったら、次の実行で読む
+  broken = false;
+  const second = await kakugiSource(1).run(ctx);
+  assert.ok(second.items.length > 0 && state.seen['kakugi:2026112401']);
+
+  // どの回も読み取れないときは、情報源の失敗として投げ、次の実行でもまた試す
+  const dead = site(url => new Response(url === INDEX ? bytes('kakugi-index.html') : changed, html));
+  await assert.rejects(kakugiSource().run(dead.ctx), /案件を読み取れませんでした.*2026112401/);
+  assert.deepEqual(Object.keys(dead.state.seen), []);
+  await assert.rejects(kakugiSource().run(dead.ctx), /案件を読み取れませんでした/);
+});
+
 test('Jグランツ：言葉を変えて何度か尋ねた結果をまとめ、動きに出すのは初めて見た全国向けだけ', async () => {
   const { ctx, calls, state } = site(url => (url.startsWith('https://api.jgrants-portal.go.jp/exp/v1/public/subsidies?') ? new Response(bytes('jgrants.json'), { headers: { 'content-type': 'application/json' } }) : undefined));
   const first = await jgrantsSource.run(ctx);
