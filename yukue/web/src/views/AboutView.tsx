@@ -82,7 +82,7 @@ export function AboutView() {
   return (
     <section className="view" id="v-about" data-view="about">
       <header className="vh">
-        <p className="eyebrow">ゆくえ（仮称） ・ 試作版</p>
+        <p className="eyebrow">ゆくえ（仮称）</p>
         <h1 className="vt">このサイトについて</h1>
         <p className="lead">数字と情報が、どこから来ているか。どう集めているか。設定と申請をどう扱うか。</p>
       </header>

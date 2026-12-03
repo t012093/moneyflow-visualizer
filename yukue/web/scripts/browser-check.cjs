@@ -257,7 +257,7 @@ async function run() {
       const whens = await page.locator('.home-low section').nth(1).locator('.row .row-d').allInnerTexts();
       check(where, 'これからの予定に日付がある', whens.every(w => w.trim().length > 0), whens);
       check(where, 'ホームの図', (await count('#v-home svg.fl g.nd')) === data.budget.src.length + 1 + data.budget.use.length, undefined);
-      check(where, 'ページ上の注意書き', (await text('.sample-note')).includes('試作版') && (await page.locator('.sample-note a').getAttribute('href')) === '#about', undefined);
+      check(where, '「試作版」の帯や題名がない', (await count('.sample-note')) === 0 && !(await page.title()).includes('試作') && !(await page.locator('#main').innerText()).includes('試作版'), await page.title());
 
       /* ---------- お金の流れ ---------- */
       await go('flow');

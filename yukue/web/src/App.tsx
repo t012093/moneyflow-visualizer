@@ -33,27 +33,12 @@ import { SearchView } from './views/SearchView.tsx';
 import { UpdatesView } from './views/UpdatesView.tsx';
 import { WatchView } from './views/WatchView.tsx';
 
-const SITE_TITLE = 'ゆくえ（試作版）';
+const SITE_TITLE = 'ゆくえ（仮称）';
 
 type Boot =
   | { status: 'loading' }
   | { status: 'error'; failures: { path: string; reason: string }[] }
   | { status: 'ready'; services: AppServices };
-
-/** ページのいちばん上の注意書き */
-function SampleNote() {
-  return (
-    <p className="sample-note">
-      <span className="tag">試作版</span>
-      <span>
-        数字と動きは、府省が公表した資料から集めています。
-        <a className="lnk" href="#about">
-          出典と集め方
-        </a>
-      </span>
-    </p>
-  );
-}
 
 const VIEW: Record<ViewId, () => ReactNode> = {
   home: HomeView,
@@ -123,7 +108,6 @@ function Shell() {
       <Header view={st.view} dock={st.dock} changes={changes} onToggleDock={() => store.setDock(!st.dock, true)} />
       <div className={st.dock ? 'shell dock-open' : 'shell'} id="shell">
         <main className="main" id="main">
-          <SampleNote />
           <View />
         </main>
         <Dock />

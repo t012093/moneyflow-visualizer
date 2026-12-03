@@ -107,7 +107,6 @@ ol,ul{padding:0;list-style:none}
 /* ---------- shell ---------- */
 .shell{display:grid;grid-template-columns:minmax(0,1fr);gap:24px;max-width:1560px;margin:0 auto;padding-block:18px 56px;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));align-items:start}
 .main{min-width:0;container:main / inline-size}
-.sample-note{display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px;font-size:12px;color:var(--ink-2);margin-bottom:22px}
 .vh{display:grid;gap:6px;margin-bottom:20px}
 .eyebrow{font-family:var(--font-mono);font-size:11.5px;letter-spacing:.05em;color:var(--ink-3)}
 .vt{font-family:var(--font-display);font-weight:700;font-size:clamp(24px,calc(1.6vw + 16px),32px);line-height:1.3;letter-spacing:.03em;text-wrap:balance;font-feature-settings:"palt"}
@@ -730,8 +729,6 @@ span.wc:hover,.chip:disabled:hover{border-color:var(--line-2)}
   .hdr-link{width:32px}
 }
 
-/* ページ上の注意書き：リンクは途中で折り返さない */
-.sample-note .lnk{white-space:nowrap}
 
 /* 政策の動き・Jグランツ：キーワード欄、表示の切り替え、「もっと見る」 */
 .kw{flex:1 1 240px;max-width:340px;min-width:0}
