@@ -17,7 +17,7 @@ import { findFeedLinks, parseFeed } from './feeds.ts';
 import type { PoliteClient } from './http.ts';
 import { markProcedure } from './sources/jgrants.ts';
 import { extractList } from './sources/list.ts';
-import { keepOfficialDocs } from './sources/official.ts';
+import { keepOfficialDocs, keepOfficialDocsOf } from './sources/official.ts';
 import { allSources, classifyDefs, officialSitesOf } from './sources/registry.ts';
 import type { Ctx } from './sources/types.ts';
 import { buildBriefing, loadState, mergeReportSources, mergeUpdates, readArchive, readJson, rebuildFromArchive, reclassify, saveState, trackHealth, writeArchive, writeJson, type HealthState } from './store.ts';
@@ -122,9 +122,9 @@ async function collect(opts: { only?: string[]; dryRun: boolean; enrich: boolean
   let withDocs = 0;
   if (ATTACH_LIMIT > 0 && !allFailed) {
     const r = await attachDocs(items, pages, { limit: ATTACH_LIMIT, sources: new Set(classifyDefs().keys()), now, log: ctx.log });
-    // 資料のリンクは、その情報源のサイトを指すものだけを残す
+    // 資料のリンクは、その情報源のサイトを指すものだけを残す（外したものがあれば、記録に1行書く）
     const sites = officialSitesOf();
-    items = r.items.map(i => keepOfficialDocs(i, sites));
+    items = keepOfficialDocsOf(r.items, sites, ctx.log);
     const checked = r.changed.map(i => keepOfficialDocs(i, sites));
     docsChecked = checked.length;
     withDocs = checked.filter(i => i.docs?.length).length;

@@ -48,14 +48,18 @@ export function isOfficialUrl(url: string, sites: readonly string[]): boolean {
  */
 export function offSiteNote(sourceName: string, links: readonly string[], listAt = 'src/sources/registry.ts の、その情報源の hosts'): string | null {
   if (!links.length) return null;
-  const hosts = [...new Set(links.map(l => {
+  return `${sourceName}: 公式のホストの一覧にないリンクの項目を${links.length}件、取り込みませんでした（${hostNames(links).join('、')}）。公式のサイトなら、${listAt} に足してください`;
+}
+
+/** リンクの並びから、読めたホストの名前だけを取り出す（リンクの文字列そのものは外から来た値なので、記録には書かない） */
+export function hostNames(links: readonly string[]): string[] {
+  return [...new Set(links.map(l => {
     try {
       return new URL(l).host || '読めないリンク';
     } catch {
       return l ? '読めないリンク' : 'リンクなし';
     }
   }))];
-  return `${sourceName}: 公式のホストの一覧にないリンクの項目を${links.length}件、取り込みませんでした（${hosts.join('、')}）。公式のサイトなら、${listAt} に足してください`;
 }
 
 /**
@@ -71,4 +75,27 @@ export function keepOfficialDocs(item: UpdateItem, sites: ReadonlyMap<string, re
   const next: UpdateItem = { ...item };
   if (docs.length) next.docs = docs; else delete next.docs;
   return next;
+}
+
+/**
+ * 項目の並びに keepOfficialDocs をかける。外した資料があれば、情報源ごとに1行、log に書く
+ * （発表のページが、別の公式のホストに置いた資料を指しはじめたときに、黙って抜け落ちないように。offSiteNote と同じ考え方）。
+ * 記録には、発表元の名前と、件数と、読めたホストの名前だけを書く。
+ */
+export function keepOfficialDocsOf(items: readonly UpdateItem[], sites: ReadonlyMap<string, readonly string[]>, log?: (msg: string) => void): UpdateItem[] {
+  const dropped = new Map<string, { name: string; links: string[] }>();
+  const out = items.map(item => {
+    const kept = keepOfficialDocs(item, sites);
+    if (kept !== item) {
+      const own = sites.get(item.sourceId) ?? [];
+      const d = dropped.get(item.sourceId) ?? { name: item.ministry, links: [] };
+      d.links.push(...(item.docs ?? []).filter(x => !isOfficialUrl(x.url, own)).map(x => x.url));
+      dropped.set(item.sourceId, d);
+    }
+    return kept;
+  });
+  for (const d of dropped.values()) {
+    log?.(`${d.name}: 発表に付いた資料のうち、公式のホストの一覧にないリンクのものを${d.links.length}件、資料として出しませんでした（${hostNames(d.links).join('、')}）。公式のサイトなら、src/sources/registry.ts の、その情報源の hosts に足してください`);
+  }
+  return out;
 }

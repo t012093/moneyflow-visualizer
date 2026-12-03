@@ -2,7 +2,7 @@ import { parse } from 'node-html-parser';
 import type { Stage, UpdateItem, UpdateType } from '../../../shared/types.ts';
 import { importanceOf, stageOf, themeOf } from '../classify.ts';
 import { addDays, jstDate, parseJaDate, shortJaDate, toHalfWidth } from '../text.ts';
-import { isOfficialUrl, officialSites } from './official.ts';
+import { hostNames, isOfficialUrl, officialSites, offSiteNote } from './official.ts';
 import type { BillEvent, Source } from './types.ts';
 
 const LIST = 'https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/menu.htm';
@@ -24,11 +24,21 @@ export interface BillRow {
 
 const clean = (s: string) => toHalfWidth(s.replace(/\s+/g, ' ').trim());
 
+/** 議案の一覧で、衆議院のサイトの外を指していたリンクについて、実行の記録に書く行（なければ空）。リンクの文字列は書かず、ホストの名前だけ */
+export function billListNotes(off: { keika: readonly string[]; honbun: readonly string[] }): string[] {
+  const out: string[] = [];
+  const rows = offSiteNote('衆議院 議案情報', off.keika, 'src/sources/shugiin.ts の SITES');
+  if (rows) out.push(rows);
+  if (off.honbun.length) out.push(`衆議院 議案情報: 本文のリンクが衆議院のサイトの外を指す議案が${off.honbun.length}件ありました（${hostNames(off.honbun).join('、')}）。その議案には、本文のリンクを付けていません`);
+  return out;
+}
+
 /**
  * 議案の一覧ページ。表ごとに「衆法の一覧」「閣法の一覧」などの見出しが付いている。
  * 経過のページが衆議院のサイトの外を指す行は読まない（取りにも行かない）。本文のリンクが外を指すときは、本文のリンクだけ付けない。
+ * off を渡すと、外を指していたリンクを入れて返す（実行の記録に書くため。keika：読まなかった行、honbun：付けなかった本文のリンク）。
  */
-export function parseBillList(html: string, base: string): BillRow[] {
+export function parseBillList(html: string, base: string, off?: { keika: string[]; honbun: string[] }): BillRow[] {
   const out: BillRow[] = [];
   for (const table of parse(html).querySelectorAll('table')) {
     const kind = clean(table.querySelector('caption')?.text ?? '').replace('の一覧', '');
@@ -40,9 +50,10 @@ export function parseBillList(html: string, base: string): BillRow[] {
       const keika = href(/keika\//);
       if (!keika) continue;
       const keikaUrl = new URL(keika, base).toString();
-      if (!isOfficialUrl(keikaUrl, SITES)) continue;
+      if (!isOfficialUrl(keikaUrl, SITES)) { off?.keika.push(keikaUrl); continue; }
       const honbun = href(/honbun\//);
       const honbunUrl = honbun ? new URL(honbun, base).toString() : '';
+      if (honbunUrl && !isOfficialUrl(honbunUrl, SITES)) off?.honbun.push(honbunUrl);
       out.push({
         kind,
         kaiji: clean(td[0].text),
@@ -242,7 +253,10 @@ export function shugiinSource(maxPages = 90): Source {
       const pending = [...want].filter(u => !recorded.has(u) && !ctx.state.seen[`gian-want:${u}`]);
       const list = await ctx.http.get(LIST, { accept: 'text/html', ...(pending.length ? { conditional: false } : {}) });
       if (!pending.length && (list.notModified || !list.changed)) return { items: [], fetched: 0, unchanged: true };
-      const rows = parseBillList(list.text, LIST);
+      const off = { keika: [] as string[], honbun: [] as string[] };
+      const rows = parseBillList(list.text, LIST, off);
+      // 衆議院のサイトの外を指すリンクがあったら、黙って落とさずに記録へ書く
+      for (const note of billListNotes(off)) ctx.log(note);
       // 読み残しがあるうちは、一覧が変わっていなくても次の実行でもう一度見る
       const revisit = () => { delete ctx.state.http[LIST]; };
       if (!rows.length) {

@@ -6,7 +6,7 @@ import { PageCache } from '../derive/pages.ts';
 import { createPointsClient, writePoints } from '../derive/points.ts';
 import { countMatters, makeMatters } from '../derive/run.ts';
 import { createClaudeSurveyWriter, mergeCandidates, runSurvey, type CandidatesFile } from '../derive/survey.ts';
-import { keepOfficialDocs } from '../sources/official.ts';
+import { keepOfficialDocs, keepOfficialDocsOf } from '../sources/official.ts';
 import { classifyDefs, officialSitesOf } from '../sources/registry.ts';
 import type { BillState } from '../sources/types.ts';
 import { readJson, writeArchive, writeJson } from '../store.ts';
@@ -66,7 +66,7 @@ async function attachmentsCommand(flags: CommandFlags): Promise<number> {
   // 資料のリンクは、その情報源のサイトを指すものだけを残す
   const sites = officialSitesOf();
   const changed = found.changed.map(i => keepOfficialDocs(i, sites));
-  const r = { ...found, items: found.items.map(i => keepOfficialDocs(i, sites)), changed, withDocs: changed.filter(i => i.docs?.length).length };
+  const r = { ...found, items: keepOfficialDocsOf(found.items, sites, msg => console.log(`    ${msg}`)), changed, withDocs: changed.filter(i => i.docs?.length).length };
   for (const i of r.changed) {
     console.log(`  ${String(i.importance).padStart(3)}  ${i.date}  ${i.title.slice(0, 50)}  … 資料 ${i.docs?.length ?? 0}件`);
     for (const d of (i.docs ?? []).slice(0, 3)) console.log(`         [${d.kind}] ${d.title.slice(0, 50)}  ${d.url}`);

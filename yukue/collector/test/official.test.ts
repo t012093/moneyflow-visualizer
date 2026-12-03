@@ -6,11 +6,11 @@ import { PoliteClient } from '../src/http.ts';
 import { grantFromApi } from '../src/sources/jgrants.ts';
 import { parseKakugiIndex } from '../src/sources/kakugi.ts';
 import { extractList, listSource } from '../src/sources/list.ts';
-import { isOfficialUrl, keepOfficialDocs, officialSites, offSiteNote, siteOf } from '../src/sources/official.ts';
+import { isOfficialUrl, keepOfficialDocs, keepOfficialDocsOf, officialSites, offSiteNote, siteOf } from '../src/sources/official.ts';
 import { pubcommentItems, pubcommentSource } from '../src/sources/pubcomment.ts';
 import { LIST_PAGES, officialSitesOf, RSS_FEEDS } from '../src/sources/registry.ts';
 import { entriesToItems, rssSource } from '../src/sources/rss.ts';
-import { parseBillList } from '../src/sources/shugiin.ts';
+import { billListNotes, parseBillList } from '../src/sources/shugiin.ts';
 import type { Ctx } from '../src/sources/types.ts';
 
 /**
@@ -96,6 +96,15 @@ test('衆議院の議案：経過のページが外を指す行は読まず、�
     ['1', 'https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1.htm', 'https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/honbun/1.htm'],
     ['3', 'https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/3.htm', '']
   ]);
+  // 外を指していたリンクは、黙って落とさない：数とホストの名前を、実行の記録に書く（リンクの文字列は書かない）
+  const off = { keika: [] as string[], honbun: [] as string[] };
+  assert.deepEqual(parseBillList(html, 'https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/menu.htm', off), rows);
+  assert.deepEqual(off, { keika: ['https://evil.example/keika/2.htm'], honbun: ['https://evil.example/honbun/3.htm'] });
+  assert.deepEqual(billListNotes(off), [
+    '衆議院 議案情報: 公式のホストの一覧にないリンクの項目を1件、取り込みませんでした（evil.example）。公式のサイトなら、src/sources/shugiin.ts の SITES に足してください',
+    '衆議院 議案情報: 本文のリンクが衆議院のサイトの外を指す議案が1件ありました（evil.example）。その議案には、本文のリンクを付けていません'
+  ]);
+  assert.deepEqual(billListNotes({ keika: [], honbun: [] }), []);
 });
 
 test('Jグランツ：リンクは補助金のIDから Jグランツのサイトの中に作る。IDにURLを入れても外には向かない', () => {
@@ -118,6 +127,18 @@ test('発表に付いた資料：情報源のサイトを指すものだけを�
   // 資料を集める対象でない情報源（人が書いた項目など）は、そのまま
   const hand = { ...item, sourceId: 'curated' };
   assert.equal(keepOfficialDocs(hand, sites), hand);
+
+  // 並びにかけるときは、外した資料を黙って落とさない：情報源ごとに1行、発表元の名前・件数・ホストの名前だけを記録に書く
+  const logs: string[] = [];
+  const other: UpdateItem = { ...item, id: 'mof:b', docs: [{ title: '動画', url: 'https://video.example/watch?v=1', kind: 'other' }, { title: '別紙', url: 'https://evil.example/b.pdf\n::error::x', kind: 'pdf' }] };
+  const clean: UpdateItem = { ...item, id: 'mof:c', docs: [item.docs![1]] };
+  const out = keepOfficialDocsOf([item, other, clean, hand], sites, m => logs.push(m));
+  assert.deepEqual(out, [item, other, clean, hand].map(i => keepOfficialDocs(i, sites)));
+  assert.equal(out[2], clean, '外すものがない項目は、そのまま');
+  assert.deepEqual(logs, ['財務省: 発表に付いた資料のうち、公式のホストの一覧にないリンクのものを3件、資料として出しませんでした（evil.example、video.example）。公式のサイトなら、src/sources/registry.ts の、その情報源の hosts に足してください']);
+  const quiet: string[] = [];
+  keepOfficialDocsOf([clean, hand], sites, m => quiet.push(m));
+  assert.deepEqual(quiet, []);
 });
 
 /** 決まった中身を返すだけの相手（robots.txt はなし）と、実行の記録を集める入れ物 */
