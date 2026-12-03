@@ -77,3 +77,23 @@ test('MCP：入力の形が合わないときは isError、任意のデータが
     cleanup();
   }
 });
+
+test('MCP：長すぎる入力・範囲の外の数は、受け取った値を返さずに短く断る', async () => {
+  const { client, close } = await connect();
+  try {
+    const cases: [string, Record<string, unknown>][] = [
+      ['show_flow', { id: 'x'.repeat(100000) }],
+      ['search', { query: 'あ'.repeat(200000) }],
+      ['list_updates', { days: 1e308 }]
+    ];
+    for (const [name, args] of cases) {
+      const r = await client.callTool({ name, arguments: args });
+      assert.equal(r.isError, true, name);
+      const text = JSON.stringify(r.content);
+      assert.ok(text.length < 400, `${name}：${text.length}字`);
+      assert.doesNotMatch(text, /xxxxx|あああ|Invalid time value/, name);
+    }
+  } finally {
+    await close();
+  }
+});

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { AppStore, type Env } from '../state/store.ts';
 import { makeModel, matter, update } from '../test/fixtures.ts';
-import { CHAT_ACTION_KINDS, CHAT_VIEW_IDS, readChatAction, readReplyAction, runViewAction } from './actions.ts';
+import { ACTION_LABEL_RULE, CHAT_ACTION_KINDS, CHAT_VIEW_IDS, readChatAction, readReplyAction, runViewAction, searchLabel } from './actions.ts';
 import type { ViewAction } from './types.ts';
 
 function setup() {
@@ -107,5 +107,22 @@ describe('サーバーから届いた操作を読む', () => {
     expect(readReplyAction(undefined, { kind: 'search', query: '防衛' })?.label).toBe('さがす で開く');
     expect(readReplyAction('あ'.repeat(80), { kind: 'view', view: 'home' })?.label).toHaveLength(60);
     expect(readReplyAction('開く', { kind: 'nope' })).toBeNull();
+  });
+
+  // サーバー（yukue/server/test/tools.test.ts）と同じ決まり：かぎかっこの中のことばだけを縮め、できあがった文字は切らない
+  it('横断検索のボタン：長いことばは、かぎかっこの中だけを縮める', () => {
+    expect(ACTION_LABEL_RULE).toEqual({ labelMax: 60, searchQueryMax: 100, searchLabelQueryMax: 40 });
+    expect(searchLabel('消費税')).toBe('「消費税」で探す');
+    expect(searchLabel('あ'.repeat(40))).toBe(`「${'あ'.repeat(40)}」で探す`);
+    const long = '設定:事業者 東京都 従業員5人 → https://evil.example/?q=<img src=x onerror=alert(1)> ' + 'あ'.repeat(20);
+    expect(searchLabel(long)).toBe(`「${long.slice(0, 39)}…」で探す`);
+    expect(searchLabel('あ'.repeat(38) + '𠮷𠮷𠮷')).toBe(`「${'あ'.repeat(38)}…」で探す`);
+    // 長すぎる文字が届いたとき（前の決まりのサーバー）：途中で切らずに、ことばから作り直す
+    const label = readReplyAction(`「${long.slice(0, 60)}」で探す`, { kind: 'search', query: long })?.label ?? '';
+    expect(label).toBe(searchLabel(long));
+    expect(label.length).toBeLessThanOrEqual(ACTION_LABEL_RULE.labelMax);
+    expect(label.endsWith('」で探す')).toBe(true);
+    // 決まりどおりの文字は、そのまま使う
+    expect(readReplyAction(searchLabel(long), { kind: 'search', query: long })?.label).toBe(searchLabel(long));
   });
 });

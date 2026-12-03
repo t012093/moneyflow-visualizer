@@ -78,6 +78,21 @@ export type ChatAction =
 /** 操作の種類の名前 */
 export type ChatActionKind = ChatAction['kind'];
 
+/**
+ * 答えの下のボタン（action の label）の長さの決まり。サーバー（server/src/tools.ts）が作り、画面（web/src/chat/actions.ts）が読む。
+ * このファイルには型だけを置くので、数は型で決めておき、両方がこの型の値を書く（数がずれると、型の検査で止まる）。
+ * - labelMax：ボタンの文字の長さの上限
+ * - searchQueryMax：横断検索（kind: 'search'）の query の長さの上限
+ * - searchLabelQueryMax：横断検索のボタンは「「ことば」で探す」の形。ことばがこれより長いときは、
+ *   かぎかっこの中のことばだけを縮めて「…」を付ける（できあがったボタンの文字は切らない）。
+ *   40字のことばでも、ボタンは45字で labelMax におさまる
+ */
+export interface ActionLabelRule {
+  labelMax: 60;
+  searchQueryMax: 100;
+  searchLabelQueryMax: 40;
+}
+
 /* ---------- 受け取るもの（SSE のイベント） ---------- */
 
 /** 使った量。安全上の理由で別のモデルに引き継がれた回は、断ったモデルと答えたモデルの分の合計 */
@@ -108,7 +123,7 @@ export type ChatErrorCode =
   | 'too_large'
   /** 許可していない画面（Origin）から呼ばれた */
   | 'forbidden_origin'
-  /** 短い時間に多く呼ばれた（1人あたり）／きょうの受付の上限に達した（全体） */
+  /** 1人あたりの上限（短い時間の回数・その人の1日の分）に達した／きょうの受付の上限（回数か額）に達した（全体） */
   | 'rate_limited'
   | 'daily_limit'
   /** サーバーにAIの鍵が設定されていない */

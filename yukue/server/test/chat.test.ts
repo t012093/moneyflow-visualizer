@@ -3,8 +3,10 @@ import { describe, test } from 'node:test';
 import { APIError } from '@anthropic-ai/sdk';
 import type { BetaContentBlock, BetaMessageParam, BetaToolResultBlockParam } from '@anthropic-ai/sdk/resources/beta/messages/messages';
 import type { ChatEvent, ChatRequest } from '../../shared/chat.ts';
-import { buildMessages, echoContent, fitJson, runChat, SYSTEM_PROMPT, validateChatRequest, type ChatDeps } from '../src/chat.ts';
+import { buildMessages, callReserveUsd, charTokens, echoContent, firstCallReserveUsd, fitJson, runChat, shrinkJson, SYSTEM_PROMPT, validateChatRequest, type ChatDeps, type MeterRefusal, type UsageMeter } from '../src/chat.ts';
+import type { UsageCount } from '../src/anthropic.ts';
 import { fakeClient, store, testConfig, text, toolUse, type FakeTurn } from './helpers.ts';
+import { TOOL_BY_NAME } from '../src/tools.ts';
 import { fallbackParams, readUsage } from '../src/anthropic.ts';
 
 const data = store();
@@ -247,6 +249,176 @@ describe('会話の進行（にせのクライアント）', () => {
     // 使った量は、断ったモデルの分も足す（2回目は引き継ぎなし：100・20・50・10）
     assert.deepEqual(r.done.usage, { input: 600, output: 75, cacheRead: 120, cacheWrite: 10, turns: 2 });
     assert.deepEqual(r.summary.fallbackModels, ['claude-opus-5']);
+  });
+});
+
+describe('1回の答えの中の守り', () => {
+  test('画面を動かすのは1回の答えで1回まで：2つ目からは画面に送らず、AIには断ったと返す', async () => {
+    const r = await chat([
+      {
+        content: [
+          toolUse('a', 'show_on_screen', { kind: 'search', query: '消費税' }),
+          toolUse('b', 'show_on_screen', { kind: 'update', id: 'curated:vat' }),
+          toolUse('c', 'show_on_screen', { kind: 'project', id: '000001' }),
+          toolUse('d', 'show_on_screen', { kind: 'search', query: '消費税' }),
+          toolUse('e', 'show_flow', { id: 'defense' })
+        ],
+        stop_reason: 'tool_use'
+      },
+      { content: [toolUse('f', 'show_on_screen', { kind: 'view', view: 'about' })], stop_reason: 'tool_use' },
+      { content: [text('答え')], stop_reason: 'end_turn' }
+    ]);
+    assert.deepEqual(r.of('action'), [{ type: 'action', label: '「消費税」で探す', action: { kind: 'search', query: '消費税' } }]);
+    const [a, b, c, d, e] = toolResults(r.client.calls[1]!.messages);
+    assert.equal(JSON.parse(String(a!.content)).screen, '画面に「「消費税」で探す」を表示しました。');
+    for (const x of [b!, c!]) {
+      assert.equal(x.is_error, true);
+      assert.match(String(x.content), /1回の答えで1回までです。すでに「「消費税」で探す」を表示した/);
+    }
+    // 同じ操作は、すでに出ているとだけ返す
+    assert.match(JSON.parse(String(d!.content)).screen, /すでに/);
+    // お金の流れのデータは返すが、画面は切り替えない
+    const flow = JSON.parse(String(e!.content));
+    assert.equal(flow.breakdown.length, 4);
+    assert.match(flow.screen, /切り替えていません/);
+    // 次の返事でも、もう動かさない
+    assert.equal(toolResults(r.client.calls[2]!.messages)[0]!.is_error, true);
+    assert.equal(r.done.stop, 'end');
+  });
+
+  test('1回の質問で道具の結果として渡すのは、合わせて決まった文字数まで。超えた分は、決まった短い文だけを返す', async () => {
+    const words = ['事業', '補助', '支援', '推進', '整備', '対策', '研究', '調査'];
+    const client = fakeClient((_p, i): FakeTurn =>
+      i < 5 ? { content: words.map((w, k) => toolUse(`t${i}_${k}`, 'search', { query: w, limit: 10 })), stop_reason: 'tool_use' } : { content: [text('答え')], stop_reason: 'end_turn' }
+    );
+    const cfg = testConfig({ chat: { maxToolResultChars: 8000, maxToolResultTotalChars: 12000 } }).chat;
+    await runChat({ messages: [{ role: 'user', text: 'まとめて調べて' }] }, { client, data, chat: cfg, now: NOW }, () => {}, new AbortController().signal);
+    const all = client.calls.at(-1)!.messages.flatMap(m => (Array.isArray(m.content) ? m.content : [])).filter((b): b is BetaToolResultBlockParam => b.type === 'tool_result');
+    assert.equal(all.length, 40);
+    const real = all.filter(x => !/調べられる量の上限/.test(String(x.content)));
+    const total = real.reduce((n, x) => n + String(x.content).length, 0);
+    assert.ok(total <= 12000, `道具の結果の合計 ${total} 字`);
+    assert.ok(real.length >= 1 && real.length < 40);
+    for (const x of all.slice(real.length)) assert.equal(x.content, 'この質問で調べられる量の上限に達しました。ここまでに調べた結果で答えてください。');
+  });
+
+  test('残りの量が少ないとき：一覧を短くして入る結果だけを渡し、入らない結果は途中で切らずに決まった短い文にする', async () => {
+    const FULL = 'この質問で調べられる量の上限に達しました。ここまでに調べた結果で答えてください。';
+    const calls = [toolUse('a', 'list_updates', { limit: 30 }), toolUse('b', 'get_budget_item', { id: 'defense' }), toolUse('c', 'show_flow', {}), toolUse('d', 'get_calendar', {})];
+    const client = fakeClient([{ content: calls, stop_reason: 'tool_use' }, { content: [text('答え')], stop_reason: 'end_turn' }]);
+    const cfg = testConfig({ chat: { maxToolResultChars: 8000, maxToolResultTotalChars: 2000 } }).chat;
+    const events: ChatEvent[] = [];
+    await runChat({ messages: [{ role: 'user', text: 'まとめて' }] }, { client, data, chat: cfg, now: NOW }, e => events.push(e), new AbortController().signal);
+    const res = toolResults(client.calls[1]!.messages);
+    assert.equal(res.length, 4);
+    let total = 0;
+    for (const r of res) {
+      const c = String(r.content);
+      if (c === FULL) continue;
+      total += c.length;
+      // 渡した結果は、どれも JSON として読める（途中で切れていない）
+      assert.doesNotThrow(() => JSON.parse(c), c.slice(-60));
+      assert.doesNotMatch(c, /途中まで/);
+    }
+    assert.ok(total <= 2000, `${total} 字`);
+    // 1つ目は一覧を短くして渡し、2つ目は入らないので決まった文にする
+    assert.match(JSON.parse(String(res[0]!.content)).truncated, /省きました/);
+    assert.equal(res[1]!.content, FULL);
+    // 出典は、AIに渡した結果の分だけ（渡さなかった道具だけが持つ出典は出さない）
+    const sources = new Set((events.find(e => e.type === 'sources') as Extract<ChatEvent, { type: 'sources' }>).sources.map(x => x.url));
+    const urlsOf = (i: number) => {
+      const r = TOOL_BY_NAME.get(calls[i]!.name)!.run(calls[i]!.input, { data, today: '2026-12-02' });
+      return r.ok ? r.result.sources.map(x => x.url) : [];
+    };
+    const given = new Set(res.flatMap((r, i) => (r.content === FULL ? [] : urlsOf(i))));
+    const notGiven = res.flatMap((r, i) => (r.content === FULL ? urlsOf(i) : [])).filter(u => !given.has(u));
+    assert.ok(notGiven.length > 0);
+    for (const u of notGiven) assert.equal(sources.has(u), false, u);
+    for (const u of given) assert.equal(sources.has(u), true, u);
+    // 1つの結果の上限で切るときは、これまでどおり（一覧を短くし、それでも長ければ途中で切る）
+    assert.equal(shrinkJson({ a: 'x'.repeat(100) }, 50), null);
+    assert.match(fitJson({ a: 'x'.repeat(100) }, 50), /途中まで/);
+  });
+
+  test('入力が合わない道具：短い入力は添えて返すが、長い入力はそのまま返さない', async () => {
+    const r = await chat([
+      { content: [toolUse('x', 'get_project', { id: 'x'.repeat(5000) })], stop_reason: 'tool_use' },
+      { content: [text('見つかりませんでした。')], stop_reason: 'end_turn' }
+    ]);
+    const [a] = toolResults(r.client.calls[1]!.messages);
+    assert.equal(a!.is_error, true);
+    assert.match(String(a!.content), /入力の形が合いません/);
+    assert.ok(String(a!.content).length < 600, String(a!.content).length + ' 字');
+  });
+
+  test('1日の額の数え：呼ぶ前に毎回（最初の1回も）額を取っておき、呼び終えたら使った量で置きかえる', async () => {
+    const log: string[] = [];
+    const holds: number[] = [];
+    const seen: number[] = [];
+    // 2回呼んだところで、きょうの額に達したことにする
+    const meter: UsageMeter = {
+      hold: usd => {
+        log.push('hold');
+        holds.push(usd);
+        return holds.length <= 2 ? null : 'all';
+      },
+      settle: u => {
+        log.push('settle');
+        seen.push(u?.output ?? -1);
+      }
+    };
+    const client = fakeClient([
+      { content: [toolUse('a', 'get_calendar', {})], stop_reason: 'tool_use' },
+      { content: [toolUse('b', 'get_calendar', {})], stop_reason: 'tool_use' },
+      { content: [text('答え')], stop_reason: 'end_turn' }
+    ]);
+    const events: ChatEvent[] = [];
+    const cfg = testConfig().chat;
+    const deps: ChatDeps = { client, data, chat: cfg, now: NOW, meter };
+    const req: ChatRequest = { messages: [{ role: 'user', text: '予定は？' }] };
+    const summary = await runChat(req, deps, e => events.push(e), new AbortController().signal);
+    assert.equal(client.calls.length, 2);
+    assert.deepEqual(seen, [20, 20]);
+    assert.deepEqual(log, ['hold', 'settle', 'hold', 'settle', 'hold']);
+    // 最初の1回の額は、受け口が受け付けるときに取っておく額と同じ
+    assert.equal(holds[0], firstCallReserveUsd(req, '2026-12-02', cfg));
+    // 2回目は、API が数えた量（読んだ 100 + 50 + 10、書いた 20）に、足した道具の結果の字数を1字1トークンで足したもの
+    const added = JSON.stringify(client.calls[1]!.messages.at(-1)).length;
+    assert.equal(holds[1], callReserveUsd(180 + charTokens(added, cfg), cfg));
+    // どの回も、書く量の上限の分（8,000 × 20 ÷ 1,000,000 = 0.16ドル）より多く取っておく
+    for (const h of holds) assert.ok(h > 0.16, String(h));
+    assert.equal(summary.estIn, Math.round((holds[0]! - 0.16) * 1e6 / 5) + 180 + added);
+    const done = events.at(-1) as Extract<ChatEvent, { type: 'done' }>;
+    assert.equal(done.stop, 'limit');
+    assert.match(done.message ?? '', /きょうAIが答えられる量の上限/);
+  });
+
+  test('1日の額：最初の1回も、取っておけなければ呼ばない。止める理由ごとの文', async () => {
+    const want: Record<MeterRefusal, RegExp> = { all: /きょうAIが答えられる量の上限/, client: /お使いの回線から、きょう使える分/, busy: /同時に答えている質問が多い/ };
+    for (const reason of ['all', 'client', 'busy'] as const) {
+      const client = fakeClient([{ content: [text('答え')], stop_reason: 'end_turn' }]);
+      const events: ChatEvent[] = [];
+      const meter: UsageMeter = { hold: () => reason, settle: () => assert.fail('呼んでいないのに置きかえた') };
+      await runChat({ messages: [{ role: 'user', text: '予定は？' }] }, { client, data, chat: testConfig().chat, now: NOW, meter }, e => events.push(e), new AbortController().signal);
+      assert.equal(client.calls.length, 0, reason);
+      const done = events.at(-1) as Extract<ChatEvent, { type: 'done' }>;
+      assert.equal(done.stop, 'limit');
+      assert.match(done.message ?? '', want[reason]);
+    }
+  });
+
+  test('1日の額：使った量が返ってこなかった回は、取っておいた額を使ったことにする（途中までの数があれば、それより少なくしない）', async () => {
+    const settled: { used: UsageCount | null; partial: boolean }[] = [];
+    const meter: UsageMeter = { hold: () => null, settle: (used, partial = false) => void settled.push({ used, partial }) };
+    // 1回目：文を流したあとで失敗（message_start は届いている）
+    const c1 = fakeClient([{ content: [text('途中まで')], stop_reason: 'end_turn', throwInStream: new APIError(529, { type: 'overloaded_error' }, 'Overloaded', new Headers()), throwAt: 4 }]);
+    await runChat({ messages: [{ role: 'user', text: 'x' }] }, { client: c1, data, chat: testConfig().chat, now: NOW, meter }, () => {}, new AbortController().signal);
+    assert.deepEqual(settled, [{ used: { started: true, input: 100, output: 20, cacheRead: 50, cacheWrite: 10 }, partial: true }]);
+    // 2回目：何も届かないうちに失敗
+    settled.length = 0;
+    const c2 = fakeClient([{ content: [text('x')], stop_reason: 'end_turn', throwInStream: new APIError(529, { type: 'overloaded_error' }, 'Overloaded', new Headers()), throwAt: 0 }]);
+    await runChat({ messages: [{ role: 'user', text: 'x' }] }, { client: c2, data, chat: testConfig().chat, now: NOW, meter }, () => {}, new AbortController().signal);
+    assert.deepEqual(settled, [{ used: null, partial: true }]);
   });
 });
 

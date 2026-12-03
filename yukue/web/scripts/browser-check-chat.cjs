@@ -4,7 +4,8 @@
  *   1. local（VITE_YUKUE_API を入れない）：かんたん応答が答え、AIではないと名乗る。どこにも送らない
  *   2. ai（にせのサーバー scripts/fake-chat-server.cjs を使う。本物のサーバーのコードから記録した答えを、そのままの SSE で少しずつ返す）：
  *      見出しの札は「AIが回答」、答えのいちばん上に「AIの回答」。少しずつ表示される、調べている1行が出て消える、
- *      画面を動かすボタン（支出先・事業・さがす・事業の一覧）で、本物の画面がその名前やことばの結果を出す、
+ *      画面を動かす操作（支出先・事業・さがす・事業の一覧。1回の答えに1つまで）で、本物の画面がその名前やことばの結果を出す、
+ *      前の答えのボタンでも、その画面へ戻れる、
  *      答えを控えたら文が消える（画面を動かしたあとならボタンは残る）、答えのなかった質問は次に送り直さない、
  *      使いすぎなら待ち時間（分）、止めるボタン、長すぎる質問は送らない、設定を送るかどうか。
  *      サーバーに届かないとき（通信を止めてまねる）は、質問する前から「AIにつながりません」、答えには「かんたん応答」と、代わりに答えたことを出す。
@@ -525,30 +526,44 @@ async function runOne(browser, c, size, scheme, where) {
     const srcs = await inLast('.ch-src a').evaluateAll(as => as.map(a => [a.getAttribute('href'), a.getAttribute('target')]));
     check(where, '出典は外へのリンク（新しいタブ）', srcs.length === 2 && srcs.every(([h, t]) => h.startsWith('https://www.mof.go.jp/') && t === '_blank'), srcs);
 
-    // いくつもの操作：最初の1つだけ動き、どれもボタンで残る。どのボタンも、本物の画面を開く
+    // 画面の操作は、1回の答えに1つまで（AIがいくつ頼んでも、サーバーが送るのは最初の1つ）。届いたら動き、ボタンで残る
     await ask(Q.actions);
     await idle();
-    check(where, '最初の操作で、支出先の画面が開く', (await hash()) === `#payee/${PAYEE.id}`, await hash());
+    check(where, '届いた操作で、支出先の画面が開く', (await hash()) === `#payee/${PAYEE.id}`, await hash());
     await page.waitForSelector('#v-payee .pj-title', { timeout: 10000 }).catch(() => undefined);
     check(where, '支出先の画面に、その法人の名前', (await count('#v-payee .pj-title')) === 1 && (await text('#v-payee .pj-title')).includes(PAYEE.name), await page.locator('#v-payee .pj-title').allInnerTexts());
     const acts = await inLast('.ch-acts .act').allInnerTexts();
-    check(where, '操作はどれもボタンで残る', acts.length === 3 && acts[0].includes('この支出先を開く') && acts[1].includes('この事業を開く') && acts[2].includes(PAYEE.name), acts);
+    check(where, 'AIが操作を3つ頼んでも、届くのは1つ。ボタンで残る', acts.length === 1 && acts[0].includes('この支出先を開く'), acts);
     let sent = await fakeRequests();
     let lastReq = sent[sent.length - 1];
     check(where, 'それまでのやりとりを添えて送る', lastReq.messages.length === 3 && lastReq.messages[0].text === Q.mixed && lastReq.messages[1].role === 'assistant' && lastReq.messages[2].text === Q.actions, lastReq.messages.map(m => m.role));
     check(where, '設定がないときは、設定を送らない', !('profile' in lastReq), Object.keys(lastReq));
     await shot('chat-answer');
     if (overlay) check(where, '押すところは 44px 以上（ボタン・出典のある答え）', (await smallTargets()).length === 0, await smallTargets());
-    await inLast('.ch-acts .act').nth(1).click();
+
+    // 次の答えで、事業の画面を開く
+    await ask(Q.actionProject);
+    await idle();
     await page.waitForFunction(id => location.hash === '#project/' + id, PROJECT.id, { timeout: 5000 }).catch(() => undefined);
     await page.waitForSelector('#v-project .pj-title', { timeout: 10000 }).catch(() => undefined);
-    check(where, 'ボタンで事業の画面へ。その事業の名前が出る', (await hash()) === `#project/${PROJECT.id}` && (await count('#v-project .pj-title')) === 1 && (await text('#v-project .pj-title')).includes(PROJECT.name), await hash());
-    if (overlay) check(where, '狭い画面では、ボタンを押すと「AIに聞く」を閉じて画面を見せる', (await count('#shell.dock-open')) === 0, undefined);
-    await openDock();
-    await lastMsg().locator('.ch-acts .act').nth(2).click();
+    check(where, '届いた操作で、事業の画面が開く。その事業の名前が出る', (await hash()) === `#project/${PROJECT.id}` && (await count('#v-project .pj-title')) === 1 && (await text('#v-project .pj-title')).includes(PROJECT.name), await hash());
+    check(where, '事業を開くボタンが残る', (await inLast('.ch-acts .act').allInnerTexts()).join() === 'この事業を開く', await inLast('.ch-acts .act').allInnerTexts());
+
+    // その次の答えで、さがす画面を開く
+    await ask(Q.actionSearch);
+    await idle();
     await page.waitForSelector('#v-search .sx-g', { timeout: 15000 }).catch(() => undefined);
     const marks = await page.locator('#v-search .sx-t mark').allInnerTexts();
-    check(where, 'ボタンでさがす画面へ。そのことばの結果が出る', (await hash()) === `#search/${PAYEE.name}` && (await page.inputValue('#sxQ')) === PAYEE.name && (await count('#v-search .sx-g')) >= 1 && marks.some(m => PAYEE.name.includes(m)), { hash: await hash(), marks: marks.slice(0, 3) });
+    check(where, '届いた操作で、さがす画面が開く。そのことばの結果が出る', (await hash()) === `#search/${PAYEE.name}` && (await page.inputValue('#sxQ')) === PAYEE.name && (await count('#v-search .sx-g')) >= 1 && marks.some(m => PAYEE.name.includes(m)), { hash: await hash(), marks: marks.slice(0, 3) });
+    const sa = await inLast('.ch-acts .act').allInnerTexts();
+    check(where, 'さがすボタンが残る', sa.length === 1 && sa[0].includes(PAYEE.name), sa);
+
+    // 前の答えのボタンでも、その画面へ戻れる
+    await page.locator('.dock .msg.ai .ch-acts .act', { hasText: 'この支出先を開く' }).first().click();
+    await page.waitForFunction(id => location.hash === '#payee/' + id, PAYEE.id, { timeout: 5000 }).catch(() => undefined);
+    await page.waitForSelector('#v-payee .pj-title', { timeout: 10000 }).catch(() => undefined);
+    check(where, '前の答えのボタンで、支出先の画面へ戻る', (await hash()) === `#payee/${PAYEE.id}` && (await text('#v-payee .pj-title')).includes(PAYEE.name), await hash());
+    if (overlay) check(where, '狭い画面では、ボタンを押すと「AIに聞く」を閉じて画面を見せる', (await count('#shell.dock-open')) === 0, undefined);
     await openDock();
     check(where, '長い答えでも、入力欄が見えている', await composerVisible(), undefined);
 
@@ -588,7 +603,7 @@ async function runOne(browser, c, size, scheme, where) {
     check(
       where,
       '答えのなかった質問は、送り直さない（利用者の質問が2つ続かない）',
-      !roles.some((r, i) => r === 'user' && roles[i + 1] === 'user') && !qs.includes(Q.refusal) && !qs.includes(Q.refusalAfterAction) && JSON.stringify(qs) === JSON.stringify([Q.mixed, Q.actions, Q.view, Q.text]),
+      !roles.some((r, i) => r === 'user' && roles[i + 1] === 'user') && !qs.includes(Q.refusal) && !qs.includes(Q.refusalAfterAction) && JSON.stringify(qs) === JSON.stringify([Q.mixed, Q.actions, Q.actionProject, Q.actionSearch, Q.view, Q.text]),
       { roles, qs }
     );
 

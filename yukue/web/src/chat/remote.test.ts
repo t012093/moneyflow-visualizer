@@ -11,8 +11,24 @@ import type { AskOptions, ChatContext, ChatProvider, ChatReply } from './types.t
 
 /* サーバーの答えは、scripts/record-chat-streams.mjs で本物のサーバーのコードから記録したもの（src/test/chat-streams.json） */
 type Recorded = { status: number; headers: Record<string, string>; body: string };
-const STREAMS = recorded.streams as Record<'text' | 'tools' | 'actions' | 'long' | 'limit' | 'refusal' | 'refusalAfterAction' | 'view' | 'error', Recorded & { question: string }>;
+const STREAMS = recorded.streams as Record<
+  'text' | 'tools' | 'actions' | 'actionProject' | 'actionSearch' | 'long' | 'limit' | 'refusal' | 'refusalAfterAction' | 'view' | 'error',
+  Recorded & { question: string }
+>;
 const REFUSALS = recorded.refusals as Record<'not_configured' | 'rate_limited' | 'daily_limit' | 'forbidden_origin' | 'invalid_request' | 'too_large', Recorded>;
+
+/**
+ * 手で足した答え（記録ではない）：いまのサーバーは、1回の答えで画面の操作を1つまでしか送らない。
+ * 画面の側は、いくつ届いても受け取れるようにしておくので、記録した答えの操作のすぐあとに、操作を2つ手で足して確かめる
+ */
+const EXTRA_ACTIONS =
+  'event: action\ndata: {"type":"action","label":"この事業を開く","action":{"kind":"project","id":"002304"}}\n\n' +
+  'event: action\ndata: {"type":"action","label":"「全国健康保険協会」で探す","action":{"kind":"search","query":"全国健康保険協会"}}\n\n';
+const MANY_ACTIONS = (() => {
+  const b = STREAMS.actions.body;
+  const end = b.indexOf('\n\n', b.indexOf('event: action')) + 2;
+  return { ...STREAMS.actions, body: b.slice(0, end) + EXTRA_ACTIONS + b.slice(end) };
+})();
 
 const enc = new TextEncoder();
 const BASE = 'http://127.0.0.1:4352';
@@ -116,16 +132,33 @@ describe('サーバーのAIが答える：記録した答えを読む', () => {
     expect(r.reply.note).toBeUndefined();
   });
 
-  it('画面の操作がいくつも届く：届いた順に、どれも残す（画面には、届くたびに知らせる）', async () => {
+  it('AIが画面の操作を3つ頼んでも、サーバーが送るのは最初の1つだけ（記録した答え）', async () => {
     const r = await run(STREAMS.actions);
+    expect(r.reply.actions).toEqual([{ label: 'この支出先を開く', run: { kind: 'payee', id: '7010005013337' } }]);
+    expect(r.actions).toEqual(r.reply.actions);
+    // 調べている1行は、新しいものに置きかわる（頼まれた道具の数だけ出る）
+    expect(r.activity.filter(a => a)).toEqual(['支出先を調べています', '事業の予算と支出先を調べています', '画面を切り替えています', '画面を切り替えています', '画面を切り替えています']);
+    expect(r.reply.text).toContain('全国健康保険協会への支出の記録は13件あり、合わせて13.5兆円です。');
+    // 事業を開く・さがす画面を開くも、それぞれ1つの答えで1つずつ届く
+    const p = await run(STREAMS.actionProject);
+    expect(p.actions).toEqual([{ label: 'この事業を開く', run: { kind: 'project', id: '002304' } }]);
+    expect(p.reply.actions).toEqual(p.actions);
+    expect(p.reply.text).toContain('令和8年度の予算は13.1兆円です。');
+    const q = await run(STREAMS.actionSearch);
+    expect(q.actions).toEqual([{ label: '「全国健康保険協会」で探す', run: { kind: 'search', query: '全国健康保険協会' } }]);
+    expect(q.reply.actions).toEqual(q.actions);
+    expect(q.reply.sources).toEqual([]);
+  });
+
+  it('画面の操作がいくつも届いても（手で足した答え）：届いた順に、どれも残す（画面には、届くたびに知らせる）', async () => {
+    const r = await run(MANY_ACTIONS);
     expect(r.reply.actions).toEqual([
       { label: 'この支出先を開く', run: { kind: 'payee', id: '7010005013337' } },
       { label: 'この事業を開く', run: { kind: 'project', id: '002304' } },
       { label: '「全国健康保険協会」で探す', run: { kind: 'search', query: '全国健康保険協会' } }
     ]);
-    expect(r.actions).toHaveLength(3);
-    // 調べている1行は、新しいものに置きかわる
-    expect(r.activity.filter(a => a)).toEqual(['支出先を調べています', '事業の予算と支出先を調べています', '画面を切り替えています', '画面を切り替えています', '画面を切り替えています']);
+    expect(r.actions).toEqual(r.reply.actions);
+    expect(r.reply.text).toBe((await run(STREAMS.actions)).reply.text);
   });
 
   it('出典：名前と https のリンク。重なりは除く', async () => {
@@ -187,10 +220,12 @@ describe('サーバーのAIが答える：記録した答えを読む', () => {
   });
 
   it('どこで切れて届いても、同じ答えになる（1・2・3・7バイトずつ）', async () => {
-    const whole = await run(STREAMS.actions, { chunk: 100000 });
-    for (const n of [1, 2, 3, 7]) {
-      const r = await run(STREAMS.actions, { chunk: n });
-      expect(r.reply, `${n}バイトずつ`).toEqual(whole.reply);
+    for (const answer of [STREAMS.actions, MANY_ACTIONS]) {
+      const whole = await run(answer, { chunk: 100000 });
+      for (const n of [1, 2, 3, 7]) {
+        const r = await run(answer, { chunk: n });
+        expect(r.reply, `${n}バイトずつ`).toEqual(whole.reply);
+      }
     }
   });
 
@@ -258,7 +293,7 @@ describe('サーバーのAIが答える：受け付ける前に断られたと�
     expect(rate.reply).toEqual({ text: '', by: 'ai', reach: 'up', note: { kind: 'wait', text: '短い時間に多く使われています。約10分待ってから、もう一度お試しください。' } });
     const daily = await run(REFUSALS.daily_limit);
     expect(daily.fallback).not.toHaveBeenCalled();
-    expect(daily.reply.note).toEqual({ kind: 'wait', text: 'きょう受け付けられる回数の上限に達しました。日付が変わってから、もう一度お試しください。（あと約12時間）' });
+    expect(daily.reply.note).toEqual({ kind: 'wait', text: 'きょうAIが答えられる上限に達しました。日付が変わってから、もう一度お試しください。（あと約12時間）' });
     // 文のない 429 でも、待ち時間を出す
     const bare = await run({ status: 429, headers: { 'retry-after': '90' }, body: '' });
     expect(bare.reply.note).toEqual({ kind: 'wait', text: NOTE.busy + '（あと約2分）' });

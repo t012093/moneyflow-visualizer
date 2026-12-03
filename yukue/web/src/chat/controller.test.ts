@@ -65,21 +65,50 @@ function setup(answers: Recorded[], gapMs = 0, opt: { frame?: FrameScheduler; he
 const sse = (body: string): Recorded => ({ status: 200, headers: { 'content-type': 'text/event-stream' }, body });
 
 describe('会話の進行（サーバーのAI）', () => {
-  it('画面の操作は、最初の1つだけを届いたときに実行し、どれもボタンとして残す', async () => {
-    const { store, chat, hash } = setup([STREAMS.actions!]);
+  it('画面の操作は、届いたときに実行してボタンとして残す。前の答えのボタンも、あとから押せる（記録した答え）', async () => {
+    const { store, chat, hash } = setup([STREAMS.actions!, STREAMS.actionProject!, STREAMS.actionSearch!]);
     const go = vi.spyOn(store, 'go');
     await chat.ask('全国健康保険協会には、いくら出ている？');
     const m = chat.getState().messages[2]!;
     expect(m.by).toBe('ai');
     expect(m.text).toContain('13.5兆円');
-    expect(m.actions?.map(a => a.run.kind)).toEqual(['payee', 'project', 'search']);
-    expect(replyButtons(m)).toHaveLength(3);
-    // 実行したのは最初の1つ（支出先）だけ
+    // AIは操作を3つ頼んだが、サーバーが送るのは最初の1つ（支出先）だけ
+    expect(m.actions?.map(a => a.run.kind)).toEqual(['payee']);
+    expect(replyButtons(m)).toHaveLength(1);
     expect(go).toHaveBeenCalledTimes(1);
     expect(store.getState().view).toBe('payee');
     expect(hash()).toBe('payee/7010005013337');
     expect(m.sources?.length).toBe(2);
     expect(m.activity).toBeNull();
+    // 次の質問で事業を開き、その次でさがす画面を開く
+    await chat.ask('保険料等交付金の事業を開いて');
+    expect(chat.getState().messages[4]!.actions?.map(a => a.run.kind)).toEqual(['project']);
+    expect(store.getState().view).toBe('project');
+    await chat.ask('全国健康保険協会が出てくるものを探して');
+    expect(chat.getState().messages[6]!.actions?.map(a => a.run.kind)).toEqual(['search']);
+    expect(hash()).toBe('search/' + encodeURIComponent('全国健康保険協会'));
+    expect(go).toHaveBeenCalledTimes(3);
+    // 前の答えのボタンを押すと、その画面へ戻る
+    chat.runAction(m.actions![0]!.run);
+    expect(hash()).toBe('payee/7010005013337');
+  });
+
+  it('画面の操作がいくつも届いても（手で足した答え）、実行するのは最初の1つだけ。どれもボタンとして残す', async () => {
+    // いまのサーバーは1回の答えに1つまでしか送らない。記録した答えの操作のすぐあとに、2つ手で足す
+    const b = STREAMS.actions!.body;
+    const end = b.indexOf('\n\n', b.indexOf('event: action')) + 2;
+    const extra =
+      'event: action\ndata: {"type":"action","label":"この事業を開く","action":{"kind":"project","id":"002304"}}\n\n' +
+      'event: action\ndata: {"type":"action","label":"「全国健康保険協会」で探す","action":{"kind":"search","query":"全国健康保険協会"}}\n\n';
+    const { store, chat, hash } = setup([sse(b.slice(0, end) + extra + b.slice(end))]);
+    const go = vi.spyOn(store, 'go');
+    await chat.ask('全国健康保険協会には、いくら出ている？');
+    const m = chat.getState().messages[2]!;
+    expect(m.actions?.map(a => a.run.kind)).toEqual(['payee', 'project', 'search']);
+    expect(replyButtons(m)).toHaveLength(3);
+    // 実行したのは最初の1つ（支出先）だけ
+    expect(go).toHaveBeenCalledTimes(1);
+    expect(hash()).toBe('payee/7010005013337');
     // ボタンを押すと、その画面へ
     chat.runAction(m.actions![1]!.run);
     expect(store.getState().view).toBe('project');

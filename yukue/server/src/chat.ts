@@ -10,10 +10,10 @@ import type {
 } from '@anthropic-ai/sdk/resources/beta/messages/messages';
 import type { ChatErrorCode, ChatEvent, ChatRequest, ChatStop, ChatTurn, ChatUsage } from '../../shared/chat.ts';
 import type { SourceLink } from '../../shared/types.ts';
-import { fallbackParams, isApiError, readUsage, type ModelClient } from './anthropic.ts';
+import { fallbackParams, isApiError, readUsage, type ModelClient, type ModelStream, type UsageCount } from './anthropic.ts';
 import type { Config } from './config.ts';
 import type { DataStore } from './data.ts';
-import { dedupeSources, todayJst } from './text.ts';
+import { clip, dedupeSources, todayJst } from './text.ts';
 import { inputJsonSchema, TOOL_BY_NAME, TOOLS, type ToolResult } from './tools.ts';
 
 /**
@@ -62,7 +62,10 @@ export const CHAT_TOOL_DEFS: BetaTool[] = TOOLS.map(t => ({
 }));
 
 /** 1回のAIの返事の中で実行する道具の数の上限 */
-const MAX_TOOL_CALLS_PER_TURN = 8;
+export const MAX_TOOL_CALLS_PER_TURN = 8;
+
+/** 入力が合わなかった道具に、受け取った入力を添えて返すときの上限（文字数）。長いものは添えない */
+const MAX_ECHO_CHARS = 500;
 
 const MSG = {
   limitTurns: '調べる回数の上限に達したため、ここまでで止めました。質問を分けて聞いてみてください。',
@@ -70,7 +73,18 @@ const MSG = {
   refusal: 'この質問には、お答えできませんでした。聞き方を変えて、もう一度お試しください。',
   upstream: 'AIの応答を受け取れませんでした。少し時間をおいて、もう一度お試しください。',
   timeout: '答えに時間がかかりすぎたため、止めました。質問をしぼって、もう一度お試しください。',
-  internal: 'うまく答えを作れませんでした。もう一度お試しください。'
+  internal: 'うまく答えを作れませんでした。もう一度お試しください。',
+  limitBudget: 'きょうAIが答えられる量の上限に達したため、ここまでで止めました。日付が変わってから、もう一度お試しください。',
+  limitClient: 'お使いの回線から、きょう使える分に達したため、ここまでで止めました。日付が変わってから、もう一度お試しください。',
+  busy: 'いま同時に答えている質問が多いため、ここまでで止めました。少し待ってから、もう一度お試しください。'
+};
+
+/** AIに返す、決まった短い結果 */
+const TOOL_NOTE = {
+  /** この質問で道具の結果として渡せる量を使い切った */
+  full: 'この質問で調べられる量の上限に達しました。ここまでに調べた結果で答えてください。',
+  /** 2つ目の画面の切り替え */
+  oneMove: (label: string) => `画面の切り替えは、1回の答えで1回までです。すでに「${label}」を表示したので、これは表示していません。`
 };
 
 /* ---------- 受け取ったものの確かめ ---------- */
@@ -157,8 +171,8 @@ export function echoContent(content: BetaContentBlock[]): BetaContentBlockParam[
   return kept as BetaContentBlockParam[];
 }
 
-/** 道具の結果を、上限の文字数におさめた JSON にする（一覧を短くし、それでも長ければ途中で切る） */
-export function fitJson(value: unknown, max: number): string {
+/** 道具の結果を、一覧を短くして、上限の文字数におさめた JSON にする。一覧を短くしても入らなければ null */
+export function shrinkJson(value: unknown, max: number): string | null {
   let s = JSON.stringify(value);
   if (s.length <= max) return s;
   const copy = structuredClone(value) as Record<string, unknown>;
@@ -166,7 +180,15 @@ export function fitJson(value: unknown, max: number): string {
     if (!halveArrays(copy)) break;
     s = JSON.stringify({ ...copy, truncated: '長いため、一覧の一部を省きました' });
   }
-  return s.length > max ? s.slice(0, max - 30) + '…（長いため途中まで）' : s;
+  return s.length > max ? null : s;
+}
+
+/** 道具の結果を、上限の文字数におさめた JSON にする（一覧を短くし、それでも長ければ途中で切る） */
+export function fitJson(value: unknown, max: number): string {
+  const s = shrinkJson(value, max);
+  if (s != null) return s;
+  const whole = JSON.stringify(value);
+  return whole.slice(0, max - 30) + '…（長いため途中まで）';
 }
 
 /** いちばん長い一覧を半分にする。短くできたら true */
@@ -185,13 +207,59 @@ function halveArrays(v: unknown): boolean {
   return true;
 }
 
+/* ---------- 使う額の見込み ---------- */
+
+/** 指示文と道具の定義の字数（毎回同じ） */
+export const FIXED_CHARS = SYSTEM_PROMPT.length + JSON.stringify(CHAT_TOOL_DEFS).length;
+
+type Pricing = Pick<Config['chat'], 'maxTokens' | 'prices' | 'tokensPerChar'>;
+
+/** まだ API に数えられていない文の字数を、トークン数の見込みにする（1字を tokensPerChar トークンと見る） */
+export const charTokens = (chars: number, chat: Pick<Config['chat'], 'tokensPerChar'>): number => Math.ceil(chars * chat.tokensPerChar);
+
+/**
+ * AIを1回呼ぶのに、多くていくらかかるかの見込み（ドル）。呼ぶ前に、この額を取っておく。
+ * 読む量 inTokens は、キャッシュに書く料金と読む料金の高いほうで数える（キャッシュに当たらなかったときがいちばん高いため）。
+ * 書く量は、1回の上限（maxTokens）いっぱいで数える
+ */
+export function callReserveUsd(inTokens: number, chat: Pricing): number {
+  const p = chat.prices;
+  return (inTokens * Math.max(p.input, p.cacheWrite) + chat.maxTokens * p.output) / 1e6;
+}
+
+/** 最初の呼び出しで取っておく額：指示文と道具の定義と、送るやりとり（JSON）の字数から見込む */
+export function firstCallReserveUsd(req: ChatRequest, today: string, chat: Pricing): number {
+  return callReserveUsd(charTokens(FIXED_CHARS + JSON.stringify(buildMessages(req, today)).length, chat), chat);
+}
+
 /* ---------- 会話の進行 ---------- */
+
+/** 使った量なし（呼ばなかったとき） */
+const NOTHING: UsageCount = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 };
+
+/** 取っておけなかったときの理由。all：全体の1日の分／client：その人の1日の分／busy：同時に動いている呼び出しが多い */
+export type MeterRefusal = 'all' | 'client' | 'busy';
+
+/**
+ * 使う額の数え（1日の額の上限）。AIを呼ぶ前に毎回（最初の1回も）、かかりうる額を hold で取っておき、
+ * 呼び終えたら settle で、実際に使った量に置きかえる。渡さないとき（テストなど）は数えない
+ */
+export interface UsageMeter {
+  /** これから呼ぶ1回のために、額 usd を取っておく。取っておけないときは、止める理由 */
+  hold(usd: number): MeterRefusal | null;
+  /**
+   * 取っておいた額を、実際に使った量に置きかえる。used が null（使った量が返ってこなかった）なら、取っておいた額を使ったことにする。
+   * partial：途中で失敗した回の、届いていたところまでの数（取っておいた額より少なくは数えない）
+   */
+  settle(used: UsageCount | null, partial?: boolean): void;
+}
 
 export interface ChatDeps {
   client: ModelClient;
   data: DataStore;
   chat: Config['chat'];
   now?: () => Date;
+  meter?: UsageMeter;
 }
 
 /** ログ用のまとめ（会話の中身は入れない） */
@@ -201,6 +269,8 @@ export interface ChatSummary {
   tools: string[];
   /** 安全上の理由で別のモデルに引き継がれた回があれば、答えたモデル */
   fallbackModels?: string[];
+  /** 呼ぶ前に見込んだ、読む量の合計（トークン。実際の数と比べて、見込みの確かさを見るため） */
+  estIn: number;
   error?: string;
 }
 
@@ -211,55 +281,116 @@ export async function runChat(req: ChatRequest, deps: ChatDeps, emit: (ev: ChatE
   const usage: ChatUsage = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, turns: 0 };
   const sources: SourceLink[] = [];
   const toolsUsed: string[] = [];
-  const shown = new Set<string>();
   const fallbackModels = new Set<string>();
+  /** この答えで画面を動かした操作（1回の答えで1回まで） */
+  let moved: { key: string; label: string } | null = null;
+  /** この質問で、道具の結果としてAIに渡せる残りの文字数 */
+  let resultRoom = chat.maxToolResultTotalChars;
+  /**
+   * 次の呼び出しで読む量の見込みのもと。counted：API が数えた分（前の回で読んだ量と書いた量）。まだないときは null で、
+   * 送るもの全体を字数から見込む。addedChars：そのあとに足した道具の結果の字数
+   */
+  let counted: number | null = null;
+  let addedChars = 0;
+  let estIn = 0;
   let stop: ChatStop = 'end';
   let message: string | undefined;
   let error: string | undefined;
 
+  /** 渡せる量を使い切ったときの、決まった短い結果（残りの量からは引かない） */
+  const full = (u: BetaToolUseBlock): BetaToolResultBlockParam => ({ type: 'tool_result', tool_use_id: u.id, is_error: true, content: TOOL_NOTE.full });
+  /** 道具の結果を、この質問の残りの量から引いて返す。残りに入らないときは、決まった短い結果にする */
+  const answer = (u: BetaToolUseBlock, content: string, isError = false): BetaToolResultBlockParam => {
+    if (content.length > resultRoom) return full(u);
+    resultRoom -= content.length;
+    return { type: 'tool_result', tool_use_id: u.id, ...(isError ? { is_error: true } : {}), content };
+  };
+
   const runTool = (u: BetaToolUseBlock): BetaToolResultBlockParam => {
+    // この質問で渡せる量を使い切ったら、もう道具は動かさない
+    if (resultRoom < 200) return full(u);
     const t = TOOL_BY_NAME.get(u.name);
-    if (!t) return { type: 'tool_result', tool_use_id: u.id, is_error: true, content: `「${u.name}」という道具はありません。` };
+    if (!t) return answer(u, `「${clip(u.name, 64)}」という道具はありません。`, true);
     const r = t.run(u.input, { data, today });
     toolsUsed.push(t.name);
-    // 入力が壊れていた・形が合わないときは、受け取った入力をそのまま返して、やり直してもらう
-    if (!r.ok) return { type: 'tool_result', tool_use_id: u.id, is_error: true, content: JSON.stringify({ error: r.error, received: u.input }) };
+    // 入力が壊れていた・形が合わないときは、受け取った入力を添えて、やり直してもらう（長い入力は添えない）
+    if (!r.ok) {
+      const received = JSON.stringify(u.input ?? null);
+      return answer(u, JSON.stringify({ error: r.error, ...(received.length <= MAX_ECHO_CHARS ? { received: u.input } : {}) }), true);
+    }
     let result: ToolResult | Omit<ToolResult, 'screen'> & { screen: string } = r.result;
     if (r.result.screen) {
       const { label, action } = r.result.screen;
       const key = JSON.stringify(action);
-      if (!shown.has(key)) {
-        shown.add(key);
+      if (!moved) {
+        moved = { key, label };
         emit({ type: 'action', label, action });
+        // AIには、画面を動かしたことだけを短く伝える
+        result = { ...r.result, screen: `画面に「${label}」を表示しました。` };
+      } else if (moved.key === key) {
+        result = { ...r.result, screen: `画面には、すでに「${label}」を表示しています。` };
+      } else {
+        // 画面を動かすのは1回の答えで1回まで（データの中の文にAIが動かされても、画面を何度も動かさない）
+        if (t.chatOnly) return answer(u, TOOL_NOTE.oneMove(moved.label), true);
+        result = { ...r.result, screen: `画面は切り替えていません（1回の答えで1回までです。すでに「${moved.label}」を表示しています）。` };
       }
-      // AIには、画面を動かしたことだけを短く伝える
-      result = { ...r.result, screen: `画面に「${label}」を表示しました。` };
     }
+    // 1つの結果の上限（maxToolResultChars）より残りが多いときは、上限におさめる（一覧を短くし、それでも長ければ途中で切る）。
+    // 残りが少ないときは、一覧を短くして入れば渡し、入らなければ決まった短い文にする（途中で切れた JSON は渡さない）
+    const cap = chat.maxToolResultChars;
+    const content = resultRoom >= cap ? fitJson(result, cap) : shrinkJson(result, resultRoom);
+    if (content == null || content.length > resultRoom) return full(u);
+    // 出典は、AIに渡した結果の分だけを集める
     sources.push(...r.result.sources);
-    return { type: 'tool_result', tool_use_id: u.id, content: fitJson(result, chat.maxToolResultChars) };
+    return answer(u, content);
+  };
+
+  /** 1回の呼び出しで使った量を、この質問の合計に足す（ログと画面への報告用） */
+  const count = (used: UsageCount): void => {
+    usage.input += used.input;
+    usage.output += used.output;
+    usage.cacheRead += used.cacheRead;
+    usage.cacheWrite += used.cacheWrite;
   };
 
   try {
     let retries = 0;
     const announced = new Set<string>();
     for (let turn = 1; turn <= chat.maxTurns; ) {
+      // 呼ぶ前に毎回（最初の1回も）、この1回にかかりうる額を取っておく。取っておけなければ、呼ばずに止める
+      // （同時に動いている呼び出しの分も数えたうえで、1日の額と、その人の分を超えないようにするため）
+      const est = counted == null ? charTokens(FIXED_CHARS + JSON.stringify(messages).length, chat) : counted + charTokens(addedChars, chat);
+      const refused = deps.meter?.hold(callReserveUsd(est, chat)) ?? null;
+      if (refused) {
+        stop = 'limit';
+        message = refused === 'all' ? MSG.limitBudget : refused === 'client' ? MSG.limitClient : MSG.busy;
+        break;
+      }
+      estIn += est;
       const last = turn === chat.maxTurns;
-      const stream = client.stream(
-        {
-          model: chat.model,
-          max_tokens: chat.maxTokens,
-          system: SYSTEM_BLOCKS,
-          tools: CHAT_TOOL_DEFS,
-          messages,
-          output_config: { effort: chat.effort },
-          // 指示文の区切りに加えて、伸びていくやりとりの末尾にも自動でキャッシュの区切りを置く
-          cache_control: { type: 'ephemeral' },
-          // 最後の1回は道具を使わせず、そこまでに調べた分で答えてもらう
-          ...(last ? { tool_choice: { type: 'none' } } : {}),
-          ...fallbackParams(chat.model)
-        },
-        { signal }
-      );
+      let stream: ModelStream;
+      try {
+        stream = client.stream(
+          {
+            model: chat.model,
+            max_tokens: chat.maxTokens,
+            system: SYSTEM_BLOCKS,
+            tools: CHAT_TOOL_DEFS,
+            messages,
+            output_config: { effort: chat.effort },
+            // 指示文の区切りに加えて、伸びていくやりとりの末尾にも自動でキャッシュの区切りを置く
+            cache_control: { type: 'ephemeral' },
+            // 最後の1回は道具を使わせず、そこまでに調べた分で答えてもらう
+            ...(last ? { tool_choice: { type: 'none' } } : {}),
+            ...fallbackParams(chat.model)
+          },
+          { signal }
+        );
+      } catch (e) {
+        // 送る前に失敗した（呼んでいない）ので、取っておいた額は取り消す
+        deps.meter?.settle(NOTHING);
+        throw e;
+      }
       let streamedText = false;
       let msg: BetaMessage;
       // この回で届いた分の使った量（途中で失敗したときに数えるため）
@@ -285,12 +416,16 @@ export async function runChat(req: ChatRequest, deps: ChatDeps, emit: (ev: ChatE
         }
         msg = await stream.finalMessage();
       } catch (e) {
-        // 失敗した回も料金がかかるので、届いていた分の使った量を数え、呼んだ回に入れる
-        usage.input += seen.input;
-        usage.output += seen.output;
-        usage.cacheRead += seen.cacheRead;
-        usage.cacheWrite += seen.cacheWrite;
-        if (seen.started) usage.turns++;
+        // 失敗した回も料金がかかるので、届いていた分の使った量を数え、呼んだ回に入れる。
+        // 1日の額には、取っておいた額（届いた数がそれより多ければ、その数）を使ったことにする
+        count(seen);
+        deps.meter?.settle(seen.started ? seen : null, true);
+        if (seen.started) {
+          usage.turns++;
+          // やり直すときは同じものを送るので、読む量は、いま API が数えた数（message_start の数）になる
+          counted = seen.input + seen.cacheRead + seen.cacheWrite;
+          addedChars = 0;
+        }
         // 道具の入力のJSONが読めなかった・通信が途中で切れたときは、同じ回をやり直す（続けて2回まで）。
         // やり直しも呼んだ回に数え、上限（maxTurns）を超えては呼ばない。
         // API のエラー、中断、すでに文を流したあとは、やり直さない
@@ -305,10 +440,11 @@ export async function runChat(req: ChatRequest, deps: ChatDeps, emit: (ev: ChatE
       usage.turns++;
       // 引き継ぎがあった回は、断ったモデルの分も数える（usage.iterations）
       const used = readUsage(msg.usage);
-      usage.input += used.input;
-      usage.output += used.output;
-      usage.cacheRead += used.cacheRead;
-      usage.cacheWrite += used.cacheWrite;
+      count(used);
+      deps.meter?.settle(used);
+      // 次の回は、この回に読んだものと書いたものを、もう一度読む（そのあとに足す道具の結果は、字数から見込む）
+      counted = used.input + used.cacheRead + used.cacheWrite + used.output;
+      addedChars = 0;
       if (used.fallbackModel) fallbackModels.add(used.fallbackModel);
 
       if (msg.stop_reason === 'refusal') {
@@ -339,7 +475,9 @@ export async function runChat(req: ChatRequest, deps: ChatDeps, emit: (ev: ChatE
             ? runTool(u)
             : ({ type: 'tool_result', tool_use_id: u.id, is_error: true, content: `一度に呼べる道具は${MAX_TOOL_CALLS_PER_TURN}つまでです。` } satisfies BetaToolResultBlockParam)
         );
-        messages.push({ role: 'user', content: results });
+        const toolTurn: BetaMessageParam = { role: 'user', content: results };
+        messages.push(toolTurn);
+        addedChars += JSON.stringify(toolTurn).length;
         continue;
       }
       if (msg.stop_reason === 'max_tokens' || msg.stop_reason === 'model_context_window_exceeded') {
@@ -359,5 +497,5 @@ export async function runChat(req: ChatRequest, deps: ChatDeps, emit: (ev: ChatE
 
   emit({ type: 'sources', sources: dedupeSources(sources) });
   emit({ type: 'done', stop, usage, ...(message ? { message } : {}) });
-  return { stop, usage, tools: toolsUsed, ...(fallbackModels.size ? { fallbackModels: [...fallbackModels] } : {}), ...(error ? { error } : {}) };
+  return { stop, usage, tools: toolsUsed, estIn, ...(fallbackModels.size ? { fallbackModels: [...fallbackModels] } : {}), ...(error ? { error } : {}) };
 }

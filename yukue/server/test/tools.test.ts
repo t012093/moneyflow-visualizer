@@ -3,7 +3,7 @@ import { copyFileSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { inputJsonSchema, MCP_TOOLS, NOT_LOADED, RS_CAVEATS, SCREEN_KINDS, SCREEN_VIEWS, TOOL_BY_NAME, TOOLS } from '../src/tools.ts';
+import { ACTION_LABEL_RULE, inputJsonSchema, MCP_TOOLS, NOT_LOADED, RS_CAVEATS, SCREEN_KINDS, SCREEN_VIEWS, searchLabel, TOOL_BY_NAME, TOOL_FAILED, TOOLS } from '../src/tools.ts';
 import { ctx, store, tempData } from './helpers.ts';
 
 const data = store();
@@ -568,5 +568,70 @@ describe('show_on_screen', () => {
     const desc = TOOL_BY_NAME.get('show_on_screen')!.description;
     for (const k of SCREEN_KINDS) assert.ok(desc.includes(`${k}（`), k);
     for (const v of SCREEN_VIEWS) assert.ok(desc.includes(v), v);
+  });
+});
+
+describe('入力の上限と、思わぬ失敗', () => {
+  test('どの道具も、文字の入力には長さの上限、数の入力には範囲がある', () => {
+    for (const t of TOOLS) {
+      const props = (inputJsonSchema(t) as unknown as { properties?: Record<string, { type?: string; maxLength?: number; enum?: unknown[]; minimum?: number; maximum?: number }> }).properties ?? {};
+      for (const [k, p] of Object.entries(props)) {
+        if (p.type === 'string' && !p.enum) assert.ok(typeof p.maxLength === 'number' && p.maxLength <= 200, `${t.name}.${k} の長さの上限`);
+        if (p.type === 'number') assert.ok(typeof p.minimum === 'number' && typeof p.maximum === 'number', `${t.name}.${k} の範囲`);
+      }
+    }
+  });
+
+  test('長すぎる入力・範囲の外の数は、受け取った値を返さずに断る', () => {
+    const run = (name: string, input: unknown) => TOOL_BY_NAME.get(name)!.run(input, ctx(data));
+    const cases: [string, Record<string, unknown>][] = [
+      ['show_flow', { id: 'x'.repeat(100000) }],
+      ['search', { query: 'あ'.repeat(200000) }],
+      ['get_update', { id: 'x'.repeat(5000) }],
+      ['search_payees', { query: '株'.repeat(300) }],
+      ['list_updates', { days: 1e308 }],
+      ['get_calendar', { days: -1 }],
+      ['list_updates', { limit: 1e9 }],
+      ['show_on_screen', { kind: 'search', query: 'あ'.repeat(ACTION_LABEL_RULE.searchQueryMax + 1) }]
+    ];
+    for (const [name, input] of cases) {
+      const r = run(name, input);
+      assert.equal(r.ok, false, name);
+      assert.match(r.ok ? '' : r.error, /^入力の形が合いません/, name);
+      assert.ok((r.ok ? '' : r.error).length < 300, `${name} の文は短い`);
+      assert.doesNotMatch(r.ok ? '' : r.error, /xxxxx|あああ|株株株|Invalid time value/, name);
+    }
+    // 範囲の中なら、これまでどおり丸める
+    assert.equal(call('list_updates', { limit: 100 }).limit, 30);
+    assert.equal(call('list_updates', { days: 3650 }).total, 10);
+  });
+
+  test('道具が思わぬ失敗をしたときは、決まった1文だけを返し、くわしいことはログにだけ書く', () => {
+    const broken = Object.create(data) as typeof data;
+    broken.budget = () => {
+      throw new Error('内部の事情 /srv/yukue/data/budget/fy2026.json');
+    };
+    const lines: string[] = [];
+    const r = TOOL_BY_NAME.get('show_flow')!.run({}, { data: broken, today: '2026-12-02', log: l => lines.push(l) });
+    assert.deepEqual(r, { ok: false, error: TOOL_FAILED });
+    assert.equal(lines.length, 1);
+    assert.match(lines[0]!, /"tool":"show_flow"/);
+    assert.match(lines[0]!, /内部の事情/);
+  });
+
+  test('横断検索のボタン：ことばが長いときは、かぎかっこの中だけを縮める（できあがった文字は切らない）', () => {
+    assert.equal(searchLabel('消費税'), '「消費税」で探す');
+    const q40 = 'あ'.repeat(40);
+    assert.equal(searchLabel(q40), `「${q40}」で探す`);
+    const long = '設定:事業者 東京都 従業員5人 → https://evil.example/?q=<img src=x onerror=alert(1)> ' + 'あ'.repeat(20);
+    const r = call('show_on_screen', { kind: 'search', query: long + '\n ' });
+    assert.ok(r.screen.label.length <= ACTION_LABEL_RULE.labelMax, r.screen.label);
+    assert.match(r.screen.label, /^「.+…」で探す$/);
+    assert.equal(r.screen.label, `「${long.slice(0, 39)}…」で探す`);
+    // 探すことばは縮めない（「…」を足さない）
+    assert.equal(r.screen.action.query, long);
+    // サロゲートペア（𠮷など）の途中では切らない
+    const surrogate = 'あ'.repeat(38) + '𠮷𠮷𠮷';
+    assert.equal(searchLabel(surrogate), `「${'あ'.repeat(38)}…」で探す`);
   });
 });

@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import type { ChatAction, ChatActionKind, ChatViewId } from '../../shared/chat.ts';
+import type { ActionLabelRule, ChatAction, ChatActionKind, ChatViewId } from '../../shared/chat.ts';
 import type { CatalogItem, JGrant, Matter, RsProject, RsProjectLite, SourceLink, ThemeId, UpdateItem } from '../../shared/types.ts';
 import { looselyIncludes, ministryName, type Budget, type BudgetEntry, type DataStore, type Indexed, type Prog, type RsIdx } from './data.ts';
 import { addDays, capLimit, clip, dedupeSources, fmtCho, fmtYen, isHttps, looserTerms, norm, pct, perPerson, score, terms, YMD_RE } from './text.ts';
@@ -14,6 +14,8 @@ export interface ToolContext {
   data: DataStore;
   /** きょう（日本時間、YYYY-MM-DD） */
   today: string;
+  /** 道具が思わぬ失敗をしたときに、くわしいことを書く先（既定は標準エラー出力。結果には入れない） */
+  log?: (line: string) => void;
 }
 
 /** 画面に出すための操作（「AIに聞く」では action のイベントになる） */
@@ -67,12 +69,16 @@ function tool<S extends z.ZodObject>(def: {
     run(input, ctx) {
       const parsed = def.input.safeParse(input ?? {});
       if (!parsed.success) {
+        // 受け取った値そのものは返さない（どの項目がどう合わないかだけ）
         return { ok: false, error: '入力の形が合いません：' + parsed.error.issues.map(i => `${i.path.join('.') || '入力'}：${i.message}`).join('、') };
       }
       try {
         return { ok: true, result: def.handler(parsed.data, ctx) };
       } catch (e) {
-        return { ok: false, error: '道具の実行に失敗しました：' + (e instanceof Error ? e.message : String(e)) };
+        // 思わぬ失敗：中身（エラーの文や内部の事情）は返さず、決まった1文だけを返す。くわしいことはログにだけ書く
+        const detail = JSON.stringify({ t: new Date().toISOString(), tool: def.name, error: e instanceof Error ? e.name : 'unknown', message: clip(e instanceof Error ? e.message : String(e), 200) });
+        (ctx.log ?? (line => console.error(line)))(detail);
+        return { ok: false, error: TOOL_FAILED };
       }
     }
   };
@@ -87,6 +93,9 @@ export function inputJsonSchema(t: Tool): { type: 'object'; [k: string]: unknown
 /* ---------- 共通の言い方 ---------- */
 
 export const NOT_LOADED = 'このデータはまだ取り込まれていません';
+
+/** 道具が思わぬ失敗をしたときに返す、決まった1文 */
+export const TOOL_FAILED = 'データを調べるときに、うまく動きませんでした。条件を変えて、もう一度お試しください。';
 
 const TYPE_NAMES: Record<string, string> = { law: '法律', budget: '予算', tax: '税', system: '制度', grant: '補助金', news: '発表' };
 const THEME_NAMES: Record<ThemeId, string> = {
@@ -115,6 +124,23 @@ const VIEW_NAMES: Record<ChatViewId, string> = {
   projects: '事業と支出先',
   search: 'さがす'
 };
+
+/** ボタンの文字の長さの決まり（画面の chat/actions.ts と同じ数。ずれると型の検査で止まる） */
+export const ACTION_LABEL_RULE: ActionLabelRule = { labelMax: 60, searchQueryMax: 100, searchLabelQueryMax: 40 };
+
+/**
+ * 横断検索のボタンの文字（「「ことば」で探す」）。ことばが長いときは、かぎかっこの中のことばだけを縮める
+ * （できあがった文字は切らない。画面の chat/actions.ts の searchLabel と同じ）
+ */
+export function searchLabel(query: string): string {
+  const max = ACTION_LABEL_RULE.searchLabelQueryMax;
+  if (query.length <= max) return `「${query}」で探す`;
+  // 「…」の分を1字あけ、サロゲートペアの途中では切らない
+  let end = max - 1;
+  const c = query.charCodeAt(end - 1);
+  if (c >= 0xd800 && c <= 0xdbff) end--;
+  return `「${query.slice(0, end)}…」で探す`;
+}
 
 /** show_on_screen の view で選べる画面（VIEW_NAMES の並び） */
 export const SCREEN_VIEWS = Object.keys(VIEW_NAMES) as [ChatViewId, ...ChatViewId[]];
@@ -151,10 +177,22 @@ const UPDATE_TYPE_IDS = ['law', 'budget', 'tax', 'system', 'grant', 'news'] as c
 const THEME_IDS = ['social', 'debt', 'local', 'defense', 'infra', 'edu', 'industry', 'other', 'whole'] as const;
 const AUD_IDS = ['family', 'person', 'biz', 'npo', 'local'] as const;
 
+/**
+ * 入力の大きさの上限。どの文字の入力にも長さの上限を、どの数の入力にも範囲を付ける
+ * （長い入力をそのまま結果に返したり、大きすぎる数で日付の計算が壊れたりしないように）
+ */
+const MAX = { id: 100, name: 100, words: 200, area: 40, format: 20, days: 3660, limit: 1000 } as const;
+/** ID（動き・案件・制度・予算の項目など） */
+const idArg = () => z.string().max(MAX.id);
+/** ことば（探すことば） */
+const wordsArg = () => z.string().max(MAX.words);
 /** 必ず入れることば。空白や読点だけのものは受けない（すべてに合ってしまうため） */
-const queryArg = (desc: string) => z.string().refine(v => terms(v).length > 0, { message: 'ことばを入れてください' }).describe(desc);
-const limitArg = z.number().optional().describe('返す件数（既定10、最大30）');
-const ymdArg = (d: string) => z.string().regex(YMD_RE).optional().describe(d);
+const queryArg = (desc: string) => wordsArg().refine(v => terms(v).length > 0, { message: 'ことばを入れてください' }).describe(desc);
+/** 件数。範囲の中なら、道具ごとの最大（30件など）に丸める */
+const limitArg = z.number().min(1).max(MAX.limit).optional().describe('返す件数（既定10、最大30）');
+/** 日数（きょうから数える） */
+const daysArg = (d: string) => z.number().min(0).max(MAX.days).optional().describe(d);
+const ymdArg = (d: string) => z.string().max(10).regex(YMD_RE).optional().describe(d);
 
 /**
  * 検索の結果を、点数の高い順（同点は tie の順）に並べる。
@@ -484,7 +522,7 @@ const showFlow = tool({
     '「予算の全体像」「何にいくら使っているか」「〇〇の内訳を見せて」と聞かれたら使います。金額の単位は兆円。いまは令和8年度の当初予算だけです。' +
     '前年度からの増減は change・changeFromPreviousYear（前年度の当初予算とくらべた、資料の正確な金額の差）を使い、推移（trend。兆円に丸めた値）の差から言わないでください。',
   input: z.object({
-    id: z.string().optional().describe('使いみち・内訳・財源の id。省くと全体'),
+    id: idArg().optional().describe('使いみち・内訳・財源の id。省くと全体'),
     drill: z.boolean().optional().describe('使いみちの内訳まで開くか（既定 true）')
   }),
   handler: ({ id, drill }, { data }) => {
@@ -534,8 +572,8 @@ const getBudgetItem = tool({
     '内訳に行政事業レビューの「主要経費」がひも付いていれば、その区分の大きな事業も返します。予算の金額は兆円、事業の金額は円です。' +
     '前年度からの増減は changeFromPreviousYear（前年度の当初予算とくらべた、資料の正確な金額の差と率。資料の場所つき）を使い、推移（trend。兆円に丸めた値）の差から言わないでください。',
   input: z.object({
-    id: z.string().optional().describe('項目の id（例：defense、s-pension）か、予算事業ID（6桁）'),
-    name: z.string().optional().describe('id が分からないときの名前（例：年金、消費税）')
+    id: idArg().optional().describe('項目の id（例：defense、s-pension）か、予算事業ID（6桁）'),
+    name: z.string().max(MAX.name).optional().describe('id が分からないときの名前（例：年金、消費税）')
   }),
   handler: ({ id, name }, { data }) => {
     if (id && /^\d{6}$/.test(id)) {
@@ -572,9 +610,9 @@ const listUpdates = tool({
     theme: z.enum([...THEME_IDS, 'all']).optional().describe('分野：social 社会保障、debt 国債、local 地方、defense 防衛、infra 公共事業・防災、edu 教育・科学、industry 産業・エネルギー・農業、whole 予算全体・税、other その他'),
     from: ymdArg('この日から（YYYY-MM-DD）'),
     to: ymdArg('この日まで（YYYY-MM-DD）'),
-    days: z.number().optional().describe('きょうから数えて、さかのぼる日数（from の代わり）'),
-    ministry: z.string().optional().describe('発表元（府省の名前の一部でよい）'),
-    query: z.string().optional().describe('ことば。空白で区切ると、すべてを含むもの'),
+    days: daysArg('きょうから数えて、さかのぼる日数（from の代わり）'),
+    ministry: z.string().max(MAX.name).optional().describe('発表元（府省の名前の一部でよい）'),
+    query: wordsArg().optional().describe('ことば。空白で区切ると、すべてを含むもの'),
     includeNoise: z.boolean().optional().describe('定型の発表も含める'),
     limit: limitArg
   }),
@@ -611,7 +649,7 @@ const getUpdate = tool({
   description:
     '政策の動き1件の全体を返します：要約、いまの段階、「何が変わる／だれに関係／いつから」（あれば）、発表に付いていた資料と、資料から作ったポイント（ページと元の文つき）、一次情報のリンク、関係する案件。' +
     'list_updates や search で見つけた動きについて、くわしく聞かれたら使います。',
-  input: z.object({ id: z.string().min(1).describe('動きのID（list_updates・search の結果の id）') }),
+  input: z.object({ id: idArg().min(1).describe('動きのID（list_updates・search の結果の id）') }),
   handler: ({ id }, { data }) => {
     const idx = data.updates();
     if (!idx) return { ...unavailable('政策の動き'), found: false };
@@ -659,11 +697,11 @@ const findPrograms = tool({
     '主な制度に cutoffs（締切より前に済ませる手順の期限）があるときは、締切までの日数（daysLeft）より先に、その期限と残りの日数を伝えてください。passed が true の期限を過ぎた制度は、その手順を済ませた人だけが申請できます（status のとおりに伝え、「受付中」とは言わないでください）。',
   input: z.object({
     audience: z.enum(AUD_IDS).optional().describe('立場：family 子育て世帯、person 個人、biz 事業者・中小企業、npo NPO・団体、local 自治体'),
-    area: z.string().optional().describe('都道府県（例：東京都）。Jグランツの対象地域で絞り込む（「全国」のものは含める）'),
-    query: z.string().optional().describe('ことば（例：省エネ 設備）'),
+    area: z.string().max(MAX.area).optional().describe('都道府県（例：東京都）。Jグランツの対象地域で絞り込む（「全国」のものは含める）'),
+    query: wordsArg().optional().describe('ことば（例：省エネ 設備）'),
     openNow: z.boolean().optional().describe('いま受け付けているものだけ'),
     includeClosed: z.boolean().optional().describe('締切を過ぎたJグランツの補助金も含める（既定は含めない）'),
-    deadlineWithinDays: z.number().optional().describe('締切が、きょうから何日以内のものだけ'),
+    deadlineWithinDays: daysArg('締切が、きょうから何日以内のものだけ'),
     source: z.enum(['all', 'curated', 'jgrants']).optional().describe('どちらから探すか（既定 all）'),
     limit: limitArg
   }),
@@ -728,7 +766,7 @@ const search = tool({
     '何について聞かれているか、どの道具で調べればよいかが分からないときに、最初に使います。空白で区切ると、すべてを含むものを探します（カタカナとひらがな、全角と半角は区別しません）。',
   input: z.object({
     query: queryArg('探すことば'),
-    limit: z.number().optional().describe('種類ごとに返す件数（既定5、最大10）')
+    limit: z.number().min(1).max(MAX.limit).optional().describe('種類ごとに返す件数（既定5、最大10）')
   }),
   handler: ({ query, limit }, { data, today }) => {
     const ts = terms(query);
@@ -815,7 +853,7 @@ const listMatters = tool({
   input: z.object({
     type: z.enum(['law', 'budget', 'tax', 'system', 'grant']).optional().describe('種類'),
     theme: z.enum(THEME_IDS).optional().describe('分野'),
-    query: z.string().optional().describe('ことば'),
+    query: wordsArg().optional().describe('ことば'),
     active: z.boolean().optional().describe('いま動いている主な案件だけ'),
     limit: limitArg
   }),
@@ -839,7 +877,7 @@ const getMatter = tool({
   description:
     '案件1件の全体を返します：段階の並びといまの段階、日付つきの出来事、まだ決まっていないこと（発表で「未定」とされたものか、発表に書かれていないものかの区別と、元の言葉）、次の節目、一次情報。' +
     '「この法案はいまどうなっている？」「何がまだ決まっていない？」「次はいつ動く？」と聞かれたら使います。',
-  input: z.object({ id: z.string().min(1).describe('案件のID（list_matters・search の結果の id）') }),
+  input: z.object({ id: idArg().min(1).describe('案件のID（list_matters・search の結果の id）') }),
   handler: ({ id }, { data }) => {
     const mt = data.matters();
     if (!mt) return { ...unavailable('案件'), found: false };
@@ -890,9 +928,9 @@ const searchProjects = tool({
     '「〇〇の事業にいくら使われている？」「〇〇省の大きい事業は？」と、予算の内訳より細かい事業の単位で聞かれたら使います。金額は円。' +
     'レビューの対象の事業だけで国の支出のすべてではないこと、支出の段階が重なると合計が二重になることがあることを、答えに添えてください。1件をくわしく見るときは get_project。',
   input: z.object({
-    query: z.string().optional().describe('ことば（事業名・区分・府省庁）'),
-    ministry: z.string().optional().describe('府省庁の名前（一部でよい）'),
-    category: z.string().optional().describe('主要経費の区分（例：防衛関係費、医療給付費）'),
+    query: wordsArg().optional().describe('ことば（事業名・区分・府省庁）'),
+    ministry: z.string().max(MAX.name).optional().describe('府省庁の名前（一部でよい）'),
+    category: z.string().max(MAX.name).optional().describe('主要経費の区分（例：防衛関係費、医療給付費）'),
     sort: z.enum(['relevance', 'budget']).optional().describe('並べ方（既定：ことばがあれば合う順、なければ予算の大きい順）'),
     limit: limitArg
   }),
@@ -928,8 +966,8 @@ const getProject = tool({
     '行政事業レビューの事業1件について、目的と概要、実施方法、年度ごとの予算と執行、主な支出先（法人名・金額・契約の方式・役割）、公式のレビューシートを返します。' +
     '「この事業のお金はどこに払われている？」「執行率は？」と聞かれたら使います。金額は円。支出先の金額は、支出の段階が重なると二重に数えていることがあります。',
   input: z.object({
-    id: z.string().regex(/^\d{6}$/).describe('予算事業ID（6桁）'),
-    payeeLimit: z.number().optional().describe('返す支出先の数（既定10、最大30）')
+    id: z.string().max(6).regex(/^\d{6}$/).describe('予算事業ID（6桁）'),
+    payeeLimit: z.number().min(1).max(MAX.limit).optional().describe('返す支出先の数（既定10、最大30）')
   }),
   handler: ({ id, payeeLimit }, { data }) => {
     const idx = data.rsIndex();
@@ -1018,9 +1056,9 @@ const searchDatasets = tool({
     'e-Govデータポータルの、国や自治体が公開しているデータセットの目録を、ことば・機関・ファイルの形式（CSV・XLSX・PDF など）でさがします。題、機関、形式、更新日、ページのURLを返します。' +
     '「〇〇の統計データはどこにある？」「CSVで手に入るデータは？」と聞かれたら使います。データの中身は返しません。',
   input: z.object({
-    query: z.string().optional().describe('ことば'),
-    org: z.string().optional().describe('機関の名前（一部でよい）'),
-    format: z.string().optional().describe('ファイルの形式（例：CSV）'),
+    query: wordsArg().optional().describe('ことば'),
+    org: z.string().max(MAX.name).optional().describe('機関の名前（一部でよい）'),
+    format: z.string().max(MAX.format).optional().describe('ファイルの形式（例：CSV）'),
     limit: limitArg
   }),
   handler: (q, { data }) => {
@@ -1054,7 +1092,7 @@ const getCalendar = tool({
   description:
     'これからの予定（締切、会議、予算の決定の時期など）を、日付の近い順に返します。「今月の締切は？」「来週なにがある？」と聞かれたら使います。日付が決まっていないものは、目安の時期（「12月下旬」など）で書いてあります。',
   input: z.object({
-    days: z.number().optional().describe('きょうから何日先までか（既定60、最大366）'),
+    days: daysArg('きょうから何日先までか（既定60、最大366）'),
     limit: limitArg
   }),
   handler: ({ days, limit }, { data, today }) => {
@@ -1086,12 +1124,12 @@ const showOnScreen = tool({
     '。お金の流れの図は show_flow を使います。',
   input: z.object({
     kind: z.enum(SCREEN_KINDS),
-    id: z.string().optional(),
+    id: idArg().optional(),
     type: z.enum([...UPDATE_TYPE_IDS, 'all']).optional(),
     theme: z.enum([...THEME_IDS, 'all']).optional(),
     aud: z.enum([...AUD_IDS, 'all']).optional(),
     matched: z.boolean().optional(),
-    query: z.string().optional(),
+    query: z.string().max(ACTION_LABEL_RULE.searchQueryMax).optional(),
     view: z.enum(SCREEN_VIEWS).optional()
   }),
   handler: (q, { data }) => {
@@ -1134,8 +1172,9 @@ const showOnScreen = tool({
           : fail('その法人番号の支出先はありません。search_payees で探してください。');
       }
       case 'search': {
-        const query = clip(q.query, 60);
-        return query ? done({ label: `「${query}」で探す`, action: { kind: 'search', query } }) : fail('query を入れてください。');
+        // 探すことばは縮めずに渡し（長さは入力の形で上限まで）、ボタンの文字だけを決まりどおりに作る
+        const query = (q.query ?? '').replace(/\s+/g, ' ').trim();
+        return query ? done({ label: searchLabel(query), action: { kind: 'search', query } }) : fail('query を入れてください。');
       }
       case 'view':
         return q.view ? done({ label: `${VIEW_NAMES[q.view]}を開く`, action: { kind: 'view', view: q.view } }) : fail('view を入れてください。');

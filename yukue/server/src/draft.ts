@@ -3,7 +3,7 @@ import type { BetaMessage } from '@anthropic-ai/sdk/resources/beta/messages/mess
 import { z } from 'zod';
 import type { ChatErrorBody, ChatUsage, DraftRequest, DraftResponse, DraftSection } from '../../shared/chat.ts';
 import { fallbackParams, isApiError, readUsage, type ModelClient } from './anthropic.ts';
-import type { Checked, InputLimits } from './chat.ts';
+import { callReserveUsd, charTokens, type Checked, type InputLimits } from './chat.ts';
 import type { Config } from './config.ts';
 import type { DataStore, Prog } from './data.ts';
 import { clip } from './text.ts';
@@ -138,10 +138,24 @@ const fail = (status: number, code: ChatErrorBody['error']['code'], message: str
   log: { stop: 'error', ...(error ? { error } : {}) }
 });
 
-export async function runDraft(req: DraftRequest, deps: DraftDeps, signal: AbortSignal): Promise<DraftOutcome> {
-  const p = deps.data.program(req.programId);
+/** 下書きを作れない制度なら、断る中身（AIを呼ぶ前に確かめる。受け口は、これで断ったものを使った分に数えない） */
+export function draftProblem(data: DataStore, programId: string): DraftOutcome | null {
+  const p = data.program(programId);
   if (!p) return fail(404, 'not_found', 'その制度は見つかりません。');
   if (!p.apply?.draft) return fail(400, 'invalid_request', 'この制度には、下書きを作る項目がありません。');
+  return null;
+}
+
+/** 下書きで取っておく額：指示文と答えの形の指定と、AIに渡す本文の字数から見込む（1回だけ呼ぶ） */
+export function draftReserveUsd(p: Prog, req: DraftRequest, chat: Config['chat']): number {
+  const chars = DRAFT_SYSTEM.length + JSON.stringify(DRAFT_FORMAT).length + draftPrompt(p, req).length;
+  return callReserveUsd(charTokens(chars, chat), chat);
+}
+
+export async function runDraft(req: DraftRequest, deps: DraftDeps, signal: AbortSignal): Promise<DraftOutcome> {
+  const problem = draftProblem(deps.data, req.programId);
+  if (problem) return problem;
+  const p = deps.data.program(req.programId)!;
   const usage: ChatUsage = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, turns: 1 };
   try {
     const msg = await deps.client.create(

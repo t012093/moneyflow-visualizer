@@ -2,12 +2,13 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import type { ChatErrorBody, ChatErrorCode, ChatEvent, HealthResponse } from '../../shared/chat.ts';
 import type { ModelClient } from './anthropic.ts';
-import { runChat, validateChatRequest } from './chat.ts';
+import { callReserveUsd, firstCallReserveUsd, runChat, validateChatRequest, type UsageMeter } from './chat.ts';
 import type { Config } from './config.ts';
 import type { DataStore } from './data.ts';
-import { runDraft, validateDraftRequest } from './draft.ts';
-import { DailyCap, RateLimiter } from './limits.ts';
+import { draftProblem, draftReserveUsd, runDraft, validateDraftRequest } from './draft.ts';
+import { clientKey, costUsd, DayAllowance, parseIp, RateLimiter, type DayRefusal, type Hold } from './limits.ts';
 import { buildMcpServer } from './mcp.ts';
+import { todayJst } from './text.ts';
 
 /**
  * HTTP の受け口。
@@ -16,6 +17,10 @@ import { buildMcpServer } from './mcp.ts';
  *   POST /api/chat   「AIに聞く」（SSE）
  *   POST /api/draft  申請の下書き（JSON）
  * ログには、会話の中身もIPアドレスも書かない（道・状態・時間・トークン数だけ）。
+ * 使いすぎの数え（1人あたりの回数、1日の回数と額）は、受け付けると決めたときにだけ減らす。
+ * 受け付ける前に断ったもの（形がちがう・大きすぎる・許可していない画面から・制度がない）は、だれの分も減らさない。
+ * 1日の額は、AIを呼ぶ前に毎回、その1回にかかりうる額を取っておき、呼び終えたら実際に使った額に置きかえて数える
+ * （同時にたくさん届いても、取っておいた額と使った額の合計が、その人の分と全体の額を超えないように）。
  */
 
 export interface AppDeps {
@@ -32,10 +37,16 @@ export interface App {
   server: Server;
   limiter: RateLimiter;
   mcpLimiter: RateLimiter;
-  daily: DailyCap;
+  /** 1日の分（全体と1人ごとの、回数と額） */
+  daily: DayAllowance;
 }
 
 const NOT_CONFIGURED = 'AIの鍵がサーバーに設定されていないため、いまは使えません。手元の規則で答える「かんたん応答」をお使いください。';
+const DAY_ALL = 'きょうAIが答えられる上限に達しました。日付が変わってから、もう一度お試しください。';
+const DAY_CLIENT = 'お使いの回線から、きょう使える分に達しました。日付が変わってから、もう一度お試しください。';
+/** 使い切ってはいないが、いま答えている質問のために取っておいた額と合わせると入らない（待てば入る） */
+const BUSY_CLIENT = (wait: string) => `お使いの回線からの質問に、いま答えているところです。${wait}待ってから、もう一度お試しください。`;
+const BUSY_ALL = (wait: string) => `いまAIへの質問が混み合っています。${wait}待ってから、もう一度お試しください。`;
 
 function sendJson(res: ServerResponse, status: number, body: unknown, headers: Record<string, string> = {}): void {
   if (res.headersSent) {
@@ -80,14 +91,17 @@ async function readJson(req: IncomingMessage, max: number): Promise<Body> {
   }
 }
 
-/** 呼んだ人のIPアドレス。手前に中継がいる設定なら、X-Forwarded-For の後ろから数えて取る */
+/**
+ * 呼んだ人のIPアドレス。手前に中継がいる設定（YUKUE_TRUST_PROXY が1以上）のときだけ、X-Forwarded-For の後ろから数えて取る。
+ * その位置がIPアドレスとして読めないときは、つないできた相手のアドレスを使う
+ */
 export function clientIp(req: IncomingMessage, trustProxy: number): string {
   if (trustProxy > 0) {
     const xff = String(req.headers['x-forwarded-for'] ?? '')
       .split(',')
       .map(s => s.trim())
       .filter(Boolean);
-    const ip = xff[xff.length - trustProxy];
+    const ip = parseIp(xff[xff.length - trustProxy] ?? '');
     if (ip) return ip;
   }
   return req.socket.remoteAddress ?? 'unknown';
@@ -99,7 +113,14 @@ export function createApp(deps: AppDeps): App {
   const log = deps.log ?? (line => console.log(line));
   const limiter = new RateLimiter({ capacity: config.limits.rate, windowMs: config.limits.rateWindowSec * 1000, now: clock });
   const mcpLimiter = new RateLimiter({ capacity: config.limits.mcpRate, windowMs: config.limits.mcpRateWindowSec * 1000, now: clock });
-  const daily = new DailyCap({ limit: config.limits.daily, now: clock });
+  const daily = new DayAllowance({
+    requests: config.limits.daily,
+    budgetUsd: config.limits.dailyBudgetUsd,
+    clientShare: config.limits.clientSharePct / 100,
+    // 取っておいた額は、多くても1回の質問の制限時間のうちに、実際の額に置きかわる
+    busyRetrySec: Math.ceil(config.chat.timeoutMs / 1000),
+    now: clock
+  });
   const allowed = new Set(config.allowedOrigins);
 
   /** Origin が許可されているか。ブラウザー以外（Origin なし）はそのまま通す */
@@ -126,21 +147,93 @@ export function createApp(deps: AppDeps): App {
     res.end();
   }
 
-  /** 使いすぎの判定。だめなら 429 を返して false */
-  function admit(req: IncomingMessage, res: ServerResponse, lim: RateLimiter, withDaily: boolean): boolean {
-    const r = lim.take(clientIp(req, config.trustProxy));
-    if (!r.ok) {
-      sendJson(res, 429, errorBody('rate_limited', `短い時間に多く使われています。${waitPhrase(r.retryAfterSec)}待ってから、もう一度お試しください。`), { 'Retry-After': String(r.retryAfterSec) });
-      return false;
+  /**
+   * 1人あたりの短い時間の回数を見る。だめなら 429 を返して false。
+   * count が true のときは1つ数える（同じ同期の処理の中で、1日の分を受け付けたあとに呼ぶ）
+   */
+  function rateOk(key: string, res: ServerResponse, lim: RateLimiter, count: boolean): boolean {
+    const r = count ? lim.take(key) : lim.peek(key);
+    if (r.ok) return true;
+    sendJson(res, 429, errorBody('rate_limited', `短い時間に多く使われています。${waitPhrase(r.retryAfterSec)}待ってから、もう一度お試しください。`), { 'Retry-After': String(r.retryAfterSec) });
+    return false;
+  }
+
+  /** 1日の分で断る（429）。使い切ったときは0時まで、いま混んでいるだけのときは少し待ってもらう */
+  function refuseDay(res: ServerResponse, d: DayRefusal): void {
+    const wait = waitPhrase(d.retryAfterSec);
+    const body = d.busy
+      ? errorBody('rate_limited', d.scope === 'all' ? BUSY_ALL(wait) : BUSY_CLIENT(wait))
+      : d.scope === 'all'
+        ? errorBody('daily_limit', DAY_ALL)
+        : errorBody('rate_limited', DAY_CLIENT);
+    sendJson(res, 429, body, { 'Retry-After': String(d.retryAfterSec) });
+  }
+
+  /** どの呼び出しも、少なくともこの額（書く量の上限の分）は取っておく。これも入らない人は、本文を読む前に断る */
+  const minCallUsd = callReserveUsd(0, config.chat);
+
+  /** 本文を読む前に、すでに上限の人を早く断る（見るだけで、数えない） */
+  function early(key: string, res: ServerResponse): boolean {
+    if (!rateOk(key, res, limiter, false)) return false;
+    const d = daily.check(key, minCallUsd);
+    if (d.ok) return true;
+    refuseDay(res, d);
+    return false;
+  }
+
+  /**
+   * 受け付ける：1人あたりの回数と、1日の回数を1つずつ数え、最初の呼び出しの分の額 usd を取っておく。
+   * どれかがだめなら、どれも数えずに 429 を返して null（見る・数えるを1つの同期の処理で行うので、同時に届いても数えまちがえない）
+   */
+  function admit(key: string, res: ServerResponse, usd: number): Hold | null {
+    if (!rateOk(key, res, limiter, false)) return null;
+    const d = daily.admit(key, usd);
+    if (!d.ok) {
+      refuseDay(res, d);
+      return null;
     }
-    if (withDaily) {
-      const d = daily.take();
-      if (!d.ok) {
-        sendJson(res, 429, errorBody('daily_limit', 'きょう受け付けられる回数の上限に達しました。日付が変わってから、もう一度お試しください。'), { 'Retry-After': String(d.retryAfterSec) });
-        return false;
+    limiter.take(key);
+    return d.hold;
+  }
+
+  /**
+   * 受け付けた質問で、AIを呼ぶたびに額を取っておき、呼び終えたら実際に使った額に置きかえる（その人と全体の両方）。
+   * first は受け付けたときに、最初の呼び出しの分として取っておいた額
+   */
+  function meterFor(key: string, first: Hold): UsageMeter & { close(): void } {
+    let pending: Hold | null = first;
+    let current: Hold | null = null;
+    return {
+      hold(usd) {
+        if (pending) {
+          const h = pending;
+          pending = null;
+          if (usd <= h.usd) {
+            current = h;
+            return null;
+          }
+          daily.settle(h, 0);
+        }
+        const r = daily.hold(key, usd);
+        if (!r.ok) return r.busy ? 'busy' : r.scope;
+        current = r.hold;
+        return null;
+      },
+      settle(used, partial = false) {
+        const h = current;
+        if (!h) return;
+        current = null;
+        if (!used) return daily.settle(h, null);
+        const usd = costUsd(used, config.chat.prices);
+        daily.settle(h, partial ? Math.max(h.usd, usd) : usd);
+      },
+      /** 質問を終えたとき：使わなかった最初の分は取り消し、置きかえていない分は使ったことにする */
+      close() {
+        if (pending) daily.settle(pending, 0);
+        if (current) daily.settle(current, null);
+        pending = current = null;
       }
-    }
-    return true;
+    };
   }
 
   /**
@@ -175,12 +268,14 @@ export function createApp(deps: AppDeps): App {
     // ブラウザーから呼ばれたときは、許可した画面からだけ受ける（DNS リバインディング対策）
     if (!checkOrigin(req, res, expose)) return sendJson(res, 403, { jsonrpc: '2.0', error: { code: -32000, message: 'この場所からは呼べません。' }, id: null });
     if (req.method !== 'POST') return sendJson(res, 405, { jsonrpc: '2.0', error: { code: -32000, message: 'POST で呼んでください。' }, id: null }, { Allow: 'POST, OPTIONS' });
-    if (!admit(req, res, mcpLimiter, false)) return;
+    const key = clientKey(clientIp(req, config.trustProxy));
+    if (!rateOk(key, res, mcpLimiter, false)) return;
     const body = await readJson(req, config.limits.maxBodyBytes);
     if (!body.ok) return sendJson(res, body.status, { jsonrpc: '2.0', error: { code: body.status === 400 ? -32700 : -32600, message: body.message }, id: null });
     // まとめて送る形（バッチ）は受けない。1回の POST で道具を何十回も呼べると、回数の制限が効かなくなるため。
     // いまの MCP の決まり（2025-06-18 版）には、バッチはない
     if (Array.isArray(body.value)) return sendJson(res, 400, { jsonrpc: '2.0', error: { code: -32600, message: 'まとめて送る形（バッチ）には対応していません。1回に1つずつ送ってください。' }, id: null });
+    if (!rateOk(key, res, mcpLimiter, true)) return;
     // セッションを持たないので、リクエストごとにサーバーと受け口を作って捨てる
     const server = buildMcpServer(data, () => new Date(clock()));
     const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
@@ -198,7 +293,8 @@ export function createApp(deps: AppDeps): App {
       sendJson(res, 503, errorBody('not_configured', NOT_CONFIGURED));
       return;
     }
-    if (!admit(req, res, limiter, true)) return;
+    const key = clientKey(clientIp(req, config.trustProxy));
+    if (!early(key, res)) return;
     const body = await readJson(req, config.limits.maxBodyBytes);
     if (!body.ok) {
       sendJson(res, body.status, errorBody(body.code, body.message));
@@ -209,6 +305,10 @@ export function createApp(deps: AppDeps): App {
       sendJson(res, v.status, errorBody(v.code, v.message));
       return;
     }
+    // ここまで来たものだけを、受け付けたものとして数える（最初の呼び出しの分の額も、ここで取っておく）
+    const hold = admit(key, res, firstCallReserveUsd(v.value, todayJst(new Date(clock())), config.chat));
+    if (!hold) return;
+    const meter = meterFor(key, hold);
     res.writeHead(200, {
       'Content-Type': 'text/event-stream; charset=utf-8',
       'Cache-Control': 'no-store',
@@ -228,14 +328,15 @@ export function createApp(deps: AppDeps): App {
     try {
       const summary = await runChat(
         v.value,
-        { client, data, chat: config.chat, now: () => new Date(clock()) },
+        { client, data, chat: config.chat, now: () => new Date(clock()), meter },
         ev => {
           if (!res.writableEnded && !res.destroyed) res.write(sseFrame(ev));
         },
         ctl.signal
       );
-      Object.assign(meta, { stop: summary.stop, turns: summary.usage.turns, in: summary.usage.input, out: summary.usage.output, cacheRead: summary.usage.cacheRead, cacheWrite: summary.usage.cacheWrite, tools: summary.tools.join(','), ...(summary.fallbackModels ? { fallback: summary.fallbackModels.join(',') } : {}), ...(summary.error ? { error: summary.error } : {}) });
+      Object.assign(meta, { stop: summary.stop, turns: summary.usage.turns, in: summary.usage.input, out: summary.usage.output, cacheRead: summary.usage.cacheRead, cacheWrite: summary.usage.cacheWrite, estIn: summary.estIn, tools: summary.tools.join(','), ...(summary.fallbackModels ? { fallback: summary.fallbackModels.join(',') } : {}), ...(summary.error ? { error: summary.error } : {}) });
     } finally {
+      meter.close();
       clearTimeout(timer);
       clearInterval(ping);
       if (!res.writableEnded) res.end();
@@ -248,7 +349,8 @@ export function createApp(deps: AppDeps): App {
       sendJson(res, 503, errorBody('not_configured', NOT_CONFIGURED));
       return;
     }
-    if (!admit(req, res, limiter, true)) return;
+    const key = clientKey(clientIp(req, config.trustProxy));
+    if (!early(key, res)) return;
     const body = await readJson(req, config.limits.maxBodyBytes);
     if (!body.ok) {
       sendJson(res, body.status, errorBody(body.code, body.message));
@@ -259,13 +361,27 @@ export function createApp(deps: AppDeps): App {
       sendJson(res, v.status, errorBody(v.code, v.message));
       return;
     }
+    // 制度がない・下書きの項目がないときも、AIを呼ばずに断る（数えない）
+    const problem = draftProblem(data, v.value.programId);
+    if (problem) {
+      Object.assign(meta, { stop: problem.log.stop });
+      sendJson(res, problem.status, problem.body);
+      return;
+    }
+    // 下書きはAIを1回だけ呼ぶ。その分の額を、受け付けるときに取っておく
+    const hold = admit(key, res, draftReserveUsd(data.program(v.value.programId)!, v.value, config.chat));
+    if (!hold) return;
+    const meter = meterFor(key, hold);
     const ctl = new AbortController();
     const timer = setTimeout(() => ctl.abort('timeout'), config.chat.timeoutMs);
     res.on('close', () => {
       if (!res.writableEnded) ctl.abort('closed');
     });
     try {
+      meter.hold(hold.usd);
       const out = await runDraft(v.value, { client, data, chat: config.chat }, ctl.signal);
+      // 使った量が返ってこなかったとき（時間切れ・通信の失敗・中断）は、取っておいた額を使ったことにする
+      meter.settle(out.log.usage ?? null);
       Object.assign(meta, {
         stop: out.log.stop,
         ...(out.log.usage ? { in: out.log.usage.input, out: out.log.usage.output, cacheRead: out.log.usage.cacheRead, cacheWrite: out.log.usage.cacheWrite } : {}),
@@ -274,6 +390,7 @@ export function createApp(deps: AppDeps): App {
       });
       sendJson(res, out.status, out.body);
     } finally {
+      meter.close();
       clearTimeout(timer);
     }
   }

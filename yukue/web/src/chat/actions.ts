@@ -2,7 +2,7 @@
  * 答えに付いてきた操作（ViewAction）で画面を動かし、ウォッチの書きかえ（ChatEffect）を行う。
  * サーバーから届いた操作は、readChatAction で形を確かめてから使う。
  */
-import type { ChatAction, ChatActionKind, ChatViewId } from '../../../shared/chat.ts';
+import type { ActionLabelRule, ChatAction, ChatActionKind, ChatViewId } from '../../../shared/chat.ts';
 import { textArg } from '../state/route.ts';
 import type { AppStore } from '../state/store.ts';
 import { asViewAction, type ChatEffect, type ReplyAction, type ViewAction } from './types.ts';
@@ -53,6 +53,23 @@ export function applyChatEffects(store: AppStore, effects: readonly ChatEffect[]
 
 /* ---------- サーバーから届いた操作を読む ---------- */
 
+/** ボタンの文字の長さの決まり（サーバーの tools.ts と同じ数。shared/chat.ts の型とずれると、型の検査で止まる） */
+export const ACTION_LABEL_RULE: ActionLabelRule = { labelMax: 60, searchQueryMax: 100, searchLabelQueryMax: 40 };
+
+/**
+ * 横断検索のボタンの文字（「「ことば」で探す」）。ことばが長いときは、かぎかっこの中のことばだけを縮める
+ * （できあがった文字は切らない。サーバーの tools.ts の searchLabel と同じ）
+ */
+export function searchLabel(query: string): string {
+  const max = ACTION_LABEL_RULE.searchLabelQueryMax;
+  if (query.length <= max) return `「${query}」で探す`;
+  // 「…」の分を1字あけ、サロゲートペアの途中では切らない
+  let end = max - 1;
+  const c = query.charCodeAt(end - 1);
+  if (c >= 0xd800 && c <= 0xdbff) end--;
+  return `「${query.slice(0, end)}…」で探す`;
+}
+
 type Obj = Record<string, unknown>;
 const isObj = (v: unknown): v is Obj => typeof v === 'object' && v !== null && !Array.isArray(v);
 
@@ -102,7 +119,7 @@ const READERS: { [K in ChatActionKind]: (o: Obj) => Extract<ChatAction, { kind: 
   project: o => (typeof o.id === 'string' && /^\d{6}$/.test(o.id) ? { kind: 'project', id: o.id } : null),
   payee: o => (typeof o.id === 'string' && /^\d{13}$/.test(o.id) ? { kind: 'payee', id: o.id } : null),
   search: o => {
-    const query = typeof o.query === 'string' ? o.query.replace(/\s+/g, ' ').trim().slice(0, 100) : '';
+    const query = typeof o.query === 'string' ? o.query.replace(/\s+/g, ' ').trim().slice(0, ACTION_LABEL_RULE.searchQueryMax) : '';
     return query ? { kind: 'search', query } : null;
   }
 };
@@ -132,10 +149,16 @@ const DEFAULT_LABEL: Record<ViewAction['kind'], string> = {
   search: 'さがす で開く'
 };
 
-/** action のイベント（{ label, action }）を、答えに付けるボタンとして読む。読めなければ null */
+/**
+ * action のイベント（{ label, action }）を、答えに付けるボタンとして読む。読めなければ null。
+ * 文字が長すぎるとき、横断検索のボタンは途中で切らずに、ことばを縮めて作り直す（サーバーと同じ決まり）
+ */
 export function readReplyAction(label: unknown, raw: unknown): ReplyAction | null {
   const run = readChatAction(raw);
   if (!run) return null;
-  const text = typeof label === 'string' ? label.replace(/\s+/g, ' ').trim().slice(0, 60) : '';
-  return { label: text || DEFAULT_LABEL[run.kind], run };
+  const text = typeof label === 'string' ? label.replace(/\s+/g, ' ').trim() : '';
+  if (!text) return { label: DEFAULT_LABEL[run.kind], run };
+  if (text.length <= ACTION_LABEL_RULE.labelMax) return { label: text, run };
+  if (run.kind === 'search') return { label: searchLabel(run.query), run };
+  return { label: text.slice(0, ACTION_LABEL_RULE.labelMax), run };
 }

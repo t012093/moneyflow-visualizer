@@ -74,6 +74,7 @@ const STREAMS = {
       }
     ]
   },
+  /** AIが1回の答えで画面の操作を3つ頼む。サーバーは最初の1つだけを送り、残りはAIに「1回まで」と返す */
   actions: {
     question: '全国健康保険協会には、いくら出ている？',
     turns: [
@@ -96,6 +97,30 @@ const STREAMS = {
         ],
         stop_reason: 'end_turn'
       }
+    ]
+  },
+  /** 事業1件の画面を開く（操作は1つ） */
+  actionProject: {
+    question: '保険料等交付金の事業を開いて',
+    turns: [
+      { content: [toolUse('t1', 'get_project', { id: '002304' }), toolUse('t2', 'show_on_screen', { kind: 'project', id: '002304' })], stop_reason: 'tool_use' },
+      {
+        content: [
+          text(
+            '厚生労働省の「保険料等交付金に必要な経費（年金特別会計健康勘定）」を、画面に開きました。\n\n' +
+              '令和8年度の予算は13.1兆円です。前年度に使われた額は12.3兆円でした。'
+          )
+        ],
+        stop_reason: 'end_turn'
+      }
+    ]
+  },
+  /** さがす画面を、ことばを入れて開く（操作は1つ） */
+  actionSearch: {
+    question: '全国健康保険協会が出てくるものを探して',
+    turns: [
+      { content: [toolUse('t1', 'show_on_screen', { kind: 'search', query: '全国健康保険協会' })], stop_reason: 'tool_use' },
+      { content: [text('「全国健康保険協会」でさがした結果を、画面に開きました。')], stop_reason: 'end_turn' }
     ]
   },
   mixed: {

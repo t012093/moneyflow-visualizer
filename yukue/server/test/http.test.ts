@@ -7,7 +7,7 @@ import type { ChatEvent, HealthResponse } from '../../shared/chat.ts';
 import type { ModelClient } from '../src/anthropic.ts';
 import type { Config } from '../src/config.ts';
 import { createApp, sseFrame, waitPhrase } from '../src/http.ts';
-import { fakeClient, store, testConfig, text, toolUse, type FakeTurn } from './helpers.ts';
+import { fakeClient, store, testConfig, text, toolUse, type FakeClient, type FakeTurn } from './helpers.ts';
 
 const ORIGIN = 'https://yukue.example';
 
@@ -239,6 +239,312 @@ describe('HTTP：鍵がないとき・使いすぎ', () => {
       assert.equal(res.status, 429);
       assert.ok(Number(res.headers.get('retry-after')) > 0);
       assert.equal(((await res.json()) as { error: { code: string } }).error.code, 'daily_limit');
+    } finally {
+      await s.close();
+    }
+  });
+});
+
+describe('HTTP：使いすぎの数えは、受け付けたものだけ', () => {
+  const answer = () => fakeClient(() => ({ content: [text('答え')], stop_reason: 'end_turn' }));
+  const json = (r: Response) => r.json() as Promise<{ error: { code: string; message: string } }>;
+
+  test('AIを呼ぶ前に断ったもの（形・大きさ・種類・画面・制度）は、全体の1日の分も1人あたりの回数も減らさない', async () => {
+    const client = answer();
+    const s = await start({ client, config: testConfig({ allowedOrigins: [ORIGIN], limits: { daily: 3, rate: 2, clientSharePct: 100 } }) });
+    try {
+      const refused = [
+        await fetch(s.base + '/api/chat', { method: 'POST', headers: { 'content-type': 'text/plain' }, body: 'x' }),
+        await post(s.base + '/api/chat', '{'),
+        await post(s.base + '/api/chat', { messages: [] }),
+        await post(s.base + '/api/chat', '[]'),
+        await post(s.base + '/api/chat', { messages: [{ role: 'user', text: 'あ'.repeat(2001) }] }),
+        await post(s.base + '/api/chat', QUESTION, { origin: 'https://evil.example' }),
+        await post(s.base + '/api/draft', { programId: 'nope', answers: {} }),
+        await post(s.base + '/api/draft', { programId: '../x' }),
+        await post(s.base + '/mcp', '{', { accept: 'application/json, text/event-stream' })
+      ];
+      assert.deepEqual(refused.map(r => r.status), [415, 400, 400, 400, 413, 403, 404, 400, 400]);
+      assert.equal(client.calls.length + client.createCalls.length, 0, 'AIは呼んでいない');
+      assert.equal(s.app.daily.used, 0, '1日の分は減っていない');
+      assert.equal(s.app.daily.spentUsd, 0);
+      // 1人あたりの回数（2回）も、そのまま残っている
+      assert.equal((await post(s.base + '/api/chat', QUESTION)).status, 200);
+      assert.equal((await post(s.base + '/api/chat', QUESTION)).status, 200);
+      assert.equal(s.app.daily.used, 2);
+      assert.equal((await post(s.base + '/api/chat', QUESTION)).status, 429);
+    } finally {
+      await s.close();
+    }
+  });
+
+  test('すでに上限の人は、本文を読む前に断る（そのときも数えない）', async () => {
+    const s = await start({ client: answer(), config: testConfig({ limits: { rate: 1 } }) });
+    try {
+      assert.equal((await post(s.base + '/api/chat', QUESTION)).status, 200);
+      for (let i = 0; i < 3; i++) assert.equal((await post(s.base + '/api/chat', '{')).status, 429);
+      assert.equal(s.app.daily.used, 1);
+    } finally {
+      await s.close();
+    }
+  });
+
+  test('IPv6 は /64 で1人と数える：同じ /64 のアドレスを変えても、1人あたりの上限は増えない', async () => {
+    const client = answer();
+    const s = await start({ client, config: { ...testConfig({ limits: { rate: 2, daily: 1000 } }), trustProxy: 1 } });
+    try {
+      const codes: number[] = [];
+      for (let i = 1; i <= 30; i++) {
+        const r = await post(s.base + '/api/chat', QUESTION, { 'x-forwarded-for': '2001:db8:0:1::' + i.toString(16) });
+        await r.text();
+        codes.push(r.status);
+      }
+      assert.equal(codes.filter(c => c === 200).length, 2);
+      assert.equal(client.calls.length, 2);
+      assert.equal(s.app.limiter.size, 1);
+      // となりの /64 は別の人
+      assert.equal((await post(s.base + '/api/chat', QUESTION, { 'x-forwarded-for': '2001:db8:0:2::1' })).status, 200);
+    } finally {
+      await s.close();
+    }
+  });
+
+  test('X-Forwarded-For は、中継の数（YUKUE_TRUST_PROXY）を入れたときだけ見る（既定では見ない）', async () => {
+    const s = await start({ client: answer(), config: testConfig({ limits: { rate: 1 } }) });
+    try {
+      assert.equal((await post(s.base + '/api/chat', QUESTION, { 'x-forwarded-for': '198.51.100.1' })).status, 200);
+      assert.equal((await post(s.base + '/api/chat', QUESTION, { 'x-forwarded-for': '198.51.100.2' })).status, 429, '書きかえても逃れられない');
+    } finally {
+      await s.close();
+    }
+  });
+
+  test('1人が1日に使えるのは全体の一部まで：使い切ると、その人だけ 429 と0時までの秒数', async () => {
+    const s = await start({ client: answer(), config: { ...testConfig({ limits: { daily: 100, clientSharePct: 5, rate: 1000 } }), trustProxy: 1 } });
+    try {
+      // 1つずつ、答えを読み終えてから次を送る（答えている途中の分の額は、終わるまで取っておかれるため）
+      const from = async (ip: string) => {
+        const r = await post(s.base + '/api/chat', QUESTION, { 'x-forwarded-for': ip });
+        return { status: r.status, retry: r.headers.get('retry-after'), body: r.status === 200 ? void (await r.text()) : await json(r) };
+      };
+      for (let i = 0; i < 5; i++) assert.equal((await from('203.0.113.9')).status, 200, `${i + 1}回目`);
+      const over = await from('203.0.113.9');
+      assert.equal(over.status, 429);
+      assert.equal(over.body?.error.code, 'rate_limited');
+      assert.match(over.body?.error.message ?? '', /きょう使える分/);
+      // 2026-12-02 12:00（日本時間）から0時まで
+      assert.equal(over.retry, String(12 * 3600));
+      assert.equal(s.app.daily.used, 5);
+      assert.equal((await from('203.0.113.10')).status, 200, 'ほかの人は使える');
+    } finally {
+      await s.close();
+    }
+  });
+
+  test('1日の額：AIが返した使った量から数え、全体の額に達したら daily_limit。質問の途中でも、次に呼ぶ前に止める', async () => {
+    // 1回目の呼び出しで input 30,000・cacheWrite 10・cacheRead 50・output 20
+    // ＝ (30,000×4 + 10×5 + 50×0.2 + 20×20) ÷ 1,000,000 ＝ 0.12046ドル（既定の料金）。
+    // 2回目に取っておく額は、読む量 30,080 トークン＋道具の結果で 0.16 + 30,080 × 5 ÷ 1,000,000 ＝ 0.3104ドルより多く、
+    // 0.12046 と合わせると、全体の額 0.28ドルに入らない（最初の1回の分 約0.217ドルは入る）
+    let i = 0;
+    const client: FakeClient = fakeClient(() =>
+      i++ === 0 ? { content: [toolUse('a', 'get_calendar', {})], stop_reason: 'tool_use', usage: { input_tokens: 30000 } } : { content: [text('答え')], stop_reason: 'end_turn' }
+    );
+    const s = await start({ client, config: testConfig({ limits: { dailyBudgetUsd: 0.28, clientSharePct: 100 } }) });
+    try {
+      const res = await post(s.base + '/api/chat', QUESTION);
+      const events = parseSse(await res.text());
+      const done = events.at(-1) as Extract<ChatEvent, { type: 'done' }>;
+      assert.equal(client.calls.length, 1, '2回目の分が入らないので、2回目は呼ばない');
+      assert.equal(done.stop, 'limit');
+      assert.match(done.message ?? '', /きょうAIが答えられる量の上限/);
+      assert.equal(s.app.daily.spentUsd.toFixed(5), '0.12046');
+      assert.equal(s.app.daily.heldUsd, 0, '取っておいた額は残っていない');
+      const next = await post(s.base + '/api/chat', QUESTION);
+      assert.equal(next.status, 429);
+      assert.equal((await json(next)).error.code, 'daily_limit');
+      assert.equal(client.calls.length, 1);
+      // 下書きも同じ額から数える
+      assert.equal((await post(s.base + '/api/draft', { programId: 'jizoku-p', answers: {} })).status, 429);
+    } finally {
+      await s.close();
+    }
+  });
+
+  test('鍵がないときは、これまでどおり 503（数えない）', async () => {
+    const s = await start({ client: null, config: testConfig({ limits: { daily: 1, rate: 1 } }) });
+    try {
+      for (let k = 0; k < 3; k++) assert.equal((await post(s.base + '/api/chat', QUESTION)).status, 503);
+      assert.equal(s.app.daily.used, 0);
+    } finally {
+      await s.close();
+    }
+  });
+});
+
+describe('HTTP：同時にたくさん届いたとき（額を取っておく）', () => {
+  /** にせのクライアントを包み、release() まで答えを流さない（AIが答えているあいだに、ほかの質問が届くまね） */
+  function held(inner: FakeClient) {
+    let release!: () => void;
+    const open = new Promise<void>(r => (release = r));
+    const client: ModelClient = {
+      stream(p, o) {
+        const st = inner.stream(p, o);
+        return {
+          async *[Symbol.asyncIterator]() {
+            await open;
+            yield* st;
+          },
+          finalMessage: () => st.finalMessage()
+        };
+      },
+      async create(p, o) {
+        await open;
+        return inner.create(p, o);
+      }
+    };
+    return { client, release, inner };
+  }
+  const settle = () => new Promise(r => setTimeout(r, 50));
+  /** 最初の呼び出しで取っておく額（指示文と道具の定義と、この質問の字数から。既定の料金と、1字1トークンの見込み） */
+  const R1 = 0.216575;
+
+  test('1人から同時に20件：取っておいた額がその人の分（0.5ドル）に入る2件だけを受け付け、ほかは少し待つよう 429。使った額は分を超えない', async () => {
+    // 1回の呼び出しで読む 8,000（キャッシュなし）・書く 2,000 トークン ＝ 0.032 + 0.04 ＝ 0.072ドル（見込みの中）
+    const h = held(fakeClient(() => ({ content: [text('答え')], stop_reason: 'end_turn', usage: { input_tokens: 8000, output_tokens: 2000, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 } })));
+    const s = await start({ client: h.client, config: testConfig({ limits: { rate: 1000 } }) });
+    try {
+      const all = Array.from({ length: 20 }, () => post(s.base + '/api/chat', QUESTION));
+      await settle();
+      // どれも答えを返していないうちに、受け付けたのは2件だけ（2 × 0.2166 ≦ 0.5 < 3 × 0.2166）
+      assert.equal(s.app.daily.used, 2);
+      assert.equal(s.app.daily.heldUsd.toFixed(6), (2 * R1).toFixed(6));
+      assert.equal(s.app.daily.spentUsd, 0);
+      h.release();
+      const res = await Promise.all(all);
+      const ok = res.filter(r => r.status === 200);
+      const busy = res.filter(r => r.status === 429);
+      assert.equal(ok.length, 2);
+      assert.equal(busy.length, 18);
+      for (const r of ok) assert.equal((parseSse(await r.text()).at(-1) as Extract<ChatEvent, { type: 'done' }>).stop, 'end');
+      for (const r of busy) {
+        const b = (await r.json()) as { error: { code: string; message: string } };
+        assert.equal(b.error.code, 'rate_limited');
+        assert.equal(b.error.message, 'お使いの回線からの質問に、いま答えているところです。約2分待ってから、もう一度お試しください。');
+        // 待つのは、1回の質問の制限時間（90秒）まで
+        assert.equal(r.headers.get('retry-after'), '90');
+      }
+      assert.equal(h.inner.calls.length, 2);
+      assert.equal(s.app.daily.spentUsd.toFixed(3), '0.144');
+      assert.equal(s.app.daily.heldUsd, 0);
+      // 答え終えたら、また受け付ける
+      const again = await post(s.base + '/api/chat', QUESTION);
+      assert.equal(again.status, 200);
+      await again.text();
+    } finally {
+      await s.close();
+    }
+  });
+
+  test('100人（/64）から3件ずつ同時に：取っておいた額が全体の額（10ドル）に入る分だけを受け付ける。使った額は全体の額を超えない', async () => {
+    const h = held(fakeClient(() => ({ content: [text('答え')], stop_reason: 'end_turn', usage: { input_tokens: 8000, output_tokens: 2000, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 } })));
+    const s = await start({ client: h.client, config: { ...testConfig({ limits: { rate: 1000 } }), trustProxy: 1 } });
+    try {
+      const all: Promise<Response>[] = [];
+      const done: Response[] = [];
+      for (let a = 0; a < 100; a++)
+        for (let k = 0; k < 3; k++)
+          all.push(
+            post(s.base + '/api/chat', QUESTION, { 'x-forwarded-for': `2001:db8:${a.toString(16)}:1::${k + 1}` }).then(r => {
+              done.push(r);
+              return r;
+            })
+          );
+      // 全部が届くまで待つ（断ったものは、AIが答えなくても返ってくる）
+      for (let i = 0; i < 200 && done.length < 300; i++) await settle();
+      // 10 ÷ 0.2166 ＝ 46.2 → 46件
+      assert.equal(s.app.daily.used, 46);
+      assert.ok(s.app.daily.heldUsd <= 10);
+      h.release();
+      const res = await Promise.all(all);
+      const codes = res.map(r => r.status);
+      assert.equal(codes.filter(c => c === 200).length, 46);
+      assert.equal(codes.filter(c => c === 429).length, 254);
+      await Promise.all(res.map(r => r.text()));
+      assert.equal(h.inner.calls.length, 46);
+      assert.ok(s.app.daily.spentUsd <= 10, String(s.app.daily.spentUsd));
+      assert.equal(s.app.daily.spentUsd.toFixed(3), (46 * 0.072).toFixed(3));
+    } finally {
+      await s.close();
+    }
+  });
+
+  test('見込みより多く読んだときに超えるのは、同時に動いていた呼び出しの、見込みとの差の分だけ', async () => {
+    // 読む量が見込み（1字1トークン：約11,300）より多い 40,000 トークン、書く 8,000 トークン ＝ 0.16 + 0.16 ＝ 0.32ドル
+    const usage = { input_tokens: 40000, output_tokens: 8000, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 };
+    const h = held(fakeClient((_p, i) => ({ content: [toolUse('t' + i, 'get_calendar', {})], stop_reason: 'tool_use', usage })));
+    const s = await start({ client: h.client, config: testConfig({ limits: { rate: 1000 } }) });
+    try {
+      const all = Array.from({ length: 20 }, () => post(s.base + '/api/chat', QUESTION));
+      await settle();
+      assert.equal(s.app.daily.used, 2);
+      h.release();
+      const res = await Promise.all(all);
+      await Promise.all(res.map(r => r.text()));
+      // 呼んだのは2回だけ（2回目の呼び出しの分は入らない）。超えたのは 2 × (0.32 − 0.2166) ＝ 0.2069ドル
+      assert.equal(h.inner.calls.length, 2);
+      assert.equal(s.app.daily.spentUsd.toFixed(2), '0.64');
+      assert.ok(s.app.daily.spentUsd - 0.5 <= 2 * (0.32 - R1) + 1e-9);
+    } finally {
+      await s.close();
+    }
+  });
+
+  test('答えの途中で切られて使った量が返ってこなかったときは、取っておいた額を使ったことにする', async () => {
+    const h = held(fakeClient(() => ({ content: [text('答え')], stop_reason: 'end_turn' })));
+    const s = await start({ client: h.client });
+    try {
+      const ctl = new AbortController();
+      const first = await post(s.base + '/api/chat', QUESTION);
+      const cut = fetch(s.base + '/api/chat', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(QUESTION), signal: ctl.signal }).catch(() => null);
+      await settle();
+      ctl.abort();
+      await cut;
+      await settle();
+      h.release();
+      await first.text();
+      await settle();
+      // 1件目は答えて、使った量で数えた（0.00086）。2件目は数が返る前に切られたので、取っておいた額のまま
+      assert.equal(s.app.daily.spentUsd.toFixed(6), (0.00086 + R1).toFixed(6));
+      assert.equal(s.app.daily.heldUsd, 0);
+    } finally {
+      await s.close();
+    }
+  });
+
+  test('下書き：取っておいた額を、使った量で置きかえる。時間切れで使った量が返ってこなかったときは、取っておいた額のまま', async () => {
+    const ok = await start();
+    try {
+      const r = await post(ok.base + '/api/draft', { programId: 'jizoku-p', answers: {} });
+      await r.text();
+      assert.equal(ok.app.daily.spentUsd.toFixed(5), '0.00086');
+      assert.equal(ok.app.daily.heldUsd, 0);
+    } finally {
+      await ok.close();
+    }
+    const never: ModelClient = {
+      stream: () => {
+        throw new Error('使わない');
+      },
+      create: (_p, { signal }) => new Promise((_, reject) => signal.addEventListener('abort', () => reject(new Error('aborted'))))
+    };
+    const s = await start({ client: never, config: testConfig({ chat: { timeoutMs: 50 } }) });
+    try {
+      const r = await post(s.base + '/api/draft', { programId: 'jizoku-p', answers: {} });
+      assert.equal(r.status, 504);
+      await r.text();
+      assert.equal(s.app.daily.spentUsd.toFixed(5), '0.16558');
+      assert.equal(s.app.daily.heldUsd, 0);
     } finally {
       await s.close();
     }
