@@ -49,6 +49,33 @@ export const VIEW_NAMES: Record<ViewId, string> = {
   search: 'さがす'
 };
 
+/** サイトの名前（ページの題の最後に付ける） */
+export const SITE_TITLE = 'ゆくえ（仮称）';
+
+/** ナビの行き先。label は上のナビとヘッダーの名前、tab は下のタブ（スマホ）の短い名前、icon はアイコン */
+export interface NavItem {
+  view: ViewId;
+  label: string;
+  icon: IconName;
+  tab?: string;
+}
+
+/** 上の文字のナビ（920px 以上）。この順に並べる。tab があるものは、下のタブにも出す（ウォッチと「AIとつなぐ」は、狭い幅ではヘッダーのアイコン） */
+export const NAV_MAIN: readonly NavItem[] = [
+  { view: 'home', label: 'ホーム', icon: 'home', tab: 'ホーム' },
+  { view: 'flow', label: 'お金の流れ', icon: 'flow', tab: '流れ' },
+  { view: 'updates', label: '政策の動き', icon: 'pulse', tab: '動き' },
+  { view: 'find', label: '制度をさがす', icon: 'gift', tab: '制度' },
+  { view: 'watch', label: 'ウォッチ', icon: 'eye' },
+  { view: 'connect', label: 'AIとつなぐ', icon: 'plug' }
+];
+
+/** ヘッダーの右側。さがす（広い幅では入力欄）、事業と支出先、このサイトについて、マイページ */
+export const NAV_SEARCH: NavItem = { view: 'search', label: 'さがす', icon: 'search' };
+export const NAV_PROJECTS: NavItem = { view: 'projects', label: '事業と支出先', icon: 'layers' };
+export const NAV_ABOUT: NavItem = { view: 'about', label: 'このサイトについて', icon: 'note' };
+export const NAV_ME: NavItem = { view: 'me', label: 'マイページ', icon: 'user' };
+
 /** 動きの種類。'news' は、どれにも当てはまらない発表 */
 export const TYPES: Record<UpdateType, { n: string; i: IconName }> = {
   law: { n: '法律', i: 'law' },
@@ -140,8 +167,8 @@ export const PREFS: readonly string[] =
 /** 一覧を少しずつ出すときの1回ぶんの件数 */
 export const PAGE_SIZE = 60;
 
-/** 収集の取り方の呼び名 */
-export const FETCH_KIND: Record<SourceStatus['kind'], string> = { rss: 'RSS', api: 'API', html: 'ページの巡回', file: 'ファイルの一括取得' };
+/** 収集の取り方の呼び名（ふつうのことばで。rss は新着の配信、api は府省などが用意した、機械が読むための窓口） */
+export const FETCH_KIND: Record<SourceStatus['kind'], string> = { rss: '新着の配信', api: 'データの窓口', html: 'ページの巡回', file: 'ファイルの取り込み' };
 
 /** 「このサイトについて」：提出は本人が行う理由 */
 export const LAW_NOTE =

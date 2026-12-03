@@ -250,18 +250,7 @@ export function WatchView() {
                 </Chip>
               ))}
           </div>
-          <p className="cap w-notify-t">
-            いまは、このページとホームを開いたときに、前回からの変化を出します。メールやアプリへのお知らせは、ログインの機能とあわせて、これから用意します。
-          </p>
-          <div className="chips w-notify" role="group" aria-label="知らせ方（ログインが必要で、まだ使えません）">
-            <span className="w-notify-l">知らせ方</span>
-            <button className="chip" type="button" disabled>
-              メールで知らせる
-            </button>
-            <button className="chip" type="button" disabled>
-              アプリで知らせる
-            </button>
-          </div>
+          <p className="cap w-notify-t">前回からの変化は、このサイトを開いたときに出します。メールやアプリへのお知らせはありません。</p>
         </section>
       </div>
     </section>

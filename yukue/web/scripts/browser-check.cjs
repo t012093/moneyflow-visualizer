@@ -11,7 +11,15 @@
  *
  * 見るところ：1440px と 390px、ライトとダークで、
  *   ・コンソールのエラーがない（外へのリクエストはすべて止める。止めたことで出るエラーは別に数える）
- *   ・どの画面でも、ページが横にはみ出さない
+ *   ・どの画面でも（事業と支出先・さがす・事業1件・支出先1つも）、ページが横にはみ出さない。ページの題
+ *   ・ホーム：最初の画面に、ひとことと、さがす欄と、お金の帯（文より先に形と数）／動きのまとめ3件（見出しは、まとめの日で）／締切と予定／
+ *     事業と支出先の数（近づいてから読み込む）／受付中の補助金の数／データの新しさ（収集の記録ごと）／数ごとの出典のリンク
+ *   ・ヘッダー：事業と支出先へのリンク、「いまここ」の印、「/」のキー、広い幅の入力欄と狭い幅の虫めがね（自分の欄がある画面は虫めがねだけ）。
+ *     320〜1920px・ライトとダーク・「AIに聞く」の開け閉め・変化の数（0・9・99+）で、ヘッダーが重ならない。電話の幅では、押せる範囲が 44px 四方で重ならない
+ *   ・画面が壊れたときの表示（ほかの画面へ移れる）、キーボードで進んだ欄が下のタブにも上のヘッダーにも隠れない
+ *   ・このサイトについて：情報源の数と記録（ホームと同じ文）、出典と利用の条件、たたんだ長い文、節へのリンク（#about/<節>。たたんだ本文を開く）、
+ *     ファイルの名前・応答の番号・英語の略語を見せない。読めなかったデータは、ふつうの名前で
+ *   ・さがす：「もっと見る」のあとで1件を開き、「戻る」で戻ると、広げた行と位置のまま
  *   ・流れ図：2段の内訳（分野と内訳）に進める／説明の欄の順と出典のリンク／事業の一覧（主要経費のある内訳だけ）／えらんだ項目とアドレス・戻る／単位と表の切り替え／強調
  *   ・「例でためす」で、あなたに合う制度の一覧が変わる
  *   ・申請の準備の4つの段階が進む
@@ -31,7 +39,22 @@ const path = require('path');
 
 const BASE = process.env.YUKUE_URL || 'http://127.0.0.1:4173/';
 const SHOTS = process.env.YUKUE_SHOTS || '';
-const VIEWS = ['home', 'flow', 'updates', 'find', 'watch', 'me', 'apply', 'connect', 'about'];
+const VIEWS = ['home', 'flow', 'projects', 'search', 'updates', 'find', 'watch', 'me', 'apply', 'connect', 'about'];
+/** ページの題（lib/nav.ts の docTitle と同じ形） */
+const SITE = 'ゆくえ（仮称）';
+const VIEW_TITLES = {
+  home: SITE,
+  flow: 'お金の流れ ・ ' + SITE,
+  projects: '事業と支出先 ・ ' + SITE,
+  search: 'さがす ・ ' + SITE,
+  updates: '政策の動き ・ ' + SITE,
+  find: '制度をさがす ・ ' + SITE,
+  watch: 'ウォッチ ・ ' + SITE,
+  me: 'マイページ ・ ' + SITE,
+  apply: '申請の準備 ・ ' + SITE,
+  connect: 'AIとつなぐ ・ ' + SITE,
+  about: 'このサイトについて ・ ' + SITE
+};
 const SIZES = [
   { name: '1440', width: 1440, height: 900 },
   { name: '390', width: 390, height: 844 }
@@ -100,6 +123,58 @@ const jst = iso => {
   return { ymd, date: ymd.replace(/-/g, '.'), dow: '日月火水木金土'[d.getUTCDay()], time: d.toISOString().slice(11, 16) };
 };
 const todayJst = () => new Date(Date.now() + 9 * 3600 * 1000).toISOString().slice(0, 10);
+/**
+ * 収集の記録ごとの「最後に取れた日時」の書き方（ホームの「データの新しさ」と「このサイトについて」の直近の収集。lib/about.ts の agoText と同じ）。
+ * 取れた情報源は確認した日時、取れなかった情報源は最後に取れた日時の、いちばん新しいもの。「12月3日 5:33（きょう）」
+ */
+const groupAt = (sources, today) => {
+  let best = null;
+  let bestMs = -Infinity;
+  for (const s of sources) {
+    const v = s.ok ? s.checkedAt || s.lastOk : s.lastOk;
+    const ms = v ? Date.parse(v) : NaN;
+    if (ms > bestMs) {
+      best = v;
+      bestMs = ms;
+    }
+  }
+  if (!best) return null;
+  const j = jst(best);
+  const n = Math.round((Date.parse(today + 'T00:00:00Z') - Date.parse(j.ymd + 'T00:00:00Z')) / 86400000);
+  return `${Number(j.ymd.slice(5, 7))}月${Number(j.ymd.slice(8, 10))}日 ${Number(j.time.slice(0, 2))}:${j.time.slice(3)}（${n <= 0 ? 'きょう' : n === 1 ? 'きのう' : n + '日前'}）`;
+};
+/**
+ * ヘッダーの押せるところ（ロゴと右側のアイコン）の、押せる範囲（::after で広げた分を足した四角）。
+ * 文字のナビがない幅（920px 未満）では、どれも 44px 四方以上で、隣どうしが重ならないこと
+ */
+async function headerHitAreas(page) {
+  return page.evaluate(() => {
+    const vis = el => !!el && el.getClientRects().length > 0 && getComputedStyle(el).visibility !== 'hidden';
+    const px = v => Math.min(0, parseFloat(v) || 0);
+    const els = [...document.querySelectorAll('.hdr .brand, .hdr .hdr-act > a, .hdr .hdr-act > button.hdr-sx-to')].filter(vis);
+    const areas = els.map(el => {
+      const r = el.getBoundingClientRect();
+      const a = getComputedStyle(el, '::after');
+      const on = a.content && a.content !== 'none' && a.position === 'absolute';
+      const box = on ? { l: r.left + px(a.left), r: r.right - px(a.right), t: r.top + px(a.top), b: r.bottom - px(a.bottom) } : { l: r.left, r: r.right, t: r.top, b: r.bottom };
+      return { name: (el.getAttribute('aria-label') || el.className).slice(0, 14), ...Object.fromEntries(Object.entries(box).map(([k, v]) => [k, Math.round(v * 10) / 10])) };
+    });
+    const bad = [];
+    for (const a of areas) {
+      if (a.r - a.l < 43.5 || a.b - a.t < 43.5) bad.push(`小さい：${a.name} ${Math.round(a.r - a.l)}×${Math.round(a.b - a.t)}`);
+      if (a.l < -0.5 || a.r > innerWidth + 0.5) bad.push(`画面の外：${a.name}`);
+    }
+    for (let i = 0; i < areas.length; i++)
+      for (let j = i + 1; j < areas.length; j++) {
+        const a = areas[i];
+        const b = areas[j];
+        if (a.l < b.r - 0.5 && b.l < a.r - 0.5 && a.t < b.b - 0.5 && b.t < a.b - 0.5) bad.push(`重なり：${a.name}／${b.name}`);
+      }
+    return { n: areas.length, bad };
+  });
+}
+/** 「このサイトについて」とホームで、見せる文に出さないことば（ふつうのことばがあるもの）と、ファイルの名前・応答の番号 */
+const JARGON = /RSS|ＲＳＳ|API|CSV|IPアドレス|HTTP|\.json|応答が \d{3}/;
 
 async function getJson(file) {
   const res = await fetch(BASE + 'data/' + file);
@@ -115,8 +190,15 @@ async function run() {
     briefing: await getJson('briefing.json').catch(() => null),
     jgrants: await getJson('programs/jgrants.json').catch(() => ({ items: [] })),
     run: await getJson('runs/latest.json').catch(() => null),
-    matters: await getJson('matters.json').catch(() => null)
+    datasets: await getJson('runs/datasets.json').catch(() => null),
+    matters: await getJson('matters.json').catch(() => null),
+    rs: await getJson('rs/index.json').catch(() => null),
+    payees: await getJson('rs/payees.json').catch(() => null)
   };
+  /** 1件の事業と、1つの支出先（どの設定でも開いて、はみ出さないかと題を見る） */
+  const deepViews = [];
+  if (data.rs && data.rs.projects.length) deepViews.push({ view: 'project', id: data.rs.projects[0].id, name: data.rs.projects[0].n, kind: '事業' });
+  if (data.payees && data.payees.items.length) deepViews.push({ view: 'payee', id: data.payees.items[0].id, name: data.payees.items[0].n, kind: '支出先' });
   const today = todayJst();
   const visible = data.updates.items.filter(u => !u.noise);
   const noise = data.updates.items.length - visible.length;
@@ -179,6 +261,7 @@ async function run() {
       };
       const text = sel => page.locator(sel).first().innerText();
       const count = sel => page.locator(sel).count();
+      const hashNow = () => page.evaluate(() => location.hash);
       const isOverlay = size.width < 1180;
       const openDock = async () => {
         if (await page.locator('#shell.dock-open').count()) return;
@@ -220,7 +303,20 @@ async function run() {
         await noOverflow(v);
         const cur = await page.evaluate(() => [...document.querySelectorAll('.view')].map(s => s.getAttribute('data-view')));
         check(where, `画面は1つだけ出す：${v}`, cur.length === 1 && cur[0] === v, cur);
+        check(where, `ページの題：${v}`, (await page.title()) === VIEW_TITLES[v], await page.title());
+        check(where, `事業と支出先へのリンクは、どの画面にもある：${v}`, await page.locator('.hdr a.hdr-pj[href="#projects"]').isVisible(), undefined);
         await shot(v);
+      }
+      for (const d of deepViews) {
+        await page.evaluate(h => {
+          window.location.hash = h;
+        }, `${d.view}/${d.id}`);
+        await page.waitForSelector(`section.view[data-view="${d.view}"]`);
+        await page.waitForFunction(t => document.title === t, `${d.name} ・ ${d.kind} ・ ${SITE}`, { timeout: 8000 }).catch(() => undefined);
+        check(where, `ページの題に名前を入れる：${d.kind}`, (await page.title()) === `${d.name} ・ ${d.kind} ・ ${SITE}`, await page.title());
+        await page.waitForTimeout(200);
+        await noOverflow(`${d.kind}（${d.id}）`);
+        await shot(d.view);
       }
       // 「AIに聞く」を開いた状態でも、はみ出さない
       await openDock();
@@ -241,13 +337,60 @@ async function run() {
 
       /* ---------- ホーム ---------- */
       await go('home');
+      await page.evaluate(() => window.scrollTo(0, 0));
+      // 最初の画面：何のサイトかの一行、さがす欄、お金の帯。文の段落より先に、形と数を出す
+      check(where, 'ホーム：何のサイトかの一行', (await text('#v-home h1.home-id')) === '国のお金と政策の動きを、ひと目で', await text('#v-home h1.home-id'));
+      const firstView = await page.evaluate(() => {
+        const tab = document.querySelector('.tabbar');
+        const tabTop = tab && tab.getClientRects().length ? tab.getBoundingClientRect().top : window.innerHeight;
+        const q = document.getElementById('homeQ').getBoundingClientRect();
+        const bar = document.querySelector('#v-home .hm-bar').getBoundingClientRect();
+        // 帯より上にある、文（「。」で終わる文）の数
+        const walker = document.createTreeWalker(document.getElementById('v-home'), NodeFilter.SHOW_TEXT);
+        const above = [];
+        for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+          if (!n.textContent.includes('。')) continue;
+          const r = document.createRange();
+          r.selectNodeContents(n);
+          const b = r.getBoundingClientRect();
+          if (b.width > 0 && b.top < bar.bottom) above.push(n.textContent.trim().slice(0, 30));
+        }
+        return { tabTop, qBottom: q.bottom, barBottom: bar.bottom, above };
+      });
+      check(where, 'ホーム：さがす欄とお金の帯が、スクロールしないで見える', firstView.qBottom <= firstView.tabTop && firstView.barBottom <= firstView.tabTop, firstView);
+      check(where, 'ホーム：帯より上に、文の段落を置かない', firstView.above.length === 0, firstView.above);
+      // お金の帯：使いみちの大きい順、長さは割合のとおり。読み上げは下の一覧で
+      const uses = data.budget.use.filter(u => u.v > 0).sort((a, b) => b.v - a.v);
+      check(where, 'ホーム：帯は読み上げない（一覧で読む）', (await page.locator('#v-home .hm-bar').getAttribute('aria-hidden')) === 'true' && (await page.locator('#v-home .hm-seg[tabindex="-1"]').count()) === uses.length, undefined);
+      const segW = await page.locator('#v-home .hm-seg').evaluateAll(es => es.map(e => e.getBoundingClientRect().width));
+      const segSum = segW.reduce((s, w) => s + w, 0);
+      const useSum = uses.reduce((s, u) => s + u.v, 0);
+      check(where, 'ホーム：帯の長さは金額に比例する', segW.length === uses.length && segW.every((w, i) => Math.abs(w / segSum - uses[i].v / useSum) < 0.012), segW.map(w => Math.round(w)));
+      const legend = await page.locator('#v-home .hm-legend a').evaluateAll(as => as.map(a => a.getAttribute('href')));
+      check(where, 'ホーム：使いみちの一覧は、お金の流れのその項目へ', JSON.stringify(legend) === JSON.stringify(uses.map(u => '#flow/' + encodeURIComponent(u.id))), legend);
+      check(where, 'ホーム：総額', (await text('#v-home .hm-total')).replace(/\s+/g, '') === data.budget.fy.total.toFixed(2) + '兆円', await text('#v-home .hm-total'));
+      check(where, 'ホーム：いちばん大きい使いみちの名前', (await text('#v-home .hm-lead-n')) === uses[0].name, await text('#v-home .hm-lead-n'));
+      const ex = data.budget.fy.exact;
+      const chg = (await count('#v-home .hm-chg')) ? (await text('#v-home .hm-chg')).replace(/\s+/g, '') : null;
+      if (ex) {
+        const up = ex.oku > ex.okuPrev;
+        const rate = (((ex.oku - ex.okuPrev) / ex.okuPrev) * 100).toFixed(1);
+        check(where, 'ホーム：前年度からの増減は、正確な金額から', !!chg && chg.startsWith('前年度から' + (up ? '+' : '−')) && chg.endsWith(`（${up ? '+' : '−'}${rate.replace('-', '')}%）`), chg);
+      } else check(where, 'ホーム：正確な金額がなければ、増減を出さない', chg === null, chg);
       const stamp = jst(data.updates.generatedAt);
       const eyebrow = await text('.brief .eyebrow');
       check(where, '更新の日時は日本時間', eyebrow === `${stamp.date} ${stamp.dow} ・ ${stamp.time} 更新`, { eyebrow, stamp });
       const ids = new Set(data.updates.items.map(u => u.id));
-      const briefExpected = data.briefing ? [...new Set(data.briefing.items.map(i => i.id).filter(id => ids.has(id)))].slice(0, 5).length : 0;
+      const briefExpected = data.briefing ? [...new Set(data.briefing.items.map(i => i.id).filter(id => ids.has(id)))].slice(0, 3).length : 0;
       const briefShown = await count('.brief-item');
-      check(where, 'きょうの動きは briefing.json から', briefExpected ? briefShown === briefExpected : briefShown <= 3, { briefShown, briefExpected });
+      check(where, '動きのまとめは briefing.json から（3件まで）', briefExpected ? briefShown === briefExpected : briefShown <= 3, { briefShown, briefExpected });
+      // 見出しは、まとめの日で（きょうのものでなければ「きょうの動き」とは言わない）
+      {
+        const bd = (data.briefing && data.briefing.date) || stamp.ymd;
+        const n = daysUntil(bd, today);
+        const want = n <= 0 ? 'きょうの動き' : n === 1 ? 'きのうの動き' : `${Number(bd.slice(5, 7))}月${Number(bd.slice(8, 10))}日の動き`;
+        check(where, 'ホーム：動きのまとめの見出しは、まとめの日で', (await text('#homeBriefH')) === want, { got: await text('#homeBriefH'), want });
+      }
       const aiTag = await count('.brief-foot .tag');
       check(where, '「AI要約」の印は、AIがまとめたときだけ', aiTag === (data.briefing && data.briefing.method === 'ai' && briefShown ? 1 : 0), aiTag);
       // はじめての人は、何もウォッチしていない（あらかじめ置いたものはない）
@@ -255,18 +398,135 @@ async function run() {
       check(where, 'ホーム：「ウォッチ中の動き」', (await watchHome.locator('.sec-h').innerText()).startsWith('ウォッチ中の動き'), await watchHome.locator('.sec-h').innerText());
       check(where, 'ホーム：はじめての人には、ウォッチの始め方を出す', (await watchHome.locator('.row').count()) === 0 && (await watchHome.locator('.empty a[href="#watch"]').innerText()) === 'ウォッチを始める', undefined);
       check(where, 'ホーム：追っている分野は、まだない', (await watchHome.locator('.home-follow .chip').count()) === 0, undefined);
-      const agenda = await page.locator('.home-low section').nth(1).locator('.row').count();
-      check(where, 'これからの予定は6件まで', agenda >= 1 && agenda <= 6, agenda);
-      const whens = await page.locator('.home-low section').nth(1).locator('.row .row-d').allInnerTexts();
-      check(where, 'これからの予定に日付がある', whens.every(w => w.trim().length > 0), whens);
-      check(where, 'ホームの図', (await count('#v-home svg.fl g.nd')) === data.budget.src.length + 1 + data.budget.use.length, undefined);
+      // 締切と予定：近い順に5件まで。残りの日数を大きく（日付の決まっていないものは「目安」「未定」）
+      const agendaBox = page.locator('.home-low section').nth(1);
+      check(where, 'ホーム：「締切と予定」', (await agendaBox.locator('.sec-h').innerText()).startsWith('締切と予定'), undefined);
+      const lefts = (await agendaBox.locator('.ag-left').allInnerTexts()).map(t => t.replace(/\s+/g, ''));
+      check(where, '締切と予定は、日付のあるもの5件と、日程の決まっていない節目1件まで', lefts.length >= 1 && lefts.length <= 6 && lefts.filter(t => t === '未定').length <= 1, lefts);
+      check(where, '締切と予定：残りの日数（きょう・あとN日・目安・未定）', lefts.every(t => /^(きょう|あと\d+日|目安|未定)$/.test(t)), lefts);
+      const dayNums = lefts.filter(t => t === 'きょう' || /^あと/.test(t)).map(t => (t === 'きょう' ? 0 : parseInt(t.slice(2), 10)));
+      check(where, '締切と予定：近い順', dayNums.every((d, i) => i === 0 || d >= dayNums[i - 1]), dayNums);
+      check(where, '締切と予定：日付や時期の一行がある', (await agendaBox.locator('.ag-m').allInnerTexts()).every(t => t.trim().length > 0), undefined);
+      // 事業と支出先の数（近づいてから読み込む）と、受付中の補助金の数
+      await page.locator('#v-home .home-figs').scrollIntoViewIfNeeded();
+      if (data.rs && data.payees) {
+        const want = [data.rs.totals.projects.toLocaleString('ja-JP'), data.payees.items.length.toLocaleString('ja-JP')];
+        await page.waitForFunction(w => (document.querySelector('#v-home .fig-card .fig-n') || {}).textContent?.includes(w), want[0], { timeout: 8000 }).catch(() => undefined);
+        const nums = await page.locator('#v-home .fig-card').nth(0).locator('.fig-n b').allInnerTexts();
+        check(where, 'ホーム：事業の数と支出先（法人）の数', JSON.stringify(nums) === JSON.stringify(want), { nums, want });
+      }
+      const openGrants = data.jgrants.items.filter(g => (!g.start || g.start <= today) && (!g.end || g.end >= today));
+      const closing = openGrants.filter(g => g.end && daysUntil(today, g.end) <= 14).length;
+      const gnums = await page.locator('#v-home .fig-card').nth(1).locator('.fig-n b').allInnerTexts();
+      check(where, 'ホーム：受付中の補助金の数と、2週間以内に締切の数', JSON.stringify(gnums) === JSON.stringify([openGrants.length, closing].map(n => n.toLocaleString('ja-JP'))), gnums);
+      // データの新しさ：収集の記録ごとに、最後に取れた日時と情報源の数（大きなデータの記録は、あとから読む）
+      await page.waitForFunction(() => !(document.querySelector('#v-home .home-fresh') || {}).textContent?.includes('読み込んでいます'), null, { timeout: 8000 }).catch(() => undefined);
+      const fresh = (await text('#v-home .home-fresh')).replace(/\s+/g, ' ');
+      for (const [label, rec] of [['政策の動き・補助金', data.run], ['事業・データの目録', data.datasets]]) {
+        if (!rec) continue;
+        const at = groupAt(rec.sources, today);
+        const ng = rec.sources.filter(s => !s.ok).length;
+        check(where, `ホーム：データの新しさ（${label}：日本時間・何日前・情報源の数）`, fresh.includes(`${label} ${at} ・ ${rec.sources.length}の情報源${ng ? `（${ng}つは取れませんでした）` : ''}`), fresh);
+      }
+      check(where, 'ホーム：データの新しさに、ファイルの名前や英語の略語を出さない', !JARGON.test(fresh), fresh);
+      // 出典は1回で：お金の帯は財務省の資料、事業と支出先は行政事業レビュー、補助金はJグランツ
+      const moneySrc = await page.locator('#v-home .hm-src a').evaluateAll(as => as.map(a => [a.getAttribute('href'), a.target]));
+      const srcUrl = id => ((data.budget.sources || []).find(x => x.id === id) || {}).url;
+      const wantMoney = [srcUrl('mof-fy2026')];
+      if (ex && ex.src && ex.src !== 'mof-fy2026' && srcUrl(ex.src)) wantMoney.push(srcUrl(ex.src));
+      check(where, 'ホーム：お金の帯の出典（財務省の資料、新しいタブで）', JSON.stringify(moneySrc.map(x => x[0])) === JSON.stringify(wantMoney) && moneySrc.every(x => x[1] === '_blank'), { moneySrc, wantMoney });
+      const figSrc = await page.locator('#v-home .fig-card .fig-acts a[target="_blank"]').evaluateAll(as => as.map(a => a.getAttribute('href')));
+      check(where, 'ホーム：事業の数と補助金の数の出典', JSON.stringify(figSrc) === JSON.stringify(['https://rssystem.go.jp', 'https://www.jgrants-portal.go.jp/']), figSrc);
+      check(where, 'ホーム：集め方と出どころへのリンク', (await count('#v-home .home-fresh a[href="#about/about-sources"]')) === 1, undefined);
       check(where, '「試作版」の帯や題名がない', (await count('.sample-note')) === 0 && !(await page.title()).includes('試作') && !(await page.locator('#main').innerText()).includes('試作版'), await page.title());
+      check(where, '「サンプル」と書かない', !(await page.locator('#main').innerText()).includes('サンプル'), undefined);
+      const homePh = await page.getAttribute('#homeQ', 'placeholder');
+      // ホームのさがす欄 → さがす画面（ことばを持っていく）
+      await page.fill('#homeQ', ' 子育て　支援 ');
+      await page.press('#homeQ', 'Enter');
+      await page.waitForSelector('section.view[data-view="search"]');
+      check(where, 'ホームのさがす欄：さがす画面へ、ことばを持っていく', (await hashNow()) === '#search/' + encodeURIComponent('子育て 支援') && (await page.inputValue('#sxQ')) === '子育て 支援', [await hashNow(), await page.inputValue('#sxQ')]);
+      check(where, 'さがす画面の題に、ことばを入れる', (await page.title()) === `子育て 支援 ・ さがす ・ ${SITE}`, await page.title());
+
+      /* ---------- ヘッダー ---------- */
+      if (isOverlay) await closeDock();
+      // 「いまここ」の印：その画面は page、その下の画面にいるときは親にも true
+      const marks = async () =>
+        page.evaluate(() => {
+          const at = sel => {
+            const el = document.querySelector(sel);
+            return el ? el.getAttribute('aria-current') : 'none';
+          };
+          return { flow: at('.hdr .nav a[href="#flow"]'), find: at('.hdr .nav a[href="#find"]'), pj: at('.hdr a.hdr-pj'), tabFlow: at('.tabbar a[href="#flow"]') };
+        });
+      const markCases = [
+        ['flow', { flow: 'page', pj: null, tabFlow: 'page' }],
+        ['projects', { flow: 'true', pj: 'page', tabFlow: 'true' }],
+        ['search', { flow: null, find: null, pj: null }],
+        ['apply', { find: 'true', flow: null }]
+      ];
+      if (deepViews.length) markCases.push([`${deepViews[0].view}/${deepViews[0].id}`, { flow: 'true', pj: 'true', tabFlow: 'true' }]);
+      for (const [h, want] of markCases) {
+        await page.evaluate(x => {
+          window.location.hash = x;
+        }, h);
+        await page.waitForSelector(`section.view[data-view="${h.split('/')[0]}"]`);
+        const got = await marks();
+        check(where, `「いまここ」の印：#${h}`, Object.keys(want).every(k => got[k] === want[k]), got);
+      }
+      // 「/」のキー：ホームとさがす画面は、その画面の欄へ。ほかの画面は、ヘッダーの欄（狭い幅は、さがす画面を開く）
+      const slash = async () => {
+        await page.evaluate(() => document.activeElement && document.activeElement.blur && document.activeElement.blur());
+        await page.keyboard.press('/');
+        await page.waitForTimeout(150);
+        return page.evaluate(() => [location.hash, document.activeElement ? document.activeElement.id : '']);
+      };
+      await go('home');
+      check(where, '「/」：ホームでは、ホームのさがす欄へ', (await slash())[1] === 'homeQ', undefined);
+      check(where, '「/」は、欄に打たない', (await page.inputValue('#homeQ')) === '', await page.inputValue('#homeQ'));
+      await go('search');
+      check(where, '「/」：さがす画面では、その画面の欄へ', (await slash())[1] === 'sxQ', undefined);
+      await go('flow');
+      await page.waitForFunction(() => location.hash.startsWith('#flow/'));
+      const wide = await page.locator('#hdrQ').isVisible();
+      check(where, `ヘッダーのさがす欄は、${size.width >= 1240 ? '入る幅で出す' : '狭い幅では虫めがねにする'}`, wide === size.width >= 1240 && (await page.locator('.hdr a.hdr-sx-ico').isVisible()) === !wide, wide);
+      check(where, 'さがす欄の案内は、ヘッダーとホームで同じことば', (await page.getAttribute('#hdrQ', 'placeholder')) === homePh && homePh === 'ことばでさがす', [await page.getAttribute('#hdrQ', 'placeholder'), homePh]);
+      const sl = await slash();
+      if (wide) check(where, '「/」：ほかの画面では、ヘッダーの欄へ', sl[1] === 'hdrQ' && sl[0].startsWith('#flow/'), sl);
+      else {
+        await page.waitForSelector('section.view[data-view="search"]');
+        await page.waitForFunction(() => document.activeElement && document.activeElement.id === 'sxQ', null, { timeout: 3000 }).catch(() => undefined);
+        check(where, '「/」：欄の無い幅では、さがす画面を開いて欄へ', (await hashNow()) === '#search' && (await page.evaluate(() => document.activeElement.id)) === 'sxQ', sl);
+      }
+      // ヘッダーからさがす（広い幅は欄に打つ、狭い幅は虫めがねから）
+      await go('updates');
+      if (wide) {
+        await page.fill('#hdrQ', '防災');
+        await page.press('#hdrQ', 'Enter');
+        await page.waitForSelector('section.view[data-view="search"]');
+        await page.waitForFunction(() => document.activeElement && document.activeElement.id === 'sxQ', null, { timeout: 3000 }).catch(() => undefined);
+        check(where, 'ヘッダーの欄から、さがす画面へ（欄は空に戻す）', (await hashNow()) === '#search/' + encodeURIComponent('防災') && (await page.inputValue('#sxQ')) === '防災' && (await page.evaluate(() => document.activeElement.id)) === 'sxQ', await hashNow());
+        check(where, 'さがす画面では、ヘッダーに欄を重ねて出さない', (await count('#hdrQ')) === 0 && (await page.locator('.hdr .hdr-sx-to').isVisible()), undefined);
+        const toBox = await page.locator('.hdr .hdr-sx-to').evaluate(b => ({ w: Math.round(b.getBoundingClientRect().width), text: b.innerText.trim(), label: b.getAttribute('aria-label') }));
+        check(where, 'さがす画面のヘッダーは、虫めがねだけ（欄の形にしない）', toBox.w <= 40 && toBox.text === '' && !!toBox.label, toBox);
+      } else {
+        await page.click('.hdr a.hdr-sx-ico');
+        await page.waitForSelector('section.view[data-view="search"]');
+        check(where, '虫めがねから、さがす画面へ', (await hashNow()) === '#search', await hashNow());
+      }
+      await go('home');
+      const homeTo = await page.locator('.hdr .hdr-sx-to').evaluate(b => ({ w: Math.round(b.getBoundingClientRect().width), text: b.innerText.trim() }));
+      check(where, 'ホームのヘッダーは、虫めがねだけ（さがす欄を2つ見せない）', homeTo.w <= 40 && homeTo.text === '' && (await count('#hdrQ')) === 0, homeTo);
+      await page.click('.hdr .hdr-sx-to');
+      check(where, 'ホームでは、ヘッダーのボタンでホームの欄へ', (await page.evaluate(() => document.activeElement.id)) === 'homeQ', undefined);
+      // 右側のリンクは、名前を読み上げる（アイコンだけの幅でも）
+      const hdrNames = await page.locator('.hdr .hdr-act a.hdr-link:visible').evaluateAll(as => as.map(a => a.getAttribute('aria-label')));
+      check(where, 'ヘッダーのリンクには、どれも名前がある', hdrNames.length >= 3 && hdrNames.every(n => n && n.trim()), hdrNames);
 
       /* ---------- お金の流れ ---------- */
       await go('flow');
       const fyb = data.budget.fy;
       const sourceById = new Map((data.budget.sources || []).map(s => [s.id, s]));
-      const hashNow = () => page.evaluate(() => location.hash);
       const pctText = v => ((v / fyb.total) * 100).toFixed(1) + '%';
       const choText = v => (v >= 1 ? (Math.round(v * 10) / 10).toFixed(1) + '兆円' : Math.round(v * 10000).toLocaleString('ja-JP') + '億円');
       /** 画面と同じ決まり：説明の見出し（名前に正式な名前を添える。名前に説明を足しただけの正式名は、それを見出しにする） */
@@ -714,7 +974,9 @@ async function run() {
         // 5. 分野をまとめて追う → ホームにその分野の動き
         for (const name of ['社会保障', '産業・エネルギー']) await page.click(`#w-follow .chips[aria-label="追う分野"] button:has-text("${name}")`);
         check(where, '分野をまとめて追う：押した状態を伝える', (await count('#w-follow .chips[aria-label="追う分野"] button[aria-pressed="true"]')) === 2, undefined);
-        check(where, 'お知らせの方法は、まだ押せない', (await count('#w-follow .w-notify button:disabled')) === 2, undefined);
+        // メールやアプリへのお知らせはない（押せないボタンは置かず、1行で言う）
+        const notify = await text('#w-follow .w-notify-t');
+        check(where, 'お知らせは、サイトを開いたときだけ（メール・アプリは無いと言う）', notify.includes('このサイトを開いたときに出します') && notify.includes('メールやアプリへのお知らせはありません') && (await count('#w-follow button:disabled')) === 0, notify);
         await go('home');
         const followTitles = (await page.locator('.home-follow .rows .row .row-t').allInnerTexts()).map(t => t.trim());
         const followWant = ['social', 'industry'].flatMap(t => pickByTheme(data.updates.items, t, 1, today)).map(u => u.title.trim());
@@ -1037,7 +1299,9 @@ async function run() {
       check(where, '従業員を30名にすると、従業員の数に上限のある制度は「対象の可能性が高い」から外れる', staffCap.length >= 1 && staffCap.every(p => !afterHigh.includes(p.name)) && afterHigh.length < bizHigh.length, { before: bizHigh, after: afterHigh });
       await go('me');
       await page.fill('#pf-staff', '3');
-      check(where, 'ヘッダーは「マイページ」', (await page.locator('.hdr a[href="#me"]').innerText()).trim() === (size.width < 760 ? '' : 'マイページ'), undefined);
+      // ことばは入りきる幅（1560px 以上）でだけ出す。どの幅でも、読み上げる名前は「マイページ」
+      const meLink = page.locator('.hdr a[href="#me"]');
+      check(where, 'ヘッダーは「マイページ」', (await meLink.getAttribute('aria-label')) === 'マイページ' && (await meLink.getAttribute('title')) === 'マイページ' && (await meLink.innerText()).trim() === (size.width >= 1560 ? 'マイページ' : ''), undefined);
       await noOverflow('me（事業者）');
       await shot('me');
       // ファイルに保存 → すべて消す → 読み込む → 設定とウォッチがもどる
@@ -1155,7 +1419,7 @@ async function run() {
         check(where, 'そろえるもの：そろった数', got0.startsWith('0') && got1.startsWith('1') && got1.replace(/\s+/g, '').endsWith(`/${target.apply.needs.length}そろった`), { got0, got1 });
         await page.click('#v-apply .apply-card button:has-text("次へ：下書き")');
         check(where, '申請の準備：3 下書き', (await stepNow()) === '下書き' && (await text('#v-apply .apply-card h2')) === '下書きをつくる', await stepNow());
-        check(where, '下書き：ご自身の申請の手助けで、提出はご本人だと書く', (await text('#v-apply .apply-card .fd-law')).includes('提出は、ご本人が行います') && (await page.locator('#v-apply .apply-card .fd-law a').getAttribute('href')) === '#about', undefined);
+        check(where, '下書き：ご自身の申請の手助けで、提出はご本人だと書く', (await text('#v-apply .apply-card .fd-law')).includes('提出は、ご本人が行います') && (await page.locator('#v-apply .apply-card .fd-law a').getAttribute('href')) === '#about/about-apply', undefined);
         check(where, '下書き：AIに頼むボタンは、サーバーがあるときだけ（送るものも、そのときだけ書く）', (await count('#v-apply button:has-text("AIに下書きを頼む")')) === (await count('#v-apply .fd-send')), await count('#v-apply .fd-send'));
         await page.click('#v-apply .apply-card button:has-text("ひな形で下書きを作る")');
         check(where, '下書き：答えがないと作らない', (await status()) === '2つの質問に答えてから押してください。' && (await count('#v-apply textarea[id^="ad-"]')) === 0, await status());
@@ -1284,20 +1548,57 @@ async function run() {
 
       /* ---------- このサイトについて ---------- */
       await go('about');
+      // 大きなデータの収集の記録は、あとから読む。読み終わるまで待つ
+      await page.waitForFunction(() => !(document.querySelector('#v-about .about-figs') || {}).textContent?.includes('読み込んでいます'), null, { timeout: 8000 }).catch(() => undefined);
       const aboutText = await text('#v-about');
-      check(where, 'このサイトについて：数字の出どころの説明', aboutText.includes(data.budget.fy.sampleNote) && aboutText.includes('数字と情報の出どころ') && !aboutText.includes('サンプル'), undefined);
+      check(where, 'このサイトについて：数字の出どころ', aboutText.includes('数字と情報の出どころ') && !aboutText.includes('サンプル'), undefined);
+      check(where, 'このサイトについて：ファイルの名前・応答の番号・英語の略語を出さない', !JARGON.test(aboutText), (aboutText.match(new RegExp(JARGON.source, 'g')) || []).slice(0, 5));
+      const secIds = await page.locator('#v-about section.about-sec').evaluateAll(ss => ss.map(s => s.id));
+      check(where, 'このサイトについて：節と、節へのリンク', JSON.stringify(secIds) === JSON.stringify(['about-sources', 'about-credits', 'about-rules', 'about-limits', 'about-privacy', 'about-apply']) && JSON.stringify(await page.locator('#v-about .about-toc a').evaluateAll(as => as.map(a => a.getAttribute('href')))) === JSON.stringify(secIds.map(id => '#about/' + id)), secIds);
+      // 長い文は一行の見出しの下にたたみ、1回押せば読める
+      const folds = await page.locator('#v-about .about-fd').evaluateAll(ds => ds.map(d => ({ open: d.open, head: d.querySelector('summary').innerText.trim(), h: Math.round(d.querySelector('summary').getBoundingClientRect().height) })));
+      check(where, 'このサイトについて：できないこと・プライバシー・申請のわけは、一行の見出しの下にたたむ', folds.length >= 10 && folds.every(f => !f.open && f.head.length > 0 && f.head.length <= 32), folds.filter(f => f.open || !f.head || f.head.length > 32));
+      // 規則で作るもの、AIが作るもの：1つ1行で、だれが作るかの印（規則・AI・人）を付ける。「AIに聞く」は、いまの答え方の印
+      {
+        const rules = await page.locator('#about-rules .about-fd').evaluateAll(ds =>
+          ds.map(d => {
+            const s = d.querySelector('summary');
+            const lh = parseFloat(getComputedStyle(s).lineHeight) || 20;
+            const text = [...s.childNodes].filter(n => n.nodeType === 3).map(n => n.textContent).join('').trim();
+            return { head: text, marks: [...s.querySelectorAll('.about-mk')].map(m => m.textContent), lines: Math.round((s.getBoundingClientRect().height - parseFloat(getComputedStyle(s).paddingTop) - parseFloat(getComputedStyle(s).paddingBottom)) / lh) };
+          })
+        );
+        const chatRow = rules.find(r => r.head === '「AIに聞く」の答え');
+        check(where, 'このサイトについて：規則とAIは、1つ1行で、だれが作るかの印つき', rules.length >= 6 && rules.every(r => r.marks.length >= 1 && r.marks.every(m => ['規則', 'AI', '人'].includes(m)) && r.lines <= 1) && !!chatRow && JSON.stringify(chatRow.marks) === JSON.stringify(['規則']), rules);
+      }
+      const firstLimit = page.locator('#about-limits .about-fd').first();
+      await firstLimit.locator('summary').click();
+      check(where, 'このサイトについて：見出しを1回押すと、本文が出る', await firstLimit.locator('.about-fd-b').isVisible(), undefined);
+      await firstLimit.locator('summary').click();
+      const budgetFold = page.locator('#about-credits .credit-docs', { has: page.locator('summary', { hasText: '使った資料' }) });
+      if (await budgetFold.count()) {
+        await budgetFold.locator('summary').click();
+        const bf = await budgetFold.innerText();
+        const docLinks = await budgetFold.locator('a').evaluateAll(as => as.map(a => a.getAttribute('href')));
+        check(where, 'このサイトについて：予算の数字の注と、使った資料（人が読むページへ）', bf.includes(data.budget.fy.sampleNote) && docLinks.length === (data.budget.sources || []).length && docLinks.every(h => h.startsWith('https://') && !/\.(rss|rdf|xml)$|\/api\//.test(h)) && !JARGON.test(bf), docLinks.filter(h => !h.startsWith('https://') || /\.(rss|rdf|xml)$|\/api\//.test(h)));
+        await budgetFold.locator('summary').click();
+      }
       if (data.run && data.run.sources.length) {
+        // 情報源ごとの記録は、たたんである。開いてから読む
+        check(where, 'このサイトについて：情報源ごとの記録は、たたんでおく', (await page.locator('#v-about .about-fold table').isVisible()) === false, undefined);
+        await page.click('#v-about .about-fold > summary');
+        const dsSources = data.datasets ? data.datasets.sources : [];
         const rowTexts = (await page.locator('#v-about table.tbl tbody tr').allInnerTexts()).map(t => t.replace(/\s+/g, ' '));
-        check(where, 'このサイトについて：収集元の表', rowTexts.length === data.run.sources.length, rowTexts.length);
-        const ng = data.run.sources.filter(s => !s.ok).length;
-        check(where, 'このサイトについて：失敗した収集元の印', (await count('#v-about .st.fail')) === ng && (await count('#v-about .st.open')) === data.run.sources.length - ng, undefined);
+        check(where, 'このサイトについて：収集元の表（政策の動き・補助金と、事業・目録）', rowTexts.length === data.run.sources.length + dsSources.length, rowTexts.length);
+        const ng = data.run.sources.filter(s => !s.ok).length + dsSources.filter(s => !s.ok).length;
+        check(where, 'このサイトについて：失敗した収集元の印', (await count('#v-about .st.fail')) === ng && (await count('#v-about .st.open')) === data.run.sources.length + dsSources.length - ng, undefined);
         const listed = {};
         for (const u of data.updates.items) listed[u.sourceId] = (listed[u.sourceId] || 0) + 1;
         const wrong = [];
-        data.run.sources.forEach((src, i) => {
+        [...data.run.sources, ...dsSources].forEach((src, i) => {
           const row = rowTexts[i] || '';
-          const n = (listed[src.id] || 0).toLocaleString('ja-JP');
-          if (!row.includes(` ${n}件`)) wrong.push(`${src.id}: 掲載中 ${n}件 がない → ${row}`);
+          const n = (i < data.run.sources.length ? listed[src.id] || 0 : src.fetched).toLocaleString('ja-JP');
+          if (src.ok && !row.includes(` ${n}件`)) wrong.push(`${src.id}: 掲載中 ${n}件 がない → ${row}`);
           if (src.ok && src.unchanged && (!row.includes('変化なし') || row.includes('取得 0件'))) wrong.push(`${src.id}: 変化なし → ${row}`);
           if (src.ok && !src.unchanged && !row.includes(`取得 ${src.fetched.toLocaleString('ja-JP')}件 ・ 新着 ${src.added.toLocaleString('ja-JP')}件`)) wrong.push(`${src.id}: 件数 → ${row}`);
           if (src.checkedAt) {
@@ -1306,16 +1607,84 @@ async function run() {
           }
         });
         check(where, 'このサイトについて：情報源ごとの掲載中の件数、変化なし、確認の日時', wrong.length === 0, wrong.slice(0, 4));
-        const sum = (await text('#v-about .run-sum')).replace(/\s+/g, ' ');
-        const f = jst(data.run.finishedAt);
-        check(where, 'このサイトについて：直近の収集の日時（日本時間）', sum.includes(`直近の収集 ${f.ymd.slice(0, 4)}年${Number(f.ymd.slice(5, 7))}月${Number(f.ymd.slice(8, 10))}日 ${f.time}`), sum);
-        check(where, 'このサイトについて：掲載中の動きは、読み込んだ一覧から数える', sum.includes(`掲載中の動き ${data.updates.items.length.toLocaleString('ja-JP')}件`) && sum.includes(`新しく加わった動き ${data.run.totals.added.toLocaleString('ja-JP')}件`) && !sum.includes('取得'), sum);
+        // 表のリンクは、人が読むページ（配信のファイルや機械が読む窓口ではなく）
+        const tblLinks = await page.locator('#v-about table a').evaluateAll(as => as.map(a => a.getAttribute('href')));
+        check(where, 'このサイトについて：情報源のリンクは、人が読むページへ', tblLinks.length > 0 && tblLinks.every(h => h.startsWith('https://') && !/\.(rss|rdf|xml)$|\/api\//.test(h)), tblLinks.filter(h => /\.(rss|rdf|xml)$|\/api\//.test(h)));
+        // 掲載中の数は右にそろえ、「…に確認」は日時の途中で折り返さない（表の形のとき）
+        const tblShape = await page.evaluate(() => {
+          const t = document.querySelector('#v-about .about-tbl table');
+          const stacked = getComputedStyle(t.querySelector('thead')).position === 'absolute';
+          const num = t.querySelector('tbody td.about-num');
+          const nw = [...t.querySelectorAll('.about-nw')].map(e => e.getClientRects().length);
+          return { stacked, align: num ? getComputedStyle(num).textAlign : null, broken: nw.filter(n => n > 1).length };
+        });
+        check(where, `このサイトについて：表の${tblShape.stacked ? '行は札の形' : '数は右そろえ'}、確認の日時は1行`, (tblShape.stacked || tblShape.align === 'right') && tblShape.broken === 0, tblShape);
+        const figs = (await text('#v-about .about-figs')).replace(/\s+/g, ' ');
+        const ids = new Set([...data.run.sources, ...dsSources].map(s => s.id));
+        const runLines = [['政策の動き・補助金', data.run], ['事業・データの目録', data.datasets]].filter(x => x[1]).map(([label, rec]) => {
+          const bad = rec.sources.filter(s => !s.ok).length;
+          return `${label} ${groupAt(rec.sources, today)} ・ ${rec.sources.length}の情報源${bad ? `（${bad}つは取れませんでした）` : ''}`;
+        });
+        check(where, 'このサイトについて：情報源の数と、直近の収集（記録ごと。ホームと同じ文）', figs.includes(`情報源 ${ids.size.toLocaleString('ja-JP')}`) && runLines.every(l => figs.includes(l)) && figs.includes(`取れなかった情報源 ${ng}件`), { figs, runLines });
+        check(where, 'このサイトについて：ホームの「データの新しさ」と同じ数と日時', runLines.every(l => fresh.includes(l)), { fresh, runLines });
+        const updCard = (await page.locator('#v-about .src-card').first().innerText()).replace(/\s+/g, ' ');
+        check(where, 'このサイトについて：掲載中の動きは、読み込んだ一覧から数える', updCard.replace(/ /g, '').includes(`${data.updates.items.length.toLocaleString('ja-JP')}件を掲載中`) && updCard.includes(`新しく加わった動き ${data.run.totals.added.toLocaleString('ja-JP')}件`), updCard);
+        await noOverflow('about（記録を開く）');
       } else {
-        check(where, 'このサイトについて：収集の記録がないときの表示', aboutText.includes('収集の記録は、まだありません。') || aboutText.includes('収集の記録を読み込めませんでした。'), undefined);
+        check(where, 'このサイトについて：収集の記録がないときの表示', aboutText.includes('収集の記録は、まだありません') || aboutText.includes('収集の記録を読み込めませんでした'), undefined);
       }
-      check(where, 'このサイトについて：ログイン・プロフィール・AIでの申請', aboutText.includes('ログイン・プロフィール・AIでの申請') && aboutText.includes('提出は本人が行う'), undefined);
+      // 出典と利用の条件（行政事業レビュー・目録は、データに書いてある source と同じ名前。URL は折り返さないリンク）
+      for (const file of [data.rs]) {
+        if (!file || !file.source) continue;
+        check(where, `このサイトについて：出典（${file.source.name}）`, aboutText.includes(`出典：${file.source.name}（${file.source.url}）`) && aboutText.includes(file.source.license), undefined);
+      }
+      const creditUrls = await page.locator('#about-credits a.credit-url').evaluateAll(as => as.map(a => ({ href: a.getAttribute('href'), lines: a.getClientRects().length, ws: getComputedStyle(a).whiteSpace })));
+      check(where, 'このサイトについて：出典の URL は、折り返さないリンク', creditUrls.length === 2 && creditUrls.every(c => c.href.startsWith('https://') && c.lines === 1 && c.ws === 'nowrap'), creditUrls);
+      check(where, 'このサイトについて：書体の使う条件', aboutText.includes('SIL Open Font License 1.1') && aboutText.includes('IBM Plex Sans JP'), undefined);
+      check(where, 'このサイトについて：提出は本人が行う（ログインの約束はしない）', aboutText.includes('提出は本人が行う') && aboutText.includes('登録もログインもいりません') && !aboutText.includes('ログインすると'), undefined);
       const aboutLinks = await page.locator('#v-about a[target="_blank"]').evaluateAll(as => as.map(a => a.getAttribute('href')));
-      check(where, 'このサイトについて：外へのリンクは https だけ', aboutLinks.every(h => h.startsWith('https://')), aboutLinks.filter(h => !h.startsWith('https://')));
+      check(where, 'このサイトについて：外へのリンクは https だけ、新しいタブで', aboutLinks.length > 5 && aboutLinks.every(h => h.startsWith('https://')), aboutLinks.filter(h => !h.startsWith('https://')));
+      // 節へ直接来る（#about/about-apply）：その節の見出しへ動き、節にフォーカスを移し、たたんだ「わけ」を開く
+      await go('flow');
+      await page.evaluate(() => {
+        window.location.hash = 'about/about-apply';
+      });
+      await page.waitForSelector('section.view[data-view="about"]');
+      await page.waitForFunction(() => document.activeElement && document.activeElement.id === 'about-apply', null, { timeout: 4000 }).catch(() => undefined);
+      const settle = async () => {
+        // なめらかに動くので、止まるまで待つ
+        for (let last = -1, i = 0; i < 40; i++) {
+          await page.waitForTimeout(150);
+          const y = await page.evaluate(() => scrollY);
+          if (y === last) break;
+          last = y;
+        }
+      };
+      const lawPlace = () =>
+        page.evaluate(() => ({
+          focus: document.activeElement.id,
+          top: Math.round(document.getElementById('about-apply').getBoundingClientRect().top),
+          hdr: Math.round(document.querySelector('.hdr').getBoundingClientRect().bottom),
+          atEnd: Math.ceil(scrollY + innerHeight) >= document.documentElement.scrollHeight - 1,
+          win: innerHeight,
+          open: [...document.querySelectorAll('#about-apply details[data-deep]')].map(d => d.open)
+        }));
+      await settle();
+      const lawAt = await lawPlace();
+      // 見出しが上のナビのすぐ下に来る（ページの終わりまで動いたときは、節が画面の中に見えていればよい）
+      const placed = p => p.focus === 'about-apply' && p.top >= p.hdr - 2 && (p.top <= p.hdr + 30 || (p.atEnd && p.top < p.win / 2));
+      check(where, '#about/about-apply：申請の節へ動き、フォーカスを移す', placed(lawAt), lawAt);
+      check(where, '#about/about-apply：たたんだ「提出は本人が行う」のわけを開く', lawAt.open.length === 1 && lawAt.open[0] && (await page.locator('#about-apply .about-fd-b').innerText()).includes('行政書士法'), lawAt.open);
+      check(where, '#about/about-apply：ページの題は「このサイトについて」', (await page.title()) === VIEW_TITLES.about, await page.title());
+      // アドレスがもう指している節を、目次でもう一度押す：# は変わらないが、その節へ動いてフォーカスを移す
+      await page.evaluate(() => {
+        window.scrollTo(0, 0);
+        document.activeElement && document.activeElement.blur && document.activeElement.blur();
+      });
+      await page.click('#v-about .about-toc a[href="#about/about-apply"]');
+      await settle();
+      const again = await lawPlace();
+      check(where, '目次で、いまの節をもう一度押しても、その節へ動く', (await hashNow()) === '#about/about-apply' && placed(again), again);
       await noOverflow('about');
 
       /* ---------- AIとつなぐ ---------- */
@@ -1431,6 +1800,12 @@ async function run() {
       ],
       totals: { fetched: 1244, added: 5, items: 6 }
     };
+    const synDatasets = {
+      startedAt: '2026-12-31T14:00:00.000Z',
+      finishedAt: '2026-12-31T14:01:00.000Z',
+      sources: [{ id: 'rs', name: '事業のファイル', kind: 'file', url: 'https://rssystem.go.jp/download-csv', ok: false, fetched: 0, added: 0, error: 'HTTP 500', ms: 10, checkedAt: '2026-12-31T14:00:00.000Z', failures: 2, lastOk: '2026-12-01T00:00:00.000Z' }],
+      totals: { fetched: 0, added: 0, items: 0 }
+    };
     const prefs = '北海道 / 青森県 / 岩手県 / 宮城県 / 秋田県 / 山形県 / 福島県 / 茨城県 / 栃木県 / 群馬県 / 埼玉県 / 千葉県 / 東京都';
     const synJ = {
       generatedAt: synUpdates.generatedAt,
@@ -1451,6 +1826,7 @@ async function run() {
       if (url.endsWith('/data/updates/latest.json')) return route.fulfill(json(synUpdates));
       if (url.endsWith('/data/briefing.json')) return route.fulfill(json(synBriefing));
       if (url.endsWith('/data/runs/latest.json')) return route.fulfill(json(synRun));
+      if (url.includes('/data/runs/datasets.json')) return route.fulfill(json(synDatasets));
       if (url.endsWith('/data/programs/jgrants.json')) return route.fulfill(json(synJ));
       if (url.endsWith('/data/calendar.json')) return route.fulfill(json([{ date: day(3), when: '', title: 'when のない予定', note: '', updateId: 'syn:ai' }, { title: '日付のない予定' }]));
       return route.continue();
@@ -1468,7 +1844,7 @@ async function run() {
         if (document.documentElement.scrollWidth > win) {
           for (const el of document.querySelectorAll('body *')) {
             const r = el.getBoundingClientRect();
-            if (r.right > win + 1 && r.width > 0 && !el.closest('.flow-scroll, .tbl-wrap, .dock, .url')) wide.push(`${el.tagName.toLowerCase()}.${el.className && el.className.baseVal === undefined ? el.className : ''} ${Math.round(r.right)}`);
+            if (r.right > win + 1 && r.width > 0 && !el.closest('.flow-scroll, .tbl-wrap, .dock')) wide.push(`${el.tagName.toLowerCase()}.${el.className && el.className.baseVal === undefined ? el.className : ''} ${Math.round(r.right)}`);
           }
         }
         return { doc: document.documentElement.scrollWidth, win, wide: wide.slice(0, 6) };
@@ -1492,9 +1868,18 @@ async function run() {
     check(where, 'きょうの動き：見つからない id は飛ばす', (await page.locator('.brief-item').count()) === 1, await page.locator('.brief-item').count());
     check(where, 'きょうの動き：AIがまとめたときは「AI要約」', (await page.locator('.brief-foot .tag').innerText()) === 'AI要約', undefined);
     check(where, 'きょうの動き：一次情報は https のリンクだけを数える', (await page.locator('.brief-foot').innerText()).includes('一次情報 1件にもとづく'), await page.locator('.brief-foot').innerText());
-    const rows = await page.locator('.home-low section').nth(1).locator('.row').allInnerTexts();
-    check(where, 'これからの予定：過ぎた締切は出さず、同じ動きは重ねない', rows.length === 2 && rows[0].includes('きょうが締切の補助金') && rows[1].includes('when のない予定'), rows);
-    check(where, 'これからの予定：when が無ければ日付から作る', /^\d\d\.\d\d [日月火水木金土]/.test(rows[1].trim()), rows[1]);
+    // 締切と予定：過ぎた締切・地域の補助金・日付の無い予定は出さず、同じ動き（予定と動きの締切）は1行に
+    const agRows = await page.locator('.home-low section').nth(1).locator('.ag-row').evaluateAll(rs =>
+      rs.map(r => ({ left: r.querySelector('.ag-left').innerText.replace(/\s+/g, ''), t: r.querySelector('.ag-t').innerText, m: r.querySelector('.ag-m').innerText, href: r.getAttribute('href') }))
+    );
+    const agT = agRows.map(r => r.t);
+    // 同じ日に、実データの制度の期限（次に動く期限）が重なることがある。きょうのものが先頭にまとまり、その中にあればよい
+    const todayAt = agRows.findIndex(r => r.t === 'きょうが締切の補助金');
+    check(where, '締切と予定：きょうが締切のものは「きょう」で先頭に', todayAt >= 0 && agRows[todayAt].left === 'きょう' && agRows[todayAt].href === '#updates/' + encodeURIComponent('syn:today') && agRows.slice(0, todayAt + 1).every(r => r.left === 'きょう'), agRows.slice(0, todayAt + 1));
+    const calRow = agRows.filter(r => r.t === 'when のない予定');
+    check(where, '締切と予定：同じ動きは重ねず、when が無ければ日付から作る', calRow.length === 1 && calRow[0].left === 'あと3日' && /^\d\d\.\d\d [日月火水木金土]/.test(calRow[0].m) && !agT.includes('給付金の請求期限を延ばす法案'), calRow);
+    check(where, '締切と予定：全国が対象の補助金だけ（Jグランツ）', agT.includes('上限が億円の補助金の締切') && !agT.some(t => t.includes('地域がたくさんある補助金')), agT);
+    check(where, '締切と予定：過ぎた締切と、日付の無い予定は出さない', !agT.some(t => t.includes('締切を過ぎた補助金') || t.includes('受付が終わった補助金') || t === '日付のない予定'), agT);
     await noOverflow('home');
 
     // 政策の動き
@@ -1585,21 +1970,40 @@ async function run() {
     await noOverflow('find（Jグランツ、長い文字列）');
     await page.screenshot({ path: SHOTS ? path.join(SHOTS, `synthetic-jgrants-${size.name}.png`) : undefined, fullPage: true });
 
-    // このサイトについて
+    // このサイトについて（情報源ごとの記録は、たたんだ表を開いて読む）
     await go('about');
+    await page.click('#v-about .about-fold > summary');
     const about = await page.locator('#v-about').innerText();
     const aboutRows = (await page.locator('#v-about table.tbl tbody tr').allInnerTexts()).map(t => t.replace(/\s+/g, ' '));
-    check(where, '収集元：行の数と、失敗の印', aboutRows.length === 5 && (await page.locator('#v-about .st.fail').count()) === 2, aboutRows.length);
-    check(where, '収集元：失敗の理由、続けて失敗した回数、最後に取得できた日時', aboutRows[1].includes('失敗') && aboutRows[1].includes('3回つづけて失敗 ・ HTTP 503') && aboutRows[1].includes('最後に取得できたのは 2026年12月30日 09:00'), aboutRows[1].slice(0, 160));
-    check(where, '収集元：1回だけの失敗には、回数を出さない', aboutRows[2].includes('時間切れ') && !aboutRows[2].includes('つづけて') && !aboutRows[2].includes('最後に取得'), aboutRows[2]);
+    check(where, '収集元：行の数と、失敗の印', aboutRows.length === 6 && (await page.locator('#v-about .st.fail').count()) === 3, aboutRows.length);
+    check(where, '収集元：続けて失敗した回数と、最後に取得できた日時（応答の番号や英語のエラーは出さない）', aboutRows[1].includes('失敗') && aboutRows[1].includes('3回つづけて失敗') && !aboutRows[1].includes('HTTP') && !aboutRows[1].includes('503') && !aboutRows[1].includes('eeee') && aboutRows[1].includes('最後に取得できたのは 2026年12月30日 09:00'), aboutRows[1].slice(0, 160));
+    check(where, '収集元：1回だけの失敗には、回数を出さない', aboutRows[2].includes('失敗') && !aboutRows[2].includes('時間切れ') && !aboutRows[2].includes('つづけて') && !aboutRows[2].includes('最後に取得'), aboutRows[2]);
     check(where, '収集元：変わっていないときは「変化なし」', aboutRows[3].includes('変化なし') && !aboutRows[3].includes('取得 0件') && aboutRows[3].includes('2026年12月25日 12:00 に確認'), aboutRows[3]);
-    check(where, '収集元：取り方の呼び名', about.includes('RSS') && about.includes('ページの巡回') && about.includes('API'), undefined);
+    check(where, '収集元：取り方の呼び名は、ふつうのことば', about.includes('新着の配信') && about.includes('ページの巡回') && about.includes('データの窓口') && aboutRows[5].includes('ファイルの取り込み') && !JARGON.test(about), (about.match(new RegExp(JARGON.source, 'g')) || []).slice(0, 5));
     check(where, '収集元：件数は桁区切り', aboutRows[0].includes('取得 1,234件 ・ 新着 5件') && aboutRows[0].includes('2027年1月1日 00:29 に確認'), aboutRows[0]);
     check(where, '収集元：掲載中の件数は、読み込んだ動きから数える', aboutRows[0].includes(' 8件 ') && aboutRows[1].includes(' 0件 ') && aboutRows[4].includes('ほかに、受付中の補助金 4件'), [aboutRows[0], aboutRows[4]]);
-    const runSum = (await page.locator('#v-about .run-sum').innerText()).replace(/\s+/g, ' ');
-    check(where, '収集元：まとめの行（日本時間、掲載中は読み込んだ一覧から）', runSum.includes('直近の収集 2027年1月1日 00:30') && runSum.includes('新しく加わった動き 5件') && runSum.includes('掲載中の動き 8件') && runSum.includes('失敗している情報源 2件') && !runSum.includes('1,244'), runSum);
+    check(where, '収集元：事業と目録の記録も同じ表に（失敗したときは件数を出さない）', aboutRows[5].includes('事業のファイル') && aboutRows[5].includes('2回つづけて失敗') && !aboutRows[5].includes('HTTP') && aboutRows[5].includes('最後に取得できたのは 2026年12月1日 09:00') && aboutRows[5].includes('―'), aboutRows[5]);
+    const figs = (await page.locator('#v-about .about-figs').innerText()).replace(/\s+/g, ' ');
+    check(
+      where,
+      '収集元：まとめの数（情報源の数と取り方、取れなかった数、記録ごとの直近の収集は日本時間）',
+      figs.includes('情報源 6 新着の配信 2・データの窓口 1・ページの巡回 2・ファイルの取り込み 1') &&
+        figs.includes('取れなかった情報源 3件') &&
+        figs.includes(`政策の動き・補助金 ${groupAt(synRun.sources, today)} ・ 5の情報源（2つは取れませんでした）`) &&
+        figs.includes(`事業・データの目録 ${groupAt(synDatasets.sources, today)} ・ 1の情報源（1つは取れませんでした）`) &&
+        !figs.includes('1,244'),
+      figs
+    );
+    const srcCards = (await page.locator('#v-about .src-card').allInnerTexts()).map(t => t.replace(/\s+/g, ' '));
+    check(where, '収集元：政策の動きの札（掲載中は読み込んだ一覧から）', srcCards[0].replace(/ /g, '').includes('8件を掲載中') && srcCards[0].includes('新しく加わった動き 5件'), srcCards[0]);
+    if (data.rs) {
+      // 直近の収集が失敗しても、いま載せている事業の数は出す（事業のファイルで数える）
+      await page.waitForFunction(() => /\d/.test((document.querySelectorAll('#v-about .src-card')[2] || {}).querySelector?.('.src-n')?.textContent || ''), null, { timeout: 8000 }).catch(() => undefined);
+      const rsCard = (await page.locator('#v-about .src-card').nth(2).innerText()).replace(/\s+/g, ' ');
+      check(where, '収集元：事業の収集が失敗しても、載せている事業の数は出し、失敗と書く', rsCard.replace(/ /g, '').startsWith(`事業と支出先${data.rs.totals.projects.toLocaleString('ja-JP')}の事業`) && rsCard.includes('直近の収集は失敗') && rsCard.includes('前に取り込んだものを載せています') && (await page.locator('#v-about .src-card').nth(2).getAttribute('data-failing')) === 'true', rsCard);
+    }
     const srcLinks = await page.locator('#v-about table a').evaluateAll(as => as.map(a => a.getAttribute('href')));
-    check(where, '収集元：https のURLだけリンクにする', JSON.stringify(srcLinks) === JSON.stringify(['https://example.go.jp/news.rdf']), srcLinks);
+    check(where, '収集元：https のページだけリンクにする（配信のファイルは、そのサイトのトップへ。Jグランツは人が見るページへ）', JSON.stringify(srcLinks) === JSON.stringify(['https://example.go.jp/', 'https://www.jgrants-portal.go.jp/', 'https://rssystem.go.jp/download-csv']), srcLinks);
     await noOverflow('about（長い理由）');
 
     // チャット：作ったデータでも答える
@@ -1653,8 +2057,9 @@ async function run() {
     });
     await page.waitForSelector('section.view[data-view="about"]');
     const about = await page.locator('#v-about').innerText();
-    if (label === 'こわれている') check(where, 'こわれているときは「このサイトについて」で伝える', about.includes('読み込めなかったデータ：') && about.includes('matters.json'), undefined);
-    else check(where, '無いときは、知らせずに動きから組み立てる', !about.includes('matters.json'), undefined);
+    if (label === 'こわれている')
+      check(where, 'こわれているときは「このサイトについて」で、ふつうの名前で伝え、読み込み直せる', about.includes('読み込めなかったデータ：ウォッチの案件（読み込めませんでした）') && !about.includes('matters.json') && (await page.locator('#v-about .about-miss button:has-text("ページを読み込み直す")').count()) === 1, undefined);
+    else check(where, '無いときは、知らせずに動きから組み立てる', !about.includes('ウォッチの案件（') && !about.includes('matters.json'), undefined);
     check(where, 'コンソールにエラーや警告がない', errors.length === 0, errors.slice(0, 5));
     await context.close();
   }
@@ -1690,7 +2095,7 @@ async function run() {
           const wide = [];
           for (const el of document.querySelectorAll('body *')) {
             const r = el.getBoundingClientRect();
-            if (r.right > win + 1 && r.width > 0 && getComputedStyle(el).position !== 'fixed' && !el.closest('.flow-scroll, .tbl-wrap, .dock, .url')) wide.push(`${el.tagName.toLowerCase()}.${typeof el.className === 'string' ? el.className : ''} ${Math.round(r.right)}`);
+            if (r.right > win + 1 && r.width > 0 && getComputedStyle(el).position !== 'fixed' && !el.closest('.flow-scroll, .tbl-wrap, .dock')) wide.push(`${el.tagName.toLowerCase()}.${typeof el.className === 'string' ? el.className : ''} ${Math.round(r.right)}`);
             if (wide.length > 5) break;
           }
           return { doc: document.documentElement.scrollWidth, body: document.body.scrollWidth, win, wide };
@@ -1706,17 +2111,18 @@ async function run() {
           const navShown = shown(nav);
           const left = Math.min(...[...act.children].filter(shown).map(x => x.getBoundingClientRect().left));
           const right = navShown ? Math.max(...[...nav.querySelectorAll('a')].map(a => a.getBoundingClientRect().right)) : brand.getBoundingClientRect().right;
-          // ナビとリンクの文字が、ことばの途中で2行に折れていないか（読み上げ用の文字は見ない）
+          // ナビとリンクの文字が、ことばの途中で2行に折れていないか（読み上げ用の文字は見ない）。
+          // 行は、文字の箱のまん中の高さでくらべる（数字の札は字が小さく、上端だけでは同じ行でもずれる）
           const wrapped = [...nav.querySelectorAll('a'), ...act.children].filter(shown).filter(el => {
-            const tops = new Set();
+            const mids = [];
             const tw = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
             for (let n = tw.nextNode(); n; n = tw.nextNode()) {
               if (n.parentElement.closest('.sr') || !n.textContent.trim()) continue;
               const r = document.createRange();
               r.selectNodeContents(n);
-              for (const x of r.getClientRects()) if (x.width > 2) tops.add(Math.round(x.top / 4));
+              for (const x of r.getClientRects()) if (x.width > 2) mids.push((x.top + x.bottom) / 2);
             }
-            return tops.size > 1;
+            return mids.length > 1 && Math.max(...mids) - Math.min(...mids) > 8;
           }).map(el => el.textContent.trim().slice(0, 10));
           return { navShown, eyeShown: shown(document.querySelector('.hdr a.hdr-link[href="#watch"]')), right: Math.round(right), left: Math.round(left), end: Math.round(act.getBoundingClientRect().right), win: innerWidth, navOver: navShown ? nav.scrollWidth - nav.clientWidth : 0, wrapped };
         });
@@ -1771,6 +2177,358 @@ async function run() {
       check(where, 'コンソールにエラーや警告がない', errors.length === 0, errors.slice(0, 5));
       await context.close();
     }
+  }
+
+  /* ---------- ヘッダー：いろいろな幅で重ならない（「AIに聞く」の開け閉め、変化の数 0・9・99+） ---------- */
+  for (const width of [320, 360, 390, 600, 760, 919, 920, 1024, 1180, 1440, 1920]) {
+    for (const scheme of SCHEMES) {
+      const where = `ヘッダー/${width}/${scheme}`;
+      const context = await browser.newContext({ viewport: { width, height: 800 }, colorScheme: scheme, locale: 'ja-JP' });
+      await context.route('**/*', route => (route.request().url().startsWith(BASE) ? route.continue() : route.abort()));
+      const page = await context.newPage();
+      const errors = [];
+      page.on('console', m => {
+        if (m.type() === 'error' || m.type() === 'warning') errors.push(m.text());
+      });
+      page.on('pageerror', e => errors.push('pageerror: ' + String(e)));
+      const setDock = async open => {
+        if ((await page.locator('#shell.dock-open').count()) === (open ? 1 : 0)) return;
+        if (open) await page.click(width < 920 ? '.tabbar button' : '.hdr .btn-ai');
+        else await page.click('.dock .icon-btn');
+        await page.waitForSelector(open ? '#shell.dock-open' : '#shell:not(.dock-open)');
+      };
+      for (const view of ['flow', 'home']) {
+        await page.goto(BASE + '#' + view);
+        await page.waitForSelector(`section.view[data-view="${view}"]`);
+        await page.evaluate(() => document.fonts.ready);
+        for (const dock of [false, true]) {
+          await setDock(dock);
+          if (width >= 920) check(where, `「AIに聞く」の開け閉めを伝える：${view}`, (await page.locator('.hdr .btn-ai').getAttribute('aria-expanded')) === String(dock), undefined);
+          for (const c of ['', '9', '99+']) {
+            // 変化の数は、ナビの数字（920px から）と目のアイコンの点（それより狭い幅）。数を作って、いちばん長い形で測る
+            const r = await page.evaluate(c => {
+              document.querySelectorAll('.nav-n.fake,.nav-dot.fake').forEach(e => e.remove());
+              if (c) {
+                const a = document.querySelector('.hdr .nav a[href="#watch"]');
+                if (a && !a.querySelector('.nav-n')) {
+                  const s = document.createElement('span');
+                  s.className = 'nav-n fake';
+                  s.textContent = c;
+                  a.append(s);
+                }
+                const eye = document.querySelector('.hdr .hdr-act a[href="#watch"]');
+                if (eye && !eye.querySelector('.nav-dot')) {
+                  const d = document.createElement('i');
+                  d.className = 'nav-dot fake';
+                  eye.append(d);
+                }
+              }
+              const vis = el => !!el && el.getClientRects().length > 0 && getComputedStyle(el).visibility !== 'hidden';
+              const box = el => el.getBoundingClientRect();
+              const label = el => (el.getAttribute('aria-label') || el.textContent || el.className).trim().slice(0, 12);
+              const parts = [...document.querySelectorAll('.hdr .brand, .hdr .nav a, .hdr .hdr-act > *')].filter(vis);
+              const bad = [];
+              for (let i = 0; i < parts.length; i++) {
+                const a = box(parts[i]);
+                if (a.left < -0.5 || a.right > innerWidth + 0.5) bad.push(`はみ出し：${label(parts[i])}（${Math.round(a.left)}〜${Math.round(a.right)}）`);
+                if (a.height > 58) bad.push(`2行：${label(parts[i])}（${Math.round(a.height)}px）`);
+                for (let j = i + 1; j < parts.length; j++) {
+                  const b = box(parts[j]);
+                  if (a.left < b.right - 1 && b.left < a.right - 1 && a.top < b.bottom && b.top < a.bottom) bad.push(`重なり：${label(parts[i])}／${label(parts[j])}`);
+                }
+              }
+              const inner = document.querySelector('.hdr-in');
+              if (inner.scrollWidth > inner.clientWidth + 1) bad.push(`ヘッダーの中が横にあふれる ${inner.scrollWidth}>${inner.clientWidth}`);
+              if (document.documentElement.scrollWidth > innerWidth) bad.push(`ページが横にはみ出す ${document.documentElement.scrollWidth}`);
+              return { bad, bottom: Math.ceil(document.querySelector('.hdr').getBoundingClientRect().bottom) };
+            }, c);
+            check(where, `ヘッダーが重ならない：${view}・AIに聞く${dock ? 'を開く' : 'は閉じる'}・変化 ${c || '0'}`, r.bad.length === 0, r.bad);
+            if (width < 920 && !dock && c === '99+') {
+              const h = await headerHitAreas(page);
+              check(where, `ヘッダーの押せる範囲は 44px 四方以上で、重ならない：${view}`, h.n >= 4 && h.bad.length === 0, h);
+            }
+            if (SHOTS && view === 'flow') {
+              fs.mkdirSync(path.join(SHOTS, 'header'), { recursive: true });
+              await page.screenshot({ path: path.join(SHOTS, 'header', `${width}-${scheme}-${dock ? 'dock' : 'nodock'}-${c === '99+' ? '99plus' : c || '0'}.png`), clip: { x: 0, y: 0, width, height: r.bottom + 8 } });
+            }
+          }
+        }
+        await setDock(false);
+      }
+      check(where, 'コンソールにエラーや警告がない', errors.length === 0, errors.slice(0, 5));
+      await context.close();
+    }
+  }
+
+  /* ---------- ホーム：事業の数は、近づいてから読み込む。無いとき・読めないとき ---------- */
+  for (const [label, reply] of [
+    ['ふつう', null],
+    ['無い（404）', { status: 404, body: '' }],
+    ['読めない（503）', { status: 503, body: 'busy' }]
+  ]) {
+    const where = `ホームの数/${label}`;
+    console.log(`\n== ${where} ==`);
+    const context = await browser.newContext({ viewport: { width: 390, height: 844 }, locale: 'ja-JP' });
+    let fail = !!reply;
+    const asked = [];
+    await context.route('**/*', route => {
+      const url = route.request().url();
+      if (!url.startsWith(BASE)) return route.abort();
+      if (url.includes('/data/rs/')) asked.push(url.replace(BASE, ''));
+      if (fail && url.includes('/data/rs/index.json')) return route.fulfill(reply);
+      return route.continue();
+    });
+    const page = await context.newPage();
+    const errors = [];
+    page.on('pageerror', e => errors.push('pageerror: ' + String(e)));
+    await page.goto(BASE + '#home');
+    await page.waitForSelector('section.view[data-view="home"]');
+    await page.waitForTimeout(700);
+    const card = page.locator('#v-home .fig-card').first();
+    if (!reply) {
+      check(where, '画面の下のほうにあるうちは、事業のファイルを読み込まない', asked.length === 0, asked);
+      check(where, '読み込む前は「—」（読み上げない）', (await card.locator('.fig-n b').allInnerTexts()).every(t => t === '—'), undefined);
+    }
+    await card.scrollIntoViewIfNeeded();
+    if (!reply) {
+      await page.waitForFunction(() => !document.querySelector('#v-home .fig-card[aria-busy="true"]'), null, { timeout: 8000 }).catch(() => undefined);
+      const nums = await card.locator('.fig-n b').allInnerTexts();
+      check(where, '近づいたら読み込み、数を出す（事業・支出先）', nums.length === 2 && nums.every(t => /^[\d,]+$/.test(t)) && asked.some(u => u.includes('rs/index.json')), { nums, asked });
+    } else if (reply.status === 404) {
+      await card.locator('.fig-fail').waitFor();
+      check(where, 'まだ取り込まれていないと伝える（もう一度、は出さない）', (await card.locator('.fig-fail').innerText()).includes('事業のデータは、まだ取り込まれていません。') && (await card.locator('.fig-fail').getAttribute('role')) === 'status' && (await card.locator('.fig-fail button').count()) === 0, undefined);
+    } else {
+      await card.locator('.fig-fail').waitFor();
+      check(where, '読めなかったと伝え、もう一度読み込める', (await card.locator('.fig-fail').innerText()).includes('事業の数を読み込めませんでした。') && (await card.locator('.fig-fail').getAttribute('role')) === 'alert', undefined);
+      fail = false;
+      await card.locator('.fig-fail button:has-text("もう一度読み込む")').click();
+      await page.waitForFunction(() => /\d/.test((document.querySelector('#v-home .fig-card .fig-n b') || {}).textContent || ''), null, { timeout: 8000 }).catch(() => undefined);
+      check(where, '「もう一度読み込む」で数が出る', (await card.locator('.fig-n b').allInnerTexts()).every(t => /^[\d,]+$/.test(t)), await card.locator('.fig-n b').allInnerTexts());
+    }
+    check(where, 'ほかの数は、事業のファイルが無くても出る', /\d/.test(await page.locator('#v-home .fig-card').nth(1).locator('.fig-n').innerText()), undefined);
+    check(where, 'ページのエラーがない', errors.length === 0, errors);
+    await context.close();
+  }
+
+  /* ---------- ホーム：「このまとめについて聞く」は、見出しと同じ日の言い方で聞く（何日も前のまとめを「きょう」と呼ばない） ---------- */
+  for (const [label, ago] of [
+    ['8日前のまとめ', 8],
+    ['きょうのまとめ', 0]
+  ]) {
+    const where = `ホームのまとめを聞く/${label}`;
+    console.log(`\n== ${where} ==`);
+    const date = new Date(Date.now() + 9 * 3600 * 1000 - ago * 86400000).toISOString().slice(0, 10);
+    const brief = { ...(data.briefing || { method: 'rules', items: [] }), date };
+    const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, locale: 'ja-JP' });
+    await context.route('**/*', route => {
+      const url = route.request().url();
+      if (!url.startsWith(BASE)) return route.abort();
+      if (url.endsWith('/data/briefing.json')) return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(brief) });
+      return route.continue();
+    });
+    const page = await context.newPage();
+    const errors = [];
+    page.on('pageerror', e => errors.push('pageerror: ' + String(e)));
+    await page.goto(BASE + '#home');
+    await page.waitForSelector('section.view[data-view="home"]');
+    const want = ago === 0 ? 'きょうの動き' : `${Number(date.slice(5, 7))}月${Number(date.slice(8, 10))}日の動き`;
+    const heading = await page.locator('#homeBriefH').innerText();
+    check(where, '見出しは、まとめの日で', heading === want, { heading, want });
+    await page.click('#v-home .brief-foot button:has-text("このまとめについて聞く")');
+    await page.waitForSelector('.dock .msg.user .bub');
+    const asked = (await page.locator('.dock .msg.user .bub').last().innerText()).trim();
+    check(where, '「このまとめについて聞く」の質問は、見出しと同じ日の言い方', asked === `${want}をまとめて教えて` && (ago === 0 || !asked.includes('きょう')), asked);
+    check(where, 'ページのエラーがない', errors.length === 0, errors);
+    await context.close();
+  }
+
+  /* ---------- 画面が壊れたとき：本文の場所に知らせを出し、ナビはそのまま使える ---------- */
+  {
+    const where = '画面が壊れたとき';
+    console.log(`\n== ${where} ==`);
+    for (const size of SIZES) {
+      const context = await browser.newContext({ viewport: { width: size.width, height: size.height }, locale: 'ja-JP' });
+      await context.route('**/*', route => (route.request().url().startsWith(BASE) ? route.continue() : route.abort()));
+      // ホームだけが使う IntersectionObserver を壊して、ホームの画面を作るところで問題を起こす
+      await context.addInitScript(() => {
+        window.IntersectionObserver = function () {
+          throw new Error('確かめるために壊した IntersectionObserver');
+        };
+      });
+      const page = await context.newPage();
+      const pageErrors = [];
+      page.on('pageerror', e => pageErrors.push(String(e)));
+      await page.goto(BASE + '#home');
+      await page.waitForSelector('#v-failed');
+      const box = page.locator('#v-failed .state');
+      check(where, `${size.name}：「この画面を表示できませんでした」と、読み込み直すボタン`, (await box.getAttribute('role')) === 'alert' && (await box.locator('h1').innerText()) === 'この画面を表示できませんでした' && (await box.locator('button:has-text("読み込み直す")').count()) === 1, undefined);
+      check(where, `${size.name}：ホームにいるときは「ホームへ」を出さない`, (await box.locator('a[href="#home"]').count()) === 0, undefined);
+      check(where, `${size.name}：上のナビ（狭い幅は下のタブ）は残る`, size.width >= 920 ? await page.locator('.hdr .nav a[href="#flow"]').isVisible() : await page.locator('.tabbar a[href="#flow"]').isVisible(), undefined);
+      if (size.width >= 920) await page.click('.hdr .nav a[href="#flow"]');
+      else await page.click('.tabbar a[href="#flow"]');
+      await page.waitForSelector('section.view[data-view="flow"]');
+      check(where, `${size.name}：ナビで、ほかの画面へ移れる`, (await page.locator('#v-failed').count()) === 0 && (await page.locator('svg.fl g.nd').count()) > 5, undefined);
+      check(where, `${size.name}：ページ全体は止まらない`, pageErrors.length === 0, pageErrors);
+      await context.close();
+    }
+  }
+
+  /* ---------- さがす：「もっと見る」で広げてから1件を開き、「戻る」で戻ると、広げた行と位置のまま ---------- */
+  for (const [width, height] of [
+    [1440, 900],
+    [390, 844]
+  ]) {
+    const where = `さがすの「戻る」/${width}`;
+    console.log(`\n== ${where} ==`);
+    const context = await browser.newContext({ viewport: { width, height }, locale: 'ja-JP' });
+    await context.route('**/*', route => (route.request().url().startsWith(BASE) ? route.continue() : route.abort()));
+    const page = await context.newPage();
+    const errors = [];
+    page.on('pageerror', e => errors.push('pageerror: ' + String(e)));
+    await page.goto(BASE + '#search/' + encodeURIComponent('医療'));
+    await page.waitForSelector('section.view[data-view="search"]');
+    const grp = page.locator('#v-search .sx-g:has(#sx-g-projects)');
+    await grp.locator('.sx-more').waitFor({ timeout: 10000 }).catch(() => undefined);
+    if (!(await grp.locator('.sx-more').count())) {
+      check(where, '事業のまとまりに「もっと見る」がある', false, undefined);
+    } else {
+      for (let i = 0; i < 2 && (await grp.locator('.sx-more').count()); i++) {
+        const n = await grp.locator('.sx-rows > li').count();
+        await grp.locator('.sx-more').click();
+        await page.waitForFunction(([sel, k]) => document.querySelectorAll(sel).length > k, ['#v-search .sx-g:has(#sx-g-projects) .sx-rows > li', n]);
+      }
+      const rowsBefore = await grp.locator('.sx-rows > li').count();
+      const link = grp.locator('.sx-rows > li a[href^="#project/"]').last();
+      await link.scrollIntoViewIfNeeded();
+      await page.evaluate(() => window.scrollBy(0, -120));
+      await page.waitForTimeout(300);
+      const yBefore = await page.evaluate(() => Math.round(scrollY));
+      await link.click();
+      await page.waitForSelector('section.view[data-view="project"]');
+      await page.goBack();
+      await page.waitForSelector('section.view[data-view="search"]');
+      await page.waitForFunction(k => document.querySelectorAll('#v-search .sx-g:has(#sx-g-projects) .sx-rows > li').length >= k, rowsBefore, { timeout: 10000 }).catch(() => undefined);
+      await page.waitForFunction(y => Math.abs(scrollY - y) <= 3, yBefore, { timeout: 4000 }).catch(() => undefined);
+      const after = { rows: await grp.locator('.sx-rows > li').count(), y: await page.evaluate(() => Math.round(scrollY)) };
+      check(where, '「戻る」で、広げた行の数のまま', after.rows === rowsBefore, { rowsBefore, after });
+      check(where, '「戻る」で、離れたときの位置へ', Math.abs(after.y - yBefore) <= 3, { yBefore, after });
+      // 新しく同じことばで来たとき（リンク）は、最初の行の数から
+      await page.evaluate(() => {
+        window.location.hash = 'home';
+      });
+      await page.waitForSelector('section.view[data-view="home"]');
+      await page.evaluate(() => {
+        window.location.hash = 'search/' + encodeURIComponent('医療');
+      });
+      await page.waitForSelector('section.view[data-view="search"]');
+      await grp.locator('.sx-more').waitFor({ timeout: 10000 }).catch(() => undefined);
+      check(where, '新しく来たときは、最初の行の数から', (await grp.locator('.sx-rows > li').count()) < rowsBefore, await grp.locator('.sx-rows > li').count());
+    }
+    check(where, 'ページのエラーがない', errors.length === 0, errors);
+    await context.close();
+  }
+
+  /* ---------- キーボード：上へ戻っても、フォーカスした所がヘッダーの下に隠れない（1440px） ---------- */
+  {
+    const where = 'キーボードとヘッダー';
+    console.log(`\n== ${where} ==`);
+    const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, locale: 'ja-JP' });
+    await context.route('**/*', route => (route.request().url().startsWith(BASE) ? route.continue() : route.abort()));
+    const page = await context.newPage();
+    for (const view of ['home', 'about']) {
+      await page.goto(BASE + '#' + view);
+      await page.waitForSelector(`section.view[data-view="${view}"]`);
+      await page.waitForTimeout(300);
+      await page.evaluate(() => {
+        window.scrollTo(0, 0);
+        document.activeElement && document.activeElement.blur && document.activeElement.blur();
+      });
+      const under = [];
+      let seen = 0;
+      const look = async () => {
+        const r = await page.evaluate(() => {
+          const el = document.activeElement;
+          if (!el || el === document.body || el.closest('.hdr, .tabbar, .dock')) return null;
+          const b = el.getBoundingClientRect();
+          const hdr = document.querySelector('.hdr').getBoundingClientRect();
+          return { what: (el.getAttribute('aria-label') || el.textContent || el.id || el.tagName).trim().slice(0, 16), top: Math.round(b.top), hdr: Math.round(hdr.bottom), h: Math.round(b.height) };
+        });
+        if (!r || r.h === 0) return;
+        seen++;
+        if (r.top < r.hdr - 1) under.push(r);
+      };
+      for (let i = 0; i < 45; i++) {
+        await page.keyboard.press('Tab');
+        await look();
+      }
+      for (let i = 0; i < 45; i++) {
+        await page.keyboard.press('Shift+Tab');
+        await look();
+      }
+      check(where, `${view}：上へ戻っても、フォーカスした所がヘッダーの下に隠れない`, seen >= 40 && under.length === 0, { seen, under: under.slice(0, 3) });
+    }
+    await context.close();
+  }
+
+  /* ---------- 電話の幅：ヘッダーの押せる範囲（ロゴの印・名前を出す・しまう境目のまわり）と、サイトの名前 ---------- */
+  for (const width of [320, 359, 360, 375, 389, 390, 399, 400, 414, 420, 439, 440, 480]) {
+    const where = `ヘッダーの押せる範囲/${width}`;
+    const context = await browser.newContext({ viewport: { width, height: 800 }, locale: 'ja-JP', hasTouch: true });
+    await context.route('**/*', route => (route.request().url().startsWith(BASE) ? route.continue() : route.abort()));
+    const page = await context.newPage();
+    for (const view of ['home', 'flow']) {
+      await page.goto(BASE + '#' + view);
+      await page.waitForSelector(`section.view[data-view="${view}"]`);
+      await page.evaluate(() => document.fonts.ready);
+      const h = await headerHitAreas(page);
+      const over = await page.evaluate(() => {
+        const inner = document.querySelector('.hdr-in');
+        return { inner: inner.scrollWidth - inner.clientWidth, doc: document.documentElement.scrollWidth - innerWidth };
+      });
+      check(where, `${view}：44px 四方以上で、重ならず、はみ出さない`, h.n >= 6 && h.bad.length === 0 && over.inner <= 1 && over.doc <= 0, { ...h, over });
+      // よく使われるスマホの幅（360px 以上）では、サイトの名前「ゆくえ」を出す（入らない幅では印だけ）
+      const brand = await page.evaluate(() => {
+        const shown = el => !!el && el.getClientRects().length > 0;
+        return { name: shown(document.querySelector('.hdr .brand-name')) ? document.querySelector('.hdr .brand-name').textContent : null, seal: shown(document.querySelector('.hdr .brand-seal')) };
+      });
+      check(where, `${view}：${width >= 360 ? 'サイトの名前「ゆくえ」が見える' : 'ロゴの印が見える'}`, width >= 360 ? brand.name === 'ゆくえ' : brand.seal, brand);
+    }
+    await context.close();
+  }
+
+  /* ---------- キーボード：進んだ先が、下のタブに隠れない（390px） ---------- */
+  {
+    const where = 'キーボードとタブの帯';
+    console.log(`\n== ${where} ==`);
+    const context = await browser.newContext({ viewport: { width: 390, height: 844 }, locale: 'ja-JP' });
+    await context.route('**/*', route => (route.request().url().startsWith(BASE) ? route.continue() : route.abort()));
+    const page = await context.newPage();
+    for (const view of ['home', 'find', 'about']) {
+      await page.goto(BASE + '#' + view);
+      await page.waitForSelector(`section.view[data-view="${view}"]`);
+      await page.waitForTimeout(200);
+      await page.evaluate(() => {
+        window.scrollTo(0, 0);
+        document.activeElement && document.activeElement.blur && document.activeElement.blur();
+      });
+      const hidden = [];
+      let seen = 0;
+      for (let i = 0; i < 40; i++) {
+        await page.keyboard.press('Tab');
+        const r = await page.evaluate(() => {
+          const el = document.activeElement;
+          if (!el || el === document.body || el.closest('.hdr, .tabbar, .dock')) return null;
+          const b = el.getBoundingClientRect();
+          const tab = document.querySelector('.tabbar').getBoundingClientRect();
+          return { what: (el.getAttribute('aria-label') || el.textContent || el.id || el.tagName).trim().slice(0, 16), bottom: Math.round(b.bottom), top: Math.round(b.top), tab: Math.round(tab.top), h: Math.round(b.height) };
+        });
+        if (!r || r.h === 0) continue;
+        seen++;
+        if (r.bottom > r.tab + 1) hidden.push(r);
+      }
+      check(where, `${view}：フォーカスした所が、下のタブの帯に隠れない`, seen >= 10 && hidden.length === 0, { seen, hidden: hidden.slice(0, 3) });
+    }
+    await context.close();
   }
 
   /* ---------- ウォッチ：締切より前に済ませる手順の期限（時計を動かして） ---------- */
@@ -2054,7 +2812,7 @@ async function run() {
     await page.goto(BASE + '#flow');
     await page.waitForSelector('.state[role="alert"]');
     const msg = await page.locator('.state').innerText();
-    check(where, '読めなかったことと、理由を伝える', msg.includes('データを読み込めませんでした') && msg.includes('data/budget/fy2026.json') && msg.includes('503') && msg.includes('JSON として読めませんでした'), msg);
+    check(where, '読めなかったことと、どのデータかを、ふつうの名前で伝える（ファイルの名前と応答の番号は出さない）', msg.includes('データを読み込めませんでした') && msg.includes('予算の数字（読み込めませんでした）') && msg.includes('政策の動き（読み込めませんでした）') && !msg.includes('.json') && !msg.includes('503'), msg);
     check(where, '上のナビは出ている', (await page.locator('.hdr .nav a[aria-current="page"]').innerText()) === 'お金の流れ', undefined);
     fail = false;
     await page.click('.state button');
@@ -2076,7 +2834,10 @@ async function run() {
       window.location.hash = 'about';
     });
     await page.waitForSelector('section.view[data-view="about"]');
-    check(where, '読めなかったファイルを「このサイトについて」に出す', (await page.locator('#v-about').innerText()).includes('読み込めなかったデータ：programs/jgrants.json'), undefined);
+    const missText = await page.locator('#v-about').innerText();
+    check(where, '読めなかったデータを「このサイトについて」に、ふつうの名前で出す（まだないものに「読み込み直す」は出さない）', missText.includes('読み込めなかったデータ：受付中の補助金（まだありません）') && !missText.includes('jgrants.json') && (await page.locator('#v-about .about-miss button').count()) === 0, missText.slice(0, 400));
+    const jgCard = (await page.locator('#v-about .src-card').nth(1).innerText()).replace(/\s+/g, ' ');
+    check(where, '受付中の補助金の札：数の代わりに、まだ集めていないと書く（0 とも「—」とも書かない）', jgCard.includes('まだ集めていません') && !/—|\b0件/.test(jgCard), jgCard);
     await context.close();
   }
 

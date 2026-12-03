@@ -9,7 +9,7 @@
 #v-connect .cn-tiles .tile{padding:12px 12px 10px}
 #v-connect .cn-tiles .tile-v{font-size:24px}
 .cn-tiles .tile[data-on="false"] .tile-v{color:var(--ink-3)}
-.cn-tiles .tile[data-on="true"] .tile-v{color:var(--good)}
+.cn-tiles .tile[data-on="true"] .tile-v{color:var(--good-ink)}
 
 /* できること・渡らないもの・できないこと（3つの短い行）。くわしくは、たたむ */
 .cn-can{display:grid;gap:4px;padding:12px 16px;margin-bottom:16px;max-width:880px}
@@ -17,7 +17,7 @@
 .cn-can li{display:grid;grid-template-columns:16px minmax(0,1fr);gap:9px;font-size:13.5px;line-height:1.6;color:var(--ink-2);align-items:start}
 .cn-can li b{color:var(--ink);font-weight:600}
 .cn-can li .ic{width:16px;height:16px;margin-top:3px;color:var(--ink-3)}
-.cn-can li:first-child .ic{color:var(--good)}
+.cn-can li:first-child .ic{color:var(--good-ink)}
 
 /* 開閉（くわしく・アプリごとの手順・道具の説明）。三角は開くと下を向く */
 #v-connect summary{list-style:none;cursor:pointer;display:flex;align-items:center;gap:6px;min-height:44px;min-width:0}

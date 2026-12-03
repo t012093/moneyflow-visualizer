@@ -12,7 +12,8 @@ img{max-width:100%}
 /* Layout: 藍のインクで刷った公文書を、流れ図が主役のアプリに。上にナビ、中央に本文、右に常設の「AIに聞く」。 */
 :root{
   --plane:#f2f4f8; --surface:#ffffff; --surface-2:#f5f6fa;
-  --ink:#10172a; --ink-2:#46506a; --ink-3:#687188;
+  /* --ink-3 は、プロトタイプの #687188 から少し濃くした（下地 --plane の上の小さい文字が 4.43:1 で、4.5:1 に足りなかった。いまは 5.05:1） */
+  --ink:#10172a; --ink-2:#46506a; --ink-3:#5f6880;
   --line:#dfe4ec; --line-2:#c7cedb;
   --accent:#1b3f8f; --accent-solid:#1b3f8f; --on-accent:#ffffff; --accent-wash:#e8edf9;
   --seal:#c8402d;
@@ -20,6 +21,8 @@ img{max-width:100%}
   --t1:#2a78d6; --t2:#eb6834; --t3:#1baf7a; --t4:#eda100; --t5:#e87ba4; --t6:#008300; --t7:#6250d6; --t0:#8d96a8;
   --flow-neutral:#566079; --flow-pool:#10172a;
   --good:#0ca30c; --warn:#fab219;
+  /* 小さい文字に --good・--warn の色を使うときは、こちら（下地の上で 4.5:1 以上。--good・--warn は点・線・アイコン用） */
+  --good-ink:#0b7a0b; --warn-ink:#8f5d00;
   --rib:.27; --rib-n:.15; --rib-hi:.6; --rib-lo:.06;
   --shadow:0 1px 2px rgba(16,23,42,.08),0 10px 28px rgba(16,23,42,.10);
   --font-ui:"IBM Plex Sans JP","Hiragino Sans","Yu Gothic UI","Meiryo",system-ui,sans-serif;
@@ -34,6 +37,7 @@ img{max-width:100%}
     --line:#252d3d; --line-2:#36405a;
     --accent:#a3bcff; --accent-solid:#3f66cc; --on-accent:#ffffff; --accent-wash:#1b2540;
     --seal:#e2634f;
+    --good-ink:#2fb52f; --warn-ink:#fab219;
     --t1:#3987e5; --t2:#d95926; --t3:#199e70; --t4:#c98500; --t5:#d55181; --t6:#0ca30c; --t7:#9085e9; --t0:#6b7489;
     --flow-neutral:#8791a6; --flow-pool:#e9edf5;
     --rib:.36; --rib-n:.2; --rib-hi:.68; --rib-lo:.08;
@@ -47,6 +51,7 @@ img{max-width:100%}
   --line:#252d3d; --line-2:#36405a;
   --accent:#a3bcff; --accent-solid:#3f66cc; --on-accent:#ffffff; --accent-wash:#1b2540;
   --seal:#e2634f;
+  --good-ink:#2fb52f; --warn-ink:#fab219;
   --t1:#3987e5; --t2:#d95926; --t3:#199e70; --t4:#c98500; --t5:#d55181; --t6:#0ca30c; --t7:#9085e9; --t0:#6b7489;
   --flow-neutral:#8791a6; --flow-pool:#e9edf5;
   --rib:.36; --rib-n:.2; --rib-hi:.68; --rib-lo:.08;
@@ -55,6 +60,10 @@ img{max-width:100%}
 }
 
 *,*::before,*::after{box-sizing:border-box}
+/* キーボードで動いたとき、フォーカスした所が上のヘッダー（固定）の下に隠れないように（ヘッダーの高さ＋8px あける）。
+   ページ全体の scroll-padding-top にすると、節や1件へ動かすときの scroll-margin-top（各画面の CSS）と足し合わさって二重にずれるため、
+   押せるものの側に、いちばん弱い指定（:where）で付ける。各画面に指定があれば、そちらが勝つ */
+:where(a[href],button,input,select,textarea,summary,[tabindex]){scroll-margin-top:calc(var(--header-h) + env(safe-area-inset-top,0px) + 8px)}
 body{background:var(--plane);color:var(--ink);font-family:var(--font-ui);font-size:14px;line-height:1.65;-webkit-font-smoothing:antialiased}
 body::before{content:"";position:fixed;inset:0 0 auto;height:env(safe-area-inset-top,0px);z-index:60;background:var(--surface)}
 a{color:inherit;text-decoration:none}
@@ -77,16 +86,17 @@ ol,ul{padding:0;list-style:none}
 .nav{display:flex;align-self:stretch;gap:2px;min-width:0}
 .nav a{display:flex;align-items:center;padding:0 12px;color:var(--ink-2);font-weight:500;font-size:13.5px;border-bottom:2px solid transparent;margin-bottom:-1px;white-space:nowrap}
 .nav a:hover{color:var(--ink)}
-.nav a[aria-current="page"]{color:var(--ink);border-bottom-color:var(--accent);font-weight:600}
+.nav a[aria-current="page"],.nav a[aria-current="true"]{color:var(--ink);border-bottom-color:var(--accent);font-weight:600}
 .hdr-act{margin-left:auto;display:flex;align-items:center;gap:4px 12px}
 .hdr-link{position:relative;display:inline-flex;align-items:center;gap:6px;min-height:36px;padding:0 8px;border-radius:10px;font-size:13px;color:var(--ink-2)}
 .hdr-link:hover{color:var(--ink);background:var(--surface-2)}
-.hdr-link[aria-current="page"]{color:var(--accent);font-weight:600}
+.hdr-link[aria-current="page"],.hdr-link[aria-current="true"]{color:var(--accent);font-weight:600}
 .m-only{display:none}
 .nav-n,.pill-n{display:inline-flex;align-items:center;justify-content:center;min-width:18px;height:18px;padding:0 5px;border-radius:9px;background:var(--seal);color:var(--surface);font-size:10.5px;font-weight:700;line-height:1;flex:none}
 .nav-n{margin-left:6px;font-variant-numeric:tabular-nums}
 .nav-dot{position:absolute;top:6px;right:5px;width:8px;height:8px;border-radius:50%;background:var(--seal);box-shadow:0 0 0 2px var(--surface)}
-@media (min-width:920px) and (max-width:1119.98px){.hdr-in{column-gap:10px}.nav a{padding:0 6px}.hdr-act{column-gap:4px}}
+/* 920〜1119px：文字のナビを詰め、「仮称」の札をしまう（右側に「事業と支出先」が増えたので、ウォッチの数字が「99+」でも重ならないように） */
+@media (min-width:920px) and (max-width:1119.98px){.hdr-in{column-gap:10px}.nav a{padding:0 6px}.hdr-act{column-gap:4px}.brand-tag{display:none}}
 
 .btn{display:inline-flex;align-items:center;justify-content:center;gap:7px;min-height:36px;padding:0 14px;border-radius:10px;font-weight:600;font-size:13px;white-space:nowrap;transition:background .15s,border-color .15s,filter .15s}
 .btn .ic{width:16px;height:16px}
@@ -115,43 +125,20 @@ ol,ul{padding:0;list-style:none}
 .sec-h{font-size:14px;font-weight:700;margin-bottom:10px;display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 10px}
 .sec-h small{font-weight:400;font-size:12px;color:var(--ink-3)}
 
-/* ---------- home ---------- */
-.home-top{display:grid;grid-template-columns:minmax(0,1fr);gap:26px;align-items:start}
-.brief{display:grid;gap:12px;padding-top:4px;min-width:0}
-.brief-list{border-top:1px solid var(--line)}
-.brief-item{display:grid;grid-template-columns:10px minmax(0,1fr);gap:3px 12px;width:100%;padding:13px 0;border-bottom:1px solid var(--line)}
-.brief-item .dot{margin-top:.55em}
-.brief-t{font-size:15px;font-weight:600;line-height:1.6}
-.brief-item:hover .brief-t{color:var(--accent)}
-.brief-m{grid-column:2;font-size:12px;color:var(--ink-3)}
-.brief-foot{display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center;font-size:12px;color:var(--ink-3)}
-.teaser{padding:18px 18px 12px;display:grid;gap:8px;min-width:0}
-.teaser-h{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:flex-end;gap:10px}
-.hero{font-size:clamp(42px,calc(3vw + 28px),56px);font-weight:600;line-height:1.05}
-.hero-u{font-size:.4em;font-weight:600;margin-left:.2em}
-.hero-sub{color:var(--ink-2);font-size:13px;margin-top:4px}
-.tiles{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:1px;background:var(--line);border:1px solid var(--line);border-radius:14px;overflow:hidden;margin-top:24px}
+/* ---------- 数の札・行の一覧（ホームは styles/home.css。ここは、ほかの画面でも使う部分） ---------- */
 .tile{background:var(--surface);padding:14px 16px 12px;display:grid;gap:1px;min-width:0;align-content:start}
 .tile-l{font-size:12px;color:var(--ink-2)}
 .tile-v{font-size:26px;font-weight:600;line-height:1.25;white-space:nowrap}
 .tile-v small{font-size:.5em;font-weight:600;margin-left:.15em}
 .tile-d{font-size:12px;color:var(--ink-3)}
 .spark{width:100%;height:36px;margin-top:6px;display:block;overflow:visible}
-.home-low{display:grid;grid-template-columns:minmax(0,1fr);gap:30px;margin-top:30px}
 .rows{border-top:1px solid var(--line)}
 .row{display:grid;grid-template-columns:92px minmax(0,1fr);gap:2px 14px;padding:11px 0;border-bottom:1px solid var(--line);font-size:13.5px;width:100%}
 .row-d{font-family:var(--font-mono);font-size:12px;color:var(--ink-2);padding-top:2px}
 .row-t{font-weight:600}
 .row-s{grid-column:2;font-size:12px;color:var(--ink-3)}
 button.row:hover .row-t{color:var(--accent)}
-.follow-chips{margin-bottom:12px}
 .sec-more{margin-left:auto;font-size:12.5px}
-.home-follow{margin-top:18px}
-@container main (min-width:860px){
-  .home-top{grid-template-columns:minmax(0,5fr) minmax(0,6fr);gap:32px}
-  .tiles{grid-template-columns:repeat(4,minmax(0,1fr))}
-  .home-low{grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:36px}
-}
 
 /* ---------- controls ---------- */
 .ctrl{display:flex;flex-wrap:wrap;gap:10px 16px;align-items:center;margin-bottom:14px}
@@ -363,35 +350,10 @@ button.row:hover .row-t{color:var(--accent)}
 .life button{font:inherit;color:inherit;padding:1px 6px;border-radius:6px;text-align:center}
 .life button:hover{color:var(--accent)}
 
-/* ---------- connect ---------- */
-.con-grid{display:grid;grid-template-columns:minmax(0,1fr);gap:16px;align-items:start}
-@container main (min-width:900px){.con-grid{grid-template-columns:minmax(0,7fr) minmax(0,5fr)}}
-.mock{overflow:hidden;min-width:0}
-.mock-bar{display:flex;align-items:center;gap:8px;padding:10px 14px;border-bottom:1px solid var(--line);font-size:12px;color:var(--ink-3)}
-.mock-body{padding:16px;display:grid;gap:14px;background:var(--surface-2)}
-.m-user{justify-self:end;max-width:85%;background:var(--surface);border:1px solid var(--line);border-radius:14px 14px 4px 14px;padding:8px 13px;font-size:13.5px}
-.m-ai{display:grid;gap:10px;font-size:13.5px;min-width:0}
-.m-call{display:inline-flex;flex-wrap:wrap;align-items:center;gap:6px;font-family:var(--font-mono);font-size:11px;color:var(--ink-3)}
-.m-call .ic{width:13px;height:13px}
-.widget{background:var(--surface);border:1px solid var(--line-2);border-radius:12px;overflow:hidden;min-width:0}
-.widget-h{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:8px 8px 8px 12px;border-bottom:1px solid var(--line);font-size:12px;font-weight:600}
-.widget-h span{display:inline-flex;align-items:center;gap:7px}
-.widget-b{padding:10px 12px 6px}
-.mock figcaption{padding:10px 14px;border-top:1px solid var(--line)}
-.con-side{display:grid;gap:16px;min-width:0}
+/* ---------- connect（「AIとつなぐ」の枠。中身は styles/connect.css） ---------- */
 .con-card{padding:16px;display:grid;gap:12px;min-width:0}
 .con-card h2{font-size:15px;font-weight:700}
 .con-card > p{font-size:13px;color:var(--ink-2)}
-.stepsl{display:grid;gap:9px;counter-reset:s}
-.stepsl li{display:grid;grid-template-columns:22px minmax(0,1fr);gap:10px;font-size:13px}
-.stepsl li::before{counter-increment:s;content:counter(s);width:22px;height:22px;border-radius:50%;background:var(--accent-wash);color:var(--accent);font-size:11.5px;font-weight:700;display:grid;place-items:center}
-.url{display:flex;align-items:center;gap:6px;border:1px solid var(--line-2);border-radius:10px;padding:4px 4px 4px 12px;background:var(--surface-2);min-width:0}
-.url code{flex:1;min-width:0;overflow-x:auto;white-space:nowrap;font-family:var(--font-mono);font-size:12px}
-.tool{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:1px 10px;padding:9px 0;border-top:1px solid var(--line)}
-.tool code{font-family:var(--font-mono);font-size:12px;font-weight:500;overflow-wrap:anywhere}
-.tool p{grid-column:1;font-size:12px;color:var(--ink-2)}
-.ro{grid-row:1 / span 2;grid-column:2;align-self:center;font-size:10.5px;font-family:var(--font-mono);color:var(--ink-3);border:1px solid var(--line-2);border-radius:5px;padding:1px 6px;white-space:nowrap}
-.con-where{margin-top:26px;max-width:880px}
 
 /* ---------- notes ---------- */
 .notes{display:grid;gap:38px;max-width:940px}
@@ -579,8 +541,6 @@ span.wc:hover,.chip:disabled:hover{border-color:var(--line-2)}
 .w-on{display:inline-flex;align-items:center;gap:5px;color:var(--accent);font-weight:600}
 .w-on .ic{width:14px;height:14px}
 .w-how{padding-top:18px;border-top:1px solid var(--line)}
-.w-notify{align-items:center;margin-top:4px}
-.w-notify-l{font-size:12px;font-weight:700;color:var(--ink-2);margin-right:2px}
 .w-notify-t{max-width:70ch}
 /* ほかの画面から1件を指して開いたとき、上のナビの下に来るように（政策の動き・制度） */
 .up,.prog{scroll-margin-top:calc(var(--header-h) + env(safe-area-inset-top,0px) + 16px)}
@@ -676,14 +636,15 @@ span.wc:hover,.chip:disabled:hover{border-color:var(--line-2)}
 /* ---------- tab bar (phone, and widths too narrow for the text nav) ---------- */
 .tabbar{display:none}
 @media (max-width:919.98px){
-  .nav,.btn-ai,.hdr-link span{display:none}
+  .nav,.btn-ai{display:none}
   .m-only{display:inline-flex}
-  .hdr-link{width:36px;padding:0;justify-content:center}
   .tabbar{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));position:fixed;left:0;right:0;bottom:0;z-index:55;background:var(--surface);border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom,0px);padding-left:max(8px,env(safe-area-inset-left,0px));padding-right:max(8px,env(safe-area-inset-right,0px))}
   .tabbar a,.tabbar button{display:grid;justify-items:center;align-content:center;gap:2px;min-height:var(--tab-h);font-size:10.5px;line-height:1.3;color:var(--ink-3);text-align:center}
   .tabbar .ic{width:21px;height:21px}
-  .tabbar [aria-current="page"]{color:var(--accent);font-weight:700}
+  .tabbar [aria-current="page"],.tabbar [aria-current="true"]{color:var(--accent);font-weight:700}
   .shell{padding-bottom:calc(var(--tab-h) + 32px)}
+  /* キーボードで動いたとき、フォーカスした所が下のタブの帯に隠れないように（ページ全体のスクロールに効く） */
+  html{scroll-padding-bottom:calc(var(--tab-h) + env(safe-area-inset-bottom,0px) + 16px)}
 }
 @media (max-width:759.98px){
   .dock{width:100%;border-left:0;padding-left:env(safe-area-inset-left,0px)}
@@ -692,7 +653,6 @@ span.wc:hover,.chip:disabled:hover{border-color:var(--line-2)}
   .life li{font-size:10.5px}
   .life time{font-size:9.5px}
   .hdr-in{column-gap:8px}
-  .hdr-act{column-gap:2px}
 }
 
 /* ---------- tooltip ---------- */
@@ -710,25 +670,72 @@ span.wc:hover,.chip:disabled:hover{border-color:var(--line-2)}
 .state p{color:var(--ink-2)}
 .state-list{display:grid;gap:4px;font-size:12.5px;color:var(--ink-2)}
 .state-list code{font-family:var(--font-mono);font-size:12px;color:var(--ink)}
+.state-act{display:flex;flex-wrap:wrap;gap:8px}
 
 /* ヘッダー：幅が足りないときに、ナビが右側のリンクに重ならないようにする。
    文字のナビは 920px 以上で出す（それより狭いと、下のタブとアイコンにする。プロトタイプと同じ）。
-   右側の「このサイトについて」はプロトタイプの「設計メモ」より長く、ナビには「ウォッチ」と数字が増えたので、
-   1240px 未満では右側のリンクをアイコンだけにする（数字が2けたでも、1190px あたりまでは入りきらない。少し余裕をみる）。
-   どの幅でも、ことばの途中では折り返さない */
+   右側には、さがす欄（入る幅だけ）、事業と支出先、このサイトについて、マイページ、AIに聞く が並ぶ。
+   リンクの名前は入りきる幅でだけ出す（事業と支出先は 1400px 以上、ほかは 1560px 以上。それより狭いとアイコンだけ）。
+   ウォッチの数字が「99+」でも重ならない幅を、scripts/browser-check.cjs で確かめている。どの幅でも、ことばの途中では折り返さない */
 .hdr-link{white-space:nowrap}
-@media (max-width:1239.98px){
-  .hdr-link span{display:none}
-  .hdr-link{width:36px;padding:0;justify-content:center}
+.hdr-link span{display:none}
+.hdr-link{width:36px;padding:0;justify-content:center}
+@media (min-width:1240px){.hdr-act{column-gap:8px}}
+@media (min-width:1400px){
+  .hdr-pj span{display:inline}
+  .hdr-link.hdr-pj{width:auto;padding:0 8px}
 }
-/* アイコンだけのリンク（「さがす」） */
-.hdr-ico{width:36px;padding:0;justify-content:center}
-/* 「さがす」の入口が増えたぶん、狭い幅（390px 未満）では「仮称」の札をしまい、アイコンの間をつめる */
-@media (max-width:389.98px){
-  .brand-tag{display:none}
-  .hdr-link{width:32px}
+@media (min-width:1560px){
+  .hdr-link span{display:inline}
+  .hdr-link{width:auto;padding:0 8px}
+  .hdr-link.m-only,.hdr-link.hdr-sx-ico{width:36px;padding:0}
 }
 
+/* ヘッダーの「さがす」。入る幅（680〜919px と 1240px 以上）では入力欄、ほかは虫めがねのボタン（さがす画面を開く）。
+   自分の欄を持つ画面（ホーム・さがす）では、どの幅でも虫めがねのボタン（押すと、その画面の欄へ移る。欄を2つ見せない） */
+.hdr-sx{display:none;align-items:center;gap:2px;height:36px;width:clamp(170px,14vw,240px);min-width:0;padding:0 7px 0 2px;border:1px solid var(--line-2);border-radius:10px;background:var(--surface-2);color:var(--ink-2)}
+.hdr-sx:focus-within{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent);background:var(--surface)}
+.hdr-sx-go{display:grid;place-items:center;width:30px;height:30px;border-radius:8px;flex:none;color:var(--ink-2)}
+.hdr-sx-go:hover{color:var(--ink)}
+.hdr-sx .ic{width:16px;height:16px}
+.hdr-sx-inp{flex:1;min-width:0;height:100%;border:0;outline:0;background:transparent;color:var(--ink);font:inherit;font-size:13px;padding:0}
+.hdr-sx-inp::placeholder{color:var(--ink-3);opacity:1}
+.hdr-sx-inp::-webkit-search-cancel-button{display:none}
+.hdr-sx-key{flex:none;font-family:var(--font-mono);font-size:11px;line-height:16px;color:var(--ink-3);border:1px solid var(--line-2);border-radius:4px;padding:0 5px}
+.hdr-sx-inp:focus ~ .hdr-sx-key,.hdr-sx-inp:not(:placeholder-shown) ~ .hdr-sx-key{display:none}
+.hdr-sx.hdr-sx-to{display:inline-flex;width:36px;height:36px;justify-content:center;padding:0;border:0;background:none;color:var(--ink-2);font-size:13px}
+.hdr-sx-to:hover{color:var(--ink);background:var(--surface-2)}
+@media (min-width:680px) and (max-width:919.98px),(min-width:1240px){
+  .hdr-sx{display:flex}
+  .hdr-link.hdr-sx-ico{display:none}
+}
+/* 狭い幅では「仮称」の札をしまう（440px 未満。アイコンの押せる範囲 44px 四方を重ねずに並べると、札が入らない）。
+   サイトの名前「ゆくえ」は、よく使われるスマホの幅（360px 以上）では残す。400px 未満は、右の余白を 12px に、
+   ロゴとアイコンの間を 4px にし（ロゴの押せる範囲は右へ広げない）、字の間を少しつめる。
+   390px 以上は印と名前、360〜389px は名前だけ、それより狭いと印だけ（どれもホームへのリンク） */
+@media (max-width:439.98px){.brand-tag{display:none}}
+@media (max-width:399.98px){
+  .hdr-in{column-gap:4px;padding-right:max(12px,env(safe-area-inset-right,0px))}
+  .brand{gap:7px}
+  .brand-name{letter-spacing:.06em}
+}
+@media (max-width:389.98px){.brand-seal{display:none}}
+/* 文字のナビがない幅（920px 未満）：アイコンは見た目 36px のまま、押せる範囲を 44px 四方に広げる（::after）。
+   隣どうしの範囲が重ならないよう、アイコンの間を 8px あける。ロゴも、上下を広げて 44px の高さに（印だけ・名前だけのときも。印だけのときは幅も 44px） */
+@media (max-width:919.98px){
+  .hdr-act{column-gap:8px}
+  .hdr-sx.hdr-sx-to,.brand{position:relative}
+  .hdr-link::after,.hdr-sx.hdr-sx-to::after{content:"";position:absolute;inset:-4px}
+  .brand::after{content:"";position:absolute;left:-4px;right:-4px;top:calc(50% - 22px);bottom:calc(50% - 22px)}
+}
+@media (max-width:399.98px){.brand::after{left:-16px;right:0}}
+/* 360px 未満は印だけ。印の押せる範囲を右へも広げて 44px 四方に（ロゴとアイコンの間は 8px に戻す） */
+@media (max-width:359.98px){
+  .brand-seal{display:block}
+  .brand-name{display:none}
+  .hdr-in{column-gap:8px}
+  .brand::after{right:-4px}
+}
 
 /* 政策の動き・Jグランツ：キーワード欄、表示の切り替え、「もっと見る」 */
 .kw{flex:1 1 240px;max-width:340px;min-width:0}
@@ -746,5 +753,3 @@ span.wc:hover,.chip:disabled:hover{border-color:var(--line-2)}
 
 /* このサイトについて：収集の結果 */
 .st.fail::before{background:var(--seal)}
-.run-sum{display:flex;flex-wrap:wrap;gap:4px 18px;font-size:13px;color:var(--ink-2)}
-.run-sum b{color:var(--ink);font-weight:600}

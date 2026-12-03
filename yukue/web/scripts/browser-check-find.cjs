@@ -11,7 +11,7 @@
  *     YUKUE_URL=http://127.0.0.1:4173/ node scripts/browser-check-find.cjs）。「AIに下書きを頼む」も見るなら、
  *     サーバーの場所を入れてビルドした画面を YUKUE_URL_AI に、その場所を YUKUE_API に入れる。
  * Playwright はこのパッケージの依存には入れていない（NODE_PATH で、別に入れた node_modules を指す）。
- * 環境変数： YUKUE_FIND_PORT（P。既定 4341）、YUKUE_FIND_OUT（ビルドを置くフォルダー。既定は OS の一時フォルダーの中）、
+ * 環境変数： YUKUE_FIND_PORT（P。既定 4341）、YUKUE_FIND_OUT（ビルドを置くフォルダー。既定は OS の一時フォルダーの中で、ポートごとに別）、
  *           YUKUE_SHOTS（スクリーンショットの保存先。無ければ撮らない）、YUKUE_URL・YUKUE_URL_AI・YUKUE_API（上のとおり）、
  *           YUKUE_FIND_ONLY=main,ai,clock,jg,more …… 確かめるところをしぼる（直すあいだだけ）
  *
@@ -49,7 +49,7 @@ const WEB = path.join(__dirname, '..');
 /** YUKUE_URL が無ければ、ビルドして出すところから自分でする */
 const SELF = !process.env.YUKUE_URL;
 const P0 = Number(process.env.YUKUE_FIND_PORT || 4341);
-const OUT = process.env.YUKUE_FIND_OUT || path.join(os.tmpdir(), 'yukue-find-check');
+const OUT = process.env.YUKUE_FIND_OUT || path.join(os.tmpdir(), `yukue-find-check-${P0}`);
 const BASE = process.env.YUKUE_URL || `http://plain.localhost:${P0}/`;
 const AI_BASE = process.env.YUKUE_URL_AI || (SELF ? `http://ai.localhost:${P0}/` : '');
 const API = (process.env.YUKUE_API || (SELF ? `http://127.0.0.1:${P0 + 1}` : '')).replace(/\/+$/, '');
@@ -622,7 +622,7 @@ async function run() {
         check(where, '下書き：長く書いても、欄の中に隠れない（印の層と同じ高さ）', fit.sh <= fit.ch + 1 && Math.abs(fit.bh - fit.th) < 1, fit);
         await page.click('#v-apply .apply-card button:has-text("次へ：提出")');
         check(where, '提出：書き足すところが残っていると伝え、下書きにもどれる', (await count('#v-apply .apply-card .fd-why')) === 1 && (await count('#v-apply .apply-card button:has-text("下書きにもどる")')) === 1, undefined);
-        check(where, '提出：ご本人が提出すると書き、「このサイトについて」へ', (await text('#v-apply .apply-card .fd-law')).includes('提出は、ご本人が行います') && (await page.locator('#v-apply .apply-card .fd-law a').getAttribute('href')) === '#about', undefined);
+        check(where, '提出：ご本人が提出すると書き、「このサイトについて」へ', (await text('#v-apply .apply-card .fd-law')).includes('提出は、ご本人が行います') && (await page.locator('#v-apply .apply-card .fd-law a').getAttribute('href')) === '#about/about-apply', undefined);
         // 窓口を開くボタンは、先に済ませる手順の期限を過ぎていれば目立たせない（強さの印ではさがさない。日によって変わる）
         const ext = await page.locator('#v-apply .apply-card a.btn[target="_blank"]').evaluate(a => ({ href: a.getAttribute('href'), target: a.target, rel: a.rel, cls: a.className }));
         check(where, '提出：公式の窓口は新しいタブ', ext.href === draftTarget.apply.url && ext.target === '_blank' && ext.rel.includes('noopener'), ext);

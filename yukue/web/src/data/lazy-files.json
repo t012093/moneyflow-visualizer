@@ -1,4 +1,4 @@
 {
-  "files": ["rs/index.json", "rs/payees.json", "catalog/datasets.json"],
+  "files": ["rs/index.json", "rs/payees.json", "catalog/datasets.json", "runs/datasets.json"],
   "dirs": ["rs/detail"]
 }

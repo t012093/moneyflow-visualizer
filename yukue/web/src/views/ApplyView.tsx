@@ -10,6 +10,7 @@ import { CheckLegend, CutChip, CutPast, DueChip, Fold, LevelMark, Tick } from '.
 import { Ic } from '../components/Icons.tsx';
 import { SrcLink } from '../components/Bits.tsx';
 import { ASTEPS, LV } from '../content.ts';
+import { LAW_SECTION_ID } from '../lib/about.ts';
 import { apiBase, requestDraft } from '../lib/api.ts';
 import { draftText, hasDraft, newAppRecord } from '../lib/apply.ts';
 import { todayJst } from '../lib/dates.ts';
@@ -231,7 +232,7 @@ export function ApplyView() {
       <Ic name="law" />
       <span>
         {'これは、ご自身の申請書を書くための手助けです。提出は、ご本人が行います。'}
-        <a className="lnk" href={routeHref('about')}>
+        <a className="lnk" href={routeHref('about', LAW_SECTION_ID)}>
           わけ（このサイトについて）
         </a>
       </span>

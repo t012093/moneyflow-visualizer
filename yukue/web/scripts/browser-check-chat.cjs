@@ -22,7 +22,7 @@
  *     P+1 ………………… 本物のサーバー（AIの鍵なし）。「AIとつなぐ」に出す公開の場所（P+1/mcp）も、このサーバー
  * 環境変数：
  *   YUKUE_CHAT_PORT …… P（既定 4351）
- *   YUKUE_CHAT_OUT …… ビルドを置くフォルダー（既定は OS の一時フォルダーの中）
+ *   YUKUE_CHAT_OUT …… ビルドを置くフォルダー（既定は OS の一時フォルダーの中。ポートごとに別なので、同じ機械で同時に2つ走らせても互いのビルドを上書きしない）
  *   YUKUE_SHOTS …… スクリーンショットの保存先（無ければ撮らない）
  *   YUKUE_CHAT_SKIP_BUILD=1 …… ビルドがあれば、ビルドし直さない
  *   YUKUE_CHAT_ONLY=local,ai,nokey …… 確かめる作り方をしぼる（直すあいだだけ）
@@ -40,7 +40,7 @@ const P0 = Number(process.env.YUKUE_CHAT_PORT || 4351);
 const FAKE = `http://127.0.0.1:${P0}`;
 const REAL = `http://127.0.0.1:${P0 + 1}`;
 const site = name => `http://${name}.localhost:${P0}`;
-const OUT = process.env.YUKUE_CHAT_OUT || path.join(os.tmpdir(), 'yukue-chat-check');
+const OUT = process.env.YUKUE_CHAT_OUT || path.join(os.tmpdir(), `yukue-chat-check-${P0}`);
 const SHOTS = process.env.YUKUE_SHOTS || '';
 
 const rec = JSON.parse(fs.readFileSync(path.join(WEB, 'src/test/chat-streams.json'), 'utf8'));

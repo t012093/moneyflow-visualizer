@@ -2,7 +2,8 @@ import { createReadStream, readFileSync, statSync } from 'node:fs';
 import { dirname, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import react from '@vitejs/plugin-react';
-import { defineConfig, type Plugin } from 'vite';
+import { defineConfig, loadEnv, type Plugin } from 'vite';
+import { bundlesFonts, isFontsourceCss, slimFontCss } from './src/lib/fontCss.ts';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const dataDir = resolve(here, '../data');
@@ -73,18 +74,34 @@ function liveData(): Plugin {
   };
 }
 
-export default defineConfig({
-  // どのパスに置いても動くように、資産とデータは相対パスで参照する
-  base: './',
-  plugins: [react(), liveData()],
-  build: {
-    target: 'es2022',
-    sourcemap: false
-  },
-  server: {
-    host: '127.0.0.1',
-    // 画面のフォルダーの外では、コネクターの道具の一覧（サーバーが書き出した JSON）だけを読ませる
-    fs: { allow: [here, resolve(here, '../server/connector-tools.json')] }
-  },
-  preview: { host: '127.0.0.1' }
+/** 書体（src/fonts.ts が読む @fontsource の CSS）を、配るのに要る分（woff2、日本語と英数字の範囲）だけにする */
+function slimFonts(): Plugin {
+  return {
+    name: 'yukue-slim-fonts',
+    enforce: 'pre',
+    transform(code, id) {
+      return isFontsourceCss(id) ? { code: slimFontCss(code), map: null } : null;
+    }
+  };
+}
+
+export default defineConfig(({ mode }) => {
+  // VITE_YUKUE_FONTS=none のときは、書体を配らない（main.tsx が src/fonts.ts を読まないので、書体のファイルも CSS も出ない）
+  const fonts = bundlesFonts(loadEnv(mode, here, 'VITE_').VITE_YUKUE_FONTS);
+  return {
+    // どのパスに置いても動くように、資産とデータは相対パスで参照する
+    base: './',
+    define: { __YUKUE_FONTS__: JSON.stringify(fonts) },
+    plugins: [slimFonts(), react(), liveData()],
+    build: {
+      target: 'es2022',
+      sourcemap: false
+    },
+    server: {
+      host: '127.0.0.1',
+      // 画面のフォルダーの外では、コネクターの道具の一覧（サーバーが書き出した JSON）だけを読ませる
+      fs: { allow: [here, resolve(here, '../server/connector-tools.json')] }
+    },
+    preview: { host: '127.0.0.1' }
+  };
 });

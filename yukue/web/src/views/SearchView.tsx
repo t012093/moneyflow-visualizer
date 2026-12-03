@@ -18,6 +18,7 @@ import { todayJst } from '../lib/dates.ts';
 import { searchArg, parseSearchArg, plainSearchArg, type SearchArg } from '../lib/search/arg.ts';
 import { datasetsCorpus, modelCorpora, payeesCorpus, projectsCorpus } from '../lib/search/corpora.ts';
 import { searchAll, type Corpora, type SearchResults } from '../lib/search/engine.ts';
+import { moreKeyOf, moreMarkOf, withMoreMark, type MoreMark, type MoreRows } from '../lib/search/more.ts';
 import { candidateWords, exampleWords } from '../lib/search/examples.ts';
 import { filterJGrants } from '../lib/jgrants.ts';
 import { KIND_NAMES, SEARCH_KINDS, type KindResult, type SearchHit, type SearchKind } from '../lib/search/types.ts';
@@ -73,7 +74,24 @@ const SAY_DELAY = 900;
 const num = (n: number): string => n.toLocaleString('ja-JP');
 
 /** 「もっと見る」を押していないとき */
-const NO_MORE: Partial<Record<SearchKind, number>> = {};
+const NO_MORE: MoreRows = {};
+
+/** 履歴の項目に書いた、広げた行数（読めない環境では何もしない） */
+function readMoreMark(key: string): MoreRows | null {
+  try {
+    return moreMarkOf(history.state, key);
+  } catch {
+    return null;
+  }
+}
+
+function writeMoreMark(mark: MoreMark): void {
+  try {
+    history.replaceState(withMoreMark(history.state, mark), '');
+  } catch {
+    /* 履歴に書けなくても、広げることはできる */
+  }
+}
 
 export function SearchView() {
   const { store, model } = useApp();
@@ -200,9 +218,10 @@ export function SearchView() {
   /* ---------- さがす ---------- */
   // 打つたびに全部をさがしても数ミリ秒だが、念のため入力を先に反映する（さがすのは、そのあと）
   const query = useDeferredValue(text);
-  const [more, setMore] = useState<{ key: string; rows: Partial<Record<SearchKind, number>> }>({ key: '', rows: {} });
-  const moreKey = `${tidyText(query)}|${arg.kind ?? ''}|${arg.noise ? 1 : 0}`;
-  const rows = useMemo(() => (more.key === moreKey ? more.rows : NO_MORE), [more, moreKey]);
+  // 「もっと見る」で広げた行数。履歴の項目にも書いておき、「戻る」で戻ってきたときは、その行数で描く（lib/search/more.ts）
+  const [more, setMore] = useState<MoreMark>({ key: '', rows: {} });
+  const moreKey = moreKeyOf(tidyText(query), arg.kind, !!arg.noise);
+  const rows = useMemo(() => (more.key === moreKey ? more.rows : (readMoreMark(moreKey) ?? NO_MORE)), [more, moreKey]);
   const limits = useMemo(() => {
     const out: Partial<Record<SearchKind, number>> = {};
     for (const k of SEARCH_KINDS) out[k] = rows[k] ?? firstRows(arg.kind === k);
@@ -214,8 +233,11 @@ export function SearchView() {
   );
   const counts = tallies(results, states);
   const hidden = arg.noise ? 0 : hiddenOf(results);
-  const showMore = (kind: SearchKind, shown: number, total: number): void =>
-    setMore({ key: moreKey, rows: { ...rows, [kind]: nextRows(shown, total) } });
+  const showMore = (kind: SearchKind, shown: number, total: number): void => {
+    const next: MoreMark = { key: moreKey, rows: { ...rows, [kind]: nextRows(shown, total) } };
+    setMore(next);
+    writeMoreMark(next);
+  };
 
   /* ---------- 読み上げ：打ち終わってから、件数を知らせる ---------- */
   const [said, setSaid] = useState('');
@@ -377,7 +399,7 @@ function Landing(props: {
           </dd>
           <dd>
             <span className="sx-sk">政策の動き・追える案件・補助金</span>
-            <a className="srcl" href={routeHref('about')}>
+            <a className="srcl" href={routeHref('about', 'about-sources')}>
               {collected ? `各府省・国会・Jグランツなど ${num(collected)}か所の一覧` : '各府省・国会・Jグランツなど（一覧）'}
             </a>
           </dd>

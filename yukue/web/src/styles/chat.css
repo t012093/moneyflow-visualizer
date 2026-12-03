@@ -4,7 +4,7 @@
 /* 見出し：だれが答えるか。AIにつながらないときは、札の横にそう出す */
 .dock .dock-t{flex-wrap:wrap;row-gap:2px;min-width:0}
 .dock .ch-who[data-state="local"],.dock .ch-who[data-state="down"],.dock .ch-who[data-state="unknown"]{background:var(--surface-2);color:var(--ink-2)}
-.ch-state{display:inline-flex;align-items:center;gap:5px;font-size:11px;font-weight:600;color:var(--warn);white-space:nowrap}
+.ch-state{display:inline-flex;align-items:center;gap:5px;font-size:11px;font-weight:600;color:var(--warn-ink);white-space:nowrap}
 .ch-state::before{content:"";width:7px;height:7px;border-radius:50%;background:var(--warn);flex:none}
 
 /* 答えのいちばん上の印：だれが答えたか（AIにつながらず代わりに答えたときは、そのことも） */
@@ -12,7 +12,7 @@
 .ch-by-l{font-family:var(--font-mono);letter-spacing:.04em;padding:1px 6px;border-radius:5px;background:var(--surface-2);color:var(--ink-2);white-space:nowrap}
 .ch-by[data-by="ai"] .ch-by-l{background:var(--accent-wash);color:var(--accent)}
 .ch-by-n{color:var(--ink-2);overflow-wrap:anywhere;min-width:0}
-.ch-by-n[data-kind="fallback"]{color:var(--warn);font-weight:600}
+.ch-by-n[data-kind="fallback"]{color:var(--warn-ink);font-weight:600}
 
 /* 調べている1行（1行。新しいものに置きかわる） */
 .ch-act{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--ink-3);line-height:1.5;min-width:0}
@@ -76,6 +76,9 @@
   /* 1行の説明の中のリンクと「くわしく」は、見た目の大きさのまま、押せる範囲だけを上下に広げる（44px 以上。
      上は入力欄にかからないところまで、下は「AIに聞く」の下の端まで） */
   .ch-hit{position:relative}
-  .dock .ch-foot-l a.ch-hit{padding:1px 0}
+  /* 説明の1行の中のリンクは、行の高さちょうどの箱にする（inline のままだと、箱の高さが書体の上下の余白で変わり、
+     読み込んだ書体によっては、広げた範囲が入力欄にかかる）。上は入力欄まで、下は「AIに聞く」の下の端まで広げる */
+  .dock .ch-foot-l a.ch-hit{display:inline-block}
   .ch-hit::after{content:"";position:absolute;left:-6px;right:-6px;top:-13px;bottom:-16px}
+  .dock .ch-foot-l a.ch-hit::after{top:-12px}
 }

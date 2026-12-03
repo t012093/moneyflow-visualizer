@@ -1,246 +1,624 @@
 /**
- * このサイトについて：数字と情報の出どころ、どこから集めているか、設定と申請の扱い。
+ * このサイトについて：何のサイトか、数字と情報の出どころ（情報源ごとの記録）、出典と利用の条件、
+ * 規則で作るものとAIが作るもの、できないこと、設定とプライバシー、申請を本人が行う理由。
+ * 節には決まった id があり、#about/<節の id> で、その節へ移る（lib/about.ts の ABOUT_SECTIONS。移すのは App.tsx）。
+ * 長い文（予算の数字の注、できないこと、プライバシー、申請を本人が行うわけ）は、一行の見出しの下にたたむ。
+ * 規則で作るもの、AIが作るものも1つ1行（だれが作るかの印：規則・AI・人）にし、くわしい1文はたたむ。
+ * 節へのリンクで来たときは、その節のたたんだ本文（data-deep）を開く（components/aboutSection.ts）。
+ * 情報源の数と収集の日時は、ホームの「データの新しさ」と同じまとめ（lib/about.ts の collectionStatus と groupLine）から書く。
+ * 出典と利用の条件の文は、リポジトリの文書とデータの source から写したもの（lib/about.ts）。
  */
-import { SrcLinks } from '../components/Bits.tsx';
+import type { MouseEvent, ReactNode } from 'react';
+import { SrcLink, SrcLinks } from '../components/Bits.tsx';
+import { showAboutSection } from '../components/aboutSection.ts';
+import { Ic } from '../components/Icons.tsx';
 import { FETCH_KIND, LAW_LINKS, LAW_NOTE } from '../content.ts';
+import { DATA_FILES } from '../data/load.ts';
+import { useRunRecords, useServedCount, type RunRecords } from '../data/runs.ts';
+import type { Lazy } from '../data/lazy.ts';
+import {
+  ABOUT_SECTIONS,
+  DATA_CREDIT_RULE,
+  DATA_CREDITS,
+  FONT_CREDITS,
+  FONT_LICENSE,
+  JGRANTS_PORTAL,
+  collectionStatus,
+  failStreak,
+  groupLine,
+  humanPage,
+  latestIso,
+  missingText,
+  plainCiteName,
+  sourceName,
+  sourceOverview,
+  sourcePage,
+  sourceState,
+  type AboutSectionId,
+  type CollectionKey,
+  type DataCredit
+} from '../lib/about.ts';
 import { dateTimeLabel, todayJst } from '../lib/dates.ts';
+import { prefersReducedMotion } from '../lib/hooks.ts';
 import { filterJGrants } from '../lib/jgrants.ts';
-import { isHttps } from '../lib/updates.ts';
+import { isAbsentReason } from '../lib/jgrantsFile.ts';
 import { useApp } from '../state/context.ts';
+import { routeHref } from '../state/route.ts';
 import type { SourceStatus } from '../types.ts';
+import '../styles/about.css';
 
 const count = (n: number): string => n.toLocaleString('ja-JP');
 /** Jグランツの情報源のID（収集システムの登録名）。受付中の補助金の数も添える */
 const JGRANTS_SOURCE_ID = 'jgrants';
+/** 大きなデータの情報源のID（runs/datasets.json） */
+const RS_SOURCE_ID = 'rs';
+const CATALOG_SOURCE_ID = 'catalog';
+/** 書体のファイルを、このサイトから配っているか（VITE_YUKUE_FONTS=none で作ったときは配らない。vite.config.ts） */
+const FONTS_SERVED = __YUKUE_FONTS__;
 
-/** 1つの情報源の、いちばん新しい記録 */
-function SourceRow({ s, listed, grants }: { s: SourceStatus; listed: number; grants: number | null }) {
+const titleOf = (id: AboutSectionId): string => ABOUT_SECTIONS.find(s => s.id === id)?.title ?? '';
+
+/** 節。#about/<id> で移ってきたときに、フォーカスを受けられるようにしておく */
+function Sec({ id, children }: { id: AboutSectionId; children: ReactNode }) {
+  return (
+    <section className="note-sec about-sec" id={id} tabIndex={-1} aria-labelledby={`${id}-h`}>
+      <h2 id={`${id}-h`}>{titleOf(id)}</h2>
+      {children}
+    </section>
+  );
+}
+
+/** だれが作るか（規則で作るもの、AIが作るものの節の印） */
+type Maker = 'rule' | 'ai' | 'human';
+const MAKER_LABEL: Record<Maker, string> = { rule: '規則', ai: 'AI', human: '人' };
+
+interface FoldItem {
+  head: string;
+  body?: ReactNode;
+  /** 見出しの前に出す、だれが作るかの印 */
+  by?: readonly Maker[];
+}
+
+/** 一行の見出しと、その下にたたんだ本文の並び。本文のないものは、一行だけ出す。節へのリンクで来たときは開く（data-deep） */
+function FoldList({ items }: { items: readonly FoldItem[] }) {
+  return (
+    <ul className="about-folds">
+      {items.map(it => (
+        <li key={it.head}>
+          {it.body ? (
+            <details className="about-fd" data-deep="true">
+              <summary>
+                {it.by && (
+                  <span className="about-by">
+                    {it.by.map(b => (
+                      <span key={b} className="about-mk" data-by={b}>
+                        {MAKER_LABEL[b]}
+                      </span>
+                    ))}
+                    <span className="sr">：</span>
+                  </span>
+                )}
+                {it.head}
+              </summary>
+              <div className="about-fd-b">{it.body}</div>
+            </details>
+          ) : (
+            <p className="about-fd-one">{it.head}</p>
+          )}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/** 出典の一行。文の中の URL は、折り返さないリンクにする（「data.e- / gov.go.jp」と切れないように） */
+function CreditLine({ c }: { c: DataCredit }) {
+  const at = c.credit.indexOf(c.url);
+  if (at < 0) return <span className="credit">{c.credit}</span>;
+  return (
+    <span className="credit">
+      {c.credit.slice(0, at)}
+      <a className="lnk credit-url" href={c.url} target="_blank" rel="noopener">
+        {c.url}
+      </a>
+      {c.credit.slice(at + c.url.length)}
+    </span>
+  );
+}
+
+/** 1つの情報源の、いちばん新しい記録（表の1行。狭い幅では札の形に並べる。data-label は、その見出し） */
+function SourceRow({ s, listed }: { s: SourceStatus; listed: ReactNode }) {
   const lastOk = dateTimeLabel(s.lastOk);
   const checked = dateTimeLabel(s.checkedAt);
-  const streak = s.failures != null && s.failures > 1 ? `${count(s.failures)}回つづけて失敗` : null;
+  const streak = failStreak(s);
+  const state = sourceState(s);
+  const page = sourcePage(s);
   return (
-    <tr>
-      <td>
-        {isHttps(s.url) ? (
-          <a className="lnk" href={s.url} target="_blank" rel="noopener">
-            {s.name}
+    <tr data-state={state}>
+      <td data-label="情報源">
+        {page ? (
+          <a className="lnk" href={page} target="_blank" rel="noopener">
+            {sourceName(s)}
           </a>
         ) : (
-          s.name
+          sourceName(s)
         )}
       </td>
-      <td>{FETCH_KIND[s.kind]}</td>
-      <td>
-        <span className={s.ok ? 'st open' : 'st fail'}>{s.ok ? '取得できた' : '失敗'}</span>
-        {!s.ok && (streak || s.error) && (
-          <>
-            <br />
-            <span className="src">{[streak, s.error].filter(Boolean).join(' ・ ')}</span>
-          </>
-        )}
-        {!s.ok && lastOk && (
-          <>
-            <br />
-            <span className="src">{`最後に取得できたのは ${lastOk}`}</span>
-          </>
-        )}
+      <td data-label="取り方">{FETCH_KIND[s.kind]}</td>
+      <td data-label="結果">
+        <span className={s.ok ? 'st open' : 'st fail'}>{s.ok ? '取得できた' : state === 'failing' ? 'つづけて失敗' : '失敗'}</span>
+        {streak && <span className="src about-sub">{streak}</span>}
+        {!s.ok && lastOk && <span className="src about-sub">{`最後に取得できたのは ${lastOk}`}</span>}
       </td>
-      <td>
-        {`${count(listed)}件`}
-        {grants != null && (
-          <>
-            <br />
-            <span className="src">{`ほかに、受付中の補助金 ${count(grants)}件`}</span>
-          </>
-        )}
+      <td data-label="掲載中" className="about-num">
+        {listed}
       </td>
-      <td>
+      <td data-label="直近の確認">
         {!s.ok ? '―' : s.unchanged ? '変化なし' : `取得 ${count(s.fetched)}件 ・ 新着 ${count(s.added)}件`}
-        {checked && (
-          <>
-            <br />
-            <span className="src">{`${checked} に確認`}</span>
-          </>
-        )}
+        {checked && <span className="src about-sub about-nw">{`${checked} に確認`}</span>}
       </td>
     </tr>
   );
 }
 
-export function AboutView() {
-  const { store, model, chat } = useApp();
-  const { fy, data } = model;
-  const run = data.run;
-  const finished = dateTimeLabel(run?.finishedAt);
-  const failed = run ? run.sources.filter(s => !s.ok).length : 0;
+/** 数の代わりに出す一言（読み込み中・まだない・読めなかった）と、読み直すボタン */
+interface NoFigure {
+  text: string;
+  retry?: (() => void) | undefined;
+}
+
+/** 情報源のまとまり（何を・どう・いつ・いくつ・どこから）の札 */
+function SourceCard(props: {
+  title: string;
+  n: string | null;
+  none?: NoFigure | null;
+  unit: string;
+  what: string;
+  meta: (string | null | undefined | false)[];
+  link?: { name: string; url: string } | null;
+  inner?: { label: string; href: string } | null;
+  failing?: boolean;
+}) {
+  const meta = props.meta.filter((m): m is string => !!m);
+  return (
+    <article className="src-card" data-failing={props.failing ? 'true' : undefined}>
+      <h3>{props.title}</h3>
+      {props.n != null ? (
+        <p className="src-n">
+          <b>{props.n}</b>
+          <small>{props.unit}</small>
+        </p>
+      ) : (
+        <p className="src-n src-none" role="status">
+          <span>{props.none?.text ?? '読み込んでいます'}</span>
+          {props.none?.retry && (
+            <button className="lnk" type="button" onClick={props.none.retry}>
+              もう一度読み込む
+            </button>
+          )}
+        </p>
+      )}
+      <p className="src-what">{props.what}</p>
+      {meta.length > 0 && <p className="src-meta">{meta.join(' ・ ')}</p>}
+      {props.link && <SrcLink link={props.link} />}
+      {props.inner && (
+        <a className="lnk src-in" href={props.inner.href}>
+          {props.inner.label}
+        </a>
+      )}
+    </article>
+  );
+}
+
+/** 収集の記録から分からないときに、データのファイルで数えた数の、札での出し方 */
+function servedFigure(served: Lazy<number>, waiting: boolean): { n: string | null; none: NoFigure | null } {
+  if (served.status === 'ready') return { n: count(served.value), none: null };
+  if (waiting || served.status === 'loading') return { n: null, none: { text: '数えています' } };
+  return served.kind === 'absent' ? { n: null, none: { text: 'まだ集めていません' } } : { n: null, none: { text: '読み込めませんでした', retry: served.retry } };
+}
+
+const lastOkOf = (s: SourceStatus | null): string | null => {
+  const at = s ? dateTimeLabel(s.ok ? (s.checkedAt ?? s.lastOk) : s.lastOk) : null;
+  return at ? `最後に取れたのは ${at}` : null;
+};
+
+/** 数字と情報の出どころ：まとめの数、情報源のまとまりの札、情報源ごとの記録（たたんだ表） */
+function SourcesSection({ records, today }: { records: RunRecords; today: string }) {
+  const { model } = useApp();
+  const { fy, data, budget } = model;
+  const status = collectionStatus(records.updates, records.datasets);
+  const run = records.updates.report;
+  const big = records.datasets.report;
+  const retryOf: Record<CollectionKey, (() => void) | undefined> = { updates: records.updates.retry, datasets: records.datasets.retry };
+
   /** 「制度をさがす」に出している、受付中の補助金の数 */
-  const openGrants = filterJGrants(data.jgrants.items, { query: '', area: '' }, todayJst(store.now())).length;
+  const openGrants = filterJGrants(data.jgrants.items, { query: '', area: '' }, today).length;
+  const jgMissing = data.missing.find(m => m.path === DATA_FILES.jgrants);
   /** いま画面に載せている動きの数（情報源ごと） */
   const listed = new Map<string, number>();
   for (const u of model.updates) listed.set(u.sourceId, (listed.get(u.sourceId) ?? 0) + 1);
 
+  const updSources = (run?.sources ?? []).filter(s => s.id !== JGRANTS_SOURCE_ID);
+  const upd = sourceOverview([updSources]);
+  const jg = run?.sources.find(s => s.id === JGRANTS_SOURCE_ID) ?? null;
+  const rs = big?.sources.find(s => s.id === RS_SOURCE_ID) ?? null;
+  const cat = big?.sources.find(s => s.id === CATALOG_SOURCE_ID) ?? null;
+  // 直近の収集が失敗した（記録が読めない）ときも、いま載せている数は出す。その数は、データのファイルで数える
+  const bigWait = records.datasets.state === 'loading';
+  const rsServed = useServedCount('rs', !bigWait && !rs?.ok);
+  const catServed = useServedCount('catalog', !bigWait && !cat?.ok);
+  const rsFig = rs?.ok ? { n: count(rs.fetched), none: null } : servedFigure(rsServed, bigWait);
+  const catFig = cat?.ok ? { n: count(cat.fetched), none: null } : servedFigure(catServed, bigWait);
+
+  const programChecked = dateTimeLabel(latestIso(model.programs.map(p => (p.checkedAt ? `${p.checkedAt}T00:00:00+09:00` : null))))?.replace(/ .*$/, '');
+  const budgetHome = budget.sources?.find(s => s.id === 'mof-fy2026') ?? null;
+  const kinds = (Object.keys(FETCH_KIND) as SourceStatus['kind'][]).filter(k => status.kinds[k] > 0).map(k => `${FETCH_KIND[k]} ${status.kinds[k]}`);
+  const unreadNote = status.unread.length ? '（読めなかった記録の分は、入っていません）' : '';
+  // 収集の記録のほかに、読めなかったデータ（収集の記録は、上の「直近の収集」で読み直せる）
+  const missing = data.missing.filter(m => m.path !== DATA_FILES.run);
+  const missingFailed = missing.some(m => !isAbsentReason(m.reason));
+
   return (
-    <section className="view" id="v-about" data-view="about">
-      <header className="vh">
+    <Sec id="about-sources">
+      <dl className="about-figs">
+        {status.sources > 0 && (
+          <>
+            <div>
+              <dt>情報源</dt>
+              <dd>
+                <b>{count(status.sources)}</b>
+                <small>{`${kinds.join('・')}${unreadNote}`}</small>
+              </dd>
+            </div>
+            <div data-failing={status.failing > 0 ? 'true' : undefined}>
+              <dt>取れなかった情報源</dt>
+              <dd>
+                <b>{`${count(status.failing)}件`}</b>
+                <small>{status.failing > 0 ? '下の表に理由' : status.loading ? 'もう1つの記録を読み込んでいます' : status.unread.length ? '読めた記録の中では、どれも取れています' : 'どれも取れています'}</small>
+              </dd>
+            </div>
+          </>
+        )}
+        <div className="about-figs-when">
+          <dt>直近の収集</dt>
+          <dd>
+            <ul className="about-runs">
+              {status.groups.map(g => (
+                <li key={g.key} data-state={g.state}>
+                  <b>{g.label}</b>
+                  <span>{groupLine(g, today)}</span>
+                  {(g.state === 'failed' || g.state === 'absent') && retryOf[g.key] && (
+                    <button className="lnk" type="button" onClick={retryOf[g.key]}>
+                      もう一度読み込む
+                    </button>
+                  )}
+                </li>
+              ))}
+            </ul>
+          </dd>
+        </div>
+      </dl>
+
+      <div className="src-cards">
+        <SourceCard
+          title="政策の動き"
+          n={count(model.updates.length)}
+          unit="件を掲載中"
+          what={run ? `府省・官邸・国会など${count(updSources.length)}の情報源の、新着の発表（題・日付・発表元へのリンク）` : '府省・官邸・国会などの、新着の発表（題・日付・発表元へのリンク）'}
+          meta={
+            run
+              ? [
+                  (Object.keys(FETCH_KIND) as SourceStatus['kind'][])
+                    .filter(k => upd.kinds[k] > 0)
+                    .map(k => `${FETCH_KIND[k]} ${upd.kinds[k]}`)
+                    .join('・'),
+                  `新しく加わった動き ${count(run.totals.added)}件`,
+                  upd.lastOk ? `最後に取れたのは ${dateTimeLabel(upd.lastOk)}` : null
+                ]
+              : [groupLine(status.groups[0]!, today)]
+          }
+          failing={upd.failing > 0}
+        />
+        <SourceCard
+          title="受付中の補助金"
+          n={jgMissing ? null : count(openGrants)}
+          none={jgMissing ? { text: isAbsentReason(jgMissing.reason) ? 'まだ集めていません' : '読み込めませんでした' } : null}
+          unit="件"
+          what="Jグランツに出ている補助金の、名前・受付の期間・対象の地域・上限額"
+          meta={[jg ? FETCH_KIND[jg.kind] : null, lastOkOf(jg), !!jg && !jg.ok && '直近の収集は失敗']}
+          link={{ name: 'Jグランツ', url: JGRANTS_PORTAL }}
+          failing={!!jg && !jg.ok}
+        />
+        <SourceCard
+          title="事業と支出先"
+          n={rsFig.n}
+          none={rsFig.none}
+          unit="の事業"
+          what="国の事業ごとの予算・執行と、お金が渡った先（行政事業レビュー）"
+          meta={['公開された表の取り込み（年に数回、手で）', lastOkOf(rs), !!rs && !rs.ok && '直近の収集は失敗（前に取り込んだものを載せています）']}
+          link={{ name: '行政事業レビュー見える化サイト', url: 'https://rssystem.go.jp' }}
+          failing={!!rs && !rs.ok}
+        />
+        <SourceCard
+          title="国のデータの目録"
+          n={catFig.n}
+          none={catFig.none}
+          unit="件"
+          what="府省などが公開しているデータの、名前・提供元・形式"
+          meta={[cat ? FETCH_KIND[cat.kind] : null, lastOkOf(cat), !!cat && !cat.ok && '直近の収集は失敗（前に集めたものを載せています）']}
+          link={{ name: 'e-Govデータポータル', url: 'https://data.e-gov.go.jp' }}
+          failing={!!cat && !cat.ok}
+        />
+        <SourceCard
+          title="お金の流れ"
+          n={count(budget.sources?.length ?? 0)}
+          unit="の資料"
+          what={`${fy.label}の一般会計（総額・財源・使いみち・内訳・10年の推移）`}
+          meta={['財務省などの資料から、人が写して照らし合わせています']}
+          link={budgetHome ? { name: fy.srcChip, url: budgetHome.url } : null}
+        />
+        <SourceCard
+          title="制度の一覧"
+          n={count(model.programs.length)}
+          unit="の制度"
+          what="個人・事業者・団体向けの主な制度の、金額と条件"
+          meta={['担当の府省などの公式ページで、人が確かめています', programChecked ? `${programChecked}までに確認` : null]}
+          inner={{ label: '制度をさがす', href: routeHref('find') }}
+        />
+      </div>
+
+      {(run || big) && status.sources > 0 && (
+        <details className="more about-fold">
+          <summary>{`情報源ごとの記録を見る（${count(status.sources)}）`}</summary>
+          <div className="tbl-wrap about-tbl">
+            <table className="tbl wrap">
+              <thead>
+                <tr>
+                  <th>情報源</th>
+                  <th>取り方</th>
+                  <th>結果</th>
+                  <th className="about-num">掲載中</th>
+                  <th>直近の確認</th>
+                </tr>
+              </thead>
+              <tbody>
+                {run?.sources.map(s => (
+                  <SourceRow
+                    key={s.id}
+                    s={s}
+                    listed={
+                      <>
+                        {`${count(listed.get(s.id) ?? 0)}件`}
+                        {s.id === JGRANTS_SOURCE_ID && !jgMissing && <span className="src about-sub">{`ほかに、受付中の補助金 ${count(openGrants)}件`}</span>}
+                      </>
+                    }
+                  />
+                ))}
+                {big?.sources.map(s => (
+                  <SourceRow key={s.id} s={s} listed={s.ok ? `${count(s.fetched)}件` : '―'} />
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <p className="cap">表は、情報源ごとの、いちばん新しい記録です。前回から中身が変わっていないときは「変化なし」と表示します。</p>
+        </details>
+      )}
+      {missing.length > 0 && (
+        <p className="cap about-miss" role="status">
+          {`読み込めなかったデータ：${missing.map(missingText).join('、')}。`}
+          {missingFailed && (
+            <button className="lnk" type="button" onClick={() => window.location.reload()}>
+              ページを読み込み直す
+            </button>
+          )}
+        </p>
+      )}
+    </Sec>
+  );
+}
+
+export function AboutView() {
+  const { store, model, chat } = useApp();
+  const { fy, data, budget } = model;
+  const records = useRunRecords(data.run, data.missing);
+  const today = todayJst(store.now());
+  const ai = chat.provider.kind === 'ai';
+  const method = data.briefing?.method;
+
+  // いまの # と同じ節を、目次でもう一度押したとき（# が変わらないので、ブラウザーも App.tsx も動かない）
+  const onToc = (e: MouseEvent<HTMLAnchorElement>, id: AboutSectionId): void => {
+    if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+    if (window.location.hash !== e.currentTarget.getAttribute('href')) return;
+    e.preventDefault();
+    showAboutSection(id, !prefersReducedMotion());
+  };
+
+  return (
+    <section className="view about" id="v-about" data-view="about">
+      <header className="vh about-head">
         <p className="eyebrow">ゆくえ（仮称）</p>
         <h1 className="vt">このサイトについて</h1>
-        <p className="lead">数字と情報が、どこから来ているか。どう集めているか。設定と申請をどう扱うか。</p>
+        <ul className="about-lines">
+          <li>国のお金（予算）のゆくえと政策の動きを、府省などが公表した資料から集めて、ひと目で分かる形にしています。</li>
+          <li>予算や政策の動きを知りたい人と、使える制度や補助金をさがす人のためのサイトです。</li>
+          <li>登録もログインもいりません。「ゆくえ」は仮の名前です。</li>
+        </ul>
       </header>
 
+      <nav className="about-toc" aria-label="このページの中">
+        <ol>
+          {ABOUT_SECTIONS.map(s => (
+            <li key={s.id}>
+              <a href={routeHref('about', s.id)} onClick={e => onToc(e, s.id)}>
+                {s.title}
+              </a>
+            </li>
+          ))}
+        </ol>
+      </nav>
+
       <div className="notes">
-        <section className="note-sec">
-          <h2>数字と情報の出どころ</h2>
-          <p>{fy.sampleNote}</p>
+        <SourcesSection records={records} today={today} />
+
+        <Sec id="about-credits">
+          <p>{`行政事業レビューと国のデータの目録は、${DATA_CREDITS[0]?.license ?? ''}にしたがって使っています。${DATA_CREDIT_RULE}`}</p>
           <dl className="kv">
+            {DATA_CREDITS.map(c => (
+              <div key={c.url}>
+                <dt>{c.name}</dt>
+                <dd>
+                  <CreditLine c={c} />
+                  <details className="more credit-docs">
+                    <summary>使う条件と、加工</summary>
+                    <p className="credit-sub">{`使う条件：${c.license}`}</p>
+                    <p className="credit-sub">{`ゆくえでは、${c.processed}。`}</p>
+                  </details>
+                </dd>
+              </div>
+            ))}
             <div>
-              <dt>お金の流れ</dt>
+              <dt>お金の流れ（予算の数字）</dt>
               <dd>
-                {fy.capRoot} {fy.capDrill}
+                <span>財務省などが公表した資料から、人が写しています。</span>
+                <details className="more credit-docs">
+                  <summary>{budget.sources?.length ? `くわしく・使った資料（${count(budget.sources.length)}）` : 'くわしく'}</summary>
+                  <p className="credit-sub">{fy.sampleNote}</p>
+                  {!!budget.sources?.length && (
+                    <ul>
+                      {budget.sources.map(s => {
+                        const url = humanPage(s.url);
+                        return <li key={s.id}>{url ? <SrcLink link={{ name: plainCiteName(s.name), url }} /> : <span className="credit-sub">{plainCiteName(s.name)}</span>}</li>;
+                      })}
+                    </ul>
+                  )}
+                </details>
               </dd>
             </div>
             <div>
               <dt>政策の動き</dt>
-              <dd>
-                各機関が公開しているページ、RSS、APIから集めたものです。題と要約は、人、AI、規則のいずれかが整えています。AIが要約したものには「AI要約」と表示します。くわしい内容は、各項目の「一次情報」で確認してください。
-              </dd>
+              <dd>府省・機関などが公開している新着の発表です。動きごとに、発表元のページへのリンクを付けています。</dd>
             </div>
             <div>
-              <dt>受付中の補助金（Jグランツ）</dt>
-              <dd>デジタル庁の補助金の申請システム「Jグランツ」の公開APIから集めた内容を、そのまま表示しています。</dd>
+              <dt>受付中の補助金</dt>
+              <dd>
+                <span>Jグランツ（補助金の一覧）から集めています。</span>
+                <SrcLink link={{ name: 'Jグランツ', url: JGRANTS_PORTAL }} />
+              </dd>
             </div>
             <div>
               <dt>制度の一覧</dt>
-              <dd>
-                担当の府省などの公式ページで金額と条件を確かめて、人が書いています（確かめた日は、制度ごとに持っています）。設定に合うかどうかの判定は、公式の条件を、設定で分かる範囲に簡単にして見くらべためやすです。正式な条件は、公式の案内で確認してください。
-              </dd>
+              <dd>担当の府省などの公式ページです。制度ごとに、確かめたページへのリンクを付けています。</dd>
             </div>
             <div>
-              <dt>マイページと申請の準備</dt>
+              <dt>書体</dt>
               <dd>
-                入れた設定は、このブラウザにだけ保存されます。アカウントやログインはありません。そろえるものの一覧は、公式の案内をもとにしています。下書きは、入れた内容を当てはめるひな形で、提出は本人が行います。
-              </dd>
-            </div>
-            <div>
-              <dt>右側の「AIに聞く」</dt>
-              <dd>
-                {chat.provider.kind === 'ai'
-                  ? 'AIが、このサイトに載せているデータを調べて答え、出典を付けます。AIにつながらないときは、決まった規則で答える「かんたん応答」が代わりに答えます。'
-                  : 'AIではなく、決まった規則で答える「かんたん応答」です。答えの根拠は、このサイトに載せているデータだけです。'}
-              </dd>
-            </div>
-            <div>
-              <dt>名前</dt>
-              <dd>「ゆくえ」は仮の名前です。</dd>
-            </div>
-          </dl>
-        </section>
-
-        <section className="note-sec">
-          <h2>情報を集めている元</h2>
-          <p>「政策の動き」と「受付中の補助金」は、下の情報源から自動で集めています。直近の収集の結果は、次のとおりです。</p>
-          {!run ? (
-            <p className="empty">収集の記録を読み込めませんでした。</p>
-          ) : !run.sources.length ? (
-            <p className="empty">収集の記録は、まだありません。</p>
-          ) : (
-            <>
-              <p className="run-sum">
-                {finished && (
-                  <span>
-                    直近の収集 <b>{finished}</b>
-                  </span>
+                {FONTS_SERVED ? (
+                  <>
+                    <span>{`${FONT_CREDITS.map(f => f.name).join('・')}。どれも ${FONT_LICENSE.name} の書体で、このサイトから配っています。`}</span>
+                    <details className="more credit-docs">
+                      <summary>著作権の表示</summary>
+                      <ul>
+                        {FONT_CREDITS.map(f => (
+                          <li key={f.name} className="credit-sub">{`${f.name}：${f.copyright}`}</li>
+                        ))}
+                      </ul>
+                    </details>
+                    <SrcLink link={FONT_LICENSE} />
+                  </>
+                ) : (
+                  <span>書体のファイルは配っていません。お使いの端末にある書体で表示します。</span>
                 )}
-                <span>
-                  新しく加わった動き <b>{`${count(run.totals.added)}件`}</b>
-                </span>
-                <span>
-                  掲載中の動き <b>{`${count(model.updates.length)}件`}</b>
-                </span>
-                {failed > 0 && (
-                  <span>
-                    失敗している情報源 <b>{`${count(failed)}件`}</b>
-                  </span>
-                )}
-              </p>
-              <div className="tbl-wrap">
-                <table className="tbl wrap">
-                  <thead>
-                    <tr>
-                      <th>情報源</th>
-                      <th>取り方</th>
-                      <th>結果</th>
-                      <th>掲載中</th>
-                      <th>直近の確認</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {run.sources.map(s => (
-                      <SourceRow
-                        key={s.id}
-                        s={s}
-                        listed={listed.get(s.id) ?? 0}
-                        grants={s.id === JGRANTS_SOURCE_ID ? openGrants : null}
-                      />
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-              <p className="cap">
-                表は、情報源ごとの、いちばん新しい記録です。前回から中身が変わっていないときは「変化なし」と表示します。
-              </p>
-            </>
-          )}
-          {data.missing.length > 0 && (
-            <p className="cap">
-              読み込めなかったデータ：{data.missing.map(m => `${m.path}（${m.reason}）`).join('、')}
-            </p>
-          )}
-        </section>
-
-        <section className="note-sec">
-          <h2>ログイン・プロフィール・AIでの申請</h2>
-          <p>
-            制度さがしは、<strong>ログインしなくても使える</strong>
-            ようにします。設定はまず端末に保存し、ログインした人には、端末をまたいだ同期、締切の通知、申請の記録を足します。入口でログインを求めると、いちばん届けたい人が離れてしまうためです。
-          </p>
-          <dl className="kv">
-            <div>
-              <dt>プロフィール</dt>
-              <dd>
-                項目はすべて任意。入れた分だけ判定が細かくなり、足りない項目は「たしかめること」として示す。病歴や障害のように、とくに慎重に扱う情報は、それが必要な制度をえらんだときにだけ、同意を得てから聞く。
-              </dd>
-            </div>
-            <div>
-              <dt>合うかどうかの判定</dt>
-              <dd>
-                制度ごとの条件を規則として持ち、「対象の可能性が高い／条件しだい／対象外の見込み」を理由つきで出す。判定はAIの推測ではなく規則で行い、AIは説明と質問への答えを受け持つ。
-              </dd>
-            </div>
-            <div>
-              <dt>AIでの申請は3段階</dt>
-              <dd>
-                ①対象の確認と、そろえるものの案内。②本人の言葉をもとにした、文章の下書き。③公式の窓口への橋渡し。①と②から作り、③は窓口ごとに、連携が認められている範囲で広げる。
-              </dd>
-            </div>
-            <div>
-              <dt>提出は本人が行う</dt>
-              <dd>{LAW_NOTE}</dd>
-            </div>
-            <div>
-              <dt>AIに渡す情報</dt>
-              <dd>
-                設定をAIの回答に使うかどうかは、本人が切り替えられる。病歴や障害などは「要配慮個人情報」で、同意なしには集められない。海外の事業者が動かすAIに個人データを送るときは、外国への提供としての同意と説明が要る場合があり、公式の整理はまだ定まっていない。公開の前に専門家と決める。
               </dd>
             </div>
           </dl>
+        </Sec>
+
+        <Sec id="about-rules">
+          {/* 1つ1行（だれが作るかの印と、何か）。くわしい1文は、たたんでおく */}
+          <FoldList
+            items={[
+              { head: '種類・分野・段階・重要度', by: ['rule'], body: '発表の題と発表元から、決まった規則で付けています。規則なので、取りこぼしや誤りがあります。' },
+              {
+                head: '動きのまとめ',
+                by: method === 'ai' ? ['rule', 'ai'] : method === 'curated' ? ['human'] : ['rule'],
+                body:
+                  method === 'ai'
+                    ? '直近の動きから規則で選び、AIが短い文にまとめています（「AI要約」の札）。'
+                    : method === 'curated'
+                      ? '人が選んで、短い文にしています。'
+                      : '直近3日の動きから、重要度の高いものを規則で選んでいます。'
+              },
+              {
+                head: '「AI要約」などの札が付いた文',
+                by: ['ai'],
+                body: '札の付いた題・要約と、資料のポイントは、AIが発表のページと資料から作りました。札のないものは、発表元の文か、人が書いた文です。'
+              },
+              {
+                head: '「AIに聞く」の答え',
+                by: ai ? ['ai'] : ['rule'],
+                body: ai
+                  ? 'AIが、このサイトのデータを調べて、出典を付けて答えます。'
+                  : 'いまは、AIではなく、決まった規則で答える「かんたん応答」です。AIのサーバーにつないだときは、AIが出典を付けて答えます。'
+              },
+              { head: '制度の条件', by: ['human'], body: '条件は、人が公式ページで確かめて書き、確かめた日を制度ごとに出しています。' },
+              { head: '設定に合うかどうか', by: ['rule'], body: 'マイページの設定と制度の条件を、規則で見くらべています。結果は目安です。' },
+              { head: 'お金の流れの数字', by: ['human'], body: '人が財務省などの資料から写し、資料の表と照らし合わせています。' }
+            ]}
+          />
+        </Sec>
+
+        <Sec id="about-limits">
+          <FoldList
+            items={[
+              { head: '集めていない府省があります', body: '経済産業省・外務省・公正取引委員会は、自動での取得を断っているため、集めていません。経済産業省の補助金は、Jグランツから一部が入ります。' },
+              { head: '動きが載るまで、半日ほどかかることがあります', body: '動きは毎日2回（6:17と18:17）集める決まりですが、止まることがあります。発表から載るまで、半日ほどかかることもあります。' },
+              { head: '事業と支出先は、国の予算の一部です', body: '事業と支出先は、行政事業レビューの対象の事業だけで、国の予算全体ではありません。使ったお金（執行額）は、前の年度の分です。年に数回、手で取り込みます。' },
+              { head: '予算の資料と事業のシートは、足しても合いません', body: '予算の資料（財務省）と事業のシート（行政事業レビュー）は、数え方がちがうため、足しても合いません。支出先の金額は、段階が重なると二重に数えることがあります。' },
+              { head: '設定に合うかどうかは、目安です', body: '公式の条件を、設定で分かる範囲に簡単にして見くらべています。申請の前に、公式の案内で確かめてください。' }
+            ]}
+          />
+        </Sec>
+
+        <Sec id="about-privacy">
+          <FoldList
+            items={[
+              { head: 'アカウントはありません', body: 'マイページの設定、ウォッチ、追っている分野は、このブラウザーの中にだけ保存します。' },
+              ai
+                ? {
+                    head: '「AIに聞く」の質問は、このサイトのサーバーに送ります',
+                    body: '質問すると、それまでの会話と、いま見ている画面の情報を、このサイトのサーバーに送ります。サーバーは、それを Anthropic 社のAIに送って答えを作ります。'
+                  }
+                : {
+                    head: '「AIに聞く」は、いまはどこにも送りません',
+                    body: 'いまは「かんたん応答」で、この端末の中で答えます。AIのサーバーにつないだときは、それまでの会話と、いま見ている画面の情報をサーバーに送り、サーバーが Anthropic 社のAIに送って答えを作ります。'
+                  },
+              { head: '設定の要約は、オンにしたときだけ送ります', body: 'マイページの「AIの回答に、この設定を使う」をオンにしたときだけ送ります。AIに下書きを頼むときは、下書きの問いへの答えも送ります。' },
+              { head: 'サーバーは、会話も設定も保存しません', body: 'サーバーは、会話・設定の要約・下書きの答えを保存しません。記録（ログ）にも、その中身と、接続元のアドレスは書きません。' },
+              FONTS_SERVED
+                ? { head: '書体も、このサイトから配っています', body: '見に来た人のアドレスを、書体のためにほかの会社へ送ることはありません。' }
+                : { head: '書体のファイルは配っていません', body: 'お使いの端末にある書体で表示します。書体のために、ほかの会社へつなぐことはありません。' }
+            ]}
+          />
+        </Sec>
+
+        <Sec id="about-apply">
+          <ul className="about-list">
+            <li>「申請の準備」は、そろえるものの一覧と下書きで、本人が自分の申請を進めるのを手伝います。マイページの設定と、準備で入れた答えは、このブラウザーの中に保存します。</li>
+            <li>このサイトから申請を送ることはしません。提出は、本人が公式の窓口で行います。</li>
+          </ul>
+          <FoldList items={[{ head: '提出は本人が行う：そのわけ', body: LAW_NOTE }]} />
           <p className="note-links">
-            <span className="src" style={{ alignSelf: 'center' }}>
-              参照した資料
-            </span>
+            <span className="src note-links-l">参照した資料</span>
             <SrcLinks links={LAW_LINKS} />
           </p>
-        </section>
+        </Sec>
       </div>
+      <p className="about-up">
+        <a className="lnk" href={routeHref('home')}>
+          <Ic name="home" />
+          ホームへ
+        </a>
+      </p>
     </section>
   );
 }

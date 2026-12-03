@@ -70,7 +70,7 @@ src/
     profile.ts, match.ts   プロフィールと、制度に合うかどうかの判定（条件は、制度のデータの rules）
     projects.ts, project.ts 事業と支出先：一覧の絞り込み・並べ方・全体の姿、1つの事業の数字と「お金のゆくえ」の棒、1つの支出先
     search/                さがす：7種類のデータをまとめて引く（engine.ts が照合と並べ方、corpora.ts が種類ごとの読み方と行き先、
-                           arg.ts がアドレス、view.ts が画面のことば）
+                           arg.ts がアドレス、view.ts が画面のことば、more.ts が「もっと見る」で広げた行数を「戻る」のあとも残す）
     apply.ts, storage.ts   申請の準備の記録、この端末への保存
     api.ts                 サーバー（yukue/server）の場所（VITE_YUKUE_API）と、断られたときの読み方
     connector.ts           「AIとつなぐ」：公開したコネクターの場所（VITE_YUKUE_MCP_URL）、手元で動かすコマンド、
@@ -91,6 +91,7 @@ src/
   components/              ヘッダー、AIに聞く、流れ図、小さな図、アイコン
     WatchBits.tsx          ほかの画面に置くウォッチの部品（「ウォッチする」「締切をウォッチ」「この分野の補助金を待ち受ける」、まだ決まっていないこと）
     reveal.ts              画面の中の1件まで動かし、フォーカスを移して、しばらく枠を付ける
+    aboutSection.ts        「このサイトについて」の節（#about/<節の id>）へ動かす。たたんだ本文は開いてから
     ProjectsOfCats.tsx     予算の区分（主要経費）に入っている事業の一覧。お金の流れの画面に置く部品
     RsBits.tsx             事業と支出先の画面で共通に使う部品（数字の札、横棒、出典）
   views/                   ホーム、お金の流れ、政策の動き、制度をさがす、ウォッチ、マイページ、申請の準備、AIとつなぐ、このサイトについて
@@ -133,6 +134,28 @@ VITE_YUKUE_API=http://127.0.0.1:8787 npm run build
 
 道具の一覧は、サーバーの道具の定義から書き出した `yukue/server/connector-tools.json` をそのまま読みます。道具を変えたら、`yukue/server` で `npm run tools-json` を動かしてからビルドします（ずれていると、サーバーのテストが失敗します）。
 公開したコネクターの場所は、ビルドのときの `VITE_YUKUE_MCP_URL` に入れます（https。手元で試すときだけ、localhost・127.0.0.1 の http も使えます）。入れなければ「いまは公開していません」と出し、手元のパソコンで動かす方法だけを出します。
+
+### 書体
+
+画面の書体は、このサイトから配ります（`src/fonts.ts`。ほかの会社のサーバーには取りに行きません）。ふだんのビルドでは、書体のファイル（woff2）がおよそ690個、合わせて11MBほど `dist/assets` に入ります。ブラウザーが取りに行くのは、ページに出てくる文字の分だけです。
+
+置き場所によっては、そんなに多くのファイルを置けないことがあります。そのときは、ビルドのときに `VITE_YUKUE_FONTS=none` を入れると、書体のファイルも書体の CSS も出しません（`src/main.tsx` が `src/fonts.ts` を読まない。決めるのは `src/lib/fontCss.ts` の `bundlesFonts`）。画面は CSS の代わりの書体（ヒラギノ・游ゴシック・メイリオなど、見る人の端末にある書体）か、置き場所のページが自分で用意した書体で出ます。「このサイトについて」も、そのときは書体を配っているとは言いません。
+
+```bash
+VITE_YUKUE_FONTS=none npm run build
+```
+
+配っている書体と、使う条件（「このサイトについて」の書体の行と、`src/lib/about.ts` の `FONT_CREDITS` は、この表と同じです。テストで確かめます）：
+
+| 書体 | 著作権の表示（パッケージの LICENSE の1行目） | 使う条件 | パッケージ |
+|---|---|---|---|
+| IBM Plex Sans JP | Copyright 2018 IBM Corp. | OFL-1.1 | `@fontsource/ibm-plex-sans-jp` 5.3.1 |
+| IBM Plex Mono | Copyright 2017 IBM Corp. | OFL-1.1 | `@fontsource/ibm-plex-mono` 5.3.0 |
+| Zen Old Mincho | Copyright 2021 The Zen Old Mincho Project Authors | OFL-1.1 | `@fontsource/zen-old-mincho` 5.3.1 |
+
+- 使う条件は SIL Open Font License, Version 1.1 です。どのパッケージの LICENSE も、3行目が「This Font Software is licensed under the SIL Open Font License, Version 1.1.」で、そのあとに全文があります。`package-lock.json` の `license` も `OFL-1.1` です
+- LICENSE に書かれた条件の案内の場所は `http://scripts.sil.org/OFL` です。「このサイトについて」からは、同じ場所の https（https://scripts.sil.org/OFL）にリンクします（2026年12月3日に確かめたところ、https://openfontlicense.org/ へ転送されます）
+- パッケージの版を上げたときは、この表の版と、LICENSE の1行目が変わっていないかを確かめます
 
 ### この端末に保存するもの
 
@@ -191,4 +214,6 @@ npm run browser-check-chat
 - 政策の動き：開いた中に「ウォッチする」「締切をウォッチ」、案件のまだ決まっていないこと、資料と資料のポイント（AIが作成、ページへのリンクと元の文つき）を出す
 - AIに聞く：`VITE_YUKUE_API` を入れてビルドすると、サーバーのAIが答える。入れないとき、またはAIにつながらないときは、決まった規則で答える「かんたん応答」が答え、だれが答えたかを見出し・入力欄の下・答えに出す。申請の下書きは、ひな形を使う
 - ヘッダー：文字のナビは 920px 以上で出す。それより狭いと下のタブにし、ウォッチは目のアイコン（変化があれば点）にする。1240px 未満では、右側のリンクをアイコンだけにする（試作では、ナビと重なっていた。ナビに「ウォッチ」と数字が増えたので、1190px あたりまでは文字が入りきらない）。リンクの文字は、ことばの途中では折り返さない
-- 書体は試作と同じく Google Fonts から読み込む。読み込めないときは、代わりの書体で表示する
+- 書体は、試作のように Google Fonts からは読み込まず、このサイトから配る（`src/fonts.ts`、パッケージは `@fontsource`。IBM Plex Sans JP・IBM Plex Mono・Zen Old Mincho、どれも SIL Open Font License 1.1）。
+  読むのはスタイルが使う太さだけで、形式は woff2 だけ、キリル文字などの範囲はビルドで外す（`src/lib/fontCss.ts`）。
+  書体の CSS は画面の CSS とは別に、あとから読む。読み込むまでは、代わりの書体で表示する
