@@ -57,8 +57,10 @@ src/
     load.ts                読み込みと、形の確認
     model.ts               索引、金額の書式、分野の色
   lib/                     画面に依らない計算（どれも単体テストあり）
-    flowModel.ts           流れ図の内容（財源 → 一般会計 → 使いみち／内訳 → 届け先）
-    flowLayout.ts          流れ図の配置（四角・帯・ラベルの位置、横スクロールが要るか）
+    flowModel.ts           流れ図の内容（全体：財源 → 一般会計 → 使いみち ／ 内訳：分野 → 内訳）
+    flowLayout.ts          流れ図の配置（四角・帯・ラベルの位置。入らないラベルは2行に、長い名前は折り返して3行に。それでも入らなければ横スクロール）
+    flowNav.ts             えらんだ項目とアドレス（#flow/項目）の決まり。チャットなどが内訳を開くときも、図の上で開いたときと同じアドレス
+    flowDetail.ts          説明の欄と表：出典と資料の場所、前年度の当初予算からの増減（データの正確な金額の差だけ。推移の丸めた値からは出さない）
     format.ts, dates.ts    金額と日付の書き方（日付は日本時間）
     updates.ts, jgrants.ts 動きと補助金の並べ方・絞り込み、ホームに出す分
     matters.ts             案件（matters.json、無ければ段階の付いた動きから組み立てる）と、動きから案件を引く索引
@@ -77,7 +79,7 @@ src/
     context.ts             React から使うための入口（Context とフック）
   chat/
     types.ts               ChatProvider（答え手の約束ごと）と ViewAction（画面を動かす操作）
-    local.ts               かんたん応答：手元の規則で答える（試作の localAnswer）
+    local.ts               かんたん応答：手元の規則で答える。使いみちか財源かは、予算の名前（分野・内訳・財源）で見分ける
     watch.ts               かんたん応答のうち、ウォッチの話（「決まったら教えて」「締切が近いものは？」など）。ほかの規則より先に見る
     remote.ts              サーバーのAIが答える provider（POST /api/chat を Server-Sent Events で受ける。sse.ts が読み方）。
                            AIにつながらないときは、かんたん応答が代わりに答える

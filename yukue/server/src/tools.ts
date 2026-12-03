@@ -205,6 +205,45 @@ function trendOf(b: Budget, trend: number[] | undefined): { year: number; v: num
 
 const amount = (b: Budget, v: number) => ({ v, text: fmtCho(v), shareOfTotal: pct(v, b.fy.total), perPerson: perPerson(v, b.fy.pop) });
 
+/** 億円の整数を「3,153億円」「8兆6,691億円」と書く（符号なし。画面の書き方と同じ） */
+function okuText(oku: number): string {
+  const cho = Math.floor(oku / 10000);
+  const rest = oku - cho * 10000;
+  if (!cho) return `${rest.toLocaleString('ja-JP')}億円`;
+  return `${cho.toLocaleString('ja-JP')}兆${rest ? rest.toLocaleString('ja-JP') + '億' : ''}円`;
+}
+
+type Exact = NonNullable<Budget['fy']['exact']>;
+
+/**
+ * 前年度の当初予算からの増減。データの正確な金額（exact：資料の千円・百万円の値を億円に直したもの）の差だけから出す。
+ * 推移（trend）は兆円に丸めた値なので、その差は公表の増減とずれることがある。正確な金額のない項目は undefined。
+ * 差は億円に四捨五入（1億円に満たなければ「1億円未満」）、率は小数第1位まで（0.05%に満たなければ「0.1%未満」）。画面（web の lib/flowDetail.ts）と同じ書き方
+ */
+function changeOf(b: Budget, e: Exact | undefined) {
+  if (!e) return undefined;
+  const cur = Math.round(e.oku * 1e5);
+  const prev = Math.round(e.okuPrev * 1e5);
+  const sen = cur - prev;
+  const sign = sen > 0 ? '+' : '−';
+  const oku = Math.round(Math.abs(sen) / 1e5);
+  const r = prev > 0 ? (Math.abs(sen) / prev) * 100 : null;
+  return {
+    base: '前年度の当初予算',
+    previous: okuText(Math.round(prev / 1e5)),
+    current: okuText(Math.round(cur / 1e5)),
+    change: sen === 0 ? '増減なし' : sign + (oku ? okuText(oku) : '1億円未満'),
+    rate: sen === 0 || r == null ? null : r < 0.05 ? '0.1%未満' : sign + r.toFixed(1) + '%',
+    where: `${b.sources.find(s => s.id === e.src)?.name ?? ''} ${e.where}`.trim()
+  };
+}
+
+/** 一覧の行に付ける増減（「+3,153億円（+3.6%）」）。正確な金額のない項目は付けない */
+function changeShort(b: Budget, e: Exact | undefined): { change?: string } {
+  const c = changeOf(b, e);
+  return c ? { change: c.rate ? `${c.change}（${c.rate}）` : c.change } : {};
+}
+
 function relatedProjects(data: DataStore, cats: string[] | undefined) {
   if (!cats?.length) return undefined;
   const idx = data.rsIndex();
@@ -232,8 +271,9 @@ function budgetEntryResult(data: DataStore, b: Budget, e: BudgetEntry): ToolResu
       amount: { v: s.v, text: fmtCho(s.v), shareOfRevenue: pct(s.v, b.fy.total) },
       tax: !!s.tax,
       desc: s.desc,
+      ...(s.exact ? { changeFromPreviousYear: changeOf(b, s.exact) } : {}),
       ...(trendOf(b, s.trend) ? { trend: trendOf(b, s.trend) } : {}),
-      sources: budgetSources(b, [])
+      sources: budgetSources(b, [s.exact?.src])
     };
   }
   if (e.kind === 'use') {
@@ -249,9 +289,10 @@ function budgetEntryResult(data: DataStore, b: Budget, e: BudgetEntry): ToolResu
       theme: themeName(data, u.theme),
       amount: amount(b, u.v),
       desc: u.desc,
+      ...(u.exact ? { changeFromPreviousYear: changeOf(b, u.exact) } : {}),
       ...(trendOf(b, u.trend) ? { trend: trendOf(b, u.trend) } : {}),
-      breakdown: items.map(d => ({ id: d.id, name: d.name, text: fmtCho(d.v), shareOfGroup: pct(d.v, u.v) })),
-      sources: budgetSources(b, [u.src, ...items.map(d => d.src)])
+      breakdown: items.map(d => ({ id: d.id, name: d.name, text: fmtCho(d.v), shareOfGroup: pct(d.v, u.v), ...changeShort(b, d.exact) })),
+      sources: budgetSources(b, [u.src, u.exact?.src, ...items.map(d => d.src)])
     };
   }
   const d = e.item;
@@ -264,10 +305,11 @@ function budgetEntryResult(data: DataStore, b: Budget, e: BudgetEntry): ToolResu
     name: d.name,
     parent: { id: e.parent.id, name: e.parent.name },
     amount: { ...amount(b, d.v), shareOfGroup: pct(d.v, e.parent.v) },
+    ...(d.exact ? { changeFromPreviousYear: changeOf(b, d.exact) } : {}),
     desc: d.desc,
     ...(d.cats?.length ? { categories: d.cats } : {}),
     ...(rel ? { projects: rel } : {}),
-    sources: dedupeSources([...budgetSources(b, [d.src, e.parent.src]), ...(rel && 'total' in rel ? [rsSource(data.rsIndex())] : [])])
+    sources: dedupeSources([...budgetSources(b, [d.src, e.parent.src, d.exact?.src]), ...(rel && 'total' in rel ? [rsSource(data.rsIndex())] : [])])
   };
 }
 
@@ -406,9 +448,10 @@ const showFlow = tool({
   summary: '予算の財源と使いみちの全体、または1つの分野の内訳を返します',
   label: 'お金の流れを調べています',
   description:
-    '国の一般会計予算のお金の流れ（財源 → 使いみち）を返し、画面に図を表示します。id を省くと全体（財源と使いみちの一覧、総額に占める割合、国民1人あたり）。' +
+    '国の一般会計予算のお金の流れ（財源 → 使いみち）を返し、画面に図を表示します。id を省くと全体（財源と使いみちの一覧、総額に占める割合、人口1人あたり（総人口で割った値））。' +
     '使いみちの id（social・debt・local・defense・infra・edu・industry・other）を指定すると、その内訳。内訳や財源の id でも、その項目をえらんだ図になります。' +
-    '「予算の全体像」「何にいくら使っているか」「〇〇の内訳を見せて」と聞かれたら使います。金額の単位は兆円。いまは令和8年度の当初予算だけです。',
+    '「予算の全体像」「何にいくら使っているか」「〇〇の内訳を見せて」と聞かれたら使います。金額の単位は兆円。いまは令和8年度の当初予算だけです。' +
+    '前年度からの増減は change・changeFromPreviousYear（前年度の当初予算とくらべた、資料の正確な金額の差）を使い、推移（trend。兆円に丸めた値）の差から言わないでください。',
   input: z.object({
     id: z.string().optional().describe('使いみち・内訳・財源の id。省くと全体'),
     drill: z.boolean().optional().describe('使いみちの内訳まで開くか（既定 true）')
@@ -420,9 +463,17 @@ const showFlow = tool({
     if (!id) {
       return {
         ...base,
-        total: { v: b.fy.total, text: fmtCho(b.fy.total), perPerson: perPerson(b.fy.total, b.fy.pop), population: b.fy.popNote },
-        revenue: [...b.src].sort((x, y) => y.v - x.v).map(s => ({ id: s.id, name: s.name, text: fmtCho(s.v), share: pct(s.v, b.fy.total), tax: !!s.tax })),
-        spending: [...b.use].sort((x, y) => y.v - x.v).map(u => ({ id: u.id, name: u.name, text: fmtCho(u.v), share: pct(u.v, b.fy.total), perPerson: perPerson(u.v, b.fy.pop), hasBreakdown: !!u.drill?.items.length })),
+        total: {
+          v: b.fy.total,
+          text: fmtCho(b.fy.total),
+          perPerson: perPerson(b.fy.total, b.fy.pop),
+          population: b.fy.popNote,
+          ...(b.fy.exact ? { changeFromPreviousYear: changeOf(b, b.fy.exact) } : {})
+        },
+        revenue: [...b.src].sort((x, y) => y.v - x.v).map(s => ({ id: s.id, name: s.name, text: fmtCho(s.v), share: pct(s.v, b.fy.total), tax: !!s.tax, ...changeShort(b, s.exact) })),
+        spending: [...b.use]
+          .sort((x, y) => y.v - x.v)
+          .map(u => ({ id: u.id, name: u.name, text: fmtCho(u.v), share: pct(u.v, b.fy.total), perPerson: perPerson(u.v, b.fy.pop), hasBreakdown: !!u.drill?.items.length, ...changeShort(b, u.exact) })),
         screen: { label: 'お金の流れを表示', action: { kind: 'view', view: 'flow' } },
         sources: budgetSources(b, [])
       };
@@ -447,9 +498,10 @@ const getBudgetItem = tool({
   summary: '予算の項目1つ（または事業1件）の金額・割合・1人あたりの額・推移を返します',
   label: '予算の項目を調べています',
   description:
-    '予算の1項目（使いみち・その内訳・財源）または行政事業レビューの事業1件について、金額、総額に占める割合、国民1人あたり、推移（あれば）、説明、出典を返します。' +
+    '予算の1項目（使いみち・その内訳・財源）または行政事業レビューの事業1件について、金額、総額に占める割合、人口1人あたり（総人口で割った値）、推移（あれば）、説明、出典を返します。' +
     '「防衛費はいくら？」「年金にいくら使っている？」のように、特定の項目の金額を聞かれたら使います。id が分からなければ name に名前を入れます。' +
-    '内訳に行政事業レビューの「主要経費」がひも付いていれば、その区分の大きな事業も返します。予算の金額は兆円、事業の金額は円です。',
+    '内訳に行政事業レビューの「主要経費」がひも付いていれば、その区分の大きな事業も返します。予算の金額は兆円、事業の金額は円です。' +
+    '前年度からの増減は changeFromPreviousYear（前年度の当初予算とくらべた、資料の正確な金額の差と率。資料の場所つき）を使い、推移（trend。兆円に丸めた値）の差から言わないでください。',
   input: z.object({
     id: z.string().optional().describe('項目の id（例：defense、s-pension）か、予算事業ID（6桁）'),
     name: z.string().optional().describe('id が分からないときの名前（例：年金、消費税）')

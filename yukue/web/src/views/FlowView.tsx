@@ -2,7 +2,8 @@
  * お金の流れ。図は2つで、どちらも財務省が公表した数字だけで描く。
  *   全体：財源 → 一般会計 → 使いみち（分野）
  *   内訳：分野 → 内訳（主要経費の行や、機関ごとの金額）。内訳より先の、受け取り手ごとの公表値はないので描かない
- * えらんだ項目の説明の欄には、名前と正式な名前、金額、10年の推移、説明、出典、その区分の事業、関連する動きを、この順に出す。
+ * えらんだ項目の説明の欄には、名前と正式な名前、金額と前年度からの増減、10年の推移、説明、出典、その区分の事業、関連する動きを、この順に出す。
+ * 前年度からの増減は、データの正確な金額（exact）の差だけで出す（推移の丸めた値からは出さない。lib/flowDetail.ts）。
  * えらんだ項目はアドレス（#flow/項目）にも書く（決まりは lib/flowNav.ts）。
  */
 import { Fragment, useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
@@ -15,9 +16,12 @@ import { StandThemeButton } from '../components/WatchBits.tsx';
 import { typeInfo } from '../content.ts';
 import { shortDate, todayJst } from '../lib/dates.ts';
 import {
-  amountSources,
+  amountAndChangeSources,
+  changeOf,
+  changeText,
   citeParts,
   flowRows,
+  groupRefs,
   lifeSources,
   officialTerm,
   popSource,
@@ -26,6 +30,7 @@ import {
   sourceNotes,
   splitLead,
   trendOf,
+  type Change,
   type SourceRef
 } from '../lib/flowDetail.ts';
 import { sharePct } from '../lib/flowLayout.ts';
@@ -141,8 +146,8 @@ export function FlowView() {
   };
 
   // アドレスを、いまえらんでいる項目にそろえる（#flow だけで来たときや、知らない項目を指していたときも）。
-  // チャットなどから内訳を開いたとき（store.selectFlow(分野, { drill: true })）は、分野をえらんだ内訳の図で、アドレスは #flow/分野 のまま
-  // （チャットの決まり。この画面の中では、内訳の図で分野をえらぶことはない：分野の柱は全体の図に戻る）
+  // チャットなどから内訳を開いたとき（store.selectFlow(分野, { drill: true })）も、この画面と同じ決まり（breakdownPatch）で開くので、
+  // 内訳の図で分野をえらんだ状態になることはない
   const selId = node?.id ?? null;
   useEffect(() => {
     if (st.view !== 'flow' || !selId) return;
@@ -419,7 +424,9 @@ function FlowTable({ fm, sel, onSelect }: { fm: FlowModel; sel: string | null; o
   const { notes, numberOf } = sourceNotes(rows, pop ? [pop] : []);
   const group = fm.key === 'root' ? null : (model.useById.get(fm.key) ?? null);
   const groups = [...new Set(rows.map(r => r.group))];
-  const cols = group ? 5 : 4;
+  // 前年度からの増減の列は、どれかの行に正確な金額があるときだけ
+  const hasChange = rows.some(r => r.change);
+  const cols = (group ? 5 : 4) + (hasChange ? 1 : 0);
   const inGroupLabel = group ? `${group.name}の中` : '';
   return (
     <div className="fv-tbl-box">
@@ -434,6 +441,11 @@ function FlowTable({ fm, sel, onSelect }: { fm: FlowModel; sel: string | null; o
               <th scope="col" role="columnheader">
                 金額
               </th>
+              {hasChange && (
+                <th scope="col" role="columnheader">
+                  前年度から<span className="fv-th-s">（当初予算どうし）</span>
+                </th>
+              )}
               <th scope="col" role="columnheader">
                 全体の中
               </th>
@@ -473,15 +485,10 @@ function FlowTable({ fm, sel, onSelect }: { fm: FlowModel; sel: string | null; o
                             {r.node.name}
                           </button>
                           <span className="fv-fn">
-                            {r.sources.map(s => (
-                              <a
-                                key={s.source.id}
-                                href={s.source.url}
-                                target="_blank"
-                                rel="noopener"
-                                aria-label={`出典${numberOf(s.source.id)}：${s.source.name}（新しいタブで開きます）`}
-                              >
-                                {numberOf(s.source.id)}
+                            {/* 金額と増減が同じ資料なら、番号は1つ */}
+                            {groupRefs(r.sources).map(({ source: s }) => (
+                              <a key={s.id} href={s.url} target="_blank" rel="noopener" aria-label={`出典${numberOf(s.id)}：${s.name}（新しいタブで開きます）`}>
+                                {numberOf(s.id)}
                               </a>
                             ))}
                           </span>
@@ -492,6 +499,12 @@ function FlowTable({ fm, sel, onSelect }: { fm: FlowModel; sel: string | null; o
                       <td role="cell" className="fv-v">
                         {fmtCho(r.node.v)}
                       </td>
+                      {/* 狭い枠では見出しを隠すので、行のラベルにも比べる相手（前年度の当初予算）を書く（説明の欄と同じことば） */}
+                      {hasChange && (
+                        <td role="cell" className="fv-dc" data-l="前年度の当初予算から">
+                          {r.change ? <ChangeMark c={r.change} /> : '—'}
+                        </td>
+                      )}
                       <td role="cell" data-l="全体の中">
                         {pctOf(r.node.v, budget.fy.total)}
                       </td>
@@ -537,25 +550,45 @@ function BigAmount({ v }: { v: number }) {
   );
 }
 
-/** 出典のリスト（資料の名前と、資料の中の場所） */
+/** 出典のリスト（資料の名前と、資料の中の場所）。同じ資料は1つにまとめ、場所を並べる */
 function SourceList({ refs }: { refs: readonly SourceRef[] }) {
   if (!refs.length) return null;
   return (
     <div className="fv-src">
       <p className="d-sub">出典</p>
       <ul>
-        {refs.map(r => (
+        {groupRefs(refs).map(r => (
           <li key={r.source.id}>
             <a className="lnk" href={r.source.url} target="_blank" rel="noopener">
               {r.source.name}
               <Ic name="ext" />
               <span className="sr">（新しいタブで開きます）</span>
             </a>
-            {r.where && <span className="fv-where">{r.where}</span>}
+            {r.wheres.map(w => (
+              <span className="fv-where" key={w}>
+                {w}
+              </span>
+            ))}
           </li>
         ))}
       </ul>
     </div>
+  );
+}
+
+/**
+ * 前年度の当初予算からの増減（金額と率）。増えたか減ったかは、色だけでなく、矢印の向き・符号・読み上げのことばで分かるようにする。
+ * 色は付けない（増えるのが良いとも悪いとも言えないため）
+ */
+function ChangeMark({ c }: { c: Change }) {
+  const t = changeText(c);
+  return (
+    <span className={`fv-chg-v fv-${t.dir}`}>
+      {t.dir !== 'flat' && <Ic name="send" />}
+      <b>{t.amount}</b>
+      {t.rate && <span className="fv-chg-r">{`（${t.rate}）`}</span>}
+      {t.dir !== 'flat' && <span className="sr">{t.word}</span>}
+    </span>
   );
 }
 
@@ -598,8 +631,12 @@ function Detail({ flow, node: nd, nav }: { flow: FlowModel; node: FlowNode; nav:
   const programs = u ? model.programs.filter(p => p.theme === u.theme).slice(0, 2) : [];
   const cats = projectCatsOf(budget, nd);
   const pop = popSource(budget);
-  // 金額の資料と、1人あたりの金額に使った人口の資料
-  const refs: SourceRef[] = [...amountSources(budget, nd), ...(pop ? [{ source: pop, where: `1人あたりの金額に使った人口。${pop.where ?? fy.popNote}` }] : [])];
+  const change = changeOf(budget, nd);
+  // 金額の資料、前年度からの増減の資料、1人あたりの金額に使った人口の資料
+  const refs: SourceRef[] = [
+    ...amountAndChangeSources(budget, nd, change),
+    ...(pop ? [{ source: pop, where: `1人あたりの金額に使った人口。${pop.where ?? fy.popNote}` }] : [])
+  ];
   // 防衛の内訳（機関ごと）は、どれも同じ主要経費（防衛関係費）なので、事業の一覧は防衛全体に1回だけ出す
   const groupCats = item && parent ? sharedCats(parent) : null;
   const watchTheme: ThemeId | null = (u ?? parent)?.theme ?? null;
@@ -663,6 +700,13 @@ function Detail({ flow, node: nd, nav }: { flow: FlowModel; node: FlowNode; nav:
             1人あたり<b>{fmt.pc(nd.v)}</b>
           </span>
         </p>
+        {/* 前年度の当初予算からの増減（資料に前年度の金額がある項目だけ） */}
+        {change && (
+          <p className="fv-chg">
+            <span className="fv-chg-l">前年度の当初予算から</span>
+            <ChangeMark c={change} />
+          </p>
+        )}
       </div>
 
       {trend && (

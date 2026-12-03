@@ -6,18 +6,20 @@
  */
 import { AUD, CHAT_FOOTNOTE, CHAT_MODE_LABEL, LV, typeInfo, type AudId } from '../content.ts';
 import { slashDate } from '../lib/dates.ts';
+import { changeOf, changeSentence, type Change } from '../lib/flowDetail.ts';
+import { sharePct } from '../lib/flowLayout.ts';
 import { fmtCho } from '../lib/format.ts';
 import { matchPrograms } from '../lib/match.ts';
 import { profileSummary } from '../lib/profile.ts';
 import { isHttps, isPassedLaw, safeLinks, pickByTheme, resolveBriefing, stageName } from '../lib/updates.ts';
 import { applyProgramOf } from '../state/store.ts';
-import type { Program, SourceLink, ThemeId, UpdateItem } from '../types.ts';
+import type { BudgetFile, DrillItem, FlowSource, FlowUse, Program, SourceLink, ThemeId, UpdateItem } from '../types.ts';
 import type { ChatContext, ChatProvider, ChatReply } from './types.ts';
 import { watchAnswer } from './watch.ts';
 
-/** 質問のことばから分野を当てる（上から順に見る） */
+/** 質問のことばから分野を当てる（上から順に見る）。予算の名前（分野・内訳・財源）が出てこない質問に使う */
 const THEME_RE: readonly (readonly [ThemeId, RegExp])[] = [
-  ['debt', /借金|返済|利払|国債費/],
+  ['debt', /借金|返済|利払|償還|国債費/],
   ['social', /社会保障|年金|医療|介護|子育て|こども|子ども|児童|福祉/],
   ['defense', /防衛|自衛隊/],
   ['local', /地方|交付税|自治体/],
@@ -28,6 +30,43 @@ const THEME_RE: readonly (readonly [ThemeId, RegExp])[] = [
 
 const matchTheme = (q: string, ctx: ChatContext): ThemeId | undefined =>
   THEME_RE.find(([id, re]) => re.test(q) && ctx.model.useById.has(id))?.[0];
+
+/** 質問に出てくる予算の名前。kind が item のとき、id は内訳の入っている分野、item は内訳の id。at・len は質問の中の位置と長さ */
+export interface BudgetName {
+  kind: 'use' | 'item' | 'src';
+  id: string;
+  item?: string;
+  at: number;
+  len: number;
+}
+
+/**
+ * 質問に出てくる予算の名前（分野の名前と正式な名前、内訳の名前、財源の名前・短い名前・別名）を、出てくる順に返す。
+ * 重なるときは長いほうだけを取る（「国債費」の中の「国債」、「その他の税」の中の「その他」は数えない）。
+ * 同じところに同じ長さの名前があれば、分野・内訳・財源の順に先のもの（分野「地方交付税」と内訳「地方交付税」なら分野）。
+ * 財源の名前のすぐあとに「費」が続くもの（「公債費」）は、財源の話ではないので数えない
+ */
+export function budgetNamesIn(q: string, budget: BudgetFile): BudgetName[] {
+  const words: (Omit<BudgetName, 'at' | 'len'> & { w: string | undefined })[] = [];
+  for (const u of budget.use) {
+    words.push({ kind: 'use', id: u.id, w: u.name }, { kind: 'use', id: u.id, w: u.long });
+    for (const it of u.drill?.items ?? []) words.push({ kind: 'item', id: u.id, item: it.id, w: it.name });
+  }
+  for (const s of budget.src) for (const w of [s.name, s.short, ...(s.alias ?? [])]) words.push({ kind: 'src', id: s.id, w });
+  const hits: BudgetName[] = [];
+  for (const { w, ...name } of words) {
+    if (!w) continue;
+    for (let at = q.indexOf(w); at >= 0; at = q.indexOf(w, at + 1)) {
+      if (name.kind === 'src' && q[at + w.length] === '費') continue;
+      hits.push({ ...name, at, len: w.length });
+    }
+  }
+  const inside = (h: BudgetName, o: BudgetName): boolean => o.at <= h.at && h.at + h.len <= o.at + o.len;
+  return hits.filter((h, i) => !hits.some((o, j) => j !== i && inside(h, o) && (o.len > h.len || j < i))).sort((a, b) => a.at - b.at);
+}
+
+/** 「いちばん大きい」「多い順」などのことば */
+const BIGGEST_RE = /一番|いちばん|最大|大きい|多い|順/;
 
 const matchAud = (q: string): AudId =>
   /子育て|こども|子ども|家庭|出産/.test(q)
@@ -64,6 +103,13 @@ function budgetLinks(ctx: ChatContext, ids: readonly (string | undefined)[]): So
   return out.length ? out : undefined;
 }
 
+/**
+ * 前年度の当初予算からの増減の文。データの正確な金額（exact）の差だけを使う（推移の丸めた値どうしは引かない）。
+ * 正確な金額のない項目は、何も言わない（空の文字列）
+ */
+const changeLine = (c: Pick<Change, 'sen' | 'rate'> | null): string =>
+  !c ? '' : c.sen === 0 ? '前年度の当初予算と同じ額です。' : `前年度の当初予算と比べると、${changeSentence(c)}です。`;
+
 /** 動きの一次情報のリンク（https だけ。4件まで） */
 const updateLinks = (us: readonly UpdateItem[]): SourceLink[] | undefined => {
   const out: SourceLink[] = [];
@@ -87,31 +133,60 @@ export function localAnswer(question: string, ctx: ChatContext): ChatReply {
     const p = applyProgramOf(model, state);
     if (p) return ansApply(p);
   }
-  if (/私|わたし|自分|うち/.test(q) && /制度|補助金|助成|給付|使える|もらえる|合う/.test(q)) return ansMatched(ctx);
-  if (/情報|プライバシー|設定/.test(q) && /使われ|扱|保存|渡/.test(q)) return ansPrivacy();
-  const theme = matchTheme(q, ctx);
-  if (/補助金|助成|給付|制度|支援|もらえる|使える|申請/.test(q)) return ansPrograms(matchAud(q), ctx);
-  if (/きょう|今日|けさ|今朝|まとめ/.test(q)) return ansBrief(ctx);
-  if (/最近|動き|ニュース|法律|法案|成立|決定/.test(q)) return ansUpdates(theme, /成立|公布|法律/.test(q), ctx);
-  if (/一番|いちばん|最大|大きい|多い|順/.test(q)) return ansBiggest(ctx);
-  if (/税収|財源|どこから|消費税|所得税|法人税|発行|全体のどれくらい/.test(q)) return ansRevenue(q, ctx);
+  // 予算の名前（分野・内訳・財源）を先に探し、聞き方は、その名前を除いた残りのことばで見分ける
+  // （内訳「国立大学・私学などへの助成」の「私」「助成」や、「陸海空をまとめる部門」の「まとめ」を、制度やまとめの質問と取りちがえない）
+  const names = budgetNamesIn(q, model.budget);
+  const rest = names.reduce((s, n) => s.slice(0, n.at) + '　'.repeat(n.len) + s.slice(n.at + n.len), q);
+  if (/私|わたし|自分|うち/.test(rest) && /制度|補助金|助成|給付|使える|もらえる|合う/.test(rest)) return ansMatched(ctx);
+  if (/情報|プライバシー|設定/.test(rest) && /使われ|扱|保存|渡/.test(rest)) return ansPrivacy();
+  const useName = names.find(n => n.kind !== 'src');
+  const srcName = names.find(n => n.kind === 'src');
+  // 分野：名前（「その他」も）があればその分野、なければ分野のことば（年金・自衛隊・返済など）
+  const theme = (useName && model.useById.get(useName.id)?.theme) || matchTheme(q, ctx);
+  if (/補助金|助成|給付|制度|支援|もらえる|使える|申請/.test(rest)) return ansPrograms(matchAud(q), ctx);
+  if (/きょう|今日|けさ|今朝|まとめ/.test(rest)) return ansBrief(ctx);
+  if (/最近|動き|ニュース|法律|法案|成立|決定/.test(rest)) return ansUpdates(theme, /成立|公布|法律/.test(rest), ctx);
+  // 使いみちか財源かは、「全体のどれくらい」のような言い方ではなく、名前で決める。
+  // 財源の名前が出てこなければ使いみちとして答える。両方が出てくるときは、先に出てくるほう。
+  // ただし「国の借金の返済」「国債の利払い」は、財源の国債ではなく、使いみちの国債費
+  const debtSpend = /返済|利払|償還/.test(rest) && model.useById.has('debt');
+  const src = srcName && !debtSpend && (!useName || srcName.at < useName.at) ? model.srcById.get(srcName.id) : undefined;
+  if (src) return ansRevenue(src, false, ctx);
+  if (useName) {
+    const u = model.useById.get(useName.id);
+    const it = useName.item ? u?.drill?.items.find(x => x.id === useName.item) : undefined;
+    if (u && it) return ansItem(u, it, ctx);
+    return ansTheme(useName.id, ctx);
+  }
+  if (debtSpend) return ansTheme('debt', ctx);
   if (theme) return ansTheme(theme, ctx);
+  // 名前の出てこない財源の質問（「税収はどこから来ている？」「税金はいくら？」「一番多い税は？」）は、財源をすべて並べて答える。
+  // 「税金が一番使われているのは？」のように使いみちを聞くときは、財源では答えない
+  const taxQ = /税/.test(rest) && !/使|支出/.test(rest);
+  const topTax = taxQ && BIGGEST_RE.test(rest);
+  if (taxQ || /税収|財源|どこから|発行/.test(rest)) return ansRevenue(undefined, topTax, ctx);
+  if (BIGGEST_RE.test(rest)) return ansBiggest(ctx);
   return {
     text: `かんたん応答は、決まった規則で、このサイトのデータから答えます。答えられるのは、${model.fy.label}一般会計のお金の流れ（財源・使いみち・その内訳と推移）、最近の政策の動き、制度の一覧、ウォッチの案件についてです。下の質問例から試してみてください。`
   };
 }
 
-function ansTheme(id: ThemeId, ctx: ChatContext): ChatReply {
+/** 分野を聞かれたとき。id は分野（使いみち）の id */
+function ansTheme(id: string, ctx: ChatContext): ChatReply {
   const { model } = ctx;
   const { fmt, fy } = model;
   const u = model.useById.get(id);
   if (!u) return { text: NOT_IN_DATA };
   const items = u.drill ? [...u.drill.items].sort((a, b) => b.v - a.v) : [];
   const rel = pickByTheme(model.updates, u.theme, 1, ctx.today)[0];
-  let text = `${u.long || u.name}は${fmtCho(u.v)}で、一般会計の${fmt.pct(u.v)}にあたります。国民1人あたりにすると${fmt.pc(u.v)}です。`;
+  // 1人あたりは、総人口（人口推計）で割った値なので「人口1人あたり」と言う（国民だけで割ったものではない）
+  let text = `${u.long || u.name}は${fmtCho(u.v)}で、一般会計の${fmt.pct(u.v)}にあたります。人口1人あたりにすると${fmt.pc(u.v)}です。`;
+  const change = changeOf(model.budget, { id: u.id, kind: 'use' });
+  text += changeLine(change);
   const [i0, i1] = items;
   if (i0 && i1) text += `\n内訳で大きいのは${i0.name}（${fmtCho(i0.v)}）と${i1.name}（${fmtCho(i1.v)}）です。`;
-  // 推移は、各年度の当初予算（fy.years の最後の年に、そろえて並んでいる）
+  // 推移は、各年度の当初予算（fy.years の最後の年に、そろえて並んでいる）。値は 0.1兆円に丸めてあるので、
+  // 最初と最後の年度の値を並べるだけにして、差は出さない（丸めた値どうしの差は、公表の増減とずれることがある）
   const trend = u.trend ?? [];
   const years = fy.years.slice(-trend.length);
   const a = trend[0];
@@ -119,8 +194,7 @@ function ansTheme(id: ThemeId, ctx: ChatContext): ChatReply {
   const y0 = years[0];
   const y1 = years[years.length - 1];
   if (trend.length > 1 && years.length === trend.length && a != null && b != null && y0 != null && y1 != null) {
-    const diff = Math.round((b - a) * 10) / 10;
-    text += `\n当初予算で比べると、${y0}年度の${fmtCho(a)}から${y1}年度の${fmtCho(b)}へ、${y1 - y0}年で${diff > 0 ? `${fmtCho(diff)}増えています` : diff < 0 ? `${fmtCho(-diff)}減っています` : 'ほぼ変わっていません'}。`;
+    text += `\n当初予算の推移では、${y0}年度が${fmtCho(a)}、${y1}年度が${fmtCho(b)}です。`;
   }
   if (rel) text += `\n関連する最近の動きは「${rel.title}」${stageNote(rel)}です。`;
   return {
@@ -128,7 +202,7 @@ function ansTheme(id: ThemeId, ctx: ChatContext): ChatReply {
     action: { label: `お金の流れ › ${u.name} を表示`, run: { kind: 'flow', id, drill: true } },
     figure: items.length ? { title: `${u.name}の内訳`, items: items.map(i => ({ name: i.name, v: i.v, theme: u.theme })) } : undefined,
     source: items.length ? fy.srcDrill : `出典：${fy.srcChip}`,
-    sources: budgetLinks(ctx, [u.src, ...items.map(i => i.src), trend.length > 1 ? 'mof-stat19' : undefined, 'stat-pop'])
+    sources: budgetLinks(ctx, [u.src, ...items.map(i => i.src), change ? u.exact?.src : undefined, trend.length > 1 ? 'mof-stat19' : undefined, 'stat-pop'])
   };
 }
 
@@ -138,7 +212,7 @@ function ansBiggest(ctx: ChatContext): ChatReply {
   const items = [...model.budget.use].sort((a, b) => b.v - a.v);
   const [a, b, c] = items;
   if (!a) return { text: NOT_IN_DATA };
-  let text = `いちばん大きいのは${a.name}の${fmtCho(a.v)}で、全体の${fmt.pct(a.v)}です。`;
+  let text = `使いみちでいちばん大きいのは${a.name}の${fmtCho(a.v)}で、全体の${fmt.pct(a.v)}です。`;
   if (b && c) {
     text += `次が${b.name}（${fmtCho(b.v)}）、${c.name}（${fmtCho(c.v)}）で、この3つで全体の${fmt.pct(a.v + b.v + c.v)}を占めます。`;
   }
@@ -151,18 +225,39 @@ function ansBiggest(ctx: ChatContext): ChatReply {
   };
 }
 
-function ansRevenue(q: string, ctx: ChatContext): ChatReply {
+/**
+ * 分野の内訳のひとつを聞かれたとき（説明の欄の「AIに聞く」の「〜について教えて」など）：金額、分野の中の割合、前年度からの増減、説明。
+ * 流れ図では、その内訳をえらぶ（アドレスは #flow/内訳）
+ */
+function ansItem(u: FlowUse, it: DrillItem, ctx: ChatContext): ChatReply {
+  const { model } = ctx;
+  const items = [...(u.drill?.items ?? [])].sort((a, b) => b.v - a.v);
+  const change = changeOf(model.budget, { id: it.id, kind: 'item' });
+  return {
+    text: `${it.name}は${fmtCho(it.v)}で、${u.long || u.name}の中の${sharePct(u.v > 0 ? it.v / u.v : 0)}にあたります。${changeLine(change)}${it.desc ? '\n' + it.desc : ''}`,
+    action: { label: `お金の流れ › ${u.name} › ${it.name} を表示`, run: { kind: 'flow', id: it.id, drill: false } },
+    figure: { title: `${u.name}の内訳`, items: items.map(i => ({ name: i.name, v: i.v, theme: u.theme })) },
+    source: model.fy.srcDrill,
+    sources: budgetLinks(ctx, [it.src, change ? it.exact?.src : undefined])
+  };
+}
+
+/**
+ * 財源の答え。one があればその財源を、なければ財源をすべて大きい順に並べる。
+ * topTax（「一番多い税は？」）のときは、税でいちばん大きいものを先に言い、図ではそれをえらぶ
+ */
+function ansRevenue(one: FlowSource | undefined, topTax: boolean, ctx: ChatContext): ChatReply {
   const { model } = ctx;
   const { fmt, fy } = model;
   const src = model.budget.src;
-  const one = src.find(s => q.includes(s.name) || (s.alias ?? []).some(a => q.includes(a)));
   if (one) {
+    const change = changeOf(model.budget, { id: one.id, kind: 'src' });
     return {
-      text: `${one.name}は${fmtCho(one.v)}で、一般会計の財源の${fmt.pct(one.v)}です。${one.desc}`,
+      text: `${one.name}は${fmtCho(one.v)}で、一般会計の財源の${fmt.pct(one.v)}です。${changeLine(change)}${one.desc}`,
       action: { label: `お金の流れ › ${one.name} を表示`, run: { kind: 'flow', id: one.id, drill: false } },
       source: `出典：${fy.srcChip}`,
-      // 税目ごとの金額は「予算のポイント」、国債とその他収入は「歳入歳出概算」
-      sources: budgetLinks(ctx, one.tax ? ['mof-point'] : ['mof-gaisan'])
+      // 税目ごとの金額は「予算のポイント」、国債とその他収入は「歳入歳出概算」。前年度との比較は、正確な金額の資料
+      sources: budgetLinks(ctx, [one.tax ? 'mof-point' : 'mof-gaisan', change ? one.exact?.src : undefined])
     };
   }
   const items = [...src].sort((a, b) => b.v - a.v);
@@ -171,16 +266,29 @@ function ansRevenue(q: string, ctx: ChatContext): ChatReply {
   // 税収は、総額から税でない財源（国債・その他収入）を引いて求める。税目ごとの値（0.01兆円単位）を足すと、
   // 四捨五入の重なりで公表の税収（83.7兆円）とずれることがあるため
   const tax = fy.total - src.filter(s => !s.tax).reduce((a, s) => a + s.v, 0);
+  // 税収の前年度からの増減：税目の正確な金額（千円の整数）を足して引く。正確な金額のない税目があれば言わない
+  const taxes = src.filter(s => s.tax).map(s => changeOf(model.budget, { id: s.id, kind: 'src' }));
+  const taxChange = taxes.length && taxes.every(c => c) ? sumChange(taxes as Change[]) : null;
+  const taxTail = !taxChange ? 'です' : taxChange.sen === 0 ? 'で、前年度の当初予算と同じ額です' : `で、前年度の当初予算と比べると${changeSentence(taxChange)}です`;
+  const top = topTax ? items.find(s => s.tax) : undefined;
   return {
-    text: `財源${fmtCho(fy.total)}のうち、税収は${fmtCho(tax)}（${fmt.pct(tax)}）です。大きい順に${items
-      .slice(0, 3)
-      .map(s => `${s.short ?? s.name}（${fmtCho(s.v)}）`)
-      .join('、')}。税で足りない分は国債の発行でまかなっています。`,
-    action: { label: 'お金の流れを表示', run: { kind: 'flow', id: first.id, drill: false } },
+    text:
+      (top ? `税でいちばん大きいのは${top.name}の${fmtCho(top.v)}です。` : '') +
+      `財源${fmtCho(fy.total)}のうち、税収は${fmtCho(tax)}（${fmt.pct(tax)}）${taxTail}。` +
+      `\n財源をすべて大きい順に並べると、${items.map(s => `${s.short ?? s.name}（${fmtCho(s.v)}）`).join('、')}です。` +
+      `税収とその他収入で足りない分を、国債の発行（借金）でまかなっています。`,
+    action: { label: 'お金の流れを表示', run: { kind: 'flow', id: (top ?? first).id, drill: false } },
     figure: { title: '財源（大きい順）', items: items.map(s => ({ name: s.name, v: s.v })) },
     source: `出典：${fy.srcChip}`,
-    sources: budgetLinks(ctx, ['mof-gaisan', 'mof-point'])
+    sources: budgetLinks(ctx, ['mof-gaisan', 'mof-point', taxChange ? src.find(s => s.tax)?.exact?.src : undefined])
   };
+}
+
+/** いくつかの項目の増減を足す（千円の整数どうし。率は、前年度の合計に対する割合） */
+function sumChange(cs: readonly Change[]): Pick<Change, 'sen' | 'rate'> {
+  const sen = cs.reduce((a, c) => a + c.sen, 0);
+  const prevSen = cs.reduce((a, c) => a + Math.round(c.prevOku * 1e5), 0);
+  return { sen, rate: prevSen > 0 ? (sen / prevSen) * 100 : null };
 }
 
 function ansBrief(ctx: ChatContext): ChatReply {

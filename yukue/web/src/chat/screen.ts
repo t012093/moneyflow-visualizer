@@ -51,8 +51,10 @@ function watchSuggestions(model: Model, st: UiState, today: string): string[] {
 export function suggestions(model: Model, st: UiState, today: string = todayJst()): string[] {
   if (st.view === 'flow') {
     const nd = currentFlow(model, st).node;
-    if (nd && model.useById.has(nd.id)) {
-      return [`${nd.name}は何に使われているの？`, `${nd.name}に関係する最近の動きは？`, 'いちばん大きい支出は？'];
+    // 分野をえらんでいるとき、または分野の内訳を開いているとき（内訳の項目をえらんでいても）は、その分野について聞く
+    const group = (nd ? model.useById.get(nd.id) : undefined) ?? (st.path[0] ? model.useById.get(st.path[0]) : undefined);
+    if (group) {
+      return [`${group.name}は何に使われているの？`, `${group.name}に関係する最近の動きは？`, 'いちばん大きい支出は？'];
     }
     if (nd && model.srcById.has(nd.id)) return [`${nd.name}は全体のどれくらい？`, '税収はどこから来ている？', 'いちばん大きい支出は？'];
     return ['いちばん大きい支出は？', '国の借金の返済にいくら使っている？', '税収はどこから来ている？'];

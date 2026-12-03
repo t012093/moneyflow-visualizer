@@ -1,6 +1,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
+import { readChatAction, runViewAction } from '../chat/actions.ts';
 import { argText } from '../state/route.ts';
 import { AppStore, currentFlow, type Env } from '../state/store.ts';
 import { budget as fixtureBudget, makeModel } from '../test/fixtures.ts';
@@ -160,26 +161,65 @@ describe.skipIf(!real)('アドレス ⇔ えらんだ項目（実際のデータ
     expect(a.store.getState().view).toBe('home');
   });
 
-  it('チャットやほかの画面から内訳を開いた（分野がえらばれている）とき：アドレスは #flow/分野（store の決まり）。分野の柱で全体の図へ、内訳をえらぶとその内訳のアドレス', () => {
+  it('チャットやほかの画面から内訳を開いても（store.selectFlow(分野, { drill: true })）、図の上で開いたときと同じ：いちばん大きい内訳、アドレスはその内訳', () => {
     for (const u of budget.use) {
+      const it = largestItem(u)!.id;
+      // 図の上で開いたとき（お金の流れ → 分野をえらぶ → 内訳を開く）の状態とアドレス
+      const onFig = browser(budget, `flow/${u.id}`);
+      onFig.open(u.id);
       const a = browser(budget, 'home');
       a.store.selectFlow(u.id, { drill: true });
-      expect(a.cur(), u.id).toMatchObject({ isRoot: false, node: { id: u.id } });
-      expect(a.stack).toEqual(['home', `flow/${u.id}`]);
-      // 内訳をえらぶと、その内訳のアドレス（開き直しても同じ図）。「戻る」で、もとの画面へ
-      const it = largestItem(u)!.id;
-      a.pick(it);
+      expect(a.store.getState(), u.id).toMatchObject({ view: 'flow', path: onFig.store.getState().path, sel: onFig.store.getState().sel, arg: onFig.store.getState().arg });
+      expect(a.cur(), u.id).toMatchObject({ isRoot: false, node: { id: it } });
       expect(a.stack).toEqual(['home', `flow/${it}`]);
-      expect(browser(budget, a.env.readHash()).cur()).toMatchObject({ isRoot: false, node: { id: it } });
+      // そのアドレスで開き直しても、同じ内訳の図で同じ内訳
+      const again = browser(budget, a.env.readHash());
+      expect(again.cur(), u.id).toMatchObject({ isRoot: false, node: { id: it } });
+      expect(again.cur().model.key).toBe(u.id);
+      // 分野の柱を押すと、全体の図でその分野（#flow/分野）。「戻る」で内訳へ、もう一度「戻る」で、もとの画面へ
+      a.pick(u.id);
+      expect(a.cur()).toMatchObject({ isRoot: true, node: { id: u.id } });
+      expect(a.stack).toEqual(['home', `flow/${it}`, `flow/${u.id}`]);
+      a.back();
+      expect(a.cur(), u.id).toMatchObject({ isRoot: false, node: { id: it } });
+      expect(a.cur().model.key).toBe(u.id);
       a.back();
       expect(a.store.getState().view).toBe('home');
-      // 分野の柱を押すと、全体の図でその分野。アドレスは同じ #flow/分野 で、こんどは見えている図と合う
+    }
+  });
+
+  it('サーバーのAIの操作（show_flow の { kind: flow, id, drill }）も、読んで動かすと図の上で開いたときと同じ状態とアドレス', () => {
+    for (const u of budget.use) {
+      // 分野（内訳まで開く）：サーバーは drill: true を送る（yukue/server/test/tools.test.ts）
+      const onFig = browser(budget, `flow/${u.id}`);
+      onFig.open(u.id);
+      const a = browser(budget, 'home');
+      runViewAction(a.store, readChatAction({ kind: 'flow', id: u.id, drill: true })!);
+      expect(a.store.getState(), u.id).toMatchObject({ view: 'flow', path: onFig.store.getState().path, sel: onFig.store.getState().sel, arg: onFig.store.getState().arg });
+      expect(a.env.readHash()).toBe(onFig.env.readHash());
+      // 内訳の項目：その内訳の図でその項目
+      for (const it of u.drill?.items ?? []) {
+        const b = browser(budget, 'home');
+        runViewAction(b.store, readChatAction({ kind: 'flow', id: it.id, drill: true })!);
+        expect(b.cur(), it.id).toMatchObject({ isRoot: false, node: { id: it.id } });
+        expect(b.env.readHash()).toBe(`flow/${it.id}`);
+      }
+      // 内訳まで開かない（drill: false）：全体の図でその分野
       const c = browser(budget, 'home');
-      c.store.selectFlow(u.id, { drill: true });
-      c.pick(u.id);
+      runViewAction(c.store, readChatAction({ kind: 'flow', id: u.id, drill: false })!);
       expect(c.cur()).toMatchObject({ isRoot: true, node: { id: u.id } });
       expect(c.env.readHash()).toBe(`flow/${u.id}`);
-      expect(browser(budget, c.env.readHash()).cur()).toMatchObject({ isRoot: true, node: { id: u.id } });
+    }
+  });
+
+  it('「戻る」：チャットから内訳を開いてすぐ「戻る」と、もとの画面（内訳の図や、分野だけの図には止まらない）', () => {
+    for (const u of budget.use) {
+      const a = browser(budget, 'updates');
+      a.store.go('updates');
+      a.store.selectFlow(u.id, { drill: true });
+      expect(a.stack).toEqual(['updates', `flow/${largestItem(u)!.id}`]);
+      a.back();
+      expect(a.store.getState().view, u.id).toBe('updates');
     }
   });
 

@@ -16,8 +16,12 @@
  *   ・事業の一覧：主要経費のある内訳には出す。どの内訳も同じ主要経費の分野（防衛）は、分野の説明に1回だけ出し、
  *     内訳からは分野へ案内する。主要経費の無いもの（国債費・地方交付税など）には何も出さない
  *   ・表：1行に1項目、どの行にも出典のリンクと大きさの横棒。表の枠が狭いときは、1行を名前と数字の2段にする（横スクロールなし）。
- *     前年度からの増減は出さない（丸めた数の差は、公表の増減とずれるため）
+ *   ・前年度の当初予算からの増減：説明の欄と表の列に、データの正確な金額（exact）の差だけを出す（推移の丸めた数からは出さない）。
+ *     符号と矢印の向きで増減が分かり（色にたよらない）、比べる相手（前年度の当初予算）の名前を出す。出典に前年度との比較の場所。
+ *     表の見出しの2行目（「（当初予算どうし）」）は、どの分野の内訳の表でも1行（760・1024・1440px ほか）。見出しを隠す狭い枠では、
+ *     行のラベルが「前年度の当初予算から」
  *   ・押すところ：図のどの柱とラベルを押しても、その項目に当たる。内訳のラベルは自分の柱の真横（電話の幅 320〜430px、指で押す画面も）。
+ *     電話の幅では、どの分野の内訳の図も横にスクロールせず、内訳の名前が省かれずに図の中に入る（長い名前は2行に折り返す）。
  *     指で押す画面では、内訳の押すところ・階層・たたんだ説明・表の行などが44px以上
  *   ・事業の一覧：数と一覧が先、断り書きは1行、説明はたたむ、最後に出典。財源の出典はその数字が載っている資料だけ。推移の図は縦軸0から
  *   ・図の入れかえ：「内訳を見る」・分野の柱・「分野の事業を見る」のあと、図の上端とえらんだ項目（または一覧の見出し）が見え、
@@ -229,7 +233,56 @@ async function run() {
     return items.length > 0 && keys[0] !== '' && keys.every(k => k === keys[0]);
   };
   const largest = u => u.drill.items.reduce((a, b) => (b.v > a.v ? b : a));
+  // 前年度の当初予算からの増減の、画面に出るはずの書き方（データの exact から。千円の整数で引き、億円に四捨五入）
+  const changeWant = node => {
+    const e = node.exact;
+    if (!e) return null;
+    const sen = Math.round(e.oku * 1e5) - Math.round(e.okuPrev * 1e5);
+    if (sen === 0) return '増減なし';
+    const sign = sen > 0 ? '+' : '−';
+    const oku = Math.round(Math.abs(sen) / 1e5);
+    const cho = Math.floor(oku / 10000);
+    const rest = oku % 10000;
+    const amount = !oku ? '1億円未満' : cho ? `${cho.toLocaleString('ja-JP')}兆${rest ? rest.toLocaleString('ja-JP') + '億' : ''}円` : `${rest.toLocaleString('ja-JP')}億円`;
+    const r = (Math.abs(sen) / Math.round(e.okuPrev * 1e5)) * 100;
+    return `${sign}${amount}（${r < 0.05 ? '0.1%未満' : sign + r.toFixed(1) + '%'}）`;
+  };
+  /** 説明の欄の増減の行：比べる相手の名前・矢印・符号つきの金額と率。出典に前年度との比較の場所 */
+  const changeShown = page =>
+    page.evaluate(() => {
+      const p = document.querySelector('#v-flow .detail .fv-chg');
+      if (!p) return null;
+      const v = p.querySelector('.fv-chg-v');
+      const vis = [...v.childNodes].filter(n => !(n.nodeType === 1 && n.classList.contains('sr'))).map(n => n.textContent).join('');
+      return {
+        base: p.querySelector('.fv-chg-l')?.textContent ?? '',
+        text: vis,
+        arrow: !!v.querySelector('svg'),
+        down: v.classList.contains('fv-down'),
+        sr: v.querySelector('.sr')?.textContent ?? '',
+        where: [...document.querySelectorAll('#v-flow .detail .fv-where')].some(w => w.textContent.startsWith('前年度との比較：'))
+      };
+    });
+  const changeOk = (got, want) =>
+    !!got && got.base === '前年度の当初予算から' && got.text === want && got.arrow && got.down === want.startsWith('−') && got.sr === (want.startsWith('−') ? '減' : '増') && got.where;
   const rootNodes = budget.src.length + 1 + budget.use.length;
+  /**
+   * 表の増減の列の、比べる相手の書き方。表の行のときは、見出しの小さい2行目（「（当初予算どうし）」など）がことばの途中で
+   * 折り返さず1行。見出しを隠す狭い枠（2段の行）では、どの行のラベルも「前年度の当初予算から」（説明の欄と同じことば）
+   */
+  const checkChangeLabels = async (page, where, what, display) => {
+    const got = await page.evaluate(() => {
+      const subs = [...document.querySelectorAll('#v-flow .fv-tbl thead .fv-th-s')].map(s => {
+        const r = document.createRange();
+        r.selectNodeContents(s);
+        return { t: s.textContent, lines: new Set([...r.getClientRects()].map(x => Math.round(x.top))).size };
+      });
+      const labels = [...document.querySelectorAll('#v-flow .fv-tbl td.fv-dc')].map(td => getComputedStyle(td, '::before').content);
+      return { subs, labels };
+    });
+    if (display === 'table-row') check(where, `${what}：見出しの2行目（比べる相手）は1行`, got.subs.length > 0 && got.subs.every(x => x.lines === 1), got.subs);
+    else check(where, `${what}：狭い枠の行のラベルに、比べる相手（前年度の当初予算から）`, got.labels.length > 0 && got.labels.every(l => l === '"前年度の当初予算から"'), [...new Set(got.labels)]);
+  };
   const browser = await chromium.launch();
 
   for (const scheme of SCHEMES) {
@@ -308,7 +361,10 @@ async function run() {
         const pressed = await page.locator('#v-flow svg.fl g.nd').evaluateAll(gs => gs.map(g => [g.getAttribute('aria-pressed'), g.classList.contains('sel'), g.getAttribute('aria-label')]));
         check(w2, '内訳の柱：えらんでいるもの（aria-pressed）', pressed.slice(1).every(([p, s]) => p === String(s)) && pressed.slice(1).filter(([p]) => p === 'true').length === 1, pressed.map(x => x[0]));
         check(w2, '分野の柱：押すと全体の図に戻ると伝える', pressed[0][0] === null && pressed[0][2].includes('全体の図に戻ります'), pressed[0]);
-        check(w2, '前年度からの増減を出さない（丸めた数の差は公表の数とずれるため）', !(await page.locator('#v-flow').innerText()).includes('前年度から'));
+        {
+          const got = await changeShown(page);
+          check(w2, '前年度の当初予算からの増減：正確な金額の差、矢印と符号、比べる相手、出典の場所', changeOk(got, changeWant(it)), { got, want: changeWant(it) });
+        }
         const src = sourceById.get(it.src);
         check(w2, '説明の出典：資料のリンクと場所', !!src && (await page.locator('#v-flow .detail .fv-src a').first().getAttribute('href')) === src.url && (await page.locator('#v-flow .detail .fv-where').count()) >= 1);
         const wantPj = it.cats && it.cats.length ? (sameCats(u) ? 'to-group' : 'pjc') : 'none';
@@ -363,6 +419,10 @@ async function run() {
         check(`${where} ${u.id}`, '直接のアドレス：全体の図でその分野', (await page.locator('#v-flow .detail .d-h1').innerText()).startsWith(u.name) && (await page.locator('#v-flow .crumb button').count()) === 0);
         // 推移の図は縦軸を0から（面で塗るので、0から始めないと伸びが大きく見える）
         if (u.trend) check(`${where} ${u.id}`, '推移の図：縦軸は0から', ((await page.locator('#v-flow .detail svg.trend').getAttribute('aria-label')) || '').includes('縦軸は0から'));
+        {
+          const got = await changeShown(page);
+          check(`${where} ${u.id}`, '分野：前年度の当初予算からの増減（正確な金額の差）', changeOk(got, changeWant(u)), { got, want: changeWant(u) });
+        }
         // 1人あたりの金額に使った人口の資料（総務省統計局）へのリンク
         const pop = sourceById.get('stat-pop');
         check(`${where} ${u.id}`, '出典：1人あたりに使った人口の資料', !!pop && (await page.locator(`#v-flow .detail .fv-src a[href="${pop.url}"]`).count()) === 1);
@@ -375,6 +435,10 @@ async function run() {
         const isTax = !['bond', 'otherrev'].includes(s.id);
         if (isTax) check(`${where} ${s.id}`, '税の出典：税目ごとの数字が載っている資料だけ', hrefs.length >= 2 && !hrefs.includes(gaisan) && hrefs.includes(sourceById.get('mof-point').url), hrefs);
         if (s.id === 'bond') check(`${where} ${s.id}`, '国債の出典：概算の資料', hrefs.includes(gaisan), hrefs);
+        {
+          const got = await changeShown(page);
+          check(`${where} ${s.id}`, '財源：前年度の当初予算からの増減（正確な金額の差）', changeOk(got, changeWant(s)), { got, want: changeWant(s) });
+        }
       }
 
       // 表：全体と内訳。どの行にも出典のリンク。狭い枠では2段の行（横スクロールなし）
@@ -392,11 +456,20 @@ async function run() {
       });
       check(where, '表：枠が狭いときは2段の行、広いときは表の行', look.box < 580 ? look.display === 'flex' : look.display === 'table-row', look);
       check(where, '表：横スクロールなし', look.sw <= look.box + 1, look);
-      // どの行にも大きさの横棒（表の行のとき見せる）。前年度からの増減の列は出さない。1人あたりの列に人口の資料
+      // どの行にも大きさの横棒（表の行のとき見せる）。前年度からの増減の列（正確な金額の差）。1人あたりの列に人口の資料
       const tbars = await page.locator('#v-flow .fv-tbl tbody tr:not(.grp) .fv-tbar').count();
       check(where, '表：どの行にも大きさの横棒', tbars === rows, tbars);
       if (look.display === 'table-row') check(where, '表：横棒が見える（表の行のとき）', await page.locator('#v-flow .fv-tbl tbody tr:not(.grp) .fv-tbar').first().isVisible());
-      check(where, '表：前年度からの増減の列を出さない', !(await page.locator('#v-flow .fv-tbl').innerText()).includes('前年度から'));
+      {
+        const head = await page.locator('#v-flow .fv-tbl thead').innerText();
+        check(where, '表：前年度からの列の見出しに、比べる相手（当初予算どうし）', head.includes('前年度から') && head.includes('当初予算どうし'), head);
+        await checkChangeLabels(page, where, '表', look.display);
+        const cells = await page.locator('#v-flow .fv-tbl tbody tr:not(.grp) td.fv-dc .fv-chg-v').evaluateAll(vs =>
+          vs.map(v => [...v.childNodes].filter(n => !(n.nodeType === 1 && n.classList.contains('sr'))).map(n => n.textContent).join(''))
+        );
+        const want = [...budget.src.map(changeWant), changeWant(fy), ...budget.use.map(changeWant)];
+        check(where, '表：どの行の増減も、正確な金額の差', cells.join('|') === want.join('|'), { cells, want });
+      }
       check(where, '表：1人あたりの列に、人口の資料のリンク', (await page.locator(`#v-flow .fv-tbl thead a[href="${sourceById.get('stat-pop').url}"]`).count()) === 1);
       check(where, 'はみ出さない：表', (await layoutProblems(page)).length === 0, await layoutProblems(page));
       await shot('table');
@@ -404,6 +477,14 @@ async function run() {
       await page.waitForSelector('#v-flow .crumb button');
       const drillRows = await page.locator('#v-flow .fv-tbl tbody tr:not(.grp)').count();
       check(where, '表：内訳を開いても表のまま（分野と、内訳が1行ずつ）', drillRows === 1 + budget.use[0].drill.items.length, drillRows);
+      {
+        const cells = await page.locator('#v-flow .fv-tbl tbody tr:not(.grp) td.fv-dc .fv-chg-v').evaluateAll(vs =>
+          vs.map(v => [...v.childNodes].filter(n => !(n.nodeType === 1 && n.classList.contains('sr'))).map(n => n.textContent).join(''))
+        );
+        const want = [budget.use[0], ...budget.use[0].drill.items].map(changeWant);
+        check(where, '内訳の表：どの行の増減も、正確な金額の差', cells.join('|') === want.join('|'), { cells, want });
+        await checkChangeLabels(page, where, '内訳の表', look.display);
+      }
       check(where, 'はみ出さない：内訳の表', (await layoutProblems(page)).length === 0, await layoutProblems(page));
       await page.click('#v-flow .seg button:has-text("流れ")');
 
@@ -415,7 +496,7 @@ async function run() {
   // 電話の幅の押すところ：すべての分野の内訳で、どの柱とラベルもその項目に当たり、ラベルは自分の柱の横。
   // 押すところの高さは、マウスで22px以上、指で押す画面（pointer: coarse）で44px以上
   for (const [touch, widths] of [
-    [false, [320, 360, 390, 430]],
+    [false, [320, 340, 360, 390, 430]],
     [true, [320, 390]]
   ]) {
     for (const width of widths) {
@@ -428,6 +509,22 @@ async function run() {
         check(`${where} ${u.id}`, 'どの柱とラベルもその項目に当たり、ラベルは自分の柱の横', tp.out.length === 0, tp.out);
         check(`${where} ${u.id}`, `押すところの高さ ${touch ? 44 : 22}px 以上`, tp.minHit >= (touch ? 44 : 22) - 0.5, tp.minHit);
         check(`${where} ${u.id}`, 'はみ出さない', (await layoutProblems(page)).length === 0, await layoutProblems(page));
+        // 図は横にスクロールしない。内訳の名前は省かず（長い名前は2行に折り返して）、ラベルは図の中に入る
+        const fit = await page.evaluate(() => {
+          const sc = document.querySelector('#v-flow .flow-scroll');
+          const svg = document.querySelector('#v-flow svg.fl').getBoundingClientRect();
+          const box = sc.getBoundingClientRect();
+          const out = [...document.querySelectorAll('#v-flow svg.fl text.lab')]
+            .filter(t => {
+              const r = t.getBoundingClientRect();
+              return r.right > Math.min(svg.right, box.right) + 1 || r.left < Math.max(svg.left, box.left) - 1;
+            })
+            .map(t => t.textContent);
+          return { sw: sc.scrollWidth, cw: sc.clientWidth, out, names: [...document.querySelectorAll('#v-flow svg.fl g.nd text.lab .ln')].map(e => e.textContent) };
+        });
+        const items = fit.names.length === u.drill.items.length + 1 ? fit.names.slice(1) : fit.names;
+        check(`${where} ${u.id}`, '図は横にスクロールせず、ラベルが図の中に入る', fit.sw <= fit.cw + 1 && fit.out.length === 0, { sw: fit.sw, cw: fit.cw, out: fit.out });
+        check(`${where} ${u.id}`, '内訳の名前を省かない', items.join('|') === u.drill.items.map(i => i.name).join('|'), items);
       }
       if (touch && width === 390) {
         // 指で押すところは44px以上：階層の「全体」、図の下の「数字について」、事業の一覧のたたんだ説明とリンク、表の行の名前、表の出典の番号
@@ -469,6 +566,23 @@ async function run() {
       check(where, 'コンソールのエラーがない', errors.length === 0, errors.slice(0, 5));
       await context.close();
     }
+  }
+
+  // どの分野の内訳の表も、760・1024・1440px で、増減の列の見出しの2行目（当初予算どうし）がことばの途中で折り返さない
+  for (const width of [760, 1024, 1440]) {
+    const where = `内訳の表の見出し/${width}`;
+    const { context, page, errors } = await newPage(browser, { viewport: { width, height: 900 }, colorScheme: 'light' });
+    for (const u of groups) {
+      await arrive(page, 'flow/' + largest(u).id);
+      await page.click('#v-flow .seg button:has-text("表")');
+      await page.waitForSelector('#v-flow .fv-tbl');
+      const display = await page.evaluate(() => getComputedStyle(document.querySelector('#v-flow .fv-tbl tbody tr:not(.grp)')).display);
+      check(`${where} ${u.id}`, '表の行で組む', display === 'table-row', display);
+      await checkChangeLabels(page, `${where} ${u.id}`, '内訳の表', display);
+      check(`${where} ${u.id}`, 'はみ出さない', (await layoutProblems(page)).length === 0, await layoutProblems(page));
+    }
+    check(where, 'コンソールのエラーがない', errors.length === 0, errors.slice(0, 5));
+    await context.close();
   }
 
   // 下のほうの小さい内訳に直接来たとき（パソコンの幅でも電話の幅でも）：えらんだ柱が、上のナビにも下にも切れずに見える

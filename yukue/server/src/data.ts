@@ -187,6 +187,9 @@ const JGrantS = z.object({
 
 const CalendarS = z.object({ date: Ymd, when: z.string().catch(''), title: z.string().min(1), note: z.string().catch(''), updateId: optStr });
 
+/** 正確な金額（億円）と、前年度の当初予算（億円）。前年度からの増減は、この2つの差だけで言う。形がちがえば無いものとする */
+const ExactS = z.object({ oku: z.number(), okuPrev: z.number(), src: z.string().min(1), where: z.string().catch('') }).optional().catch(undefined);
+
 const FlowSourceS = z.object({
   id: z.string().min(1),
   name: z.string().min(1),
@@ -195,17 +198,17 @@ const FlowSourceS = z.object({
   tax: z.boolean().optional().catch(undefined),
   alias: z.array(z.string()).optional().catch(undefined),
   trend: z.array(z.number()).optional().catch(undefined),
-  desc: z.string().catch('')
+  desc: z.string().catch(''),
+  exact: ExactS
 });
 const DrillItemS = z.object({
   id: z.string().min(1),
   name: z.string().min(1),
   v: z.number(),
   desc: z.string().catch(''),
-  /** 届け先の金額はサンプルで、使わない（空になる予定） */
-  to: z.record(z.string(), z.number()).catch({}),
   cats: z.array(z.string()).optional().catch(undefined),
-  src: optStr
+  src: optStr,
+  exact: ExactS
 });
 const FlowUseS = z.object({
   id: z.string().min(1),
@@ -217,7 +220,8 @@ const FlowUseS = z.object({
   desc: z.string().catch(''),
   trend: z.array(z.number()).optional().catch(undefined),
   drill: z.object({ items: z.array(z.unknown()) }).optional().catch(undefined),
-  src: optStr
+  src: optStr,
+  exact: ExactS
 });
 const BudgetSourceS = z.object({ id: z.string().min(1), name: z.string().min(1), url: z.string().refine(isHttps), where: optStr });
 const FyS = z.object({
@@ -231,7 +235,8 @@ const FyS = z.object({
   trend: z.array(z.number()).catch([]),
   srcShort: z.string().catch(''),
   srcChip: z.string().catch(''),
-  sampleNote: z.string().catch('')
+  sampleNote: z.string().catch(''),
+  exact: ExactS
 });
 
 const RsLiteS = z.object({

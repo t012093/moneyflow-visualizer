@@ -98,9 +98,13 @@ describe('お金の流れ', () => {
   it('ほかの画面から項目を指して開く（使いみち・財源・内訳の項目）', () => {
     const { store, env } = setup({ hash: 'home' });
     store.setMode('table');
+    // 内訳を開くときは、図の上で開いたときと同じ決まり：いちばん大きい内訳をえらび、アドレスはその内訳（#flow/f-equip）
     store.selectFlow('defense', { drill: true });
-    expect(store.getState()).toMatchObject({ view: 'flow', sel: 'defense', path: ['defense'], mode: 'flow' });
-    // アドレスは、指した項目つきになる（#flow/defense）
+    expect(store.getState()).toMatchObject({ view: 'flow', sel: 'f-equip', path: ['defense'], mode: 'flow', arg: 'f-equip' });
+    expect(env.hash).toBe('flow/f-equip');
+    // 開かないときは、全体の図でその分野（#flow/defense）
+    store.selectFlow('defense');
+    expect(store.getState()).toMatchObject({ sel: 'defense', path: [], arg: 'defense' });
     expect(env.hash).toBe('flow/defense');
     store.selectFlow('bond');
     expect(store.getState()).toMatchObject({ sel: 'bond', path: [] });

@@ -3,7 +3,7 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { budget } from '../test/fixtures.ts';
 import type { BudgetFile, DrillItem, FlowUse } from '../types.ts';
-import { LABEL_GAP, LABEL_GAP_2, SLOT_1, SLOT_TOUCH, layoutFlow, neighborhood, ribbonPath, sharePct, spreadLabels, type FlowLayout, type LaidNode } from './flowLayout.ts';
+import { LABEL_GAP, LABEL_GAP_2, SLOT_1, SLOT_3, SLOT_TOUCH, labelHalfOf, layoutFlow, neighborhood, ribbonPath, sharePct, splitName, spreadLabels, type FlowLayout, type LaidNode } from './flowLayout.ts';
 import { drillModel, findNode, largestItem, parentUseOf, POOL_ID, projectCatsOf, rootModel, sharedCats, type FlowModel } from './flowModel.ts';
 import { fmtCho, makeFormatters, textWidth } from './format.ts';
 
@@ -31,9 +31,16 @@ function expectNoLabelOverlap(l: FlowLayout): void {
   for (const n of l.nodes) cols.set(n.col, [...(cols.get(n.col) ?? []), n]);
   for (const nodes of cols.values()) {
     const ys = nodes.flatMap(n => (n.label ? [n.label.y] : [])).sort((a, b) => a - b);
-    // 2行のラベルは、2行分（28px）はなす
-    const gap = nodes.some(n => n.label?.lines === 2) ? LABEL_GAP_2 : LABEL_GAP;
+    // 2行・3行のラベルは、2行分（28px）以上はなす
+    const gap = nodes.some(n => (n.label?.lines ?? 1) > 1) ? LABEL_GAP_2 : LABEL_GAP;
     for (let i = 1; i < ys.length; i++) expect(ys[i]! - ys[i - 1]!).toBeGreaterThanOrEqual(gap - 1e-6);
+    // 2行・3行のラベルの上下（行数に合わせた高さ）は、となりのラベルと重ならない（1行のラベルどうしは 15px はなせば重ならない）
+    const labs = nodes.flatMap(n => (n.label ? [n] : [])).sort((a, b) => a.label!.y - b.label!.y);
+    for (let i = 1; i < labs.length; i++) {
+      const a = labs[i - 1]!;
+      const b = labs[i]!;
+      if (Math.max(a.label!.lines, b.label!.lines) > 1) expect(b.label!.y - labelHalf(b)).toBeGreaterThanOrEqual(a.label!.y + labelHalf(a) - 1e-6);
+    }
     for (const y of ys) {
       expect(y).toBeGreaterThanOrEqual(0);
       expect(y).toBeLessThanOrEqual(l.height);
@@ -68,8 +75,8 @@ const nodeAt = (l: FlowLayout, x: number, y: number): string | null => {
   return hit;
 };
 
-/** ラベルの縦の半分の高さ（1行・2行） */
-const labelHalf = (n: LaidNode): number => (n.label?.lines === 2 ? 14 : 11);
+/** ラベルの縦の半分の高さ（1行・2行・3行） */
+const labelHalf = (n: LaidNode): number => labelHalfOf(n.label?.lines ?? 1);
 
 /**
  * 押すところと、ラベルの置き場所：
@@ -99,7 +106,7 @@ function expectOwnTargets(l: FlowLayout, endLabels: boolean): void {
     const b = items[i]!;
     // 押せる範囲は重ならず、ラベルどうしもはなれている
     expect(b.hit.y).toBeGreaterThanOrEqual(a.hit.y + a.hit.h - 1e-6);
-    expect(b.label!.y - a.label!.y).toBeGreaterThanOrEqual(2 * labelHalf(a) - 1e-6);
+    expect(b.label!.y - a.label!.y).toBeGreaterThanOrEqual(labelHalf(a) + labelHalf(b) - 1e-6);
   }
 }
 
@@ -481,12 +488,36 @@ describe('流れ図の配置：内訳（分野 → 内訳）', () => {
     expect(byId(lay(m, 1000), 'a').label!.lines).toBe(1);
   });
 
-  it('2行でも入らないほど長い名前は、図を必要な幅で描いて横スクロールにする', () => {
-    const m = drillModel(withItems([item('長い名前'.repeat(12), 2), item('b', 1)]), 'g')!;
+  it('2行でも入らない名前は、名前を2行に折り返し、金額を3行目に置く（入る名前は2行のまま。わくは 44px）', () => {
+    // 防衛の内訳と同じ名前。幅 262px は、幅 320px の画面での図の幅
+    const long = '陸海空をまとめる部門（統合幕僚監部）';
+    const m = drillModel(withItems([item('a', 2), item(long, 0.1), item('b', 1)]), 'g')!;
+    const two = lay(m, 1000);
+    expect(byId(two, long).label!.lines).toBe(1);
+    const l = lay(m, 262);
+    expect(l.scrolled).toBe(false);
+    const n = byId(l, long);
+    expect(n.label).toMatchObject({ lines: 3, name: long, nameLines: ['陸海空をまとめる部門', '（統合幕僚監部）'], value: '1,000億円' });
+    expect(n.label!.width).toBeCloseTo(Math.max(textWidth('陸海空をまとめる部門'), textWidth('（統合幕僚監部）'), textWidth('1,000億円') + 7 + textWidth(n.label!.share!)), 6);
+    expect(n.label!.x + n.label!.width).toBeLessThanOrEqual(l.width);
+    // 入る名前は、折り返さない
+    expect(byId(l, 'a').label).toMatchObject({ lines: 2, nameLines: ['a'] });
+    // 3行のラベルのわくは 44px：細い柱でも、となりのラベルと重ならない
+    expect(SLOT_3).toBe(44);
+    expectOwnTargets(l, true);
+    expectNoLabelOverlap(l);
+    expectLabelsInside(l);
+    expect(n.hit.h).toBeGreaterThanOrEqual(SLOT_3 - 1e-6);
+  });
+
+  it('名前を折り返しても入らないほど長い名前は、図を必要な幅で描いて横スクロールにする', () => {
+    const long = '長い名前'.repeat(12);
+    const m = drillModel(withItems([item(long, 2), item('b', 1)]), 'g')!;
     const l = lay(m, 300);
     expect(l.scrolled).toBe(true);
     expect(l.width).toBe(l.need);
-    expect(byId(l, '長い名前'.repeat(12)).label!.lines).toBe(2);
+    // いちばん短くなるように折り返した3行
+    expect(byId(l, long).label).toMatchObject({ lines: 3, nameLines: ['長い名前'.repeat(6), '長い名前'.repeat(6)] });
     expectNoLabelOverlap(l);
     expectLabelsInside(l);
   });
@@ -498,15 +529,54 @@ describe('流れ図の配置：内訳（分野 → 内訳）', () => {
     expect(need).toBeLessThan(400);
     expect(lay(root, need - 8).scrolled).toBe(false);
     expect(lay(root, need - 9).scrolled).toBe(true);
-    // 内訳の図：2行のラベルにしても入らなくなる幅から、横スクロール
+    // 内訳の図：2行のラベルで入るのは、必要な幅 − 6px まで。それより狭いと、名前を折り返した3行のラベル
     const m = drillModel(withItems([item('陸海空をまとめる部門（統合幕僚監部）', 2), item('b', 1)]), 'g')!;
     const two = lay(m, 300);
     expect(two.nodes.find(n => n.node.id !== 'g')!.label!.lines).toBe(2);
     expect(two.need).toBeGreaterThanOrEqual(260 + 7);
     const edge = lay(m, two.need - 6);
     expect(edge.scrolled).toBe(false);
+    expect(edge.nodes.find(n => n.node.id !== 'g')!.label!.lines).toBe(2);
     for (const n of edge.nodes) if (n.label) expect(n.label.x + n.label.width).toBeLessThanOrEqual(edge.width);
-    expect(lay(m, two.need - 7).scrolled).toBe(true);
+    const wrapped = lay(m, two.need - 7);
+    expect(wrapped.scrolled).toBe(false);
+    expect(wrapped.nodes.find(n => n.node.id !== 'g')!.label!.lines).toBe(3);
+    // 3行のラベルでも入らなくなる幅から、横スクロール（必要な幅 − 6px までは入る）
+    const m3 = drillModel(withItems([item('長い名前'.repeat(10), 2), item('b', 1)]), 'g')!;
+    const three = lay(m3, 260);
+    expect(three.nodes.find(n => n.node.id !== 'g')!.label!.lines).toBe(3);
+    expect(three.need).toBeGreaterThanOrEqual(260 + 7);
+    const edge3 = lay(m3, three.need - 6);
+    expect(edge3.scrolled).toBe(false);
+    for (const n of edge3.nodes) if (n.label) expect(n.label.x + n.label.width).toBeLessThanOrEqual(edge3.width);
+    expect(lay(m3, three.need - 7).scrolled).toBe(true);
+  });
+
+  it('名前を2行に分けるところ：かっこの前など切れ目のよいところを先に。閉じかっこ・句読点の前、開きかっこのあと、数字の中では分けない', () => {
+    const w = (s: string): number => textWidth(s);
+    expect(splitName('陸海空をまとめる部門（統合幕僚監部）', 200)).toEqual(['陸海空をまとめる部門', '（統合幕僚監部）']);
+    // 「・」のあとも切れ目のよいところ。入る切れ目のうち、2行の長さがなるべくそろうほう
+    expect(splitName('上下水道・ごみ処理・公園', w('上下水道・ごみ処理・'))).toEqual(['上下水道・', 'ごみ処理・公園']);
+    expect(splitName('あ・いいいいいいいい・う', w('いいいいいいいい・う'))).toEqual(['あ・', 'いいいいいいいい・う']);
+    // 切れ目のよいところが入るなら、長さのそろうほかの切れ目よりも先にえらぶ
+    expect(splitName('あいうえおかき・くけ', 1000)).toEqual(['あいうえおかき・', 'くけ']);
+    // 切れ目のよいところで入らなければ、ほかの文字のあいだで分ける（長さがそろうところ）
+    expect(splitName('あいうえおかきくけこ', w('あいうえお'))).toEqual(['あいうえお', 'かきくけこ']);
+    // 閉じかっこ・句読点・のばす音・小さい仮名の前と、開きかっこのあとでは分けない
+    for (const name of ['ああ）いい', 'ああ、いい', 'エネルギー', 'ショップ', '（ああ）']) {
+      const [a, b] = splitName(name, 1000)!;
+      expect(['）', '、', 'ー', 'ョ', 'ッ'].includes([...b][0]!), name).toBe(false);
+      expect(a.endsWith('（'), name).toBe(false);
+    }
+    // 数字と英字の中では分けない
+    const n = splitName('予算1,900億円', 1000)!;
+    expect(/[0-9,]$/.test(n[0]) && /^[0-9,]/.test(n[1])).toBe(false);
+    // どこで分けても入らなければ、長いほうの行がいちばん短くなるところ
+    expect(splitName('あいうえおかきくけこ', 10)).toEqual(['あいうえお', 'かきくけこ']);
+    // 分けられないもの
+    expect(splitName('あ', 100)).toBeNull();
+    expect(splitName('', 100)).toBeNull();
+    expect(splitName('1234', 10)).toBeNull();
   });
 
   it('単位を変えても、割合は分野の中の割合のまま', () => {
@@ -627,16 +697,18 @@ describe('実際のデータ（yukue/data/budget/fy2026.json）', () => {
     }
   });
 
-  it.skipIf(!real)('内訳の図：幅 1000・560・390・360・300px でラベルが重ならず、名前を省かずに図の中に収まる', () => {
+  it.skipIf(!real)('内訳の図：幅 1000・560・390・360・300・282・262・260px でラベルが重ならず、名前を省かずに図の中に収まる（横スクロールなし）', () => {
+    // 282px・262px は、幅 340px・320px の画面での図の幅
     for (const u of real!.use) {
       const m = drillModel(real!, u.id)!;
-      for (const width of [1000, 560, 390, 360, 300]) {
+      for (const width of [1000, 560, 390, 360, 300, 282, 262, 260]) {
         const l = lay(m, width);
         expect(l.scrolled, `${u.id} ${width}`).toBe(false);
         expectNoLabelOverlap(l);
         expectTotalsPreserved(m, l);
         for (const n of l.nodes.filter(x => x.col === 1)) {
           expect(n.label?.name).toBe(n.node.name);
+          expect(n.label!.nameLines.join('')).toBe(n.node.name);
           expect(n.label!.x + n.label!.width).toBeLessThanOrEqual(l.width + 1e-6);
         }
       }
@@ -648,7 +720,7 @@ describe('実際のデータ（yukue/data/budget/fy2026.json）', () => {
   it.skipIf(!real)('内訳の図：電話の幅（300〜430px）も広い幅も、どの柱を押してもその項目に当たり、ラベルは自分の柱の真横にある', () => {
     for (const u of real!.use) {
       const m = drillModel(real!, u.id)!;
-      for (const width of [300, 320, 340, 360, 375, 390, 414, 430, 480, 560, 600, 760, 1000]) {
+      for (const width of [260, 262, 282, 300, 320, 340, 360, 375, 390, 414, 430, 480, 560, 600, 760, 1000]) {
         for (const coarse of [false, true]) {
           const l = layoutFlow(m, width, { fmt: fmtCho, coarse });
           expectOwnTargets(l, true);
@@ -670,6 +742,24 @@ describe('実際のデータ（yukue/data/budget/fy2026.json）', () => {
   it.skipIf(!real)('全体の図：どの幅でも、どの柱を押してもその項目に当たる', () => {
     const m = rootModel(real!);
     for (const width of [300, 320, 360, 390, 430, 480, 560, 760, 1000]) expectOwnTargets(lay(m, width), false);
+  });
+
+  it.skipIf(!real)('防衛の内訳：幅 320px の画面（図の幅 262px）では、統合幕僚監部の名前を2行に折り返し、横スクロールにしない', () => {
+    const m = drillModel(real!, 'defense')!;
+    const name = real!.use.find(u => u.id === 'defense')!.drill!.items.reduce((a, b) => (textWidth(b.name) > textWidth(a.name) ? b : a)).name;
+    for (const coarse of [false, true]) {
+      const l = layoutFlow(m, 262, { fmt: fmtCho, coarse });
+      expect(l.scrolled).toBe(false);
+      const n = l.nodes.find(x => x.node.name === name)!;
+      expect(n.label!.lines).toBe(3);
+      expect(n.label!.nameLines).toHaveLength(2);
+      expect(n.label!.nameLines.join('')).toBe(name);
+      // 3行にするのは、入らない名前だけ。ほかの内訳（防衛省の本省（大臣官房・各局）も）は2行のまま、図の中に入る
+      for (const o of l.nodes.filter(x => x.col === 1 && x !== n)) {
+        expect(o.label!.lines, o.node.id).toBe(2);
+        expect(o.label!.x + o.label!.width, o.node.id).toBeLessThanOrEqual(l.width);
+      }
+    }
   });
 
   it.skipIf(!real)('内訳の図の高さ：細い項目が続く防衛は、電話の幅で高くなる（ラベルを柱からずらさないかわりに）', () => {

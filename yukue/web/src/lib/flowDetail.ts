@@ -3,12 +3,12 @@
  *   ・正式な名前（主要経費の名前など）
  *   ・説明の文を、はじめの数文とつづきに分ける
  *   ・出典：その数字をとった資料と、資料の中の場所（1人あたりの金額に使った人口の資料も）
+ *   ・前年度からの増減：正確な金額（exact の今年度と前年度の当初予算、億円）の差だけで出す。
+ *     推移は小数第1位（0.1兆円）に丸めた値なので、2つの差は公表の増減と 0.1兆円ずれることがあり、使わない
  *   ・表の行
- * 前年度からの増減は出さない。推移は小数第1位（0.1兆円）に丸めた値なので、2つの差は公表の増減と 0.1兆円ずれることがある
- * （公債金・文教及び科学振興費・その他）。前年度の当初予算の億円の値がデータに入れば、その差で出せる
  * 数字はどれも、予算のファイル（yukue/data/budget/fy2026.json）にある公表値だけを使う。
  */
-import type { BudgetFile, BudgetSource, DrillItem, FlowSource, FlowUse } from '../types.ts';
+import type { BudgetFile, BudgetSource, DrillItem, ExactAmount, FlowSource, FlowUse } from '../types.ts';
 import { POOL_ID, parentUseOf, sharedCats, type FlowModel, type FlowNode } from './flowModel.ts';
 
 /* ---------- 文を分ける ---------- */
@@ -217,15 +217,22 @@ export function shortSourceName(name: string): string {
   return end >= 0 && name.indexOf('「') < end ? name.slice(0, end + 1) : name;
 }
 
-/**
- * 予算のいま（lifeNote）の出典：当初予算の成立と6月の補正予算（予算の一覧のページ・補正予算のフレーム）と、
- * 11月24日の第2次補正予算の編成の指示（首相官邸）。データに lifeNote の出典の欄がないので、資料のIDで引く（ない資料はとばす）
- */
-export const LIFE_SOURCE_IDS = ['mof-fy2026', 'mof-hosei1-frame', 'kantei-1124'] as const;
-
+/** 予算のいま（lifeNote）の出典。データの fy.lifeSrc の順（読み込みで、どれも sources にあることを確かめている）。なければ空 */
 export function lifeSources(budget: BudgetFile): BudgetSource[] {
   const sources = budget.sources ?? [];
-  return LIFE_SOURCE_IDS.flatMap(id => sources.filter(s => s.id === id));
+  return (budget.fy.lifeSrc ?? []).flatMap(id => sources.filter(s => s.id === id));
+}
+
+/** 2つ以上の出典のうち、同じ資料をまとめる（資料の中の場所は、出てきた順に並べる）。説明の欄の出典のリストに使う */
+export function groupRefs(refs: readonly SourceRef[]): { source: BudgetSource; wheres: string[] }[] {
+  const out: { source: BudgetSource; wheres: string[] }[] = [];
+  for (const r of refs) {
+    const hit = out.find(o => o.source.id === r.source.id);
+    const g = hit ?? { source: r.source, wheres: [] };
+    if (!hit) out.push(g);
+    if (r.where && !g.wheres.includes(r.where)) g.wheres.push(r.where);
+  }
+  return out;
 }
 
 /** 財源の項目が、資料の場所のどのことばに当たるか */
@@ -251,6 +258,92 @@ export function trendOf(budget: BudgetFile, node: Pick<FlowNode, 'id' | 'kind'>)
   return t && t.length > 1 ? t : null;
 }
 
+/* ---------- 前年度からの増減 ---------- */
+
+/** 項目の正確な金額（exact）。財源・一般会計・分野・内訳のどれでも。データになければ null */
+export function exactOf(budget: BudgetFile, node: Pick<FlowNode, 'id' | 'kind'>): ExactAmount | null {
+  const e =
+    node.kind === 'pool' || node.id === POOL_ID
+      ? budget.fy.exact
+      : node.kind === 'src'
+        ? budget.src.find(s => s.id === node.id)?.exact
+        : node.kind === 'use'
+          ? budget.use.find(u => u.id === node.id)?.exact
+          : itemOf(budget, node.id)?.exact;
+  return e ?? null;
+}
+
+export interface Change {
+  /** 増減（千円。正確な金額の差を、千円の整数にしたもの） */
+  sen: number;
+  /** 前年度の当初予算（億円） */
+  prevOku: number;
+  /** 伸び率（%）。前年度が0なら null */
+  rate: number | null;
+  /** 2つの金額をとった資料と、資料の中の場所 */
+  source: BudgetSource | null;
+  where: string;
+}
+
+/** 億円の小数を、千円の整数にする（資料はどれも千円の位までなので、小数の誤差を消せる） */
+const toSen = (oku: number): number => Math.round(oku * 1e5);
+
+/** 前年度の当初予算からの増減。正確な金額がデータにない項目は null（推移の丸めた値からは出さない） */
+export function changeOf(budget: BudgetFile, node: Pick<FlowNode, 'id' | 'kind'>): Change | null {
+  const e = exactOf(budget, node);
+  if (!e) return null;
+  const sen = toSen(e.oku) - toSen(e.okuPrev);
+  const prevSen = toSen(e.okuPrev);
+  return {
+    sen,
+    prevOku: e.okuPrev,
+    rate: prevSen > 0 ? (sen / prevSen) * 100 : null,
+    source: (budget.sources ?? []).find(s => s.id === e.src) ?? null,
+    where: e.where
+  };
+}
+
+/** 億円の整数を「3,153億円」「7兆1,114億円」と書く（符号なし） */
+function okuText(oku: number): string {
+  const cho = Math.floor(oku / 10000);
+  const rest = oku - cho * 10000;
+  if (!cho) return `${rest.toLocaleString('ja-JP')}億円`;
+  return `${cho.toLocaleString('ja-JP')}兆${rest ? rest.toLocaleString('ja-JP') + '億' : ''}円`;
+}
+
+export interface ChangeText {
+  /** 増えた・減った・同じ（色だけでなく、符号・ことば・矢印の形で見分けられるようにする） */
+  dir: 'up' | 'down' | 'flat';
+  /** 「+3,153億円」「−110億円」「+1億円未満」「増減なし」 */
+  amount: string;
+  /** 「+3.6%」「−1.4%」「0.1%未満」。前年度が0のときと、増減がないときは null */
+  rate: string | null;
+  /** 読み上げと文に使うことば（「増」「減」「増減なし」） */
+  word: string;
+}
+
+/**
+ * 増減の書き方。差は億円に四捨五入し（0.5億円は0から遠い方へ）、率は小数第1位まで。
+ * 1億円に満たない差は「1億円未満」、0.05%に満たない率は「0.1%未満」と書き、0とは書かない
+ */
+export function changeText(c: Pick<Change, 'sen' | 'rate'>): ChangeText {
+  if (c.sen === 0) return { dir: 'flat', amount: '増減なし', rate: null, word: '増減なし' };
+  const up = c.sen > 0;
+  const sign = up ? '+' : '−';
+  const oku = Math.round(Math.abs(c.sen) / 1e5);
+  const amount = sign + (oku ? okuText(oku) : '1億円未満');
+  const r = c.rate;
+  const rate = r == null ? null : Math.abs(r) < 0.05 ? '0.1%未満' : sign + Math.abs(r).toFixed(1) + '%';
+  return { dir: up ? 'up' : 'down', amount, rate, word: up ? '増' : '減' };
+}
+
+/** 文に入れる増減（「3,153億円の増（+3.6%）」）。かんたん応答などで使う */
+export function changeSentence(c: Pick<Change, 'sen' | 'rate'>): string {
+  const t = changeText(c);
+  if (t.dir === 'flat') return '増減なし';
+  return `${t.amount.slice(1)}の${t.word}${t.rate ? `（${t.rate}）` : ''}`;
+}
+
 /* ---------- 表 ---------- */
 
 export interface FlowRow {
@@ -263,7 +356,16 @@ export interface FlowRow {
   inGroup: number | null;
   /** 表の中でいちばん大きい項目に対する大きさ（0〜1）。行の横棒の長さ */
   bar: number;
+  /** 前年度の当初予算からの増減。正確な金額がない項目は null */
+  change: Change | null;
+  /** 金額の資料と、増減の資料（金額の資料と同じなら1つ） */
   sources: SourceRef[];
+}
+
+/** 項目の金額の資料と、前年度からの増減の資料（場所には「前年度との比較」と添える） */
+export function amountAndChangeSources(budget: BudgetFile, node: Pick<FlowNode, 'id' | 'kind'>, change: Change | null = changeOf(budget, node)): SourceRef[] {
+  const refs = amountSources(budget, node);
+  return change?.source ? [...refs, { source: change.source, where: `前年度との比較：${change.where}` }] : refs;
 }
 
 /** 図と同じ内容の表の行（1つの項目に1行）。並びは図と同じ */
@@ -271,14 +373,18 @@ export function flowRows(budget: BudgetFile, fm: FlowModel): FlowRow[] {
   const total = budget.fy.total;
   const max = Math.max(0, ...fm.cols.flatMap(c => c.nodes.map(n => n.v)));
   return fm.cols.flatMap(c =>
-    c.nodes.map(node => ({
-      node,
-      group: c.title,
-      share: total > 0 ? node.v / total : 0,
-      inGroup: node.share ?? (fm.key !== 'root' && node.kind === 'use' ? 1 : null),
-      bar: max > 0 && node.v > 0 ? node.v / max : 0,
-      sources: amountSources(budget, node)
-    }))
+    c.nodes.map(node => {
+      const change = changeOf(budget, node);
+      return {
+        node,
+        group: c.title,
+        share: total > 0 ? node.v / total : 0,
+        inGroup: node.share ?? (fm.key !== 'root' && node.kind === 'use' ? 1 : null),
+        bar: max > 0 && node.v > 0 ? node.v / max : 0,
+        change,
+        sources: amountAndChangeSources(budget, node, change)
+      };
+    })
   );
 }
 

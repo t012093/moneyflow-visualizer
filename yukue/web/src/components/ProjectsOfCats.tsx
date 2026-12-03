@@ -27,6 +27,7 @@ const T = ({ children }: { children: string }) => <span className="pjc-skt">{chi
 /**
  * 読み込み中。届いたあとと同じ並び・同じ文字の大きさ（cats.css の .pjc-sk-*）で形だけを出し、届いても下の内容が動かないようにする
  * （幅がせまくて折り返すところも同じに折り返す）。文字は透明で、読み上げない。
+ * 色の見本の行と、名前が2行の事業の行の高さは、届いたあともいつも同じにとってある（cats.css）ので、ここでもとる。
  * 事業の名前・数・断り書きはまだ分からないので、同じくらいの長さの仮の文字で場所をとる。
  * 届いたあとの部品（.pjc-head・.pjc-list など）とは別の名前にして、読み込み中を届いたものと取りちがえないようにする
  */
@@ -44,6 +45,17 @@ function Skeleton({ limit, names }: { limit: number; names: readonly string[] })
           <small>
             <T>{`予算（一般会計と特別会計）の大きい順に${limit}つ`}</T>
           </small>
+        </p>
+        {/* 色の見本の行（届いたあとも、一覧があればいつも出す） */}
+        <p className="pjc-sk-legend">
+          <span>
+            <i className="pjc-sk-key" />
+            <T>一般会計</T>
+          </span>
+          <span>
+            <i className="pjc-sk-key" />
+            <T>特別会計</T>
+          </span>
         </p>
         <ul className="pjc-sk-list">
           {Array.from({ length: limit }, (_, i) => (
@@ -104,6 +116,7 @@ export function ProjectsOfCats({ cats, limit = 5, amount }: ProjectsOfCatsProps)
   const max = sum.top.reduce((m, r) => Math.max(m, r.p.b), 0);
   const kinds = sum.top.map(r => accountKind(r.p));
   const anySpecial = kinds.some(k => k === 'special' || k === 'part');
+  const anyGeneral = sum.top.some(r => r.p.g > 0);
   const special = specialNote(sum);
 
   return (
@@ -117,16 +130,21 @@ export function ProjectsOfCats({ cats, limit = 5, amount }: ProjectsOfCatsProps)
             <span>事業</span>
             {sum.top.length > 0 && <small>{`予算（一般会計と特別会計）の大きい順に${sum.top.length}つ`}</small>}
           </p>
-          {anySpecial && (
+          {/* 横棒の色の見本。一覧があればいつも出し（読み込み中の形と同じ高さにして、届いたときに下が動かないように）、使っている色だけを並べる */}
+          {sum.top.length > 0 && (
             <p className="pj-legend pjc-legend" aria-hidden="true">
-              <span>
-                <i className="pj-key" style={{ background: ACCOUNT_COLOR.general }} />
-                一般会計
-              </span>
-              <span>
-                <i className="pj-key" style={{ background: ACCOUNT_COLOR.special }} />
-                特別会計
-              </span>
+              {anyGeneral && (
+                <span>
+                  <i className="pj-key" style={{ background: ACCOUNT_COLOR.general }} />
+                  一般会計
+                </span>
+              )}
+              {anySpecial && (
+                <span>
+                  <i className="pj-key" style={{ background: ACCOUNT_COLOR.special }} />
+                  特別会計
+                </span>
+              )}
             </p>
           )}
           {sum.top.length > 0 ? (

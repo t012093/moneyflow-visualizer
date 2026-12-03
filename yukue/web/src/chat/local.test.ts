@@ -57,8 +57,11 @@ describe('かんたん応答（手元の規則で答える）', () => {
     const a = ask('防衛費は何に使われているの？');
     expect(a.text).toContain('防衛関係費は9.0兆円で、一般会計の7.3%にあたります。');
     expect(a.text).toContain('内訳で大きいのは装備品の購入・開発（3.6兆円）と人件・糧食費（2.3兆円）です。');
-    // 推移は2017〜2026年度の当初予算（10年度分なので、9年での変化）
-    expect(a.text).toContain('当初予算で比べると、2017年度の5.1兆円から2026年度の9.0兆円へ、9年で3.9兆円増えています。');
+    // 推移は2017〜2026年度の当初予算（0.1兆円に丸めた値）。最初と最後の値を並べるだけで、差は出さない
+    expect(a.text).toContain('当初予算の推移では、2017年度が5.1兆円、2026年度が9.0兆円です。');
+    expect(a.text).not.toMatch(/年で/);
+    // この見本のデータには正確な金額（exact）がないので、前年度からの増減も言わない
+    expect(a.text).not.toContain('前年度');
     expect(a.action).toEqual({ label: 'お金の流れ › 防衛 を表示', run: { kind: 'flow', id: 'defense', drill: true } });
     expect(a.figure?.title).toBe('防衛の内訳');
     expect(a.figure?.items.map(i => i.name)).toEqual(['装備品の購入・開発', '人件・糧食費', '維持整備・弾薬・燃料', '施設・基地対策']);
@@ -83,12 +86,14 @@ describe('かんたん応答（手元の規則で答える）', () => {
   it('いちばん大きい支出・財源', () => {
     const { ask } = setup();
     const big = ask('いちばん大きい支出は？');
-    expect(big.text).toContain('いちばん大きいのは社会保障の39.1兆円で、全体の31.9%です。');
+    expect(big.text).toContain('使いみちでいちばん大きいのは社会保障の39.1兆円で、全体の31.9%です。');
     expect(big.action?.run).toEqual({ kind: 'flow', id: 'social', drill: false });
     expect(big.figure?.items).toHaveLength(8);
     const rev = ask('税収はどこから来ている？');
     // 公表の税収は83.7兆円（837,350億円。yukue/docs/budget-sources.md）。税目の値を足すと四捨五入で83.8になるため、総額から税でない財源を引く
     expect(rev.text).toContain('財源122.3兆円のうち、税収は83.7兆円（68.5%）です。');
+    // 財源はすべて並べる（その他収入も）
+    expect(rev.text).toContain('その他収入（');
     expect(rev.action?.run).toEqual({ kind: 'flow', id: 'bond', drill: false });
     const one = ask('消費税は全体のどれくらい？');
     expect(one.text).toContain('消費税は26.7兆円で、一般会計の財源の21.8%です。');
@@ -199,7 +204,8 @@ describe('答えに付いた操作で、画面を動かす', () => {
   it('流れ図・動き・制度・申請の準備を開く', () => {
     const { store } = setup();
     runViewAction(store, { kind: 'flow', id: 'defense', drill: true });
-    expect(store.getState()).toMatchObject({ view: 'flow', path: ['defense'], sel: 'defense' });
+    // 内訳の図で、いちばん大きい内訳をえらぶ（アドレスも #flow/内訳）
+    expect(store.getState()).toMatchObject({ view: 'flow', path: ['defense'], sel: 'f-equip', arg: 'f-equip' });
     runViewAction(store, { kind: 'updates', type: 'law', theme: 'social' });
     expect(store.getState()).toMatchObject({ view: 'updates', upType: 'law', upTheme: 'social' });
     runViewAction(store, { kind: 'update', id: 'curated:bgata' });

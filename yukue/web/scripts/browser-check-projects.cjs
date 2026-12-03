@@ -32,7 +32,7 @@
  *   ・ほかの幅（320・600・760・919・920・1180px）でも、はみ出さない
  *   ・部品「この区分の事業」：実際の内訳の主要経費で、幅 320・440・560px の枠に入る。予算（一般会計と特別会計）の大きい順で、
  *     特別会計から払う事業に印。予算の資料とのくらべ（ほぼ同じ／合わない）を一覧の下に1行で。くわしい説明と特別会計から払う事業の数は
- *     「数え方のちがい」にたたむ。最後に出典
+ *     「数え方のちがい」にたたむ。最後に出典。読み込み中の形は、届いたあとと同じ高さ（色の見本の行と、事業の行の高さ）で、届いても下が動かない
  */
 const { chromium } = require('playwright');
 const fs = require('fs');
@@ -865,6 +865,51 @@ async function run() {
       await p2.waitForSelector('.pjc-list');
       check(where, '部品：「もう一度読み込む」で出る', (await p2.locator('.pjc-list').count()) >= 1);
       await c2.close();
+
+      // 読み込み中の形：色の見本の行と、事業の行の高さ（名前が2行の行の高さ）を、届いたあとと同じにとってある。
+      // 事業が5件そろい、府省の行が折り返さなければ、一覧の高さも同じ（届いても、下の内容が動かない）
+      const { context: c3, page: p3 } = await newPage({ width: 1500, height: 900 }, scheme, DEV);
+      let release;
+      const held = new Promise(r => (release = r));
+      await c3.route('**/data/rs/index.json', async r => {
+        await held;
+        await r.continue();
+      });
+      await p3.goto(url);
+      await p3.waitForSelector('.pjc-loading .pjc-sk-list');
+      const shapeOf = () =>
+        p3.locator('aside[data-w]').evaluateAll(cards =>
+          cards.map(card => {
+            const h = sel => {
+              const el = card.querySelector(sel);
+              return el ? el.getBoundingClientRect().height : null;
+            };
+            const rows = [...card.querySelectorAll('.pjc-sk-list > li, .pjc-list > li')].map(li => ({
+              h: li.getBoundingClientRect().height,
+              // 府省の行が1行に収まっているか
+              oneMeta: (() => {
+                const m = li.querySelector('.pjc-m, .pjc-sk-m');
+                return !!m && m.getBoundingClientRect().height <= parseFloat(getComputedStyle(m).lineHeight) * 1.5;
+              })()
+            }));
+            return { item: card.closest('[data-item]').getAttribute('data-item'), w: card.getAttribute('data-w'), legend: h('.pjc-sk-legend, .pjc-legend'), list: h('.pjc-sk-list, .pjc-list'), rows };
+          })
+        );
+      const before = await shapeOf();
+      release();
+      await p3.waitForFunction(n => document.querySelectorAll('.pjc-list').length === n, before.length, { timeout: 20000 });
+      const after = await shapeOf();
+      for (let i = 0; i < before.length; i++) {
+        const b = before[i];
+        const a = after[i];
+        const at = `${a.item}・幅${a.w}`;
+        check(where, `${at}：読み込み中も、色の見本の行の高さをとる`, b.legend !== null && a.legend !== null && Math.abs(a.legend - b.legend) <= 1, { before: b.legend, after: a.legend });
+        const rowH = b.rows[0] ? b.rows[0].h : 0;
+        const same = a.rows.filter(r => r.oneMeta).every(r => Math.abs(r.h - rowH) <= 1);
+        check(where, `${at}：読み込み中の行と、届いた行の高さが同じ（府省の行が1行のもの）`, b.rows.length === 5 && same, { skeleton: rowH, rows: a.rows.map(r => r.h) });
+        if (a.rows.length === 5 && a.rows.every(r => r.oneMeta)) check(where, `${at}：届いても一覧の高さが変わらない`, Math.abs(a.list - b.list) <= 1, { before: b.list, after: a.list });
+      }
+      await c3.close();
     }
   } else console.log('\n（YUKUE_DEV_URL が無いので、部品だけのページは確かめていません）');
 

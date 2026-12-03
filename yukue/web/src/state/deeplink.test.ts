@@ -71,10 +71,12 @@ describe('1件を指すアドレス', () => {
       store.selectFlow('s-medical');
       expect(env.hash).toBe('flow/s-medical');
       expect(store.getState()).toMatchObject({ view: 'flow', arg: 's-medical', sel: 's-medical', path: ['social'] });
-      // 内訳まで開く指定は、開いた状態に効く（アドレスは同じ）
+      // 内訳まで開く指定は、図の上で開いたときと同じ：いちばん大きい内訳をえらび、アドレスはその内訳。開き直しても同じ図
       store.selectFlow('defense', { drill: true });
-      expect(env.hash).toBe('flow/defense');
-      expect(store.getState()).toMatchObject({ sel: 'defense', path: ['defense'] });
+      expect(env.hash).toBe('flow/f-equip');
+      expect(store.getState()).toMatchObject({ sel: 'f-equip', path: ['defense'] });
+      const again = setup('flow/f-equip').store.getState();
+      expect(again).toMatchObject({ view: 'flow', sel: 'f-equip', path: ['defense'] });
       // 知らない項目は、画面だけを開く
       store.selectFlow('nothing');
       expect(env.hash).toBe('flow');

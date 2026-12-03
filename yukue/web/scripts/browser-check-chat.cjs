@@ -55,6 +55,15 @@ const UP_LINE = '質問は、AIの提供元にも送ります。設定は送り�
 const UP_PROFILE_LINE = '質問と設定の要約を、AIの提供元にも送ります。';
 const FALLBACK_NOTE = 'AIにつながらないため、代わりに答えました。';
 const PAYEE = { id: '7010005013337', name: '全国健康保険協会' };
+/**
+ * 答えの操作で分野の内訳を開いたときのアドレス。図の上で内訳を開いたときと同じで、いちばん大きい内訳（src/lib/flowNav.ts の breakdownPatch）。
+ * サーバーの show_flow も、かんたん応答も { kind: 'flow', id: 分野, drill: true } を送り、画面はこのアドレスにする
+ */
+const BUDGET = JSON.parse(fs.readFileSync(path.join(WEB, '../data/budget/fy2026.json'), 'utf8'));
+const breakdownHash = id => {
+  const items = BUDGET.use.find(u => u.id === id).drill.items;
+  return '#flow/' + items.reduce((a, b) => (b.v > a.v ? b : a)).id;
+};
 const PROJECT = { id: '002304', name: '保険料等交付金に必要な経費（年金特別会計健康勘定）' };
 
 /** 3つの作り方（ビルドのときの環境変数） */
@@ -443,10 +452,16 @@ async function runOne(browser, c, size, scheme, where) {
     await ask('防衛費は何に使われているの？');
     await idle();
     const ans = await lastMsg().innerText();
-    check(where, 'データのとおりに答える', ans.includes('防衛関係費は9.0兆円') && ans.includes('2017年度の5.1兆円から2026年度の9.0兆円へ、9年で3.9兆円増えています'), ans.slice(0, 160));
+    // 前年度からの増減は正確な金額の差（歳入歳出概算 3ページの 3,153億円・3.6%）。推移は2つの値を並べるだけで、差は出さない
+    check(
+      where,
+      'データのとおりに答える',
+      ans.includes('防衛関係費は9.0兆円') && ans.includes('前年度の当初予算と比べると、3,153億円の増（+3.6%）です。') && ans.includes('当初予算の推移では、2017年度が5.1兆円、2026年度が9.0兆円です。') && !/年で/.test(ans),
+      ans.slice(0, 200)
+    );
     const by = await byMark();
     check(where, '答えのいちばん上に「かんたん応答」（代わりに答えた、とは言わない）', by && by.by === 'local' && by.label === 'かんたん応答' && by.fallback === '' && by.first, by);
-    check(where, '画面を動かす', (await hash()) === '#flow/defense', await hash());
+    check(where, '画面を動かす（防衛の内訳の図で、いちばん大きい内訳）', (await hash()) === breakdownHash('defense'), await hash());
     const links = await inLast('.ch-src a').evaluateAll(as => as.map(a => [a.getAttribute('href'), a.getAttribute('target')]));
     check(where, '出典は公式のページへのリンク（新しいタブ）', links.length >= 1 && links.every(([h, t]) => h.startsWith('https://') && t === '_blank'), links);
     check(where, 'ボタンが残る', (await inLast('.ch-acts .act').count()) === 1, undefined);
@@ -503,7 +518,8 @@ async function runOne(browser, c, size, scheme, where) {
     check(where, '答えが少しずつ表示される', lens.size >= 4, [...lens]);
     check(where, '調べている1行が出る', sawActivity, undefined);
     check(where, '調べている1行は、答え終わると消える', (await inLast('.ch-act').count()) === 0, undefined);
-    check(where, '画面が動く（届いた操作）', (await hash()) === '#flow/social', await hash());
+    // サーバーの show_flow の操作（社会保障の内訳）も、図の上で内訳を開いたときと同じアドレス
+    check(where, '画面が動く（届いた操作）', (await hash()) === breakdownHash('social'), await hash());
     let by = await byMark();
     check(where, '答えのいちばん上に「AIの回答」', by && by.by === 'ai' && by.label === 'AIの回答' && by.fallback === '' && by.first, by);
     const srcs = await inLast('.ch-src a').evaluateAll(as => as.map(a => [a.getAttribute('href'), a.getAttribute('target')]));
@@ -691,7 +707,7 @@ async function runOne(browser, c, size, scheme, where) {
     check(where, '答えの下に、同じ知らせをくり返さない', (await ans.locator('.ch-note').count()) === 0, undefined);
     w = await who();
     check(where, '答えたあとも、札は「かんたん応答」、横に「AIにつながりません」', w.tag === 'かんたん応答' && w.side === 'AIにつながりません' && w.line === DOWN_LINE, w);
-    check(where, 'かんたん応答の答えでも、画面が動く', (await hash()) === '#flow/defense', await hash());
+    check(where, 'かんたん応答の答えでも、画面が動く', (await hash()) === breakdownHash('defense'), await hash());
     await noOverflow('かんたん応答に切りかえ');
     await shot('chat-fallback');
     if (overlay) await closeDock();

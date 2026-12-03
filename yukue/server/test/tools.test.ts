@@ -1,5 +1,8 @@
 import assert from 'node:assert/strict';
+import { copyFileSync, existsSync } from 'node:fs';
+import { join } from 'node:path';
 import { describe, test } from 'node:test';
+import { fileURLToPath } from 'node:url';
 import { inputJsonSchema, MCP_TOOLS, NOT_LOADED, RS_CAVEATS, SCREEN_KINDS, SCREEN_VIEWS, TOOL_BY_NAME, TOOLS } from '../src/tools.ts';
 import { ctx, store, tempData } from './helpers.ts';
 
@@ -142,6 +145,70 @@ describe('get_budget_item', () => {
     const r = withoutOptional(d => call('get_budget_item', { id: '000031' }, d));
     assert.equal(r.found, false);
     assert.match(r.note, new RegExp(NOT_LOADED));
+  });
+});
+
+describe('前年度の当初予算からの増減（実際の予算のファイル yukue/data/budget/fy2026.json）', () => {
+  const real = fileURLToPath(new URL('../../data/budget/fy2026.json', import.meta.url));
+  /** テスト用のデータの予算だけを、実際のファイルにかえて呼ぶ */
+  function withReal<T>(fn: (d: ReturnType<typeof store>) => T): T {
+    const { dir, cleanup } = tempData();
+    try {
+      copyFileSync(real, join(dir, 'budget/fy2026.json'));
+      return fn(store(dir));
+    } finally {
+      cleanup();
+    }
+  }
+
+  test('資料の正確な金額の差と率。公表の増減（歳入歳出概算 1・3ページの「比較増△減額」）と同じ', { skip: !existsSync(real) }, () => {
+    withReal(d => {
+      const item = (id: string) => call('get_budget_item', { id }, d).changeFromPreviousYear;
+      assert.deepEqual(
+        { ...item('defense'), where: undefined },
+        { base: '前年度の当初予算', previous: '8兆6,691億円', current: '8兆9,843億円', change: '+3,153億円', rate: '+3.6%', where: undefined }
+      );
+      // どの資料の、どこの行か
+      assert.equal(item('defense').where, '財務省「令和８年度予算及び財政投融資計画の説明」 11ページ「歳出予算主要経費別対前年度比較表」の「防衛関係費」の行（千円）');
+      // 歳入歳出概算（億円）の前年度・今年度・比較増△減額・伸率
+      const published: [string, string, string, string, string][] = [
+        ['debt', '28兆2,179億円', '31兆2,758億円', '+3兆579億円', '+10.8%'],
+        ['social', '38兆2,938億円', '39兆559億円', '+7,621億円', '+2.0%'],
+        ['edu', '5兆6,560億円', '6兆406億円', '+3,846億円', '+6.8%'],
+        ['infra', '6兆858億円', '6兆1,078億円', '+220億円', '+0.4%'],
+        ['local', '18兆8,728億円', '20兆8,778億円', '+2兆50億円', '+10.6%'],
+        ['bond', '28兆6,471億円', '29兆5,840億円', '+9,369億円', '+3.3%'],
+        ['otherrev', '8兆7,318億円', '8兆9,902億円', '+2,585億円', '+3.0%'],
+        ['o-pension', '623億円', '493億円', '−130億円', '−20.8%'],
+        ['n-energy', '8,111億円', '8,001億円', '−110億円', '−1.4%'],
+        ['o-reserve', '7,395億円', '1兆円', '+2,605億円', '+35.2%'],
+        ['e-science', '1兆4,221億円', '1兆4,378億円', '+156億円', '+1.1%']
+      ];
+      for (const [id, previous, current, change, rate] of published) assert.deepEqual([id, item(id).previous, item(id).current, item(id).change, item(id).rate], [id, previous, current, change, rate]);
+      // 1億円に満たない率は 0 と書かない
+      assert.deepEqual([item('f-gsdf').change, item('f-gsdf').rate], ['−8億円', '0.1%未満']);
+      // 全体と一覧の行
+      const whole = call('show_flow', {}, d);
+      assert.equal(whole.total.changeFromPreviousYear.change, '+7兆1,114億円');
+      assert.equal(whole.total.changeFromPreviousYear.rate, '+6.2%');
+      assert.equal(whole.spending.find((u: { id: string }) => u.id === 'defense').change, '+3,153億円（+3.6%）');
+      assert.equal(whole.revenue.find((s: { id: string }) => s.id === 'consumption').change, '+1兆7,800億円（+7.1%）');
+      const defense = call('show_flow', { id: 'defense' }, d);
+      assert.equal(defense.breakdown.find((x: { id: string }) => x.id === 'f-gsdf').change, '−8億円（0.1%未満）');
+      // どの項目にも増減があり、正確な金額の資料を出典に挙げる
+      const ids = d.budget()!.entries.map(e => e.item.id);
+      for (const id of ids) {
+        const r = call('get_budget_item', { id }, d);
+        assert.ok(r.changeFromPreviousYear, id);
+        assert.ok(r.sources.some((x: { name: string }) => r.changeFromPreviousYear.where.startsWith(x.name)), id);
+      }
+    });
+  });
+
+  test('正確な金額のないデータ（テスト用の予算）では、増減を出さない', () => {
+    assert.equal(call('get_budget_item', { id: 'defense' }).changeFromPreviousYear, undefined);
+    assert.equal(call('show_flow', {}).total.changeFromPreviousYear, undefined);
+    assert.equal(call('show_flow', {}).spending[0].change, undefined);
   });
 });
 

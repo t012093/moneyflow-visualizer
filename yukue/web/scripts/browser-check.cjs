@@ -1021,9 +1021,24 @@ async function run() {
       check(where, 'チャット：質問の例に答える', debt ? answer.includes(`${debt.long || debt.name}は`) && answer.includes('兆円') : answer.length > 20, answer.slice(0, 80));
       const srcHrefs = await page.locator('.dock .msg.ai .ch-src a.srcl').evaluateAll(as => as.map(a => [a.getAttribute('href'), a.getAttribute('target')]));
       check(where, 'チャット：答えに図と出典（公式のページへのリンク、新しいタブ）が付く', (await count('.dock .msg.ai .fig .hb')) >= 2 && srcHrefs.length >= 1 && srcHrefs.every(([h, t]) => h.startsWith('https://') && t === '_blank'), srcHrefs);
-      check(where, 'チャット：画面を動かす（アドレスは、指した項目つき）', (await page.evaluate(() => location.hash)) === '#flow/debt' && (await count('section.view[data-view="flow"]')) === 1, await page.evaluate(() => location.hash));
-      if (debt) check(where, 'チャット：流れ図でその項目を開く', (await text('.crumb .cur')) === debt.name, await text('.crumb .cur'));
-      check(where, 'チャット：質問の例が画面に合わせて変わる', (await page.locator('.dock .sugg button').first().innerText()).includes('は何に使われているの？'), undefined);
+      // 内訳を開く答えは、図の上で内訳を開いたときと同じ：いちばん大きい内訳をえらび、アドレスはその内訳（src/lib/flowNav.ts の breakdownPatch）
+      const debtTop = debt && debt.drill ? debt.drill.items.reduce((a, b) => (b.v > a.v ? b : a)) : null;
+      const debtHash = debtTop ? `#flow/${debtTop.id}` : '#flow/debt';
+      check(where, 'チャット：画面を動かす（アドレスは、内訳の図でえらんだ内訳）', (await page.evaluate(() => location.hash)) === debtHash && (await count('section.view[data-view="flow"]')) === 1, await page.evaluate(() => location.hash));
+      if (debt) check(where, 'チャット：流れ図でその分野の内訳を開く', (await text('.crumb .cur')) === debt.name && (!debtTop || (await text('.sel-bar b')) === debtTop.name), [await text('.crumb .cur'), await text('.sel-bar b')]);
+      // 「戻る」で、もとの画面（ホーム）へ。「進む」で、同じ内訳の図へ
+      await page.goBack();
+      await page.waitForSelector('section.view[data-view="home"]', { state: 'attached' });
+      check(where, 'チャット：「戻る」で、もとの画面へ', (await page.evaluate(() => location.hash)) === '#home', await page.evaluate(() => location.hash));
+      await page.goForward();
+      await page.waitForSelector('section.view[data-view="flow"]', { state: 'attached' });
+      check(where, 'チャット：「進む」で、同じ内訳の図へ', (await page.evaluate(() => location.hash)) === debtHash && (!debt || (await text('.crumb .cur')) === debt.name), await page.evaluate(() => location.hash));
+      // 内訳の図で内訳をえらんでいるときの質問の例は、開いている分野について（ホームの例とは変わる）
+      {
+        const sugg = await page.locator('.dock .sugg button').allInnerTexts();
+        const want = debt ? [`${debt.name}は何に使われているの？`, `${debt.name}に関係する最近の動きは？`] : ['いちばん大きい支出は？'];
+        check(where, 'チャット：質問の例が画面に合わせて変わる（開いている分野の名前で聞く）', want.every((q, i) => sugg[i] === q), sugg);
+      }
       if (isOverlay) {
         await page.click('.dock .msg.ai .act');
         await page.waitForSelector('#shell:not(.dock-open)');

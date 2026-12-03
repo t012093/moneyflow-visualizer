@@ -3,7 +3,16 @@
    projects.css の .pjc の決まりを変えるときは、.pjc を前に付けて強くする。 */
 
 /* 行の印（特別会計のみ）と府省の名前のあいだをあける */
-.pjc .pjc-m{display:flex;flex-wrap:wrap;align-items:center;gap:2px 6px}
+.pjc .pjc-m{display:flex;flex-wrap:wrap;align-items:center;gap:2px 6px;line-height:1.65}
+
+/* 事業の行の高さをそろえる。名前は2行まで（projects.css）なので、名前が2行の行の高さを、どの行にもとる
+   （名前が1行の行は、名前・府省・横棒を上下のまん中に置く）。横棒が同じ間で並んでくらべやすく、
+   読み込み中の形（.pjc-sk-list > li）とも同じ高さになって、届いたときに下が動かない。
+   高さ＝上下の余白 8px×2 ＋ 名前2行 13px×1.45×2 ＋ 府省の行 11.5px×1.65 ＋ 横棒 5px（上に2px）＋ 行のあいだ 2px×2。
+   金額は行の上にそろえる（名前の1行目と並ぶ。名前とそろえる並べ方だと、金額の行の高さのぶん行が高くなり、高さがそろわない） */
+.pjc,.pjc-loading{--pjc-row-h:calc(16px + 37.7px + 18.975px + 7px + 4px)}
+.pjc .pjc-row{min-height:var(--pjc-row-h);align-content:center}
+.pjc .pjc-v{align-self:start;line-height:1.45}
 
 /* 一覧の下の1行の断り書きと、たたんだ説明 */
 .pjc-line{font-size:11.5px;line-height:1.6;color:var(--ink-2)}
@@ -28,11 +37,15 @@
 .pjc-sk-head{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 6px;font-size:12px}
 .pjc-sk-head b{font-size:20px;font-weight:600;line-height:1.2}
 .pjc-sk-head small{font-size:11.5px;margin-left:4px}
+.pjc-sk-legend{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:12px;margin-bottom:6px}
+.pjc-sk-legend span{display:inline-flex;align-items:center}
+.pjc-sk-key{display:inline-block;width:10px;height:10px;border-radius:3px;flex:none;margin-right:6px;background:var(--surface-2);box-shadow:inset 0 0 0 1px var(--line)}
 .pjc-sk-list{border-top:1px solid var(--line)}
-.pjc-sk-list > li{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 10px;align-items:baseline;padding:8px 2px;border-bottom:1px solid var(--line)}
+/* 行の高さは、届いたあとの行（.pjc-row の高さ ＋ 下の線 1px）と同じ */
+.pjc-sk-list > li{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 10px;align-items:baseline;align-content:center;min-height:calc(var(--pjc-row-h) + 1px);padding:8px 2px;border-bottom:1px solid var(--line)}
 .pjc-sk-n{font-size:13px;font-weight:600;line-height:1.45}
-.pjc-sk-v{font-size:13.5px;font-weight:600;text-align:right;white-space:nowrap}
-.pjc-sk-m{grid-column:1 / -1;font-size:11.5px}
+.pjc-sk-v{align-self:start;font-size:13.5px;font-weight:600;line-height:1.45;text-align:right;white-space:nowrap}
+.pjc-sk-m{grid-column:1 / -1;font-size:11.5px;line-height:1.65}
 .pjc-sk-bar{grid-column:1 / -1;display:block;height:5px;margin-top:2px;width:70%;border-radius:3px;background:var(--surface-2)}
 .pjc-sk-list > li:nth-child(n+3) .pjc-sk-bar{width:36%}
 .pjc-sk-line{font-size:11.5px;line-height:1.6}
@@ -41,7 +54,7 @@
 .pjc-sk-links li{display:flex;align-items:center;min-height:32px;padding-right:17px;font-size:12.5px}
 .pjc-sk-credit{font-size:11.5px}
 @media (prefers-reduced-motion:no-preference){
-  .pjc-skt,.pjc-sk-bar{animation:pj-pulse 1.4s ease-in-out infinite alternate}
+  .pjc-skt,.pjc-sk-bar,.pjc-sk-key{animation:pj-pulse 1.4s ease-in-out infinite alternate}
 }
 @media (pointer:coarse){
   .pjc-sk-fold,.pjc-sk-links li{min-height:44px}

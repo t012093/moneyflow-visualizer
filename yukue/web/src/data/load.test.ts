@@ -2,7 +2,8 @@ import { existsSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { budget } from '../test/fixtures.ts';
-import { cleanBriefing, cleanCalendar, cleanDocs, cleanJGrants, cleanMatters, cleanPrograms, cleanRun, cleanUpdates, isBudget } from './load.ts';
+import type { BudgetFile } from '../types.ts';
+import { cleanBriefing, cleanCalendar, cleanDocs, cleanJGrants, cleanMatters, cleanPrograms, cleanRun, cleanUpdates, isBudget, okuToCentiCho } from './load.ts';
 
 describe('読み込んだデータの形を確かめる', () => {
   it('収集の記録：情報源ごとの新しい項目（変化なし・確認の日時・続けて失敗した回数・最後の成功）を残す', () => {
@@ -143,6 +144,51 @@ describe('読み込んだデータの形を確かめる', () => {
       expect(isBudget(noSources)).toBe(false);
       // 出典を指さないファイル（前の形）は、sources が無くても通す
       expect(isBudget(budget)).toBe(true);
+    });
+
+    it('正確な金額（億円）：丸めると兆円の値になるときだけ通す。億円に四捨五入してから、兆円の小数第2位に四捨五入する', () => {
+      expect(okuToCentiCho(390558.88714)).toBe(3906);
+      expect(okuToCentiCho(300.14)).toBe(3);
+      // 104,994.6億円 → 104,995億円 → 10.50兆円（いちどに丸めると 10.49 になる）
+      expect(okuToCentiCho(104994.6)).toBe(1050);
+      const exact = (oku: number, src = 'yosetsu') => ({ oku, okuPrev: 100, src, where: '11ページ' });
+      const withExact = (u0: Record<string, unknown>, i0: Record<string, unknown>) => {
+        const [u, ...rest] = withSources.use;
+        const items = u!.drill!.items;
+        return { ...withSources, use: [{ ...u!, ...u0, drill: { items: [{ ...items[0]!, ...i0 }, ...items.slice(1)] } }, ...rest] };
+      };
+      const u = withSources.use[0]!;
+      const i = u.drill!.items[0]!;
+      expect(isBudget(withExact({ exact: exact(u.v * 10000) }, { exact: exact(i.v * 10000) }))).toBe(true);
+      // 丸めても兆円の値にならない（0.01兆円ずれる）
+      expect(isBudget(withExact({ exact: exact(u.v * 10000 + 100) }, {}))).toBe(false);
+      expect(isBudget(withExact({}, { exact: exact(i.v * 10000 - 60) }))).toBe(false);
+      // 形がちがう（前年度がない、場所がない、負の金額）
+      expect(isBudget(withExact({ exact: { oku: u.v * 10000, src: 'yosetsu', where: '' } }, {}))).toBe(false);
+      expect(isBudget(withExact({ exact: { oku: u.v * 10000, okuPrev: 1, src: 'yosetsu' } }, {}))).toBe(false);
+      expect(isBudget(withExact({ exact: { ...exact(u.v * 10000), okuPrev: -1 } }, {}))).toBe(false);
+      // 出典が sources にない
+      expect(isBudget(withExact({}, { exact: exact(i.v * 10000, 'nothing') }))).toBe(false);
+      // 総額と財源も同じ
+      const total = withSources.fy.total;
+      expect(isBudget({ ...withSources, fy: { ...withSources.fy, exact: exact(total * 10000) } })).toBe(true);
+      expect(isBudget({ ...withSources, fy: { ...withSources.fy, exact: exact(total * 10000 + 500) } })).toBe(false);
+      const s0 = withSources.src[0]!;
+      expect(isBudget({ ...withSources, src: [{ ...s0, exact: exact(s0.v * 10000 + 51) }, ...withSources.src.slice(1)] })).toBe(false);
+    });
+
+    it('予算のいまの出典（fy.lifeSrc）は、どれも sources にあること', () => {
+      expect(isBudget({ ...withSources, fy: { ...withSources.fy, lifeSrc: ['gaisan', 'yosetsu'] } })).toBe(true);
+      expect(isBudget({ ...withSources, fy: { ...withSources.fy, lifeSrc: ['gaisan', 'nothing'] } })).toBe(false);
+      expect(isBudget({ ...withSources, fy: { ...withSources.fy, lifeSrc: 'gaisan' } })).toBe(false);
+      expect(isBudget({ ...withSources, fy: { ...withSources.fy, lifeSrc: [''] } })).toBe(false);
+    });
+
+    it.skipIf(!real)('実際のファイル：正確な金額を1つずらすと通さない', () => {
+      const r = real as unknown as BudgetFile;
+      const bump = (u: number): BudgetFile => ({ ...r, use: r.use.map((x, i) => (i === u ? { ...x, exact: { ...x.exact!, oku: x.exact!.oku + 100 } } : x)) });
+      expect(isBudget(bump(0))).toBe(false);
+      expect(isBudget({ ...r, fy: { ...r.fy, lifeSrc: [...(r.fy.lifeSrc ?? []), 'nothing'] } })).toBe(false);
     });
 
     it('sources の形がちがえば通さない（http のリンク、IDのない資料、空のID）', () => {

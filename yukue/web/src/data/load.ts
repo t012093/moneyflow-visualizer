@@ -94,7 +94,29 @@ async function fetchJson(path: string, signal?: AbortSignal): Promise<unknown> {
 /* ---------- 形の確認 ---------- */
 
 const isNumList = (v: unknown): v is number[] => Array.isArray(v) && v.every(isNum);
-const isNode = (v: unknown): v is Json => isObj(v) && isStr(v.id) && isStr(v.name) && isNum(v.v) && v.v >= 0 && isStr(v.desc);
+
+/**
+ * 正確な金額（億円）を、ファイルの兆円の値（v）の書き方に直す：億円に四捨五入してから、兆円の小数第2位に四捨五入する
+ * （yukue/docs/budget-sources.md の決まり）。値は 0.01兆円を1とする整数で返す（小数の誤差でくらべそこなわないため）
+ */
+export const okuToCentiCho = (oku: number): number => Math.round(Math.round(oku) / 100);
+
+/** 正確な金額の形（今年度と前年度の当初予算、資料のID、資料の中の場所）。今年度の金額は、丸めるとその項目の v になること */
+const isExact = (v: unknown, cho: unknown): boolean =>
+  isObj(v) &&
+  isNum(v.oku) &&
+  v.oku >= 0 &&
+  isNum(v.okuPrev) &&
+  v.okuPrev >= 0 &&
+  isStr(v.src) &&
+  v.src !== '' &&
+  isStr(v.where) &&
+  isNum(cho) &&
+  okuToCentiCho(v.oku) === Math.round(cho * 100);
+/** 正確な金額は無くてもよい（前年度の金額が資料にない内訳など）。あるなら形を確かめる */
+const isExactOf = (v: Json): boolean => v.exact === undefined || isExact(v.exact, v.v);
+
+const isNode = (v: unknown): v is Json => isObj(v) && isStr(v.id) && isStr(v.name) && isNum(v.v) && v.v >= 0 && isStr(v.desc) && isExactOf(v);
 /** 出典のID（sources の id）。無くてもよいが、あるなら文字列 */
 const isSrcRef = (v: unknown): boolean => v === undefined || (isStr(v) && v !== '');
 const isDrillItem = (v: unknown): boolean => isNode(v) && (v.cats === undefined || (Array.isArray(v.cats) && v.cats.every(isStr))) && isSrcRef(v.src);
@@ -111,24 +133,33 @@ const isBudgetSource = (v: unknown): boolean => isObj(v) && isStr(v.id) && v.id 
 
 /**
  * 予算のファイルは人が整えるものなので、形がちがえば全体を読み込みの失敗として扱う。
- * 使いみちと内訳が指す出典（src）は、すべて sources にあること（画面は、そこから資料の名前・場所・リンクを出す）
+ * 使いみちと内訳が指す出典（src）、正確な金額の出典（exact.src）、予算のいまの出典（fy.lifeSrc）は、すべて sources にあること
+ * （画面は、そこから資料の名前・場所・リンクを出す）。正確な金額は、丸めるとファイルの兆円の値になること
  */
 export function isBudget(v: unknown): v is BudgetFile {
   if (!isObj(v) || !isObj(v.fy) || !isObj(v.themes)) return false;
   const fy = v.fy;
   if (!isNum(fy.total) || !(fy.total > 0) || !isNum(fy.pop) || !(fy.pop > 0)) return false;
   if (!isStr(fy.label) || !isStr(fy.west) || !isStr(fy.kind) || !isNumList(fy.years) || !isNumList(fy.trend)) return false;
+  if (fy.exact !== undefined && !isExact(fy.exact, fy.total)) return false;
+  if (fy.lifeSrc !== undefined && !(Array.isArray(fy.lifeSrc) && fy.lifeSrc.every(id => isStr(id) && id !== ''))) return false;
   if (!Object.values(v.themes).every(t => isObj(t) && isStr(t.name) && isStr(t.c))) return false;
   if (!Array.isArray(v.src) || !v.src.length || !v.src.every(isSrc)) return false;
   if (!Array.isArray(v.use) || !v.use.length || !v.use.every(isUse)) return false;
   if (!Array.isArray(v.life) || !v.life.every(x => isObj(x) && isStr(x.k) && isStr(x.d))) return false;
   if (v.sources !== undefined && !(Array.isArray(v.sources) && v.sources.every(isBudgetSource))) return false;
   const known = new Set((Array.isArray(v.sources) ? v.sources : []).map(s => (s as Json).id));
-  const refs = v.use.flatMap(u => {
-    const use = u as Json;
-    const items = isObj(use.drill) && Array.isArray(use.drill.items) ? (use.drill.items as Json[]) : [];
-    return [use.src, ...items.map(i => i.src)].filter(isStr);
-  });
+  const exactSrc = (n: Json): unknown => (isObj(n.exact) ? n.exact.src : undefined);
+  const refs = [
+    exactSrc(fy),
+    ...(Array.isArray(fy.lifeSrc) ? fy.lifeSrc : []),
+    ...v.src.map(s => exactSrc(s as Json)),
+    ...v.use.flatMap(u => {
+      const use = u as Json;
+      const items = isObj(use.drill) && Array.isArray(use.drill.items) ? (use.drill.items as Json[]) : [];
+      return [use.src, exactSrc(use), ...items.flatMap(i => [i.src, exactSrc(i)])];
+    })
+  ].filter(isStr);
   if (!refs.every(id => known.has(id))) return false;
   return Array.isArray(v.tiles) && v.tiles.every(x => isObj(x) && isStr(x.label) && isStr(x.value) && isNumList(x.series));
 }

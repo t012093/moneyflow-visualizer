@@ -187,7 +187,26 @@ export function FlowDiagram({ model, fmt, pct, themeVar, label, compact, sel, on
                     />
                     <rect className="bar" x={n.x.toFixed(1)} y={n.y.toFixed(1)} width={n.w} height={n.h.toFixed(1)} rx={2} style={{ fill }} />
                     {n.label &&
-                      (n.label.lines === 2 ? (
+                      (n.label.lines === 3 ? (
+                        // 3行：名前を2行に折り返し、その下に金額と分野の中の割合（名前は1つの tspan にまとめて、読み上げや検索で1つの名前になるように）
+                        <text className={'lab' + (n.label.halo ? ' halo' : '')} x={n.label.x.toFixed(1)} y={(n.label.y - 10).toFixed(1)} textAnchor={n.label.anchor}>
+                          <tspan className="ln">
+                            {n.label.nameLines.map((line, i) => (
+                              <tspan key={i} x={n.label!.x.toFixed(1)} dy={i ? 14 : 0}>
+                                {line}
+                              </tspan>
+                            ))}
+                          </tspan>
+                          <tspan className="lv" x={n.label.x.toFixed(1)} dy={14}>
+                            {n.label.value}
+                          </tspan>
+                          {n.label.share && (
+                            <tspan className="ls" dx={7}>
+                              {n.label.share}
+                            </tspan>
+                          )}
+                        </text>
+                      ) : n.label.lines === 2 ? (
                         // 2行：名前の下に、金額と分野の中の割合
                         <text className={'lab' + (n.label.halo ? ' halo' : '')} x={n.label.x.toFixed(1)} y={(n.label.y - 3).toFixed(1)} textAnchor={n.label.anchor}>
                           <tspan className="ln">{n.label.name}</tspan>

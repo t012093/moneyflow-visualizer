@@ -7,7 +7,8 @@
  *   ・内訳を開いたときは、いちばん大きい内訳をえらぶ。こうすると、内訳の図はいつも #flow/内訳 のアドレスを持ち、
  *     「戻る」で全体の図（#flow/分野）に戻れる
  *   ・内訳の図では分野そのものをえらばない（分野の柱を押すと全体の図に戻る）。#flow/分野 は全体の図のアドレスだから
- *     （チャットなどが store.selectFlow(分野, { drill: true }) で開いたときだけは、分野をえらんだ内訳の図で #flow/分野。store の決まり）
+ *   ・チャットやほかの画面が内訳を開くとき（store.selectFlow(分野, { drill: true })）も、同じ breakdownPatch を使う。
+ *     サーバーのAIの操作（show_flow・show_on_screen の flow）も、この形で届く
  */
 import { textArg } from '../state/route.ts';
 import type { BudgetFile } from '../types.ts';

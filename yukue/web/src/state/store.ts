@@ -9,6 +9,7 @@ import type { Model } from '../data/model.ts';
 import { cleanAppRecords, localDraft, newAppRecord, type AppRecord, type AppRecords } from '../lib/apply.ts';
 import { monthDay, todayJst } from '../lib/dates.ts';
 import { findNode, parentUseOf, POOL_ID, type FlowModel, type FlowNode } from '../lib/flowModel.ts';
+import { breakdownPatch } from '../lib/flowNav.ts';
 import type { Unit } from '../lib/format.ts';
 import { filterJGrants } from '../lib/jgrants.ts';
 import {
@@ -260,18 +261,28 @@ export class AppStore {
 
   /* ---------- お金の流れ ---------- */
 
-  /** 流れ図の項目をえらんだ状態。図にない相手なら null */
-  private flowPatch(id: string, drill = false): Partial<UiState> | null {
+  /** 流れ図の項目をえらんだ状態（アドレス #flow/項目 と同じ図）。図にない相手なら null */
+  private flowPatch(id: string): Partial<UiState> | null {
     const { model } = this;
-    if (model.useById.has(id)) return { path: drill && model.drill(id) ? [id] : [], sel: id, mode: 'flow' };
+    if (model.useById.has(id)) return { path: [], sel: id, mode: 'flow' };
     if (model.srcById.has(id) || id === POOL_ID) return { path: [], sel: id, mode: 'flow' };
     const parent = parentUseOf(model.budget, id);
     return parent ? { path: [parent.id], sel: id, mode: 'flow' } : null;
   }
 
-  /** どの画面からでも、流れ図の項目をえらんで「お金の流れ」を開く。アドレスは #flow/項目 になる */
+  /**
+   * どの画面からでも、流れ図の項目をえらんで「お金の流れ」を開く。アドレスは #flow/項目 になる。
+   * drill で分野の内訳を開くときは、図の上で開いたときと同じ決まり（lib/flowNav.ts の breakdownPatch）：
+   * いちばん大きい内訳をえらび、アドレスは #flow/内訳。こうすると、アドレスで開き直しても同じ内訳の図になる。
+   * 内訳のない分野は、全体の図でその分野をえらぶ
+   */
   selectFlow = (id: string, opt: { drill?: boolean } = {}): void => {
-    const patch = this.flowPatch(id, opt.drill);
+    const open = opt.drill ? breakdownPatch(this.model.budget, id) : null;
+    if (open) {
+      this.go('flow', { ...open, mode: 'flow' });
+      return;
+    }
+    const patch = this.flowPatch(id);
     this.go('flow', patch ? { ...patch, arg: textArg(id) } : { mode: 'flow' });
   };
 

@@ -121,6 +121,24 @@ export interface CalendarEntry {
 
 /* ---------- 予算（お金の流れ） ---------- */
 
+/**
+ * 正確な金額（億円）：今年度の当初予算と、前年度の当初予算。前年度からの増減は、この2つの差だけで出す
+ * （v や推移は兆円に丸めた値なので、2つの差は公表の増減とずれることがある）。
+ * 資料の単位のまま億円に直した値で、千円単位の表からとった行は小数第5位まで、百万円単位の表からとった行は小数第2位まで持つ。
+ * oku を億円に四捨五入し、それを兆円の小数第2位に四捨五入すると、その項目の v になる（読み込みで確かめる）。
+ * 資料の表・行と、資料の「比較増△減」の欄との照合は yukue/docs/budget-sources.md
+ */
+export interface ExactAmount {
+  /** 今年度の当初予算（億円） */
+  oku: number;
+  /** 前年度の当初予算（億円）。資料の前年度の欄のうち「当初」の値（補正後の値ではない） */
+  okuPrev: number;
+  /** 2つの金額をとった資料（BudgetFile.sources の id） */
+  src: string;
+  /** 資料の中の場所（ページ、表、行、単位） */
+  where: string;
+}
+
 export interface FlowSource {
   id: string;
   name: string;
@@ -131,6 +149,8 @@ export interface FlowSource {
   alias?: string[];
   trend?: number[];
   desc: string;
+  /** 正確な金額と前年度の当初予算 */
+  exact?: ExactAmount;
 }
 
 export interface DrillItem {
@@ -142,6 +162,8 @@ export interface DrillItem {
   cats?: string[];
   /** 出典（BudgetFile.sources の id） */
   src?: string;
+  /** 正確な金額と前年度の当初予算。資料に前年度の金額がない内訳にはない（増減を出さない） */
+  exact?: ExactAmount;
 }
 
 /** 予算の数字の出典 */
@@ -165,6 +187,8 @@ export interface FlowUse {
   drill?: { items: DrillItem[] };
   /** 出典（BudgetFile.sources の id） */
   src?: string;
+  /** 正確な金額と前年度の当初予算。いくつかの主要経費をまとめた分野（産業・エネルギー、その他）は、その行の合計 */
+  exact?: ExactAmount;
 }
 
 export interface BudgetFile {
@@ -179,12 +203,16 @@ export interface BudgetFile {
     trend: number[];
     poolDesc: string;
     lifeNote: string;
+    /** lifeNote（予算のいま）の出典（sources の id）。書いてあることごとに、その資料を並べる */
+    lifeSrc?: string[];
     capRoot: string;
     capDrill: string;
     srcShort: string;
     srcDrill: string;
     srcChip: string;
     sampleNote: string;
+    /** 一般会計の総額の正確な金額と前年度の当初予算 */
+    exact?: ExactAmount;
   };
   themes: Record<ThemeId, Theme>;
   src: FlowSource[];
