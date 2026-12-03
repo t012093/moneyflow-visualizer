@@ -1,0 +1,455 @@
+/**
+ * 種類ごとに、データを「さがしやすい形」（Corpus）にする。
+ * どの欄をどの重みでさがすか、同じ点数のときに何を先にするか、結果に何を出すか、をここに書く。
+ * 大きなデータ（事業・支出先・国のデータ）は、同じファイルなら1回だけ作る（WeakMap で覚えておく）。
+ */
+import { typeInfo } from '../../content.ts';
+import type { Model } from '../../data/model.ts';
+import { routeHref, textArg } from '../../state/route.ts';
+import type { BudgetFile, CatalogFile, JGrant, Matter, Program, RsIndexFile, RsPayeesFile, UpdateItem } from '../../types.ts';
+import { areaLabel, filterJGrants } from '../jgrants.ts';
+import { isHttps, safeLinks, stageName } from '../updates.ts';
+import { canonicalKey, programKey } from '../watch.ts';
+import { fmtYen } from '../yen.ts';
+import { makeDoc, rawField, type Corpora } from './engine.ts';
+import { W, type Corpus, type Doc, type FieldSpec, type HitBadge } from './types.ts';
+
+type HitBase = ReturnType<Corpus['hit']>;
+type FieldValue = string | readonly string[] | null | undefined;
+
+/** 'YYYY-MM-DD' を 20261125 のような数にする（新しい順に並べるため）。読めなければ 0 */
+export function ymdNumber(s: string | null | undefined): number {
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(s ?? '');
+  return m ? Number(`${m[1]}${m[2]}${m[3]}`) : 0;
+}
+
+/** 'YYYY-MM-DD' だけを日付として通す（ほかの形は、出さない） */
+const ymdOrUndefined = (s: string | null | undefined): string | undefined => (s && /^\d{4}-\d{2}-\d{2}$/.test(s) ? s : undefined);
+
+const join = (parts: readonly (string | null | undefined | false)[]): string => parts.filter(Boolean).join(' ・ ');
+
+/** データのファイルごとに1回だけ作る */
+function cached<T extends object>(build: (src: T) => Corpus): (src: T) => Corpus {
+  const memo = new WeakMap<T, Corpus>();
+  return src => {
+    const hit = memo.get(src);
+    if (hit) return hit;
+    const made = build(src);
+    memo.set(src, made);
+    return made;
+  };
+}
+
+/** 項目の並びと、欄の並びから Corpus を作る */
+function corpus<T>(
+  kind: Corpus['kind'],
+  fields: readonly FieldSpec[],
+  items: readonly T[],
+  values: (item: T) => readonly FieldValue[],
+  doc: (item: T, values: readonly FieldValue[]) => Doc,
+  hit: (item: T) => HitBase
+): Corpus {
+  const docs = items.map(item => doc(item, values(item)));
+  return {
+    kind,
+    fields,
+    docs,
+    raw: i => {
+      const item = items[i];
+      return item === undefined ? [] : values(item).map(rawField);
+    },
+    hit: i => hit(items[i] as T)
+  };
+}
+
+/** 公式のページ（https のものだけ）を、結果の出典にする */
+function withSource(out: HitBase, link: { name: string; url: string } | null | undefined): HitBase {
+  if (link && isHttps(link.url) && link.name) out.source = { name: link.name, url: link.url };
+  return out;
+}
+
+/** 金額を結果に入れる。0や数でないときは「0円」と出さず、代わりの言い方（none）を入れる */
+function withYen(out: HitBase, yen: number | null | undefined, none: string): HitBase {
+  if (typeof yen === 'number' && Number.isFinite(yen) && yen > 0) out.yen = yen;
+  else out.noYen = none;
+  return out;
+}
+
+/** 日付を結果に入れる（形がちがうものは入れない） */
+function withDate(out: HitBase, date: string | null | undefined, role: NonNullable<HitBase['dateRole']>): HitBase {
+  const d = ymdOrUndefined(date);
+  if (d) {
+    out.date = d;
+    out.dateRole = role;
+  }
+  return out;
+}
+
+/* ---------- 政策の動き ---------- */
+
+const UPDATE_FIELDS: readonly FieldSpec[] = [
+  { key: 'title', w: W.title, name: true },
+  { key: 'originalTitle', w: W.name, name: true, ex: true, label: '正式な名前' },
+  { key: 'ministry', w: W.meta, org: true },
+  { key: 'type', w: W.meta },
+  { key: 'summary', w: W.text, ex: true, label: '要約' },
+  { key: 'amount', w: W.text, ex: true, label: '金額' }
+];
+
+/** 政策の動き。同じ点数なら新しい順（同じ日なら重要度の高い順）。人事・入札・会見などは noise の印を付ける */
+export function updatesCorpus(items: readonly UpdateItem[]): Corpus {
+  return corpus(
+    'updates',
+    UPDATE_FIELDS,
+    items,
+    u => [u.title, u.originalTitle, u.ministry, typeInfo(u.type).n, u.summary, u.amount],
+    (u, v) => makeDoc(v, ymdNumber(u.date) * 1000 + Math.max(0, Math.min(999, Math.round(u.importance))), { noise: u.noise }),
+    u => {
+      const t = typeInfo(u.type);
+      const out: HitBase = {
+        kind: 'updates',
+        id: u.id,
+        title: u.title,
+        context: join([u.ministry, stageName(u)]),
+        badge: { text: t.n, icon: t.i },
+        href: routeHref('updates', textArg(u.id)),
+        external: false
+      };
+      return withSource(withDate(out, u.date, 'event'), safeLinks(u.links)[0]);
+    }
+  );
+}
+
+/* ---------- 追える案件 ---------- */
+
+const MATTER_FIELDS: readonly FieldSpec[] = [
+  { key: 'title', w: W.title, name: true },
+  { key: 'type', w: W.meta },
+  { key: 'step', w: W.meta },
+  { key: 'summary', w: W.text, ex: true, label: '要約' },
+  { key: 'qa', w: W.text, ex: true, label: '説明' },
+  { key: 'amount', w: W.text }
+];
+
+/** 案件のいまの段階（データの cur が段階の数をはみ出していても、目盛りの中に収める） */
+function matterSteps(m: Matter): HitBase['steps'] {
+  const n = m.steps.length;
+  if (!n) return undefined;
+  const cur = Math.min(n - 1, Math.max(0, Math.round(Number.isFinite(m.cur) ? m.cur : 0)));
+  return { n, cur, label: m.steps[cur] ?? '' };
+}
+
+/**
+ * 案件の行き先は、ウォッチの画面（#watch/<ID>）。ウォッチしていない案件も、そこで1枚のカードとして開き、
+ * 段階・いちばん新しい出来事・公式のページ・「ウォッチする」が見える（views/WatchView.tsx）。
+ */
+export function matterHref(m: Matter): { href: string; external: boolean } {
+  return { href: routeHref('watch', textArg(m.id)), external: false };
+}
+
+/** 追える案件。同じ点数なら、いちばん新しい出来事の日付が新しい順。行き先は matterHref */
+export function mattersCorpus(items: readonly Matter[]): Corpus {
+  return corpus(
+    'matters',
+    MATTER_FIELDS,
+    items,
+    m => [m.title, typeInfo(m.type).n, matterSteps(m)?.label, m.summary, m.qa ? [m.qa.what, m.qa.who, m.qa.when] : null, m.amount],
+    (m, v) => makeDoc(v, ymdNumber(m.updatedAt)),
+    m => {
+      const t = typeInfo(m.type);
+      const steps = matterSteps(m);
+      const out: HitBase = {
+        kind: 'matters',
+        id: m.id,
+        title: m.title,
+        context: join([steps?.label ? `いま：${steps.label}` : '', m.amount]),
+        badge: { text: t.n, icon: t.i },
+        ...matterHref(m)
+      };
+      if (steps) out.steps = steps;
+      return withSource(withDate(out, m.updatedAt, 'event'), safeLinks(m.links)[0]);
+    }
+  );
+}
+
+/* ---------- 制度・補助金 ---------- */
+
+const PROGRAM_FIELDS: readonly FieldSpec[] = [
+  { key: 'name', w: W.title, name: true },
+  { key: 'alias', w: W.name, name: true, ex: true, label: 'Jグランツでの名前' },
+  { key: 'kind', w: W.meta },
+  { key: 'by', w: W.meta, org: true, ex: true, label: '担当' },
+  { key: 'area', w: W.meta },
+  { key: 'who', w: W.text },
+  { key: 'amount', w: W.text },
+  { key: 'note', w: W.text, ex: true, label: '金額の説明' }
+];
+
+/** 人が整えた制度の受付の状態（yukue/shared/types.ts の Program.status の説明のとおり） */
+const PROGRAM_STATUS: Record<Program['status'], HitBadge> = {
+  open: { text: '受付中', tone: 'open' },
+  soon: { text: 'これから', tone: 'soon' },
+  always: { text: '通年', tone: 'open' },
+  closed: { text: '受付終了', tone: 'closed' }
+};
+
+type ProgramLike = { p: Program; g: JGrant | null } | { g: JGrant };
+
+/** 対象の言い方を、1行の説明に入る長さにする（終わりの「（…）」の補足は、行き先の画面で読める） */
+export const shortWho = (who: string): string => who.replace(/\s*[（(][^（）()]*[）)]\s*$/, '').trim() || who.trim();
+
+/** 人が整えた制度は、同じ点数なら Jグランツの補助金より先。補助金どうしは締切の近い順 */
+const PROGRAM_RANK = 1e9;
+
+export interface ProgramsOptions {
+  /** きょう（日本時間、YYYY-MM-DD）。受付の前の補助金に「受付前」の印を付けるのに使う */
+  today?: string;
+  /**
+   * 人が整えた制度が、どのJグランツの補助金と同じか（同じでなければ null）。
+   * 同じものは1行にまとめ、人が整えた制度の行だけを出す（Jグランツでの名前でも当たる）
+   */
+  grantOf?: (p: Program) => string | null;
+}
+
+/**
+ * 制度（人が整えたもの）と、受付中の補助金（Jグランツ）。
+ * grants は、受付の終わったものを外しておく（lib/jgrants.ts の filterJGrants）。
+ * 行き先はどちらも「制度をさがす」の、その1件（#find/<制度のID か Jグランツの補助金のID>）。
+ */
+export function programsCorpus(programs: readonly Program[], grants: readonly JGrant[], opts: ProgramsOptions = {}): Corpus {
+  const byId = new Map(grants.map(g => [g.id, g]));
+  const merged = new Set<string>();
+  const items: ProgramLike[] = [];
+  for (const p of programs) {
+    const gid = opts.grantOf?.(p) ?? null;
+    const g = gid ? (byId.get(gid) ?? null) : null;
+    if (g) merged.add(g.id);
+    items.push({ p, g });
+  }
+  for (const g of grants) if (!merged.has(g.id)) items.push({ g });
+  const today = opts.today ?? '';
+  return corpus(
+    'programs',
+    PROGRAM_FIELDS,
+    items,
+    x =>
+      'p' in x
+        ? [x.p.name, x.g && x.g.title !== x.p.name ? x.g.title : null, x.p.kind, x.p.by, '', x.p.who, x.p.amt, x.p.amtNote]
+        : [x.g.title, null, '補助金', '', x.g.area, x.g.employees, x.g.maxAmount != null ? `上限 ${fmtYen(x.g.maxAmount)}` : '', ''],
+    (x, v) => makeDoc(v, 'p' in x ? PROGRAM_RANK : x.g.end ? PROGRAM_RANK / 2 - ymdNumber(x.g.end) : 0),
+    x => {
+      if ('p' in x) {
+        const out: HitBase = {
+          kind: 'programs',
+          id: x.p.id,
+          title: x.p.name,
+          context: join([shortWho(x.p.who), x.p.amt]),
+          badge: PROGRAM_STATUS[x.p.status] ?? { text: x.p.statusText },
+          href: routeHref('find', textArg(x.p.id)),
+          external: false
+        };
+        return withSource(withDate(out, x.p.deadline ?? x.g?.end, 'deadline'), x.p.link);
+      }
+      const g = x.g;
+      const out: HitBase = {
+        kind: 'programs',
+        id: `jgrants:${g.id}`,
+        title: g.title,
+        context: join(['Jグランツ', areaLabel(g.area), g.maxAmount != null ? `上限 ${fmtYen(g.maxAmount)}` : '']),
+        badge: today && g.start && g.start > today ? { text: '受付前', tone: 'soon' } : { text: '受付中', tone: 'open' },
+        href: routeHref('find', textArg(g.id)),
+        external: false
+      };
+      return withSource(withDate(out, g.end, 'deadline'), { name: 'Jグランツ', url: g.url });
+    }
+  );
+}
+
+/* ---------- 予算の項目 ---------- */
+
+const BUDGET_FIELDS: readonly FieldSpec[] = [
+  { key: 'name', w: W.title, name: true },
+  { key: 'names', w: W.name, name: true, ex: true, label: '正式な名前・別名' },
+  { key: 'group', w: W.meta },
+  { key: 'desc', w: W.text, ex: true, label: '説明' }
+];
+
+interface BudgetRow {
+  id: string;
+  name: string;
+  names: readonly string[];
+  group: string;
+  context: string;
+  desc: string;
+  /** 兆円 */
+  v: number;
+  /** 金額の出典（BudgetFile.sources の id） */
+  src?: string;
+}
+
+/** 予算の項目の行（財源、使いみち、使いみちの内訳の順） */
+function budgetRows(budget: BudgetFile): BudgetRow[] {
+  const rows: BudgetRow[] = [];
+  for (const s of budget.src) {
+    const names = [s.short ?? '', ...(s.alias ?? [])].filter(n => n && n !== s.name);
+    rows.push({ id: s.id, name: s.name, names, group: s.tax ? '財源 税' : '財源', context: s.tax ? '財源（税）' : '財源', desc: s.desc, v: s.v });
+  }
+  for (const u of budget.use) {
+    const names = [u.short ?? '', u.long].filter(n => n && n !== u.name);
+    rows.push({ id: u.id, name: u.name, names, group: '使いみち', context: join(['使いみち', u.long !== u.name ? u.long : '']), desc: u.desc, v: u.v, src: u.src });
+  }
+  for (const u of budget.use) {
+    for (const d of u.drill?.items ?? []) {
+      const cats = (d.cats ?? []).filter(c => c && c !== d.name);
+      rows.push({ id: d.id, name: d.name, names: cats, group: u.name, context: join([`${u.name}の内訳`, cats.join('、')]), desc: d.desc, v: d.v, src: d.src ?? u.src });
+    }
+  }
+  return rows;
+}
+
+/** 予算の項目（財源、使いみち、使いみちの内訳）。同じ点数なら金額の大きい順。行き先は、お金の流れのその項目（#flow/<ID>） */
+export function budgetCorpus(budget: BudgetFile): Corpus {
+  // 出典は https のものだけ。財源（src）には出典の印がないので付けない。名前の終わりの「（閣議決定の日など）」は、出典の行では外す
+  const sources = new Map((budget.sources ?? []).filter(s => isHttps(s.url)).map(s => [s.id, { name: s.name.replace(/\s*（[^（）]*）$/, '') || s.name, url: s.url }]));
+  return corpus(
+    'budget',
+    BUDGET_FIELDS,
+    budgetRows(budget),
+    r => [r.name, r.names, r.group, r.desc],
+    (r, v) => makeDoc(v, r.v * 1e12),
+    r => {
+      const out: HitBase = {
+        kind: 'budget',
+        id: r.id,
+        title: r.name,
+        context: r.context,
+        href: routeHref('flow', textArg(r.id)),
+        external: false
+      };
+      return withSource(withYen(out, r.v * 1e12, '金額なし'), r.src ? sources.get(r.src) : undefined);
+    }
+  );
+}
+
+/* ---------- 事業（行政事業レビュー） ---------- */
+
+const PROJECT_FIELDS: readonly FieldSpec[] = [
+  { key: 'name', w: W.title, name: true },
+  { key: 'ministry', w: W.meta, org: true },
+  { key: 'category', w: W.meta }
+];
+
+/**
+ * 事業。同じ点数なら当初予算の大きい順。6桁の事業IDでも直接当たる。
+ * 今年度の当初予算が0の事業（補正予算などで手当てされるもの、終わった事業など）は、「0円」ではなく「当初予算なし」と出す
+ */
+export const projectsCorpus = cached((index: RsIndexFile): Corpus => {
+  const ministry = new Map(index.ministries.map(m => [m.id, m.name]));
+  // 形のおかしい項目は、場所を空けるために ID が空になっている。それは外す
+  const items = index.projects.filter(p => p.id && p.n);
+  return corpus(
+    'projects',
+    PROJECT_FIELDS,
+    items,
+    p => [p.n, ministry.get(p.m) ?? '', p.c],
+    (p, v) => makeDoc(v, p.b, { code: p.id }),
+    p =>
+      withYen(
+        {
+          kind: 'projects',
+          id: p.id,
+          title: p.n,
+          context: join([ministry.get(p.m), p.c]),
+          href: routeHref('project', textArg(p.id)),
+          external: false
+        },
+        p.b,
+        '当初予算なし'
+      )
+  );
+});
+
+/* ---------- 支出先 ---------- */
+
+const PAYEE_FIELDS: readonly FieldSpec[] = [{ key: 'name', w: W.title, name: true }];
+
+/** 支出先（法人）。同じ点数なら支出額の合計の大きい順。13桁の法人番号でも直接当たる。支出額が書かれていない支出先は「金額の記載なし」 */
+export const payeesCorpus = cached((file: RsPayeesFile): Corpus =>
+  corpus(
+    'payees',
+    PAYEE_FIELDS,
+    file.items,
+    c => [c.n],
+    (c, v) => makeDoc(v, c.a, { code: c.id }),
+    c =>
+      withYen(
+        {
+          kind: 'payees',
+          id: c.id,
+          title: c.n,
+          // k は、レビューシートの支出先の表に出てくる回数（同じ事業の中で何度も出ることがある）
+          context: join([`法人番号 ${c.id}`, c.k > 0 ? `支出の記載 ${c.k.toLocaleString('ja-JP')}件` : '']),
+          href: routeHref('payee', textArg(c.id)),
+          external: false
+        },
+        c.a,
+        '金額の記載なし'
+      )
+  )
+);
+
+/* ---------- 国のデータ・資料（e-Govデータポータル） ---------- */
+
+const DATASET_FIELDS: readonly FieldSpec[] = [
+  { key: 'title', w: W.title, name: true },
+  { key: 'org', w: W.meta, org: true },
+  { key: 'formats', w: W.meta }
+];
+
+/** データセットのページ（yukue/shared/types.ts の CatalogItem.id の説明にある形） */
+export const datasetUrl = (id: string): string => `https://data.e-gov.go.jp/data/dataset/${encodeURIComponent(id)}`;
+
+/** 国のデータの目録。同じ点数なら更新日の新しい順。行き先は、e-Govデータポータルのそのデータセットのページ（新しいタブ） */
+export const datasetsCorpus = cached((file: CatalogFile): Corpus => {
+  const org = new Map(file.orgs.map(o => [o.id, o.name]));
+  return corpus(
+    'datasets',
+    DATASET_FIELDS,
+    file.items,
+    d => [d.t, org.get(d.o) ?? '', d.f],
+    (d, v) => makeDoc(v, ymdNumber(d.m)),
+    d =>
+      withDate(
+        {
+          kind: 'datasets',
+          id: d.id,
+          title: d.t,
+          context: join([org.get(d.o), d.f.join('・')]),
+          href: datasetUrl(d.id),
+          external: true
+        },
+        d.m,
+        'updated'
+      )
+  );
+});
+
+/* ---------- 画面のデータから、すぐにさがせる4種類を作る ---------- */
+
+/**
+ * 画面を開いたときに手元にある4種類（政策の動き・追える案件・制度と補助金・予算の項目）。
+ * 補助金は、受付の終わったものを外す。人が整えた制度と同じ補助金は、ウォッチと同じ決まり（lib/watch.ts の索引）で1行にまとめる。
+ */
+export function modelCorpora(model: Pick<Model, 'updates' | 'upById' | 'matters' | 'programs' | 'budget' | 'data' | 'watchIndex'>, today: string): Corpora {
+  const grants = filterJGrants(model.data.jgrants.items, { query: '', area: '' }, today);
+  const grantOf = (p: Program): string | null => {
+    const key = canonicalKey(model.watchIndex, programKey(p.id));
+    return key.startsWith('jg:') ? key.slice(3) : null;
+  };
+  return {
+    updates: updatesCorpus(model.updates),
+    matters: mattersCorpus(model.matters),
+    programs: programsCorpus(model.programs, grants, { today, grantOf }),
+    budget: budgetCorpus(model.budget)
+  };
+}

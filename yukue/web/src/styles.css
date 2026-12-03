@@ -86,7 +86,7 @@ ol,ul{padding:0;list-style:none}
 .nav-n,.pill-n{display:inline-flex;align-items:center;justify-content:center;min-width:18px;height:18px;padding:0 5px;border-radius:9px;background:var(--seal);color:var(--surface);font-size:10.5px;font-weight:700;line-height:1;flex:none}
 .nav-n{margin-left:6px;font-variant-numeric:tabular-nums}
 .nav-dot{position:absolute;top:6px;right:5px;width:8px;height:8px;border-radius:50%;background:var(--seal);box-shadow:0 0 0 2px var(--surface)}
-@media (min-width:920px) and (max-width:1119.98px){.hdr-in{column-gap:14px}.nav a{padding:0 8px}.hdr-act{column-gap:6px}}
+@media (min-width:920px) and (max-width:1119.98px){.hdr-in{column-gap:10px}.nav a{padding:0 6px}.hdr-act{column-gap:4px}}
 
 .btn{display:inline-flex;align-items:center;justify-content:center;gap:7px;min-height:36px;padding:0 14px;border-radius:10px;font-weight:600;font-size:13px;white-space:nowrap;transition:background .15s,border-color .15s,filter .15s}
 .btn .ic{width:16px;height:16px}
@@ -625,7 +625,7 @@ span.wc:hover,.chip:disabled:hover{border-color:var(--line-2)}
   .w-legend{margin-left:0;flex-basis:100%}
 }
 /* とても狭い画面（320px など）：列が4文字の札より狭いので、札の欄を左右に少し広げ、札は1行のままにする */
-@media (max-width:359.98px){
+@media (max-width:389.98px){
   .wm .tk-q{margin-inline:-4px}
   .life .qchip{padding:0 2px;white-space:nowrap;letter-spacing:-.03em}
 }
@@ -721,6 +721,13 @@ span.wc:hover,.chip:disabled:hover{border-color:var(--line-2)}
 @media (max-width:1239.98px){
   .hdr-link span{display:none}
   .hdr-link{width:36px;padding:0;justify-content:center}
+}
+/* アイコンだけのリンク（「さがす」） */
+.hdr-ico{width:36px;padding:0;justify-content:center}
+/* 「さがす」の入口が増えたぶん、狭い幅（390px 未満）では「仮称」の札をしまい、アイコンの間をつめる */
+@media (max-width:389.98px){
+  .brand-tag{display:none}
+  .hdr-link{width:32px}
 }
 
 /* ページ上の注意書き：リンクは途中で折り返さない */

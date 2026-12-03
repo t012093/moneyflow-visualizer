@@ -1,0 +1,287 @@
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { describe, expect, it } from 'vitest';
+import { cleanCatalog, cleanRsIndex, cleanRsPayees } from '../../data/lazy.ts';
+import files from '../../data/files.json';
+import lazyFiles from '../../data/lazy-files.json';
+import { cleanJGrants, cleanMatters, cleanPrograms, cleanUpdates, isBudget, type AppData } from '../../data/load.ts';
+import { buildModel } from '../../data/model.ts';
+import { filterJGrants } from '../jgrants.ts';
+import { canonicalKey, programKey } from '../watch.ts';
+import { datasetsCorpus, modelCorpora, payeesCorpus, projectsCorpus } from './corpora.ts';
+import { orderKinds, parseQuery, searchAll, searchCorpus, type Corpora } from './engine.ts';
+import { candidateWords, exampleWords } from './examples.ts';
+import { SEARCH_KINDS, type Corpus, type SearchKind } from './types.ts';
+import { rowsMaxYen } from './view.ts';
+
+/**
+ * 実際のデータ（yukue/data）で「さがす」を確かめる：大きなファイルを1回だけそろえること、
+ * すべての種類を1回さがす速さ、いくつかの本物のことばでの並び。
+ * データが集め直されると件数は変わるので、件数そのものではなく、決まり（並び・形・速さ）を見る。
+ */
+const dataFile = (p: string): string => fileURLToPath(new URL(`../../../../data/${p}`, import.meta.url));
+const read = (p: string): unknown => JSON.parse(readFileSync(dataFile(p), 'utf8'));
+const lazyPath = (name: string): string => {
+  const p = lazyFiles.files.find(f => f.endsWith(name));
+  if (!p) throw new Error(`lazy-files.json に ${name} がありません`);
+  return p;
+};
+
+const budget = read(files.budget);
+if (!isBudget(budget)) throw new Error('予算のファイルが読めません');
+const data: AppData = {
+  budget,
+  updates: cleanUpdates(read(files.updates)) ?? { generatedAt: '', items: [] },
+  programs: cleanPrograms(read(files.programs)) ?? [],
+  briefing: null,
+  calendar: [],
+  jgrants: cleanJGrants(read(files.jgrants)) ?? { generatedAt: '', items: [] },
+  run: null,
+  matters: cleanMatters(read(files.matters)) ?? { generatedAt: '', items: [] },
+  missing: []
+};
+const model = buildModel(data);
+const TODAY = '2026-12-02';
+
+const index = cleanRsIndex(read(lazyPath('rs/index.json')))!;
+const payees = cleanRsPayees(read(lazyPath('rs/payees.json')))!;
+const catalog = cleanCatalog(read(lazyPath('catalog/datasets.json')))!;
+
+const t0 = performance.now();
+const corpora: Corpora = { ...modelCorpora(model, TODAY), projects: projectsCorpus(index), payees: payeesCorpus(payees), datasets: datasetsCorpus(catalog) };
+const buildMs = performance.now() - t0;
+
+const kindsOf = (q: string): SearchKind[] => orderKinds(Object.values(searchAll(corpora, q).kinds));
+
+describe('実際のデータ：そろえるのは1回だけ', () => {
+  it('7種類すべてがそろい、件数は元のデータと同じ（事業は形のおかしい項目を除く）', () => {
+    expect(Object.keys(corpora).sort()).toEqual([...SEARCH_KINDS].sort());
+    expect(corpora.projects!.docs.length).toBe(index.projects.filter(p => p.id && p.n).length);
+    expect(corpora.payees!.docs.length).toBe(payees.items.length);
+    expect(corpora.datasets!.docs.length).toBe(catalog.items.length);
+    expect(corpora.matters!.docs.length).toBe(model.matters.length);
+    expect(corpora.updates!.docs.length).toBe(model.updates.length);
+    // 何千件もある：遅さを確かめる意味がある大きさ
+    expect(corpora.projects!.docs.length + corpora.payees!.docs.length + corpora.datasets!.docs.length).toBeGreaterThan(20000);
+  });
+
+  it('同じファイルなら、2回目は作り直さない（そろえた文字を覚えておく）', () => {
+    expect(projectsCorpus(index)).toBe(corpora.projects);
+    expect(payeesCorpus(payees)).toBe(corpora.payees);
+    expect(datasetsCorpus(catalog)).toBe(corpora.datasets);
+    const t = performance.now();
+    for (let i = 0; i < 50; i++) payeesCorpus(payees);
+    expect(performance.now() - t).toBeLessThan(5);
+    // 1回目は、すべてをそろえるので時間がかかる（読み込んだときに1回だけ）
+    expect(buildMs).toBeGreaterThan(0);
+  });
+});
+
+describe('実際のデータ：速さ', () => {
+  it('すべての種類を1回さがすのに、50ms よりずっと短い（打つたびにさがしても、入力を止めない）', () => {
+    const words = ['医療', '国債', '防衛', 'デジタル', '子育て', 'ＧＸ', '7010005013337', '厚生労働省', 'エネルギー 補助金', '株式会社', 'の', '税', '介護', '保育', 'あいうえおかきくけこ'];
+    searchAll(corpora, '準備運動');
+    const ms = words.map(w => {
+      const t = performance.now();
+      searchAll(corpora, w);
+      return performance.now() - t;
+    });
+    const sorted = [...ms].sort((a, b) => a - b);
+    const median = sorted[Math.floor(sorted.length / 2)]!;
+    // この機械では、ふつう 2〜6ms。ほかのテストと同時に動いても落ちないよう、余裕を大きくとる
+    expect(median).toBeLessThan(25);
+    expect(Math.max(...ms)).toBeLessThan(150);
+  });
+
+  it('「もっと見る」で件数をふやしても、重くならない（上位だけを手元に置く）', () => {
+    const t = performance.now();
+    const r = searchAll(corpora, 'の', { limits: { datasets: 95, projects: 95, payees: 95 } });
+    expect(performance.now() - t).toBeLessThan(150);
+    expect(r.kinds.datasets!.hits).toHaveLength(95);
+  });
+});
+
+describe('実際のデータ：並び', () => {
+  it('「国債」：名前（別名）が「国債」の予算の項目が、いちばん上のまとまり', () => {
+    const r = searchAll(corpora, '国債');
+    expect(kindsOf('国債')[0]).toBe('budget');
+    expect(r.kinds.budget!.hits[0]).toMatchObject({ id: 'bond', exact: true, href: '#flow/bond' });
+    expect(r.kinds.updates!.total).toBeGreaterThan(0);
+  });
+
+  it('「医療」：名前が「医療」の予算の内訳が先、ほかの種類は決まった順', () => {
+    const order = kindsOf('医療');
+    expect(order[0]).toBe('budget');
+    const rest = order.slice(1);
+    const rank = (k: SearchKind): number => SEARCH_KINDS.indexOf(k);
+    const r = searchAll(corpora, '医療');
+    // 強さが同じものどうしは、決まった順
+    for (let i = 1; i < rest.length; i++) {
+      const a = r.kinds[rest[i - 1]!]!;
+      const b = r.kinds[rest[i]!]!;
+      if (a.strength === b.strength) expect(rank(a.kind)).toBeLessThan(rank(b.kind));
+      else expect(a.strength).toBeGreaterThan(b.strength);
+    }
+  });
+
+  it('法人番号は、区切りや全角で打っても、その支出先だけに当たる', () => {
+    for (const q of ['7010005013337', '７０１０－００５０－１３３３７', '7010 0050 13337']) {
+      const r = searchAll(corpora, q);
+      expect(r.kinds.payees!.hits.map(h => h.id), q).toEqual(['7010005013337']);
+      expect(r.kinds.payees!.hits[0]).toMatchObject({ exact: true, href: '#payee/7010005013337' });
+      expect(kindsOf(q)[0]).toBe('payees');
+    }
+  });
+
+  it('6桁の事業IDは、その事業に当たる', () => {
+    const p = index.projects.find(x => x.id && x.n)!;
+    const r = searchCorpus(corpora.projects!, parseQuery(p.id), 5);
+    expect(r.hits[0]).toMatchObject({ id: p.id, exact: true, href: `#project/${p.id}` });
+  });
+
+  it('同じ点数の事業は、当初予算の大きい順（当初予算の無い事業は0として、いちばん下）', () => {
+    const r = searchCorpus(corpora.projects!, parseQuery('防衛'), 30);
+    for (let i = 1; i < r.hits.length; i++) {
+      const a = r.hits[i - 1]!;
+      const b = r.hits[i]!;
+      if (a.score === b.score) expect(a.yen ?? 0).toBeGreaterThanOrEqual(b.yen ?? 0);
+      else expect(a.score).toBeGreaterThan(b.score);
+    }
+    // 棒のもとは、出している行の中のいちばん大きい金額
+    expect(rowsMaxYen(r.hits)).toBe(Math.max(...r.hits.map(h => h.yen ?? 0)));
+  });
+
+  it('当初予算が0の事業・支出額が0の支出先は、「0円」ではなく金額なしの言い方で返す', () => {
+    const zero = index.projects.find(p => p.id && p.n && p.b <= 0);
+    if (zero) {
+      const h = searchCorpus(corpora.projects!, parseQuery(zero.id), 1).hits[0]!;
+      expect(h).toMatchObject({ id: zero.id, noYen: '当初予算なし' });
+      expect(h.yen).toBeUndefined();
+    }
+    const none = payees.items.find(c => c.a <= 0);
+    if (none) {
+      const h = searchCorpus(corpora.payees!, parseQuery(none.id), 1).hits[0]!;
+      expect(h).toMatchObject({ id: none.id, noYen: '金額の記載なし' });
+    }
+  });
+
+  it('府省の名前（「国土交通省」「総務省」）：その府省の動き・事業・データが先。名前が同じ支出先1件は、事業より下', () => {
+    for (const name of ['国土交通省', '総務省']) {
+      const r = searchAll(corpora, name, { limits: { projects: 30 } });
+      const order = kindsOf(name);
+      expect(order.indexOf('projects'), name).toBeLessThan(order.indexOf('payees'));
+      expect(r.kinds.projects!.strength, name).toBe(2);
+      // 事業は、その府省のものが当初予算の大きい順（題が府省の名前で始まる小さな事業が先に来ない）
+      const ministryId = index.ministries.find(m => m.name === name)!.id;
+      const own = index.projects.filter(p => p.id && p.n && p.m === ministryId);
+      const biggest = Math.max(...own.map(p => p.b));
+      const hits = r.kinds.projects!.hits;
+      expect(hits[0]!.yen, name).toBe(biggest);
+      for (let i = 1; i < hits.length; i++) expect(hits[i - 1]!.yen ?? 0).toBeGreaterThanOrEqual(hits[i]!.yen ?? 0);
+      expect(hits.every(h => h.context.startsWith(name)), name).toBe(true);
+    }
+  });
+
+  it('府省の名前が支出先にもある・ないで、並びが変わらない（厚生労働省・防衛省も、事業が支出先・データより先）', () => {
+    for (const name of ['厚生労働省', '防衛省', 'デジタル庁', 'こども家庭庁']) {
+      const order = kindsOf(name);
+      expect(order.indexOf('projects'), name).toBeLessThan(order.indexOf('datasets') < 0 ? 99 : order.indexOf('datasets'));
+      if (order.includes('payees')) expect(order.indexOf('projects'), name).toBeLessThan(order.indexOf('payees'));
+    }
+  });
+
+  it('長音：「コンピューター」と「コンピュータ」は同じだけ当たる', () => {
+    const a = searchAll(corpora, 'コンピューター');
+    const b = searchAll(corpora, 'コンピュータ');
+    for (const k of SEARCH_KINDS) expect(a.kinds[k]?.total, k).toBe(b.kinds[k]?.total);
+    expect(SEARCH_KINDS.reduce((n, k) => n + (a.kinds[k]?.total ?? 0), 0)).toBeGreaterThan(6);
+  });
+
+  it('同じ点数のデータセットは、更新日の新しい順', () => {
+    const r = searchCorpus(corpora.datasets!, parseQuery('統計'), 30);
+    for (let i = 1; i < r.hits.length; i++) {
+      const a = r.hits[i - 1]!;
+      const b = r.hits[i]!;
+      if (a.score === b.score) expect((a.date ?? '') >= (b.date ?? '')).toBe(true);
+    }
+  });
+
+  it('定例の発表（人事など）は、ことわらなければ出さず、数だけ返す', () => {
+    const noisy = model.updates.find(u => u.noise);
+    if (!noisy) return;
+    const word = noisy.title.slice(0, 8);
+    const plain = searchCorpus(corpora.updates!, parseQuery(word), 50);
+    const all = searchCorpus(corpora.updates!, parseQuery(word), 50, { noise: true });
+    expect(plain.hits.some(h => h.id === noisy.id)).toBe(false);
+    expect(all.hits.some(h => h.id === noisy.id)).toBe(true);
+    expect(plain.hidden).toBeGreaterThan(0);
+    expect(all.total).toBe(plain.total + plain.hidden);
+  });
+});
+
+describe('実際のデータ：結果の形', () => {
+  it.each(Object.values(corpora).map(c => [c!.kind, c!] as [string, Corpus]))('%s：どの行も、題と行き先がある', (_, c) => {
+    // 1文字のことばなら、ほとんどの項目に当たる
+    for (const w of ['の', '事業', '法']) {
+      for (const h of searchCorpus(c, parseQuery(w), 40, { noise: true }).hits) {
+        expect(h.title.trim()).not.toBe('');
+        expect(h.context).not.toMatch(/undefined|null|NaN/);
+        // 外へのリンクは、データセットのページか、案件の公式のページ（動きの無い案件）
+        if (h.external) expect(h.href).toMatch(c.kind === 'datasets' ? /^https:\/\/data\.e-gov\.go\.jp\/data\/dataset\// : /^https:\/\//);
+        if (h.external) expect(['datasets', 'matters']).toContain(c.kind);
+        else expect(h.href).toMatch(/^#(updates|watch|find|flow|project|payee)\/[^/\s]+$/);
+        if (h.yen !== undefined) expect(Number.isFinite(h.yen) && h.yen > 0).toBe(true);
+        if (h.source) expect(h.source.url).toMatch(/^https:\/\//);
+        if (h.date !== undefined) expect(h.date).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+      }
+    }
+  });
+
+  it('制度と同じとされたJグランツの補助金は、制度の1行にまとまる（補助金の名前でさがしても、制度の行が出る）', () => {
+    const open = new Set(filterJGrants(model.data.jgrants.items, { query: '', area: '' }, TODAY).map(g => g.id));
+    let merged = 0;
+    for (const p of model.programs) {
+      const key = canonicalKey(model.watchIndex, programKey(p.id));
+      const gid = key.startsWith('jg:') ? key.slice(3) : null;
+      const g = gid && open.has(gid) ? model.data.jgrants.items.find(x => x.id === gid) : null;
+      if (!g) continue;
+      merged++;
+      const ids = searchCorpus(corpora.programs!, parseQuery(g.title), 50).hits.map(h => h.id);
+      expect(ids, g.title).toContain(p.id);
+      expect(ids, g.title).not.toContain(`jgrants:${g.id}`);
+    }
+    // いまのデータでは、少なくとも1つはまとまっている（まとまるものが無くなったら、このテストは何も見ていない）
+    expect(merged).toBeGreaterThan(0);
+    const r = searchCorpus(corpora.programs!, parseQuery('補助金'), 500);
+    const hrefs = r.hits.map(h => h.href);
+    expect(new Set(hrefs).size).toBe(hrefs.length);
+  });
+});
+
+describe('実際のデータ：追える案件の行き先', () => {
+  it('どの案件も、ウォッチの画面のその案件（#watch/<ID>）へ行く', () => {
+    const r = searchCorpus(corpora.matters!, parseQuery('の'), 100);
+    for (const m of model.matters) {
+      const h = searchCorpus(corpora.matters!, parseQuery(m.title), 50).hits.find(x => x.id === m.id);
+      if (!h) continue;
+      expect(h.href, m.id).toBe('#watch/' + encodeURIComponent(m.id));
+      expect(h.external, m.id).toBe(false);
+    }
+    expect(r.total).toBeGreaterThan(0);
+  });
+});
+
+describe('実際のデータ：ことばの例', () => {
+  it('すぐにさがせる4種類のうち3種類以上に当たることばを、予算の項目の名前からえらぶ', () => {
+    const small = [corpora.updates!, corpora.matters!, corpora.programs!, corpora.budget!];
+    const t = performance.now();
+    const ex = exampleWords(small, candidateWords(model.budget), 6, 3);
+    expect(performance.now() - t).toBeLessThan(200);
+    expect(ex.length).toBeGreaterThanOrEqual(3);
+    for (const e of ex) {
+      const r = searchAll(corpora, e.word);
+      const hitKinds = SEARCH_KINDS.filter(k => (r.kinds[k]?.total ?? 0) > 0);
+      expect(hitKinds.length, e.word).toBeGreaterThanOrEqual(3);
+    }
+  });
+});

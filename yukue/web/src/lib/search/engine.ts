@@ -1,0 +1,285 @@
+/**
+ * 「さがす」の中心。そろえておいた項目（Corpus）を、ことばでさがして点数をつけ、種類ごとに上から返す。
+ *
+ * 決まり：
+ *   ・全角と半角、大文字と小文字、カタカナとひらがなのちがいは気にしない（lib/text.ts の foldText）
+ *   ・空白で区切ったことばは、すべてを含むものだけが当たる（どの欄に含まれていてもよい）
+ *   ・点数は、ことばごとに「いちばん重い欄」の重みを足したもの。題に当たれば、説明に当たるより高い
+ *   ・名前がことば全体とぴったり同じなら大きく加点し、ことばで始まるなら少し加点する
+ *   ・府省・機関の欄がことば全体とぴったり同じもの（「国土交通省」とさがしたときの、国土交通省の事業）は、みな同じ点数にする。
+ *     題が「国土交通省…」で始まる小さな事業ではなく、その府省の大きな事業から（金額・日付の順に）並ぶように
+ *   ・同じ点数なら、種類ごとの並び（新しい順・金額の大きい順など。Doc.rank）、それも同じならデータの順
+ *   ・かなの終わりの長音（ー）は、ことばの側で外してくらべる（「コンピューター」と「コンピュータ」は、どちらでも両方に当たる）
+ *   ・13桁の法人番号（空白やハイフンが入っていてもよい）は、その支出先に直接当てる。6桁の事業IDも同じ
+ * 種類ごとの並べ方とは別に、種類（まとまり）の並べ方は orderKinds に書く。
+ */
+import { foldText, markTerms, queryTerms } from '../text.ts';
+import { BONUS, SEARCH_KINDS, type Corpus, type Doc, type FieldSpec, type KindResult, type SearchHit, type SearchKind, type SearchOptions, type Strength } from './types.ts';
+
+/** 1つの種類について、はじめに出す件数 */
+export const FIRST_LIMIT = 5;
+
+type FieldValue = string | readonly string[] | null | undefined;
+
+/** 欄の値を、そろえた1つの文字列にする。並び（別名など）は改行でつなぐ（ことばは改行をまたがない） */
+export function foldField(v: FieldValue): string {
+  if (v == null) return '';
+  if (typeof v === 'string') return foldText(v);
+  return v
+    .map(foldText)
+    .filter(Boolean)
+    .join('\n');
+}
+
+/** 欄の値を、画面に出す1つの文字列にする（並びは「、」でつなぐ） */
+export function rawField(v: FieldValue): string {
+  if (v == null) return '';
+  if (typeof v === 'string') return v;
+  return v.filter(Boolean).join('、');
+}
+
+/** 1件を、さがしやすい形にする（そろえるのは、ここで1回だけ） */
+export function makeDoc(values: readonly FieldValue[], rank: number, extra: { code?: string; noise?: boolean } = {}): Doc {
+  const f = values.map(foldField);
+  const doc: Doc = { f, all: f.filter(Boolean).join('\n'), rank: Number.isFinite(rank) ? rank : 0 };
+  if (extra.code) doc.code = extra.code;
+  if (extra.noise) doc.noise = true;
+  return doc;
+}
+
+/* ---------- ことば ---------- */
+
+export interface Query {
+  /** 打ったままのことば（前後の空白を除く） */
+  text: string;
+  /** そろえたことば（同じことばは1つに） */
+  terms: string[];
+  /** そろえたことばを、1つの空白でつないだもの（名前とくらべる） */
+  whole: string;
+  /** 13桁の法人番号として読めるとき、その数字 */
+  corp: string | null;
+  /** 6桁の事業IDとして読めるとき、その数字 */
+  projectId: string | null;
+}
+
+/** 番号の区切りに使われる文字（空白・ハイフンのなかま。日本語入力で打った「ー」も含める） */
+const NUMBER_SEPARATORS = /[\s\-‐‑‒–—―−ー]/g;
+
+/** かな（そろえたあとなので、ひらがな）の終わりの長音を外す。「こんぴゅーたー」→「こんぴゅーた」。長音だけのことばはそのまま */
+export const trimLongVowel = (term: string): string => term.replace(/([ぁ-ゖ])ー+$/, '$1');
+
+export function parseQuery(text: string): Query {
+  // 終わりの長音を外したことばは、長音のある書き方にも、ない書き方にも含まれる（部分一致でさがすので）
+  const terms = [...new Set(queryTerms(text).map(trimLongVowel))];
+  const folded = foldText(text);
+  // 全角の数字やハイフンは foldText（NFKC）で半角になる。区切りを取って、数字だけかを見る
+  const compact = folded.replace(NUMBER_SEPARATORS, '');
+  return {
+    text: text.trim(),
+    terms,
+    whole: terms.join(' '),
+    corp: /^\d{13}$/.test(compact) ? compact : null,
+    projectId: /^\d{6}$/.test(folded) ? folded : null
+  };
+}
+
+/** 何かをさがせることばか（空白だけではないか） */
+export const hasQuery = (q: Query): boolean => q.terms.length > 0;
+
+/* ---------- 1件の点数 ---------- */
+
+export interface Scored {
+  score: number;
+  exact: boolean;
+  /** 府省・機関の欄が、ことば全体とぴったり同じ */
+  org: boolean;
+  /** 題に、すべてのことばを含む */
+  titled: boolean;
+}
+
+/** 名前の終わりの長音も、ことばと同じように外してくらべる（「データー」という名前は「データ」とぴったり同じ） */
+const trimNameLong = (name: string): string => (name.includes(' ') ? name.split(' ').map(trimLongVowel).join(' ') : trimLongVowel(name));
+
+/** 名前の欄（複数の名前は改行でつないである）が、ことば全体とぴったり同じか（2）、ことばで始まるか（1） */
+function nameMatch(value: string, whole: string): 0 | 1 | 2 {
+  if (!value || !whole) return 0;
+  let best: 0 | 1 | 2 = 0;
+  for (const name of value.includes('\n') ? value.split('\n') : [value]) {
+    if (name === whole || trimNameLong(name) === whole) return 2;
+    if (name.startsWith(whole)) best = 1;
+  }
+  return best;
+}
+
+/** 当たらなければ null */
+export function scoreDoc(doc: Doc, fields: readonly FieldSpec[], q: Query): Scored | null {
+  if (doc.code && (doc.code === q.corp || doc.code === q.projectId)) return { score: BONUS.exact * 2, exact: true, org: false, titled: true };
+  if (!q.terms.length) return null;
+  for (const t of q.terms) if (!doc.all.includes(t)) return null;
+  let score = 0;
+  const title = doc.f[0] ?? '';
+  let titled = true;
+  for (const t of q.terms) {
+    if (titled && !title.includes(t)) titled = false;
+    let best = 0;
+    for (let k = 0; k < fields.length; k++) {
+      const spec = fields[k];
+      const v = doc.f[k];
+      if (spec && v && spec.w > best && v.includes(t)) best = spec.w;
+    }
+    score += best;
+  }
+  let named: 0 | 1 | 2 = 0;
+  let org = false;
+  for (let k = 0; k < fields.length; k++) {
+    const spec = fields[k];
+    if (spec?.org && !org && doc.f[k] === q.whole) org = true;
+    if (!spec?.name || named === 2) continue;
+    const m = nameMatch(doc.f[k] ?? '', q.whole);
+    if (m > named) named = m;
+  }
+  if (named === 2) score += BONUS.exact;
+  // 府省・機関の名前でさがしたときは、その府省・機関のものをみな同じ点数にする（題の書き出しで差をつけない）
+  else if (org) score = BONUS.org;
+  else if (named === 1) score += BONUS.prefix;
+  return { score, exact: named === 2, org, titled };
+}
+
+/* ---------- 当たった所の抜き出し ---------- */
+
+const BEFORE = 14;
+const AFTER = 36;
+
+/**
+ * 題にないことばが当たったとき、どこに当たったかを短く抜き出す（「説明：…年金・医療・介護…」）。
+ * 抜き出してよい欄（FieldSpec.ex）だけを見る。題にすべてのことばがあれば undefined。
+ */
+export function excerptOf(doc: Doc, fields: readonly FieldSpec[], raw: readonly string[], terms: readonly string[]): string | undefined {
+  const title = doc.f[0] ?? '';
+  const missing = terms.filter(t => !title.includes(t));
+  if (!missing.length) return undefined;
+  for (let k = 1; k < fields.length; k++) {
+    const spec = fields[k];
+    const v = doc.f[k];
+    const text = raw[k];
+    if (!spec?.ex || !v || !text || !missing.some(t => v.includes(t))) continue;
+    const parts = markTerms(text.replace(/\s+/g, ' ').trim(), terms);
+    const at = parts.findIndex(p => p.hit);
+    if (at < 0) continue;
+    const before = parts.slice(0, at).map(p => p.text).join('');
+    const after = parts.slice(at).map(p => p.text).join('');
+    const head = before.length > BEFORE ? '…' + before.slice(before.length - BEFORE) : before;
+    const tail = after.length > AFTER ? after.slice(0, AFTER) + '…' : after;
+    return `${spec.label ? spec.label + '：' : ''}${head}${tail}`;
+  }
+  return undefined;
+}
+
+/* ---------- 1つの種類をさがす ---------- */
+
+interface Cand {
+  i: number;
+  score: number;
+  rank: number;
+  exact: boolean;
+}
+
+/** 並び：点数の高い順 → rank の大きい順 → データの順 */
+const before = (a: Cand, b: Cand): boolean => a.score > b.score || (a.score === b.score && (a.rank > b.rank || (a.rank === b.rank && a.i < b.i)));
+
+/**
+ * 1つの種類をさがす。当たった件数と、上から limit 件を返す。
+ * 当たったものを全部並べかえずに、上位 limit 件だけを手元に置いておく（何千件当たっても重くならないように）。
+ */
+export function searchCorpus(corpus: Corpus, q: Query, limit: number = FIRST_LIMIT, opts: { noise?: boolean } = {}): KindResult {
+  const top: Cand[] = [];
+  let total = 0;
+  let hidden = 0;
+  let exact = false;
+  let strength: Strength = 0;
+  const { docs, fields } = corpus;
+  const cap = Math.max(0, Math.floor(limit));
+  for (let i = 0; i < docs.length; i++) {
+    const doc = docs[i];
+    if (!doc) continue;
+    const s = scoreDoc(doc, fields, q);
+    if (!s) continue;
+    if (doc.noise && !opts.noise) {
+      hidden++;
+      continue;
+    }
+    total++;
+    if (s.exact) exact = true;
+    if (s.exact || s.org) strength = 2;
+    else if (s.titled && strength < 1) strength = 1;
+    if (!cap) continue;
+    const c: Cand = { i, score: s.score, rank: doc.rank, exact: s.exact };
+    if (top.length === cap) {
+      const last = top[cap - 1];
+      if (!last || !before(c, last)) continue;
+      top.pop();
+    }
+    // 上位の並びの中の、入る場所をさがして入れる（cap は小さいので、前から見れば足りる）
+    let at = top.length;
+    while (at > 0) {
+      const prev = top[at - 1];
+      if (!prev || before(prev, c)) break;
+      at--;
+    }
+    top.splice(at, 0, c);
+  }
+  const hits: SearchHit[] = top.map(c => {
+    const doc = docs[c.i] as Doc;
+    const hit: SearchHit = { ...corpus.hit(c.i), score: c.score, exact: c.exact };
+    const excerpt = q.terms.length ? excerptOf(doc, fields, corpus.raw(c.i), q.terms) : undefined;
+    if (excerpt) hit.excerpt = excerpt;
+    return hit;
+  });
+  return { kind: corpus.kind, total, hidden, hits, exact, strength };
+}
+
+export type Corpora = Partial<Record<SearchKind, Corpus>>;
+
+export interface SearchResults {
+  query: Query;
+  /** さがせた種類の結果（データがまだ無い種類は入らない） */
+  kinds: Partial<Record<SearchKind, KindResult>>;
+}
+
+/** 手元にあるすべての種類をさがす */
+export function searchAll(corpora: Corpora, text: string, opts: SearchOptions = {}): SearchResults {
+  const query = parseQuery(text);
+  const kinds: Partial<Record<SearchKind, KindResult>> = {};
+  for (const kind of SEARCH_KINDS) {
+    const corpus = corpora[kind];
+    if (!corpus) continue;
+    kinds[kind] = searchCorpus(corpus, query, opts.limits?.[kind] ?? FIRST_LIMIT, { noise: opts.noise });
+  }
+  return { query, kinds };
+}
+
+/**
+ * 種類（まとまり）を出す順。
+ * 決まり：当たり方の強い種類を先に出す。強さは3段階（types.ts の Strength）。
+ *   ① 名前、または府省・機関の名前が、ことばとぴったり同じものがある種類（法人番号・事業IDが当たった種類も）
+ *   ② 題にすべてのことばを含むものがある種類
+ *   ③ 説明や府省の名前の一部などにだけ当たった種類（「防衛」とさがして、防衛省の事業に当たった、など）
+ * 同じ段階の中は、決まった順（SEARCH_KINDS）のまま。
+ * 「国債」とさがして、名前が「国債（借金）」（別名「国債」）の予算の項目が、題に「国債」を含むだけの動きの下に沈まないように。
+ * また、府省の名前に当たっただけの何千件の事業が、題に当たった制度より先に来ないように。
+ * 「国土交通省」とさがしたときは、国土交通省の動き・事業・データが①になり、名前が「国土交通省」の支出先1件だけが
+ * 事業より先に来ることはない（同じ段階なので、決まった順で事業が先）。
+ * 点数そのものを種類をまたいでくらべないのは、種類によって欄の数も件数もちがい、くらべても意味がないから。
+ */
+export function orderKinds(results: readonly Pick<KindResult, 'kind' | 'strength'>[]): SearchKind[] {
+  const pos = (k: SearchKind): number => SEARCH_KINDS.indexOf(k);
+  return [...results].sort((a, b) => b.strength - a.strength || pos(a.kind) - pos(b.kind)).map(r => r.kind);
+}
+
+/** 当たったものが1件でもあるか（ことばの例をえらぶとき用。全部を数えずに、見つけたところでやめる） */
+export function anyMatch(corpus: Corpus, q: Query): boolean {
+  for (const doc of corpus.docs) {
+    if (!doc.noise && scoreDoc(doc, corpus.fields, q)) return true;
+  }
+  return false;
+}

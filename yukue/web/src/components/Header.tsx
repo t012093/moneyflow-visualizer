@@ -47,6 +47,10 @@ export function Header({ view, dock, changes = 0, onToggleDock }: NavProps) {
           ))}
         </nav>
         <div className="hdr-act">
+          {/* どの画面からも「さがす」へ行けるようにする（どの幅でもアイコンだけ） */}
+          <a className="hdr-link hdr-ico" href="#search" aria-current={current(view, 'search')} aria-label="さがす" title="さがす">
+            <Ic name="search" />
+          </a>
           {/* 文字のナビが入りきらない幅では、ウォッチは目のアイコンにし、変化があれば点を付ける */}
           <a
             className="hdr-link m-only"

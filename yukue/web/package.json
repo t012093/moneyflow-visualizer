@@ -15,7 +15,8 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "browser-check": "node scripts/browser-check.cjs",
-    "browser-check-projects": "node scripts/browser-check-projects.cjs"
+    "browser-check-projects": "node scripts/browser-check-projects.cjs",
+    "browser-check-search": "node scripts/browser-check-search.cjs"
   },
   "engines": {
     "node": ">=22.12.0"

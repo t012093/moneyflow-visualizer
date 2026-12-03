@@ -1,0 +1,334 @@
+import { describe, expect, it } from 'vitest';
+import { budget, update } from '../../test/fixtures.ts';
+import { catalog, grants, matters, programs, rsIndex, rsPayees } from '../../test/searchFixtures.ts';
+import { argParams, parseRoute, routeHref } from '../../state/route.ts';
+import { EMPTY_ARG, parseSearchArg, plainSearchArg, searchArg } from './arg.ts';
+import { budgetCorpus, datasetsCorpus, mattersCorpus, payeesCorpus, programsCorpus, projectsCorpus, updatesCorpus } from './corpora.ts';
+import { parseQuery, searchAll, type Corpora } from './engine.ts';
+import { candidateWords, exampleWords } from './examples.ts';
+import type { SearchHit } from './types.ts';
+import {
+  ALL_READY,
+  announce,
+  barPercent,
+  firstRows,
+  groupPlan,
+  groupSources,
+  hiddenOf,
+  listHref,
+  nextRows,
+  noHitHelp,
+  programsWhat,
+  rowDate,
+  rowsMaxYen,
+  stateOf,
+  tallies,
+  totalOf,
+  waitBlocks,
+  type KindStates
+} from './view.ts';
+
+describe('アドレス（#search/そのさき）', () => {
+  it('ことばだけのときは、短い形（textArg）で書き、読める', () => {
+    expect(searchArg({ q: '医療', kind: null, noise: false })).toBe('%E5%8C%BB%E7%99%82');
+    expect(plainSearchArg('医療 介護')).toBe('%E5%8C%BB%E7%99%82%20%E4%BB%8B%E8%AD%B7');
+    expect(parseSearchArg('%E5%8C%BB%E7%99%82')).toEqual({ q: '医療', kind: null, noise: false });
+  });
+
+  it('何も無ければ空', () => {
+    expect(parseSearchArg('')).toEqual(EMPTY_ARG);
+    expect(searchArg(EMPTY_ARG)).toBe('');
+    expect(searchArg({ q: '   ', kind: null, noise: false })).toBe('');
+  });
+
+  it('種類で絞っているとき、定例の発表も出すときは、名前つきの形', () => {
+    const arg = searchArg({ q: '医療', kind: 'projects', noise: false });
+    expect(argParams(arg).get('k')).toBe('projects');
+    expect(parseSearchArg(arg)).toEqual({ q: '医療', kind: 'projects', noise: false });
+    expect(parseSearchArg(searchArg({ q: '人事', kind: null, noise: true }))).toEqual({ q: '人事', kind: null, noise: true });
+  });
+
+  it('ことばが空なら、絞り込みも定例の発表の指定も持たない（書くときも、読むときも）', () => {
+    expect(searchArg({ q: '', kind: 'datasets', noise: false })).toBe('');
+    expect(searchArg({ q: '  ', kind: 'projects', noise: true })).toBe('');
+    expect(parseSearchArg('q=&k=projects')).toEqual(EMPTY_ARG);
+    expect(parseSearchArg('k=projects&n=1')).toEqual(EMPTY_ARG);
+    expect(parseSearchArg('q=%E5%8C%BB%E7%99%82&k=projects')).toEqual({ q: '医療', kind: 'projects', noise: false });
+  });
+
+  it('知らない種類は無視する', () => {
+    expect(parseSearchArg('q=a&k=nothing')).toEqual({ q: 'a', kind: null, noise: false });
+    expect(parseSearchArg('q=a&n=yes')).toEqual({ q: 'a', kind: null, noise: false });
+  });
+
+  it('「=」「&」「%」「+」を含むことばも、どちらの形でも行って戻る', () => {
+    for (const q of ['q=1&k=projects', 'A&B', '100%', 'a+b', '#flow/x', 'ＧＸ　補助金']) {
+      for (const kind of [null, 'payees'] as const) {
+        const arg = searchArg({ q, kind, noise: false });
+        expect(parseSearchArg(arg).q, `${q} ${kind}`).toBe(q.replace(/[\s　]+/g, ' '));
+        expect(parseSearchArg(arg).kind).toBe(kind);
+      }
+    }
+  });
+
+  it('前後の空白、空白の並びを整える', () => {
+    expect(parseSearchArg(plainSearchArg('  医療　　介護 '))).toEqual({ q: '医療 介護', kind: null, noise: false });
+    expect(searchArg({ q: ' 医療 ', kind: null, noise: false })).toBe('%E5%8C%BB%E7%99%82');
+  });
+
+  it('% の形が壊れていても止まらない', () => {
+    expect(parseSearchArg('%E5%8C')).toEqual({ q: '%E5%8C', kind: null, noise: false });
+  });
+
+  it('ほかの画面からのリンク（#search/<textArg>）が、この画面の形として読める', () => {
+    const r = parseRoute(routeHref('search', plainSearchArg('国債')));
+    expect(r.view).toBe('search');
+    expect(parseSearchArg(r.arg).q).toBe('国債');
+  });
+});
+
+describe('ことばの例', () => {
+  it('予算の項目の名前を、2〜6文字のことばに分ける（同じことばは1つ）', () => {
+    const words = candidateWords(budget);
+    expect(words).toContain('社会保障');
+    expect(words).toContain('国債');
+    expect(words).toContain('借金');
+    expect(words.every(w => w.length >= 2 && w.length <= 6)).toBe(true);
+    expect(new Set(words).size).toBe(words.length);
+  });
+
+  it('いくつもの種類に当たることばを、多い順にえらぶ（足りない種類のことばは外す）', () => {
+    const corpora = [
+      updatesCorpus([update({ id: 'u1', title: '医療の発表' }), update({ id: 'u2', title: '国債の発行' })]),
+      budgetCorpus(budget),
+      projectsCorpus(rsIndex),
+      payeesCorpus(rsPayees),
+      datasetsCorpus(catalog)
+    ];
+    // 防衛は予算と事業の2種類だけ、国債は動き・予算・国のデータの3種類、医療は5種類すべて
+    const ex = exampleWords(corpora, ['防衛', '国債', '医療', 'なにもない'], 6, 3);
+    expect(ex).toEqual([
+      { word: '医療', kinds: 5 },
+      { word: '国債', kinds: 3 }
+    ]);
+    expect(exampleWords(corpora, ['防衛', '国債', '医療'], 6, 2).map(e => e.word)).toEqual(['医療', '国債', '防衛']);
+    expect(exampleWords(corpora, ['防衛', '医療', '国債'], 1, 3)).toEqual([{ word: '医療', kinds: 5 }]);
+    expect(exampleWords(corpora, ['なにもない', '  '], 6, 1)).toEqual([]);
+  });
+});
+
+const corpora: Corpora = {
+  updates: updatesCorpus([update({ id: 'u1', title: '国債の発行予定額' }), update({ id: 'u2', title: '医療の人事', noise: true })]),
+  matters: mattersCorpus(matters),
+  programs: programsCorpus(programs, grants),
+  budget: budgetCorpus(budget),
+  projects: projectsCorpus(rsIndex),
+  payees: payeesCorpus(rsPayees),
+  datasets: datasetsCorpus(catalog)
+};
+
+const LOADING: KindStates = { ...ALL_READY, projects: 'loading', payees: 'loading', datasets: 'loading' };
+const ABSENT: KindStates = { ...ALL_READY, projects: 'absent', payees: 'absent', datasets: 'failed' };
+
+describe('種類ごとの件数と状態', () => {
+  it('数えられた種類だけ件数を持つ。並びは決まった順', () => {
+    const r = searchAll(corpora, '医療');
+    const t = tallies(r, LOADING);
+    expect(t.map(x => x.kind)).toEqual(['updates', 'matters', 'programs', 'budget', 'projects', 'payees', 'datasets']);
+    expect(t.find(x => x.kind === 'projects')).toEqual({ kind: 'projects', state: 'loading', total: null, strength: 0 });
+    expect(t.find(x => x.kind === 'budget')).toMatchObject({ state: 'ready', total: 2, strength: 2 });
+    expect(t.find(x => x.kind === 'programs')).toMatchObject({ state: 'ready', total: 4, strength: 1 });
+    // 定例の発表（医療の人事）は数えない
+    expect(t.find(x => x.kind === 'updates')?.total).toBe(0);
+    expect(totalOf(t)).toBe(1 + 4 + 2);
+  });
+
+  it('まだ1回もさがしていなくても、状態だけは出せる', () => {
+    expect(tallies(null, ABSENT).map(x => x.total)).toEqual([null, null, null, null, null, null, null]);
+  });
+});
+
+describe('まとまりを出す順', () => {
+  it('当たった種類を強い順に、そのあとに読めていない種類。0件の種類は出さない', () => {
+    const r = searchAll({ updates: corpora.updates, budget: corpora.budget, programs: corpora.programs }, '国債');
+    expect(groupPlan(r, LOADING, null)).toEqual([
+      { kind: 'budget', state: 'ready' },
+      { kind: 'updates', state: 'ready' },
+      { kind: 'projects', state: 'loading' },
+      { kind: 'payees', state: 'loading' },
+      { kind: 'datasets', state: 'loading' }
+    ]);
+  });
+
+  it('絞り込んでいれば、その種類だけ（0件でも、読めていなくても）', () => {
+    const r = searchAll(corpora, '国債');
+    expect(groupPlan(r, ALL_READY, 'payees')).toEqual([{ kind: 'payees', state: 'ready' }]);
+    expect(groupPlan(r, ABSENT, 'datasets')).toEqual([{ kind: 'datasets', state: 'failed' }]);
+  });
+
+  it('何も当たらず、すべて読めていれば、まとまりは無い', () => {
+    expect(groupPlan(searchAll(corpora, 'あいうえおかきくけこ'), ALL_READY, null)).toEqual([]);
+  });
+
+  it('当たったのが定例の発表だけの政策の動きも、まとまりにする（「出す」を押せるように）。当たった種類のあと、読めていない種類の前', () => {
+    const only = searchAll(corpora, '人事');
+    expect(only.kinds.updates).toMatchObject({ total: 0, hidden: 1 });
+    expect(hiddenOf(only)).toBe(1);
+    expect(groupPlan(only, ALL_READY, null)).toEqual([{ kind: 'updates', state: 'ready' }]);
+    const r = searchAll(corpora, '医療');
+    const plan = groupPlan(r, LOADING, null);
+    expect(plan.map(g => g.kind)).toEqual(['budget', 'matters', 'programs', 'updates', 'projects', 'payees', 'datasets']);
+    // 定例の発表も出しているときは、ふつうの当たりとして並ぶ
+    expect(hiddenOf(searchAll(corpora, '人事', { noise: true }))).toBe(0);
+    expect(hiddenOf(null)).toBe(0);
+  });
+
+  it('読めていない種類は、状態ごとに1つにまとめる（まだ集めていない3種類を3回言わない）', () => {
+    expect(waitBlocks(groupPlan(searchAll(corpora, '国債'), LOADING, null))).toEqual([{ state: 'loading', kinds: ['projects', 'payees', 'datasets'] }]);
+    expect(waitBlocks(groupPlan(searchAll(corpora, '国債'), ABSENT, null))).toEqual([
+      { state: 'absent', kinds: ['projects', 'payees'] },
+      { state: 'failed', kinds: ['datasets'] }
+    ]);
+    expect(waitBlocks(groupPlan(searchAll(corpora, '国債'), ALL_READY, null))).toEqual([]);
+  });
+});
+
+describe('読み上げる文', () => {
+  it('何種類で何件か。読み込み中の種類も言う', () => {
+    const r = searchAll(corpora, '医療');
+    expect(announce(r.query, tallies(r, ALL_READY))).toBe('医療：6種類で 15件見つかりました。');
+    expect(announce(r.query, tallies(r, LOADING))).toBe('医療：3種類で 7件見つかりました。事業、支出先、国のデータ・資料は読み込み中です。');
+  });
+
+  it('見つからないとき、絞り込み中のとき、何も打っていないとき', () => {
+    const none = searchAll(corpora, 'あいうえお');
+    expect(announce(none.query, tallies(none, ALL_READY))).toBe('あいうえお：見つかりませんでした。');
+    const r = searchAll(corpora, '医療');
+    expect(announce(r.query, tallies(r, ALL_READY), 'projects')).toBe('医療：事業で 3件見つかりました。');
+    expect(announce(r.query, tallies(r, ALL_READY), 'updates')).toBe('医療：政策の動きには見つかりませんでした。');
+    expect(announce(parseQuery('  '), tallies(r, ALL_READY))).toBe('');
+  });
+
+  it('絞り込んだ種類が読み込み中なら、それだけを言う（まださがしていないので「見つからない」とは言わない）', () => {
+    const r = searchAll(corpora, '医療');
+    expect(announce(r.query, tallies(r, LOADING), 'payees')).toBe('医療：支出先は読み込み中です。');
+    expect(announce(r.query, tallies(r, LOADING), 'budget')).toBe('医療：予算の項目で 2件見つかりました。');
+  });
+
+  it('何も当たらず、まだ読み込み中の種類があれば、画面の見出しと同じ「いまのところ見つかっていません」', () => {
+    const none = searchAll(corpora, 'あいうえお');
+    expect(announce(none.query, tallies(none, LOADING))).toBe('あいうえお：いまのところ見つかっていません。事業、支出先、国のデータ・資料は読み込み中です。');
+  });
+
+  it('出していない定例の発表があれば、その件数も言う。当たったのがそれだけなら「見つからない」とは言わない', () => {
+    const only = searchAll(corpora, '人事');
+    expect(announce(only.query, tallies(only, ALL_READY), null, hiddenOf(only))).toBe('人事：当たったのは、定例の発表（人事・入札・会見など） 1件だけです。いまは出していません。');
+    expect(announce(only.query, tallies(only, ALL_READY), 'updates', 1)).toBe('人事：当たったのは、定例の発表（人事・入札・会見など） 1件だけです。いまは出していません。');
+    const r = searchAll(corpora, '医療');
+    expect(announce(r.query, tallies(r, ALL_READY), null, hiddenOf(r))).toBe('医療：6種類で 15件見つかりました。ほかに、定例の発表（人事・入札・会見など）が 1件あります。');
+    // ほかの種類に絞っているときは言わない
+    expect(announce(r.query, tallies(r, ALL_READY), 'projects', 1)).toBe('医療：事業で 3件見つかりました。');
+  });
+
+  it('件数は3けたごとに区切る', () => {
+    const t = tallies(null, ALL_READY).map(x => (x.kind === 'datasets' ? { ...x, total: 12345 } : x));
+    expect(announce(parseQuery('の'), t)).toBe('の：1種類で 12,345件見つかりました。');
+  });
+});
+
+describe('見つからなかったときの次の手', () => {
+  it('2語以上なら、1語ずつためせるように。さがせなかった種類と、読み込み中の種類', () => {
+    expect(noHitHelp(parseQuery('医療　ＤＸ 東京'), ABSENT)).toEqual({ words: ['医療', 'ＤＸ', '東京'], skipped: ['projects', 'payees', 'datasets'], loading: [] });
+    expect(noHitHelp(parseQuery('医療'), LOADING)).toEqual({ words: [], skipped: [], loading: ['projects', 'payees', 'datasets'] });
+  });
+
+  it('同じことばを2回打っても、1語として数える', () => {
+    expect(noHitHelp(parseQuery('医療 医療'), ALL_READY).words).toEqual([]);
+  });
+});
+
+describe('件数・リンク・日付・棒', () => {
+  it('はじめに出す件数と、「もっと見る」のあとの件数', () => {
+    expect(firstRows(false)).toBe(5);
+    expect(firstRows(true)).toBe(30);
+    expect(nextRows(5, 100)).toBe(35);
+    expect(nextRows(35, 50)).toBe(50);
+    expect(nextRows(5, 0)).toBe(0);
+  });
+
+  it('事業と支出先の一覧へのリンク', () => {
+    expect(listHref('projects', '医療 介護')).toBe('#projects/q=%E5%8C%BB%E7%99%82+%E4%BB%8B%E8%AD%B7');
+    expect(listHref('payees', 'A&B')).toBe('#projects/tab=payees&q=A%26B');
+    expect(argParams(parseRoute(listHref('payees', 'A&B')).arg).get('q')).toBe('A&B');
+  });
+
+  it('日付：きょうと同じ年なら月日だけ、ちがえば年も。種類の呼び名を付ける', () => {
+    expect(rowDate({ date: '2026-11-25', dateRole: 'event' }, '2026-12-02')).toEqual({ text: '11.25', long: '2026年11月25日', label: '' });
+    expect(rowDate({ date: '2027-01-31', dateRole: 'deadline' }, '2026-12-02')).toEqual({ text: '2027.01.31', long: '2027年1月31日', label: '締切' });
+    expect(rowDate({ date: '2021-03-05', dateRole: 'updated' }, '2026-12-02')?.label).toBe('更新');
+    expect(rowDate({}, '2026-12-02')).toBeNull();
+    expect(rowDate({ date: '2026-13-40', dateRole: 'event' }, '2026-12-02')).toBeNull();
+  });
+
+  it('棒の長さ：いちばん大きい金額に対する割合。0や数でないものは0、とても小さいものは1', () => {
+    expect(barPercent(50, 200)).toBe(25);
+    expect(barPercent(200, 200)).toBe(100);
+    expect(barPercent(1, 1e12)).toBe(1);
+    expect(barPercent(0, 100)).toBe(0);
+    expect(barPercent(undefined, 100)).toBe(0);
+    expect(barPercent(Number.NaN, 100)).toBe(0);
+    expect(barPercent(10, 0)).toBe(0);
+    expect(barPercent(300, 200)).toBe(100);
+  });
+
+  it('棒のもと：出している行の中のいちばん大きい金額（金額の無い行・数でない金額は数えない）', () => {
+    expect(rowsMaxYen([{ yen: 3 }, { yen: 10 }, {}, { yen: Number.NaN }, { yen: 7 }])).toBe(10);
+    expect(rowsMaxYen([])).toBe(0);
+    expect(rowsMaxYen([{}, { yen: -5 }])).toBe(0);
+  });
+
+  it('出典：行のもとにした公式のページを、同じページは1つにして並べる。同じ名前のちがうページには、行の題の書き出しを添える', () => {
+    const hit = (id: string, title: string, source?: { name: string; url: string }): SearchHit => ({
+      kind: 'updates',
+      id,
+      title,
+      context: '',
+      href: `#updates/${id}`,
+      external: false,
+      score: 0,
+      exact: false,
+      ...(source ? { source } : {})
+    });
+    const list = groupSources([
+      hit('a', '医療法の改正案', { name: '厚生労働省', url: 'https://www.mhlw.go.jp/a' }),
+      hit('b', '予算の説明', { name: '財務省', url: 'https://www.mof.go.jp/b' }),
+      hit('c', '地域医療構想の見直しについて', { name: '厚生労働省', url: 'https://www.mhlw.go.jp/c' }),
+      hit('d', '医療法の改正案（再掲）', { name: '厚生労働省', url: 'https://www.mhlw.go.jp/a' }),
+      hit('e', '出典の無い動き'),
+      hit('f', '地域医療構想の見直しについて（続報）', { name: '厚生労働省', url: 'https://www.mhlw.go.jp/f' }),
+      hit('g', '長い名前', { name: 'とても長い名前の公式のページで、出典の行に入りきらないもの', url: 'https://example.go.jp/g' })
+    ]);
+    expect(list).toEqual([
+      { name: '厚生労働省「医療法の改正案」', url: 'https://www.mhlw.go.jp/a' },
+      { name: '財務省', url: 'https://www.mof.go.jp/b' },
+      { name: '厚生労働省「地域医療構想の見…」', url: 'https://www.mhlw.go.jp/c' },
+      { name: '厚生労働省「地域医療構想の見…」（2）', url: 'https://www.mhlw.go.jp/f' },
+      { name: 'とても長い名前の公式のページで、出典の行に入りきら…', url: 'https://example.go.jp/g' }
+    ]);
+    expect(groupSources([])).toEqual([]);
+  });
+
+  it('制度・補助金のタイル：補助金は「制度をさがす」と同じ数（受付中のもの全部）で言い、1行にまとめた数を添える', () => {
+    expect(programsWhat(27, 239, 264)).toBe('人が確かめた制度 27件と、受付中の補助金 239件（同じもの 2件は1行に）');
+    expect(programsWhat(27, 0, 27)).toBe('人が確かめた制度 27件と、受付中の補助金 0件');
+    expect(programsWhat(1000, 2000, 3000)).toBe('人が確かめた制度 1,000件と、受付中の補助金 2,000件');
+  });
+
+  it('読み込みの結果を、種類の状態にする', () => {
+    expect(stateOf({ status: 'loading' })).toBe('loading');
+    expect(stateOf({ status: 'ready' })).toBe('ready');
+    expect(stateOf({ status: 'error', kind: 'absent' })).toBe('absent');
+    expect(stateOf({ status: 'error', kind: 'failed' })).toBe('failed');
+    expect(stateOf({ status: 'error', kind: 'shape' })).toBe('failed');
+  });
+});

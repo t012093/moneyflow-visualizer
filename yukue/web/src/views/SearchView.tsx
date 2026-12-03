@@ -1,9 +1,834 @@
-/** 「さがす」の画面。中身は、これから入る。 */
+/**
+ * さがす（#search、#search/ことば、#search/q=ことば&k=種類）：
+ * 各府省の動き・追える案件・制度と補助金・予算の項目・事業・支出先・国のデータを、1つの箱でまとめてさがす。
+ * さがす中身は lib/search（React に依らない）。この画面は、ことばとアドレスのやりとり、読み込みの状態、見せ方だけを受け持つ。
+ *
+ * アドレスの決まり：
+ *   ・打っている間は、少し間をおいてアドレスを書きかえる（履歴は積まない）。読み込み直しても、送っても、同じ結果になる
+ *   ・Enter で送ると、そのことばを「区切り」にする。区切りのことば（何も打っていない最初の画面も区切り）から打ちかえたときだけ、
+ *     履歴を1つ積む（戻るで前のことば、または最初の画面に戻れる）
+ *   ・種類の絞り込みも、履歴を1つ積む
+ *   ・ことばが空なら、絞り込みはアドレスに残さない
+ */
+import { useDeferredValue, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import { SrcLink } from '../components/Bits.tsx';
+import { Ic, type IconName } from '../components/Icons.tsx';
+import { loadCatalog, loadRsIndex, loadRsPayees, useLazy, type Lazy } from '../data/lazy.ts';
+import { todayJst } from '../lib/dates.ts';
+import { searchArg, parseSearchArg, plainSearchArg, type SearchArg } from '../lib/search/arg.ts';
+import { datasetsCorpus, modelCorpora, payeesCorpus, projectsCorpus } from '../lib/search/corpora.ts';
+import { searchAll, type Corpora, type SearchResults } from '../lib/search/engine.ts';
+import { candidateWords, exampleWords } from '../lib/search/examples.ts';
+import { filterJGrants } from '../lib/jgrants.ts';
+import { KIND_NAMES, SEARCH_KINDS, type KindResult, type SearchHit, type SearchKind } from '../lib/search/types.ts';
+import {
+  ALL_READY,
+  announce,
+  barPercent,
+  firstRows,
+  groupPlan,
+  groupSources,
+  hiddenOf,
+  kindList,
+  listHref,
+  nextRows,
+  noHitHelp,
+  NOISE_NAME,
+  programsWhat,
+  rowDate,
+  rowsMaxYen,
+  stateOf,
+  tallies,
+  totalOf,
+  waitBlocks,
+  type KindStates,
+  type KindTally,
+  type SourceState,
+  type WaitBlock
+} from '../lib/search/view.ts';
+import { markTerms, tidyText } from '../lib/text.ts';
+import { isHttps } from '../lib/updates.ts';
+import { yenParts } from '../lib/yen.ts';
+import { useApp, useUi } from '../state/context.ts';
+import { routeHref } from '../state/route.ts';
+import type { CatalogFile, RsIndexFile, RsPayeesFile } from '../types.ts';
+import '../styles/search.css';
+
+/** 種類の印 */
+const KIND_ICON: Record<SearchKind, IconName> = {
+  updates: 'pulse',
+  matters: 'eye',
+  programs: 'gift',
+  budget: 'flow',
+  projects: 'layers',
+  payees: 'yen',
+  datasets: 'note'
+};
+
+/** 打つのをやめてから、アドレスを書きかえるまで（ミリ秒） */
+const WRITE_DELAY = 400;
+/** 打つのをやめてから、件数を読み上げるまで（ミリ秒） */
+const SAY_DELAY = 900;
+
+const num = (n: number): string => n.toLocaleString('ja-JP');
+
+/** 「もっと見る」を押していないとき */
+const NO_MORE: Partial<Record<SearchKind, number>> = {};
+
 export function SearchView() {
+  const { store, model } = useApp();
+  const st = useUi();
+  const today = todayJst(store.now());
+  const arg = useMemo(() => parseSearchArg(st.arg), [st.arg]);
+
+  /* ---------- データ：すぐにさがせる4種類と、要るときに読む3種類 ---------- */
+  const index = useLazy(loadRsIndex);
+  const payees = useLazy(loadRsPayees);
+  const catalog = useLazy(loadCatalog);
+  const small = useMemo(() => modelCorpora(model, today), [model, today]);
+  const indexFile = index.status === 'ready' ? index.value : null;
+  const payeesFile = payees.status === 'ready' ? payees.value : null;
+  const catalogFile = catalog.status === 'ready' ? catalog.value : null;
+  // 大きなデータは、ファイルごとに1回だけそろえる（corpora.ts が覚えておく）
+  const corpora = useMemo<Corpora>(
+    () => ({
+      ...small,
+      ...(indexFile ? { projects: projectsCorpus(indexFile) } : {}),
+      ...(payeesFile ? { payees: payeesCorpus(payeesFile) } : {}),
+      ...(catalogFile ? { datasets: datasetsCorpus(catalogFile) } : {})
+    }),
+    [small, indexFile, payeesFile, catalogFile]
+  );
+  const states: KindStates = { ...ALL_READY, projects: stateOf(index), payees: stateOf(payees), datasets: stateOf(catalog) };
+  const lazies: Partial<Record<SearchKind, Lazy<unknown>>> = { projects: index, payees, datasets: catalog };
+
+  /* ---------- ことばとアドレス ---------- */
+  const [text, setText] = useState(arg.q);
+  /** アドレスに書いた（または、アドレスから読んだ）ことば */
+  const written = useRef(arg.q);
+  /**
+   * いまの履歴の1つが、残しておく区切りか（送ったことば、リンクで来たことば、何も打っていない最初の画面）。
+   * 区切りから打ちはじめると、それを残すために履歴を1つ積む。そのあとの打ち足しは、積んだ1つを書きかえる
+   */
+  const committed = useRef(true);
+  const latest = useRef<SearchArg>(arg);
+  latest.current = arg;
+
+  // 戻る・進む・リンクでアドレスが変わったら、箱のことばもそれに合わせる
+  useEffect(() => {
+    if (arg.q === written.current) return;
+    written.current = arg.q;
+    committed.current = true;
+    setText(arg.q);
+  }, [arg.q]);
+
+  // ことばが空なのに絞り込みなどが付いたアドレス（#search/q=&k=projects）は、何も付かない形に書きかえる
+  useEffect(() => {
+    if (!arg.q && st.arg) store.setArg('');
+  }, [arg.q, st.arg, store]);
+
+  /**
+   * ことばをアドレスに書く。いまの履歴が区切りのことばを持っているときは、それを残すために履歴を1つ積み、
+   * そうでなければ（打っている途中のことばなら）書きかえる。送ったとき（submit）は、そのことばを区切りにする
+   */
+  const write = (q: string, submit: boolean): void => {
+    if (q !== written.current) {
+      const next = searchArg({ ...latest.current, q });
+      written.current = q;
+      if (committed.current) store.go('search', { arg: next });
+      else store.setArg(next);
+      committed.current = false;
+    }
+    if (submit) committed.current = true;
+  };
+
+  // 打つのをやめて少したったら、アドレスを書きかえる（読み込み直し・共有に使えるように）
+  useEffect(() => {
+    const q = tidyText(text);
+    if (q === written.current) return;
+    const t = window.setTimeout(() => write(q, false), WRITE_DELAY);
+    return () => window.clearTimeout(t);
+    // write は毎回作り直すが、中で使う値は ref から読むので、text だけを見ればよい
+  }, [text]);
+
+  const onSubmit = (e: FormEvent<HTMLFormElement>): void => {
+    e.preventDefault();
+    write(tidyText(text), true);
+    // 指で操作する画面では、キーボードを閉じて結果を見せる
+    if (window.matchMedia('(pointer: coarse)').matches) (document.activeElement as HTMLElement | null)?.blur();
+  };
+
+  /** 種類の絞り込み（履歴を積む） */
+  const setKind = (kind: SearchKind | null): void => {
+    const q = tidyText(text);
+    written.current = q;
+    committed.current = true;
+    store.go('search', { arg: searchArg({ ...latest.current, q, kind }) });
+  };
+
+  /** 定例の発表（人事・入札・会見など）を出すか（履歴は積まない） */
+  const setNoise = (noise: boolean): void => {
+    const q = tidyText(text);
+    written.current = q;
+    store.setArg(searchArg({ ...latest.current, q, noise }));
+  };
+
+  /* ---------- もう一度読み込む：押したボタンは消えるので、フォーカスをその種類の見出しへ移す ---------- */
+  const [refocus, setRefocus] = useState<SearchKind | null>(null);
+  const retry = (kind: SearchKind): (() => void) | null => {
+    const lazy = lazies[kind];
+    const again = retryOf(lazy);
+    if (!again) return null;
+    return () => {
+      setRefocus(kind);
+      again();
+    };
+  };
+  const refocusState = refocus ? states[refocus] : null;
+  useEffect(() => {
+    if (!refocus || !refocusState) return;
+    const frame = requestAnimationFrame(() => {
+      // 結果の見出し → 最初の画面のタイル → 状態ごとのまとまりの見出し → 見つからなかったときの見出し の順にさがす
+      const ids = [`sx-g-${refocus}`, `sx-t-${refocus}`, `sx-w-${refocusState}`, 'sx-nh'];
+      const el = ids.map(id => document.getElementById(id)).find((x): x is HTMLElement => !!x);
+      el?.focus();
+      if (refocusState !== 'loading') setRefocus(null);
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [refocus, refocusState]);
+
+  /* ---------- さがす ---------- */
+  // 打つたびに全部をさがしても数ミリ秒だが、念のため入力を先に反映する（さがすのは、そのあと）
+  const query = useDeferredValue(text);
+  const [more, setMore] = useState<{ key: string; rows: Partial<Record<SearchKind, number>> }>({ key: '', rows: {} });
+  const moreKey = `${tidyText(query)}|${arg.kind ?? ''}|${arg.noise ? 1 : 0}`;
+  const rows = useMemo(() => (more.key === moreKey ? more.rows : NO_MORE), [more, moreKey]);
+  const limits = useMemo(() => {
+    const out: Partial<Record<SearchKind, number>> = {};
+    for (const k of SEARCH_KINDS) out[k] = rows[k] ?? firstRows(arg.kind === k);
+    return out;
+  }, [rows, arg.kind]);
+  const results = useMemo<SearchResults | null>(
+    () => (tidyText(query) ? searchAll(corpora, query, { limits, noise: arg.noise }) : null),
+    [corpora, query, limits, arg.noise]
+  );
+  const counts = tallies(results, states);
+  const hidden = arg.noise ? 0 : hiddenOf(results);
+  const showMore = (kind: SearchKind, shown: number, total: number): void =>
+    setMore({ key: moreKey, rows: { ...rows, [kind]: nextRows(shown, total) } });
+
+  /* ---------- 読み上げ：打ち終わってから、件数を知らせる ---------- */
+  const [said, setSaid] = useState('');
+  const message = results ? announce(results.query, counts, arg.kind, hidden) : '';
+  useEffect(() => {
+    const t = window.setTimeout(() => setSaid(message), SAY_DELAY);
+    return () => window.clearTimeout(t);
+  }, [message]);
+
+  const hasQuery = !!results && results.query.terms.length > 0;
+
   return (
-    <div className="state" role="status">
-      <h1>さがす</h1>
-      <p>この画面は準備中です。</p>
+    <section className="view sx" id="v-search" data-view="search">
+      <header className="vh sx-vh">
+        <p className="eyebrow">国の情報を7種類、まとめて</p>
+        <h1 className="vt">さがす</h1>
+      </header>
+
+      <form className="sx-form" role="search" onSubmit={onSubmit}>
+        <label className="sr" htmlFor="sxQ">
+          さがすことば
+        </label>
+        <div className="sx-box">
+          <Ic name="search" />
+          <input
+            className="sx-inp"
+            id="sxQ"
+            type="search"
+            enterKeyHint="search"
+            autoComplete="off"
+            spellCheck={false}
+            placeholder="ことば、法人番号、事業ID"
+            // ことばが空で来たときだけ、箱にすぐ打てるようにする
+            autoFocus={!arg.q}
+            value={text}
+            onChange={e => setText(e.target.value)}
+          />
+          <button className="btn btn-solid sx-go" type="submit">
+            さがす
+          </button>
+        </div>
+      </form>
+
+      <p className="sr" role="status" aria-live="polite">
+        {hasQuery ? said : ''}
+      </p>
+
+      {hasQuery && results ? (
+        <Results results={results} counts={counts} hidden={hidden} states={states} retry={retry} arg={arg} today={today} files={{ index: indexFile, catalog: catalogFile }} onKind={setKind} onNoise={setNoise} onMore={showMore} />
+      ) : (
+        <Landing corpora={corpora} states={states} retry={retry} today={today} files={{ index: indexFile, payees: payeesFile, catalog: catalogFile }} />
+      )}
+    </section>
+  );
+}
+
+/* ---------- 何も打っていないとき ---------- */
+
+/** まとめてさがせるもの：種類ごとの件数（大きなデータの件数は、読み込めたところで出る）と、ことばの例 */
+function Landing(props: {
+  corpora: Corpora;
+  states: KindStates;
+  retry: (kind: SearchKind) => (() => void) | null;
+  today: string;
+  files: { index: RsIndexFile | null; payees: RsPayeesFile | null; catalog: CatalogFile | null };
+}) {
+  const { model } = useApp();
+  const { corpora, states, files, retry, today } = props;
+  // ことばの例：すぐにさがせる4種類のうち、3種類以上に当たる予算の項目の名前（データが変われば例も変わる）
+  const examples = useMemo(() => {
+    const small = (['updates', 'matters', 'programs', 'budget'] as const).map(k => corpora[k]).filter((c): c is NonNullable<typeof c> => !!c);
+    return exampleWords(small, candidateWords(model.budget), 6, 3);
+  }, [corpora.updates, corpora.matters, corpora.programs, corpora.budget, model.budget]);
+  // 受付中の補助金は「制度をさがす」の補助金の一覧と同じ数え方（受付の終わったものを外す）
+  const openGrants = useMemo(() => filterJGrants(model.data.jgrants.items, { query: '', area: '' }, today).length, [model.data.jgrants.items, today]);
+
+  const count: Record<SearchKind, number | null> = {
+    updates: model.visibleUpdates.length,
+    matters: model.matters.length,
+    programs: corpora.programs?.docs.length ?? null,
+    budget: corpora.budget?.docs.length ?? null,
+    projects: corpora.projects?.docs.length ?? null,
+    payees: corpora.payees?.docs.length ?? null,
+    datasets: corpora.datasets?.docs.length ?? null
+  };
+  const what: Record<SearchKind, string> = {
+    updates: '各府省・国会・Jグランツの発表',
+    matters: '国会の議案と、予算などの節目',
+    programs: programsWhat(model.programs.length, openGrants, count.programs ?? model.programs.length + openGrants),
+    budget: `${model.fy.label}の${model.fy.kind}の、財源・使いみち・内訳`,
+    projects: files.index ? `行政事業レビュー（${files.index.sheetYear}年度のシート）` : '行政事業レビューの事業',
+    payees: '事業のお金を受け取った法人',
+    datasets: 'e-Govデータポータルの目録'
+  };
+  const href: Record<SearchKind, string | null> = {
+    updates: routeHref('updates'),
+    matters: routeHref('watch'),
+    programs: routeHref('find'),
+    budget: routeHref('flow'),
+    projects: states.projects === 'ready' ? listHref('projects', '') : null,
+    payees: states.payees === 'ready' ? listHref('payees', '') : null,
+    datasets: null
+  };
+  const budgetSource = model.budget.sources?.find(s => isHttps(s.url));
+  const collected = model.data.run?.sources.length ?? 0;
+
+  return (
+    <div className="sx-land">
+      {examples.length > 0 && (
+        <div className="sx-ex">
+          <p className="sx-ex-l" id="sx-ex-l">
+            ためしに
+          </p>
+          <ul className="chips" aria-labelledby="sx-ex-l">
+            {examples.map(e => (
+              <li key={e.word}>
+                <a className="chip" href={routeHref('search', plainSearchArg(e.word))}>
+                  {e.word}
+                </a>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+
+      <section aria-labelledby="sx-what">
+        <h2 className="sec-h" id="sx-what">
+          ここでまとめてさがせるもの
+          <small>いまの件数</small>
+        </h2>
+        <ul className="sx-kinds">
+          {SEARCH_KINDS.map(k => (
+            <li key={k}>
+              <KindTile kind={k} n={count[k]} state={states[k]} what={what[k]} href={href[k]} retry={retry(k)} />
+            </li>
+          ))}
+        </ul>
+        {/* どの種類も、どこから来たかを言う（公式のページは新しいタブで。各府省などの一覧は、このサイトについての画面に） */}
+        <dl className="sx-srcs" aria-label="出典">
+          <dt>出典</dt>
+          <dd>
+            <span className="sx-sk">予算の項目</span>
+            {budgetSource ? <SrcLink link={{ name: '財務省', url: budgetSource.url }} /> : <span>財務省</span>}
+          </dd>
+          <dd>
+            <span className="sx-sk">事業・支出先</span>
+            {files.index ? <SrcLink link={{ name: files.index.source.name || '行政事業レビュー', url: files.index.source.url }} /> : <span>行政事業レビュー</span>}
+          </dd>
+          <dd>
+            <span className="sx-sk">国のデータ・資料</span>
+            {files.catalog ? <SrcLink link={{ name: files.catalog.source.name || 'e-Govデータポータル', url: files.catalog.source.url }} /> : <span>e-Govデータポータル</span>}
+          </dd>
+          <dd>
+            <span className="sx-sk">政策の動き・追える案件・補助金</span>
+            <a className="srcl" href={routeHref('about')}>
+              {collected ? `各府省・国会・Jグランツなど ${num(collected)}か所の一覧` : '各府省・国会・Jグランツなど（一覧）'}
+            </a>
+          </dd>
+          <dd>
+            <span className="sx-sk">制度</span>
+            <span>各府省などの公式ページ（「制度をさがす」で1件ずつ開けます）</span>
+          </dd>
+        </dl>
+      </section>
+    </div>
+  );
+}
+
+/** 「もう一度読み込む」は、読み込みに失敗したときだけ出す（まだ集めていないデータは、読み直しても出てこない） */
+const retryOf = (lazy: Lazy<unknown> | undefined): (() => void) | null => (lazy && lazy.status === 'error' && lazy.kind !== 'absent' ? lazy.retry : null);
+
+/** 種類の1つ分のタイル（何も打っていないとき）。id は「もう一度読み込む」のあとにフォーカスを戻す先 */
+function KindTile(props: { kind: SearchKind; n: number | null; state: SourceState; what: string; href: string | null; retry: (() => void) | null }) {
+  const { kind, n, state, what, href, retry } = props;
+  const id = `sx-t-${kind}`;
+  const body = (
+    <>
+      <span className="sx-kt">
+        <Ic name={KIND_ICON[kind]} />
+        {KIND_NAMES[kind]}
+      </span>
+      {state === 'ready' && n != null ? (
+        <b className="sx-kn">
+          {num(n)}
+          <small>件</small>
+        </b>
+      ) : (
+        <span className={`sx-kn sx-kn-${state}`}>{stateWord(state)}</span>
+      )}
+      <span className="sx-kw">{what}</span>
+    </>
+  );
+  if (href && state === 'ready') {
+    return (
+      <a className="panel sx-tile" id={id} href={href}>
+        {body}
+      </a>
+    );
+  }
+  return (
+    <div className={`panel sx-tile is-${state}`} id={id} tabIndex={-1}>
+      {body}
+      {retry && (
+        <button className="btn btn-ghost sx-retry" type="button" onClick={retry}>
+          もう一度読み込む
+        </button>
+      )}
+    </div>
+  );
+}
+
+/** 読めていない種類の言い方 */
+function stateWord(state: SourceState): string {
+  if (state === 'loading') return '読み込み中…';
+  if (state === 'absent') return 'まだ集めていません';
+  if (state === 'failed') return '読み込めませんでした';
+  return '';
+}
+
+/* ---------- 結果 ---------- */
+
+interface ResultsProps {
+  results: SearchResults;
+  counts: KindTally[];
+  /** 出していない定例の発表の件数（出しているときは 0） */
+  hidden: number;
+  states: KindStates;
+  retry: (kind: SearchKind) => (() => void) | null;
+  arg: SearchArg;
+  today: string;
+  files: { index: RsIndexFile | null; catalog: CatalogFile | null };
+  onKind: (kind: SearchKind | null) => void;
+  onNoise: (noise: boolean) => void;
+  onMore: (kind: SearchKind, shown: number, total: number) => void;
+}
+
+function Results(props: ResultsProps) {
+  const { results, counts, hidden, states, arg, onKind } = props;
+  const plan = groupPlan(results, states, arg.kind);
+  const total = totalOf(counts);
+  const waiting = counts.some(t => t.state === 'loading');
+  // 当たったのが出していない定例の発表だけなら、「見つからなかった」とは言わず、政策の動きのまとまりで「出す」を押せるようにする
+  const nothing = total === 0 && hidden === 0 && !arg.kind;
+
+  return (
+    <div className="sx-res">
+      <div className="chips sx-chips" role="group" aria-label="種類で絞る">
+        <button className="chip sx-chip" type="button" aria-pressed={!arg.kind} onClick={() => onKind(null)}>
+          すべて
+          <span className="sx-cn">
+            {num(total)}
+            {waiting && <span aria-hidden="true">+</span>}
+          </span>
+        </button>
+        {counts.map(t => (
+          <button
+            key={t.kind}
+            className={`chip sx-chip${t.total === 0 ? ' is-zero' : ''}${t.state !== 'ready' ? ' is-' + t.state : ''}`}
+            type="button"
+            aria-pressed={arg.kind === t.kind}
+            onClick={() => onKind(arg.kind === t.kind ? null : t.kind)}
+          >
+            {KIND_NAMES[t.kind]}
+            {t.total != null ? (
+              <span className="sx-cn">{num(t.total)}</span>
+            ) : (
+              <span className="sx-cn sx-cn-wait">
+                <span aria-hidden="true">{t.state === 'loading' ? '…' : '—'}</span>
+                <span className="sr">{stateWord(t.state)}</span>
+              </span>
+            )}
+          </button>
+        ))}
+      </div>
+
+      {nothing ? (
+        <NoHits {...props} />
+      ) : (
+        <div className="sx-groups">
+          {plan.map(g => (g.state === 'ready' ? <Group key={g.kind} kind={g.kind} r={results.kinds[g.kind]} {...props} /> : null))}
+          {waitBlocks(plan).map(b => (
+            <WaitGroup key={b.state} block={b} retry={props.retry} />
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** 出典の行に、そのまま並べる数（それより多いときは、残りをたたむ。行の多い画面で、出典の行が本文より長くならないように） */
+const SOURCES_SHOWN = 3;
+
+/** 1つの種類のまとまり */
+function Group(props: ResultsProps & { kind: SearchKind; r: KindResult | undefined }) {
+  const { kind, r, results, today, arg, files, onMore, onNoise, onKind } = props;
+  const { model } = useApp();
+  const terms = results.query.terms;
+  const id = `sx-g-${kind}`;
+  if (!r) return null;
+  const onlyHidden = r.total === 0 && r.hidden > 0 && !arg.noise;
+  const hiddenNote =
+    kind === 'updates' && (r.hidden > 0 || arg.noise) ? (
+      <p className="sx-note">
+        {arg.noise
+          ? '人事・入札・会見などの定例の発表も出しています。'
+          : onlyHidden
+            ? `当たったのは、${NOISE_NAME} ${num(r.hidden)}件だけです。いまは出していません。`
+            : `人事・入札・会見などの定例の発表 ${num(r.hidden)}件は出していません。`}
+        <button className="qbtn" type="button" onClick={() => onNoise(!arg.noise)}>
+          {arg.noise ? '定例の発表を外す' : '定例の発表も出す'}
+        </button>
+      </p>
+    ) : null;
+
+  if (r.total === 0) {
+    return (
+      <section className="sx-g" aria-labelledby={id}>
+        <GroupHead id={id} kind={kind} total={0} />
+        {!onlyHidden && (
+          <p className="sx-none">
+            {`「${results.query.text}」は、${KIND_NAMES[kind]}には見つかりませんでした。`}
+            <button className="qbtn" type="button" onClick={() => onKind(null)}>
+              すべての種類で見る
+            </button>
+          </p>
+        )}
+        {hiddenNote}
+      </section>
+    );
+  }
+
+  const shown = r.hits.length;
+  // 棒は、画面に出ている行の中のいちばん大きい金額にそろえる（「もっと見る」で行がふえれば、また求める）
+  const maxYen = rowsMaxYen(r.hits);
+  return (
+    <section className="sx-g" aria-labelledby={id}>
+      <GroupHead id={id} kind={kind} total={r.total} />
+      <ol className="sx-rows">
+        {r.hits.map(h => (
+          <li key={`${h.kind}:${h.id}`}>
+            <Row hit={h} terms={terms} today={today} maxYen={maxYen} />
+          </li>
+        ))}
+      </ol>
+      <div className="sx-gf">
+        {shown < r.total && (
+          <button className="btn btn-ghost sx-more" type="button" onClick={() => onMore(kind, shown, r.total)}>
+            もっと見る
+            <small>{`あと${num(r.total - shown)}件`}</small>
+          </button>
+        )}
+        {(kind === 'projects' || kind === 'payees') && (
+          <a className="lnk sx-list" href={listHref(kind, results.query.text)}>
+            {kind === 'projects' ? '事業の一覧で、同じことばで見る' : '支出先の一覧で、同じことばで見る'}
+          </a>
+        )}
+      </div>
+      {hiddenNote}
+      <GroupNote kind={kind} model={model} files={files} sources={groupSources(r.hits)} />
+    </section>
+  );
+}
+
+function GroupHead({ id, kind, total }: { id: string; kind: SearchKind; total: number }) {
+  return (
+    <h2 className="sx-gh" id={id} tabIndex={-1}>
+      <Ic name={KIND_ICON[kind]} />
+      {KIND_NAMES[kind]}
+      <span className="w-cnt">{`${num(total)}件`}</span>
+    </h2>
+  );
+}
+
+/** まとまりの下の、ひとこと（データの範囲・数え方）と出典。1行を超える分はたたむ */
+function GroupNote(props: {
+  kind: SearchKind;
+  model: ReturnType<typeof useApp>['model'];
+  files: { index: RsIndexFile | null; catalog: CatalogFile | null };
+  /** 行に出ているもののもとにした公式のページ（予算の項目・政策の動き・追える案件・制度と補助金） */
+  sources: { name: string; url: string }[];
+}) {
+  const { kind, model, files, sources } = props;
+  let note: ReactNode = null;
+  let more: ReactNode = null;
+  let links: { name: string; url: string }[] = sources;
+  if (kind === 'budget') {
+    note = `${model.fy.label}の${model.fy.kind}の金額です。`;
+  } else if (kind === 'programs') {
+    note = 'Jグランツの補助金は、締切を過ぎたものを外しています。';
+    more = '人が確かめた制度と同じ補助金は、1行にまとめています（Jグランツでの名前でも見つかります）。';
+  } else if (kind === 'projects' && files.index) {
+    note = '金額は、今年度の当初予算（一般会計と特別会計の合計）です。';
+    more =
+      '当初予算の無い事業（補正予算などで手当てされる事業など）は「当初予算なし」と出します。予算の項目（財務省の資料。一般会計だけ）とは数え方がちがい、事業の金額を足しても、予算の項目の金額と一致するとは限りません。';
+    links = [{ name: files.index.source.name || '行政事業レビュー', url: files.index.source.url }];
+  } else if (kind === 'payees' && files.index) {
+    note = '支出額は、レビューシートに書かれた額の合計です。';
+    more = '事業の中で支出が何段階にもなるとき、同じお金を二重に数えていることがあります。「支出の記載」は、シートの支出先の表に出てくる回数です。';
+    links = [{ name: files.index.source.name || '行政事業レビュー', url: files.index.source.url }];
+  } else if (kind === 'datasets' && files.catalog) {
+    note = '目録の題・機関・形式からさがします。中身は、開いた先のページで見られます。';
+    links = [{ name: files.catalog.source.name || 'e-Govデータポータル', url: files.catalog.source.url }];
+  }
+  if (!note && !links.length) return null;
+  const first = links.slice(0, SOURCES_SHOWN);
+  const rest = links.slice(SOURCES_SHOWN);
+  return (
+    <div className="sx-gn">
+      {more ? (
+        <details className="sx-cav">
+          <summary>{note}</summary>
+          <p>{more}</p>
+        </details>
+      ) : (
+        note && <p className="cap">{note}</p>
+      )}
+      {links.length > 0 && (
+        <p className="srcs">
+          出典
+          {first.map(l => (
+            <SrcLink key={l.url} link={l} />
+          ))}
+        </p>
+      )}
+      {rest.length > 0 && (
+        <details className="sx-cav sx-more-src">
+          <summary>{`ほかの出典 ${num(rest.length)}件`}</summary>
+          <p className="srcs">
+            {rest.map(l => (
+              <SrcLink key={l.url} link={l} />
+            ))}
+          </p>
+        </details>
+      )}
+    </div>
+  );
+}
+
+/**
+ * まだ読めていない大きなデータ（読み込み中・まだ集めていない・読み込めなかった）。同じ状態の種類は1つにまとめる。
+ * 見出しの id（sx-w-状態）は、「もう一度読み込む」のあとにフォーカスを置く先
+ */
+function WaitGroup({ block, retry }: { block: WaitBlock; retry: (kind: SearchKind) => (() => void) | null }) {
+  const { state, kinds } = block;
+  const id = `sx-w-${state}`;
+  const many = kinds.length > 1;
+  return (
+    <section className={`sx-g sx-wait is-${state}`} aria-labelledby={id}>
+      <h2 className="sx-gh" id={id} tabIndex={-1}>
+        {kinds.map(k => (
+          <span key={k} className="sx-wk">
+            <Ic name={KIND_ICON[k]} />
+            {KIND_NAMES[k]}
+          </span>
+        ))}
+      </h2>
+      <p className="sx-none">
+        {state === 'loading' && '読み込み中です。読み終わると、ここに結果が出ます。'}
+        {state === 'absent' && `${many ? 'これらの' : 'この'}データは、まだ集めていません。ほかの種類だけをさがしました。`}
+        {state === 'failed' && `${many ? 'これらの' : 'この'}データを読み込めませんでした。ほかの種類だけをさがしました。`}
+        {state === 'failed' &&
+          kinds.map(k => {
+            const again = retry(k);
+            return again ? (
+              <button key={k} className="btn btn-ghost sx-retry" type="button" onClick={again}>
+                {many ? `${KIND_NAMES[k]}をもう一度読み込む` : 'もう一度読み込む'}
+              </button>
+            ) : null;
+          })}
+      </p>
+    </section>
+  );
+}
+
+/** 1件の行。行ぜんたいが1つのリンク */
+function Row({ hit, terms, today, maxYen }: { hit: SearchHit; terms: readonly string[]; today: string; maxYen: number }) {
+  const date = rowDate(hit, today);
+  const yen = hit.yen !== undefined ? yenParts(hit.yen) : null;
+  const pct = barPercent(hit.yen, maxYen);
+  const ext = hit.external ? { target: '_blank', rel: 'noopener' } : {};
+  return (
+    <a className={yen || hit.noYen ? 'sx-row' : 'sx-row sx-dated'} href={hit.href} {...ext}>
+      <span className="sx-main">
+        <span className="sx-t">
+          <Marked text={hit.title} terms={terms} />
+          {hit.external && (
+            <>
+              <Ic name="ext" />
+              <span className="sr">（新しいタブで開きます）</span>
+            </>
+          )}
+        </span>
+        {(hit.badge || hit.context) && (
+          <span className="sx-c">
+            {hit.badge && <Badge badge={hit.badge} />}
+            {hit.context && <span>{hit.context}</span>}
+          </span>
+        )}
+        {hit.excerpt && (
+          <span className="sx-x">
+            <Marked text={hit.excerpt} terms={terms} />
+          </span>
+        )}
+      </span>
+      {(yen || hit.noYen || date || hit.steps) && (
+        <span className="sx-v">
+          {yen && (
+            <>
+              <b className="sx-yen">
+                {yen.num}
+                <small>{yen.unit}</small>
+              </b>
+              <span className="sx-bar" aria-hidden="true">
+                <i style={{ width: `${pct}%` }} />
+              </span>
+            </>
+          )}
+          {!yen && hit.noYen && <span className="sx-noyen">{hit.noYen}</span>}
+          {date && (
+            <time className="sx-date" dateTime={hit.date}>
+              {date.label && <small>{date.label}</small>}
+              <span aria-hidden="true">{date.text}</span>
+              <span className="sr">{date.long}</span>
+            </time>
+          )}
+          {hit.steps && (
+            <span className="steps" aria-hidden="true">
+              {Array.from({ length: hit.steps.n }, (_, i) => (
+                <i key={i} className={i < hit.steps!.cur ? 'on' : i === hit.steps!.cur ? 'cur' : undefined} />
+              ))}
+            </span>
+          )}
+        </span>
+      )}
+    </a>
+  );
+}
+
+function Badge({ badge }: { badge: NonNullable<SearchHit['badge']> }) {
+  if (badge.tone) return <span className={`st ${badge.tone} sx-st`}>{badge.text}</span>;
+  return (
+    <span className="sx-b">
+      {badge.icon && <Ic name={badge.icon} />}
+      {badge.text}
+    </span>
+  );
+}
+
+/** さがしたことばに当たった所に印（<mark>）を付ける */
+function Marked({ text, terms }: { text: string; terms: readonly string[] }) {
+  const parts = markTerms(text, terms);
+  return (
+    <>
+      {parts.map((p, i) => (p.hit ? <mark key={i}>{p.text}</mark> : <span key={i}>{p.text}</span>))}
+    </>
+  );
+}
+
+/* ---------- 見つからなかったとき ---------- */
+
+function NoHits(props: ResultsProps) {
+  const { results, states } = props;
+  const q = results.query;
+  const help = noHitHelp(q, states);
+  const searched = SEARCH_KINDS.filter(k => states[k] === 'ready');
+  return (
+    <div className="sx-nohit panel">
+      <h2 className="sx-nh" id="sx-nh" tabIndex={-1}>
+        {help.loading.length ? `「${q.text}」は、いまのところ見つかっていません` : `「${q.text}」に当たるものは、見つかりませんでした`}
+      </h2>
+      <p className="sx-nw">
+        <span className="sx-nl">さがしたもの</span>
+        {`${kindList(searched)}（${searched.length}種類）`}
+      </p>
+      <ul className="sx-next">
+        {help.words.length > 0 && (
+          <li>
+            <span className="sx-nl">ことばを減らす</span>
+            <span className="chips">
+              {help.words.map(w => (
+                <a key={w} className="chip" href={routeHref('search', plainSearchArg(w))}>
+                  {w}
+                </a>
+              ))}
+            </span>
+          </li>
+        )}
+        <li>
+          <span className="sx-nl">書き方を変える</span>
+          ひらがなとカタカナ、全角と半角は区別しません。漢字とかなは区別します（「子ども」と「子供」は別のことば）。
+        </li>
+        {help.skipped.length > 0 && (
+          <li>
+            <span className="sx-nl">さがせなかった種類</span>
+            {help.skipped.map(k => (
+              <span key={k} className="sx-skip">
+                {`${KIND_NAMES[k]}（${stateWord(states[k])}）`}
+                {props.retry(k) && (
+                  <button className="qbtn" type="button" onClick={props.retry(k)!}>
+                    もう一度読み込む
+                  </button>
+                )}
+              </span>
+            ))}
+          </li>
+        )}
+        {help.loading.length > 0 && (
+          <li>
+            <span className="sx-nl">読み込み中</span>
+            {`${kindList(help.loading)}は、読み終わると、ここに結果が出ます。`}
+          </li>
+        )}
+      </ul>
     </div>
   );
 }

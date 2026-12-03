@@ -1,0 +1,151 @@
+/* さがす（#search）。色・余白・文字は styles.css の変数（トークン）だけを使う。
+   上に箱、その下に種類ごとの件数（絞り込み）、種類ごとのまとまり。行は「題・ひとこと」と、右に比べる数（金額と棒、日付）。 */
+
+.sx{display:grid;grid-template-columns:minmax(0,1fr);gap:16px;max-width:920px;overflow-wrap:anywhere}
+.sx .vh{margin-bottom:0}
+/* 見出し・短い説明は、ことばの切れ目で折り返す（「見つ／かりませんでした」「シー／ト）」のように切らない。入りきらない長いことばは、.sx の overflow-wrap で切る） */
+.sx-gh,.sx-nh,.sx-kt,.sx-kw,.sx-none,.sx-note,.sx-nw,.sx-next{word-break:auto-phrase}
+/* キーボードで動いたとき、フォーカスした所が上の見出しの帯や、下のタブの帯に隠れないように */
+.sx a,.sx button,.sx summary,.sx [tabindex]{scroll-margin-top:calc(var(--header-h) + env(safe-area-inset-top,0px) + 12px)}
+@media (max-width:919.98px){
+  .sx a,.sx button,.sx summary,.sx [tabindex]{scroll-margin-bottom:calc(var(--tab-h) + env(safe-area-inset-bottom,0px) + 16px)}
+}
+
+/* 箱 */
+.sx-form{min-width:0}
+.sx-box{display:flex;align-items:center;gap:8px;min-width:0;padding:5px 5px 5px 14px;border:1px solid var(--line-2);border-radius:14px;background:var(--surface)}
+.sx-box:focus-within{border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-wash)}
+.sx-box > .ic{color:var(--ink-3)}
+.sx-inp{flex:1;min-width:0;height:40px;border:0;outline:0;background:transparent;color:var(--ink);font:inherit;font-size:16px}
+.sx-inp::placeholder{color:var(--ink-3)}
+/* フォーカスの印は、箱の枠（.sx-box:focus-within）で出す */
+.sx-inp:focus-visible{outline:none}
+.sx-go{min-height:40px}
+
+/* 当たった所の印 */
+.sx mark{background:var(--accent-wash);color:var(--accent);border-radius:3px;padding:0 1px}
+
+/* 種類ごとの件数（絞り込み） */
+.sx-chips{gap:6px}
+/* 8つの丸いボタンが、広い画面では1行に収まるように、左右の余白を少しつめる */
+.sx .sx-chip{padding:0 10px;gap:5px}
+/* 1行に収まらない幅では、4つずつ2行にそろえる（1つだけが次の行に残らないように） */
+@container main (min-width:521px) and (max-width:879px){
+  .sx .sx-chips{display:grid;grid-template-columns:repeat(4,auto);justify-content:start;justify-items:start}
+}
+.sx-cn{font-weight:700;font-variant-numeric:tabular-nums}
+.sx-chip.is-zero:not([aria-pressed="true"]){color:var(--ink-3);border-style:dashed}
+.sx-chip.is-zero:not([aria-pressed="true"]) .sx-cn{font-weight:400}
+.sx-cn-wait{color:var(--ink-3);font-weight:400}
+.sx-chip.is-loading .sx-cn-wait{animation:sx-pulse 1.2s ease-in-out infinite}
+@keyframes sx-pulse{50%{opacity:.35}}
+
+/* まとまり */
+.sx-res{display:grid;grid-template-columns:minmax(0,1fr);gap:18px;min-width:0}
+.sx-groups{display:grid;grid-template-columns:minmax(0,1fr);gap:28px}
+.sx-g{display:grid;grid-template-columns:minmax(0,1fr);gap:8px;min-width:0}
+.sx-gh{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;font-size:15px;font-weight:700;line-height:1.4}
+.sx-gh > .ic{width:17px;height:17px;color:var(--accent)}
+.sx-rows{border-top:1px solid var(--line)}
+.sx-rows > li{border-bottom:1px solid var(--line)}
+
+/* 行：ぜんたいが1つのリンク */
+.sx-row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 16px;align-items:start;padding:10px 6px;border-radius:8px}
+.sx-row:hover{background:var(--surface-2)}
+.sx-row:hover .sx-t{color:var(--accent)}
+.sx-main{display:grid;gap:2px;min-width:0}
+.sx-t{font-size:14.5px;font-weight:600;line-height:1.5}
+.sx-t .ic{width:13px;height:13px;margin-left:4px;vertical-align:-1px;color:var(--ink-3)}
+.sx-c{display:flex;flex-wrap:wrap;align-items:center;gap:2px 8px;font-size:12px;line-height:1.6;color:var(--ink-2)}
+.sx-c > span{min-width:0}
+.sx-b{display:inline-flex;align-items:center;gap:4px;font-weight:600;color:var(--ink-2);white-space:nowrap}
+.sx-b .ic{width:14px;height:14px}
+.sx-st{font-size:11px;padding:0 8px;line-height:1.6}
+.sx-x{font-size:12px;line-height:1.6;color:var(--ink-2)}
+.sx-v{display:grid;justify-items:end;align-content:start;gap:5px;padding-top:2px;text-align:right;white-space:nowrap}
+.sx-yen{font-size:15px;font-weight:600;line-height:1.3;font-variant-numeric:tabular-nums}
+.sx-yen small{font-size:11px;font-weight:600;margin-left:1px;color:var(--ink-2)}
+.sx-bar{display:block;width:72px;height:4px;border-radius:2px;background:var(--line)}
+.sx-bar i{display:block;height:100%;border-radius:2px;background:var(--accent-solid)}
+.sx-date{font-family:var(--font-mono);font-size:12px;line-height:1.5;color:var(--ink-2);font-variant-numeric:tabular-nums}
+.sx-date small{font-family:var(--font-ui);font-size:11px;color:var(--ink-2);margin-right:4px}
+/* 金額の種類で、金額が無いとき（「当初予算なし」）。「0円」とは出さず、棒も出さない */
+.sx-noyen{font-size:12px;line-height:1.5;color:var(--ink-2)}
+
+/* まとまりの下：もっと見る、一覧へ、ひとこと、出典 */
+.sx-gf{display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px}
+.sx-gf:empty{display:none}
+.sx-more small{font-weight:400;color:var(--ink-3)}
+.sx-list{font-size:13px}
+.sx-note{display:flex;flex-wrap:wrap;align-items:center;gap:0 8px;font-size:12px;color:var(--ink-2)}
+.sx-gn{display:grid;gap:2px}
+.sx-gn .srcs{font-size:11.5px;color:var(--ink-2)}
+.sx-gn .srcl{max-width:100%;overflow-wrap:anywhere}
+.sx-cav{font-size:11.5px;line-height:1.6;color:var(--ink-2)}
+.sx-cav summary{cursor:pointer;width:fit-content;max-width:100%}
+.sx-cav summary:hover{color:var(--ink)}
+.sx-more-src .srcs{padding:4px 0 0 14px}
+.sx-cav p{padding:2px 0 0 14px;color:var(--ink-2)}
+.sx-none{display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px;padding:10px 12px;border-radius:10px;border:1px dashed var(--line-2);font-size:13px;color:var(--ink-2)}
+.sx-wait .sx-gh{color:var(--ink-2);gap:4px 14px}
+.sx-wk{display:inline-flex;align-items:center;gap:6px}
+.sx-wk .ic{width:17px;height:17px;color:var(--ink-3)}
+.sx-wait.is-failed .sx-none{border-color:var(--seal)}
+/* 狭いタイルの中でも収まるように、ボタンの文字は折り返してよい */
+.sx-retry{min-height:32px;max-width:100%;padding:4px 12px;font-size:12.5px;line-height:1.4;white-space:normal;text-align:left}
+
+/* 何も打っていないとき */
+.sx-land{display:grid;grid-template-columns:minmax(0,1fr);gap:22px;min-width:0}
+.sx-ex{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px}
+.sx-ex-l{font-size:12px;color:var(--ink-2)}
+.sx-kinds{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,136px),1fr));gap:10px}
+@container main (min-width:640px){.sx-kinds{grid-template-columns:repeat(auto-fill,minmax(190px,1fr))}}
+.sx-kinds > li{display:grid;min-width:0}
+.sx-tile{display:grid;grid-template-columns:minmax(0,1fr);gap:2px;align-content:start;padding:12px 14px;min-width:0}
+.sx-tile > *{min-width:0}
+a.sx-tile:hover{border-color:var(--accent)}
+a.sx-tile:hover .sx-kt{color:var(--accent)}
+.sx-kt{display:flex;align-items:center;gap:6px;font-size:13px;font-weight:700;line-height:1.4}
+.sx-kt .ic{width:16px;height:16px;color:var(--accent)}
+.sx-kn{font-size:28px;font-weight:600;line-height:1.25;font-variant-numeric:tabular-nums;white-space:nowrap}
+.sx-kn small{font-size:12px;font-weight:600;margin-left:3px;color:var(--ink-2)}
+/* 件数の代わりの言い方（読み込み中など）。件数と同じ高さにして、読めたときに並びが動かないようにする */
+span.sx-kn{display:flex;align-items:center;min-height:35px;font-size:13px;line-height:1.4;white-space:normal;color:var(--ink-3)}
+.sx-tile.is-failed span.sx-kn{color:var(--seal)}
+.sx-kw{font-size:12px;line-height:1.5;color:var(--ink-3)}
+.sx-tile .sx-retry{justify-self:start;margin-top:6px}
+/* 何も打っていないときの出典：種類ごとに、どこから来たか */
+.sx-srcs{display:flex;flex-wrap:wrap;align-items:center;gap:6px 16px;margin-top:14px;font-size:11.5px;line-height:1.5;color:var(--ink-2)}
+.sx-srcs dt{font-weight:700}
+.sx-srcs dd{display:inline-flex;flex-wrap:wrap;align-items:center;gap:4px 6px;min-width:0}
+.sx-srcs .srcl{max-width:100%;overflow-wrap:anywhere}
+.sx-sk{font-weight:600}
+
+/* 見つからなかったとき */
+.sx-nohit{display:grid;gap:12px;padding:16px 18px;min-width:0}
+.sx-nh{font-size:16px;font-weight:700;line-height:1.5}
+.sx-nw{font-size:13px;color:var(--ink-2)}
+.sx-nl{display:block;font-size:11.5px;font-weight:700;color:var(--ink-3);margin-bottom:2px}
+.sx-next{display:grid;gap:12px;font-size:13px;color:var(--ink-2)}
+.sx-skip{display:inline-flex;flex-wrap:wrap;align-items:center;gap:0 6px;margin-right:12px}
+
+/* 狭い画面：数の列を少し細く */
+@container main (max-width:520px){
+  .sx-row{gap:4px 10px;padding-inline:4px}
+  .sx-t{font-size:14px}
+  .sx-yen{font-size:14px}
+  .sx-bar{width:52px}
+  .sx-chips{gap:5px}
+  .sx .sx-chip{padding:0 9px;gap:5px}
+  /* 指で押すもの：文字は大きくせず、押せる範囲を 44px ほどにする */
+  .sx-cav summary{padding:13px 0}
+  .sx-list{display:inline-flex;align-items:center;min-height:44px}
+  .sx .qbtn,.sx-retry{min-height:44px}
+  .sx-gn{gap:8px}
+  .sx .srcs{row-gap:18px}
+  .sx .srcl{position:relative}
+  .sx .srcl::after{content:'';position:absolute;inset:-9px 0}
+  /* 日付の行は、日付を題の上に置いて、題の幅を広くとる（金額の行は、くらべやすいように右のまま） */
+  .sx-dated{grid-template-columns:minmax(0,1fr);gap:2px}
+  .sx-dated .sx-v{order:-1;display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px;justify-content:flex-start;padding-top:0;text-align:left}
+}
