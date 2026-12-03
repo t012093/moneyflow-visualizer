@@ -24,6 +24,8 @@
  *   ・支出先の合計が執行額を超える事業（割合を出さない）、少し（1%以内）超える事業（割合を足しても100%以下）、特別会計だけの事業、
  *     執行の記録がない事業、支出先の金額がどれも0の事業（年度も0円も出さない）、区分が2つ以上の事業、とても長い名前（3行でたたむ）
  *   ・支出先の画面の事業は、出している金額の大きい順。それぞれに公式のシートへのリンク
+ *   ・金額が0の記載は、支出先の画面でも事業の画面と同じく「金額の記載なし」（0円・横棒を出さない）。合計が0の法人は合計に年度を付けず、
+ *     支出先がどれも0の事業で「上位10件に入っていない」と言わない。執行額の記録がない年度の事業に記載のある法人も、合計に年度を付けない
  *   ・電話の幅（390px）で、押すところ（文の中のリンクを除く）は高さ44px以上
  *   ・見つからない事業・支出先、データが無いとき、読み込みに失敗したとき（もう一度読み込む）
  *   ・キーボードで届く、フォーカスの枠が見える
@@ -107,18 +109,59 @@ async function pickProjects(index) {
   return out;
 }
 
+/**
+ * 確かめに使う、実際のデータの中の支出先（金額が0の記載。事業の画面と同じく「0円」と出さない）：
+ *   zeroRow    合計はあるが、ある事業での記載が0の法人（その事業のほかの支出先には金額がある。020937 の太陽石油のような形）
+ *   zeroTotal  記載の合計が0の法人。できれば、支出先がどれも0の事業で、このデータに載る支出先に入っていない法人（022103 のような形）
+ *   noExecCorp 合計はあるが、支出先の年度の執行額の記録がない事業に記載のある法人（合計に年度を付けない）
+ */
+async function pickPayees(index, payees) {
+  const py = index.sheetYear - 1;
+  const shards = Math.ceil(index.projects.length / index.shardSize);
+  const byId = new Map();
+  for (let n = 0; n < shards; n++) for (const p of (await getJson(`rs/detail/${String(n).padStart(3, '0')}.json`)).items) byId.set(p.id, p);
+  const kind = p => {
+    if (!p.payees.some(x => x.amount > 0)) return 'names-only';
+    const r = p.years.find(y => y[0] === py);
+    return r && r[6] != null ? 'year' : 'no-exec';
+  };
+  const out = { zeroRow: null, zeroTotal: null, zeroTotalAny: null, noExecCorp: null };
+  const corps = [...payees.items].sort((a, b) => b.a - a.a || (a.id < b.id ? -1 : 1));
+  // 合計に年度を付けるか（画面の payeeTotalYear と同じ決まり）
+  const yearOf = c => c.a > 0 && !c.p.some(id => byId.has(id) && kind(byId.get(id)) === 'no-exec');
+  // 画面に出る事業が持つ記載の数（上位10件の外で行の読めない事業も1件と数える）。法人の記載の数がこれより多いときだけ「全部で…件」と書く
+  const coveredOf = c => [...new Set(c.p)].reduce((s, id) => s + Math.max(1, byId.has(id) ? byId.get(id).payees.filter(x => x.corp === c.id).length : 0), 0);
+  for (const c of corps) {
+    for (const id of new Set(c.p)) {
+      const p = byId.get(id);
+      if (!p) continue;
+      const rows = p.payees.filter(x => x.corp === c.id);
+      if (!out.zeroRow && c.a > 0 && rows.length && rows.every(r => r.amount === 0) && p.payees.some(x => x.amount > 0)) out.zeroRow = { corp: c, project: p, year: yearOf(c) };
+      if (!out.zeroTotal && c.a === 0 && !rows.length && kind(p) === 'names-only') out.zeroTotal = { corp: c, project: p, year: false };
+      if (!out.noExecCorp && c.a > 0 && kind(p) === 'no-exec') out.noExecCorp = { corp: c, project: p, year: false };
+    }
+    if (!out.zeroTotalAny && c.a === 0) out.zeroTotalAny = { corp: c, project: byId.get(c.p[0]) || null, year: false };
+  }
+  if (!out.zeroTotal) out.zeroTotal = out.zeroTotalAny;
+  delete out.zeroTotalAny;
+  for (const x of Object.values(out)) if (x) x.covered = coveredOf(x.corp);
+  return out;
+}
+
 async function run() {
   const index = await getJson('rs/index.json');
   const payees = await getJson('rs/payees.json');
   const budget = await getJson('budget/fy2026.json');
   const picks = await pickProjects(index);
+  const payPicks = await pickPayees(index, payees);
   const lite = index.projects.filter(p => p.id);
   const rows = lite.map(p => ({ p, name: tidy(p.n), folded: `${p.id} ${fold(tidy(p.n))}` }));
   const ministryRank = [...index.ministries].sort((a, b) => b.general + b.special - (a.general + a.special) || (a.id < b.id ? -1 : 1));
   const corps = [...payees.items].sort((a, b) => b.a - a.a || (a.id < b.id ? -1 : 1));
   console.log(
     `data: projects ${lite.length}, ministries ${index.ministries.length}, categories ${index.categories.length}, corps ${payees.items.length};` +
-      ' ' + Object.entries(picks).map(([k, p]) => `${k} ${p && p.id}`).join(', ')
+      ' ' + Object.entries(picks).map(([k, p]) => `${k} ${p && p.id}`).join(', ') +
+      '; ' + Object.entries(payPicks).map(([k, x]) => `${k} ${x && x.corp.id}/${x && x.project && x.project.id}`).join(', ')
   );
 
   const browser = await chromium.launch();
@@ -519,6 +562,57 @@ async function run() {
       check(where, '支出先：数字の近くに出典', (await page.locator('#v-payee .pj-keys a.srcl[target="_blank"]').count()) === 1);
       await noOverflow('#payee');
       await shot('payee');
+
+      // 金額が0の記載：事業の画面と同じく「0円」と出さず、横棒も付けない。2つの画面で同じ行の言い方がそろう
+      const ppOf = id => page.locator(`.pj-pp:has(a.pj-pp-n[href="#project/${id}"])`);
+      const fig0 = async () => ({ dt: await page.locator('#v-payee .pj-figs dt').first().innerText(), dd: await page.locator('#v-payee .pj-figs dd').first().innerText() });
+      if (payPicks.zeroRow) {
+        const { corp: c, project: p } = payPicks.zeroRow;
+        await go('payee/' + c.id);
+        await page.waitForSelector('#pyProjH');
+        const row = ppOf(p.id);
+        const text = await row.innerText();
+        check(where, '支出先：記載が0の事業は「金額の記載なし」（0円・横棒なし）', text.includes('金額の記載なし') && !/(^|[^\d,.])0円/.test(text) && (await row.locator('.pj-bar').count()) === 0, { corp: c.id, project: p.id, text });
+        check(where, '支出先：記載が0の事業にも公式のシートへのリンク', (await row.locator('a.pj-pp-s[target="_blank"]').count()) === (p.sheet ? 1 : 0));
+        const f0 = await fig0();
+        check(where, '支出先：合計に年度を付けるのは、合計があり、どの事業にも支出先の年度の執行額があるときだけ', f0.dt.includes('年度') === payPicks.zeroRow.year && /円/.test(f0.dd), { corp: c.id, ...f0 });
+        await noOverflow('#payee（記載が0の事業）');
+        await shot('payee-zero-row');
+        await go('project/' + p.id);
+        await page.waitForSelector('#pjPayH');
+        const same = await page.locator(`.pj-pg:has(a.pj-pg-a[href="#payee/${c.id}"]) .pj-pg-v`).first().innerText();
+        check(where, '事業の画面の同じ行も「金額の記載なし」', same.includes('金額の記載なし'), same);
+      } else check(where, 'データに、記載が0の事業がある法人', false);
+      if (payPicks.zeroTotal) {
+        const { corp: c, project: p } = payPicks.zeroTotal;
+        await go('payee/' + c.id);
+        await page.waitForSelector('#pyProjH');
+        const f = await fig0();
+        check(where, '支出先：合計が0なら「金額の記載なし」、年度を付けない', f.dd.includes('金額の記載なし') && !f.dt.includes('年度') && !/円/.test(f.dd), { corp: c.id, ...f });
+        const main = await page.locator('#v-payee').innerText();
+        check(where, '支出先：合計が0の法人の画面に「0円」が無い', !/(^|[^\d,.])0円/.test(main), c.id);
+        check(where, '支出先：合計が0の法人では「支出額の大きい順」と書かない', !(await page.locator('#pyProjH').innerText()).includes('大きい順'), await page.locator('#pyProjH').innerText());
+        if (p && !p.payees.some(x => x.amount > 0) && !p.payees.some(x => x.corp === c.id)) {
+          const na = await ppOf(p.id).innerText();
+          check(where, '支出先がどれも0の事業では「上位10件に入っていない」と言わない', !na.includes('大きい') && na.includes('金額の記載はありません'), { corp: c.id, project: p.id, na });
+        }
+        const moreNote = await page.locator('#v-payee .pj-more-note').count();
+        check(where, '支出先：「全部で…件」は、出していない記載があるときだけ', moreNote === (c.k > payPicks.zeroTotal.covered ? 1 : 0), { corp: c.id, k: c.k, covered: payPicks.zeroTotal.covered, moreNote });
+        await noOverflow('#payee（合計が0）');
+        await shot('payee-zero-total');
+        // 支出先のタブでも、同じ法人を「0円」と出さない
+        await go('projects/' + paramsArg({ tab: 'payees', q: c.id }));
+        await page.waitForSelector(`.pj-list a.pj-row[href="#payee/${c.id}"]`);
+        const listed = await page.locator(`.pj-list a.pj-row[href="#payee/${c.id}"] .pj-row-f`).innerText();
+        check(where, '支出先のタブ：合計が0の法人は「金額の記載なし」', listed.includes('金額の記載なし') && !/円/.test(listed), listed);
+      } else check(where, 'データに、記載の合計が0の法人がある', false);
+      if (payPicks.noExecCorp) {
+        const { corp: c } = payPicks.noExecCorp;
+        await go('payee/' + c.id);
+        await page.waitForSelector('#pyProjH');
+        const f = await fig0();
+        check(where, '支出先：執行額の記録がない年度の事業に記載のある法人は、合計に年度を付けない', !f.dt.includes('年度') && /円/.test(f.dd), { corp: c.id, ...f });
+      }
 
       /* ---------- 見つからないとき ---------- */
       for (const [h, text] of [

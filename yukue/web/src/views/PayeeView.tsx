@@ -6,7 +6,7 @@
 import { Ic } from '../components/Icons.tsx';
 import { Bar, FoldTitle, LazyFailure, RsCredit, Yen } from '../components/RsBits.tsx';
 import { loadRsIndex, loadRsPayees, loadRsProjects, useLazy } from '../data/lazy.ts';
-import { ntaUrl, payeeProjects, payeeYearOf, type PayeeProject } from '../lib/project.ts';
+import { ntaUrl, paidShow, payeeProjects, payeeTotalYear, payeeYearOf, type PaidShow, type PayeeProject } from '../lib/project.ts';
 import { barPct, corpIdOf, count, fyLabel, ministryNames, projectsArg } from '../lib/projects.ts';
 import { tidyText } from '../lib/text.ts';
 import { useUi } from '../state/context.ts';
@@ -76,9 +76,14 @@ function Payee({ data, corp }: { data: PayeePage; corp: RsCorp }) {
   const name = tidyText(corp.n);
   const items = payeeProjects(corp.id, corp.p, data.projects);
   const max = items.reduce((m, it) => Math.max(m, it.amount ?? 0), 0);
-  const shownRecords = items.reduce((s, it) => s + it.rows.length, 0);
+  // 索引の事業には、どれもこの法人の記載が1件以上ある（上位10件の外で、行が読めない事業も1件と数える）
+  const shownRecords = items.reduce((s, it) => s + Math.max(1, it.rows.length), 0);
   const nta = ntaUrl(corp.id);
-  const year = fyLabel(payeeYearOf(index.sheetYear));
+  // 事業の画面と同じ決まり：合計が0なら「金額の記載なし」、年度は付けられるときだけ
+  const hasTotal = corp.a > 0;
+  const year = payeeTotalYear(corp.a, data.projects, payeeYearOf(index.sheetYear));
+  // 金額が無いと、索引の事業の並びは「支出額の大きい順」ではない
+  const order = hasTotal ? `支出額の大きい順に${count(items.length)}つまで` : `${count(items.length)}つ・金額の記載なし`;
   const ministryOf = (p: RsProject): { id: string; name: string } => {
     const id = index.projects.find(x => x.id === p.id)?.m ?? '';
     return { id, name: (id && names.get(id)) || tidyText(p.ministry) };
@@ -111,10 +116,8 @@ function Payee({ data, corp }: { data: PayeePage; corp: RsCorp }) {
       <div className="pj-keys">
         <dl className="pj-figs">
           <div>
-            <dt>{`記載された支出額の合計（${year}）`}</dt>
-            <dd>
-              <Yen yen={corp.a} />
-            </dd>
+            <dt>{year != null ? `記載された支出額の合計（${fyLabel(year)}）` : '記載された支出額の合計'}</dt>
+            <dd>{hasTotal ? <Yen yen={corp.a} /> : <span className="pj-fig-none">金額の記載なし</span>}</dd>
           </div>
           <div>
             <dt>記載の数</dt>
@@ -140,19 +143,21 @@ function Payee({ data, corp }: { data: PayeePage; corp: RsCorp }) {
       <section className="pj-sec" aria-labelledby="pyProjH">
         <h2 className="sec-h" id="pyProjH">
           支払った事業
-          <small>{`支出額の大きい順に${count(items.length)}つまで`}</small>
+          <small>{order}</small>
         </h2>
         {items.length ? (
           <ul className="pj-pps">
             {items.map(it => (
-              <PaidProject key={it.id} item={it} max={max} ministry={it.project ? ministryOf(it.project) : null} />
+              <PaidProject key={it.id} item={it} show={paidShow(it, corp.a)} max={max} ministry={it.project ? ministryOf(it.project) : null} />
             ))}
           </ul>
         ) : (
           <p className="pj-note">支払った事業の記載がありません。</p>
         )}
         {corp.k > shownRecords && (
-          <p className="pj-more-note">{`この法人の記載は全部で${count(corp.k)}件あります。ここには、支出額の大きい事業を${count(items.length)}つまで出しています。`}</p>
+          <p className="pj-more-note">
+            {`この法人の記載は全部で${count(corp.k)}件あります。ここには、${hasTotal ? '支出額の大きい事業を' : '事業を'}${count(items.length)}つまで出しています。`}
+          </p>
         )}
       </section>
       <RsCredit source={index.source} />
@@ -160,7 +165,11 @@ function Payee({ data, corp }: { data: PayeePage; corp: RsCorp }) {
   );
 }
 
-function PaidProject({ item, max, ministry }: { item: PayeeProject; max: number; ministry: { id: string; name: string } | null }) {
+/**
+ * 支払った事業の1行。金額の出し方は paidShow（事業の画面と同じく、0 は「0円」ではなく「金額の記載なし」、横棒も付けない）。
+ * 行のどこを押しても事業の画面へ（公式のシートへのリンクは別）。
+ */
+function PaidProject({ item, show, max, ministry }: { item: PayeeProject; show: PaidShow; max: number; ministry: { id: string; name: string } | null }) {
   const p = item.project;
   if (!p)
     return (
@@ -172,7 +181,7 @@ function PaidProject({ item, max, ministry }: { item: PayeeProject; max: number;
   const first = item.rows[0];
   const what = first ? tidyText(first.what ?? first.role ?? '') : '';
   const sheet = isHttps(p.sheet) ? p.sheet : null;
-  // 行のどこを押しても事業の画面へ（公式のシートへのリンクは別）
+  const listed = count(p.payees.length);
   return (
     <li className="pj-pp">
       <a className="pj-pp-n" href={routeHref('project', p.id)}>
@@ -182,7 +191,7 @@ function PaidProject({ item, max, ministry }: { item: PayeeProject; max: number;
         {ministry && <span>{ministry.name}</span>}
         {item.rows.length > 0 && <span>{item.direct ? '府省から直接' : 'その先（再委託など）'}</span>}
       </span>
-      {item.amount != null ? (
+      {show === 'amount' || show === 'no-amount' ? (
         <>
           {what && (
             <span className="pj-pp-w">
@@ -191,8 +200,14 @@ function PaidProject({ item, max, ministry }: { item: PayeeProject; max: number;
             </span>
           )}
           <span className="pj-pp-v">
-            <Yen yen={item.amount} />
-            <Bar parts={[{ pct: barPct(item.amount, max), color: 'var(--accent-solid)' }]} />
+            {show === 'amount' && item.amount != null ? (
+              <>
+                <Yen yen={item.amount} />
+                <Bar parts={[{ pct: barPct(item.amount, max), color: 'var(--accent-solid)' }]} />
+              </>
+            ) : (
+              <span className="pj-none">金額の記載なし</span>
+            )}
             {sheet && (
               <a className="srcl pj-pp-s" href={sheet} target="_blank" rel="noopener" aria-label={`公式のシート（${tidyText(p.name)}）`}>
                 公式のシート
@@ -203,7 +218,9 @@ function PaidProject({ item, max, ministry }: { item: PayeeProject; max: number;
         </>
       ) : (
         <span className="pj-pp-w pj-pp-na">
-          この事業のシートでは、支出額の大きい10件に入っていないため、金額はここには出せません。
+          {show === 'unlisted'
+            ? `この事業のシートでは、支出額の大きい${listed}件に入っていないため、金額はここには出せません。`
+            : `金額の記載はありません。このデータに載っている支出先${listed}件には入っていないため、契約の中身もここには出せません。`}
           {sheet && (
             <a className="lnk" href={sheet} target="_blank" rel="noopener">
               公式のシートで見る

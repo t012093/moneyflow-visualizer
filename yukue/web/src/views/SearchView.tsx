@@ -301,14 +301,21 @@ function Landing(props: {
     payees: corpora.payees?.docs.length ?? null,
     datasets: corpora.datasets?.docs.length ?? null
   };
-  const what: Record<SearchKind, string> = {
+  const what: Record<SearchKind, ReactNode> = {
     updates: '各府省・国会・Jグランツの発表',
     matters: '国会の議案と、予算などの節目',
     programs: programsWhat(model.programs.length, openGrants, count.programs ?? model.programs.length + openGrants),
     budget: `${model.fy.label}の${model.fy.kind}の、財源・使いみち・内訳`,
     projects: files.index ? `行政事業レビュー（${files.index.sheetYear}年度のシート）` : '行政事業レビューの事業',
     payees: '事業のお金を受け取った法人',
-    datasets: 'e-Govデータポータルの目録'
+    // 狭いタイルでも「e-／Gov」「ポータ／ル」と切らず、ことばの切れ目で折り返す
+    datasets: (
+      <>
+        <span className="sx-nb">e-Gov</span>
+        <wbr />
+        <span className="sx-nb">データポータル</span>の目録
+      </>
+    )
   };
   const href: Record<SearchKind, string | null> = {
     updates: routeHref('updates'),
@@ -388,7 +395,7 @@ function Landing(props: {
 const retryOf = (lazy: Lazy<unknown> | undefined): (() => void) | null => (lazy && lazy.status === 'error' && lazy.kind !== 'absent' ? lazy.retry : null);
 
 /** 種類の1つ分のタイル（何も打っていないとき）。id は「もう一度読み込む」のあとにフォーカスを戻す先 */
-function KindTile(props: { kind: SearchKind; n: number | null; state: SourceState; what: string; href: string | null; retry: (() => void) | null }) {
+function KindTile(props: { kind: SearchKind; n: number | null; state: SourceState; what: ReactNode; href: string | null; retry: (() => void) | null }) {
   const { kind, n, state, what, href, retry } = props;
   const id = `sx-t-${kind}`;
   const body = (

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { budget, update } from '../../test/fixtures.ts';
 import { catalog, grants, matters, programs, rsIndex, rsPayees } from '../../test/searchFixtures.ts';
 import { budgetCorpus, datasetsCorpus, mattersCorpus, payeesCorpus, programsCorpus, projectsCorpus, updatesCorpus } from './corpora.ts';
-import { anyMatch, excerptOf, makeDoc, orderKinds, parseQuery, scoreDoc, searchAll, searchCorpus, trimLongVowel, type Corpora } from './engine.ts';
+import { anyMatch, excerptOf, hasTerm, makeDoc, orderKinds, parseQuery, scoreDoc, searchAll, searchCorpus, trimLongVowel, type Corpora } from './engine.ts';
 import { BONUS, W, type Corpus, type FieldSpec, type SearchKind } from './types.ts';
 import { rowsMaxYen } from './view.ts';
 import type { RsIndexFile } from '../../types.ts';
@@ -99,6 +99,84 @@ describe('文字のそろえ方（さがす側）', () => {
       ['データー', true],
       ['データ利活用', false]
     ]);
+  });
+
+  it('外すと3つより少ない音しか残らないことば（カー・ゴー・ツアー・シャワー）は、打ったまま', () => {
+    expect(parseQuery('カー').terms).toEqual(['かー']);
+    expect(parseQuery('ゴー').terms).toEqual(['ごー']);
+    expect(parseQuery('ツアー').terms).toEqual(['つあー']);
+    expect(parseQuery('シャワー').terms).toEqual(['しゃわー']);
+    expect(parseQuery('カー').cut.size).toBe(0);
+    // 3つ残るなら外す（データ・ユーザ・サーバ）
+    expect(parseQuery('データー ユーザー サーバー').terms).toEqual(['でーた', 'ゆーざ', 'さーば']);
+    expect([...parseQuery('データー ユーザー サーバー').cut]).toEqual(['でーた', 'ゆーざ', 'さーば']);
+    // 打ったときから長音のないことばは、外したことばとしては扱わない
+    expect(parseQuery('データ').cut.size).toBe(0);
+  });
+
+  it('「カー」「ゴー」「ツアー」は、「か」「ご」「つあ」だけを含むものには当たらない', () => {
+    const c = plain([
+      { t: 'カザフスタンに対する衛生分野の支援' },
+      { t: '第13回大気汚染に関する日中韓三カ国政策対話' },
+      { t: 'カーボンニュートラルの推進' },
+      { t: '令和8年度岸和田市「市内丸ごとラボ」' },
+      { t: 'ゴール設定の支援' },
+      { t: 'デロイトトーマツアクト株式会社' },
+      { t: '観光ツアー造成' }
+    ]);
+    expect(titles(c, 'カー')).toEqual(['カーボンニュートラルの推進']);
+    expect(titles(c, 'ゴー')).toEqual(['ゴール設定の支援']);
+    expect(titles(c, 'ツアー')).toEqual(['観光ツアー造成']);
+    // 打ったことばが「か」「ご」「つあ」なら、それを含むものに当たる
+    expect(titles(c, 'か').length).toBe(3);
+    expect(titles(c, 'ご')).toEqual(['ゴール設定の支援', '令和8年度岸和田市「市内丸ごとラボ」']);
+    expect(titles(c, 'つあ')).toEqual(['デロイトトーマツアクト株式会社', '観光ツアー造成']);
+  });
+
+  it('外したことばは、別のことばの途中で切れる所（次が「ん」や小さいかな）には当てない', () => {
+    const c = plain([
+      { t: '株式会社相双スマートエコカンパニー' },
+      { t: 'エコカップの配布' },
+      { t: 'エコカー減税' },
+      { t: 'エコカ普及' },
+      { t: 'コンテンポラリーダンスの公演' },
+      { t: '地域のリーダー育成' },
+      { t: 'スーパーコンピュータの利用' },
+      { t: 'コンピュータセキュリティ' },
+      { t: 'データベースの整備' }
+    ]);
+    expect(titles(c, 'エコカー')).toEqual(['エコカー減税', 'エコカ普及']);
+    expect(titles(c, 'リーダー')).toEqual(['地域のリーダー育成']);
+    // ほかのかなが続く所（ことばのつながり）は当てる
+    // （題がことばで始まるものが先）
+    expect(titles(c, 'コンピューター')).toEqual(['コンピュータセキュリティ', 'スーパーコンピュータの利用']);
+    expect(titles(c, 'データー')).toEqual(['データベースの整備']);
+    // 長音のないことばを打ったときは、打ったとおり、どこにでも当たる
+    expect(titles(c, 'エコカ')).toHaveLength(4);
+    expect(titles(c, 'エコカ')).toContain('株式会社相双スマートエコカンパニー');
+  });
+
+  it('hasTerm：外したことばは、長音・ことばの終わり・漢字・ほかのかなが続く所でだけ当たる', () => {
+    expect(hasTerm('えこかんぱにー', 'えこか', true)).toBe(false);
+    expect(hasTerm('えこかっぷ', 'えこか', true)).toBe(false);
+    expect(hasTerm('えこかんぱにー', 'えこか', false)).toBe(true);
+    expect(hasTerm('えこかー減税', 'えこか', true)).toBe(true);
+    expect(hasTerm('えこか', 'えこか', true)).toBe(true);
+    expect(hasTerm('えこか普及', 'えこか', true)).toBe(true);
+    expect(hasTerm('こんぴゅーたしすてむ', 'こんぴゅーた', true)).toBe(true);
+    // 切れている所のあとに、正しい所があれば当たる
+    expect(hasTerm('えこかんぱにーのえこかー', 'えこか', true)).toBe(true);
+    expect(hasTerm('', 'えこか', true)).toBe(false);
+  });
+
+  it('外したことばは、名前の始まりの加点と、題に当たったかの判定にも、同じ決まりを使う', () => {
+    const c = plain([{ t: 'エコカンパニーの事業', desc: 'エコカー減税の案内' }]);
+    const r = searchCorpus(c, parseQuery('エコカー'), 5);
+    expect(r.hits).toHaveLength(1);
+    // 題の「エコカ」は別のことばの途中なので、題には当たっていない（説明の重みだけ、書き出しの加点なし）
+    expect(r.hits[0]?.score).toBe(W.text);
+    expect(r.strength).toBe(0);
+    expect(r.hits[0]?.excerpt).toBe('説明：エコカー減税の案内');
   });
 });
 

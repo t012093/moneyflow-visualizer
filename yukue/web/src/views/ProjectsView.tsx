@@ -647,9 +647,16 @@ function CorpLink({ row: r, max, terms, onOpen }: { row: CorpRow; max: number; t
           <span>{`記載 ${count(r.c.k)}件`}</span>
         </span>
       </span>
+      {/* 記載の合計が0の法人は、支出先の画面と同じく「0円」ではなく「金額の記載なし」 */}
       <span className="pj-row-f">
-        <Yen yen={r.c.a} />
-        <Bar parts={[{ pct: barPct(r.c.a, max), color: 'var(--accent-solid)' }]} />
+        {r.c.a > 0 ? (
+          <>
+            <Yen yen={r.c.a} />
+            <Bar parts={[{ pct: barPct(r.c.a, max), color: 'var(--accent-solid)' }]} />
+          </>
+        ) : (
+          <span className="pj-none">金額の記載なし</span>
+        )}
       </span>
     </a>
   );

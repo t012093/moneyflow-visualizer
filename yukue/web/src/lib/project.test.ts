@@ -12,8 +12,10 @@ import {
   latestSpent,
   methodsOf,
   ntaUrl,
+  paidShow,
   payeeListKind,
   payeeProjects,
+  payeeTotalYear,
   payeeYearOf,
   paymentsTo,
   requestFigure,
@@ -350,6 +352,57 @@ describe('1つの法人に支払った事業', () => {
       ['000011', 63],
       ['000013', 63]
     ]);
+  });
+
+  describe('金額が0の記載（0円とは出さない）', () => {
+    const exec = (): RsYear[] => [[2025, 100, 0, 0, 0, 100, 90, 90, null]];
+    // 020937 のような形：ほかの支出先には金額があり、この法人（Ｔ）の記載は0
+    const withOthers = project(exec(), [payee('Ｎ', 69, { corp: 'N' }), payee('Ｔ', 0, { corp: 'T', direct: false })], '000021');
+    // 022103 のような形：支出先がどれも0（名前だけ）。この法人（Ｏ）は、このデータに載る支出先に入っていない
+    const namesOnly = project([[2026, 300, 0, 0, 0, 300, null, null, 500]], [payee('Ａ', 0, { corp: 'A' }), payee('Ｂ', 0, { corp: 'B' })], '000022');
+    // 金額のある事業で、この法人が上位に入っていない
+    const ranked = project(exec(), [payee('Ｎ', 69, { corp: 'N' })], '000023');
+    const paid = project(exec(), [payee('Ｔ', 40, { corp: 'T' })], '000024');
+
+    it('記載が0の事業は金額0のまま残り、金額のある事業のうしろ、記載の見つからない事業の前に並ぶ', () => {
+      const out = payeeProjects('T', ['000021', '000023', '000024'], [withOthers, ranked, paid]);
+      expect(out.map(p => [p.id, p.amount, p.rows.length])).toEqual([
+        ['000024', 40, 1],
+        ['000021', 0, 1],
+        ['000023', null, 0]
+      ]);
+    });
+
+    it('記載が0なら「金額の記載なし」。ほかの支出先に金額があってもなくても同じ', () => {
+      const [zero] = payeeProjects('T', ['000021'], [withOthers]);
+      expect(zero && paidShow(zero, 40)).toBe('no-amount');
+      const [names] = payeeProjects('A', ['000022'], [namesOnly]);
+      expect(names && paidShow(names, 0)).toBe('no-amount');
+      const [pos] = payeeProjects('T', ['000024'], [paid]);
+      expect(pos && paidShow(pos, 40)).toBe('amount');
+    });
+
+    it('上位に入っていない記載：支出先にどれも金額の無い事業や、合計が0の法人では「上位10件に入っていない」とは言わない', () => {
+      const [inNamesOnly] = payeeProjects('O', ['000022'], [namesOnly]);
+      expect(inNamesOnly && paidShow(inNamesOnly, 0)).toBe('unlisted-no-amount');
+      expect(inNamesOnly && paidShow(inNamesOnly, 500)).toBe('unlisted-no-amount');
+      const [inRanked] = payeeProjects('O', ['000023'], [ranked]);
+      expect(inRanked && paidShow(inRanked, 500)).toBe('unlisted');
+      expect(inRanked && paidShow(inRanked, 0)).toBe('unlisted-no-amount');
+      const [gone] = payeeProjects('O', ['000099'], []);
+      expect(gone && paidShow(gone, 500)).toBe('missing');
+    });
+
+    it('合計の年度：合計が0なら付けない。支出先の年度の執行額の記録がない事業があっても付けない', () => {
+      expect(payeeTotalYear(40, [withOthers, paid], 2025)).toBe(2025);
+      expect(payeeTotalYear(0, [withOthers, paid], 2025)).toBeNull();
+      expect(payeeTotalYear(0, [namesOnly], 2025)).toBeNull();
+      const newer = project([[2026, 300, 0, 0, 0, 300, null, null, 500]], [payee('Ｔ', 30, { corp: 'T' })], '000025');
+      expect(payeeTotalYear(70, [paid, newer], 2025)).toBeNull();
+      // 名前だけの事業は、この法人の合計に足されないので、年度を外す理由にしない
+      expect(payeeTotalYear(40, [paid, namesOnly], 2025)).toBe(2025);
+      expect(payeeTotalYear(40, [], 2025)).toBe(2025);
+    });
   });
 });
 

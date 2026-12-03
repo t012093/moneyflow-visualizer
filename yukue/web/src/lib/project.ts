@@ -344,7 +344,7 @@ export interface PayeeProject {
   project: RsProject | null;
   /** その事業の中の、この法人の記載（支出額の大きい順）。上位10件の支出先に入っていなければ空 */
   rows: RsPayee[];
-  /** この法人への支出額の合計。記載が見つからなければ null */
+  /** この法人への支出額の合計。記載が見つからなければ null。0 は金額の記載なし（画面では paidShow で「0円」と出さない） */
   amount: number | null;
   direct: boolean;
 }
@@ -365,6 +365,34 @@ export function payeeProjects(corp: string, ids: readonly string[], projects: re
   }
   const known = out.filter(x => x.amount != null).sort((a, b) => (b.amount ?? 0) - (a.amount ?? 0) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
   return [...known, ...out.filter(x => x.amount == null)];
+}
+
+/**
+ * 支払った事業の1行に、金額をどう出すか。事業の画面（payeeListKind）と同じく、0 は「0円」ではなく「金額の記載なし」にする。
+ *   amount              この法人への支出額（0より大きい）を出し、横棒を添える
+ *   no-amount           記載はあるが、金額が0（金額の記載なし。名前だけの一覧の事業もこれ）
+ *   unlisted            この事業の、支出額の大きい上位の支出先に入っていない。金額はここでは分からない
+ *   unlisted-no-amount  上位の支出先に入っていないが、金額の記載がないと分かっている。
+ *                       その事業の支出先にどれも金額が無い（上位は支出額の大きい順に選んでいるので、残りも0）か、この法人の記載の合計が0のとき。
+ *                       「上位10件に入っていない」とは書かない（金額が無いので、大きい順に選んだわけではない）
+ *   missing             くわしい記録が読めない
+ */
+export type PaidShow = 'amount' | 'no-amount' | 'unlisted' | 'unlisted-no-amount' | 'missing';
+
+export function paidShow(item: Pick<PayeeProject, 'project' | 'rows' | 'amount'>, corpTotal: number): PaidShow {
+  const p = item.project;
+  if (!p) return 'missing';
+  if (item.rows.length) return item.amount != null && item.amount > 0 ? 'amount' : 'no-amount';
+  return corpTotal > 0 && p.payees.some(x => x.amount > 0) ? 'unlisted' : 'unlisted-no-amount';
+}
+
+/**
+ * 支出先の画面の「記載された支出額の合計」に付ける年度。事業の画面と同じ決まりで、
+ * 合計が0（金額の記載なし）のときと、読めた事業に、支出先の年度の執行額の記録がない事業（payeeListKind が no-exec）があるときは付けない（null）。
+ */
+export function payeeTotalYear(total: number, projects: readonly Pick<RsProject, 'years' | 'payees'>[], payeeYear: number): number | null {
+  if (!(total > 0)) return null;
+  return projects.some(p => payeeListKind(p.payees, yearRows(p), payeeYear) === 'no-exec') ? null : payeeYear;
 }
 
 /** 国税庁 法人番号公表サイトの、その法人の情報のページ（13桁の数字のときだけ） */

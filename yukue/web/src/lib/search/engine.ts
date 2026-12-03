@@ -9,7 +9,9 @@
  *   ・府省・機関の欄がことば全体とぴったり同じもの（「国土交通省」とさがしたときの、国土交通省の事業）は、みな同じ点数にする。
  *     題が「国土交通省…」で始まる小さな事業ではなく、その府省の大きな事業から（金額・日付の順に）並ぶように
  *   ・同じ点数なら、種類ごとの並び（新しい順・金額の大きい順など。Doc.rank）、それも同じならデータの順
- *   ・かなの終わりの長音（ー）は、ことばの側で外してくらべる（「コンピューター」と「コンピュータ」は、どちらでも両方に当たる）
+ *   ・かなの終わりの長音（ー）は、ことばの側で外してくらべる（「コンピューター」と「コンピュータ」は、どちらでも両方に当たる）。
+ *     ただし外すのは、3つ以上の音が残るときだけ（「カー」を「か」にすると、関係のないものに当たる）。
+ *     外したことばは、別のことばの途中で切れる所（「エコカ」と「エコカンパニー」）には当てない
  *   ・13桁の法人番号（空白やハイフンが入っていてもよい）は、その支出先に直接当てる。6桁の事業IDも同じ
  * 種類ごとの並べ方とは別に、種類（まとまり）の並べ方は orderKinds に書く。
  */
@@ -54,6 +56,8 @@ export interface Query {
   text: string;
   /** そろえたことば（同じことばは1つに） */
   terms: string[];
+  /** terms のうち、終わりの長音を外したもの（別のことばの途中で切れている所には当てない。hasTerm） */
+  cut: ReadonlySet<string>;
   /** そろえたことばを、1つの空白でつないだもの（名前とくらべる） */
   whole: string;
   /** 13桁の法人番号として読めるとき、その数字 */
@@ -65,18 +69,60 @@ export interface Query {
 /** 番号の区切りに使われる文字（空白・ハイフンのなかま。日本語入力で打った「ー」も含める） */
 const NUMBER_SEPARATORS = /[\s\-‐‑‒–—―−ー]/g;
 
-/** かな（そろえたあとなので、ひらがな）の終わりの長音を外す。「こんぴゅーたー」→「こんぴゅーた」。長音だけのことばはそのまま */
-export const trimLongVowel = (term: string): string => term.replace(/([ぁ-ゖ])ー+$/, '$1');
+/** 前の字と組になって1つの音になる、小さいかな（「しゃ」「ちぇ」の「ゃ」「ぇ」）。「っ」は1つの音に数える */
+const SMALL_KANA = /[ぁぃぅぇぉゃゅょゎ]/g;
+
+/** 音の数（「こんぴゅーた」は こ・ん・ぴゅ・ー・た の5つ。「しゃわ」は2つ） */
+const moraCount = (s: string): number => s.length - (s.match(SMALL_KANA)?.length ?? 0);
+
+/** 長音を外したあとに、これだけの音が残るときだけ外す（「かー」「ごー」「つあー」は、外すと「か」「ご」「つあ」になり、関係のないものに当たる） */
+export const MIN_TRIMMED_MORAE = 3;
+
+/**
+ * かな（そろえたあとなので、ひらがな）の終わりの長音を外す。「こんぴゅーたー」→「こんぴゅーた」、「でーたー」→「でーた」。
+ * 外したあとに3つより少ない音しか残らないことば（「かー」「ごー」「つあー」）と、長音だけのことばは、そのまま
+ */
+export function trimLongVowel(term: string): string {
+  const m = /([ぁ-ゖ])ー+$/.exec(term);
+  if (!m) return term;
+  const stem = term.slice(0, m.index + 1);
+  return moraCount(stem) >= MIN_TRIMMED_MORAE ? stem : term;
+}
+
+/** 「ん」や小さいかなで始まることばはない。長音を外したことばのすぐあとにこれが続くなら、そこは別のことばの途中（「えこか」と「えこかんぱにー」） */
+const MID_WORD = /[ぁぃぅぇぉっゃゅょゎん]/;
+
+/**
+ * text が term を含むか。cut（長音を外したことば）のときは、別のことばの途中で切れている所は数えない。
+ * 長音が続く所（「えこかー」）、ことばの終わり、漢字や記号が続く所、ほかのかなが続く所（「こんぴゅーたしすてむ」）は数える
+ */
+export function hasTerm(text: string, term: string, cut: boolean): boolean {
+  let at = text.indexOf(term);
+  if (!cut) return at >= 0;
+  while (at >= 0) {
+    const next = text[at + term.length];
+    if (next === undefined || !MID_WORD.test(next)) return true;
+    at = text.indexOf(term, at + 1);
+  }
+  return false;
+}
 
 export function parseQuery(text: string): Query {
   // 終わりの長音を外したことばは、長音のある書き方にも、ない書き方にも含まれる（部分一致でさがすので）
-  const terms = [...new Set(queryTerms(text).map(trimLongVowel))];
+  const typed = queryTerms(text);
+  const cut = new Set<string>();
+  for (const t of typed) {
+    const s = trimLongVowel(t);
+    if (s !== t) cut.add(s);
+  }
+  const terms = [...new Set(typed.map(trimLongVowel))];
   const folded = foldText(text);
   // 全角の数字やハイフンは foldText（NFKC）で半角になる。区切りを取って、数字だけかを見る
   const compact = folded.replace(NUMBER_SEPARATORS, '');
   return {
     text: text.trim(),
     terms,
+    cut,
     whole: terms.join(' '),
     corp: /^\d{13}$/.test(compact) ? compact : null,
     projectId: /^\d{6}$/.test(folded) ? folded : null
@@ -100,13 +146,16 @@ export interface Scored {
 /** 名前の終わりの長音も、ことばと同じように外してくらべる（「データー」という名前は「データ」とぴったり同じ） */
 const trimNameLong = (name: string): string => (name.includes(' ') ? name.split(' ').map(trimLongVowel).join(' ') : trimLongVowel(name));
 
-/** 名前の欄（複数の名前は改行でつないである）が、ことば全体とぴったり同じか（2）、ことばで始まるか（1） */
-function nameMatch(value: string, whole: string): 0 | 1 | 2 {
+/**
+ * 名前の欄（複数の名前は改行でつないである）が、ことば全体とぴったり同じか（2）、ことばで始まるか（1）。
+ * cutEnd（終わりのことばが、長音を外したもの）のときは、名前が別のことばの途中で切れる所で始まりとはみなさない
+ */
+function nameMatch(value: string, whole: string, cutEnd: boolean): 0 | 1 | 2 {
   if (!value || !whole) return 0;
   let best: 0 | 1 | 2 = 0;
   for (const name of value.includes('\n') ? value.split('\n') : [value]) {
     if (name === whole || trimNameLong(name) === whole) return 2;
-    if (name.startsWith(whole)) best = 1;
+    if (name.startsWith(whole) && !(cutEnd && MID_WORD.test(name[whole.length] ?? ''))) best = 1;
   }
   return best;
 }
@@ -115,27 +164,30 @@ function nameMatch(value: string, whole: string): 0 | 1 | 2 {
 export function scoreDoc(doc: Doc, fields: readonly FieldSpec[], q: Query): Scored | null {
   if (doc.code && (doc.code === q.corp || doc.code === q.projectId)) return { score: BONUS.exact * 2, exact: true, org: false, titled: true };
   if (!q.terms.length) return null;
-  for (const t of q.terms) if (!doc.all.includes(t)) return null;
+  const { cut } = q;
+  for (const t of q.terms) if (!hasTerm(doc.all, t, cut.has(t))) return null;
   let score = 0;
   const title = doc.f[0] ?? '';
   let titled = true;
   for (const t of q.terms) {
-    if (titled && !title.includes(t)) titled = false;
+    const c = cut.has(t);
+    if (titled && !hasTerm(title, t, c)) titled = false;
     let best = 0;
     for (let k = 0; k < fields.length; k++) {
       const spec = fields[k];
       const v = doc.f[k];
-      if (spec && v && spec.w > best && v.includes(t)) best = spec.w;
+      if (spec && v && spec.w > best && hasTerm(v, t, c)) best = spec.w;
     }
     score += best;
   }
   let named: 0 | 1 | 2 = 0;
   let org = false;
+  const cutEnd = cut.size > 0 && cut.has(q.terms[q.terms.length - 1] ?? '');
   for (let k = 0; k < fields.length; k++) {
     const spec = fields[k];
     if (spec?.org && !org && doc.f[k] === q.whole) org = true;
     if (!spec?.name || named === 2) continue;
-    const m = nameMatch(doc.f[k] ?? '', q.whole);
+    const m = nameMatch(doc.f[k] ?? '', q.whole, cutEnd);
     if (m > named) named = m;
   }
   if (named === 2) score += BONUS.exact;
@@ -150,19 +202,22 @@ export function scoreDoc(doc: Doc, fields: readonly FieldSpec[], q: Query): Scor
 const BEFORE = 14;
 const AFTER = 36;
 
+const NO_CUT: ReadonlySet<string> = new Set();
+
 /**
  * 題にないことばが当たったとき、どこに当たったかを短く抜き出す（「説明：…年金・医療・介護…」）。
  * 抜き出してよい欄（FieldSpec.ex）だけを見る。題にすべてのことばがあれば undefined。
+ * cut は Query.cut（長音を外したことばは、別のことばの途中で切れている所には当てない）
  */
-export function excerptOf(doc: Doc, fields: readonly FieldSpec[], raw: readonly string[], terms: readonly string[]): string | undefined {
+export function excerptOf(doc: Doc, fields: readonly FieldSpec[], raw: readonly string[], terms: readonly string[], cut: ReadonlySet<string> = NO_CUT): string | undefined {
   const title = doc.f[0] ?? '';
-  const missing = terms.filter(t => !title.includes(t));
+  const missing = terms.filter(t => !hasTerm(title, t, cut.has(t)));
   if (!missing.length) return undefined;
   for (let k = 1; k < fields.length; k++) {
     const spec = fields[k];
     const v = doc.f[k];
     const text = raw[k];
-    if (!spec?.ex || !v || !text || !missing.some(t => v.includes(t))) continue;
+    if (!spec?.ex || !v || !text || !missing.some(t => hasTerm(v, t, cut.has(t)))) continue;
     const parts = markTerms(text.replace(/\s+/g, ' ').trim(), terms);
     const at = parts.findIndex(p => p.hit);
     if (at < 0) continue;
@@ -231,7 +286,7 @@ export function searchCorpus(corpus: Corpus, q: Query, limit: number = FIRST_LIM
   const hits: SearchHit[] = top.map(c => {
     const doc = docs[c.i] as Doc;
     const hit: SearchHit = { ...corpus.hit(c.i), score: c.score, exact: c.exact };
-    const excerpt = q.terms.length ? excerptOf(doc, fields, corpus.raw(c.i), q.terms) : undefined;
+    const excerpt = q.terms.length ? excerptOf(doc, fields, corpus.raw(c.i), q.terms, q.cut) : undefined;
     if (excerpt) hit.excerpt = excerpt;
     return hit;
   });

@@ -7,6 +7,7 @@ import lazyFiles from '../../data/lazy-files.json';
 import { cleanJGrants, cleanMatters, cleanPrograms, cleanUpdates, isBudget, type AppData } from '../../data/load.ts';
 import { buildModel } from '../../data/model.ts';
 import { filterJGrants } from '../jgrants.ts';
+import { foldText } from '../text.ts';
 import { canonicalKey, programKey } from '../watch.ts';
 import { datasetsCorpus, modelCorpora, payeesCorpus, projectsCorpus } from './corpora.ts';
 import { orderKinds, parseQuery, searchAll, searchCorpus, type Corpora } from './engine.ts';
@@ -195,6 +196,25 @@ describe('実際のデータ：並び', () => {
     const b = searchAll(corpora, 'コンピュータ');
     for (const k of SEARCH_KINDS) expect(a.kinds[k]?.total, k).toBe(b.kinds[k]?.total);
     expect(SEARCH_KINDS.reduce((n, k) => n + (a.kinds[k]?.total ?? 0), 0)).toBeGreaterThan(6);
+  });
+
+  it('長音：「カー」「ゴー」「ツアー」は打ったとおりにさがす（そのことばを含むものだけが当たる）', () => {
+    for (const w of ['カー', 'ゴー', 'ツアー']) {
+      const t = foldText(w);
+      const r = searchAll(corpora, w);
+      for (const k of SEARCH_KINDS) {
+        const want = corpora[k]!.docs.filter(d => !d.noise && d.all.includes(t)).length;
+        expect(r.kinds[k]?.total, `${w} ${k}`).toBe(want);
+      }
+    }
+  });
+
+  it('長音：「エコカー」は「エコカンパニー」に当たらない', () => {
+    const loose = searchCorpus(corpora.payees!, parseQuery('エコカ'), 200).hits.filter(h => h.title.includes('エコカンパニー'));
+    const strict = searchCorpus(corpora.payees!, parseQuery('エコカー'), 200).hits.filter(h => h.title.includes('エコカンパニー'));
+    expect(strict).toEqual([]);
+    // データにその名前があるうちは、長音のない「エコカ」では当たる（上の確かめが空振りでないこと）
+    if (corpora.payees!.docs.some(d => d.f[0]?.includes('えこかんぱにー'))) expect(loose.length).toBeGreaterThan(0);
   });
 
   it('同じ点数のデータセットは、更新日の新しい順', () => {

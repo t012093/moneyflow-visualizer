@@ -7,7 +7,8 @@
  * Playwright はこのパッケージの依存には入れていない（NODE_PATH で、別に入れた node_modules を指す）。
  * 環境変数： YUKUE_URL（既定 http://127.0.0.1:4173/）、YUKUE_SHOTS（スクリーンショットの保存先。無ければ撮らない）、
  *           YUKUE_URL_BARE（data/rs と data/catalog を消したビルドを出しているサーバー。例：dist を写して2つを消し、
- *           npx vite preview --outDir <写し> --port 4174 で出す。無ければ、その2つが無い置き場所を、通信を差しかえてまねる）
+ *           npx vite preview --outDir <写し> --port 4174 で出す。無ければ、その2つが無い置き場所を、通信を差しかえてまねる）、
+ *           YUKUE_WEBFONTS（1 なら、ウェブフォント（fonts.googleapis.com・fonts.gstatic.com）だけは通す。文字の幅を本物の書体で見る）
  *
  * 見るところ：1440px と 390px、ライトとダークで、
  *   ・コンソールのエラーがない（外へのリクエストはすべて止める）。ページが横にはみ出さず、要素が本文の外にはみ出さない
@@ -24,9 +25,12 @@
  *   ・ことばが空で絞り込みだけのアドレスは、何も付かない形に直る
  *   ・キーボード：箱から Tab で絞り込みへ、フォーカスの枠が見える。390px では、フォーカスした所が下のタブの帯に隠れない
  *   ・390px：注意書きの開閉・一覧へのリンクは、指で押せる高さ（44px）
+ *   ・小さい文字の色の差（4.5:1 以上。何も打っていないとき・結果・見つからないとき）
+ *   ・styles.css のクラスに重ねた、この画面の指定が効いている（箱の「さがす」ボタン、行の状態の札、「もう一度読み込む」）
  * そのほか：事業・支出先・国のデータが無いとき（まだ集めていない：1つのまとまりにまとめる）・読み込めないとき
  *          （もう一度読み込む。読めたら、フォーカスはその種類の見出しへ）、ほかの幅（320・600・760・919・920・1180px）でのはみ出し
- *          （320px は、読み込めなかったとき・まだ集めていないときの最初の画面も）、動きを減らす設定。
+ *          （320px・390px は、読み込めなかったとき・まだ集めていないときの最初の画面も。「もう一度読み込む」は折り返して、
+ *          44px の高さで、文字がボタンの内側の余白に食いこまない）、動きを減らす設定。
  */
 const { chromium } = require('playwright');
 const fs = require('fs');
@@ -35,6 +39,8 @@ const path = require('path');
 const BASE = process.env.YUKUE_URL || 'http://127.0.0.1:4173/';
 const SHOTS = process.env.YUKUE_SHOTS || '';
 const BARE = process.env.YUKUE_URL_BARE || '';
+const WEBFONTS = process.env.YUKUE_WEBFONTS === '1';
+const FONT_HOSTS = /^https:\/\/fonts\.(googleapis|gstatic)\.com\//;
 const SIZES = [
   { name: '1440', width: 1440, height: 900 },
   { name: '390', width: 390, height: 844 }
@@ -89,6 +95,7 @@ async function newPage(browser, opts, routeFn, base = BASE) {
   const blocked = new Set();
   await context.route('**/*', route => {
     const url = route.request().url();
+    if (WEBFONTS && FONT_HOSTS.test(url)) return route.continue();
     if (!url.startsWith(base)) {
       blocked.add(url);
       return route.abort();
@@ -106,6 +113,73 @@ async function newPage(browser, opts, routeFn, base = BASE) {
   page.on('pageerror', e => errors.push('pageerror: ' + String(e)));
   return { context, page, errors };
 }
+
+/**
+ * 小さい文字（18.66px 未満、太字なら 14px 未満）で、背景との色の差が 4.5:1 に足りないもの（最大6つ）。
+ * 背景は、透明でない祖先までさかのぼって重ねる
+ */
+const lowContrast = page =>
+  page.evaluate(() => {
+    const parse = c => {
+      const m = (c.match(/[\d.]+/g) || []).map(Number);
+      return [m[0] || 0, m[1] || 0, m[2] || 0, m.length > 3 ? m[3] : 1];
+    };
+    const over = (top, under) => top.slice(0, 3).map((v, i) => v * top[3] + under[i] * (1 - top[3]));
+    const bgOf = el => {
+      const layers = [];
+      for (let e = el; e; e = e.parentElement) {
+        const c = parse(getComputedStyle(e).backgroundColor);
+        if (c[3] > 0) layers.push(c);
+        if (c[3] >= 1) break;
+      }
+      let bg = layers.length && layers[layers.length - 1][3] >= 1 ? layers.pop().slice(0, 3) : [255, 255, 255];
+      while (layers.length) bg = over(layers.pop(), bg);
+      return bg;
+    };
+    const lum = rgb => {
+      const f = v => {
+        v /= 255;
+        return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
+      };
+      return 0.2126 * f(rgb[0]) + 0.7152 * f(rgb[1]) + 0.0722 * f(rgb[2]);
+    };
+    const bad = [];
+    for (const el of document.querySelectorAll('#v-search *')) {
+      if (el.closest('.sr') || ![...el.childNodes].some(n => n.nodeType === 3 && n.textContent.trim())) continue;
+      const r = el.getBoundingClientRect();
+      if (!r.width || !r.height) continue;
+      const cs = getComputedStyle(el);
+      const size = parseFloat(cs.fontSize);
+      if (size >= 18.66 || (size >= 14 && parseInt(cs.fontWeight, 10) >= 700)) continue;
+      const bg = bgOf(el);
+      const fg = over(parse(cs.color), bg);
+      const a = lum(fg);
+      const b = lum(bg);
+      const ratio = (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+      if (ratio >= 4.5) continue;
+      bad.push(`${el.tagName.toLowerCase()}.${el.className} ${size}px ${ratio.toFixed(2)} 「${el.textContent.trim().slice(0, 12)}」`);
+    }
+    return [...new Set(bad)].slice(0, 6);
+  });
+
+/** 「もう一度読み込む」の見え方：効いている高さ・折り返し、文字がボタンの内側の余白に食いこまないか */
+const retryLook = page =>
+  page.$$eval('#v-search .sx-retry', bs =>
+    bs.map(b => {
+      const s = getComputedStyle(b);
+      const r = b.getBoundingClientRect();
+      const range = document.createRange();
+      range.selectNodeContents(b);
+      const t = range.getBoundingClientRect();
+      return {
+        t: b.textContent.trim(),
+        minH: s.minHeight,
+        ws: s.whiteSpace,
+        h: Math.round(r.height),
+        inside: t.left >= r.left + parseFloat(s.paddingLeft) - 1 && t.right <= r.right - parseFloat(s.paddingRight) + 1 && b.scrollWidth <= b.clientWidth
+      };
+    })
+  );
 
 /** 大きなデータ（事業・支出先・国のデータ）を読み終わるまで待つ（何も打っていない画面でも、結果の画面でも） */
 const waitLoaded = page =>
@@ -184,6 +258,10 @@ async function run() {
       check(where, 'ことばの例が3つ以上、どれも #search/ことば', examples.length >= 3 && examples.every(e => e.h === '#search/' + encodeURIComponent(e.t)), examples);
       check(where, '出典のリンク（新しいタブ）', (await page.locator('#v-search .sx-srcs a.srcl[target="_blank"]').count()) >= 2, undefined);
       await noOverflow('何も打っていないとき');
+      const goH = await page.$eval('#v-search .sx-go', b => getComputedStyle(b).minHeight);
+      check(where, '箱の「さがす」ボタンは、箱と同じ 40px（.btn の 36px に負けない）', goH === '40px', goH);
+      const lc0 = await lowContrast(page);
+      check(where, '小さい文字の色の差が 4.5:1 以上：何も打っていないとき', lc0.length === 0, lc0);
       await shot('search-empty');
 
       /* ---------- 打つ ---------- */
@@ -239,6 +317,11 @@ async function run() {
       );
       check(where, '結果のどのまとまりにも、出典のリンク（新しいタブ）', srcMissing.length === 0, srcMissing);
       await noOverflow(`「${WORD}」の結果`);
+      const lc1 = await lowContrast(page);
+      check(where, `小さい文字の色の差が 4.5:1 以上：「${WORD}」の結果`, lc1.length === 0, lc1);
+      // 行の状態の札（受付中など）は、この画面の小さい形（.st の 11.5px に負けない）
+      const stSizes = await page.$$eval('#v-search .sx-st', els => [...new Set(els.map(e => getComputedStyle(e).fontSize + ' ' + getComputedStyle(e).paddingLeft))]);
+      check(where, '行の状態の札は 11px・左右 8px', stSizes.length > 0 && stSizes.every(x => x === '11px 8px'), stSizes);
       await shot('search-multi');
 
       // 390px：はじめの1画面に入る文の量と、ページの長さ（報告用）
@@ -346,6 +429,8 @@ async function run() {
       check(where, '見つからないと伝え、さがしたものを言う', nh.includes('見つかりませんでした') && nh.includes('7種類'), nh.slice(0, 120));
       check(where, '0件の丸いボタンは、すべて薄い', (await page.locator('#v-search .sx-chip.is-zero').count()) === 7, undefined);
       await noOverflow('見つからないとき');
+      const lc2 = await lowContrast(page);
+      check(where, '小さい文字の色の差が 4.5:1 以上：見つからないとき', lc2.length === 0, lc2);
       await shot('search-nothing');
       await page.fill('#sxQ', `${WORD} ${NOTHING}`);
       await page.waitForSelector('#v-search .sx-nohit .chips a.chip');
@@ -542,6 +627,8 @@ async function run() {
     const txt = await page.locator('#v-search .sx-wait.is-failed').innerText();
     check(where, '支出先は「読み込めませんでした」と、もう一度読み込むボタン', txt.includes('支出先') && txt.includes('読み込めませんでした') && (await page.locator('#v-search .sx-wait.is-failed button').count()) === 1, txt);
     check(where, 'ほかの種類は出る', (await page.locator('#v-search .sx-g:not(.sx-wait)').count()) >= 3, undefined);
+    const look1440 = await retryLook(page);
+    check(where, '広い画面の「もう一度読み込む」も、折り返せる指定が効いている（.btn の nowrap に負けない）', look1440.length === 1 && look1440.every(b => b.ws === 'normal' && b.minH === '36px' && b.inside), look1440);
     fail = false;
     await page.focus('#v-search .sx-wait.is-failed button');
     await page.keyboard.press('Enter');
@@ -554,33 +641,41 @@ async function run() {
     await context.close();
   }
 
-  /* ---------- 320px：読み込めなかったとき・まだ集めていないときの最初の画面 ---------- */
-  for (const scheme of SCHEMES) {
-    for (const mode of ['failed', 'absent']) {
-      const where = `320/${mode}/${scheme}`;
-      const route = (r, url) => {
-        if (url.includes('/data/rs/') || url.includes('/data/catalog/')) return mode === 'failed' ? r.fulfill({ status: 503, body: 'busy' }) : r.fulfill({ status: 404, body: '' });
-        return r.continue();
-      };
-      const { context, page, errors } = await newPage(browser, { viewport: { width: 320, height: 800 }, colorScheme: scheme }, route);
-      await page.goto(BASE + '#search');
-      await page.waitForSelector(`#v-search .sx-tile.is-${mode}`);
-      await waitLoaded(page);
-      check(where, `最初の画面：3種類が「${mode === 'failed' ? '読み込めませんでした' : 'まだ集めていません'}」`, (await page.locator(`#v-search .sx-tile.is-${mode}`).count()) === 3, undefined);
-      const m = await page.evaluate(() => ({ doc: document.documentElement.scrollWidth, win: window.innerWidth }));
-      check(where, '横にはみ出さない', m.doc <= m.win, m);
-      check(where, '本文の外にはみ出す要素がない', (await outside(page)).length === 0, await outside(page));
-      const inTile = await page.$$eval('#v-search .sx-tile', tiles =>
-        tiles.flatMap(t => {
-          const b = t.getBoundingClientRect();
-          return [...t.querySelectorAll('*')].filter(e => e.getBoundingClientRect().right > b.right + 1).map(e => `${e.className} ${Math.round(e.getBoundingClientRect().right)} > ${Math.round(b.right)}`);
-        })
-      );
-      check(where, 'タイルの中身が、タイルの外にはみ出さない', inTile.length === 0, inTile.slice(0, 3));
-      if (SHOTS && scheme === 'light') await page.screenshot({ path: path.join(SHOTS, `search-landing-${mode}-320-${scheme}.png`), fullPage: true });
-      const real = errors.filter(e => !/status of (404|503)/.test(e));
-      check(where, 'コンソールに、404・503 のほかのエラーがない', real.length === 0, real.slice(0, 5));
-      await context.close();
+  /* ---------- 320px・390px：読み込めなかったとき・まだ集めていないときの最初の画面 ---------- */
+  for (const width of [320, 390]) {
+    for (const scheme of SCHEMES) {
+      for (const mode of ['failed', 'absent']) {
+        const where = `${width}/${mode}/${scheme}`;
+        const route = (r, url) => {
+          if (url.includes('/data/rs/') || url.includes('/data/catalog/')) return mode === 'failed' ? r.fulfill({ status: 503, body: 'busy' }) : r.fulfill({ status: 404, body: '' });
+          return r.continue();
+        };
+        const { context, page, errors } = await newPage(browser, { viewport: { width, height: 800 }, colorScheme: scheme }, route);
+        await page.goto(BASE + '#search');
+        await page.waitForSelector(`#v-search .sx-tile.is-${mode}`);
+        await waitLoaded(page);
+        if (WEBFONTS) await page.evaluate(() => document.fonts.ready);
+        check(where, `最初の画面：3種類が「${mode === 'failed' ? '読み込めませんでした' : 'まだ集めていません'}」`, (await page.locator(`#v-search .sx-tile.is-${mode}`).count()) === 3, undefined);
+        const m = await page.evaluate(() => ({ doc: document.documentElement.scrollWidth, win: window.innerWidth }));
+        check(where, '横にはみ出さない', m.doc <= m.win, m);
+        check(where, '本文の外にはみ出す要素がない', (await outside(page)).length === 0, await outside(page));
+        const inTile = await page.$$eval('#v-search .sx-tile', tiles =>
+          tiles.flatMap(t => {
+            const b = t.getBoundingClientRect();
+            return [...t.querySelectorAll('*')].filter(e => e.getBoundingClientRect().right > b.right + 1).map(e => `${e.className} ${Math.round(e.getBoundingClientRect().right)} > ${Math.round(b.right)}`);
+          })
+        );
+        check(where, 'タイルの中身が、タイルの外にはみ出さない', inTile.length === 0, inTile.slice(0, 3));
+        if (mode === 'failed') {
+          // 狭い画面の「もう一度読み込む」：44px の高さ、折り返す、文字がボタンの内側の余白に食いこまない
+          const look = await retryLook(page);
+          check(where, '「もう一度読み込む」は 44px・折り返す・文字が内側に収まる', look.length === 3 && look.every(b => b.minH === '44px' && b.h >= 44 && b.ws === 'normal' && b.inside), look);
+        }
+        if (SHOTS && scheme === 'light') await page.screenshot({ path: path.join(SHOTS, `search-landing-${mode}-${width}-${scheme}.png`), fullPage: true });
+        const real = errors.filter(e => !/status of (404|503)/.test(e));
+        check(where, 'コンソールに、404・503 のほかのエラーがない', real.length === 0, real.slice(0, 5));
+        await context.close();
+      }
     }
   }
 
