@@ -65,6 +65,9 @@ src/
     watch.ts               ウォッチ：保存する形、ことばを条件に読みかえる規則（standPhrase・readCond）、
                            条件に合うもの（hitsOf）と合った理由、前回見たときからの変化の数え方、締切の並べ方
     profile.ts, match.ts   プロフィールと、制度に合うかどうかの判定（条件は、制度のデータの rules）
+    projects.ts, project.ts 事業と支出先：一覧の絞り込み・並べ方・全体の姿、1つの事業の数字と「お金のゆくえ」の棒、1つの支出先
+    search/                さがす：7種類のデータをまとめて引く（engine.ts が照合と並べ方、corpora.ts が種類ごとの読み方と行き先、
+                           arg.ts がアドレス、view.ts が画面のことば）
     apply.ts, storage.ts   申請の準備の記録、この端末への保存
   state/
     store.ts               画面の状態と操作（試作の st・pf・apps・ウォッチと、それを書きかえる関数）
@@ -78,11 +81,21 @@ src/
   components/              ヘッダー、AIに聞く、流れ図、小さな図、アイコン
     WatchBits.tsx          ほかの画面に置くウォッチの部品（「ウォッチする」「締切をウォッチ」「この分野の補助金を待ち受ける」、まだ決まっていないこと）
     reveal.ts              画面の中の1件まで動かし、フォーカスを移して、しばらく枠を付ける
+    ProjectsOfCats.tsx     予算の区分（主要経費）に入っている事業の一覧。お金の流れの画面に置く部品
+    RsBits.tsx             事業と支出先の画面で共通に使う部品（数字の札、横棒、出典）
   views/                   ホーム、お金の流れ、政策の動き、制度をさがす、ウォッチ、マイページ、申請の準備、AIとつなぐ、このサイトについて
     WatchView.tsx          ウォッチ（#watch）：前回からの変化、追っている案件、待ち受け、締切、分野をまとめて追う
+    ProjectsView.tsx       事業と支出先（#projects）：全体の数字、府省ごと・主要経費ごとの順位、事業の一覧と支出先の一覧
+    ProjectView.tsx        1つの事業（#project/<予算事業ID>）：数字、お金のゆくえ、支出先、年ごとの推移、目的と概要
+    PayeeView.tsx          1つの支出先（#payee/<法人番号>）：記載された支出額と、支払った事業
+    SearchView.tsx         さがす（#search/<ことば>）：種類ごとにまとめた結果、絞り込み、読み込みに失敗したときのやり直し
+  styles/                  画面ごとのスタイル（projects.css、search.css）。全体のものは styles.css
 scripts/
   sync-data.mjs            yukue/data → public/data
   browser-check.cjs        ビルドしたものを実際のブラウザーで確かめる（下を参照）
+  browser-check-projects.cjs  事業と支出先の3つの画面と、部品「この区分の事業」を確かめる
+  browser-check-search.cjs    さがすの画面を確かめる
+  projects-cats.html       部品「この区分の事業」だけを出す、開発サーバー用のページ（ビルドには入らない。src/dev/catsDemo.tsx）
 ```
 
 ### 「AIに聞く」をサーバーのAIに替えるとき
@@ -111,6 +124,19 @@ npm run browser-check
 ウォッチは、はじめの一歩から、案件を足して中身を開く、書いた言葉で待ち受けを保存する、制度をさがすで締切をウォッチする、変化の数がナビ・ホーム・ウォッチでそろう、「確認しました」で0件になる、読み込み直しても残る、マイページで消す、までを通しで確かめます。
 案件のファイルが無いとき・こわれているときと、ほかの幅（320・600・760・919・920・1100・1125・1150・1180・1240px）でのはみ出しと、ヘッダーの重なり・ことばの途中での折れも見ます。
 `YUKUE_URL` で確かめる先を、`YUKUE_SHOTS=どこか` でスクリーンショットの保存先を指定できます。外へのリクエストは、この確認の中ではすべて止めます。
+
+画面ごとの確認が、あと2つあります。どちらも同じビルドを見ます（確かめる先とスクリーンショットの指定は同じ）。
+
+```bash
+npm run browser-check-projects   # 事業と支出先・1つの事業・1つの支出先
+npm run browser-check-search     # さがす
+```
+
+- `browser-check-projects`：`YUKUE_DEV_URL` に開発サーバー（`npx vite --port 4174 --strictPort`）の場所を入れると、部品「この区分の事業」だけのページも確かめます。
+  `YUKUE_ABSENT_URL` に `data/rs` を除いたビルドの場所を入れると、それで「まだ取り込まれていない」ときの画面を確かめます（無ければ、同じ応答をまねて確かめます）。
+- `browser-check-search`：`YUKUE_URL_BARE` に `data/rs` と `data/catalog` を除いたビルドの場所を入れると、それで確かめます（無ければ、同じ応答をまねます）。
+
+GitHub Actions（`.github/workflows/yukue-ci.yml` の「Web in a browser」）は、この3つをすべて走らせます。
 
 ## 試作と変えてあるところ
 

@@ -135,11 +135,23 @@ jobs:
       - name: Build
         run: npm run build
 
-      - name: Check in the browser
+      # ビルドしたもの（4173）と、部品だけのページを出す開発サーバー（4174）を立てておく
+      - name: Serve the build
         run: |
-          npx vite preview --port 4173 --strictPort > preview.log 2>&1 &
+          nohup npx vite preview --port 4173 --strictPort > preview.log 2>&1 &
+          nohup npx vite --port 4174 --strictPort > dev.log 2>&1 &
           for i in $(seq 1 30); do
-            if curl -sf http://127.0.0.1:4173/ > /dev/null; then break; fi
+            if curl -sf http://127.0.0.1:4173/ > /dev/null && curl -sf http://127.0.0.1:4174/ > /dev/null; then break; fi
             sleep 1
           done
-          npm run browser-check
+
+      - name: Check the whole app
+        run: npm run browser-check
+
+      - name: Check the project and payee views
+        run: npm run browser-check-projects
+        env:
+          YUKUE_DEV_URL: http://127.0.0.1:4174/
+
+      - name: Check the search view
+        run: npm run browser-check-search
