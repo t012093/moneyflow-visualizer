@@ -42,8 +42,10 @@ test('RSS：フィードの項目を動きにする。古すぎるものや、�
   assert.ok(items.every(i => i.id.startsWith('mof:') && i.sourceId === 'mof' && i.enriched === 'rules' && i.links[0].url.startsWith('https://')));
   assert.equal(items.find(i => /記者会見/.test(i.title))?.noise, true);
   assert.equal(items.find(i => /租税条約/.test(i.title))?.type, 'tax');
-  const old = entriesToItems([{ title: '古い発表', link: 'https://www.mof.go.jp/old.html', date: new Date('2026-01-01T00:00:00Z'), summary: '', categories: [], author: '' }], { id: 'mof', name: '', url: '', ministry: '財務省' }, NOW);
-  assert.equal(old.length, 0);
+  const mof = { id: 'mof', name: '', url: 'https://www.mof.go.jp/news.rss', ministry: '財務省' };
+  const entry = (date: string) => ({ title: '発表', link: 'https://www.mof.go.jp/old.html', date: new Date(date), summary: '', categories: [], author: '' });
+  assert.equal(entriesToItems([entry('2026-01-01T00:00:00Z')], mof, NOW).length, 0);
+  assert.equal(entriesToItems([entry('2026-11-20T00:00:00Z')], mof, NOW).length, 1, '古くなければ取り込む（落ちたのは古さのため）');
 });
 
 test('パブリック・コメント：公示日・締切・担当を説明文から取り出す', () => {
@@ -52,8 +54,18 @@ test('パブリック・コメント：公示日・締切・担当を説明文�
   const first = items[0];
   assert.equal(first.id, 'pubcomment:145210800');
   assert.deepEqual([first.date, first.deadline, first.ministry, first.type, first.stage?.label], ['2026-11-21', '2026-12-21', '総務省', 'system', '意見募集']);
-  assert.match(first.summary, /締切は12月21日/);
+  assert.match(first.summary, /締切は2026年12月21日/);
   assert.match(first.title, /意見募集 － 自律型海上無線機器/);
+});
+
+test('パブリック・コメント：説明には「募集しています」と書かず、締切を年つきの日付で書く（保存した文は締切のあとも読まれる）', () => {
+  const items = pubcommentItems(parseFeed(utf8('pubcomment.xml')).entries, NOW);
+  for (const i of items) {
+    assert.doesNotMatch(`${i.title} ${i.summary}`, /募集しています|募集中|受付中|受け付けています/, i.id);
+    assert.match(i.summary, /^意見募集（パブリック・コメント）の案件です。/);
+    if (i.deadline) assert.ok(i.summary.includes(`締切は${Number(i.deadline.slice(0, 4))}年`), i.id);
+  }
+  assert.equal(items[0].summary, '意見募集（パブリック・コメント）の案件です。締切は2026年12月21日。分野：電気通信。');
 });
 
 test('閣議案件の一覧：各回のページを新しい順に返す', () => {
@@ -162,18 +174,48 @@ test('Jグランツ：APIの行を補助金にし、全国向けは動きにも�
   assert.match(national.end ?? '', /^\d{4}-\d{2}-\d{2}$/);
   const item = grantToItem(national, NOW);
   assert.deepEqual([item.type, item.stage?.label, item.deadline, item.date], ['grant', '公募中', national.end, '2026-11-25']);
+  assert.equal(item.title, national.title, '題は Jグランツに載っている名前のまま');
+  assert.equal('originalTitle' in item, false);
+  assert.doesNotMatch(`${item.title} ${item.summary}`, /受付中|受け付けています|募集中/, '受け付けているかどうかは、題にも説明にも書かない');
   assert.match(item.amount ?? '', /^上限 /);
   assert.notEqual(item.theme, 'whole', '題に「補正予算」とあっても、分野は中身で決める');
   assert.equal(grantFromApi({ id: '../x', title: 'だめなID' }), null);
 });
 
-test('Jグランツ：締切がほかの年なら、年も書く（何年も先の締切を、近い日付に見せない）', () => {
-  const g = { id: 'a0W000', title: '事業再構築補助金（交付申請等）', area: '全国', maxAmount: null, start: '2023-09-22', end: '2031-01-21', employees: null, url: 'https://www.jgrants-portal.go.jp/subsidy/a0W000' };
-  assert.match(grantToItem(g, NOW).summary, /締切は2031年1月21日。/);
+test('Jグランツ：締切はいつも年つきで書く（何年も先の締切を近い日付に見せず、年をまたいで読まれても日付を取りちがえない）', () => {
+  const g = { id: 'a0W000', title: '商用車等の電動化促進事業', area: '全国', maxAmount: null, start: '2023-09-22', end: '2031-01-21', employees: null, url: 'https://www.jgrants-portal.go.jp/subsidy/a0W000' };
+  assert.equal(grantToItem(g, NOW).summary, 'Jグランツに掲載された補助金です。締切は2031年1月21日。対象地域：全国。');
   assert.match(grantToItem({ ...g, end: '2027-01-21' }, NOW).summary, /締切は2027年1月21日。/);
-  assert.match(grantToItem({ ...g, end: '2026-12-15' }, NOW).summary, /締切は12月15日。/);
-  // 年の境目は日本時間で見る（UTC では 12月31日、日本では 1月1日）
-  assert.match(grantToItem({ ...g, end: '2027-01-21' }, new Date('2026-12-31T16:00:00Z')).summary, /締切は1月21日。/);
+  assert.match(grantToItem({ ...g, end: '2026-12-15' }, NOW).summary, /締切は2026年12月15日。/, '今年のうちでも年を書く');
+  assert.match(grantToItem({ ...g, end: '2027-01-21' }, new Date('2026-12-31T16:00:00Z')).summary, /締切は2027年1月21日。/);
+  assert.equal(grantToItem({ ...g, end: null }, NOW).summary, 'Jグランツに掲載された補助金です。対象地域：全国。');
+});
+
+test('Jグランツ：採択のあとの手続き（交付申請・実績報告・報告・届・請求）と練習用の窓口には印を付け、申し込みそのものには付けない', () => {
+  // 題は、programs/jgrants.json に実際に載っているもの
+  const procedures = [
+    '［第十回］事業再構築補助金（交付申請等）',
+    '令和6年度 病院勤務者勤務環境改善事業・救急医療体制強化事業（実績報告）',
+    '令和6年度病院勤務者勤務環境改善事業・救急医療体制強化事業【仕入控除税額報告】',
+    '令和7年度 救命救急センター運営費補助金（消費税報告）',
+    '女性活躍情報公開促進奨励金 撤回届',
+    '女性活躍情報公開促進奨励金 奨励金請求',
+    '令和8年_設備投資_事業化状況報告',
+    '設備投資支援事業_事業完了後申請（令和8年）',
+    '中東情勢による原材料価格高騰に伴う経営基盤安定化緊急対策事業【変更承認申請/変更届/中止申請/実績報告】',
+    'デジタル技術活用推進助成金に係る状況報告等について',
+    '申請練習用補助金【補助金の支払いはありません】'
+  ];
+  const calls = [
+    '女性活躍情報公開促進奨励金 支給申請',
+    '令和8年度【1年目申請用】ES（社員満足度）向上による若手人材確保・定着事業助成金',
+    '【令和8年度】INPIT外国出願補助金（中間手続補助）',
+    '事業再構築補助金（共同申請_リース会社）',
+    '東京都民間事業者に係る低公害・低燃費車導入促進補助金（補助金申請）',
+    '令和6年度補正予算 商用車等の電動化促進事業'
+  ];
+  for (const t of procedures) assert.equal(grantFromApi({ id: 'a0W1', title: t })?.procedure, true, t);
+  for (const t of calls) assert.equal('procedure' in grantFromApi({ id: 'a0W1', title: t })!, false, t);
 });
 
 test('Jグランツ：対象地域は、全国ならひとことに、多いときは数にまとめる', () => {

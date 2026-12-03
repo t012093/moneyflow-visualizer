@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import type { RunReport, SourceStatus, UpdateItem, UpdatesFile } from '../../shared/types.ts';
+import type { JGrantsFile, RunReport, SourceStatus, UpdateItem, UpdatesFile } from '../../shared/types.ts';
 import { stageOf } from '../src/classify.ts';
 import { allSources, classifyDefs, LIST_PAGES, RSS_FEEDS } from '../src/sources/registry.ts';
 import { mergeReportSources, reclassify, trackHealth, type HealthState } from '../src/store.ts';
@@ -18,8 +18,12 @@ function status(over: Partial<SourceStatus> & { id: string }): SourceStatus {
 }
 
 /** 一時フォルダーをデータの置き場にして、コマンドを実行する。通信はしない命令だけを試す。 */
-function runCli(args: string[], report?: RunReport, env: Record<string, string> = {}, latest?: UpdatesFile) {
+function runCli(args: string[], report?: RunReport, env: Record<string, string> = {}, latest?: UpdatesFile, grants?: JGrantsFile) {
   const dir = mkdtempSync(join(tmpdir(), 'yukue-cli-'));
+  if (grants) {
+    mkdirSync(join(dir, 'programs'), { recursive: true });
+    writeFileSync(join(dir, 'programs/jgrants.json'), JSON.stringify(grants));
+  }
   if (report) {
     mkdirSync(join(dir, 'runs'), { recursive: true });
     writeFileSync(join(dir, 'runs/latest.json'), JSON.stringify(report));
@@ -129,4 +133,60 @@ test('reclassify：通信をせずに一覧へ当て直し、--dry-run では書
   const written = JSON.parse(readFileSync(join(real.dir, 'updates/latest.json'), 'utf8')) as UpdatesFile;
   assert.deepEqual([written.items[0].type, written.generatedAt], ['system', latest.generatedAt]);
   assert.equal(runCli(['reclassify']).code, 1, '一覧がなければ失敗');
+});
+
+// 以前の決まりで作った、Jグランツとパブリック・コメントの項目（programs/jgrants.json と updates/latest.json に実際にあった形）
+const oldGrant = (id: string, title: string, deadline: string): UpdateItem => item({
+  id: `jgrants:${id}`, date: '2026-11-25', type: 'grant', theme: 'industry', title: `${title}、受付中`, originalTitle: title,
+  summary: `Jグランツで申請を受け付けています。締切は${Number(deadline.slice(5, 7))}月${Number(deadline.slice(8))}日。対象地域：全国。`,
+  ministry: 'Jグランツ掲載', amount: '上限 5億円', stage: stageOf('grant', 1), deadline,
+  links: [{ name: 'Jグランツ', url: `https://www.jgrants-portal.go.jp/subsidy/${id}` }], sourceId: 'jgrants', importance: 50
+});
+const oldCase = item({
+  id: 'pubcomment:145210800', date: '2026-11-21', type: 'system', theme: 'other', title: '意見募集 － 自律型海上無線機器',
+  summary: '意見を募集しています。締切は12月21日。分野：電気通信。', stage: stageOf('system', 1), deadline: '2026-12-21',
+  links: [{ name: 'e-Gov パブリック・コメント', url: 'https://public-comment.e-gov.go.jp/pcm/detail?CLASSNAME=PCMMSTDETAIL&id=145210800&Mode=0' }], sourceId: 'pubcomment'
+});
+
+test('分類の当て直し：Jグランツとパブリック・コメントの項目も、残っている値から作り直し、採択のあとの手続きは外す', () => {
+  const procedure = oldGrant('a0W5h00000GMgXBEA1', '［第十回］事業再構築補助金（交付申請等）', '2031-01-21');
+  const call = oldGrant('a0WJ200000CDL8JMAX', '令和6年度補正予算 商用車等の電動化促進事業', '2027-02-28');
+  const r = reclassify([procedure, call, oldCase], classifyDefs());
+  assert.deepEqual(r.removed.map(i => i.id), [procedure.id]);
+  assert.deepEqual(r.items.map(i => i.id), [call.id, oldCase.id]);
+  const [g, c] = r.items;
+  assert.deepEqual([g.title, g.summary, g.deadline, g.amount, g.stage?.label, g.firstSeen, g.date], ['令和6年度補正予算 商用車等の電動化促進事業', 'Jグランツに掲載された補助金です。締切は2027年2月28日。対象地域：全国。', '2027-02-28', '上限 5億円', '公募中', call.firstSeen, call.date]);
+  assert.equal('originalTitle' in g, false);
+  assert.equal(c.summary, '意見募集（パブリック・コメント）の案件です。締切は2026年12月21日。分野：電気通信。');
+  assert.equal(c.title, oldCase.title);
+  // 2回目は、もう変わるものがない
+  const again = reclassify(r.items, classifyDefs());
+  assert.deepEqual([again.changed, again.removed], [[], []]);
+  // 人やAIが整えた項目は、手続きなら外すが、文は書き換えない
+  const ai = { ...call, title: 'やさしく直した題', summary: 'AIが書いた説明', enriched: 'ai' as const };
+  assert.equal(reclassify([ai], classifyDefs()).items[0], ai);
+  assert.deepEqual(reclassify([{ ...procedure, enriched: 'ai' }], classifyDefs()).removed.map(i => i.id), [procedure.id]);
+});
+
+test('reclassify --check：保存した一覧と補助金の印が、いまの規則と合っていなければ終了コード1で知らせ、書き出さない', () => {
+  const stale: UpdatesFile = { generatedAt: '2026-11-24T22:00:00.000Z', items: [oldGrant('a0W5h00000GMgXBEA1', '［第十回］事業再構築補助金（交付申請等）', '2031-01-21'), oldCase] };
+  const grants: JGrantsFile = { generatedAt: '2026-11-24T22:00:00.000Z', items: [{ id: 'a0W5h00000GMgXBEA1', title: '［第十回］事業再構築補助金（交付申請等）', area: '全国', maxAmount: 500_000_000, start: '2023-09-22', end: '2031-01-21', employees: null, url: 'https://www.jgrants-portal.go.jp/subsidy/a0W5h00000GMgXBEA1' }] };
+  const check = runCli(['reclassify', '--check'], undefined, {}, stale, grants);
+  assert.equal(check.code, 1, check.out);
+  assert.match(check.out, /1件の分類が変わりました（全2件）/);
+  assert.match(check.out, /1件は、いまの規則では一覧に載せないので外します/);
+  assert.match(check.out, /採択のあとの手続きの印が1件変わります/);
+  assert.deepEqual(JSON.parse(readFileSync(join(check.dir, 'updates/latest.json'), 'utf8')), stale, '--check では書き出さない');
+  // 当て直したあとは、--check が通る
+  const real = runCli(['reclassify'], undefined, {}, stale, grants);
+  assert.equal(real.code, 0, real.out);
+  const written = JSON.parse(readFileSync(join(real.dir, 'updates/latest.json'), 'utf8')) as UpdatesFile;
+  assert.deepEqual(written.items.map(i => i.id), ['pubcomment:145210800']);
+  assert.equal((JSON.parse(readFileSync(join(real.dir, 'programs/jgrants.json'), 'utf8')) as JGrantsFile).items[0].procedure, true);
+  const after = spawnSync(process.execPath, [CLI, 'reclassify', '--check'], { encoding: 'utf8', env: { ...process.env, YUKUE_DATA_DIR: real.dir } });
+  assert.equal(after.status, 0, after.stdout + after.stderr);
+  assert.match(after.stdout, /いまの分類の規則と合っています/);
+  // 3件のまとめは、作った日のままで選び直す（当て直しで日付が進んで、空にならない）
+  const briefing = JSON.parse(readFileSync(join(real.dir, 'briefing.json'), 'utf8')) as { date: string };
+  assert.equal(briefing.date, '2026-11-25');
 });

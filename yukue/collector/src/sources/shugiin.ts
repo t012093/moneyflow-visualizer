@@ -2,9 +2,12 @@ import { parse } from 'node-html-parser';
 import type { Stage, UpdateItem, UpdateType } from '../../../shared/types.ts';
 import { importanceOf, stageOf, themeOf } from '../classify.ts';
 import { addDays, jstDate, parseJaDate, shortJaDate, toHalfWidth } from '../text.ts';
+import { isOfficialUrl, officialSites } from './official.ts';
 import type { BillEvent, Source } from './types.ts';
 
 const LIST = 'https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/menu.htm';
+/** 経過と本文のリンクとして認めるサイト（衆議院の下だけ） */
+const SITES = officialSites(LIST);
 
 export interface BillRow {
   /** 閣法／衆法／参法 */
@@ -21,7 +24,10 @@ export interface BillRow {
 
 const clean = (s: string) => toHalfWidth(s.replace(/\s+/g, ' ').trim());
 
-/** 議案の一覧ページ。表ごとに「衆法の一覧」「閣法の一覧」などの見出しが付いている。 */
+/**
+ * 議案の一覧ページ。表ごとに「衆法の一覧」「閣法の一覧」などの見出しが付いている。
+ * 経過のページが衆議院のサイトの外を指す行は読まない（取りにも行かない）。本文のリンクが外を指すときは、本文のリンクだけ付けない。
+ */
 export function parseBillList(html: string, base: string): BillRow[] {
   const out: BillRow[] = [];
   for (const table of parse(html).querySelectorAll('table')) {
@@ -33,15 +39,18 @@ export function parseBillList(html: string, base: string): BillRow[] {
       const href = (re: RegExp) => tr.querySelectorAll('a').map(a => a.getAttribute('href') ?? '').find(h => re.test(h));
       const keika = href(/keika\//);
       if (!keika) continue;
+      const keikaUrl = new URL(keika, base).toString();
+      if (!isOfficialUrl(keikaUrl, SITES)) continue;
       const honbun = href(/honbun\//);
+      const honbunUrl = honbun ? new URL(honbun, base).toString() : '';
       out.push({
         kind,
         kaiji: clean(td[0].text),
         no: clean(td[1].text),
         title: clean(td[2].text),
         status: clean(td[3].text),
-        keikaUrl: new URL(keika, base).toString(),
-        honbunUrl: honbun ? new URL(honbun, base).toString() : ''
+        keikaUrl,
+        honbunUrl: isOfficialUrl(honbunUrl, SITES) ? honbunUrl : ''
       });
     }
   }

@@ -251,3 +251,13 @@ test('Jグランツ：言葉を変えて何度か尋ねた結果をまとめ、�
   assert.equal(second.grants?.length, 5);
   assert.deepEqual(second.items, []);
 });
+
+test('Jグランツ：採択のあとの手続きは、上限額が大きくても公募として動きに出さず、一覧には印を付けて残す', async () => {
+  const row = (id: string, title: string, max: number) => ({ id, title, target_area_search: '全国', subsidy_max_limit: max, acceptance_start_datetime: '2026-11-01T00:00:00.000Z', acceptance_end_datetime: '2031-01-21T08:00:00.000Z' });
+  const body = JSON.stringify({ result: [row('a0WP1', '［第十回］事業再構築補助金（交付申請等）', 500_000_000), row('a0WP2', '令和7年度 救命救急センター運営費補助金（消費税報告）', 400_000_000), row('a0WC1', '令和6年度補正予算 商用車等の電動化促進事業', 100_000_000)] });
+  const { ctx } = site(url => (url.startsWith('https://api.jgrants-portal.go.jp/') ? new Response(body, { headers: { 'content-type': 'application/json' } }) : undefined));
+  const r = await jgrantsSource.run(ctx);
+  assert.deepEqual(r.items.map(i => i.id), ['jgrants:a0WC1']);
+  assert.deepEqual(r.grants?.map(g => [g.id, g.procedure ?? false]).sort(), [['a0WC1', false], ['a0WP1', true], ['a0WP2', true]]);
+  assert.equal(r.items[0].summary, 'Jグランツに掲載された補助金です。締切は2031年1月21日。対象地域：全国。');
+});

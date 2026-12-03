@@ -231,7 +231,7 @@ export function listSource(def: ListDef): Source {
       const feed: FeedEntry[] = [...entries]
         .sort((a, b) => b.date.localeCompare(a.date))
         .map(e => ({ title: e.title, link: e.link, date: new Date(`${e.date}T00:00:00+09:00`), summary: '', categories: [], author: def.ministry }));
-      return { items: entriesToItems(feed, def, ctx.now), fetched: entries.length };
+      return { items: entriesToItems(feed, def, ctx.now, ctx.log), fetched: entries.length };
     }
   };
 }

@@ -26,6 +26,9 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v5
+        with:
+          # 読むための鍵も、作業フォルダーに残さない（依存の導入のスクリプトから読めないように）
+          persist-credentials: false
 
       - name: Setup Node.js
         uses: actions/setup-node@v5

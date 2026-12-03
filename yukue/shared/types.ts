@@ -329,6 +329,11 @@ export interface JGrant {
   /** 対象の従業員規模（APIの表記のまま） */
   employees: string | null;
   url: string;
+  /**
+   * 新しく申し込む公募ではなく、採択のあとの手続き（交付申請・実績報告・各種の報告や届・請求）か練習用の窓口。
+   * 題の言葉から収集システムが付ける。ないときは公募として扱ってよい
+   */
+  procedure?: boolean;
 }
 
 export interface JGrantsFile {
@@ -359,6 +364,17 @@ export interface SourceStatus {
   failures?: number;
   /** 最後に成功した日時 */
   lastOk?: string;
+  /**
+   * manual：人が手で取り込むデータ（毎週の自動実行では取りに行かない）。
+   * 記録には成功した取り込みだけが残るので、ok は前回の取り込みの結果、lastOk が最後に取り込んだ日時になる
+   */
+  refresh?: 'manual';
+  /**
+   * 最後に取り込みに成功したあと、手元にある件数（runs/datasets.json だけ）。
+   * 行政事業レビューは事業（projects）と支出先の法人（payees）、データの目録はデータセット（datasets）。
+   * 取り込みに失敗した回も、前の数のまま残る
+   */
+  held?: { projects?: number; payees?: number; datasets?: number };
 }
 
 export interface RunReport {

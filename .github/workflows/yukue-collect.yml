@@ -5,6 +5,15 @@ name: Yukue collect
 # ・予定どおりの実行（schedule）は、既定のブランチ（main）にこのファイルがあるときだけ動く
 # ・集めた結果は、このワークフローが動いたブランチに、そのままコミットする
 # ・main 以外のブランチでこのファイルを書き換えたときは、書き出しをしない試運転だけを行う
+#
+# 権限は段ごとに分ける：
+# ・集める（collect）：読むだけの権限。依存の導入・テスト・収集は、書き込める鍵を持たない。
+#   集めた結果は、yukue/data の差分（パッチ）にして、次の段へ渡す
+# ・コミットする（commit）：この段だけが書き込める。依存は入れず、パッチを当てる。パッチが yukue/data の下の
+#   ふつうのファイルだけを変えていることを確かめてから、コミットして送る（ほかのものが含まれていれば止める）。
+#   送れたら、main のときは公開（Yukue pages）を頼む。実行の最後の結果（情報源の調子）によらず、データが変われば公開し直す
+# ・知らせる（report）：同じ情報源が続けて失敗していたら、この実行を失敗にする（データのコミットと公開は、すでに済んでいる）
+# ・試運転（push と dry_run）には、AIのキーも書き込める鍵も渡さない
 
 on:
   schedule:
@@ -27,8 +36,9 @@ on:
     paths:
       - .github/workflows/yukue-collect.yml
 
+# 既定は読むだけ。書き込みは commit の段だけに渡す
 permissions:
-  contents: write
+  contents: read
 
 # 同じブランチで2つ同時に動くと、コミットがぶつかる。あとから来たほうは、前のが終わるまで待たせる
 concurrency:
@@ -37,6 +47,7 @@ concurrency:
 
 jobs:
   collect:
+    name: Collect
     runs-on: ubuntu-latest
     timeout-minutes: 25
     defaults:
@@ -44,10 +55,18 @@ jobs:
         working-directory: yukue/collector
     env:
       DRY_RUN: ${{ github.event_name == 'push' || inputs.dry_run == true }}
+    outputs:
+      # yukue/data に変わったところがあるか（あれば、パッチを成果物として渡している）
+      changed: ${{ steps.package.outputs.changed }}
+      # 情報源の調子（false：同じ情報源が続けて失敗している）
+      healthy: ${{ steps.health.outputs.healthy }}
 
     steps:
       - name: Checkout
         uses: actions/checkout@v5
+        with:
+          # 読むための鍵も、作業フォルダーに残さない（依存の導入のスクリプトから読めないように）
+          persist-credentials: false
 
       - name: Setup Node.js
         uses: actions/setup-node@v5
@@ -65,7 +84,8 @@ jobs:
       - name: Collect
         env:
           # どれも任意。入れていなければ、AIによる整形と資料のポイントづくりを飛ばし、既定の名乗りで集める
-          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          # AIのキーは、書き出す実行（試運転でないもの）にだけ渡す
+          ANTHROPIC_API_KEY: ${{ (github.event_name != 'push' && !inputs.dry_run) && secrets.ANTHROPIC_API_KEY || '' }}
           YUKUE_USER_AGENT: ${{ vars.YUKUE_USER_AGENT }}
           YUKUE_MODEL: ${{ vars.YUKUE_MODEL }}
           YUKUE_ENRICH_LIMIT: ${{ vars.YUKUE_ENRICH_LIMIT }}
@@ -80,15 +100,80 @@ jobs:
           if [ "$DRY_RUN" = "true" ]; then args+=(--dry-run --no-enrich); fi
           node src/cli.ts collect "${args[@]}"
 
-      - name: Commit data
+      # フィードの引っ越しなどで同じ情報源が6回続けて失敗していないか。結果は report の段で知らせる
+      # （ここでは止めない。ほかの情報源の集めた分は、コミットして公開する）
+      - name: Check source health
+        id: health
+        if: env.DRY_RUN != 'true'
+        run: |
+          if node src/cli.ts health --max-failures 6; then
+            echo "healthy=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "healthy=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      # yukue/data の下の変化（新しいファイルと消えたファイルも）を、1つのパッチにする。
+      # 一覧（updates/）、きょうの3件、案件（matters.json）、次の実行のための記録（state/：議案の経過の出来事もここに入る）が、すべて含まれる
+      - name: Package the data
+        id: package
         if: env.DRY_RUN != 'true'
         working-directory: .
         run: |
+          git add -A -- yukue/data
+          git diff --cached --binary -- yukue/data > "$RUNNER_TEMP/data.patch"
+          if [ -s "$RUNNER_TEMP/data.patch" ]; then
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "変更はありません。"
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Upload the data
+        if: steps.package.outputs.changed == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: collected-data
+          path: ${{ runner.temp }}/data.patch
+          retention-days: 3
+
+  commit:
+    name: Commit data
+    needs: collect
+    # 試運転ではない実行で、データが変わったときだけ
+    if: needs.collect.outputs.changed == 'true' && github.event_name != 'push' && !inputs.dry_run
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    # この段だけが、ブランチに書き込み、公開のワークフローを起こせる
+    permissions:
+      contents: write
+      actions: write
+
+    steps:
+      # collect の段と同じコミットを取り出すので、パッチはそのまま当たる
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Download the data
+        uses: actions/download-artifact@v4
+        with:
+          name: collected-data
+          path: ${{ runner.temp }}/collected
+
+      - name: Commit and push
+        id: push
+        run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          # yukue/data の下をまとめて加える。一覧（updates/）、きょうの3件、案件（matters.json）、
-          # 次の実行のための記録（state/：議案の経過の出来事もここに入る）が、すべて含まれる
-          git add yukue/data
+          git apply --index "$RUNNER_TEMP/collected/data.patch"
+          # パッチを作ったのは、依存の導入やテストも動く段。そのまま信じず、yukue/data の下のふつうのファイルだけが
+          # 変わっていることを確かめる。画面のコードやワークフローなどほかのファイル、リンク、サブモジュールが含まれていれば、何も送らずに止める
+          outside=$(git -c core.quotePath=false diff --cached --no-renames --name-only -- . ':(exclude)yukue/data')
+          special=$(git -c core.quotePath=false diff --cached --no-renames --raw -- yukue/data | awk '$2 != "100644" && $2 != "100755" && $2 != "000000" { print $NF }')
+          if [ -n "$outside$special" ]; then
+            echo "::error::集めたデータのパッチに、yukue/data の外のファイルか、ふつうのファイルでないもの（リンクなど）が含まれていました。依存の導入やテストの段で書きかえられた可能性があるので、コミットせずに止めます。"
+            printf '%s\n' "$outside" "$special" | sed '/^$/d; s/^/  含まれていたもの: /'
+            exit 1
+          fi
           if git diff --cached --quiet; then
             echo "変更はありません。"
             exit 0
@@ -96,7 +181,10 @@ jobs:
           git commit -m "Update collected data ($(TZ=Asia/Tokyo date '+%Y-%m-%d %H:%M') JST)"
           # 集めているあいだに別のコミットが入っていたら、その上に載せ直してからもう一度送る
           for attempt in 1 2 3; do
-            if git push; then exit 0; fi
+            if git push; then
+              echo "pushed=true" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
             if ! git pull --rebase; then
               if [ -d "$(git rev-parse --git-path rebase-merge)" ] || [ -d "$(git rev-parse --git-path rebase-apply)" ]; then
                 # 同じファイルの同じところを、別のコミット（データの取り込みなど）も書きかえていた。載せ直しをやめて知らせる
@@ -111,7 +199,23 @@ jobs:
           echo "::error::集めたデータを送れませんでした。ブランチの保護の設定で、このワークフローからの書き込みが止められていないか確かめてください。"
           exit 1
 
-      # フィードの引っ越しなどで同じ情報源が失敗し続けたら、この実行を失敗にして知らせる（データは上で保存ずみ）
-      - name: Check source health
-        if: env.DRY_RUN != 'true'
-        run: node src/cli.ts health --max-failures 6
+      # GITHUB_TOKEN で送ったコミットでは、push のワークフローが起きない。そこで、公開のワークフローを直接起こす
+      # （workflow_dispatch は、GITHUB_TOKEN からでも実行が始まる）。公開するのは main だけ
+      - name: Publish the site
+        if: steps.push.outputs.pushed == 'true' && github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api -X POST "repos/${{ github.repository }}/actions/workflows/yukue-pages.yml/dispatches" -f ref=main
+
+  report:
+    name: Source health
+    needs: [collect, commit]
+    # データのコミットと公開が済んだあと（変化がなく commit を飛ばした回も）、情報源の調子が悪ければ失敗にする
+    if: always() && needs.collect.outputs.healthy == 'false'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Report
+        run: |
+          echo "::error::同じ情報源が6回以上続けて失敗しています。くわしくは「Collect」の段の「Check source health」を見てください。フィードやページの場所が変わっていないか、確かめてください。ほかの情報源の集めた分は、コミットして公開しています。"
+          exit 1

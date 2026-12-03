@@ -1,9 +1,13 @@
 // collect をネットワークにつながずに通して動かすための差し替え（node --import で読み込む）。
 // 衆議院の一覧と経過は実際の応答を切り出したものを返し、府省の発表ページは資料のリンクが1つあるページを返す。
+import dns from 'node:dns';
 import { readFileSync } from 'node:fs';
 
 const fixture = (name: string) => readFileSync(new URL(`../${name}`, import.meta.url));
 const sjis = { 'content-type': 'text/html; charset=Shift_JIS' };
+
+// 名前の解決も、外へ問い合わせない（取りに行く前に、内側のアドレスを指していないかを確かめるため）。説明用のアドレスを返す
+dns.promises.lookup = (async () => [{ address: '203.0.113.10', family: 4 }]) as unknown as typeof dns.promises.lookup;
 
 globalThis.fetch = (async (input: RequestInfo | URL) => {
   const url = new URL(String(input instanceof Request ? input.url : input));

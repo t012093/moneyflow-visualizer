@@ -32,8 +32,11 @@ function setup(): string {
   for (const d of ['updates', 'matters', 'state']) mkdirSync(join(dir, d), { recursive: true });
   const vat = item({ id: 'curated:vat', sourceId: 'curated', enriched: 'curated', type: 'tax', importance: 92, title: '人が書いた題', stage: stageOf('tax', 0, '要望'), links: [{ name: '衆議院 議案経過', url: VAT }] });
   writeFileSync(join(dir, 'updates/curated.json'), JSON.stringify({ generatedAt: '', items: [vat] } satisfies UpdatesFile));
-  writeFileSync(join(dir, 'updates/latest.json'), JSON.stringify({ generatedAt: '', items: [vat, item({ id: 'mof:a', importance: 70 }), item({ id: 'mof:b', importance: 30 })] } satisfies UpdatesFile));
-  writeFileSync(join(dir, 'matters/curated.json'), JSON.stringify({ items: [{ id: 'm:x', title: '案件', type: 'budget', theme: 'whole', steps: ['a', 'b'], cur: 0, links: [], match: { any: ['^mof:a'] } }] }));
+  // 前回までの項目は、いまの分類の規則が付けるとおりの種類と重要度にしておく（collect は毎回、規則を当て直す）
+  const a = item({ id: 'mof:a', title: '令和8年度補正予算（第2号）の概要', importance: 72 });
+  const b = item({ id: 'mof:b', title: '財務局の窓口の受付時間について', type: 'news', importance: 30 });
+  writeFileSync(join(dir, 'updates/latest.json'), JSON.stringify({ generatedAt: '', items: [vat, a, b] } satisfies UpdatesFile));
+  writeFileSync(join(dir, 'matters/curated.json'), JSON.stringify({ items: [{ id: 'm:x', title: '案件', type: 'budget', theme: 'whole', steps: ['a', 'b'], cur: 0, links: [], match: { any: ['^令和8年度補正予算（第2号）'] } }] }));
   return dir;
 }
 
@@ -77,6 +80,28 @@ test('collect：議案を集め、資料を付け、人が書いた法案の動�
   const latest2 = JSON.parse(readFileSync(join(dir, 'updates/latest.json'), 'utf8')) as UpdatesFile;
   assert.equal(latest2.items.find(i => i.id === 'curated:vat')!.stage?.label, '参議院で審議中');
   assert.deepEqual(latest2.items.find(i => i.id === 'mof:a')!.docs?.length, 1, '資料は引き継ぐ');
+});
+
+test('collect：前回までの一覧にも、いまの分類の規則を当て直す（通信はしない。採択のあとの手続きは外す）', () => {
+  const dir = setup();
+  const list = JSON.parse(readFileSync(join(dir, 'updates/latest.json'), 'utf8')) as UpdatesFile;
+  // 以前の規則で「公募中の補助金」にしていた表彰の募集と、以前の書き方の Jグランツの項目
+  const award = item({ id: 'mof:c', title: '【募集開始!】米粉の優良な取組を発掘・表彰する新たなアワードを創設', type: 'grant', theme: 'industry', stage: stageOf('grant', 1), importance: 44 });
+  const grant = (id: string, title: string) => item({
+    id: `jgrants:${id}`, type: 'grant', theme: 'industry', title: `${title}、受付中`, originalTitle: title, summary: 'Jグランツで申請を受け付けています。締切は2月28日。対象地域：全国。',
+    ministry: 'Jグランツ掲載', stage: stageOf('grant', 1), deadline: '2027-02-28', links: [{ name: 'Jグランツ', url: `https://www.jgrants-portal.go.jp/subsidy/${id}` }], sourceId: 'jgrants', importance: 50
+  });
+  list.items.push(award, grant('a0W1', '令和6年度補正予算 商用車等の電動化促進事業'), grant('a0W2', '［第十回］事業再構築補助金（交付申請等）'));
+  writeFileSync(join(dir, 'updates/latest.json'), JSON.stringify(list));
+  const r = run(dir, []);
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  assert.match(r.stdout, /○ 前回までの一覧に規則を当て直し: 2件を直し、1件を外しました/);
+  const by = new Map((JSON.parse(readFileSync(join(dir, 'updates/latest.json'), 'utf8')) as UpdatesFile).items.map(i => [i.id, i] as const));
+  assert.deepEqual([by.get('mof:c')!.type, by.get('mof:c')!.stage], ['news', undefined]);
+  assert.deepEqual([by.get('jgrants:a0W1')!.title, by.get('jgrants:a0W1')!.summary], ['令和6年度補正予算 商用車等の電動化促進事業', 'Jグランツに掲載された補助金です。締切は2027年2月28日。対象地域：全国。']);
+  assert.equal(by.has('jgrants:a0W2'), false);
+  const archive = readFileSync(join(dir, `updates/archive/${today.slice(0, 7)}.json`), 'utf8');
+  assert.match(archive, /Jグランツに掲載された補助金です。/, '当て直した項目は、保管用ファイルにも最後の姿で書く');
 });
 
 test('collect --dry-run：何も書き出さない', () => {

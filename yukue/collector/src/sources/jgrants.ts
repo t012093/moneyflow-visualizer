@@ -1,7 +1,8 @@
 import type { JGrant, UpdateItem } from '../../../shared/types.ts';
 import { importanceOf, stageOf, themeOf } from '../classify.ts';
-import { cleanTitle, deadlineJa, jstDate, parseDate } from '../text.ts';
+import { cleanTitle, jstDate, parseDate } from '../text.ts';
 import type { Source } from './types.ts';
+import { jaDate } from './wording.ts';
 
 const API = 'https://api.jgrants-portal.go.jp/exp/v1/public/subsidies';
 /** 公開APIはキーワードが必須なので、広い言葉をいくつか投げて、IDでまとめる。 */
@@ -33,12 +34,27 @@ export function areaLabel(raw: string): string {
   return parts.length > 4 ? `${parts.slice(0, 3).join('・')}など${parts.length}地域` : parts.join('・');
 }
 
+/**
+ * 採択のあとの手続き（交付申請・実績報告・各種の報告や届・請求）と、練習用の窓口。新しく申し込む公募ではないので、
+ * 「動き」に公募として出さない。公開APIにこれを示す項目はないので、題の言葉で決める。
+ * 「支給申請」「1年目申請用」「共同申請」「中間手続補助」は、申し込みそのものなので含めない。
+ */
+const PROCEDURE = /交付申請|実績報告|状況報告|税額報告|消費税報告|撤回届|変更届|中止申請|変更承認申請|完了後|(?:奨励金|補助金|助成金|交付金|給付金)請求|練習用/;
+
+export const isProcedure = (title: string): boolean => PROCEDURE.test(title);
+
+/** 補助金に、採択のあとの手続きかどうかの印を、いまの決まりで付け直す（題だけで決まるので、通信はしない） */
+export function markProcedure(g: JGrant): JGrant {
+  const { procedure: _, ...rest } = g;
+  return isProcedure(g.title) ? { ...rest, procedure: true } : rest;
+}
+
 export function grantFromApi(row: ApiRow): JGrant | null {
   const id = str(row.id);
   const title = cleanTitle(str(row.title));
   if (!/^[A-Za-z0-9]+$/.test(id) || !title) return null;
   const max = typeof row.subsidy_max_limit === 'number' && row.subsidy_max_limit > 0 ? row.subsidy_max_limit : null;
-  return {
+  return markProcedure({
     id,
     title,
     area: areaLabel(str(row.target_area_search)),
@@ -47,7 +63,7 @@ export function grantFromApi(row: ApiRow): JGrant | null {
     end: day(row.acceptance_end_datetime),
     employees: str(row.target_number_of_employees) || null,
     url: `https://www.jgrants-portal.go.jp/subsidy/${id}`
-  };
+  });
 }
 
 /** 円の金額を「2億5,000万円」「200万円」の形にする。 */
@@ -60,29 +76,61 @@ export function formatYen(yen: number): string {
   return `${yen.toLocaleString('ja-JP')}円`;
 }
 
-export function grantToItem(g: JGrant, now: Date): UpdateItem {
+/**
+ * 題・締切・対象地域・金額から、規則で決まる欄（種類・分野・段階・重要度・題・説明）を作る。
+ * 題は Jグランツに載っている名前のまま。受け付けているかどうかは日がたつと変わるので、題にも説明にも書かず、
+ * 締切は年つきの日付で書く（締切の日付そのものは deadline に入れる）。
+ */
+function grantFields(title: string, end: string | null, area: string, amount: string | undefined) {
   const stage = stageOf('grant', 1);
-  const amount = g.maxAmount ? `上限 ${formatYen(g.maxAmount)}` : undefined;
   // 題の頭に付く「令和7年度補正予算」は財源の説明なので、分野や重要度の判定からは外す
-  const subject = g.title.replace(/令和\s*\d+\s*年度\s*(第\d次)?\s*(補正|当初)?(予算)?/g, '');
+  const subject = title.replace(/令和\s*\d+\s*年度\s*(第\d次)?\s*(補正|当初)?(予算)?/g, '');
+  return {
+    type: 'grant' as const,
+    theme: themeOf(subject, '', true),
+    title,
+    summary: `Jグランツに掲載された補助金です。${end ? `締切は${jaDate(end)}。` : ''}対象地域：${area}。`,
+    stage,
+    importance: importanceOf('grant', stage, subject, amount, false)
+  };
+}
+
+export function grantToItem(g: JGrant, now: Date): UpdateItem {
+  const amount = g.maxAmount ? `上限 ${formatYen(g.maxAmount)}` : undefined;
+  const f = grantFields(g.title, g.end, g.area, amount);
   return {
     id: `jgrants:${g.id}`,
     date: jstDate(now),
-    type: 'grant',
-    theme: themeOf(subject, '', true),
-    title: `${g.title}、受付中`,
-    originalTitle: g.title,
-    summary: `Jグランツで申請を受け付けています。${g.end ? `締切は${deadlineJa(g.end, now)}。` : ''}対象地域：${g.area}。`,
+    type: f.type,
+    theme: f.theme,
+    title: f.title,
+    summary: f.summary,
     ministry: 'Jグランツ掲載',
     ...(amount ? { amount } : {}),
-    stage,
+    stage: f.stage,
     ...(g.end ? { deadline: g.end } : {}),
     links: [{ name: 'Jグランツ', url: g.url }],
     sourceId: 'jgrants',
     firstSeen: now.toISOString(),
-    importance: importanceOf('grant', stage, subject, amount, false),
+    importance: f.importance,
     enriched: 'rules'
   };
+}
+
+/**
+ * 前に作った「動き」の項目を、いまの決まりで作り直す。通信はせず、項目に残っている値
+ * （正式な題・締切・説明の中の対象地域・金額）だけを使う。
+ * 採択のあとの手続きなら null（一覧から外す）。人やAIが整えた項目は、外すかどうかだけを決め、文は変えない。
+ */
+export function rederiveGrantItem(item: UpdateItem): UpdateItem | null {
+  // 以前の題には「、受付中」を付けていた。正式な題は originalTitle に残してある
+  const title = item.originalTitle ?? item.title.replace(/、受付中$/, '');
+  if (isProcedure(title)) return null;
+  if (item.enriched !== 'rules') return item;
+  const area = /対象地域：(.+?)。/.exec(item.summary)?.[1] ?? '指定なし';
+  const next: UpdateItem = { ...item, ...grantFields(title, item.deadline ?? null, area, item.amount) };
+  delete next.originalTitle;
+  return next;
 }
 
 export const jgrantsSource: Source = {
@@ -107,8 +155,8 @@ export const jgrantsSource: Source = {
     const grants = [...byId.values()]
       .filter(g => !g.end || g.end >= today)
       .sort((a, b) => (a.end ?? '9999').localeCompare(b.end ?? '9999') || a.title.localeCompare(b.title, 'ja'));
-    // 全国向けで、まだ見ていないものだけを「動き」に出す。数が多いので、上限額の大きい順に絞る
-    const fresh = grants.filter(g => /全国/.test(g.area) && !ctx.state.seen[`jgrants:${g.id}`]);
+    // 全国向けで、まだ見ていない公募だけを「動き」に出す（採択のあとの手続きは出さない）。数が多いので、上限額の大きい順に絞る
+    const fresh = grants.filter(g => /全国/.test(g.area) && !g.procedure && !ctx.state.seen[`jgrants:${g.id}`]);
     for (const g of grants) ctx.state.seen[`jgrants:${g.id}`] ??= ctx.now.toISOString();
     // 地域や年度だけがちがう同じ補助金（【近畿支部】【四国支部】…）は、1件だけ出す
     const family = (title: string) => title.replace(/【[^】]*】|（[^）]*）|\([^)]*\)|令和\s*\d+\s*年度|第?\d+次?公募|\s/g, '').slice(0, 14);

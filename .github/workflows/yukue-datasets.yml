@@ -1,13 +1,22 @@
 name: Yukue datasets
 
-# まとまったデータ（行政事業レビュー、e-Govデータポータルの目録）を週に1回取り込み、yukue/data を更新する。
+# まとまったデータを取り込み、yukue/data を更新する。
 #
+# ・e-Govデータポータルの目録は、週に1回取り込む
+# ・行政事業レビューは、手で更新するデータ。見える化サイト（rssystem.go.jp）は GitHub のサーバーにファイルを渡してくれない
+#   （ZIP の代わりにサイトの画面が返る）ので、毎週の実行では取りに行かない。手で実行するときに「rs」を選んだときだけ取りに行く。
+#   ふだんは、ブラウザーで保存した ZIP から手元で取り込む（yukue/docs/datasets.md の「手で更新する」）
 # ・予定どおりの実行（schedule）は、既定のブランチ（main）にこのファイルがあるときだけ動く
 # ・取り込んだ結果は、このワークフローが動いたブランチに、そのままコミットする
 # ・main 以外のブランチでこのファイルを書き換えたときは、書き出しをしない試運転だけを行う
-# ・片方が失敗しても、もう片方は続けて、取り込めた分と実行の記録（runs/datasets.json）をコミットしてから、失敗として知らせる
-# ・行政事業レビューの見える化サイトは、GitHub のサーバーにはファイルを渡してくれない（ZIP の代わりにサイトの画面が返る）。
-#   そのとき rs は終了コード 3 で終わるので、注意を1行出すだけにして、失敗にはしない。このデータは手で更新する（yukue/docs/datasets.md）
+#
+# 権限は段ごとに分ける（Yukue collect と同じ）：
+# ・取り込む（datasets）：読むだけの権限。結果は yukue/data の差分（パッチ）にして、次の段へ渡す
+# ・コミットする（commit）：この段だけが書き込める。パッチが取り込むデータの場所（yukue/data/rs・catalog・state と
+#   runs/datasets.json）のふつうのファイルだけを変えていることを確かめてから、コミットして送る（ほかのものが含まれていれば止める）。
+#   送れたら、main のときは公開（Yukue pages）を頼む
+# ・知らせる（report）：どれかの取り込みが失敗していたら、この実行を失敗にする（取り込めた分のコミットと公開は、すでに済んでいる）
+# ・試運転（push と dry_run）には、書き込める鍵を渡さない
 
 on:
   schedule:
@@ -15,6 +24,10 @@ on:
     - cron: '41 20 * * 0'
   workflow_dispatch:
     inputs:
+      rs:
+        description: 行政事業レビューも、見える化サイトへ取りに行く（GitHub のサーバーには、ふつう渡してもらえない）
+        type: boolean
+        default: false
       dry_run:
         description: 書き出さずに、結果だけを見る
         type: boolean
@@ -25,8 +38,9 @@ on:
     paths:
       - .github/workflows/yukue-datasets.yml
 
+# 既定は読むだけ。書き込みは commit の段だけに渡す
 permissions:
-  contents: write
+  contents: read
 
 # 同じブランチで2つ同時に動くと、コミットがぶつかる。あとから来たほうは、前のが終わるまで待たせる
 concurrency:
@@ -35,6 +49,7 @@ concurrency:
 
 jobs:
   datasets:
+    name: Import
     runs-on: ubuntu-latest
     timeout-minutes: 30
     defaults:
@@ -44,10 +59,17 @@ jobs:
       DRY_RUN: ${{ github.event_name == 'push' || inputs.dry_run == true }}
       # 任意。入れていなければ、既定の名乗りで取りに行く
       YUKUE_USER_AGENT: ${{ vars.YUKUE_USER_AGENT }}
+    outputs:
+      changed: ${{ steps.package.outputs.changed }}
+      rs: ${{ steps.rs.outcome }}
+      catalog: ${{ steps.catalog.outcome }}
 
     steps:
       - name: Checkout
         uses: actions/checkout@v5
+        with:
+          # 読むための鍵も、作業フォルダーに残さない（依存の導入のスクリプトから読めないように）
+          persist-credentials: false
 
       - name: Setup Node.js
         uses: actions/setup-node@v5
@@ -62,10 +84,12 @@ jobs:
       - name: Test
         run: npm test
 
-      # 行政事業レビュー。元の CSV が前回から変わっていなければ、作り直さない
+      # 行政事業レビュー。手で実行して「rs」を選んだときだけ。元の CSV が前回から変わっていなければ、作り直さない
       # 終了コード 3 は「サイトがこのコンピューターにファイルを渡さなかった」。注意だけ出して、この段は成功にする
+      # （手で取り込むデータなので、失敗は実行の記録 runs/datasets.json に残らない）
       - name: Review sheets (rs)
         id: rs
+        if: github.event_name == 'workflow_dispatch' && inputs.rs
         continue-on-error: true
         run: |
           args=()
@@ -87,13 +111,69 @@ jobs:
           if [ "$DRY_RUN" = "true" ]; then args+=(--dry-run); fi
           node src/cli.ts catalog "${args[@]}"
 
-      - name: Commit data
+      # 取り込んだ分と実行の記録の変化（新しいファイルと消えたファイルも）を、1つのパッチにする
+      - name: Package the data
+        id: package
         if: env.DRY_RUN != 'true'
         working-directory: .
         run: |
+          paths=(yukue/data/rs yukue/data/catalog yukue/data/runs/datasets.json yukue/data/state)
+          git add -A -- "${paths[@]}"
+          git diff --cached --binary -- "${paths[@]}" > "$RUNNER_TEMP/data.patch"
+          if [ -s "$RUNNER_TEMP/data.patch" ]; then
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "変更はありません。"
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Upload the data
+        if: steps.package.outputs.changed == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: imported-data
+          path: ${{ runner.temp }}/data.patch
+          retention-days: 3
+
+  commit:
+    name: Commit data
+    needs: datasets
+    # 試運転ではない実行で、データが変わったときだけ
+    if: needs.datasets.outputs.changed == 'true' && github.event_name != 'push' && !inputs.dry_run
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    # この段だけが、ブランチに書き込み、公開のワークフローを起こせる
+    permissions:
+      contents: write
+      actions: write
+
+    steps:
+      # datasets の段と同じコミットを取り出すので、パッチはそのまま当たる
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Download the data
+        uses: actions/download-artifact@v4
+        with:
+          name: imported-data
+          path: ${{ runner.temp }}/imported
+
+      - name: Commit and push
+        id: push
+        run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add yukue/data/rs yukue/data/catalog yukue/data/runs/datasets.json yukue/data/state
+          git apply --index "$RUNNER_TEMP/imported/data.patch"
+          # パッチを作ったのは、依存の導入やテストも動く段。そのまま信じず、取り込むデータの場所（Package the data と同じ）の
+          # ふつうのファイルだけが変わっていることを確かめる。ほかのファイル、リンク、サブモジュールが含まれていれば、何も送らずに止める
+          paths=(yukue/data/rs yukue/data/catalog yukue/data/runs/datasets.json yukue/data/state)
+          outside=$(git -c core.quotePath=false diff --cached --no-renames --name-only -- . "${paths[@]/#/:(exclude)}")
+          special=$(git -c core.quotePath=false diff --cached --no-renames --raw -- "${paths[@]}" | awk '$2 != "100644" && $2 != "100755" && $2 != "000000" { print $NF }')
+          if [ -n "$outside$special" ]; then
+            echo "::error::取り込んだデータのパッチに、取り込むデータの場所の外のファイルか、ふつうのファイルでないもの（リンクなど）が含まれていました。依存の導入やテストの段で書きかえられた可能性があるので、コミットせずに止めます。"
+            printf '%s\n' "$outside" "$special" | sed '/^$/d; s/^/  含まれていたもの: /'
+            exit 1
+          fi
           if git diff --cached --quiet; then
             echo "変更はありません。"
             exit 0
@@ -101,7 +181,10 @@ jobs:
           git commit -m "Update datasets ($(TZ=Asia/Tokyo date '+%Y-%m-%d %H:%M') JST)"
           # 取り込んでいるあいだに別のコミットが入っていたら、その上に載せ直してからもう一度送る
           for attempt in 1 2 3; do
-            if git push; then exit 0; fi
+            if git push; then
+              echo "pushed=true" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
             if ! git pull --rebase; then
               if [ -d "$(git rev-parse --git-path rebase-merge)" ] || [ -d "$(git rev-parse --git-path rebase-apply)" ]; then
                 # 同じファイルの同じところを、別のコミット（毎日の収集など）も書きかえていた。載せ直しをやめて知らせる
@@ -116,11 +199,27 @@ jobs:
           echo "::error::取り込んだデータを送れませんでした。ブランチの保護の設定で、このワークフローからの書き込みが止められていないか確かめてください。"
           exit 1
 
-      # どちらかが失敗していたら、この実行を失敗にして知らせる（取り込めた分と記録は、上で保存ずみ）
-      - name: Report failures
-        if: steps.rs.outcome == 'failure' || steps.catalog.outcome == 'failure'
-        working-directory: .
+      # GITHUB_TOKEN で送ったコミットでは、push のワークフローが起きない。そこで、公開のワークフローを直接起こす
+      # （workflow_dispatch は、GITHUB_TOKEN からでも実行が始まる）。公開するのは main だけ
+      - name: Publish the site
+        if: steps.push.outputs.pushed == 'true' && github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api -X POST "repos/${{ github.repository }}/actions/workflows/yukue-pages.yml/dispatches" -f ref=main
+
+  report:
+    name: Report failures
+    needs: [datasets, commit]
+    # 取り込めた分のコミットと公開が済んだあと（変化がなく commit を飛ばした回も）、失敗した取り込みがあれば失敗にする
+    if: always() && (needs.datasets.outputs.rs == 'failure' || needs.datasets.outputs.catalog == 'failure')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Report
+        env:
+          RS: ${{ needs.datasets.outputs.rs }}
+          CATALOG: ${{ needs.datasets.outputs.catalog }}
         run: |
-          if [ "${{ steps.rs.outcome }}" = "failure" ]; then echo "::error::行政事業レビューの取り込みに失敗しました。くわしくは「Review sheets (rs)」の記録を見てください。"; fi
-          if [ "${{ steps.catalog.outcome }}" = "failure" ]; then echo "::error::国のデータの目録の取り込みに失敗しました。くわしくは「Data catalogue (catalog --full)」の記録を見てください。"; fi
+          if [ "$RS" = "failure" ]; then echo "::error::行政事業レビューの取り込みに失敗しました。くわしくは「Import」の段の「Review sheets (rs)」の記録を見てください。"; fi
+          if [ "$CATALOG" = "failure" ]; then echo "::error::国のデータの目録の取り込みに失敗しました。くわしくは「Import」の段の「Data catalogue (catalog --full)」の記録を見てください。"; fi
           exit 1

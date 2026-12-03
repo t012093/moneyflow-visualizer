@@ -15,8 +15,10 @@ import { billUrlsOf, countMatters, makeMatters, rememberBills } from './derive/r
 import { createClaudeEnricher, enrichItems } from './enrich.ts';
 import { findFeedLinks, parseFeed } from './feeds.ts';
 import type { PoliteClient } from './http.ts';
+import { markProcedure } from './sources/jgrants.ts';
 import { extractList } from './sources/list.ts';
-import { allSources, classifyDefs } from './sources/registry.ts';
+import { keepOfficialDocs } from './sources/official.ts';
+import { allSources, classifyDefs, officialSitesOf } from './sources/registry.ts';
 import type { Ctx } from './sources/types.ts';
 import { buildBriefing, loadState, mergeReportSources, mergeUpdates, readArchive, readJson, rebuildFromArchive, reclassify, saveState, trackHealth, writeArchive, writeJson, type HealthState } from './store.ts';
 import { jstDate } from './text.ts';
@@ -41,8 +43,10 @@ const HELP = `ゆくえ 収集システム
       ページからフィード（RSS・Atom）のURLを探し、読めるかを確かめる
       フィードがないページでは、新着の並び（日付とリンク）を何件読み取れるかも表示する
 
-  node src/cli.ts reclassify [--dry-run]
-      分類の規則を直したあと、通信をせずに、手元の一覧（updates/latest.json）へ当て直す
+  node src/cli.ts reclassify [--dry-run | --check]
+      分類の規則を直したあと、通信をせずに、手元の一覧（updates/latest.json）と補助金の一覧（programs/jgrants.json）へ当て直す
+      （collect も、前回までの一覧へ毎回当て直す）
+        --check      書き出さずに確かめ、変わるものがあれば終了コード1で知らせる（CI で使う）
 
   node src/cli.ts compare [--models a,b] [--limit 件数] [--out ファイル]
       AIによる整形を、同じ項目でモデルを変えて比べ、読み比べ用の報告（Markdown）を作る
@@ -98,7 +102,10 @@ async function collect(opts: { only?: string[]; dryRun: boolean; enrich: boolean
   // 人が書いた動きの陰に隠れた法案（一覧には出さない）も、前回の分として重ねる。段階を人が書いた動きに映すため
   const prevIds = new Set(prev.items.map(i => i.id));
   const hidden = Object.values(state.gian).map(g => g.item).filter((i): i is UpdateItem => !!i && !prevIds.has(i.id));
-  const merged = mergeUpdates([...prev.items, ...hidden], curated, incoming, now);
+  // 前回までの項目にも、いまの分類の規則を当て直す（通信はしない。項目に残っている値から）
+  const held = reclassify(prev.items, classifyDefs());
+  if (held.changed.length || held.removed.length) console.log(`  ○ 前回までの一覧に規則を当て直し: ${held.changed.length}件を直し、${held.removed.length}件を外しました`);
+  const merged = mergeUpdates([...held.items, ...hidden], curated, incoming, now);
   let items = merged.items;
   for (const st of statuses) st.added = merged.addedIds.filter(id => items.find(i => i.id === id)?.sourceId === st.id).length;
   rememberBills(state.gian, items, merged.shadowed);
@@ -115,11 +122,14 @@ async function collect(opts: { only?: string[]; dryRun: boolean; enrich: boolean
   let withDocs = 0;
   if (ATTACH_LIMIT > 0 && !allFailed) {
     const r = await attachDocs(items, pages, { limit: ATTACH_LIMIT, sources: new Set(classifyDefs().keys()), now, log: ctx.log });
-    items = r.items;
-    docsChecked = r.changed.length;
-    withDocs = r.withDocs;
-    for (const c of r.changed) derived.set(c.id, c);
-    console.log(`  ○ 発表に付いた資料: ${r.changed.length}件を確かめ、${r.withDocs}件に資料${r.failed ? `（${r.failed}件は取得できず、次回やり直し）` : ''}`);
+    // 資料のリンクは、その情報源のサイトを指すものだけを残す
+    const sites = officialSitesOf();
+    items = r.items.map(i => keepOfficialDocs(i, sites));
+    const checked = r.changed.map(i => keepOfficialDocs(i, sites));
+    docsChecked = checked.length;
+    withDocs = checked.filter(i => i.docs?.length).length;
+    for (const c of checked) derived.set(c.id, c);
+    console.log(`  ○ 発表に付いた資料: ${checked.length}件を確かめ、${withDocs}件に資料${r.failed ? `（${r.failed}件は取得できず、次回やり直し）` : ''}`);
   } else console.log(`  － 発表に付いた資料: ${allFailed ? '飛ばしました（どの情報源も取得できなかったため）' : '止めています（YUKUE_ATTACH_LIMIT=0）'}`);
 
   let enriched = 0;
@@ -172,7 +182,7 @@ async function collect(opts: { only?: string[]; dryRun: boolean; enrich: boolean
     // 保管用ファイルには、今回触った項目と、資料やポイントを付けた項目を、最後の姿で書く
     const finalById = new Map(items.map(i => [i.id, i] as const));
     const archived = new Map(merged.touched.map(t => [t.id, finalById.get(t.id) ?? t] as const));
-    for (const id of derived.keys()) if (finalById.has(id)) archived.set(id, finalById.get(id)!);
+    for (const id of [...derived.keys(), ...held.changed.map(c => c.id)]) if (finalById.has(id)) archived.set(id, finalById.get(id)!);
     writeArchive(DATA_DIR, [...archived.values()], now);
     writeJson(join(DATA_DIR, 'briefing.json'), briefing);
     if (grants) writeJson(join(DATA_DIR, 'programs/jgrants.json'), { generatedAt: now.toISOString(), items: grants } satisfies JGrantsFile);
@@ -253,26 +263,49 @@ async function discover(urls: string[]): Promise<number> {
   return 0;
 }
 
-/** 分類の規則を、手元の一覧に当て直す。通信はしない。 */
-function reclassifyLatest(dryRun: boolean): number {
+/**
+ * 分類の規則を、手元の一覧と補助金の一覧に当て直す。通信はしない。
+ * check のときは書き出さず、変わるものがあれば1を返す（保存した一覧が、いまの規則と合っているかを CI で確かめる）。
+ */
+function reclassifyLatest(dryRun: boolean, check: boolean): number {
   const file = join(DATA_DIR, 'updates/latest.json');
   const latest = readJson<UpdatesFile | null>(file, null);
   if (!latest) { console.error('一覧（updates/latest.json）がありません。先に collect を実行してください。'); return 1; }
   const r = reclassify(latest.items, classifyDefs());
   const before = new Map(latest.items.map(i => [i.id, i] as const));
+  const show = (x: UpdateItem) => `${x.type}/${x.theme}${x.stage ? `/${x.stage.label}` : ''} ${x.importance}${x.noise ? ' 定型' : ''}`;
   for (const i of r.changed.slice(0, 40)) {
-    const old = before.get(i.id)!;
-    const show = (x: UpdateItem) => `${x.type}/${x.theme}${x.stage ? `/${x.stage.label}` : ''} ${x.importance}${x.noise ? ' 定型' : ''}`;
-    console.log(`  ${show(old)}  →  ${show(i)}   ${i.title.slice(0, 44)}`);
+    const was = show(before.get(i.id)!);
+    console.log(`  ${was}  →  ${show(i) === was ? '（分類は同じ。題か説明を、いまの書き方に）' : show(i)}   ${i.title.slice(0, 44)}`);
   }
+  for (const i of r.removed.slice(0, 40)) console.log(`  ${show(i)}  →  外す   ${i.title.slice(0, 44)}`);
+  // 補助金の一覧の「採択のあとの手続き」の印も、題から付け直す
+  const grantsFile = join(DATA_DIR, 'programs/jgrants.json');
+  const grants = readJson<JGrantsFile | null>(grantsFile, null);
+  const marked = grants?.items.map(markProcedure) ?? [];
+  const remarked = grants ? marked.filter((g, n) => JSON.stringify(g) !== JSON.stringify(grants.items[n])).length : 0;
+
   console.log(`\n  ${r.changed.length}件の分類が変わりました（全${latest.items.length}件）。`);
+  if (r.removed.length) console.log(`  ${r.removed.length}件は、いまの規則では一覧に載せないので外します。`);
+  if (remarked) console.log(`  補助金の一覧（programs/jgrants.json）で、採択のあとの手続きの印が${remarked}件変わります。`);
+  const differs = r.changed.length + r.removed.length + remarked > 0;
+  if (check) {
+    if (differs) console.error('  保存した一覧が、いまの分類の規則と合っていません。`node src/cli.ts reclassify` を実行して、結果をコミットしてください。');
+    else console.log('  保存した一覧は、いまの分類の規則と合っています。');
+    return differs ? 1 : 0;
+  }
   if (dryRun) { console.log('  --dry-run のため、書き出していません。'); return 0; }
-  if (r.changed.length) {
+  if (r.changed.length || r.removed.length) {
     const now = new Date();
+    const briefingFile = join(DATA_DIR, 'briefing.json');
+    const prevBriefing = readJson<Briefing | null>(briefingFile, null);
     writeJson(file, { generatedAt: latest.generatedAt, items: r.items } satisfies UpdatesFile);
     writeArchive(DATA_DIR, r.changed, now);
-    writeJson(join(DATA_DIR, 'briefing.json'), buildBriefing(r.items, readJson<Briefing | null>(join(DATA_DIR, 'briefing.json'), null), now));
+    // 3件のまとめは、作った日のままで選び直す（当て直しは新しく集めたわけではないので、日付を進めない）
+    const asOf = new Date(prevBriefing?.generatedAt || latest.generatedAt || now.toISOString());
+    writeJson(briefingFile, buildBriefing(r.items, prevBriefing, asOf));
   }
+  if (grants && remarked) writeJson(grantsFile, { generatedAt: grants.generatedAt, items: marked } satisfies JGrantsFile);
   return 0;
 }
 
@@ -300,7 +333,9 @@ function rebuildLatest(dryRun: boolean): number {
   const latest = readJson<UpdatesFile>(file, { generatedAt: '', items: [] });
   const curated = readJson<UpdatesFile>(join(DATA_DIR, 'updates/curated.json'), { generatedAt: '', items: [] }).items;
   const now = new Date();
-  const r = rebuildFromArchive(latest.items, curated, readArchive(DATA_DIR), now);
+  // 保管用ファイルの項目は、そのときの規則で分類したままなので、いまの規則を当ててから戻す
+  const defs = classifyDefs();
+  const r = rebuildFromArchive(reclassify(latest.items, defs).items, curated, reclassify(readArchive(DATA_DIR), defs).items, now);
   const before = new Set(latest.items.map(i => i.id));
   const after = new Set(r.items.map(i => i.id));
   const back = r.items.filter(i => !before.has(i.id));
@@ -315,7 +350,7 @@ function rebuildLatest(dryRun: boolean): number {
 const { values, positionals } = parseArgs({
   allowPositionals: true,
   options: {
-    only: { type: 'string' }, 'dry-run': { type: 'boolean', default: false }, 'no-enrich': { type: 'boolean', default: false }, 'max-failures': { type: 'string' },
+    only: { type: 'string' }, 'dry-run': { type: 'boolean', default: false }, check: { type: 'boolean', default: false }, 'no-enrich': { type: 'boolean', default: false }, 'max-failures': { type: 'string' },
     models: { type: 'string' }, limit: { type: 'string' }, out: { type: 'string' },
     force: { type: 'boolean', default: false }, full: { type: 'boolean', default: false }, year: { type: 'string' }, model: { type: 'string' },
     from: { type: 'string' }, 'as-of': { type: 'string' },
@@ -332,7 +367,7 @@ else if (command === 'health') {
   if (!Number.isInteger(max) || max < 1) { console.error('--max-failures は1以上の整数で指定してください。'); code = 2; }
   else code = checkHealth(max);
 }
-else if (command === 'reclassify') code = reclassifyLatest(values['dry-run']);
+else if (command === 'reclassify') code = reclassifyLatest(values['dry-run'], values.check);
 else if (command === 'rebuild') code = rebuildLatest(values['dry-run']);
 else if (command === 'compare') {
   const models = (values.models ?? 'claude-haiku-5-5,claude-sonnet-5-5').split(',').map(m => m.trim()).filter(Boolean);

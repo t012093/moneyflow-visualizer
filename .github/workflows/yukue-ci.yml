@@ -44,6 +44,11 @@ jobs:
       - name: Test
         run: npm test
 
+      # 保存した一覧（yukue/data）が、いまの分類の規則と合っているか（通信はしない）。
+      # 合わないときは、yukue/collector で `node src/cli.ts reclassify` を実行して、結果をコミットする
+      - name: Stored list agrees with the rules
+        run: node src/cli.ts reclassify --check
+
   server:
     name: Server
     runs-on: ubuntu-latest

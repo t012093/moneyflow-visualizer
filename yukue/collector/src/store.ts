@@ -3,6 +3,8 @@ import { dirname, join } from 'node:path';
 import type { Briefing, RunReport, SourceStatus, UpdateItem, UpdatesFile } from '../../shared/types.ts';
 import { classify } from './classify.ts';
 import { KEEP_DAYS, KEEP_DAYS_LOW, KEEP_DAYS_MID, KEEP_DAYS_NOISE, LATEST_LIMIT } from './config.ts';
+import { rederiveGrantItem } from './sources/jgrants.ts';
+import { rederiveCaseItem } from './sources/pubcomment.ts';
 import type { CollectorState } from './sources/types.ts';
 import { addDays, jstDate } from './text.ts';
 
@@ -209,24 +211,46 @@ export function mergeReportSources(prev: RunReport | null, order: string[], curr
 }
 
 /**
- * 分類の規則を直したあと、手元の一覧に当て直す。
- * 対象は、フィードや新着ページから集めて規則で分類した項目だけ（人やAIが整えたもの、国会・閣議など専用の読み方をするものは触らない）。
+ * 専用の読み方で作る項目のうち、項目に残っている値だけから、いまの決まりで作り直せるもの。
+ * null を返したものは、いまの決まりでは一覧に載せない（Jグランツの採択のあとの手続きなど）。
  */
-export function reclassify(items: UpdateItem[], defs: Map<string, { ministry: string; boost?: number }>): { items: UpdateItem[]; changed: UpdateItem[] } {
+const REDERIVE: Record<string, (item: UpdateItem) => UpdateItem | null> = {
+  jgrants: rederiveGrantItem,
+  pubcomment: rederiveCaseItem
+};
+
+/**
+ * 手元の項目に、いまの分類の規則を当て直す。通信はしない。収集のたびに前回までの一覧へ当てるほか、
+ * 規則を直したあとに reclassify コマンドで当てる。
+ * 対象は、規則で分類した項目（フィードや新着ページから集めたもの）と、Jグランツ・パブリック・コメントの項目。
+ * 人やAIが整えたもの、国会・閣議など専用の読み方をするものは触らない。
+ * changed は作り直して中身が変わったもの、removed は一覧から外したもの。
+ */
+export function reclassify(items: UpdateItem[], defs: Map<string, { ministry: string; boost?: number }>): { items: UpdateItem[]; changed: UpdateItem[]; removed: UpdateItem[] } {
   const changed: UpdateItem[] = [];
-  const out = items.map(item => {
-    const def = defs.get(item.sourceId);
-    if (!def || item.enriched !== 'rules') return item;
-    const c = classify({ title: item.title, summary: item.summary, ministry: def.ministry, boost: def.boost });
-    const next: UpdateItem = { ...item, type: c.type, theme: c.theme, importance: c.importance };
-    if (c.stage) next.stage = c.stage; else delete next.stage;
-    if (c.amount) next.amount = c.amount; else delete next.amount;
-    if (c.noise) next.noise = true; else delete next.noise;
-    if (JSON.stringify(next) === JSON.stringify(item)) return item;
+  const removed: UpdateItem[] = [];
+  const out: UpdateItem[] = [];
+  for (const item of items) {
+    const next = again(item, defs);
+    if (!next) { removed.push(item); continue; }
+    if (next === item || JSON.stringify(next) === JSON.stringify(item)) { out.push(item); continue; }
     changed.push(next);
-    return next;
-  });
-  return { items: out, changed };
+    out.push(next);
+  }
+  return { items: out, changed, removed };
+}
+
+function again(item: UpdateItem, defs: Map<string, { ministry: string; boost?: number }>): UpdateItem | null {
+  const rederive = REDERIVE[item.sourceId];
+  if (rederive) return rederive(item);
+  const def = defs.get(item.sourceId);
+  if (!def || item.enriched !== 'rules') return item;
+  const c = classify({ title: item.title, summary: item.summary, ministry: def.ministry, boost: def.boost });
+  const next: UpdateItem = { ...item, type: c.type, theme: c.theme, importance: c.importance };
+  if (c.stage) next.stage = c.stage; else delete next.stage;
+  if (c.amount) next.amount = c.amount; else delete next.amount;
+  if (c.noise) next.noise = true; else delete next.noise;
+  return next;
 }
 
 /** 月ごとの保管用ファイルに入っている項目を、すべて読む。 */

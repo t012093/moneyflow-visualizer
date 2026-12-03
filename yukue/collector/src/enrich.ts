@@ -6,7 +6,8 @@ import type { UpdateItem } from '../../shared/types.ts';
 import { importanceOf, STAGES, type StagedType } from './classify.ts';
 import { ENRICH_MODEL } from './config.ts';
 import type { PoliteClient } from './http.ts';
-import { squash, truncate } from './text.ts';
+import { jaDate } from './sources/wording.ts';
+import { squash, toHalfWidth, truncate } from './text.ts';
 
 /**
  * AIによる整形（任意）。ANTHROPIC_API_KEY があるときだけ動く。
@@ -33,7 +34,9 @@ const SYSTEM = [
   '政策への賛否や、良い・悪いの判断は書きません。事実と仕組みだけを書きます。',
   '役所の言い回しは、意味を変えずに、短い日常の言葉に直します。',
   '分類の意味：law=法律、budget=予算・決算・予備費、tax=税、system=制度・計画・政令・意見募集、grant=補助金などの公募、news=それ以外。',
-  '分野の意味：social=年金・医療・介護・子育て、debt=国債、local=地方、defense=防衛、infra=公共事業・防災、edu=教育・科学、industry=産業・エネルギー・農業、whole=予算全体・税、other=その他。'
+  '分野の意味：social=年金・医療・介護・子育て、debt=国債、local=地方、defense=防衛、infra=公共事業・防災、edu=教育・科学、industry=産業・エネルギー・農業、whole=予算全体・税、other=その他。',
+  '書いた題と文は保存されて、締切を過ぎたあとも何か月も読まれます。だから「受付中」「募集中」「受け付けています」「募集しています」「申請できます」のような、いま受け付けているかどうかを表す言い方は書きません。いつまでかは、締切の日付で書きます。',
+  '締切や期限などの日付は、必ず年を付けて「2026年12月15日」の形で書きます。「12月15日」「来月」「今年度」のような、年の分からない書き方はしません。年が題・本文・締切の欄から分からない日付は、書きません。'
 ].join('\n');
 
 export interface Enricher {
@@ -65,7 +68,8 @@ export function createClaudeEnricher(client: Anthropic = new Anthropic(), model 
             `発表元：${item.ministry}`,
             `日付：${item.date}`,
             `題：${item.originalTitle ?? item.title}`,
-            item.stage ? `いまの段階（規則による判定）：${item.stage.label}` : '',
+            item.stage ? `集めた日の段階（規則による判定）：${item.stage.label}` : '',
+            item.deadline ? `締切（集めたデータの値）：${jaDate(item.deadline)}` : '',
             `本文（先頭の抜粋）：\n${pageText || '（本文は取得できませんでした。題だけで判断してください）'}`
           ].filter(Boolean).join('\n')
         }]
@@ -122,6 +126,37 @@ export function isReadablePage(url: string): boolean {
   }
 }
 
+/**
+ * いま受け付けているかどうかを、その日の事実として書く言い方。保存した文に入ると、締切を過ぎたあとも残って正しくなくなる。
+ * 「受け付けていました」のような過去の言い方は対象にしない。
+ */
+const OPEN_STATE = new RegExp([
+  '受付中', '受け?付け中', '募集中', '公募中',
+  '(?:受け?付け|募集し|公募し|募っ)て(?:います|おります)',
+  '(?:受付|募集|公募)を(?:し|行っ)て(?:います|おります)',
+  '(?:受付|受け?付け|募集|公募)が(?:行われ|始まっ)て(?:います|おります)'
+].join('|'));
+/** いま申し込めると書く言い方（締切のある項目でだけ見る。制度の説明としての「申請できます」は、ほかの項目では認める） */
+const CAN_APPLY = /(?:申請|応募|申込み?|申し込み)(?:が|は)?(?:できます|行えます|可能です)|申し込めます/;
+/** 年の付いていない月日（「12月15日」「12月末」「12月まで」）。「2026年」「令和8年」「令和元年」「同年」「翌年」のすぐあとの月日は、年つきとみる */
+const NO_YEAR = /(?<!\d)(?<!(?:\d|元|同|翌)\s*年\s*)\d{1,2}\s*月\s*(?:\d{1,2}\s*日|中|末|上旬|中旬|下旬|まで)/;
+/** 読む日によって指す日が変わる言い方 */
+const RELATIVE = /本日|今日|明日|あす|今週|来週|今月|来月|今年|来年/;
+
+/**
+ * AIの文（題・説明・何が／だれに／いつ）に、保存した文に書いてはいけない言い方があれば、その言い方を返す（なければ null）。
+ * ・いま受け付けているかどうか（受付中・募集中など）は、どの項目でも書かない
+ * ・締切のある項目（締切の欄がある、Jグランツ・意見募集、公募）では、いま申し込めるという言い方と、年の分からない日付も書かない
+ */
+export function staleWording(item: UpdateItem, r: EnrichedFields): string | null {
+  const text = toHalfWidth([r.title, r.summary, r.what, r.who, r.when].join('\n'));
+  const open = OPEN_STATE.exec(text);
+  if (open) return open[0];
+  const dated = !!item.deadline || item.sourceId === 'jgrants' || item.sourceId === 'pubcomment' || item.type === 'grant' || r.type === 'grant';
+  if (!dated) return null;
+  return (CAN_APPLY.exec(text) ?? NO_YEAR.exec(text) ?? RELATIVE.exec(text))?.[0] ?? null;
+}
+
 export interface EnrichOptions {
   limit: number;
   minImportance: number;
@@ -130,6 +165,7 @@ export interface EnrichOptions {
 
 /**
  * 重要度の高い順に、まだ規則のままの項目をAIで整える。失敗した項目はそのまま残す。
+ * AIの文に、日がたつと正しくなくなる言い方（staleWording）があれば、その項目はAIの文を使わず、規則で作った題と説明のまま残す。
  * http には、資料を集める段と共有するページの入れ物（derive/pages.ts の PageCache）も渡せる。同じページは1回の実行で1度だけ取る。
  */
 export async function enrichItems(items: UpdateItem[], enricher: Enricher, http: Pick<PoliteClient, 'get'>, opts: EnrichOptions): Promise<{ items: UpdateItem[]; done: number }> {
@@ -147,7 +183,14 @@ export async function enrichItems(items: UpdateItem[], enricher: Enricher, http:
         try { text = mainText((await http.get(url, { accept: 'text/html', conditional: false })).text); } catch { text = ''; }
       }
       const r = await enricher.enrich(item, text);
-      if (r) { out.set(item.id, applyEnrichment(item, r)); done++; }
+      if (!r) continue;
+      const stale = staleWording(item, r);
+      if (stale) {
+        opts.log(`AIの文に「${stale}」という、日がたつと正しくなくなる書き方があったので、規則で作った題と説明のまま残します: ${item.id}`);
+        continue;
+      }
+      out.set(item.id, applyEnrichment(item, r));
+      done++;
     } catch (e) {
       opts.log(`AIによる整形に失敗（そのまま残します）: ${item.id}: ${e instanceof Error ? e.message : String(e)}`);
     }

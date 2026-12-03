@@ -5,8 +5,10 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import type { Briefing, UpdateItem, UpdatesFile } from '../../shared/types.ts';
 import { stageOf } from '../src/classify.ts';
-import { applyEnrichment, enrichItems, isReadablePage, mainText, type Enricher } from '../src/enrich.ts';
+import type Anthropic from '@anthropic-ai/sdk';
+import { applyEnrichment, createClaudeEnricher, enrichItems, isReadablePage, mainText, staleWording, type Enricher, type EnrichedFields } from '../src/enrich.ts';
 import { PoliteClient } from '../src/http.ts';
+import { grantToItem } from '../src/sources/jgrants.ts';
 import { buildBriefing, mergeUpdates, readArchive, rebuildFromArchive, writeArchive } from '../src/store.ts';
 import { addDays } from '../src/text.ts';
 
@@ -152,6 +154,73 @@ test('AIの整形：本文を取りに行くのは、国の機関のサイトの
   await enrichItems([item({ id: 'x:a', importance: 80, links: [{ name: 'よそのサイト', url: 'https://example.com/a.html' }] }), item({ id: 'mof:b', importance: 70 })], enricher, http, { limit: 5, minImportance: 50, log: () => {} });
   assert.deepEqual(pages, ['https://www.mof.go.jp/mof:b.html']);
   assert.deepEqual(texts, ['', '本文'], 'よそのサイトは取りに行かず、題だけで整える');
+});
+
+test('AIの整形：日がたつと正しくなくなる言い方を見つける（受け付けているかどうかはどの項目でも、年のない日付は締切のある項目で）', () => {
+  const fields = (text: Partial<EnrichedFields>): EnrichedFields => ({ title: '題', summary: '', what: '', who: '', when: '', type: 'news', theme: 'other', importance: 50, noise: false, ...text });
+  const news = item({ id: 'mof:a' });
+  const grant = item({ id: 'jgrants:a0W', sourceId: 'jgrants', type: 'grant', deadline: '2026-12-15' });
+  const consult = item({ id: 'pubcomment:1', sourceId: 'pubcomment', type: 'system', deadline: '2027-01-21' });
+  // いま受け付けているかどうかは、どの項目でも書かない
+  for (const [it, text, word] of [
+    [grant, { title: 'ものづくり補助金、受付中' }, '受付中'],
+    [consult, { summary: '意見を募集しています。' }, '募集しています'],
+    [news, { summary: '支援金の申請を受け付けております。' }, '受け付けております'],
+    [news, { when: '公募が行われています' }, '公募が行われています'],
+    [grant, { what: '第22次の公募中' }, '公募中']
+  ] as const) assert.equal(staleWording(it, fields(text)), word, word);
+  // 締切のある項目では、いま申し込めるという言い方と、年のない日付・読む日で変わる言い方も書かない
+  for (const [it, text, word] of [
+    [grant, { summary: '締切は12月15日です。' }, '12月15日'],
+    [grant, { when: '１２月１５日まで' }, '12月15日'],
+    [consult, { when: '2027年1月21日まで。結果は3月末' }, '3月末'],
+    [grant, { who: '中小企業が申請できます' }, '申請できます'],
+    [grant, { when: '来月まで' }, '来月'],
+    [consult, { summary: '今年度中に決まります。' }, '今年'],
+    [item({ id: 'mhlw:a', type: 'grant' }), { when: '12月まで' }, '12月まで']
+  ] as const) assert.equal(staleWording(it, fields(text)), word, word);
+  // 年の付いた日付、過去の言い方、締切のない項目の制度の説明は、そのまま認める
+  assert.equal(staleWording(grant, fields({ summary: '締切は2026年12月15日。', when: '2026年11月1日から2026年12月15日まで' })), null);
+  assert.equal(staleWording(consult, fields({ when: '令和9年1月21日まで', summary: '2026年12月22日から意見を受け付けていました。' })), null);
+  assert.equal(staleWording(news, fields({ summary: '11月28日に閣議決定。来年度から、高齢者も申請できます。' })), null);
+});
+
+test('AIの整形：AIの文に受付中や年のない締切があれば、規則で作った題と説明のまま残し、記録に書く', async () => {
+  const now = new Date('2026-12-02T00:00:00Z');
+  const g = (id: string) => grantToItem({ id, title: `令和7年度補正予算 ある補助金（${id}）`, area: '全国', maxAmount: 1e8, start: '2026-11-01', end: '2026-12-15', employees: null, url: `https://www.jgrants-portal.go.jp/subsidy/${id}` }, now);
+  const items = [g('a1'), g('a2'), g('a3')];
+  const answers: Record<string, Partial<EnrichedFields>> = {
+    'jgrants:a1': { title: 'ある補助金、受付中', summary: '補助金を受け付けています。' },
+    'jgrants:a2': { title: 'ある補助金の公募', summary: '締切は12月15日。', when: '12月15日まで' },
+    'jgrants:a3': { title: 'ある補助金の公募', summary: '全国の事業者が対象です。締切は2026年12月15日。', when: '2026年12月15日まで' }
+  };
+  const enricher: Enricher = { async enrich(it) { return { title: '', summary: '', what: '発表からは分かりません', who: '事業者', when: '', type: 'grant', theme: 'industry', importance: 60, noise: false, ...answers[it.id] }; } };
+  const http = { get: async () => { throw new Error('通信しない'); } };
+  const logs: string[] = [];
+  const r = await enrichItems(items, enricher, http, { limit: 5, minImportance: 0, log: m => logs.push(m) });
+  assert.equal(r.done, 1);
+  assert.deepEqual(r.items.slice(0, 2), items.slice(0, 2), '題・説明・印は、規則で作ったまま');
+  assert.equal(r.items[0].summary, 'Jグランツに掲載された補助金です。締切は2026年12月15日。対象地域：全国。');
+  assert.deepEqual([r.items[2].enriched, r.items[2].title, r.items[2].originalTitle], ['ai', 'ある補助金の公募', '令和7年度補正予算 ある補助金（a3）']);
+  assert.deepEqual(logs, [
+    'AIの文に「受付中」という、日がたつと正しくなくなる書き方があったので、規則で作った題と説明のまま残します: jgrants:a1',
+    'AIの文に「12月15日」という、日がたつと正しくなくなる書き方があったので、規則で作った題と説明のまま残します: jgrants:a2'
+  ]);
+});
+
+test('AIの整形：AIへの指示に、受け付けているかどうかを書かないことと年つきの日付を含め、締切は年つきで渡す', async () => {
+  const calls: { system: string; content: string }[] = [];
+  const client = { beta: { messages: { parse: async (req: { system: string; messages: { content: string }[] }) => {
+    calls.push({ system: req.system, content: req.messages[0].content });
+    return { usage: { input_tokens: 1, output_tokens: 1 }, stop_reason: 'end_turn', parsed_output: null };
+  } } } } as unknown as Anthropic;
+  const grant = grantToItem({ id: 'a1', title: 'ある補助金', area: '全国', maxAmount: null, start: null, end: '2027-01-21', employees: null, url: 'https://www.jgrants-portal.go.jp/subsidy/a1' }, new Date('2026-12-02T00:00:00Z'));
+  await createClaudeEnricher(client, 'claude-haiku-5-5').enrich(grant, '');
+  assert.match(calls[0].system, /「受付中」「募集中」「受け付けています」「募集しています」/);
+  assert.match(calls[0].system, /必ず年を付けて/);
+  assert.match(calls[0].content, /締切（集めたデータの値）：2027年1月21日/);
+  assert.match(calls[0].content, /集めた日の段階（規則による判定）：公募中/);
+  assert.doesNotMatch(calls[0].content, /いまの段階/);
 });
 
 test('本文の抜き出し', () => {

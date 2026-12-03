@@ -13,7 +13,12 @@
       "added": 0,
       "ms": 32731,
       "failures": 0,
-      "lastOk": "2026-12-02T20:33:08.090Z"
+      "lastOk": "2026-12-02T20:33:08.090Z",
+      "refresh": "manual",
+      "held": {
+        "projects": 5826,
+        "payees": 19632
+      }
     },
     {
       "id": "catalog",
@@ -26,7 +31,10 @@
       "added": 2,
       "ms": 146254,
       "failures": 0,
-      "lastOk": "2026-12-02T17:11:32.278Z"
+      "lastOk": "2026-12-02T17:11:32.278Z",
+      "held": {
+        "datasets": 18832
+      }
     }
   ],
   "totals": {

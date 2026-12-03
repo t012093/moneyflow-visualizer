@@ -35,7 +35,7 @@ AIを使う段は、`ANTHROPIC_API_KEY` が設定されているときだけ動�
 - フィードか新着ページの巡回で集めた項目（Jグランツ、衆議院の議案、閣議案件、パブリック・コメント、人が書いた動きは対象外）
 - まだ確かめていない（`docsChecked` がない）
 
-集めるのは、PDF・Excel（xls・xlsx・xlsm）・CSV・ZIP・Word（doc・docx）・PowerPoint（ppt・pptx）へのリンクです。ナビゲーション・ヘッダー・フッター・サイドの欄にあるリンクと、「Adobe Reader のダウンロード」のような決まり文句のリンクは外します。資料の題は、リンクの文字から「（PDF：123KB）」のような大きさの注記や種類の名前を除いたもので、何も残らなければファイル名を使います。1つの発表につき、先頭から12件までです。
+集めるのは、PDF・Excel（xls・xlsx・xlsm）・CSV・ZIP・Word（doc・docx）・PowerPoint（ppt・pptx）へのリンクです。ナビゲーション・ヘッダー・フッター・サイドの欄にあるリンクと、「Adobe Reader のダウンロード」のような決まり文句のリンクは外します。資料の題は、リンクの文字から「（PDF：123KB）」のような大きさの注記や種類の名前を除いたもので、何も残らなければファイル名を使います。1つの発表につき、先頭から12件までです。資料として残すのは、その項目の情報源のサイトと、情報源の定義のそばに書いた公式のホストを指すリンクだけです（項目のリンクと同じ決まり。README の「相手に負担をかけないための決まり」の下）。
 
 - 資料がなかったときも `docsChecked`（確かめた日時）を入れ、もう読みに行きません
 - ページが取れなかったときは何も書かず、次の実行でもう一度読みます
@@ -196,7 +196,7 @@ node src/cli.ts survey https://www.example.go.jp/ --limit 8
 | `ANTHROPIC_API_KEY` | なし | あるときだけ、AIを使う段（整形・ポイント・まだ決まっていないこと）が動く。`survey` と `points` にも必要 |
 | `YUKUE_MODEL` | `src/config.ts` の `ENRICH_MODEL` に書いた既定のモデル | AIを使う段で使うモデル（`points` と `survey` は `--model` でも変えられる） |
 
-毎日の自動実行（`.github/workflows/yukue-collect.yml`）では、リポジトリの設定の Variables に `YUKUE_ATTACH_LIMIT` と `YUKUE_POINTS_LIMIT` を入れると、それが使われます。
+毎日の自動実行（`.github/workflows/yukue-collect.yml`）では、リポジトリの設定の Variables に `YUKUE_ATTACH_LIMIT` と `YUKUE_POINTS_LIMIT` を入れると、それが使われます。`ANTHROPIC_API_KEY` は、書き出す実行にだけ渡し、試運転（main 以外のブランチへの push と、「書き出さずに試す」）には渡しません。
 
 ## ファイル
 

@@ -4,7 +4,10 @@ name: Yukue pages
 # 動くのは main だけ。リポジトリの Settings → Pages で、Source を「GitHub Actions」にしておく必要がある。
 #
 # 毎日の収集（Yukue collect）と週1回の取り込み（Yukue datasets）は、データを GITHUB_TOKEN でコミットする。
-# そのコミットでは push のワークフローが起きないので、それぞれの完了をきっかけに公開し直す。
+# そのコミットでは push のワークフローが起きないので、データのコミットを送れたら、その実行がこのワークフローを
+# workflow_dispatch で起こす。情報源の調子が悪くてその実行が最後に失敗になっても、データが変わった回は必ず公開し直す。
+#
+# 権限は段ごとに分ける：ビルド（依存の導入を含む）は読むだけ、公開の段だけが Pages に書き込める。
 
 on:
   push:
@@ -15,20 +18,11 @@ on:
       - yukue/data/**
       - yukue/shared/**
       - .github/workflows/yukue-pages.yml
-  workflow_run:
-    workflows:
-      - Yukue collect
-      - Yukue datasets
-    types:
-      - completed
-    branches:
-      - main
   workflow_dispatch:
 
+# 既定は読むだけ。Pages への書き込みは deploy の段だけに渡す
 permissions:
   contents: read
-  pages: write
-  id-token: write
 
 # 公開は1つずつ。あとから来たものがあれば、古いほうはやめる
 concurrency:
@@ -38,19 +32,20 @@ concurrency:
 jobs:
   build:
     name: Build
-    # 収集が失敗した回は、公開し直さない（データは変わっていない）
-    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
+    # 公開するのは main だけ（手で実行するときに、ほかのブランチを選んでも公開しない）
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     defaults:
       run:
         working-directory: yukue/web
     steps:
+      # 収集や取り込みから起こされたときは、そのコミットを送ったあとの main を取り出す
       - name: Checkout
         uses: actions/checkout@v5
         with:
-          # workflow_run のときも、いまの main（収集がコミットしたあと）を取り出す
-          ref: main
+          # 読むための鍵も、作業フォルダーに残さない（依存の導入のスクリプトから読めないように）
+          persist-credentials: false
 
       - name: Setup Node.js
         uses: actions/setup-node@v5
@@ -79,6 +74,10 @@ jobs:
     needs: build
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    # この段だけが Pages に書き込める（依存の導入やビルドはしない）
+    permissions:
+      pages: write
+      id-token: write
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
