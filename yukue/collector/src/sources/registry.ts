@@ -38,8 +38,9 @@ export const RSS_FEEDS: RssDef[] = [
 export const LIST_PAGES: ListDef[] = [
   { id: 'env', name: '環境省 報道発表', url: 'https://www.env.go.jp/press/index.html', ministry: '環境省', scope: '.p-press-release-list' },
   { id: 'cfa', name: 'こども家庭庁 新着・更新', url: 'https://www.cfa.go.jp/news', ministry: 'こども家庭庁', scope: 'main', more: ['https://www.cfa.go.jp/news?page=1'] },
-  // 国税庁の新着は手続きの案内が中心。題に税の名前が入るので、そのままだと重要度が高く出すぎる
-  { id: 'nta', name: '国税庁 新着情報', url: 'https://www.nta.go.jp/', ministry: '国税庁', scope: 'table.index_news', boost: -12 },
+  // 国税庁の新着は手続きの案内が中心。題に税の名前が入るので、そのままだと重要度が高く出すぎる。
+  // 財務省のサイトのページを指す項目もある（2026年12月3日の収集の記録で確かめた）
+  { id: 'nta', name: '国税庁 新着情報', url: 'https://www.nta.go.jp/', ministry: '国税庁', scope: 'table.index_news', boost: -12, hosts: ['www.mof.go.jp'] },
   { id: 'moj', name: '法務省 新着情報', url: 'https://www.moj.go.jp/', ministry: '法務省', scope: 'ul.info_list' },
   { id: 'jbaudit', name: '会計検査院 新着情報', url: 'https://www.jbaudit.go.jp/', ministry: '会計検査院', scope: '.shinchaku', boost: 4 }
 ];
