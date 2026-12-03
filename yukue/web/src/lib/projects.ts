@@ -1,0 +1,368 @@
+/**
+ * 「事業と支出先」の一覧（#projects）の計算。画面に依らないので、ここにまとめてテストする。
+ *   ・さがす条件と URL の「そのさき」の読み書き
+ *   ・ことば・府省・主要経費での絞り込みと、3つの並べ方
+ *   ・府省・主要経費ごとの順位、合計、行に付ける小さな印
+ *   ・支出先（法人）の検索
+ * 金額はどれも円（yukue/shared/types.ts の行政事業レビューの型）。
+ */
+import { argParams, paramsArg } from '../state/route.ts';
+import type { RsCategory, RsCorp, RsIndexFile, RsMinistry, RsProjectLite } from '../types.ts';
+import { foldText, hasAllTerms, tidyText } from './text.ts';
+import { fmtYen } from './yen.ts';
+
+/* ---------- さがす条件 ⇔ URL ---------- */
+
+export type ProjectsTab = 'projects' | 'payees';
+export type ProjectsSort = 'budget' | 'rate' | 'request';
+
+export interface ProjectsQuery {
+  /** さがすことば（打ったまま。前後の空白も残す） */
+  q: string;
+  /** 府省庁の id（m24 など） */
+  m: string;
+  /** 主要経費の名前 */
+  c: string;
+  tab: ProjectsTab;
+  sort: ProjectsSort;
+}
+
+export const SORTS: readonly (readonly [ProjectsSort, string])[] = [
+  ['budget', '予算の大きい順'],
+  ['rate', '前年度の執行率が低い順'],
+  ['request', '来年度の要求の増える額が大きい順']
+];
+
+const isSort = (v: string): v is ProjectsSort => SORTS.some(([k]) => k === v);
+
+/** #projects/ のそのさきを読む。知らない値は既定にもどす */
+export function parseProjectsArg(arg: string): ProjectsQuery {
+  const p = argParams(arg);
+  const tab = p.get('tab') === 'payees' ? 'payees' : 'projects';
+  const sort = p.get('sort') ?? '';
+  return { q: p.get('q') ?? '', m: p.get('m') ?? '', c: p.get('c') ?? '', tab, sort: isSort(sort) ? sort : 'budget' };
+}
+
+/** 条件を #projects/ のそのさきにする。既定の値（事業のタブ、予算の大きい順）は書かない */
+export function projectsArg(query: Partial<ProjectsQuery>): string {
+  return paramsArg({
+    q: query.q,
+    m: query.m,
+    c: query.c,
+    tab: query.tab === 'payees' ? 'payees' : '',
+    sort: query.sort && query.sort !== 'budget' ? query.sort : ''
+  });
+}
+
+/** 絞り込みの条件があるか（並べ方とタブは条件に数えない） */
+export function hasConditions(query: Pick<ProjectsQuery, 'q' | 'm' | 'c'>): boolean {
+  return query.q.trim() !== '' || query.m !== '' || query.c !== '';
+}
+
+/* ---------- 事業の一覧 ---------- */
+
+export interface ProjectRow {
+  p: RsProjectLite;
+  /** 画面に出す名前（改行や全角の空白を1つの空白にしたもの） */
+  name: string;
+  /** さがすための、そろえた文字列（ID と名前） */
+  folded: string;
+}
+
+/** 索引の事業を、さがしやすい形にする（1回だけ作って使い回す）。場所を空けるための空の項目は除く */
+export function projectRows(projects: readonly RsProjectLite[]): ProjectRow[] {
+  const out: ProjectRow[] = [];
+  for (const p of projects) {
+    if (!p.id) continue;
+    const name = tidyText(p.n);
+    out.push({ p, name, folded: `${p.id} ${foldText(name)}` });
+  }
+  return out;
+}
+
+export interface ProjectFilter {
+  /** queryTerms で分けた、さがすことば */
+  terms: readonly string[];
+  m: string;
+  c: string;
+}
+
+/** 条件に合う事業。並びはそのまま */
+export function filterProjects(rows: readonly ProjectRow[], f: ProjectFilter): ProjectRow[] {
+  return rows.filter(r => (!f.m || r.p.m === f.m) && (!f.c || r.p.c === f.c) && hasAllTerms(r.folded, f.terms));
+}
+
+/** 来年度の要求が、今年度の当初予算からどれだけ変わるか。要求の記載がなければ null。当初予算が0なら割合は null */
+export function requestChange(p: Pick<RsProjectLite, 'b' | 'q'>): { diff: number; pct: number | null } | null {
+  if (p.q == null) return null;
+  return { diff: p.q - p.b, pct: p.b > 0 ? ((p.q - p.b) / p.b) * 100 : null };
+}
+
+/** 数が無いものを、いつもうしろに回すくらべ方 */
+function lastIfMissing(a: number | null, b: number | null, cmp: (x: number, y: number) => number): number {
+  if (a == null && b == null) return 0;
+  if (a == null) return 1;
+  if (b == null) return -1;
+  return cmp(a, b);
+}
+
+const byId = (a: ProjectRow, b: ProjectRow): number => (a.p.id < b.p.id ? -1 : a.p.id > b.p.id ? 1 : 0);
+
+/**
+ * 並べ方。どれも、数の無い事業はうしろに回し、同じなら ID の順。
+ *   budget  今年度の当初予算（一般会計＋特別会計）の大きい順
+ *   rate    前年度の執行率の低い順（執行率の記載がない事業はうしろ）
+ *   request 来年度の要求額が今年度の当初予算より増える額の大きい順（円の差で並べる。割合で並べると、当初予算が数千円の事業が
+ *           何万％で先頭に来るため。行には円の差と割合の両方を出す。要求の記載がない事業はうしろ）
+ */
+export function sortProjects(rows: readonly ProjectRow[], sort: ProjectsSort): ProjectRow[] {
+  const out = [...rows];
+  if (sort === 'rate') out.sort((a, b) => lastIfMissing(a.p.r, b.p.r, (x, y) => x - y) || b.p.b - a.p.b || byId(a, b));
+  else if (sort === 'request')
+    out.sort((a, b) => lastIfMissing(requestChange(a.p)?.diff ?? null, requestChange(b.p)?.diff ?? null, (x, y) => y - x) || byId(a, b));
+  else out.sort((a, b) => b.p.b - a.p.b || byId(a, b));
+  return out;
+}
+
+export interface MoneySum {
+  count: number;
+  /** 今年度の当初予算：一般会計 */
+  general: number;
+  /** 今年度の当初予算：特別会計（b − g） */
+  special: number;
+}
+
+export function sumProjects(rows: readonly ProjectRow[]): MoneySum {
+  let general = 0;
+  let special = 0;
+  for (const r of rows) {
+    general += r.p.g;
+    special += Math.max(0, r.p.b - r.p.g);
+  }
+  return { count: rows.length, general, special };
+}
+
+/* ---------- 行に付ける小さな印 ---------- */
+
+/** これより低い執行率（％）に「執行率が低い」の印を付ける */
+export const LOW_RATE = 50;
+/** 来年度の要求が、これ以上（％）増えているときに印を付ける（要求の増え方の中央は1割に届かないが、上の4分の1は5割を超える。目立つものだけに付ける） */
+export const GROWTH = 50;
+
+export interface ProjectMarks {
+  /** 特別会計だけでまかなう事業 */
+  specialOnly: boolean;
+  /** 低い執行率（％）。低くなければ null */
+  lowRate: number | null;
+  /** 要求の増え方（％）。大きく増えていなければ null */
+  growth: number | null;
+  /** 今年度の当初予算は0で、来年度の要求がある */
+  newRequest: boolean;
+}
+
+export function projectMarks(p: RsProjectLite): ProjectMarks {
+  const ch = requestChange(p);
+  return {
+    specialOnly: p.g === 0 && p.b > 0,
+    lowRate: p.r != null && p.r < LOW_RATE ? p.r : null,
+    growth: ch?.pct != null && ch.pct >= GROWTH ? ch.pct : null,
+    newRequest: p.b === 0 && (p.q ?? 0) > 0
+  };
+}
+
+/* ---------- 府省・主要経費の順位 ---------- */
+
+export interface MinistryRank {
+  m: RsMinistry;
+  total: number;
+}
+
+/** 府省を、今年度の当初予算（一般会計＋特別会計）の大きい順に */
+export function rankMinistries(ministries: readonly RsMinistry[]): MinistryRank[] {
+  return ministries
+    .map(m => ({ m, total: m.general + m.special }))
+    .sort((a, b) => b.total - a.total || (a.m.id < b.m.id ? -1 : 1));
+}
+
+/** 主要経費を、一般会計の当初予算の大きい順に */
+export function rankCategories(categories: readonly RsCategory[]): RsCategory[] {
+  return [...categories].sort((a, b) => b.budget - a.budget || b.projects - a.projects);
+}
+
+/**
+ * 横棒の長さ（％）。全体の最大値 max に対する割合で、0〜100 に収める。
+ * 0 より大きい値は、見えるように最低 minPct を残す。
+ */
+export function barPct(value: number, max: number, minPct = 0.6): number {
+  if (!(max > 0) || !(value > 0)) return 0;
+  return Math.min(100, Math.max(minPct, (value / max) * 100));
+}
+
+/** 府省の id → 名前（府省名の全角の空白は、見やすいように1つの空白に） */
+export function ministryNames(index: Pick<RsIndexFile, 'ministries'>): Map<string, string> {
+  return new Map(index.ministries.map(m => [m.id, tidyText(m.name)]));
+}
+
+/* ---------- 主要経費ごとの大きな事業（お金の流れの横に出すもの） ---------- */
+
+export interface CatsSummary {
+  /** 一般会計の当初予算の大きい順（一般会計が0の事業は除く） */
+  top: ProjectRow[];
+  /** その区分に入る事業の数（一般会計が0の事業も数える） */
+  count: number;
+  /** その区分の、一般会計の当初予算の合計 */
+  general: number;
+  /** 区分ごとの事業の数（渡した順。同じ名前は1つ） */
+  perCat: { name: string; count: number }[];
+  /** 一般会計が0で、特別会計だけでまかなう事業（top には入らない）：数と、今年度の当初予算の合計 */
+  specialOnly: { count: number; budget: number };
+}
+
+/** 主要経費（先頭の区分）が cats のどれかに当たる事業をまとめる */
+export function projectsOfCats(rows: readonly ProjectRow[], cats: readonly string[], limit: number): CatsSummary {
+  const names = [...new Set(cats.filter(Boolean))];
+  const want = new Set(names);
+  const per = new Map<string, number>(names.map(n => [n, 0]));
+  const hit: ProjectRow[] = [];
+  let general = 0;
+  const specialOnly = { count: 0, budget: 0 };
+  for (const r of rows) {
+    if (!want.has(r.p.c)) continue;
+    hit.push(r);
+    general += r.p.g;
+    per.set(r.p.c, (per.get(r.p.c) ?? 0) + 1);
+    if (r.p.g <= 0 && r.p.b > 0) {
+      specialOnly.count++;
+      specialOnly.budget += r.p.b;
+    }
+  }
+  const top = hit
+    .filter(r => r.p.g > 0)
+    .sort((a, b) => b.p.g - a.p.g || byId(a, b))
+    .slice(0, Math.max(0, limit));
+  return { top, count: hit.length, general, perCat: names.map(name => ({ name, count: per.get(name) ?? 0 })), specialOnly };
+}
+
+/* ---------- 支出先（法人）の検索 ---------- */
+
+export interface CorpRow {
+  c: RsCorp;
+  name: string;
+  folded: string;
+}
+
+/** 法人を、記載された支出額の大きい順に並べ、さがしやすい形にする */
+export function corpRows(items: readonly RsCorp[]): CorpRow[] {
+  return items
+    .map(c => {
+      const name = tidyText(c.n);
+      return { c, name, folded: `${c.id} ${foldText(name)}` };
+    })
+    .sort((a, b) => b.c.a - a.c.a || (a.c.id < b.c.id ? -1 : 1));
+}
+
+/** 法人名か法人番号でさがす。ことばが無ければ、そのまま（金額の大きい順）。法人番号の途中のハイフンや空白は無視する */
+export function filterCorps(rows: readonly CorpRow[], terms: readonly string[]): CorpRow[] {
+  if (!terms.length) return [...rows];
+  const digits = terms.join('').replace(/[-‐－ー]/g, '');
+  const asNumber = /^\d{4,13}$/.test(digits) && terms.every(t => /^[\d‐－ー-]+$/.test(t));
+  return rows.filter(r => (asNumber && r.c.id.includes(digits)) || hasAllTerms(r.folded, terms));
+}
+
+/* ---------- 年度の書き方 ---------- */
+
+/** 「令和7年度」。令和元年度（2019）より前は平成・昭和で書く */
+export function fyLabel(year: number): string {
+  if (!Number.isInteger(year) || year < 1926) return `${year}年度`;
+  const era = year >= 2019 ? ['令和', 2018] : year >= 1989 ? ['平成', 1988] : ['昭和', 1925];
+  const n = year - (era[1] as number);
+  return `${era[0] as string}${n === 1 ? '元' : n}年度`;
+}
+
+/** 事業の期間：「2014年度から」「2021〜2025年度」「2025年度まで」。どちらも無ければ null */
+export function yearsRun(start: number | null, end: number | null): string | null {
+  if (start != null && end != null) return start === end ? `${start}年度` : `${start}〜${end}年度`;
+  if (start != null) return `${start}年度から`;
+  if (end != null) return `${end}年度まで`;
+  return null;
+}
+
+/** 'YYYY-MM-DD' を「2026年10月24日」に。読めなければそのまま */
+export function ymdLabel(ymd: string | null): string | null {
+  if (!ymd) return null;
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(ymd);
+  return m ? `${Number(m[1])}年${Number(m[2])}月${Number(m[3])}日` : ymd;
+}
+
+/** 件数を「1,234」の形に */
+export const count = (n: number): string => n.toLocaleString('ja-JP');
+
+/** 増減の割合を「+12.3%」「−4.0%」の形に */
+export function fmtChange(pct: number | null): string {
+  if (pct == null || !Number.isFinite(pct)) return '—';
+  const a = Math.abs(pct);
+  const s = a >= 1000 ? Math.round(a).toLocaleString('ja-JP') : a.toLocaleString('ja-JP', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+  if (s === '0.0') return '±0%';
+  return (pct > 0 ? '+' : '−') + s + '%';
+}
+
+/** 金額の増減を「+1.6兆円」「−3.2億円」の形に（lib/yen.ts の書き方に符号を付ける）。数でなければ「—」 */
+export function fmtYenChange(diff: number | null | undefined): string {
+  if (diff == null || !Number.isFinite(diff)) return '—';
+  const s = fmtYen(diff);
+  if (/^−?0円$/.test(s)) return '±0円';
+  return diff > 0 ? '+' + s : s;
+}
+
+/* ---------- ID の読み取り ---------- */
+
+/** #project/ のそのさきから、予算事業ID（6桁）を取り出す。形がちがえば null */
+export function projectIdOf(arg: string): string | null {
+  const id = safeDecode(arg).trim();
+  return /^\d{6}$/.test(id) ? id : null;
+}
+
+/** #payee/ のそのさきから、法人番号（13桁）を取り出す。形がちがえば null */
+export function corpIdOf(arg: string): string | null {
+  const id = safeDecode(arg).trim();
+  return /^\d{13}$/.test(id) ? id : null;
+}
+
+function safeDecode(s: string): string {
+  try {
+    return decodeURIComponent(s);
+  } catch {
+    return s;
+  }
+}
+
+/* ---------- 一覧に戻ったときの位置 ---------- */
+
+/**
+ * 一覧から1件を開いたときの、条件（arg）・スクロール位置・出していた件数。
+ * 一覧の履歴の項目（history.state）に書いておく。「戻る」「進む」でその項目に戻ったときだけ state に残っていて、
+ * リンクや入力で新しく来た項目の state は空なので、使われない（popstate はリンクで # が変わったときにも起きるので、目印にならない）。
+ */
+export interface ListMark {
+  arg: string;
+  y: number;
+  limit: number;
+}
+
+const LIST_MARK = 'pjList';
+
+/** 履歴の項目の state に、一覧の位置を書き足したもの（ほかの値はそのまま残す） */
+export function withListMark(state: unknown, mark: ListMark): Record<string, unknown> {
+  const base = state && typeof state === 'object' && !Array.isArray(state) ? (state as Record<string, unknown>) : {};
+  return { ...base, [LIST_MARK]: { arg: mark.arg, y: mark.y, limit: mark.limit } };
+}
+
+/** 履歴の項目の state から、同じ条件の一覧の位置を読む。書いていない（新しく来た）、条件がちがう、形がちがうときは null */
+export function listMarkOf(state: unknown, arg: string): { y: number; limit: number } | null {
+  if (!state || typeof state !== 'object') return null;
+  const m = (state as Record<string, unknown>)[LIST_MARK];
+  if (!m || typeof m !== 'object') return null;
+  const { arg: a, y, limit } = m as Partial<ListMark>;
+  if (a !== arg || typeof y !== 'number' || !Number.isFinite(y) || y < 0 || typeof limit !== 'number' || !Number.isInteger(limit) || limit < 1) return null;
+  return { y, limit };
+}

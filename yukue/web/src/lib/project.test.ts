@@ -1,0 +1,417 @@
+import { describe, expect, it } from 'vitest';
+import type { RsPayee, RsProject, RsYear } from '../types.ts';
+import {
+  EXCEED_TOLERANCE,
+  accountSplit,
+  budgetFigure,
+  colorByKey,
+  directTotal,
+  exceedsSpent,
+  flowBars,
+  groupPayees,
+  latestSpent,
+  methodsOf,
+  ntaUrl,
+  payeeListKind,
+  payeeProjects,
+  payeeYearOf,
+  paymentsTo,
+  requestFigure,
+  shareBase,
+  yearBars,
+  yearRow,
+  yearRows
+} from './project.ts';
+
+const payee = (name: string, amount: number, over: Partial<RsPayee> = {}): RsPayee => ({
+  name,
+  corp: null,
+  amount,
+  n: 1,
+  method: '一般競争契約（最低価格）',
+  what: name + 'の業務',
+  role: null,
+  direct: true,
+  ...over
+});
+
+const project = (years: RsYear[], payees: RsPayee[] = [], id = '000001'): RsProject => ({
+  id,
+  name: '事業' + id,
+  ministry: '内閣官房',
+  bureau: null,
+  cats: [],
+  kind: null,
+  start: null,
+  end: null,
+  purpose: '',
+  overview: '',
+  url: null,
+  methods: [],
+  accounts: ['一般会計'],
+  years,
+  payees,
+  payeeCount: payees.length,
+  sheet: null
+});
+
+describe('年度ごとの予算と執行', () => {
+  it('歳出予算現額があれば、それを使う', () => {
+    expect(yearRow([2025, 100, 10, 5, 0, 115, 92, 80, 120])).toEqual({
+      year: 2025,
+      initial: 100,
+      supplementary: 10,
+      carried: 5,
+      reserve: 0,
+      available: 115,
+      spent: 92,
+      rate: 80,
+      request: 120
+    });
+  });
+
+  it('現額が空なら、当初＋補正＋繰越し＋予備費で補う。どれも0なら null。執行率も補う', () => {
+    expect(yearRow([2025, 100, 0, 50, 0, null, 75, null, null])).toMatchObject({ available: 150, rate: 50 });
+    expect(yearRow([2025, 0, 0, 0, 0, null, 246, null, null])).toMatchObject({ available: null, spent: 246, rate: null });
+  });
+
+  it('古い順に並べ、執行のある最新の年度をえらぶ（最新の年度にまだ執行が無いときは、その前）', () => {
+    const rows = yearRows(project([[2026, 100, 0, 0, 0, 100, null, null, 110], [2024, 90, 0, 0, 0, 90, 80, 88.9, null], [2025, 95, 0, 0, 0, 95, 90, 94.7, 100]]));
+    expect(rows.map(r => r.year)).toEqual([2024, 2025, 2026]);
+    expect(latestSpent(rows)?.year).toBe(2025);
+  });
+
+  it('執行が1年も無ければ null。年度が1つも無くても止まらない', () => {
+    expect(latestSpent(yearRows(project([[2026, 100, 0, 0, 0, 100, null, null, null]])))).toBeNull();
+    expect(latestSpent([])).toBeNull();
+  });
+
+  it('執行額0の年度も「執行のある年度」として扱う', () => {
+    expect(latestSpent(yearRows(project([[2025, 10, 0, 0, 0, 10, 0, 0, null]])))?.spent).toBe(0);
+  });
+});
+
+describe('支出先のまとめ', () => {
+  const list = [
+    payee('株式会社Ａ', 30, { corp: '1111111111111', what: '調査', method: '随意契約（少額）' }),
+    payee('株式会社Ｂ', 50, { corp: '2222222222222' }),
+    payee('株式会社Ａ', 40, { corp: '1111111111111', what: '運営', method: '一般競争契約（総合評価）', n: 2 }),
+    payee('その他', 5),
+    payee('株式会社Ａ', 7, { corp: '1111111111111', direct: false }),
+    payee('東京都\n（本庁）', 3, { direct: false })
+  ];
+
+  it('法人番号ごとにまとめ、金額と契約の件数を足す。いちばん大きい記載の方式を代表にする', () => {
+    const { direct } = groupPayees(list);
+    expect(direct.map(g => [g.name, g.amount, g.contracts, g.method])).toEqual([
+      ['株式会社Ａ', 70, 3, '一般競争契約（総合評価）'],
+      ['株式会社Ｂ', 50, 1, '一般競争契約（最低価格）'],
+      ['その他', 5, 1, '一般競争契約（最低価格）']
+    ]);
+    expect(direct[0]?.rows.map(r => r.what)).toEqual(['運営', '調査']);
+    expect(methodsOf(direct[0] ?? { rows: [] })).toEqual(['一般競争契約（総合評価）', '随意契約（少額）']);
+  });
+
+  it('「府省から直接」と「その先」は、同じ法人でも分ける。法人番号が無ければ名前でまとめる', () => {
+    const { further } = groupPayees(list);
+    expect(further.map(g => [g.name, g.amount, g.corp])).toEqual([
+      ['株式会社Ａ', 7, '1111111111111'],
+      ['東京都 （本庁）', 3, null]
+    ]);
+  });
+
+  it('空なら空', () => {
+    expect(groupPayees([])).toEqual({ direct: [], further: [] });
+  });
+});
+
+describe('支出先の合計が執行額を超えるか', () => {
+  it('丸めのちがい（1% 以内）は超えたとみなさない', () => {
+    expect(exceedsSpent(30323400, 30323000)).toBe(false);
+    expect(exceedsSpent(100 * (1 + EXCEED_TOLERANCE), 100)).toBe(false);
+    expect(exceedsSpent(102, 100)).toBe(true);
+  });
+
+  it('執行額が0なのに支払いがあれば、超えている。支払いが0なら超えていない', () => {
+    expect(exceedsSpent(1, 0)).toBe(true);
+    expect(exceedsSpent(0, 0)).toBe(false);
+  });
+});
+
+describe('「お金のゆくえ」の横棒', () => {
+  const years: RsYear[] = [
+    [2025, 800, 100, 100, 0, 1000, 900, 90, 1000],
+    [2026, 1000, 0, 0, 0, 1000, null, null, 1100]
+  ];
+
+  it('予算・使ったお金・使わなかったお金。目盛りは3本で共通', () => {
+    const b = flowBars(project(years, [payee('Ａ', 600)]), 2025);
+    expect(b).toMatchObject({ year: 2025, available: 1000, spent: 900, unspent: 100, rate: 90, scale: 1000 });
+  });
+
+  it('大きい支出先から色を付け、一覧のほかの支出先は「そのほか」、執行額の残りは「一覧に載っていない分」。足すと執行額', () => {
+    const pay = [payee('Ａ', 300), payee('Ｂ', 200), payee('Ｃ', 100), payee('Ｄ', 50), payee('Ｅ', 40), payee('Ｆ', 30), payee('Ｇ', 20, { direct: false })];
+    const b = flowBars(project(years, pay), 2025);
+    expect(b?.payees.kind).toBe('split');
+    if (b?.payees.kind !== 'split') return;
+    expect(b.payees.segments.map(s => [s.name, s.amount, s.color])).toEqual([
+      ['Ａ', 300, 1],
+      ['Ｂ', 200, 2],
+      ['Ｃ', 100, 3],
+      ['Ｄ', 50, 4],
+      ['Ｅ', 40, 5],
+      ['そのほか', 30, 0],
+      ['一覧に載っていない分', 180, -1]
+    ]);
+    expect(b.payees.segments.reduce((s, g) => s + g.amount, 0)).toBe(900);
+    expect(b.payees.listed).toBe(720);
+    expect(b.payees.base).toBe(900);
+    expect(colorByKey(b).get('d:n:Ａ')).toBe(1);
+    expect(colorByKey(b).has('rest')).toBe(false);
+    expect(colorByKey(b).has('unlisted')).toBe(false);
+  });
+
+  it('同じ法人の複数の契約は、1つの区切りにまとめる', () => {
+    const pay = [payee('Ａ', 300, { corp: '1' }), payee('Ａ', 200, { corp: '1' }), payee('Ｂ', 100)];
+    const b = flowBars(project(years, pay), 2025);
+    if (b?.payees.kind !== 'split') throw new Error('split のはず');
+    expect(b.payees.segments.map(s => [s.name, s.amount])).toEqual([
+      ['Ａ', 500],
+      ['Ｂ', 100],
+      ['一覧に載っていない分', 300]
+    ]);
+  });
+
+  it('丸めのちがいほどの残りは「一覧に載っていない分」にしない', () => {
+    const b = flowBars(project(years, [payee('Ａ', 896)]), 2025);
+    if (b?.payees.kind !== 'split') throw new Error('split のはず');
+    expect(b.payees.segments.map(s => s.name)).toEqual(['Ａ']);
+  });
+
+  it('府省から直接の支出先の合計が執行額を超えるときは、割合を描かない', () => {
+    const b = flowBars(project(years, [payee('総務省', 2000), payee('東京都', 100, { direct: false })]), 2025);
+    expect(b?.payees).toEqual({ kind: 'exceed', listed: 2000 });
+    expect(b?.scale).toBe(1000);
+    expect(colorByKey(b ?? null).size).toBe(0);
+  });
+
+  it('その先の支出先は、執行額の内訳に数えない', () => {
+    const b = flowBars(project(years, [payee('Ａ', 100), payee('Ｂ', 5000, { direct: false })]), 2025);
+    expect(b?.payees.kind).toBe('split');
+  });
+
+  it('府省から直接の支出先が無い・執行額が0なら、支出先の棒は作らない', () => {
+    expect(flowBars(project(years, [payee('Ｂ', 50, { direct: false })]), 2025)?.payees.kind).toBe('none');
+    expect(flowBars(project([[2025, 10, 0, 0, 0, 10, 0, 0, null]], [payee('Ａ', 0)]), 2025)?.payees.kind).toBe('none');
+    expect(flowBars(project(years, []), 2025)?.payees.kind).toBe('none');
+  });
+
+  it('執行額のある最新の年度が、支出先の年度とちがえば重ねない', () => {
+    const b = flowBars(project([[2023, 10, 0, 0, 0, 10, 9, 90, null]], [payee('Ａ', 5)]), 2025);
+    expect(b).toMatchObject({ year: 2023, payees: { kind: 'other-year' } });
+  });
+
+  it('執行が予算より多い（執行率100%超）ときは、執行額を目盛りの最大にし、使わなかったお金は0', () => {
+    const b = flowBars(project([[2025, 100, 0, 0, 0, 100, 114, 114, null]], [payee('Ａ', 50)]), 2025);
+    expect(b).toMatchObject({ available: 100, spent: 114, unspent: 0, scale: 114 });
+  });
+
+  it('予算の記載が無い年度は、使ったお金だけ', () => {
+    const b = flowBars(project([[2025, 0, 0, 0, 0, null, 246, null, null]], [payee('Ａ', 200)]), 2025);
+    expect(b).toMatchObject({ available: null, spent: 246, unspent: 0, rate: null, scale: 246 });
+  });
+
+  it('執行の記録が無ければ null', () => {
+    expect(flowBars(project([[2026, 100, 0, 0, 0, 100, null, null, null]]), 2025)).toBeNull();
+    expect(flowBars(project([]), 2025)).toBeNull();
+  });
+});
+
+describe('一般会計と特別会計', () => {
+  it('b − g を特別会計とし、特別会計の名前を添える', () => {
+    expect(accountSplit({ b: 300, g: 100 }, ['一般会計', '労働保険'])).toEqual({ total: 300, general: 100, special: 200, specialNames: ['労働保険'] });
+    expect(accountSplit({ b: 0, g: 0 }, [])).toEqual({ total: 0, general: 0, special: 0, specialNames: [] });
+  });
+});
+
+describe('1つの法人への支払い', () => {
+  it('事業ごとに足し、金額の大きい順。記載の無い事業は除く', () => {
+    const a = project([], [payee('Ａ', 10, { corp: 'X' }), payee('Ａ', 5, { corp: 'X', direct: false }), payee('Ｂ', 99, { corp: 'Y' })], '000001');
+    const b = project([], [payee('Ａ', 30, { corp: 'X', direct: false })], '000002');
+    const c = project([], [payee('Ｂ', 1, { corp: 'Y' })], '000003');
+    const out = paymentsTo('X', [a, b, c]);
+    expect(out.map(p => [p.project.id, p.amount, p.direct, p.rows.length])).toEqual([
+      ['000002', 30, false, 1],
+      ['000001', 15, true, 2]
+    ]);
+    expect(paymentsTo('Z', [a, b, c])).toEqual([]);
+  });
+});
+
+describe('大きく出す数字', () => {
+  const rows = yearRows(
+    project([
+      [2025, 800, 100, 0, 0, 900, 850, 94.4, 1000],
+      [2026, 1000, 0, 0, 0, 1000, null, null, 1300]
+    ])
+  );
+
+  it('支出先と執行額は、シートの年度の前年度', () => {
+    expect(payeeYearOf(2026)).toBe(2025);
+  });
+
+  it('今年度の当初予算。一般会計と特別会計の両方があるときだけ内訳を付ける', () => {
+    expect(budgetFigure(rows, 2026, { b: 1000, g: 400 }, ['一般会計', '労働保険'])).toEqual({
+      year: 2026,
+      kind: 'initial',
+      value: 1000,
+      split: { total: 1000, general: 400, special: 600, specialNames: ['労働保険'] },
+      specialOnly: null
+    });
+    expect(budgetFigure(rows, 2026, { b: 1000, g: 1000 }, ['一般会計'])).toMatchObject({ value: 1000, split: null, specialOnly: null });
+  });
+
+  it('特別会計だけなら、その名前を添える', () => {
+    expect(budgetFigure(rows, 2026, { b: 1000, g: 0 }, ['年金'])).toMatchObject({ split: null, specialOnly: ['年金'] });
+  });
+
+  it('索引の金額が当初予算と合わなければ、内訳は付けない', () => {
+    expect(budgetFigure(rows, 2026, { b: 999, g: 0 }, ['年金'])).toMatchObject({ value: 1000, split: null, specialOnly: null });
+    expect(budgetFigure(rows, 2026, null, [])).toMatchObject({ value: 1000, split: null });
+  });
+
+  it('当初予算が0でも、補正や繰越しで使えるお金があれば、それを出す。どれも無ければ null（0とは書かない）', () => {
+    const r = yearRows(project([[2026, 0, 50, 20, 0, null, null, null, null]]));
+    expect(budgetFigure(r, 2026, { b: 0, g: 0 }, [])).toMatchObject({ kind: 'available', value: 70 });
+    expect(budgetFigure(yearRows(project([[2026, 0, 0, 0, 0, null, null, null, 30]])), 2026, null, [])).toBeNull();
+    expect(budgetFigure(rows, 2027, null, [])).toBeNull();
+    expect(budgetFigure([], 2026, null, [])).toBeNull();
+  });
+
+  it('来年度の要求と、今年度の当初予算からの増減', () => {
+    expect(requestFigure(rows, 2026)).toEqual({ year: 2027, value: 1300, base: 1000, diff: 300, pct: 30 });
+  });
+
+  it('今年度の当初予算が0なら、増減は出さない。要求の記載が無ければ null', () => {
+    expect(requestFigure(yearRows(project([[2026, 0, 0, 0, 0, null, null, null, 40]])), 2026)).toEqual({ year: 2027, value: 40, base: null, diff: null, pct: null });
+    expect(requestFigure(yearRows(project([[2026, 10, 0, 0, 0, 10, null, null, null]])), 2026)).toBeNull();
+    expect(requestFigure([], 2026)).toBeNull();
+  });
+});
+
+describe('予算と執行の推移', () => {
+  it('1つの目盛り（全年度の最大）で、古い順。数の無い年度は除く', () => {
+    const { bars, max } = yearBars(
+      yearRows(
+        project([
+          [2026, 100, 0, 0, 0, 100, null, null, null],
+          [2023, 0, 0, 0, 0, null, null, null, null],
+          [2024, 200, 0, 0, 0, 200, 50, 25, null],
+          [2025, 0, 0, 0, 0, null, 0, null, null]
+        ])
+      )
+    );
+    expect(max).toBe(200);
+    expect(bars.map(b => [b.year, b.availPct, b.spentPct])).toEqual([
+      [2024, 100, 25],
+      [2025, 0, 0],
+      [2026, 50, 0]
+    ]);
+  });
+
+  it('とても小さい値も見えるように残す。年度が無ければ空', () => {
+    const { bars } = yearBars(yearRows(project([[2025, 1e9, 0, 0, 0, 1e9, 1, 0, null]])));
+    expect(bars[0]?.spentPct).toBeGreaterThan(0);
+    expect(yearBars([])).toEqual({ bars: [], max: 0 });
+  });
+});
+
+describe('1つの法人に支払った事業', () => {
+  const a = project([], [payee('Ａ', 10, { corp: 'X' }), payee('Ａ', 30, { corp: 'X', direct: false })], '000001');
+  const b = project([], [payee('Ｂ', 5, { corp: 'Y' })], '000002');
+
+  it('金額の出る事業を先に。記載が上位10件に無い事業は金額なしで、索引の順のままうしろに残し、読めなかった事業も残す', () => {
+    const out = payeeProjects('X', ['000002', '000001', '000009', '000001'], [a, b]);
+    expect(out.map(p => [p.id, p.project?.id ?? null, p.amount, p.direct, p.rows.map(r => r.amount)])).toEqual([
+      ['000001', '000001', 40, true, [30, 10]],
+      ['000002', '000002', null, false, []],
+      ['000009', null, null, false, []]
+    ]);
+  });
+
+  it('1つの事業に2つの記載がある法人は、足した額で並べる（索引の、1つの記載の大きい順とはちがうことがある）', () => {
+    // 索引は1つの記載の大きい順：000011（63）、000012（57）。000012 は2つの記載（57 と 10）を足すと 67 で、こちらが先
+    const p11 = project([], [payee('Ｍ', 63, { corp: 'M' })], '000011');
+    const p12 = project([], [payee('Ｍ', 57, { corp: 'M' }), payee('Ｍ', 10, { corp: 'M', direct: false })], '000012');
+    const p13 = project([], [payee('Ｍ', 63, { corp: 'M' })], '000013');
+    const out = payeeProjects('M', ['000011', '000013', '000012'], [p11, p12, p13]);
+    expect(out.map(p => [p.id, p.amount])).toEqual([
+      ['000012', 67],
+      ['000011', 63],
+      ['000013', 63]
+    ]);
+  });
+});
+
+describe('支出先の割合の分母', () => {
+  it('合計が執行額以下なら執行額。丸めほど（1%以内）超えるなら合計。それより超えるか執行額が無ければ出さない', () => {
+    expect(shareBase(800, 1000)).toBe(1000);
+    expect(shareBase(1005, 1000)).toBe(1005);
+    expect(shareBase(1011, 1000)).toBeNull();
+    expect(shareBase(0, 1000)).toBe(1000);
+    expect(shareBase(10, 0)).toBeNull();
+    expect(shareBase(10, null)).toBeNull();
+  });
+
+  it('府省から直接の合計（その先は数えない）', () => {
+    const { direct, further } = groupPayees([payee('Ａ', 300), payee('Ａ', 200), payee('Ｂ', 50, { direct: false })]);
+    expect(directTotal([...direct, ...further])).toBe(500);
+    expect(directTotal([])).toBe(0);
+  });
+
+  it('丸めほど超えるとき、横棒の色の割合は、足しても100%を超えない', () => {
+    // 005612 のような形：執行額 1000 に対し、直接の支出先が 999 と 2（計 1001）
+    const b = flowBars(project([[2025, 1000, 0, 0, 0, 1000, 1000, 100, null]], [payee('Ａ', 999), payee('Ｂ', 2)]), 2025);
+    if (b?.payees.kind !== 'split') throw new Error('split のはず');
+    expect(b.payees.listed).toBe(1001);
+    expect(b.payees.base).toBe(1001);
+    const { base } = b.payees;
+    const sum = b.payees.segments.reduce((s, g) => s + g.amount / base, 0);
+    expect(sum).toBeLessThanOrEqual(1);
+  });
+});
+
+describe('支出先の一覧の年度', () => {
+  const rows = yearRows(
+    project([
+      [2025, 100, 0, 0, 0, 100, 90, 90, null],
+      [2026, 100, 0, 0, 0, 100, null, null, 120]
+    ])
+  );
+
+  it('支出先の年度に執行額があれば、その年度の支払いとして出す', () => {
+    expect(payeeListKind([payee('Ａ', 50)], rows, 2025)).toBe('year');
+  });
+
+  it('金額がどれも0なら、名前だけ（年度も金額も書かない）', () => {
+    expect(payeeListKind([payee('Ａ', 0), payee('Ｂ', 0)], rows, 2025)).toBe('names-only');
+  });
+
+  it('支出先の年度の行が無い、または執行額が無い事業（新しく始まった事業など）は、その年度とは書かない', () => {
+    const only2026 = yearRows(project([[2026, 100, 0, 0, 0, 100, null, null, 120]]));
+    expect(payeeListKind([payee('Ａ', 50)], only2026, 2025)).toBe('no-exec');
+    const noSpent = yearRows(project([[2025, 100, 0, 0, 0, 100, null, null, null]]));
+    expect(payeeListKind([payee('Ａ', 50)], noSpent, 2025)).toBe('no-exec');
+    expect(payeeListKind([payee('Ａ', 0)], only2026, 2025)).toBe('names-only');
+  });
+});
+
+describe('国税庁 法人番号公表サイトへのリンク', () => {
+  it('13桁の数字のときだけ', () => {
+    expect(ntaUrl('7010005013337')).toBe('https://www.houjin-bangou.nta.go.jp/henkorireki-johoto.html?selHouzinNo=7010005013337');
+    expect(ntaUrl('701000501333')).toBeNull();
+    expect(ntaUrl('70100050133a7')).toBeNull();
+    expect(ntaUrl(null)).toBeNull();
+    expect(ntaUrl('')).toBeNull();
+  });
+});

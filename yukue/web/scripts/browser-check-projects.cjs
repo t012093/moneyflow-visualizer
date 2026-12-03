@@ -1,0 +1,757 @@
+/**
+ * 「事業と支出先」（#projects）・1つの事業（#project/…）・1つの支出先（#payee/…）と、
+ * お金の流れに置く部品「この区分の事業」（components/ProjectsOfCats.tsx）を、実際のブラウザーで確かめる（Playwright）。
+ *
+ * 使い方（Playwright の用意は scripts/browser-check.cjs と同じ）：
+ *   npm run build && npx vite preview --port 4173 --strictPort &
+ *   node scripts/browser-check-projects.cjs
+ * 環境変数：
+ *   YUKUE_URL         ビルドしたものの場所（既定 http://127.0.0.1:4173/）
+ *   YUKUE_DEV_URL     開発サーバー（npx vite --port … ）の場所。あれば、部品だけを出すページ（scripts/projects-cats.html）も確かめる
+ *   YUKUE_ABSENT_URL  data/rs を除いたビルドの場所。あれば、それで「まだ取り込まれていない」を確かめる。
+ *                     無ければ、data/rs へのリクエストに、置き場所がファイルの代わりに返す最初のページ（HTML）を返して確かめる
+ *   YUKUE_SHOTS       スクリーンショットの保存先（無ければ撮らない）
+ *
+ * 見るところ：1440px と 390px、ライトとダークで、
+ *   ・コンソールのエラーがない（外へのリクエストはすべて止める）、ページが横にはみ出さない
+ *   ・条件が無いときの全体の姿（事業の数と合計、府省ごと・主要経費ごとの順位、「すべて見る」）
+ *   ・ことばを打つと、一覧とアドレスが変わる（フォーカスもスクロール位置も失わない。履歴は積まない）
+ *   ・全体の姿の府省の横棒から条件をえらぶ（履歴を積む。「戻る」で戻れる）
+ *   ・一覧から事業を開く → いちばん大きい支出先を開く → 2回戻ると、一覧の同じ位置に戻る
+ *   ・一覧の深いところから事業を開き、パンくずで一覧へ行くと、上（全体の姿）から見せる（位置を使うのは「戻る」のときだけ）
+ *   ・読み込み中も、さがす欄は先に出ていて打てる（府省・区分の選択は読み込めてから）
+ *   ・3つの並べ方、「もっと見る」、支出先のタブ（名前と法人番号）、事業の中の「続きを読む」・契約の中身・表
+ *   ・支出先の合計が執行額を超える事業（割合を出さない）、少し（1%以内）超える事業（割合を足しても100%以下）、特別会計だけの事業、
+ *     執行の記録がない事業、支出先の金額がどれも0の事業（年度も0円も出さない）、区分が2つ以上の事業、とても長い名前（3行でたたむ）
+ *   ・支出先の画面の事業は、出している金額の大きい順。それぞれに公式のシートへのリンク
+ *   ・電話の幅（390px）で、押すところ（文の中のリンクを除く）は高さ44px以上
+ *   ・見つからない事業・支出先、データが無いとき、読み込みに失敗したとき（もう一度読み込む）
+ *   ・キーボードで届く、フォーカスの枠が見える
+ *   ・ほかの幅（320・600・760・919・920・1180px）でも、はみ出さない
+ *   ・部品「この区分の事業」：実際の内訳の主要経費で、幅 320・440・560px の枠に入る
+ */
+const { chromium } = require('playwright');
+const fs = require('fs');
+const path = require('path');
+
+const BASE = process.env.YUKUE_URL || 'http://127.0.0.1:4173/';
+const DEV = process.env.YUKUE_DEV_URL || '';
+const ABSENT = process.env.YUKUE_ABSENT_URL || '';
+const SHOTS = process.env.YUKUE_SHOTS || '';
+const SIZES = [
+  { name: '1440', width: 1440, height: 900 },
+  { name: '390', width: 390, height: 844 }
+];
+const SCHEMES = ['light', 'dark'];
+const MORE_WIDTHS = [320, 600, 760, 919, 920, 1180];
+
+const failures = [];
+let checks = 0;
+function check(where, label, ok, detail) {
+  checks++;
+  if (!ok) {
+    failures.push(`[${where}] ${label}${detail !== undefined ? ' — ' + JSON.stringify(detail) : ''}`);
+    console.log(`  NG  ${label}`, detail !== undefined ? detail : '');
+  }
+}
+
+/* ---------- 画面と同じ決まり（src/lib/text.ts・projects.ts・project.ts） ---------- */
+const toHira = s => s.replace(/[ァ-ヶ]/g, ch => String.fromCharCode(ch.charCodeAt(0) - 0x60));
+const fold = s => toHira(s.normalize('NFKC').toLowerCase()).replace(/\s+/g, ' ').trim();
+const tidy = s => s.replace(/[\s　]+/g, ' ').trim();
+const terms = q => [...new Set(fold(q).split(' ').filter(Boolean))];
+const num = n => n.toLocaleString('ja-JP');
+const fmtRate = p => p.toLocaleString('ja-JP', { minimumFractionDigits: 1, maximumFractionDigits: 1 }) + '%';
+const paramsArg = o => {
+  const u = new URLSearchParams();
+  for (const [k, v] of Object.entries(o)) if (v) u.set(k, v);
+  return u.toString();
+};
+const latestSpent = p => {
+  const ys = [...p.years].sort((a, b) => a[0] - b[0]);
+  for (let i = ys.length - 1; i >= 0; i--) if (ys[i][6] != null) return ys[i];
+  return null;
+};
+
+async function getJson(file) {
+  const res = await fetch(BASE + 'data/' + file);
+  if (!res.ok) throw new Error(`${file}: ${res.status}`);
+  return res.json();
+}
+
+/**
+ * 確かめに使う、実際のデータの中の事業：支出先が執行額を超える／少し（1%以内）超える・特別会計だけ・執行の記録がない・
+ * 支出先の金額がどれも0・支出先の年度の執行額が無いのに金額のある支出先がある・区分が2つ以上・とても長い名前
+ */
+async function pickProjects(index) {
+  const out = { exceed: null, band: null, specialOnly: null, noExec: null, namesOnly: null, noExecPaid: null, multiCat: null, longName: null };
+  const py = index.sheetYear - 1;
+  const shards = Math.ceil(index.projects.length / index.shardSize);
+  for (let n = 0; n < shards && Object.values(out).some(v => !v); n++) {
+    const file = await getJson(`rs/detail/${String(n).padStart(3, '0')}.json`);
+    for (const p of file.items) {
+      const lite = index.projects.find(x => x.id === p.id);
+      const l = latestSpent(p);
+      const direct = p.payees.filter(x => x.direct).reduce((s, x) => s + x.amount, 0);
+      const pyRow = p.years.find(y => y[0] === py);
+      if (!out.exceed && l && l[0] === py && l[6] > 0 && direct > l[6] * 1.01) out.exceed = p;
+      if (!out.band && l && l[0] === py && l[6] > 0 && direct > l[6] && direct <= l[6] * 1.01 && p.payees.filter(x => x.direct).length >= 2) out.band = p;
+      if (!out.specialOnly && lite && lite.g === 0 && lite.b > 0 && p.accounts.length === 1 && p.accounts[0] !== '一般会計') out.specialOnly = p;
+      if (!out.noExec && !l && p.years.length) out.noExec = p;
+      if (!out.namesOnly && p.payees.length && p.payees.every(x => x.amount === 0)) out.namesOnly = p;
+      if (!out.noExecPaid && p.payees.some(x => x.amount > 0) && (!pyRow || pyRow[6] == null)) out.noExecPaid = p;
+      if (!out.multiCat && p.cats.length > 1) out.multiCat = p;
+      if (!out.longName && tidy(p.name).length > 150) out.longName = p;
+    }
+  }
+  return out;
+}
+
+async function run() {
+  const index = await getJson('rs/index.json');
+  const payees = await getJson('rs/payees.json');
+  const budget = await getJson('budget/fy2026.json');
+  const picks = await pickProjects(index);
+  const lite = index.projects.filter(p => p.id);
+  const rows = lite.map(p => ({ p, name: tidy(p.n), folded: `${p.id} ${fold(tidy(p.n))}` }));
+  const ministryRank = [...index.ministries].sort((a, b) => b.general + b.special - (a.general + a.special) || (a.id < b.id ? -1 : 1));
+  const corps = [...payees.items].sort((a, b) => b.a - a.a || (a.id < b.id ? -1 : 1));
+  console.log(
+    `data: projects ${lite.length}, ministries ${index.ministries.length}, categories ${index.categories.length}, corps ${payees.items.length};` +
+      ' ' + Object.entries(picks).map(([k, p]) => `${k} ${p && p.id}`).join(', ')
+  );
+
+  const browser = await chromium.launch();
+  const report = [];
+
+  const newPage = async (size, scheme, base = BASE) => {
+    const context = await browser.newContext({ viewport: { width: size.width, height: size.height }, colorScheme: scheme, deviceScaleFactor: 1, locale: 'ja-JP' });
+    await context.route('**/*', route => (route.request().url().startsWith(base) ? route.continue() : route.abort()));
+    const page = await context.newPage();
+    const errors = [];
+    page.on('console', m => {
+      if (m.type() !== 'error' && m.type() !== 'warning') return;
+      const url = m.location().url || '';
+      if (url && !url.startsWith(base)) return; // 止めた外へのリクエスト（書体など）
+      errors.push(`${m.type()}: ${m.text()} ${url}`);
+    });
+    page.on('pageerror', e => errors.push('pageerror: ' + String(e)));
+    return { context, page, errors };
+  };
+
+  for (const size of SIZES) {
+    for (const scheme of SCHEMES) {
+      const where = `${size.name}/${scheme}`;
+      console.log(`\n== ${where} ==`);
+      const { context, page, errors } = await newPage(size, scheme);
+      const shot = async name => {
+        if (!SHOTS) return;
+        fs.mkdirSync(SHOTS, { recursive: true });
+        await page.screenshot({ path: path.join(SHOTS, `${name}-${size.name}-${scheme}.png`), fullPage: true });
+      };
+      const go = async hash => {
+        await page.evaluate(h => {
+          window.location.hash = h;
+        }, hash);
+      };
+      const hash = () => page.evaluate(() => decodeURIComponent(location.hash));
+      const noOverflow = async label => {
+        const m = await page.evaluate(() => ({ doc: document.documentElement.scrollWidth, body: document.body.scrollWidth, win: window.innerWidth }));
+        check(where, `横にはみ出さない：${label}`, m.doc <= m.win && m.body <= m.win, m);
+      };
+      const sumCount = async () => Number((await page.locator('.pj-sum b').first().innerText()).replace(/,/g, ''));
+      const closeDock = async () => {
+        if (size.width < 1180 && (await page.locator('#shell.dock-open').count())) await page.click('.dock .icon-btn');
+      };
+
+      /* ---------- 全体の姿 ---------- */
+      await page.goto(BASE + '#projects');
+      await page.waitForSelector('#v-projects .pj-over .pj-figs');
+      await closeDock();
+      const figs = await page.locator('#v-projects .pj-over .pj-figs').innerText();
+      check(where, '事業の数', figs.includes(num(index.totals.projects)), figs);
+      check(where, '府省ごとの順位：はじめは8つ', (await page.locator('#pjRankM > li').count()) === Math.min(8, index.ministries.length));
+      check(where, '主要経費ごとの順位：はじめは8つ', (await page.locator('#pjRankC > li').count()) === Math.min(8, index.categories.length));
+      const firstRank = await page.locator('#pjRankM .pj-rank-n').first().innerText();
+      check(where, '府省の順位は当初予算の大きい順', firstRank.startsWith(tidy(ministryRank[0].name)), firstRank);
+      const allBtn = page.locator('.pj-rank:has(#pjRankM) .pj-all');
+      await allBtn.click();
+      check(where, '「すべて見る」で全部', (await page.locator('#pjRankM > li').count()) === index.ministries.length && (await allBtn.getAttribute('aria-expanded')) === 'true');
+      await allBtn.click();
+      check(where, 'たたむと8つ', (await page.locator('#pjRankM > li').count()) === 8 && (await allBtn.getAttribute('aria-expanded')) === 'false');
+      check(where, '一覧は60件', (await page.locator('.pj-list > li').count()) === Math.min(60, lite.length));
+      check(where, '「このデータについて」はたたんである', (await page.locator('details.pj-about').getAttribute('open')) === null);
+      const credit = await page.locator('#v-projects .pj-credit').innerText();
+      check(where, '出典の1行', credit.includes(`出典：${index.source.name}（${index.source.url}）`) && credit.includes('加工'), credit);
+      await noOverflow('#projects');
+      await shot('projects');
+      check(where, '数字の近くに出典（新しいタブ）', (await page.locator('.pj-figs-note a.srcl[target="_blank"]').count()) === 1 && (await page.locator('.pj-eyebrow a.pj-chip-a[target="_blank"]').count()) === 1);
+      // 並べて見る2つの順位は、同じ目盛り：1円あたりの長さがそろう
+      const scale = await page.evaluate(() =>
+        ['#pjRankM', '#pjRankC'].map(id => {
+          const row = document.querySelector(`${id} .pj-rank-row`);
+          const w = [...row.querySelectorAll('.pj-bar i')].reduce((s, i) => s + i.getBoundingClientRect().width, 0);
+          return { w, text: row.querySelector('.pj-rank-v').textContent };
+        })
+      );
+      const perYen = scale.map(x => x.w / (parseFloat(x.text.replace(/,/g, '')) * (x.text.includes('兆') ? 1e12 : 1e8)));
+      check(where, '府省ごと・主要経費ごとの横棒は、同じ目盛り', Math.abs(perYen[0] - perYen[1]) / perYen[0] < 0.05, scale);
+
+      // 最初の画面に見えている文の量と、ページの長さ（報告用）
+      const measure = async label => {
+        const m = await page.evaluate(() => {
+          const main = document.querySelector('main');
+          const top = document.querySelector('.hdr').getBoundingClientRect().bottom;
+          const tab = document.querySelector('.tabbar');
+          const bottom = tab && getComputedStyle(tab).display !== 'none' ? tab.getBoundingClientRect().top : innerHeight;
+          const walker = document.createTreeWalker(main, NodeFilter.SHOW_TEXT);
+          let all = 0;
+          let prose = 0;
+          for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+            const t = n.textContent.replace(/\s+/g, '');
+            if (!t) continue;
+            const el = n.parentElement;
+            if (!el || el.closest('.sr,[hidden],option,script,style')) continue;
+            const r = document.createRange();
+            r.selectNodeContents(n);
+            const b = r.getBoundingClientRect();
+            if (b.height === 0 || b.bottom <= top || b.top >= bottom) continue;
+            all += t.length;
+            // 文：句点を含むか、15文字以上の文字列
+            if (/。/.test(t) || t.length >= 15) prose += t.length;
+          }
+          return { all, prose, viewports: Math.round((document.documentElement.scrollHeight / innerHeight) * 10) / 10 };
+        });
+        report.push(`${where} ${label}: first viewport text ${m.all} chars (sentences ${m.prose}), page ${m.viewports} viewports`);
+      };
+      await page.evaluate(() => window.scrollTo(0, 0));
+      await measure('#projects');
+
+      /* ---------- ことばを打つ ---------- */
+      const input = page.locator('#pjQ');
+      await page.evaluate(() => window.scrollTo(0, 120));
+      await input.focus();
+      const before = await page.evaluate(() => ({ len: history.length, y: scrollY }));
+      await page.keyboard.type('保育', { delay: 40 });
+      await page.waitForFunction(() => /q=/.test(location.hash));
+      await page.waitForTimeout(250);
+      const after = await page.evaluate(() => ({ len: history.length, y: scrollY, focus: document.activeElement && document.activeElement.id, hash: location.hash }));
+      check(where, '打っても入力欄のフォーカスはそのまま', after.focus === 'pjQ', after);
+      check(where, '打つとアドレスが変わる', after.hash === '#projects/' + paramsArg({ q: '保育' }), after.hash);
+      check(where, '打っても履歴は積まない', after.len === before.len, { before, after });
+      check(where, '打ってもスクロール位置はそのまま', Math.abs(after.y - before.y) <= 2, { before, after });
+      const want = rows.filter(r => terms('保育').every(t => r.folded.includes(t))).length;
+      check(where, 'ことばに合う事業の数', (await sumCount()) === want, { shown: await sumCount(), want });
+      const names = await page.locator('.pj-list .pj-row-n').allInnerTexts();
+      check(where, '並んだ事業は、どれもことばを含む', names.length > 0 && names.every(n => n.includes('保育')), names.slice(0, 3));
+      check(where, '当たった部分に印', (await page.locator('.pj-list mark.pj-hit').count()) > 0);
+      check(where, '全体の姿は、条件があると出さない', (await page.locator('.pj-over').count()) === 0);
+      await page.keyboard.press('End');
+      for (let i = 0; i < 2; i++) await page.keyboard.press('Backspace');
+      await page.waitForFunction(() => location.hash === '#projects');
+      check(where, 'ことばを消すと、全体の姿にもどる', (await page.locator('.pj-over').count()) === 1);
+      check(where, '消しても入力欄のフォーカスはそのまま', (await page.evaluate(() => document.activeElement && document.activeElement.id)) === 'pjQ');
+      await noOverflow('#projects（ことば）');
+
+      /* ---------- 全体の姿から府省をえらぶ ---------- */
+      await page.evaluate(() => window.scrollTo(0, 0));
+      const lenBefore = await page.evaluate(() => history.length);
+      await page.locator('#pjRankM .pj-rank-row').first().click();
+      const m0 = ministryRank[0];
+      await page.waitForFunction(id => location.hash === '#projects/m=' + id, m0.id);
+      await page.waitForSelector('.pj-res-h');
+      check(where, '府省をえらぶと履歴を積む', (await page.evaluate(() => history.length)) === lenBefore + 1);
+      check(where, 'えらんだ府省の事業の数', (await sumCount()) === lite.filter(p => p.m === m0.id).length, await sumCount());
+      check(where, 'えらんだ府省の札', (await page.locator('.pj-conds .chip').first().innerText()).includes(tidy(m0.name)));
+      check(where, 'えらんだあと、結果の見出しにフォーカス', await page.evaluate(() => !!document.activeElement && document.activeElement.matches('.pj-res-h .sec-h')));
+      check(where, '府省の選択欄もそろう', (await page.locator('.pj-sels select').first().inputValue()) === m0.id);
+      await page.evaluate(() => history.back());
+      await page.waitForFunction(() => location.hash === '#projects');
+      await page.waitForSelector('.pj-over');
+      check(where, '「戻る」で全体の姿にもどる', (await page.locator('.pj-over').count()) === 1);
+      await page.evaluate(() => history.forward());
+      await page.waitForFunction(id => location.hash === '#projects/m=' + id, m0.id);
+      await page.waitForSelector('.pj-list > li');
+
+      /* ---------- 一覧から事業を開き、いちばん大きい支出先を開き、戻る ---------- */
+      const listHash = await page.evaluate(() => location.hash);
+      const target = page.locator('.pj-list > li').nth(29).locator('a.pj-row');
+      await target.scrollIntoViewIfNeeded();
+      await page.evaluate(() => window.scrollBy(0, -80));
+      const yBefore = await page.evaluate(() => Math.round(scrollY));
+      const href = await target.getAttribute('href');
+      await target.click();
+      await page.waitForSelector('#v-project .pj-title');
+      check(where, '事業を開く', (await page.evaluate(() => location.hash)) === href, href);
+      const pid = href.replace('#project/', '');
+      const pLite = lite.find(p => p.id === pid);
+      check(where, '事業の名前', (await page.locator('#v-project .pj-title').innerText()) === tidy(pLite.n));
+      check(where, '開いた事業は上から見せる', (await page.evaluate(() => scrollY)) === 0);
+      check(where, 'パンくずに府省', (await page.locator('.pj-crumb a').last().getAttribute('href')) === '#projects/' + paramsArg({ m: pLite.m }));
+      check(where, '大きく出す数字', (await page.locator('.pj-keys .pj-figs > div').count()) >= 1);
+      const firstPayee = page.locator('#v-project .pj-pg-a').first();
+      if (await firstPayee.count()) {
+        const payName = await firstPayee.innerText();
+        const payHref = await firstPayee.getAttribute('href');
+        await firstPayee.click();
+        await page.waitForSelector('#v-payee .pj-title');
+        check(where, '支出先を開く', (await page.evaluate(() => location.hash)) === payHref, payHref);
+        check(where, '支出先の名前', (await page.locator('#v-payee .pj-title').innerText()) === payName, payName);
+        check(where, '法人番号', (await page.locator('.pj-corpno').innerText()) === payHref.replace('#payee/', ''));
+        const back = await page.locator('#v-payee .pj-pp-n').allInnerTexts();
+        check(where, '支出先の画面に、開いてきた事業が出る', back.includes(tidy(pLite.n)) || back.length >= 5, back.slice(0, 5));
+        await page.evaluate(() => history.back());
+        await page.waitForSelector('#v-project .pj-title');
+      } else check(where, '開いた事業に、法人番号のある支出先がある', false, pid);
+      await page.evaluate(() => history.back());
+      await page.waitForFunction(h => location.hash === h, listHash);
+      await page.waitForSelector('.pj-list > li');
+      await page.waitForTimeout(300);
+      const yAfter = await page.evaluate(() => Math.round(scrollY));
+      check(where, '一覧に戻ると、開く前の位置', Math.abs(yAfter - yBefore) <= 40, { yBefore, yAfter });
+      const visible = await page.evaluate(h => {
+        const a = document.querySelector(`a.pj-row[href="${h}"]`);
+        const b = a && a.getBoundingClientRect();
+        return !!b && b.top >= 0 && b.bottom <= innerHeight;
+      }, href);
+      check(where, '開いた事業の行が見えている', visible);
+
+      // リンク（パンくず）で一覧に来たときは、覚えた位置を使わず、上から見せる
+      await go('projects');
+      await page.waitForSelector('.pj-over');
+      const deep = page.locator('.pj-list > li').nth(40).locator('a.pj-row');
+      await deep.scrollIntoViewIfNeeded();
+      const yDeep = await page.evaluate(() => Math.round(scrollY));
+      await deep.click();
+      await page.waitForSelector('#v-project .pj-title');
+      await page.locator('.pj-crumb a[href="#projects"]').click();
+      await page.waitForSelector('.pj-over');
+      await page.waitForTimeout(300);
+      const yCrumb = await page.evaluate(() => Math.round(scrollY));
+      check(where, 'パンくずで一覧へ来たときは、上（全体の姿）から', yDeep > 1000 && yCrumb === 0, { yDeep, yCrumb });
+      await page.evaluate(() => history.back());
+      await page.waitForSelector('#v-project .pj-title');
+      await page.evaluate(() => history.back());
+      await page.waitForFunction(() => location.hash === '#projects');
+      await page.waitForSelector('.pj-list > li');
+      await page.waitForTimeout(300);
+      const yBack = await page.evaluate(() => Math.round(scrollY));
+      check(where, 'その一覧の履歴に「戻る」で戻ると、開く前の位置', Math.abs(yBack - yDeep) <= 40, { yDeep, yBack });
+
+      // 府省の条件がアドレスにあっても、知らない府省なら、選択欄もそう示す
+      await go('projects/m=zzz');
+      await page.waitForSelector('.pj-res-h');
+      const unknownM = await page.evaluate(() => {
+        const s = document.querySelector('.pj-sels select');
+        return s.options[s.selectedIndex].text;
+      });
+      check(where, '知らない府省は、選択欄に「いまのデータにない府省」', unknownM.includes('いまのデータにない府省') && (await sumCount()) === 0, unknownM);
+
+      /* ---------- 並べ方と「もっと見る」 ---------- */
+      await go('projects/' + paramsArg({ m: m0.id }));
+      await page.waitForSelector('.pj-list > li');
+      await page.locator('.pj-sels select').nth(2).selectOption('rate');
+      await page.waitForFunction(() => /sort=rate/.test(location.hash));
+      const withRate = lite.filter(p => p.m === m0.id && p.r != null).sort((a, b) => a.r - b.r || b.b - a.b || (a.id < b.id ? -1 : 1));
+      const firstX = await page.locator('.pj-list .pj-row-x').first().innerText();
+      check(where, '執行率の低い順', withRate.length > 0 && firstX.includes(fmtRate(withRate[0].r)), { firstX, want: withRate[0] && withRate[0].r });
+      check(where, '並べ方を変えても全体の姿は出さない', (await page.locator('.pj-over').count()) === 0);
+      await page.locator('.pj-sels select').nth(2).selectOption('request');
+      await page.waitForFunction(() => /sort=request/.test(location.hash));
+      const req = lite
+        .filter(p => p.m === m0.id && p.q != null)
+        .sort((a, b) => b.q - b.b - (a.q - a.b) || (a.id < b.id ? -1 : 1));
+      check(where, '要求の増える額が大きい順', (await page.locator('.pj-list a.pj-row').first().getAttribute('href')) === '#project/' + req[0].id);
+      check(where, '並べ方の名前は「増える額」', (await page.locator('.pj-res-h .sec-h small').innerText()).includes('増える額が大きい順'));
+      const reqX = await page.locator('.pj-list .pj-row-x').first().innerText();
+      check(where, '行には、今年度からの増える額（と割合）', /^今年度より [+−±]/.test(reqX) && /（.+）$/.test(reqX), reqX);
+      const shown0 = await page.locator('.pj-list > li').count();
+      await page.locator('.feed-more .btn').click();
+      check(where, '「もっと見る」で60件ふえる', (await page.locator('.pj-list > li').count()) === Math.min(shown0 + 60, lite.filter(p => p.m === m0.id).length));
+      await noOverflow('#projects（府省・並べ方）');
+
+      /* ---------- 支出先のタブ ---------- */
+      await go('projects/tab=payees');
+      await page.waitForSelector('#v-projects .pj-list a.pj-row[href^="#payee/"]');
+      check(where, '支出先：法人の数', (await sumCount()) === payees.items.length);
+      check(where, '支出先：はじめは支出額の大きい順', (await page.locator('.pj-list .pj-row-n').first().innerText()) === tidy(corps[0].n));
+      await page.locator('#pjQ').fill('三菱重工');
+      await page.waitForFunction(() => /q=/.test(location.hash));
+      await page.waitForTimeout(200);
+      const corpNames = await page.locator('.pj-list .pj-row-n').allInnerTexts();
+      check(where, '支出先：名前でさがす', corpNames.includes('三菱重工業株式会社'), corpNames.slice(0, 5));
+      const mhi = corps.find(c => c.n === '三菱重工業株式会社');
+      if (mhi) {
+        await page.locator('#pjQ').fill(mhi.id);
+        await page.waitForTimeout(250);
+        check(where, '支出先：法人番号でさがす', (await page.locator('.pj-list > li').count()) === 1 && (await page.locator('.pj-list a.pj-row').first().getAttribute('href')) === '#payee/' + mhi.id);
+      }
+      await noOverflow('#projects/tab=payees');
+      await go('projects/tab=payees');
+      await page.waitForSelector('.pj-list > li');
+      await shot('projects-payees');
+
+      /* ---------- 1つの事業の中 ---------- */
+      await go('project/000001');
+      await page.waitForSelector('#v-project .pj-title');
+      await page.evaluate(() => window.scrollTo(0, 0));
+      await measure('#project/000001');
+      // 目的と概要：描いた高さが3行を超えるときだけ「続きを読む」（000001 はどちらも超える）
+      const clamps = await page.evaluate(() =>
+        [...document.querySelectorAll('.pj-clamp-w')].map(el => {
+          const t = el.querySelector('p');
+          const lh = parseFloat(getComputedStyle(t).lineHeight);
+          return { lines: Math.round(t.clientHeight / lh), over: t.scrollHeight > t.clientHeight + 1, button: !!el.querySelector('button') };
+        })
+      );
+      check(where, '目的と概要は3行でたたみ、あふれるときは「続きを読む」', clamps.length === 2 && clamps.every(c => c.lines <= 3 && c.over === c.button), clamps);
+      const more = page.locator('.pj-clamp-w .mini').first();
+      if (await more.count()) {
+        const h0 = await page.locator('.pj-clamp-w p').first().evaluate(el => el.clientHeight);
+        await more.click();
+        const h1 = await page.locator('.pj-clamp-w p').first().evaluate(el => el.clientHeight);
+        check(where, '「続きを読む」で全文', (await more.getAttribute('aria-expanded')) === 'true' && h1 > h0 && (await more.innerText()).includes('たたむ'), { h0, h1 });
+        await more.click();
+      }
+      const ct = page.locator('.pj-pg .mini').first();
+      await ct.click();
+      check(where, '契約の中身を開く', (await ct.getAttribute('aria-expanded')) === 'true' && (await page.locator('.pj-ct:not([hidden])').count()) === 1);
+      await ct.click();
+      await page.locator('.pj-tbl summary').click();
+      check(where, '推移を表で見る', await page.locator('.pj-tbl .tbl').isVisible());
+      const firstCols = await page.evaluate(() => {
+        const w = document.querySelector('.pj-tbl .tbl-wrap').getBoundingClientRect();
+        return [...document.querySelectorAll('.pj-tbl thead th')].slice(0, 4).map(th => ({ t: th.textContent, inside: th.getBoundingClientRect().right <= w.right + 1 }));
+      });
+      check(where, '表は、図と同じ列（年度・使えたお金・使ったお金・執行率）が先で、横にずらさず見える', firstCols.map(c => c.t).join() === '年度,使えたお金,使ったお金,執行率' && firstCols.every(c => c.inside), firstCols);
+      const sheet = page.locator('.pj-links a[href^="https://rssystem.go.jp/"]');
+      check(where, '公式のシートへのリンク（新しいタブ）', (await sheet.count()) === 1 && (await sheet.getAttribute('target')) === '_blank');
+      check(where, '「この事業名でさがす」', ((await page.locator('.pj-links a[href^="#search/"]').getAttribute('href')) || '').length > 8);
+      check(where, 'お金のゆくえ：3本の横棒', (await page.locator('.pj-flow .pj-fb').count()) === 3);
+      check(where, 'お金のゆくえ：3本目の端にも金額と、使ったお金に対する割合', /\d/.test(await page.locator('.pj-flow .pj-fb').nth(2).locator('.pj-fb-v').innerText()) && /使ったお金の[\d.]+%/.test(await page.locator('.pj-flow .pj-fb').nth(2).locator('.pj-fb-l').innerText()));
+      check(where, 'お金のゆくえ：読み上げ用の表', (await page.locator('.pj-flow .sr table tr').count()) >= 3);
+      const keyNames = await page.locator('.pj-flow-key .pj-flow-kn').allInnerTexts();
+      const listNames = await page.locator('.pj-pl').first().locator('.pj-pg-n').allInnerTexts();
+      check(where, '横棒の色の支出先は、一覧の上から同じ順', keyNames.filter(n => !/^(そのほか|一覧に載っていない分|支出先の一覧に載っていない分)/.test(n)).every((n, i) => (listNames[i] || '').startsWith(n)), { keyNames, listNames: listNames.slice(0, 6) });
+      await noOverflow('#project/000001');
+      await shot('project');
+
+      if (picks.exceed) {
+        await go('project/' + picks.exceed.id);
+        await page.waitForSelector('#v-project .pj-title');
+        const note = await page.locator('.pj-flow .pj-note').innerText();
+        check(where, '支出先が執行額を超える事業：割合を描かず、1行で知らせる（原因は決めつけない）', note.includes('大きい支払い') && note.includes('誤り') && (await page.locator('.pj-flow .pj-fb').count()) <= 2, note);
+        check(where, '支出先が執行額を超える事業：一覧の行にも割合は出さない', (await page.locator('.pj-pg-v > small').count()) === 0);
+        await noOverflow('#project（超える）');
+        await shot('project-exceed');
+      }
+      if (picks.band) {
+        await go('project/' + picks.band.id);
+        await page.waitForSelector('#v-project .pj-title');
+        const pct = s => parseFloat(s.replace(/[^\d.]/g, '')) || 0;
+        const keySum = (await page.locator('.pj-flow-key .pj-flow-kv').allInnerTexts()).reduce((a, s) => a + pct(s), 0);
+        const rowSum = (await page.locator('.pj-pl').first().locator('.pj-pg-v > small').allInnerTexts()).reduce((a, s) => a + pct(s), 0);
+        check(where, '支出先が少し（1%以内）超える事業：割合を足しても100%を超えない', keySum <= 100.3 && rowSum <= 100.3, { id: picks.band.id, keySum, rowSum });
+      }
+      if (picks.namesOnly) {
+        await go('project/' + picks.namesOnly.id);
+        await page.waitForSelector('#v-project .pj-title');
+        const head = await page.locator('#pjPayH').innerText();
+        const amounts = await page.locator('.pj-pg-v').allInnerTexts();
+        check(where, '支出先の金額がどれも0の事業：年度も0円も出さない', !head.includes('年度') && head.includes('金額の記載なし') && amounts.every(a => !/0円/.test(a)), { id: picks.namesOnly.id, head, amounts: amounts.slice(0, 3) });
+      }
+      if (picks.noExecPaid) {
+        await go('project/' + picks.noExecPaid.id);
+        await page.waitForSelector('#v-project .pj-title');
+        const head = await page.locator('#pjPayH').innerText();
+        check(where, '支出先の年度の執行額が無い事業：その年度の支払いとは書かない', !head.includes('年度') && (await page.locator('.pj-pg-v > small').count()) === 0, { id: picks.noExecPaid.id, head });
+      }
+      if (picks.multiCat) {
+        await go('project/' + picks.multiCat.id);
+        await page.waitForSelector('#v-project .pj-title');
+        const cap = await page.locator('.pj-head .cap').innerText();
+        check(where, '区分が2つ以上の事業：一覧は先頭の区分で数えることを1行で', cap.includes(`「${picks.multiCat.cats[0]}」`), cap);
+      }
+      if (picks.longName) {
+        await go('project/' + picks.longName.id);
+        await page.waitForSelector('#v-project .pj-title');
+        const t = await page.evaluate(() => {
+          const h = document.querySelector('#v-project .pj-title');
+          const lh = parseFloat(getComputedStyle(h).lineHeight);
+          return { lines: Math.round(h.clientHeight / lh), text: h.textContent };
+        });
+        check(where, 'とても長い名前：3行でたたみ、名前の文字はすべて残す', t.lines <= 3 && t.text === tidy(picks.longName.name) && (await page.locator('.pj-title-more').count()) === 1, t.lines);
+        await page.locator('.pj-title-more').click();
+        const open = await page.evaluate(() => {
+          const h = document.querySelector('#v-project .pj-title');
+          return h.scrollHeight <= h.clientHeight + 1;
+        });
+        check(where, '「名前をすべて見る」で全部見える', open && (await page.locator('.pj-title-more').getAttribute('aria-expanded')) === 'true');
+      }
+      if (picks.specialOnly) {
+        await go('project/' + picks.specialOnly.id);
+        await page.waitForSelector('#v-project .pj-title');
+        const sub = await page.locator('.pj-keys .pj-fig-s').first().innerText();
+        check(where, '特別会計だけの事業', sub.includes('特別会計') && sub.includes(picks.specialOnly.accounts[0]), sub);
+      }
+      if (picks.noExec) {
+        await go('project/' + picks.noExec.id);
+        await page.waitForSelector('#v-project .pj-title');
+        check(where, '執行の記録がない事業', (await page.locator('.pj-sec .pj-note').first().innerText()).includes('まだ使ったお金'));
+        await noOverflow('#project（執行なし）');
+      }
+
+      /* ---------- 1つの支出先 ---------- */
+      await go('payee/' + corps[0].id);
+      await page.waitForSelector('#v-payee .pj-title');
+      check(where, '支出先：合計と件数', (await page.locator('#v-payee .pj-figs').innerText()).includes(num(corps[0].k)));
+      check(where, '支出先：事業は最大5つ', (await page.locator('.pj-pps > li').count()) === new Set(corps[0].p).size);
+      const nta = page.locator('#v-payee a[href^="https://www.houjin-bangou.nta.go.jp/"]');
+      check(where, '支出先：国税庁の法人番号公表サイトへ', (await nta.count()) === 1 && (await nta.getAttribute('target')) === '_blank');
+      check(where, '支出先：二重に数えることの注意', (await page.locator('#v-payee .pj-keys .cap').innerText()).includes('二重'));
+      const paid = await page.locator('.pj-pp-v .pj-yen').allInnerTexts();
+      const yenOf = s => {
+        const m = /([\d,.]+)(兆|億|万)?円/.exec(s.replace(/\s/g, ''));
+        return m ? parseFloat(m[1].replace(/,/g, '')) * ({ 兆: 1e12, 億: 1e8, 万: 1e4 }[m[2]] || 1) : 0;
+      };
+      check(where, '支出先：事業は出している金額の大きい順', paid.map(yenOf).every((v, i, a) => i === 0 || a[i - 1] >= v), paid);
+      check(where, '支出先：事業ごとに公式のシートへ（新しいタブ）', (await page.locator('.pj-pp a.pj-pp-s[target="_blank"]').count()) === (await page.locator('.pj-pp-v').count()));
+      check(where, '支出先：数字の近くに出典', (await page.locator('#v-payee .pj-keys a.srcl[target="_blank"]').count()) === 1);
+      await noOverflow('#payee');
+      await shot('payee');
+
+      /* ---------- 見つからないとき ---------- */
+      for (const [h, text] of [
+        ['project/999999', 'この事業は見つかりませんでした'],
+        ['project/abc', 'この事業は見つかりませんでした'],
+        ['payee/0000000000000', 'この支出先は見つかりませんでした'],
+        ['payee/xyz', 'この支出先は見つかりませんでした']
+      ]) {
+        await go(h);
+        await page.waitForSelector('.pj-missing h1');
+        check(where, `見つからない：${h}`, (await page.locator('.pj-missing h1').innerText()) === text && (await page.locator('.pj-missing a.btn').count()) === 1);
+        await noOverflow(h);
+      }
+
+      /* ---------- キーボード ---------- */
+      await page.goto(BASE + '#projects');
+      await page.waitForSelector('#v-projects .pj-over .pj-figs');
+      await closeDock();
+      let reached = false;
+      for (let i = 0; i < 40 && !reached; i++) {
+        await page.keyboard.press('Tab');
+        reached = await page.evaluate(() => !!document.activeElement && document.activeElement.id === 'pjQ');
+      }
+      check(where, 'キーボードで検索欄に届く', reached);
+      let rankFocus = null;
+      for (let i = 0; i < 12 && !rankFocus; i++) {
+        await page.keyboard.press('Tab');
+        rankFocus = await page.evaluate(() => {
+          const a = document.activeElement;
+          return a && a.matches('.pj-rank-row') ? getComputedStyle(a).outlineStyle : null;
+        });
+      }
+      check(where, 'キーボードで府省の横棒に届き、フォーカスの枠が見える', rankFocus === 'solid', rankFocus);
+      check(where, 'タブは押された状態を伝える', (await page.locator('.pj-tabs button[aria-pressed="true"]').count()) === 1);
+
+      /* ---------- 電話の幅：押すところは44px以上（文の中のリンクは除く） ---------- */
+      if (size.width < 560) {
+        for (const h of ['projects', 'project/000001', 'payee/' + corps[0].id]) {
+          await go(h);
+          await page.waitForSelector(h === 'projects' ? '.pj-over' : '#v-' + h.split('/')[0] + ' .pj-title');
+          await page.waitForTimeout(150);
+          const small = await page.evaluate(() =>
+            [...document.querySelectorAll('section.pj a, section.pj button, section.pj summary, section.pj select, section.pj input')]
+              .filter(el => {
+                const r = el.getBoundingClientRect();
+                if (!(r.width > 0 && r.height > 0) || el.closest('.sr,[hidden]')) return false;
+                // 文の中のリンク（出典の1行・このデータについての箇条書き）は除く
+                return !el.closest('.pj-credit, .pj-about li');
+              })
+              .map(el => ({ tag: el.tagName, h: Math.round(el.getBoundingClientRect().height), text: (el.textContent || '').trim().slice(0, 16) }))
+              .filter(x => x.h < 44)
+          );
+          check(where, `押すところは44px以上：${h}`, small.length === 0, small.slice(0, 6));
+        }
+      }
+
+      check(where, 'コンソールのエラーがない', errors.length === 0, errors.slice(0, 5));
+      await context.close();
+
+      /* ---------- 読み込み中：さがす欄は先に出ている ---------- */
+      {
+        const { context: c3, page: p3, errors: e3 } = await newPage(size, scheme);
+        let release;
+        const held = new Promise(r => (release = r));
+        await c3.route('**/data/rs/index.json', async r => {
+          await held;
+          await r.continue();
+        });
+        await p3.goto(BASE + '#projects');
+        await p3.waitForSelector('#v-projects .pj-sk-wrap');
+        const st = await p3.evaluate(() => ({
+          input: !!document.querySelector('#pjQ'),
+          disabled: [...document.querySelectorAll('.pj-sels select')].map(s => s.disabled),
+          y: Math.round(document.querySelector('#pjQ').getBoundingClientRect().top)
+        }));
+        check(where, '読み込み中も、検索欄と選択欄は出ている（選択欄は読み込めるまで押せない）', st.input && st.disabled.length === 3 && st.disabled.every(Boolean), st);
+        await p3.locator('#pjQ').type('保育');
+        release();
+        await p3.waitForSelector('#v-projects .pj-list > li');
+        await p3.waitForTimeout(200);
+        const after = await p3.evaluate(() => ({ y: Math.round(document.querySelector('#pjQ').getBoundingClientRect().top), focus: document.activeElement && document.activeElement.id, hash: location.hash }));
+        check(where, '読み込み中に打ったことばは残り、読み込めても検索欄は動かない', after.focus === 'pjQ' && after.hash === '#projects/' + paramsArg({ q: '保育' }) && after.y === st.y, { st, after });
+        check(where, '読み込み中：コンソールのエラーがない', e3.length === 0, e3.slice(0, 5));
+        await c3.close();
+      }
+
+      /* ---------- データが無いとき ---------- */
+      {
+        const absentBase = ABSENT || BASE;
+        const { context: c2, page: p2, errors: e2 } = await newPage(size, scheme, absentBase);
+        if (!ABSENT)
+          await c2.route('**/data/rs/**', r => r.fulfill({ status: 200, contentType: 'text/html', body: '<!doctype html><title>ゆくえ</title>' }));
+        for (const h of ['projects', 'projects/tab=payees', 'project/000001', 'payee/' + corps[0].id]) {
+          await p2.goto(absentBase + '#' + h);
+          await p2.waitForSelector('.pj-fail');
+          const t = await p2.locator('.pj-fail h1').innerText();
+          check(where, `データが無いとき：${h}`, t.includes('まだ取り込まれていません'), t);
+          check(where, `データが無いとき、ナビは使える：${h}`, (await p2.locator('.hdr').count()) === 1);
+          const m = await p2.evaluate(() => ({ doc: document.documentElement.scrollWidth, win: innerWidth }));
+          check(where, `データが無いとき、はみ出さない：${h}`, m.doc <= m.win, m);
+        }
+        if (SHOTS) await p2.screenshot({ path: path.join(SHOTS, `projects-absent-${size.name}-${scheme}.png`), fullPage: true });
+        await p2.goto(absentBase + '#flow');
+        await p2.waitForSelector('section.view[data-view="flow"]');
+        check(where, 'データが無くても、お金の流れは出る', (await p2.locator('#v-flow').count()) === 1);
+        check(where, 'データが無いとき、コンソールのエラーがない', e2.filter(e => !/404|Failed to load resource/.test(e)).length === 0, e2.slice(0, 5));
+        await c2.close();
+      }
+    }
+  }
+
+  /* ---------- 読み込みに失敗したとき（もう一度読み込む） ---------- */
+  {
+    const where = 'failure';
+    const { context, page } = await newPage(SIZES[0], 'light');
+    const fail = r => r.abort();
+    await context.route('**/data/rs/index.json', fail);
+    await page.goto(BASE + '#projects');
+    await page.waitForSelector('.pj-fail');
+    check(where, '読み込めないときは知らせる', (await page.locator('.pj-fail[role="alert"] h1').innerText()).includes('読み込めませんでした'));
+    await context.unroute('**/data/rs/index.json', fail);
+    await page.locator('.pj-fail .btn').click();
+    await page.waitForSelector('#v-projects .pj-over .pj-figs');
+    check(where, '「もう一度読み込む」で出る', (await page.locator('.pj-list > li').count()) === 60);
+    await context.close();
+  }
+
+  /* ---------- ほかの幅 ---------- */
+  {
+    const pages = ['projects', 'projects/tab=payees', 'projects/' + paramsArg({ m: ministryRank[0].id }), 'project/000001', 'payee/' + corps[0].id];
+    if (picks.exceed) pages.push('project/' + picks.exceed.id);
+    for (const scheme of SCHEMES) {
+      for (const w of MORE_WIDTHS) {
+        const where = `${w}/${scheme}`;
+        const { context, page, errors } = await newPage({ width: w, height: 800 }, scheme);
+        for (const h of pages) {
+          await page.goto(BASE + '#' + h);
+          await page.waitForSelector(h.startsWith('payee/') ? '#v-payee .pj-title' : h.startsWith('project/') ? '#v-project .pj-title' : '#v-projects .pj-list > li');
+          const m = await page.evaluate(() => ({ doc: document.documentElement.scrollWidth, body: document.body.scrollWidth, win: innerWidth }));
+          check(where, `横にはみ出さない：${h}`, m.doc <= m.win && m.body <= m.win, m);
+          // 数字が枠からはみ出していない（金額は折り返さないので、狭い枠で確かめる）
+          const clipped = await page.evaluate(() =>
+            [...document.querySelectorAll('.pj-yen')]
+              .filter(el => {
+                const b = el.getBoundingClientRect();
+                const p = el.parentElement.getBoundingClientRect();
+                return b.width > 0 && (b.right > p.right + 1 || b.left < p.left - 1) && b.right > 0;
+              })
+              .map(el => el.textContent)
+              .slice(0, 3)
+          );
+          check(where, `金額が枠からはみ出さない：${h}`, clipped.length === 0, clipped);
+        }
+        check(where, 'コンソールのエラーがない', errors.length === 0, errors.slice(0, 5));
+        await context.close();
+      }
+    }
+  }
+
+  /* ---------- 部品「この区分の事業」（開発サーバーで、部品だけを出す） ---------- */
+  if (DEV) {
+    const items = budget.use.flatMap(u => (u.drill ? u.drill.items : [])).filter(d => d.cats && d.cats.length);
+    const chosen = ['s-medical', 's-pension', 'f-gsdf'].map(id => items.find(d => d.id === id)).filter(Boolean);
+    const url = `${DEV}scripts/projects-cats.html?items=${chosen.map(d => d.id).join(',')}&w=320,440,560`;
+    for (const scheme of SCHEMES) {
+      const where = `component/${scheme}`;
+      const { context, page, errors } = await newPage({ width: 1500, height: 900 }, scheme, DEV);
+      await page.goto(url);
+      await page.waitForSelector('.pjc-list', { timeout: 20000 });
+      await page.waitForTimeout(300);
+      for (const item of chosen) {
+        const want = lite.filter(p => item.cats.includes(p.c));
+        const cards = page.locator(`[data-item="${item.id}"] aside`);
+        check(where, `${item.id}：3つの幅`, (await cards.count()) === 3);
+        for (let i = 0; i < 3; i++) {
+          const card = cards.nth(i);
+          const w = await card.getAttribute('data-w');
+          const fit = await card.evaluate(el => ({ sw: el.scrollWidth, cw: el.clientWidth }));
+          check(where, `${item.id}・幅${w}：枠に入る`, fit.sw <= fit.cw, fit);
+          check(where, `${item.id}・幅${w}：事業の数`, (await card.locator('.pjc-head b').innerText()) === num(want.length));
+          const top = want.filter(p => p.g > 0).sort((a, b) => b.g - a.g || (a.id < b.id ? -1 : 1)).slice(0, 5);
+          const hrefs = await card.locator('a.pjc-row').evaluateAll(as => as.map(a => a.getAttribute('href')));
+          check(where, `${item.id}・幅${w}：一般会計の大きい順に5つまで`, hrefs.join() === top.map(p => '#project/' + p.id).join(), hrefs);
+          const links = await card.locator('.pjc-links a').evaluateAll(as => as.map(a => a.getAttribute('href')));
+          check(where, `${item.id}・幅${w}：区分ごとの一覧へのリンク`, links.join() === item.cats.map(c => '#projects/' + paramsArg({ c })).join(), links);
+          const note = await card.locator('.pjc-note').innerText();
+          check(where, `${item.id}・幅${w}：主要経費の名前と、数え方がちがうことを1行で`, note.includes('合計は合いません') && item.cats.every(c => note.includes(`「${c}」`)), note);
+          const specialOnly = want.filter(p => p.g === 0 && p.b > 0).length;
+          const special = await card.locator('.pjc-special').allInnerTexts();
+          check(
+            where,
+            `${item.id}・幅${w}：特別会計だけの事業（順に入らない）の数を1行で`,
+            specialOnly === 0 ? special.length === 0 : special.length === 1 && special[0].includes(`${num(specialOnly)}事業`),
+            { specialOnly, special }
+          );
+        }
+      }
+      if (SHOTS) {
+        fs.mkdirSync(SHOTS, { recursive: true });
+        await page.screenshot({ path: path.join(SHOTS, `component-${scheme}.png`), fullPage: true });
+      }
+      check(where, 'コンソールのエラーがない', errors.length === 0, errors.slice(0, 5));
+      await context.close();
+
+      // 部品の中で知らせる：まだ取り込まれていない・読み込めない（もう一度読み込む）
+      const { context: c2, page: p2 } = await newPage({ width: 1500, height: 900 }, scheme, DEV);
+      await c2.route('**/data/rs/index.json', r => r.fulfill({ status: 404, contentType: 'application/json', body: '{}' }));
+      await p2.goto(url);
+      await p2.waitForSelector('.pj-fail.compact');
+      check(where, '部品：データが無いときは小さく知らせる', (await p2.locator('.pj-fail.compact').first().innerText()).includes('まだ取り込まれていません'));
+      await c2.unroute('**/data/rs/index.json');
+      const abort = r => r.abort();
+      await c2.route('**/data/rs/index.json', abort);
+      await p2.reload();
+      await p2.waitForSelector('.pj-fail.compact .btn');
+      await c2.unroute('**/data/rs/index.json', abort);
+      await p2.locator('.pj-fail.compact .btn').first().click();
+      await p2.waitForSelector('.pjc-list');
+      check(where, '部品：「もう一度読み込む」で出る', (await p2.locator('.pjc-list').count()) >= 1);
+      await c2.close();
+    }
+  } else console.log('\n（YUKUE_DEV_URL が無いので、部品だけのページは確かめていません）');
+
+  await browser.close();
+  console.log('\n' + report.join('\n'));
+  console.log(`\n${checks} checks, ${failures.length} failures`);
+  if (failures.length) {
+    console.log(failures.join('\n'));
+    process.exit(1);
+  }
+}
+
+run().catch(e => {
+  console.error(e);
+  process.exit(1);
+});
