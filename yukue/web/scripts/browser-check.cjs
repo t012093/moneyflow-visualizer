@@ -51,6 +51,7 @@
 const { chromium } = require('playwright');
 const fs = require('fs');
 const path = require('path');
+const { dayGuard } = require('./day-guard.cjs');
 
 const BASE = process.env.YUKUE_URL || 'http://127.0.0.1:4173/';
 const SHOTS = process.env.YUKUE_SHOTS || '';
@@ -3733,7 +3734,13 @@ async function run() {
   }
 }
 
-run().catch(e => {
-  console.error(e);
-  process.exit(1);
-});
+// 確かめのあいだに日本時間の日付が変わって失敗したときだけ、はじめからやり直す（scripts/day-guard.cjs）
+const day = dayGuard(__filename);
+run()
+  .then(() => {
+    if (day.crossed(failures.length)) process.exitCode = day.rerun();
+  })
+  .catch(e => {
+    console.error(e);
+    process.exit(day.crossed(1) ? day.rerun() : 1);
+  });

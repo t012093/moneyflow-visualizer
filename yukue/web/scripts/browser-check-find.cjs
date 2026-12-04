@@ -48,6 +48,7 @@ const fs = require('fs');
 const net = require('net');
 const os = require('os');
 const path = require('path');
+const { dayGuard } = require('./day-guard.cjs');
 
 const WEB = path.join(__dirname, '..');
 /** YUKUE_URL が無ければ、ビルドして出すところから自分でする */
@@ -1358,6 +1359,8 @@ async function run() {
   }
 }
 
+// 確かめのあいだに日本時間の日付が変わって失敗したときだけ、はじめからやり直す（scripts/day-guard.cjs）
+const day = dayGuard(__filename);
 run()
   .catch(e => {
     console.error(e);
@@ -1372,6 +1375,11 @@ run()
       } catch {
         // もう止まっている
       }
+    }
+    if (day.crossed(process.exitCode ? 1 : 0)) {
+      // 起こしたサーバーが終わってから（ポートが空いてから）やり直す
+      await Promise.all(children.map(ch => (ch.exitCode !== null || ch.signalCode !== null ? null : new Promise(r => ch.once('exit', r)))));
+      process.exitCode = day.rerun();
     }
     // それでも何かが残って終わらないときは、少し待ってから終える（CI で時間切れまで待たないように）
     setTimeout(() => process.exit(process.exitCode ?? 0), 10000).unref();
