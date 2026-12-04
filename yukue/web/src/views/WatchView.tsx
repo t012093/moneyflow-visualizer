@@ -16,12 +16,13 @@ import { CutPast } from '../components/FindBits.tsx';
 import { Ic, type IconName } from '../components/Icons.tsx';
 import { revealElement } from '../components/reveal.ts';
 import { SaveNote } from '../components/Unsaved.tsx';
+import { AiTag, CallChip } from '../components/UpdateBits.tsx';
 import { DeadlineButton, OpenPoints, THEME_SCOPE_NOTE } from '../components/WatchBits.tsx';
 import { isThemeId, typeInfo } from '../content.ts';
 import { fileStatus } from '../data/load.ts';
-import { dateTimeLabel, dayLabel, eventDateLabel, leftText, monthDay, shortDate, todayJst, trackDate } from '../lib/dates.ts';
+import { dateTimeLabel, dayLabel, eventDateLabel, leftText, monthDay, shortDate, trackDate } from '../lib/dates.ts';
 import { cutoffOf, shortDate as dayOnly, statusWord } from '../lib/find.ts';
-import { isDeciding, isMoving, nextStepName, stepName } from '../lib/matters.ts';
+import { isDeciding, isMoving, nextStepName } from '../lib/matters.ts';
 import { prefersReducedMotion } from '../lib/hooks.ts';
 import {
   BASIS,
@@ -47,7 +48,7 @@ import {
   type WatchChange,
   type WatchSummary
 } from '../lib/watch.ts';
-import { safeLinks } from '../lib/updates.ts';
+import { aiWritten, matterAi, matterCall, matterStepName, safeLinks, stepLabel } from '../lib/updates.ts';
 import { useApp, useUi } from '../state/context.ts';
 import { argText } from '../state/route.ts';
 import type { Matter, MatterNext, ThemeId } from '../types.ts';
@@ -99,7 +100,7 @@ export function WatchView() {
   const st = useUi();
   const sum = store.watchSummary();
   const w = st.watch;
-  const today = todayJst(store.now());
+  const today = st.today;
   const focusLater = useFocusLater();
   const has = hasWatches(w);
 
@@ -360,6 +361,7 @@ function ChangeRow({ c }: { c: WatchChange }) {
       <span className="row-t">
         <span className="sr">{`${CHANGE_LABEL[c.kind]}：`}</span>
         {c.text}
+        {c.ai && <AiTag />}
       </span>
       <span className="row-s">
         <time dateTime={c.date}>{shortDate(c.date)}</time>
@@ -372,12 +374,17 @@ function ChangeRow({ c }: { c: WatchChange }) {
 /* ---------- 追っている案件 ---------- */
 
 function AddMatterChip({ m, onAdd }: { m: Matter; onAdd: (id: string) => void }) {
+  const { model } = useApp();
+  const { today } = useUi();
+  // 公募・意見募集の段階なら、きょうの状態と日付（締切を過ぎたら「…で終了」）
+  const call = matterCall(m, model.upById, today);
   return (
     <button className="chip wc w-addc" type="button" id={`wa-${m.id}`} onClick={() => onAdd(m.id)}>
       <Ic name="eye" />
       <span className="sr">ウォッチに足す：</span>
       <span>{m.title}</span>
-      <small>{stepName(m)}</small>
+      {matterAi(m, model.upById) && <AiTag />}
+      <small>{call ? call.short : matterStepName(m)}</small>
     </button>
   );
 }
@@ -444,7 +451,7 @@ function MatterCard(props: {
   const { store, chat, model } = useApp();
   const typeOf = useTypeOf();
   const [open, setOpen] = useState(!!preview);
-  const today = todayJst(store.now());
+  const { today } = useUi();
   const type = typeOf(m);
   const logId = `wlog-${m.id}`;
   const gist = firstSentence(m.qa?.what || m.summary);
@@ -453,6 +460,10 @@ function MatterCard(props: {
   const qa = m.qa ? ([['何が変わる', m.qa.what], ['だれに関係', m.qa.who], ['いつから', m.qa.when]] as const).filter(x => x[1]) : [];
   const nx = nextStepName(m);
   const stopped = stoppedNote(m);
+  // 公募・意見募集の段階にある案件は、きょうの状態と日付（締切を過ぎたら「…は終了」と、その日）
+  const call = matterCall(m, model.upById, today);
+  // 題・要約・「何が変わる」などを、AIが書いた動きから写した案件には、政策の動きと同じ札
+  const ai = matterAi(m, model.upById);
   /** 詳しい中身を開いて、その中の1か所まで動かす */
   const showIn = (id: string): void => {
     setOpen(true);
@@ -470,6 +481,12 @@ function MatterCard(props: {
           <Dot color={model.themeVar(m.theme)} />
           {model.themeName(m.theme)}
         </span>
+        {call && (
+          <span className="wm-call">
+            <CallChip s={call} />
+            <small>{call.line}</small>
+          </span>
+        )}
         <span className="wm-acts">
           <button className="mini" type="button" onClick={() => void chat.ask(`「${m.title}」は、その後どうなった？`)}>
             <Ic name="spark" />
@@ -486,6 +503,7 @@ function MatterCard(props: {
         </span>
         <h3 className="wm-title" id={`wmt-${m.id}`}>
           {m.title}
+          {ai && <AiTag />}
         </h3>
         {(gist || m.amount) && (
           <p className="wm-gist">
@@ -509,7 +527,7 @@ function MatterCard(props: {
       </div>
       <div className="wm-more" id={logId} hidden={!open}>
         <div className="wm-body">
-          <p className="d-sub">内容</p>
+          <p className="d-sub">内容{ai && <AiTag />}</p>
           {m.summary ? <p className="wm-sum">{m.summary}</p> : !qa.length && <p className="d-empty">この案件の要約は、まだありません。</p>}
           {qa.length > 0 && (
             <dl className="qa">
@@ -557,7 +575,7 @@ function MatterCard(props: {
                   <small>{stopped}</small>
                 ) : nx ? (
                   <>
-                    <b>{nx}</b>
+                    <b>{stepLabel(nx)}</b>
                     <small>次の段階です。日程は、まだ示されていません</small>
                   </>
                 ) : (
@@ -578,6 +596,8 @@ function MatterCard(props: {
                         <time dateTime={e.date}>{eventDateLabel(e.date, today)}</time>
                         {fresh && <NewPill />}
                         {fresh ? <b>{e.text}</b> : <span>{e.text}</span>}
+                        {/* 動きの要約から作った出来事の文は、その動きをAIが書いたなら札 */}
+                        {aiWritten(e.updateId ? model.upById.get(e.updateId) : null) && <AiTag />}
                         <SrcLinks links={safeLinks(e.links)} />
                       </li>
                     );
@@ -654,13 +674,14 @@ function StageTrack(props: { m: Matter; seen: string; today: string; onEvent: (i
         const qs = open.filter(o => o.at === i);
         return (
           <li key={i} className={i < m.cur ? 'done' : i === m.cur ? 'now' : undefined} aria-current={i === m.cur ? 'step' : undefined}>
-            <span className="tk-l">{x}</span>
+            {/* 段階の名前は、状態を言わない呼び名（「公募中」→「公募」）。受付の、きょうの状態は、案件の上の印 */}
+            <span className="tk-l">{stepLabel(x)}</span>
             {latest ? (
               <button
                 className="tk-d tk-b"
                 type="button"
                 title={latest.e.text}
-                aria-label={`${x}（${eventDateLabel(latest.e.date, today)}）の内容を見る`}
+                aria-label={`${stepLabel(x)}（${eventDateLabel(latest.e.date, today)}）の内容を見る`}
                 onClick={() => props.onEvent(latest.idx)}
               >
                 <time dateTime={latest.e.date}>{trackDate(latest.e.date)}</time>
@@ -744,7 +765,7 @@ function condValue(k: CondField, v: string, themeName: (t: ThemeId) => string): 
 function Stands(props: { sum: WatchSummary; examples: { phrase: string; cond: Condition; hits: number }[]; focusLater: (id: string) => void }) {
   const { store, model } = useApp();
   const st = useUi();
-  const today = todayJst(store.now());
+  const today = st.today;
   const [input, setInput] = useState('');
   const [draft, setDraft] = useState<Condition | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -992,7 +1013,7 @@ function StandCard({ cv, checked, grants, onRemoved }: { cv: CondView; checked: 
  */
 function HitRow({ h, fresh }: { h: Hit; fresh: boolean }) {
   const { store } = useApp();
-  const today = todayJst(store.now());
+  const { today } = useUi();
   const c = h.c;
   const facts = c.prog && c.end ? { status: c.prog.status, deadline: c.end, cutoffs: c.prog.cutoffs } : null;
   const cut = facts ? cutoffOf(facts, today) : null;
@@ -1002,6 +1023,7 @@ function HitRow({ h, fresh }: { h: Hit; fresh: boolean }) {
         <button className="w-lk" type="button" onClick={() => openCandidate(store, c)}>
           {c.title}
         </button>
+        {c.ai && <AiTag />}
         {fresh && <NewPill />}
       </p>
       <p className="w-row-m">
@@ -1130,6 +1152,7 @@ function DeadlineRow({ d, today }: { d: DeadlineTile; today: string }) {
           ) : (
             d.title
           )}
+          {d.ai && <AiTag />}
         </p>
         {/* 過ぎた手順の期限を先に、まだの手順の期限はそのあとに（札の組、制度の受付の文、チャットのことばと同じ順） */}
         {d.stepPast && facts && <CutPast p={facts} today={today} />}

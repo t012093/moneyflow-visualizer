@@ -633,7 +633,9 @@ export function cleanJGrants(v: unknown): JGrantsFile | null {
       start: isStr(g.start) && g.start ? g.start : null,
       end: isStr(g.end) && g.end ? g.end : null,
       employees: isStr(g.employees) && g.employees ? g.employees : null,
-      url: strOr(g.url, '')
+      url: strOr(g.url, ''),
+      // 採択のあとの手続き・練習用の窓口の印（収集システムが付ける）。公募として数えない（lib/jgrants.ts の jgrantPhase）
+      ...(g.procedure === true ? { procedure: true } : {})
     });
   }
   return { generatedAt: strOr(v.generatedAt, ''), items };

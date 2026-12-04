@@ -442,6 +442,70 @@ describe('かんたん応答（手元の規則で答える）', () => {
   });
 });
 
+describe('かんたん応答：公募・意見募集の、きょうの状態と、AIが書いた文の印', () => {
+  const GRANT = { steps: ['予告', '公募中', '審査', '採択'], index: 1, label: '公募中' };
+  const PC = { steps: ['検討', '意見募集', '決定', '開始'], index: 1, label: '意見募集' };
+  const items = [
+    update({
+      id: 'jgrants:a',
+      date: '2026-11-24',
+      type: 'grant',
+      theme: 'industry',
+      importance: 90,
+      enriched: 'ai',
+      title: '中小企業の設備の補助金',
+      summary: 'AIが書いた要約。',
+      stage: GRANT,
+      deadline: '2026-12-11',
+      qa: { what: 'AIが書いた要点。', who: '中小企業。', when: '採択のあと。' }
+    }),
+    update({ id: 'pubcomment:b', date: '2026-11-23', type: 'system', theme: 'social', importance: 80, title: '様式の改正案への意見募集', summary: '様式を改める案。', stage: PC, deadline: '2026-11-30' }),
+    update({ id: 'jgrants:c', date: '2026-11-22', type: 'grant', theme: 'industry', importance: 10, title: '締切の書いていない補助金', summary: '締切の日付がない。', stage: GRANT })
+  ];
+  // 集める仕組みのまとめ：3件のうち1件でもAIなら method は 'ai'。文は、動きの要約か題
+  const brief = { date: '2026-11-24', generatedAt: '2026-11-24T09:00:00.000Z', method: 'ai' as const, items: [{ id: 'jgrants:a', text: 'AIが書いた要約。' }, { id: 'pubcomment:b', text: '様式の改正案への意見募集' }] };
+  function ask(q: string, today: string) {
+    const env: Env = { readHash: () => 'home', writeHash: () => undefined, isOverlay: () => false, now: () => new Date(`${today}T03:00:00Z`) };
+    const model = makeModel({ updates: { generatedAt: '2026-11-24T09:00:00.000Z', items }, briefing: brief });
+    const store = new AppStore(model, env);
+    return localAnswer(q, { model, state: store.getState(), screen: screenLabel(model, store.getState()), today });
+  }
+
+  it('「題」で聞かれた動き：公募の、きょうの状態を先に。締切を過ぎたら「公募中」と言わず、終わったことと、その日', () => {
+    const q = '「中小企業の設備の補助金」をわかりやすく説明して';
+    const rest = '［AI要約］AIが書いた要約。\n・何が変わる：AIが書いた要点。\n・だれに関係：中小企業。\n・いつから：採択のあと。';
+    expect(ask(q, '2026-12-04').text).toBe(`公募は12月11日まで（あと7日）です。\n${rest}`);
+    expect(ask(q, '2026-12-11').text).toBe(`公募は、きょう（12月11日）までです。\n${rest}`);
+    const over = ask(q, '2026-12-12').text;
+    expect(over).toBe(`公募は12月11日で締め切られました。\n${rest}`);
+    expect(over).not.toMatch(/公募中|受付中|募集中|いまの段階/);
+    // 人・規則が書いた要約には、印を付けない
+    expect(ask('「様式の改正案への意見募集」をわかりやすく説明して', '2026-12-04').text).toBe('意見募集は11月30日で締め切られました。\n様式を改める案。');
+    // 締切の日付がなければ、状態は言わない（「公募中」とも「段階は公募」とも言わない）
+    expect(ask('「締切の書いていない補助金」をわかりやすく説明して', '2026-12-04').text).toBe('締切の日付がない。');
+  });
+
+  it('まとめ：AIが書いた行だけに印。公募・意見募集は、きょうの状態と日付', () => {
+    expect(ask('きょうの動きをまとめて教えて', '2026-11-24').text).toBe(
+      'きょう（11月24日）集めた中で、とくに大きな動きは次の2件です。\n・［AI要約］AIが書いた要約。（公募中・12月11日まで）\n・様式の改正案への意見募集（意見募集中・11月30日まで）'
+    );
+    const later = ask('まとめて教えて', '2026-12-04').text;
+    expect(later).toContain('\n・［AI要約］AIが書いた要約。（公募中・12月11日まで）\n・様式の改正案への意見募集（意見募集は11月30日で終了）');
+    expect(later).not.toContain('意見募集中');
+  });
+
+  it('最近の動き：AIが書いた題に印。締切を過ぎた公募・意見募集は「終了」', () => {
+    expect(ask('最近の動きは？', '2026-12-12').text).toBe(
+      '最近の動きです。\n・11/24 ［AI要約］中小企業の設備の補助金（補助金・公募は12月11日で終了）\n・11/23 様式の改正案への意見募集（制度・意見募集は11月30日で終了）\n・11/22 締切の書いていない補助金（補助金・公募）'
+    );
+  });
+
+  it('使いみちの答えの「関連する最近の動き」も、同じ印と状態', () => {
+    const a = ask('産業・エネルギーの内訳を見せて', '2026-12-12').text;
+    expect(a).toContain('関連する最近の動きは［AI要約］「中小企業の設備の補助金」（公募は12月11日で終了）です。');
+  });
+});
+
 describe('答えに付いた操作で、画面を動かす', () => {
   it('流れ図・動き・制度・申請の準備を開く', () => {
     const { store } = setup();

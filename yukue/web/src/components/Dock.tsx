@@ -13,7 +13,6 @@ import { screenLabel, suggestions } from '../chat/screen.ts';
 import { BY_LABEL, whoAnswers } from '../chat/texts.ts';
 import { AI_PROFILE_LOCAL, AI_PROFILE_SWITCH } from '../content.ts';
 import { aiProfileSummary } from '../lib/aiProfile.ts';
-import { todayJst } from '../lib/dates.ts';
 import { fmtCho } from '../lib/format.ts';
 import { useMediaQuery } from '../lib/hooks.ts';
 import { isHttps } from '../lib/updates.ts';
@@ -356,7 +355,7 @@ export function Dock() {
       </p>
       <div className="sugg">
         {!cs.busy &&
-          suggestions(model, st, todayJst(store.now())).map(q => (
+          suggestions(model, st, st.today).map(q => (
             <button
               key={q}
               type="button"

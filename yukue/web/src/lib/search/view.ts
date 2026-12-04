@@ -7,6 +7,7 @@
  */
 import { paramsArg, routeHref } from '../../state/route.ts';
 import { parseYmd } from '../dates.ts';
+import { stageText } from '../updates.ts';
 import { yenParts, type YenParts } from '../yen.ts';
 import { orderKinds, type Query, type SearchResults } from './engine.ts';
 import { KIND_NAMES, LAZY_KINDS, SEARCH_KINDS, type SearchHit, type SearchKind, type Strength } from './types.ts';
@@ -224,6 +225,14 @@ export function rowAmount(hit: Pick<SearchHit, 'yen' | 'amount'>): YenParts | nu
 export function barPercent(yen: number | undefined, max: number): number {
   if (yen == null || !Number.isFinite(yen) || yen <= 0 || !Number.isFinite(max) || max <= 0) return 0;
   return Math.max(1, Math.min(100, (yen / max) * 100));
+}
+
+/**
+ * 行の1行の説明。政策の動きの公募・意見募集は、きょうの状態と日付を足す（lib/updates.ts の stageText：
+ * 「意見募集中（12月18日まで）」「意見募集は12月18日で終了」。締切の日付がなければ、段階の名前だけ）
+ */
+export function hitContext(hit: Pick<SearchHit, 'context' | 'call'>, today: string): string {
+  return [hit.context, hit.call ? stageText(hit.call, today) : null].filter(Boolean).join(' ・ ');
 }
 
 export interface RowDate {

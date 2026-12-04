@@ -7,6 +7,7 @@ import { budget as fixtureBudget, jgrant, matter, program, update } from '../tes
 import type { BudgetFile, CalendarEntry, Matter, MattersFile, SourceStatus } from '../types.ts';
 import { amountLabel, briefHeading, briefQuestion, grantCounts, homeAgenda, isOpenGrant, projectsFigure, shareText, spendingBar, type AgendaInput } from './home.ts';
 import { buildWatchIndex, NEAR_DAYS } from './watch.ts';
+import { filterJGrants } from './jgrants.ts';
 
 const TODAY = '2026-12-03';
 
@@ -175,6 +176,24 @@ describe('homeAgenda', () => {
     expect(rows[1]).toMatchObject({ date: null, days: null, when: '日程は未公表', note: '次の節目 ・ 令和8年度 第2次補正予算', href: '#watch/m%3Ahosei2' });
   });
 
+  it('AIが書いた動きの題（と、その動きから名前を写した案件）の行には、AIの札の印（ai）。人が書いた行・発表元の文の行には付けない', () => {
+    const ups = [
+      update({ id: 'mhlw:ai', type: 'system', title: 'AIが書いた題', deadline: '2026-12-10', enriched: 'ai' }),
+      update({ id: 'mhlw:plain', type: 'system', title: '発表元の題', deadline: '2026-12-11' }),
+      update({ id: 'curated:hand', type: 'grant', title: '人が書いた題', deadline: '2026-12-12', enriched: 'curated' }),
+      update({ id: 'm:ai', type: 'law', title: 'AIが書いた法案の題', enriched: 'ai' })
+    ];
+    const matters: Matter[] = [matter({ id: 'm:ai', title: 'AIが書いた法案の題', top: true, next: { at: 1, when: '日程は未公表', what: '国会に提出' } })];
+    const index = buildWatchIndex({ updates: ups, jgrants: [], jgrantsAt: '', updatesAt: '', programs: [] });
+    const { rows } = homeAgenda({ calendar: [], matters, programs: [], updates: ups, jgrants: [], index, hasUpdate: () => true }, TODAY, { maxAuto: 3 });
+    expect(rows.map(r => [r.title, !!r.ai])).toEqual([
+      ['AIが書いた題', true],
+      ['発表元の題', false],
+      ['人が書いた題', false],
+      ['国会に提出', true]
+    ]);
+  });
+
   it('行が多いときは、補助金は maxAuto 行まで。残りは人が書いた予定と制度で埋め、出さなかった分があれば more', () => {
     const jgrants = ['01', '02', '03', '04'].map(d => jgrant({ id: 'g' + d, end: `2026-12-${d === '01' ? '05' : d === '02' ? '06' : d === '03' ? '07' : '08'}` }));
     const calendar = ['10', '11', '12', '13', '14', '15'].map(d => cal(`2026-12-${d}`, 'C' + d));
@@ -244,7 +263,7 @@ describe('homeAgenda', () => {
 });
 
 describe('grantCounts・isOpenGrant', () => {
-  it('受付中の数と、締切まで14日以内（きょうと、ちょうど14日後を含む。ウォッチの「締切まで14日以内」と同じ）のものの数', () => {
+  it('受付中の数（一覧と同じ：受付前のものも入れ、締切を過ぎたものは入れない）と、締切まで14日以内（きょうと、ちょうど14日後を含む。ウォッチの「締切まで14日以内」と同じ）のものの数', () => {
     const items = [
       jgrant({ id: 'a', end: '2026-12-03' }), // きょうまで
       jgrant({ id: 'b', end: '2026-12-16' }), // 13日後
@@ -252,12 +271,27 @@ describe('grantCounts・isOpenGrant', () => {
       jgrant({ id: 'c2', end: '2026-12-18' }), // 15日後（入れない）
       jgrant({ id: 'd', end: null }),
       jgrant({ id: 'e', end: '2026-12-02' }), // 過ぎた
-      jgrant({ id: 'f', start: '2026-12-04', end: '2026-12-10' }) // 受付前
+      jgrant({ id: 'f', start: '2026-12-04', end: '2026-12-10' }) // 受付前（一覧に「受付前」の札で並ぶので、数にも入れ、受付前の数として分けて言う）
     ];
-    expect(grantCounts(items, TODAY)).toEqual({ open: 5, closing: 3 });
+    expect(grantCounts(items, TODAY)).toEqual({ open: 6, soon: 1, closing: 4 });
+    // ホームの数は、「制度をさがす」の一覧・このサイトについて・さがすの数（filterJGrants の件数）と同じ
+    expect(grantCounts(items, TODAY).open).toBe(filterJGrants(items, { query: '', area: '' }, TODAY).length);
     expect(NEAR_DAYS).toBe(14);
     expect(isOpenGrant({ start: null, end: null }, TODAY)).toBe(true);
     expect(isOpenGrant({ start: '2026-12-03', end: '2026-12-03' }, TODAY)).toBe(true);
+  });
+
+  it('採択のあとの手続き・練習用の窓口（procedure）は、受付中として数えず、締切と予定にも出さない', () => {
+    const items = [
+      jgrant({ id: 'a', end: '2026-12-10' }),
+      jgrant({ id: 'p', title: '［第十回］事業再構築補助金（交付申請等）', end: '2026-12-08', procedure: true }),
+      jgrant({ id: 'q', title: '申請練習用補助金【補助金の支払いはありません】', end: null, procedure: true })
+    ];
+    expect(grantCounts(items, TODAY)).toEqual({ open: 1, soon: 0, closing: 1 });
+    expect(isOpenGrant({ start: null, end: null, procedure: true }, TODAY)).toBe(false);
+    const index = buildWatchIndex({ updates: [], jgrants: items, jgrantsAt: '', updatesAt: '', programs: [] });
+    const agenda = homeAgenda({ calendar: [], matters: [], programs: [], updates: [], jgrants: items, index, hasUpdate: () => false }, TODAY);
+    expect(agenda.rows.map(r => r.title)).toEqual(['aの締切']);
   });
 });
 
@@ -309,6 +343,19 @@ describe('実際のデータ（yukue/data）で、締切と予定', () => {
     expect(bar.sources.change?.id).toBe(budget.fy.exact?.src);
     expect(bar.sources.change?.id).toBe('mof-yosetsu');
     for (const src of [bar.sources.total, bar.sources.change]) expect(src?.url).toMatch(/^https:\/\//);
+  });
+
+  it('受付中の補助金の数は、AIのサーバーの決まり（新しく申し込む公募で、締切を過ぎていないもの）と同じ。採択のあとの手続き・練習用の窓口は、読み込んでも印が残り、数えない', () => {
+    const raw = read(files.jgrants) as { items: { procedure?: unknown; end?: string | null }[] };
+    const procs = raw.items.filter(g => g.procedure === true).length;
+    expect(procs).toBeGreaterThan(0);
+    expect(jg?.items.filter(g => g.procedure).length).toBe(procs);
+    for (const today of [TODAY, '2026-12-16', '2027-01-05']) {
+      // yukue/server/src/tools.ts：jgrantIsCall（!procedure）かつ jgrantNotClosed（締切が無いか、きょう以後）
+      const server = raw.items.filter(g => g.procedure !== true && (!g.end || g.end >= today)).length;
+      expect(grantCounts(jg?.items ?? [], today).open).toBe(server);
+      expect(filterJGrants(jg?.items ?? [], { query: '', area: '' }, today)).toHaveLength(server);
+    }
   });
 
   for (const today of [TODAY, '2026-12-16', '2027-01-05']) {

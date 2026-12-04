@@ -52,6 +52,7 @@ import {
   type WatchState,
   type WatchSummary
 } from '../lib/watch.ts';
+import { watchDayInBrowser } from './day.ts';
 import { argText, parseRoute, routePath, textArg } from './route.ts';
 import type { Program, ThemeId, UpdateType } from '../types.ts';
 
@@ -72,6 +73,11 @@ export interface Reveal {
 
 export interface UiState {
   view: ViewId;
+  /**
+   * きょう（日本時間、YYYY-MM-DD）。画面の日付の言い方（「きょうまで」「あと3日」、締切を過ぎたか）は、どれもこれから決める
+   * （1つの画面に、2つの「きょう」が出ないように）。開いたままのタブで日付が変わったら、入れかわる（checkDay・state/day.ts）
+   */
+  today: string;
   /** URL の「#画面/」よりあと（1件を指すIDや、さがす条件）。なければ空文字。読み方は state/route.ts */
   arg: string;
   /* お金の流れ */
@@ -136,6 +142,11 @@ export interface Env {
    * 知らせをやめる関数を返す。無ければ知らせは受けない（テスト）
    */
   onStorage?(fn: (key: string | null) => void): () => void;
+  /**
+   * 日付が変わったかもしれない時（日本時間の0時、タブがまた見えるようになったとき、窓にフォーカスが来たとき）に呼んでもらう。
+   * やめる関数を返す。無ければ見張らない（テスト。checkDay を直接呼ぶ）
+   */
+  onDayCheck?(fn: () => void): () => void;
 }
 
 export const OVERLAY_QUERY = '(max-width:1179.98px)';
@@ -181,7 +192,8 @@ export const browserEnv: Env = {
       window.removeEventListener('pageshow', onShow);
       document.removeEventListener('visibilitychange', onVisible);
     };
-  }
+  },
+  onDayCheck: watchDayInBrowser
 };
 
 /** URL の # 以下から画面をえらぶ。知らない名前はホーム。昔の #notes は「このサイトについて」へ */
@@ -244,6 +256,7 @@ export class AppStore {
    */
   private readonly lastRaw: Record<SaveKey, string | null> = { profile: null, apps: null, watch: null };
   private readonly stopSync: () => void;
+  private readonly stopDay: () => void;
   /** しなかった操作の数（stale の番号。0 にもどしても、番号はふやしつづける） */
   private staleN = 0;
   /** ほかのタブが書きかえた・消したのを読んだ回数（保存ごと）。頼んでから答えが届くまでに変わったかを見る（setDraftSince） */
@@ -262,6 +275,7 @@ export class AppStore {
     this.state = {
       view: route.view,
       arg: route.arg,
+      today: todayJst(env.now()),
       unit: 'cho',
       mode: 'flow',
       path: [],
@@ -296,10 +310,14 @@ export class AppStore {
     // 前の版が残した「ログインの再現」の記録は、もう使わないので消す
     storage.del('login');
     this.stopSync = env.onStorage?.(this.syncStorage) ?? (() => undefined);
+    this.stopDay = env.onDayCheck?.(this.checkDay) ?? (() => undefined);
   }
 
-  /** ほかのタブの知らせを受けるのをやめる（テスト） */
-  dispose = (): void => this.stopSync();
+  /** ほかのタブの知らせと、日付の見張りをやめる（テスト） */
+  dispose = (): void => {
+    this.stopSync();
+    this.stopDay();
+  };
 
   getState = (): UiState => this.state;
 
@@ -316,6 +334,21 @@ export class AppStore {
     this.state = { ...this.state, ...patch };
     for (const fn of [...this.listeners]) fn();
   }
+
+  /**
+   * 日付が変わっていれば、きょう（state.today）を入れかえる。どの画面も、同じ描き直しで新しい日付になる。
+   * 画面の状態（開いているもの・打った文字・絞り込み）は変えない。読む人の操作ではないので、届くのを待っているアドレスの相手（pendingArg）も残す
+   */
+  checkDay = (): void => {
+    const today = todayJst(this.env.now());
+    if (today === this.state.today) return;
+    this.landing = true;
+    try {
+      this.set({ today });
+    } finally {
+      this.landing = false;
+    }
+  };
 
   /* ---------- 起動のあとに届くファイル ---------- */
 
@@ -524,7 +557,7 @@ export class AppStore {
   };
 
   private jgrantPatch(id: string): Partial<UiState> {
-    const list = filterJGrants(this.model.data.jgrants.items, { query: '', area: '' }, todayJst(this.env.now()));
+    const list = filterJGrants(this.model.data.jgrants.items, { query: '', area: '' }, this.state.today);
     const at = list.findIndex(g => g.id === id);
     const jgLimit = Math.max(PAGE_SIZE, Math.ceil((at + 1) / PAGE_SIZE) * PAGE_SIZE);
     return { findMode: 'jgrants', jgQuery: '', jgArea: '', jgLimit, reveal: this.nextReveal('jg', id) };
@@ -728,9 +761,9 @@ export class AppStore {
 
   private summaryCache: { watch: WatchState; today: string; sum: WatchSummary } | null = null;
 
-  /** いまのウォッチの中身と、前回見たときからの変化。ナビの数字・ホーム・ウォッチの画面は、どれもこれを使う */
+  /** いまのウォッチの中身と、前回見たときからの変化。ナビの数字・ホーム・ウォッチの画面は、どれもこれを使う（きょうは state.today） */
   watchSummary = (): WatchSummary => {
-    const today = todayJst(this.env.now());
+    const today = this.state.today;
     const watch = this.state.watch;
     const c = this.summaryCache;
     if (c && c.watch === watch && c.today === today) return c.sum;

@@ -172,12 +172,19 @@ export const FETCH_KIND: Record<SourceStatus['kind'], string> = { rss: '新着�
 
 /** 「このサイトについて」：提出は本人が行う理由 */
 export const LAW_NOTE =
-  '他人の依頼を受け、報酬を得て官公署に出す書類を作ることは、行政書士法で行政書士に限られています。2026年1月施行の改正で「いかなる名目によるかを問わず」と明記されました。雇用関係の助成金（キャリアアップ助成金など）は、社会保険労務士法で社会保険労務士の業務です。総務省の回答例では、利用者が自分の判断で書類を作るための道具なら、作成者は利用者本人とされています。一方、AIが文章の中身まで書くことについての公式の見解は、まだ見当たりません。そのため、ゆくえは本人が自分で書いて自分で出すのを助ける道具にとどめ、送信の代行はしません。下書きの機能を有料の範囲に入れる前に、専門家と所管の窓口に確認します。';
+  '他人の依頼を受け、報酬を得て官公署に出す書類を作ることは、行政書士法で行政書士に限られています。2026年1月施行の改正で「いかなる名目によるかを問わず」と明記されました。雇用関係の助成金（キャリアアップ助成金など）は、社会保険労務士法で社会保険労務士の業務です。総務省の回答例では、利用者が自分の判断で書類を作るための道具なら、作成者は利用者本人とされています。一方、AIが文章の中身まで書くことについての公式の見解は、まだ見当たりません。そのため、ゆくえは本人が自分で書いて自分で出すのを助ける道具にとどめ、送信の代行はしません。';
 
 export const LAW_LINKS: readonly SourceLink[] = [
   { name: '行政書士法（e-Gov）', url: 'https://laws.e-gov.go.jp/law/326AC1000000004' },
   { name: '社会保険労務士法（e-Gov）', url: 'https://laws.e-gov.go.jp/law/343AC1000000089' },
-  { name: '行政書士制度（総務省）', url: 'https://www.soumu.go.jp/main_sosiki/jichi_gyousei/gyouseishoshi/index.html' },
+  { name: '行政書士制度（総務省）', url: 'https://www.soumu.go.jp/main_sosiki/jichi_gyousei/gyouseishoshi/index.html' }
+];
+
+/**
+ * 「AIに聞く」の質問などを、AIの提供元（Anthropic 社）に送ることについて参照した資料。
+ * 「このサイトについて」の「設定とプライバシー」の、AIに送ることの項目の下に出す（申請を本人が行う理由の資料とは分ける）
+ */
+export const PRIVACY_LINKS: readonly SourceLink[] = [
   { name: '外国にある第三者への提供（個人情報保護委員会）', url: 'https://www.ppc.go.jp/personalinfo/legal/guidelines_offshore/' }
 ];
 

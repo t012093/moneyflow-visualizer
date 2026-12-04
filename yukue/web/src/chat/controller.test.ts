@@ -355,6 +355,25 @@ describe('会話の進行（かんたん応答）', () => {
     expect(replyButtons({})).toEqual([]);
   });
 
+  it('答えの「きょう」は、画面と同じ（state.today）。0時の知らせより先に聞かれたら、先に画面ごと新しい日にする', async () => {
+    let hash = 'home';
+    // 日本時間 12月3日 23時59分50秒から始める
+    let t = Date.parse('2026-12-03T14:59:50Z');
+    const env: Env = { readHash: () => hash, writeHash: v => void (hash = v), isOverlay: () => false, now: () => new Date(t) };
+    const store = new AppStore(makeModel(), env);
+    const seen: string[] = [];
+    const p: ChatProvider = { modeLabel: '', footnote: '', ask: async (_q, ctx) => (seen.push(ctx.today), { text: 'はい' }) };
+    const chat = new ChatController(store, p, () => true);
+    await chat.ask('なにか');
+    expect(seen).toEqual(['2026-12-03']);
+    // 0時を過ぎたが、まだ知らせ（0時のタイマー・タブが見えたとき）が来ていない。聞いたときに、画面と答えが同じ新しい日になる
+    t = Date.parse('2026-12-03T15:00:05Z');
+    expect(store.getState().today).toBe('2026-12-03');
+    await chat.ask('なにか');
+    expect(seen).toEqual(['2026-12-03', '2026-12-04']);
+    expect(store.getState().today).toBe('2026-12-04');
+  });
+
   it('provider が kind を持たないときは、かんたん応答として扱う', async () => {
     let hash = 'home';
     const env: Env = { readHash: () => hash, writeHash: v => void (hash = v), isOverlay: () => false, now: () => new Date('2026-12-03T03:00:00Z') };

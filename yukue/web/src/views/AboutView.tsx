@@ -12,7 +12,7 @@ import type { MouseEvent, ReactNode } from 'react';
 import { SrcLink, SrcLinks } from '../components/Bits.tsx';
 import { showAboutSection } from '../components/aboutSection.ts';
 import { Ic } from '../components/Icons.tsx';
-import { AI_PROFILE_LOCAL, AI_PROFILE_NONE, AI_PROFILE_RULE, FETCH_KIND, LAW_LINKS, LAW_NOTE } from '../content.ts';
+import { AI_PROFILE_LOCAL, AI_PROFILE_NONE, AI_PROFILE_RULE, FETCH_KIND, LAW_LINKS, LAW_NOTE, PRIVACY_LINKS } from '../content.ts';
 import { FileNote, fileNames, fileUnsure, fileWaits } from '../components/FileNote.tsx';
 import { DATA_FILES, fileStatus, OPTIONAL_KEYS } from '../data/load.ts';
 import { CATALOG_SOURCE_ID, heldCount, listedCount, RS_SOURCE_ID, useRunRecords, type RunRecords } from '../data/runs.ts';
@@ -40,13 +40,14 @@ import {
   type CollectionKey,
   type DataCredit
 } from '../lib/about.ts';
-import { dateTimeLabel, todayJst } from '../lib/dates.ts';
+import { dateTimeLabel } from '../lib/dates.ts';
 import { prefersReducedMotion } from '../lib/hooks.ts';
 import { filterJGrants } from '../lib/jgrants.ts';
-import { useApp } from '../state/context.ts';
+import { useApp, useUi } from '../state/context.ts';
 import { routeHref } from '../state/route.ts';
 import type { SourceStatus } from '../types.ts';
 import '../styles/about.css';
+import '../styles/updates.css';
 
 const count = (n: number): string => n.toLocaleString('ja-JP');
 /** Jグランツの情報源のID（収集システムの登録名）。受付中の補助金の数も添える */
@@ -75,6 +76,16 @@ interface FoldItem {
   body?: ReactNode;
   /** 見出しの前に出す、だれが作るかの印 */
   by?: readonly Maker[];
+}
+
+/** AIの提供元に送ることについて参照した資料（「設定とプライバシー」の、AIに送ることの項目の本文の下） */
+function PrivacyLinks() {
+  return (
+    <span className="note-links about-fd-links">
+      <span className="src note-links-l">参照した資料</span>
+      <SrcLinks links={PRIVACY_LINKS} />
+    </span>
+  );
 }
 
 /** 一行の見出しと、その下にたたんだ本文の並び。本文のないものは、一行だけ出す。節へのリンクで来たときは開く（data-deep） */
@@ -254,9 +265,18 @@ function SourcesSection({ records, today }: { records: RunRecords; today: string
   // 補助金のファイルは、起動のあとに届くことがある（届くまでは「読み込んでいます」）
   const jgStatus = fileStatus(data, 'jgrants');
   const jgNone = jgStatus.state === 'waiting' ? { text: '読み込んでいます' } : jgStatus.state === 'missing' ? { text: jgStatus.file.kind === 'absent' ? 'まだ集めていません' : '読み込めませんでした' } : null;
-  /** いま画面に載せている動きの数（情報源ごと） */
-  const listed = new Map<string, number>();
-  for (const u of model.updates) listed.set(u.sourceId, (listed.get(u.sourceId) ?? 0) + 1);
+  /**
+   * いま画面に載せている動きの数（情報源ごと）。政策の動き・さがすと同じく、定例の発表（人事・入札・会見など。
+   * ふだんは出さないもの）を除いた数と、その定例の発表の数を分けて持つ
+   */
+  const listed = new Map<string, { shown: number; routine: number }>();
+  for (const u of model.updates) {
+    const n = listed.get(u.sourceId) ?? { shown: 0, routine: 0 };
+    if (u.noise) n.routine++;
+    else n.shown++;
+    listed.set(u.sourceId, n);
+  }
+  const routine = model.updates.length - model.visibleUpdates.length;
 
   const updSources = (run?.sources ?? []).filter(s => s.id !== JGRANTS_SOURCE_ID);
   const upd = sourceOverview([updSources]);
@@ -322,10 +342,12 @@ function SourcesSection({ records, today }: { records: RunRecords; today: string
       </dl>
 
       <div className="src-cards">
+        {/* 数は、政策の動きの一覧と、さがすの「政策の動き」と同じ数え方（定例の発表を除く）。定例の発表の数は、その下に分けて言う */}
         <SourceCard
           title="政策の動き"
-          n={count(model.updates.length)}
+          n={count(model.visibleUpdates.length)}
           unit="件を掲載中"
+          sub={routine > 0 ? { n: count(routine), unit: '件の定例の発表（人事・入札・会見など）は、ふだんは出しません' } : null}
           what={run ? `府省・官邸・国会など${count(updSources.length)}の情報源の、新着の発表（題・日付・発表元へのリンク）` : '府省・官邸・国会などの、新着の発表（題・日付・発表元へのリンク）'}
           meta={
             run
@@ -416,7 +438,8 @@ function SourcesSection({ records, today }: { records: RunRecords; today: string
                     s={s}
                     listed={
                       <>
-                        {`${count(listed.get(s.id) ?? 0)}件`}
+                        {`${count(listed.get(s.id)?.shown ?? 0)}件`}
+                        {(listed.get(s.id)?.routine ?? 0) > 0 && <span className="src about-sub">{`ほかに、定例の発表 ${count(listed.get(s.id)?.routine ?? 0)}件`}</span>}
                         {s.id === JGRANTS_SOURCE_ID && !jgNone && <span className="src about-sub">{`ほかに、受付中の補助金 ${count(openGrants)}件`}</span>}
                       </>
                     }
@@ -460,7 +483,7 @@ export function AboutView() {
   const { store, model, chat } = useApp();
   const { fy, data, budget } = model;
   const records = useRunRecords(data, () => store.retryFile('run'));
-  const today = todayJst(store.now());
+  const { today } = useUi();
   const ai = chat.provider.kind === 'ai';
   const method = data.briefing?.method;
   // まとめのファイルが、まだ届いていない・読めなかったあいだは、どう作ったかが分からない（規則で選んだ、とは言わない）
@@ -631,14 +654,25 @@ export function AboutView() {
                 head: 'アカウントはありません',
                 body: 'マイページの設定、ウォッチ、追っている分野、申請の準備の記録は、このブラウザーの中にだけ保存します。ほかの端末へは、マイページの「ファイルに保存」で作ったファイルを、移した先の「ファイルから読み込む」で読み込んで移します。'
               },
+              // AIの提供元に送ることについて参照した資料（個人情報保護委員会）は、この項目の下に
               ai
                 ? {
                     head: '「AIに聞く」の質問は、このサイトのサーバーに送ります',
-                    body: '質問すると、それまでの会話と、いま見ている画面の情報を、このサイトのサーバーに送ります。サーバーは、それを Anthropic 社のAIに送って答えを作ります。'
+                    body: (
+                      <>
+                        質問すると、それまでの会話と、いま見ている画面の情報を、このサイトのサーバーに送ります。サーバーは、それを Anthropic 社のAIに送って答えを作ります。
+                        <PrivacyLinks />
+                      </>
+                    )
                   }
                 : {
                     head: '「AIに聞く」は、いまはどこにも送りません',
-                    body: 'いまは「かんたん応答」で、この端末の中で答えます。AIのサーバーにつないだときは、それまでの会話と、いま見ている画面の情報をサーバーに送り、サーバーが Anthropic 社のAIに送って答えを作ります。'
+                    body: (
+                      <>
+                        いまは「かんたん応答」で、この端末の中で答えます。AIのサーバーにつないだときは、それまでの会話と、いま見ている画面の情報をサーバーに送り、サーバーが Anthropic 社のAIに送って答えを作ります。
+                        <PrivacyLinks />
+                      </>
+                    )
                   },
               // AIのサーバーにつないでいない作りでは、出していない切りかえの名前を言わない
               ai

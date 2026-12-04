@@ -15,6 +15,7 @@ import {
   groupPlan,
   groupSources,
   hiddenOf,
+  hitContext,
   latePart,
   lateState,
   listHref,
@@ -249,6 +250,20 @@ describe('見つからなかったときの次の手', () => {
 
   it('同じことばを2回打っても、1語として数える', () => {
     expect(noHitHelp(parseQuery('医療 医療'), ALL_READY).words).toEqual([]);
+  });
+});
+
+describe('政策の動きの行：公募・意見募集の、きょうの状態', () => {
+  const stage = { steps: ['検討', '意見募集', '決定', '開始'], index: 1, label: '意見募集' };
+  it('締切までは「意見募集中（…まで）」、過ぎたら「…で終了」。ほかの行は説明のまま', () => {
+    const hit = { context: '厚生労働省', call: { stage, deadline: '2026-12-18' } };
+    expect(hitContext(hit, '2026-12-04')).toBe('厚生労働省 ・ 意見募集中（12月18日まで）');
+    expect(hitContext(hit, '2026-12-18')).toBe('厚生労働省 ・ 意見募集中（きょうまで）');
+    expect(hitContext(hit, '2026-12-19')).toBe('厚生労働省 ・ 意見募集は12月18日で終了');
+    expect(hitContext(hit, '2027-02-04')).toBe('厚生労働省 ・ 意見募集は2026年12月18日で終了');
+    expect(hitContext({ context: '厚生労働省', call: { stage } }, '2026-12-19')).toBe('厚生労働省 ・ 意見募集');
+    expect(hitContext({ context: '内閣 ・ 衆議院で審議中' }, '2026-12-19')).toBe('内閣 ・ 衆議院で審議中');
+    expect(hitContext({ context: '', call: { stage, deadline: '2026-12-18' } }, '2026-12-19')).toBe('意見募集は12月18日で終了');
   });
 });
 

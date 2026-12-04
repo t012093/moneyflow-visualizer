@@ -1,18 +1,27 @@
 import { describe, expect, it } from 'vitest';
-import { update } from '../test/fixtures.ts';
+import { matter, update } from '../test/fixtures.ts';
 import type { CalendarEntry, JGrant } from '../types.ts';
-import { areaLabel, areaParts, filterJGrants, jgrantAreas, jgrantStatus } from './jgrants.ts';
+import { areaLabel, areaParts, filterJGrants, jgrantAreas, jgrantPhase, jgrantProcedureCount, jgrantStatus } from './jgrants.ts';
 import {
+  AI_MARK_TEXT,
+  aiWritten,
+  callKind,
+  callState,
   filterUpdates,
   groupByDay,
   isHttps,
   isPassedLaw,
   matchesQuery,
+  matterAi,
+  matterCall,
+  matterStepName,
   pickByTheme,
   resolveBriefing,
   safeLinks,
   sortUpdates,
   stageName,
+  stageText,
+  stepLabel,
   upcoming,
   type UpdateFilter
 } from './updates.ts';
@@ -260,5 +269,159 @@ describe('Jグランツの受付中の補助金', () => {
     expect(jgrantStatus(list[2]!, '2026-11-24')).toEqual({ cls: 'open', text: '受付中' });
     expect(jgrantStatus(list[5]!, '2026-11-24')).toEqual({ cls: 'soon', text: '受付前 ・ 12月1日から' });
     expect(jgrantStatus(g({ id: 'far', end: '2027-01-31' }), '2026-11-24')).toEqual({ cls: 'open', text: '受付中 ・ 2027年1月31日まで' });
+  });
+
+  it('採択のあとの手続き・練習用の窓口（procedure）は、受付中として並べず、数えない。締切を過ぎていないものの数だけを言う', () => {
+    const procs = [
+      g({ id: 'p-report', title: '［第十回］事業再構築補助金（交付申請等）', start: '2023-09-22', end: '2031-01-21', procedure: true }),
+      g({ id: 'p-practice', title: '申請練習用補助金【補助金の支払いはありません】', end: '2030-03-31', procedure: true }),
+      g({ id: 'p-done', title: '終わった実績報告', end: '2026-11-23', procedure: true })
+    ];
+    const all = [...list, ...procs];
+    expect(ids(filterJGrants(all, { query: '', area: '' }, '2026-11-24'))).toEqual(['today', 'all', 'tokyo', 'soon', 'two']);
+    expect(ids(filterJGrants(all, { query: '補助金', area: '全国' }, '2026-11-24'))).toEqual(['all']);
+    expect(procs.map(x => jgrantPhase(x, '2026-11-24'))).toEqual(['procedure', 'procedure', 'procedure']);
+    expect(jgrantProcedureCount(all, '2026-11-24')).toBe(2);
+    expect(jgrantProcedureCount(list, '2026-11-24')).toBe(0);
+  });
+
+  it('きょうの状態は1つの決まり：締切の日の終わりまでは受付中、始まる前は受付前、締切を過ぎたら終わり', () => {
+    expect(list.map(x => jgrantPhase(x, '2026-11-24'))).toEqual(['open', 'open', 'open', 'closed', 'open', 'soon']);
+    expect(jgrantPhase(list[4]!, '2026-11-25')).toBe('closed');
+    expect(jgrantPhase(list[5]!, '2026-12-01')).toBe('open');
+  });
+});
+
+describe('公募・意見募集の、きょうの状態（callState・stageText）', () => {
+  const GRANT = { steps: ['予告', '公募中', '審査', '採択'], index: 1, label: '公募中' };
+  const PC = { steps: ['検討', '意見募集', '決定', '開始'], index: 1, label: '意見募集' };
+  const grant = update({ id: 'jgrants:x', type: 'grant', stage: GRANT, deadline: '2026-12-15' });
+  const pc = update({ id: 'pubcomment:1', type: 'system', stage: PC, deadline: '2026-12-18' });
+
+  it('受付の段階は、公募と意見募集だけ。段階の名前で決める（収集システムの呼び名）', () => {
+    expect(callKind(grant)).toBe('call');
+    expect(callKind(pc)).toBe('comment');
+    expect(callKind(update({ id: 'g0', stage: { ...GRANT, index: 0, label: '予告' } }))).toBeNull();
+    expect(callKind(update({ id: 'p2', stage: { ...PC, index: 2, label: '決定' } }))).toBeNull();
+    expect(callKind(update({ id: 'n' }))).toBeNull();
+  });
+
+  it('締切の日まで（締切の日も含む）は受付中。あと何日かと、締切の1行', () => {
+    expect(callState(grant, '2026-12-04')).toEqual({
+      kind: 'call',
+      phase: 'open',
+      deadline: '2026-12-15',
+      left: 11,
+      word: '公募中',
+      line: '締切 12月15日（あと11日）',
+      short: '公募中（12月15日まで）',
+      note: '公募中・12月15日まで',
+      sentence: '公募は12月15日まで（あと11日）です。'
+    });
+    expect(callState(pc, '2026-12-18')).toEqual({
+      kind: 'comment',
+      phase: 'open',
+      deadline: '2026-12-18',
+      left: 0,
+      word: '意見募集中',
+      line: '締切 12月18日（きょうまで）',
+      short: '意見募集中（きょうまで）',
+      note: '意見募集中・きょうまで',
+      sentence: '意見募集は、きょう（12月18日）までです。'
+    });
+    expect(stageText(pc, '2026-12-04')).toBe('意見募集中（12月18日まで）');
+  });
+
+  it('締切を過ぎたら、終わったことと、その日。「受付中」「公募中」「意見募集中」とは言わない', () => {
+    const g = callState(grant, '2026-12-16');
+    expect(g).toEqual({
+      kind: 'call',
+      phase: 'closed',
+      deadline: '2026-12-15',
+      left: -1,
+      word: '公募は終了',
+      line: '12月15日で締め切られました',
+      short: '公募は12月15日で終了',
+      note: '公募は12月15日で終了',
+      sentence: '公募は12月15日で締め切られました。'
+    });
+    const p = callState(pc, '2027-02-04');
+    expect(p).toMatchObject({ phase: 'closed', word: '意見募集は終了', line: '2026年12月18日で締め切られました', short: '意見募集は2026年12月18日で終了' });
+    for (const s of [g, p]) expect(`${s?.word} ${s?.line} ${s?.short} ${s?.note} ${s?.sentence}`).not.toMatch(/受付中|公募中|募集中/);
+    expect(stageText(grant, '2026-12-16')).toBe('公募は12月15日で終了');
+    expect(stageText(pc, '2026-12-19')).toBe('意見募集は12月18日で終了');
+  });
+
+  it('日本時間の0時で切りかわる（締切の日の終わりまでは受付中）', () => {
+    expect(callState(pc, '2026-12-18')?.phase).toBe('open');
+    expect(callState(pc, '2026-12-19')?.phase).toBe('closed');
+  });
+
+  it('締切の日付がない・読めないときは、状態を言わない。段階の名前だけ（「公募」「意見募集」）', () => {
+    for (const deadline of [undefined, '', '12月18日', '2026-13-01', '2026-12']) {
+      const u = update({ id: 'x', type: 'system', stage: PC, deadline });
+      expect(callState(u, '2026-12-04')).toBeNull();
+      expect(stageText(u, '2026-12-04')).toBe('意見募集');
+    }
+    expect(stageText(update({ id: 'y', type: 'grant', stage: GRANT }), '2026-12-04')).toBe('公募');
+  });
+
+  it('受付の段階でないものは、データの段階の呼び名のまま（締切があっても）', () => {
+    const law = update({ id: 'gian:1', type: 'law', stage: { steps: ['検討', '閣議決定', '国会審議', '成立'], index: 2, label: '衆議院で審議中' }, deadline: '2026-12-01' });
+    expect(callState(law, '2026-12-04')).toBeNull();
+    expect(stageText(law, '2026-12-04')).toBe('衆議院で審議中');
+    expect(stageText(update({ id: 'n' }), '2026-12-04')).toBeNull();
+  });
+
+  it('ウォッチの案件：いまの段階が受付の段階なら、その段階の動きの締切で決める', () => {
+    const upById = new Map([grant, pc].map(u => [u.id, u]));
+    const solo = matter({ id: 'pubcomment:1', steps: PC.steps, cur: 1, updateIds: ['pubcomment:1'] });
+    expect(matterCall(solo, upById, '2026-12-19')).toMatchObject({ phase: 'closed', word: '意見募集は終了' });
+    expect(matterCall(solo, upById, '2026-12-04')).toMatchObject({ phase: 'open', word: '意見募集中' });
+    expect(matterCall({ ...solo, cur: 2 }, upById, '2026-12-19')).toBeNull();
+    expect(matterCall(matter({ id: 'm:x', steps: PC.steps, cur: 1, updateIds: [] }), upById, '2026-12-19')).toBeNull();
+  });
+
+  it('段階を並べて見せるときの名前は、状態を言わない（「公募中」→「公募」）。ほかの段階は、そのまま', () => {
+    expect(GRANT.steps.map(stepLabel)).toEqual(['予告', '公募', '審査', '採択']);
+    expect(PC.steps.map(stepLabel)).toEqual(PC.steps);
+    expect(matterStepName(matter({ id: 'jgrants:x', steps: GRANT.steps, cur: 1 }))).toBe('公募');
+    expect(matterStepName(matter({ id: 'm', steps: ['検討', '閣議決定', '国会審議', '成立'], cur: 2 }))).toBe('国会審議');
+  });
+});
+
+describe('AIが書いた文の印', () => {
+  it('AIが整えた動きだけ。人・規則が整えたものには付けない', () => {
+    expect(aiWritten(update({ id: 'a', enriched: 'ai' }))).toBe(true);
+    expect(aiWritten(update({ id: 'b', enriched: 'curated' }))).toBe(false);
+    expect(aiWritten(update({ id: 'c', enriched: 'rules' }))).toBe(false);
+    expect(aiWritten(null)).toBe(false);
+    expect(AI_MARK_TEXT).toBe('［AI要約］');
+  });
+
+  it('案件の題と文は、同じIDの動きから写したもの。その動きがAIなら印', () => {
+    const ai = update({ id: 'gian:1', enriched: 'ai' });
+    const upById = new Map([[ai.id, ai]]);
+    expect(matterAi(matter({ id: 'gian:1' }), upById)).toBe(true);
+    expect(matterAi(matter({ id: 'm:r9', updateIds: ['gian:1'] }), upById)).toBe(false);
+  });
+
+  it('まとめ：AIがまとめた文、またはAIが書いた題・要約をそのまま使った行に印', () => {
+    const us = [
+      update({ id: 'a', title: 'AIの題', summary: 'AIの要約', enriched: 'ai', date: '2026-11-24' }),
+      update({ id: 'b', title: '発表元の題', date: '2026-11-24' }),
+      update({ id: 'c', title: '人が書いた題', summary: '人が書いた要約', enriched: 'curated', date: '2026-11-24' })
+    ];
+    const brief = (method: 'ai' | 'rules' | 'curated', items: { id: string; text: string }[]) => ({ date: '2026-11-24', generatedAt: '', method, items });
+    expect(resolveBriefing(brief('ai', [{ id: 'b', text: '短い文' }]), us).map(x => x.ai)).toEqual([true]);
+    expect(resolveBriefing(brief('rules', [{ id: 'a', text: '' }, { id: 'b', text: '' }]), us).map(x => x.ai)).toEqual([true, false]);
+    expect(resolveBriefing(brief('curated', [{ id: 'a', text: '人が書いた文' }]), us).map(x => x.ai)).toEqual([false]);
+    // 集める仕組みのまとめ（method は、3件のうち1件でもAIなら 'ai'）：AIの要約の行だけに印。人が書いた要約・発表元の題の行には付けない
+    expect(resolveBriefing(brief('ai', [{ id: 'a', text: 'AIの要約' }, { id: 'c', text: '人が書いた要約' }, { id: 'b', text: '発表元の題' }]), us).map(x => x.ai)).toEqual([true, false, false]);
+    expect(resolveBriefing(null, us).map(x => [x.update.id, x.ai])).toEqual([
+      ['a', true],
+      ['b', false],
+      ['c', false]
+    ]);
   });
 });

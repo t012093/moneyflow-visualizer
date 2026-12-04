@@ -3,6 +3,7 @@
  * 画面は、この形だけを見ればよい（種類ごとの中身を知らなくてよい）。
  */
 import type { IconName } from '../../components/Icons.tsx';
+import type { Stage } from '../../types.ts';
 
 /** さがす相手の種類。並びは、結果のまとまりを出す既定の順 */
 export const SEARCH_KINDS = ['updates', 'matters', 'programs', 'budget', 'projects', 'payees', 'datasets'] as const;
@@ -59,6 +60,14 @@ export interface SearchHit {
   badge?: HitBadge;
   /** 段階の目盛り（案件）：全部で n 段階のうち、いまは cur 番目（0始まり）。label はいまの段階の名前 */
   steps?: { n: number; cur: number; label: string };
+  /**
+   * 政策の動きのうち、公募・意見募集の段階にあるものの、段階と締切（追える案件は、いまの段階が公募・意見募集のとき、その段階の動きのもの）。
+   * きょう受け付けているか・終わったかは、画面が描くときに、きょうの日付で決める
+   * （lib/search/view.ts の hitContext。結果の形はデータを読んだときに1回だけ作るので）
+   */
+  call?: { stage: Stage; deadline?: string };
+  /** 題・要約をAIが書いた政策の動き、またはその動きから題と文を写した追える案件（行に「AI要約」の札を付ける） */
+  ai?: boolean;
   /** 金額・日付・発表などのもとにした公式のページ（https のものだけ）。まとまりの下の「出典」に出す */
   source?: { name: string; url: string };
   href: string;

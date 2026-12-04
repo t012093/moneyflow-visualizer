@@ -12,9 +12,10 @@ import { TrendChart } from '../components/Charts.tsx';
 import { FlowDiagram } from '../components/FlowDiagram.tsx';
 import { Ic } from '../components/Icons.tsx';
 import { ProjectsOfCats } from '../components/ProjectsOfCats.tsx';
+import { AiTag } from '../components/UpdateBits.tsx';
 import { StandThemeButton } from '../components/WatchBits.tsx';
 import { typeInfo } from '../content.ts';
-import { shortDate, todayJst } from '../lib/dates.ts';
+import { shortDate } from '../lib/dates.ts';
 import {
   amountAndChangeSources,
   changeOf,
@@ -39,7 +40,7 @@ import { breakdownPatch, pickAction, revealDelta, selectionArg, wholePatch, type
 import { choOf, fmtCho, totalOf, type Unit } from '../lib/format.ts';
 import { fmtShare } from '../lib/yen.ts';
 import { prefersReducedMotion } from '../lib/hooks.ts';
-import { pickByTheme, stageName } from '../lib/updates.ts';
+import { aiWritten, pickByTheme, stageText } from '../lib/updates.ts';
 import { useApp, useUi } from '../state/context.ts';
 import { argText } from '../state/route.ts';
 import { currentFlow, type FlowMode } from '../state/store.ts';
@@ -628,7 +629,8 @@ function Detail({ flow, node: nd, nav }: { flow: FlowModel; node: FlowNode; nav:
   // 「産業・エネルギー（食料・エネルギー・中小企業）」のように、名前に説明を足しただけのときは、それを名前にする
   const title = u && u.long.startsWith(u.name + '（') ? u.long : nd.name;
   const term = officialTerm(budget, nd);
-  const related = theme ? pickByTheme(model.updates, theme, 2, todayJst(store.now())) : [];
+  const { today } = useUi();
+  const related = theme ? pickByTheme(model.updates, theme, 2, today) : [];
   const programs = u ? model.programs.filter(p => p.theme === u.theme).slice(0, 2) : [];
   const cats = projectCatsOf(budget, nd);
   const pop = popSource(budget);
@@ -734,8 +736,12 @@ function Detail({ flow, node: nd, nav }: { flow: FlowModel; node: FlowNode; nav:
           <p className="d-sub">関連する動き</p>
           {related.map(x => (
             <button className="d-link" type="button" key={x.id} onClick={() => store.openUpdate(x.id)}>
-              <span className="d-link-t">{x.title}</span>
-              <span className="d-link-m">{[shortDate(x.date), typeInfo(x.type).n, stageName(x)].filter(Boolean).join(' ・ ')}</span>
+              <span className="d-link-t">
+                {x.title}
+                {aiWritten(x) && <AiTag />}
+              </span>
+              {/* 公募・意見募集は、きょうの状態と日付（締切を過ぎたら「…は12月18日で終了」） */}
+              <span className="d-link-m">{[shortDate(x.date), typeInfo(x.type).n, stageText(x, today)].filter(Boolean).join(' ・ ')}</span>
               <Ic name="chev" />
             </button>
           ))}

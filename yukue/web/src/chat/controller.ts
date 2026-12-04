@@ -12,7 +12,6 @@ import type { ChatTurn } from '../../../shared/chat.ts';
 import { CHAT_GREETING } from '../content.ts';
 import { fileStatus, type OptionalKey } from '../data/load.ts';
 import type { Model } from '../data/model.ts';
-import { todayJst } from '../lib/dates.ts';
 import type { AppStore } from '../state/store.ts';
 import type { SourceLink } from '../types.ts';
 import { applyChatEffects, retryAct, retryFileOf, retryOutcome, runViewAction } from './actions.ts';
@@ -292,6 +291,9 @@ export class ChatController {
       runViewAction(store, a.run);
     };
     try {
+      // きょうは、画面と同じ1か所（state.today）から。聞いたときに日本時間の日付が変わっていれば、先に画面ごと新しい日にする
+      // （0時のタイマーより先に聞かれても、画面と答えが別の日にならない）
+      store.checkDay();
       // 送る前に、いま保存されている設定を読み直す（ほかのタブで「設定の要約をAIに送る」を切っていたら、知らせを取りこぼしたタブでも送らない）
       const st = store.latest();
       const reply = await this.provider.ask(
@@ -300,7 +302,7 @@ export class ChatController {
           model: store.model,
           state: st,
           screen: screenLabel(store.model, st),
-          today: todayJst(store.now()),
+          today: st.today,
           history,
           ai: this.state.ai,
           // ウォッチが保存できていないときだけ：保存されているウォッチ（答えが「このタブの中だけ」と言い分けるため）

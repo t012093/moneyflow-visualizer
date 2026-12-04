@@ -14,10 +14,12 @@ import { heldCount, RS_SOURCE_ID } from '../data/runs.ts';
 import type { RecordState } from './about.ts';
 import { calendarWhen, daysBetween, monthDay, parseYmd } from './dates.ts';
 import { cutoffOf, isOpenNow } from './find.ts';
+import { isListedGrant, jgrantPhase } from './jgrants.ts';
 import { amountParts, choOf, totalOf, type AmountParts } from './format.ts';
 import { changeOf, changeText, citedSources, type ChangeText } from './flowDetail.ts';
 import { POOL_ID } from './flowModel.ts';
 import { tidyText } from './text.ts';
+import { aiWritten, matterAi } from './updates.ts';
 import { canonicalKey, jgrantKey, NEAR_DAYS, programKey, updateKey, type WatchIndex } from './watch.ts';
 
 /* ---------- お金の流れ：1本の帯 ---------- */
@@ -117,6 +119,8 @@ export interface HomeAgendaRow {
   note: string;
   /** 開く先（無ければ null） */
   href: string | null;
+  /** 題（や、案件の名前）が、AIが書いた動きの文か（行に「AI要約」の札を付ける。lib/updates.ts の aiWritten・matterAi） */
+  ai?: boolean;
 }
 
 export interface AgendaInput {
@@ -143,9 +147,11 @@ export interface AgendaOptions {
 
 const norm = (s: string): string => tidyText(s).normalize('NFKC');
 
-/** 受付中か（受付が始まっていて、締切を過ぎていない） */
-export const isOpenGrant = (g: Pick<JGrant, 'start' | 'end'>, today: string): boolean =>
-  (!g.start || g.start <= today) && (!g.end || g.end >= today);
+/**
+ * 受付中か（新しく申し込む公募で、受付が始まっていて、締切を過ぎていない）。決まりは lib/jgrants.ts の jgrantPhase
+ * （採択のあとの手続き・練習用の窓口は、受付中として数えない）
+ */
+export const isOpenGrant = (g: Pick<JGrant, 'start' | 'end' | 'procedure'>, today: string): boolean => jgrantPhase(g, today) === 'open';
 
 /** 人が書いた動きか（人が書いた予定と同じく、先に残す） */
 const isCuratedUpdate = (u: Pick<UpdateItem, 'sourceId' | 'enriched'>): boolean => u.sourceId === 'curated' || u.enriched === 'curated';
@@ -226,7 +232,8 @@ export function homeAgenda(input: AgendaInput, today: string, opt: AgendaOptions
     when: calendarWhen(u.deadline ?? ''),
     title: u.title,
     note: u.ministry ? `締切 ・ ${u.ministry}` : '締切',
-    href: input.hasUpdate(u.id) ? routeHref('updates', textArg(u.id)) : null
+    href: input.hasUpdate(u.id) ? routeHref('updates', textArg(u.id)) : null,
+    ...(aiWritten(u) ? { ai: true } : {})
   });
   for (const u of withDeadline) {
     if (!isCuratedUpdate(u)) continue;
@@ -249,11 +256,15 @@ export function homeAgenda(input: AgendaInput, today: string, opt: AgendaOptions
     auto.push(updateRow(u, key));
   }
 
+  // 案件の名前は、同じIDの動きから写す（その動きをAIが書いていれば、札を付ける）
+  let upById: Map<string, UpdateItem> | null = null;
   for (const m of input.matters) {
     if (!m.top || !m.next || coveredMatters.has(m.id)) continue;
     const key = `matter:${m.id}`;
     if (!take(key)) continue;
-    undated.push({ key, kind: 'matter', date: null, days: null, when: m.next.when, title: m.next.what, note: `次の節目 ・ ${m.title}`, href: routeHref('watch', textArg(m.id)) });
+    upById ??= new Map(input.updates.map(u => [u.id, u]));
+    const ai = matterAi(m, upById);
+    undated.push({ key, kind: 'matter', date: null, days: null, when: m.next.when, title: m.next.what, note: `次の節目 ・ ${m.title}`, href: routeHref('watch', textArg(m.id)), ...(ai ? { ai: true } : {}) });
   }
 
   const byDate = (a: HomeAgendaRow, b: HomeAgendaRow): number => ((a.date ?? '') < (b.date ?? '') ? -1 : (a.date ?? '') > (b.date ?? '') ? 1 : 0);
@@ -276,19 +287,22 @@ export function homeAgenda(input: AgendaInput, today: string, opt: AgendaOptions
 /* ---------- 制度・補助金の数 ---------- */
 
 /**
- * 受付中の補助金（Jグランツ）の数と、そのうち締切まで days 日以内（きょうと、ちょうど days 日後を含む）のものの数。
- * 日数は、ウォッチの「締切まで14日以内」と同じ（lib/watch.ts の NEAR_DAYS）
+ * 受付中の補助金（Jグランツ）の数（open）と、そのうち受付の始まる前のもの（soon）、締切まで days 日以内（きょうと、ちょうど days 日後を含む）のもの（closing）の数。
+ * open は「制度をさがす」の一覧・このサイトについて・さがすの数と同じ数え方（lib/jgrants.ts の isListedGrant。
+ * 採択のあとの手続き・練習用の窓口は数えない。AIのサーバーと同じ）。日数は、ウォッチの「締切まで14日以内」と同じ（lib/watch.ts の NEAR_DAYS）
  */
-export function grantCounts(items: readonly JGrant[], today: string, days = NEAR_DAYS): { open: number; closing: number } {
+export function grantCounts(items: readonly JGrant[], today: string, days = NEAR_DAYS): { open: number; soon: number; closing: number } {
   let open = 0;
+  let soon = 0;
   let closing = 0;
   for (const g of items) {
-    if (!isOpenGrant(g, today)) continue;
+    if (!isListedGrant(g, today)) continue;
     open++;
+    if (jgrantPhase(g, today) === 'soon') soon++;
     const n = g.end ? daysBetween(today, g.end) : null;
     if (n != null && n >= 0 && n <= days) closing++;
   }
-  return { open, closing };
+  return { open, soon, closing };
 }
 
 /* ---------- 動きのまとめの見出し ---------- */

@@ -1,14 +1,18 @@
 /**
  * 政策の動き：法律・予算・税・制度・補助金・そのほかの発表を、種類と段階をそろえて並べる。
  * どの項目も「ウォッチする」ことができ、ウォッチ中の項目には、たたんだ行にも印を付ける。
+ * 公募・意見募集は、きょうの日付で状態を決めて印にする（締切を過ぎたら「…は終了」と、その日。lib/updates.ts の callState）。
+ * 題は発表元の言葉のまま。AIが書いた題・要約には「AI要約」の札。見出しの上には、この一覧を集めた日時（毎日とは言わない）。
  */
 import { useMemo } from 'react';
 import { Chip, Dot, SrcLinks, Steps } from '../components/Bits.tsx';
 import { Ic } from '../components/Icons.tsx';
+import { AiTag, CallChip } from '../components/UpdateBits.tsx';
 import { DeadlineButton, OpenPoints, useWatchKept, WatchActs, watchingLabel, WatchButton } from '../components/WatchBits.tsx';
 import { TYPES, TYPE_IDS, isThemeId, typeInfo } from '../content.ts';
-import { dateLabel, deadlineLabel, todayJst } from '../lib/dates.ts';
-import { filterUpdates, groupByDay, safeLinks, stageName } from '../lib/updates.ts';
+import { agoText } from '../lib/about.ts';
+import { dateLabel, deadlineLabel } from '../lib/dates.ts';
+import { aiWritten, callState, filterUpdates, groupByDay, safeLinks, stageText, stepLabel } from '../lib/updates.ts';
 import { updateKey } from '../lib/watch.ts';
 import { useApp, useUi } from '../state/context.ts';
 import type { DocKind, DocLink, DocPoint, ThemeId, UpdateItem } from '../types.ts';
@@ -16,7 +20,7 @@ import type { DocKind, DocLink, DocPoint, ThemeId, UpdateItem } from '../types.t
 export function UpdatesView() {
   const { store, model } = useApp();
   const st = useUi();
-  const today = todayJst(store.now());
+  const today = st.today;
 
   const list = useMemo(
     () => filterUpdates(model.updates, { type: st.upType, theme: st.upTheme, query: st.upQuery, showAll: st.upAll }),
@@ -33,10 +37,21 @@ export function UpdatesView() {
     return Object.keys(model.budget.themes).filter((k): k is ThemeId => isThemeId(k) && present.has(k));
   }, [model, st.upAll, st.upTheme]);
 
+  // この一覧を集めた日時（ホームと「このサイトについて」の「データを集めた日時」と同じ言い方。読めなければ出さない）
+  const collected = agoText(model.data.updates.generatedAt, today);
+
   return (
     <section className="view" id="v-updates" data-view="updates">
       <header className="vh">
-        <p className="eyebrow">毎日更新 ・ 各府省・国会・Jグランツから</p>
+        <p className="eyebrow">
+          {collected && (
+            <>
+              <span className="up-at">{`集めた日時 ${collected}`}</span>
+              {' ・ '}
+            </>
+          )}
+          各府省・国会・Jグランツから
+        </p>
         <h1 className="vt">政策の動き</h1>
         <p className="lead">
           法律、予算、税、制度、補助金。発表元がちがっても、「種類」と「いまの段階」をそろえて1か所に並べます。
@@ -189,7 +204,9 @@ function UpdateCard({ u, open, today, watched }: { u: UpdateItem; open: boolean;
   const { store, chat, model } = useApp();
   const type = typeInfo(u.type);
   const stage = u.stage;
-  const stageLabel = stageName(u);
+  // 公募・意見募集は、きょうの状態（締切を過ぎたら「…は終了」と、その日）。ほかの段階は、データの呼び名
+  const call = callState(u, today);
+  const stageLabel = call ? null : stageText(u, today);
   const deadline = deadlineLabel(u.deadline, today);
   const bodyId = `upb-${u.id}`;
   const links = safeLinks(u.links);
@@ -209,9 +226,9 @@ function UpdateCard({ u, open, today, watched }: { u: UpdateItem; open: boolean;
           {type.n}
         </span>
         <span className="up-title">{u.title}</span>
-        {stage && stageLabel && (
-          <span className="up-stage" title={stage.steps.join(' → ')}>
-            {stageLabel}
+        {stage && (call || stageLabel) && (
+          <span className="up-stage" title={stage.steps.map(stepLabel).join(' → ')}>
+            {call ? <CallChip s={call} /> : stageLabel}
             <Steps stage={stage} />
           </span>
         )}
@@ -223,8 +240,8 @@ function UpdateCard({ u, open, today, watched }: { u: UpdateItem; open: boolean;
           </span>
           {u.ministry && <span>{u.ministry}</span>}
           {u.amount && <span>{u.amount}</span>}
-          {deadline && <span>{deadline}</span>}
-          {u.enriched === 'ai' && <span className="tag">AI要約</span>}
+          {call ? <span className={call.phase === 'closed' ? 'up-closed' : undefined}>{call.line}</span> : deadline && <span>{deadline}</span>}
+          {aiWritten(u) && <AiTag />}
           {watched && (
             <span className="w-on">
               {kept ? <i className="keep-dot" aria-hidden="true" /> : <Ic name="eye" />}
@@ -284,7 +301,8 @@ function UpdateCard({ u, open, today, watched }: { u: UpdateItem; open: boolean;
             </p>
           )}
           {stage && (
-            <p className="src">{`段階：${stage.steps.map((s, i) => (i === stage.index ? `【${s}】` : s)).join(' → ')}`}</p>
+            // 段階の名前は、状態を言わない呼び名（「公募中」→「公募」）。締切を過ぎたかどうかは、上の印と日付で言う
+            <p className="src">{`段階：${stage.steps.map((s, i) => (i === stage.index ? `【${stepLabel(s)}】` : stepLabel(s))).join(' → ')}`}</p>
           )}
           {!u.qa && !formal && !links.length && !stage && !docs.length && <p className="src">この発表には、一次情報のリンクがありません。</p>}
         </div>

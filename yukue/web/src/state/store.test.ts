@@ -387,8 +387,9 @@ describe('ウォッチ', () => {
     });
     store.watchMatter('m:hosei2');
     store.toggleDeadline('jg:j1');
-    // 3週間あとに開く
+    // 3週間あとに開く（開いたままのタブなら、タブがまた見えたときか0時に、ストアが日付をそろえる：checkDay）
     clock = new Date('2026-12-02T03:00:00.000Z');
+    store.checkDay();
     const sum = store.watchSummary();
     // 新しい順：近づいた締切（日付は締切の日、12/10）、政府案の決定（11/28）、編成の指示（11/24）
     expect(sum.changes.map(c => [c.key, c.date])).toEqual([
@@ -485,5 +486,102 @@ describe('起動のあとに届いたファイル（replaceModel）', () => {
     expect(retryFile).toHaveBeenCalledWith('jgrants');
     // わたされていなければ、何もしない
     expect(() => new AppStore(makeModel(), env('')).retryFile('run')).not.toThrow();
+  });
+});
+
+describe('開いたままのタブで日付が変わる（checkDay）', () => {
+  let ls: ReturnType<typeof fakeStorage>;
+  beforeEach(() => {
+    ls = fakeStorage();
+    vi.stubGlobal('localStorage', ls);
+  });
+  afterEach(() => vi.unstubAllGlobals());
+
+  /** 日本時間の 12月4日 23:59:30 から始まる時計と、日付の見張り（onDayCheck）の受け口 */
+  function tab(hash = '') {
+    const t = { now: new Date('2026-12-04T14:59:30.000Z'), check: null as (() => void) | null, stopped: 0 };
+    const env: Env = {
+      readHash: () => hash,
+      writeHash: () => undefined,
+      isOverlay: () => false,
+      now: () => t.now,
+      onDayCheck: fn => {
+        t.check = fn;
+        return () => t.stopped++;
+      }
+    };
+    const model = makeModel({
+      updates: { generatedAt: '', items: [update({ id: 'pc:1', type: 'system', deadline: '2026-12-04' })] },
+      jgrants: { generatedAt: '', items: [jgrant({ id: 'j1', end: '2026-12-05' })] },
+      waiting: [DATA_FILES.matters]
+    });
+    const store = new AppStore(model, env);
+    let changes = 0;
+    store.subscribe(() => changes++);
+    return { store, t, changes: () => changes };
+  }
+
+  it('きょうは、開いたときの日本時間の日付。時計が進んでも、そろえるまでは同じ（1つの画面に2つの「きょう」を出さない）', () => {
+    const { store, t, changes } = tab();
+    expect(store.getState().today).toBe('2026-12-04');
+    const sum = store.watchSummary();
+    t.now = new Date('2026-12-04T15:00:01.000Z');
+    expect(store.getState().today).toBe('2026-12-04');
+    expect(store.watchSummary()).toBe(sum);
+    expect(changes()).toBe(0);
+  });
+
+  it('日付が変わっていれば、1回の知らせで入れかえる。変わっていなければ、何もしない（描き直さない）', () => {
+    const { store, t, changes } = tab();
+    store.checkDay();
+    expect(changes()).toBe(0);
+    t.now = new Date('2026-12-04T15:00:00.000Z');
+    store.checkDay();
+    expect(store.getState().today).toBe('2026-12-05');
+    expect(changes()).toBe(1);
+    store.checkDay();
+    expect(changes()).toBe(1);
+  });
+
+  it('入れかえても、開いている項目・打った文字・絞り込みはそのまま。ウォッチのまとめは、新しい日付で作り直す', () => {
+    const { store, t } = tab();
+    store.openUpdate('pc:1');
+    store.setUpQuery('意見');
+    store.setJgQuery('省エネ');
+    store.toggleDeadline('jg:j1');
+    const before = store.watchSummary();
+    expect(before.deadlines.map(d => d.left)).toEqual([1]);
+    const was = store.getState();
+    t.now = new Date('2026-12-04T15:00:00.050Z');
+    store.checkDay();
+    const now = store.getState();
+    expect(now).toMatchObject({ today: '2026-12-05', view: was.view, openUp: 'pc:1', upQuery: '意見', jgQuery: '省エネ', upLimit: was.upLimit, watch: was.watch });
+    const after = store.watchSummary();
+    expect(after).not.toBe(before);
+    expect(after.deadlines.map(d => d.left)).toEqual([0]);
+  });
+
+  it('届くのを待っているアドレスの相手（#watch/案件）は、日付が変わっても残す（読む人の操作ではないので）', () => {
+    const { store, t } = tab();
+    const s = new AppStore(makeModel({ waiting: [DATA_FILES.matters] }), {
+      readHash: () => 'watch/m:hosei2',
+      writeHash: () => undefined,
+      isOverlay: () => false,
+      now: () => t.now
+    });
+    t.now = new Date('2026-12-05T01:00:00.000Z');
+    s.checkDay();
+    s.replaceModel(makeModel({ matters: { generatedAt: '', items: [matter({ id: 'm:hosei2', title: '第2次補正予算' })] } }), { reveal: true });
+    expect(s.getState().reveal).toMatchObject({ kind: 'watch', id: 'wa-m:hosei2' });
+    expect(store.getState().today).toBe('2026-12-04');
+  });
+
+  it('ブラウザーの見張り（onDayCheck）に checkDay をわたし、dispose でやめる', () => {
+    const { store, t } = tab();
+    t.now = new Date('2026-12-05T08:00:00.000Z');
+    t.check?.();
+    expect(store.getState().today).toBe('2026-12-05');
+    store.dispose();
+    expect(t.stopped).toBe(1);
   });
 });

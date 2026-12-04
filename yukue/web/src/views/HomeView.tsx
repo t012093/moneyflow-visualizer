@@ -5,21 +5,22 @@
  * 事業と支出先（収集の記録にある数。大きなファイルは読まない）・制度と補助金の数、データの新しさの一行。
  * 決まりごと（帯・締切と予定・数・新しさ）は lib/home.ts。
  */
-import { useMemo, type FormEvent } from 'react';
+import { useMemo, type FormEvent, type ReactNode } from 'react';
 import { Chip, Dot, SrcLink } from '../components/Bits.tsx';
 import { FileNote, fileWaits, watchNeeds } from '../components/FileNote.tsx';
 import { Ic } from '../components/Icons.tsx';
+import { AiTag } from '../components/UpdateBits.tsx';
 import { typeInfo } from '../content.ts';
 import { fileStatus, type OptionalKey } from '../data/load.ts';
 import { useRunRecords, type RunRecords } from '../data/runs.ts';
 import { collectionStatus, DATA_CREDITS, groupLine, JGRANTS_PORTAL } from '../lib/about.ts';
-import { shortDate, stampJst, todayJst } from '../lib/dates.ts';
+import { shortDate, stampJst } from '../lib/dates.ts';
 import { shortSourceName } from '../lib/flowDetail.ts';
 import { amountLabel, briefHeading, briefQuestion, grantCounts, homeAgenda, projectsFigure, shareText, spendingBar, type HomeAgendaRow } from '../lib/home.ts';
 import { localBoxId } from '../lib/nav.ts';
 import { count } from '../lib/projects.ts';
 import { plainSearchArg } from '../lib/search/arg.ts';
-import { pickByTheme, resolveBriefing, safeLinks, stageName } from '../lib/updates.ts';
+import { aiWritten, pickByTheme, resolveBriefing, safeLinks, stageText } from '../lib/updates.ts';
 import { changeMeta, hasWatches } from '../lib/watch.ts';
 import { useApp, useUi } from '../state/context.ts';
 import { routeHref, textArg } from '../state/route.ts';
@@ -34,7 +35,7 @@ const HOME_Q = localBoxId('home') ?? 'homeQ';
 export function HomeView() {
   const { store, model } = useApp();
   const { data } = model;
-  const today = todayJst(store.now());
+  const { today } = useUi();
   // 収集の記録（政策の動きと補助金・事業と目録）。「このサイトについて」と同じものから、データの新しさを書く
   const records = useRunRecords(data, () => store.retryFile('run'));
 
@@ -183,7 +184,7 @@ const BRIEF_FILES: readonly OptionalKey[] = ['briefing'];
 function BriefBlock() {
   const { store, chat, model } = useApp();
   const { data } = model;
-  const today = todayJst(store.now());
+  const { today } = useUi();
   const stamp = stampJst(data.updates.generatedAt);
   // まとめが届くまでは、代わりの動きも出さない（届いたときに、押せるものが入れかわらないように）。読めなかったら、代わりの動きと、そう伝える1行
   const waiting = fileStatus(data, 'briefing').state === 'waiting';
@@ -200,18 +201,22 @@ function BriefBlock() {
         <p className="eyebrow">{stamp ? `${stamp.date} ${stamp.dow} ・ ${stamp.time} 更新` : ''}</p>
       </div>
       <div className="brief-list">
-        {tops.map(({ update: u, text }) => (
+        {/* AIが書いた文は、その行の下の1行に「AI要約」の札（文は2行で切るので、札は文のあとに置かない）。
+            公募・意見募集は、きょうの状態と日付（lib/updates.ts の stageText） */}
+        {tops.map(({ update: u, text, ai }) => (
           <button className="brief-item" type="button" key={u.id} onClick={() => store.openUpdate(u.id)}>
             <Dot color={model.themeVar(u.theme)} />
             <span className="brief-t">{text}</span>
-            <span className="brief-m">{metaLine([typeInfo(u.type).n, stageName(u), u.ministry])}</span>
+            <span className="brief-m">
+              {metaLine([typeInfo(u.type).n, stageText(u, today), u.ministry])}
+              {ai && <AiTag />}
+            </span>
           </button>
         ))}
         {waiting ? <FileNote keys={BRIEF_FILES} /> : !tops.length && <p className="empty">動きのまとめは、まだありません。</p>}
       </div>
       {!waiting && <FileNote keys={BRIEF_FILES} />}
       <p className="brief-foot">
-        {data.briefing?.method === 'ai' && tops.length > 0 && <span className="tag">AI要約</span>}
         {tops.length > 0 && <span>{`一次情報 ${sources}件にもとづく`}</span>}
         <a className="lnk" href={routeHref('updates')}>
           政策の動きをすべて見る
@@ -232,7 +237,7 @@ function WatchBlock({ today }: { today: string }) {
   const sum = store.watchSummary();
   const follow = st.watch.follow;
   const followed = useMemo(() => follow.flatMap(t => pickByTheme(model.updates, t, 1, today)), [model.updates, follow, today]);
-  const rowMeta = (u: UpdateItem): string => metaLine([model.themeName(u.theme), typeInfo(u.type).n, stageName(u)]);
+  const rowMeta = (u: UpdateItem): string => metaLine([model.themeName(u.theme), typeInfo(u.type).n, stageText(u, today)]);
   // ウォッチ中の案件・待ち受け・補助金の締切は、そのファイルが届くまで（読めなかったときも）変化を言い切れない
   const needs = watchNeeds(st.watch);
   const unsure = fileWaits(model.data, needs);
@@ -257,14 +262,20 @@ function WatchBlock({ today }: { today: string }) {
           ? sum.changes.slice(0, 3).map(c => (
               <button className="row" type="button" key={c.key} onClick={() => store.showWatch(c.target)}>
                 <span className="row-d">{shortDate(c.date)}</span>
-                <span className="row-t">{c.text}</span>
+                <span className="row-t">
+                  {c.text}
+                  {c.ai && <AiTag />}
+                </span>
                 <span className="row-s">{changeMeta(c.kind, c.of)}</span>
               </button>
             ))
           : sum.upcoming.slice(0, 3).map(r => (
               <button className="row" type="button" key={r.target + r.text} onClick={() => store.showWatch(r.target)}>
                 <span className="row-d">{r.date ? shortDate(r.date) : 'これから'}</span>
-                <span className="row-t">{r.text}</span>
+                <span className="row-t">
+                  {r.text}
+                  {r.ai && <AiTag />}
+                </span>
                 <span className="row-s">{changeMeta(r.kind, r.of)}</span>
               </button>
             ))}
@@ -297,7 +308,10 @@ function WatchBlock({ today }: { today: string }) {
               {followed.map(u => (
                 <button className="row" type="button" key={u.id} onClick={() => store.openUpdate(u.id)}>
                   <span className="row-d">{shortDate(u.date)}</span>
-                  <span className="row-t">{u.title}</span>
+                  <span className="row-t">
+                    {u.title}
+                    {aiWritten(u) && <AiTag />}
+                  </span>
                   <span className="row-s">{rowMeta(u)}</span>
                 </button>
               ))}
@@ -386,7 +400,10 @@ function AgendaBlock({ today }: { today: string }) {
               <>
                 <AgendaLeft row={r} />
                 <span className="ag-main">
-                  <span className="ag-t">{r.title}</span>
+                  <span className="ag-t">
+                    {r.title}
+                    {r.ai && <AiTag />}
+                  </span>
                   <span className="ag-m">{metaLine([r.when, r.note])}</span>
                 </span>
               </>
@@ -426,7 +443,7 @@ function AgendaBlock({ today }: { today: string }) {
 /* ---------- 事業と支出先、制度・補助金 ---------- */
 
 /** 数の1行（大きな数と小さな単位）。読み込み中は「—」で場所をとり、読み上げない */
-function FigLine({ n, unit, near }: { n: number | null; unit: string; near?: boolean }) {
+function FigLine({ n, unit, near }: { n: number | null; unit: ReactNode; near?: boolean }) {
   return (
     <span data-near={near ? 'true' : undefined} aria-hidden={n == null ? true : undefined}>
       <b>{n == null ? '—' : count(n)}</b>
@@ -513,7 +530,20 @@ function GrantsFigure({ today }: { today: string }) {
       ) : (
         <p className="fig-n">
           {waiting && <span className="sr">受付中の補助金の数を読み込んでいます</span>}
-          <FigLine n={waiting ? null : n.open} unit="件の補助金が受付中" />
+          {/* 数は「制度をさがす」の一覧と同じ（受付の始まる前のものも入る。そういうものがあれば、そう言う） */}
+          {/* かっこの中（受付前の数）は、途中で折り返さない（狭い画面では、かっこごと次の行へ） */}
+          <FigLine
+            n={waiting ? null : n.open}
+            unit={
+              !waiting && n.soon ? (
+                <>
+                  件の補助金が受付中・受付前<span className="fig-nw">{`（受付前は${count(n.soon)}件）`}</span>
+                </>
+              ) : (
+                '件の補助金が受付中'
+              )
+            }
+          />
           <FigLine n={waiting ? null : n.closing} unit="件は2週間以内に締切" near={!waiting && n.closing > 0} />
         </p>
       )}

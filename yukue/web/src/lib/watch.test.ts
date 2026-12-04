@@ -113,6 +113,20 @@ describe('条件に合うものをさがす', () => {
     expect(keys(readCond('栃木県のDXの補助金'))).toEqual(['jg:multi']);
   });
 
+  it('採択のあとの手続き・練習用の窓口（procedure）は、索引に入れず、待ち受けに合わせず、新しい補助金として知らせない', () => {
+    const proc = [
+      jgrant({ id: 'koufu', title: '［第十回］省エネ補助金（交付申請等）', start: '2026-11-28', end: '2026-12-20', procedure: true }),
+      jgrant({ id: 'renshu', title: '申請練習用 省エネ補助金【補助金の支払いはありません】', start: '2026-11-28', end: null, procedure: true })
+    ];
+    const ix = buildWatchIndex({ updates, updatesAt: '', jgrants: [...grants, ...proc], jgrantsAt: '', programs: progs });
+    expect(ix.byKey.has('jg:koufu')).toBe(false);
+    expect(ix.candidates.some(c => c.id === 'koufu' || c.id === 'renshu')).toBe(false);
+    expect(hitsOf(readCond('省エネの補助金'), ix, TODAY, themeName).map(h => h.c.key)).toEqual(['jg:later', 'jg:shoene', 'prog:hojo']);
+    // 前回見たあと（11月28日）に受付が始まったが、新しく合ったものとしては出さない
+    const sum = summarizeWatch({ ...emptyWatch(new Date(SEEN)), conds: [readCond('省エネの補助金')] }, ix, { matterOf: () => null, themeName }, TODAY);
+    expect(sum.changes.some(c => /交付申請|練習用/.test(c.text))).toBe(false);
+  });
+
   it('種類を言わなければ、補助金・制度の動きと制度から。法律と税は、種類を言ったときだけ', () => {
     expect(keys(readCond('省エネ'))).toEqual(['jg:later', 'jg:shoene', 'prog:hojo']);
     expect(keys(readCond('省エネの法律'))).toEqual(['up:gian:shoene']);
@@ -491,6 +505,79 @@ describe('前回見たときからの変化', () => {
     const w: WatchState = { ...emptyWatch(new Date(seen)), matters: [{ id: budget.id, cur: 1, title: '' }] };
     const sum = summarizeWatch(w, ix, { matterOf: id => (id === budget.id ? budget : null), themeName }, TODAY);
     expect(sum.changes.map(c => c.text)).toEqual(['基本方針の原案', '建議']);
+  });
+
+  it('段階が進んだことは、段階の名前で言う（「公募中」は「公募」。きょうの状態は言わない）', () => {
+    const call: Matter = matter({ id: 'm:call', title: '補助金の案件', steps: ['予告', '公募中', '審査', '採択'], cur: 1, events: [{ date: '2026-10-01', at: 0, text: '予告' }], updatedAt: '2026-10-01' });
+    const w: WatchState = { ...base, matters: [{ id: 'm:call', cur: 0, title: '' }], conds: [], deadlines: [] };
+    const sum = summarizeWatch(w, index, { matterOf: id => (id === call.id ? call : null), themeName }, TODAY);
+    expect(sum.changes.map(c => c.text)).toEqual(['段階が「公募」に進みました']);
+    const next = summarizeWatch({ ...w, seen: '2026-12-02T03:00:00.000Z', matters: [{ id: 'm:call', cur: 0, title: '' }] }, index, { matterOf: id => (id === call.id ? { ...call, cur: 0 } : null), themeName }, TODAY);
+    expect(next.upcoming.map(r => r.text)).toEqual(['次は「公募」']);
+  });
+
+  describe('AIが書いた題（動きの enriched が ai）は、行と答えに札を付けられるように ai の印を持つ', () => {
+    const AI = 'pc:ai';
+    const ups = [
+      update({ id: AI, type: 'system', theme: 'social', title: 'AIの題：省令の改正案への意見募集', enriched: 'ai', firstSeen: '2026-11-30T00:00:00.000Z', deadline: '2026-12-11' }),
+      update({ id: 'pc:human', type: 'system', theme: 'social', title: '人の題：省令の改正案への意見募集', firstSeen: '2026-11-30T00:00:00.000Z', deadline: '2026-12-12' }),
+      // Jグランツの補助金と同じものとしてまとめる、AIが書いた動き（題は補助金の名前、知らせる題は動きの題）
+      update({ id: 'up:jg-ai', type: 'grant', theme: 'industry', title: 'AIの題：省エネ補助金の公募', enriched: 'ai', firstSeen: '2026-11-30T00:00:00.000Z', links: [{ name: 'Jグランツ', url: 'https://www.jgrants-portal.go.jp/subsidy/shoene' }] })
+    ];
+    const ix = buildWatchIndex({ updates: ups, updatesAt: '', jgrants: grants, jgrantsAt: '', programs: [] });
+    // 案件の題は、同じIDの動き（AIが書いた）から写したもの。出来事の文は、もとになった動きの題
+    const aiMatter: Matter = matter({ id: AI, title: 'AIの題：省令の改正案への意見募集', type: 'system', steps: ['検討', '意見募集', '決定', '開始'], cur: 1, events: [{ date: '2026-11-30', at: 1, text: 'AIの題：省令の改正案への意見募集', updateId: AI }], updateIds: [AI], next: { at: 2, when: '未定', what: '省令の決定' }, updatedAt: '2026-11-30' });
+    const humanMatter: Matter = matter({ id: 'm:human', title: '人が定義した案件', cur: 1, events: [{ date: '2026-11-30', at: 1, text: 'AIの題：省令の改正案への意見募集', updateId: AI }], updatedAt: '2026-11-30' });
+    const ms = new Map([aiMatter, humanMatter].map(m => [m.id, m]));
+    const dps = { matterOf: (id: string) => ms.get(id) ?? null, themeName };
+
+    it('索引：動きの候補と、AIが書いた動きのID。Jグランツの補助金にまとめたものは、補助金の題（札なし）と、知らせる題（札あり）', () => {
+      expect(ix.byKey.get('up:' + AI)?.ai).toBe(true);
+      expect(ix.byKey.get('up:pc:human')?.ai).toBe(false);
+      expect([...ix.aiIds]).toEqual([AI, 'up:jg-ai']);
+      const jg = ix.byKey.get('jg:shoene');
+      expect([jg?.title, jg?.ai, jg?.news]).toEqual([grants[0]!.title, false, { title: 'AIの題：省エネ補助金の公募', firstSeen: '2026-11-30T00:00:00.000Z', ai: true }]);
+    });
+
+    it('締切の札：データの題がAIの題なら ai。ウォッチの控えの題だけのもの（データに無い）は付けない', () => {
+      const w: WatchState = { ...emptyWatch(new Date(SEEN)), deadlines: [{ key: 'up:' + AI, title: '', date: '2026-12-11' }, { key: 'up:pc:human', title: '', date: '2026-12-12' }, { key: 'up:gone', title: 'AIの題：消えた動き', date: '2026-12-20' }] };
+      expect(deadlineTiles(w, ix, TODAY).map(d => [d.key, d.ai])).toEqual([['up:' + AI, true], ['up:pc:human', false], ['up:gone', false]]);
+    });
+
+    it('変化とこれから：待ち受けの「…が出ました」、案件の出来事、締切が近づいたこと、次の節目に、題がAIのものなら ai', () => {
+      const flag = (rows: readonly { text: string; of: string; ai?: boolean }[]) => rows.map(r => [r.text, r.of, !!r.ai]);
+      const empty = emptyWatch(new Date(SEEN));
+      // 待ち受け：動きの題、Jグランツの補助金にまとめた動きの題（知らせる題）
+      const conds = summarizeWatch({ ...empty, conds: [readCond('省令の改正'), readCond('省エネの補助金')] }, ix, dps, TODAY);
+      expect(flag(conds.changes)).toEqual([
+        ['「AIの題：省令の改正案への意見募集」が出ました', '待ち受け「省令の改正」', true],
+        ['「人の題：省令の改正案への意見募集」が出ました', '待ち受け「省令の改正」', false],
+        ['「AIの題：省エネ補助金の公募」が出ました', '待ち受け「省エネの補助金」', true]
+      ]);
+      // 案件：題がAIの案件の出来事と、人が定義した案件にひも付いた、AIが書いた動きの出来事
+      const other: Matter = { ...humanMatter, events: [{ date: '2026-11-30', at: 1, text: 'AIの題：省エネ補助金の公募', updateId: 'up:jg-ai' }] };
+      const mdeps = { matterOf: (id: string) => (id === AI ? aiMatter : id === other.id ? other : null), themeName };
+      const evs = summarizeWatch({ ...empty, matters: [{ id: AI, cur: 1, title: '' }, { id: other.id, cur: 1, title: '' }] }, ix, mdeps, TODAY);
+      expect(flag(evs.changes)).toEqual([
+        ['AIの題：省令の改正案への意見募集', 'AIの題：省令の改正案への意見募集', true],
+        ['AIの題：省エネ補助金の公募', '人が定義した案件', true]
+      ]);
+      // 締切：題がAIのもの
+      const dl = summarizeWatch({ ...empty, deadlines: [{ key: 'up:' + AI, title: '', date: '2026-12-11' }, { key: 'up:pc:human', title: '', date: '2026-12-12' }] }, ix, dps, TODAY);
+      expect(flag(dl.changes)).toEqual([
+        ['締切が近づいています（あと10日）', '人の題：省令の改正案への意見募集', false],
+        ['締切が近づいています（あと9日）', 'AIの題：省令の改正案への意見募集', true]
+      ]);
+      // これから：締切の行と、案件の次の節目
+      const now = '2026-12-02T03:00:00.000Z';
+      const up = summarizeWatch({ ...empty, seen: now, matters: [{ id: AI, cur: 1, title: '' }, { id: 'm:human', cur: 1, title: '' }], deadlines: [{ key: 'up:' + AI, title: '', date: '2026-12-11' }] }, ix, dps, TODAY);
+      expect(up.changes).toEqual([]);
+      expect(flag(up.upcoming)).toEqual([
+        ['AIの題：省令の改正案への意見募集の締切', 'あと9日', true],
+        ['省令の決定', 'AIの題：省令の改正案への意見募集 ・ 未定', true],
+        ['次は「国会に提出」', '人が定義した案件 ・ 時期は、まだ示されていません', false]
+      ]);
+    });
   });
 
   it('日の分からない出来事（YYYY-MM）は、月で比べる', () => {

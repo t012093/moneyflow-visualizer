@@ -17,7 +17,6 @@ import { AI_PROFILE_LOCAL, AI_PROFILE_RULE, ASTEPS, LV } from '../content.ts';
 import { LAW_SECTION_ID } from '../lib/about.ts';
 import { apiBase, requestDraft } from '../lib/api.ts';
 import { draftText, hasDraft, newAppRecord } from '../lib/apply.ts';
-import { todayJst } from '../lib/dates.ts';
 import { askDraft, countPlaceholders, draftProfile, draftStep, splitPlaceholders } from '../lib/draft.ts';
 import { cardChecks, cutoffOf, fullDate, isOver, statusLine } from '../lib/find.ts';
 import { matchProgram } from '../lib/match.ts';
@@ -170,7 +169,7 @@ export function ApplyView() {
     );
   }
 
-  const today = todayJst(store.now());
+  const today = st.today;
   const a = st.apps[p.id] ?? newAppRecord();
   const m = matchProgram(p, st.pf);
   const d = ap.draft;

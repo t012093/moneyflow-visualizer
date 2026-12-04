@@ -10,7 +10,7 @@ import type { BudgetFile, CatalogFile, JGrant, Matter, Program, RsIndexFile, RsP
 import { cutNextText, cutoffOf, statusWord } from '../find.ts';
 import { amountParts, choOf } from '../format.ts';
 import { areaLabel, filterJGrants } from '../jgrants.ts';
-import { isHttps, safeLinks, stageName } from '../updates.ts';
+import { aiWritten, callKind, isCallStep, isHttps, matterAi, matterCallUpdate, safeLinks, stageName, stepLabel } from '../updates.ts';
 import { canonicalKey, programKey } from '../watch.ts';
 import { fmtYen } from '../yen.ts';
 import { makeDoc, rawField, type Corpora } from './engine.ts';
@@ -98,7 +98,11 @@ const UPDATE_FIELDS: readonly FieldSpec[] = [
   { key: 'amount', w: W.text, ex: true, label: '金額' }
 ];
 
-/** 政策の動き。同じ点数なら新しい順（同じ日なら重要度の高い順）。人事・入札・会見などは noise の印を付ける */
+/**
+ * 政策の動き。同じ点数なら新しい順（同じ日なら重要度の高い順）。人事・入札・会見などは noise の印を付ける。
+ * 公募・意見募集の段階にあるものは、段階の名前を説明に書かず、段階と締切を call に入れる（きょうの状態は、画面が日付で決める）。
+ * AIが書いた題・要約には ai の印
+ */
 export function updatesCorpus(items: readonly UpdateItem[]): Corpus {
   return corpus(
     'updates',
@@ -108,14 +112,17 @@ export function updatesCorpus(items: readonly UpdateItem[]): Corpus {
     (u, v) => makeDoc(v, ymdNumber(u.date) * 1000 + Math.max(0, Math.min(999, Math.round(u.importance))), { noise: u.noise }),
     u => {
       const t = typeInfo(u.type);
+      const call = u.stage && callKind(u) ? { stage: u.stage, ...(u.deadline ? { deadline: u.deadline } : {}) } : null;
       const out: HitBase = {
         kind: 'updates',
         id: u.id,
         title: u.title,
-        context: join([u.ministry, stageName(u)]),
+        context: join([u.ministry, !call && stageName(u)]),
         badge: { text: t.n, icon: t.i },
         href: routeHref('updates', textArg(u.id)),
-        external: false
+        external: false,
+        ...(call ? { call } : {}),
+        ...(aiWritten(u) ? { ai: true } : {})
       };
       return withSource(withDate(out, u.date, 'event'), safeLinks(u.links)[0]);
     }
@@ -149,8 +156,14 @@ export function matterHref(m: Matter): { href: string; external: boolean } {
   return { href: routeHref('watch', textArg(m.id)), external: false };
 }
 
-/** 追える案件。同じ点数なら、いちばん新しい出来事の日付が新しい順。行き先は matterHref */
-export function mattersCorpus(items: readonly Matter[]): Corpus {
+/**
+ * 追える案件。同じ点数なら、いちばん新しい出来事の日付が新しい順。行き先は matterHref。
+ * いまの段階が公募・意見募集なら、段階の名前を「いま：」として書かず、その段階の動きの段階と締切を call に入れる
+ * （ウォッチの案件の札と同じ lib/updates.ts の matterCall の決まり。きょうの状態は、画面が日付で決める）。
+ * 締切の日付が分からなければ、段階の名前だけ（「意見募集」。いまの状態は言わない）。
+ * 題・要約が、AIが書いた動きから写したものなら ai の印（lib/updates.ts の matterAi）
+ */
+export function mattersCorpus(items: readonly Matter[], upById: ReadonlyMap<string, UpdateItem> = new Map()): Corpus {
   return corpus(
     'matters',
     MATTER_FIELDS,
@@ -160,13 +173,18 @@ export function mattersCorpus(items: readonly Matter[]): Corpus {
     m => {
       const t = typeInfo(m.type);
       const steps = matterSteps(m);
+      const step = steps?.label ?? '';
+      const callStep = isCallStep(step);
+      const u = callStep ? matterCallUpdate({ ...m, cur: steps?.cur ?? 0 }, upById) : null;
       const out: HitBase = {
         kind: 'matters',
         id: m.id,
         title: m.title,
-        context: join([steps?.label ? `いま：${steps.label}` : '', m.amount]),
+        context: join([u ? '' : callStep ? stepLabel(step) : step ? `いま：${step}` : '', m.amount]),
         badge: { text: t.n, icon: t.i },
-        ...matterHref(m)
+        ...matterHref(m),
+        ...(u?.stage ? { call: { stage: u.stage, ...(u.deadline ? { deadline: u.deadline } : {}) } } : {}),
+        ...(matterAi(m, upById) ? { ai: true } : {})
       };
       if (steps) out.steps = steps;
       return withSource(withDate(out, m.updatedAt, 'event'), safeLinks(m.links)[0]);
@@ -471,7 +489,7 @@ export function modelCorpora(model: Pick<Model, 'updates' | 'upById' | 'matters'
   };
   return {
     updates: updatesCorpus(model.updates),
-    matters: mattersCorpus(model.matters),
+    matters: mattersCorpus(model.matters, model.upById),
     programs: programsCorpus(model.programs, grants, { today, grantOf }),
     budget: budgetCorpus(model.budget)
   };

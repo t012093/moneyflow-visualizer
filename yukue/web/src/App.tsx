@@ -32,6 +32,7 @@ import { holdScroll } from './lib/readingHold.ts';
 import { ScrollMemory } from './lib/scrollMemory.ts';
 import { parseSearchArg } from './lib/search/arg.ts';
 import { AppContext, useApp, useUi, type AppServices } from './state/context.ts';
+import { holdOnDayChange, type DayHold } from './state/dayHold.ts';
 import { argText } from './state/route.ts';
 import { AppStore, browserEnv, viewFromHash, type Reveal } from './state/store.ts';
 import { AboutView } from './views/AboutView.tsx';
@@ -328,6 +329,18 @@ function Shell() {
   const page = PAGE_PER_ARG.has(st.view) ? route : st.view;
   useScrollPlace(route, page);
   useDocTitle(st.view, st.arg);
+
+  // 開いたままのタブで日付が変わったときも、届いたファイルと同じく、フォーカスと見ている所を保つ（holdPlace。state/dayHold.ts）
+  const dayHold = useRef<DayHold | null>(null);
+  useEffect(() => {
+    const h = holdOnDayChange(store, holdPlace);
+    dayHold.current = h;
+    return () => {
+      h.stop();
+      dayHold.current = null;
+    };
+  }, [store]);
+  useLayoutEffect(() => dayHold.current?.flush(), [st.today]);
 
   // 1件の動き・1つの制度・ウォッチの1件を指して開いたときは、画面を描いたあとで、それが見える位置まで動かす。
   // ウォッチの1件にはフォーカスも移し、しばらく枠を付けて、どれのことか分かるようにする

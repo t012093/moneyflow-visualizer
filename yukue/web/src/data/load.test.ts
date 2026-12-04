@@ -93,6 +93,10 @@ describe('読み込んだデータの形を確かめる', () => {
       { id: 'g', title: '補助金', area: '全国', maxAmount: 2000000, start: '2026-11-01', end: '2026-12-14', employees: '20名以下', url: 'https://www.jgrants-portal.go.jp/subsidy/g' },
       { id: 'h', title: '最小', area: '', maxAmount: null, start: null, end: null, employees: null, url: '' }
     ]);
+    // 採択のあとの手続き・練習用の窓口の印（収集システムが付ける）は残す。true でなければ付けない
+    const procs = cleanJGrants({ generatedAt: 't', items: [{ id: 'p', title: '［第十回］事業再構築補助金（交付申請等）', procedure: true }, { id: 'q', title: '公募', procedure: 'yes' }] });
+    expect(procs?.items.map(g => g.procedure)).toEqual([true, undefined]);
+    expect(procs?.items[1]).not.toHaveProperty('procedure');
 
     expect(cleanBriefing({ date: '2026-11-25', method: 'ai', items: [{ id: 'a', text: 'まとめ' }, { text: 'IDなし' }] })).toEqual({ date: '2026-11-25', generatedAt: '', method: 'ai', items: [{ id: 'a', text: 'まとめ' }] });
     expect(cleanBriefing({ items: [] })?.method).toBe('rules');

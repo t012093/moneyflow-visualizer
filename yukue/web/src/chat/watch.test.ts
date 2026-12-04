@@ -501,6 +501,110 @@ describe('AIに聞く：ウォッチの聞き方', () => {
   });
 });
 
+describe('AIに聞く：ウォッチの案件の、公募・意見募集の、きょうの状態と、AIが書いた題の印', () => {
+  const PC = { steps: ['検討', '意見募集', '決定', '開始'], index: 1, label: '意見募集' };
+  const GRANT = { steps: ['予告', '公募中', '審査', '採択'], index: 1, label: '公募中' };
+  const items = [
+    update({ id: 'pubcomment:b', date: '2026-11-23', type: 'system', theme: 'social', importance: 80, enriched: 'ai', title: '母子手帳の様式を改める案への意見募集', summary: 'AIが書いた要約。', stage: PC, deadline: '2026-11-30' }),
+    update({ id: 'jgrants:c', date: '2026-11-22', type: 'grant', theme: 'industry', importance: 60, title: '締切の書いていない補助金の公募', stage: GRANT }),
+    update({ id: 'jgrants:d', date: '2026-11-22', type: 'grant', theme: 'industry', importance: 60, title: 'これから公募が始まる補助金', stage: { ...GRANT, index: 0, label: '予告' } })
+  ];
+  /** 案件のファイルは無く、段階の付いた動きから組み立てた案件（1件だけの案件。題と文は、その動きから写す） */
+  function setupOn(today: string) {
+    let hash = 'home';
+    const env: Env = { readHash: () => hash, writeHash: v => void (hash = v), isOverlay: () => false, now: () => new Date(`${today}T03:00:00Z`) };
+    const model = makeModel({ updates: { generatedAt: '2026-11-24T21:00:00.000Z', items } });
+    const store = new AppStore(model, env);
+    const ctx = (): ChatContext => ({ model, state: store.getState(), screen: screenLabel(model, store.getState()), today });
+    const ask = (q: string) => {
+      const a = localAnswer(q, ctx());
+      if (a.effects) applyChatEffects(store, a.effects);
+      return a;
+    };
+    return { ask };
+  }
+
+  it('「その後どうなった？」：締切の前は、締切の日とあと何日。過ぎたら「意見募集中」と言わず、終わったことと、その日', () => {
+    const q = '「母子手帳の様式を改める案への意見募集」は、その後どうなった？';
+    expect(setupOn('2026-11-24').ask(q).text).toContain('［AI要約］「母子手帳の様式を改める案への意見募集」の意見募集は11月30日まで（あと6日）です。');
+    const over = setupOn('2026-12-04').ask(q).text;
+    expect(over).toContain('［AI要約］「母子手帳の様式を改める案への意見募集」の意見募集は11月30日で締め切られました。');
+    expect(over).not.toMatch(/意見募集中|受付中/);
+  });
+
+  it('ウォッチに足したとき・ウォッチの一覧でも、同じ状態と印', () => {
+    const { ask } = setupOn('2026-12-04');
+    const a = ask('「母子手帳の様式を改める案への意見募集」をウォッチして');
+    expect(a.text).toContain('ウォッチに足しました：［AI要約］「母子手帳の様式を改める案への意見募集」\n意見募集は11月30日で締め切られました。');
+    ask('「締切の書いていない補助金の公募」をウォッチして');
+    const list = ask('いま何をウォッチしている？').text;
+    expect(list).toContain('・［AI要約］母子手帳の様式を改める案への意見募集（意見募集は11月30日で終了）');
+    // 締切の日付がなければ、状態は言わず、段階の名前だけ（「公募中」と言わない）
+    expect(list).toContain('・締切の書いていない補助金の公募（公募）');
+  });
+
+  it('締切の日付がない公募は「公募」の段階と言うだけ。次の段階の名前も、状態を言わない呼び名', () => {
+    const { ask } = setupOn('2026-12-04');
+    const a = ask('「締切の書いていない補助金の公募」は、その後どうなった？').text;
+    expect(a).toContain('「締切の書いていない補助金の公募」は、いま「公募」の段階です。');
+    expect(a).not.toContain('公募中');
+    const b = ask('「これから公募が始まる補助金」は、その後どうなった？').text;
+    expect(b).toContain('「これから公募が始まる補助金」は、いま「予告」の段階です。');
+    expect(b).toContain('次の段階：公募（時期は、まだ示されていません）');
+    expect(b).not.toContain('公募中');
+  });
+});
+
+describe('AIに聞く：ウォッチの答えの中で、AIが書いた題・文を言うときの札（画面の札と同じもの）', () => {
+  const PC = { steps: ['検討', '意見募集', '決定', '開始'], index: 1, label: '意見募集' };
+  const AI = 'pubcomment:ai';
+  const items = [
+    ...updates,
+    update({ id: AI, date: '2026-11-30', type: 'system', theme: 'social', importance: 80, enriched: 'ai', title: 'AIの題：省令の改正案への意見募集', stage: PC, deadline: '2026-12-11', firstSeen: '2026-11-30T00:00:00.000Z' })
+  ];
+  // 人が定義した案件に、AIが書いた動きの出来事と、AIが整理した未定の点
+  const human = matter({
+    ...hosei,
+    events: [...hosei.events, { date: '2026-11-30', at: 1, text: 'AIの題：省令の改正案への意見募集', updateId: AI }],
+    open: [...(hosei.open ?? []), { q: 'AIが整理した点', s: '点', at: 2, basis: 'silent', by: 'ai' }]
+  });
+  function setupAi() {
+    let hash = 'home';
+    const env: Env = { readHash: () => hash, writeHash: v => void (hash = v), isOverlay: () => false, now: () => new Date('2026-12-02T03:00:00Z') };
+    const model = makeModel({
+      updates: { generatedAt: '2026-12-01T21:00:00.000Z', items },
+      jgrants: { generatedAt: '2026-12-01T22:00:00.000Z', items: grants },
+      matters: { generatedAt: '', items: [human] }
+    });
+    const store = new AppStore(model, env);
+    const ask = (q: string) => watchAnswer(q, { model, state: store.getState(), screen: '', today: TODAY })!;
+    return { store, ask };
+  }
+
+  it('締切の行：題がAIの題なら［AI要約］。人の題（Jグランツの補助金）には付けない', () => {
+    const { store, ask } = setupAi();
+    store.toggleDeadline('up:' + AI);
+    store.toggleDeadline('jg:j1');
+    const near = ask('締切が近いものは？').text;
+    expect(near).toContain('・［AI要約］AIの題：省令の改正案への意見募集：12月11日まで（あと9日）');
+    expect(near).toContain('・中小企業の省エネルギー設備導入支援（省エネ補助金）：12月10日まで（あと8日）');
+    expect(ask('いま何をウォッチしている？').text).toContain('締切\n・中小企業の省エネルギー設備導入支援（省エネ補助金）：12月10日まで（あと8日）\n・［AI要約］AIの題：省令の改正案への意見募集：12月11日まで（あと9日）');
+  });
+
+  it('これまでの動きの行：もとの動きの題がAIの題なら［AI要約］。AIが整理した未定の点には「AIが整理」', () => {
+    const a = setupAi().ask('「令和8年度 第2次補正予算」は、その後どうなった？').text;
+    expect(a).toContain('・11月30日（月） ［AI要約］AIの題：省令の改正案への意見募集');
+    expect(a).toContain('・11月28日（土） 政府案を閣議決定');
+    expect(a).toContain('・AIが整理した点：発表には書かれていない（AIが整理）');
+    expect(a).toContain('・規模（総額）：発表で「未定」とされている（目安：政府案の閣議決定のとき）\n');
+  });
+
+  it('待ち受けに足したとき：いま合うものの名前も、AIの題なら［AI要約］', () => {
+    const a = setupAi().ask('省令の改正が出たら教えて').text;
+    expect(a).toContain('条件に合うものが、いま1件あります：［AI要約］AIの題：省令の改正案への意見募集');
+  });
+});
+
 describe('AIに聞く：起動のあとに届くファイル（ウォッチの案件・受付中の補助金）が、まだ届いていない・読めなかったとき', () => {
   /** ふつうに読めた画面でウォッチしてから、そのファイルがまだ届いていない（読めなかった）データに置きかえる（起動のあとと同じ形） */
   function lateSetup(late: 'waiting' | 'failed', keys: ('matters' | 'jgrants')[], watch = true) {

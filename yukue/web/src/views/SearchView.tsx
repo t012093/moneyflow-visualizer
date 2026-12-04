@@ -14,10 +14,10 @@ import { useDeferredValue, useEffect, useMemo, useRef, useState, type FormEvent,
 import { SrcLink } from '../components/Bits.tsx';
 import { FileNote } from '../components/FileNote.tsx';
 import { Ic, type IconName } from '../components/Icons.tsx';
+import { AiTag } from '../components/UpdateBits.tsx';
 import { fileUnsure } from '../data/fileState.ts';
 import { loadCatalog, loadRsIndex, loadRsPayees, useLazy, type Lazy } from '../data/lazy.ts';
 import type { OptionalKey } from '../data/load.ts';
-import { todayJst } from '../lib/dates.ts';
 import { searchArg, parseSearchArg, plainSearchArg, type SearchArg } from '../lib/search/arg.ts';
 import { datasetsCorpus, modelCorpora, payeesCorpus, projectsCorpus } from '../lib/search/corpora.ts';
 import { searchAll, type Corpora, type SearchResults } from '../lib/search/engine.ts';
@@ -33,6 +33,7 @@ import {
   groupPlan,
   groupSources,
   hiddenOf,
+  hitContext,
   latePart,
   lateState,
   listHref,
@@ -105,7 +106,7 @@ function writeMoreMark(mark: MoreMark): void {
 export function SearchView() {
   const { store, model } = useApp();
   const st = useUi();
-  const today = todayJst(store.now());
+  const today = st.today;
   const arg = useMemo(() => parseSearchArg(st.arg), [st.arg]);
 
   /* ---------- データ：すぐにさがせる4種類と、要るときに読む3種類 ---------- */
@@ -778,6 +779,8 @@ function WaitGroup({ block, retry }: { block: WaitBlock; retry: (kind: SearchKin
 /** 1件の行。行ぜんたいが1つのリンク */
 function Row({ hit, terms, today, maxYen }: { hit: SearchHit; terms: readonly string[]; today: string; maxYen: number }) {
   const date = rowDate(hit, today);
+  // 政策の動きの公募・意見募集は、きょうの状態と日付（締切を過ぎたら「…で終了」）
+  const context = hitContext(hit, today);
   // 予算の項目は、お金の流れと同じ文字（rowAmount）
   const yen = rowAmount(hit);
   const pct = barPercent(hit.yen, maxYen);
@@ -787,6 +790,7 @@ function Row({ hit, terms, today, maxYen }: { hit: SearchHit; terms: readonly st
       <span className="sx-main">
         <span className="sx-t">
           <Marked text={hit.title} terms={terms} />
+          {hit.ai && <AiTag />}
           {hit.external && (
             <>
               <Ic name="ext" />
@@ -794,10 +798,10 @@ function Row({ hit, terms, today, maxYen }: { hit: SearchHit; terms: readonly st
             </>
           )}
         </span>
-        {(hit.badge || hit.context) && (
+        {(hit.badge || context) && (
           <span className="sx-c">
             {hit.badge && <Badge badge={hit.badge} />}
-            {hit.context && <span>{hit.context}</span>}
+            {context && <span>{context}</span>}
           </span>
         )}
         {hit.excerpt && (

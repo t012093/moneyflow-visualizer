@@ -1341,7 +1341,8 @@ async function run() {
   // 何もしていなければ、届いたときにその補助金を見せる。もう何かしていたら動かさず、同じ所に「この補助金を見る」を出す
   if (want('jg') || want('jgdeep')) {
     const real = await getJson('programs/jgrants.json');
-    const grant = real.items.find(g => g.start && g.end && g.start <= today && g.end >= addDays(today, 7));
+    // 一覧に並ぶ補助金（採択のあとの手続き・練習用の窓口は、一覧に並ばないので選ばない）
+    const grant = real.items.find(g => !g.procedure && g.start && g.end && g.start <= today && g.end >= addDays(today, 7));
     if (grant) {
       const deep = 'find/' + encodeURIComponent(grant.id);
       const arg = '#v-find > .fd-arg';

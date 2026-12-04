@@ -12,10 +12,10 @@ import { SaveNote } from '../components/Unsaved.tsx';
 import { DeadlineButton } from '../components/WatchBits.tsx';
 import { AUD, LV, type AudId, type MatchLevel } from '../content.ts';
 import { dataName } from '../lib/about.ts';
-import { dateTimeLabel, todayJst, untilLabel } from '../lib/dates.ts';
+import { dateTimeLabel, untilLabel } from '../lib/dates.ts';
 import { askFields, levelCounts, orderMatches } from '../lib/find.ts';
 import { fmtYen } from '../lib/format.ts';
-import { areaLabel, filterJGrants, jgrantAreas, jgrantStatus } from '../lib/jgrants.ts';
+import { areaLabel, filterJGrants, jgrantAreas, jgrantProcedureCount, jgrantStatus } from '../lib/jgrants.ts';
 import { matchPrograms, type ProgramMatch } from '../lib/match.ts';
 import { profileSummary } from '../lib/profile.ts';
 import { jgrantsState } from '../lib/jgrantsFile.ts';
@@ -27,6 +27,7 @@ import { argText } from '../state/route.ts';
 import { findModeOf, type FindMode } from '../state/store.ts';
 import type { JGrant } from '../types.ts';
 import '../styles/find.css';
+import '../styles/updates.css';
 
 const AUD_IDS = Object.keys(AUD) as AudId[];
 
@@ -141,7 +142,7 @@ function JGrantCard({ g, today }: { g: JGrant; today: string }) {
 function JGrantList() {
   const { store, model } = useApp();
   const st = useUi();
-  const today = todayJst(store.now());
+  const today = st.today;
   // 一覧は、起動のあとに届いたり、読み直したりすると、ここに入る（App.tsx が model を作り直す）
   const file = model.data.jgrants;
   const areas = useMemo(() => jgrantAreas(file.items), [file.items]);
@@ -151,6 +152,8 @@ function JGrantList() {
     [file.items, st.jgQuery, st.jgArea, today]
   );
   const shown = list.slice(0, st.jgLimit);
+  // Jグランツに受付中として載っている、採択のあとの手続き・練習用の窓口（締切を過ぎていないもの）。一覧には並べず、除いたことを数で言う
+  const procedures = useMemo(() => jgrantProcedureCount(file.items, today), [file.items, today]);
   const asOf = dateTimeLabel(file.generatedAt);
   const state = jgrantsState(file, fileStatus(model.data, 'jgrants'), open.length);
 
@@ -241,6 +244,13 @@ function JGrantList() {
       <p className="cap find-note">
         {`デジタル庁の補助金の申請システム「Jグランツ」から集めた、受付中の補助金です${asOf ? `（${asOf} 時点）` : ''}。申請の前に、Jグランツで最新の条件を確認してください。`}
       </p>
+      {procedures > 0 && (
+        // AIのサーバーの答え（server/src/tools.ts）と同じことば。数を先に、文はたたむ
+        <details className="more fd-jg-proc">
+          <summary>{`除いたもの：採択のあとの手続き・練習用の窓口 ${procedures.toLocaleString('ja-JP')}件`}</summary>
+          <p className="cap">{`Jグランツには、このほかに、採択されたあとの手続き（交付申請・実績報告など）や練習用の窓口が${procedures.toLocaleString('ja-JP')}件載っています。新しい申請の受付ではないので、除いています。`}</p>
+        </details>
+      )}
       {shown.length ? (
         <div className="progs">
           {shown.map(g => (
@@ -270,7 +280,7 @@ export function FindView() {
   const pf = st.pf;
   const has = !!pf.kind;
   const mode = findModeOf(st);
-  const today = todayJst(store.now());
+  const today = st.today;
   const matches = useMemo(() => matchPrograms(model.programs, pf), [model.programs, pf]);
   const byId = useMemo(() => new Map(matches.map(x => [x.p.id, x.m])), [matches]);
 
