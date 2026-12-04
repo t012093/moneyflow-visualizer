@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-11-24T22:35:43.761Z",
+  "generatedAt": "2026-12-04T22:05:08.299Z",
   "items": [
     {
       "id": "a0WJ200000CDe82MAD",
@@ -7,371 +7,9 @@
       "area": "全国",
       "maxAmount": null,
       "start": "2026-10-19",
-      "end": "2026-11-25",
+      "end": "2026-12-08",
       "employees": "従業員数の制約なし",
       "url": "https://www.jgrants-portal.go.jp/subsidy/a0WJ200000CDe82MAD"
-    },
-    {
-      "id": "a0WJ200000CDYDCMA5",
-      "title": "【農林水産省】中山間地域所得確保推進事業",
-      "area": "全国",
-      "maxAmount": 5000000,
-      "start": "2025-12-16",
-      "end": "2026-11-25",
-      "employees": "従業員数の制約なし",
-      "url": "https://www.jgrants-portal.go.jp/subsidy/a0WJ200000CDYDCMA5"
-    },
-    {
-      "id": "a0WfQ000003CYIjUAO",
-      "title": "「ポスト5G情報通信システム基盤強化研究開発事業（社会課題解決に向けた量子コンピュータ次世代機開発・実証の加速）」（g12-2：部素材）の追加公募",
-      "area": "全国",
-      "maxAmount": null,
-      "start": "2026-10-14",
-      "end": "2026-11-26",
-      "employees": "従業員数の制約なし",
-      "url": "https://www.jgrants-portal.go.jp/subsidy/a0WfQ000003CYIjUAO"
-    },
-    {
-      "id": "a0WfQ000003myubUAA",
-      "title": "【事前着手】令和8年度排出削減が困難な産業におけるエネルギー・製造プロセス転換支援事業（二次公募）（事業Ⅱ/紙パルプ・化学・セメント）",
-      "area": "全国",
-      "maxAmount": null,
-      "start": "2026-10-22",
-      "end": "2026-11-27",
-      "employees": "従業員数の制約なし",
-      "url": "https://www.jgrants-portal.go.jp/subsidy/a0WfQ000003myubUAA"
-    },
-    {
-      "id": "a0WfQ000003mzyjUAA",
-      "title": "令和8年度排出削減が困難な産業におけるエネルギー・製造プロセス転換支援事業（二次公募）（事業Ⅱ/紙パルプ・化学・セメント）",
-      "area": "全国",
-      "maxAmount": null,
-      "start": "2026-10-22",
-      "end": "2026-11-27",
-      "employees": "従業員数の制約なし",
-      "url": "https://www.jgrants-portal.go.jp/subsidy/a0WfQ000003mzyjUAA"
-    },
-    {
-      "id": "a0WJ200000CDZzQMAX",
-      "title": "【令和8年度】二酸化炭素排出抑制対策事業費等補助金（地域再エネ水素ステーション保守点検等支援事業）",
-      "area": "全国",
-      "maxAmount": 2200000,
-      "start": "2026-06-22",
-      "end": "2026-11-28",
-      "employees": "従業員数の制約なし",
-      "url": "https://www.jgrants-portal.go.jp/subsidy/a0WJ200000CDZzQMAX"
-    },
-    {
-      "id": "a0WJ200000CDY5GMAX",
-      "title": "令和7年度補正 ディマンドリスポンスの拡大に向けたIoT化推進事業",
-      "area": "全国",
-      "maxAmount": 20000000,
-      "start": "2026-03-24",
-      "end": "2026-11-28",
-      "employees": "従業員数の制約なし",
-      "url": "https://www.jgrants-portal.go.jp/subsidy/a0WJ200000CDY5GMAX"
-    },
-    {
-      "id": "a0WJ200000CDe6cMAD",
-      "title": "【沖縄】令和8年度中小企業最低賃金引上げ支援対策費補助金（業務改善助成金）",
-      "area": "沖縄県",
-      "maxAmount": 6000000,
-      "start": "2026-09-01",
-      "end": "2026-11-30",
-      "employees": "従業員数の制約なし",
-      "url": "https://www.jgrants-portal.go.jp/subsidy/a0WJ200000CDe6cMAD"
-    },
-    {
-      "id": "a0WJ200000CDdueMAD",
-      "title": "【岩手】令和8年度中小企業最低賃金引上げ支援対策費補助金（業務改善助成金）",
-      "area": "岩手県",
-      "maxAmount": 6000000,
-      "start": "2026-09-01",
-      "end": "2026-11-30",
-      "employees": "従業員数の制約なし",
-      "url": "https://www.jgrants-portal.go.jp/subsidy/a0WJ200000CDdueMAD"
-    },
-    {
-      "id": "a0WJ200000CDe6YMAT",
-      "title": "【熊本】令和8年度中小企業最低賃金引上げ支援対策費補助金（業務改善助成金）",
-      "area": "熊本県",
-      "maxAmount": 6000000,
-      "start": "2026-09-01",
-      "end": "2026-11-30",
-      "employees": "従業員数の制約なし",
-      "url": "https://www.jgrants-portal.go.jp/subsidy/a0WJ200000CDe6YMAT"
-    },
-    {
-      "id": "a0WJ200000CDddVMAT",
-      "title": "【山形県】令和8年度やまがた未来くるエネルギー補助金（山形県再生可能エネルギー等設備導入促進事業）",
-      "area": "山形県",
-      "maxAmount": null,
-      "start": "2026-04-16",
-      "end": "2026-11-30",
-      "employees": "従業員数の制約なし",
-      "url": "https://www.jgrants-portal.go.jp/subsidy/a0WJ200000CDddVMAT"
-    },
-    {
-      "id": "a0WfQ000003ohEXUAY",
-      "title": "【第3回】中東情勢による原材料価格高騰に伴う経営基盤安定化緊急対策事業",
-      "area": "東京都",
-      "maxAmount": 20000000,
-      "start": "2026-11-02",
-      "end": "2026-11-30",
-      "employees": "従業員数の制約なし",
-      "url": "https://www.jgrants-portal.go.jp/subsidy/a0WfQ000003ohEXUAY"
-    },
-    {
-      "id": "a0WfQ0000046qPpUAI",
-      "title": "【島根県】令和8年度_中小企業等海外展開支援事業費補助金（海外出願支援事業）（第7回公募）",
-      "area": "島根県",
-      "maxAmount": 3000000,
-      "start": "2026-11-02",
-      "end": "2026-11-30",
-      "employees": "300名以下",
-      "url": "https://www.jgrants-portal.go.jp/subsidy/a0WfQ0000046qPpUAI"
-    },
-    {
-      "id": "a0WJ200000CDYEGMA5",
-      "title": "【令和8年度】働き方改革推進支援助成金",
-      "area": "全国",
-      "maxAmount": 13700000,
-      "start": "2026-04-13",
-      "end": "2026-11-30",
-      "employees": "300名以下",
-      "url": "https://www.jgrants-portal.go.jp/subsidy/a0WJ200000CDYEGMA5"
-    },
-    {
-      "id": "a0WJ200000CDeYeMAL",
-      "title": "観光関連事業者のDX・経営力強化支援事業補助金（令和8年度第2回募集）",
-      "area": "東京都",
-      "maxAmount": 30000000,
-      "start": "2026-10-19",
-      "end": "2026-11-30",
-      "employees": "従業員数の制約なし",
-      "url": "https://www.jgrants-portal.go.jp/subsidy/a0WJ200000CDeYeMAL"
-    },
-    {
-      "id": "a0WJ200000CDYfxMAH",
-      "title": "古賀市中小企業等向け太陽光発電設備導入補助金",
-      "area": "福岡県",
-      "maxAmount": 4500000,
-      "start": "2026-03-13",
-      "end": "2026-11-30",
-      "employees": "従業員数の制約なし",
-      "url": "https://www.jgrants-portal.go.jp/subsidy/a0WJ200000CDYfxMAH"
-    },
-    {
-      "id": "a0WJ200000CDYzVMAX",
-      "title": "産業車両等の脱炭素化促進事業のうち、空港における脱炭素化促進事業① 空港における再エネ活用型GPU等導入支援（二酸化炭素排出抑制対策事業費等補助金）",
-      "area": "全国",
-      "maxAmount": 150000000,
-      "start": "2026-05-21",
-      "end": "2026-11-30",
-      "employees": "従業員数の制約なし",
-      "url": "https://www.jgrants-portal.go.jp/subsidy/a0WJ200000CDYzVMAX"
-    },
-    {
-      "id": "a0WJ200000CDZDHMA5",
-      "title": "産業車両等の脱炭素化促進事業のうち、空港における脱炭素化促進事業②空港におけるEV・FCV型車両導入事業（二酸化炭素排出抑制対策事業費等補助金）",
-      "area": "全国",
-      "maxAmount": null,
-      "start": "2026-07-02",
-      "end": "2026-11-30",
-      "employees": "従業員数の制約なし",
-      "url": "https://www.jgrants-portal.go.jp/subsidy/a0WJ200000CDZDHMA5"
-    },
-    {
-      "id": "a0WJ200000CDZ1GMAX",
-      "title": "産業車両等の脱炭素化促進事業のうち、空港における脱炭素化促進事業③空港におけるEV・FCV型車両改造事業（二酸化炭素排出抑制対策事業費等補助金）",
-      "area": "全国",
-      "maxAmount": null,
-      "start": "2026-05-21",
-      "end": "2026-11-30",
-      "employees": "従業員数の制約なし",
-      "url": "https://www.jgrants-portal.go.jp/subsidy/a0WJ200000CDZ1GMAX"
-    },
-    {
-      "id": "a0WJ200000CDZ04MAH",
-      "title": "産業車両等の脱炭素化促進事業のうち、港湾における脱炭素化促進事業（二酸化炭素排出抑制対策事業費等補助金）",
-      "area": "全国",
-      "maxAmount": 100000000,
-      "start": "2026-05-21",
-      "end": "2026-11-30",
-      "employees": "従業員数の制約なし",
-      "url": "https://www.jgrants-portal.go.jp/subsidy/a0WJ200000CDZ04MAH"
-    },
-    {
-      "id": "a0WJ200000CDaTDMA1",
-      "title": "女性の活躍推進に向けた職場環境改善奨励金 支給申請",
-      "area": "東京都",
-      "maxAmount": 1800000,
-      "start": "2026-11-01",
-      "end": "2026-11-30",
-      "employees": "300名以下",
-      "url": "https://www.jgrants-portal.go.jp/subsidy/a0WJ200000CDaTDMA1"
-    },
-    {
-      "id": "a0WJ200000CDaTFMA1",
-      "title": "女性活躍情報公開促進奨励金 支給申請",
-      "area": "東京都",
-      "maxAmount": 200000,
-      "start": "2026-11-01",
-      "end": "2026-11-30",
-      "employees": "100名以下",
-      "url": "https://www.jgrants-portal.go.jp/subsidy/a0WJ200000CDaTFMA1"
-    },
-    {
-      "id": "a0WJ200000CDYsRMAX",
-      "title": "森・川・海ごみ削減実践活動支援事業補助金",
-      "area": "静岡県",
-      "maxAmount": 100000,
-      "start": "2026-04-14",
-      "end": "2026-11-30",
-      "employees": "従業員数の制約なし",
-      "url": "https://www.jgrants-portal.go.jp/subsidy/a0WJ200000CDYsRMAX"
-    },
-    {
-      "id": "a0WfQ000003aZqLUAU",
-      "title": "成田空港の次代を担う若者の奨学金返還支援事業補助金",
-      "area": "全国",
-      "maxAmount": null,
-      "start": "2026-10-01",
-      "end": "2026-11-30",
-      "employees": "従業員数の制約なし",
-      "url": "https://www.jgrants-portal.go.jp/subsidy/a0WfQ000003aZqLUAU"
-    },
-    {
-      "id": "a0WfQ000003ot1BUAQ",
-      "title": "東京都商店街防災力向上緊急支援事業",
-      "area": "東京都",
-      "maxAmount": 300000,
-      "start": "2026-06-15",
-      "end": "2026-11-30",
-      "employees": "従業員数の制約なし",
-      "url": "https://www.jgrants-portal.go.jp/subsidy/a0WfQ000003ot1BUAQ"
-    },
-    {
-      "id": "a0WfQ000003ykxVUAQ",
-      "title": "福島県中小企業特別高圧電気料金支援補助金（第8次）",
-      "area": "福島県",
-      "maxAmount": null,
-      "start": "2026-11-02",
-      "end": "2026-11-30",
-      "employees": "300名以下",
-      "url": "https://www.jgrants-portal.go.jp/subsidy/a0WfQ000003ykxVUAQ"
-    },
-    {
-      "id": "a0WJ200000CDKBZMA5",
-      "title": "令和6年度 病院勤務者勤務環境改善事業・救急医療体制強化事業（実績報告）",
-      "area": "東京都",
-      "maxAmount": null,
-      "start": "2024-10-30",
-      "end": "2026-11-30",
-      "employees": "従業員数の制約なし",
-      "url": "https://www.jgrants-portal.go.jp/subsidy/a0WJ200000CDKBZMA5",
-      "procedure": true
-    },
-    {
-      "id": "a0WJ200000CDWQuMAP",
-      "title": "令和6年度病院勤務者勤務環境改善事業・救急医療体制強化事業【仕入控除税額報告】",
-      "area": "東京都",
-      "maxAmount": null,
-      "start": "2025-10-29",
-      "end": "2026-11-30",
-      "employees": "従業員数の制約なし",
-      "url": "https://www.jgrants-portal.go.jp/subsidy/a0WJ200000CDWQuMAP",
-      "procedure": true
-    },
-    {
-      "id": "a0WJ200000CDXyuMAH",
-      "title": "令和8年度 資源循環分野の脱炭素化促進事業",
-      "area": "全国",
-      "maxAmount": 44000000,
-      "start": "2026-04-14",
-      "end": "2026-11-30",
-      "employees": "従業員数の制約なし",
-      "url": "https://www.jgrants-portal.go.jp/subsidy/a0WJ200000CDXyuMAH"
-    },
-    {
-      "id": "a0WJ200000CDY36MAH",
-      "title": "令和8年度課題解決型製品・サービス等の販路拡大助成",
-      "area": "東京都",
-      "maxAmount": 1500000,
-      "start": "2026-11-10",
-      "end": "2026-11-30",
-      "employees": "従業員数の制約なし",
-      "url": "https://www.jgrants-portal.go.jp/subsidy/a0WJ200000CDY36MAH"
-    },
-    {
-      "id": "a0WJ200000CDdNtMAL",
-      "title": "令和8年度障害者施設等物価高騰緊急対策事業",
-      "area": "東京都",
-      "maxAmount": null,
-      "start": "2026-08-06",
-      "end": "2026-11-30",
-      "employees": "従業員数の制約なし",
-      "url": "https://www.jgrants-portal.go.jp/subsidy/a0WJ200000CDdNtMAL"
-    },
-    {
-      "id": "a0WJ200000CDYUmMAP",
-      "title": "令和8年度多様な体験型観光推進事業補助金",
-      "area": "東京都",
-      "maxAmount": 2000000,
-      "start": "2026-04-01",
-      "end": "2026-11-30",
-      "employees": "従業員数の制約なし",
-      "url": "https://www.jgrants-portal.go.jp/subsidy/a0WJ200000CDYUmMAP"
-    },
-    {
-      "id": "a0WJ200000CDXvUMAX",
-      "title": "令和8年度東京都医療DX人材育成支援事業",
-      "area": "東京都",
-      "maxAmount": 500000,
-      "start": "2026-04-15",
-      "end": "2026-11-30",
-      "employees": "従業員数の制約なし",
-      "url": "https://www.jgrants-portal.go.jp/subsidy/a0WJ200000CDXvUMAX"
-    },
-    {
-      "id": "a0WJ200000CDa1gMAD",
-      "title": "令和8年度二酸化炭素排出抑制対策事業費等補助金（運輸部門等の脱炭素化に向けた先進的システム社会実装促進事業のうち、農業機械の電動化促進事業）",
-      "area": "全国",
-      "maxAmount": 72000000,
-      "start": "2026-07-07",
-      "end": "2026-11-30",
-      "employees": "従業員数の制約なし",
-      "url": "https://www.jgrants-portal.go.jp/subsidy/a0WJ200000CDa1gMAD"
-    },
-    {
-      "id": "a0WJ200000CDYR2MAP",
-      "title": "令和8年度海外商標対策支援助成事業",
-      "area": "東京都",
-      "maxAmount": 5000000,
-      "start": "2026-04-10",
-      "end": "2026-12-01",
-      "employees": "300名以下",
-      "url": "https://www.jgrants-portal.go.jp/subsidy/a0WJ200000CDYR2MAP"
-    },
-    {
-      "id": "a0WfQ0000047V4oUAE",
-      "title": "「ナトリウムイオン電池に関する技術（特許）動向調査」の公募",
-      "area": "全国",
-      "maxAmount": null,
-      "start": "2026-11-20",
-      "end": "2026-12-03",
-      "employees": "従業員数の制約なし",
-      "url": "https://www.jgrants-portal.go.jp/subsidy/a0WfQ0000047V4oUAE"
-    },
-    {
-      "id": "a0WJ200000CDbyjMAD",
-      "title": "令和8年度ゼロエミッション船等の導入支援事業",
-      "area": "全国",
-      "maxAmount": null,
-      "start": "2026-08-24",
-      "end": "2026-12-03",
-      "employees": "従業員数の制約なし",
-      "url": "https://www.jgrants-portal.go.jp/subsidy/a0WJ200000CDbyjMAD"
     },
     {
       "id": "a0WfQ000003zgNCUAY",
@@ -454,6 +92,16 @@
       "employees": "100名以下",
       "url": "https://www.jgrants-portal.go.jp/subsidy/a0WJ200000CDaTGMA1",
       "procedure": true
+    },
+    {
+      "id": "a0WJ200000CDXkTMAX",
+      "title": "令和8年度展示会出展助成事業",
+      "area": "東京都",
+      "maxAmount": 1500000,
+      "start": "2026-12-01",
+      "end": "2026-12-14",
+      "employees": "従業員数の制約なし",
+      "url": "https://www.jgrants-portal.go.jp/subsidy/a0WJ200000CDXkTMAX"
     },
     {
       "id": "a0WfQ000003lu8IUAQ",
@@ -574,6 +222,26 @@
       "end": "2026-12-18",
       "employees": "従業員数の制約なし",
       "url": "https://www.jgrants-portal.go.jp/subsidy/a0WfQ000003wLYbUAM"
+    },
+    {
+      "id": "a0WfQ000004BTqnUAG",
+      "title": "令和8年度在宅医療現場における防犯機器等導入支援事業",
+      "area": "東京都",
+      "maxAmount": 50000,
+      "start": "2026-11-24",
+      "end": "2026-12-19",
+      "employees": "従業員数の制約なし",
+      "url": "https://www.jgrants-portal.go.jp/subsidy/a0WfQ000004BTqnUAG"
+    },
+    {
+      "id": "a0WfQ000003xRGzUAM",
+      "title": "【令和9年度・第1回】INPIT外国出願補助金",
+      "area": "全国",
+      "maxAmount": 3000000,
+      "start": "2026-11-30",
+      "end": "2026-12-21",
+      "employees": "300名以下",
+      "url": "https://www.jgrants-portal.go.jp/subsidy/a0WfQ000003xRGzUAM"
     },
     {
       "id": "a0WfQ0000043Od4UAE",
@@ -866,6 +534,26 @@
       "url": "https://www.jgrants-portal.go.jp/subsidy/a0WJ200000CDY7KMAX"
     },
     {
+      "id": "a0WJ200000CDaTDMA1",
+      "title": "女性の活躍推進に向けた職場環境改善奨励金 支給申請",
+      "area": "東京都",
+      "maxAmount": 1800000,
+      "start": "2026-12-01",
+      "end": "2026-12-31",
+      "employees": "300名以下",
+      "url": "https://www.jgrants-portal.go.jp/subsidy/a0WJ200000CDaTDMA1"
+    },
+    {
+      "id": "a0WJ200000CDaTFMA1",
+      "title": "女性活躍情報公開促進奨励金 支給申請",
+      "area": "東京都",
+      "maxAmount": 200000,
+      "start": "2026-12-01",
+      "end": "2026-12-31",
+      "employees": "100名以下",
+      "url": "https://www.jgrants-portal.go.jp/subsidy/a0WJ200000CDaTFMA1"
+    },
+    {
       "id": "a0WJ200000CDQuHMAX",
       "title": "令和7年度NBC災害・テロ対策設備整備補助事業",
       "area": "東京都",
@@ -905,16 +593,6 @@
       "end": "2026-12-31",
       "employees": "従業員数の制約なし",
       "url": "https://www.jgrants-portal.go.jp/subsidy/a0WfQ000003ePpBUAU"
-    },
-    {
-      "id": "a0WfQ000004BTqnUAG",
-      "title": "令和8年度在宅医療現場における防犯機器等導入支援事業",
-      "area": "東京都",
-      "maxAmount": 50000,
-      "start": "2026-11-12",
-      "end": "2026-12-31",
-      "employees": "従業員数の制約なし",
-      "url": "https://www.jgrants-portal.go.jp/subsidy/a0WfQ000004BTqnUAG"
     },
     {
       "id": "a0WJ200000CDK7OMAX",
@@ -1167,6 +845,16 @@
       "url": "https://www.jgrants-portal.go.jp/subsidy/a0WJ200000CDeRiMAL"
     },
     {
+      "id": "a0WJ200000CDdNtMAL",
+      "title": "令和8年度障害者施設等物価高騰緊急対策事業",
+      "area": "東京都",
+      "maxAmount": null,
+      "start": "2026-08-06",
+      "end": "2027-01-31",
+      "employees": "従業員数の制約なし",
+      "url": "https://www.jgrants-portal.go.jp/subsidy/a0WJ200000CDdNtMAL"
+    },
+    {
       "id": "a0WJ200000CDYUUMA5",
       "title": "【さいたま市】令和8年度さいたま市重点対策加速化事業補助金",
       "area": "埼玉県",
@@ -1185,6 +873,16 @@
       "end": "2027-02-01",
       "employees": "従業員数の制約なし",
       "url": "https://www.jgrants-portal.go.jp/subsidy/a0WJ200000CDYvPMAX"
+    },
+    {
+      "id": "a0WfQ000004HZ0fUAG",
+      "title": "都城市中小企業退職金等共済加入促進事業補助金（令和8年度）",
+      "area": "宮崎県",
+      "maxAmount": null,
+      "start": "2026-11-25",
+      "end": "2027-02-01",
+      "employees": "300名以下",
+      "url": "https://www.jgrants-portal.go.jp/subsidy/a0WfQ000004HZ0fUAG"
     },
     {
       "id": "a0WJ200000CDYyhMAH",
@@ -1235,6 +933,16 @@
       "end": "2027-02-26",
       "employees": "従業員数の制約なし",
       "url": "https://www.jgrants-portal.go.jp/subsidy/a0WJ200000CDYCmMAP"
+    },
+    {
+      "id": "a0WfQ000003ps4fUAA",
+      "title": "女性活躍のための施設整備助成金（リース費用助成コース）",
+      "area": "東京都",
+      "maxAmount": 900000,
+      "start": "2026-06-25",
+      "end": "2027-02-26",
+      "employees": "300名以下",
+      "url": "https://www.jgrants-portal.go.jp/subsidy/a0WfQ000003ps4fUAA"
     },
     {
       "id": "a0WJ200000CDbyyMAD",
@@ -1345,6 +1053,56 @@
       "end": "2027-02-26",
       "employees": "300名以下",
       "url": "https://www.jgrants-portal.go.jp/subsidy/a0WJ200000CDc0YMAT"
+    },
+    {
+      "id": "a0WJ200000CDdemMAD",
+      "title": "令和8年度東京都介護老人保健施設等整備資金利子補給補助金①",
+      "area": "東京都",
+      "maxAmount": null,
+      "start": "2026-11-30",
+      "end": "2027-02-26",
+      "employees": "従業員数の制約なし",
+      "url": "https://www.jgrants-portal.go.jp/subsidy/a0WJ200000CDdemMAD"
+    },
+    {
+      "id": "a0WfQ000004REW1UAO",
+      "title": "令和8年度東京都介護老人保健施設等整備資金利子補給補助金➁",
+      "area": "東京都",
+      "maxAmount": null,
+      "start": "2026-11-30",
+      "end": "2027-02-26",
+      "employees": "従業員数の制約なし",
+      "url": "https://www.jgrants-portal.go.jp/subsidy/a0WfQ000004REW1UAO"
+    },
+    {
+      "id": "a0WfQ000004RFGnUAO",
+      "title": "令和8年度東京都介護老人保健施設等整備資金利子補給補助金③",
+      "area": "東京都",
+      "maxAmount": null,
+      "start": "2026-11-30",
+      "end": "2027-02-26",
+      "employees": "従業員数の制約なし",
+      "url": "https://www.jgrants-portal.go.jp/subsidy/a0WfQ000004RFGnUAO"
+    },
+    {
+      "id": "a0WfQ000004RFQTUA4",
+      "title": "令和8年度東京都介護老人保健施設等整備資金利子補給補助金➃",
+      "area": "東京都",
+      "maxAmount": null,
+      "start": "2026-11-30",
+      "end": "2027-02-26",
+      "employees": "従業員数の制約なし",
+      "url": "https://www.jgrants-portal.go.jp/subsidy/a0WfQ000004RFQTUA4"
+    },
+    {
+      "id": "a0WfQ000004RG4nUAG",
+      "title": "令和8年度東京都介護老人保健施設等整備資金利子補給補助金➄",
+      "area": "東京都",
+      "maxAmount": null,
+      "start": "2026-11-30",
+      "end": "2027-02-26",
+      "employees": "従業員数の制約なし",
+      "url": "https://www.jgrants-portal.go.jp/subsidy/a0WfQ000004RG4nUAG"
     },
     {
       "id": "a0WJ200000CDY1VMAX",
@@ -1807,6 +1565,16 @@
       "url": "https://www.jgrants-portal.go.jp/subsidy/a0WJ200000CDbz0MAD"
     },
     {
+      "id": "a0WJ200000CDYefMAH",
+      "title": "観光関連事業者デジタルシフト応援事業（宿泊税システム導入改修費補助）補助金",
+      "area": "東京都",
+      "maxAmount": 2000000,
+      "start": "2026-05-18",
+      "end": "2027-03-31",
+      "employees": "従業員数の制約なし",
+      "url": "https://www.jgrants-portal.go.jp/subsidy/a0WJ200000CDYefMAH"
+    },
+    {
       "id": "a0WJ200000CDYvRMAX",
       "title": "岸和田市オフィス誘致補助金",
       "area": "大阪府",
@@ -2258,6 +2026,16 @@
       "url": "https://www.jgrants-portal.go.jp/subsidy/a0WJ200000CDa6IMAT"
     },
     {
+      "id": "a0WfQ00000458U5UAI",
+      "title": "令和8年度介護支援専門員再就業等支援事業の実施に伴う介護と仕事の両立支援制度整備奨励金",
+      "area": "東京都",
+      "maxAmount": 1000000,
+      "start": "2026-10-28",
+      "end": "2027-03-31",
+      "employees": "300名以下",
+      "url": "https://www.jgrants-portal.go.jp/subsidy/a0WfQ00000458U5UAI"
+    },
+    {
       "id": "a0WJ200000CDacWMAT",
       "title": "令和8年度原子力発電施設等の周辺地域における大規模開発地区への企業立地促進事業費補助金",
       "area": "青森県",
@@ -2316,6 +2094,17 @@
       "end": "2027-05-31",
       "employees": "従業員数の制約なし",
       "url": "https://www.jgrants-portal.go.jp/subsidy/a0W2x000005iqyXEAQ"
+    },
+    {
+      "id": "a0WfQ000004OKWLUA4",
+      "title": "東京都生産性向上・職場環境整備等支援事業補助金_消費税仕入控除税額報告",
+      "area": "東京都",
+      "maxAmount": null,
+      "start": "2026-04-01",
+      "end": "2027-05-31",
+      "employees": "従業員数の制約なし",
+      "url": "https://www.jgrants-portal.go.jp/subsidy/a0WfQ000004OKWLUA4",
+      "procedure": true
     },
     {
       "id": "a0WJ200000CDdL9MAL",

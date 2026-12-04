@@ -2,6 +2,51 @@
   "generatedAt": "2026-11-24T09:00:00.000Z",
   "items": [
     {
+      "id": "curated:fy27",
+      "date": "2026-12-04",
+      "type": "budget",
+      "theme": "whole",
+      "title": "令和9年度予算、「編成の基本方針」を閣議決定",
+      "summary": "来年度予算をどういう考え方で組むかを示す「基本方針」が、12月4日に閣議決定された。前日の経済財政諮問会議の答申を受けたもの。これをもとに、政府案がまとめられる。",
+      "ministry": "内閣府",
+      "amount": "概算要求 143.1兆円",
+      "stage": {
+        "steps": [
+          "概算要求",
+          "政府案",
+          "国会審議",
+          "成立",
+          "執行",
+          "決算"
+        ],
+        "index": 1,
+        "label": "政府案を編成中"
+      },
+      "qa": {
+        "what": "来年度予算の重点と規律の考え方が決まった。これをもとに政府案をつくる。",
+        "who": "来年度の国の事業すべて。",
+        "when": "政府案を閣議決定する日は未公表（例年は12月下旬）。"
+      },
+      "links": [
+        {
+          "name": "首相官邸 閣議案件（12月4日）",
+          "url": "https://www.kantei.go.jp/jp/kakugi/2026/kakugi-2026120401.html#:~:text=%E4%BB%A4%E5%92%8C%EF%BC%99%E5%B9%B4%E5%BA%A6%E4%BA%88%E7%AE%97%E7%B7%A8%E6%88%90%E3%81%AE%E5%9F%BA%E6%9C%AC%E6%96%B9%E9%87%9D%E3%81%AB%E3%81%A4%E3%81%84%E3%81%A6"
+        },
+        {
+          "name": "経済財政諮問会議（12月3日）",
+          "url": "https://www5.cao.go.jp/keizai-shimon/kaigi/minutes/2026/1203agenda.html"
+        },
+        {
+          "name": "財務省 概算要求",
+          "url": "https://www.mof.go.jp/policy/budget/budger_workflow/budget/fy2027/sy20260904.pdf"
+        }
+      ],
+      "sourceId": "curated",
+      "firstSeen": "2026-12-04T09:00:00.000Z",
+      "importance": 90,
+      "enriched": "curated"
+    },
+    {
       "id": "curated:hosei2",
       "date": "2026-11-24",
       "type": "budget",
@@ -36,47 +81,6 @@
       "sourceId": "curated",
       "firstSeen": "2026-11-24T09:00:00.000Z",
       "importance": 95,
-      "enriched": "curated"
-    },
-    {
-      "id": "curated:fy27",
-      "date": "2026-11-24",
-      "type": "budget",
-      "theme": "whole",
-      "title": "令和9年度予算、「編成の基本方針」の原案を提示",
-      "summary": "来年度予算をどういう考え方で組むかを示す「基本方針」の原案が、経済財政諮問会議に示された。与党との調整を経て成案になる。",
-      "ministry": "内閣府",
-      "amount": "概算要求 143.1兆円",
-      "stage": {
-        "steps": [
-          "概算要求",
-          "政府案",
-          "国会審議",
-          "成立",
-          "執行",
-          "決算"
-        ],
-        "index": 1,
-        "label": "政府案を編成中"
-      },
-      "qa": {
-        "what": "来年度予算の重点と規律の考え方が固まる。これをもとに年末の政府案をつくる。",
-        "who": "来年度の国の事業すべて。",
-        "when": "成案は次回の諮問会議に。政府案の決定時期は未定（例年は12月下旬）。"
-      },
-      "links": [
-        {
-          "name": "経済財政諮問会議",
-          "url": "https://www5.cao.go.jp/keizai-shimon/kaigi/minutes/2026/1124agenda.html"
-        },
-        {
-          "name": "財務省 概算要求",
-          "url": "https://www.mof.go.jp/policy/budget/budger_workflow/budget/fy2027/sy20260904.pdf"
-        }
-      ],
-      "sourceId": "curated",
-      "firstSeen": "2026-11-24T09:00:00.000Z",
-      "importance": 90,
       "enriched": "curated"
     },
     {

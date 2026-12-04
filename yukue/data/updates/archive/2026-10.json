@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-11-24T22:06:48.044Z",
+  "generatedAt": "2026-12-04T22:05:08.299Z",
   "items": [
     {
       "id": "gian:kaku-222-17",
@@ -69,6 +69,25 @@
       "sourceId": "shugiin",
       "firstSeen": "2026-11-24T22:06:48.044Z",
       "importance": 55,
+      "enriched": "rules"
+    },
+    {
+      "id": "nta:b833e9ca0229",
+      "date": "2026-10-30",
+      "type": "tax",
+      "theme": "whole",
+      "title": "消費税法施行令第18条の2第2項第3号の規定に基づき国税庁長官が観光庁長官と協議して指定する自動販売機を定める件の一部を改正する件（国税庁告示第26号）",
+      "summary": "",
+      "ministry": "国税庁",
+      "links": [
+        {
+          "name": "国税庁",
+          "url": "https://www.nta.go.jp/law/kokuji/r0811/01.htm"
+        }
+      ],
+      "sourceId": "nta",
+      "firstSeen": "2026-12-04T22:05:08.299Z",
+      "importance": 43,
       "enriched": "rules"
     },
     {

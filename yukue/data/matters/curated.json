@@ -1,5 +1,5 @@
 {
-  "updatedAt": "2026-12-02",
+  "updatedAt": "2026-12-05",
   "items": [
     {
       "id": "m:r8-hosei2",
@@ -53,7 +53,7 @@
       "steps": ["概算要求", "政府案", "国会審議", "成立", "執行", "決算"],
       "cur": 1,
       "amount": "概算要求 143.1兆円",
-      "summary": "来年度（令和9年度）の国の予算です。各府省の概算要求の額が9月4日に公表され、11月24日の経済財政諮問会議に「予算編成の基本方針」の原案が示されました。基本方針は、与党との調整を経て、次回の諮問会議に成案が出されます。",
+      "summary": "来年度（令和9年度）の国の予算です。各府省の概算要求の額が9月4日に公表されました。「予算編成の基本方針」は、12月3日の経済財政諮問会議の答申を受けて、12月4日に閣議決定されました。この方針に沿って、政府案がまとめられます。",
       "qa": {
         "what": "来年度の国の事業に使うお金の総額と内訳が決まります。",
         "who": "来年度の国の事業すべて。",
@@ -61,16 +61,19 @@
       },
       "open": [
         { "q": "予算の総額（どこまでの規模にするか）", "s": "総額", "at": 1, "basis": "said", "quote": "可能となる財政規模を精査し、適切にコントロールする", "due": "政府案の閣議決定のとき" },
-        { "q": "「予算編成の基本方針」の成案（与党との調整の結果）", "s": "基本方針", "at": 1, "basis": "said", "quote": "この原案をベースに与党との調整を行った上で、次回の会議にその成案を提出してください", "due": "次回の経済財政諮問会議（日程は未公表）" },
         { "q": "介護報酬・障害福祉報酬の改定", "s": "報酬改定", "at": 1, "basis": "said", "quote": "令和９年度介護報酬・障害福祉報酬改定の検討を進めてください" },
         { "q": "就業者負担軽減支援金の対象となる年収の上限", "s": "支援金", "at": 1, "basis": "said", "quote": "予算編成過程で確定させていただきたい", "due": "予算編成の過程（12月1日の財務相の会見）" }
       ],
       "next": { "at": 1, "when": "例年は12月下旬（令和8年度予算は令和7年12月26日）", "s": "政府案", "what": "政府案の閣議決定" },
       "links": [
+        { "name": "首相官邸 閣議案件（12月4日）", "url": "https://www.kantei.go.jp/jp/kakugi/2026/kakugi-2026120401.html#:~:text=%E4%BB%A4%E5%92%8C%EF%BC%99%E5%B9%B4%E5%BA%A6%E4%BA%88%E7%AE%97%E7%B7%A8%E6%88%90%E3%81%AE%E5%9F%BA%E6%9C%AC%E6%96%B9%E9%87%9D%E3%81%AB%E3%81%A4%E3%81%84%E3%81%A6" },
+        { "name": "首相官邸 経済財政諮問会議（12月3日）", "url": "https://www.kantei.go.jp/jp/105/actions/202612/03keizai.html" },
+        { "name": "経済財政諮問会議 第18回 会議資料", "url": "https://www5.cao.go.jp/keizai-shimon/kaigi/minutes/2026/1203agenda.html" },
         { "name": "首相官邸 経済財政諮問会議（11月24日）", "url": "https://www.kantei.go.jp/jp/105/actions/202611/24keizai.html" },
         { "name": "経済財政諮問会議 第17回 会議資料", "url": "https://www5.cao.go.jp/keizai-shimon/kaigi/minutes/2026/1124agenda.html" },
         { "name": "財務省 令和9年度予算", "url": "https://www.mof.go.jp/policy/budget/budger_workflow/budget/fy2027/index.html" },
         { "name": "財務省 概算要求", "url": "https://www.mof.go.jp/policy/budget/budger_workflow/budget/fy2027/sy20260904.pdf" },
+        { "name": "財務大臣 記者会見（12月4日）", "url": "https://www.mof.go.jp/public_relations/conference/my20261204.html" },
         { "name": "財務大臣 記者会見（12月1日）", "url": "https://www.mof.go.jp/public_relations/conference/my20261201.html" },
         { "name": "財務省 令和8年度予算（前年の日程）", "url": "https://www.mof.go.jp/policy/budget/budger_workflow/budget/fy2026/index.html" }
       ],
@@ -92,8 +95,20 @@
           "date": "2026-11-24",
           "at": 1,
           "text": "経済財政諮問会議に「予算編成の基本方針」の原案を提示",
-          "updateId": "curated:fy27",
           "links": [{ "name": "経済財政諮問会議", "url": "https://www5.cao.go.jp/keizai-shimon/kaigi/minutes/2026/1124agenda.html" }]
+        },
+        {
+          "date": "2026-12-03",
+          "at": 1,
+          "text": "経済財政諮問会議が「予算編成の基本方針」を答申",
+          "links": [{ "name": "首相官邸 経済財政諮問会議", "url": "https://www.kantei.go.jp/jp/105/actions/202612/03keizai.html" }]
+        },
+        {
+          "date": "2026-12-04",
+          "at": 1,
+          "text": "「予算編成の基本方針」を閣議決定",
+          "updateId": "curated:fy27",
+          "links": [{ "name": "首相官邸 閣議案件", "url": "https://www.kantei.go.jp/jp/kakugi/2026/kakugi-2026120401.html#:~:text=%E4%BB%A4%E5%92%8C%EF%BC%99%E5%B9%B4%E5%BA%A6%E4%BA%88%E7%AE%97%E7%B7%A8%E6%88%90%E3%81%AE%E5%9F%BA%E6%9C%AC%E6%96%B9%E9%87%9D%E3%81%AB%E3%81%A4%E3%81%84%E3%81%A6" }]
         }
       ],
       "match": { "any": ["令和[9９]年度(の)?予算", "予算編成の基本方針", "令和[9９]年度一般会計歳入歳出概算"], "not": ["税制改正"] },
