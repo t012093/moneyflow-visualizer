@@ -31,6 +31,13 @@ test('分類：題と発表元から、種類・分野・段階・定型かど�
   assert.equal(c('国庫短期証券（第1420回）の入札結果').noise, true);
   assert.equal(c('第134回労働政策審議会労働条件分科会労災保険部会資料', '厚生労働省').noise, true);
   assert.equal(c('経済財政諮問会議を開催しました', '首相官邸').noise, false, '重要な会議は、定型の言い回しでも残す');
+  // 集まりを開いたという知らせは、題に「決算」や「予算」があっても定型（決まったことの発表ではない）
+  assert.equal(c('「各府省等会計課長等に対する令和7年度決算検査報告説明会の開催報告」を掲載しました。', '会計検査院').noise, true);
+  assert.equal(c('令和9年度予算の概算要求に関する説明会を開催します', '総務省').noise, true);
+  assert.equal(c('「環境省LD-Tech認証製品の公募に関する説明会」の開催について', '環境省').noise, false, '公募の説明会の案内は、応募する人に要るので残す');
+  assert.equal(c('「省エネ設備導入補助金の公募説明会の開催報告」を掲載しました。', '経済産業省').noise, true, '開いたあとの報告は、公募のものでも定型');
+  assert.equal(c('「令和7年度決算検査報告の特徴的な案件」を掲載しました。', '会計検査院').noise, false, '報告の中身の発表は残す');
+  assert.equal(c('令和7年度決算検査報告の概要', '会計検査院').noise, false);
   assert.equal(c('地方公務員災害補償法の一部を改正する法律案', '総務省').theme, 'other', '公務員の「災害補償」は防災ではない');
   assert.ok(c('検察官の俸給等に関する法律の一部を改正する法律の公布').importance < c('こども基本法の一部を改正する法律の公布').importance);
 });
@@ -152,6 +159,17 @@ test('議案：公布された法律。題は「法律案」ではなく「法�
   assert.match(item.title, /特別措置法の一部を改正する法律$/);
   assert.match(item.originalTitle ?? '', /法律案$/);
   assert.match(item.summary, /11月13日に参議院で可決、11月20日に公布（法律第88号）。$/);
+});
+
+test('議案：題が「…法案」で終わる法案も、成立したあとは法律の名前で呼ぶ。審議中は題を変えない', () => {
+  const name = '特定貨物保険契約及び特定船舶保険契約の履行の確保に関する特別措置法';
+  const done = billToItem(row({ no: '12', title: `${name}案`, status: '成立' }), parseKeika(sjis('shugiin-keika-promulgated.html')), NOW);
+  assert.deepEqual([done.title, done.originalTitle, done.stage?.label], [name, `${name}案`, '公布']);
+  const pending = billToItem(row({ no: '12', title: `${name}案`, status: '参議院で審議中' }), parseKeika(sjis('shugiin-keika-pending.html')), NOW);
+  assert.deepEqual([pending.title, 'originalTitle' in pending], [`${name}案`, false]);
+  // 経過のページに公布の日がまだなくても、一覧が「成立」なら法律の名前にする
+  const passed = billToItem(row({ no: '12', title: `${name}案`, status: '成立' }), parseKeika(sjis('shugiin-keika-pending.html')), NOW);
+  assert.deepEqual([passed.title, passed.originalTitle, passed.stage?.label], [name, `${name}案`, '成立']);
 });
 
 test('議案：前の国会から持ち越した議員立法。付託の日付を使い、重要度は下げる', () => {

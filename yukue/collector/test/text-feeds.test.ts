@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { findFeedLinks, parseFeed } from '../src/feeds.ts';
 import { decodeBody } from '../src/http.ts';
-import { canonicalUrl, cleanTitle, extractAmount, jstDate, parseDate, parseJaDate, stripTags, toHalfWidth } from '../src/text.ts';
+import { canonicalUrl, cleanTitle, extractAmount, jstDate, lawName, parseDate, parseJaDate, stripTags, toHalfWidth } from '../src/text.ts';
 
 const fixture = (name: string) => readFileSync(new URL(`./fixtures/${name}`, import.meta.url));
 
@@ -33,6 +33,15 @@ test('金額を取り出す', () => {
 test('全角の英数字だけを半角にし、かっこは残す', () => {
   assert.equal(toHalfWidth('令和８年第１７回（ＩＣＣ）'), '令和8年第17回（ICC）');
   assert.equal(cleanTitle('  法律案\n  － 概要 －  '), '法律案 － 概要 －');
+});
+
+test('成立した法律の名前：議案の題の終わりの「案」だけを取る（「法律案」も「…法案」も）', () => {
+  assert.equal(lawName('消費税法の一部を改正する法律案'), '消費税法の一部を改正する法律');
+  assert.equal(lawName('特定貨物保険契約及び特定船舶保険契約の履行の確保に関する特別措置法案'), '特定貨物保険契約及び特定船舶保険契約の履行の確保に関する特別措置法');
+  assert.equal(lawName('こども基本法'), 'こども基本法', '「案」で終わらない題はそのまま');
+  assert.equal(lawName('法律案の概要について'), '法律案の概要について', '終わり以外の「法律案」には触らない');
+  assert.equal(lawName('令和9年度予算編成の基本方針の原案'), '令和9年度予算編成の基本方針の原案', '法律でないものの「案」は取らない');
+  assert.equal(lawName(lawName('裁判官の報酬等に関する法律の一部を改正する法律案')), '裁判官の報酬等に関する法律の一部を改正する法律', '2度かけても変わらない');
 });
 
 test('二重にエスケープされた説明文をテキストにする', () => {

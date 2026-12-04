@@ -81,6 +81,15 @@ const NOISE = /人事異動|幹部名簿|記者会見|会見の概要|会見要�
 /** これがあれば、定型の言い回しが混ざっていても残す。 */
 const STRONG = /閣議決定|閣議了解|成立|公布|施行|補正予算|予備費|経済対策|概算要求|税制改正|大綱|基本方針|法律案|法案|公募|意見募集|パブリック|取りまとめ|とりまとめ|建議|答申|発足|創設|引き上げ|引上げ|引き下げ|引下げ|改定|見直し|延長|支給|給付|経済財政諮問会議|税制調査会|決算/;
 
+/**
+ * 集まりを開いたという報告と、説明会を開くという知らせ。話題が予算や決算でも、決まったことの発表ではないので、
+ * 定型の発表として扱う（「…決算検査報告説明会の開催報告」を掲載しました）。
+ * 公募や意見募集の説明会の案内だけは、応募する人に要る知らせなので、ここでは定型にしない。
+ */
+const HELD = /開催報告/;
+const BRIEFING = /説明会(?:の開催|を開催)/;
+const CALL = /公募|補助金|助成|交付金|給付|意見募集|パブリック/;
+
 function detectStage(type: UpdateType, t: string): Stage | undefined {
   switch (type) {
     case 'law':
@@ -164,7 +173,7 @@ export function classify(input: ClassifyInput): Classified {
   const t = input.title;
   const all = `${t} ${input.summary ?? ''}`;
   const type = typeOf(t);
-  const noise = NOISE.test(t) && !STRONG.test(t);
+  const noise = HELD.test(t) || (BRIEFING.test(t) && !CALL.test(t)) || (NOISE.test(t) && !STRONG.test(t));
   const stage = detectStage(type, t);
   const amount = extractAmount(all);
   return { type, theme: themeOf(t, input.ministry), stage, amount, noise, importance: importanceOf(type, stage, all, amount, noise, input.boost) };

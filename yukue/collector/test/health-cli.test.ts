@@ -127,6 +127,25 @@ test('分類の当て直し：規則で分類した収集分だけを直し、�
   assert.deepEqual(reclassify(r.items, classifyDefs()).changed, []);
 });
 
+test('分類の当て直し：成立・公布した議案で、題が「…法案」のまま保存されているものは、法律の名前に直す', () => {
+  const name = '特定貨物保険契約及び特定船舶保険契約の履行の確保に関する特別措置法';
+  const bill = (over: Partial<UpdateItem>) => item({ id: 'gian:kaku-222-12', sourceId: 'shugiin', type: 'law', title: `${name}案`, stage: stageOf('law', 3, '成立'), ...over });
+  const passed = bill({});
+  const promulgated = bill({ id: 'gian:kaku-222-13', stage: stageOf('law', 4, '公布') });
+  const pending = bill({ id: 'gian:kaku-222-14', stage: stageOf('law', 2, '参議院で審議中') });
+  const failed = bill({ id: 'gian:kaku-222-15', stage: stageOf('law', 2, '不成立') });
+  const ai = bill({ id: 'gian:kaku-222-16', enriched: 'ai', title: '船の保険を国が支える法律が成立', originalTitle: `${name}案` });
+  const already = bill({ id: 'gian:kaku-222-17', title: name, originalTitle: `${name}案` });
+  const r = reclassify([passed, promulgated, pending, failed, ai, already], classifyDefs());
+  assert.deepEqual(r.changed.map(i => i.id), ['gian:kaku-222-12', 'gian:kaku-222-13']);
+  // 集め直したときと同じ形：題は法律の名前、もとの題は originalTitle に残す
+  assert.deepEqual(r.items[0], { ...passed, title: name, originalTitle: `${name}案` });
+  assert.deepEqual(r.items[1], { ...promulgated, title: name, originalTitle: `${name}案` });
+  assert.deepEqual([r.items[2], r.items[3], r.items[4], r.items[5]], [pending, failed, ai, already], '審議中・成立しなかったもの・AIが整えたもの・直してあるものは、そのまま');
+  assert.deepEqual(r.removed, []);
+  assert.deepEqual(reclassify(r.items, classifyDefs()).changed, [], '2回目は、もう変わるものがない');
+});
+
 test('reclassify：通信をせずに一覧へ当て直し、--dry-run では書き出さない', () => {
   const latest: UpdatesFile = { generatedAt: '2026-11-24T22:00:00.000Z', items: [item({ id: 'soumu:a', title: '情報通信審議会の公募委員の募集について', type: 'grant', theme: 'industry', stage: stageOf('grant', 1), importance: 44 })] };
   const dry = runCli(['reclassify', '--dry-run'], undefined, {}, latest);

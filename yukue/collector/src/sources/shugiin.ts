@@ -1,7 +1,7 @@
 import { parse } from 'node-html-parser';
 import type { Stage, UpdateItem, UpdateType } from '../../../shared/types.ts';
 import { importanceOf, stageOf, themeOf } from '../classify.ts';
-import { addDays, jstDate, parseJaDate, shortJaDate, toHalfWidth } from '../text.ts';
+import { addDays, jstDate, lawName, parseJaDate, shortJaDate, toHalfWidth } from '../text.ts';
 import { hostNames, isOfficialUrl, officialSites, offSiteNote } from './official.ts';
 import type { BillEvent, Source } from './types.ts';
 
@@ -169,8 +169,8 @@ export function billProgress(row: BillRow, keika: Record<string, string>, now: D
   const done = !!pub.date || row.status === '成立';
   const summaryTail = done ? '' : `いまは${row.status}。`;
   const summary = `${kind.by}。${steps.length ? steps.map(s => `${shortJaDate(s.date)}に${s.text}`).join('、') + '。' : ''}${summaryTail}`;
-  // 成立したあとは「法律案」ではなく「法律」と呼ぶ
-  const title = done ? row.title.replace(/法律案$/, '法律') : row.title;
+  // 成立したあとは「法律案」ではなく「法律」と呼ぶ（「…特別措置法案」は「…特別措置法」）
+  const title = done ? lawName(row.title) : row.title;
   // 長く動きのない継続審議の法案は、重要度を下げる
   const stale = /審議中/.test(row.status) && eventDate < addDays(today, -45);
   const links = [{ name: '衆議院 議案経過', url: row.keikaUrl }];

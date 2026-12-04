@@ -104,6 +104,14 @@ export function canonicalUrl(u: string, base?: string): string {
   }
 }
 
+/**
+ * 成立した法律の名前。議案の題の終わりの「案」を取る（「…に関する法律案」→「…に関する法律」、「…特別措置法案」→「…特別措置法」）。
+ * 閣議の公布の案件と国会の議案を、同じ法律として結ぶときにも使う
+ */
+export function lawName(title: string): string {
+  return title.replace(/(法律|法)案$/, '$1');
+}
+
 export function addDays(iso: string, n: number): string {
   const d = new Date(iso + 'T00:00:00Z');
   d.setUTCDate(d.getUTCDate() + n);

@@ -9,7 +9,7 @@ import type Anthropic from '@anthropic-ai/sdk';
 import { applyEnrichment, createClaudeEnricher, enrichItems, isReadablePage, mainText, staleWording, type Enricher, type EnrichedFields } from '../src/enrich.ts';
 import { PoliteClient } from '../src/http.ts';
 import { grantToItem } from '../src/sources/jgrants.ts';
-import { buildBriefing, mergeUpdates, readArchive, rebuildFromArchive, writeArchive } from '../src/store.ts';
+import { alike, buildBriefing, mergeUpdates, readArchive, rebuildFromArchive, sameNotice, writeArchive } from '../src/store.ts';
 import { addDays } from '../src/text.ts';
 
 const NOW = new Date('2026-11-24T16:00:00Z'); // 日本時間 11月25日
@@ -56,6 +56,26 @@ test('重ね合わせ：同じ法律は、閣議の公布決定を国会の議�
   assert.deepEqual(r.items[0].links.map(l => l.name), ['衆議院 議案経過', '首相官邸 閣議案件']);
 });
 
+test('重ね合わせ：題が「…法案」で終わる法案も、閣議の公布決定と同じ法律としてまとめる（成立の前に集めた題のままでも）', () => {
+  const name = '特定貨物保険契約及び特定船舶保険契約の履行の確保に関する特別措置法';
+  const link = [{ name: '衆議院 議案経過', url: 'https://www.shugiin.go.jp/k.htm' }];
+  const cabinet = item({ id: 'kakugi:2026120401:95fbb6d2c3bd', sourceId: 'kakugi', type: 'law', date: '2026-12-04', title: name, links: [{ name: '首相官邸 閣議案件', url: 'https://www.kantei.go.jp/k.html#:~:text=x' }] });
+  // いまの決まりで集めた議案：題は法律の名前、もとの題は originalTitle
+  const bill = item({ id: 'gian:kaku-222-12', sourceId: 'shugiin', type: 'law', date: '2026-12-02', title: name, originalTitle: `${name}案`, links: link });
+  // 前の決まりで集めた議案：成立していても、題が「…法案」のまま
+  const older = item({ id: 'gian:kaku-222-12', sourceId: 'shugiin', type: 'law', date: '2026-12-02', title: `${name}案`, links: link });
+  // AIが題を整えた議案：やさしい題ではなく、もとの題で結ぶ
+  const ai = item({ id: 'gian:kaku-222-12', sourceId: 'shugiin', type: 'law', date: '2026-12-02', title: '船の保険を国が支える法律が成立', originalTitle: `${name}案`, enriched: 'ai', links: link });
+  for (const b of [bill, older, ai]) {
+    const r = mergeUpdates([], [], [cabinet, b], NOW);
+    assert.deepEqual(r.items.map(i => i.id), ['gian:kaku-222-12']);
+    assert.deepEqual(r.items[0].links.map(l => l.name), ['衆議院 議案経過', '首相官邸 閣議案件']);
+  }
+  // 名前のちがう法律は、まとめない
+  const other = item({ id: 'gian:kaku-222-13', sourceId: 'shugiin', type: 'law', date: '2026-12-02', title: '特定船舶保険契約の履行の確保に関する特別措置法案', links: link });
+  assert.deepEqual(mergeUpdates([], [], [cabinet, other], NOW).items.map(i => i.id).sort(), ['gian:kaku-222-13', 'kakugi:2026120401:95fbb6d2c3bd']);
+});
+
 test('重ね合わせ：古いものは一覧から外し、新しい順・重要度順に並べる', () => {
   const r = mergeUpdates([], [], [
     item({ id: 'mof:old', date: '2026-08-01' }),
@@ -87,6 +107,59 @@ test('きょうのまとめ：直近3日の重要なものから3件。定型の
   const b = buildBriefing(items, null, NOW);
   assert.deepEqual([b.date, b.method], ['2026-11-25', 'ai']);
   assert.deepEqual(b.items, [{ id: 'a', text: 'a' }, { id: 'd', text: 'AIの要約' }, { id: 'e', text: 'e' }]);
+});
+
+test('きょうのまとめ：同じ発表元が同じ日に出した、題がほとんど同じ知らせは1つだけにし、3件を別々のことにする', () => {
+  const a1 = item({ id: 'jbaudit:1', sourceId: 'jbaudit', type: 'budget', importance: 67, date: '2026-11-25', title: '「各府省等会計課長等に対する令和7年度決算検査報告の説明」を掲載しました。' });
+  const a2 = item({ id: 'jbaudit:2', sourceId: 'jbaudit', type: 'budget', importance: 67, date: '2026-11-25', title: '「各府省等官房長等に対する令和7年度決算検査報告の説明」を掲載しました。' });
+  const policy = item({ id: 'kakugi:1', sourceId: 'kakugi', type: 'budget', importance: 66, date: '2026-11-25', title: '令和9年度予算編成の基本方針について' });
+  const low = item({ id: 'mof:low', importance: 50, date: '2026-11-25', title: '国庫の状況報告書を国会に提出' });
+  assert.equal(sameNotice(a1, a2), true);
+  assert.deepEqual(buildBriefing([a1, a2, policy, low], null, NOW).items.map(i => i.id), ['jbaudit:1', 'kakugi:1', 'mof:low'], '2つ目の席は、次に重要な別のことに回す');
+  // 並びを変えても、残るのは先に来たほうの1つ
+  assert.deepEqual(buildBriefing([low, policy, a2, a1], null, NOW).items.map(i => i.id), ['jbaudit:2', 'kakugi:1', 'mof:low']);
+  // 似た知らせしかなければ、3件に満たなくてよい
+  assert.deepEqual(buildBriefing([a1, a2], null, NOW).items.map(i => i.id), ['jbaudit:1']);
+
+  // 同じ知らせとは見ないもの：発表元がちがう、日がちがう、種類がちがう
+  const variants: [string, Partial<UpdateItem>][] = [['発表元', { sourceId: 'mof' }], ['日', { date: '2026-11-24' }], ['種類', { type: 'system' }]];
+  for (const [what, over] of variants) {
+    const b = { ...a2, ...over };
+    assert.equal(sameNotice(a1, b), false, what);
+    assert.deepEqual(buildBriefing([a1, b, low], null, NOW).items.map(i => i.id).sort(), ['jbaudit:1', 'jbaudit:2', 'mof:low'], what);
+  }
+});
+
+test('きょうのまとめ：題の似た別々の法律は、どれも残す', () => {
+  const law = (id: string, title: string) => item({ id, sourceId: 'shugiin', type: 'law', importance: 80, date: '2026-11-25', title });
+  const judges = law('gian:kaku-222-14', '裁判官の報酬等に関する法律の一部を改正する法律');
+  const prosecutors = law('gian:kaku-222-15', '検察官の俸給等に関する法律の一部を改正する法律');
+  const tax = item({ id: 'gian:kaku-222-1', sourceId: 'shugiin', type: 'tax', importance: 80, date: '2026-11-25', title: '消費税法の一部を改正する法律' });
+  const tax2 = { ...tax, id: 'gian:kaku-222-2', title: '所得税法の一部を改正する法律' };
+  assert.equal(alike(judges.title, prosecutors.title), true, '題だけなら、ほとんど同じに見える');
+  assert.equal(sameNotice(judges, prosecutors), false);
+  assert.equal(sameNotice(tax, tax2), false);
+  assert.deepEqual(buildBriefing([judges, prosecutors, tax], null, NOW).items.map(i => i.id), ['gian:kaku-222-14', 'gian:kaku-222-15', 'gian:kaku-222-1']);
+});
+
+test('題がほとんど同じか：2文字の組の4分の3より多くが重なるとき。空白・記号・全角半角のちがいは見ない', () => {
+  // 実際にあった組（2026年12月4日の収集）
+  assert.equal(alike('「各府省等会計課長等に対する令和7年度決算検査報告説明会の開催報告」を掲載しました。', '「各府省等官房長等に対する令和7年度決算検査報告説明会の開催報告」を掲載しました。'), true);
+  assert.equal(alike('令和8年度予算使用の状況（財務省調査）', '令和8年度予算使用の状況（財務省調査）の概要'), true);
+  assert.equal(alike('令和9年度予算編成の基本方針について', '令和8年度補正予算（第1号）の概要'), false);
+  assert.equal(alike('裁判官の育児休業に関する法律の一部を改正する法律', '特定貨物保険契約及び特定船舶保険契約の履行の確保に関する特別措置法'), false);
+  assert.equal(alike('令和８年度　予算の概要（案）', '令和8年度予算の概要案'), true, '全角・空白・かっこのちがいだけ');
+  assert.equal(alike('令和８年度第２号（その１）', '令和8年度第2号(その1)'), true, '全角の数字と半角の数字は同じに見る');
+  // ちょうど4分の3は、同じとは見ない（重なる組が6、組の数が8と8）
+  assert.equal(alike('あいうえおかきくけ', 'あいうえおかきさし'), false);
+  assert.equal(alike('あいうえおかきくけ', 'あいうえおかきくし'), true);
+  // 短い題（組が4つに満たない）は、同じ文字の並びのときだけ
+  assert.equal(alike('概要', '概要'), true);
+  assert.equal(alike('予算概要', '予算概況'), false);
+  assert.equal(alike('予算', '決算'), false);
+  assert.equal(alike('案', '案'), true);
+  assert.equal(alike('案', '法'), false);
+  assert.equal(alike('', ''), true);
 });
 
 test('きょうのまとめ：人が書いた当日分があれば、上書きしない', () => {

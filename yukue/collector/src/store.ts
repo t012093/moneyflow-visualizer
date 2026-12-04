@@ -6,7 +6,7 @@ import { KEEP_DAYS, KEEP_DAYS_LOW, KEEP_DAYS_MID, KEEP_DAYS_NOISE, LATEST_LIMIT 
 import { rederiveGrantItem } from './sources/jgrants.ts';
 import { rederiveCaseItem } from './sources/pubcomment.ts';
 import type { CollectorState } from './sources/types.ts';
-import { addDays, jstDate } from './text.ts';
+import { addDays, jstDate, lawName } from './text.ts';
 
 export function readJson<T>(file: string, fallback: T): T {
   try {
@@ -102,7 +102,7 @@ export function mergeUpdates(prev: UpdateItem[], curated: UpdateItem[], incoming
     }
   }
   // 同じ法律が「閣議での公布決定」と「国会の議案」の両方から来るので、経過の詳しい議案のほうにまとめる
-  const lawKey = (i: UpdateItem) => (i.type === 'law' || i.type === 'tax' ? (i.originalTitle ?? i.title).replace(/法律案$/, '法律').replace(/\s/g, '') : '');
+  const lawKey = (i: UpdateItem) => (i.type === 'law' || i.type === 'tax' ? lawName(i.originalTitle ?? i.title).replace(/\s/g, '') : '');
   const bills = new Map<string, UpdateItem>();
   for (const it of byId.values()) if (it.sourceId === 'shugiin') bills.set(lawKey(it), it);
   for (const it of [...byId.values()]) {
@@ -169,18 +169,55 @@ export function writeArchive(dataDir: string, touched: UpdateItem[], now: Date):
   }
 }
 
+/** 題を、2文字ずつの組にする（空白と記号のちがいは見ない） */
+function pairs(title: string): Map<string, number> {
+  const t = title.normalize('NFKC').replace(/[\s\p{P}\p{S}]/gu, '');
+  const out = new Map<string, number>();
+  for (let i = 0; i < t.length - 1; i++) out.set(t.slice(i, i + 2), (out.get(t.slice(i, i + 2)) ?? 0) + 1);
+  return out;
+}
+
 /**
- * 「きょうの国の動き」の3件。直近3日のうち、重要度の高いものから選ぶ。
+ * 同じ知らせを、相手や様式を変えて出したものか：同じ発表元が同じ日に出した、同じ種類の、題がほとんど同じ発表。
+ * 法律と税は見ない（「…法の一部を改正する法律」のように、別々の法律でも題がよく似る）
+ */
+export function sameNotice(a: UpdateItem, b: UpdateItem): boolean {
+  if (a.sourceId !== b.sourceId || a.date !== b.date || a.type !== b.type) return false;
+  if (a.type === 'law' || a.type === 'tax') return false;
+  return alike(a.title, b.title);
+}
+
+/** 2つの題が、ほとんど同じか（2文字の組の4分の3より多くが重なる）。短すぎる題は、同じ文字の並びのときだけ */
+export function alike(a: string, b: string): boolean {
+  const x = pairs(a);
+  const y = pairs(b);
+  let nx = 0;
+  let ny = 0;
+  let both = 0;
+  for (const n of x.values()) nx += n;
+  for (const [k, n] of y) { ny += n; both += Math.min(n, x.get(k) ?? 0); }
+  if (nx < 4 || ny < 4) return a.normalize('NFKC').trim() === b.normalize('NFKC').trim();
+  return (2 * both) / (nx + ny) > 0.75;
+}
+
+/**
+ * 「きょうの国の動き」の3件。直近3日のうち、重要度の高いものから選ぶ。3件は別々のことにする（sameNotice）。
  * 人が書いた当日分のまとめがあるときは、上書きしない。
  */
 export function buildBriefing(items: UpdateItem[], prev: Briefing | null, now: Date): Briefing {
   const today = jstDate(now);
   if (prev && prev.method === 'curated' && prev.date >= today) return prev;
   const from = addDays(today, -2);
-  const top = items
+  const top: UpdateItem[] = [];
+  const ranked = items
     .filter(i => !i.noise && i.importance >= 45 && i.date <= today && i.date >= from)
-    .sort((a, b) => b.importance - a.importance || b.date.localeCompare(a.date))
-    .slice(0, 3);
+    .sort((a, b) => b.importance - a.importance || b.date.localeCompare(a.date));
+  for (const i of ranked) {
+    if (top.length === 3) break;
+    // 同じ知らせの、相手や様式だけがちがうもの（題がほとんど同じ）は、1つだけにする。3件は、別々のことにする
+    if (top.some(t => sameNotice(t, i))) continue;
+    top.push(i);
+  }
   return {
     date: today,
     generatedAt: now.toISOString(),
@@ -216,14 +253,27 @@ export function mergeReportSources(prev: RunReport | null, order: string[], curr
  */
 const REDERIVE: Record<string, (item: UpdateItem) => UpdateItem | null> = {
   jgrants: rederiveGrantItem,
-  pubcomment: rederiveCaseItem
+  pubcomment: rederiveCaseItem,
+  shugiin: rederiveBillItem
 };
+
+/**
+ * 国会の議案の項目。成立・公布したものは、題を法律の名前にする（集めたときと同じ決まり。
+ * 成立を記録したあとは、経過が次に変わるまで読み直さないので、前の決まりで付けた題をここで直す）。AIや人が整えた題には触らない
+ */
+function rederiveBillItem(item: UpdateItem): UpdateItem {
+  if (item.enriched !== 'rules' || (item.stage?.label !== '成立' && item.stage?.label !== '公布')) return item;
+  const original = item.originalTitle ?? item.title;
+  const title = lawName(original);
+  if (title === item.title) return item;
+  return { ...item, title, ...(title !== original ? { originalTitle: original } : {}) };
+}
 
 /**
  * 手元の項目に、いまの分類の規則を当て直す。通信はしない。収集のたびに前回までの一覧へ当てるほか、
  * 規則を直したあとに reclassify コマンドで当てる。
  * 対象は、規則で分類した項目（フィードや新着ページから集めたもの）と、Jグランツ・パブリック・コメントの項目。
- * 人やAIが整えたもの、国会・閣議など専用の読み方をするものは触らない。
+ * 国会の議案は、成立・公布したものの題だけを直す。人やAIが整えたもの、閣議案件など専用の読み方をするものは触らない。
  * changed は作り直して中身が変わったもの、removed は一覧から外したもの。
  */
 export function reclassify(items: UpdateItem[], defs: Map<string, { ministry: string; boost?: number }>): { items: UpdateItem[]; changed: UpdateItem[]; removed: UpdateItem[] } {
