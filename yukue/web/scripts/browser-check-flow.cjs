@@ -29,7 +29,8 @@
  *   ・金額：図のラベル・説明の欄の大きな金額・表の金額の列が、公表の正確な金額（exact.oku）を億円に四捨五入したもの（1兆円からは兆円の小数1桁）。
  *     0.01兆円に丸めた v からは出さない（雇用・労災は 500億円 ではなく 456億円）
  *   ・「サンプル」ということばを出さない
- * そのほか：事業のデータが無いとき・読み込めないとき（もう一度読み込む）、動きを減らす設定（直接のアドレスや「内訳を見る」でもすぐに動く）、
+ * そのほか：事業のデータが無いとき・読み込めないとき（もう一度読み込む）、動きを減らす設定（直接のアドレスや「内訳を見る」でもすぐに動く。
+ *          ここだけは書体を届かせずに測る）、
  *          390px での最初の画面の文字数と、ページの高さ（画面いくつ分か）を表に出す。
  */
 const { chromium } = require('playwright');
@@ -744,10 +745,40 @@ async function run() {
     }
   }
 
-  // 動きを減らす設定：直接のアドレスで来たとき、図まで一度に動く（なめらかに動かさない）
+  // 動きを減らす設定：直接のアドレスで来たとき、図まで一度に動く（なめらかに動かさない）。
+  // ここでは、書体を届かせない（書体の CSS を空で返す。画面は代わりの書体のまま）。書体は、データの読み込みが落ち着いてから
+  // 0.5 秒あとに読み始める（src/main.tsx、src/data/load.ts の QUIET_MS）ので、下の2回目の測り（動いてから 0.55 秒あと）と重なる。
+  // 書体が届く途中は、図より上（画面の外）の文の高さが一瞬変わり、ブラウザーがそのぶんページの位置（scrollY）を合わせる
+  // （図は画面の同じところに見えたまま）。その一瞬を、なめらかな動きと取り違えないため
   {
     const where = '動きを減らす';
-    const { context, page, errors } = await newPage(browser, { viewport: { width: 390, height: 844 }, reducedMotion: 'reduce' });
+    let fontCss = 0;
+    const noFonts = (route, url) => {
+      if (!/\/assets\/fonts-[^/]*\.css(?:[?#]|$)/.test(url)) return route.continue();
+      fontCss++;
+      return route.fulfill({ status: 200, contentType: 'text/css', body: '' });
+    };
+    const { context, page, errors } = await newPage(browser, { viewport: { width: 390, height: 844 }, reducedMotion: 'reduce' }, noFonts);
+    // 画面に描かれたページの位置を、1コマごとに覚える（そのコマを描いたあとに読むので、描く前に通るだけの位置は入らない）。
+    // 一度に動けば、描かれる位置は「動く前」と「動いたあと」の2つだけ。なめらかに動けば、あいだの位置が何コマも描かれる。
+    // 少しあとの2回の測り（y1 と y2）だけでは、短い距離をなめらかに動いたとき（0.15 秒より前に止まる）を見のがす
+    await context.addInitScript(() => {
+      window.__painted = [];
+      const tick = () => {
+        const ch = new MessageChannel();
+        ch.port1.onmessage = () => {
+          if (window.__painted.length < 4000) window.__painted.push(Math.round(scrollY));
+          requestAnimationFrame(tick);
+        };
+        ch.port2.postMessage(0);
+      };
+      requestAnimationFrame(tick);
+    });
+    /** 覚えた位置を取り出して、空にする（続けて同じ位置は、1つにまとめる） */
+    const painted = async () => {
+      const ys = await page.evaluate(() => window.__painted.splice(0));
+      return ys.filter((y, i) => i === 0 || y !== ys[i - 1]);
+    };
     const it = largest(groups[groups.length - 1]);
     await page.goto('about:blank');
     await page.goto(BASE + '#flow/' + it.id);
@@ -756,8 +787,14 @@ async function run() {
     const y1 = await page.evaluate(() => scrollY);
     await page.waitForTimeout(400);
     const y2 = await page.evaluate(() => scrollY);
+    const seen1 = await painted();
     check(where, '図まで動いている', y1 > 0, y1);
-    check(where, 'なめらかに動かさない（すぐに止まっている）', y1 === y2, { y1, y2 });
+    check(
+      where,
+      'なめらかに動かさない（すぐに止まっている。描かれた位置は、いちばん上と、図のところだけ）',
+      y1 === y2 && seen1.length === 2 && seen1[0] === 0 && seen1[1] === Math.round(y2),
+      { y1, y2, painted: seen1.slice(0, 12) }
+    );
     // 説明の欄の「内訳を見る」のあとも、図の上端まで一度に動く
     await page.goto('about:blank');
     await page.goto(BASE + '#flow/' + groups[0].id);
@@ -765,15 +802,31 @@ async function run() {
     await page.waitForTimeout(200);
     await page.locator('#v-flow .detail .d-act .btn-solid').scrollIntoViewIfNeeded();
     const y0 = await page.evaluate(() => scrollY);
+    await painted();
     await page.locator('#v-flow .detail .d-act .btn-solid').click();
     await page.waitForSelector('#v-flow .crumb button');
     await page.waitForTimeout(150);
     const y3 = await page.evaluate(() => scrollY);
     await page.waitForTimeout(400);
     const y4 = await page.evaluate(() => scrollY);
+    const seen2 = await painted();
     const crumb = await bandOf(page, '#v-flow .flow-card .crumb');
     const band = await viewBand(page);
-    check(where, '「内訳を見る」のあと、図の上端まで一度に動く', y3 !== y0 && y3 === y4 && !!crumb && crumb.top >= band.top - 1 && crumb.top < band.bottom, { y0, y3, y4, crumb, band });
+    // 押したあとに描かれた位置は、押す前の位置と、図の上端に合わせた位置だけ（あいだの位置は描かれない）
+    const atOnce = seen2.length > 0 && seen2.every(y => y === Math.round(y0) || y === Math.round(y4));
+    check(
+      where,
+      '「内訳を見る」のあと、図の上端まで一度に動く',
+      y3 !== y0 && y3 === y4 && atOnce && !!crumb && crumb.top >= band.top - 1 && crumb.top < band.bottom,
+      { y0, y3, y4, painted: seen2.slice(0, 12), crumb, band }
+    );
+    // 書体を届かせていないこと（書体の CSS の名前が変わって、上の決まりが当たらなくなったら、ここで分かる）。
+    // 書体の CSS を取りに来る（空で返す）か、書体が入るまで待ってから見る。書体を配らないビルドでは、どちらも起きないまま時間が来る
+    const facesNow = () => page.evaluate(() => document.fonts.size);
+    for (let i = 0; i < 40 && fontCss === 0 && (await facesNow()) === 0; i++) await page.waitForTimeout(100);
+    await page.evaluate(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))));
+    const faces = await facesNow();
+    check(where, 'この確かめのあいだ、書体は届いていない（代わりの書体のまま）', faces === 0, { faces, fontCss });
     check(where, 'コンソールのエラーがない', errors.length === 0, errors.slice(0, 5));
     await context.close();
   }
