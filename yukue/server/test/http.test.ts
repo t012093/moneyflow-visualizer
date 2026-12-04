@@ -388,8 +388,11 @@ describe('HTTP：同時にたくさん届いたとき（額を取っておく）
   function held(inner: FakeClient) {
     let release!: () => void;
     const open = new Promise<void>(r => (release = r));
+    /** AIを呼んだときに渡された「中断の合図」（呼んだ順）。サーバーがAIを呼んだか・その呼び出しを止めたかを、ここで見る */
+    const signals: AbortSignal[] = [];
     const client: ModelClient = {
       stream(p, o) {
+        signals.push(o.signal);
         const st = inner.stream(p, o);
         return {
           async *[Symbol.asyncIterator]() {
@@ -400,13 +403,24 @@ describe('HTTP：同時にたくさん届いたとき（額を取っておく）
         };
       },
       async create(p, o) {
+        signals.push(o.signal);
         await open;
         return inner.create(p, o);
       }
     };
-    return { client, release, inner };
+    return { client, release, inner, signals };
   }
-  const settle = () => new Promise(r => setTimeout(r, 50));
+  /**
+   * cond() が真になるまで待つ。「50ミリ秒だけ待つ」のように決まった時間で待たない：
+   * 機械が遅いと、その時間のうちに質問が届き切らず、確かめが外れる（CIで実際に起きた）。10秒たってもならなければ、何を待っていたかを言って失敗する
+   */
+  async function until(cond: () => boolean, what: string): Promise<void> {
+    const end = Date.now() + 10_000;
+    while (!cond()) {
+      if (Date.now() > end) assert.fail(`10秒待っても、ならなかった：${what}`);
+      await new Promise(r => setTimeout(r, 5));
+    }
+  }
   /**
    * 最初の呼び出しで取っておく額（既定の料金と、1字1トークンの見込み）：
    * 書く量の上限 8,000トークン × 20ドル ＝ 0.16ドルと、読む量の見込み（指示文と道具の定義の字数 ＋ この質問の JSON 134字）× 5ドル（キャッシュに書く料金）。
@@ -422,14 +436,14 @@ describe('HTTP：同時にたくさん届いたとき（額を取っておく）
     const s = await start({ client: h.client, config: testConfig({ limits: { rate: 1000 } }) });
     try {
       assert.ok(2 * R1 <= 0.5 && 0.5 < 3 * R1, '指示文や道具の説明の長さが変わって、1人が同時に聞ける数が2件でなくなった（docs/server.md の説明も直す）');
-      const all = Array.from({ length: 20 }, () => post(s.base + '/api/chat', QUESTION));
-      await settle();
+      // 20件すべての返事の頭が届くまで待つ：受け付けた2件は 200 の頭だけが先に届き（中身は release() まで流れない）、断った18件は 429。
+      // 決まった時間だけ待つのではなく、届いたことで待つ（遅い機械でも、20件すべてが決まってから確かめる）
+      const res = await Promise.all(Array.from({ length: 20 }, () => post(s.base + '/api/chat', QUESTION)));
       // どれも答えを返していないうちに、受け付けたのは2件だけ（2 × R1 ≦ 0.5 < 3 × R1）
       assert.equal(s.app.daily.used, 2);
       assert.equal(s.app.daily.heldUsd.toFixed(6), (2 * R1).toFixed(6));
       assert.equal(s.app.daily.spentUsd, 0);
       h.release();
-      const res = await Promise.all(all);
       const ok = res.filter(r => r.status === 200);
       const busy = res.filter(r => r.status === 429);
       assert.equal(ok.length, 2);
@@ -461,22 +475,14 @@ describe('HTTP：同時にたくさん届いたとき（額を取っておく）
     const s = await start({ client: h.client, config: { ...testConfig({ limits: { rate: 1000 } }), trustProxy: 1 } });
     try {
       const all: Promise<Response>[] = [];
-      const done: Response[] = [];
-      for (let a = 0; a < 100; a++)
-        for (let k = 0; k < 3; k++)
-          all.push(
-            post(s.base + '/api/chat', QUESTION, { 'x-forwarded-for': `2001:db8:${a.toString(16)}:1::${k + 1}` }).then(r => {
-              done.push(r);
-              return r;
-            })
-          );
-      // 全部が届くまで待つ（断ったものは、AIが答えなくても返ってくる）
-      for (let i = 0; i < 200 && done.length < 300; i++) await settle();
+      for (let a = 0; a < 100; a++) for (let k = 0; k < 3; k++) all.push(post(s.base + '/api/chat', QUESTION, { 'x-forwarded-for': `2001:db8:${a.toString(16)}:1::${k + 1}` }));
+      // 300件すべての返事の頭が届くまで待つ（受け付けたものは 200 の頭だけが先に届き、中身は release() まで流れない。断ったものは 429）
+      const res = await Promise.all(all);
       // 10 ÷ R1 を切り捨てた数
       assert.equal(s.app.daily.used, AT_ONCE_ALL);
       assert.ok(s.app.daily.heldUsd <= 10);
+      assert.equal(s.app.daily.spentUsd, 0);
       h.release();
-      const res = await Promise.all(all);
       const codes = res.map(r => r.status);
       assert.equal(codes.filter(c => c === 200).length, AT_ONCE_ALL);
       assert.equal(codes.filter(c => c === 429).length, 300 - AT_ONCE_ALL);
@@ -497,11 +503,11 @@ describe('HTTP：同時にたくさん届いたとき（額を取っておく）
     const h = held(fakeClient((_p, i) => ({ content: [toolUse('t' + i, 'get_calendar', {})], stop_reason: 'tool_use', usage })));
     const s = await start({ client: h.client, config: testConfig({ limits: { rate: 1000 } }) });
     try {
-      const all = Array.from({ length: 20 }, () => post(s.base + '/api/chat', QUESTION));
-      await settle();
+      // 20件すべての返事の頭が届くまで待つ（受け付けた2件は 200 の頭だけ。中身は release() まで流れない）
+      const res = await Promise.all(Array.from({ length: 20 }, () => post(s.base + '/api/chat', QUESTION)));
       assert.equal(s.app.daily.used, 2);
+      assert.equal(s.app.daily.spentUsd, 0);
       h.release();
-      const res = await Promise.all(all);
       await Promise.all(res.map(r => r.text()));
       // 呼んだのは2回だけ（2回目の呼び出しの分は入らない）。超えたのは 2 × (0.32 − R1) ドル（約0.2ドル）
       assert.equal(h.inner.calls.length, 2);
@@ -520,14 +526,18 @@ describe('HTTP：同時にたくさん届いたとき（額を取っておく）
     try {
       const ctl = new AbortController();
       const first = await post(s.base + '/api/chat', QUESTION);
-      const cut = fetch(s.base + '/api/chat', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(QUESTION), signal: ctl.signal }).catch(() => null);
-      await settle();
+      assert.equal(first.status, 200);
+      // 2件目：返事の頭（200）が届く＝受け付けられた。サーバーがその質問でAIを呼ぶところまで待つ（答えは release() まで流れない）
+      const second = await fetch(s.base + '/api/chat', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(QUESTION), signal: ctl.signal });
+      assert.equal(second.status, 200);
+      await until(() => h.signals.length === 2, '2件目の質問でAIを呼ぶ');
+      // 答えの途中で回線を切る。サーバーが切れたことに気づいて、AIへの呼び出しを止めるまで待ってから、答えを流す
       ctl.abort();
-      await cut;
-      await settle();
+      await until(() => h.signals[1]!.aborted, '切られた質問の、AIへの呼び出しを止める');
       h.release();
       await first.text();
-      await settle();
+      // 2件とも数え終える（取っておいた額がなくなる）まで待つ
+      await until(() => s.app.daily.heldUsd === 0, '取っておいた額を、使った額に置きかえる');
       // 1件目は答えて、使った量で数えた（0.00086）。2件目は数が返る前に切られたので、取っておいた額のまま
       assert.equal(s.app.daily.spentUsd.toFixed(6), (0.00086 + R1).toFixed(6));
       assert.equal(s.app.daily.heldUsd, 0);
