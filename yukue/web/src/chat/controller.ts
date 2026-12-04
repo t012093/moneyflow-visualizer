@@ -214,10 +214,20 @@ export class ChatController {
       runViewAction(store, a.run);
     };
     try {
-      const st = store.getState();
+      // 送る前に、いま保存されている設定を読み直す（ほかのタブで「設定の要約をAIに送る」を切っていたら、知らせを取りこぼしたタブでも送らない）
+      const st = store.latest();
       const reply = await this.provider.ask(
         q,
-        { model: store.model, state: st, screen: screenLabel(store.model, st), today: todayJst(store.now()), history, ai: this.state.ai },
+        {
+          model: store.model,
+          state: st,
+          screen: screenLabel(store.model, st),
+          today: todayJst(store.now()),
+          history,
+          ai: this.state.ai,
+          // ウォッチが保存できていないときだけ：保存されているウォッチ（答えが「このタブの中だけ」と言い分けるため）
+          storedWatch: st.unsaved.includes('watch') ? store.storedWatch() : undefined
+        },
         {
           signal: ctl.signal,
           onText: text => {
@@ -266,7 +276,8 @@ export class ChatController {
       }
       this.patchMessage(aiId, {
         text,
-        unsaved: stored ? undefined : true,
+        // 書きかえが保存できなかった・答えが言うウォッチがこのタブの中だけ：答えの下に「ファイルに保存」
+        unsaved: stored && !reply.unsaved ? undefined : true,
         thinking: false,
         activity: null,
         figure: reply.figure,

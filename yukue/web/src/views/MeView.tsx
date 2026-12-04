@@ -11,7 +11,7 @@ import { Fold, LevelTally, PresetButtons } from '../components/FindBits.tsx';
 import { Ic } from '../components/Icons.tsx';
 import { revealElement } from '../components/reveal.ts';
 import { saveBackupFile } from '../components/saveFile.ts';
-import { SaveNote, unsavedNames } from '../components/Unsaved.tsx';
+import { SaveNote, StaleLine, StaleText, unsavedNames, useStale } from '../components/Unsaved.tsx';
 import { AI_PROFILE_LOCAL, AI_PROFILE_NONE, AI_PROFILE_SWITCH, AIMS, ASTEPS, BFORM, INCOME, INDUSTRY, KIDS, KIND, KOYO, OFORM, PREFS, WORK } from '../content.ts';
 import { apiBase } from '../lib/api.ts';
 import { BACKUP_MAX_BYTES, backupSummary, readBackup, type BackupData } from '../lib/backup.ts';
@@ -200,21 +200,49 @@ export function MeView() {
   /** ウォッチを消したことを伝える */
   const [watchCleared, setWatchCleared] = useState(false);
   const watchStatusRef = useRef<HTMLParagraphElement>(null);
+  /**
+   * ほかのタブで設定が変わっていて、押した・えらんだ・打った操作をしなかったとき：操作した項目のすぐ下に1行（電話の幅でも、押した所で見えるように）。
+   * その項目が画面から消えた（立場が変わった・消された）ときは、プロフィールの欄のいちばん下で言い、フォーカスもそこへ移す。
+   * 情報の扱いの欄では、切りかえのすぐ下
+   */
+  const pfStale = useStale();
+  const aiStale = useStale();
+  const pfStatusRef = useRef<HTMLParagraphElement>(null);
   const watching = hasWatches(st.watch) || st.watch.follow.length > 0;
   const server = apiBase();
   // AIに送る設定の要約（送らないときは undefined）と、AIに送るもの。送るのと同じ関数で作り、そのまま見せる
   const aiSummary = profileForAi(pf);
   const sends = aiSendNotes(aiSummary !== undefined);
 
+  /** 操作のあと。保存したときだけ「保存しました」を出す（ほかのタブで設定が変わっていて、しなかったときは出さない） */
   const touch = (): void => {
+    if (store.getState().stale) return;
     setSaved(true);
     setWatchArm(false);
   };
-  /** 入力欄・選択欄：知っている値だけを受け取り、値が変わったときだけ保存する */
-  const setField = <K extends keyof Profile>(key: K, raw: string): void => {
+  /**
+   * 選ぶ欄・数の欄：知っている値だけを受け取り、値が変わったときだけ保存する。
+   * 数の欄は打った字なので、ほかのタブで設定が変わっていても、同じ立場の設定に重ねて書く（打った字を落とさない：store の typeProfileField）
+   */
+  const setField = <K extends keyof Profile>(key: K, raw: string, typed = false): void => {
     const value = cleanProfile({ ...pf, [key]: raw })[key];
-    if (store.setProfileField(key, value)) setSaved(true);
+    if (typed ? store.typeProfileField(key, value) : store.setProfileField(key, value)) setSaved(true);
   };
+
+  /** いまプロフィールの欄に出ている項目（data-stale-at の値）。操作した項目が無ければ、1行は欄のいちばん下 */
+  const places = new Set<string>(['kind', ...(k ? ['pref', ...PROFILE_FIELDS[k]] : ['preset'])]);
+  const pfAway = pfStale.line && !places.has(pfStale.at);
+  /** 操作した項目のすぐ下の1行（いつも置いておき、その項目のときだけ中身を入れる） */
+  const pfHere = (at: string) => <StaleLine on={pfStale.line && pfStale.at === at} n={pfStale.n} />;
+  // 打っていた欄・押した部品が消えて、フォーカスが行き場をなくしたら、欄のいちばん下の1行へ移す（ページの先頭に飛ばないように）
+  useEffect(() => {
+    if (!pfAway) return;
+    const id = requestAnimationFrame(() => {
+      const el = document.activeElement;
+      if (!el || el === document.body) pfStatusRef.current?.focus();
+    });
+    return () => cancelAnimationFrame(id);
+  }, [pfAway, pfStale.n]);
 
   const matches = useMemo(() => matchPrograms(model.programs, pf), [model.programs, pf]);
   const counts = useMemo(() => levelCounts(matches), [matches]);
@@ -240,56 +268,64 @@ export function MeView() {
     return () => cancelAnimationFrame(id);
   }, [target]);
 
-  const chips = <T extends string>(field: ProfileField, map: Record<T, string>, on: (v: T) => boolean, toggle: (v: T) => void) => (
-    <div className="field">
-      <span className="f-l" id={`l-${field}`}>
-        {fieldLabel(field, k)}
-      </span>
-      <div className="chips" role="group" aria-labelledby={`l-${field}`} id={`pf-${field}`}>
-        {keysOf<T>(map).map(v => (
-          <Chip
-            key={v}
-            pressed={on(v)}
-            onClick={() => {
-              toggle(v);
-              touch();
-            }}
-          >
-            {map[v]}
-          </Chip>
-        ))}
+  const chips = <T extends string>(field: ProfileField, map: Record<T, string>, on: (v: T) => boolean, toggle: (v: T) => boolean) => (
+    <>
+      <div className="field" data-stale-at={field}>
+        <span className="f-l" id={`l-${field}`}>
+          {fieldLabel(field, k)}
+        </span>
+        <div className="chips" role="group" aria-labelledby={`l-${field}`} id={`pf-${field}`}>
+          {keysOf<T>(map).map(v => (
+            <Chip
+              key={v}
+              pressed={on(v)}
+              onClick={() => {
+                if (toggle(v)) touch();
+              }}
+            >
+              {map[v]}
+            </Chip>
+          ))}
+        </div>
       </div>
-    </div>
+      {pfHere(field)}
+    </>
   );
   const select = (field: 'work' | 'koyo' | 'income' | 'bform' | 'industry' | 'oform', map: Record<string, string>, empty?: string) => (
-    <div className="field">
-      <label className="f-l" htmlFor={`pf-${field}`}>
-        {fieldLabel(field, k)}
-      </label>
-      <select className="sel" id={`pf-${field}`} value={pf[field]} onChange={e => setField(field, e.target.value)}>
-        <Options map={map} empty={empty} />
-      </select>
-    </div>
+    <>
+      <div className="field" data-stale-at={field}>
+        <label className="f-l" htmlFor={`pf-${field}`}>
+          {fieldLabel(field, k)}
+        </label>
+        <select className="sel" id={`pf-${field}`} value={pf[field]} onChange={e => setField(field, e.target.value)}>
+          <Options map={map} empty={empty} />
+        </select>
+      </div>
+      {pfHere(field)}
+    </>
   );
   const number = (field: 'staff' | 'years', hint: string) => (
-    <div className="field">
-      <label className="f-l" htmlFor={`pf-${field}`}>
-        {fieldLabel(field, k)}
-      </label>
-      <input
-        className="inp"
-        id={`pf-${field}`}
-        type="text"
-        inputMode="numeric"
-        autoComplete="off"
-        value={pf[field]}
-        aria-describedby={`h-${field}`}
-        onChange={e => setField(field, digitsOnly(e.target.value))}
-      />
-      <p className="f-h" id={`h-${field}`}>
-        {hint}
-      </p>
-    </div>
+    <>
+      <div className="field" data-stale-at={field}>
+        <label className="f-l" htmlFor={`pf-${field}`}>
+          {fieldLabel(field, k)}
+        </label>
+        <input
+          className="inp"
+          id={`pf-${field}`}
+          type="text"
+          inputMode="numeric"
+          autoComplete="off"
+          value={pf[field]}
+          aria-describedby={`h-${field}`}
+          onChange={e => setField(field, digitsOnly(e.target.value), true)}
+        />
+        <p className="f-h" id={`h-${field}`}>
+          {hint}
+        </p>
+      </div>
+      {pfHere(field)}
+    </>
   );
   const aims = chips<AimId>('aims', AIMS, v => pf.aims.includes(v), v => store.toggleAim(v));
 
@@ -305,11 +341,11 @@ export function MeView() {
 
       <div className="me-grid">
         <div className="me-col">
-          <section className="panel me-card" aria-labelledby="fd-pf-h">
+          <section className="panel me-card" aria-labelledby="fd-pf-h" {...pfStale.area}>
             <h2 className="sec-h" id="fd-pf-h">
               プロフィール<small>どの項目も任意です</small>
             </h2>
-            <div className="field">
+            <div className="field" data-stale-at="kind">
               <span className="f-l" id="l-kind">
                 立場
               </span>
@@ -319,8 +355,7 @@ export function MeView() {
                     key={v}
                     pressed={k === v}
                     onClick={() => {
-                      store.toggleKind(v);
-                      touch();
+                      if (store.toggleKind(v)) touch();
                     }}
                   >
                     {KIND[v]}
@@ -328,13 +363,17 @@ export function MeView() {
                 ))}
               </div>
             </div>
+            {pfHere('kind')}
             {!k && (
-              <div className="pf-act">
-                <PresetButtons onUse={touch} />
-              </div>
+              <>
+                <div className="pf-act" data-stale-at="preset">
+                  <PresetButtons onUse={touch} />
+                </div>
+                {pfHere('preset')}
+              </>
             )}
             {k && (
-              <div className="field">
+              <div className="field" data-stale-at="pref">
                 <label className="f-l" htmlFor="pf-pref">
                   {k === 'person' ? '住んでいる' : '活動している'}都道府県
                 </label>
@@ -346,6 +385,8 @@ export function MeView() {
                     </option>
                   ))}
                 </select>
+                {/* 1行は、選ぶ欄のすぐ下（説明の文より前） */}
+                {pfHere('pref')}
                 <p className="f-h">いまの制度の一覧は国の制度なので、判定には使いません。ウォッチの待ち受けで地域をしぼるときと、AIに聞くときに使います。</p>
               </div>
             )}
@@ -380,10 +421,11 @@ export function MeView() {
               </>
             )}
             {k === 'local' && <p className="f-h">自治体向けの制度は、立場だけでくらべます。ほかの項目はありません。</p>}
-            {/* 保存に届いたときだけ「保存しました」。届かなかったときは、そう言って、ファイルに保存をすすめる */}
+            {/* 保存に届いたときだけ「保存しました」。届かなかったときは、そう言って、ファイルに保存をすすめる。
+                ほかのタブで設定が変わっていて、しなかったときは、そう言う */}
             <SaveNote keys={['profile']} what="この設定" />
-            <p className="f-save" role="status">
-              {saved && k && !st.unsaved.includes('profile') ? 'このブラウザーに保存しました' : ''}
+            <p className="f-save" role="status" ref={pfStatusRef} tabIndex={-1}>
+              {pfAway ? <StaleText key={pfStale.n} n={pfStale.n} /> : saved && k && !pfStale.line && !st.unsaved.includes('profile') ? 'このブラウザーに保存しました' : ''}
             </p>
           </section>
         </div>
@@ -410,12 +452,14 @@ export function MeView() {
             )}
           </section>
 
-          <section className="panel me-card" aria-labelledby="fd-ai-h">
+          <section className="panel me-card" aria-labelledby="fd-ai-h" {...aiStale.area}>
             <h2 className="sec-h" id="fd-ai-h">
               情報の扱い
             </h2>
             {/* AIのサーバーにつないでいないときは、送る先がないので、切りかえは出さない */}
             {server && <AiSwitch id="pf-ai" />}
+            {/* 切りかえをしなかった（ほかのタブで設定が変わっていた）ときの1行は、切りかえのすぐ下 */}
+            {server && <StaleLine on={aiStale.line} n={aiStale.n} />}
             <ul className="chk">
               <li className="ok">
                 <Ic name="check" />

@@ -26,6 +26,7 @@ import {
   standPhrase,
   summarizeWatch,
   type Condition,
+  type WatchState,
   type WatchSummary
 } from '../lib/watch.ts';
 import type { Matter, OpenPoint, SourceLink } from '../types.ts';
@@ -103,6 +104,12 @@ function summaryOf(ctx: ChatContext): WatchSummary {
 
 const isWatched = (ctx: ChatContext, id: string): boolean => ctx.state.watch.matters.some(m => m.id === id);
 
+/**
+ * このタブの中だけにあるか（ウォッチがこのブラウザーに保存できていなくて、保存されているウォッチにはない。ChatContext の storedWatch）。
+ * has は、そのウォッチにあるかを見る。保存できていれば false（components/WatchBits.tsx の useWatchKept と同じ見方）
+ */
+const onlyHere = (ctx: ChatContext, has: (w: WatchState) => boolean): boolean => !!ctx.storedWatch && has(ctx.state.watch) && !has(ctx.storedWatch);
+
 /** 「政策の動き」で開いている項目の案件。「この件」と聞かれたときの相手 */
 function ctxMatter(ctx: ChatContext): Matter | null {
   const { state, model } = ctx;
@@ -172,15 +179,18 @@ function matterAnswer(q: string, ctx: ChatContext): ChatReply | null {
   const m = vague(x) && cm ? cm : (x && pickMatter(x, quoted, 3, ctx)) || (cm && pts(cm).length ? cm : null) || byPoint();
   if (!m) return null;
   const was = isWatched(ctx, m.id);
+  // すでにウォッチしていても、このタブの中だけなら（保存できていない）、知らせる約束は言わない
+  const kept = was && onlyHere(ctx, w => w.matters.some(x => x.id === m.id));
   const hit = pts(m);
   const open = m.open ?? [];
   const lines = [was ? `「${m.title}」は、すでにウォッチしています。` : `ウォッチに足しました：「${m.title}」`, `いまは「${stepName(m)}」の段階です。`];
   if (hit.length) lines.push(...hit.map(o => `・${o.q}：${BASIS[o.basis]}（分かる時期の目安：${o.due || 'まだ示されていません'}）`));
   else if (open.length) lines.push(`まだ決まっていないこと：${open.map(ptName).join('、')}`);
   return {
-    text: [...lines, '段階が進んだときと、新しい出来事があったときに、ウォッチとホームに出します。'].join('\n'),
+    text: [...lines, kept ? NOT_STORED : '段階が進んだときと、新しい出来事があったときに、ウォッチとホームに出します。'].join('\n'),
     // 足したのに保存できなかったら、知らせる約束は言わない（タブを閉じたら守れない）
     unstored: was ? undefined : [...lines, NOT_STORED].join('\n'),
+    unsaved: kept || undefined,
     effects: was ? undefined : [{ kind: 'watch-matter', id: m.id }],
     action: { label: 'ウォッチでこの案件を見る', run: { kind: 'watch', id: m.id } },
     source: sourceOf(m),
@@ -230,15 +240,20 @@ export function watchAnswer(q: string, ctx: ChatContext): ChatReply | null {
     }
     if (!c) return { text: standHelp(ctx), action: { label: 'ウォッチを開く', run: { kind: 'watch', target: 'w-stand' } } };
     const near = nearCondition(state.watch.conds, c);
+    // 近い条件で待ち受けていても、このタブの中だけなら（保存できていない）、出たら知らせる約束は言わない
+    const kept = !!near && onlyHere(ctx, w => !!nearCondition(w.conds, c));
     const s = near ?? c;
     const hits = hitsOf(s, model.watchIndex, today, model.themeName);
     const names = hits.slice(0, 3).map(h => h.c.title);
     const head = [`${near ? 'すでに、近い条件で待ち受けています' : '待ち受けに足しました'}：「${s.q}」`, ...condLines(s, model.themeName)];
     const now = hits.length ? [`条件に合うものが、いま${hits.length}件あります：${names.join('、')}${hits.length > names.length ? ' ほか' : ''}`] : [];
     return {
-      text: [...head, ...(now.length ? now : ['条件に合う補助金や制度が出たら、ウォッチとホームに出します。'])].join('\n'),
+      text: kept
+        ? [...head, ...now, NOT_STORED].join('\n')
+        : [...head, ...(now.length ? now : ['条件に合う補助金や制度が出たら、ウォッチとホームに出します。'])].join('\n'),
       // 足したのに保存できなかったら、出たら知らせる約束は言わない
       unstored: near ? undefined : [...head, ...now, NOT_STORED].join('\n'),
+      unsaved: kept || undefined,
       effects: near ? undefined : [{ kind: 'add-condition', cond: c }],
       action: { label: 'ウォッチで待ち受けを見る', run: { kind: 'watch', target: 'ws-' + s.id } }
     };

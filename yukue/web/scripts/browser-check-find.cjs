@@ -1015,6 +1015,63 @@ async function run() {
       await askAi();
       await page.waitForSelector('#v-apply .fd-why.ai');
       check(where, '設定を使わないときは、要約を送らない', sent.length === n1 + 1 && !('profile' in sent[n1]), sent[n1]);
+      {
+        // ほかのタブ（B。知らせが届いていない）：A で「設定の要約をAIに送る」をオンにしてから B を開き、A で切る。
+        // B で頼むと、送らずに、いまの設定（オフ）を出して、押したところで1行。押し直すと、設定の要約なしで送る
+        const STALE = 'ほかのタブで内容が変わったので、いまの内容を表示しました。もう一度操作してください。';
+        await page.locator('#ad-ai').check();
+        const b = await context.newPage();
+        b.on('pageerror', e => errors.push('pageerror(B): ' + String(e)));
+        await b.addInitScript(() => window.addEventListener('storage', e => e.stopImmediatePropagation(), true));
+        await b.goto(AI_BASE + '#apply/' + draftTarget.id);
+        await b.waitForSelector('#v-apply .fd-send');
+        await closeDock(b);
+        check(where, '（確かめの前提）B は「設定の要約をAIに送る」がオン', await b.locator('#ad-ai').isChecked(), undefined);
+        await page.locator('#ad-ai').uncheck();
+        const bStatus = () => b.locator('#v-apply .apply-card [role="status"]').first().innerText();
+        const n2 = sent.length;
+        reply = ok;
+        await b.click('#v-apply button:has-text("AIに下書きを頼む")');
+        check(
+          where,
+          'ほかのタブで「設定の要約をAIに送る」を切ったあと、知らせが届いていないタブで頼むと、送らずに、いまの設定（オフ）を出して1行',
+          sent.length === n2 && !(await b.locator('#ad-ai').isChecked()) && (await bStatus()) === STALE && (await b.locator('#v-apply .fd-send p').first().innerText()).includes('（設定は送りません）'),
+          { sent: sent.length - n2, said: await bStatus() }
+        );
+        const bArmed = b.locator('#v-apply button:has-text("もう一度押すと置きかえます")');
+        await b.click('#v-apply button:has-text("AIに下書きを頼む")');
+        if (await bArmed.count()) await bArmed.click();
+        await b.waitForSelector('#v-apply .fd-why.ai');
+        check(where, 'それを見てから押し直すと、設定の要約なしで送る', sent.length === n2 + 1 && !('profile' in sent[n2]), sent[n2]);
+        // 待つあいだに、ほかのタブ（B）が記録を変えた：届いた下書きは書かずに残す。入れると、フォーカスは入れた下書きの最初の欄へ
+        let release2;
+        hold = new Promise(r => (release2 = r));
+        reply = ok;
+        await askAi();
+        await page.waitForSelector('#v-apply button:has-text("やめる")');
+        const Q2B = Q2 + '（B が書き足した）';
+        await b.fill('#aq2', Q2B);
+        await page.waitForFunction(v => document.querySelector('#aq2').value === v, Q2B);
+        release2();
+        hold = null;
+        await page.waitForSelector('#v-apply .fd-kept');
+        check(where, '待つあいだに、ほかのタブが答えを変えた：届いた下書きは書かずに残し、押したところで1行', (await status()) === STALE && (await count('#v-apply .fd-kept button:has-text("この下書きを入れる")')) === 1, await status());
+        await page.locator('#v-apply .fd-kept button:has-text("この下書きを入れる")').focus();
+        await page.keyboard.press('Enter');
+        // いまの下書きがあるので、もう一度押す（ボタンは同じ所のまま）
+        if (await count('#v-apply .fd-kept button:has-text("もう一度押すと置きかえます")')) await page.keyboard.press('Enter');
+        await page.waitForSelector('#v-apply .fd-kept', { state: 'detached' });
+        const put = await page.evaluate(() => ({ focus: document.activeElement ? document.activeElement.id : '', body: document.activeElement === document.body }));
+        const rec = ((await stored(page)).apps || {})[draftTarget.id] || {};
+        check(
+          where,
+          '残した下書きを入れると、全部の欄が入り（B の答えは残る）、フォーカスは入れた下書きの最初の欄へ（ページの先頭に落とさない）',
+          put.focus === 'ad-' + parts[0].id && !put.body && rec.q2 === Q2B && parts.every(x => (rec.draft || {})[x.id] && rec.draft[x.id].startsWith('AIの下書き：')),
+          put
+        );
+        if (SHOTS) await page.screenshot({ path: path.join(SHOTS, `apply-ai-kept-put-${size.name}-light.png`) });
+        await b.close();
+      }
       const m = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
       check(where, '横にはみ出さない（AIの下書き）', m <= 0, m);
       await context.close();

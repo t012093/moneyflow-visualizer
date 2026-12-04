@@ -1,10 +1,12 @@
 /**
  * 「AIに聞く」。広い画面では右の列に常設し、狭い画面では上にかぶせて開く。
+ * かぶせて開いているあいだは、対話の窓（dialog）としてふるまう：うしろの画面（ナビ・本文・下のタブ・左下の印）には、
+ * キーボードでも読み上げでも触れない。フォーカスは中にとどまり、Esc で閉じると、開いた所へもどる。
  * 答えるのは chat（ChatController）で、ここは表示と入力だけを受け持つ。
  * だれが答えるか（AI か、決まった規則の「かんたん応答」か）は、見出しの札・入力欄の下の1行・答えのいちばん上の印で、いつも本当のことを言う。
  * 答えの下には、画面を動かすボタン、出典のリンク（新しいタブで開く）、控えめな知らせ（上限・止めた・待ち時間 など）を出す。
  */
-import { memo, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { memo, useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent as KeyEvent, type ReactNode } from 'react';
 import { replyButtons, type ChatMessage } from '../chat/controller.ts';
 import { profileForAi } from '../chat/request.ts';
 import { screenLabel, suggestions } from '../chat/screen.ts';
@@ -21,7 +23,7 @@ import '../styles/chat.css';
 import type { SourceLink } from '../types.ts';
 import { AiSwitch } from './AiSwitch.tsx';
 import { Ic } from './Icons.tsx';
-import { SaveFileAct } from './Unsaved.tsx';
+import { SaveFileAct, StaleLine, useStale } from './Unsaved.tsx';
 
 function Figure({ figure }: { figure: NonNullable<ChatMessage['figure']> }) {
   const { model } = useApp();
@@ -44,6 +46,9 @@ function Figure({ figure }: { figure: NonNullable<ChatMessage['figure']> }) {
     </div>
   );
 }
+
+/** 窓の中で、Tab で移れるもの */
+const FOCUSABLE = 'a[href],button:not([disabled]),textarea:not([disabled]),input:not([disabled]),select:not([disabled]),[tabindex]:not([tabindex="-1"])';
 
 /** はじめに見せる出典の数。ほかは「ほか N件」で開く */
 const SOURCES_SHOWN = 3;
@@ -132,8 +137,16 @@ export function Dock() {
   const st = useUi();
   const cs = useChatState();
   const overlay = useMediaQuery(OVERLAY_QUERY);
+  /** 本文にかぶさって開いている（対話の窓としてふるまう） */
+  const modal = st.dock && overlay;
+  const dockRef = useRef<HTMLElement>(null);
+  /** かぶせて開いたときにフォーカスのあった所（閉じたら、そこへもどす） */
+  const opener = useRef<HTMLElement | null>(null);
+  const wasModal = useRef(false);
   const msgsRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
+  /** 入力欄の上の「設定の要約をAIに送る」：ほかのタブで設定が変わっていて、切りかえなかったときの1行 */
+  const pfStale = useStale();
   /** いちばん下を見ているか（上へ戻って読んでいるあいだは、届いた答えで動かさない） */
   const stick = useRef(true);
   /** 直前に見た位置（上へ戻したのが利用者かどうかを見分ける） */
@@ -154,6 +167,59 @@ export function Dock() {
   useEffect(() => {
     if (st.focusAsk > 0) inputRef.current?.focus();
   }, [st.focusAsk]);
+
+  // かぶせて開いているあいだは、うしろの画面に触れないようにする（左下の印は、印の側で：components/Unsaved.tsx）。
+  // 開いたときにフォーカスのあった所を覚えておく（入力欄へ移す前に。layout effect は、ふつうの effect より先に動く）
+  useLayoutEffect(() => {
+    if (!modal) return;
+    const from = document.activeElement;
+    if (from instanceof HTMLElement && from !== document.body && !dockRef.current?.contains(from)) opener.current = from;
+    const behind = [...document.querySelectorAll<HTMLElement>('.hdr, #main, .tabbar')];
+    for (const el of behind) el.inert = true;
+    return () => {
+      for (const el of behind) el.inert = false;
+    };
+  }, [modal]);
+
+  // 開いたのに、フォーカスが外にあれば（本文のボタンから質問したときなど）、窓へ移す。
+  // 閉じたら、開いた所へもどす（フォーカスが窓の中か、どこにもないときだけ。閉じた窓の中にフォーカスを残さない）
+  useEffect(() => {
+    if (modal) {
+      wasModal.current = true;
+      const dock = dockRef.current;
+      if (dock && !dock.contains(document.activeElement)) dock.focus({ preventScroll: true });
+      return;
+    }
+    if (!wasModal.current || st.dock) return;
+    wasModal.current = false;
+    const to = opener.current;
+    opener.current = null;
+    const at = document.activeElement;
+    if (to && to.isConnected && (!at || at === document.body || !!dockRef.current?.contains(at))) to.focus({ preventScroll: true });
+  }, [modal, st.dock]);
+
+  /** かぶせて開いているあいだ、Tab は窓の中をめぐる（最後の次は最初、最初の前は最後）。「/」で、うしろの画面の検索へ行かない */
+  const onKeyDown = (e: KeyEvent<HTMLElement>): void => {
+    if (!modal) return;
+    if (e.key === '/') {
+      e.stopPropagation();
+      return;
+    }
+    const dock = dockRef.current;
+    if (e.key !== 'Tab' || !dock) return;
+    const items = [...dock.querySelectorAll<HTMLElement>(FOCUSABLE)].filter(el => el.getClientRects().length > 0);
+    const first = items[0];
+    const last = items[items.length - 1];
+    if (!first || !last) return;
+    const at = document.activeElement;
+    if (e.shiftKey && (at === first || at === dock)) {
+      e.preventDefault();
+      last.focus();
+    } else if (!e.shiftKey && at === last) {
+      e.preventDefault();
+      first.focus();
+    }
+  };
 
   // 開いたら、サーバーのAIにつながるかを確かめる（1回だけ。だれが答えるかを、最初から正しく示すため）
   useEffect(() => {
@@ -212,7 +278,16 @@ export function Dock() {
   );
 
   return (
-    <aside className="dock" id="dock" aria-label="AIに聞く">
+    <aside
+      className="dock"
+      id="dock"
+      aria-label="AIに聞く"
+      ref={dockRef}
+      role={modal ? 'dialog' : undefined}
+      aria-modal={modal ? true : undefined}
+      tabIndex={modal ? -1 : undefined}
+      onKeyDown={onKeyDown}
+    >
       <header className="dock-h">
         <div className="dock-t">
           <Ic name="spark" />
@@ -284,7 +359,12 @@ export function Dock() {
       <p className="ch-notice" id="q-notice" role="status" hidden={!notice}>
         {notice}
       </p>
-      {offerProfile && <AiSwitch id="ch-pf" compact />}
+      {offerProfile && (
+        <div className="ch-pf" {...pfStale.area}>
+          <AiSwitch id="ch-pf" compact />
+          <StaleLine on={pfStale.line} n={pfStale.n} />
+        </div>
+      )}
       <form
         className="composer"
         onSubmit={e => {

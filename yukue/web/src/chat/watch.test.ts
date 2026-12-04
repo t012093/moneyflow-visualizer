@@ -402,6 +402,62 @@ describe('AIに聞く：ウォッチの聞き方', () => {
       expect(n.unsaved).toBe(true);
     });
 
+    it('もう一度頼まれても（すでにウォッチしている・近い条件で待ち受けている）、このタブの中だけなら、約束は言わずにそう言う（印も付ける）', async () => {
+      full();
+      const { store } = setup();
+      const chat = new ChatController(store, createLocalProvider(), () => true);
+      await chat.ask('第2次補正予算が決まったら教えて');
+      await chat.ask('第2次補正予算の規模が決まったら教えて');
+      const m = chat.getState().messages.at(-1)!;
+      expect(m.text.split('\n')[0]).toBe('「令和8年度 第2次補正予算」は、すでにウォッチしています。');
+      expect(m.text).toContain('・規模（総額）：発表で「未定」とされている');
+      expect(m.text).not.toContain('ウォッチとホームに出します');
+      expect(m.text.endsWith(NOT_STORED)).toBe(true);
+      expect(m.unsaved).toBe(true);
+      await chat.ask('GXの補助金が出たら教えて');
+      await chat.ask('GXの補助金を待ち受けたい');
+      const n = chat.getState().messages.at(-1)!;
+      expect(n.text.split('\n')[0]).toBe('すでに、近い条件で待ち受けています：「GXの補助金」');
+      expect(n.text).not.toContain('ウォッチとホームに出します');
+      expect(n.text.endsWith(NOT_STORED)).toBe(true);
+      expect(n.unsaved).toBe(true);
+      // 書きかえはしない（1つのまま）
+      expect(store.getState().watch.matters.length).toBe(1);
+      expect(store.getState().watch.conds.length).toBe(1);
+    });
+
+    it('ほかの変更が保存できていなくても、その案件・待ち受けが保存されていれば、ふだんの文のまま（閉じても残るので）', async () => {
+      const ls = fakeStorage();
+      vi.stubGlobal('localStorage', ls);
+      const { store } = setup();
+      const chat = new ChatController(store, createLocalProvider(), () => true);
+      await chat.ask('第2次補正予算が決まったら教えて');
+      await chat.ask('GXの補助金が出たら教えて');
+      expect(store.getState().unsaved).toEqual([]);
+      // ここから空きがなくなる：次の書きかえ（待ち受けを足す）は、このタブの中だけ
+      ls.setItem = () => {
+        throw new DOMException('Quota exceeded', 'QuotaExceededError');
+      };
+      await chat.ask('半導体の補助金が出たら教えて');
+      expect(store.getState().unsaved).toEqual(['watch']);
+      await chat.ask('第2次補正予算が決まったら教えて');
+      const m = chat.getState().messages.at(-1)!;
+      expect(m.text).toContain('すでにウォッチしています');
+      expect(m.text).toContain('段階が進んだときと、新しい出来事があったときに、ウォッチとホームに出します。');
+      expect(m.unsaved).toBeUndefined();
+      await chat.ask('GXの補助金を待ち受けたい');
+      const n = chat.getState().messages.at(-1)!;
+      expect(n.text.split('\n')[0]).toBe('すでに、近い条件で待ち受けています：「GXの補助金」');
+      expect(n.text.endsWith(NOT_STORED)).toBe(false);
+      expect(n.unsaved).toBeUndefined();
+      // 保存できなかった待ち受けは、このタブの中だけ
+      await chat.ask('半導体の補助金を待ち受けたい');
+      const o = chat.getState().messages.at(-1)!;
+      expect(o.text.split('\n')[0]).toBe('すでに、近い条件で待ち受けています：「半導体の補助金」');
+      expect(o.text.endsWith(NOT_STORED)).toBe(true);
+      expect(o.unsaved).toBe(true);
+    });
+
     it('保存に届いたときは、ふだんの文のまま（印も付けない）', async () => {
       vi.stubGlobal('localStorage', fakeStorage());
       const { store } = setup();

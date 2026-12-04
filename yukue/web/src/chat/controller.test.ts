@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { ChatRequest } from '../../../shared/chat.ts';
 import { AppStore, type Env } from '../state/store.ts';
 import recorded from '../test/chat-streams.json';
-import { makeModel } from '../test/fixtures.ts';
+import { fakeStorage, makeModel } from '../test/fixtures.ts';
 import { ChatController, conversation, replyButtons, type ChatMessage, type FrameScheduler } from './controller.ts';
 import { createLocalProvider } from './local.ts';
 import { createRemoteProvider } from './remote.ts';
@@ -218,6 +218,32 @@ describe('会話の進行（サーバーのAI）', () => {
     const { chat } = setup([REFUSALS.rate_limited!]);
     await chat.ask('なにか');
     expect(chat.getState().ai).toBe('up');
+  });
+
+  it('送る前に、いま保存されている設定を読み直す：ほかのタブで「設定の要約をAIに送る」を切っていたら、知らせを取りこぼしたタブでも送らない', async () => {
+    vi.stubGlobal('localStorage', fakeStorage());
+    try {
+      const env: Env = { readHash: () => 'home', writeHash: () => undefined, isOverlay: () => false, now: () => new Date('2026-12-03T03:00:00Z') };
+      // もう1つのタブ（同じ保存を使う）
+      const other = new AppStore(makeModel(), env);
+      other.usePreset('person');
+      other.setSendToAi(true);
+      const { store, chat, sent } = setup([STREAMS.text!, STREAMS.text!]);
+      await chat.probe();
+      expect(chat.getState().ai).toBe('up');
+      await chat.ask('防衛費はいくら？');
+      expect(sent[0]!.profile).toMatch(/^立場：個人／/);
+      // ほかのタブで切った。このタブには知らせが届いていない
+      other.setSendToAi(false);
+      expect(store.getState().pf.sendToAi).toBe(true);
+      await chat.ask('内訳は？');
+      expect(sent[1]!.profile).toBeUndefined();
+      expect(store.getState().pf.sendToAi).toBe(false);
+      // しなかった操作ではない（「もう一度操作してください」とは言わない）
+      expect(store.getState().stale).toBe(0);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it('probe：開いたときに1回だけ確かめる。答えのほうが新しければ、答えで分かったことを使う', async () => {

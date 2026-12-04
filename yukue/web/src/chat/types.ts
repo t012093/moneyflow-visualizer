@@ -6,7 +6,7 @@
 import type { ChatAction, ChatTurn } from '../../../shared/chat.ts';
 import type { ViewId } from '../content.ts';
 import type { Model } from '../data/model.ts';
-import type { Condition } from '../lib/watch.ts';
+import type { Condition, WatchState } from '../lib/watch.ts';
 import type { UiState } from '../state/store.ts';
 import type { SourceLink, ThemeId } from '../types.ts';
 
@@ -92,6 +92,11 @@ export interface ChatReply {
    * 「ウォッチとホームに出します」のような、タブを閉じたら守れない約束を言わず、保存できなかったことを言う（chat/watch.ts）
    */
   unstored?: string;
+  /**
+   * 書きかえ（effects）はないが、答えが言うウォッチ（すでにウォッチしている案件・近い待ち受け）が、このタブの中だけのもの
+   * （このブラウザーに保存できていない。ChatContext の storedWatch）。答えの文がそう言い、答えの下に「ファイルに保存」を出す
+   */
+  unsaved?: boolean;
   /** 横棒の小さな図 */
   figure?: { title: string; items: FigureItem[] };
   /** 答えのもとにした公式のページ。答えの下に、小さなリンクで出す */
@@ -123,6 +128,12 @@ export interface ChatContext {
   history?: readonly ChatTurn[];
   /** サーバーのAIにつながるか（画面が知っていること）。'up' と分かるまで（'unknown'・'down'）は、設定の要約を送らない */
   ai?: AiStatus;
+  /**
+   * ウォッチがこのブラウザーに保存できていない（state.unsaved に 'watch'）ときの、保存されているウォッチ（state/store.ts の storedWatch）。
+   * state.watch にあって、ここにないものは、このタブの中だけのもの（タブを閉じると消える）。保存できているときは省く。
+   * 手元の規則だけが使う（サーバーには送らない）
+   */
+  storedWatch?: WatchState;
 }
 
 export interface AskOptions {

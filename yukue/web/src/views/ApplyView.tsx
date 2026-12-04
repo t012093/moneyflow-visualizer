@@ -3,6 +3,8 @@
  * 手伝うのは、ご本人が自分の申請書を書くところまで。提出は、ご本人が公式の窓口で行う（ゆくえは送信を代行しない。理由は content.ts の LAW_NOTE）。
  * 下書きは、端末の中のひな形（いつでも）と、AIのサーバーが設定されているときだけの「AIに下書きを頼む」。
  * AIがうまくいかなければ、理由を1行で伝える。いまの下書きがあれば、そのまま残す（ないときだけ、ひな形で作る。lib/draft.ts）。
+ * 下書き（ひな形・AI）は、全部の欄を1回で書く。ほかのタブで記録が変わっていたら書かずに、そう1行で言う
+ * （AIに頼む前に確かめる。答えを待つあいだに変わったら、答えは捨てずに画面に残し、入れるかどうかを決めてもらう）。
  * 開いただけでは記録を作らない。記録は、段階を進めたり、答えを書いたりしたときにできる。
  */
 import { useEffect, useId, useRef, useState } from 'react';
@@ -10,7 +12,7 @@ import { AiSwitch } from '../components/AiSwitch.tsx';
 import { CheckLegend, CutChip, CutPast, DueChip, Fold, LevelMark, Tick } from '../components/FindBits.tsx';
 import { Ic } from '../components/Icons.tsx';
 import { SrcLink } from '../components/Bits.tsx';
-import { SaveNote } from '../components/Unsaved.tsx';
+import { claimStale, SaveNote, STALE_LINE, StaleLine, StaleText, useStale } from '../components/Unsaved.tsx';
 import { AI_PROFILE_LOCAL, AI_PROFILE_RULE, ASTEPS, LV } from '../content.ts';
 import { LAW_SECTION_ID } from '../lib/about.ts';
 import { apiBase, requestDraft } from '../lib/api.ts';
@@ -70,7 +72,11 @@ function DraftField({ id, label, value, onChange }: { id: string; label: string;
   );
 }
 
-type Note = { pid: string; text: string; kind: 'info' | 'ai' | 'fallback' };
+/** 下書きのボタンのあとの知らせ。stale は、ほかのタブで記録が変わっていて書かなかった（n はその操作の番号。次に何かを書いたら消す） */
+type Note = { pid: string; text: string; kind: 'info' | 'ai' | 'fallback' | 'stale'; n?: number };
+
+/** 書けなかった下書き（答えを待つあいだに、ほかのタブで記録が変わった）。捨てずに画面に残す */
+type Kept = { pid: string; parts: Record<string, string>; text: string; kind: 'ai' | 'fallback' | 'info'; note: string | null };
 
 export function ApplyView() {
   const { store, chat, model } = useApp();
@@ -82,12 +88,21 @@ export function ApplyView() {
   const [note, setNote] = useState<Note | null>(null);
   const [aiNote, setAiNote] = useState<{ pid: string; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
-  /** 下書きを置きかえる前に、もう一度押してもらう（'local' か 'ai'） */
-  const [arm, setArm] = useState<'' | 'local' | 'ai'>('');
+  /** 下書きを置きかえる前に、もう一度押してもらう（'local'・'ai'・残した下書きを入れる 'kept'） */
+  const [arm, setArm] = useState<'' | 'local' | 'ai' | 'kept'>('');
+  const [kept, setKept] = useState<Kept | null>(null);
+  /** ほかのタブで記録が変わっていて、操作をしなかったときの1行（段階の線のすぐ下）。下書きの段階では、下書きの知らせの行で言う */
+  const stale = useStale();
+  /** AIに送るものの切りかえ（.fd-send の中）を押す前の「しなかった操作」の番号 */
+  const sendBefore = useRef(0);
   const [showCrit, setShowCrit] = useState(false);
   const [copyLabel, setCopyLabel] = useState(COPY_LABEL);
   const currentStep = useRef<HTMLButtonElement>(null);
   const focusStep = useRef(false);
+  // しなかった操作の1行を出す所：押した印・ボタンのすぐ下（'' は、段階の線のすぐ下）
+  const [staleAt, setStaleAt] = useState('');
+  /** 残した下書きを入れたあと（押したボタンの箱が消えるので）、入れた下書きの最初の欄へフォーカスを移す */
+  const focusPut = useRef(false);
   const copyTimer = useRef(0);
   const abort = useRef<AbortController | null>(null);
   const server = apiBase();
@@ -100,6 +115,14 @@ export function ApplyView() {
       currentStep.current?.focus();
     }
   }, [step]);
+
+  // 残した下書きを入れたら、入れた下書きの最初の欄へ。下書きの段階でなければ（提出の段階で入れたときなど）、いまの段階の見出しへ
+  useEffect(() => {
+    if (!focusPut.current) return;
+    focusPut.current = false;
+    const first = document.querySelector<HTMLElement>('#v-apply .apply-card .fd-hl textarea');
+    (first ?? currentStep.current)?.focus();
+  });
 
   useEffect(
     () => () => {
@@ -162,25 +185,44 @@ export function ApplyView() {
   // 判定があれば、判定の結果の「たしかめること」（対象外の見込みのときは出さない）。設定がまだなら、データのもの
   const confirm = m ? m.confirm : [...new Set(p.confirm ?? [])];
 
-  const goStep = (n: number): void => {
-    focusStep.current = true;
+  /**
+   * 記録を書く操作。ほかのタブで記録が変わっていて、しなかったら、1行で言う。
+   * 言う所は、操作した所：at（押した印・ボタンのまとまり）を渡した操作で、段階がそのままなら、そのすぐ下
+   * （段階の線まで画面を動かすと、押した印が画面の外へ出て、1行も上のヘッダーの下に入る）。それ以外は、段階の線のすぐ下。
+   * 段階が変わったら（進めた・記録が消えていた）、いまの段階の見出しにフォーカスを移す（打っていた欄が消えても、フォーカスを落とさない）
+   */
+  const act = (fn: () => unknown, moving = false, at = ''): void => {
+    const was = step;
+    stale.act(fn);
+    const s = store.getState();
+    const now = s.apps[p.id]?.step ?? 0;
+    focusStep.current = now !== was && (moving || s.stale > 0);
+    setStaleAt(now === was ? at : '');
+    if (s.stale > 0) setArm('');
+  };
+  /** 押した印・ボタンのすぐ下の1行（at は、act に渡したもの） */
+  const staleHere = (at: string) => <StaleLine on={stale.line && staleAt === at} n={stale.n} className="keep-at" />;
+  const goStep = (n: number, at = ''): void => {
     setArm('');
-    store.setStep(p.id, n);
+    act(() => store.setStep(p.id, n), true, at);
   };
   const nav = (prev: number | null, next: number | null) => (
-    <div className="d-act">
-      {prev != null && (
-        <button className="btn btn-ghost" type="button" onClick={() => goStep(prev)}>
-          戻る
-        </button>
-      )}
-      {next != null && (
-        <button className="btn btn-solid" type="button" onClick={() => goStep(next)}>
-          {`次へ：${ASTEPS[next]}`}
-          <Ic name="chev" />
-        </button>
-      )}
-    </div>
+    <>
+      <div className="d-act">
+        {prev != null && (
+          <button className="btn btn-ghost" type="button" onClick={() => goStep(prev, 'nav')}>
+            戻る
+          </button>
+        )}
+        {next != null && (
+          <button className="btn btn-solid" type="button" onClick={() => goStep(next, 'nav')}>
+            {`次へ：${ASTEPS[next]}`}
+            <Ic name="chev" />
+          </button>
+        )}
+      </div>
+      {staleHere('nav')}
+    </>
   );
   const say = (text: string, kind: Note['kind'] = 'info'): void => setNote({ pid: p.id, text, kind });
   const needAnswers = (): boolean => {
@@ -189,34 +231,103 @@ export function ApplyView() {
     return true;
   };
   /** 下書きがあるときは、置きかえる前にもう一度押してもらう */
-  const confirmReplace = (mode: 'local' | 'ai'): boolean => {
+  const confirmReplace = (mode: 'local' | 'ai' | 'kept'): boolean => {
     if (!drafted || arm === mode) return true;
     setArm(mode);
     say('もう一度押すと、いまの下書きを置きかえます。');
     return false;
   };
+  /**
+   * ほかのタブで記録が変わっていて、下書きの操作をしなかったとき。下書きの段階のままなら、下書きの知らせの行で言う（押したボタンのすぐ下）。
+   * 記録が消えたなどで段階が変わったなら、段階の線のすぐ下で言い、フォーカスをいまの段階へ移す
+   */
+  const refusedDraft = (): void => {
+    setArm('');
+    const s = store.getState();
+    if ((s.apps[p.id]?.step ?? 0) === 2) {
+      claimStale(s.stale);
+      setNote({ pid: p.id, text: STALE_LINE, kind: 'stale', n: s.stale });
+    } else {
+      focusStep.current = true;
+      stale.claim();
+    }
+  };
+  /** AIに送るものの切りかえ：しなかったら（ほかのタブで設定が変わっていた）、下書きの知らせの行で言う（カードの知らせの行は1つ） */
+  const sendSnap = (): void => {
+    sendBefore.current = store.getState().stale;
+  };
+  const sendCheck = (): void => {
+    if (store.getState().stale !== sendBefore.current) refusedDraft();
+  };
+  const sendArea = { onClickCapture: sendSnap, onClick: sendCheck, onChangeCapture: sendSnap, onChange: sendCheck };
   const makeLocal = (): void => {
+    // 答えの確かめ・置きかえの確認の前に、いまの記録かを確かめる（ほかのタブで答えが変わっていることもあるので）
+    if (!store.isCurrent('apps')) {
+      refusedDraft();
+      return;
+    }
     if (needAnswers() || !confirmReplace('local')) return;
     setArm('');
     setAiNote(null);
-    if (store.makeDraft(p.id) === 'made') say('ひな形で下書きを作りました。色のついた【要記入】を書き足し、事実を確かめてください。');
+    const r = store.makeDraft(p.id);
+    if (r === 'made') say('ひな形で下書きを作りました。色のついた【要記入】を書き足し、事実を確かめてください。');
+    else if (r === 'stale') refusedDraft();
+    else if (r === 'need-answers') say('2つの質問に答えてから押してください。');
+  };
+  /**
+   * 下書きを、全部の欄そろえて1回で書く。書けなかったら（待つあいだに、ほかのタブで記録が変わった）、捨てずに残す。
+   * base は、AIに頼んだときの記録（届いた答えを書くとき。そのあとにほかのタブが記録を変えていたら書かない）
+   */
+  const putDraft = (k: Kept, base?: ReturnType<typeof store.draftBase>): boolean => {
+    if (base ? store.setDraftSince(p.id, k.parts, base) : store.setDraft(p.id, k.parts)) {
+      setKept(null);
+      say(k.text, k.kind);
+      setAiNote(k.note ? { pid: p.id, text: k.note } : null);
+      return true;
+    }
+    setKept(k);
+    refusedDraft();
+    return false;
   };
   const makeAi = async (): Promise<void> => {
-    if (!d || busy || needAnswers() || !confirmReplace('ai')) return;
+    if (!d || busy) return;
+    // 頼む前に、いまの記録と設定かを確かめる（ほかのタブで変わっていたら、書けない下書きのためにAIに頼まない。
+    // 「設定の要約をAIに送る」を、ほかのタブで切っていたら送らない。どちらも、いまの中身を見てから押し直してもらう）
+    if (!store.isCurrent('apps') || !store.isCurrent('profile')) {
+      refusedDraft();
+      return;
+    }
+    if (needAnswers() || !confirmReplace('ai')) return;
     setArm('');
     setAiNote(null);
+    setKept(null);
     setBusy(true);
     say('AIが下書きを書いています…');
+    const base = store.draftBase(p.id);
     const ctl = new AbortController();
     abort.current = ctl;
-    const out = await askDraft({ programId: p.id, spec: d, q1: a.q1, q2: a.q2, pf: st.pf, request: requestDraft, signal: ctl.signal });
+    // 送るのは、いま確かめた中身（保存されている記録と設定）
+    const cur = store.getState();
+    const rec = cur.apps[p.id] ?? newAppRecord();
+    const out = await askDraft({ programId: p.id, spec: d, q1: rec.q1, q2: rec.q2, pf: cur.pf, request: requestDraft, signal: ctl.signal });
     abort.current = null;
     setBusy(false);
     // AIの下書きを使えなかったとき、いまの下書きは消さない（ないときだけ、ひな形で作る）
     const next = draftStep(out, drafted);
-    if (next.parts) for (const part of d.parts) store.setDraftPart(p.id, part.id, next.parts[part.id] ?? '');
-    say(next.text, next.kind);
-    if (out.mode === 'ai') setAiNote(out.note ? { pid: p.id, text: out.note } : null);
+    const note = out.mode === 'ai' ? out.note || null : null;
+    if (!next.parts) {
+      say(next.text, next.kind);
+      setAiNote(note ? { pid: p.id, text: note } : null);
+      return;
+    }
+    const parts = Object.fromEntries(d.parts.map(x => [x.id, next.parts?.[x.id] ?? '']));
+    putDraft({ pid: p.id, parts, text: next.text, kind: next.kind, note }, base);
+  };
+  /** 残した下書きを入れる（いまの下書きがあれば、もう一度押してもらう） */
+  const putKept = (): void => {
+    if (!kept || kept.pid !== p.id || !confirmReplace('kept')) return;
+    setArm('');
+    if (putDraft(kept)) focusPut.current = true;
   };
   const copyDraft = async (): Promise<void> => {
     if (!d) return;
@@ -250,6 +361,41 @@ export function ApplyView() {
   ) : cutPast ? (
     <CutPast p={p} today={today} />
   ) : null;
+
+  // 書けなかった下書き（答えを待つあいだに、ほかのタブで記録が変わった）。下書きの段階なら知らせの行のすぐ下、ほかの段階なら段階の線の下に出す
+  const keptOn = !!d && !!kept && kept.pid === p.id;
+  const keptBox = keptOn && d && kept && (
+    <div className="fd-kept" role="group" aria-labelledby={`${uid}-kept`}>
+      <p id={`${uid}-kept`}>
+        <b>{kept.kind === 'ai' ? 'AIの下書き' : 'ひな形の下書き'}</b>
+        {'は、まだ下書きの欄に入れていません。'}
+      </p>
+      <Fold label="中身を見る">
+        {d.parts.map(x => (
+          <p key={x.id}>
+            <b>{x.name}</b>
+            <br />
+            {kept.parts[x.id] ?? ''}
+          </p>
+        ))}
+      </Fold>
+      <div className="fd-acts">
+        <button className="btn btn-solid" type="button" onClick={putKept}>
+          {arm === 'kept' ? 'もう一度押すと置きかえます' : 'この下書きを入れる'}
+        </button>
+        <button
+          className="btn btn-ghost"
+          type="button"
+          onClick={() => {
+            setKept(null);
+            setArm('');
+          }}
+        >
+          捨てる
+        </button>
+      </div>
+    </div>
+  );
 
   let body;
   if (step === 0) {
@@ -359,12 +505,13 @@ export function ApplyView() {
           {ap.needs.map(n => (
             <li key={n.id}>
               <label htmlFor={`need-${n.id}`}>
-                <input type="checkbox" id={`need-${n.id}`} checked={!!a.checks[n.id]} onChange={e => store.setCheck(p.id, n.id, e.target.checked)} />
+                <input type="checkbox" id={`need-${n.id}`} checked={!!a.checks[n.id]} onChange={e => act(() => store.setCheck(p.id, n.id, e.target.checked), false, `need:${n.id}`)} />
                 <span>
                   <b>{n.name}</b>
                   {n.note && <small>{n.note}</small>}
                 </span>
               </label>
+              {staleHere(`need:${n.id}`)}
             </li>
           ))}
         </ul>
@@ -382,13 +529,13 @@ export function ApplyView() {
           <label className="f-l" htmlFor="aq1">
             {d.q1}
           </label>
-          <textarea className="ta" id="aq1" rows={2} placeholder={d.q1ph} value={a.q1} onChange={e => store.setAnswer(p.id, 'q1', e.target.value)} />
+          <textarea className="ta" id="aq1" rows={2} placeholder={d.q1ph} value={a.q1} onChange={e => act(() => store.setAnswer(p.id, 'q1', e.target.value))} />
         </div>
         <div className="field">
           <label className="f-l" htmlFor="aq2">
             {d.q2}
           </label>
-          <textarea className="ta" id="aq2" rows={2} placeholder={d.q2ph} value={a.q2} onChange={e => store.setAnswer(p.id, 'q2', e.target.value)} />
+          <textarea className="ta" id="aq2" rows={2} placeholder={d.q2ph} value={a.q2} onChange={e => act(() => store.setAnswer(p.id, 'q2', e.target.value))} />
         </div>
         <div className="fd-acts">
           <button className="btn btn-solid" type="button" onClick={makeLocal} disabled={busy}>
@@ -409,7 +556,7 @@ export function ApplyView() {
           )}
         </div>
         {server && (
-          <div className="fd-send">
+          <div className="fd-send" {...sendArea}>
             <p>
               <b>AIに頼むときに送るもの：</b>
               {profile ? '2つの答えと、設定の要約' : '2つの答え（設定は送りません）'}
@@ -429,9 +576,16 @@ export function ApplyView() {
           </div>
         )}
         <p className={msg?.kind === 'fallback' ? 'fd-why' : msg?.kind === 'ai' ? 'fd-why ai' : 'f-save'} role="status">
-          {msg && msg.kind !== 'info' && <Ic name={msg.kind === 'ai' ? 'check' : 'x'} />}
-          <span>{msg?.text ?? ''}</span>
+          {msg?.kind === 'stale' ? (
+            msg.n === st.stale && <StaleText key={msg.n} n={msg.n ?? 0} />
+          ) : (
+            <>
+              {msg && msg.kind !== 'info' && <Ic name={msg.kind === 'ai' ? 'check' : 'x'} />}
+              <span>{msg?.text ?? ''}</span>
+            </>
+          )}
         </p>
+        {keptBox}
         {aiNote && aiNote.pid === p.id && <p className="f-h">{aiNote.text}</p>}
         {drafted && (
           <>
@@ -446,7 +600,7 @@ export function ApplyView() {
               )}
             </p>
             {d.parts.map(x => (
-              <DraftField key={x.id} id={`ad-${x.id}`} label={x.name} value={a.draft[x.id] ?? ''} onChange={v => store.setDraftPart(p.id, x.id, v)} />
+              <DraftField key={x.id} id={`ad-${x.id}`} label={x.name} value={a.draft[x.id] ?? ''} onChange={v => act(() => store.setDraftPart(p.id, x.id, v))} />
             ))}
           </>
         )}
@@ -521,19 +675,22 @@ export function ApplyView() {
         </div>
         {/* 受付が終わった制度は、提出の記録をつけさせない（前につけた記録は、外せるように出す） */}
         {(!over || !!a.done) && (
-          <label className="sw" htmlFor="adone">
-            <input type="checkbox" id="adone" checked={!!a.done} onChange={e => store.setDone(p.id, e.target.checked)} />
-            <span>
-              提出した
-              <small>
-                {a.done
-                  ? st.unsaved.includes('apps')
-                    ? `${a.done}に提出ずみとしました（このブラウザーには保存できていません）。`
-                    : `${a.done}に提出ずみとして記録しました。`
-                  : 'チェックすると、マイページに記録します。'}
-              </small>
-            </span>
-          </label>
+          <>
+            <label className="sw" htmlFor="adone">
+              <input type="checkbox" id="adone" checked={!!a.done} onChange={e => act(() => store.setDone(p.id, e.target.checked), false, 'done')} />
+              <span>
+                提出した
+                <small>
+                  {a.done
+                    ? st.unsaved.includes('apps')
+                      ? `${a.done}に提出ずみとしました（このブラウザーには保存できていません）。`
+                      : `${a.done}に提出ずみとして記録しました。`
+                    : 'チェックすると、マイページに記録します。'}
+                </small>
+              </span>
+            </label>
+            {staleHere('done')}
+          </>
         )}
         {nav(2, null)}
       </>
@@ -577,6 +734,9 @@ export function ApplyView() {
       </ol>
       {/* 答え・下書き・そろえたものの印が、このブラウザーに保存できていないときだけ出る */}
       <SaveNote keys={['apps']} what="この準備の記録" />
+      {/* ほかのタブで記録が変わっていて、しなかった操作の1行（段階の線で段階を変えた・記録が消えていた。印や「次へ」は、押した所のすぐ下で言う） */}
+      <StaleLine on={stale.line && !staleAt} n={stale.n} />
+      {step !== 2 && keptBox}
       <section className="panel apply-card">{body}</section>
     </section>
   );

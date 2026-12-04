@@ -34,10 +34,15 @@
  *     制度のカードと同じ注意の文。前回からの変化・ホームの行・チャットの答え・待ち受けに合った行も、同じ日とことば。札の題から制度のカードを開く
  *   ・保存できないとき（保存を止める設定・空きがない）：設定・ウォッチ・申請の準備のところでそう言い、「保存しました」と言わない。
  *     押したウォッチのボタン（政策の動き）は「ウォッチ中（このタブだけ）」、お金の流れの待ち受けは「（このタブだけ）」、チャットの答えは
- *     保存できなかったと言う。どれも、すぐあとに1行と「ファイルに保存」。
- *     左下の印「保存できていません」から、何が残っていないかと「ファイルに保存」（開くとフォーカスは中へ。キーボードでも）。Esc で閉じる
+ *     保存できなかったと言う（もう一度頼んだとき：すでにウォッチしている・近い条件で待ち受けている、も）。どれも、すぐあとに1行と「ファイルに保存」。
+ *     同じ並びの2つのボタンを押しても、1行は1つ。「（このタブだけ）」は、項目を開き直しても、画面を離れてもどっても同じ。
+ *     左下の印「保存できていません」から、何が残っていないかと「ファイルに保存」（開くとフォーカスは中へ。キーボードでも）。Esc で閉じる。
+ *     キーボードで進んだ先が、印に隠れない
  *   ・同じブラウザーのタブ：書きかえはほかのタブにも出る。知らせが届いていないタブで押すと、保存されている中身が見ていたものとちがえば、
- *     まず画面をそれにして、押した操作はしない（それを見てから押すと書く）。「すべて消す」はほかのタブに届き、知らせが届いていないタブで
+ *     まず画面をそれにして、押した操作はしない（それを見てから押すと書く）。しなかったときは、押したところに1行
+ *     （「ほかのタブで内容が変わったので…」。「保存しました」とは言わない。その場所に1行がない操作は、画面の左下に）。
+ *     打った文字・貼りつけた文は落とさない（保存されている記録に、その欄だけ重ねる）。ひな形の下書きは、全部の欄を1回で書く。
+ *     「すべて消す」はほかのタブに届き、知らせが届いていないタブで
  *     えらんである立場・「ウォッチ中」・答えの書き足しを押しても、何も書き戻さない。サーバーなしでは、AIに送る切りかえを出さず、その名前も言わない
  *   ・日付の関数で扱えない日時（とても遠い年）：保存されていても画面は出る。そのファイルは、どこが読めないかを言って断る
  *   ・画面全体が出せないとき：サイトの名前と1文（320px でも名前）、読み込み直す・保存した設定を使わずに始める（消す前にファイルに保存。
@@ -2476,6 +2481,16 @@ async function run() {
       const kNext = await focusAt();
       check(where, `${at}：キーボード：Enter で開くと「ファイルに保存」へ。Shift+Tab で印、Tab でまた「ファイルに保存」`, kOpen === 'save' && kBack === 'mark' && kNext === 'save', { kOpen, kBack, kNext });
       await page.keyboard.press('Escape');
+      // 開いたまま、キーボードでページの部品へもどると閉じる（開いた中身が、フォーカスした所を隠さない）
+      await page.keyboard.press('Enter');
+      await page.keyboard.press('Shift+Tab');
+      await page.keyboard.press('Shift+Tab');
+      const left = await page.evaluate(() => ({
+        out: !!document.activeElement && document.activeElement !== document.body && !document.activeElement.closest('.keep'),
+        hidden: document.querySelector('.keep-pane').hidden,
+        expanded: document.querySelector('.keep-mark').getAttribute('aria-expanded')
+      }));
+      check(where, `${at}：開いたまま、キーボードでページの部品へ移ると閉じる（開いた中身が、フォーカスした所を隠さない）`, left.out && left.hidden && left.expanded === 'false', left);
       // ウォッチ：足したところで言う
       await go('watch');
       const watchedId = ((await page.locator('#v-watch .w-start button[id^="wa-"]').first().getAttribute('id')) || '').slice(3);
@@ -2517,6 +2532,47 @@ async function run() {
         check(where, `${at}：政策の動き：その1行は、ボタンの並びの最後の行に幅いっぱいで出る`, order.last && order.full, order);
         if (SHOTS) await row.screenshot({ path: path.join(SHOTS, `unsaved-watch-button-${mode}-${size.name}-${scheme}.png`) });
       }
+      // 政策の動き：同じ並びの2つのボタン（「ウォッチする」「締切をウォッチ」）を押しても、知らせと「ファイルに保存」は並びの最後に1つだけ。
+      // 「（このタブだけ）」は、押したかどうかではなく、保存されている中身とのちがいで決まる（閉じて開き直しても、画面を離れてもどっても同じ）
+      {
+        const two = data.updates.items.find(u => !u.noise && u.deadline && u.deadline >= today);
+        if (two) {
+          await go('updates');
+          await page.fill('#upQ', two.title);
+          const row = page.locator(`[id="up-${two.id}"]`);
+          const openRow = async () => {
+            if (!(await row.locator('.up-body').count())) await row.locator('.up-h').click();
+          };
+          await openRow();
+          for (const name of ['ウォッチする', '締切をウォッチ']) {
+            const b = row.locator(`.up-acts button[aria-pressed="false"]:has-text("${name}")`);
+            if (await b.count()) await b.first().click();
+          }
+          const look = async () => ({
+            labels: (await row.locator('.up-acts button[aria-pressed="true"]').allInnerTexts()).map(t => t.trim()),
+            notes: await row.locator('.up-acts .keep-note').count(),
+            saves: await row.locator('.up-acts button:has-text("ファイルに保存")').count()
+          });
+          const want = v => v.labels.length === 2 && v.labels.every(l => l === 'ウォッチ中（このタブだけ）') && v.notes === 1 && v.saves === 1;
+          const v1 = await look();
+          check(where, `${at}：政策の動き：同じ並びの2つを押しても、保存できていない1行と「ファイルに保存」は1つだけ`, want(v1), v1);
+          await row.locator('.up-h').click();
+          // たたんだ行の印も、開いた中のボタンと同じく「（このタブだけ）」と朱の点
+          const badge = { text: (await row.locator('.up-h .w-on').innerText()).trim(), dot: await row.locator('.up-h .w-on .keep-dot').count() };
+          check(where, `${at}：政策の動き：たたんだ行の印も「ウォッチ中（このタブだけ）」`, badge.text === 'ウォッチ中（このタブだけ）' && badge.dot === 1, badge);
+          await openRow();
+          const v2 = await look();
+          check(where, `${at}：政策の動き：項目を閉じて開き直しても「ウォッチ中（このタブだけ）」と1行のまま`, want(v2), v2);
+          await go('home');
+          await go('updates');
+          await page.fill('#upQ', two.title);
+          await openRow();
+          const v3 = await look();
+          check(where, `${at}：政策の動き：ほかの画面へ行ってもどっても同じ`, want(v3), v3);
+          if (SHOTS) await row.screenshot({ path: path.join(SHOTS, `unsaved-watch-two-${mode}-${size.name}-${scheme}.png`) });
+          await page.fill('#upQ', '');
+        }
+      }
       // お金の流れ：「この分野の補助金を待ち受ける」を押すと、チェックの印のかわりに朱の点と「（このタブだけ）」。すぐあとに1行と「ファイルに保存」
       {
         await go('flow/social');
@@ -2539,6 +2595,16 @@ async function run() {
           line
         );
         if (SHOTS) await page.locator('.detail').screenshot({ path: path.join(SHOTS, `unsaved-flow-stand-${mode}-${size.name}-${scheme}.png`) });
+        await go('updates');
+        await go('flow/social');
+        await page.waitForSelector('.detail .chk li');
+        const back = (await page.locator('.detail .chk li').first().innerText()).replace(/\s+/g, '');
+        check(
+          where,
+          `${at}：お金の流れ：ほかの画面へ行ってもどっても「（このタブだけ）」と1行・「ファイルに保存」のまま`,
+          back === '「社会保障の補助金」を待ち受けています（このタブだけ）。ウォッチで見る' && (await page.locator('.detail .keep-note').count()) === 1 && (await page.locator('.detail .keep-note button:has-text("ファイルに保存")').count()) === 1,
+          back
+        );
       }
       // チャット：答えで足したのに保存できないときは、知らせる約束をせず、保存できなかったと言い、答えの下に「ファイルに保存」
       {
@@ -2558,6 +2624,12 @@ async function run() {
           return { text: await last.locator('.bub').last().innerText(), save: await last.locator('.keep-chat button:has-text("ファイルに保存")').count() };
         };
         const NOT_STORED = 'ただし、このブラウザーに保存できませんでした。このタブを閉じると消えます。';
+        // かぶさって開いているあいだは、左下の印にも触れない（うしろの画面と同じ）
+        if (size.width < 1180) {
+          await dockOpen();
+          const k = await page.evaluate(() => [...document.querySelectorAll('.keep, .keep-float')].map(el => el.inert));
+          check(where, `${at}：チャット：かぶさって開いているあいだ、左下の印にも触れない（inert）`, k.length === 2 && k.every(Boolean), k);
+        }
         const mt = data.matters && data.matters.items.find(x => x.id !== watchedId && x.title);
         if (mt) {
           const a = await askDock(`「${mt.title}」が決まったら教えて`);
@@ -2568,9 +2640,24 @@ async function run() {
             a
           );
           if (SHOTS) await page.locator('.dock').screenshot({ path: path.join(SHOTS, `unsaved-chat-${mode}-${size.name}-${scheme}.png`) });
+          // もう一度頼む：すでにウォッチしているが、このタブの中だけ。知らせる約束は言わない
+          const a2 = await askDock(`「${mt.title}」が決まったら教えて`);
+          check(
+            where,
+            `${at}：チャット：もう一度頼んでも（すでにウォッチしている）、このタブの中だけなら約束を言わず、保存できなかったと言い、「ファイルに保存」`,
+            a2.text.startsWith(`「${mt.title}」は、すでにウォッチしています。`) && a2.text.endsWith(NOT_STORED) && !a2.text.includes('ウォッチとホームに出します') && a2.save === 1,
+            a2
+          );
         }
         const b = await askDock('省エネの補助金が出たら教えて');
         check(where, `${at}：チャット：待ち受けも同じ`, b.text.startsWith('待ち受けに足しました：「省エネの補助金」') && b.text.endsWith(NOT_STORED) && !b.text.includes('ウォッチとホームに出します') && b.save === 1, b);
+        const b2 = await askDock('省エネの補助金を待ち受けたい');
+        check(
+          where,
+          `${at}：チャット：近い条件で待ち受けているときも、このタブの中だけなら同じ`,
+          b2.text.startsWith('すでに、近い条件で待ち受けています：「省エネの補助金」') && b2.text.endsWith(NOT_STORED) && !b2.text.includes('ウォッチとホームに出します') && b2.save === 1,
+          b2
+        );
         await page.click('.dock .icon-btn');
         await page.waitForSelector('#shell:not(.dock-open)');
       }
@@ -2583,6 +2670,29 @@ async function run() {
         await page.click('#v-apply .life button >> nth=1');
         await page.waitForSelector('#v-apply .keep-note');
         check(where, `${at}：申請の準備：この準備の記録は保存できていないと言う`, (await page.locator('#v-apply .keep-note').innerText()).includes('この準備の記録は、このブラウザーに保存できていません。'), undefined);
+      }
+      // キーボードで進んだ先が、左下の印に隠れない（ページの下は印の分あけ、それでも重なったら見える所まで動かす）
+      {
+        await go('updates');
+        await page.evaluate(() => {
+          window.scrollTo(0, 0);
+          if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+        });
+        const under = [];
+        for (let i = 0; i < 60; i++) {
+          await page.keyboard.press('Tab');
+          const r = await page.evaluate(async () => {
+            await new Promise(res => requestAnimationFrame(() => requestAnimationFrame(res)));
+            const el = document.activeElement;
+            const mk = document.querySelector('.keep-mark');
+            if (!el || el === document.body || !mk || el.closest('.keep, .keep-float, .hdr, .tabbar, .dock')) return null;
+            const a = el.getBoundingClientRect();
+            const b = mk.getBoundingClientRect();
+            return a.bottom > b.top && a.top < b.bottom && a.right > b.left && a.left < b.right ? (el.textContent || el.tagName).trim().slice(0, 24) : null;
+          });
+          if (r) under.push(r);
+        }
+        check(where, `${at}：キーボードで進んだ先（60か所）が、左下の印に隠れない`, under.length === 0, under);
       }
       const m = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
       check(where, `${at}：横にはみ出さない`, m <= 0, m);
@@ -2612,6 +2722,10 @@ async function run() {
       await p.waitForSelector(`section.view[data-view="${view.split('/')[0]}"]`);
     };
     const stored = (p, key) => p.evaluate(k => JSON.parse(localStorage.getItem('yukue.' + k) || 'null'), key);
+    /** しなかった操作の1行（components/Unsaved.tsx の STALE_LINE） */
+    const STALE = 'ほかのタブで内容が変わったので、いまの内容を表示しました。もう一度操作してください。';
+    /** 画面の左下の1行（その場所に1行がない操作のとき） */
+    const floatSaid = p => p.locator('.keep-float .keep-stale-t').allInnerTexts();
     const kindOf = p => p.evaluate(() => {
       const b = document.querySelector('#v-me .chips[aria-labelledby="l-kind"] button[aria-pressed="true"]');
       return b ? b.textContent : '';
@@ -2643,9 +2757,33 @@ async function run() {
       JSON.stringify(await stored(c, 'profile')) === JSON.stringify(pf0) && (await kindOf(c)) === '事業者' && (await c.locator('#pf-pref').inputValue()) === '北海道',
       { kind: await kindOf(c), stored: await stored(c, 'profile') }
     );
+    /** 設定の欄のいちばん下の1行（「保存しました」と、操作した項目が画面から消えたときの「しなかった」の1行） */
+    const pfSaid = p => p.locator('#v-me section[aria-labelledby="fd-pf-h"] p.f-save').innerText();
+    /** 設定の欄の「しなかった」の1行と、その場所（操作した項目の data-stale-at。欄のいちばん下なら bottom） */
+    const pfLine = p =>
+      p.evaluate(() =>
+        [...document.querySelectorAll('#v-me section[aria-labelledby="fd-pf-h"] .keep-stale-t')].map(t => {
+          const box = t.parentElement;
+          const prev = box.previousElementSibling;
+          const own = box.closest('[data-stale-at]');
+          const at = box.classList.contains('f-save') ? 'bottom' : prev && prev.hasAttribute('data-stale-at') ? prev.getAttribute('data-stale-at') : own ? own.getAttribute('data-stale-at') : '?';
+          return `${at}:${t.textContent}`;
+        })
+      );
+    {
+      const said = await pfLine(c);
+      check(
+        where,
+        'しなかったことを、押した項目（立場）のすぐ下で1行で言う（「保存しました」とは言わない）',
+        JSON.stringify(said) === JSON.stringify([`kind:${STALE}`]) && (await pfSaid(c)) === '' && (await c.locator('.keep-float .keep-stale-t').count()) === 0,
+        said
+      );
+      if (SHOTS) await c.locator('#v-me section[aria-labelledby="fd-pf-h"]').screenshot({ path: path.join(SHOTS, 'tabs-stale-me-1440.png') });
+    }
     await c.click('#v-me .chips[aria-labelledby="l-kind"] button:has-text("個人")');
     const pf1 = await stored(c, 'profile');
     check(where, 'それを見てから押すと書く。ほかのタブの値（都道府県）は消さない', pf1 && pf1.kind === 'person' && pf1.pref === '北海道', pf1);
+    check(where, '書いたら、その1行は消え、「保存しました」', (await pfSaid(c)) === 'このブラウザーに保存しました' && (await c.locator('#v-me .keep-stale-t').count()) === 0, await pfSaid(c));
     // ウォッチ：A で足すと B に出る。C の「追う分野」は、はじめは中身を出すだけ。足すだけの操作（案件を足す）は、読み直して重ねる
     await go(a, 'watch');
     await go(b, 'watch');
@@ -2658,9 +2796,12 @@ async function run() {
     await follow('社会保障').click();
     const w0 = await stored(c, 'watch');
     check(where, 'ウォッチ：知らせが届いていないタブで押すと、まず足された案件を出し、追う分野は変えない', w0 && w0.matters.map(x => x.id).join() === mid && w0.follow.length === 0 && (await c.locator('#v-watch .w-start').count()) === 0, w0);
+    check(where, 'ウォッチ：しなかったことを、画面の左下に1行で言う（その場所に1行がない操作）', JSON.stringify(await floatSaid(c)) === JSON.stringify([STALE]), await floatSaid(c));
+    if (SHOTS) await c.screenshot({ path: path.join(SHOTS, 'tabs-stale-float-1440.png') });
     await follow('社会保障').click();
     const w1 = await stored(c, 'watch');
     check(where, 'ウォッチ：それを見てから押すと書く。ほかのタブの案件は消さない', w1 && w1.matters.map(x => x.id).join() === mid && w1.follow.length === 1, w1);
+    check(where, 'ウォッチ：書いたら、左下の1行は消える', (await floatSaid(c)).length === 0, await floatSaid(c));
 
     // 「すべて消す」の前に、知らせが届かないタブを3つ開いておく（それぞれ、消す前の画面のまま押す）：
     // E：マイページで「個人」をえらんだまま／F：政策の動きで「ウォッチ中」を出したまま／G：申請の準備で答えを書いたまま
@@ -2680,6 +2821,74 @@ async function run() {
       await g.click('#v-apply .life button:has-text("下書き")');
       await g.fill('#aq1', ANS);
       check(where, '（確かめの前提）G は答えを書いた（保存もした）', (await g.locator('#aq1').inputValue()) === ANS && JSON.stringify(await stored(g, 'apps')).includes(ANS), undefined);
+      // A でもう1つの答えを変えると、G は知らせが届いていないまま。G でひな形の下書きを押すと、書かずに、押したところ（下書きの知らせの行）で1行。
+      // それを見てから押すと、全部の欄を1回で書く
+      const rec = async () => ((await stored(g, 'apps')) || {})[target.id] || null;
+      const Q2 = ['常連のお客さまが増え、焙煎の量が足りません。', '焙煎機を入れかえ、量を2倍にします。', '通販の注文に、すぐ応えられるようにします。'];
+      await go(a, 'apply/' + target.id);
+      await a.fill('#aq2', Q2[0]);
+      await g.evaluate(() => {
+        const set = Storage.prototype.setItem;
+        window.__writes = [];
+        Storage.prototype.setItem = function (k, v) {
+          window.__writes.push(k);
+          return set.call(this, k, v);
+        };
+      });
+      const gStatus = () => g.locator('#v-apply .apply-card [role="status"]').first().innerText();
+      await g.click('#v-apply button:has-text("ひな形で下書きを作る")');
+      const r0 = await rec();
+      check(
+        where,
+        '下書き：知らせが届いていないタブでひな形を押すと、書かずに、いまの答えを出し、押したところで1行（「作りました」と言わない）',
+        (await gStatus()) === STALE && r0 && Object.values(r0.draft || {}).every(v => !v) && (await g.locator('#aq2').inputValue()) === Q2[0] && (await floatSaid(g)).length === 0,
+        { said: await gStatus(), draft: r0 && r0.draft }
+      );
+      if (SHOTS) await g.locator('#v-apply .apply-card').screenshot({ path: path.join(SHOTS, 'tabs-stale-draft-1440.png') });
+      await g.evaluate(() => (window.__writes = []));
+      await g.click('#v-apply button:has-text("ひな形で下書きを作る")');
+      const r1 = await rec();
+      const writes = await g.evaluate(() => window.__writes.filter(k => k === 'yukue.apps').length);
+      check(
+        where,
+        '下書き：それを見てから押すと、全部の欄を1回で書く（1行は消える）',
+        (await gStatus()).startsWith('ひな形で下書きを作りました') && r1 && target.apply.draft.parts.every(x => (r1.draft || {})[x.id]) && r1.q2 === Q2[0] && writes === 1 && (await g.locator('#v-apply .keep-stale-t').count()) === 0,
+        { said: await gStatus(), writes, draft: r1 && Object.keys(r1.draft || {}) }
+      );
+      // 打った1字：A でまた変える。G で1字打つと、保存されている記録にその欄だけ重ねる（A の答えも、下書きも残る。1行は出さない）
+      await a.fill('#aq2', Q2[1]);
+      await g.locator('#aq1').press('End');
+      await g.keyboard.type('x');
+      const r2 = await rec();
+      check(
+        where,
+        '打った1字は落とさない：知らせが届いていないタブで打っても、その欄だけを、いまの記録に重ねる（ほかのタブの答えも下書きも残る）',
+        r2 && r2.q1 === ANS + 'x' && r2.q2 === Q2[1] && target.apply.draft.parts.every(x => (r2.draft || {})[x.id]) && (await g.locator('#aq1').inputValue()) === ANS + 'x' && (await g.locator('#aq2').inputValue()) === Q2[1] && (await g.locator('#v-apply .keep-stale-t').count()) === 0,
+        r2 && { q1: r2.q1, q2: r2.q2 }
+      );
+      // 貼りつけた文も同じ
+      await a.fill('#aq2', Q2[2]);
+      await g.locator('#aq1').selectText();
+      await g.keyboard.insertText(ANS);
+      const r3 = await rec();
+      check(where, '貼りつけた文も落とさない（ほかのタブの答えは残る）', r3 && r3.q1 === ANS && r3.q2 === Q2[2] && (await g.locator('#aq1').inputValue()) === ANS, r3 && { q1: r3.q1, q2: r3.q2 });
+      // 段階：A が「提出」まで進めた。G は知らせが届いていないまま、答えを打ちつづける。打っている欄は消えず（段階は G のまま）、どの字も落ちない
+      await a.click('#v-apply .life button:has-text("提出")');
+      check(where, '（確かめの前提）A は「提出」の段階にした', ((await rec()) || {}).step === 3, (await rec()) && (await rec()).step);
+      await g.locator('#aq1').press('End');
+      await g.keyboard.type('こんにちは');
+      const r4 = await rec();
+      const gNow = await g.evaluate(() => ({
+        focus: document.activeElement ? document.activeElement.id : '',
+        cur: (document.querySelector('#v-apply .life [aria-current="step"]') || {}).textContent || '',
+        lines: document.querySelectorAll('#v-apply .keep-stale-t').length + document.querySelectorAll('.keep-float .keep-stale-t').length
+      }));
+      check(
+        where,
+        'ほかのタブが段階を進めていても、打っている欄は消えず、続けて打った字も落ちない（段階は打っているタブのまま。1行は出さない）',
+        r4 && r4.q1 === ANS + 'こんにちは' && r4.step === 2 && r4.q2 === Q2[2] && (await g.locator('#aq1').inputValue()) === ANS + 'こんにちは' && gNow.focus === 'aq1' && gNow.cur === '下書き' && gNow.lines === 0,
+        { q1: r4 && r4.q1, step: r4 && r4.step, gNow }
+      );
     }
 
     // A で「すべて消す」
@@ -2700,6 +2909,7 @@ async function run() {
       (await nothing(e)).length === 0 && (await kindOf(e)) === '' && ((await e.locator('#pf-pref').count()) === 0 || (await e.locator('#pf-pref').inputValue()) === ''),
       { keys: await nothing(e), kind: await kindOf(e) }
     );
+    check(where, '（E）しなかったことを、押した項目（立場）のすぐ下で1行で言う', JSON.stringify(await pfLine(e)) === JSON.stringify([`kind:${STALE}`]), await pfLine(e));
     // F：「ウォッチ中」を押す（はずす）。何も書かず、ボタンは「ウォッチする」に戻る
     check(where, '（確かめの前提）F は、まだ「ウォッチ中」', (await fBtn.getAttribute('aria-pressed')) === 'true', undefined);
     await fBtn.click();
@@ -2710,12 +2920,23 @@ async function run() {
       (await nothing(f)).length === 0 && (await fBtnNow.getAttribute('aria-pressed')) === 'false' && (await fBtnNow.innerText()).trim() === 'ウォッチする',
       { keys: await nothing(f), label: await fBtnNow.innerText() }
     );
+    {
+      const said = await fRow.locator('.up-acts .keep-stale-t').allInnerTexts();
+      check(where, '（F）しなかったことを、押したボタンの並びの最後に1行で言う', JSON.stringify(said) === JSON.stringify([STALE]) && (await floatSaid(f)).length === 0, said);
+      if (SHOTS) await fRow.screenshot({ path: path.join(SHOTS, 'tabs-stale-row-1440.png') });
+    }
     // G：書いてある答えに1文字足す。何も書かず、申請の準備の記録は消えたまま（画面も、消したあとの中身）
     if (g) {
       await g.locator('#aq1').press('End');
       await g.keyboard.type('x');
       const aq = (await g.locator('#aq1').count()) ? await g.locator('#aq1').inputValue() : '';
       check(where, '「すべて消す」のあと、知らせが届いていないタブで答えを書き足しても、消した答えを書き戻さない。欄は空', (await nothing(g)).length === 0 && aq === '', { keys: await nothing(g), aq });
+      const gTop = await g.locator('#v-apply .keep-stale-t').allInnerTexts();
+      const gFocus = await g.evaluate(() => {
+        const el = document.activeElement;
+        return el ? { cur: el.getAttribute('aria-current'), inLife: !!el.closest('#v-apply .life') } : null;
+      });
+      check(where, '（G）しなかったことを、段階の線のすぐ下で1行で言い、フォーカスをいまの段階へ移す（打っていた欄は消えた）', JSON.stringify(gTop) === JSON.stringify([STALE]) && !!gFocus && gFocus.inLife && !!gFocus.cur, { gTop, gFocus });
       if (SHOTS) await g.screenshot({ path: path.join(SHOTS, 'tabs-stale-apply-1440.png') });
     }
 
@@ -2723,6 +2944,7 @@ async function run() {
     check(where, '（確かめの前提）C は、まだ消す前の中身', (await c.locator('#v-watch .w-start').count()) === 0, undefined);
     await follow('産業・エネルギー').click();
     check(where, '「すべて消す」のあと、知らせが届いていないタブで押しても、まず消したあとの中身を出し、何も書かない', (await nothing(c)).length === 0 && (await c.locator('#v-watch .w-start').count()) === 1, await nothing(c));
+    check(where, '（C）しなかったことを、画面の左下に1行で言う', JSON.stringify(await floatSaid(c)) === JSON.stringify([STALE]), await floatSaid(c));
     await follow('産業・エネルギー').click();
     const w2 = await stored(c, 'watch');
     check(where, 'それを見てから押すと、その分野だけを書く（消した案件と分野は戻らない）', w2 && w2.matters.length === 0 && w2.follow.length === 1 && w1.follow[0] !== w2.follow[0], w2);
@@ -2735,6 +2957,142 @@ async function run() {
     check(where, '新しいタブで開いても、消した案件は出ない', (await d.locator('#v-watch .w-start').count()) === 1, undefined);
     check(where, 'どのタブも止まらない', errors.length === 0, errors);
     await context.close();
+
+    // 電話の幅（390px）：しなかったことの1行は、操作した項目のすぐ下で、画面の中に見える（欄のいちばん下の、画面の外ではなく）。
+    // 打っていた欄が消えたとき（ほかのタブで、すべて消した）は、欄のいちばん下で言い、フォーカスもそこへ移す（ページの先頭に落とさない）
+    {
+      const phone = await browser.newContext({ viewport: { width: 390, height: 844 }, locale: 'ja-JP', colorScheme: 'dark' });
+      await phone.route('**/*', route => (route.request().url().startsWith(BASE) ? route.continue() : route.abort()));
+      const openP = async (view, deaf = false) => {
+        const p = await phone.newPage();
+        if (deaf) await p.addInitScript(() => window.addEventListener('storage', e => e.stopImmediatePropagation(), true));
+        await p.goto(BASE + '#' + view);
+        await p.waitForSelector(`section.view[data-view="${view.split('/')[0]}"]`);
+        p.on('pageerror', e => errors.push(String(e)));
+        return p;
+      };
+      const pa = await openP('me');
+      await pa.click('#v-me button:has-text("例でためす：創業2年の個人事業主")');
+      const pb = await openP('me', true);
+      await pa.selectOption('#pf-pref', '秋田県');
+      // 選ぶ欄が、画面の下のほう（下のタブのすぐ上）にあるところで選ぶ
+      await pb.evaluate(() => {
+        const sel = document.getElementById('pf-pref');
+        const tab = document.querySelector('.tabbar');
+        const room = window.innerHeight - (tab ? tab.getBoundingClientRect().height : 0);
+        window.scrollBy(0, sel.getBoundingClientRect().bottom - room + 8);
+      });
+      await pb.selectOption('#pf-pref', '青森県');
+      await pb.waitForTimeout(500);
+      const seen = await pb.evaluate(() => {
+        const t = document.querySelector('#v-me section[aria-labelledby="fd-pf-h"] .keep-stale-t');
+        const tab = document.querySelector('.tabbar');
+        const room = window.innerHeight - (tab ? tab.getBoundingClientRect().height : 0);
+        const r = t ? t.parentElement.getBoundingClientRect() : null;
+        return { in: !!r && r.top >= 0 && r.bottom <= room + 0.5, sel: document.getElementById('pf-pref').value };
+      });
+      check(
+        where,
+        '390px：知らせが届いていないタブで都道府県を選ぶと、選ばずに、いまの中身を出し、選ぶ欄のすぐ下の1行が画面の中に見える',
+        (await stored(pb, 'profile')).pref === '秋田県' && seen.sel === '秋田県' && seen.in && JSON.stringify(await pfLine(pb)) === JSON.stringify([`pref:${STALE}`]) && !(await pb.locator('#v-me').innerText()).includes('保存しました'),
+        { seen, line: await pfLine(pb) }
+      );
+      if (SHOTS) await pb.screenshot({ path: path.join(SHOTS, 'tabs-stale-me-390-dark.png') });
+      // 申請の準備（そろえるもの）：画面の下の端にある印を、知らせが届いていないタブで押す。しなかったことの1行は、押した印のすぐ下に出て、
+      // 上に貼りつくヘッダーの下に入らない。押した印も画面の中に残る（段階の線まで、画面を動かさない）
+      if (target && (target.apply.needs || []).length >= 2) {
+        const qa = await openP('apply/' + target.id);
+        await qa.click('#v-apply .life button:has-text("そろえるもの")');
+        await qa.waitForSelector('#v-apply input[id^="need-"]');
+        const qb = await openP('apply/' + target.id, true);
+        await qb.waitForSelector('#v-apply input[id^="need-"]');
+        await qa.locator('#v-apply input[id^="need-"]').first().check();
+        const lastNeed = qb.locator('#v-apply input[id^="need-"]').last();
+        await lastNeed.evaluate(el => {
+          const tab = document.querySelector('.tabbar');
+          const room = window.innerHeight - (tab ? tab.getBoundingClientRect().height : 0);
+          window.scrollBy(0, el.closest('li').getBoundingClientRect().bottom - room + 8);
+        });
+        await lastNeed.focus({ preventScroll: true });
+        await qb.keyboard.press('Space');
+        await qb.waitForTimeout(900);
+        const low = await qb.evaluate(() => {
+          const lines = [...document.querySelectorAll('#v-apply .keep-stale-t')];
+          const t = lines[0];
+          const hdr = document.querySelector('.hdr');
+          const tab = document.querySelector('.tabbar');
+          const top = hdr ? hdr.getBoundingClientRect().bottom : 0;
+          const room = window.innerHeight - (tab ? tab.getBoundingClientRect().height : 0);
+          const r = t ? t.parentElement.getBoundingClientRect() : null;
+          const box = document.activeElement;
+          const b = box ? box.getBoundingClientRect() : null;
+          return {
+            lines: lines.length,
+            said: t ? t.innerText : '',
+            underRow: !!t && !!box && t.closest('li') === box.closest('li'),
+            lineIn: !!r && r.top >= top - 0.5 && r.bottom <= room + 0.5,
+            boxIn: !!b && b.top >= top - 0.5 && b.bottom <= room + 0.5,
+            box: box ? box.id : '',
+            checked: !!box && box.checked === true
+          };
+        });
+        const rec = ((await stored(qb, 'apps')) || {})[target.id] || null;
+        const firstId = target.apply.needs[0].id;
+        const lastId = target.apply.needs[target.apply.needs.length - 1].id;
+        check(
+          where,
+          '390px：申請の準備で、下の端の印を知らせが届いていないタブで押すと、印は付けずに、押した印のすぐ下で1行。1行はヘッダーの下に入らず、押した印も画面の中に残る',
+          low.lines === 1 && low.said === STALE && low.underRow && low.lineIn && low.boxIn && low.box === 'need-' + lastId && !low.checked && !!rec && rec.checks[firstId] === true && !rec.checks[lastId],
+          { low, checks: rec && rec.checks }
+        );
+        if (SHOTS) await qb.screenshot({ path: path.join(SHOTS, 'tabs-stale-apply-need-390-dark.png') });
+        // 「次へ」も同じ：押したボタンのすぐ下で言い、段階はそのまま
+        await qa.locator('#v-apply input[id^="need-"]').nth(1).check();
+        const nextBtn = qb.locator('#v-apply .apply-card .d-act button.btn-solid').last();
+        await nextBtn.evaluate(el => el.scrollIntoView({ block: 'center' }));
+        await nextBtn.click();
+        await qb.waitForTimeout(900);
+        const nav = await qb.evaluate(() => {
+          const lines = [...document.querySelectorAll('#v-apply .keep-stale-t')];
+          const t = lines[0];
+          const hdr = document.querySelector('.hdr');
+          const tab = document.querySelector('.tabbar');
+          const top = hdr ? hdr.getBoundingClientRect().bottom : 0;
+          const room = window.innerHeight - (tab ? tab.getBoundingClientRect().height : 0);
+          const r = t ? t.parentElement.getBoundingClientRect() : null;
+          const act = document.querySelector('#v-apply .apply-card .d-act');
+          return {
+            lines: lines.length,
+            afterNav: !!t && !!act && t.parentElement.previousElementSibling === act,
+            lineIn: !!r && r.top >= top - 0.5 && r.bottom <= room + 0.5,
+            needs: document.querySelectorAll('#v-apply input[id^="need-"]').length > 0
+          };
+        });
+        check(where, '390px：「次へ」も、押したボタンのすぐ下で1行（画面の中）。段階は進めない', nav.lines === 1 && nav.afterNav && nav.lineIn && nav.needs, nav);
+        await qa.close();
+        await qb.close();
+      }
+      // ほかのタブで、すべて消す。知らせが届いていないタブで、従業員の数に打つ
+      await pa.click('#v-me .fd-store button:has-text("すべて消す")');
+      await pa.click('#v-me .fd-store button:has-text("もう一度押すと、すべて消えます")');
+      await pb.locator('#pf-staff').focus();
+      await pb.keyboard.type('5');
+      await pb.waitForTimeout(300);
+      const gone = await pb.evaluate(() => {
+        const el = document.activeElement;
+        const r = el ? el.getBoundingClientRect() : null;
+        return { field: !!document.getElementById('pf-staff'), focus: el && el.classList.contains('f-save') ? 'f-save' : el ? el.tagName : '', in: !!r && r.top >= 0 && r.bottom <= window.innerHeight };
+      });
+      check(
+        where,
+        '390px：打っていた欄が消えたら（ほかのタブで、すべて消した）、何も書かず、欄のいちばん下で1行。フォーカスはその1行（画面の中）',
+        (await stored(pb, 'profile')) === null && !gone.field && gone.focus === 'f-save' && gone.in && JSON.stringify(await pfLine(pb)) === JSON.stringify([`bottom:${STALE}`]),
+        { gone, line: await pfLine(pb) }
+      );
+      if (SHOTS) await pb.screenshot({ path: path.join(SHOTS, 'tabs-stale-me-gone-390-dark.png') });
+      check(where, '390px：どのタブも止まらない', errors.length === 0, errors);
+      await phone.close();
+    }
   }
 
   /* ---------- 日付の関数で扱えない日時（とても遠い年）：保存されていても画面は出る。ファイルからは、どこが読めないかを言って断る ---------- */

@@ -14,6 +14,8 @@
  *      かんたん応答が答え、そのことを答えのいちばん上に出す。設定の要約は送らない
  * どれも 1440px と 390px、ライトとダークで、コンソールのエラーがなく、横にはみ出さないこと。390px では、押すところが 44px 以上、
  * 質問の例は横に流れる1列で、キーボードで移ると全部見える。「AIとつなぐ」の最初の画面の、文の字数も出す。
+ * 390px（本文にかぶさって開く）では、「AIに聞く」は対話の窓：role=dialog・aria-modal、うしろ（ヘッダー・本文・下のタブ）は触れない（inert）、
+ * Tab・Shift+Tab は窓の中をめぐる、Esc で閉じて開いたボタンへフォーカスを戻す。1440px（横に並べて開く）では窓にしない。
  *
  * 使い方（yukue/web で。先に yukue/web と yukue/server で npm ci）：node scripts/browser-check-chat.cjs（npm run browser-check-chat）
  *   このスクリプトが、public/data が無ければ写し（sync-data）、3つの画面をビルドし（vite build）、
@@ -471,6 +473,39 @@ async function runOne(browser, c, size, scheme, where) {
   if (c.name === 'local') {
     /* ---------- 1. サーバーなし：かんたん応答 ---------- */
     await openDock();
+    {
+      const dlg = () =>
+        page.evaluate(() => {
+          const dock = document.querySelector('#dock');
+          const a = document.activeElement;
+          return {
+            role: dock.getAttribute('role'),
+            modal: dock.getAttribute('aria-modal'),
+            inert: ['.hdr', '#main', '.tabbar'].map(s => [...document.querySelectorAll(s)].some(el => el.inert)),
+            inside: !!a && dock.contains(a),
+            at: a ? a.textContent.trim().slice(0, 20) : '',
+            inTab: !!a && !!a.closest('.tabbar')
+          };
+        });
+      const d = await dlg();
+      if (overlay) {
+        check(where, 'かぶさって開いた「AIに聞く」は対話の窓（role=dialog・aria-modal）。うしろ（ヘッダー・本文・下のタブ）は触れず、フォーカスは窓の中', d.role === 'dialog' && d.modal === 'true' && d.inert.every(Boolean) && d.inside, d);
+        // Tab・Shift+Tab は、窓の中をめぐる（最後の次は最初、最初の前は最後）
+        const out = [];
+        for (let i = 0; i < 40; i++) {
+          await page.keyboard.press(i < 25 ? 'Tab' : 'Shift+Tab');
+          if (!(await page.evaluate(() => document.querySelector('#dock').contains(document.activeElement)))) out.push(i);
+        }
+        check(where, 'Tab・Shift+Tab で、窓の外へ出ない（40回）', out.length === 0, out);
+        await page.keyboard.press('Escape');
+        await page.waitForSelector('#shell:not(.dock-open)');
+        const back = await dlg();
+        check(where, 'Esc で閉じ、開いたボタン（下のタブの「AIに聞く」）へフォーカスを戻す。うしろにまた触れる', back.inTab && back.at.includes('AIに聞く') && back.inert.every(x => !x) && back.role === null, back);
+        await openDock();
+      } else {
+        check(where, '横に並べて開いた「AIに聞く」は窓にしない（うしろの画面にも触れる）', d.role === null && d.modal === null && d.inert.every(x => !x), d);
+      }
+    }
     let w = await who();
     check(where, '見出しの札：かんたん応答', w.tag === 'かんたん応答' && w.state === 'local' && w.side === '', w);
     check(where, '入力欄の下の1行：AIではなく、決まった規則で答える。何も送らない', w.line === LOCAL_LINE, w.line);

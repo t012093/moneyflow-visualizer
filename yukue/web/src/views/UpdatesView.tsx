@@ -5,7 +5,7 @@
 import { useMemo } from 'react';
 import { Chip, Dot, SrcLinks, Steps } from '../components/Bits.tsx';
 import { Ic } from '../components/Icons.tsx';
-import { DeadlineButton, OpenPoints, WatchButton } from '../components/WatchBits.tsx';
+import { DeadlineButton, OpenPoints, useWatchKept, WatchActs, watchingLabel, WatchButton } from '../components/WatchBits.tsx';
 import { TYPES, TYPE_IDS, isThemeId, typeInfo } from '../content.ts';
 import { dateLabel, deadlineLabel, todayJst } from '../lib/dates.ts';
 import { filterUpdates, groupByDay, safeLinks, stageName } from '../lib/updates.ts';
@@ -195,6 +195,8 @@ function UpdateCard({ u, open, today, watched }: { u: UpdateItem; open: boolean;
   const links = safeLinks(u.links);
   const formal = u.originalTitle && u.originalTitle !== u.title ? u.originalTitle : null;
   const matterId = model.matterIdOf(u.id);
+  /** ウォッチが保存できていないあいだ、この案件のウォッチがこのタブの中だけか（たたんだ行の印も、開いた中のボタンと同じ言い方にする） */
+  const kept = useWatchKept().matter(matterId);
   /** この項目の案件に、まだ決まっていないことがあれば、開いた中に出す */
   const matter = open ? model.matterOf(matterId) : null;
   const docs = u.docs ?? [];
@@ -225,8 +227,8 @@ function UpdateCard({ u, open, today, watched }: { u: UpdateItem; open: boolean;
           {u.enriched === 'ai' && <span className="tag">AI要約</span>}
           {watched && (
             <span className="w-on">
-              <Ic name="eye" />
-              ウォッチ中
+              {kept ? <i className="keep-dot" aria-hidden="true" /> : <Ic name="eye" />}
+              {watchingLabel(kept)}
             </span>
           )}
         </span>
@@ -256,7 +258,8 @@ function UpdateCard({ u, open, today, watched }: { u: UpdateItem; open: boolean;
               <OpenPoints m={matter} />
             </div>
           )}
-          <div className="up-acts">
+          {/* ウォッチの知らせ（保存できていない・ほかのタブで変わっていた）は、並びの最後に1つだけ */}
+          <WatchActs className="up-acts" matter={matterId} deadline={deadline ? updateKey(u.id) : undefined}>
             <WatchButton id={matterId} />
             {deadline && <DeadlineButton dkey={updateKey(u.id)} />}
             {u.qa && model.useById.has(u.theme) && (
@@ -271,7 +274,7 @@ function UpdateCard({ u, open, today, watched }: { u: UpdateItem; open: boolean;
                 AIに聞く
               </button>
             )}
-          </div>
+          </WatchActs>
           <Docs docs={docs} points={points} />
           {formal && <p className="src">{`正式な名前：${formal}`}</p>}
           {links.length > 0 && (
