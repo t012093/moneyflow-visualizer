@@ -10,10 +10,12 @@
  */
 import type { ChatTurn } from '../../../shared/chat.ts';
 import { CHAT_GREETING } from '../content.ts';
+import { fileStatus, type OptionalKey } from '../data/load.ts';
+import type { Model } from '../data/model.ts';
 import { todayJst } from '../lib/dates.ts';
 import type { AppStore } from '../state/store.ts';
 import type { SourceLink } from '../types.ts';
-import { applyChatEffects, runViewAction } from './actions.ts';
+import { applyChatEffects, retryAct, retryFileOf, retryOutcome, runViewAction } from './actions.ts';
 import { questionLength } from './request.ts';
 import { screenLabel } from './screen.ts';
 import { NOTE, tooLongNote } from './texts.ts';
@@ -39,6 +41,16 @@ export interface ChatMessage {
   by?: 'ai' | 'local';
   /** 答えでウォッチを書きかえたのに、このブラウザーに保存できなかった（答えの下に「ファイルに保存」を出す） */
   unsaved?: boolean;
+  /**
+   * 答えのもとにして読めなかったファイル（答えの下に「〜をもう一度読み込む」がある）と、そのあと読み直したか（tried）。
+   * ファイルの今にあわせて、ボタンを出し入れし、読み直したあとは結果を答えの下に1行で出す（syncFiles）
+   */
+  files?: { key: OptionalKey; tried: boolean }[];
+  /**
+   * 読めなかったファイルを読み直したあとの、ファイルの今（「〜を読み込んでいます…」「〜を読み込めました。もう一度聞いてください。」など。syncFiles）。
+   * note とは別に持つ：AIにつながらずに代わりに答えた、という知らせ（fallback）を、読み直しても消さない
+   */
+  fileNote?: string;
 }
 
 export interface ChatState {
@@ -86,6 +98,49 @@ export function conversation(messages: readonly ChatMessage[]): ChatTurn[] {
   return out;
 }
 
+/**
+ * 読めなかったファイルの答えの、ファイルの今にあわせた形（変わらなければ、そのまま返す）。
+ *   読み直す前（読めないまま）：答えの文がそう言っているので、何も足さない。ボタンはそのまま
+ *   読み直している：「〜を読み込んでいます…」。ボタンは同じ場所に置いたまま、押せなくする（busy。押しても何も起きないので）
+ *   読めた　　　　：「〜を読み込めました。もう一度聞いてください。」（ボタンは、もう出さない）
+ *   また読めない　：「〜を読み込めませんでした。」と、ボタンをもう一度押せるようにする
+ * ボタンの並びは変えない（キーボードで押したボタンが、読み直しのあいだに消えたり、ほかのファイルのボタンに入れかわったりしないように）。
+ * 読み直しは、答えの下のボタンでも、画面の「もう一度読み込む」でもよい（どちらも同じファイルの今を読む）
+ */
+export function withFileState(m: ChatMessage, data: Pick<Model['data'], 'missing' | 'waiting'>): ChatMessage {
+  if (!m.files?.length) return m;
+  const failed = (k: OptionalKey): boolean => {
+    const s = fileStatus(data, k);
+    return s.state === 'missing' && s.file.kind !== 'absent';
+  };
+  const loading = (k: OptionalKey): boolean => fileStatus(data, k).state === 'waiting';
+  // 答えが出たときは読めなかったファイルなので、読めない、のほかになっていれば、読み直した（読み直している）
+  const files = m.files.map(f => (f.tried || failed(f.key) ? f : { ...f, tried: true }));
+  const keys = new Set(files.map(f => f.key));
+  const lines = files.filter(f => f.tried).map(f => retryOutcome(f.key, fileStatus(data, f.key)));
+  // そのファイルの読み直しのボタン：読めないあいだは押せる。読み直しているあいだは押せない。読めた・置かれていなかったなら外す（null）
+  const shown = new Set<OptionalKey>();
+  const now = (a: ReplyAction): ReplyAction | null => {
+    const k = retryFileOf(a);
+    if (!k || !keys.has(k)) return a;
+    const busy = loading(k);
+    if (!busy && !failed(k)) return null;
+    shown.add(k);
+    if (!!a.busy === busy) return a;
+    return busy ? { ...a, busy: true } : retryAct(k);
+  };
+  const action = (m.action && now(m.action)) ?? undefined;
+  const rest = (m.actions ?? []).flatMap(a => now(a) ?? []);
+  // 読めないのにボタンの無いファイル（置かれていないと分かったあとで、また読めなくなった など）には、終わりに足す
+  for (const f of files) if (failed(f.key) && !shown.has(f.key)) rest.push(retryAct(f.key));
+  const actions = rest.length ? rest : undefined;
+  const fileNote = lines.length ? lines.join(' ') : undefined;
+  const same =
+    files.every((f, i) => f.tried === m.files?.[i]?.tried) &&
+    JSON.stringify([action, actions, fileNote]) === JSON.stringify([m.action, m.actions, m.fileNote]);
+  return same ? m : { ...m, files, action, actions, fileNote };
+}
+
 /** 答えの下に並べるボタン（かんたん応答の操作のあとに、サーバーのAIの操作。重なりなし） */
 export function replyButtons(m: Pick<ChatMessage, 'action' | 'actions'>): ReplyAction[] {
   const out: ReplyAction[] = [];
@@ -106,6 +161,8 @@ export class ChatController {
   private probed = false;
   /** 答えで state.ai が決まった回数（probe の結果が古くなったかを見分ける） */
   private learned = 0;
+  /** 最後に見た画面のデータ（起動のあとに届いたファイルで入れかわったら、読めなかったファイルの答えを書きかえる：syncFiles） */
+  private seenModel: Model;
 
   constructor(store: AppStore, provider: ChatProvider, reducedMotion: () => boolean = () => false, frame: FrameScheduler = nextFrame) {
     this.store = store;
@@ -113,6 +170,24 @@ export class ChatController {
     this.reducedMotion = reducedMotion;
     this.frame = frame;
     this.state = { messages: [{ id: 0, role: 'ai', text: CHAT_GREETING }], busy: false, input: '', notice: null, ai: 'unknown' };
+    this.seenModel = store.model;
+    store.subscribe(() => {
+      if (store.model === this.seenModel) return;
+      this.seenModel = store.model;
+      this.syncFiles();
+    });
+  }
+
+  /** 読めなかったファイルの答えを、ファイルの今にあわせる（withFileState）。変わった答えだけを書きかえる */
+  private syncFiles(): void {
+    const data = this.store.model.data;
+    let changed = false;
+    const messages = this.state.messages.map(m => {
+      const next = withFileState(m, data);
+      if (next !== m) changed = true;
+      return next;
+    });
+    if (changed) this.set({ messages });
   }
 
   /**
@@ -152,10 +227,13 @@ export class ChatController {
     this.ctl?.abort();
   };
 
-  /** 答えに付いたボタンを押したとき */
+  /**
+   * 答えに付いたボタンを押したとき。画面を動かすボタンなら、狭い画面では「AIに聞く」を閉じて、動いた画面を見せる。
+   * 読み直し（retry）は、その場で結果を答えの下に出すので（syncFiles）、閉じない
+   */
   runAction = (action: ViewAction): void => {
     runViewAction(this.store, action);
-    if (this.store.isOverlay()) this.store.setDock(false);
+    if (action.kind !== 'retry' && this.store.isOverlay()) this.store.setDock(false);
   };
 
   /** 1回に送れる質問の長さを超えているとき、その字数（超えていなければ null） */
@@ -274,6 +352,12 @@ export class ChatController {
           await sleep(12);
         }
       }
+      const actions = reply.actions ?? (arrived.length ? arrived : undefined);
+      // 読めなかったファイルの「もう一度読み込む」が付いた答えは、そのファイルの今を追う（答えているあいだに読み直していれば、すぐ合わせる）
+      const files = [...(reply.action ? [reply.action] : []), ...(actions ?? [])].flatMap(a => {
+        const k = retryFileOf(a);
+        return k ? [{ key: k, tried: false }] : [];
+      });
       this.patchMessage(aiId, {
         text,
         // 書きかえが保存できなかった・答えが言うウォッチがこのタブの中だけ：答えの下に「ファイルに保存」
@@ -282,12 +366,14 @@ export class ChatController {
         activity: null,
         figure: reply.figure,
         action: reply.action,
-        actions: reply.actions ?? (arrived.length ? arrived : undefined),
+        actions,
         sources: reply.sources,
         source: reply.source,
         note: reply.note,
-        by
+        by,
+        files: files.length ? files : undefined
       });
+      if (files.length) this.syncFiles();
     } catch {
       dropFrame();
       // 止めたとき・失敗したときも、届いたところまでと、届いた操作は残す

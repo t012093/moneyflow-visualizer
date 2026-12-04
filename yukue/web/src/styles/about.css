@@ -45,6 +45,12 @@
 .src-n small{font-size:12px;color:var(--ink-2)}
 /* 数の代わりの一言（読み込み中・まだない・読めなかった）。数と同じ高さを取り、札の高さが変わらないように */
 .src-none{min-height:29px;gap:4px 10px;font-size:13px;color:var(--ink);align-items:center}
+/* 2つめの数（事業の札の、支出先の法人の数）。大きな数の下に、少し小さく */
+.src-n2{display:flex;align-items:baseline;gap:4px;flex-wrap:wrap}
+.src-n2 b{font-size:17px;font-weight:600;line-height:1.3;font-variant-numeric:tabular-nums}
+.src-n2 small{font-size:12px;color:var(--ink-2)}
+/* 手で取り込む情報源の「手で更新（最後に取り込んだ日：…）」（取れた・失敗の札の代わり） */
+.about-manual{font-size:12.5px;color:var(--ink-2)}
 .src-what{font-size:13px;color:var(--ink-2);line-height:1.6}
 .src-meta{font-size:11.5px;color:var(--ink-3);line-height:1.6}
 .src-card .srcl,.src-card .src-in{justify-self:start;margin-top:4px}

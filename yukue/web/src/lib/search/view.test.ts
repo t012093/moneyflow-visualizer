@@ -15,8 +15,11 @@ import {
   groupPlan,
   groupSources,
   hiddenOf,
+  latePart,
+  lateState,
   listHref,
   nextRows,
+  noHitHead,
   noHitHelp,
   programsWhat,
   rowAmount,
@@ -25,6 +28,7 @@ import {
   stateOf,
   tallies,
   totalOf,
+  unsureOf,
   waitBlocks,
   type KindStates
 } from './view.ts';
@@ -342,5 +346,85 @@ describe('件数・リンク・日付・棒', () => {
     expect(stateOf({ status: 'error', kind: 'absent' })).toBe('absent');
     expect(stateOf({ status: 'error', kind: 'failed' })).toBe('failed');
     expect(stateOf({ status: 'error', kind: 'shape' })).toBe('failed');
+  });
+});
+
+describe('起動のあとに届くファイル（追える案件・受付中の補助金）：届くまで・読めなかったときに、0件とも「見つからない」とも言わない', () => {
+  const LATE: KindStates = { ...ALL_READY, matters: 'loading' };
+  const LOST: KindStates = { ...ALL_READY, matters: 'failed' };
+
+  it('ファイルの状態（待っている・読めなかった・それ以外）を、さがすときの状態にする', () => {
+    expect([lateState('waiting'), lateState('failed'), lateState(null)]).toEqual(['loading', 'failed', 'ready']);
+    expect([latePart('waiting'), latePart('failed'), latePart(null)]).toEqual(['loading', 'failed', null]);
+  });
+
+  it('追える案件：件数を数えず（0と言わない）、まとまりは読めていない種類に入る。「すべて」の件数は言い切らない', () => {
+    const r = searchAll(corpora, '医療');
+    expect(tallies(r, LATE).find(x => x.kind === 'matters')).toEqual({ kind: 'matters', state: 'loading', total: null, strength: 0 });
+    expect(tallies(r, LOST).find(x => x.kind === 'matters')).toEqual({ kind: 'matters', state: 'failed', total: null, strength: 0 });
+    expect(groupPlan(r, LOST, null).at(-1)).toEqual({ kind: 'matters', state: 'failed' });
+    expect(groupPlan(r, LATE, 'matters')).toEqual([{ kind: 'matters', state: 'loading' }]);
+    expect([unsureOf(tallies(r, LATE)), unsureOf(tallies(r, LOST)), unsureOf(tallies(r, ABSENT)), unsureOf(tallies(r, ALL_READY))]).toEqual([true, true, true, false]);
+  });
+
+  it('読み上げ：読み込み中・読み込めなかった種類の名前を言う。絞り込んだ種類が読めなかったら、それだけを言う', () => {
+    const r = searchAll(corpora, '医療');
+    expect(announce(r.query, tallies(r, LATE))).toBe('医療：5種類で 14件見つかりました。追える案件は読み込み中です。');
+    expect(announce(r.query, tallies(r, LOST))).toBe('医療：5種類で 14件見つかりました。追える案件は読み込めませんでした。');
+    expect(announce(r.query, tallies(r, LOST), 'matters')).toBe('医療：追える案件は読み込めませんでした。');
+    expect(announce(r.query, tallies(r, LATE), 'matters')).toBe('医療：追える案件は読み込み中です。');
+    const none = searchAll(corpora, 'あいうえお');
+    expect(announce(none.query, tallies(none, LATE))).toBe('あいうえお：いまのところ見つかっていません。追える案件は読み込み中です。');
+    expect(announce(none.query, tallies(none, LOST))).toBe('あいうえお：読み込めた種類には見つかりませんでした。追える案件は読み込めませんでした。');
+    // まだ集めていない種類は言わない（あるものが全部）
+    expect(announce(none.query, tallies(none, { ...ALL_READY, projects: 'absent' }))).toBe('あいうえお：見つかりませんでした。');
+  });
+
+  it('受付中の補助金：制度・補助金の件数に印（part）を付け（人が確かめた制度だけの数）、当たりが0件でもまとまりを出す', () => {
+    const only = { updates: corpora.updates, budget: corpora.budget, programs: programsCorpus(programs, []) };
+    const r = searchAll(only, '国債');
+    const t = tallies(r, ALL_READY, 'loading');
+    expect(t.find(x => x.kind === 'programs')).toEqual({ kind: 'programs', state: 'ready', total: 0, strength: 0, part: 'loading' });
+    expect(t.filter(x => x.part).map(x => x.kind)).toEqual(['programs']);
+    expect(unsureOf(t)).toBe(true);
+    // 当たった種類のあと、読めていない種類の前
+    expect(groupPlan(r, LOADING, null, 'failed').map(g => g.kind)).toEqual(['budget', 'updates', 'programs', 'projects', 'payees', 'datasets']);
+    expect(groupPlan(r, LOADING, null, 'failed').find(g => g.kind === 'programs')).toEqual({ kind: 'programs', state: 'ready' });
+    // 読めた（または、まだ集めていない）なら、0件のまとまりは出さない
+    expect(groupPlan(r, ALL_READY, null).map(g => g.kind)).toEqual(['budget', 'updates']);
+    // 当たりがあれば、ふつうの順に1回だけ
+    const hit = searchAll(corpora, '医療');
+    expect(groupPlan(hit, ALL_READY, null, 'loading').filter(g => g.kind === 'programs')).toHaveLength(1);
+  });
+
+  it('読み上げ：受付中の補助金をまださがせていなければ、そう言う（人が確かめた制度に無くても「見つからない」とは言い切らない）', () => {
+    const none = searchAll(corpora, 'あいうえお');
+    expect(announce(none.query, tallies(none, ALL_READY, 'loading'))).toBe('あいうえお：いまのところ見つかっていません。受付中の補助金は読み込み中です。');
+    expect(announce(none.query, tallies(none, ALL_READY, 'failed'))).toBe('あいうえお：読み込めた種類には見つかりませんでした。受付中の補助金は読み込めませんでした。');
+    expect(announce(none.query, tallies(none, ALL_READY, 'failed'), 'programs')).toBe('あいうえお：人が確かめた制度には見つかりませんでした。受付中の補助金は読み込めませんでした。');
+    expect(announce(none.query, tallies(none, ALL_READY, 'loading'), 'programs')).toBe('あいうえお：いまのところ見つかっていません。受付中の補助金は読み込み中です。');
+    const r = searchAll(corpora, '医療');
+    expect(announce(r.query, tallies(r, ALL_READY, 'loading'), 'programs')).toBe('医療：制度・補助金で 4件見つかりました。受付中の補助金は読み込み中です。');
+    expect(announce(r.query, tallies(r, LATE, 'failed'))).toBe('医療：5種類で 14件見つかりました。追える案件は読み込み中です。受付中の補助金は読み込めませんでした。');
+  });
+
+  it('見つからなかったとき：受付中の補助金の状態と、見出し（読み込み中なら「いまのところ」、読めなかったなら「読み込めた種類には」）', () => {
+    const q = parseQuery('あいうえお');
+    expect(noHitHelp(q, ALL_READY, 'failed')).toEqual({ words: [], skipped: [], loading: [], part: 'failed' });
+    expect(noHitHelp(q, ALL_READY)).toEqual({ words: [], skipped: [], loading: [] });
+    expect(noHitHelp(q, LOST)).toEqual({ words: [], skipped: ['matters'], loading: [] });
+    expect(noHitHead(q, noHitHelp(q, ALL_READY, 'loading'), ALL_READY)).toBe('「あいうえお」は、いまのところ見つかっていません');
+    expect(noHitHead(q, noHitHelp(q, LATE), LATE)).toBe('「あいうえお」は、いまのところ見つかっていません');
+    expect(noHitHead(q, noHitHelp(q, ALL_READY, 'failed'), ALL_READY)).toBe('「あいうえお」は、読み込めた種類には見つかりませんでした');
+    expect(noHitHead(q, noHitHelp(q, LOST), LOST)).toBe('「あいうえお」は、読み込めた種類には見つかりませんでした');
+    const absent: KindStates = { ...ALL_READY, projects: 'absent', payees: 'absent', datasets: 'absent' };
+    expect(noHitHead(q, noHitHelp(q, absent), absent)).toBe('「あいうえお」に当たるものは、見つかりませんでした');
+    expect(noHitHead(q, noHitHelp(q, ALL_READY), ALL_READY)).toBe('「あいうえお」に当たるものは、見つかりませんでした');
+  });
+
+  it('制度・補助金のタイル：受付中の補助金の件数を 0 と言わず、読み込み中・読み込めなかったと言う', () => {
+    expect(programsWhat(27, 0, 27, 'loading')).toBe('人が確かめた制度 27件と、受付中の補助金（読み込んでいます…）');
+    expect(programsWhat(27, 0, 27, 'failed')).toBe('人が確かめた制度 27件と、受付中の補助金（読み込めませんでした）');
+    expect(programsWhat(27, 0, 27, null)).toBe('人が確かめた制度 27件と、受付中の補助金 0件');
   });
 });

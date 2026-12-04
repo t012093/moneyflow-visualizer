@@ -464,6 +464,7 @@ export function appData(over: Partial<AppData> = {}): AppData {
     run: null,
     matters: { generatedAt: '', items: [] },
     missing: [],
+    waiting: [],
     ...over
   };
 }

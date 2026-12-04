@@ -1,46 +1,28 @@
 /**
- * Jグランツの補助金のファイル（programs/jgrants.json）の状態と、読み直し。
- * このファイルは必須ではないので、起動のときに読めなくても画面は出る（data/load.ts）。
- * 「制度をさがす」は、まだ集めていない・読めなかった・集めたが受付中のものがない・1件もない、を分けて伝える。
+ * Jグランツの補助金のファイル（programs/jgrants.json）の状態。
+ * このファイルは必須ではないので、起動のときに届かなくても・読めなくても画面は出る（data/load.ts）。届けば、あとから入る。
+ * 「制度をさがす」は、まだ届いていない・まだ集めていない・読めなかった・集めたが受付中のものがない・1件もない、を分けて伝える。
+ * 読み直し（「もう一度読み込む」）は、ほかの必須でないファイルと同じく、そのファイルだけを決まった時間のうちに読む
+ * （data/load.ts の fetchOptional。store.retryFile から）。まだ無いのか読めなかったのかは、読み込みが付けた kind で分ける。
  */
-import { cleanJGrants, DATA_FILES } from '../data/load.ts';
+import type { FileStatus } from '../data/load.ts';
 import type { JGrantsFile } from '../types.ts';
 
-/** 起動のときに読めなかった理由（data/load.ts の missing）から、まだ置かれていない（404 など）のかを見分ける */
-export const isAbsentReason = (reason: string): boolean => /404|見つかりませんでした/.test(reason);
-
 export type JGrantsState =
+  | { kind: 'waiting' }
   | { kind: 'missing'; absent: boolean; reason: string }
   | { kind: 'empty'; file: JGrantsFile }
   | { kind: 'none-open'; file: JGrantsFile; total: number }
   | { kind: 'ok'; file: JGrantsFile };
 
-/** いまの状態。missing はファイルが読めなかったとき、empty は1件もないとき、none-open は受付中のものがないとき */
-export function jgrantsState(file: JGrantsFile, missing: { path: string; reason: string } | undefined, openCount: number): JGrantsState {
-  if (missing) return { kind: 'missing', absent: isAbsentReason(missing.reason), reason: missing.reason };
+/**
+ * いまの状態。waiting はまだ届いていないとき、missing はファイルが読めなかったとき（absent は、置かれていない＝まだ集めていない）、
+ * empty は1件もないとき、none-open は受付中のものがないとき
+ */
+export function jgrantsState(file: JGrantsFile, status: FileStatus, openCount: number): JGrantsState {
+  if (status.state === 'waiting') return { kind: 'waiting' };
+  if (status.state === 'missing') return { kind: 'missing', absent: status.file.kind === 'absent', reason: status.file.reason };
   if (!file.items.length) return { kind: 'empty', file };
   if (!openCount) return { kind: 'none-open', file, total: file.items.length };
   return { kind: 'ok', file };
-}
-
-/** もう一度読む（「もう一度読み込む」）。読めなければ、理由を文にして投げる（data/load.ts と同じ言い方） */
-export async function fetchJGrants(fetcher: typeof fetch = fetch): Promise<JGrantsFile> {
-  let res: Response;
-  try {
-    res = await fetcher(`${import.meta.env.BASE_URL}data/${DATA_FILES.jgrants}`, { cache: 'no-cache' });
-  } catch {
-    throw new Error('サーバーにつながりませんでした');
-  }
-  if (res.status === 404) throw new Error(`サーバーの応答が ${res.status} でした`);
-  if (!res.ok) throw new Error(`サーバーの応答が ${res.status} でした`);
-  if ((res.headers.get('content-type') ?? '').includes('text/html')) throw new Error('ファイルが見つかりませんでした');
-  let json: unknown;
-  try {
-    json = await res.json();
-  } catch {
-    throw new Error('JSON として読めませんでした');
-  }
-  const file = cleanJGrants(json);
-  if (!file) throw new Error('中身の形が、想定とちがいます');
-  return file;
 }

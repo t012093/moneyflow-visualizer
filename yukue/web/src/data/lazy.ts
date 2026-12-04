@@ -7,24 +7,20 @@
  *
  * 一度読んだものは覚えておく（同時に何度呼ばれても、通信は1回）。
  * まだ取り込まれていない（ファイルがない）ときと、通信に失敗したときは、理由を分けて返す。
+ * どの読み込みも、決まった時間のうちに終わる（data/load.ts の fetchJsonWithin と LARGE_LIMITS。止まった通信は、失敗として返す）。
  * 形のおかしい項目は1件ずつ捨てて、画面が止まらないようにする（data/load.ts と同じ考え方）。
  *
  * ここで読むファイルの一覧は lazy-files.json（scripts/sync-data.mjs と開発サーバーも同じ一覧を使う）。
  */
 import { useEffect, useState } from 'react';
 import type { CatalogFile, CatalogItem, RsCategory, RsCorp, RsDetailFile, RsIndexFile, RsMinistry, RsPayeesFile, RsProject, RsProjectLite } from '../types.ts';
+import { fetchJsonWithin, LARGE_LIMITS, LoadError, tracked, type LoadFailure } from './load.ts';
 
-/** なぜ読めなかったか。absent：まだ取り込まれていない／failed：通信の失敗／shape：中身の形がちがう */
-export type LazyFailure = 'absent' | 'failed' | 'shape';
+/** なぜ読めなかったか。absent：まだ取り込まれていない／failed：通信の失敗か、時間内に届かなかった／shape：中身の形がちがう */
+export type LazyFailure = LoadFailure;
 
-export class LazyLoadError extends Error {
-  readonly kind: LazyFailure;
-  constructor(kind: LazyFailure, message: string) {
-    super(message);
-    this.name = 'LazyLoadError';
-    this.kind = kind;
-  }
-}
+/** 読めなかったときのエラー（data/load.ts の LoadError と同じもの） */
+export { LoadError as LazyLoadError };
 
 export type Lazy<T> =
   | { status: 'loading' }
@@ -39,27 +35,6 @@ const strOr = (v: unknown, d: string): string => (isStr(v) ? v : d);
 const numOr = (v: unknown, d: number): number => (isNum(v) ? v : d);
 const numOrNull = (v: unknown): number | null => (isNum(v) ? v : null);
 const strOrNull = (v: unknown): string | null => (isStr(v) && v ? v : null);
-
-const dataUrl = (path: string): string => `${import.meta.env.BASE_URL}data/${path}`;
-
-async function fetchJson(path: string): Promise<unknown> {
-  let res: Response;
-  try {
-    res = await fetch(dataUrl(path), { cache: 'no-cache' });
-  } catch {
-    throw new LazyLoadError('failed', 'サーバーにつながりませんでした');
-  }
-  if (res.status === 404) throw new LazyLoadError('absent', 'このデータは、まだ取り込まれていません');
-  if (!res.ok) throw new LazyLoadError('failed', `サーバーの応答が ${res.status} でした`);
-  // ファイルがないときに、サイトの最初のページ（HTML）を返す置き場所もある。JSON でなければ「ない」とみなす
-  const type = res.headers.get('content-type') ?? '';
-  if (type.includes('text/html')) throw new LazyLoadError('absent', 'このデータは、まだ取り込まれていません');
-  try {
-    return (await res.json()) as unknown;
-  } catch {
-    throw new LazyLoadError('shape', 'JSON として読めませんでした');
-  }
-}
 
 /* ---------- 一度読んだものを覚えておく ---------- */
 
@@ -106,11 +81,22 @@ function cleanLite(v: unknown): RsProjectLite | null {
   };
 }
 
+/** シートの年度として読めるか（西暦の整数。0年度などは読めないものとする） */
+const isSheetYear = (v: unknown): v is number => isNum(v) && Number.isInteger(v) && v >= 2000 && v <= 2100;
+
+/**
+ * 事業の一覧（index.json）を確かめる。事業が1件も読めない、シートの年度がない、合計（一般会計・特別会計・執行）がないものは、
+ * 読めないもの（null）として扱う（「0年度のシート」「0円」と、事実のように出さないため）
+ */
 export function cleanRsIndex(v: unknown): RsIndexFile | null {
   if (!isObj(v) || !Array.isArray(v.projects) || !isNum(v.shardSize) || !(v.shardSize > 0)) return null;
+  if (!isSheetYear(v.sheetYear)) return null;
+  const t = v.totals;
+  if (!isObj(t) || !isNum(t.general) || !isNum(t.special) || !isNum(t.exec)) return null;
   // 並び順が detail/NNN.json の場所を決めるので、形のおかしい項目も場所は空けておく（捨てると、うしろがずれる）
   const projects: RsProjectLite[] = [];
   for (const raw of v.projects) projects.push(cleanLite(raw) ?? { id: '', n: '', m: '', c: '', b: 0, g: 0, e: null, r: null, q: null });
+  if (!projects.some(p => p.id)) return null;
   const ministries: RsMinistry[] = [];
   if (Array.isArray(v.ministries)) {
     for (const m of v.ministries) {
@@ -134,14 +120,13 @@ export function cleanRsIndex(v: unknown): RsIndexFile | null {
       categories.push({ name: c.name, budget: numOr(c.budget, 0), projects: numOr(c.projects, 0), by });
     }
   }
-  const t = isObj(v.totals) ? v.totals : {};
   return {
     generatedAt: strOr(v.generatedAt, ''),
-    sheetYear: numOr(v.sheetYear, 0),
+    sheetYear: v.sheetYear,
     asOf: strOrNull(v.asOf),
     source: cleanSource(v.source),
     shardSize: v.shardSize,
-    totals: { projects: numOr(t.projects, projects.length), general: numOr(t.general, 0), special: numOr(t.special, 0), exec: numOr(t.exec, 0) },
+    totals: { projects: numOr(t.projects, projects.length), general: t.general, special: t.special, exec: t.exec },
     ministries,
     categories,
     projects
@@ -230,11 +215,13 @@ export function cleanCatalog(v: unknown): CatalogFile | null {
   return { generatedAt: strOr(v.generatedAt, ''), source: cleanSource(v.source), total: numOr(v.total, items.length), orgs, items };
 }
 
-async function read<T>(path: string, clean: (v: unknown) => T | null): Promise<T> {
-  const value = clean(await fetchJson(path));
-  if (value == null) throw new LazyLoadError('shape', SHAPE);
-  return value;
-}
+/** 1つ読んで形を確かめる（読んでいる途中のものとして数える：data/load.ts の tracked） */
+const read = <T,>(path: string, clean: (v: unknown) => T | null): Promise<T> =>
+  tracked(async () => {
+    const value = clean(await fetchJsonWithin(path, LARGE_LIMITS));
+    if (value == null) throw new LoadError('shape', SHAPE);
+    return value;
+  });
 
 /* ---------- 読み込み ---------- */
 
@@ -286,7 +273,7 @@ export function useLazy<T>(load: () => Promise<T>, key = ''): Lazy<T> {
       },
       (e: unknown) => {
         if (!alive) return;
-        const kind = e instanceof LazyLoadError ? e.kind : 'failed';
+        const kind = e instanceof LoadError ? e.kind : 'failed';
         const message = e instanceof Error ? e.message : String(e);
         setState({ key, attempt, value: { status: 'error', kind, message, retry } });
       }
@@ -299,4 +286,22 @@ export function useLazy<T>(load: () => Promise<T>, key = ''): Lazy<T> {
 
   // key が変わった直後や、もう一度ためしている間は、前の結果を出さない
   return state && state.key === key && state.attempt === attempt ? state.value : { status: 'loading' };
+}
+
+/**
+ * 待つのが長くなったとき（LONG_WAIT_MS）に出す一言までの長さ。遅い回線（1.6Mbps・往復150ms）で、
+ * 事業の一覧が届くまでが4〜5秒ほど。それより長く何も出ないと、止まったのか待っているのか分からないので、言葉で知らせる
+ */
+export const LONG_WAIT_MS = 4000;
+
+/** waiting が続いて after ミリ秒たったら true（待っている画面に「まだ読み込んでいます」と出すため） */
+export function useLongWait(waiting: boolean, after = LONG_WAIT_MS): boolean {
+  const [long, setLong] = useState(false);
+  useEffect(() => {
+    setLong(false);
+    if (!waiting) return;
+    const t = setTimeout(() => setLong(true), after);
+    return () => clearTimeout(t);
+  }, [waiting, after]);
+  return waiting && long;
 }

@@ -13,6 +13,7 @@ import { changeOf, changeText, flowRows } from './flowDetail.ts';
 import { layoutFlow } from './flowLayout.ts';
 import { drillModel, rootModel, type FlowModel } from './flowModel.ts';
 import { amountText, fmtCho, fmtOku } from './format.ts';
+import { amountLabel, spendingBar } from './home.ts';
 import { catsNote } from './projects.ts';
 import { budgetCorpus } from './search/corpora.ts';
 import { rowAmount } from './search/view.ts';
@@ -21,7 +22,7 @@ import { rowAmount } from './search/view.ts';
  * 画面に出す予算の金額が、公表の金額（yukue/data/budget/fy2026.json の exact.oku。出どころは yukue/docs/budget-sources.md）と同じか。
  * 決まり：億円で出す金額は、公表の金額を億円に四捨五入したもの。1兆円からは兆円の小数1桁（これも公表の金額から）。
  * 0.01兆円に丸めた v から億円を出すと、公表とずれる（雇用・労災 0.05兆円 → 500億円。公表は456億円）。
- * お金の流れの図・説明の欄・表、事業の一覧のくらべの文、かんたん応答、さがす画面の予算の項目、サーバーの道具（server/src/text.ts）が、
+ * お金の流れの図・説明の欄・表、ホームのお金の帯、事業の一覧のくらべの文、かんたん応答、さがす画面の予算の項目、サーバーの道具（server/src/text.ts）が、
  * どれも同じ文字を出すことを確かめる
  */
 const file = fileURLToPath(new URL('../../../data/budget/fy2026.json', import.meta.url));
@@ -91,6 +92,24 @@ describe('予算の金額は、公表の金額を億円に四捨五入したも�
         const amount = t.dir === 'flat' ? 0 : (t.dir === 'up' ? 1 : -1) * Math.round(Math.abs(ch.sen) / 1e5);
         expect(Math.abs(shownDiff - amount), nd.id).toBeLessThanOrEqual(1);
       }
+  });
+
+  it('ホームのお金の帯：総額と使いみちの金額は、お金の流れの画面と同じ文字。帯の長さと順は公表の金額の割合', () => {
+    const bar = spendingBar(budget);
+    const root = rootModel(budget);
+    const flowText = new Map(root.cols.flatMap(c => c.nodes).map(n => [n.id, fmtCho(n.v)]));
+    expect(amountLabel(bar.totalAmount)).toBe(official(budget.fy.exact!.oku));
+    expect(amountLabel(bar.totalAmount)).toBe(flowText.get('pool'));
+    expect(bar.segments).toHaveLength(budget.use.length);
+    const sum = budget.use.reduce((t, u) => t + u.exact!.oku, 0);
+    for (const s of bar.segments) {
+      expect(amountLabel(s.amount), s.id).toBe(official(okuOf(s.id)));
+      expect(amountLabel(s.amount), s.id).toBe(flowText.get(s.id));
+      expect(s.share, s.id).toBeCloseTo(okuOf(s.id) / sum, 12);
+    }
+    const order = [...budget.use].sort((a, b) => b.exact!.oku - a.exact!.oku).map(u => u.id);
+    expect(bar.segments.map(s => s.id)).toEqual(order);
+    expect(bar.largest?.id).toBe(order[0]);
   });
 
   it('事業の一覧のくらべの文：予算の資料の金額は、お金の流れの画面と同じ文字', () => {

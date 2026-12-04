@@ -5,6 +5,7 @@ import { AI_PROFILE_NONE, CHAT_MODE_LABEL } from '../content.ts';
 import { addDays, dayLabel, monthDay } from '../lib/dates.ts';
 import { briefHeading, briefQuestion } from '../lib/home.ts';
 import { applyPreset, PF0 } from '../lib/profile.ts';
+import { DATA_FILES, LOAD_TEXT } from '../data/load.ts';
 import { AppStore, type Env } from '../state/store.ts';
 import { makeModel, program, update } from '../test/fixtures.ts';
 import type { BudgetFile } from '../types.ts';
@@ -189,6 +190,31 @@ describe('かんたん応答（手元の規則で答える）', () => {
       asked.push(q);
     }
     expect(asked.length).toBe(365);
+  });
+
+  it('きょうの動き：まとめのファイルがまだ届いていない・読めなかったときは、そう言ってから、集めた動きから選んだと言う（まとめとしては言わない）', () => {
+    for (const late of ['waiting', 'failed'] as const) {
+      const env: Env = { readHash: () => 'home', writeHash: () => {}, isOverlay: () => false, now: () => new Date('2026-11-24T03:00:00Z') };
+      const model = makeModel({
+        updates: { generatedAt: '2026-11-24T09:00:00.000Z', items: updates },
+        briefing: null,
+        waiting: late === 'waiting' ? [DATA_FILES.briefing] : [],
+        missing: late === 'failed' ? [{ path: DATA_FILES.briefing, kind: 'failed', reason: LOAD_TEXT.slow }] : []
+      });
+      const store = new AppStore(model, env);
+      const a = localAnswer('きょうの動きをまとめて教えて', { model, state: store.getState(), screen: screenLabel(model, store.getState()), today: '2026-11-24' });
+      const [first, second] = a.text.split('\n');
+      expect(first, late).toBe(late === 'waiting' ? '動きのまとめは、まだ読み込んでいるところです（読み込めたら、もう一度聞いてください）。' : '動きのまとめを読み込めませんでした（下のボタンで、もう一度読み込めます）。');
+      expect(second, late).toMatch(/^11月24日までの1週間に発表された動きのうち、とくに大きなものは次の\d件です。$/);
+      expect(a.text, late).not.toMatch(/集めた中で/);
+      // 届いたときに動くのは、ふだんと同じ「政策の動きを表示」。読めなかったときは、その下に、まとめだけを読み直すボタン
+      expect(a.action?.run, late).toEqual({ kind: 'updates', type: 'all', theme: 'all' });
+      expect(a.actions, late).toEqual(late === 'failed' ? [{ label: '動きのまとめをもう一度読み込む', run: { kind: 'retry', file: 'briefing' } }] : undefined);
+    }
+    // まだ集めていない（置かれていない）ときは、ふだんどおり何も言わない
+    const absent = makeModel({ updates: { generatedAt: '2026-11-24T09:00:00.000Z', items: updates }, briefing: null, missing: [{ path: DATA_FILES.briefing, kind: 'absent', reason: '' }] });
+    const st = new AppStore(absent, { readHash: () => 'home', writeHash: () => {}, isOverlay: () => false, now: () => new Date('2026-11-24T03:00:00Z') });
+    expect(localAnswer('きょうの動きをまとめて教えて', { model: absent, state: st.getState(), screen: '', today: '2026-11-24' }).text).toMatch(/^11月24日までの1週間に/);
   });
 
   it('まとめのはじめの文（briefLead）：まとめの日付・日付がないとき・まとめが使えず直近1週間から選んだとき', () => {

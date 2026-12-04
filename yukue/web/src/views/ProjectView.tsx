@@ -7,6 +7,7 @@
  */
 import { useId, useState, type PointerEvent } from 'react';
 import { Ic } from '../components/Icons.tsx';
+import { LongWaitNote, bigDataWait } from '../components/LongWait.tsx';
 import { ACCOUNT_COLOR, Bar, FoldTitle, LazyFailure, RsCredit, Yen, payeeColor, useOverflow } from '../components/RsBits.tsx';
 import { hideTip, showTip } from '../components/tip.ts';
 import { loadRsIndex, loadRsProject, useLazy } from '../data/lazy.ts';
@@ -756,6 +757,7 @@ function Clamp({ title, text }: { title: string; text: string }) {
 function ProjectSkeleton() {
   return (
     <div className="pj-sk-wrap" role="status" aria-label="事業のデータを読み込んでいます">
+      <LongWaitNote text={bigDataWait('事業のデータ')} />
       <div aria-hidden="true" className="pj-sk-page">
         <i className="pj-sk short" />
         <i className="pj-sk title" />

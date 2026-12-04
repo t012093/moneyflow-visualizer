@@ -12,8 +12,11 @@
  */
 import { useDeferredValue, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { SrcLink } from '../components/Bits.tsx';
+import { FileNote } from '../components/FileNote.tsx';
 import { Ic, type IconName } from '../components/Icons.tsx';
+import { fileUnsure } from '../data/fileState.ts';
 import { loadCatalog, loadRsIndex, loadRsPayees, useLazy, type Lazy } from '../data/lazy.ts';
+import type { OptionalKey } from '../data/load.ts';
 import { todayJst } from '../lib/dates.ts';
 import { searchArg, parseSearchArg, plainSearchArg, type SearchArg } from '../lib/search/arg.ts';
 import { datasetsCorpus, modelCorpora, payeesCorpus, projectsCorpus } from '../lib/search/corpora.ts';
@@ -30,11 +33,15 @@ import {
   groupPlan,
   groupSources,
   hiddenOf,
-  kindList,
+  latePart,
+  lateState,
   listHref,
   nextRows,
+  noHitHead,
   noHitHelp,
   NOISE_NAME,
+  PART_DONE,
+  PART_NAME,
   programsWhat,
   rowAmount,
   rowDate,
@@ -42,8 +49,10 @@ import {
   stateOf,
   tallies,
   totalOf,
+  unsureOf,
   waitBlocks,
   type KindStates,
+  type PartState,
   type KindTally,
   type SourceState,
   type WaitBlock
@@ -117,8 +126,13 @@ export function SearchView() {
     }),
     [small, indexFile, payeesFile, catalogFile]
   );
-  const states: KindStates = { ...ALL_READY, projects: stateOf(index), payees: stateOf(payees), datasets: stateOf(catalog) };
+  // 追える案件と、制度と補助金のうちの受付中の補助金は、起動のあとに届くファイル（data/load.ts）。届くまで・読めなかったときは、
+  // 0件とも「見つからない」とも言わず、読み込み中・読み込めなかったと言う（届けば、model が変わって中身が入る）
+  const states: KindStates = { ...ALL_READY, matters: lateState(fileUnsure(model.data, 'matters')), projects: stateOf(index), payees: stateOf(payees), datasets: stateOf(catalog) };
+  const grants: PartState = latePart(fileUnsure(model.data, 'jgrants'));
   const lazies: Partial<Record<SearchKind, Lazy<unknown>>> = { projects: index, payees, datasets: catalog };
+  /** 起動のあとに届くファイルの種類：読み込めなかったときは、そのファイルだけを読み直す（store.retryFile） */
+  const late: Partial<Record<SearchKind, OptionalKey>> = { matters: 'matters', programs: 'jgrants' };
 
   /* ---------- ことばとアドレス ---------- */
   const [text, setText] = useState(arg.q);
@@ -194,8 +208,8 @@ export function SearchView() {
   /* ---------- もう一度読み込む：押したボタンは消えるので、フォーカスをその種類の見出しへ移す ---------- */
   const [refocus, setRefocus] = useState<SearchKind | null>(null);
   const retry = (kind: SearchKind): (() => void) | null => {
-    const lazy = lazies[kind];
-    const again = retryOf(lazy);
+    const key = late[kind];
+    const again = key ? (fileUnsure(model.data, key) === 'failed' ? () => store.retryFile(key) : null) : retryOf(lazies[kind]);
     if (!again) return null;
     return () => {
       setRefocus(kind);
@@ -231,7 +245,7 @@ export function SearchView() {
     () => (tidyText(query) ? searchAll(corpora, query, { limits, noise: arg.noise }) : null),
     [corpora, query, limits, arg.noise]
   );
-  const counts = tallies(results, states);
+  const counts = tallies(results, states, grants);
   const hidden = arg.noise ? 0 : hiddenOf(results);
   const showMore = (kind: SearchKind, shown: number, total: number): void => {
     const next: MoreMark = { key: moreKey, rows: { ...rows, [kind]: nextRows(shown, total) } };
@@ -286,9 +300,9 @@ export function SearchView() {
       </p>
 
       {hasQuery && results ? (
-        <Results results={results} counts={counts} hidden={hidden} states={states} retry={retry} arg={arg} today={today} files={{ index: indexFile, catalog: catalogFile }} onKind={setKind} onNoise={setNoise} onMore={showMore} />
+        <Results results={results} counts={counts} hidden={hidden} states={states} grants={grants} retry={retry} arg={arg} today={today} files={{ index: indexFile, catalog: catalogFile }} onKind={setKind} onNoise={setNoise} onMore={showMore} />
       ) : (
-        <Landing corpora={corpora} states={states} retry={retry} today={today} files={{ index: indexFile, payees: payeesFile, catalog: catalogFile }} />
+        <Landing corpora={corpora} states={states} grants={grants} retry={retry} today={today} files={{ index: indexFile, payees: payeesFile, catalog: catalogFile }} />
       )}
     </section>
   );
@@ -300,12 +314,13 @@ export function SearchView() {
 function Landing(props: {
   corpora: Corpora;
   states: KindStates;
+  grants: PartState;
   retry: (kind: SearchKind) => (() => void) | null;
   today: string;
   files: { index: RsIndexFile | null; payees: RsPayeesFile | null; catalog: CatalogFile | null };
 }) {
   const { model } = useApp();
-  const { corpora, states, files, retry, today } = props;
+  const { corpora, states, grants, files, retry, today } = props;
   // ことばの例：すぐにさがせる4種類のうち、3種類以上に当たる予算の項目の名前（データが変われば例も変わる）
   const examples = useMemo(() => {
     const small = (['updates', 'matters', 'programs', 'budget'] as const).map(k => corpora[k]).filter((c): c is NonNullable<typeof c> => !!c);
@@ -317,7 +332,8 @@ function Landing(props: {
   const count: Record<SearchKind, number | null> = {
     updates: model.visibleUpdates.length,
     matters: model.matters.length,
-    programs: corpora.programs?.docs.length ?? null,
+    // 受付中の補助金がまだ読めていなければ、制度と補助金の件数は出さない（人が確かめた制度の件数は、説明に書く）
+    programs: grants ? null : (corpora.programs?.docs.length ?? null),
     budget: corpora.budget?.docs.length ?? null,
     projects: corpora.projects?.docs.length ?? null,
     payees: corpora.payees?.docs.length ?? null,
@@ -326,7 +342,7 @@ function Landing(props: {
   const what: Record<SearchKind, ReactNode> = {
     updates: '各府省・国会・Jグランツの発表',
     matters: '国会の議案と、予算などの節目',
-    programs: programsWhat(model.programs.length, openGrants, count.programs ?? model.programs.length + openGrants),
+    programs: programsWhat(model.programs.length, openGrants, count.programs ?? model.programs.length + openGrants, grants),
     budget: `${model.fy.label}の${model.fy.kind}の、財源・使いみち・内訳`,
     projects: files.index ? `行政事業レビュー（${files.index.sheetYear}年度のシート）` : '行政事業レビューの事業',
     payees: '事業のお金を受け取った法人',
@@ -416,7 +432,11 @@ function Landing(props: {
 /** 「もう一度読み込む」は、読み込みに失敗したときだけ出す（まだ集めていないデータは、読み直しても出てこない） */
 const retryOf = (lazy: Lazy<unknown> | undefined): (() => void) | null => (lazy && lazy.status === 'error' && lazy.kind !== 'absent' ? lazy.retry : null);
 
-/** 種類の1つ分のタイル（何も打っていないとき）。id は「もう一度読み込む」のあとにフォーカスを戻す先 */
+/**
+ * 種類の1つ分のタイル（何も打っていないとき）。id は「もう一度読み込む」のあとにフォーカスを戻す先。
+ * さがせるが件数がまだ決まらない（制度と補助金で、受付中の補助金がまだ読めていない）ときは、件数の所を「—」にし、わけは説明に書く。
+ * 「もう一度読み込む」があるときは、タイルをリンクにしない（ボタンをリンクの中に置かない）
+ */
 function KindTile(props: { kind: SearchKind; n: number | null; state: SourceState; what: ReactNode; href: string | null; retry: (() => void) | null }) {
   const { kind, n, state, what, href, retry } = props;
   const id = `sx-t-${kind}`;
@@ -431,13 +451,17 @@ function KindTile(props: { kind: SearchKind; n: number | null; state: SourceStat
           {num(n)}
           <small>件</small>
         </b>
+      ) : state === 'ready' ? (
+        <b className="sx-kn sx-kn-part" aria-hidden="true">
+          —
+        </b>
       ) : (
         <span className={`sx-kn sx-kn-${state}`}>{stateWord(state)}</span>
       )}
       <span className="sx-kw">{what}</span>
     </>
   );
-  if (href && state === 'ready') {
+  if (href && state === 'ready' && !retry) {
     return (
       <a className="panel sx-tile" id={id} href={href}>
         {body}
@@ -472,6 +496,8 @@ interface ResultsProps {
   /** 出していない定例の発表の件数（出しているときは 0） */
   hidden: number;
   states: KindStates;
+  /** 受付中の補助金（制度と補助金の一部）の状態 */
+  grants: PartState;
   retry: (kind: SearchKind) => (() => void) | null;
   arg: SearchArg;
   today: string;
@@ -482,10 +508,11 @@ interface ResultsProps {
 }
 
 function Results(props: ResultsProps) {
-  const { results, counts, hidden, states, arg, onKind } = props;
-  const plan = groupPlan(results, states, arg.kind);
+  const { results, counts, hidden, states, grants, arg, onKind } = props;
+  const plan = groupPlan(results, states, arg.kind, grants);
   const total = totalOf(counts);
-  const waiting = counts.some(t => t.state === 'loading');
+  // 読み込み中・読み込めなかった種類（一部だけのものも）があれば、件数はまだ言い切れない（「+」を付ける）
+  const waiting = unsureOf(counts);
   // 当たったのが出していない定例の発表だけなら、「見つからなかった」とは言わず、政策の動きのまとまりで「出す」を押せるようにする
   const nothing = total === 0 && hidden === 0 && !arg.kind;
 
@@ -502,14 +529,23 @@ function Results(props: ResultsProps) {
         {counts.map(t => (
           <button
             key={t.kind}
-            className={`chip sx-chip${t.total === 0 ? ' is-zero' : ''}${t.state !== 'ready' ? ' is-' + t.state : ''}`}
+            className={`chip sx-chip${t.total === 0 && !t.part ? ' is-zero' : ''}${t.state !== 'ready' ? ' is-' + t.state : ''}${t.part ? ' is-part-' + t.part : ''}`}
             type="button"
             aria-pressed={arg.kind === t.kind}
             onClick={() => onKind(arg.kind === t.kind ? null : t.kind)}
           >
             {KIND_NAMES[t.kind]}
             {t.total != null ? (
-              <span className="sx-cn">{num(t.total)}</span>
+              <span className="sx-cn">
+                {num(t.total)}
+                {/* 受付中の補助金をまださがせていない：数は人が確かめた制度だけ。「+」を付け、わけは読み上げで言う */}
+                {t.part && (
+                  <>
+                    <span aria-hidden="true">+</span>
+                    <span className="sr">{`（${PART_NAME}は${t.part === 'loading' ? '読み込み中' : '読み込めませんでした'}）`}</span>
+                  </>
+                )}
+              </span>
             ) : (
               <span className="sx-cn sx-cn-wait">
                 <span aria-hidden="true">{t.state === 'loading' ? '…' : '—'}</span>
@@ -543,6 +579,9 @@ function Group(props: ResultsProps & { kind: SearchKind; r: KindResult | undefin
   const { model } = useApp();
   const terms = results.query.terms;
   const id = `sx-g-${kind}`;
+  // 制度と補助金で、受付中の補助金をまださがせていないとき：その1行（「もう一度読み込む」は、そのファイルだけを読み直す）
+  const part = kind === 'programs' && props.grants;
+  const partNote = part ? <FileNote keys={['jgrants']} className="sx-part" /> : null;
   if (!r) return null;
   const onlyHidden = r.total === 0 && r.hidden > 0 && !arg.noise;
   const hiddenNote =
@@ -562,15 +601,18 @@ function Group(props: ResultsProps & { kind: SearchKind; r: KindResult | undefin
   if (r.total === 0) {
     return (
       <section className="sx-g" aria-labelledby={id}>
-        <GroupHead id={id} kind={kind} total={0} />
+        <GroupHead id={id} kind={kind} total={0} part={part || null} />
         {!onlyHidden && (
           <p className="sx-none">
-            {`「${results.query.text}」は、${KIND_NAMES[kind]}には見つかりませんでした。`}
-            <button className="qbtn" type="button" onClick={() => onKind(null)}>
-              すべての種類で見る
-            </button>
+            {`「${results.query.text}」は、${part ? PART_DONE : KIND_NAMES[kind]}には見つかりませんでした。`}
+            {arg.kind && (
+              <button className="qbtn" type="button" onClick={() => onKind(null)}>
+                すべての種類で見る
+              </button>
+            )}
           </p>
         )}
+        {partNote}
         {hiddenNote}
       </section>
     );
@@ -581,7 +623,8 @@ function Group(props: ResultsProps & { kind: SearchKind; r: KindResult | undefin
   const maxYen = rowsMaxYen(r.hits);
   return (
     <section className="sx-g" aria-labelledby={id}>
-      <GroupHead id={id} kind={kind} total={r.total} />
+      <GroupHead id={id} kind={kind} total={r.total} part={part || null} />
+      {partNote}
       <ol className="sx-rows">
         {r.hits.map(h => (
           <li key={`${h.kind}:${h.id}`}>
@@ -608,12 +651,25 @@ function Group(props: ResultsProps & { kind: SearchKind; r: KindResult | undefin
   );
 }
 
-function GroupHead({ id, kind, total }: { id: string; kind: SearchKind; total: number }) {
+/**
+ * まとまりの見出し。part（制度と補助金で、受付中の補助金をまださがせていない）のときは、上の丸いボタンと同じく、
+ * 数に「+」を付け、わけは読み上げで言う（人が確かめた制度だけの数を、制度と補助金のすべてとしては言わない）
+ */
+function GroupHead({ id, kind, total, part }: { id: string; kind: SearchKind; total: number; part: PartState }) {
   return (
     <h2 className="sx-gh" id={id} tabIndex={-1}>
       <Ic name={KIND_ICON[kind]} />
       {KIND_NAMES[kind]}
-      <span className="w-cnt">{`${num(total)}件`}</span>
+      <span className="w-cnt">
+        {num(total)}
+        {part && (
+          <>
+            <span aria-hidden="true">+</span>
+            <span className="sr">{`（${PART_NAME}は${part === 'loading' ? '読み込み中' : '読み込めませんでした'}）`}</span>
+          </>
+        )}
+        件
+      </span>
     </h2>
   );
 }
@@ -807,18 +863,22 @@ function Marked({ text, terms }: { text: string; terms: readonly string[] }) {
 /* ---------- 見つからなかったとき ---------- */
 
 function NoHits(props: ResultsProps) {
-  const { results, states } = props;
+  const { results, states, grants } = props;
   const q = results.query;
-  const help = noHitHelp(q, states);
+  const help = noHitHelp(q, states, grants);
   const searched = SEARCH_KINDS.filter(k => states[k] === 'ready');
+  // 受付中の補助金をまださがせていなければ、制度と補助金は「人が確かめた制度だけ」をさがした
+  const searchedNames = searched.map(k => (k === 'programs' && help.part ? `${KIND_NAMES[k]}（${PART_DONE}だけ）` : KIND_NAMES[k]));
+  const loadingNames = [...help.loading.map(k => KIND_NAMES[k]), ...(help.part === 'loading' ? [PART_NAME] : [])];
+  const partAgain = help.part === 'failed' ? props.retry('programs') : null;
   return (
     <div className="sx-nohit panel">
       <h2 className="sx-nh" id="sx-nh" tabIndex={-1}>
-        {help.loading.length ? `「${q.text}」は、いまのところ見つかっていません` : `「${q.text}」に当たるものは、見つかりませんでした`}
+        {noHitHead(q, help, states)}
       </h2>
       <p className="sx-nw">
         <span className="sx-nl">さがしたもの</span>
-        {`${kindList(searched)}（${searched.length}種類）`}
+        {`${searchedNames.join('、')}（${searched.length}種類）`}
       </p>
       <ul className="sx-next">
         {help.words.length > 0 && (
@@ -837,9 +897,19 @@ function NoHits(props: ResultsProps) {
           <span className="sx-nl">書き方を変える</span>
           ひらがなとカタカナ、全角と半角は区別しません。漢字とかなは区別します（「子ども」と「子供」は別のことば）。
         </li>
-        {help.skipped.length > 0 && (
+        {(help.skipped.length > 0 || help.part === 'failed') && (
           <li>
             <span className="sx-nl">さがせなかった種類</span>
+            {help.part === 'failed' && (
+              <span className="sx-skip">
+                {`${PART_NAME}（読み込めませんでした）`}
+                {partAgain && (
+                  <button className="qbtn" type="button" onClick={partAgain}>
+                    もう一度読み込む
+                  </button>
+                )}
+              </span>
+            )}
             {help.skipped.map(k => (
               <span key={k} className="sx-skip">
                 {`${KIND_NAMES[k]}（${stateWord(states[k])}）`}
@@ -852,10 +922,10 @@ function NoHits(props: ResultsProps) {
             ))}
           </li>
         )}
-        {help.loading.length > 0 && (
+        {loadingNames.length > 0 && (
           <li>
             <span className="sx-nl">読み込み中</span>
-            {`${kindList(help.loading)}は、読み終わると、ここに結果が出ます。`}
+            {`${loadingNames.join('、')}は、読み終わると、ここに結果が出ます。`}
           </li>
         )}
       </ul>

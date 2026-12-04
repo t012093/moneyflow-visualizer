@@ -194,7 +194,9 @@ const outside = (page, sel) =>
   }, sel);
 
 async function newPage(browser, opts, base, apiRoute) {
-  const context = await browser.newContext({ deviceScaleFactor: 1, locale: 'ja-JP', acceptDownloads: true, ...opts });
+  // スクリーンショットを撮るときは、固定した上下の帯を隠すために、その場で style を足す。ビルドの安全の決まり（CSP）は
+  // その場の style を止めるので、撮るときだけ決まりを外す（撮らないふだんの確かめは、決まりのまま見る）
+  const context = await browser.newContext({ deviceScaleFactor: 1, locale: 'ja-JP', acceptDownloads: true, ...(SHOTS ? { bypassCSP: true } : {}), ...opts });
   const blocked = new Set();
   await context.route('**/*', route => {
     const url = route.request().url();
@@ -1229,6 +1231,8 @@ async function run() {
       });
       const text = sel => page.locator(sel).first().innerText();
       const count = sel => page.locator(sel).count();
+      // 画面には、ファイルの名前・応答の番号・開発のことば（API など）を出さない
+      const plain = t => !/\.json|API|応答/.test(t);
       const openJg = async () => {
         await page.click('#v-find .seg button:has-text("Jグランツ")');
         await page.waitForTimeout(80);
@@ -1240,7 +1244,8 @@ async function run() {
         'ファイルがない（404）：まだ集めていないと書き、読み直すボタンとJグランツへのリンク',
         (await text('#v-find .fd-jg-state h2')) === 'Jグランツの補助金は、まだ集めていません' &&
           (await page.locator('#v-find .fd-jg-state').getAttribute('role')) === 'status' &&
-          (await text('#v-find .fd-jg-state p')).includes('programs/jgrants.json') &&
+          (await text('#v-find .fd-jg-state p')).includes('受付中の補助金の一覧は、まだありません。') &&
+          plain(await text('#v-find .fd-jg-state')) &&
           (await count('#v-find .fd-jg-state a.srcl[href="https://www.jgrants-portal.go.jp/"]')) === 1,
         await text('#v-find .fd-jg-state')
       );
@@ -1249,17 +1254,17 @@ async function run() {
       mode = 503;
       await page.click('#v-find .fd-jg-state button:has-text("もう一度読み込む")');
       await page.waitForFunction(() => /読み込めませんでした/.test((document.querySelector('#v-find .fd-jg-state h2') || {}).textContent || ''), null, { timeout: 5000 }).catch(() => {});
-      check(where, '読み直して読めない（503）：読み込めなかったと、理由を書く', (await text('#v-find .fd-jg-state h2')) === 'Jグランツの補助金を読み込めませんでした' && (await text('#v-find .fd-jg-state p')).includes('503'), await text('#v-find .fd-jg-state'));
+      check(where, '読み直して読めない（503）：読み込めなかったと、ふつうのことばで書く（応答の番号は出さない）', (await text('#v-find .fd-jg-state h2')) === 'Jグランツの補助金を読み込めませんでした' && (await text('#v-find .fd-jg-state p')).includes('受付中の補助金の一覧を読み込めませんでした。') && plain(await text('#v-find .fd-jg-state')) && !(await text('#v-find .fd-jg-state')).includes('503'), await text('#v-find .fd-jg-state'));
       mode = 'empty';
       await page.click('#v-find .fd-jg-state button:has-text("もう一度読み込む")');
       await page.waitForSelector('#v-find .fd-jg-none', { timeout: 5000 }).catch(() => {});
-      check(where, '読み直して0件：集めた補助金は0件だったと書く', (await count('#v-find .fd-jg-state')) === 0 && /^Jグランツの公開APIから集めた補助金は、0件でした/.test(await text('#v-find .fd-jg-none .empty')), await text('#v-find'));
+      check(where, '読み直して0件：集めた補助金は0件だったと書く', (await count('#v-find .fd-jg-state')) === 0 && /^Jグランツから集めた補助金は、0件でした/.test(await text('#v-find .fd-jg-none .empty')) && plain(await text('#v-find .fd-jg-none')), await text('#v-find'));
       // 受付中のものがない（はじめから読める）。# だけがちがう移動では読み直さないので、いったん空のページへ
       mode = 'closed';
       await page.goto('about:blank');
       await start(page, BASE, 'find');
       await openJg();
-      check(where, '受付中がない：集めた件数のうち、いま受付中のものはないと書く', /^Jグランツの公開APIから集めた補助金[\d,]+件のうち、いま受付中のものはありません/.test(await text('#v-find .fd-jg-none .empty')), await text('#v-find .fd-jg-none'));
+      check(where, '受付中がない：集めた件数のうち、いま受付中のものはないと書く', /^Jグランツから集めた補助金[\d,]+件のうち、いま受付中のものはありません/.test(await text('#v-find .fd-jg-none .empty')) && plain(await text('#v-find .fd-jg-none')), await text('#v-find .fd-jg-none'));
       if (SHOTS) await page.locator('#v-find .fd-jg-none').screenshot({ path: path.join(SHOTS, `jg-none-open-${size.name}-light.png`) });
       // ない → 読み直して読める。ほかの画面に移ってもどっても、読めたものを使う
       mode = 404;
@@ -1271,6 +1276,11 @@ async function run() {
       await page.waitForFunction(() => !document.querySelector('#v-find .fd-jg-state'), null, { timeout: 5000 }).catch(() => {});
       const shown = async () => (await count('#v-find .prog')) > 0 || (await count('#v-find .fd-jg-none')) === 1;
       check(where, '読み直して読めたら、一覧（か、受付中がないこと）を出す', (await count('#v-find .fd-jg-state')) === 0 && (await shown()), await text('#v-find'));
+      // ふだんの一覧の前置きも、ふつうのことばで（「公開API」などの開発のことばを出さない）
+      if ((await count('#v-find .prog')) > 0) {
+        const intro = (await count('#v-find .find-note')) ? await text('#v-find .find-note') : '';
+        check(where, 'ふだんの一覧の前置き：「Jグランツ」から集めた、受付中の補助金（開発のことばを出さない）', intro.includes('「Jグランツ」から集めた、受付中の補助金です') && plain(intro), intro);
+      }
       mode = 404;
       await go(page, 'me');
       await go(page, 'find');
@@ -1280,6 +1290,180 @@ async function run() {
       // わざと返した 404・503 の「読み込めなかった」は除く
       const unexpected = errors.filter(e => !/Failed to load resource/.test(e));
       check(where, 'コンソールのエラー・警告がない（わざと返した 404・503 を除く）', unexpected.length === 0, errors);
+    }
+
+    // 読み直しが答えないまま：時間を区切って「読み込めませんでした」にもどる（「読み込んでいます」のまま固まらない）
+    {
+      const where = 'Jグランツ/読み直しが答えない';
+      console.log(`\n== ${where} ==`);
+      const { context, page, errors } = await newPage(browser, { viewport: { width: 1280, height: 900 }, colorScheme: 'light' }, BASE);
+      let silent = false;
+      const hung = [];
+      await context.route('**/data/programs/jgrants.json', route => {
+        if (!silent) return route.fulfill({ status: 404, contentType: 'text/plain', body: 'not found' });
+        hung.push(route);
+        return undefined;
+      });
+      // 画面の時計だけを進める（実際に15秒待たない）
+      await page.clock.install();
+      await start(page, BASE, 'find');
+      await page.click('#v-find .seg button:has-text("Jグランツ")');
+      await page.waitForSelector('#v-find .fd-jg-state h2');
+      silent = true;
+      await page.click('#v-find .fd-jg-state button:has-text("もう一度読み込む")');
+      await page.waitForSelector('#v-find .fd-jg-state[aria-busy="true"]', { timeout: 5000 }).catch(() => {});
+      const busy = await page.locator('#v-find .fd-jg-state').innerText();
+      check(
+        where,
+        '読み直しているあいだは「読み込んでいます」（フォーカスは箱に残る）',
+        busy.includes('受付中の補助金の一覧を読み込んでいます…') && (await page.evaluate(() => !!document.activeElement && document.activeElement.classList.contains('fd-jg-state'))),
+        busy
+      );
+      await page.clock.fastForward('00:16');
+      await page.waitForFunction(() => /読み込めませんでした/.test((document.querySelector('#v-find .fd-jg-state h2') || {}).textContent || ''), null, { timeout: 5000 }).catch(() => {});
+      check(
+        where,
+        '答えないままなら、時間を区切って「読み込めませんでした」にもどり、もう一度押せる',
+        (await page.locator('#v-find .fd-jg-state h2').innerText().catch(() => '')) === 'Jグランツの補助金を読み込めませんでした' &&
+          (await page.locator('#v-find .fd-jg-state button:has-text("もう一度読み込む")').count()) === 1 &&
+          (await page.locator('#v-find .fd-jg-state').getAttribute('aria-busy')) === 'false',
+        await page.locator('#v-find .fd-jg-state').innerText().catch(() => '')
+      );
+      for (const r of hung) await r.abort().catch(() => undefined);
+      await context.close();
+      const unexpected = errors.filter(e => !/Failed to load resource/.test(e));
+      check(where, 'コンソールのエラー・警告がない（わざと返した 404 を除く）', unexpected.length === 0, errors);
+    }
+  }
+
+  /* ---------- Jグランツ：アドレスが1件の補助金を指している（#find/補助金）のに、一覧がまだ届かない・読めない ---------- */
+  // 「すべての制度」を黙って出さず、見出しの下に「受付中の補助金を読み込んでいます…」か「読み込めませんでした」と「もう一度読み込む」。
+  // 何もしていなければ、届いたときにその補助金を見せる。もう何かしていたら動かさず、同じ所に「この補助金を見る」を出す
+  if (want('jg') || want('jgdeep')) {
+    const real = await getJson('programs/jgrants.json');
+    const grant = real.items.find(g => g.start && g.end && g.start <= today && g.end >= addDays(today, 7));
+    if (grant) {
+      const deep = 'find/' + encodeURIComponent(grant.id);
+      const arg = '#v-find > .fd-arg';
+      const inView = page =>
+        page
+          .locator(`[id="jg-${grant.id}"]`)
+          .evaluate(el => {
+            const r = el.getBoundingClientRect();
+            return r.top < innerHeight && r.bottom > 0;
+          })
+          .catch(() => false);
+      const segOn = page => page.locator('#v-find .ctrl .seg button[aria-pressed="true"]').innerText().catch(() => '');
+      for (const size of SIZES) {
+        const where = `Jグランツ/アドレスの補助金/${size.name}`;
+        console.log(`\n== ${where} ==`);
+        // 読めない（503）→ 上の1行の「もう一度読み込む」で読み直す → 押したあとなので動かさず、「この補助金を見る」
+        {
+          const { context, page, errors } = await newPage(browser, { viewport: { width: size.width, height: size.height }, colorScheme: 'light' }, BASE);
+          let fail = true;
+          await context.route('**/data/programs/jgrants.json', route => (fail ? route.fulfill({ status: 503, contentType: 'text/plain', body: 'busy' }) : route.continue()));
+          await start(page, BASE, deep);
+          await page.waitForSelector(`${arg}[data-state="failed"]`, { timeout: 8000 }).catch(() => {});
+          const note = await page.locator(arg).innerText().catch(() => '');
+          check(
+            where,
+            '一覧が読めない（503）：見出しの下に「読み込めませんでした」と「もう一度読み込む」（黙って「すべての制度」だけを出さない）',
+            note.includes('受付中の補助金を読み込めませんでした。') && note.includes('もう一度読み込む') && !/\.json|API|503/.test(note),
+            note
+          );
+          await noOverflow(page, check, where, 'アドレスの補助金（読めない）', '#v-find');
+          if (SHOTS) await page.screenshot({ path: path.join(SHOTS, `jg-deep-failed-${size.name}-light.png`) });
+          fail = false;
+          await page.locator(`${arg} button:has-text("もう一度読み込む")`).click();
+          await page.waitForSelector(`${arg}[data-state="ready"]`, { timeout: 8000 }).catch(() => {});
+          const landed = await page.locator(arg).innerText().catch(() => '');
+          check(
+            where,
+            '読み直して届いたら：押したあとなので画面は変えず、同じ所に、その補助金を開くボタン',
+            landed.includes(`開いたリンクの補助金：${grant.title}`) && (await segOn(page)) === 'すべての制度' && (await page.locator(`${arg} button:has-text("この補助金を見る")`).count()) === 1,
+            { landed, seg: await segOn(page) }
+          );
+          if (SHOTS) await page.screenshot({ path: path.join(SHOTS, `jg-deep-landed-${size.name}-light.png`) });
+          await page.locator(`${arg} button:has-text("この補助金を見る")`).click();
+          await page.waitForTimeout(700);
+          check(where, '「この補助金を見る」で、受付中の補助金の一覧の、その補助金を見せる（上の1行は消える）', (await segOn(page)) === '受付中の補助金（Jグランツ）' && (await inView(page)) && (await page.locator(arg).count()) === 0, await segOn(page));
+          await context.close();
+          const unexpected = errors.filter(e => !/Failed to load resource/.test(e));
+          check(where, 'コンソールのエラー・警告がない（わざと返した 503 を除く）', unexpected.length === 0, errors);
+        }
+        // 3秒おくれて届く：届くまでは「読み込んでいます…」。何もしていなければ、届いたときにその補助金を見せる
+        {
+          const { context, page, errors } = await newPage(browser, { viewport: { width: size.width, height: size.height }, colorScheme: 'light' }, BASE);
+          await context.route('**/data/programs/jgrants.json', async route => {
+            await new Promise(r => setTimeout(r, 3000));
+            return route.continue().catch(() => {});
+          });
+          await page.goto(BASE + '#' + deep);
+          await page.waitForSelector('section.view[data-view="find"]');
+          const note = await page.locator(arg).innerText().catch(() => '');
+          check(where, 'おくれて届く：届くまでは、見出しの下に「受付中の補助金を読み込んでいます…」', note.includes('受付中の補助金を読み込んでいます…') && (await page.locator(arg).getAttribute('data-state')) === 'waiting', note);
+          await page.waitForSelector(`[id="jg-${grant.id}"]`, { timeout: 10000 }).catch(() => {});
+          await page.waitForTimeout(700);
+          check(where, 'おくれて届く：何もしていなければ、届いたときに、その補助金を見せる（上の1行は消える）', (await segOn(page)) === '受付中の補助金（Jグランツ）' && (await inView(page)) && (await page.locator(arg).count()) === 0, await segOn(page));
+          await context.close();
+          check(where, 'コンソールのエラー・警告がない（おくれて届く）', errors.length === 0, errors);
+        }
+        // 3秒おくれて届く・届く前に読み進めた：画面は動かさず、「読み込んでいます…」が、その補助金を開くボタンに入れかわる
+        {
+          const { context, page } = await newPage(browser, { viewport: { width: size.width, height: size.height }, colorScheme: 'light' }, BASE);
+          let release;
+          const gate = new Promise(r => (release = r));
+          await context.route('**/data/programs/jgrants.json', async route => {
+            await gate;
+            return route.continue().catch(() => {});
+          });
+          await start(page, BASE, deep);
+          await page.mouse.move(Math.round(size.width / 2), 500);
+          await page.mouse.wheel(0, 700);
+          await page.waitForTimeout(400);
+          // 読んでいる所：画面のまんなかにある制度のカード
+          const reading = () =>
+            page.evaluate(() => {
+              const main = document.querySelector('#v-find').getBoundingClientRect();
+              let card = null;
+              for (let y = innerHeight / 2; !card && y < innerHeight - 20; y += 20) card = (document.elementFromPoint(main.left + 40, y) || document.body).closest('.prog');
+              return card ? { id: card.id, top: Math.round(card.getBoundingClientRect().top) } : null;
+            });
+          const at0 = await reading();
+          release();
+          await page.waitForSelector(`${arg}[data-state="ready"]`, { timeout: 10000 }).catch(() => {});
+          await page.waitForTimeout(500);
+          const at1 = at0 ? await page.locator(`[id="${at0.id}"]`).evaluate(el => Math.round(el.getBoundingClientRect().top)) : null;
+          check(
+            where,
+            '届く前に読み進めていたら、届いても画面は変えず（読んでいるカードは動かない）、「この補助金を見る」を出す',
+            (await segOn(page)) === 'すべての制度' && (await page.locator(`${arg} button:has-text("この補助金を見る")`).count()) === 1 && !!at0 && Math.abs(at1 - at0.top) <= 4,
+            { seg: await segOn(page), at0, at1 }
+          );
+          await context.close();
+        }
+      }
+      // 答えないまま：時間を区切って「読み込めませんでした」にする（「読み込んでいます」のまま固まらない）
+      {
+        const where = 'Jグランツ/アドレスの補助金/答えない';
+        console.log(`\n== ${where} ==`);
+        const { context, page } = await newPage(browser, { viewport: { width: 1280, height: 900 }, colorScheme: 'light' }, BASE);
+        const hung = [];
+        await context.route('**/data/programs/jgrants.json', route => {
+          hung.push(route);
+          return undefined;
+        });
+        await page.clock.install();
+        await page.goto(BASE + '#' + deep);
+        await page.clock.fastForward('00:02');
+        await page.waitForSelector('section.view[data-view="find"]', { timeout: 8000 });
+        check(where, '答えないあいだは「読み込んでいます…」', (await page.locator(arg).innerText().catch(() => '')).includes('受付中の補助金を読み込んでいます…'), await page.locator('#v-find').innerText().catch(() => ''));
+        await page.clock.fastForward('00:16');
+        await page.waitForSelector(`${arg}[data-state="failed"]`, { timeout: 5000 }).catch(() => {});
+        check(where, '答えないままなら、時間を区切って「読み込めませんでした」と「もう一度読み込む」', (await page.locator(`${arg} button:has-text("もう一度読み込む")`).count()) === 1, await page.locator(arg).innerText().catch(() => ''));
+        for (const r of hung) await r.abort().catch(() => undefined);
+        await context.close();
+      }
     }
   }
 

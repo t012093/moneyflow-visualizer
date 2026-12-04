@@ -112,8 +112,18 @@ const AiMessage = memo(function AiMessage({ m }: { m: ChatMessage }) {
       {m.figure && <Figure figure={m.figure} />}
       {buttons.length > 0 && (
         <div className="ch-acts">
-          {buttons.map((a, i) => (
-            <button key={i} className="act" type="button" onClick={() => chat.runAction(a.run)}>
+          {/* 鍵は操作の中身（並びの番号にしない：ボタンが1つ外れても、残ったボタンは同じ要素のまま。フォーカスが、ほかのボタンに移らない） */}
+          {buttons.map(a => (
+            <button
+              key={JSON.stringify(a.run)}
+              className="act"
+              type="button"
+              // 読み直しているあいだ：ボタンは置いたまま（フォーカスを残す）、押せないことだけを伝える。下の1行が「読み込んでいます…」と言う
+              aria-disabled={a.busy ? true : undefined}
+              onClick={() => {
+                if (!a.busy) chat.runAction(a.run);
+              }}
+            >
               <Ic name="arrow" />
               {a.label}
             </button>
@@ -126,6 +136,12 @@ const AiMessage = memo(function AiMessage({ m }: { m: ChatMessage }) {
       {note && (
         <p className="ch-note" data-kind={note.kind}>
           {note.text}
+        </p>
+      )}
+      {/* 読めなかったファイルを読み直したあとの、ファイルの今（ほかの知らせとは別の1行。「AIにつながりません」の知らせは、上に残る） */}
+      {m.fileNote && (
+        <p className="ch-note" data-kind="file">
+          {m.fileNote}
         </p>
       )}
     </div>

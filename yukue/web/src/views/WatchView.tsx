@@ -6,15 +6,19 @@
  *   右：待ち受け（ことばを条件にして、合うものを待つ）と、締切
  *   下：分野をまとめて追う、知らせ方
  * 中身はこの端末にだけ保存する（state/store.ts の watch）。規則は lib/watch.ts。
+ * 案件のファイル（data/matters.json）は、起動のあとに届くことがある。届くまで・読めなかったときは、追っている案件を
+ * 「見当たりません」とは言わず、読み込んでいる・読めなかったと書く（「見当たりません」は、読めたファイルに無いときと、ファイルがまだ無いときだけ）。
  */
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { Chip, Dot, SrcLink, SrcLinks } from '../components/Bits.tsx';
+import { FileNote, fileUnsure, fileWaits, watchNeeds } from '../components/FileNote.tsx';
 import { CutPast } from '../components/FindBits.tsx';
 import { Ic, type IconName } from '../components/Icons.tsx';
 import { revealElement } from '../components/reveal.ts';
 import { SaveNote } from '../components/Unsaved.tsx';
 import { DeadlineButton, OpenPoints, THEME_SCOPE_NOTE } from '../components/WatchBits.tsx';
 import { isThemeId, typeInfo } from '../content.ts';
+import { fileStatus } from '../data/load.ts';
 import { dateTimeLabel, dayLabel, eventDateLabel, leftText, monthDay, shortDate, todayJst, trackDate } from '../lib/dates.ts';
 import { cutoffOf, shortDate as dayOnly, statusWord } from '../lib/find.ts';
 import { isDeciding, isMoving, nextStepName, stepName } from '../lib/matters.ts';
@@ -103,6 +107,14 @@ export function WatchView() {
   /** アドレスが指している案件（#watch/案件）。まだウォッチしていなければ、中身をいちばん上に出す */
   const pointed = st.arg ? model.matterOf(argText(st.arg)) : null;
   const preview = pointed && !watchedIds.has(pointed.id) ? pointed : null;
+  // 案件のファイルが届いているか（まだ無いときも、届いたのと同じ：動きから作った案件で足りる）
+  const mattersState = fileStatus(model.data, 'matters').state;
+  const settled = mattersState === 'ready';
+  /** アドレスが指している案件が、まだ届いていないファイルの中にあるかもしれないとき */
+  const pointedLater = !!st.arg && !pointed && !settled;
+  // 前回からの変化を言い切るのに要るファイルが、まだ届いていない・読めなかった
+  const unsure = fileWaits(model.data, watchNeeds(w));
+  const digestUnsure = unsure.waiting.length > 0 || unsure.failed.length > 0;
   const previewId = preview?.id;
   /** ほかに動いている案件：top の付いたもの、中身が決まっていく途中のもの、そのほか動いているものの順 */
   const moving = useMemo(() => {
@@ -139,6 +151,17 @@ export function WatchView() {
       {/* このブラウザーに保存できていないときだけ出る（「ウォッチ中」の印は、このタブの中だけのことになる） */}
       <SaveNote keys={['watch']} what="ウォッチ" />
       <div className="watch">
+        {pointedLater && (
+          <section className="w-sec" aria-labelledby="w-ph">
+            <h2 className="sec-h w-h" id="w-ph">
+              <Ic name="eye" />
+              この案件
+            </h2>
+            <div className="panel wm wm-wait" aria-busy={mattersState === 'waiting'}>
+              <FileNote keys={['matters']} what="この案件" />
+            </div>
+          </section>
+        )}
         {preview && (
           <section className="w-sec" aria-labelledby="w-ph">
             <h2 className="sec-h w-h" id="w-ph">
@@ -156,7 +179,7 @@ export function WatchView() {
           </section>
         )}
         {has ? (
-          <Digest sum={sum} />
+          <Digest sum={sum} unsure={digestUnsure} />
         ) : (
           <section className="panel w-start" aria-labelledby="w-start-h">
             <h2 className="sec-h" id="w-start-h">
@@ -165,6 +188,8 @@ export function WatchView() {
             <p className="w-start-p">
               追いかけたい案件、待っている補助金や制度、申し込みの締切をここに置くと、次に開いたとき、前回から動いたことを上にまとめて出します。
             </p>
+            {/* 案件のファイルが届くまで・読めなかったときは、候補を動きから作らず、そう書く（届けば、ここに候補が入る） */}
+            <FileNote keys={['matters']} what="いま動いている案件" />
             {suggested.length > 0 && (
               <div className="w-start-g">
                 <p className="d-sub">いま動いている案件から選ぶ</p>
@@ -185,7 +210,9 @@ export function WatchView() {
                     <button className="chip wc w-addc" type="button" key={x.phrase} onClick={() => addExample(x.cond)}>
                       <Ic name="bell" />
                       <span>{`${x.phrase}が出たら`}</span>
-                      <small>{`いま${x.hits}件`}</small>
+                      <small>
+                        <HitCount n={x.hits} grants={fileUnsure(model.data, 'jgrants')} pre="いま" />
+                      </small>
                     </button>
                   ))}
                 </div>
@@ -210,10 +237,18 @@ export function WatchView() {
             </h2>
             <div className="w-list">
               {sum.matters.map(v =>
-                v.m ? <MatterCard key={v.w.id} m={v.m} seen={w.seen} focusLater={focusLater} /> : <GoneMatter key={v.w.id} id={v.w.id} title={v.w.title} />
+                v.m ? (
+                  <MatterCard key={v.w.id} m={v.m} seen={w.seen} focusLater={focusLater} />
+                ) : settled ? (
+                  <GoneMatter key={v.w.id} id={v.w.id} title={v.w.title} />
+                ) : (
+                  <LaterMatter key={v.w.id} id={v.w.id} title={v.w.title} failed={mattersState === 'missing'} />
+                )
               )}
             </div>
             <div className="w-more-list">
+              {/* 追っている案件があれば、上の「前回からの変化」が案件のファイルのことを言う */}
+              {has && !w.matters.length && <FileNote keys={['matters']} what="ほかに動いている案件" />}
               {!sum.matters.length && (
                 <p className="d-empty">
                   {has || !suggested.length
@@ -262,15 +297,18 @@ export function WatchView() {
 
 /* ---------- 前回からの動き ---------- */
 
-function Digest({ sum }: { sum: WatchSummary }) {
+/** unsure：変化を言い切るのに要るファイルが、まだ届いていない・読めなかった（「変化はありません」とも、「確認しました」とも言わない） */
+function Digest({ sum, unsure }: { sum: WatchSummary; unsure: boolean }) {
   const { store } = useApp();
+  const st = useUi();
   const ref = useRef<HTMLElement>(null);
   const n = sum.changes.length;
   const md = monthDay(sum.seenDay);
   return (
     <section className="panel w-digest" id="w-digest" ref={ref} tabIndex={-1} aria-live="polite" aria-label="前回からの変化">
       <div className={n ? 'wg-n' : 'wg-n z'} aria-hidden="true">
-        <b>{n}</b>
+        {/* 要るファイルが届くまでは、0件とは言い切らない（読み込み中の数と同じく「—」） */}
+        <b>{unsure && !n ? '—' : n}</b>
         <span>件の動き</span>
         <small>{`${md}に見てから`}</small>
       </div>
@@ -282,19 +320,26 @@ function Digest({ sum }: { sum: WatchSummary }) {
               <ChangeRow key={c.key} c={c} />
             ))}
           </div>
-          <div className="d-act">
-            <button
-              className="btn btn-solid"
-              type="button"
-              onClick={() => {
-                store.markSeen();
-                ref.current?.focus();
-              }}
-            >
-              確認しました
-            </button>
-          </div>
+          {/* まだ届いていない変化まで見たことにしないように、届くまでは「確認しました」を出さない */}
+          {unsure ? (
+            <FileNote keys={watchNeeds(st.watch)} />
+          ) : (
+            <div className="d-act">
+              <button
+                className="btn btn-solid"
+                type="button"
+                onClick={() => {
+                  store.markSeen();
+                  ref.current?.focus();
+                }}
+              >
+                確認しました
+              </button>
+            </div>
+          )}
         </>
+      ) : unsure ? (
+        <FileNote keys={watchNeeds(st.watch)} />
       ) : (
         <p className="wg-calm">
           <Ic name="check" />
@@ -337,6 +382,39 @@ function AddMatterChip({ m, onAdd }: { m: Matter; onAdd: (id: string) => void })
   );
 }
 
+/**
+ * 追っている案件のうち、案件のファイルが届くのを待っているもの・ファイルが読めなかったもの。
+ * 「見当たりません」とは言わず、ウォッチもやめさせない。読めなかったときは、そのファイルだけを読み直せる
+ * （届くと、同じ id の案件のカードに入れかわる。フォーカスは App.tsx が、同じ id のカードに移す）
+ */
+function LaterMatter({ id, title, failed }: { id: string; title: string; failed: boolean }) {
+  const { store } = useApp();
+  return (
+    <div className="panel wm wm-wait" id={`wm-${id}`} tabIndex={-1} aria-busy={!failed}>
+      <h3 className="wm-title">{title || id}</h3>
+      <p className="d-empty">
+        {failed ? 'この案件の中身を読み込めませんでした。' : 'この案件の中身を読み込んでいます…'}
+        {failed && (
+          <>
+            {' '}
+            <button
+              className="lnk"
+              type="button"
+              onClick={e => {
+                e.currentTarget.closest<HTMLElement>('.wm')?.focus();
+                store.retryFile('matters');
+              }}
+            >
+              もう一度読み込む
+            </button>
+          </>
+        )}
+      </p>
+    </div>
+  );
+}
+
+/** 読めた案件のファイルに無い（か、ファイルがまだ無く、動きからも作れない）案件 */
 function GoneMatter({ id, title }: { id: string; title: string }) {
   const { store } = useApp();
   return (
@@ -622,6 +700,43 @@ function StageTrack(props: { m: Matter; seen: string; today: string; onEvent: (i
 
 /* ---------- 待ち受け ---------- */
 
+/** 受付中の補助金（待ち受けに合うものの一部）が、待っている・読めなかったとき、その一言（数はまだ言い切れない） */
+const GRANTS_UNSURE = { waiting: '受付中の補助金は、読み込んでいます…', failed: '受付中の補助金は、読み込めませんでした' } as const;
+
+/**
+ * 待ち受けに合うものの数（「いま3件」「いま合うもの 22件」）。受付中の補助金が、待っている・読めなかったときは、
+ * 読めたものだけの数なので、さがすと同じく「+」を付け（「22+件」）、わけは読み上げで言う
+ */
+function HitCount({ n, grants, pre }: { n: number; grants: 'waiting' | 'failed' | null; pre: string }) {
+  return (
+    <>
+      {`${pre}${n}`}
+      {grants && (
+        <>
+          <span aria-hidden="true">+</span>
+          <span className="sr">{`（${GRANTS_UNSURE[grants]}）`}</span>
+        </>
+      )}
+      件
+    </>
+  );
+}
+
+/** 下書きの条件に、いまのデータで合うものの数の一言。受付中の補助金を待っている・読めなかったときは、「ありません」と言い切らない */
+export function draftCapText(hits: number, withoutArea: number, grants: 'waiting' | 'failed' | null): string {
+  if (!grants) {
+    if (hits) return `いまのデータで、この条件に合うものは${hits}件です。`;
+    return withoutArea
+      ? `いまのデータには、この条件に合うものはありません（地域の条件をはずすと、${withoutArea}件あります）。出てきたら知らせます。`
+      : 'いまのデータには、この条件に合うものはありません。出てきたら知らせます。';
+  }
+  const late = grants === 'waiting' ? '受付中の補助金は、読み込んでいるところなので、まだ数えていません。' : '受付中の補助金は、読み込めなかったので、数えていません。';
+  if (hits) return `読み込めたデータで、この条件に合うものは${hits}件です。${late}`;
+  return withoutArea
+    ? `読み込めたデータには、この条件に合うものはありません（地域の条件をはずすと、${withoutArea}件あります）。${late}`
+    : `読み込めたデータには、この条件に合うものはありません。${late}`;
+}
+
 function condValue(k: CondField, v: string, themeName: (t: ThemeId) => string): string {
   return k === 'theme' && isThemeId(v) ? themeName(v) : v;
 }
@@ -646,6 +761,8 @@ function Stands(props: { sum: WatchSummary; examples: { phrase: string; cond: Co
   );
   const placeholder = props.examples[0]?.phrase ?? exampleConditions(model.watchIndex, today, model.themeName, undefined, [], 1)[0]?.phrase ?? 'AIの補助金';
   const checked = dateTimeLabel(model.watchIndex.checkedAt);
+  // 受付中の補助金（待ち受けに合うものの一部）を、待っている・読めなかった：数は言い切らず、「まだ出ていません」とも言わない
+  const grants = fileUnsure(model.data, 'jgrants');
 
   // 下書きができたら「保存する」へ、条件をはずしたら残りの条件（無ければ「やめる」）へ、フォーカスを移す
   useEffect(() => {
@@ -671,6 +788,7 @@ function Stands(props: { sum: WatchSummary; examples: { phrase: string; cond: Co
         <Count n={conds.length} />
         <small>まだ出ていないものを、条件で待つ</small>
       </h2>
+      <FileNote keys={['jgrants']} />
       <form
         className="w-add"
         onSubmit={e => {
@@ -726,13 +844,7 @@ function Stands(props: { sum: WatchSummary; examples: { phrase: string; cond: Co
                 ))
               )}
             </div>
-            <p className="cap">
-              {draftHits
-                ? `いまのデータで、この条件に合うものは${draftHits}件です。`
-                : withoutArea
-                  ? `いまのデータには、この条件に合うものはありません（地域の条件をはずすと、${withoutArea}件あります）。出てきたら知らせます。`
-                  : 'いまのデータには、この条件に合うものはありません。出てきたら知らせます。'}
-            </p>
+            <p className="cap">{draftCapText(draftHits, withoutArea, grants)}</p>
             <div className="d-act">
               <button
                 className="btn btn-solid"
@@ -776,14 +888,16 @@ function Stands(props: { sum: WatchSummary; examples: { phrase: string; cond: Co
             >
               <Ic name="bell" />
               <span>{`${x.phrase}が出たら`}</span>
-              <small>{`いま${x.hits}件`}</small>
+              <small>
+                <HitCount n={x.hits} grants={grants} pre="いま" />
+              </small>
             </button>
           ))}
         </div>
       )}
       <div className="w-list">
         {conds.map(cv => (
-          <StandCard key={cv.cond.id} cv={cv} checked={checked} onRemoved={() => inputRef.current?.focus()} />
+          <StandCard key={cv.cond.id} cv={cv} checked={checked} grants={grants} onRemoved={() => inputRef.current?.focus()} />
         ))}
       </div>
       {!conds.length && <p className="d-empty">待ち受けは、まだありません。上の欄に、待ちたいものを入れてください。</p>}
@@ -791,7 +905,7 @@ function Stands(props: { sum: WatchSummary; examples: { phrase: string; cond: Co
   );
 }
 
-function StandCard({ cv, checked, onRemoved }: { cv: CondView; checked: string | null; onRemoved: () => void }) {
+function StandCard({ cv, checked, grants, onRemoved }: { cv: CondView; checked: string | null; grants: 'waiting' | 'failed' | null; onRemoved: () => void }) {
   const { store, model } = useApp();
   const [all, setAll] = useState(false);
   const { cond, hits, fresh } = cv;
@@ -832,7 +946,10 @@ function StandCard({ cv, checked, onRemoved }: { cv: CondView; checked: string |
       {hits.length ? (
         <>
           <p className="w-row-m">
-            <span>{`いま合うもの ${hits.length}件${fresh.size ? `（うち前回から ${fresh.size}件）` : ''}`}</span>
+            <span>
+              <HitCount n={hits.length} grants={grants} pre="いま合うもの " />
+              {fresh.size ? `（うち前回から ${fresh.size}件）` : ''}
+            </span>
           </p>
           <div className="w-hits" id={listId}>
             {shown.map(h => (
@@ -850,8 +967,18 @@ function StandCard({ cv, checked, onRemoved }: { cv: CondView; checked: string |
         </>
       ) : (
         <p className="ws-none">
-          <span>まだ出ていません</span>
-          {checked && <small>{`最後に確かめた：${checked}`}</small>}
+          {grants ? (
+            // 受付中の補助金をまだ確かめていないので、「まだ出ていません」とも、確かめた時刻とも言わない（条件にするときの文とそろえる）
+            <>
+              <span>読み込めたデータには、合うものはありません</span>
+              <small>{GRANTS_UNSURE[grants]}</small>
+            </>
+          ) : (
+            <>
+              <span>まだ出ていません</span>
+              {checked && <small>{`最後に確かめた：${checked}`}</small>}
+            </>
+          )}
         </p>
       )}
     </article>

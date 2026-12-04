@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
+import type { MissingFile } from '../data/load.ts';
 import type { RunReport, SourceStatus } from '../types.ts';
 import {
   ABOUT_SECTIONS,
@@ -23,7 +24,9 @@ import {
   LAW_SECTION_ID,
   aboutSectionOf,
   failStreak,
+  isManual,
   latestIso,
+  manualText,
   sourceOverview,
   sourceState
 } from './about.ts';
@@ -64,6 +67,23 @@ describe('情報源の記録', () => {
     expect(sourceState({ ok: false })).toBe('failed');
     expect(sourceState({ ok: false, failures: 1 })).toBe('failed');
     expect(sourceState({ ok: false, failures: 2 })).toBe('failing');
+  });
+
+  it('手で取り込む情報源（refresh が manual）は、取れた・失敗ではなく「手で更新」と、最後に取り込んだ日（日本時間）', () => {
+    expect(isManual({ refresh: 'manual' })).toBe(true);
+    expect(isManual({})).toBe(false);
+    expect(sourceState({ ok: true, refresh: 'manual' })).toBe('manual');
+    // 記録が失敗を持っていても、失敗とは言わない
+    expect(sourceState({ ok: false, failures: 4, refresh: 'manual' })).toBe('manual');
+    expect(manualText({ ok: true, lastOk: '2026-12-02T20:33:08.090Z' })).toBe('手で更新（最後に取り込んだ日：2026年12月3日）');
+    expect(manualText({ ok: true, checkedAt: '2026-11-30T01:00:00Z' })).toBe('手で更新（最後に取り込んだ日：2026年11月30日）');
+    expect(manualText({ ok: false, checkedAt: '2026-11-30T01:00:00Z' })).toBe('手で更新');
+    expect(manualText({ ok: true, lastOk: 'x' })).toBe('手で更新');
+  });
+
+  it('手で取り込む情報源は、取れなかった情報源に数えない', () => {
+    const o = sourceOverview([[src({ id: 'rs', kind: 'file', ok: false, failures: 3, refresh: 'manual', lastOk: '2026-11-01T00:00:00Z' }), src({ id: 'env', ok: false })]]);
+    expect([o.sources, o.failing]).toEqual([2, 1]);
   });
 
   it('いちばん新しい日時。読めない値は飛ばす', () => {
@@ -217,13 +237,21 @@ describe('読めなかったデータの、ふつうの名前', () => {
   });
 
   it('まだないときと、読めなかったときを分けて言い、ファイルの名前も応答の番号も出さない', () => {
-    expect(missingText({ path: files.jgrants ?? '', reason: 'サーバーの応答が 404 でした' })).toBe('受付中の補助金（まだありません）');
-    expect(missingText({ path: files.jgrants ?? '', reason: 'ファイルが見つかりませんでした' })).toBe('受付中の補助金（まだありません）');
-    expect(missingText({ path: files.run ?? '', reason: 'サーバーの応答が 500 でした' })).toBe('収集の記録（読み込めませんでした）');
-    expect(missingText({ path: files.briefing ?? '', reason: '中身の形が、想定とちがいます' })).toBe('動きのまとめ（読み込めませんでした）');
-    for (const reason of ['サーバーの応答が 404 でした', 'サーバーの応答が 503 でした', 'サーバーにつながりませんでした']) {
-      for (const path of Object.values(files)) expect(missingText({ path, reason })).not.toMatch(/\d{3}|\.json/);
+    expect(missingText({ path: files.jgrants ?? '', kind: 'absent' })).toBe('受付中の補助金（まだありません）');
+    expect(missingText({ path: files.run ?? '', kind: 'failed' })).toBe('収集の記録（読み込めませんでした）');
+    expect(missingText({ path: files.briefing ?? '', kind: 'shape' })).toBe('動きのまとめ（読み込めませんでした）');
+    for (const kind of ['absent', 'failed', 'shape'] as const) {
+      for (const path of Object.values(files)) expect(missingText({ path, kind })).not.toMatch(/\d{3}|\.json/);
     }
+  });
+
+  it('まだないか、読めなかったかは、わけの文ではなく kind で決める（文の言い回しが変わっても、出し方は変わらない）', () => {
+    const path = files.jgrants ?? '';
+    // 「見つかりませんでした」と書いてあっても、通信の失敗なら「読み込めませんでした」
+    const failed: MissingFile = { path, kind: 'failed', reason: 'データが見つかりませんでした' };
+    const absent: MissingFile = { path, kind: 'absent', reason: 'なにか別の言い方' };
+    expect(missingText(failed)).toBe('受付中の補助金（読み込めませんでした）');
+    expect(missingText(absent)).toBe('受付中の補助金（まだありません）');
   });
 });
 

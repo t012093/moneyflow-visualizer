@@ -14,6 +14,8 @@ import {
 } from './lazy.ts';
 
 const lite = (id: string, n = '事業' + id) => ({ id, n, m: 'm01', c: 'その他の事項経費', b: 100, g: 100, e: 90, r: 90, q: 110 });
+/** 読める形の一覧（シートの年度と合計のあるもの） */
+const ix = (projects: unknown[], more: Record<string, unknown> = {}) => ({ sheetYear: 2026, shardSize: 2, totals: { projects: projects.length, general: 300, special: 0, exec: 270 }, projects, ...more });
 const project = (id: string) => ({ id, name: '事業' + id, ministry: '内閣官房', cats: ['その他の事項経費'], years: [], payees: [] });
 
 /** data/ 以下のパスごとに、返す中身を決める。無いパスは 404 */
@@ -36,9 +38,10 @@ afterEach(() => vi.unstubAllGlobals());
 
 describe('事業の一覧（index.json）の形の確認', () => {
   it('並び順が場所を決めるので、形のおかしい項目も場所は空けておく', () => {
-    const ix = cleanRsIndex({ shardSize: 2, projects: [lite('000001'), { id: 3 }, lite('000003')] });
-    expect(ix?.projects.map(p => p.id)).toEqual(['000001', '', '000003']);
-    expect(ix?.totals.projects).toBe(3);
+    const got = cleanRsIndex(ix([lite('000001'), { id: 3 }, lite('000003')]));
+    expect(got?.projects.map(p => p.id)).toEqual(['000001', '', '000003']);
+    expect(got?.totals.projects).toBe(3);
+    expect(got?.sheetYear).toBe(2026);
   });
 
   it('shardSize がない・0 のときは、読めないものとして扱う', () => {
@@ -48,14 +51,35 @@ describe('事業の一覧（index.json）の形の確認', () => {
   });
 
   it('府省と分野は、形の合うものだけを残す', () => {
-    const ix = cleanRsIndex({
-      shardSize: 100,
-      projects: [],
-      ministries: [{ id: 'm01', name: '内閣官房', projects: 52, general: 1, special: 2, exec: 3 }, { id: 'm02' }],
-      categories: [{ name: '医療給付費', budget: 10, projects: 2, by: { m24: 9, m09: 'x' } }, { budget: 1 }]
-    });
-    expect(ix?.ministries).toHaveLength(1);
-    expect(ix?.categories).toEqual([{ name: '医療給付費', budget: 10, projects: 2, by: { m24: 9 } }]);
+    const got = cleanRsIndex(
+      ix([lite('000001')], {
+        shardSize: 100,
+        ministries: [{ id: 'm01', name: '内閣官房', projects: 52, general: 1, special: 2, exec: 3 }, { id: 'm02' }],
+        categories: [{ name: '医療給付費', budget: 10, projects: 2, by: { m24: 9, m09: 'x' } }, { budget: 1 }]
+      })
+    );
+    expect(got?.ministries).toHaveLength(1);
+    expect(got?.categories).toEqual([{ name: '医療給付費', budget: 10, projects: 2, by: { m24: 9 } }]);
+  });
+
+  it('事業が1件も読めない・シートの年度がない・合計がないものは、読めないもの（0年度・0円とは出さない）', () => {
+    expect(cleanRsIndex({ projects: [], shardSize: 100 })).toBeNull();
+    expect(cleanRsIndex(ix([]))).toBeNull();
+    expect(cleanRsIndex(ix([{ id: 3 }, { n: 'x' }]))).toBeNull();
+    expect(cleanRsIndex(ix([lite('000001')], { sheetYear: undefined }))).toBeNull();
+    expect(cleanRsIndex(ix([lite('000001')], { sheetYear: 0 }))).toBeNull();
+    expect(cleanRsIndex(ix([lite('000001')], { sheetYear: '2026' }))).toBeNull();
+    expect(cleanRsIndex(ix([lite('000001')], { sheetYear: 2026.5 }))).toBeNull();
+    expect(cleanRsIndex(ix([lite('000001')], { totals: undefined }))).toBeNull();
+    expect(cleanRsIndex(ix([lite('000001')], { totals: {} }))).toBeNull();
+    expect(cleanRsIndex(ix([lite('000001')], { totals: { general: 1, special: 2 } }))).toBeNull();
+    // 合計の事業の数だけは、なければ一覧の数
+    expect(cleanRsIndex(ix([lite('000001')], { totals: { general: 1, special: 2, exec: 3 } }))?.totals).toEqual({ projects: 1, general: 1, special: 2, exec: 3 });
+  });
+
+  it('読めない一覧は「形がちがう」として返す（もう一度読み込む、の出る失敗）', async () => {
+    serve({ 'rs/index.json': { projects: [], shardSize: 100 } });
+    await expect(loadRsIndex()).rejects.toMatchObject({ kind: 'shape' });
   });
 });
 
@@ -92,7 +116,7 @@ describe('くわしい中身・支出先・目録の形の確認', () => {
 
 describe('読み込み', () => {
   it('同じものは、何度呼んでも通信は1回', async () => {
-    const calls = serve({ 'rs/index.json': { shardSize: 2, projects: [lite('000001')] } });
+    const calls = serve({ 'rs/index.json': ix([lite('000001')]) });
     const [a, b] = await Promise.all([loadRsIndex(), loadRsIndex()]);
     expect(a).toBe(b);
     await loadRsIndex();
@@ -101,7 +125,7 @@ describe('読み込み', () => {
 
   it('事業のくわしい中身は、一覧の並びから場所を決めて読む', async () => {
     const calls = serve({
-      'rs/index.json': { shardSize: 2, projects: [lite('000001'), lite('000002'), lite('000003')] },
+      'rs/index.json': ix([lite('000001'), lite('000002'), lite('000003')]),
       'rs/detail/000.json': { items: [project('000001'), project('000002')] },
       'rs/detail/001.json': { items: [project('000003')] }
     });
@@ -139,7 +163,7 @@ describe('読み込み', () => {
   it('失敗は覚えない（あとで読めるようになったら、読める）', async () => {
     serve({});
     await expect(loadRsIndex()).rejects.toMatchObject({ kind: 'absent' });
-    serve({ 'rs/index.json': { shardSize: 2, projects: [lite('000001')] } });
+    serve({ 'rs/index.json': ix([lite('000001')]) });
     expect((await loadRsIndex()).projects).toHaveLength(1);
   });
 });

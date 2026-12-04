@@ -5,9 +5,9 @@
  *   ・出典と利用の条件の文（リポジトリの文書とデータの source から写したもの。思い出して書かない）
  */
 import files from '../data/files.json';
+import type { MissingFile } from '../data/load.ts';
 import type { RunReport, SourceStatus } from '../types.ts';
-import { daysBetween, parseYmd, stampJst } from './dates.ts';
-import { isAbsentReason } from './jgrantsFile.ts';
+import { daysBetween, jstDayOf, parseYmd, stampJst } from './dates.ts';
 
 /* ---------- 節 ---------- */
 
@@ -37,10 +37,23 @@ export function aboutSectionOf(arg: string): AboutSectionId | null {
 export const failStreak = (s: Pick<SourceStatus, 'failures'>): string | null =>
   s.failures != null && s.failures > 1 ? `${s.failures.toLocaleString('ja-JP')}回つづけて失敗` : null;
 
-/** 情報源のいま。ok：取れた／failed：直近の1回だけ失敗／failing：続けて失敗している */
-export function sourceState(s: Pick<SourceStatus, 'ok' | 'failures'>): 'ok' | 'failed' | 'failing' {
+/** 人が手で取り込む情報源か（収集の記録の refresh が manual。毎週の自動実行では取りに行かない） */
+export const isManual = (s: Pick<SourceStatus, 'refresh'>): boolean => s.refresh === 'manual';
+
+/**
+ * 情報源のいま。ok：取れた／failed：直近の1回だけ失敗／failing：続けて失敗している／
+ * manual：人が手で取り込むもの（取れた・失敗の代わりに、最後に取り込んだ日を出す。失敗とは数えない）
+ */
+export function sourceState(s: Pick<SourceStatus, 'ok' | 'failures' | 'refresh'>): 'ok' | 'failed' | 'failing' | 'manual' {
+  if (isManual(s)) return 'manual';
   if (s.ok) return 'ok';
   return s.failures != null && s.failures > 1 ? 'failing' : 'failed';
+}
+
+/** 手で取り込む情報源の一言：「手で更新（最後に取り込んだ日：2026年12月3日）」。日が分からなければ「手で更新」 */
+export function manualText(s: Pick<SourceStatus, 'lastOk' | 'checkedAt' | 'ok'>): string {
+  const p = parseYmd(jstDayOf(s.lastOk ?? (s.ok ? s.checkedAt : undefined)));
+  return p ? `手で更新（最後に取り込んだ日：${p.y}年${p.m}月${p.d}日）` : '手で更新';
 }
 
 /** いちばん新しい日時（ISO の文字列どうしをくらべる）。なければ null */
@@ -60,7 +73,7 @@ export function latestIso(values: readonly (string | null | undefined)[]): strin
 export interface SourceOverview {
   /** 情報源の数 */
   sources: number;
-  /** 直近の記録で取れなかった情報源の数 */
+  /** 直近の記録で取れなかった情報源の数（手で取り込む情報源は、数えない） */
   failing: number;
   /** 取り方ごとの数 */
   kinds: Record<SourceStatus['kind'], number>;
@@ -77,7 +90,7 @@ export function sourceOverview(lists: readonly (readonly SourceStatus[] | null |
   for (const s of all) kinds[s.kind]++;
   return {
     sources: all.length,
-    failing: all.filter(s => !s.ok).length,
+    failing: all.filter(s => !s.ok && !isManual(s)).length,
     kinds,
     lastOk: latestIso(all.map(s => (s.ok ? (s.checkedAt ?? s.lastOk) : s.lastOk)))
   };
@@ -229,9 +242,12 @@ export function dataName(path: string): string {
   return key ? DATA_NAMES[key] : 'データの一部';
 }
 
-/** 読めなかったデータの一言：「受付中の補助金（まだありません）」「収集の記録（読み込めませんでした）」 */
-export function missingText(m: { path: string; reason: string }): string {
-  return `${dataName(m.path)}（${isAbsentReason(m.reason) ? 'まだありません' : '読み込めませんでした'}）`;
+/**
+ * 読めなかったデータの一言：「受付中の補助金（まだありません）」「収集の記録（読み込めませんでした）」。
+ * まだないのか、読めなかったのかは、読み込みが付けた kind で分ける（わけの文の言い回しでは分けない）
+ */
+export function missingText(m: Pick<MissingFile, 'path' | 'kind'>): string {
+  return `${dataName(m.path)}（${m.kind === 'absent' ? 'まだありません' : '読み込めませんでした'}）`;
 }
 
 /* ---------- 出典と利用の条件 ---------- */

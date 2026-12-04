@@ -15,6 +15,20 @@ import { KIND_NAMES, LAZY_KINDS, SEARCH_KINDS, type SearchHit, type SearchKind, 
 export type SourceState = 'ready' | 'loading' | 'absent' | 'failed';
 export type KindStates = Readonly<Record<SearchKind, SourceState>>;
 
+/**
+ * 制度と補助金のうち、受付中の補助金（Jグランツの一覧。起動のあとに届く：data/load.ts）の状態。
+ *   loading：読み込み中／failed：読み込めなかった。どちらのときも、さがしたのは人が確かめた制度だけ（0件でも「無い」とは言い切らない）
+ *   null　 ：読めた、または、まだ集めていない（あるものが全部なので、何も言わない）
+ */
+export type PartState = 'loading' | 'failed' | null;
+/** 制度と補助金の、まださがせていない部分と、さがせた部分の名前 */
+export const PART_NAME = '受付中の補助金';
+export const PART_DONE = '人が確かめた制度';
+
+/** 起動のあとに届くファイルの状態（data/fileState.ts の fileUnsure）を、さがすときの状態にする */
+export const lateState = (s: 'waiting' | 'failed' | null): SourceState => (s === 'waiting' ? 'loading' : s === 'failed' ? 'failed' : 'ready');
+export const latePart = (s: 'waiting' | 'failed' | null): PartState => (s === 'waiting' ? 'loading' : s);
+
 /** すべての種類が「さがせる」状態 */
 export const ALL_READY: KindStates = { updates: 'ready', matters: 'ready', programs: 'ready', budget: 'ready', projects: 'ready', payees: 'ready', datasets: 'ready' };
 
@@ -35,19 +49,25 @@ export interface KindTally {
   /** 当たった件数。数えられない（読み込み中・データが無い）ときは null */
   total: number | null;
   strength: Strength;
+  /** 制度と補助金で、受付中の補助金がまださがせていないとき（件数は、人が確かめた制度だけの数） */
+  part?: Exclude<PartState, null>;
 }
 
-/** 種類ごとの件数と状態（絞り込みの丸いボタン用）。並びは決まった順（SEARCH_KINDS） */
-export function tallies(results: SearchResults | null, states: KindStates): KindTally[] {
+/** 種類ごとの件数と状態（絞り込みの丸いボタン用）。並びは決まった順（SEARCH_KINDS）。grants は、受付中の補助金の状態 */
+export function tallies(results: SearchResults | null, states: KindStates, grants: PartState = null): KindTally[] {
   return SEARCH_KINDS.map(kind => {
     const r = results?.kinds[kind];
     const state = states[kind];
-    return { kind, state, total: state === 'ready' && r ? r.total : null, strength: state === 'ready' && r ? r.strength : 0 };
+    const part = kind === 'programs' && state === 'ready' && grants ? { part: grants } : {};
+    return { kind, state, total: state === 'ready' && r ? r.total : null, strength: state === 'ready' && r ? r.strength : 0, ...part };
   });
 }
 
 /** 当たった件数の合計（数えられた種類だけ） */
 export const totalOf = (list: readonly KindTally[]): number => list.reduce((n, t) => n + (t.total ?? 0), 0);
+
+/** まだ言い切れない件数か（読み込み中・読み込めなかった種類、さがせていない部分がある）。「すべて」の件数に「+」を付ける */
+export const unsureOf = (list: readonly KindTally[]): boolean => list.some(t => t.state === 'loading' || t.state === 'failed' || !!t.part);
 
 export interface GroupPlan {
   kind: SearchKind;
@@ -58,17 +78,19 @@ export interface GroupPlan {
  * まとまりを出す順。
  *   ・当たったものがある種類を、当たり方の強い順（engine.ts の orderKinds）に
  *   ・当たったのが定例の発表（出していないもの）だけの種類（政策の動き）。「出す」を押せるように、まとまりは出す
+ *   ・受付中の補助金をまださがせていない制度と補助金（grants）。0件でも出す（人が確かめた制度だけをさがしたと言うため）
  *   ・そのあとに、まだ読めていない種類（読み込み中・まだ無い・失敗）を、決まった順に（「何をさがせなかったか」を見せるため）
  *   ・当たりが0件の種類は、まとまりにしない（丸いボタンで0と分かる）
  * filter があれば、その種類だけ（0件でも、まだ読めていなくても出す）。
  */
-export function groupPlan(results: SearchResults | null, states: KindStates, filter: SearchKind | null): GroupPlan[] {
+export function groupPlan(results: SearchResults | null, states: KindStates, filter: SearchKind | null, grants: PartState = null): GroupPlan[] {
   if (filter) return [{ kind: filter, state: states[filter] }];
   const ready = SEARCH_KINDS.filter(k => states[k] === 'ready' && (results?.kinds[k]?.total ?? 0) > 0);
   const ordered = orderKinds(ready.map(kind => ({ kind, strength: results?.kinds[kind]?.strength ?? 0 })));
   const onlyHidden = SEARCH_KINDS.filter(k => states[k] === 'ready' && (results?.kinds[k]?.total ?? 0) === 0 && (results?.kinds[k]?.hidden ?? 0) > 0);
+  const partial: SearchKind[] = grants && states.programs === 'ready' && (results?.kinds.programs?.total ?? 0) === 0 ? ['programs'] : [];
   const waiting = SEARCH_KINDS.filter(k => states[k] !== 'ready');
-  return [...[...ordered, ...onlyHidden].map(kind => ({ kind, state: 'ready' as const })), ...waiting.map(kind => ({ kind, state: states[kind] }))];
+  return [...[...ordered, ...onlyHidden, ...partial].map(kind => ({ kind, state: 'ready' as const })), ...waiting.map(kind => ({ kind, state: states[kind] }))];
 }
 
 /** 出していない定例の発表の件数（何も当たらなくても、これがあれば「見つからなかった」とは言わない） */
@@ -105,8 +127,10 @@ export const NOISE_NAME = '定例の発表（人事・入札・会見など）';
 /**
  * 打ち終わったあとに読み上げる文（まわりに知らせる領域に入れる）。画面の見出しと同じことを言う。
  * 例：「医療：6種類で 893件見つかりました。国のデータ・資料は読み込み中です。」
- *   ・絞り込んだ種類が読み込み中なら、それだけを言う（まだ何もさがしていないので「見つからない」とは言わない）
- *   ・何も当たらず、まだ読み込み中の種類があれば「いまのところ見つかっていません」
+ *   ・絞り込んだ種類が読み込み中・読み込めなかったなら、それだけを言う（さがしていないので「見つからない」とは言わない）
+ *   ・何も当たらず、まだ読み込み中の種類（受付中の補助金も）があれば「いまのところ見つかっていません」
+ *   ・何も当たらず、読み込めなかった種類があれば「読み込めた種類には見つかりませんでした」（読めなかったものを「無い」とは言わない）
+ *   ・読み込み中の種類と、読み込めなかった種類は、名前を言う。まだ集めていない種類は言わない（あるものが全部）
  *   ・出していない定例の発表（hidden）があれば、その件数も言う
  */
 export function announce(q: Query, list: readonly KindTally[], filter: SearchKind | null = null, hidden = 0): string {
@@ -114,6 +138,9 @@ export function announce(q: Query, list: readonly KindTally[], filter: SearchKin
   const counted = filter ? list.filter(t => t.kind === filter) : list;
   const loading = counted.filter(t => t.state === 'loading').map(t => t.kind);
   if (filter && loading.length) return `${q.text}：${KIND_NAMES[filter]}は読み込み中です。`;
+  const failed = counted.filter(t => t.state === 'failed').map(t => t.kind);
+  if (filter && failed.length) return `${q.text}：${KIND_NAMES[filter]}は読み込めませんでした。`;
+  const part = counted.find(t => t.part)?.part ?? null;
   const total = totalOf(counted);
   const hitKinds = counted.filter(t => (t.total ?? 0) > 0).length;
   const noise = !filter || filter === 'updates' ? hidden : 0;
@@ -123,12 +150,17 @@ export function announce(q: Query, list: readonly KindTally[], filter: SearchKin
     if (noise) head += `ほかに、${NOISE_NAME}が ${n(noise)}件あります。`;
   } else if (noise) {
     head = `${q.text}：当たったのは、${NOISE_NAME} ${n(noise)}件だけです。いまは出していません。`;
-  } else if (loading.length) {
+  } else if (loading.length || part === 'loading') {
     head = `${q.text}：いまのところ見つかっていません。`;
+  } else if (failed.length || part === 'failed') {
+    // 絞り込んでいるなら、ここに来るのは制度と補助金（受付中の補助金を読み込めなかった）だけ
+    head = filter ? `${q.text}：${PART_DONE}には見つかりませんでした。` : `${q.text}：読み込めた種類には見つかりませんでした。`;
   } else {
     head = filter ? `${q.text}：${KIND_NAMES[filter]}には見つかりませんでした。` : `${q.text}：見つかりませんでした。`;
   }
-  return loading.length ? `${head}${kindList(loading)}は読み込み中です。` : head;
+  const waits = [...loading.map(k => KIND_NAMES[k]), ...(part === 'loading' ? [PART_NAME] : [])];
+  const fails = [...failed.map(k => KIND_NAMES[k]), ...(part === 'failed' ? [PART_NAME] : [])];
+  return `${head}${waits.length ? `${waits.join('、')}は読み込み中です。` : ''}${fails.length ? `${fails.join('、')}は読み込めませんでした。` : ''}`;
 }
 
 export interface NoHitHelp {
@@ -138,15 +170,30 @@ export interface NoHitHelp {
   skipped: SearchKind[];
   /** まだ読み込み中の種類（これから当たるかもしれない） */
   loading: SearchKind[];
+  /** 制度と補助金のうち、受付中の補助金をまださがせていないとき（読み込み中・読み込めなかった） */
+  part?: Exclude<PartState, null>;
 }
 
-/** 見つからなかったときの次の手 */
-export function noHitHelp(q: Query, states: KindStates): NoHitHelp {
+/** 見つからなかったときの次の手。grants は、受付中の補助金の状態 */
+export function noHitHelp(q: Query, states: KindStates, grants: PartState = null): NoHitHelp {
+  const part = grants && states.programs === 'ready' ? { part: grants } : {};
   return {
     words: q.terms.length > 1 ? q.text.split(/[\s　]+/).filter(Boolean).slice(0, 4) : [],
     skipped: SEARCH_KINDS.filter(k => states[k] === 'absent' || states[k] === 'failed'),
-    loading: SEARCH_KINDS.filter(k => states[k] === 'loading')
+    loading: SEARCH_KINDS.filter(k => states[k] === 'loading'),
+    ...part
   };
+}
+
+/**
+ * 見つからなかったときの見出し（読み上げる文 announce と同じことを言う）。
+ * 読み込み中のもの（受付中の補助金も）があれば「いまのところ見つかっていません」、読み込めなかったものがあれば
+ * 「読み込めた種類には見つかりませんでした」（読めなかったものを「無い」とは言わない）。まだ集めていない種類は、あるものが全部
+ */
+export function noHitHead(q: Query, help: NoHitHelp, states: KindStates): string {
+  if (help.loading.length || help.part === 'loading') return `「${q.text}」は、いまのところ見つかっていません`;
+  if (help.part === 'failed' || help.skipped.some(k => states[k] === 'failed')) return `「${q.text}」は、読み込めた種類には見つかりませんでした`;
+  return `「${q.text}」に当たるものは、見つかりませんでした`;
 }
 
 /** 「事業と支出先」の一覧を、同じことばで開くリンク（#projects/q=… と #projects/tab=payees&q=…） */
@@ -235,8 +282,10 @@ export function groupSources(hits: readonly SearchHit[]): { name: string; url: s
  * 何も打っていないときの、制度・補助金のタイルの説明。
  * rows は「さがす」の行の数（人が確かめた制度と同じ補助金は、1行にまとめてある）。
  * 補助金の件数は、「制度をさがす」の補助金の一覧と同じ数（受付中のもの全部）を言い、まとめた数を添える。
+ * 受付中の補助金がまだ読めていない（grants）ときは、その件数を 0 と言わず、読み込み中・読み込めなかったと言う。
  */
-export function programsWhat(programs: number, openGrants: number, rows: number): string {
+export function programsWhat(programs: number, openGrants: number, rows: number, grants: PartState = null): string {
+  if (grants) return `${PART_DONE} ${n(programs)}件と、${PART_NAME}（${grants === 'loading' ? '読み込んでいます…' : '読み込めませんでした'}）`;
   const merged = Math.max(0, programs + openGrants - rows);
   return `人が確かめた制度 ${n(programs)}件と、受付中の補助金 ${n(openGrants)}件${merged ? `（同じもの ${n(merged)}件は1行に）` : ''}`;
 }

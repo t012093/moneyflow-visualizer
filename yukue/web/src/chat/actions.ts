@@ -3,6 +3,8 @@
  * サーバーから届いた操作は、readChatAction で形を確かめてから使う。
  */
 import type { ActionLabelRule, ChatAction, ChatActionKind, ChatViewId } from '../../../shared/chat.ts';
+import type { FileStatus, OptionalKey } from '../data/load.ts';
+import { DATA_NAMES } from '../lib/about.ts';
 import { textArg } from '../state/route.ts';
 import type { AppStore } from '../state/store.ts';
 import { asViewAction, type ChatEffect, type ReplyAction, type ViewAction } from './types.ts';
@@ -41,7 +43,30 @@ export function runViewAction(store: AppStore, action: ViewAction): void {
     case 'search':
       store.go('search', { arg: textArg(action.query) });
       break;
+    case 'retry':
+      store.retryFile(action.file);
+      break;
   }
+}
+
+/**
+ * 答えのもとにするファイルを読めなかったときに、答えの下に付ける「もう一度読み込む」（そのファイルだけを読み直す）。
+ * ほかのボタンと並ぶので、どのファイルかを名前で言う（「ウォッチの案件をもう一度読み込む」）
+ */
+export const retryAct = (file: OptionalKey): ReplyAction => ({ label: `${DATA_NAMES[file]}をもう一度読み込む`, run: { kind: 'retry', file } });
+
+/** そのボタンが読み直すファイル（読み直しのボタンでなければ null） */
+export const retryFileOf = (a: ReplyAction): OptionalKey | null => (a.run.kind === 'retry' ? a.run.file : null);
+
+/**
+ * 答えの下の「もう一度読み込む」（または画面の同じボタン）で読み直したあと、その答えの下に出す1行（ファイルの今から。chat/controller.ts の syncFiles）。
+ * 読めたら、答えはそのファイルなしで作ったものなので、聞き直してもらう
+ */
+export function retryOutcome(file: OptionalKey, status: FileStatus): string {
+  const name = DATA_NAMES[file];
+  if (status.state === 'waiting') return `${name}を読み込んでいます…`;
+  if (status.state === 'ready') return `${name}を読み込めました。もう一度聞いてください。`;
+  return status.file.kind === 'absent' ? `${name}は、まだありません。` : `${name}を読み込めませんでした。`;
 }
 
 /** ウォッチを書きかえる。書いたあと、ウォッチがこのブラウザーに保存できているかを返す（できていなければ false） */
@@ -148,7 +173,8 @@ const DEFAULT_LABEL: Record<ViewAction['kind'], string> = {
   watch: 'ウォッチを開く',
   project: 'この事業を開く',
   payee: 'この支出先を開く',
-  search: 'さがす で開く'
+  search: 'さがす で開く',
+  retry: 'もう一度読み込む'
 };
 
 /**

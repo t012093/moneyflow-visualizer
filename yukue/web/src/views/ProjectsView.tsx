@@ -8,6 +8,7 @@
 import { useDeferredValue, useEffect, useMemo, useRef, useState, type MouseEvent } from 'react';
 import { Seg } from '../components/Bits.tsx';
 import { Ic } from '../components/Icons.tsx';
+import { LongWaitNote, bigDataWait } from '../components/LongWait.tsx';
 import { ACCOUNT_COLOR, Bar, LazyFailure, RsCredit, Yen, corpsOf, rowsOf } from '../components/RsBits.tsx';
 import { PAGE_SIZE } from '../content.ts';
 import { loadRsIndex, loadRsPayees, useLazy } from '../data/lazy.ts';
@@ -598,7 +599,7 @@ function PayeesTab({ query }: { query: ProjectsQuery }) {
         </div>
       </div>
       {pz.status === 'loading' ? (
-        <ListSkeleton overview={false} />
+        <ListSkeleton overview={false} what="支出先のデータ" />
       ) : pz.status === 'error' ? (
         <LazyFailure state={pz} what="支出先のデータ" />
       ) : (
@@ -710,9 +711,10 @@ function AboutData({ index }: { index: RsIndexFile }) {
 
 /* ---------- 読み込み中 ---------- */
 
-function ListSkeleton({ overview }: { overview: boolean }) {
+function ListSkeleton({ overview, what = '事業のデータ' }: { overview: boolean; what?: string }) {
   return (
-    <div className="pj-sk-wrap" role="status" aria-label="事業のデータを読み込んでいます">
+    <div className="pj-sk-wrap" role="status" aria-label={`${what}を読み込んでいます`}>
+      <LongWaitNote text={bigDataWait(what)} />
       {overview && (
         <div className="pj-figs pj-sk-figs" aria-hidden="true">
           <i className="pj-sk" />

@@ -4,6 +4,7 @@
  * 何のために、いくら支払ったかを出す（記録には事業ごとに上位10件の支出先しかないので、金額が出ない事業もある）。
  */
 import { Ic } from '../components/Icons.tsx';
+import { LongWaitNote, bigDataWait } from '../components/LongWait.tsx';
 import { Bar, FoldTitle, LazyFailure, RsCredit, Yen } from '../components/RsBits.tsx';
 import { loadRsIndex, loadRsPayees, loadRsProjects, useLazy } from '../data/lazy.ts';
 import { ntaUrl, paidShow, payeeProjects, payeeTotalYear, payeeYearOf, type PaidShow, type PayeeProject } from '../lib/project.ts';
@@ -38,6 +39,7 @@ export function PayeeView() {
     <section className="view pj pj-one" id="v-payee" data-view="payee">
       {page.status === 'loading' ? (
         <div className="pj-sk-wrap" role="status" aria-label="支出先のデータを読み込んでいます">
+          <LongWaitNote text={bigDataWait('支出先のデータ')} />
           <div aria-hidden="true" className="pj-sk-page">
             <i className="pj-sk short" />
             <i className="pj-sk title" />

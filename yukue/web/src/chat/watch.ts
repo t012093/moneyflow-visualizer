@@ -6,6 +6,7 @@
  *   ・「締切が近いものは？」「いま何をウォッチしている？」「待ち受けって何？」
  * 「出たら」を含むだけの質問（「補助金が出たらどうなる？」）は、頼みごととしては受け取らない。
  */
+import { fileNames, fileUnsure, fileWaits, watchNeeds } from '../data/fileState.ts';
 import { eventDateLabel } from '../lib/dates.ts';
 import { filterJGrants } from '../lib/jgrants.ts';
 import { isMoving, nextStepName, stepName } from '../lib/matters.ts';
@@ -31,6 +32,7 @@ import {
 } from '../lib/watch.ts';
 import type { Matter, OpenPoint, SourceLink } from '../types.ts';
 import { safeLinks } from '../lib/updates.ts';
+import { retryAct } from './actions.ts';
 import type { ChatContext, ChatReply } from './types.ts';
 
 const WHEN_NEW = /出たら|でたら|始まったら/;
@@ -103,6 +105,30 @@ function summaryOf(ctx: ChatContext): WatchSummary {
 }
 
 const isWatched = (ctx: ChatContext, id: string): boolean => ctx.state.watch.matters.some(m => m.id === id);
+
+/**
+ * 案件のファイル（matters.json）が、まだ届いていない（waiting）・読めなかった（failed）か（data/fileState.ts）。
+ * そのあいだ、案件の一覧は空で、案件は動き1件だけの代わり（data/model.ts）。その代わりを、案件のすべてとしては言わない
+ */
+const mattersLate = (ctx: ChatContext): 'waiting' | 'failed' | null => fileUnsure(ctx.model.data, 'matters');
+
+/** 受付中の補助金（Jグランツの一覧）が、まだ届いていない・読めなかったか */
+const grantsLate = (ctx: ChatContext): 'waiting' | 'failed' | null => fileUnsure(ctx.model.data, 'jgrants');
+
+/** 読めなかったときの答えの終わりの1文（答えの下に、そのファイルだけを読み直すボタン：retryAct） */
+const RETRY_LINE = '下のボタンで、もう一度読み込めます。';
+
+/** 案件のファイルを待っている・読めなかったときの、その案件の中身についての1行 */
+const LATER_CONTENT = {
+  waiting: 'この案件のほかの動き、まだ決まっていないこと、次の節目は、ウォッチの案件を読み込んでから分かります（読み込んでいます…）。',
+  failed: `ウォッチの案件を読み込めなかったので、この案件のほかの動き、まだ決まっていないこと、次の節目は分かりません。${RETRY_LINE}`
+} as const;
+
+/** 受付中の補助金を待っている・読めなかったときの1行（待ち受けに合うものの数に、まだ入っていない） */
+const LATER_GRANTS = {
+  waiting: '受付中の補助金（Jグランツ）は、まだ読み込んでいるところなので、合うかどうかを見ていません。',
+  failed: `受付中の補助金（Jグランツ）は読み込めなかったので、合うかどうかを見ていません。${RETRY_LINE}`
+} as const;
 
 /**
  * このタブの中だけにあるか（ウォッチがこのブラウザーに保存できていなくて、保存されているウォッチにはない。ChatContext の storedWatch）。
@@ -206,10 +232,51 @@ function standHelp(ctx: ChatContext): string {
   return `待ち受けは、まだ出ていない補助金や制度を、条件で待つしくみです。「${ex}が出たら教えて」のように頼むと、条件にして待ち受けます。合うものが出たら、ウォッチとホームに出します。`;
 }
 
+/** 「その後どうなった？」の、かぎかっこの題と、名前の部分 */
+function askedName(q: string): { quoted: string | undefined; body: string } {
+  return { quoted: /「(.+?)」/.exec(q)?.[1], body: q.replace(/は?、?(その後|どうなった|続報).*$/, '').replace(/[\s、。？?！!「」]/g, '') };
+}
+
+/**
+ * 案件のファイルを待っている・読めなかったときの「その後どうなった？」：ウォッチに保存してある題から、聞かれた案件をさがす。
+ * 名前が無く、開いている項目も無ければ、ウォッチのはじめの案件（ふだんの答えと同じ。中身はまだ無いので、保存した題で言う）
+ */
+function laterWatched(q: string, ctx: ChatContext): WatchState['matters'][number] | null {
+  const saved = ctx.state.watch.matters;
+  if (!saved.length) return null;
+  const { quoted, body } = askedName(q);
+  const exact = quoted ? saved.find(w => w.title === quoted) : undefined;
+  if (exact) return exact;
+  let best: WatchState['matters'][number] | null = null;
+  let score = 3;
+  for (const w of saved) {
+    const n = w.title && body ? nameScore(body, w.title) : 0;
+    if (n > score) {
+      score = n;
+      best = w;
+    }
+  }
+  if (best) return best;
+  if (body.length >= 2 || ctxMatter(ctx)) return null;
+  return saved[0] ?? null;
+}
+
+/** ウォッチしている案件の中身が、まだ届いていない・読めなかったときの答え（代わりの中身では答えない） */
+function laterAnswer(w: WatchState['matters'][number], late: 'waiting' | 'failed'): ChatReply {
+  const title = w.title || 'ウォッチしている案件';
+  return {
+    text:
+      late === 'waiting'
+        ? `「${title}」の中身（ウォッチの案件）を読み込んでいます…。読み込めたら、もう一度聞いてください。`
+        : `「${title}」の中身（ウォッチの案件）を読み込めませんでした。${RETRY_LINE}`,
+    action: { label: 'ウォッチでこの案件を見る', run: { kind: 'watch', id: w.id } },
+    actions: late === 'failed' ? [retryAct('matters')] : undefined
+  };
+}
+
 /** 「その後どうなった？」：名前から、なければ開いている項目・新しい動きのある案件から */
 function namedMatter(q: string, ctx: ChatContext, sum: WatchSummary): Matter | null {
-  const quoted = /「(.+?)」/.exec(q)?.[1];
-  const body = q.replace(/は?、?(その後|どうなった|続報).*$/, '').replace(/[\s、。？?！!「」]/g, '');
+  const { quoted, body } = askedName(q);
   const found = pickMatter(body, quoted, 4, ctx);
   if (found) return found;
   if (body.length >= 2 && !vague(body)) return null;
@@ -229,6 +296,10 @@ export function watchAnswer(q: string, ctx: ChatContext): ChatReply | null {
   const stand = (WHEN_NEW.test(q) && tell) || /待ち受け(て(?![いる])|たい)/.test(q) || (/待ち受け(に|へ)/.test(q) && add);
 
   if (set || follow) {
+    // 案件のファイルを待っている・読めなかったときは、ウォッチしている案件を、動き1件だけの代わりとして足し直さない（中身がまだ無いと言う）
+    const late = mattersLate(ctx);
+    const saved = late ? laterWatched(q, ctx) : null;
+    if (saved && late) return laterAnswer(saved, late);
     const a = matterAnswer(q, ctx);
     if (a) return a;
   }
@@ -246,16 +317,19 @@ export function watchAnswer(q: string, ctx: ChatContext): ChatReply | null {
     const hits = hitsOf(s, model.watchIndex, today, model.themeName);
     const names = hits.slice(0, 3).map(h => h.c.title);
     const head = [`${near ? 'すでに、近い条件で待ち受けています' : '待ち受けに足しました'}：「${s.q}」`, ...condLines(s, model.themeName)];
-    const now = hits.length ? [`条件に合うものが、いま${hits.length}件あります：${names.join('、')}${hits.length > names.length ? ' ほか' : ''}`] : [];
+    // 受付中の補助金がまだ届いていない・読めなかったら、いま合うものの数に入っていないと言う（0件とは言わない）
+    const grants = grantsLate(ctx);
+    const now = [...(hits.length ? [`条件に合うものが、いま${hits.length}件あります：${names.join('、')}${hits.length > names.length ? ' ほか' : ''}`] : []), ...(grants ? [LATER_GRANTS[grants]] : [])];
     return {
       text: kept
         ? [...head, ...now, NOT_STORED].join('\n')
-        : [...head, ...(now.length ? now : ['条件に合う補助金や制度が出たら、ウォッチとホームに出します。'])].join('\n'),
+        : [...head, ...now, ...(hits.length ? [] : ['条件に合う補助金や制度が出たら、ウォッチとホームに出します。'])].join('\n'),
       // 足したのに保存できなかったら、出たら知らせる約束は言わない
       unstored: near ? undefined : [...head, ...now, NOT_STORED].join('\n'),
       unsaved: kept || undefined,
       effects: near ? undefined : [{ kind: 'add-condition', cond: c }],
-      action: { label: 'ウォッチで待ち受けを見る', run: { kind: 'watch', target: 'ws-' + s.id } }
+      action: { label: 'ウォッチで待ち受けを見る', run: { kind: 'watch', target: 'ws-' + s.id } },
+      actions: grants === 'failed' ? [retryAct('jgrants')] : undefined
     };
   }
   if (/待ち受け(って|とは)/.test(q)) {
@@ -263,27 +337,48 @@ export function watchAnswer(q: string, ctx: ChatContext): ChatReply | null {
   }
   const sum = summaryOf(ctx);
   if (/ウォッチ|待ち受け/.test(q) && /何を|なにを|どれ|一覧|ている|てる|中の|いくつ|何件/.test(q)) {
-    const ms = sum.matters.map(v => v.m).filter((m): m is Matter => !!m);
     const part = (h: string, rows: string[]): string[] => (rows.length ? [h, ...rows] : []);
     const n = sum.changes.length;
+    // 案件のファイルを待っている・読めなかったときは、保存してある題で数えて並べる（中身が無いので段階は言わない。0件とも言わない）
+    const late = mattersLate(ctx);
+    const ms = sum.matters.map(v => v.m).filter((m): m is Matter => !!m);
+    const rows = late
+      ? sum.matters.map(v => `・${v.w.title || v.w.id}（${late === 'waiting' ? '中身を読み込んでいます…' : '中身を読み込めませんでした'}）`)
+      : ms.map(m => `・${m.title}（${stepName(m)}）`);
+    // 前回からの変化を言い切るのに要るファイル（案件・受付中の補助金）が、まだ届いていない・読めなかったら、「変化はありません」とは言わない
+    const unsure = fileWaits(model.data, watchNeeds(state.watch));
+    const changes = [
+      ...(n ? [`前回見たときから、${n}件の変化があります。`] : unsure.waiting.length || unsure.failed.length ? [] : ['前回見たときから、変化はありません。']),
+      ...(unsure.waiting.length ? [`${fileNames(unsure.waiting)}を読み込んでいます…。${n ? '読み込めたら、ほかにも変化があるかもしれません。' : '前回見たときからの変化は、読み込めてから分かります。'}`] : []),
+      ...(unsure.failed.length ? [`${fileNames(unsure.failed)}を読み込めなかったので、前回見たときからの変化を言い切れません。${RETRY_LINE}`] : [])
+    ];
     return {
       text: [
-        `いまウォッチしているのは、案件${ms.length}件、待ち受け${sum.conds.length}件、締切${sum.deadlines.length}件です。`,
-        ...part('追っている案件', ms.map(m => `・${m.title}（${stepName(m)}）`)),
+        `いまウォッチしているのは、案件${rows.length}件、待ち受け${sum.conds.length}件、締切${sum.deadlines.length}件です。`,
+        ...part('追っている案件', rows),
         ...part('待ち受け', sum.conds.map(v => `・「${v.cond.q}」`)),
         ...part('締切', sum.deadlines.map(d => `・${d.title}：${deadlinePhrase(d, today)}`)),
-        n ? `前回見たときから、${n}件の変化があります。` : '前回見たときから、変化はありません。'
+        ...changes
       ].join('\n'),
-      action: { label: 'ウォッチを開く', run: { kind: 'watch' } }
+      action: { label: 'ウォッチを開く', run: { kind: 'watch' } },
+      actions: unsure.failed.length ? unsure.failed.map(retryAct) : undefined
     };
   }
   if (/締切|しめきり/.test(q) && /近|迫|せま/.test(q)) {
     // 並びは締切の札と同じ（締切より前に済ませる手順の期限がまだなら、その期限の近い順。期限を過ぎたものは、受付中のもののあと）
     const list = sum.deadlines;
+    // 受付中の補助金がまだ届いていない・読めなかったら、補助金の締切は、ウォッチに置いたときの日付（いまの一覧で確かめていない）
+    const grants = grantsLate(ctx);
+    const stale =
+      grants && list.some(d => d.key.startsWith(jgrantKey('')))
+        ? [`受付中の補助金（Jグランツ）を${grants === 'waiting' ? '読み込んでいるところなので' : '読み込めなかったので'}、補助金の締切は、ウォッチに置いたときの日付です。${grants === 'failed' ? RETRY_LINE : ''}`]
+        : [];
+    const retry = grants === 'failed' ? [retryAct('jgrants')] : undefined;
     if (list.length) {
       return {
-        text: `ウォッチしている締切は${list.length}件です。近い順に並べます。\n${list.map(d => `・${d.title}：${deadlinePhrase(d, today)}`).join('\n')}`,
-        action: { label: 'ウォッチで締切を見る', run: { kind: 'watch', target: 'w-dl' } }
+        text: [`ウォッチしている締切は${list.length}件です。近い順に並べます。`, ...list.map(d => `・${d.title}：${deadlinePhrase(d, today)}`), ...stale].join('\n'),
+        action: { label: 'ウォッチで締切を見る', run: { kind: 'watch', target: 'w-dl' } },
+        actions: stale.length ? retry : undefined
       };
     }
     // 受付中の補助金を、締切の札と同じ読み方で（同じ補助金の制度に、締切より前に済ませる手順の期限があれば、その期限で並べ、先に言う）。
@@ -293,17 +388,33 @@ export function watchAnswer(q: string, ctx: ChatContext): ChatReply | null {
       .filter(d => deadlineRank(d) === 0)
       .sort(byDeadline)
       .slice(0, 3);
+    // 受付中の補助金が、まだ届いていない・読めなかったら、締切の近いものは「無い」のではなく、まだ見ていない
+    const late = grants
+      ? [
+          grants === 'waiting'
+            ? '受付中の補助金（Jグランツ）は、まだ読み込んでいるところです。読み込めたら、もう一度聞いてください。'
+            : `受付中の補助金（Jグランツ）を読み込めませんでした。${RETRY_LINE}`
+        ]
+      : [];
     return {
       text: [
         'いま、締切をウォッチしているものはありません。「制度をさがす」で「締切をウォッチ」を押すと、ウォッチに並びます。',
-        ...(soon.length ? ['受付中の補助金（Jグランツ）で、締切の近いものは次のとおりです。', ...soon.map(d => `・${d.title}：${deadlinePhrase(d, today)}`)] : [])
+        ...(soon.length ? ['受付中の補助金（Jグランツ）で、締切の近いものは次のとおりです。', ...soon.map(d => `・${d.title}：${deadlinePhrase(d, today)}`)] : []),
+        ...late
       ].join('\n'),
-      action: soon.length
-        ? { label: '受付中の補助金を表示', run: { kind: 'programs', aud: 'all' } }
-        : { label: 'ウォッチを開く', run: { kind: 'watch', target: 'w-dl' } }
+      action:
+        soon.length || grants
+          ? { label: '受付中の補助金を表示', run: { kind: 'programs', aud: 'all' } }
+          : { label: 'ウォッチを開く', run: { kind: 'watch', target: 'w-dl' } },
+      actions: retry
     };
   }
-  const m = /どうなった|その後|続報/.test(q) ? namedMatter(q, ctx, sum) : null;
+  const asked = /どうなった|その後|続報/.test(q);
+  // 案件のファイルを待っている・読めなかったときは、ウォッチしている案件を、動き1件だけの代わりの中身では答えない
+  const late = mattersLate(ctx);
+  const later = asked && late ? laterWatched(q, ctx) : null;
+  if (later && late) return laterAnswer(later, late);
+  const m = asked ? namedMatter(q, ctx, sum) : null;
   if (!m) return null;
   const nx = nextStepName(m);
   const lines = [
@@ -314,13 +425,19 @@ export function watchAnswer(q: string, ctx: ChatContext): ChatReply | null {
       .slice(0, 3)
       .map(e => `・${eventDateLabel(e.date, today)} ${e.text}`)
   ];
-  if (!m.open) lines.push('この案件の未定の点は、まだ整理されていません。');
+  // 案件のファイルを待っている・読めなかったときの m は、動き1件だけの代わり。未定の点・次の節目は「無い」とは言わず、まだ分からないと言う
+  if (late) lines.push(LATER_CONTENT[late]);
+  else if (!m.open) lines.push('この案件の未定の点は、まだ整理されていません。');
   else if (!m.open.length) lines.push('この案件で、未定とされている点はありません。');
   else lines.push('まだ決まっていないこと', ...m.open.map(o => `・${o.q}：${BASIS[o.basis]}${o.due ? `（目安：${o.due}）` : ''}`));
-  if (m.next) lines.push(`次の節目：${m.next.what}`, `時期の目安：${m.next.when}`);
-  else lines.push(nx && isMoving(m) ? `次の段階：${nx}（時期は、まだ示されていません）` : nx ? 'この先の段階には進まない見込みです。' : '最後の段階まで進んでいます。');
+  // 次の節目も、案件のファイルを読み込んでから（上の1行で言う）
+  if (!late) {
+    if (m.next) lines.push(`次の節目：${m.next.what}`, `時期の目安：${m.next.when}`);
+    else lines.push(nx && isMoving(m) ? `次の段階：${nx}（時期は、まだ示されていません）` : nx ? 'この先の段階には進まない見込みです。' : '最後の段階まで進んでいます。');
+  }
   const watched = isWatched(ctx, m.id);
-  if (!watched) lines.push('この案件は、まだウォッチしていません。ウォッチすると、動きがあったときに知らせます。');
+  // 案件のファイルを待っている・読めなかったときは、ウォッチしている案件と同じものかを確かめられないので、「まだウォッチしていません」とは言わない
+  if (!watched && !late) lines.push('この案件は、まだウォッチしていません。ウォッチすると、動きがあったときに知らせます。');
   const up = m.updateIds.find(id => model.upById.has(id));
   return {
     text: lines.join('\n'),
@@ -329,6 +446,7 @@ export function watchAnswer(q: string, ctx: ChatContext): ChatReply | null {
       : up
         ? { label: 'この動きを開く', run: { kind: 'update', id: up } }
         : { label: 'ウォッチを開く', run: { kind: 'watch' } },
+    actions: late === 'failed' ? [retryAct('matters')] : undefined,
     source: sourceOf(m),
     sources: linksOf(m)
   };

@@ -5,6 +5,7 @@
  */
 import type { ChatAction, ChatTurn } from '../../../shared/chat.ts';
 import type { ViewId } from '../content.ts';
+import type { OptionalKey } from '../data/load.ts';
 import type { Model } from '../data/model.ts';
 import type { Condition, WatchState } from '../lib/watch.ts';
 import type { UiState } from '../state/store.ts';
@@ -38,7 +39,12 @@ export type ViewAction =
   /** 支出先の法人を1つ開く（法人番号、13桁） */
   | { kind: 'payee'; id: string }
   /** さがす を、このことばで開く */
-  | { kind: 'search'; query: string };
+  | { kind: 'search'; query: string }
+  /**
+   * 起動のあとに届くファイルを1つ読み直す（画面の「もう一度読み込む」と同じ：store.retryFile）。
+   * 手元の答えだけが、そのファイルを読めなかったときに、答えの下のボタンとして付ける（サーバーからは届かない）
+   */
+  | { kind: 'retry'; file: OptionalKey };
 
 /** サーバーの操作（ChatAction）は、どれもそのまま画面の操作として実行できる（できなければ、型の検査で止まる） */
 export const asViewAction = (a: ChatAction): ViewAction => a;
@@ -47,6 +53,11 @@ export const asViewAction = (a: ChatAction): ViewAction => a;
 export interface ReplyAction {
   label: string;
   run: ViewAction;
+  /**
+   * いまは押しても何も起きない（読み直しのボタンで、そのファイルを読み直しているあいだ）。ボタンは同じ場所に置いたまま、押せないことを伝える
+   * （消すと、キーボードで押した人のフォーカスが行き場をなくす）
+   */
+  busy?: boolean;
 }
 
 /**
@@ -71,6 +82,7 @@ export interface FigureItem {
  * limit：上限で止まった（答えは残す）／refusal：AIが答えを控えた（答えの文と出典は捨て、画面を動かしたボタンは残す）／
  * error：途中で失敗した（届いた分は残す）／wait：使いすぎで受け付けられなかった（待ち時間つき）／
  * fallback：AIにつながらないので、かんたん応答が答えた（画面は、答えのいちばん上に「かんたん応答」と並べて出す）／stopped：利用者が止めた
+ * （答えのもとにして読めなかったファイルを読み直した結果は、これとは別に持つ：chat/controller.ts の ChatMessage.fileNote）
  */
 export interface ChatNote {
   kind: 'limit' | 'refusal' | 'error' | 'wait' | 'fallback' | 'stopped';

@@ -99,6 +99,19 @@ const latestSpent = p => {
   return null;
 };
 
+/**
+ * 書体が届くまで待つ。書体は、最初の画面が使えるようになり、データの読み込みが落ち着いてから読む（src/main.tsx・App.tsx）。
+ * 届くと文字の形が変わり、上の行の高さが数px変わる（ブラウザーは見ている所がずれないよう、スクロール位置を直す）。
+ * 位置を測るまえに、書体がそろうのを待つ。書体を配らないビルドでは、すぐ戻る
+ */
+async function fontsSettled(page) {
+  await page.waitForFunction(() => document.fonts.size > 0, null, { timeout: 8000 }).catch(() => undefined);
+  await page.evaluate(async () => {
+    await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+    await document.fonts.ready;
+  });
+}
+
 async function getJson(file) {
   const res = await fetch(BASE + 'data/' + file);
   if (!res.ok) throw new Error(`${file}: ${res.status}`);
@@ -305,6 +318,8 @@ async function run() {
 
       /* ---------- ことばを打つ ---------- */
       const input = page.locator('#pjQ');
+      // 書体が打っているあいだに届くと、上の行の高さが変わってスクロール位置が数px動く。打つ前に書体がそろうのを待つ
+      await fontsSettled(page);
       await page.evaluate(() => window.scrollTo(0, 120));
       await input.focus();
       const before = await page.evaluate(() => ({ len: history.length, y: scrollY }));
@@ -792,6 +807,13 @@ async function run() {
           y: Math.round(document.querySelector('#pjQ').getBoundingClientRect().top)
         }));
         check(where, '読み込み中も、検索欄と選択欄は出ている（選択欄は読み込めるまで押せない）', st.input && st.disabled.length === 3 && st.disabled.every(Boolean), st);
+        if (size === SIZES[0] && scheme === 'light') {
+          // 待つのが長くなったら（4秒）、灰色の箱だけでなく、まだ読み込んでいることを言葉で伝える
+          check(where, '読み込み中：はじめは言葉を足さない', (await p3.locator('#v-projects .wait-note').count()) === 0);
+          await p3.waitForSelector('#v-projects .pj-sk-wrap .wait-note', { timeout: 8000 });
+          const note = await p3.locator('#v-projects .wait-note').innerText();
+          check(where, '読み込み中：待つのが長くなったら、まだ読み込んでいると言葉で伝える', note.includes('まだ読み込んでいます') && note.includes('事業のデータ'), note);
+        }
         await p3.locator('#pjQ').type('保育');
         release();
         await p3.waitForSelector('#v-projects .pj-list > li');

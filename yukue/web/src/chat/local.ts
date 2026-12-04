@@ -5,6 +5,7 @@
  * 答えの根拠は、画面に出しているデータだけ。お金の流れの数字には、予算データ（yukue/data/budget）の出典のリンクを付ける。
  */
 import { AI_PROFILE_NONE, AUD, CHAT_FOOTNOTE, CHAT_MODE_LABEL, LV, typeInfo, type AudId } from '../content.ts';
+import { fileUnsure } from '../data/fileState.ts';
 import { apiBase } from '../lib/api.ts';
 import { dayLabel, daysBetween, jstDayOf, parseYmd, slashDate } from '../lib/dates.ts';
 import { cutNextText, cutoffOf, namesDate, statusLine, statusWord } from '../lib/find.ts';
@@ -16,6 +17,7 @@ import { profileSummary } from '../lib/profile.ts';
 import { isHttps, isPassedLaw, safeLinks, pickByTheme, resolveBriefing, stageName } from '../lib/updates.ts';
 import { applyProgramOf } from '../state/store.ts';
 import type { Briefing, BudgetFile, DrillItem, FlowSource, FlowUse, Program, SourceLink, ThemeId, UpdateItem } from '../types.ts';
+import { retryAct } from './actions.ts';
 import type { ChatContext, ChatProvider, ChatReply } from './types.ts';
 import { watchAnswer } from './watch.ts';
 
@@ -318,14 +320,32 @@ export function briefLead(briefing: Briefing | null, tops: readonly { update: Pi
   return ago != null && ago > 0 ? `${head}${ago}日前のまとめで、きょうの分ではありません。` : head;
 }
 
+/** 動きのまとめ（briefing.json）が、まだ届いていない・読めなかったときに、はじめに言う1行 */
+const BRIEF_LATE = {
+  waiting: '動きのまとめは、まだ読み込んでいるところです（読み込めたら、もう一度聞いてください）。',
+  failed: '動きのまとめを読み込めませんでした（下のボタンで、もう一度読み込めます）。'
+} as const;
+
+/**
+ * 「きょうのまとめは？」。まとめのファイルが、まだ届いていない・読めなかったときは、そう言ってから、
+ * 集めた動きから選んだもの（resolveBriefing。はじめの文は、そこから選んだと言う：briefLead）を答える。
+ * 読めなかったときは、答えの下に、まとめだけを読み直すボタン（retryAct）
+ */
 function ansBrief(ctx: ChatContext): ChatReply {
   const { model } = ctx;
+  const late = fileUnsure(model.data, 'briefing');
+  const retry = late === 'failed' ? { actions: [retryAct('briefing')] } : {};
   const tops = resolveBriefing(model.data.briefing, model.updates).slice(0, 3);
-  if (!tops.length) return ansUpdates(undefined, false, ctx);
+  if (!tops.length) {
+    const a = ansUpdates(undefined, false, ctx);
+    // 届いたときに1回実行するのは action（無ければ actions の1つめ）。読み直しのボタンは、押されたときだけ動くように、action を必ず置く
+    return late ? { ...a, text: `${BRIEF_LATE[late]}\n${a.text}`, action: a.action ?? { label: '政策の動きを表示', run: { kind: 'updates', type: 'all', theme: 'all' } }, ...retry } : a;
+  }
   const names = [...new Set(tops.flatMap(t => t.update.links.map(l => l.name)))].slice(0, 4);
   return {
-    text: `${briefLead(model.data.briefing, tops, ctx.today)}\n${tops.map(t => `・${t.text}${stageNote(t.update)}`).join('\n')}`,
+    text: `${late ? BRIEF_LATE[late] + '\n' : ''}${briefLead(model.data.briefing, tops, ctx.today)}\n${tops.map(t => `・${t.text}${stageNote(t.update)}`).join('\n')}`,
     action: { label: '政策の動きを表示', run: { kind: 'updates', type: 'all', theme: 'all' } },
+    ...retry,
     source: names.length ? `出典：${names.join('、')}` : undefined,
     sources: updateLinks(tops.map(t => t.update))
   };

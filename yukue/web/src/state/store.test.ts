@@ -3,6 +3,7 @@ import { PAGE_SIZE, type ViewId } from '../content.ts';
 import { POOL_ID } from '../lib/flowModel.ts';
 import { readCond } from '../lib/watch.ts';
 import { fakeStorage, jgrant, makeModel, matter, program, update } from '../test/fixtures.ts';
+import { DATA_FILES } from '../data/load.ts';
 import { AppStore, applyProgramOf, currentFlow, findModeOf, viewFromHash, type Env } from './store.ts';
 
 function setup(opts: { hash?: string; overlay?: boolean; updates?: ReturnType<typeof update>[] } = {}) {
@@ -423,5 +424,66 @@ describe('ウォッチ', () => {
     expect(store.getState()).toMatchObject({ view: 'watch', reveal: { kind: 'watch', id: 'wm-gian:a' } });
     store.showJGrant('j1');
     expect(store.getState()).toMatchObject({ view: 'find', findMode: 'jgrants', jgQuery: '', reveal: { kind: 'jg', id: 'j1' } });
+  });
+});
+
+describe('起動のあとに届いたファイル（replaceModel）', () => {
+  let ls: ReturnType<typeof fakeStorage>;
+  beforeEach(() => {
+    ls = fakeStorage();
+    vi.stubGlobal('localStorage', ls);
+  });
+  afterEach(() => vi.unstubAllGlobals());
+
+  const env = (hash: string): Env => ({ readHash: () => hash, writeHash: () => undefined, isOverlay: () => false, now: () => new Date('2026-12-02T03:00:00.000Z') });
+  const waiting = { waiting: [DATA_FILES.matters] };
+  const landed = { matters: { generatedAt: '', items: [matter({ id: 'm:hosei2', title: '第2次補正予算' })] } };
+
+  it('アドレスの案件（#watch/案件）がまだ届いていなければ、届いたときに見せる。読む人が何もしていなければ', () => {
+    const store = new AppStore(makeModel(waiting), env('watch/m:hosei2'));
+    expect(store.getState()).toMatchObject({ view: 'watch', arg: 'm:hosei2', reveal: null });
+    const next = makeModel(landed);
+    store.replaceModel(next, { reveal: true });
+    expect(store.model).toBe(next);
+    expect(store.getState().reveal).toMatchObject({ kind: 'watch', id: 'wa-m:hosei2' });
+  });
+
+  it('読む人が先に操作していたら（打った文字・押したもの）、届いても動かさず、打った文字もそのまま', () => {
+    const store = new AppStore(makeModel(waiting), env('watch/m:hosei2'));
+    store.setJgQuery('省エネ');
+    store.replaceModel(makeModel(landed), { reveal: true });
+    expect(store.getState()).toMatchObject({ view: 'watch', jgQuery: '省エネ', reveal: null });
+    // reveal が false（画面ができてから、キー・ポインター・スクロールがあった）ときも動かさない
+    const quiet = new AppStore(makeModel(waiting), env('watch/m:hosei2'));
+    quiet.replaceModel(makeModel(landed), { reveal: false });
+    expect(quiet.getState().reveal).toBeNull();
+  });
+
+  it('ほかの画面へ移っていたら、もどっても前のアドレスの相手には動かさない', () => {
+    const store = new AppStore(makeModel(waiting), env('watch/m:hosei2'));
+    store.go('home');
+    store.replaceModel(makeModel(landed), { reveal: true });
+    expect(store.getState()).toMatchObject({ view: 'home', reveal: null });
+  });
+
+  it('届いたあとも、変化のまとめは作り直す（前の model のまとめを使い回さない）', () => {
+    // 前に追っていた案件（案件のファイルにだけあるもの）。ファイルが届くまでは、中身が分からない
+    ls.setItem('yukue.watch', JSON.stringify({ matters: [{ id: 'm:hosei2', cur: 0, title: '第2次補正予算' }], conds: [], deadlines: [], follow: [], seen: '2026-12-01T00:00:00.000Z' }));
+    const store = new AppStore(makeModel(waiting), env(''));
+    const before = store.watchSummary();
+    expect(before.matters.map(v => [v.w.id, !!v.m])).toEqual([['m:hosei2', false]]);
+    store.replaceModel(makeModel(landed));
+    const after = store.watchSummary();
+    expect(after).not.toBe(before);
+    expect(after.matters.map(v => v.m?.title)).toEqual(['第2次補正予算']);
+  });
+
+  it('「もう一度読み込む」は、App.tsx がわたした読み直しに、そのファイルの名前でたのむ', () => {
+    const retryFile = vi.fn();
+    const store = new AppStore(makeModel(), env(''), { retryFile });
+    store.retryFile('jgrants');
+    expect(retryFile).toHaveBeenCalledWith('jgrants');
+    // わたされていなければ、何もしない
+    expect(() => new AppStore(makeModel(), env('')).retryFile('run')).not.toThrow();
   });
 });

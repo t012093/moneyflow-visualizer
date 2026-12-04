@@ -4,8 +4,8 @@ import { describe, expect, it } from 'vitest';
 import files from '../data/files.json';
 import { cleanCalendar, cleanJGrants, cleanPrograms, cleanUpdates, isBudget } from '../data/load.ts';
 import { budget as fixtureBudget, jgrant, matter, program, update } from '../test/fixtures.ts';
-import type { BudgetFile, CalendarEntry, Matter, MattersFile } from '../types.ts';
-import { briefHeading, briefQuestion, grantCounts, homeAgenda, isOpenGrant, shareText, spendingBar, type AgendaInput } from './home.ts';
+import type { BudgetFile, CalendarEntry, Matter, MattersFile, SourceStatus } from '../types.ts';
+import { amountLabel, briefHeading, briefQuestion, grantCounts, homeAgenda, isOpenGrant, projectsFigure, shareText, spendingBar, type AgendaInput } from './home.ts';
 import { buildWatchIndex, NEAR_DAYS } from './watch.ts';
 
 const TODAY = '2026-12-03';
@@ -18,7 +18,9 @@ describe('spendingBar', () => {
 
   it('8つの使いみちを大きい順に並べ、割合の合計は1。いちばん大きいものに名前を出す', () => {
     const bar = spendingBar(budget);
-    expect(bar.total).toBe(122.31);
+    // 総額は公表の正確な金額から（0.01兆円に丸めた fy.total の 122.31 ではない）。書き方はお金の流れの画面と同じ
+    expect(bar.total).toBeCloseTo(122.309247035, 9);
+    expect(amountLabel(bar.totalAmount)).toBe('122.3兆円');
     expect(bar.segments.map(s => s.id)).toEqual([...budget.use].sort((a, b) => b.v - a.v).map(u => u.id));
     expect(bar.segments.reduce((s, x) => s + x.share, 0)).toBeCloseTo(1, 10);
     expect(bar.largest?.id).toBe(bar.segments[0]?.id);
@@ -31,6 +33,30 @@ describe('spendingBar', () => {
     expect(bar.change).toEqual({ dir: 'up', amount: '+7兆1,114億円', rate: '+6.2%', word: '増' });
   });
 
+  it('使いみちの金額・帯の長さ・並び順は、公表の正確な金額から（丸めた v からは出さない）', () => {
+    // 丸めた v ではほぼ同じでも、正確な金額では順が入れかわる2つの使いみち
+    const b: BudgetFile = {
+      ...fixtureBudget,
+      use: [
+        { ...fixtureBudget.use[0]!, id: 'a', v: 0.05, exact: { oku: 456.46721, okuPrev: 400, src: 'x', where: '' } },
+        { ...fixtureBudget.use[0]!, id: 'b', v: 0.05, exact: { oku: 498.2, okuPrev: 400, src: 'x', where: '' } },
+        { ...fixtureBudget.use[0]!, id: 'c', v: 2.35, exact: { oku: 23456.95, okuPrev: 20000, src: 'x', where: '' } }
+      ]
+    };
+    const bar = spendingBar(b);
+    expect(bar.segments.map(x => x.id)).toEqual(['c', 'b', 'a']);
+    expect(bar.segments.map(x => amountLabel(x.amount))).toEqual(['2.3兆円', '498億円', '456億円']);
+    const sum = 456.46721 + 498.2 + 23456.95;
+    [23456.95 / sum, 498.2 / sum, 456.46721 / sum].forEach((want, i) => expect(bar.segments[i]!.share).toBeCloseTo(want, 12));
+  });
+
+  it('正確な金額がなければ、v（兆円）で書く', () => {
+    const bar = spendingBar(fixtureBudget);
+    expect(amountLabel(bar.totalAmount)).toBe('122.3兆円');
+    expect(bar.total).toBe(122.31);
+    expect(amountLabel(bar.segments[0]!.amount)).toBe('39.1兆円');
+  });
+
   it('正確な金額がなければ、増減は出さない（増減の出典もない）', () => {
     expect(spendingBar(fixtureBudget).change).toBeNull();
     expect(spendingBar(fixtureBudget).sources.change).toBeNull();
@@ -40,6 +66,41 @@ describe('spendingBar', () => {
     expect(shareText(0.3193)).toBe('32%');
     expect(shareText(0.0183)).toBe('2%');
     expect(shareText(0.004)).toBe('1%未満');
+  });
+});
+
+describe('projectsFigure（事業と支出先の数は、収集の記録から。大きなファイルは読まない）', () => {
+  const rs = (over: Partial<SourceStatus>): SourceStatus => ({ id: 'rs', name: '行政事業レビュー', kind: 'api', url: 'https://rssystem.go.jp', ok: true, fetched: 0, added: 0, ms: 0, ...over });
+
+  it('取り込んだ数（held）を出す。手で取り込むもの（refresh: manual）でも、取れなかった印があっても', () => {
+    expect(projectsFigure('ready', [rs({ refresh: 'manual', ok: false, held: { projects: 5826, payees: 19632 } })])).toEqual({ kind: 'counts', projects: 5826, payees: 19632 });
+  });
+
+  it('held の無い古い記録は、取れた数を事業の数にする（支出先の数は出さない）', () => {
+    expect(projectsFigure('ready', [rs({ fetched: 5000 })])).toEqual({ kind: 'counts', projects: 5000, payees: null });
+    // 取れなかった古い記録の fetched は、数ではない
+    expect(projectsFigure('ready', [rs({ ok: false, fetched: 0 })]).kind).toBe('none');
+  });
+
+  it('記録に行政事業レビューが無い・記録がまだ無い：数の代わりに、そう書く（0 と書かない）', () => {
+    expect(projectsFigure('ready', [])).toEqual({ kind: 'none', text: '事業の数は、収集の記録にありません。' });
+    expect(projectsFigure('absent', null)).toEqual({ kind: 'none', text: '事業の数は、まだ収集の記録にありません。' });
+  });
+
+  it('読み込み中・読めなかった', () => {
+    expect(projectsFigure('loading', null)).toEqual({ kind: 'loading' });
+    expect(projectsFigure('failed', null)).toEqual({ kind: 'failed' });
+  });
+
+  it('実際の収集の記録（yukue/data/runs/datasets.json）から', () => {
+    const run = JSON.parse(readFileSync(fileURLToPath(new URL('../../../data/runs/datasets.json', import.meta.url)), 'utf8')) as { sources: SourceStatus[] };
+    const real = run.sources.find(s => s.id === 'rs');
+    const fig = projectsFigure('ready', run.sources);
+    expect(fig.kind).toBe('counts');
+    if (fig.kind !== 'counts') return;
+    expect(fig.projects).toBe(real?.held?.projects);
+    expect(fig.payees).toBe(real?.held?.payees);
+    expect(fig.projects).toBeGreaterThan(1000);
   });
 });
 

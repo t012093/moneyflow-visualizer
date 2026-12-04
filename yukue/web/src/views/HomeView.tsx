@@ -2,21 +2,20 @@
  * ホーム。はじめての人が数秒で「何のサイトか」をつかめるように、スクロールしなくても見える所に、
  * 何のサイトかの一行、まとめてさがす欄、お金のゆくえ（8つの使いみちの帯）を出す。
  * その下に、それぞれの画面へつながる小さなまとまり：きょうの動き、ウォッチ中の動き、締切と予定、
- * 事業と支出先・制度と補助金の数、データの新しさの一行。
+ * 事業と支出先（収集の記録にある数。大きなファイルは読まない）・制度と補助金の数、データの新しさの一行。
  * 決まりごと（帯・締切と予定・数・新しさ）は lib/home.ts。
  */
-import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import { useMemo, type FormEvent } from 'react';
 import { Chip, Dot, SrcLink } from '../components/Bits.tsx';
+import { FileNote, fileWaits, watchNeeds } from '../components/FileNote.tsx';
 import { Ic } from '../components/Icons.tsx';
 import { typeInfo } from '../content.ts';
-import { loadRsIndex, loadRsPayees, useLazy } from '../data/lazy.ts';
-import { DATA_FILES } from '../data/load.ts';
+import { fileStatus, type OptionalKey } from '../data/load.ts';
 import { useRunRecords, type RunRecords } from '../data/runs.ts';
 import { collectionStatus, DATA_CREDITS, groupLine, JGRANTS_PORTAL } from '../lib/about.ts';
 import { shortDate, stampJst, todayJst } from '../lib/dates.ts';
 import { shortSourceName } from '../lib/flowDetail.ts';
-import { briefHeading, briefQuestion, grantCounts, homeAgenda, shareText, spendingBar, type HomeAgendaRow } from '../lib/home.ts';
-import { fetchJGrants, isAbsentReason } from '../lib/jgrantsFile.ts';
+import { amountLabel, briefHeading, briefQuestion, grantCounts, homeAgenda, projectsFigure, shareText, spendingBar, type HomeAgendaRow } from '../lib/home.ts';
 import { localBoxId } from '../lib/nav.ts';
 import { count } from '../lib/projects.ts';
 import { plainSearchArg } from '../lib/search/arg.ts';
@@ -24,7 +23,7 @@ import { pickByTheme, resolveBriefing, safeLinks, stageName } from '../lib/updat
 import { changeMeta, hasWatches } from '../lib/watch.ts';
 import { useApp, useUi } from '../state/context.ts';
 import { routeHref, textArg } from '../state/route.ts';
-import type { JGrantsFile, UpdateItem } from '../types.ts';
+import type { UpdateItem } from '../types.ts';
 import '../styles/home.css';
 
 /** 「予算 ・ 国会審議 ・ 財務省」のような一行（無いものは飛ばす） */
@@ -37,7 +36,7 @@ export function HomeView() {
   const { data } = model;
   const today = todayJst(store.now());
   // 収集の記録（政策の動きと補助金・事業と目録）。「このサイトについて」と同じものから、データの新しさを書く
-  const records = useRunRecords(data.run, data.missing);
+  const records = useRunRecords(data, () => store.retryFile('run'));
 
   return (
     <section className="view home" id="v-home" data-view="home">
@@ -52,7 +51,7 @@ export function HomeView() {
         <AgendaBlock today={today} />
       </div>
       <div className="home-figs">
-        <ProjectsFigure />
+        <ProjectsFigure record={records.datasets} />
         <GrantsFigure today={today} />
       </div>
       <Freshness records={records} today={today} />
@@ -115,9 +114,10 @@ function MoneyBlock() {
           </a>
         </h2>
         <p className="hm-fy">{`${fy.label} ${fy.kind}`}</p>
+        {/* 金額は、お金の流れの画面と同じく公表の正確な金額から（lib/home.ts の spendingBar） */}
         <p className="hm-total">
-          <b>{fy.total.toFixed(2)}</b>
-          <small>兆円</small>
+          <b>{bar.totalAmount.num}</b>
+          <small>{bar.totalAmount.unit}</small>
         </p>
         {bar.change && (
           <p className="hm-chg" data-dir={bar.change.dir}>
@@ -131,7 +131,7 @@ function MoneyBlock() {
         {largest && (
           <p className="hm-lead" aria-hidden="true">
             <span className="hm-lead-n">{largest.name}</span>
-            <span>{`${largest.cho.toFixed(2)}兆円 ・ ${shareText(largest.share)}`}</span>
+            <span>{`${amountLabel(largest.amount)} ・ ${shareText(largest.share)}`}</span>
           </p>
         )}
         {/* 帯は目で見るためのもの。読み上げとキーボードは、下の一覧を使う */}
@@ -142,7 +142,7 @@ function MoneyBlock() {
               className="hm-seg"
               href={flowOf(s.id)}
               tabIndex={-1}
-              title={`${s.name} ${s.cho.toFixed(2)}兆円（${shareText(s.share)}）`}
+              title={`${s.name} ${amountLabel(s.amount)}（${shareText(s.share)}）`}
               style={{ flexGrow: s.share, background: model.themeVar(s.theme) }}
             />
           ))}
@@ -154,8 +154,8 @@ function MoneyBlock() {
                 <Dot color={model.themeVar(s.theme)} />
                 <span className="hm-ln">{short(s.id, s.name)}</span>
                 <span className="hm-lv">
-                  {s.cho.toFixed(2)}
-                  <small>兆円</small>
+                  {s.amount.num}
+                  <small>{s.amount.unit}</small>
                 </span>
                 <span className="hm-ls">{shareText(s.share)}</span>
               </a>
@@ -178,12 +178,16 @@ function MoneyBlock() {
 
 /* ---------- 動きのまとめ（きょうのものでなければ、その日の名前で） ---------- */
 
+const BRIEF_FILES: readonly OptionalKey[] = ['briefing'];
+
 function BriefBlock() {
   const { store, chat, model } = useApp();
   const { data } = model;
   const today = todayJst(store.now());
   const stamp = stampJst(data.updates.generatedAt);
-  const tops = useMemo(() => resolveBriefing(data.briefing, model.updates).slice(0, 3), [data.briefing, model.updates]);
+  // まとめが届くまでは、代わりの動きも出さない（届いたときに、押せるものが入れかわらないように）。読めなかったら、代わりの動きと、そう伝える1行
+  const waiting = fileStatus(data, 'briefing').state === 'waiting';
+  const tops = useMemo(() => (waiting ? [] : resolveBriefing(data.briefing, model.updates).slice(0, 3)), [waiting, data.briefing, model.updates]);
   const sources = tops.reduce((n, t) => n + safeLinks(t.update.links).length, 0);
   // まとめの日（無ければ、動きを集めた日）。きょうのものでなければ「きょうの動き」とは言わない（AIに聞く質問も、同じ言い方で）
   const heading = briefHeading(data.briefing?.date ?? stamp?.ymd, today);
@@ -203,8 +207,9 @@ function BriefBlock() {
             <span className="brief-m">{metaLine([typeInfo(u.type).n, stageName(u), u.ministry])}</span>
           </button>
         ))}
-        {!tops.length && <p className="empty">動きのまとめは、まだありません。</p>}
+        {waiting ? <FileNote keys={BRIEF_FILES} /> : !tops.length && <p className="empty">動きのまとめは、まだありません。</p>}
       </div>
+      {!waiting && <FileNote keys={BRIEF_FILES} />}
       <p className="brief-foot">
         {data.briefing?.method === 'ai' && tops.length > 0 && <span className="tag">AI要約</span>}
         {tops.length > 0 && <span>{`一次情報 ${sources}件にもとづく`}</span>}
@@ -228,6 +233,10 @@ function WatchBlock({ today }: { today: string }) {
   const follow = st.watch.follow;
   const followed = useMemo(() => follow.flatMap(t => pickByTheme(model.updates, t, 1, today)), [model.updates, follow, today]);
   const rowMeta = (u: UpdateItem): string => metaLine([model.themeName(u.theme), typeInfo(u.type).n, stageName(u)]);
+  // ウォッチ中の案件・待ち受け・補助金の締切は、そのファイルが届くまで（読めなかったときも）変化を言い切れない
+  const needs = watchNeeds(st.watch);
+  const unsure = fileWaits(model.data, needs);
+  const quiet = unsure.waiting.length > 0 || unsure.failed.length > 0;
   return (
     <section className="home-watch" aria-labelledby="homeWatchH">
       <h2 className="sec-h" id="homeWatchH">
@@ -260,7 +269,8 @@ function WatchBlock({ today }: { today: string }) {
               </button>
             ))}
       </div>
-      {!sum.changes.length && !sum.upcoming.length && (
+      <FileNote keys={needs} />
+      {!sum.changes.length && !sum.upcoming.length && !quiet && (
         <p className="empty">
           {hasWatches(st.watch)
             ? '前回見たときから、変化はありません。これからの締切や節目も、いまはありません。'
@@ -312,6 +322,8 @@ function WatchBlock({ today }: { today: string }) {
 const DAYS_SPAN = 30;
 /** これより近いものは、色を変えて目立たせる */
 const NEAR_DAYS = 7;
+/** 締切と予定に入るもの（起動のあとに届くことがある） */
+const AGENDA_FILES: readonly OptionalKey[] = ['calendar', 'jgrants', 'matters'];
 
 function AgendaLeft({ row }: { row: HomeAgendaRow }) {
   if (row.days == null)
@@ -358,6 +370,9 @@ function AgendaBlock({ today }: { today: string }) {
       ),
     [data.calendar, data.jgrants.items, model, today]
   );
+  // まだ届いていない・読めなかったものがあるときは、「ありません」と言い切らない（届けば、ここに入る）
+  const unsure = fileWaits(data, AGENDA_FILES);
+  const quiet = unsure.waiting.length > 0 || unsure.failed.length > 0;
   return (
     <section className="home-agenda" aria-labelledby="homeAgendaH">
       <h2 className="sec-h" id="homeAgendaH">
@@ -390,8 +405,9 @@ function AgendaBlock({ today }: { today: string }) {
           })}
         </ol>
       ) : (
-        <p className="empty">公表されている締切と予定は、いまのところありません。</p>
+        !quiet && <p className="empty">公表されている締切と予定は、いまのところありません。</p>
       )}
+      <FileNote keys={AGENDA_FILES} what="締切と予定" />
       {agenda.moreGrants ? (
         <button className="lnk ag-more" type="button" onClick={() => store.setFindMode('jgrants')}>
           受付中の補助金を、締切の近い順にもっと見る
@@ -409,34 +425,6 @@ function AgendaBlock({ today }: { today: string }) {
 
 /* ---------- 事業と支出先、制度・補助金 ---------- */
 
-/**
- * 画面に入ってきたら true（見えない所の大きなファイルは、読まない）。
- * 広い画面でも、最初に見える所の少し下にある数のために3MBを読まないよう、余白は小さめにする
- */
-function useNear(ref: React.RefObject<HTMLElement | null>): boolean {
-  const [near, setNear] = useState(false);
-  useEffect(() => {
-    const el = ref.current;
-    if (!el || near) return;
-    if (typeof IntersectionObserver === 'undefined') {
-      setNear(true);
-      return;
-    }
-    const io = new IntersectionObserver(es => {
-      if (es.some(e => e.isIntersecting)) setNear(true);
-    }, { rootMargin: '120px 0px' });
-    io.observe(el);
-    return () => io.disconnect();
-  }, [ref, near]);
-  return near;
-}
-
-const loadProjectCounts = async (): Promise<{ projects: number; corps: number }> => {
-  const [index, payees] = await Promise.all([loadRsIndex(), loadRsPayees()]);
-  return { projects: index.totals.projects, corps: payees.items.length };
-};
-const waitForView = (): Promise<never> => new Promise<never>(() => undefined);
-
 /** 数の1行（大きな数と小さな単位）。読み込み中は「—」で場所をとり、読み上げない */
 function FigLine({ n, unit, near }: { n: number | null; unit: string; near?: boolean }) {
   return (
@@ -450,31 +438,36 @@ function FigLine({ n, unit, near }: { n: number | null; unit: string; near?: boo
 /** 行政事業レビューの出典（データの source と同じ。lib/about.ts の DATA_CREDITS） */
 const RS_CREDIT = DATA_CREDITS[0] ?? null;
 
-function ProjectsFigure() {
-  const ref = useRef<HTMLElement>(null);
-  const near = useNear(ref);
-  const counts = useLazy(near ? loadProjectCounts : waitForView, near ? 'home-rs' : 'home-rs-wait');
-  const ready = counts.status === 'ready' ? counts.value : null;
+/**
+ * 事業と支出先の数。収集の記録（runs/datasets.json。データの新しさの一行と同じもの）にある、取り込んだ数を出す。
+ * 数のために、数MBある事業と支出先のファイルは読まない（lib/home.ts の projectsFigure）
+ */
+function ProjectsFigure({ record }: { record: RunRecords['datasets'] }) {
+  const fig = projectsFigure(record.state, record.report?.sources ?? null);
   return (
-    <section className="panel fig-card" ref={ref} aria-labelledby="homeProjectsH" aria-busy={counts.status === 'loading'}>
+    <section className="panel fig-card" aria-labelledby="homeProjectsH" aria-busy={fig.kind === 'loading'}>
       <h2 className="fig-h" id="homeProjectsH">
         <Ic name="layers" />
         事業と支出先
       </h2>
-      {counts.status === 'error' ? (
-        <div className="fig-fail" role={counts.kind === 'absent' ? 'status' : 'alert'}>
-          <p>{counts.kind === 'absent' ? '事業のデータは、まだ取り込まれていません。' : '事業の数を読み込めませんでした。'}</p>
-          {counts.kind !== 'absent' && (
-            <button className="lnk" type="button" onClick={counts.retry}>
+      {fig.kind === 'failed' ? (
+        <div className="fig-fail" role="alert">
+          <p>事業の数を読み込めませんでした。</p>
+          {record.retry && (
+            <button className="lnk" type="button" onClick={record.retry}>
               もう一度読み込む
             </button>
           )}
         </div>
+      ) : fig.kind === 'none' ? (
+        <div className="fig-fail" role="status">
+          <p>{fig.text}</p>
+        </div>
       ) : (
         <p className="fig-n">
-          {counts.status === 'loading' && <span className="sr">事業の数を読み込んでいます</span>}
-          <FigLine n={ready?.projects ?? null} unit="の事業" />
-          <FigLine n={ready?.corps ?? null} unit="の支出先（法人）" />
+          {fig.kind === 'loading' && <span className="sr">事業の数を読み込んでいます</span>}
+          <FigLine n={fig.kind === 'counts' ? fig.projects : null} unit="の事業" />
+          {(fig.kind === 'loading' || fig.payees != null) && <FigLine n={fig.kind === 'counts' ? fig.payees : null} unit="の支出先（法人）" />}
         </p>
       )}
       <p className="fig-s">国の事業ごとの予算と、お金が渡った先（行政事業レビュー）</p>
@@ -488,46 +481,40 @@ function ProjectsFigure() {
   );
 }
 
-/** 「もう一度読み込む」で読めた補助金のファイル（このタブを開いているあいだ使う） */
-let grantsReloaded: JGrantsFile | null = null;
-
 function GrantsFigure({ today }: { today: string }) {
   const { store, model } = useApp();
-  const [again, setAgain] = useState<{ busy: boolean; reason: string; file: JGrantsFile | null }>({ busy: false, reason: '', file: grantsReloaded });
-  const file = again.file ?? model.data.jgrants;
-  const missing = again.file ? undefined : model.data.missing.find(m => m.path === DATA_FILES.jgrants);
-  const items = file.items;
+  // 補助金のファイルは、起動のあとに届くことがある（届けば数が入る）。読み直しも同じ道（store.retryFile）
+  const status = fileStatus(model.data, 'jgrants');
+  const waiting = status.state === 'waiting';
+  const items = model.data.jgrants.items;
   const n = useMemo(() => grantCounts(items, today), [items, today]);
-  const retry = async (): Promise<void> => {
-    setAgain({ busy: true, reason: '', file: null });
-    try {
-      const f = await fetchJGrants();
-      grantsReloaded = f;
-      setAgain({ busy: false, reason: '', file: f });
-    } catch (e) {
-      setAgain({ busy: false, reason: e instanceof Error ? e.message : String(e), file: null });
-    }
-  };
-  // まだ集めていない（ファイルが置かれていない）・読めなかった・読めた（受付中が0件でも、0と出す）
-  const reason = again.reason || missing?.reason || '';
-  const absent = !!missing && isAbsentReason(reason);
+  // まだ集めていない（ファイルが置かれていない）・読めなかった、は読み込みが付けた kind で分ける。読めたら、受付中が0件でも0と出す
   return (
-    <section className="panel fig-card" aria-labelledby="homeGrantsH">
+    <section className="panel fig-card" aria-labelledby="homeGrantsH" aria-busy={waiting}>
       <h2 className="fig-h" id="homeGrantsH">
         <Ic name="gift" />
         制度・補助金
       </h2>
-      {missing ? (
-        <div className="fig-fail" role="status">
-          <p>{absent ? '受付中の補助金は、まだ集めていません。' : '受付中の補助金のデータを、読み込めませんでした。'}</p>
-          <button className="lnk" type="button" disabled={again.busy} onClick={() => void retry()}>
-            {again.busy ? '読み込んでいます…' : 'もう一度読み込む'}
+      {status.state === 'missing' ? (
+        <div className="fig-fail" role="status" tabIndex={-1}>
+          <p>{status.file.kind === 'absent' ? '受付中の補助金は、まだ集めていません。' : '受付中の補助金のデータを、読み込めませんでした。'}</p>
+          <button
+            className="lnk"
+            type="button"
+            onClick={e => {
+              // ボタンは読み直しているあいだ消えるので、フォーカスはこの箱に残す
+              e.currentTarget.parentElement?.focus();
+              store.retryFile('jgrants');
+            }}
+          >
+            もう一度読み込む
           </button>
         </div>
       ) : (
         <p className="fig-n">
-          <FigLine n={n.open} unit="件の補助金が受付中" />
-          <FigLine n={n.closing} unit="件は2週間以内に締切" near={n.closing > 0} />
+          {waiting && <span className="sr">受付中の補助金の数を読み込んでいます</span>}
+          <FigLine n={waiting ? null : n.open} unit="件の補助金が受付中" />
+          <FigLine n={waiting ? null : n.closing} unit="件は2週間以内に締切" near={!waiting && n.closing > 0} />
         </p>
       )}
       <p className="fig-s">Jグランツに出ている補助金と、確かめた国の制度</p>

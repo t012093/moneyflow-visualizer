@@ -604,6 +604,7 @@ span.wc:hover,.chip:disabled:hover{border-color:var(--line-2)}
 .bub.thinking{color:var(--ink-3)}
 .act{display:inline-flex;align-items:center;gap:6px;justify-self:start;font-size:12px;font-weight:600;color:var(--accent);background:var(--accent-wash);border-radius:8px;padding:5px 10px}
 .act .ic{width:14px;height:14px}
+.act[aria-disabled="true"]{opacity:.5;cursor:default}
 .fig{border:1px solid var(--line);border-radius:10px;padding:10px 12px;display:grid;gap:7px}
 .fig-t{font-size:11.5px;color:var(--ink-3);font-weight:600}
 .hb{display:grid;grid-template-columns:minmax(0,7.5em) minmax(0,1fr) auto;gap:8px;align-items:center;font-size:12px}
@@ -668,6 +669,16 @@ span.wc:hover,.chip:disabled:hover{border-color:var(--line-2)}
 .state{display:grid;gap:10px;justify-items:start;max-width:640px;padding:28px 0}
 .state h1{font-size:16px;font-weight:700}
 .state p{color:var(--ink-2)}
+/* 待つのが長くなったときの一言（components/LongWait.tsx） */
+.wait-note{font-size:13px;color:var(--ink-2);word-break:auto-phrase;text-wrap:pretty}
+/* 起動のあとに届くファイルを待っている・読めなかったときの1行（components/FileNote.tsx）。印の色で、待っているのか読めなかったのかを分ける。
+   印は、文の1行目の高さに、左にぶら下げる（文が折り返しても、印だけが1行になって離れない）。「もう一度読み込む」は文に続け、入らなければ次の行へ */
+.file-note{position:relative;padding-left:18px;font-size:13px;line-height:1.6;color:var(--ink-2);word-break:auto-phrase;text-wrap:pretty}
+.file-note::before{content:"";position:absolute;left:0;top:calc(.8em - 4px);width:8px;height:8px;border-radius:50%;background:var(--line-2)}
+.file-note>:not(:last-child){margin-right:10px}
+.file-note[data-state="failed"]::before{background:var(--seal)}
+/* 待っていたものが届いて、開けるようになった（制度をさがす：開いたリンクの補助金） */
+.file-note[data-state="ready"]::before{background:var(--good)}
 .state-list{display:grid;gap:4px;font-size:12.5px;color:var(--ink-2)}
 .state-list code{font-family:var(--font-mono);font-size:12px;color:var(--ink)}
 .state-act{display:flex;flex-wrap:wrap;gap:8px}

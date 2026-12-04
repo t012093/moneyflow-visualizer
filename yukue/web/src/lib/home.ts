@@ -1,15 +1,20 @@
 /**
  * ホームの決まりごと（画面を持たない部分）。
- *   ・お金の流れ：8つの使いみちを1本の帯に（割合と、いちばん大きいもの）。前年度からの増減は、正確な金額から（changeOf）
+ *   ・お金の流れ：8つの使いみちを1本の帯に（割合と、いちばん大きいもの）。金額・帯の長さ・前年度からの増減は、
+ *     どれも公表の正確な金額から（お金の流れの画面と同じ書き方：lib/format.ts の amountParts・totalOf、changeOf）
+ *   ・事業と支出先の数：収集の記録（runs/datasets.json）にある、取り込んだ数から（大きな事業のファイルは読まない）
  *   ・締切と予定：人が書いた予定（calendar.json）、案件の次の節目、制度の締切、締切のある動き、受付中の補助金の締切を1つの一覧に
  *   ・受付中の補助金の数と、2週間以内に締切のものの数
  *   ・動きのまとめの見出し（きょうのものでなければ、その日の名前）
  * データの新しさの一行は、「このサイトについて」と同じまとめ（lib/about.ts の collectionStatus・groupLine）から書く。
  */
-import type { BudgetFile, BudgetSource, CalendarEntry, JGrant, Matter, Program, ThemeId, UpdateItem } from '../types.ts';
+import type { BudgetFile, BudgetSource, CalendarEntry, JGrant, Matter, Program, SourceStatus, ThemeId, UpdateItem } from '../types.ts';
 import { textArg, routeHref } from '../state/route.ts';
+import { heldCount, RS_SOURCE_ID } from '../data/runs.ts';
+import type { RecordState } from './about.ts';
 import { calendarWhen, daysBetween, monthDay, parseYmd } from './dates.ts';
 import { cutoffOf, isOpenNow } from './find.ts';
+import { amountParts, choOf, totalOf, type AmountParts } from './format.ts';
 import { changeOf, changeText, citedSources, type ChangeText } from './flowDetail.ts';
 import { POOL_ID } from './flowModel.ts';
 import { tidyText } from './text.ts';
@@ -21,15 +26,19 @@ export interface BarSegment {
   id: string;
   name: string;
   theme: ThemeId;
-  /** 兆円 */
+  /** 兆円（公表の正確な金額があればそれ。lib/format.ts の choOf） */
   cho: number;
-  /** 帯の中の割合（0〜1。8つで1） */
+  /** 画面に出す金額（「38.5」「兆円」、「456」「億円」。お金の流れの画面と同じ書き方） */
+  amount: AmountParts;
+  /** 帯の中の割合（0〜1。8つで1）。正確な金額から */
   share: number;
 }
 
 export interface SpendingBar {
-  /** 一般会計の総額（兆円） */
+  /** 一般会計の総額（兆円。正確な金額があればそれ） */
   total: number;
+  /** 画面に出す総額（「122.3」「兆円」） */
+  totalAmount: AmountParts;
   /** 使いみち。大きい順 */
   segments: BarSegment[];
   /** いちばん大きい使いみち（帯の上に名前を出す） */
@@ -41,15 +50,17 @@ export interface SpendingBar {
 }
 
 export function spendingBar(budget: BudgetFile): SpendingBar {
-  const uses = budget.use.filter(u => u.v > 0);
-  const sum = uses.reduce((s, u) => s + u.v, 0);
+  // 0.01兆円に丸めた v ではなく、公表の金額で並べ、割合を出す（丸めた値では、小さい項目の長さと順がずれる）
+  const uses = budget.use.map(u => ({ u, cho: choOf(u) })).filter(x => x.cho > 0);
+  const sum = uses.reduce((s, x) => s + x.cho, 0);
   const segments = uses
-    .map(u => ({ id: u.id, name: u.name, theme: u.theme, cho: u.v, share: sum > 0 ? u.v / sum : 0 }))
+    .map(({ u, cho }) => ({ id: u.id, name: u.name, theme: u.theme, cho, amount: amountParts(u), share: sum > 0 ? cho / sum : 0 }))
     .sort((a, b) => b.cho - a.cho);
   const c = changeOf(budget, { id: POOL_ID, kind: 'pool' });
   const total = citedSources(budget.fy.srcChip, budget.sources ?? [])[0] ?? null;
   return {
-    total: budget.fy.total,
+    total: totalOf(budget.fy),
+    totalAmount: amountParts({ v: budget.fy.total, exact: budget.fy.exact }),
     segments,
     largest: segments[0] ?? null,
     change: c ? changeText(c) : null,
@@ -57,8 +68,35 @@ export function spendingBar(budget: BudgetFile): SpendingBar {
   };
 }
 
+/** 金額の文字（「38.5兆円」） */
+export const amountLabel = (a: AmountParts): string => a.num + a.unit;
+
 /** 割合を「32%」と書く。1% に届かないものは「1%未満」 */
 export const shareText = (share: number): string => (share * 100 < 0.5 ? '1%未満' : `${Math.round(share * 100)}%`);
+
+/* ---------- 事業と支出先の数 ---------- */
+
+/** ホームの「事業と支出先」の札に出すもの */
+export type ProjectsFig =
+  | { kind: 'loading' }
+  | { kind: 'counts'; projects: number; payees: number | null }
+  | { kind: 'failed' }
+  /** 数が無い（記録がまだ無い・記録に数が無い）。text はその一言。画面へのリンクは、いつも出す */
+  | { kind: 'none'; text: string };
+
+/**
+ * 事業と支出先の数。収集の記録（runs/datasets.json）の行政事業レビューの held（取り込んだ数）から。
+ * 数のために、数MBある事業と支出先のファイルは読まない。held の無い古い記録は、取れた数（fetched）を事業の数とする（data/runs.ts の heldCount）
+ */
+export function projectsFigure(state: RecordState, sources: readonly SourceStatus[] | null): ProjectsFig {
+  if (state === 'loading') return { kind: 'loading' };
+  if (state === 'failed') return { kind: 'failed' };
+  if (state === 'absent') return { kind: 'none', text: '事業の数は、まだ収集の記録にありません。' };
+  const rs = sources?.find(s => s.id === RS_SOURCE_ID) ?? null;
+  const projects = heldCount(rs, 'projects');
+  if (projects == null) return { kind: 'none', text: '事業の数は、収集の記録にありません。' };
+  return { kind: 'counts', projects, payees: heldCount(rs, 'payees') };
+}
 
 /* ---------- 締切と予定 ---------- */
 

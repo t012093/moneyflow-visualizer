@@ -121,6 +121,8 @@
 
 /* 一覧の上の1行（めやすであること） */
 .fd-note{display:flex;align-items:flex-start;gap:6px;margin:0 0 6px;font-size:12px;color:var(--ink-2);max-width:80ch}
+/* アドレスの補助金（#find/補助金）を待っている・読めなかった・あとから届いたときの1行（見出しの下） */
+.fd .fd-arg{margin:0 0 14px;max-width:80ch}
 .fd-note .ic{width:14px;height:14px;margin-top:3px;flex:none}
 .fd-empty{display:grid;gap:10px;justify-items:start;padding:20px 0;color:var(--ink-2)}
 

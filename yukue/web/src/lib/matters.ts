@@ -1,7 +1,8 @@
 /**
  * 案件（Matter）：時間をかけて進むもの。ウォッチで追う単位。
- * 収集システムが書く matters.json があればそれを使う。無いときや空のときは、段階の付いた動きから組み立てる
- * （国会の議案と、人が書いた動き）。どの動きも、プロトタイプの matterOf と同じく、1件から最小の案件にできる。
+ * 収集システムが書く matters.json があればそれを使う。置かれていないときや空のときは、段階の付いた動きから組み立てる
+ * （国会の議案と、人が書いた動き）。まだ届いていない・読めなかったときは、組み立てない（届いたファイルの案件と名前のちがう案件を、
+ * 代わりに見せないように。data/model.ts）。どの動きも、プロトタイプの matterOf と同じく、1件から最小の案件にできる。
  */
 import type { Matter, UpdateItem } from '../types.ts';
 import { safeLinks } from './updates.ts';
@@ -98,7 +99,7 @@ export function deriveMatters(updates: readonly UpdateItem[]): Matter[] {
 }
 
 export interface MatterIndex {
-  /** 一覧に出す案件（matters.json か、動きから組み立てたもの） */
+  /** 一覧に出す案件（matters.json か、動きから組み立てたもの。ファイルを待っている・読めなかったときは空） */
   matters: readonly Matter[];
   /** matters.json から読んだか */
   fromFile: boolean;
@@ -108,9 +109,19 @@ export interface MatterIndex {
   matterIdOf: (updateId: string) => string;
 }
 
-export function buildMatterIndex(fileItems: readonly Matter[], updates: readonly UpdateItem[], upById: ReadonlyMap<string, UpdateItem>): MatterIndex {
+/**
+ * 案件の索引。derive は、ファイルに案件が無いとき、動きから一覧を組み立てるか（ファイルが置かれていない・読めて空のときだけ true。
+ * まだ届いていない・読めなかったときは false：一覧は空のまま、ファイルを待つ）。
+ * 1件の動きを、その動きだけの案件として引くこと（matterOf）は、どのときもできる（政策の動きの「ウォッチする」）
+ */
+export function buildMatterIndex(
+  fileItems: readonly Matter[],
+  updates: readonly UpdateItem[],
+  upById: ReadonlyMap<string, UpdateItem>,
+  opt: { derive: boolean } = { derive: true }
+): MatterIndex {
   const fromFile = fileItems.length > 0;
-  const matters = fromFile ? fileItems : deriveMatters(updates);
+  const matters = fromFile ? fileItems : opt.derive ? deriveMatters(updates) : [];
   const byId = new Map(matters.map(m => [m.id, m]));
   const byUpdate = new Map<string, string>();
   for (const m of matters) if (upById.has(m.id)) byUpdate.set(m.id, m.id);

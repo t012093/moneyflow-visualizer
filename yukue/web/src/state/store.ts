@@ -17,6 +17,7 @@
  * ・保存されていた値がこわれていても止まらない。扱えない日付は直すか捨てる（画面が出なくなるので）。
  */
 import { PAGE_SIZE, isAudId, isThemeId, isUpdateType, type AudId, type ViewId } from '../content.ts';
+import { fileStatus, type OptionalKey } from '../data/load.ts';
 import type { Model } from '../data/model.ts';
 import { cleanAppRecords, localDraft, newAppRecord, type AppRecord, type AppRecords } from '../lib/apply.ts';
 import { repairWatchDates } from '../lib/backup.ts';
@@ -217,9 +218,24 @@ export function findModeOf(st: Pick<UiState, 'findMode' | 'pf'>): FindMode {
   return st.pf.kind ? st.findMode : 'all';
 }
 
+/** ストアの外から入れるもの */
+export interface StoreDeps {
+  /** 必須でないファイルを1つ読み直す（App.tsx が入れる。読み直している間と結果は、作り直した model で届く：replaceModel） */
+  retryFile?: (key: OptionalKey) => void;
+}
+
 export class AppStore {
-  readonly model: Model;
+  /** 画面のデータ。起動のあとに届いたファイルがあれば、それを入れたものに置きかわる（replaceModel） */
+  model: Model;
   private readonly env: Env;
+  private readonly deps: StoreDeps;
+  /**
+   * アドレスが指していた相手（#watch/案件、#find/補助金）が、起動のときには、まだ届いていないファイルの中にあったときの、そのアドレス。
+   * 届いたときに、読む人がまだ何もしていなければ、その相手を見せる（replaceModel）
+   */
+  private pendingArg: { view: ViewId; arg: string } | null = null;
+  /** replaceModel の中で状態を変えているところ（読む人の操作ではない） */
+  private landing = false;
   private state: UiState;
   private readonly listeners = new Set<() => void>();
   /**
@@ -233,9 +249,10 @@ export class AppStore {
   /** ほかのタブが書きかえた・消したのを読んだ回数（保存ごと）。頼んでから答えが届くまでに変わったかを見る（setDraftSince） */
   private readonly outsideN: Record<SaveKey, number> = { profile: 0, apps: 0, watch: 0 };
 
-  constructor(model: Model, env: Env = browserEnv) {
+  constructor(model: Model, env: Env = browserEnv, deps: StoreDeps = {}) {
     this.model = model;
     this.env = env;
+    this.deps = deps;
     const saved = (key: SaveKey): Partial<UiState> => {
       const r = storage.read(key);
       if (r.ok) this.lastRaw[key] = r.raw;
@@ -275,6 +292,7 @@ export class AppStore {
     };
     // 1件を指すアドレスで開いたとき（#updates/…　など）は、その1件が見える状態から始める
     this.state = { ...this.state, ...this.patchForArg(route.view, route.arg) };
+    this.pendingArg = this.waitsForArg(route.view, route.arg) ? { view: route.view, arg: route.arg } : null;
     // 前の版が残した「ログインの再現」の記録は、もう使わないので消す
     storage.del('login');
     this.stopSync = env.onStorage?.(this.syncStorage) ?? (() => undefined);
@@ -293,9 +311,54 @@ export class AppStore {
   };
 
   private set(patch: Partial<UiState>): void {
+    // 読む人が何かした（画面を変えた・押した・打った）ら、届いたファイルの相手まで動かすことはしない
+    if (!this.landing) this.pendingArg = null;
     this.state = { ...this.state, ...patch };
     for (const fn of [...this.listeners]) fn();
   }
+
+  /* ---------- 起動のあとに届くファイル ---------- */
+
+  /** 必須でないファイルを1つ読み直す（「もう一度読み込む」）。読み直している間は、そのファイルを待っているものとして描く */
+  retryFile = (key: OptionalKey): void => this.deps.retryFile?.(key);
+
+  /**
+   * アドレスの相手（#watch/案件、#find/補助金でも制度でもないもの）が見つからず、それが入っているかもしれないファイルを、まだ待っているか
+   */
+  private waitsForArg(view: ViewId, arg: string): boolean {
+    if (!arg) return false;
+    const id = argText(arg);
+    if (view === 'watch') return !this.model.matterOf(id) && fileStatus(this.model.data, 'matters').state === 'waiting';
+    if (view === 'find')
+      return !this.model.programs.some(p => p.id === id) && !this.model.data.jgrants.items.some(g => g.id === id) && fileStatus(this.model.data, 'jgrants').state === 'waiting';
+    return false;
+  }
+
+  /**
+   * 起動のあとに届いたファイル（App.tsx）を入れて作り直した model にかえる。画面の状態（開いているもの・打った文字・絞り込み・
+   * スクロール）は変えない。追っている案件のIDは、届いた案件の一覧にそろえ直す（保存はしない。起動のときと同じ）。
+   * アドレスが、まだ届いていなかったものを指していたら（#watch/案件、#find/補助金）、reveal が true（読む人がまだ何もしていない）のときだけ、
+   * それが見える状態にする
+   */
+  replaceModel = (model: Model, opt: { reveal?: boolean } = {}): void => {
+    this.model = model;
+    this.summaryCache = null;
+    const patch: Partial<UiState> = {};
+    const watch = resolveMatterIds(this.state.watch, model.matterIdOf);
+    if (watch !== this.state.watch) patch.watch = watch;
+    const pending = this.pendingArg;
+    if (pending && (pending.view !== this.state.view || pending.arg !== this.state.arg || !opt.reveal)) this.pendingArg = null;
+    else if (pending && !this.waitsForArg(pending.view, pending.arg)) {
+      this.pendingArg = null;
+      Object.assign(patch, this.patchForArg(pending.view, pending.arg));
+    }
+    this.landing = true;
+    try {
+      this.set(patch);
+    } finally {
+      this.landing = false;
+    }
+  };
 
   private nextReveal(kind: Reveal['kind'], id: string): Reveal {
     return { kind, id, n: (this.state.reveal?.n ?? 0) + 1 };

@@ -39,7 +39,8 @@ const data: AppData = {
   jgrants: cleanJGrants(read(files.jgrants)) ?? { generatedAt: '', items: [] },
   run: null,
   matters: cleanMatters(read(files.matters)) ?? { generatedAt: '', items: [] },
-  missing: []
+  missing: [],
+  waiting: []
 };
 const model = buildModel(data);
 const TODAY = '2026-12-02';

@@ -718,6 +718,110 @@ async function run() {
     }
   }
 
+  /* ---------- 起動のあとに届くファイル（追える案件・受付中の補助金）：届くまで・読めなかったときに、0件とも「見つからない」とも言わない ---------- */
+  {
+    const LATE = /\/data\/(matters\.json|programs\/jgrants\.json)$/;
+    /** 大きなデータ（事業・支出先・国のデータ）だけを読み終わるまで待つ（追える案件は、わざと待たせている） */
+    const bigLoaded = page => page.waitForFunction(() => ['projects', 'payees', 'datasets'].every(k => { const t = document.getElementById('sx-t-' + k); return !t || !t.classList.contains('is-loading'); }), null, { timeout: 15000 }).catch(() => {});
+    /** 読み上げの文（そのことばについての文になるまで待つ） */
+    const said = (page, q) => page.waitForFunction(w => { const t = (document.querySelector('#v-search p.sr[role="status"]') || {}).textContent || ''; return t.startsWith(w + '：') && t; }, q, { timeout: 5000 }).then(h => h.jsonValue()).catch(() => '');
+    const chip = (page, name) => page.locator('#v-search .sx-chip', { hasText: name }).first();
+
+    for (const mode of ['waiting', 'failed']) {
+      const where = `届くまで・読めない（${mode === 'waiting' ? '届くまで' : '読めない'}）`;
+      console.log(`\n== ${where} ==`);
+      let release;
+      const gate = new Promise(r => (release = r));
+      let fail = mode === 'failed';
+      const { context, page, errors } = await newPage(browser, { viewport: { width: 390, height: 844 } }, async (route, url) => {
+        if (!LATE.test(url)) return route.continue();
+        if (mode === 'waiting') {
+          await gate;
+          return route.continue();
+        }
+        return fail ? route.fulfill({ status: 503, body: 'busy' }) : route.continue();
+      });
+      try {
+        await page.goto(BASE + '#search');
+        await page.waitForSelector('#v-search .sx-tile');
+        if (mode === 'failed') await page.waitForSelector('#sx-t-matters.is-failed');
+        await bigLoaded(page);
+        // 最初の画面：追える案件は「読み込み中…」「読み込めませんでした」。制度・補助金は件数を「—」にし、受付中の補助金を 0件と言わない
+        const mt = await page.locator('#sx-t-matters').innerText();
+        check(where, `最初の画面：追える案件は「${mode === 'waiting' ? '読み込み中…' : '読み込めませんでした'}」（0件と言わない）`, mt.includes(mode === 'waiting' ? '読み込み中' : '読み込めませんでした') && !/\b0\s*件/.test(mt), mt);
+        const pt = await page.locator('#sx-t-programs').innerText();
+        check(where, '最初の画面：制度・補助金は、人が確かめた制度の件数と、受付中の補助金の状態を言う（「受付中の補助金 0件」と言わない）', pt.includes(mode === 'waiting' ? '受付中の補助金（読み込んでいます…）' : '受付中の補助金（読み込めませんでした）') && !pt.includes('受付中の補助金 0件') && /人が確かめた制度 \d+件/.test(pt), pt);
+        const retries = await page.locator('#v-search .sx-tile .sx-retry').count();
+        check(where, mode === 'waiting' ? '待っているあいだは、読み直すボタンを出さない' : '読めなかった2つのタイルに「もう一度読み込む」', retries === (mode === 'waiting' ? 0 : 2), retries);
+        if (mode === 'failed') check(where, '「もう一度読み込む」のあるタイルは、リンクにしない（ボタンをリンクの中に置かない）', (await page.locator('#v-search a.sx-tile .sx-retry').count()) === 0, undefined);
+
+        // ふつうなら追える案件にも当たることば
+        await page.fill('#sxQ', WORD);
+        await page.waitForSelector('#v-search .sx-g');
+        const mc = await chip(page, '追える案件').innerText();
+        check(where, '結果：追える案件の丸いボタンは 0 ではなく、読み込み中・読み込めなかったと伝える', !/\d/.test(mc) && (await chip(page, '追える案件').locator('.sr').innerText()) === (mode === 'waiting' ? '読み込み中…' : '読み込めませんでした'), mc);
+        const pc = await chip(page, '制度・補助金').innerText();
+        const psr = await chip(page, '制度・補助金').locator('.sr').innerText().catch(() => '');
+        check(where, '結果：制度・補助金の丸いボタンは「+」を付け、受付中の補助金のことを読み上げで言う', pc.includes('+') && psr.includes('受付中の補助金'), { pc, psr });
+        check(where, '結果：「すべて」の件数にも「+」', (await chip(page, 'すべて').innerText()).includes('+'), await chip(page, 'すべて').innerText());
+        const wait = await page.locator(`#v-search .sx-wait.is-${mode === 'waiting' ? 'loading' : 'failed'}`).innerText().catch(() => '');
+        check(where, '結果：追える案件は、読めていない種類のまとまりに入る', wait.includes('追える案件'), wait);
+        const pg = await page.locator('#v-search .sx-g:has(#sx-g-programs)').innerText().catch(() => '');
+        check(where, '結果：制度・補助金のまとまりに、受付中の補助金の1行', pg.includes(mode === 'waiting' ? '受付中の補助金を読み込んでいます…' : '受付中の補助金を読み込めませんでした。'), pg.slice(0, 200));
+        // まとまりの見出しの数も、丸いボタンと同じく「+」を付け、受付中の補助金のことを読み上げで言う（「0件」と言い切らない）
+        const ph = await page.locator('#sx-g-programs .w-cnt').innerText().catch(() => '');
+        const phSr = await page.locator('#sx-g-programs .w-cnt .sr').innerText().catch(() => '');
+        check(where, '結果：制度・補助金の見出しの数にも「+」（受付中の補助金のことは読み上げで言う）', /^\d[\d,]*\+/.test(ph) && phSr.includes('受付中の補助金'), { ph, phSr });
+        const s1 = await said(page, WORD);
+        check(where, '読み上げ：追える案件と受付中の補助金の状態を言う', s1.endsWith(mode === 'waiting' ? '追える案件、受付中の補助金は読み込み中です。' : '追える案件、受付中の補助金は読み込めませんでした。'), s1);
+
+        // 追える案件だけに絞る
+        await chip(page, '追える案件').click();
+        await page.waitForFunction(() => /k=matters/.test(location.hash));
+        const fm = await page.locator('#v-search .sx-res').innerText();
+        check(where, '追える案件に絞っても「見つかりませんでした」とは言わない', !fm.includes('見つかりませんでした') && fm.includes(mode === 'waiting' ? '読み込み中' : '読み込めませんでした'), fm.slice(0, 200));
+        await page.waitForTimeout(1000);
+        const s2 = await page.locator('#v-search p.sr[role="status"]').innerText();
+        check(where, '読み上げ（絞り込み）：追える案件の状態だけを言う', s2 === `${WORD}：追える案件は${mode === 'waiting' ? '読み込み中です。' : '読み込めませんでした。'}`, s2);
+        await chip(page, 'すべて').click();
+
+        // どこにも当たらないことば
+        await page.fill('#sxQ', NOTHING);
+        await page.waitForSelector('#v-search .sx-nohit');
+        const nh = await page.locator('#v-search .sx-nohit').innerText();
+        check(where, '見つからないとき：見出しは言い切らない', nh.includes(mode === 'waiting' ? 'いまのところ見つかっていません' : '読み込めた種類には見つかりませんでした') && !nh.includes('に当たるものは、見つかりませんでした'), nh.slice(0, 120));
+        check(where, '見つからないとき：追える案件と受付中の補助金を、さがせなかった・読み込み中として言う', nh.includes('追える案件') && nh.includes('受付中の補助金') && nh.includes('人が確かめた制度だけ'), nh);
+        if (mode === 'failed') check(where, '見つからないとき：その2つに「もう一度読み込む」', (await page.locator('#v-search .sx-nohit button', { hasText: 'もう一度読み込む' }).count()) === 2, undefined);
+        const s3 = await said(page, NOTHING);
+        check(where, '読み上げ（見つからないとき）：言い切らない', s3.includes(mode === 'waiting' ? 'いまのところ見つかっていません' : '読み込めた種類には見つかりませんでした') && !s3.includes(`${NOTHING}：見つかりませんでした`), s3);
+        await noOverflowSimple(page, where, check);
+        if (SHOTS) await page.screenshot({ path: path.join(SHOTS, `search-late-${mode}-nohit-390.png`), fullPage: true });
+
+        // 届く・読み直す：追える案件のまとまりが出て、制度・補助金の「+」が消える（追える案件に当たることばで見る）
+        const mword = matterPick ? matterPick.title : WORD;
+        await page.fill('#sxQ', mword);
+        await page.waitForSelector('#v-search .sx-g');
+        if (SHOTS) await page.screenshot({ path: path.join(SHOTS, `search-late-${mode}-390.png`), fullPage: true });
+        if (mode === 'waiting') release();
+        else {
+          fail = false;
+          await page.locator('#v-search .sx-wait.is-failed button', { hasText: 'もう一度読み込む' }).click();
+          await page.locator('#v-search .sx-g:has(#sx-g-programs) .file-note button', { hasText: 'もう一度読み込む' }).click();
+        }
+        const came = await page.waitForSelector('#v-search .sx-g:has(#sx-g-matters):not(.sx-wait) a.sx-row', { timeout: 15000 }).then(() => true).catch(() => false);
+        check(where, mode === 'waiting' ? '届いたら、追える案件の結果が出る' : '「もう一度読み込む」で、追える案件の結果が出る', came, undefined);
+        const plain = await page.waitForFunction(() => !document.querySelector('#v-search .sx-chip.is-part-loading, #v-search .sx-chip.is-part-failed, #v-search .file-note'), null, { timeout: 15000 }).then(() => true).catch(() => false);
+        check(where, '受付中の補助金が入ると、制度・補助金の「+」と1行が消える', plain, await chip(page, '制度・補助金').innerText());
+        check(where, '打った文字はそのまま', (await page.inputValue('#sxQ')) === mword, await page.inputValue('#sxQ'));
+        const real = errors.filter(e => !/status of 503/.test(e));
+        check(where, 'コンソールに、503 のほかのエラーがない', real.length === 0, real.slice(0, 5));
+      } finally {
+        release();
+        await context.close();
+      }
+    }
+  }
+
   {
     const where = '動きを減らす';
     console.log(`\n== ${where} ==`);

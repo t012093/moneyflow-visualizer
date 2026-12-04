@@ -1,9 +1,11 @@
+import { createHash } from 'node:crypto';
 import { createReadStream, readFileSync, statSync } from 'node:fs';
 import { dirname, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import react from '@vitejs/plugin-react';
 import { defineConfig, loadEnv, type Plugin } from 'vite';
-import { bundlesFonts, isFontsourceCss, slimFontCss } from './src/lib/fontCss.ts';
+import { apiOrigin, bundlesCsp, contentSecurityPolicy, REFERRER_POLICY } from './src/lib/csp.ts';
+import { bundlesFonts, interleaveFontFaces, isFontFile, isFontsourceCss, slimFontCss } from './src/lib/fontCss.ts';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const dataDir = resolve(here, '../data');
@@ -85,17 +87,65 @@ function slimFonts(): Plugin {
   };
 }
 
+/**
+ * ビルドした書体の CSS（src/fonts.ts の分。書体だけの CSS）の @font-face を、文字の範囲ごとに並べかえる。
+ * 太さごとの同じ範囲の一覧がとなり合い、gzip で小さくなる（lib/fontCss.ts の interleaveFontFaces）
+ */
+function interleaveFonts(): Plugin {
+  return {
+    name: 'yukue-interleave-fonts',
+    apply: 'build',
+    enforce: 'post',
+    generateBundle(_options, bundle) {
+      for (const file of Object.values(bundle)) {
+        if (file.type !== 'asset' || !file.fileName.endsWith('.css') || typeof file.source !== 'string') continue;
+        if (file.source.includes('@font-face')) file.source = interleaveFontFaces(file.source);
+      }
+    }
+  };
+}
+
+/**
+ * ビルドした index.html に、安全の決まり（Content-Security-Policy）と referrer の meta を入れる（src/lib/csp.ts）。
+ * 決まりは、ほかのどれよりも先に効くよう、文字コードの meta のすぐあとに置く。index.html の <style> は、中身のハッシュで許す。
+ * 開発サーバーには入れない。csp が false（VITE_YUKUE_CSP=none）なら、Content-Security-Policy は入れない（referrer は入れる）
+ */
+function securityMeta(opt: { csp: boolean; api: string | null }): Plugin {
+  return {
+    name: 'yukue-security-meta',
+    apply: 'build',
+    transformIndexHtml: {
+      order: 'post',
+      handler(html) {
+        const metas = [`<meta name="referrer" content="${REFERRER_POLICY}" />`];
+        if (opt.csp) {
+          const styleHashes = [...html.matchAll(/<style\b[^>]*>([\s\S]*?)<\/style>/g)].map(m => createHash('sha256').update(m[1] ?? '').digest('base64'));
+          metas.unshift(`<meta http-equiv="Content-Security-Policy" content="${contentSecurityPolicy({ api: opt.api, styleHashes })}" />`);
+        }
+        const charset = /<meta charset="utf-8"\s*\/?>/i;
+        if (!charset.test(html)) throw new Error('index.html に <meta charset="utf-8" /> がありません（安全の決まりを、その下に入れる）');
+        return html.replace(charset, m => [m, ...metas].join('\n    '));
+      }
+    }
+  };
+}
+
 export default defineConfig(({ mode }) => {
   // VITE_YUKUE_FONTS=none のときは、書体を配らない（main.tsx が src/fonts.ts を読まないので、書体のファイルも CSS も出ない）
-  const fonts = bundlesFonts(loadEnv(mode, here, 'VITE_').VITE_YUKUE_FONTS);
+  const env = loadEnv(mode, here, 'VITE_');
+  const fonts = bundlesFonts(env.VITE_YUKUE_FONTS);
+  // 安全の決まり：つなぐ先は、このサイトと、画面が使うAIのサーバー（VITE_YUKUE_API）だけ。VITE_YUKUE_CSP=none なら入れない
+  const security = { csp: bundlesCsp(env.VITE_YUKUE_CSP), api: apiOrigin(env.VITE_YUKUE_API) };
   return {
     // どのパスに置いても動くように、資産とデータは相対パスで参照する
     base: './',
     define: { __YUKUE_FONTS__: JSON.stringify(fonts) },
-    plugins: [slimFonts(), react(), liveData()],
+    plugins: [slimFonts(), react(), liveData(), interleaveFonts(), securityMeta(security)],
     build: {
       target: 'es2022',
-      sourcemap: false
+      sourcemap: false,
+      // 書体のファイルは CSS に埋めこまない（埋めこむと、ページに出ない文字の範囲の分まで、書体の CSS といっしょに届く）
+      assetsInlineLimit: (file: string) => (isFontFile(file) ? false : undefined)
     },
     server: {
       host: '127.0.0.1',

@@ -13,9 +13,9 @@ import { SrcLink, SrcLinks } from '../components/Bits.tsx';
 import { showAboutSection } from '../components/aboutSection.ts';
 import { Ic } from '../components/Icons.tsx';
 import { AI_PROFILE_LOCAL, AI_PROFILE_NONE, AI_PROFILE_RULE, FETCH_KIND, LAW_LINKS, LAW_NOTE } from '../content.ts';
-import { DATA_FILES } from '../data/load.ts';
-import { useRunRecords, useServedCount, type RunRecords } from '../data/runs.ts';
-import type { Lazy } from '../data/lazy.ts';
+import { FileNote, fileNames, fileUnsure, fileWaits } from '../components/FileNote.tsx';
+import { DATA_FILES, fileStatus, OPTIONAL_KEYS } from '../data/load.ts';
+import { CATALOG_SOURCE_ID, heldCount, listedCount, RS_SOURCE_ID, useRunRecords, type RunRecords } from '../data/runs.ts';
 import {
   ABOUT_SECTIONS,
   DATA_CREDIT_RULE,
@@ -27,7 +27,9 @@ import {
   failStreak,
   groupLine,
   humanPage,
+  isManual,
   latestIso,
+  manualText,
   missingText,
   plainCiteName,
   sourceName,
@@ -41,7 +43,6 @@ import {
 import { dateTimeLabel, todayJst } from '../lib/dates.ts';
 import { prefersReducedMotion } from '../lib/hooks.ts';
 import { filterJGrants } from '../lib/jgrants.ts';
-import { isAbsentReason } from '../lib/jgrantsFile.ts';
 import { useApp } from '../state/context.ts';
 import { routeHref } from '../state/route.ts';
 import type { SourceStatus } from '../types.ts';
@@ -50,9 +51,6 @@ import '../styles/about.css';
 const count = (n: number): string => n.toLocaleString('ja-JP');
 /** Jグランツの情報源のID（収集システムの登録名）。受付中の補助金の数も添える */
 const JGRANTS_SOURCE_ID = 'jgrants';
-/** 大きなデータの情報源のID（runs/datasets.json） */
-const RS_SOURCE_ID = 'rs';
-const CATALOG_SOURCE_ID = 'catalog';
 /** 書体のファイルを、このサイトから配っているか（VITE_YUKUE_FONTS=none で作ったときは配らない。vite.config.ts） */
 const FONTS_SERVED = __YUKUE_FONTS__;
 
@@ -146,9 +144,16 @@ function SourceRow({ s, listed }: { s: SourceStatus; listed: ReactNode }) {
       </td>
       <td data-label="取り方">{FETCH_KIND[s.kind]}</td>
       <td data-label="結果">
-        <span className={s.ok ? 'st open' : 'st fail'}>{s.ok ? '取得できた' : state === 'failing' ? 'つづけて失敗' : '失敗'}</span>
-        {streak && <span className="src about-sub">{streak}</span>}
-        {!s.ok && lastOk && <span className="src about-sub">{`最後に取得できたのは ${lastOk}`}</span>}
+        {state === 'manual' ? (
+          // 手で取り込むものは、取れた・失敗の代わりに、最後に取り込んだ日（失敗のわけは出さない）
+          <span className="about-manual">{manualText(s)}</span>
+        ) : (
+          <>
+            <span className={s.ok ? 'st open' : 'st fail'}>{s.ok ? '取得できた' : state === 'failing' ? 'つづけて失敗' : '失敗'}</span>
+            {streak && <span className="src about-sub">{streak}</span>}
+            {!s.ok && lastOk && <span className="src about-sub">{`最後に取得できたのは ${lastOk}`}</span>}
+          </>
+        )}
       </td>
       <td data-label="掲載中" className="about-num">
         {listed}
@@ -167,12 +172,13 @@ interface NoFigure {
   retry?: (() => void) | undefined;
 }
 
-/** 情報源のまとまり（何を・どう・いつ・いくつ・どこから）の札 */
+/** 情報源のまとまり（何を・どう・いつ・いくつ・どこから）の札。sub は、2つめの数（支出先の法人の数など） */
 function SourceCard(props: {
   title: string;
   n: string | null;
   none?: NoFigure | null;
   unit: string;
+  sub?: { n: string; unit: string } | null;
   what: string;
   meta: (string | null | undefined | false)[];
   link?: { name: string; url: string } | null;
@@ -198,6 +204,12 @@ function SourceCard(props: {
           )}
         </p>
       )}
+      {props.sub && (
+        <p className="src-n2">
+          <b>{props.sub.n}</b>
+          <small>{props.sub.unit}</small>
+        </p>
+      )}
       <p className="src-what">{props.what}</p>
       {meta.length > 0 && <p className="src-meta">{meta.join(' ・ ')}</p>}
       {props.link && <SrcLink link={props.link} />}
@@ -210,11 +222,17 @@ function SourceCard(props: {
   );
 }
 
-/** 収集の記録から分からないときに、データのファイルで数えた数の、札での出し方 */
-function servedFigure(served: Lazy<number>, waiting: boolean): { n: string | null; none: NoFigure | null } {
-  if (served.status === 'ready') return { n: count(served.value), none: null };
-  if (waiting || served.status === 'loading') return { n: null, none: { text: '数えています' } };
-  return served.kind === 'absent' ? { n: null, none: { text: 'まだ集めていません' } } : { n: null, none: { text: '読み込めませんでした', retry: served.retry } };
+/**
+ * 大きなデータの札の数。収集の記録の held（なければ、成功した回の件数）から読む（lib の heldCount）。
+ * 記録を読んでいるあいだは「読み込んでいます」、記録が読めないときは、読み直すボタン。
+ * 記録に数がないときは、そう書く（大きなファイルを読んで数えることはしない）
+ */
+function heldFigure(record: RunRecords['datasets'], n: number | null): { n: string | null; none: NoFigure | null } {
+  if (n != null) return { n: count(n), none: null };
+  if (record.state === 'loading') return { n: null, none: { text: '読み込んでいます' } };
+  if (record.state === 'failed') return { n: null, none: { text: '数を読み込めませんでした', retry: record.retry } };
+  if (record.state === 'absent') return { n: null, none: { text: 'まだ集めていません' } };
+  return { n: null, none: { text: '数は、収集の記録にありません' } };
 }
 
 const lastOkOf = (s: SourceStatus | null): string | null => {
@@ -224,7 +242,7 @@ const lastOkOf = (s: SourceStatus | null): string | null => {
 
 /** 数字と情報の出どころ：まとめの数、情報源のまとまりの札、情報源ごとの記録（たたんだ表） */
 function SourcesSection({ records, today }: { records: RunRecords; today: string }) {
-  const { model } = useApp();
+  const { store, model } = useApp();
   const { fy, data, budget } = model;
   const status = collectionStatus(records.updates, records.datasets);
   const run = records.updates.report;
@@ -233,7 +251,9 @@ function SourcesSection({ records, today }: { records: RunRecords; today: string
 
   /** 「制度をさがす」に出している、受付中の補助金の数 */
   const openGrants = filterJGrants(data.jgrants.items, { query: '', area: '' }, today).length;
-  const jgMissing = data.missing.find(m => m.path === DATA_FILES.jgrants);
+  // 補助金のファイルは、起動のあとに届くことがある（届くまでは「読み込んでいます」）
+  const jgStatus = fileStatus(data, 'jgrants');
+  const jgNone = jgStatus.state === 'waiting' ? { text: '読み込んでいます' } : jgStatus.state === 'missing' ? { text: jgStatus.file.kind === 'absent' ? 'まだ集めていません' : '読み込めませんでした' } : null;
   /** いま画面に載せている動きの数（情報源ごと） */
   const listed = new Map<string, number>();
   for (const u of model.updates) listed.set(u.sourceId, (listed.get(u.sourceId) ?? 0) + 1);
@@ -243,20 +263,22 @@ function SourcesSection({ records, today }: { records: RunRecords; today: string
   const jg = run?.sources.find(s => s.id === JGRANTS_SOURCE_ID) ?? null;
   const rs = big?.sources.find(s => s.id === RS_SOURCE_ID) ?? null;
   const cat = big?.sources.find(s => s.id === CATALOG_SOURCE_ID) ?? null;
-  // 直近の収集が失敗した（記録が読めない）ときも、いま載せている数は出す。その数は、データのファイルで数える
-  const bigWait = records.datasets.state === 'loading';
-  const rsServed = useServedCount('rs', !bigWait && !rs?.ok);
-  const catServed = useServedCount('catalog', !bigWait && !cat?.ok);
-  const rsFig = rs?.ok ? { n: count(rs.fetched), none: null } : servedFigure(rsServed, bigWait);
-  const catFig = cat?.ok ? { n: count(cat.fetched), none: null } : servedFigure(catServed, bigWait);
+  // いま載せている数は、収集の記録の held から（直近の収集が失敗しても、前の数のまま残っている）
+  const rsFig = heldFigure(records.datasets, heldCount(rs, 'projects'));
+  const rsPayees = heldCount(rs, 'payees');
+  const catFig = heldFigure(records.datasets, heldCount(cat, 'datasets'));
+  // 手で取り込むもの（refresh が manual）は、取れた・失敗の代わりに、最後に取り込んだ日を出す
+  const rsManual = !!rs && isManual(rs);
+  const rsFailing = !!rs && !rs.ok && !rsManual;
 
   const programChecked = dateTimeLabel(latestIso(model.programs.map(p => (p.checkedAt ? `${p.checkedAt}T00:00:00+09:00` : null))))?.replace(/ .*$/, '');
   const budgetHome = budget.sources?.find(s => s.id === 'mof-fy2026') ?? null;
   const kinds = (Object.keys(FETCH_KIND) as SourceStatus['kind'][]).filter(k => status.kinds[k] > 0).map(k => `${FETCH_KIND[k]} ${status.kinds[k]}`);
   const unreadNote = status.unread.length ? '（読めなかった記録の分は、入っていません）' : '';
-  // 収集の記録のほかに、読めなかったデータ（収集の記録は、上の「直近の収集」で読み直せる）
+  // 収集の記録のほかに、読めなかったデータ・まだ届いていないデータ（収集の記録は、上の「直近の収集」で読み直せる）。
+  // 読めなかったものは、そのファイルだけを読み直せる（まだ集めていないものには、読み直しは出さない）
   const missing = data.missing.filter(m => m.path !== DATA_FILES.run);
-  const missingFailed = missing.some(m => !isAbsentReason(m.reason));
+  const others = fileWaits(data, OPTIONAL_KEYS.filter(k => k !== 'run'));
 
   return (
     <Sec id="about-sources">
@@ -321,8 +343,8 @@ function SourcesSection({ records, today }: { records: RunRecords; today: string
         />
         <SourceCard
           title="受付中の補助金"
-          n={jgMissing ? null : count(openGrants)}
-          none={jgMissing ? { text: isAbsentReason(jgMissing.reason) ? 'まだ集めていません' : '読み込めませんでした' } : null}
+          n={jgNone ? null : count(openGrants)}
+          none={jgNone}
           unit="件"
           what="Jグランツに出ている補助金の、名前・受付の期間・対象の地域・上限額"
           meta={[jg ? FETCH_KIND[jg.kind] : null, lastOkOf(jg), !!jg && !jg.ok && '直近の収集は失敗']}
@@ -334,10 +356,16 @@ function SourcesSection({ records, today }: { records: RunRecords; today: string
           n={rsFig.n}
           none={rsFig.none}
           unit="の事業"
+          sub={rsPayees != null ? { n: count(rsPayees), unit: 'の支出先（法人）' } : null}
           what="国の事業ごとの予算・執行と、お金が渡った先（行政事業レビュー）"
-          meta={['公開された表の取り込み（年に数回、手で）', lastOkOf(rs), !!rs && !rs.ok && '直近の収集は失敗（前に取り込んだものを載せています）']}
+          meta={
+            rsManual
+              ? ['公開された表の取り込み（年に数回）', manualText(rs)]
+              : ['公開された表の取り込み（年に数回、手で）', lastOkOf(rs), rsFailing && '直近の収集は失敗（前に取り込んだものを載せています）']
+          }
           link={{ name: '行政事業レビュー見える化サイト', url: 'https://rssystem.go.jp' }}
-          failing={!!rs && !rs.ok}
+          inner={{ label: '事業と支出先を見る', href: routeHref('projects') }}
+          failing={rsFailing}
         />
         <SourceCard
           title="国のデータの目録"
@@ -389,14 +417,16 @@ function SourcesSection({ records, today }: { records: RunRecords; today: string
                     listed={
                       <>
                         {`${count(listed.get(s.id) ?? 0)}件`}
-                        {s.id === JGRANTS_SOURCE_ID && !jgMissing && <span className="src about-sub">{`ほかに、受付中の補助金 ${count(openGrants)}件`}</span>}
+                        {s.id === JGRANTS_SOURCE_ID && !jgNone && <span className="src about-sub">{`ほかに、受付中の補助金 ${count(openGrants)}件`}</span>}
                       </>
                     }
                   />
                 ))}
-                {big?.sources.map(s => (
-                  <SourceRow key={s.id} s={s} listed={s.ok ? `${count(s.fetched)}件` : '―'} />
-                ))}
+                {/* 掲載中は、上の札と同じく手元の件数（held）から。直近の取り込みが失敗しても、載せている数は出す */}
+                {big?.sources.map(s => {
+                  const n = listedCount(s);
+                  return <SourceRow key={s.id} s={s} listed={n == null ? '―' : `${count(n)}件`} />;
+                })}
               </tbody>
             </table>
           </div>
@@ -404,15 +434,24 @@ function SourcesSection({ records, today }: { records: RunRecords; today: string
         </details>
       )}
       {missing.length > 0 && (
-        <p className="cap about-miss" role="status">
+        <p className="cap about-miss" role="status" tabIndex={-1}>
           {`読み込めなかったデータ：${missing.map(missingText).join('、')}。`}
-          {missingFailed && (
-            <button className="lnk" type="button" onClick={() => window.location.reload()}>
-              ページを読み込み直す
+          {others.failed.length > 0 && (
+            <button
+              className="lnk"
+              type="button"
+              onClick={e => {
+                // ボタンは読み直しているあいだ消えるので、フォーカスはこの行に残す
+                e.currentTarget.parentElement?.focus();
+                for (const k of others.failed) store.retryFile(k);
+              }}
+            >
+              もう一度読み込む
             </button>
           )}
         </p>
       )}
+      {others.waiting.length > 0 && <p className="cap about-miss" role="status">{`${fileNames(others.waiting)}を読み込んでいます…`}</p>}
     </Sec>
   );
 }
@@ -420,10 +459,12 @@ function SourcesSection({ records, today }: { records: RunRecords; today: string
 export function AboutView() {
   const { store, model, chat } = useApp();
   const { fy, data, budget } = model;
-  const records = useRunRecords(data.run, data.missing);
+  const records = useRunRecords(data, () => store.retryFile('run'));
   const today = todayJst(store.now());
   const ai = chat.provider.kind === 'ai';
   const method = data.briefing?.method;
+  // まとめのファイルが、まだ届いていない・読めなかったあいだは、どう作ったかが分からない（規則で選んだ、とは言わない）
+  const briefLate = fileUnsure(data, 'briefing');
 
   // いまの # と同じ節を、目次でもう一度押したとき（# が変わらないので、ブラウザーも App.tsx も動かない）
   const onToc = (e: MouseEvent<HTMLAnchorElement>, id: AboutSectionId): void => {
@@ -540,13 +581,17 @@ export function AboutView() {
               { head: '種類・分野・段階・重要度', by: ['rule'], body: '発表の題と発表元から、決まった規則で付けています。規則なので、取りこぼしや誤りがあります。' },
               {
                 head: '動きのまとめ',
-                by: method === 'ai' ? ['rule', 'ai'] : method === 'curated' ? ['human'] : ['rule'],
-                body:
-                  method === 'ai'
-                    ? '直近の動きから規則で選び、AIが短い文にまとめています（「AI要約」の札）。'
-                    : method === 'curated'
-                      ? '人が選んで、短い文にしています。'
-                      : '直近3日の動きから、重要度の高いものを規則で選んでいます。'
+                // 待っている・読めなかったあいだは、印を付けず、本文は「読み込んでいます…」か「読み込めませんでした」と読み直し
+                by: briefLate ? undefined : method === 'ai' ? ['rule', 'ai'] : method === 'curated' ? ['human'] : ['rule'],
+                body: briefLate ? (
+                  <FileNote keys={['briefing']} />
+                ) : method === 'ai' ? (
+                  '直近の動きから規則で選び、AIが短い文にまとめています（「AI要約」の札）。'
+                ) : method === 'curated' ? (
+                  '人が選んで、短い文にしています。'
+                ) : (
+                  '直近3日の動きから、重要度の高いものを規則で選んでいます。'
+                )
               },
               {
                 head: '「AI要約」などの札が付いた文',

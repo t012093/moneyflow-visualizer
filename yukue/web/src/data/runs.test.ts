@@ -1,8 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import lazyFiles from './lazy-files.json';
 import { LazyLoadError } from './lazy.ts';
-import { DATA_FILES } from './load.ts';
-import { DATASETS_RUN_PATH, loadDatasetsRun, reloadLatestRun, resetDatasetsRun } from './runs.ts';
+import { DATA_FILES, landFile, readOptional, waitFile } from './load.ts';
+import { DATASETS_RUN_PATH, latestRecord, listedCount, loadDatasetsRun, resetDatasetsRun } from './runs.ts';
+import { appData } from '../test/fixtures.ts';
+import type { SourceStatus } from '../types.ts';
 
 const run = {
   startedAt: '2026-12-02T20:33:08.090Z',
@@ -63,21 +65,49 @@ describe('大きなデータを集めた記録（runs/datasets.json）', () => {
 });
 
 describe('政策の動きと補助金を集めた記録の読み直し（runs/latest.json）', () => {
-  it('起動のときと同じファイルを読み直し、読めたものは覚える', async () => {
+  it('起動のときと同じファイルを、ほかの必須でないファイルと同じ道で読み直し、読めたものは記録に入る', async () => {
     const f = serve(() => new Response(JSON.stringify(run), { status: 200, headers: { 'content-type': 'application/json' } }));
-    const a = await reloadLatestRun();
-    expect(a.sources.map(s => s.id)).toEqual(['rs']);
-    await reloadLatestRun();
-    expect(f).toHaveBeenCalledTimes(1);
+    const retry = vi.fn();
+    const failed = landFile(appData(), { key: 'run', ok: false, kind: 'failed', reason: '' });
+    expect(latestRecord(failed, retry)).toMatchObject({ state: 'failed', report: null, retry });
+    // 「もう一度読み込む」のあいだは、読み込み中（読めなかったことは、いったん外す）
+    expect(latestRecord(waitFile(failed, 'run'), retry)).toMatchObject({ state: 'loading', report: null });
+    const l = await readOptional('run');
     expect(String(f.mock.calls[0])).toContain(`data/${DATA_FILES.run}`);
+    const rec = latestRecord(landFile(waitFile(failed, 'run'), l), retry);
+    expect(rec.state).toBe('ready');
+    expect(rec.report?.sources.map(s => s.id)).toEqual(['rs']);
   });
 
-  it('ないときは absent、つながらないときは failed で、失敗は覚えない', async () => {
+  it('ないときは absent、つながらないときは failed（どちらも、もう一度ためせる）', async () => {
+    const retry = vi.fn();
     serve(() => new Response('nf', { status: 404 }));
-    await expect(reloadLatestRun()).rejects.toMatchObject({ kind: 'absent' });
+    const absent = await readOptional('run');
+    expect(absent).toMatchObject({ ok: false, kind: 'absent' });
+    expect(latestRecord(landFile(appData(), absent), retry)).toMatchObject({ state: 'absent', retry });
     serve(() => Promise.reject(new TypeError('offline')));
-    await expect(reloadLatestRun()).rejects.toMatchObject({ kind: 'failed' });
+    const failed = await readOptional('run');
+    expect(failed).toMatchObject({ ok: false, kind: 'failed' });
+    expect(latestRecord(landFile(appData(), failed), retry)).toMatchObject({ state: 'failed', retry });
     serve(() => new Response(JSON.stringify(run), { status: 200, headers: { 'content-type': 'application/json' } }));
-    await expect(reloadLatestRun()).resolves.toMatchObject({ totals: { items: 5826 } });
+    await expect(readOptional('run')).resolves.toMatchObject({ ok: true, value: { totals: { items: 5826 } } });
+  });
+});
+
+describe('大きなデータの記録の表の「掲載中」（listedCount）', () => {
+  const base: SourceStatus = { id: 'rs', name: '行政事業レビュー', kind: 'file', url: '', ok: true, fetched: 5826, added: 0, ms: 1 };
+  it('手元の件数（held）があれば、直近の取り込みが失敗していても、その数（札と同じ数）', () => {
+    const failed = { ...base, ok: false, fetched: 0, error: 'x', failures: 3, refresh: 'manual' as const, held: { projects: 5826, payees: 19632 } };
+    expect(listedCount(failed)).toBe(5826);
+    expect(listedCount({ ...base, held: { projects: 100 } })).toBe(100);
+    expect(listedCount({ ...base, id: 'catalog', ok: false, fetched: 0, held: { datasets: 18832 } })).toBe(18832);
+  });
+  it('held の無い古い記録は、取れた回の件数。失敗した回は分からない（null）', () => {
+    expect(listedCount(base)).toBe(5826);
+    expect(listedCount({ ...base, id: 'other', fetched: 12 })).toBe(12);
+    expect(listedCount({ ...base, ok: false })).toBeNull();
+  });
+  it('held はあるが、数として読める件数が無ければ、取れた数をあてにしない（null）', () => {
+    expect(listedCount({ ...base, held: { payees: 3 } })).toBeNull();
   });
 });

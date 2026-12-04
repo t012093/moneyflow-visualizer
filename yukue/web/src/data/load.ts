@@ -1,7 +1,11 @@
 /**
  * 画面のデータを、サイトと同じ場所の data/ から読み込む（ビルドには埋め込まない）。
  * 予算・動き・制度の3つは必須。そのほかは、読めなくても画面を出す（その旨を「このサイトについて」に示す）。
- * 案件（matters.json）は、まだ無いこともあるファイル。無いときは知らせずに、動きから案件を組み立てる。
+ * 画面を出すのは、必須の3つがそろったとき。そのほかのファイルは、そこから少し（OPTIONAL_GRACE_MS）だけ待つ（ふだんは、そろって1回で描けるように）。
+ * それまでに届かなかったものは「まだ届いていない」（waiting）として画面を出し、読み込みはそのまま続ける。
+ * 届いたら（読めても、読めなくても）onLate で知らせ、画面がそれを入れて描き直す（1つの遅いファイルが、画面全体を止めないように）。
+ * どの読み込みも、決まった時間で終わる（fetchJsonWithin。止まった通信を待ち続けない）。
+ * 案件（matters.json）は、まだ無いこともあるファイル。置かれていないときは知らせずに、動きから案件を組み立てる。
  * 収集システムが書きかえるファイルなので、形のおかしい項目は1件ずつ捨てて、画面が止まらないようにする。
  */
 import { isAudId, isThemeId, isUpdateType } from '../content.ts';
@@ -43,7 +47,24 @@ export interface AppData {
   /** 案件。ファイルが無いときは items が空 */
   matters: MattersFile;
   /** 読めなかった（必須でない）ファイル */
-  missing: { path: string; reason: string }[];
+  missing: MissingFile[];
+  /** まだ届いていない（読み込みを続けている）必須でないファイルの path。届いたら、中身か missing に移る */
+  waiting: string[];
+}
+
+/**
+ * 読めなかったわけ。画面は、文ではなく、この値で分ける（文の言い回しが変わっても、出し方が変わらないように）。
+ *   absent：置かれていない（まだ集めていない。404、またはデータの代わりにページが返ってきた）
+ *   failed：通信の失敗、サーバーの断り、時間内に届かなかった
+ *   shape ：届いたが、こわれているか、中身の形がちがう
+ */
+export type LoadFailure = 'absent' | 'failed' | 'shape';
+
+/** 読めなかったファイル。kind で分け、reason は、そのわけの一言（見に来た人にも読める、ふつうの言葉） */
+export interface MissingFile {
+  path: string;
+  kind: LoadFailure;
+  reason: string;
 }
 
 type DataKey = 'budget' | 'updates' | 'programs' | 'briefing' | 'calendar' | 'jgrants' | 'run' | 'matters';
@@ -51,13 +72,20 @@ type DataKey = 'budget' | 'updates' | 'programs' | 'briefing' | 'calendar' | 'jg
 /** 読み込むファイル（data/ からの相対パス）。scripts/sync-data.mjs と開発サーバーも、同じ一覧を使う */
 export const DATA_FILES: Readonly<Record<DataKey, string>> = files;
 
-/** ファイルが置かれていない（404、またはJSONの代わりにページが返ってきた） */
-class AbsentError extends Error {}
+/** 読めなかったときのエラー。kind が、読めなかったわけ */
+export class LoadError extends Error {
+  readonly kind: LoadFailure;
+  constructor(kind: LoadFailure, message: string) {
+    super(message);
+    this.name = 'LoadError';
+    this.kind = kind;
+  }
+}
 
 /** 必須のファイルが読めなかったときのエラー */
 export class DataLoadError extends Error {
-  readonly failures: { path: string; reason: string }[];
-  constructor(failures: { path: string; reason: string }[]) {
+  readonly failures: MissingFile[];
+  constructor(failures: MissingFile[]) {
     super('データを読み込めませんでした');
     this.name = 'DataLoadError';
     this.failures = failures;
@@ -70,25 +98,167 @@ const isStr = (v: unknown): v is string => typeof v === 'string';
 const isNum = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
 const strOr = (v: unknown, d: string): string => (isStr(v) ? v : d);
 
+/* ---------- 時間を区切った読み込み（data/lazy.ts と data/runs.ts も、これを使う） ---------- */
+
+/**
+ * 1つのファイルを読むときに待つ長さ（ミリ秒）。どの読み込みも、この長さのうちに終わる。
+ *   answer ：サーバーが答え始めるまで。答えないサーバーや、つながったまま止まった通信は、ここで切る
+ *   silence：中身が届いている途中で、何も届かない長さ。少しずつでも届いていれば、待ち続ける
+ *   total  ：全部が届くまでの上限
+ */
+export interface FetchLimits {
+  answer: number;
+  silence: number;
+  total: number;
+}
+
+/**
+ * 起動のときに読むファイル（いちばん大きい updates/latest.json が、圧縮して約54KB）。
+ * 遅い回線（1.6Mbps・往復150ms）で1秒ほどで届くもの。45秒は、毎秒1.2KBほどしか届かない回線でも読み切れる長さ。
+ * 15秒は、GitHub Pages のような置き場所が答え始めるのに、ふつうはかからない長さ（止まった通信を早めに切って、もう一度を出す）
+ */
+export const BOOT_LIMITS: Readonly<FetchLimits> = { answer: 15_000, silence: 15_000, total: 45_000 };
+
+/**
+ * 要るときに読む大きなファイル（支出先の一覧が、圧縮して約560KB）。遅い回線で10秒ほど。
+ * 120秒は、毎秒5KBほどしか届かない回線でも読み切れる長さ。止まったとき（answer・silence）は、起動のときと同じ長さで切る
+ */
+export const LARGE_LIMITS: Readonly<FetchLimits> = { answer: 15_000, silence: 15_000, total: 120_000 };
+
+/** 読めなかったわけの一言（画面に出ることがあるので、ファイルの名前・応答の番号・機械の言葉は入れない） */
+export const LOAD_TEXT = {
+  offline: 'サーバーにつながりませんでした',
+  slow: '時間内に届きませんでした',
+  refused: 'サーバーがデータを返しませんでした',
+  absent: 'データが見つかりませんでした',
+  broken: 'データが途中で切れているか、こわれていました',
+  shape: '中身の形が、想定とちがいます'
+} as const;
+
 const dataUrl = (path: string): string => `${import.meta.env.BASE_URL}data/${path}`;
 
-async function fetchJson(path: string, signal?: AbortSignal): Promise<unknown> {
-  let res: Response;
+/* いま読んでいる途中のデータの数（書体を読み始めてよいかを決める。whenDataQuiet） */
+let inFlight = 0;
+let quietTimer: ReturnType<typeof setTimeout> | undefined;
+const quietWaiters: (() => void)[] = [];
+/** データの読み込みが、この長さだけ1つもなければ「落ち着いた」とする（続けて読むもののあいだの、すき間を越える長さ） */
+export const QUIET_MS = 500;
+
+function armQuiet(): void {
+  clearTimeout(quietTimer);
+  if (inFlight > 0 || !quietWaiters.length) return;
+  quietTimer = setTimeout(() => {
+    if (inFlight > 0) return;
+    for (const done of quietWaiters.splice(0)) done();
+  }, QUIET_MS);
+}
+
+/** 読み込み（形の確認まで）を、途中のものとして数える */
+export async function tracked<T>(load: () => Promise<T>): Promise<T> {
+  inFlight++;
+  clearTimeout(quietTimer);
   try {
-    res = await fetch(dataUrl(path), { signal, cache: 'no-cache' });
-  } catch (e) {
-    if (signal?.aborted) throw e;
-    throw new Error('サーバーにつながりませんでした');
+    return await load();
+  } finally {
+    inFlight--;
+    armQuiet();
   }
-  if (res.status === 404) throw new AbsentError(`サーバーの応答が ${res.status} でした`);
-  if (!res.ok) throw new Error(`サーバーの応答が ${res.status} でした`);
-  // 置かれていないファイルに、サイトの入口のページ（HTML）を返すサーバーがある
-  if ((res.headers.get('content-type') ?? '').includes('text/html')) throw new AbsentError('ファイルが見つかりませんでした');
-  try {
-    return (await res.json()) as unknown;
-  } catch (e) {
+}
+
+/**
+ * データの読み込みが落ち着いたら（QUIET_MS のあいだ、読んでいる途中のものが1つもなければ）解決する。
+ * 書体のように、画面に要るデータと通信を取り合わせたくないものを、あとから読むために使う（main.tsx）
+ */
+export function whenDataQuiet(): Promise<void> {
+  return new Promise(done => {
+    quietWaiters.push(done);
+    armQuiet();
+  });
+}
+
+/** 外から止められたら、こちらも止める（AbortSignal.any が無いブラウザーのため） */
+function follow(ctl: AbortController, signal: AbortSignal | undefined): () => void {
+  if (!signal) return () => undefined;
+  if (signal.aborted) {
+    ctl.abort();
+    return () => undefined;
+  }
+  const stop = (): void => ctl.abort();
+  signal.addEventListener('abort', stop, { once: true });
+  return () => signal.removeEventListener('abort', stop);
+}
+
+/**
+ * data/ の JSON を1つ読む。決まった時間（limits）のうちに終わり、読めなければ LoadError（kind が、わけ）を投げる。
+ * signal で止められたときは、止められたこと（AbortError）をそのまま投げる。
+ * 中身は少しずつ読み、何かが届くたびに silence の時計を戻す（遅くても届いている通信は切らない）
+ */
+export async function fetchJsonWithin(path: string, limits: Readonly<FetchLimits>, signal?: AbortSignal, fetcher: typeof fetch = fetch): Promise<unknown> {
+  const ctl = new AbortController();
+  const unfollow = follow(ctl, signal);
+  let slow = false;
+  let idle: ReturnType<typeof setTimeout> | undefined;
+  const cut = (): void => {
+    slow = true;
+    ctl.abort();
+  };
+  const wait = (ms: number): void => {
+    clearTimeout(idle);
+    idle = setTimeout(cut, ms);
+  };
+  const whole = setTimeout(cut, limits.total);
+  // 止めたとき（時間切れ・外から）は、そのわけで投げる
+  const stopped = (e: unknown): never => {
     if (signal?.aborted) throw e;
-    throw new Error('JSON として読めませんでした');
+    if (slow) throw new LoadError('failed', LOAD_TEXT.slow);
+    throw e;
+  };
+  try {
+    wait(limits.answer);
+    let res: Response;
+    try {
+      res = await fetcher(dataUrl(path), { signal: ctl.signal, cache: 'no-cache' });
+    } catch (e) {
+      if (ctl.signal.aborted) stopped(e);
+      throw new LoadError('failed', LOAD_TEXT.offline);
+    }
+    if (res.status === 404) throw new LoadError('absent', LOAD_TEXT.absent);
+    if (!res.ok) throw new LoadError('failed', LOAD_TEXT.refused);
+    // 置かれていないファイルに、サイトの入口のページ（HTML）を返すサーバーがある
+    if ((res.headers.get('content-type') ?? '').includes('text/html')) throw new LoadError('absent', LOAD_TEXT.absent);
+    let text = '';
+    try {
+      if (res.body) {
+        const reader = res.body.getReader();
+        const decoder = new TextDecoder();
+        // 時間切れで止めたら、読みかけのものも止める
+        ctl.signal.addEventListener('abort', () => void reader.cancel().catch(() => undefined), { once: true });
+        wait(limits.silence);
+        for (;;) {
+          const { done, value } = await reader.read();
+          if (ctl.signal.aborted) stopped(new DOMException('aborted', 'AbortError'));
+          if (done) break;
+          wait(limits.silence);
+          text += decoder.decode(value, { stream: true });
+        }
+        text += decoder.decode();
+      } else {
+        text = await res.text();
+      }
+    } catch (e) {
+      if (e instanceof LoadError) throw e;
+      if (ctl.signal.aborted) stopped(e);
+      throw new LoadError('failed', LOAD_TEXT.offline);
+    }
+    try {
+      return JSON.parse(text) as unknown;
+    } catch {
+      throw new LoadError('shape', LOAD_TEXT.broken);
+    }
+  } finally {
+    clearTimeout(idle);
+    clearTimeout(whole);
+    unfollow();
   }
 }
 
@@ -469,6 +639,19 @@ export function cleanJGrants(v: unknown): JGrantsFile | null {
   return { generatedAt: strOr(v.generatedAt, ''), items };
 }
 
+/** 0 以上の整数か（件数） */
+const isCount = (v: unknown): v is number => isNum(v) && Number.isInteger(v) && v >= 0;
+
+/** 手元にある件数（runs/datasets.json）。件数として読めるものだけを残し、1つもなければ undefined */
+function cleanHeld(v: unknown): SourceStatus['held'] {
+  if (!isObj(v)) return undefined;
+  const held: NonNullable<SourceStatus['held']> = {};
+  if (isCount(v.projects)) held.projects = v.projects;
+  if (isCount(v.payees)) held.payees = v.payees;
+  if (isCount(v.datasets)) held.datasets = v.datasets;
+  return Object.keys(held).length ? held : undefined;
+}
+
 export function cleanRun(v: unknown): RunReport | null {
   if (!isObj(v) || !Array.isArray(v.sources)) return null;
   const sources: SourceStatus[] = [];
@@ -487,7 +670,9 @@ export function cleanRun(v: unknown): RunReport | null {
       ms: isNum(s.ms) ? s.ms : 0,
       checkedAt: isStr(s.checkedAt) && s.checkedAt ? s.checkedAt : undefined,
       failures: isNum(s.failures) && s.failures > 0 ? s.failures : undefined,
-      lastOk: isStr(s.lastOk) && s.lastOk ? s.lastOk : undefined
+      lastOk: isStr(s.lastOk) && s.lastOk ? s.lastOk : undefined,
+      refresh: s.refresh === 'manual' ? 'manual' : undefined,
+      held: cleanHeld(s.held)
     });
   }
   const t = isObj(v.totals) ? v.totals : {};
@@ -585,56 +770,197 @@ export function cleanMatters(v: unknown): MattersFile | null {
   return { generatedAt: strOr(v.generatedAt, ''), items };
 }
 
-const BAD_SHAPE = '中身の形が、想定とちがいます';
-
 /* ---------- 読み込み ---------- */
 
-export async function loadData(signal?: AbortSignal): Promise<AppData> {
-  type Outcome<T> = { ok: true; value: T } | { ok: false; reason: string; absent: boolean };
+/** 必須でないファイル（起動のときに読むが、読めなくても画面は出る） */
+export type OptionalKey = 'briefing' | 'calendar' | 'jgrants' | 'run' | 'matters';
+export const OPTIONAL_KEYS: readonly OptionalKey[] = ['briefing', 'calendar', 'jgrants', 'run', 'matters'];
+
+/** 必須でないファイルの、読めたときの中身 */
+interface Loaded {
+  briefing: Briefing;
+  calendar: CalendarEntry[];
+  jgrants: JGrantsFile;
+  run: RunReport;
+  matters: MattersFile;
+}
+
+const OPTIONAL_CLEAN: { [K in OptionalKey]: (v: unknown) => Loaded[K] | null } = {
+  briefing: cleanBriefing,
+  calendar: cleanCalendar,
+  jgrants: cleanJGrants,
+  run: cleanRun,
+  matters: cleanMatters
+};
+
+/** 読めなかった・まだ届いていないときの中身（画面は、中身ではなく fileStatus で、そのことを言う） */
+const EMPTY: Readonly<Pick<AppData, OptionalKey>> = {
+  briefing: null,
+  calendar: [],
+  jgrants: { generatedAt: '', items: [] },
+  run: null,
+  matters: { generatedAt: '', items: [] }
+};
+
+/** 必須でないファイル1つを読んだ結果。読めたら中身、読めなければ、そのわけ */
+export type Landing =
+  | { [K in OptionalKey]: { key: K; ok: true; value: Loaded[K] } }[OptionalKey]
+  | { key: OptionalKey; ok: false; kind: LoadFailure; reason: string };
+
+/**
+ * 必須でないファイルを1つ読む（起動のときと、「もう一度読み込む」）。起動のときと同じ長さ（BOOT_LIMITS）で終わり、
+ * 読めなければ LoadError（kind が、わけ。中身の形がちがえば shape）を投げる。読んでいる途中のものとして数える（tracked）
+ */
+export function fetchOptional<K extends OptionalKey>(key: K, signal?: AbortSignal, fetcher?: typeof fetch, limits: Readonly<FetchLimits> = BOOT_LIMITS): Promise<Loaded[K]> {
+  return tracked(async () => {
+    const value = OPTIONAL_CLEAN[key](await fetchJsonWithin(DATA_FILES[key], limits, signal, fetcher));
+    if (value == null) throw new LoadError('shape', LOAD_TEXT.shape);
+    return value;
+  });
+}
+
+/** fetchOptional の結果を、データに入れる形（Landing）にする。signal で止めたときだけは、止めたことを投げる */
+export async function readOptional(key: OptionalKey, signal?: AbortSignal, fetcher?: typeof fetch, limits?: Readonly<FetchLimits>): Promise<Landing> {
+  try {
+    const value = await fetchOptional(key, signal, fetcher, limits);
+    return { key, ok: true, value } as Landing;
+  } catch (e) {
+    if (signal?.aborted) throw e;
+    if (e instanceof LoadError) return { key, ok: false, kind: e.kind, reason: e.message };
+    return { key, ok: false, kind: 'failed', reason: LOAD_TEXT.offline };
+  }
+}
+
+const put = <K extends OptionalKey>(d: AppData, key: K, value: AppData[K]): AppData => ({ ...d, [key]: value });
+
+/**
+ * 届いたファイルを、データに入れる（もとのデータは変えずに、新しいデータを返す）。読めたものは中身に、読めなかったものは missing に。
+ * どちらも waiting から外す。案件のファイルは、置かれていないだけなら知らせない（動きから案件を組み立てる。data/model.ts）
+ */
+export function landFile(data: AppData, l: Landing): AppData {
+  const path = DATA_FILES[l.key];
+  const next: AppData = { ...data, waiting: data.waiting.filter(p => p !== path), missing: data.missing.filter(m => m.path !== path) };
+  if (l.ok) return put(next, l.key, l.value as AppData[typeof l.key]);
+  const quiet = l.key === 'matters' && l.kind === 'absent';
+  return put({ ...next, missing: quiet ? next.missing : [...next.missing, { path, kind: l.kind, reason: l.reason }] }, l.key, EMPTY[l.key]);
+}
+
+/** 読み直しを始めたファイルを、「まだ届いていない」にもどす（読めなかったことは、いったん外す） */
+export function waitFile(data: AppData, key: OptionalKey): AppData {
+  const path = DATA_FILES[key];
+  return { ...data, waiting: [...data.waiting.filter(p => p !== path), path], missing: data.missing.filter(m => m.path !== path) };
+}
+
+/**
+ * 必須でないファイル1つの、いま。
+ *   ready  ：読めた（案件のファイルは、置かれていないときも。そのときは動きから組み立てる）
+ *   waiting：まだ届いていない（読み込みを続けている）
+ *   missing：読めなかった（file.kind が、わけ）
+ */
+export type FileStatus = { state: 'ready' } | { state: 'waiting' } | { state: 'missing'; file: MissingFile };
+
+export function fileStatus(data: Pick<AppData, 'missing' | 'waiting'>, key: OptionalKey): FileStatus {
+  const path = DATA_FILES[key];
+  if (data.waiting.includes(path)) return { state: 'waiting' };
+  const file = data.missing.find(m => m.path === path);
+  return file ? { state: 'missing', file } : { state: 'ready' };
+}
+
+/** 必須の3つがそろってから、そのほかのファイルを待つ長さ。ふだんは、この間にそろい、画面を1回で描ける */
+export const OPTIONAL_GRACE_MS = 1000;
+
+export interface LoadOptions {
+  /** 1つのファイルを待つ長さ（ふだんは BOOT_LIMITS） */
+  limits?: Readonly<FetchLimits>;
+  /** 必須の3つがそろってから、そのほかを待つ長さ（ふだんは OPTIONAL_GRACE_MS） */
+  grace?: number;
+  /** 画面を出したあとに届いた（読めた・読めなかった）必須でないファイル。waiting にあったものだけ、1回ずつ */
+  onLate?: (l: Landing) => void;
+  /** テスト用：通信の代わり */
+  fetcher?: typeof fetch;
+}
+
+/**
+ * 起動のときのデータを読む。必須の3つ（予算・動き・制度）がそろったら、そのほかは grace だけ待って先に進む。
+ * 待っても届かなかったものは waiting に入れ、読み込みは続ける（それぞれ、決まった時間で終わる）。届いたら onLate で知らせる。
+ * 必須のものが読めなければ、そのほかを止めて DataLoadError を投げる。signal で止めたときは、止めたことを投げる（そのほかも止まる）
+ */
+export async function loadData(signal?: AbortSignal, opt: LoadOptions = {}): Promise<AppData> {
+  const limits = opt.limits ?? BOOT_LIMITS;
+  const grace = opt.grace ?? OPTIONAL_GRACE_MS;
+  type Outcome<T> = { ok: true; value: T } | { ok: false; kind: LoadFailure; reason: string };
   async function read<T>(path: string, clean: (v: unknown) => T | null): Promise<Outcome<T>> {
     try {
-      const value = clean(await fetchJson(path, signal));
-      return value == null ? { ok: false, reason: BAD_SHAPE, absent: false } : { ok: true, value };
+      const value = clean(await fetchJsonWithin(path, limits, signal, opt.fetcher));
+      return value == null ? { ok: false, kind: 'shape', reason: LOAD_TEXT.shape } : { ok: true, value };
     } catch (e) {
       if (signal?.aborted) throw e;
-      return { ok: false, reason: e instanceof Error ? e.message : String(e), absent: e instanceof AbsentError };
+      if (e instanceof LoadError) return { ok: false, kind: e.kind, reason: e.message };
+      return { ok: false, kind: 'failed', reason: LOAD_TEXT.offline };
     }
   }
 
-  const [budget, updates, programs, briefing, calendar, jgrants, run, matters] = await Promise.all([
-    read(DATA_FILES.budget, v => (isBudget(v) ? v : null)),
-    read(DATA_FILES.updates, cleanUpdates),
-    read(DATA_FILES.programs, cleanPrograms),
-    read(DATA_FILES.briefing, cleanBriefing),
-    read(DATA_FILES.calendar, cleanCalendar),
-    read(DATA_FILES.jgrants, cleanJGrants),
-    read(DATA_FILES.run, cleanRun),
-    read(DATA_FILES.matters, cleanMatters)
-  ]);
-
-  const failures: { path: string; reason: string }[] = [];
-  if (!budget.ok) failures.push({ path: DATA_FILES.budget, reason: budget.reason });
-  if (!updates.ok) failures.push({ path: DATA_FILES.updates, reason: updates.reason });
-  if (!programs.ok) failures.push({ path: DATA_FILES.programs, reason: programs.reason });
-  if (!budget.ok || !updates.ok || !programs.ok) throw new DataLoadError(failures);
-
-  const missing: { path: string; reason: string }[] = [];
-  if (!briefing.ok) missing.push({ path: DATA_FILES.briefing, reason: briefing.reason });
-  if (!calendar.ok) missing.push({ path: DATA_FILES.calendar, reason: calendar.reason });
-  if (!jgrants.ok) missing.push({ path: DATA_FILES.jgrants, reason: jgrants.reason });
-  if (!run.ok) missing.push({ path: DATA_FILES.run, reason: run.reason });
-  // 案件のファイルは、まだ作られていないことがある。置かれていないだけなら知らせない
-  if (!matters.ok && !matters.absent) missing.push({ path: DATA_FILES.matters, reason: matters.reason });
-
-  return {
-    budget: budget.value,
-    updates: updates.value,
-    programs: programs.value,
-    briefing: briefing.ok ? briefing.value : null,
-    calendar: calendar.ok ? calendar.value : [],
-    jgrants: jgrants.ok ? jgrants.value : { generatedAt: '', items: [] },
-    run: run.ok ? run.value : null,
-    matters: matters.ok ? matters.value : { generatedAt: '', items: [] },
-    missing
-  };
+  // そのほかのファイルは、必須のものとは別に止められるようにしておく（必須のものが読めなかったとき）
+  const rest = new AbortController();
+  const unfollow = follow(rest, signal);
+  // 起動までに届いたもの
+  const landed = new Map<OptionalKey, Landing>();
+  const reads = OPTIONAL_KEYS.map(key =>
+    readOptional(key, rest.signal, opt.fetcher, limits).then(l => {
+      landed.set(key, l);
+      return l;
+    })
+  );
+  // 止めたときに、受け取る人のいない失敗が残らないように
+  for (const r of reads) r.catch(() => undefined);
+  try {
+    const data = await tracked(async () => {
+      // 必須のもの（3つとも、時間を区切って待つ）。読めなかったものがあれば、そのほかは止め、読めなかったものをすべて知らせる
+      const [budget, updates, programs] = await Promise.all([
+        read(DATA_FILES.budget, v => (isBudget(v) ? v : null)),
+        read(DATA_FILES.updates, cleanUpdates),
+        read(DATA_FILES.programs, cleanPrograms)
+      ]);
+      const failures: MissingFile[] = [];
+      if (!budget.ok) failures.push({ path: DATA_FILES.budget, kind: budget.kind, reason: budget.reason });
+      if (!updates.ok) failures.push({ path: DATA_FILES.updates, kind: updates.kind, reason: updates.reason });
+      if (!programs.ok) failures.push({ path: DATA_FILES.programs, kind: programs.kind, reason: programs.reason });
+      if (!budget.ok || !updates.ok || !programs.ok) {
+        rest.abort();
+        throw new DataLoadError(failures);
+      }
+      // そのほかを、grace だけ待つ（そろえば、すぐ）
+      let late: ReturnType<typeof setTimeout> | undefined;
+      await Promise.race([Promise.allSettled(reads), new Promise(r => (late = setTimeout(r, grace)))]);
+      clearTimeout(late);
+      let out: AppData = {
+        budget: budget.value,
+        updates: updates.value,
+        programs: programs.value,
+        ...EMPTY,
+        missing: [],
+        waiting: OPTIONAL_KEYS.map(k => DATA_FILES[k])
+      };
+      for (const key of OPTIONAL_KEYS) {
+        const l = landed.get(key);
+        if (l) out = landFile(out, l);
+      }
+      return out;
+    });
+    // まだ届いていないものは、届いたら知らせる（止めたときは知らせない）
+    reads.forEach((r, i) => {
+      const key = OPTIONAL_KEYS[i];
+      if (!key || !data.waiting.includes(DATA_FILES[key])) return;
+      r.then(
+        l => {
+          if (!signal?.aborted) opt.onLate?.(l);
+        },
+        () => undefined
+      );
+    });
+    return data;
+  } finally {
+    // 起動のあとも読み続けるものがあるので、外から止めたら、それも止まるようにしておく（読み終われば外す）
+    void Promise.allSettled(reads).then(unfollow);
+  }
 }
