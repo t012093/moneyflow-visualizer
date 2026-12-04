@@ -295,11 +295,26 @@ describe('1回の答えの中の守り', () => {
     await runChat({ messages: [{ role: 'user', text: 'まとめて調べて' }] }, { client, data, chat: cfg, now: NOW }, () => {}, new AbortController().signal);
     const all = client.calls.at(-1)!.messages.flatMap(m => (Array.isArray(m.content) ? m.content : [])).filter((b): b is BetaToolResultBlockParam => b.type === 'tool_result');
     assert.equal(all.length, 40);
+    const FULL = 'この質問で調べられる量の上限に達しました。ここまでに調べた結果で答えてください。';
     const real = all.filter(x => !/調べられる量の上限/.test(String(x.content)));
     const total = real.reduce((n, x) => n + String(x.content).length, 0);
     assert.ok(total <= 12000, `道具の結果の合計 ${total} 字`);
     assert.ok(real.length >= 1 && real.length < 40);
-    for (const x of all.slice(real.length)) assert.equal(x.content, 'この質問で調べられる量の上限に達しました。ここまでに調べた結果で答えてください。');
+    // 渡さなかった結果は、どれも決まった短い文そのもの
+    for (const x of all) if (!real.includes(x)) assert.equal(x.content, FULL);
+    // 最初の結果は、まだ余裕があるので渡す。残りが1つの結果の上限（8000字）より少なくなってからは、一覧を短くして
+    // 入る結果だけを渡す（入らなかった結果のあとでも、短い結果は入る）。そのとき渡した結果は、途中で切れていない JSON
+    assert.notEqual(all[0]!.content, FULL);
+    let room = 12000;
+    for (const x of real) {
+      const c = String(x.content);
+      if (room < 8000) {
+        assert.doesNotThrow(() => JSON.parse(c), c.slice(-60));
+        assert.doesNotMatch(c, /途中まで/);
+      }
+      room -= c.length;
+      assert.ok(room >= 0, `残り ${room} 字`);
+    }
   });
 
   test('残りの量が少ないとき：一覧を短くして入る結果だけを渡し、入らない結果は途中で切らずに決まった短い文にする', async () => {

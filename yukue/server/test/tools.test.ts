@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
-import { copyFileSync, cpSync, existsSync, readFileSync } from 'node:fs';
+import { copyFileSync, cpSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { ACTION_LABEL_RULE, inputJsonSchema, MCP_TOOLS, NOT_LOADED, RATE_UNRECONCILED, RS_CAVEATS, SCREEN_KINDS, SCREEN_VIEWS, searchLabel, TOOL_BY_NAME, TOOL_FAILED, TOOLS } from '../src/tools.ts';
+import { ACTION_LABEL_RULE, CALL_UNKNOWN, inputJsonSchema, MCP_TOOLS, NOT_LOADED, RATE_UNRECONCILED, RS_CAVEATS, SCREEN_KINDS, SCREEN_VIEWS, searchLabel, TOOL_BY_NAME, TOOL_FAILED, TOOLS } from '../src/tools.ts';
 import { ctx, store, tempData } from './helpers.ts';
 
 const data = store();
@@ -415,6 +415,147 @@ describe('search', () => {
       const r = TOOL_BY_NAME.get(name)!.run({ query }, ctx(data));
       assert.equal(r.ok, false, `${name}「${query}」`);
       assert.match(r.ok ? '' : r.error, /ことばを入れてください/);
+    }
+  });
+});
+
+describe('公募・意見募集の、きょうの状態', () => {
+  type Row = { id: string; stage?: unknown; status?: string; openNow?: boolean; deadline?: string; daysLeft?: number };
+  /** 状態にかかわる欄だけ（ない欄は入れない） */
+  const state = (r: Row) => JSON.parse(JSON.stringify({ stage: r.stage, status: r.status, openNow: r.openNow, deadline: r.deadline, daysLeft: r.daysLeft })) as Record<string, unknown>;
+  const listed = (id: string, today: string, d = data): Row => {
+    // 定型の発表（段階のない動きの例）も見るので、外さずに並べる
+    const r = call('list_updates', { limit: 30, includeNoise: true }, d, today);
+    assert.equal(r.today, today, 'きょうの日付を結果に入れる');
+    const u = (r.items as Row[]).find(x => x.id === id);
+    assert.ok(u, `${id} が一覧にある`);
+    return u;
+  };
+
+  /** テスト用データを書きかえた一時フォルダーで試す */
+  function withData<T>(edit: (file: (rel: string, change: (o: { items: Record<string, unknown>[] }) => void) => void) => void, fn: (d: ReturnType<typeof store>) => T): T {
+    const { dir, cleanup } = tempData();
+    try {
+      edit((rel, change) => {
+        const path = join(dir, rel);
+        const o = JSON.parse(readFileSync(path, 'utf8')) as { items: Record<string, unknown>[] };
+        change(o);
+        writeFileSync(path, JSON.stringify(o));
+      });
+      return fn(store(dir));
+    } finally {
+      cleanup();
+    }
+  }
+
+  test('公募：締切の日までは「公募中」、過ぎたら「公募は終了」。段階の名前では状態を言わない', () => {
+    // curated:jizoku：収集したときの段階は「公募中」、締切は 2026-12-15
+    assert.deepEqual(state(listed('curated:jizoku', '2026-12-02')), { stage: '公募', status: '公募中', openNow: true, deadline: '2026-12-15', daysLeft: 13 });
+    assert.deepEqual(state(listed('curated:jizoku', '2026-12-15')), { stage: '公募', status: '公募中', openNow: true, deadline: '2026-12-15', daysLeft: 0 }, '締切の日は、まだ受付中');
+    assert.deepEqual(state(listed('curated:jizoku', '2026-12-16')), { stage: '公募', status: '公募は終了', openNow: false, deadline: '2026-12-15' }, '締切の次の日から終了');
+    assert.deepEqual(state(listed('curated:jizoku', '2027-02-04')), { stage: '公募', status: '公募は終了', openNow: false, deadline: '2026-12-15' });
+  });
+
+  test('意見募集：締切の日までは「意見募集中」、過ぎたら「意見募集は終了」', () => {
+    // curated:boshi：段階は「意見募集」、締切は 2026-12-18
+    assert.deepEqual(state(listed('curated:boshi', '2026-12-18')), { stage: '意見募集', status: '意見募集中', openNow: true, deadline: '2026-12-18', daysLeft: 0 });
+    assert.deepEqual(state(listed('curated:boshi', '2026-12-19')), { stage: '意見募集', status: '意見募集は終了', openNow: false, deadline: '2026-12-18' });
+  });
+
+  test('締切を過ぎたあとは、どの道具の結果でも「公募中」を段階・状態として返さない', () => {
+    const late = '2026-12-16';
+    const one = call('get_update', { id: 'curated:jizoku' }, data, late);
+    assert.equal(one.today, late);
+    assert.deepEqual(one.stage, { now: '公募', steps: ['予告', '公募', '審査', '採択'], index: 1 });
+    assert.deepEqual(state(one as Row).status, '公募は終了');
+    assert.equal(one.openNow, false);
+    assert.equal(one.daysLeft, undefined);
+    const hit = (call('search', { query: '持続化補助金' }, data, late).groups.updates.items as Row[]).find(u => u.id === 'curated:jizoku');
+    assert.ok(hit, 'search でも見つかる');
+    assert.deepEqual(state(hit), { stage: '公募', status: '公募は終了', openNow: false, deadline: '2026-12-15' });
+    // 段階・状態の欄（題と要約は発表や人が書いた文なので、ここでは見ない）
+    for (const r of [one, hit, listed('curated:jizoku', late)]) {
+      assert.doesNotMatch(JSON.stringify([r.stage, r.status]), /公募中|受付中/);
+    }
+    // 受け付けているあいだは、同じ欄が「公募中」
+    assert.equal(call('get_update', { id: 'curated:jizoku' }, data, '2026-12-15').status, '公募中');
+    assert.equal(call('get_update', { id: 'curated:jizoku' }, data, '2026-12-15').daysLeft, 0);
+  });
+
+  test('締切の日付がない・読めないときは、受け付けているかどうかを決めない', () => {
+    withData(
+      file =>
+        file('updates/latest.json', o => {
+          for (const u of o.items) {
+            if (u.id === 'curated:jizoku') delete u.deadline;
+            if (u.id === 'curated:boshi') u.deadline = '12月18日';
+          }
+        }),
+      d => {
+        for (const [id, stage] of [['curated:jizoku', '公募'], ['curated:boshi', '意見募集']] as const) {
+          assert.deepEqual(state(listed(id, '2027-02-04', d)), { stage, status: CALL_UNKNOWN }, id);
+          const one = call('get_update', { id }, d, '2027-02-04');
+          assert.equal(one.status, CALL_UNKNOWN);
+          assert.equal('openNow' in one, false);
+          assert.equal(one.stage.now, stage);
+        }
+      }
+    );
+  });
+
+  test('公募・意見募集でない段階は、データの呼び名のまま（状態の欄は付けない）', () => {
+    for (const today of ['2026-12-02', '2027-02-04']) {
+      assert.deepEqual(state(listed('curated:vat', today)), { stage: '国会審議' });
+      assert.deepEqual(state(listed('curated:hosei2', today)), { stage: '編成を指示' });
+      assert.deepEqual(state(listed('gian:kaku-222-14', today)), { stage: '公布' });
+      assert.deepEqual(state(listed('kantei:9f64fd14f072', today)), {});
+    }
+    assert.equal(call('get_update', { id: 'curated:vat' }).stage.now, '国会審議');
+    assert.equal('status' in call('get_update', { id: 'curated:vat' }), false);
+  });
+
+  test('案件：いまの段階が公募なら、ひも付いた動きの締切で状態を決める', () => {
+    const matter = { id: 'm:call', title: 'テスト用の公募の案件', type: 'grant', theme: 'industry', steps: ['予告', '公募中', '審査', '採択'], cur: 1, events: [{ date: '2026-11-05', at: 1, text: '公募が始まった。' }], next: { at: 2, when: '未定', what: '審査' }, links: [{ name: 'Jグランツ', url: 'https://www.jgrants-portal.go.jp/subsidy/a0WfQ000003kEuHUAU' }], updateIds: ['nope', 'curated:jizoku'], origin: 'curated', updatedAt: '2026-11-05' };
+    withData(
+      file => file('matters.json', o => void o.items.push(matter)),
+      d => {
+        const row = (today: string) => (call('list_matters', {}, d, today).items as Row[]).find(m => m.id === 'm:call')!;
+        assert.deepEqual(state(row('2026-12-15')), { stage: '公募', status: '公募中', openNow: true, deadline: '2026-12-15', daysLeft: 0 });
+        assert.deepEqual(state(row('2026-12-16')), { stage: '公募', status: '公募は終了', openNow: false, deadline: '2026-12-15' });
+        assert.equal(call('list_matters', {}, d, '2026-12-16').today, '2026-12-16');
+        const one = call('get_matter', { id: 'm:call' }, d, '2026-12-16');
+        assert.deepEqual(one.steps, ['予告', '公募', '審査', '採択']);
+        assert.deepEqual(one.stage, { now: '公募', index: 1 });
+        assert.equal(one.status, '公募は終了');
+        assert.equal(one.openNow, false);
+        assert.equal(one.events[0].stage, '公募');
+        assert.equal(one.next.stage, '審査');
+        assert.doesNotMatch(JSON.stringify([one.steps, one.stage, one.status, one.events.map((e: { stage: string }) => e.stage)]), /公募中/);
+        const found = (call('search', { query: 'テスト用の公募' }, d, '2026-12-16').groups.matters.items as Row[]).find(m => m.id === 'm:call');
+        assert.deepEqual(state(found!), { stage: '公募', status: '公募は終了', openNow: false, deadline: '2026-12-15' });
+        // 動きのデータに、案件へひも付いた動きを指す get_update の「関係する案件」も、状態を言わない名前
+        assert.equal(call('get_update', { id: 'curated:jizoku' }, d, '2026-12-16').matter.stage, '公募');
+      }
+    );
+    // ひも付いた動きに締切がなければ、状態は決めない
+    withData(
+      file => file('matters.json', o => void o.items.push({ ...matter, updateIds: ['curated:vat'] })),
+      d => {
+        const m = (call('list_matters', {}, d, '2026-12-16').items as Row[]).find(x => x.id === 'm:call')!;
+        assert.deepEqual(state(m), { stage: '公募', status: CALL_UNKNOWN });
+      }
+    );
+    // 公募・意見募集でない段階の案件には、状態の欄を付けない
+    assert.deepEqual(state((call('list_matters', {}).items as Row[]).find(m => m.id === 'm:vat')!), { stage: '国会審議' });
+    assert.equal('status' in call('get_matter', { id: 'm:fy27' }), false);
+  });
+
+  test('状態の伝え方を、動きと案件を返す道具の説明に書いてある', () => {
+    for (const n of ['list_updates', 'get_update', 'search', 'list_matters', 'get_matter']) {
+      const d = TOOL_BY_NAME.get(n)!.description;
+      assert.match(d, /status/, n);
+      assert.match(d, /openNow が false/, n);
+      assert.match(d, /「公募中」「意見募集中」「受付中」と言わないでください/, n);
     }
   });
 });
