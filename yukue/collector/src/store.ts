@@ -184,7 +184,31 @@ function pairs(title: string): Map<string, number> {
 export function sameNotice(a: UpdateItem, b: UpdateItem): boolean {
   if (a.sourceId !== b.sourceId || a.date !== b.date || a.type !== b.type) return false;
   if (a.type === 'law' || a.type === 'tax') return false;
-  return alike(a.title, b.title);
+  return alike(official(a), official(b));
+}
+
+/** 発表元が付けた題（AIが題を整えた項目は、もとの題） */
+const official = (i: UpdateItem) => i.originalTitle ?? i.title;
+
+/**
+ * 閣議の案件と、同じ日に府省が出した同じ件の発表か（閣議で決めたことは、たいてい府省も自分のページで発表する）：
+ * 府省の題（かっこの中は外す）の2文字の組の4分の3より多くが、閣議の案件の題に入っている。法律と税は見ない
+ */
+export function sameDecision(a: UpdateItem, b: UpdateItem): boolean {
+  if (a.date !== b.date || (a.sourceId === 'kakugi') === (b.sourceId === 'kakugi')) return false;
+  if ([a, b].some(i => i.type === 'law' || i.type === 'tax')) return false;
+  const [cabinet, other] = a.sourceId === 'kakugi' ? [a, b] : [b, a];
+  return within(official(other).normalize('NFKC').replace(/\([^()]*\)/g, ''), official(cabinet));
+}
+
+/** small の2文字の組の4分の3より多くが big に入っているか。small が短すぎる（組が6つに満たない）ときは、入っているとは見ない */
+export function within(small: string, big: string): boolean {
+  const x = pairs(small);
+  const y = pairs(big);
+  let n = 0;
+  let both = 0;
+  for (const [k, c] of x) { n += c; both += Math.min(c, y.get(k) ?? 0); }
+  return n >= 6 && both / n > 0.75;
 }
 
 /** 2つの題が、ほとんど同じか（2文字の組の4分の3より多くが重なる）。短すぎる題は、同じ文字の並びのときだけ */
@@ -201,7 +225,7 @@ export function alike(a: string, b: string): boolean {
 }
 
 /**
- * 「きょうの国の動き」の3件。直近3日のうち、重要度の高いものから選ぶ。3件は別々のことにする（sameNotice）。
+ * 「きょうの国の動き」の3件。直近3日のうち、重要度の高いものから選ぶ。3件は別々のことにする（sameNotice・sameDecision）。
  * 人が書いた当日分のまとめがあるときは、上書きしない。
  */
 export function buildBriefing(items: UpdateItem[], prev: Briefing | null, now: Date): Briefing {
@@ -214,8 +238,9 @@ export function buildBriefing(items: UpdateItem[], prev: Briefing | null, now: D
     .sort((a, b) => b.importance - a.importance || b.date.localeCompare(a.date));
   for (const i of ranked) {
     if (top.length === 3) break;
-    // 同じ知らせの、相手や様式だけがちがうもの（題がほとんど同じ）は、1つだけにする。3件は、別々のことにする
-    if (top.some(t => sameNotice(t, i))) continue;
+    // 同じ知らせの、相手や様式だけがちがうもの（題がほとんど同じ）と、閣議の案件と同じ件の府省の発表は、1つだけにする。
+    // 3件は、別々のことにする
+    if (top.some(t => sameNotice(t, i) || sameDecision(t, i))) continue;
     top.push(i);
   }
   return {

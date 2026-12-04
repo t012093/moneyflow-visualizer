@@ -9,7 +9,7 @@ import type Anthropic from '@anthropic-ai/sdk';
 import { applyEnrichment, createClaudeEnricher, enrichItems, isReadablePage, mainText, staleWording, type Enricher, type EnrichedFields } from '../src/enrich.ts';
 import { PoliteClient } from '../src/http.ts';
 import { grantToItem } from '../src/sources/jgrants.ts';
-import { alike, buildBriefing, mergeUpdates, readArchive, rebuildFromArchive, sameNotice, writeArchive } from '../src/store.ts';
+import { alike, buildBriefing, mergeUpdates, readArchive, rebuildFromArchive, sameDecision, sameNotice, within, writeArchive } from '../src/store.ts';
 import { addDays } from '../src/text.ts';
 
 const NOW = new Date('2026-11-24T16:00:00Z'); // 日本時間 11月25日
@@ -121,6 +121,12 @@ test('きょうのまとめ：同じ発表元が同じ日に出した、題が�
   // 似た知らせしかなければ、3件に満たなくてよい
   assert.deepEqual(buildBriefing([a1, a2], null, NOW).items.map(i => i.id), ['jbaudit:1']);
 
+  // AIが題を整えた項目は、もとの題で見る
+  const aiA = { ...a1, title: '会計課長むけに、決算検査報告を説明', originalTitle: a1.title, enriched: 'ai' as const };
+  const aiB = { ...a2, title: '官房長への説明の資料が出た', originalTitle: a2.title, enriched: 'ai' as const };
+  assert.equal(sameNotice(aiA, aiB), true);
+  assert.equal(sameNotice({ ...aiA, originalTitle: '令和9年度予算編成の基本方針について' }, { ...aiB, title: aiA.title }), false, '整えた題が同じでも、もとの題がちがえば別の知らせ');
+
   // 同じ知らせとは見ないもの：発表元がちがう、日がちがう、種類がちがう
   const variants: [string, Partial<UpdateItem>][] = [['発表元', { sourceId: 'mof' }], ['日', { date: '2026-11-24' }], ['種類', { type: 'system' }]];
   for (const [what, over] of variants) {
@@ -140,6 +146,51 @@ test('きょうのまとめ：題の似た別々の法律は、どれも残す',
   assert.equal(sameNotice(judges, prosecutors), false);
   assert.equal(sameNotice(tax, tax2), false);
   assert.deepEqual(buildBriefing([judges, prosecutors, tax], null, NOW).items.map(i => i.id), ['gian:kaku-222-14', 'gian:kaku-222-15', 'gian:kaku-222-1']);
+});
+
+test('きょうのまとめ：閣議の案件と、同じ日に府省が出した同じ件の発表は、1つだけにする', () => {
+  // 実際にあった組（2026年12月4日の収集）
+  const day = '2026-11-25';
+  const cabinet = (id: string, title: string, over: Partial<UpdateItem> = {}) => item({ id: `kakugi:${id}`, sourceId: 'kakugi', type: 'budget', date: day, title, ...over });
+  const mof = (id: string, title: string, over: Partial<UpdateItem> = {}) => item({ id: `mof:${id}`, sourceId: 'mof', type: 'budget', date: day, title, ...over });
+  const policy = cabinet('policy', '令和9年度予算編成の基本方針について', { importance: 66 });
+  const use = cabinet('use', '令和8年度第2・四半期における予算使用の状況を国会及び国民に報告することについて', { importance: 61 });
+  const useMof = mof('use', '令和8年度第2・四半期予算使用の状況(財務省調査)', { importance: 60 });
+  const useOutline = mof('outline', '令和8年度第2・四半期予算使用の状況の概要', { importance: 60 });
+  const treasury = cabinet('treasury', '令和8年度第2・四半期における国庫の状況を国会及び国民に報告することについて', { type: 'system', importance: 58 });
+  const treasuryMof = mof('treasury', '令和8年度第2・四半期国庫の状況報告書（財務省調査）', { type: 'system', importance: 57 });
+  const fx = mof('fx', '外為法改正に伴う各種資料の公表について（ガイドライン・事前届出に係る添付書類）', { type: 'system', importance: 56 });
+  assert.deepEqual([sameDecision(use, useMof), sameDecision(useMof, use), sameDecision(use, useOutline), sameDecision(treasury, treasuryMof)], [true, true, true, true]);
+  assert.deepEqual(buildBriefing([policy, use, useMof, useOutline, treasury, treasuryMof, fx], null, NOW).items.map(i => i.id), ['kakugi:policy', 'kakugi:use', 'kakugi:treasury']);
+  // 府省の発表のほうが重要度が高ければ、そちらを残す
+  assert.deepEqual(buildBriefing([policy, { ...useMof, importance: 62 }, use, fx], null, NOW).items.map(i => i.id), ['kakugi:policy', 'mof:use', 'mof:fx']);
+  // AIが題を整えた項目は、もとの題で見る
+  const ai = { ...useMof, title: '4〜9月の予算の使われ方を財務省が公表', originalTitle: useMof.title, enriched: 'ai' as const };
+  assert.equal(sameDecision(use, ai), true);
+
+  // 同じ件とは見ないもの
+  assert.equal(sameDecision(treasury, useOutline), false, '別の報告（題の4分の3までは重ならない）');
+  assert.equal(sameDecision(cabinet('kessan', '令和7年度一般会計歳入歳出決算を国会に提出することについて'), mof('kessan', '令和7年度決算の説明')), false, '関係はあるが、別の文書');
+  assert.equal(sameDecision(use, { ...useMof, date: '2026-11-24' }), false, '日がちがう');
+  assert.equal(sameDecision(useMof, useOutline), false, 'どちらも閣議の案件でない（こちらは sameNotice が見る）');
+  assert.equal(sameDecision(use, cabinet('use2', use.title)), false, 'どちらも閣議の案件（こちらも sameNotice が見る）');
+  assert.equal(sameDecision(cabinet('short', '令和9年度予算の概要について'), mof('short', '予算の概要')), false, '短すぎる題は、入っているとは見ない');
+  const law = (id: string, sourceId: string, title: string) => item({ id, sourceId, type: 'law', date: day, title });
+  assert.equal(sameDecision(law('kakugi:law', 'kakugi', '裁判官の報酬等に関する法律の一部を改正する法律'), law('gian:kaku-222-15', 'shugiin', '検察官の俸給等に関する法律の一部を改正する法律')), false, '法律は、別々の法律でも題が似る');
+  assert.equal(sameDecision(cabinet('tax', '令和9年度税制改正の大綱について', { type: 'tax' }), mof('tax', '令和9年度税制改正の大綱', { type: 'tax' })), false, '税も見ない');
+});
+
+test('題が入っているか：小さいほうの2文字の組の4分の3より多くが、大きいほうにある。組が6つに満たなければ見ない', () => {
+  assert.equal(within('令和9年度予算編成の基本方針', '令和9年度予算編成の基本方針について'), true);
+  assert.equal(within('令和8年度第2四半期予算使用の状況', '令和8年度第2・四半期における予算使用の状況を国会及び国民に報告することについて'), true);
+  assert.equal(within('令和8年度第2・四半期における予算使用の状況を国会及び国民に報告することについて', '令和8年度第2四半期予算使用の状況'), false, '向きがある：長い題は、短い題に入らない');
+  // ちょうど4分の3は、入っているとは見ない（8組のうち6組）。8組のうち7組なら入っている
+  assert.equal(within('あいうえおかきさし', 'あいうえおかきくけこ'), false);
+  assert.equal(within('あいうえおかきくし', 'あいうえおかきくけこ'), true);
+  // 組が5つ（6文字）は見ない。6つ（7文字）から見る
+  assert.equal(within('あいうえおか', 'あいうえおかきくけこ'), false);
+  assert.equal(within('あいうえおかき', 'あいうえおかきくけこ'), true);
+  assert.equal(within('', ''), false);
 });
 
 test('題がほとんど同じか：2文字の組の4分の3より多くが重なるとき。空白・記号・全角半角のちがいは見ない', () => {
