@@ -173,9 +173,20 @@ describe('設定と制度の照合（制度のデータに付いている条件�
 });
 
 describe('プロフィール', () => {
-  it('例を当てはめても、「AIの回答に使う」の設定は引き継ぐ', () => {
-    expect(applyPreset('person', { ...PF0, useInAi: false }).useInAi).toBe(false);
-    expect(applyPreset('biz', PF0)).toMatchObject({ kind: 'biz', pref: '大阪府', staff: '3', years: '2', aims: ['sales', 'wage'], useInAi: true });
+  it('例を当てはめても、「設定の要約をAIに送る」の設定は引き継ぐ', () => {
+    expect(applyPreset('person', { ...PF0, sendToAi: false }).sendToAi).toBe(false);
+    expect(applyPreset('person', { ...PF0, sendToAi: true }).sendToAi).toBe(true);
+    // はじめはオフ
+    expect(applyPreset('biz', PF0)).toMatchObject({ kind: 'biz', pref: '大阪府', staff: '3', years: '2', aims: ['sales', 'wage'], sendToAi: false });
+  });
+
+  it('「設定の要約をAIに送る」は、はじめはオフ。本人がオンにしたとき（true）だけオン。前の版の「useInAi」（はじめからオンだった）は読まない', () => {
+    expect(PF0.sendToAi).toBe(false);
+    expect(cleanProfile({ kind: 'person' }).sendToAi).toBe(false);
+    expect(cleanProfile({ kind: 'person', useInAi: true }).sendToAi).toBe(false);
+    expect(cleanProfile({ kind: 'person', sendToAi: 'true' }).sendToAi).toBe(false);
+    expect(cleanProfile({ kind: 'person', sendToAi: 1 }).sendToAi).toBe(false);
+    expect(cleanProfile({ kind: 'person', sendToAi: true }).sendToAi).toBe(true);
   });
 
   it('設定をひとことで', () => {
@@ -189,11 +200,11 @@ describe('プロフィール', () => {
   it('保存されていた値は、知っているものだけを読む', () => {
     expect(cleanProfile(null)).toEqual(PF0);
     expect(cleanProfile('こわれた値')).toEqual(PF0);
-    expect(cleanProfile({ kind: 'alien', kids: ['pre', 'x', 'pre'], aims: 'gx', staff: 3, useInAi: false })).toEqual({
+    expect(cleanProfile({ kind: 'alien', kids: ['pre', 'x', 'pre'], aims: 'gx', staff: 3, sendToAi: false })).toEqual({
       ...PF0,
       kids: ['pre'],
       staff: '3',
-      useInAi: false
+      sendToAi: false
     });
     // 読み直した値は、既定値の配列と同じものを共有しない
     expect(cleanProfile(null).kids).not.toBe(PF0.kids);

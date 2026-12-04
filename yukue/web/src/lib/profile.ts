@@ -5,7 +5,7 @@ export type KindId = keyof typeof KIND;
 export type KidsId = keyof typeof KIDS;
 export type AimId = keyof typeof AIMS;
 
-/** 制度の条件と見くらべる設定の項目（都道府県と「AIに使うか」を除いたもの） */
+/** 制度の条件と見くらべる設定の項目（都道府県と「AIに送るか」を除いたもの） */
 export type ProfileField = 'kids' | 'work' | 'koyo' | 'income' | 'bform' | 'industry' | 'years' | 'staff' | 'aims' | 'oform';
 
 /**
@@ -34,8 +34,12 @@ export interface Profile {
   industry: keyof typeof INDUSTRY | '';
   aims: AimId[];
   oform: keyof typeof OFORM | '';
-  /** AIの回答に、この設定を使うか */
-  useInAi: boolean;
+  /**
+   * 設定の要約を、AIにも送るか（「設定の要約をAIに送る」）。はじめはオフで、本人がオンにしたときだけ true。
+   * かんたん応答（このブラウザーの中で答える）と合う制度の判定は、これにかかわらず、この端末の中で設定を使う。
+   * 前の版は「useInAi」という名前で、はじめからオンになっていた。その値は読まない（本人がオンにしたのかが分からないので、オフから始める）
+   */
+  sendToAi: boolean;
 }
 
 export const PF0: Profile = {
@@ -51,7 +55,7 @@ export const PF0: Profile = {
   industry: '',
   aims: [],
   oform: '',
-  useInAi: true
+  sendToAi: false
 };
 
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -77,7 +81,7 @@ export function cleanProfile(saved: unknown): Profile {
     industry: pick(INDUSTRY, saved.industry),
     aims: pickMany(AIMS, saved.aims),
     oform: pick(OFORM, saved.oform),
-    useInAi: saved.useInAi !== false
+    sendToAi: saved.sendToAi === true
   };
 }
 
@@ -89,7 +93,7 @@ export const PRESETS: Record<PresetId, Partial<Profile>> = {
   biz: { kind: 'biz', pref: '大阪府', bform: 'sole', staff: '3', years: '2', industry: 'shop', aims: ['sales', 'wage'] }
 };
 
-export const applyPreset = (id: PresetId, current: Profile): Profile => cleanProfile({ ...PRESETS[id], useInAi: current.useInAi });
+export const applyPreset = (id: PresetId, current: Profile): Profile => cleanProfile({ ...PRESETS[id], sendToAi: current.sendToAi });
 
 /** 設定をひとことで（「個人 ・ 東京都 ・ 子ども：小・中学生 ・ 会社員・公務員」） */
 export function profileSummary(pf: Profile): string {

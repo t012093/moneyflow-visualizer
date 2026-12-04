@@ -6,7 +6,9 @@
  *     public/data が無ければ写し（sync-data）、2つの画面をビルドする（vite build。AIのサーバーの場所なし／あり）。
  *     ビルドした画面は、にせのサーバー（scripts/fake-chat-server.cjs）から http://plain.localhost:P/ と http://ai.localhost:P/ として出す。
  *     AIのサーバーの場所は http://127.0.0.1:P+1 としてビルドするが、そこへの通信はブラウザーの中で差しかえるので、何も起動しない。
- *     使うポートは P（既定 4341）と、ビルドに書くだけの P+1。
+ *     使うポートは P（既定 4341）と、ビルドに書くだけの P+1。P をほかのもの（前に残ったサーバーなど）が使っていれば、はじめに止める
+ *     （ほかのサーバーの画面を確かめないように。待つのは、自分で起こしたサーバーが待ち受けを始めたと書くまで）。
+ *     途中で止まったときも、ブラウザーを閉じ、起こしたサーバーを止めて終わる。
  *   YUKUE_URL があるときは、その画面を見る（前と同じ。例：npm run build && npx vite preview --port 4173 --strictPort & のあとで
  *     YUKUE_URL=http://127.0.0.1:4173/ node scripts/browser-check-find.cjs）。「AIに下書きを頼む」も見るなら、
  *     サーバーの場所を入れてビルドした画面を YUKUE_URL_AI に、その場所を YUKUE_API に入れる。
@@ -31,7 +33,8 @@
  *     受付が終わった制度は上に知らせる、下書きのない制度
  *   ・390px（ライト）：合う制度の一覧の、はじめの1画面の文字の数（うち説明の文）と、ページの長さ（報告用）
  * YUKUE_URL_AI があるとき（1440px・390px のライト）：AIに下書きを頼む（うまくいく・断られる・つながらない・読めない答え・
- *   AIが控えた・やめる）、送るもの（設定の要約は「AIの回答に、この設定を使う」がオンのときだけ）、置きかえる前にもう一度押す
+ *   AIが控えた・やめる）、送るもの（設定の要約は「設定の要約をAIに送る」がオンのときだけ）、置きかえる前にもう一度押す。
+ *   切りかえのそばの1行（送る要約）は切らずに全部出す。設定のファイルは切りかえを持ち運ばない（オンと書いたファイルも、オフで読み込む）
  * 時計を動かして（2026年12月3日・4日・5日・15日・16日）：持続化補助金の、事業支援計画書（様式4）の発行依頼の期限（12月4日）と締切（12月15日）。
  *   期限の前は札（あとN日・きょうまで）、過ぎたら「受付中」と書かず注意の文、締切を過ぎたら受付終了。並べ方・ボタン・申請の準備の見出しも
  * Jグランツのファイルがない・読めない・0件・受付中がない、「もう一度読み込む」
@@ -42,6 +45,7 @@
 const { chromium } = require('playwright');
 const { execFileSync, spawn } = require('child_process');
 const fs = require('fs');
+const net = require('net');
 const os = require('os');
 const path = require('path');
 
@@ -79,15 +83,40 @@ function check(where, label, ok, detail) {
 }
 
 const children = [];
-async function waitUrl(url, label, child) {
+/** 確かめに使うブラウザー（途中で止まっても、終わりに閉じる） */
+let browser = null;
+
+/**
+ * ポートが空いているかを、使う前に確かめる。ほかのもの（前に残ったサーバーなど）が使っていれば、すぐに止める
+ * （そのまま進むと、ほかのサーバーが出す画面を、自分がビルドしたものとして確かめてしまう）。
+ * 画面は *.localhost で開くので、IPv6（::1）も見る（::1 が使えない機械では見ない）
+ */
+async function assertFree(port, label) {
+  for (const host of ['127.0.0.1', '::1']) {
+    const err = await new Promise(resolve => {
+      const srv = net.createServer();
+      srv.once('error', resolve);
+      srv.listen(port, host, () => srv.close(() => resolve(null)));
+    });
+    if (err && err.code === 'EADDRINUSE') throw new Error(`${label}のポート ${port}（${host}）は、ほかのものが使っています。そのサーバーを止めるか、YUKUE_FIND_PORT でほかのポートをえらんでください`);
+  }
+}
+
+/**
+ * 自分で起こしたサーバーが待ち受けを始めるまで待つ。そのサーバー自身が待ち受けを始めた行（ready）を書き、まだ動いていて、url が答えるまで。
+ * 答えたのがほかのものでも、自分のサーバーが止まっていれば失敗にする（すぐに止める）
+ */
+async function waitOwn(child, ready, url, label) {
   for (let i = 0; i < 100; i++) {
-    try {
-      const r = await fetch(url);
-      if (r.status < 500) return;
-    } catch {
-      // まだ起動していない
+    if (child.exitCode !== null || child.signalCode !== null) break;
+    if (ready.test(child.log())) {
+      try {
+        const r = await fetch(url);
+        if (r.status < 500 && child.exitCode === null) return;
+      } catch {
+        // まだ答えない
+      }
     }
-    if (child.exitCode !== null) break;
     await new Promise(r => setTimeout(r, 150));
   }
   throw new Error(`${label} が起動しませんでした（${url}）\n${child.log()}`);
@@ -96,6 +125,8 @@ async function waitUrl(url, label, child) {
 /** 2つの画面をビルドし（AIのサーバーの場所なし／あり）、にせのサーバーから出す */
 async function setup() {
   if (!SELF) return;
+  // ビルドの前に見る（ポートがふさがっていれば、待たずに止める）
+  await assertFree(P0, '画面を出すサーバー');
   if (!fs.existsSync(path.join(WEB, 'public/data/programs/curated.json'))) {
     console.log('public/data がないので、yukue/data から写します（npm run sync-data と同じ）');
     execFileSync(process.execPath, [path.join(__dirname, 'sync-data.mjs')], { cwd: WEB, stdio: 'inherit' });
@@ -113,7 +144,8 @@ async function setup() {
   child.stderr.on('data', d => (log += d));
   child.log = () => log;
   children.push(child);
-  await waitUrl(`http://127.0.0.1:${P0}/healthz`, '画面を出すサーバー', child);
+  // にせのサーバーは、待ち受けを始めたときに「にせのサーバー：http://127.0.0.1:<ポート>」と書く
+  await waitOwn(child, new RegExp(`にせのサーバー：http://127\\.0\\.0\\.1:${P0}[^0-9]`), `http://127.0.0.1:${P0}/healthz`, '画面を出すサーバー');
 }
 
 async function getJson(file) {
@@ -262,7 +294,7 @@ async function run() {
   const noDraft = programs.find(p => p.apply && !p.apply.draft && !isOver(p));
   console.log(`data: programs ${programs.length}, today(JST) ${today}, 下書きを見る制度 ${draftTarget ? draftTarget.id : '-'}`);
 
-  const browser = await chromium.launch();
+  browser = await chromium.launch();
   const summary = [];
   const metrics = [];
 
@@ -804,6 +836,26 @@ async function run() {
 
       await start(page, AI_BASE, 'me');
       await page.click('#v-me button:has-text("例でためす：創業2年の個人事業主")');
+      {
+        // 「設定の要約をAIに送る」は、はじめはオフ（例でためしても、オンにはしない）。切りかえのそばに、送る要約を全部書く（切らない）。
+        // 手元の規則とのちがいは、すぐ下のたたんだ説明（「AIに送るものと、送ったあと」）で言う（長い文は、たたむ）
+        const sw = await text('#v-me label[for="pf-ai"]');
+        const what = await page.locator('#v-me label[for="pf-ai"] .ai-sw-what').evaluate(e => ({ cut: e.scrollWidth > e.clientWidth + 1 || getComputedStyle(e).textOverflow === 'ellipsis', vis: e.getBoundingClientRect().height > 0 }));
+        check(
+          where,
+          'マイページ：「設定の要約をAIに送る」は、はじめはオフ。オンにすると送る要約を、切らずに全部書く。説明の長い文は切りかえに並べない',
+          !(await page.locator('#pf-ai').isChecked()) &&
+            sw.startsWith('設定の要約をAIに送る') &&
+            /オンにすると送る要約：「立場：事業者／.+」$/.test(sw) &&
+            !what.cut &&
+            what.vis &&
+            !sw.includes('オフでも') &&
+            (await text('#v-me')).includes('AIには設定を渡しません。'),
+          { sw, what }
+        );
+      }
+      await page.locator('#pf-ai').check();
+      check(where, 'マイページ：オンにすると、送る要約を1行で書く', /^設定の要約をAIに送る\s*送る要約：「立場：事業者／.+」/.test(await text('#v-me label[for="pf-ai"]')), await text('#v-me label[for="pf-ai"]'));
       check(where, 'マイページ：サーバーがあり、設定を使うときは、いつ設定の要約を送るかを1行で書く', (await text('#v-me')).includes('AIに聞くときと、AIに下書きを頼むときに、設定の要約を送ります。'), undefined);
       const meFold = page.locator('#v-me button.fd-fold:has-text("AIに送るものと、送ったあと")');
       await meFold.click();
@@ -816,7 +868,8 @@ async function run() {
           meSent.includes('AIに聞く：質問と、それまでのやりとり（AIの答えもふくむ）、見ている画面の名前（開いている項目や制度の名前もふくむ）を送ります。') &&
           meSent.includes('設定の要約は、AIにつながると分かっているときだけ添えます') &&
           meSent.includes('「AIに下書きを頼む」を押したときに、どの制度の下書きか、下書きの問いへの答え、設定の要約を送ります。') &&
-          meSent.includes('AIの会社（Anthropic）'),
+          meSent.includes('AIの会社（Anthropic）') &&
+          meSent.includes('この切りかえは、はじめはオフです。設定のファイルから読み込んだときも、オフになります。オフでも、かんたん応答と、合う制度の判定には、このブラウザーの中で設定を使います。そのときは、どこにも送りません。'),
         meSent
       );
       await shotAiSec('me-ai-on');
@@ -835,13 +888,50 @@ async function run() {
         );
         await shotAiSec('me-ai-off');
       }
+      {
+        // 設定のファイルは「設定の要約をAIに送る」を持ち運ばない。オンと書いてあるファイルも、オフで読み込む（オンにするのは、この端末で本人が切りかえたとき）
+        await page.locator('#pf-ai').check();
+        const [dl] = await Promise.all([page.waitForEvent('download'), page.click('#v-me .fd-store button:has-text("ファイルに保存")')]);
+        const saved = JSON.parse(fs.readFileSync(await dl.path(), 'utf8'));
+        check(where, 'ファイル：「設定の要約をAIに送る」は入れない（オンにしていても）', saved.profile && saved.profile.kind === 'biz' && !('sendToAi' in saved.profile), saved.profile);
+        await page.setInputFiles('#v-me .fd-store input[type="file"]', { name: 'on.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify({ ...saved, profile: { ...saved.profile, sendToAi: true } })) });
+        await page.waitForSelector('#v-me .fd-load:not(.bad)');
+        const pre = await text('#v-me .fd-load');
+        check(where, 'ファイル：オンと書いてあるファイルも受け取り、置きかえる前に、オフになると言う', pre.includes('「設定の要約をAIに送る」は、オフになります（この端末で、またオンにできます）。'), pre);
+        await page.click('#v-me button:has-text("この内容で置きかえる")');
+        await page.waitForFunction(() => (document.querySelector('#v-me .fd-store .f-save') || {}).textContent?.startsWith('ファイルから読み込みました'), null, { timeout: 5000 }).catch(() => {});
+        const res = await text('#v-me .fd-store .f-save');
+        check(
+          where,
+          'ファイル：読み込むと、オフ（保存もオフ）。結果の1行も、オフになったと言う',
+          !(await page.locator('#pf-ai').isChecked()) && (await stored(page)).profile.sendToAi === false && res === 'ファイルから読み込みました。設定・ウォッチ・申請の記録を置きかえました。「設定の要約をAIに送る」は、オフになりました。',
+          res
+        );
+        // オフのときに読み込んでも、切りかえのことは言わない（変わらないので）
+        await page.setInputFiles('#v-me .fd-store input[type="file"]', { name: 'on.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify({ ...saved, profile: { ...saved.profile, sendToAi: true } })) });
+        await page.waitForSelector('#v-me .fd-load:not(.bad)');
+        check(where, 'ファイル：オフのときは、切りかえのことを言わない', !(await text('#v-me .fd-load')).includes('設定の要約をAIに送る'), await text('#v-me .fd-load'));
+        await page.click('#v-me .fd-load button:has-text("やめる")');
+      }
       await page.locator('#pf-ai').check();
       await go(page, 'apply/' + draftTarget.id);
       await page.click('#v-apply .life button:has-text("下書き")');
       check(where, '「AIに下書きを頼む」を出す', (await count('#v-apply button:has-text("AIに下書きを頼む")')) === 1, undefined);
+      // 申請の準備にも、同じ切りかえを出す（マイページでオンにしたので、オン）
+      check(where, '申請の準備：「設定の要約をAIに送る」を出し、マイページと同じ（オン）。送る要約を1行で書く', (await page.locator('#ad-ai').isChecked()) && /送る要約：「立場：事業者／.+」/.test(await text('#v-apply label[for="ad-ai"]')), await text('#v-apply .fd-send'));
       check(where, '送るもの：1行（2つの答えと、設定の要約）', (await text('#v-apply .fd-send p')).includes('2つの答えと、設定の要約') && !(await page.locator('#v-apply .fd-send code').isVisible()), await text('#v-apply .fd-send'));
       await page.click('#v-apply .fd-send button.fd-fold');
       check(where, '送るもの：開くと、要約そのものと送り先', (await page.locator('#v-apply .fd-send code').isVisible()) && (await text('#v-apply .fd-send')).includes('AIの会社（Anthropic）'), await text('#v-apply .fd-send'));
+      {
+        // 手元の規則とのちがい（オフでも、このブラウザーの中で設定を使う）は、切りかえのそばに並べず、開いた説明で言う
+        const apSent = await text('#v-apply .fd-send');
+        check(
+          where,
+          '送るもの：開くと、ファイルから読み込んでもオフになることと、オフでも手元で設定を使うことを書く。切りかえのそばには並べない',
+          apSent.includes('設定のファイルから読み込んだときも、オフになります。') && apSent.includes('オフでも、かんたん応答と、合う制度の判定には、このブラウザーの中で設定を使います。そのときは、どこにも送りません。') && !(await text('#v-apply label[for="ad-ai"]')).includes('オフでも'),
+          apSent
+        );
+      }
       await page.click('#v-apply button:has-text("AIに下書きを頼む")');
       check(where, '答えがないと送らない', sent.length === 0 && (await status()) === '2つの質問に答えてから押してください。', sent.length);
       await page.fill('#aq1', Q1);
@@ -914,6 +1004,12 @@ async function run() {
       await page.locator('#pf-ai').uncheck();
       await go(page, 'apply/' + draftTarget.id);
       check(where, '設定を使わないときは「設定は送りません」と書く', (await text('#v-apply .fd-send')).includes('（設定は送りません）') && (await count('#v-apply .fd-send code')) === 0, await text('#v-apply .fd-send'));
+      // 申請の準備の切りかえは、マイページと同じ設定を変える（ここでオンにすると、マイページでもオン。切ると、また送らない）
+      check(where, '申請の準備の切りかえも、マイページで切ったのでオフ', !(await page.locator('#ad-ai').isChecked()) && (await text('#v-apply label[for="ad-ai"]')).includes('オンにすると送る要約：「立場：事業者／'), await text('#v-apply label[for="ad-ai"]'));
+      await page.locator('#ad-ai').check();
+      check(where, '申請の準備でオンにすると、送るものに設定の要約が入る', (await text('#v-apply .fd-send p')).includes('2つの答えと、設定の要約'), await text('#v-apply .fd-send p'));
+      await page.locator('#ad-ai').uncheck();
+      check(where, '申請の準備で切ると、また「設定は送りません」', (await text('#v-apply .fd-send')).includes('（設定は送りません）'), await text('#v-apply .fd-send'));
       reply = ok;
       const n1 = sent.length;
       await askAi();
@@ -1210,7 +1306,9 @@ run()
     console.error(e);
     process.exitCode = 1;
   })
-  .finally(() => {
+  .finally(async () => {
+    // 途中で止まったときも、ブラウザーを閉じ、起こしたサーバーを止める（閉じないと、確かめが終わらないまま残る）
+    if (browser) await browser.close().catch(() => undefined);
     for (const ch of children) {
       try {
         ch.kill('SIGTERM');
@@ -1218,4 +1316,6 @@ run()
         // もう止まっている
       }
     }
+    // それでも何かが残って終わらないときは、少し待ってから終える（CI で時間切れまで待たないように）
+    setTimeout(() => process.exit(process.exitCode ?? 0), 10000).unref();
   });

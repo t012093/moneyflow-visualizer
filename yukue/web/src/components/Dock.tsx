@@ -9,6 +9,8 @@ import { replyButtons, type ChatMessage } from '../chat/controller.ts';
 import { profileForAi } from '../chat/request.ts';
 import { screenLabel, suggestions } from '../chat/screen.ts';
 import { BY_LABEL, whoAnswers } from '../chat/texts.ts';
+import { AI_PROFILE_LOCAL, AI_PROFILE_SWITCH } from '../content.ts';
+import { aiProfileSummary } from '../lib/aiProfile.ts';
 import { todayJst } from '../lib/dates.ts';
 import { fmtCho } from '../lib/format.ts';
 import { useMediaQuery } from '../lib/hooks.ts';
@@ -17,7 +19,9 @@ import { useApp, useChatState, useUi } from '../state/context.ts';
 import { OVERLAY_QUERY } from '../state/store.ts';
 import '../styles/chat.css';
 import type { SourceLink } from '../types.ts';
+import { AiSwitch } from './AiSwitch.tsx';
 import { Ic } from './Icons.tsx';
+import { SaveFileAct } from './Unsaved.tsx';
 
 function Figure({ figure }: { figure: NonNullable<ChatMessage['figure']> }) {
   const { model } = useApp();
@@ -111,6 +115,8 @@ const AiMessage = memo(function AiMessage({ m }: { m: ChatMessage }) {
           ))}
         </div>
       )}
+      {/* 答えでウォッチに足したのに、このブラウザーに保存できなかったとき（答えの文も、そう言う） */}
+      {m.unsaved && <SaveFileAct keys={['watch']} />}
       {m.sources?.length ? <Sources links={m.sources} /> : m.source ? <p className="msrc">{m.source}</p> : null}
       {note && (
         <p className="ch-note" data-kind={note.kind}>
@@ -194,6 +200,8 @@ export function Dock() {
   // AIにつながると分かっているときだけ、AIの提供元に送ると言う（設定の要約も、そのときだけ送る）
   const up = ai && cs.ai === 'up';
   const sendsProfile = up && profileForAi(st.pf) !== undefined;
+  // 設定の要約を送るかの切りかえは、AIが答えて、送る要約があるとき（立場をえらんでいるとき）だけ、入力欄の上に出す
+  const offerProfile = up && aiProfileSummary(st.pf) !== '';
   const toMe = (): void => {
     if (store.isOverlay()) store.setDock(false);
   };
@@ -276,6 +284,7 @@ export function Dock() {
       <p className="ch-notice" id="q-notice" role="status" hidden={!notice}>
         {notice}
       </p>
+      {offerProfile && <AiSwitch id="ch-pf" compact />}
       <form
         className="composer"
         onSubmit={e => {
@@ -330,15 +339,23 @@ export function Dock() {
         more={
           <>
             {who.more}
-            {up && (
-              <>
-                {sendsProfile ? 'マイページの設定の要約（立場・都道府県など）も、質問といっしょに送ります。送りたくないときは、' : 'マイページの設定は送りません。送る・送らないは、'}
-                <a href="#me" onClick={toMe}>
-                  マイページ
-                </a>
-                {sendsProfile ? 'で切りかえられます。' : 'で決められます。'}
-              </>
-            )}
+            {up &&
+              (offerProfile ? (
+                <>
+                  {sendsProfile
+                    ? `マイページの設定の要約（立場・都道府県など）も、質問といっしょに送ります。送りたくないときは、入力欄の上の「${AI_PROFILE_SWITCH}」を切ります。`
+                    : `マイページの設定は送りません。送るときは、入力欄の上の「${AI_PROFILE_SWITCH}」をオンにします（はじめはオフです）。`}
+                  {AI_PROFILE_LOCAL}
+                </>
+              ) : (
+                <>
+                  {'マイページの設定は送りません。送る・送らないは、'}
+                  <a href="#me" onClick={toMe}>
+                    マイページ
+                  </a>
+                  {'で決められます（はじめはオフです）。'}
+                </>
+              ))}
           </>
         }
       />

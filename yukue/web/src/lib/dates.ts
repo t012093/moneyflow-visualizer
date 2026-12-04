@@ -26,6 +26,25 @@ const utcOf = (p: Ymd): number => Date.UTC(p.y, p.m - 1, p.d);
 const dowOf = (p: Ymd): string => DOW[new Date(utcOf(p)).getUTCDay()] ?? '';
 const pad2 = (n: number): string => String(n).padStart(2, '0');
 
+/** JavaScript の日時が表せるいちばん遠い時刻（1970年からのミリ秒。前後とも） */
+const MAX_TIME_MS = 8.64e15;
+
+/**
+ * この節の関数が扱える時刻か（1970年からのミリ秒）。日本時間にして、年が4けた（0000〜9999年）の範囲。
+ * これより遠い時刻（こわれた・手で書きかえた保存の値など）は、日本時間に直すと JavaScript の日時の外に出て止まったり、
+ * 「+275760-09-13」のように、ほかの日付とくらべられない形になったりする
+ */
+export function isUsableTime(t: number): boolean {
+  if (!Number.isFinite(t)) return false;
+  const j = t + JST_OFFSET_MS;
+  return Math.abs(j) <= MAX_TIME_MS && /^\d{4}-/.test(new Date(j).toISOString());
+}
+
+/** ISO 8601 の日時が読めて、この節の関数で扱えるか */
+export function isUsableIso(iso: string | null | undefined): boolean {
+  return !!iso && isUsableTime(Date.parse(iso));
+}
+
 /** きょうの日付（日本時間）を 'YYYY-MM-DD' で */
 export function todayJst(now: Date = new Date()): string {
   return new Date(now.getTime() + JST_OFFSET_MS).toISOString().slice(0, 10);
@@ -39,18 +58,19 @@ export function daysBetween(from: string, to: string): number | null {
   return Math.round((utcOf(b) - utcOf(a)) / DAY_MS);
 }
 
-/** 'YYYY-MM-DD' の n 日あと（n が負なら前）。読めない日付はそのまま返す */
+/** 'YYYY-MM-DD' の n 日あと（n が負なら前）。読めない日付と、扱える範囲の外に出るときは、そのまま返す */
 export function addDays(ymd: string, n: number): string {
   const p = parseYmd(ymd);
   if (!p) return ymd;
-  return new Date(utcOf(p) + n * DAY_MS).toISOString().slice(0, 10);
+  const t = utcOf(p) + n * DAY_MS;
+  return isUsableTime(t - JST_OFFSET_MS) ? new Date(t).toISOString().slice(0, 10) : ymd;
 }
 
-/** ISO 8601 の日時が、日本時間で何日か（'YYYY-MM-DD'）。読めないときは null */
+/** ISO 8601 の日時が、日本時間で何日か（'YYYY-MM-DD'）。読めないとき・扱える範囲の外（isUsableTime）のときは null */
 export function jstDayOf(iso: string | null | undefined): string | null {
   if (!iso) return null;
   const t = Date.parse(iso);
-  return Number.isNaN(t) ? null : todayJst(new Date(t));
+  return isUsableTime(t) ? todayJst(new Date(t)) : null;
 }
 
 /** 「11月24日（火）」 */
@@ -94,11 +114,11 @@ export interface Stamp {
   ymd: string;
 }
 
-/** ISO 8601 の日時を、日本時間の日付と時刻にする。読めないときは null */
+/** ISO 8601 の日時を、日本時間の日付と時刻にする。読めないとき・扱える範囲の外（isUsableTime）のときは null */
 export function stampJst(iso: string | null | undefined): Stamp | null {
   if (!iso) return null;
   const t = Date.parse(iso);
-  if (Number.isNaN(t)) return null;
+  if (!isUsableTime(t)) return null;
   const d = new Date(t + JST_OFFSET_MS);
   const ymd = d.toISOString().slice(0, 10);
   return {

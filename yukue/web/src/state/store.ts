@@ -3,10 +3,21 @@
  * 画面の状態（st）、設定（pf）、申請の準備の記録（apps）、ウォッチ（watch）と、それを書きかえる関数をまとめたもの。
  * 設定・申請の準備の記録・ウォッチは、この端末に保存する（yukue.profile / yukue.apps / yukue.dock / yukue.watch）。
  * アカウントやログインはない。
+ *
+ * 保存の約束：
+ * ・書いたら、保存に届いたかを確かめる。届かなかったもの（保存を止める設定・空きがない）は unsaved に入れ、画面がそう言う。
+ * ・同じブラウザーの、ほかのタブとそろえる。ほかのタブが書きかえた・消したら（storage の知らせ）、このタブの中身もそれにする。
+ *   書く前に、いま保存されている中身を読む。このタブが前に見た中身とちがっていたら（知らせを取りこぼしたタブ）、
+ *   保存されている中身を画面に出して、その操作はしない（古い画面に向けた操作なので。押し直せば、いまの中身に対して行う）。
+ *   ただし、足すだけの操作（案件・待ち受けをウォッチに足す、申請の準備を始める。すでにあれば何もしない）は、いまの中身に足して行う
+ *   （「AIに聞く」で頼んだときも、答えのとおりになるように）。
+ *   こうすると、ほかのタブが足したものを消さず、「すべて消す」のあとで、ほかのタブが前の中身を書き戻すこともない。
+ * ・保存されていた値がこわれていても止まらない。扱えない日付は直すか捨てる（画面が出なくなるので）。
  */
 import { PAGE_SIZE, isAudId, isThemeId, isUpdateType, type AudId, type ViewId } from '../content.ts';
 import type { Model } from '../data/model.ts';
 import { cleanAppRecords, localDraft, newAppRecord, type AppRecord, type AppRecords } from '../lib/apply.ts';
+import { repairWatchDates } from '../lib/backup.ts';
 import { monthDay, todayJst } from '../lib/dates.ts';
 import { findNode, parentUseOf, POOL_ID, type FlowModel, type FlowNode } from '../lib/flowModel.ts';
 import { breakdownPatch } from '../lib/flowNav.ts';
@@ -42,6 +53,10 @@ import { argText, parseRoute, routePath, textArg } from './route.ts';
 import type { Program, ThemeId, UpdateType } from '../types.ts';
 
 export type FindMode = 'match' | 'all' | 'jgrants';
+
+/** この端末に保存するもの（localStorage のキーの「yukue.」より後） */
+export type SaveKey = 'profile' | 'apps' | 'watch';
+export const SAVE_KEYS: readonly SaveKey[] = ['profile', 'apps', 'watch'];
 export type FlowMode = 'flow' | 'table';
 
 export interface Reveal {
@@ -88,6 +103,11 @@ export interface UiState {
   apps: AppRecords;
   /** ウォッチ（追っている案件・待ち受け・締切・追う分野・前回見た日時） */
   watch: WatchState;
+  /**
+   * このブラウザーに保存できていないもの（最後に書いたとき、保存に届かなかったもの）。中身は、このタブの中にだけある。
+   * ふだんは空。もう一度書いて届けば、外れる
+   */
+  unsaved: readonly SaveKey[];
   /** 画面を切り替えたあと、見える位置まで動かす相手 */
   reveal: Reveal | null;
 }
@@ -102,6 +122,12 @@ export interface Env {
   /** 「AIに聞く」が本文にかぶさる幅か（1180px 未満） */
   isOverlay(): boolean;
   now(): Date;
+  /**
+   * ほかのタブが保存を書きかえた・消したことを知らせてもらう。key は「yukue.」より後のキー、null は「どれか分からない（全部見る）」。
+   * 戻る・進むでページがそのまま戻ってきたとき・タブがまた見えるようになったとき（その間の知らせを取りこぼしたかもしれない）も null で呼ぶ。
+   * 知らせをやめる関数を返す。無ければ知らせは受けない（テスト）
+   */
+  onStorage?(fn: (key: string | null) => void): () => void;
 }
 
 export const OVERLAY_QUERY = '(max-width:1179.98px)';
@@ -116,7 +142,38 @@ export const browserEnv: Env = {
     history.replaceState(history.state, '', '#' + path);
   },
   isOverlay: () => matchMedia(OVERLAY_QUERY).matches,
-  now: () => new Date()
+  now: () => new Date(),
+  onStorage: fn => {
+    const onEvent = (e: StorageEvent): void => {
+      let area: Storage | null = null;
+      try {
+        area = localStorage;
+      } catch {
+        return;
+      }
+      // sessionStorage の知らせは見ない。clear()（key が null）は全部
+      if (e.storageArea && e.storageArea !== area) return;
+      if (e.key === null) fn(null);
+      else {
+        const key = storage.keyOf(e.key);
+        if (key) fn(key);
+      }
+    };
+    const onShow = (e: PageTransitionEvent): void => {
+      if (e.persisted) fn(null);
+    };
+    const onVisible = (): void => {
+      if (document.visibilityState === 'visible') fn(null);
+    };
+    window.addEventListener('storage', onEvent);
+    window.addEventListener('pageshow', onShow);
+    document.addEventListener('visibilitychange', onVisible);
+    return () => {
+      window.removeEventListener('storage', onEvent);
+      window.removeEventListener('pageshow', onShow);
+      document.removeEventListener('visibilitychange', onVisible);
+    };
+  }
 };
 
 /** URL の # 以下から画面をえらぶ。知らない名前はホーム。昔の #notes は「このサイトについて」へ */
@@ -158,10 +215,21 @@ export class AppStore {
   private readonly env: Env;
   private state: UiState;
   private readonly listeners = new Set<() => void>();
+  /**
+   * 保存の中身（文字のまま）を、このタブが最後に読んだか書いたときのもの。null は「無かった」。
+   * いま保存されている文字とくらべて、ほかのタブが書きかえた・消したかを見分ける
+   */
+  private readonly lastRaw: Record<SaveKey, string | null> = { profile: null, apps: null, watch: null };
+  private readonly stopSync: () => void;
 
   constructor(model: Model, env: Env = browserEnv) {
     this.model = model;
     this.env = env;
+    const saved = (key: SaveKey): Partial<UiState> => {
+      const r = storage.read(key);
+      if (r.ok) this.lastRaw[key] = r.raw;
+      return this.patchOf(key, r.ok ? r.raw : null);
+    };
     const route = parseRoute(env.readHash());
     this.state = {
       view: route.view,
@@ -184,16 +252,24 @@ export class AppStore {
       applyId: null,
       dock: !env.isOverlay() && storage.getRaw('dock') !== '0',
       focusAsk: 0,
-      pf: cleanProfile(storage.get('profile')),
-      apps: cleanAppRecords(storage.get('apps')),
-      watch: resolveMatterIds(cleanWatch(storage.get('watch'), env.now()), model.matterIdOf),
+      pf: cleanProfile(null),
+      apps: {},
+      watch: emptyWatch(env.now()),
+      ...saved('profile'),
+      ...saved('apps'),
+      ...saved('watch'),
+      unsaved: [],
       reveal: null
     };
     // 1件を指すアドレスで開いたとき（#updates/…　など）は、その1件が見える状態から始める
     this.state = { ...this.state, ...this.patchForArg(route.view, route.arg) };
     // 前の版が残した「ログインの再現」の記録は、もう使わないので消す
     storage.del('login');
+    this.stopSync = env.onStorage?.(this.syncStorage) ?? (() => undefined);
   }
+
+  /** ほかのタブの知らせを受けるのをやめる（テスト） */
+  dispose = (): void => this.stopSync();
 
   getState = (): UiState => this.state;
 
@@ -390,44 +466,156 @@ export class AppStore {
 
   /* ---------- 設定 ---------- */
 
-  private savePf(pf: Profile, patch: Partial<UiState> = {}): void {
-    storage.set('profile', pf);
-    this.set({ ...patch, pf });
+  /* ---------- この端末への保存 ---------- */
+
+  /**
+   * 保存の中身（文字）を、画面の状態に読み直す。形のちがう部分は捨てる（cleanProfile・cleanAppRecords・cleanWatch）。
+   * こわれていても止まらない（読めなければ、何も保存されていないのと同じにする）
+   */
+  private patchOf(key: SaveKey, raw: string | null): Partial<UiState> {
+    let v: unknown = null;
+    try {
+      v = raw == null ? null : (JSON.parse(raw) as unknown);
+    } catch {
+      // JSON でない値は、無いのと同じ
+    }
+    try {
+      if (key === 'profile') return { pf: cleanProfile(v) };
+      if (key === 'apps') return { apps: cleanAppRecords(v) };
+      return { watch: this.readWatch(v) };
+    } catch {
+      return key === 'profile' ? { pf: cleanProfile(null) } : key === 'apps' ? { apps: {} } : { watch: emptyWatch(this.env.now()) };
+    }
+  }
+
+  /**
+   * 保存されていたウォッチを読む。画面の日付の関数が扱えない「確認した日時」（とても遠い年など）はいまにし、
+   * 読めない日付の締切は捨てる（そのままだと、画面が出なくなることがある）。
+   * 追っている案件のIDは、いまの案件のIDにそろえる
+   */
+  private readWatch(v: unknown): WatchState {
+    const now = this.env.now();
+    return resolveMatterIds(repairWatchDates(cleanWatch(v, now), now), this.model.matterIdOf);
+  }
+
+  /**
+   * 書く前に、いま保存されている中身を読む。ほかのタブが書きかえた・消したなら、画面の状態をそれにして true を返す
+   * （このタブが前に読んだ中身をもとにすると、ほかのタブが足したものを消したり、消したものを書き戻したりする）。
+   * true のとき、呼ぶ側は、古い画面に向けた操作（切りかえ・外す・書きかえ）をしないで終える。画面が変わるので、利用者は、いまの中身を見て押し直せる。
+   * 知らせを取りこぼしたタブなので、ほかの保存（設定・ウォッチ・申請の記録）も読み直して、画面全体をいまの中身にそろえる。
+   * このタブで保存できていないもの（unsaved）は、このタブの中身がいちばん新しいので、そのまま使う（false）
+   */
+  private fresh(key: SaveKey): boolean {
+    if (this.state.unsaved.includes(key)) return false;
+    const r = storage.read(key);
+    if (!r.ok || r.raw === this.lastRaw[key]) return false;
+    this.syncStorage(null);
+    return true;
+  }
+
+  /** 書いて、保存に届いたかを unsaved にのこす（状態の書きかえは返すだけ。呼ぶ側が中身といっしょに set する） */
+  private write(key: SaveKey, value: unknown): Partial<UiState> {
+    const raw = JSON.stringify(value);
+    const ok = storage.setRaw(key, raw);
+    if (ok) this.lastRaw[key] = raw;
+    return this.markSaved(key, ok);
+  }
+
+  private markSaved(key: SaveKey, ok: boolean): Partial<UiState> {
+    const has = this.state.unsaved.includes(key);
+    if (ok === !has) return {};
+    return { unsaved: ok ? this.state.unsaved.filter(k => k !== key) : [...this.state.unsaved, key] };
+  }
+
+  /** 消して、保存に残っていないことを覚える。消したものは、保存できていないものからも外す（このタブの中身も消すので） */
+  private removeKeys(keys: readonly SaveKey[]): Partial<UiState> {
+    for (const k of keys) {
+      storage.del(k);
+      const r = storage.read(k);
+      this.lastRaw[k] = r.ok ? r.raw : null;
+    }
+    const unsaved = this.state.unsaved.filter(k => !keys.includes(k));
+    return unsaved.length === this.state.unsaved.length ? {} : { unsaved };
+  }
+
+  /**
+   * ほかのタブが保存を書きかえた・消したとき（key が null なら、どれか分からないので全部見る）。いま保存されている中身を、画面に出す。
+   * このタブで保存できていない中身は、ほかのタブが書いても残す（このタブを閉じると消えることは、画面が言っている）。
+   * ほかのタブが消したとき（「すべて消す」など）は、このタブの中身も消す
+   */
+  syncStorage = (key: string | null): void => {
+    let patch: Partial<UiState> = {};
+    let unsaved = this.state.unsaved;
+    for (const k of SAVE_KEYS) {
+      if (key !== null && key !== k) continue;
+      const r = storage.read(k);
+      if (!r.ok || r.raw === this.lastRaw[k]) continue;
+      this.lastRaw[k] = r.raw;
+      if (unsaved.includes(k) && r.raw !== null) continue;
+      unsaved = unsaved.filter(x => x !== k);
+      patch = { ...patch, ...this.patchOf(k, r.raw) };
+    }
+    if (unsaved !== this.state.unsaved) patch.unsaved = unsaved;
+    if (Object.keys(patch).length) this.set(patch);
+  };
+
+  /** このブラウザーに保存できていないものがあるか */
+  hasUnsaved = (): boolean => this.state.unsaved.length > 0;
+
+  /* ---------- 設定 ---------- */
+
+  /**
+   * 設定を変えて、保存する。変えたら true。
+   * ほかのタブが設定を変えていた（知らせを取りこぼした）ときは、保存されている設定を画面に出すだけで、変えない（false）
+   */
+  private savePf(change: (pf: Profile) => Profile, patch: Partial<UiState> = {}): boolean {
+    if (this.fresh('profile')) return false;
+    const pf = change(this.state.pf);
+    this.set({ ...patch, pf, ...this.write('profile', pf) });
+    return true;
   }
 
   /** 1つの項目を書きかえる。値が変わったときだけ保存して、true を返す */
   setProfileField = <K extends keyof Profile>(key: K, value: Profile[K]): boolean => {
+    if (this.fresh('profile')) return false;
     if (this.state.pf[key] === value) return false;
-    this.savePf({ ...this.state.pf, [key]: value });
-    return true;
+    return this.savePf(pf => ({ ...pf, [key]: value }));
   };
 
-  toggleKind = (kind: KindId): void => this.savePf({ ...this.state.pf, kind: this.state.pf.kind === kind ? '' : kind });
-  toggleKid = (v: KidsId): void => this.savePf({ ...this.state.pf, kids: toggleKid(this.state.pf.kids, v) });
-  toggleAim = (v: AimId): void => this.savePf({ ...this.state.pf, aims: toggleAim(this.state.pf.aims, v) });
+  toggleKind = (kind: KindId): boolean => this.savePf(pf => ({ ...pf, kind: pf.kind === kind ? '' : kind }));
+  toggleKid = (v: KidsId): boolean => this.savePf(pf => ({ ...pf, kids: toggleKid(pf.kids, v) }));
+  toggleAim = (v: AimId): boolean => this.savePf(pf => ({ ...pf, aims: toggleAim(pf.aims, v) }));
 
   /** 「例でためす」 */
-  usePreset = (id: PresetId): void => this.savePf(applyPreset(id, this.state.pf), { findMode: 'match' });
+  usePreset = (id: PresetId): boolean => this.savePf(pf => applyPreset(id, pf), { findMode: 'match' });
 
-  setUseInAi = (useInAi: boolean): void => this.savePf({ ...this.state.pf, useInAi });
+  setSendToAi = (sendToAi: boolean): boolean => this.savePf(pf => ({ ...pf, sendToAi }));
 
   /** この端末の設定と申請の記録を消す */
   wipe = (): void => {
-    storage.del('profile');
-    storage.del('apps');
-    this.set({ pf: cleanProfile(null), apps: {} });
+    this.set({ pf: cleanProfile(null), apps: {}, ...this.removeKeys(['profile', 'apps']) });
   };
 
   /**
    * ファイルから読み込んだ中身（読み直しずみの設定・申請の記録・ウォッチ）で置きかえる。保存して、画面にすぐ出す（読み込み直さない）。
-   * 追っている案件のIDは、起動のときと同じく、いまの案件のIDにそろえる
+   * 追っている案件のIDは、起動のときと同じく、いまの案件のIDにそろえる。
+   * 保存に届かなければ、書いた分を前の中身にもどし、画面も変えずに false（「何も変えていません」と言えるように）
    */
-  restore = (d: { pf: Profile; apps: AppRecords; watch: WatchState }): void => {
+  restore = (d: { pf: Profile; apps: AppRecords; watch: WatchState }): boolean => {
     const watch = resolveMatterIds(d.watch, this.model.matterIdOf);
-    storage.set('profile', d.pf);
-    storage.set('apps', d.apps);
-    storage.set('watch', watch);
-    this.set({ pf: d.pf, apps: d.apps, watch });
+    const before = SAVE_KEYS.map(k => [k, storage.read(k)] as const);
+    const raw: Record<SaveKey, string> = { profile: JSON.stringify(d.pf), apps: JSON.stringify(d.apps), watch: JSON.stringify(watch) };
+    if (!SAVE_KEYS.every(k => storage.setRaw(k, raw[k]))) {
+      for (const [k, r] of before) {
+        if (!r.ok) continue;
+        if (r.raw === null) storage.del(k);
+        else storage.setRaw(k, r.raw);
+      }
+      return false;
+    }
+    for (const k of SAVE_KEYS) this.lastRaw[k] = raw[k];
+    this.set({ pf: d.pf, apps: d.apps, watch, unsaved: [] });
+    return true;
   };
 
   /* ---------- ウォッチ ---------- */
@@ -445,9 +633,9 @@ export class AppStore {
     return sum;
   };
 
+  /** 保存する。変える前に this.fresh('watch') で、いま保存されている中身にそろえておく（古い画面に向けた操作なら、そこで終える） */
   private saveWatch(watch: WatchState, patch: Partial<UiState> = {}): void {
-    storage.set('watch', watch);
-    this.set({ ...patch, watch });
+    this.set({ ...patch, watch, ...this.write('watch', watch) });
   }
 
   /** ウォッチの画面を開く。target があれば、その要素（wm-…／ws-…／wd-… など）まで動かす */
@@ -467,8 +655,12 @@ export class AppStore {
 
   isWatching = (matterId: string): boolean => this.state.watch.matters.some(m => m.id === matterId);
 
-  /** 案件をウォッチに足す。足したときは true（すでにあれば何もしない） */
+  /**
+   * 案件をウォッチに足す。足したときは true（すでにあれば何もしない）。
+   * 足すだけなので、ほかのタブが変えていても、いまの中身に足す（「AIに聞く」で頼んだときも、答えのとおりになる）
+   */
   watchMatter = (id: string): boolean => {
+    this.fresh('watch');
     if (this.isWatching(id)) return false;
     const m = this.model.matterOf(id);
     if (!m) return false;
@@ -478,13 +670,15 @@ export class AppStore {
   };
 
   unwatchMatter = (id: string): void => {
+    if (this.fresh('watch')) return;
     const w = this.state.watch;
     if (!w.matters.some(m => m.id === id)) return;
     this.saveWatch({ ...w, matters: w.matters.filter(m => m.id !== id) });
   };
 
-  /** 「ウォッチする／ウォッチ中」。足したときは true */
+  /** 「ウォッチする／ウォッチ中」。足したときは true（ほかのタブが変えていたときは、画面をそれにするだけで false） */
   toggleMatter = (id: string): boolean => {
+    if (this.fresh('watch')) return false;
     if (this.isWatching(id)) {
       this.unwatchMatter(id);
       return false;
@@ -492,8 +686,12 @@ export class AppStore {
     return this.watchMatter(id);
   };
 
-  /** 待ち受けを足す。同じ条件や、ことばの重なる条件がすでにあれば、足さずにそれを返す */
+  /**
+   * 待ち受けを足す。同じ条件や、ことばの重なる条件がすでにあれば、足さずにそれを返す。
+   * 足すだけで、すでにあれば足さないので、ほかのタブが変えていても、いまの中身に足す
+   */
   addCondition = (c: Condition): Condition => {
+    this.fresh('watch');
     const w = this.state.watch;
     const near = nearCondition(w.conds, c);
     if (near) return near;
@@ -504,6 +702,7 @@ export class AppStore {
   };
 
   removeCondition = (id: string): void => {
+    if (this.fresh('watch')) return;
     const w = this.state.watch;
     this.saveWatch({ ...w, conds: w.conds.filter(c => c.id !== id) });
   };
@@ -514,8 +713,12 @@ export class AppStore {
     return this.state.watch.deadlines.some(d => canonicalKey(this.model.watchIndex, d.key) === k);
   };
 
-  /** 「締切をウォッチ」。データに締切のないものは足さない。足したときは true。控えるキーは、同じものに共通のキー */
+  /**
+   * 「締切をウォッチ」。データに締切のないものは足さない。足したときは true。控えるキーは、同じものに共通のキー。
+   * ほかのタブが変えていたときは、画面をそれにするだけで false
+   */
   toggleDeadline = (key: string): boolean => {
+    if (this.fresh('watch')) return false;
     const w = this.state.watch;
     const index = this.model.watchIndex;
     const k = canonicalKey(index, key);
@@ -530,6 +733,7 @@ export class AppStore {
   };
 
   toggleFollow = (theme: ThemeId): void => {
+    if (this.fresh('watch')) return;
     const w = this.state.watch;
     const follow = w.follow.includes(theme) ? w.follow.filter(t => t !== theme) : [...w.follow, theme];
     this.saveWatch({ ...w, follow });
@@ -537,6 +741,7 @@ export class AppStore {
 
   /** 「確認しました」：前回見た日時をいまにし、案件の段階の控えも、いまの段階にそろえる */
   markSeen = (): void => {
+    if (this.fresh('watch')) return;
     const w = this.state.watch;
     const matters = w.matters.map(x => {
       const m = this.model.matterOf(x.id);
@@ -547,45 +752,57 @@ export class AppStore {
 
   /** 「ウォッチをすべて消す」 */
   clearWatch = (): void => {
-    storage.del('watch');
-    this.set({ watch: emptyWatch(this.env.now()) });
+    this.set({ watch: emptyWatch(this.env.now()), ...this.removeKeys(['watch']) });
   };
 
   /* ---------- 申請の準備 ---------- */
 
-  private updateApp(id: string, change: (rec: AppRecord) => AppRecord, patch: Partial<UiState> = {}): void {
+  /**
+   * 1つの制度の記録を変えて保存する。変えたら true。
+   * ほかのタブが記録を変えていた（知らせを取りこぼした）ときは、保存されている記録を画面に出すだけで、変えない（false。
+   * 古い画面の答えに1字足して書くと、ほかのタブで消した答えが戻ってしまう）
+   */
+  private updateApp(id: string, change: (rec: AppRecord) => AppRecord, patch: Partial<UiState> = {}): boolean {
+    if (this.fresh('apps')) return false;
     const apps = { ...this.state.apps, [id]: change(this.state.apps[id] ?? newAppRecord()) };
-    storage.set('apps', apps);
-    this.set({ ...patch, apps });
+    this.set({ ...patch, apps, ...this.write('apps', apps) });
+    return true;
   }
 
+  /** 申請の準備を始める。記録が無いときだけ、新しく作る（ほかのタブが変えていても、いまの中身に足すだけ） */
   startApply = (id: string): void => {
+    this.fresh('apps');
     const apps = this.state.apps[id] ? this.state.apps : { ...this.state.apps, [id]: newAppRecord() };
-    storage.set('apps', apps);
-    this.go('apply', { applyId: id, apps, arg: textArg(id) });
+    const saved = this.write('apps', apps);
+    this.go('apply', { applyId: id, apps, arg: textArg(id), ...saved });
   };
 
-  /** 「申請の準備」を直接開いたときも、記録を作っておく */
+  /** 「申請の準備」を直接開いたときも、記録を作っておく（無いときだけ） */
   ensureApp = (id: string): void => {
+    this.fresh('apps');
     if (this.state.applyId === id && this.state.apps[id]) return;
     if (this.state.apps[id]) this.set({ applyId: id });
     else this.updateApp(id, rec => rec, { applyId: id });
   };
 
-  setStep = (id: string, step: number): void => this.updateApp(id, rec => ({ ...rec, step: Math.min(3, Math.max(0, step)) }));
+  setStep = (id: string, step: number): boolean => this.updateApp(id, rec => ({ ...rec, step: Math.min(3, Math.max(0, step)) }));
 
-  setCheck = (id: string, needId: string, on: boolean): void =>
+  setCheck = (id: string, needId: string, on: boolean): boolean =>
     this.updateApp(id, rec => ({ ...rec, checks: { ...rec.checks, [needId]: on } }));
 
-  setAnswer = (id: string, key: 'q1' | 'q2', text: string): void => this.updateApp(id, rec => ({ ...rec, [key]: text }));
+  setAnswer = (id: string, key: 'q1' | 'q2', text: string): boolean => this.updateApp(id, rec => ({ ...rec, [key]: text }));
 
-  setDraftPart = (id: string, partId: string, text: string): void =>
+  setDraftPart = (id: string, partId: string, text: string): boolean =>
     this.updateApp(id, rec => ({ ...rec, draft: { ...rec.draft, [partId]: text } }));
 
-  /** 下書きのひな形を作る。2つの質問に答えていなければ作らない */
-  makeDraft = (id: string): 'need-answers' | 'made' | 'none' => {
+  /**
+   * 下書きのひな形を作る。2つの質問に答えていなければ作らない。
+   * ほかのタブが記録を変えていたときは、保存されている記録を画面に出すだけで作らない（'stale'）
+   */
+  makeDraft = (id: string): 'need-answers' | 'made' | 'none' | 'stale' => {
     const spec = this.model.programs.find(p => p.id === id)?.apply?.draft;
     if (!spec) return 'none';
+    if (this.fresh('apps')) return 'stale';
     const rec = this.state.apps[id] ?? newAppRecord();
     if (!rec.q1.trim() || !rec.q2.trim()) return 'need-answers';
     this.updateApp(id, r => ({ ...r, draft: localDraft(spec, r.q1, r.q2) }));
@@ -593,7 +810,7 @@ export class AppStore {
   };
 
   /** 「提出した」の印。日付（日本時間）を記録する */
-  setDone = (id: string, done: boolean): void =>
+  setDone = (id: string, done: boolean): boolean =>
     this.updateApp(id, rec => ({ ...rec, done: done ? monthDay(todayJst(this.env.now())) : '' }));
 
   /* ---------- AIに聞く ---------- */

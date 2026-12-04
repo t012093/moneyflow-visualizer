@@ -13,8 +13,10 @@ import { Dock, Scrim } from './components/Dock.tsx';
 import { Header, TabBar } from './components/Header.tsx';
 import { IconSprite } from './components/Icons.tsx';
 import { revealElement } from './components/reveal.ts';
+import { ShellBoundary } from './components/ShellBoundary.tsx';
 import { TipLayer } from './components/Tip.tsx';
 import { hideTip } from './components/tip.ts';
+import { UnsavedMark } from './components/Unsaved.tsx';
 import { ViewBoundary } from './components/ViewBoundary.tsx';
 import type { ViewId } from './content.ts';
 import { loadRsIndex, loadRsPayees } from './data/lazy.ts';
@@ -264,6 +266,8 @@ function BootScreen({ boot, onRetry }: { boot: Exclude<Boot, { status: 'ready' }
 export function App() {
   const [boot, setBoot] = useState<Boot>({ status: 'loading' });
   const [attempt, setAttempt] = useState(0);
+  /** 読み込めたが、組み立てで止まった（保存した値が原因のときも）。画面全体の受け皿を出す */
+  const [broken, setBroken] = useState(false);
 
   // attempt がふえるたびに読み込む（最初の1回と、「もう一度読み込む」を押したとき）
   useEffect(() => {
@@ -271,13 +275,19 @@ export function App() {
     loadData(ctl.signal).then(
       data => {
         if (ctl.signal.aborted) return;
-        const model = buildModel(data);
-        const store = new AppStore(model);
-        // サーバーの場所（VITE_YUKUE_API）があればサーバーのAIが答え、なければ（AIにつながらないときも）かんたん応答が答える
-        const api = apiBase();
-        const provider = api ? createRemoteProvider({ base: api, fallback: createLocalProvider() }) : createLocalProvider();
-        const chat = new ChatController(store, provider, prefersReducedMotion);
-        setBoot({ status: 'ready', services: { store, chat, model } });
+        // 組み立てで止まったら、「読み込んでいます」のままにせず、画面全体の受け皿（components/ShellBoundary.tsx）を出す
+        try {
+          const model = buildModel(data);
+          const store = new AppStore(model);
+          // サーバーの場所（VITE_YUKUE_API）があればサーバーのAIが答え、なければ（AIにつながらないときも）かんたん応答が答える
+          const api = apiBase();
+          const provider = api ? createRemoteProvider({ base: api, fallback: createLocalProvider() }) : createLocalProvider();
+          const chat = new ChatController(store, provider, prefersReducedMotion);
+          setBoot({ status: 'ready', services: { store, chat, model } });
+        } catch (e) {
+          console.error(e);
+          setBroken(true);
+        }
       },
       (e: unknown) => {
         if (ctl.signal.aborted) return;
@@ -291,19 +301,24 @@ export function App() {
   return (
     <>
       <IconSprite />
-      {boot.status === 'ready' ? (
-        <AppContext.Provider value={boot.services}>
-          <Shell />
-        </AppContext.Provider>
-      ) : (
-        <BootScreen
-          boot={boot}
-          onRetry={() => {
-            setBoot({ status: 'loading' });
-            setAttempt(n => n + 1);
-          }}
-        />
-      )}
+      {/* 画面全体の受け皿：ナビ・本文・「AIに聞く」・下のタブのどこで止まっても、白い画面にせず、出口を出す */}
+      <ShellBoundary failed={broken}>
+        {boot.status === 'ready' ? (
+          <AppContext.Provider value={boot.services}>
+            <Shell />
+            {/* このブラウザーに保存できていないあいだ、どの画面にも出す小さな印 */}
+            <UnsavedMark />
+          </AppContext.Provider>
+        ) : (
+          <BootScreen
+            boot={boot}
+            onRetry={() => {
+              setBoot({ status: 'loading' });
+              setAttempt(n => n + 1);
+            }}
+          />
+        )}
+      </ShellBoundary>
       <TipLayer />
     </>
   );

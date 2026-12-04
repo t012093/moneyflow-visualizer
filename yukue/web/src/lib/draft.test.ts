@@ -18,7 +18,8 @@ const SPEC: DraftSpec = {
   ]
 };
 const usage: ChatUsage = { input: 1, output: 1, cacheRead: 0, cacheWrite: 0, turns: 1 };
-const biz = (over: Partial<Profile> = {}): Profile => cleanProfile({ ...PRESETS.biz, ...over });
+/** 例の事業者の設定。「設定の要約をAIに送る」をオンにしたもの（はじめはオフなので、送るテストでは本人がオンにした形にする） */
+const biz = (over: Partial<Profile> = {}): Profile => cleanProfile({ ...PRESETS.biz, sendToAi: true, ...over });
 const Q1 = 'コーヒー豆を店頭とオンラインで売っています。';
 const Q2 = 'オンラインショップを作り直したい。';
 
@@ -56,15 +57,17 @@ describe('AIに渡す設定の要約', () => {
     expect(aiProfileText(biz({ pref: '大阪府'.repeat(400) })).length).toBeLessThanOrEqual(MAX_PROFILE_CHARS);
   });
 
-  it('「AIの回答に、この設定を使う」を切ると送らない。何も入れていないときも送らない', () => {
+  it('「設定の要約をAIに送る」を切ると送らない。何も入れていないときも送らない', () => {
     expect(draftProfile(biz())).toBe(aiProfileText(biz()));
-    expect(draftProfile(biz({ useInAi: false }))).toBeUndefined();
+    expect(draftProfile(biz({ sendToAi: false }))).toBeUndefined();
     expect(draftProfile(PF0)).toBeUndefined();
+    // はじめはオフ：設定を入れただけでは送らない
+    expect(draftProfile(cleanProfile(PRESETS.biz))).toBeUndefined();
   });
 
   it('送る中身：答えは q1・q2。空の答えは送らない。切っているときは profile のキーそのものがない', () => {
     expect(draftRequest('jizoku-p', ` ${Q1} `, '', biz())).toEqual({ programId: 'jizoku-p', answers: { q1: Q1 }, profile: aiProfileText(biz()) });
-    const withheld = draftRequest('jizoku-p', Q1, Q2, biz({ useInAi: false }));
+    const withheld = draftRequest('jizoku-p', Q1, Q2, biz({ sendToAi: false }));
     expect(withheld).toEqual({ programId: 'jizoku-p', answers: { q1: Q1, q2: Q2 } });
     expect('profile' in withheld).toBe(false);
     expect(draftRequest('x', 'あ'.repeat(3000), '', PF0).answers.q1?.length).toBe(2000);
@@ -85,7 +88,7 @@ describe('AIに下書きを頼む', () => {
 
   it('設定を渡さない設定なら、設定の要約は何も送らない', async () => {
     const f = fake(ok([{ id: 'gaiyo', name: '企業概要', text: '文' }]));
-    await ask(f.request, biz({ useInAi: false }));
+    await ask(f.request, biz({ sendToAi: false }));
     expect(f.sent).toHaveLength(1);
     expect(f.sent[0]).not.toHaveProperty('profile');
     expect(JSON.stringify(f.sent[0])).not.toContain('大阪府');

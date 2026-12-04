@@ -4,7 +4,8 @@
  * ウォッチに関わる聞き方（chat/watch.ts）は、ほかより先に見る。
  * 答えの根拠は、画面に出しているデータだけ。お金の流れの数字には、予算データ（yukue/data/budget）の出典のリンクを付ける。
  */
-import { AUD, CHAT_FOOTNOTE, CHAT_MODE_LABEL, LV, typeInfo, type AudId } from '../content.ts';
+import { AI_PROFILE_NONE, AUD, CHAT_FOOTNOTE, CHAT_MODE_LABEL, LV, typeInfo, type AudId } from '../content.ts';
+import { apiBase } from '../lib/api.ts';
 import { dayLabel, daysBetween, jstDayOf, parseYmd, slashDate } from '../lib/dates.ts';
 import { cutNextText, cutoffOf, namesDate, statusLine, statusWord } from '../lib/find.ts';
 import { changeOf, changeSentence, type Change } from '../lib/flowDetail.ts';
@@ -449,10 +450,17 @@ function ansApply(p: Program, today: string): ChatReply {
   };
 }
 
-function ansPrivacy(): ChatReply {
+/**
+ * 入れた情報の扱い。マイページの「情報の扱い」の文と同じことを言う。
+ * AIのサーバーにつないでいない作り（server が空）では、切りかえを出していないので、その名前は言わず、外に出ないことだけを言う
+ */
+function ansPrivacy(server: string | null = apiBase()): ChatReply {
+  const head = '入れた設定は、この端末に保存されます。合う制度の判定と、申請の下書きに使います。';
   return {
-    // マイページの「情報の扱い」の文と同じことを言う（AIにつながらない作りでも本当のことになるように、「AIが答えるとき」に限って言う）
-    text: '入れた設定は、この端末に保存されます。合う制度の判定と、申請の下書きに使います。「AIの回答に、この設定を使う」がオンなら、「AIに聞く」でAIが答えるとき、短い要約を質問に添えて、このサイトのサーバーとAIの提供元に送ります。送りたくないときは、マイページの「情報の扱い」でオフにできます。',
+    text: server
+      ? // AIにつながらないときにも本当のことになるように、「AIが答えるとき」に限って言う
+        `${head}「設定の要約をAIに送る」をオンにしたときだけ、「AIに聞く」でAIが答えるとき、短い要約を質問に添えて、このサイトのサーバーとAIの提供元に送ります。はじめはオフです。`
+      : `${head}${AI_PROFILE_NONE}`,
     action: { label: 'マイページを開く', run: { kind: 'view', view: 'me' } }
   };
 }

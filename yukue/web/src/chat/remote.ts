@@ -144,7 +144,7 @@ export function createRemoteProvider(opt: RemoteOptions): ChatProvider {
       question,
       history: ctx.history ?? [],
       screen: { view: ctx.state.view, label: ctx.screen },
-      // 利用者が「AIの回答に、この設定を使う」を切っているときは、設定を送らない。
+      // 利用者が「設定の要約をAIに送る」を切っているときは、設定を送らない。
       // AIにつながると分かるまで（確かめているあいだ・つながらないあいだ）も送らない（質問は、つながるか確かめるために送るだけ）
       profile: ctx.ai === 'down' || ctx.ai === 'unknown' ? undefined : profileForAi(ctx.state.pf)
     });

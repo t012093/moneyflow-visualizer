@@ -3,9 +3,12 @@
  * 設定・ウォッチ・申請の準備の記録は、この端末（ブラウザー）にだけある。ほかの端末へ移すときや、控えを取るときに使う。
  * 読み込むときは、起動のときと同じ読み直し（cleanProfile・cleanAppRecords・cleanWatch）を通し、読み直しで1つでも
  * 値が落ちたり変わったりするファイルは、何も変えずに断る（どこが読めないかを1行で伝える）。ゆくえで保存したファイルは、そのまま通る。
+ * 「設定の要約をAIに送る」は、ファイルに入れず、ファイルから読まない。読み込むと、いつもオフ（オンにするのは、その端末で本人が切りかえたときだけ。
+ * 前に別の端末で作ったファイルや、人からもらったファイルで、知らないうちにオンにならないように）。前の版のファイルが持つ値は、受け取って読まない。
  */
 import { PREFS } from '../content.ts';
 import { cleanAppRecords, type AppRecords } from './apply.ts';
+import { isUsableIso, parseYmd } from './dates.ts';
 import { cleanProfile, type Profile } from './profile.ts';
 import { cleanWatch, hasWatches, type WatchState } from './watch.ts';
 
@@ -22,11 +25,21 @@ export interface BackupData {
   watch: WatchState;
 }
 
-export interface BackupFile extends BackupData {
+/** ファイルに入れる設定（「設定の要約をAIに送る」は入れない） */
+export type FileProfile = Omit<Profile, 'sendToAi'>;
+
+export interface BackupFile extends Omit<BackupData, 'profile'> {
   app: typeof BACKUP_APP;
   kind: typeof BACKUP_KIND;
   version: number;
   savedAt: string;
+  profile: FileProfile;
+}
+
+/** ファイルに入れる形の設定（AIに送るかどうかを除く） */
+export function fileProfile(pf: Profile): FileProfile {
+  const { sendToAi: _ai, ...rest } = pf;
+  return rest;
 }
 
 export const makeBackup = (d: BackupData, now: Date): BackupFile => ({
@@ -34,7 +47,7 @@ export const makeBackup = (d: BackupData, now: Date): BackupFile => ({
   kind: BACKUP_KIND,
   version: BACKUP_VERSION,
   savedAt: now.toISOString(),
-  profile: d.profile,
+  profile: fileProfile(d.profile),
   apps: d.apps,
   watch: d.watch
 });
@@ -79,7 +92,10 @@ function checkProfile(v: unknown): string | null {
   ] as const) {
     if (typeof v[k] === 'string' && v[k] !== '' && !/^\d{1,6}$/.test(v[k])) return `ファイルの「${name}」が、数字ではありません。`;
   }
-  if (canon(cleanProfile(v)) !== canon(v)) return 'ファイルの「設定」に、このサイトで読めない値があります。';
+  // 前の版のファイルは「useInAi」（はじめからオン）を持ち、少し前の版は「sendToAi」を持つ。どちらも受け取るが、値は読まない（readBackup でオフにする）。
+  // オン・オフでない値（「sendToAi」が文字など）は、こわれたファイルとして断る
+  const { useInAi: _old, ...cur } = v;
+  if (canon(cleanProfile(v)) !== canon({ sendToAi: false, ...cur })) return 'ファイルの「設定」に、このサイトで読めない値があります。';
   return null;
 }
 
@@ -105,8 +121,10 @@ function checkWatch(v: unknown, now: Date): string | null {
     // 読み直しは、上限より後ろを捨てる。とても長いファイルは、読み直す前に断る
     if ((v[k] as unknown[]).length > WATCH_CAPS[k]) return `ファイルの「ウォッチ」の「${name}」が多すぎます（${WATCH_CAPS[k]}件まで）。`;
   }
-  if (typeof v.seen !== 'string' || Number.isNaN(Date.parse(v.seen))) return 'ファイルの「ウォッチ」の、確認した日時が読めませんでした。';
+  // 日付は、読めても、画面の日付の関数が扱えないもの（とても遠い年など）は断る。読み込むと、画面が出なくなることがある
+  if (typeof v.seen !== 'string' || !isUsableIso(v.seen)) return 'ファイルの「ウォッチ」の、確認した日時が読めませんでした。';
   if (canon(cleanWatch(v, now)) !== canon(v)) return 'ファイルの「ウォッチ」に、このサイトで読めない値があります。';
+  if ((v.deadlines as unknown[]).some(d => isObj(d) && typeof d.date === 'string' && !parseYmd(d.date))) return 'ファイルの「ウォッチ」の「締切」に、読めない日付があります。';
   return null;
 }
 
@@ -127,11 +145,13 @@ export function readBackup(text: string, now: Date, opts: ReadOptions = {}): Rea
   if (raw.version > BACKUP_VERSION) return refuse('このサイトより新しい版で保存したファイルです。何も変えていません。');
   const why = checkProfile(raw.profile) ?? checkApps(raw.apps, opts.applyIds) ?? checkWatch(raw.watch, now);
   if (why) return refuse(`${why}${KEEP}`);
-  const t = typeof raw.savedAt === 'string' ? Date.parse(raw.savedAt) : NaN;
+  // 保存した日時は、読み込む中身ではなく、見せるだけの印。読めない・扱えない日時なら、出さない
+  const t = typeof raw.savedAt === 'string' && isUsableIso(raw.savedAt) ? Date.parse(raw.savedAt) : NaN;
   return {
     ok: true,
     savedAt: Number.isNaN(t) ? '' : new Date(t).toISOString(),
-    data: { profile: cleanProfile(raw.profile), apps: cleanAppRecords(raw.apps), watch: cleanWatch(raw.watch, now) }
+    // 「設定の要約をAIに送る」は、ファイルに何と書いてあっても、オフで読む
+    data: { profile: { ...cleanProfile(raw.profile), sendToAi: false }, apps: cleanAppRecords(raw.apps), watch: cleanWatch(raw.watch, now) }
   };
 }
 
@@ -150,6 +170,35 @@ export function writeBackup(d: BackupData, st: KeyStore): boolean {
   st.set('apps', d.apps);
   st.set('watch', d.watch);
   return JSON.stringify(st.get('profile')) === JSON.stringify(d.profile) && JSON.stringify(st.get('watch')) === JSON.stringify(d.watch) && JSON.stringify(st.get('apps')) === JSON.stringify(d.apps);
+}
+
+/**
+ * 保存されていたウォッチの日付を、画面で扱える形にする（起動のとき・ほかのタブの知らせで読むとき。ファイルは直さずに断る：checkWatch）。
+ * 画面の日付の関数が扱えない「確認した日時」（とても遠い年など）はいまにし、読めない日付の締切は捨てる。
+ * そのままだと、画面が出なくなることがある。直すところがなければ、同じものを返す
+ */
+export function repairWatchDates(w: WatchState, now: Date): WatchState {
+  const deadlines = w.deadlines.filter(d => parseYmd(d.date) != null);
+  const seenOk = isUsableIso(w.seen);
+  if (seenOk && deadlines.length === w.deadlines.length) return w;
+  return { ...w, deadlines, seen: seenOk ? w.seen : now.toISOString() };
+}
+
+/**
+ * 保存されている中身（文字のまま）を、ファイルに保存する形にする。こわれた部分は読み直しで捨て、日付は直す。
+ * 画面が出せなくなったとき（components/ShellBoundary.tsx）に、消す前の控えを取るために使う。
+ * 何も保存されていなければ null
+ */
+export function backupFromSaved(raw: Record<'profile' | 'apps' | 'watch', string | null>, now: Date): BackupData | null {
+  if (raw.profile == null && raw.apps == null && raw.watch == null) return null;
+  const parse = (text: string | null): unknown => {
+    try {
+      return text == null ? null : (JSON.parse(text) as unknown);
+    } catch {
+      return null;
+    }
+  };
+  return { profile: cleanProfile(parse(raw.profile)), apps: cleanAppRecords(parse(raw.apps)), watch: repairWatchDates(cleanWatch(parse(raw.watch), now), now) };
 }
 
 /** 中身をひとことで（読み込む前に見せる）：「設定：事業者 ・ ウォッチ 3件 ・ 申請の準備 1件」 */

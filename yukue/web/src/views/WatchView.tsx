@@ -12,6 +12,7 @@ import { Chip, Dot, SrcLink, SrcLinks } from '../components/Bits.tsx';
 import { CutPast } from '../components/FindBits.tsx';
 import { Ic, type IconName } from '../components/Icons.tsx';
 import { revealElement } from '../components/reveal.ts';
+import { SaveNote } from '../components/Unsaved.tsx';
 import { DeadlineButton, OpenPoints, THEME_SCOPE_NOTE } from '../components/WatchBits.tsx';
 import { isThemeId, typeInfo } from '../content.ts';
 import { dateTimeLabel, dayLabel, eventDateLabel, leftText, monthDay, shortDate, todayJst, trackDate } from '../lib/dates.ts';
@@ -135,6 +136,8 @@ export function WatchView() {
         <p className="eyebrow">あとで知りたいことを、ここに置いておく</p>
         <h1 className="vt">ウォッチ</h1>
       </header>
+      {/* このブラウザーに保存できていないときだけ出る（「ウォッチ中」の印は、このタブの中だけのことになる） */}
+      <SaveNote keys={['watch']} what="ウォッチ" />
       <div className="watch">
         {preview && (
           <section className="w-sec" aria-labelledby="w-ph">

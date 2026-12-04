@@ -84,13 +84,13 @@ function stubFallback() {
   return { p, ask };
 }
 
-function setup(over: { useInAi?: boolean; preset?: boolean; history?: ChatTurn[] } = {}) {
+function setup(over: { sendToAi?: boolean; preset?: boolean; history?: ChatTurn[] } = {}) {
   let hash = 'flow/defense';
   const env: Env = { readHash: () => hash, writeHash: v => void (hash = v), isOverlay: () => false, now: () => new Date('2026-12-03T03:00:00Z') };
   const model = makeModel();
   const store = new AppStore(model, env);
   const state = store.getState();
-  const pf = over.preset ? applyPreset('person', { ...PF0, useInAi: over.useInAi ?? true }) : { ...PF0, useInAi: over.useInAi ?? true };
+  const pf = over.preset ? applyPreset('person', { ...PF0, sendToAi: over.sendToAi ?? true }) : { ...PF0, sendToAi: over.sendToAi ?? true };
   const ctx: ChatContext = { model, state: { ...state, pf }, screen: screenLabel(model, state), today: '2026-12-03', history: over.history };
   return { ctx };
 }
@@ -386,24 +386,24 @@ describe('サーバーのAIが答える：送るもの', () => {
     expect(m.at(-2)).toEqual({ role: 'assistant', text: 'やりとり29' });
   });
 
-  it('設定の要約は「AIの回答に、この設定を使う」が入っているときだけ送る', async () => {
-    const on = await run(STREAMS.text, { ctx: setup({ preset: true, useInAi: true }).ctx });
+  it('設定の要約は「設定の要約をAIに送る」が入っているときだけ送る', async () => {
+    const on = await run(STREAMS.text, { ctx: setup({ preset: true, sendToAi: true }).ctx });
     expect(on.sent[0]!.json.profile).toMatch(/^立場：個人／住んでいる都道府県：東京都/);
-    const off = await run(STREAMS.text, { ctx: setup({ preset: true, useInAi: false }).ctx });
+    const off = await run(STREAMS.text, { ctx: setup({ preset: true, sendToAi: false }).ctx });
     expect(off.sent[0]!.json.profile).toBeUndefined();
     expect(String(off.sent[0]!.init.body)).not.toMatch(/profile|立場|東京都/);
   });
 
   it('AIにつながらないあいだと、確かめているあいだは、使ってよい設定でも、設定の要約を送らない（質問は、つながるか確かめるために送る）', async () => {
     for (const ai of ['down', 'unknown'] as const) {
-      const ctx = { ...setup({ preset: true, useInAi: true }).ctx, ai };
+      const ctx = { ...setup({ preset: true, sendToAi: true }).ctx, ai };
       const r = await run(STREAMS.text, { ctx });
       expect(r.sent).toHaveLength(1);
       expect(r.sent[0]!.json.profile).toBeUndefined();
       expect(String(r.sent[0]!.init.body)).not.toMatch(/立場|東京都/);
     }
     // つながると分かれば（up）、また送る
-    const up = { ...setup({ preset: true, useInAi: true }).ctx, ai: 'up' as const };
+    const up = { ...setup({ preset: true, sendToAi: true }).ctx, ai: 'up' as const };
     expect((await run(STREAMS.text, { ctx: up })).sent[0]!.json.profile).toMatch(/^立場：/);
   });
 

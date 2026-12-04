@@ -8,7 +8,7 @@ const pf = (over: Partial<Profile>): Profile => cleanProfile({ ...PF0, ...over }
 
 describe('マイページの「AIに送るもの」は、送る中身と同じ', () => {
   it('「AIに聞く」で送る中身の項目は、どれも一覧にある（設定を切っていても、質問・やりとり・画面の名前は送る）', () => {
-    const off = pf({ ...applyPreset('person', PF0), useInAi: false });
+    const off = pf({ ...applyPreset('person', PF0), sendToAi: false });
     const built = buildChatRequest({
       question: 'いま締切が近い制度は？',
       history: [
@@ -33,7 +33,7 @@ describe('マイページの「AIに送るもの」は、送る中身と同じ',
   });
 
   it('設定を使うときは、設定の要約も送ると言う（AIにつながると分かっているときだけ）', () => {
-    const on = pf({ ...applyPreset('person', PF0), useInAi: true });
+    const on = pf({ ...applyPreset('person', PF0), sendToAi: true });
     const summary = profileForAi(on);
     expect(summary).toBeTruthy();
     const built = buildChatRequest({ question: 'こんにちは', history: [], screen: { view: 'me', label: 'マイページ' }, profile: summary });
@@ -44,13 +44,13 @@ describe('マイページの「AIに送るもの」は、送る中身と同じ',
   });
 
   it('下書きで送る中身の項目も、どれも一覧にあり、設定を切っていれば設定の要約は言わない', () => {
-    const off = pf({ ...applyPreset('biz', PF0), useInAi: false });
+    const off = pf({ ...applyPreset('biz', PF0), sendToAi: false });
     const reqOff = draftRequest('jizoku-p', '答え1', '答え2', off);
     expect(Object.keys(reqOff).sort()).toEqual(['answers', 'programId']);
     for (const key of Object.keys(reqOff)) expect(Object.keys(AI_SENDS.draft)).toContain(key);
     expect(aiSendNotes(false).draft).toBe('下書き：「AIに下書きを頼む」を押したときに、どの制度の下書きか、下書きの問いへの答えを送ります。');
 
-    const on = pf({ ...applyPreset('biz', PF0), useInAi: true });
+    const on = pf({ ...applyPreset('biz', PF0), sendToAi: true });
     const reqOn = draftRequest('jizoku-p', '答え1', '', on);
     expect(Object.keys(reqOn).sort()).toEqual(['answers', 'profile', 'programId']);
     for (const key of Object.keys(reqOn)) expect(Object.keys(AI_SENDS.draft)).toContain(key);

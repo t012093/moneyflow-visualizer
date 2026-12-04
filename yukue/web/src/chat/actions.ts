@@ -44,11 +44,13 @@ export function runViewAction(store: AppStore, action: ViewAction): void {
   }
 }
 
-export function applyChatEffects(store: AppStore, effects: readonly ChatEffect[]): void {
+/** ウォッチを書きかえる。書いたあと、ウォッチがこのブラウザーに保存できているかを返す（できていなければ false） */
+export function applyChatEffects(store: AppStore, effects: readonly ChatEffect[]): boolean {
   for (const e of effects) {
     if (e.kind === 'watch-matter') store.watchMatter(e.id);
     else store.addCondition(e.cond);
   }
+  return !store.getState().unsaved.includes('watch');
 }
 
 /* ---------- サーバーから届いた操作を読む ---------- */

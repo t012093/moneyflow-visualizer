@@ -6,10 +6,12 @@
  * 開いただけでは記録を作らない。記録は、段階を進めたり、答えを書いたりしたときにできる。
  */
 import { useEffect, useId, useRef, useState } from 'react';
+import { AiSwitch } from '../components/AiSwitch.tsx';
 import { CheckLegend, CutChip, CutPast, DueChip, Fold, LevelMark, Tick } from '../components/FindBits.tsx';
 import { Ic } from '../components/Icons.tsx';
 import { SrcLink } from '../components/Bits.tsx';
-import { ASTEPS, LV } from '../content.ts';
+import { SaveNote } from '../components/Unsaved.tsx';
+import { AI_PROFILE_LOCAL, AI_PROFILE_RULE, ASTEPS, LV } from '../content.ts';
 import { LAW_SECTION_ID } from '../lib/about.ts';
 import { apiBase, requestDraft } from '../lib/api.ts';
 import { draftText, hasDraft, newAppRecord } from '../lib/apply.ts';
@@ -412,6 +414,7 @@ export function ApplyView() {
               <b>AIに頼むときに送るもの：</b>
               {profile ? '2つの答えと、設定の要約' : '2つの答え（設定は送りません）'}
             </p>
+            <AiSwitch id="ad-ai" />
             <Fold label="送るものと送り先を見る">
               {profile && (
                 <p>
@@ -420,7 +423,8 @@ export function ApplyView() {
                 </p>
               )}
               <p>{'送り先は、このサイトのサーバーと、AIの会社（Anthropic）です。サーバーは答えたあとに捨て、保存しません。記録（ログ）にも中身は残しません。'}</p>
-              <p>{'設定の要約を送らないようにするには、マイページの「AIの回答に、この設定を使う」を切ります。'}</p>
+              <p>{AI_PROFILE_RULE}</p>
+              <p>{AI_PROFILE_LOCAL}</p>
             </Fold>
           </div>
         )}
@@ -521,7 +525,13 @@ export function ApplyView() {
             <input type="checkbox" id="adone" checked={!!a.done} onChange={e => store.setDone(p.id, e.target.checked)} />
             <span>
               提出した
-              <small>{a.done ? `${a.done}に提出ずみとして記録しました。` : 'チェックすると、マイページに記録します。'}</small>
+              <small>
+                {a.done
+                  ? st.unsaved.includes('apps')
+                    ? `${a.done}に提出ずみとしました（このブラウザーには保存できていません）。`
+                    : `${a.done}に提出ずみとして記録しました。`
+                  : 'チェックすると、マイページに記録します。'}
+              </small>
             </span>
           </label>
         )}
@@ -565,6 +575,8 @@ export function ApplyView() {
           </li>
         ))}
       </ol>
+      {/* 答え・下書き・そろえたものの印が、このブラウザーに保存できていないときだけ出る */}
+      <SaveNote keys={['apps']} what="この準備の記録" />
       <section className="panel apply-card">{body}</section>
     </section>
   );

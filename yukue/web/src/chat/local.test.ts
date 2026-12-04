@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it, vi } from 'vitest';
-import { CHAT_MODE_LABEL } from '../content.ts';
+import { AI_PROFILE_NONE, CHAT_MODE_LABEL } from '../content.ts';
 import { addDays, dayLabel, monthDay } from '../lib/dates.ts';
 import { briefHeading, briefQuestion } from '../lib/home.ts';
 import { applyPreset, PF0 } from '../lib/profile.ts';
@@ -74,11 +74,29 @@ describe('かんたん応答（手元の規則で答える）', () => {
   });
 
   it('設定の扱いを聞かれたら、マイページと同じことを言う（AIが答えるときだけ、サーバーとAIの提供元に要約を送る）', () => {
-    const a = setup().ask('設定はどう扱われるの？');
-    expect(a.text).toContain('この端末に保存されます');
-    expect(a.text).toContain('「AIに聞く」でAIが答えるとき、短い要約を質問に添えて、このサイトのサーバーとAIの提供元に送ります。');
-    expect(a.text).not.toMatch(/にだけ使います|AIに渡ります/);
-    expect(a.action).toEqual({ label: 'マイページを開く', run: { kind: 'view', view: 'me' } });
+    // AIのサーバーにつなぐ作り（ビルドのときにサーバーの場所がある）
+    vi.stubEnv('VITE_YUKUE_API', 'https://api.example.org');
+    try {
+      const a = setup().ask('設定はどう扱われるの？');
+      expect(a.text).toContain('この端末に保存されます');
+      expect(a.text).toContain('「設定の要約をAIに送る」をオンにしたときだけ、「AIに聞く」でAIが答えるとき、短い要約を質問に添えて、このサイトのサーバーとAIの提供元に送ります。はじめはオフです。');
+      expect(a.text).not.toMatch(/にだけ使います|AIに渡ります/);
+      expect(a.action).toEqual({ label: 'マイページを開く', run: { kind: 'view', view: 'me' } });
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it('AIのサーバーにつながない作りでは、出していない切りかえの名前を言わず、外に出ないことを言う（マイページと同じ文）', () => {
+    vi.stubEnv('VITE_YUKUE_API', '');
+    try {
+      const a = setup().ask('入れた情報は何に使われるの？');
+      expect(a.text).toBe(`入れた設定は、この端末に保存されます。合う制度の判定と、申請の下書きに使います。${AI_PROFILE_NONE}`);
+      expect(a.text).not.toContain('設定の要約をAIに送る');
+      expect(a.action).toEqual({ label: 'マイページを開く', run: { kind: 'view', view: 'me' } });
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 
   it('関連する最近の動きは、重要度の高いものをえらぶ。ふだん外している発表（noise）からは選ばない', () => {
@@ -507,10 +525,10 @@ describe('会話の進行', () => {
     expect(chat.getState().busy).toBe(false);
   });
 
-  it('provider には、画面の状態・いま見ている画面・きょうの日付を渡す（設定を外へ送ってよいかは useInAi で分かる）', async () => {
+  it('provider には、画面の状態・いま見ている画面・きょうの日付を渡す（設定を外へ送ってよいかは sendToAi で分かる）', async () => {
     const { store } = setup();
     store.usePreset('person');
-    store.setUseInAi(false);
+    store.setSendToAi(false);
     let seen: ChatContext | null = null;
     const spy: ChatProvider = {
       modeLabel: '',
@@ -522,9 +540,10 @@ describe('会話の進行', () => {
     };
     await new ChatController(store, spy, () => true).ask('なにか');
     const ctx = seen as ChatContext | null;
-    expect(ctx?.state.pf.useInAi).toBe(false);
+    expect(ctx?.state.pf.sendToAi).toBe(false);
     expect(ctx?.screen).toBe('ホーム');
     expect(ctx?.today).toBe('2026-11-24');
-    expect(applyPreset('person', PF0).useInAi).toBe(true);
+    // 設定の要約をAIに送るのは、本人がオンにしたときだけ（はじめはオフ）
+    expect(applyPreset('person', PF0).sendToAi).toBe(false);
   });
 });

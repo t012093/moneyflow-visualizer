@@ -32,6 +32,16 @@
  *   ・ウォッチの締切（時計を動かして。締切より前に済ませる手順の期限のある制度のデータから、期限の前日・当日・翌日、締切の当日・翌日）：
  *     期限の前は、期限まであと何日かを大きく、何がいつまでかの札と締切。期限を過ぎたら「あと何日」と言わず、受付中の札のあとに並べ、
  *     制度のカードと同じ注意の文。前回からの変化・ホームの行・チャットの答え・待ち受けに合った行も、同じ日とことば。札の題から制度のカードを開く
+ *   ・保存できないとき（保存を止める設定・空きがない）：設定・ウォッチ・申請の準備のところでそう言い、「保存しました」と言わない。
+ *     押したウォッチのボタン（政策の動き）は「ウォッチ中（このタブだけ）」、お金の流れの待ち受けは「（このタブだけ）」、チャットの答えは
+ *     保存できなかったと言う。どれも、すぐあとに1行と「ファイルに保存」。
+ *     左下の印「保存できていません」から、何が残っていないかと「ファイルに保存」（開くとフォーカスは中へ。キーボードでも）。Esc で閉じる
+ *   ・同じブラウザーのタブ：書きかえはほかのタブにも出る。知らせが届いていないタブで押すと、保存されている中身が見ていたものとちがえば、
+ *     まず画面をそれにして、押した操作はしない（それを見てから押すと書く）。「すべて消す」はほかのタブに届き、知らせが届いていないタブで
+ *     えらんである立場・「ウォッチ中」・答えの書き足しを押しても、何も書き戻さない。サーバーなしでは、AIに送る切りかえを出さず、その名前も言わない
+ *   ・日付の関数で扱えない日時（とても遠い年）：保存されていても画面は出る。そのファイルは、どこが読めないかを言って断る
+ *   ・画面全体が出せないとき：サイトの名前と1文（320px でも名前）、読み込み直す・保存した設定を使わずに始める（消す前にファイルに保存。
+ *     「やめる」でフォーカスを戻す）。起動のときに止まったときも
  */
 const { chromium } = require('playwright');
 const fs = require('fs');
@@ -2378,6 +2388,482 @@ async function run() {
       check(where, `${size.name}：ページ全体は止まらない`, pageErrors.length === 0, pageErrors);
       await context.close();
     }
+  }
+
+  /* ---------- 保存できないとき（保存を止める設定・空きがない）：変えたところでそう言い、「保存しました」と言わない。左下の印から、何が残っていないかと「ファイルに保存」 ---------- */
+  {
+    const where = '保存できないとき';
+    console.log(`\n== ${where} ==`);
+    const blockers = {
+      // 保存を止める設定：localStorage にふれるだけで断られる
+      blocked: () => {
+        Object.defineProperty(window, 'localStorage', {
+          configurable: true,
+          get() {
+            throw new DOMException('The operation is insecure.', 'SecurityError');
+          }
+        });
+      },
+      // 空きがない：読めるが、書くと断られる
+      full: () => {
+        Storage.prototype.setItem = function () {
+          throw new DOMException('Quota exceeded', 'QuotaExceededError');
+        };
+      }
+    };
+    const target = data.programs.find(p => p.apply && p.apply.draft && p.status !== 'closed' && !(p.deadline && p.deadline < today));
+    for (const [mode, size, scheme] of [
+      ['blocked', SIZES[0], 'light'],
+      ['blocked', SIZES[1], 'dark'],
+      ['full', SIZES[0], 'dark'],
+      ['full', SIZES[1], 'light']
+    ]) {
+      const at = `${mode === 'blocked' ? '保存を止める設定' : '空きがない'}・${size.name}・${scheme}`;
+      const context = await browser.newContext({ viewport: { width: size.width, height: size.height }, colorScheme: scheme, locale: 'ja-JP', acceptDownloads: true });
+      await context.route('**/*', route => (route.request().url().startsWith(BASE) ? route.continue() : route.abort()));
+      await context.addInitScript(blockers[mode]);
+      const page = await context.newPage();
+      const pageErrors = [];
+      page.on('pageerror', e => pageErrors.push(String(e)));
+      const go = async view => {
+        await page.evaluate(v => (window.location.hash = v), view);
+        await page.waitForSelector(`section.view[data-view="${view.split('/')[0]}"]`);
+      };
+      await page.goto(BASE + '#me');
+      await page.waitForSelector('section.view[data-view="me"]');
+      check(where, `${at}：何も変えないうちは、印を出さない`, (await page.locator('.keep-mark').count()) === 0 && (await page.locator('.keep-note').count()) === 0, undefined);
+      await page.click('#v-me button:has-text("例でためす：創業2年の個人事業主")');
+      await page.waitForSelector('.keep-mark');
+      const me = await page.locator('#v-me').innerText();
+      check(
+        where,
+        `${at}：マイページ：設定のところで、保存できていないと言い、「保存しました」と言わない`,
+        (await page.locator('#v-me .keep-note').innerText()).includes('この設定は、このブラウザーに保存できていません。このタブを閉じると消えます。') && !me.includes('保存しました') && (await page.locator('#v-me .keep-note button:has-text("ファイルに保存")').count()) === 1,
+        me.slice(0, 300)
+      );
+      check(where, `${at}：保存する場所の欄も、いまは保存できていないと言う`, (await page.locator('#v-me .fd-store-p').innerText()).includes('いまは、このブラウザーに保存できていません（設定）'), await page.locator('#v-me .fd-store-p').innerText());
+      // 左下の小さな印：押すと、何が残っていないかと「ファイルに保存」
+      const mark = page.locator('.keep-mark');
+      check(where, `${at}：左下の印「保存できていません」（はじめは閉じている）`, (await mark.innerText()).includes('保存できていません') && (await mark.getAttribute('aria-expanded')) === 'false' && (await page.locator('.keep-pane').isHidden()), undefined);
+      const box = await mark.boundingBox();
+      const tabTop = size.width < 920 ? await page.locator('.tabbar').evaluate(e => e.getBoundingClientRect().top) : size.height;
+      check(where, `${at}：印は画面の中で、下のタブにかからない`, !!box && box.x >= 0 && box.y + box.height <= tabTop + 0.5, { box, tabTop });
+      await mark.click();
+      const pane = await page.locator('.keep-pane').innerText();
+      check(where, `${at}：印を押すと、何が残っていないかと「ファイルに保存」`, (await mark.getAttribute('aria-expanded')) === 'true' && pane.includes('保存できていないもの：設定') && (await page.locator('.keep-pane button:has-text("ファイルに保存")').count()) === 1, pane);
+      /** フォーカスのある所：印か、開いた中の「ファイルに保存」か */
+      const focusAt = () =>
+        page.evaluate(() => {
+          const a = document.activeElement;
+          if (!a) return '';
+          if (a.classList.contains('keep-mark')) return 'mark';
+          return a.closest('.keep-pane') && a.textContent.trim() === 'ファイルに保存' ? 'save' : a.tagName + ':' + a.textContent.trim().slice(0, 20);
+        });
+      check(where, `${at}：印を押して開くと、フォーカスは中の「ファイルに保存」へ`, (await focusAt()) === 'save', await focusAt());
+      if (SHOTS) await page.screenshot({ path: path.join(SHOTS, `unsaved-${mode}-${size.name}-${scheme}.png`) });
+      const [dl] = await Promise.all([page.waitForEvent('download'), page.click('.keep-pane button:has-text("ファイルに保存")')]);
+      const saved = JSON.parse(fs.readFileSync(await dl.path(), 'utf8'));
+      check(where, `${at}：印からファイルに保存すると、このタブの中身が入る`, saved.app === 'yukue' && saved.profile.kind === 'biz' && /^yukue-settings-\d{4}-\d{2}-\d{2}\.json$/.test(dl.suggestedFilename()), dl.suggestedFilename());
+      check(where, `${at}：保存したことを、印の中で言う`, (await page.locator('.keep-pane .keep-msg').innerText()).startsWith('ファイルに保存しました'), await page.locator('.keep-pane .keep-msg').innerText());
+      await page.keyboard.press('Escape');
+      check(where, `${at}：Esc で閉じ、印にフォーカスを戻す`, (await page.locator('.keep-pane').isHidden()) && (await page.evaluate(() => document.activeElement && document.activeElement.classList.contains('keep-mark'))), undefined);
+      // キーボードだけで：Enter で開くと中へ。印と「ファイルに保存」は、Tab で隣どうし（開いた中身は、文書の順で印のすぐあと）
+      await page.keyboard.press('Enter');
+      const kOpen = await focusAt();
+      await page.keyboard.press('Shift+Tab');
+      const kBack = await focusAt();
+      await page.keyboard.press('Tab');
+      const kNext = await focusAt();
+      check(where, `${at}：キーボード：Enter で開くと「ファイルに保存」へ。Shift+Tab で印、Tab でまた「ファイルに保存」`, kOpen === 'save' && kBack === 'mark' && kNext === 'save', { kOpen, kBack, kNext });
+      await page.keyboard.press('Escape');
+      // ウォッチ：足したところで言う
+      await go('watch');
+      const watchedId = ((await page.locator('#v-watch .w-start button[id^="wa-"]').first().getAttribute('id')) || '').slice(3);
+      await page.locator('#v-watch .w-start button[id^="wa-"]').first().click();
+      await page.waitForSelector('#v-watch .keep-note');
+      check(where, `${at}：ウォッチ：保存できていないと言う`, (await page.locator('#v-watch .keep-note').innerText()).includes('ウォッチは、このブラウザーに保存できていません。') && !(await page.locator('#v-watch').innerText()).includes('保存しました'), undefined);
+      await mark.click();
+      check(where, `${at}：印の中は、設定・ウォッチ`, (await page.locator('.keep-pane').innerText()).includes('保存できていないもの：設定・ウォッチ'), await page.locator('.keep-pane').innerText());
+      await mark.click();
+      // 政策の動き：押した「ウォッチする」が「ウォッチ中（このタブだけ）」になり、すぐあとに1行と「ファイルに保存」（ボタンの説明として読み上げる）
+      {
+        await go('updates');
+        // まだウォッチしていない項目（押すと「ウォッチ中」の印が付くので、id で押さえておく）
+        const rowId = await page.locator('#v-updates article.up:not(:has(.w-on))').first().getAttribute('id');
+        const row = page.locator(`[id="${rowId}"]`);
+        await row.locator('.up-h').click();
+        const wb = row.locator('.up-acts button[aria-pressed="false"]:has-text("ウォッチする")').first();
+        await wb.click();
+        const wbNow = row.locator('.up-acts button[aria-pressed="true"]').first();
+        const label = ((await wbNow.innerText().catch(() => '')) || '').trim();
+        const desc = await wbNow.getAttribute('aria-describedby').catch(() => null);
+        const descText = desc ? await page.locator(`[id="${desc}"]`).innerText().catch(() => '') : '';
+        const note = row.locator('.up-acts .keep-note.keep-in');
+        check(
+          where,
+          `${at}：政策の動き：押したボタンは「ウォッチ中（このタブだけ）」。すぐあとに、保存できていないと1行と「ファイルに保存」`,
+          label === 'ウォッチ中（このタブだけ）' && descText === 'ウォッチの変更は、このブラウザーに保存できていません。このタブを閉じると消えます。' && (await note.locator('button:has-text("ファイルに保存")').count()) === 1,
+          { label, descText }
+        );
+        // 同じ並びのほかのボタン（お金の流れで見る など）より後ろ、並びの最後の行に、幅いっぱいで出す
+        const order = await row.locator('.up-acts').evaluate(el => {
+          const kids = [...el.children].filter(c => c.getClientRects().length);
+          const n = el.querySelector('.keep-note');
+          const nb = n.getBoundingClientRect();
+          const cs = getComputedStyle(el);
+          const inner = el.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
+          return { last: kids.every(c => c === n || c.getBoundingClientRect().bottom <= nb.top + 1), full: Math.abs(nb.width - inner) <= 2, w: nb.width, inner };
+        });
+        check(where, `${at}：政策の動き：その1行は、ボタンの並びの最後の行に幅いっぱいで出る`, order.last && order.full, order);
+        if (SHOTS) await row.screenshot({ path: path.join(SHOTS, `unsaved-watch-button-${mode}-${size.name}-${scheme}.png`) });
+      }
+      // お金の流れ：「この分野の補助金を待ち受ける」を押すと、チェックの印のかわりに朱の点と「（このタブだけ）」。すぐあとに1行と「ファイルに保存」
+      {
+        await go('flow/social');
+        await page.click('.detail button.qbtn:has-text("この分野の補助金を待ち受ける")');
+        await page.waitForSelector('.detail .chk li');
+        const li = page.locator('.detail .chk li').first();
+        const line = (await li.innerText()).replace(/\s+/g, '');
+        const link = page.locator('.detail .chk li button.lnk');
+        const desc = await link.getAttribute('aria-describedby');
+        check(
+          where,
+          `${at}：お金の流れ：待ち受けは「（このタブだけ）」と言い、チェックの印を出さない。すぐあとに1行と「ファイルに保存」。フォーカスは「ウォッチで見る」`,
+          line === '「社会保障の補助金」を待ち受けています（このタブだけ）。ウォッチで見る' &&
+            !(await li.getAttribute('class')) &&
+            (await li.locator('.keep-dot').count()) === 1 &&
+            !!desc &&
+            (await page.locator(`[id="${desc}"]`).innerText()) === 'この待ち受けは、このブラウザーに保存できていません。このタブを閉じると消えます。' &&
+            (await page.locator('.detail .keep-note button:has-text("ファイルに保存")').count()) === 1 &&
+            (await page.evaluate(() => document.activeElement && document.activeElement.textContent.trim())) === 'ウォッチで見る',
+          line
+        );
+        if (SHOTS) await page.locator('.detail').screenshot({ path: path.join(SHOTS, `unsaved-flow-stand-${mode}-${size.name}-${scheme}.png`) });
+      }
+      // チャット：答えで足したのに保存できないときは、知らせる約束をせず、保存できなかったと言い、答えの下に「ファイルに保存」
+      {
+        const dockOpen = async () => {
+          if (await page.locator('#shell.dock-open').count()) return;
+          if (size.width < 760) await page.click('.tabbar button');
+          else await page.click('.hdr .btn-ai');
+          await page.waitForSelector('#shell.dock-open');
+        };
+        const askDock = async q => {
+          await dockOpen();
+          const before = await page.locator('.dock .msg.ai').count();
+          await page.fill('#q', q);
+          await page.keyboard.press('Enter');
+          await page.waitForFunction(k => document.querySelectorAll('.dock .msg.ai').length > k && document.querySelector('.dock .msgs[aria-busy="false"]'), before, { timeout: 15000 });
+          const last = page.locator('.dock .msg.ai').last();
+          return { text: await last.locator('.bub').last().innerText(), save: await last.locator('.keep-chat button:has-text("ファイルに保存")').count() };
+        };
+        const NOT_STORED = 'ただし、このブラウザーに保存できませんでした。このタブを閉じると消えます。';
+        const mt = data.matters && data.matters.items.find(x => x.id !== watchedId && x.title);
+        if (mt) {
+          const a = await askDock(`「${mt.title}」が決まったら教えて`);
+          check(
+            where,
+            `${at}：チャット：案件を足したのに保存できないときは「ウォッチとホームに出します」と言わず、保存できなかったと言い、答えの下に「ファイルに保存」`,
+            a.text.startsWith(`ウォッチに足しました：「${mt.title}」`) && a.text.endsWith(NOT_STORED) && !a.text.includes('ウォッチとホームに出します') && a.save === 1,
+            a
+          );
+          if (SHOTS) await page.locator('.dock').screenshot({ path: path.join(SHOTS, `unsaved-chat-${mode}-${size.name}-${scheme}.png`) });
+        }
+        const b = await askDock('省エネの補助金が出たら教えて');
+        check(where, `${at}：チャット：待ち受けも同じ`, b.text.startsWith('待ち受けに足しました：「省エネの補助金」') && b.text.endsWith(NOT_STORED) && !b.text.includes('ウォッチとホームに出します') && b.save === 1, b);
+        await page.click('.dock .icon-btn');
+        await page.waitForSelector('#shell:not(.dock-open)');
+      }
+      // 制度をさがす：「例でためす」と「締切をウォッチ」の画面でも言う（保存できていないものの呼び名を並べる）
+      await go('find');
+      check(where, `${at}：制度をさがす：設定・ウォッチは保存できていないと言う`, (await page.locator('#v-find .keep-note').innerText()).includes('設定・ウォッチは、このブラウザーに保存できていません。このタブを閉じると消えます。'), await page.locator('#v-find .keep-note').innerText().catch(() => ''));
+      // 申請の準備：段階を進めたところで言う
+      if (target) {
+        await go('apply/' + target.id);
+        await page.click('#v-apply .life button >> nth=1');
+        await page.waitForSelector('#v-apply .keep-note');
+        check(where, `${at}：申請の準備：この準備の記録は保存できていないと言う`, (await page.locator('#v-apply .keep-note').innerText()).includes('この準備の記録は、このブラウザーに保存できていません。'), undefined);
+      }
+      const m = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+      check(where, `${at}：横にはみ出さない`, m <= 0, m);
+      check(where, `${at}：ページは止まらない`, pageErrors.length === 0, pageErrors);
+      await context.close();
+    }
+  }
+
+  /* ---------- 同じブラウザーのタブ：書きかえはほかのタブにも出る。知らせが届いていないタブは、保存されている中身が見ていたものと
+     ちがえば、まず画面をそれにして、押した操作はしない（前の画面に向けた操作を、いまの中身にしない）。足すだけの操作は、読み直して重ねる。
+     「すべて消す」はほかのタブに届き、知らせが届いていないタブで押しても、消したものは戻らない ---------- */
+  {
+    const where = 'ほかのタブ';
+    console.log(`\n== ${where} ==`);
+    const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, locale: 'ja-JP' });
+    await context.route('**/*', route => (route.request().url().startsWith(BASE) ? route.continue() : route.abort()));
+    const open = async (view, deaf = false) => {
+      const p = await context.newPage();
+      // deaf：ほかのタブからの知らせ（storage）が、まだ届いていないタブ
+      if (deaf) await p.addInitScript(() => window.addEventListener('storage', e => e.stopImmediatePropagation(), true));
+      await p.goto(BASE + '#' + view);
+      await p.waitForSelector(`section.view[data-view="${view.split('/')[0]}"]`);
+      return p;
+    };
+    const go = async (p, view) => {
+      await p.evaluate(v => (window.location.hash = v), view);
+      await p.waitForSelector(`section.view[data-view="${view.split('/')[0]}"]`);
+    };
+    const stored = (p, key) => p.evaluate(k => JSON.parse(localStorage.getItem('yukue.' + k) || 'null'), key);
+    const kindOf = p => p.evaluate(() => {
+      const b = document.querySelector('#v-me .chips[aria-labelledby="l-kind"] button[aria-pressed="true"]');
+      return b ? b.textContent : '';
+    });
+    const a = await open('me');
+    const b = await open('me');
+    const c = await open('me', true);
+    const errors = [];
+    const watchErrors = p => p.on('pageerror', e => errors.push(String(e)));
+    for (const p of [a, b, c]) watchErrors(p);
+    // サーバーにつないでいない作りでは、AIに送る切りかえは出さない（送る先がない）。出していない切りかえの名前も言わない
+    {
+      const me = await a.locator('#v-me').innerText();
+      check(where, 'サーバーなし：マイページに「設定の要約をAIに送る」を出さず、外に出ないと言う（出していない切りかえの名前は言わない）', (await a.locator('#pf-ai').count()) === 0 && me.includes('このサイトはAIのサーバーにつないでいないので、設定がこのブラウザーの外に出ることはありません。') && !me.includes('設定の要約をAIに送る'), undefined);
+    }
+    await a.click('#v-me button:has-text("例でためす：創業2年の個人事業主")');
+    await b.waitForFunction(() => !!document.querySelector('#v-me .chips[aria-labelledby="l-kind"] button[aria-pressed="true"]'), null, { timeout: 5000 }).catch(() => undefined);
+    check(where, '1つのタブで変えた設定は、ほかのタブにも出る', (await kindOf(b)) === '事業者', await kindOf(b));
+    await b.selectOption('#pf-pref', '北海道');
+    await a.waitForFunction(() => document.querySelector('#pf-pref') && document.querySelector('#pf-pref').value === '北海道', null, { timeout: 5000 }).catch(() => undefined);
+    check(where, 'もう1つのタブで変えた項目も、もとのタブに出る（立場はそのまま）', (await a.locator('#pf-pref').inputValue()) === '北海道' && (await kindOf(a)) === '事業者', await a.locator('#pf-pref').inputValue());
+    // 知らせが届いていないタブ（C）：はじめに押すと、保存されている中身を出すだけ（書かない）。それを見てから押すと、その中身に重ねて書く
+    check(where, '（確かめの前提）知らせが届いていないタブは、まだ前のまま', (await kindOf(c)) === '', await kindOf(c));
+    const pf0 = await stored(c, 'profile');
+    await c.click('#v-me .chips[aria-labelledby="l-kind"] button:has-text("個人")');
+    check(
+      where,
+      '知らせが届いていないタブで押すと、まず保存されている中身を出し（事業者・北海道）、押した操作はしない',
+      JSON.stringify(await stored(c, 'profile')) === JSON.stringify(pf0) && (await kindOf(c)) === '事業者' && (await c.locator('#pf-pref').inputValue()) === '北海道',
+      { kind: await kindOf(c), stored: await stored(c, 'profile') }
+    );
+    await c.click('#v-me .chips[aria-labelledby="l-kind"] button:has-text("個人")');
+    const pf1 = await stored(c, 'profile');
+    check(where, 'それを見てから押すと書く。ほかのタブの値（都道府県）は消さない', pf1 && pf1.kind === 'person' && pf1.pref === '北海道', pf1);
+    // ウォッチ：A で足すと B に出る。C の「追う分野」は、はじめは中身を出すだけ。足すだけの操作（案件を足す）は、読み直して重ねる
+    await go(a, 'watch');
+    await go(b, 'watch');
+    await go(c, 'watch');
+    const mid = (await a.locator('#v-watch .w-start button[id^="wa-"]').first().getAttribute('id')).slice(3);
+    await a.click(`[id="wa-${mid}"]`);
+    await b.waitForFunction(() => !document.querySelector('#v-watch .w-start'), null, { timeout: 5000 }).catch(() => undefined);
+    check(where, 'ウォッチ：1つのタブで足した案件は、ほかのタブにも出る', (await b.locator('#v-watch .w-start').count()) === 0, undefined);
+    const follow = name => c.locator(`#w-follow .chips[aria-label="追う分野"] button:has-text("${name}")`);
+    await follow('社会保障').click();
+    const w0 = await stored(c, 'watch');
+    check(where, 'ウォッチ：知らせが届いていないタブで押すと、まず足された案件を出し、追う分野は変えない', w0 && w0.matters.map(x => x.id).join() === mid && w0.follow.length === 0 && (await c.locator('#v-watch .w-start').count()) === 0, w0);
+    await follow('社会保障').click();
+    const w1 = await stored(c, 'watch');
+    check(where, 'ウォッチ：それを見てから押すと書く。ほかのタブの案件は消さない', w1 && w1.matters.map(x => x.id).join() === mid && w1.follow.length === 1, w1);
+
+    // 「すべて消す」の前に、知らせが届かないタブを3つ開いておく（それぞれ、消す前の画面のまま押す）：
+    // E：マイページで「個人」をえらんだまま／F：政策の動きで「ウォッチ中」を出したまま／G：申請の準備で答えを書いたまま
+    const e = await open('me', true);
+    const f = await open('updates', true);
+    const target = data.programs.find(p => p.apply && p.apply.draft && p.status !== 'closed' && !(p.deadline && p.deadline < today));
+    const g = target ? await open('apply/' + target.id, true) : null;
+    for (const p of [e, f, g]) if (p) watchErrors(p);
+    check(where, '（確かめの前提）E は「個人」をえらんでいる', (await kindOf(e)) === '個人', await kindOf(e));
+    const fRow = f.locator('#v-updates article.up').first();
+    await fRow.locator('.up-h').click();
+    const fBtn = fRow.locator('.up-acts button[aria-pressed]').first();
+    if ((await fBtn.getAttribute('aria-pressed')) !== 'true') await fBtn.click();
+    check(where, '（確かめの前提）F は「ウォッチ中」を出している', (await fBtn.getAttribute('aria-pressed')) === 'true' && (await fBtn.innerText()).trim() === 'ウォッチ中', await fBtn.innerText());
+    const ANS = '自家焙煎のコーヒー豆を、店頭とオンラインで販売しています。';
+    if (g) {
+      await g.click('#v-apply .life button:has-text("下書き")');
+      await g.fill('#aq1', ANS);
+      check(where, '（確かめの前提）G は答えを書いた（保存もした）', (await g.locator('#aq1').inputValue()) === ANS && JSON.stringify(await stored(g, 'apps')).includes(ANS), undefined);
+    }
+
+    // A で「すべて消す」
+    await go(a, 'me');
+    await a.click('#v-me .fd-store button:has-text("すべて消す")');
+    await a.click('#v-me .fd-store button:has-text("もう一度押すと、すべて消えます")');
+    await b.waitForFunction(() => !!document.querySelector('#v-watch .w-start'), null, { timeout: 5000 }).catch(() => undefined);
+    check(where, '「すべて消す」は、ほかのタブの画面からも消える', (await b.locator('#v-watch .w-start').count()) === 1 && (await b.locator('#w-follow button[aria-pressed="true"]').count()) === 0, undefined);
+    /** 保存されている、設定・申請の準備・ウォッチ（「AIに聞く」の開け閉めは、ここでは見ない） */
+    const nothing = p => p.evaluate(() => ['yukue.profile', 'yukue.apps', 'yukue.watch'].filter(k => localStorage.getItem(k) !== null));
+
+    // E：消したことを知らないまま、えらんである「個人」を押す。何も書かず、消したあとの画面（何もえらんでいない）になる
+    check(where, '（確かめの前提）E は、まだ消す前の画面', (await kindOf(e)) === '個人' && (await e.locator('#pf-pref').inputValue()) === '北海道', await kindOf(e));
+    await e.click('#v-me .chips[aria-labelledby="l-kind"] button:has-text("個人")');
+    check(
+      where,
+      '「すべて消す」のあと、知らせが届いていないタブで、えらんである立場を押しても、何も書かない。画面は消したあとの中身になる',
+      (await nothing(e)).length === 0 && (await kindOf(e)) === '' && ((await e.locator('#pf-pref').count()) === 0 || (await e.locator('#pf-pref').inputValue()) === ''),
+      { keys: await nothing(e), kind: await kindOf(e) }
+    );
+    // F：「ウォッチ中」を押す（はずす）。何も書かず、ボタンは「ウォッチする」に戻る
+    check(where, '（確かめの前提）F は、まだ「ウォッチ中」', (await fBtn.getAttribute('aria-pressed')) === 'true', undefined);
+    await fBtn.click();
+    const fBtnNow = fRow.locator('.up-acts button[aria-pressed]').first();
+    check(
+      where,
+      '「すべて消す」のあと、知らせが届いていないタブで「ウォッチ中」を押しても、残りのウォッチを書き戻さない。ボタンは「ウォッチする」',
+      (await nothing(f)).length === 0 && (await fBtnNow.getAttribute('aria-pressed')) === 'false' && (await fBtnNow.innerText()).trim() === 'ウォッチする',
+      { keys: await nothing(f), label: await fBtnNow.innerText() }
+    );
+    // G：書いてある答えに1文字足す。何も書かず、申請の準備の記録は消えたまま（画面も、消したあとの中身）
+    if (g) {
+      await g.locator('#aq1').press('End');
+      await g.keyboard.type('x');
+      const aq = (await g.locator('#aq1').count()) ? await g.locator('#aq1').inputValue() : '';
+      check(where, '「すべて消す」のあと、知らせが届いていないタブで答えを書き足しても、消した答えを書き戻さない。欄は空', (await nothing(g)).length === 0 && aq === '', { keys: await nothing(g), aq });
+      if (SHOTS) await g.screenshot({ path: path.join(SHOTS, 'tabs-stale-apply-1440.png') });
+    }
+
+    // C：消したことを知らないまま、追う分野を押す。はじめは消したあとの中身を出すだけ。それを見てから押すと、その分野だけを書く
+    check(where, '（確かめの前提）C は、まだ消す前の中身', (await c.locator('#v-watch .w-start').count()) === 0, undefined);
+    await follow('産業・エネルギー').click();
+    check(where, '「すべて消す」のあと、知らせが届いていないタブで押しても、まず消したあとの中身を出し、何も書かない', (await nothing(c)).length === 0 && (await c.locator('#v-watch .w-start').count()) === 1, await nothing(c));
+    await follow('産業・エネルギー').click();
+    const w2 = await stored(c, 'watch');
+    check(where, 'それを見てから押すと、その分野だけを書く（消した案件と分野は戻らない）', w2 && w2.matters.length === 0 && w2.follow.length === 1 && w1.follow[0] !== w2.follow[0], w2);
+    await go(c, 'me');
+    await c.click('#v-me .chips[aria-labelledby="l-kind"] button:has-text("団体")');
+    const pf2 = await stored(c, 'profile');
+    check(where, '「すべて消す」のあと、設定を書いても、消した都道府県は戻らない', pf2 && pf2.kind === 'npo' && pf2.pref === '', pf2);
+    check(where, '申請の準備の記録も戻らない', (await c.evaluate(() => localStorage.getItem('yukue.apps'))) === null, undefined);
+    const d = await open('watch');
+    check(where, '新しいタブで開いても、消した案件は出ない', (await d.locator('#v-watch .w-start').count()) === 1, undefined);
+    check(where, 'どのタブも止まらない', errors.length === 0, errors);
+    await context.close();
+  }
+
+  /* ---------- 日付の関数で扱えない日時（とても遠い年）：保存されていても画面は出る。ファイルからは、どこが読めないかを言って断る ---------- */
+  {
+    const where = '扱えない日時';
+    console.log(`\n== ${where} ==`);
+    const FAR = '+275760-09-13T00:00:00.000Z';
+    const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, locale: 'ja-JP', acceptDownloads: true });
+    await context.route('**/*', route => (route.request().url().startsWith(BASE) ? route.continue() : route.abort()));
+    const page = await context.newPage();
+    const pageErrors = [];
+    page.on('pageerror', e => pageErrors.push(String(e)));
+    await page.goto(BASE + '#watch');
+    await page.waitForSelector('section.view[data-view="watch"]');
+    await page.locator('#v-watch .w-start button[id^="wa-"]').first().click();
+    // 保存されている「確認した日時」を、とても遠い年にして読み込み直す
+    await page.evaluate(far => {
+      const w = JSON.parse(localStorage.getItem('yukue.watch'));
+      localStorage.setItem('yukue.watch', JSON.stringify({ ...w, seen: far }));
+    }, FAR);
+    await page.reload();
+    await page.waitForSelector('section.view[data-view="watch"]');
+    check(where, '保存された日時がとても遠い年でも、ウォッチの画面とナビが出る', (await page.locator('#v-broken').count()) === 0 && (await page.locator('#v-failed').count()) === 0 && (await page.locator('#v-watch .w-start').count()) === 0 && (await page.locator('header.hdr .nav').count()) === 1, undefined);
+    await page.evaluate(() => (window.location.hash = 'home'));
+    await page.waitForSelector('section.view[data-view="home"]');
+    check(where, 'ホームも出る', (await page.locator('#v-broken').count()) === 0 && (await page.locator('#v-failed').count()) === 0, undefined);
+    // ファイル：保存したファイルの「確認した日時」を、とても遠い年にして読み込む
+    await page.evaluate(() => (window.location.hash = 'me'));
+    await page.waitForSelector('section.view[data-view="me"]');
+    const [dl] = await Promise.all([page.waitForEvent('download'), page.click('#v-me .fd-store button:has-text("ファイルに保存")')]);
+    const file = JSON.parse(fs.readFileSync(await dl.path(), 'utf8'));
+    check(where, '（確かめの前提）保存したファイルの日時は、ふつうの日時に直っている', /^\d{4}-\d{2}-\d{2}T/.test(file.watch.seen), file.watch.seen);
+    const before = await page.evaluate(() => localStorage.getItem('yukue.watch'));
+    await page.setInputFiles('#v-me .fd-file', { name: 'far.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify({ ...file, watch: { ...file.watch, seen: FAR } })) });
+    await page.waitForSelector('#v-me .fd-load.bad');
+    check(where, 'とても遠い年の日時を持つファイルは、どこが読めないかを言って断り、何も変えない', (await page.locator('#v-me .fd-load.bad').innerText()).includes('ファイルの「ウォッチ」の、確認した日時が読めませんでした。何も変えていません。') && (await page.evaluate(() => localStorage.getItem('yukue.watch'))) === before, await page.locator('#v-me .fd-load.bad').innerText());
+    check(where, 'ページは止まらない', pageErrors.length === 0, pageErrors);
+    await context.close();
+  }
+
+  /* ---------- 画面全体が出せないとき：サイトの名前と1文、読み込み直す・保存した設定を使わずに始める（消す前にファイルに保存できる） ---------- */
+  {
+    const where = '画面全体が出せないとき';
+    console.log(`\n== ${where} ==`);
+    for (const [size, scheme] of [
+      [SIZES[0], 'light'],
+      [SIZES[1], 'dark'],
+      // ふだんのヘッダーが印だけになる幅（360px 未満）でも、サイトの名前を出す
+      [{ name: '320', width: 320, height: 640 }, 'light']
+    ]) {
+      const at = `${size.name}・${scheme}`;
+      const context = await browser.newContext({ viewport: { width: size.width, height: size.height }, colorScheme: scheme, locale: 'ja-JP', acceptDownloads: true });
+      await context.route('**/*', route => (route.request().url().startsWith(BASE) ? route.continue() : route.abort()));
+      // 確かめるために、日時を文字にする関数を、合図のあとだけ壊す（ナビのウォッチの数を描くところでも使う）
+      await context.addInitScript(() => {
+        const iso = Date.prototype.toISOString;
+        Date.prototype.toISOString = function () {
+          if (window.__break) throw new RangeError('Invalid time value');
+          return iso.call(this);
+        };
+      });
+      const page = await context.newPage();
+      await page.goto(BASE + '#me');
+      await page.waitForSelector('section.view[data-view="me"]');
+      await page.click('#v-me button:has-text("例でためす：創業2年の個人事業主")');
+      await page.evaluate(() => {
+        window.__break = true;
+        window.location.hash = 'watch';
+      });
+      await page.waitForSelector('#v-broken');
+      const box = page.locator('#v-broken .shell-failed');
+      check(
+        where,
+        `${at}：サイトの名前と、「ページを表示できませんでした」と1文、読み込み直す・保存した設定を使わずに始める`,
+        (await page.locator('.hdr .brand-name').innerText()) === 'ゆくえ' &&
+          (await page.locator('.hdr .brand-name').isVisible()) &&
+          (await box.getAttribute('role')) === 'alert' &&
+          (await box.locator('h1').innerText()) === 'ページを表示できませんでした' &&
+          (await box.locator('p').first().innerText()) === '読み込み直しても直らないときは、このブラウザーに保存した設定を使わずに始められます。' &&
+          (await box.locator('button:has-text("読み込み直す")').count()) === 1 &&
+          (await box.locator('button:has-text("保存した設定を使わずに始める")').count()) === 1,
+        await box.innerText()
+      );
+      await page.evaluate(() => (window.__break = false));
+      await page.click('#v-broken button:has-text("保存した設定を使わずに始める")');
+      check(where, `${at}：消す前に、ファイルに保存できる（フォーカスはそのボタンへ）`, (await page.evaluate(() => document.activeElement && document.activeElement.textContent)) === 'ファイルに保存' && (await box.locator('button:has-text("消して始める")').count()) === 1 && (await box.locator('button:has-text("やめる")').count()) === 1, undefined);
+      if (SHOTS) await page.screenshot({ path: path.join(SHOTS, `shell-failed-${size.name}-${scheme}.png`) });
+      // 「やめる」（キーボードで）：消すかどうかの欄を閉じ、フォーカスを「保存した設定を使わずに始める」に戻す（フォーカスを落とさない）
+      await box.locator('button:has-text("やめる")').focus();
+      await page.keyboard.press('Enter');
+      check(
+        where,
+        `${at}：「やめる」で閉じ、フォーカスは「保存した設定を使わずに始める」へ戻る`,
+        (await box.locator('button:has-text("消して始める")').count()) === 0 && (await page.evaluate(() => document.activeElement && document.activeElement.textContent.trim())) === '保存した設定を使わずに始める',
+        await page.evaluate(() => document.activeElement && document.activeElement.outerHTML.slice(0, 80))
+      );
+      await page.click('#v-broken button:has-text("保存した設定を使わずに始める")');
+      const [dl] = await Promise.all([page.waitForEvent('download'), page.click('#v-broken button:has-text("ファイルに保存")')]);
+      const file = JSON.parse(fs.readFileSync(await dl.path(), 'utf8'));
+      check(where, `${at}：保存したファイルに、設定が入る`, file.app === 'yukue' && file.profile.kind === 'biz' && (await page.locator('.shell-failed-msg').innerText()).startsWith('ファイルに保存しました'), file.profile && file.profile.kind);
+      await Promise.all([page.waitForEvent('load'), page.click('#v-broken button:has-text("消して始める")')]);
+      await page.waitForSelector('section.view[data-view="home"]');
+      const keys = await page.evaluate(() => Object.keys(localStorage).filter(k => k.startsWith('yukue.')));
+      check(where, `${at}：消して始めると、ホームが出て、このサイトが保存したものは残らない`, keys.length === 0 && (await page.locator('#v-broken').count()) === 0, keys);
+      const m = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+      check(where, `${at}：横にはみ出さない`, m <= 0, m);
+      await context.close();
+    }
+    // 起動のときの組み立て（データを読んだあと）で止まったときも、読み込み中のままにしない
+    const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, locale: 'ja-JP' });
+    await context.route('**/*', route => (route.request().url().startsWith(BASE) ? route.continue() : route.abort()));
+    await context.addInitScript(() => {
+      const mm = window.matchMedia.bind(window);
+      window.matchMedia = q => {
+        if (window.__breakMM) throw new Error('確かめるために壊した matchMedia');
+        return mm(q);
+      };
+      const f = window.fetch.bind(window);
+      window.fetch = async (...args) => {
+        const r = await f(...args);
+        if (String(args[0]).includes('/data/')) window.__breakMM = true;
+        return r;
+      };
+    });
+    const page = await context.newPage();
+    await page.goto(BASE + '#home');
+    await page.waitForSelector('#v-broken', { timeout: 10000 }).catch(() => undefined);
+    check(where, '起動のときに止まっても、読み込み中のままにせず、受け皿を出す（保存したものが無ければ「読み込み直す」だけ）', (await page.locator('#v-broken').count()) === 1 && (await page.locator('.state[role="status"]').count()) === 0 && (await page.locator('#v-broken button').count()) === 1, await page.locator('#root').innerText());
+    await context.close();
   }
 
   /* ---------- さがす：「もっと見る」で広げてから1件を開き、「戻る」で戻ると、広げた行と位置のまま ---------- */

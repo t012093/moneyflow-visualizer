@@ -143,6 +143,12 @@ function pickMatter(body: string, quoted: string | undefined, min: number, ctx: 
   return best;
 }
 
+/**
+ * ウォッチに足したのに、このブラウザーに保存できなかったとき（答えの unstored）に、知らせる約束のかわりに言う文。
+ * 答えの下には「ファイルに保存」が出る（components/Dock.tsx）
+ */
+export const NOT_STORED = 'ただし、このブラウザーに保存できませんでした。このタブを閉じると消えます。';
+
 const sourceOf = (m: Matter): string | undefined => (m.links.length ? `出典：${m.links.map(l => l.name).join('、')}` : undefined);
 /** 案件の一次情報のリンク（https だけ。4件まで） */
 const linksOf = (m: Matter): SourceLink[] | undefined => {
@@ -171,9 +177,10 @@ function matterAnswer(q: string, ctx: ChatContext): ChatReply | null {
   const lines = [was ? `「${m.title}」は、すでにウォッチしています。` : `ウォッチに足しました：「${m.title}」`, `いまは「${stepName(m)}」の段階です。`];
   if (hit.length) lines.push(...hit.map(o => `・${o.q}：${BASIS[o.basis]}（分かる時期の目安：${o.due || 'まだ示されていません'}）`));
   else if (open.length) lines.push(`まだ決まっていないこと：${open.map(ptName).join('、')}`);
-  lines.push('段階が進んだときと、新しい出来事があったときに、ウォッチとホームに出します。');
   return {
-    text: lines.join('\n'),
+    text: [...lines, '段階が進んだときと、新しい出来事があったときに、ウォッチとホームに出します。'].join('\n'),
+    // 足したのに保存できなかったら、知らせる約束は言わない（タブを閉じたら守れない）
+    unstored: was ? undefined : [...lines, NOT_STORED].join('\n'),
     effects: was ? undefined : [{ kind: 'watch-matter', id: m.id }],
     action: { label: 'ウォッチでこの案件を見る', run: { kind: 'watch', id: m.id } },
     source: sourceOf(m),
@@ -226,14 +233,12 @@ export function watchAnswer(q: string, ctx: ChatContext): ChatReply | null {
     const s = near ?? c;
     const hits = hitsOf(s, model.watchIndex, today, model.themeName);
     const names = hits.slice(0, 3).map(h => h.c.title);
+    const head = [`${near ? 'すでに、近い条件で待ち受けています' : '待ち受けに足しました'}：「${s.q}」`, ...condLines(s, model.themeName)];
+    const now = hits.length ? [`条件に合うものが、いま${hits.length}件あります：${names.join('、')}${hits.length > names.length ? ' ほか' : ''}`] : [];
     return {
-      text: [
-        `${near ? 'すでに、近い条件で待ち受けています' : '待ち受けに足しました'}：「${s.q}」`,
-        ...condLines(s, model.themeName),
-        hits.length
-          ? `条件に合うものが、いま${hits.length}件あります：${names.join('、')}${hits.length > names.length ? ' ほか' : ''}`
-          : '条件に合う補助金や制度が出たら、ウォッチとホームに出します。'
-      ].join('\n'),
+      text: [...head, ...(now.length ? now : ['条件に合う補助金や制度が出たら、ウォッチとホームに出します。'])].join('\n'),
+      // 足したのに保存できなかったら、出たら知らせる約束は言わない
+      unstored: near ? undefined : [...head, ...now, NOT_STORED].join('\n'),
       effects: near ? undefined : [{ kind: 'add-condition', cond: c }],
       action: { label: 'ウォッチで待ち受けを見る', run: { kind: 'watch', target: 'ws-' + s.id } }
     };

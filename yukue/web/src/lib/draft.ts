@@ -20,7 +20,7 @@ const clip = (s: string, n: number): string => (s.length > n ? s.slice(0, n) : s
 
 /**
  * 下書きといっしょに送る設定の要約。「AIに聞く」と同じ関数（lib/aiProfile.ts の profileForAi）で作る。
- * 「AIの回答に、この設定を使う」を切っているとき・何も入れていないときは送らない（undefined）
+ * 「設定の要約をAIに送る」を切っているとき・何も入れていないときは送らない（undefined）
  */
 export const draftProfile = (pf: Profile): string | undefined => profileForAi(pf);
 

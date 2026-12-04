@@ -21,6 +21,8 @@
  *     P（既定 4351）…… にせのサーバー。3つの画面も、http://local.localhost:P/ ・ http://ai.localhost:P/ ・ http://nokey.localhost:P/ として出す
  *                       （ブラウザーは *.localhost を、この機械として扱う。名前ごとに別の場所（オリジン）になる）
  *     P+1 ………………… 本物のサーバー（AIの鍵なし）。「AIとつなぐ」に出す公開の場所（P+1/mcp）も、このサーバー
+ *   P か P+1 をほかのもの（前に残ったサーバーなど）が使っていれば、はじめに止める（ほかのサーバーの答えを確かめないように）。
+ *   待つのは、自分で起こした2つのサーバーが、待ち受けを始めたと書くまで。途中で止まったときも、ブラウザーとサーバーを止めて終わる。
  * 環境変数：
  *   YUKUE_CHAT_PORT …… P（既定 4351）
  *   YUKUE_CHAT_OUT …… ビルドを置くフォルダー（既定は OS の一時フォルダーの中。ポートごとに別なので、同じ機械で同時に2つ走らせても互いのビルドを上書きしない）
@@ -32,6 +34,7 @@
 const { chromium } = require('playwright');
 const { execFileSync, spawn } = require('child_process');
 const fs = require('fs');
+const net = require('net');
 const os = require('os');
 const path = require('path');
 
@@ -99,22 +102,46 @@ function start(cmd, args, opts) {
   children.push(child);
   return child;
 }
-async function waitUrl(url, label, child) {
+/**
+ * ポートが空いているかを、使う前に確かめる。ほかのもの（前に残ったサーバーなど）が使っていれば、すぐに止める
+ * （そのまま進むと、ほかのサーバーの答えを、自分が起こしたサーバーのものとして確かめてしまう）。
+ * 画面は *.localhost で開くので、IPv6（::1）も見る（::1 が使えない機械では見ない）
+ */
+async function assertFree(port, label) {
+  for (const host of ['127.0.0.1', '::1']) {
+    const err = await new Promise(resolve => {
+      const srv = net.createServer();
+      srv.once('error', resolve);
+      srv.listen(port, host, () => srv.close(() => resolve(null)));
+    });
+    if (err && err.code === 'EADDRINUSE') throw new Error(`${label}のポート ${port}（${host}）は、ほかのものが使っています。そのサーバーを止めるか、YUKUE_CHAT_PORT でほかのポートをえらんでください`);
+  }
+}
+/**
+ * 自分で起こしたサーバーが待ち受けを始めるまで待つ。そのサーバー自身が待ち受けを始めた行（ready）を書き、まだ動いていて、url が答えるまで。
+ * 答えたのがほかのものでも、自分のサーバーが止まっていれば失敗にする（すぐに止める）
+ */
+async function waitOwn(child, ready, url, label) {
   for (let i = 0; i < 100; i++) {
-    try {
-      const r = await fetch(url);
-      if (r.status < 500) return;
-    } catch {
-      // まだ起動していない
+    if (child.exitCode !== null || child.signalCode !== null) break;
+    if (ready.test(child.log())) {
+      try {
+        const r = await fetch(url);
+        if (r.status < 500 && child.exitCode === null) return;
+      } catch {
+        // まだ答えない
+      }
     }
-    if (child && child.exitCode !== null) break;
     await new Promise(r => setTimeout(r, 150));
   }
-  throw new Error(`${label} が起動しませんでした（${url}）\n${child ? child.log() : ''}`);
+  throw new Error(`${label} が起動しませんでした（${url}）\n${child.log()}`);
 }
 const vite = path.join(WEB, 'node_modules/vite/bin/vite.js');
 
 async function setup() {
+  // ビルドの前に見る（ポートがふさがっていれば、待たずに止める）
+  await assertFree(P0, 'にせのサーバー');
+  await assertFree(P0 + 1, '本物のサーバー');
   if (!fs.existsSync(path.join(WEB, 'public/data/budget/fy2026.json'))) {
     console.log('public/data がないので、yukue/data から写します（npm run sync-data と同じ）');
     execFileSync(process.execPath, [path.join(__dirname, 'sync-data.mjs')], { cwd: WEB, stdio: 'inherit' });
@@ -132,8 +159,9 @@ async function setup() {
   delete env.ANTHROPIC_API_KEY;
   delete env.ANTHROPIC_AUTH_TOKEN;
   const real = start(process.execPath, ['src/main.ts'], { cwd: SERVER, env });
-  await waitUrl(FAKE + '/__requests', 'にせのサーバー', fake);
-  await waitUrl(REAL + '/healthz', '本物のサーバー', real);
+  // どちらも、待ち受けを始めたときに場所を書く（にせのサーバー：…／ゆくえのサーバーを起動しました：…）
+  await waitOwn(fake, new RegExp(`にせのサーバー：http://127\\.0\\.0\\.1:${P0}[^0-9]`), FAKE + '/__requests', 'にせのサーバー');
+  await waitOwn(real, new RegExp(`ゆくえのサーバーを起動しました：http://127\\.0\\.0\\.1:${P0 + 1}(?![0-9])`), REAL + '/healthz', '本物のサーバー');
   const health = await (await fetch(REAL + '/healthz')).json();
   if (health.chat !== false) throw new Error('本物のサーバーにAIの鍵が入っています（この確かめは鍵なしで行います）');
 }
@@ -307,7 +335,7 @@ async function runOne(browser, c, size, scheme, where) {
   /** 押すところの高さ（文の中のリンクと「くわしく」は、押せる範囲を ::after で広げてある） */
   const smallTargets = () =>
     page.evaluate(() => {
-      const sels = ['.dock .icon-btn', '.dock .send', '.dock .sugg button', '.dock .ch-acts .act', '.dock .ch-chip', '.dock .ch-more', '.dock .ch-foot-b', '.dock .ch-foot-l a'];
+      const sels = ['.dock .icon-btn', '.dock .send', '.dock .sugg button', '.dock .ch-acts .act', '.dock .ch-chip', '.dock .ch-more', '.dock .ch-foot-b', '.dock .ch-foot-l a', '.dock .ai-sw-c'];
       const bad = [];
       for (const sel of sels)
         for (const el of document.querySelectorAll(sel)) {
@@ -646,20 +674,64 @@ async function runOne(browser, c, size, scheme, where) {
     check(where, '長すぎる質問：送らない・入力は残る', (await fakeRequests()).length === before && (await page.locator('#q').inputValue()).length === 2001, undefined);
     await page.fill('#q', '');
 
-    // 設定を送るかどうか
+    // 設定を送るかどうか（はじめはオフ。AIが答えて、立場をえらんでいるときは、入力欄の上に切りかえを出す）
+    check(where, '立場をえらぶまでは、入力欄の上に切りかえを出さない', (await count('#ch-pf')) === 0, undefined);
     if (await setPreset()) {
+      check(where, '例でためしても、マイページの「設定の要約をAIに送る」はオフのまま', !(await page.locator('#pf-ai').isChecked()), undefined);
       await openDock();
       w = await who();
-      check(where, '入力欄の下の1行：設定の要約も送ると言う', w.line === UP_PROFILE_LINE && (await count('.dock .ch-foot-l a[href="#me"]')) === 1, w.line);
+      const sw = await text('.dock label[for="ch-pf"]').catch(() => '');
+      // 送る要約は、切らずに全部読める（スマホの幅でも。長ければ折り返す）
+      const one = await page
+        .locator('.dock .ai-sw-c .ai-sw-what')
+        .evaluate(e => {
+          const cs = getComputedStyle(e);
+          const r = e.getBoundingClientRect();
+          return { h: r.height, cut: e.scrollWidth > e.clientWidth + 1 || cs.textOverflow === 'ellipsis' || cs.whiteSpace === 'nowrap', text: e.textContent };
+        })
+        .catch(() => null);
+      check(
+        where,
+        'はじめはオフ：1行は設定を送らないと言い、入力欄の上に切りかえ（オフ）と、オンにすると送る要約を、切らずに全部出す',
+        w.line === UP_LINE &&
+          (await count('#ch-pf')) === 1 &&
+          !(await page.locator('#ch-pf').isChecked()) &&
+          sw.startsWith('設定の要約をAIに送る') &&
+          !!one &&
+          /^オンにすると送る要約：「立場：[^」]+」$/.test(one.text) &&
+          sw.endsWith(one.text) &&
+          !one.cut &&
+          one.h > 0,
+        { line: w.line, sw, one }
+      );
+      if (overlay) check(where, '押すところは 44px 以上（切りかえ）', (await smallTargets()).length === 0, await smallTargets());
+      await shot('chat-profile-off');
+      await ask(Q.text);
+      await idle();
+      const offPf = (await fakeRequests()).pop();
+      check(where, 'はじめはオフ：設定の要約を送らない', !('profile' in offPf) && !JSON.stringify(offPf).includes('立場'), Object.keys(offPf));
+      await page.locator('#ch-pf').check();
+      w = await who();
+      check(where, '入力欄の上でオンにすると、入力欄の下の1行：設定の要約も送ると言う', w.line === UP_PROFILE_LINE && (await count('.dock .ch-foot-l a[href="#me"]')) === 1 && /送る要約：「立場：/.test(await text('.dock label[for="ch-pf"]')), w.line);
+      const morePf = await footMore();
+      check(
+        where,
+        '「くわしく」：入力欄の上の切りかえで切れること、オフでもかんたん応答と合う制度の判定には使うこと',
+        morePf.includes('入力欄の上の「設定の要約をAIに送る」を切ります') && morePf.includes('オフでも、かんたん応答と、合う制度の判定には、このブラウザーの中で設定を使います。そのときは、どこにも送りません。'),
+        morePf
+      );
       await ask(Q.text);
       await idle();
       const withPf = (await fakeRequests()).pop();
       check(where, '設定を使う：要約を送る', typeof withPf.profile === 'string' && withPf.profile.startsWith('立場：'), withPf.profile);
+      await shot('chat-profile-on');
       if (overlay) await closeDock();
       await go('me');
+      check(where, 'マイページの切りかえも、同じ設定（オン）', await page.locator('#pf-ai').isChecked(), undefined);
       await page.uncheck('#pf-ai');
       await openDock();
       check(where, '入力欄の下の1行：設定は送らないと言う', (await who()).line === UP_LINE, (await who()).line);
+      check(where, '入力欄の上の切りかえも、オフ', !(await page.locator('#ch-pf').isChecked()), undefined);
       await ask(Q.text);
       await idle();
       const noPf = (await fakeRequests()).pop();
@@ -699,12 +771,15 @@ async function runOne(browser, c, size, scheme, where) {
   if (c.name === 'nokey') {
     /* ---------- 3. 本物のサーバー（AIの鍵なし）：かんたん応答に切りかえる ---------- */
     const preset = await setPreset();
+    // 送ってよいことにしても、AIにつながらないあいだは送らないことを確かめる
+    await page.locator('#pf-ai').check();
     await go('home');
     await openDock();
     await page.waitForSelector('.dock .ch-state', { timeout: 10000 }).catch(() => undefined);
     let w = await who();
     check(where, '鍵がない：質問する前から、札は「かんたん応答」、横に「AIにつながりません」', w.tag === 'かんたん応答' && w.state === 'down' && w.side === 'AIにつながりません' && chatCalls.length === 0 && healthCalls.length >= 1, { w, chatCalls, healthCalls });
     check(where, '鍵がない：1行は「決まった規則で答えます」（AIの提供元に送るとは言わない）', w.line === DOWN_LINE, w.line);
+    check(where, '鍵がない：AIが答えないので、入力欄の上に切りかえを出さない', (await count('#ch-pf')) === 0, undefined);
     const more = await footMore();
     check(where, '鍵がない：「くわしく」で、AIの提供元には届かないこと、設定は送らないこと', more.includes('AIの提供元には届かず') && more.includes('設定は、つながらないあいだは送りません'), more);
     if (overlay) check(where, '押すところは 44px 以上（AIにつながらないとき）', (await smallTargets()).length === 0, await smallTargets());
@@ -749,4 +824,6 @@ run()
         // もう止まっている
       }
     }
+    // それでも何かが残って終わらないときは、少し待ってから終える（CI で時間切れまで待たないように）
+    setTimeout(() => process.exit(process.exitCode ?? 0), 10000).unref();
   });

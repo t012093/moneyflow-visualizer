@@ -1,7 +1,7 @@
 /**
  * AIに渡す設定の要約。「AIに聞く」（chat/request.ts から使う）、申請の下書き（lib/draft.ts）、
  * マイページの「送るもの」の表示（views/MeView.tsx）が、どれもこの1つを使う。画面に出す文と、送る文は同じ。
- * 送るかどうかの約束（「AIの回答に、この設定を使う」がオンのときだけ）も、ここで決める。
+ * 送るかどうかの約束（「設定の要約をAIに送る」がオンのときだけ）も、ここで決める。
  */
 import type { ChatRequest, DraftRequest } from '../../../shared/chat.ts';
 import { AIMS, BFORM, INCOME, INDUSTRY, KIDS, KIND, KOYO, OFORM, WORK } from '../content.ts';
@@ -82,9 +82,9 @@ export function aiProfileSummary(pf: Profile): string {
   return clip(parts.join('／'), MAX_PROFILE_CHARS);
 }
 
-/** 送る設定の要約。利用者が「AIの回答に、この設定を使う」を切っているとき、何も入れていないときは undefined */
+/** 送る設定の要約。利用者が「設定の要約をAIに送る」を切っているとき、何も入れていないときは undefined */
 export function profileForAi(pf: Profile): string | undefined {
-  if (!pf.useInAi) return undefined;
+  if (!pf.sendToAi) return undefined;
   return aiProfileSummary(pf) || undefined;
 }
 
@@ -110,7 +110,7 @@ export const AI_SENDS: { chat: Record<keyof ChatRequest, string>; draft: Record<
 
 /**
  * マイページに出す「AIに送るもの」の2行。withProfile は、設定の要約を送るとき
- * （「AIの回答に、この設定を使う」がオンで、立場をえらんでいる。profileForAi が文を返すとき）。
+ * （「設定の要約をAIに送る」がオンで、立場をえらんでいる。profileForAi が文を返すとき）。
  * 「AIに聞く」の設定の要約は、AIにつながると分かっているときだけ添える（chat/remote.ts）
  */
 export function aiSendNotes(withProfile: boolean): { chat: string; draft: string } {

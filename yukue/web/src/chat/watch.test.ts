@@ -1,12 +1,12 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { AppStore, type Env } from '../state/store.ts';
-import { jgrant, makeModel, matter, program, update } from '../test/fixtures.ts';
+import { fakeStorage, jgrant, makeModel, matter, program, update } from '../test/fixtures.ts';
 import { applyChatEffects, runViewAction } from './actions.ts';
 import { ChatController } from './controller.ts';
 import { createLocalProvider, localAnswer } from './local.ts';
 import { screenLabel, suggestions } from './screen.ts';
 import type { ChatContext } from './types.ts';
-import { watchAnswer } from './watch.ts';
+import { NOT_STORED, watchAnswer } from './watch.ts';
 
 const TODAY = '2026-12-02';
 const LAW = ['検討', '閣議決定', '国会審議', '成立', '公布', '施行'];
@@ -349,6 +349,69 @@ describe('AIに聞く：ウォッチの聞き方', () => {
     // 例は、いまのデータで合うものがある話題から作る
     expect(h.text).toContain('「省エネの補助金が出たら教えて」');
     expect(h.action?.run).toEqual({ kind: 'watch', target: 'w-stand' });
+  });
+
+  describe('足したのに、このブラウザーに保存できなかったとき：知らせる約束は言わず、そう言う（答えの下に「ファイルに保存」）', () => {
+    afterEach(() => {
+      vi.unstubAllGlobals();
+    });
+    const full = () => {
+      const ls = fakeStorage();
+      ls.setItem = () => {
+        throw new DOMException('Quota exceeded', 'QuotaExceededError');
+      };
+      vi.stubGlobal('localStorage', ls);
+    };
+
+    it('答えは、保存できなかったときの文（unstored）も持つ。すでにウォッチしている・近い条件があるとき（足さない）は持たない', () => {
+      vi.stubGlobal('localStorage', fakeStorage());
+      const { ask } = setup();
+      const a = ask('第2次補正予算の規模が決まったら教えて');
+      expect(a.text).toContain('段階が進んだときと、新しい出来事があったときに、ウォッチとホームに出します。');
+      expect(a.unstored?.split('\n')[0]).toBe('ウォッチに足しました：「令和8年度 第2次補正予算」');
+      expect(a.unstored).toContain('・規模（総額）：発表で「未定」とされている');
+      expect(a.unstored).not.toContain('ウォッチとホームに出します');
+      expect(a.unstored?.endsWith(NOT_STORED)).toBe(true);
+      expect(ask('第2次補正予算が決まったら教えて').unstored).toBeUndefined();
+      const c = ask('半導体の補助金が出たら知らせて');
+      expect(c.text).toContain('条件に合う補助金や制度が出たら、ウォッチとホームに出します。');
+      expect(c.unstored).toBe(['待ち受けに足しました：「半導体の補助金」', ...c.text.split('\n').slice(1, -1), NOT_STORED].join('\n'));
+      // 合うものがいまあるときは、その数は言う（いまのことなので）。約束は言わない
+      const d = ask('省エネの補助金が出たら教えて');
+      expect(d.unstored).toContain('条件に合うものが、いま1件あります');
+      expect(d.unstored?.endsWith(NOT_STORED)).toBe(true);
+      expect(ask('省エネの補助金を待ち受けたい').unstored).toBeUndefined();
+    });
+
+    it('「AIに聞く」：保存できなかったら、その文を出し、答えに「保存できなかった」の印（ファイルに保存を出す）を付ける', async () => {
+      full();
+      const { store } = setup();
+      const chat = new ChatController(store, createLocalProvider(), () => true);
+      await chat.ask('第2次補正予算が決まったら教えて');
+      expect(store.getState().watch.matters.map(m => m.id)).toEqual(['m:hosei2']);
+      expect(store.getState().unsaved).toEqual(['watch']);
+      const m = chat.getState().messages.at(-1)!;
+      expect(m.text).toContain('ウォッチに足しました：「令和8年度 第2次補正予算」');
+      expect(m.text).not.toContain('ウォッチとホームに出します');
+      expect(m.text.endsWith(NOT_STORED)).toBe(true);
+      expect(m.unsaved).toBe(true);
+      await chat.ask('GXの補助金が出たら教えて');
+      const n = chat.getState().messages.at(-1)!;
+      expect(n.text).toContain('待ち受けに足しました：「GXの補助金」');
+      expect(n.text).not.toContain('ウォッチとホームに出します');
+      expect(n.unsaved).toBe(true);
+    });
+
+    it('保存に届いたときは、ふだんの文のまま（印も付けない）', async () => {
+      vi.stubGlobal('localStorage', fakeStorage());
+      const { store } = setup();
+      const chat = new ChatController(store, createLocalProvider(), () => true);
+      await chat.ask('第2次補正予算が決まったら教えて');
+      expect(store.getState().unsaved).toEqual([]);
+      const m = chat.getState().messages.at(-1)!;
+      expect(m.text).toContain('段階が進んだときと、新しい出来事があったときに、ウォッチとホームに出します。');
+      expect(m.unsaved).toBeUndefined();
+    });
   });
 
   it('答えが届くと、ウォッチの書きかえと画面の移動を1回だけ行う（ボタンを押し直しても、足すことはしない）', async () => {

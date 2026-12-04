@@ -5,20 +5,22 @@
  * #me/<項目>（「答えると分かること」から来たとき）は、その項目まで動かしてフォーカスを移す。
  */
 import { useEffect, useMemo, useRef, useState, type ChangeEvent } from 'react';
+import { AiSwitch } from '../components/AiSwitch.tsx';
 import { Chip } from '../components/Bits.tsx';
 import { Fold, LevelTally, PresetButtons } from '../components/FindBits.tsx';
 import { Ic } from '../components/Icons.tsx';
 import { revealElement } from '../components/reveal.ts';
-import { AIMS, ASTEPS, BFORM, INCOME, INDUSTRY, KIDS, KIND, KOYO, OFORM, PREFS, WORK } from '../content.ts';
+import { saveBackupFile } from '../components/saveFile.ts';
+import { SaveNote, unsavedNames } from '../components/Unsaved.tsx';
+import { AI_PROFILE_LOCAL, AI_PROFILE_NONE, AI_PROFILE_SWITCH, AIMS, ASTEPS, BFORM, INCOME, INDUSTRY, KIDS, KIND, KOYO, OFORM, PREFS, WORK } from '../content.ts';
 import { apiBase } from '../lib/api.ts';
-import { BACKUP_MAX_BYTES, backupFileName, backupSummary, makeBackup, readBackup, writeBackup, type BackupData } from '../lib/backup.ts';
-import { todayJst, dateTimeLabel } from '../lib/dates.ts';
+import { BACKUP_MAX_BYTES, backupSummary, readBackup, type BackupData } from '../lib/backup.ts';
+import { dateTimeLabel } from '../lib/dates.ts';
 import { AI_SEND_AFTER, aiSendNotes, profileForAi } from '../lib/aiProfile.ts';
 import { fieldLabel, levelCounts } from '../lib/find.ts';
 import { prefersReducedMotion } from '../lib/hooks.ts';
 import { matchPrograms } from '../lib/match.ts';
 import { cleanProfile, PROFILE_FIELDS, type AimId, type KidsId, type KindId, type Profile, type ProfileField } from '../lib/profile.ts';
-import { storage } from '../lib/storage.ts';
 import { WIPE_NOTE, wipeSiteKeys } from '../lib/wipe.ts';
 import { hasWatches } from '../lib/watch.ts';
 import { useApp, useUi } from '../state/context.ts';
@@ -57,6 +59,10 @@ function StoreCard() {
   const [msg, setMsg] = useState('');
   const [loaded, setLoaded] = useState<Loaded | null>(null);
   const [arm, setArm] = useState(false);
+  /** このブラウザーに保存できていないものがあるか（あれば、ファイルに保存をすすめる） */
+  const unsaved = st.unsaved.length > 0;
+  /** 読み込むと「設定の要約をAIに送る」がオフになるか（この端末でオンにしていて、切りかえを出す作りのときだけ言う） */
+  const aiGoesOff = !!apiBase() && st.pf.sendToAi;
 
   const say = (text: string): void => {
     setMsg(text);
@@ -65,22 +71,8 @@ function StoreCard() {
 
   const save = (): void => {
     setArm(false);
-    const now = store.now();
-    const file = makeBackup({ profile: st.pf, apps: st.apps, watch: st.watch }, now);
-    const name = backupFileName(todayJst(now));
-    try {
-      const url = URL.createObjectURL(new Blob([JSON.stringify(file, null, 2)], { type: 'application/json' }));
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = name;
-      document.body.append(a);
-      a.click();
-      a.remove();
-      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
-      setMsg(`ファイルに保存しました（${name}）。`);
-    } catch {
-      setMsg('ファイルに保存できませんでした。');
-    }
+    const name = saveBackupFile({ profile: st.pf, apps: st.apps, watch: st.watch }, store.now());
+    setMsg(name ? `ファイルに保存しました（${name}）。` : 'ファイルに保存できませんでした。');
   };
 
   const pick = async (e: ChangeEvent<HTMLInputElement>): Promise<void> => {
@@ -107,14 +99,14 @@ function StoreCard() {
 
   const apply = (): void => {
     if (!loaded?.ok) return;
-    if (!writeBackup(loaded.data, storage)) {
-      setLoaded({ ok: false, message: 'このブラウザーに保存できませんでした（保存を止める設定になっているかもしれません）。何も変えていません。' });
+    // 保存して、読み込み直さずに、画面の設定・ウォッチ・申請の記録を置きかえる。保存に届かなければ、何も変えない
+    if (!store.restore({ pf: loaded.data.profile, apps: loaded.data.apps, watch: loaded.data.watch })) {
+      setLoaded({ ok: false, message: 'このブラウザーに保存できませんでした（保存を止める設定か、空きがないのかもしれません）。何も変えていません。' });
       return;
     }
-    // 読み込み直さずに、画面の設定・ウォッチ・申請の記録を置きかえる
-    store.restore({ pf: loaded.data.profile, apps: loaded.data.apps, watch: loaded.data.watch });
     setLoaded(null);
-    say('ファイルから読み込みました。設定・ウォッチ・申請の記録を置きかえました。');
+    // ファイルは「設定の要約をAIに送る」をオンにしない（lib/backup.ts）。この端末でオンにしていたら、オフになったことを言う
+    say(`ファイルから読み込みました。設定・ウォッチ・申請の記録を置きかえました。${aiGoesOff ? `「${AI_PROFILE_SWITCH}」は、オフになりました。` : ''}`);
   };
 
   const wipeAll = (): void => {
@@ -136,12 +128,19 @@ function StoreCard() {
       <h2 className="sec-h" id="fd-store-h">
         保存する場所
       </h2>
-      <p className="fd-store-p">
-        <Ic name="layers" />
-        <span>設定・ウォッチ・申請の準備の記録は、このブラウザーの中にだけあります。ほかの端末へ移すときは、ファイルに保存して、移した先で読み込みます。</span>
-      </p>
+      {unsaved ? (
+        <p className="fd-store-p fd-store-off">
+          <i className="keep-dot" aria-hidden="true" />
+          <span>{`いまは、このブラウザーに保存できていません（${unsavedNames(st.unsaved)}）。このタブを閉じると消えるので、ファイルに保存してください。`}</span>
+        </p>
+      ) : (
+        <p className="fd-store-p">
+          <Ic name="layers" />
+          <span>設定・ウォッチ・申請の準備の記録は、このブラウザーの中にだけあります。ほかの端末へ移すときは、ファイルに保存して、移した先で読み込みます。</span>
+        </p>
+      )}
       <div className="d-act">
-        <button className="btn btn-ghost" type="button" onClick={save}>
+        <button className={unsaved ? 'btn btn-solid' : 'btn btn-ghost'} type="button" onClick={save}>
           <Ic name="note" />
           ファイルに保存
         </button>
@@ -164,7 +163,7 @@ function StoreCard() {
               {loaded.summary}
               {loaded.savedAt && `（${dateTimeLabel(loaded.savedAt) ?? ''}に保存）`}
             </p>
-            <p className="f-h">置きかえると、いまの設定・ウォッチ・申請の記録は、このファイルの内容になります。</p>
+            <p className="f-h">{`置きかえると、いまの設定・ウォッチ・申請の記録は、このファイルの内容になります。${aiGoesOff ? `「${AI_PROFILE_SWITCH}」は、オフになります（この端末で、またオンにできます）。` : ''}`}</p>
             <div className="fd-acts">
               <button className="btn btn-solid" type="button" onClick={apply}>
                 この内容で置きかえる
@@ -381,8 +380,10 @@ export function MeView() {
               </>
             )}
             {k === 'local' && <p className="f-h">自治体向けの制度は、立場だけでくらべます。ほかの項目はありません。</p>}
+            {/* 保存に届いたときだけ「保存しました」。届かなかったときは、そう言って、ファイルに保存をすすめる */}
+            <SaveNote keys={['profile']} what="この設定" />
             <p className="f-save" role="status">
-              {saved && k ? 'このブラウザーに保存しました' : ''}
+              {saved && k && !st.unsaved.includes('profile') ? 'このブラウザーに保存しました' : ''}
             </p>
           </section>
         </div>
@@ -413,12 +414,8 @@ export function MeView() {
             <h2 className="sec-h" id="fd-ai-h">
               情報の扱い
             </h2>
-            <label className="sw" htmlFor="pf-ai">
-              <input type="checkbox" id="pf-ai" checked={pf.useInAi} onChange={e => store.setUseInAi(e.target.checked)} />
-              <span>
-                AIの回答に、この設定を使う<small>オフにすると、AIには設定を渡しません。</small>
-              </span>
-            </label>
+            {/* AIのサーバーにつないでいないときは、送る先がないので、切りかえは出さない */}
+            {server && <AiSwitch id="pf-ai" />}
             <ul className="chk">
               <li className="ok">
                 <Ic name="check" />
@@ -431,19 +428,20 @@ export function MeView() {
               {!server ? (
                 <li className="ok">
                   <Ic name="check" />
-                  このサイトはAIのサーバーにつないでいないので、設定がこのブラウザーの外に出ることはありません。
+                  {AI_PROFILE_NONE}
                 </li>
               ) : (
                 // 送るものの一覧は1つ。スイッチを切りかえても開いたままで、中身だけが変わる
                 <li className={aiSummary ? undefined : 'ok'}>
                   <Ic name={aiSummary ? 'send' : 'check'} />
                   <div>
-                    {aiSummary ? 'AIに聞くときと、AIに下書きを頼むときに、設定の要約を送ります。' : pf.useInAi ? '立場をえらぶまでは、AIに設定を渡しません。' : 'AIには設定を渡しません。'}
+                    {aiSummary ? 'AIに聞くときと、AIに下書きを頼むときに、設定の要約を送ります。' : pf.sendToAi ? '立場をえらぶまでは、AIに設定を渡しません。' : 'AIには設定を渡しません。'}
                     <Fold label="AIに送るものと、送ったあと">
                       {aiSummary && <p>{`送る設定の要約：「${aiSummary}」`}</p>}
                       <p>{sends.chat}</p>
                       <p>{sends.draft}</p>
                       <p>{AI_SEND_AFTER}</p>
+                      <p>{`この切りかえは、はじめはオフです。設定のファイルから読み込んだときも、オフになります。${AI_PROFILE_LOCAL}`}</p>
                     </Fold>
                   </div>
                 </li>

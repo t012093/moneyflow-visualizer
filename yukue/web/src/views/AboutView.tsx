@@ -12,7 +12,7 @@ import type { MouseEvent, ReactNode } from 'react';
 import { SrcLink, SrcLinks } from '../components/Bits.tsx';
 import { showAboutSection } from '../components/aboutSection.ts';
 import { Ic } from '../components/Icons.tsx';
-import { FETCH_KIND, LAW_LINKS, LAW_NOTE } from '../content.ts';
+import { AI_PROFILE_LOCAL, AI_PROFILE_NONE, AI_PROFILE_RULE, FETCH_KIND, LAW_LINKS, LAW_NOTE } from '../content.ts';
 import { DATA_FILES } from '../data/load.ts';
 import { useRunRecords, useServedCount, type RunRecords } from '../data/runs.ts';
 import type { Lazy } from '../data/lazy.ts';
@@ -582,7 +582,10 @@ export function AboutView() {
         <Sec id="about-privacy">
           <FoldList
             items={[
-              { head: 'アカウントはありません', body: 'マイページの設定、ウォッチ、追っている分野は、このブラウザーの中にだけ保存します。' },
+              {
+                head: 'アカウントはありません',
+                body: 'マイページの設定、ウォッチ、追っている分野、申請の準備の記録は、このブラウザーの中にだけ保存します。ほかの端末へは、マイページの「ファイルに保存」で作ったファイルを、移した先の「ファイルから読み込む」で読み込んで移します。'
+              },
               ai
                 ? {
                     head: '「AIに聞く」の質問は、このサイトのサーバーに送ります',
@@ -592,7 +595,10 @@ export function AboutView() {
                     head: '「AIに聞く」は、いまはどこにも送りません',
                     body: 'いまは「かんたん応答」で、この端末の中で答えます。AIのサーバーにつないだときは、それまでの会話と、いま見ている画面の情報をサーバーに送り、サーバーが Anthropic 社のAIに送って答えを作ります。'
                   },
-              { head: '設定の要約は、オンにしたときだけ送ります', body: 'マイページの「AIの回答に、この設定を使う」をオンにしたときだけ送ります。AIに下書きを頼むときは、下書きの問いへの答えも送ります。' },
+              // AIのサーバーにつないでいない作りでは、出していない切りかえの名前を言わない
+              ai
+                ? { head: '設定の要約は、オンにしたときだけ送ります', body: `${AI_PROFILE_RULE}${AI_PROFILE_LOCAL}AIに下書きを頼むときは、下書きの問いへの答えも送ります。` }
+                : { head: '設定は、このブラウザーの外に出ません', body: `${AI_PROFILE_NONE}合う制度の判定と、かんたん応答は、このブラウザーの中で設定を使います。` },
               { head: 'サーバーは、会話も設定も保存しません', body: 'サーバーは、会話・設定の要約・下書きの答えを保存しません。記録（ログ）にも、その中身と、接続元のアドレスは書きません。' },
               FONTS_SERVED
                 ? { head: '書体も、このサイトから配っています', body: '見に来た人のアドレスを、書体のためにほかの会社へ送ることはありません。' }

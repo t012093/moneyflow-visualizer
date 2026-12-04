@@ -7,6 +7,7 @@ import { useMemo, useState } from 'react';
 import { Chip, Seg, SrcLink } from '../components/Bits.tsx';
 import { AskLinks, CheckLegend, LevelFilter, PresetButtons, ProgramCard } from '../components/FindBits.tsx';
 import { Ic } from '../components/Icons.tsx';
+import { SaveNote } from '../components/Unsaved.tsx';
 import { DeadlineButton } from '../components/WatchBits.tsx';
 import { AUD, LV, type AudId, type MatchLevel } from '../content.ts';
 import { dateTimeLabel, todayJst, untilLabel } from '../lib/dates.ts';
@@ -308,6 +309,8 @@ export function FindView() {
         <h1 className="vt">制度をさがす</h1>
         <p className="lead">合いそうな制度をさがして、申請の準備まで進められます。</p>
       </header>
+      {/* 「例でためす」の設定と「締切をウォッチ」が、このブラウザーに保存できていないときだけ出る */}
+      <SaveNote keys={['profile', 'watch']} />
 
       {has ? (
         <p className="pf-bar">

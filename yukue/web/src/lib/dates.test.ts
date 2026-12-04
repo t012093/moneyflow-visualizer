@@ -10,6 +10,8 @@ import {
   dateTimeLabel,
   dayLabel,
   daysBetween,
+  isUsableIso,
+  isUsableTime,
   daysLeft,
   deadlineLabel,
   monthDay,
@@ -112,5 +114,31 @@ describe('ウォッチで使う日付', () => {
     expect(eventDateLabel('2026-06', '2026-12-02')).toBe('2026年6月');
     expect(trackDate('2026-11-24')).toBe('11.24');
     expect(trackDate('2026-06')).toBe('2026.6');
+  });
+
+  it('扱えない遠い日時（保存の値がこわれた・手で書きかえた）は、止まらずに「読めない」とする', () => {
+    // JavaScript の日時のいちばん遠い時刻。日本時間に直すと日時の外に出る
+    const edge = '+275760-09-13T00:00:00.000Z';
+    expect(Date.parse(edge)).toBe(8.64e15);
+    expect(isUsableIso(edge)).toBe(false);
+    expect(jstDayOf(edge)).toBeNull();
+    expect(stampJst(edge)).toBeNull();
+    expect(dateTimeLabel(edge)).toBeNull();
+    expect(jstDayOf('-271821-04-20T00:00:00.000Z')).toBeNull();
+    // 年が4けたでない日時は、ほかの日付と文字でくらべられないので、扱わない
+    expect(isUsableIso('+010000-01-01T00:00:00.000Z')).toBe(false);
+    expect(jstDayOf('+010000-01-01T00:00:00.000Z')).toBeNull();
+    expect(isUsableIso('9999-12-31T14:59:59.999Z')).toBe(true);
+    expect(jstDayOf('9999-12-31T14:59:59.999Z')).toBe('9999-12-31');
+    expect(isUsableIso('9999-12-31T15:00:00.000Z')).toBe(false);
+    expect(isUsableIso('2026-12-03T01:00:00.000Z')).toBe(true);
+    expect(isUsableIso('')).toBe(false);
+    expect(isUsableIso('いつか')).toBe(false);
+    expect(isUsableTime(Number.NaN)).toBe(false);
+    expect(isUsableTime(Number.POSITIVE_INFINITY)).toBe(false);
+    // 日数を足して範囲の外に出るときは、そのまま返す（止まらない）
+    expect(addDays('9999-12-31', 1)).toBe('9999-12-31');
+    expect(addDays('2026-12-31', 1)).toBe('2027-01-01');
+    expect(addDays('2026-12-03', 1e12)).toBe('2026-12-03');
   });
 });

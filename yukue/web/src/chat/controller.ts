@@ -37,6 +37,8 @@ export interface ChatMessage {
   note?: ChatNote;
   /** 答えた側（'ai'：サーバーのAI／'local'：かんたん応答） */
   by?: 'ai' | 'local';
+  /** 答えでウォッチを書きかえたのに、このブラウザーに保存できなかった（答えの下に「ファイルに保存」を出す） */
+  unsaved?: boolean;
 }
 
 export interface ChatState {
@@ -249,19 +251,22 @@ export class ChatController {
         this.learned++;
         if (this.state.ai !== reply.reach) this.set({ ai: reply.reach });
       }
-      // ウォッチの書きかえと画面の移動は、答えを表示しはじめる前に行う
-      if (reply.effects?.length) applyChatEffects(store, reply.effects);
+      // ウォッチの書きかえと画面の移動は、答えを表示しはじめる前に行う。
+      // 書きかえがこのブラウザーに保存できなかったら、そう言う文（unstored）にかえ、答えの下に「ファイルに保存」を出す
+      const stored = reply.effects?.length ? applyChatEffects(store, reply.effects) : true;
+      const text = !stored && reply.unstored ? reply.unstored : reply.text;
       runOnce(reply.action ?? reply.actions?.[0]);
-      if (!streamed && reply.text && !this.reducedMotion()) {
+      if (!streamed && text && !this.reducedMotion()) {
         // かんたん応答の答え：だれが答えたかと知らせ（AIにつながらなかった など）を、文より先に出す
         this.patchMessage(aiId, { by, note: reply.note?.kind === 'fallback' ? reply.note : undefined });
-        for (let i = 0; i <= reply.text.length && !ctl.signal.aborted; i += 3) {
-          this.patchMessage(aiId, { text: reply.text.slice(0, i), thinking: false });
+        for (let i = 0; i <= text.length && !ctl.signal.aborted; i += 3) {
+          this.patchMessage(aiId, { text: text.slice(0, i), thinking: false });
           await sleep(12);
         }
       }
       this.patchMessage(aiId, {
-        text: reply.text,
+        text,
+        unsaved: stored ? undefined : true,
         thinking: false,
         activity: null,
         figure: reply.figure,

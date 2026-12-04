@@ -29,10 +29,12 @@ describe('設定の要約', () => {
     expect(aiProfileSummary(long).length).toBeLessThanOrEqual(CHAT_LIMITS.maxProfileChars);
   });
 
-  it('「AIの回答に、この設定を使う」を切っているときは、何も送らない', () => {
-    const on = applyPreset('person', PF0);
+  it('「設定の要約をAIに送る」を切っているときは、何も送らない', () => {
+    // はじめはオフ：設定を入れただけでは送らない
+    expect(profileForAi(applyPreset('person', PF0))).toBeUndefined();
+    const on = { ...applyPreset('person', PF0), sendToAi: true };
     expect(profileForAi(on)).toContain('立場：個人');
-    const off = { ...on, useInAi: false };
+    const off = { ...on, sendToAi: false };
     expect(profileForAi(off)).toBeUndefined();
     const built = buildChatRequest({ question: '私に合う制度は？', history: [], screen: { view: 'find', label: '制度をさがす' }, profile: profileForAi(off) });
     expect(built.ok && built.request).toEqual({ messages: [{ role: 'user', text: '私に合う制度は？' }], screen: { view: 'find', label: '制度をさがす' } });
@@ -118,8 +120,9 @@ describe('設定の要約は、下書き・マイページと同じ1つの関数
     expect(aiProfileSummary).toBe(lib.aiProfileSummary);
     expect(profileForAi).toBe(lib.profileForAi);
     expect(lib.MAX_PROFILE_CHARS).toBe(CHAT_LIMITS.maxProfileChars);
-    const biz = applyPreset('biz', PF0);
+    const biz = { ...applyPreset('biz', PF0), sendToAi: true };
     expect(draft.draftProfile(biz)).toBe(profileForAi(biz));
-    expect(draft.draftProfile({ ...biz, useInAi: false })).toBeUndefined();
+    expect(draft.draftProfile(biz)).toBeTruthy();
+    expect(draft.draftProfile({ ...biz, sendToAi: false })).toBeUndefined();
   });
 });

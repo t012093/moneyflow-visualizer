@@ -87,6 +87,11 @@ export interface ChatReply {
   actions?: ReplyAction[];
   /** この端末のウォッチを書きかえる操作（届いたときに1回だけ） */
   effects?: ChatEffect[];
+  /**
+   * effects の書きかえが、このブラウザーに保存できなかったとき（state/store.ts の unsaved）に、text のかわりに出す文。
+   * 「ウォッチとホームに出します」のような、タブを閉じたら守れない約束を言わず、保存できなかったことを言う（chat/watch.ts）
+   */
+  unstored?: string;
   /** 横棒の小さな図 */
   figure?: { title: string; items: FigureItem[] };
   /** 答えのもとにした公式のページ。答えの下に、小さなリンクで出す */
@@ -107,7 +112,7 @@ export interface ChatContext {
   model: Model;
   /**
    * 画面の状態（見ている画面、えらんでいる項目、この端末の設定など）。
-   * 端末の外に出す provider は、state.pf.useInAi が false のとき、設定（state.pf）を送ってはいけない。
+   * 端末の外に出す provider は、state.pf.sendToAi が false のとき、設定（state.pf）を送ってはいけない。
    */
   state: UiState;
   /** 「いま見ている画面」の言い方（例：お金の流れ › 防衛） */

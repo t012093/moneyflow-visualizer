@@ -5,7 +5,7 @@
  * 入れていなければ、「AIに聞く」は端末の中の決まった規則（かんたん応答）で答え、何も送らない。
  * 画面がサーバーを使うのは2か所：「AIに聞く」（chat/remote.ts）と、申請の準備の画面（views/ApplyView.tsx）。
  * 申請の準備では、本人が「AIに下書きを頼む」を押したときだけ requestDraft を呼び、制度のID、下書きの問いへの本人の答え（q1・q2、1つ2,000字まで）、
- * 設定の要約（「AIの回答に、この設定を使う」がオンのときだけ。lib/draft.ts の draftRequest）を送る。
+ * 設定の要約（「設定の要約をAIに送る」がオンのときだけ。lib/draft.ts の draftRequest）を送る。
  * 送るもの・受け取るものの約束は yukue/shared/chat.ts、サーバーの説明は yukue/docs/server.md。
  */
 import type { ChatErrorCode, DraftRequest, DraftResponse, DraftSection } from '../../../shared/chat.ts';
