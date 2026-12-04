@@ -3,6 +3,18 @@ import { cleanWatch, WATCH_READ_LIMIT } from './watch.ts';
 
 const NOW = new Date('2026-12-03T01:00:00.000Z');
 
+/** 並びを、何番目かの項目を読んだ回数を数える形にする（長さや関数を読むのは数えない） */
+function counted<T>(items: T[]): { list: T[]; reads: () => number } {
+  let n = 0;
+  const list = new Proxy(items, {
+    get(target, key, receiver) {
+      if (typeof key === 'string' && /^\d+$/.test(key)) n++;
+      return Reflect.get(target, key, receiver) as unknown;
+    }
+  });
+  return { list, reads: () => n };
+}
+
 describe('ウォッチの読み直し（cleanWatch）：とても長い並び', () => {
   it('ふつうの中身は、前と同じに読む（重なりは最初のもの、残す数まで）', () => {
     const w = cleanWatch(
@@ -24,17 +36,24 @@ describe('ウォッチの読み直し（cleanWatch）：とても長い並び', 
     expect(many.matters[199]?.id).toBe('m-199');
   });
 
-  it('100万件の並びでも、すぐに終わる（同じIDばかり・こわれた項目ばかりでも）', () => {
-    const t0 = Date.now();
-    const same = new Array(1_000_000).fill({ id: 'm-1' });
-    const junk = new Array(1_000_000).fill(0);
-    const w = cleanWatch({ matters: same, conds: junk, deadlines: junk, follow: new Array(1_000_000).fill('social'), seen: 'x' }, NOW);
+  it('100万件の並びでも、読む項目は上限まで（同じIDばかり・こわれた項目ばかりでも）', () => {
+    // かかった時間ではなく、読んだ項目の数で確かめる（機械の速さに左右されない）
+    const same = counted<unknown>(new Array(1_000_000).fill({ id: 'm-1' }));
+    const conds = counted<unknown>(new Array(1_000_000).fill(0));
+    const deadlines = counted<unknown>(new Array(1_000_000).fill(0));
+    const follow = counted<unknown>(new Array(1_000_000).fill('social'));
+    const w = cleanWatch({ matters: same.list, conds: conds.list, deadlines: deadlines.list, follow: follow.list, seen: 'x' }, NOW);
     expect(w.matters).toEqual([{ id: 'm-1', cur: -1, title: '' }]);
     expect(w.conds).toEqual([]);
     expect(w.follow).toEqual(['social']);
-    const distinct = cleanWatch({ deadlines: Array.from({ length: 200_000 }, (_, i) => ({ key: `prog:p${i}`, date: '2026-12-15' })) }, NOW);
+    for (const c of [same, conds, deadlines, follow]) {
+      expect(c.reads()).toBeGreaterThan(0);
+      expect(c.reads()).toBeLessThanOrEqual(WATCH_READ_LIMIT);
+    }
+    const many = counted<unknown>(Array.from({ length: 200_000 }, (_, i) => ({ key: `prog:p${i}`, date: '2026-12-15' })));
+    const distinct = cleanWatch({ deadlines: many.list }, NOW);
     expect(distinct.deadlines).toHaveLength(200);
-    expect(Date.now() - t0).toBeLessThan(1500);
+    expect(many.reads()).toBeLessThanOrEqual(WATCH_READ_LIMIT);
   });
 
   it('読むのは、並びの先頭から上限まで', () => {

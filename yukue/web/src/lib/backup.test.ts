@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { KIND } from '../content.ts';
 import { newAppRecord } from './apply.ts';
 import { BACKUP_MAX_BYTES, backupFileName, backupFromSaved, backupSummary, fileProfile, makeBackup, readBackup, repairWatchDates, writeBackup, type BackupData, type KeyStore } from './backup.ts';
@@ -154,14 +154,34 @@ describe('ファイルから読み込む：中身を1つずつ確かめる', () 
     expect(r).toEqual({ ok: true, savedAt: '', data });
   });
 
-  it('とても長い並びも、読み直す前にすぐ断る', () => {
-    const t0 = Date.now();
+  it('とても長い並びも、読み直す前に断る（かかった時間ではなく、した仕事で確かめる：機械の速さに左右されない）', () => {
     const huge = `{"app":"yukue","kind":"settings","version":1,"profile":${JSON.stringify(data.profile)},"apps":{},"watch":{"matters":[${'0,'.repeat(600000)}0],"conds":[],"deadlines":[],"follow":[],"seen":"2026-12-01T00:00:00.000Z"}}`;
-    expect(why(huge)).toContain('大きすぎます');
     const big = JSON.stringify({ ...makeBackup(data, NOW), watch: { ...watch, matters: new Array(300000).fill(0) } });
     expect(big.length).toBeLessThan(BACKUP_MAX_BYTES);
-    expect(why(big)).toContain('多すぎます');
-    expect(Date.now() - t0).toBeLessThan(2000);
+    const real = JSON.parse.bind(JSON);
+    const parse = vi.spyOn(JSON, 'parse');
+    try {
+      // 大きすぎるファイル：文字の長さだけを見て断る。JSON として読みもしない
+      expect(why(huge)).toContain('大きすぎます');
+      expect(parse).not.toHaveBeenCalled();
+      // 上限より長い並び：JSON として読むのは1回。並びは長さだけを見て断り、項目は1つも読まない
+      let reads = 0;
+      parse.mockImplementationOnce((text: string) => {
+        const v = real(text) as { watch: { matters: unknown[] } };
+        v.watch.matters = new Proxy(v.watch.matters, {
+          get(target, key, receiver) {
+            if (typeof key === 'string' && /^\d+$/.test(key)) reads++;
+            return Reflect.get(target, key, receiver) as unknown;
+          }
+        });
+        return v;
+      });
+      expect(why(big)).toContain('多すぎます');
+      expect(parse).toHaveBeenCalledTimes(1);
+      expect(reads).toBe(0);
+    } finally {
+      parse.mockRestore();
+    }
   });
 });
 
