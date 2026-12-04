@@ -10,7 +10,8 @@ import { createApp } from './http.ts';
 const config = loadConfig();
 const data = new DataStore({ dir: config.dataDir });
 const client = config.hasKey ? createAnthropicClient({ timeoutMs: config.chat.timeoutMs }) : null;
-const { server } = createApp({ config, data, client });
+const app = createApp({ config, data, client });
+const { server } = app;
 
 server.listen(config.port, config.host, () => {
   const addr = server.address();
@@ -21,10 +22,18 @@ server.listen(config.port, config.host, () => {
   if (!config.allowedOrigins.length) console.log('  ブラウザーから呼べる画面（YUKUE_ALLOWED_ORIGINS）が未設定です。ブラウザーからの呼び出しは断ります');
 });
 
+// 止めるとき（SIGTERM・SIGINT）：新しく受け付けるのをやめ、答えている途中のものは答え終えるまで待ってから終える。
+// 待つのは10秒まで（それでも終わらない答えは、そこで切る。http.ts の stop）。
+// 合図が何度届いても、最初に始めた止め方の終わりを待つ（npm start のときに Ctrl+C を押すと、SIGINT は端末と npm から2回届く）
+let stopping = false;
 const stop = (): void => {
-  server.close(() => process.exit(0));
-  // つながったままの相手がいても、10秒で終える
-  setTimeout(() => process.exit(0), 10_000).unref();
+  if (stopping) return;
+  stopping = true;
+  void app.stop(10_000).then(() => {
+    console.log('ゆくえのサーバーを止めました');
+    process.exit(0);
+  });
+  console.log('ゆくえのサーバーを止めます。新しく受け付けるのをやめ、答えている途中のものを答え終えるまで待ちます（多くて10秒）');
 };
 process.on('SIGTERM', stop);
 process.on('SIGINT', stop);

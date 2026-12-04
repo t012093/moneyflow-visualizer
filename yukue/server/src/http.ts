@@ -1,4 +1,5 @@
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
+import type { Socket } from 'node:net';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import type { ChatErrorBody, ChatErrorCode, ChatEvent, HealthResponse } from '../../shared/chat.ts';
 import type { ModelClient } from './anthropic.ts';
@@ -21,6 +22,7 @@ import { todayJst } from './text.ts';
  * 受け付ける前に断ったもの（形がちがう・大きすぎる・許可していない画面から・制度がない）は、だれの分も減らさない。
  * 1日の額は、AIを呼ぶ前に毎回、その1回にかかりうる額を取っておき、呼び終えたら実際に使った額に置きかえて数える
  * （同時にたくさん届いても、取っておいた額と使った額の合計が、その人の分と全体の額を超えないように）。
+ * 止めるときは stop()（main.ts が SIGTERM・SIGINT で呼ぶ。テストも同じものを呼ぶ）。
  */
 
 export interface AppDeps {
@@ -39,6 +41,12 @@ export interface App {
   mcpLimiter: RateLimiter;
   /** 1日の分（全体と1人ごとの、回数と額） */
   daily: DayAllowance;
+  /**
+   * 止める。新しいつながりは受け付けない。やりとりの途中でないつながり（つないだだけで何も送っていないもの・答え終えて開いたままのもの）は、すぐに閉じる。
+   * やりとりの途中のつながりは、そのやりとりを終えたところで閉じる（答えている途中の相手には、答えが最後まで届く）。
+   * graceMs たっても閉じていないつながりは、そこで切る。すべてのつながりが閉じたら終わる。何度呼んでも、最初に始めた止め方の終わりを待つ
+   */
+  stop(graceMs: number): Promise<void>;
 }
 
 const NOT_CONFIGURED = 'AIの鍵がサーバーに設定されていないため、いまは使えません。手元の規則で答える「かんたん応答」をお使いください。';
@@ -395,6 +403,36 @@ export function createApp(deps: AppDeps): App {
     }
   }
 
+  /*
+   * 止めるために、つながりごとに、その上のやりとりの途中の数を持つ。やりとりは、質問が届いてから、答え終え、かつ質問の本文を最後まで受け取るまで。
+   * 本文まで待つのは、読み残しがあるまま閉じると、まだ相手に送りきっていない答えが消えることがあるため
+   * （本文を読む前に断った答えのあと、Node は残りの本文を読み捨てる。読み終えてから閉じる）
+   */
+  const busy = new Map<Socket, number>();
+  let stopped: Promise<void> | null = null;
+
+  /** つながりを閉じる。書きかけの分を送り終えてから閉じる（Node が Connection: close の答えのあとに閉じるのと同じ閉じ方） */
+  const hangUp = (socket: Socket): void => {
+    if (!socket.destroyed) socket.destroySoon();
+  };
+
+  /** やりとりを1つ数え、終わったら外す。止めているときは、そのつながりのやりとりがなくなったところで閉じる */
+  function track(req: IncomingMessage, res: ServerResponse): void {
+    const socket = req.socket;
+    const n = busy.get(socket);
+    if (n === undefined) return;
+    busy.set(socket, n + 1);
+    let open = 2;
+    const end = (): void => {
+      const m = busy.get(socket);
+      if (--open > 0 || m === undefined) return;
+      busy.set(socket, m - 1);
+      if (stopped && m === 1) hangUp(socket);
+    };
+    req.once('close', end);
+    res.once('close', end);
+  }
+
   const server = createServer((req, res) => {
     const t0 = Date.now();
     const path = new URL(req.url ?? '/', 'http://localhost').pathname;
@@ -403,6 +441,23 @@ export function createApp(deps: AppDeps): App {
     res.on('finish', () => {
       if (path !== '/healthz') log(JSON.stringify({ t: new Date().toISOString(), method: req.method, path, status: res.statusCode, ms: Date.now() - t0, ...extra }));
     });
+    track(req, res);
+    // 止めはじめたあとに届いた質問は受け付けない。届くのは、答えている途中のつながりで、前の答えを待たずに続けて送られたものだけ
+    // （ほかのつながりは、止めはじめたときに閉じている）。Node が1つのつながりで受ける回数を超えたときと同じく、本文なしの 503 で断り、
+    // 「このつながりは閉じる」（Connection: close）と伝える。Node は、その答えを送り終えたところでつながりを閉じる。
+    // 断るのは、本文を受け取り終えてから（読み残しがあるまま閉じると、送った答えが相手に届かないことがある）。
+    // 閉じはじめたつながり（こちらから送るのは終えた）に届いたものには答えない
+    if (stopped) {
+      const refuse = (): void => {
+        if (!req.socket.writable || res.headersSent) return;
+        res.setHeader('Connection', 'close');
+        res.writeHead(503);
+        res.end();
+      };
+      if (req.complete) refuse();
+      else req.once('end', refuse).resume();
+      return;
+    }
     const handle = async (): Promise<void> => {
       if (path === '/healthz' && (req.method === 'GET' || req.method === 'HEAD')) return health(req, res);
       if (path === '/mcp') return mcp(req, res);
@@ -425,5 +480,34 @@ export function createApp(deps: AppDeps): App {
   server.headersTimeout = 20_000;
   server.requestTimeout = 30_000;
   server.keepAliveTimeout = 5_000;
-  return { server, limiter, mcpLimiter, daily };
+
+  server.on('connection', (socket: Socket) => {
+    busy.set(socket, 0);
+    socket.once('close', () => busy.delete(socket));
+  });
+
+  function stop(graceMs: number): Promise<void> {
+    if (stopped) return stopped;
+    let done!: () => void;
+    stopped = new Promise<void>(r => (done = r));
+    // 猶予を過ぎても閉じていないつながりは、答えの途中でも切る
+    const cut = setTimeout(() => {
+      for (const socket of busy.keys()) socket.destroy();
+    }, graceMs);
+    // 受け付けをやめる。すべてのつながりが閉じたところで、close() の知らせが来る。
+    // Node の close() は、やりとりを終えたように見えるつながりを、その場で切る。答えを書き終えた（end() を呼んだ）が、
+    // まだ相手に送りきっていないつながりも切ってしまう（遅い相手には、答えが途中で切れる）。つながりは下で自分で閉じるので、close() のあいだだけ、その切り方を止める
+    const closeIdle = server.closeIdleConnections;
+    server.closeIdleConnections = () => {};
+    server.close(() => {
+      clearTimeout(cut);
+      done();
+    });
+    server.closeIdleConnections = closeIdle;
+    // やりとりの途中でないつながり（つないだだけで何も送っていない・答え終えて開いたまま・質問の頭を送っている途中）は、すぐに閉じる
+    for (const [socket, n] of busy) if (n === 0) hangUp(socket);
+    return stopped;
+  }
+
+  return { server, limiter, mcpLimiter, daily, stop };
 }

@@ -1,6 +1,11 @@
 import assert from 'node:assert/strict';
-import type { AddressInfo } from 'node:net';
+import { spawn } from 'node:child_process';
+import { once } from 'node:events';
+import type { ServerResponse } from 'node:http';
+import { connect, type AddressInfo, type Socket } from 'node:net';
+import { dirname, join } from 'node:path';
 import { after, before, describe, test } from 'node:test';
+import { fileURLToPath } from 'node:url';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import type { ChatEvent, HealthResponse } from '../../shared/chat.ts';
@@ -8,7 +13,7 @@ import type { ModelClient } from '../src/anthropic.ts';
 import { FIXED_CHARS } from '../src/chat.ts';
 import type { Config } from '../src/config.ts';
 import { createApp, sseFrame, waitPhrase } from '../src/http.ts';
-import { fakeClient, store, testConfig, text, toolUse, type FakeClient, type FakeTurn } from './helpers.ts';
+import { FIXTURE_DIR, fakeClient, store, testConfig, text, toolUse, type FakeClient, type FakeTurn } from './helpers.ts';
 
 const ORIGIN = 'https://yukue.example';
 
@@ -23,7 +28,8 @@ async function start(opts: { client?: ModelClient | null; config?: Config; now?:
   });
   await new Promise<void>(r => app.server.listen(0, '127.0.0.1', r));
   const base = `http://127.0.0.1:${(app.server.address() as AddressInfo).port}`;
-  return { app, base, lines, close: () => new Promise<void>(r => app.server.close(() => r())) };
+  // 閉じるのは、本番（main.ts）と同じ止め方で。待つのも本番と同じ10秒まで
+  return { app, base, lines, close: () => app.stop(10_000) };
 }
 
 const post = (url: string, body: unknown, headers: Record<string, string> = {}) =>
@@ -383,44 +389,46 @@ describe('HTTP：使いすぎの数えは、受け付けたものだけ', () => 
   });
 });
 
-describe('HTTP：同時にたくさん届いたとき（額を取っておく）', () => {
-  /** にせのクライアントを包み、release() まで答えを流さない（AIが答えているあいだに、ほかの質問が届くまね） */
-  function held(inner: FakeClient) {
-    let release!: () => void;
-    const open = new Promise<void>(r => (release = r));
-    /** AIを呼んだときに渡された「中断の合図」（呼んだ順）。サーバーがAIを呼んだか・その呼び出しを止めたかを、ここで見る */
-    const signals: AbortSignal[] = [];
-    const client: ModelClient = {
-      stream(p, o) {
-        signals.push(o.signal);
-        const st = inner.stream(p, o);
-        return {
-          async *[Symbol.asyncIterator]() {
-            await open;
-            yield* st;
-          },
-          finalMessage: () => st.finalMessage()
-        };
-      },
-      async create(p, o) {
-        signals.push(o.signal);
-        await open;
-        return inner.create(p, o);
-      }
-    };
-    return { client, release, inner, signals };
-  }
-  /**
-   * cond() が真になるまで待つ。「50ミリ秒だけ待つ」のように決まった時間で待たない：
-   * 機械が遅いと、その時間のうちに質問が届き切らず、確かめが外れる（CIで実際に起きた）。10秒たってもならなければ、何を待っていたかを言って失敗する
-   */
-  async function until(cond: () => boolean, what: string): Promise<void> {
-    const end = Date.now() + 10_000;
-    while (!cond()) {
-      if (Date.now() > end) assert.fail(`10秒待っても、ならなかった：${what}`);
-      await new Promise(r => setTimeout(r, 5));
+/** にせのクライアントを包み、release() まで答えを流さない（AIが答えているあいだに、ほかの質問が届くまね） */
+function held(inner: FakeClient) {
+  let release!: () => void;
+  const open = new Promise<void>(r => (release = r));
+  /** AIを呼んだときに渡された「中断の合図」（呼んだ順）。サーバーがAIを呼んだか・その呼び出しを止めたかを、ここで見る */
+  const signals: AbortSignal[] = [];
+  const client: ModelClient = {
+    stream(p, o) {
+      signals.push(o.signal);
+      const st = inner.stream(p, o);
+      return {
+        async *[Symbol.asyncIterator]() {
+          await open;
+          yield* st;
+        },
+        finalMessage: () => st.finalMessage()
+      };
+    },
+    async create(p, o) {
+      signals.push(o.signal);
+      await open;
+      return inner.create(p, o);
     }
+  };
+  return { client, release, inner, signals };
+}
+
+/**
+ * cond() が真になるまで待つ。「50ミリ秒だけ待つ」のように決まった時間で待たない：
+ * 機械が遅いと、その時間のうちに質問が届き切らず、確かめが外れる（CIで実際に起きた）。10秒たってもならなければ、何を待っていたかを言って失敗する
+ */
+async function until(cond: () => boolean, what: string): Promise<void> {
+  const end = Date.now() + 10_000;
+  while (!cond()) {
+    if (Date.now() > end) assert.fail(`10秒待っても、ならなかった：${what}`);
+    await new Promise(r => setTimeout(r, 5));
   }
+}
+
+describe('HTTP：同時にたくさん届いたとき（額を取っておく）', () => {
   /**
    * 最初の呼び出しで取っておく額（既定の料金と、1字1トークンの見込み）：
    * 書く量の上限 8,000トークン × 20ドル ＝ 0.16ドルと、読む量の見込み（指示文と道具の定義の字数 ＋ この質問の JSON 134字）× 5ドル（キャッシュに書く料金）。
@@ -573,6 +581,336 @@ describe('HTTP：同時にたくさん届いたとき（額を取っておく）
       assert.equal(s.app.daily.heldUsd, 0);
     } finally {
       await s.close();
+    }
+  });
+});
+
+/* ---------- 止めるとき ---------- */
+
+/**
+ * 生のつながり（HTTP の決まりどおりの文を、自分で書いて送る相手）。fetch とちがい、自分では時間がたっても閉じない。
+ * そのため、このつながりが閉じた（ended）なら、サーバーが閉じたということ
+ */
+async function raw(base: string) {
+  const url = new URL(base);
+  const socket = connect(Number(url.port), url.hostname);
+  await once(socket, 'connect');
+  const chunks: Buffer[] = [];
+  const c = { socket, ended: false, closed: false, bytes: () => Buffer.concat(chunks), text: () => Buffer.concat(chunks).toString('utf8') };
+  socket.on('data', (d: Buffer) => chunks.push(d));
+  socket.on('end', () => (c.ended = true));
+  socket.on('close', () => (c.closed = true));
+  return c;
+}
+
+/** 本文つきの POST の文（頭と本文） */
+const postText = (path: string, body: string) => `POST ${path} HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Type: application/json\r\nContent-Length: ${Buffer.byteLength(body)}\r\n\r\n${body}`;
+
+/**
+ * 1つのつながりに届いたものを、答えごとに分ける（Content-Length と chunked の両方を読む。100 Continue は飛ばす）。
+ * complete は、その答えが最後まで届いたか
+ */
+function responses(buf: Buffer): { status: number; head: string; body: string; complete: boolean }[] {
+  const out: { status: number; head: string; body: string; complete: boolean }[] = [];
+  let at = 0;
+  while (at < buf.length) {
+    const headEnd = buf.indexOf('\r\n\r\n', at);
+    if (headEnd < 0) {
+      out.push({ status: 0, head: buf.subarray(at).toString('latin1'), body: '', complete: false });
+      break;
+    }
+    const head = buf.subarray(at, headEnd).toString('latin1');
+    const status = Number(/^HTTP\/1\.1 (\d{3}) /.exec(head)?.[1] ?? 0);
+    let p = headEnd + 4;
+    if (status === 100) {
+      at = p;
+      continue;
+    }
+    const length = /\r\ncontent-length: *(\d+)/i.exec(head);
+    if (length || !/\r\ntransfer-encoding: *chunked/i.test(head)) {
+      const n = Number(length?.[1] ?? 0);
+      out.push({ status, head, body: buf.subarray(p, p + n).toString('utf8'), complete: p + n <= buf.length });
+      at = p + n;
+      continue;
+    }
+    const parts: Buffer[] = [];
+    let complete = false;
+    for (;;) {
+      const lineEnd = buf.indexOf('\r\n', p);
+      if (lineEnd < 0) break;
+      const size = parseInt(buf.subarray(p, lineEnd).toString('latin1'), 16);
+      if (!Number.isFinite(size) || lineEnd + 2 + size + 2 > buf.length) break;
+      parts.push(buf.subarray(lineEnd + 2, lineEnd + 2 + size));
+      p = lineEnd + 2 + size + 2;
+      if (size === 0) {
+        complete = true;
+        break;
+      }
+    }
+    out.push({ status, head, body: Buffer.concat(parts).toString('utf8'), complete });
+    if (!complete) break;
+    at = p;
+  }
+  return out;
+}
+
+const doneOf = (body: string) => parseSse(body).at(-1) as Extract<ChatEvent, { type: 'done' }>;
+
+describe('HTTP：止めるとき（stop。main.ts が SIGTERM・SIGINT で呼ぶものと同じ）', () => {
+  /**
+   * 止め方を確かめるためのサーバー。開いたままのつながりをサーバーが閉じる時計（keepAliveTimeout、本番は5秒）を、このテストのあいだだけ長くする。
+   * 止めるときも猶予を長く（60秒）する。そのうえで止め終えるのが until の10秒より早ければ、時計や猶予で閉じたのではなく、
+   * 止め方がつながりを閉じたということ（生のつながりは、自分では閉じない）
+   */
+  async function startForStop(opts: Parameters<typeof start>[0] = {}) {
+    const s = await start(opts);
+    s.app.server.keepAliveTimeout = 60_000;
+    /*
+     * このテストが開いた生のつながり。テストの終わり（確かめに失敗したときも）に、こちらから閉じてから、止め終えるのを待つ。
+     * 閉じないと、止め方が壊れたときに、猶予の60秒を待ち切ってからでないと失敗が出ない（生のつながりは、自分では閉じない）
+     */
+    const mine: Socket[] = [];
+    const own = (socket: Socket): Socket => {
+      mine.push(socket);
+      return socket;
+    };
+    return {
+      ...s,
+      own,
+      raw: async () => {
+        const c = await raw(s.base);
+        own(c.socket);
+        return c;
+      },
+      close: async () => {
+        for (const socket of mine) socket.destroy();
+        await s.close();
+      }
+    };
+  }
+
+  test('答えている途中に止めても、その答えは最後まで届く。届け終えたら、相手を待たずにそのつながりを閉じる。止めはじめたら、新しいつながりは受け付けない', async () => {
+    const h = held(fakeClient(() => ({ content: [text('止める前に届いた質問への答えです。')], stop_reason: 'end_turn' })));
+    const s = await startForStop({ client: h.client });
+    try {
+      const c = await s.raw();
+      c.socket.write(postText('/api/chat', JSON.stringify(QUESTION)));
+      // 返事の頭（200）が届き、サーバーがAIを呼ぶまで待つ（答えは release() まで流れない）
+      await until(() => responses(c.bytes())[0]?.status === 200, '返事の頭が届く');
+      await until(() => h.signals.length === 1, 'AIを呼ぶ');
+      let stopped = false;
+      void s.app.stop(60_000).then(() => (stopped = true));
+      const refused = await fetch(s.base + '/healthz').then(
+        () => null,
+        (e: Error) => e.cause as { code?: string }
+      );
+      assert.equal(refused?.code, 'ECONNREFUSED', '新しいつながりは受け付けない');
+      assert.equal(stopped, false, '答えている途中のつながりがあるうちは、止め終えない');
+      assert.equal(c.ended, false, '答えている途中のつながりは閉じない');
+      h.release();
+      await until(() => stopped && c.ended, '答えを届け終えたところで、サーバーがつながりを閉じて、止め終える');
+      const [r, ...more] = responses(c.bytes());
+      assert.equal(more.length, 0);
+      assert.equal(r!.status, 200);
+      assert.ok(r!.complete, '答えは最後まで届いた');
+      const events = parseSse(r!.body);
+      assert.equal(events.filter(e => e.type === 'text').map(e => (e as { text: string }).text).join(''), '止める前に届いた質問への答えです。');
+      assert.equal(doneOf(r!.body).stop, 'end');
+      // 1件ごとのログは、これまでどおり
+      assert.deepEqual(s.lines.map(l => (JSON.parse(l) as { path: string; status: number }).status), [200]);
+    } finally {
+      h.release();
+      await s.close();
+    }
+  });
+
+  test('つないだだけで何も送っていないつながりと、答え終えて開いたままのつながりは、止めるとすぐに閉じる（相手が閉じるのを待たない）', async () => {
+    const s = await startForStop();
+    try {
+      let accepted = 0;
+      s.app.server.on('connection', () => accepted++);
+      // ブラウザーが前もって開いておくつながりや、切られたあとに開き直したつながりのように、何も送らない
+      const quiet = await s.raw();
+      const idle = await s.raw();
+      idle.socket.write('GET /healthz HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n');
+      await until(() => responses(idle.bytes())[0]?.complete === true, 'healthz の答えが届く');
+      await until(() => accepted === 2, 'サーバーが2つのつながりを受け取る');
+      let stopped = false;
+      const stopping = s.app.stop(60_000);
+      void stopping.then(() => (stopped = true));
+      assert.equal(s.app.stop(0), stopping, '何度呼んでも、最初に始めた止め方の終わりを待つ');
+      await until(() => stopped && quiet.ended && idle.ended, 'サーバーが2つとも閉じて、止め終える');
+      assert.equal(quiet.bytes().length, 0);
+      assert.equal(responses(idle.bytes()).length, 1);
+    } finally {
+      await s.close();
+    }
+  });
+
+  test('猶予を過ぎても終わらない答えは、そこで切って閉じる（AIへの呼び出しも止める）', async () => {
+    const h = held(fakeClient(() => ({ content: [text('答え')], stop_reason: 'end_turn' })));
+    const s = await startForStop({ client: h.client });
+    try {
+      const res = await post(s.base + '/api/chat', QUESTION);
+      assert.equal(res.status, 200);
+      await until(() => h.signals.length === 1, 'AIを呼ぶ');
+      let stopped = false;
+      void s.app.stop(50).then(() => (stopped = true));
+      await until(() => stopped, '猶予（50ミリ秒）のあとで切って、止め終える');
+      // 答えは途中で切れた（終わりの done までは届かない）
+      await assert.rejects(res.text());
+      await until(() => h.signals[0]!.aborted, '切れたことに気づいて、AIへの呼び出しを止める');
+    } finally {
+      h.release();
+      await s.close();
+    }
+  });
+
+  test('止めはじめたあとに、答えている途中のつながりで続けて届いた質問は、受け付けずに 503 で断る。前の答えは最後まで届く', async () => {
+    const h = held(fakeClient(() => ({ content: [text('答え')], stop_reason: 'end_turn' })));
+    const s = await startForStop({ client: h.client });
+    let requests = 0;
+    s.app.server.on('request', () => requests++);
+    try {
+      const c = await s.raw();
+      c.socket.write(postText('/api/chat', JSON.stringify(QUESTION)));
+      await until(() => responses(c.bytes())[0]?.status === 200, '返事の頭が届く');
+      await until(() => h.signals.length === 1, 'AIを呼ぶ');
+      let stopped = false;
+      void s.app.stop(60_000).then(() => (stopped = true));
+      // 前の答えを待たずに、同じつながりで次の質問を送る
+      c.socket.write(postText('/api/chat', JSON.stringify(QUESTION)));
+      await until(() => requests === 2, 'サーバーが2つ目の質問を受け取る');
+      h.release();
+      await until(() => stopped && c.ended, '2つの答えを送り終えたところで、サーバーがつながりを閉じて、止め終える');
+      const [first, second, ...more] = responses(c.bytes());
+      assert.equal(more.length, 0);
+      assert.equal(first!.status, 200);
+      assert.ok(first!.complete);
+      assert.equal(doneOf(first!.body).stop, 'end');
+      assert.equal(second!.status, 503);
+      assert.ok(second!.complete);
+      // 断るときは、このつながりを閉じると伝える（開いたままにすると言っておいて閉じない）
+      assert.match(second!.head, /\r\nConnection: close(\r\n|$)/i);
+      // 2つ目は受け付けていない（数えていない・AIを呼んでいない）
+      assert.equal(s.app.daily.used, 1);
+      assert.equal(h.signals.length, 1);
+      assert.deepEqual(s.lines.map(l => (JSON.parse(l) as { status: number }).status), [200, 503]);
+    } finally {
+      h.release();
+      await s.close();
+    }
+  });
+
+  test('本文を読む前に断った質問のつながりは、止めても、残りの本文を受け取り終えてから閉じる（読み残したまま閉じると、送った答えが消えることがある）', async () => {
+    // 鍵がないので、chat は本文を読まずに 503 で断る
+    const s = await startForStop({ client: null });
+    try {
+      let accepted = 0;
+      s.app.server.on('connection', () => accepted++);
+      const c = await s.raw();
+      const body = JSON.stringify({ messages: [{ role: 'user', text: 'あ'.repeat(300) }] });
+      const head = `POST /api/chat HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Type: application/json\r\nContent-Length: ${Buffer.byteLength(body)}\r\n\r\n`;
+      // 頭と本文の始めだけを送る
+      c.socket.write(head + body.slice(0, 10));
+      await until(() => responses(c.bytes())[0]?.complete === true, '本文を読まずに断った答えが届く');
+      // 何も送っていないつながりを1つ並べて、止めたときにすぐ閉じるものが閉じ終えたことを知る
+      const quiet = await s.raw();
+      await until(() => accepted === 2, 'サーバーが2つのつながりを受け取る');
+      let stopped = false;
+      void s.app.stop(60_000).then(() => (stopped = true));
+      await until(() => quiet.ended, '何も送っていないつながりは、すぐ閉じる');
+      assert.equal(c.ended, false, '本文を受け取っている途中のつながりは、まだ閉じない');
+      assert.equal(stopped, false);
+      c.socket.write(body.slice(10));
+      await until(() => stopped && c.ended, '本文を受け取り終えたところで、サーバーがつながりを閉じて、止め終える');
+      const [r, ...more] = responses(c.bytes());
+      assert.equal(more.length, 0);
+      assert.equal(r!.status, 503);
+      assert.equal((JSON.parse(r!.body) as { error: { code: string } }).error.code, 'not_configured');
+    } finally {
+      await s.close();
+    }
+  });
+
+  test('書き終えたが、まだ相手に送りきっていない答えも、止めるときに切らない（読むのが遅い相手のまね）', async () => {
+    const s = await startForStop();
+    try {
+      let peer: Socket | undefined;
+      let res: ServerResponse | undefined;
+      s.app.server.once('connection', (sk: Socket) => (peer = sk));
+      s.app.server.on('request', (_q, r: ServerResponse) => (res = r));
+      const url = new URL(s.base);
+      const c = s.own(connect(Number(url.port), url.hostname));
+      // 読まない
+      c.pause();
+      await once(c, 'connect');
+      await until(() => !!peer, 'サーバーがつながりを受け取る');
+      // 相手が読まないうちに、送る分を、つながりの受け皿（OS が持つ分）からあふれるまでためる。読むのが遅い回線で、答えが送りきれずに残っているまね
+      const JUNK = 32 * 1024 * 1024;
+      peer!.write(Buffer.alloc(JUNK, 0x20));
+      assert.ok(peer!.writableLength > 0, 'サーバーの側に、送りきれない分が残っている');
+      c.write('GET /healthz HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n');
+      await until(() => !!res?.writableEnded, 'healthz の答えを書き終える');
+      assert.equal(res!.writableFinished, false, 'その答えは、まだ送りきっていない');
+      let stopped = false;
+      void s.app.stop(60_000).then(() => (stopped = true));
+      const got: Buffer[] = [];
+      let ended = false;
+      c.on('data', (d: Buffer) => got.push(d));
+      c.on('end', () => (ended = true));
+      c.resume();
+      await until(() => stopped && ended, '答えを送り終えたところで、サーバーがつながりを閉じて、止め終える');
+      const all = Buffer.concat(got);
+      assert.ok(all.length > JUNK, `届いたのは ${all.length} バイト`);
+      const [r, ...more] = responses(all.subarray(JUNK));
+      assert.equal(more.length, 0);
+      assert.equal(r!.status, 200);
+      assert.ok(r!.complete, '答えは最後まで届いた');
+      assert.equal((JSON.parse(r!.body) as HealthResponse).ok, true);
+    } finally {
+      await s.close();
+    }
+  });
+});
+
+describe('サーバーを起動して止める（main.ts）', () => {
+  const SERVER_DIR = join(dirname(fileURLToPath(import.meta.url)), '..');
+
+  test('SIGTERM：新しく受け付けるのをやめ、答えている途中の質問に最後まで答えてから、そのつながりを閉じて終える（終了コード 0）', async () => {
+    // AIの鍵は渡さない（外にはつながない）。テスト用のデータで、空いているポートに起動する
+    const env: NodeJS.ProcessEnv = { ...process.env, HOST: '127.0.0.1', PORT: '0', YUKUE_DATA_DIR: FIXTURE_DIR };
+    delete env.ANTHROPIC_API_KEY;
+    delete env.ANTHROPIC_AUTH_TOKEN;
+    const child = spawn(process.execPath, ['src/main.ts'], { cwd: SERVER_DIR, env, stdio: ['ignore', 'pipe', 'pipe'] });
+    let out = '';
+    child.stdout.on('data', d => (out += d));
+    child.stderr.on('data', d => (out += d));
+    let exit: number | null | undefined;
+    child.on('exit', code => (exit = code));
+    try {
+      await until(() => /起動しました：http:\/\/127\.0\.0\.1:\d+/.test(out), `サーバーが起動する\n${out}`);
+      const port = /起動しました：http:\/\/127\.0\.0\.1:(\d+)/.exec(out)![1];
+      const c = await raw(`http://127.0.0.1:${port}`);
+      // 質問の頭だけを送る。100 Continue が返る＝サーバーが質問を受け取った（本文は、止めはじめてから送る）
+      const body = JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'get_calendar', arguments: { limit: 1 } } });
+      c.socket.write(`POST /mcp HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Type: application/json\r\nAccept: application/json, text/event-stream\r\nContent-Length: ${Buffer.byteLength(body)}\r\nExpect: 100-continue\r\n\r\n`);
+      await until(() => /^HTTP\/1\.1 100 /.test(c.text()), '100 Continue が届く');
+      child.kill('SIGTERM');
+      await until(() => /止めます/.test(out), `止めはじめる\n${out}`);
+      c.socket.write(body);
+      await until(() => exit !== undefined, `サーバーが終わる\n${out}`);
+      assert.equal(exit, 0);
+      assert.match(out, /止めました/);
+      assert.ok(c.ended, 'サーバーがつながりを閉じた');
+      const [r, ...more] = responses(c.bytes());
+      assert.equal(more.length, 0);
+      assert.equal(r!.status, 200);
+      assert.ok(r!.complete, '答えは最後まで届いた');
+      const rpc = JSON.parse(r!.body) as { result: { structuredContent: { items: unknown[] } } };
+      assert.equal(rpc.result.structuredContent.items.length, 1);
+    } finally {
+      if (exit === undefined) child.kill('SIGKILL');
     }
   });
 });
