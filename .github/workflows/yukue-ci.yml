@@ -44,9 +44,9 @@ jobs:
       - name: Test
         run: npm test
 
-      # 保存した一覧（yukue/data）が、いまの分類の規則と、人が書いた動き（updates/curated.json）に合っているか（通信はしない）。
+      # 保存した一覧と「きょうの3件」（yukue/data）が、いまの分類の規則と、人が書いた動き（updates/curated.json）に合っているか（通信はしない）。
       # 合わないときは、yukue/collector で `node src/cli.ts reclassify` を実行して、結果をコミットする
-      - name: Stored list agrees with the rules and the hand-written entries
+      - name: Stored list and briefing agree with the rules and the hand-written entries
         run: node src/cli.ts reclassify --check
 
   server:

@@ -5,10 +5,10 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import type { JGrantsFile, RunReport, SourceStatus, UpdateItem, UpdatesFile } from '../../shared/types.ts';
+import type { Briefing, JGrantsFile, RunReport, SourceStatus, UpdateItem, UpdatesFile } from '../../shared/types.ts';
 import { stageOf } from '../src/classify.ts';
 import { allSources, classifyDefs, LIST_PAGES, RSS_FEEDS } from '../src/sources/registry.ts';
-import { mergeReportSources, mergeUpdates, reclassify, syncCurated, trackHealth, type HealthState } from '../src/store.ts';
+import { buildBriefing, mergeReportSources, mergeUpdates, reclassify, syncCurated, trackHealth, type HealthState } from '../src/store.ts';
 
 const NOW = new Date('2026-11-24T16:00:00Z');
 const CLI = fileURLToPath(new URL('../src/cli.ts', import.meta.url));
@@ -18,8 +18,9 @@ function status(over: Partial<SourceStatus> & { id: string }): SourceStatus {
 }
 
 /** 一時フォルダーをデータの置き場にして、コマンドを実行する。通信はしない命令だけを試す。 */
-function runCli(args: string[], report?: RunReport, env: Record<string, string> = {}, latest?: UpdatesFile, grants?: JGrantsFile, curated?: UpdatesFile) {
+function runCli(args: string[], report?: RunReport, env: Record<string, string> = {}, latest?: UpdatesFile, grants?: JGrantsFile, curated?: UpdatesFile, briefing?: Briefing) {
   const dir = mkdtempSync(join(tmpdir(), 'yukue-cli-'));
+  if (briefing) writeFileSync(join(dir, 'briefing.json'), JSON.stringify(briefing));
   if (curated) {
     mkdirSync(join(dir, 'updates'), { recursive: true });
     writeFileSync(join(dir, 'updates/curated.json'), JSON.stringify(curated));
@@ -306,6 +307,59 @@ test('reclassify：人が書いた動きを直したら、--check が知らせ�
   assert.doesNotMatch(none.out, /人が書いた動き/);
 });
 
+test('reclassify：きょうの3件が、いまの決まりで選び直すと変わるなら、--check が知らせ、当て直すと作った日のままで選び直す', () => {
+  // 一覧は、いまの規則で分類したものにしておく（ここで見るのは、3件のまとめだけ）
+  const mk = (id: string, title: string) => reclassify([item({ id, date: '2026-11-24', title })], classifyDefs()).items[0]!;
+  const items = [
+    mk('soumu:a', '令和8年度補正予算（第2号）の概要'),
+    mk('soumu:b', '令和8年度補正予算（第2号）の概要（別紙）'),
+    mk('soumu:c', '地方税法施行規則の見直しに関する取りまとめ'),
+    mk('soumu:d', '電波利用料の改定に関する答申')
+  ];
+  assert.ok(items.every(i => !i.noise && i.importance >= 45), '4件とも、まとめの候補になる重要度');
+  const latest: UpdatesFile = { generatedAt: '2026-11-24T22:00:00.000Z', items };
+  // まとめを作ったのは、一覧を最後に書いた時刻より前（日本時間では前の日）。選び直しは、まとめを作った日のままで行う
+  const asOf = new Date('2026-11-24T14:30:00.000Z');
+  const right = buildBriefing(items, null, asOf);
+  assert.equal(right.date, '2026-11-24');
+  assert.equal(right.items.length, 3);
+  assert.equal(right.items.some(x => x.id === 'soumu:b'), false, '題がほとんど同じ2つ目は、まとめに入らない');
+  // 前の決まりで選んだまとめ（同じ知らせが2つ入っている）
+  const ranked = [...items].sort((x, y) => y.importance - x.importance);
+  const stale: Briefing = { ...right, items: ranked.slice(0, 3).map(i => ({ id: i.id, text: i.summary || i.title })) };
+  assert.notDeepEqual(stale.items, right.items);
+
+  const check = runCli(['reclassify', '--check'], undefined, {}, latest, undefined, undefined, stale);
+  assert.equal(check.code, 1, check.out);
+  assert.match(check.out, /きょうの3件（briefing\.json）が、いまの決まりで選び直すと変わります/);
+  assert.deepEqual(JSON.parse(readFileSync(join(check.dir, 'briefing.json'), 'utf8')), stale, '--check では書き出さない');
+  const dry = runCli(['reclassify', '--dry-run'], undefined, {}, latest, undefined, undefined, stale);
+  assert.equal(dry.code, 0, dry.out);
+  assert.deepEqual(JSON.parse(readFileSync(join(dry.dir, 'briefing.json'), 'utf8')), stale, '--dry-run でも書き出さない');
+
+  const real = runCli(['reclassify'], undefined, {}, latest, undefined, undefined, stale);
+  assert.equal(real.code, 0, real.out);
+  assert.deepEqual(JSON.parse(readFileSync(join(real.dir, 'briefing.json'), 'utf8')), right, '作った日時も日付も、もとのまま');
+  assert.equal(readFileSync(join(real.dir, 'updates/latest.json'), 'utf8'), JSON.stringify(latest), '一覧は変わらないので、書き直さない（1字も）');
+  assert.equal(existsSync(join(real.dir, 'updates/archive')), false);
+  const after = spawnSync(process.execPath, [CLI, 'reclassify', '--check'], { encoding: 'utf8', env: { ...process.env, YUKUE_DATA_DIR: real.dir } });
+  assert.equal(after.status, 0, after.stdout + after.stderr);
+  assert.match(after.stdout, /きょうの3件も、いまの決まりで選んだものと同じです/);
+
+  // 人が書いた当日分のまとめは、選び直さない。まとめのファイルがなければ、まとめのことは言わない
+  const hand: Briefing = { date: '2026-11-24', generatedAt: '2026-11-24T14:30:00.000Z', method: 'curated', items: [{ id: 'soumu:d', text: '人が書いた' }] };
+  const kept = runCli(['reclassify'], undefined, {}, latest, undefined, undefined, hand);
+  assert.equal(kept.code, 0, kept.out);
+  assert.deepEqual(JSON.parse(readFileSync(join(kept.dir, 'briefing.json'), 'utf8')), hand);
+  assert.equal(runCli(['reclassify', '--check'], undefined, {}, latest, undefined, undefined, hand).code, 0);
+  for (const args of [['reclassify', '--check'], ['reclassify']]) {
+    const none = runCli(args, undefined, {}, latest);
+    assert.equal(none.code, 0, none.out);
+    assert.doesNotMatch(none.out, /きょうの3件/);
+    assert.equal(existsSync(join(none.dir, 'briefing.json')), false, '一覧が変わらなければ、まとめのファイルを新しく作らない');
+  }
+});
+
 test('実際のデータ：一覧の中の人が書いた動きは、curated.json と同じ（段階のほかは1字もちがわない）', () => {
   const dir = fileURLToPath(new URL('../../data/updates/', import.meta.url));
   const latest = JSON.parse(readFileSync(join(dir, 'latest.json'), 'utf8')) as UpdatesFile;
@@ -313,5 +367,14 @@ test('実際のデータ：一覧の中の人が書いた動きは、curated.jso
   const r = syncCurated(latest.items, curated.items);
   assert.deepEqual([r.changed.map(i => i.id), r.removed.map(i => i.id)], [[], []], 'ずれていたら、yukue/collector で `node src/cli.ts reclassify` を実行する');
   assert.equal(latest.items.filter(i => i.sourceId === 'curated').length, curated.items.length);
+});
+
+test('実際のデータ：きょうの3件は、いまの決まりで、作った日のままで選び直しても同じ', () => {
+  const dir = fileURLToPath(new URL('../../data/', import.meta.url));
+  const latest = JSON.parse(readFileSync(join(dir, 'updates/latest.json'), 'utf8')) as UpdatesFile;
+  const stored = JSON.parse(readFileSync(join(dir, 'briefing.json'), 'utf8')) as Briefing;
+  const again = buildBriefing(latest.items, stored, new Date(stored.generatedAt));
+  assert.deepEqual([again.date, again.method, again.items], [stored.date, stored.method, stored.items], 'ずれていたら、yukue/collector で `node src/cli.ts reclassify` を実行する');
+  assert.ok(stored.items.every(b => latest.items.some(i => i.id === b.id)), 'まとめの項目は、どれも一覧にある');
 });
 
