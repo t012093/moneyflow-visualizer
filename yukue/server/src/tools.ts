@@ -573,13 +573,13 @@ function programLite(p: Prog, today: string) {
 }
 
 /** Jグランツの補助金の受付の状態（きょうの日付で決める） */
-function jgrantStatus(g: JGrant, today: string): '受付中' | '受付開始前' | '締切済み' {
+function jgrantStatus(g: JGrant, today: string): '受付中' | '受付前' | '締切済み' {
   if (g.end && g.end < today) return '締切済み';
-  if (g.start && g.start > today) return '受付開始前';
+  if (g.start && g.start > today) return '受付前';
   return '受付中';
 }
 
-/** 締切を過ぎていないか（受付開始前のものは含む） */
+/** 締切を過ぎていないか（受付前のものは含む） */
 const jgrantNotClosed = (g: JGrant, today: string): boolean => !g.end || g.end >= today;
 
 /**
@@ -802,7 +802,7 @@ const findPrograms = tool({
   label: '制度・補助金をさがしています',
   description:
     '個人・家庭・事業者などが使える制度と補助金をさがします。2種類を分けて返します：人が公式ページをもとに整えた主な制度（curated）と、Jグランツ（国の補助金の電子申請サイト）に載っている補助金（jgrants）。' +
-    'Jグランツの補助金は、締切を過ぎたものを除いて返します（includeClosed で含められます）。受付開始前のものも含むので、項目ごとの status（受付中・受付開始前・締切済み）と openNow を伝えてください。' +
+    'Jグランツの補助金は、締切を過ぎたものを除いて返します（includeClosed で含められます）。受付前のものも含むので、項目ごとの status（受付中・受付前・締切済み）と openNow を伝えてください。' +
     '採択されたあとの手続き（交付申請・実績報告など）と練習用の窓口は、新しい申請の受付ではないので返しません。' +
     '立場・地域・ことば・いま受付中か・締切が何日以内か、で絞り込めます。「子育て世帯が使える制度は？」「東京都の中小企業向けの補助金」「締切が近い補助金」などを聞かれたら使います。' +
     'Jグランツの補助金には立場の情報がないので、立場では絞り込みません。対象になるかの判断はせず、条件は公式ページで確かめるよう伝えてください。' +
@@ -852,8 +852,8 @@ const findPrograms = tool({
           (q.includeClosed || jgrantNotClosed(g, today)) &&
           (!q.openNow || jgrantOpen(g, today)) &&
           (!until || (!!g.end && g.end >= today && g.end <= until));
-        // 受付中 → 受付開始前 → 締切済み の順に、その中は締切の近い順
-        const rankOf = (g: JGrant) => ['受付中', '受付開始前', '締切済み'].indexOf(jgrantStatus(g, today));
+        // 受付中 → 受付前 → 締切済み の順に、その中は締切の近い順
+        const rankOf = (g: JGrant) => ['受付中', '受付前', '締切済み'].indexOf(jgrantStatus(g, today));
         const soonest = (a: JGrant, b: JGrant) =>
           rankOf(a) - rankOf(b) || ((a.end ?? '9999') < (b.end ?? '9999') ? -1 : (a.end ?? '9999') > (b.end ?? '9999') ? 1 : 0);
         const hits = ts.length ? rank(jg.list, ts, soonest, keep) : jg.list.map(x => x.item).filter(keep).sort(soonest);

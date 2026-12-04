@@ -340,9 +340,9 @@ describe('find_programs', () => {
     assert.equal(last.id, 'a0WfQ000003CYIjUAO');
     assert.equal(last.status, '締切済み');
     assert.equal(last.openNow, false);
-    // 受付開始前
+    // 受付前
     const early = call('find_programs', { source: 'jgrants' }, data, '2026-04-01');
-    assert.ok(early.jgrants.items.some((g: { status: string; openNow: boolean }) => g.status === '受付開始前' && !g.openNow));
+    assert.ok(early.jgrants.items.some((g: { status: string; openNow: boolean }) => g.status === '受付前' && !g.openNow));
     // まとめて検索でも、締め切ったものは出さない
     const s = call('search', { query: 'ポスト5G' });
     assert.equal(s.groups.programs.items.filter((p: { from: string }) => p.from === 'Jグランツ').length, 0);
