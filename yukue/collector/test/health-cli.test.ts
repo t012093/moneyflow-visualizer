@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 import type { JGrantsFile, RunReport, SourceStatus, UpdateItem, UpdatesFile } from '../../shared/types.ts';
 import { stageOf } from '../src/classify.ts';
 import { allSources, classifyDefs, LIST_PAGES, RSS_FEEDS } from '../src/sources/registry.ts';
-import { mergeReportSources, reclassify, trackHealth, type HealthState } from '../src/store.ts';
+import { mergeReportSources, mergeUpdates, reclassify, syncCurated, trackHealth, type HealthState } from '../src/store.ts';
 
 const NOW = new Date('2026-11-24T16:00:00Z');
 const CLI = fileURLToPath(new URL('../src/cli.ts', import.meta.url));
@@ -18,8 +18,12 @@ function status(over: Partial<SourceStatus> & { id: string }): SourceStatus {
 }
 
 /** 一時フォルダーをデータの置き場にして、コマンドを実行する。通信はしない命令だけを試す。 */
-function runCli(args: string[], report?: RunReport, env: Record<string, string> = {}, latest?: UpdatesFile, grants?: JGrantsFile) {
+function runCli(args: string[], report?: RunReport, env: Record<string, string> = {}, latest?: UpdatesFile, grants?: JGrantsFile, curated?: UpdatesFile) {
   const dir = mkdtempSync(join(tmpdir(), 'yukue-cli-'));
+  if (curated) {
+    mkdirSync(join(dir, 'updates'), { recursive: true });
+    writeFileSync(join(dir, 'updates/curated.json'), JSON.stringify(curated));
+  }
   if (grants) {
     mkdirSync(join(dir, 'programs'), { recursive: true });
     writeFileSync(join(dir, 'programs/jgrants.json'), JSON.stringify(grants));
@@ -190,3 +194,105 @@ test('reclassify --check：保存した一覧と補助金の印が、いまの�
   const briefing = JSON.parse(readFileSync(join(real.dir, 'briefing.json'), 'utf8')) as { date: string };
   assert.equal(briefing.date, '2026-11-25');
 });
+
+/* ---------- 人が書いた動きの写し ---------- */
+
+const hand = (over: Partial<UpdateItem> & { id: string }): UpdateItem => item({
+  sourceId: 'curated', enriched: 'curated', ministry: 'こども家庭庁', importance: 58, firstSeen: '2026-11-24T09:00:00.000Z',
+  links: [{ name: 'e-Gov パブリック・コメント', url: `https://public-comment.e-gov.go.jp/pcm/detail?id=${over.id}` }], ...over
+});
+
+test('人が書いた動きの写し：curated.json を直すと、一覧の中の写しだけが入れかわり、ほかの項目と並びは動かない', () => {
+  const old = hand({ id: 'curated:boshi', date: '2026-11-19', type: 'system', title: '様式改正、意見を募集中', summary: '12月18日まで意見を募集している。', stage: stageOf('system', 1), deadline: '2026-12-18' });
+  const fixed = { ...old, title: '様式改正案への意見募集', summary: '意見募集の締切は2026年12月18日。' };
+  const a = item({ id: 'soumu:a', date: '2026-11-25' });
+  const b = item({ id: 'soumu:b', date: '2026-11-10' });
+  // 保存してある並びは、新しい順でなくても、そのまま保つ（写しは、もとの位置で入れかえる）
+  const list = [b, old, a];
+  const r = syncCurated(list, [fixed]);
+  assert.deepEqual(r.items, [b, fixed, a]);
+  assert.deepEqual([r.changed, r.removed], [[fixed], []]);
+  assert.equal(r.items[2], a, '集めた項目は、同じものをそのまま返す');
+  // 2回目は、もう変わるものがなく、配列もそのまま
+  const again = syncCurated(r.items, [fixed]);
+  assert.equal(again.items, r.items);
+  assert.deepEqual([again.changed, again.removed], [[], []]);
+});
+
+test('人が書いた動きの写し：消した項目は外し、足した項目は新しい順の位置に入れる', () => {
+  const gone = hand({ id: 'curated:gone', date: '2026-11-20' });
+  const kept = hand({ id: 'curated:kept', date: '2026-11-18' });
+  const added = hand({ id: 'curated:new', date: '2026-11-22' });
+  const a = item({ id: 'soumu:a', date: '2026-11-25' });
+  const b = item({ id: 'soumu:b', date: '2026-11-21' });
+  const c = item({ id: 'soumu:c', date: '2026-11-10' });
+  const r = syncCurated([a, b, gone, kept, c], [kept, added]);
+  assert.deepEqual(r.items.map(i => i.id), ['soumu:a', 'curated:new', 'soumu:b', 'curated:kept', 'soumu:c']);
+  assert.deepEqual([r.changed.map(i => i.id), r.removed.map(i => i.id)], [['curated:new'], ['curated:gone']]);
+  // いちばん古い項目は、最後に入る
+  assert.deepEqual(syncCurated([a], [hand({ id: 'curated:old', date: '2026-10-01' })]).items.map(i => i.id), ['soumu:a', 'curated:old']);
+});
+
+test('人が書いた動きの写し：法案を指す動きの段階は、実際の経過に合わせたものを保つ（文は curated.json のとおりに）', () => {
+  const keika = 'https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE342E.htm';
+  const law = hand({ id: 'curated:vat', date: '2026-11-06', type: 'tax', title: '消費税率を下げる法案', stage: stageOf('tax', 3), links: [{ name: '衆議院 議案経過', url: keika }] });
+  // 収集のとき、同じ経過のページを指す議案の段階が写しに入る（mergeUpdates）
+  const bill = item({ id: 'gian:kaku-222-1', sourceId: 'shugiin', date: '2026-11-20', type: 'tax', title: '消費税法の一部を改正する法律案', stage: stageOf('tax', 3, '参議院で審議中'), links: [{ name: '衆議院 議案経過', url: keika }] });
+  const merged = mergeUpdates([], [law], [bill], new Date('2026-11-25T00:00:00Z')).items;
+  assert.equal(merged.find(i => i.id === 'curated:vat')?.stage?.label, '参議院で審議中');
+  // そのあと人が題を直した：題は新しく、段階は実際の経過のまま
+  const edited = { ...law, title: '飲食料品の消費税率を1%に下げる法案' };
+  const r = syncCurated(merged, [edited]);
+  const copy = r.items.find(i => i.id === 'curated:vat');
+  assert.deepEqual([copy?.title, copy?.stage?.label], ['飲食料品の消費税率を1%に下げる法案', '参議院で審議中']);
+  // 何も直していなければ、写しはそのまま（収集のあとに当て直しても、差が出ない）
+  assert.deepEqual(syncCurated(merged, [law]).changed, []);
+  // 法案を指さない動きの段階は、curated.json に書いたものにする
+  const call = hand({ id: 'curated:boshi', date: '2026-11-19', stage: stageOf('system', 1) });
+  const moved = { ...call, stage: stageOf('system', 2) };
+  assert.equal(syncCurated([call], [moved]).items[0]?.stage?.index, 2);
+});
+
+test('reclassify：人が書いた動きを直したら、--check が知らせ、当て直すと一覧の写しとまとめに映る（集めた日時は進めない）', () => {
+  // 3件のまとめに入る日付にしておく（まとめは、作った日までの3日間の動きから選ぶ）
+  const old = hand({ id: 'curated:boshi', date: '2026-11-24', type: 'system', theme: 'social', title: '様式改正、意見を募集中', summary: '12月18日まで意見を募集している。', stage: stageOf('system', 1), deadline: '2026-12-18' });
+  const fixed = { ...old, title: '様式改正案への意見募集', summary: '意見募集の締切は2026年12月18日。' };
+  // 集めた項目は、いまの規則で分類したものにしておく（ここで見るのは、人が書いた動きの写しだけ）
+  const other = reclassify([item({ id: 'soumu:c', date: '2026-11-24', title: '令和8年度補正予算（第2号）の概要' })], classifyDefs()).items[0]!;
+  const latest: UpdatesFile = { generatedAt: '2026-11-24T22:00:00.000Z', items: [other, old] };
+  // 同じなら通る
+  const same = runCli(['reclassify', '--check'], undefined, {}, latest, undefined, { generatedAt: '', items: [old] });
+  assert.equal(same.code, 0, same.out);
+  assert.match(same.out, /人が書いた動きの写しも、updates\/curated\.json と同じです/);
+  // ずれていれば、終了コード1で知らせ、書き出さない
+  const check = runCli(['reclassify', '--check'], undefined, {}, latest, undefined, { generatedAt: '', items: [fixed] });
+  assert.equal(check.code, 1, check.out);
+  assert.match(check.out, /人が書いた動き（updates\/curated\.json）の写しが1件変わります/);
+  assert.match(check.out, /人が書いた動き（updates\/curated\.json）と合っていません/);
+  assert.deepEqual(JSON.parse(readFileSync(join(check.dir, 'updates/latest.json'), 'utf8')), latest, '--check では書き出さない');
+  // 当て直す
+  const real = runCli(['reclassify'], undefined, {}, latest, undefined, { generatedAt: '', items: [fixed] });
+  assert.equal(real.code, 0, real.out);
+  const written = JSON.parse(readFileSync(join(real.dir, 'updates/latest.json'), 'utf8')) as UpdatesFile;
+  assert.deepEqual(written, { generatedAt: latest.generatedAt, items: [other, fixed] });
+  const briefing = JSON.parse(readFileSync(join(real.dir, 'briefing.json'), 'utf8')) as { date: string; items: { id: string; text: string }[] };
+  assert.equal(briefing.date, '2026-11-25', '3件のまとめは、作った日のまま');
+  assert.deepEqual(briefing.items.find(b => b.id === fixed.id), { id: fixed.id, text: fixed.summary }, 'まとめにも、直した文が入る');
+  assert.equal(existsSync(join(real.dir, 'updates/archive')), false, '保管用ファイルには、人が書いた動きを入れない');
+  const after = spawnSync(process.execPath, [CLI, 'reclassify', '--check'], { encoding: 'utf8', env: { ...process.env, YUKUE_DATA_DIR: real.dir } });
+  assert.equal(after.status, 0, after.stdout + after.stderr);
+  // curated.json がないフォルダーでは、写しに触らない
+  const none = runCli(['reclassify', '--check'], undefined, {}, latest);
+  assert.equal(none.code, 0, none.out);
+  assert.doesNotMatch(none.out, /人が書いた動き/);
+});
+
+test('実際のデータ：一覧の中の人が書いた動きは、curated.json と同じ（段階のほかは1字もちがわない）', () => {
+  const dir = fileURLToPath(new URL('../../data/updates/', import.meta.url));
+  const latest = JSON.parse(readFileSync(join(dir, 'latest.json'), 'utf8')) as UpdatesFile;
+  const curated = JSON.parse(readFileSync(join(dir, 'curated.json'), 'utf8')) as UpdatesFile;
+  const r = syncCurated(latest.items, curated.items);
+  assert.deepEqual([r.changed.map(i => i.id), r.removed.map(i => i.id)], [[], []], 'ずれていたら、yukue/collector で `node src/cli.ts reclassify` を実行する');
+  assert.equal(latest.items.filter(i => i.sourceId === 'curated').length, curated.items.length);
+});
+

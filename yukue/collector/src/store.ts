@@ -253,6 +253,43 @@ function again(item: UpdateItem, defs: Map<string, { ministry: string; boost?: n
   return next;
 }
 
+/** 国会の議案の経過のページ。人が書いた動きの最初のリンクがこれなら、段階は実際の経過に合わせてある（mergeUpdates） */
+const BILL_PAGE_RE = /shugiin\.go\.jp\/.*\/keika\//;
+
+/**
+ * 人が書いた動き（updates/curated.json）を、手元の一覧に入っている写しへ当て直す。通信はしない。
+ * 一覧（updates/latest.json）は、人が書いた動きも入れた形で保存してあり、画面はそちらを読む。curated.json を直しても、
+ * 次に集めるまでは一覧の中の写しが古い文のままなので、reclassify コマンドでこれを当てる
+ * （CI は reclassify --check で、写しがずれたままの一覧を通さない）。
+ * - 写しは、curated.json の項目そのものにする。段階だけは、国会の議案の実際の経過に合わせてあることがあるので
+ *   （mergeUpdates）、最初のリンクが議案の経過のページなら、一覧にある段階を保つ
+ * - curated.json から消した項目は一覧からも外し、足した項目は一覧に入れる
+ * changed は中身が変わった（か、新しく入れた）写し、removed は外した写し。何も変わらなければ、もとの配列をそのまま返す。
+ */
+export function syncCurated(items: UpdateItem[], curated: UpdateItem[]): { items: UpdateItem[]; changed: UpdateItem[]; removed: UpdateItem[] } {
+  const stored = new Map(items.filter(i => i.sourceId === 'curated').map(i => [i.id, i] as const));
+  const changed: UpdateItem[] = [];
+  const hands = curated.map(c => {
+    const old = stored.get(c.id);
+    const next: UpdateItem = old?.stage && BILL_PAGE_RE.test(c.links[0]?.url ?? '') ? { ...c, stage: old.stage } : c;
+    if (old && JSON.stringify(old) === JSON.stringify(next)) return old;
+    changed.push(next);
+    return next;
+  });
+  const ids = new Set(curated.map(c => c.id));
+  const removed = [...stored.values()].filter(i => !ids.has(i.id));
+  if (!changed.length && !removed.length) return { items, changed, removed };
+  // 写しは、もとの位置で入れかえる（一覧のほかの項目の並びは動かさない）。新しく足した項目は、新しい順の位置に入れる
+  const byId = new Map(hands.map(h => [h.id, h] as const));
+  const out = items.flatMap(i => (i.sourceId !== 'curated' ? [i] : byId.has(i.id) ? [byId.get(i.id)!] : []));
+  for (const h of hands) {
+    if (stored.has(h.id)) continue;
+    const at = out.findIndex(x => byNewest(h, x) < 0);
+    out.splice(at < 0 ? out.length : at, 0, h);
+  }
+  return { items: out, changed, removed };
+}
+
 /** 月ごとの保管用ファイルに入っている項目を、すべて読む。 */
 export function readArchive(dataDir: string): UpdateItem[] {
   const dir = join(dataDir, 'updates/archive');

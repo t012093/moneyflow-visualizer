@@ -20,7 +20,7 @@ import { extractList } from './sources/list.ts';
 import { keepOfficialDocs, keepOfficialDocsOf } from './sources/official.ts';
 import { allSources, classifyDefs, officialSitesOf } from './sources/registry.ts';
 import type { Ctx } from './sources/types.ts';
-import { buildBriefing, loadState, mergeReportSources, mergeUpdates, readArchive, readJson, rebuildFromArchive, reclassify, saveState, trackHealth, writeArchive, writeJson, type HealthState } from './store.ts';
+import { buildBriefing, loadState, mergeReportSources, mergeUpdates, readArchive, readJson, rebuildFromArchive, reclassify, saveState, syncCurated, trackHealth, writeArchive, writeJson, type HealthState } from './store.ts';
 import { jstDate } from './text.ts';
 
 /** ほかのファイルが持つコマンドの説明を、前後の改行の付け方によらず、空行1つで区切って並べる */
@@ -46,6 +46,7 @@ const HELP = `ゆくえ 収集システム
   node src/cli.ts reclassify [--dry-run | --check]
       分類の規則を直したあと、通信をせずに、手元の一覧（updates/latest.json）と補助金の一覧（programs/jgrants.json）へ当て直す
       （collect も、前回までの一覧へ毎回当て直す）
+      人が書いた動き（updates/curated.json）を直したあとも、これで一覧の中の写しへ映す（画面は一覧のほうを読む）
         --check      書き出さずに確かめ、変わるものがあれば終了コード1で知らせる（CI で使う）
 
   node src/cli.ts compare [--models a,b] [--limit 件数] [--out ファイル]
@@ -264,8 +265,8 @@ async function discover(urls: string[]): Promise<number> {
 }
 
 /**
- * 分類の規則を、手元の一覧と補助金の一覧に当て直す。通信はしない。
- * check のときは書き出さず、変わるものがあれば1を返す（保存した一覧が、いまの規則と合っているかを CI で確かめる）。
+ * 分類の規則を、手元の一覧と補助金の一覧に当て直す。人が書いた動き（updates/curated.json）も、一覧の中の写しへ映す。通信はしない。
+ * check のときは書き出さず、変わるものがあれば1を返す（保存した一覧が、いまの規則と人が書いた動きに合っているかを CI で確かめる）。
  */
 function reclassifyLatest(dryRun: boolean, check: boolean): number {
   const file = join(DATA_DIR, 'updates/latest.json');
@@ -279,6 +280,11 @@ function reclassifyLatest(dryRun: boolean, check: boolean): number {
     console.log(`  ${was}  →  ${show(i) === was ? '（分類は同じ。題か説明を、いまの書き方に）' : show(i)}   ${i.title.slice(0, 44)}`);
   }
   for (const i of r.removed.slice(0, 40)) console.log(`  ${show(i)}  →  外す   ${i.title.slice(0, 44)}`);
+  // 人が書いた動きの写しを、いまの curated.json に合わせる（ファイルがないときは、写しに触らない）
+  const curated = readJson<UpdatesFile | null>(join(DATA_DIR, 'updates/curated.json'), null);
+  const hand = curated ? syncCurated(r.items, curated.items) : { items: r.items, changed: [], removed: [] };
+  for (const i of hand.changed) console.log(`  人が書いた動きの写しを、いまの updates/curated.json の内容に   ${i.title.slice(0, 44)}`);
+  for (const i of hand.removed) console.log(`  人が書いた動きの写しを外す（updates/curated.json にない）   ${i.title.slice(0, 44)}`);
   // 補助金の一覧の「採択のあとの手続き」の印も、題から付け直す
   const grantsFile = join(DATA_DIR, 'programs/jgrants.json');
   const grants = readJson<JGrantsFile | null>(grantsFile, null);
@@ -288,22 +294,25 @@ function reclassifyLatest(dryRun: boolean, check: boolean): number {
   console.log(`\n  ${r.changed.length}件の分類が変わりました（全${latest.items.length}件）。`);
   if (r.removed.length) console.log(`  ${r.removed.length}件は、いまの規則では一覧に載せないので外します。`);
   if (remarked) console.log(`  補助金の一覧（programs/jgrants.json）で、採択のあとの手続きの印が${remarked}件変わります。`);
-  const differs = r.changed.length + r.removed.length + remarked > 0;
+  const handN = hand.changed.length + hand.removed.length;
+  if (handN) console.log(`  人が書いた動き（updates/curated.json）の写しが${handN}件変わります。`);
+  const differs = r.changed.length + r.removed.length + remarked + handN > 0;
   if (check) {
-    if (differs) console.error('  保存した一覧が、いまの分類の規則と合っていません。`node src/cli.ts reclassify` を実行して、結果をコミットしてください。');
-    else console.log('  保存した一覧は、いまの分類の規則と合っています。');
+    if (differs) console.error('  保存した一覧が、いまの分類の規則か、人が書いた動き（updates/curated.json）と合っていません。`node src/cli.ts reclassify` を実行して、結果をコミットしてください。');
+    else console.log(`  保存した一覧は、いまの分類の規則と合っています。${curated ? '人が書いた動きの写しも、updates/curated.json と同じです。' : ''}`);
     return differs ? 1 : 0;
   }
   if (dryRun) { console.log('  --dry-run のため、書き出していません。'); return 0; }
-  if (r.changed.length || r.removed.length) {
+  if (r.changed.length || r.removed.length || handN) {
     const now = new Date();
     const briefingFile = join(DATA_DIR, 'briefing.json');
     const prevBriefing = readJson<Briefing | null>(briefingFile, null);
-    writeJson(file, { generatedAt: latest.generatedAt, items: r.items } satisfies UpdatesFile);
-    writeArchive(DATA_DIR, r.changed, now);
+    writeJson(file, { generatedAt: latest.generatedAt, items: hand.items } satisfies UpdatesFile);
+    // 保管用ファイルに入るのは、集めた項目だけ（人が書いた動きは curated.json にある）
+    if (r.changed.length) writeArchive(DATA_DIR, r.changed, now);
     // 3件のまとめは、作った日のままで選び直す（当て直しは新しく集めたわけではないので、日付を進めない）
     const asOf = new Date(prevBriefing?.generatedAt || latest.generatedAt || now.toISOString());
-    writeJson(briefingFile, buildBriefing(r.items, prevBriefing, asOf));
+    writeJson(briefingFile, buildBriefing(hand.items, prevBriefing, asOf));
   }
   if (grants && remarked) writeJson(grantsFile, { generatedAt: grants.generatedAt, items: marked } satisfies JGrantsFile);
   return 0;
