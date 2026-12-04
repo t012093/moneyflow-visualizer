@@ -191,7 +191,9 @@ const JGrantS = z.object({
   start: Ymd.nullable().catch(null),
   end: Ymd.nullable().catch(null),
   employees: z.string().nullable().catch(null),
-  url: z.string().refine(isHttps)
+  url: z.string().refine(isHttps),
+  // 採択のあとの手続きや練習用の窓口に、収集システムが付ける印（公募として数えない・並べない）
+  procedure: z.boolean().optional().catch(undefined)
 });
 
 const CalendarS = z.object({ date: Ymd, when: z.string().catch(''), title: z.string().min(1), note: z.string().catch(''), updateId: optStr });

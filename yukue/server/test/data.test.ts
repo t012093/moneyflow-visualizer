@@ -30,7 +30,9 @@ test('主なファイルを読み、形の合わない項目は1件ずつ捨て�
   assert.equal(b?.fy.label, '令和8年度');
   assert.ok(b?.entries.some(e => e.item.kind === 'drill' && e.item.id === 'o-admin'));
   assert.equal(data.curated()?.length, 3);
-  assert.equal(data.jgrants()?.list.length, 4);
+  assert.equal(data.jgrants()?.list.length, 5);
+  // 採択のあとの手続きの印は、そのまま読む（道具は、これを補助金として数えない）
+  assert.deepEqual(data.jgrants()?.list.filter(x => x.item.procedure).map(x => x.item.id), ['a0WJ200000CDprocMAD']);
   assert.equal(data.calendar()?.length, 5);
   assert.equal(data.briefing()?.items.length, 3);
   assert.ok(data.runs()?.sources.length);

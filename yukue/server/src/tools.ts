@@ -517,6 +517,12 @@ function jgrantStatus(g: JGrant, today: string): '受付中' | '受付開始前'
 /** 締切を過ぎていないか（受付開始前のものは含む） */
 const jgrantNotClosed = (g: JGrant, today: string): boolean => !g.end || g.end >= today;
 
+/**
+ * 新しく申し込む公募か。採択のあとの手続き（交付申請・実績報告など）と練習用の窓口（JGrant.procedure）は、
+ * Jグランツには「受付中」として載っているが、公募ではないので、補助金として数えない・並べない
+ */
+const jgrantIsCall = (g: JGrant): boolean => !g.procedure;
+
 function jgrantLite(g: JGrant, today: string) {
   return {
     id: g.id,
@@ -723,6 +729,7 @@ const findPrograms = tool({
   description:
     '個人・家庭・事業者などが使える制度と補助金をさがします。2種類を分けて返します：人が公式ページをもとに整えた主な制度（curated）と、Jグランツ（国の補助金の電子申請サイト）に載っている補助金（jgrants）。' +
     'Jグランツの補助金は、締切を過ぎたものを除いて返します（includeClosed で含められます）。受付開始前のものも含むので、項目ごとの status（受付中・受付開始前・締切済み）と openNow を伝えてください。' +
+    '採択されたあとの手続き（交付申請・実績報告など）と練習用の窓口は、新しい申請の受付ではないので返しません。' +
     '立場・地域・ことば・いま受付中か・締切が何日以内か、で絞り込めます。「子育て世帯が使える制度は？」「東京都の中小企業向けの補助金」「締切が近い補助金」などを聞かれたら使います。' +
     'Jグランツの補助金には立場の情報がないので、立場では絞り込みません。対象になるかの判断はせず、条件は公式ページで確かめるよう伝えてください。' +
     '主な制度に cutoffs（締切より前に済ませる手順の期限）があるときは、締切までの日数（daysLeft）より先に、その期限と残りの日数を伝えてください。passed が true の期限を過ぎた制度は、その手順を済ませた人だけが申請できます（status のとおりに伝え、「受付中」とは言わないでください）。',
@@ -766,6 +773,7 @@ const findPrograms = tool({
       else {
         const area = q.area ? norm(q.area) : null;
         const keep = (g: JGrant) =>
+          jgrantIsCall(g) &&
           (!area || norm(g.area).includes(area) || g.area.includes('全国')) &&
           (q.includeClosed || jgrantNotClosed(g, today)) &&
           (!q.openNow || jgrantOpen(g, today)) &&
@@ -780,6 +788,8 @@ const findPrograms = tool({
         sources.push(...items.map(g => ({ name: `Jグランツ：${g.title}`, url: g.url })));
         if (q.audience) notes.push('Jグランツの補助金には立場の情報がないため、立場では絞り込んでいません。');
         if (!q.includeClosed) notes.push('Jグランツの補助金は、締切を過ぎたものを除いています。');
+        const procedures = jg.list.filter(x => !jgrantIsCall(x.item) && jgrantNotClosed(x.item, today)).length;
+        if (procedures) notes.push(`Jグランツには、このほかに、採択されたあとの手続き（交付申請・実績報告など）や練習用の窓口が${procedures}件載っています。新しい申請の受付ではないので、除いています。`);
       }
     }
     if (notes.length) out.notes = notes;
@@ -825,8 +835,8 @@ const search = tool({
     }
     const jg = data.jgrants();
     if (jg) {
-      // 締切を過ぎた補助金は出さない
-      const hits = rank(jg.list, ts, () => 0, g => jgrantNotClosed(g, today));
+      // 締切を過ぎた補助金と、公募でないもの（採択のあとの手続きなど）は出さない
+      const hits = rank(jg.list, ts, () => 0, g => jgrantIsCall(g) && jgrantNotClosed(g, today));
       programTotal += hits.length;
       programs.push(...hits.slice(0, Math.max(0, n - programs.length)).map(g => ({ from: 'Jグランツ', ...jgrantLite(g, today) })));
     }
