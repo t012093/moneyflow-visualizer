@@ -127,11 +127,17 @@ test('きょうのまとめ：同じ発表元が同じ日に出した、題が�
   assert.equal(sameNotice(aiA, aiB), true);
   assert.equal(sameNotice({ ...aiA, originalTitle: '令和9年度予算編成の基本方針について' }, { ...aiB, title: aiA.title }), false, '整えた題が同じでも、もとの題がちがえば別の知らせ');
 
-  // 同じ知らせとは見ないもの：発表元がちがう、日がちがう、種類がちがう
-  const variants: [string, Partial<UpdateItem>][] = [['発表元', { sourceId: 'mof' }], ['日', { date: '2026-11-24' }], ['種類', { type: 'system' }]];
+  // 種類は見ない：題の1語のちがいで種類が分かれた、同じ形の知らせ（実際にあった組）
+  const use = item({ id: 'kakugi:use', sourceId: 'kakugi', type: 'budget', importance: 61, date: '2026-11-25', title: '令和8年度第2・四半期における予算使用の状況を国会及び国民に報告することについて' });
+  const treasury = { ...use, id: 'kakugi:treasury', type: 'system' as const, importance: 58, title: '令和8年度第2・四半期における国庫の状況を国会及び国民に報告することについて' };
+  assert.equal(sameNotice(use, treasury), true);
+  assert.deepEqual(buildBriefing([use, treasury, policy, low], null, NOW).items.map(i => i.id), ['kakugi:1', 'kakugi:use', 'mof:low']);
+
+  // 同じ知らせとは見ないもの：発表元がちがう、日がちがう、どちらかが法律か税
+  const variants: [string, Partial<UpdateItem>][] = [['発表元', { sourceId: 'mof' }], ['日', { date: '2026-11-24' }], ['法律', { type: 'law' }], ['税', { type: 'tax' }]];
   for (const [what, over] of variants) {
     const b = { ...a2, ...over };
-    assert.equal(sameNotice(a1, b), false, what);
+    assert.deepEqual([sameNotice(a1, b), sameNotice(b, a1)], [false, false], what);
     assert.deepEqual(buildBriefing([a1, b, low], null, NOW).items.map(i => i.id).sort(), ['jbaudit:1', 'jbaudit:2', 'mof:low'], what);
   }
 });
@@ -161,7 +167,11 @@ test('きょうのまとめ：閣議の案件と、同じ日に府省が出し�
   const treasuryMof = mof('treasury', '令和8年度第2・四半期国庫の状況報告書（財務省調査）', { type: 'system', importance: 57 });
   const fx = mof('fx', '外為法改正に伴う各種資料の公表について（ガイドライン・事前届出に係る添付書類）', { type: 'system', importance: 56 });
   assert.deepEqual([sameDecision(use, useMof), sameDecision(useMof, use), sameDecision(use, useOutline), sameDecision(treasury, treasuryMof)], [true, true, true, true]);
-  assert.deepEqual(buildBriefing([policy, use, useMof, useOutline, treasury, treasuryMof, fx], null, NOW).items.map(i => i.id), ['kakugi:policy', 'kakugi:use', 'kakugi:treasury']);
+  assert.deepEqual(buildBriefing([policy, use, useMof, useOutline, treasury, treasuryMof, fx], null, NOW).items.map(i => i.id), ['kakugi:policy', 'kakugi:use', 'mof:fx'], '2つの四半期の報告と、その財務省の発表4件が、1つの席に収まる');
+  assert.deepEqual(buildBriefing([policy, treasury, treasuryMof, fx], null, NOW).items.map(i => i.id), ['kakugi:policy', 'kakugi:treasury', 'mof:fx']);
+  // 別々のことが4つあっても、3件まで
+  const survey = mof('survey', '後見制度支援預貯金・後見制度支援信託の導入状況調査の結果', { type: 'system', importance: 46 });
+  assert.deepEqual(buildBriefing([survey, policy, use, useMof, fx], null, NOW).items.map(i => i.id), ['kakugi:policy', 'kakugi:use', 'mof:fx']);
   // 府省の発表のほうが重要度が高ければ、そちらを残す
   assert.deepEqual(buildBriefing([policy, { ...useMof, importance: 62 }, use, fx], null, NOW).items.map(i => i.id), ['kakugi:policy', 'mof:use', 'mof:fx']);
   // AIが題を整えた項目は、もとの題で見る
