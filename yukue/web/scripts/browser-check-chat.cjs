@@ -16,6 +16,8 @@
  * 質問の例は横に流れる1列で、キーボードで移ると全部見える。「AIとつなぐ」の最初の画面の、文の字数も出す。
  * 390px（本文にかぶさって開く）では、「AIに聞く」は対話の窓：role=dialog・aria-modal、うしろ（ヘッダー・本文・下のタブ）は触れない（inert）、
  * Tab・Shift+Tab は窓の中をめぐる、Esc で閉じて開いたボタンへフォーカスを戻す。1440px（横に並べて開く）では窓にしない。
+ * 測るのは、サイトの書体が入った状態（scripts/lib/faces.cjs）。代わりの書体（書体のスタイルシートを空で答える）でも、
+ * 320px と 1440px で、はみ出しをもう一度見る（サーバーなしの画面：答えを1つ出した「AIに聞く」と「AIとつなぐ」）。
  *
  * 使い方（yukue/web で。先に yukue/web と yukue/server で npm ci）：node scripts/browser-check-chat.cjs（npm run browser-check-chat）
  *   このスクリプトが、public/data が無ければ写し（sync-data）、3つの画面をビルドし（vite build）、
@@ -39,6 +41,7 @@ const fs = require('fs');
 const net = require('net');
 const os = require('os');
 const path = require('path');
+const faces = require('./lib/faces.cjs');
 
 const WEB = path.join(__dirname, '..');
 const SERVER = path.join(WEB, '../server');
@@ -176,6 +179,8 @@ async function run() {
   await setup();
   const tReady = Date.now();
   const browser = await chromium.launch();
+  // どの文脈も、サイトの書体が入った状態で測る（ここで1回だけ準備する。えらんだブロックだけ faces で別の状態にする）
+  const F = await faces.prepare(browser, { bases: CONFIGS.map(c => site(c.name) + '/'), check });
   const summary = [];
   try {
     const only = (process.env.YUKUE_CHAT_ONLY || '').split(',').filter(Boolean);
@@ -189,9 +194,11 @@ async function run() {
         }
       }
     }
+    if (!only.length || only.includes('local')) await fallbackPass(browser, F);
   } finally {
     await browser.close();
   }
+  F.report();
   console.log('\n---- まとめ ----');
   for (const s of summary)
     console.log(
@@ -202,6 +209,66 @@ async function run() {
   if (failures.length) {
     console.log(failures.join('\n'));
     process.exitCode = 1;
+  }
+}
+
+/**
+ * 代わりの書体：書体のスタイルシートを空で答え（書体は1つも届かない）、320px と 1440px で、はみ出しの見回りをもう一度。
+ * サーバーなしの画面（local）で、「AIに聞く」で答えを1つ出したところと、「AIとつなぐ」
+ */
+async function fallbackPass(browser, F) {
+  const BASE = site('local') + '/';
+  for (const width of [320, 1440]) {
+    const where = `代わりの書体/${width}`;
+    console.log(`\n== ${where} ==`);
+    const context = await browser.newContext({ viewport: { width, height: 844 }, deviceScaleFactor: 1, locale: 'ja-JP', faces: 'fallback' });
+    const blocked = new Set();
+    await context.route('**/*', route => {
+      const url = route.request().url();
+      if (url.startsWith(BASE)) return route.continue();
+      blocked.add(url);
+      return route.abort();
+    });
+    const page = await context.newPage();
+    const errors = [];
+    page.on('console', m => {
+      if (m.type() !== 'error' && m.type() !== 'warning') return;
+      const url = m.location().url || '';
+      if (m.type() === 'error' && blocked.has(url)) return;
+      errors.push(`${m.type()}: ${m.text()} ${url}`);
+    });
+    page.on('pageerror', e => errors.push('pageerror: ' + String(e)));
+    const sweep = async label => {
+      const m = await page.evaluate(() => {
+        const el = document.querySelector('#dock .msgs');
+        return { doc: document.documentElement.scrollWidth, body: document.body.scrollWidth, win: window.innerWidth, dock: el && el.offsetParent ? { scroll: el.scrollWidth, client: el.clientWidth } : null };
+      });
+      check(where, `横にはみ出さない（AIに聞くの中も）：${label}`, m.doc <= m.win && m.body <= m.win && (!m.dock || m.dock.scroll <= m.dock.client + 1), m);
+    };
+    await page.goto(BASE + '#home');
+    await page.waitForSelector('section.view[data-view="home"]');
+    // 広い画面では、はじめから開いている
+    if (!(await page.locator('#shell.dock-open').count())) {
+      await page.click(width < 760 ? '.tabbar button:has-text("AIに聞く")' : '.hdr .btn-ai');
+      await page.waitForSelector('#shell.dock-open');
+    }
+    await page.fill('#q', '防衛費は何に使われているの？');
+    await page.keyboard.press('Enter');
+    await page.waitForSelector('.dock .msg.ai');
+    await page.waitForSelector('.dock .send[aria-label="送信"]', { timeout: 20000 });
+    await sweep('かんたん応答');
+    if (width < 920) {
+      await page.click('.dock .dock-h .icon-btn');
+      await page.waitForSelector('#shell:not(.dock-open)');
+    }
+    await page.evaluate(() => {
+      window.location.hash = 'connect';
+    });
+    await page.waitForSelector('section.view[data-view="connect"]');
+    await sweep('AIとつなぐ');
+    await F.fallbackProof(page, where);
+    check(where, 'コンソールのエラー・警告がない', errors.length === 0, errors.slice(0, 5));
+    await context.close();
   }
 }
 

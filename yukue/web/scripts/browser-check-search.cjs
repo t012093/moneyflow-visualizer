@@ -37,10 +37,13 @@
  *          44px の高さで、文字がボタンの内側の余白に食いこまない）、動きを減らす設定。
  *          公募の動きの行：同じ公募の制度に締切より前の手順の期限があれば、時計を期限の前の日と次の日にして、
  *          期限までは「…まで（あと…日）」、過ぎたら「依頼済みの人だけ」（制度の行と同じことば）。
+ * 測るのは、サイトの書体が入った状態（scripts/lib/faces.cjs）。代わりの書体（書体のスタイルシートを空で答える）でも、
+ * 320px と 1440px で、はみ出しをもう一度見回す。
  */
 const { chromium } = require('playwright');
 const fs = require('fs');
 const path = require('path');
+const faces = require('./lib/faces.cjs');
 
 const BASE = process.env.YUKUE_URL || 'http://127.0.0.1:4173/';
 const SHOTS = process.env.YUKUE_SHOTS || '';
@@ -239,6 +242,8 @@ async function run() {
   console.log(`定例の発表だけのことば：${noiseWord || '（なし）'}、開いてみる案件：${matterPick ? matterPick.title : '（なし）'}`);
 
   const browser = await chromium.launch();
+  // どの文脈も、サイトの書体が入った状態で測る（ここで1回だけ準備する。えらんだブロックだけ faces で別の状態にする）
+  const F = await faces.prepare(browser, { bases: [BASE, BARE], check });
   const summary = [];
   const metrics = [];
 
@@ -620,6 +625,30 @@ async function run() {
     }
   }
 
+  /* ---------- 代わりの書体：書体のスタイルシートを空で答え（書体は1つも届かない）、320px と 1440px で、はみ出しの見回りをもう一度 ---------- */
+  for (const width of [320, 1440]) {
+    const where = `代わりの書体/${width}`;
+    console.log(`\n== ${where} ==`);
+    const { context, page, errors } = await newPage(browser, { viewport: { width, height: 800 }, faces: 'fallback' });
+    for (const [label, h] of [
+      ['何も打っていないとき', '#search'],
+      [`「${WORD}」`, '#search/' + encodeURIComponent(WORD)],
+      ['1つの種類', '#search/q=' + encodeURIComponent(WORD) + '&k=datasets'],
+      ['見つからないとき', '#search/' + encodeURIComponent(NOTHING)]
+    ]) {
+      await page.goto(BASE + h);
+      await page.waitForSelector('#v-search');
+      await waitLoaded(page);
+      const m = await page.evaluate(() => ({ doc: document.documentElement.scrollWidth, win: window.innerWidth }));
+      check(where, `横にはみ出さない：${label}`, m.doc <= m.win, m);
+      const out = await outside(page);
+      check(where, `本文の外にはみ出す要素がない：${label}`, out.length === 0, out);
+    }
+    await F.fallbackProof(page, where);
+    check(where, 'コンソールにエラー・警告がない', errors.length === 0, errors.slice(0, 5));
+    await context.close();
+  }
+
   /* ---------- 大きなデータが無いとき・読み込めないとき ---------- */
   for (const scheme of SCHEMES) {
     const where = `データが無い/${scheme}`;
@@ -740,7 +769,8 @@ async function run() {
       let release;
       const gate = new Promise(r => (release = r));
       let fail = mode === 'failed';
-      const { context, page, errors } = await newPage(browser, { viewport: { width: 390, height: 844 } }, async (route, url) => {
+      // 待っているあいだは、画面が書体を読まない（データが落ち着くのを待つ）ので、初めて開いた人と同じく書体を空で答える。読めないときは、そのあと書体が入る
+      const { context, page, errors } = await newPage(browser, { viewport: { width: 390, height: 844 }, faces: mode === 'waiting' ? 'fallback' : 'site' }, async (route, url) => {
         if (!LATE.test(url)) return route.continue();
         if (mode === 'waiting') {
           await gate;
@@ -822,6 +852,7 @@ async function run() {
         check(where, '打った文字はそのまま', (await page.inputValue('#sxQ')) === mword, await page.inputValue('#sxQ'));
         const real = errors.filter(e => !/status of 503/.test(e));
         check(where, 'コンソールに、503 のほかのエラーがない', real.length === 0, real.slice(0, 5));
+        if (mode === 'waiting') await F.fallbackProof(page, where);
       } finally {
         release();
         await context.close();
@@ -995,6 +1026,7 @@ async function run() {
   }
 
   await browser.close();
+  F.report();
 
   console.log('\n---- まとめ ----');
   for (const s of summary) console.log(`${s.where}: コンソールのエラー・警告 ${s.errors} 件`);

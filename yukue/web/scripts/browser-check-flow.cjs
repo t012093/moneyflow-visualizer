@@ -32,10 +32,13 @@
  * そのほか：事業のデータが無いとき・読み込めないとき（もう一度読み込む）、動きを減らす設定（直接のアドレスや「内訳を見る」でもすぐに動く。
  *          ここだけは書体を届かせずに測る）、
  *          390px での最初の画面の文字数と、ページの高さ（画面いくつ分か）を表に出す。
+ * 測るのは、サイトの書体が入った状態（scripts/lib/faces.cjs）。代わりの書体（書体のスタイルシートを空で答える）でも、
+ * 320px と 1440px で、はみ出しをもう一度見回す。
  */
 const { chromium } = require('playwright');
 const fs = require('fs');
 const path = require('path');
+const faces = require('./lib/faces.cjs');
 
 const BASE = process.env.YUKUE_URL || 'http://127.0.0.1:4173/';
 const SHOTS = process.env.YUKUE_SHOTS || '';
@@ -296,6 +299,8 @@ async function run() {
     else check(where, `${what}：狭い枠の行のラベルに、比べる相手（前年度の当初予算から）`, got.labels.length > 0 && got.labels.every(l => l === '"前年度の当初予算から"'), [...new Set(got.labels)]);
   };
   const browser = await chromium.launch();
+  // どの文脈も、サイトの書体が入った状態で測る（ここで1回だけ準備する。えらんだブロックだけ faces で別の状態にする）
+  const F = await faces.prepare(browser, { bases: [BASE], check });
 
   for (const scheme of SCHEMES) {
     for (const width of WIDTHS) {
@@ -758,7 +763,8 @@ async function run() {
       fontCss++;
       return route.fulfill({ status: 200, contentType: 'text/css', body: '' });
     };
-    const { context, page, errors } = await newPage(browser, { viewport: { width: 390, height: 844 }, reducedMotion: 'reduce' }, noFonts);
+    // 書体は、この確かめが自分で止める（noFonts）。共通の準備（scripts/lib/faces.cjs）は、ここでは何もしない
+    const { context, page, errors } = await newPage(browser, { viewport: { width: 390, height: 844 }, reducedMotion: 'reduce', faces: 'first-visit' }, noFonts);
     // 画面に描かれたページの位置を、1コマごとに覚える（そのコマを描いたあとに読むので、描く前に通るだけの位置は入らない）。
     // 一度に動けば、描かれる位置は「動く前」と「動いたあと」の2つだけ。なめらかに動けば、あいだの位置が何コマも描かれる。
     // 少しあとの2回の測り（y1 と y2）だけでは、短い距離をなめらかに動いたとき（0.15 秒より前に止まる）を見のがす
@@ -831,7 +837,28 @@ async function run() {
     await context.close();
   }
 
+  // 代わりの書体：書体のスタイルシートを空で答え（書体は1つも届かない）、320px と 1440px で、はみ出しの見回りをもう一度。
+  // 書体が届く前の画面と、書体を読めない人の画面も、はみ出さない
+  for (const width of [320, 1440]) {
+    const where = `代わりの書体/${width}`;
+    console.log(`== ${where} ==`);
+    const { context, page, errors } = await newPage(browser, { viewport: { width, height: width <= 600 ? 844 : 900 }, colorScheme: 'light', faces: 'fallback' });
+    await arrive(page, 'flow');
+    check(where, 'はみ出さない：全体の図', (await layoutProblems(page)).length === 0, await layoutProblems(page));
+    for (const u of groups) {
+      await arrive(page, 'flow/' + largest(u).id);
+      check(`${where} ${u.id}`, 'はみ出さない：内訳', (await layoutProblems(page)).length === 0, await layoutProblems(page));
+    }
+    await page.click('#v-flow .seg button:has-text("表")');
+    await page.waitForSelector('#v-flow .fv-tbl');
+    check(where, 'はみ出さない：内訳の表', (await layoutProblems(page)).length === 0, await layoutProblems(page));
+    await F.fallbackProof(page, where);
+    check(where, 'コンソールのエラーがない', errors.length === 0, errors.slice(0, 5));
+    await context.close();
+  }
+
   await browser.close();
+  F.report();
   console.log('\n' + report.join('\n'));
   console.log(`\n${checks} checks, ${failures.length} failures`);
   if (failures.length) {

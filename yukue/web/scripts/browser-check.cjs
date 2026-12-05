@@ -49,11 +49,14 @@
  *   ・日付の関数で扱えない日時（とても遠い年）：保存されていても画面は出る。そのファイルは、どこが読めないかを言って断る
  *   ・画面全体が出せないとき：サイトの名前と1文（320px でも名前）、読み込み直す・保存した設定を使わずに始める（消す前にファイルに保存。
  *     「やめる」でフォーカスを戻す）。起動のときに止まったときも
+ * 測るのは、サイトの書体が入った状態（scripts/lib/faces.cjs）。代わりの書体（書体のスタイルシートを空で答える）でも、
+ * 320px と 1440px で、どの画面もはみ出しとヘッダーの重なりをもう一度見回す。
  */
 const { chromium } = require('playwright');
 const fs = require('fs');
 const path = require('path');
 const { dayGuard } = require('./day-guard.cjs');
+const faces = require('./lib/faces.cjs');
 
 const BASE = process.env.YUKUE_URL || 'http://127.0.0.1:4173/';
 const SHOTS = process.env.YUKUE_SHOTS || '';
@@ -215,15 +218,13 @@ const agoAt = (iso, today) => {
   return `${Number(j.ymd.slice(5, 7))}月${Number(j.ymd.slice(8, 10))}日 ${Number(j.time.slice(0, 2))}:${j.time.slice(3)}（${n <= 0 ? 'きょう' : n === 1 ? 'きのう' : n + '日前'}）`;
 };
 /**
- * 書体が届くまで待つ。書体は、最初の画面が使えるようになり、データの読み込みが落ち着いてから読む（src/main.tsx・App.tsx）ので、
- * 書体の CSS が入る（@font-face が見える）のを待ってから、使っている書体がそろうのを待つ。書体を配らないビルドでは、すぐ戻る
+ * 書体がそろうのを待つ。共通の準備（scripts/lib/faces.cjs）の settle を呼ぶ：サイトの書体の文脈では、書体は文書のはじめから入り、
+ * 測る呼び出しも自分でそろえる。ここでは、それを先に済ませる。書体を配らないビルドや、ほかの状態の文脈では、すぐ戻る
+ * （書体の CSS が入るのを時間の上限まで待つことはしない）。準備（faces.prepare）のあとで使う
  */
+let settleFaces = null;
 async function fontsSettled(page) {
-  await page.waitForFunction(() => document.fonts.size > 0, null, { timeout: 8000 }).catch(() => undefined);
-  await page.evaluate(async () => {
-    await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
-    await document.fonts.ready;
-  });
+  await settleFaces(page);
 }
 
 /**
@@ -295,6 +296,10 @@ async function run() {
   else console.log('！！ データに日時が無いので、画面の時計は実際の時計のままです（締切に頼る確かめは、実際の日付で決まります）');
 
   const browser = await chromium.launch();
+  // どの文脈も、サイトの書体が入った状態で測る（ここで1回だけ準備する。えらんだブロックだけ faces で別の状態にする）。
+  // 時計の準備より先に置く（書体の init script が、時計を差しかえる前の本物のコマを覚える）
+  const F = await faces.prepare(browser, { bases: [BASE], check, skip });
+  settleFaces = F.settle;
   // どの文脈も、時計を NOW_MS から始める（時間は、そこから実際の速さで進む）。自分で時計を動かす確かめは、その中で setFixedTime・install を呼ぶ
   if (pinned != null) {
     const plainContext = browser.newContext.bind(browser);
@@ -1813,7 +1818,9 @@ async function run() {
       }
       const creditUrls = await page.locator('#about-credits a.credit-url').evaluateAll(as => as.map(a => ({ href: a.getAttribute('href'), lines: a.getClientRects().length, ws: getComputedStyle(a).whiteSpace })));
       check(where, 'このサイトについて：出典の URL は、折り返さないリンク', creditUrls.length === 2 && creditUrls.every(c => c.href.startsWith('https://') && c.lines === 1 && c.ws === 'nowrap'), creditUrls);
-      check(where, 'このサイトについて：書体の使う条件', aboutText.includes('SIL Open Font License 1.1') && aboutText.includes('IBM Plex Sans JP'), undefined);
+      // 書体を配らないビルド（VITE_YUKUE_FONTS=none）は、書体の使う条件の代わりに、配っていないと書く（src/views/AboutView.tsx の FONTS_SERVED）
+      if (F.served(BASE)) check(where, 'このサイトについて：書体の使う条件', aboutText.includes('SIL Open Font License 1.1') && aboutText.includes('IBM Plex Sans JP'), undefined);
+      else check(where, 'このサイトについて：書体を配らないビルドでは、配っていないと書く（書体の使う条件は出さない）', aboutText.includes('書体のファイルは配っていません') && !aboutText.includes('SIL Open Font License'), undefined);
       check(where, 'このサイトについて：提出は本人が行う（ログインの約束はしない）', aboutText.includes('提出は本人が行う') && aboutText.includes('登録もログインもいりません') && !aboutText.includes('ログインすると'), undefined);
       const aboutLinks = await page.locator('#v-about a[target="_blank"]').evaluateAll(as => as.map(a => a.getAttribute('href')));
       check(where, 'このサイトについて：外へのリンクは https だけ、新しいタブで', aboutLinks.length > 5 && aboutLinks.every(h => h.startsWith('https://')), aboutLinks.filter(h => !h.startsWith('https://')));
@@ -5476,11 +5483,87 @@ async function run() {
     }
   }
 
+  /* ---------- 代わりの書体：書体のスタイルシートを空で答え（書体は1つも届かない）、320px と 1440px で、どの画面もはみ出しの見回りをもう一度 ---------- */
+  // 書体が届く前の画面と、書体を読めない人の画面も、はみ出さず、ヘッダーが重ならない
+  for (const width of [320, 1440]) {
+    const where = `代わりの書体/${width}`;
+    console.log(`\n== ${where} ==`);
+    const context = await browser.newContext({ viewport: { width, height: 800 }, locale: 'ja-JP', faces: 'fallback' });
+    const blocked = new Set();
+    await context.route('**/*', route => {
+      const url = route.request().url();
+      if (url.startsWith(BASE)) return route.continue();
+      blocked.add(url);
+      return route.abort();
+    });
+    const page = await context.newPage();
+    const errors = [];
+    page.on('console', m => {
+      if (m.type() !== 'error' && m.type() !== 'warning') return;
+      const url = m.location().url || '';
+      if (!(m.type() === 'error' && blocked.has(url))) errors.push(`${m.type()}: ${m.text()} ${url}`);
+    });
+    page.on('pageerror', e => errors.push('pageerror: ' + String(e)));
+    const overlay = width < 1180;
+    const dock = async open => {
+      if ((await page.locator('#shell.dock-open').count()) === (open ? 1 : 0)) return;
+      await page.click(open ? (width < 760 ? '.tabbar button' : '.hdr .btn-ai') : '.dock .icon-btn');
+      await page.waitForSelector(open ? '#shell.dock-open' : '#shell:not(.dock-open)');
+    };
+    const go = async (hash, title) => {
+      await page.evaluate(h => {
+        window.location.hash = h;
+      }, hash);
+      await page.waitForSelector(`section.view[data-view="${hash.split('/')[0]}"]`);
+      await page.waitForFunction(t => document.title === t, title, { timeout: 8000 }).catch(() => undefined);
+    };
+    /** ページが横にはみ出さず、ヘッダーの部品がはみ出したり重なったりしない */
+    const sweep = async label => {
+      const r = await page.evaluate(() => {
+        const vis = el => !!el && el.getClientRects().length > 0 && getComputedStyle(el).visibility !== 'hidden';
+        const name = el => (el.getAttribute('aria-label') || el.textContent || el.className).trim().slice(0, 12);
+        const parts = [...document.querySelectorAll('.hdr .brand, .hdr .nav a, .hdr .hdr-act > *')].filter(vis).map(el => [el, el.getBoundingClientRect()]);
+        const bad = [];
+        for (let i = 0; i < parts.length; i++) {
+          const [ea, a] = parts[i];
+          if (a.left < -0.5 || a.right > innerWidth + 0.5) bad.push(`ヘッダーのはみ出し：${name(ea)}`);
+          for (let j = i + 1; j < parts.length; j++) {
+            const [eb, b] = parts[j];
+            if (a.left < b.right - 1 && b.left < a.right - 1 && a.top < b.bottom && b.top < a.bottom) bad.push(`ヘッダーの重なり：${name(ea)}／${name(eb)}`);
+          }
+        }
+        return { doc: document.documentElement.scrollWidth, body: document.body.scrollWidth, win: innerWidth, bad };
+      });
+      check(where, `横にはみ出さず、ヘッダーが重ならない：${label}`, r.doc <= r.win && r.body <= r.win && r.bad.length === 0, r);
+    };
+    await page.goto(BASE + '#home');
+    await page.waitForSelector('section.view[data-view="home"]');
+    if (overlay) await dock(false);
+    for (const v of VIEWS) {
+      await go(v, VIEW_TITLES[v]);
+      await sweep(v);
+    }
+    for (const d of deepViews) {
+      await go(`${d.view}/${d.id}`, `${d.name} ・ ${d.kind} ・ ${SITE}`);
+      await sweep(`${d.kind}（${d.id}）`);
+    }
+    for (const v of ['home', 'flow', 'find']) {
+      if (overlay) await dock(false);
+      await go(v, VIEW_TITLES[v]);
+      await dock(true);
+      await sweep(`${v}（AIに聞くを開く）`);
+    }
+    await F.fallbackProof(page, where);
+    check(where, 'コンソールにエラーや警告がない', errors.length === 0, errors.slice(0, 5));
+    await context.close();
+  }
+
   /* ---------- 書体：データの読み込みが落ち着いてから読む（データと通信を取り合わない）。CSS は小さく、使う太さだけ ---------- */
   {
     const where = '書体はデータのあと';
     console.log(`\n== ${where} ==`);
-    const context = await browser.newContext({ viewport: { width: 390, height: 844 }, locale: 'ja-JP' });
+    // 書体を取りに行く時期と CSS の大きさを確かめるので、共通の準備（scripts/lib/faces.cjs）は書体を入れない（初めて開いたときのまま）
+    const context = await browser.newContext({ viewport: { width: 390, height: 844 }, locale: 'ja-JP', faces: 'first-visit' });
     const log = [];
     let hold = true;
     let release;
@@ -5503,10 +5586,13 @@ async function run() {
     hold = false;
     release();
     await page.waitForSelector('#v-projects .pj-list > li', { timeout: 20000 });
-    await page.waitForFunction(() => document.fonts.size > 0, null, { timeout: 10000 }).catch(() => undefined);
+    // 書体を配らないビルド（VITE_YUKUE_FONTS=none）には、読む書体が無い（src/main.tsx）。読む時期と CSS の中身は見られない
+    const served = F.served(BASE);
+    if (served) await page.waitForFunction(() => document.fonts.size > 0, null, { timeout: 10000 }).catch(() => undefined);
     const fontsCss = log.find(x => /fonts-[^/]*\.css$/.test(x.path));
     const lastData = Math.max(...log.filter(x => x.path.startsWith('data/')).map(x => x.at));
-    check(where, 'データが届いて落ち着いたら、書体を読む', !!fontsCss && fontsCss.at >= lastData, { fontsCss: fontsCss && fontsCss.path, after: fontsCss ? fontsCss.at - lastData : null });
+    if (served) check(where, 'データが届いて落ち着いたら、書体を読む', !!fontsCss && fontsCss.at >= lastData, { fontsCss: fontsCss && fontsCss.path, after: fontsCss ? fontsCss.at - lastData : null });
+    else skip(where, 'データが届いて落ち着いたら、書体を読む・書体の CSS の中身', '書体を配らないビルド（VITE_YUKUE_FONTS=none）なので、読む書体が無い');
     if (fontsCss) {
       const css = await (await fetch(BASE + fontsCss.path)).text();
       const faces = css.match(/@font-face\s*\{[^}]*\}/g) || [];
@@ -5525,7 +5611,8 @@ async function run() {
   {
     const where = 'スクリプトが届かない';
     console.log(`\n== ${where} ==`);
-    const context = await browser.newContext({ viewport: { width: 320, height: 700 }, locale: 'ja-JP' });
+    // 書体は画面のスクリプトが読むので、スクリプトが届かない人には書体も届かない。共通の準備（scripts/lib/faces.cjs）は何もしない
+    const context = await browser.newContext({ viewport: { width: 320, height: 700 }, locale: 'ja-JP', faces: 'first-visit' });
     let blockJs = true;
     await context.route('**/*', route => {
       const url = route.request().url();
@@ -5751,7 +5838,8 @@ async function run() {
     const card = `[id="wm-${lateMatter.id}"]`;
     // 3秒おくれて届く案件のファイル
     for (const scheme of SCHEMES) {
-      const context = await browser.newContext({ viewport: { width: 390, height: 844 }, colorScheme: scheme });
+      // 届く前と後で入力欄の位置をくらべる。初めて開いた人には、どちらのときも書体はまだ無いので、書体を空で答えてそろえる
+      const context = await browser.newContext({ viewport: { width: 390, height: 844 }, colorScheme: scheme, faces: 'fallback' });
       await context.addInitScript(w => {
         if (!sessionStorage.getItem('yk-seeded')) {
           localStorage.setItem('yukue.watch', w);
@@ -5804,6 +5892,7 @@ async function run() {
       check(where, `届いても、ウォッチの中身（保存したもの）は変えない（${scheme}）`, !!saved && saved.matters.map(m => m.id).join() === lateMatter.id, saved);
       if (SHOTS) await page.screenshot({ path: path.join(SHOTS, `late-matters-landed-390-${scheme}.png`) });
       check(where, `コンソールにエラーや警告がない（${scheme}）`, errors.length === 0, errors.slice(0, 5));
+      await F.fallbackProof(page, `${where}（${scheme}）`);
       await context.close();
     }
 
@@ -6041,7 +6130,8 @@ async function run() {
     ];
     for (const size of [{ width: 390, height: 844 }, { width: 1440, height: 900 }]) {
       for (const c of cases) {
-        const context = await browser.newContext({ viewport: size });
+        // 書体は、この確かめが自分で止める（.woff2 を止める）。共通の準備（scripts/lib/faces.cjs）は何もしない
+        const context = await browser.newContext({ viewport: size, faces: 'first-visit' });
         if (holdWatch) {
           await context.addInitScript(w => {
             if (!sessionStorage.getItem('yk-seeded')) {
@@ -6126,7 +6216,8 @@ async function run() {
     ];
     for (const c of still) {
       for (const size of c.sizes) {
-        const context = await browser.newContext({ viewport: size });
+        // 書体は、この確かめが自分で止める（.woff2 を止める）。共通の準備（scripts/lib/faces.cjs）は何もしない
+        const context = await browser.newContext({ viewport: size, faces: 'first-visit' });
         if (holdWatch) {
           await context.addInitScript(w => {
             if (!sessionStorage.getItem('yk-seeded')) {
@@ -6485,6 +6576,7 @@ async function run() {
   }
 
   await browser.close();
+  F.report();
 
   console.log('\n---- まとめ ----');
   for (const s of summary) {

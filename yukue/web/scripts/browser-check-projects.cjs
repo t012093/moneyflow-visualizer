@@ -40,10 +40,13 @@
  *   ・部品「この区分の事業」：実際の内訳の主要経費で、幅 320・440・560px の枠に入る。予算（一般会計と特別会計）の大きい順で、
  *     特別会計から払う事業に印。予算の資料とのくらべ（ほぼ同じ／合わない）を一覧の下に1行で。くわしい説明と特別会計から払う事業の数は
  *     「数え方のちがい」にたたむ。最後に出典。読み込み中の形は、届いたあとと同じ高さ（色の凡例の行と、事業の行の高さ）で、届いても下が動かない
+ * 測るのは、サイトの書体が入った状態（scripts/lib/faces.cjs。部品だけのページにも、YUKUE_URL のビルドの書体を入れる）。
+ * 代わりの書体（書体のスタイルシートを空で答える）でも、320px と 1440px で、はみ出しをもう一度見回す。
  */
 const { chromium } = require('playwright');
 const fs = require('fs');
 const path = require('path');
+const faces = require('./lib/faces.cjs');
 
 const BASE = process.env.YUKUE_URL || 'http://127.0.0.1:4173/';
 const DEV = process.env.YUKUE_DEV_URL || '';
@@ -109,14 +112,13 @@ const latestSpent = p => {
 /**
  * 書体が届くまで待つ。書体は、最初の画面が使えるようになり、データの読み込みが落ち着いてから読む（src/main.tsx・App.tsx）。
  * 届くと文字の形が変わり、上の行の高さが数px変わる（ブラウザーは見ている所がずれないよう、スクロール位置を直す）。
- * 位置を測るまえに、書体がそろうのを待つ。書体を配らないビルドでは、すぐ戻る
+ * 位置を測るまえに、書体がそろうのを待つ。共通の準備（scripts/lib/faces.cjs）の settle を呼ぶ（サイトの書体の文脈では、書体は
+ * 文書のはじめから入り、測る呼び出しも自分でそろえる。ここでは、それを先に済ませる）。書体を配らないビルドや、ほかの状態の文脈では、
+ * すぐ戻る（書体の CSS が入るのを時間の上限まで待つことはしない）。準備（faces.prepare）のあとで使う
  */
+let settleFaces = null;
 async function fontsSettled(page) {
-  await page.waitForFunction(() => document.fonts.size > 0, null, { timeout: 8000 }).catch(() => undefined);
-  await page.evaluate(async () => {
-    await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
-    await document.fonts.ready;
-  });
+  await settleFaces(page);
 }
 
 async function getJson(file) {
@@ -218,10 +220,13 @@ async function run() {
   );
 
   const browser = await chromium.launch();
+  // どの文脈も、サイトの書体が入った状態で測る（ここで1回だけ準備する。えらんだブロックだけ faces で別の状態にする）
+  const F = await faces.prepare(browser, { bases: [BASE, ABSENT], pages: DEV ? [{ url: `${DEV}scripts/projects-cats.html`, from: BASE }] : [], check });
+  settleFaces = F.settle;
   const report = [];
 
-  const newPage = async (size, scheme, base = BASE) => {
-    const context = await browser.newContext({ viewport: { width: size.width, height: size.height }, colorScheme: scheme, deviceScaleFactor: 1, locale: 'ja-JP' });
+  const newPage = async (size, scheme, base = BASE, state) => {
+    const context = await browser.newContext({ viewport: { width: size.width, height: size.height }, colorScheme: scheme, deviceScaleFactor: 1, locale: 'ja-JP', faces: state });
     await context.route('**/*', route => (route.request().url().startsWith(base) ? route.continue() : route.abort()));
     const page = await context.newPage();
     const errors = [];
@@ -802,7 +807,8 @@ async function run() {
 
       /* ---------- 読み込み中：さがす欄は先に出ている ---------- */
       {
-        const { context: c3, page: p3, errors: e3 } = await newPage(size, scheme);
+        // 届く前と後で検索欄の位置をくらべる。初めて開いた人には、どちらのときも書体はまだ無いので、書体を空で答えてそろえる
+        const { context: c3, page: p3, errors: e3 } = await newPage(size, scheme, BASE, 'fallback');
         let release;
         const held = new Promise(r => (release = r));
         await c3.route('**/data/rs/index.json', async r => {
@@ -831,6 +837,7 @@ async function run() {
         const after = await p3.evaluate(() => ({ y: Math.round(document.querySelector('#pjQ').getBoundingClientRect().top), focus: document.activeElement && document.activeElement.id, hash: location.hash }));
         check(where, '読み込み中に打ったことばは残り、読み込めても検索欄は動かない', after.focus === 'pjQ' && after.hash === '#projects/' + paramsArg({ q: '保育' }) && after.y === st.y, { st, after });
         check(where, '読み込み中：コンソールのエラーがない', e3.length === 0, e3.slice(0, 5));
+        await F.fallbackProof(p3, where);
         await c3.close();
       }
 
@@ -1149,6 +1156,37 @@ async function run() {
     }
   }
 
+  /* ---------- 代わりの書体：書体のスタイルシートを空で答え（書体は1つも届かない）、320px と 1440px で、はみ出しの見回りをもう一度 ---------- */
+  {
+    const pages = ['projects', 'projects/tab=payees', 'projects/' + paramsArg({ m: ministryRank[0].id }), 'project/000001', 'payee/' + corps[0].id];
+    if (picks.exceed) pages.push('project/' + picks.exceed.id);
+    for (const w of [320, 1440]) {
+      const where = `代わりの書体/${w}`;
+      console.log(`\n== ${where} ==`);
+      const { context, page, errors } = await newPage({ width: w, height: 800 }, 'light', BASE, 'fallback');
+      for (const h of pages) {
+        await page.goto(BASE + '#' + h);
+        await page.waitForSelector(h.startsWith('payee/') ? '#v-payee .pj-title' : h.startsWith('project/') ? '#v-project .pj-title' : '#v-projects .pj-list > li');
+        const m = await page.evaluate(() => ({ doc: document.documentElement.scrollWidth, body: document.body.scrollWidth, win: innerWidth }));
+        check(where, `横にはみ出さない：${h}`, m.doc <= m.win && m.body <= m.win, m);
+        const clipped = await page.evaluate(() =>
+          [...document.querySelectorAll('.pj-yen')]
+            .filter(el => {
+              const b = el.getBoundingClientRect();
+              const p = el.parentElement.getBoundingClientRect();
+              return b.width > 0 && (b.right > p.right + 1 || b.left < p.left - 1) && b.right > 0;
+            })
+            .map(el => el.textContent)
+            .slice(0, 3)
+        );
+        check(where, `金額が枠からはみ出さない：${h}`, clipped.length === 0, clipped);
+      }
+      await F.fallbackProof(page, where);
+      check(where, 'コンソールのエラーがない', errors.length === 0, errors.slice(0, 5));
+      await context.close();
+    }
+  }
+
   /* ---------- 部品「この区分の事業」（開発サーバーで、部品だけを出す） ---------- */
   if (DEV) {
     const items = budget.use.flatMap(u => (u.drill ? u.drill.items : [])).filter(d => d.cats && d.cats.length);
@@ -1248,7 +1286,8 @@ async function run() {
 
       // 読み込み中の形：色の凡例の行と、事業の行の高さ（名前が2行の行の高さ）を、届いたあとと同じにとってある。
       // 事業が5件そろい、府省の行が折り返さなければ、一覧の高さも同じ（届いても、下の内容が動かない）
-      const { context: c3, page: p3 } = await newPage({ width: 1500, height: 900 }, scheme, DEV);
+      // 初めて開いた人には、読み込み中の形も届いた行も、書体が届く前に出る。部品だけのページは自分では書体を読まないので、初めて開いたときのまま（代わりの書体）でくらべる
+      const { context: c3, page: p3 } = await newPage({ width: 1500, height: 900 }, scheme, DEV, 'first-visit');
       let release;
       const held = new Promise(r => (release = r));
       await c3.route('**/data/rs/index.json', async r => {
@@ -1294,6 +1333,7 @@ async function run() {
   } else console.log('\n（YUKUE_DEV_URL が無いので、部品だけのページは確かめていません）');
 
   await browser.close();
+  F.report();
   console.log('\n' + report.join('\n'));
   console.log(`\n${checks} checks, ${failures.length} failures`);
   if (failures.length) {

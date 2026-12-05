@@ -41,6 +41,8 @@
  * 申請の準備：知らない制度・申請の準備ができない制度・制度の指定なし（記録を作らない）
  * 390px：押すところの高さ（44px 以上）、文字と背景のコントラスト（小さな文字）、文節で折り返す、選択欄の文字が切れない
  * そのほか：ほかの幅（320・600・760・919・920・1180px）でのはみ出し、動きを減らす設定。
+ * 測るのは、サイトの書体が入った状態（scripts/lib/faces.cjs）。代わりの書体（書体のスタイルシートを空で答える）でも、
+ * 320px と 1440px で、はみ出しと選択欄の文字をもう一度見る。
  */
 const { chromium } = require('playwright');
 const { execFileSync, spawn } = require('child_process');
@@ -49,6 +51,7 @@ const net = require('net');
 const os = require('os');
 const path = require('path');
 const { dayGuard } = require('./day-guard.cjs');
+const faces = require('./lib/faces.cjs');
 
 const WEB = path.join(__dirname, '..');
 /** YUKUE_URL が無ければ、ビルドして出すところから自分でする */
@@ -219,13 +222,15 @@ async function newPage(browser, opts, base, apiRoute) {
 
 /** マイページの選択欄のうち、いちばん長い選択肢の文字が欄に入りきらないもの */
 const selectsCut = page =>
-  page.evaluate(() => {
+  page.evaluate(async () => {
     const g = document.createElement('canvas').getContext('2d');
     const out = [];
     for (const e of document.querySelectorAll('#v-me select')) {
       if (!e.getBoundingClientRect().width) continue;
       const st = getComputedStyle(e);
       g.font = `${st.fontWeight} ${st.fontSize} ${st.fontFamily}`;
+      // 選んでいない選択肢の文字は、まだ画面に出ていないので、その文字の書体を読んでから測る（キャンバスは、読めていない書体を待たない）
+      await document.fonts.load(g.font, [...e.options].map(o => o.text).join(''));
       const longest = Math.max(...[...e.options].map(o => g.measureText(o.text).width));
       const need = Math.ceil(longest + parseFloat(st.paddingLeft) + parseFloat(st.paddingRight));
       if (e.clientWidth < need) out.push({ id: e.id, width: e.clientWidth, need });
@@ -298,6 +303,8 @@ async function run() {
   console.log(`data: programs ${programs.length}, today(JST) ${today}, 下書きを見る制度 ${draftTarget ? draftTarget.id : '-'}`);
 
   browser = await chromium.launch();
+  // どの文脈も、サイトの書体が入った状態で測る（ここで1回だけ準備する。えらんだブロックだけ faces で別の状態にする）
+  const F = await faces.prepare(browser, { bases: [BASE, AI_BASE], check });
   const summary = [];
   const metrics = [];
 
@@ -1411,7 +1418,8 @@ async function run() {
         }
         // 3秒おくれて届く・届く前に読み進めた：画面は動かさず、「読み込んでいます…」が、その補助金を開くボタンに入れかわる
         {
-          const { context, page } = await newPage(browser, { viewport: { width: size.width, height: size.height }, colorScheme: 'light' }, BASE);
+          // 届く前と後でカードの位置をくらべる。初めて開いた人には、どちらのときも書体はまだ無いので、書体を空で答えてそろえる
+          const { context, page } = await newPage(browser, { viewport: { width: size.width, height: size.height }, colorScheme: 'light', faces: 'fallback' }, BASE);
           let release;
           const gate = new Promise(r => (release = r));
           await context.route('**/data/programs/jgrants.json', async route => {
@@ -1441,6 +1449,7 @@ async function run() {
             (await segOn(page)) === 'すべての制度' && (await page.locator(`${arg} button:has-text("この補助金を見る")`).count()) === 1 && !!at0 && Math.abs(at1 - at0.top) <= 4,
             { seg: await segOn(page), at0, at1 }
           );
+          await F.fallbackProof(page, where);
           await context.close();
         }
       }
@@ -1507,6 +1516,32 @@ async function run() {
     check(where, 'コンソールのエラー・警告がない', errors.length === 0, errors);
   }
 
+  /* ---------- 代わりの書体：書体のスタイルシートを空で答え（書体は1つも届かない）、320px と 1440px で、はみ出しと選択欄をもう一度 ---------- */
+  for (const width of want('more') ? [320, 1440] : []) {
+    const where = `代わりの書体/${width}`;
+    console.log(`\n== ${where} ==`);
+    const { context, page, errors } = await newPage(browser, { viewport: { width, height: 800 }, faces: 'fallback' }, BASE);
+    await start(page, BASE, 'find');
+    await page.click('#v-find button:has-text("例でためす：子育て中の会社員")');
+    await page.waitForSelector('#v-find .fd-chips');
+    const views = [
+      ['制度をさがす', '', '#v-find'],
+      ['マイページ', 'me', '#v-me'],
+      ...(draftTarget ? [['申請の準備', 'apply/' + draftTarget.id, '#v-apply']] : [])
+    ];
+    for (const [label, hash, sel] of views) {
+      if (hash) await go(page, hash);
+      await noOverflow(page, check, where, label, sel);
+      if (hash === 'me') {
+        const cut = await selectsCut(page);
+        check(where, 'マイページの選択欄は、いちばん長い選択肢が切れない幅', (await page.locator('#pf-koyo').count()) === 1 && cut.length === 0, cut);
+      }
+    }
+    await F.fallbackProof(page, where);
+    await context.close();
+    check(where, 'コンソールのエラー・警告がない', errors.length === 0, errors);
+  }
+
   /* ---------- 動きを減らす ---------- */
   if (want('more')) {
     const where = '動きを減らす';
@@ -1530,6 +1565,7 @@ async function run() {
   }
 
   await browser.close();
+  F.report();
 
   console.log('\n---- まとめ ----');
   for (const s of summary) console.log(`${s.where}: コンソールのエラー・警告 ${s.errors} 件`);
