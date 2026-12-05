@@ -156,7 +156,7 @@ function writeListMark(mark: ListMark): void {
 
 /**
  * 出す件数（60件ずつふやす）と、一覧から1件を開いて「戻る」で戻ってきたときの位置。
- * 条件（arg）が変わったら60件に戻す。1件を開くときに、いまの件数と位置を一覧の履歴の項目（history.state）に書いておき、
+ * 条件（arg）が変わったら60件に戻す（同じ条件にまた戻ってきたときも、60件から）。1件を開くときに、いまの件数と位置を一覧の履歴の項目（history.state）に書いておき、
  * 「戻る」「進む」でその項目に戻ってきたときだけ、開く前の件数とスクロール位置にする。
  * パンくずやリンクで新しく一覧に来たときは、履歴の項目に何も書かれていないので、上（全体の姿）から見せる。
  * 画面に置く行は、多くても LIST_WINDOW 件（lib/projects.ts の listWindow）。「もっと見る」で上から外した行は、「前の60件を見る」でまた出す。
@@ -165,6 +165,9 @@ function writeListMark(mark: ListMark): void {
  */
 function useListPaging(arg: string, ready: boolean, total: number, head: RefObject<HTMLElement | null>) {
   const [paging, setPaging] = useState<{ key: string; limit: number }>({ key: arg, limit: PAGE_SIZE });
+  // 条件が変わったら、前の条件で出していた件数は、そこで捨てる。覚えたままにすると、同じ条件にまた戻ってきたとき
+  // （ことばを打って消した、選んだ府省を外した、並べ方を変えて「戻る」を押した）に、前の深さ（181〜420件目など）から始まってしまう
+  if (paging.key !== arg) setPaging({ key: arg, limit: PAGE_SIZE });
   const limit = paging.key === arg ? paging.limit : PAGE_SIZE;
   const { from, to } = listWindow(total, limit);
   const pending = useRef<{ y: number; limit: number } | null>(null);

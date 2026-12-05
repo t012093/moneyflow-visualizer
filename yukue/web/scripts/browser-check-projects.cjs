@@ -976,13 +976,17 @@ async function run() {
     for (let i = 0; i < 6; i++) await pressMore();
     const beforeType = await rowsNow();
     await page.locator('#pjQ').fill('補助');
-    await page.waitForFunction(() => /q=/.test(location.hash));
-    await page.waitForTimeout(200);
-    check(where, '深いところでことばを打つ：打つ前も240件まで、打つと60件から', beforeType === WINDOW && (await rowsNow()) <= 60, { beforeType, after: await rowsNow() });
+    // 打ったことばで絞った一覧（件数の行が、全件ではない数で始まる）が出るのを待つ
+    await page.waitForFunction(t => { const c = document.querySelector('#v-projects .pj-res > .feed-more:not(#pjEarlier) .cap'); return /q=/.test(location.hash) && c && !c.textContent.startsWith(t); }, `${num(total)}件のうち、`);
+    check(where, '深いところでことばを打つ：打つ前も240件まで、打つと60件から', beforeType === WINDOW && (await rowsNow()) <= 60 && (await page.locator('#pjEarlier').count()) === 0, { beforeType, after: await rowsNow(), label: await label() });
+    // 条件を元に戻す（打ったことばを消す）：同じ条件にまた来ても、前に出していた件数（181〜420件目）は引き継がず、60件から。
+    // アドレスが変わっても、一覧が描き直されるまでは、前の条件（「補助」）の一覧が画面に残っている（遅い機械では、その間に次の行まで進む）。
+    // 条件なしの一覧（全件の件数の行）が出るのを待ってから、読む・押す
+    await page.locator('#pjQ').fill('');
+    await page.waitForFunction(t => { const c = document.querySelector('#v-projects .pj-res > .feed-more:not(#pjEarlier) .cap'); return !/q=/.test(location.hash) && c && c.textContent.startsWith(t); }, `${num(total)}件のうち、`);
+    check(where, '打ったことばを消して元の条件に戻すと、60件から（前に出していた件数は引き継がない）', (await rowsNow()) === 60 && (await page.locator('#pjEarlier').count()) === 0 && (await label()) === `${num(total)}件のうち、60件を表示しています`, { rows: await rowsNow(), label: await label() });
     if (size.width < 1440) {
-      // いちばん下まで（5,000件あまり）：置く行は240件のまま。最後は件数の行だけ
-      await page.goto(BASE + '#projects/sort=rate');
-      await page.waitForSelector('#v-projects .pj-list > li');
+      // いちばん下まで（5,000件あまり）：置く行は240件のまま。最後は件数の行だけ。上で確かめた「執行率の順・条件なし・60件」から押していく
       let presses = 0;
       let peak = 0;
       while ((await moreBtn().count()) && presses < 200) {
@@ -1032,6 +1036,9 @@ async function run() {
       console.log(`\n== ${where} ==`);
       const { context, page, errors } = await newPage({ name: String(width), width, height: width > 1000 ? 900 : 844 }, scheme);
       for (const [arg, rate] of [['', false], ['sort=rate', true], ['sort=request', false], [paramsArg({ q: '研究', sort: 'rate' }), true], ['tab=payees', false]]) {
+        // 並べ方ごとに、開き直した画面で読む（「はじめの画面」）。アドレスだけを変えると、一覧が描き直されるまで、前の並べ方の一覧
+        // （ことばで絞るときは、絞る前の一覧）が画面に残っていて、遅い機械ではそれを読んでしまう
+        await page.goto('about:blank');
         await page.goto(BASE + '#projects/' + arg);
         await page.waitForSelector('#v-projects .pj-list a.pj-row');
         if (width < 1180 && (await page.locator('#shell.dock-open').count())) await page.click('.dock .icon-btn');
