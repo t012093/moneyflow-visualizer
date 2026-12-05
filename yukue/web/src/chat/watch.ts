@@ -1,5 +1,5 @@
 /**
- * 「AIに聞く」のうち、ウォッチに関わる聞き方。ほかの聞き方より先に、手元の規則で答える（プロトタイプの watchAnswer）。
+ * 「AIに聞く」のうち、ウォッチに関わる聞き方。ほかの聞き方より先に、手元の規則で答える（デザインのファイル design/yukue-sample/index.html の watchAnswer にあたる）。
  *   ・「〜は、その後どうなった？」……案件の進み具合と、まだ決まっていないこと（「この件」なら、政策の動きで開いている項目）
  *   ・「〜が決まったら教えて」……その案件をウォッチに足す（決まっていない点の名前が入っていれば、その点を答える）
  *   ・「〜が出たら教えて」「〜を待ち受けたい」……条件にして待ち受ける（近い条件がすでにあれば、それを使う）
@@ -20,17 +20,26 @@ import {
   deadlineRank,
   deadlineTile,
   exampleConditions,
+  gapNote,
   hitsOf,
   isFreshEvent,
+  isSavable,
   jgrantKey,
   nearCondition,
+  noAudNote,
   readCond,
+  readsNothing,
   standPhrase,
   summarizeWatch,
   type Condition,
   type DeadlineTile,
   type WatchState,
-  type WatchSummary
+  type WatchSummary,
+  wordMissMoreText,
+  wordMissesOf,
+  wordMissText,
+  wordMissWholeText,
+  wordLines
 } from '../lib/watch.ts';
 import type { Matter, OpenPoint, SourceLink } from '../types.ts';
 import { AI_MARK_TEXT, aiWritten, matterAi, matterCall, matterStepName, safeLinks, stepLabel, type CallState } from '../lib/updates.ts';
@@ -252,8 +261,13 @@ function matterAnswer(q: string, ctx: ChatContext): ChatReply | null {
   };
 }
 
+/** 条件の欄を1行ずつ。ことばは組ごとに（組の中は「か」でつなぎ、組が2つ以上なら、どれも題にあるものだけと言う） */
 const condLines = (c: Condition, themeName: (t: Condition['theme'][number]) => string): string[] =>
-  COND_FIELDS.filter(k => c[k].length).map(k => `・${COND_LABELS[k]}：${(k === 'theme' ? c.theme.map(themeName) : c[k]).join('・')}`);
+  COND_FIELDS.filter(k => c[k].length).map(k => {
+    if (k !== 'words') return `・${COND_LABELS[k]}：${(k === 'theme' ? c.theme.map(themeName) : c[k]).join('・')}`;
+    const lines = wordLines(c);
+    return `・${COND_LABELS[k]}：${lines.join('、')}${lines.length > 1 ? '（どれも題にあるものだけ）' : ''}`;
+  });
 
 function standHelp(ctx: ChatContext): string {
   const ex = exampleConditions(ctx.model.watchIndex, ctx.today, ctx.model.themeName, undefined, [], 1)[0]?.phrase ?? '省エネの補助金';
@@ -340,10 +354,18 @@ export function watchAnswer(q: string, ctx: ChatContext): ChatReply | null {
   if (set || follow || stand) {
     const p = standPhrase(q);
     const c = p ? readCond(p, state.pf) : null;
-    if ((set || follow) && (!c || (c.words[0] === p && !c.kind.length))) {
+    // ことばから種類も地域も読めず、言い方を分けただけのことばしか無ければ、案件の名前として聞かれたとみなす
+    if ((set || follow) && (!c || readsNothing(c, p))) {
       return { text: 'どの案件のことか、分かりませんでした。案件の名前を入れるか、「政策の動き」で項目を開いてから、もう一度聞いてください。' };
     }
     if (!c) return { text: standHelp(ctx), action: { label: 'ウォッチを開く', run: { kind: 'watch', target: 'w-stand' } } };
+    // 地域だけを言ったとき（「東京都」）は、どれにも合ってしまうので足さない（ウォッチの欄で入れたときと同じ）
+    if (!isSavable(c)) {
+      return {
+        text: `「${c.q}」は地域だけなので、待ち受けにできません。地域のほかに、種類・ことば・対象のどれか1つが要ります（「省エネの補助金」のように）。`,
+        action: { label: 'ウォッチを開く', run: { kind: 'watch', target: 'w-stand' } }
+      };
+    }
     const near = nearCondition(state.watch.conds, c);
     // 近い条件で待ち受けていても、このタブの中だけなら（保存できていない）、出たら知らせる約束は言わない
     const kept = !!near && onlyHere(ctx, w => !!nearCondition(w.conds, c));
@@ -352,11 +374,32 @@ export function watchAnswer(q: string, ctx: ChatContext): ChatReply | null {
     // 合うものの名前は1行に1つ（題の中にも「、」があるので、つなげると区切りが分からない）。
     // AIが書いた題の行にだけ、題の前に［AI要約］。残りは、最後の1行に数で
     const names = hits.slice(0, 3).map(h => `・${h.c.ai ? AI_MARK_TEXT : ''}${h.c.title}`);
-    const head = [`${near ? 'すでに、近い条件で待ち受けています' : '待ち受けに足しました'}：「${s.q}」`, ...condLines(s, model.themeName)];
+    // 前の読み方で保存した近い条件は、入れたことばとちがうことがある。そのときは、ちがいも言う（ウォッチの札と同じ一言）
+    const gap = near ? gapNote(near, x => hitsOf(x, model.watchIndex, today, model.themeName).length, state.pf) : null;
+    const head = [`${near ? 'すでに、近い条件で待ち受けています' : '待ち受けに足しました'}：「${s.q}」`, ...condLines(s, model.themeName), ...(gap ? [gap] : [])];
     // 受付中の補助金がまだ届いていない・読めなかったら、いま合うものの数に入っていないと言う（0件とは言わない）
     const grants = grantsLate(ctx);
+    // 対象を条件にしていて、だれ向けかがデータに書かれていないものも合っていれば、その数も言う（ウォッチの札と同じ一言）
+    const noAud = noAudNote(hits.filter(h => h.noAud).length, hits.length, false);
+    // 何にも合わないときは、合わないわけになっていることば（題に無いことば）と、はずしたときの数（ウォッチの下書き・札の行と同じことば）と、はずし方。
+    // 受付中の補助金が届いていない・読めなかったときは、「題に無い」と言い切れないので言わない
+    // どの組を1つはずしても合うものが出ないとき（whole）は、ことばをどれもはずした条件に合う数と、まとめてはずすボタンのことを言う
+    const miss = !hits.length && !grants && s.words.length ? wordMissesOf(s, model.watchIndex, today, model.themeName) : null;
+    const missLines = miss
+      ? [
+          ...miss.shown.map(f => `${wordMissText(f)}。`),
+          ...(miss.more ? [`${wordMissMoreText(miss.more)}。`] : []),
+          ...(miss.whole
+            ? [`${wordMissWholeText(miss.whole.rest)}。`, 'ウォッチのこの待ち受けで「どれもはずす」を押すと、ことばをまとめてはずせます。']
+            : miss.shown.some(f => f.rest !== null)
+              ? ['ウォッチのこの待ち受けで「はずす」を押すと、このことばをはずせます。']
+              : [])
+        ]
+      : [];
     const now = [
       ...(hits.length ? [`条件に合うものが、いま${hits.length}件あります。`, ...names, ...(hits.length > names.length ? [`ほか${hits.length - names.length}件`] : [])] : []),
+      ...missLines,
+      ...(noAud ? [noAud] : []),
       ...(grants ? [LATER_GRANTS[grants]] : [])
     ];
     return {

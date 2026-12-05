@@ -1,18 +1,18 @@
 /* ゆくえの画面のスタイル。
-   「ここから：プロトタイプ」〜「ここまで：プロトタイプ」は design/yukue-sample/index.html の <style> をそのまま写したもの。
-   色・余白・書体の変数（トークン）もプロトタイプと同じ。追加した分は、いちばん下にまとめている。 */
+   「ここから：デザインのファイル」〜「ここまで：デザインのファイル」は、デザインのファイル design/yukue-sample/index.html の <style> をそのまま写したもの。
+   色・余白・書体の変数（トークン）もデザインのファイルと同じ。追加した分は、いちばん下にまとめている。 */
 
-/* ---------- 土台（プロトタイプを包んでいたページの初期値） ---------- */
+/* ---------- 土台（デザインのファイルを包んでいたページの初期値） ---------- */
 :root{color-scheme:light;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
 body{margin:0;font:14px system-ui,sans-serif}
 img{max-width:100%}
 [hidden]{display:none!important}
 
-/* ---------- ここから：プロトタイプ ---------- */
+/* ---------- ここから：デザインのファイル ---------- */
 /* Layout: 藍のインクで刷った公文書を、流れ図が主役のアプリに。上にナビ、中央に本文、右に常設の「AIに聞く」。 */
 :root{
   --plane:#f2f4f8; --surface:#ffffff; --surface-2:#f5f6fa;
-  /* --ink-3 は、プロトタイプの #687188 から少し濃くした（下地 --plane の上の小さい文字が 4.43:1 で、4.5:1 に足りなかった。いまは 5.05:1） */
+  /* --ink-3 は、デザインのファイルの #687188 から少し濃くした（下地 --plane の上の小さい文字が 4.43:1 で、4.5:1 に足りなかった。いまは 5.05:1） */
   --ink:#10172a; --ink-2:#46506a; --ink-3:#5f6880;
   --line:#dfe4ec; --line-2:#c7cedb;
   --accent:#1b3f8f; --accent-solid:#1b3f8f; --on-accent:#ffffff; --accent-wash:#e8edf9;
@@ -131,7 +131,6 @@ ol,ul{padding:0;list-style:none}
 .tile-v{font-size:26px;font-weight:600;line-height:1.25;white-space:nowrap}
 .tile-v small{font-size:.5em;font-weight:600;margin-left:.15em}
 .tile-d{font-size:12px;color:var(--ink-3)}
-.spark{width:100%;height:36px;margin-top:6px;display:block;overflow:visible}
 .rows{border-top:1px solid var(--line)}
 .row{display:grid;grid-template-columns:92px minmax(0,1fr);gap:2px 14px;padding:11px 0;border-bottom:1px solid var(--line);font-size:13.5px;width:100%}
 .row-d{font-family:var(--font-mono);font-size:12px;color:var(--ink-2);padding-top:2px}
@@ -219,10 +218,6 @@ button.row:hover .row-t{color:var(--accent)}
 .d-h1{display:flex;align-items:center;gap:9px;font-size:18px;font-weight:700;line-height:1.35}
 .d-h1 .dot{width:12px;height:12px}
 .d-desc{color:var(--ink-2);font-size:13px}
-.d-figs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:1px;background:var(--line);border:1px solid var(--line);border-radius:10px;overflow:hidden}
-.d-figs div{background:var(--surface);padding:9px 10px;min-width:0}
-.d-figs dt{font-size:11px;color:var(--ink-3)}
-.d-figs dd{font-size:15px;font-weight:600;white-space:nowrap}
 .d-sub{font-size:12px;font-weight:700;color:var(--ink-2);display:flex;justify-content:space-between;align-items:baseline;gap:8px;margin-bottom:4px}
 .d-sub small{font-weight:400;color:var(--ink-3);font-size:11px}
 .trend{width:100%;height:auto;display:block;overflow:visible;touch-action:pan-y}
@@ -327,7 +322,6 @@ button.row:hover .row-t{color:var(--accent)}
 .ta{width:100%;min-width:0;border:1px solid var(--line-2);border-radius:10px;background:var(--surface);color:var(--ink);padding:8px 10px;font:inherit;font-size:14px;line-height:1.7;resize:vertical}
 .sel:focus-visible,.inp:focus-visible,.ta:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
 .f-save{font-size:12px;color:var(--ink-3);min-height:1.6em}
-.pv-row{display:flex;flex-wrap:wrap;gap:6px 24px}
 .big-n{font-size:28px;font-weight:600;line-height:1.2;color:var(--ink)}
 .big-n small{font-size:12px;font-weight:400;color:var(--ink-3);margin-left:6px}
 .sw{display:flex;align-items:flex-start;gap:10px;font-size:13.5px;cursor:pointer}
@@ -367,20 +361,6 @@ button.row:hover .row-t{color:var(--accent)}
 .kv dt{font-weight:700}
 .kv dd{color:var(--ink-2)}
 @container main (min-width:700px){.kv > div{grid-template-columns:minmax(0,5fr) minmax(0,8fr)}}
-.princ{display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:1px;background:var(--line);border:1px solid var(--line);border-radius:14px;overflow:hidden}
-.princ li{background:var(--surface);padding:14px 16px;display:grid;gap:4px;align-content:start}
-.princ b{font-size:14px}
-.princ span{font-size:13px;color:var(--ink-2)}
-.pipe{display:grid;grid-template-columns:minmax(0,1fr);gap:12px}
-@container main (min-width:760px){.pipe{grid-template-columns:repeat(3,minmax(0,1fr))}}
-.pipe-col{padding:14px 16px;display:grid;gap:8px;align-content:start;min-width:0}
-.pipe-col h3{font-size:14px;font-weight:700;display:flex;align-items:center;gap:8px}
-.pipe-col h3 .ic{color:var(--accent)}
-.pipe-col li{font-size:13px;color:var(--ink-2);padding:6px 0;border-top:1px solid var(--line)}
-.pipe-col li b{color:var(--ink);font-weight:600}
-.diagram{overflow-x:auto;border:1px solid var(--line);border-radius:14px;background:var(--surface);padding:14px}
-.diagram svg{display:block;min-width:700px;width:100%;height:auto;color:var(--ink)}
-.diagram text{font-family:var(--font-ui);fill:currentColor}
 .note-links{display:flex;flex-wrap:wrap;gap:6px}
 
 /* ---------- watch ---------- */
@@ -650,7 +630,7 @@ span.wc:hover,.chip:disabled:hover{border-color:var(--line-2)}
 @media (max-width:759.98px){
   .dock{width:100%;border-left:0;padding-left:env(safe-area-inset-left,0px)}
   .composer textarea,.sel,.inp,.ta{font-size:16px}
-  .flow-card,.teaser{padding-left:12px;padding-right:12px}
+  .flow-card{padding-left:12px;padding-right:12px}
   .life li{font-size:10.5px}
   .life time{font-size:9.5px}
   .hdr-in{column-gap:8px}
@@ -662,9 +642,9 @@ span.wc:hover,.chip:disabled:hover{border-color:var(--line-2)}
 .tip span{opacity:.82}
 
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{transition:none!important;animation:none!important}}
-/* ---------- ここまで：プロトタイプ ---------- */
+/* ---------- ここまで：デザインのファイル ---------- */
 
-/* ---------- 追加：プロトタイプに無い部品 ---------- */
+/* ---------- 追加：デザインのファイルに無い部品 ---------- */
 /* 読み込み中・読み込めなかったとき */
 .state{display:grid;gap:10px;justify-items:start;max-width:640px;padding:28px 0}
 .state h1{font-size:16px;font-weight:700}
@@ -684,7 +664,7 @@ span.wc:hover,.chip:disabled:hover{border-color:var(--line-2)}
 .state-act{display:flex;flex-wrap:wrap;gap:8px}
 
 /* ヘッダー：幅が足りないときに、ナビが右側のリンクに重ならないようにする。
-   文字のナビは 920px 以上で出す（それより狭いと、下のタブとアイコンにする。プロトタイプと同じ）。
+   文字のナビは 920px 以上で出す（それより狭いと、下のタブとアイコンにする。デザインのファイルと同じ）。
    右側には、さがす欄（入る幅だけ）、事業と支出先、このサイトについて、マイページ、AIに聞く が並ぶ。
    リンクの名前は入りきる幅でだけ出す（事業と支出先は 1400px 以上、ほかは 1560px 以上。それより狭いとアイコンだけ）。
    ウォッチの数字が「99+」でも重ならない幅を、scripts/browser-check.cjs で確かめている。どの幅でも、ことばの途中では折り返さない */

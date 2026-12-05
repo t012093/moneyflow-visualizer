@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { DATA_FILES, LOAD_TEXT, type AppData } from '../data/load.ts';
 import { buildModel } from '../data/model.ts';
+import { hitsOf, readCond, wordGroupFacts, wordMissesOf, wordMissText, wordSets } from '../lib/watch.ts';
 import { textArg } from '../state/route.ts';
 import { AppStore, type Env } from '../state/store.ts';
 import { fakeStorage, jgrant, makeModel, matter, program, update } from '../test/fixtures.ts';
@@ -234,6 +235,93 @@ describe('AIに聞く：ウォッチの聞き方', () => {
     expect(store.getState().watch.conds.map(x => x.q)).toEqual(['大阪府の省エネの補助金', '東京都の省エネの補助金', '省エネの補助金']);
     // 合うものがまだ無い条件も、待ち受けられる
     expect(ask('半導体の補助金が出たら知らせて').text).toContain('条件に合う補助金や制度が出たら、ウォッチとホームに出します。');
+  });
+
+  it('種類や地域のほかに残ったことばも条件に入れて、そう言う。前の読み方で保存した近い条件なら、ちがいを言う', () => {
+    const { ask, store } = setup();
+    const a = ask('建築の補助金が出たら教えて');
+    expect(a.text).toContain('待ち受けに足しました：「建築の補助金」');
+    expect(a.text).toContain('・ことば：建築');
+    expect(store.getState().watch.conds[0]).toMatchObject({ q: '建築の補助金', kind: ['補助金・助成金'], words: ['建築'] });
+    // 前の読み方で「建築」を捨てて保存した条件（書きかえない）。もう一度頼まれたら、その条件を使い、「建築」が入っていないと言う
+    const other = setup();
+    other.store.addCondition({ id: 'sold', q: '建築の補助金', kind: ['補助金・助成金'], words: [], aud: [], theme: [], area: ['全国'] });
+    const b = other.ask('建築の補助金が出たら教えて');
+    expect(b.text).toContain('すでに、近い条件で待ち受けています：「建築の補助金」');
+    expect(b.text).not.toContain('・ことば：');
+    // 入れ直すと、いまのデータでは合うものが無くなる（いまの条件には合うものがある）ので、入れ直すようには言わない
+    expect(b.text).toContain('「建築」は、この条件に入っていません。入れたことばのとおりの条件に合うものは、いまはありません。');
+    expect(b.text).not.toContain('入れ直して');
+    expect(other.store.getState().watch.conds).toEqual([{ id: 'sold', q: '建築の補助金', kind: ['補助金・助成金'], words: [], aud: [], theme: [], area: ['全国'] }]);
+    // 入れ直しても合うものがあるなら、入れ直し方を言う
+    const third = setup();
+    third.store.addCondition({ id: 'sold2', q: '省エネの補助金', kind: ['補助金・助成金'], words: [], aud: [], theme: [], area: ['全国'] });
+    expect(third.ask('省エネの補助金が出たら教えて').text).toContain('「省エネ」は、この条件に入っていません。入れたことばのとおりにするには、この待ち受けをやめて、入れ直してください。');
+  });
+
+  it('地域だけを言ったときは、待ち受けに足さず、何が要るかを言う', () => {
+    const { ask, store } = setup();
+    expect(ask('東京都が出たら教えて').text).toContain('「東京都」は地域だけなので、待ち受けにできません。');
+    expect(ask('全国の新しいものが出たら教えて').text).toContain('地域だけなので');
+    expect(store.getState().watch.conds).toEqual([]);
+  });
+
+  it('ことばの組は、ウォッチの札と同じに言う。だれ向けかが書かれていないものも合えば、その数も言う', () => {
+    const { ask } = setup();
+    expect(ask('建築のDXの補助金が出たら教えて').text).toContain('・ことば：建築、DX（どれも題にあるものだけ）');
+    expect(ask('再エネと脱炭素の補助金が出たら教えて').text).toContain('・ことば：再エネ か 脱炭素');
+    const npo = ask('NPO向けの省エネの補助金が出たら教えて').text;
+    expect(npo).toContain('・対象：NPO');
+    expect(npo).toContain('条件に合うものが、いま1件あります。\n・中小企業の省エネルギー設備導入支援（省エネ補助金）');
+    expect(npo).toContain('どれも、だれ向けかがデータに書かれていません。');
+  });
+
+  it('何にも合わないときは、合わないわけになっていることばと、はずしたときの数を、ウォッチの行と同じことばで言い、はずし方も言う', () => {
+    const { ask, model, store } = setup();
+    const n = (q: string) => hitsOf(readCond(q), model.watchIndex, TODAY, model.themeName).length;
+    const a = ask('蓄電池の補助金が出たら教えて').text;
+    const saved = store.getState().watch.conds[0]!;
+    const line = wordMissText(wordGroupFacts(saved, model.watchIndex, TODAY, model.themeName)[0]!);
+    expect(line).toBe(`題に「蓄電池」があるものは、いまはありません（ほかの条件に合うものは${n('補助金')}件）`);
+    expect(n('補助金')).toBeGreaterThan(0);
+    expect(a.split('\n')).toContain(`${line}。`);
+    expect(a).toContain('ウォッチのこの待ち受けで「はずす」を押すと、このことばをはずせます。');
+    // はずすようにすすめはしない。出たら知らせる約束は、これまでどおり
+    expect(a).not.toMatch(/はずしてください|入れ直/);
+    expect(a).toContain('条件に合う補助金や制度が出たら、ウォッチとホームに出します。');
+    // 題にはあることば（法律案の題の「商法」）でも、ほかの条件に合うものの題に無ければ、そう言う
+    const law = ask('商法の補助金が出たら教えて').text;
+    expect(law.split('\n')).toContain(`ほかの条件に合う${n('補助金')}件の題には、「商法」がありません。`);
+    expect(law).toContain('「はずす」を押すと');
+    // ことばのほかに条件が無ければ、数もはずし方も言わない
+    const b = ask('コーヒー豆が出たら教えて').text;
+    expect(b).toContain('題に「コーヒー豆」があるものは、いまはありません。');
+    expect(b).not.toContain('はずせます');
+    // 合うものがあれば、何も足さない
+    const ok = ask('省エネの補助金が出たら教えて').text;
+    expect(ok).not.toContain('いまはありません');
+    expect(ok).not.toContain('はずせます');
+  });
+
+  it('どのことばも題にはあるのに、1つずつはずしても合うものが出ないときは、ことばをどれもはずした数と、まとめてはずすボタンのことを言う', () => {
+    const { ask, model, store } = setup();
+    const n = (q: string) => hitsOf(readCond(q), model.watchIndex, TODAY, model.themeName).length;
+    // 題にあることばを2つ、データからさがす：補助金の題には無く、ほかの種類の題にあるもの
+    const seen = (w: string) => wordGroupFacts(readCond(`${w}の補助金`), model.watchIndex, TODAY, model.themeName)[0]?.seen === true;
+    const away = ['商法', '法律案', '検討会', '意見募集', '約款', '省エネ法', '宅配便', '改正'].filter(w => seen(w) && n(`${w}の補助金`) === 0);
+    expect(away.length).toBeGreaterThanOrEqual(2);
+    const [a, b] = away as [string, string];
+    const q = `${a}の${b}の補助金`;
+    expect(wordSets(readCond(q))).toEqual([[a], [b]]);
+    const text = ask(`${q}が出たら教えて`).text;
+    const saved = store.getState().watch.conds[0]!;
+    expect(wordMissesOf(saved, model.watchIndex, TODAY, model.themeName)).toEqual({ shown: [], more: 0, whole: { words: [a, b], rest: n('補助金') } });
+    expect(text.split('\n')).toContain(`ことばのほかの条件に合う${n('補助金')}件に、ことばがどれも題にあるものはありません。`);
+    expect(text).toContain('ウォッチのこの待ち受けで「どれもはずす」を押すと、ことばをまとめてはずせます。');
+    // 1つずつはずすボタンのことは言わない（どの行も無い）。はずすようにすすめはしない。出たら知らせる約束は、これまでどおり
+    expect(text).not.toContain('このことばをはずせます');
+    expect(text).not.toMatch(/はずしてください|入れ直/);
+    expect(text).toContain('条件に合う補助金や制度が出たら、ウォッチとホームに出します。');
   });
 
   it('「出たら」を含むだけの質問は、頼みごととして受け取らない', () => {

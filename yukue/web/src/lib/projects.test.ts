@@ -2,19 +2,23 @@ import { describe, expect, it } from 'vitest';
 import type { RsCorp, RsMinistry, RsProjectLite } from '../types.ts';
 import {
   accountKind,
+  barMax,
   barPct,
   catsLine,
   catsNote,
   compareWithBudget,
   corpIdOf,
   corpRows,
+  earlierLimit,
   filterCorps,
   filterProjects,
   fmtChange,
   fmtYenChange,
   fyLabel,
   hasConditions,
+  LIST_WINDOW,
   listMarkOf,
+  listWindow,
   ministryNames,
   parseProjectsArg,
   projectIdOf,
@@ -24,11 +28,13 @@ import {
   projectsOfCats,
   rankCategories,
   rankMinistries,
+  rateBar,
   rateGroup,
   requestChange,
   sortProjects,
   specialNote,
   sumProjects,
+  windowLabel,
   withListMark,
   yearsRun,
   ymdLabel
@@ -203,6 +209,22 @@ describe('府省・主要経費の順位と横棒', () => {
     expect(barPct(0, 100)).toBe(0);
     expect(barPct(10, 0)).toBe(0);
     expect(barPct(Number.NaN, 10)).toBe(0);
+  });
+
+  it('執行率の順の横棒：0〜100%の決まった目盛り（使った割合と使わなかった割合）。100%超は割合として描かず、記載が無ければ出さない', () => {
+    expect(rateBar(0)).toEqual({ used: 0, unused: 100 });
+    expect(rateBar(12.5)).toEqual({ used: 12.5, unused: 87.5 });
+    expect(rateBar(100)).toEqual({ used: 100, unused: 0 });
+    // 予算の大きさに依らない（同じ執行率なら、どの行でも同じ長さ。並べた全部の目盛りを取る必要もない）
+    expect(rateBar(50)).toEqual(rateBar(50));
+    // シートの数字が合わない（使えたお金より多く使ったと書かれている）：事業の画面と同じく、割合としては描かない
+    expect(rateBar(100.1)).toBe('over');
+    expect(rateBar(1843)).toBe('over');
+    expect(rateBar(null)).toBeNull();
+    expect(rateBar(undefined)).toBeNull();
+    expect(rateBar(Number.NaN)).toBeNull();
+    // 負の記載は0として
+    expect(rateBar(-3)).toEqual({ used: 0, unused: 100 });
   });
 
   it('府省名の全角の空白をそろえる', () => {
@@ -404,6 +426,84 @@ describe('ID の読み取り', () => {
     expect(corpIdOf('7010005013337')).toBe('7010005013337');
     expect(corpIdOf('701000501333')).toBeNull();
     expect(corpIdOf('')).toBeNull();
+  });
+});
+
+describe('一覧に置いておく行（もっと見る・前の60件を見る）', () => {
+  const PAGE = 60;
+
+  it('はじめから LIST_WINDOW 件までは、1件目から置く', () => {
+    expect(listWindow(5826, 60)).toEqual({ from: 0, to: 60 });
+    expect(listWindow(5826, LIST_WINDOW)).toEqual({ from: 0, to: LIST_WINDOW });
+    // 件数より先まで出したときは、件数まで
+    expect(listWindow(25, 60)).toEqual({ from: 0, to: 25 });
+    expect(listWindow(0, 60)).toEqual({ from: 0, to: 0 });
+  });
+
+  it('「もっと見る」を何度押しても、置く行は LIST_WINDOW 件まで（上から外す）', () => {
+    let limit = PAGE;
+    let most = 0;
+    // 5,826件の事業の、いちばん下まで（97回押す）
+    while (limit < 5826) {
+      limit += PAGE;
+      const w = listWindow(5826, limit);
+      most = Math.max(most, w.to - w.from);
+      expect(w.to).toBe(Math.min(5826, limit));
+    }
+    expect(most).toBe(LIST_WINDOW);
+    expect(listWindow(5826, limit)).toEqual({ from: 5826 - LIST_WINDOW, to: 5826 });
+    // 支出先（1万9千件あまり）でも同じ
+    expect(listWindow(19632, 19620)).toEqual({ from: 19620 - LIST_WINDOW, to: 19620 });
+  });
+
+  it('「前の60件を見る」：上に60件を足し、下から同じだけ外す。いちばん上まで戻ると、1件目から', () => {
+    const limit = LIST_WINDOW + PAGE * 3;
+    expect(listWindow(5826, limit)).toEqual({ from: PAGE * 3, to: limit });
+    const back1 = earlierLimit(5826, limit, PAGE);
+    expect(listWindow(5826, back1)).toEqual({ from: PAGE * 2, to: limit - PAGE });
+    const back3 = earlierLimit(5826, earlierLimit(5826, back1, PAGE), PAGE);
+    expect(listWindow(5826, back3)).toEqual({ from: 0, to: LIST_WINDOW });
+    // 外しているのが60件より少ないとき（上に30件）は、その30件だけを足して、1件目から
+    expect(listWindow(5826, earlierLimit(5826, LIST_WINDOW + 30, PAGE))).toEqual({ from: 0, to: LIST_WINDOW });
+    // いちばん下まで出したあと（件数が60の倍数でない）も、60件ずつ戻る
+    const end = listWindow(5826, 5880);
+    const back = listWindow(5826, earlierLimit(5826, 5880, PAGE));
+    expect(end.from - back.from).toBe(PAGE);
+    expect(back.to - back.from).toBe(LIST_WINDOW);
+  });
+
+  it('件数の行：はじめから出しているときは「◯件を表示」、上を外しているときは「◯〜◯件目」', () => {
+    expect(windowLabel(5826, 0, 60)).toBe('5,826件のうち、60件を表示しています');
+    expect(windowLabel(5826, 180, 420)).toBe('5,826件のうち、181〜420件目を表示しています');
+    expect(windowLabel(5826, 5586, 5826)).toBe('5,826件のうち、5,587〜5,826件目を表示しています');
+  });
+
+  it('置く行の数がおかしな値でも、1件以上', () => {
+    expect(listWindow(100, 100, 0)).toEqual({ from: 99, to: 100 });
+    expect(listWindow(100, -5)).toEqual({ from: 0, to: 0 });
+  });
+
+  it('横棒の目盛りは並べた全部から取る：置く範囲が動いても、同じ行の横棒の長さは変わらない', () => {
+    // 執行率の順のように、予算の大きな事業が一覧の下のほうにある並び
+    const vals = Array.from({ length: 900 }, (_, i) => (i === 700 ? 5e9 : 1e6 + ((i * 7919) % 1000) * 1e5));
+    const max = barMax(vals, v => v);
+    expect(max).toBe(5e9);
+    const widths = (limit: number): Map<number, number> => {
+      const w = listWindow(vals.length, limit);
+      return new Map(vals.slice(w.from, w.to).map((v, k) => [w.from + k, barPct(v, max)]));
+    };
+    // 「もっと見る」を押していく：前にも置いていた行の長さは、どれも同じ
+    let before = widths(PAGE);
+    for (let limit = PAGE * 2; limit <= vals.length; limit += PAGE) {
+      const now = widths(limit);
+      for (const [i, pct] of before) if (now.has(i)) expect(now.get(i)).toBe(pct);
+      before = now;
+    }
+    // 置く範囲だけから取ると、いちばん大きな行が入ったところで目盛りが変わる（前の作り）
+    const local = (limit: number): number => { const w = listWindow(vals.length, limit); return barMax(vals.slice(w.from, w.to), v => v); };
+    expect(local(660)).not.toBe(local(720));
+    expect(barMax([], (v: number) => v)).toBe(0);
+    expect(barMax([-3, Number.NaN], v => v)).toBe(0);
   });
 });
 

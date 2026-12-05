@@ -13,6 +13,7 @@
  *     ただし外すのは、3つ以上の音が残るときだけ（「カー」を「か」にすると、関係のないものに当たる）。
  *     外したことばは、別のことばの途中で切れる所（「エコカ」と「エコカンパニー」）には当てない
  *   ・13桁の法人番号（空白やハイフンが入っていてもよい）は、その支出先に直接当てる。6桁の事業IDも同じ
+ *   ・ことばは QUERY_MAX 文字まで。それより長いことばは、はじめの QUERY_MAX 文字でさがし、切ったことを Query.clipped で伝える
  * 種類ごとの並べ方とは別に、種類（まとまり）の並べ方は orderKinds に書く。
  */
 import { foldText, markTerms, queryTerms } from '../text.ts';
@@ -64,6 +65,42 @@ export interface Query {
   corp: string | null;
   /** 6桁の事業IDとして読めるとき、その数字 */
   projectId: string | null;
+  /** 打ったことばが QUERY_MAX 文字より長く、はじめの QUERY_MAX 文字だけでさがした（text も、切ったあとのことば） */
+  clipped: boolean;
+}
+
+/**
+ * さがすことばの長さの上限（文字）。いちばん長い題（いまのデータで二百字あまり）の倍よりも長い。
+ * これより長いことばはどれにも当たらないので、はじめのこれだけでさがす。
+ * 何万字のことばがリンクで来ても、さがす仕事と、画面に出す見出しの長さが、ここで決まる
+ */
+export const QUERY_MAX = 500;
+
+/** 前後の空白を除いたことばを、はじめの max 文字までにする（サロゲートペアの途中では切らない） */
+export function clipQuery(text: string, max: number = QUERY_MAX): { text: string; clipped: boolean } {
+  const t = text.trim();
+  // 長さ（UTF-16 の数）が max 以下なら、文字の数も max 以下
+  if (t.length <= max) return { text: t, clipped: false };
+  let out = '';
+  let n = 0;
+  for (const ch of t) {
+    if (n === max) return { text: out.trim(), clipped: true };
+    out += ch;
+    n++;
+  }
+  return { text: t, clipped: false };
+}
+
+/**
+ * 見出しと読み上げで「」に入れて引くときの、ことばの長さ（文字の数）。事業の名前のほとんど（9割より多く）は、この長さに入る。
+ * さがすのは QUERY_MAX 文字までのことばで、その全部は、さがす箱にだけ残す
+ */
+export const QUOTE_MAX = 40;
+
+/** 見出し・読み上げに引くことば。QUOTE_MAX 文字を超えるときは、はじめの QUOTE_MAX 文字に「…」を付ける（文字の途中では切らない） */
+export function quoteText(text: string, max: number = QUOTE_MAX): string {
+  const { text: head, clipped } = clipQuery(text, max);
+  return clipped ? `${head}…` : head;
 }
 
 /** 番号の区切りに使われる文字（空白・ハイフンのなかま。日本語入力で打った「ー」も含める） */
@@ -107,7 +144,9 @@ export function hasTerm(text: string, term: string, cut: boolean): boolean {
   return false;
 }
 
-export function parseQuery(text: string): Query {
+export function parseQuery(input: string): Query {
+  // 長すぎることばは、そろえる前に切る（そろえるのも、くらべるのも、切ったあとのことばだけ）
+  const { text, clipped } = clipQuery(input);
   // 終わりの長音を外したことばは、長音のある書き方にも、ない書き方にも含まれる（部分一致でさがすので）
   const typed = queryTerms(text);
   const cut = new Set<string>();
@@ -120,12 +159,13 @@ export function parseQuery(text: string): Query {
   // 全角の数字やハイフンは foldText（NFKC）で半角になる。区切りを取って、数字だけかを見る
   const compact = folded.replace(NUMBER_SEPARATORS, '');
   return {
-    text: text.trim(),
+    text,
     terms,
     cut,
     whole: terms.join(' '),
     corp: /^\d{13}$/.test(compact) ? compact : null,
-    projectId: /^\d{6}$/.test(folded) ? folded : null
+    projectId: /^\d{6}$/.test(folded) ? folded : null,
+    clipped
   };
 }
 

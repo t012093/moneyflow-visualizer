@@ -70,7 +70,7 @@ describe('show_flow', () => {
     assert.equal(r.spending[0].id, 'social', '大きい順');
     assert.deepEqual(r.screen, { label: 'お金の流れを表示', action: { kind: 'view', view: 'flow' } });
     assert.deepEqual(r.sources, [{ name: '財務省', url: 'https://www.mof.go.jp/' }]);
-    assert.ok(r.dataNote, 'サンプルの注意を渡す');
+    assert.ok(r.dataNote, '数字の注意を渡す');
   });
 
   test('使いみち：内訳と、内訳まで開く操作', () => {

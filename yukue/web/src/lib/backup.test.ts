@@ -166,31 +166,37 @@ describe('ファイルから読み込む：中身を1つずつ確かめる', () 
     expect(r).toEqual({ ok: true, savedAt: '', data });
   });
 
-  it('とても長い並びも、読み直す前に断る（かかった時間ではなく、した仕事で確かめる：機械の速さに左右されない）', () => {
-    const huge = `{"app":"yukue","kind":"settings","version":1,"profile":${JSON.stringify(data.profile)},"apps":{},"watch":{"matters":[${'0,'.repeat(600000)}0],"conds":[],"deadlines":[],"follow":[],"seen":"2026-12-01T00:00:00.000Z"}}`;
-    const big = JSON.stringify({ ...makeBackup(data, NOW), watch: { ...watch, matters: new Array(300000).fill(0) } });
-    expect(big.length).toBeLessThan(BACKUP_MAX_BYTES);
-    const real = JSON.parse.bind(JSON);
-    const parse = vi.spyOn(JSON, 'parse');
-    try {
-      // 大きすぎるファイル：文字の長さだけを見て断る。JSON として読みもしない
-      expect(why(huge)).toContain('大きすぎます');
-      expect(parse).not.toHaveBeenCalled();
-      // 上限より長い並び：JSON として読むのは1回。並びは長さだけを見て断り、項目は1つも読まない
-      let reads = 0;
-      parse.mockImplementationOnce((text: string) => {
-        const v = real(text) as { watch: { matters: unknown[] } };
-        v.watch.matters = new Proxy(v.watch.matters, {
-          get(target, key, receiver) {
-            if (typeof key === 'string' && /^\d+$/.test(key)) reads++;
-            return Reflect.get(target, key, receiver) as unknown;
+  it('とても長い並びも、読み直す前にすぐ断る（大きすぎるファイルは JSON として読まず、多すぎる並びは項目を1つも見ない）', () => {
+    // 速さは時計ではなく、した仕事で確かめる：JSON として読んだ回数と、読んだウォッチの並びの項目を見た回数
+    const realParse = JSON.parse;
+    let itemReads = 0;
+    const parse = vi.spyOn(JSON, 'parse').mockImplementation((t: string) => {
+      const v = realParse(t) as { watch?: { matters?: unknown } };
+      const list = v.watch?.matters;
+      if (Array.isArray(list)) {
+        // 番号で項目を読むたびに数える（長さを見るだけなら数えない）
+        v.watch!.matters = new Proxy(list, {
+          get: (o, k, r) => {
+            if (typeof k === 'string' && /^\d+$/.test(k)) itemReads++;
+            return Reflect.get(o, k, r) as unknown;
           }
         });
-        return v;
-      });
+      }
+      return v;
+    });
+    try {
+      const huge = `{"app":"yukue","kind":"settings","version":1,"profile":${JSON.stringify(data.profile)},"apps":{},"watch":{"matters":[${'0,'.repeat(600000)}0],"conds":[],"deadlines":[],"follow":[],"seen":"2026-12-01T00:00:00.000Z"}}`;
+      expect(huge.length).toBeGreaterThan(BACKUP_MAX_BYTES);
+      expect(why(huge)).toContain('大きすぎます');
+      expect(parse).not.toHaveBeenCalled();
+      const big = JSON.stringify({ ...makeBackup(data, NOW), watch: { ...watch, matters: new Array(300000).fill(0) } });
+      expect(big.length).toBeLessThan(BACKUP_MAX_BYTES);
       expect(why(big)).toContain('多すぎます');
       expect(parse).toHaveBeenCalledTimes(1);
-      expect(reads).toBe(0);
+      expect(itemReads).toBe(0);
+      // 数え方の確かめ：上限までの並びなら、読み直しで項目を見る（数えられている）
+      expect(why(file({ watch: { ...watch, matters: [{ id: 'm-1', cur: 2, title: '子ども・子育て支援金' }, { id: 'm-2', cur: 0, title: '' }] } }))).toBe('');
+      expect(itemReads).toBeGreaterThan(0);
     } finally {
       parse.mockRestore();
     }

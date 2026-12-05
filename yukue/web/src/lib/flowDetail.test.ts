@@ -211,7 +211,7 @@ describe('表', () => {
     expect(rows.every(r => r.inGroup === null)).toBe(true);
     expect(rows.find(r => r.node.id === POOL_ID)?.bar).toBe(1);
     expect(rows.find(r => r.node.id === 'social')?.bar).toBeCloseTo(budget.use[0]!.v / budget.fy.total, 9);
-    // 前年度からの増減は、正確な金額（exact）があるときだけ。推移の丸めた値からは出さない（この見本のデータには exact がない）
+    // 前年度からの増減は、正確な金額（exact）があるときだけ。推移の丸めた値からは出さない（このテストのデータには exact がない）
     expect(rows.every(r => r.change === null)).toBe(true);
   });
 
@@ -406,7 +406,7 @@ describe('実際のデータ（yukue/data/budget/fy2026.json）の出典', () =>
 
   it.skipIf(!real)('図の下や説明の欄に出す文に、「サンプル」ということばがない', () => {
     const fy = real!.fy;
-    for (const t of [fy.capRoot, fy.capDrill, fy.srcShort, fy.srcDrill, fy.srcChip, fy.sampleNote, fy.poolDesc, fy.lifeNote]) expect(t).not.toMatch(/サンプル|sample/i);
+    for (const t of [fy.capRoot, fy.capDrill, fy.srcShort, fy.srcDrill, fy.srcChip, fy.dataNote, fy.poolDesc, fy.lifeNote]) expect(t).not.toMatch(/サンプル|sample/i);
     // 出典の文に出てくる資料の名前は、どれも sources にある
     expect(citedSources(fy.capRoot, real!.sources ?? []).map(s => s.id)).toEqual(['mof-gaisan', 'mof-point']);
     expect(citedSources(fy.srcDrill, real!.sources ?? []).map(s => s.id)).toEqual(['mof-yosetsu']);

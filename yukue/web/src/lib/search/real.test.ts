@@ -10,15 +10,17 @@ import { filterJGrants } from '../jgrants.ts';
 import { foldText } from '../text.ts';
 import { canonicalKey, programKey } from '../watch.ts';
 import { datasetsCorpus, modelCorpora, payeesCorpus, projectsCorpus } from './corpora.ts';
-import { orderKinds, parseQuery, searchAll, searchCorpus, type Corpora } from './engine.ts';
+import { clipQuery, FIRST_LIMIT, orderKinds, parseQuery, QUERY_MAX, QUOTE_MAX, quoteText, searchAll, searchCorpus, type Corpora } from './engine.ts';
 import { candidateWords, exampleWords } from './examples.ts';
-import { SEARCH_KINDS, type Corpus, type SearchKind } from './types.ts';
-import { rowsMaxYen } from './view.ts';
+import { SEARCH_KINDS, type Corpus, type Doc, type SearchKind } from './types.ts';
+import { ALL_READY, announce, noHitHead, noHitHelp, rowsMaxYen, tallies } from './view.ts';
 
 /**
  * 実際のデータ（yukue/data）で「さがす」を確かめる：大きなファイルを1回だけそろえること、
- * すべての種類を1回さがす速さ、いくつかの本物のことばでの並び。
- * データが集め直されると件数は変わるので、件数そのものではなく、決まり（並び・形・速さ）を見る。
+ * すべての種類を1回さがす仕事の量、いくつかの本物のことばでの並び。
+ * データが集め直されると件数は変わるので、件数そのものではなく、決まり（並び・形・仕事の量）を見る。
+ * 速さは、時計ではなく仕事の量（項目を何回見たか、行を何件作ったか、作り直したか）で確かめる。
+ * 時計で測ると、ほかの仕事で混んだ機械（CI など）では、中身が同じでも落ちることがあるため。
  */
 const dataFile = (p: string): string => fileURLToPath(new URL(`../../../../data/${p}`, import.meta.url));
 const read = (p: string): unknown => JSON.parse(readFileSync(dataFile(p), 'utf8'));
@@ -49,11 +51,35 @@ const index = cleanRsIndex(read(lazyPath('rs/index.json')))!;
 const payees = cleanRsPayees(read(lazyPath('rs/payees.json')))!;
 const catalog = cleanCatalog(read(lazyPath('catalog/datasets.json')))!;
 
-const t0 = performance.now();
 const corpora: Corpora = { ...modelCorpora(model, TODAY), projects: projectsCorpus(index), payees: payeesCorpus(payees), datasets: datasetsCorpus(catalog) };
-const buildMs = performance.now() - t0;
 
 const kindsOf = (q: string): SearchKind[] => orderKinds(Object.values(searchAll(corpora, q).kinds));
+
+/** 1つの種類で数えた仕事：項目を見た回数、結果の行を作った回数、抜き出しのもとの欄を読んだ回数 */
+interface Work {
+  docs: number;
+  hits: number;
+  raws: number;
+}
+
+/** 仕事を数えながらさがせる Corpus（中身は同じ。項目の読み出しと、行・欄を作る呼び出しを数える） */
+function counted(c: Corpus, w: Work): Corpus {
+  const docs = new Proxy(c.docs as Doc[], {
+    get(target, key, receiver) {
+      if (typeof key === 'string' && /^\d+$/.test(key)) w.docs++;
+      return Reflect.get(target, key, receiver);
+    }
+  });
+  return { ...c, docs, hit: i => (w.hits++, c.hit(i)), raw: i => (w.raws++, c.raw(i)) };
+}
+
+/** すべての種類を、仕事を数えながらさがせる形にする */
+function countedAll(cs: Corpora): { corpora: Corpora; work: Record<SearchKind, Work> } {
+  const work = Object.fromEntries(SEARCH_KINDS.map(k => [k, { docs: 0, hits: 0, raws: 0 }])) as Record<SearchKind, Work>;
+  const out: Corpora = {};
+  for (const k of SEARCH_KINDS) if (cs[k]) out[k] = counted(cs[k]!, work[k]);
+  return { corpora: out, work };
+}
 
 describe('実際のデータ：そろえるのは1回だけ', () => {
   it('7種類すべてがそろい、件数は元のデータと同じ（事業は形のおかしい項目を除く）', () => {
@@ -71,35 +97,122 @@ describe('実際のデータ：そろえるのは1回だけ', () => {
     expect(projectsCorpus(index)).toBe(corpora.projects);
     expect(payeesCorpus(payees)).toBe(corpora.payees);
     expect(datasetsCorpus(catalog)).toBe(corpora.datasets);
-    const t = performance.now();
-    for (let i = 0; i < 50; i++) payeesCorpus(payees);
-    expect(performance.now() - t).toBeLessThan(5);
-    // 1回目は、すべてをそろえるので時間がかかる（読み込んだときに1回だけ）
-    expect(buildMs).toBeGreaterThan(0);
+    // 作るときは、ファイルの項目の並び（items）を読む。読んだ回数を数える
+    let reads = 0;
+    const file = { ...payees };
+    Object.defineProperty(file, 'items', {
+      get: () => {
+        reads++;
+        return payees.items;
+      }
+    });
+    // はじめて見るファイル：1回だけ作る（読み込んだときに1回だけ）
+    const made = payeesCorpus(file);
+    expect(reads).toBe(1);
+    expect(made.docs.length).toBe(payees.items.length);
+    // 同じファイルで50回呼んでも、もう読まない（作り直さず、同じものを返す）
+    for (let i = 0; i < 50; i++) expect(payeesCorpus(file)).toBe(made);
+    expect(reads).toBe(1);
   });
 });
 
-describe('実際のデータ：速さ', () => {
-  it('すべての種類を1回さがすのに、50ms よりずっと短い（打つたびにさがしても、入力を止めない）', () => {
+describe('実際のデータ：仕事の量', () => {
+  it('すべての種類を1回さがすのに、どの項目も1回だけ見て、行は出す件数だけ作る（打つたびにさがしても、入力を止めない）', () => {
     const words = ['医療', '国債', '防衛', 'デジタル', '子育て', 'ＧＸ', '7010005013337', '厚生労働省', 'エネルギー 補助金', '株式会社', 'の', '税', '介護', '保育', 'あいうえおかきくけこ'];
-    searchAll(corpora, '準備運動');
-    const ms = words.map(w => {
-      const t = performance.now();
-      searchAll(corpora, w);
-      return performance.now() - t;
-    });
-    const sorted = [...ms].sort((a, b) => a - b);
-    const median = sorted[Math.floor(sorted.length / 2)]!;
-    // この機械では、ふつう 2〜6ms。ほかのテストと同時に動いても落ちないよう、余裕を大きくとる
-    expect(median).toBeLessThan(25);
-    expect(Math.max(...ms)).toBeLessThan(150);
+    for (const w of words) {
+      const { corpora: cs, work } = countedAll(corpora);
+      const r = searchAll(cs, w);
+      for (const k of SEARCH_KINDS) {
+        const c = corpora[k]!;
+        // 項目は前から1回ずつ見て点数をつけ、出す行の項目だけをもう1回見る（並べかえたり、見直したりしない）
+        expect(work[k].docs, `${w} ${k}`).toBe(c.docs.length + r.kinds[k]!.hits.length);
+        // 結果の行と抜き出しは、出す件数（はじめは5件）だけ作る。当たった件数がいくら多くても同じ
+        expect(work[k].hits, `${w} ${k}`).toBe(r.kinds[k]!.hits.length);
+        expect(work[k].hits, `${w} ${k}`).toBeLessThanOrEqual(FIRST_LIMIT);
+        expect(work[k].raws, `${w} ${k}`).toBeLessThanOrEqual(r.kinds[k]!.hits.length);
+      }
+    }
   });
 
-  it('「もっと見る」で件数をふやしても、重くならない（上位だけを手元に置く）', () => {
-    const t = performance.now();
-    const r = searchAll(corpora, 'の', { limits: { datasets: 95, projects: 95, payees: 95 } });
-    expect(performance.now() - t).toBeLessThan(150);
+  it('「もっと見る」で件数をふやしても、重くならない（上位だけを手元に置き、行は出す分だけ作る）', () => {
+    const { corpora: cs, work } = countedAll(corpora);
+    const r = searchAll(cs, 'の', { limits: { datasets: 95, projects: 95, payees: 95 } });
     expect(r.kinds.datasets!.hits).toHaveLength(95);
+    for (const k of ['datasets', 'projects', 'payees'] as const) {
+      // 何千件も当たるが、行を作るのは出す95件だけ。項目を見るのは1回ずつ（と、出す行の項目をもう1回）
+      expect(r.kinds[k]!.total, k).toBeGreaterThan(95);
+      expect(work[k].hits, k).toBe(r.kinds[k]!.hits.length);
+      expect(work[k].hits, k).toBeLessThanOrEqual(95);
+      expect(work[k].docs, k).toBe(corpora[k]!.docs.length + r.kinds[k]!.hits.length);
+    }
+  });
+});
+
+describe('実際のデータ：長すぎることば', () => {
+  const longest = Math.max(...SEARCH_KINDS.flatMap(k => corpora[k]!.docs.map(d => [...(d.f[0] ?? '')].length)));
+
+  it('上限は、いちばん長い題の倍よりも長い（ふつうに打つ・貼ることばは切らない）', () => {
+    expect(longest).toBeGreaterThan(0);
+    expect(QUERY_MAX).toBeGreaterThan(longest * 2);
+  });
+
+  it('いちばん長い題をそのまま貼っても切らずに、その項目に当たる', () => {
+    const kind = SEARCH_KINDS.find(k => corpora[k]!.docs.some(d => [...(d.f[0] ?? '')].length === longest))!;
+    const i = corpora[kind]!.docs.findIndex(d => [...(d.f[0] ?? '')].length === longest);
+    const title = corpora[kind]!.hit(i).title;
+    const q = parseQuery(title);
+    expect(q.clipped).toBe(false);
+    expect(searchCorpus(corpora[kind]!, q, 50).hits.map(h => h.id)).toContain(corpora[kind]!.hit(i).id);
+  });
+
+  it('何万字のことばも、はじめの上限の文字数でさがす。仕事の量は、ふつうのことばと同じ', () => {
+    for (const text of ['あ'.repeat(100_000), 'の'.repeat(20_000), '事業'.repeat(10_000), '医療 '.repeat(30_000), '𠮷'.repeat(QUERY_MAX + 1)]) {
+      const q = parseQuery(text);
+      expect(q.clipped, text.slice(0, 4)).toBe(true);
+      expect([...q.text].length, text.slice(0, 4)).toBeLessThanOrEqual(QUERY_MAX);
+      expect(text.startsWith(q.text), text.slice(0, 4)).toBe(true);
+      const { corpora: cs, work } = countedAll(corpora);
+      const r = searchAll(cs, text);
+      expect(r.query.clipped).toBe(true);
+      expect(r.query.text).toBe(q.text);
+      for (const k of SEARCH_KINDS) {
+        expect(work[k].docs, k).toBe(corpora[k]!.docs.length + r.kinds[k]!.hits.length);
+        expect(work[k].hits, k).toBeLessThanOrEqual(FIRST_LIMIT);
+      }
+    }
+    // 同じことばを並べただけなら、切っても同じものに当たる（「医療 医療 …」は「医療」と同じ）
+    expect(searchAll(corpora, '医療 '.repeat(30_000)).kinds.budget!.total).toBe(searchAll(corpora, '医療').kinds.budget!.total);
+  });
+
+  it('切るのは文字の数で数えて上限を超えたときだけ。文字の途中（サロゲートペア）では切らない', () => {
+    expect(clipQuery('  医療  ')).toEqual({ text: '医療', clipped: false });
+    expect(clipQuery('あ'.repeat(QUERY_MAX))).toEqual({ text: 'あ'.repeat(QUERY_MAX), clipped: false });
+    expect(clipQuery('あ'.repeat(QUERY_MAX + 1))).toEqual({ text: 'あ'.repeat(QUERY_MAX), clipped: true });
+    // 2つの UTF-16 で1文字の字は、上限の数まで切らない（長さ（UTF-16 の数）は上限の倍）
+    expect(clipQuery('𠮷'.repeat(QUERY_MAX))).toEqual({ text: '𠮷'.repeat(QUERY_MAX), clipped: false });
+    expect(clipQuery('𠮷'.repeat(QUERY_MAX + 1))).toEqual({ text: '𠮷'.repeat(QUERY_MAX), clipped: true });
+    // 切った所が空白なら、その空白は残さない
+    expect(clipQuery('あ'.repeat(QUERY_MAX - 1) + ' い')).toEqual({ text: 'あ'.repeat(QUERY_MAX - 1), clipped: true });
+    expect(clipQuery('ab', 1)).toEqual({ text: 'a', clipped: true });
+  });
+
+  it('見出しと読み上げに引くことばは、はじめの QUOTE_MAX 文字と「…」まで（さがしたことばの全部は、箱にだけ残す）', () => {
+    expect(quoteText('医療')).toBe('医療');
+    expect(quoteText('あ'.repeat(QUOTE_MAX))).toBe('あ'.repeat(QUOTE_MAX));
+    expect(quoteText('あ'.repeat(QUOTE_MAX + 1))).toBe('あ'.repeat(QUOTE_MAX) + '…');
+    expect(quoteText('𠮷'.repeat(QUOTE_MAX + 1))).toBe('𠮷'.repeat(QUOTE_MAX) + '…');
+    // 切った所が空白なら、空白を残さずに「…」
+    expect(quoteText('あ'.repeat(QUOTE_MAX - 1) + ' いう')).toBe('あ'.repeat(QUOTE_MAX - 1) + '…');
+    // 事業の名前のほとんど（9割より多く）は、切らずにそのまま引く
+    const names = corpora.projects!.docs.map(d => d.f[0] ?? '');
+    expect(names.filter(n => quoteText(n) === n.trim()).length / names.length).toBeGreaterThan(0.9);
+    // 10万字のことば：さがすのは QUERY_MAX 文字、見出しと読み上げに引くのは QUOTE_MAX 文字と「…」
+    const r = searchAll(corpora, 'あ'.repeat(100_000));
+    expect(r.query.text).toBe('あ'.repeat(QUERY_MAX));
+    const quoted = { ...r.query, text: quoteText(r.query.text) };
+    const short = 'あ'.repeat(QUOTE_MAX) + '…';
+    expect(announce(quoted, tallies(r, ALL_READY))).toBe(`${short}：見つかりませんでした。`);
+    expect(noHitHead(quoted, noHitHelp(r.query, ALL_READY), ALL_READY)).toBe(`「${short}」に当たるものは、見つかりませんでした`);
   });
 });
 
@@ -294,10 +407,18 @@ describe('実際のデータ：追える案件の行き先', () => {
 
 describe('実際のデータ：ことばの例', () => {
   it('すぐにさがせる4種類のうち3種類以上に当たることばを、予算の項目の名前からえらぶ', () => {
-    const small = [corpora.updates!, corpora.matters!, corpora.programs!, corpora.budget!];
-    const t = performance.now();
-    const ex = exampleWords(small, candidateWords(model.budget), 6, 3);
-    expect(performance.now() - t).toBeLessThan(200);
+    const { corpora: cs, work } = countedAll(corpora);
+    const small = [cs.updates!, cs.matters!, cs.programs!, cs.budget!];
+    const candidates = candidateWords(model.budget);
+    const ex = exampleWords(small, candidates, 6, 3);
+    // 仕事の量：大きなデータ（事業・支出先・国のデータ）は見ない。行は作らない。
+    // 種類ごとに「1件でも当たるか」だけを見て、当たったところでやめる（すべてを見通すより少ない）
+    for (const k of ['projects', 'payees', 'datasets'] as const) expect(work[k].docs, k).toBe(0);
+    const seen = (['updates', 'matters', 'programs', 'budget'] as const).reduce((n, k) => n + work[k].docs, 0);
+    const smallDocs = small.reduce((n, c) => n + c.docs.length, 0);
+    expect(seen).toBeGreaterThan(0);
+    expect(seen).toBeLessThan(candidates.length * smallDocs);
+    for (const k of SEARCH_KINDS) expect(work[k].hits + work[k].raws, k).toBe(0);
     expect(ex.length).toBeGreaterThanOrEqual(3);
     for (const e of ex) {
       const r = searchAll(corpora, e.word);

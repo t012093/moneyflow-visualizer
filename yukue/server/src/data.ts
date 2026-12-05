@@ -246,7 +246,7 @@ const FyS = z.object({
   trend: z.array(z.number()).catch([]),
   srcShort: z.string().catch(''),
   srcChip: z.string().catch(''),
-  sampleNote: z.string().catch(''),
+  dataNote: z.string().catch(''),
   exact: ExactS
 });
 

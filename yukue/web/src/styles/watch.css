@@ -22,3 +22,16 @@
 
 /* 締切を過ぎた札：もう動けないので、帯もいちばん控えめに（受付中の札より目立たせない） */
 .wd.past .wd-bar i{background:var(--ink-3)}
+
+/*
+ * 待ち受け：何にも合わない条件の、合わないわけになっていることば（下書きの数の一言の下と、待ち受けの札）。
+ * 数を太く、途中で折り返さない。ボタンは、その組のことばをはずす（狭い画面と指で押す画面では44px）
+ */
+.w-miss{display:grid;gap:6px;margin:0;padding:0;list-style:none}
+.w-miss li{display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px;padding:6px 6px 6px 10px;border-radius:10px;border:1px dashed var(--line-2);background:var(--surface);font-size:12px;line-height:1.6;color:var(--ink-2)}
+.w-miss li > span{flex:1 1 14em;min-width:0;overflow-wrap:anywhere}
+.w-miss b{font-size:13px;font-weight:700;color:var(--ink);white-space:nowrap;font-variant-numeric:tabular-nums}
+.w-miss .mini{flex:none;margin-left:auto;background:var(--surface)}
+@media (max-width:759.98px),(pointer:coarse){
+  .w-miss .mini{min-height:44px;padding:0 12px}
+}

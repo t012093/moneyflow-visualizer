@@ -2,7 +2,7 @@ import { z } from 'zod';
 import type { ActionLabelRule, ChatAction, ChatActionKind, ChatViewId } from '../../shared/chat.ts';
 import type { CatalogItem, JGrant, Matter, RsProject, RsProjectLite, SourceLink, ThemeId, UpdateItem } from '../../shared/types.ts';
 import { looselyIncludes, ministryName, type Budget, type BudgetEntry, type DataStore, type Indexed, type Prog, type RsIdx } from './data.ts';
-import { addDays, amountText, capLimit, choOf, clip, dedupeSources, fmtYen, isHttps, looserTerms, norm, pct, perPerson, score, terms, YMD_RE, type Amountish } from './text.ts';
+import { addDays, amountText, capLimit, choOf, clip, dedupeSources, fmtYen, looserTerms, norm, pct, perPerson, score, terms, YMD_RE, type Amountish } from './text.ts';
 
 /**
  * データを調べる道具。MCPサーバーと「AIに聞く」の両方が、この定義をそのまま使う。
@@ -228,7 +228,7 @@ function budgetBase(b: Budget) {
     year: `${b.fy.label}（${b.fy.west}）`,
     budgetKind: b.fy.kind,
     unit: '兆円',
-    ...(b.fy.sampleNote ? { dataNote: b.fy.sampleNote } : {}),
+    ...(b.fy.dataNote ? { dataNote: b.fy.dataNote } : {}),
     // 出典のURLがデータにないときは、出典の書き方だけでも渡す
     ...(!b.sources.length && b.fy.srcShort ? { sourceNote: b.fy.srcShort } : {})
   };
@@ -1329,6 +1329,3 @@ export const TOOL_BY_NAME: ReadonlyMap<string, Tool> = new Map(TOOLS.map(t => [t
 
 /** MCP に出す道具（画面を動かす道具は外す） */
 export const MCP_TOOLS: readonly Tool[] = TOOLS.filter(t => !t.chatOnly);
-
-/** 出典の名前に使える https のリンクか（テストと chat から使う） */
-export const isSourceLink = (s: unknown): s is SourceLink => !!s && typeof s === 'object' && isHttps((s as SourceLink).url);

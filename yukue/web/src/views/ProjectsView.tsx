@@ -5,7 +5,7 @@
  * 条件が無いときは、上に全体の姿（事業の数と合計、府省ごと・主要経費ごとの順位）を出す。
  * 2つめのタブ「支出先」では、法人を名前か法人番号でさがす。
  */
-import { useDeferredValue, useEffect, useMemo, useRef, useState, type MouseEvent } from 'react';
+import { useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent, type RefObject } from 'react';
 import { Seg } from '../components/Bits.tsx';
 import { Ic } from '../components/Icons.tsx';
 import { LongWaitNote, bigDataWait } from '../components/LongWait.tsx';
@@ -14,8 +14,10 @@ import { PAGE_SIZE } from '../content.ts';
 import { loadRsIndex, loadRsPayees, useLazy } from '../data/lazy.ts';
 import {
   SORTS,
+  barMax,
   barPct,
   count,
+  earlierLimit,
   filterCorps,
   filterProjects,
   fmtChange,
@@ -23,15 +25,18 @@ import {
   fyLabel,
   hasConditions,
   listMarkOf,
+  listWindow,
   ministryNames,
   parseProjectsArg,
   projectMarks,
   projectsArg,
   rankCategories,
   rankMinistries,
+  rateBar,
   requestChange,
   sortProjects,
   sumProjects,
+  windowLabel,
   withListMark,
   ymdLabel,
   type ListMark,
@@ -154,12 +159,37 @@ function writeListMark(mark: ListMark): void {
  * 条件（arg）が変わったら60件に戻す。1件を開くときに、いまの件数と位置を一覧の履歴の項目（history.state）に書いておき、
  * 「戻る」「進む」でその項目に戻ってきたときだけ、開く前の件数とスクロール位置にする。
  * パンくずやリンクで新しく一覧に来たときは、履歴の項目に何も書かれていないので、上（全体の姿）から見せる。
+ * 画面に置く行は、多くても LIST_WINDOW 件（lib/projects.ts の listWindow）。「もっと見る」で上から外した行は、「前の60件を見る」でまた出す。
+ * どちらを押したときも、押す前に見ていた所（いちばん下の行・一覧の上の端）が画面の同じ高さに残るように、スクロールを合わせる。
+ * 押したボタンが消えるとき（いちばん下・いちばん上に着いた）は、新しく出た行の最初にフォーカスを移す
  */
-function useListPaging(arg: string, ready: boolean) {
+function useListPaging(arg: string, ready: boolean, total: number, head: RefObject<HTMLElement | null>) {
   const [paging, setPaging] = useState<{ key: string; limit: number }>({ key: arg, limit: PAGE_SIZE });
   const limit = paging.key === arg ? paging.limit : PAGE_SIZE;
+  const { from, to } = listWindow(total, limit);
   const pending = useRef<{ y: number; limit: number } | null>(null);
   const recalled = useRef(false);
+  const listRef = useRef<HTMLOListElement>(null);
+  /** 押す前に見ていた要素と、その画面の中の高さ。描き直したあと、同じ高さに戻す */
+  const anchor = useRef<{ el: Element; top: number } | null>(null);
+  /** 描き直したあとにフォーカスを移す行（何件目か。0始まり） */
+  const focusAt = useRef<number | null>(null);
+  const keep = (el: Element | null | undefined): void => {
+    anchor.current = el ? { el, top: el.getBoundingClientRect().top } : null;
+  };
+
+  // 置く範囲が変わったら、描いたあと、絵が出る前に、見ていた所を同じ高さに戻す（上の行を外しても、読んでいた所が動かない）
+  useLayoutEffect(() => {
+    const a = anchor.current;
+    anchor.current = null;
+    if (a && a.el.isConnected) {
+      const d = a.el.getBoundingClientRect().top - a.top;
+      if (Math.abs(d) >= 1) window.scrollBy(0, d);
+    }
+    const at = focusAt.current;
+    focusAt.current = null;
+    if (at != null) listRef.current?.children[at - from]?.querySelector('a')?.focus({ preventScroll: true });
+  }, [from, to]);
 
   // 画面を出したとき（データがそろったとき）に1回だけ、履歴の項目に書いた位置を読む
   useEffect(() => {
@@ -181,8 +211,32 @@ function useListPaging(arg: string, ready: boolean) {
   }, [ready, limit]);
 
   return {
-    limit,
-    more: (): void => setPaging({ key: arg, limit: limit + PAGE_SIZE }),
+    from,
+    to,
+    listRef,
+    /** 下に60件を足す（置く行が多すぎるときは、上から同じだけ外す） */
+    more: (): void => {
+      keep(listRef.current?.lastElementChild);
+      if (limit + PAGE_SIZE >= total) focusAt.current = to;
+      setPaging({ key: arg, limit: limit + PAGE_SIZE });
+    },
+    /** 上に外していた行を、60件までまた出す（下から同じだけ外す） */
+    earlier: (): void => {
+      keep(listRef.current);
+      const next = earlierLimit(total, limit, PAGE_SIZE);
+      if (listWindow(total, next).from === 0) focusAt.current = 0;
+      setPaging({ key: arg, limit: next });
+    },
+    /** 1件目から出しなおし、一覧の見出しへ */
+    fromStart: (): void => {
+      setPaging({ key: arg, limit: PAGE_SIZE });
+      requestAnimationFrame(() => {
+        const h = head.current;
+        if (!h) return;
+        h.scrollIntoView({ block: 'start' });
+        h.focus({ preventScroll: true });
+      });
+    },
     /** 一覧から1件を開くとき（新しいタブで開くときは書かない） */
     remember: (e: MouseEvent): void => {
       if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
@@ -210,13 +264,16 @@ function ProjectsTab({ index, query }: { index: RsIndexFile | null; query: Proje
   const matched = useMemo(() => filterProjects(rows, { terms, m: query.m, c: query.c }), [rows, terms, query.m, query.c]);
   const sorted = useMemo(() => sortProjects(matched, query.sort), [matched, query.sort]);
   const sum = useMemo(() => sumProjects(matched), [matched]);
-  const paging = useListPaging(st.arg, index != null);
-  const shown = sorted.slice(0, paging.limit);
-  const max = shown.reduce((m, r) => Math.max(m, r.p.b), 0);
+  const resultsRef = useRef<HTMLHeadingElement>(null);
+  const paging = useListPaging(st.arg, index != null, sorted.length, resultsRef);
+  const shown = sorted.slice(paging.from, paging.to);
+  // 横棒の目盛りは、置いている範囲ではなく、絞り込んだ全部から（押すたびに横棒が伸び縮みしないように）
+  const max = useMemo(() => barMax(matched, r => r.p.b), [matched]);
+  // 執行率の順の横棒の見方に、「シートの数字が合わない」も入れるか（絞り込んだ中に、執行率100%超があるときだけ）
+  const anyOver = useMemo(() => query.sort === 'rate' && matched.some(r => rateOver(r.p.r)), [matched, query.sort]);
   const conditions = hasConditions(query);
   // 全体の姿は、何も絞らず、いつもの並べ方のときだけ（並べ方を変えたら、一覧を見たいとき）
   const overview = !conditions && query.sort === 'budget';
-  const resultsRef = useRef<HTMLHeadingElement>(null);
 
   const set = (patch: Partial<ProjectsQuery>, jump = false): void => {
     store.go('projects', { arg: projectsArg({ ...query, ...patch }) });
@@ -331,8 +388,10 @@ function ProjectsTab({ index, query }: { index: RsIndexFile | null; query: Proje
                 )}
               </p>
             </div>
+            {query.sort === 'rate' && sum.count > 0 && <RateKey over={anyOver} />}
+            <EarlierRows paging={paging} total={sorted.length} />
             {shown.length ? (
-              <ol className="pj-list">
+              <ol className="pj-list" ref={paging.listRef} start={paging.from + 1}>
                 {shown.map(r => (
                   <li key={r.p.id}>
                     <ProjectLink row={r} max={max} sort={query.sort} ministry={names.get(r.p.m) ?? ''} terms={terms} onOpen={paging.remember} />
@@ -347,18 +406,44 @@ function ProjectsTab({ index, query }: { index: RsIndexFile | null; query: Proje
                 </button>
               </div>
             )}
-            {sorted.length > shown.length && (
-              <div className="feed-more">
-                <button className="btn btn-ghost" type="button" onClick={paging.more}>
-                  もっと見る
-                </button>
-                <span className="cap">{`${count(sorted.length)}件のうち、${count(shown.length)}件を表示しています`}</span>
-              </div>
-            )}
+            <MoreRows paging={paging} total={sorted.length} />
           </div>
         </>
       )}
     </>
+  );
+}
+
+type Paging = ReturnType<typeof useListPaging>;
+
+/** 一覧の下：「もっと見る」と、何件のうち何件目を出しているか（最後まで出して上を外しているときは、件数の行だけ） */
+function MoreRows({ paging, total }: { paging: Paging; total: number }) {
+  if (total <= paging.to && paging.from === 0) return null;
+  return (
+    <div className="feed-more">
+      {total > paging.to && (
+        <button className="btn btn-ghost" type="button" onClick={paging.more}>
+          もっと見る
+        </button>
+      )}
+      <span className="cap">{windowLabel(total, paging.from, paging.to)}</span>
+    </div>
+  );
+}
+
+/** 一覧の上：「もっと見る」で上の行を外しているときだけ、外した行をまた出すボタンと、1件目から出しなおすボタン */
+function EarlierRows({ paging, total }: { paging: Paging; total: number }) {
+  if (paging.from === 0) return null;
+  return (
+    <div className="feed-more" id="pjEarlier">
+      <button className="btn btn-ghost" type="button" onClick={paging.earlier}>
+        {`前の${count(Math.min(PAGE_SIZE, paging.from))}件を見る`}
+      </button>
+      <button className="btn btn-ghost" type="button" onClick={paging.fromStart}>
+        1件目から見る
+      </button>
+      <span className="cap">{windowLabel(total, paging.from, paging.to)}</span>
+    </div>
   );
 }
 
@@ -386,12 +471,17 @@ function ProjectLink(props: { row: ProjectRow; max: number; sort: ProjectsSort; 
       </span>
       <span className="pj-row-f">
         {p.b > 0 ? <Yen yen={p.b} /> : <span className="pj-none">当初予算なし</span>}
-        <Bar
-          parts={[
-            { pct: barPct(p.g, max), color: ACCOUNT_COLOR.general },
-            { pct: barPct(special, max), color: ACCOUNT_COLOR.special }
-          ]}
-        />
+        {/* 執行率の順では、並べている数（執行率）を横棒にする。予算の横棒は、執行率の順では大きな予算がばらばらにあり、目盛りが合わない */}
+        {sort === 'rate' ? (
+          <RateBar rate={p.r} />
+        ) : (
+          <Bar
+            parts={[
+              { pct: barPct(p.g, max), color: ACCOUNT_COLOR.general },
+              { pct: barPct(special, max), color: ACCOUNT_COLOR.special }
+            ]}
+          />
+        )}
         {/* 100%を超える執行率は、使えたお金より多く使ったと書かれていて合わないので、数として出さない（くわしいことと公式のシートは、事業の画面に） */}
         {sort === 'rate' &&
           (p.r == null ? (
@@ -408,6 +498,51 @@ function ProjectLink(props: { row: ProjectRow; max: number; sort: ProjectsSort; 
         )}
       </span>
     </a>
+  );
+}
+
+/**
+ * 執行率の順の行の横棒：前年度の執行率を、0〜100%の決まった目盛りで（使ったお金と、しまの使わなかったお金。事業の画面の横棒と同じ描き方）。
+ * 予算の横棒とは、いつも端まで描くこと（しまの残り）で見分ける。100%を超える（シートの数字が合わない）ときは、合わない印のしまだけ。
+ * 記載が無ければ描かない。数は横棒の下の行に書くので、横棒は読み上げない
+ */
+function RateBar({ rate }: { rate: number | null }) {
+  const bar = rateBar(rate);
+  if (!bar) return null;
+  return (
+    <span className="pj-bar pj-rate" aria-hidden="true">
+      {bar === 'over' ? (
+        <i className="pj-doubt" style={{ width: '100%' }} />
+      ) : (
+        <>
+          {bar.used > 0 && <i style={{ width: `${bar.used}%`, background: 'var(--accent-solid)' }} />}
+          {bar.unused > 0 && <i className="pj-unspent" style={{ width: `${bar.unused}%` }} />}
+        </>
+      )}
+    </span>
+  );
+}
+
+/** 執行率の順の横棒の見方（横棒の名前と、色としまの意味）。横棒と同じく読み上げない（数とことばは、行に書いてある） */
+function RateKey({ over }: { over: boolean }) {
+  return (
+    <p className="pj-legend pj-rate-key" aria-hidden="true">
+      <span>横棒は前年度の執行率（0〜100%）</span>
+      <span>
+        <i className="pj-key" style={{ background: 'var(--accent-solid)' }} />
+        使ったお金
+      </span>
+      <span>
+        <i className="pj-key pj-unspent" />
+        使わなかったお金
+      </span>
+      {over && (
+        <span>
+          <i className="pj-key pj-doubt" />
+          シートの数字が合わない
+        </span>
+      )}
+    </p>
   );
 }
 
@@ -574,9 +709,11 @@ function PayeesTab({ query }: { query: ProjectsQuery }) {
   const terms = useMemo(() => queryTerms(words), [words]);
   const rows = pz.status === 'ready' ? corpsOf(pz.value) : null;
   const matched = useMemo(() => (rows ? filterCorps(rows, terms) : []), [rows, terms]);
-  const paging = useListPaging(st.arg, rows != null);
-  const shown = matched.slice(0, paging.limit);
-  const max = shown.reduce((m, r) => Math.max(m, r.c.a), 0);
+  const headRef = useRef<HTMLHeadingElement>(null);
+  const paging = useListPaging(st.arg, rows != null, matched.length, headRef);
+  const shown = matched.slice(paging.from, paging.to);
+  // 横棒の目盛りは、置いている範囲ではなく、絞り込んだ全部から
+  const max = useMemo(() => barMax(matched, r => r.c.a), [matched]);
 
   return (
     <>
@@ -605,7 +742,7 @@ function PayeesTab({ query }: { query: ProjectsQuery }) {
       ) : (
         <div className="pj-res">
           <div className="pj-res-h" aria-live="polite">
-            <h2 className="sec-h">
+            <h2 className="sec-h" ref={headRef} tabIndex={-1}>
               {terms.length ? 'あてはまる支出先' : '支出額の大きい支出先'}
               <small>記載された支出額の合計の大きい順</small>
             </h2>
@@ -615,8 +752,9 @@ function PayeesTab({ query }: { query: ProjectsQuery }) {
             </p>
             <p className="cap">支出先の合計は、同じお金を段階ごとに数えて、二重になっていることがあります。</p>
           </div>
+          <EarlierRows paging={paging} total={matched.length} />
           {shown.length ? (
-            <ol className="pj-list">
+            <ol className="pj-list" ref={paging.listRef} start={paging.from + 1}>
               {shown.map(r => (
                 <li key={r.c.id}>
                   <CorpLink row={r} max={max} terms={terms} onOpen={paging.remember} />
@@ -631,14 +769,7 @@ function PayeesTab({ query }: { query: ProjectsQuery }) {
               </button>
             </div>
           )}
-          {matched.length > shown.length && (
-            <div className="feed-more">
-              <button className="btn btn-ghost" type="button" onClick={paging.more}>
-                もっと見る
-              </button>
-              <span className="cap">{`${count(matched.length)}件のうち、${count(shown.length)}件を表示しています`}</span>
-            </div>
-          )}
+          <MoreRows paging={paging} total={matched.length} />
         </div>
       )}
     </>

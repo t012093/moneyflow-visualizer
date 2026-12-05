@@ -1,4 +1,4 @@
-/** 小さな図：10年の推移（折れ線）と、タイルの中の線。 */
+/** 小さな図：10年の推移（折れ線）。 */
 import { useState, type PointerEvent } from 'react';
 import { n1 } from '../lib/format.ts';
 import { hideTip, showTip } from './tip.ts';
@@ -91,35 +91,6 @@ export function TrendChart({ values, years, color, unit }: TrendProps) {
       </text>
       <circle r={4} style={{ fill: color, stroke: 'var(--surface)' }} strokeWidth={2} cx={X(cur)} cy={Y(curV)} />
       <rect x={0} y={0} width={W} height={H} fill="transparent" onPointerMove={move} onPointerDown={move} onPointerLeave={leave} />
-    </svg>
-  );
-}
-
-/** タイルの中の小さな線 */
-export function Sparkline({ values }: { values: readonly number[] }) {
-  const n = values.length;
-  const last = values[n - 1];
-  if (n < 2 || last == null) return null;
-  const W = 200;
-  const H = 36;
-  const min = Math.min(...values);
-  const max = Math.max(...values);
-  const span = max - min || 1;
-  const X = (i: number): number => 4 + ((W - 8) * i) / (n - 1);
-  const Y = (v: number): number => 5 + (H - 10) * (1 - (v - min) / span);
-  const d = values.map((v, i) => (i ? 'L' : 'M') + X(i).toFixed(1) + ',' + Y(v).toFixed(1)).join('');
-  return (
-    <svg viewBox={`0 0 ${W} ${H}`} className="spark" preserveAspectRatio="none" aria-hidden="true">
-      <path
-        d={d}
-        fill="none"
-        style={{ stroke: 'var(--ink-3)' }}
-        strokeWidth={1.6}
-        strokeLinejoin="round"
-        strokeLinecap="round"
-        vectorEffect="non-scaling-stroke"
-      />
-      <circle cx={X(n - 1)} cy={Y(last)} r={3.5} style={{ fill: 'var(--accent)', stroke: 'var(--surface)' }} strokeWidth={1.5} />
     </svg>
   );
 }

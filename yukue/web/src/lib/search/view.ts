@@ -10,7 +10,7 @@ import { parseYmd } from '../dates.ts';
 import { stageText } from '../updates.ts';
 import { yenParts, type YenParts } from '../yen.ts';
 import { orderKinds, type Query, type SearchResults } from './engine.ts';
-import { KIND_NAMES, LAZY_KINDS, SEARCH_KINDS, type SearchHit, type SearchKind, type Strength } from './types.ts';
+import { KIND_NAMES, SEARCH_KINDS, type SearchHit, type SearchKind, type Strength } from './types.ts';
 
 /** 種類ごとのデータの状態。ready：さがせる／loading：読み込み中／absent：まだ集めていない／failed：読み込めなかった */
 export type SourceState = 'ready' | 'loading' | 'absent' | 'failed';
@@ -306,6 +306,3 @@ export function stateOf(lazy: { status: 'loading' } | { status: 'ready' } | { st
   if (lazy.status === 'loading') return 'loading';
   return lazy.kind === 'absent' ? 'absent' : 'failed';
 }
-
-/** 大きなデータの種類か（読み込みの状態を出す種類） */
-export const isLazyKind = (k: SearchKind): boolean => LAZY_KINDS.includes(k);

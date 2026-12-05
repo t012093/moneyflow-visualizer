@@ -2,7 +2,7 @@
  * 案件（Matter）：時間をかけて進むもの。ウォッチで追う単位。
  * 収集システムが書く matters.json があればそれを使う。置かれていないときや空のときは、段階の付いた動きから組み立てる
  * （国会の議案と、人が書いた動き）。まだ届いていない・読めなかったときは、組み立てない（届いたファイルの案件と名前のちがう案件を、
- * 代わりに見せないように。data/model.ts）。どの動きも、プロトタイプの matterOf と同じく、1件から最小の案件にできる。
+ * 代わりに見せないように。data/model.ts）。どの動きも、デザインのファイル（design/yukue-sample/index.html）の matterOf と同じく、1件から最小の案件にできる。
  */
 import type { Matter, UpdateItem } from '../types.ts';
 import { safeLinks } from './updates.ts';

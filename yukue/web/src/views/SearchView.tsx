@@ -20,7 +20,7 @@ import { loadCatalog, loadRsIndex, loadRsPayees, useLazy, type Lazy } from '../d
 import type { OptionalKey } from '../data/load.ts';
 import { searchArg, parseSearchArg, plainSearchArg, type SearchArg } from '../lib/search/arg.ts';
 import { datasetsCorpus, modelCorpora, payeesCorpus, projectsCorpus } from '../lib/search/corpora.ts';
-import { searchAll, type Corpora, type SearchResults } from '../lib/search/engine.ts';
+import { QUERY_MAX, quoteText, searchAll, type Corpora, type Query, type SearchResults } from '../lib/search/engine.ts';
 import { moreKeyOf, moreMarkOf, withMoreMark, type MoreMark, type MoreRows } from '../lib/search/more.ts';
 import { candidateWords, exampleWords } from '../lib/search/examples.ts';
 import { filterJGrants } from '../lib/jgrants.ts';
@@ -82,6 +82,15 @@ const WRITE_DELAY = 400;
 const SAY_DELAY = 900;
 
 const num = (n: number): string => n.toLocaleString('ja-JP');
+
+/** ことばが長すぎて、はじめの QUERY_MAX 文字だけでさがしたときの1行（結果の上に出し、読み上げにも付ける） */
+const CLIPPED_NOTE = `ことばが長すぎるため、はじめの${QUERY_MAX}文字でさがしました。`;
+
+/** 見出しと読み上げに引くことばは、はじめの QUOTE_MAX 文字まで（さがしたことばの全部は、さがす箱にだけ残す） */
+const quoted = (q: Query): Query => ({ ...q, text: quoteText(q.text) });
+
+/** 「ことばを減らす」の札に見せる長さ。札は折り返さないので、320px の幅に入る長さまで（行き先は、そのことばの全部でさがす） */
+const WORD_CHIP_MAX = 16;
 
 /** 「もっと見る」を押していないとき */
 const NO_MORE: MoreRows = {};
@@ -256,7 +265,7 @@ export function SearchView() {
 
   /* ---------- 読み上げ：打ち終わってから、件数を知らせる ---------- */
   const [said, setSaid] = useState('');
-  const message = results ? announce(results.query, counts, arg.kind, hidden) : '';
+  const message = results ? announce(quoted(results.query), counts, arg.kind, hidden) + (results.query.clipped ? CLIPPED_NOTE : '') : '';
   useEffect(() => {
     const t = window.setTimeout(() => setSaid(message), SAY_DELAY);
     return () => window.clearTimeout(t);
@@ -299,6 +308,8 @@ export function SearchView() {
       <p className="sr" role="status" aria-live="polite">
         {hasQuery ? said : ''}
       </p>
+
+      {hasQuery && results?.query.clipped && <p className="sx-note" id="sx-clip">{CLIPPED_NOTE}</p>}
 
       {hasQuery && results ? (
         <Results results={results} counts={counts} hidden={hidden} states={states} grants={grants} retry={retry} arg={arg} today={today} files={{ index: indexFile, catalog: catalogFile }} onKind={setKind} onNoise={setNoise} onMore={showMore} />
@@ -605,7 +616,7 @@ function Group(props: ResultsProps & { kind: SearchKind; r: KindResult | undefin
         <GroupHead id={id} kind={kind} total={0} part={part || null} />
         {!onlyHidden && (
           <p className="sx-none">
-            {`「${results.query.text}」は、${part ? PART_DONE : KIND_NAMES[kind]}には見つかりませんでした。`}
+            {`「${quoteText(results.query.text)}」は、${part ? PART_DONE : KIND_NAMES[kind]}には見つかりませんでした。`}
             {arg.kind && (
               <button className="qbtn" type="button" onClick={() => onKind(null)}>
                 すべての種類で見る
@@ -883,7 +894,7 @@ function NoHits(props: ResultsProps) {
   return (
     <div className="sx-nohit panel">
       <h2 className="sx-nh" id="sx-nh" tabIndex={-1}>
-        {noHitHead(q, help, states)}
+        {noHitHead(quoted(q), help, states)}
       </h2>
       <p className="sx-nw">
         <span className="sx-nl">さがしたもの</span>
@@ -896,7 +907,7 @@ function NoHits(props: ResultsProps) {
             <span className="chips">
               {help.words.map(w => (
                 <a key={w} className="chip" href={routeHref('search', plainSearchArg(w))}>
-                  {w}
+                  {quoteText(w, WORD_CHIP_MAX)}
                 </a>
               ))}
             </span>

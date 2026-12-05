@@ -234,7 +234,7 @@ export function findZips(folder: string, year?: number): { year: number; files: 
     else problems.push(`${f.code} の ZIP が${found.length}つあります（${found.join('、')}）。1つだけにしてください`);
   }
   if (problems.length) {
-    // 見本の名前に入れる年度は、--year か、ほかのファイルの名前から（1つに決まらなければ「年度」）
+    // 保存してほしいファイルの名前に入れる年度は、--year か、ほかのファイルの名前から（1つに決まらなければ「年度」）
     const seen = [...new Set(picked.map(yearOf).filter(y => y !== null))];
     throw new Error(`${folder} に、取り込む4つの ZIP がそろっていません：${problems.join('／')}。サイトの「CSVデータ」のページから、${expected(year ?? (seen.length === 1 ? String(seen[0]) : '年度'))} を保存してください。`);
   }

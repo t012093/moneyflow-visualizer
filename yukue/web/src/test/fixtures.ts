@@ -20,7 +20,7 @@ export const budget: BudgetFile = {
     srcShort: '出典：財務省「令和8年度予算」（当初）',
     srcDrill: '出典：財務省「令和8年度予算及び財政投融資計画の説明」',
     srcChip: '財務省「令和8年度予算」',
-    sampleNote: 'お金の流れの数字は、すべて財務省が公表した資料からとっています。'
+    dataNote: 'お金の流れの数字は、すべて財務省が公表した資料からとっています。'
   },
   themes: {
     social: { name: '社会保障', c: '--t1' },

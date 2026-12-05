@@ -2,7 +2,7 @@
  * ウォッチ：追っている案件・待ち受け（条件）・締切・追う分野と、「前回見たとき」からの変化。
  * どれも純粋な関数（「きょう」は引数で受け取る）。保存と書きかえは state/store.ts、画面は views/WatchView.tsx。
  * ことばを条件に読みかえる規則（standPhrase・readCond）、条件に合うものをさがす規則（hitsOf）、変化の数え方（changes）は、
- * プロトタイプの同じ名前の関数を、実際のデータ（Jグランツ、人が整えた制度、政策の動き）に合わせて移したもの。
+ * デザインのファイル（design/yukue-sample/index.html）の同じ名前の関数を、実際のデータ（Jグランツ、人が整えた制度、政策の動き）に合わせて移したもの。
  */
 import { AUD, KIND, PREFS, isThemeId } from '../content.ts';
 import type { Audience, JGrant, Matter, Program, ThemeId, UpdateItem } from '../types.ts';
@@ -35,6 +35,12 @@ export interface Condition {
   q: string;
   kind: string[];
   words: string[];
+  /**
+   * ことばの組（words と同じ長さで、ことばごとに組の番号）。組どうしは、どれも題になければならない（「建築のDX」→「建築」と「DX」の両方）。
+   * 同じ組のことばは、どれか1つでよい（「と」「や」「、」で並べたもの：「再エネと脱炭素」）。
+   * 無ければ（前の読み方で保存した条件）、ことばのどれか1つでよい（保存したときの合い方のまま）
+   */
+  group?: number[];
   aud: string[];
   theme: ThemeId[];
   area: string[];
@@ -104,15 +110,64 @@ export function cleanCondition(v: unknown): Condition | null {
   const theme = rawTheme.filter(isThemeId);
   // 分野の条件が、どれも知らない分野だったときは、条件の意味が変わってしまう（すべての分野に合う）ので捨てる
   if (rawTheme.length && !theme.length) return null;
+  const { words, group } = cleanWords(v.words, v.group);
   return {
     id,
     q,
     kind: strList(v.kind),
-    words: strList(v.words),
+    words,
+    ...(group ? { group } : {}),
     aud: strList(v.aud),
     theme,
     area: strList(v.area)
   };
+}
+
+/**
+ * ことばと、その組の番号を読み直す（strList と同じく、空のもの・重なりを捨て、10個まで）。
+ * 組の番号が無ければ、前の読み方の条件として組を持たせない（どれか1つでよい、のまま）。
+ * 番号がこわれていれば、そのことばだけで1つの組にする（どれも題にあることが要る、いちばんせまい読み方。条件を広げない）
+ */
+function cleanWords(rawWords: unknown, rawGroup: unknown): { words: string[]; group: number[] | null } {
+  const list = Array.isArray(rawWords) ? rawWords : [];
+  const nums = Array.isArray(rawGroup) && rawGroup.length === list.length ? rawGroup : null;
+  const words: string[] = [];
+  const group: number[] = [];
+  for (let i = 0; i < list.length && i < WATCH_READ_LIMIT && words.length < 10; i++) {
+    const w = text(list[i], 60);
+    if (!w || words.includes(w)) continue;
+    const g = nums?.[i];
+    words.push(w);
+    group.push(typeof g === 'number' && Number.isInteger(g) && g >= 0 && g < 10 ? g : 10 + i);
+  }
+  return { words, group: Array.isArray(rawGroup) ? renumber(group) : null };
+}
+
+/** 組の番号を、出てきた順に 0, 1, 2 … にそろえる */
+function renumber(group: readonly number[]): number[] {
+  const order: number[] = [];
+  return group.map(g => {
+    if (!order.includes(g)) order.push(g);
+    return order.indexOf(g);
+  });
+}
+
+/** ことばを組に分ける（組どうしは「どれも」、組の中は「どれか1つ」）。組の番号が無い条件（前の読み方）は、全部で1つの組 */
+export function wordSets(c: Pick<Condition, 'words' | 'group'>): string[][] {
+  if (!c.words.length) return [];
+  const g = c.group && c.group.length === c.words.length ? c.group : null;
+  if (!g) return [[...c.words]];
+  const sets: string[][] = [];
+  const at = new Map<number, number>();
+  c.words.forEach((w, i) => {
+    const k = g[i]!;
+    if (!at.has(k)) {
+      at.set(k, sets.length);
+      sets.push([]);
+    }
+    sets[at.get(k)!]!.push(w);
+  });
+  return sets;
 }
 
 /** 読み直したあとに残す数 */
@@ -216,11 +271,20 @@ const KIND_RE: readonly (readonly [RegExp, string])[] = [
   [/法律|法案/, '法律'],
   [/税/, '税']
 ];
+/** 名前にじかに付いていても、はずす種類（「ものづくり補助金」→「ものづくり」、「AI法案」→「AI」、「中小企業補助金」→ 対象だけ） */
+const LOOSE_KINDS = '補助金|助成金|助成|法律案|法律|法案';
+/** 「個人」「企業」が、名前の中（「個人事業主」「個人情報」「企業版ふるさと納税」「大企業」）でなく、それだけで言われているところ */
+const alone = (term: string): RegExp =>
+  new RegExp(`(?:^|[^\\p{L}\\p{N}]|[のとやか])${term}(?=$|[^\\p{L}\\p{N}]|[のにとやか]|向け|むけ|など|等|${LOOSE_KINDS})`, 'u');
 const AUD_RE: readonly (readonly [RegExp, string])[] = [
   [/子育て/, '子育て世帯'],
   [/中小|事業|会社/, '事業者'],
+  // 「企業向けの」「自治体や企業向けの」の「企業」は、事業者（対象の「事業者・中小企業」。「会社」と同じ）
+  [alone('企業'), '事業者'],
   [/NPO/i, 'NPO'],
-  [/自治体/, '自治体']
+  [/自治体/, '自治体'],
+  // 「個人向けの給付」「個人補助金」の「個人」
+  [alone('個人'), '個人']
 ];
 /** 条件の「ことば」として読み取る話題 */
 export const TOPICS: readonly string[] =
@@ -235,9 +299,11 @@ export const baseLabel = (s: string): string => s.replace(/（.*$/, '');
 /**
  * 頼みごとの文から、待ち受けることばだけを取り出す
  * （「AIの補助金が出たら教えて」→「AIの補助金」、「待ち受けに、「省エネ」」→「省エネ」）。
+ * 全体をくくったかぎかっこは、はずしても同じ条件に読めるときだけはずす。読み方が変わるとき（「「建築 DX」」は2つのことばに、
+ * 「「子育て」」は対象にもなる）は、そのまま1つのことばにするため、かっこを残す
  */
-export const standPhrase = (q: string): string =>
-  String(q)
+export function standPhrase(q: string): string {
+  const p = String(q)
     .normalize('NFKC')
     .trim()
     .replace(/[。.！!？?\s]+$/, '')
@@ -246,27 +312,338 @@ export const standPhrase = (q: string): string =>
       /(について|が|を|は|に|も|、)*(新しく)?(出たら|でたら|始まったら|決まったら|きまったら|分かったら|わかったら|進んだら|動いたら|動きがあったら|成立したら|施行されたら|待ち受け|ウォッチして|追って|追いかけて|足して|追加して).*$/,
       ''
     )
-    .replace(/^「(.+)」$/, '$1')
     .trim()
     .slice(0, 60);
+  const inner = /^「([^「」『』]+)」$/.exec(p)?.[1]?.trim();
+  if (!inner) return p;
+  const a = readCond(inner);
+  const b = readCond(p);
+  return COND_FIELDS.every(k => (k === 'words' ? sameWords(a, b) : sameSet(a[k], b[k]))) ? inner : p;
+}
+
+/*
+ * ことばを条件に読む決まり（readCond）。入れたことばは、部分を「つなぎのことば」でつないだもの。
+ * 部分は、次のどれか1つとして読む：種類（補助金・助成金・給付・手当・法律・税…）、対象（中小企業・事業者・NPO・自治体・個人・
+ * 「対象が子育て世帯の」）、地域（都道府県、「全国」、「地域を問わない」）、何も言っていない添えことば（「新しい」「情報」「関連」）、
+ * 題でさがすことば。種類・対象・地域として読んだ部分は、どのつなぎのことばのとなりにあっても、ことばにはしない
+ * （「法律と税」は種類が2つでことばは無い。「全国の補助金」は地域「全国」と種類が1つ）。
+ * つなぎのことば：
+ *   ・どちらも要る（ことばなら、どれも題になければならない。hitsOf）：「の」、空白（半角・全角）、「に関する」「向けの」などの添えことば。
+ *     種類・対象・地域をはさんだ前と後ろも、どちらも要る（「建築に関するDX」「GX補助金の建築」→「建築」と「DX」「GX」と「建築」）
+ *   ・どれか1つでよい（並べる）：「と」「や」「か」、「、」「,」「/」「&」、「および」「または」「もしくは」「あるいは」「ないし」
+ *     （「再エネと脱炭素」「省エネか再エネ」）。英字・数字にはさまれた「&」（「R&D」「M&A」）と、数字にはさまれた「,」「/」
+ *     （「1,000万円」「補助率1/2」）は、ことばの一部。英字のあいだの「/」「,」は並べる（「AI/DX」は「AI」か「DX」）。
+ *     つなぎのことばの前後の空白は、つなぎの一部（「AI, DX」「建築 または DX」「再エネ と 脱炭素」も、どれか1つ）。
+ *     「・」は種類どうしを並べるときだけ（「給付・税」）。ことばの中の「・」（「GX・DX」「デジタル化・AI導入」）は、ことばの一部。
+ *     対象を「でも」「も」で並べたもの（「事業者でも個人でも使える」）も、並べる。対象と並べた、対象でないことば（「中小企業や農家向けの」の
+ *     「農家」）は、ことばにする（対象とことばの両方が要るので、並べた意味より狭い）
+ *   ・かな書きのことばの中の「の」「と」「や」「か」では分けない（「ふるさと納税」「ひとり親」「おかね」「こどもの未来」「のり」）。
+ *     前が話題か、かなで終わる知っていることば（「子育ての」「ものづくりと」）なら分ける。「豊かな」「健やか」の中でも分けない
+ * 名前にじかに付いた「手当」「給付」「税」は、名前の一部としてそのまま残し、種類としても読む（「児童手当」は「児童扶養手当」とは別のもの、
+ *   「消費税」「ふるさと納税」）。長い名前のはじまりの種類も残す（「給付付き税額控除」「税額控除」）。
+ *   話題に付いたもの（「賃上げ税制」「子育て給付」）と、「補助金」「法案」は、はずして話題・名前だけにする。
+ *   名前の中の対象のことば（「小規模事業者持続化」「株式会社」）も、名前ごと残して、対象としても読む。
+ * 話題の「子育て」（「子育て世帯」「子育て家庭」も）は、ことば「子育て」で、対象「子育て世帯」も言う（子育て世帯だけの制度は、
+ *   題に「子育て」が無くても合う。hitsOf）。対象だけを言うのは「対象が子育て世帯の」。
+ * 話題に何かが付いた言い方（「AI人材」「医療DX」「省エネ住宅」「研究開発」）は、話題だけにせず、そのまま1つのことばにする。
+ * かぎかっこ（「」『』）でくくったところは、空白もふくめてそのまま1つのことばにし、種類・対象・地域としても読まない（「『子育て』の補助金」）
+ */
+
+/** かぎかっこでくくったところ（そのまま1つのことば） */
+const QUOTED = /[「『]([^「」『』]+)[」』]/g;
+/** かぎかっこでくくったところの、読むあいだの目印（私用の文字。どの読み方の規則にも当たらない） */
+const MARK = /(\d+)/g;
+/** 種類として読んだ部分（KIND_RE で読むもの）。前の「の」ごとはずす。長いものから */
+const KIND_CUT = /(の)?(補助金|助成金|助成|給付金|給付|手当て?|法律案|法律|法案|税制|減税|増税|納税|税金|税)/g;
+/** 種類のすぐ後ろの「制度」（「補助金制度」「助成制度」「給付金制度」は、種類だけ）。「税制」「税制改正」は、このまま */
+const KIND_SYSTEM = /(補助金|助成金|助成|給付金)制度(?![\p{sc=Han}\p{sc=Katakana}A-Za-z0-9])/gu;
+/** 名前の終わりとみなす文字（種類が長い名前のはじまりか、それだけかを見るとき）。かぎかっこの目印（私用の文字）も */
+const NAME_END = /[|のにをがはでへとやか、・\s\p{Co}]/u;
+/*
+ * 部分の区切り：対象・地域のことばが、そこで1つの部分としてはじまる（終わる）ところ。はじめ・終わり、はずしたところ（|）、空白、
+ * 並べる「、」（「または」「および」「/」なども、読む前に「、」にそろえる：listed）、「・」、つなぎの「の」「に」「と」「や」「か」、「向け」、
+ * 後ろの「対象」（「中小企業対象の」「全国対象の」）。
+ * 種類のほうは、前の名前（stemOf）と後ろの名前の続き（nameGoesOn）で、同じ区切りを見る
+ */
+const EDGE_BEFORE = '^|[|\\s、・のにとやか]|向け|むけ';
+const EDGE_AFTER = '$|[|\\s、・のにとやか]|向け|むけ|対象';
+/**
+ * 「対象が子育て世帯の」は、対象だけを言う（ことば「子育て」にはしない）。ことばの「子育て」を外した条件の名前に使う。
+ * 「子育て世帯向けの補助金」「子育ての補助金」と入れたときは、これまでどおり、ことば「子育て」にもする
+ */
+const FAMILY_FOR = /の?対象が子育て(?:世帯|家庭)の/g;
+/** 地域を言わない（全国にかぎらない）ことの言い方。名前を作り直すときにも使う */
+const AREA_ANY = /(?:どの地域でも|地域を問わ(?:ず|ない))の?/;
+/** 地域の「全国」と言ったところ（部分の区切りのあいだ：「全国の補助金」「中小企業向けの全国の補助金」「補助金の全国」「日本全国の」「全国対象の」）。名前の中の「全国」（「全国旅行支援」）は、ことばのまま */
+const NATION = new RegExp(`(?<=${EDGE_BEFORE})(?:日本)?全国(?:の|で|に|(?=${EDGE_AFTER}))`);
+const KIND_LOOSE = new RegExp(`^(?:${LOOSE_KINDS})$`);
+/**
+ * 対象として読んだ部分（AUD_RE で読むもの）。後ろの「など」「向けの」などごとはずす。名前の中（「小規模事業者持続化」「株式会社」「個人情報」
+ * 「中小企業等経営強化法」）でははずさない。名前にじかに付けても、はずす種類（「中小企業補助金」「NPO助成金」）の前なら、対象だけ。
+ * 「子育て」は話題としても読むので、ここでははずさない
+ */
+const AUD_TERMS = '中小企業者|中小企業|中小事業者|中小|小規模事業者|個人事業主|事業者|事業|会社|企業|個人|NPO・団体|NPO法人|NPO|地方自治体|自治体';
+/** 部分が、対象のことばだけか（「中小企業」「個人など」） */
+const AUD_ONLY = new RegExp(`^(?:${AUD_TERMS})(?:など|等)?$`, 'i');
+const AUD_CUT = new RegExp(
+  `の?(?<=${EDGE_BEFORE})(?:${AUD_TERMS})(?:など|等)?(?:向け|むけ|向き)?(?:の|に|(?=${EDGE_AFTER}|${LOOSE_KINDS}))`,
+  'gi'
+);
+/** どこにあっても区切りになる添えことば（どちらも要るつなぎ：「AIに関する研究開発」「子育てのための補助金」） */
+const FILLER_CUT = /に関する|に関して|に関わる|に係る|に係わる|にかかる|に対する|に向けた|について|関連の|のための|のために|向けの|向けに|向け|むけの|むけ/g;
+/**
+ * だれが・どう使うかを言うだけの言い方（「中小企業が使える」「個人がもらえる」「AIを活用した」「中小企業が対象の」「個人対象の」）。
+ * 前の助詞は、長いものから（「中小企業でも使える」「個人にも」「NPOは」「自治体なら」「中小企業だけが」「中小企業だけでも」）。
+ * 「どこでも使える」「誰でも使える」は、何も言っていない。添えことばと同じく区切りにする（前の対象・ことばは、そのまま読む）
+ */
+const VERB_CUT =
+  /(?:どこでも|誰でも|だれでも|だけでも|だけが|でも|にも|なら|だけ|が|で|に|も|は|を)?(?:使える|使う|使った|もらえる|受けられる|受け取れる|申請できる|申し込める|利用できる|活用できる|活用する|活用した|導入する|導入した|対象(?:の|と(?:した|する|して)|として|に|(?=$|[|\s、・])))/g;
+/**
+ * 対象を「でも」「にも」「も」で並べたところ（「事業者でも個人でも使える」「中小企業も個人も対象の」の、はじめの「でも」「も」）。
+ * 並べるつなぎ（「、」）にする。対象のとなりのことば（「学生でも個人でも」の「学生」）も、対象と並べたことばになる。
+ * かなのことば（「中小企業ものづくり」の「ものづくり」）の前では、並べるつなぎにしない
+ */
+const AUD_ALSO = new RegExp(
+  `(?<=${AUD_TERMS})(?:でも|にも|も)(?=[^\\p{sc=Hiragana}|、\\s])|(?<=[^\\p{sc=Hiragana}|、\\s])(?:でも|にも|も)(?=${AUD_TERMS})`,
+  'gu'
+);
+/**
+ * 種類・対象・話題の前に付いた「新しい」（「新しい補助金」「大阪府の新しいAIの補助金」「新しい中小企業補助金」）。
+ * 名前の一部のとき（「新しい資本主義」）は、はずさない
+ */
+const NEW_CUT = new RegExp(`(?:新しい|新しく|新たな|最新の?|新着の?)(?=補助金|助成|給付|手当|法律|法案|税|${AUD_TERMS}|${TOPICS.join('|')})`, 'gi');
+/**
+ * 添えことば（どちらも要るつなぎ）、だれが・どう使うかの言い方、前に付いた「新しい」を、区切り（|）にする。
+ * 対象を「でも」「も」で並べたところは、並べるつなぎ（「、」）にする
+ */
+const cutFillers = (s: string): string => s.replace(FILLER_CUT, '|').replace(VERB_CUT, '|').replace(NEW_CUT, '|').replace(AUD_ALSO, '、');
+/** どちらも要る部分の区切り：種類・対象・地域・添えことばをはずしたところ（|）と、空白 */
+const PART_SEP = /[|\s]+/;
+/**
+ * 並べるときの区切り（「と」「や」「か」は、かな書きのことばの中では区切らないので、別に見る：joinsAt）。
+ * 半角の「&」は、英字・数字にはさまれたところ（「R&D」「M&A」）では、ことばの一部。半角の「,」「/」は、数字にはさまれたところ
+ * （「1,000万円」「補助率1/2」）では、ことばの一部。英字のあいだの「/」「,」は、並べるつなぎ（「AI/DX」「AI,DX,GX」）
+ * （全角の「，」「／」「＆」も、読む前に半角にそろえるので同じ）
+ */
+const LIST_SEP =
+  /[、，／＆]|(?<![A-Za-z0-9])&|&(?![A-Za-z0-9])|(?<![0-9])[,/]|[,/](?![0-9])|および|及び|または|又は|ならびに|並びに|もしくは|若しくは|あるいは|ないし/;
+/**
+ * 並べるつなぎのことばを「、」にそろえる（種類・対象・地域の区切りを、どのつなぎのことばでも同じに見るため）。
+ * つなぎのことばの前後の空白は、つなぎの一部（「AI, DX」「AI / DX」「建築 または DX」は、空白が無いときと同じ：どれか1つ）。
+ * 空白にはさまれた「と」「や」「か」も、並べるつなぎ（「再エネ と 脱炭素」）。空白だけなら、これまでどおり、どちらも要る（「建築 DX」）
+ */
+const LIST_SEP_SPACED = new RegExp(`\\s*(?:${LIST_SEP.source})\\s*`, 'g');
+const listed = (s: string): string => s.replace(LIST_SEP_SPACED, '、').replace(/(?<=\S)\s+[とやか]\s+(?=\S)/g, '、');
+const HIRA = /[ぁ-ゟ]/;
+const KANJI = /\p{Script=Han}/u;
+const PARTICLE = 'のにをがはでへとや';
+/**
+ * 後ろに付く添えことば（「AIの情報」「AI関連」「AIなど」「AI等」→「AI」）。
+ * 「等」は、それで1つのことばになるもの（「男女平等」「機会均等」「高等」「初等」）では、はずさない
+ */
+const TAIL_FILLER = /(?:の(?:新しい|新たな|最新|情報|お知らせ|ニュース|動き|こと|もの|全般)|関連|全般|など|(?<![平均高初中同対上劣特優一])等)$/;
+/**
+ * それだけなら何も言っていない部分（「新しい」「情報」「こと」）。待ち受けは、これから出るものを待つので、
+ * 受付中か・新しく出たか（「受付中の」「公募」「新しく出た」）と、国のものであること（「国の」「政府の」。どれも国のデータ）も、何も言っていない
+ */
+const EMPTY_PIECE =
+  /^(?:(?:新しい|新しく|新たな?|最新|新着|新規)?(?:もの|こと|情報|お知らせ|ニュース|動き|一覧|まとめ)?|関連|関係|全般|すべて|全部|など|等|いろいろ|色々|対象|(?:新しく)?(?:出た|でた|出る|出ている)|最近|受付中|募集中|公募中|(?:公募|募集)(?:情報|中)?|国|政府|省庁|各省庁)$/;
+/**
+ * かなで終わる、話題のほかに知っていることば（このあとの「の」「と」「や」「か」は、つなぎのことば：「ものづくりのDX」「こどもと若者」）。
+ * 集めた題にあるもの（「こども家庭審議会」「子ども・子育て支援」「製造たばこ」「さいたま市」）
+ */
+const KANA_WORDS: readonly string[] = ['ものづくり', 'まちづくり', 'こども', '子ども', 'たばこ', 'さいたま'];
+// 添えことばの「など」のあとも、つなぎのことば（「AIなどのDX」「補助金などの全国」）
+const KNOWN = [...TOPICS, ...KANA_WORDS, 'など'].map(fold);
+
+/** ことばの終わり・はじまりが、話題か知っていることばか（「子育て」の「て」は、かなでも助詞ではない） */
+const endsWithKnown = (s: string): boolean => KNOWN.some(w => fold(s).endsWith(w));
+const startsWithKnown = (s: string): boolean => KNOWN.some(w => fold(s).startsWith(w));
 
 /**
- * ことばを条件にする。種類・話題・対象・地域を読み取り、どれも読み取れなければ、ことば全体で題をさがす。
+ * s の i にある「の」「と」「や」「か」が、つなぎのことばか（from は、いまの部分のはじまり）。
+ * かな書きのことばの中（「ふるさと」「ひとり親」「おかね」「こどもの未来」）ではない。前が話題か知っていることばなら、つなぎのことば。
+ * 部分のはじまりで、後ろがかな（「のり」「とうもろこし」「やさい」）なら、ことばのはじまり（後ろが知っていることばなら、つなぎのことば）。
+ * 「豊かな」「静かに」「健やか」の中の「か」「や」も、つなぎのことばではない
+ */
+function joinsAt(s: string, from: number, i: number): boolean {
+  const prev = i > from ? s[i - 1]! : '';
+  const next = s.slice(i + 1);
+  if (prev && HIRA.test(prev) && !endsWithKnown(s.slice(from, i))) return false;
+  if (!prev && HIRA.test(next.charAt(0)) && !startsWithKnown(next)) return false;
+  if (s[i] === 'か' && KANJI.test(prev) && /^[なにさでくいだっ]/.test(next)) return false;
+  return !(s[i] === 'や' && next.startsWith('か'));
+}
+
+/** chars のうちの、つなぎのことば（joinsAt）のところで分ける。部分の端にあるものでも分ける（「AIと」→「AI」と空） */
+function splitAt(s: string, chars: string): string[] {
+  const out: string[] = [];
+  let from = 0;
+  for (let i = 0; i < s.length; i++) {
+    if (!chars.includes(s[i]!) || !joinsAt(s, from, i)) continue;
+    out.push(s.slice(from, i));
+    from = i + 1;
+  }
+  out.push(s.slice(from));
+  return out;
+}
+
+/** 種類（term）の前に、じかに付いている名前（区切りのすぐあとなら ''）。区切りは、どちらも要るもの・並べるもの・「・」 */
+function stemOf(all: string, at: number, term: string): string {
+  const seg = all.slice(0, at).split(PART_SEP).pop()!.split(LIST_SEP).pop()!.split('・').pop()!;
+  const last = splitAt(seg + term, 'のとやか').pop()!;
+  return last.slice(0, last.length - term.length);
+}
+
+/**
+ * 種類のすぐ後ろ（rest）が、名前の続きか（「税額控除」の「額控除」、「給付付き税額控除」の「付き税額控除」）。
+ * 区切り（NAME_END）までが、何も言っていない添えことば（「補助金情報」「補助金公募」「補助金一覧」「補助金など」「補助金等」「税全般」）なら、名前ではない。
+ * かなの添えことば（「補助金まとめ」の「まとめ」）は、中の「と」で切る前に、部分の区切りまで全部を見る
+ */
+function nameGoesOn(rest: string): boolean {
+  const whole = trimPiece(rest.split(/[|\s、・\p{Co}]/u)[0]!);
+  if (!whole || EMPTY_PIECE.test(whole)) return false;
+  const said = trimPiece(rest.split(NAME_END)[0]!);
+  return !!said && !EMPTY_PIECE.test(said);
+}
+
+/**
+ * 端に残った助詞と添えことばをはずす。かなで終わることば（「ふるさと」）の終わりは、知っていることばで終わるとき（「子育ての」）と、
+ * 何も言っていないことばのとき（「まとめの」）だけはずす
+ */
+function trimPiece(s: string): string {
+  let p = s.trim();
+  for (let before = ''; before !== p; ) {
+    before = p;
+    p = p.replace(/^[・\s]+|[・\s]+$/g, '').replace(TAIL_FILLER, '');
+    if (p.length > 1 && PARTICLE.includes(p[0]!) && !HIRA.test(p[1]!)) p = p.slice(1);
+    const last = p.length > 1 ? p[p.length - 1]! : '';
+    if (last && PARTICLE.includes(last) && (!HIRA.test(p[p.length - 2]!) || endsWithKnown(p.slice(0, -1)) || EMPTY_PIECE.test(p.slice(0, -1)))) p = p.slice(0, -1);
+    p = p.trim();
+  }
+  return p;
+}
+
+/** ことばの中の都道府県（北から順に。「京都」は「東京都」にも含まれるので、見つけた名前を消してから次を見る） */
+function prefsIn(s: string): string[] {
+  const out: string[] = [];
+  let rest = s;
+  for (const p of PREFS) {
+    const short = p.length > 2 ? p.slice(0, -1) : p;
+    if (!rest.includes(short)) continue;
+    out.push(p);
+    rest = rest.split(short).join('|');
+  }
+  return out;
+}
+
+/**
+ * ことばの残りを、題でさがすことばの組にする（組どうしは「どれも」、組の中は「どれか1つ」）。
+ * prefs は地域として読んだ都道府県（その名前をはずす）。quoted は、かぎかっこでくくったところ（t の中では目印になっている）。
+ * 話題そのものなら話題の書き方に、そうでなければ入れたとおりに（全角・半角だけそろえる）。同じことばは、はじめの1つだけにする
+ */
+function restWords(t: string, prefs: readonly string[], quoted: readonly string[], beside: string[] = []): string[][] {
+  let s = t.replace(/[「」『』"“”]/g, '').replace(AREA_ANY, '|').replace(FAMILY_FOR, '|').replace(/子育て(?:世帯|家庭)/g, '子育て');
+  for (const pref of prefs) {
+    const short = pref.length > 2 ? pref.slice(0, -1) : pref;
+    // 「東京都でも大阪府でも使える」の、はじめの「でも」も地域ごとはずす（「東京都ものづくり」「東京都でもらえる」の「も」は、後ろのことばのはじまり）
+    s = s.replace(new RegExp(`の?${short}(?:都|道|府|県)?(?:(?:でも|にも|も)(?!\\p{sc=Hiragana})|の|で|内の?)?`, 'gu'), '|');
+  }
+  // 添えことばを先にはずす（「中小企業が使える全国の」の「全国」も、区切りのあいだ）
+  s = cutFillers(s).replace(new RegExp(NATION, 'g'), '|');
+  // 対象と並べたことば（「中小企業や農家向けの」の「農家」、「法人または個人の」の「法人」）。対象ではないので、ことばのまま読むが、
+  // 読んだ条件は、対象とことばの両方が要るので、並べたときより狭い（condGap は、この読み方に入れ直すようには言わない）
+  for (const part of s.split(PART_SEP)) {
+    for (const seg of splitAt(part, 'の')) {
+      const pieces = seg.split(LIST_SEP).flatMap(x => splitAt(x, 'とやか')).map(trimPiece).filter(Boolean);
+      if (pieces.length > 1 && pieces.some(p => AUD_ONLY.test(p))) beside.push(...pieces.filter(p => !AUD_ONLY.test(p)));
+    }
+  }
+  s = s.replace(AUD_CUT, '|').replace(KIND_SYSTEM, '$1');
+  s = s.replace(KIND_CUT, (m: string, no: string | undefined, term: string, at: number, all: string) => {
+    const at2 = at + (no ? 1 : 0);
+    // 前に付いた名前。何も言っていないもの（「新規」「受付中」）は、名前ではない
+    const stem = stemOf(all, at2, term);
+    const named = !!stem && !EMPTY_PIECE.test(trimPiece(stem));
+    // 長い名前のはじまり（「給付付き税額控除」「税額控除」「AIの税額控除」）は、名前ごと残す。
+    // 後ろが何も言っていない添えことばだけ（「補助金情報」「補助金など」）なら、種類だけ（nameGoesOn）
+    if (!named && nameGoesOn(all.slice(at + m.length))) return m;
+    if (no || KIND_LOOSE.test(term)) return '|';
+    // 名前にじかに付いているとき：名前が話題そのもの（「賃上げ税制」）か、名前が無い（「税」だけ、「給付・税」「法律と税」）ときだけはずす
+    return !named || TOPICS.some(w => fold(w) === fold(stem)) ? '|' : m;
+  });
+  // はずしたところのすぐあとの「の」「と」「や」「か」は、つなぎのことば（「補助金のふるさと納税」の「の」）。
+  // 名前にじかに付いた種類をはずしたあと（「IT導入補助金と事業再構築補助金」「IT導入補助金、建築」）の「と」「や」「か」「、」は、並べるつなぎのことばのまま
+  s = s
+    .replace(new RegExp(`(?<=[\\p{L}\\p{N}\\p{Co}])\\|(?=${LIST_SEP.source})`, 'gu'), '')
+    .replace(/(?<=[\p{L}\p{N}\p{Co}])\|[とやか]/gu, '、')
+    .replace(/\|[のとやか]/g, '|');
+  const sets: string[][] = [];
+  const used: string[] = [];
+  for (const part of s.split(PART_SEP)) {
+    for (const seg of splitAt(part, 'の')) {
+      const alts: string[] = [];
+      for (const piece of seg.split(LIST_SEP).flatMap(x => splitAt(x, 'とやか'))) {
+        const p = trimPiece(piece);
+        if (!p || EMPTY_PIECE.test(p) || [...p].every(ch => PARTICLE.includes(ch)) || !/[\p{L}\p{N}]/u.test(p)) continue;
+        const lit = p.replace(MARK, (_: string, i: string) => quoted[Number(i)] ?? '').trim();
+        if (!lit) continue;
+        const w = TOPICS.find(x => fold(x) === fold(lit)) ?? lit;
+        if (used.some(x => fold(x) === fold(w))) continue;
+        used.push(w);
+        alts.push(w);
+      }
+      if (alts.length) sets.push(alts);
+    }
+  }
+  return sets;
+}
+
+/**
+ * ことばを条件にする。種類・対象・地域を読み取り、残りを題でさがすことばにする（上の決まり）。
+ * 何も読み取れず（地域も言わず）、何も残らなければ、ことば全体で題をさがす。地域だけを言ったとき（「東京都」）は、地域だけの条件（保存できない）。
  * 対象と地域を言っていないときは、マイページの設定があれば使う（「（マイページから）」と分かるようにする）。
+ * 「地域を問わない」と言えば、地域では外さない（地域の欄は空。マイページの地域も使わない）。「全国」と言えば、マイページの地域は使わない
  */
 export function readCond(q: string, pf?: { kind: keyof typeof KIND | ''; pref: string }): Condition {
+  return reading(q, pf).c;
+}
+
+/** readCond と同じ読み方。対象と並べたことば（beside：「中小企業や農家向けの」の「農家」）も返す */
+function reading(q: string, pf?: Parameters<typeof readCond>[1]): { c: Condition; beside: string[] } {
   const t = q.normalize('NFKC').trim().slice(0, 60);
-  const up = fold(t);
-  const pick = (list: readonly (readonly [RegExp, string])[]): string[] => [...new Set(list.filter(([re]) => re.test(t)).map(([, v]) => v))];
+  const quoted: string[] = [];
+  const quotedOut = t.replace(QUOTED, (_: string, w: string) => `${quoted.push(w) - 1}`);
+  // 並べるつなぎのことば（「または」「および」）は「、」にそろえる（かぎかっこの中は、そのまま）
+  const marked = listed(quotedOut);
+  // 種類・対象・地域は、かぎかっこの外だけで読む
+  const bare = marked.replace(MARK, '|');
+  const pick = (list: readonly (readonly [RegExp, string])[]): string[] => [...new Set(list.filter(([re]) => re.test(bare)).map(([, v]) => v))];
   const kind = pick(KIND_RE);
-  const words = TOPICS.filter(w => up.includes(fold(w)));
-  const aud = pick(AUD_RE);
-  // 「京都」は「東京都」にも含まれるので、北から順に見て最初に合ったものを使う
-  const pref = PREFS.find(p => t.includes(p.length > 2 ? p.slice(0, -1) : p));
-  const area = pref ? [pref] : pf?.pref ? [pf.pref + FROM_PROFILE] : ['全国'];
-  if (!kind.length && !words.length && !aud.length) words.push(t);
+  // 対象と「全国」は、「地域を問わない」と添えことば・「が使える」などをはずして読む（restWords と同じ区切り：
+  // 「地域を問わない個人向けの」「個人がもらえる」「AIに関する個人補助金」の「個人」、「中小企業が使える全国の」の「全国」）
+  const forAud = cutFillers(bare.replace(AREA_ANY, '|'));
+  const aud = [...new Set(AUD_RE.filter(([re]) => re.test(forAud)).map(([, v]) => v))];
+  const prefs = prefsIn(bare);
+  const any = AREA_ANY.test(bare);
+  const nation = NATION.test(forAud);
+  const area = prefs.length ? prefs : any ? [] : nation ? ['全国'] : pf?.pref ? [pf.pref + FROM_PROFILE] : ['全国'];
+  const beside: string[] = [];
+  const sets = restWords(marked, prefs, quoted, beside);
+  if (!kind.length && !sets.length && !aud.length && !prefs.length && !any && !nation) sets.push([t]);
   if (!aud.length && pf?.kind) aud.push(KIND[pf.kind] + FROM_PROFILE);
-  return { id: condIdOf(t), q: t, kind, words, aud, theme: [], area };
+  return { c: { id: condIdOf(t), q: t, kind, words: sets.flat(), group: sets.flatMap((g, i) => g.map(() => i)), aud, theme: [], area }, beside };
+}
+
+/**
+ * チャットで「〜が決まったら教えて」と言われたとき、ことばから何も読めなかったか（種類も地域も無く、
+ * ことばが、入れた言い方を「の」「と」などで分けただけのもの）。そのときは、案件の名前として聞かれたとみなす
+ */
+export function readsNothing(c: Condition, p: string): boolean {
+  if (c.kind.length || !c.words.length) return false;
+  let rest = fold(p);
+  for (const w of c.words) rest = rest.replace(fold(w), '');
+  return /^[のとやか、,・\s]*$/.test(rest);
 }
 
 /** 保存してよい条件か（地域のほかに、何か1つは条件がある） */
@@ -279,13 +656,171 @@ const sameSet = (a: readonly string[], b: readonly string[]): boolean => {
   return x === y;
 };
 
+/** ことばを、組ごとに（組の順番と、組の中の順番を気にせずに）くらべる */
+const sameWords = (a: Pick<Condition, 'words' | 'group'>, b: Pick<Condition, 'words' | 'group'>): boolean => {
+  const key = (c: Pick<Condition, 'words' | 'group'>): string =>
+    wordSets(c)
+      .map(g => [...new Set(g)].sort().join('\n'))
+      .sort()
+      .join('\n\n');
+  return key(a) === key(b);
+};
+
 /**
  * 同じ待ち受け（すでにあれば、足さずにそれを使う）。
- * 入れたことばが同じか、種類・ことば・対象・分野・地域のどれもが同じものだけを同じとみなす
+ * 入れたことばが同じか、種類・ことば（組も）・対象・分野・地域のどれもが同じものだけを同じとみなす
  * （「東京都の省エネの補助金」と「大阪府の省エネの補助金」、「子育ての補助金」と「事業者向けの子育ての補助金」は別のもの）。
  */
 export function nearCondition(conds: readonly Condition[], c: Condition): Condition | null {
-  return conds.find(s => s.id === c.id || s.q === c.q || COND_FIELDS.every(k => sameSet(s[k], c[k]))) ?? null;
+  return conds.find(s => s.id === c.id || s.q === c.q || COND_FIELDS.every(k => (k === 'words' ? sameWords(s, c) : sameSet(s[k], c[k])))) ?? null;
+}
+
+/**
+ * 入れたことば（q）と、条件の欄が合っているか。q をいまの読み方で読み直してくらべる。
+ *   missing：q が言っているのに、ことばの欄のどれとも重ならないもの（前の読み方で「建築の補助金」を種類だけにしたときの「建築」）と、
+ *     地域の欄に無い都道府県（前の読み方は、はじめの1つだけを地域にした：「東京都や神奈川県の補助金」の「神奈川県」）と、
+ *     対象の欄に無い対象（前の読み方は「個人」を対象として読まなかった：「個人向けの補助金」の「個人」）
+ *   extra：ことばの欄にあって、q のことばをどれも含まないもの。題にこれがあるだけで合うので、条件を q より広げている
+ *     （前の読み方の「生成AIの補助金」の「AI」、「医療DXの補助金」の「医療」「DX」）。q のことばを含むもの（「持続化補助金」）は広げない
+ *   loose：q では、どのことばも題にあることが要るのに、条件では、どれか1つでよいもの（前の読み方の「AIの半導体」→「AI」か「半導体」）
+ *   対象と並べたことば（「中小企業や農家向けの」の「農家」）は、いまの読み方でも、並べた意味（どれか1つ）より狭く読む（対象とことばの両方が要る）ので、
+ *     missing にしない。そういうことばがあれば narrow（入れ直しても、入れたことばの意味にはならない）
+ * 分野の待ち受け（お金の流れから）は、q が分野の名前なので見ない。欄から作った名前（condLabel）は、欄のとおりなので見ない。
+ * 保存されている条件は書きかえない（見せて、直すのは読む人）
+ */
+export function condGap(c: Condition): { missing: string[]; extra: string[]; loose?: true; narrow?: true } {
+  if (c.theme.length || c.q === condLabel(c)) return { missing: [], extra: [] };
+  const { c: again, beside } = reading(standPhrase(c.q) || c.q);
+  const freshSets = wordSets(again);
+  const listedWithAud = (w: string): boolean => beside.some(b => fold(b).includes(fold(w)));
+  const fresh = freshSets.flat().map(w => [w, fold(w)] as const);
+  const saved = c.words.map(w => [w, fold(w)] as const);
+  const areas = c.area.map(baseLabel);
+  const auds = c.aud.map(baseLabel);
+  const missing = [
+    ...again.area.filter(a => a !== '全国' && !areas.includes(a)),
+    ...again.aud.filter(a => !auds.includes(a)),
+    ...fresh.filter(([w, fw]) => !listedWithAud(w) && !saved.some(([, s]) => s.includes(fw) || fw.includes(s))).map(([w]) => w)
+  ];
+  // q にことばが無ければ（「補助金」だけ）、欄のことばは条件をせまくするだけなので、広げてはいない
+  const extra = fresh.length ? saved.filter(([, s]) => !fresh.some(([, w]) => s.includes(w))).map(([s]) => s) : [];
+  // q の組のどれかを、条件の組のどれも求めていなければ（その組のことばを含むことばだけの組が無ければ）、条件のほうが広い
+  const savedSets = wordSets(c).map(g => g.map(fold));
+  const loose =
+    !missing.length && freshSets.length > 1 && freshSets.some(f => !savedSets.some(g => g.every(s => f.some(w => s.includes(fold(w))))));
+  const out: { missing: string[]; extra: string[]; loose?: true; narrow?: true } = loose ? { missing, extra, loose } : { missing, extra };
+  if ((missing.length || extra.length || loose) && fresh.some(([w]) => listedWithAud(w))) out.narrow = true;
+  return out;
+}
+
+/**
+ * 入れたことばと条件が合っていないときの一言（合っていれば null）。
+ * count（条件に、いま合うものの数）を渡せば、入れ直すと合うものが無くなるとき（いまは合うものがあるのに）は、入れ直すようには言わず、
+ * 入れたことばのとおりの条件には、いま合うものが無いことを言う（合うもののある待ち受けを、合うもののない待ち受けに変えさせない）。
+ * 入れ直したときの条件は、欄に入れたときと同じく、マイページの設定（pf）も使う。
+ * 入れ直しても、対象と並べたことばを狭く読むだけのとき（condGap の narrow）は、入れ直すようには言わない（ちがいだけを言う）。
+ * そのとき、合うものが無くなるかは、並べたことばを入れない条件（対象だけ）で見る（狭く読んだ条件に合うものが無いことを、入れたことばのせいにしない）
+ */
+export function gapNote(c: Condition, count?: (x: Condition) => number, pf?: Parameters<typeof readCond>[1]): string | null {
+  const { missing, extra, loose, narrow } = condGap(c);
+  if (!missing.length && !extra.length && !loose) return null;
+  const quote = (ws: readonly string[]): string => ws.map(w => `「${w}」`).join('');
+  // 入れたことばのとおりの条件。対象と並べたことば（narrow）は、並べた意味（どれか1つ）より狭く読んでいるので、そのことばは数えない
+  // （「法人や個人の補助金」は、対象「個人」だけの条件で数える。対象だけなら合うものがあるのに「いまはありません」とは言わない）
+  const { c: again, beside } = reading(standPhrase(c.q) || c.q, pf);
+  const typed = narrow ? dropWords(again, again.words.filter(w => beside.some(b => fold(b).includes(fold(w))))) : again;
+  const dead = !!count && count(typed) === 0 && count(c) > 0;
+  return [
+    missing.length ? `${quote(missing)}は、この条件に入っていません。` : '',
+    extra.length ? `題に${quote(extra)}があるだけでも合います。` : '',
+    loose ? 'ことばのどれか1つが題にあるだけでも合います。' : '',
+    dead ? '入れたことばのとおりの条件に合うものは、いまはありません。' : narrow ? '' : '入れたことばのとおりにするには、この待ち受けをやめて、入れ直してください。'
+  ].join('');
+}
+
+type CondFields = Pick<Condition, CondField | 'group'>;
+
+/**
+ * 名前を読み直すと、条件の欄と同じになるか。withProfile でなければ、マイページからのもの（名前が言わないもの）はくらべない
+ * （マイページからの地域は、名前の上では、地域を言っていないのと同じ「全国」とみなす）
+ */
+function readsAs(name: string, c: CondFields, withProfile = false): boolean {
+  if (!name) return false;
+  const r = readCond(name);
+  const own = (xs: readonly string[]): string[] => (withProfile ? xs.map(baseLabel) : xs.filter(x => !x.endsWith(FROM_PROFILE)));
+  const area = own(c.area);
+  return (
+    sameSet(r.kind, c.kind) &&
+    sameWords(r, c) &&
+    sameSet(r.aud, own(c.aud)) &&
+    sameSet(r.area, c.area.length && !area.length ? ['全国'] : area) &&
+    sameSet(r.theme, c.theme)
+  );
+}
+
+/**
+ * 条件の欄から作る名前（「東京都の事業者向けの建築のDXの補助金・助成金」）。readCond で読み直すと、同じ欄になる（readsAs）。
+ * いくつかの言い方を短い順に試して、読み直して同じになる最初のものにする：
+ * ことばから読める種類・対象は言わない（「児童手当」、「事業承継の補助金・助成金」の対象「事業者」）、
+ * 並べたことばは「と」で、かな書きで分からなくなるときは「、」で、それでも分からなければ、ことばをかぎかっこ（『』）でくくる。
+ * 地域の欄が空（全国にかぎらない）のときは「地域を問わない」と言う。
+ * マイページからの対象・地域は、ほかに何も無いときだけ使う。ことばが長くて60文字に入らないなどで、どれも同じにならなければ、最後の言い方
+ */
+function condLabel(c: CondFields): string {
+  const tries = (withProfile: boolean): string[] => {
+    const own = (xs: readonly string[]): string[] => xs.filter(x => withProfile || !x.endsWith(FROM_PROFILE)).map(baseLabel);
+    const areas = own(c.area).filter(x => x !== '全国');
+    const area = areas.length ? `${areas.join('、')}の` : c.area.length ? '' : '地域を問わない';
+    const auds = own(c.aud);
+    const sets = wordSets(c);
+    const out: string[] = [];
+    for (const [alt, q] of [['と', ''], ['、', ''], ['と', '『']] as const) {
+      const w = (x: string): string => (q ? `『${x}』` : x);
+      const words = sets.map(g => g.map(w).join(alt)).join('の');
+      for (const sayKind of [false, true]) {
+        for (const sayAud of [false, true]) {
+          if ((sayKind && !c.kind.length) || (sayAud && !auds.length)) continue;
+          const kind = sayKind ? c.kind.join('・') : '';
+          // 「子育て世帯」は、「向け」と言うと、ことば「子育て」としても読むので、「対象が子育て世帯の」と言う
+          const others = auds.filter(a => a !== '子育て世帯');
+          const forFamily = others.length < auds.length ? `対象が子育て世帯の${others.length ? '、' : ''}` : '';
+          const aud = sayAud ? `${forFamily}${others.length ? `${others.map(a => `${a}向け`).join('、')}${words || kind ? 'の' : ''}` : ''}` : '';
+          out.push([area, aud, words, words && kind ? 'の' : '', kind].join('').slice(0, 60));
+        }
+      }
+    }
+    return out;
+  };
+  // 名前が言うものだけで保存できる名前にする（地域だけの名前（「東京都の」「地域を問わない」）は、マイページからのものも言う）
+  const own = tries(false);
+  const found = own.find(n => readsAs(n, c) && isSavable(readCond(n)));
+  if (found) return found;
+  // 入れたことばから読んだものが、何も残っていない：マイページからの対象・地域で名前を作る
+  const withProfile = tries(true);
+  return withProfile.find(n => readsAs(n, c, true)) ?? withProfile[withProfile.length - 1] ?? '';
+}
+
+/**
+ * 下書きの条件から、欄の値を1つはずす。名前（q）を読み直して、残った欄と同じなら、名前はそのまま
+ * （マイページからの対象など、名前が言っていないものをはずしたとき）。ちがえば、残った欄から作り直す（名前が、条件より多くも少なくも言わないように）。
+ * 地域のほかに何も残らなければ、名前を無くす（保存できない。何を待つかを入れ直してもらう）。ID は名前に合わせる
+ */
+export function dropFromCond(c: Condition, k: CondField, i: number): Condition {
+  const v = c[k][i];
+  if (v === undefined) return c;
+  const next: Condition = { ...c, [k]: c[k].filter((_, j) => j !== i) };
+  if (k === 'words' && c.group) next.group = renumber(c.group.filter((_, j) => j !== i));
+  if (!isSavable(next)) return { ...next, q: '', id: condIdOf('') };
+  if (k === 'theme' || readsAs(c.q, next)) return next;
+  const q = condLabel(next);
+  return { ...next, q, id: condIdOf(q) };
+}
+
+/** ことばの欄から、words のことばをはずす（札を1枚ずつはずすのと同じ：dropFromCond を、後ろのことばから順に） */
+export function dropWords(c: Condition, words: readonly string[]): Condition {
+  let next = c;
+  for (let i = c.words.length - 1; i >= 0; i--) if (words.includes(c.words[i]!)) next = dropFromCond(next, 'words', i);
+  return next;
 }
 
 /* ---------- 条件に合うものをさがす ---------- */
@@ -541,17 +1076,23 @@ export interface Hit {
   c: Candidate;
   /** 合った理由（「題に「省エネ」、地域が「全国」」） */
   why: string;
+  /**
+   * 対象を条件にしているのに、だれ向けかがデータに書かれていないもの（Jグランツの補助金や政策の動き）。
+   * 対象では外さず、対象が合うものの後ろに並べ、そう言う（「NPO向けの助成金」が、だれ向けか分からない補助金にだまって合わないように）
+   */
+  noAud: boolean;
 }
 
 /**
  * 条件に合うもの。種類を言っていなければ、補助金・制度・Jグランツ・人が整えた制度から（法律と税は、種類を言ったときだけ）。
- * ことばは題で、地域はJグランツの対象地域で（「全国」か、名前を出した都道府県）、
- * 対象は制度の対象で見る（対象を書いていないもの、たとえばJグランツや動きは、対象では外さない）。
- * 並びは新しい順（制度は最後）。
+ * ことばは題で（ことばの組のどれも。組の中はどれか1つ）、地域はJグランツの対象地域で（「全国」か、名前を出した都道府県）、
+ * 対象は制度の対象で見る（対象を書いていないもの、たとえばJグランツや動きは、対象では外さず、noAud にする）。
+ * 並びは、対象が合うもの（対象を条件にしていなければ、すべて）が先、だれ向けかが書かれていないものが後。それぞれ新しい順（制度は最後）。
  */
 export function hitsOf(cond: Condition, index: WatchIndex, today: string, themeName: (t: ThemeId) => string): Hit[] {
   const kinds = new Set(cond.kind);
-  const words = cond.words.map(w => [w, fold(w)] as const);
+  const sets = wordSets(cond).map(g => g.map(w => [w, fold(w)] as const));
+  const words = sets.flat();
   const auds = [...new Set(cond.aud.flatMap(audOf))];
   const prefs = cond.area.map(baseLabel).filter(Boolean);
   const wantPref = prefs.filter(p => p !== '全国');
@@ -565,8 +1106,9 @@ export function hitsOf(cond: Condition, index: WatchIndex, today: string, themeN
     if (auds.length && c.aud && !audOk) continue;
     // 「子育て」のように対象としても読んだことばは、制度の対象がその人たちだけなら、題に無くてもよい（児童手当など）。
     // だれでも使える制度（高額療養費など）は、題にことばが無ければ合わせない
-    const byAud = !!c.aud?.length && c.aud.every(a => auds.includes(a)) && words.some(([w]) => cond.aud.some(a => a.includes(w)));
-    if (words.length && !hitWords.length && !byAud) continue;
+    const onlyAud = !!c.aud?.length && c.aud.every(a => auds.includes(a));
+    const setOk = (g: readonly (readonly [string, string])[]): boolean => g.some(([w, f]) => title.includes(f) || (onlyAud && cond.aud.some(a => a.includes(w))));
+    if (!sets.every(setOk)) continue;
     if (cond.theme.length && (!c.theme || !cond.theme.includes(c.theme))) continue;
     let areaWhy = '';
     if (prefs.length && c.area != null) {
@@ -577,6 +1119,7 @@ export function hitsOf(cond: Condition, index: WatchIndex, today: string, themeN
       // 地域を名前で言ったときだけ、地域を理由に書く（「全国」は、ほとんどの補助金に当てはまるので書かない）
       if (wantPref.length) areaWhy = nation ? '地域が「全国」' : `地域に「${local}」`;
     }
+    const noAud = auds.length > 0 && !c.aud;
     const why = [
       hitWords.length ? '題に' + hitWords.map(w => `「${w}」`).join('') : '',
       auds.length && c.aud ? `対象が「${c.who || c.aud.map(a => AUD[a]).join('・')}」` : '',
@@ -585,18 +1128,129 @@ export function hitsOf(cond: Condition, index: WatchIndex, today: string, themeN
     ]
       .filter(Boolean)
       .join('、');
-    out.push({ c, why: why || `種類が「${c.kind}」` });
+    out.push({ c, why: (why || `種類が「${c.kind}」`) + (noAud ? '、だれ向けかは書かれていない' : ''), noAud });
   }
   const rank = (c: Candidate): string => (c.src === 'program' ? '' : (c.date ?? ''));
   return out
     .map((h, i) => ({ h, i }))
     .sort((a, b) => {
+      if (a.h.noAud !== b.h.noAud) return a.h.noAud ? 1 : -1;
       const x = rank(a.h.c);
       const y = rank(b.h.c);
       return x < y ? 1 : x > y ? -1 : a.i - b.i;
     })
     .map(x => x.h);
 }
+
+/**
+ * 合うもののうち、だれ向けかがデータに書かれていないもの（Hit.noAud）の一言。無ければ null。
+ * listed なら、並びのどこにあるかも言う（待ち受けの札では、対象が合うものの後ろ）
+ */
+export function noAudNote(noAud: number, hits: number, listed: boolean): string | null {
+  if (!noAud) return null;
+  const where = listed && noAud < hits ? '（対象が合うものの後ろに並べています）' : '';
+  return noAud >= hits ? `どれも、だれ向けかがデータに書かれていません${where}。` : `うち${noAud}件は、だれ向けかがデータに書かれていません${where}。`;
+}
+
+/** ことばをどれもはずした条件のようす（wordMisses の whole）：はずすことば全部と、はずした条件に合うものの数（1件以上） */
+export interface WordsOff {
+  words: string[];
+  rest: number;
+}
+
+/** ことばの組の、いまのデータでのようす（wordGroupFacts） */
+export interface WordGroupFact {
+  /** 組のことば（どれか1つが題にあればよい） */
+  words: string[];
+  /** どれかが、いまのデータの題にあるか */
+  seen: boolean;
+  /** この組をはずした条件に、いま合うものの数。はずすと地域のほかに何も残らない（保存できない）ときは null */
+  rest: number | null;
+}
+
+/**
+ * 読みきれなかった言い方の見張り。ことばの組ごとに、いまのデータの題にあるかと、その組をはずした条件（dropWords）に合うものの数。
+ * 決まりの外の言い方（「中小企業なら使える」の「中小企業なら」、対象と並べた「農家」）は、捨てずにことばとして残す（readCond）。
+ * そのことばが、ほかの条件に合うものの題に無ければ、条件は何にも合わない。下書きとチャットで、どのことばのせいか、はずせば何件かを、数で見せるのに使う。
+ * seen の題は、待ち受けが照合するものすべて（受付の終わったJグランツは除く）で見る。種類・対象・地域では外さない（「いまは、どの題にも無い」と言えるように）
+ */
+export function wordGroupFacts(c: Condition, index: WatchIndex, today: string, themeName: (t: ThemeId) => string): WordGroupFact[] {
+  const titles = index.candidates.filter(x => !(x.src === 'jgrant' && x.end && x.end < today)).map(x => fold(x.title));
+  return wordSets(c).map(words => {
+    const seen = words.some(w => titles.some(t => t.includes(fold(w))));
+    const rest = dropWords(c, words);
+    return { words, seen, rest: isSavable(rest) ? hitsOf(rest, index, today, themeName).length : null };
+  });
+}
+
+/**
+ * 何にも合わない条件の、合わないわけになっていることばの組（wordGroupFacts から）：どの題にも無いもの（seen でない）と、
+ * 題にはあるが、はずすと合うものが出てくるもの（ほかの条件に合うものの題には無い：「法人や個人の補助金」の「法人」）。
+ * はじめの max 組まで（下書きの行・札の行・チャットの答え）。ほかにもあれば、その数（more）。条件に合うものがあるときは使わない。
+ * whole：ことばの組が2つ以上あって、どの組を1つはずしても合うものが出ない（どの行の数も0件か、行が無い）のに、ことばをどれもはずした条件
+ * （off：wordsOffCount）には合うものがあるとき、そのことば全部と数（「高齢者向けの住宅の補助金」：どちらのことばも、ほかの種類の題にはあるが、
+ * 補助金の題には無い）。これが無いと、どのことばのせいか、ほかの条件に何件合うのかを、数で言えない
+ */
+export function wordMisses(facts: readonly WordGroupFact[], max = 2, off: number | null = null): { shown: WordGroupFact[]; more: number; whole: WordsOff | null } {
+  const miss = facts.filter(f => !f.seen || (f.rest ?? 0) > 0);
+  const whole = facts.length > 1 && !!off && !facts.some(f => (f.rest ?? 0) > 0) ? { words: facts.flatMap(f => f.words), rest: off } : null;
+  return { shown: miss.slice(0, max), more: Math.max(0, miss.length - max), whole };
+}
+
+/**
+ * ことばの欄を空にした条件（種類・対象・分野・地域だけ）に、いま合うものの数（wordMisses の off）。
+ * ことばが無いとき、はずすと地域のほかに何も残らない（保存できない）ときは null
+ */
+export function wordsOffCount(c: Condition, index: WatchIndex, today: string, themeName: (t: ThemeId) => string): number | null {
+  if (!c.words.length) return null;
+  const rest = dropWords(c, c.words);
+  return isSavable(rest) ? hitsOf(rest, index, today, themeName).length : null;
+}
+
+/**
+ * 何にも合わない条件の見張りを、いまのデータで作る（wordGroupFacts・wordsOffCount・wordMisses を1か所で。下書き・札・チャットが同じものを使う）。
+ * removable なら、はずせない組（はずすと保存できない：rest が null）は入れない（札は、はずせるものだけを見せる）
+ */
+export function wordMissesOf(
+  c: Condition,
+  index: WatchIndex,
+  today: string,
+  themeName: (t: ThemeId) => string,
+  removable = false
+): { shown: WordGroupFact[]; more: number; whole: WordsOff | null } {
+  const facts = wordGroupFacts(c, index, today, themeName);
+  return wordMisses(removable ? facts.filter(f => f.rest !== null) : facts, 2, wordsOffCount(c, index, today, themeName));
+}
+
+/**
+ * 合わないわけになっていることばの組の一言（下書きの行・札の行と、チャットの答えで同じことば）。数を先に、事実だけを言う。
+ * 読む人に、はずすようには言わない（まだデータに無いことばを待つのも、待ち受けの使い方）。
+ *   どの題にも無い：「題に「中小企業なら」があるものは、いまはありません（ほかの条件に合うものは93件）」。ことばのほかに条件が無ければ、数は言わない
+ *   題にはある：「ほかの条件に合う83件の題には、「法人」がありません」
+ */
+export function wordMissText(f: WordGroupFact): string {
+  if (f.seen && f.rest !== null) {
+    const none = f.words.length > 1 ? `${f.words.map(w => `「${w}」も`).join('')}ありません` : `「${f.words[0]}」がありません`;
+    return `ほかの条件に合う${f.rest}件の題には、${none}`;
+  }
+  const q = f.words.map(w => `「${w}」`).join('か');
+  return `題に${q}があるものは、いまはありません${f.rest === null ? '' : `（ほかの条件に合うものは${f.rest}件）`}`;
+}
+
+/**
+ * ことばをどれもはずした条件に合うものの数の一言（wordMisses の whole。下書きの行・札の行と、チャットの答えで同じことば）。
+ * 事実だけを言う（はずすようには言わない）：「ことばのほかの条件に合う94件に、ことばがどれも題にあるものはありません」
+ */
+export const wordMissWholeText = (rest: number): string => `ことばのほかの条件に合う${rest}件に、ことばがどれも題にあるものはありません`;
+
+/** 見せきれなかった、合わないわけになっていることばの組の数の一言 */
+export const wordMissMoreText = (more: number): string => `ほかに${more}つ、同じようなことばがあります`;
+
+/**
+ * ことばの欄を、組ごとに見せる形にする：組どうしは別の札（どれも題に要る）、組の中は「か」でつなぐ（どれか1つ）。
+ * 前の読み方の条件（組が無い）は、全部が1つの組なので「か」でつながる（そのとおりに合う）
+ */
+export const wordLines = (c: Pick<Condition, 'words' | 'group'>): string[] => wordSets(c).map(g => g.join(' か '));
 
 /** 日時 a が、日時 b より後か（どちらかが読めなければ false） */
 const isLater = (a: string | null | undefined, b: string): boolean => {

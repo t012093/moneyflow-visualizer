@@ -1,4 +1,4 @@
-/** 線のアイコン。プロトタイプと同じ形を、ページに1つ置いた <symbol> から <use> で使う。 */
+/** 線のアイコン。デザインのファイル（design/yukue-sample/index.html）と同じ形を、ページに1つ置いた <symbol> から <use> で使う。 */
 import type { ReactElement } from 'react';
 
 const PATHS = {

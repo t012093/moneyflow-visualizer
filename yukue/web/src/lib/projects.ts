@@ -214,6 +214,32 @@ export function barPct(value: number, max: number, minPct = 0.6): number {
   return Math.min(100, Math.max(minPct, (value / max) * 100));
 }
 
+/**
+ * 一覧の横棒の目盛りの最大。一覧に置いている範囲（listWindow）ではなく、絞り込んで並べた全部から取る。
+ * 置く範囲から取ると、「もっと見る」「前の60件を見る」を押すたびに目盛りが変わり、同じ行の横棒が伸び縮みする
+ */
+export function barMax<T>(rows: readonly T[], value: (row: T) => number): number {
+  let max = 0;
+  for (const r of rows) {
+    const v = value(r);
+    if (v > max) max = v;
+  }
+  return max;
+}
+
+/**
+ * 執行率の低い順で、行に添える横棒（予算の横棒の代わり）。並べている数（前年度の執行率）を、0〜100%の決まった目盛りで描く：
+ * used は使ったお金の割合、unused は使わなかったお金の割合（％。足すと100。事業の画面の「使ったお金」の横棒と同じ分け方）。
+ * 執行率の記載が無ければ null（横棒を出さない）。100%を超える（シートの数字が合わない。rateOver）ときは 'over'：
+ * 事業の画面と同じく、割合としては描かない（合わない印のしまだけ）
+ */
+export function rateBar(rate: number | null | undefined): { used: number; unused: number } | 'over' | null {
+  if (rate == null || !Number.isFinite(rate)) return null;
+  if (rateOver(rate)) return 'over';
+  const used = Math.max(0, rate);
+  return { used, unused: 100 - used };
+}
+
 /** 府省の id → 名前（府省名の全角の空白は、見やすいように1つの空白に） */
 export function ministryNames(index: Pick<RsIndexFile, 'ministries'>): Map<string, string> {
   return new Map(index.ministries.map(m => [m.id, tidyText(m.name)]));
@@ -421,10 +447,43 @@ function safeDecode(s: string): string {
   }
 }
 
+/* ---------- 一覧に置いておく行（「もっと見る」と「前の60件を見る」） ---------- */
+
+/**
+ * 一覧に一度に置いておく行の上限。「もっと見る」は下に60件を足し、置いた行がこれを超えるときは、上から同じだけ外す。
+ * 何千件先まで進んでも、画面に置く行はこれだけなので、ことばを打ちかえたときに、たくさんの行を消す手間で入力が止まらない。
+ * 外した行は、一覧の上の「前の60件を見る」でまた出す
+ */
+export const LIST_WINDOW = 240;
+
+/**
+ * いまの「何件目まで出したか」（limit）から、一覧に置く範囲を決める：[from, to)（0始まり、to は含まない）。
+ * to は limit と件数の小さいほう、from はそこから LIST_WINDOW 件さかのぼった所（0より前には行かない）
+ */
+export function listWindow(total: number, limit: number, max: number = LIST_WINDOW): { from: number; to: number } {
+  const to = Math.max(0, Math.min(total, limit));
+  return { from: Math.max(0, to - Math.max(1, max)), to };
+}
+
+/**
+ * 「前の60件を見る」を押したあとの limit：上に page 件を足し、下から同じだけ外す（置く行の数は変えない）。
+ * いちばん上まで戻ったら、はじめの max 件
+ */
+export function earlierLimit(total: number, limit: number, page: number, max: number = LIST_WINDOW): number {
+  const { from } = listWindow(total, limit, max);
+  return Math.max(0, from - page) + Math.max(1, max);
+}
+
+/** 一覧の下の1行：はじめから出しているときは「◯件のうち、◯件を表示しています」、上を外しているときは「◯〜◯件目」 */
+export function windowLabel(total: number, from: number, to: number): string {
+  if (from <= 0) return `${count(total)}件のうち、${count(to)}件を表示しています`;
+  return `${count(total)}件のうち、${count(from + 1)}〜${count(to)}件目を表示しています`;
+}
+
 /* ---------- 一覧に戻ったときの位置 ---------- */
 
 /**
- * 一覧から1件を開いたときの、条件（arg）・スクロール位置・出していた件数。
+ * 一覧から1件を開いたときの、条件（arg）・スクロール位置・出していた件数（何件目までか。置いていた範囲は listWindow で決まる）。
  * 一覧の履歴の項目（history.state）に書いておく。「戻る」「進む」でその項目に戻ったときだけ state に残っていて、
  * リンクや入力で新しく来た項目の state は空なので、使われない（popstate はリンクで # が変わったときにも起きるので、目印にならない）。
  */

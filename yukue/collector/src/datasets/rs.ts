@@ -4,7 +4,7 @@ import { columns, type CsvTable } from './csv.ts';
 /**
  * 行政事業レビューのCSV（4種類）から、画面用のデータを組み立てる。通信もファイルの読み書きもしない。
  *
- * 数字と並び順は、試作（Python）の出力と一致させている。Python と JavaScript で結果が変わるところ
+ * 数字と並び順は、最初に Python で書いた版の出力と一致させている。Python と JavaScript で結果が変わるところ
  * （端数の丸め、前後の空白の落とし方、文字数の数え方、文字列の並び順）は、下の小さな関数で Python の側に合わせた。
  */
 
@@ -24,8 +24,6 @@ export const RS_FILES = [
   { code: '5-1', name: '支出先_支出情報' },
   { code: '5-2', name: '支出先_支出ブロックのつながり' }
 ] as const;
-
-export type RsFileCode = (typeof RS_FILES)[number]['code'];
 
 /** CSV の ZIP の場所（例：https://rssystem.go.jp/files/2026/rs/2-1_RS_2026_予算・執行_サマリ.zip を符号化したもの） */
 export function rsZipUrl(year: number, file: { code: string; name: string }): string {

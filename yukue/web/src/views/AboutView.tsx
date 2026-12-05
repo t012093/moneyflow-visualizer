@@ -546,7 +546,7 @@ export function AboutView() {
                 <span>財務省などが公表した資料から、人が写しています。</span>
                 <details className="more credit-docs">
                   <summary>{budget.sources?.length ? `くわしく・使った資料（${count(budget.sources.length)}）` : 'くわしく'}</summary>
-                  <p className="credit-sub">{fy.sampleNote}</p>
+                  <p className="credit-sub">{fy.dataNote}</p>
                   {!!budget.sources?.length && (
                     <ul>
                       {budget.sources.map(s => {

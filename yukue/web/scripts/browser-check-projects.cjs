@@ -21,6 +21,13 @@
  *   ・一覧の深いところから事業を開き、パンくずで一覧へ行くと、上（全体の姿）から見せる（位置を使うのは「戻る」のときだけ）
  *   ・読み込み中も、さがす欄は先に出ていて打てる（府省・区分の選択は読み込めてから）
  *   ・3つの並べ方、「もっと見る」、支出先のタブ（名前と法人番号）、事業の中の「続きを読む」・契約の中身・表
+ *   ・「もっと見る」を何度押しても、一覧に置く行は240件まで（上から外し、件数の行は「◯〜◯件目」。いちばん下まで押しても同じ）。
+ *     押す前にいちばん下にあった行は同じ高さに残り、キーボードで押しつづけてもフォーカスはボタンのまま。「前の60件を見る」
+ *     「1件目から見る」、深いところから開いて「戻る」と同じ範囲・同じ位置。押す前と後で、続けて置いている行の横棒の長さは同じ
+ *     （目盛りは置いている範囲ではなく、並べた全部から）。支出先のタブ、予算の順・要求の順も同じ
+ *   ・一覧の横棒（320・390・1440px、ライトとダーク）：どの並べ方でも、はじめの画面の横棒が、どれも最小の幅ということはない。
+ *     執行率の順は、予算の横棒ではなく執行率の横棒（0〜100%の決まった目盛りで端まで。使わなかったお金はしま。100%超は合わない印のしまだけ）と、
+ *     その見方を一覧の上に。額の順（予算・要求・支出先）は額の横棒のまま
  *   ・支出先の合計が執行額を超える事業（割合を出さない）、少し（1%以内）超える事業（割合を足しても100%以下）、特別会計だけの事業、
  *     執行の記録がない事業、支出先の金額がどれも0の事業（年度も0円も出さない）、区分が2つ以上の事業、とても長い名前（3行でたたむ）
  *   ・支出先の画面の事業は、出している金額の大きい順。それぞれに公式のシートへのリンク
@@ -32,7 +39,7 @@
  *   ・ほかの幅（320・600・760・919・920・1180px）でも、はみ出さない
  *   ・部品「この区分の事業」：実際の内訳の主要経費で、幅 320・440・560px の枠に入る。予算（一般会計と特別会計）の大きい順で、
  *     特別会計から払う事業に印。予算の資料とのくらべ（ほぼ同じ／合わない）を一覧の下に1行で。くわしい説明と特別会計から払う事業の数は
- *     「数え方のちがい」にたたむ。最後に出典。読み込み中の形は、届いたあとと同じ高さ（色の見本の行と、事業の行の高さ）で、届いても下が動かない
+ *     「数え方のちがい」にたたむ。最後に出典。読み込み中の形は、届いたあとと同じ高さ（色の凡例の行と、事業の行の高さ）で、届いても下が動かない
  */
 const { chromium } = require('playwright');
 const fs = require('fs');
@@ -457,6 +464,9 @@ async function run() {
         const overX = await overRow.locator('.pj-row-x').innerText();
         check(where, '執行率の低い順：100%を超える執行率は出さず「シートの数字が合いません」', overX.includes('シートの数字が合いません') && !overX.includes('%') && !(await overRow.innerText()).includes(fmtRate(overLite.r)), { id: overLite.id, overX });
         check(where, '執行率の低い順：その行は、目立つ色（合わない印）', (await overRow.locator('.pj-row-x.warn').count()) === 1);
+        // 横棒も、事業の画面と同じく、割合としては描かない（合わない印のしまを端まで。使った・使わなかったの分け方はしない）
+        const overBar = await overRow.locator('.pj-bar').evaluateAll(bs => bs.map(b => ({ cls: b.className, parts: [...b.children].map(i => i.className) })));
+        check(where, '執行率の低い順：100%を超える行の横棒は、合わない印のしまだけ', overBar.length === 1 && /pj-rate/.test(overBar[0].cls) && overBar[0].parts.join() === 'pj-doubt', overBar);
         await noOverflow('#projects（執行率が合わない行）');
         await go('projects/' + paramsArg({ m: m0.id, sort: 'rate' }));
         await page.waitForSelector('.pj-list > li');
@@ -849,6 +859,241 @@ async function run() {
     }
   }
 
+  /* ---------- 一覧に置く行：「もっと見る」を何度押しても、置く行は240件まで（上から外し、「前の60件を見る」でまた出す） ---------- */
+  for (const [size, scheme] of [
+    [SIZES[1], 'light'],
+    [SIZES[0], 'dark']
+  ]) {
+    const WINDOW = 240;
+    const where = `置く行/${size.name}/${scheme}`;
+    console.log(`\n== ${where} ==`);
+    const { context, page, errors } = await newPage(size, scheme);
+    const rowsNow = () => page.locator('#v-projects .pj-list > li').count();
+    const label = () => page.locator('#v-projects .pj-res > .feed-more:not(#pjEarlier) .cap').innerText();
+    const moreBtn = () => page.locator('#v-projects .pj-res > .feed-more:not(#pjEarlier) .btn');
+    const topOf = h => page.evaluate(x => { const a = document.querySelector(`#v-projects a.pj-row[href="${x}"]`); return a ? Math.round(a.getBoundingClientRect().top) : null; }, h);
+    // 置いている行ごとの横棒の長さ（style の％）。押す前と後で、続けて置いている行の長さが変わらないか（目盛りは並べた全部から）
+    const barsNow = () => page.evaluate(() => Object.fromEntries([...document.querySelectorAll('#v-projects .pj-list a.pj-row')].map(a => [a.getAttribute('href'), [...a.querySelectorAll('.pj-bar > i')].map(i => i.style.width).join(' ')])));
+    const barCmp = { pairs: 0, moved: [] };
+    const sameBars = (a, b, at) => {
+      for (const h of Object.keys(b)) {
+        if (!(h in a)) continue;
+        barCmp.pairs++;
+        if (a[h] !== b[h] && barCmp.moved.length < 5) barCmp.moved.push({ at, h, before: a[h], after: b[h] });
+      }
+    };
+    const pressMore = async () => {
+      const before = await label();
+      await moreBtn().click();
+      await page.waitForFunction(b => { const c = document.querySelector('#v-projects .pj-res > .feed-more:not(#pjEarlier) .cap'); return c && c.textContent !== b; }, before);
+    };
+    await page.goto(BASE + '#projects/sort=rate');
+    await page.waitForSelector('#v-projects .pj-list > li');
+    if (size.width < 1180 && (await page.locator('#shell.dock-open').count())) await page.click('.dock .icon-btn');
+    const total = Number((await page.locator('.pj-sum b').first().innerText()).replace(/,/g, ''));
+    for (let i = 0; i < 3; i++) await pressMore();
+    check(where, '3回押すまで（240件まで）は、上を外さない', (await rowsNow()) === WINDOW && (await page.locator('#pjEarlier').count()) === 0 && (await label()) === `${num(total)}件のうち、${num(WINDOW)}件を表示しています`, await label());
+    // 4回目：下に60件、上から60件を外す。押す前にいちばん下にあった行は、画面の同じ高さに残る
+    const lastHref = await page.locator('#v-projects .pj-list > li:last-child a.pj-row').getAttribute('href');
+    // 押す人は、ボタンが見える所まで来ている
+    await moreBtn().scrollIntoViewIfNeeded();
+    const lastTop = await topOf(lastHref);
+    const bars3 = await barsNow();
+    await pressMore();
+    const lastTop2 = await topOf(lastHref);
+    sameBars(bars3, await barsNow(), '4回目');
+    check(where, '4回目：置く行は240件のまま、件数の行は「61〜300件目」', (await rowsNow()) === WINDOW && (await label()) === `${num(total)}件のうち、61〜300件目を表示しています`, { rows: await rowsNow(), label: await label() });
+    check(where, '上の行を外しても、押す前にいちばん下にあった行は、画面の同じ高さ', lastTop != null && lastTop2 != null && Math.abs(lastTop2 - lastTop) <= 2, { lastTop, lastTop2 });
+    check(where, '一覧の番号は61から（読み上げで、何件目かが分かる）', (await page.locator('#v-projects .pj-list').getAttribute('start')) === '61');
+    const earlier = await page.locator('#pjEarlier').innerText().catch(() => '');
+    check(where, '一覧の上に「前の60件を見る」「1件目から見る」と、件数の行', earlier.includes('前の60件を見る') && earlier.includes('1件目から見る') && earlier.includes('61〜300件目'), earlier);
+    const m0 = await page.evaluate(() => ({ doc: document.documentElement.scrollWidth, win: innerWidth }));
+    check(where, '一覧の上のボタンがあっても、横にはみ出さない', m0.doc <= m0.win, m0);
+    if (SHOTS) {
+      fs.mkdirSync(SHOTS, { recursive: true });
+      await page.locator('#pjEarlier').scrollIntoViewIfNeeded();
+      await page.screenshot({ path: path.join(SHOTS, `projects-window-${size.name}-${scheme}.png`) });
+    }
+    // キーボード：「もっと見る」で Enter を押しつづけても、フォーカスはそのボタンのまま、置く行は240件まで
+    await moreBtn().focus();
+    let most = 0;
+    let kept = true;
+    for (let i = 0; i < 6; i++) {
+      const before = await label();
+      const barsBefore = await barsNow();
+      await page.keyboard.press('Enter');
+      await page.waitForFunction(b => { const c = document.querySelector('#v-projects .pj-res > .feed-more:not(#pjEarlier) .cap'); return c && c.textContent !== b; }, before);
+      sameBars(barsBefore, await barsNow(), `キーボード${i + 1}回目`);
+      most = Math.max(most, await rowsNow());
+      kept = kept && (await page.evaluate(() => (document.activeElement && document.activeElement.textContent) || '')).startsWith('もっと見る');
+    }
+    check(where, 'キーボードで6回押す：フォーカスは「もっと見る」のまま、置く行は240件まで', kept && most === WINDOW && (await label()) === `${num(total)}件のうち、421〜660件目を表示しています`, { kept, most, label: await label() });
+    // 深いところから1件を開いて「戻る」：同じ範囲、同じ位置
+    const deepRow = page.locator('#v-projects .pj-list > li').nth(150).locator('a.pj-row');
+    await deepRow.scrollIntoViewIfNeeded();
+    await page.evaluate(() => window.scrollBy(0, -80));
+    const yDeep = await page.evaluate(() => Math.round(scrollY));
+    const deepHref = await deepRow.getAttribute('href');
+    await deepRow.click();
+    await page.waitForSelector('#v-project .pj-title');
+    await page.evaluate(() => history.back());
+    await page.waitForSelector('#v-projects .pj-list > li');
+    await fontsSettled(page);
+    await page.waitForFunction(y => Math.abs(scrollY - y) <= 40, yDeep, { timeout: 3000 }).catch(() => undefined);
+    const yBack = await page.evaluate(() => Math.round(scrollY));
+    const backTop = await topOf(deepHref);
+    check(where, '深いところから開いて「戻る」：同じ範囲（421〜660件目）、同じ位置、開いた行が見える', (await label()) === `${num(total)}件のうち、421〜660件目を表示しています` && Math.abs(yBack - yDeep) <= 40 && backTop != null && backTop >= 0 && backTop <= size.height, { label: await label(), yDeep, yBack, backTop });
+    // 「前の60件を見る」：上に60件、下から60件を外す。一覧の上の端は、画面の同じ高さ
+    await page.locator('#pjEarlier').scrollIntoViewIfNeeded();
+    const olTop = await page.evaluate(() => Math.round(document.querySelector('#v-projects .pj-list').getBoundingClientRect().top));
+    const barsLater = await barsNow();
+    await page.locator('#pjEarlier .btn').first().click();
+    await page.waitForFunction(() => /361〜600件目/.test(document.querySelector('#v-projects .pj-res > .feed-more:not(#pjEarlier) .cap').textContent));
+    const olTop2 = await page.evaluate(() => Math.round(document.querySelector('#v-projects .pj-list').getBoundingClientRect().top));
+    sameBars(barsLater, await barsNow(), '前の60件');
+    check(where, '「前の60件を見る」：361〜600件目、置く行は240件、一覧の上の端は同じ高さ', (await rowsNow()) === WINDOW && Math.abs(olTop2 - olTop) <= 2, { rows: await rowsNow(), olTop, olTop2 });
+    // 執行率の順では、予算の大きな事業が下のほうにある。置く範囲から目盛りを取ると、押すたびに横棒が伸び縮みする
+    check(where, '「もっと見る」「前の60件を見る」を押しても、続けて置いている行の横棒の長さは同じ（目盛りは並べた全部から）', barCmp.pairs >= WINDOW * 6 && barCmp.moved.length === 0, barCmp);
+    // いちばん上まで戻ると、ボタンは消え、フォーカスは1件目へ
+    await page.locator('#pjEarlier .btn').first().focus();
+    for (let i = 0; i < 12 && (await page.locator('#pjEarlier').count()); i++) {
+      const before = await label();
+      await page.keyboard.press('Enter');
+      await page.waitForFunction(b => { const c = document.querySelector('#v-projects .pj-res > .feed-more:not(#pjEarlier) .cap'); return c && c.textContent !== b; }, before);
+    }
+    await page.waitForFunction(() => !document.querySelector('#pjEarlier'));
+    const firstHref = await page.locator('#v-projects .pj-list > li:first-child a.pj-row').getAttribute('href');
+    const focused = await page.evaluate(() => document.activeElement && document.activeElement.getAttribute('href'));
+    check(where, 'いちばん上まで戻ると：1〜240件目、ボタンは消え、フォーカスは1件目の行', (await rowsNow()) === WINDOW && (await label()) === `${num(total)}件のうち、${num(WINDOW)}件を表示しています` && focused === firstHref, { label: await label(), focused, firstHref });
+    // 「1件目から見る」：60件に戻し、一覧の見出しへ
+    for (let i = 0; i < 5; i++) await pressMore();
+    await page.locator('#pjEarlier .btn').nth(1).click();
+    await page.waitForFunction(() => !document.querySelector('#pjEarlier'));
+    await page.waitForFunction(() => document.activeElement && document.activeElement.matches('.pj-res-h .sec-h'), null, { timeout: 3000 }).catch(() => undefined);
+    const headIn = await page.evaluate(() => { const b = document.querySelector('.pj-res-h .sec-h').getBoundingClientRect(); return b.top >= -1 && b.top < innerHeight; });
+    check(where, '「1件目から見る」：60件に戻り、フォーカスと画面は一覧の見出しへ', (await rowsNow()) === 60 && headIn && (await page.evaluate(() => document.activeElement.matches('.pj-res-h .sec-h'))), { rows: await rowsNow(), headIn });
+    // 深いところで打つ：置く行は240件までなので、打ちかえたときに消す行も多くない
+    for (let i = 0; i < 6; i++) await pressMore();
+    const beforeType = await rowsNow();
+    await page.locator('#pjQ').fill('補助');
+    await page.waitForFunction(() => /q=/.test(location.hash));
+    await page.waitForTimeout(200);
+    check(where, '深いところでことばを打つ：打つ前も240件まで、打つと60件から', beforeType === WINDOW && (await rowsNow()) <= 60, { beforeType, after: await rowsNow() });
+    if (size.width < 1440) {
+      // いちばん下まで（5,000件あまり）：置く行は240件のまま。最後は件数の行だけ
+      await page.goto(BASE + '#projects/sort=rate');
+      await page.waitForSelector('#v-projects .pj-list > li');
+      let presses = 0;
+      let peak = 0;
+      while ((await moreBtn().count()) && presses < 200) {
+        await pressMore();
+        presses++;
+        if (presses % 10 === 0) peak = Math.max(peak, await rowsNow());
+      }
+      check(where, `いちばん下まで（${presses}回）：置く行は240件のまま、「もっと見る」は消え、件数の行は残る`, peak === WINDOW && (await rowsNow()) === WINDOW && (await label()) === `${num(total)}件のうち、${num(total - WINDOW + 1)}〜${num(total)}件目を表示しています`, { presses, peak, label: await label() });
+      const nodes = await page.evaluate(() => document.getElementsByTagName('*').length);
+      check(where, 'いちばん下でも、ページの要素は数千まで（全部を置いたときは7万近く）', nodes < 6000, nodes);
+    }
+    // 支出先のタブも同じ
+    await page.goto(BASE + '#projects/tab=payees');
+    await page.waitForSelector('#v-projects .pj-list a.pj-row[href^="#payee/"]');
+    for (let i = 0; i < 3; i++) await pressMore();
+    const payBars = await barsNow();
+    await pressMore();
+    check(where, '支出先：4回押すと、置く行は240件、件数の行は「61〜300件目」', (await rowsNow()) === WINDOW && (await label()) === `${num(payees.items.length)}件のうち、61〜300件目を表示しています`, { rows: await rowsNow(), label: await label() });
+    // 支出先は額の順なので、上を外すと、置く範囲のいちばん大きな額が変わる
+    const payCmp = { pairs: 0, moved: [] };
+    const payNow = await barsNow();
+    for (const h of Object.keys(payNow)) if (h in payBars) { payCmp.pairs++; if (payBars[h] !== payNow[h] && payCmp.moved.length < 5) payCmp.moved.push({ h, before: payBars[h], after: payNow[h] }); }
+    check(where, '支出先：上を外しても、続けて置いている行の横棒の長さは同じ', payCmp.pairs === WINDOW - 60 && payCmp.moved.length === 0, payCmp);
+    // 予算の順・要求の順も同じ（予算の順は額の順なので、上を外すと、置く範囲のいちばん大きな額が変わる）
+    for (const sort of ['budget', 'request']) {
+      await page.goto(BASE + '#projects/' + paramsArg({ sort }));
+      await page.waitForSelector('#v-projects .pj-list > li');
+      const cmp = { pairs: 0, moved: [] };
+      for (let i = 0; i < 4; i++) {
+        const before = await barsNow();
+        await pressMore();
+        const after = await barsNow();
+        for (const h of Object.keys(after)) if (h in before) { cmp.pairs++; if (before[h] !== after[h] && cmp.moved.length < 5) cmp.moved.push({ i, h, before: before[h], after: after[h] }); }
+      }
+      check(where, `${sort === 'budget' ? '予算の順' : '要求の順'}：4回押して上を外しても、続けて置いている行の横棒の長さは同じ`, (await rowsNow()) === WINDOW && cmp.pairs === 60 + 120 + 180 + (WINDOW - 60) && cmp.moved.length === 0, cmp);
+    }
+    check(where, 'コンソールのエラーがない（置く行）', errors.length === 0, errors.slice(0, 5));
+    await context.close();
+  }
+
+  /* ---------- 一覧の横棒：並べ方ごとの、はじめの画面 ---------- */
+  // 予算の順・要求の順・支出先のタブは、額の横棒（目盛りは絞り込んだ全部から）。執行率の順は、並べている執行率を0〜100%の決まった目盛りで描く
+  // （予算の目盛りでは、執行率の順のはじめの画面は、どれも最小の幅になる）。どの並べ方でも、はじめの画面の横棒が、どれも最小の幅ということはない
+  for (const width of [320, 390, 1440]) {
+    for (const scheme of SCHEMES) {
+      const where = `横棒/${width}/${scheme}`;
+      console.log(`\n== ${where} ==`);
+      const { context, page, errors } = await newPage({ name: String(width), width, height: width > 1000 ? 900 : 844 }, scheme);
+      for (const [arg, rate] of [['', false], ['sort=rate', true], ['sort=request', false], [paramsArg({ q: '研究', sort: 'rate' }), true], ['tab=payees', false]]) {
+        await page.goto(BASE + '#projects/' + arg);
+        await page.waitForSelector('#v-projects .pj-list a.pj-row');
+        if (width < 1180 && (await page.locator('#shell.dock-open').count())) await page.click('.dock .icon-btn');
+        const name = arg || '予算の順';
+        // はじめに置く行（60件）の横棒：描いた幅（部分の計）、枠の幅、使った部分の幅、行に書いた執行率
+        const rows = await page.evaluate(() =>
+          [...document.querySelectorAll('#v-projects .pj-list a.pj-row')].map(a => {
+            const bar = a.querySelector('.pj-bar');
+            const m = /前年度の執行率 ([\d.,]+)%/.exec(a.innerText);
+            const said = m ? Number(m[1].replace(/,/g, '')) : null;
+            // シートの数字が合わない行（執行率100%超）：執行率は書かず、合わない印
+            const over = !!a.querySelector('.pj-row-x.warn');
+            if (!bar) return { bar: false, said, over };
+            const parts = [...bar.children].map(i => ({ w: i.getBoundingClientRect().width, cls: i.className }));
+            return {
+              bar: true,
+              said,
+              over,
+              rate: bar.classList.contains('pj-rate'),
+              hidden: bar.getAttribute('aria-hidden') === 'true',
+              box: bar.getBoundingClientRect().width,
+              painted: parts.reduce((s, x) => s + x.w, 0) + Math.max(0, parts.length - 1) * 2,
+              used: parts.filter(x => !x.cls).reduce((s, x) => s + x.w, 0),
+              cls: parts.map(x => x.cls || 'used').join(' ')
+            };
+          })
+        );
+        const bars = rows.filter(r => r.bar);
+        check(where, `${name}：はじめに置く行は60件`, rows.length === 60, rows.length);
+        check(where, `${name}：はじめの画面の横棒が、どれも最小の幅（2px）ということはない`, bars.some(b => b.painted - Math.max(0, b.cls.split(' ').length - 1) * 2 > 2.5), bars.slice(0, 4));
+        check(where, `${name}：横棒は読み上げない（数は行に書いてある）`, bars.every(b => b.hidden));
+        const key = page.locator('#v-projects .pj-rate-key');
+        if (rate) {
+          // 執行率の記載がある行には、執行率の横棒。端まで描き、使った部分は執行率のとおり（0〜100%の目盛り）。記載が無い行には描かない
+          const bad = rows.filter(r => (r.said != null || r.over) !== (r.bar && r.rate)).slice(0, 3);
+          check(where, `${name}：執行率の記載がある行だけに、執行率の横棒`, bad.length === 0 && bars.every(b => b.rate), bad);
+          // 長さは、書いた執行率（小数1桁）のとおり。0より大きい小さな部分は2pxを残すので、5pxまでのずれは見ない
+          const off = bars.filter(b => Math.abs(b.painted - b.box) > 3 || (!b.over && Math.abs(b.used - (b.said / 100) * b.box) > 5)).slice(0, 3);
+          check(where, `${name}：執行率の横棒は端まで描き、使った部分の長さは執行率のとおり`, bars.length > 0 && off.length === 0, off);
+          check(where, `${name}：執行率の横棒は、予算の横棒と見分けられる（使わなかったお金のしま）`, bars.filter(b => !b.over && b.said < 100).every(b => /pj-unspent/.test(b.cls)), bars.slice(0, 2));
+          const keyText = (await key.count()) ? await key.innerText() : '';
+          check(where, `${name}：横棒の見方を一覧の上に（横棒の名前と、使った・使わなかったお金）`, /横棒は前年度の執行率（0〜100%）/.test(keyText) && keyText.includes('使ったお金') && keyText.includes('使わなかったお金'), keyText);
+          // 執行率で絞ると、長さはいろいろ（どれも同じ長さではない）
+          if (arg.includes('q=')) check(where, `${name}：使った部分の長さは、行によってちがう`, new Set(bars.map(b => Math.round(b.used))).size >= 5, [...new Set(bars.map(b => Math.round(b.used)))].slice(0, 8));
+        } else {
+          check(where, `${name}：額の順の横棒は、額の横棒（執行率の横棒と、その見方は出さない）`, bars.length > 0 && bars.every(b => !b.rate) && (await key.count()) === 0, bars.slice(0, 2));
+          // 目盛りは絞り込んだ全部から：額のいちばん大きい行（予算の順・支出先のタブの1件目）は、端まで
+          if (arg !== 'sort=request') check(where, `${name}：1件目の横棒は端まで（目盛りは並べた全部の最大）`, Math.abs(bars[0].painted - bars[0].box) <= 3, bars[0]);
+        }
+        const m = await page.evaluate(() => ({ doc: document.documentElement.scrollWidth, win: innerWidth }));
+        check(where, `${name}：横にはみ出さない`, m.doc <= m.win, m);
+        if (SHOTS) {
+          fs.mkdirSync(SHOTS, { recursive: true });
+          await page.evaluate(() => window.scrollTo(0, document.querySelector('.pj-res').getBoundingClientRect().top + scrollY - 70));
+          await page.screenshot({ path: path.join(SHOTS, `projects-bars-${(arg || 'budget').replace(/[^a-z]+/g, '-')}-${width}-${scheme}.png`) });
+        }
+      }
+      check(where, 'コンソールのエラーがない（横棒）', errors.length === 0, errors.slice(0, 5));
+      await context.close();
+    }
+  }
+
   /* ---------- 読み込みに失敗したとき（もう一度読み込む） ---------- */
   {
     const where = 'failure';
@@ -994,7 +1239,7 @@ async function run() {
       check(where, '部品：「もう一度読み込む」で出る', (await p2.locator('.pjc-list').count()) >= 1);
       await c2.close();
 
-      // 読み込み中の形：色の見本の行と、事業の行の高さ（名前が2行の行の高さ）を、届いたあとと同じにとってある。
+      // 読み込み中の形：色の凡例の行と、事業の行の高さ（名前が2行の行の高さ）を、届いたあとと同じにとってある。
       // 事業が5件そろい、府省の行が折り返さなければ、一覧の高さも同じ（届いても、下の内容が動かない）
       const { context: c3, page: p3 } = await newPage({ width: 1500, height: 900 }, scheme, DEV);
       let release;
@@ -1031,7 +1276,7 @@ async function run() {
         const b = before[i];
         const a = after[i];
         const at = `${a.item}・幅${a.w}`;
-        check(where, `${at}：読み込み中も、色の見本の行の高さをとる`, b.legend !== null && a.legend !== null && Math.abs(a.legend - b.legend) <= 1, { before: b.legend, after: a.legend });
+        check(where, `${at}：読み込み中も、色の凡例の行の高さをとる`, b.legend !== null && a.legend !== null && Math.abs(a.legend - b.legend) <= 1, { before: b.legend, after: a.legend });
         const rowH = b.rows[0] ? b.rows[0].h : 0;
         const same = a.rows.filter(r => r.oneMeta).every(r => Math.abs(r.h - rowH) <= 1);
         check(where, `${at}：読み込み中の行と、届いた行の高さが同じ（府省の行が1行のもの）`, b.rows.length === 5 && same, { skeleton: rowH, rows: a.rows.map(r => r.h) });

@@ -23,9 +23,6 @@ export const KIND_NAMES: Record<SearchKind, string> = {
   datasets: '国のデータ・資料'
 };
 
-/** 要るときに読み込む、大きなデータの種類 */
-export const LAZY_KINDS: readonly SearchKind[] = ['projects', 'payees', 'datasets'];
-
 /** 行の左に出す小さな印（動きの種類、制度の受付の状態など） */
 export interface HitBadge {
   text: string;

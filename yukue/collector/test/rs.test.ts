@@ -14,8 +14,8 @@ import { PoliteClient } from '../src/http.ts';
 
 /**
  * 行政事業レビューの取り込み。
- * fixtures/rs の CSV は、確かめたい場合（主要経費だけちがう行、会計をまたぐ事業、支出先の段階、11件以上の支出先など）を入れた小さな見本。
- * fixtures/rs/expected.json は、同じ CSV を試作（Python）に通した出力をそのまま保存したもの。
+ * fixtures/rs の CSV は、確かめたい場合（主要経費だけちがう行、会計をまたぐ事業、支出先の段階、11件以上の支出先など）を入れた小さな CSV。
+ * fixtures/rs/expected.json は、同じ CSV を最初に Python で書いた版に通した出力をそのまま保存したもの。
  */
 
 // 実行のまとめを GitHub Actions の画面に書かないように（テストの中の失敗は、本物の失敗ではない）
@@ -52,7 +52,7 @@ test('法人番号：13桁で検査用の数字が合うものだけ。番号の
   assert.equal(isCorporateNumber(''), false);
 });
 
-test('数：カンマを除いて整数に丸める。ちょうど半分は偶数の側へ（試作の Python と同じ）', () => {
+test('数：カンマを除いて整数に丸める。ちょうど半分は偶数の側へ（最初に Python で書いた版と同じ）', () => {
   assert.equal(num('1,100'), 1100);
   assert.equal(num(' 2.5 '), 2);
   assert.equal(num('3.5'), 4);
@@ -88,7 +88,7 @@ test('予算事業IDは6桁にそろえ、文字列は符号位置の順に比�
 
 /* ---------- 組み立て ---------- */
 
-test('組み立て：見本の CSV から、試作（Python）と同じものを作る', () => {
+test('組み立て：テスト用の CSV から、最初に Python で書いた版と同じものを作る', () => {
   const out = build();
   assert.deepEqual(out.index, expected.index);
   assert.deepEqual(out.details, expected.details);

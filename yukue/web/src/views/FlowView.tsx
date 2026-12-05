@@ -394,7 +394,7 @@ function FlowCaption({ isRoot, unit }: { isRoot: boolean; unit: Unit }) {
   // 全体：capRoot のはじめの文（出典）を見せる。内訳：出典の1行（srcDrill）を見せ、capDrill はたたむ
   const root = sentences(fy.capRoot);
   const lead = isRoot ? (root[0] ?? '') : fy.srcDrill;
-  const folded = [...(isRoot ? root.slice(1) : sentences(fy.capDrill)), ...sentences(fy.sampleNote)];
+  const folded = [...(isRoot ? root.slice(1) : sentences(fy.capDrill)), ...sentences(fy.dataNote)];
   return (
     <figcaption className="cap fv-cap">
       <p>

@@ -1723,7 +1723,7 @@ async function run() {
         await budgetFold.locator('summary').click();
         const bf = await budgetFold.innerText();
         const docLinks = await budgetFold.locator('a').evaluateAll(as => as.map(a => a.getAttribute('href')));
-        check(where, 'このサイトについて：予算の数字の注と、使った資料（人が読むページへ）', bf.includes(data.budget.fy.sampleNote) && docLinks.length === (data.budget.sources || []).length && docLinks.every(h => h.startsWith('https://') && !/\.(rss|rdf|xml)$|\/api\//.test(h)) && !JARGON.test(bf), docLinks.filter(h => !h.startsWith('https://') || /\.(rss|rdf|xml)$|\/api\//.test(h)));
+        check(where, 'このサイトについて：予算の数字の注と、使った資料（人が読むページへ）', bf.includes(data.budget.fy.dataNote) && docLinks.length === (data.budget.sources || []).length && docLinks.every(h => h.startsWith('https://') && !/\.(rss|rdf|xml)$|\/api\//.test(h)) && !JARGON.test(bf), docLinks.filter(h => !h.startsWith('https://') || /\.(rss|rdf|xml)$|\/api\//.test(h)));
         await budgetFold.locator('summary').click();
       }
       if (data.run && data.run.sources.length) {
@@ -3373,6 +3373,308 @@ async function run() {
       const h = page.locator('#v-updates .up .up-h').first();
       await h.click();
       await noOverflow('updates（ウォッチのボタン）');
+      check(where, 'コンソールにエラーや警告がない', errors.length === 0, errors.slice(0, 5));
+      await context.close();
+    }
+  }
+
+  /* ---------- 待ち受け：決まりの外のことばを、下書きと札で数で見せる。ことばの組の一言と札の名前。前の読み方の札（いろいろな幅で） ---------- */
+  /** 題にはあるが、補助金の題には無いことば2つと、補助金の数（いまのデータから、はじめの幅で1回だけさがす。null は、まださがしていない） */
+  let away = null;
+  for (const width of [320, 390, 760, 1440]) {
+    for (const scheme of SCHEMES) {
+      const where = `待ち受けの下書き/${width}/${scheme}`;
+      const context = await browser.newContext({ viewport: { width, height: 900 }, colorScheme: scheme, locale: 'ja-JP' });
+      await context.route('**/*', route => (route.request().url().startsWith(BASE) ? route.continue() : route.abort()));
+      const page = await context.newPage();
+      const errors = [];
+      page.on('console', m => {
+        if ((m.type() === 'error' || m.type() === 'warning') && !(m.location().url || '').startsWith('https://fonts.')) errors.push(m.text());
+      });
+      page.on('pageerror', e => errors.push('pageerror: ' + String(e)));
+      const W = '#v-watch';
+      const text = sel => page.locator(sel).first().innerText();
+      const count = sel => page.locator(sel).count();
+      const noOverflow = async label => {
+        const m = await page.evaluate(() => ({ doc: document.documentElement.scrollWidth, body: document.body.scrollWidth, win: window.innerWidth }));
+        check(where, `横にはみ出さない：${label}`, m.doc <= m.win && m.body <= m.win, m);
+      };
+      /** 欄に入れて「条件にする」。下書きが出て、受付中の補助金も読めて数が言い切られるまで待つ */
+      const draftOf = async phrase => {
+        await page.fill('#standInput', phrase);
+        await page.press('#standInput', 'Enter');
+        await page.waitForFunction(
+          p => {
+            const d = document.querySelector('#v-watch .w-draft');
+            const cap = d && d.querySelector('.cap');
+            return !!cap && d.querySelector('.d-sub').textContent.includes(`「${p}」`) && !cap.textContent.includes('読み込');
+          },
+          phrase
+        );
+      };
+      const cancel = async () => {
+        await page.click(`${W} .w-draft button:has-text("やめる")`);
+        await page.waitForSelector(`${W} .w-draft`, { state: 'detached' });
+      };
+      const capOf = () => text(`${W} .w-draft .cap`);
+      const chipNames = () => page.locator(`${W} .w-draft .chips button`).evaluateAll(bs => bs.map(b => b.getAttribute('aria-label')));
+      /** 見張りの行の、文・数・ボタン（名前と高さ）と、数が折り返していないか、行の中ではみ出していないか */
+      const missRows = sel =>
+        page.locator(`${sel} .w-miss li`).evaluateAll(lis =>
+          lis.map(li => {
+            const span = li.querySelector(':scope > span');
+            const b = li.querySelector('b');
+            const btn = li.querySelector('button');
+            return {
+              text: span ? span.textContent : '',
+              num: b ? b.textContent : '',
+              numLines: b ? b.getClientRects().length : 0,
+              inside: !!span && span.scrollWidth <= span.clientWidth + 1 && li.scrollWidth <= li.clientWidth + 1,
+              btn: btn ? { name: btn.getAttribute('aria-label'), h: Math.round(btn.getBoundingClientRect().height), text: btn.textContent.trim() } : null
+            };
+          })
+        );
+      await page.goto(BASE + '#watch');
+      await page.waitForSelector('section.view[data-view="watch"]');
+      if (await page.locator('#shell.dock-open').count()) {
+        await page.click('.dock .icon-btn');
+        await page.waitForSelector('#shell:not(.dock-open)');
+      }
+
+      // 1. 合うもののある下書き：見張りの行は出さない。その数を、決まりの外のことばをはずした数としてくらべる
+      await draftOf('中小企業向けの補助金');
+      // 対象を条件にしているので、数のあとに、だれ向けかが書かれていないものの数の一言が続くことがある。一言ごとくらべる
+      const cap0 = await capOf();
+      const known = /^いまのデータで、この条件に合うものは(\d+)件です。/.exec(cap0);
+      const n0 = known ? Number(known[1]) : 0;
+      check(where, '待ち受けの下書き：合うものがあれば、見張りの行は出さない', (await count(`${W} .w-draft .w-miss`)) === 0, await capOf());
+      await cancel();
+      if (!n0) {
+        // 数が読めないのは、データに無いときだけ（一言の形が変わったのなら、見ないで済ませずに失敗にする）
+        check(where, '待ち受けの下書き：中小企業向けの補助金の数の一言が読める', cap0.startsWith('いまのデータには、この条件に合うものはありません'), cap0);
+        skip(where, '待ち受けの下書き：決まりの外のことばの行（と、待ち受けの札の行）', `${today} のデータに、中小企業向けの補助金が無い`);
+      } else {
+        // 2. 決まりの外の言い方（「ならば」）：残ったことばと、それをはずした数を、数の一言の下に。ボタンは札の「×」と同じ
+        const phrase = '中小企業ならば使える補助金';
+        const want = `題に「中小企業ならば」があるものは、いまはありません（ほかの条件に合うものは${n0}件）`;
+        await draftOf(phrase);
+        const rows = await missRows(`${W} .w-draft`);
+        const row = rows[0] || {};
+        check(where, '待ち受けの下書き：何にも合わないことを、数の一言で', (await capOf()).startsWith('いまのデータには、この条件に合うものはありません'), await capOf());
+        check(where, '待ち受けの下書き：題に無いことばと、ほかの条件に合う数を、数の一言の下に1行で', rows.length === 1 && row.text === want && row.num === `${n0}件`, { rows, want });
+        check(where, '待ち受けの下書き：見張りの行の数は折り返さず、行からはみ出さない', row.numLines === 1 && row.inside, row);
+        check(
+          where,
+          '待ち受けの下書き：行のボタンは、はずすことばを名前で言う（狭い画面では高さ44px以上）',
+          !!row.btn && row.btn.name === 'ことば「中小企業ならば」をはずす' && row.btn.text === 'はずす' && (width >= 760 || row.btn.h >= 44),
+          row.btn
+        );
+        check(where, '待ち受けの下書き：ことばの札も、これまでどおり押してはずせる', (await chipNames()).includes('ことば「中小企業ならば」をはずす'), await chipNames());
+        await noOverflow('待ち受けの下書き（見張りの行）');
+        if (SHOTS) {
+          fs.mkdirSync(SHOTS, { recursive: true });
+          await page.locator('#w-stand').screenshot({ path: path.join(SHOTS, `watch-draft-miss-${width}-${scheme}.png`) });
+        }
+        await page.click(`${W} .w-draft .w-miss button`);
+        await page.waitForSelector(`${W} .w-draft .w-miss`, { state: 'detached' });
+        check(
+          where,
+          '待ち受けの下書き：行のボタンでことばをはずすと、数がその行の数になり、フォーカスは下書きの中',
+          (await capOf()) === cap0 &&
+            !(await chipNames()).some(n => n.startsWith('ことば')) &&
+            (await page.evaluate(() => !!document.activeElement && !!document.activeElement.closest('.w-draft'))),
+          { cap: await capOf(), chips: await chipNames() }
+        );
+        await cancel();
+
+        // 3. 保存した待ち受けの札にも同じ行。ボタンで、そのことばをはずした待ち受けに置きかえる（チャットで足した待ち受けを直すところ）
+        await draftOf(phrase);
+        await page.click(`${W} .w-draft button:has-text("保存する")`);
+        await page.waitForSelector(`${W} .ws .w-miss li`);
+        const cardRows = await missRows(`${W} .ws`);
+        check(where, '待ち受けの札：何にも合わなければ、下書きと同じ行とボタン', cardRows.length === 1 && cardRows[0].text === want && !!cardRows[0].btn && cardRows[0].btn.name === 'ことば「中小企業ならば」をはずす' && (width >= 760 || cardRows[0].btn.h >= 44), cardRows);
+        if (SHOTS) await page.locator(`${W} .ws`).first().screenshot({ path: path.join(SHOTS, `watch-card-miss-${width}-${scheme}.png`) });
+        const oldId = await page.locator(`${W} .ws`).first().getAttribute('id');
+        await page.click(`${W} .ws .w-miss button`);
+        await page.waitForFunction(id => !document.getElementById(id) && !!document.querySelector('#v-watch .ws'), oldId);
+        // フォーカスは、置きかえた札が描かれた次のフレームで移る（ほかの「足した札へ移る」と同じ）。移るのを待ってから見る
+        await page
+          .waitForFunction(() => !!document.activeElement && document.activeElement === document.querySelector('#v-watch .ws'), null, { timeout: 3000 })
+          .catch(() => undefined);
+        const card = await page.evaluate(() => {
+          const el = document.querySelector('#v-watch .ws');
+          return { text: el.innerText, focus: document.activeElement === el, miss: !!el.querySelector('.w-miss') };
+        });
+        const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('yukue.watch')).conds);
+        check(
+          where,
+          '待ち受けの札：行のボタンで、そのことばをはずした待ち受けに置きかえ、合う数はその行の数',
+          card.text.includes(`いま合うもの ${n0}件`) && !card.miss && card.focus && saved.length === 1 && saved[0].words.length === 0,
+          { card: card.text.slice(0, 160), saved }
+        );
+        await noOverflow('待ち受けの札（置きかえたあと）');
+        await page.evaluate(() => localStorage.removeItem('yukue.watch'));
+        await page.reload();
+        await page.waitForSelector('section.view[data-view="watch"]');
+      }
+
+      // 3b. どのことばも題にはあるのに、1つずつはずしても合うものが出ない条件（「高齢者向けの住宅の補助金」）：
+      //     組ごとの行は出せないので、ことばをどれもはずした数を1行で。ボタンは、ことばを全部はずす（下書きも、札も）
+      if (away === null) {
+        away = { words: [], n: 0 };
+        for (const w of ['住宅', '高齢者', '学生', '介護', '教育', '観光', '医療', '防災']) {
+          await draftOf(`${w}の補助金`);
+          const rs = await missRows(`${W} .w-draft`);
+          const m = rs.length === 1 ? new RegExp(`^ほかの条件に合う(\\d+)件の題には、「${w}」がありません$`).exec(rs[0].text) : null;
+          await cancel();
+          if (m && Number(m[1]) > 0 && (!away.n || away.n === Number(m[1]))) {
+            away.words.push(w);
+            away.n = Number(m[1]);
+          }
+          if (away.words.length === 2) break;
+        }
+      }
+      if (away.words.length < 2) {
+        skip(where, '待ち受けの下書きと札：ことばをどれもはずした数の行', `${today} のデータに、題にはあるが補助金の題には無いことばが、2つ無い`);
+      } else {
+        const [a, b] = away.words;
+        const phrase = `${a}の${b}の補助金`;
+        const wantAll = `ことばのほかの条件に合う${away.n}件に、ことばがどれも題にあるものはありません`;
+        const nameAll = `ことば「${a}」と「${b}」を、どれもはずす`;
+        const focusInDraft = () => page.evaluate(() => !!document.activeElement && !!document.activeElement.closest('.w-draft'));
+        await draftOf(phrase);
+        const rows = await missRows(`${W} .w-draft`);
+        const row = rows[0] || {};
+        const names = await chipNames();
+        check(
+          where,
+          '待ち受けの下書き：どのことばも題にはあるのに何にも合わないときは、ことばをどれもはずした数を、数の一言の下に1行で',
+          (await capOf()).startsWith('いまのデータには、この条件に合うものはありません') && names.filter(n => n.startsWith('ことば')).length === 2 && rows.length === 1 && row.text === wantAll && row.num === `${away.n}件`,
+          { cap: await capOf(), names, rows, wantAll }
+        );
+        check(where, '待ち受けの下書き：その行の数は折り返さず、行からはみ出さない', row.numLines === 1 && row.inside, row);
+        check(
+          where,
+          '待ち受けの下書き：その行のボタンは、はずすことばを全部、名前で言う（見えている文字を含む。狭い画面では高さ44px以上）',
+          !!row.btn && row.btn.name === nameAll && row.btn.text === 'どれもはずす' && row.btn.name.includes(row.btn.text) && (width >= 760 || row.btn.h >= 44),
+          row.btn
+        );
+        await noOverflow('待ち受けの下書き（ことばをどれもはずした数の行）');
+        if (SHOTS) {
+          fs.mkdirSync(SHOTS, { recursive: true });
+          await page.locator('#w-stand').screenshot({ path: path.join(SHOTS, `watch-draft-miss-all-${width}-${scheme}.png`) });
+        }
+        await page.click(`${W} .w-draft .w-miss button`);
+        await page.waitForSelector(`${W} .w-draft .w-miss`, { state: 'detached' });
+        check(
+          where,
+          '待ち受けの下書き：そのボタンでことばを全部はずすと、数がその行の数になり、フォーカスは下書きの中',
+          (await capOf()).startsWith(`いまのデータで、この条件に合うものは${away.n}件です。`) && !(await chipNames()).some(n => n.startsWith('ことば')) && (await focusInDraft()),
+          { cap: await capOf(), chips: await chipNames() }
+        );
+        await cancel();
+
+        await draftOf(phrase);
+        await page.click(`${W} .w-draft button:has-text("保存する")`);
+        await page.waitForSelector(`${W} .ws .w-miss li`);
+        const cardRows = await missRows(`${W} .ws`);
+        check(
+          where,
+          '待ち受けの札：下書きと同じ行とボタン（ことばをどれもはずした数）',
+          cardRows.length === 1 && cardRows[0].text === wantAll && !!cardRows[0].btn && cardRows[0].btn.name === nameAll && cardRows[0].numLines === 1 && cardRows[0].inside && (width >= 760 || cardRows[0].btn.h >= 44),
+          cardRows
+        );
+        if (SHOTS) await page.locator(`${W} .ws`).first().screenshot({ path: path.join(SHOTS, `watch-card-miss-all-${width}-${scheme}.png`) });
+        const oldId = await page.locator(`${W} .ws`).first().getAttribute('id');
+        await page.click(`${W} .ws .w-miss button`);
+        await page.waitForFunction(id => !document.getElementById(id) && !!document.querySelector('#v-watch .ws'), oldId);
+        // フォーカスは、置きかえた札が描かれた次のフレームで移る。移るのを待ってから見る
+        await page
+          .waitForFunction(() => !!document.activeElement && document.activeElement === document.querySelector('#v-watch .ws'), null, { timeout: 3000 })
+          .catch(() => undefined);
+        const card = await page.evaluate(() => {
+          const el = document.querySelector('#v-watch .ws');
+          return { text: el.innerText, focus: document.activeElement === el, miss: !!el.querySelector('.w-miss') };
+        });
+        const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('yukue.watch')).conds);
+        check(
+          where,
+          '待ち受けの札：そのボタンで、ことばを全部はずした待ち受けに置きかえ、合う数はその行の数',
+          card.text.includes(`いま合うもの ${away.n}件`) && !card.miss && card.focus && saved.length === 1 && saved[0].words.length === 0,
+          { card: card.text.slice(0, 160), saved }
+        );
+        await noOverflow('待ち受けの札（ことばを全部はずしたあと）');
+        await page.evaluate(() => localStorage.removeItem('yukue.watch'));
+        await page.reload();
+        await page.waitForSelector('section.view[data-view="watch"]');
+      }
+
+      // 4. ことばの組が2つ：どれも題に要ることを一言で。札の名前は、ほかの組との関係を言う
+      await draftOf('建築 DX');
+      const rel = await page.locator(`${W} .w-draft .d-sub small`).allInnerTexts();
+      const names = await chipNames();
+      check(
+        where,
+        '待ち受けの下書き：ことばの組が2つなら「ことばは、どれも題にあるものだけ」。札の名前も、そう言う',
+        rel.includes('ことばは、どれも題にあるものだけ') && names.includes('ことば「建築」（題に「DX」もあるものだけ）をはずす') && names.includes('ことば「DX」（題に「建築」もあるものだけ）をはずす'),
+        { rel, names }
+      );
+      await cancel();
+      await draftOf('建築か省エネのDX');
+      const rel2 = await page.locator(`${W} .w-draft .d-sub small`).allInnerTexts();
+      const names2 = await chipNames();
+      check(
+        where,
+        '待ち受けの下書き：「か」でつないだことばは、どれか1つ（一言と札の名前）',
+        rel2.includes('ことばは、どれも題にあるものだけ（「か」でつないだものは、どれか1つ）') && names2.includes('ことば「建築」か「省エネ」のうち、「省エネ」（題に「DX」もあるものだけ）をはずす'),
+        { rel2, names2 }
+      );
+      await cancel();
+
+      // 5. 前の読み方で保存した「法律と税」「全国の補助金」：いまの読み方と同じ意味なので、札に一言は出ない
+      const legacy = [
+        { id: 'slegacy1', q: '法律と税', kind: ['法律', '税'], words: [], aud: [], theme: [], area: ['全国'] },
+        { id: 'slegacy2', q: '全国の補助金', kind: ['補助金・助成金'], words: [], aud: [], theme: [], area: ['全国'] }
+      ];
+      // 前の読み方の「法人や個人の補助金」（種類だけ）：いまの読み方は、対象「個人」と、並べたことば「法人」（並べた意味より狭い）。
+      // 対象だけの条件（個人向けの補助金）に合うものがあれば、「合うものは、いまはありません」とは言わない（ちがいだけを言い、入れ直すようにも言わない）
+      await draftOf('個人向けの補助金');
+      const personCap = await capOf();
+      const personN = Number((/^いまのデータで、この条件に合うものは(\d+)件です。/.exec(personCap) || [])[1] || 0);
+      await cancel();
+      const narrowCard = { id: 'slegacy3', q: '法人や個人の補助金', kind: ['補助金・助成金'], words: [], aud: [], theme: [], area: ['全国'] };
+      await page.evaluate(
+        ([conds, seen]) => localStorage.setItem('yukue.watch', JSON.stringify({ matters: [], conds, deadlines: [], follow: [], seen })),
+        [[...legacy, narrowCard], new Date(NOW_MS).toISOString()]
+      );
+      await page.reload();
+      await page.waitForSelector('[id="ws-slegacy1"]');
+      await page.waitForSelector('[id="ws-slegacy2"]');
+      await page.waitForSelector('[id="ws-slegacy3"]');
+      if (!personN) {
+        check(where, '待ち受けの下書き：個人向けの補助金の数の一言が読める', personCap.startsWith('いまのデータには、この条件に合うものはありません'), personCap);
+        skip(where, '前の読み方の札「法人や個人の補助金」：対象だけなら合うものがあるときの一言', `${today} のデータに、個人向けの補助金が無い`);
+      } else {
+        const caps = await page.locator('[id="ws-slegacy3"] .cap').allInnerTexts();
+        check(
+          where,
+          '前の読み方の札「法人や個人の補助金」：対象「個人」が入っていないことだけを言う（対象だけなら合うものがあるので、「いまはありません」とも、入れ直すようにも言わない）',
+          caps.includes('「個人」は、この条件に入っていません。') && !caps.some(t => /いまはありません|入れ直して/.test(t)),
+          { caps, personN }
+        );
+      }
+      for (const c of legacy) {
+        const caps = await page.locator(`[id="ws-${c.id}"] .cap`).allInnerTexts();
+        const body = await text(`[id="ws-${c.id}"]`);
+        check(
+          where,
+          `前の読み方の札「${c.q}」：入れたことばと同じ意味なので、ちがいの一言も、入れ直すようにも言わない`,
+          !caps.some(t => /入っていません|入れ直して|だけでも合います|いまはありません/.test(t)) && /いま合うもの \d+件|まだ出ていません/.test(body),
+          { caps, body: body.slice(0, 120) }
+        );
+      }
+      await noOverflow('前の読み方の札');
+      if (SHOTS) await page.locator('#w-stand').screenshot({ path: path.join(SHOTS, `watch-legacy-cards-${width}-${scheme}.png`) });
       check(where, 'コンソールにエラーや警告がない', errors.length === 0, errors.slice(0, 5));
       await context.close();
     }
@@ -5832,10 +6134,25 @@ async function run() {
     check(where, '読み込み中の表示', (await page.locator('.state').innerText()).trim() === 'データを読み込んでいます…', undefined);
     release();
     await page.waitForSelector('section.view[data-view="home"]');
-    const t0 = Date.now();
+    // 「一度に出す」は、かかった時間ではなく、ページがしたことで見る（混んだ機械でも同じ結果になるように）：
+    // 新しい答えの吹き出しが持った文字を、変わるたびにすべて書きとめ、途中までの文字が一度も出ず、出たのは最後の文字だけかを見る
+    const before = await page.locator('.dock .msg.ai').count();
+    await page.evaluate(n => {
+      const seen = (window.__bubbleTexts = []);
+      new MutationObserver(() => {
+        const msgs = document.querySelectorAll('.dock .msg.ai');
+        for (let i = n; i < msgs.length; i++) {
+          const b = msgs[i].querySelector('.bub:not(.thinking)');
+          const t = b ? b.textContent : '';
+          if (t && seen[seen.length - 1] !== t) seen.push(t);
+        }
+      }).observe(document.body, { subtree: true, childList: true, characterData: true });
+    }, before);
     await page.click('.dock .sugg button >> nth=1');
     await page.waitForSelector('.dock .msg.ai .act');
-    check(where, '動きを減らす設定では、答えを一度に出す', Date.now() - t0 < 1500, Date.now() - t0);
+    const texts = await page.evaluate(() => window.__bubbleTexts);
+    const final = await page.locator('.dock .msg.ai').last().locator('.bub:not(.thinking)').textContent();
+    check(where, '動きを減らす設定では、答えを一度に出す', texts.length === 1 && texts[0] === final, { texts: texts.length, first: (texts[0] || '').slice(0, 30), final: (final || '').slice(0, 30) });
     const dur = await page.evaluate(() => getComputedStyle(document.querySelector('.fl .rib')).transitionDuration);
     check(where, '動きを減らす設定では、図の変化を待たせない', dur === '0s', dur);
     await context.close();

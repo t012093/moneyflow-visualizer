@@ -7,8 +7,8 @@
  * Playwright はこのパッケージの依存には入れていない（NODE_PATH で、別に入れた node_modules を指す）。
  * 環境変数： YUKUE_URL（既定 http://127.0.0.1:4173/）、YUKUE_SHOTS（スクリーンショットの保存先。無ければ撮らない）、
  *           YUKUE_URL_BARE（data/rs と data/catalog を消したビルドを出しているサーバー。例：dist を写して2つを消し、
- *           npx vite preview --outDir <写し> --port 4174 で出す。無ければ、その2つが無い置き場所を、通信を差しかえてまねる）、
- *           YUKUE_WEBFONTS（1 なら、ウェブフォント（fonts.googleapis.com・fonts.gstatic.com）だけは通す。文字の幅を本物の書体で見る）
+ *           npx vite preview --outDir <写し> --port 4174 で出す。無ければ、その2つが無い置き場所を、通信を差しかえてまねる）
+ * 書体はサイトが自分で出している（外の書体のサービスは使わない）ので、外へのリクエストはすべて止めたままで、本物の書体で見られる。
  *
  * 見るところ：1440px と 390px、ライトとダークで、
  *   ・コンソールのエラーがない（外へのリクエストはすべて止める）。ページが横にはみ出さず、要素が本文の外にはみ出さない
@@ -30,7 +30,9 @@
  *   ・小さい文字の色の差（4.5:1 以上。何も打っていないとき・結果・見つからないとき）
  *   ・styles.css のクラスに重ねた、この画面の指定が効いている（箱の「さがす」ボタン、行の状態の札、「もう一度読み込む」）
  * そのほか：事業・支出先・国のデータが無いとき（まだ集めていない：1つのまとまりにまとめる）・読み込めないとき
- *          （もう一度読み込む。読めたら、フォーカスはその種類の見出しへ）、ほかの幅（320・600・760・919・920・1180px）でのはみ出し
+ *          （もう一度読み込む。読めたら、フォーカスはその種類の見出しへ）、何万字のことば（アドレスで来ても、貼っても、
+ *          はじめの500文字でさがし、そう言う。見出しと読み上げは、はじめの40文字と「…」、ことばを減らす札は16文字と「…」
+ *          だけを引く）、ほかの幅（320・600・760・919・920・1180px）でのはみ出し
  *          （320px・390px は、読み込めなかったとき・まだ集めていないときの最初の画面も。「もう一度読み込む」は折り返して、
  *          44px の高さで、文字がボタンの内側の余白に食いこまない）、動きを減らす設定。
  *          公募の動きの行：同じ公募の制度に締切より前の手順の期限があれば、時計を期限の前の日と次の日にして、
@@ -43,8 +45,6 @@ const path = require('path');
 const BASE = process.env.YUKUE_URL || 'http://127.0.0.1:4173/';
 const SHOTS = process.env.YUKUE_SHOTS || '';
 const BARE = process.env.YUKUE_URL_BARE || '';
-const WEBFONTS = process.env.YUKUE_WEBFONTS === '1';
-const FONT_HOSTS = /^https:\/\/fonts\.(googleapis|gstatic)\.com\//;
 const SIZES = [
   { name: '1440', width: 1440, height: 900 },
   { name: '390', width: 390, height: 844 }
@@ -105,7 +105,6 @@ async function newPage(browser, opts, routeFn, base = BASE) {
   const blocked = new Set();
   await context.route('**/*', route => {
     const url = route.request().url();
-    if (WEBFONTS && FONT_HOSTS.test(url)) return route.continue();
     if (!url.startsWith(base)) {
       blocked.add(url);
       return route.abort();
@@ -701,7 +700,7 @@ async function run() {
         await page.goto(BASE + '#search');
         await page.waitForSelector(`#v-search .sx-tile.is-${mode}`);
         await waitLoaded(page);
-        if (WEBFONTS) await page.evaluate(() => document.fonts.ready);
+        await page.evaluate(() => document.fonts.ready);
         check(where, `最初の画面：3種類が「${mode === 'failed' ? '読み込めませんでした' : 'まだ集めていません'}」`, (await page.locator(`#v-search .sx-tile.is-${mode}`).count()) === 3, undefined);
         const m = await page.evaluate(() => ({ doc: document.documentElement.scrollWidth, win: window.innerWidth }));
         check(where, '横にはみ出さない', m.doc <= m.win, m);
@@ -827,6 +826,71 @@ async function run() {
         release();
         await context.close();
       }
+    }
+  }
+
+  /* ---------- 何万字のことば：はじめの500文字でさがし、そう言う。アドレスで来ても、すぐに開き、打ちかえられる ---------- */
+  {
+    const CLIP = 500;
+    // 見出しと読み上げに引くのは、はじめの40文字と「…」（lib/search/engine.ts の QUOTE_MAX・quoteText）
+    const QUOTE = 40;
+    const quote = (t, n = QUOTE) => { const c = [...t.trim()]; return c.length <= n ? c.join('') : c.slice(0, n).join('').trim() + '…'; };
+    // 「ことばを減らす」の札は折り返さないので、はじめの16文字と「…」（views/SearchView.tsx の WORD_CHIP_MAX）
+    const CHIP = 16;
+    const clip = t => [...t.trim()].slice(0, CLIP).join('').trim();
+    const NOTE = `ことばが長すぎるため、はじめの${CLIP}文字でさがしました。`;
+    const status = page => page.waitForFunction(n => { const t = (document.querySelector('#v-search p.sr[role="status"]') || {}).textContent || ''; return t.includes(n) && t; }, NOTE, { timeout: 5000 }).then(h => h.jsonValue()).catch(() => '');
+    for (const scheme of SCHEMES) {
+      const where = `長すぎることば/${scheme}`;
+      console.log(`\n== ${where} ==`);
+      const { context, page, errors } = await newPage(browser, { viewport: { width: 320, height: 800 }, colorScheme: scheme });
+      // 10万字のことばのアドレス（手を加えると画面が固まるリンクになっていたもの）
+      const huge = 'あ'.repeat(100000);
+      await page.goto(BASE + '#search/' + encodeURIComponent(huge));
+      await page.waitForSelector('#v-search #sx-clip');
+      await waitLoaded(page);
+      check(where, 'アドレスで来た10万字のことば：結果の上に「はじめの500文字でさがしました」', (await page.locator('#v-search #sx-clip').innerText()).trim() === NOTE, await page.locator('#v-search #sx-clip').innerText());
+      const head = await page.locator('#v-search #sx-nh').innerText().catch(() => '');
+      check(where, '見つからないときの見出しは、はじめの40文字と「…」だけを引く（さがした500文字の全部は箱にだけ）', head === `「${'あ'.repeat(QUOTE)}…」に当たるものは、見つかりませんでした`, head);
+      const said = await status(page);
+      check(where, '読み上げの文も、はじめの40文字と「…」だけを引き、切ったことを言う', said === `${'あ'.repeat(QUOTE)}…：見つかりませんでした。${NOTE}`, said);
+      check(where, '箱には、来たことばがそのまま入っている（何を切ったかが見える）', (await page.inputValue('#sxQ')).length === huge.length, (await page.inputValue('#sxQ')).length);
+      const m = await page.evaluate(() => ({ doc: document.documentElement.scrollWidth, win: window.innerWidth }));
+      check(where, '320px：横にはみ出さない', m.doc <= m.win, m);
+      check(where, '320px：本文の外にはみ出す要素がない', (await outside(page)).length === 0, await outside(page));
+      if (SHOTS) await page.screenshot({ path: path.join(SHOTS, `search-clip-320-${scheme}.png`) });
+      // 打ちかえれば、ふつうにさがせる（固まっていない）。切ったという1行は消える
+      await page.fill('#sxQ', WORD);
+      await page.waitForSelector('#v-search .sx-g .sx-rows > li');
+      check(where, '打ちかえると、ふつうの結果になり、切ったという1行は消える', (await page.locator('#v-search #sx-clip').count()) === 0, undefined);
+      // 貼りつけた長いことば：同じ言葉を並べただけなら、切っても同じ結果。切ったことは言う
+      await page.fill('#sxQ', (WORD + ' ').repeat(20000));
+      await page.waitForSelector('#v-search #sx-clip');
+      const rows = await page.locator('#v-search .sx-g .sx-rows > li').count();
+      check(where, '貼りつけた長いことば（「医療 」を2万回）：「医療」の結果と、切ったという1行', rows > 0 && (await page.locator('#v-search #sx-clip').innerText()).trim() === NOTE, rows);
+      // 種類で絞って、その種類には無いとき：その1行も、はじめの40文字と「…」だけを引く
+      const zeroChips = await page.locator('#v-search .sx-chip.is-zero').count();
+      let none = '';
+      if (zeroChips) {
+        await page.locator('#v-search .sx-chip.is-zero').first().click();
+        none = await page.locator('#v-search .sx-none').first().innerText({ timeout: 5000 }).catch(() => '');
+      }
+      check(where, '絞った種類に無いときの1行も、はじめの40文字と「…」だけを引く', zeroChips > 0 && none.startsWith(`「${quote(clip((WORD + ' ').repeat(20000)))}」は、`) && [...none].length < QUOTE + 40, { zeroChips, none });
+      // 絞り込みを外す（絞っている間は、見つからないときのまとめを出さない）
+      if (zeroChips) await page.locator('#v-search .sx-chips .sx-chip').first().click();
+      await page.waitForFunction(() => !/&k=/.test(location.hash));
+      // ことばを減らす札：見せるのは、はじめの16文字と「…」。押すと、そのことばの全部でさがす
+      const two = 'あ'.repeat(300) + ' ' + 'い'.repeat(300);
+      await page.fill('#sxQ', two);
+      await page.waitForSelector('#v-search #sx-nh');
+      const chips = await page.locator('#v-search .sx-next .chips a.chip').evaluateAll(as => as.map(a => ({ label: a.textContent, href: decodeURIComponent(a.getAttribute('href')) })));
+      const words = clip(two).split(' ');
+      check(where, 'ことばを減らす札は、はじめの16文字と「…」。行き先は、そのことばの全部', chips.length === 2 && chips.every((c, i) => c.label === quote(words[i], CHIP) && c.href.endsWith(words[i])), chips.map(c => ({ label: c.label.length, href: c.href.length })));
+      const m2 = await page.evaluate(() => ({ doc: document.documentElement.scrollWidth, win: window.innerWidth }));
+      check(where, '320px：長いことばの札があっても、横にはみ出さない', m2.doc <= m2.win, m2);
+      if (SHOTS) await page.screenshot({ path: path.join(SHOTS, `search-clip-words-320-${scheme}.png`) });
+      check(where, 'コンソールにエラー・警告がない', errors.length === 0, errors.slice(0, 5));
+      await context.close();
     }
   }
 

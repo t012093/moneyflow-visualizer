@@ -9,7 +9,7 @@
  * 案件のファイル（data/matters.json）は、起動のあとに届くことがある。届くまで・読めなかったときは、追っている案件を
  * 「見当たりません」とは言わず、読み込んでいる・読めなかったと書く（「見当たりません」は、読めたファイルに無いときと、ファイルがまだ無いときだけ）。
  */
-import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { Chip, Dot, SrcLink, SrcLinks } from '../components/Bits.tsx';
 import { FileNote, fileUnsure, fileWaits, watchNeeds } from '../components/FileNote.tsx';
 import { CutPast } from '../components/FindBits.tsx';
@@ -31,11 +31,15 @@ import {
   COND_FIELDS,
   COND_LABELS,
   deadlineRank,
+  dropFromCond,
+  dropWords,
   exampleConditions,
+  gapNote,
   hasWatches,
   hitsOf,
   isFreshEvent,
   isSavable,
+  noAudNote,
   readCond,
   standPhrase,
   stoppedNote,
@@ -47,7 +51,15 @@ import {
   type DeadlineTile,
   type Hit,
   type WatchChange,
-  type WatchSummary
+  type WatchSummary,
+  type WordGroupFact,
+  type WordsOff,
+  wordMissMoreText,
+  wordMissesOf,
+  wordMissText,
+  wordMissWholeText,
+  wordLines,
+  wordSets
 } from '../lib/watch.ts';
 import { aiWritten, matterAi, matterCall, matterStepName, safeLinks, stepLabel } from '../lib/updates.ts';
 import { useApp, useUi } from '../state/context.ts';
@@ -772,16 +784,20 @@ function HitCount({ n, grants, pre }: { n: number; grants: 'waiting' | 'failed' 
   );
 }
 
-/** 下書きの条件に、いまのデータで合うものの数の一言。受付中の補助金を待っている・読めなかったときは、「ありません」と言い切らない */
-export function draftCapText(hits: number, withoutArea: number, grants: 'waiting' | 'failed' | null): string {
+/**
+ * 下書きの条件に、いまのデータで合うものの数の一言。受付中の補助金を待っている・読めなかったときは、「ありません」と言い切らない。
+ * 対象を条件にしていて、だれ向けかがデータに書かれていないもの（noAud）が合うものにあれば、その数も言う
+ */
+export function draftCapText(hits: number, withoutArea: number, grants: 'waiting' | 'failed' | null, noAud = 0): string {
+  const aud = noAudNote(noAud, hits, false) ?? '';
   if (!grants) {
-    if (hits) return `いまのデータで、この条件に合うものは${hits}件です。`;
+    if (hits) return `いまのデータで、この条件に合うものは${hits}件です。${aud}`;
     return withoutArea
       ? `いまのデータには、この条件に合うものはありません（地域の条件をはずすと、${withoutArea}件あります）。出てきたら知らせます。`
       : 'いまのデータには、この条件に合うものはありません。出てきたら知らせます。';
   }
   const late = grants === 'waiting' ? '受付中の補助金は、読み込んでいるところなので、まだ数えていません。' : '受付中の補助金は、読み込めなかったので、数えていません。';
-  if (hits) return `読み込めたデータで、この条件に合うものは${hits}件です。${late}`;
+  if (hits) return `読み込めたデータで、この条件に合うものは${hits}件です。${aud}${late}`;
   return withoutArea
     ? `読み込めたデータには、この条件に合うものはありません（地域の条件をはずすと、${withoutArea}件あります）。${late}`
     : `読み込めたデータには、この条件に合うものはありません。${late}`;
@@ -789,6 +805,95 @@ export function draftCapText(hits: number, withoutArea: number, grants: 'waiting
 
 function condValue(k: CondField, v: string, themeName: (t: ThemeId) => string): string {
   return k === 'theme' && isThemeId(v) ? themeName(v) : v;
+}
+
+/** ことば i が、ひとつ前のことばと同じ組（どれか1つ）か */
+function orWithPrev(c: Condition, i: number): boolean {
+  if (i === 0) return false;
+  const sets = wordSets(c);
+  const prev = c.words[i - 1];
+  const cur = c.words[i];
+  return sets.some(g => g.includes(prev!) && g.includes(cur!));
+}
+
+/**
+ * 下書きの札の、読み上げる名前（押すと、その条件をはずす）。value は札に見せる値。
+ * ことばは、ほかのことばとのつながりも言う：同じ組のことば（「か」：どれか1つ）と、別の組のことば（どれも題にあるものだけ）。
+ * 見た目の「か」と「ことば」の札の分け方を、読み上げでも分かるように
+ */
+export function chipName(c: Pick<Condition, 'words' | 'group'>, k: CondField, i: number, value: string): string {
+  if (k !== 'words') return `${COND_LABELS[k]}「${value}」をはずす`;
+  const sets = wordSets(c);
+  const at = sets.findIndex(g => g.includes(c.words[i] ?? ''));
+  const own = sets[at] ?? [value];
+  const quote = (g: readonly string[]): string => g.map(w => `「${w}」`).join('か');
+  const head = own.length > 1 ? `ことば${quote(own)}のうち、「${value}」` : `ことば「${value}」`;
+  const others = sets.filter((_, j) => j !== at);
+  return `${head}${others.length ? `（題に${others.map(quote).join('と')}もあるものだけ）` : ''}をはずす`;
+}
+
+/** ことばの組が2つ以上あるときの一言（チャットの「どれも題にあるものだけ」と同じ）。組の中を「か」でつないでいれば、それも言う */
+export function wordRelNote(c: Pick<Condition, 'words' | 'group'>): string | null {
+  const sets = wordSets(c);
+  if (sets.length < 2) return null;
+  return `ことばは、どれも題にあるものだけ${sets.some(g => g.length > 1) ? '（「か」でつないだものは、どれか1つ）' : ''}`;
+}
+
+/** 合わないわけになっていることばの組をはずすボタンの、読み上げる名前（何をはずすか） */
+export const wordMissDropName = (words: readonly string[]): string => `ことば${words.map(w => `「${w}」`).join('と')}をはずす`;
+
+/** ことばをどれもはずすボタンの、読み上げる名前（何をはずすか。見えている文字「どれもはずす」を含む） */
+export const wordMissDropAllName = (words: readonly string[]): string => `ことば${words.map(w => `「${w}」`).join('と')}を、どれもはずす`;
+
+/**
+ * 何にも合わない条件の、合わないわけになっていることばの組（2組まで。ほかは数で）と、その組をはずした条件に合う数
+ * （lib/watch.ts の wordMisses・wordMissText。チャットと同じことば）。数を太く、途中で折り返さないように。
+ * ボタンは、その組の札の「×」と同じことをする（はずしたあとの数が、行の数になる）。
+ * はずすようにすすめはしない（まだデータに無いことばを待つのも、待ち受けの使い方）。ことばのほかに条件が無ければ、ボタンは出さない。
+ * どの組を1つはずしても合うものが出ないとき（whole）は、最後の行で、ことばをどれもはずした条件に合う数を言う（ボタンは、ことばを全部はずす）
+ */
+function WordMissRows({ shown, more, whole, onDrop }: { shown: WordGroupFact[]; more: number; whole: WordsOff | null; onDrop: (words: string[]) => void }) {
+  /** 行の文。数（「94件」）は太く */
+  const line = (t: string, n: string): ReactNode => {
+    const at = n ? t.indexOf(n) : -1;
+    if (at < 0) return t;
+    return (
+      <>
+        {t.slice(0, at)}
+        <b>{n}</b>
+        {t.slice(at + n.length)}
+      </>
+    );
+  };
+  return (
+    <ul className="w-miss">
+      {shown.map(f => (
+        <li key={f.words.join('\n')}>
+          <span>{line(wordMissText(f), f.rest === null ? '' : `${f.rest}件`)}</span>
+          {f.rest !== null && (
+            <button className="mini" type="button" aria-label={wordMissDropName(f.words)} onClick={() => onDrop(f.words)}>
+              <Ic name="x" />
+              はずす
+            </button>
+          )}
+        </li>
+      ))}
+      {more > 0 && (
+        <li>
+          <span>{wordMissMoreText(more)}</span>
+        </li>
+      )}
+      {whole && (
+        <li className="w-miss-all">
+          <span>{line(wordMissWholeText(whole.rest), `${whole.rest}件`)}</span>
+          <button className="mini" type="button" aria-label={wordMissDropAllName(whole.words)} onClick={() => onDrop(whole.words)}>
+            <Ic name="x" />
+            どれもはずす
+          </button>
+        </li>
+      )}
+    </ul>
+  );
 }
 
 function Stands(props: { sum: WatchSummary; examples: { phrase: string; cond: Condition; hits: number }[]; focusLater: (id: string) => void }) {
@@ -803,16 +908,26 @@ function Stands(props: { sum: WatchSummary; examples: { phrase: string; cond: Co
   /** 下書きを描いたあとで、どこにフォーカスを移すか */
   const [draftFocus, setDraftFocus] = useState<{ to: 'save' | 'chip'; n: number } | null>(null);
   const conds = props.sum.conds;
-  const draftHits = useMemo(() => (draft ? hitsOf(draft, model.watchIndex, today, model.themeName).length : 0), [draft, model, today]);
+  const draftHitList = useMemo(() => (draft ? hitsOf(draft, model.watchIndex, today, model.themeName) : []), [draft, model, today]);
+  const draftHits = draftHitList.length;
+  const draftNoAud = useMemo(() => draftHitList.filter(h => h.noAud).length, [draftHitList]);
   /** 地域の条件をはずしたら合うものの数（地域だけで外れているときに、そう伝える） */
   const withoutArea = useMemo(
     () => (draft && !draftHits && draft.area.length ? hitsOf({ ...draft, area: [] }, model.watchIndex, today, model.themeName).length : 0),
     [draft, draftHits, model, today]
   );
-  const placeholder = props.examples[0]?.phrase ?? exampleConditions(model.watchIndex, today, model.themeName, undefined, [], 1)[0]?.phrase ?? 'AIの補助金';
-  const checked = dateTimeLabel(model.watchIndex.checkedAt);
   // 受付中の補助金（待ち受けに合うものの一部）を、待っている・読めなかった：数は言い切らず、「まだ出ていません」とも言わない
   const grants = fileUnsure(model.data, 'jgrants');
+  /**
+   * 何にも合わないときの、合わないわけになっていることばの組と、はずしたときの数（決まりの外の言い方が、ことばとして残ったとき、どのことばのせいかを見せる）。
+   * 受付中の補助金を待っている・読めなかったときは、「題にない」と言い切れないので出さない
+   */
+  const miss = useMemo(
+    () => (draft && draft.words.length && isSavable(draft) && !draftHits && !grants ? wordMissesOf(draft, model.watchIndex, today, model.themeName) : null),
+    [draft, draftHits, grants, model, today]
+  );
+  const placeholder = props.examples[0]?.phrase ?? exampleConditions(model.watchIndex, today, model.themeName, undefined, [], 1)[0]?.phrase ?? 'AIの補助金';
+  const checked = dateTimeLabel(model.watchIndex.checkedAt);
 
   // 下書きができたら「保存する」へ、条件をはずしたら残りの条件（無ければ「やめる」）へ、フォーカスを移す
   useEffect(() => {
@@ -824,9 +939,16 @@ function Stands(props: { sum: WatchSummary; examples: { phrase: string; cond: Co
   }, [draftFocus]);
   const focusDraftOn = (to: 'save' | 'chip'): void => setDraftFocus(p => ({ to, n: (p?.n ?? 0) + 1 }));
 
+  // 入れたことばから読んだものをはずしたら、名前も残った条件から作り直す（名前が、条件より多くを約束しないように）
   const removeFromDraft = (k: CondField, i: number): void => {
     if (!draft) return;
-    setDraft({ ...draft, [k]: draft[k].filter((_, j) => j !== i) });
+    setDraft(dropFromCond(draft, k, i));
+    focusDraftOn('chip');
+  };
+  // 合わないわけになっていることばの組を、行のボタンからはずす（その組の札を押したのと同じ）
+  const dropWordsFromDraft = (words: readonly string[]): void => {
+    if (!draft) return;
+    setDraft(dropWords(draft, words));
     focusDraftOn('chip');
   };
 
@@ -874,8 +996,10 @@ function Stands(props: { sum: WatchSummary; examples: { phrase: string; cond: Co
       <div aria-live="polite" ref={draftRef}>
         {draft && (
           <div className="w-draft">
+            {/* 地域のほかに何も残っていなければ、名前も数も出さず、条件が要ることを言う（保存はできない） */}
             <p className="d-sub">
-              この条件で待ち受けます<small>いらない条件は、押すとはずせます</small>
+              {isSavable(draft) ? `「${draft.q}」を、この条件で待ち受けます` : '待ち受ける条件がありません'}
+              {isSavable(draft) && <small>いらない条件は、押すとはずせます</small>}
             </p>
             <div className="chips">
               {COND_FIELDS.flatMap(k =>
@@ -884,17 +1008,28 @@ function Stands(props: { sum: WatchSummary; examples: { phrase: string; cond: Co
                     className="chip wc"
                     type="button"
                     key={`${k}:${i}`}
-                    aria-label={`${COND_LABELS[k]}「${condValue(k, v, model.themeName)}」をはずす`}
+                    aria-label={chipName(draft, k, i, condValue(k, v, model.themeName))}
                     onClick={() => removeFromDraft(k, i)}
                   >
-                    <small>{COND_LABELS[k]}</small>
+                    {/* ことばの組の中の2つ目からは「か」（どれか1つ）。組がちがえば、別の「ことば」（どれも題に要る） */}
+                    <small>{k === 'words' && orWithPrev(draft, i) ? 'か' : COND_LABELS[k]}</small>
                     {condValue(k, v, model.themeName)}
                     <Ic name="x" />
                   </button>
                 ))
               )}
             </div>
-            <p className="cap">{draftCapText(draftHits, withoutArea, grants)}</p>
+            {/* ことばの札が2枚以上なら、どれも題に要ることを一言で（数の一言の .cap とは分ける） */}
+            {wordRelNote(draft) && (
+              <p className="d-sub">
+                <small>{wordRelNote(draft)}</small>
+              </p>
+            )}
+            <p className="cap">
+              {isSavable(draft) ? draftCapText(draftHits, withoutArea, grants, draftNoAud) : '地域のほかに、種類・ことば・対象のどれか1つが要ります。上の欄に入れ直してください。'}
+            </p>
+            {/* 何にも合わなければ、合わないわけになっていることばと、はずしたときの数（数の一言の下に） */}
+            {miss && (miss.shown.length > 0 || miss.whole) && <WordMissRows shown={miss.shown} more={miss.more} whole={miss.whole} onDrop={dropWordsFromDraft} />}
             <div className="d-act">
               <button
                 className="btn btn-solid"
@@ -947,7 +1082,7 @@ function Stands(props: { sum: WatchSummary; examples: { phrase: string; cond: Co
       )}
       <div className="w-list">
         {conds.map(cv => (
-          <StandCard key={cv.cond.id} cv={cv} checked={checked} grants={grants} onRemoved={() => inputRef.current?.focus()} />
+          <StandCard key={cv.cond.id} cv={cv} checked={checked} grants={grants} onRemoved={() => inputRef.current?.focus()} onReplaced={props.focusLater} />
         ))}
       </div>
       {!conds.length && <p className="d-empty">待ち受けは、まだありません。上の欄に、待ちたいものを入れてください。</p>}
@@ -955,10 +1090,31 @@ function Stands(props: { sum: WatchSummary; examples: { phrase: string; cond: Co
   );
 }
 
-function StandCard({ cv, checked, grants, onRemoved }: { cv: CondView; checked: string | null; grants: 'waiting' | 'failed' | null; onRemoved: () => void }) {
+function StandCard(props: { cv: CondView; checked: string | null; grants: 'waiting' | 'failed' | null; onRemoved: () => void; onReplaced: (id: string) => void }) {
+  const { cv, checked, grants, onRemoved } = props;
   const { store, model } = useApp();
+  const st = useUi();
   const [all, setAll] = useState(false);
   const { cond, hits, fresh } = cv;
+  // 何にも合わない待ち受けの、合わないわけになっていることばと、はずしたときの数（下書きと同じ行。チャットで足した待ち受けは、ここではずせる）。
+  // ことばのほかに条件が無いもの（はずせないもの）は、「まだ出ていません」と同じことなので出さない
+  const miss = useMemo(
+    () => (cond.words.length && !hits.length && !grants ? wordMissesOf(cond, model.watchIndex, st.today, model.themeName, true) : null),
+    [cond, hits.length, grants, model, st.today]
+  );
+  // 行のボタン：その組のことばをはずした条件に置きかえる（ほかのタブが変えていたら、いまの中身を出して終える）。置きかえた待ち受けへ動く
+  const dropSaved = (words: readonly string[]): void => {
+    const next = dropWords(cond, words);
+    if (!isSavable(next) || !store.isCurrent('watch')) return;
+    store.removeCondition(cond.id);
+    props.onReplaced('ws-' + store.addCondition(next).id);
+  };
+  // 前の読み方で保存した条件は、入れたことばより広い（せまい）ことがある。書きかえずに、ちがいを言う
+  // （入れ直すと合うものが無くなるときは、入れ直すようには言わない）
+  const today = st.today;
+  const gap = gapNote(cond, x => hitsOf(x, model.watchIndex, today, model.themeName).length, st.pf);
+  // 対象を条件にしていて、だれ向けかがデータに書かれていないものが合っていれば、その数（対象が合うものの後ろに並ぶ）
+  const noAud = noAudNote(hits.filter(h => h.noAud).length, hits.length, true);
   const shown = all ? hits : hits.slice(0, HIT_LIMIT);
   const listId = `wsl-${cond.id}`;
   return (
@@ -985,14 +1141,19 @@ function StandCard({ cv, checked, grants, onRemoved }: { cv: CondView; checked: 
         </button>
       </header>
       <div className="chips">
-        {COND_FIELDS.filter(k => cond[k].length).map(k => (
-          <span className="chip wc" key={k}>
-            <small>{COND_LABELS[k]}</small>
-            {cond[k].map(v => condValue(k, v, model.themeName)).join('・')}
-          </span>
-        ))}
+        {/* ことばは組ごとに1枚（どれも題に要る）。組の中は「か」でつなぐ（どれか1つ） */}
+        {COND_FIELDS.filter(k => cond[k].length).flatMap(k =>
+          (k === 'words' ? wordLines(cond) : [cond[k].map(v => condValue(k, v, model.themeName)).join('・')]).map((line, i) => (
+            <span className="chip wc" key={`${k}:${i}`}>
+              <small>{COND_LABELS[k]}</small>
+              {line}
+            </span>
+          ))
+        )}
       </div>
+      {wordRelNote(cond) && <p className="cap">{wordRelNote(cond)}</p>}
       {cond.theme.length > 0 && <p className="cap">{THEME_SCOPE_NOTE}</p>}
+      {gap && <p className="cap">{gap}</p>}
       {hits.length ? (
         <>
           <p className="w-row-m">
@@ -1001,6 +1162,7 @@ function StandCard({ cv, checked, grants, onRemoved }: { cv: CondView; checked: 
               {fresh.size ? `（うち前回から ${fresh.size}件）` : ''}
             </span>
           </p>
+          {noAud && <p className="cap">{noAud}</p>}
           <div className="w-hits" id={listId}>
             {shown.map(h => (
               <HitRow key={h.c.key} h={h} fresh={fresh.has(h.c.key)} />
@@ -1031,6 +1193,7 @@ function StandCard({ cv, checked, grants, onRemoved }: { cv: CondView; checked: 
           )}
         </p>
       )}
+      {miss && (miss.shown.length > 0 || miss.whole) && <WordMissRows shown={miss.shown} more={miss.more} whole={miss.whole} onDrop={dropSaved} />}
     </article>
   );
 }

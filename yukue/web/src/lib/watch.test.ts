@@ -1,31 +1,50 @@
 import { describe, expect, it } from 'vitest';
 import { jgrant, matter, program, programs, update } from '../test/fixtures.ts';
+import { WATCH_PHRASES } from '../test/watchPhrases.ts';
 import type { Matter, ThemeId } from '../types.ts';
 import { statusLine } from './find.ts';
 import {
+  baseLabel,
   buildWatchIndex,
   cleanWatch,
+  condGap,
   condIdOf,
   deadlinePhrase,
   deadlineRank,
   deadlineTiles,
+  dropFromCond,
+  dropWords,
   emptyWatch,
   exampleConditions,
+  gapNote,
   hitsOf,
   isAfterDay,
   canonicalKey,
   changeMeta,
+  cleanCondition,
+  COND_FIELDS,
   isFreshEvent,
   isFreshHit,
   isSavable,
   nearCondition,
+  noAudNote,
   readCond,
+  readsNothing,
   resolveMatterIds,
   standPhrase,
   summarizeWatch,
   updateKey,
   watchedDeadline,
   watchedMatter,
+  wordGroupFacts,
+  wordMissMoreText,
+  wordMisses,
+  wordMissesOf,
+  wordMissText,
+  wordMissWholeText,
+  wordsOffCount,
+  wordLines,
+  wordSets,
   type Condition,
   type WatchState
 } from './watch.ts';
@@ -91,12 +110,299 @@ describe('ことばを条件に読みかえる', () => {
     expect(nearCondition([readCond('AIの補助金')], readCond('AIの給付'))).toBeNull();
   });
 
+  it('種類・対象・地域と添えことばのほかに残ったことばは、題でさがすことばにする（捨てない）', () => {
+    expect(readCond('建築の補助金')).toMatchObject({ kind: ['補助金・助成金'], words: ['建築'], aud: [], area: ['全国'] });
+    expect(readCond('東京都の建築の補助金')).toMatchObject({ words: ['建築'], area: ['東京都'] });
+    expect(readCond('建築に関する補助金').words).toEqual(['建築']);
+    expect(readCond('中小企業の設備投資の補助金')).toMatchObject({ words: ['設備投資'], aud: ['事業者'] });
+    expect(readCond('事業承継の補助金').words).toEqual(['事業承継']);
+    expect(readCond('スタートアップの補助金').words).toEqual(['スタートアップ']);
+    expect(readCond('ひとり親の給付')).toMatchObject({ kind: ['給付'], words: ['ひとり親'] });
+    // 添えことば（「新しい」「情報」「関連」「向け」）は残さない。名前の一部の「新しい」は残す
+    expect(readCond('大阪府の新しい補助金')).toMatchObject({ words: [], area: ['大阪府'] });
+    expect(readCond('防災の情報').words).toEqual(['防災']);
+    expect(readCond('新しいAIの補助金').words).toEqual(['AI']);
+    expect(readCond('AI関連の補助金').words).toEqual(['AI']);
+    expect(readCond('NPO向けの助成金')).toMatchObject({ words: [], aud: ['NPO'] });
+    expect(readCond('新しい資本主義').words).toEqual(['新しい資本主義']);
+    // これまでどおり読むもの
+    expect(readCond('中小企業向けの賃上げ税制')).toMatchObject({ kind: ['税'], words: ['賃上げ'], aud: ['事業者'] });
+    expect(readCond('事業者向けの子育ての補助金')).toMatchObject({ words: ['子育て'], aud: ['子育て世帯', '事業者'] });
+    expect(readCond('子育てに関する給付')).toMatchObject({ words: ['子育て'], aud: ['子育て世帯'] });
+    // 「の」でつないだものは、どちらも題になければならない2つのことば（題に「第2次補正予算」と「規模」の両方があるもの）
+    expect(readCond('第2次補正予算の規模')).toMatchObject({ kind: [], words: ['第2次補正予算', '規模'], group: [0, 1], aud: [] });
+  });
+
+  it('話題に何かが付いた言い方は、話題だけにせず、そのまま1つのことばにする（入れたことばより広い条件にしない）', () => {
+    expect(readCond('AI人材の補助金').words).toEqual(['AI人材']);
+    expect(readCond('医療DXの補助金').words).toEqual(['医療DX']);
+    expect(readCond('省エネ住宅の補助金').words).toEqual(['省エネ住宅']);
+    expect(readCond('研究開発の補助金').words).toEqual(['研究開発']);
+    // 「生成AI」は「AI」だけでも合う、とはしない
+    expect(readCond('生成AIの補助金').words).toEqual(['生成AI']);
+    expect(readCond('生成ＡＩの補助金').words).toEqual(['生成AI']);
+    // 「の」でつながったものは、どちらも題になければならない（「AI」か「研究開発」のどちらかでは広すぎる。
+    // 「AIの研究開発」とそのまま1つにすると、題に両方があっても、そう書いていなければ合わない）
+    expect(readCond('AIの研究開発の補助金')).toMatchObject({ words: ['AI', '研究開発'], group: [0, 1] });
+    // 名前の中の対象のことば（「小規模事業者」「会社」）は、名前から抜き出さない
+    expect(readCond('小規模事業者持続化補助金')).toMatchObject({ kind: ['補助金・助成金'], words: ['小規模事業者持続化'], aud: ['事業者'] });
+    expect(readCond('株式会社の補助金').words).toEqual(['株式会社']);
+    // ことばより広い条件にしない：「省エネ住宅」は「省エネ住宅の補助」だけ（前は「省エネ」か「住宅」のどちらかで、省エネの補助金すべてに合った）
+    expect(keys(readCond('省エネ住宅の補助金'))).toEqual(['jg:later']);
+    // 「建築」に合うものは無い（前は「建築」を捨てて、補助金のすべてに合った）
+    expect(keys(readCond('建築の補助金'))).toEqual([]);
+  });
+
+  it('「と」「や」「、」で並べたものは分ける。かな書きのことばの中では分けない', () => {
+    expect(readCond('再エネと脱炭素の補助金').words).toEqual(['再エネ', '脱炭素']);
+    expect(readCond('子育てと介護の補助金').words).toEqual(['子育て', '介護']);
+    expect(readCond('AI、DXの補助金').words).toEqual(['AI', 'DX']);
+    expect(readCond('ふるさと納税')).toMatchObject({ kind: ['税'], words: ['ふるさと納税'] });
+  });
+
+  it('名前にじかに付いた「手当」「税」は名前に残す。話題に付いたものと、「補助金」「法案」ははずす', () => {
+    expect(readCond('児童手当')).toMatchObject({ kind: ['給付'], words: ['児童手当'] });
+    expect(readCond('消費税')).toMatchObject({ kind: ['税'], words: ['消費税'] });
+    expect(readCond('子育て給付')).toMatchObject({ kind: ['給付'], words: ['子育て'] });
+    expect(readCond('ものづくり補助金').words).toEqual(['ものづくり']);
+    expect(readCond('省エネ補助金').words).toEqual(['省エネ']);
+    expect(readCond('AI法案')).toMatchObject({ kind: ['法律'], words: ['AI'] });
+  });
+
+  it('入れたことばと条件の欄を読みくらべる。保存されている前の読み方の条件は、書きかえずに、ちがいを言う', () => {
+    // いまの読み方で作った条件には、ちがいが無い
+    for (const p of ['建築の補助金', '東京都の子育て世帯の給付', 'AI人材の補助金', '再エネと脱炭素の補助金', '第2次補正予算の規模', '補助金', '児童手当', 'コーヒー豆']) {
+      expect(condGap(readCond(p)), p).toEqual({ missing: [], extra: [] });
+      expect(gapNote(readCond(p)), p).toBeNull();
+    }
+    // 前の読み方：「建築の補助金」は種類だけ（補助金のすべてに合う）
+    const old: Condition = { id: 'sold', q: '建築の補助金', kind: ['補助金・助成金'], words: [], aud: [], theme: [], area: ['全国'] };
+    expect(condGap(old)).toEqual({ missing: ['建築'], extra: [] });
+    expect(gapNote(old)).toBe('「建築」は、この条件に入っていません。入れたことばのとおりにするには、この待ち受けをやめて、入れ直してください。');
+    // 前の読み方：「個人」は対象として読まなかった（事業者向けのものにも合う）。対象の欄に無い対象も言う
+    const person: Condition = { id: 'sp', q: '個人向けの補助金', kind: ['補助金・助成金'], words: [], aud: [], theme: [], area: ['全国'] };
+    expect(condGap(person)).toEqual({ missing: ['個人'], extra: [] });
+    expect(condGap({ ...person, q: '個人か事業者の給付', kind: ['給付'], aud: ['事業者'] })).toEqual({ missing: ['個人'], extra: [] });
+    // マイページからの対象は、言った対象と同じとみなす
+    expect(condGap({ ...person, q: '事業者向けの補助金', aud: ['事業者（マイページから）'] })).toEqual({ missing: [], extra: [] });
+    // 前の読み方：「生成AI」に「AI」も入れていた。「AI人材」は「AI」だけ。どちらも、題に「AI」があるだけで合う
+    expect(condGap({ ...readCond('生成AIの補助金'), words: ['生成AI', 'AI'] })).toEqual({ missing: [], extra: ['AI'] });
+    expect(gapNote({ ...readCond('AI人材の補助金'), words: ['AI'] })).toBe('題に「AI」があるだけでも合います。入れたことばのとおりにするには、この待ち受けをやめて、入れ直してください。');
+    expect(condGap({ ...readCond('医療DXの補助金'), words: ['DX', '医療'] }).extra).toEqual(['DX', '医療']);
+    // q のことばを含むことば（せまい）は、広げていない。q にことばが無ければ、欄のことばはせまくするだけ
+    expect(condGap({ ...readCond('小規模事業者持続化補助金が出たら'), words: ['小規模事業者持続化補助金'] })).toEqual({ missing: [], extra: [] });
+    expect(condGap({ ...readCond('補助金'), words: ['GX'] })).toEqual({ missing: [], extra: [] });
+    // 分野の待ち受け（お金の流れから）は見ない
+    expect(gapNote({ id: 'th-industry', q: '産業・エネルギーの補助金', kind: ['補助金・助成金'], words: [], aud: [], theme: ['industry'], area: [] })).toBeNull();
+    // 保存されていた前の条件は、読み直しても、ID も欄もそのまま
+    const back = cleanWatch({ conds: [old] }, new Date(SEEN)).conds;
+    expect(back).toEqual([old]);
+  });
+
+  it('下書きで、入れたことばから読んだ欄をはずしたら、名前も残った欄から作り直す（名前が条件より多くを約束しない）', () => {
+    const d = readCond('東京都の建築の補助金');
+    const noWord = dropFromCond(d, 'words', 0);
+    expect(noWord).toMatchObject({ q: '東京都の補助金・助成金', id: condIdOf('東京都の補助金・助成金'), words: [], area: ['東京都'] });
+    expect(readCond(noWord.q)).toMatchObject({ kind: noWord.kind, words: [], aud: [], area: ['東京都'] });
+    const noKind = dropFromCond(readCond('建築の補助金'), 'kind', 0);
+    expect(noKind).toMatchObject({ q: '建築', kind: [], words: ['建築'] });
+    expect(condGap(noKind)).toEqual({ missing: [], extra: [] });
+    // マイページからの対象は、名前が言っていないので、はずしても名前はそのまま
+    const pf = readCond('建築の補助金', { kind: 'biz', pref: '大阪府' });
+    expect(dropFromCond(pf, 'aud', 0)).toMatchObject({ q: '建築の補助金', id: pf.id, aud: [] });
+    // 地域の「全国」をはずすと、地域では外さない（地方の補助金にも合う）。名前を読み直しても「全国」にならないように、そう言う
+    const anyArea = dropFromCond(readCond('建築の補助金'), 'area', 0);
+    expect(anyArea).toMatchObject({ q: '地域を問わない建築の補助金・助成金', area: [] });
+    expect(readCond(anyArea.q)).toMatchObject({ kind: anyArea.kind, words: ['建築'], area: [] });
+    // 名前を作り直したあとは、マイページからのものをはずしても作り直す（ほかに何も無ければ、マイページからのもので名前を作る）
+    const a = dropFromCond(dropFromCond(pf, 'words', 0), 'kind', 0);
+    expect(a.q).toBe('大阪府の事業者向け');
+    expect(readCond(a.q)).toMatchObject({ aud: ['事業者'], area: ['大阪府'], words: [] });
+    // マイページからの地域をはずしたら、地域を問わない（読み直して「全国」にならない名前）
+    expect(dropFromCond(a, 'area', 0).q).toBe('地域を問わない事業者向け');
+    expect(readCond('地域を問わない事業者向け')).toMatchObject({ aud: ['事業者'], area: [], words: [] });
+    // 並べたことば・名前に付いた種類も、読み直すと同じ欄になる
+    for (const p of ['再エネと脱炭素の補助金', '児童手当', 'AIの研究開発の補助金', '事業者向けの子育ての補助金']) {
+      const c = readCond(p);
+      const x = dropFromCond(c, 'area', 0);
+      expect(dropFromCond(x, 'kind', 0).words, p).toEqual(c.words);
+      expect(condGap(dropFromCond(x, 'kind', 0)), p).toEqual({ missing: [], extra: [] });
+    }
+  });
+
   it('地域だけ、対象だけがちがう条件は、別の待ち受けとして足せる', () => {
     expect(nearCondition([readCond('東京都の省エネの補助金')], readCond('大阪府の省エネの補助金'))).toBeNull();
     expect(nearCondition([readCond('事業者向けの子育ての補助金')], readCond('子育ての補助金'))).toBeNull();
     expect(nearCondition([readCond('子育ての補助金')], readCond('事業者向けの子育ての補助金'))).toBeNull();
     // マイページの地域で読んだものと、ちがう都道府県を言ったものも別
     expect(nearCondition([readCond('省エネの補助金', { kind: '', pref: '東京都' })], readCond('大阪府の省エネの補助金'))).toBeNull();
+  });
+});
+
+/**
+ * 条件の欄を、順番を気にせずにくらべる形（ことばは組ごと）。withProfile なら、マイページからのものも名前が言ったものとして（「（マイページから）」を取って）、
+ * そうでなければ、言っていないのと同じにする（マイページからの地域は「全国」）
+ */
+function fieldsOf(c: Condition, withProfile = true) {
+  const own = (xs: readonly string[]) => (withProfile ? xs.map(baseLabel) : xs.filter(x => !x.endsWith('（マイページから）')));
+  const area = own(c.area);
+  return {
+    kind: [...c.kind].sort(),
+    words: wordSets(c)
+      .map(g => [...g].sort().join('|'))
+      .sort(),
+    aud: own(c.aud).sort(),
+    area: c.area.length && !area.length ? ['全国'] : area.sort()
+  };
+}
+
+describe('1つの言い方から出たことばは、どれも題になければならない（並べたことばだけが、どれか1つ）', () => {
+  // 実際の題（2026年12月4日のデータの、Jグランツと人が整えた制度）
+  const titles = [
+    'デジタル化・AI導入補助金2026（通常枠）',
+    '小規模事業者持続化補助金（一般型 通常枠）第20回',
+    '小規模事業者持続化補助金＜創業型＞ 第4回受付締切',
+    '⼩規模事業者持続化補助⾦＜⼀般型 災害支援枠（令和8年熊本地震）＞2次公募【商⼯会地区】',
+    '令和8年度 建築GX・DX推進事業',
+    '建築GX・DX推進事業（令和8年度）【代表事業者及び事業者の登録】',
+    '令和8年度 脱炭素成長型経済構造移行推進対策費補助金 （業務用建築物の脱炭素改修加速化事業）',
+    '「ポスト5G情報通信システム基盤強化研究開発事業／記録レス介護実現のための介護特化モデル等に関する研究開発（委託）」の公募',
+    '令和8年度居宅介護支援事業所経営改善等支援補助金',
+    '2026年度「ディープテック・スタートアップ支援基金／国際共同研究開発」の公募',
+    '令和6年度こどもDX推進に向けた医療機関等におけるマイナンバーカード利活用推進事業補助金'
+  ];
+  const real = buildWatchIndex({ updates: [], updatesAt: '', jgrants: titles.map((title, i) => jgrant({ id: 'r' + i, title })), jgrantsAt: '', programs: [] });
+  const hits = (c: Condition) => hitsOf(c, real, TODAY, themeName).map(h => h.c.title);
+
+  it('種類や「に関する」「の」をはさんだ前と後ろは、どちらも題にあるものだけ。合う数', () => {
+    expect(readCond('建築のDXの補助金')).toMatchObject({ kind: ['補助金・助成金'], words: ['建築', 'DX'], group: [0, 1] });
+    expect(readCond('デジタル化・AI導入補助金の通常枠')).toMatchObject({ words: ['デジタル化・AI導入', '通常枠'], group: [0, 1] });
+    // 前は「通常枠」だけでも合い、「持続化補助金（一般型 通常枠）」にも合った（2件）
+    expect(hits(readCond('デジタル化・AI導入補助金の通常枠'))).toEqual(['デジタル化・AI導入補助金2026（通常枠）']);
+    // 前は「持続化」だけでも合い、一般型にも合った
+    expect(hits(readCond('持続化補助金の創業型'))).toEqual(['小規模事業者持続化補助金＜創業型＞ 第4回受付締切']);
+    // 前は「建築」だけでも合い、「業務用建築物の脱炭素改修」にも合った（3件）
+    expect(hits(readCond('建築に関するDX'))).toHaveLength(2);
+    expect(hits(readCond('脱炭素に関する建築'))).toEqual(['令和8年度 脱炭素成長型経済構造移行推進対策費補助金 （業務用建築物の脱炭素改修加速化事業）']);
+    // 前は「建築のDX」というひと続きのことばで、題に両方があっても合わなかった（0件）
+    expect(hits(readCond('建築のDXの補助金'))).toEqual(['令和8年度 建築GX・DX推進事業', '建築GX・DX推進事業（令和8年度）【代表事業者及び事業者の登録】']);
+    expect(hits(readCond('介護の研究開発'))).toHaveLength(1);
+    expect(hits(readCond('介護に関する研究開発'))).toHaveLength(1);
+    expect(hits(readCond('AIに関する研究開発'))).toEqual([]);
+    expect(hits(readCond('AI向けの半導体'))).toEqual([]);
+  });
+
+  it('「と」「や」「、」で並べたものは、どれか1つ。「の」と組み合わせると、並べたものの1つと、「の」の後ろの両方', () => {
+    expect(readCond('DXと脱炭素の補助金')).toMatchObject({ words: ['DX', '脱炭素'], group: [0, 0] });
+    expect(hits(readCond('DXと脱炭素の補助金'))).toHaveLength(4);
+    expect(readCond('建築と介護の研究開発')).toMatchObject({ words: ['建築', '介護', '研究開発'], group: [0, 0, 1] });
+    expect(hits(readCond('建築と介護の研究開発'))).toHaveLength(1);
+    // かな書きのことばの中の「の」では分けない
+    expect(readCond('ものづくり補助金').words).toEqual(['ものづくり']);
+    expect(readCond('のりの補助金').words).toEqual(['のり']);
+    expect(readCond('きのこの栽培').words).toEqual(['きのこの栽培']);
+    // 知っているかな書きのことば（集めた題にある「こども」）のあとの「の」「と」は、つなぎのことば
+    expect(readCond('こどもの未来')).toMatchObject({ words: ['こども', '未来'], group: [0, 1] });
+    expect(readCond('こどもと若者の補助金')).toMatchObject({ words: ['こども', '若者'], group: [0, 0] });
+  });
+
+  it('前の読み方で保存した条件（組が無い）は、これまでどおり、どれか1つで合う。そのことを言う', () => {
+    const old: Condition = { id: 'sold', q: 'DXの研究', kind: [], words: ['DX', '研究'], aud: [], theme: [], area: ['全国'] };
+    expect(hits(old)).toHaveLength(5);
+    expect(hits(readCond(old.q))).toEqual([]);
+    expect(condGap(old)).toEqual({ missing: [], extra: [], loose: true });
+    expect(gapNote(old)).toBe('ことばのどれか1つが題にあるだけでも合います。入れたことばのとおりにするには、この待ち受けをやめて、入れ直してください。');
+    // 読み直しても組は付けない（合い方を変えない）
+    const back = cleanWatch({ conds: [old] }, new Date(SEEN)).conds;
+    expect(back).toEqual([old]);
+    expect('group' in back[0]!).toBe(false);
+    // 1つの組（並べたもの）と同じことばなら、同じ条件
+    expect(nearCondition([{ ...old, id: 'x', q: 'x', words: ['再エネ', '脱炭素'] }], readCond('再エネと脱炭素の補助金'))).toBeNull();
+    expect(nearCondition([{ ...readCond('再エネと脱炭素の補助金'), id: 'x', q: 'x', group: undefined }], readCond('再エネと脱炭素の補助金'))?.id).toBe('x');
+    // 「どちらも」と「どれか1つ」は別の条件
+    expect(nearCondition([{ ...readCond('建築のDXの補助金'), id: 'x', q: 'x' }], readCond('建築とDXの補助金'))).toBeNull();
+  });
+
+  it('保存されていた組を読み直す：重なりと空のことばは捨てて番号をそろえ、こわれた番号は、そのことばだけの組（いちばんせまい読み方）にする', () => {
+    const base = { id: 'g1', q: '建築のDX', kind: [], aud: [], theme: [], area: ['全国'] };
+    expect(cleanCondition({ ...base, words: ['建築', 'DX', '建築', ''], group: [3, 5, 3, 1] })).toMatchObject({ words: ['建築', 'DX'], group: [0, 1] });
+    expect(cleanCondition({ ...base, words: ['再エネ', '脱炭素'], group: [0, 0] })).toMatchObject({ group: [0, 0] });
+    expect(cleanCondition({ ...base, words: ['再エネ', '脱炭素'], group: [0, 'x'] })).toMatchObject({ group: [0, 1] });
+    expect(cleanCondition({ ...base, words: ['再エネ', '脱炭素'], group: [0] })).toMatchObject({ group: [0, 1] });
+    expect(cleanCondition({ ...base, words: ['再エネ', '脱炭素'], group: [0, -1] })).toMatchObject({ group: [0, 1] });
+    expect(cleanCondition({ ...base, words: ['再エネ', '脱炭素'] })).not.toHaveProperty('group');
+    // 保存して読み直しても、同じ条件
+    const c = readCond('建築と介護の研究開発');
+    expect(cleanWatch({ conds: [c] }, new Date(SEEN)).conds).toEqual([c]);
+  });
+
+  it('かぎかっこでくくったところは、そのまま1つのことば。種類・対象・地域としては読まない', () => {
+    expect(readCond('「子育て」の補助金')).toMatchObject({ kind: ['補助金・助成金'], words: ['子育て'], aud: [] });
+    expect(readCond('『消費税』')).toMatchObject({ kind: [], words: ['消費税'] });
+    expect(readCond('「脱炭素」の補助金')).toMatchObject({ kind: ['補助金・助成金'], words: ['脱炭素'] });
+    expect(readCond('『ふるさと』の『DX』')).toMatchObject({ words: ['ふるさと', 'DX'], group: [0, 1] });
+  });
+
+  it('長い名前のはじまりの種類は、名前ごと残す。種類だけを「・」で並べたものは、種類だけ', () => {
+    expect(readCond('給付付き税額控除')).toMatchObject({ kind: ['給付', '税'], words: ['給付付き税額控除'] });
+    expect(readCond('税額控除')).toMatchObject({ kind: ['税'], words: ['税額控除'] });
+    expect(readCond('給付・税')).toMatchObject({ kind: ['給付', '税'], words: [] });
+    expect(readCond('補助金の情報')).toMatchObject({ kind: ['補助金・助成金'], words: [] });
+  });
+
+  it('チャット：種類も地域も読めず、言い方を分けただけのことばなら、案件の名前として聞かれたとみなす', () => {
+    expect(readsNothing(readCond('コーヒー豆の値段'), 'コーヒー豆の値段')).toBe(true);
+    expect(readsNothing(readCond('省エネ'), '省エネ')).toBe(true);
+    expect(readsNothing(readCond('東京都の省エネ'), '東京都の省エネ')).toBe(false);
+    expect(readsNothing(readCond('AI関連'), 'AI関連')).toBe(false);
+    expect(readsNothing(readCond('省エネの補助金'), '省エネの補助金')).toBe(false);
+  });
+});
+
+describe('下書きで欄をはずしたあとの名前', () => {
+  it('はずしたあとの名前を読み直すと、同じ欄になり、ちがいの一言も出ない（表のことばのすべて、2つまではずしても）', () => {
+    const check = (d: Condition, what: string, withProfile: boolean): void => {
+      if (!isSavable(d)) {
+        expect(d.q, what).toBe('');
+        return;
+      }
+      // 入れたことばから読んだものが何も残っていなければ、名前はマイページからの対象・地域で作る
+      const own = fieldsOf(d, false);
+      const fromProfile = withProfile || (!own.kind.length && !own.words.length && !own.aud.length);
+      expect(fieldsOf(readCond(d.q), fromProfile), `${what} →「${d.q}」`).toEqual(fieldsOf(d, fromProfile));
+      expect(gapNote(d), `${what} →「${d.q}」`).toBeNull();
+    };
+    for (const pf of [undefined, { kind: 'biz', pref: '大阪府' } as const]) {
+      for (const raw of WATCH_PHRASES) {
+        const c = readCond(standPhrase(raw) || raw, pf);
+        expect(gapNote(c), raw).toBeNull();
+        for (const k of COND_FIELDS) {
+          c[k].forEach((_, i) => {
+            const d = dropFromCond(c, k, i);
+            const what = `「${raw}」${pf ? '（マイページあり）' : ''}から${k}[${i}]`;
+            check(d, what, !pf);
+            for (const k2 of COND_FIELDS) d[k2].forEach((_, j) => check(dropFromCond(d, k2, j), `${what}と${k2}[${j}]`, !pf));
+          });
+        }
+      }
+    }
+  });
+
+  it('ことば「子育て」をはずすと、対象だけの名前（「子育て世帯向け」と入れたときは、これまでどおり、ことばにもする）', () => {
+    const fam = dropFromCond(readCond('子育ての補助金'), 'words', 0);
+    expect(fam).toMatchObject({ q: '対象が子育て世帯の補助金・助成金', words: [], aud: ['子育て世帯'] });
+    expect(gapNote(fam)).toBeNull();
+    expect(readCond('子育て世帯向けの補助金')).toMatchObject({ words: ['子育て'], aud: ['子育て世帯'] });
+    expect(dropFromCond(readCond('事業者向けの子育ての補助金'), 'words', 0).q).toBe('対象が子育て世帯の、事業者向けの補助金・助成金');
+    // 種類をいくつも並べた名前も、読み直すと同じ種類だけ
+    expect(dropFromCond(readCond('住民税非課税世帯の給付金'), 'words', 0).q).toBe('給付・税');
+  });
+
+  it('地域のほかに何も残らなければ、名前を無くす（保存できない）', () => {
+    const farm = dropFromCond(readCond('農業'), 'words', 0);
+    expect(farm).toMatchObject({ q: '', words: [], area: ['全国'] });
+    expect(isSavable(farm)).toBe(false);
+    expect(dropFromCond(readCond('東京の補助金'), 'kind', 0)).toMatchObject({ q: '', area: ['東京都'] });
   });
 });
 
@@ -145,10 +451,35 @@ describe('条件に合うものをさがす', () => {
     const persons = hitsOf(readCond('給付', { kind: 'person', pref: '' }), index, TODAY, themeName);
     expect(persons.map(h => h.c.key)).toContain('prog:kougaku');
     expect(persons.find(h => h.c.key === 'prog:kougaku')?.why).toBe('対象が「個人・子育て世帯」');
+    // 対象が合うもの（制度）が先、だれ向けかが書かれていないもの（Jグランツ）が後
     const biz = hitsOf(readCond('省エネ', { kind: 'biz', pref: '' }), index, TODAY, themeName);
-    expect(biz.map(h => h.c.key)).toEqual(['jg:later', 'jg:shoene', 'prog:hojo']);
-    expect(biz[2]?.why).toBe('題に「省エネ」、対象が「事業者・中小企業」');
+    expect(biz.map(h => h.c.key)).toEqual(['prog:hojo', 'jg:later', 'jg:shoene']);
+    expect(biz.map(h => h.noAud)).toEqual([false, true, true]);
+    expect(biz[0]?.why).toBe('題に「省エネ」、対象が「事業者・中小企業」');
+    expect(biz[1]?.why).toBe('題に「省エネ」、だれ向けかは書かれていない');
     expect(keys(readCond('省エネ', { kind: 'person', pref: '' }))).toEqual(['jg:later', 'jg:shoene']);
+  });
+
+  it('対象を条件にすると、だれ向けかが書かれていないもの（Jグランツ・動き）は外さず、対象が合うものの後ろに並べ、そう言う', () => {
+    const hits = hitsOf(readCond('NPO向けの補助金'), index, TODAY, themeName);
+    expect(hits.map(h => h.c.key)).toEqual(['prog:jizoku-p', 'prog:gyomu', 'prog:career', 'prog:kyumin', 'jg:later', 'up:curated:gx', 'jg:shoene']);
+    expect(hits.map(h => h.noAud)).toEqual([false, false, false, false, true, true, true]);
+    expect(hits[3]?.why).toBe('対象が「NPO・団体」');
+    expect(hits[4]?.why).toBe('種類が「補助金・助成金」、だれ向けかは書かれていない');
+    expect(noAudNote(3, hits.length, true)).toBe('うち3件は、だれ向けかがデータに書かれていません（対象が合うものの後ろに並べています）。');
+    expect(noAudNote(3, hits.length, false)).toBe('うち3件は、だれ向けかがデータに書かれていません。');
+    expect(noAudNote(3, 3, true)).toBe('どれも、だれ向けかがデータに書かれていません。');
+    expect(noAudNote(0, 3, true)).toBeNull();
+    // 対象を条件にしていなければ、だれ向けかは見ない
+    expect(hitsOf(readCond('補助金'), index, TODAY, themeName).some(h => h.noAud)).toBe(false);
+  });
+
+  it('ことばの欄は、組ごとに見せる（組の中は「か」）。前の読み方の条件は、全部が「か」でつながる', () => {
+    expect(wordLines(readCond('建築のDXの補助金'))).toEqual(['建築', 'DX']);
+    expect(wordLines(readCond('再エネと脱炭素の補助金'))).toEqual(['再エネ か 脱炭素']);
+    expect(wordLines(readCond('建築と介護の研究開発'))).toEqual(['建築 か 介護', '研究開発']);
+    expect(wordLines({ words: ['生成AI', 'AI'] })).toEqual(['生成AI か AI']);
+    expect(wordLines(readCond('補助金'))).toEqual([]);
   });
 
   it('分野の待ち受け（お金の流れから）は、分野の分かるものだけから選ぶ', () => {
@@ -177,6 +508,144 @@ describe('条件に合うものをさがす', () => {
       ['創業の補助金', 1]
     ]);
     expect(exampleConditions(index, TODAY, themeName, undefined, [readCond('省エネの補助金')]).map(x => x.phrase)).toEqual(['GXの補助金', '創業の補助金', '住宅の補助金']);
+  });
+});
+
+describe('読みきれなかった言い方の見張り：合わないわけになっていることばと、はずしたときの数（wordGroupFacts・wordMisses）', () => {
+  const facts = (c: Condition) => wordGroupFacts(c, index, TODAY, themeName);
+  const n = (c: Condition) => hitsOf(c, index, TODAY, themeName).length;
+
+  it('ことばの組ごとに、いまの題にあるかと、その組をはずした条件に合う数。はずす（dropWords）と、条件に合う数がその数になる', () => {
+    const c = readCond('蓄電池の補助金');
+    expect(n(c)).toBe(0);
+    expect(facts(c)).toEqual([{ words: ['蓄電池'], seen: false, rest: n(readCond('補助金')) }]);
+    expect(n(readCond('補助金'))).toBeGreaterThan(0);
+    const dropped = dropWords(c, ['蓄電池']);
+    expect(dropped).toMatchObject({ q: '補助金・助成金', kind: ['補助金・助成金'], words: [], group: [] });
+    expect(n(dropped)).toBe(facts(c)[0]!.rest);
+    // 題にあることばは seen
+    expect(facts(readCond('省エネの補助金'))).toEqual([{ words: ['省エネ'], seen: true, rest: n(readCond('補助金')) }]);
+  });
+
+  it('題は、待ち受けが照合するものすべてで見る：種類が合わないもの（法律の題）でもある。受付の終わったJグランツの題は見ない', () => {
+    // 「省エネ法」は法律案の題にあるが、補助金には無い。条件は0件でも、題にはある（「どの題にも無い」とは言わない）
+    const law = readCond('省エネ法の補助金');
+    expect(n(law)).toBe(0);
+    expect(facts(law)[0]).toMatchObject({ words: ['省エネ法'], seen: true });
+    // 「受付終了」は、受付の終わったJグランツの題にだけある
+    expect(facts(readCond('受付終了の補助金'))[0]).toMatchObject({ words: ['受付終了'], seen: false });
+  });
+
+  it('組の中のことばは、どれか1つが題にあれば seen。組をはずすと、組のことばを全部はずす。前の読み方の条件（組が無い）は、全部で1つの組', () => {
+    const c = readCond('蓄電池か水素の省エネの補助金');
+    expect(facts(c)).toEqual([
+      { words: ['蓄電池', '水素'], seen: false, rest: n(readCond('省エネの補助金')) },
+      { words: ['省エネ'], seen: true, rest: 0 }
+    ]);
+    expect(dropWords(c, ['蓄電池', '水素'])).toMatchObject({ words: ['省エネ'], group: [0] });
+    expect(facts(readCond('蓄電池か省エネの補助金'))[0]).toMatchObject({ seen: true });
+    const old: Condition = { id: 'x', q: '蓄電池の省エネの補助金', kind: ['補助金・助成金'], words: ['蓄電池', '省エネ'], aud: [], theme: [], area: ['全国'] };
+    expect(facts(old)).toEqual([{ words: ['蓄電池', '省エネ'], seen: true, rest: n(readCond('補助金')) }]);
+  });
+
+  it('はずすと地域のほかに何も残らないなら、数は無い（null）。マイページからの対象が残れば、その条件の数', () => {
+    expect(facts(readCond('コーヒー豆'))).toEqual([{ words: ['コーヒー豆'], seen: false, rest: null }]);
+    const pf = readCond('コーヒー豆', { kind: 'biz', pref: '' });
+    expect(facts(pf)).toEqual([{ words: ['コーヒー豆'], seen: false, rest: n({ ...pf, words: [], group: [] }) }]);
+    expect(facts(readCond('補助金'))).toEqual([]);
+  });
+
+  it('一言（wordMissText）は、数を先に、どのことばが題に無いかと、ほかの条件に合う数。はずすようには言わない', () => {
+    // どの題にも無い
+    expect(wordMissText({ words: ['中小企業なら'], seen: false, rest: 93 })).toBe('題に「中小企業なら」があるものは、いまはありません（ほかの条件に合うものは93件）');
+    expect(wordMissText({ words: ['蓄電池', '水素'], seen: false, rest: 0 })).toBe('題に「蓄電池」か「水素」があるものは、いまはありません（ほかの条件に合うものは0件）');
+    expect(wordMissText({ words: ['コーヒー豆'], seen: false, rest: null })).toBe('題に「コーヒー豆」があるものは、いまはありません');
+    // 題にはあるが、ほかの条件に合うものの題には無い（「法人や個人の補助金」の「法人」）
+    expect(wordMissText({ words: ['法人'], seen: true, rest: 83 })).toBe('ほかの条件に合う83件の題には、「法人」がありません');
+    expect(wordMissText({ words: ['農家', '漁業'], seen: true, rest: 5 })).toBe('ほかの条件に合う5件の題には、「農家」も「漁業」もありません');
+    for (const t of [wordMissText({ words: ['X'], seen: false, rest: 1 }), wordMissText({ words: ['X'], seen: true, rest: 1 }), wordMissMoreText(2)]) {
+      expect(t).not.toMatch(/はずして|やめて|入れ直/);
+    }
+  });
+
+  it('見せるのは、どの題にも無い組と、題にはあってもはずすと合うものが出る組。2組まで、ほかは数で。合うものが無くならない組（はずしても0件）は見せない', () => {
+    const c = readCond('蓄電池の水素のコーヒー豆の省エネの補助金');
+    const u = wordMisses(facts(c));
+    expect(u.shown.map(f => f.words)).toEqual([['蓄電池'], ['水素']]);
+    expect(u.more).toBe(1);
+    expect(wordMissMoreText(u.more)).toBe('ほかに1つ、同じようなことばがあります');
+    // 「省エネ」は題にあり、はずしても（ほかのことばのせいで）0件：見せない
+    expect(facts(c).find(f => f.words[0] === '省エネ')).toEqual({ words: ['省エネ'], seen: true, rest: 0 });
+    // 題にはある「省エネ法」（法律案の題）：補助金に合うものの題には無いので、見せる（はずすと、補助金の数）
+    const law = wordMisses(facts(readCond('省エネ法の補助金')));
+    expect(law).toEqual({ shown: [{ words: ['省エネ法'], seen: true, rest: n(readCond('補助金')) }], more: 0, whole: null });
+    expect(wordMissText(law.shown[0]!)).toBe(`ほかの条件に合う${n(readCond('補助金'))}件の題には、「省エネ法」がありません`);
+    // 地域のほかに何も残らない組は、題にあれば見せない（はずせない。数も無い）
+    expect(wordMisses([{ words: ['省エネ法'], seen: true, rest: null }])).toEqual({ shown: [], more: 0, whole: null });
+    expect(wordMisses([])).toEqual({ shown: [], more: 0, whole: null });
+  });
+
+  it('どの組を1つはずしても合うものが出ないときは、ことばをどれもはずした条件に合う数を言う（whole）。1組だけ・はずすと合うものが出る組がある・どれもはずしても0件なら、言わない', () => {
+    const off = (c: Condition) => wordsOffCount(c, index, TODAY, themeName);
+    const of = (q: string, removable = false) => wordMissesOf(readCond(q), index, TODAY, themeName, removable);
+    const all = n(readCond('補助金'));
+    expect(all).toBeGreaterThan(0);
+    // 「省エネ法」は法律案の題に、「宅配便」は意見募集の題にあるが、どちらも補助金の題には無い：どちらか1つをはずしても0件
+    const c = readCond('省エネ法の宅配便の補助金');
+    expect(n(c)).toBe(0);
+    expect(facts(c)).toEqual([
+      { words: ['省エネ法'], seen: true, rest: 0 },
+      { words: ['宅配便'], seen: true, rest: 0 }
+    ]);
+    expect(off(c)).toBe(all);
+    // ことばをどれもはずした数を渡さなければ、行が1つも無い（どのことばのせいかも、ほかの条件に何件合うかも言えない）
+    expect(wordMisses(facts(c))).toEqual({ shown: [], more: 0, whole: null });
+    const m = of('省エネ法の宅配便の補助金');
+    expect(m).toEqual({ shown: [], more: 0, whole: { words: ['省エネ法', '宅配便'], rest: all } });
+    // そのことばを全部はずすと、条件に合う数は、その行の数になる（札を1枚ずつはずしたのと同じ条件）
+    expect(n(dropWords(c, m.whole!.words))).toBe(m.whole!.rest);
+    expect(dropWords(c, m.whole!.words)).toEqual(dropFromCond(dropFromCond(c, 'words', 1), 'words', 0));
+    expect(wordMissWholeText(94)).toBe('ことばのほかの条件に合う94件に、ことばがどれも題にあるものはありません');
+    expect(wordMissWholeText(94)).not.toMatch(/はずして|やめて|入れ直/);
+    // どの題にも無い組の行（どれも0件）があっても、言う。組のことば（「か」でつないだもの）も、全部はずす
+    const mixed = of('蓄電池か水素の宅配便の補助金');
+    expect(mixed.shown).toEqual([{ words: ['蓄電池', '水素'], seen: false, rest: 0 }]);
+    expect(mixed.whole).toEqual({ words: ['蓄電池', '水素', '宅配便'], rest: all });
+    // 1組だけ（その行の数が、ことばをはずした数）
+    expect(of('蓄電池の補助金')).toMatchObject({ shown: [{ words: ['蓄電池'], rest: all }], whole: null });
+    // はずすと合うものが出る組があれば、その行が数を言う
+    expect(of('蓄電池の省エネの補助金')).toMatchObject({ shown: [{ words: ['蓄電池'], rest: n(readCond('省エネの補助金')) }], whole: null });
+    // ことばのほかに条件が無い（どれもはずすと保存できない）・ことばが無い
+    expect(off(readCond('蓄電池の水素'))).toBeNull();
+    expect(of('蓄電池の水素').whole).toBeNull();
+    expect(off(readCond('補助金'))).toBeNull();
+    // どれもはずしても0件（ほかの条件に合うものが無い）なら、言わない
+    const two = [
+      { words: ['A'], seen: true, rest: 0 },
+      { words: ['B'], seen: true, rest: 0 }
+    ];
+    expect(wordMisses(two, 2, 0).whole).toBeNull();
+    expect(wordMisses(two, 2, null).whole).toBeNull();
+    expect(wordMisses(two, 2, 5).whole).toEqual({ words: ['A', 'B'], rest: 5 });
+    expect(wordMisses([two[0]!], 2, 5).whole).toBeNull();
+    expect(wordMisses([two[0]!, { words: ['B'], seen: true, rest: 1 }], 2, 5).whole).toBeNull();
+    // 札は、はずせる組だけを見せる（removable）
+    expect(of('コーヒー豆', true)).toEqual({ shown: [], more: 0, whole: null });
+    expect(of('コーヒー豆').shown).toHaveLength(1);
+  });
+
+  it('見せた組をはずすと、条件に合う数は、その行の数になる（行のボタンは、札の「×」と同じ）', () => {
+    for (const q of ['蓄電池の補助金', '省エネ法の補助金', '蓄電池の水素のコーヒー豆の省エネの補助金', '受付終了の補助金']) {
+      const c = readCond(q);
+      for (const f of wordMisses(facts(c), 9).shown) {
+        const next = dropWords(c, f.words);
+        expect(n(next), `${q}：${f.words.join('|')}`).toBe(f.rest);
+        // 札を1枚ずつはずしたのと同じ条件
+        let byChip = c;
+        for (const w of f.words) byChip = dropFromCond(byChip, 'words', byChip.words.indexOf(w));
+        expect(next, q).toEqual(byChip);
+      }
+    }
   });
 });
 
@@ -423,7 +892,8 @@ describe('前回見たときからの変化', () => {
       { id: 'm:quiet', cur: 2, title: '' },
       { id: 'm:gone', cur: 0, title: '消えた案件' }
     ],
-    conds: [readCond('東京都の省エネの補助金'), readCond('省エネの法律'), { ...readCond('省エネ設備'), id: 'dup', q: '省エネ設備（東京都）', area: ['東京都'] }],
+    // 3つめは、題に「省エネ」で東京都の待ち受け（1つめと同じ補助金に合う）。ことばを「省エネ」だけにするため、「省エネ」から作る
+    conds: [readCond('東京都の省エネの補助金'), readCond('省エネの法律'), { ...readCond('省エネ'), id: 'dup', q: '省エネ設備（東京都）', area: ['東京都'] }],
     deadlines: [
       { key: 'jg:shoene', title: '', date: '2026-12-10' },
       { key: 'jg:tokyo', title: '', date: '2027-01-31' }

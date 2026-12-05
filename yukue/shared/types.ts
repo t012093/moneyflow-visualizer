@@ -210,7 +210,7 @@ export interface BudgetFile {
     srcShort: string;
     srcDrill: string;
     srcChip: string;
-    sampleNote: string;
+    dataNote: string;
     /** 一般会計の総額の正確な金額と前年度の当初予算 */
     exact?: ExactAmount;
   };
