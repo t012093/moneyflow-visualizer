@@ -2236,7 +2236,28 @@ async function run() {
     const brief = { date: today, generatedAt: `${today}T00:00:00.000Z`, method: 'rules', items: [{ id: 'syn:ai-call', text: '' }, { id: 'syn:closed-call', text: '' }] };
     // 動きから題と段階を写した案件（国会の議案と同じく、動きと同じID）。いまの段階は「意見募集」
     const matterOf = u => ({ id: u.id, title: u.title, type: u.type, theme: u.theme, steps: u.stage.steps, cur: u.stage.index, ...(u.summary ? { summary: u.summary } : {}), events: [{ date: today, at: 0, text: u.title, updateId: u.id, links: u.links }], links: u.links, updateIds: [u.id], origin: 'bill', updatedAt: today });
-    const synMatters = [matterOf(syn[0]), matterOf(syn[2])];
+    // 未定の点の札を見る案件：同じ段階に、人が整理した点と、AIが整理した点（by: 'ai'）を1つずつ（実データの点は、どれも人が整理した点）。
+    // ウォッチはせず、#watch/案件 で上に出して見る。分野は書かない（お金の流れの「関連する動き」に並ばないように）
+    const OPEN_M = 'syn:open-points';
+    const OPEN_AI = '作った点：交付の時期';
+    const OPEN_HUMAN = '作った点：対象の範囲';
+    const openMatter = {
+      id: OPEN_M,
+      title: '作った案件：未定の点の札',
+      type: 'system',
+      steps: ['閣議決定', '国会に提出', '成立'],
+      cur: 0,
+      events: [{ date: today, at: 0, text: '作った案件の閣議決定', links: base.links }],
+      open: [
+        { q: OPEN_HUMAN, s: '対象', at: 1, basis: 'said', by: 'curated' },
+        { q: OPEN_AI, s: '交付時期', at: 1, basis: 'silent', by: 'ai' }
+      ],
+      links: base.links,
+      updateIds: [],
+      origin: 'curated',
+      updatedAt: today
+    };
+    const synMatters = [matterOf(syn[0]), matterOf(syn[2]), openMatter];
     const COMMENT_T = syn[2].title;
     for (const size of SIZES) {
       const where = `受付の状態とAIの札/${size.name}`;
@@ -2321,6 +2342,59 @@ async function run() {
         // 答えを出し終えるまで待つ（出しているあいだは、次の質問を送れない）
         await page.waitForSelector('.dock .msgs[aria-busy="false"]', { timeout: 15000 });
         return page.locator('.dock .msg.ai .bub').last().innerText();
+      };
+      // 読み上げに使う名前は、Chromium の読み上げの木（アクセシビリティツリー）で見る
+      const cdp = await context.newCDPSession(page);
+      /** sel に合う要素ごとの、Chromium が計算した名前（文書の順） */
+      const axNames = async sel => {
+        const { result } = await cdp.send('Runtime.evaluate', { expression: `Array.from(document.querySelectorAll(${JSON.stringify(sel)}))` });
+        const { result: props } = await cdp.send('Runtime.getProperties', { objectId: result.objectId, ownProperties: true });
+        const names = [];
+        for (const p of props.filter(x => /^\d+$/.test(x.name)).sort((a, b) => Number(a.name) - Number(b.name))) {
+          const { nodes } = await cdp.send('Accessibility.getPartialAXTree', { objectId: p.value.objectId, fetchRelatives: false });
+          names.push(nodes[0] && nodes[0].name ? nodes[0].name.value : '');
+        }
+        await cdp.send('Runtime.releaseObject', { objectId: result.objectId });
+        return names;
+      };
+      /** 題のボタン（sel）ごとに、題の文（中の札の文字は除く）・札がボタンの中にあるか・Chromium の名前 */
+      const lkRows = async sel => {
+        const names = await axNames(sel);
+        const rows = await page.locator(sel).evaluateAll(bs =>
+          bs.map(b => {
+            const c = b.cloneNode(true);
+            for (const t of c.querySelectorAll('.up-ai')) t.remove();
+            return { t: c.textContent, tag: !!b.querySelector('.up-ai') };
+          })
+        );
+        return rows.map((r, i) => ({ ...r, name: names[i] }));
+      };
+      // 作ったAIの文（題・要約・要点・AIが整理した未定の点）。名前や説明がこれを引くなら、AIの印（「AI要約」「［AI要約］」「AIが整理」）が要る
+      const AI_TEXTS = [AI_T, syn[0].summary.replace(/。$/, ''), ...Object.values(syn[0].qa), OPEN_AI];
+      /**
+       * いまの画面の読み上げの木の、名前と説明（文字だけの節は除く。リンク・ボタン・見出し・名前の付いた欄など）のうち、作ったAIの文を引くものの数と、
+       * AIの印の無いもの。見えていないもの（折りたたまれた中身など）は木に無いので、見ない
+       */
+      const axAudit = async () => {
+        const { nodes } = await cdp.send('Accessibility.getFullAXTree');
+        const out = { n: 0, bad: [] };
+        for (const x of nodes) {
+          if (x.ignored || !x.role || ['StaticText', 'InlineTextBox', 'LineBreak'].includes(x.role.value)) continue;
+          for (const [k, v] of [['名前', x.name && x.name.value], ['説明', x.description && x.description.value]]) {
+            if (!v || !AI_TEXTS.some(s => v.includes(s))) continue;
+            out.n++;
+            if (!/AI要約|AIが整理/.test(v)) out.bad.push(`${x.role.value}の${k}「${v.replace(/\s+/g, ' ')}」`);
+          }
+        }
+        return out;
+      };
+      /** 画面を移る（決まった時間は待たない。その画面と、待つもの（sel）が出るまで待つ） */
+      const visit = async (hash, sel) => {
+        await page.evaluate(h => {
+          window.location.hash = h;
+        }, hash);
+        await page.waitForSelector(`section.view[data-view="${hash.split('/')[0]}"]`);
+        await page.waitForSelector(sel, { timeout: 8000 }).catch(() => undefined);
       };
       await page.goto(BASE + '#updates');
       await page.waitForSelector('section.view[data-view="updates"]');
@@ -2484,7 +2558,17 @@ async function run() {
       check(where, 'ウォッチ：AIが書いた「内容」に「AI要約」', (await page.locator('article[id="wm-syn:ai-call"] .wm-body .d-sub .up-ai').count()) === 1, undefined);
       const track = await page.locator('article[id="wm-syn:closed-call"] .tk-l').allInnerTexts();
       check(where, 'ウォッチ：段階の線は、状態を言わない名前（「公募中」→「公募」）', JSON.stringify(track) === JSON.stringify(['公募', '採択']), track);
-      // ウォッチの案件の「その後は？」：AIが書いた題は、聞いた文に引かず、アドレスをその案件にして（#watch/案件）「この件」で聞く。
+      // 段階の線の日付のボタンの、押す前に出る文（title）は出来事の文。AIが書いた動きから作った文なら、前に［AI要約］（人が書いた文には付けない）
+      const tkTitles = id => page.locator(`article[id="wm-${id}"] .tk-b`).evaluateAll(bs => bs.map(b => b.getAttribute('title')));
+      const tkAi = await tkTitles('syn:ai-call');
+      const tkHuman = await tkTitles('syn:closed-call');
+      check(
+        where,
+        'ウォッチ：段階の線の日付のボタンの文は、AIが書いた動きから作った出来事なら［AI要約］から',
+        tkAi.length > 0 && tkAi.every(t => t === `［AI要約］${AI_T}`) && tkHuman.every(t => !!t && !t.includes('AI要約')),
+        { tkAi, tkHuman }
+      );
+      // ウォッチの案件の「その後は？」：AIが書いた題は、聞いた文に引かず、その案件を指してウォッチの画面を開き（#watch/案件）「この件」で聞く。
       // 答えはその案件のことで、画面の1行に、その題と札。人が書いた題なら、これまでどおり題で聞く
       const mAsk = await pressAsk('article[id="wm-syn:ai-call"] button:has-text("その後は")');
       check(
@@ -2495,6 +2579,28 @@ async function run() {
       );
       const mHuman = await pressAsk('article[id="wm-syn:closed-call"] button:has-text("その後は")');
       check(where, 'ウォッチの案件の「その後は？」：人が書いた題は、題で聞く', mHuman.q === `「${CLOSED_T}」は、その後どうなった？` && mHuman.a.includes(CLOSED_T), mHuman);
+      // 押したあと「戻る」で、押す前の場所に戻る（AIが書いた題も、人が書いた題と同じ。押したときに、いまの履歴を書きかえない）。
+      // まだウォッチしていない案件の中身を上に出していたとき（#watch/案件）は、その中身も戻る
+      for (const from of ['watch', 'watch/' + encodeURIComponent('syn:closed-comment')]) {
+        for (const [id, kind] of [['syn:ai-call', 'AIが書いた題'], ['syn:closed-call', '人が書いた題']]) {
+          await setDock(false);
+          await go(from);
+          await page.waitForSelector(`article[id="wm-${id}"]`);
+          const pressed = await pressAsk(`article[id="wm-${id}"] button:has-text("その後は")`);
+          await page.goBack();
+          const want = '#' + decodeURIComponent(from);
+          await page.waitForFunction(h => decodeURIComponent(location.hash) === h, want, { timeout: 5000 }).catch(() => undefined);
+          const preview = from.includes('/') ? 'article[id="wa-syn:closed-comment"]' : null;
+          if (preview) await page.waitForSelector(preview, { timeout: 5000 }).catch(() => undefined);
+          const back = { pressed: pressed.hash, back: await page.evaluate(() => decodeURIComponent(location.hash)), preview: preview ? await page.locator(preview).count() : null };
+          check(
+            where,
+            `ウォッチの案件の「その後は？」（${kind}、${want} から）：押すとその案件（#watch/${id}）、「戻る」で押す前の場所${preview ? 'と、上に出していた案件の中身' : ''}に戻る`,
+            back.pressed === `#watch/${id}` && back.back === want && (!preview || back.preview === 1),
+            back
+          );
+        }
+      }
       await setDock(false);
       await go('watch');
       // 締切の札：題がAIの題なら、その題のすぐあとに札
@@ -2506,19 +2612,113 @@ async function run() {
             const g = document.createRange();
             g.setStart(t, 0);
             if (tag) g.setEndBefore(tag);
-            return { t: t.textContent, ai: !!tag, before: tag ? g.toString() : null };
+            return { t: t.textContent, ai: !!tag, before: tag ? g.toString() : null, x: d.querySelector('button.w-x').getAttribute('aria-label') };
           })
         );
       const tiles = await tileRows();
       const tAi = tiles.find(d => d.t.startsWith(AI_T));
       check(where, 'ウォッチ：締切の札の、AIが書いた題に「AI要約」（題のすぐあと）', !!tAi && tAi.ai && tAi.before.endsWith(AI_T) && tiles.filter(d => d.ai).length === 1, tiles);
+      // 「やめる」ボタンの読み上げの名前も題を引くので、AIが書いた題なら［AI要約］を前に（札の無い題の札には付けない）
+      check(
+        where,
+        'ウォッチ：締切の札の「やめる」の読み上げの名前は、AIが書いた題なら［AI要約］から（人が書いた題には付けない）',
+        !!tAi && tAi.x === `［AI要約］「${AI_T}」の締切のウォッチをやめる` && tiles.every(d => d.x.startsWith('［AI要約］') === d.ai),
+        tiles.map(d => d.x)
+      );
       // 待ち受けに合った行：AIが書いた題なら札
       await page.fill('#standInput', 'AI題テスト');
       await page.press('#standInput', 'Enter');
       await page.click('#v-watch .w-draft button:has-text("保存する")');
       await page.waitForSelector('#w-stand .whit', { timeout: 8000 }).catch(() => undefined);
-      const hitRows = await page.locator('#w-stand .whit').evaluateAll(hs => hs.map(h => ({ t: h.querySelector('.w-row-t button').textContent, ai: !!h.querySelector('.w-row-t .up-ai') })));
+      const hitRows = await page.locator('#w-stand .whit').evaluateAll(hs =>
+        hs.map(h => {
+          // 題のボタンの文（札はボタンの中にあるので、札の文字は除く）
+          const b = h.querySelector('.w-row-t button').cloneNode(true);
+          for (const t of b.querySelectorAll('.up-ai')) t.remove();
+          return { t: b.textContent, ai: !!h.querySelector('.w-row-t .up-ai') };
+        })
+      );
       check(where, 'ウォッチ：待ち受けに合った行の、AIが書いた題に「AI要約」', hitRows.some(h => h.t === AI_T && h.ai) && hitRows.every(h => h.ai === (h.t === AI_T)), hitRows);
+      // 締切の札と待ち受けに合った行の、題のボタン（.w-lk）：AIが書いた題なら、札はボタンの中で、Chromium の読み上げの名前にも「AI要約」が入る。
+      // 人が書いた題のボタンの名前には入らない（人が書いた題の行も並べるため、「テスト」の待ち受けを足して見る。見たら外す）
+      const lkOk = rows => rows.every(r => r.tag === (r.t === AI_T) && r.name.startsWith(r.t) && r.name.includes('AI要約') === (r.t === AI_T));
+      const dlLk = await lkRows('#w-dl .wd button.w-lk');
+      check(where, 'ウォッチ：締切の札の題のボタンは、AIが書いた題なら札がボタンの中で、読み上げの名前（Chromium）にも「AI要約」', dlLk.some(r => r.t === AI_T) && lkOk(dlLk), dlLk);
+      const humanTitles = syn.slice(1).map(u => u.title);
+      await page.fill('#standInput', 'テスト');
+      await page.press('#standInput', 'Enter');
+      await page.click('#v-watch .w-draft button:has-text("保存する")');
+      await page
+        .waitForFunction(ts => [...document.querySelectorAll('#w-stand .whit button.w-lk')].some(b => ts.includes(b.textContent)), humanTitles, { timeout: 8000 })
+        .catch(() => undefined);
+      const hitLk = await lkRows('#w-stand .whit button.w-lk');
+      check(
+        where,
+        'ウォッチ：待ち受けに合った行の題のボタンは、AIが書いた題なら札がボタンの中で、読み上げの名前（Chromium）にも「AI要約」。人が書いた題の名前には入らない',
+        hitLk.some(r => r.t === AI_T) && hitLk.some(r => humanTitles.includes(r.t)) && lkOk(hitLk),
+        hitLk
+      );
+      await page.click('#w-stand button[aria-label="待ち受け「テスト」をやめる"]');
+      await page.waitForSelector('#w-stand button[aria-label="待ち受け「テスト」をやめる"]', { state: 'detached' });
+
+      // 段階の線の、まだ決まっていないことの札：AIが整理した点（by: 'ai'）は、札のすぐあとに「AIが整理」の札。押す前に出る文（title）と
+      // 読み上げの名前（aria-label。Chromium の名前でも見る）の終わりに「（AIが整理）」。人が整理した点には、どれも付けない
+      await setDock(false);
+      const chipSel = `article[id="wa-${OPEN_M}"] .tk-q .qchip`;
+      await visit('watch/' + encodeURIComponent(OPEN_M), chipSel);
+      const chipNames = await axNames(chipSel);
+      const chips = (
+        await page.locator(chipSel).evaluateAll(qs =>
+          qs.map(q => ({ s: q.textContent, title: q.getAttribute('title'), label: q.getAttribute('aria-label'), tag: q.nextElementSibling && q.nextElementSibling.matches('.up-ai') ? q.nextElementSibling.textContent : null }))
+        )
+      ).map((c, i) => ({ ...c, name: chipNames[i] }));
+      const cAi = chips.find(c => c.s === '交付時期');
+      const cHuman = chips.find(c => c.s === '対象');
+      check(
+        where,
+        'ウォッチ：段階の線の、AIが整理した未定の点の札のすぐあとに「AIが整理」の札。押す前に出る文と読み上げの名前（Chromium）の終わりに「（AIが整理）」（人が整理した点には付けない）',
+        chips.length === 2 &&
+          !!cAi &&
+          !!cHuman &&
+          cAi.tag === 'AIが整理' &&
+          cAi.title.startsWith(`${OPEN_AI}：`) &&
+          cAi.title.endsWith('（AIが整理）') &&
+          cAi.label.startsWith(`まだ決まっていないこと：${OPEN_AI}（`) &&
+          cAi.label.endsWith('（AIが整理）') &&
+          cAi.name === cAi.label &&
+          cHuman.tag === null &&
+          cHuman.title.startsWith(`${OPEN_HUMAN}：`) &&
+          cHuman.name === cHuman.label &&
+          ![cHuman.title, cHuman.label].some(v => v.includes('AIが整理')),
+        chips
+      );
+
+      // 読み上げの名前（Chromium）の見回り：AIが書いた題・要約・要点や、AIが整理した点を引く名前と説明に、AIの印があるか。
+      // 見るのは、ホーム・政策の動き（一覧と、開いた動き）・さがす・ウォッチ（一覧、ウォッチ中の案件、上に出した案件）・制度をさがす・お金の流れ・
+      // AIに聞く（答えのあと）。制度をさがすは、いまは作った動きを出さない画面なので、引く名前が無いこと（0）も合格
+      const tour = [
+        ['home', '#homeWatchRows .row'],
+        ['updates', card('syn:ai-call')],
+        ['updates/' + encodeURIComponent('syn:ai-call'), `${card('syn:ai-call')} .up-body`],
+        ['search/' + encodeURIComponent('AI題テスト'), '#v-search a.sx-row'],
+        ['watch', '#w-dl .wd'],
+        ['watch/' + encodeURIComponent('syn:ai-call'), 'article[id="wm-syn:ai-call"]'],
+        ['watch/' + encodeURIComponent(OPEN_M), chipSel],
+        ['find', '#v-find .ctrl [role="status"]'],
+        ['flow', '.detail .d-sub:has-text("関連する動き") ~ button.d-link']
+      ];
+      for (const [hash, sel] of tour) {
+        await visit(hash, sel);
+        const a = await axAudit();
+        check(where, `読み上げの名前（Chromium）：#${decodeURIComponent(hash)} の、AIが書いた文を引く名前と説明に、AIの印`, (hash === 'find' || a.n > 0) && a.bad.length === 0, a);
+      }
+      await visit('watch/' + encodeURIComponent('syn:ai-call'), 'article[id="wm-syn:ai-call"]');
+      await setDock(true);
+      await ask('いま何をウォッチしている？');
+      await ask('この件は、その後どうなった？');
+      const dockAudit = await axAudit();
+      check(where, '読み上げの名前（Chromium）：AIに聞く（ウォッチの一覧と、その後を聞いたあと）の、AIが書いた文を引く名前と説明に、AIの印', dockAudit.bad.length === 0, dockAudit);
+      await setDock(false);
 
       // ホーム：ウォッチ中の動き（前回からの変化、無ければこれからの締切と節目）。AIの題が入る行に札
       await go('home');
@@ -2798,6 +2998,25 @@ async function run() {
         );
         const w1 = await wide();
         check(where, '動きのカード：横にはみ出さない', w1.doc <= w1.win, w1);
+        /**
+         * 期限を過ぎたことの1文（.up-cut .fd-cutpast）の日付と短いかっこ書き（「12月4日」「（様式4）」）は、狭い画面でも途中で折れない：
+         * 折らない囲み（.up-nw）に入り、それぞれ1つの四角に収まる。期限の日付と、文の中の短いかっこ書きは、どれもその囲みの中
+         */
+        const pastWhole = async sel => {
+          const ps = await page.locator(`${sel} .up-cut .fd-cutpast`).evaluateAll(els =>
+            els.map(p => {
+              const nws = [...p.querySelectorAll('.up-nw')];
+              return { text: p.textContent, kept: nws.map(s => s.textContent), broken: nws.filter(s => s.getClientRects().length !== 1).map(s => s.textContent) };
+            })
+          );
+          const p0 = ps[0];
+          const want = p0 ? [md(passed.date), ...(p0.text.match(/（[^（）]{1,10}）/g) || [])] : [];
+          return { ok: ps.length === 1 && want.every(w => p0.kept.includes(w)) && p0.broken.length === 0, want, ps };
+        };
+        if (passed) {
+          const pw = await pastWhole(card);
+          check(where, '動きのカード：期限を過ぎたことの1文の日付と短いかっこ書きは、途中で折れない', pw.ok, pw);
+        }
         // 1回押すと、その制度のカード（同じ期限の札か、注意の文）
         if (href) await page.click(`${card} .up-cut a`);
         await page.waitForSelector(`[id="prog-${p.id}"]`, { timeout: 8000 }).catch(() => undefined);
@@ -2874,6 +3093,10 @@ async function run() {
         );
         const w3 = await wide();
         check(where, 'ウォッチの案件：横にはみ出さない', w3.doc <= w3.win, w3);
+        if (passed) {
+          const pw = await pastWhole(wcard);
+          check(where, 'ウォッチの案件：期限を過ぎたことの1文の日付と短いかっこ書きは、途中で折れない', pw.ok, pw);
+        }
         if (wHref) await page.click(`${wcard} .up-cut a`);
         await page.waitForSelector(`[id="prog-${p.id}"]`, { timeout: 8000 }).catch(() => undefined);
         const wHash = await page.evaluate(() => decodeURIComponent(location.hash));
@@ -2907,6 +3130,109 @@ async function run() {
         }
         check(where, 'コンソールにエラーや警告がない', errors.length === 0, errors.slice(0, 5));
         await context.close();
+
+        // ウォッチに足す候補の札（この動きから作った案件。公募の状態に手順の期限を言い足した札 .w-addc-cut）：目の印は題の横にあり
+        // （題の上の行に1つだけ残らない。となりの札と同じ形）、状態の行の日付と短いかっこ書きは折れず、横にはみ出さない。
+        // 実データの案件のファイルに、この動きを段階に持つ案件を1つ足し（はじめの一歩の候補の先頭）、何もウォッチしていない画面で見る。
+        // となりに、AIが書いた題の意見募集の案件も1つ足す（手順の期限は無く、状態「意見募集中（…まで）」は折らない）：
+        // 状態が題を押しつぶさず（入らなければ状態を題の下の行に送り）、題が1文字ずつの縦の列にならず、札「AI要約」も1行のまま
+        {
+          const cctx = await browser.newContext({ viewport: { width: size.width, height: size.height }, colorScheme: scheme, locale: 'ja-JP' });
+          const CM = 'syn:cut-matter';
+          const AM = 'syn:ai-addc';
+          const amEnd = new Date(Date.parse(`${day}T00:00:00Z`) + 3 * DAY_MS).toISOString().slice(0, 10);
+          const am = { id: AM, sourceId: 'syn', firstSeen: `${day}T00:00:00.000Z`, date: day, theme: u.theme, links: [], ministry: '厚生労働省', importance: 100, enriched: 'ai', type: 'system', title: 'AI題テスト：作った省令案への意見募集', summary: 'AIが書いた要約の文です。', stage: { steps: ['意見募集', '結果公示'], index: 0, label: '意見募集' }, deadline: amEnd };
+          await cctx.route('**/*', async route => {
+            const url = route.request().url();
+            if (!url.startsWith(BASE)) return route.abort();
+            if (url.endsWith('/data/updates/latest.json')) {
+              const res = await route.fetch();
+              const j = await res.json();
+              j.items = [am, ...j.items];
+              return route.fulfill({ response: res, json: j });
+            }
+            if (!url.endsWith('/data/matters.json')) return route.continue();
+            const res = await route.fetch();
+            const j = await res.json();
+            const ev = { date: u.date, at: u.stage.index, text: u.title, updateId: u.id, links: [] };
+            const aev = { date: day, at: 0, text: am.title, updateId: AM, links: [] };
+            j.items = [
+              { id: CM, title: u.title, type: u.type, theme: u.theme, steps: u.stage.steps, cur: u.stage.index, summary: u.summary || u.title, events: [ev], links: [], updateIds: [u.id], origin: 'update', top: true, updatedAt: u.date },
+              { id: AM, title: am.title, type: am.type, theme: am.theme, steps: am.stage.steps, cur: 0, summary: am.summary, events: [aev], links: [], updateIds: [AM], origin: 'update', top: true, updatedAt: day },
+              ...j.items
+            ];
+            return route.fulfill({ response: res, json: j });
+          });
+          const cpage = await cctx.newPage();
+          const cerrors = [];
+          cpage.on('console', m => {
+            if ((m.type() === 'error' || m.type() === 'warning') && !(m.location().url || '').startsWith('https://fonts.')) cerrors.push(m.text());
+          });
+          cpage.on('pageerror', e => cerrors.push('pageerror: ' + String(e)));
+          await cpage.clock.setFixedTime(new Date(`${day}T03:00:00Z`));
+          await cpage.goto(BASE + '#watch');
+          const chipSel = `#v-watch .w-start button[id="wa-${CM}"]`;
+          await cpage.waitForSelector(chipSel, { timeout: 8000 }).catch(() => undefined);
+          if (size.width < 1180 && (await cpage.locator('#shell.dock-open').count())) {
+            await cpage.click('.dock .icon-btn');
+            await cpage.waitForSelector('#shell:not(.dock-open)');
+          }
+          /** 札の形：目の印が題の横か、題の幅（1行にしたときの幅と、札の中の幅の半分の、小さいほう以上か）、札「AI要約」が1行か、はみ出さないか */
+          const chipOf = sel =>
+            cpage
+              .locator(sel)
+              .evaluate(c => {
+                const ic = c.querySelector('svg.ic').getBoundingClientRect();
+                const tEl = c.querySelector('.w-addc-h > span:not(.sr)') || c.querySelector('span:not(.sr)');
+                const t = tEl.getBoundingClientRect();
+                const one = tEl.cloneNode(true);
+                one.style.cssText = 'position:absolute;visibility:hidden;white-space:nowrap';
+                c.appendChild(one);
+                const full = one.getBoundingClientRect().width;
+                one.remove();
+                const cs = getComputedStyle(c);
+                const room = c.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
+                const tag = c.querySelector('.up-ai');
+                const cr = c.getBoundingClientRect();
+                const nws = [...c.querySelectorAll('small .up-nw')];
+                return {
+                  cls: c.className,
+                  beside: ic.right <= t.left + 1 && ic.bottom > t.top && ic.top < t.bottom,
+                  icon: [Math.round(ic.top), Math.round(ic.bottom)],
+                  title: [Math.round(t.top), Math.round(t.bottom)],
+                  titleW: [Math.round(t.width), Math.round(full), Math.round(room)],
+                  roomy: t.width + 1 >= Math.min(full, room / 2),
+                  // 札は1行で、幅も縮んでいない（文字が切れたり、はみ出したりしない）
+                  tagOne: !tag || (tag.getBoundingClientRect().height < parseFloat(getComputedStyle(tag).fontSize) * 2.2 && tag.scrollWidth <= tag.clientWidth + 1),
+                  inside: cr.left >= 0 && cr.right <= document.documentElement.clientWidth,
+                  small: (c.querySelector('small') || { textContent: '' }).textContent,
+                  broken: nws.filter(s => s.getClientRects().length !== 1).map(s => s.textContent)
+                };
+              })
+              .catch(e => ({ error: String(e) }));
+          const chip = await chipOf(chipSel);
+          const aiChip = await chipOf(`#v-watch .w-start button[id="wa-${AM}"]`);
+          const cw = await cpage.evaluate(() => ({ doc: document.documentElement.scrollWidth, win: document.documentElement.clientWidth }));
+          check(
+            where,
+            'ウォッチに足す候補の札（手順の期限を言い足した札）：目の印は題の横、状態の行の日付と短いかっこ書きは折れず、横にはみ出さない',
+            !!chip.cls && chip.cls.split(/\s+/).includes('w-addc-cut') && chip.beside && chip.roomy && chip.inside && chip.broken.length === 0 && chip.small.includes(passed ? '依頼済みの人だけ' : next.what) && cw.doc <= cw.win,
+            { chip, cw }
+          );
+          check(
+            where,
+            'ウォッチに足す候補の札（AIが書いた題・長い状態）：目の印は題の横、題は状態に押しつぶされず（入らなければ状態は題の下の行）、札「AI要約」は1行、横にはみ出さない',
+            !!aiChip.cls && aiChip.beside && aiChip.roomy && aiChip.tagOne && aiChip.inside && aiChip.broken.length === 0 && aiChip.small.startsWith('意見募集中'),
+            aiChip
+          );
+          if (SHOTS && size.width <= 390) {
+            fs.mkdirSync(SHOTS, { recursive: true });
+            await cpage.locator(chipSel).screenshot({ path: path.join(SHOTS, `addchip-${day}-${size.name}-${scheme}.png`) });
+            await cpage.locator(`#v-watch .w-start button[id="wa-${AM}"]`).screenshot({ path: path.join(SHOTS, `addchip-ai-${day}-${size.name}-${scheme}.png`) });
+          }
+          check(where, 'ウォッチに足す候補の札：コンソールにエラーや警告がない', cerrors.length === 0, cerrors.slice(0, 5));
+          await cctx.close();
+        }
       }
     }
   }

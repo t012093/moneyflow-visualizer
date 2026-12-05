@@ -8,11 +8,14 @@ import { readCond, wordSets, type Condition } from './watch.ts';
  * 対象（なし・…向けの・…が使える・…でも使える・…は使える・…なら使える・…が対象の。いくつかを「と」「や」「か」「または」「および」「でも」で並べたものも。
  * 「誰でも使える」「どこでも使える」は何も言っていない）、
  * ことば（1〜3つ。どちらも要るつなぎ「の」「空白」「全角の空白」「に関する」「向けの」「のための」などか、並べるつなぎ「と」「や」「か」「、」
- * 「または」「および」「もしくは」「あるいは」「ないし」などで。英字・数字にはさまれた「&」（「R&D」）と、数字にはさまれた「,」「/」は、ことばの一部。
+ * 「または」「および」「もしくは」「あるいは」「ないし」「,」「/」「&」などで。英字1文字どうしのあいだの「&」（「R&D」）、位取りの「,」（「1,000万円」）と
+ * 数字のあいだの「/」（「補助率1/2」）は、ことばの一部。位取りの「,」と数字のあいだの「/」は、空白を入れないときだけ。
  * 名前にじかに種類が付いたもの（「IT導入補助金」）も）、そのあとに、何も言っていない添えことば（なし・「受付中の」「新しい」）と、
  * 対象をじかに付けた種類（「中小企業補助金」）、種類（1〜4つ。「の」「と」「や」「か」「・」「、」「空白」「または」「および」などで）、
  * 終わりの添えことば（なし・「の公募」「の情報」「など」「等」「情報」「公募」「まとめ」）。
  * どの言い方も、作ったときの形（種類・地域・対象・ことばの組）のとおりに読み、種類・地域・対象をことばにしないことを確かめる。
+ * 組み立てた言い方は、並べるつなぎの前後に空白（両側・片側、半角・全角）を入れたものも読み、空白が無いときと同じに読むかを見る
+ * （空白を入れれば並べるつなぎになる、位取りの「,」と数字のあいだの「/」のところだけは、くらべない）。
  * 小さいところは全部の組み合わせを、大きいところは決まった種（seed）の乱数でえらんだものを読む（走らせるたびに同じ言い方）。
  */
 
@@ -24,6 +27,11 @@ interface Part {
   /** ことばが名前として含む種類・対象（「児童手当」は種類「給付」、「子育て」は対象「子育て世帯」） */
   kind?: string;
   aud?: string;
+  /**
+   * かなではじまる、知らないことば（「ふるさと納税」「ひとり親」）。前の「と」「や」「か」の前にだけ空白があると（「建築 とひとり親」）、
+   * その「と」は、かな書きのことばのはじめと区別できない（「AI とうもろこし」と同じ）ので、片側だけの空白は入れない（表で確かめる）
+   */
+  kanaHead?: boolean;
 }
 
 /** ことばにする、実際のことば。種類・つなぎのかなを含む名前と、かぎかっこでくくったものも */
@@ -42,14 +50,18 @@ const WORDS: readonly Part[] = [
   { text: '賃上げ', word: '賃上げ' },
   { text: '児童手当', word: '児童手当', kind: '給付' },
   { text: '消費税', word: '消費税', kind: '税' },
-  { text: 'ふるさと納税', word: 'ふるさと納税', kind: '税' },
-  { text: 'ひとり親', word: 'ひとり親' },
+  { text: 'ふるさと納税', word: 'ふるさと納税', kind: '税', kanaHead: true },
+  { text: 'ひとり親', word: 'ひとり親', kanaHead: true },
   // かなで書いた、集めた題にあることば（「こどもと若者」は2つ）
   { text: 'こども', word: 'こども' },
   { text: '若者', word: '若者' },
-  // 英字にはさまれた「&」は、ことばの一部
+  // 英字1文字どうしのあいだの「&」、位取りの「,」、数字のあいだの「/」は、ことばの一部。数字ではじまる・終わることば
   { text: 'R&D', word: 'R&D' },
   { text: 'M&A', word: 'M&A' },
+  { text: '1,000万円', word: '1,000万円' },
+  { text: '補助率1/2', word: '補助率1/2' },
+  { text: '5G', word: '5G' },
+  { text: '2026年度', word: '2026年度' },
   { text: '「建築 DX」', word: '建築 DX' },
   { text: '『消費税』', word: '消費税' },
   // 名前にじかに付いた「補助金」「法案」は、はずして名前だけをことばにする（種類としても読む）
@@ -78,6 +90,26 @@ const KINDS: readonly (readonly [string, string])[] = [
 const KIND_JOIN = ['の', 'と', 'や', 'か', '・', '、', ' ', '　', 'または', 'および', '又は', '及び', 'ならびに', 'もしくは', 'あるいは', 'ないし', ',', '&', '/'];
 /** ことばと種類のつなぎ */
 const TO_KIND = ['の', ' ', 'に関する'];
+/** 並べるつなぎ（前後の空白は、つなぎの一部）。「の」「・」「空白」は、ここに入らない */
+const LIST_JOINS = new Set([...ALT, 'ならびに']);
+/**
+ * 地域・対象の並び（「東京都と大阪府の」「中小企業またはNPO向けの」）の、並べるつなぎの前（l）と後ろ（r）に空白を入れる。
+ * 対象・地域の名前のあいだの「と」「や」「か」「、」「または」「および」だけ（「対象が子育て世帯の」「誰でも」などの中は、そのまま）
+ */
+const padList = (s: string, l: string, r: string): string => (l || r ? s.replace(/(?<=都|道|府|県|企業|NPO|自治体|個人|事業者)(と|や|か|、|または|および)(?=[^\p{sc=Hiragana}])/gu, `${l}$1${r}`) : s);
+/**
+ * 並べるつなぎの前後の空白の入れ方（前・後ろ）。組み立てた言い方は、1つずつ順に、このどれかを入れたものも読む（expectBuilt）
+ */
+const PADS: readonly (readonly [string, string])[] = [
+  [' ', ' '],
+  [' ', ''],
+  ['', ' '],
+  ['　', '　'],
+  ['　', ''],
+  ['', '　'],
+  ['  ', ' '],
+  [' ', '　']
+];
 
 /**
  * 地域：前に置く書き方、読んだ地域（null なら、言っていない：「全国」）、終わりに置くときの書き方（null なら、終わりには置かない）
@@ -181,6 +213,8 @@ interface Built {
   aud: string[];
   /** ことばの組（組どうしは「どれも」、組の中は「どれか1つ」） */
   sets: string[][];
+  /** 空白を入れないときだけことばの一部になるつなぎ（位取りの「,」、数字のあいだの「/」）のところがある（空白を入れると、読み方が変わる） */
+  spaceSensitive: boolean;
 }
 
 /**
@@ -188,11 +222,15 @@ interface Built {
  * areaAt は地域を置くところ（はじめ・対象のあと・終わり。終わりは種類があって、終わりの書き方がある地域だけ。そうでなければ、はじめ）。
  * attach は、はじめの種類にじかに付ける対象（はじめの種類は、名前から種類をはずす種類にしておく）
  */
-function build(o: { area: (typeof AREAS)[number]; aud: (typeof AUDS)[number]; words: readonly Part[]; shape: readonly number[]; join: readonly string[]; alt: readonly string[]; kinds: readonly (readonly [string, string])[]; kindJoin: readonly string[]; toKind: string; filler?: string; tail?: string; areaAt?: 'front' | 'afterAud' | 'end'; endJoin?: string; attach?: (typeof ATTACH)[number] }): Built {
+type BuildOpts = { area: (typeof AREAS)[number]; aud: (typeof AUDS)[number]; words: readonly Part[]; shape: readonly number[]; join: readonly string[]; alt: readonly string[]; kinds: readonly (readonly [string, string])[]; kindJoin: readonly string[]; toKind: string; filler?: string; tail?: string; areaAt?: 'front' | 'afterAud' | 'end'; endJoin?: string; attach?: (typeof ATTACH)[number]; pad?: string | readonly [string, string] };
+function build(o: BuildOpts): Built {
   const end = o.areaAt === 'end' && o.kinds.length > 0 && o.area[2] !== null;
-  const front = end ? '' : o.area[0];
-  let text = o.areaAt === 'afterAud' ? o.aud[0] + front : front + o.aud[0];
+  // pad：並べるつなぎの前（padL）と後ろ（padR）に置く空白（つなぎの一部なので、読み方は空白が無いときと同じ。片側だけでも）
+  const [padL, padR] = typeof o.pad === 'object' ? o.pad : [o.pad ?? '', o.pad ?? ''];
+  const front = end ? '' : padList(o.area[0], padL, padR);
+  let text = o.areaAt === 'afterAud' ? padList(o.aud[0], padL, padR) + front : front + padList(o.aud[0], padL, padR);
   const sets: string[][] = [];
+  let spaceSensitive = false;
   let at = 0;
   o.shape.forEach((n, g) => {
     if (g > 0) text += o.join[(g - 1) % o.join.length];
@@ -201,15 +239,22 @@ function build(o: { area: (typeof AREAS)[number]; aud: (typeof AUDS)[number]; wo
       const w = o.words[at]!;
       if (i > 0) {
         const alt = o.alt[(at - 1) % o.alt.length]!;
-        // 英字・数字にはさまれた半角の「&」と、数字にはさまれた半角の「,」「/」は、並べるつなぎではなく、ことばの一部
-        // （「AI&DX」は「R&D」と同じく1つのことば。「AI/DX」「AI,DX」は並べたもの）
-        const inWord = alt === '&' ? /[A-Za-z0-9]$/.test(text) && /^[A-Za-z0-9]/.test(w.text) : /^[,/]$/.test(alt) && /[0-9]$/.test(text) && /^[0-9]/.test(w.text);
-        if (inWord) {
-          text += alt + w.text;
+        // ことばの一部になる「&」「,」「/」は、決まった3つの形だけ。英字1文字どうしのあいだの「&」（「R&D」。空白をはさんでも同じ）、
+        // 位取りの「,」（1〜3けたの数字と、3けたの数字のあいだ）と、数字のあいだの「/」（この2つは、空白を入れないときだけ）。
+        // ほかは並べるつなぎ（「AI&DX」「AI/DX」「AI,DX」「Web3,5G」は並べたもの）
+        const amp = alt === '&' && /(?<![A-Za-z0-9])[A-Za-z]$/.test(text) && /^[A-Za-z](?![A-Za-z0-9])/.test(w.text);
+        const num =
+          (alt === ',' && /(?<![0-9])[0-9]{1,3}(?:,[0-9]{3})*$/.test(text) && /^[0-9]{3}(?:,[0-9]{3})*(?![0-9])/.test(w.text)) ||
+          (alt === '/' && /[0-9]$/.test(text) && /^[0-9]/.test(w.text));
+        if (num) spaceSensitive = true;
+        // かなではじまる、知らないことばの前の「と」「や」「か」には、片側（前）だけの空白は入れない（Part.kanaHead）
+        const [l, r] = w.kanaHead && 'とやか'.includes(alt) && padL && !padR ? [padL, padL] : [padL, padR];
+        if (amp || (num && !l && !r)) {
+          text += l + alt + r + w.text;
           set.push(`${set.pop()!}${alt}${w.word}`);
           continue;
         }
-        text += alt;
+        text += l + alt + r;
       }
       text += w.text;
       set.push(w.word);
@@ -217,16 +262,17 @@ function build(o: { area: (typeof AREAS)[number]; aud: (typeof AUDS)[number]; wo
     sets.push(set);
   });
   if (o.kinds.length) text += o.toKind + (o.filler ?? '') + (o.attach?.[0] ?? '') + o.kinds.map(([k]) => k).join('\u0000');
-  o.kindJoin.forEach(j => (text = text.replace('\u0000', j)));
+  o.kindJoin.forEach(j => (text = text.replace('\u0000', LIST_JOINS.has(j) ? padL + j + padR : j)));
   if (o.kinds.length) text += o.tail ?? '';
-  if (end && o.area[2]) text += (o.endJoin ?? 'の') + o.area[2];
+  if (end && o.area[2]) text += (o.endJoin ?? 'の') + padList(o.area[2], padL, padR);
   const used = o.words.slice(0, at);
   return {
     phrase: text,
     kind: [...new Set([...o.kinds.map(([, k]) => k), ...used.flatMap(w => (w.kind ? [w.kind] : []))])],
     area: o.area[1] ?? ['全国'],
     aud: [...new Set([...o.aud[1], ...(o.attach && o.kinds.length ? [o.attach[1]] : []), ...used.flatMap(w => (w.aud ? [w.aud] : []))])],
-    sets
+    sets,
+    spaceSensitive
   };
 }
 
@@ -256,20 +302,49 @@ const NOT_WORDS = new Set([
 /** 読む言い方の長さの上限（readCond は、そこから先を読まない） */
 const MAX_LEN = 60;
 
-/** 組み立てたとおりに読むか。長すぎて終わりが読まれない言い方は見ない（false を返す） */
-function expectRead(b: Built): boolean {
-  if (b.phrase.normalize('NFKC').trim().length > MAX_LEN) return false;
+/** 読んだ形（順番を気にせずにくらべる形） */
+interface ReadShape {
+  kind: string[];
+  area: string[];
+  aud: string[];
+  words: string[];
+}
+const readShape = (c: Condition): ReadShape => ({ kind: sorted(c.kind), area: sorted(c.area), aud: sorted(c.aud), words: shapeOf(wordSets(c)) });
+/** 名前としてかぎかっこでくくったもの（『消費税』） */
+const QUOTED_WORDS = new Set(WORDS.filter(w => /^[「『]/.test(w.text)).map(w => w.word));
+
+/** 組み立てたとおりに読むか。読んだ形を返す。長すぎて終わりが読まれない言い方は見ない（null を返す） */
+function expectRead(b: Built): ReadShape | null {
+  if (b.phrase.normalize('NFKC').trim().length > MAX_LEN) return null;
   const c: Condition = readCond(b.phrase);
-  const got = { kind: sorted(c.kind), area: sorted(c.area), aud: sorted(c.aud), words: shapeOf(wordSets(c)) };
+  const got = readShape(c);
   const want = { kind: sorted(b.kind), area: sorted(b.area), aud: sorted(b.aud), words: shapeOf(b.sets) };
   expect(got, `「${b.phrase}」`).toEqual(want);
   // 名前としてかぎかっこでくくったもの（『消費税』）のほかに、種類・地域・対象そのものがことばに入っていない
-  const quotedWords = new Set(WORDS.filter(w => /^[「『]/.test(w.text)).map(w => w.word));
   expect(
-    c.words.filter(w => NOT_WORDS.has(w) && !quotedWords.has(w)),
+    c.words.filter(w => NOT_WORDS.has(w) && !QUOTED_WORDS.has(w)),
     `「${b.phrase}」`
   ).toEqual([]);
-  return true;
+  return got;
+}
+
+/** 空白を入れた言い方の、次に使う入れ方（PADS の順に回す。走らせるたびに同じ） */
+let padTurn = 0;
+/**
+ * 空白の無い言い方を組み立てたとおりに読むかを見て、並べるつなぎの前後に空白（pads のそれぞれ。無ければ PADS の次のもの）を入れた言い方も読み、
+ * 組み立てたとおりで、空白の無いときと同じに読むかを見る（空白を入れれば並べるつなぎになる、位取りの「,」・数字のあいだの「/」があるときは、
+ * 組み立てたとおりかだけ）。空白の無い言い方の読んだ形を返す（長すぎて見なかったときは null）
+ */
+function expectBuilt(o: BuildOpts, pads: readonly (readonly [string, string])[] = [PADS[padTurn++ % PADS.length]!]): ReadShape | null {
+  const plain = build({ ...o, pad: '' });
+  const got = expectRead(plain);
+  for (const pad of pads) {
+    const spaced = build({ ...o, pad });
+    if (spaced.phrase === plain.phrase) continue;
+    const sgot = expectRead(spaced);
+    if (got && sgot && !plain.spaceSensitive) expect(sgot, `「${spaced.phrase}」と「${plain.phrase}」`).toEqual(got);
+  }
+  return got;
 }
 
 /** 決まった種の乱数（mulberry32）。走らせるたびに同じ並び */
@@ -295,11 +370,11 @@ describe('待ち受けの読み方：組み立てた言い方を、組み立て�
       for (const b of WORDS) {
         if (a.word === b.word) continue;
         for (const j of JOIN) {
-          expectRead(build({ area: NONE_AREA, aud: NONE_AUD, words: [a, b], shape: [1, 1], join: [j], alt: ALT, kinds: [HOJO], kindJoin: [], toKind: 'の' }));
+          expectBuilt({ area: NONE_AREA, aud: NONE_AUD, words: [a, b], shape: [1, 1], join: [j], alt: ALT, kinds: [HOJO], kindJoin: [], toKind: 'の' });
           n++;
         }
         for (const alt of ALT) {
-          expectRead(build({ area: NONE_AREA, aud: NONE_AUD, words: [a, b], shape: [2], join: JOIN, alt: [alt], kinds: [HOJO], kindJoin: [], toKind: 'の' }));
+          expectBuilt({ area: NONE_AREA, aud: NONE_AUD, words: [a, b], shape: [2], join: JOIN, alt: [alt], kinds: [HOJO], kindJoin: [], toKind: 'の' });
           n++;
         }
       }
@@ -314,26 +389,29 @@ describe('待ち受けの読み方：組み立てた言い方を、組み立て�
     let i = 0;
     for (const w of WORDS) {
       for (const to of TO_KIND) {
-        for (const k of KINDS) expectRead(build({ area: NONE_AREA, aud: NONE_AUD, words: [w], shape: [1], join: [], alt: [], kinds: [k], kindJoin: [], toKind: to }));
+        for (const k of KINDS) expectBuilt({ area: NONE_AREA, aud: NONE_AUD, words: [w], shape: [1], join: [], alt: [], kinds: [k], kindJoin: [], toKind: to });
       }
       for (const k1 of KINDS) {
         for (const k2 of KINDS) {
           if (k1 === k2) continue;
-          for (const kj of KIND_JOIN) expectRead(build({ area: NONE_AREA, aud: NONE_AUD, words: [w], shape: [1], join: [], alt: [], kinds: [k1, k2], kindJoin: [kj], toKind: TO_KIND[i++ % TO_KIND.length]! }));
+          for (const kj of KIND_JOIN) expectBuilt({ area: NONE_AREA, aud: NONE_AUD, words: [w], shape: [1], join: [], alt: [], kinds: [k1, k2], kindJoin: [kj], toKind: TO_KIND[i++ % TO_KIND.length]! });
         }
       }
     }
   });
 
-  it('種類だけを並べたものは、種類だけ（ことばは無い）。終わりの添えことばのすべてを付けても', () => {
+  it('種類だけを並べたものは、種類だけ（ことばは無い）。終わりの添えことばのすべてを付けても。並べるつなぎの前後に空白を入れても', () => {
+    let turn = 0;
     for (const k1 of KINDS) {
       for (const k2 of KINDS) {
         if (k1 === k2) continue;
         for (const kj of KIND_JOIN) {
           for (const tail of TAILS) {
-            const p = `${k1[0]}${kj}${k2[0]}${tail}`;
-            const c = readCond(p);
-            expect({ kind: sorted(c.kind), words: c.words, aud: c.aud, area: c.area }, `「${p}」`).toEqual({ kind: sorted([...new Set([k1[1], k2[1]])]), words: [], aud: [], area: ['全国'] });
+            const [l, r] = LIST_JOINS.has(kj) ? PADS[turn++ % PADS.length]! : ['', ''];
+            for (const p of new Set([`${k1[0]}${kj}${k2[0]}${tail}`, `${k1[0]}${l}${kj}${r}${k2[0]}${tail}`])) {
+              const c = readCond(p);
+              expect({ kind: sorted(c.kind), words: c.words, aud: c.aud, area: c.area }, `「${p}」`).toEqual({ kind: sorted([...new Set([k1[1], k2[1]])]), words: [], aud: [], area: ['全国'] });
+            }
           }
         }
       }
@@ -346,14 +424,14 @@ describe('待ち受けの読み方：組み立てた言い方を、組み立て�
     for (const area of AREAS) {
       for (const aud of AUDS) {
         for (const w of WORDS) {
-          expectRead(build({ area, aud, words: [w], shape: [1], join: [], alt: [], kinds: [HOJO], kindJoin: [], toKind: 'の' }));
-          expectRead(build({ area, aud, words: [w, WORDS[(WORDS.indexOf(w) + 5) % WORDS.length]!], shape: [1, 1], join: [' '], alt: [], kinds: [HOJO], kindJoin: [], toKind: 'の' }));
-          expectRead(build({ area, aud, words: [w], shape: [1], join: [], alt: [], kinds: [KINDS[WORDS.indexOf(w) % KINDS.length]!], kindJoin: [], toKind: 'の', areaAt: 'afterAud' }));
-          expectRead(build({ area, aud, words: [w], shape: [1], join: [], alt: [], kinds: [HOJO], kindJoin: [], toKind: 'の', areaAt: 'end', endJoin: WORDS.indexOf(w) % 2 ? ' ' : 'の' }));
+          expectBuilt({ area, aud, words: [w], shape: [1], join: [], alt: [], kinds: [HOJO], kindJoin: [], toKind: 'の' });
+          expectBuilt({ area, aud, words: [w, WORDS[(WORDS.indexOf(w) + 5) % WORDS.length]!], shape: [1, 1], join: [' '], alt: [], kinds: [HOJO], kindJoin: [], toKind: 'の' });
+          expectBuilt({ area, aud, words: [w], shape: [1], join: [], alt: [], kinds: [KINDS[WORDS.indexOf(w) % KINDS.length]!], kindJoin: [], toKind: 'の', areaAt: 'afterAud' });
+          expectBuilt({ area, aud, words: [w], shape: [1], join: [], alt: [], kinds: [HOJO], kindJoin: [], toKind: 'の', areaAt: 'end', endJoin: WORDS.indexOf(w) % 2 ? ' ' : 'の' });
         }
         // ことばの無いもの（「中小企業向けの全国の補助金」「NPO向けの補助金の全国」）
         for (const areaAt of ['front', 'afterAud', 'end'] as const) {
-          expectRead(build({ area, aud, words: [], shape: [], join: [], alt: [], kinds: [HOJO], kindJoin: [], toKind: '', areaAt }));
+          expectBuilt({ area, aud, words: [], shape: [], join: [], alt: [], kinds: [HOJO], kindJoin: [], toKind: '', areaAt });
         }
       }
     }
@@ -364,9 +442,9 @@ describe('待ち受けの読み方：組み立てた言い方を、組み立て�
       for (const k of LOOSE) {
         for (const area of AREAS) {
           for (const tail of ['', 'など', '情報', 'の公募']) {
-            expectRead(build({ area, aud: NONE_AUD, words: [], shape: [], join: [], alt: [], kinds: [k], kindJoin: [], toKind: '', attach, tail }));
+            expectBuilt({ area, aud: NONE_AUD, words: [], shape: [], join: [], alt: [], kinds: [k], kindJoin: [], toKind: '', attach, tail });
           }
-          for (const w of WORDS) expectRead(build({ area, aud: NONE_AUD, words: [w], shape: [1], join: [], alt: [], kinds: [k, KINDS[2]!], kindJoin: ['と'], toKind: 'の', attach }));
+          for (const w of WORDS) expectBuilt({ area, aud: NONE_AUD, words: [w], shape: [1], join: [], alt: [], kinds: [k, KINDS[2]!], kindJoin: ['と'], toKind: 'の', attach });
         }
       }
     }
@@ -380,8 +458,8 @@ describe('待ち受けの読み方：組み立てた言い方を、組み立て�
       for (const tail of TAILS) {
         for (const w of WORDS) {
           const v = WORDS[(WORDS.indexOf(w) + 7) % WORDS.length]!;
-          expectRead(build({ area: NONE_AREA, aud: NONE_AUD, words: [w, v], shape: [1, 1], join: ['の'], alt: [], kinds: [HOJO], kindJoin: [], toKind: 'の', filler, tail }));
-          expectRead(build({ area: NONE_AREA, aud: NONE_AUD, words: [w, v], shape: [2], join: [], alt: ['と'], kinds: [HOJO, KINDS[2]!], kindJoin: ['と'], toKind: 'の', filler, tail }));
+          expectBuilt({ area: NONE_AREA, aud: NONE_AUD, words: [w, v], shape: [1, 1], join: ['の'], alt: [], kinds: [HOJO], kindJoin: [], toKind: 'の', filler, tail });
+          expectBuilt({ area: NONE_AREA, aud: NONE_AUD, words: [w, v], shape: [2], join: [], alt: ['と'], kinds: [HOJO, KINDS[2]!], kindJoin: ['と'], toKind: 'の', filler, tail });
         }
       }
     }
@@ -411,32 +489,78 @@ describe('待ち受けの読み方：組み立てた言い方を、組み立て�
     for (const w of ['男女平等', '機会均等', '高等教育']) expect(readCond(`${w}の法律`).words, w).toEqual([w]);
   });
 
-  it('英字・数字にはさまれた「&」と、数字にはさまれた「,」「/」は、ことばの一部。そうでなければ並べるつなぎ（「AI/DX」は「AI」か「DX」）', () => {
-    for (const w of ['R&D', 'M&A', 'Q&A', '1,000万円', '補助率1/2']) {
-      expect(wordSets(readCond(w)), w).toEqual([[w]]);
-      expect(wordSets(readCond(`${w}の補助金`)), w).toEqual([[w]]);
-    }
-    // 英字のあいだの「/」「,」は、並べたもの（どれか1つ）。全角でも同じ
-    for (const [q, set] of [
-      ['AI/DX', ['AI', 'DX']],
-      ['AI／DX', ['AI', 'DX']],
-      ['GX/DX', ['GX', 'DX']],
-      ['AI/IoT', ['AI', 'IoT']],
-      ['AI,DX,GX', ['AI', 'DX', 'GX']],
-      ['AI，DX', ['AI', 'DX']]
-    ] as const) {
-      expect(wordSets(readCond(q)), q).toEqual([set]);
-      expect(wordSets(readCond(`${q}の補助金`)), q).toEqual([set]);
+  it('「&」「,」「/」がことばの一部になるのは、決まった3つの形だけ（英字1文字どうしのあいだの「&」、空白を入れない位取りの「,」と数字のあいだの「/」）。ほかは並べるつなぎ', () => {
+    // 言い方と、読んだことばの組（組どうしは「どれも」、組の中は「どれか1つ」）。どれも、後ろに「の補助金」を付けても同じ
+    const rows: readonly (readonly [string, readonly (readonly string[])[]])[] = [
+      // 英字1文字どうしのあいだの「&」（その英字の外側に英字・数字が続かない）は、ことばの一部。前後に空白があっても、全角でも同じ
+      ['R&D', [['R&D']]],
+      ['R & D', [['R&D']]],
+      ['R &D', [['R&D']]],
+      ['R& D', [['R&D']]],
+      ['Ｒ＆Ｄ', [['R&D']]],
+      ['Ｒ ＆ Ｄ', [['R&D']]],
+      ['M&A', [['M&A']]],
+      ['M＆A', [['M&A']]],
+      ['Q&A', [['Q&A']]],
+      ['O&M', [['O&M']]],
+      ['研究R&D', [['研究R&D']]],
+      // どの「&」も英字1文字のあいだなら、続けても1つのことば
+      ['A&B&C', [['A&B&C']]],
+      ['A & B & C', [['A&B&C']]],
+      // その外：英字2文字以上・数字のとなりの「&」と、漢字のとなりの「&」は、並べるつなぎ（空白が有っても無くても）
+      ['AI&DX', [['AI', 'DX']]],
+      ['AI & DX', [['AI', 'DX']]],
+      ['AI＆DX', [['AI', 'DX']]],
+      ['AI ＆ DX', [['AI', 'DX']]],
+      ['AI &DX', [['AI', 'DX']]],
+      ['R&DX', [['R', 'DX']]],
+      ['R&D&AI', [['R&D', 'AI']]],
+      ['3&4', [['3', '4']]],
+      ['G7&G20', [['G7', 'G20']]],
+      ['研究&開発', [['研究', '開発']]],
+      // 位取りの「,」（1〜3けたの数字に、「,」と3けたの数字が続く。空白を入れないとき）は、ことばの一部。全角でも同じ
+      ['1,000万円', [['1,000万円']]],
+      ['１，０００万円', [['1,000万円']]],
+      ['12,345,678円', [['12,345,678円']]],
+      ['1,000,000円以下', [['1,000,000円以下']]],
+      // その外：位取りでない「,」と、空白を入れた「,」は、並べるつなぎ
+      ['2025,2026', [['2025', '2026']]],
+      ['2025, 2026', [['2025', '2026']]],
+      ['Web3,5G', [['Web3', '5G']]],
+      ['Web3, 5G', [['Web3', '5G']]],
+      ['令和8,9年度', [['令和8', '9年度']]],
+      ['令和8, 9年度', [['令和8', '9年度']]],
+      ['1,0000円', [['1', '0000円']]],
+      ['1, 000万円', [['1', '000万円']]],
+      ['AI,DX,GX', [['AI', 'DX', 'GX']]],
+      ['AI，DX', [['AI', 'DX']]],
+      // 数字のあいだの「/」（空白を入れないとき）は、ことばの一部
+      ['補助率1/2', [['補助率1/2']]],
+      ['2/3', [['2/3']]],
+      ['補助率1/2, 2/3', [['補助率1/2', '2/3']]],
+      // その外：空白を入れた「/」と、英字・漢字のとなりの「/」は、並べるつなぎ
+      ['1 / 2', [['1', '2']]],
+      ['補助率1 / 2', [['補助率1', '2']]],
+      ['AI/DX', [['AI', 'DX']]],
+      ['AI／DX', [['AI', 'DX']]],
+      ['GX/DX', [['GX', 'DX']]],
+      ['AI/IoT', [['AI', 'IoT']]],
+      ['IT/DX導入', [['IT', 'DX導入']]]
+    ];
+    for (const [q, sets] of rows) {
+      expect(wordSets(readCond(q)), q).toEqual(sets);
+      expect(wordSets(readCond(`${q}の補助金`)), q).toEqual(sets);
       expect(readCond(`${q}の補助金`).kind, q).toEqual(['補助金・助成金']);
     }
     expect(readCond('事業承継・M&A補助金')).toMatchObject({ words: ['事業承継・M&A'], kind: ['補助金・助成金'] });
+    expect(readCond('IT/DX導入補助金')).toMatchObject({ words: ['IT', 'DX導入'], kind: ['補助金・助成金'] });
     for (const sep of ['&', ',', '/']) {
       expect(wordSets(readCond(`建築${sep}DXの補助金`)), sep).toEqual([['建築', 'DX']]);
       expect(wordSets(readCond(`AI${sep}建築の補助金`)), sep).toEqual([['AI', '建築']]);
     }
   });
 
-  it('つなぎのことばの前後の空白は、つなぎの一部（空白が無いときと同じに読む）。空白だけなら、これまでどおり、どちらも要る', () => {
+  it('つなぎのことばの前後の空白は、つなぎの一部（空白が無いときと同じに読む。片側だけでも）。空白だけなら、これまでどおり、どちらも要る', () => {
     const pairs = [
       ['AI, DXの補助金', 'AI,DXの補助金'],
       ['AI / DX', 'AI/DX'],
@@ -451,7 +575,35 @@ describe('待ち受けの読み方：組み立てた言い方を、組み立て�
       ['法律 と 税', '法律と税'],
       ['東京都 、 大阪府 の補助金', '東京都、大阪府の補助金'],
       ['中小企業 や NPO 向けの補助金', '中小企業やNPO向けの補助金'],
-      ['建築　または　DXの補助金', '建築またはDXの補助金']
+      ['建築　または　DXの補助金', '建築またはDXの補助金'],
+      // 片側だけの空白（「と」「や」「か」も、ほかのつなぎと同じ）
+      ['AI とDX', 'AIとDX'],
+      ['AIと DX', 'AIとDX'],
+      ['AI とDXの補助金', 'AIとDXの補助金'],
+      ['AIと DXの補助金', 'AIとDXの補助金'],
+      ['再エネと 脱炭素の補助金', '再エネと脱炭素の補助金'],
+      ['再エネ と脱炭素の補助金', '再エネと脱炭素の補助金'],
+      ['こども や若者の法律', 'こどもや若者の法律'],
+      ['こどもや 若者の法律', 'こどもや若者の法律'],
+      ['省エネ か再エネ', '省エネか再エネ'],
+      ['省エネか 再エネ', '省エネか再エネ'],
+      ['東京都 と大阪府の補助金', '東京都と大阪府の補助金'],
+      ['補助金 と給付', '補助金と給付'],
+      ['子育て と介護の補助金', '子育てと介護の補助金'],
+      ['AI とこどもの補助金', 'AIとこどもの補助金'],
+      ['AI 、DX', 'AI、DX'],
+      ['建築または DX', '建築またはDX'],
+      // ことばの一部になる「&」（英字1文字どうしのあいだ）と、並べるつなぎの「&」「,」「/」も、前後の空白はつなぎの一部
+      ['R & D', 'R&D'],
+      ['R &D の補助金', 'R&Dの補助金'],
+      ['M & A の補助金', 'M&Aの補助金'],
+      ['A & B & C', 'A&B&C'],
+      ['AI & DX', 'AI&DX'],
+      ['AI & DX の補助金', 'AI&DXの補助金'],
+      ['2025, 2026', '2025,2026'],
+      ['Web3, 5G', 'Web3,5G'],
+      ['令和8, 9年度の補助金', '令和8,9年度の補助金'],
+      ['「AI」 / DX', '「AI」/DX']
     ] as const;
     for (const [spaced, plain] of pairs) {
       const a = readCond(spaced);
@@ -460,12 +612,93 @@ describe('待ち受けの読み方：組み立てた言い方を、組み立て�
     }
     expect(wordSets(readCond('AI, DXの補助金'))).toEqual([['AI', 'DX']]);
     expect(wordSets(readCond('AI / DX'))).toEqual([['AI', 'DX']]);
+    expect(wordSets(readCond('AI & DX'))).toEqual([['AI', 'DX']]);
     expect(wordSets(readCond('建築 か DX の補助金'))).toEqual([['建築', 'DX']]);
     expect(wordSets(readCond('再エネ と 脱炭素 の補助金'))).toEqual([['再エネ', '脱炭素']]);
+    expect(wordSets(readCond('AI とDXの補助金'))).toEqual([['AI', 'DX']]);
+    expect(wordSets(readCond('AIと DXの補助金'))).toEqual([['AI', 'DX']]);
+    // 「R & D」は「R」か「D」ではなく、「R&D」（1文字のことばを、どれか1つで待たない）
+    expect(wordSets(readCond('R & D'))).toEqual([['R&D']]);
+    expect(wordSets(readCond('M & A の補助金'))).toEqual([['M&A']]);
+    // 位取りの「,」と数字のあいだの「/」だけは、空白を入れれば並べるつなぎ（空白を入れないときだけ、ことばの一部）
+    for (const [spaced, plain, sets] of [
+      ['補助率1 / 2', '補助率1/2', [['補助率1', '2']]],
+      ['2 / 3', '2/3', [['2', '3']]],
+      ['1, 000万円の補助金', '1,000万円の補助金', [['1', '000万円']]]
+    ] as const) {
+      expect(wordSets(readCond(spaced)), spaced).toEqual(sets);
+      expect(wordSets(readCond(plain)), plain).toEqual([[plain.replace(/の補助金$/, '')]]);
+    }
     // 空白だけは、どちらも要る。かな書きのことばの中の「と」「や」「か」は、空白が無ければ分けない
     expect(wordSets(readCond('建築 DX'))).toEqual([['建築'], ['DX']]);
     expect(wordSets(readCond('AI DXの補助金'))).toEqual([['AI'], ['DX']]);
     expect(wordSets(readCond('ふるさと納税 見直し'))).toEqual([['ふるさと納税'], ['見直し']]);
+  });
+
+  it('片側だけに空白がある「と」「や」「か」が、そこにあるままで、かな書きのことばのはじめ・終わりなら、これまでどおり（空白で分けて読む）', () => {
+    // 「と」「や」「か」が、空白のとなりのかなのことばの一部（「とうもろこし」「ふるさと」「かご」「とひとり親」）：空白は、どちらも要るつなぎのまま
+    expect(wordSets(readCond('AI とうもろこし'))).toEqual([['AI'], ['とうもろこし']]);
+    expect(readCond('ふるさと 納税')).toMatchObject({ kind: ['税'], words: ['ふるさと'] });
+    expect(wordSets(readCond('やさい かご'))).toEqual([['やさい'], ['かご']]);
+    expect(wordSets(readCond('AIと とうもろこし'))).toEqual([['AI', 'とうもろこし']]);
+    // そこにあるままでは、つなぎのことば。空白の無い言い方では、前のかなのことばの一部か、後ろの「か」で「や」が名前の一部
+    // （「おかねとDX」「AIやかご」）：空白の無い言い方と同じに読む
+    for (const [spaced, plain] of [
+      ['おかね とDX', 'おかねとDX'],
+      ['AIや かご', 'AIやかご']
+    ] as const) {
+      const a = readCond(spaced);
+      const b = readCond(plain);
+      expect([a.kind, wordSets(a), a.aud, a.area], spaced).toEqual([b.kind, wordSets(b), b.aud, b.area]);
+    }
+  });
+
+  it('組み立てた言い方の、並べるつなぎの前後に空白（両側・片側、半角・全角）を入れても、空白が無いときと同じに読む（ことば2つの全部、地域と対象の全部、乱数の3000）', () => {
+    for (const a of WORDS) {
+      for (const b of WORDS) {
+        if (a.word === b.word) continue;
+        for (const alt of ALT) expectBuilt({ area: NONE_AREA, aud: NONE_AUD, words: [a, b], shape: [2], join: JOIN, alt: [alt], kinds: [HOJO], kindJoin: [], toKind: 'の' }, PADS.slice(0, 4));
+      }
+    }
+    for (const area of AREAS) {
+      for (const aud of AUDS) {
+        expectBuilt({ area, aud, words: [WORDS[0]!], shape: [1], join: [], alt: [], kinds: [HOJO], kindJoin: [], toKind: 'の' }, PADS);
+        expectBuilt({ area, aud, words: [], shape: [], join: [], alt: [], kinds: [HOJO, KINDS[2]!], kindJoin: ['または'], toKind: '', areaAt: 'end' }, PADS);
+      }
+    }
+    const r = rng(20261205);
+    const pick = <T,>(xs: readonly T[]): T => xs[Math.floor(r() * xs.length)]!;
+    const SHAPES: readonly (readonly number[])[] = [[2], [3], [2, 1], [1, 2], [1, 1]];
+    let read = 0;
+    for (let i = 0; i < 3000; i++) {
+      const shape = pick(SHAPES);
+      const need = shape.reduce((n, x) => n + x, 0);
+      const words: Part[] = [];
+      while (words.length < need) {
+        const w = pick(WORDS);
+        if (!words.some(x => x.word === w.word)) words.push(w);
+      }
+      const nk = Math.floor(r() * 3) + 1;
+      const kinds = Array.from({ length: nk }, () => pick(KINDS));
+      const ok = expectBuilt(
+        {
+          area: pick(AREAS),
+          aud: pick(AUDS),
+          words,
+          shape,
+          join: [pick(JOIN), pick(JOIN)],
+          alt: [pick(ALT), pick(ALT)],
+          kinds,
+          kindJoin: Array.from({ length: nk - 1 }, () => pick(KIND_JOIN)),
+          toKind: pick(TO_KIND),
+          tail: pick(TAILS),
+          areaAt: pick(['front', 'afterAud', 'end'] as const)
+        },
+        [pick(PADS)]
+      );
+      if (ok) read++;
+    }
+    expect(read).toBeGreaterThan(2000);
   });
 
   it('対象と並べた、対象でないことば（農家・学生・大学・団体・法人）は、ことばのまま（決まりの外。下書きでは、合わないわけとして数で見せる）', () => {
@@ -506,24 +739,22 @@ describe('待ち受けの読み方：組み立てた言い方を、組み立て�
       // 4つに1つは、はじめの種類に対象をじかに付ける（はじめの種類は、名前から種類をはずす種類）
       const attach = r() < 0.25 ? pick(ATTACH) : undefined;
       if (attach) kinds[0] = pick(LOOSE);
-      const ok = expectRead(
-        build({
-          area: pick(AREAS),
-          aud: pick(AUDS),
-          words,
-          shape,
-          join: [pick(JOIN), pick(JOIN)],
-          alt: [pick(ALT), pick(ALT)],
-          kinds,
-          kindJoin: Array.from({ length: nk - 1 }, () => pick(KIND_JOIN)),
-          toKind: pick(TO_KIND),
-          filler: pick(FILLERS),
-          tail: pick(TAILS),
-          areaAt: pick(['front', 'front', 'afterAud', 'end'] as const),
-          endJoin: pick(['の', ' ']),
-          attach
-        })
-      );
+      const ok = expectBuilt({
+        area: pick(AREAS),
+        aud: pick(AUDS),
+        words,
+        shape,
+        join: [pick(JOIN), pick(JOIN)],
+        alt: [pick(ALT), pick(ALT)],
+        kinds,
+        kindJoin: Array.from({ length: nk - 1 }, () => pick(KIND_JOIN)),
+        toKind: pick(TO_KIND),
+        filler: pick(FILLERS),
+        tail: pick(TAILS),
+        areaAt: pick(['front', 'front', 'afterAud', 'end'] as const),
+        endJoin: pick(['の', ' ']),
+        attach
+      });
       if (ok) read++;
     }
     // 長すぎて見なかったもの（60文字より長い）は、一部だけ

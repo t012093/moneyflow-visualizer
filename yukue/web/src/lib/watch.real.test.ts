@@ -13,6 +13,7 @@ import {
   dropWords,
   gapNote,
   hitsOf,
+  isSavable,
   readCond,
   standPhrase,
   wordGroupFacts,
@@ -20,6 +21,7 @@ import {
   wordMissesOf,
   wordMissText,
   wordMissWholeText,
+  wordsOffCount,
   wordSets,
   type Condition
 } from './watch.ts';
@@ -194,19 +196,28 @@ const PHRASES: readonly (readonly [string, Shape])[] = [
   ['中小企業や農家向けの補助金', shape({ kind: [SUBSIDY], aud: ['事業者'], words: [['農家']] })],
   ['個人や学生向けの給付', shape({ kind: ['給付'], aud: ['個人'], words: [['学生']] })],
   ['自治体と大学向けの補助金', shape({ kind: [SUBSIDY], aud: ['自治体'], words: [['大学']] })],
-  // 英字・数字にはさまれた「&」と、数字にはさまれた「,」は、ことばの一部。英字のあいだの「/」「,」は、並べたもの（どれか1つ）
+  // 英字1文字どうしのあいだの「&」、位取りの「,」、数字のあいだの「/」は、ことばの一部。ほかの「&」「,」「/」は、並べたもの（どれか1つ）
   ['R&D', shape({ words: [['R&D']] })],
   ['R&Dの補助金', shape({ kind: [SUBSIDY], words: [['R&D']] })],
+  ['R & Dの補助金', shape({ kind: [SUBSIDY], words: [['R&D']] })],
   ['M&A', shape({ words: [['M&A']] })],
   ['事業承継・M&A補助金', shape({ kind: [SUBSIDY], aud: ['事業者'], words: [['事業承継・M&A']] })],
   ['1,000万円以下の補助金', shape({ kind: [SUBSIDY], words: [['1,000万円以下']] })],
+  ['補助率1/2の補助金', shape({ kind: [SUBSIDY], words: [['補助率1/2']] })],
   ['AI/DXの補助金', shape({ kind: [SUBSIDY], words: [['AI', 'DX']] })],
   ['GX/DXの補助金', shape({ kind: [SUBSIDY], words: [['GX', 'DX']] })],
   ['AI,DX,GXの補助金', shape({ kind: [SUBSIDY], words: [['AI', 'DX', 'GX']] })],
-  // つなぎのことばの前後の空白は、つなぎの一部
+  ['AI&DXの補助金', shape({ kind: [SUBSIDY], words: [['AI', 'DX']] })],
+  ['令和8,9年度の補助金', shape({ kind: [SUBSIDY], words: [['令和8', '9年度']] })],
+  // つなぎのことばの前後の空白は、つなぎの一部（片側だけでも）
   ['AI, DXの補助金', shape({ kind: [SUBSIDY], words: [['AI', 'DX']] })],
+  ['AI & DX の補助金', shape({ kind: [SUBSIDY], words: [['AI', 'DX']] })],
+  ['AI とDXの補助金', shape({ kind: [SUBSIDY], words: [['AI', 'DX']] })],
+  ['AIと DXの補助金', shape({ kind: [SUBSIDY], words: [['AI', 'DX']] })],
+  ['令和8, 9年度の補助金', shape({ kind: [SUBSIDY], words: [['令和8', '9年度']] })],
   ['建築 または DX の補助金', shape({ kind: [SUBSIDY], words: [['建築', 'DX']] })],
   ['再エネ と 脱炭素 の補助金', shape({ kind: [SUBSIDY], words: [['再エネ', '脱炭素']] })],
+  ['再エネ と脱炭素の補助金', shape({ kind: [SUBSIDY], words: [['再エネ', '脱炭素']] })],
   // ことばの後ろの「等」、種類の後ろの「まとめ」「制度」、並べるつなぎ「もしくは」「あるいは」
   ['AI等の補助金', shape({ kind: [SUBSIDY], words: [['AI']] })],
   ['AIなどの補助金', shape({ kind: [SUBSIDY], words: [['AI']] })],
@@ -244,6 +255,13 @@ describe('実際のデータで、待ち受けの条件に合うものの数', (
     expect(n.get('建築　DXの補助金')).toBe(n.get('建築のDXの補助金'));
     expect(n.get('建築 DX')).toBeGreaterThanOrEqual(n.get('建築のDXの補助金')!);
     expect(n.get('AI 半導体')).toBeLessThanOrEqual(Math.min(n.get('AI')!, n.get('半導体')!));
+  });
+
+  it('データによらない決まり：並べるつなぎは、空白が有っても無くても、片側だけでも、「&」「,」「/」「と」で同じ数', () => {
+    for (const p of ['AI&DXの補助金', 'AI & DX の補助金', 'AI, DXの補助金', 'AI とDXの補助金', 'AIと DXの補助金']) expect(n.get(p), p).toBe(n.get('AI/DXの補助金'));
+    expect(n.get('令和8, 9年度の補助金')).toBe(n.get('令和8,9年度の補助金'));
+    expect(n.get('再エネ と脱炭素の補助金')).toBe(n.get('再エネ と 脱炭素 の補助金'));
+    expect(n.get('R & Dの補助金')).toBe(n.get('R&Dの補助金'));
   });
 
   it('データによらない決まり：「または」「および」は「と」と同じ。種類の後ろの「など」「情報」「公募」「等」と「全国」は、言わないのと同じ', () => {
@@ -375,6 +393,48 @@ describe('実際のデータで、第4回の言い方', () => {
     // いまのデータに、そういう組み合わせが実際にある
     expect(found).toBeGreaterThan(0);
   });
+
+  it('ことばをどれもはずす行の決まり（総当たり）：組が2つ以上で、どの組を1つはずしても0件、ことばをどれもはずすと1件以上のときだけ出る。数は、ことばの無い条件の総当たりの数。札と下書きで同じ', () => {
+    const vocab = ['法律案', '意見募集', '検討会', '税制', '改正', '報告書', '住宅', '高齢者', '介護', '観光', '防災', '医療', '商法', '宅配便', '省エネ', 'AI', 'DX', '蓄電池', '水素', '建築'];
+    const phrases: string[] = [];
+    for (const a of vocab) for (const b of vocab) if (a !== b) for (const k of ['の補助金', 'の給付', '']) phrases.push(`${a}の${b}${k}`);
+    // 組が3つ（組の中を「か」でつないだものも）
+    for (let i = 0; i + 2 < vocab.length; i++) phrases.push(`${vocab[i]}の${vocab[i + 1]}の${vocab[i + 2]}の補助金`, `${vocab[i]}か${vocab[i + 1]}の${vocab[i + 2]}の補助金`);
+    const key = (c: Condition): string => JSON.stringify([c.kind, wordSets(c), c.aud, c.theme, c.area]);
+    let whole = 0;
+    let three = 0;
+    let beside = 0;
+    for (const q of phrases) {
+      const c = readCond(q);
+      if (!c.words.length || !isSavable(c) || count(c) > 0) continue;
+      const facts = wordGroupFacts(c, index, TODAY, model.themeName);
+      const draft = wordMissesOf(c, index, TODAY, model.themeName);
+      const card = wordMissesOf(c, index, TODAY, model.themeName, true);
+      const none = dropWords(c, c.words);
+      const off = wordsOffCount(c, index, TODAY, model.themeName);
+      // 行の数は、ことばの無い条件（種類・対象・地域だけ）を、総当たりで数えた数。ことばのほかに条件が無ければ、数は無い
+      expect(off, q).toBe(isSavable(none) ? brute(shape({ kind: none.kind, aud: none.aud, area: none.area })) : null);
+      // 札（はずせる組だけ）と下書きで、同じ行
+      expect(card.whole, q).toEqual(draft.whole);
+      // 出るのは、決まりのとおりのときだけ
+      expect(!!draft.whole, q).toBe(wordSets(c).length >= 2 && !!off && facts.every(f => !f.rest));
+      if (!draft.whole) continue;
+      whole++;
+      if (wordSets(c).length >= 3) three++;
+      if (draft.shown.length) beside++;
+      // ボタンのあとは、ことばの無い条件そのもの（保存できる）。合う数は、行の数
+      const next = dropWords(c, draft.whole.words);
+      expect(isSavable(next), q).toBe(true);
+      expect(key(next), q).toBe(key(none));
+      expect(count(next), q).toBe(draft.whole.rest);
+      // 数が1件以上の行とは並ばない（並ぶのは、どの題にも無く、はずしても0件の組の行だけ）
+      expect([...draft.shown, ...card.shown].every(f => !f.rest), q).toBe(true);
+    }
+    // いまのデータに、組が2つ・3つのもの、どの題にも無い組の行と並ぶものが、実際にある
+    expect(whole).toBeGreaterThan(0);
+    expect(three).toBeGreaterThan(0);
+    expect(beside).toBeGreaterThan(0);
+  });
 });
 
 /*
@@ -487,5 +547,34 @@ describe('前の読み方で保存された条件（表のことばのすべて�
     }
     // 対象そのものが前の読み方に無ければ、それは言う（「個人」）
     expect(rows.find(x => x.raw === '法人や個人の補助金')!.note).toContain('「個人」は、この条件に入っていません。');
+  });
+
+  it('対象と並べたことばのほかに入れたことばがあっても（「蓄電池の法人や個人の補助金」）、「いまはありません」と言うのは、並べたことばだけを除いた条件に合うものが無いときだけ。入れ直すようには言わない', () => {
+    let said = 0;
+    let quiet = 0;
+    for (const w of ['建築', '蓄電池', '省エネ', 'AI', '住宅', '水素', '観光', '介護', 'DX', '防災', '医療', '教育']) {
+      for (const [q, beside] of [
+        [`${w}の法人や個人の補助金`, '法人'],
+        [`法人や個人の${w}の補助金`, '法人'],
+        [`${w}の個人や学生向けの給付`, '学生']
+      ] as const) {
+        const old = mainRead(q);
+        expect(condGap(old).narrow, q).toBe(true);
+        // 並べたことば（「法人」「学生」）だけを除いた、いまの読み方の条件：対象「個人」と、入れたことば
+        const now = readCond(q);
+        const typed = dropWords(now, [beside]);
+        expect(typed.aud, q).toContain('個人');
+        expect(typed.words, q).toEqual([w]);
+        const note = gapNote(old, count) ?? '';
+        expect(note, q).not.toMatch(/入れ直/);
+        const dead = count(typed) === 0 && count(old) > 0;
+        expect(note.includes('いまはありません'), `${q}：${note}（${count(typed)}件・札${count(old)}件）`).toBe(dead);
+        if (dead) said++;
+        else if (count(typed) > 0) quiet++;
+      }
+    }
+    // いまのデータに、どちらの場合も実際にある（「蓄電池」：対象だけの条件にも0件。「建築」：対象だけの条件には合うものがある）
+    expect(said).toBeGreaterThan(0);
+    expect(quiet).toBeGreaterThan(0);
   });
 });

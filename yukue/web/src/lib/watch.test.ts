@@ -199,6 +199,42 @@ describe('ことばを条件に読みかえる', () => {
     expect(back).toEqual([old]);
   });
 
+  it('対象と並べたことばを狭く読むだけの札（narrow）は、入れ直すようには言わない。「いまはありません」は、並べたことばを除いた条件に合うものが無く、札には合うものがあるときだけ', () => {
+    // 前の読み方の「法人や個人の補助金」：種類だけ（「個人」を対象として読まなかった）。いまの読み方は、対象「個人」とことば「法人」の両方が要る
+    const old: Condition = { id: 'sn', q: '法人や個人の補助金', kind: ['補助金・助成金'], words: [], aud: [], theme: [], area: ['全国'] };
+    expect(condGap(old)).toEqual({ missing: ['個人'], extra: [], narrow: true });
+    // 数は手で決める：札の数（saved）と、ことばの無い対象「個人」だけの条件の数（audOnly）。ほかの条件は、どれも99件
+    const asked: Condition[] = [];
+    const counter =
+      (saved: number, audOnly: number) =>
+      (x: Condition): number => {
+        asked.push(x);
+        if (x === old) return saved;
+        return x.aud.map(baseLabel).includes('個人') && !x.words.length && x.kind.includes('補助金・助成金') ? audOnly : 99;
+      };
+    const said = '入れたことばのとおりの条件に合うものは、いまはありません。';
+    // 対象だけの条件に合うものがあれば、ちがいだけを言う
+    expect(gapNote(old, counter(94, 83))).toBe('「個人」は、この条件に入っていません。');
+    // 数えたのは、並べたことば「法人」を除いた条件（「法人」と「個人」の両方が要る条件ではない）
+    expect(asked.some(x => x !== old && x.words.length > 0)).toBe(false);
+    expect(asked.some(x => x !== old && x.aud.map(baseLabel).includes('個人') && !x.words.length)).toBe(true);
+    // 対象だけの条件にも合うものが無く、札には合うものがあれば、それは言う
+    expect(gapNote(old, counter(94, 0))).toBe(`「個人」は、この条件に入っていません。${said}`);
+    // 札にも合うものが無ければ（守るものが無い）、ちがいだけ。数を渡さなくても、入れ直すようには言わない
+    expect(gapNote(old, counter(0, 0))).toBe('「個人」は、この条件に入っていません。');
+    expect(gapNote(old)).toBe('「個人」は、この条件に入っていません。');
+    // 並べたことばのほかに、入れたことば（「蓄電池」）があれば、それは除かずに数える
+    const extra: Condition = { ...old, id: 'sx', q: '蓄電池の法人や個人の補助金' };
+    expect(condGap(extra)).toEqual({ missing: ['個人', '蓄電池'], extra: [], narrow: true });
+    const typed =
+      (n: number) =>
+      (x: Condition): number =>
+        x === extra ? 94 : x.aud.map(baseLabel).includes('個人') && x.words.join() === '蓄電池' ? n : 99;
+    expect(gapNote(extra, typed(0))).toBe(`「個人」「蓄電池」は、この条件に入っていません。${said}`);
+    expect(gapNote(extra, typed(4))).toBe('「個人」「蓄電池」は、この条件に入っていません。');
+    for (const n of [0, 4]) expect(gapNote(extra, typed(n))).not.toMatch(/入れ直/);
+  });
+
   it('下書きで、入れたことばから読んだ欄をはずしたら、名前も残った欄から作り直す（名前が条件より多くを約束しない）', () => {
     const d = readCond('東京都の建築の補助金');
     const noWord = dropFromCond(d, 'words', 0);

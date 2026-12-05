@@ -259,6 +259,28 @@ describe('AIに聞く：ウォッチの聞き方', () => {
     expect(third.ask('省エネの補助金が出たら教えて').text).toContain('「省エネ」は、この条件に入っていません。入れたことばのとおりにするには、この待ち受けをやめて、入れ直してください。');
   });
 
+  it('前の読み方で保存した、対象と並べたことばのある近い条件（「法人や個人の補助金」）には、入れ直すようには言わない。「いまはありません」は、並べたことばを除いた条件に合うものが無いときだけ（ウォッチの札と同じ一言）', () => {
+    const n = (q: string, m: ReturnType<typeof setup>['model']) => hitsOf(readCond(q), m.watchIndex, TODAY, m.themeName).length;
+    // 前の読み方は、どちらも種類だけ（「個人」を対象として読まず、「法人」「蓄電池」も捨てた）
+    const legacy = (id: string, q: string) => ({ id, q, kind: ['補助金・助成金'], words: [], aud: [], theme: [], area: ['全国'] });
+    // 対象「個人」だけの条件に合うものがある：ちがいだけを言う
+    const a = setup();
+    a.store.addCondition(legacy('sn1', '法人や個人の補助金'));
+    expect(n('個人向けの補助金', a.model)).toBeGreaterThan(0);
+    const at = a.ask('法人や個人の補助金が出たら教えて').text;
+    expect(at).toContain('すでに、近い条件で待ち受けています：「法人や個人の補助金」');
+    expect(at.split('\n')).toContain('「個人」は、この条件に入っていません。');
+    expect(at).not.toMatch(/入れ直|いまはありません/);
+    // 入れたことば「蓄電池」と対象「個人」の条件には合うものが無く、札には合うものがある：それは言う。入れ直すようには言わない
+    const b = setup();
+    b.store.addCondition(legacy('sn2', '蓄電池の法人や個人の補助金'));
+    expect(n('個人向けの蓄電池の補助金', b.model)).toBe(0);
+    expect(n('補助金', b.model)).toBeGreaterThan(0);
+    const bt = b.ask('蓄電池の法人や個人の補助金が出たら教えて').text;
+    expect(bt.split('\n')).toContain('「個人」「蓄電池」は、この条件に入っていません。入れたことばのとおりの条件に合うものは、いまはありません。');
+    expect(bt).not.toMatch(/入れ直/);
+  });
+
   it('地域だけを言ったときは、待ち受けに足さず、何が要るかを言う', () => {
     const { ask, store } = setup();
     expect(ask('東京都が出たら教えて').text).toContain('「東京都」は地域だけなので、待ち受けにできません。');
@@ -917,13 +939,15 @@ describe('AIに聞く：AIが書いた題の案件を、題を引かずに聞く
     return { store, model, ask, late };
   }
 
-  it('ウォッチの案件のカードの「その後は？」：アドレスをその案件にして（#watch/案件）「この件」で聞くと、その案件に答える。画面の1行に題と札', () => {
+  it('ウォッチの案件のカードの「その後は？」：その案件を指してウォッチの画面を開き（store.showMatter。#watch/案件）「この件」で聞くと、その案件に答える。画面の1行に題と札', () => {
     const { store, model, ask } = setupAiMatter();
     store.watchMatter(AI);
     store.go('watch');
     // アドレスが案件を指していなければ、「この件」はどれか決めない
     expect(ask('この件は、その後どうなった？').text).not.toContain(AI_T);
-    store.setArg(textArg(AI));
+    // カードのボタンと同じ動かし方（人が書いた題の答えが動かすのと同じ）
+    store.showMatter(AI);
+    expect(store.getState().arg).toBe(textArg(AI));
     const a = ask('この件は、その後どうなった？');
     expect(a.text).toMatch(new RegExp(`^［AI要約］「${AI_T}」の意見募集は12月11日まで（あと9日）です。`));
     expect(a.action?.run).toEqual({ kind: 'watch', id: AI });

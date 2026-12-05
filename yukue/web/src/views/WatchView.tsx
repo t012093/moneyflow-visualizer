@@ -9,14 +9,14 @@
  * 案件のファイル（data/matters.json）は、起動のあとに届くことがある。届くまで・読めなかったときは、追っている案件を
  * 「見当たりません」とは言わず、読み込んでいる・読めなかったと書く（「見当たりません」は、読めたファイルに無いときと、ファイルがまだ無いときだけ）。
  */
-import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { Fragment, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { Chip, Dot, SrcLink, SrcLinks } from '../components/Bits.tsx';
 import { FileNote, fileUnsure, fileWaits, watchNeeds } from '../components/FileNote.tsx';
 import { CutPast } from '../components/FindBits.tsx';
 import { Ic, type IconName } from '../components/Icons.tsx';
 import { revealElement } from '../components/reveal.ts';
 import { SaveNote } from '../components/Unsaved.tsx';
-import { AiAfter, AiTag, CallChip, CallCut, KeepDates } from '../components/UpdateBits.tsx';
+import { AI_ARRANGED, AiAfter, AiTag, CallChip, CallCut, KeepDates } from '../components/UpdateBits.tsx';
 import { DeadlineButton, OpenPoints, THEME_SCOPE_NOTE } from '../components/WatchBits.tsx';
 import { isThemeId, typeInfo } from '../content.ts';
 import { fileStatus } from '../data/load.ts';
@@ -61,9 +61,9 @@ import {
   wordLines,
   wordSets
 } from '../lib/watch.ts';
-import { aiWritten, matterAi, matterCall, matterStepName, safeLinks, stepLabel } from '../lib/updates.ts';
+import { AI_MARK_TEXT, aiWritten, matterAi, matterCall, matterStepName, safeLinks, stepLabel } from '../lib/updates.ts';
 import { useApp, useUi } from '../state/context.ts';
-import { argText, textArg } from '../state/route.ts';
+import { argText } from '../state/route.ts';
 import type { Matter, MatterNext, ThemeId } from '../types.ts';
 // 締切の札で、制度のカードと同じ手順の期限の札（.fd-cut・.fd-cutpast）を使う
 import '../styles/find.css';
@@ -393,12 +393,15 @@ function AddMatterChip({ m, onAdd }: { m: Matter; onAdd: (id: string) => void })
   // 同じ公募の制度に、締切より前の手順の期限があれば、そのことも（政策の動きのカードと同じ。lib/callProgram.ts）
   const call = matterCall(m, model.upById, today, u => callProgram(u, model));
   return (
-    // 手順の期限を言い足すと長くなるので、入らなければ状態を題の下の行に（日付と短いかっこ書きは折らない）
-    <button className={call?.cut ? 'chip wc w-addc w-addc-cut' : 'chip wc w-addc'} type="button" id={`wa-${m.id}`} onClick={() => onAdd(m.id)}>
-      <Ic name="eye" />
-      <span className="sr">ウォッチに足す：</span>
-      <span>{m.title}</span>
-      {matterAi(m, model.upById) && <AiTag />}
+    // 手順の期限を言い足すと長くなるので、入らなければ状態を題の下の行に（日付と短いかっこ書きは折らない）。
+    // 目の印と題（と札）は1つのかたまり（.w-addc-h）にして、題が長くて折り返しても、印は題の横に残す（となりの札と同じ形）
+    <button className={call?.cut ? 'chip wc w-addc w-addm w-addc-cut' : 'chip wc w-addc w-addm'} type="button" id={`wa-${m.id}`} onClick={() => onAdd(m.id)}>
+      <span className="w-addc-h">
+        <Ic name="eye" />
+        <span className="sr">ウォッチに足す：</span>
+        <span>{m.title}</span>
+        {matterAi(m, model.upById) && <AiTag />}
+      </span>
       <small>{call ? <KeepDates text={call.short} /> : matterStepName(m)}</small>
     </button>
   );
@@ -521,10 +524,13 @@ function MatterCard(props: {
             className="mini"
             type="button"
             onClick={() => {
-              // AIが書いた題は、聞いた文（自分の吹き出し）に引かない（札を付けられない）。アドレスをこの案件にして（#watch/案件）、
-              // 「この件」で聞く（かんたん応答は、アドレスの案件として答える。AIのサーバーには、画面の1行で、この案件の題が届く）
+              // AIが書いた題は、聞いた文（自分の吹き出し）に引かない（札を付けられない）。人が書いた題の答えが動かすのと同じく、
+              // この案件を指してウォッチの画面を開き（store.showMatter。#watch/案件 を履歴に積むので、「戻る」で押す前の場所と、
+              // 上に出していたほかの案件の中身に戻る）、「この件」で聞く（かんたん応答は、アドレスの案件として答える。
+              // AIのサーバーには、画面の1行で、この案件の題が届く）。答えを待っているあいだは、人の題と同じく何もしない
               if (!ai) return void chat.ask(`「${m.title}」は、その後どうなった？`);
-              store.setArg(textArg(m.id));
+              if (chat.getState().busy) return;
+              store.showMatter(m.id);
               void chat.ask('この件は、その後どうなった？');
             }}
           >
@@ -718,10 +724,11 @@ function StageTrack(props: { m: Matter; seen: string; today: string; onEvent: (i
             {/* 段階の名前は、状態を言わない呼び名（「公募中」→「公募」）。受付の、きょうの状態は、案件の上の印 */}
             <span className="tk-l">{stepLabel(x)}</span>
             {latest ? (
+              // 押す前に出る文（title）は出来事の文。AIが書いた動きから作った文なら、これまでの経過の行の札と同じく、前に［AI要約］
               <button
                 className="tk-d tk-b"
                 type="button"
-                title={latest.e.text}
+                title={`${aiWritten(latest.e.updateId ? model.upById.get(latest.e.updateId) : null) ? AI_MARK_TEXT : ''}${latest.e.text}`}
                 aria-label={`${stepLabel(x)}（${eventDateLabel(latest.e.date, today)}）の内容を見る`}
                 onClick={() => props.onEvent(latest.idx)}
               >
@@ -739,18 +746,32 @@ function StageTrack(props: { m: Matter; seen: string; today: string; onEvent: (i
             {qs.length > 0 && (
               <span className="tk-q">
                 <small>未定</small>
-                {qs.map((o, k) => (
-                  <button
-                    key={k}
-                    className={`qchip ${o.basis}`}
-                    type="button"
-                    title={`${o.q}：${BASIS[o.basis]}`}
-                    aria-label={`まだ決まっていないこと：${o.q}（${BASIS[o.basis]}）`}
-                    onClick={props.onOpen}
-                  >
-                    {o.s || o.q}
-                  </button>
-                ))}
+                {/*
+                 * AIが整理した点（by が 'ai'）は、札のすぐあとに、一覧と同じ「AIが整理」の札。押す前に出る文と読み上げの名前にも、チャットの行と同じく添える。
+                 * 札と「AIが整理」の札は1つに包む（並びが折り返しても、「AIが整理」だけが次の行に離れない）
+                 */}
+                {qs.map((o, k) => {
+                  const ai = o.by === 'ai';
+                  const chip = (
+                    <button
+                      className={`qchip ${o.basis}`}
+                      type="button"
+                      title={`${o.q}：${BASIS[o.basis]}${ai ? `（${AI_ARRANGED}）` : ''}`}
+                      aria-label={`まだ決まっていないこと：${o.q}（${BASIS[o.basis]}）${ai ? `（${AI_ARRANGED}）` : ''}`}
+                      onClick={props.onOpen}
+                    >
+                      {o.s || o.q}
+                    </button>
+                  );
+                  return ai ? (
+                    <span key={k} className="tk-qa">
+                      {chip}
+                      <AiTag arranged />
+                    </span>
+                  ) : (
+                    <Fragment key={k}>{chip}</Fragment>
+                  );
+                })}
               </span>
             )}
           </li>
@@ -1212,10 +1233,11 @@ function HitRow({ h, fresh }: { h: Hit; fresh: boolean }) {
   return (
     <div className="whit">
       <p className="w-row-t">
+        {/* AIが書いた題なら、札はボタンの中（読み上げのボタンの名前にも「AI要約」が入る。ほかの行の題のボタンと同じ） */}
         <button className="w-lk" type="button" onClick={() => openCandidate(store, c)}>
           {c.title}
+          {c.ai && <AiTag />}
         </button>
-        {c.ai && <AiTag />}
         {fresh && <NewPill />}
       </p>
       <p className="w-row-m">
@@ -1337,14 +1359,18 @@ function DeadlineRow({ d, today }: { d: DeadlineTile; today: string }) {
       </span>
       <div className="w-row-b">
         <p className="w-row-t">
+          {/* AIが書いた題なら、札は題のボタンの中（読み上げのボタンの名前にも「AI要約」が入る） */}
           {open ? (
             <button className="w-lk" type="button" onClick={open}>
               {d.title}
+              {d.ai && <AiTag />}
             </button>
           ) : (
-            d.title
+            <>
+              {d.title}
+              {d.ai && <AiTag />}
+            </>
           )}
-          {d.ai && <AiTag />}
         </p>
         {/* 過ぎた手順の期限を先に、まだの手順の期限はそのあとに（札の組、制度の受付の文、チャットのことばと同じ順） */}
         {d.stepPast && facts && <CutPast p={facts} today={today} />}
@@ -1368,10 +1394,11 @@ function DeadlineRow({ d, today }: { d: DeadlineTile; today: string }) {
           {c?.url && <SrcLink link={{ name: c.urlName || '公式のページ', url: c.url }} />}
         </p>
       </div>
+      {/* 読み上げの名前も題を引くので、AIが書いた題なら、チャットの文と同じ［AI要約］を前に（札は見えるところだけなので） */}
       <button
         className="icon-btn w-x"
         type="button"
-        aria-label={`「${d.title}」の締切のウォッチをやめる`}
+        aria-label={`${d.ai ? AI_MARK_TEXT : ''}「${d.title}」の締切のウォッチをやめる`}
         title="やめる"
         onClick={() => {
           store.toggleDeadline(d.key);

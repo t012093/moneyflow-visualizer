@@ -150,7 +150,7 @@ const onlyHere = (ctx: ChatContext, has: (w: WatchState) => boolean): boolean =>
 
 /**
  * 「この件」と聞かれたときの相手：「政策の動き」で開いている項目の案件、ウォッチの画面でアドレスが指している案件（#watch/案件。
- * ウォッチの案件のカードの「その後は？」は、AIが書いた題を聞いた文に引かないので、アドレスをその案件にしてから「この件」で聞く）
+ * ウォッチの案件のカードの「その後は？」は、AIが書いた題を聞いた文に引かないので、その案件を指してウォッチの画面を開いてから（store.showMatter）「この件」で聞く）
  */
 function ctxMatter(ctx: ChatContext): Matter | null {
   const { state, model } = ctx;

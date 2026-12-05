@@ -33,6 +33,7 @@ import { routeHref } from '../state/route.ts';
 import type { Program, SourceLink } from '../types.ts';
 import { Dot, SrcLink } from './Bits.tsx';
 import { Ic, type IconName } from './Icons.tsx';
+import { KeepDates } from './KeepDates.tsx';
 import { DeadlineButton } from './WatchBits.tsx';
 
 /** 段階の印の形 */
@@ -236,7 +237,10 @@ export function CutChip({ p, today }: { p: Program; today: string }) {
   );
 }
 
-/** ウォッチの締切の札でも使う（その札の締切で読むので、受付の事実だけを受け取る） */
+/**
+ * ウォッチの締切の札でも使う（その札の締切で読むので、受付の事実だけを受け取る）。
+ * 狭い画面でも、日付と短いかっこ書き（「12月4日」「（様式4）」）は途中で折らない（KeepDates）
+ */
 export function CutPast({ p, today }: { p: Pick<Program, 'status' | 'deadline' | 'cutoffs'>; today: string }) {
   const { passed } = cutoffOf(p, today);
   if (!passed) return null;
@@ -244,7 +248,9 @@ export function CutPast({ p, today }: { p: Pick<Program, 'status' | 'deadline' |
     <p className="fd-cutpast">
       <Ic name="clock" />
       <span>
-        <b>{`${cutPastText(passed)}。`}</b>
+        <b>
+          <KeepDates text={`${cutPastText(passed)}。`} />
+        </b>
         {CUT_PAST_NOTE}
       </span>
     </p>

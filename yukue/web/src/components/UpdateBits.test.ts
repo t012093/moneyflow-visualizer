@@ -2,6 +2,7 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import { AI_MARK } from '../lib/updates.ts';
+import { CutPast } from './FindBits.tsx';
 import { AiAfter, KeepDates } from './UpdateBits.tsx';
 
 /** 札を［札］に置きかえた、行の文（札がどの文字のあとに来るか） */
@@ -58,5 +59,19 @@ describe('行の中の短いかっこ書きと日付と年度と残りの日数�
   it('札を付ける行（AiAfter）でも、日付は折らない。札の位置は変わらない', () => {
     expect(renderToStaticMarkup(createElement(AiAfter, { text: `${'AIの題'}の締切は12月15日`, ai: 'AIの題' }))).toMatch(/^AIの題<span class="tag up-ai"[^>]*>[^<]*<\/span>の締切は<span class="up-nw">12月15日<\/span>$/);
     expect(lineOf('締切が近づいています（あと9日）')).toBe('締切が近づいています（あと9日）');
+  });
+});
+
+describe('手順の期限を過ぎたことの1文（FindBits.tsx の CutPast。制度のカード・政策の動きのカード・ウォッチの案件と締切の札）', () => {
+  const p = { status: 'open' as const, deadline: '2026-12-15', cutoffs: [{ what: '事業支援計画書（様式4）の発行依頼', date: '2026-12-04' }] };
+
+  it('日付と短いかっこ書きは、狭い画面でも途中で折らない（KeepDates と同じ囲み）。文の字は変えない', () => {
+    const html = renderToStaticMarkup(createElement(CutPast, { p, today: '2026-12-05' }));
+    expect(html).toContain('<b>事業支援計画書<span class="up-nw">（様式4）</span>の発行依頼は<span class="up-nw">12月4日</span>で締め切られました。</b>');
+    expect(html.replace(/<[^>]+>/g, '')).toBe('事業支援計画書（様式4）の発行依頼は12月4日で締め切られました。すでに依頼した人だけが申請できます。');
+  });
+
+  it('期限の前は、何も出さない', () => {
+    expect(renderToStaticMarkup(createElement(CutPast, { p, today: '2026-12-04' }))).toBe('');
   });
 });
