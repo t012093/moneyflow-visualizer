@@ -1,3 +1,4 @@
+/// <reference types="vitest/config" />
 import { createHash } from 'node:crypto';
 import { createReadStream, readFileSync, statSync } from 'node:fs';
 import { dirname, resolve, sep } from 'node:path';
@@ -152,6 +153,12 @@ export default defineConfig(({ mode }) => {
       // 画面のフォルダーの外では、コネクターの道具の一覧（サーバーが書き出した JSON）だけを読ませる
       fs: { allow: [here, resolve(here, '../server/connector-tools.json')] }
     },
-    preview: { host: '127.0.0.1' }
+    preview: { host: '127.0.0.1' },
+    test: {
+      // 単体テスト1件の上限。既定の5秒だと、組み合わせを全部読むテスト（src/lib/watchRead.test.ts など）が、
+      // 遅い機械（CI）で、時間だけを理由に落ちる。合否は時間では決めない：これは、終わらないテストを止めるためだけの上限
+      testTimeout: 120_000,
+      hookTimeout: 120_000
+    }
   };
 });
