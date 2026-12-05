@@ -54,6 +54,13 @@ describe('結果の形（種類ごと）', () => {
     expect(hit.ai).toBeUndefined();
   });
 
+  it('政策の動き：段階のない制度の発表（収集の規則が段階を付けなかったもの）は、説明が府省だけ（「・」も段階の名前も付けない）', () => {
+    const hit = first(updatesCorpus([update({ id: 'mof:kokko', title: '国庫の状況報告書（財務省調査）', type: 'system', ministry: '財務省', date: '2026-12-04' })]), '国庫');
+    expectUniform(hit);
+    expect(hit).toMatchObject({ context: '財務省', badge: { text: '制度' } });
+    expect(hitContext(hit, '2026-12-05')).toBe('財務省');
+  });
+
   it('政策の動き：公募・意見募集は、段階の名前を説明に書かず、段階と締切を持つ（きょうの状態は、画面が日付で決める）', () => {
     const stage = { steps: ['予告', '公募中', '審査', '採択'], index: 1, label: '公募中' };
     const hit = first(

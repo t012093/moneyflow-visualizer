@@ -4,6 +4,7 @@ import type { Briefing, RunReport, SourceStatus, UpdateItem, UpdatesFile } from 
 import { classify } from './classify.ts';
 import { KEEP_DAYS, KEEP_DAYS_LOW, KEEP_DAYS_MID, KEEP_DAYS_NOISE, LATEST_LIMIT } from './config.ts';
 import { rederiveGrantItem } from './sources/jgrants.ts';
+import { rederiveKakugiItem } from './sources/kakugi.ts';
 import { rederiveCaseItem } from './sources/pubcomment.ts';
 import type { CollectorState } from './sources/types.ts';
 import { addDays, jstDate, lawName } from './text.ts';
@@ -280,6 +281,7 @@ export function mergeReportSources(prev: RunReport | null, order: string[], curr
  */
 const REDERIVE: Record<string, (item: UpdateItem) => UpdateItem | null> = {
   jgrants: rederiveGrantItem,
+  kakugi: rederiveKakugiItem,
   pubcomment: rederiveCaseItem,
   shugiin: rederiveBillItem
 };
@@ -300,7 +302,8 @@ function rederiveBillItem(item: UpdateItem): UpdateItem {
  * 手元の項目に、いまの分類の規則を当て直す。通信はしない。収集のたびに前回までの一覧へ当てるほか、
  * 規則を直したあとに reclassify コマンドで当てる。
  * 対象は、規則で分類した項目（フィードや新着ページから集めたもの）と、Jグランツ・パブリック・コメントの項目。
- * 国会の議案は、成立・公布したものの題だけを直す。人やAIが整えたもの、閣議案件など専用の読み方をするものは触らない。
+ * 閣議案件は、一般案件などの種類と段階を（公布・法律案・政令の欄は、欄で段階が決まるので触らない）。
+ * 国会の議案は、成立・公布したものの題だけを直す。人やAIが整えたものは触らない。
  * changed は作り直して中身が変わったもの、removed は一覧から外したもの。
  */
 export function reclassify(items: UpdateItem[], defs: Map<string, { ministry: string; boost?: number }>): { items: UpdateItem[]; changed: UpdateItem[]; removed: UpdateItem[] } {
@@ -367,16 +370,39 @@ export function syncCurated(items: UpdateItem[], curated: UpdateItem[]): { items
   return { items: out, changed, removed };
 }
 
-/** 月ごとの保管用ファイルに入っている項目を、すべて読む。 */
-export function readArchive(dataDir: string): UpdateItem[] {
+/** 月ごとの保管用ファイルの場所（古い月から） */
+function archiveFiles(dataDir: string): string[] {
   const dir = join(dataDir, 'updates/archive');
-  let files: string[];
   try {
-    files = readdirSync(dir).filter(f => /^\d{4}-\d{2}\.json$/.test(f)).sort();
+    return readdirSync(dir).filter(f => /^\d{4}-\d{2}\.json$/.test(f)).sort().map(f => join(dir, f));
   } catch {
     return [];
   }
-  return files.flatMap(f => readJson<UpdatesFile>(join(dir, f), { generatedAt: '', items: [] }).items);
+}
+
+/** 月ごとの保管用ファイルに入っている項目を、すべて読む。 */
+export function readArchive(dataDir: string): UpdateItem[] {
+  return archiveFiles(dataDir).flatMap(f => readJson<UpdatesFile>(f, { generatedAt: '', items: [] }).items);
+}
+
+/**
+ * 月ごとの保管用ファイルの項目にも、いまの規則を当て直す（reclassify コマンド。通信はしない）。
+ * 一覧から外れた項目も、規則を直したあとの分類にそろえる（前の規則の誤った段階を、保管用に残さない）。
+ * いまの規則では一覧に載せない項目（reclassify の removed）も、保管用からは外さず、そのまま残す。
+ * write が false のときは書き出さず、変わる項目を返すだけ。ファイルの作成日時（generatedAt）は進めない。
+ */
+export function reclassifyArchive(dataDir: string, defs: Map<string, { ministry: string; boost?: number }>, write: boolean): UpdateItem[] {
+  const changed: UpdateItem[] = [];
+  for (const file of archiveFiles(dataDir)) {
+    const data = readJson<UpdatesFile>(file, { generatedAt: '', items: [] });
+    const r = reclassify(data.items, defs);
+    if (!r.changed.length) continue;
+    changed.push(...r.changed);
+    if (!write) continue;
+    const next = new Map(r.changed.map(i => [i.id, i] as const));
+    writeJson(file, { generatedAt: data.generatedAt, items: data.items.map(i => next.get(i.id) ?? i) } satisfies UpdatesFile);
+  }
+  return changed;
 }
 
 /**

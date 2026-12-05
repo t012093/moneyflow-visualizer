@@ -120,7 +120,8 @@ test('分類の当て直し：規則で分類した収集分だけを直し、�
   const r = reclassify([wrong, ai, bill, fine], classifyDefs());
   assert.deepEqual(r.changed.map(i => i.id).sort(), ['soumu:a', 'soumu:c']);
   const fixed = r.items[0];
-  assert.deepEqual([fixed.type, fixed.theme, fixed.stage?.label], ['system', 'local', '検討']);
+  // 委員の公募は、制度がいまどの段階かを言っていないので、段階なし（前は、分からないときの代わりに「検討」を付けていた）
+  assert.deepEqual([fixed.type, fixed.theme, fixed.stage?.label], ['system', 'local', undefined]);
   assert.equal(r.items[1], ai);
   assert.equal(r.items[2], bill);
   assert.ok(r.items[3].importance > fine.importance, '重要度も規則どおりに付け直す');
@@ -213,6 +214,31 @@ test('reclassify --check：保存した一覧と補助金の印が、いまの�
   // 3件のまとめは、作った日のままで選び直す（当て直しで日付が進んで、空にならない）
   const briefing = JSON.parse(readFileSync(join(real.dir, 'briefing.json'), 'utf8')) as { date: string };
   assert.equal(briefing.date, '2026-11-25');
+});
+
+test('reclassify：月ごとの保管用ファイルの、一覧から外れた項目にも当て直し、--check はずれた保管用ファイルも知らせる', () => {
+  const fine = reclassify([item({ id: 'soumu:fine', title: '情報通信審議会の公募委員の募集について' })], classifyDefs()).items[0]!;
+  const latest: UpdatesFile = { generatedAt: '2026-11-24T22:00:00.000Z', items: [fine] };
+  const setup = runCli(['reclassify', '--check'], undefined, {}, latest);
+  assert.equal(setup.code, 0, setup.out);
+  // 一覧から外れた、前の決まりの項目（審議会の議事録に「国会審議」）と、いまの規則では一覧に載せない手続きの項目
+  const stale = item({ id: 'mof:old', sourceId: 'mof', ministry: '財務省', date: '2026-10-06', title: '関税・外国為替等審議会 関税分科会（令和8年10月6日開催）議事録', type: 'tax', theme: 'whole', stage: stageOf('tax', 3), importance: 15, noise: true });
+  const procedure = oldGrant('a0W5h00000GMgXBEA1', '［第十回］事業再構築補助金（交付申請等）', '2031-01-21');
+  const archive: UpdatesFile = { generatedAt: '2026-10-07T00:00:00.000Z', items: [stale, procedure] };
+  mkdirSync(join(setup.dir, 'updates/archive'), { recursive: true });
+  writeFileSync(join(setup.dir, 'updates/archive/2026-10.json'), JSON.stringify(archive));
+  const run = (...args: string[]) => spawnSync(process.execPath, [CLI, 'reclassify', ...args], { encoding: 'utf8', env: { ...process.env, YUKUE_DATA_DIR: setup.dir } });
+  const check = run('--check');
+  assert.equal(check.status, 1, check.stdout + check.stderr);
+  assert.match(check.stdout, /保管用ファイル（updates\/archive）で、1件の分類が変わります（一覧にない項目は1件）/);
+  assert.deepEqual(JSON.parse(readFileSync(join(setup.dir, 'updates/archive/2026-10.json'), 'utf8')), archive, '--check では書き出さない');
+  assert.equal(run().status, 0);
+  const written = JSON.parse(readFileSync(join(setup.dir, 'updates/archive/2026-10.json'), 'utf8')) as UpdatesFile;
+  assert.equal(written.generatedAt, archive.generatedAt, '当て直しは集め直したのではないので、作成日時を進めない');
+  assert.deepEqual(written.items.map(i => [i.id, i.stage?.label ?? null]), [[stale.id, null], [procedure.id, '公募中']], '審議会の「審議」は国会の審議ではない。一覧に載せない項目も、保管用からは外さず、そのまま残す');
+  assert.deepEqual(JSON.parse(readFileSync(join(setup.dir, 'updates/latest.json'), 'utf8')), latest, '一覧は変わらない');
+  const after = run('--check');
+  assert.equal(after.status, 0, after.stdout + after.stderr);
 });
 
 /* ---------- 人が書いた動きの写し ---------- */

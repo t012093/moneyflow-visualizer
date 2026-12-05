@@ -1,7 +1,8 @@
 /**
  * 「AIに聞く」と「AIとつなぐ」を、3つの作り方の画面で、実際のブラウザーで確かめる（Playwright）。
  *
- *   1. local（VITE_YUKUE_API を入れない）：かんたん応答が答え、AIではないと名乗る。どこにも送らない
+ *   1. local（VITE_YUKUE_API を入れない）：かんたん応答が答え、AIではないと名乗る。どこにも送らない。
+ *      動きの段階は、データに段階があるときだけ言う（段階の無い制度の発表には言わない。閣議で決めた案件は、データの呼び名）
  *   2. ai（にせのサーバー scripts/fake-chat-server.cjs を使う。本物のサーバーのコードから記録した答えを、そのままの SSE で少しずつ返す）：
  *      見出しの札は「AIが回答」、答えのいちばん上に「AIの回答」。少しずつ表示される、調べている1行が出て消える、
  *      画面を動かす操作（支出先・事業・さがす・事業の一覧。1回の答えに1つまで）で、本物の画面がその名前やことばの結果を出す、
@@ -95,6 +96,12 @@ function check(where, label, ok, detail) {
     failures.push(`[${where}] ${label}${detail !== undefined ? ' — ' + JSON.stringify(detail) : ''}`);
     console.log(`  NG  ${label}`, detail !== undefined ? detail : '');
   }
+}
+/** データが足りずに見られない確かめ（失敗には数えないが、最後にまとめて言う。browser-check.cjs と同じ） */
+const skipped = [];
+function skip(where, label, why) {
+  skipped.push(`[${where}] ${label}（${why}）`);
+  console.log(`  見ない  ${label}（${why}）`);
 }
 
 const children = [];
@@ -205,7 +212,11 @@ async function run() {
       `${s.where}: コンソールのエラー・警告 ${s.errors} 件 ／ 予定どおりの断り・止めた通信 ${s.expected.join('、') || 'なし'} ／ /api/chat ${s.sent} 回・/healthz ${s.health} 回` +
         (s.connectChars != null ? ` ／ AIとつなぐの最初の画面の文 ${s.connectChars} 字` : '')
     );
-  console.log(`確認 ${checks} 件、うち失敗 ${failures.length} 件（準備 ${((tReady - t0) / 1000).toFixed(1)} 秒、全体 ${((Date.now() - t0) / 1000).toFixed(1)} 秒）`);
+  if (skipped.length) {
+    console.log(`\n！！ データが足りずに見られなかった確かめ ${skipped.length} 件（失敗には数えない）：`);
+    for (const s of skipped) console.log('  - ' + s);
+  }
+  console.log(`確認 ${checks} 件、うち失敗 ${failures.length} 件${skipped.length ? `、見られなかった確かめ ${skipped.length} 件` : ''}（準備 ${((tReady - t0) / 1000).toFixed(1)} 秒、全体 ${((Date.now() - t0) / 1000).toFixed(1)} 秒）`);
   if (failures.length) {
     console.log(failures.join('\n'));
     process.exitCode = 1;
@@ -602,6 +613,39 @@ async function runOne(browser, c, size, scheme, where) {
     if (overlay) check(where, '押すところは 44px 以上', (await smallTargets()).length === 0, await smallTargets());
     await noOverflow('かんたん応答');
     await shot('chat-local');
+    /*
+     * 動きの段階：データに段階があるときだけ言う（収集の規則は、題か説明に段階を言うことばがあるときと、閣議で決めた案件にだけ段階を付ける：
+     * collector/src/classify.ts。前は、分からない制度の発表にも「検討」を付け、かんたん応答も「（制度・検討）」「いまの段階は「検討」です。」と言っていた）。
+     * 段階の無い制度の発表は「いまの段階は…」の文も、空のかっこも出さない。閣議で決めた・了解した制度の案件（説明が「…の閣議で決定。」）は、
+     * データの段階の呼び名で言い、決める前の段階（検討・意見募集）は言わない（どの案件も見るのは 1440px・ライトだけ。ほかは1件）
+     */
+    {
+      const items = JSON.parse(fs.readFileSync(path.join(WEB, 'public/data/updates/latest.json'), 'utf8')).items;
+      const bare = items.find(u => !u.noise && u.type === 'system' && !u.stage && !u.qa);
+      // かんたん応答は、聞かれた「」の中（はじめの」まで）を題として引くので、題に「」がある案件は、この聞き方では引けない（段階とは別のこと）
+      const cabinet = items.filter(u => !u.noise && u.sourceId === 'kakugi' && u.type === 'system' && /^\d+月\d+日の閣議で(決定|了解)。/.test(u.summary) && !/[「」]/.test(u.title));
+      if (!bare) skip(where, 'かんたん応答：段階の無い制度の発表', 'データに、段階の無い制度の発表（ふだん外す発表を除く）が無い');
+      else {
+        await ask(`「${bare.title}」をわかりやすく説明して`);
+        await idle();
+        const a = await lastMsg().innerText();
+        check(where, 'かんたん応答：段階の無い制度の発表には、段階を言わない（「いまの段階は」も空のかっこも無い）', a.includes(bare.summary || bare.title) && !a.includes('段階') && !/（）|「」/.test(a), a.slice(0, 200));
+      }
+      if (!cabinet.length) skip(where, 'かんたん応答：閣議で決めた制度の案件の段階', 'データに、閣議で決めた・了解した制度の案件（ふだん外す発表を除く）が無い');
+      else {
+        const said = [];
+        for (const u of size.name === '1440' && scheme === 'light' ? cabinet : cabinet.slice(0, 1)) {
+          await ask(`「${u.title}」をわかりやすく説明して`);
+          await idle();
+          const a = await lastMsg().innerText();
+          const m = /いまの段階は「(.+?)」です。/.exec(a);
+          said.push({ id: u.id, data: u.stage ? u.stage.label : null, said: m ? m[1] : null });
+        }
+        const wrong = said.filter(s => !s.said || s.said !== s.data || /^(検討|意見募集)/.test(s.said));
+        check(where, `かんたん応答：閣議で決めた制度の案件の段階は、データの呼び名で、決める前の段階ではない（${said.length}件）`, wrong.length === 0, wrong);
+      }
+      await noOverflow('かんたん応答（動きの段階）');
+    }
     connectChars = await checkConnect(false);
   }
 

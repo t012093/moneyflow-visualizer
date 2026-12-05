@@ -72,13 +72,44 @@ export function itemUrl(pageUrl: string, raw: string): string {
 const TAX = /税/;
 const ROUTINE = /報告書及び同報告書に付する|答弁書|海外出張|叙位|叙勲|褒章|臨時代理|信任状|解任状|特命全権|の指定について$/;
 
+/**
+ * 閣議での扱い。案件名の後ろの（決定）（了解）（報告）の印のとおり。印がなければ欄から：
+ * 「配布」の欄は資料を配っただけ（ページの用語解説：閣議席上に資料を配布するもの）、「報告」の欄は報告。
+ * ほかの欄（一般案件・国会提出案件・法律案・政令・公布・人事）は、用語解説のとおり内閣が決めるもの
+ */
+export type CabinetDecision = '決定' | '了解' | '報告' | '配布';
+
+function decisionOf(it: KakugiItem): CabinetDecision {
+  const mark = /（(決定|了解|報告)）$/.exec(it.title)?.[1] as CabinetDecision | undefined;
+  if (mark) return mark;
+  if (/^配布/.test(it.section)) return '配布';
+  if (/^報告/.test(it.section)) return '報告';
+  return '決定';
+}
+
+/** 説明の1文目の、閣議での扱いの言い方（「12月4日の閣議で決定。」「…閣議で、資料として配布。」） */
+const howOf = (day: string, decision: CabinetDecision): string => (decision === '配布' ? `${day}の閣議で、資料として配布。` : `${day}の閣議で${decision}。`);
+
+/**
+ * 公布・法律案・政令の欄でない案件（一般案件など）の種類と段階。集めたときも、当て直すとき（rederiveKakugiItem）も、この1つの決まりで決める。
+ * 制度の案件は、閣議で決めた・了解したものなら、その段階（「閣議決定」「閣議了解」。題が「開始」を言うときは「開始」）。
+ * 報告や、配っただけの資料は、決めたことではないので、題のことばが言う段階だけ（なければ段階なし）
+ */
+export function cabinetFields(title: string, ministry: string, decision: CabinetDecision): { type: UpdateType; stage?: Stage } {
+  const c = classify({ title, ministry, boost: 6 });
+  const type: UpdateType = c.type === 'news' ? 'system' : c.type;
+  if (type !== 'system' || decision === '報告' || decision === '配布') return { type, ...(c.stage ? { stage: c.stage } : {}) };
+  if (c.stage && c.stage.index > 2) return { type, stage: c.stage };
+  return { type, stage: stageOf('system', 2, decision === '了解' ? '閣議了解' : '閣議決定') };
+}
+
 /** 案件を動きにする。同じ府省の似た案件が4件以上続くときは、先頭の1件にまとめる。 */
 export function kakugiToItems(items: KakugiItem[], key: string, url: string, now: Date): UpdateItem[] {
   const date = `${key.slice(0, 4)}-${key.slice(4, 6)}-${key.slice(6, 8)}`;
   const day = shortJaDate(date);
   const built: { group: string; item: UpdateItem }[] = [];
   for (const it of items) {
-    const decision = /（(決定|了解|報告)）$/.exec(it.title)?.[1] ?? '決定';
+    const decision = decisionOf(it);
     const title = it.title.replace(/（(決定|了解|報告)）$/, '');
     const c = classify({ title, ministry: it.ministry, boost: 6 });
     let type: UpdateType;
@@ -97,9 +128,8 @@ export function kakugiToItems(items: KakugiItem[], key: string, url: string, now
       stage = stageOf('system', 2, '政令を決定');
       how = `${day}の閣議で、政令を決定。`;
     } else {
-      type = c.type === 'news' ? 'system' : c.type;
-      stage = c.type === 'news' || !c.stage ? (type === 'system' ? stageOf('system', 2, decision === '了解' ? '閣議了解' : '閣議決定') : c.stage) : c.stage;
-      how = `${day}の閣議で${decision}。`;
+      ({ type, stage } = cabinetFields(title, it.ministry, decision));
+      how = howOf(day, decision);
     }
     const noise = it.section === '人事' || it.section === '配布' || c.noise || ROUTINE.test(title);
     const amount = extractAmount(title);
@@ -138,6 +168,46 @@ export function kakugiToItems(items: KakugiItem[], key: string, url: string, now
     out.push({ ...b.item, summary: `${b.item.summary}同じ種類の案件が、ほかに${n - 1}件あります。` });
   }
   return out;
+}
+
+/**
+ * 前の決まり（印のない案件を、欄を見ずにすべて「決定」と書いていた）で集めた、配布の欄の資料か。
+ * 欄は項目に残っていないので、題の書き方で見分ける。これまでに読んだ閣議案件のページ（テストの2つのページと、
+ * 令和8年11月17日・12月1日の回のページ）では、一般案件・国会提出案件・人事の欄の案件の名前は、どれも「…について」で終わり、
+ * 配布の欄の資料（「労働力調査報告」「〇〇選挙結果調」）はそうでなかった。これはページで見てきた書き方で、決まりとして書かれたものではない。
+ * 配布の資料は、定型の扱い（noise）にしていたので、それも条件にする。
+ * いまの決まりで集めた配布の資料は、説明に「資料として配布」と書くので（howOf）、この見分けが要るのは前の項目だけ。
+ * 題の書き方は決まりではないので、この見分けは、官邸のページを読んで確かめた回（HANDED_MEETINGS）の項目にだけ使う。
+ * ほかの回の項目は、決めた案件の名前が「…について」で終わらなくても、集めたときに書いた扱いのままにする
+ * （いまの決まりで集めた「決定」を、題の形だけで「配布」と書き換えないため）
+ */
+const handedOld = (item: UpdateItem): boolean =>
+  !!item.noise && !/について$/.test(item.title) && HANDED_MEETINGS.has(item.id.split(':')[1] ?? '');
+
+/**
+ * 前の決まりで集めた回のうち、官邸の閣議案件のページを読んで、配布の欄の資料が「決定」と保存されていると確かめた回
+ * （令和8年11月17日・11月20日・12月1日。どの回も、決めた案件の名前は「…について」で終わり、配布の欄の資料はそうでなかった）
+ */
+const HANDED_MEETINGS = new Set(['2026111701', '2026112001', '2026120101']);
+
+/**
+ * 保存した閣議案件の項目に、いまの決まりを当て直す（reclassify。通信はしない）。
+ * 欄は項目に残っていないので、集めたときに書いた説明の1文目（howOf）から読み戻す。
+ * 公布・法律案・政令の欄（「公布を決定」「法律案を決定」「政令を決定」）は、段階を欄で決めているので触らない。
+ * 前の決まりが「決定」と書いた配布の欄の資料（handedOld）は、説明の1文目も「…の閣議で、資料として配布。」に書き直す。
+ * AIや人が整えた項目には触らない。
+ */
+export function rederiveKakugiItem(item: UpdateItem): UpdateItem {
+  if (item.enriched !== 'rules') return item;
+  const m = /の閣議で(?:(決定|了解|報告)|、(資料として配布))。/.exec(item.summary);
+  if (!m) return item;
+  const handed = m[1] === '決定' && handedOld(item);
+  const decision = (handed ? '配布' : m[1] ?? '配布') as CabinetDecision;
+  const { type, stage } = cabinetFields(item.title, item.ministry, decision);
+  const next: UpdateItem = { ...item, type, importance: importanceOf(type, stage, item.title, item.amount, !!item.noise, 6) };
+  if (handed) next.summary = item.summary.replace('の閣議で決定。', 'の閣議で、資料として配布。');
+  if (stage) next.stage = stage; else delete next.stage;
+  return next;
 }
 
 export function kakugiSource(maxMeetings = 4): Source {

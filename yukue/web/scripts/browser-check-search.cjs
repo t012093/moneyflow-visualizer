@@ -37,6 +37,8 @@
  *          44px の高さで、文字がボタンの内側の余白に食いこまない）、動きを減らす設定。
  *          公募の動きの行：同じ公募の制度に締切より前の手順の期限があれば、時計を期限の前の日と次の日にして、
  *          期限までは「…まで（あと…日）」、過ぎたら「依頼済みの人だけ」（制度の行と同じことば）。
+ *          政策の動きの行の段階：段階の無い制度の発表は発表元だけ、閣議で決めた制度の案件はデータの段階の呼び名（決める前の段階は言わない）、
+ *          閣議で配っただけの資料は発表元だけ（定例の発表も出す、で見る）。
  * 測るのは、サイトの書体が入った状態（scripts/lib/faces.cjs）。代わりの書体（書体のスタイルシートを空で答える）でも、
  * 320px と 1440px で、はみ出しをもう一度見回す。
  */
@@ -1022,6 +1024,57 @@ async function run() {
         check(where, 'コンソールにエラーや警告がない', errors.length === 0, errors.slice(0, 5));
         await context.close();
       }
+    }
+  }
+
+  /*
+   * ---------- 政策の動きの行の段階：データに段階があるときだけ、その呼び名 ----------
+   * 段階は、このサイトが「いまこの段階です」と言うこと。収集の規則は、題か説明に段階を言うことばがあるときと、閣議で決めた案件にだけ
+   * 段階を付ける（collector/src/classify.ts。前は、分からない制度の発表にも「検討」を付けていた）。
+   * 段階の無い制度の発表の行の説明は、発表元だけ（「・」も段階の名前も付けない）。閣議で決めた・了解した制度の案件
+   * （説明が「…の閣議で決定。」「…の閣議で了解。」）の行は、データの段階の呼び名で、決める前の段階（検討・意見募集）は言わない
+   */
+  {
+    const where0 = '政策の動きの行の段階';
+    const bare = updates.items.find(u => !u.noise && u.type === 'system' && !u.stage && u.ministry);
+    const decided = updates.items.find(u => !u.noise && u.sourceId === 'kakugi' && u.type === 'system' && /^\d+月\d+日の閣議で(決定|了解)。/.test(u.summary) && !/^(検討|意見募集)/.test(u.stage ? u.stage.label : ''));
+    const early = updates.items.filter(u => !u.noise && u.sourceId === 'kakugi' && u.type === 'system' && /^\d+月\d+日の閣議で(決定|了解)。/.test(u.summary) && /^(検討|意見募集)/.test(u.stage ? u.stage.label : ''));
+    check(where0, '閣議で決めた制度の案件に、決める前の段階（検討・意見募集）を付けていない（データ）', early.length === 0, early.map(u => `${u.id} ${u.stage.label}`));
+    if (!bare) skip(where0, 'さがす：段階の無い制度の発表の行', 'データに、段階の無い制度の発表（ふだん外す発表を除く）が無い');
+    if (!decided) skip(where0, 'さがす：閣議で決めた制度の案件の行', 'データに、閣議で決めた・了解した制度の案件（ふだん外す発表を除く）が無い');
+    // 閣議で配っただけの資料（説明が「…の閣議で、資料として配布。」）は、決めたことではないので段階を言わない。定型の扱いなので「定例の発表も出す」（n=1）で見る
+    const handed = updates.items.find(u => u.sourceId === 'kakugi' && /^\d+月\d+日の閣議で、資料として配布。/.test(u.summary) && u.ministry);
+    if (!handed) skip(where0, 'さがす：閣議で配った資料の行', 'データに、閣議で配った資料が無い（定型の扱いで、7日で一覧から外れる）');
+    for (const size of SIZES) {
+      const where = `${where0}/${size.name}`;
+      console.log(`\n== ${where} ==`);
+      const { context, page, errors } = await newPage(browser, { viewport: { width: size.width, height: size.height } });
+      const contextOf = async (u, routine = false) => {
+        await page.goto(BASE + '#search/' + (routine ? new URLSearchParams({ q: u.title, n: '1' }).toString() : encodeURIComponent(u.title)));
+        const sel = `#v-search a.sx-row[href="#updates/${encodeURIComponent(u.id)}"]`;
+        await page.waitForSelector(sel, { timeout: 15000 }).catch(() => {});
+        return page.evaluate(s => {
+          const a = document.querySelector(s);
+          // 種類の札（.sx-b）と、そのあとの説明（発表元・段階）を分けて読む
+          const part = q => ((a.querySelector(q) || {}).textContent || '').trim();
+          return a ? { b: part('.sx-c > .sx-b'), c: part('.sx-c > span:not(.sx-b):not(.sx-st)'), all: a.textContent } : null;
+        }, sel);
+      };
+      if (bare) {
+        const row = await contextOf(bare);
+        check(where, `さがす：段階の無い制度の発表の行は、発表元だけ（${bare.id}）`, !!row && row.b === '制度' && row.c === bare.ministry.trim() && !row.all.includes('段階'), row);
+      }
+      if (decided) {
+        const row = await contextOf(decided);
+        check(where, `さがす：閣議で決めた制度の案件の行は、データの段階の呼び名（${decided.id}：${decided.stage ? decided.stage.label : 'なし'}）`, !!row && !!decided.stage && row.b === '制度' && row.c === `${decided.ministry} ・ ${decided.stage.label}`, row);
+      }
+      if (handed) {
+        const row = await contextOf(handed, true);
+        check(where, `さがす：閣議で配った資料の行は、発表元だけ（${handed.id}）`, !!row && !handed.stage && row.c === handed.ministry.trim() && !/段階|決定/.test(row.all), row);
+      }
+      await noOverflowSimple(page, where, check);
+      check(where, 'コンソールにエラーや警告がない', errors.length === 0, errors.slice(0, 5));
+      await context.close();
     }
   }
 

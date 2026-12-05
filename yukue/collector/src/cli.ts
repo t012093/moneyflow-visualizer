@@ -20,7 +20,7 @@ import { extractList } from './sources/list.ts';
 import { keepOfficialDocs, keepOfficialDocsOf } from './sources/official.ts';
 import { allSources, classifyDefs, officialSitesOf } from './sources/registry.ts';
 import type { Ctx } from './sources/types.ts';
-import { buildBriefing, loadState, mergeReportSources, mergeUpdates, readArchive, readJson, rebuildFromArchive, reclassify, saveState, syncCurated, trackHealth, writeArchive, writeJson, type HealthState } from './store.ts';
+import { buildBriefing, loadState, mergeReportSources, mergeUpdates, readArchive, readJson, rebuildFromArchive, reclassify, reclassifyArchive, saveState, syncCurated, trackHealth, writeArchive, writeJson, type HealthState } from './store.ts';
 import { jstDate } from './text.ts';
 
 /** ほかのファイルが持つコマンドの説明を、前後の改行の付け方によらず、空行1つで区切って並べる */
@@ -45,6 +45,7 @@ const HELP = `ゆくえ 収集システム
 
   node src/cli.ts reclassify [--dry-run | --check]
       分類の規則を直したあと、通信をせずに、手元の一覧（updates/latest.json）と補助金の一覧（programs/jgrants.json）へ当て直す
+      月ごとの保管用ファイル（updates/archive）の項目にも当てる（一覧から外れた項目も、いまの分類にそろえる）
       （collect も、前回までの一覧へ毎回当て直す）
       人が書いた動き（updates/curated.json）を直したあとも、これで一覧の中の写しへ映す（画面は一覧のほうを読む）
       きょうの3件（briefing.json）も、作った日のままで、いまの決まりで選び直す
@@ -298,6 +299,10 @@ function reclassifyLatest(dryRun: boolean, check: boolean): number {
   if (remarked) console.log(`  補助金の一覧（programs/jgrants.json）で、採択のあとの手続きの印が${remarked}件変わります。`);
   const handN = hand.changed.length + hand.removed.length;
   if (handN) console.log(`  人が書いた動き（updates/curated.json）の写しが${handN}件変わります。`);
+  // 月ごとの保管用ファイル（一覧から外れた項目も残る）にも、同じ規則を当てる
+  const archived = reclassifyArchive(DATA_DIR, classifyDefs(), false);
+  for (const i of archived.filter(a => !before.has(a.id)).slice(0, 40)) console.log(`  保管用ファイルの項目を、いまの分類に   ${i.title.slice(0, 44)}`);
+  if (archived.length) console.log(`  保管用ファイル（updates/archive）で、${archived.length}件の分類が変わります（一覧にない項目は${archived.filter(a => !before.has(a.id)).length}件）。`);
   // きょうの3件も、いまの決まりで選び直す。作った日のままで選ぶ（当て直しは新しく集めたわけではないので、日付を進めない）。
   // まとめのファイルがあって、選び直すと中身が変わるなら、それも「合っていない」として知らせる
   const now = new Date();
@@ -308,10 +313,10 @@ function reclassifyLatest(dryRun: boolean, check: boolean): number {
   const rebrief = !!prevBriefing && JSON.stringify([briefing.date, briefing.method, briefing.items]) !== JSON.stringify([prevBriefing.date, prevBriefing.method, prevBriefing.items]);
   if (rebrief) console.log('  きょうの3件（briefing.json）が、いまの決まりで選び直すと変わります。');
   const listChanged = r.changed.length + r.removed.length + handN > 0;
-  const differs = listChanged || remarked > 0 || rebrief;
+  const differs = listChanged || archived.length > 0 || remarked > 0 || rebrief;
   if (check) {
-    if (differs) console.error('  保存した一覧かきょうの3件が、いまの分類の規則か、人が書いた動き（updates/curated.json）と合っていません。`node src/cli.ts reclassify` を実行して、結果をコミットしてください。');
-    else console.log(`  保存した一覧は、いまの分類の規則と合っています。${curated ? '人が書いた動きの写しも、updates/curated.json と同じです。' : ''}${prevBriefing ? 'きょうの3件も、いまの決まりで選んだものと同じです。' : ''}`);
+    if (differs) console.error('  保存した一覧（保管用ファイルを含む）かきょうの3件が、いまの分類の規則か、人が書いた動き（updates/curated.json）と合っていません。`node src/cli.ts reclassify` を実行して、結果をコミットしてください。');
+    else console.log(`  保存した一覧と保管用ファイルは、いまの分類の規則と合っています。${curated ? '人が書いた動きの写しも、updates/curated.json と同じです。' : ''}${prevBriefing ? 'きょうの3件も、いまの決まりで選んだものと同じです。' : ''}`);
     return differs ? 1 : 0;
   }
   if (dryRun) { console.log('  --dry-run のため、書き出していません。'); return 0; }
@@ -320,6 +325,8 @@ function reclassifyLatest(dryRun: boolean, check: boolean): number {
     // 保管用ファイルに入るのは、集めた項目だけ（人が書いた動きは curated.json にある）
     if (r.changed.length) writeArchive(DATA_DIR, r.changed, now);
   }
+  // 一覧の項目の分を重ねたあとで、保管用ファイルのほかの項目を当て直す（一覧の項目は、同じ規則なので2度目は変わらない）
+  if (archived.length) reclassifyArchive(DATA_DIR, classifyDefs(), true);
   if (listChanged || rebrief) writeJson(briefingFile, briefing);
   if (grants && remarked) writeJson(grantsFile, { generatedAt: grants.generatedAt, items: marked } satisfies JGrantsFile);
   return 0;

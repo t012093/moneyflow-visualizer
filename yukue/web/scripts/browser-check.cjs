@@ -26,7 +26,9 @@
  *   ・「例でためす」で、あなたに合う制度の一覧が変わる
  *   ・申請の準備の4つの段階が進む
  *   ・チャットが質問の例に答え、画面を動かす
- *   ・政策の動き（キーワード、すべての発表、もっと見る、締切、正式な名前、リンク、資料と資料のポイント）と、Jグランツの一覧
+ *   ・政策の動き（キーワード、すべての発表、もっと見る、締切、正式な名前、リンク、資料と資料のポイント）と、Jグランツの一覧。
+ *     段階はデータにあるときだけ（段階の無い制度の発表には札も並びも出さない。閣議で決めた制度の案件は、決める前の段階を言わない。
+ *     閣議で配っただけの資料は、段階も「決定」も言わない）
  *   ・ウォッチ：はじめの一歩（候補の案件・待ち受けの例）→ 案件を足して中身を開く → 待ち受けを保存する
  *     → 制度をさがすで締切をウォッチする → 変化の数がナビ・ホーム・ウォッチでそろう → 「確認しました」で0件
  *     → 読み込み直しても残る → マイページで、すべて消す。案件のファイル（matters.json）が無いときも
@@ -908,6 +910,69 @@ async function run() {
         check(where, '要約は見出しの下に出ている', !noQa.summary || (await text(`[id="up-${noQa.id}"] .up-sum`)) === noQa.summary.trim(), undefined);
         await page.fill('#upQ', '');
       }
+      // 段階は、このサイトが「いまこの段階です」と言うこと。データに段階があるときだけ出す（収集の規則は、題か説明に段階を言うことばがあるときと、
+      // 閣議で決めた案件にだけ段階を付ける：collector/src/classify.ts。前は、分からない制度の発表にも「検討」を付けていた）。
+      // 段階の無い制度の発表は、行に段階の札と目盛りを出さず、開いた中に「段階：」の行（印の無い並び・「段階：」だけの行）も出さない
+      const bare = visible.find(u => u.type === 'system' && !u.stage && u.links.some(l => l.url.startsWith('https://')));
+      if (!bare) skip(where, '段階の無い制度の発表：行と開いた中に段階を出さない', 'データに、段階の無い制度の発表が無い');
+      else {
+        const card = `[id="up-${bare.id}"]`;
+        await page.fill('#upQ', bare.title);
+        await page.locator(`${card} .up-h`).click();
+        await page.waitForSelector(`${card} .up-body`);
+        const all = await page.locator(card).innerText();
+        check(where, '段階の無い制度の発表：行に段階の札と目盛りを出さない', (await page.locator(`${card} .up-stage, ${card} .steps`).count()) === 0, bare.id);
+        check(where, '段階の無い制度の発表：開いた中に「段階：」の行を出さない', !all.includes('段階：') && (await page.locator(`${card} .up-body .src:has-text("段階")`).count()) === 0, all.slice(0, 200));
+        check(where, '段階の無い制度の発表：種類は「制度」のまま', (await text(`${card} .up-type`)).trim() === '制度', undefined);
+        await page.fill('#upQ', '');
+      }
+      // 閣議で決めた・了解した制度の案件（集めたときの説明が「…の閣議で決定。」「…の閣議で了解。」）は、決める前の段階（検討・意見募集）を言わない。
+      // 行の札があり、目盛りの印は3つめ（決定）かそのあと。開いた中の並びにも、印（【】）が1つだけ（前は、規則が分からないときの「検討」を、
+      // 「12月4日の閣議で決定。」のすぐ横に出していた）
+      const cabinet = visible.filter(u => u.sourceId === 'kakugi' && u.type === 'system' && /^\d+月\d+日の閣議で(決定|了解)。/.test(u.summary));
+      if (!cabinet.length) skip(where, '閣議で決めた制度の案件：決める前の段階を言わない', 'データに、閣議で決めた・了解した制度の案件（ふだん外す発表を除く）が無い');
+      else {
+        await page.fill('#upQ', '閣議で');
+        await page.waitForSelector(`[id="up-${cabinet[0].id}"]`);
+        const rows = await page.evaluate(ids =>
+          ids.map(id => {
+            const el = document.getElementById(`up-${id}`);
+            if (!el) return { id, shown: false };
+            const ticks = [...el.querySelectorAll('.up-stage .steps i')];
+            return { id, shown: true, label: (el.querySelector('.up-stage') || { innerText: '' }).innerText.trim(), cur: ticks.findIndex(i => i.classList.contains('cur')), n: ticks.length };
+          }),
+          cabinet.map(u => u.id)
+        );
+        const listed = rows.filter(r => r.shown);
+        // 「閣議で」で絞ると、60件より多くなければ、どれも並ぶ
+        const matching = visible.filter(u => norm(`${u.title}\n${u.summary}\n${u.ministry}`).includes(norm('閣議で'))).length;
+        check(where, '閣議で決めた制度の案件：「閣議で」で絞ると並ぶ', matching > 60 ? listed.length > 0 : listed.length === cabinet.length, { listed: listed.length, cabinet: cabinet.length, matching });
+        const early = listed.filter(r => !r.label || /^(検討|意見募集)/.test(r.label) || r.cur < 2);
+        check(where, `閣議で決めた制度の案件：行の段階は、決めた段階かそのあと（${listed.length}件）`, listed.length > 0 && early.length === 0, early);
+        const first = listed[0];
+        await page.locator(`[id="up-${first.id}"] .up-h`).click();
+        const track = await text(`[id="up-${first.id}"] .up-body .src:has-text("段階：")`);
+        check(where, '閣議で決めた制度の案件：開いた中の段階の並びに、印が1つ', (track.match(/【/g) || []).length === 1 && track.indexOf('【') > track.indexOf('意見募集'), track);
+        await page.fill('#upQ', '');
+      }
+      // 閣議で配っただけの資料（ページの「配布」の欄。集めたときの説明は「…の閣議で、資料として配布。」）は、決めたことではない。
+      // 行に段階の札と目盛りを出さず、開いた中にも「段階：」の行と「決定」を出さない（前は、印の無い案件をすべて「閣議で決定」と書き、
+      // 「労働力調査報告」に閣議決定の札を付けていた）。定型の扱いなので、「すべての発表を表示」で見る
+      const handed = data.updates.items.find(u => u.sourceId === 'kakugi' && /^\d+月\d+日の閣議で、資料として配布。/.test(u.summary));
+      if (!handed) skip(where, '閣議で配った資料：段階も「決定」も言わない', 'データに、閣議で配った資料が無い（定型の扱いで、7日で一覧から外れる）');
+      else {
+        const card = `[id="up-${handed.id}"]`;
+        await page.locator('#upAll').check();
+        await page.fill('#upQ', handed.title);
+        await page.waitForSelector(card);
+        await page.locator(`${card} .up-h`).click();
+        await page.waitForSelector(`${card} .up-body`);
+        const all = await page.locator(card).innerText();
+        check(where, '閣議で配った資料：行に段階の札と目盛りを出さない', (await page.locator(`${card} .up-stage, ${card} .steps`).count()) === 0, handed.id);
+        check(where, '閣議で配った資料：「資料として配布」と言い、「決定」も「段階：」も言わない', all.includes('資料として配布') && !all.includes('決定') && !all.includes('段階：'), all.slice(0, 200));
+        await page.fill('#upQ', '');
+        await page.locator('#upAll').uncheck();
+      }
       // #:~:text= の付いたリンクは、そのまま
       const frag = visible.find(u => u.links.some(l => l.url.startsWith('https://') && l.url.includes('#:~:text=')));
       if (frag) {
@@ -1745,6 +1810,12 @@ async function run() {
         );
         const chatRow = rules.find(r => r.head === '「AIに聞く」の答え');
         check(where, 'このサイトについて：規則とAIは、1つ1行で、だれが作るかの印つき', rules.length >= 6 && rules.every(r => r.marks.length >= 1 && r.marks.every(m => ['規則', 'AI', '人'].includes(m)) && r.lines <= 1) && !!chatRow && JSON.stringify(chatRow.marks) === JSON.stringify(['規則']), rules);
+        // 段階は、題か説明に段階を言うことばがあるときと、閣議で決めた案件にだけ付ける（collector/src/classify.ts）。分からないときに付けないことを、ここでも言う
+        const stageFold = page.locator('#about-rules .about-fd', { has: page.locator('summary', { hasText: '種類・分野・段階・重要度' }) });
+        await stageFold.locator('summary').click();
+        const stageBody = (await stageFold.locator('.about-fd-b').innerText()).trim();
+        check(where, 'このサイトについて：段階は、分からないときは付けないと書いている', stageBody.includes('分からないときは付けません'), stageBody);
+        await stageFold.locator('summary').click();
       }
       const firstLimit = page.locator('#about-limits .about-fd').first();
       await firstLimit.locator('summary').click();

@@ -255,6 +255,20 @@ describe('かんたん応答（手元の規則で答える）', () => {
     expect(bare.source).toBeUndefined();
   });
 
+  it('段階のない制度の発表（題と説明に段階を言うことばが無いもの。収集の規則は段階を付けない）：種類だけ添え、「いまの段階は」と言わない', () => {
+    const items = [
+      update({ id: 'mof:kokko', date: '2026-11-23', type: 'system', theme: 'whole', importance: 45, title: '国庫の状況報告書（財務省調査）', ministry: '財務省' }),
+      update({ id: 'kakugi:toshi', date: '2026-11-23', type: 'system', theme: 'other', importance: 63, title: '都市再生基本方針の一部変更について', summary: '11月23日の閣議で決定。', stage: { steps: ['検討', '意見募集', '決定', '開始'], index: 2, label: '閣議決定' } })
+    ];
+    const env: Env = { readHash: () => 'home', writeHash: () => undefined, isOverlay: () => false, now: () => new Date('2026-11-24T03:00:00Z') };
+    const model = makeModel({ updates: { generatedAt: '2026-11-24T09:00:00.000Z', items } });
+    const store = new AppStore(model, env);
+    const ask = (q: string) => localAnswer(q, { model, state: store.getState(), screen: screenLabel(model, store.getState()), today: '2026-11-24' });
+    expect(ask('最近の動きは？').text).toBe('最近の動きです。\n・11/23 都市再生基本方針の一部変更について（制度・閣議決定）\n・11/23 国庫の状況報告書（財務省調査）（制度）');
+    expect(ask('「国庫の状況報告書（財務省調査）」をわかりやすく説明して').text).toBe('国庫の状況報告書（財務省調査）');
+    expect(ask('「都市再生基本方針の一部変更について」をわかりやすく説明して').text).toBe('11月23日の閣議で決定。\nいまの段階は「閣議決定」です。');
+  });
+
   it('制度：立場で絞る。「題」で聞かれたら、その制度を答える', () => {
     const { ask } = setup();
     const family = ask('子育て世帯が使える制度は？');
