@@ -3929,10 +3929,13 @@ async function run() {
               }
             const text = cs.map(x => x.c).join('');
             const parts = phrases[text] || (/[\p{sc=Hiragana}、]/u.test(text) ? null : [text]);
+            // 句が入る幅は、列の中身の幅を小数のまま測る（clientWidth は整数に丸まる。丸めた数で比べると、列より 1px ほど長くて折れた句を「入るのに折れた」と見誤る。
+            // 字の幅は機械ごとに 1〜2px ちがう：CI の機械では「12月下旬」が 320px の列より少し長く、手元では少し短い）
             const cs2 = getComputedStyle(li);
-            const room = li.clientWidth - parseFloat(cs2.paddingLeft) - parseFloat(cs2.paddingRight);
+            const room = li.getBoundingClientRect().width - parseFloat(cs2.paddingLeft) - parseFloat(cs2.paddingRight) - parseFloat(cs2.borderLeftWidth) - parseFloat(cs2.borderRightWidth);
             const lines = [''];
             let bad = false;
+            let why = '';
             cs.forEach((x, i) => {
               if (i > 0 && x.top > cs[i - 1].mid) {
                 lines.push('');
@@ -3941,13 +3944,19 @@ async function run() {
                   let end = 0;
                   const p = parts.find(q => (end += q.length) > x.at);
                   const start = end - p.length;
-                  // 句のはじめなら、句の切れ目。句の中なら、その句が列より長いときだけ
-                  if (x.at !== start && phraseWidth(el, li, p) <= room + 0.5) bad = true;
+                  // 句のはじめなら、句の切れ目。句の中なら、その句が列より長いときだけ（列に、はっきり入る＝0.5px 以上の余りがあるのに折れたら、だめ）
+                  if (x.at !== start) {
+                    const w = phraseWidth(el, li, p);
+                    if (w <= room - 0.5) {
+                      bad = true;
+                      why = `（句「${p}」${w.toFixed(2)}px／列 ${room.toFixed(2)}px）`;
+                    }
+                  }
                 }
               }
               lines[lines.length - 1] += x.c;
             });
-            return { lines, bad, unknown: parts ? null : text };
+            return { lines, bad, why, unknown: parts ? null : text };
           };
           const cards = [...document.querySelectorAll('#v-watch article.wm')].filter(a => a.querySelector('ol.life'));
           const out = { cards: cards.length, labels: 0, broken: [], unknown: [], seen: [], close: [], chips: 0, outside: [], tagGaps: [], doc: document.documentElement.scrollWidth, win: innerWidth };
@@ -3958,7 +3967,7 @@ async function run() {
               for (const el of li.querySelectorAll('.tk-l, .tk-x')) {
                 out.labels++;
                 const w = wrapOf(el, li);
-                if (w.bad) out.broken.push(`${id}：${w.lines.join('｜')}`);
+                if (w.bad) out.broken.push(`${id}：${w.lines.join('｜')}${w.why}`);
                 if (w.unknown && !out.unknown.includes(w.unknown)) out.unknown.push(w.unknown);
                 if (id === phraseId) out.seen.push(w.lines.join('｜'));
                 for (const r of textRects(el)) marks.push({ col, t: el.textContent, r });
