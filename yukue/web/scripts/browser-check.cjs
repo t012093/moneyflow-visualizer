@@ -1181,6 +1181,33 @@ async function run() {
           check(where, '政策の動き：ウォッチしている案件に「ウォッチ中」の印', (await page.locator(`[id="up-${watchedUp}"] .up-meta .w-on`).count()) === 1, watchedUp);
           await page.fill('#upQ', '');
         }
+        // チャット（実データ）：種類だけが題と重なる「AIの補助金が決まったら教えて」は、題に「補助金」がある案件を足さず、待ち受けに足す。
+        // 名前として似ているかは、種類・ありふれたことばでない字（AI）が題に重なるときだけ数える（chat/watch.ts の nameScorer）。
+        // 題に「補助金」がある案件・段階の付いた動きが無ければ、この答えは確かめにならないので、そう言って飛ばす
+        {
+          const PH = 'AIの補助金';
+          const what = `チャット（実データ）：「${PH}が決まったら教えて」は、題に「補助金」がある案件をウォッチに足さず、待ち受けに足す`;
+          const withWord = [...(data.matters ? data.matters.items : []), ...data.updates.items.filter(u => u.stage && !u.noise)].map(x => x.title).filter(t => t && t.includes('補助金'));
+          if (!withWord.length) skip(where, what, '題に「補助金」がある案件・段階の付いた動きが、データに無い');
+          else {
+            const kept = () => page.evaluate(() => JSON.parse(localStorage.getItem('yukue.watch')));
+            const was = await kept();
+            await openDock();
+            const before = await count('.dock .msg.ai');
+            await page.fill('#q', `${PH}が決まったら教えて`);
+            await page.keyboard.press('Enter');
+            await page.waitForFunction(k => document.querySelectorAll('.dock .msg.ai').length > k && document.querySelector('.dock .msgs[aria-busy="false"]'), before, { timeout: 15000 });
+            const ans = await page.locator('.dock .msg.ai .bub').last().innerText();
+            const now = await kept();
+            check(
+              where,
+              what,
+              ans.split('\n')[0] === `待ち受けに足しました：「${PH}」` && !ans.includes('ウォッチに足しました') && JSON.stringify(now.matters) === JSON.stringify(was.matters) && now.conds.some(c => c.q === PH),
+              { answer: ans.split('\n')[0], matters: now.matters.map(m => m.id), titles: withWord.slice(0, 2) }
+            );
+            if (isOverlay) await closeDock();
+          }
+        }
 
         // 8. マイページで、ウォッチをすべて消す（2回押す）
         await go('me');
@@ -2243,7 +2270,8 @@ async function run() {
     const brief = { date: today, generatedAt: `${today}T00:00:00.000Z`, method: 'rules', items: [{ id: 'syn:ai-call', text: '' }, { id: 'syn:closed-call', text: '' }] };
     // 動きから題と段階を写した案件（国会の議案と同じく、動きと同じID）。いまの段階は「意見募集」
     const matterOf = u => ({ id: u.id, title: u.title, type: u.type, theme: u.theme, steps: u.stage.steps, cur: u.stage.index, ...(u.summary ? { summary: u.summary } : {}), events: [{ date: today, at: 0, text: u.title, updateId: u.id, links: u.links }], links: u.links, updateIds: [u.id], origin: 'bill', updatedAt: today });
-    // 未定の点の札を見る案件：同じ段階に、人が整理した点と、AIが整理した点（by: 'ai'）を1つずつ（実データの点は、どれも人が整理した点）。
+    // 未定の点の札を見る案件：同じ段階に、AIが整理した点（by: 'ai'）と、そのあとに人が整理した点を1つずつ（実データの点は、どれも人が整理した点）。
+    // 「AIが整理」の札が2つの札のあいだに入るので、どちらの札の印かが、間の広さで分かるかも見る。
     // ウォッチはせず、#watch/案件 で上に出して見る。分野は書かない（お金の流れの「関連する動き」に並ばないように）
     const OPEN_M = 'syn:open-points';
     const OPEN_AI = '作った点：交付の時期';
@@ -2256,8 +2284,8 @@ async function run() {
       cur: 0,
       events: [{ date: today, at: 0, text: '作った案件の閣議決定', links: base.links }],
       open: [
-        { q: OPEN_HUMAN, s: '対象', at: 1, basis: 'said', by: 'curated' },
-        { q: OPEN_AI, s: '交付時期', at: 1, basis: 'silent', by: 'ai' }
+        { q: OPEN_AI, s: '交付時期', at: 1, basis: 'silent', by: 'ai' },
+        { q: OPEN_HUMAN, s: '対象', at: 1, basis: 'said', by: 'curated' }
       ],
       links: base.links,
       updateIds: [],
@@ -2698,6 +2726,41 @@ async function run() {
           cHuman.name === cHuman.label &&
           ![cHuman.title, cHuman.label].some(v => v.includes('AIが整理')),
         chips
+      );
+      // 札と「AIが整理」の札は、ひとまとまり：AIが整理した点の札から「AIが整理」の札までの間は、「AIが整理」の札から次の札までの間より狭い
+      // （広い画面の、札が横に並ぶ形でも、狭い画面の、札を縦に積む形でも）。間は、2つの四角のいちばん近いところの距離
+      const tagGaps = await page.locator(`article[id="wa-${OPEN_M}"] .tk-q .tk-qa`).evaluateAll(qs =>
+        qs.map(qa => {
+          const gap = (a, b) => Math.hypot(Math.max(0, b.left - a.right, a.left - b.right), Math.max(0, b.top - a.bottom, a.top - b.bottom));
+          const chip = qa.querySelector('.qchip');
+          const tag = qa.querySelector('.up-ai');
+          const sib = qa.nextElementSibling;
+          const next = sib && (sib.matches('.qchip') ? sib : sib.querySelector('.qchip'));
+          const at = el => el.getBoundingClientRect();
+          return { s: chip.textContent, toTag: Math.round(gap(at(chip), at(tag)) * 10) / 10, toNext: next ? Math.round(gap(at(tag), at(next)) * 10) / 10 : null, next: next ? next.textContent : null };
+        })
+      );
+      check(
+        where,
+        'ウォッチ：段階の線の「AIが整理」の札は、次の札より、自分の札（AIが整理した点）の近くにある',
+        tagGaps.length === 1 && tagGaps[0].s === '交付時期' && tagGaps[0].next === '対象' && tagGaps[0].toTag < tagGaps[0].toNext,
+        tagGaps
+      );
+      // 札を押すと開く、まだ決まっていないことの一覧（OpenPoints）：AIが整理した点の札は、段階の線と同じ共通の札（.up-ai。ことばも、押す前に出る文も同じ）。
+      // 人が整理した点には付けない
+      const chipTag = await page.locator(`article[id="wa-${OPEN_M}"] .tk-q .up-ai`).evaluateAll(ts => ts.map(t => ({ cls: t.className, text: t.textContent, title: t.getAttribute('title') })));
+      await page.locator(chipSel).first().click();
+      await page.waitForSelector(`[id="wo-${OPEN_M}"] .wo li`, { timeout: 8000 }).catch(() => undefined);
+      const listTags = await page.locator(`[id="wo-${OPEN_M}"] .wo li`).evaluateAll(ls =>
+        ls.map(l => ({ q: l.querySelector('b').textContent, tags: [...l.querySelectorAll('.tag')].map(t => ({ cls: t.className, text: t.textContent, title: t.getAttribute('title') })) }))
+      );
+      const lAi = listTags.find(l => l.q === OPEN_AI);
+      const lHuman = listTags.find(l => l.q === OPEN_HUMAN);
+      check(
+        where,
+        'ウォッチ：まだ決まっていないことの一覧の、AIが整理した点の札は、段階の線と同じ共通の札（ことばと押す前に出る文も同じ）。人が整理した点には付けない',
+        chipTag.length === 1 && !!lAi && !!lHuman && JSON.stringify(lAi.tags) === JSON.stringify(chipTag) && lHuman.tags.length === 0,
+        { chipTag, listTags }
       );
 
       // 読み上げの名前（Chromium）の見回り：AIが書いた題・要約・要点や、AIが整理した点を引く名前と説明に、AIの印があるか。
@@ -3708,6 +3771,272 @@ async function run() {
       await noOverflow('updates（ウォッチのボタン）');
       check(where, 'コンソールにエラーや警告がない', errors.length === 0, errors.slice(0, 5));
       await context.close();
+    }
+  }
+
+  /*
+   * ---------- ウォッチ：狭い幅の段階の線（6つの段階） ----------
+   * 実データのどの案件もウォッチして並べ、320・360・390px で、段階の名前と次の節目の時期が、ことばの途中で折れない。
+   * 折れてよいところは、画面の決まり（WatchView.tsx の phraseParts）からではなく、ここに手で書いた句の切れ目（PHRASES。「国会に｜提出」は
+   * よく、「国会に提｜出」「受け｜付け開始」はだめ）。1つの句が列より長いとき（その句を折らずに並べた幅で測る）だけ、句の中で折れてよい。
+   * どのときも、行が「、」「。」「）」「」」「ー」などで始まらない。ひらがなも「、」も無い名前（「概算要求」）は、それで1つの句。
+   * 句の切れ目を手で書いていない名前（データに新しく出たもの）は、行のはじめの字だけを見て、名前を並べて飛ばす（skip）。
+   * どこで折れたかは、1文字ずつの範囲（Range）の矩形で測る。段階の名前・日付・次の節目の時期・未定の札は、隣の列のものと重ならず、
+   * くっつかない（横に2px以上あく）。作った案件（6つの段階。未定の点の短い名前が6字・12字と、実データのいちばん長い問いより長い字数。
+   * 短い名前の無い点は、問いがそのまま札に出る）でも、札は自分の列の中に収まり、ページも横にずれない。AIが整理した点の「AIが整理」の札は、
+   * 札の下に積む形でも、次の札より自分の札の近く。もう1つの作った案件は、送りがなのある名前（「受け付け開始」「申し込み締切」）と、
+   * 「、」のある時期（「早ければ、年内にも」）
+   */
+  {
+    const realMatters = data.matters ? data.matters.items.filter(m => Array.isArray(m.steps) && m.steps.length) : [];
+    /** 手で書いた句の切れ目（「｜」）。ひらがなも「、」も無い名前は書かない（それで1つの句） */
+    const PHRASES = Object.fromEntries(
+      [
+        // 実データの段階の名前と次の節目の時期
+        '編成を｜指示',
+        '政府案を｜決定',
+        '国会に｜提出',
+        '日程は｜未公表',
+        '例年は｜12月下旬',
+        // 作った案件
+        '受け付け｜開始',
+        '申し込み｜締切',
+        '結果の｜お知らせ',
+        '交付の｜決定',
+        '支払い',
+        '早ければ、｜年内にも'
+      ].map(s => [s.replace(/｜/g, ''), s.split('｜')])
+    );
+    const PHRASE_M = 'syn:phrases';
+    const phraseLinks = [{ name: '発表', url: 'https://www.example.go.jp/syn' }];
+    const phraseMatter = {
+      id: PHRASE_M,
+      title: '作った案件：送りがなと「、」のある名前',
+      type: 'system',
+      steps: ['受け付け開始', '申し込み締切', '審査', '結果のお知らせ', '交付の決定', '支払い'],
+      cur: 0,
+      events: [{ date: today, at: 0, text: '作った案件の受け付け開始', links: phraseLinks }],
+      next: { at: 1, when: '早ければ、年内にも', what: '申し込み締切' },
+      open: [],
+      links: phraseLinks,
+      updateIds: [],
+      origin: 'curated',
+      updatedAt: today
+    };
+    const longestQ = Math.max(0, ...realMatters.flatMap(m => (m.open || []).map(o => [...o.q].length)));
+    const NAME_LENS = [6, 12, Math.max(60, longestQ + 12)];
+    const longName = n => '作った点の名前がとても長いときに列からはみ出さないかを確かめるための名前です。'.repeat(Math.ceil(n / 30) + 1).slice(0, n);
+    const LONG_M = 'syn:long-chips';
+    const longLinks = [{ name: '発表', url: 'https://www.example.go.jp/syn' }];
+    const longMatter = {
+      id: LONG_M,
+      title: '作った案件：長い名前の未定の点',
+      type: 'system',
+      steps: ['編成を指示', '政府案を決定', '国会に提出', '成立', '執行', '決算'],
+      cur: 0,
+      events: [{ date: today, at: 0, text: '作った案件の編成の指示', links: longLinks }],
+      open: [
+        // AIが整理した点（短い名前は6字まで）のあとに12字の札。隣どうしの列に、いちばん長い札。その間の列に、AIが整理した点と次の札
+        { q: '作った点：AIが整理した6字', s: longName(NAME_LENS[0]), at: 1, basis: 'silent', by: 'ai' },
+        { q: '作った点：12字', s: longName(NAME_LENS[1]), at: 1, basis: 'said', by: 'curated' },
+        { q: '作った点：いちばん長い名前', s: longName(NAME_LENS[2]), at: 2, basis: 'said', by: 'curated' },
+        { q: '作った点：AIが整理した2字', s: '規模', at: 2, basis: 'silent', by: 'ai' },
+        { q: '作った点：次の札', s: '日程', at: 2, basis: 'said', by: 'curated' },
+        { q: '作った点：隣の列のいちばん長い名前', s: longName(NAME_LENS[2]), at: 3, basis: 'silent', by: 'curated' },
+        { q: '作った点：列の終わりのAIが整理した6字', s: longName(NAME_LENS[0]), at: 4, basis: 'silent', by: 'ai' },
+        { q: '作った点：終わりの列の12字', s: longName(NAME_LENS[1]), at: 5, basis: 'said', by: 'curated' }
+      ],
+      links: longLinks,
+      updateIds: [],
+      origin: 'curated',
+      updatedAt: today
+    };
+    for (const width of [320, 360, 390]) {
+      for (const scheme of SCHEMES) {
+        const where = `ウォッチの段階の線/${width}/${scheme}`;
+        console.log(`\n== ${where} ==`);
+        if (!realMatters.length) {
+          skip(where, '実データのどの案件も、狭い幅の段階の線で、ことばの途中で折れず、重ならない', '案件のデータ（matters.json）が無い');
+          continue;
+        }
+        const context = await browser.newContext({ viewport: { width, height: 900 }, colorScheme: scheme, locale: 'ja-JP' });
+        await context.route('**/*', async route => {
+          const url = route.request().url();
+          if (!url.startsWith(BASE)) return route.abort();
+          if (url.endsWith('/data/matters.json')) {
+            const res = await route.fetch();
+            const j = await res.json();
+            j.items = [...j.items, longMatter, phraseMatter];
+            return route.fulfill({ response: res, json: j });
+          }
+          return route.continue();
+        });
+        const page = await context.newPage();
+        const errors = [];
+        page.on('console', m => {
+          if ((m.type() === 'error' || m.type() === 'warning') && !(m.location().url || '').startsWith('https://fonts.')) errors.push(m.text());
+        });
+        page.on('pageerror', e => errors.push('pageerror: ' + String(e)));
+        await page.goto(BASE + '#watch');
+        await page.waitForSelector('section.view[data-view="watch"]');
+        const watched = [...realMatters, longMatter, phraseMatter].map(m => ({ id: m.id, cur: m.cur, title: m.title }));
+        await page.evaluate(([matters, seen]) => localStorage.setItem('yukue.watch', JSON.stringify({ matters, conds: [], deadlines: [], follow: [], seen })), [watched, new Date(NOW_MS).toISOString()]);
+        await page.reload();
+        await page.waitForSelector('section.view[data-view="watch"]');
+        if (await page.locator('#shell.dock-open').count()) {
+          await page.click('.dock .icon-btn');
+          await page.waitForSelector('#shell:not(.dock-open)');
+        }
+        await page.waitForFunction(n => document.querySelectorAll('#v-watch article.wm ol.life').length >= n, watched.length, { timeout: 10000 }).catch(() => undefined);
+        await fontsSettled(page);
+        const t = await page.evaluate(([longId, phrases, phraseId]) => {
+          /** 行のはじめに来てはいけない字 */
+          const noStart = c => '、。，．）」』】〕ー・…ぁぃぅぇぉっゃゅょゎァィゥェォッャュョヮヵヶ'.includes(c);
+          /** 2つの四角のいちばん近いところの距離（重なっていれば0） */
+          const gap = (a, b) => Math.hypot(Math.max(0, b.left - a.right, a.left - b.right), Math.max(0, b.top - a.bottom, a.top - b.bottom));
+          /** 文字の行ごとの四角 */
+          const textRects = el => {
+            const g = document.createRange();
+            g.selectNodeContents(el);
+            return [...g.getClientRects()].filter(r => r.width > 0.5 && r.height > 0.5);
+          };
+          /** 句を折らずに並べた幅（同じ列の中に、同じ札の形で、折り返さずに置いて測る） */
+          const phraseWidth = (el, li, phrase) => {
+            const probe = document.createElement('span');
+            probe.className = el.className;
+            probe.style.cssText = 'position:absolute;left:0;top:0;visibility:hidden;white-space:nowrap';
+            probe.textContent = phrase;
+            li.appendChild(probe);
+            const w = probe.getBoundingClientRect().width;
+            probe.remove();
+            return w;
+          };
+          /**
+           * 1文字ずつの矩形から、行ごとの文字と、折れてはいけないところで折れたか（前の字の高さのまん中より下から始まる字が、次の行の始め）。
+           * 折れてよいのは、手で書いた句の切れ目（phrases）か、列より長い句の中だけ。どこで折れても、行のはじめに来てはいけない字では始めない。
+           * 句の切れ目を手で書いていない名前（ひらがなか「、」のあるもの）は、unknown にして、行のはじめの字だけを見る
+           */
+          const wrapOf = (el, li) => {
+            const cs = [];
+            const tw = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+            for (let n = tw.nextNode(); n; n = tw.nextNode())
+              for (let i = 0; i < n.length; i++) {
+                const r = document.createRange();
+                r.setStart(n, i);
+                r.setEnd(n, i + 1);
+                const x = [...r.getClientRects()].find(y => y.width > 0);
+                if (x) cs.push({ c: n.data[i], at: cs.length, top: x.top, mid: (x.top + x.bottom) / 2 });
+              }
+            const text = cs.map(x => x.c).join('');
+            const parts = phrases[text] || (/[\p{sc=Hiragana}、]/u.test(text) ? null : [text]);
+            const cs2 = getComputedStyle(li);
+            const room = li.clientWidth - parseFloat(cs2.paddingLeft) - parseFloat(cs2.paddingRight);
+            const lines = [''];
+            let bad = false;
+            cs.forEach((x, i) => {
+              if (i > 0 && x.top > cs[i - 1].mid) {
+                lines.push('');
+                if (noStart(x.c)) bad = true;
+                else if (parts) {
+                  let end = 0;
+                  const p = parts.find(q => (end += q.length) > x.at);
+                  const start = end - p.length;
+                  // 句のはじめなら、句の切れ目。句の中なら、その句が列より長いときだけ
+                  if (x.at !== start && phraseWidth(el, li, p) <= room + 0.5) bad = true;
+                }
+              }
+              lines[lines.length - 1] += x.c;
+            });
+            return { lines, bad, unknown: parts ? null : text };
+          };
+          const cards = [...document.querySelectorAll('#v-watch article.wm')].filter(a => a.querySelector('ol.life'));
+          const out = { cards: cards.length, labels: 0, broken: [], unknown: [], seen: [], close: [], chips: 0, outside: [], tagGaps: [], doc: document.documentElement.scrollWidth, win: innerWidth };
+          for (const a of cards) {
+            const id = a.id.replace(/^wm-/, '');
+            const marks = [];
+            [...a.querySelectorAll('ol.life > li')].forEach((li, col) => {
+              for (const el of li.querySelectorAll('.tk-l, .tk-x')) {
+                out.labels++;
+                const w = wrapOf(el, li);
+                if (w.bad) out.broken.push(`${id}：${w.lines.join('｜')}`);
+                if (w.unknown && !out.unknown.includes(w.unknown)) out.unknown.push(w.unknown);
+                if (id === phraseId) out.seen.push(w.lines.join('｜'));
+                for (const r of textRects(el)) marks.push({ col, t: el.textContent, r });
+              }
+              const box = li.getBoundingClientRect();
+              for (const el of li.querySelectorAll('.tk-d, .qchip, .up-ai')) {
+                const r = el.getBoundingClientRect();
+                marks.push({ col, t: el.textContent, r });
+                if (el.matches('.tk-d')) continue;
+                out.chips++;
+                if (r.left < box.left - 0.5 || r.right > box.right + 0.5) out.outside.push(`${id} ${col + 1}列目「${el.textContent.slice(0, 8)}」${Math.round(r.left)}〜${Math.round(r.right)}（列 ${Math.round(box.left)}〜${Math.round(box.right)}）`);
+              }
+            });
+            // 隣の列のものと、同じ高さで横に2px未満（重なる・くっつく）
+            for (let i = 0; i < marks.length; i++)
+              for (let j = i + 1; j < marks.length; j++) {
+                const [p, q] = [marks[i], marks[j]];
+                if (p.col === q.col || Math.min(p.r.bottom, q.r.bottom) - Math.max(p.r.top, q.r.top) <= 0) continue;
+                const h = Math.max(q.r.left - p.r.right, p.r.left - q.r.right);
+                if (h < 2) out.close.push(`${id}「${p.t.slice(0, 6)}」と「${q.t.slice(0, 6)}」の間 ${h.toFixed(1)}px`);
+              }
+            if (id !== longId) continue;
+            for (const qa of a.querySelectorAll('.tk-q .tk-qa')) {
+              const chip = qa.querySelector('.qchip');
+              const tag = qa.querySelector('.up-ai');
+              const sib = qa.nextElementSibling;
+              const next = sib && (sib.matches('.qchip') ? sib : sib.querySelector('.qchip'));
+              const at = el => el.getBoundingClientRect();
+              out.tagGaps.push({ s: chip.textContent, toTag: Math.round(gap(at(chip), at(tag)) * 10) / 10, toNext: next ? Math.round(gap(at(tag), at(next)) * 10) / 10 : null });
+            }
+          }
+          return out;
+        }, [LONG_M, PHRASES, PHRASE_M]);
+        const nChips = longMatter.open.length + longMatter.open.filter(o => o.by === 'ai').length;
+        check(where, 'ウォッチの段階の線：実データのどの案件も（と作った案件）、ウォッチの一覧に段階の線つきで並ぶ', t.cards === watched.length, t.cards);
+        check(
+          where,
+          'ウォッチの段階の線：段階の名前と次の節目の時期は、手で書いた句の切れ目か、列より長い句の中でだけ折れ、行が「、」「）」「ー」などで始まらない（1文字ずつの矩形で測る）',
+          t.labels > 0 && t.broken.length === 0,
+          { labels: t.labels, broken: t.broken.slice(0, 8) }
+        );
+        // 作った案件の、送りがなと「、」のある名前：「受け付け」「申し込み」の中では折れず、「、」で始まる行が無い。どの名前も、この幅で見えている
+        const seenLines = t.seen.join('　');
+        /** 語の中の、どこか1か所で折れた形（「受｜け付け」「受け｜付け」「受け付｜け」） */
+        const insideOf = w => [...w].slice(1).map((_, i) => `${w.slice(0, i + 1)}｜${w.slice(i + 1)}`);
+        check(
+          where,
+          'ウォッチの段階の線：送りがなのある名前（「受け付け開始」「申し込み締切」）は送りがなの中で折れず、「早ければ、年内にも」は「、」で始まる行を作らない',
+          t.seen.length === phraseMatter.steps.length + 1 &&
+            !['受け付け', '申し込み', 'お知らせ'].flatMap(insideOf).some(x => seenLines.includes(x)) &&
+            !t.seen.some(l => l.split('｜').some(x => /^[、。）」ー]/.test(x))) &&
+            t.seen.some(l => l.replace(/｜/g, '') === '早ければ、年内にも'),
+          t.seen
+        );
+        if (t.unknown.length) skip(where, 'ウォッチの段階の線：句の切れ目を手で書いていない名前の、句の中で折れていないか（行のはじめの字だけ見た）', `手で書いた句の切れ目が無い：${t.unknown.join('・')}`);
+        check(where, 'ウォッチの段階の線：段階の名前・日付・次の節目の時期・未定の札が、隣の列のものと重ならず、くっつかない（横に2px以上あく）', t.close.length === 0, t.close.slice(0, 8));
+        check(
+          where,
+          `ウォッチの段階の線：未定の札は、短い名前が${NAME_LENS.join('字・')}字でも、自分の列の中に収まる（「AIが整理」の札も）`,
+          t.chips >= nChips && t.outside.length === 0,
+          { chips: t.chips, outside: t.outside.slice(0, 8) }
+        );
+        check(where, 'ウォッチの段階の線：長い名前の札があっても、ページは横にずれない', t.doc <= t.win, { doc: t.doc, win: t.win });
+        const followed = t.tagGaps.filter(g => g.toNext !== null);
+        check(
+          where,
+          'ウォッチの段階の線：札を縦に積む形でも、「AIが整理」の札は、次の札より、自分の札（AIが整理した点）の近くにある',
+          t.tagGaps.length === 3 && followed.length === 2 && followed.every(g => g.toTag < g.toNext),
+          t.tagGaps
+        );
+        check(where, 'コンソールにエラーや警告がない', errors.length === 0, errors.slice(0, 5));
+        if (SHOTS) {
+          fs.mkdirSync(SHOTS, { recursive: true });
+          await page.locator(`article[id="wm-${LONG_M}"]`).screenshot({ path: path.join(SHOTS, `watch-track-${width}-${scheme}.png`) });
+          await page.locator(`article[id="wm-${PHRASE_M}"]`).screenshot({ path: path.join(SHOTS, `watch-phrases-${width}-${scheme}.png`) });
+        }
+        await context.close();
+      }
     }
   }
 

@@ -48,9 +48,14 @@ export function CallCut({ p, today }: { p: Program; today: string }) {
 
 /**
  * 案件の「まだ決まっていないこと」のうち、AIが発表から整理した点（OpenPoint の by が 'ai'）に付ける札のことば
- * （案件の一覧の札、チャットの行の「（AIが整理）」と同じことば）
+ * （段階の線の札、案件の一覧の札、チャットの行の「（AIが整理）」と同じことば。ことばは、ここにだけ書く）
  */
 export const AI_ARRANGED = 'AIが整理';
+/**
+ * 文の中で、AIが整理した点のあとに添える形（「（AIが整理）」）。チャットの答えの行、段階の線の札の押す前に出る文（title）と
+ * 読み上げの名前（aria-label）で使う。札（AiTag）を置けない文字だけのところは、どれもこの形
+ */
+export const AI_ARRANGED_TEXT = `（${AI_ARRANGED}）`;
 
 /** AIが書いた題・要約・説明に付ける札。arranged なら、AIが整理した「まだ決まっていないこと」の点の札（AI_ARRANGED） */
 export function AiTag({ arranged = false }: { arranged?: boolean }) {

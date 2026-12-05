@@ -16,7 +16,7 @@ import { CutPast } from '../components/FindBits.tsx';
 import { Ic, type IconName } from '../components/Icons.tsx';
 import { revealElement } from '../components/reveal.ts';
 import { SaveNote } from '../components/Unsaved.tsx';
-import { AI_ARRANGED, AiAfter, AiTag, CallChip, CallCut, KeepDates } from '../components/UpdateBits.tsx';
+import { AI_ARRANGED_TEXT, AiAfter, AiTag, CallChip, CallCut, KeepDates } from '../components/UpdateBits.tsx';
 import { DeadlineButton, OpenPoints, THEME_SCOPE_NOTE } from '../components/WatchBits.tsx';
 import { isThemeId, typeInfo } from '../content.ts';
 import { fileStatus } from '../data/load.ts';
@@ -700,6 +700,60 @@ function nextMark(next: MatterNext, step: string): string {
   return next.when.replace(/[（(].*$/, '').trim() || next.when;
 }
 
+/** 行のはじめに来てはいけない字（閉じかっこ・句読点・のばす音・小さい字）。前の字と離さない */
+const NO_START = '、。，．）」』】〕ー・…ぁぃぅぇぉっゃゅょゎァィゥェォッャュョヮヵヶ';
+/**
+ * 句の切れ目（折れ目を置くところ）。ここ以外では折らない：
+ *   ・句を終える助詞（を・に・は・が・の・で・へ・と・も）のあとに、ひらがなでない字か「お」「ご」＋漢字（「結果の｜お知らせ」）が続くところ
+ *     （「政府案を｜決定」「国会に｜提出」「例年は｜12月下旬」）。行のはじめに来てはいけない字の前は除く
+ *   ・「、」のあと（「早ければ、｜年内にも」）
+ *   ・漢字に送りがなが付いた語のあとに、漢字2字以上の語が続くところ（「受け付け｜開始」「申し込み｜締切」）。送りがなの中
+ *     （「受け｜付け」）と、送りがなのあとの漢字1字（「見直し案」）では折らない
+ */
+const PHRASE_BREAK = new RegExp(
+  `(?<=[をにはがのでへとも])(?=[^\\p{sc=Hiragana}${NO_START}]|[おご]\\p{sc=Han})|(?<=、)(?=.)|(?<=\\p{sc=Han}\\p{sc=Hiragana}*[^\\P{sc=Hiragana}おご])(?=\\p{sc=Han}{2})`,
+  'u'
+);
+/** 行のはじめに来てはいけない字と、その前の1字（いっしょに折らない：.tk-nb） */
+const GLUED = new RegExp(`(.[${NO_START}]+)`, 'u');
+
+/**
+ * 段階の線の上の短い言い方を、句の切れ目（PHRASE_BREAK）で分けたもの。句ごとに、[文字, 前の字と離さないか] の並び
+ * （行のはじめに来てはいけない字は、前の字と1つ：「早ければ、」→「早けれ」「ば、」）
+ */
+export function phraseParts(text: string): [string, boolean][][] {
+  // かっこでくくった区切りで分けると、奇数番目が、くくったところ（離さない字）
+  return text.split(PHRASE_BREAK).map(p => p.split(GLUED).map((x, k): [string, boolean] => [x, k % 2 === 1]).filter(([x]) => x !== ''));
+}
+
+/**
+ * 段階の線の上の短い言い方（段階の名前「政府案を決定」、次の節目の時期「日程は未公表」）を、句の切れ目でだけ折れるようにする。
+ * 句の切れ目（phraseParts）に折れ目（wbr）を置き、字のあいだでは折らない（styles.css の .tk-l・.tk-x の word-break:keep-all）。
+ * 狭い画面の6つの段階でも、「国会に提｜出」「受け｜付け開始」のようには折れない。
+ * 1つの句が列より長いときだけ、隣の列にはみ出さないように句の中で折る（overflow-wrap:anywhere）。そのときも、「、」などの
+ * 行のはじめに来てはいけない字は、前の字と離さない（.tk-nb。「早けれ｜ば、」）
+ */
+function Phrases({ text }: { text: string }) {
+  return (
+    <>
+      {phraseParts(text).map((p, i) => (
+        <Fragment key={i}>
+          {i > 0 && <wbr />}
+          {p.map(([x, glued], k) =>
+            glued ? (
+              <span key={k} className="tk-nb">
+                {x}
+              </span>
+            ) : (
+              <Fragment key={k}>{x}</Fragment>
+            )
+          )}
+        </Fragment>
+      ))}
+    </>
+  );
+}
+
 /**
  * 段階の線。通った段階には出来事の日付（押すと、その出来事を開く）、いまの段階には「いまここ」、
  * 次の節目の段階には分かる時期、まだ決まっていないことは、それが決まる段階の下に小さな札で出す
@@ -721,8 +775,10 @@ function StageTrack(props: { m: Matter; seen: string; today: string; onEvent: (i
         const qs = open.filter(o => o.at === i);
         return (
           <li key={i} className={i < m.cur ? 'done' : i === m.cur ? 'now' : undefined} aria-current={i === m.cur ? 'step' : undefined}>
-            {/* 段階の名前は、状態を言わない呼び名（「公募中」→「公募」）。受付の、きょうの状態は、案件の上の印 */}
-            <span className="tk-l">{stepLabel(x)}</span>
+            {/* 段階の名前は、状態を言わない呼び名（「公募中」→「公募」）。受付の、きょうの状態は、案件の上の印。折れるのは句の切れ目だけ（Phrases） */}
+            <span className="tk-l">
+              <Phrases text={stepLabel(x)} />
+            </span>
             {latest ? (
               // 押す前に出る文（title）は出来事の文。AIが書いた動きから作った文なら、これまでの経過の行の札と同じく、前に［AI要約］
               <button
@@ -740,7 +796,7 @@ function StageTrack(props: { m: Matter; seen: string; today: string; onEvent: (i
             ) : null}
             {i === nextAt && m.next && (
               <span className="tk-x" title={m.next.when}>
-                {nextMark(m.next, x)}
+                <Phrases text={nextMark(m.next, x)} />
               </span>
             )}
             {qs.length > 0 && (
@@ -756,8 +812,8 @@ function StageTrack(props: { m: Matter; seen: string; today: string; onEvent: (i
                     <button
                       className={`qchip ${o.basis}`}
                       type="button"
-                      title={`${o.q}：${BASIS[o.basis]}${ai ? `（${AI_ARRANGED}）` : ''}`}
-                      aria-label={`まだ決まっていないこと：${o.q}（${BASIS[o.basis]}）${ai ? `（${AI_ARRANGED}）` : ''}`}
+                      title={`${o.q}：${BASIS[o.basis]}${ai ? AI_ARRANGED_TEXT : ''}`}
+                      aria-label={`まだ決まっていないこと：${o.q}（${BASIS[o.basis]}）${ai ? AI_ARRANGED_TEXT : ''}`}
                       onClick={props.onOpen}
                     >
                       {o.s || o.q}

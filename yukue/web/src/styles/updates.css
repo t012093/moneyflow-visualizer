@@ -34,10 +34,12 @@
 .brief-m .up-ai{margin-left:8px;vertical-align:1px}
 /*
  * ウォッチの案件の段階の線：AIが整理した「まだ決まっていないこと」の札のすぐあとの「AIが整理」の札。線の札より大きくせず、1行のまま。
- * 2つの札は1つの包み（.tk-qa）の中で、並びと同じく折り返す（狭い画面では、札の下に「AIが整理」）
+ * 2つの札は1つの包み（.tk-qa）の中で、並びと同じく折り返す（狭い画面では、札の下に「AIが整理」）。
+ * 包みの中の間（札と「AIが整理」の間）は、札どうしの間（styles.css の .tk-q の 6px）よりずっと狭くし、どの札の印かを間で分かるようにする。
+ * 列が「AIが整理」より狭いときだけ、札の中で折り返す（列からはみ出さない）
  */
-.tk-qa{display:inline-flex;flex-wrap:wrap;justify-content:center;align-items:center;gap:3px;max-width:100%}
-.tk-q .up-ai{padding:0 4px;font-size:9.5px;line-height:1.6;letter-spacing:0;font-weight:400}
+.tk-qa{display:inline-flex;flex-wrap:wrap;justify-content:center;align-items:center;gap:1px 2px;max-width:100%}
+.tk-q .up-ai{max-width:100%;padding:0 4px;font-size:9.5px;line-height:1.6;letter-spacing:0;font-weight:400;white-space:normal;overflow-wrap:anywhere}
 /* 「AIに聞く」の「いま見ている画面」の1行：開いている動きの題のあと。太字にしない */
 .ctx b .up-ai{margin-left:6px;vertical-align:1px;font-weight:400}
 /* 2行目（ホームとウォッチの行の説明、締切と予定の説明）の中の札：AIが書いた題のすぐあと。2行目の文字の大きさ・行の高さ・折り返しは変えない */

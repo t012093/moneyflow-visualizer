@@ -393,6 +393,49 @@ describe('1つの言い方から出たことばは、どれも題になければ
     expect(readsNothing(readCond('AI関連'), 'AI関連')).toBe(false);
     expect(readsNothing(readCond('省エネの補助金'), '省エネの補助金')).toBe(false);
   });
+
+  it('チャット：対象の欄に入っていても、入れた言い方に対象のことばが無いもの（話題の「子育て」の対象、マイページの対象）は、何かを読んだことにしない', () => {
+    // 話題の「子育て」は、ことば「子育て」と対象「子育て世帯」に読む（読み方は決まり）。言い方には、ことばしか無い
+    expect(readCond('子育て')).toMatchObject({ kind: [], words: ['子育て'], aud: ['子育て世帯'] });
+    expect(readsNothing(readCond('子育て'), '子育て')).toBe(true);
+    expect(readsNothing(readCond('子育てとDX'), '子育てとDX')).toBe(true);
+    // マイページの対象（「（マイページから）」）も、言い方から読んだものではない
+    const pf = { kind: 'biz', pref: '' } as const;
+    expect(readCond('省エネ', pf).aud).toEqual(['事業者（マイページから）']);
+    expect(readsNothing(readCond('省エネ', pf), '省エネ')).toBe(true);
+    // 言い方に対象のことばがあれば、何かを読んだもの（「子育て世帯」も、対象を言っている）
+    expect(readsNothing(readCond('中小企業のAI'), '中小企業のAI')).toBe(false);
+    expect(readsNothing(readCond('子育て世帯'), '子育て世帯')).toBe(false);
+  });
+
+  it('チャット：ことばだけを並べたものは、どのつなぎのことばでも（空白の有る無し・片側だけでも）同じに、案件の名前として聞かれたとみなす（条件を読むときと同じ見方）', () => {
+    const nothing = (p: string): boolean => readsNothing(readCond(p), p);
+    for (const j of ['と', 'や', 'か', '、', ',', '&', '/', 'または', 'もしくは', '及び', 'および', 'あるいは']) {
+      for (const p of [`AI${j}DX`, `AI ${j} DX`, `AI ${j}DX`, `AI${j} DX`]) {
+        // どれも「AI」か「DX」と読む（読み方は決まり）。そのうえで、何も読めなかったとみなす
+        expect(wordSets(readCond(p)), p).toEqual([['AI', 'DX']]);
+        expect(nothing(p), p).toBe(true);
+      }
+    }
+    // 3つ以上を並べても、つなぎのことばをまぜても同じ
+    expect(nothing('AI、DX&GX')).toBe(true);
+    expect(nothing('AI / DX または GX')).toBe(true);
+    // ことばの一部の「&」「,」「/」（決まった3つの形）は、ことばごと1つ。空白をはさんだ英字1文字の「&」も同じ
+    for (const [p, w] of [
+      ['R&D', 'R&D'],
+      ['R & D', 'R&D'],
+      ['1,000万円', '1,000万円'],
+      ['補助率1/2', '補助率1/2']
+    ]) {
+      expect(readCond(p!).words, p).toEqual([w]);
+      expect(nothing(p!), p).toBe(true);
+    }
+    // どちらも要るつなぎ（「の」・空白）だけのものも、これまでどおり
+    expect(nothing('AI DX')).toBe(true);
+    expect(nothing('ものづくりのDX')).toBe(true);
+    // 種類・対象・地域・添えことばを読んだものは、つなぎのことばが何でも、何かを読んだもの
+    for (const p of ['AI&補助金', 'AI/中小企業', 'AIまたは東京都', 'AI & DX関連', 'AI/DX 全国']) expect(nothing(p), p).toBe(false);
+  });
 });
 
 describe('下書きで欄をはずしたあとの名前', () => {

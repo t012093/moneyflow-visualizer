@@ -1,0 +1,47 @@
+import { describe, expect, it } from 'vitest';
+import { phraseParts } from './WatchView.tsx';
+
+/** 句ごとの文字（折れ目は「｜」）。前の字と離さないところは［］でくくる */
+const shown = (text: string): string => phraseParts(text).map(p => p.map(([x, glued]) => (glued ? `［${x}］` : x)).join('')).join('｜');
+
+describe('段階の線の上の短い言い方：折れ目は句の切れ目だけ（phraseParts）', () => {
+  it('いまの実データの段階の名前と時期：助詞のあとで折る', () => {
+    expect(shown('編成を指示')).toBe('編成を｜指示');
+    expect(shown('政府案を決定')).toBe('政府案を｜決定');
+    expect(shown('国会に提出')).toBe('国会に｜提出');
+    expect(shown('日程は未公表')).toBe('日程は｜未公表');
+    expect(shown('例年は12月下旬')).toBe('例年は｜12月下旬');
+    // ひらがなの無い名前は、1つの句（小さい字は前の字と1つ）
+    for (const s of ['概算要求', '政府案', '国会審議', '閣議決定', '与党大綱']) expect(shown(s), s).toBe(s);
+    expect(shown('パブリックコメント')).toBe('パブ［リッ］クコメント');
+    expect(phraseParts('G7サミット2026')).toHaveLength(1);
+  });
+
+  it('送りがなの中と、頭の「お」「ご」の前では折らない。送りがなのあとの、漢字2字以上の語の前で折る', () => {
+    expect(shown('受け付け開始')).toBe('受け付け｜開始');
+    expect(shown('申し込み締切')).toBe('申し込み｜締切');
+    expect(shown('引き上げを決定')).toBe('引き上げを｜決定');
+    expect(shown('結果のお知らせ')).toBe('結果の｜お知らせ');
+    expect(shown('各種のご案内')).toBe('各種の｜ご案内');
+    // 送りがなのあとの漢字1字は、同じ語（「見直し案」）
+    expect(shown('見直し案の公表')).toBe('見直し案の｜公表');
+    // かなの続く語の中では折らない
+    for (const s of ['取りまとめ', 'お知らせ', '中間とりまとめ', '支払い']) expect(shown(s), s).toBe(s);
+  });
+
+  it('「、」のあとで折り、「、」の前では折らない。「、」などは前の字と離さない（行のはじめに来ない）', () => {
+    expect(shown('早ければ、年内にも')).toBe('早けれ［ば、］｜年内にも');
+    expect(shown('夏ごろ、または秋以降')).toBe('夏ご［ろ、］｜または｜秋以降');
+    // 閉じかっこ・のばす音・小さい字の前でも折らない（前の字と1つ）
+    expect(shown('サーバーの更新')).toBe('［サー］［バー］の｜更新');
+    expect(shown('案（予定）を公表')).toBe('案（予［定）］を｜公表');
+    // どの句の中にも、行のはじめに来てはいけない字で始まる句は無い
+    for (const s of ['早ければ、年内にも', '国会に提出。', '検討（未定）を開始', 'スケジュールを公表'])
+      for (const p of phraseParts(s)) expect('、。）ーュ'.includes(p[0]![0]![0]!), `${s}：${shown(s)}`).toBe(false);
+  });
+
+  it('つなげると、もとの言い方のまま', () => {
+    for (const s of ['受け付け開始', '早ければ、年内にも', '例年は12月下旬', '夏ごろ、または秋以降（未定）', 'サーバーの更新', ''])
+      expect(phraseParts(s).flat().map(([x]) => x).join(''), s).toBe(s);
+  });
+});

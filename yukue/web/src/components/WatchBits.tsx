@@ -12,6 +12,7 @@ import { useApp, useUi } from '../state/context.ts';
 import type { Matter, ThemeId } from '../types.ts';
 import { Ic } from './Icons.tsx';
 import { SaveNote, StaleLine, useStale } from './Unsaved.tsx';
+import { AiTag } from './UpdateBits.tsx';
 
 /**
  * ウォッチが保存できていないあいだ、案件・締切・待ち受けの「している・していない」が、このブラウザーに保存されている中身とちがうか
@@ -179,7 +180,7 @@ export function StandThemeButton({ theme }: { theme: ThemeId }) {
   );
 }
 
-/** まだ決まっていないこと（根拠と、発表の中の元の言葉） */
+/** まだ決まっていないこと（根拠と、発表の中の元の言葉）。AIが整理した点には、段階の線の札と同じ「AIが整理」の札（AiTag） */
 export function OpenPoints({ m }: { m: Matter }) {
   if (!m.open) return <p className="d-empty">この案件の未定の点は、まだ整理されていません</p>;
   if (!m.open.length) return <p className="d-empty">この案件で、未定とされている点はありません</p>;
@@ -191,7 +192,7 @@ export function OpenPoints({ m }: { m: Matter }) {
           <span className="wo-b">
             <span className={`basis ${o.basis}`}>{BASIS[o.basis]}</span>
             {o.quote && <span>{`「${o.quote}」`}</span>}
-            {o.by === 'ai' && <span className="tag">AIが整理</span>}
+            {o.by === 'ai' && <AiTag arranged />}
           </span>
           <small>{`分かる時期の目安：${o.due || 'まだ示されていません'}`}</small>
         </li>

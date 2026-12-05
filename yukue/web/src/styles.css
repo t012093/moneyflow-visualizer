@@ -432,7 +432,10 @@ button.row:hover .row-t{color:var(--accent)}
 .life.wn{grid-template-columns:repeat(var(--n),minmax(0,1fr))}
 .wm .life li:not(.done):not(.now)::after{background:var(--surface)}
 .wm .life li{padding-inline:2px}
-.tk-l,.tk-x{text-wrap:balance}
+/* 段階の名前と次の節目の時期は、句の切れ目（WatchView.tsx の phraseParts。助詞・「、」・送りがなのあと）に置いた wbr でだけ折る。
+   1つの句が列より長いときだけ、句の中で折る。そのときも「、」などは前の字と離さない（.tk-nb：「早けれ｜ば、」） */
+.tk-l,.tk-x{text-wrap:balance;word-break:keep-all;overflow-wrap:anywhere}
+.tk-nb{white-space:nowrap}
 .tk-d{display:inline-flex;flex-wrap:wrap;justify-content:center;align-items:center;gap:2px 4px}
 .tk-d time{white-space:nowrap}
 .life .tk-b{padding:0 3px;border-radius:6px}
@@ -440,14 +443,14 @@ button.row:hover .row-t{color:var(--accent)}
 .tk-b:hover time{color:var(--accent);text-decoration-color:var(--accent)}
 .tk-d .pill-n{min-width:16px;height:16px;padding:0 4px;font-size:10px}
 .tk-x{font-size:10.5px;font-weight:400;color:var(--ink-3);line-height:1.35}
-.tk-q{display:flex;flex-wrap:wrap;justify-content:center;align-items:center;gap:3px;margin-top:5px;max-width:100%}
+/* 未定の札どうしの間は、札と「AIが整理」の札の間（styles/updates.css の .tk-qa）より広くする（どの札の印か、間で分かるように） */
+.tk-q{display:flex;flex-wrap:wrap;justify-content:center;align-items:center;gap:6px;margin-top:5px;max-width:100%}
 .tk-q small{flex-basis:100%;font-size:9.5px;font-weight:600;letter-spacing:.08em;color:var(--seal)}
 .qchip{display:inline-flex;align-items:center;min-height:22px;padding:0 7px;border-radius:6px;font-size:11px;font-weight:600;line-height:1.3;color:var(--ink);white-space:nowrap}
 .qchip.said{background:var(--accent-wash);color:var(--accent);border:1px solid transparent}
 .qchip.silent{border:1px dashed var(--ink-3);background:var(--surface)}
-/* 段階の線の上の札と段階の名前は、ことばの途中では折り返さない（列に入りきらないときだけ、どこででも折り返す） */
+/* 段階の線の上の札は、ことばの途中では折り返さない（列に入りきらないときだけ、どこででも折り返す。短い名前がどんなに長くても、列からはみ出さない） */
 .life .qchip{max-width:100%;padding:0 7px;font-size:11px;font-weight:600;white-space:normal;word-break:keep-all;overflow-wrap:anywhere;text-align:center}
-.wm .tk-l{word-break:keep-all}
 button.qchip:hover{border-color:var(--accent);border-style:solid}
 .wm-foot{display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px}
 .wm-open{border-color:transparent;background:var(--accent-wash);color:var(--accent)}
@@ -563,10 +566,13 @@ span.wc:hover,.chip:disabled:hover{border-color:var(--line-2)}
   .life .tk-b{padding:0}
   .w-legend{margin-left:0;flex-basis:100%}
 }
-/* とても狭い画面（320px など）：列が4文字の札より狭いので、札の欄を左右に少し広げ、札は1行のままにする */
+/*
+ * とても狭い画面（320px など）：6つの段階の列（約42px）に、4文字までの札と「AIが整理」の札が1行で入るように、札の字と余白を少し小さくする。
+ * 札は列の中だけに置き（隣の列の札とは、いつも間があく）、それより長い名前は列の中で折り返す（隣の列や画面の外に出さない）
+ */
 @media (max-width:389.98px){
-  .wm .tk-q{margin-inline:-4px}
-  .life .qchip{padding:0 2px;white-space:nowrap;letter-spacing:-.03em}
+  .life .qchip{padding:0 1px;font-size:9.5px;letter-spacing:-.03em}
+  .tk-q .up-ai{padding:0 1px;letter-spacing:-.03em}
 }
 
 /* ---------- dock (AIに聞く) ---------- */

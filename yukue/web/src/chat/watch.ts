@@ -42,6 +42,8 @@ import {
   wordLines
 } from '../lib/watch.ts';
 import type { Matter, OpenPoint, SourceLink } from '../types.ts';
+// AIが整理した点に添える「（AIが整理）」（画面の札・段階の線の札と同じ定数から作ったもの）
+import { AI_ARRANGED_TEXT } from '../components/UpdateBits.tsx';
 import { AI_MARK_TEXT, aiWritten, matterAi, matterCall, matterStepName, safeLinks, stepLabel, type CallState } from '../lib/updates.ts';
 import { argText } from '../state/route.ts';
 import { retryAct } from './actions.ts';
@@ -72,43 +74,84 @@ export function mentionsPoint(question: string, o: Pick<OpenPoint, 'q' | 's'>): 
   return names.some(n => n.length >= 2 && q.includes(n));
 }
 
-/** いちばん長く続けて同じ文字の並び */
-function lcs(a: string, b: string): number {
-  let best = 0;
-  for (let i = 0; i < a.length; i++) {
-    for (let j = 0; j < b.length; j++) {
+/**
+ * a の from から to までと t とで、続けて同じ文字の並びの長さ。all は、いちばん長いもの。
+ * named は、そのうち、名前の字（mask が true の字）を2字以上ふくむものの、いちばん長いもの（無ければ0）
+ */
+function runs(a: string, from: number, to: number, t: string, mask: readonly boolean[]): { all: number; named: number } {
+  let all = 0;
+  let named = 0;
+  for (let i = from; i < to; i++) {
+    for (let j = 0; j < t.length; j++) {
       let k = 0;
-      while (i + k < a.length && j + k < b.length && a[i + k] === b[j + k]) k++;
-      if (k > best) best = k;
+      let m = 0;
+      while (i + k < to && j + k < t.length && a[i + k] === t[j + k]) {
+        if (mask[i + k]) m++;
+        k++;
+      }
+      if (k > all) all = k;
+      if (m >= 2 && k > named) named = k;
     }
   }
-  return best;
+  return { all, named };
 }
 
 /** 名前の言い方を区切る助詞など（「商法の改正案」→「商法」「改正案」） */
-const NAME_SEP = /及び|並びに|について|に関する|[のはがをにとやへで、・]/;
+const NAME_SEP = /及び|並びに|について|に関する|[のはがをにとやへで、・]/g;
 /** それだけでは、どの案件か決められないことば */
 const GENERIC = /^(法律|法案|法律案|改正|改正案|改正法|一部|予算|予算案|補助金|助成金|制度|措置|案件|案|件|政府|国会)$/;
 
 /**
- * 質問の中の名前が、案件の題にどれだけ似ているか（文字の数）。
- * 続けて同じ文字の並びの長さと、名前を区切った語ごとの重なりの合計の、大きいほう。
- * 語ごとの合計は、ありふれたことば（「改正案」など）だけが重なるときは数えない
+ * 名前の言い方の字のうち、名前の字（true）。待ち受けの条件の読み方（readCond）が、ことばとして残した字だけで、
+ * 種類・対象・地域・添えことばとして読んだ字（「AIの補助金」の「の補助金」、「子育ての給付」の「の給付」、「中小企業の」）と、
+ * ありふれたことば（GENERIC）の字は、名前の字にしない。名前にじかに付いた種類（「外国出願補助金」「B型肝炎ウイルス感染者給付金」の
+ * 「補助金」「給付金」）は、readCond が名前ごと残すので、名前の字。どこを読むかは readCond の決まりのまま（ここで書き直さない）
+ */
+function nameMask(b: string): boolean[] {
+  const mask = new Array<boolean>(b.length).fill(false);
+  const up = b.toUpperCase();
+  // 大文字にすると字の数が変わるもの（「ß」など）は、字の場所が合わないので、どの字も名前の字とみなす（これまでの見方）
+  if (up.length !== b.length) return mask.fill(true);
+  for (const w of readCond(b).words) {
+    const f = w.normalize('NFKC').toUpperCase().replace(/\s/g, '');
+    if (f.length < 2 || GENERIC.test(f)) continue;
+    for (let i = up.indexOf(f); i >= 0; i = up.indexOf(f, i + 1)) mask.fill(true, i, i + f.length);
+  }
+  return mask;
+}
+
+/**
+ * 質問の中の名前が、案件の題にどれだけ似ているか（文字の数）を、題ごとに返す。名前の言い方（body）の読み（nameMask）は1回だけ。
+ * 続けて同じ文字の並びの長さと、名前を区切った語ごとの重なりの合計の、大きいほう。どちらも、名前の字（nameMask）が2字以上
+ * 重なるときだけ数える。種類やありふれたことばだけの重なり（「AIの補助金」と「…外国出願補助金」の「補助金」、「子育ての給付」と
+ * 「B型肝炎の給付金…」の「の給付」、「AIの法律」と「…の法律」）では、どの案件とも決めない（待ち受けの条件として読む）。
+ * 語ごとの合計には、名前の字が重なる語があれば、ありふれたことばの重なりも足す
  * （「商法の改正案」は「商法及び国際海上物品運送法の一部を改正する法律案」に、「商法」2文字＋「改正」2文字で似ている）。
  */
-export function nameScore(body: string, title: string): number {
-  const t = title.normalize('NFKC').replace(/\s/g, '');
+export function nameScorer(body: string): (title: string) => number {
   const b = body.normalize('NFKC').replace(/\s/g, '');
-  let parts = 0;
-  let distinct = false;
-  for (const seg of b.split(NAME_SEP)) {
-    if (seg.length < 2) continue;
-    const n = lcs(seg, t);
-    if (n < 2) continue;
-    parts += n;
-    if (!GENERIC.test(seg)) distinct = true;
+  const mask = nameMask(b);
+  // 名前を区切った語の、はじめと終わり
+  const segs: [number, number][] = [];
+  let from = 0;
+  for (const s of b.matchAll(NAME_SEP)) {
+    segs.push([from, s.index]);
+    from = s.index + s[0].length;
   }
-  return Math.max(lcs(b, t), distinct ? parts : 0);
+  segs.push([from, b.length]);
+  return title => {
+    const t = title.normalize('NFKC').replace(/\s/g, '');
+    let parts = 0;
+    let distinct = false;
+    for (const [s, e] of segs) {
+      if (e - s < 2) continue;
+      const n = runs(b, s, e, t, mask);
+      if (n.all < 2) continue;
+      parts += n.all;
+      if (n.named) distinct = true;
+    }
+    return Math.max(runs(b, 0, b.length, t, mask).named, distinct ? parts : 0);
+  };
 }
 
 function summaryOf(ctx: ChatContext): WatchSummary {
@@ -180,10 +223,11 @@ function pickMatter(body: string, quoted: string | undefined, min: number, ctx: 
     if (u) return model.matterOf(model.matterIdOf(u.id));
   }
   if (!body) return null;
+  const scoreOf = nameScorer(body);
   let best: Matter | null = null;
   let score = min - 1;
   for (const m of all) {
-    const n = Math.max(...titlesOf(m).map(t => nameScore(body, t)));
+    const n = Math.max(...titlesOf(m).map(scoreOf));
     if (n > score) {
       score = n;
       best = m;
@@ -225,6 +269,12 @@ const stepSentence = (m: Matter, ctx: ChatContext): string => callOf(m, ctx)?.se
 /** かっこの中で言う、案件のいまの段階（「意見募集中・12月18日まで」「公募は12月11日で終了」「公募中・12月15日まで・依頼済みの人だけ」「国会審議」） */
 const stepNote = (m: Matter, ctx: ChatContext): string => callOf(m, ctx)?.note ?? matterStepName(m);
 
+/**
+ * まだ決まっていない点を引く1行（「・規模」「・規模（総額）：発表で「未定」とされている…」）。点を引く答えの行は、どれもここで作る。
+ * AIが整理した点（by が 'ai'）なら、行の終わりに、ウォッチの案件の札と同じことばの「（AIが整理）」（AI_ARRANGED_TEXT）を添える
+ */
+const pointLine = (o: Pick<OpenPoint, 'by'>, text: string): string => `・${text}${o.by === 'ai' ? AI_ARRANGED_TEXT : ''}`;
+
 /** 「〜が決まったら教えて」：案件をウォッチに足す。名前がなければ、いま開いている項目のこととして読む */
 function matterAnswer(q: string, ctx: ChatContext): ChatReply | null {
   const x = standPhrase(q).replace(/[\s、「」]/g, '');
@@ -246,9 +296,10 @@ function matterAnswer(q: string, ctx: ChatContext): ChatReply | null {
   const hit = pts(m);
   const open = m.open ?? [];
   const lines = [was ? `${titleOf(m, ctx)}は、すでにウォッチしています。` : `ウォッチに足しました：${titleOf(m, ctx)}`, stepSentence(m, ctx)];
-  if (hit.length) lines.push(...hit.map(o => `・${o.q}：${BASIS[o.basis]}（分かる時期の目安：${o.due || 'まだ示されていません'}）`));
-  // 点の名前の中にも「、」があるので、1行に1つ。AIが整理した点は、ウォッチの案件の札（「AIが整理」）と同じことばを添える
-  else if (open.length) lines.push('まだ決まっていないこと', ...open.map(o => `・${ptName(o)}${o.by === 'ai' ? '（AIが整理）' : ''}`));
+  // 聞かれた点も、並べる点も、AIが整理した点なら「（AIが整理）」を添える（pointLine）
+  if (hit.length) lines.push(...hit.map(o => pointLine(o, `${o.q}：${BASIS[o.basis]}（分かる時期の目安：${o.due || 'まだ示されていません'}）`)));
+  // 点の名前の中にも「、」があるので、1行に1つ
+  else if (open.length) lines.push('まだ決まっていないこと', ...open.map(o => pointLine(o, ptName(o))));
   return {
     text: [...lines, kept ? NOT_STORED : '段階が進んだときと、新しい出来事があったときに、ウォッチとホームに出します。'].join('\n'),
     // 足したのに保存できなかったら、知らせる約束は言わない（タブを閉じたら守れない）
@@ -294,8 +345,9 @@ function laterWatched(q: string, ctx: ChatContext): WatchState['matters'][number
   if (exact) return exact;
   let best: WatchState['matters'][number] | null = null;
   let score = 3;
+  const scoreOf = nameScorer(body);
   for (const w of saved) {
-    const n = w.title && body ? nameScore(body, w.title) : 0;
+    const n = w.title && body ? scoreOf(w.title) : 0;
     if (n > score) {
       score = n;
       best = w;
@@ -354,7 +406,8 @@ export function watchAnswer(q: string, ctx: ChatContext): ChatReply | null {
   if (set || follow || stand) {
     const p = standPhrase(q);
     const c = p ? readCond(p, state.pf) : null;
-    // ことばから種類も地域も読めず、言い方を分けただけのことばしか無ければ、案件の名前として聞かれたとみなす
+    // ことばから種類も対象も地域も読めず、言い方をつなぎのことばで分けただけのことばしか無ければ（どのつなぎのことばでも同じ：readsNothing）、
+    // 案件の名前として聞かれたとみなす。話題の「子育て」が言う対象（子育て世帯）と、マイページの対象は、言い方から読んだものとは数えない
     if ((set || follow) && (!c || readsNothing(c, p))) {
       return { text: 'どの案件のことか、分かりませんでした。案件の名前を入れるか、「政策の動き」で項目を開いてから、もう一度聞いてください。' };
     }
@@ -514,8 +567,8 @@ export function watchAnswer(q: string, ctx: ChatContext): ChatReply | null {
   if (late) lines.push(LATER_CONTENT[late]);
   else if (!m.open) lines.push('この案件の未定の点は、まだ整理されていません。');
   else if (!m.open.length) lines.push('この案件で、未定とされている点はありません。');
-  // AIが整理した点は、ウォッチの案件の札（「AIが整理」）と同じことばを添える
-  else lines.push('まだ決まっていないこと', ...m.open.map(o => `・${o.q}：${BASIS[o.basis]}${o.due ? `（目安：${o.due}）` : ''}${o.by === 'ai' ? '（AIが整理）' : ''}`));
+  // AIが整理した点は、ウォッチの案件の札と同じことばを添える（pointLine）
+  else lines.push('まだ決まっていないこと', ...m.open.map(o => pointLine(o, `${o.q}：${BASIS[o.basis]}${o.due ? `（目安：${o.due}）` : ''}`)));
   // 次の節目も、案件のファイルを読み込んでから（上の1行で言う）
   if (!late) {
     if (m.next) lines.push(`次の節目：${m.next.what}`, `時期の目安：${m.next.when}`);
