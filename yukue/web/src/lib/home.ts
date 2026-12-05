@@ -13,13 +13,14 @@ import { textArg, routeHref } from '../state/route.ts';
 import { heldCount, RS_SOURCE_ID } from '../data/runs.ts';
 import type { RecordState } from './about.ts';
 import { calendarWhen, daysBetween, monthDay, parseYmd } from './dates.ts';
+import { callProgram, keyProgram } from './callProgram.ts';
 import { cutoffOf, isOpenNow } from './find.ts';
 import { isListedGrant, jgrantPhase } from './jgrants.ts';
 import { amountParts, choOf, totalOf, type AmountParts } from './format.ts';
 import { changeOf, changeText, citedSources, type ChangeText } from './flowDetail.ts';
 import { POOL_ID } from './flowModel.ts';
 import { tidyText } from './text.ts';
-import { aiWritten, matterAi } from './updates.ts';
+import { aiWritten, callCut, cutText, matterAi, type AiSpot } from './updates.ts';
 import { canonicalKey, jgrantKey, NEAR_DAYS, programKey, updateKey, type WatchIndex } from './watch.ts';
 
 /* ---------- お金の流れ：1本の帯 ---------- */
@@ -119,8 +120,11 @@ export interface HomeAgendaRow {
   note: string;
   /** 開く先（無ければ null） */
   href: string | null;
-  /** 題（や、案件の名前）が、AIが書いた動きの文か（行に「AI要約」の札を付ける。lib/updates.ts の aiWritten・matterAi） */
-  ai?: boolean;
+  /**
+   * AIが書いた文（lib/updates.ts の AiSpot）。first：題（title）の中の、AIが書いた動きの題／second：説明（note）の中の、
+   * AIが書いた動きから名前を写した案件の名前。札は、その題のすぐあと（lib/updates.ts の aiWritten・matterAi）
+   */
+  ai?: AiSpot;
 }
 
 export interface AgendaInput {
@@ -171,6 +175,9 @@ const matterOfCalendar = (c: CalendarEntry, matters: readonly Matter[]): Matter 
  * 同じものを指す行（予定・制度・動き・Jグランツ）は1行にまとめ、人が書いた予定、制度、人が書いた動き、Jグランツ、
  * 自動で集めた動きの順に、先にあるものの書き方を使う。
  * 行が多いときは、人が書いたもの（予定・制度・動き）と案件を先に残し、自動で集めた締切は maxAuto 行まで（どれも近い順）。
+ * 公募の締切の行（予定・動き・補助金）と同じ公募の、同じ回の制度に、締切より前に済ませる手順の期限があるときは（結び方は lib/callProgram.ts、
+ * 同じ回か・期限のことばは lib/updates.ts の callCut・cutText。政策の動きのカードと同じ決まり）、締切の行はそのままに、説明の前に、期限がまだならその期限
+ * （「事業支援計画書（様式4）の発行依頼は12月4日まで（あと1日）」）、期限を過ぎたら「依頼済みの人だけ」（制度をさがすと同じことば）と添える。
  * more は、出さなかった行があるか。moreGrants は、そのうちに受付中の補助金があるか（「もっと見る」の行き先を決める）。
  */
 export function homeAgenda(input: AgendaInput, today: string, opt: AgendaOptions = {}): { rows: HomeAgendaRow[]; more: boolean; moreGrants: boolean } {
@@ -191,16 +198,30 @@ export function homeAgenda(input: AgendaInput, today: string, opt: AgendaOptions
     return true;
   };
 
+  // 公募の締切の行と同じ公募の制度（その制度の締切の日の行だけ。lib/updates.ts の callCut）に、手順の期限があれば、行に添えることば：
+  // 期限まではその期限（「…は12月4日まで（あと1日）」）、過ぎたら「依頼済みの人だけ」（cutText）。どちらでもなければ null。
+  // 制度は、動きの行なら政策の動きのカードと同じ callProgram、動きの無い補助金の行なら同じ補助金としてまとめた制度（keyProgram）
+  let upOf: Map<string, UpdateItem> | null = null;
+  const join = { watchIndex: input.index, programs: input.programs };
+  const cutOfRow = (key: string, date: string, updateId?: string): string | null => {
+    upOf ??= new Map(input.updates.map(u => [u.id, u]));
+    const u = updateId ? upOf.get(updateId) : undefined;
+    const cut = callCut(u ? callProgram(u, join) : keyProgram(key, join), date, today);
+    return cut ? cutText(cut) : null;
+  };
+  const withCut = (note: string, cut: string | null): string => (cut ? `${cut} ・ ${note}` : note);
+
   const coveredMatters = new Set<string>();
   for (const c of input.calendar) {
     if (!parseYmd(c.date) || c.date < today) continue;
     const key = c.updateId ? canonicalKey(input.index, updateKey(c.updateId)) : `cal:${c.date}:${c.title}`;
     if (!take(key)) continue;
+    const cut = c.updateId ? cutOfRow(key, c.date, c.updateId) : null;
     const matter = matterOfCalendar(c, input.matters);
     if (matter) coveredMatters.add(matter.id);
     const exact = !c.when || c.when === calendarWhen(c.date);
     const href = c.updateId && input.hasUpdate(c.updateId) ? routeHref('updates', textArg(c.updateId)) : matter ? routeHref('watch', textArg(matter.id)) : null;
-    dated.push({ key, kind: 'calendar', date: c.date, days: exact ? left(c.date) : null, when: c.when || calendarWhen(c.date), title: c.title, note: c.note, href });
+    dated.push({ key, kind: 'calendar', date: c.date, days: exact ? left(c.date) : null, when: c.when || calendarWhen(c.date), title: c.title, note: withCut(c.note, cut), href });
   }
 
   // 制度は、いま受付中のもの（締切も、先に済ませる手順の期限も過ぎていない）だけ。日付は、動くべき日（まだの手順の期限か、締切）
@@ -224,28 +245,28 @@ export function homeAgenda(input: AgendaInput, today: string, opt: AgendaOptions
   }
 
   const withDeadline = input.updates.filter(u => !u.noise && !!u.deadline && !!parseYmd(u.deadline) && u.deadline >= today);
-  const updateRow = (u: UpdateItem, key: string): HomeAgendaRow => ({
+  const updateRow = (u: UpdateItem, key: string, cut: string | null): HomeAgendaRow => ({
     key,
     kind: 'update',
     date: u.deadline ?? null,
     days: u.deadline ? left(u.deadline) : null,
     when: calendarWhen(u.deadline ?? ''),
     title: u.title,
-    note: u.ministry ? `締切 ・ ${u.ministry}` : '締切',
+    note: withCut(u.ministry ? `締切 ・ ${u.ministry}` : '締切', cut),
     href: input.hasUpdate(u.id) ? routeHref('updates', textArg(u.id)) : null,
-    ...(aiWritten(u) ? { ai: true } : {})
+    ...(aiWritten(u) ? { ai: { first: u.title } } : {})
   });
   for (const u of withDeadline) {
     if (!isCuratedUpdate(u)) continue;
     const key = canonicalKey(input.index, updateKey(u.id));
-    if (take(key)) dated.push(updateRow(u, key));
+    if (take(key)) dated.push(updateRow(u, key, cutOfRow(key, u.deadline ?? '', u.id)));
   }
 
   for (const g of input.jgrants) {
     if (!g.end || !parseYmd(g.end) || !isOpenGrant(g, today) || g.area !== '全国') continue;
     const key = canonicalKey(input.index, jgrantKey(g.id));
     if (!take(key)) continue;
-    auto.push({ key, kind: 'grant', date: g.end, days: left(g.end), when: calendarWhen(g.end), title: `${g.title}の締切`, note: '締切 ・ 受付中の補助金（Jグランツ）', href: routeHref('find', textArg(g.id)) });
+    auto.push({ key, kind: 'grant', date: g.end, days: left(g.end), when: calendarWhen(g.end), title: `${g.title}の締切`, note: withCut('締切 ・ 受付中の補助金（Jグランツ）', cutOfRow(key, g.end)), href: routeHref('find', textArg(g.id)) });
   }
 
   for (const u of withDeadline) {
@@ -253,7 +274,7 @@ export function homeAgenda(input: AgendaInput, today: string, opt: AgendaOptions
     const key = canonicalKey(input.index, updateKey(u.id));
     // Jグランツの補助金は、補助金の一覧の側から出す（全国が対象のものだけ）
     if (key.startsWith(jgrantKey('')) || !take(key)) continue;
-    auto.push(updateRow(u, key));
+    auto.push(updateRow(u, key, cutOfRow(key, u.deadline ?? '', u.id)));
   }
 
   // 案件の名前は、同じIDの動きから写す（その動きをAIが書いていれば、札を付ける）
@@ -264,7 +285,7 @@ export function homeAgenda(input: AgendaInput, today: string, opt: AgendaOptions
     if (!take(key)) continue;
     upById ??= new Map(input.updates.map(u => [u.id, u]));
     const ai = matterAi(m, upById);
-    undated.push({ key, kind: 'matter', date: null, days: null, when: m.next.when, title: m.next.what, note: `次の節目 ・ ${m.title}`, href: routeHref('watch', textArg(m.id)), ...(ai ? { ai: true } : {}) });
+    undated.push({ key, kind: 'matter', date: null, days: null, when: m.next.when, title: m.next.what, note: `次の節目 ・ ${m.title}`, href: routeHref('watch', textArg(m.id)), ...(ai ? { ai: { second: m.title } } : {}) });
   }
 
   const byDate = (a: HomeAgendaRow, b: HomeAgendaRow): number => ((a.date ?? '') < (b.date ?? '') ? -1 : (a.date ?? '') > (b.date ?? '') ? 1 : 0);

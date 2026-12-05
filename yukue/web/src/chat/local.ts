@@ -7,6 +7,7 @@
 import { AI_PROFILE_NONE, AUD, CHAT_FOOTNOTE, CHAT_MODE_LABEL, LV, typeInfo, type AudId } from '../content.ts';
 import { fileUnsure } from '../data/fileState.ts';
 import { apiBase } from '../lib/api.ts';
+import { callProgram } from '../lib/callProgram.ts';
 import { dayLabel, daysBetween, jstDayOf, parseYmd, slashDate } from '../lib/dates.ts';
 import { cutNextText, cutoffOf, namesDate, statusLine, statusWord } from '../lib/find.ts';
 import { changeOf, changeSentence, type Change } from '../lib/flowDetail.ts';
@@ -87,13 +88,14 @@ const matchAud = (q: string): AudId =>
 
 /**
  * かっこの中で言う段階。公募・意見募集は、きょうの状態と日付（「意見募集中・12月18日まで」「公募は12月11日で終了」。
- * 締切の日付がなければ、状態は言わず「公募」「意見募集」）。どれも lib/updates.ts の callState・stageText の決まり
+ * 締切の日付がなければ、状態は言わず「公募」「意見募集」）。同じ公募の、人が確かめた制度に締切より前の手順の期限があれば、
+ * そのことも（「公募中・12月15日まで・依頼済みの人だけ」。lib/callProgram.ts）。どれも lib/updates.ts の callState・stageText の決まり
  */
-const stageWord = (u: UpdateItem, today: string): string | null => callState(u, today)?.note ?? stageText(u, today);
+const stageWord = (u: UpdateItem, ctx: ChatContext): string | null => callState(u, ctx.today, callProgram(u, ctx.model))?.note ?? stageText(u, ctx.today);
 
 /** 「（国会審議）」「（意見募集中・12月18日まで）」のように段階を添える。段階のない発表には何も付けない */
-const stageNote = (u: UpdateItem, today: string): string => {
-  const s = stageWord(u, today);
+const stageNote = (u: UpdateItem, ctx: ChatContext): string => {
+  const s = stageWord(u, ctx);
   return s ? `（${s}）` : '';
 };
 
@@ -138,10 +140,13 @@ export function localAnswer(question: string, ctx: ChatContext): ChatReply {
   const quoted = (/「(.+?)」/.exec(q) ?? [])[1];
   if (quoted) {
     const u = model.updates.find(x => x.title === quoted);
-    if (u) return ansUpdate(u, ctx.today);
+    if (u) return ansUpdate(u, ctx);
     const p = model.programs.find(x => x.name === quoted);
     if (p) return p.apply && /申請|書類|提出/.test(q) ? ansApply(p, ctx.today) : ansProgram(p, ctx.today);
   }
+  // 「この件を説明して」は、政策の動きで開いている項目（カードの「AIに聞く」は、AIが書いた題を聞いた文に引かず、「この件」で聞く）
+  const here = !quoted && /^(この件|この動き)/.test(q) && state.view === 'updates' && state.openUp ? model.upById.get(state.openUp) : undefined;
+  if (here) return ansUpdate(here, ctx);
   if (state.view === 'apply' && /申請|書類|そろえ|提出/.test(q)) {
     const p = applyProgramOf(model, state);
     if (p) return ansApply(p, ctx.today);
@@ -210,7 +215,7 @@ function ansTheme(id: string, ctx: ChatContext): ChatReply {
   if (trend.length > 1 && years.length === trend.length && a != null && b != null && y0 != null && y1 != null) {
     text += `\n当初予算の推移では、${y0}年度が${amountText({ v: a })}、${y1}年度が${amountText({ v: b })}です。`;
   }
-  if (rel) text += `\n関連する最近の動きは${aiMark(aiWritten(rel))}「${rel.title}」${stageNote(rel, ctx.today)}です。`;
+  if (rel) text += `\n関連する最近の動きは${aiMark(aiWritten(rel))}「${rel.title}」${stageNote(rel, ctx)}です。`;
   return {
     text,
     action: { label: `お金の流れ › ${u.name} を表示`, run: { kind: 'flow', id, drill: true } },
@@ -353,7 +358,7 @@ function ansBrief(ctx: ChatContext): ChatReply {
   const names = [...new Set(tops.flatMap(t => t.update.links.map(l => l.name)))].slice(0, 4);
   return {
     // AIが書いた行には、その行の頭に印（resolveBriefing の ai）
-    text: `${late ? BRIEF_LATE[late] + '\n' : ''}${briefLead(model.data.briefing, tops, ctx.today)}\n${tops.map(t => `・${aiMark(t.ai)}${t.text}${stageNote(t.update, ctx.today)}`).join('\n')}`,
+    text: `${late ? BRIEF_LATE[late] + '\n' : ''}${briefLead(model.data.briefing, tops, ctx.today)}\n${tops.map(t => `・${aiMark(t.ai)}${t.text}${stageNote(t.update, ctx)}`).join('\n')}`,
     action: { label: '政策の動きを表示', run: { kind: 'updates', type: 'all', theme: 'all' } },
     ...retry,
     source: names.length ? `出典：${names.join('、')}` : undefined,
@@ -369,7 +374,7 @@ function ansUpdates(theme: ThemeId | undefined, lawsOnly: boolean, ctx: ChatCont
   return {
     text: `${head}\n${list
       .map(u => {
-        const s = stageWord(u, ctx.today);
+        const s = stageWord(u, ctx);
         return `・${slashDate(u.date)} ${aiMark(aiWritten(u))}${u.title}（${typeInfo(u.type).n}${s ? '・' + s : ''}）`;
       })
       .join('\n')}`,
@@ -380,10 +385,11 @@ function ansUpdates(theme: ThemeId | undefined, lawsOnly: boolean, ctx: ChatCont
 
 /**
  * 「題」で聞かれた動きの説明。公募・意見募集は、きょうの状態を先に言う（締切を過ぎたら、終わったことと、その日。
- * 締切の日付がなければ、状態は言わない）。AIが書いた要約と要点（qa）は、［AI要約］の印から始める（印のあとの要点までが、AIの文）
+ * 締切の日付がなければ、状態は言わない。同じ公募の制度に締切より前の手順の期限があれば、その期限まで／過ぎて依頼した人だけ）。
+ * AIが書いた要約と要点（qa）は、［AI要約］の印から始める（印のあとの要点までが、AIの文）
  */
-function ansUpdate(u: UpdateItem, today: string): ChatReply {
-  const call = callState(u, today);
+function ansUpdate(u: UpdateItem, ctx: ChatContext): ChatReply {
+  const call = callState(u, ctx.today, callProgram(u, ctx.model));
   const lines: string[] = call ? [call.sentence] : [];
   lines.push(`${aiMark(aiWritten(u))}${u.summary || u.title}`);
   if (u.qa) lines.push(`・何が変わる：${u.qa.what}`, `・だれに関係：${u.qa.who}`, `・いつから：${u.qa.when}`);

@@ -229,10 +229,11 @@ export function barPercent(yen: number | undefined, max: number): number {
 
 /**
  * 行の1行の説明。政策の動きの公募・意見募集は、きょうの状態と日付を足す（lib/updates.ts の stageText：
- * 「意見募集中（12月18日まで）」「意見募集は12月18日で終了」。締切の日付がなければ、段階の名前だけ）
+ * 「意見募集中（12月18日まで）」「意見募集は12月18日で終了」。締切の日付がなければ、段階の名前だけ）。
+ * 同じ公募の制度に、締切より前の手順の期限があれば、そのことも（「公募中（12月15日まで）・依頼済みの人だけ」）
  */
 export function hitContext(hit: Pick<SearchHit, 'context' | 'call'>, today: string): string {
-  return [hit.context, hit.call ? stageText(hit.call, today) : null].filter(Boolean).join(' ・ ');
+  return [hit.context, hit.call ? stageText(hit.call, today, hit.call.prog) : null].filter(Boolean).join(' ・ ');
 }
 
 export interface RowDate {

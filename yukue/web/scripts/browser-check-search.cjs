@@ -33,6 +33,8 @@
  *          （もう一度読み込む。読めたら、フォーカスはその種類の見出しへ）、ほかの幅（320・600・760・919・920・1180px）でのはみ出し
  *          （320px・390px は、読み込めなかったとき・まだ集めていないときの最初の画面も。「もう一度読み込む」は折り返して、
  *          44px の高さで、文字がボタンの内側の余白に食いこまない）、動きを減らす設定。
+ *          公募の動きの行：同じ公募の制度に締切より前の手順の期限があれば、時計を期限の前の日と次の日にして、
+ *          期限までは「…まで（あと…日）」、過ぎたら「依頼済みの人だけ」（制度の行と同じことば）。
  */
 const { chromium } = require('playwright');
 const fs = require('fs');
@@ -66,6 +68,12 @@ function check(where, label, ok, detail) {
     failures.push(`[${where}] ${label}${detail !== undefined ? ' — ' + JSON.stringify(detail) : ''}`);
     console.log(`  NG  ${label}`, detail !== undefined ? detail : '');
   }
+}
+/** データが足りずに見られない確かめ（失敗には数えないが、最後にまとめて言う） */
+const skipped = [];
+function skip(where, label, why) {
+  skipped.push(`[${where}] ${label}（${why}）`);
+  console.log(`  見ない  ${label}（${why}）`);
 }
 
 async function getJson(file) {
@@ -840,12 +848,98 @@ async function run() {
     await context.close();
   }
 
+  /*
+   * ---------- 公募の動きの行：同じ公募の制度の、締切より前に済ませる手順の期限（時計を、期限の前の日と次の日に） ----------
+   * 同じ公募の人が確かめた制度（lib/callProgram.ts：同じJグランツの補助金のページか、同じ公式・申請のページで、しかも同じ回。
+   * 制度の締切が動きの締切と同じ日）に手順の期限があれば、
+   * 動きの行は「公募中（…まで）」のあとに、期限までは「…の発行依頼は…まで（あと…日）」、過ぎたら「依頼済みの人だけ」。
+   * 制度の行も、同じ日に同じことば（制度をさがすと同じ）。期限の前の日は、いちばん狭い幅（320px）でも見る：行の日付・残りの日数・
+   * 短いかっこ書き（.up-nw）は、行が折り返しても途中で折れない（1つの四角に収まる）
+   */
+  {
+    const where0 = '公募の動きの行と、制度の手順の期限';
+    const programs = await getJson('programs/curated.json');
+    const CALL_STEP = { 公募中: 'call', 公募: 'call', 意見募集: 'comment' };
+    const callKindOf = u => (u.stage ? CALL_STEP[u.stage.steps[u.stage.index]] || CALL_STEP[u.stage.label] || null : null);
+    const jgIdOf = url => (/\/subsidy\/([A-Za-z0-9]+)/.exec(url || '') || [])[1] || null;
+    const progOfCall = u => {
+      if (callKindOf(u) !== 'call') return null;
+      const urls = new Set(u.links.map(l => l.url));
+      const ids = new Set(u.links.map(l => jgIdOf(l.url)).filter(Boolean));
+      // 同じ回（lib/updates.ts の sameRound：制度の締切が、動きの締切と同じ日）
+      return programs.find(p => !!u.deadline && p.deadline === u.deadline && ([p.link, ...(p.sources || [])].some(l => l && ids.has(jgIdOf(l.url))) || (p.link && urls.has(p.link.url)) || (p.apply && urls.has(p.apply.url)))) || null;
+    };
+    const firstCut = (u, p) => [...(p.cutoffs || [])].sort((a, b) => (a.date < b.date ? -1 : 1)).find(c => c.date < p.deadline && c.date < u.deadline) || null;
+    const pick = updates.items
+      .filter(u => !u.noise && u.deadline)
+      .map(u => ({ u, p: progOfCall(u) }))
+      .find(({ u, p }) => p && p.status !== 'closed' && p.deadline && firstCut(u, p));
+    if (!pick) skip(where0, '公募の動きの行で、手順の期限の前とあと', '同じ公募の制度に手順の期限がある、公募中の動きが、データに無い');
+    else {
+      const { u, p } = pick;
+      const cut0 = firstCut(u, p);
+      const addDays = (ymd, n) => new Date(Date.parse(ymd + 'T00:00:00Z') + n * 86400000).toISOString().slice(0, 10);
+      const daysUntil = (from, to) => Math.round((Date.parse(to + 'T00:00:00Z') - Date.parse(from + 'T00:00:00Z')) / 86400000);
+      const md = ymd => `${Number(ymd.slice(5, 7))}月${Number(ymd.slice(8, 10))}日`;
+      const dlOn = (ymd, day) => (ymd.slice(0, 4) === day.slice(0, 4) ? '' : `${Number(ymd.slice(0, 4))}年`) + md(ymd);
+      const nextText = c => (c.left === 0 ? `${c.what}は、きょう（${md(c.date)}）まで` : `${c.what}は${md(c.date)}まで（あと${c.left}日）`);
+      console.log(`\n${where0}：${u.id}（${u.title}）と ${p.id}、期限 ${cut0.date}（${cut0.what}）`);
+      const before = addDays(cut0.date, -1);
+      const runs = [
+        ...[before, addDays(cut0.date, 1)].flatMap(day => SIZES.map(size => ({ day, size, scheme: size === SIZES[0] ? 'light' : 'dark' }))),
+        // 期限の前の日は、行がいちばん長い（「…の発行依頼は12月4日まで（あと1日）」）。いちばん狭い幅でも見る
+        { day: before, size: { name: '320', width: 320, height: 800 }, scheme: 'light' }
+      ];
+      for (const { day, size, scheme } of runs) {
+        const where = `${where0} ${day}/${size.name}/${scheme}`;
+        console.log(`\n== ${where} ==`);
+        const cuts = [...p.cutoffs].sort((a, b) => (a.date < b.date ? -1 : 1));
+        const nx = cuts.find(c => c.date >= day);
+        const next = nx ? { ...nx, left: daysUntil(day, nx.date) } : null;
+        const passed = cuts.filter(c => c.date < day).pop() || null;
+        const { context, page, errors } = await newPage(browser, { viewport: { width: size.width, height: size.height }, colorScheme: scheme });
+        await page.clock.setFixedTime(new Date(`${day}T03:00:00Z`));
+        // 制度の名前が動きの題に入っていれば、その名前でさがす（動きの行と制度の行の両方に当たる）
+        const both = u.title.includes(p.name);
+        await page.goto(BASE + '#search/' + encodeURIComponent(both ? p.name : u.title));
+        // 制度の行（受付中の補助金を読み終わってから並ぶ）と動きの行がそろうまで待つ
+        await page.waitForSelector(`#v-search a.sx-row[href="#updates/${encodeURIComponent(u.id)}"]`, { timeout: 15000 }).catch(() => {});
+        if (both) await page.waitForSelector(`#v-search a.sx-row[href="#find/${encodeURIComponent(p.id)}"]`, { timeout: 15000 }).catch(() => {});
+        const rowOf = href =>
+          page.evaluate(h => {
+            const a = document.querySelector(`#v-search a.sx-row[href="${h}"]`);
+            // 行の文の、折らないことば（components/UpdateBits.tsx の KeepDates）と、そのうち2つ以上の四角に割れたもの
+            const nws = a ? [...a.querySelectorAll('.sx-c .up-nw')] : [];
+            return a ? { c: (a.querySelector('.sx-c') || {}).textContent || '', all: a.textContent, nw: nws.map(x => x.textContent), broken: nws.filter(x => x.getClientRects().length !== 1).map(x => x.textContent) } : null;
+          }, href);
+        const up = await rowOf(`#updates/${encodeURIComponent(u.id)}`);
+        const want = `公募中（${dlOn(u.deadline, day)}まで）・${passed ? '依頼済みの人だけ' : nextText(next)}`;
+        check(where, `さがす：公募の動きの行は「${want}」`, !!up && up.c.includes(want), up);
+        // 期限まえは「（12月15日まで）」「12月4日」「（あと1日）」、過ぎたあとは「（12月15日まで）」
+        check(where, 'さがす：公募の動きの行の日付・残りの日数・短いかっこ書きは、途中で折れない（「12月 / 4日」「（あと / 1日）」と分けない）', !!up && up.nw.length >= (passed ? 1 : 3) && up.broken.length === 0, up && { nw: up.nw, broken: up.broken });
+        const prLabel = passed ? 'さがす：同じ公募の制度の行も「依頼済みの人だけ」（同じ日に同じことば）' : 'さがす：同じ公募の制度の行も、同じ期限まで（「依頼済みの人だけ」とは言わない）';
+        if (!both) skip(where, prLabel, `制度の名前（${p.name}）が動きの題に入っていない（1つのことばで両方に当てられない）`);
+        else {
+          const pr = await rowOf(`#find/${encodeURIComponent(p.id)}`);
+          check(where, prLabel, !!pr && (passed ? pr.all.includes('依頼済みの人だけ') : pr.all.includes(nextText(next)) && !pr.all.includes('依頼済みの人だけ')), pr);
+        }
+        await noOverflowSimple(page, where, check);
+        check(where, 'コンソールにエラーや警告がない', errors.length === 0, errors.slice(0, 5));
+        await context.close();
+      }
+    }
+  }
+
   await browser.close();
 
   console.log('\n---- まとめ ----');
   for (const s of summary) console.log(`${s.where}: コンソールのエラー・警告 ${s.errors} 件`);
   for (const m of metrics) console.log(`${m.where}：「${WORD}」の結果、はじめの1画面の文字 ${m.all}字（うち説明の文 ${m.running}字）、ページの長さ ${m.height}px = 画面 ${m.viewports} 枚分`);
-  console.log(`確認 ${checks} 件、うち失敗 ${failures.length} 件`);
+  if (skipped.length) {
+    console.log(`\n！！ データが足りずに見られなかった確かめ ${skipped.length} 件（失敗には数えない）：`);
+    for (const s of skipped) console.log('  - ' + s);
+  }
+  console.log(`確認 ${checks} 件、うち失敗 ${failures.length} 件${skipped.length ? `、見られなかった確かめ ${skipped.length} 件` : ''}`);
   if (failures.length) {
     for (const f of failures) console.log('  - ' + f);
     process.exitCode = 1;

@@ -347,6 +347,31 @@ describe('ウォッチ', () => {
     expect(store.getState().watch.deadlines).toEqual([]);
   });
 
+  it('控えの題がAIの題なら、足したとき・「確認しました」のときに印（ai）も書く。データから消えても、締切の札と案件の札がその印を使う', () => {
+    const AI = update({ id: 'pc:ai', date: '2026-12-01', type: 'system', title: 'AIの題：省令の改正案、意見を募集', enriched: 'ai', deadline: '2026-12-19', stage: { steps: ['検討', '意見募集', '決定'], index: 1, label: '意見募集' } });
+    const { store } = make({ updates: { generatedAt: '', items: [...updates, AI] } });
+    expect(store.watchMatter('pc:ai')).toBe(true);
+    expect(store.toggleDeadline('up:pc:ai')).toBe(true);
+    expect(store.watchMatter('mof:1')).toBe(true);
+    const saved = JSON.parse(ls.data.get('yukue.watch')!) as { matters: unknown[]; deadlines: unknown[] };
+    expect(saved.matters).toEqual([
+      { id: 'pc:ai', cur: 1, title: AI.title, ai: true },
+      { id: 'mof:1', cur: 0, title: '発表' }
+    ]);
+    expect(saved.deadlines).toEqual([{ key: 'up:pc:ai', title: AI.title, date: '2026-12-19', ai: true }]);
+    // 印の無い前の控えも、データにあるうちに「確認しました」を押せば、印が付く
+    ls.data.set('yukue.watch', JSON.stringify({ matters: [{ id: 'pc:ai', cur: 0, title: AI.title }], conds: [], deadlines: [], follow: [], seen: clock.toISOString() }));
+    const again = make({ updates: { generatedAt: '', items: [...updates, AI] } }).store;
+    again.markSeen();
+    expect(again.getState().watch.matters).toEqual([{ id: 'pc:ai', cur: 1, title: AI.title, ai: true }]);
+    // 動きが一覧から消えたあと：締切の札は控えの題と印で
+    const gone = make().store;
+    expect(gone.getState().watch.matters).toEqual([{ id: 'pc:ai', cur: 1, title: AI.title, ai: true }]);
+    ls.data.set('yukue.watch', JSON.stringify({ ...JSON.parse(ls.data.get('yukue.watch')!), deadlines: saved.deadlines }));
+    const tiles = make().store.watchSummary().deadlines;
+    expect(tiles.map(t => [t.title, t.c, t.ai])).toEqual([[AI.title, null, true]]);
+  });
+
   it('案件の一覧ができる前に動きのIDでウォッチしたものは、読み込むときに、その動きを含む案件にそろえる', () => {
     ls.data.set('yukue.watch', JSON.stringify({ matters: [{ id: 'curated:hosei2', cur: 0, title: '補正予算の編成を指示' }], conds: [], deadlines: [], follow: [], seen: clock.toISOString() }));
     const hosei = matter({ id: 'm:hosei2', title: '令和8年度 第2次補正予算', updateIds: ['curated:hosei2'] });

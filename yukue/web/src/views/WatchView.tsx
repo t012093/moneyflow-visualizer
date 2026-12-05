@@ -16,10 +16,11 @@ import { CutPast } from '../components/FindBits.tsx';
 import { Ic, type IconName } from '../components/Icons.tsx';
 import { revealElement } from '../components/reveal.ts';
 import { SaveNote } from '../components/Unsaved.tsx';
-import { AiTag, CallChip } from '../components/UpdateBits.tsx';
+import { AiAfter, AiTag, CallChip, CallCut, KeepDates } from '../components/UpdateBits.tsx';
 import { DeadlineButton, OpenPoints, THEME_SCOPE_NOTE } from '../components/WatchBits.tsx';
 import { isThemeId, typeInfo } from '../content.ts';
 import { fileStatus } from '../data/load.ts';
+import { callProgram } from '../lib/callProgram.ts';
 import { dateTimeLabel, dayLabel, eventDateLabel, leftText, monthDay, shortDate, trackDate } from '../lib/dates.ts';
 import { cutoffOf, shortDate as dayOnly, statusWord } from '../lib/find.ts';
 import { isDeciding, isMoving, nextStepName } from '../lib/matters.ts';
@@ -50,7 +51,7 @@ import {
 } from '../lib/watch.ts';
 import { aiWritten, matterAi, matterCall, matterStepName, safeLinks, stepLabel } from '../lib/updates.ts';
 import { useApp, useUi } from '../state/context.ts';
-import { argText } from '../state/route.ts';
+import { argText, textArg } from '../state/route.ts';
 import type { Matter, MatterNext, ThemeId } from '../types.ts';
 // 締切の札で、制度のカードと同じ手順の期限の札（.fd-cut・.fd-cutpast）を使う
 import '../styles/find.css';
@@ -360,12 +361,12 @@ function ChangeRow({ c }: { c: WatchChange }) {
       </span>
       <span className="row-t">
         <span className="sr">{`${CHANGE_LABEL[c.kind]}：`}</span>
-        {c.text}
-        {c.ai && <AiTag />}
+        <AiAfter text={c.text} ai={c.ai?.first} />
       </span>
+      {/* 札は、AIが書いた題のすぐあと（1行目でも2行目でも、その題のあと） */}
       <span className="row-s">
         <time dateTime={c.date}>{shortDate(c.date)}</time>
-        {c.of}
+        <AiAfter text={c.of} ai={c.ai?.second} />
       </span>
     </button>
   );
@@ -376,15 +377,17 @@ function ChangeRow({ c }: { c: WatchChange }) {
 function AddMatterChip({ m, onAdd }: { m: Matter; onAdd: (id: string) => void }) {
   const { model } = useApp();
   const { today } = useUi();
-  // 公募・意見募集の段階なら、きょうの状態と日付（締切を過ぎたら「…で終了」）
-  const call = matterCall(m, model.upById, today);
+  // 公募・意見募集の段階なら、きょうの状態と日付（締切を過ぎたら「…で終了」）。
+  // 同じ公募の制度に、締切より前の手順の期限があれば、そのことも（政策の動きのカードと同じ。lib/callProgram.ts）
+  const call = matterCall(m, model.upById, today, u => callProgram(u, model));
   return (
-    <button className="chip wc w-addc" type="button" id={`wa-${m.id}`} onClick={() => onAdd(m.id)}>
+    // 手順の期限を言い足すと長くなるので、入らなければ状態を題の下の行に（日付と短いかっこ書きは折らない）
+    <button className={call?.cut ? 'chip wc w-addc w-addc-cut' : 'chip wc w-addc'} type="button" id={`wa-${m.id}`} onClick={() => onAdd(m.id)}>
       <Ic name="eye" />
       <span className="sr">ウォッチに足す：</span>
       <span>{m.title}</span>
       {matterAi(m, model.upById) && <AiTag />}
-      <small>{call ? call.short : matterStepName(m)}</small>
+      <small>{call ? <KeepDates text={call.short} /> : matterStepName(m)}</small>
     </button>
   );
 }
@@ -392,13 +395,18 @@ function AddMatterChip({ m, onAdd }: { m: Matter; onAdd: (id: string) => void })
 /**
  * 追っている案件のうち、案件のファイルが届くのを待っているもの・ファイルが読めなかったもの。
  * 「見当たりません」とは言わず、ウォッチもやめさせない。読めなかったときは、そのファイルだけを読み直せる
- * （届くと、同じ id の案件のカードに入れかわる。フォーカスは App.tsx が、同じ id のカードに移す）
+ * （届くと、同じ id の案件のカードに入れかわる。フォーカスは App.tsx が、同じ id のカードに移す）。
+ * 名前はウォッチの控えの題。控えに、AIが書いた題の印（lib/watch.ts の WatchedMatter の ai）があれば、札を付ける（GoneMatter と同じ）
  */
 function LaterMatter({ id, title, failed }: { id: string; title: string; failed: boolean }) {
   const { store } = useApp();
+  const ai = !!title && !!useUi().watch.matters.find(x => x.id === id)?.ai;
   return (
     <div className="panel wm wm-wait" id={`wm-${id}`} tabIndex={-1} aria-busy={!failed}>
-      <h3 className="wm-title">{title || id}</h3>
+      <h3 className="wm-title">
+        {title || id}
+        {ai && <AiTag />}
+      </h3>
       <p className="d-empty">
         {failed ? 'この案件の中身を読み込めませんでした。' : 'この案件の中身を読み込んでいます…'}
         {failed && (
@@ -421,12 +429,19 @@ function LaterMatter({ id, title, failed }: { id: string; title: string; failed:
   );
 }
 
-/** 読めた案件のファイルに無い（か、ファイルがまだ無く、動きからも作れない）案件 */
+/**
+ * 読めた案件のファイルに無い（か、ファイルがまだ無く、動きからも作れない）案件。名前は、ウォッチの控えの題。
+ * 控えに、AIが書いた題の印（lib/watch.ts の WatchedMatter の ai）があれば、札を付ける
+ */
 function GoneMatter({ id, title }: { id: string; title: string }) {
   const { store } = useApp();
+  const ai = !!title && !!useUi().watch.matters.find(x => x.id === id)?.ai;
   return (
     <div className="panel wm" id={`wm-${id}`} tabIndex={-1}>
-      <h3 className="wm-title">{title || id}</h3>
+      <h3 className="wm-title">
+        {title || id}
+        {ai && <AiTag />}
+      </h3>
       <p className="d-empty">いまのデータには見当たりません。一覧から外れたか、名前が変わったのかもしれません。</p>
       <div className="up-acts">
         <button className="qbtn" type="button" onClick={() => store.unwatchMatter(id)}>
@@ -460,8 +475,10 @@ function MatterCard(props: {
   const qa = m.qa ? ([['何が変わる', m.qa.what], ['だれに関係', m.qa.who], ['いつから', m.qa.when]] as const).filter(x => x[1]) : [];
   const nx = nextStepName(m);
   const stopped = stoppedNote(m);
-  // 公募・意見募集の段階にある案件は、きょうの状態と日付（締切を過ぎたら「…は終了」と、その日）
-  const call = matterCall(m, model.upById, today);
+  // 公募・意見募集の段階にある案件は、きょうの状態と日付（締切を過ぎたら「…は終了」と、その日）。
+  // 同じ公募の、人が確かめた制度に、締切より前の手順の期限があれば、政策の動きのカードと同じく、印の横と題の下でそのことも言う（lib/callProgram.ts）
+  const call = matterCall(m, model.upById, today, x => callProgram(x, model));
+  const cutProg = call?.cut ? model.programs.find(p => p.id === call.cut?.prog) : undefined;
   // 題・要約・「何が変わる」などを、AIが書いた動きから写した案件には、政策の動きと同じ札
   const ai = matterAi(m, model.upById);
   /** 詳しい中身を開いて、その中の1か所まで動かす */
@@ -488,7 +505,17 @@ function MatterCard(props: {
           </span>
         )}
         <span className="wm-acts">
-          <button className="mini" type="button" onClick={() => void chat.ask(`「${m.title}」は、その後どうなった？`)}>
+          <button
+            className="mini"
+            type="button"
+            onClick={() => {
+              // AIが書いた題は、聞いた文（自分の吹き出し）に引かない（札を付けられない）。アドレスをこの案件にして（#watch/案件）、
+              // 「この件」で聞く（かんたん応答は、アドレスの案件として答える。AIのサーバーには、画面の1行で、この案件の題が届く）
+              if (!ai) return void chat.ask(`「${m.title}」は、その後どうなった？`);
+              store.setArg(textArg(m.id));
+              void chat.ask('この件は、その後どうなった？');
+            }}
+          >
             <Ic name="spark" />
             <span>
               その後は？<span className="sr">（AIに聞く）</span>
@@ -511,6 +538,8 @@ function MatterCard(props: {
             {gist}
           </p>
         )}
+        {/* 同じ公募の制度の、締切より前の手順の期限と、その制度を「制度をさがす」で開くリンク（政策の動きのカードと同じ1行） */}
+        {cutProg && <CallCut p={cutProg} today={today} />}
       </header>
       <StageTrack m={m} seen={seen} today={today} onEvent={i => showIn(`wev-${m.id}-${i}`)} onOpen={() => showIn(`wo-${m.id}`)} />
       <div className="wm-foot">

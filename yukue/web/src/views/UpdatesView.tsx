@@ -7,14 +7,16 @@
 import { useMemo } from 'react';
 import { Chip, Dot, SrcLinks, Steps } from '../components/Bits.tsx';
 import { Ic } from '../components/Icons.tsx';
-import { AiTag, CallChip } from '../components/UpdateBits.tsx';
+import { AiTag, CallChip, CallCut } from '../components/UpdateBits.tsx';
 import { DeadlineButton, OpenPoints, useWatchKept, WatchActs, watchingLabel, WatchButton } from '../components/WatchBits.tsx';
 import { TYPES, TYPE_IDS, isThemeId, typeInfo } from '../content.ts';
 import { agoText } from '../lib/about.ts';
+import { callProgram } from '../lib/callProgram.ts';
 import { dateLabel, deadlineLabel } from '../lib/dates.ts';
 import { aiWritten, callState, filterUpdates, groupByDay, safeLinks, stageText, stepLabel } from '../lib/updates.ts';
 import { updateKey } from '../lib/watch.ts';
 import { useApp, useUi } from '../state/context.ts';
+import '../styles/find.css';
 import type { DocKind, DocLink, DocPoint, ThemeId, UpdateItem } from '../types.ts';
 
 export function UpdatesView() {
@@ -204,8 +206,10 @@ function UpdateCard({ u, open, today, watched }: { u: UpdateItem; open: boolean;
   const { store, chat, model } = useApp();
   const type = typeInfo(u.type);
   const stage = u.stage;
-  // 公募・意見募集は、きょうの状態（締切を過ぎたら「…は終了」と、その日）。ほかの段階は、データの呼び名
-  const call = callState(u, today);
+  // 公募・意見募集は、きょうの状態（締切を過ぎたら「…は終了」と、その日）。ほかの段階は、データの呼び名。
+  // 同じ公募の、人が確かめた制度に、締切より前の手順の期限があれば、印の横と題の下でそのことも言う（lib/callProgram.ts）
+  const prog = callProgram(u, model);
+  const call = callState(u, today, prog);
   const stageLabel = call ? null : stageText(u, today);
   const deadline = deadlineLabel(u.deadline, today);
   const bodyId = `upb-${u.id}`;
@@ -250,6 +254,7 @@ function UpdateCard({ u, open, today, watched }: { u: UpdateItem; open: boolean;
           )}
         </span>
       </button>
+      {call?.cut && prog && <CallCut p={prog} today={today} />}
       {open && (
         <div className="up-body" id={bodyId}>
           {/* 「何が変わる／だれに関係／いつから」は、人かAIが書いたときだけ。無ければ、ウォッチと一次情報と段階だけを出す */}
@@ -286,7 +291,9 @@ function UpdateCard({ u, open, today, watched }: { u: UpdateItem; open: boolean;
               </button>
             )}
             {u.qa && (
-              <button className="btn btn-ghost" type="button" onClick={() => void chat.ask(`「${u.title}」をわかりやすく説明して`)}>
+              // AIが書いた題は、聞いた文（自分の吹き出し）に引かない（札を付けられない）。開いているこの項目を「この件」で聞く
+              // （かんたん応答は、開いている項目として答える。AIのサーバーには、画面の1行で、この項目の題が届く）
+              <button className="btn btn-ghost" type="button" onClick={() => void chat.ask(aiWritten(u) ? 'この件をわかりやすく説明して' : `「${u.title}」をわかりやすく説明して`)}>
                 <Ic name="spark" />
                 AIに聞く
               </button>

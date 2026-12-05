@@ -43,11 +43,12 @@ import {
   canonicalKey,
   cleanCondition,
   cleanWatch,
-  deadlineInfo,
   emptyWatch,
   nearCondition,
   resolveMatterIds,
   summarizeWatch,
+  watchedDeadline,
+  watchedMatter,
   type Condition,
   type WatchState,
   type WatchSummary
@@ -818,7 +819,7 @@ export class AppStore {
     const m = this.model.matterOf(id);
     if (!m) return false;
     const w = this.state.watch;
-    this.saveWatch({ ...w, matters: [...w.matters, { id, cur: m.cur, title: m.title }] });
+    this.saveWatch({ ...w, matters: [...w.matters, watchedMatter(id, m, this.model.watchIndex)] });
     return true;
   };
 
@@ -885,9 +886,9 @@ export class AppStore {
       this.saveWatch({ ...w, deadlines: w.deadlines.filter(d => canonicalKey(index, d.key) !== k) });
       return false;
     }
-    const info = deadlineInfo(index, k);
-    if (!info) return false;
-    this.saveWatch({ ...w, deadlines: [...w.deadlines, { key: k, title: info.title, date: info.date }] });
+    const entry = watchedDeadline(index, k);
+    if (!entry) return false;
+    this.saveWatch({ ...w, deadlines: [...w.deadlines, entry] });
     return true;
   };
 
@@ -910,7 +911,7 @@ export class AppStore {
     const w = this.state.watch;
     const matters = w.matters.map(x => {
       const m = this.model.matterOf(x.id);
-      return m ? { id: x.id, cur: m.cur, title: m.title } : x;
+      return m ? watchedMatter(x.id, m, this.model.watchIndex) : x;
     });
     this.saveWatch({ ...w, matters, seen: this.env.now().toISOString() });
   };

@@ -40,6 +40,18 @@ describe('ファイルに保存', () => {
     expect(r).toEqual({ ok: true, savedAt: '2026-12-03T01:00:00.000Z', data });
   });
 
+  it('控えの題がAIの題だという印（ai）も、そのまま往復する', () => {
+    const withAi: BackupData = {
+      ...data,
+      watch: {
+        ...watch,
+        matters: [{ id: 'pc:ai', cur: 1, title: 'AIの題', ai: true }, ...watch.matters],
+        deadlines: [{ key: 'up:pc:ai', title: 'AIの題', date: '2026-12-19', ai: true }, ...watch.deadlines]
+      }
+    };
+    expect(readBackup(JSON.stringify(makeBackup(withAi, NOW)), NOW)).toEqual({ ok: true, savedAt: '2026-12-03T01:00:00.000Z', data: withAi });
+  });
+
   it('何も入れていなくても保存・読み込みできる', () => {
     const empty: BackupData = { profile: cleanProfile(null), apps: {}, watch: emptyWatch(NOW) };
     expect(readBackup(JSON.stringify(makeBackup(empty, NOW)), NOW)).toMatchObject({ ok: true, data: empty });

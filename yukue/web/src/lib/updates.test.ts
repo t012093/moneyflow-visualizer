@@ -1,12 +1,15 @@
 import { describe, expect, it } from 'vitest';
-import { matter, update } from '../test/fixtures.ts';
-import type { CalendarEntry, JGrant } from '../types.ts';
+import { matter, program, update } from '../test/fixtures.ts';
+import type { CalendarEntry, JGrant, Program, UpdateItem } from '../types.ts';
+import { callProgram } from './callProgram.ts';
 import { areaLabel, areaParts, filterJGrants, jgrantAreas, jgrantPhase, jgrantProcedureCount, jgrantStatus } from './jgrants.ts';
 import {
   AI_MARK_TEXT,
   aiWritten,
+  callCut,
   callKind,
   callState,
+  cutText,
   filterUpdates,
   groupByDay,
   isHttps,
@@ -18,6 +21,7 @@ import {
   pickByTheme,
   resolveBriefing,
   safeLinks,
+  sameRound,
   sortUpdates,
   stageName,
   stageText,
@@ -25,6 +29,7 @@ import {
   upcoming,
   type UpdateFilter
 } from './updates.ts';
+import { buildWatchIndex } from './watch.ts';
 
 const ALL: UpdateFilter = { type: 'all', theme: 'all', query: '', showAll: false };
 const ids = (xs: { id: string }[]): string[] => xs.map(x => x.id);
@@ -380,6 +385,164 @@ describe('公募・意見募集の、きょうの状態（callState・stageText�
     expect(matterCall(solo, upById, '2026-12-04')).toMatchObject({ phase: 'open', word: '意見募集中' });
     expect(matterCall({ ...solo, cur: 2 }, upById, '2026-12-19')).toBeNull();
     expect(matterCall(matter({ id: 'm:x', steps: PC.steps, cur: 1, updateIds: [] }), upById, '2026-12-19')).toBeNull();
+  });
+
+  describe('公募と同じ公募の、人が確かめた制度の、締切より前の手順の期限（持続化補助金の様式4の発行依頼。12月4日まで、締切12月15日）', () => {
+    const prog = program({ id: 'jizoku-p', status: 'open', deadline: '2026-12-15', cutoffs: [{ date: '2026-12-04', what: '事業支援計画書（様式4）の発行依頼' }] });
+    const call = update({ id: 'curated:jizoku', type: 'grant', stage: GRANT, deadline: '2026-12-15' });
+
+    it('前の日：公募中のまま、期限まであと1日', () => {
+      expect(callState(call, '2026-12-03', prog)).toEqual({
+        kind: 'call',
+        phase: 'open',
+        deadline: '2026-12-15',
+        left: 12,
+        word: '公募中',
+        line: '締切 12月15日（あと12日）',
+        short: '公募中（12月15日まで）・事業支援計画書（様式4）の発行依頼は12月4日まで（あと1日）',
+        note: '公募中・12月15日まで・事業支援計画書（様式4）の発行依頼は12月4日まで（あと1日）',
+        sentence: '公募は12月15日まで（あと12日）です。事業支援計画書（様式4）の発行依頼は12月4日まで（あと1日）です。',
+        cut: { prog: 'jizoku-p', passed: null, next: { what: '事業支援計画書（様式4）の発行依頼', date: '2026-12-04', left: 1 }, word: null }
+      });
+    });
+
+    it('その日：まだ間に合う（「きょう（12月4日）まで」）', () => {
+      const s = callState(call, '2026-12-04', prog);
+      expect(s).toMatchObject({ word: '公募中', short: '公募中（12月15日まで）・事業支援計画書（様式4）の発行依頼は、きょう（12月4日）まで', cut: { passed: null, next: { left: 0 }, word: null } });
+      expect(s?.sentence).toBe('公募は12月15日まで（あと11日）です。事業支援計画書（様式4）の発行依頼は、きょう（12月4日）までです。');
+    });
+
+    it('次の日：印のことばは公式の「公募中」のまま、横に「依頼済みの人だけ」（制度をさがすと同じことば）。文では、締め切られたことと、依頼した人だけ', () => {
+      const s = callState(call, '2026-12-05', prog);
+      expect(s).toEqual({
+        kind: 'call',
+        phase: 'open',
+        deadline: '2026-12-15',
+        left: 10,
+        word: '公募中',
+        line: '締切 12月15日（あと10日）',
+        short: '公募中（12月15日まで）・依頼済みの人だけ',
+        note: '公募中・12月15日まで・依頼済みの人だけ',
+        sentence: '公募は12月15日まで（あと10日）です。事業支援計画書（様式4）の発行依頼は12月4日で締め切られました。すでに依頼した人だけが申請できます。',
+        cut: { prog: 'jizoku-p', passed: { what: '事業支援計画書（様式4）の発行依頼', date: '2026-12-04' }, next: null, word: '依頼済みの人だけ' }
+      });
+      expect(stageText(call, '2026-12-05', prog)).toBe('公募中（12月15日まで）・依頼済みの人だけ');
+      // 制度を渡さなければ、これまでどおり（動きだけでは、期限は分からない）
+      expect(stageText(call, '2026-12-05')).toBe('公募中（12月15日まで）');
+    });
+
+    it('締切を過ぎたら、公募の終わりだけを言う。期限の無い制度、意見募集には足さない', () => {
+      expect(callState(call, '2026-12-16', prog)).toMatchObject({ phase: 'closed', word: '公募は終了', short: '公募は12月15日で終了' });
+      expect(callState(call, '2026-12-16', prog)?.cut).toBeUndefined();
+      expect(callState(call, '2026-12-05', program({ id: 'p', status: 'open', deadline: '2026-12-15' }))?.cut).toBeUndefined();
+      expect(callState(pc, '2026-12-05', prog)).toMatchObject({ short: '意見募集中（12月18日まで）' });
+      expect(callState(pc, '2026-12-05', prog)?.cut).toBeUndefined();
+    });
+  });
+
+  describe('公募の動きと、人が確かめた制度を結ぶ決まり（callProgram）', () => {
+    const JG = 'https://www.jgrants-portal.go.jp/subsidy/a0WfQ000003kEuHUAU';
+    const DL = '2026-12-15';
+    const viaSources = program({ id: 'jizoku-p', status: 'open', deadline: DL, link: { name: '公式', url: 'https://r6.jizokukahojokin.info/sogyo/' }, sources: [{ name: 'Jグランツ', url: JG }] });
+    const viaPage = program({ id: 'call-page', status: 'open', deadline: DL, link: { name: '公募のページ', url: 'https://www.example.go.jp/koubo/' } });
+    const viaApply = program({ id: 'apply-page', status: 'open', deadline: DL, link: { name: '省', url: 'https://www.example.go.jp/' }, apply: { where: '電子申請', whereNote: '', url: 'https://apply.example.go.jp/form' } as Program['apply'] });
+    const grantUp = update({ id: 'curated:jizoku', type: 'grant', stage: GRANT, deadline: DL, links: [{ name: 'Jグランツ', url: JG }] });
+    const src = (updates: UpdateItem[], programs: Program[]) => ({ watchIndex: buildWatchIndex({ updates, jgrants: [], jgrantsAt: '', updatesAt: '', programs }), programs });
+
+    it('1. 同じJグランツの補助金のページ：動きのリンクと、制度のもとにしたページ（ウォッチの索引が1つにまとめたもの）', () => {
+      expect(callProgram(grantUp, src([grantUp], [viaPage, viaSources]))?.id).toBe('jizoku-p');
+      // Jグランツから集めた動き（jgrants:ID）も、そのページの補助金
+      const fromJg = update({ id: 'jgrants:a0WfQ000003kEuHUAU', type: 'grant', stage: GRANT, deadline: DL });
+      expect(callProgram(fromJg, src([fromJg], [viaSources]))?.id).toBe('jizoku-p');
+    });
+
+    it('2. 同じ公募のページ：動きのリンクが、制度の公式のページか申請のページと同じ', () => {
+      const a = update({ id: 'mhlw:1', type: 'grant', stage: GRANT, deadline: DL, links: [{ name: '発表', url: 'https://www.example.go.jp/press/1' }, { name: '公募', url: 'https://www.example.go.jp/koubo/' }] });
+      expect(callProgram(a, src([a], [viaSources, viaPage, viaApply]))?.id).toBe('call-page');
+      const b = update({ id: 'mhlw:2', type: 'grant', stage: GRANT, deadline: DL, links: [{ name: '申請', url: 'https://apply.example.go.jp/form' }] });
+      expect(callProgram(b, src([b], [viaSources, viaPage, viaApply]))?.id).toBe('apply-page');
+    });
+
+    it('結ばないもの：ページがちがう動き（同じサイトのほかのページ）、公募でない段階、意見募集、リンクの無い動き、締切の日付の無い動き', () => {
+      const other = update({ id: 'mhlw:3', type: 'grant', stage: GRANT, deadline: DL, links: [{ name: '発表', url: 'https://www.example.go.jp/press/3' }] });
+      expect(callProgram(other, src([other], [viaSources, viaPage, viaApply]))).toBeNull();
+      const before = update({ id: 'curated:j0', type: 'grant', stage: { ...GRANT, index: 0, label: '予告' }, deadline: DL, links: [{ name: 'Jグランツ', url: JG }] });
+      expect(callProgram(before, src([before], [viaSources]))).toBeNull();
+      const comment = update({ id: 'pubcomment:9', type: 'system', stage: PC, deadline: DL, links: [{ name: '公募', url: 'https://www.example.go.jp/koubo/' }] });
+      expect(callProgram(comment, src([comment], [viaPage]))).toBeNull();
+      const bare = update({ id: 'x:1', type: 'grant', stage: GRANT, deadline: DL, links: [] });
+      expect(callProgram(bare, src([bare], [viaPage]))).toBeNull();
+      const undated = update({ id: 'mhlw:4', type: 'grant', stage: GRANT, links: [{ name: '公募', url: 'https://www.example.go.jp/koubo/' }] });
+      expect(callProgram(undated, src([undated], [viaPage]))).toBeNull();
+    });
+
+    describe('ほかの回・ほかの枠の公募（締切がちがう）は、同じページにリンクしていても結ばない（sameRound）', () => {
+      // 持続化補助金の一般型（通常枠）第20回：公式のページは事務局のトップページ（回をまたいだ案内）。締切12月15日、様式4の発行依頼は12月4日まで
+      const cutoffs = [{ date: '2026-12-04', what: '事業支援計画書（様式4）の発行依頼' }];
+      const tsujo = program({ id: 'jizoku-tsujo', status: 'open', deadline: DL, cutoffs, link: { name: '事務局', url: 'https://r6.jizokukahojokin.info/' } });
+      const sogyo = program({ ...viaSources, cutoffs });
+      // 次の回の公募（締切は2027年2月27日）の動き。事務局のトップページ・創業型のページにリンクしている
+      const next = update({ id: 'mhlw:next', type: 'grant', stage: GRANT, deadline: '2027-02-27', links: [{ name: '事務局', url: 'https://r6.jizokukahojokin.info/' }, { name: '創業型', url: 'https://r6.jizokukahojokin.info/sogyo/' }] });
+      // 同じJグランツの補助金のページでも、締切がちがえば、ほかの回
+      const nextJg = update({ id: 'curated:jizoku5', type: 'grant', stage: GRANT, deadline: '2027-02-27', links: [{ name: 'Jグランツ', url: JG }] });
+      const s2 = src([next, nextJg], [tsujo, sogyo]);
+
+      it('結ぶ制度は無い（ページの決まりでも、同じ補助金の決まりでも）', () => {
+        expect(sameRound(tsujo, '2027-02-27')).toBe(false);
+        expect(sameRound(tsujo, DL)).toBe(true);
+        expect(sameRound(program({ id: 'x' }), undefined)).toBe(false);
+        expect(callProgram(next, s2)).toBeNull();
+        expect(callProgram(nextJg, s2)).toBeNull();
+      });
+
+      it('カード・行の言い方：手順の期限の前の日も、あとの日も、公募中と締切だけ（「依頼済みの人だけ」と言わない）', () => {
+        for (const day of ['2026-12-03', '2026-12-04', '2026-12-05']) {
+          const s = callState(next, day, callProgram(next, s2));
+          expect(s?.cut, day).toBeUndefined();
+          expect(s?.short, day).toBe('公募中（2027年2月27日まで）');
+          expect(s?.sentence, day).not.toContain('様式4');
+        }
+        // 制度を渡されても、締切がちがえば言わない（callCut が、同じ回かを見る）
+        expect(callState(next, '2026-12-05', tsujo)?.short).toBe('公募中（2027年2月27日まで）');
+        expect(callCut(tsujo, '2027-02-27', '2026-12-05')).toBeNull();
+        expect(callCut(tsujo, DL, '2026-12-05')).toMatchObject({ prog: 'jizoku-tsujo', word: '依頼済みの人だけ' });
+      });
+
+      it('同じページの制度が2つあれば、締切が同じ回のほうと結ぶ', () => {
+        const round21 = program({ id: 'jizoku-tsujo21', status: 'open', deadline: '2027-02-27', link: { name: '事務局', url: 'https://r6.jizokukahojokin.info/' } });
+        expect(callProgram(next, src([next], [tsujo, round21]))?.id).toBe('jizoku-tsujo21');
+      });
+
+      it('案件として見ても（ウォッチの案件の札、チャット）、ほかの回の制度の期限は言わない', () => {
+        const m = matter({ id: 'mhlw:next', steps: GRANT.steps, cur: 1, updateIds: ['mhlw:next'] });
+        const upById = new Map([[next.id, next]]);
+        expect(matterCall(m, upById, '2026-12-05', u => callProgram(u, s2))).toMatchObject({ short: '公募中（2027年2月27日まで）' });
+        expect(matterCall(m, upById, '2026-12-05', u => callProgram(u, s2))?.cut).toBeUndefined();
+      });
+    });
+  });
+
+  describe('案件として見た公募（matterCall）も、同じ公募の制度の手順の期限を言う（ウォッチの案件の札・チャット・さがすの行）', () => {
+    const prog = program({ id: 'jizoku-p', status: 'open', deadline: '2026-12-15', cutoffs: [{ date: '2026-12-04', what: '事業支援計画書（様式4）の発行依頼' }] });
+    const call = update({ id: 'curated:jizoku', type: 'grant', stage: GRANT, deadline: '2026-12-15' });
+    const m = matter({ id: 'curated:jizoku', steps: GRANT.steps, cur: 1, updateIds: ['curated:jizoku'] });
+    const upById = new Map([[call.id, call]]);
+    const progOf = (u: UpdateItem) => (u.id === 'curated:jizoku' ? prog : null);
+
+    it('前の日・その日・次の日：政策の動きのカードと同じ（callState と同じことば）', () => {
+      for (const day of ['2026-12-03', '2026-12-04', '2026-12-05']) expect(matterCall(m, upById, day, progOf), day).toEqual(callState(call, day, prog));
+      expect(matterCall(m, upById, '2026-12-03', progOf)?.short).toBe('公募中（12月15日まで）・事業支援計画書（様式4）の発行依頼は12月4日まで（あと1日）');
+      expect(matterCall(m, upById, '2026-12-04', progOf)?.note).toBe('公募中・12月15日まで・事業支援計画書（様式4）の発行依頼は、きょう（12月4日）まで');
+      const after = matterCall(m, upById, '2026-12-05', progOf);
+      expect(after).toMatchObject({ word: '公募中', short: '公募中（12月15日まで）・依頼済みの人だけ', cut: { prog: 'jizoku-p', word: '依頼済みの人だけ' } });
+      expect(after?.sentence).toBe('公募は12月15日まで（あと10日）です。事業支援計画書（様式4）の発行依頼は12月4日で締め切られました。すでに依頼した人だけが申請できます。');
+      expect(cutText(after?.cut ?? { prog: '', passed: null, next: null, word: null })).toBe('依頼済みの人だけ');
+    });
+
+    it('制度を渡さなければ、これまでどおり（公募中と締切だけ）', () => {
+      expect(matterCall(m, upById, '2026-12-05')?.short).toBe('公募中（12月15日まで）');
+      expect(matterCall(m, upById, '2026-12-05')?.cut).toBeUndefined();
+    });
   });
 
   it('段階を並べて見せるときの名前は、状態を言わない（「公募中」→「公募」）。ほかの段階は、そのまま', () => {

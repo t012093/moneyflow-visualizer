@@ -7,6 +7,7 @@
  * 「出たら」を含むだけの質問（「補助金が出たらどうなる？」）は、頼みごととしては受け取らない。
  */
 import { fileNames, fileUnsure, fileWaits, watchNeeds } from '../data/fileState.ts';
+import { callProgram } from '../lib/callProgram.ts';
 import { eventDateLabel } from '../lib/dates.ts';
 import { filterJGrants } from '../lib/jgrants.ts';
 import { isMoving, nextStepName } from '../lib/matters.ts';
@@ -32,7 +33,8 @@ import {
   type WatchSummary
 } from '../lib/watch.ts';
 import type { Matter, OpenPoint, SourceLink } from '../types.ts';
-import { AI_MARK_TEXT, aiWritten, matterAi, matterCall, matterStepName, safeLinks, stepLabel } from '../lib/updates.ts';
+import { AI_MARK_TEXT, aiWritten, matterAi, matterCall, matterStepName, safeLinks, stepLabel, type CallState } from '../lib/updates.ts';
+import { argText } from '../state/route.ts';
 import { retryAct } from './actions.ts';
 import type { ChatContext, ChatReply } from './types.ts';
 
@@ -137,10 +139,14 @@ const LATER_GRANTS = {
  */
 const onlyHere = (ctx: ChatContext, has: (w: WatchState) => boolean): boolean => !!ctx.storedWatch && has(ctx.state.watch) && !has(ctx.storedWatch);
 
-/** 「政策の動き」で開いている項目の案件。「この件」と聞かれたときの相手 */
+/**
+ * 「この件」と聞かれたときの相手：「政策の動き」で開いている項目の案件、ウォッチの画面でアドレスが指している案件（#watch/案件。
+ * ウォッチの案件のカードの「その後は？」は、AIが書いた題を聞いた文に引かないので、アドレスをその案件にしてから「この件」で聞く）
+ */
 function ctxMatter(ctx: ChatContext): Matter | null {
   const { state, model } = ctx;
-  return state.view === 'updates' && state.openUp ? model.matterOf(model.matterIdOf(state.openUp)) : null;
+  if (state.view === 'updates' && state.openUp) return model.matterOf(model.matterIdOf(state.openUp));
+  return state.view === 'watch' && state.arg ? model.matterOf(argText(state.arg)) : null;
 }
 
 /**
@@ -196,13 +202,19 @@ const titleOf = (m: Matter, ctx: ChatContext): string => `${matterAi(m, ctx.mode
 const deadlineLine = (d: DeadlineTile, today: string): string => `・${d.ai ? AI_MARK_TEXT : ''}${d.title}：${deadlinePhrase(d, today)}`;
 
 /**
- * 案件のいまの段階を言う1文。公募・意見募集の段階は、きょうの状態と日付（lib/updates.ts の matterCall。
+ * 案件のいまの段階が公募・意見募集なら、きょうの状態（lib/updates.ts の matterCall）。同じ公募の、人が確かめた制度に
+ * 締切より前の手順の期限があれば、そのことも（政策の動きのカード・ウォッチの案件のカードと同じ。lib/callProgram.ts）
+ */
+const callOf = (m: Matter, ctx: ChatContext): CallState | null => matterCall(m, ctx.model.upById, ctx.today, u => callProgram(u, ctx.model));
+
+/**
+ * 案件のいまの段階を言う1文。公募・意見募集の段階は、きょうの状態と日付（callOf。
  * 締切を過ぎたら、終わったことと、その日）。それ以外と、締切の日付が分からないものは、状態を言わない段階の名前（「公募」）
  */
-const stepSentence = (m: Matter, ctx: ChatContext): string => matterCall(m, ctx.model.upById, ctx.today)?.sentence ?? `いまは「${matterStepName(m)}」の段階です。`;
+const stepSentence = (m: Matter, ctx: ChatContext): string => callOf(m, ctx)?.sentence ?? `いまは「${matterStepName(m)}」の段階です。`;
 
-/** かっこの中で言う、案件のいまの段階（「意見募集中・12月18日まで」「公募は12月11日で終了」「国会審議」） */
-const stepNote = (m: Matter, ctx: ChatContext): string => matterCall(m, ctx.model.upById, ctx.today)?.note ?? matterStepName(m);
+/** かっこの中で言う、案件のいまの段階（「意見募集中・12月18日まで」「公募は12月11日で終了」「公募中・12月15日まで・依頼済みの人だけ」「国会審議」） */
+const stepNote = (m: Matter, ctx: ChatContext): string => callOf(m, ctx)?.note ?? matterStepName(m);
 
 /** 「〜が決まったら教えて」：案件をウォッチに足す。名前がなければ、いま開いている項目のこととして読む */
 function matterAnswer(q: string, ctx: ChatContext): ChatReply | null {
@@ -226,7 +238,8 @@ function matterAnswer(q: string, ctx: ChatContext): ChatReply | null {
   const open = m.open ?? [];
   const lines = [was ? `${titleOf(m, ctx)}は、すでにウォッチしています。` : `ウォッチに足しました：${titleOf(m, ctx)}`, stepSentence(m, ctx)];
   if (hit.length) lines.push(...hit.map(o => `・${o.q}：${BASIS[o.basis]}（分かる時期の目安：${o.due || 'まだ示されていません'}）`));
-  else if (open.length) lines.push(`まだ決まっていないこと：${open.map(ptName).join('、')}`);
+  // 点の名前の中にも「、」があるので、1行に1つ。AIが整理した点は、ウォッチの案件の札（「AIが整理」）と同じことばを添える
+  else if (open.length) lines.push('まだ決まっていないこと', ...open.map(o => `・${ptName(o)}${o.by === 'ai' ? '（AIが整理）' : ''}`));
   return {
     text: [...lines, kept ? NOT_STORED : '段階が進んだときと、新しい出来事があったときに、ウォッチとホームに出します。'].join('\n'),
     // 足したのに保存できなかったら、知らせる約束は言わない（タブを閉じたら守れない）
@@ -252,6 +265,9 @@ function askedName(q: string): { quoted: string | undefined; body: string } {
   return { quoted: /「(.+?)」/.exec(q)?.[1], body: q.replace(/は?、?(その後|どうなった|続報).*$/, '').replace(/[\s、。？?！!「」]/g, '') };
 }
 
+/** ウォッチの控えの題が、AIが書いた題か（控えの ai の印。題が無ければ、案件のIDか「ウォッチしている案件」を言うので、印は付けない） */
+const savedAi = (w: WatchState['matters'][number]): boolean => !!w.title && !!w.ai;
+
 /**
  * 案件のファイルを待っている・読めなかったときの「その後どうなった？」：ウォッチに保存してある題から、聞かれた案件をさがす。
  * 名前が無く、開いている項目も無ければ、ウォッチのはじめの案件（ふだんの答えと同じ。中身はまだ無いので、保存した題で言う）
@@ -276,14 +292,17 @@ function laterWatched(q: string, ctx: ChatContext): WatchState['matters'][number
   return saved[0] ?? null;
 }
 
-/** ウォッチしている案件の中身が、まだ届いていない・読めなかったときの答え（代わりの中身では答えない） */
+/**
+ * ウォッチしている案件の中身が、まだ届いていない・読めなかったときの答え（代わりの中身では答えない）。
+ * 題はウォッチの控えの題。控えに、AIが書いた題の印（lib/watch.ts の WatchedMatter の ai）があれば、［AI要約］の印を前に
+ */
 function laterAnswer(w: WatchState['matters'][number], late: 'waiting' | 'failed'): ChatReply {
-  const title = w.title || 'ウォッチしている案件';
+  const title = `${savedAi(w) ? AI_MARK_TEXT : ''}「${w.title || 'ウォッチしている案件'}」`;
   return {
     text:
       late === 'waiting'
-        ? `「${title}」の中身（ウォッチの案件）を読み込んでいます…。読み込めたら、もう一度聞いてください。`
-        : `「${title}」の中身（ウォッチの案件）を読み込めませんでした。${RETRY_LINE}`,
+        ? `${title}の中身（ウォッチの案件）を読み込んでいます…。読み込めたら、もう一度聞いてください。`
+        : `${title}の中身（ウォッチの案件）を読み込めませんでした。${RETRY_LINE}`,
     action: { label: 'ウォッチでこの案件を見る', run: { kind: 'watch', id: w.id } },
     actions: late === 'failed' ? [retryAct('matters')] : undefined
   };
@@ -330,11 +349,16 @@ export function watchAnswer(q: string, ctx: ChatContext): ChatReply | null {
     const kept = !!near && onlyHere(ctx, w => !!nearCondition(w.conds, c));
     const s = near ?? c;
     const hits = hitsOf(s, model.watchIndex, today, model.themeName);
-    const names = hits.slice(0, 3).map(h => `${h.c.ai ? AI_MARK_TEXT : ''}${h.c.title}`);
+    // 合うものの名前は1行に1つ（題の中にも「、」があるので、つなげると区切りが分からない）。
+    // AIが書いた題の行にだけ、題の前に［AI要約］。残りは、最後の1行に数で
+    const names = hits.slice(0, 3).map(h => `・${h.c.ai ? AI_MARK_TEXT : ''}${h.c.title}`);
     const head = [`${near ? 'すでに、近い条件で待ち受けています' : '待ち受けに足しました'}：「${s.q}」`, ...condLines(s, model.themeName)];
     // 受付中の補助金がまだ届いていない・読めなかったら、いま合うものの数に入っていないと言う（0件とは言わない）
     const grants = grantsLate(ctx);
-    const now = [...(hits.length ? [`条件に合うものが、いま${hits.length}件あります：${names.join('、')}${hits.length > names.length ? ' ほか' : ''}`] : []), ...(grants ? [LATER_GRANTS[grants]] : [])];
+    const now = [
+      ...(hits.length ? [`条件に合うものが、いま${hits.length}件あります。`, ...names, ...(hits.length > names.length ? [`ほか${hits.length - names.length}件`] : [])] : []),
+      ...(grants ? [LATER_GRANTS[grants]] : [])
+    ];
     return {
       text: kept
         ? [...head, ...now, NOT_STORED].join('\n')
@@ -358,7 +382,7 @@ export function watchAnswer(q: string, ctx: ChatContext): ChatReply | null {
     const late = mattersLate(ctx);
     const ms = sum.matters.map(v => v.m).filter((m): m is Matter => !!m);
     const rows = late
-      ? sum.matters.map(v => `・${v.w.title || v.w.id}（${late === 'waiting' ? '中身を読み込んでいます…' : '中身を読み込めませんでした'}）`)
+      ? sum.matters.map(v => `・${savedAi(v.w) ? AI_MARK_TEXT : ''}${v.w.title || v.w.id}（${late === 'waiting' ? '中身を読み込んでいます…' : '中身を読み込めませんでした'}）`)
       : ms.map(m => `・${matterAi(m, model.upById) ? AI_MARK_TEXT : ''}${m.title}（${stepNote(m, ctx)}）`);
     // 前回からの変化を言い切るのに要るファイル（案件・受付中の補助金）が、まだ届いていない・読めなかったら、「変化はありません」とは言わない
     const unsure = fileWaits(model.data, watchNeeds(state.watch));
@@ -432,8 +456,8 @@ export function watchAnswer(q: string, ctx: ChatContext): ChatReply | null {
   const m = asked ? namedMatter(q, ctx, sum) : null;
   if (!m) return null;
   const nx = nextStepName(m);
-  // 公募・意見募集は「「題」の意見募集は12月18日で締め切られました。」のように、きょうの状態と日付
-  const call = matterCall(m, model.upById, today);
+  // 公募・意見募集は「「題」の意見募集は12月18日で締め切られました。」のように、きょうの状態と日付（同じ公募の制度の手順の期限も：callOf）
+  const call = callOf(m, ctx);
   const lines = [
     call ? `${titleOf(m, ctx)}の${call.sentence}` : `${titleOf(m, ctx)}は、いま「${matterStepName(m)}」の段階です。`,
     'これまでの動き',

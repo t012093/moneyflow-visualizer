@@ -1,6 +1,7 @@
 /** 「政策の動き」の並べ方・絞り込み・ホームに出す分の取り出し。どれも純粋な関数。 */
-import type { Briefing, CalendarEntry, Matter, ThemeId, UpdateItem, UpdateType } from '../types.ts';
+import type { Briefing, CalendarEntry, Matter, Program, ThemeId, UpdateItem, UpdateType } from '../types.ts';
 import { calendarWhen, dayLabel, daysBetween, deadlineLabel, parseYmd } from './dates.ts';
+import { CUT_PAST_NOTE, cutNextText, cutoffOf, cutPastText, statusWord } from './find.ts';
 
 /** 新しい日付が先。同じ日のなかでは、重要度の高い順（同じなら元の順） */
 export function sortUpdates(items: readonly UpdateItem[]): UpdateItem[] {
@@ -112,14 +113,58 @@ export interface CallState {
   note: string;
   /** 文で言うとき（「意見募集は12月18日まで（あと14日）です。」「意見募集は12月18日で締め切られました。」） */
   sentence: string;
+  /**
+   * 同じ公募の、人が確かめた制度に、締切より前に済ませる手順の期限があるとき（公募中のあいだだけ）。
+   * word・line は公式の状態のまま（「公募中」）で、short・note・sentence には、この期限のことを足してある
+   */
+  cut?: CallCut;
 }
+
+/** 公募と同じ公募の、人が確かめた制度のうち、締切より前の手順の期限を読むところ（結び方は lib/callProgram.ts の callProgram） */
+export type CallProgram = Pick<Program, 'id' | 'status' | 'deadline' | 'cutoffs'>;
+
+/** 公募の、締切より前に済ませる手順の期限（持続化補助金の「事業支援計画書（様式4）の発行依頼」など）。決めるのは lib/find.ts の cutoffOf */
+export interface CallCut {
+  /** その制度のID（「制度をさがす」で開く：#find/ID） */
+  prog: string;
+  /** 過ぎた期限（cutoffOf の passed）。まだなら null */
+  passed: { what: string; date: string } | null;
+  /** まだの期限（cutoffOf の next。きょうが期限なら left は 0）。過ぎたあとは null */
+  next: { what: string; date: string; left: number } | null;
+  /** 期限を過ぎたあとの、「制度をさがす」と同じひとこと（「依頼済みの人だけ」。lib/find.ts の statusWord）。まだなら null */
+  word: string | null;
+}
+
+/**
+ * 制度が、締切 deadline の公募と同じ回か（制度の締切が、公募の締切と同じ日）。同じページにリンクしていても、
+ * ちがう回・ちがう枠の公募は締切がちがう。その公募には、この制度の手順の期限を言わない。
+ * 結ぶとき（lib/callProgram.ts の callProgram）も、期限を言うとき（callCut）も、この決まりだけで決める
+ */
+export const sameRound = (prog: Pick<Program, 'deadline'>, deadline: string | null | undefined): boolean => !!deadline && prog.deadline === deadline;
+
+/**
+ * 締切 deadline の公募と同じ回の制度の、締切より前の手順の期限（同じ回でない・期限が無ければ null）。
+ * 期限を過ぎたかどうか・そのことばは、制度をさがすと同じ決まり（lib/find.ts）。callState と、ホームの締切の行（lib/home.ts）が使う
+ */
+export function callCut(prog: CallProgram | null | undefined, deadline: string, today: string): CallCut | null {
+  if (!prog || !sameRound(prog, deadline)) return null;
+  const { passed, next } = cutoffOf(prog, today);
+  if (!passed && !next) return null;
+  return { prog: prog.id, passed, next, word: passed ? statusWord(prog, today) : null };
+}
+
+/** 締切の1行に足すことば：期限まではその期限（「…の発行依頼は12月4日まで（あと1日）」）、過ぎたら「依頼済みの人だけ」 */
+export const cutText = (cut: CallCut): string | null => (cut.passed ? cut.word : cut.next ? cutNextText(cut.next) : null);
 
 /**
  * 公募・意見募集が、きょう（日本時間）どうなっているか。締切（deadline）をきょうとくらべて決める。どの画面・答えも、これを使う
  * （収集したときの段階の名前「公募中」「意見募集」を、締切を過ぎてからも、いまの状態として出さないように）。
- * 受付の段階でないもの、締切の日付がない・読めないものは null（分からない状態は言わない）
+ * 受付の段階でないもの、締切の日付がない・読めないものは null（分からない状態は言わない）。
+ * prog は、同じ公募の、人が確かめた制度（lib/callProgram.ts の callProgram）。公募中で、その制度が同じ回（sameRound）で、締切より前の手順の期限があれば、
+ * 印のことば（word）と日付の1行（line）は公式の状態のまま、短い1行・かっこ・文に、その期限のこと（まで／過ぎて、依頼済みの人だけ）を足す。
+ * 動きの題や要約には書き足さない
  */
-export function callState(u: Pick<UpdateItem, 'stage' | 'deadline'>, today: string): CallState | null {
+export function callState(u: Pick<UpdateItem, 'stage' | 'deadline'>, today: string, prog?: CallProgram | null): CallState | null {
   const kind = callKind(u);
   const deadline = u.deadline;
   if (!kind || !deadline || !/^\d{4}-\d{2}-\d{2}$/.test(deadline)) return null;
@@ -131,6 +176,12 @@ export function callState(u: Pick<UpdateItem, 'stage' | 'deadline'>, today: stri
     const short = `${name}は${day}で終了`;
     return { kind, phase: 'closed', deadline, left, word: `${name}は終了`, line: `${day}で締め切られました`, short, note: short, sentence: `${name}は${day}で締め切られました。` };
   }
+  const short = `${name}中（${left === 0 ? 'きょう' : day}まで）`;
+  const note = `${name}中・${left === 0 ? 'きょう' : day}まで`;
+  const sentence = left === 0 ? `${name}は、きょう（${day}）までです。` : `${name}は${day}まで（あと${left}日）です。`;
+  const cut = kind === 'call' ? callCut(prog, deadline, today) : null;
+  // 期限を過ぎたら「依頼済みの人だけ」と、過ぎたこと。まだなら、その期限まで（「…の発行依頼は12月4日まで（あと1日）」）
+  const add = cut ? cutText(cut) : null;
   return {
     kind,
     phase: 'open',
@@ -138,21 +189,22 @@ export function callState(u: Pick<UpdateItem, 'stage' | 'deadline'>, today: stri
     left,
     word: `${name}中`,
     line: deadlineLabel(deadline, today) ?? '',
-    short: `${name}中（${left === 0 ? 'きょう' : day}まで）`,
-    note: `${name}中・${left === 0 ? 'きょう' : day}まで`,
-    sentence: left === 0 ? `${name}は、きょう（${day}）までです。` : `${name}は${day}まで（あと${left}日）です。`
+    short: add ? `${short}・${add}` : short,
+    note: add ? `${note}・${add}` : note,
+    sentence: cut?.passed ? `${sentence}${cutPastText(cut.passed)}。${CUT_PAST_NOTE}` : cut?.next ? `${sentence}${cutNextText(cut.next)}です。` : sentence,
+    ...(cut ? { cut } : {})
   };
 }
 
 /**
  * 1行の中に出す段階の言い方（流れ図の関連する動き・さがすの行・ホームの行）。公募・意見募集は、きょうの状態と日付
- * （callState の short：「意見募集中（12月18日まで）」「意見募集は12月18日で終了」）。
+ * （callState の short：「意見募集中（12月18日まで）」「意見募集は12月18日で終了」。prog は callState と同じ）。
  * 締切の日付がなくて状態が分からないときは、段階の名前だけ（「公募」「意見募集」）。ほかの段階は、データの呼び名のまま
  */
-export function stageText(u: Pick<UpdateItem, 'stage' | 'deadline'>, today: string): string | null {
+export function stageText(u: Pick<UpdateItem, 'stage' | 'deadline'>, today: string, prog?: CallProgram | null): string | null {
   const kind = callKind(u);
   if (!kind) return stageName(u);
-  return callState(u, today)?.short ?? CALL_NAME[kind];
+  return callState(u, today, prog)?.short ?? CALL_NAME[kind];
 }
 
 /** いまの段階が公募・意見募集の段階か（「公募中」「公募」「意見募集」） */
@@ -171,10 +223,19 @@ export function matterCallUpdate(m: Pick<Matter, 'id' | 'steps' | 'cur' | 'updat
   return null;
 }
 
-/** 案件のいまの段階が公募・意見募集で、その段階の動きに締切があれば、その状態（ウォッチの案件の札、さがすの行、チャットの答え） */
-export function matterCall(m: Pick<Matter, 'id' | 'steps' | 'cur' | 'updateIds'>, upById: ReadonlyMap<string, UpdateItem>, today: string): CallState | null {
+/**
+ * 案件のいまの段階が公募・意見募集で、その段階の動きに締切があれば、その状態（ウォッチの案件の札、さがすの行、チャットの答え）。
+ * progOf は、その動きと同じ公募の、人が確かめた制度（lib/callProgram.ts の callProgram）。政策の動きのカードと同じく、
+ * その制度の締切より前の手順の期限も言う（callState の prog）
+ */
+export function matterCall(
+  m: Pick<Matter, 'id' | 'steps' | 'cur' | 'updateIds'>,
+  upById: ReadonlyMap<string, UpdateItem>,
+  today: string,
+  progOf: (u: UpdateItem) => CallProgram | null = () => null
+): CallState | null {
   const u = matterCallUpdate(m, upById);
-  return u ? callState(u, today) : null;
+  return u ? callState(u, today, progOf(u)) : null;
 }
 
 /* ---------- AIが書いた文の印 ---------- */
@@ -183,6 +244,18 @@ export function matterCall(m: Pick<Matter, 'id' | 'steps' | 'cur' | 'updateIds'>
 export const AI_MARK = 'AI要約';
 /** 文の中で、AIが書いた文の前に付ける印（かんたん応答の答え） */
 export const AI_MARK_TEXT = `［${AI_MARK}］`;
+
+/**
+ * 2行でできた行（1行目の題と、2行目の説明）の中で、AIが書いた文（動きの題・案件の題）がどこにあるか。
+ *   first：1行目の中の、AIが書いた題そのもの（札は、1行目のその題のすぐあと）
+ *   second：2行目の中の、AIが書いた題そのもの（札は、2行目のその題のすぐあと）
+ * 札が、サイトや人が書いた文（「の締切」「・ 未定」など）の横に来て、その文までAIの文に見えることがないように、
+ * 題そのものを持つ（components/UpdateBits.tsx の AiAfter）
+ */
+export interface AiSpot {
+  first?: string;
+  second?: string;
+}
 
 /** 題・要約・「何が変わる」などを、AIが書いた動きか */
 export const aiWritten = (u: Pick<UpdateItem, 'enriched'> | null | undefined): boolean => u?.enriched === 'ai';

@@ -9,11 +9,12 @@ import { useMemo, type FormEvent, type ReactNode } from 'react';
 import { Chip, Dot, SrcLink } from '../components/Bits.tsx';
 import { FileNote, fileWaits, watchNeeds } from '../components/FileNote.tsx';
 import { Ic } from '../components/Icons.tsx';
-import { AiTag } from '../components/UpdateBits.tsx';
+import { AiAfter, AiTag, KeepDates } from '../components/UpdateBits.tsx';
 import { typeInfo } from '../content.ts';
 import { fileStatus, type OptionalKey } from '../data/load.ts';
 import { useRunRecords, type RunRecords } from '../data/runs.ts';
 import { collectionStatus, DATA_CREDITS, groupLine, JGRANTS_PORTAL } from '../lib/about.ts';
+import { callProgram } from '../lib/callProgram.ts';
 import { shortDate, stampJst } from '../lib/dates.ts';
 import { shortSourceName } from '../lib/flowDetail.ts';
 import { amountLabel, briefHeading, briefQuestion, grantCounts, homeAgenda, projectsFigure, shareText, spendingBar, type HomeAgendaRow } from '../lib/home.ts';
@@ -202,13 +203,14 @@ function BriefBlock() {
       </div>
       <div className="brief-list">
         {/* AIが書いた文は、その行の下の1行に「AI要約」の札（文は2行で切るので、札は文のあとに置かない）。
-            公募・意見募集は、きょうの状態と日付（lib/updates.ts の stageText） */}
+            公募・意見募集は、きょうの状態と日付（lib/updates.ts の stageText。同じ公募の制度の、締切より前の手順の期限も：lib/callProgram.ts）。
+            日付は途中で折らない */}
         {tops.map(({ update: u, text, ai }) => (
           <button className="brief-item" type="button" key={u.id} onClick={() => store.openUpdate(u.id)}>
             <Dot color={model.themeVar(u.theme)} />
             <span className="brief-t">{text}</span>
             <span className="brief-m">
-              {metaLine([typeInfo(u.type).n, stageText(u, today), u.ministry])}
+              <KeepDates text={metaLine([typeInfo(u.type).n, stageText(u, today, callProgram(u, model)), u.ministry])} />
               {ai && <AiTag />}
             </span>
           </button>
@@ -237,7 +239,7 @@ function WatchBlock({ today }: { today: string }) {
   const sum = store.watchSummary();
   const follow = st.watch.follow;
   const followed = useMemo(() => follow.flatMap(t => pickByTheme(model.updates, t, 1, today)), [model.updates, follow, today]);
-  const rowMeta = (u: UpdateItem): string => metaLine([model.themeName(u.theme), typeInfo(u.type).n, stageText(u, today)]);
+  const rowMeta = (u: UpdateItem): string => metaLine([model.themeName(u.theme), typeInfo(u.type).n, stageText(u, today, callProgram(u, model))]);
   // ウォッチ中の案件・待ち受け・補助金の締切は、そのファイルが届くまで（読めなかったときも）変化を言い切れない
   const needs = watchNeeds(st.watch);
   const unsure = fileWaits(model.data, needs);
@@ -262,21 +264,24 @@ function WatchBlock({ today }: { today: string }) {
           ? sum.changes.slice(0, 3).map(c => (
               <button className="row" type="button" key={c.key} onClick={() => store.showWatch(c.target)}>
                 <span className="row-d">{shortDate(c.date)}</span>
+                {/* 札は、AIが書いた題のすぐあと（1行目でも2行目でも、その題のあと。「の締切」「・ 未定」の横には付けない） */}
                 <span className="row-t">
-                  {c.text}
-                  {c.ai && <AiTag />}
+                  <AiAfter text={c.text} ai={c.ai?.first} />
                 </span>
-                <span className="row-s">{changeMeta(c.kind, c.of)}</span>
+                <span className="row-s">
+                  <AiAfter text={changeMeta(c.kind, c.of)} ai={c.ai?.second} />
+                </span>
               </button>
             ))
           : sum.upcoming.slice(0, 3).map(r => (
               <button className="row" type="button" key={r.target + r.text} onClick={() => store.showWatch(r.target)}>
                 <span className="row-d">{r.date ? shortDate(r.date) : 'これから'}</span>
                 <span className="row-t">
-                  {r.text}
-                  {r.ai && <AiTag />}
+                  <AiAfter text={r.text} ai={r.ai?.first} />
                 </span>
-                <span className="row-s">{changeMeta(r.kind, r.of)}</span>
+                <span className="row-s">
+                  <AiAfter text={changeMeta(r.kind, r.of)} ai={r.ai?.second} />
+                </span>
               </button>
             ))}
       </div>
@@ -401,10 +406,11 @@ function AgendaBlock({ today }: { today: string }) {
                 <AgendaLeft row={r} />
                 <span className="ag-main">
                   <span className="ag-t">
-                    {r.title}
-                    {r.ai && <AiTag />}
+                    <AiAfter text={r.title} ai={r.ai?.first} />
                   </span>
-                  <span className="ag-m">{metaLine([r.when, r.note])}</span>
+                  <span className="ag-m">
+                    <AiAfter text={metaLine([r.when, r.note])} ai={r.ai?.second} />
+                  </span>
                 </span>
               </>
             );

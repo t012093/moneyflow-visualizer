@@ -506,6 +506,41 @@ describe('かんたん応答：公募・意見募集の、きょうの状態と�
   });
 });
 
+describe('かんたん応答：締切より前の手順の期限がある公募（同じJグランツのページの、人が確かめた制度。lib/callProgram.ts）', () => {
+  const JG = 'https://www.jgrants-portal.go.jp/subsidy/a0WfQ000003kEuHUAU';
+  const GRANT = { steps: ['予告', '公募中', '審査', '採択'], index: 1, label: '公募中' };
+  const u = update({ id: 'curated:jizoku', date: '2026-11-20', type: 'grant', theme: 'industry', importance: 90, sourceId: 'curated', enriched: 'curated', title: '持続化補助金（創業型）第4回の公募', summary: '創業した事業者の販路開拓を補助する。', stage: GRANT, deadline: '2026-12-15', links: [{ name: 'Jグランツ', url: JG }] });
+  const prog = program({ id: 'jizoku-p', name: '持続化補助金（創業型）', status: 'open', deadline: '2026-12-15', sources: [{ name: 'Jグランツ', url: JG }], cutoffs: [{ date: '2026-12-04', what: '事業支援計画書（様式4）の発行依頼' }] });
+  function ask(q: string, today: string) {
+    const env: Env = { readHash: () => 'home', writeHash: () => undefined, isOverlay: () => false, now: () => new Date(`${today}T03:00:00Z`) };
+    const model = makeModel({ updates: { generatedAt: '2026-11-24T09:00:00.000Z', items: [u] }, programs: [prog] });
+    const store = new AppStore(model, env);
+    return localAnswer(q, { model, state: store.getState(), screen: screenLabel(model, store.getState()), today });
+  }
+  const q = '「持続化補助金（創業型）第4回の公募」をわかりやすく説明して';
+
+  it('前の日・その日：公募の締切と、手順の期限まで', () => {
+    expect(ask(q, '2026-12-03').text).toBe('公募は12月15日まで（あと12日）です。事業支援計画書（様式4）の発行依頼は12月4日まで（あと1日）です。\n創業した事業者の販路開拓を補助する。');
+    expect(ask(q, '2026-12-04').text).toMatch(/^公募は12月15日まで（あと11日）です。事業支援計画書（様式4）の発行依頼は、きょう（12月4日）までです。\n/);
+  });
+
+  it('次の日：「公募中」だけでは言わない。締め切られたことと、依頼した人だけが申請できること（制度をさがすと同じことば）', () => {
+    expect(ask(q, '2026-12-05').text).toBe('公募は12月15日まで（あと10日）です。事業支援計画書（様式4）の発行依頼は12月4日で締め切られました。すでに依頼した人だけが申請できます。\n創業した事業者の販路開拓を補助する。');
+    expect(ask('最近の動きは？', '2026-12-05').text).toContain('・11/20 持続化補助金（創業型）第4回の公募（補助金・公募中・12月15日まで・依頼済みの人だけ）');
+  });
+
+  it('ほかの回の公募（締切がちがう）は、同じJグランツのページや制度のページにリンクしていても、この制度の期限を言わない', () => {
+    const next = update({ id: 'curated:jizoku5', date: '2026-11-21', type: 'grant', theme: 'industry', importance: 80, sourceId: 'curated', enriched: 'curated', title: '持続化補助金（創業型）第5回の公募', summary: '次の回。', stage: GRANT, deadline: '2027-02-27', links: [{ name: 'Jグランツ', url: JG }] });
+    for (const day of ['2026-12-03', '2026-12-05']) {
+      const env: Env = { readHash: () => 'home', writeHash: () => undefined, isOverlay: () => false, now: () => new Date(`${day}T03:00:00Z`) };
+      const model = makeModel({ updates: { generatedAt: '2026-11-24T09:00:00.000Z', items: [u, next] }, programs: [prog] });
+      const st = new AppStore(model, env).getState();
+      const a = localAnswer('「持続化補助金（創業型）第5回の公募」をわかりやすく説明して', { model, state: st, screen: screenLabel(model, st), today: day });
+      expect(a.text, day).toMatch(/^公募は2027年2月27日まで（あと\d+日）です。\n次の回。$/);
+    }
+  });
+});
+
 describe('答えに付いた操作で、画面を動かす', () => {
   it('流れ図・動き・制度・申請の準備を開く', () => {
     const { store } = setup();

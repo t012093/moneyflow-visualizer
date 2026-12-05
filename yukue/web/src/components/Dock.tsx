@@ -9,7 +9,7 @@
 import { memo, useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent as KeyEvent, type ReactNode } from 'react';
 import { replyButtons, type ChatMessage } from '../chat/controller.ts';
 import { profileForAi } from '../chat/request.ts';
-import { screenLabel, suggestions } from '../chat/screen.ts';
+import { screenAi, screenLabel, suggestions } from '../chat/screen.ts';
 import { BY_LABEL, whoAnswers } from '../chat/texts.ts';
 import { AI_PROFILE_LOCAL, AI_PROFILE_SWITCH } from '../content.ts';
 import { aiProfileSummary } from '../lib/aiProfile.ts';
@@ -23,6 +23,7 @@ import type { SourceLink } from '../types.ts';
 import { AiSwitch } from './AiSwitch.tsx';
 import { Ic } from './Icons.tsx';
 import { SaveFileAct, StaleLine, useStale } from './Unsaved.tsx';
+import { AiTag } from './UpdateBits.tsx';
 
 function Figure({ figure }: { figure: NonNullable<ChatMessage['figure']> }) {
   const { model } = useApp();
@@ -321,8 +322,13 @@ export function Dock() {
           <Ic name="x" />
         </button>
       </header>
+      {/* 画面の名前の終わりが、AIが書いた動きの題なら、そのすぐあとに札（題と同じ行に続ける） */}
       <p className="ctx">
-        いま見ている画面：<b>{screenLabel(model, st)}</b>
+        いま見ている画面：
+        <b>
+          {screenLabel(model, st)}
+          {screenAi(model, st) && <AiTag />}
+        </b>
       </p>
       <div
         className="msgs"

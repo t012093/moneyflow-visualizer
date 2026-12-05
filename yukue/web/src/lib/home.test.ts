@@ -161,6 +161,75 @@ describe('homeAgenda', () => {
     expect(rows[0]).toMatchObject({ kind: 'calendar', title: 'GX地域共創補助金2026（2次公募）の締切', href: '#updates/curated%3Agx', days: 11 });
   });
 
+  describe('締切より前の手順の期限がある公募（持続化補助金：様式4の発行依頼は12月4日まで、締切は12月15日。実データと同じつながり）', () => {
+    const JG = 'https://www.jgrants-portal.go.jp/subsidy/a0WfQ000003kEuHUAU';
+    const g = jgrant({ id: 'a0WfQ000003kEuHUAU', title: '小規模事業者持続化補助金（創業型）', end: '2026-12-15' });
+    // 制度は、公式のページが別のサイトで、もとにしたページにJグランツのページがある
+    const p = program({ id: 'jizoku-p', name: '小規模事業者持続化補助金（創業型）第4回', status: 'open', deadline: '2026-12-15', by: '中小企業庁', link: { name: '公式', url: 'https://r6.jizokukahojokin.info/sogyo/' }, sources: [{ name: 'Jグランツ', url: JG }], cutoffs: [{ date: '2026-12-04', what: '事業支援計画書（様式4）の発行依頼' }] });
+    const u = update({ id: 'curated:jizoku', type: 'grant', sourceId: 'curated', title: '小規模事業者持続化補助金（創業型）第4回、公募中', deadline: '2026-12-15', stage: { steps: ['予告', '公募中', '審査', '採択'], index: 1, label: '公募中' }, links: [{ name: 'Jグランツ', url: JG }] });
+    const input = (): AgendaInput => ({
+      calendar: [cal('2026-12-15', '小規模事業者持続化補助金（創業型）第4回の締切', { note: 'Jグランツ ・ 17時まで', updateId: 'curated:jizoku' })],
+      matters: [],
+      programs: [p],
+      updates: [u],
+      jgrants: [g],
+      index: buildWatchIndex({ updates: [u], jgrants: [g], jgrantsAt: '', updatesAt: '', programs: [p] }),
+      hasUpdate: () => true
+    });
+
+    it('前の日・その日：締切の予定の行はそのまま（日付は締切の日）。説明の前に、発行依頼の期限（制度をさがすと同じことば）', () => {
+      for (const [day, days, cut] of [
+        ['2026-12-03', 12, '事業支援計画書（様式4）の発行依頼は12月4日まで（あと1日）'],
+        ['2026-12-04', 11, '事業支援計画書（様式4）の発行依頼は、きょう（12月4日）まで']
+      ] as const) {
+        const { rows } = homeAgenda(input(), day);
+        expect(rows.map(r => [r.kind, r.date, r.days, r.title, r.note]), day).toEqual([['calendar', '2026-12-15', days, '小規模事業者持続化補助金（創業型）第4回の締切', `${cut} ・ Jグランツ ・ 17時まで`]]);
+        expect(rows[0]?.href).toBe('#updates/curated%3Ajizoku');
+      }
+    });
+
+    it('次の日：締切の予定の行に「依頼済みの人だけ」（制度をさがすと同じことば）。「受付中」とだけは言わない', () => {
+      const { rows } = homeAgenda(input(), '2026-12-05');
+      expect(rows.map(r => [r.kind, r.date, r.title, r.note])).toEqual([['calendar', '2026-12-15', '小規模事業者持続化補助金（創業型）第4回の締切', '依頼済みの人だけ ・ Jグランツ ・ 17時まで']]);
+    });
+
+    it('予定の無いとき：人が書いた動きの行、Jグランツの補助金の行も同じ', () => {
+      const noCal = { ...input(), calendar: [] };
+      // 期限まえは、動きや補助金の行より先に、制度の行（同じ補助金として1行にまとめる。日付は、動くべき日＝発行依頼の期限の日）
+      expect(homeAgenda(noCal, '2026-12-03').rows.map(r => [r.kind, r.date, r.title])).toEqual([['program', '2026-12-04', '小規模事業者持続化補助金（創業型）第4回：事業支援計画書（様式4）の発行依頼の期限']]);
+      expect(homeAgenda(noCal, '2026-12-05').rows.map(r => [r.kind, r.note])).toEqual([['update', '依頼済みの人だけ ・ 締切']]);
+      const onlyGrant = { ...noCal, updates: [], index: buildWatchIndex({ updates: [], jgrants: [g], jgrantsAt: '', updatesAt: '', programs: [p] }) };
+      expect(homeAgenda(onlyGrant, '2026-12-03').rows.map(r => [r.kind, r.date])).toEqual([['program', '2026-12-04']]);
+      expect(homeAgenda(onlyGrant, '2026-12-05').rows.map(r => [r.kind, r.note])).toEqual([['grant', '依頼済みの人だけ ・ 締切 ・ 受付中の補助金（Jグランツ）']]);
+    });
+
+    it('同じ公募でも、締切の日でない予定（説明会など）には添えない', () => {
+      const other = { ...input(), calendar: [cal('2026-12-08', '持続化補助金の説明会', { updateId: 'curated:jizoku' })] };
+      const row = homeAgenda(other, '2026-12-05').rows.find(r => r.title === '持続化補助金の説明会');
+      expect(row?.note).toBe('');
+    });
+
+    it('ほかの回の公募（締切がちがう）は、制度のページにリンクしていても添えない（政策の動きのカードと同じ決まり：lib/updates.ts の sameRound）', () => {
+      // 次の回の公募の動き（締切は2027年2月27日）。制度の公式のページ（創業型のページ）にリンクしている
+      const next = update({ id: 'curated:jizoku5', type: 'grant', sourceId: 'curated', title: '小規模事業者持続化補助金（創業型）第5回、公募中', deadline: '2027-02-27', stage: u.stage, links: [{ name: '公式', url: 'https://r6.jizokukahojokin.info/sogyo/' }] });
+      const two = {
+        ...input(),
+        calendar: [cal('2027-02-27', '小規模事業者持続化補助金（創業型）第5回の締切', { note: '17時まで', updateId: 'curated:jizoku5' })],
+        updates: [u, next],
+        index: buildWatchIndex({ updates: [u, next], jgrants: [g], jgrantsAt: '', updatesAt: '', programs: [p] })
+      };
+      for (const day of ['2026-12-03', '2026-12-05']) {
+        const { rows } = homeAgenda(two, day);
+        expect(rows.find(r => r.title === '小規模事業者持続化補助金（創業型）第5回の締切')?.note, day).toBe('17時まで');
+        // 予定の無いときの、動きの行も
+        const noCal = homeAgenda({ ...two, calendar: [] }, day).rows.find(r => r.title === next.title);
+        expect(noCal?.note, day).toBe('締切');
+      }
+      // 同じ回（第4回）の締切の行には、これまでどおり添える
+      expect(homeAgenda(two, '2026-12-05').rows.find(r => r.title === u.title)?.note).toBe('依頼済みの人だけ ・ 締切');
+    });
+  });
+
   it('案件の次の節目は日付のある行のあとに。予定に案件の名前があれば、その予定が節目のこと（行を重ねず、予定から案件へ）', () => {
     const matters: Matter[] = [
       matter({ id: 'm:hosei2', title: '令和8年度 第2次補正予算', top: true, next: { at: 1, when: '日程は未公表', what: '政府案の閣議決定' } }),
@@ -186,11 +255,13 @@ describe('homeAgenda', () => {
     const matters: Matter[] = [matter({ id: 'm:ai', title: 'AIが書いた法案の題', top: true, next: { at: 1, when: '日程は未公表', what: '国会に提出' } })];
     const index = buildWatchIndex({ updates: ups, jgrants: [], jgrantsAt: '', updatesAt: '', programs: [] });
     const { rows } = homeAgenda({ calendar: [], matters, programs: [], updates: ups, jgrants: [], index, hasUpdate: () => true }, TODAY, { maxAuto: 3 });
-    expect(rows.map(r => [r.title, !!r.ai])).toEqual([
-      ['AIが書いた題', true],
-      ['発表元の題', false],
-      ['人が書いた題', false],
-      ['国会に提出', true]
+    // ai は、AIが書いた文の場所：first は題（1行目）、second は説明（2行目）の中の、その文そのもの（札はそのすぐあと）
+    expect(rows.map(r => [r.title, r.note, r.ai ?? null])).toEqual([
+      ['AIが書いた題', '締切', { first: 'AIが書いた題' }],
+      ['発表元の題', '締切', null],
+      ['人が書いた題', '締切', null],
+      // 次の節目（人が書いた文）ではなく、2行目の案件の名前に
+      ['国会に提出', '次の節目 ・ AIが書いた法案の題', { second: 'AIが書いた法案の題' }]
     ]);
   });
 

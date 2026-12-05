@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { budget, update } from '../../test/fixtures.ts';
+import { budget, program, update } from '../../test/fixtures.ts';
 import { catalog, grants, matter, matters, programs, rsIndex, rsPayees } from '../../test/searchFixtures.ts';
 import type { BudgetFile } from '../../types.ts';
 import { budgetCorpus, datasetsCorpus, datasetUrl, matterHref, mattersCorpus, payeesCorpus, programsCorpus, projectsCorpus, shortWho, updatesCorpus, ymdNumber } from './corpora.ts';
@@ -67,6 +67,21 @@ describe('結果の形（種類ごと）', () => {
     expect(none.call).toEqual({ stage });
   });
 
+  it('政策の動き：公募と同じ公募の、人が確かめた制度（lib/callProgram.ts）も call に持つ。行の説明は、その制度の手順の期限を日付で言い足す', () => {
+    const stage = { steps: ['予告', '公募中', '審査', '採択'], index: 1, label: '公募中' };
+    const prog = program({ id: 'jizoku-p', status: 'open', deadline: '2026-12-15', cutoffs: [{ date: '2026-12-04', what: '事業支援計画書（様式4）の発行依頼' }] });
+    const u = update({ id: 'curated:jizoku', title: '小規模事業者持続化補助金（創業型）第4回', type: 'grant', ministry: '中小企業庁', stage, deadline: '2026-12-15' });
+    const hit = first(updatesCorpus([u], x => (x.id === 'curated:jizoku' ? prog : null)), '持続化');
+    expectUniform(hit);
+    expect(hit.call?.prog?.id).toBe('jizoku-p');
+    expect(hitContext(hit, '2026-12-03')).toBe('中小企業庁 ・ 公募中（12月15日まで）・事業支援計画書（様式4）の発行依頼は12月4日まで（あと1日）');
+    expect(hitContext(hit, '2026-12-04')).toBe('中小企業庁 ・ 公募中（12月15日まで）・事業支援計画書（様式4）の発行依頼は、きょう（12月4日）まで');
+    expect(hitContext(hit, '2026-12-05')).toBe('中小企業庁 ・ 公募中（12月15日まで）・依頼済みの人だけ');
+    expect(hitContext(hit, '2026-12-16')).toBe('中小企業庁 ・ 公募は12月15日で終了');
+    // 結ぶ制度のない公募は、これまでどおり
+    expect(first(updatesCorpus([u]), '持続化').call).toEqual({ stage, deadline: '2026-12-15' });
+  });
+
   it('政策の動き：AIが書いた題・要約には ai の印', () => {
     const hit = first(updatesCorpus([update({ id: 'pc:1', title: 'AIの題', summary: 'AIの要約', enriched: 'ai' })]), 'AIの題');
     expectUniform(hit);
@@ -114,6 +129,22 @@ describe('結果の形（種類ごと）', () => {
     expect(grant.context).toBe('公募');
     // ほかの段階は、これまでどおり「いま：」
     expect(first(mattersCorpus([m, matter({ id: 'h', title: '医療H', cur: 2 })], new Map([[u.id, u]])), '医療H').context).toMatch(/^いま：/);
+  });
+
+  it('追える案件：公募の段階の動きと同じ公募の、人が確かめた制度（lib/callProgram.ts）も call に持つ。政策の動きの行・ウォッチの案件の札と同じことば', () => {
+    const stage = { steps: ['予告', '公募中', '審査', '採択'], index: 1, label: '公募中' };
+    const prog = program({ id: 'jizoku-p', status: 'open', deadline: '2026-12-15', cutoffs: [{ date: '2026-12-04', what: '事業支援計画書（様式4）の発行依頼' }] });
+    const u = update({ id: 'curated:jizoku', title: '持続化補助金（創業型）第4回の公募', type: 'grant', stage, deadline: '2026-12-15' });
+    const m = matter({ id: 'curated:jizoku', title: '持続化補助金（創業型）第4回の公募', steps: stage.steps, cur: 1, updateIds: ['curated:jizoku'] });
+    const hit = first(mattersCorpus([m], new Map([[u.id, u]]), x => (x.id === 'curated:jizoku' ? prog : null)), '持続化');
+    expectUniform(hit);
+    expect(hit.call?.prog?.id).toBe('jizoku-p');
+    expect(hitContext(hit, '2026-12-03')).toBe('公募中（12月15日まで）・事業支援計画書（様式4）の発行依頼は12月4日まで（あと1日）');
+    expect(hitContext(hit, '2026-12-04')).toBe('公募中（12月15日まで）・事業支援計画書（様式4）の発行依頼は、きょう（12月4日）まで');
+    expect(hitContext(hit, '2026-12-05')).toBe('公募中（12月15日まで）・依頼済みの人だけ');
+    expect(hitContext(hit, '2026-12-16')).toBe('公募は12月15日で終了');
+    // 結ぶ制度が無ければ、これまでどおり
+    expect(hitContext(first(mattersCorpus([m], new Map([[u.id, u]])), '持続化'), '2026-12-05')).toBe('公募中（12月15日まで）');
   });
 
   it('追える案件：題と文を、AIが書いた動き（同じID）から写した案件には ai の印', () => {

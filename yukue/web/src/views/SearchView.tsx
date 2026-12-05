@@ -14,7 +14,7 @@ import { useDeferredValue, useEffect, useMemo, useRef, useState, type FormEvent,
 import { SrcLink } from '../components/Bits.tsx';
 import { FileNote } from '../components/FileNote.tsx';
 import { Ic, type IconName } from '../components/Icons.tsx';
-import { AiTag } from '../components/UpdateBits.tsx';
+import { AiTag, KeepDates } from '../components/UpdateBits.tsx';
 import { fileUnsure } from '../data/fileState.ts';
 import { loadCatalog, loadRsIndex, loadRsPayees, useLazy, type Lazy } from '../data/lazy.ts';
 import type { OptionalKey } from '../data/load.ts';
@@ -801,7 +801,12 @@ function Row({ hit, terms, today, maxYen }: { hit: SearchHit; terms: readonly st
         {(hit.badge || context) && (
           <span className="sx-c">
             {hit.badge && <Badge badge={hit.badge} />}
-            {context && <span>{context}</span>}
+            {/* 日付・短いかっこ書き・残りの日数は、狭い画面でも途中で折らない（「12月 / 4日」と分けない） */}
+            {context && (
+              <span>
+                <KeepDates text={context} />
+              </span>
+            )}
           </span>
         )}
         {hit.excerpt && (

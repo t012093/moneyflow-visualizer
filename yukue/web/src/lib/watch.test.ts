@@ -24,6 +24,8 @@ import {
   standPhrase,
   summarizeWatch,
   updateKey,
+  watchedDeadline,
+  watchedMatter,
   type Condition,
   type WatchState
 } from './watch.ts';
@@ -544,38 +546,46 @@ describe('前回見たときからの変化', () => {
       expect(deadlineTiles(w, ix, TODAY).map(d => [d.key, d.ai])).toEqual([['up:' + AI, true], ['up:pc:human', false], ['up:gone', false]]);
     });
 
-    it('変化とこれから：待ち受けの「…が出ました」、案件の出来事、締切が近づいたこと、次の節目に、題がAIのものなら ai', () => {
-      const flag = (rows: readonly { text: string; of: string; ai?: boolean }[]) => rows.map(r => [r.text, r.of, !!r.ai]);
+    it('変化とこれから：待ち受けの「…が出ました」、案件の出来事、締切が近づいたこと、次の節目に、題がAIのものなら ai（どの行のどの題か）', () => {
+      // ai は、AIが書いた題：first は1行目（text）、second は2行目（of）の中の、その題そのもの（札はそのすぐあと）
+      const flag = (rows: readonly { text: string; of: string; ai?: { first?: string; second?: string } }[]) => rows.map(r => [r.text, r.of, r.ai ?? null]);
+      const T = 'AIの題：省令の改正案への意見募集';
       const empty = emptyWatch(new Date(SEEN));
       // 待ち受け：動きの題、Jグランツの補助金にまとめた動きの題（知らせる題）
       const conds = summarizeWatch({ ...empty, conds: [readCond('省令の改正'), readCond('省エネの補助金')] }, ix, dps, TODAY);
       expect(flag(conds.changes)).toEqual([
-        ['「AIの題：省令の改正案への意見募集」が出ました', '待ち受け「省令の改正」', true],
-        ['「人の題：省令の改正案への意見募集」が出ました', '待ち受け「省令の改正」', false],
-        ['「AIの題：省エネ補助金の公募」が出ました', '待ち受け「省エネの補助金」', true]
+        // 札は「」の中の題のすぐあと（「が出ました」の横ではない）
+        ['「AIの題：省令の改正案への意見募集」が出ました', '待ち受け「省令の改正」', { first: T }],
+        ['「人の題：省令の改正案への意見募集」が出ました', '待ち受け「省令の改正」', null],
+        ['「AIの題：省エネ補助金の公募」が出ました', '待ち受け「省エネの補助金」', { first: 'AIの題：省エネ補助金の公募' }]
       ]);
       // 案件：題がAIの案件の出来事と、人が定義した案件にひも付いた、AIが書いた動きの出来事
       const other: Matter = { ...humanMatter, events: [{ date: '2026-11-30', at: 1, text: 'AIの題：省エネ補助金の公募', updateId: 'up:jg-ai' }] };
       const mdeps = { matterOf: (id: string) => (id === AI ? aiMatter : id === other.id ? other : null), themeName };
       const evs = summarizeWatch({ ...empty, matters: [{ id: AI, cur: 1, title: '' }, { id: other.id, cur: 1, title: '' }] }, ix, mdeps, TODAY);
       expect(flag(evs.changes)).toEqual([
-        ['AIの題：省令の改正案への意見募集', 'AIの題：省令の改正案への意見募集', true],
-        ['AIの題：省エネ補助金の公募', '人が定義した案件', true]
+        // 出来事の文（AIが書いた動きの題）と、案件の名前（AIが書いた動きから写したもの）の両方
+        [T, T, { first: T, second: T }],
+        // 人が定義した案件：出来事の文だけがAIの題。案件の名前（2行目）の横には付けない
+        ['AIの題：省エネ補助金の公募', '人が定義した案件', { first: 'AIの題：省エネ補助金の公募' }]
       ]);
       // 締切：題がAIのもの
       const dl = summarizeWatch({ ...empty, deadlines: [{ key: 'up:' + AI, title: '', date: '2026-12-11' }, { key: 'up:pc:human', title: '', date: '2026-12-12' }] }, ix, dps, TODAY);
       expect(flag(dl.changes)).toEqual([
-        ['締切が近づいています（あと10日）', '人の題：省令の改正案への意見募集', false],
-        ['締切が近づいています（あと9日）', 'AIの題：省令の改正案への意見募集', true]
+        ['締切が近づいています（あと10日）', '人の題：省令の改正案への意見募集', null],
+        // 1行目はサイトの文。札は2行目の題のあと
+        ['締切が近づいています（あと9日）', T, { second: T }]
       ]);
       // これから：締切の行と、案件の次の節目
       const now = '2026-12-02T03:00:00.000Z';
       const up = summarizeWatch({ ...empty, seen: now, matters: [{ id: AI, cur: 1, title: '' }, { id: 'm:human', cur: 1, title: '' }], deadlines: [{ key: 'up:' + AI, title: '', date: '2026-12-11' }] }, ix, dps, TODAY);
       expect(up.changes).toEqual([]);
       expect(flag(up.upcoming)).toEqual([
-        ['AIの題：省令の改正案への意見募集の締切', 'あと9日', true],
-        ['省令の決定', 'AIの題：省令の改正案への意見募集 ・ 未定', true],
-        ['次は「国会に提出」', '人が定義した案件 ・ 時期は、まだ示されていません', false]
+        // 札は題のすぐあと（「の締切」の横ではない）
+        ['AIの題：省令の改正案への意見募集の締切', 'あと9日', { first: T }],
+        // 1行目（次の節目）は人が書いた文。札は、2行目の案件の名前のすぐあと（「・ 未定」の横ではない）
+        ['省令の決定', `${T} ・ 未定`, { second: T }],
+        ['次は「国会に提出」', '人が定義した案件 ・ 時期は、まだ示されていません', null]
       ]);
     });
   });
@@ -803,5 +813,84 @@ describe('保存されていた値の確認', () => {
     expect(w.deadlines).toEqual([{ key: 'jg:1', title: 'J', date: '2026-12-10' }]);
     expect(w.follow).toEqual(['social']);
     expect(w.seen).toBe(now.toISOString());
+  });
+});
+
+describe('控えの題を、AIが書いたか（データから消えたあとも札を付けるための印）', () => {
+  const AI_UP = update({ id: 'pc:ai', type: 'system', theme: 'social', enriched: 'ai', title: 'AIの題：省令の改正案、意見を募集', deadline: '2026-12-19' });
+  const HUMAN_UP = update({ id: 'pc:human', type: 'system', theme: 'social', enriched: 'curated', title: '人の題：省令の改正案', deadline: '2026-12-20' });
+  const live = buildWatchIndex({ updates: [AI_UP, HUMAN_UP], updatesAt: '2026-12-01T21:00:00.000Z', jgrants: [], jgrantsAt: '', programs: [] });
+  /** 同じ控えで、動きが一覧から消えたあとの索引 */
+  const gone = buildWatchIndex({ updates: [], updatesAt: '2026-12-01T21:00:00.000Z', jgrants: [], jgrantsAt: '', programs: [] });
+
+  it('控えを書くとき：AIが書いた題なら ai: true、人の題には印を付けない（無いまま）', () => {
+    expect(watchedMatter('pc:ai', { id: 'pc:ai', cur: 1, title: AI_UP.title }, live)).toEqual({ id: 'pc:ai', cur: 1, title: AI_UP.title, ai: true });
+    expect(watchedMatter('pc:human', { id: 'pc:human', cur: 1, title: HUMAN_UP.title }, live)).toEqual({ id: 'pc:human', cur: 1, title: HUMAN_UP.title });
+    expect(watchedDeadline(live, 'up:pc:ai')).toEqual({ key: 'up:pc:ai', title: AI_UP.title, date: '2026-12-19', ai: true });
+    expect(watchedDeadline(live, 'up:pc:human')).toEqual({ key: 'up:pc:human', title: HUMAN_UP.title, date: '2026-12-20' });
+    // データに締切の無いものは書かない
+    expect(watchedDeadline(gone, 'up:pc:ai')).toBeNull();
+  });
+
+  it('締切の札：データにあればデータの題の印、データから消えたら控えの印。印の無い前の控えには付けない', () => {
+    const d = watchedDeadline(live, 'up:pc:ai')!;
+    const w: WatchState = { ...emptyWatch(new Date(SEEN)), deadlines: [d, { key: 'up:pc:old', title: '前に保存した控えの題', date: '2026-12-21' }] };
+    expect(deadlineTiles(w, live, TODAY).map(t => [t.key, t.ai])).toEqual([['up:pc:ai', true], ['up:pc:old', false]]);
+    const after = deadlineTiles(w, gone, TODAY);
+    expect(after.map(t => [t.key, t.title, t.c, t.ai])).toEqual([
+      ['up:pc:ai', AI_UP.title, null, true],
+      ['up:pc:old', '前に保存した控えの題', null, false]
+    ]);
+    // データにあるあいだは、控えの印ではなく、いまのデータの題で決める（控えに印があっても、人の題になっていれば付けない）
+    const relabeled = { ...w, deadlines: [{ key: 'up:pc:human', title: '前の題', date: '2026-12-20', ai: true }] };
+    expect(deadlineTiles(relabeled, live, TODAY)[0]).toMatchObject({ title: HUMAN_UP.title, ai: false });
+    // 題の無い控え（キーで出す）には付けない
+    expect(deadlineTiles({ ...w, deadlines: [{ key: 'up:pc:x', title: '', date: '2026-12-21', ai: true }] }, gone, TODAY)[0]).toMatchObject({ title: 'up:pc:x', ai: false });
+  });
+
+  it('消えた締切の行（変化・これからの締切）も、控えの印で札を付ける', () => {
+    const w: WatchState = { ...emptyWatch(new Date(SEEN)), deadlines: [watchedDeadline(live, 'up:pc:ai')!] };
+    const sum = summarizeWatch(w, gone, { matterOf: () => null, themeName }, '2026-12-10');
+    expect(sum.changes.map(c => [c.text, c.of, c.ai])).toEqual([['締切が近づいています（あと9日）', AI_UP.title, { second: AI_UP.title }]]);
+    const calm = summarizeWatch({ ...w, seen: '2026-12-10T00:00:00.000Z' }, gone, { matterOf: () => null, themeName }, '2026-12-10');
+    expect(calm.upcoming.map(r => [r.text, r.ai])).toEqual([[`${AI_UP.title}の締切`, { first: AI_UP.title }]]);
+  });
+
+  it('読み直し：true か false の印だけを残し、ほかの値は捨てる。無ければ無いまま', () => {
+    const now = new Date('2026-12-02T03:00:00.000Z');
+    const w = cleanWatch(
+      {
+        matters: [
+          { id: 'm:a', cur: 1, title: 'A', ai: true },
+          { id: 'm:b', cur: 1, title: 'B', ai: false },
+          { id: 'm:c', cur: 1, title: 'C', ai: 'yes' },
+          { id: 'm:d', cur: 1, title: 'D', ai: 1 },
+          { id: 'm:e', cur: 1, title: 'E' }
+        ],
+        deadlines: [
+          { key: 'up:a', title: 'A', date: '2026-12-10', ai: true },
+          { key: 'up:b', title: 'B', date: '2026-12-10', ai: null },
+          { key: 'up:c', title: 'C', date: '2026-12-10' }
+        ]
+      },
+      now
+    );
+    expect(w.matters).toEqual([
+      { id: 'm:a', cur: 1, title: 'A', ai: true },
+      { id: 'm:b', cur: 1, title: 'B', ai: false },
+      { id: 'm:c', cur: 1, title: 'C' },
+      { id: 'm:d', cur: 1, title: 'D' },
+      { id: 'm:e', cur: 1, title: 'E' }
+    ]);
+    expect(w.deadlines).toEqual([
+      { key: 'up:a', title: 'A', date: '2026-12-10', ai: true },
+      { key: 'up:b', title: 'B', date: '2026-12-10' },
+      { key: 'up:c', title: 'C', date: '2026-12-10' }
+    ]);
+  });
+
+  it('動きのIDでウォッチしていた控えを案件のIDにそろえても、題の印はそのまま', () => {
+    const w: WatchState = { ...emptyWatch(new Date(SEEN)), matters: [{ id: 'pc:ai', cur: 1, title: AI_UP.title, ai: true }] };
+    expect(resolveMatterIds(w, () => 'm:x').matters).toEqual([{ id: 'm:x', cur: -1, title: AI_UP.title, ai: true }]);
   });
 });

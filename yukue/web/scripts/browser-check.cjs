@@ -2242,28 +2242,36 @@ async function run() {
       const where = `受付の状態とAIの札/${size.name}`;
       console.log(`\n== ${where} ==`);
       const context = await browser.newContext({ viewport: { width: size.width, height: size.height }, locale: 'ja-JP' });
+      // 最後に「ウォッチしたあと、データから消えた」を見るときは、AIが書いた動きと、その案件を外す（gone）。
+      // そのあと、案件のファイルも読めなくする（mattersFail。ウォッチの案件は、控えの題だけで出る）
+      let gone = false;
+      let mattersFail = false;
+      const kept = xs => (gone ? xs.filter(x => x.id !== 'syn:ai-call') : xs);
       await context.route('**/*', async route => {
         const url = route.request().url();
         if (!url.startsWith(BASE)) return route.abort();
         if (url.endsWith('/data/updates/latest.json')) {
           const res = await route.fetch();
           const j = await res.json();
-          j.items = [...syn, ...j.items];
+          j.items = [...kept(syn), ...j.items];
           return route.fulfill({ response: res, json: j });
         }
         if (url.endsWith('/data/matters.json')) {
+          if (mattersFail) return route.fulfill({ status: 500, contentType: 'text/plain', body: 'error' });
           const res = await route.fetch();
           const j = await res.json();
-          j.items = [...synMatters, ...j.items];
+          j.items = [...kept(synMatters), ...j.items];
           return route.fulfill({ response: res, json: j });
         }
-        if (url.endsWith('/data/briefing.json')) return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(brief) });
+        if (url.endsWith('/data/briefing.json')) return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ...brief, items: kept(brief.items) }) });
         return route.continue();
       });
       const page = await context.newPage();
       const errors = [];
       page.on('console', m => {
-        if ((m.type() === 'error' || m.type() === 'warning') && !(m.location().url || '').startsWith('https://fonts.')) errors.push(m.text());
+        const at = m.location().url || '';
+        // 案件のファイルをわざと読めなくしたあとの、その読み込みの失敗は数えない
+        if ((m.type() === 'error' || m.type() === 'warning') && !at.startsWith('https://fonts.') && !(mattersFail && at.endsWith('/data/matters.json'))) errors.push(m.text());
       });
       page.on('pageerror', e => errors.push('pageerror: ' + String(e)));
       const go = async hash => {
@@ -2275,6 +2283,45 @@ async function run() {
       };
       const inner = async sel => (await page.locator(sel).first().innerText()).replace(/\s+/g, ' ').trim();
       const NOW_WORDS = /受付中|公募中|意見募集中/;
+      // 行の1行目（.row-t）・2行目（.row-s）の文（札の文字は除く）と、札ごとに、その行の始めから札までの文（札が、どの文字のすぐあとにあるか）
+      const tagRows = sel =>
+        page.locator(sel).evaluateAll(rs =>
+          rs.map(r => {
+            const plain = el => {
+              const c = el.cloneNode(true);
+              for (const t of c.querySelectorAll('.up-ai')) t.remove();
+              return c.textContent;
+            };
+            const before = [...r.querySelectorAll('.up-ai')].map(tag => {
+              const g = document.createRange();
+              g.setStart(tag.closest('.row-t, .row-s') || r, 0);
+              g.setEndBefore(tag);
+              return g.toString();
+            });
+            return { t: plain(r.querySelector('.row-t')), s: plain(r.querySelector('.row-s')), ai: before.length > 0, before };
+          })
+        );
+      /**
+       * どの札も、AIが書いた題のすぐあと（「の締切」「が出ました」・日付など、サイトが書いた文の横には付けない）。
+       * 題をかぎかっこで囲んだ文（「「題」が出ました」）では、閉じかっこのすぐあと（かっこの中には入れない）
+       */
+      const afterTitle = rows => rows.every(r => r.before.every(b => b.endsWith(AI_T) || b.endsWith(`${AI_T}」`)));
+      // AIに聞く（狭い画面は下のタブの帯から、広い画面はヘッダーのボタンから開く）
+      const setDock = async open => {
+        if ((await page.locator('#shell.dock-open').count()) === (open ? 1 : 0)) return;
+        if (open) await page.click(size.width < 920 ? '.tabbar button' : '.hdr .btn-ai');
+        else await page.click('.dock .icon-btn');
+        await page.waitForSelector(open ? '#shell.dock-open' : '#shell:not(.dock-open)');
+      };
+      const ask = async q => {
+        const before = await page.locator('.dock .msg.ai').count();
+        await page.fill('#q', q);
+        await page.keyboard.press('Enter');
+        await page.waitForFunction(k => document.querySelectorAll('.dock .msg.ai').length > k, before, { timeout: 15000 });
+        // 答えを出し終えるまで待つ（出しているあいだは、次の質問を送れない）
+        await page.waitForSelector('.dock .msgs[aria-busy="false"]', { timeout: 15000 });
+        return page.locator('.dock .msg.ai .bub').last().innerText();
+      };
       await page.goto(BASE + '#updates');
       await page.waitForSelector('section.view[data-view="updates"]');
       if (await page.locator('#shell.dock-open').count()) await page.click('.dock .icon-btn');
@@ -2306,8 +2353,85 @@ async function run() {
         await page.locator(`${card(id)} .up-acts button:has-text("ウォッチする")`).click();
         if (id === 'syn:ai-call') await page.locator(`${card(id)} .up-acts button:has-text("締切をウォッチ")`).click();
         await page.locator(`${card(id)} .up-h`).click();
+        if (id !== 'syn:ai-call') continue;
+        // ウォッチ中の案件が、AIが書いた動きから題を写した案件だけのとき：ウォッチの画面の質問の例は、その題を引かない
+        // （質問の例は、押すとそのまま聞いた文になり、札を付けられない）。かわりに、ウォッチの一覧を聞く
+        await go('watch');
+        await setDock(true);
+        await page.waitForSelector('.dock .sugg button');
+        const ws = await page.locator('.dock .sugg button').allTextContents();
+        check(where, 'AIに聞く：ウォッチの画面の質問の例に、AIが書いた題を引かない（「いま何をウォッチしている？」を聞く）', ws[0] === 'いま何をウォッチしている？' && !ws.some(q => q.includes(AI_T)), ws);
+        await setDock(false);
+        await go('updates');
+        await page.fill('#upQ', 'テスト');
       }
       await page.fill('#upQ', '');
+
+      // AIに聞く：開いている動きの題がAIの題なら、「いま見ている画面」の1行で、その題のすぐあとに「AI要約」。人の題には付けない。
+      // 質問の例にも、AIが書いたことばを引かない
+      /** 「いま見ている画面」の1行（札の数と、札の前までの文）と、質問の例 */
+      const ctxNow = () =>
+        page.evaluate(() => {
+          const b = document.querySelector('.dock .ctx b');
+          const tag = b.querySelector('.up-ai');
+          const g = document.createRange();
+          g.setStart(b, 0);
+          if (tag) g.setEndBefore(tag);
+          return { line: b.textContent, before: tag ? g.toString() : null, tags: b.querySelectorAll('.up-ai').length, sugg: [...document.querySelectorAll('.dock .sugg button')].map(x => x.textContent) };
+        });
+      const dockLine = async id => {
+        await go('updates/' + encodeURIComponent(id));
+        await setDock(true);
+        await page.waitForSelector('.dock .ctx b');
+        return ctxNow();
+      };
+      /** 画面のボタン（sel）で聞く：聞いた文（自分の吹き出し）・答え・そのときのアドレスと「いま見ている画面」の1行 */
+      const pressAsk = async sel => {
+        // 狭い画面では、開いた「AIに聞く」が画面をおおうので、閉じてから押す（押すと開く）
+        await setDock(false);
+        const before = await page.locator('.dock .msg.ai').count();
+        await page.locator(sel).first().click();
+        await page.waitForFunction(k => document.querySelectorAll('.dock .msg.ai').length > k, before, { timeout: 15000 });
+        await page.waitForSelector('.dock .msgs[aria-busy="false"]', { timeout: 15000 });
+        await page.waitForSelector('.dock .ctx b');
+        return {
+          q: (await page.locator('.dock .msg.user').last().innerText()).trim(),
+          a: await page.locator('.dock .msg.ai .bub').last().innerText(),
+          hash: await page.evaluate(() => decodeURIComponent(location.hash)),
+          ...(await ctxNow())
+        };
+      };
+      const dAi = await dockLine('syn:ai-call');
+      check(
+        where,
+        'AIに聞く：画面の1行で、開いている動きのAIが書いた題のすぐあとに「AI要約」。質問の例には、その題も要約も引かない',
+        dAi.tags === 1 && dAi.before.endsWith(` › ${AI_T}`) && dAi.sugg.length > 0 && !dAi.sugg.some(q => q.includes(AI_T) || q.includes('AIが書いた')),
+        dAi
+      );
+      const dHuman = await dockLine('syn:closed-call');
+      check(where, 'AIに聞く：人が書いた題の動きを開いているときは、画面の1行に札を付けない', dHuman.tags === 0 && dHuman.line.endsWith(` › ${CLOSED_T}`), dHuman);
+      // 政策の動きのカードの「AIに聞く」：AIが書いた題は、聞いた文（自分の吹き出し。札を付けられない）に引かず、「この件」で聞く。
+      // 答えは開いている動きのことで、画面の1行に、その題と札。人が書いた題なら、これまでどおり題で聞く
+      await go('updates/' + encodeURIComponent('syn:ai-call'));
+      const bAi = await pressAsk(`${card('syn:ai-call')} .up-body button:has-text("AIに聞く")`);
+      check(
+        where,
+        '政策の動きのカードの「AIに聞く」：AIが書いた題を聞いた文に引かず「この件」で聞く。答えはその動きのこと、画面の1行に題と札',
+        bAi.q === 'この件をわかりやすく説明して' && bAi.a.includes('［AI要約］AIが書いた要約の文です。') && bAi.a.includes(`意見募集は${dl(dayAt(3))}まで（あと3日）です。`) && bAi.tags === 1 && bAi.before.endsWith(` › ${AI_T}`),
+        bAi
+      );
+      // 人が書いた題で、要点のある動き（「AIに聞く」のボタンは、要点のある動きに出る）
+      const humanQa = data.updates.items.find(x => x.qa && x.enriched !== 'ai' && !x.noise) || null;
+      const humanLabel = '政策の動きのカードの「AIに聞く」：人が書いた題は、題で聞く（「「題」をわかりやすく説明して」）';
+      if (!humanQa) skip(where, humanLabel, '人が書いた題で、要点のある動きが、データに無い');
+      else {
+        await go('updates/' + encodeURIComponent(humanQa.id));
+        await page.waitForSelector(`${card(humanQa.id)} .up-body`, { timeout: 8000 }).catch(() => undefined);
+        const bHuman = await pressAsk(`${card(humanQa.id)} .up-body button:has-text("AIに聞く")`);
+        check(where, humanLabel, bHuman.q === `「${humanQa.title}」をわかりやすく説明して` && bHuman.tags === 0, bHuman);
+      }
+      await setDock(false);
+      await go('updates');
 
       // お金の流れ：関連する動き（いちばん上の使いみちの分野。足した2件が、重要度の高い順に出る）
       await go('flow');
@@ -2360,10 +2484,34 @@ async function run() {
       check(where, 'ウォッチ：AIが書いた「内容」に「AI要約」', (await page.locator('article[id="wm-syn:ai-call"] .wm-body .d-sub .up-ai').count()) === 1, undefined);
       const track = await page.locator('article[id="wm-syn:closed-call"] .tk-l').allInnerTexts();
       check(where, 'ウォッチ：段階の線は、状態を言わない名前（「公募中」→「公募」）', JSON.stringify(track) === JSON.stringify(['公募', '採択']), track);
-      // 締切の札：題がAIの題なら札
-      const tiles = await page.locator('#w-dl .wd').evaluateAll(ds => ds.map(d => ({ t: d.querySelector('.w-row-t').textContent, ai: !!d.querySelector('.w-row-t .up-ai') })));
+      // ウォッチの案件の「その後は？」：AIが書いた題は、聞いた文に引かず、アドレスをその案件にして（#watch/案件）「この件」で聞く。
+      // 答えはその案件のことで、画面の1行に、その題と札。人が書いた題なら、これまでどおり題で聞く
+      const mAsk = await pressAsk('article[id="wm-syn:ai-call"] button:has-text("その後は")');
+      check(
+        where,
+        'ウォッチの案件の「その後は？」：AIが書いた題を聞いた文に引かず「この件」で聞く。答えはその案件のこと、画面の1行に題と札',
+        mAsk.q === 'この件は、その後どうなった？' && mAsk.hash === '#watch/syn:ai-call' && mAsk.a.includes(`［AI要約］「${AI_T}」の意見募集は${dl(dayAt(3))}まで（あと3日）です。`) && mAsk.tags === 1 && mAsk.before.endsWith(` › ${AI_T}`),
+        mAsk
+      );
+      const mHuman = await pressAsk('article[id="wm-syn:closed-call"] button:has-text("その後は")');
+      check(where, 'ウォッチの案件の「その後は？」：人が書いた題は、題で聞く', mHuman.q === `「${CLOSED_T}」は、その後どうなった？` && mHuman.a.includes(CLOSED_T), mHuman);
+      await setDock(false);
+      await go('watch');
+      // 締切の札：題がAIの題なら、その題のすぐあとに札
+      const tileRows = () =>
+        page.locator('#w-dl .wd').evaluateAll(ds =>
+          ds.map(d => {
+            const t = d.querySelector('.w-row-t');
+            const tag = t.querySelector('.up-ai');
+            const g = document.createRange();
+            g.setStart(t, 0);
+            if (tag) g.setEndBefore(tag);
+            return { t: t.textContent, ai: !!tag, before: tag ? g.toString() : null };
+          })
+        );
+      const tiles = await tileRows();
       const tAi = tiles.find(d => d.t.startsWith(AI_T));
-      check(where, 'ウォッチ：締切の札の、AIが書いた題に「AI要約」', !!tAi && tAi.ai && tiles.filter(d => d.ai).length === 1, tiles);
+      check(where, 'ウォッチ：締切の札の、AIが書いた題に「AI要約」（題のすぐあと）', !!tAi && tAi.ai && tAi.before.endsWith(AI_T) && tiles.filter(d => d.ai).length === 1, tiles);
       // 待ち受けに合った行：AIが書いた題なら札
       await page.fill('#standInput', 'AI題テスト');
       await page.press('#standInput', 'Enter');
@@ -2374,13 +2522,14 @@ async function run() {
 
       // ホーム：ウォッチ中の動き（前回からの変化、無ければこれからの締切と節目）。AIの題が入る行に札
       await go('home');
-      const upRows = await page.locator('#homeWatchRows .row').evaluateAll(rs => rs.map(r => ({ t: r.querySelector('.row-t').textContent, s: r.querySelector('.row-s').textContent, ai: !!r.querySelector('.row-t .up-ai') })));
+      const upRows = await tagRows('#homeWatchRows .row');
       check(
         where,
         'ホーム：ウォッチ中の動きの行に、AIの題が入るなら「AI要約」（人の題の行には付けない）',
         upRows.some(r => (r.t + r.s).includes(AI_T) && r.ai) && upRows.every(r => r.ai === (r.t.includes(AI_T) || r.s.includes(AI_T))),
         upRows
       );
+      check(where, 'ホーム：ウォッチ中の動きの行の札は、AIが書いた題のすぐあと（1行目でも2行目でも。サイトが書いた文の横ではない）', afterTitle(upRows), upRows);
       // ホーム：動きのまとめの行
       const brows = await page.locator('#v-home .brief-item').evaluateAll(bs => bs.map(b => ({ t: b.querySelector('.brief-t').textContent, m: b.querySelector('.brief-m').textContent, ai: !!b.querySelector('.brief-m .up-ai') })));
       check(
@@ -2392,19 +2541,7 @@ async function run() {
 
       // かんたん応答：題で聞く。AIが書いた要約・要点は［AI要約］から。締切を過ぎた公募は、終わったことと、その日を先に
       if (size.width >= 1180) {
-        if (!(await page.locator('#shell.dock-open').count())) {
-          await page.click('.hdr .btn-ai');
-          await page.waitForSelector('#shell.dock-open');
-        }
-        const ask = async q => {
-          const before = await page.locator('.dock .msg.ai').count();
-          await page.fill('#q', q);
-          await page.keyboard.press('Enter');
-          await page.waitForFunction(k => document.querySelectorAll('.dock .msg.ai').length > k, before, { timeout: 15000 });
-          // 答えを出し終えるまで待つ（出しているあいだは、次の質問を送れない）
-          await page.waitForSelector('.dock .msgs[aria-busy="false"]', { timeout: 15000 });
-          return page.locator('.dock .msg.ai .bub').last().innerText();
-        };
+        await setDock(true);
         const a1 = await ask(`「${AI_T}」について教えて`);
         check(where, 'かんたん応答：AIが書いた要約と要点の前に［AI要約］。受付中なら締切まで', a1.includes('［AI要約］AIが書いた要約の文です。') && a1.includes('AIが書いた何が変わる') && a1.includes(`意見募集は${dl(dayAt(3))}まで（あと3日）です。`), a1);
         const a2 = await ask(`「${CLOSED_T}」について教えて`);
@@ -2426,33 +2563,97 @@ async function run() {
       await page.reload();
       await page.waitForSelector('section.view[data-view="watch"]');
       await page.waitForSelector('#w-digest .row', { timeout: 8000 }).catch(() => undefined);
-      const digest = await page.locator('#w-digest .row').evaluateAll(rs => rs.map(r => ({ t: r.querySelector('.row-t').textContent, s: r.querySelector('.row-s').textContent, ai: !!r.querySelector('.row-t .up-ai') })));
+      const digest = await tagRows('#w-digest .row');
       check(
         where,
         'ウォッチ：前回からの変化の、AIの題が入る行に「AI要約」（人の題の行には付けない）',
         digest.some(r => r.t.includes(AI_T) && r.ai) && digest.some(r => (r.t + r.s).includes(CLOSED_T) && !r.ai) && digest.every(r => r.ai === (r.t.includes(AI_T) || r.s.includes(AI_T))),
         digest
       );
+      check(where, 'ウォッチ：前回からの変化の札は、AIが書いた題のすぐあと（「」が出ました」や日付の横ではない）', afterTitle(digest), digest);
+      // 題をかぎかっこで囲んだ行（「「題」が出ました」）：札は閉じかっこのあと（「題」［AI要約］が出ました。かっこの中に札を入れない）
+      const quoted = digest.filter(r => r.t.includes(`「${AI_T}」`));
+      const quotedLabel = 'ウォッチ：前回からの変化の、題をかぎかっこで囲んだ行の札は、閉じかっこのすぐあと（かっこの中ではない）';
+      if (!quoted.length) skip(where, quotedLabel, '前回からの変化に、AIが書いた題をかぎかっこで囲んだ行が無い');
+      else check(where, quotedLabel, quoted.every(r => r.ai && r.before.every(b => b.endsWith(`「${AI_T}」`))), quoted);
       await go('home');
-      const chRows = await page.locator('#homeWatchRows .row').evaluateAll(rs => rs.map(r => ({ t: r.querySelector('.row-t').textContent, s: r.querySelector('.row-s').textContent, ai: !!r.querySelector('.row-t .up-ai') })));
+      const chRows = await tagRows('#homeWatchRows .row');
       check(where, 'ホーム：ウォッチ中の変化の行も、AIの題が入るなら「AI要約」', chRows.some(r => r.t.includes(AI_T) && r.ai) && chRows.every(r => r.ai === (r.t.includes(AI_T) || r.s.includes(AI_T))), chRows);
+      check(where, 'ホーム：ウォッチ中の変化の行の札は、AIが書いた題のすぐあと', afterTitle(chRows), chRows);
       // 「確認しました」のあとは、これからの締切と節目の行（締切の札の題、追っている案件の題）
       await go('watch');
       await page.click('#w-digest button:has-text("確認しました")');
       await go('home');
-      const nextRows = await page.locator('#homeWatchRows .row').evaluateAll(rs => rs.map(r => ({ t: r.querySelector('.row-t').textContent, s: r.querySelector('.row-s').textContent, ai: !!r.querySelector('.row-t .up-ai') })));
+      const nextRows = await tagRows('#homeWatchRows .row');
       check(
         where,
         'ホーム：これからの締切と節目の行も、AIの題が入るなら「AI要約」（締切の行と、次の節目の行）',
         nextRows.some(r => r.t.startsWith(`${AI_T}の締切`) && r.ai) && nextRows.some(r => r.s.includes(AI_T) && r.ai) && nextRows.every(r => r.ai === (r.t.includes(AI_T) || r.s.includes(AI_T))),
         nextRows
       );
+      check(where, 'ホーム：これからの締切と節目の行の札は、AIが書いた題のすぐあと（「の締切」や「追っている案件 ・」の横ではない）', afterTitle(nextRows), nextRows);
       if (SHOTS) {
         fs.mkdirSync(SHOTS, { recursive: true });
         await go('updates');
         await page.fill('#upQ', 'テスト');
         await page.screenshot({ path: path.join(SHOTS, `callstate-updates-${size.name}.png`), fullPage: false });
         await page.fill('#upQ', '');
+      }
+
+      // ウォッチしたあと、AIが書いた動き（と、その題を写した案件）がデータから消えたとき：ウォッチの控えの題だけが残る。
+      // 控えた題がAIの題なら（控えの印 ai）、締切の札・「いまのデータには見当たりません」の案件・ホームの行・チャットの締切の行にも札
+      gone = true;
+      await page.evaluate(() => (window.location.hash = 'watch'));
+      await page.reload();
+      await page.waitForSelector('section.view[data-view="watch"]');
+      await page.waitForSelector('[id="wm-syn:ai-call"] .d-empty', { timeout: 8000 }).catch(() => undefined);
+      const gm = '[id="wm-syn:ai-call"]';
+      const goneCard = (await page.locator(`${gm} .d-empty`).count())
+        ? { title: await inner(`${gm} .wm-title`), tags: await page.locator(`${gm} .wm-title .up-ai`).count(), note: await inner(`${gm} .d-empty`) }
+        : null;
+      check(
+        where,
+        'ウォッチ（データから消えた）：「いまのデータには見当たりません」の案件も、控えた題がAIの題なら「AI要約」',
+        !!goneCard && goneCard.note.startsWith('いまのデータには見当たりません') && goneCard.title.startsWith(AI_T) && goneCard.tags === 1,
+        goneCard
+      );
+      const goneTiles = await tileRows();
+      const gtAi = goneTiles.find(d => d.t.startsWith(AI_T));
+      check(where, 'ウォッチ（データから消えた）：控えの題で出る締切の札にも「AI要約」（題のすぐあと）', !!gtAi && gtAi.ai && gtAi.before.endsWith(AI_T) && goneTiles.filter(d => d.ai).length === 1, goneTiles);
+      await go('home');
+      const goneRows = await tagRows('#homeWatchRows .row');
+      check(
+        where,
+        'ホーム（データから消えた）：控えの題の締切の行にも、題のすぐあとに「AI要約」',
+        goneRows.some(r => r.t.startsWith(`${AI_T}の締切`) && r.ai) && goneRows.every(r => r.ai === (r.t.includes(AI_T) || r.s.includes(AI_T))) && afterTitle(goneRows),
+        goneRows
+      );
+      if (size.width >= 1180) {
+        await setDock(true);
+        const a6 = await ask('締切が近いものは？');
+        check(where, 'かんたん応答（データから消えた）：控えの題の締切の行も［AI要約］から', a6.includes(`・［AI要約］${AI_T}：${dl(dayAt(3))}まで（あと3日）`), a6);
+      }
+      // さらに、案件のファイルが読めないとき：ウォッチの案件は、控えの題だけで「この案件の中身を読み込めませんでした」。
+      // 控えた題がAIの題なら（控えの印 ai）、その題にも、かんたん応答のウォッチの一覧と「その後どうなった？」の答えにも札
+      mattersFail = true;
+      await page.evaluate(() => (window.location.hash = 'watch'));
+      await page.reload();
+      await page.waitForSelector('section.view[data-view="watch"]');
+      await page.waitForSelector('[id="wm-syn:ai-call"].wm-wait[aria-busy="false"]', { timeout: 15000 }).catch(() => undefined);
+      const waits = await page.locator('#v-watch .wm-wait').evaluateAll(ws => ws.map(w => ({ id: w.id, t: w.querySelector('.wm-title').textContent, tags: w.querySelectorAll('.wm-title .up-ai').length, note: w.querySelector('.d-empty').textContent })));
+      const wf = waits.find(w => w.id === 'wm-syn:ai-call') || null;
+      check(
+        where,
+        'ウォッチ（案件のファイルが読めない）：控えの題だけの案件も、控えた題がAIの題なら「AI要約」（人の題には付けない）',
+        !!wf && wf.t.startsWith(AI_T) && wf.tags === 1 && wf.note.startsWith('この案件の中身を読み込めませんでした') && waits.every(w => (w.tags === 1) === w.t.startsWith(AI_T)),
+        waits
+      );
+      if (size.width >= 1180) {
+        await setDock(true);
+        const a7 = await ask('いま何をウォッチしている？');
+        check(where, 'かんたん応答（案件のファイルが読めない）：ウォッチの一覧の、控えの題の行も［AI要約］から（人の題には付けない）', a7.includes(`・［AI要約］${AI_T}（中身を読み込めませんでした）`) && !a7.includes(`［AI要約］${CLOSED_T}`), a7);
+        const a8 = await ask(`「${AI_T}」は、その後どうなった？`);
+        check(where, 'かんたん応答（案件のファイルが読めない）：「その後どうなった？」の答えの、控えの題も［AI要約］から', a8.includes(`［AI要約］「${AI_T}」の中身（ウォッチの案件）を読み込めませんでした。`), a8);
       }
       check(where, 'コンソールにエラーや警告がない', errors.length === 0, errors.slice(0, 5));
       await context.close();
@@ -2476,12 +2677,237 @@ async function run() {
       page.on('pageerror', e => errors.push('pageerror: ' + String(e)));
       await page.goto(BASE + '#home');
       await page.waitForSelector('#v-home .ag-row');
-      const arows = await page.locator('#v-home .ag-row').evaluateAll(rs => rs.map(r => ({ t: r.querySelector('.ag-t').firstChild.textContent, ai: !!r.querySelector('.ag-t .up-ai'), m: r.querySelector('.ag-m').textContent })));
+      // 札は1行目（.ag-t）にも2行目（.ag-m）にも入りうる。札ごとに、その行の始めから札までの文
+      const arows = await page.locator('#v-home .ag-row').evaluateAll(rs =>
+        rs.map(r => ({
+          t: r.querySelector('.ag-t').firstChild.textContent,
+          ai: !!r.querySelector('.up-ai'),
+          m: r.querySelector('.ag-m').textContent,
+          before: [...r.querySelectorAll('.up-ai')].map(tag => {
+            const g = document.createRange();
+            g.setStart(tag.closest('.ag-t, .ag-m') || r, 0);
+            g.setEndBefore(tag);
+            return g.toString();
+          })
+        }))
+      );
       const aAi = arows.find(r => r.t === AI_T);
       check(where, 'ホーム：締切と予定の、AIが書いた題の行に「AI要約」（人が書いた予定・制度の行には付けない）', !!aAi && aAi.ai && arows.filter(r => r.ai).length === 1, arows);
+      check(where, 'ホーム：締切と予定の札は、AIが書いた題のすぐあと', arows.every(r => r.before.every(b => b.endsWith(AI_T))), arows.filter(r => r.ai));
       check(where, 'ホーム：締切と予定に、締切を過ぎた公募・意見募集は出さない', !arows.some(r => r.t === CLOSED_T || r.t.startsWith('テストの告示案')), arows.map(r => r.t));
       check(where, 'ページは止まらない', errors.length === 0, errors);
       await context.close();
+    }
+  }
+
+  /*
+   * ---------- 公募の動きと、同じ公募の人が確かめた制度の、締切より前に済ませる手順の期限（時計を、期限の前の日・当日・次の日に） ----------
+   * 同じ公募の制度（lib/callProgram.ts：同じJグランツの補助金のページか、同じ公式・申請のページで、しかも同じ回。制度の締切が動きの締切と同じ日）に
+   * 手順の期限があれば、動きの状態の印は公式の状態（「公募中」）のまま、期限までは期限の札、期限を過ぎたら「依頼済みの人だけ」の印と
+   * 「…で締め切られました。すでに依頼した人だけが申請できます。」（制度をさがすと同じことば）を、動きのカード・お金の流れの関連する動き・
+   * かんたん応答で言う。カードから1回押すと、その制度（#find/<ID>）。同じ動きをウォッチすると、ウォッチの案件のカードも同じ印と期限の1行
+   * （そこから1回押すと、その制度）で、かんたん応答の「その後どうなった？」「いま何をウォッチしている？」も同じ期限のことを言う。
+   * さがすの行は scripts/browser-check-search.cjs で見る
+   */
+  {
+    const CALL_STEP = { 公募中: 'call', 公募: 'call', 意見募集: 'comment' };
+    const callKindOf = u => (u.stage ? CALL_STEP[u.stage.steps[u.stage.index]] || CALL_STEP[u.stage.label] || null : null);
+    const jgIdOf = url => (/\/subsidy\/([A-Za-z0-9]+)/.exec(url || '') || [])[1] || null;
+    // lib/callProgram.ts と同じ決まり（ウォッチの索引の「同じ補助金」は、Jグランツの補助金のページの番号で見る。
+    // どちらの決まりでも、同じ回（lib/updates.ts の sameRound：制度の締切が、動きの締切と同じ日）のものだけ）
+    const progOfCall = u => {
+      if (callKindOf(u) !== 'call' || !u.deadline) return null;
+      const urls = new Set(u.links.map(l => l.url));
+      const ids = new Set(u.links.map(l => jgIdOf(l.url)).filter(Boolean));
+      return data.programs.find(p => p.deadline === u.deadline && ([p.link, ...(p.sources || [])].some(l => l && ids.has(jgIdOf(l.url))) || (p.link && urls.has(p.link.url)) || (p.apply && urls.has(p.apply.url)))) || null;
+    };
+    const firstCut = (u, p) => [...(p.cutoffs || [])].sort((a, b) => (a.date < b.date ? -1 : 1)).find(c => c.date < p.deadline && c.date < u.deadline) || null;
+    const pick = data.updates.items
+      .filter(u => !u.noise && u.deadline)
+      .map(u => ({ u, p: progOfCall(u) }))
+      .find(({ u, p }) => p && p.status !== 'closed' && p.deadline && firstCut(u, p));
+    const where0 = '公募の動きと制度の手順の期限';
+    if (!pick) skip(where0, '公募の動きの印・カード・関連する動き・かんたん応答で、手順の期限の前とあと', '同じ公募の制度に手順の期限がある、公募中の動きが、データに無い');
+    else {
+      const { u, p } = pick;
+      const cut0 = firstCut(u, p);
+      const addDays = (ymd, n) => new Date(Date.parse(ymd + 'T00:00:00Z') + n * DAY_MS).toISOString().slice(0, 10);
+      const md = ymd => `${Number(ymd.slice(5, 7))}月${Number(ymd.slice(8, 10))}日`;
+      const dlOn = (ymd, day) => (ymd.slice(0, 4) === day.slice(0, 4) ? '' : `${Number(ymd.slice(0, 4))}年`) + md(ymd);
+      const flat = t => t.replace(/\s+/g, '');
+      const nextText = c => (c.left === 0 ? `${c.what}は、きょう（${md(c.date)}）まで` : `${c.what}は${md(c.date)}まで（あと${c.left}日）`);
+      const days = [addDays(cut0.date, -1), cut0.date, addDays(cut0.date, 1)];
+      const use = data.budget.use.find(x => x.theme === u.theme) || null;
+      console.log(`\n${where0}：${u.id}（${u.title}）と ${p.id}、期限 ${cut0.date}（${cut0.what}）、時計 ${days.join(' / ')}`);
+      const runs = [
+        ...days.map(day => ({ day, size: SIZES[0], scheme: 'light' })),
+        ...[days[0], days[2]].map(day => ({ day, size: SIZES[1], scheme: 'dark' })),
+        // いちばん狭い幅でも、印と期限の1行がはみ出さない（期限の前は、関連する動きの行がいちばん長い）
+        ...[days[0], days[2]].map(day => ({ day, size: { name: '320', width: 320, height: 700 }, scheme: 'light' }))
+      ];
+      for (const { day, size, scheme } of runs) {
+        const where = `${where0} ${day}/${size.name}/${scheme}`;
+        console.log(`\n== ${where} ==`);
+        // その日の期限（制度をさがすの cutoffOf と同じ：期限の日までは「まだ」、次の日から「過ぎた」）
+        const cuts = [...p.cutoffs].sort((a, b) => (a.date < b.date ? -1 : 1));
+        const nx = cuts.find(c => c.date >= day);
+        const next = nx ? { ...nx, left: daysUntil(day, nx.date) } : null;
+        const passed = cuts.filter(c => c.date < day).pop() || null;
+        const context = await browser.newContext({ viewport: { width: size.width, height: size.height }, colorScheme: scheme, locale: 'ja-JP' });
+        // お金の流れの関連する動きは、その分野の、14日以内の重要度の高い2件。この動きをそこに出すために、確かめの中だけで、日付を期限の前の日、重要度を100にする
+        await context.route('**/*', async route => {
+          const url = route.request().url();
+          if (!url.startsWith(BASE)) return route.abort();
+          if (!url.endsWith('/data/updates/latest.json')) return route.continue();
+          const res = await route.fetch();
+          const j = await res.json();
+          j.items = j.items.map(x => (x.id === u.id ? { ...x, date: days[0], importance: 100 } : x));
+          return route.fulfill({ response: res, json: j });
+        });
+        const page = await context.newPage();
+        const errors = [];
+        page.on('console', m => {
+          if ((m.type() === 'error' || m.type() === 'warning') && !(m.location().url || '').startsWith('https://fonts.')) errors.push(m.text());
+        });
+        page.on('pageerror', e => errors.push('pageerror: ' + String(e)));
+        await page.clock.setFixedTime(new Date(`${day}T03:00:00Z`));
+        const wide = () => page.evaluate(() => ({ doc: document.documentElement.scrollWidth, win: document.documentElement.clientWidth }));
+        const card = `[id="up-${u.id}"]`;
+        await page.goto(BASE + '#updates/' + encodeURIComponent(u.id));
+        await page.waitForSelector(`${card} .up-stage`);
+        if (size.width < 1180 && (await page.locator('#shell.dock-open').count())) {
+          await page.click('.dock .icon-btn');
+          await page.waitForSelector('#shell:not(.dock-open)');
+        }
+        const chips = await page.locator(`${card} .up-stage .up-st`).allTextContents();
+        const cutLine = (await page.locator(`${card} .up-cut`).count()) ? flat(await page.locator(`${card} .up-cut`).textContent()) : '';
+        const href = await page.locator(`${card} .up-cut a`).getAttribute('href').catch(() => null);
+        check(
+          where,
+          passed ? '動きのカード：印は「公募中」のまま、となりに「依頼済みの人だけ」' : '動きのカード：期限まえは、印は「公募中」だけ（「依頼済みの人だけ」は出さない）',
+          JSON.stringify(chips) === JSON.stringify(passed ? ['公募中', '依頼済みの人だけ'] : ['公募中']),
+          chips
+        );
+        check(
+          where,
+          passed ? '動きのカード：期限を過ぎたことと、すでに依頼した人だけが申請できること（制度をさがすと同じことば）' : `動きのカード：期限の札（${next && next.left === 0 ? 'きょうまで' : `あと${next ? next.left : '-'}日`}）`,
+          passed
+            ? cutLine.includes(flat(`${passed.what}は${md(passed.date)}で締め切られました。すでに依頼した人だけが申請できます。`))
+            : !!next && cutLine.includes(flat(`${next.what} ${next.left === 0 ? 'きょうまで' : `あと${next.left}日`}（${md(next.date)}まで）`)),
+          cutLine
+        );
+        const w1 = await wide();
+        check(where, '動きのカード：横にはみ出さない', w1.doc <= w1.win, w1);
+        // 1回押すと、その制度のカード（同じ期限の札か、注意の文）
+        if (href) await page.click(`${card} .up-cut a`);
+        await page.waitForSelector(`[id="prog-${p.id}"]`, { timeout: 8000 }).catch(() => undefined);
+        const hashNow = await page.evaluate(() => decodeURIComponent(location.hash));
+        const progCut = (await page.locator(`[id="prog-${p.id}"] ${passed ? '.fd-cutpast' : '.fd-cut'}`).count()) === 1;
+        check(where, `動きのカードから1回押すと、制度のカード（#find/${p.id}）。そこにも同じ期限の${passed ? '注意の文' : '札'}`, decodeURIComponent(href || '') === `#find/${p.id}` && hashNow === `#find/${p.id}` && progCut, { href, hashNow, progCut });
+        // お金の流れの関連する動き
+        if (!use) skip(where, 'お金の流れの関連する動き', `分野 ${u.theme} の使いみちが、予算のデータに無い`);
+        else {
+          await page.evaluate(h => (window.location.hash = h), 'flow/' + encodeURIComponent(use.id));
+          await page.waitForSelector('section.view[data-view="flow"]');
+          await page.waitForSelector('.detail .d-sub:has-text("関連する動き") ~ button.d-link', { timeout: 8000 }).catch(() => undefined);
+          // 日付・残りの日数・短いかっこ書き（.up-nw）は、行が折り返しても途中で折れない（1つの四角に収まる）
+          const rel = await page.locator('.detail .d-sub:has-text("関連する動き") ~ button.d-link').evaluateAll(bs =>
+            bs.map(b => {
+              const nws = [...b.querySelectorAll('.d-link-m .up-nw')];
+              return { t: b.querySelector('.d-link-t').firstChild.textContent, m: b.querySelector('.d-link-m').textContent, dates: nws.length, broken: nws.filter(s => s.getClientRects().length !== 1).map(s => s.textContent) };
+            })
+          );
+          const row = rel.find(r => r.t === u.title);
+          const want = `公募中（${dlOn(u.deadline, day)}まで）・${passed ? '依頼済みの人だけ' : nextText(next)}`;
+          check(where, `お金の流れ：関連する動きの行も「${want}」`, !!row && row.m.includes(want), rel);
+          check(where, 'お金の流れ：関連する動きの行の日付・残りの日数・短いかっこ書き（「（12月15日まで）」「（あと1日）」）は、途中で折れない', !!row && row.dates >= (passed ? 1 : 2) && row.broken.length === 0, row);
+          const w2 = await wide();
+          check(where, 'お金の流れ：横にはみ出さない', w2.doc <= w2.win, w2);
+        }
+        // かんたん応答：公募の締切の文のあとに、手順の期限のこと
+        if (size.width >= 1180) {
+          if (!(await page.locator('#shell.dock-open').count())) {
+            await page.click('.hdr .btn-ai');
+            await page.waitForSelector('#shell.dock-open');
+          }
+          const before = await page.locator('.dock .msg.ai').count();
+          await page.fill('#q', `「${u.title}」について教えて`);
+          await page.keyboard.press('Enter');
+          await page.waitForFunction(k => document.querySelectorAll('.dock .msg.ai').length > k, before, { timeout: 15000 });
+          await page.waitForSelector('.dock .msgs[aria-busy="false"]', { timeout: 15000 });
+          const a = await page.locator('.dock .msg.ai .bub').last().innerText();
+          const head = `公募は${dlOn(u.deadline, day)}まで（あと${daysUntil(day, u.deadline)}日）です。`;
+          check(
+            where,
+            'かんたん応答：公募の締切のあとに、手順の期限のこと（過ぎたら、依頼した人だけが申請できること）',
+            a.includes(head + (passed ? `${passed.what}は${md(passed.date)}で締め切られました。すでに依頼した人だけが申請できます。` : `${nextText(next)}です。`)),
+            a
+          );
+        }
+        // 同じ動きを、カードの「ウォッチする」でウォッチの案件にする：ウォッチの案件のカードも、動きのカードと同じ印と、題の下の期限の1行
+        await page.goto(BASE + '#updates/' + encodeURIComponent(u.id));
+        await page.waitForSelector(`${card} .up-acts`);
+        if (size.width < 1180 && (await page.locator('#shell.dock-open').count())) {
+          await page.click('.dock .icon-btn');
+          await page.waitForSelector('#shell:not(.dock-open)');
+        }
+        await page.locator(`${card} .up-acts button:has-text("ウォッチする")`).first().click();
+        await page.evaluate(() => (window.location.hash = 'watch'));
+        const wcard = `article[id="wm-${u.id}"]`;
+        await page.waitForSelector(`${wcard} .wm-call`, { timeout: 8000 }).catch(() => undefined);
+        const wChips = await page.locator(`${wcard} .wm-call .up-st`).allTextContents();
+        const wCut = (await page.locator(`${wcard} .up-cut`).count()) ? flat(await page.locator(`${wcard} .up-cut`).textContent()) : '';
+        const wHref = (await page.locator(`${wcard} .up-cut a`).count()) ? await page.locator(`${wcard} .up-cut a`).getAttribute('href') : null;
+        check(
+          where,
+          passed ? 'ウォッチの案件（同じ動き）：印は「公募中」のまま、となりに「依頼済みの人だけ」' : 'ウォッチの案件（同じ動き）：期限まえは、印は「公募中」だけ',
+          JSON.stringify(wChips) === JSON.stringify(passed ? ['公募中', '依頼済みの人だけ'] : ['公募中']),
+          wChips
+        );
+        check(
+          where,
+          passed ? 'ウォッチの案件（同じ動き）：題の下に、期限を過ぎたことと、すでに依頼した人だけが申請できること' : `ウォッチの案件（同じ動き）：題の下に、期限の札（${next && next.left === 0 ? 'きょうまで' : `あと${next ? next.left : '-'}日`}）`,
+          passed
+            ? wCut.includes(flat(`${passed.what}は${md(passed.date)}で締め切られました。すでに依頼した人だけが申請できます。`))
+            : !!next && wCut.includes(flat(`${next.what} ${next.left === 0 ? 'きょうまで' : `あと${next.left}日`}（${md(next.date)}まで）`)),
+          wCut
+        );
+        const w3 = await wide();
+        check(where, 'ウォッチの案件：横にはみ出さない', w3.doc <= w3.win, w3);
+        if (wHref) await page.click(`${wcard} .up-cut a`);
+        await page.waitForSelector(`[id="prog-${p.id}"]`, { timeout: 8000 }).catch(() => undefined);
+        const wHash = await page.evaluate(() => decodeURIComponent(location.hash));
+        check(where, `ウォッチの案件の期限の1行から1回押すと、制度のカード（#find/${p.id}）`, decodeURIComponent(wHref || '') === `#find/${p.id}` && wHash === `#find/${p.id}`, { wHref, wHash });
+        // かんたん応答：ウォッチの案件の「その後どうなった？」と、ウォッチの一覧も、公募の締切のあとに同じ期限のこと
+        if (size.width >= 1180) {
+          if (!(await page.locator('#shell.dock-open').count())) {
+            await page.click('.hdr .btn-ai');
+            await page.waitForSelector('#shell.dock-open');
+          }
+          const askNow = async q => {
+            const before = await page.locator('.dock .msg.ai').count();
+            await page.fill('#q', q);
+            await page.keyboard.press('Enter');
+            await page.waitForFunction(k => document.querySelectorAll('.dock .msg.ai').length > k, before, { timeout: 15000 });
+            await page.waitForSelector('.dock .msgs[aria-busy="false"]', { timeout: 15000 });
+            return page.locator('.dock .msg.ai .bub').last().innerText();
+          };
+          const cutSentence = passed ? `${passed.what}は${md(passed.date)}で締め切られました。すでに依頼した人だけが申請できます。` : `${nextText(next)}です。`;
+          const after = await askNow(`「${u.title}」は、その後どうなった？`);
+          check(where, 'かんたん応答：ウォッチの案件の「その後どうなった？」も、公募の締切のあとに手順の期限のこと', after.includes(`「${u.title}」の公募は${dlOn(u.deadline, day)}まで（あと${daysUntil(day, u.deadline)}日）です。${cutSentence}`), after);
+          const list = await askNow('いま何をウォッチしている？');
+          const listRow = `${u.title}（公募中・${dlOn(u.deadline, day)}まで・${passed ? '依頼済みの人だけ' : nextText(next)}）`;
+          check(where, `かんたん応答：ウォッチの一覧の行も「${listRow}」`, list.includes(listRow), list);
+        }
+        if (SHOTS && size.width <= 390) {
+          fs.mkdirSync(SHOTS, { recursive: true });
+          await page.goto(BASE + '#updates/' + encodeURIComponent(u.id));
+          await page.waitForSelector(`${card} .up-stage`);
+          await page.locator(card).screenshot({ path: path.join(SHOTS, `callcut-${day}-${size.name}-${scheme}.png`) });
+        }
+        check(where, 'コンソールにエラーや警告がない', errors.length === 0, errors.slice(0, 5));
+        await context.close();
+      }
     }
   }
 

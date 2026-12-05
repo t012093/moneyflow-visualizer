@@ -11,7 +11,7 @@ import { cutNextText, cutoffOf, cutPastText, deadlineTime } from './find.ts';
 import { fmtYen } from './format.ts';
 import { areaParts } from './jgrants.ts';
 import { isMoving, nextStepName, stoppedWord } from './matters.ts';
-import { aiWritten, isHttps, matterStepName, stepLabel } from './updates.ts';
+import { aiWritten, isHttps, matterStepName, stepLabel, type AiSpot } from './updates.ts';
 
 /* ---------- 保存する形 ---------- */
 
@@ -21,6 +21,11 @@ export interface WatchedMatter {
   /** 段階が進んだかを見るための控え。分からないときは -1 */
   cur: number;
   title: string;
+  /**
+   * 控えの題（title）が、AIが書いた動きの題を写したものか。データにあるあいだに足した・確かめたときに書く（watchedMatter）。
+   * 案件がデータから消えたあとも、控えの題に「AI要約」の札を付けるため。この印ができる前に保存した控えには無い（だれが書いたか分からないので、札は付けない）
+   */
+  ai?: boolean;
 }
 
 /** 待ち受けの条件。どの欄も、画面に出す言い方のまま持つ（分野だけは ID） */
@@ -42,6 +47,8 @@ export interface WatchedDeadline {
   title: string;
   /** YYYY-MM-DD */
   date: string;
+  /** 控えの題（title）が、AIが書いた動きの題か（watchedDeadline が書く。読み方は WatchedMatter の ai と同じ） */
+  ai?: boolean;
 }
 
 export interface WatchState {
@@ -113,6 +120,9 @@ const KEEP = { matters: 200, conds: 50, deadlines: 200 } as const;
 /** 1つの並びから読む項目の数の上限。とても長い並び（こわれた・手で書きかえたもの）でも、読む手間をここで止める */
 export const WATCH_READ_LIMIT = 5000;
 
+/** 控えの題がAIの題かの印は、true か false のときだけ残す（ほかの値は捨てる。無いものは無いまま） */
+const aiFlag = (v: unknown): { ai?: boolean } => (typeof v === 'boolean' ? { ai: v } : {});
+
 /** 並びの先頭から、上限までだけを返す */
 const head = (v: unknown): readonly unknown[] => (Array.isArray(v) ? (v.length > WATCH_READ_LIMIT ? v.slice(0, WATCH_READ_LIMIT) : v) : []);
 
@@ -131,7 +141,7 @@ export function cleanWatch(raw: unknown, now: Date): WatchState {
     if (!id || matterIds.has(id)) continue;
     matterIds.add(id);
     const cur = typeof m.cur === 'number' && Number.isInteger(m.cur) && m.cur >= 0 ? m.cur : -1;
-    matters.push({ id, cur, title: text(m.title, 300) });
+    matters.push({ id, cur, title: text(m.title, 300), ...aiFlag(m.ai) });
   }
   const conds: Condition[] = [];
   const condIds = new Set<string>();
@@ -153,7 +163,7 @@ export function cleanWatch(raw: unknown, now: Date): WatchState {
     const date = text(d.date, 10);
     if (!KEY_RE.test(key) || !YMD_RE.test(date) || keys.has(key)) continue;
     keys.add(key);
-    deadlines.push({ key, title: text(d.title, 300), date });
+    deadlines.push({ key, title: text(d.title, 300), date, ...aiFlag(d.ai) });
   }
   const follow = new Set<ThemeId>();
   for (const x of head(raw.follow)) if (typeof x === 'string' && isThemeId(x)) follow.add(x);
@@ -184,10 +194,18 @@ export function resolveMatterIds(w: WatchState, matterIdOf: (id: string) => stri
       if (id === m.id) matters[at] = m;
       continue;
     }
-    // 案件が変われば段階の数え方も変わるので、段階の控えは「分からない」にする
-    matters.push(id === m.id ? m : { id, cur: -1, title: m.title });
+    // 案件が変われば段階の数え方も変わるので、段階の控えは「分からない」にする（題の控えと、その題をだれが書いたかの印は、そのまま）
+    matters.push(id === m.id ? m : { id, cur: -1, title: m.title, ...aiFlag(m.ai) });
   }
   return changed ? { ...w, matters } : w;
+}
+
+/**
+ * 追っている案件の控えを書く（足したとき・「確認しました」のとき。state/store.ts）。いまの段階と題を写し、
+ * 題が、AIが書いた動きから写したものなら ai: true（lib/updates.ts の matterAi と同じ決まり：案件と同じIDの動きをAIが書いたか）
+ */
+export function watchedMatter(id: string, m: Pick<Matter, 'id' | 'cur' | 'title'>, index: Pick<WatchIndex, 'aiIds'>): WatchedMatter {
+  return { id, cur: m.cur, title: m.title, ...(index.aiIds.has(m.id) ? { ai: true } : {}) };
 }
 
 /* ---------- ことばを条件に読みかえる ---------- */
@@ -666,7 +684,10 @@ export interface DeadlineTile {
   stepPast: { what: string; date: string } | null;
   /** 画面の中で開く先（データに無いときは null） */
   c: Candidate | null;
-  /** 題が、AIが書いた動きの題か（データの名前を使うときだけ。ウォッチの控えの題は、だれが書いたか分からないので付けない） */
+  /**
+   * 題が、AIが書いた動きの題か。データにあればデータの名前で、データに無ければ控えの印（WatchedDeadline の ai）で決める
+   * （その印の無い、前に保存した控えの題は、だれが書いたか分からないので付けない）
+   */
   ai: boolean;
 }
 
@@ -676,6 +697,16 @@ export function deadlineInfo(index: WatchIndex, key: string): { title: string; d
   return c && c.end && parseYmd(c.end) ? { title: c.title, date: c.end } : null;
 }
 
+/**
+ * 締切の控えを書く（「締切をウォッチ」。state/store.ts）。データの名前と締切を写し、名前が、AIが書いた動きの題なら ai: true。
+ * データに締切の無いものは null（足さない）
+ */
+export function watchedDeadline(index: WatchIndex, key: string): WatchedDeadline | null {
+  const info = deadlineInfo(index, key);
+  if (!info) return null;
+  return { key, title: info.title, date: info.date, ...(index.byKey.get(key)?.ai ? { ai: true } : {}) };
+}
+
 /** 締切の札の組：0 受付中（動く日の近い順）／1 先に済ませる手順の期限を過ぎたもの（動く日の近い順）／2 締切を過ぎたもの（新しく過ぎた順） */
 export const deadlineRank = (d: Pick<DeadlineTile, 'left' | 'stepPast'>): 0 | 1 | 2 => (d.left < 0 ? 2 : d.stepPast ? 1 : 0);
 
@@ -683,7 +714,7 @@ export const deadlineRank = (d: Pick<DeadlineTile, 'left' | 'stepPast'>): 0 | 1 
  * 締切の札を1枚つくる（d はウォッチの控え。データにあれば、データの名前と締切を使う）。
  * ウォッチしていない補助金を、チャットで札と同じ順とことばで言うときにも使う
  */
-export function deadlineTile(index: WatchIndex, d: { key: string; title: string; date: string }, today: string): DeadlineTile {
+export function deadlineTile(index: WatchIndex, d: { key: string; title: string; date: string; ai?: boolean }, today: string): DeadlineTile {
   const live = deadlineInfo(index, d.key);
   const end = live?.date ?? d.date;
   const c = index.byKey.get(d.key) ?? null;
@@ -702,7 +733,8 @@ export function deadlineTile(index: WatchIndex, d: { key: string; title: string;
     step,
     stepPast: cut?.passed ?? null,
     c,
-    ai: !!live && !!c?.ai
+    // 題をデータから取ったときは、その題の印。控えの題を使うときは、控えの印
+    ai: live ? !!c?.ai : !!d.title && !!d.ai
   };
 }
 
@@ -760,8 +792,8 @@ export interface WatchChange {
   of: string;
   /** ウォッチの画面で見せる相手の id */
   target: string;
-  /** text か of に、AIが書いた文（動きの題・案件の題）が入っている（行に「AI要約」の札を付ける） */
-  ai?: boolean;
+  /** AIが書いた文（動きの題・案件の題）。first は text の中の、second は of の中の、その題（札は、その題のすぐあと） */
+  ai?: AiSpot;
 }
 
 export const CHANGE_LABEL: Record<ChangeKind, string> = { matter: '追っている案件', cond: '待ち受け', deadline: '締切' };
@@ -794,8 +826,8 @@ export interface UpcomingRow {
   of: string;
   kind: ChangeKind;
   target: string;
-  /** text か of に、AIが書いた文（動きの題・案件の題）が入っている */
-  ai?: boolean;
+  /** AIが書いた文（動きの題・案件の題）の場所（WatchChange の ai と同じ） */
+  ai?: AiSpot;
 }
 
 export interface WatchSummary {
@@ -838,8 +870,10 @@ export function summarizeWatch(w: WatchState, index: WatchIndex, deps: WatchDeps
 
   const changes: WatchChange[] = [];
   const counted = new Set<string>();
-  // 行の文に、AIが書いた題（動きの題、それを写した案件の題）が入るときだけ ai の印を付ける
-  const aiOf = (on: boolean): { ai?: true } => (on ? { ai: true } : {});
+  // 行の文に、AIが書いた題（動きの題、それを写した案件の題）が入るときだけ、その題を書く。
+  // text：1行目（text）の中の、of：2行目（of）の中の、AIが書いた題（札は、その題のすぐあと）
+  const aiOf = (text?: string | false, of?: string | false): { ai?: AiSpot } =>
+    text || of ? { ai: { ...(text ? { first: text } : {}), ...(of ? { second: of } : {}) } } : {};
   const matterAiOf = (m: Matter): boolean => index.aiIds.has(m.id);
   const push = (c: WatchChange): void => {
     if (counted.has(c.key)) return;
@@ -859,7 +893,7 @@ export function summarizeWatch(w: WatchState, index: WatchIndex, deps: WatchDeps
         text: started ? `「${h.c.title}」の受付が始まりました` : news ? `「${news.title}」が出ました` : `「${h.c.title}」が出ました`,
         of: `待ち受け「${cv.cond.q}」`,
         target: 'ws-' + cv.cond.id,
-        ...aiOf(news ? news.ai : h.c.ai)
+        ...aiOf(news ? news.ai && news.title : h.c.ai && h.c.title)
       });
     }
   }
@@ -873,7 +907,7 @@ export function summarizeWatch(w: WatchState, index: WatchIndex, deps: WatchDeps
       fresh = true;
       // 出来事の文は、もとになった動きの題（collector の derive/matters.ts）
       const eAi = !!e.updateId && index.aiIds.has(e.updateId);
-      push({ key: e.updateId ? canonicalKey(index, updateKey(e.updateId)) : `ev:${m.id}:${i}`, kind: 'matter', date: e.date, text: e.text, of: m.title, target: 'wm-' + m.id, ...aiOf(eAi || mAi) });
+      push({ key: e.updateId ? canonicalKey(index, updateKey(e.updateId)) : `ev:${m.id}:${i}`, kind: 'matter', date: e.date, text: e.text, of: m.title, target: 'wm-' + m.id, ...aiOf(eAi && e.text, mAi && m.title) });
     });
     if (!fresh && wm.cur >= 0 && m.cur > wm.cur) {
       const last = m.events[m.events.length - 1]?.date;
@@ -885,7 +919,7 @@ export function summarizeWatch(w: WatchState, index: WatchIndex, deps: WatchDeps
         text: `段階が「${matterStepName(m)}」に進みました`,
         of: m.title,
         target: 'wm-' + m.id,
-        ...aiOf(mAi)
+        ...aiOf(false, mAi && m.title)
       });
     }
   }
@@ -898,7 +932,7 @@ export function summarizeWatch(w: WatchState, index: WatchIndex, deps: WatchDeps
     const target = 'wd-' + d.key;
     if (d.stepPast) {
       const was = daysBetween(seenDay, d.stepPast.date);
-      if (was != null && was >= 0) push({ key, kind: 'deadline', date: d.stepPast.date, text: cutPastText(d.stepPast), of: d.title, target, ...aiOf(d.ai) });
+      if (was != null && was >= 0) push({ key, kind: 'deadline', date: d.stepPast.date, text: cutPastText(d.stepPast), of: d.title, target, ...aiOf(false, d.ai && d.title) });
       continue;
     }
     const before = daysBetween(seenDay, d.date);
@@ -910,7 +944,7 @@ export function summarizeWatch(w: WatchState, index: WatchIndex, deps: WatchDeps
       : d.left === 0
         ? 'きょうが締切です'
         : `締切が近づいています（あと${d.left}日）`;
-    push({ key, kind: 'deadline', date: d.date, text, of: d.title, target, ...aiOf(d.ai) });
+    push({ key, kind: 'deadline', date: d.date, text, of: d.title, target, ...aiOf(false, d.ai && d.title) });
   }
   const ordered = changes
     .map((c, i) => ({ c, i }))
@@ -926,14 +960,14 @@ export function summarizeWatch(w: WatchState, index: WatchIndex, deps: WatchDeps
         const target = 'wd-' + d.key;
         if (d.stepPast) {
           const of = d.step ? `${cutPastText(d.stepPast)} ・ ${cutNextText(d.step)}` : cutPastText(d.stepPast);
-          return { date: d.end, text: `${d.title}の締切`, of, kind: 'deadline', target, ...aiOf(d.ai) };
+          return { date: d.end, text: `${d.title}の締切`, of, kind: 'deadline', target, ...aiOf(d.ai && d.title) };
         }
-        if (d.step) return { date: d.date, text: `${d.step.what}の期限`, of: `${d.title} ・ ${leftText(d.left)}`, kind: 'deadline', target, ...aiOf(d.ai) };
-        return { date: d.date, text: `${d.title}の締切`, of: leftText(d.left), kind: 'deadline', target, ...aiOf(d.ai) };
+        if (d.step) return { date: d.date, text: `${d.step.what}の期限`, of: `${d.title} ・ ${leftText(d.left)}`, kind: 'deadline', target, ...aiOf(false, d.ai && d.title) };
+        return { date: d.date, text: `${d.title}の締切`, of: leftText(d.left), kind: 'deadline', target, ...aiOf(d.ai && d.title) };
       }),
     ...matters.flatMap(({ m }): UpcomingRow[] => {
       if (!m) return [];
-      const ai = aiOf(matterAiOf(m));
+      const ai = aiOf(false, matterAiOf(m) && m.title);
       if (m.next) return [{ date: null, text: m.next.what, of: `${m.title} ・ ${m.next.when}`, kind: 'matter', target: 'wm-' + m.id, ...ai }];
       const nx = nextStepName(m);
       if (!nx || !isMoving(m)) return [];

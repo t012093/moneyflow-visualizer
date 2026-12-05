@@ -4,6 +4,7 @@
  */
 import type { IconName } from '../../components/Icons.tsx';
 import type { Stage } from '../../types.ts';
+import type { CallProgram } from '../updates.ts';
 
 /** さがす相手の種類。並びは、結果のまとまりを出す既定の順 */
 export const SEARCH_KINDS = ['updates', 'matters', 'programs', 'budget', 'projects', 'payees', 'datasets'] as const;
@@ -63,9 +64,10 @@ export interface SearchHit {
   /**
    * 政策の動きのうち、公募・意見募集の段階にあるものの、段階と締切（追える案件は、いまの段階が公募・意見募集のとき、その段階の動きのもの）。
    * きょう受け付けているか・終わったかは、画面が描くときに、きょうの日付で決める
-   * （lib/search/view.ts の hitContext。結果の形はデータを読んだときに1回だけ作るので）
+   * （lib/search/view.ts の hitContext。結果の形はデータを読んだときに1回だけ作るので）。
+   * prog は、政策の動きの公募と同じ公募の、人が確かめた制度（lib/callProgram.ts。締切より前の手順の期限を、日付で言い足す）
    */
-  call?: { stage: Stage; deadline?: string };
+  call?: { stage: Stage; deadline?: string; prog?: CallProgram };
   /** 題・要約をAIが書いた政策の動き、またはその動きから題と文を写した追える案件（行に「AI要約」の札を付ける） */
   ai?: boolean;
   /** 金額・日付・発表などのもとにした公式のページ（https のものだけ）。まとまりの下の「出典」に出す */

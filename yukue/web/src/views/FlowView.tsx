@@ -12,9 +12,10 @@ import { TrendChart } from '../components/Charts.tsx';
 import { FlowDiagram } from '../components/FlowDiagram.tsx';
 import { Ic } from '../components/Icons.tsx';
 import { ProjectsOfCats } from '../components/ProjectsOfCats.tsx';
-import { AiTag } from '../components/UpdateBits.tsx';
+import { AiTag, KeepDates } from '../components/UpdateBits.tsx';
 import { StandThemeButton } from '../components/WatchBits.tsx';
 import { typeInfo } from '../content.ts';
+import { callProgram } from '../lib/callProgram.ts';
 import { shortDate } from '../lib/dates.ts';
 import {
   amountAndChangeSources,
@@ -740,8 +741,11 @@ function Detail({ flow, node: nd, nav }: { flow: FlowModel; node: FlowNode; nav:
                 {x.title}
                 {aiWritten(x) && <AiTag />}
               </span>
-              {/* 公募・意見募集は、きょうの状態と日付（締切を過ぎたら「…は12月18日で終了」） */}
-              <span className="d-link-m">{[shortDate(x.date), typeInfo(x.type).n, stageText(x, today)].filter(Boolean).join(' ・ ')}</span>
+              {/* 公募・意見募集は、きょうの状態と日付（締切を過ぎたら「…は12月18日で終了」）。同じ公募の制度に、締切より前の手順の
+                  期限があれば、そのことも（lib/callProgram.ts。期限を過ぎたら「依頼済みの人だけ」）。日付は途中で折らない */}
+              <span className="d-link-m">
+                <KeepDates text={[shortDate(x.date), typeInfo(x.type).n, stageText(x, today, callProgram(x, model))].filter(Boolean).join(' ・ ')} />
+              </span>
               <Ic name="chev" />
             </button>
           ))}
