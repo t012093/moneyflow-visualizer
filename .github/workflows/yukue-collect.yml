@@ -11,8 +11,8 @@ name: Yukue collect
 #   集めた結果は、yukue/data の差分（パッチ）にして、次の段へ渡す
 # ・コミットする（commit）：この段だけが書き込める。依存は入れず、パッチを当てる。パッチが yukue/data の下の
 #   ふつうのファイルだけを変えていることを確かめてから、コミットして送る（ほかのものが含まれていれば止める）。
-#   送れたら、main のときは公開（Yukue pages）を頼む。実行の最後の結果（情報源の調子）によらず、データが変われば公開し直す
-# ・知らせる（report）：同じ情報源が続けて失敗していたら、この実行を失敗にする（データのコミットと公開は、すでに済んでいる）
+#   送れたら、main のときは公開（Yukue pages）を頼む。実行の最後の結果（情報源の調子）によらず、データが変われば公開を頼む
+# ・知らせる（report）：同じ情報源が続けて失敗していたら、この実行を失敗にする（データのコミットと公開の依頼は、すでに済んでいる）
 # ・試運転（push と dry_run）には、AIのキーも書き込める鍵も渡さない
 
 on:
@@ -101,7 +101,7 @@ jobs:
           node src/cli.ts collect "${args[@]}"
 
       # フィードの引っ越しなどで同じ情報源が6回続けて失敗していないか。結果は report の段で知らせる
-      # （ここでは止めない。ほかの情報源の集めた分は、コミットして公開する）
+      # （ここでは止めない。ほかの情報源の集めた分は、コミットして、公開を頼む）
       - name: Check source health
         id: health
         if: env.DRY_RUN != 'true'
@@ -210,12 +210,12 @@ jobs:
   report:
     name: Source health
     needs: [collect, commit]
-    # データのコミットと公開が済んだあと（変化がなく commit を飛ばした回も）、情報源の調子が悪ければ失敗にする
+    # データのコミットと公開の依頼が済んだあと（変化がなく commit を飛ばした回も）、情報源の調子が悪ければ失敗にする
     if: always() && needs.collect.outputs.healthy == 'false'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
       - name: Report
         run: |
-          echo "::error::同じ情報源が6回以上続けて失敗しています。くわしくは「Collect」の段の「Check source health」を見てください。フィードやページの場所が変わっていないか、確かめてください。ほかの情報源の集めた分は、コミットして公開しています。"
+          echo "::error::同じ情報源が6回以上続けて失敗しています。くわしくは「Collect」の段の「Check source health」を見てください。フィードやページの場所が変わっていないか、確かめてください。ほかの情報源で集めた分がどうなったかは、「Commit data」の段を見てください（変わっていればコミットし、main では公開（Yukue pages）を頼みます）。"
           exit 1

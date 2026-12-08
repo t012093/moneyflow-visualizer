@@ -1,13 +1,16 @@
 name: Yukue pages
 
 # 画面（yukue/web）をビルドして、GitHub Pages に公開する。
-# 動くのは main だけ。リポジトリの Settings → Pages で、Source を「GitHub Actions」にしておく必要がある。
+# 動くのは main だけ。公開するには、リポジトリの Settings → Pages → Build and deployment → Source を「GitHub Actions」にしておく。
+# そうしていない（Pages のサイトがない）あいだは、最初の段（Pages site）がそれを GitHub に確かめて、ビルドも公開もせずに
+# 成功で終える（実行のまとめのページに、公開していないことと、公開の始め方を書く）。
 #
 # 毎日の収集（Yukue collect）と週1回の取り込み（Yukue datasets）は、データを GITHUB_TOKEN でコミットする。
 # そのコミットでは push のワークフローが起きないので、データのコミットを送れたら、その実行がこのワークフローを
-# workflow_dispatch で起こす。情報源の調子が悪くてその実行が最後に失敗になっても、データが変わった回は必ず公開し直す。
+# workflow_dispatch で起こす。情報源の調子が悪くてその実行が最後に失敗になっても、データが変わった回は必ずこのワークフローを起こす。
 #
-# 権限は段ごとに分ける：ビルド（依存の導入を含む）は読むだけ、公開の段だけが Pages に書き込める。
+# 権限は段ごとに分ける：サイトがあるかを聞く段は Pages を読むだけ、ビルド（依存の導入を含む）は読むだけ、
+# 公開の段だけが Pages に書き込める。
 
 on:
   push:
@@ -30,10 +33,74 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  build:
-    name: Build
+  # 公開の前に、このリポジトリに Pages のサイトがあるかを GitHub に聞く。
+  # 「ない」とはっきり答えた（404）ときだけ、ビルドも公開もしない（この実行は成功で終え、まとめのページに始め方を書く）。
+  # ほかの答え（サイトがある・聞けなかった・思いがけない答え）では、これまでどおりビルドと公開に進む。
+  # 確かめがはずれたり失敗したりしても、公開の失敗を隠さないため（サイトがあるかの最後の判断は、公開の段がする）
+  check:
+    name: Pages site
     # 公開するのは main だけ（手で実行するときに、ほかのブランチを選んでも公開しない）
     if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    # 段に書いた権限は、ワークフローの既定（contents: read）に代わる（書かなかったものは none）。聞くのに要るのは、Pages を読む権限だけ
+    permissions:
+      pages: read
+    outputs:
+      # false：サイトがないので、ビルドも公開もしない。true：ビルドと公開に進む
+      publish: ${{ steps.ask.outputs.publish }}
+    steps:
+      # 取り出しも依存の導入もしない。gh・jq・timeout は、GitHub のサーバーに入っているものを使う。
+      # この行は、yukue/collector/test/pages-workflow.test.ts が、このファイルから取り出して、にせの gh で答えごとに動かして確かめている
+      - name: Ask GitHub
+        id: ask
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          answer="$RUNNER_TEMP/pages-answer.txt"
+          # 答えの1行目（HTTP/2.0 404 Not Found など）から、状態の番号を取り出す。gh は 404 などの答えで失敗を返すが、ここでは止めない
+          timeout 60 gh api -i "repos/$GITHUB_REPOSITORY/pages" > "$answer" 2> "$RUNNER_TEMP/pages-error.txt" || true
+          status=$(head -n 1 "$answer" | sed -n 's|^HTTP/[0-9.]* \([0-9][0-9][0-9]\).*|\1|p')
+          if [ "$status" = "404" ]; then
+            echo "publish=false" >> "$GITHUB_OUTPUT"
+            echo "::notice title=サイトは公開していません::このリポジトリでは GitHub Pages が使われていない（Pages のサイトがない）ので、ビルドも公開もしませんでした。公開するには、Settings → Pages → Build and deployment → Source で「GitHub Actions」を選び、このワークフローを手で実行してください（次にデータが更新されたときにも動きます）。"
+            {
+              echo "### サイトは公開していません"
+              echo ""
+              echo "このリポジトリでは GitHub Pages が使われていない（Pages のサイトがない）ので、ビルドも公開もしませんでした。"
+              echo ""
+              echo "1. Settings → Pages → Build and deployment → Source で「GitHub Actions」を選ぶ"
+              echo "2. Actions の画面から、このワークフロー（Yukue pages）を手で実行する（次にデータが更新されたときにも動きます）"
+            } >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          echo "publish=true" >> "$GITHUB_OUTPUT"
+          if [ "$status" != "200" ]; then
+            # gh の知らせを、字下げして1行ずつ出す（最後に改行がなくても、次の警告が行の頭から始まるように）
+            awk '{ print "  " $0 }' "$RUNNER_TEMP/pages-error.txt" || true
+            echo "::warning title=Pages のサイトがあるかを確かめられませんでした::GitHub の答え：${status:+HTTP }${status:-なし}。ビルドと公開に進みます（サイトがなければ、公開の段が失敗します）。"
+            exit 0
+          fi
+          # 答えの本文（見出しのあとの空行より後ろ）から、公開の方法（build_type）を読む。workflow なら、Source は「GitHub Actions」
+          build_type=$(awk 'body { print } /^\r?$/ { body = 1 }' "$answer" | jq -r '.build_type' 2> /dev/null || true)
+          case "$build_type" in
+            workflow)
+              echo "Pages のサイトがあります（Source は GitHub Actions）。ビルドと公開に進みます。"
+              ;;
+            legacy | null)
+              echo "::warning title=Pages の Source が「GitHub Actions」ではありません::このリポジトリの Pages は、Source が「GitHub Actions」になっていません（build_type：$build_type）。ビルドと公開に進みますが、公開の段が失敗するときは、Settings → Pages → Build and deployment → Source で「GitHub Actions」を選んでください。"
+              ;;
+            *)
+              echo "::warning title=Pages の設定を読み取れませんでした::GitHub の答え（HTTP 200）から、公開の方法を読み取れませんでした。ビルドと公開に進みます。"
+              ;;
+          esac
+
+  build:
+    name: Build
+    needs: check
+    # 公開するのは main だけ（手で実行するときに、ほかのブランチを選んでも公開しない）。
+    # Pages のサイトがないと分かったときもビルドしない（そのとき、この段を待つ deploy も動かず、実行は成功で終わる）
+    if: github.ref == 'refs/heads/main' && needs.check.outputs.publish != 'false'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     defaults:

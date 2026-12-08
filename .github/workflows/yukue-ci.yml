@@ -1,6 +1,7 @@
 name: Yukue CI
 
 # yukue/ 以下（収集システム・サーバー・画面）の型検査・テスト・ビルド。
+# 収集システムのテストは、公開のワークフロー（yukue-pages.yml）の形と、公開するかを決める行も確かめるので、そのファイルの変更でも動く。
 # 毎日の収集が送るデータのコミットでは動かない（GITHUB_TOKEN での push は、ほかのワークフローを起こさないため）。
 
 on:
@@ -8,6 +9,7 @@ on:
     paths:
       - yukue/**
       - .github/workflows/yukue-ci.yml
+      - .github/workflows/yukue-pages.yml
 
 permissions:
   contents: read

@@ -15,7 +15,7 @@ name: Yukue datasets
 # ・コミットする（commit）：この段だけが書き込める。パッチが取り込むデータの場所（yukue/data/rs・catalog・state と
 #   runs/datasets.json）のふつうのファイルだけを変えていることを確かめてから、コミットして送る（ほかのものが含まれていれば止める）。
 #   送れたら、main のときは公開（Yukue pages）を頼む
-# ・知らせる（report）：どれかの取り込みが失敗していたら、この実行を失敗にする（取り込めた分のコミットと公開は、すでに済んでいる）
+# ・知らせる（report）：どれかの取り込みが失敗していたら、この実行を失敗にする（取り込めた分のコミットと公開の依頼は、すでに済んでいる）
 # ・試運転（push と dry_run）には、書き込める鍵を渡さない
 
 on:
@@ -210,7 +210,7 @@ jobs:
   report:
     name: Report failures
     needs: [datasets, commit]
-    # 取り込めた分のコミットと公開が済んだあと（変化がなく commit を飛ばした回も）、失敗した取り込みがあれば失敗にする
+    # 取り込めた分のコミットと公開の依頼が済んだあと（変化がなく commit を飛ばした回も）、失敗した取り込みがあれば失敗にする
     if: always() && (needs.datasets.outputs.rs == 'failure' || needs.datasets.outputs.catalog == 'failure')
     runs-on: ubuntu-latest
     timeout-minutes: 5
