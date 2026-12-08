@@ -6,7 +6,17 @@
 /* ---------- 図の中の文字（内訳の割合） ---------- */
 .fl .ls{fill:var(--ink-3);font-size:11px;font-variant-numeric:tabular-nums}
 
-/* ---------- 予算のいま：出典 ---------- */
+/* ---------- 図の見出しの行：階層と、図と表の切りかえ（表は、図と同じ項目を押しやすい行で並べる。図から1回で開ける） ---------- */
+.fv-cardh{display:flex;flex-wrap:wrap;align-items:center;gap:4px 12px;min-width:0}
+.fv-cardh .crumb{flex:1 1 auto;min-width:0}
+.fv-mode{margin-left:auto}
+
+/* ---------- 予算のいま：見出しと「続きと出典」のボタン、段階の線、1文。のこりの文と出典はたたむ ---------- */
+#v-flow .fv-life{gap:8px}
+.fv-life-h{display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px}
+.fv-life-lead{color:var(--ink-2)}
+.fv-life-body{display:grid;gap:4px}
+.fv-life-body[hidden]{display:none}
 .fv-chip{white-space:normal}
 .fv-chip .lnk{font-weight:600}
 
@@ -24,6 +34,9 @@
 .fv-cap .lnk{font-weight:600}
 .fv-fold summary{cursor:pointer;width:fit-content;font-size:12px;font-weight:600;color:var(--ink-2);padding:6px 0;min-height:32px;display:flex;align-items:center;gap:4px}
 .fv-fold summary:hover{color:var(--accent)}
+/* 開け閉めの印（右向きを下へ、開いたら上へ） */
+.fv-fold summary .ic{width:13px;height:13px;flex:none;transform:rotate(90deg)}
+.fv-fold[open] summary .ic{transform:rotate(-90deg)}
 .fv-fold p{margin-top:2px}
 
 /* ---------- 表 ---------- */
@@ -100,6 +113,15 @@
 .fv-pj > .btn{justify-self:start}
 .fv-unit{color:var(--ink-2)}
 
+/* ---------- 10年の推移の、年度ごとの金額（図の下にたたんだ表。components/Charts.tsx の TrendChart） ---------- */
+.trend-fold summary{min-height:28px;padding:2px 0}
+.trend-tbl{width:100%;max-width:280px;border-collapse:collapse;font-size:12px;font-variant-numeric:tabular-nums}
+.trend-tbl th,.trend-tbl td{padding:3px 6px;border-bottom:1px solid var(--line);white-space:nowrap}
+.trend-tbl thead th{font-size:11px;font-weight:600;color:var(--ink-3);text-align:left}
+.trend-tbl tbody th{font-weight:400;color:var(--ink-2);text-align:left}
+.trend-tbl td{text-align:right;font-weight:600;color:var(--ink)}
+.trend-tbl thead th:last-child{text-align:right}
+
 /* ---------- 表の行の横棒（表の中でいちばん大きい項目に対する長さ。0から） ---------- */
 #v-flow .fv-tbar{display:flex;margin-top:4px;height:5px;max-width:260px}
 @container fvt (max-width:579.98px){
@@ -115,7 +137,7 @@
   #v-flow .crumb button{min-height:44px;padding:0 12px}
   #v-flow .crumb .cur{padding:0 8px}
   #v-flow .sel-bar .btn,#v-flow .lg{min-height:44px}
-  .fv-fold summary{min-height:44px}
+  .fv-fold summary,#v-flow .fv-life-more{min-height:44px}
   .fv-row{min-height:44px}
   #v-flow .fv-name{column-gap:12px}
   .fv-fn{gap:20px}

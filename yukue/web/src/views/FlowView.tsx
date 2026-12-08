@@ -6,7 +6,7 @@
  * 前年度からの増減は、データの正確な金額（exact）の差だけで出す（推移の丸めた値からは出さない。lib/flowDetail.ts）。
  * えらんだ項目はアドレス（#flow/項目）にも書く（決まりは lib/flowNav.ts）。
  */
-import { Fragment, useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { Fragment, useCallback, useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { Dot, Seg } from '../components/Bits.tsx';
 import { TrendChart } from '../components/Charts.tsx';
 import { FlowDiagram } from '../components/FlowDiagram.tsx';
@@ -24,6 +24,7 @@ import {
   citeParts,
   flowRows,
   groupRefs,
+  lifeLine,
   lifeSources,
   officialTerm,
   popSource,
@@ -36,8 +37,8 @@ import {
   type SourceRef
 } from '../lib/flowDetail.ts';
 import { sharePct } from '../lib/flowLayout.ts';
-import { projectCatsOf, sharedCats, type FlowModel, type FlowNode } from '../lib/flowModel.ts';
-import { breakdownPatch, pickAction, revealDelta, selectionArg, wholePatch, type Band } from '../lib/flowNav.ts';
+import { findNode, projectCatsOf, sharedCats, type FlowModel, type FlowNode } from '../lib/flowModel.ts';
+import { breakdownPatch, pickAction, pickNote, revealDelta, selectionArg, wholePatch, type Band } from '../lib/flowNav.ts';
 import { choOf, fmtCho, totalOf, type Unit } from '../lib/format.ts';
 import { fmtShare } from '../lib/yen.ts';
 import { prefersReducedMotion } from '../lib/hooks.ts';
@@ -140,12 +141,14 @@ export function FlowView() {
     // 防衛のように、事業の一覧を分野にまとめて出すときは、全体の図に戻って分野をえらび、その一覧を見せる（アドレスは #flow/分野）
     groupProjects: id => go(wholePatch(id), 'projects')
   };
+  // 図の柱・表の行・分野の色のボタンは、どれもこれで動く（押したときにすることと、読み上げの説明は lib/flowNav.ts の1か所で決める）
   const pick = (nd: FlowNode): void => {
     const act = pickAction(isRoot, nd, node?.id ?? null);
     if (act === 'open') nav.openBreakdown(nd.id);
     else if (act === 'whole') nav.toWhole();
     else nav.select(nd.id);
   };
+  const note = (nd: FlowNode): string | null => pickNote(isRoot, nd);
 
   // アドレスを、いまえらんでいる項目にそろえる（#flow だけで来たときや、知らない項目を指していたときも）。
   // チャットなどから内訳を開いたとき（store.selectFlow(分野, { drill: true })）も、この画面と同じ決まり（breakdownPatch）で開くので、
@@ -193,7 +196,6 @@ export function FlowView() {
 
   // 割合の分母は、一般会計の総額の正確な金額（図の項目の金額も正確な金額。lib/flowModel.ts）
   const total = totalOf(fy);
-  const life = lifeSources(budget);
   const figName = isRoot || !openUse ? `${fy.label}一般会計の財源と使いみち` : `${openUse.name}の内訳`;
 
   return (
@@ -201,40 +203,11 @@ export function FlowView() {
       <header className="vh">
         <p className="eyebrow">{`${fy.label}（${fy.west}）${fy.kind}`}</p>
         <h1 className="vt">お金の流れ</h1>
-        <p className="lead">左が「どこから来たか」、右が「どこへ行くか」。行き先を押すと説明と出典が出て、もう一度押すと内訳に進めます。</p>
+        {/* 図より上の文は短く（スマホの最初の画面に図を出すため。390px で2行） */}
+        <p className="lead">左がお金の出どころ、右が行き先です。行き先を押すと説明と出典が、もう一度押すと内訳が出ます。</p>
       </header>
 
-      <div className="life-wrap">
-        <p className="life-t">
-          <b>{`${fy.label}予算のいま`}</b>
-          {` ${fy.lifeNote} `}
-          {life.length ? (
-            // 当初予算の成立と補正（財務省）と、第2次補正予算の編成の指示（首相官邸）。どれも1回で開ける
-            <span className="fv-chip">
-              出典：
-              {life.map((x, i) => (
-                <Fragment key={x.id}>
-                  {i > 0 && '・'}
-                  <a className="lnk" href={x.url} target="_blank" rel="noopener">
-                    {shortSourceName(x.name)}
-                    <span className="sr">（新しいタブで開きます）</span>
-                  </a>
-                </Fragment>
-              ))}
-            </span>
-          ) : (
-            <Cite className="fv-chip" text={`出典：${fy.srcChip}`} sources={budget.sources ?? []} />
-          )}
-        </p>
-        <ol className="life">
-          {budget.life.map(s => (
-            <li key={s.k} className={s.s || undefined}>
-              {s.k}
-              <time>{s.d}</time>
-            </li>
-          ))}
-        </ol>
-      </div>
+      <BudgetNow />
 
       <div className="ctrl">
         <div className="ctrl-g">
@@ -243,31 +216,34 @@ export function FlowView() {
           </span>
           <Seg value={st.unit} options={UNITS} onChange={store.setUnit} labelledBy="unitL" />
         </div>
-        <div className="ctrl-g">
-          <span className="ctrl-l" id="modeL">
-            表示
-          </span>
-          <Seg value={st.mode} options={MODES} onChange={store.setMode} labelledBy="modeL" />
-        </div>
       </div>
 
       <div className="flow-grid">
         {/* 名前は短く（説明の文で名前を付けると、図の名前が出典の文になる）。内訳を開いたあとは、ここにフォーカスを移す */}
         <figure className="panel flow-card" ref={cardRef} tabIndex={-1} aria-label={`${figName}の${isTable ? '表' : '図'}`}>
-          <nav className="crumb" aria-label="階層">
-            {isRoot || !openUse ? (
-              <span className="cur">全体</span>
-            ) : (
-              <>
-                <button type="button" onClick={nav.toWhole}>
-                  全体
-                </button>
-                <Ic name="chev" />
-                <span className="cur">{openUse.name}</span>
-              </>
-            )}
-            {wide && !isTable && <span className="crumb-hint">横にスクロールできます</span>}
-          </nav>
+          {/* 図の見出しの行：階層と、図と表の切りかえ。表は、図と同じ項目を1行ずつ、押しやすい高さで並べる（細い柱の代わりに、ここから1回で） */}
+          <div className="fv-cardh">
+            <nav className="crumb" aria-label="階層">
+              {isRoot || !openUse ? (
+                <span className="cur">全体</span>
+              ) : (
+                <>
+                  <button type="button" onClick={nav.toWhole}>
+                    全体
+                  </button>
+                  <Ic name="chev" />
+                  <span className="cur">{openUse.name}</span>
+                </>
+              )}
+              {wide && !isTable && <span className="crumb-hint">横にスクロールできます</span>}
+            </nav>
+            <div className="ctrl-g fv-mode">
+              <span className="ctrl-l" id="modeL">
+                表示
+              </span>
+              <Seg value={st.mode} options={MODES} onChange={store.setMode} labelledBy="modeL" />
+            </div>
+          </div>
 
           {openUse && (
             // 開いた分野が、全体の中でどれくらいか
@@ -284,7 +260,7 @@ export function FlowView() {
           )}
 
           {isTable ? (
-            <FlowTable fm={fm} sel={node?.id ?? null} onSelect={nav.select} />
+            <FlowTable fm={fm} sel={node?.id ?? null} onPick={pick} note={note} />
           ) : (
             <div className="flow-scroll">
               <FlowDiagram
@@ -296,7 +272,7 @@ export function FlowView() {
                 label={figName}
                 onSelect={pick}
                 onScrolledChange={onScrolled}
-                actionNote={nd => (!isRoot && nd.kind === 'use' ? '押すと全体の図に戻ります' : null)}
+                actionNote={note}
               />
             </div>
           )}
@@ -323,12 +299,15 @@ export function FlowView() {
 
           <div className="legend" role="group" aria-label="分野の色">
             {isRoot || !openUse ? (
-              budget.use.map(u => (
-                <button className="lg" type="button" key={u.id} aria-pressed={node?.id === u.id} onClick={() => nav.select(u.id)}>
-                  <i style={{ background: model.themeVar(u.theme) }} />
-                  {u.name}
-                </button>
-              ))
+              budget.use.map(u => {
+                const nd = findNode(fm, u.id);
+                return (
+                  <button className="lg" type="button" key={u.id} aria-pressed={node?.id === u.id} onClick={() => nd && pick(nd)}>
+                    <i style={{ background: model.themeVar(u.theme) }} />
+                    {u.name}
+                  </button>
+                );
+              })
             ) : (
               <span className="lg">
                 <i style={{ background: model.themeVar(openUse.theme) }} />
@@ -345,6 +324,64 @@ export function FlowView() {
         </aside>
       </div>
     </section>
+  );
+}
+
+/**
+ * 予算のいま：段階の線（形）を先に、その下に1文だけを出す。のこりの文と出典のリンクは、1つのボタン（続きと出典）でたたむ
+ * （図より上を短くして、スマホの最初の画面に図を出すため。開けば、文も出典も1回で届く）
+ */
+function BudgetNow() {
+  const { model } = useApp();
+  const { fy, budget } = model;
+  const [open, setOpen] = useState(false);
+  const id = useId();
+  const life = lifeSources(budget);
+  const { lead, rest } = lifeLine(fy.lifeNote);
+  const head = `${fy.label}予算のいま`;
+  return (
+    <div className="life-wrap fv-life">
+      <div className="fv-life-h">
+        <p className="life-t" id={`${id}-h`}>
+          <b>{head}</b>
+        </p>
+        <button className="mini fv-life-more" type="button" aria-expanded={open} aria-controls={`${id}-more`} aria-describedby={`${id}-h`} onClick={() => setOpen(!open)}>
+          {rest ? '続きと出典' : '出典'}
+          <Ic name="chev" />
+        </button>
+      </div>
+      <ol className="life" aria-label={`${head}の段階`}>
+        {budget.life.map(s => (
+          <li key={s.k} className={s.s || undefined} aria-current={s.s === 'now' ? 'step' : undefined}>
+            {s.k}
+            <time>{s.d}</time>
+          </li>
+        ))}
+      </ol>
+      {lead && <p className="life-t fv-life-lead">{lead}</p>}
+      <div className="fv-life-body" id={`${id}-more`} hidden={!open}>
+        {rest && <p className="life-t">{rest}</p>}
+        <p className="life-t">
+          {life.length ? (
+            // 当初予算の成立と補正（財務省）と、第2次補正予算の編成の指示（首相官邸）。どれも1回で開ける
+            <span className="fv-chip">
+              出典：
+              {life.map((x, i) => (
+                <Fragment key={x.id}>
+                  {i > 0 && '・'}
+                  <a className="lnk" href={x.url} target="_blank" rel="noopener">
+                    {shortSourceName(x.name)}
+                    <span className="sr">（新しいタブで開きます）</span>
+                  </a>
+                </Fragment>
+              ))}
+            </span>
+          ) : (
+            <Cite className="fv-chip" text={`出典：${fy.srcChip}`} sources={budget.sources ?? []} />
+          )}
+        </p>
+      </div>
+    </div>
   );
 }
 
@@ -409,7 +446,10 @@ function FlowCaption({ isRoot, unit }: { isRoot: boolean; unit: Unit }) {
       </p>
       {folded.length > 0 && (
         <details className="fv-fold">
-          <summary>数字について</summary>
+          <summary>
+            数字について
+            <Ic name="chev" />
+          </summary>
           <p>{folded.join('')}</p>
         </details>
       )}
@@ -417,8 +457,11 @@ function FlowCaption({ isRoot, unit }: { isRoot: boolean; unit: Unit }) {
   );
 }
 
-/** 図と同じ内容の表（1つの項目に1行）。出典は、項目の名前の横の番号から1回で開ける。狭い枠では、行ごとに2段に組む（flow.css） */
-function FlowTable({ fm, sel, onSelect }: { fm: FlowModel; sel: string | null; onSelect: (id: string) => void }) {
+/**
+ * 図と同じ内容の表（1つの項目に1行）。出典は、項目の名前の横の番号から1回で開ける。狭い枠では、行ごとに2段に組む（flow.css）。
+ * 行の名前を押すと、図の柱を押したときと同じことをする（onPick。えらぶ・もう一度で内訳を開く・内訳の表の分野は全体に戻る）
+ */
+function FlowTable({ fm, sel, onPick, note }: { fm: FlowModel; sel: string | null; onPick: (node: FlowNode) => void; note: (node: FlowNode) => string | null }) {
   const { model } = useApp();
   const { fmt, budget } = model;
   const rows = flowRows(budget, fm);
@@ -483,9 +526,10 @@ function FlowTable({ fm, sel, onSelect }: { fm: FlowModel; sel: string | null; o
                     <tr key={r.node.id} className={sel === r.node.id ? 'fv-on' : undefined} role="row">
                       <th scope="row" role="rowheader">
                         <span className="fv-name">
-                          <button type="button" className="fv-row" aria-pressed={sel === r.node.id} onClick={() => onSelect(r.node.id)}>
+                          <button type="button" className="fv-row" aria-pressed={note(r.node) ? undefined : sel === r.node.id} onClick={() => onPick(r.node)}>
                             <Dot color={model.nodeColor(r.node)} />
                             {r.node.name}
+                            {note(r.node) && <span className="sr">{`（${note(r.node)}）`}</span>}
                           </button>
                           <span className="fv-fn">
                             {/* 金額と増減が同じ資料なら、番号は1つ */}
@@ -604,7 +648,10 @@ function Lead({ text }: { text: string }) {
       <p className="d-desc">{lead}</p>
       {rest && (
         <details className="fv-fold">
-          <summary>続きを読む</summary>
+          <summary>
+            続きを読む
+            <Ic name="chev" />
+          </summary>
           <p className="d-desc">{rest}</p>
         </details>
       )}
@@ -719,7 +766,7 @@ function Detail({ flow, node: nd, nav }: { flow: FlowModel; node: FlowNode; nav:
             {`${trend.length}年の推移`}
             <small>当初予算 ・ 縦軸は0から</small>
           </p>
-          <TrendChart key={nd.id} values={trend} years={fy.years} color={color} unit="兆円" />
+          <TrendChart key={nd.id} values={trend} years={fy.years} color={color} unit="兆円" name={`${title}の${trend.length}年の推移`} />
           <p className="src">
             <Cite text={fy.srcShort} sources={budget.sources ?? []} />
           </p>

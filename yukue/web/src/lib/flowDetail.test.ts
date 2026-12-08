@@ -18,6 +18,7 @@ import {
   groupRefs,
   groupScale,
   itemOf,
+  lifeLine,
   lifeSources,
   officialTerm,
   pickWhere,
@@ -27,6 +28,7 @@ import {
   sourceNotes,
   splitLead,
   trendOf,
+  trendPoints,
   whereClauses
 } from './flowDetail.ts';
 import { drillModel, POOL_ID, rootModel, type FlowModel } from './flowModel.ts';
@@ -49,6 +51,16 @@ describe('文を分ける', () => {
     expect(splitLead(long + '二つ目です。')).toEqual({ lead: long, rest: '二つ目です。' });
     expect(splitLead('一文だけ。')).toEqual({ lead: '一文だけ。', rest: '' });
     expect(splitLead('')).toEqual({ lead: '', rest: '' });
+  });
+
+  it('予算のいま：図の上には、はじめの1文だけ。のこりの文はたたむ（短い2文目も、たたむ）', () => {
+    expect(lifeLine('6月5日に補正予算が成立しました。11月24日に編成が指示されました（12月4日の時点で、案はまだ出ていません）。')).toEqual({
+      lead: '6月5日に補正予算が成立しました。',
+      rest: '11月24日に編成が指示されました（12月4日の時点で、案はまだ出ていません）。'
+    });
+    expect(lifeLine('短い。短い。')).toEqual({ lead: '短い。', rest: '短い。' });
+    expect(lifeLine('一文だけ。')).toEqual({ lead: '一文だけ。', rest: '' });
+    expect(lifeLine('')).toEqual({ lead: '', rest: '' });
   });
 
   it('資料の中の場所を「、」で分ける（かっこの中の「、」では分けない）', () => {
@@ -176,6 +188,19 @@ describe('推移', () => {
     expect(trendOf(budget, { id: 'consumption', kind: 'src' })).toBeNull();
     expect(trendOf(budget, { id: POOL_ID, kind: 'pool' })).toEqual(budget.fy.trend);
     expect(trendOf(budget, { id: 's-pension', kind: 'item' })).toBeNull();
+  });
+
+  it('年度と金額の書き方（ポインターの数字・図の名前・図の下の表で同じ）：金額は小数第1位まで、年度が分からない値は年度を空に', () => {
+    expect(trendPoints([32.5, 33, 39.14], [2017, 2018, 2019], '兆円')).toEqual([
+      { year: '2017年度', value: '32.5兆円' },
+      { year: '2018年度', value: '33.0兆円' },
+      { year: '2019年度', value: '39.1兆円' }
+    ]);
+    expect(trendPoints([1, 2], [2025], '兆円')).toEqual([
+      { year: '2025年度', value: '1.0兆円' },
+      { year: '', value: '2.0兆円' }
+    ]);
+    expect(trendPoints([], [2025], '兆円')).toEqual([]);
   });
 });
 

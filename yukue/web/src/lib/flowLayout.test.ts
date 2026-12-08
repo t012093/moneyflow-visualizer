@@ -3,7 +3,7 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { budget } from '../test/fixtures.ts';
 import type { BudgetFile, DrillItem, FlowUse } from '../types.ts';
-import { LABEL_GAP, LABEL_GAP_2, SLOT_1, SLOT_3, SLOT_TOUCH, labelHalfOf, layoutFlow, neighborhood, ribbonPath, sharePct, splitName, spreadLabels, type FlowLayout, type LaidNode } from './flowLayout.ts';
+import { LABEL_GAP, LABEL_GAP_2, SLOT_1, SLOT_3, SLOT_TOUCH, hitOf, labelHalfOf, layoutFlow, neighborhood, ribbonPath, sharePct, splitName, spreadLabels, type FlowLayout, type LaidNode } from './flowLayout.ts';
 import { drillModel, findNode, largestItem, parentUseOf, POOL_ID, projectCatsOf, rootModel, sharedCats, type FlowModel } from './flowModel.ts';
 import { fmtCho, makeFormatters, textWidth } from './format.ts';
 
@@ -107,6 +107,35 @@ function expectOwnTargets(l: FlowLayout, endLabels: boolean): void {
     // 押せる範囲は重ならず、ラベルどうしもはなれている
     expect(b.hit.y).toBeGreaterThanOrEqual(a.hit.y + a.hit.h - 1e-6);
     expect(b.label!.y - a.label!.y).toBeGreaterThanOrEqual(labelHalf(a) + labelHalf(b) - 1e-6);
+  }
+}
+
+/**
+ * 押せる範囲は、同じ列のとなりの項目の押せる範囲と、すきまを残さない（あいだを押しても、どちらかに当たる）。
+ * 重なるのは、柱かラベルの高さそのものが重なるところだけ（となりの押せる範囲の上下のはしは、自分の柱かラベルの中）
+ */
+function expectNoDeadGaps(l: FlowLayout): void {
+  const cols = new Map<number, LaidNode[]>();
+  for (const n of l.nodes) cols.set(n.col, [...(cols.get(n.col) ?? []), n]);
+  for (const nodes of cols.values()) {
+    const ns = [...nodes].sort((a, b) => a.idx - b.idx);
+    for (let i = 1; i < ns.length; i++) {
+      const a = ns[i - 1]!;
+      const b = ns[i]!;
+      const aEnd = a.hit.y + a.hit.h;
+      expect(b.hit.y, `${a.node.id} と ${b.node.id} のあいだ`).toBeLessThanOrEqual(aEnd + 1e-6);
+      if (b.hit.y < aEnd - 1e-6) {
+        // 重なるなら、重なりは、それぞれの柱・ラベル・柱の中心から上下 11px のどれかがかかっているところ
+        const need = (n: LaidNode) => {
+          const mid = n.y + n.h / 2;
+          const half = labelHalf(n);
+          const y = n.label?.y ?? mid;
+          return { top: Math.min(n.y, y - half, mid - 11), bottom: Math.max(n.y + n.h, y + half, mid + 11) };
+        };
+        expect(b.hit.y, `${b.node.id} の上のはし`).toBeCloseTo(need(b).top, 6);
+        expect(aEnd, `${a.node.id} の下のはし`).toBeCloseTo(need(a).bottom, 6);
+      }
+    }
   }
 }
 
@@ -375,6 +404,25 @@ describe('流れ図の配置：全体（財源 → 一般会計 → 使いみち
     }
   });
 
+  it('押せる範囲は、となりの項目とのすきまの真ん中まで広がり、あいだを押しても何も当たらないところを残さない', () => {
+    for (const width of [1000, 560, 390, 358, 300, 262]) {
+      for (const coarse of [false, true]) {
+        const l = layoutFlow(root, width, { fmt: fmtCho, coarse });
+        expectNoDeadGaps(l);
+        expectOwnTargets(l, false);
+      }
+    }
+    // 細い使いみちが続く狭い図でも、柱と柱のあいだ（すきま）は、どちらかの項目の押せる範囲
+    const l = lay(root, 358);
+    const uses = l.nodes.filter(n => n.col === 2).sort((a, b) => a.idx - b.idx);
+    for (let i = 1; i < uses.length; i++) {
+      const a = uses[i - 1]!;
+      const b = uses[i]!;
+      const gapMid = (a.y + a.h + b.y) / 2;
+      expect([a.node.id, b.node.id]).toContain(nodeAt(l, a.x + a.w / 2, gapMid));
+    }
+  });
+
   it('単位を変えると、ラベルの金額と必要な幅が変わる', () => {
     const cho = layoutFlow(root, 1000, { fmt: fmtCho });
     const pc = layoutFlow(root, 1000, { fmt: fmt.pc });
@@ -638,6 +686,36 @@ describe('流れ図の部品', () => {
     expect(ribbonPath(0, 0, 100, 0, 0.1)).toBe('M0.0,0.0C50.0,0.0 50.0,0.0 100.0,0.0L100.0,0.8C50.0,0.8 50.0,0.8 0.0,0.8Z');
   });
 
+  it('押せる範囲（縦）：すきまの真ん中で接し、重なるわくはそのまま、列のはしは外があいていれば 44px まで広げる', () => {
+    // すきまのある3つ（10〜30・40〜50・80〜90）：あいだは真ん中（35・65）で接する。上と下のはしは、44px になるまで外へ
+    const s = [
+      { top: 10, bottom: 30 },
+      { top: 40, bottom: 50 },
+      { top: 80, bottom: 90 }
+    ];
+    expect(hitOf(s, 0, -50, 200)).toEqual({ y: 35 - 44, h: 44 });
+    expect(hitOf(s, 1, -50, 200)).toEqual({ y: 35, h: 30 });
+    expect(hitOf(s, 2, -50, 200)).toEqual({ y: 65, h: 44 });
+    // 上のはし（lo）より上には広げない。足りないぶんは、そこまで
+    expect(hitOf(s, 0, 5, 200)).toEqual({ y: 5, h: 30 });
+    // 下のはし（hi）より下には広げない
+    expect(hitOf(s, 2, 0, 95)).toEqual({ y: 65, h: 30 });
+    // 重なるわく（10〜32 と 30〜52）：自分のわくのまま（柱とラベルを切らない）
+    const o = [
+      { top: 10, bottom: 32 },
+      { top: 30, bottom: 52 },
+      { top: 70, bottom: 92 }
+    ];
+    expect(hitOf(o, 0, 0, 200).y + hitOf(o, 0, 0, 200).h).toBe(32);
+    expect(hitOf(o, 1, 0, 200)).toEqual({ y: 30, h: 31 });
+    // 列に1つだけ：上下に半分ずつ広げる。上が詰まっていれば、のこりは下へ
+    expect(hitOf([{ top: 50, bottom: 60 }], 0, 0, 200)).toEqual({ y: 33, h: 44 });
+    expect(hitOf([{ top: 20, bottom: 30 }], 0, 16, 200)).toEqual({ y: 16, h: 44 });
+    // もう 44px 以上あれば、はしでも広げない
+    expect(hitOf([{ top: 50, bottom: 100 }], 0, 0, 200)).toEqual({ y: 50, h: 50 });
+    expect(hitOf([], 0, 0, 200)).toEqual({ y: 0, h: 0 });
+  });
+
   it('ラベルを上から 15px ずつはなし、下にはみ出したら下から詰め直す', () => {
     const a = [{ y: 10 }, { y: 12 }, { y: 14 }];
     spreadLabels(a, 15, 0, 100);
@@ -745,6 +823,19 @@ describe('実際のデータ（yukue/data/budget/fy2026.json）', () => {
   it.skipIf(!real)('全体の図：どの幅でも、どの柱を押してもその項目に当たる', () => {
     const m = rootModel(real!);
     for (const width of [300, 320, 360, 390, 430, 480, 560, 760, 1000]) expectOwnTargets(lay(m, width), false);
+  });
+
+  it.skipIf(!real)('全体の図と内訳の図：どの幅でも、となりの項目とのあいだに、押しても何も当たらないすきまを残さない', () => {
+    const models = [rootModel(real!), ...real!.use.flatMap(u => drillModel(real!, u.id) ?? [])];
+    for (const m of models) {
+      for (const width of [262, 282, 300, 320, 358, 390, 430, 560, 760, 1000]) {
+        for (const coarse of [false, true]) {
+          const l = layoutFlow(m, width, { fmt: fmtCho, coarse });
+          expectNoDeadGaps(l);
+          expectOwnTargets(l, m.key !== 'root');
+        }
+      }
+    }
   });
 
   it.skipIf(!real)('防衛の内訳：幅 320px の画面（図の幅 262px）では、統合幕僚監部の名前を2行に折り返し、横スクロールにしない', () => {
