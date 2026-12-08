@@ -51,6 +51,11 @@ jobs:
       - name: Stored list and briefing agree with the rules and the hand-written entries
         run: node src/cli.ts reclassify --check
 
+      # 保存したファイル（yukue/data の JSON すべて）に、部首の字（「⼩」「⾦」）が残っていないか（通信はしない）。
+      # 残っているときは、yukue/collector で `node src/cli.ts radicals` を実行して、結果をコミットする
+      - name: Stored files carry no radical characters
+        run: node src/cli.ts radicals --check
+
   server:
     name: Server
     runs-on: ubuntu-latest

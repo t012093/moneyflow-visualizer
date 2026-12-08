@@ -5,7 +5,7 @@ import type { UpdateItem } from '../../shared/types.ts';
 import { stageOf } from '../src/classify.ts';
 import { rememberBills } from '../src/derive/run.ts';
 import { PoliteClient } from '../src/http.ts';
-import { billEventsFromSummary, billProgress, billToItem, parseKeika, shugiinSource, type BillRow } from '../src/sources/shugiin.ts';
+import { billEventsFromSummary, billProgress, billSummaryAgain, billToItem, parseKeika, shugiinSource, type BillRow } from '../src/sources/shugiin.ts';
 import type { BillState, CollectorState, Ctx } from '../src/sources/types.ts';
 import { mergeUpdates } from '../src/store.ts';
 
@@ -63,8 +63,23 @@ test('議案の出来事：記録する前に集めた法案は、収集シス�
   assert.deepEqual(billEventsFromSummary(acrossYear), [{ date: '2026-12-10', at: 2, text: '提出' }, { date: '2027-01-20', at: 2, text: '衆議院で可決' }]);
   const carried = item({ id: 'gian:shu-221-1', sourceId: 'shugiin', type: 'law', date: '2026-10-05', stage: stageOf('law', 2, '衆議院で審議中'), summary: '衆議院議員提出の法案。10月5日に政治改革に関する特別委員会に付託。いまは衆議院で審議中。' });
   assert.deepEqual(billEventsFromSummary(carried), [{ date: '2026-10-05', at: 2, text: '政治改革に関する特別委員会に付託' }]);
+  // です・ますの書き方（いまの billSummary）からも、同じ出来事を読み戻す
+  assert.deepEqual(billEventsFromSummary({ ...acrossYear, summary: '内閣提出の法案です。12月10日に提出、1月20日に衆議院で可決されました。いまは参議院で審議中です。' }), billEventsFromSummary(acrossYear));
+  assert.deepEqual(billEventsFromSummary({ ...carried, summary: '衆議院議員提出の法案です。10月5日に政治改革に関する特別委員会に付託されました。いまは衆議院で審議中です。' }), billEventsFromSummary(carried));
   // AIが書き直した要約は読まない
   assert.deepEqual(billEventsFromSummary({ ...acrossYear, enriched: 'ai' }), []);
+});
+
+test('議案の説明：前の書き方（です・ますでない）は、出来事といまの状態を変えずに、です・ますの書き方にする。ほかの形の説明はそのまま', () => {
+  const keika = parseKeika(sjis('shugiin-keika-promulgated.html'));
+  const it = billToItem(row({ no: '9', title: keika['議案件名'], status: '成立' }), keika, NOW);
+  assert.equal(it.summary, '内閣提出の法案です。10月9日に提出、11月6日に衆議院で可決、11月13日に参議院で可決、11月20日に公布されました（法律第88号）。');
+  assert.equal(billSummaryAgain('内閣提出の法案。10月9日に提出、11月6日に衆議院で可決、11月13日に参議院で可決、11月20日に公布（法律第88号）。'), it.summary);
+  assert.equal(billSummaryAgain(it.summary), it.summary, '2回かけても変わらない');
+  assert.equal(billSummaryAgain('内閣提出の法案。12月10日に提出、1月20日に衆議院で可決。いまは参議院で審議中。'), '内閣提出の法案です。12月10日に提出、1月20日に衆議院で可決されました。いまは参議院で審議中です。');
+  assert.equal(billSummaryAgain('衆議院議員提出の法案。いまは衆議院で審議中。'), '衆議院議員提出の法案です。いまは衆議院で審議中です。');
+  // 人やAIが書いた文は、形が合わないので変えない
+  for (const other of ['所得税法の改正案が成立した。', '消費税の軽減税率を見直す法案です。国会で審議されています。', '']) assert.equal(billSummaryAgain(other), other);
 });
 
 test('議案：人が書いた動きが指す法案は、経過を記録していなければ、一覧が変わっていなくても1回だけ読む', async () => {

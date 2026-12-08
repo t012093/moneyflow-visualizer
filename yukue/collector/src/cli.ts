@@ -1,13 +1,14 @@
 import { appendFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
-import type { Briefing, JGrant, JGrantsFile, RunReport, SourceStatus, UpdateItem, UpdatesFile } from '../../shared/types.ts';
+import type { Briefing, JGrant, JGrantsFile, MattersFile, RunReport, SourceStatus, UpdateItem, UpdatesFile } from '../../shared/types.ts';
 import { DATASET_HELP, runDatasetCommand, type DatasetFlags } from './commands/datasets.ts';
 import { DERIVE_HELP, runDeriveCommand } from './commands/derive.ts';
 import { politeClient, type CommandFlags } from './commands/shared.ts';
 import { ATTACH_LIMIT, DATA_DIR, ENRICH_LIMIT, MIN_INTERVAL_MS, POINTS_LIMIT, TIMEOUT_MS, USER_AGENT, env } from './config.ts';
 import { compareModels, pickSamples, renderReport } from './compare.ts';
 import { attachDocs } from './derive/attachments.ts';
+import { loadCuratedMatters, rewordMatters } from './derive/matters.ts';
 import { createClaudeOpenPointWriter } from './derive/openPoints.ts';
 import { PageCache, forgetPages } from './derive/pages.ts';
 import { createPointsClient, writePoints } from './derive/points.ts';
@@ -21,7 +22,7 @@ import { extractList } from './sources/list.ts';
 import { keepOfficialDocs, keepOfficialDocsOf } from './sources/official.ts';
 import { allSources, classifyDefs, officialSitesOf } from './sources/registry.ts';
 import type { Ctx } from './sources/types.ts';
-import { archiveFiles, buildBriefing, plainKanjiFiles, ROUTINE_ONLY_DAYS, routineOnlyStatuses, loadState, mergeReportSources, mergeUpdates, readArchive, readJson, rebuildFromArchive, reclassify, reclassifyArchive, saveState, syncCurated, trackHealth, writeArchive, writeJson, type HealthState } from './store.ts';
+import { archiveFiles, buildBriefing, plainKanjiFiles, ROUTINE_ONLY_DAYS, routineOnlyStatuses, loadState, mergeReportSources, mergeUpdates, readArchive, readJson, rebuildFromArchive, reclassify, reclassifyArchive, reclassifyHiddenBills, saveState, syncCurated, trackHealth, writeArchive, writeJson, type HealthState } from './store.ts';
 import { jstDate, plainStrings } from './text.ts';
 
 /** ほかのファイルが持つコマンドの説明を、前後の改行の付け方によらず、空行1つで区切って並べる */
@@ -50,6 +51,7 @@ const HELP = `ゆくえ 収集システム
       （collect も、前回までの一覧へ毎回当て直す）
       人が書いた動き（updates/curated.json）を直したあとも、これで一覧の中の写しへ映す（画面は一覧のほうを読む）
       きょうの3件（briefing.json）も、作った日のままで、いまの決まりで選び直す
+      人が書いた動きの陰の法案（state/gian.json）にも当て、案件の一覧（matters.json）の説明も、いまの書き方にそろえる
         --check      書き出さずに確かめ、変わるものがあれば終了コード1で知らせる（CI で使う）
 
   node src/cli.ts fill-kakugi [--from フォルダ] [--dry-run]
@@ -118,8 +120,8 @@ async function collect(opts: { only?: string[]; dryRun: boolean; enrich: boolean
   const prev = readJson<UpdatesFile>(latestFile, { generatedAt: '', items: [] });
   // 人が書いた動きの陰に隠れた法案（一覧には出さない）も、前回の分として重ねる。段階を人が書いた動きに映すため
   const prevIds = new Set(prev.items.map(i => i.id));
-  const hidden = Object.values(state.gian).map(g => g.item).filter((i): i is UpdateItem => !!i && !prevIds.has(i.id));
-  // 前回までの項目にも、いまの分類の規則を当て直す（通信はしない。項目に残っている値から）
+  // 前回までの項目と陰の法案にも、いまの分類の規則を当て直す（通信はしない。項目に残っている値から）
+  const hidden = reclassify(Object.values(state.gian).map(g => g.item).filter((i): i is UpdateItem => !!i && !prevIds.has(i.id)), classifyDefs()).items;
   const held = reclassify(prev.items, classifyDefs());
   if (held.changed.length || held.removed.length) console.log(`  ○ 前回までの一覧に規則を当て直し: ${held.changed.length}件を直し、${held.removed.length}件を外しました`);
   const merged = mergeUpdates([...held.items, ...hidden], curated, incoming, now);
@@ -328,6 +330,15 @@ function reclassifyLatest(dryRun: boolean, check: boolean): number {
   const archived = reclassifyArchive(DATA_DIR, classifyDefs(), false);
   for (const i of archived.filter(a => !before.has(a.id)).slice(0, 40)) console.log(`  保管用ファイルの項目を、いまの分類に   ${i.title.slice(0, 44)}`);
   if (archived.length) console.log(`  保管用ファイル（updates/archive）で、${archived.length}件の分類が変わります（一覧にない項目は${archived.filter(a => !before.has(a.id)).length}件）。`);
+  // 人が書いた動きの陰の法案（議案の記録 state/gian.json に残し、案件の一覧を組み立てる）にも、同じ規則を当てる
+  const hiddenBills = reclassifyHiddenBills(DATA_DIR, classifyDefs(), false);
+  for (const i of hiddenBills.slice(0, 40)) console.log(`  議案の記録（state/gian.json）の項目を、いまの分類と書き方に   ${i.title.slice(0, 44)}`);
+  // 案件の一覧（matters.json）の説明も、いまの書き方にそろえる（段階や出来事は、collect と matters コマンドが組み立てる）
+  const mattersFile = join(DATA_DIR, 'matters.json');
+  const matters = readJson<MattersFile | null>(mattersFile, null);
+  const reworded = matters ? rewordMatters(matters.items, loadCuratedMatters(join(DATA_DIR, 'matters/curated.json')).defs) : null;
+  for (const m of reworded?.changed.slice(0, 40) ?? []) console.log(`  案件の説明を、いまの書き方に   ${m.title.slice(0, 44)}`);
+  if (reworded?.changed.length) console.log(`  案件の一覧（matters.json）で、${reworded.changed.length}件の説明が変わります。`);
   // きょうの3件も、いまの決まりで選び直す。作った日のままで選ぶ（当て直しは新しく集めたわけではないので、日付を進めない）。
   // まとめのファイルがあって、選び直すと中身が変わるなら、それも「合っていない」として知らせる
   const now = new Date();
@@ -338,7 +349,7 @@ function reclassifyLatest(dryRun: boolean, check: boolean): number {
   const rebrief = !!prevBriefing && JSON.stringify([briefing.date, briefing.method, briefing.items]) !== JSON.stringify([prevBriefing.date, prevBriefing.method, prevBriefing.items]);
   if (rebrief) console.log('  きょうの3件（briefing.json）が、いまの決まりで選び直すと変わります。');
   const listChanged = r.changed.length + r.removed.length + handN > 0;
-  const differs = listChanged || archived.length > 0 || remarked > 0 || rebrief;
+  const differs = listChanged || archived.length > 0 || remarked > 0 || rebrief || hiddenBills.length > 0 || !!reworded?.changed.length;
   if (check) {
     // 保存した閣議案件が、ページの欄と印に合っているか（配った資料に段階や「決定」がない。決めた案件は「決定」と書き、その段階）。
     // 規則そのものがまちがっていると、当て直しても同じになるので、規則とは別に確かめる
@@ -348,8 +359,8 @@ function reclassifyLatest(dryRun: boolean, check: boolean): number {
       console.error(`  閣議案件の${cabinet.length}件が、ページの欄と印に合っていません。\`node src/cli.ts reclassify\` で直らなければ、collector/src/sources/kakugi.ts の決まりを確かめてください。`);
       return 1;
     }
-    if (differs) console.error('  保存した一覧（保管用ファイルを含む）かきょうの3件が、いまの分類の規則か、人が書いた動き（updates/curated.json）と合っていません。`node src/cli.ts reclassify` を実行して、結果をコミットしてください。');
-    else console.log(`  保存した一覧と保管用ファイルは、いまの分類の規則と合っています。${curated ? '人が書いた動きの写しも、updates/curated.json と同じです。' : ''}${prevBriefing ? 'きょうの3件も、いまの決まりで選んだものと同じです。' : ''}`);
+    if (differs) console.error('  保存した一覧（保管用ファイル・議案の記録・案件の説明を含む）かきょうの3件が、いまの分類の規則か、人が書いた動き（updates/curated.json）と合っていません（案件の説明は、人が定義した案件 matters/curated.json とも比べます）。`node src/cli.ts reclassify` を実行して、結果をコミットしてください。');
+    else console.log(`  保存した一覧と保管用ファイルは、いまの分類の規則と合っています。${curated ? '人が書いた動きの写しも、updates/curated.json と同じです。' : ''}${prevBriefing ? 'きょうの3件も、いまの決まりで選んだものと同じです。' : ''}${matters ? '案件の説明も、いまの書き方です。' : ''}`);
     return differs ? 1 : 0;
   }
   if (dryRun) { console.log('  --dry-run のため、書き出していません。'); return 0; }
@@ -360,6 +371,9 @@ function reclassifyLatest(dryRun: boolean, check: boolean): number {
   }
   // 一覧の項目の分を重ねたあとで、保管用ファイルのほかの項目を当て直す（一覧の項目は、同じ規則なので2度目は変わらない）
   if (archived.length) reclassifyArchive(DATA_DIR, classifyDefs(), true);
+  if (hiddenBills.length) reclassifyHiddenBills(DATA_DIR, classifyDefs(), true);
+  // 案件の一覧の作成日時（generatedAt）は進めない（組み立て直したのではなく、説明の書き方をそろえただけ）
+  if (matters && reworded?.changed.length) writeJson(mattersFile, { ...matters, items: reworded.items } satisfies MattersFile);
   if (listChanged || rebrief) writeJson(briefingFile, briefing);
   if (grants && remarked) writeJson(grantsFile, { generatedAt: grants.generatedAt, items: marked } satisfies JGrantsFile);
   return 0;

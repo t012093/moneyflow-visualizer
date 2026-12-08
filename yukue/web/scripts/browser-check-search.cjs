@@ -1268,18 +1268,18 @@ async function run() {
    * 段階は、このサイトが「いまこの段階です」と言うこと。収集の規則は、題か説明に段階を言うことばがあるときと、閣議で決めた案件にだけ
    * 段階を付ける（collector/src/classify.ts。前は、分からない制度の発表にも「検討」を付けていた）。
    * 段階の無い制度の発表の行の説明は、発表元だけ（「・」も段階の名前も付けない）。閣議で決めた・了解した制度の案件
-   * （説明が「…の閣議で決定。」「…の閣議で了解。」）の行は、データの段階の呼び名で、決める前の段階（検討・意見募集）は言わない
+   * （説明が「…の閣議で決定されました。」「…の閣議で了解されました。」）の行は、データの段階の呼び名で、決める前の段階（検討・意見募集）は言わない
    */
   {
     const where0 = '政策の動きの行の段階';
     const bare = updates.items.find(u => !u.noise && u.type === 'system' && !u.stage && u.ministry);
-    const decided = updates.items.find(u => !u.noise && u.sourceId === 'kakugi' && u.type === 'system' && /^\d+月\d+日の閣議で(決定|了解)。/.test(u.summary) && !/^(検討|意見募集)/.test(u.stage ? u.stage.label : ''));
-    const early = updates.items.filter(u => !u.noise && u.sourceId === 'kakugi' && u.type === 'system' && /^\d+月\d+日の閣議で(決定|了解)。/.test(u.summary) && /^(検討|意見募集)/.test(u.stage ? u.stage.label : ''));
+    const decided = updates.items.find(u => !u.noise && u.sourceId === 'kakugi' && u.type === 'system' && /^\d+月\d+日の閣議で(決定|了解)されました。/.test(u.summary) && !/^(検討|意見募集)/.test(u.stage ? u.stage.label : ''));
+    const early = updates.items.filter(u => !u.noise && u.sourceId === 'kakugi' && u.type === 'system' && /^\d+月\d+日の閣議で(決定|了解)されました。/.test(u.summary) && /^(検討|意見募集)/.test(u.stage ? u.stage.label : ''));
     check(where0, '閣議で決めた制度の案件に、決める前の段階（検討・意見募集）を付けていない（データ）', early.length === 0, early.map(u => `${u.id} ${u.stage.label}`));
     if (!bare) skip(where0, 'さがす：段階の無い制度の発表の行', 'データに、段階の無い制度の発表（ふだん外す発表を除く）が無い');
     if (!decided) skip(where0, 'さがす：閣議で決めた制度の案件の行', 'データに、閣議で決めた・了解した制度の案件（ふだん外す発表を除く）が無い');
-    // 閣議で配っただけの資料（説明が「…の閣議で、資料として配布。」）は、決めたことではないので段階を言わない。定型の扱いなので「定例の発表も出す」（n=1）で見る
-    const handed = updates.items.find(u => u.sourceId === 'kakugi' && /^\d+月\d+日の閣議で、資料として配布。/.test(u.summary) && u.ministry);
+    // 閣議で配っただけの資料（説明が「…の閣議で、資料として配布されました。」）は、決めたことではないので段階を言わない。定型の扱いなので「定例の発表も出す」（n=1）で見る
+    const handed = updates.items.find(u => u.sourceId === 'kakugi' && /^\d+月\d+日の閣議で、資料として配布されました。/.test(u.summary) && u.ministry);
     if (!handed) skip(where0, 'さがす：閣議で配った資料の行', 'データに、閣議で配った資料が無い（定型の扱いで、7日で一覧から外れる）');
     for (const size of SIZES) {
       const where = `${where0}/${size.name}`;

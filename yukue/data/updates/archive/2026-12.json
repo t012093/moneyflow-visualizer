@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-05T18:41:02.244Z",
+  "generatedAt": "2026-12-08T18:08:22.696Z",
   "items": [
     {
       "id": "jgrants:a0WfQ000003xRGzUAM",
@@ -7,7 +7,7 @@
       "type": "grant",
       "theme": "other",
       "title": "【令和9年度・第1回】INPIT外国出願補助金",
-      "summary": "Jグランツに掲載された補助金です。締切は2026年12月21日。対象地域：全国。",
+      "summary": "Jグランツに掲載された補助金です。締切は2026年12月21日です。対象地域は全国です。",
       "ministry": "Jグランツ掲載",
       "amount": "上限 300万円",
       "stage": {
@@ -58,7 +58,7 @@
       "type": "law",
       "theme": "other",
       "title": "特定貨物保険契約及び特定船舶保険契約の履行の確保に関する特別措置法",
-      "summary": "12月4日の閣議で、公布を決定。",
+      "summary": "12月4日の閣議で、公布が決定されました。",
       "ministry": "閣議案件",
       "stage": {
         "steps": [
@@ -91,7 +91,7 @@
       "type": "budget",
       "theme": "whole",
       "title": "令和9年度予算編成の基本方針について",
-      "summary": "12月4日の閣議で決定。",
+      "summary": "12月4日の閣議で決定されました。",
       "ministry": "内閣官房・内閣府本府",
       "stage": {
         "steps": [
@@ -124,7 +124,7 @@
       "type": "system",
       "theme": "other",
       "title": "都市再生基本方針の一部変更について",
-      "summary": "12月4日の閣議で決定。",
+      "summary": "12月4日の閣議で決定されました。",
       "ministry": "内閣府本府",
       "stage": {
         "steps": [
@@ -155,7 +155,7 @@
       "type": "budget",
       "theme": "whole",
       "title": "令和8年度第2・四半期における予算使用の状況を国会及び国民に報告することについて",
-      "summary": "12月4日の閣議で決定。",
+      "summary": "12月4日の閣議で決定されました。",
       "ministry": "財務省",
       "links": [
         {
@@ -223,7 +223,7 @@
       "type": "system",
       "theme": "whole",
       "title": "令和8年度第2・四半期における国庫の状況を国会及び国民に報告することについて",
-      "summary": "12月4日の閣議で決定。",
+      "summary": "12月4日の閣議で決定されました。",
       "ministry": "財務省",
       "stage": {
         "steps": [
@@ -368,7 +368,7 @@
       "type": "system",
       "theme": "industry",
       "title": "国及び独立行政法人等における温室効果ガス等の排出の削減に配慮した契約の推進に関する基本方針の改定案に対する意見募集（パブリック・コメント）について",
-      "summary": "意見募集（パブリック・コメント）の案件です。締切は2027年1月5日。分野：環境保全。",
+      "summary": "意見募集（パブリック・コメント）の案件です。締切は2027年1月5日です。分野は環境保全です。",
       "ministry": "環境省",
       "stage": {
         "steps": [
@@ -398,7 +398,7 @@
       "type": "system",
       "theme": "other",
       "title": "秋篠宮皇嗣同妃両殿下のタイ御訪問について",
-      "summary": "12月4日の閣議で了解。",
+      "summary": "12月4日の閣議で了解されました。",
       "ministry": "宮内庁・外務省",
       "stage": {
         "steps": [
@@ -475,7 +475,7 @@
       "type": "system",
       "theme": "defense",
       "title": "元自衛官の再任用に関する訓令の一部を改正する訓令案に関する意見の募集について",
-      "summary": "意見募集（パブリック・コメント）の案件です。締切は2027年1月5日。分野：防衛。",
+      "summary": "意見募集（パブリック・コメント）の案件です。締切は2027年1月5日です。分野は防衛です。",
       "ministry": "防衛省",
       "stage": {
         "steps": [
@@ -505,7 +505,7 @@
       "type": "system",
       "theme": "social",
       "title": "「特定個人情報保護評価書（全項目評価書）（案）」に関する御意見の募集について",
-      "summary": "意見募集（パブリック・コメント）の案件です。締切は2027年1月4日。分野：厚生。",
+      "summary": "意見募集（パブリック・コメント）の案件です。締切は2027年1月4日です。分野は厚生です。",
       "ministry": "厚生労働省",
       "stage": {
         "steps": [
@@ -535,7 +535,7 @@
       "type": "system",
       "theme": "infra",
       "title": "下水道法等の一部を改正する法律の施行に伴う関係政令の整備等に関する政令",
-      "summary": "12月4日の閣議で、政令を決定。",
+      "summary": "12月4日の閣議で、政令が決定されました。",
       "ministry": "国土交通省",
       "stage": {
         "steps": [
@@ -566,7 +566,7 @@
       "type": "system",
       "theme": "social",
       "title": "学校設置者等及び民間教育保育等事業者による児童対象性暴力等の防止等のための措置に関する法律の施行に伴う関係政令の整備に関する政令",
-      "summary": "12月4日の閣議で、政令を決定。",
+      "summary": "12月4日の閣議で、政令が決定されました。",
       "ministry": "こども家庭庁",
       "stage": {
         "steps": [
@@ -730,7 +730,7 @@
       "type": "system",
       "theme": "defense",
       "title": "「日本国とアメリカ合衆国との間の相互協力及び安全保障条約第6条に基づく施設及び区域並びに日本国における合衆国軍隊の地位に関する協定」第2条に基づく施設及び区域の追加提供及び使用条件変更について",
-      "summary": "12月4日の閣議で決定。",
+      "summary": "12月4日の閣議で決定されました。",
       "ministry": "防衛省",
       "stage": {
         "steps": [
@@ -1312,7 +1312,7 @@
       "type": "system",
       "theme": "defense",
       "title": "防衛省設置法等の一部を改正する法律の一部の施行期日を定める政令",
-      "summary": "12月4日の閣議で、政令を決定。",
+      "summary": "12月4日の閣議で、政令が決定されました。",
       "ministry": "防衛省",
       "stage": {
         "steps": [
@@ -1343,7 +1343,7 @@
       "type": "system",
       "theme": "infra",
       "title": "下水道法等の一部を改正する法律の施行期日を定める政令",
-      "summary": "12月4日の閣議で、政令を決定。",
+      "summary": "12月4日の閣議で、政令が決定されました。",
       "ministry": "国土交通省",
       "stage": {
         "steps": [
@@ -1750,7 +1750,7 @@
       "type": "system",
       "theme": "social",
       "title": "衆議院議員小川淳也（中道）提出妊娠中の休養に係る所得保障及びこども誰でも通園制度の拡充に関する質問に対する答弁書について",
-      "summary": "12月4日の閣議で決定。",
+      "summary": "12月4日の閣議で決定されました。",
       "ministry": "厚生労働省",
       "stage": {
         "steps": [
@@ -1782,7 +1782,7 @@
       "type": "system",
       "theme": "infra",
       "title": "参議院議員ながえ孝子（無所属）提出松山空港の進入管制業務の日本への移管及び民間航空の安全で円滑な運航の確保に関する質問に対する答弁書について",
-      "summary": "12月4日の閣議で決定。",
+      "summary": "12月4日の閣議で決定されました。",
       "ministry": "国土交通省",
       "stage": {
         "steps": [
@@ -1814,7 +1814,7 @@
       "type": "system",
       "theme": "other",
       "title": "各府省幹部職員の任免につき、内閣の承認を得ることについて",
-      "summary": "12月4日の閣議で決定。",
+      "summary": "12月4日の閣議で決定されました。",
       "ministry": "閣議案件",
       "stage": {
         "steps": [
@@ -1846,7 +1846,7 @@
       "type": "system",
       "theme": "other",
       "title": "判事福井章代を高等裁判所長官に任命することについて",
-      "summary": "12月4日の閣議で決定。",
+      "summary": "12月4日の閣議で決定されました。",
       "ministry": "閣議案件",
       "stage": {
         "steps": [
@@ -1878,7 +1878,7 @@
       "type": "system",
       "theme": "other",
       "title": "特命全権大使髙杉優弘にアフリカ開発会議に関する協議等を行うための日本政府代表を命ずることについて",
-      "summary": "12月4日の閣議で決定。",
+      "summary": "12月4日の閣議で決定されました。",
       "ministry": "閣議案件",
       "stage": {
         "steps": [
@@ -1910,7 +1910,7 @@
       "type": "system",
       "theme": "edu",
       "title": "参議院議員奥田ふみよ（い党）提出学校部活動等における生徒への人権侵害の防止及び改善に関する質問に対する答弁書について",
-      "summary": "12月4日の閣議で決定。",
+      "summary": "12月4日の閣議で決定されました。",
       "ministry": "文部科学省",
       "stage": {
         "steps": [
@@ -1942,7 +1942,7 @@
       "type": "system",
       "theme": "other",
       "title": "特命全権大使岩井文男を願に依り免ずることについて",
-      "summary": "12月4日の閣議で決定。",
+      "summary": "12月4日の閣議で決定されました。",
       "ministry": "閣議案件",
       "stage": {
         "steps": [
@@ -1974,7 +1974,7 @@
       "type": "system",
       "theme": "other",
       "title": "検事小橋常和を検事長に任命し、検事長小弓場文彦を願に依り免ずることについて",
-      "summary": "12月4日の閣議で決定。",
+      "summary": "12月4日の閣議で決定されました。",
       "ministry": "閣議案件",
       "stage": {
         "steps": [
@@ -2006,7 +2006,7 @@
       "type": "system",
       "theme": "other",
       "title": "衆議院議員山本ジョージ（無）提出THE PARLIAMENTARY CONFERENCE〝PARLIAMENTARIANS FOR THE TPNW〟に関する質問に対する答弁書について",
-      "summary": "12月4日の閣議で決定。",
+      "summary": "12月4日の閣議で決定されました。",
       "ministry": "外務省",
       "stage": {
         "steps": [
@@ -2038,7 +2038,7 @@
       "type": "system",
       "theme": "other",
       "title": "ブルネイ国駐箚特命全権大使大村周太郎外1名に交付すべき信任状及び前任特命全権大使菊田 豊外1名の解任状につき認証を仰ぐことについて",
-      "summary": "12月4日の閣議で決定。",
+      "summary": "12月4日の閣議で決定されました。",
       "ministry": "外務省",
       "stage": {
         "steps": [
@@ -2070,7 +2070,7 @@
       "type": "system",
       "theme": "edu",
       "title": "休職独立行政法人国立高等専門学校機構職員堀 佳城外132名の叙位又は叙勲について",
-      "summary": "12月4日の閣議で決定。",
+      "summary": "12月4日の閣議で決定されました。",
       "ministry": "閣議案件",
       "stage": {
         "steps": [
@@ -2888,7 +2888,7 @@
       "type": "law",
       "theme": "other",
       "title": "生活負担軽減給付等の実施等のために講ずべき措置に関する法律案",
-      "summary": "参議院議員提出の法案。11月24日に提出。いまは参議院で審議中。",
+      "summary": "参議院議員提出の法案です。11月24日に提出されました。いまは参議院で審議中です。",
       "ministry": "参議院議員提出の法案",
       "stage": {
         "steps": [
@@ -2923,7 +2923,7 @@
       "type": "law",
       "theme": "other",
       "title": "豪雪地帯対策特別措置法の一部を改正する法律案",
-      "summary": "衆議院議員提出の法案。11月26日に提出、12月1日に衆議院で可決。いまは参議院で審議中。",
+      "summary": "衆議院議員提出の法案です。11月26日に提出、12月1日に衆議院で可決されました。いまは参議院で審議中です。",
       "ministry": "衆議院議員提出の法案",
       "stage": {
         "steps": [
@@ -2958,7 +2958,7 @@
       "type": "system",
       "theme": "social",
       "title": "児童扶養手当システムに関して内閣総理大臣が定める機能要件の標準の細目並びに実装区分及び適合基準日並びに帳票要件の標準の実装区分及び適合基準日並びに様式及び細目の一部を改正する件（案）に関する御意見の募集について",
-      "summary": "意見募集（パブリック・コメント）の案件です。締切は2026年12月16日。分野：社会福祉。",
+      "summary": "意見募集（パブリック・コメント）の案件です。締切は2026年12月16日です。分野は社会福祉です。",
       "ministry": "こども家庭庁",
       "stage": {
         "steps": [
@@ -2988,7 +2988,7 @@
       "type": "system",
       "theme": "other",
       "title": "「個人情報の保護に関する法律に係る英国域内から英国十分性認定により移転を受けた個人データの取扱いに関する補完的ルール（案）」に関する意見募集について",
-      "summary": "意見募集（パブリック・コメント）の案件です。締切は2027年1月3日。分野：国民生活の安全・安心の確保。",
+      "summary": "意見募集（パブリック・コメント）の案件です。締切は2027年1月3日です。分野は国民生活の安全・安心の確保です。",
       "ministry": "個人情報保護委員会",
       "stage": {
         "steps": [
@@ -3018,7 +3018,7 @@
       "type": "system",
       "theme": "social",
       "title": "「確定拠出年金制度について」及び「確定給付企業年金制度について」の一部改正案及び「確定拠出年金の企業型年金に係る規約の承認基準等について」及び「確定給付企業年金の規約の承認及び認可の基準等について」の一部改正案に関する御意見募集（パブリックコメント）について",
-      "summary": "意見募集（パブリック・コメント）の案件です。締切は2027年1月1日。分野：社会保険。",
+      "summary": "意見募集（パブリック・コメント）の案件です。締切は2027年1月1日です。分野は社会保険です。",
       "ministry": "e-Gov パブリック・コメント",
       "stage": {
         "steps": [
@@ -3815,7 +3815,7 @@
       "theme": "other",
       "title": "原油等の安定的な輸送の確保のための指定水路の利用の合理化に関する法律",
       "originalTitle": "原油等の安定的な輸送の確保のための指定水路の利用の合理化に関する法律案",
-      "summary": "内閣提出の法案。10月13日に提出、11月10日に衆議院で可決、12月2日に参議院で可決。",
+      "summary": "内閣提出の法案です。10月13日に提出、11月10日に衆議院で可決、12月2日に参議院で可決されました。",
       "ministry": "内閣提出の法案",
       "stage": {
         "steps": [
@@ -3854,7 +3854,7 @@
       "type": "law",
       "theme": "other",
       "title": "特定貨物保険契約及び特定船舶保険契約の履行の確保に関する特別措置法",
-      "summary": "内閣提出の法案。10月13日に提出、11月10日に衆議院で可決、12月2日に参議院で可決。",
+      "summary": "内閣提出の法案です。10月13日に提出、11月10日に衆議院で可決、12月2日に参議院で可決されました。",
       "ministry": "内閣提出の法案",
       "stage": {
         "steps": [
@@ -3876,6 +3876,10 @@
         {
           "name": "法案の本文",
           "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/honbun/g22209012.htm"
+        },
+        {
+          "name": "首相官邸 閣議案件",
+          "url": "https://www.kantei.go.jp/jp/kakugi/2026/kakugi-2026120401.html#:~:text=%E7%89%B9%E5%AE%9A%E8%B2%A8%E7%89%A9%E4%BF%9D%E9%99%BA%E5%A5%91%E7%B4%84%E5%8F%8A%E3%81%B3%E7%89%B9%E5%AE%9A%E8%88%B9%E8%88%B6%E4%BF%9D%E9%99%BA%E5%A5%91%E7%B4%84%E3%81%AE%E5%B1%A5%E8%A1%8C%E3%81%AE%E7%A2%BA%E4%BF%9D%E3%81%AB%E9%96%A2%E3%81%99%E3%82%8B%E7%89%B9%E5%88%A5%E6%8E%AA%E7%BD%AE%E6%B3%95"
         }
       ],
       "sourceId": "shugiin",
@@ -3891,7 +3895,7 @@
       "theme": "other",
       "title": "警察官職務執行法の一部を改正する法律",
       "originalTitle": "警察官職務執行法の一部を改正する法律案",
-      "summary": "内閣提出の法案。10月16日に提出、11月10日に衆議院で可決、12月2日に参議院で可決。",
+      "summary": "内閣提出の法案です。10月16日に提出、11月10日に衆議院で可決、12月2日に参議院で可決されました。",
       "ministry": "内閣提出の法案",
       "stage": {
         "steps": [
@@ -3931,7 +3935,7 @@
       "theme": "other",
       "title": "商法及び国際海上物品運送法の一部を改正する法律",
       "originalTitle": "商法及び国際海上物品運送法の一部を改正する法律案",
-      "summary": "内閣提出の法案。10月23日に提出、11月10日に衆議院で可決、11月25日に参議院で可決、12月2日に公布（法律第90号）。",
+      "summary": "内閣提出の法案です。10月23日に提出、11月10日に衆議院で可決、11月25日に参議院で可決、12月2日に公布されました（法律第90号）。",
       "ministry": "内閣提出の法案",
       "stage": {
         "steps": [
@@ -3970,7 +3974,7 @@
       "type": "law",
       "theme": "industry",
       "title": "独立行政法人エネルギー・金属鉱物資源機構法の一部を改正する法律案",
-      "summary": "内閣提出の法案。10月13日に提出、11月24日に衆議院で可決。いまは参議院で審議中。",
+      "summary": "内閣提出の法案です。10月13日に提出、11月24日に衆議院で可決されました。いまは参議院で審議中です。",
       "ministry": "内閣提出の法案",
       "stage": {
         "steps": [
@@ -4005,7 +4009,7 @@
       "type": "law",
       "theme": "other",
       "title": "重要施設周辺及び国境離島等における土地等の利用状況の調査及び利用の規制等に関する法律の一部を改正する法律案",
-      "summary": "内閣提出の法案。10月23日に提出、11月24日に衆議院で可決。いまは参議院で審議中。",
+      "summary": "内閣提出の法案です。10月23日に提出、11月24日に衆議院で可決されました。いまは参議院で審議中です。",
       "ministry": "内閣提出の法案",
       "stage": {
         "steps": [
@@ -4040,7 +4044,7 @@
       "type": "law",
       "theme": "other",
       "title": "法人等の実質的支配者に係る情報の把握等に関する法律案",
-      "summary": "内閣提出の法案。10月23日に提出、11月24日に衆議院で可決。いまは参議院で審議中。",
+      "summary": "内閣提出の法案です。10月23日に提出、11月24日に衆議院で可決されました。いまは参議院で審議中です。",
       "ministry": "内閣提出の法案",
       "stage": {
         "steps": [
@@ -4075,7 +4079,7 @@
       "type": "law",
       "theme": "other",
       "title": "法人等の実質的支配者に係る情報の把握等に関する法律の施行に伴う関係法律の整備等に関する法律案",
-      "summary": "内閣提出の法案。10月23日に提出、11月24日に衆議院で可決。いまは参議院で審議中。",
+      "summary": "内閣提出の法案です。10月23日に提出、11月24日に衆議院で可決されました。いまは参議院で審議中です。",
       "ministry": "内閣提出の法案",
       "stage": {
         "steps": [
@@ -4130,7 +4134,7 @@
       "type": "system",
       "theme": "other",
       "title": "トルクロホスメチルに係る食品健康影響評価に関する審議結果（案）についての意見・情報の募集について",
-      "summary": "意見募集（パブリック・コメント）の案件です。締切は2026年12月31日。分野：国民生活の安全・安心の確保。",
+      "summary": "意見募集（パブリック・コメント）の案件です。締切は2026年12月31日です。分野は国民生活の安全・安心の確保です。",
       "ministry": "内閣府",
       "stage": {
         "steps": [
@@ -5259,6 +5263,103 @@
       "enriched": "rules"
     },
     {
+      "id": "mof:82bd208d8212",
+      "date": "2026-12-01",
+      "type": "tax",
+      "theme": "whole",
+      "title": "令和8年度 10月末租税及び印紙収入、収入額調",
+      "summary": "",
+      "ministry": "財務省",
+      "links": [
+        {
+          "name": "財務省",
+          "url": "https://www.mof.go.jp/tax_policy/reference/taxes_and_stamp_revenues/202610.pdf"
+        }
+      ],
+      "sourceId": "mof",
+      "firstSeen": "2026-12-04T22:05:08.299Z",
+      "importance": 60,
+      "enriched": "rules",
+      "docsChecked": "2026-12-04T22:05:08.299Z",
+      "docs": [
+        {
+          "title": "令和8年度 10月末租税及び印紙収入、収入額調",
+          "url": "https://www.mof.go.jp/tax_policy/reference/taxes_and_stamp_revenues/202610.pdf",
+          "kind": "pdf"
+        }
+      ]
+    },
+    {
+      "id": "gian:shu-222-3",
+      "date": "2026-12-01",
+      "type": "law",
+      "theme": "other",
+      "title": "現行の衆議院選挙制度の見直しのための公職選挙法の一部を改正する等の法律案",
+      "summary": "衆議院議員提出の法案です。11月12日に提出、12月1日に衆議院で可決されました。いまは参議院で審議中です。",
+      "ministry": "衆議院議員提出の法案",
+      "stage": {
+        "steps": [
+          "検討",
+          "閣議決定",
+          "国会審議",
+          "成立",
+          "公布",
+          "施行"
+        ],
+        "index": 2,
+        "label": "参議院で審議中"
+      },
+      "links": [
+        {
+          "name": "衆議院 議案経過",
+          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE378A.htm"
+        },
+        {
+          "name": "法案の本文",
+          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/honbun/g22205003.htm"
+        }
+      ],
+      "sourceId": "shugiin",
+      "firstSeen": "2026-11-24T22:06:48.044Z",
+      "importance": 55,
+      "enriched": "rules"
+    },
+    {
+      "id": "gian:shu-222-7",
+      "date": "2026-12-01",
+      "type": "law",
+      "theme": "edu",
+      "title": "スポーツ競技不正対策の推進に関する法律案",
+      "summary": "衆議院議員提出の法案です。12月1日に提出、12月1日に衆議院で可決されました。いまは参議院で審議中です。",
+      "ministry": "衆議院議員提出の法案",
+      "stage": {
+        "steps": [
+          "検討",
+          "閣議決定",
+          "国会審議",
+          "成立",
+          "公布",
+          "施行"
+        ],
+        "index": 2,
+        "label": "参議院で審議中"
+      },
+      "links": [
+        {
+          "name": "衆議院 議案経過",
+          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE390A.htm"
+        },
+        {
+          "name": "法案の本文",
+          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/honbun/g22205007.htm"
+        }
+      ],
+      "sourceId": "shugiin",
+      "firstSeen": "2026-12-04T22:05:08.299Z",
+      "importance": 55,
+      "enriched": "rules"
+    },
+    {
       "id": "env:bdcfce2cde6c",
       "date": "2026-12-01",
       "type": "system",
@@ -5274,7 +5375,7 @@
           "開始"
         ],
         "index": 2,
-        "label": "決定"
+        "label": "政令を決定"
       },
       "links": [
         {
@@ -5284,7 +5385,7 @@
       ],
       "sourceId": "env",
       "firstSeen": "2026-12-04T22:05:08.299Z",
-      "importance": 62,
+      "importance": 42,
       "enriched": "rules",
       "docsChecked": "2026-12-04T22:05:08.299Z",
       "docs": [
@@ -5326,109 +5427,12 @@
       ]
     },
     {
-      "id": "mof:82bd208d8212",
-      "date": "2026-12-01",
-      "type": "tax",
-      "theme": "whole",
-      "title": "令和8年度 10月末租税及び印紙収入、収入額調",
-      "summary": "",
-      "ministry": "財務省",
-      "links": [
-        {
-          "name": "財務省",
-          "url": "https://www.mof.go.jp/tax_policy/reference/taxes_and_stamp_revenues/202610.pdf"
-        }
-      ],
-      "sourceId": "mof",
-      "firstSeen": "2026-12-04T22:05:08.299Z",
-      "importance": 60,
-      "enriched": "rules",
-      "docsChecked": "2026-12-04T22:05:08.299Z",
-      "docs": [
-        {
-          "title": "令和8年度 10月末租税及び印紙収入、収入額調",
-          "url": "https://www.mof.go.jp/tax_policy/reference/taxes_and_stamp_revenues/202610.pdf",
-          "kind": "pdf"
-        }
-      ]
-    },
-    {
-      "id": "gian:shu-222-3",
-      "date": "2026-12-01",
-      "type": "law",
-      "theme": "other",
-      "title": "現行の衆議院選挙制度の見直しのための公職選挙法の一部を改正する等の法律案",
-      "summary": "衆議院議員提出の法案。11月12日に提出、12月1日に衆議院で可決。いまは参議院で審議中。",
-      "ministry": "衆議院議員提出の法案",
-      "stage": {
-        "steps": [
-          "検討",
-          "閣議決定",
-          "国会審議",
-          "成立",
-          "公布",
-          "施行"
-        ],
-        "index": 2,
-        "label": "参議院で審議中"
-      },
-      "links": [
-        {
-          "name": "衆議院 議案経過",
-          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE378A.htm"
-        },
-        {
-          "name": "法案の本文",
-          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/honbun/g22205003.htm"
-        }
-      ],
-      "sourceId": "shugiin",
-      "firstSeen": "2026-11-24T22:06:48.044Z",
-      "importance": 55,
-      "enriched": "rules"
-    },
-    {
-      "id": "gian:shu-222-7",
-      "date": "2026-12-01",
-      "type": "law",
-      "theme": "edu",
-      "title": "スポーツ競技不正対策の推進に関する法律案",
-      "summary": "衆議院議員提出の法案。12月1日に提出、12月1日に衆議院で可決。いまは参議院で審議中。",
-      "ministry": "衆議院議員提出の法案",
-      "stage": {
-        "steps": [
-          "検討",
-          "閣議決定",
-          "国会審議",
-          "成立",
-          "公布",
-          "施行"
-        ],
-        "index": 2,
-        "label": "参議院で審議中"
-      },
-      "links": [
-        {
-          "name": "衆議院 議案経過",
-          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE390A.htm"
-        },
-        {
-          "name": "法案の本文",
-          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/honbun/g22205007.htm"
-        }
-      ],
-      "sourceId": "shugiin",
-      "firstSeen": "2026-12-04T22:05:08.299Z",
-      "importance": 55,
-      "enriched": "rules"
-    },
-    {
       "id": "kakugi:2026120101:5de9a532b0b9",
       "date": "2026-12-01",
       "type": "system",
       "theme": "industry",
       "title": "特定外来生物による生態系等に係る被害の防止に関する法律施行令の一部を改正する政令",
-      "summary": "12月1日の閣議で、政令を決定。",
+      "summary": "12月1日の閣議で、政令が決定されました。",
       "ministry": "環境省",
       "stage": {
         "steps": [
@@ -6297,7 +6301,7 @@
       "type": "system",
       "theme": "other",
       "title": "ロシア国駐箚特命全権大使宇山秀樹に交付すべき信任状及び前任特命全権大使武藤 顕の解任状につき認証を仰ぐことについて",
-      "summary": "12月1日の閣議で決定。",
+      "summary": "12月1日の閣議で決定されました。",
       "ministry": "外務省",
       "stage": {
         "steps": [
@@ -6329,7 +6333,7 @@
       "type": "system",
       "theme": "other",
       "title": "元大蔵事務官宮城健藏外105名の叙位又は叙勲について",
-      "summary": "12月1日の閣議で決定。",
+      "summary": "12月1日の閣議で決定されました。",
       "ministry": "閣議案件",
       "stage": {
         "steps": [
@@ -6361,7 +6365,7 @@
       "type": "system",
       "theme": "social",
       "title": "参議院議員小西洋之（立憲）提出旅館業施設の管理及び行政機関の連携に関する質問に対する答弁書について",
-      "summary": "12月1日の閣議で決定。",
+      "summary": "12月1日の閣議で決定されました。",
       "ministry": "厚生労働省",
       "stage": {
         "steps": [
@@ -6393,7 +6397,7 @@
       "type": "system",
       "theme": "other",
       "title": "参議院議員小西洋之（立憲）提出日本国内から海外の予測市場を利用する行為と賭博罪の成否に関する質問に対する答弁書について",
-      "summary": "12月1日の閣議で決定。",
+      "summary": "12月1日の閣議で決定されました。",
       "ministry": "法務省",
       "stage": {
         "steps": [
@@ -6425,7 +6429,7 @@
       "type": "system",
       "theme": "local",
       "title": "労働力調査報告",
-      "summary": "12月1日の閣議で、資料として配布。",
+      "summary": "12月1日の閣議で、資料として配布されました。",
       "ministry": "総務省",
       "links": [
         {
@@ -6446,7 +6450,7 @@
       "type": "system",
       "theme": "other",
       "title": "外務大臣茂木敏充の海外出張について",
-      "summary": "12月1日の閣議で了解。",
+      "summary": "12月1日の閣議で了解されました。",
       "ministry": "閣議案件",
       "stage": {
         "steps": [

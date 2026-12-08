@@ -10,9 +10,11 @@ import { stageOf } from '../src/classify.ts';
 import { buildMatters, loadCuratedMatters, type CuratedMatterDef } from '../src/derive/matters.ts';
 import type { BillState } from '../src/sources/types.ts';
 import { kakugiToItems } from '../src/sources/kakugi.ts';
+import { plainSentence } from '../src/sources/wording.ts';
 
 const CLI = fileURLToPath(new URL('../src/cli.ts', import.meta.url));
 const CURATED = fileURLToPath(new URL('../../data/matters/curated.json', import.meta.url));
+const UPDATES_CURATED = fileURLToPath(new URL('../../data/updates/curated.json', import.meta.url));
 
 function item(over: Partial<UpdateItem> & { id: string }): UpdateItem {
   return {
@@ -127,6 +129,24 @@ test('data/matters/curated.json：書きまちがいがなく、人が書いた�
   }
 });
 
+test('人が書いた説明（data/updates/curated.json・data/matters/curated.json）は、説明と「何が変わる／だれに関係／いつから」のどの文も、です・ますで終える', () => {
+  const updates = JSON.parse(readFileSync(UPDATES_CURATED, 'utf8')) as UpdatesFile;
+  const texts: [string, string][] = [];
+  for (const u of updates.items) {
+    texts.push([u.id, u.summary]);
+    if (u.qa) for (const [k, v] of Object.entries(u.qa)) texts.push([`${u.id} ${k}`, v]);
+  }
+  for (const d of loadCuratedMatters(CURATED).defs) {
+    if (d.summary) texts.push([d.id, d.summary]);
+    if (d.qa) for (const [k, v] of Object.entries(d.qa)) texts.push([`${d.id} ${k}`, v]);
+  }
+  assert.ok(texts.length >= 60, `人が書いた文を読めている（${texts.length}）`);
+  // 例外として認める文（ここに足すときは、なぜ、です・ますにできないかを書く）。いまは無い
+  const ALLOWED: string[] = [];
+  const plain = texts.map(([where, t]) => [where, plainSentence(t)] as const).filter(([, s]) => s !== null && !ALLOWED.includes(s));
+  assert.deepEqual(plain, []);
+});
+
 test('data/matters/curated.json：「成立を前提に」のような、まだ起きていないことを指す発表では、段階を進めない', () => {
   const { defs } = loadCuratedMatters(CURATED);
   const at = (title: string, summary: string) => {
@@ -182,7 +202,7 @@ test('data/matters/curated.json：条件や打ち消しの書き方（「成立�
   }
 });
 
-test('data/matters/curated.json：閣議案件（首相官邸）の「…補正予算（第2号）等について」「…の閣議で決定。」で、第2次補正は政府案の決定に進む', () => {
+test('data/matters/curated.json：閣議案件（首相官邸）の「…補正予算（第2号）等について」「…の閣議で決定されました。」で、第2次補正は政府案の決定に進む', () => {
   const { defs } = loadCuratedMatters(CURATED);
   // 2026年6月3日の閣議案件のページ（第1号のとき）と同じ書き方で、第2号の場合を作る
   const items = kakugiToItems([
@@ -190,7 +210,7 @@ test('data/matters/curated.json：閣議案件（首相官邸）の「…補正�
     { section: '一般案件', title: '令和8年度一般会計補正予算（第2号）について（決定）', raw: '令和８年度一般会計補正予算（第２号）について（決定）', ministry: '財務省' },
     { section: '一般案件', title: '令和9年度一般会計歳入歳出概算について（決定）', raw: '令和９年度一般会計歳入歳出概算について（決定）', ministry: '財務省' }
   ], '2026121001', 'https://www.kantei.go.jp/jp/kakugi/2026/kakugi-2026121001.html', new Date('2026-12-10T12:00:00Z'));
-  assert.ok(items.some(u => u.summary === '12月10日の閣議で決定。' && !u.noise), '閣議案件の要約は「X月X日の閣議で決定。」');
+  assert.ok(items.some(u => u.summary === '12月10日の閣議で決定されました。' && !u.noise), '閣議案件の要約は「X月X日の閣議で決定されました。」');
   const ms = buildMatters({ items, hidden: [], defs, gian: {}, prev: [] }).matters;
   const h2 = ms.find(m => m.id === 'm:r8-hosei2')!;
   assert.equal(h2.cur, 1);

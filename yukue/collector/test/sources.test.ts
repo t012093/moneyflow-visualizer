@@ -5,10 +5,11 @@ import { classify } from '../src/classify.ts';
 import { parseFeed } from '../src/feeds.ts';
 import { decodeBody } from '../src/http.ts';
 import { areaLabel, formatYen, grantFromApi, grantToItem } from '../src/sources/jgrants.ts';
-import { itemUrl, kakugiToItems, parseKakugiIndex, parseKakugiMeeting } from '../src/sources/kakugi.ts';
+import { cabinetItem, itemUrl, kakugiToItems, parseKakugiIndex, parseKakugiMeeting } from '../src/sources/kakugi.ts';
 import { pubcommentItems } from '../src/sources/pubcomment.ts';
 import { entriesToItems } from '../src/sources/rss.ts';
 import { billKey, billToItem, parseBillList, parseKeika, type BillRow } from '../src/sources/shugiin.ts';
+import { plainSentence } from '../src/sources/wording.ts';
 
 const bytes = (name: string) => readFileSync(new URL(`./fixtures/${name}`, import.meta.url));
 const utf8 = (name: string) => bytes(name).toString('utf8');
@@ -72,7 +73,7 @@ test('パブリック・コメント：説明には「募集しています」�
     assert.match(i.summary, /^意見募集（パブリック・コメント）の案件です。/);
     if (i.deadline) assert.ok(i.summary.includes(`締切は${Number(i.deadline.slice(0, 4))}年`), i.id);
   }
-  assert.equal(items[0].summary, '意見募集（パブリック・コメント）の案件です。締切は2026年12月21日。分野：電気通信。');
+  assert.equal(items[0].summary, '意見募集（パブリック・コメント）の案件です。締切は2026年12月21日です。分野は電気通信です。');
 });
 
 test('閣議案件の一覧：各回のページを新しい順に返す', () => {
@@ -148,7 +149,7 @@ test('議案：参議院で審議中の法案。直近の出来事の日付と�
   const item = billToItem(row({ title: keika['議案件名'], status: '参議院で審議中' }), keika, NOW);
   assert.equal(item.id, 'gian:kaku-222-1');
   assert.deepEqual([item.type, item.stage?.label, item.stage?.steps[item.stage.index], item.date], ['tax', '参議院で審議中', '国会審議', '2026-11-11']);
-  assert.equal(item.summary, '内閣提出の法案。10月9日に提出、11月6日に衆議院で可決。いまは参議院で審議中。');
+  assert.equal(item.summary, '内閣提出の法案です。10月9日に提出、11月6日に衆議院で可決されました。いまは参議院で審議中です。');
   assert.equal(item.links.length, 2);
 });
 
@@ -158,7 +159,7 @@ test('議案：公布された法律。題は「法律案」ではなく「法�
   assert.deepEqual([item.type, item.stage?.label, item.date, item.theme], ['law', '公布', '2026-11-20', 'social']);
   assert.match(item.title, /特別措置法の一部を改正する法律$/);
   assert.match(item.originalTitle ?? '', /法律案$/);
-  assert.match(item.summary, /11月13日に参議院で可決、11月20日に公布（法律第88号）。$/);
+  assert.match(item.summary, /11月13日に参議院で可決、11月20日に公布されました（法律第88号）。$/);
 });
 
 test('議案：題が「…法案」で終わる法案も、成立したあとは法律の名前で呼ぶ。審議中は題を変えない', () => {
@@ -209,11 +210,11 @@ test('Jグランツ：題の部首の字（⼩・⾦・⼀・⼯）は、ふつ�
 
 test('Jグランツ：締切はいつも年つきで書く（何年も先の締切を近い日付に見せず、年をまたいで読まれても日付を取りちがえない）', () => {
   const g = { id: 'a0W000', title: '商用車等の電動化促進事業', area: '全国', maxAmount: null, start: '2023-09-22', end: '2031-01-21', employees: null, url: 'https://www.jgrants-portal.go.jp/subsidy/a0W000' };
-  assert.equal(grantToItem(g, NOW).summary, 'Jグランツに掲載された補助金です。締切は2031年1月21日。対象地域：全国。');
-  assert.match(grantToItem({ ...g, end: '2027-01-21' }, NOW).summary, /締切は2027年1月21日。/);
-  assert.match(grantToItem({ ...g, end: '2026-12-15' }, NOW).summary, /締切は2026年12月15日。/, '今年のうちでも年を書く');
-  assert.match(grantToItem({ ...g, end: '2027-01-21' }, new Date('2026-12-31T16:00:00Z')).summary, /締切は2027年1月21日。/);
-  assert.equal(grantToItem({ ...g, end: null }, NOW).summary, 'Jグランツに掲載された補助金です。対象地域：全国。');
+  assert.equal(grantToItem(g, NOW).summary, 'Jグランツに掲載された補助金です。締切は2031年1月21日です。対象地域は全国です。');
+  assert.match(grantToItem({ ...g, end: '2027-01-21' }, NOW).summary, /締切は2027年1月21日です。/);
+  assert.match(grantToItem({ ...g, end: '2026-12-15' }, NOW).summary, /締切は2026年12月15日です。/, '今年のうちでも年を書く');
+  assert.match(grantToItem({ ...g, end: '2027-01-21' }, new Date('2026-12-31T16:00:00Z')).summary, /締切は2027年1月21日です。/);
+  assert.equal(grantToItem({ ...g, end: null }, NOW).summary, 'Jグランツに掲載された補助金です。対象地域は全国です。');
 });
 
 test('Jグランツ：採択のあとの手続き（交付申請・実績報告・報告・届・請求）と練習用の窓口には印を付け、申し込みそのものには付けない', () => {
@@ -257,4 +258,35 @@ test('金額の表示', () => {
   assert.equal(formatYen(2_700_000_000), '27億円');
   assert.equal(formatYen(250_000_000), '2億5,000万円');
   assert.equal(formatYen(2_000_000), '200万円');
+});
+
+test('説明の文：規則で作る説明（閣議案件・意見募集・補助金・国会の議案）は、どの文も、です・ますで終える（画面のほかの文と同じ形）', () => {
+  const plain: string[] = [];
+  const look = (where: string, summary: string) => {
+    const s = plainSentence(summary);
+    if (s !== null) plain.push(`${where}：${s}`);
+  };
+  // 閣議案件：ページのすべての欄と印の組み合わせ（説明の1文目）と、まとめた案件の2文目
+  for (const section of ['公布（法律）', '法律案', '政令', '一般案件', '報告', '配布', '人事'])
+    for (const mark of [undefined, '決定', '了解', '報告'] as const) look(`閣議 ${section}／${mark ?? '印なし'}`, cabinetItem('〇〇について', '内閣府', section, mark, '2026-12-04').how);
+  for (const page of ['kakugi-meeting.html', 'kakugi-meeting-old.html', 'kakugi-sections-2026111701.html', 'kakugi-sections-2026120101.html'])
+    for (const i of kakugiToItems(parseKakugiMeeting(utf8(page)), '2026120101', 'https://example.go.jp/k.html', NOW)) look(i.id, i.summary);
+  const many = Array.from({ length: 5 }, (_, i) => ({ section: '一般案件', title: `令和7年度の報告${i}を国会に提出することについて（決定）`, raw: `令和７年度の報告${i}`, ministry: '財務省' }));
+  look('閣議 まとめた案件', kakugiToItems(many, '2026112001', 'https://example.go.jp/k.html', NOW)[0].summary);
+  // 意見募集：締切と分野のある・ない案件
+  for (const i of pubcommentItems(parseFeed(utf8('pubcomment.xml')).entries, NOW)) look(i.id, i.summary);
+  // 補助金：締切のある・ない補助金
+  const body = JSON.parse(utf8('jgrants.json')) as { result: Record<string, unknown>[] };
+  for (const g of body.result.map(grantFromApi).filter(g => g !== null)) {
+    look(g.id, grantToItem(g, NOW).summary);
+    look(`${g.id} 締切なし`, grantToItem({ ...g, end: null }, NOW).summary);
+  }
+  // 国会の議案：審議中・成立・公布（法律の番号のかっこ）・持ち越し（付託だけ）・出来事なし
+  const keika = (name: string) => parseKeika(sjis(name));
+  look('議案 審議中', billToItem(row({ title: keika('shugiin-keika-pending.html')['議案件名'], status: '参議院で審議中' }), keika('shugiin-keika-pending.html'), NOW).summary);
+  look('議案 公布', billToItem(row({ no: '9', title: keika('shugiin-keika-promulgated.html')['議案件名'], status: '成立' }), keika('shugiin-keika-promulgated.html'), NOW).summary);
+  look('議案 成立', billToItem(row({ no: '9', title: '〇〇法案', status: '成立' }), keika('shugiin-keika-pending.html'), NOW).summary);
+  look('議案 持ち越し', billToItem(row({ kind: '衆法', kaiji: '221', title: keika('shugiin-keika-carried.html')['議案件名'], status: '衆議院で審議中' }), keika('shugiin-keika-carried.html'), NOW).summary);
+  look('議案 出来事なし', billToItem(row({ kind: '参法', title: '〇〇法案', status: '参議院で審議中' }), {}, NOW).summary);
+  assert.deepEqual(plain, []);
 });

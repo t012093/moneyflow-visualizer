@@ -6,7 +6,7 @@ import type { UpdateItem } from '../../shared/types.ts';
 import { importanceOf, STAGES, type StagedType } from './classify.ts';
 import { ENRICH_MODEL } from './config.ts';
 import type { PoliteClient } from './http.ts';
-import { jaDate } from './sources/wording.ts';
+import { jaDate, plainSentence } from './sources/wording.ts';
 import { squash, toHalfWidth, truncate } from './text.ts';
 
 /**
@@ -17,10 +17,10 @@ import { squash, toHalfWidth, truncate } from './text.ts';
 
 const Enriched = z.object({
   title: z.string().describe('何が起きたかが分かる題。40字以内。発表にない評価の言葉は入れない'),
-  summary: z.string().describe('1〜2文の要約。数字や日付は本文にあるものだけ'),
-  what: z.string().describe('何が変わるか。本文から分からなければ「発表からは分かりません」'),
-  who: z.string().describe('だれに関係するか'),
-  when: z.string().describe('いつからか、いつまでか'),
+  summary: z.string().describe('1〜2文の要約。です・ますで書く。数字や日付は本文にあるものだけ'),
+  what: z.string().describe('何が変わるか。です・ますで書く。本文から分からなければ「発表からは分かりません」'),
+  who: z.string().describe('だれに関係するか。です・ますで書く'),
+  when: z.string().describe('いつからか、いつまでか。です・ますで書く'),
   type: z.enum(['law', 'budget', 'tax', 'system', 'grant', 'news']),
   theme: z.enum(['social', 'debt', 'local', 'defense', 'infra', 'edu', 'industry', 'other', 'whole']),
   importance: z.number().describe('0〜100。暮らしやお金の流れへの影響が大きいほど高く'),
@@ -33,6 +33,7 @@ const SYSTEM = [
   '与えられた題と本文だけを根拠にしてください。本文にない数字、日付、評価を足してはいけません。',
   '政策への賛否や、良い・悪いの判断は書きません。事実と仕組みだけを書きます。',
   '役所の言い回しは、意味を変えずに、短い日常の言葉に直します。',
+  '要約と「何が変わる／だれに関係／いつから」は、どの文も、です・ますで終えます（「…を決定しました。」「…が対象です。」「2027年4月1日からです。」）。「…した。」「…である。」や、名詞だけ（「…の公募。」）で文を終えません。',
   '分類の意味：law=法律、budget=予算・決算・予備費、tax=税、system=制度・計画・政令・意見募集、grant=補助金などの公募、news=それ以外。',
   '分野の意味：social=年金・医療・介護・子育て、debt=国債、local=地方、defense=防衛、infra=公共事業・防災、edu=教育・科学、industry=産業・エネルギー・農業、whole=予算全体・税、other=その他。',
   '書いた題と文は保存されて、締切を過ぎたあとも何か月も読まれます。だから「受付中」「募集中」「受け付けています」「募集しています」「申請できます」のような、いま受け付けているかどうかを表す言い方は書きません。いつまでかは、締切の日付で書きます。',
@@ -144,6 +145,18 @@ const NO_YEAR = /(?<!\d)(?<!(?:\d|元|同|翌)\s*年\s*)\d{1,2}\s*月\s*(?:\d{1,
 const RELATIVE = /本日|今日|明日|あす|今週|来週|今月|来月|今年|来年/;
 
 /**
+ * AIの説明と「何が／だれに／いつ」が、です・ますで書かれていなければ、です・ますで終わっていない文を返す（なければ null）。
+ * 画面では、規則で作った説明や人が書いた説明（どれも、です・ます）と並ぶので、ほかの形の文は使わない（enrichItems が規則の文のまま残す）
+ */
+export function plainWording(r: EnrichedFields): string | null {
+  for (const t of [r.summary, r.what, r.who, r.when]) {
+    const plain = plainSentence(t.trim());
+    if (plain) return plain;
+  }
+  return null;
+}
+
+/**
  * AIの文（題・説明・何が／だれに／いつ）に、保存した文に書いてはいけない言い方があれば、その言い方を返す（なければ null）。
  * ・いま受け付けているかどうか（受付中・募集中など）は、どの項目でも書かない
  * ・締切のある項目（締切の欄がある、Jグランツ・意見募集、公募）では、いま申し込めるという言い方と、年の分からない日付も書かない
@@ -165,7 +178,8 @@ export interface EnrichOptions {
 
 /**
  * 重要度の高い順に、まだ規則のままの項目をAIで整える。失敗した項目はそのまま残す。
- * AIの文に、日がたつと正しくなくなる言い方（staleWording）があれば、その項目はAIの文を使わず、規則で作った題と説明のまま残す。
+ * AIの文に、日がたつと正しくなくなる言い方（staleWording）があるか、説明などが、です・ますで書かれていなければ（plainWording）、
+ * その項目はAIの文を使わず、規則で作った題と説明のまま残す。
  * http には、資料を集める段と共有するページの入れ物（derive/pages.ts の PageCache）も渡せる。同じページは1回の実行で1度だけ取る。
  */
 export async function enrichItems(items: UpdateItem[], enricher: Enricher, http: Pick<PoliteClient, 'get'>, opts: EnrichOptions): Promise<{ items: UpdateItem[]; done: number }> {
@@ -187,6 +201,11 @@ export async function enrichItems(items: UpdateItem[], enricher: Enricher, http:
       const stale = staleWording(item, r);
       if (stale) {
         opts.log(`AIの文に「${stale}」という、日がたつと正しくなくなる書き方があったので、規則で作った題と説明のまま残します: ${item.id}`);
+        continue;
+      }
+      const plain = plainWording(r);
+      if (plain) {
+        opts.log(`AIの文「${plain}」が、です・ますで書かれていなかったので、規則で作った題と説明のまま残します: ${item.id}`);
         continue;
       }
       out.set(item.id, applyEnrichment(item, r));

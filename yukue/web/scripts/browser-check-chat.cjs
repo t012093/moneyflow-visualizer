@@ -616,14 +616,14 @@ async function runOne(browser, c, size, scheme, where) {
     /*
      * 動きの段階：データに段階があるときだけ言う（収集の規則は、題か説明に段階を言うことばがあるときと、閣議で決めた案件にだけ段階を付ける：
      * collector/src/classify.ts。前は、分からない制度の発表にも「検討」を付け、かんたん応答も「（制度・検討）」「いまの段階は「検討」です。」と言っていた）。
-     * 段階の無い制度の発表は「いまの段階は…」の文も、空のかっこも出さない。閣議で決めた・了解した制度の案件（説明が「…の閣議で決定。」）は、
+     * 段階の無い制度の発表は「いまの段階は…」の文も、空のかっこも出さない。閣議で決めた・了解した制度の案件（説明が「…の閣議で決定されました。」）は、
      * データの段階の呼び名で言い、決める前の段階（検討・意見募集）は言わない（どの案件も見るのは 1440px・ライトだけ。ほかは1件）
      */
     {
       const items = JSON.parse(fs.readFileSync(path.join(WEB, 'public/data/updates/latest.json'), 'utf8')).items;
       const bare = items.find(u => !u.noise && u.type === 'system' && !u.stage && !u.qa);
       // かんたん応答は、聞かれた「」の中（はじめの」まで）を題として引くので、題に「」がある案件は、この聞き方では引けない（段階とは別のこと）
-      const cabinet = items.filter(u => !u.noise && u.sourceId === 'kakugi' && u.type === 'system' && /^\d+月\d+日の閣議で(決定|了解)。/.test(u.summary) && !/[「」]/.test(u.title));
+      const cabinet = items.filter(u => !u.noise && u.sourceId === 'kakugi' && u.type === 'system' && /^\d+月\d+日の閣議で(決定|了解)されました。/.test(u.summary) && !/[「」]/.test(u.title));
       if (!bare) skip(where, 'かんたん応答：段階の無い制度の発表', 'データに、段階の無い制度の発表（ふだん外す発表を除く）が無い');
       else {
         await ask(`「${bare.title}」をわかりやすく説明して`);

@@ -21,13 +21,14 @@ const field = (text: string, label: string): string => {
 /**
  * 題・府省・締切・分野から、規則で決まる欄（種類・分野・段階・重要度・説明）を作る。
  * 意見を受け付けているかどうかは日がたつと変わるので、説明には書かず、締切を年つきの日付で書く。
+ * 説明は、です・ますで書く（「…の案件です。締切は2027年1月5日です。分野は環境保全です。」。wording.ts の plainSentence）
  */
 function caseFields(title: string, ministry: string, deadline: string | undefined, category: string) {
   const stage = stageOf('system', 1);
   return {
     type: 'system' as const,
     theme: themeOf(`${title} ${category}`, ministry),
-    summary: `意見募集（パブリック・コメント）の案件です。${deadline ? `締切は${jaDate(deadline)}。` : ''}${category ? `分野：${category}。` : ''}`,
+    summary: `意見募集（パブリック・コメント）の案件です。${deadline ? `締切は${jaDate(deadline)}です。` : ''}${category ? `分野は${category}です。` : ''}`,
     stage,
     importance: importanceOf('system', stage, title, undefined, false)
   };
@@ -74,11 +75,11 @@ export function pubcommentItems(entries: FeedEntry[], now: Date, log?: (msg: str
 
 /**
  * 前に作った項目を、いまの決まりで作り直す。通信はせず、項目に残っている値（題・府省・締切・説明の中の分野）だけを使う。
- * 人やAIが整えた項目は、そのまま。
+ * 説明の分野は、です・ますにそろえる前の書き方（「分野：環境保全。」）からも読む。人やAIが整えた項目は、そのまま。
  */
 export function rederiveCaseItem(item: UpdateItem): UpdateItem {
   if (item.enriched !== 'rules') return item;
-  const category = /分野：(.+?)。/.exec(item.summary)?.[1] ?? '';
+  const category = /分野(?:：|は)(.+?)(?:です)?。/.exec(item.summary)?.[1] ?? '';
   return { ...item, ...caseFields(item.title, item.ministry, item.deadline, category) };
 }
 

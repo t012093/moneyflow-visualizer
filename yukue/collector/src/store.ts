@@ -6,6 +6,7 @@ import { KEEP_DAYS, KEEP_DAYS_LOW, KEEP_DAYS_MID, KEEP_DAYS_NOISE, LATEST_LIMIT 
 import { rederiveGrantItem } from './sources/jgrants.ts';
 import { rederiveKakugiItem } from './sources/kakugi.ts';
 import { rederiveCaseItem } from './sources/pubcomment.ts';
+import { billSummaryAgain } from './sources/shugiin.ts';
 import { classifyFor, type ClassifyDef } from './sources/rss.ts';
 import type { CollectorState } from './sources/types.ts';
 import { addDays, jstDate, lawName, plainKanji, plainRadical, plainStrings, RADICALS } from './text.ts';
@@ -317,15 +318,19 @@ const REDERIVE: Record<string, (item: UpdateItem) => UpdateItem | null> = {
 };
 
 /**
- * 国会の議案の項目。成立・公布したものは、題を法律の名前にする（集めたときと同じ決まり。
- * 成立を記録したあとは、経過が次に変わるまで読み直さないので、前の決まりで付けた題をここで直す）。AIや人が整えた題には触らない
+ * 国会の議案の項目。説明は、いまの書き方（です・ます）にする（billSummaryAgain。出来事といまの状態は、説明の文のまま）。
+ * 成立・公布したものは、題を法律の名前にする（集めたときと同じ決まり。
+ * 成立を記録したあとは、経過が次に変わるまで読み直さないので、前の決まりで付けた題をここで直す）。AIや人が整えた題と説明には触らない
  */
 function rederiveBillItem(item: UpdateItem): UpdateItem {
-  if (item.enriched !== 'rules' || (item.stage?.label !== '成立' && item.stage?.label !== '公布')) return item;
+  if (item.enriched !== 'rules') return item;
+  const summary = billSummaryAgain(item.summary);
+  const said = summary === item.summary ? item : { ...item, summary };
+  if (item.stage?.label !== '成立' && item.stage?.label !== '公布') return said;
   const original = item.originalTitle ?? item.title;
   const title = lawName(original);
-  if (title === item.title) return item;
-  return { ...item, title, ...(title !== original ? { originalTitle: original } : {}) };
+  if (title === item.title) return said;
+  return { ...said, title, ...(title !== original ? { originalTitle: original } : {}) };
 }
 
 /**
@@ -333,7 +338,7 @@ function rederiveBillItem(item: UpdateItem): UpdateItem {
  * 規則を直したあとに reclassify コマンドで当てる。
  * 対象は、規則で分類した項目（フィードや新着ページから集めたもの）と、Jグランツ・パブリック・コメントの項目。
  * 閣議案件は、一般案件などの種類と段階を（公布・法律案・政令の欄は、欄で段階が決まるので触らない）。
- * 国会の議案は、成立・公布したものの題だけを直す。人やAIが整えたものは触らない。
+ * 国会の議案は、説明をいまの書き方にし、成立・公布したものの題を直す。人やAIが整えたものは触らない。
  * changed は作り直して中身が変わったもの、removed は一覧から外したもの。
  */
 export function reclassify(items: UpdateItem[], defs: Map<string, ClassifyDef>): { items: UpdateItem[]; changed: UpdateItem[]; removed: UpdateItem[] } {
@@ -413,6 +418,25 @@ export function archiveFiles(dataDir: string): string[] {
 /** 月ごとの保管用ファイルに入っている項目を、すべて読む。 */
 export function readArchive(dataDir: string): UpdateItem[] {
   return archiveFiles(dataDir).flatMap(f => readJson<UpdatesFile>(f, { generatedAt: '', items: [] }).items);
+}
+
+/**
+ * 議案の記録（state/gian.json）に残した法案の項目（人が書いた動きの陰になって一覧には出さないが、案件の一覧はこれから組み立てる）にも、
+ * いまの規則を当て直す（reclassify コマンドと collect。通信はしない）。記録のほかの欄（いまの状態・経過の出来事）には触らない。
+ * write が false のときは書き出さず、変わる項目を返すだけ
+ */
+export function reclassifyHiddenBills(dataDir: string, defs: Map<string, ClassifyDef>, write: boolean): UpdateItem[] {
+  const file = join(dataDir, 'state/gian.json');
+  const gian = readJson<CollectorState['gian']>(file, {});
+  const changed: UpdateItem[] = [];
+  const next = Object.fromEntries(Object.entries(gian).map(([id, g]) => {
+    const r = g.item ? reclassify([g.item], defs) : null;
+    if (!r?.changed.length) return [id, g];
+    changed.push(r.changed[0]!);
+    return [id, { ...g, item: r.changed[0] }];
+  }));
+  if (write && changed.length) writeJson(file, next);
+  return changed;
 }
 
 /**

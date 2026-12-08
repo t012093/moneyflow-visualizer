@@ -926,10 +926,10 @@ async function run() {
         check(where, '段階の無い制度の発表：種類は「制度」のまま', (await text(`${card} .up-type`)).trim() === '制度', undefined);
         await page.fill('#upQ', '');
       }
-      // 閣議で決めた・了解した制度の案件（集めたときの説明が「…の閣議で決定。」「…の閣議で了解。」）は、決める前の段階（検討・意見募集）を言わない。
+      // 閣議で決めた・了解した制度の案件（集めたときの説明が「…の閣議で決定されました。」「…の閣議で了解されました。」）は、決める前の段階（検討・意見募集）を言わない。
       // 行の札があり、目盛りの印は3つめ（決定）かそのあと。開いた中の並びにも、印（【】）が1つだけ（前は、規則が分からないときの「検討」を、
       // 「12月4日の閣議で決定。」のすぐ横に出していた）
-      const cabinet = visible.filter(u => u.sourceId === 'kakugi' && u.type === 'system' && /^\d+月\d+日の閣議で(決定|了解)。/.test(u.summary));
+      const cabinet = visible.filter(u => u.sourceId === 'kakugi' && u.type === 'system' && /^\d+月\d+日の閣議で(決定|了解)されました。/.test(u.summary));
       if (!cabinet.length) skip(where, '閣議で決めた制度の案件：決める前の段階を言わない', 'データに、閣議で決めた・了解した制度の案件（ふだん外す発表を除く）が無い');
       else {
         await page.fill('#upQ', '閣議で');
@@ -955,10 +955,10 @@ async function run() {
         check(where, '閣議で決めた制度の案件：開いた中の段階の並びに、印が1つ', (track.match(/【/g) || []).length === 1 && track.indexOf('【') > track.indexOf('意見募集'), track);
         await page.fill('#upQ', '');
       }
-      // 閣議で配っただけの資料（ページの「配布」の欄。集めたときの説明は「…の閣議で、資料として配布。」）は、決めたことではない。
+      // 閣議で配っただけの資料（ページの「配布」の欄。集めたときの説明は「…の閣議で、資料として配布されました。」）は、決めたことではない。
       // 行に段階の札と目盛りを出さず、開いた中にも「段階：」の行と「決定」を出さない（前は、印の無い案件をすべて「閣議で決定」と書き、
       // 「労働力調査報告」に閣議決定の札を付けていた）。定型の扱いなので、「すべての発表を表示」で見る
-      const handed = data.updates.items.find(u => u.sourceId === 'kakugi' && /^\d+月\d+日の閣議で、資料として配布。/.test(u.summary));
+      const handed = data.updates.items.find(u => u.sourceId === 'kakugi' && /^\d+月\d+日の閣議で、資料として配布されました。/.test(u.summary));
       if (!handed) skip(where, '閣議で配った資料：段階も「決定」も言わない', 'データに、閣議で配った資料が無い（定型の扱いで、7日で一覧から外れる）');
       else {
         const card = `[id="up-${handed.id}"]`;

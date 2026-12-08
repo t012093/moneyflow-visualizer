@@ -56,7 +56,7 @@ test('段階：制度は、題と説明のことばが言う段階だけ', () =>
   assert.equal(stage('〇〇制度の運用に関する省令案について'), '検討', '省令案は、決まる前の下書き');
   // 開始：「施行規則」「施行令」は法令の名前で、始まったことではない
   assert.equal(stage('土壌汚染対策法施行規則の一部を改正する省令等の公布について', '', '環境省'), '決定');
-  assert.equal(stage('「特定外来生物による生態系等に係る被害の防止に関する法律施行令の一部を改正する政令」の閣議決定について', '', '環境省'), '決定');
+  assert.equal(stage('「特定外来生物による生態系等に係る被害の防止に関する法律施行令の一部を改正する政令」の閣議決定について', '', '環境省'), '政令を決定', '閣議案件の政令の欄と同じ');
   assert.equal(stage('こども誰でも通園制度の運用を開始しました', '', 'こども家庭庁'), '開始');
   // 決定：「公表」だけでは決めたとは言えない（議事録や調査の結果）。決めた・改訂したと書いてあれば決定
   assert.equal(stage('金融審議会「保険制度ワーキング・グループ」（第2回）議事録について公表しました。', '', '金融庁'), null);
@@ -138,14 +138,14 @@ test('閣議案件：閣議で決めた案件は「閣議決定」。答弁書�
     { section: '一般案件', title: '〇〇白書について（報告）', raw: '白書', ministry: '（内閣府）' }
   ], '2026120401', url, NOW);
   const [plan, answer, agreed, report] = items;
-  assert.deepEqual([plan.type, plan.stage?.label, plan.stage?.index, plan.summary], ['system', '閣議決定', 2, '12月4日の閣議で決定。'], '題に「基本方針」があって規則が制度と読んでも、閣議で決めたなら閣議決定');
+  assert.deepEqual([plan.type, plan.stage?.label, plan.stage?.index, plan.summary], ['system', '閣議決定', 2, '12月4日の閣議で決定されました。'], '題に「基本方針」があって規則が制度と読んでも、閣議で決めたなら閣議決定');
   assert.deepEqual([answer.type, answer.stage?.label, answer.noise], ['system', '閣議決定', true], '題に「制度」があっても、閣議で決めた答弁書');
   assert.equal(agreed.stage?.label, '閣議了解');
-  assert.deepEqual([report.type, report.stage, report.summary], ['system', undefined, '12月4日の閣議で報告。'], '報告は、決めたことではない');
+  assert.deepEqual([report.type, report.stage, report.summary], ['system', undefined, '12月4日の閣議で報告されました。'], '報告は、決めたことではない');
   // ページの「配布」の欄（用語解説：閣議席上に資料を配布するもの）は、印がない。決めたことにしない
   const old = kakugiToItems(parseKakugiMeeting(readFileSync(new URL('./fixtures/kakugi-meeting-old.html', import.meta.url), 'utf8')), '2026010901', url, NOW);
   const handed = old.find(i => i.title === '家計調査報告')!;
-  assert.deepEqual([handed.stage, handed.summary, handed.noise], [undefined, '1月9日の閣議で、資料として配布。', true]);
+  assert.deepEqual([handed.stage, handed.summary, handed.noise], [undefined, '1月9日の閣議で、資料として配布されました。', true]);
   assert.ok(old.filter(i => i !== handed && i.type === 'system').every(i => i.stage), '印のある案件は、決めた・了解した段階');
 });
 
@@ -162,9 +162,16 @@ test('閣議案件：保存した一覧に、いまの決まりを当て直す�
   assert.equal(rederiveKakugiItem(grouped).stage?.label, '閣議決定', 'まとめた案件も');
   const reported = rederiveKakugiItem({ ...base, summary: '12月4日の閣議で報告。' });
   assert.equal(reported.stage, undefined);
-  // 公布・政令の欄は、欄で段階を決めているので触らない。AIが整えた項目にも触らない
-  const order = { ...base, id: 'kakugi:x:1', summary: '12月4日の閣議で、政令を決定。', stage: stageOf('system', 2, '政令を決定') };
+  // 説明の1文目は、です・ますの言い方にする（扱いは同じ）
+  assert.equal(fixed.summary, '12月4日の閣議で決定されました。');
+  assert.equal(rederiveKakugiItem(grouped).summary, '12月4日の閣議で決定されました。同じ種類の案件が、ほかに3件あります。');
+  assert.equal(reported.summary, '12月4日の閣議で報告されました。');
+  // 公布・政令の欄は、欄で段階を決めているので、種類や段階には触らない（前の言い方なら、言い方だけ直す）。AIが整えた項目には触らない
+  const order = { ...base, id: 'kakugi:x:1', summary: '12月4日の閣議で、政令が決定されました。', stage: stageOf('system', 2, '政令を決定') };
   assert.equal(rederiveKakugiItem(order), order);
+  assert.deepEqual(rederiveKakugiItem({ ...order, summary: '12月4日の閣議で、政令を決定。' }), order);
+  assert.deepEqual(rederiveKakugiItem({ ...order, summary: '12月4日の閣議で、公布を決定。' }), { ...order, summary: '12月4日の閣議で、公布が決定されました。' });
+  assert.deepEqual(rederiveKakugiItem({ ...order, summary: '12月4日の閣議で、法律案を決定。国会に提出される。' }), { ...order, summary: '12月4日の閣議で、法律案が決定されました。国会に提出されます。' });
   const ai = { ...base, id: 'kakugi:x:2', enriched: 'ai' as const };
   assert.equal(rederiveKakugiItem(ai), ai);
   // reclassify コマンドが、閣議案件にもこれを当てる
@@ -181,32 +188,32 @@ test('閣議案件：前の決まりが「決定」と書いた配布の欄の�
     stage: stageOf('system', 2, '閣議決定'), links: [{ name: '首相官邸 閣議案件', url: `${pageUrl}#:~:text=%E5%8A%B4` }],
     sourceId: 'kakugi', firstSeen: NOW.toISOString(), importance: 15, noise: true, enriched: 'rules'
   };
-  // 欄が項目に残っていなければ、題の形からは決めない（保存したときの扱いのまま）
-  assert.deepEqual(rederiveKakugiItem(stored), stored, '欄のない項目は、説明の1文目のまま');
+  // 欄が項目に残っていなければ、題の形からは決めない（保存したときの扱いのまま。言い方だけ、です・ますに）
+  assert.deepEqual(rederiveKakugiItem(stored), { ...stored, summary: '12月1日の閣議で決定されました。' }, '欄のない項目は、説明の1文目が言う扱いのまま');
   // その回のページから欄を書き入れると（fill-kakugi）、当て直しで「資料として配布」に戻る
   const [withSection] = fillSections([stored], pageUrl, page).items;
   assert.deepEqual([withSection.section, withSection.mark], ['配布', undefined]);
   const fixed = rederiveKakugiItem(withSection);
-  assert.deepEqual([fixed.summary, fixed.stage, fixed.type, fixed.noise], ['12月1日の閣議で、資料として配布。', undefined, 'system', true]);
+  assert.deepEqual([fixed.summary, fixed.stage, fixed.type, fixed.noise], ['12月1日の閣議で、資料として配布されました。', undefined, 'system', true]);
   assert.deepEqual(rederiveKakugiItem(fixed), fixed, '2回目は変わらない');
-  assert.deepEqual(reclassify([withSection], classifyDefs()).changed.map(i => [i.summary, i.stage]), [['12月1日の閣議で、資料として配布。', undefined]], 'reclassify コマンドも');
+  assert.deepEqual(reclassify([withSection], classifyDefs()).changed.map(i => [i.summary, i.stage]), [['12月1日の閣議で、資料として配布されました。', undefined]], 'reclassify コマンドも');
   // 決めた案件（人事の欄、（決定）の印）は、定型の扱いでも閣議決定のまま
   const honours = { ...stored, id: 'kakugi:2026120101:131c30110112', title: '元大蔵事務官宮城健藏外105名の叙位又は叙勲について' };
   const [honoursFilled] = fillSections([honours], pageUrl, page).items;
   assert.deepEqual([honoursFilled.section, honoursFilled.mark], ['人事', '決定'], 'リンクの位置が合わなくても、案件名（ページの全角の数字は半角にそろえたもの）で合わせる');
-  assert.deepEqual([rederiveKakugiItem(honours).stage?.label, rederiveKakugiItem(honours).summary], ['閣議決定', '12月1日の閣議で決定。']);
-  assert.deepEqual([rederiveKakugiItem(honoursFilled).stage?.label, rederiveKakugiItem(honoursFilled).summary], ['閣議決定', '12月1日の閣議で決定。']);
+  assert.deepEqual([rederiveKakugiItem(honours).stage?.label, rederiveKakugiItem(honours).summary], ['閣議決定', '12月1日の閣議で決定されました。']);
+  assert.deepEqual([rederiveKakugiItem(honoursFilled).stage?.label, rederiveKakugiItem(honoursFilled).summary], ['閣議決定', '12月1日の閣議で決定されました。']);
   // 定型でない案件も、題の書き方だけでは配布にしない
   const decided: UpdateItem = { ...stored, title: '〇〇基本方針', importance: 63 };
   delete decided.noise;
-  assert.equal(rederiveKakugiItem(decided).summary, '12月1日の閣議で決定。');
-  // 了解・報告と書いた案件は、そのまま
-  assert.equal(rederiveKakugiItem({ ...stored, summary: '12月1日の閣議で報告。' }).summary, '12月1日の閣議で報告。');
+  assert.equal(rederiveKakugiItem(decided).summary, '12月1日の閣議で決定されました。');
+  // 了解・報告と書いた案件は、その扱いのまま
+  assert.equal(rederiveKakugiItem({ ...stored, summary: '12月1日の閣議で報告。' }).summary, '12月1日の閣議で報告されました。');
   // ページを読んで確かめた回の外では、題の形だけで「配布」と書き換えない（いまの決まりで集めた「決定」は、そのまま）
   for (const title of ['〇〇外3名の叙位又は叙勲', '衆議院議員〇〇提出〇〇に関する質問に対する答弁書']) {
     const later: UpdateItem = { ...stored, id: 'kakugi:2026120801:0123456789ab', date: '2026-12-08', title, summary: '12月8日の閣議で決定。' };
     const again = rederiveKakugiItem(later);
-    assert.deepEqual([again.summary, again.stage?.label], ['12月8日の閣議で決定。', '閣議決定'], title);
+    assert.deepEqual([again.summary, again.stage?.label], ['12月8日の閣議で決定されました。', '閣議決定'], title);
   }
   // 見分けのもとにした、ページの書き方：テストの2つのページでは、印のある欄（一般案件・国会提出案件・人事）の案件の名前は
   // 「…について」で終わり、配布の欄の資料はそうでない
@@ -221,28 +228,28 @@ test('閣議案件：集めるときに欄と印を項目に残し、当て直�
   const pageUrl = 'https://www.kantei.go.jp/jp/kakugi/2026/kakugi-2026120101.html';
   const items = kakugiToItems(parseKakugiMeeting(readFileSync(new URL('./fixtures/kakugi-sections-2026120101.html', import.meta.url), 'utf8')), '2026120101', pageUrl, NOW);
   assert.deepEqual(items.map(i => [i.section, i.mark ?? null, i.summary, i.stage?.label ?? null]), [
-    ['一般案件', '決定', '12月1日の閣議で決定。', '閣議決定'],
-    ['国会提出案件', '決定', '12月1日の閣議で決定。', '閣議決定'],
-    ['国会提出案件', '決定', '12月1日の閣議で決定。', '閣議決定'],
-    ['政令', '決定', '12月1日の閣議で、政令を決定。', '政令を決定'],
-    ['人事', '決定', '12月1日の閣議で決定。', '閣議決定'],
-    ['配布', null, '12月1日の閣議で、資料として配布。', null]
+    ['一般案件', '決定', '12月1日の閣議で決定されました。', '閣議決定'],
+    ['国会提出案件', '決定', '12月1日の閣議で決定されました。', '閣議決定'],
+    ['国会提出案件', '決定', '12月1日の閣議で決定されました。', '閣議決定'],
+    ['政令', '決定', '12月1日の閣議で、政令が決定されました。', '政令を決定'],
+    ['人事', '決定', '12月1日の閣議で決定されました。', '閣議決定'],
+    ['配布', null, '12月1日の閣議で、資料として配布されました。', null]
   ]);
   assert.equal(items[5].title, '労働力調査報告', '印のない資料の名前はそのまま');
   for (const i of items) assert.deepEqual(rederiveKakugiItem(i), i, `当て直しても同じ：${i.title}`);
   assert.deepEqual(cabinetMismatches(items), []);
   // 欄があれば、説明の1文目が言う扱いより、欄と印が先（前の決まりで「決定」と書いた資料も、欄から「資料として配布」に戻る）。2文目からは残す
   const handed = { ...items[5], summary: '12月1日の閣議で決定。同じ種類の案件が、ほかに3件あります。', stage: stageOf('system', 2, '閣議決定') };
-  assert.deepEqual([rederiveKakugiItem(handed).summary, rederiveKakugiItem(handed).stage], ['12月1日の閣議で、資料として配布。同じ種類の案件が、ほかに3件あります。', undefined]);
+  assert.deepEqual([rederiveKakugiItem(handed).summary, rederiveKakugiItem(handed).stage], ['12月1日の閣議で、資料として配布されました。同じ種類の案件が、ほかに3件あります。', undefined]);
   // 了解の印なら閣議了解。報告の欄・印なら段階なし
   assert.equal(rederiveKakugiItem({ ...items[0], mark: '了解' }).stage?.label, '閣議了解');
-  assert.equal(rederiveKakugiItem({ ...items[0], mark: '了解' }).summary, '12月1日の閣議で了解。');
-  assert.deepEqual([rederiveKakugiItem({ ...items[0], mark: '報告' }).summary, rederiveKakugiItem({ ...items[0], mark: '報告' }).stage], ['12月1日の閣議で報告。', undefined]);
-  // 欄のない項目（欄を保存する前に集め、ページを読み直せなかったもの）は、説明の1文目のまま
+  assert.equal(rederiveKakugiItem({ ...items[0], mark: '了解' }).summary, '12月1日の閣議で了解されました。');
+  assert.deepEqual([rederiveKakugiItem({ ...items[0], mark: '報告' }).summary, rederiveKakugiItem({ ...items[0], mark: '報告' }).stage], ['12月1日の閣議で報告されました。', undefined]);
+  // 欄のない項目（欄を保存する前に集め、ページを読み直せなかったもの）は、説明の1文目が言う扱いのまま（言い方だけ、です・ますに）
   const bare = { ...items[5], summary: '12月1日の閣議で決定。', stage: stageOf('system', 2, '閣議決定') };
   delete bare.section;
-  assert.deepEqual(rederiveKakugiItem(bare), { ...bare, importance: rederiveKakugiItem(bare).importance });
-  assert.equal(rederiveKakugiItem(bare).summary, '12月1日の閣議で決定。');
+  assert.deepEqual(rederiveKakugiItem(bare), { ...bare, summary: '12月1日の閣議で決定されました。', importance: rederiveKakugiItem(bare).importance });
+  assert.equal(rederiveKakugiItem(bare).summary, '12月1日の閣議で決定されました。');
 });
 
 test('閣議案件：閣議で決めた案件はちょうどその段階、報告と配った資料は題のことばがあっても段階なし', () => {
@@ -251,17 +258,17 @@ test('閣議案件：閣議で決めた案件はちょうどその段階、報�
     return [i.type, i.stage?.label ?? null, i.summary];
   };
   // 税の段階の並びには「閣議決定」がある。題の「大綱」で「与党大綱」にしない
-  assert.deepEqual(at('令和9年度税制改正の大綱について', '決定'), ['tax', '閣議決定', '12月26日の閣議で決定。']);
+  assert.deepEqual(at('令和9年度税制改正の大綱について', '決定'), ['tax', '閣議決定', '12月26日の閣議で決定されました。']);
   // 始めると決めたのであって、始まったのではない
-  assert.deepEqual(at('〇〇制度の運用を開始することについて', '決定'), ['system', '閣議決定', '12月26日の閣議で決定。']);
-  assert.deepEqual(at('〇〇制度の運用を開始することについて', '了解'), ['system', '閣議了解', '12月26日の閣議で了解。']);
+  assert.deepEqual(at('〇〇制度の運用を開始することについて', '決定'), ['system', '閣議決定', '12月26日の閣議で決定されました。']);
+  assert.deepEqual(at('〇〇制度の運用を開始することについて', '了解'), ['system', '閣議了解', '12月26日の閣議で了解されました。']);
   // 予算の並び（概算要求・政府案・国会審議・成立・執行・決算）には閣議の段階がないので、題のことばのまま
-  assert.deepEqual(at('令和9年度予算編成の基本方針について', '決定'), ['budget', '編成中', '12月26日の閣議で決定。']);
+  assert.deepEqual(at('令和9年度予算編成の基本方針について', '決定'), ['budget', '編成中', '12月26日の閣議で決定されました。']);
   // 報告・配布：題が段階のことばを言っていても、閣議で決めたのではない
-  assert.deepEqual(at('令和9年度税制改正の大綱について', '報告'), ['tax', null, '12月26日の閣議で報告。']);
-  assert.deepEqual(at('〇〇制度の運用を開始することについて', undefined, '報告'), ['system', null, '12月26日の閣議で報告。']);
-  assert.deepEqual(at('令和9年度予算編成の基本方針', undefined, '配布'), ['budget', null, '12月26日の閣議で、資料として配布。']);
-  assert.deepEqual(at('〇〇制度の運用開始', undefined, '配布'), ['system', null, '12月26日の閣議で、資料として配布。']);
+  assert.deepEqual(at('令和9年度税制改正の大綱について', '報告'), ['tax', null, '12月26日の閣議で報告されました。']);
+  assert.deepEqual(at('〇〇制度の運用を開始することについて', undefined, '報告'), ['system', null, '12月26日の閣議で報告されました。']);
+  assert.deepEqual(at('令和9年度予算編成の基本方針', undefined, '配布'), ['budget', null, '12月26日の閣議で、資料として配布されました。']);
+  assert.deepEqual(at('〇〇制度の運用開始', undefined, '配布'), ['system', null, '12月26日の閣議で、資料として配布されました。']);
 });
 
 test('閣議案件：保存した項目に、その回のページの欄と印を、リンクの位置か案件名で合わせて書き入れる', () => {
@@ -303,7 +310,9 @@ test('閣議案件のデータの確かめ：配った資料や報告に段階�
   assert.equal(cabinetMismatches([{ ...items[0], stage: stageOf('system', 3) }]).length, 1);
   assert.equal(cabinetMismatches([{ ...items[0], type: 'tax', stage: stageOf('tax', 1) }]).length, 1);
   assert.equal(cabinetMismatches([{ ...items[0], summary: '12月1日の閣議で報告。' }]).length, 1);
-  assert.match(cabinetMismatches([{ ...items[0], mark: '了解' }]).join(), /説明の1文目が「…の閣議で了解。」ではありません。段階が「閣議了解」ではありません（閣議決定）$/, '印が了解なのに、決定と書いてある');
+  assert.match(cabinetMismatches([{ ...items[0], mark: '了解' }]).join(), /説明の1文目が「…の閣議で了解されました。」ではありません。段階が「閣議了解」ではありません（閣議決定）$/, '印が了解なのに、決定と書いてある');
+  // です・ますにそろえる前の言い方のままなら知らせる（reclassify で直す）
+  assert.match(cabinetMismatches([{ ...items[0], summary: '12月1日の閣議で決定。' }]).join(), /説明の1文目が「…の閣議で決定されました。」ではありません$/);
   // 予算の並びには閣議の段階がないので、段階の名前は見ない。欄を持たない項目・AIが整えた項目・公布などの欄は見ない
   assert.deepEqual(cabinetMismatches([{ ...items[0], type: 'budget', stage: stageOf('budget', 5) }]), []);
   const bare = { ...old };
@@ -312,12 +321,12 @@ test('閣議案件のデータの確かめ：配った資料や報告に段階�
 });
 
 /**
- * 段階の表：[題, 説明, 付くはずの段階（なければ null）, 種類（確かめるときだけ）]。
+ * 段階の表：[題, 説明, 付くはずの段階（なければ null）, 種類（確かめるときだけ）, 重要度（確かめるときだけ）]。
  * 前半は、検証で見つかった読み違いの形（終わった意見募集を「意見募集」と読む、決まった結びの句で段階を落とす、
  * 予定・求め・条件・打ち消し・話題の名前で段階を付ける）。後半は、yukue/data に入っている実際の題と説明で、
  * 規則を締めても、本当に起きた段階を落とさないことを確かめる（いまの規則が付ける段階のまま）
  */
-type Row = [title: string, summary: string, stage: string | null, type?: string];
+type Row = [title: string, summary: string, stage: string | null, type?: string, importance?: number];
 const TABLE: [group: string, rows: Row[]][] = [
   ['意見募集の結果は、もう募集していない（かっこの別名や「について」をはさんでも、説明の文がこれからの形でも）', [
     ['「〇〇基本方針の改定案」に対する意見募集（パブリック・コメント）の結果について', '', null, 'system'],
@@ -339,7 +348,11 @@ const TABLE: [group: string, rows: Row[]][] = [
     // 結果を踏まえて決めた・公布したなら、同じ文の公布も読む（前は、結果のことばだけを読んで公布を落としていた）。決める前なら段階なし
     ['〇〇省令案に関する意見募集について', '意見募集の結果を踏まえ、省令を公布しました。', '決定', 'system'],
     ['〇〇省令案に関する意見募集について', '意見募集の結果を公表するとともに、省令を公布しました。', '決定', 'system'],
-    ['〇〇省令案に関する意見募集について', '意見募集の結果を踏まえ、省令を改正します。', null, 'system']
+    ['〇〇省令案に関する意見募集について', '意見募集の結果を踏まえ、省令を改正します。', null, 'system'],
+    // いま開いている意見募集の知らせによくある、寄せられた意見の扱いや、結果をいつ出すかの文は、結果の知らせではない（2回目の検証で指摘：前は段階を落としていた）
+    ['〇〇省令案に関する意見募集について', '〇〇省令案について、広く国民の皆様から御意見を募集します。本意見募集に寄せられた御意見は、氏名等を除き公表することがあります。', '意見募集', 'system'],
+    ['〇〇省令案に関する意見募集について', '〇〇省令案について、御意見を募集します。前回の意見募集で寄せられた御意見を反映しています。', '意見募集', 'system'],
+    ['〇〇省令案に関する意見募集について', '〇〇省令案について、御意見を募集します。意見募集の結果については、後日公表します。', '意見募集', 'system']
   ]],
   ['「…しましたので、お知らせします」は、結びの前の句の形で読む', [
     ['〇〇基本方針について', '〇〇基本方針を決定しましたので、お知らせします。', '決定', 'system'],
@@ -394,23 +407,61 @@ const TABLE: [group: string, rows: Row[]][] = [
     // 実際の題と説明（保存した一覧の、消費税の法案）。「成立すれば」は条件で、成立したのではない（題の「参議院で審議中」は読む）
     ['飲食料品の消費税率を1%に下げる法案、参議院で審議中', '成立すれば2027年4月から2年間。', '国会審議', 'tax']
   ]],
+  // 2回目の検証で見つかった、同じ類の残りの言い回し（法律と予算の形は、情報源が書けば、きょうの3件の先頭に来る）。見張りのことばは、これで閉じる
+  ['題：断念・ならず・不透明・越年・「を前に」と、「は」「が」「、」のすぐあとの日付や時期（過去の形がないもの）は、段階にしない', [
+    ['〇〇法案の成立は不透明', '', null, 'law'],
+    ['〇〇法の一部を改正する法律の施行は令和10年4月1日', '', null, 'law'],
+    ['〇〇基本方針の決定は12月下旬', '', null, 'system'],
+    ['〇〇基本方針の決定、12月下旬の見込み', '', null, 'system'],
+    ['〇〇基本方針の決定を断念', '', null, 'system'],
+    ['〇〇基本方針の決定ならず', '', null, 'system'],
+    ['〇〇基本方針、決定は越年へ', '', null, 'system'],
+    ['〇〇制度の開始は令和10年4月', '', null, 'system'],
+    ['〇〇制度の開始、来年4月に', '', null, 'system'],
+    ['〇〇制度の開始を前に説明会', '', null, 'system'],
+    ['〇〇制度の開始は4月から', '', null, 'system']
+  ]],
+  ['題：起きたことを言う形は、日付や時期があっても段階にする（上の見張りが、本当の段階を落とさない）', [
+    ['〇〇基本方針を決定しました', '', '決定', 'system'],
+    ['〇〇法の一部を改正する法律が成立', '', '成立', 'law'],
+    ['〇〇法の一部を改正する法律の施行について', '', '施行', 'law'],
+    ['〇〇法の一部を改正する法律が令和8年4月1日に施行されました', '', '施行', 'law'],
+    ['〇〇法の一部を改正する法律の施行は令和8年4月1日でした', '', '施行', 'law'],
+    ['〇〇制度の開始は4月1日でした', '', '開始', 'system'],
+    ['〇〇基本方針の決定は12月5日に行われました', '', '決定', 'system'],
+    // 「、」のあとの日付のあとに、別のことが続く形は、前のことばは起きたこと。「5年ぶり」は時期ではない
+    ['〇〇法の一部を改正する法律が成立、来年4月施行', '', '成立', 'law'],
+    ['〇〇基本計画の策定は5年ぶり', '', '決定', 'system']
+  ]],
   // 実際の題（国土交通省のトップページの報道発表。fixtures/list-mlit.html）。法律の名前があっても、閣議で決めたのは政令で、法律はもう成立している。
-  // 法律の段階の「閣議決定」（国会に出す前の法律案）にはせず、首相官邸の閣議案件のページの政令の欄と同じに読む
+  // 法律の段階の「閣議決定」（国会に出す前の法律案）にはせず、首相官邸の閣議案件のページの政令の欄と同じに読む。
+  // 重要度も、閣議案件の政令の欄と同じ（42。施行期日を定める政令は、細目の決まりなので20）
   ['閣議で政令を決めた（府省の発表）は、閣議案件の政令の欄と同じ「政令を決定」', [
-    ['「下水道法等の一部を改正する法律」の施行に伴う関係政令を閣議決定 ～強靱で持続可能な下水道の実現及び安全かつ円滑な道路交通の確保に向けて～', '', '政令を決定', 'system'],
-    ['「〇〇法の一部を改正する法律の施行期日を定める政令」を閣議決定', '', '政令を決定', 'system'],
-    ['「〇〇法の一部を改正する法律の施行期日を定める政令」等を閣議決定', '', '政令を決定', 'system'],
-    ['〇〇法の一部を改正する法律の施行期日を定める政令が閣議決定されました', '', '政令を決定', 'system'],
-    ['「所得税法施行令の一部を改正する政令」を閣議決定', '', '政令を決定', 'system'],
-    // 法律案を決めたのなら、法律の「閣議決定」のまま。公布などの法律の段階のことばがあれば、そちらが先。決める予定なら、段階なし
+    ['「下水道法等の一部を改正する法律」の施行に伴う関係政令を閣議決定 ～強靱で持続可能な下水道の実現及び安全かつ円滑な道路交通の確保に向けて～', '', '政令を決定', 'system', 42],
+    ['「〇〇法の一部を改正する法律の施行期日を定める政令」を閣議決定', '', '政令を決定', 'system', 20],
+    ['「〇〇法の一部を改正する法律の施行期日を定める政令」等を閣議決定', '', '政令を決定', 'system', 20],
+    ['〇〇法の一部を改正する法律の施行期日を定める政令が閣議決定されました', '', '政令を決定', 'system', 20],
+    ['「所得税法施行令の一部を改正する政令」を閣議決定', '', '政令を決定', 'system', 42],
+    // 説明の文の「閣議決定されました」「公布された」は、題の読み方を変えない（前は、法律の「閣議決定」で77、法律の「公布」で80。2回目の検証で指摘）
+    ['「下水道法等の一部を改正する法律」の施行に伴う関係政令を閣議決定', '「下水道法等の一部を改正する法律」の施行に伴い、関係政令の規定の整備を行う政令が、本日、閣議決定されました。', '政令を決定', 'system', 42],
+    ['「下水道法等の一部を改正する法律」の施行に伴う関係政令を閣議決定', '本日、標記の政令が閣議決定されました。', '政令を決定', 'system', 42],
+    ['「下水道法等の一部を改正する法律」の施行に伴う関係政令を閣議決定', '標記政令が本日閣議決定されましたので、お知らせします。', '政令を決定', 'system', 42],
+    ['「〇〇法の一部を改正する法律」の施行に伴う関係政令を閣議決定', '本年6月に公布された「〇〇法の一部を改正する法律」の施行に必要な事項を定める政令を、本日閣議決定しました。', '政令を決定', 'system', 42],
+    // 副題の施行日は、法律が施行されたことではない（前は、法律の「施行」で51）
+    ['「下水道法等の一部を改正する法律の施行期日を定める政令」を閣議決定 ～令和9年4月1日から施行～', '', '政令を決定', 'system', 20],
+    ['「下水道法等の一部を改正する法律の施行期日を定める政令」を閣議決定 ～改正法は令和9年4月1日に施行～', '', '政令を決定', 'system', 20],
+    // 題の種類が制度でも同じ（前は、制度の「決定」で62。保存した一覧の env:bdcfce2cde6c は、同じ政令の閣議案件 kakugi:2026120101:5de9a532b0b9 と同じ42になる）
+    ['「特定外来生物による生態系等に係る被害の防止に関する法律施行令の一部を改正する政令」の閣議決定について', '', '政令を決定', 'system', 42],
+    ['「下水道法施行令の一部を改正する政令」を閣議決定', '', '政令を決定', 'system', 42],
+    // 法律案を決めたのなら、法律の「閣議決定」のまま（政令といっしょに決めても）。公布などの法律の段階のことばが題にあれば、そちらが先。決める予定なら、段階なし
     ['〇〇法の一部を改正する法律案を閣議決定', '', '閣議決定', 'law'],
+    ['「〇〇法の一部を改正する法律案」及び関係政令を閣議決定', '', '閣議決定', 'law'],
     ['〇〇法の一部を改正する法律の公布及び関係政令の閣議決定について', '', '公布', 'law'],
     ['〇〇法の一部を改正する法律の施行に伴う関係政令の閣議決定予定について', '', null, 'law']
   ]],
   ['決めた（保存した一覧の題）', [
     ['外為法改正に伴う各種資料の公表について（ガイドライン・事前届出に係る添付書類）', '', '決定', 'system'],
     ['土壌汚染対策法施行規則の一部を改正する省令等の公布について', '', '決定', 'system'],
-    ['「特定外来生物による生態系等に係る被害の防止に関する法律施行令の一部を改正する政令」の閣議決定について', '', '決定', 'system'],
     ['令和8年5月23日から9月30日までの間の豪雨及び暴風雨による災害についての激甚災害及びこれに対し適用すべき措置の指定に関する政令について', '', '決定', 'system'],
     ['外為法改正に伴う届出書及び報告書の取扱いについて（経過措置期間：令和9年1月4日～2月2日）', '', '決定', 'system'],
     ['「金融商品取引業者等向けの総合的な監督指針」の一部改正について公表しました。', '', '決定', 'system'],
@@ -485,10 +536,11 @@ const TABLE: [group: string, rows: Row[]][] = [
 
 for (const [group, rows] of TABLE) {
   test(`段階の表：${group}`, () => {
-    for (const [title, summary, want, type] of rows) {
+    for (const [title, summary, want, type, importance] of rows) {
       const got = c(title, summary);
       assert.equal(got.stage?.label ?? null, want, `${title}${summary ? `｜${summary}` : ''}`);
       if (type) assert.equal(got.type, type, `種類：${title}`);
+      if (importance !== undefined) assert.equal(got.importance, importance, `重要度：${title}${summary ? `｜${summary}` : ''}`);
     }
   });
 }
@@ -512,9 +564,51 @@ test('閣議で決めた政令：府省の発表は、閣議案件のページ�
   assert.deepEqual([datePress.type, datePress.stage, datePress.importance <= date.importance], [date.type, date.stage, true], `${datePress.importance} > ${date.importance}`);
 });
 
+test('閣議で決めた政令：題の種類が制度の府省の発表も、同じ政令の閣議案件と同じ種類・段階・重要度', () => {
+  // 保存した一覧の env:bdcfce2cde6c（環境省の報道発表）と kakugi:2026120101:5de9a532b0b9（12月1日の閣議案件のページの政令の欄）は、同じ政令。
+  // 前は、府省の発表が制度の「決定」で62になり、閣議案件（42）より重く、きょうの3件に入る重さだった（2回目の検証で指摘）
+  const title = '特定外来生物による生態系等に係る被害の防止に関する法律施行令の一部を改正する政令';
+  const cab = kakugiToItems([{ section: '政令', title, raw: title, ministry: '（環境省）' }], '2026120101', 'https://www.kantei.go.jp/jp/kakugi/2026/kakugi-2026120101.html', NOW)[0]!;
+  const env = classifyFor(classifyDefs().get('env')!, `「${title}」の閣議決定について`);
+  assert.deepEqual([env.type, env.stage, env.importance], [cab.type, cab.stage, cab.importance]);
+  assert.deepEqual([env.stage?.label, env.importance], ['政令を決定', 42]);
+  // 保存した項目に当て直しても同じ（reclassify）
+  const stored: UpdateItem = {
+    id: 'env:bdcfce2cde6c', date: '2026-12-01', type: 'system', theme: 'industry', title: `「${title}」の閣議決定について`, summary: '', ministry: '環境省',
+    stage: stageOf('system', 2), links: [{ name: '環境省', url: 'https://www.env.go.jp/press/press_05886.html' }], sourceId: 'env',
+    firstSeen: NOW.toISOString(), importance: 62, enriched: 'rules'
+  };
+  const [again] = reclassify([stored], classifyDefs()).items;
+  assert.deepEqual([again?.type, again?.stage?.label, again?.importance], ['system', '政令を決定', 42]);
+});
+
 test('段階：「閣議決定予定」の税の題は、閣議決定の段階の点を足さない', () => {
-  // 前は、段階「閣議決定」の点が足されて94になり、きょうの3件の先頭に来ていた
-  assert.equal(c('令和9年度税制改正大綱の閣議決定予定について', '', '財務省').importance, 82);
+  // 前は、段階「閣議決定」の点が足されて94になり、きょうの3件の先頭に来ていた。
+  // そのあとも、題の「閣議決定」（10点）と「大綱」（5点）のことばの点が残って82だった（2回目の検証で指摘）。
+  // いまは、税の55点と「税制改正」の12点だけ（「税制改正」は話題の名前で、そのすぐあとに予定のことばは続かない）
+  assert.equal(c('令和9年度税制改正大綱の閣議決定予定について', '', '財務省').importance, 67);
+});
+
+test('重要度：ことばの点も、段階と同じ決まり（said）で読む。予定・打ち消し・まだ先の時期が続くことばには足さない', () => {
+  const rows: [title: string, summary: string, stage: string | null, importance: number][] = [
+    // 予定（前は82）
+    ['令和9年度税制改正大綱の閣議決定予定について', '', null, 67],
+    // 本当に決めた題は、前と同じ（段階の点と、「閣議決定」「税制改正」「大綱」のことばの点）
+    ['令和9年度税制改正の大綱を閣議決定', '', '閣議決定', 94],
+    // 保存した一覧の実際の題（人が書いた動き curated:fy27。人が書いた項目の重要度は、人が決めた90のまま）
+    ['令和9年度予算、「編成の基本方針」を閣議決定', '', '政府案', 82],
+    ['〇〇基本方針について', '本日、閣議決定しました。', '決定', 67],
+    // 打ち消し（前は82）
+    ['令和9年度税制改正大綱は閣議決定せず', '', null, 67],
+    // まだ先の時期・見送り・説明の文の予定（前は62・45・55）
+    ['総合経済対策の閣議決定は来週', '', null, 40],
+    ['〇〇戦略の策定を見送り', '', null, 40],
+    ['〇〇基本方針について', '12月に閣議決定する予定です。', null, 45]
+  ];
+  for (const [title, summary, want, importance] of rows) {
+    const got = c(title, summary, '財務省');
+    assert.deepEqual([got.stage?.label ?? null, got.importance], [want, importance], `${title}${summary ? `｜${summary}` : ''}`);
+  }
 });
 
 test('段階：どの種類の段階も、段階の並びの中にある', () => {
