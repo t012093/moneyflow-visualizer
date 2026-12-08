@@ -1840,8 +1840,18 @@ async function run() {
         const all = [...data.run.sources, ...dsSources];
         const manual = all.filter(s => s.refresh === 'manual').length;
         const ng = all.filter(s => !s.ok && s.refresh !== 'manual').length;
-        const marks = { fail: await count('#v-about .st.fail'), open: await count('#v-about .st.open'), manual: await count('#v-about table .about-manual') };
-        check(where, 'このサイトについて：失敗した収集元の印（手で取り込むものは「手で更新」）', marks.fail === ng && marks.open === all.length - ng - manual && marks.manual === manual, { marks, ng, manual });
+        // 定例の発表しか届いていない情報源：取れていて、一覧の項目のうち、収集の記録の開始の日（日本時間）までの直近14日のものが
+        // 1件以上あり、どれも定例の発表（収集のまとめの注意と同じ決まり）。「取得できた」とは書かず、まとめでも「どれも取れています」に数えない
+        const runDay = jst(data.run.startedAt).ymd;
+        const inWindow = {};
+        for (const u of data.updates.items) if (u.sourceId !== 'curated' && daysUntil(u.date, runDay) <= 13) (inWindow[u.sourceId] = inWindow[u.sourceId] || []).push(u);
+        const routineIds = data.run.sources.filter(s => s.ok && s.refresh !== 'manual' && (inWindow[s.id] || []).length > 0 && inWindow[s.id].every(u => u.noise)).map(s => s.id);
+        const marks = { fail: await count('#v-about .st.fail'), open: await count('#v-about .st.open'), manual: await count('#v-about table .about-manual'), routine: await count('#v-about table .st.soon') };
+        check(where, 'このサイトについて：失敗した収集元の印（手で取り込むものは「手で更新」、定例の発表しか届いていないものは「定例の発表だけ」）', marks.fail === ng && marks.open === all.length - ng - manual - routineIds.length && marks.manual === manual && marks.routine === routineIds.length, { marks, ng, manual, routineIds });
+        if (routineIds.length) {
+          const rows = routineIds.map(id => rowTexts[data.run.sources.findIndex(s => s.id === id)] || '');
+          check(where, 'このサイトについて：定例の発表しか届いていない情報源の行は「定例の発表だけ」（「取得できた」と書かない）', rows.every(r => r.includes('定例の発表だけ') && r.includes('直近14日の発表は、どれも会見・人事などの定例のものです') && !r.includes('取得できた')), rows);
+        } else skip(where, 'このサイトについて：定例の発表しか届いていない情報源の行', 'データに、直近14日の項目がどれも定例の発表の情報源が無い');
         // 掲載中の数は、政策の動きの一覧・さがすと同じ数え方（定例の発表を除く）。定例の発表は「ほかに、定例の発表 N件」と分けて言う
         const listed = {};
         const routineOf = {};
@@ -1883,6 +1893,14 @@ async function run() {
           return `${label} ${groupAt(rec.sources, today)} ・ ${rec.sources.length}の情報源${bad ? `（${bad}つは取れませんでした）` : ''}`;
         });
         check(where, 'このサイトについて：情報源の数と、直近の収集（記録ごと。ホームと同じ文）', figs.includes(`情報源 ${ids.size.toLocaleString('ja-JP')}`) && runLines.every(l => figs.includes(l)) && figs.includes(`取れなかった情報源 ${ng}件`), { figs, runLines });
+        // まとめの一言：定例の発表しか届いていない情報源があれば、その数を言い、「どれも取れています」とは言わない
+        const routineSay = `${routineIds.length}つは、定例の発表しか届いていません`;
+        check(
+          where,
+          'このサイトについて：まとめの一言は、定例の発表しか届いていない情報源を「どれも取れています」に数えない',
+          routineIds.length ? figs.includes(routineSay) && !figs.includes('どれも取れています') : !figs.includes('定例の発表しか届いていません'),
+          { figs, routineIds }
+        );
         check(where, 'このサイトについて：ホームの「データの新しさ」と同じ数と日時', runLines.every(l => fresh.includes(l)), { fresh, runLines });
         const updCard = (await page.locator('#v-about .src-card').first().innerText()).replace(/\s+/g, ' ');
         // 数は、政策の動きの一覧・さがすの「政策の動き N件」と同じ（定例の発表を除く）。定例の発表の数は、分けて言う

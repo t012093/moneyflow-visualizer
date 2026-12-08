@@ -187,6 +187,31 @@ test('組み立て：長い文は切り詰める（目的200字、概要300字�
   assert.equal(Array.from(role).length, 80);
 });
 
+test('組み立て：CSV の部首の字（「⽤」「⾷」）は、ふつうの漢字にしてから組み立てる', () => {
+  const swap = (csv: string, from: string, to: string) => {
+    assert.ok(csv.includes(from), from);
+    return csv.replaceAll(from, to);
+  };
+  const { details, index } = buildRs({
+    year: 2026,
+    projects: parseCsvTable(swap(swap(fixture('1-2.csv'), ' 研修の事業 ', ' 研修の活⽤事業 '), 'みどり庁', 'みどり⾷品庁')),
+    budgets: parseCsvTable(fixture('2-1.csv')),
+    payments: parseCsvTable(swap(swap(fixture('5-1.csv'), 'ひばり商店', 'ひばり⾷品'), '会場の設営', '会場の⽤意')),
+    links: parseCsvTable(fixture('5-2.csv')),
+    sheets: SHEETS,
+    generatedAt: '2026-11-25T00:00:00.000Z',
+    asOf: '2026-10-24'
+  });
+  const p12 = details[0].items.find(p => p.id === '000012')!;
+  assert.equal(p12.name, '研修の活用事業');
+  assert.equal(p12.ministry, 'みどり食品庁');
+  assert.deepEqual(p12.payees.map(p => p.name).filter(n => n.startsWith('ひばり')), ['ひばり食品']);
+  assert.equal(p12.payees[0].what, '会場の用意');
+  assert.equal(index.projects.find(p => p.id === '000012')?.n, '研修の活用事業');
+  assert.ok(index.ministries.some(m => m.name === 'みどり食品庁'));
+  assert.doesNotMatch(JSON.stringify({ details, index }), /[\u2E80-\u2EFF\u2F00-\u2FDF]/u);
+});
+
 test('組み立て：シートのIDが分からない事業は、シートへのリンクなし', () => {
   const { details } = build();
   assert.deepEqual(details[0].items.map(p => [p.id, p.sheet]), [

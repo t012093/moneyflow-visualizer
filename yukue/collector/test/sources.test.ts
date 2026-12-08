@@ -200,6 +200,13 @@ test('Jグランツ：APIの行を補助金にし、全国向けは動きにも�
   assert.equal(grantFromApi({ id: '../x', title: 'だめなID' }), null);
 });
 
+test('Jグランツ：題の部首の字（⼩・⾦・⼀・⼯）は、ふつうの漢字にして残す（「小規模」「補助金」でさがせるように）', () => {
+  // Jグランツに載っていた題のまま（a0WfQ000003tCA5UAM）
+  const g = grantFromApi({ id: 'a0WfQ000003tCA5UAM', title: '⼩規模事業者持続化補助⾦＜⼀般型 災害支援枠（令和8年熊本地震）＞2次公募【商⼯会地区】' });
+  assert.equal(g?.title, '小規模事業者持続化補助金＜一般型 災害支援枠（令和8年熊本地震）＞2次公募【商工会地区】');
+  assert.equal(grantToItem(g!, NOW).title, g?.title);
+});
+
 test('Jグランツ：締切はいつも年つきで書く（何年も先の締切を近い日付に見せず、年をまたいで読まれても日付を取りちがえない）', () => {
   const g = { id: 'a0W000', title: '商用車等の電動化促進事業', area: '全国', maxAmount: null, start: '2023-09-22', end: '2031-01-21', employees: null, url: 'https://www.jgrants-portal.go.jp/subsidy/a0W000' };
   assert.equal(grantToItem(g, NOW).summary, 'Jグランツに掲載された補助金です。締切は2031年1月21日。対象地域：全国。');

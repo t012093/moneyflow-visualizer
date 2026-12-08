@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<rdf:RDF xmlns="http://purl.org/rss/1.0/" xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:sy="http://purl.org/rss/1.0/modules/syndication/" xml:lang="ja">
+<channel rdf:about="http://www.mlit.go.jp/index.rdf">
+<title>国土交通省ホームページ新着情報</title>
+<link>http://www.mlit.go.jp/</link>
+<description>国土交通省ホームページ新着情報</description>
+<dc:language>ja-jp</dc:language>
+<items>
+<rdf:Seq>
+<rdf:li rdf:resource="http://www.mlit.go.jp/report/interview/daijin261204.html" />
+<rdf:li rdf:resource="http://www.mlit.go.jp/report/interview/daijin261201.html" />
+</rdf:Seq>
+</items>
+</channel>
+<item rdf:about="http://www.mlit.go.jp/report/interview/daijin261204.html">
+<title>井林大臣会見要旨</title>
+<link>http://www.mlit.go.jp/report/interview/daijin261204.html</link>
+<dc:creator>国土交通省</dc:creator>
+<dc:date>2026-12-04T05:00:00+09:00</dc:date>
+</item>
+<item rdf:about="http://www.mlit.go.jp/report/interview/daijin261201.html">
+<title>井林大臣会見要旨</title>
+<link>http://www.mlit.go.jp/report/interview/daijin261201.html</link>
+<dc:creator>国土交通省</dc:creator>
+<dc:date>2026-12-01T05:00:00+09:00</dc:date>
+</item>
+</rdf:RDF>

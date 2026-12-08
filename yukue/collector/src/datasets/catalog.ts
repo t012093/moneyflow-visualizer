@@ -1,6 +1,7 @@
 import { join } from 'node:path';
 import type { CatalogFile, CatalogItem } from '../../../shared/types.ts';
 import { readJson } from '../store.ts';
+import { plainKanji } from '../text.ts';
 import { count, size, writeCompact, type DatasetEnv, type Outcome } from './record.ts';
 
 /**
@@ -62,7 +63,7 @@ export function toCatalogItem(p: CkanPackage): CatalogItem | null {
   const m = text(p.metadata_modified).slice(0, 10);
   return {
     id,
-    t: text(p.title).replace(/\s+/g, ' ').trim() || id,
+    t: plainKanji(text(p.title).replace(/\s+/g, ' ').trim()) || id,
     o: text(p.organization?.name).trim(),
     f: formats,
     m: /^\d{4}-\d{2}-\d{2}$/.test(m) ? m : '',
@@ -94,7 +95,7 @@ export function readCatalogPage(body: unknown): CatalogPage {
     const it = toCatalogItem(p);
     if (it) items.push(it);
     const id = text(p.organization?.name).trim();
-    const name = text(p.organization?.title).trim();
+    const name = plainKanji(text(p.organization?.title).trim());
     if (id && name) orgs.set(id, name);
   }
   return { count: result.count, received: result.results.length, items, orgs };

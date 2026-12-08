@@ -686,7 +686,9 @@
       "sourceId": "kakugi",
       "firstSeen": "2026-12-04T22:05:08.299Z",
       "importance": 76,
-      "enriched": "rules"
+      "enriched": "rules",
+      "section": "公布（条約）",
+      "mark": "決定"
     },
     {
       "id": "kakugi:2026112701:84c94bb33f05",
@@ -715,7 +717,9 @@
       "sourceId": "kakugi",
       "firstSeen": "2026-12-04T22:05:08.299Z",
       "importance": 58,
-      "enriched": "rules"
+      "enriched": "rules",
+      "section": "一般案件",
+      "mark": "決定"
     },
     {
       "id": "kakugi:2026112701:cbc0bb22896e",
@@ -744,7 +748,9 @@
       "sourceId": "kakugi",
       "firstSeen": "2026-12-04T22:05:08.299Z",
       "importance": 58,
-      "enriched": "rules"
+      "enriched": "rules",
+      "section": "一般案件",
+      "mark": "決定"
     },
     {
       "id": "maff:18617d487eac",
@@ -842,7 +848,9 @@
       "sourceId": "kakugi",
       "firstSeen": "2026-12-04T22:05:08.299Z",
       "importance": 42,
-      "enriched": "rules"
+      "enriched": "rules",
+      "section": "政令",
+      "mark": "決定"
     },
     {
       "id": "kakugi:2026112701:82f1babd2693",
@@ -871,7 +879,9 @@
       "sourceId": "kakugi",
       "firstSeen": "2026-12-04T22:05:08.299Z",
       "importance": 42,
-      "enriched": "rules"
+      "enriched": "rules",
+      "section": "政令",
+      "mark": "決定"
     },
     {
       "id": "kakugi:2026112701:df44d04a7686",
@@ -900,7 +910,9 @@
       "sourceId": "kakugi",
       "firstSeen": "2026-12-04T22:05:08.299Z",
       "importance": 42,
-      "enriched": "rules"
+      "enriched": "rules",
+      "section": "政令",
+      "mark": "決定"
     },
     {
       "id": "env:6fad3864fa16",
@@ -1005,7 +1017,9 @@
       "sourceId": "kakugi",
       "firstSeen": "2026-12-04T22:05:08.299Z",
       "importance": 36,
-      "enriched": "rules"
+      "enriched": "rules",
+      "section": "一般案件",
+      "mark": "決定"
     },
     {
       "id": "mof:4043cc09567d",
@@ -1547,7 +1561,9 @@
       "sourceId": "kakugi",
       "firstSeen": "2026-12-04T22:05:08.299Z",
       "importance": 20,
-      "enriched": "rules"
+      "enriched": "rules",
+      "section": "政令",
+      "mark": "決定"
     },
     {
       "id": "kakugi:2026112701:c3f7f5d509d9",
@@ -1576,7 +1592,9 @@
       "sourceId": "kakugi",
       "firstSeen": "2026-12-04T22:05:08.299Z",
       "importance": 20,
-      "enriched": "rules"
+      "enriched": "rules",
+      "section": "政令",
+      "mark": "決定"
     },
     {
       "id": "kakugi:2026112701:f8964023451b",
@@ -1605,7 +1623,9 @@
       "sourceId": "kakugi",
       "firstSeen": "2026-12-04T22:05:08.299Z",
       "importance": 20,
-      "enriched": "rules"
+      "enriched": "rules",
+      "section": "政令",
+      "mark": "決定"
     },
     {
       "id": "maff:b6035a03dcd7",
@@ -2225,7 +2245,9 @@
       "sourceId": "kakugi",
       "firstSeen": "2026-11-24T22:06:48.044Z",
       "importance": 54,
-      "enriched": "rules"
+      "enriched": "rules",
+      "section": "公布（条約）",
+      "mark": "決定"
     },
     {
       "id": "fsa:69a32e94ecb7",
@@ -2349,7 +2371,9 @@
       "sourceId": "kakugi",
       "firstSeen": "2026-11-24T22:06:48.044Z",
       "importance": 42,
-      "enriched": "rules"
+      "enriched": "rules",
+      "section": "政令",
+      "mark": "決定"
     },
     {
       "id": "kakugi:2026112401:c93558386c4a",
@@ -2378,7 +2402,9 @@
       "sourceId": "kakugi",
       "firstSeen": "2026-11-24T22:06:48.044Z",
       "importance": 42,
-      "enriched": "rules"
+      "enriched": "rules",
+      "section": "政令",
+      "mark": "決定"
     },
     {
       "id": "kakugi:2026112401:f6b33c6e78fa",
@@ -2407,7 +2433,9 @@
       "sourceId": "kakugi",
       "firstSeen": "2026-11-24T22:06:48.044Z",
       "importance": 42,
-      "enriched": "rules"
+      "enriched": "rules",
+      "section": "政令",
+      "mark": "決定"
     },
     {
       "id": "mext:8edc9373bd29",
@@ -2570,7 +2598,9 @@
       "sourceId": "kakugi",
       "firstSeen": "2026-11-24T22:06:48.044Z",
       "importance": 36,
-      "enriched": "rules"
+      "enriched": "rules",
+      "section": "一般案件",
+      "mark": "決定"
     },
     {
       "id": "kantei:b6186ebcfe35",
@@ -3036,7 +3066,9 @@
       "sourceId": "kakugi",
       "firstSeen": "2026-11-24T22:06:48.044Z",
       "importance": 20,
-      "enriched": "rules"
+      "enriched": "rules",
+      "section": "政令",
+      "mark": "決定"
     },
     {
       "id": "kakugi:2026112401:d8eec195a9e5",
@@ -3065,7 +3097,9 @@
       "sourceId": "kakugi",
       "firstSeen": "2026-11-24T22:06:48.044Z",
       "importance": 20,
-      "enriched": "rules"
+      "enriched": "rules",
+      "section": "政令",
+      "mark": "決定"
     },
     {
       "id": "cao:73e7a852514b",
@@ -3455,7 +3489,9 @@
       "firstSeen": "2026-11-24T22:06:48.044Z",
       "importance": 15,
       "noise": true,
-      "enriched": "rules"
+      "enriched": "rules",
+      "section": "人事",
+      "mark": "決定"
     },
     {
       "id": "kakugi:2026112401:4a55c25414f1",
@@ -3485,7 +3521,9 @@
       "firstSeen": "2026-11-24T22:06:48.044Z",
       "importance": 15,
       "noise": true,
-      "enriched": "rules"
+      "enriched": "rules",
+      "section": "一般案件",
+      "mark": "決定"
     },
     {
       "id": "kakugi:2026112401:69873e9b4166",
@@ -3515,7 +3553,9 @@
       "firstSeen": "2026-11-24T22:06:48.044Z",
       "importance": 15,
       "noise": true,
-      "enriched": "rules"
+      "enriched": "rules",
+      "section": "人事",
+      "mark": "決定"
     },
     {
       "id": "kakugi:2026112401:9befc3f29cb6",
@@ -3545,7 +3585,9 @@
       "firstSeen": "2026-11-24T22:06:48.044Z",
       "importance": 15,
       "noise": true,
-      "enriched": "rules"
+      "enriched": "rules",
+      "section": "国会提出案件",
+      "mark": "決定"
     },
     {
       "id": "kakugi:2026112401:b49f9e196925",
@@ -3575,7 +3617,9 @@
       "firstSeen": "2026-11-24T22:06:48.044Z",
       "importance": 15,
       "noise": true,
-      "enriched": "rules"
+      "enriched": "rules",
+      "section": "政令",
+      "mark": "決定"
     },
     {
       "id": "kakugi:2026112401:ccbc64fca602",
@@ -3605,7 +3649,9 @@
       "firstSeen": "2026-11-24T22:06:48.044Z",
       "importance": 15,
       "noise": true,
-      "enriched": "rules"
+      "enriched": "rules",
+      "section": "国会提出案件",
+      "mark": "決定"
     },
     {
       "id": "kakugi:2026112401:dad6a8f53dae",
@@ -3635,7 +3681,9 @@
       "firstSeen": "2026-11-24T22:06:48.044Z",
       "importance": 15,
       "noise": true,
-      "enriched": "rules"
+      "enriched": "rules",
+      "section": "国会提出案件",
+      "mark": "決定"
     },
     {
       "id": "kakugi:2026112401:df04393511aa",
@@ -3665,7 +3713,9 @@
       "firstSeen": "2026-11-24T22:06:48.044Z",
       "importance": 15,
       "noise": true,
-      "enriched": "rules"
+      "enriched": "rules",
+      "section": "国会提出案件",
+      "mark": "決定"
     },
     {
       "id": "kakugi:2026112401:dfa512c2a04f",
@@ -3695,7 +3745,9 @@
       "firstSeen": "2026-11-24T22:06:48.044Z",
       "importance": 15,
       "noise": true,
-      "enriched": "rules"
+      "enriched": "rules",
+      "section": "一般案件",
+      "mark": "決定"
     },
     {
       "id": "kakugi:2026112401:ed51052b05bb",
@@ -3725,7 +3777,9 @@
       "firstSeen": "2026-11-24T22:06:48.044Z",
       "importance": 15,
       "noise": true,
-      "enriched": "rules"
+      "enriched": "rules",
+      "section": "人事",
+      "mark": "決定"
     },
     {
       "id": "kantei:a4de6d7d80d2",
@@ -4515,7 +4569,9 @@
       "sourceId": "kakugi",
       "firstSeen": "2026-11-24T22:06:48.044Z",
       "importance": 69,
-      "enriched": "rules"
+      "enriched": "rules",
+      "section": "一般案件",
+      "mark": "決定"
     },
     {
       "id": "mof:8c738b48bb2c",
@@ -6008,7 +6064,9 @@
       "sourceId": "kakugi",
       "firstSeen": "2026-11-24T22:06:48.044Z",
       "importance": 20,
-      "enriched": "rules"
+      "enriched": "rules",
+      "section": "政令",
+      "mark": "決定"
     },
     {
       "id": "caa:1299ec6b9715",
@@ -6638,7 +6696,9 @@
       "firstSeen": "2026-11-24T22:06:48.044Z",
       "importance": 15,
       "noise": true,
-      "enriched": "rules"
+      "enriched": "rules",
+      "section": "国会提出案件",
+      "mark": "決定"
     },
     {
       "id": "kakugi:2026112001:28db9a651894",
@@ -6668,7 +6728,9 @@
       "firstSeen": "2026-11-24T22:06:48.044Z",
       "importance": 15,
       "noise": true,
-      "enriched": "rules"
+      "enriched": "rules",
+      "section": "人事",
+      "mark": "決定"
     },
     {
       "id": "kakugi:2026112001:28fd3805cb5c",
@@ -6698,7 +6760,9 @@
       "firstSeen": "2026-11-24T22:06:48.044Z",
       "importance": 15,
       "noise": true,
-      "enriched": "rules"
+      "enriched": "rules",
+      "section": "国会提出案件",
+      "mark": "決定"
     },
     {
       "id": "kakugi:2026112001:31d4168330cd",
@@ -6728,7 +6792,9 @@
       "firstSeen": "2026-11-24T22:06:48.044Z",
       "importance": 15,
       "noise": true,
-      "enriched": "rules"
+      "enriched": "rules",
+      "section": "国会提出案件",
+      "mark": "決定"
     },
     {
       "id": "kakugi:2026112001:3592510cdfcd",
@@ -6758,7 +6824,9 @@
       "firstSeen": "2026-11-24T22:06:48.044Z",
       "importance": 15,
       "noise": true,
-      "enriched": "rules"
+      "enriched": "rules",
+      "section": "国会提出案件",
+      "mark": "決定"
     },
     {
       "id": "kakugi:2026112001:3c654a1ba47d",
@@ -6788,7 +6856,9 @@
       "firstSeen": "2026-11-24T22:06:48.044Z",
       "importance": 15,
       "noise": true,
-      "enriched": "rules"
+      "enriched": "rules",
+      "section": "国会提出案件",
+      "mark": "決定"
     },
     {
       "id": "kakugi:2026112001:3e25c7657672",
@@ -6818,7 +6888,9 @@
       "firstSeen": "2026-11-24T22:06:48.044Z",
       "importance": 15,
       "noise": true,
-      "enriched": "rules"
+      "enriched": "rules",
+      "section": "国会提出案件",
+      "mark": "決定"
     },
     {
       "id": "kakugi:2026112001:442ad902d250",
@@ -6848,7 +6920,9 @@
       "firstSeen": "2026-11-24T22:06:48.044Z",
       "importance": 15,
       "noise": true,
-      "enriched": "rules"
+      "enriched": "rules",
+      "section": "国会提出案件",
+      "mark": "決定"
     },
     {
       "id": "kakugi:2026112001:4ceb6487e536",
@@ -6878,7 +6952,9 @@
       "firstSeen": "2026-11-24T22:06:48.044Z",
       "importance": 15,
       "noise": true,
-      "enriched": "rules"
+      "enriched": "rules",
+      "section": "人事",
+      "mark": "決定"
     },
     {
       "id": "kakugi:2026112001:4eb3ff86ded6",
@@ -6908,7 +6984,9 @@
       "firstSeen": "2026-11-24T22:06:48.044Z",
       "importance": 15,
       "noise": true,
-      "enriched": "rules"
+      "enriched": "rules",
+      "section": "国会提出案件",
+      "mark": "決定"
     },
     {
       "id": "kakugi:2026112001:51539a0916d1",
@@ -6938,7 +7016,9 @@
       "firstSeen": "2026-11-24T22:06:48.044Z",
       "importance": 15,
       "noise": true,
-      "enriched": "rules"
+      "enriched": "rules",
+      "section": "国会提出案件",
+      "mark": "決定"
     },
     {
       "id": "kakugi:2026112001:51c7d912962a",
@@ -6968,7 +7048,9 @@
       "firstSeen": "2026-11-24T22:06:48.044Z",
       "importance": 15,
       "noise": true,
-      "enriched": "rules"
+      "enriched": "rules",
+      "section": "国会提出案件",
+      "mark": "決定"
     },
     {
       "id": "kakugi:2026112001:5e54ddd915e0",
@@ -6998,7 +7080,9 @@
       "firstSeen": "2026-11-24T22:06:48.044Z",
       "importance": 15,
       "noise": true,
-      "enriched": "rules"
+      "enriched": "rules",
+      "section": "国会提出案件",
+      "mark": "決定"
     },
     {
       "id": "kakugi:2026112001:82b264825533",
@@ -7028,7 +7112,9 @@
       "firstSeen": "2026-11-24T22:06:48.044Z",
       "importance": 15,
       "noise": true,
-      "enriched": "rules"
+      "enriched": "rules",
+      "section": "国会提出案件",
+      "mark": "決定"
     },
     {
       "id": "kakugi:2026112001:88b4e53648ae",
@@ -7058,7 +7144,9 @@
       "firstSeen": "2026-11-24T22:06:48.044Z",
       "importance": 15,
       "noise": true,
-      "enriched": "rules"
+      "enriched": "rules",
+      "section": "国会提出案件",
+      "mark": "決定"
     },
     {
       "id": "kakugi:2026112001:8ba397feef1d",
@@ -7078,7 +7166,8 @@
       "firstSeen": "2026-11-24T22:06:48.044Z",
       "importance": 15,
       "noise": true,
-      "enriched": "rules"
+      "enriched": "rules",
+      "section": "配布"
     },
     {
       "id": "kakugi:2026112001:9ec28219e7e4",
@@ -7108,7 +7197,9 @@
       "firstSeen": "2026-11-24T22:06:48.044Z",
       "importance": 15,
       "noise": true,
-      "enriched": "rules"
+      "enriched": "rules",
+      "section": "国会提出案件",
+      "mark": "決定"
     },
     {
       "id": "kakugi:2026112001:a37ef843c256",
@@ -7138,7 +7229,9 @@
       "firstSeen": "2026-11-24T22:06:48.044Z",
       "importance": 15,
       "noise": true,
-      "enriched": "rules"
+      "enriched": "rules",
+      "section": "国会提出案件",
+      "mark": "決定"
     },
     {
       "id": "kakugi:2026112001:ad9df0083f5a",
@@ -7168,7 +7261,9 @@
       "firstSeen": "2026-11-24T22:06:48.044Z",
       "importance": 15,
       "noise": true,
-      "enriched": "rules"
+      "enriched": "rules",
+      "section": "国会提出案件",
+      "mark": "決定"
     },
     {
       "id": "kakugi:2026112001:d8769f9fc94b",
@@ -7198,7 +7293,9 @@
       "firstSeen": "2026-11-24T22:06:48.044Z",
       "importance": 15,
       "noise": true,
-      "enriched": "rules"
+      "enriched": "rules",
+      "section": "国会提出案件",
+      "mark": "決定"
     },
     {
       "id": "kakugi:2026112001:e47822466a86",
@@ -7228,7 +7325,9 @@
       "firstSeen": "2026-11-24T22:06:48.044Z",
       "importance": 15,
       "noise": true,
-      "enriched": "rules"
+      "enriched": "rules",
+      "section": "国会提出案件",
+      "mark": "決定"
     },
     {
       "id": "kakugi:2026112001:ea253861aab9",
@@ -7258,7 +7357,9 @@
       "firstSeen": "2026-11-24T22:06:48.044Z",
       "importance": 15,
       "noise": true,
-      "enriched": "rules"
+      "enriched": "rules",
+      "section": "国会提出案件",
+      "mark": "決定"
     },
     {
       "id": "kakugi:2026112001:ed21ce437684",
@@ -7288,7 +7389,9 @@
       "firstSeen": "2026-11-24T22:06:48.044Z",
       "importance": 15,
       "noise": true,
-      "enriched": "rules"
+      "enriched": "rules",
+      "section": "国会提出案件",
+      "mark": "決定"
     },
     {
       "id": "kantei:466fda6960a3",
@@ -10852,7 +10955,9 @@
       "sourceId": "kakugi",
       "firstSeen": "2026-11-24T22:06:48.044Z",
       "importance": 58,
-      "enriched": "rules"
+      "enriched": "rules",
+      "section": "一般案件",
+      "mark": "決定"
     },
     {
       "id": "env:7f484e7dc9c3",
@@ -10911,7 +11016,9 @@
       "sourceId": "kakugi",
       "firstSeen": "2026-11-24T22:06:48.044Z",
       "importance": 42,
-      "enriched": "rules"
+      "enriched": "rules",
+      "section": "政令",
+      "mark": "決定"
     },
     {
       "id": "caa:d70e64b32edb",
@@ -11130,7 +11237,9 @@
       "sourceId": "kakugi",
       "firstSeen": "2026-11-24T22:06:48.044Z",
       "importance": 20,
-      "enriched": "rules"
+      "enriched": "rules",
+      "section": "政令",
+      "mark": "決定"
     },
     {
       "id": "kakugi:2026111701:8f0d739c1dfa",
@@ -11159,7 +11268,9 @@
       "sourceId": "kakugi",
       "firstSeen": "2026-11-24T22:06:48.044Z",
       "importance": 20,
-      "enriched": "rules"
+      "enriched": "rules",
+      "section": "政令",
+      "mark": "決定"
     },
     {
       "id": "caa:acadacbcfd32",
@@ -11309,7 +11420,8 @@
       "firstSeen": "2026-11-24T22:06:48.044Z",
       "importance": 15,
       "noise": true,
-      "enriched": "rules"
+      "enriched": "rules",
+      "section": "配布"
     },
     {
       "id": "kakugi:2026111701:1ca8e195ee9e",
@@ -11329,7 +11441,8 @@
       "firstSeen": "2026-11-24T22:06:48.044Z",
       "importance": 15,
       "noise": true,
-      "enriched": "rules"
+      "enriched": "rules",
+      "section": "配布"
     },
     {
       "id": "kakugi:2026111701:1f61c140bdfa",
@@ -11359,7 +11472,9 @@
       "firstSeen": "2026-11-24T22:06:48.044Z",
       "importance": 15,
       "noise": true,
-      "enriched": "rules"
+      "enriched": "rules",
+      "section": "人事",
+      "mark": "決定"
     },
     {
       "id": "kakugi:2026111701:28d239918fa2",
@@ -11379,7 +11494,8 @@
       "firstSeen": "2026-11-24T22:06:48.044Z",
       "importance": 15,
       "noise": true,
-      "enriched": "rules"
+      "enriched": "rules",
+      "section": "配布"
     },
     {
       "id": "kakugi:2026111701:2dbad742a241",
@@ -11409,7 +11525,9 @@
       "firstSeen": "2026-11-24T22:06:48.044Z",
       "importance": 15,
       "noise": true,
-      "enriched": "rules"
+      "enriched": "rules",
+      "section": "人事",
+      "mark": "決定"
     },
     {
       "id": "kakugi:2026111701:740745de1b5c",
@@ -11439,7 +11557,9 @@
       "firstSeen": "2026-11-24T22:06:48.044Z",
       "importance": 15,
       "noise": true,
-      "enriched": "rules"
+      "enriched": "rules",
+      "section": "国会提出案件",
+      "mark": "決定"
     },
     {
       "id": "kakugi:2026111701:83cf8ea03d51",
@@ -11469,7 +11589,9 @@
       "firstSeen": "2026-11-24T22:06:48.044Z",
       "importance": 15,
       "noise": true,
-      "enriched": "rules"
+      "enriched": "rules",
+      "section": "国会提出案件",
+      "mark": "決定"
     },
     {
       "id": "kakugi:2026111701:8beb2a489e2a",
@@ -11499,7 +11621,9 @@
       "firstSeen": "2026-11-24T22:06:48.044Z",
       "importance": 15,
       "noise": true,
-      "enriched": "rules"
+      "enriched": "rules",
+      "section": "人事",
+      "mark": "決定"
     },
     {
       "id": "kakugi:2026111701:8d93b42f6edf",
@@ -11529,7 +11653,9 @@
       "firstSeen": "2026-11-24T22:06:48.044Z",
       "importance": 15,
       "noise": true,
-      "enriched": "rules"
+      "enriched": "rules",
+      "section": "一般案件",
+      "mark": "決定"
     },
     {
       "id": "kakugi:2026111701:9ffe3d132aa1",
@@ -11559,7 +11685,9 @@
       "firstSeen": "2026-11-24T22:06:48.044Z",
       "importance": 15,
       "noise": true,
-      "enriched": "rules"
+      "enriched": "rules",
+      "section": "国会提出案件",
+      "mark": "決定"
     },
     {
       "id": "kakugi:2026111701:a5d8935cc4b1",
@@ -11589,7 +11717,9 @@
       "firstSeen": "2026-11-24T22:06:48.044Z",
       "importance": 15,
       "noise": true,
-      "enriched": "rules"
+      "enriched": "rules",
+      "section": "国会提出案件",
+      "mark": "決定"
     },
     {
       "id": "kakugi:2026111701:b8e17fc1de61",
@@ -11619,7 +11749,9 @@
       "firstSeen": "2026-11-24T22:06:48.044Z",
       "importance": 15,
       "noise": true,
-      "enriched": "rules"
+      "enriched": "rules",
+      "section": "国会提出案件",
+      "mark": "決定"
     },
     {
       "id": "kakugi:2026111701:c6c38a3a5540",
@@ -11649,7 +11781,9 @@
       "firstSeen": "2026-11-24T22:06:48.044Z",
       "importance": 15,
       "noise": true,
-      "enriched": "rules"
+      "enriched": "rules",
+      "section": "国会提出案件",
+      "mark": "決定"
     },
     {
       "id": "kakugi:2026111701:dc1c97309ce0",
@@ -11679,7 +11813,9 @@
       "firstSeen": "2026-11-24T22:06:48.044Z",
       "importance": 15,
       "noise": true,
-      "enriched": "rules"
+      "enriched": "rules",
+      "section": "国会提出案件",
+      "mark": "決定"
     },
     {
       "id": "kakugi:2026111701:e54e030444b3",
@@ -11709,7 +11845,9 @@
       "firstSeen": "2026-11-24T22:06:48.044Z",
       "importance": 15,
       "noise": true,
-      "enriched": "rules"
+      "enriched": "rules",
+      "section": "国会提出案件",
+      "mark": "決定"
     },
     {
       "id": "kakugi:2026111701:ea5d29b94258",
@@ -11739,7 +11877,9 @@
       "firstSeen": "2026-11-24T22:06:48.044Z",
       "importance": 15,
       "noise": true,
-      "enriched": "rules"
+      "enriched": "rules",
+      "section": "人事",
+      "mark": "決定"
     },
     {
       "id": "kantei:8311fb336c9c",
@@ -12572,7 +12712,9 @@
       "sourceId": "kakugi",
       "firstSeen": "2026-11-24T22:06:48.044Z",
       "importance": 81,
-      "enriched": "rules"
+      "enriched": "rules",
+      "section": "一般案件",
+      "mark": "決定"
     },
     {
       "id": "gian:kaku-222-15",
@@ -12669,7 +12811,9 @@
       "sourceId": "kakugi",
       "firstSeen": "2026-11-24T22:06:48.044Z",
       "importance": 54,
-      "enriched": "rules"
+      "enriched": "rules",
+      "section": "公布（法律）",
+      "mark": "決定"
     },
     {
       "id": "mof:d890c373ef04",
@@ -12718,7 +12862,9 @@
       "sourceId": "kakugi",
       "firstSeen": "2026-11-24T22:06:48.044Z",
       "importance": 42,
-      "enriched": "rules"
+      "enriched": "rules",
+      "section": "政令",
+      "mark": "決定"
     },
     {
       "id": "kakugi:2026111301:9e5f820e45c7",
@@ -12747,7 +12893,9 @@
       "sourceId": "kakugi",
       "firstSeen": "2026-11-24T22:06:48.044Z",
       "importance": 42,
-      "enriched": "rules"
+      "enriched": "rules",
+      "section": "政令",
+      "mark": "決定"
     },
     {
       "id": "env:fa86ba38f60d",
@@ -13052,7 +13200,9 @@
       "sourceId": "kakugi",
       "firstSeen": "2026-11-24T22:06:48.044Z",
       "importance": 20,
-      "enriched": "rules"
+      "enriched": "rules",
+      "section": "政令",
+      "mark": "決定"
     },
     {
       "id": "env:0e65a6094416",
@@ -13132,7 +13282,9 @@
       "firstSeen": "2026-11-24T22:06:48.044Z",
       "importance": 15,
       "noise": true,
-      "enriched": "rules"
+      "enriched": "rules",
+      "section": "人事",
+      "mark": "決定"
     },
     {
       "id": "kakugi:2026111301:1ffbd63b3376",
@@ -13162,7 +13314,9 @@
       "firstSeen": "2026-11-24T22:06:48.044Z",
       "importance": 15,
       "noise": true,
-      "enriched": "rules"
+      "enriched": "rules",
+      "section": "人事",
+      "mark": "了解"
     },
     {
       "id": "kakugi:2026111301:24139d4fc635",
@@ -13192,7 +13346,9 @@
       "firstSeen": "2026-11-24T22:06:48.044Z",
       "importance": 15,
       "noise": true,
-      "enriched": "rules"
+      "enriched": "rules",
+      "section": "一般案件",
+      "mark": "決定"
     },
     {
       "id": "kakugi:2026111301:351b15942eb1",
@@ -13222,7 +13378,9 @@
       "firstSeen": "2026-11-24T22:06:48.044Z",
       "importance": 15,
       "noise": true,
-      "enriched": "rules"
+      "enriched": "rules",
+      "section": "人事",
+      "mark": "決定"
     },
     {
       "id": "kakugi:2026111301:40d6bc8e4598",
@@ -13252,7 +13410,9 @@
       "firstSeen": "2026-11-24T22:06:48.044Z",
       "importance": 15,
       "noise": true,
-      "enriched": "rules"
+      "enriched": "rules",
+      "section": "国会提出案件",
+      "mark": "決定"
     },
     {
       "id": "kakugi:2026111301:44c096a7f811",
@@ -13282,7 +13442,9 @@
       "firstSeen": "2026-11-24T22:06:48.044Z",
       "importance": 15,
       "noise": true,
-      "enriched": "rules"
+      "enriched": "rules",
+      "section": "国会提出案件",
+      "mark": "決定"
     },
     {
       "id": "kakugi:2026111301:990bc8f40704",
@@ -13312,7 +13474,9 @@
       "firstSeen": "2026-11-24T22:06:48.044Z",
       "importance": 15,
       "noise": true,
-      "enriched": "rules"
+      "enriched": "rules",
+      "section": "国会提出案件",
+      "mark": "決定"
     },
     {
       "id": "maff:3734086822ad",

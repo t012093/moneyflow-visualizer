@@ -31,6 +31,9 @@ import {
   latestIso,
   manualText,
   missingText,
+  ROUTINE_ONLY_DAYS,
+  routineNote,
+  routineOnlyIds,
   plainCiteName,
   sourceName,
   sourceOverview,
@@ -135,12 +138,15 @@ function CreditLine({ c }: { c: DataCredit }) {
   );
 }
 
-/** 1つの情報源の、いちばん新しい記録（表の1行。狭い幅では札の形に並べる。data-label は、その見出し） */
-function SourceRow({ s, listed }: { s: SourceStatus; listed: ReactNode }) {
+/**
+ * 1つの情報源の、いちばん新しい記録（表の1行。狭い幅では札の形に並べる。data-label は、その見出し）。
+ * routine は、定例の発表しか届いていない情報源（lib/about.ts の routineOnlyIds）。取れていても「取得できた」とは書かない
+ */
+function SourceRow({ s, listed, routine = false }: { s: SourceStatus; listed: ReactNode; routine?: boolean }) {
   const lastOk = dateTimeLabel(s.lastOk);
   const checked = dateTimeLabel(s.checkedAt);
   const streak = failStreak(s);
-  const state = sourceState(s);
+  const state = sourceState(s, routine);
   const page = sourcePage(s);
   return (
     <tr data-state={state}>
@@ -158,6 +164,11 @@ function SourceRow({ s, listed }: { s: SourceStatus; listed: ReactNode }) {
         {state === 'manual' ? (
           // 手で取り込むものは、取れた・失敗の代わりに、最後に取り込んだ日（失敗のわけは出さない）
           <span className="about-manual">{manualText(s)}</span>
+        ) : state === 'routine' ? (
+          <>
+            <span className="st soon">定例の発表だけ</span>
+            <span className="src about-sub">{`直近${ROUTINE_ONLY_DAYS}日の発表は、どれも会見・人事などの定例のものです`}</span>
+          </>
         ) : (
           <>
             <span className={s.ok ? 'st open' : 'st fail'}>{s.ok ? '取得できた' : state === 'failing' ? 'つづけて失敗' : '失敗'}</span>
@@ -257,6 +268,9 @@ function SourcesSection({ records, today }: { records: RunRecords; today: string
   const { fy, data, budget } = model;
   const status = collectionStatus(records.updates, records.datasets);
   const run = records.updates.report;
+  // 定例の発表しか届いていない情報源（表の結果と、まとめの一言の両方を、これから書く）
+  const routineIds = routineOnlyIds(run, model.updates);
+  const routineSay = routineNote(routineIds.size);
   const big = records.datasets.report;
   const retryOf: Record<CollectionKey, (() => void) | undefined> = { updates: records.updates.retry, datasets: records.datasets.retry };
 
@@ -316,7 +330,17 @@ function SourcesSection({ records, today }: { records: RunRecords; today: string
               <dt>取れなかった情報源</dt>
               <dd>
                 <b>{`${count(status.failing)}件`}</b>
-                <small>{status.failing > 0 ? '下の表に理由' : status.loading ? 'もう1つの記録を読み込んでいます' : status.unread.length ? '読めた記録の中では、どれも取れています' : 'どれも取れています'}</small>
+                <small>
+                  {status.failing > 0
+                    ? `下の表に理由${routineSay ? `。ほかに${routineSay}` : ''}`
+                    : status.loading
+                      ? 'もう1つの記録を読み込んでいます'
+                      : routineSay
+                        ? `${routineSay}（下の表）`
+                        : status.unread.length
+                          ? '読めた記録の中では、どれも取れています'
+                          : 'どれも取れています'}
+                </small>
               </dd>
             </div>
           </>
@@ -436,6 +460,7 @@ function SourcesSection({ records, today }: { records: RunRecords; today: string
                   <SourceRow
                     key={s.id}
                     s={s}
+                    routine={routineIds.has(s.id)}
                     listed={
                       <>
                         {`${count(listed.get(s.id)?.shown ?? 0)}件`}

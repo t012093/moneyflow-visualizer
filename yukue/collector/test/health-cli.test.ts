@@ -2,16 +2,20 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, relative } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import type { Briefing, JGrantsFile, RunReport, SourceStatus, UpdateItem, UpdatesFile } from '../../shared/types.ts';
 import { stageOf } from '../src/classify.ts';
+import { cabinetMismatches, kakugiToItems, parseKakugiMeeting } from '../src/sources/kakugi.ts';
+import { entriesToItems } from '../src/sources/rss.ts';
 import { allSources, classifyDefs, LIST_PAGES, RSS_FEEDS } from '../src/sources/registry.ts';
-import { buildBriefing, mergeReportSources, mergeUpdates, reclassify, syncCurated, trackHealth, type HealthState } from '../src/store.ts';
+import { buildBriefing, dataJsonFiles, mergeReportSources, mergeUpdates, radicalSpots, readArchive, reclassify, routineOnlySources, routineOnlyStatuses, syncCurated, trackHealth, type HealthState } from '../src/store.ts';
 
 const NOW = new Date('2026-11-24T16:00:00Z');
 const CLI = fileURLToPath(new URL('../src/cli.ts', import.meta.url));
+/** collect を、ネットワークにつながずに動かすための差し替え（衆議院の議案と、国土交通省の大臣会見のフィードを返す） */
+const OFFLINE = fileURLToPath(new URL('./fixtures/derive/offline.ts', import.meta.url));
 
 function status(over: Partial<SourceStatus> & { id: string }): SourceStatus {
   return { name: over.id, kind: 'rss', url: `https://example.go.jp/${over.id}.xml`, ok: true, fetched: 1, added: 0, ms: 10, ...over };
@@ -110,6 +114,75 @@ test('登録してある情報源：IDは重ならず、どれも https で、�
   assert.ok([...RSS_FEEDS, ...LIST_PAGES].every(d => d.ministry && /^[a-z]+$/.test(d.id)));
   assert.ok(LIST_PAGES.every(d => (d.more ?? []).every(u => new URL(u).origin === new URL(d.url).origin)), '続きのページは同じサイトの中');
   assert.deepEqual([...classifyDefs().keys()].sort(), [...RSS_FEEDS, ...LIST_PAGES].map(d => d.id).sort());
+});
+
+test('collect のまとめ：定例の発表しか届いていない情報源を、画面の行（△）・実行のまとめの表・注意（::warning）で知らせ、定例と登録した情報源は知らせない', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'yukue-routine-'));
+  for (const d of ['updates', 'matters', 'state']) mkdirSync(join(dir, d), { recursive: true });
+  // 前回までの一覧：衆議院と国土交通省の大臣会見の、きょうの定例の発表が1件ずつ。衆議院の議案（差し替えが返すもの）は11月11日までの日付なので、
+  // 直近14日に届いたのは、どちらも定例の発表だけになる。国土交通省の大臣会見は、定例の発表だけを届けると登録してある（RSS_FEEDS の routine）
+  const today = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Tokyo' }).format(new Date());
+  const routine = (id: string, sourceId: string, ministry: string, url: string) => item({ id, date: today, sourceId, ministry, title: '定例の発表', links: [{ name: ministry, url }], importance: 15, noise: true });
+  const latest: UpdatesFile = { generatedAt: '', items: [routine('shugiin:x', 'shugiin', '衆議院', 'https://www.shugiin.go.jp/x.html'), routine('mlit:x', 'mlit', '国土交通省', 'https://www.mlit.go.jp/report/interview/x.html')] };
+  writeFileSync(join(dir, 'updates/latest.json'), JSON.stringify(latest));
+  writeFileSync(join(dir, 'updates/curated.json'), JSON.stringify({ generatedAt: '', items: [] }));
+  writeFileSync(join(dir, 'matters/curated.json'), JSON.stringify({ items: [] }));
+  const summary = join(dir, 'summary.md');
+  writeFileSync(summary, '');
+  const r = spawnSync(process.execPath, ['--import', OFFLINE, CLI, 'collect', '--only', 'shugiin,mlit', '--dry-run'], {
+    encoding: 'utf8', timeout: 60_000,
+    env: { ...process.env, YUKUE_DATA_DIR: dir, ANTHROPIC_API_KEY: '', YUKUE_MIN_INTERVAL_MS: '500', GITHUB_STEP_SUMMARY: summary }
+  });
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  assert.match(r.stdout, /○ 国土交通省 大臣会見: 2件を取得/, '定例と登録した情報源も、取れている');
+  // 画面の行
+  const marked = r.stdout.split('\n').filter(l => l.includes('△'));
+  assert.deepEqual(marked, ['  △ 衆議院 議案情報: 直近14日に届いたのは、定例の発表（会見・人事など）だけです']);
+  // 注意（GitHub Actions の ::warning）
+  const warned = r.stdout.split('\n').filter(l => l.startsWith('::warning title=定例の発表しか届いていない情報源::'));
+  assert.deepEqual(warned, ['::warning title=定例の発表しか届いていない情報源::衆議院 議案情報: 直近14日に届いたのは、定例の発表（会見・人事など）だけです。発表の場所が変わっていないか、確かめてください。']);
+  // 実行のまとめの表：その情報源の行の結果に、定例の発表だけと書く。定例と登録した情報源の行は「○」だけ
+  const rows = readFileSync(summary, 'utf8').split('\n');
+  assert.ok(rows.some(l => l.startsWith('| 衆議院 議案情報 | ○（直近14日は定例の発表だけ） |')), rows.join('\n'));
+  assert.ok(rows.some(l => l.startsWith('| 国土交通省 大臣会見 | ○ |')), rows.join('\n'));
+  // 試運転は書き出さない
+  assert.deepEqual(JSON.parse(readFileSync(join(dir, 'updates/latest.json'), 'utf8')), latest);
+});
+
+test('定例の発表だけを届ける情報源（国土交通省の大臣会見のフィード）：項目は題によらず定例の発表にし、当て直しても変わらない', () => {
+  const def = RSS_FEEDS.find(d => d.id === 'mlit')!;
+  assert.deepEqual([def.name, def.routine], ['国土交通省 大臣会見', true]);
+  const at = new Date('2026-12-05T22:00:00Z');
+  const entry = (title: string, path: string) => ({ title, link: `https://www.mlit.go.jp/report/interview/${path}.html`, date: new Date('2026-12-04T03:00:00Z'), summary: '', categories: [], author: '' });
+  // 実際の題（会見要旨）は、題のことばでも定例。題に定例のことばがなくても、この情報源の項目は定例にする
+  const items = entriesToItems([entry('井林大臣会見要旨', 'daijin261204'), entry('井林大臣の発言', 'daijin261205')], def, at);
+  assert.deepEqual(items.map(i => i.noise), [true, true]);
+  const plain = entriesToItems([entry('井林大臣の発言', 'daijin261205')], { ...def, routine: undefined }, at)[0]!;
+  assert.equal(plain.noise, undefined, '登録で定例としなければ、題のことばだけで決まる');
+  assert.ok(items[1]!.importance < plain.importance, '重要度も、定例の発表として出す');
+  assert.deepEqual(reclassify(items, classifyDefs()).changed, [], '当て直しても、定例のまま');
+  assert.deepEqual(reclassify(items, new Map([['mlit', { ministry: '国土交通省' }]])).changed.map(i => [i.title, i.noise]), [['井林大臣の発言', undefined]]);
+  // 保存した一覧と保管用ファイルでも、この情報源の項目はどれも定例の発表
+  const dir = fileURLToPath(new URL('../../data/', import.meta.url));
+  const stored = [...(JSON.parse(readFileSync(join(dir, 'updates/latest.json'), 'utf8')) as UpdatesFile).items, ...readArchive(dir)].filter(i => i.sourceId === 'mlit');
+  assert.ok(stored.length > 0 && stored.every(i => i.noise), stored.filter(i => !i.noise).map(i => i.id).join(' '));
+});
+
+test('定例の発表しか届いていない情報源：直近14日の項目がどれも定例の発表のもの。収集のまとめは、取れたものを、登録で定例とした情報源を除いて注意にする', () => {
+  const now = new Date('2026-12-05T22:00:00Z'); // 日本時間 12月6日。14日は 11月23日から
+  const it = (id: string, sourceId: string, date: string, noise: boolean) => item({ id, sourceId, date, ...(noise ? { noise: true } : {}) });
+  const items = [
+    it('a1', 'onlyroutine', '2026-12-05', true),
+    it('b1', 'recent', '2026-12-05', true), it('b2', 'recent', '2026-11-23', false),
+    it('c1', 'stale', '2026-12-04', true), it('c2', 'stale', '2026-11-22', false),
+    it('d1', 'normal', '2026-12-01', false),
+    it('e1', 'quiet', '2026-11-01', true),
+    it('f1', 'curated', '2026-12-05', true)
+  ];
+  assert.deepEqual(routineOnlySources(items, now), ['onlyroutine', 'stale'], '14日の中に、ふだん出す発表が1件でもあれば外す。14日の中に項目がなければ数えない。人が書いた動きは数えない');
+  const statuses = [status({ id: 'onlyroutine' }), status({ id: 'stale', ok: false }), status({ id: 'normal' }), status({ id: 'declared' })];
+  const defs = new Map([['onlyroutine', { ministry: '〇〇省' }], ['declared', { ministry: '〇〇省', routine: true }]]);
+  assert.deepEqual(routineOnlyStatuses(statuses, [...items, it('g1', 'declared', '2026-12-05', true)], now, defs).map(s => s.id), ['onlyroutine'], '取れなかった情報源は失敗として知らせるので除く。定例と登録した情報源も除く');
 });
 
 test('分類の当て直し：規則で分類した収集分だけを直し、人やAIが整えたもの・専用の読み方をするものは触らない', () => {
@@ -239,6 +312,60 @@ test('reclassify：月ごとの保管用ファイルの、一覧から外れた�
   assert.deepEqual(JSON.parse(readFileSync(join(setup.dir, 'updates/latest.json'), 'utf8')), latest, '一覧は変わらない');
   const after = run('--check');
   assert.equal(after.status, 0, after.stdout + after.stderr);
+});
+
+test('fill-kakugi：保存した閣議案件に、写しのページから欄と印を書き入れ（通信しない）、reclassify で配った資料を「資料として配布」に戻す', () => {
+  const fixture = (key: string) => readFileSync(new URL(`./fixtures/kakugi-sections-${key}.html`, import.meta.url), 'utf8');
+  const pageOf = (key: string) => `https://www.kantei.go.jp/jp/kakugi/2026/kakugi-${key}.html`;
+  // 欄を保存する前の形：欄と印がなく、配布の欄の資料は前の決まりで「決定」と書いてある
+  const before = (key: string) => kakugiToItems(parseKakugiMeeting(fixture(key)), key, pageOf(key), NOW).map(i => {
+    const o: UpdateItem = { ...i };
+    delete o.section;
+    delete o.mark;
+    if (/資料として配布/.test(o.summary)) { o.summary = o.summary.replace('、資料として配布。', '決定。'); o.stage = stageOf('system', 2, '閣議決定'); }
+    return o;
+  });
+  const lost = { ...before('2026120101')[0], id: 'kakugi:2026120101:000000000000', title: 'ページにない案件について', links: [{ name: '首相官邸 閣議案件', url: `${pageOf('2026120101')}#:~:text=x` }] };
+  const latest: UpdatesFile = { generatedAt: '2026-12-04T22:00:00.000Z', items: [...before('2026120101'), lost] };
+  const archive: UpdatesFile = { generatedAt: '2026-11-30T22:00:00.000Z', items: before('2026111701') };
+  const setup = runCli(['health'], undefined, {}, latest);
+  mkdirSync(join(setup.dir, 'updates/archive'), { recursive: true });
+  writeFileSync(join(setup.dir, 'updates/archive/2026-11.json'), JSON.stringify(archive));
+  const pages = mkdtempSync(join(tmpdir(), 'yukue-kakugi-'));
+  for (const key of ['2026120101', '2026111701']) writeFileSync(join(pages, `kakugi-${key}.html`), fixture(key));
+  const run = (...args: string[]) => {
+    const r = spawnSync(process.execPath, [CLI, ...args], { encoding: 'utf8', env: { ...process.env, YUKUE_DATA_DIR: setup.dir } });
+    return { code: r.status, out: r.stdout + r.stderr };
+  };
+  // 保存したデータの確かめ：配った資料に段階と「決定」があるのを、欄を書き入れたあとの --check が知らせる
+  const dry = run('fill-kakugi', '--from', pages, '--dry-run');
+  assert.equal(dry.code, 0, dry.out);
+  assert.deepEqual(JSON.parse(readFileSync(join(setup.dir, 'updates/latest.json'), 'utf8')), latest, '--dry-run では書き出さない');
+  const fill = run('fill-kakugi', '--from', pages);
+  assert.equal(fill.code, 0, fill.out);
+  assert.match(fill.out, /kakugi-2026120101\.html（保存した写し（[^）]+））：6件に欄を書き入れました。1件は合わせられず、そのままにします/);
+  assert.match(fill.out, /30件に欄を書き入れました。合わせられなかった項目 1件。/);
+  assert.match(fill.out, /× kakugi:2026120101:000000000000 {2}ページにない案件について/);
+  assert.match(fill.out, /通信 0回/);
+  const filled = JSON.parse(readFileSync(join(setup.dir, 'updates/latest.json'), 'utf8')) as UpdatesFile;
+  assert.deepEqual(filled.items.map(i => [i.section ?? null, i.mark ?? null]), [['一般案件', '決定'], ['国会提出案件', '決定'], ['国会提出案件', '決定'], ['政令', '決定'], ['人事', '決定'], ['配布', null], [null, null]]);
+  assert.deepEqual(filled.items.map(i => i.summary), latest.items.map(i => i.summary), '欄を書き入れるだけで、文は reclassify で直す');
+  const archived = JSON.parse(readFileSync(join(setup.dir, 'updates/archive/2026-11.json'), 'utf8')) as UpdatesFile;
+  assert.equal(archived.items.filter(i => i.section).length, archive.items.length, '保管用ファイルの項目にも書き入れる');
+  const check = run('reclassify', '--check');
+  assert.equal(check.code, 1, check.out);
+  assert.match(check.out, /閣議案件：kakugi:2026120101:[0-9a-f]{12}（配布）労働力調査報告：配った資料や報告に、段階「閣議決定」が付いています/);
+  assert.match(check.out, /閣議案件の4件が、ページの欄と印に合っていません/);
+  assert.equal(run('reclassify').code, 0);
+  const fixed = JSON.parse(readFileSync(join(setup.dir, 'updates/latest.json'), 'utf8')) as UpdatesFile;
+  assert.deepEqual(fixed.items.filter(i => i.section === '配布').map(i => [i.title, i.summary, i.stage ?? null]), [['労働力調査報告', '12月1日の閣議で、資料として配布。', null]]);
+  const fixedArchive = JSON.parse(readFileSync(join(setup.dir, 'updates/archive/2026-11.json'), 'utf8')) as UpdatesFile;
+  assert.ok(fixedArchive.items.filter(i => i.section === '配布').every(i => i.summary === '11月17日の閣議で、資料として配布。' && !i.stage));
+  const after = run('reclassify', '--check');
+  assert.equal(after.code, 0, after.out);
+  // 2回目は、欄を持たない項目の回だけ読む（合わせられなかった1件の回。写しがあるので通信しない）
+  const again = run('fill-kakugi', '--from', pages);
+  assert.match(again.out, /0件に欄を書き入れました。合わせられなかった項目 1件。通信 0回/);
 });
 
 /* ---------- 人が書いた動きの写し ---------- */
@@ -395,6 +522,19 @@ test('実際のデータ：一覧の中の人が書いた動きは、curated.jso
   assert.equal(latest.items.filter(i => i.sourceId === 'curated').length, curated.items.length);
 });
 
+test('実際のデータ：閣議案件は、どれもページの欄と印を持ち、配った資料・報告に段階や「決定」がなく、決めた案件はその段階（一覧と保管用ファイル）', () => {
+  const dir = fileURLToPath(new URL('../../data/', import.meta.url));
+  const latest = JSON.parse(readFileSync(join(dir, 'updates/latest.json'), 'utf8')) as UpdatesFile;
+  const items = [...latest.items, ...readArchive(dir)].filter(i => i.sourceId === 'kakugi');
+  assert.ok(items.length > 0);
+  assert.deepEqual(items.filter(i => !i.section).map(i => i.id), [], '欄のない閣議案件（fill-kakugi で書き入れる）');
+  assert.deepEqual(cabinetMismatches(items), [], 'ずれていたら、yukue/collector で `node src/cli.ts reclassify` を実行する');
+  // 配った資料は、どれも「資料として配布」と書き、段階を持たない
+  const handed = items.filter(i => i.section === '配布');
+  assert.ok(handed.length > 0);
+  assert.ok(handed.every(i => /^\d+月\d+日の閣議で、資料として配布。/.test(i.summary) && !i.stage), handed.map(i => i.id).join(' '));
+});
+
 test('実際のデータ：きょうの3件は、いまの決まりで、作った日のままで選び直しても同じ', () => {
   const dir = fileURLToPath(new URL('../../data/', import.meta.url));
   const latest = JSON.parse(readFileSync(join(dir, 'updates/latest.json'), 'utf8')) as UpdatesFile;
@@ -404,3 +544,51 @@ test('実際のデータ：きょうの3件は、いまの決まりで、作っ�
   assert.ok(stored.items.every(b => latest.items.some(i => i.id === b.id)), 'まとめの項目は、どれも一覧にある');
 });
 
+
+test('radicals：保存したファイルの部首の字を、ふつうの漢字にする。字だけを置きかえ（書き方はそのまま）、書きかえた場所を id で示す。通信はしない', () => {
+  const title = '⼩規模事業者持続化補助⾦＜⼀般型 災害支援枠（令和8年熊本地震）＞2次公募【商⼯会地区】';
+  const grants = { generatedAt: NOW.toISOString(), items: [{ id: 'a0WfQ000003tCA5UAM', title, area: '熊本県', maxAmount: null, start: null, end: null, employees: null, url: 'https://www.jgrants-portal.go.jp/subsidy/a0WfQ000003tCA5UAM' }] } as JGrantsFile;
+  const latest: UpdatesFile = { generatedAt: NOW.toISOString(), items: [item({ id: 'ok', title: '補助金の公募' })] };
+  const setup = runCli(['radicals', '--check'], undefined, {}, latest, grants);
+  // 字下げのある書き方と、詰めた書き方（事業ごとのファイル）の両方
+  mkdirSync(join(setup.dir, 'rs/detail'), { recursive: true });
+  const detail = JSON.stringify({ items: [{ id: '007148', name: '植物品種保護・活⽤推進対策', by: { '国⺠': 1 } }] });
+  writeFileSync(join(setup.dir, 'rs/detail/000.json'), detail);
+  const run = (...args: string[]) => spawnSync(process.execPath, [CLI, 'radicals', ...args], { encoding: 'utf8', env: { ...process.env, YUKUE_DATA_DIR: setup.dir } });
+  const grantsBefore = readFileSync(join(setup.dir, 'programs/jgrants.json'), 'utf8');
+  const latestBefore = readFileSync(join(setup.dir, 'updates/latest.json'), 'utf8');
+
+  const check = run('--check');
+  assert.equal(check.status, 1, check.stdout + check.stderr);
+  assert.match(check.stdout, /programs\/jgrants\.json {2}items\[id=a0WfQ000003tCA5UAM\]\.title {2}⼩→小 ⾦→金 ⼀→一 ⼯→工/);
+  assert.match(check.stdout, /rs\/detail\/000\.json {2}items\[id=007148\]\.name {2}⽤→用/);
+  assert.match(check.stdout, /rs\/detail\/000\.json {2}items\[id=007148\]\.by\{名前\} {2}⺠→民/);
+  assert.match(check.stdout, /部首の字を持つ文 3か所（2ファイル）。通信 0回。/);
+  const dry = run('--dry-run');
+  assert.equal(dry.status, 0);
+  assert.equal(readFileSync(join(setup.dir, 'programs/jgrants.json'), 'utf8'), grantsBefore, '--dry-run は書き出さない');
+
+  const fix = run();
+  assert.equal(fix.status, 0, fix.stdout + fix.stderr);
+  assert.equal(readFileSync(join(setup.dir, 'programs/jgrants.json'), 'utf8'), grantsBefore.replace(title, '小規模事業者持続化補助金＜一般型 災害支援枠（令和8年熊本地震）＞2次公募【商工会地区】'));
+  assert.equal(readFileSync(join(setup.dir, 'rs/detail/000.json'), 'utf8'), detail.replace('活⽤', '活用').replace('国⺠', '国民'), '詰めた書き方のまま');
+  assert.equal(readFileSync(join(setup.dir, 'updates/latest.json'), 'utf8'), latestBefore, '部首の字の無いファイルには触らない');
+  const again = run('--check');
+  assert.equal(again.status, 0, again.stdout + again.stderr);
+  assert.match(again.stdout, /部首の字を持つ文 0か所（0ファイル）/);
+
+  // ふつうの漢字の分からない字は、作らずに残し、その字を示して終了コード1
+  writeFileSync(join(setup.dir, 'rs/detail/001.json'), JSON.stringify({ items: [{ id: '000001', name: '⺀' }] }));
+  const odd = run();
+  assert.equal(odd.status, 1);
+  assert.match(odd.stdout, /部首の字を持つ文 1か所（1ファイル）。ふつうの漢字の分からない字 ⺀（U\+2E80）は、そのまま残します/);
+  assert.equal(readFileSync(join(setup.dir, 'rs/detail/001.json'), 'utf8'), JSON.stringify({ items: [{ id: '000001', name: '⺀' }] }));
+});
+
+test('実際のデータ：保存したファイル（yukue/data の JSON すべて）に、部首の字（U+2E80〜2EFF・U+2F00〜2FDF）が無い', () => {
+  const dir = fileURLToPath(new URL('../../data/', import.meta.url));
+  const files = dataJsonFiles(dir);
+  assert.ok(files.length > 10, `${files.length}`);
+  const spots = files.flatMap(f => radicalSpots(JSON.parse(readFileSync(f, 'utf8'))).map(s => `${relative(dir, f)} ${s.where}`));
+  assert.deepEqual(spots, [], 'あれば、yukue/collector で `node src/cli.ts radicals` を実行する');
+});

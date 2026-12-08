@@ -3,7 +3,7 @@ import { kakugiSource } from './kakugi.ts';
 import { listSource, type ListDef } from './list.ts';
 import { officialSites } from './official.ts';
 import { pubcommentSource } from './pubcomment.ts';
-import { rssSource, type RssDef } from './rss.ts';
+import { rssSource, type ClassifyDef, type RssDef } from './rss.ts';
 import { shugiinSource } from './shugiin.ts';
 import type { Source } from './types.ts';
 
@@ -22,7 +22,9 @@ export const RSS_FEEDS: RssDef[] = [
   // 内閣府のフィードは、食品安全委員会のサイトと、世論調査のサイトの発表も載せている（2026年11〜12月に集めた項目のリンクで確かめた）
   { id: 'cao', name: '内閣府 報道発表', url: 'https://www.cao.go.jp/rss/news.rdf', ministry: '内閣府', hosts: ['www.fsc.go.jp', 'survey.gov-online.go.jp'] },
   { id: 'mext', name: '文部科学省 新着情報', url: 'https://www.mext.go.jp/b_menu/news/index.rdf', ministry: '文部科学省' },
-  { id: 'mlit', name: '国土交通省 新着情報', url: 'https://www.mlit.go.jp/index.rdf', ministry: '国土交通省' },
+  // 「新着情報」という名前のフィードだが、届くのは大臣会見の要旨だけ（2026年10〜12月に集めた項目と、12月に読んだフィードの15件で確かめた）。
+  // 国土交通省の報道発表は、トップページの欄から読む（LIST_PAGES の mlitpress）
+  { id: 'mlit', name: '国土交通省 大臣会見', url: 'https://www.mlit.go.jp/index.rdf', ministry: '国土交通省', routine: true },
   { id: 'maff', name: '農林水産省 新着情報', url: 'https://www.maff.go.jp/rss.xml', ministry: '農林水産省' },
   { id: 'fsa', name: '金融庁 新着情報', url: 'https://www.fsa.go.jp/fsaNewsListAll_rss2.xml', ministry: '金融庁' },
   { id: 'caa', name: '消費者庁 新着情報', url: 'https://www.caa.go.jp/news.rss', ministry: '消費者庁' },
@@ -42,7 +44,11 @@ export const LIST_PAGES: ListDef[] = [
   // 財務省のサイトのページを指す項目もある（2026年12月3日の収集の記録で確かめた）
   { id: 'nta', name: '国税庁 新着情報', url: 'https://www.nta.go.jp/', ministry: '国税庁', scope: 'table.index_news', boost: -12, hosts: ['www.mof.go.jp'] },
   { id: 'moj', name: '法務省 新着情報', url: 'https://www.moj.go.jp/', ministry: '法務省', scope: 'ul.info_list' },
-  { id: 'jbaudit', name: '会計検査院 新着情報', url: 'https://www.jbaudit.go.jp/', ministry: '会計検査院', scope: '.shinchaku', boost: 4 }
+  { id: 'jbaudit', name: '会計検査院 新着情報', url: 'https://www.jbaudit.go.jp/', ministry: '会計検査院', scope: '.shinchaku', boost: 4 },
+  // 国土交通省の報道発表。フィードがないので、トップページの「報道発表・新着情報」の欄の「報道発表」のタブ（#tab-panel01）を読む。
+  // タブの中は、日付の見出しの下に、分野の名前のリンクと発表のリンクが並ぶので、発表のリンクだけを読む
+  // （2026年12月6日に読んだトップページで確かめた。ほかのタブには大臣会見なども並ぶ）
+  { id: 'mlitpress', name: '国土交通省 報道発表', url: 'https://www.mlit.go.jp/', ministry: '国土交通省', scope: '#tab-panel01', link: '.list-item__title a' }
 ];
 
 /* まだ入れていないもの（2026年11月時点）：
@@ -57,7 +63,7 @@ export function officialSitesOf(): Map<string, string[]> {
   return new Map([...RSS_FEEDS, ...LIST_PAGES].map(d => [d.id, officialSites(d.url, d.hosts)] as const));
 }
 
-/** 規則による分類をやり直すときに使う、情報源ごとの発表元と加点。 */
-export function classifyDefs(): Map<string, { ministry: string; boost?: number }> {
-  return new Map([...RSS_FEEDS, ...LIST_PAGES].map(d => [d.id, { ministry: d.ministry, boost: d.boost }] as const));
+/** 規則による分類をやり直すときに使う、情報源ごとの発表元と加点と、定例の発表だけを届ける情報源か（routine）。 */
+export function classifyDefs(): Map<string, ClassifyDef> {
+  return new Map([...RSS_FEEDS, ...LIST_PAGES].map(d => [d.id, { ministry: d.ministry, boost: d.boost, routine: d.routine }] as const));
 }
