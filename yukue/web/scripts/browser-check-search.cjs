@@ -17,6 +17,12 @@
  *     （最初の画面から打ちはじめたときだけ、最初の画面を残して履歴を1つ積む。Enter のあと「戻る」で最初の画面へ）、
  *     まとまり・件数・当たった所の印、件数の合計が合う、読み上げの文、金額の棒は出ている行の中でそろう、出典の行
  *   ・種類で絞る（アドレスに入り、戻るで戻る）、もっと見る、事業の結果を開いて戻ると同じ結果、読み込み直しても同じ
+ *   ・「もっと見る」を押すと、フォーカスは足した行の最初（見える所。指やマウスで押したときは読んでいる所を動かさない。
+ *     押してボタンが消えるときも）、次の Tab は足した行の続き、足した件数を1回だけ読み上げる（見えない「お知らせ」の欄 #ykSay）。
+ *     広げた行数は、ほかの一覧と同じ決まり：ことばを打ちかえて打ち戻すと（アドレスが変わる前でも、あとでも）最初の5件から、
+ *     読み込み直しても古い行数を読まない。広げて1件を開いて「戻る」と、広げた行数のまま同じ行が上に・フォーカスは開いた行
+ *     （読み込み直しても同じ。390px ライト・1440px ダーク）。結果のお金の流れの行をキーボードの Enter で開くと、画面が図まで
+ *     動かすので、フォーカスは見えている所（図の枠）で、次の Tab でページが動かない
  *   ・区切りのことばから打ちかえると、戻るで前のことばに戻れる
  *   ・法人番号（全角・区切りつき）で支出先、見つからないことば（2語なら1語ずつの案内）
  *   ・府省の名前（国土交通省）：事業が支出先より先。当初予算の無い事業は「0円」ではなく「当初予算なし」
@@ -196,6 +202,36 @@ const retryLook = page =>
   );
 
 /** 大きなデータ（事業・支出先・国のデータ）を読み終わるまで待つ（何も打っていない画面でも、結果の画面でも） */
+/**
+ * 見えない「お知らせ」の欄（#ykSay。画面が変わったとき・「もっと見る」のあとに、読み上げソフトが読む文）に書かれた文を、ここから数える。
+ * 欄は画面の外枠にあり、同じ文書のあいだは残るので、見張りは文書ごとに1つ
+ */
+function spyOn(page) {
+  return page.evaluate(() => {
+    window.__said = [];
+    const el = document.getElementById('ykSay');
+    if (!el || el.__spied) return;
+    el.__spied = true;
+    new MutationObserver(() => window.__said.push(el.textContent.trim())).observe(el, { childList: true, characterData: true, subtree: true });
+  });
+}
+const saidOn = page => page.evaluate(() => (window.__said || []).filter(Boolean));
+/** 「もっと見る」のあと：フォーカスが、見出し id のまとまりの from 番目の行（足した行の最初）にあるか、見える所（上の帯・下のタブの帯の間）か、スクロール位置 */
+const addedFocus = (page, id, from) =>
+  page.evaluate(
+    ([id, from]) => {
+      const a = document.activeElement;
+      const rows = [...document.querySelectorAll(`#v-search .sx-g:has(#${id}) .sx-rows > li`)];
+      const at = rows.findIndex(li => li.contains(a));
+      const r = a && a.getBoundingClientRect();
+      const top = document.querySelector('.hdr').getBoundingClientRect().bottom;
+      const bar = document.querySelector('.tabbar');
+      const bottom = bar && getComputedStyle(bar).display !== 'none' ? bar.getBoundingClientRect().top : innerHeight;
+      return { first: at === from, at, inView: !!r && r.top >= top - 1 && r.bottom <= bottom + 1, y: Math.round(scrollY), tag: a && a.tagName };
+    },
+    [id, from]
+  );
+
 const waitLoaded = page =>
   page.waitForFunction(() => !document.querySelector('#v-search .sx-chip.is-loading, #v-search .sx-kn-loading, #v-search .sx-wait.is-loading'), null, { timeout: 15000 });
 
@@ -379,11 +415,20 @@ async function run() {
       const moreId = await firstGroup.locator('.sx-gh').getAttribute('id');
       const before5 = await firstGroup.locator('.sx-rows > li').count();
       const total = Number((await firstGroup.locator('.w-cnt').innerText()).replace(/[^\d]/g, ''));
+      await firstGroup.locator('.sx-more').scrollIntoViewIfNeeded();
+      await spyOn(page);
+      const yPress = await page.evaluate(() => Math.round(scrollY));
       await firstGroup.locator('.sx-more').click();
       const g = page.locator(`#v-search .sx-g:has(#${moreId})`);
       await page.waitForFunction(id => document.querySelectorAll(`#v-search .sx-g:has(#${id}) .sx-rows > li`).length > 5, moreId);
       const after = await g.locator('.sx-rows > li').count();
       check(where, '「もっと見る」で、その場で30件ふえる', after === Math.min(total, before5 + 30), { before5, after, total });
+      // 指やマウスで押したとき：読んでいる所は動かさず、フォーカスは足した行の最初（見える所）。足した件数を1回だけ読み上げる
+      await page.waitForFunction(([id, n]) => { const li = document.querySelectorAll(`#v-search .sx-g:has(#${id}) .sx-rows > li`)[n]; return !!li && li.contains(document.activeElement); }, [moreId, before5], { timeout: 5000 }).catch(() => undefined);
+      const atPress = await addedFocus(page, moreId, before5);
+      check(where, '指やマウスで「もっと見る」：読んでいる所は動かず、フォーカスは足した行の最初（見える所）', atPress.first && atPress.inView && Math.abs(atPress.y - yPress) <= 2, { ...atPress, yPress });
+      await page.waitForFunction(() => (window.__said || []).filter(Boolean).length > 0, null, { timeout: 5000 }).catch(() => undefined);
+      check(where, '「もっと見る」：足した件数を1回だけ読み上げる', JSON.stringify(await saidOn(page)) === JSON.stringify([`${(after - before5).toLocaleString('ja-JP')}件を追加しました`]), await saidOn(page));
 
       /* ---------- 種類で絞る ---------- */
       const hBefore = await histLen();
@@ -597,6 +642,195 @@ async function run() {
       check(where, 'コンソールにエラー・警告がない', errors.length === 0, errors.slice(0, 5));
       await context.close();
     }
+  }
+
+  /* ---------- 「もっと見る」：キーボード、ボタンが消えるとき、どの一覧とも同じ決まり（条件が変わったら最初から・「戻る」では広げたまま） ---------- */
+  for (const [size, scheme] of [
+    [SIZES[1], 'light'],
+    [SIZES[0], 'dark']
+  ]) {
+    const where = `もっと見る/${size.name}/${scheme}`;
+    console.log(`\n== ${where} ==`);
+    const { context, page, errors } = await newPage(browser, { viewport: { width: size.width, height: size.height }, colorScheme: scheme });
+    const frame = () => page.evaluate(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))));
+    const rowsIn = id => page.evaluate(id => document.querySelectorAll(`#v-search .sx-g:has(#${id}) .sx-rows > li`).length, id);
+    // 新しい履歴の項目で開く。いまと同じアドレスを開き直すと、ブラウザーは hashchange の無い項目を積むので、いちどホームを通る
+    const open = async h => {
+      if ((await page.evaluate(() => location.hash)) === h) {
+        await page.goto(BASE + '#home');
+        await page.waitForSelector('section.view[data-view="home"]');
+      }
+      await page.goto(BASE + h);
+      await page.waitForSelector('#v-search .sx-g .sx-gh');
+      await waitLoaded(page);
+      if (size.width < 1180 && (await page.locator('#shell.dock-open').count())) await page.click('.dock .icon-btn');
+    };
+    // 上の帯のすぐ下に見えている行（の行き先）と、そのずれ（px）。行でなければ要素の名前と文のはじめ。
+    // 待つ条件の中からも呼ぶので、文書ごとに window に置く（このサイトは文字列を実行しない：CSP の script-src 'self'）
+    await context.addInitScript(`window.__topSig = () => {
+      const band = document.querySelector('.hdr').getBoundingClientRect().bottom;
+      const main = document.getElementById('main');
+      const box = main.getBoundingClientRect();
+      for (let dy = 2; dy < 240; dy += 6) {
+        const el = document.elementFromPoint(box.left + box.width / 2, band + dy);
+        if (!el || !main.contains(el)) continue;
+        const row = el.closest('.sx-rows > li');
+        const it = row || el.closest('li, p, h1, h2, h3, button, a, section') || el;
+        const a = row && row.querySelector('a.sx-row');
+        return { name: a ? a.getAttribute('href') : it.tagName + ':' + (it.textContent || '').replace(/\\s+/g, ' ').trim().slice(0, 24), off: Math.round(it.getBoundingClientRect().top - band) };
+      }
+      return null;
+    };`);
+    const TOP = '__topSig()';
+
+    // 1. キーボードで押す：フォーカスは足した行の最初（見える所）、次の Tab は足した行の続き、読み上げは1回
+    await open('#search/' + encodeURIComponent(WORD));
+    const grp = page.locator('#v-search .sx-g:has(.sx-more)').first();
+    const id1 = await grp.locator('.sx-gh').getAttribute('id');
+    const n1 = await rowsIn(id1);
+    await grp.locator('.sx-more').focus();
+    await spyOn(page);
+    await page.keyboard.press('Enter');
+    await page.waitForFunction(([id, n]) => document.querySelectorAll(`#v-search .sx-g:has(#${id}) .sx-rows > li`).length > n, [id1, n1]);
+    const added1 = (await rowsIn(id1)) - n1;
+    await page.waitForFunction(([id, n]) => { const li = document.querySelectorAll(`#v-search .sx-g:has(#${id}) .sx-rows > li`)[n]; return !!li && li.contains(document.activeElement); }, [id1, n1], { timeout: 5000 }).catch(() => undefined);
+    const k1 = await addedFocus(page, id1, n1);
+    check(where, 'キーボードで「もっと見る」：フォーカスは足した行の最初（見える所）', k1.first && k1.inView, k1);
+    await page.waitForFunction(() => (window.__said || []).filter(Boolean).length > 0, null, { timeout: 5000 }).catch(() => undefined);
+    check(where, 'キーボードで「もっと見る」：足した件数を1回だけ読み上げる', JSON.stringify(await saidOn(page)) === JSON.stringify([`${added1.toLocaleString('ja-JP')}件を追加しました`]), await saidOn(page));
+    await page.keyboard.press('Tab');
+    const k1t = await addedFocus(page, id1, n1);
+    check(where, 'その次の Tab は、足した行の続き', k1t.at > n1, k1t);
+
+    // 2. 押すとボタンが消えるとき（残りが30件以下）：フォーカスは足した行の最初（ページの最初に戻らない）
+    let small = null;
+    for (const w of [WORD, '防災', '子育て', '学校', '観光', '港湾', '統計', '農業']) {
+      await open('#search/' + encodeURIComponent(w));
+      small = await page.evaluate(() => {
+        for (const sec of document.querySelectorAll('#v-search .sx-g')) {
+          const b = sec.querySelector('.sx-more');
+          const n = Number((sec.querySelector('.w-cnt') || { textContent: '' }).textContent.replace(/[^\d]/g, ''));
+          if (b && n > 5 && n <= 35) return { id: sec.querySelector('.sx-gh').id, total: n };
+        }
+        return null;
+      });
+      if (small) break;
+    }
+    if (!small) skip(where, 'ボタンが消える「もっと見る」', '残りが30件以下のまとまりが、ためしたことばに無い');
+    else {
+      const sec = page.locator(`#v-search .sx-g:has(#${small.id})`);
+      await sec.locator('.sx-more').focus();
+      await spyOn(page);
+      await page.keyboard.press('Enter');
+      await page.waitForFunction(([id, n]) => document.querySelectorAll(`#v-search .sx-g:has(#${id}) .sx-rows > li`).length === n, [small.id, small.total]);
+      await page.waitForFunction(id => { const li = document.querySelectorAll(`#v-search .sx-g:has(#${id}) .sx-rows > li`)[5]; return !!li && li.contains(document.activeElement); }, small.id, { timeout: 5000 }).catch(() => undefined);
+      const k2 = await addedFocus(page, small.id, 5);
+      check(where, '押してボタンが消えても、フォーカスは足した行の最初（見える所）', k2.first && k2.inView && (await sec.locator('.sx-more').count()) === 0, { ...k2, small });
+      await page.waitForFunction(() => (window.__said || []).filter(Boolean).length > 0, null, { timeout: 5000 }).catch(() => undefined);
+      check(where, 'ボタンが消えるときも、足した件数を1回だけ読み上げる', JSON.stringify(await saidOn(page)) === JSON.stringify([`${(small.total - 5).toLocaleString('ja-JP')}件を追加しました`]), await saidOn(page));
+    }
+
+    // 3. 広げてから、ことばを打ちかえてすぐ打ち戻す（アドレスが変わる前でも、あとでも）：どちらも最初の行数から（前に広げた行数を使わない）
+    await open('#search/' + encodeURIComponent(WORD));
+    const id3 = await page.locator('#v-search .sx-g:has(.sx-more) .sx-gh').first().getAttribute('id');
+    await page.locator(`#v-search .sx-g:has(#${id3}) .sx-more`).click();
+    await page.waitForFunction(id => document.querySelectorAll(`#v-search .sx-g:has(#${id}) .sx-rows > li`).length > 5, id3);
+    await page.locator('#sxQ').focus();
+    await page.keyboard.press('End');
+    await page.keyboard.type('学校');
+    await page.keyboard.press('Backspace');
+    await page.keyboard.press('Backspace');
+    await page.waitForFunction(w => document.getElementById('sxQ').value === w, WORD);
+    await page.waitForFunction(id => document.querySelectorAll(`#v-search .sx-g:has(#${id}) .sx-rows > li`).length === 5, id3, { timeout: 5000 }).catch(() => undefined);
+    check(where, '広げたあと、打ちかえてすぐ打ち戻す：最初の5件から', (await rowsIn(id3)) === 5, await rowsIn(id3));
+    await page.keyboard.type('学校');
+    await page.waitForFunction(() => decodeURIComponent(location.hash).includes('学校'));
+    await page.keyboard.press('Backspace');
+    await page.keyboard.press('Backspace');
+    await page.waitForFunction(w => location.hash === '#search/' + encodeURIComponent(w), WORD);
+    await page.waitForFunction(id => !!document.getElementById(id), id3);
+    await frame();
+    check(where, 'アドレスが変わってから打ち戻す：最初の5件から', (await rowsIn(id3)) === 5, await rowsIn(id3));
+    // 読み込み直しても5件（履歴の項目に、古い行数が残っていない）
+    await page.reload();
+    await page.waitForSelector('#v-search .sx-g .sx-gh');
+    await waitLoaded(page);
+    check(where, '打ち戻したあと読み込み直す：5件のまま（古い行数を読まない）', (await rowsIn(id3)) === 5, await rowsIn(id3));
+
+    // 4. 事業のまとまりを広げて下へ読み、1件を開いて「戻る」：広げた行数、同じ行が上に、フォーカスは開いた行。読み込み直しても同じ
+    await open('#search/' + encodeURIComponent(WORD));
+    const id4 = 'sx-g-projects';
+    await page.locator(`#v-search .sx-g:has(#${id4}) .sx-more`).click();
+    await page.waitForFunction(id => document.querySelectorAll(`#v-search .sx-g:has(#${id}) .sx-rows > li`).length > 5, id4);
+    const wide = await rowsIn(id4);
+    const row4 = page.locator(`#v-search .sx-g:has(#${id4}) .sx-rows > li`).nth(Math.min(wide - 1, 20));
+    await row4.scrollIntoViewIfNeeded();
+    await page.evaluate(() => window.scrollBy(0, 120));
+    await frame();
+    const left4 = { rows: wide, top: await page.evaluate(TOP) };
+    const link4 = page.locator(`#v-search .sx-g:has(#${id4}) .sx-rows > li`).nth(Math.min(wide - 1, 22)).locator('a.sx-row');
+    const href4 = await link4.getAttribute('href');
+    {
+      await link4.click();
+      await page.waitForFunction(h => location.hash === h, href4);
+      await page.goBack();
+      await page.waitForSelector('#v-search .sx-g .sx-gh');
+      const same = async () => {
+        await page
+          .waitForFunction(
+            ([id, w]) => {
+              if (document.querySelectorAll(`#v-search .sx-g:has(#${id}) .sx-rows > li`).length !== w.rows) return false;
+              const t = window.__topSig();
+              return !!t && !!w.top && t.name === w.top.name && Math.abs(t.off - w.top.off) <= 24;
+            },
+            [id4, left4],
+            { timeout: 20000 }
+          )
+          .catch(() => undefined);
+        return { rows: await rowsIn(id4), top: await page.evaluate(TOP) };
+      };
+      const back4 = await same();
+      check(where, '広げて1件を開き「戻る」：広げた行数のまま、同じ行が上に', back4.rows === left4.rows && !!back4.top && !!left4.top && back4.top.name === left4.top.name && Math.abs(back4.top.off - left4.top.off) <= 24, { left4, back4 });
+      await page.waitForFunction(h => !!document.activeElement && document.activeElement.getAttribute('href') === h, href4, { timeout: 10000 }).catch(() => undefined);
+      check(where, '「戻る」で来たら、フォーカスは開いた行', (await page.evaluate(() => document.activeElement && document.activeElement.getAttribute('href'))) === href4, await page.evaluate(() => document.activeElement && document.activeElement.outerHTML.slice(0, 80)));
+      await page.reload();
+      await page.waitForSelector('#v-search .sx-g .sx-gh');
+      const reload4 = await same();
+      check(where, '読み込み直す：広げた行数のまま、同じ行が上に', reload4.rows === left4.rows && !!reload4.top && reload4.top.name === left4.top.name && Math.abs(reload4.top.off - left4.top.off) <= 24, { left4, reload4 });
+    }
+
+    // 5. 結果のお金の流れの行（#flow/<項目>）を、キーボードの Enter で開く：画面が図まで動かすので、フォーカスは見えている所（図の枠）。
+    //    見出しに置くと、次の Tab でページがいちばん上へ戻ってしまう
+    {
+      // ページが止まるまで（なめらかに動かしている途中なら、着くまで）待つ：続けて8コマ、位置が変わらない
+      const still = () => page.evaluate(() => new Promise(r => { let last = scrollY; let n = 0; const t = () => { if (scrollY === last) { if (++n >= 8) return r(); } else { n = 0; last = scrollY; } requestAnimationFrame(t); }; requestAnimationFrame(t); }));
+      const focusBox = () =>
+        page.evaluate(() => {
+          const a = document.activeElement;
+          const r = a.getBoundingClientRect();
+          const band = document.querySelector('.hdr').getBoundingClientRect().bottom;
+          const tab = document.querySelector('.tabbar');
+          const bottom = tab && tab.getBoundingClientRect().height ? tab.getBoundingClientRect().top : innerHeight;
+          return { el: `${a.tagName}.${String(a.className).slice(0, 30)}`, top: Math.round(r.top), band: Math.round(band), bottom: Math.round(bottom), y: Math.round(scrollY), inView: r.top >= band - 1 && r.top < bottom };
+        });
+      await open('#search/' + encodeURIComponent(WORD));
+      const flowRow = page.locator('#v-search a.sx-row[href^="#flow/"]').first();
+      const flowHref = await flowRow.getAttribute('href');
+      await flowRow.focus();
+      await page.keyboard.press('Enter');
+      await page.waitForFunction(h => location.hash === h, flowHref);
+      await page.waitForFunction(() => { const a = document.activeElement; return !!a && !!a.closest('#v-flow'); }, null, { timeout: 10000 }).catch(() => undefined);
+      await still();
+      const f1 = await focusBox();
+      check(where, `結果のお金の流れの行（${flowHref}）を Enter で開く：フォーカスは見えている所（上の帯の下）`, f1.inView && f1.el !== 'BODY.', f1);
+      await page.keyboard.press('Tab');
+      await still();
+      const f2 = await focusBox();
+      check(where, 'その次の Tab で、ページが動かない（いちばん上へ戻らない）', Math.abs(f2.y - f1.y) <= 4 && f2.inView, { f1, f2 });
+    }
+
+    check(where, 'コンソールにエラー・警告がない', errors.length === 0, errors.slice(0, 5));
+    await context.close();
   }
 
   /* ---------- ほかの幅 ---------- */
@@ -872,7 +1106,9 @@ async function run() {
     const CHIP = 16;
     const clip = t => [...t.trim()].slice(0, CLIP).join('').trim();
     const NOTE = `ことばが長すぎるため、はじめの${CLIP}文字でさがしました。`;
-    const status = page => page.waitForFunction(n => { const t = (document.querySelector('#v-search p.sr[role="status"]') || {}).textContent || ''; return t.includes(n) && t; }, NOTE, { timeout: 5000 }).then(h => h.jsonValue()).catch(() => '');
+    // 読み上げは、打ち終わって少し待ってから書く（views/SearchView.tsx の SAY_DELAY）。遅い機械では、読み込み中に書いた文（「…は読み込み中です」）が
+    // 読み込んだあとも少し残るので、読み込み中と言わなくなった文を待つ
+    const status = page => page.waitForFunction(n => { const t = (document.querySelector('#v-search p.sr[role="status"]') || {}).textContent || ''; return t.includes(n) && !t.includes('読み込み中') && t; }, NOTE, { timeout: 5000 }).then(h => h.jsonValue()).catch(() => '');
     for (const scheme of SCHEMES) {
       const where = `長すぎることば/${scheme}`;
       console.log(`\n== ${where} ==`);

@@ -4,9 +4,10 @@
  * 公募・意見募集は、きょうの日付で状態を決めて印にする（締切を過ぎたら「…は終了」と、その日。lib/updates.ts の callState）。
  * 題は発表元の言葉のまま。AIが書いた題・要約には「AI要約」の札。見出しの上には、この一覧を集めた日時（毎日とは言わない）。
  */
-import { useMemo } from 'react';
+import { useLayoutEffect, useMemo, useRef, type MouseEvent } from 'react';
 import { Chip, Dot, SrcLinks, Steps } from '../components/Bits.tsx';
 import { Ic } from '../components/Icons.tsx';
+import { focusAdded } from '../components/viewFocus.ts';
 import { AiTag, CallChip, CallCut } from '../components/UpdateBits.tsx';
 import { DeadlineButton, OpenPoints, useWatchKept, WatchActs, watchingLabel, WatchButton } from '../components/WatchBits.tsx';
 import { TYPES, TYPE_IDS, isThemeId, typeInfo } from '../content.ts';
@@ -30,6 +31,20 @@ export function UpdatesView() {
   );
   const shown = list.slice(0, st.upLimit);
   const days = groupByDay(shown);
+
+  // 「もっと見る」：足した動きの最初へフォーカスを移し、足した件数を読み上げる（一覧の決まりは、事業と支出先・さがすと同じ。components/viewFocus.ts）
+  const added = useRef<{ id: string; from: number; byKey: boolean } | null>(null);
+  const more = (e: MouseEvent<HTMLButtonElement>): void => {
+    const next = list[shown.length];
+    added.current = next ? { id: next.id, from: shown.length, byKey: e.detail === 0 } : null;
+    store.moreUpdates();
+  };
+  useLayoutEffect(() => {
+    const a = added.current;
+    if (!a || shown.length <= a.from) return;
+    added.current = null;
+    focusAdded(document.getElementById(`up-${a.id}`), shown.length - a.from, a.byKey);
+  }, [shown.length]);
   const watched = useMemo(() => new Set(st.watch.matters.map(m => m.id)), [st.watch.matters]);
 
   /** 絞り込みに出す分野：いまの一覧（人事などを含めるかどうかで変わる）に出てくるものだけ */
@@ -127,7 +142,7 @@ export function UpdatesView() {
         )}
         {list.length > shown.length && (
           <div className="feed-more">
-            <button className="btn btn-ghost" type="button" onClick={store.moreUpdates}>
+            <button className="btn btn-ghost" type="button" onClick={more}>
               もっと見る
             </button>
             <span className="cap">

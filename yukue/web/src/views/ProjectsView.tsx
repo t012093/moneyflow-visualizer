@@ -5,15 +5,17 @@
  * 条件が無いときは、上に全体の姿（事業の数と合計、府省ごと・主要経費ごとの順位）を出す。
  * 2つめのタブ「支出先」では、法人を名前か法人番号でさがす。
  */
-import { useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent, type RefObject } from 'react';
+import { useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState, type ChangeEvent, type CompositionEvent, type MouseEvent, type RefObject } from 'react';
 import { Seg } from '../components/Bits.tsx';
 import { Ic } from '../components/Icons.tsx';
 import { LongWaitNote, bigDataWait } from '../components/LongWait.tsx';
 import { ACCOUNT_COLOR, Bar, LazyFailure, RsCredit, Yen, corpsOf, rowsOf } from '../components/RsBits.tsx';
+import { focusAdded, say } from '../components/viewFocus.ts';
 import { PAGE_SIZE } from '../content.ts';
 import { loadRsIndex, loadRsPayees, useLazy } from '../data/lazy.ts';
 import {
   SORTS,
+  arrivalLimit,
   barMax,
   barPct,
   count,
@@ -24,7 +26,7 @@ import {
   fmtYenChange,
   fyLabel,
   hasConditions,
-  listMarkOf,
+  listMarkStale,
   listWindow,
   ministryNames,
   parseProjectsArg,
@@ -39,13 +41,13 @@ import {
   windowLabel,
   withListMark,
   ymdLabel,
-  type ListMark,
   type CorpRow,
   type ProjectRow,
   type ProjectsQuery,
   type ProjectsSort,
   type ProjectsTab
 } from '../lib/projects.ts';
+import { currentEntry, updateEntry } from '../lib/entryState.ts';
 import { rateOver } from '../lib/project.ts';
 import { markTerms, queryTerms } from '../lib/text.ts';
 import { fmtRate, fmtYen } from '../lib/yen.ts';
@@ -135,51 +137,43 @@ function SheetChip({ index }: { index: RsIndexFile }) {
   );
 }
 
-/** 履歴の項目に書いた、一覧の位置（読めない環境では何もしない） */
-function readListMark(arg: string): { y: number; limit: number } | null {
-  try {
-    return listMarkOf(history.state, arg);
-  } catch {
-    return null;
-  }
-}
-
-function writeListMark(mark: ListMark): void {
-  try {
-    history.replaceState(withListMark(history.state, mark), '');
-  } catch {
-    /* 履歴に書けなくても、開くことはできる */
-  }
-}
-
-/* ---------- 一覧の位置と、出す件数 ---------- */
+/* ---------- 出す件数と、履歴の項目が覚える範囲 ---------- */
 
 /**
- * 出す件数（60件ずつふやす）と、一覧から1件を開いて「戻る」で戻ってきたときの位置。
- * 条件（arg）が変わったら60件に戻す（同じ条件にまた戻ってきたときも、60件から）。1件を開くときに、いまの件数と位置を一覧の履歴の項目（history.state）に書いておき、
- * 「戻る」「進む」でその項目に戻ってきたときだけ、開く前の件数とスクロール位置にする。
- * パンくずやリンクで新しく一覧に来たときは、履歴の項目に何も書かれていないので、上（全体の姿）から見せる。
+ * 出す件数（60件ずつふやす）。履歴の項目（history.state）が、いま出している範囲を覚える（lib/projects.ts の ListMark）：
+ *   ・来たとき（画面を出したとき・条件 arg が変わったとき）は、その項目の印を読む。同じ条件ならその件数、ちがえば60件から。
+ *     項目が位置を覚えていなければ（前の版が書いた項目など）、範囲も60件から（arrivalLimit。範囲と位置をそろえる）。
+ *     「戻る」「進む」で来た項目は、離れたときの範囲で出る（行を開いたときも、ナビやパンくずで別の画面へ行ったときも同じ）。
+ *     リンク・パンくず・ナビで新しく来た項目は、state が空なので60件から（上の全体の姿から見せる）
+ *   ・出す範囲が変わったら（もっと見る・前の60件・1件目から・条件が変わって60件に戻った）、いまの項目の印を書き直す（要るときだけ）。
+ *     だから、同じ項目の中で打ったり選んだりして同じ条件にまた戻ってきても、前の深さ（181〜420件目など）からは始まらない
+ * スクロール位置は、どの画面とも同じく lib/scrollMemory.ts が戻す（一覧は自分では戻さない。範囲が先にそろうので、離れたときの位置に届く）。
  * 画面に置く行は、多くても LIST_WINDOW 件（lib/projects.ts の listWindow）。「もっと見る」で上から外した行は、「前の60件を見る」でまた出す。
  * どちらを押したときも、押す前に見ていた所（いちばん下の行・一覧の上の端）が画面の同じ高さに残るように、スクロールを合わせる。
- * 押したボタンが消えるとき（いちばん下・いちばん上に着いた）は、新しく出た行の最初にフォーカスを移す
+ * 「もっと見る」のあとは、足した行の最初にフォーカスを移し（Tab で次の行へ進める。スクロールは動かさない）、足した件数を読み上げる。
+ * 「前の60件を見る」は、ボタンが同じ所に残り、すぐ下に足した行が来るので、フォーカスはそのまま（いちばん上に着いてボタンが消えたら、1件目へ）
  */
-function useListPaging(arg: string, ready: boolean, total: number, head: RefObject<HTMLElement | null>) {
-  const [paging, setPaging] = useState<{ key: string; limit: number }>({ key: arg, limit: PAGE_SIZE });
-  // 条件が変わったら、前の条件で出していた件数は、そこで捨てる。覚えたままにすると、同じ条件にまた戻ってきたとき
-  // （ことばを打って消した、選んだ府省を外した、並べ方を変えて「戻る」を押した）に、前の深さ（181〜420件目など）から始まってしまう
-  if (paging.key !== arg) setPaging({ key: arg, limit: PAGE_SIZE });
-  const limit = paging.key === arg ? paging.limit : PAGE_SIZE;
+function useListPaging(arg: string, total: number, head: RefObject<HTMLElement | null>) {
+  const [paging, setPaging] = useState(() => ({ key: arg, limit: arrivalLimit(currentEntry(), arg) ?? PAGE_SIZE }));
+  // 条件が変わったら（打った・選んだ・「戻る」で同じ画面の別の項目に来た）、その場で、いまの項目の印を読み直す。
+  // 前の条件で出していた件数は捨てる（同じ項目の中では印も書き直すので、同じ条件にまた戻ってきても60件から）
+  const arrived = paging.key === arg ? null : { key: arg, limit: arrivalLimit(currentEntry(), arg) ?? PAGE_SIZE };
+  if (arrived) setPaging(arrived);
+  const limit = (arrived ?? paging).limit;
   const { from, to } = listWindow(total, limit);
-  const pending = useRef<{ y: number; limit: number } | null>(null);
-  const recalled = useRef(false);
   const listRef = useRef<HTMLOListElement>(null);
   /** 押す前に見ていた要素と、その画面の中の高さ。描き直したあと、同じ高さに戻す */
   const anchor = useRef<{ el: Element; top: number } | null>(null);
-  /** 描き直したあとにフォーカスを移す行（何件目か。0始まり） */
-  const focusAt = useRef<number | null>(null);
+  /** 描き直したあとにフォーカスを移す行（何件目か。0始まり）と、足した件数・キーボードで押したか（「もっと見る」のときだけ） */
+  const focusAt = useRef<{ at: number; added: number; byKey: boolean } | null>(null);
   const keep = (el: Element | null | undefined): void => {
     anchor.current = el ? { el, top: el.getBoundingClientRect().top } : null;
   };
+
+  // 出す範囲が変わったら、いまの項目の印を、いま出している範囲に書き直す（要るときだけ）
+  useEffect(() => {
+    if (listMarkStale(currentEntry(), arg, limit, PAGE_SIZE)) updateEntry(state => withListMark(state, { arg, limit }));
+  }, [arg, limit]);
 
   // 置く範囲が変わったら、描いたあと、絵が出る前に、見ていた所を同じ高さに戻す（上の行を外しても、読んでいた所が動かない）
   useLayoutEffect(() => {
@@ -189,45 +183,31 @@ function useListPaging(arg: string, ready: boolean, total: number, head: RefObje
       const d = a.el.getBoundingClientRect().top - a.top;
       if (Math.abs(d) >= 1) window.scrollBy(0, d);
     }
-    const at = focusAt.current;
+    const f = focusAt.current;
     focusAt.current = null;
-    if (at != null) listRef.current?.children[at - from]?.querySelector('a')?.focus({ preventScroll: true });
+    if (!f) return;
+    const row = listRef.current?.children[f.at - from];
+    if (f.added > 0) focusAdded(row, f.added, f.byKey);
+    else row?.querySelector('a')?.focus({ preventScroll: true });
   }, [from, to]);
-
-  // 画面を出したとき（データがそろったとき）に1回だけ、履歴の項目に書いた位置を読む
-  useEffect(() => {
-    if (!ready || recalled.current) return;
-    recalled.current = true;
-    const mark = readListMark(arg);
-    if (!mark) return;
-    pending.current = mark;
-    if (mark.limit !== limit) setPaging({ key: arg, limit: mark.limit });
-  }, [ready, arg, limit]);
-
-  // 開く前と同じ件数を描いたあとで、スクロール位置を戻す（App が画面の切り替えで上へ戻したあと）
-  useEffect(() => {
-    const mem = pending.current;
-    if (!mem || mem.limit !== limit) return;
-    pending.current = null;
-    const frame = requestAnimationFrame(() => window.scrollTo(0, mem.y));
-    return () => cancelAnimationFrame(frame);
-  }, [ready, limit]);
 
   return {
     from,
     to,
     listRef,
-    /** 下に60件を足す（置く行が多すぎるときは、上から同じだけ外す） */
-    more: (): void => {
+    /** 下に60件を足す（置く行が多すぎるときは、上から同じだけ外す）。足した行の最初へフォーカスを移す */
+    more: (e: MouseEvent): void => {
       keep(listRef.current?.lastElementChild);
-      if (limit + PAGE_SIZE >= total) focusAt.current = to;
+      focusAt.current = { at: to, added: Math.min(total, limit + PAGE_SIZE) - to, byKey: e.detail === 0 };
       setPaging({ key: arg, limit: limit + PAGE_SIZE });
     },
     /** 上に外していた行を、60件までまた出す（下から同じだけ外す） */
     earlier: (): void => {
       keep(listRef.current);
       const next = earlierLimit(total, limit, PAGE_SIZE);
-      if (listWindow(total, next).from === 0) focusAt.current = 0;
+      const top = listWindow(total, next).from;
+      if (top === 0) focusAt.current = { at: 0, added: 0, byKey: false };
+      say(`前の${count(from - top)}件を追加しました`);
       setPaging({ key: arg, limit: next });
     },
     /** 1件目から出しなおし、一覧の見出しへ */
@@ -239,13 +219,57 @@ function useListPaging(arg: string, ready: boolean, total: number, head: RefObje
         h.scrollIntoView({ block: 'start' });
         h.focus({ preventScroll: true });
       });
-    },
-    /** 一覧から1件を開くとき（新しいタブで開くときは書かない） */
-    remember: (e: MouseEvent): void => {
-      if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
-      writeListMark({ arg, y: window.scrollY, limit });
     }
   };
+}
+
+/**
+ * さがす欄の文字。日本語の変換中（まだ決まっていない文字）は欄にだけ出し、絞り込み・アドレス・読み上げには使わない
+ * （変換の途中の「こそだて」で0件にならない）。決まった文字（変換を終えた・ふつうに打った）は、すぐアドレスに書く（write。履歴は積まない）。
+ * アドレスがほかの所から変わったら（「戻る」・条件を消す・タブ）、欄もそれに合わせる（さがす画面の箱と同じ）
+ */
+function useTypedWords(q: string, write: (q: string) => void) {
+  const [text, setText] = useState(q);
+  /** アドレスに書いた（または、アドレスから読んだ）ことば */
+  const written = useRef(q);
+  useEffect(() => {
+    if (q === written.current) return;
+    written.current = q;
+    setText(q);
+  }, [q]);
+  const commit = (v: string): void => {
+    if (v === written.current) return;
+    written.current = v;
+    write(v);
+  };
+  return {
+    value: text,
+    onChange: (e: ChangeEvent<HTMLInputElement>): void => {
+      setText(e.target.value);
+      if (!(e.nativeEvent as InputEvent).isComposing) commit(e.target.value);
+    },
+    onCompositionEnd: (e: CompositionEvent<HTMLInputElement>): void => commit(e.currentTarget.value)
+  };
+}
+
+/** 打ち終わってから、読み上げるまで（さがす画面と同じ長さ） */
+const SAY_DELAY = 900;
+
+/**
+ * 条件が変わって一覧が落ち着いたら、件数だけを短く読み上げる（「12事業」）。打っている間は待ち、打ち終わってから1回。
+ * 画面を出したとき（読み込めて最初に件数が出たとき）は読まない（画面の名前を読み上げるので）。text が空のあいだは読み込み中
+ */
+function useSayCount(arg: string, text: string): void {
+  const shown = useRef(false);
+  useEffect(() => {
+    if (!text) return;
+    if (!shown.current) {
+      shown.current = true;
+      return;
+    }
+    const t = window.setTimeout(() => say(text), SAY_DELAY);
+    return () => window.clearTimeout(t);
+  }, [arg, text]);
 }
 
 /* ---------- 事業のタブ ---------- */
@@ -268,7 +292,11 @@ function ProjectsTab({ index, query }: { index: RsIndexFile | null; query: Proje
   const sorted = useMemo(() => sortProjects(matched, query.sort), [matched, query.sort]);
   const sum = useMemo(() => sumProjects(matched), [matched]);
   const resultsRef = useRef<HTMLHeadingElement>(null);
-  const paging = useListPaging(st.arg, index != null, sorted.length, resultsRef);
+  const paging = useListPaging(st.arg, sorted.length, resultsRef);
+  // 日本語の変換中は、絞り込まない（決まった文字だけをアドレスに書く）
+  const typed = useTypedWords(query.q, q => store.setArg(projectsArg({ ...query, q })));
+  // 条件が変わって落ち着いたら、件数だけを読み上げる（読み込み中は読まない）
+  useSayCount(st.arg, index ? `${count(sum.count)}事業` : '');
   const shown = sorted.slice(paging.from, paging.to);
   // 横棒の目盛りは、置いている範囲ではなく、絞り込んだ全部から（押すたびに横棒が伸び縮みしないように）
   const max = useMemo(() => barMax(matched, r => r.p.b), [matched]);
@@ -304,8 +332,7 @@ function ProjectsTab({ index, query }: { index: RsIndexFile | null; query: Proje
             placeholder="事業名か予算事業IDでさがす"
             autoComplete="off"
             enterKeyHint="search"
-            value={query.q}
-            onChange={e => store.setArg(projectsArg({ ...query, q: e.target.value }))}
+            {...typed}
           />
         </div>
         <div className="pj-sels">
@@ -373,7 +400,7 @@ function ProjectsTab({ index, query }: { index: RsIndexFile | null; query: Proje
           {overview && <Overview index={index} names={names} onMinistry={m => set({ m }, true)} onCategory={c => set({ c }, true)} />}
 
           <div className="pj-res">
-            <div className="pj-res-h" aria-live="polite">
+            <div className="pj-res-h">
               <h2 className="sec-h" ref={resultsRef} tabIndex={-1}>
                 {conditions ? 'あてはまる事業' : 'すべての事業'}
                 <small>{SORTS.find(([k]) => k === query.sort)?.[1]}</small>
@@ -397,7 +424,7 @@ function ProjectsTab({ index, query }: { index: RsIndexFile | null; query: Proje
               <ol className="pj-list" ref={paging.listRef} start={paging.from + 1}>
                 {shown.map(r => (
                   <li key={r.p.id}>
-                    <ProjectLink row={r} max={max} sort={query.sort} ministry={names.get(r.p.m) ?? ''} terms={terms} onOpen={paging.remember} />
+                    <ProjectLink row={r} max={max} sort={query.sort} ministry={names.get(r.p.m) ?? ''} terms={terms} />
                   </li>
                 ))}
               </ol>
@@ -451,14 +478,14 @@ function EarlierRows({ paging, total }: { paging: Paging; total: number }) {
 }
 
 /** 事業の1行：名前（2行まで）、府省・主要経費・小さな印、金額と横棒 */
-function ProjectLink(props: { row: ProjectRow; max: number; sort: ProjectsSort; ministry: string; terms: readonly string[]; onOpen: (e: MouseEvent) => void }) {
+function ProjectLink(props: { row: ProjectRow; max: number; sort: ProjectsSort; ministry: string; terms: readonly string[] }) {
   const { row: r, max, sort, ministry, terms } = props;
   const p = r.p;
   const marks = projectMarks(p);
   const special = Math.max(0, p.b - p.g);
   const ch = requestChange(p);
   return (
-    <a className="pj-row" href={routeHref('project', p.id)} onClick={props.onOpen}>
+    <a className="pj-row" href={routeHref('project', p.id)}>
       <span className="pj-row-b">
         <span className="pj-row-n">
           <Marked text={r.name} terms={terms} />
@@ -713,7 +740,9 @@ function PayeesTab({ query }: { query: ProjectsQuery }) {
   const rows = pz.status === 'ready' ? corpsOf(pz.value) : null;
   const matched = useMemo(() => (rows ? filterCorps(rows, terms) : []), [rows, terms]);
   const headRef = useRef<HTMLHeadingElement>(null);
-  const paging = useListPaging(st.arg, rows != null, matched.length, headRef);
+  const paging = useListPaging(st.arg, matched.length, headRef);
+  const typed = useTypedWords(query.q, q => store.setArg(projectsArg({ ...query, q })));
+  useSayCount(st.arg, rows ? `${count(matched.length)}法人` : '');
   const shown = matched.slice(paging.from, paging.to);
   // 横棒の目盛りは、置いている範囲ではなく、絞り込んだ全部から
   const max = useMemo(() => barMax(matched, r => r.c.a), [matched]);
@@ -733,8 +762,7 @@ function PayeesTab({ query }: { query: ProjectsQuery }) {
             placeholder="法人名か法人番号でさがす"
             autoComplete="off"
             enterKeyHint="search"
-            value={query.q}
-            onChange={e => store.setArg(projectsArg({ ...query, q: e.target.value }))}
+            {...typed}
           />
         </div>
       </div>
@@ -744,7 +772,7 @@ function PayeesTab({ query }: { query: ProjectsQuery }) {
         <LazyFailure state={pz} what="支出先のデータ" />
       ) : (
         <div className="pj-res">
-          <div className="pj-res-h" aria-live="polite">
+          <div className="pj-res-h">
             <h2 className="sec-h" ref={headRef} tabIndex={-1}>
               {terms.length ? 'あてはまる支出先' : '支出額の大きい支出先'}
               <small>記載された支出額の合計の大きい順</small>
@@ -760,7 +788,7 @@ function PayeesTab({ query }: { query: ProjectsQuery }) {
             <ol className="pj-list" ref={paging.listRef} start={paging.from + 1}>
               {shown.map(r => (
                 <li key={r.c.id}>
-                  <CorpLink row={r} max={max} terms={terms} onOpen={paging.remember} />
+                  <CorpLink row={r} max={max} terms={terms} />
                 </li>
               ))}
             </ol>
@@ -779,9 +807,9 @@ function PayeesTab({ query }: { query: ProjectsQuery }) {
   );
 }
 
-function CorpLink({ row: r, max, terms, onOpen }: { row: CorpRow; max: number; terms: readonly string[]; onOpen: (e: MouseEvent) => void }) {
+function CorpLink({ row: r, max, terms }: { row: CorpRow; max: number; terms: readonly string[] }) {
   return (
-    <a className="pj-row" href={routeHref('payee', r.c.id)} onClick={onOpen}>
+    <a className="pj-row" href={routeHref('payee', r.c.id)}>
       <span className="pj-row-b">
         <span className="pj-row-n">
           <Marked text={r.name} terms={terms} />

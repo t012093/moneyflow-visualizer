@@ -8,8 +8,10 @@
  */
 import { argParams, paramsArg } from '../state/route.ts';
 import type { RsCategory, RsCorp, RsIndexFile, RsMinistry, RsProjectLite } from '../types.ts';
+import { entryValueOf, withEntryValue } from './entryState.ts';
 import { fmtCho } from './format.ts';
 import { rateOver } from './project.ts';
+import { placeOf } from './scrollMemory.ts';
 import { foldText, hasAllTerms, tidyText } from './text.ts';
 import { fmtYen } from './yen.ts';
 
@@ -480,33 +482,64 @@ export function windowLabel(total: number, from: number, to: number): string {
   return `${count(total)}件のうち、${count(from + 1)}〜${count(to)}件目を表示しています`;
 }
 
-/* ---------- 一覧に戻ったときの位置 ---------- */
+/* ---------- 一覧の履歴の項目が覚える、出している範囲 ---------- */
 
 /**
- * 一覧から1件を開いたときの、条件（arg）・スクロール位置・出していた件数（何件目までか。置いていた範囲は listWindow で決まる）。
- * 一覧の履歴の項目（history.state）に書いておく。「戻る」「進む」でその項目に戻ったときだけ state に残っていて、
- * リンクや入力で新しく来た項目の state は空なので、使われない（popstate はリンクで # が変わったときにも起きるので、目印にならない）。
+ * 一覧の履歴の項目（history.state）に書いておく、条件（arg）と、出している件数（何件目までか。置いている範囲は listWindow で決まる）。
+ * 一覧は、出す範囲が変わるたび（「もっと見る」「前の60件を見る」「1件目から見る」、条件が変わって60件に戻ったとき）に、
+ * いまの項目の印を、いま出している範囲に書き直す（listMarkStale）。来たとき（画面を出したとき・条件が変わったとき）は、その項目の印を読み、
+ * 同じ条件ならその件数、ちがえば（新しい項目は state が空）はじめの60件から。だから、
+ *   ・「戻る」「進む」で来た項目は、離れたときの範囲で出る（スクロール位置は lib/scrollMemory.ts が戻す）
+ *   ・同じ項目の中で打ったり選んだりして条件が変わると、いつも60件から（同じ条件にまた戻ってきても、前の深さは引き継がない）
+ * 前の版は、位置（y）も書いていた。その形の印も読めるが、位置は使わない（位置はスクロールの仕組みだけが戻す）。
  */
 export interface ListMark {
   arg: string;
-  y: number;
   limit: number;
 }
 
 const LIST_MARK = 'pjList';
 
-/** 履歴の項目の state に、一覧の位置を書き足したもの（ほかの値はそのまま残す） */
+/** 履歴の項目の state に、一覧の範囲を書き足したもの（ほかの値はそのまま残す） */
 export function withListMark(state: unknown, mark: ListMark): Record<string, unknown> {
-  const base = state && typeof state === 'object' && !Array.isArray(state) ? (state as Record<string, unknown>) : {};
-  return { ...base, [LIST_MARK]: { arg: mark.arg, y: mark.y, limit: mark.limit } };
+  return withEntryValue(state, LIST_MARK, { arg: mark.arg, limit: mark.limit });
 }
 
-/** 履歴の項目の state から、同じ条件の一覧の位置を読む。書いていない（新しく来た）、条件がちがう、形がちがうときは null */
-export function listMarkOf(state: unknown, arg: string): { y: number; limit: number } | null {
-  if (!state || typeof state !== 'object') return null;
-  const m = (state as Record<string, unknown>)[LIST_MARK];
-  if (!m || typeof m !== 'object') return null;
-  const { arg: a, y, limit } = m as Partial<ListMark>;
-  if (a !== arg || typeof y !== 'number' || !Number.isFinite(y) || y < 0 || typeof limit !== 'number' || !Number.isInteger(limit) || limit < 1) return null;
-  return { y, limit };
+/** 項目の印（条件と件数）。書いていない・形がちがうときは null */
+function rawListMark(state: unknown): ListMark | null {
+  const m = entryValueOf(state, LIST_MARK);
+  if (!m || typeof m !== 'object' || Array.isArray(m)) return null;
+  const { arg, limit } = m as Partial<ListMark>;
+  if (typeof arg !== 'string' || typeof limit !== 'number' || !Number.isInteger(limit) || limit < 1) return null;
+  return { arg, limit };
+}
+
+/** 履歴の項目の state から、同じ条件の一覧の件数を読む。書いていない（新しく来た）、条件がちがう、形がちがうときは null */
+export function listMarkOf(state: unknown, arg: string): number | null {
+  const m = rawListMark(state);
+  return m && m.arg === arg ? m.limit : null;
+}
+
+/**
+ * 来たときに使う件数：その項目の印が同じ条件を言い、その項目が位置も覚えている（lib/scrollMemory.ts の placeOf）ときだけ。
+ * 位置を覚えていない項目（前の版が書いた項目・履歴に位置を書けなかったとき）で範囲だけを戻すと、深い範囲（181件目〜）の
+ * いちばん上に出てしまうので、60件から出す（範囲と位置は、どちらも戻すか、どちらも戻さない）。
+ * 深く出した項目は、「もっと見る」を押したときに位置も書いている（押すと、位置を項目に書く）
+ */
+export function arrivalLimit(state: unknown, arg: string): number | null {
+  return placeOf(state) ? listMarkOf(state, arg) : null;
+}
+
+/**
+ * いまの項目の印を、書き直す要があるか：
+ *   ・はじめの件数（first）より深く出しているのに、印がそれ（この条件と件数）を言っていないとき
+ *   ・はじめの件数で出しているのに、印が、どれかの条件で深い件数を言っているとき（同じ項目の中で、その条件にまた戻ってきたときに、
+ *     前の深さから始まらないように。打ったことばを消した、選んだ府省を外した、など）
+ * はじめの件数で出していて、印が無い・はじめの件数を言っているだけなら、書かない（来たときに、どちらも60件になる）。
+ * 打つたびに履歴に書くと、ブラウザーが履歴の書きかえを止めることがあるので、要るときだけ書く
+ */
+export function listMarkStale(state: unknown, arg: string, limit: number, first: number): boolean {
+  const m = rawListMark(state);
+  if (limit <= first) return !!m && m.limit > first;
+  return !m || m.arg !== arg || m.limit !== limit;
 }

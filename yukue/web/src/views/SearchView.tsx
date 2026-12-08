@@ -9,11 +9,14 @@
  *     履歴を1つ積む（戻るで前のことば、または最初の画面に戻れる）
  *   ・種類の絞り込みも、履歴を1つ積む
  *   ・ことばが空なら、絞り込みはアドレスに残さない
+ * 「もっと見る」で広げた行数は、ほかの一覧と同じ決まり（lib/search/more.ts）：条件が変わったら最初の行数から。履歴の項目に書き、その項目に来たときだけ読む。
+ * 押したあとは、足した行の最初へフォーカスを移し、足した件数を読み上げる（components/viewFocus.ts の focusAdded）
  */
-import { useDeferredValue, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import { useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type MouseEvent, type ReactNode } from 'react';
 import { SrcLink } from '../components/Bits.tsx';
 import { FileNote } from '../components/FileNote.tsx';
 import { Ic, type IconName } from '../components/Icons.tsx';
+import { focusAdded } from '../components/viewFocus.ts';
 import { AiTag, KeepDates } from '../components/UpdateBits.tsx';
 import { fileUnsure } from '../data/fileState.ts';
 import { loadCatalog, loadRsIndex, loadRsPayees, useLazy, type Lazy } from '../data/lazy.ts';
@@ -21,7 +24,8 @@ import type { OptionalKey } from '../data/load.ts';
 import { searchArg, parseSearchArg, plainSearchArg, type SearchArg } from '../lib/search/arg.ts';
 import { datasetsCorpus, modelCorpora, payeesCorpus, projectsCorpus } from '../lib/search/corpora.ts';
 import { QUERY_MAX, quoteText, searchAll, type Corpora, type Query, type SearchResults } from '../lib/search/engine.ts';
-import { moreKeyOf, moreMarkOf, withMoreMark, type MoreMark, type MoreRows } from '../lib/search/more.ts';
+import { currentEntry, updateEntry } from '../lib/entryState.ts';
+import { arrivalMore, moreKeyOf, moreMarkStale, withMoreMark, type MoreMark, type MoreRows } from '../lib/search/more.ts';
 import { candidateWords, exampleWords } from '../lib/search/examples.ts';
 import { filterJGrants } from '../lib/jgrants.ts';
 import { KIND_NAMES, SEARCH_KINDS, type KindResult, type SearchHit, type SearchKind } from '../lib/search/types.ts';
@@ -95,22 +99,11 @@ const WORD_CHIP_MAX = 16;
 /** 「もっと見る」を押していないとき */
 const NO_MORE: MoreRows = {};
 
-/** 履歴の項目に書いた、広げた行数（読めない環境では何もしない） */
-function readMoreMark(key: string): MoreRows | null {
-  try {
-    return moreMarkOf(history.state, key);
-  } catch {
-    return null;
-  }
-}
+/** いまの履歴の項目に書いた、広げた行数（その項目が位置も覚えているときだけ。読めない環境では null） */
+const readMoreMark = (key: string): MoreRows | null => arrivalMore(currentEntry(), key);
 
-function writeMoreMark(mark: MoreMark): void {
-  try {
-    history.replaceState(withMoreMark(history.state, mark), '');
-  } catch {
-    /* 履歴に書けなくても、広げることはできる */
-  }
-}
+/** アドレスの条件の名前（「もっと見る」の行数を数える条件） */
+const keyOfArg = (a: SearchArg): string => moreKeyOf(tidyText(a.q), a.kind, !!a.noise);
 
 export function SearchView() {
   const { store, model } = useApp();
@@ -148,6 +141,8 @@ export function SearchView() {
   const [text, setText] = useState(arg.q);
   /** アドレスに書いた（または、アドレスから読んだ）ことば */
   const written = useRef(arg.q);
+  /** この画面が最後にアドレスに書いた「そのさき」。ちがうアドレスになったら、外から来た（戻る・進む・リンク） */
+  const ownArg = useRef(st.arg);
   /**
    * いまの履歴の1つが、残しておく区切りか（送ったことば、リンクで来たことば、何も打っていない最初の画面）。
    * 区切りから打ちはじめると、それを残すために履歴を1つ積む。そのあとの打ち足しは、積んだ1つを書きかえる
@@ -166,7 +161,9 @@ export function SearchView() {
 
   // ことばが空なのに絞り込みなどが付いたアドレス（#search/q=&k=projects）は、何も付かない形に書きかえる
   useEffect(() => {
-    if (!arg.q && st.arg) store.setArg('');
+    if (arg.q || !st.arg) return;
+    ownArg.current = '';
+    store.setArg('');
   }, [arg.q, st.arg, store]);
 
   /**
@@ -177,6 +174,7 @@ export function SearchView() {
     if (q !== written.current) {
       const next = searchArg({ ...latest.current, q });
       written.current = q;
+      ownArg.current = next;
       if (committed.current) store.go('search', { arg: next });
       else store.setArg(next);
       committed.current = false;
@@ -205,14 +203,16 @@ export function SearchView() {
     const q = tidyText(text);
     written.current = q;
     committed.current = true;
-    store.go('search', { arg: searchArg({ ...latest.current, q, kind }) });
+    ownArg.current = searchArg({ ...latest.current, q, kind });
+    store.go('search', { arg: ownArg.current });
   };
 
   /** 定例の発表（人事・入札・会見など）を出すか（履歴は積まない） */
   const setNoise = (noise: boolean): void => {
     const q = tidyText(text);
     written.current = q;
-    store.setArg(searchArg({ ...latest.current, q, noise }));
+    ownArg.current = searchArg({ ...latest.current, q, noise });
+    store.setArg(ownArg.current);
   };
 
   /* ---------- もう一度読み込む：押したボタンは消えるので、フォーカスをその種類の見出しへ移す ---------- */
@@ -242,10 +242,35 @@ export function SearchView() {
   /* ---------- さがす ---------- */
   // 打つたびに全部をさがしても数ミリ秒だが、念のため入力を先に反映する（さがすのは、そのあと）
   const query = useDeferredValue(text);
-  // 「もっと見る」で広げた行数。履歴の項目にも書いておき、「戻る」で戻ってきたときは、その行数で描く（lib/search/more.ts）
-  const [more, setMore] = useState<MoreMark>({ key: '', rows: {} });
-  const moreKey = moreKeyOf(tidyText(query), arg.kind, !!arg.noise);
-  const rows = useMemo(() => (more.key === moreKey ? more.rows : (readMoreMark(moreKey) ?? NO_MORE)), [more, moreKey]);
+  // 「もっと見る」で広げた行数（打っていることばの条件ごと。lib/search/more.ts）。
+  // 外から来たとき（戻る・進む・リンク・最初）は、履歴の項目に書いた行数で描く（離れたときのスクロール位置に届くように）。
+  // 打って条件が変わったら、最初の行数から（打ち戻しても、前に広げた行数は使わない）
+  const typedKey = moreKeyOf(tidyText(text), arg.kind, !!arg.noise);
+  const [more, setMore] = useState<MoreMark>(() => ({ key: typedKey, rows: readMoreMark(typedKey) ?? NO_MORE }));
+  const [seenArg, setSeenArg] = useState(st.arg);
+  let shownMore = more;
+  if (seenArg !== st.arg) {
+    setSeenArg(st.arg);
+    if (st.arg !== ownArg.current) {
+      // 外から来た：ことばも、この描画からアドレスのものにする（行数を、そのことばの条件で読むため）
+      if (text !== arg.q) setText(arg.q);
+      const key = keyOfArg(arg);
+      shownMore = { key, rows: readMoreMark(key) ?? NO_MORE };
+      setMore(shownMore);
+    }
+  }
+  if (shownMore === more && more.key !== typedKey) {
+    shownMore = { key: typedKey, rows: NO_MORE };
+    setMore(shownMore);
+  }
+  const moreKey = shownMore.key;
+  const rows = shownMore.rows;
+  // 履歴の項目には、そのアドレスの条件で、いま広げている行数を書く（打っている途中で、アドレスがまだ前の条件のときは書かない）
+  const addrKey = keyOfArg(arg);
+  useEffect(() => {
+    if (moreKey !== addrKey || !moreMarkStale(currentEntry(), addrKey, rows)) return;
+    updateEntry(state => withMoreMark(state, { key: addrKey, rows }));
+  }, [moreKey, addrKey, rows]);
   const limits = useMemo(() => {
     const out: Partial<Record<SearchKind, number>> = {};
     for (const k of SEARCH_KINDS) out[k] = rows[k] ?? firstRows(arg.kind === k);
@@ -257,11 +282,21 @@ export function SearchView() {
   );
   const counts = tallies(results, states, grants);
   const hidden = arg.noise ? 0 : hiddenOf(results);
-  const showMore = (kind: SearchKind, shown: number, total: number): void => {
-    const next: MoreMark = { key: moreKey, rows: { ...rows, [kind]: nextRows(shown, total) } };
-    setMore(next);
-    writeMoreMark(next);
+  // 押したら、打ったことばをすぐアドレスに書き（行数を、そのことばの履歴の項目に書くため）、足した行の最初へフォーカスを移す
+  const added = useRef<{ kind: SearchKind; from: number; byKey: boolean } | null>(null);
+  const showMore = (kind: SearchKind, shown: number, total: number, e: MouseEvent<HTMLButtonElement>): void => {
+    write(tidyText(text), false);
+    added.current = { kind, from: shown, byKey: e.detail === 0 };
+    setMore({ key: moreKey, rows: { ...rows, [kind]: nextRows(shown, total) } });
   };
+  useLayoutEffect(() => {
+    const a = added.current;
+    const now = a ? (results?.kinds[a.kind]?.hits.length ?? 0) : 0;
+    if (!a || now <= a.from) return;
+    added.current = null;
+    const list = document.getElementById(`sx-g-${a.kind}`)?.closest('section')?.querySelectorAll('.sx-rows > li');
+    focusAdded(list?.[a.from], now - a.from, a.byKey);
+  }, [results]);
 
   /* ---------- 読み上げ：打ち終わってから、件数を知らせる ---------- */
   const [said, setSaid] = useState('');
@@ -516,7 +551,7 @@ interface ResultsProps {
   files: { index: RsIndexFile | null; catalog: CatalogFile | null };
   onKind: (kind: SearchKind | null) => void;
   onNoise: (noise: boolean) => void;
-  onMore: (kind: SearchKind, shown: number, total: number) => void;
+  onMore: (kind: SearchKind, shown: number, total: number, e: MouseEvent<HTMLButtonElement>) => void;
 }
 
 function Results(props: ResultsProps) {
@@ -646,7 +681,7 @@ function Group(props: ResultsProps & { kind: SearchKind; r: KindResult | undefin
       </ol>
       <div className="sx-gf">
         {shown < r.total && (
-          <button className="btn btn-ghost sx-more" type="button" onClick={() => onMore(kind, shown, r.total)}>
+          <button className="btn btn-ghost sx-more" type="button" onClick={e => onMore(kind, shown, r.total, e)}>
             もっと見る
             <small>{`あと${num(r.total - shown)}件`}</small>
           </button>
