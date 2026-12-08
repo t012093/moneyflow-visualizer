@@ -1,0 +1,1002 @@
+{
+  "gian:kaku-222-1": {
+    "status": "参議院で審議中",
+    "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE342E.htm",
+    "events": [
+      {
+        "date": "2026-10-09",
+        "at": 3,
+        "text": "提出"
+      },
+      {
+        "date": "2026-10-20",
+        "at": 3,
+        "text": "衆議院の財務金融委員会に付託"
+      },
+      {
+        "date": "2026-11-06",
+        "at": 3,
+        "text": "衆議院で可決"
+      },
+      {
+        "date": "2026-11-11",
+        "at": 3,
+        "text": "参議院の消費税・支援金法案に関する特別委員会に付託"
+      }
+    ],
+    "item": {
+      "id": "gian:kaku-222-1",
+      "date": "2026-11-11",
+      "type": "tax",
+      "theme": "whole",
+      "title": "租税及び社会保険料による負担の軽減のための飲食料品に係る消費税率の臨時的な引下げ及び就業者負担軽減支援金の支給に関する法律案",
+      "summary": "内閣提出の法案。10月9日に提出、11月6日に衆議院で可決。いまは参議院で審議中。",
+      "ministry": "内閣提出の法案",
+      "stage": {
+        "steps": [
+          "要望",
+          "与党大綱",
+          "閣議決定",
+          "国会審議",
+          "成立",
+          "施行"
+        ],
+        "index": 3,
+        "label": "参議院で審議中"
+      },
+      "links": [
+        {
+          "name": "衆議院 議案経過",
+          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE342E.htm"
+        },
+        {
+          "name": "法案の本文",
+          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/honbun/g22209001.htm"
+        }
+      ],
+      "sourceId": "shugiin",
+      "firstSeen": "2026-12-04T22:05:08.299Z",
+      "importance": 63,
+      "enriched": "rules"
+    }
+  },
+  "gian:kaku-222-10": {
+    "status": "成立",
+    "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE34E2.htm",
+    "events": [
+      {
+        "date": "2026-10-09",
+        "at": 2,
+        "text": "提出"
+      },
+      {
+        "date": "2026-10-22",
+        "at": 2,
+        "text": "衆議院の安全保障委員会に付託"
+      },
+      {
+        "date": "2026-10-30",
+        "at": 2,
+        "text": "衆議院で可決"
+      },
+      {
+        "date": "2026-11-04",
+        "at": 2,
+        "text": "参議院の外交防衛委員会に付託"
+      },
+      {
+        "date": "2026-11-13",
+        "at": 3,
+        "text": "参議院で可決し、成立"
+      },
+      {
+        "date": "2026-11-20",
+        "at": 4,
+        "text": "公布（法律第89号）"
+      }
+    ],
+    "item": {
+      "id": "gian:kaku-222-10",
+      "date": "2026-11-20",
+      "type": "law",
+      "theme": "other",
+      "title": "防衛省の職員の給与等に関する法律の一部を改正する法律",
+      "originalTitle": "防衛省の職員の給与等に関する法律の一部を改正する法律案",
+      "summary": "内閣提出の法案。10月9日に提出、10月30日に衆議院で可決、11月13日に参議院で可決、11月20日に公布（法律第89号）。",
+      "ministry": "内閣提出の法案",
+      "stage": {
+        "steps": [
+          "検討",
+          "閣議決定",
+          "国会審議",
+          "成立",
+          "公布",
+          "施行"
+        ],
+        "index": 4,
+        "label": "公布"
+      },
+      "links": [
+        {
+          "name": "衆議院 議案経過",
+          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE34E2.htm"
+        },
+        {
+          "name": "法案の本文",
+          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/honbun/g22209010.htm"
+        }
+      ],
+      "sourceId": "shugiin",
+      "firstSeen": "2026-12-04T22:05:08.299Z",
+      "importance": 56,
+      "enriched": "rules"
+    }
+  },
+  "gian:kaku-222-11": {
+    "status": "成立",
+    "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE34F6.htm",
+    "events": [
+      {
+        "date": "2026-10-13",
+        "at": 2,
+        "text": "提出"
+      },
+      {
+        "date": "2026-10-22",
+        "at": 2,
+        "text": "衆議院の経済産業委員会に付託"
+      },
+      {
+        "date": "2026-11-10",
+        "at": 2,
+        "text": "衆議院で可決"
+      },
+      {
+        "date": "2026-11-11",
+        "at": 2,
+        "text": "参議院の経済産業委員会に付託"
+      },
+      {
+        "date": "2026-12-02",
+        "at": 3,
+        "text": "参議院で可決し、成立"
+      }
+    ]
+  },
+  "gian:kaku-222-12": {
+    "status": "成立",
+    "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE350A.htm",
+    "events": [
+      {
+        "date": "2026-10-13",
+        "at": 2,
+        "text": "提出"
+      },
+      {
+        "date": "2026-10-22",
+        "at": 2,
+        "text": "衆議院の経済産業委員会に付託"
+      },
+      {
+        "date": "2026-11-10",
+        "at": 2,
+        "text": "衆議院で可決"
+      },
+      {
+        "date": "2026-11-11",
+        "at": 2,
+        "text": "参議院の経済産業委員会に付託"
+      },
+      {
+        "date": "2026-12-02",
+        "at": 3,
+        "text": "参議院で可決し、成立"
+      }
+    ]
+  },
+  "gian:kaku-222-13": {
+    "status": "参議院で審議中",
+    "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE351E.htm",
+    "events": [
+      {
+        "date": "2026-10-13",
+        "at": 2,
+        "text": "提出"
+      },
+      {
+        "date": "2026-11-12",
+        "at": 2,
+        "text": "衆議院の経済産業委員会に付託"
+      },
+      {
+        "date": "2026-11-24",
+        "at": 2,
+        "text": "衆議院で可決"
+      },
+      {
+        "date": "2026-12-02",
+        "at": 2,
+        "text": "参議院の経済産業委員会に付託"
+      }
+    ]
+  },
+  "gian:kaku-222-14": {
+    "status": "成立",
+    "events": [
+      {
+        "date": "2026-10-13",
+        "at": 2,
+        "text": "提出"
+      },
+      {
+        "date": "2026-11-06",
+        "at": 2,
+        "text": "衆議院で可決"
+      },
+      {
+        "date": "2026-11-13",
+        "at": 3,
+        "text": "参議院で可決し、成立"
+      },
+      {
+        "date": "2026-11-20",
+        "at": 4,
+        "text": "公布（法律第87号）"
+      }
+    ]
+  },
+  "gian:kaku-222-15": {
+    "status": "成立",
+    "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE3626.htm",
+    "events": [
+      {
+        "date": "2026-10-16",
+        "at": 2,
+        "text": "提出"
+      },
+      {
+        "date": "2026-10-30",
+        "at": 2,
+        "text": "衆議院の内閣委員会に付託"
+      },
+      {
+        "date": "2026-11-10",
+        "at": 2,
+        "text": "衆議院で可決"
+      },
+      {
+        "date": "2026-11-13",
+        "at": 2,
+        "text": "参議院の内閣委員会に付託"
+      },
+      {
+        "date": "2026-12-02",
+        "at": 3,
+        "text": "参議院で可決し、成立"
+      }
+    ]
+  },
+  "gian:kaku-222-16": {
+    "status": "成立",
+    "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE363A.htm",
+    "events": [
+      {
+        "date": "2026-10-16",
+        "at": 2,
+        "text": "提出"
+      },
+      {
+        "date": "2026-10-23",
+        "at": 2,
+        "text": "衆議院の政治改革に関する特別委員会に付託"
+      },
+      {
+        "date": "2026-10-30",
+        "at": 2,
+        "text": "衆議院で可決"
+      },
+      {
+        "date": "2026-11-02",
+        "at": 2,
+        "text": "参議院の政治改革に関する特別委員会に付託"
+      },
+      {
+        "date": "2026-11-11",
+        "at": 3,
+        "text": "参議院で可決し、成立"
+      },
+      {
+        "date": "2026-11-18",
+        "at": 4,
+        "text": "公布（法律第83号）"
+      }
+    ],
+    "item": {
+      "id": "gian:kaku-222-16",
+      "date": "2026-11-18",
+      "type": "law",
+      "theme": "local",
+      "title": "地方公共団体の議会の議員及び長の選挙期日等の臨時特例に関する法律",
+      "originalTitle": "地方公共団体の議会の議員及び長の選挙期日等の臨時特例に関する法律案",
+      "summary": "内閣提出の法案。10月16日に提出、10月30日に衆議院で可決、11月11日に参議院で可決、11月18日に公布（法律第83号）。",
+      "ministry": "内閣提出の法案",
+      "stage": {
+        "steps": [
+          "検討",
+          "閣議決定",
+          "国会審議",
+          "成立",
+          "公布",
+          "施行"
+        ],
+        "index": 4,
+        "label": "公布"
+      },
+      "links": [
+        {
+          "name": "衆議院 議案経過",
+          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE363A.htm"
+        },
+        {
+          "name": "法案の本文",
+          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/honbun/g22209016.htm"
+        }
+      ],
+      "sourceId": "shugiin",
+      "firstSeen": "2026-12-04T22:05:08.299Z",
+      "importance": 78,
+      "enriched": "rules"
+    }
+  },
+  "gian:kaku-222-17": {
+    "status": "参議院で審議中",
+    "events": [
+      {
+        "date": "2026-10-16",
+        "at": 2,
+        "text": "提出"
+      },
+      {
+        "date": "2026-10-30",
+        "at": 2,
+        "text": "衆議院で可決"
+      }
+    ]
+  },
+  "gian:kaku-222-18": {
+    "status": "参議院で審議中",
+    "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE36CA.htm",
+    "events": [
+      {
+        "date": "2026-10-23",
+        "at": 2,
+        "text": "提出"
+      },
+      {
+        "date": "2026-11-10",
+        "at": 2,
+        "text": "衆議院の内閣委員会に付託"
+      },
+      {
+        "date": "2026-11-24",
+        "at": 2,
+        "text": "衆議院で可決"
+      },
+      {
+        "date": "2026-12-02",
+        "at": 2,
+        "text": "参議院の内閣委員会に付託"
+      }
+    ]
+  },
+  "gian:kaku-222-19": {
+    "status": "参議院で審議中",
+    "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE36DE.htm",
+    "events": [
+      {
+        "date": "2026-10-23",
+        "at": 2,
+        "text": "提出"
+      },
+      {
+        "date": "2026-11-10",
+        "at": 2,
+        "text": "衆議院の内閣委員会に付託"
+      },
+      {
+        "date": "2026-11-24",
+        "at": 2,
+        "text": "衆議院で可決"
+      },
+      {
+        "date": "2026-12-02",
+        "at": 2,
+        "text": "参議院の内閣委員会に付託"
+      }
+    ]
+  },
+  "gian:kaku-222-2": {
+    "status": "成立",
+    "events": [
+      {
+        "date": "2026-10-09",
+        "at": 2,
+        "text": "提出"
+      },
+      {
+        "date": "2026-10-30",
+        "at": 2,
+        "text": "衆議院で可決"
+      },
+      {
+        "date": "2026-11-11",
+        "at": 3,
+        "text": "参議院で可決し、成立"
+      },
+      {
+        "date": "2026-11-18",
+        "at": 4,
+        "text": "公布（法律第79号）"
+      }
+    ]
+  },
+  "gian:kaku-222-20": {
+    "status": "参議院で審議中",
+    "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE36F2.htm",
+    "events": [
+      {
+        "date": "2026-10-23",
+        "at": 2,
+        "text": "提出"
+      },
+      {
+        "date": "2026-11-10",
+        "at": 2,
+        "text": "衆議院の内閣委員会に付託"
+      },
+      {
+        "date": "2026-11-24",
+        "at": 2,
+        "text": "衆議院で可決"
+      },
+      {
+        "date": "2026-12-02",
+        "at": 2,
+        "text": "参議院の内閣委員会に付託"
+      }
+    ]
+  },
+  "gian:kaku-222-21": {
+    "status": "成立",
+    "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE3706.htm",
+    "events": [
+      {
+        "date": "2026-10-23",
+        "at": 2,
+        "text": "提出"
+      },
+      {
+        "date": "2026-10-29",
+        "at": 2,
+        "text": "衆議院の法務委員会に付託"
+      },
+      {
+        "date": "2026-11-10",
+        "at": 2,
+        "text": "衆議院で可決"
+      },
+      {
+        "date": "2026-11-16",
+        "at": 2,
+        "text": "参議院の法務委員会に付託"
+      },
+      {
+        "date": "2026-11-25",
+        "at": 3,
+        "text": "参議院で可決し、成立"
+      },
+      {
+        "date": "2026-12-02",
+        "at": 4,
+        "text": "公布（法律第90号）"
+      }
+    ]
+  },
+  "gian:kaku-222-3": {
+    "status": "成立",
+    "events": [
+      {
+        "date": "2026-10-09",
+        "at": 2,
+        "text": "提出"
+      },
+      {
+        "date": "2026-10-30",
+        "at": 2,
+        "text": "衆議院で可決"
+      },
+      {
+        "date": "2026-11-11",
+        "at": 3,
+        "text": "参議院で可決し、成立"
+      },
+      {
+        "date": "2026-11-18",
+        "at": 4,
+        "text": "公布（法律第80号）"
+      }
+    ]
+  },
+  "gian:kaku-222-4": {
+    "status": "成立",
+    "events": [
+      {
+        "date": "2026-10-09",
+        "at": 2,
+        "text": "提出"
+      },
+      {
+        "date": "2026-10-30",
+        "at": 2,
+        "text": "衆議院で可決"
+      },
+      {
+        "date": "2026-11-11",
+        "at": 3,
+        "text": "参議院で可決し、成立"
+      },
+      {
+        "date": "2026-11-18",
+        "at": 4,
+        "text": "公布（法律第82号）"
+      }
+    ]
+  },
+  "gian:kaku-222-5": {
+    "status": "成立",
+    "events": [
+      {
+        "date": "2026-10-09",
+        "at": 2,
+        "text": "提出"
+      },
+      {
+        "date": "2026-10-30",
+        "at": 2,
+        "text": "衆議院で可決"
+      },
+      {
+        "date": "2026-11-13",
+        "at": 3,
+        "text": "参議院で可決し、成立"
+      },
+      {
+        "date": "2026-11-20",
+        "at": 4,
+        "text": "公布（法律第86号）"
+      }
+    ]
+  },
+  "gian:kaku-222-6": {
+    "status": "成立",
+    "events": [
+      {
+        "date": "2026-10-09",
+        "at": 2,
+        "text": "提出"
+      },
+      {
+        "date": "2026-10-30",
+        "at": 2,
+        "text": "衆議院で可決"
+      },
+      {
+        "date": "2026-11-11",
+        "at": 3,
+        "text": "参議院で可決し、成立"
+      },
+      {
+        "date": "2026-11-18",
+        "at": 4,
+        "text": "公布（法律第84号）"
+      }
+    ]
+  },
+  "gian:kaku-222-7": {
+    "status": "成立",
+    "events": [
+      {
+        "date": "2026-10-09",
+        "at": 2,
+        "text": "提出"
+      },
+      {
+        "date": "2026-10-30",
+        "at": 2,
+        "text": "衆議院で可決"
+      },
+      {
+        "date": "2026-11-11",
+        "at": 3,
+        "text": "参議院で可決し、成立"
+      },
+      {
+        "date": "2026-11-18",
+        "at": 4,
+        "text": "公布（法律第85号）"
+      }
+    ]
+  },
+  "gian:kaku-222-8": {
+    "status": "参議院で審議中",
+    "events": [
+      {
+        "date": "2026-10-09",
+        "at": 2,
+        "text": "提出"
+      },
+      {
+        "date": "2026-11-06",
+        "at": 2,
+        "text": "衆議院で可決"
+      }
+    ]
+  },
+  "gian:kaku-222-9": {
+    "status": "成立",
+    "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE34CE.htm",
+    "events": [
+      {
+        "date": "2026-10-09",
+        "at": 2,
+        "text": "提出"
+      },
+      {
+        "date": "2026-10-27",
+        "at": 2,
+        "text": "衆議院の厚生労働委員会に付託"
+      },
+      {
+        "date": "2026-11-06",
+        "at": 2,
+        "text": "衆議院で可決"
+      },
+      {
+        "date": "2026-11-09",
+        "at": 2,
+        "text": "参議院の厚生労働委員会に付託"
+      },
+      {
+        "date": "2026-11-13",
+        "at": 3,
+        "text": "参議院で可決し、成立"
+      },
+      {
+        "date": "2026-11-20",
+        "at": 4,
+        "text": "公布（法律第88号）"
+      }
+    ],
+    "item": {
+      "id": "gian:kaku-222-9",
+      "date": "2026-11-20",
+      "type": "law",
+      "theme": "social",
+      "title": "特定B型肝炎ウイルス感染者給付金等の支給に関する特別措置法の一部を改正する法律",
+      "originalTitle": "特定B型肝炎ウイルス感染者給付金等の支給に関する特別措置法の一部を改正する法律案",
+      "summary": "内閣提出の法案。10月9日に提出、11月6日に衆議院で可決、11月13日に参議院で可決、11月20日に公布（法律第88号）。",
+      "ministry": "内閣提出の法案",
+      "stage": {
+        "steps": [
+          "検討",
+          "閣議決定",
+          "国会審議",
+          "成立",
+          "公布",
+          "施行"
+        ],
+        "index": 4,
+        "label": "公布"
+      },
+      "links": [
+        {
+          "name": "衆議院 議案経過",
+          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE34CE.htm"
+        },
+        {
+          "name": "法案の本文",
+          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/honbun/g22209009.htm"
+        }
+      ],
+      "sourceId": "shugiin",
+      "firstSeen": "2026-12-04T22:05:08.299Z",
+      "importance": 78,
+      "enriched": "rules"
+    }
+  },
+  "gian:san-222-1": {
+    "status": "参議院で審議中"
+  },
+  "gian:san-222-2": {
+    "status": "参議院で審議中",
+    "events": [
+      {
+        "date": "2026-10-30",
+        "at": 3,
+        "text": "提出"
+      }
+    ]
+  },
+  "gian:san-222-3": {
+    "status": "参議院で審議中",
+    "events": [
+      {
+        "date": "2026-11-11",
+        "at": 3,
+        "text": "提出"
+      }
+    ]
+  },
+  "gian:san-222-4": {
+    "status": "参議院で審議中",
+    "events": [
+      {
+        "date": "2026-11-13",
+        "at": 2,
+        "text": "提出"
+      }
+    ]
+  },
+  "gian:san-222-5": {
+    "status": "参議院で審議中",
+    "events": [
+      {
+        "date": "2026-11-18",
+        "at": 2,
+        "text": "提出"
+      }
+    ]
+  },
+  "gian:san-222-6": {
+    "status": "参議院で審議中",
+    "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE37D2.htm",
+    "events": [
+      {
+        "date": "2026-11-20",
+        "at": 2,
+        "text": "提出"
+      }
+    ]
+  },
+  "gian:san-222-7": {
+    "status": "参議院で審議中",
+    "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE37EA.htm",
+    "events": [
+      {
+        "date": "2026-11-20",
+        "at": 2,
+        "text": "提出"
+      }
+    ]
+  },
+  "gian:san-222-8": {
+    "status": "参議院で審議中",
+    "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE38EA.htm",
+    "events": [
+      {
+        "date": "2026-11-24",
+        "at": 2,
+        "text": "提出"
+      },
+      {
+        "date": "2026-12-03",
+        "at": 2,
+        "text": "参議院の消費税・支援金法案に関する特別委員会に付託"
+      }
+    ]
+  },
+  "gian:san-222-9": {
+    "status": "参議院で審議中",
+    "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE3906.htm",
+    "events": [
+      {
+        "date": "2026-11-25",
+        "at": 2,
+        "text": "提出"
+      }
+    ]
+  },
+  "gian:shu-221-1": {
+    "status": "衆議院で審議中"
+  },
+  "gian:shu-221-12": {
+    "status": "衆議院で審議中"
+  },
+  "gian:shu-221-14": {
+    "status": "衆議院で審議中"
+  },
+  "gian:shu-221-16": {
+    "status": "衆議院で審議中"
+  },
+  "gian:shu-221-17": {
+    "status": "衆議院で審議中"
+  },
+  "gian:shu-221-19": {
+    "status": "衆議院で審議中"
+  },
+  "gian:shu-221-2": {
+    "status": "衆議院で審議中"
+  },
+  "gian:shu-221-20": {
+    "status": "衆議院で審議中"
+  },
+  "gian:shu-221-21": {
+    "status": "衆議院で審議中"
+  },
+  "gian:shu-221-24": {
+    "status": "衆議院で審議中"
+  },
+  "gian:shu-221-28": {
+    "status": "撤回"
+  },
+  "gian:shu-221-30": {
+    "status": "撤回"
+  },
+  "gian:shu-221-31": {
+    "status": "撤回"
+  },
+  "gian:shu-221-32": {
+    "status": "衆議院で審議中"
+  },
+  "gian:shu-221-33": {
+    "status": "衆議院で審議中"
+  },
+  "gian:shu-221-34": {
+    "status": "衆議院で審議中"
+  },
+  "gian:shu-221-35": {
+    "status": "衆議院で審議中"
+  },
+  "gian:shu-221-36": {
+    "status": "衆議院で審議中"
+  },
+  "gian:shu-221-37": {
+    "status": "衆議院で審議中"
+  },
+  "gian:shu-221-6": {
+    "status": "衆議院で審議中"
+  },
+  "gian:shu-221-7": {
+    "status": "衆議院で審議中"
+  },
+  "gian:shu-222-1": {
+    "status": "本院議了",
+    "events": [
+      {
+        "date": "2026-10-20",
+        "at": 3,
+        "text": "提出"
+      },
+      {
+        "date": "2026-11-06",
+        "at": 3,
+        "text": "衆議院で否決"
+      }
+    ]
+  },
+  "gian:shu-222-2": {
+    "status": "成立",
+    "events": [
+      {
+        "date": "2026-10-30",
+        "at": 2,
+        "text": "提出"
+      },
+      {
+        "date": "2026-10-30",
+        "at": 2,
+        "text": "衆議院で可決"
+      },
+      {
+        "date": "2026-11-11",
+        "at": 3,
+        "text": "参議院で可決し、成立"
+      },
+      {
+        "date": "2026-11-18",
+        "at": 4,
+        "text": "公布（法律第81号）"
+      }
+    ]
+  },
+  "gian:shu-222-3": {
+    "status": "参議院で審議中",
+    "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE378A.htm",
+    "events": [
+      {
+        "date": "2026-11-12",
+        "at": 2,
+        "text": "提出"
+      },
+      {
+        "date": "2026-11-16",
+        "at": 2,
+        "text": "衆議院の政治改革に関する特別委員会に付託"
+      },
+      {
+        "date": "2026-12-01",
+        "at": 2,
+        "text": "衆議院で可決"
+      }
+    ]
+  },
+  "gian:shu-222-4": {
+    "status": "参議院で審議中",
+    "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE3866.htm",
+    "events": [
+      {
+        "date": "2026-11-25",
+        "at": 2,
+        "text": "提出"
+      },
+      {
+        "date": "2026-11-26",
+        "at": 2,
+        "text": "衆議院で可決"
+      }
+    ]
+  },
+  "gian:shu-222-5": {
+    "status": "参議院で審議中",
+    "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE386A.htm",
+    "events": [
+      {
+        "date": "2026-11-25",
+        "at": 2,
+        "text": "提出"
+      },
+      {
+        "date": "2026-11-26",
+        "at": 2,
+        "text": "衆議院で可決"
+      }
+    ]
+  },
+  "gian:shu-222-6": {
+    "status": "参議院で審議中",
+    "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE386E.htm",
+    "events": [
+      {
+        "date": "2026-11-26",
+        "at": 2,
+        "text": "提出"
+      },
+      {
+        "date": "2026-12-01",
+        "at": 2,
+        "text": "衆議院で可決"
+      },
+      {
+        "date": "2026-12-03",
+        "at": 2,
+        "text": "参議院の災害対策及び東日本大震災復興特別委員会に付託"
+      }
+    ]
+  },
+  "gian:shu-222-7": {
+    "status": "参議院で審議中",
+    "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE390A.htm",
+    "events": [
+      {
+        "date": "2026-12-01",
+        "at": 2,
+        "text": "提出"
+      },
+      {
+        "date": "2026-12-01",
+        "at": 2,
+        "text": "衆議院で可決"
+      }
+    ]
+  }
+}

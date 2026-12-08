@@ -1,0 +1,150 @@
+/* ---------- このサイトについて（AboutView）。幅の切り替えは、本文の幅（container main）で決める ---------- */
+.about-head{margin-bottom:14px}
+/* 短い文は、ことばの切れ目で折り返す。長い段落は行をそろえたまま、1〜2文字だけの行を作らない */
+.about-lines li,.src-what,.src-meta,.about .kv dd,.about-list li,.about-runs span{word-break:auto-phrase;text-wrap:pretty}
+.about .note-sec > p,.about-fd-b{text-wrap:pretty}
+/* 節の見出しも、ことばの切れ目で折り返し、1文字だけの行を作らない（320px の「…AIが作るもの」） */
+.about-sec > h2{word-break:auto-phrase;text-wrap:balance}
+.about-lines{list-style:none;margin:0;padding:0;display:grid;gap:4px;max-width:62ch;color:var(--ink-2)}
+.about-lines li{padding-left:14px;position:relative}
+.about-lines li::before{content:"";position:absolute;left:0;top:.72em;width:6px;height:6px;border-radius:50%;background:var(--line-2)}
+
+/* このページの中（節へのリンク） */
+.about-toc{margin:0 0 30px;max-width:940px}
+.about-toc ol{list-style:none;margin:0;padding:0;display:flex;flex-wrap:wrap;gap:6px}
+.about-toc a{display:inline-flex;align-items:center;min-height:32px;padding:0 12px;border-radius:999px;border:1px solid var(--line-2);background:var(--surface);font-size:12.5px;color:var(--ink-2)}
+.about-toc a:hover{border-color:var(--ink-3);color:var(--ink)}
+
+/* 節。#about/<節の id> で来たときに、上のナビの下に見出しが来るように */
+.about-sec{scroll-margin-top:calc(var(--header-h) + env(safe-area-inset-top,0px) + 16px);border-radius:8px}
+.about-sec:focus{outline:none}
+.about-sec:focus-visible{outline:2px solid var(--accent);outline-offset:8px}
+
+/* まとめの数（情報源・取れなかった数・直近の収集） */
+.about-figs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:1px;margin:0;background:var(--line);border:1px solid var(--line);border-radius:14px;overflow:hidden}
+.about-figs > div{display:grid;align-content:start;gap:2px;padding:12px 14px;background:var(--surface);min-width:0}
+.about-figs dt{font-size:12px;color:var(--ink-2)}
+.about-figs dd{display:grid;gap:1px;margin:0;min-width:0}
+.about-figs b{font-size:26px;font-weight:600;line-height:1.2;color:var(--ink);font-variant-numeric:tabular-nums}
+.about-figs small{font-size:11.5px;color:var(--ink-3)}
+.about-figs [data-failing="true"] b{color:var(--seal)}
+.about-figs > .about-figs-when{grid-column:1 / -1}
+/* 直近の収集：記録ごとに1行（ホームの「データの新しさ」と同じ文） */
+.about-runs{list-style:none;margin:2px 0 0;padding:0;display:grid;gap:4px}
+.about-runs li{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 10px;font-size:13px;color:var(--ink-2);font-variant-numeric:tabular-nums}
+.about-figs .about-runs b{font-size:13px;font-weight:700;line-height:1.5}
+.about-runs li[data-state="failed"] span,.about-runs li[data-state="absent"] span{color:var(--ink)}
+
+/* 情報源のまとまりの札 */
+.src-cards{display:grid;grid-template-columns:minmax(0,1fr);gap:10px}
+.src-card{display:grid;align-content:start;gap:4px;padding:14px 16px;background:var(--surface);border:1px solid var(--line);border-radius:14px;min-width:0}
+.src-card[data-failing="true"]{border-color:var(--seal)}
+.src-card h3{font-size:14px;font-weight:700}
+.src-n{display:flex;align-items:baseline;gap:4px;flex-wrap:wrap}
+.src-n b{font-size:24px;font-weight:600;line-height:1.2;font-variant-numeric:tabular-nums}
+.src-n small{font-size:12px;color:var(--ink-2)}
+/* 数の代わりの一言（読み込み中・まだない・読めなかった）。数と同じ高さを取り、札の高さが変わらないように */
+.src-none{min-height:29px;gap:4px 10px;font-size:13px;color:var(--ink);align-items:center}
+/* 2つめの数（事業の札の、支出先の法人の数）。大きな数の下に、少し小さく */
+.src-n2{display:flex;align-items:baseline;gap:4px;flex-wrap:wrap}
+.src-n2 b{font-size:17px;font-weight:600;line-height:1.3;font-variant-numeric:tabular-nums}
+.src-n2 small{font-size:12px;color:var(--ink-2)}
+/* 手で取り込む情報源の「手で更新（最後に取り込んだ日：…）」（取れた・失敗の札の代わり） */
+.about-manual{font-size:12.5px;color:var(--ink-2)}
+.src-what{font-size:13px;color:var(--ink-2);line-height:1.6}
+.src-meta{font-size:11.5px;color:var(--ink-3);line-height:1.6}
+.src-card .srcl,.src-card .src-in{justify-self:start;margin-top:4px}
+.src-in{font-size:12.5px;min-height:32px;display:inline-flex;align-items:center}
+
+/* 情報源ごとの記録（たたんだ表） */
+/* 開け閉めの印（▸ を回す）。ブラウザーの印は消して、形をそろえる（styles.css の .more summary より後に効くよう、.about を付ける） */
+.about .about-fold > summary,.about .credit-docs > summary,.about .about-fd > summary{display:inline-flex;align-items:center;gap:9px;min-height:40px;padding:0 14px;border:1px solid var(--line-2);border-radius:10px;background:var(--surface);list-style:none;color:var(--ink-2);cursor:pointer}
+.about .credit-docs > summary{min-height:34px;padding:0 12px;font-size:12.5px}
+.about .about-fold > summary::-webkit-details-marker,.about .credit-docs > summary::-webkit-details-marker,.about .about-fd > summary::-webkit-details-marker{display:none}
+.about .about-fold > summary::before,.about .credit-docs > summary::before,.about .about-fd > summary::before{content:"";flex:none;width:6px;height:6px;border-right:1.6px solid currentColor;border-bottom:1.6px solid currentColor;transform:rotate(-45deg);transition:transform .15s}
+.about .about-fold[open] > summary::before,.about .credit-docs[open] > summary::before,.about .about-fd[open] > summary::before{transform:rotate(45deg)}
+.about .about-fold > summary:hover,.about .credit-docs > summary:hover,.about .about-fd > summary:hover{border-color:var(--ink-3);color:var(--ink)}
+.about-fold,.credit-docs{min-width:0;max-width:100%}
+.about-fold .tbl-wrap{margin-top:6px}
+.about-fold .cap{margin-top:8px}
+.about-tbl .src.about-sub{display:block;margin-top:2px}
+/* styles.css の .tbl.wrap td（左そろえ）より後に効くよう、.about を付けて強くする */
+.about .about-tbl .about-num{text-align:right;font-variant-numeric:tabular-nums}
+/* 「…に確認」は、日時の途中で折り返さない */
+.about-nw{white-space:nowrap}
+.about-miss{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 10px;font-size:12.5px;color:var(--ink-2)}
+
+/* 狭い幅：表の1行を、見出し付きの札にする（横にずらさずに読めるように）。名前を1行目に、その下に「取り方・結果」「掲載中・直近の確認」を2つずつ。
+   styles.css の .tbl・.tbl.wrap の指定より後に効くよう、.about .about-tbl .tbl で強くする */
+@container main (max-width:599.98px){
+  .about-tbl{overflow:visible}
+  .about .about-tbl .tbl{min-width:0}
+  .about .about-tbl .tbl thead{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+  .about .about-tbl .tbl tbody{display:block}
+  .about .about-tbl .tbl tr{display:grid;grid-template-columns:minmax(6em,auto) minmax(0,1fr);gap:6px 16px;padding:10px 0;border-bottom:1px solid var(--line)}
+  .about .about-tbl .tbl td{display:block;min-width:0;padding:0;border:0;text-align:left}
+  .about .about-tbl .tbl td::before{content:attr(data-label);display:block;font-size:11px;font-weight:600;color:var(--ink-3)}
+  .about .about-tbl .tbl td:first-child{grid-column:1 / -1;font-size:14px}
+  .about .about-tbl .tbl td:first-child::before{content:none}
+  /* 情報源のまとまりの札：名前と数を1行に（札を短くして、ページを長くしない）。数の代わりの一言は、次の行に */
+  .src-card{grid-template-columns:minmax(0,1fr) auto;column-gap:12px}
+  .src-card > *{grid-column:1 / -1}
+  .src-card > h3{grid-column:1;align-self:baseline}
+  .src-card > .src-n:not(.src-none){grid-column:2;align-self:baseline;justify-content:flex-end}
+}
+
+/* 出典 */
+.kv dd > span{display:block}
+.kv dd > .srcl{margin-top:6px}
+.credit{color:var(--ink);font-weight:600;overflow-wrap:anywhere}
+/* 出典の URL は、途中で切らない（長すぎて入らないときだけ、枠の中で折り返す） */
+.credit-url{white-space:nowrap;font-weight:600}
+.credit-sub{font-size:12.5px;margin-top:2px}
+.about .credit-docs{margin-top:8px}
+.credit-docs > p{margin-top:6px;max-width:64ch}
+.credit-docs ul{list-style:none;margin:6px 0 0;padding:0;display:grid;gap:4px}
+.credit-docs .srcl{white-space:normal;overflow-wrap:anywhere}
+
+/* 一行の見出しと、たたんだ本文の並び（できないこと・プライバシー・申請を本人が行うわけ） */
+.about-folds{list-style:none;margin:0;padding:0;display:grid;gap:6px;max-width:68ch}
+.about-folds li{min-width:0}
+.about .about-fd > summary{display:flex;font-size:13.5px;font-weight:600;color:var(--ink);padding:8px 14px;line-height:1.5}
+.about-fd-b{padding:8px 14px 4px 29px;color:var(--ink-2);font-size:13.5px;line-height:1.75}
+.about-fd-one{padding:8px 14px;font-size:13.5px;font-weight:600}
+
+/* 規則で作るもの、AIが作るもの：見出しの前の、だれが作るかの印（規則・AI・人）。幅をそろえて、縦に並べて読めるように */
+.about-by{display:inline-flex;gap:4px;flex:none}
+.about-mk{width:3.4em;border:1px solid var(--line-2);border-radius:5px;background:var(--surface-2);color:var(--ink-2);font-size:11px;font-weight:700;line-height:1.7;text-align:center}
+.about-mk[data-by="ai"]{border-color:transparent;background:var(--accent-wash);color:var(--accent)}
+.about-mk[data-by="human"]{background:var(--surface);color:var(--ink)}
+
+/* 短い行の並び */
+.about-list{margin:0;padding:0 0 0 1.2em;display:grid;gap:8px;max-width:68ch;color:var(--ink-2)}
+.about-list li::marker{color:var(--ink-3)}
+.note-links-l{align-self:center}
+.about-up{margin-top:36px}
+.about-up .lnk{display:inline-flex;align-items:center;gap:6px;min-height:36px}
+
+@container main (min-width:600px){
+  .about-figs{grid-template-columns:minmax(0,1fr) minmax(0,1fr) minmax(0,2fr)}
+  .about-figs > .about-figs-when{grid-column:auto}
+  .about-figs > .about-figs-when:first-child{grid-column:1 / -1}
+  .src-cards{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+@container main (min-width:900px){
+  .src-cards{grid-template-columns:repeat(3,minmax(0,1fr))}
+}
+
+/* 指で押すものは、高さ44px以上（ホーム・制度の画面と同じ幅の決め方。出典のリンクは、制度の画面と同じく札の高さを44pxに） */
+@media (max-width:759.98px),(pointer:coarse){
+  .about-toc a,.about .about-fold > summary,.about .credit-docs > summary,.about .about-fd > summary,.src-in,.about-up .lnk{min-height:44px}
+  .about-toc ol{gap:8px}
+  .about .srcl{min-height:44px;padding:4px 10px}
+  .about-runs .lnk,.about-miss .lnk,.src-none .lnk{display:inline-flex;align-items:center;min-height:44px}
+  .about-tbl td:first-child .lnk,.credit-url{position:relative}
+  .about-tbl td:first-child .lnk::after,.credit-url::after{content:"";position:absolute;left:-4px;right:-4px;top:calc(50% - 22px);bottom:calc(50% - 22px)}
+  .about .credit-docs{margin-top:14px}
+  .about .note-links{gap:8px}
+  .about .src-card .srcl{margin-top:8px}
+}
+@media (prefers-reduced-motion:reduce){.about .about-fold > summary::before,.about .credit-docs > summary::before,.about .about-fd > summary::before{transition:none}}

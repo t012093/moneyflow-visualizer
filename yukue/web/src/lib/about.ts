@@ -1,0 +1,318 @@
+/**
+ * 「このサイトについて」の決まりごと（画面を持たない部分）。
+ *   ・節の id（#about/<節の id> で、その節へ移る。ほかの画面からも、この id でリンクする）
+ *   ・情報源の記録のまとめ（数・取れなかったもの・最後に取れた日時）。ホームの「データの新しさ」も、同じまとめ（collectionStatus）から書く
+ *   ・出典と利用の条件の文（リポジトリの文書とデータの source から写したもの。思い出して書かない）
+ */
+import files from '../data/files.json';
+import type { MissingFile } from '../data/load.ts';
+import type { RunReport, SourceStatus } from '../types.ts';
+import { daysBetween, jstDayOf, parseYmd, stampJst } from './dates.ts';
+
+/* ---------- 節 ---------- */
+
+export const ABOUT_SECTIONS = [
+  { id: 'about-sources', title: '数字と情報の出どころ' },
+  { id: 'about-credits', title: '出典と利用の条件' },
+  { id: 'about-rules', title: '規則で作るもの、AIが作るもの' },
+  { id: 'about-limits', title: 'できないこと' },
+  { id: 'about-privacy', title: '設定とプライバシー' },
+  { id: 'about-apply', title: '申請は、本人が行います' }
+] as const;
+
+export type AboutSectionId = (typeof ABOUT_SECTIONS)[number]['id'];
+
+/** 申請を本人が行う理由（LAW_NOTE）の節。申請の準備の画面は #about/about-apply でここへリンクする */
+export const LAW_SECTION_ID: AboutSectionId = 'about-apply';
+
+/** #about/<arg> の arg が、この画面の節を指していれば、その id。ほかは null */
+export function aboutSectionOf(arg: string): AboutSectionId | null {
+  const id = arg.trim();
+  return ABOUT_SECTIONS.find(s => s.id === id)?.id ?? null;
+}
+
+/* ---------- 情報源の記録 ---------- */
+
+/** 続けて失敗している回数の書き方。2回以上のときだけ（1回だけの失敗には、回数を出さない） */
+export const failStreak = (s: Pick<SourceStatus, 'failures'>): string | null =>
+  s.failures != null && s.failures > 1 ? `${s.failures.toLocaleString('ja-JP')}回つづけて失敗` : null;
+
+/** 人が手で取り込む情報源か（収集の記録の refresh が manual。毎週の自動実行では取りに行かない） */
+export const isManual = (s: Pick<SourceStatus, 'refresh'>): boolean => s.refresh === 'manual';
+
+/**
+ * 情報源のいま。ok：取れた／failed：直近の1回だけ失敗／failing：続けて失敗している／
+ * manual：人が手で取り込むもの（取れた・失敗の代わりに、最後に取り込んだ日を出す。失敗とは数えない）
+ */
+export function sourceState(s: Pick<SourceStatus, 'ok' | 'failures' | 'refresh'>): 'ok' | 'failed' | 'failing' | 'manual' {
+  if (isManual(s)) return 'manual';
+  if (s.ok) return 'ok';
+  return s.failures != null && s.failures > 1 ? 'failing' : 'failed';
+}
+
+/** 手で取り込む情報源の一言：「手で更新（最後に取り込んだ日：2026年12月3日）」。日が分からなければ「手で更新」 */
+export function manualText(s: Pick<SourceStatus, 'lastOk' | 'checkedAt' | 'ok'>): string {
+  const p = parseYmd(jstDayOf(s.lastOk ?? (s.ok ? s.checkedAt : undefined)));
+  return p ? `手で更新（最後に取り込んだ日：${p.y}年${p.m}月${p.d}日）` : '手で更新';
+}
+
+/** いちばん新しい日時（ISO の文字列どうしをくらべる）。なければ null */
+export function latestIso(values: readonly (string | null | undefined)[]): string | null {
+  let best: string | null = null;
+  let bestMs = -Infinity;
+  for (const v of values) {
+    const ms = v ? Date.parse(v) : NaN;
+    if (Number.isFinite(ms) && ms > bestMs) {
+      best = v ?? null;
+      bestMs = ms;
+    }
+  }
+  return best;
+}
+
+export interface SourceOverview {
+  /** 情報源の数 */
+  sources: number;
+  /** 直近の記録で取れなかった情報源の数（手で取り込む情報源は、数えない） */
+  failing: number;
+  /** 取り方ごとの数 */
+  kinds: Record<SourceStatus['kind'], number>;
+  /** 最後に取れた日時（どの情報源でも、いちばん新しいもの） */
+  lastOk: string | null;
+}
+
+/** いくつかの収集の記録（runs/latest.json と runs/datasets.json）の情報源を、まとめて数える。同じ id は1つに数える */
+export function sourceOverview(lists: readonly (readonly SourceStatus[] | null | undefined)[]): SourceOverview {
+  const seen = new Map<string, SourceStatus>();
+  for (const list of lists) for (const s of list ?? []) if (!seen.has(s.id)) seen.set(s.id, s);
+  const all = [...seen.values()];
+  const kinds: Record<SourceStatus['kind'], number> = { rss: 0, html: 0, api: 0, file: 0 };
+  for (const s of all) kinds[s.kind]++;
+  return {
+    sources: all.length,
+    failing: all.filter(s => !s.ok && !isManual(s)).length,
+    kinds,
+    lastOk: latestIso(all.map(s => (s.ok ? (s.checkedAt ?? s.lastOk) : s.lastOk)))
+  };
+}
+
+/* ---------- 収集の記録：情報源の数と、いつ集めたか（ホームの一行と、このページで同じものを使う） ---------- */
+
+/** 記録の読み込みの状態。absent：まだ置かれていない／failed：読めなかった */
+export type RecordState = 'loading' | 'ready' | 'absent' | 'failed';
+
+export interface RunRecord {
+  state: RecordState;
+  /** 読めた記録（state が ready のときだけ） */
+  report: RunReport | null;
+}
+
+/** 収集の記録は2つ：政策の動きと補助金（runs/latest.json。毎日）と、大きなデータ（runs/datasets.json。毎週と手で） */
+export const COLLECTION_GROUPS = [
+  { key: 'updates', label: '政策の動き・補助金' },
+  { key: 'datasets', label: '事業・データの目録' }
+] as const;
+
+export type CollectionKey = (typeof COLLECTION_GROUPS)[number]['key'];
+
+export interface CollectionGroup {
+  key: CollectionKey;
+  label: string;
+  state: RecordState;
+  /** この記録の情報源の数（読めていなければ 0） */
+  sources: number;
+  /** 直近の記録で取れなかった情報源の数 */
+  failing: number;
+  /** 最後に取れた日時（ISO）。どれからも取れていなければ null */
+  lastOk: string | null;
+}
+
+export interface CollectionStatus {
+  groups: CollectionGroup[];
+  /** 読めた記録の情報源の数（同じ id は1つ）。読めていない記録の分は入っていない（unread を見る） */
+  sources: number;
+  failing: number;
+  kinds: Record<SourceStatus['kind'], number>;
+  /** 読み込み中の記録がある（数は、まだ決まっていない） */
+  loading: boolean;
+  /** 読めなかった・まだない記録 */
+  unread: CollectionGroup[];
+}
+
+/** 2つの収集の記録から、情報源の数・取れなかった数・記録ごとの最後に取れた日時を出す */
+export function collectionStatus(updates: RunRecord, datasets: RunRecord): CollectionStatus {
+  const records: Record<CollectionKey, RunRecord> = { updates, datasets };
+  const groups = COLLECTION_GROUPS.map(({ key, label }): CollectionGroup => {
+    const r = records[key];
+    const list = r.state === 'ready' ? (r.report?.sources ?? []) : [];
+    const o = sourceOverview([list]);
+    return { key, label, state: r.state === 'ready' && !r.report ? 'failed' : r.state, sources: o.sources, failing: o.failing, lastOk: o.lastOk };
+  });
+  const all = sourceOverview(COLLECTION_GROUPS.map(({ key }) => (records[key].state === 'ready' ? records[key].report?.sources : null)));
+  return {
+    groups,
+    sources: all.sources,
+    failing: all.failing,
+    kinds: all.kinds,
+    loading: groups.some(g => g.state === 'loading'),
+    unread: groups.filter(g => g.state === 'absent' || g.state === 'failed')
+  };
+}
+
+/** 「11月25日 7:38（8日前）」。きょう・きのうは、そう書く。読めない日時は null */
+export function agoText(iso: string | null | undefined, today: string): string | null {
+  const s = stampJst(iso);
+  const p = s && parseYmd(s.ymd);
+  if (!s || !p) return null;
+  const n = daysBetween(s.ymd, today);
+  const ago = n == null || n <= 0 ? 'きょう' : n === 1 ? 'きのう' : `${n}日前`;
+  return `${p.m}月${p.d}日 ${Number(s.time.slice(0, 2))}:${s.time.slice(3)}（${ago}）`;
+}
+
+/**
+ * 記録ごとの一行（ホームの「データの新しさ」と、このページのまとめ）。
+ * 「11月25日 7:38（8日前） ・ 21の情報源」。取れなかった情報源があれば「（2つは取れませんでした）」。
+ * 読めなかった記録は、読めなかったと言う（数は出さない。0 とは言わない）
+ */
+export function groupLine(g: CollectionGroup, today: string): string {
+  if (g.state === 'loading') return '読み込んでいます';
+  if (g.state === 'absent') return '収集の記録は、まだありません';
+  if (g.state === 'failed') return '収集の記録を読み込めませんでした';
+  if (!g.sources) return '収集の記録は、まだありません';
+  const at = agoText(g.lastOk, today);
+  const fail = g.failing ? `（${g.failing}つは取れませんでした）` : '';
+  return at ? `${at} ・ ${g.sources}の情報源${fail}` : `${g.sources}の情報源から、まだ取れていません`;
+}
+
+/** Jグランツの、人が読むページ（情報源の URL は機械が読む窓口なので、人には こちらを案内する） */
+export const JGRANTS_PORTAL = 'https://www.jgrants-portal.go.jp/';
+
+/** 情報源の名前。機械向けの言い方（「公開API」）を含む名前だけ、ふつうのことばにする */
+export function sourceName(s: Pick<SourceStatus, 'id' | 'name'>): string {
+  if (s.id === 'jgrants') return 'Jグランツ（補助金の一覧）';
+  return s.name;
+}
+
+/** 新着の配信のファイル（.rss .rdf .xml .atom）か、機械が読む窓口（/api/ の下）の URL か */
+const MACHINE_URL = /\.(rss|rdf|xml|atom)$|\/api\//i;
+
+/**
+ * 人が開いて読めるページ。新着の配信のファイルや、機械が読む窓口の URL は、そのサイトのトップページにする
+ * （開いても読める形ではないため）。https でなければ null
+ */
+export function humanPage(url: string, machine = false): string | null {
+  let u: URL;
+  try {
+    u = new URL(url);
+  } catch {
+    return null;
+  }
+  if (u.protocol !== 'https:') return null;
+  return machine || MACHINE_URL.test(u.pathname) ? `${u.origin}/` : url;
+}
+
+/** 情報源の、人が読むページ。新着の配信（RSS）と機械が読む窓口は、そのサイトのトップページにする */
+export function sourcePage(s: Pick<SourceStatus, 'id' | 'kind' | 'url'>): string | null {
+  if (s.id === 'jgrants') return JGRANTS_PORTAL;
+  return humanPage(s.url, s.kind === 'rss' || s.kind === 'api');
+}
+
+/** 資料の名前の中の「（ＲＳＳ）」を、ふつうのことばにする（予算のデータの出典の名前に入っている） */
+export const plainCiteName = (name: string): string => name.replace(/[（(]\s*(ＲＳＳ|RSS)\s*[）)]/g, '（新着の配信）');
+
+/* ---------- 起動のときに読むデータの、ふつうの名前（ファイルの名前と応答の番号は、見に来た人には出さない） ---------- */
+
+type DataKey = keyof typeof files;
+
+/** データ（src/data/files.json の1つずつ）の、画面での呼び名 */
+export const DATA_NAMES: Readonly<Record<DataKey, string>> = {
+  budget: '予算の数字',
+  updates: '政策の動き',
+  programs: '制度の一覧',
+  briefing: '動きのまとめ',
+  calendar: '締切と予定',
+  jgrants: '受付中の補助金',
+  run: '収集の記録',
+  matters: 'ウォッチの案件'
+};
+
+/** ファイルの置き場所（data/ の下の path）から、画面での呼び名 */
+export function dataName(path: string): string {
+  const key = (Object.keys(files) as DataKey[]).find(k => files[k] === path);
+  return key ? DATA_NAMES[key] : 'データの一部';
+}
+
+/**
+ * 読めなかったデータの一言：「受付中の補助金（まだありません）」「収集の記録（読み込めませんでした）」。
+ * まだないのか、読めなかったのかは、読み込みが付けた kind で分ける（わけの文の言い回しでは分けない）
+ */
+export function missingText(m: Pick<MissingFile, 'path' | 'kind'>): string {
+  return `${dataName(m.path)}（${m.kind === 'absent' ? 'まだありません' : '読み込めませんでした'}）`;
+}
+
+/* ---------- 出典と利用の条件 ---------- */
+
+export interface DataCredit {
+  /** データの source.name と同じ */
+  name: string;
+  /** データの source.url と同じ */
+  url: string;
+  /** データの source.license と同じ */
+  license: string;
+  /** 出典の書き方（yukue/docs/datasets.md の「出典と利用の条件」から写したもの） */
+  credit: string;
+  /** このサイトで、どう加工しているか（同じところから写したもの。「CSV」だけは、ふつうのことば「ダウンロードした表」にしている） */
+  processed: string;
+  /** 文の出どころ（報告と点検のため） */
+  origin: string;
+}
+
+/** 文書の「CSV」を、画面ではふつうのことばにする（DATA_CREDITS の processed。テストで、文書の文とこの置きかえだけがちがうことを確かめる） */
+export const PLAIN_CSV: readonly [string, string] = ['CSV の数字', 'ダウンロードした表の数字'];
+
+/**
+ * 公共データ利用規約で使っているデータの出典。文は yukue/docs/datasets.md の「出典と利用の条件」、
+ * 名前・URL・規約の名前は、それぞれのデータの source（rs/index.json、catalog/datasets.json）と同じ（テストで確かめる）。
+ */
+export const DATA_CREDITS: readonly DataCredit[] = [
+  {
+    name: '行政事業レビュー見える化サイト',
+    url: 'https://rssystem.go.jp',
+    license: '公共データ利用規約（第1.0版）',
+    credit: '出典：行政事業レビュー見える化サイト（https://rssystem.go.jp）',
+    processed: 'ダウンロードした表の数字を事業ごと・府省庁ごと・主要経費ごと・法人ごとに集計し、文を切り詰めるなど、加工しています',
+    origin: 'yukue/docs/datasets.md:128,130; yukue/data/rs/index.json source'
+  },
+  {
+    name: 'e-Govデータポータル',
+    url: 'https://data.e-gov.go.jp',
+    license: '公共データ利用規約（第1.0版）',
+    credit: '出典：e-Govデータポータル（https://data.e-gov.go.jp）',
+    processed: 'データセットの情報から一部の項目を抜き出し、形式の書き方をそろえるなど、加工しています',
+    origin: 'yukue/docs/datasets.md:128,131; yukue/data/catalog/datasets.json source'
+  }
+];
+
+/** 2つのデータを使うときの決まり（yukue/docs/datasets.md:128） */
+export const DATA_CREDIT_RULE = '画面やデータを使うときは、出典と、加工していることを示してください。';
+
+export interface FontCredit {
+  name: string;
+  /** 書体の LICENSE の1行目の著作権の表示 */
+  copyright: string;
+  /** npm のパッケージの名前（package-lock.json に、使う条件が OFL-1.1 と記録されている） */
+  pkg: string;
+}
+
+/**
+ * このサイトから配っている書体（src/fonts.ts）。名前・著作権の表示・パッケージは、yukue/web/README.md の「書体」の表と同じ
+ * （表は、各パッケージの LICENSE の1行目と package-lock.json から写したもの。テストで、表と package-lock.json の両方と照らし合わせる）。
+ */
+export const FONT_CREDITS: readonly FontCredit[] = [
+  { name: 'IBM Plex Sans JP', copyright: 'Copyright 2018 IBM Corp.', pkg: '@fontsource/ibm-plex-sans-jp' },
+  { name: 'IBM Plex Mono', copyright: 'Copyright 2017 IBM Corp.', pkg: '@fontsource/ibm-plex-mono' },
+  { name: 'Zen Old Mincho', copyright: 'Copyright 2021 The Zen Old Mincho Project Authors', pkg: '@fontsource/zen-old-mincho' }
+];
+
+/** 使う条件。リンク先は、各 LICENSE に書かれた案内の場所（http://scripts.sil.org/OFL）の https（README の「書体」） */
+export const FONT_LICENSE = { name: 'SIL Open Font License 1.1', url: 'https://scripts.sil.org/OFL' } as const;

@@ -1,0 +1,295 @@
+import { parse } from 'node-html-parser';
+import type { Stage, UpdateItem, UpdateType } from '../../../shared/types.ts';
+import { importanceOf, stageOf, themeOf } from '../classify.ts';
+import { addDays, jstDate, lawName, parseJaDate, shortJaDate, toHalfWidth } from '../text.ts';
+import { hostNames, isOfficialUrl, officialSites, offSiteNote } from './official.ts';
+import type { BillEvent, Source } from './types.ts';
+
+const LIST = 'https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/menu.htm';
+/** 経過と本文のリンクとして認めるサイト（衆議院の下だけ） */
+const SITES = officialSites(LIST);
+
+export interface BillRow {
+  /** 閣法／衆法／参法 */
+  kind: string;
+  /** 提出回次（第何回国会か） */
+  kaiji: string;
+  no: string;
+  title: string;
+  /** 審議状況（「衆議院で審議中」「成立」など） */
+  status: string;
+  keikaUrl: string;
+  honbunUrl: string;
+}
+
+const clean = (s: string) => toHalfWidth(s.replace(/\s+/g, ' ').trim());
+
+/** 議案の一覧で、衆議院のサイトの外を指していたリンクについて、実行の記録に書く行（なければ空）。リンクの文字列は書かず、ホストの名前だけ */
+export function billListNotes(off: { keika: readonly string[]; honbun: readonly string[] }): string[] {
+  const out: string[] = [];
+  const rows = offSiteNote('衆議院 議案情報', off.keika, 'src/sources/shugiin.ts の SITES');
+  if (rows) out.push(rows);
+  if (off.honbun.length) out.push(`衆議院 議案情報: 本文のリンクが衆議院のサイトの外を指す議案が${off.honbun.length}件ありました（${hostNames(off.honbun).join('、')}）。その議案には、本文のリンクを付けていません`);
+  return out;
+}
+
+/**
+ * 議案の一覧ページ。表ごとに「衆法の一覧」「閣法の一覧」などの見出しが付いている。
+ * 経過のページが衆議院のサイトの外を指す行は読まない（取りにも行かない）。本文のリンクが外を指すときは、本文のリンクだけ付けない。
+ * off を渡すと、外を指していたリンクを入れて返す（実行の記録に書くため。keika：読まなかった行、honbun：付けなかった本文のリンク）。
+ */
+export function parseBillList(html: string, base: string, off?: { keika: string[]; honbun: string[] }): BillRow[] {
+  const out: BillRow[] = [];
+  for (const table of parse(html).querySelectorAll('table')) {
+    const kind = clean(table.querySelector('caption')?.text ?? '').replace('の一覧', '');
+    if (!['閣法', '衆法', '参法'].includes(kind)) continue;
+    for (const tr of table.querySelectorAll('tr')) {
+      const td = tr.querySelectorAll('td');
+      if (td.length < 5) continue;
+      const href = (re: RegExp) => tr.querySelectorAll('a').map(a => a.getAttribute('href') ?? '').find(h => re.test(h));
+      const keika = href(/keika\//);
+      if (!keika) continue;
+      const keikaUrl = new URL(keika, base).toString();
+      if (!isOfficialUrl(keikaUrl, SITES)) { off?.keika.push(keikaUrl); continue; }
+      const honbun = href(/honbun\//);
+      const honbunUrl = honbun ? new URL(honbun, base).toString() : '';
+      if (honbunUrl && !isOfficialUrl(honbunUrl, SITES)) off?.honbun.push(honbunUrl);
+      out.push({
+        kind,
+        kaiji: clean(td[0].text),
+        no: clean(td[1].text),
+        title: clean(td[2].text),
+        status: clean(td[3].text),
+        keikaUrl,
+        honbunUrl: isOfficialUrl(honbunUrl, SITES) ? honbunUrl : ''
+      });
+    }
+  }
+  return out;
+}
+
+/** 経過のページ（項目と内容の2列の表）を、項目名 → 内容 にする。 */
+export function parseKeika(html: string): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const tr of parse(html).querySelectorAll('tr')) {
+    const td = tr.querySelectorAll('td');
+    if (td.length >= 2) out[clean(td[0].text)] = clean(td[1].text);
+  }
+  return out;
+}
+
+const KIND = {
+  閣法: { code: 'kaku', by: '内閣提出の法案', boost: 8 },
+  衆法: { code: 'shu', by: '衆議院議員提出の法案', boost: 0 },
+  参法: { code: 'san', by: '参議院議員提出の法案', boost: 0 }
+} as const;
+
+export const billKey = (row: BillRow) => `gian:${KIND[row.kind as keyof typeof KIND]?.code ?? 'etc'}-${row.kaiji}-${row.no}`;
+
+const TAX = /租税|消費税|所得税|法人税|税率|関税|税制/;
+
+/** 「日付 ／ 結果」の欄から、日付と結果を取り出す。 */
+function cell(keika: Record<string, string>, name: string): { date: string | null; note: string } {
+  const [d, n] = (keika[name] ?? '').split('／');
+  return { date: parseJaDate(d), note: (n ?? '').trim() };
+}
+
+/** 経過の1つの出来事。text は要約の文の「◯月◯日に」に続く部分（「提出」「衆議院で可決」「公布（法律第87号）」） */
+interface Step {
+  date: string;
+  kind: 'submit' | 'refer' | 'house' | 'promulgate';
+  text: string;
+}
+
+/** 段階の並び（STAGES の law と tax）の中で、国会審議・成立・公布にあたる位置。 */
+const AT = { law: { review: 2, enacted: 3, promulgated: 4 }, tax: { review: 3, enacted: 4, promulgated: 4 } } as const;
+
+/**
+ * 経過の出来事を、段階の線の上に置く。提出・付託・審議中の議決は「国会審議」、
+ * 成立した法案の最後の議決は「成立」、公布は「公布」（税の段階の並びには公布がないので「成立」）に置く。
+ */
+function placeSteps(steps: Step[], type: 'law' | 'tax', done: boolean): BillEvent[] {
+  const at = AT[type];
+  const lastHouse = steps.map(s => s.kind).lastIndexOf('house');
+  return steps.map((s, i) => {
+    if (s.kind === 'promulgate') return { date: s.date, at: at.promulgated, text: s.text };
+    if (s.kind === 'house' && done && i === lastHouse) return { date: s.date, at: at.enacted, text: `${s.text}し、成立` };
+    return { date: s.date, at: at.review, text: s.text };
+  });
+}
+
+function billType(title: string): 'law' | 'tax' {
+  return TAX.test(title) ? 'tax' : 'law';
+}
+
+/** 一覧の1行と経過から、いまの段階と、直近の出来事の日付、経過の出来事を決める。 */
+export function billProgress(row: BillRow, keika: Record<string, string>, now: Date): { item: UpdateItem; events: BillEvent[] } {
+  const today = jstDate(now);
+  const kind = KIND[row.kind as keyof typeof KIND] ?? { code: 'etc', by: '法案', boost: 0 };
+  const shuRecv = cell(keika, '衆議院議案受理年月日');
+  const shuRef = cell(keika, '衆議院付託年月日／衆議院付託委員会');
+  const shuEnd = cell(keika, '衆議院審議終了年月日／衆議院審議結果');
+  const sanRecv = cell(keika, '参議院議案受理年月日');
+  const sanRef = cell(keika, '参議院付託年月日／参議院付託委員会');
+  const sanEnd = cell(keika, '参議院審議終了年月日／参議院審議結果');
+  const pub = cell(keika, '公布年月日／法律番号');
+  const submitted = [shuRecv.date, sanRecv.date].filter((d): d is string => !!d).sort()[0] ?? null;
+  // 前の国会から持ち越した法案は受理日が空で、委員会への付託日だけが入っている
+  const referred = [shuRef, sanRef].filter(c => c.date).sort((a, b) => (a.date ?? '').localeCompare(b.date ?? '')).pop() ?? null;
+  const type: UpdateType = billType(row.title);
+  const at = (law: number, tax: number, label?: string): Stage => (type === 'tax' ? stageOf('tax', tax, label) : stageOf('law', law, label));
+
+  const steps: Step[] = [];
+  if (submitted) steps.push({ date: submitted, kind: 'submit', text: '提出' });
+  else if (referred?.date) steps.push({ date: referred.date, kind: 'refer', text: `${referred.note ? `${referred.note}委員会に` : '委員会に'}付託` });
+  const first = row.kind === '参法' ? sanEnd : shuEnd;
+  const second = row.kind === '参法' ? shuEnd : sanEnd;
+  const firstHouse = row.kind === '参法' ? '参議院' : '衆議院';
+  const secondHouse = row.kind === '参法' ? '衆議院' : '参議院';
+  if (first.date) steps.push({ date: first.date, kind: 'house', text: `${firstHouse}で${first.note || '議決'}` });
+  if (second.date) steps.push({ date: second.date, kind: 'house', text: `${secondHouse}で${second.note || '議決'}` });
+
+  let stage: Stage;
+  let date: string | null;
+  if (pub.date) {
+    stage = at(4, 4, '公布');
+    date = pub.date;
+    steps.push({ date: pub.date, kind: 'promulgate', text: `公布${pub.note ? `（法律第${pub.note}号）` : ''}` });
+  } else if (row.status === '成立') {
+    stage = at(3, 4, '成立');
+    date = [shuEnd.date, sanEnd.date].filter((d): d is string => !!d).sort().pop() ?? null;
+  } else if (/審議中/.test(row.status)) {
+    stage = at(2, 3, row.status);
+    date = [submitted, referred?.date, first.date].filter((d): d is string => !!d).sort().pop() ?? null;
+  } else {
+    stage = at(2, 3, row.status || '国会審議');
+    date = [submitted, referred?.date, shuEnd.date, sanEnd.date].filter((d): d is string => !!d).sort().pop() ?? null;
+  }
+  const eventDate = date ?? today;
+  const done = !!pub.date || row.status === '成立';
+  const summaryTail = done ? '' : `いまは${row.status}。`;
+  const summary = `${kind.by}。${steps.length ? steps.map(s => `${shortJaDate(s.date)}に${s.text}`).join('、') + '。' : ''}${summaryTail}`;
+  // 成立したあとは「法律案」ではなく「法律」と呼ぶ（「…特別措置法案」は「…特別措置法」）
+  const title = done ? lawName(row.title) : row.title;
+  // 長く動きのない継続審議の法案は、重要度を下げる
+  const stale = /審議中/.test(row.status) && eventDate < addDays(today, -45);
+  const links = [{ name: '衆議院 議案経過', url: row.keikaUrl }];
+  if (row.honbunUrl) links.push({ name: '法案の本文', url: row.honbunUrl });
+  const item: UpdateItem = {
+    id: billKey(row),
+    date: eventDate,
+    type,
+    theme: themeOf(row.title, ''),
+    title,
+    ...(title !== row.title ? { originalTitle: row.title } : {}),
+    summary,
+    ministry: kind.by,
+    stage,
+    links,
+    sourceId: 'shugiin',
+    firstSeen: now.toISOString(),
+    importance: Math.max(0, importanceOf(type, stage, row.title, undefined, false, kind.boost) - (stale ? 20 : 0)),
+    enriched: 'rules'
+  };
+  // 出来事には、要約の文に入れていない委員会への付託も加える（各院の審議がどこまで進んだかが分かるように）
+  const order = { submit: 0, refer: 1, house: 2, promulgate: 3 } as const;
+  const timeline = [...steps];
+  for (const [house, ref] of [['衆議院', shuRef], ['参議院', sanRef]] as const) {
+    if (!ref.date || steps.some(s => s.kind === 'refer' && s.date === ref.date)) continue;
+    timeline.push({ date: ref.date, kind: 'refer', text: `${house}の${ref.note ? `${ref.note}委員会` : '委員会'}に付託` });
+  }
+  timeline.sort((a, b) => a.date.localeCompare(b.date) || order[a.kind] - order[b.kind]);
+  return { item, events: placeSteps(timeline, billType(row.title), done) };
+}
+
+/** 一覧の1行と経過から、画面に出す動きを作る。 */
+export function billToItem(row: BillRow, keika: Record<string, string>, now: Date): UpdateItem {
+  return billProgress(row, keika, now).item;
+}
+
+const pad2 = (n: number) => String(n).padStart(2, '0');
+
+/**
+ * 経過の出来事を記録する前に集めた法案のために、収集システム自身が書いた要約の文
+ * （「内閣提出の法案。10月13日に提出、11月6日に衆議院で可決、…、11月20日に公布（法律第87号）。」）から、出来事を読み戻す。
+ * 文には年がないので、項目の日付（いちばん新しい出来事の日）から、さかのぼって年を決める。
+ * AIや人が書き直した要約は読まない（形がちがうため）。
+ */
+export function billEventsFromSummary(item: UpdateItem): BillEvent[] {
+  if (item.sourceId !== 'shugiin' || item.enriched !== 'rules' || !item.stage) return [];
+  const body = item.summary.replace(/^[^。]*。/, '').replace(/いまは[^。]*。$/, '');
+  const found = [...body.matchAll(/(\d{1,2})月(\d{1,2})日に([^、。]+)/g)];
+  if (!found.length) return [];
+  const steps: Step[] = [];
+  let year = Number(item.date.slice(0, 4));
+  let later = item.date.slice(5);
+  const dates: string[] = [];
+  for (let i = found.length - 1; i >= 0; i--) {
+    const md = `${pad2(Number(found[i][1]))}-${pad2(Number(found[i][2]))}`;
+    if (md > later) year--;
+    dates[i] = `${year}-${md}`;
+    later = md;
+  }
+  found.forEach((m, i) => {
+    const text = m[3].trim();
+    const kind: Step['kind'] = /^公布/.test(text) ? 'promulgate' : /^(衆議院|参議院)で/.test(text) ? 'house' : /付託$/.test(text) ? 'refer' : 'submit';
+    steps.push({ date: dates[i], kind, text });
+  });
+  const type = item.type === 'tax' ? 'tax' : 'law';
+  const done = item.stage.index >= AT[type].enacted;
+  return placeSteps(steps, type, done);
+}
+
+export function shugiinSource(maxPages = 90): Source {
+  return {
+    id: 'shugiin',
+    name: '衆議院 議案情報',
+    kind: 'html',
+    url: LIST,
+    async run(ctx) {
+      // 人が書いた動きが指す法案で、まだ経過の出来事を記録していないもの（一覧が変わっていなくても、1回だけ読みに行く）
+      const want = ctx.wantBills ?? new Set<string>();
+      const recorded = new Set(Object.values(ctx.state.gian).filter(g => g.url && g.events).map(g => g.url!));
+      const pending = [...want].filter(u => !recorded.has(u) && !ctx.state.seen[`gian-want:${u}`]);
+      const list = await ctx.http.get(LIST, { accept: 'text/html', ...(pending.length ? { conditional: false } : {}) });
+      if (!pending.length && (list.notModified || !list.changed)) return { items: [], fetched: 0, unchanged: true };
+      const off = { keika: [] as string[], honbun: [] as string[] };
+      const rows = parseBillList(list.text, LIST, off);
+      // 衆議院のサイトの外を指すリンクがあったら、黙って落とさずに記録へ書く
+      for (const note of billListNotes(off)) ctx.log(note);
+      // 読み残しがあるうちは、一覧が変わっていなくても次の実行でもう一度見る
+      const revisit = () => { delete ctx.state.http[LIST]; };
+      if (!rows.length) {
+        revisit();
+        throw new Error('議案の一覧から、法案を1件も読み取れませんでした（ページの作りが変わった可能性があります）');
+      }
+      // 一覧に載っていない法案は、探しつづけない（毎回、一覧を丸ごと受け取ることになるため）
+      const listed = new Set(rows.map(r => r.keikaUrl));
+      for (const u of pending) if (!listed.has(u)) ctx.state.seen[`gian-want:${u}`] = ctx.now.toISOString();
+      const out: UpdateItem[] = [];
+      let pages = 0;
+      let leftover = false;
+      for (const row of rows) {
+        const key = billKey(row);
+        const known = ctx.state.gian[key];
+        if (known?.status === row.status && !(want.has(row.keikaUrl) && !known.events)) continue;
+        if (pages >= maxPages) { ctx.log(`議案: 1回の上限（${maxPages}ページ）に達したので、残りは次回に回します`); leftover = true; break; }
+        try {
+          const page = await ctx.http.get(row.keikaUrl, { accept: 'text/html', conditional: false });
+          pages++;
+          const keika = parseKeika(page.text);
+          // 日付がひとつも入っていない法案は、いつの動きか分からないので一覧には出さない
+          const dated = Object.values(keika).some(v => parseJaDate(v));
+          const progress = dated ? billProgress(row, keika, ctx.now) : null;
+          if (progress) out.push(progress.item);
+          ctx.state.gian[key] = { ...known, status: row.status, url: row.keikaUrl, events: progress?.events ?? [] };
+        } catch (e) {
+          leftover = true;
+          ctx.log(`議案 ${key} の経過を取得できませんでした: ${e instanceof Error ? e.message : String(e)}`);
+        }
+      }
+      if (leftover) revisit();
+      return { items: out, fetched: rows.length };
+    }
+  };
+}

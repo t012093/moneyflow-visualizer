@@ -1,0 +1,215 @@
+/* 制度をさがす（#find）・申請の準備（#apply）・マイページ（#me）。
+   色・余白・書体は styles.css のトークンだけを使う（ライトとダークは、トークンが切りかえる）。
+   段階は形（丸の中の印）と色で、金額と締切の日数は大きく。長い文はたたむ。
+   styles.css はこのファイルよりあとに読まれるので、共通の部品（.prog・.chip・.mini など）を変えるときは .fd を前に付けて強くする。 */
+
+.fd{overflow-wrap:anywhere}
+/* 見出し・リード・空のときの1行・設定の要約は、日本語の文節で折り返す（語の途中で切らない）。
+   1つの文節が1行に入らないとき（狭い幅の長い制度の名前など）だけ、文節の中で折り返す（.fd の overflow-wrap:anywhere） */
+.fd .vt,.fd .lead,.fd .empty,.fd .pf-sum,.fd .state h2,.fd .state p{word-break:auto-phrase}
+.fd [id]{scroll-margin-top:calc(var(--header-h) + env(safe-area-inset-top,0px) + 16px)}
+
+/* ---------- 段階の印（丸の中の形と色。文字の名前をかならず添える） ---------- */
+.fd-mk{display:inline-grid;place-items:center;width:22px;height:22px;border-radius:50%;flex:none;color:var(--on-accent);background:var(--ink-3)}
+.fd-mk .ic{width:14px;height:14px;stroke-width:2.4}
+.fd-mk.high{background:var(--good)}
+.fd-mk.when{background:var(--t1)}
+.fd-mk.later{background:var(--t7)}
+.fd-mk.maybe{background:transparent;color:var(--ink);box-shadow:inset 0 0 0 2px var(--warn)}
+.fd-mk.no{background:transparent;color:var(--ink-3);box-shadow:inset 0 0 0 1.5px var(--ink-3)}
+.fd-mk.sm{width:16px;height:16px}
+.fd-mk.sm .ic{width:11px;height:11px}
+/* 「条件しだい」の形：半分だけぬった丸 */
+.ic.fd-half{stroke-width:2}
+.ic.fd-half path{fill:currentColor;stroke:none}
+.fd-lv{display:flex;align-items:center;gap:8px;font-size:13.5px;font-weight:700;line-height:1.4}
+.fd-lv.no{color:var(--ink-2);font-weight:600}
+
+/* ---------- 段階ごとの数（横の帯と、絞りこみの札） ---------- */
+.fd-sum{display:grid;gap:10px;margin-bottom:14px;min-width:0}
+.fd-bar{display:flex;gap:2px;height:10px;min-width:0}
+.fd-bar i{display:block;height:100%;border-radius:3px;min-width:4px;background:var(--ink-3)}
+.fd-bar i.high{background:var(--good)}
+.fd-bar i.when{background:var(--t1)}
+.fd-bar i.later{background:var(--t7)}
+.fd-bar i.maybe{background:var(--warn)}
+.fd-bar i.no{background:var(--line-2)}
+.fd .fd-chips{gap:6px}
+.fd .fd-chip{gap:6px;padding:0 11px 0 6px;white-space:normal;text-align:left;line-height:1.35;min-height:34px}
+.fd .fd-chip.all{padding-left:12px}
+.fd-chip b{font-size:15px;font-weight:600;font-variant-numeric:tabular-nums}
+.fd .fd-chip[aria-pressed="true"] .fd-mk.maybe,.fd .fd-chip[aria-pressed="true"] .fd-mk.no{color:var(--surface);box-shadow:inset 0 0 0 2px var(--surface)}
+.fd-legend{display:flex;flex-wrap:wrap;align-items:center;gap:4px 14px;font-size:12px;color:var(--ink-2);margin-bottom:12px}
+.fd-legend .fd-t{display:inline-flex;align-items:center;gap:5px;white-space:nowrap;font-size:12px;line-height:1.5;color:var(--ink-2)}
+.fd-legend .fd-t > .ic{width:14px;height:14px;margin-top:0}
+
+/* ---------- 設定で答えると分かること ---------- */
+.fd-asks{display:grid;gap:8px;padding:12px 14px;border-radius:14px;background:var(--accent-wash);margin-bottom:14px;min-width:0}
+.fd-asks-h{font-size:13px;font-weight:700;display:flex;align-items:center;gap:6px}
+.fd-asks-h .ic{width:16px;height:16px;color:var(--accent)}
+.fd .fd-ask{border-color:transparent;background:var(--surface);color:var(--ink);white-space:normal;line-height:1.35}
+.fd .fd-ask:hover{border-color:var(--accent)}
+.fd-ask small{font-size:11.5px;color:var(--ink-3);font-variant-numeric:tabular-nums}
+.fd-ask .ic{width:14px;height:14px;color:var(--accent)}
+
+/* ---------- 制度のカード ---------- */
+.fd .progs{grid-template-columns:repeat(auto-fill,minmax(min(100%,330px),1fr))}
+.fd .fd-card{gap:10px;box-shadow:inset 0 3px 0 var(--line-2)}
+.fd .fd-card.high{box-shadow:inset 0 3px 0 var(--good)}
+.fd .fd-card.when{box-shadow:inset 0 3px 0 var(--t1)}
+.fd .fd-card.later{box-shadow:inset 0 3px 0 var(--t7)}
+.fd .fd-card.maybe{box-shadow:inset 0 3px 0 var(--warn)}
+.fd .fd-card.over,.fd .fd-card.cutpast{background:var(--surface-2)}
+.fd .fd-card .prog-top{align-items:flex-start}
+.fd .fd-card .prog-kind{white-space:normal;min-width:0}
+.fd-due{display:inline-flex;align-items:baseline;gap:5px;padding:1px 9px;border-radius:999px;border:1px solid var(--line-2);font-size:11.5px;font-weight:600;color:var(--ink-2);white-space:nowrap;line-height:1.6}
+.fd-due b{font-size:15px;font-weight:600;color:var(--ink);font-variant-numeric:tabular-nums}
+.fd-due.near{border-color:var(--seal)}
+.fd-due.near b{color:var(--seal)}
+.fd-due.past,.fd-due.closed{color:var(--ink-3);border-style:dashed}
+.fd-due.past b,.fd-due.closed b{color:var(--ink-3);font-size:12px}
+.fd-dues{display:inline-flex;flex-wrap:wrap;justify-content:flex-end;gap:6px;min-width:0}
+/* 締切より前の手順の期限（あと何日か）。締切の札のとなりに、色をつけて */
+.fd-cut{display:inline-flex;align-items:flex-start;gap:5px;padding:2px 9px;border-radius:12px;background:var(--accent-wash);font-size:11.5px;font-weight:600;color:var(--ink);line-height:1.5;text-align:left;min-width:0}
+.fd-cut .ic{width:13px;height:13px;margin-top:2px;color:var(--accent);flex:none}
+.fd-cut b{font-size:14px;font-variant-numeric:tabular-nums}
+.fd-cut.near{background:color-mix(in srgb,var(--seal) 14%,var(--surface))}
+.fd-cut.near .ic,.fd-cut.near b{color:var(--seal)}
+/* 期限を過ぎたあと：ふつうの注意の文 */
+.fd-cutpast{display:grid;grid-template-columns:16px minmax(0,1fr);gap:6px;font-size:12.5px;color:var(--ink-2);line-height:1.55}
+.fd-cutpast .ic{width:15px;height:15px;margin-top:2px;color:var(--seal)}
+.fd-cutpast b{display:block;color:var(--ink);font-weight:600}
+.fd-apply-due{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+.fd .fd-amt{font-size:24px;font-weight:600;line-height:1.3;letter-spacing:-.01em}
+.fd .fd-amt small{margin-top:2px;line-height:1.55;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;line-clamp:2;overflow:hidden;letter-spacing:0}
+.fd-when{display:grid;grid-template-columns:18px minmax(0,1fr);gap:7px;font-size:13px;color:var(--ink-2)}
+.fd-when .ic{width:16px;height:16px;margin-top:2px;color:var(--t1)}
+
+/* 理由（条件ごとの結果） */
+.fd-ticks{display:grid;gap:5px}
+.fd-t{display:grid;grid-template-columns:18px minmax(0,1fr);gap:7px;font-size:13px;line-height:1.55;color:var(--ink-2)}
+.fd-t > .ic{width:16px;height:16px;margin-top:2px}
+.fd-t.ok > .ic{color:var(--good)}
+.fd-t.ng > .ic{color:var(--seal)}
+.fd-t.ask > .ic{color:var(--accent)}
+.fd-t.cap > .ic{color:var(--ink-3)}
+.fd-t.ng{color:var(--ink)}
+/* 合わなかったが「対象外の見込み」でない条件は、その段階の印と色（条件しだい・これから） */
+.fd-t.lv-maybe > .ic{color:var(--warn)}
+.fd-t.lv-later > .ic{color:var(--t7)}
+.fd-t a{color:var(--accent);font-weight:600;text-decoration:underline;text-underline-offset:3px;text-decoration-thickness:1px}
+.fd-tmore{justify-self:start}
+
+/* たたんだ中身（くわしい条件・自分でたしかめること・公式ページ・申請のしかた） */
+.fd-tabs{display:flex;flex-wrap:wrap;gap:6px;padding-top:10px;border-top:1px solid var(--line)}
+.fd .fd-tabs .mini{white-space:normal;text-align:left;line-height:1.35}
+.fd-tabs .mini small{font-weight:400;color:var(--ink-3);font-variant-numeric:tabular-nums}
+.fd-pane{display:grid;gap:8px;padding:12px;border-radius:10px;background:var(--surface-2);font-size:13px;color:var(--ink-2);min-width:0}
+.fd .fd-card.over .fd-pane{background:var(--surface)}
+.fd-pane h3{font-size:12px;font-weight:700;color:var(--ink-3)}
+.fd-pane ul{display:grid;gap:5px}
+.fd-pane li{display:grid;grid-template-columns:14px minmax(0,1fr);gap:6px}
+.fd-pane li::before{content:"";width:5px;height:5px;border-radius:50%;background:var(--ink-3);margin:.62em 0 0 4px}
+.fd-pane .fd-dl{display:grid;gap:6px}
+.fd-pane .fd-dl div{display:grid;grid-template-columns:4.5em minmax(0,1fr);gap:8px}
+.fd-pane .fd-dl dt{color:var(--ink-3)}
+.fd-pane .fd-dl dd{color:var(--ink)}
+.fd-srcs{display:flex;flex-wrap:wrap;gap:6px}
+.fd .fd-srcs .srcl{max-width:100%;white-space:normal;font-family:var(--font-ui);font-size:12px;line-height:1.45}
+.fd-checked{font-size:12px;color:var(--ink-3)}
+.fd-checked b{font-weight:600;color:var(--ink-2)}
+
+/* 一覧の上の1行（めやすであること） */
+.fd-note{display:flex;align-items:flex-start;gap:6px;margin:0 0 6px;font-size:12px;color:var(--ink-2);max-width:80ch}
+/* アドレスの補助金（#find/補助金）を待っている・読めなかった・あとから届いたときの1行（見出しの下） */
+.fd .fd-arg{margin:0 0 14px;max-width:80ch}
+.fd-note .ic{width:14px;height:14px;margin-top:3px;flex:none}
+.fd-empty{display:grid;gap:10px;justify-items:start;padding:20px 0;color:var(--ink-2)}
+
+/* ---------- 申請の準備 ---------- */
+.fd-apply .apply-card{max-width:820px}
+/* 文の中の公式ページへのリンク（新しいタブで開く印つき） */
+.fd-apply .lnk.fd-ext .ic{width:13px;height:13px;margin-left:2px;vertical-align:-1px}
+/* 見出しの下の、受付が終わった・期限を過ぎたことの知らせ。段階の列とのあいだをあける */
+.fd-apply > .fd-why,.fd-apply > .fd-cutpast{max-width:820px;margin:0 0 18px}
+.fd-cnt{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 14px}
+.fd-cnt .big-n{font-variant-numeric:tabular-nums}
+.fd-meter{height:6px;border-radius:3px;background:var(--line-2);overflow:hidden;max-width:360px}
+.fd-meter i{display:block;height:100%;border-radius:3px;background:var(--accent-solid)}
+.fd-meter.warn i{background:var(--warn)}
+.fd-crit{display:grid;gap:6px;font-size:13px;color:var(--ink-2)}
+.fd-crit li{display:grid;grid-template-columns:18px minmax(0,1fr);gap:7px}
+.fd-crit li .ic{width:15px;height:15px;margin-top:3px;color:var(--ink-3)}
+.fd-law{display:flex;align-items:flex-start;gap:8px;padding:10px 12px;border-radius:10px;border:1px solid var(--line);font-size:12.5px;color:var(--ink-2)}
+.fd-law .ic{width:16px;height:16px;margin-top:2px;color:var(--accent);flex:none}
+.fd-send{display:grid;gap:6px;padding:10px 12px;border-radius:10px;background:var(--surface-2);font-size:12.5px;color:var(--ink-2)}
+.fd-send b{color:var(--ink)}
+.fd-send code{font-family:var(--font-ui);font-size:12px;color:var(--ink);background:var(--surface);border:1px solid var(--line);border-radius:6px;padding:1px 6px}
+.fd-why{display:flex;align-items:flex-start;gap:6px;font-size:12.5px;color:var(--ink-2)}
+.fd-why .ic{width:15px;height:15px;margin-top:3px;flex:none;color:var(--seal)}
+.fd-why.ai .ic{color:var(--good)}
+.fd-fold{justify-self:start;align-self:start}
+.fd-send .fd-pane,.fd .chk .fd-pane{background:var(--surface);margin-top:6px}
+.fd .chk .fd-pane p + p{margin-top:2px}
+.fd-apply-none{padding-top:8px}
+.fd-acts{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.fd-acts .mini{white-space:normal;text-align:left;min-width:0}
+
+/* 下書きの欄：【要記入：…】に色をつける。うしろに同じ文を置いて印をつけ、前の入力欄は透明にする */
+.fd-hl{display:grid;min-width:0}
+.fd-hl > *{grid-area:1 / 1}
+.fd .fd-hl-back{white-space:pre-wrap;overflow-wrap:anywhere;word-break:normal;color:transparent;background:var(--surface);border-color:transparent;pointer-events:none;min-height:calc(1.7em * 5 + 18px);resize:none}
+.fd-hl-back mark{color:transparent;background:color-mix(in srgb,var(--warn) 38%,transparent);border-radius:3px;box-shadow:0 0 0 1px color-mix(in srgb,var(--warn) 70%,transparent)}
+.fd .fd-hl textarea.ta{background:transparent;resize:none;overflow:hidden;position:relative;white-space:pre-wrap;overflow-wrap:anywhere;word-break:normal}
+.fd-fill{display:inline-flex;align-items:center;gap:6px;font-size:12px;color:var(--ink-2)}
+.fd-fill b{font-size:15px;font-variant-numeric:tabular-nums;color:var(--ink)}
+.fd-fill i{display:inline-block;width:12px;height:12px;border-radius:3px;background:color-mix(in srgb,var(--warn) 38%,transparent);box-shadow:0 0 0 1px color-mix(in srgb,var(--warn) 70%,transparent)}
+.fd-part-h{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:2px 10px}
+
+/* ---------- マイページ ---------- */
+.fd-me .me-grid{margin-top:16px}
+.fd-store{display:grid;gap:10px;padding:14px 16px;min-width:0;max-width:880px}
+.fd-store-p{display:flex;align-items:flex-start;gap:8px;font-size:13px;color:var(--ink-2)}
+.fd-store-p .ic{width:16px;height:16px;margin-top:2px;color:var(--accent);flex:none}
+.fd-store .d-act{display:flex;flex-wrap:wrap;gap:8px}
+/* 「すべて消す」をもう一度押すと消える状態：危ないことが形で分かるように */
+.fd .fd-danger{border-color:var(--seal);color:var(--seal);background:color-mix(in srgb,var(--seal) 10%,var(--surface))}
+.fd .fd-danger .ic{color:var(--seal)}
+.fd-wipe-what{font-size:12px;color:var(--ink-2)}
+/* 知らせの文がないときは、場所をとらない（読み上げのために要素は残す） */
+.fd .f-save.fd-quiet{min-height:0;margin:0;padding:0;height:0;overflow:hidden}
+.fd-jg-state{padding-top:8px}
+.fd-jg-none{display:grid;gap:8px;justify-items:start}
+.fd-load{display:grid;gap:8px;padding:10px 12px;border-radius:10px;background:var(--accent-wash);font-size:13px}
+.fd-load.bad{background:var(--surface-2)}
+.fd-load.bad .fd-why .ic{color:var(--seal)}
+.fd-file{position:absolute;width:1px;height:1px;opacity:0;pointer-events:none}
+.fd-tally{display:grid;gap:6px}
+.fd-tally li{display:grid;grid-template-columns:22px minmax(0,1fr) auto;gap:8px;align-items:center;font-size:13px}
+.fd-tally li b{font-size:20px;font-weight:600;font-variant-numeric:tabular-nums;text-align:right;min-width:2ch}
+.fd-tally .fd-tb{grid-column:2 / -1;height:4px;border-radius:2px;background:var(--line);overflow:hidden;margin-top:-4px}
+.fd-tally .fd-tb i{display:block;height:100%;border-radius:2px;background:var(--ink-3)}
+.fd-tally .fd-tb i.high{background:var(--good)}
+.fd-tally .fd-tb i.when{background:var(--t1)}
+.fd-tally .fd-tb i.later{background:var(--t7)}
+.fd-tally .fd-tb i.maybe{background:var(--warn)}
+.fd-tally .fd-tb i.no{background:var(--line-2)}
+.fd-flash{outline:2px solid var(--accent);outline-offset:4px;border-radius:8px}
+.fd .chk li{font-size:13px}
+
+@media (max-width:759.98px){
+  .fd .fd-amt{font-size:22px}
+  .fd .fd-hl-back{font-size:16px}
+  /* 指で押すものは、高さ44px以上 */
+  .fd .chip,.fd .fd-chip,.fd .mini,.fd .btn{min-height:44px}
+  .fd .srcl{min-height:44px;padding:4px 10px}
+  .fd .pf-bar .lnk,.fd .eyebrow .lnk{display:inline-flex;align-items:center;min-height:44px}
+  .fd-apply .life button{min-height:44px;padding:6px 6px}
+  .fd .fd-t a{display:inline-flex;align-items:center;min-height:44px}
+  .fd .fd-ticks{gap:2px}
+  /* 選択欄の文字が切れないように、1列にする */
+  .fd-me .f-row{grid-template-columns:minmax(0,1fr)}
+}
+@media (prefers-reduced-motion:reduce){
+  .fd *{scroll-behavior:auto}
+}

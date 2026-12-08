@@ -1,0 +1,1106 @@
+/**
+ * 「さがす」（#search）を、ビルドしたものを実際のブラウザーで確かめる（Playwright）。
+ *
+ * 使い方（scripts/browser-check.cjs と同じ）：
+ *   npm run build && npx vite preview --port 4173 --strictPort &
+ *   node scripts/browser-check-search.cjs
+ * Playwright はこのパッケージの依存には入れていない（NODE_PATH で、別に入れた node_modules を指す）。
+ * 環境変数： YUKUE_URL（既定 http://127.0.0.1:4173/）、YUKUE_SHOTS（スクリーンショットの保存先。無ければ撮らない）、
+ *           YUKUE_URL_BARE（data/rs と data/catalog を消したビルドを出しているサーバー。例：dist を写して2つを消し、
+ *           npx vite preview --outDir <写し> --port 4174 で出す。無ければ、その2つが無い置き場所を、通信を差しかえてまねる）
+ * 書体はサイトが自分で出している（外の書体のサービスは使わない）ので、外へのリクエストはすべて止めたままで、本物の書体で見られる。
+ *
+ * 見るところ：1440px と 390px、ライトとダークで、
+ *   ・コンソールのエラーがない（外へのリクエストはすべて止める）。ページが横にはみ出さず、要素が本文の外にはみ出さない
+ *   ・何も打っていないとき：箱にフォーカス、7種類の件数（大きなデータの件数は読み込めたところで出る）、ことばの例、どの種類にも出典
+ *   ・いくつもの種類に当たることば：打っている間もフォーカスが箱のまま、少したつとアドレスが変わる
+ *     （最初の画面から打ちはじめたときだけ、最初の画面を残して履歴を1つ積む。Enter のあと「戻る」で最初の画面へ）、
+ *     まとまり・件数・当たった所の印、件数の合計が合う、読み上げの文、金額の棒は出ている行の中でそろう、出典の行
+ *   ・種類で絞る（アドレスに入り、戻るで戻る）、もっと見る、事業の結果を開いて戻ると同じ結果、読み込み直しても同じ
+ *   ・区切りのことばから打ちかえると、戻るで前のことばに戻れる
+ *   ・法人番号（全角・区切りつき）で支出先、見つからないことば（2語なら1語ずつの案内）
+ *   ・府省の名前（国土交通省）：事業が支出先より先。当初予算の無い事業は「0円」ではなく「当初予算なし」
+ *   ・予算の項目の金額は、お金の流れと同じ文字（公表の金額 exact.oku を億円に四捨五入、1兆円からは兆円の小数1桁）。
+ *     「雇用」の雇用・労災は 456億円（0.01兆円に丸めた値からの 500億円ではない）。1440px・ライトでは、56項目すべてを1つずつ確かめる
+ *   ・当たったのが定例の発表だけのことば：「見つからない」と言わず、「定例の発表も出す」を押せる
+ *   ・追える案件の結果を開くと、その案件（またはその案件のいちばん新しい動き）が開いた画面に行く
+ *   ・ことばが空で絞り込みだけのアドレスは、何も付かない形に直る
+ *   ・キーボード：箱から Tab で絞り込みへ、フォーカスの枠が見える。390px では、フォーカスした所が下のタブの帯に隠れない
+ *   ・390px：注意書きの開閉・一覧へのリンクは、指で押せる高さ（44px）
+ *   ・小さい文字の色の差（4.5:1 以上。何も打っていないとき・結果・見つからないとき）
+ *   ・styles.css のクラスに重ねた、この画面の指定が効いている（箱の「さがす」ボタン、行の状態の札、「もう一度読み込む」）
+ * そのほか：事業・支出先・国のデータが無いとき（まだ集めていない：1つのまとまりにまとめる）・読み込めないとき
+ *          （もう一度読み込む。読めたら、フォーカスはその種類の見出しへ）、何万字のことば（アドレスで来ても、貼っても、
+ *          はじめの500文字でさがし、そう言う。見出しと読み上げは、はじめの40文字と「…」、ことばを減らす札は16文字と「…」
+ *          だけを引く）、ほかの幅（320・600・760・919・920・1180px）でのはみ出し
+ *          （320px・390px は、読み込めなかったとき・まだ集めていないときの最初の画面も。「もう一度読み込む」は折り返して、
+ *          44px の高さで、文字がボタンの内側の余白に食いこまない）、動きを減らす設定。
+ *          公募の動きの行：同じ公募の制度に締切より前の手順の期限があれば、時計を期限の前の日と次の日にして、
+ *          期限までは「…まで（あと…日）」、過ぎたら「依頼済みの人だけ」（制度の行と同じことば）。
+ *          政策の動きの行の段階：段階の無い制度の発表は発表元だけ、閣議で決めた制度の案件はデータの段階の呼び名（決める前の段階は言わない）、
+ *          閣議で配っただけの資料は発表元だけ（定例の発表も出す、で見る）。
+ * 測るのは、サイトの書体が入った状態（scripts/lib/faces.cjs）。代わりの書体（書体のスタイルシートを空で答える）でも、
+ * 320px と 1440px で、はみ出しをもう一度見回す。
+ */
+const { chromium } = require('playwright');
+const fs = require('fs');
+const path = require('path');
+const faces = require('./lib/faces.cjs');
+
+const BASE = process.env.YUKUE_URL || 'http://127.0.0.1:4173/';
+const SHOTS = process.env.YUKUE_SHOTS || '';
+const BARE = process.env.YUKUE_URL_BARE || '';
+const SIZES = [
+  { name: '1440', width: 1440, height: 900 },
+  { name: '390', width: 390, height: 844 }
+];
+const MORE_WIDTHS = [320, 600, 760, 919, 920, 1180];
+const SCHEMES = ['light', 'dark'];
+/** いくつもの種類に当たることば（下で、実際のデータで当たる種類の数を確かめる） */
+const WORD = '医療';
+const NOTHING = 'あいうえおかきくけこ';
+const CORP = '7010005013337';
+const CORP_TYPED = '７０１０－００５０－１３３３７';
+const MINISTRY = '国土交通省';
+/** 当たるのが定例の発表だけかもしれないことば（データで確かめて、そうなっているものを使う） */
+const NOISE_CANDIDATES = ['大臣記者会見', '答弁書', '表敬', '採用情報'];
+
+const failures = [];
+let checks = 0;
+function check(where, label, ok, detail) {
+  checks++;
+  if (!ok) {
+    failures.push(`[${where}] ${label}${detail !== undefined ? ' — ' + JSON.stringify(detail) : ''}`);
+    console.log(`  NG  ${label}`, detail !== undefined ? detail : '');
+  }
+}
+/** データが足りずに見られない確かめ（失敗には数えないが、最後にまとめて言う） */
+const skipped = [];
+function skip(where, label, why) {
+  skipped.push(`[${where}] ${label}（${why}）`);
+  console.log(`  見ない  ${label}（${why}）`);
+}
+
+async function getJson(file) {
+  const res = await fetch(BASE + 'data/' + file);
+  if (!res.ok) throw new Error(`${file}: ${res.status}`);
+  return res.json();
+}
+
+/** 画面と同じそろえ方（全角・半角、大文字・小文字、カタカナ・ひらがな） */
+const fold = s => String(s || '').normalize('NFKC').toLowerCase().replace(/[ァ-ヶ]/g, ch => String.fromCharCode(ch.charCodeAt(0) - 0x60));
+
+/** 本文の中のものが、本文の外（左右）にはみ出していないか。はみ出したものを最大5つ返す */
+const outside = page =>
+  page.evaluate(() => {
+    const main = document.querySelector('#main');
+    const box = main.getBoundingClientRect();
+    const out = [];
+    for (const el of document.querySelectorAll('#v-search *')) {
+      const r = el.getBoundingClientRect();
+      if (!r.width || !r.height) continue;
+      if (r.right > box.right + 1 || r.left < box.left - 1) out.push(`${el.tagName.toLowerCase()}.${el.className} ${Math.round(r.left)}-${Math.round(r.right)} / ${Math.round(box.left)}-${Math.round(box.right)}`);
+      if (out.length >= 5) break;
+    }
+    return out;
+  });
+
+async function newPage(browser, opts, routeFn, base = BASE) {
+  const context = await browser.newContext({ deviceScaleFactor: 1, locale: 'ja-JP', ...opts });
+  const blocked = new Set();
+  await context.route('**/*', route => {
+    const url = route.request().url();
+    if (!url.startsWith(base)) {
+      blocked.add(url);
+      return route.abort();
+    }
+    return routeFn ? routeFn(route, url) : route.continue();
+  });
+  const page = await context.newPage();
+  const errors = [];
+  page.on('console', m => {
+    if (m.type() !== 'error' && m.type() !== 'warning') return;
+    const url = m.location().url || '';
+    if (m.type() === 'error' && blocked.has(url)) return;
+    errors.push(`${m.type()}: ${m.text()} ${url}`);
+  });
+  page.on('pageerror', e => errors.push('pageerror: ' + String(e)));
+  return { context, page, errors };
+}
+
+/**
+ * 小さい文字（18.66px 未満、太字なら 14px 未満）で、背景との色の差が 4.5:1 に足りないもの（最大6つ）。
+ * 背景は、透明でない祖先までさかのぼって重ねる
+ */
+const lowContrast = page =>
+  page.evaluate(() => {
+    const parse = c => {
+      const m = (c.match(/[\d.]+/g) || []).map(Number);
+      return [m[0] || 0, m[1] || 0, m[2] || 0, m.length > 3 ? m[3] : 1];
+    };
+    const over = (top, under) => top.slice(0, 3).map((v, i) => v * top[3] + under[i] * (1 - top[3]));
+    const bgOf = el => {
+      const layers = [];
+      for (let e = el; e; e = e.parentElement) {
+        const c = parse(getComputedStyle(e).backgroundColor);
+        if (c[3] > 0) layers.push(c);
+        if (c[3] >= 1) break;
+      }
+      let bg = layers.length && layers[layers.length - 1][3] >= 1 ? layers.pop().slice(0, 3) : [255, 255, 255];
+      while (layers.length) bg = over(layers.pop(), bg);
+      return bg;
+    };
+    const lum = rgb => {
+      const f = v => {
+        v /= 255;
+        return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
+      };
+      return 0.2126 * f(rgb[0]) + 0.7152 * f(rgb[1]) + 0.0722 * f(rgb[2]);
+    };
+    const bad = [];
+    for (const el of document.querySelectorAll('#v-search *')) {
+      if (el.closest('.sr') || ![...el.childNodes].some(n => n.nodeType === 3 && n.textContent.trim())) continue;
+      const r = el.getBoundingClientRect();
+      if (!r.width || !r.height) continue;
+      const cs = getComputedStyle(el);
+      const size = parseFloat(cs.fontSize);
+      if (size >= 18.66 || (size >= 14 && parseInt(cs.fontWeight, 10) >= 700)) continue;
+      const bg = bgOf(el);
+      const fg = over(parse(cs.color), bg);
+      const a = lum(fg);
+      const b = lum(bg);
+      const ratio = (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+      if (ratio >= 4.5) continue;
+      bad.push(`${el.tagName.toLowerCase()}.${el.className} ${size}px ${ratio.toFixed(2)} 「${el.textContent.trim().slice(0, 12)}」`);
+    }
+    return [...new Set(bad)].slice(0, 6);
+  });
+
+/** 「もう一度読み込む」の見え方：効いている高さ・折り返し、文字がボタンの内側の余白に食いこまないか */
+const retryLook = page =>
+  page.$$eval('#v-search .sx-retry', bs =>
+    bs.map(b => {
+      const s = getComputedStyle(b);
+      const r = b.getBoundingClientRect();
+      const range = document.createRange();
+      range.selectNodeContents(b);
+      const t = range.getBoundingClientRect();
+      return {
+        t: b.textContent.trim(),
+        minH: s.minHeight,
+        ws: s.whiteSpace,
+        h: Math.round(r.height),
+        inside: t.left >= r.left + parseFloat(s.paddingLeft) - 1 && t.right <= r.right - parseFloat(s.paddingRight) + 1 && b.scrollWidth <= b.clientWidth
+      };
+    })
+  );
+
+/** 大きなデータ（事業・支出先・国のデータ）を読み終わるまで待つ（何も打っていない画面でも、結果の画面でも） */
+const waitLoaded = page =>
+  page.waitForFunction(() => !document.querySelector('#v-search .sx-chip.is-loading, #v-search .sx-kn-loading, #v-search .sx-wait.is-loading'), null, { timeout: 15000 });
+
+async function run() {
+  const updates = await getJson('updates/latest.json');
+  const matters = await getJson('matters.json');
+  const payees = await getJson('rs/payees.json');
+  const index = await getJson('rs/index.json');
+  const catalog = await getJson('catalog/datasets.json');
+  const budget = await getJson('budget/fy2026.json');
+  const corp = payees.items.find(c => c.id === CORP);
+  // 予算の項目（財源・使いみち・内訳）と、画面に出るはずの金額の文字（公表の金額を億円に四捨五入。1兆円からは兆円の小数1桁。お金の流れと同じ）
+  const budgetItems = [...budget.src, ...budget.use, ...budget.use.flatMap(u => (u.drill ? u.drill.items : []))];
+  const officialText = node => {
+    const r = Math.round(node.exact.oku);
+    return r >= 1e4 ? (Math.round(r / 1000) / 10).toFixed(1) + '兆円' : r.toLocaleString('ja-JP') + '億円';
+  };
+  /** 予算の項目だけに絞った結果で、その項目の行（#flow/<ID>）の金額の文字。行が無ければ null */
+  const budgetRowAmount = async (page, item) => {
+    const href = '#flow/' + encodeURIComponent(item.id);
+    await page.evaluate(h => (location.hash = h), 'search/q=' + encodeURIComponent(item.name) + '&k=budget');
+    const row = page.locator(`#v-search .sx-g:has(#sx-g-budget) a.sx-row[href="${href}"]`).first();
+    await row.waitFor({ timeout: 5000 }).catch(() => {});
+    if (!(await row.count())) return null;
+    return row.locator('.sx-yen').evaluate(el => el.textContent.replace(/\s+/g, ''));
+  };
+  // 実際のデータで、WORD がいくつの種類に当たるか（題・名前だけの、ゆるい見積もり）
+  const w = fold(WORD);
+  const roughKinds = [
+    updates.items.some(u => !u.noise && fold(u.title).includes(w)),
+    index.projects.some(p => fold(p.n).includes(w)),
+    payees.items.some(c => fold(c.n).includes(w)),
+    catalog.items.some(d => fold(d.t).includes(w))
+  ].filter(Boolean).length;
+  console.log(`data: updates ${updates.items.length}, projects ${index.projects.length}, payees ${payees.items.length}, datasets ${catalog.items.length}; 「${WORD}」は少なくとも ${roughKinds} 種類に当たる`);
+
+  // 当たるのが定例の発表だけのことば（題・府省・説明のどこにも、定例でない動きに当たらないもの。ほかの種類はページで確かめる）
+  const noiseWord = NOISE_CANDIDATES.find(w => {
+    const f = fold(w);
+    const hay = u => fold([u.title, u.originalTitle, u.ministry, u.summary, u.amount].join(' '));
+    return updates.items.some(u => u.noise && hay(u).includes(f)) && !updates.items.some(u => !u.noise && hay(u).includes(f));
+  });
+  // ウォッチの候補に出ない案件（行き先が、その案件のいちばん新しい動きになるもの）
+  const upIds = new Set(updates.items.map(u => u.id));
+  const matterPick = matters.items.find(m => !m.top && m.updateIds.some(id => upIds.has(id)) && m.title.length <= 30);
+  console.log(`定例の発表だけのことば：${noiseWord || '（なし）'}、開いてみる案件：${matterPick ? matterPick.title : '（なし）'}`);
+
+  const browser = await chromium.launch();
+  // どの文脈も、サイトの書体が入った状態で測る（ここで1回だけ準備する。えらんだブロックだけ faces で別の状態にする）
+  const F = await faces.prepare(browser, { bases: [BASE, BARE], check });
+  const summary = [];
+  const metrics = [];
+
+  for (const size of SIZES) {
+    for (const scheme of SCHEMES) {
+      const where = `${size.name}/${scheme}`;
+      console.log(`\n== ${where} ==`);
+      const { context, page, errors } = await newPage(browser, { viewport: { width: size.width, height: size.height }, colorScheme: scheme });
+      const shot = async name => {
+        if (!SHOTS) return;
+        fs.mkdirSync(SHOTS, { recursive: true });
+        await page.screenshot({ path: path.join(SHOTS, `${name}-${size.name}-${scheme}.png`), fullPage: true });
+      };
+      const noOverflow = async label => {
+        const m = await page.evaluate(() => ({ doc: document.documentElement.scrollWidth, body: document.body.scrollWidth, win: window.innerWidth }));
+        check(where, `横にはみ出さない：${label}`, m.doc <= m.win && m.body <= m.win, m);
+        const out = await outside(page);
+        check(where, `本文の外にはみ出す要素がない：${label}`, out.length === 0, out);
+      };
+      const hash = () => page.evaluate(() => location.hash);
+      const histLen = () => page.evaluate(() => history.length);
+      const inputValue = () => page.inputValue('#sxQ');
+      const focusedId = () => page.evaluate(() => document.activeElement && document.activeElement.id);
+      const groups = () => page.$$eval('#v-search .sx-g:not(.sx-wait) .sx-gh', els => els.map(e => e.textContent.trim()));
+
+      /* ---------- 何も打っていないとき ---------- */
+      await page.goto(BASE + '#home');
+      await page.waitForSelector('section.view[data-view="home"]');
+      await page.evaluate(() => (location.hash = 'search'));
+      await page.waitForSelector('#v-search');
+      check(where, '何も打っていなければ、箱にフォーカスがある', (await focusedId()) === 'sxQ', await focusedId());
+      await waitLoaded(page);
+      const tiles = await page.$$eval('#v-search .sx-tile', els => els.map(e => ({ t: e.querySelector('.sx-kt').textContent, n: (e.querySelector('b.sx-kn') || { textContent: '' }).textContent })));
+      check(where, '7種類のタイル', tiles.length === 7, tiles.length);
+      check(where, 'どの種類にも件数がある（大きなデータも読み込めたら出る）', tiles.every(t => /^[\d,]+件$/.test(t.n)), tiles);
+      const nOf = name => Number((tiles.find(t => t.t.includes(name)) || { n: '' }).n.replace(/[^\d]/g, ''));
+      check(where, '事業の件数が、データと同じ', nOf('事業') === index.projects.filter(p => p.id && p.n).length, nOf('事業'));
+      check(where, '支出先の件数が、データと同じ', nOf('支出先') === payees.items.length, nOf('支出先'));
+      check(where, '国のデータの件数が、データと同じ', nOf('国のデータ') === catalog.items.length, nOf('国のデータ'));
+      check(where, '政策の動きの件数は、定例の発表を除いた数', nOf('政策の動き') === updates.items.filter(u => !u.noise).length, nOf('政策の動き'));
+      const examples = await page.$$eval('#v-search .sx-ex a.chip', els => els.map(e => ({ t: e.textContent, h: e.getAttribute('href') })));
+      check(where, 'ことばの例が3つ以上、どれも #search/ことば', examples.length >= 3 && examples.every(e => e.h === '#search/' + encodeURIComponent(e.t)), examples);
+      check(where, '出典のリンク（新しいタブ）', (await page.locator('#v-search .sx-srcs a.srcl[target="_blank"]').count()) >= 2, undefined);
+      await noOverflow('何も打っていないとき');
+      const goH = await page.$eval('#v-search .sx-go', b => getComputedStyle(b).minHeight);
+      check(where, '箱の「さがす」ボタンは、箱と同じ 40px（.btn の 36px に負けない）', goH === '40px', goH);
+      const lc0 = await lowContrast(page);
+      check(where, '小さい文字の色の差が 4.5:1 以上：何も打っていないとき', lc0.length === 0, lc0);
+      await shot('search-empty');
+
+      /* ---------- 打つ ---------- */
+      const before = await histLen();
+      await page.locator('#sxQ').pressSequentially(WORD, { delay: 60 });
+      check(where, '打った直後もフォーカスは箱のまま', (await focusedId()) === 'sxQ', await focusedId());
+      await page.waitForFunction(w => location.hash === '#search/' + encodeURIComponent(w), WORD, { timeout: 3000 }).catch(() => {});
+      check(where, '少したつと、アドレスがことばになる', (await hash()) === '#search/' + encodeURIComponent(WORD), await hash());
+      check(where, 'アドレスを書きかえても、フォーカスは箱のまま', (await focusedId()) === 'sxQ', await focusedId());
+      check(where, '最初の画面から打ちはじめると、最初の画面を残して履歴を1つだけ積む', (await histLen()) === before + 1, { before, after: await histLen() });
+      // Enter で送っても、同じことばなら履歴は積まない。「戻る」で最初の画面に戻り、「進む」でまたことばに
+      await page.locator('#sxQ').press('Enter');
+      check(where, '同じことばを送っても、履歴は積まない', (await histLen()) === before + 1, { before, after: await histLen() });
+      await page.goBack();
+      await page.waitForFunction(() => location.hash === '#search');
+      await page.waitForSelector('#v-search .sx-land');
+      check(where, '送ったあと「戻る」で、最初の画面（箱は空）', (await inputValue()) === '' && (await page.locator('#v-search .sx-kinds').count()) === 1, await inputValue());
+      await page.goForward();
+      await page.waitForFunction(w => location.hash === '#search/' + encodeURIComponent(w), WORD);
+      await page.waitForFunction(w => document.querySelector('#sxQ').value === w, WORD);
+      await page.waitForSelector('#v-search .sx-g');
+      await waitLoaded(page);
+      const g1 = await groups();
+      check(where, `「${WORD}」：いくつもの種類のまとまりが出る`, g1.length >= Math.max(3, roughKinds), g1);
+      const marks = await page.locator('#v-search .sx-t mark').count();
+      check(where, '当たった所に印（mark）', marks > 0, marks);
+      const markText = await page.locator('#v-search .sx-t mark').first().innerText();
+      check(where, '印は、さがしたことば', fold(markText) === fold(WORD), markText);
+      const chipCounts = await page.$$eval('#v-search .sx-chip', els => els.map(e => Number((e.querySelector('.sx-cn') || { textContent: '' }).textContent.replace(/[^\d]/g, ''))));
+      const sumKinds = chipCounts.slice(1).reduce((a, b) => a + b, 0);
+      check(where, '「すべて」の件数は、種類ごとの件数の合計', chipCounts[0] === sumKinds && sumKinds > 0, chipCounts);
+      const groupCounts = await page.$$eval('#v-search .sx-g:not(.sx-wait)', els => els.map(e => Number(e.querySelector('.w-cnt').textContent.replace(/[^\d]/g, ''))));
+      check(where, 'まとまりの件数は、0より多い', groupCounts.every(n => n > 0), groupCounts);
+      const rowsFirst = await page.$$eval('#v-search .sx-g:not(.sx-wait) .sx-rows', els => els.map(e => e.children.length));
+      check(where, 'まとまりの行は、はじめ5件まで', rowsFirst.every(n => n >= 1 && n <= 5), rowsFirst);
+      await page.waitForTimeout(1100);
+      const said = await page.locator('#v-search [role="status"]').textContent();
+      check(where, '打ち終わると、件数を読み上げる', said.startsWith(`${WORD}：`) && said.includes('件見つかりました'), said);
+      const zeroChip = await page.locator('#v-search .sx-chip.is-zero').count();
+      check(where, '0件の種類も、丸いボタンには出る（薄く）', chipCounts.slice(1).filter(n => n === 0).length === zeroChip, { zeroChip, chipCounts });
+      // 金額の行には棒、日付の行には日付
+      check(where, '事業・支出先の行に、金額と棒', (await page.locator('#sx-g-projects ~ .sx-rows .sx-yen, #v-search .sx-g:has(#sx-g-projects) .sx-yen').count()) > 0 && (await page.locator('#v-search .sx-g:has(#sx-g-payees) .sx-bar i').count()) > 0, undefined);
+      check(where, '国のデータは、新しいタブで公式のページを開く', (await page.locator('#v-search .sx-g:has(#sx-g-datasets) a.sx-row[target="_blank"][rel="noopener"][href^="https://data.e-gov.go.jp/data/dataset/"]').count()) > 0, undefined);
+      check(where, '棒は読み上げない', (await page.locator('#v-search .sx-bar:not([aria-hidden="true"])').count()) === 0, undefined);
+      // 棒は、出ている行の中のいちばん大きい金額にそろう（どの金額のまとまりにも、いっぱいの棒が1本ある）
+      const barMax = await page.$$eval('#v-search .sx-g:not(.sx-wait)', els =>
+        els.map(g => [...g.querySelectorAll('.sx-bar i')].map(i => parseFloat(i.style.width))).filter(ws => ws.length).map(ws => Math.max(...ws))
+      );
+      check(where, '金額の棒は、出ている行の中でそろう', barMax.length >= 2 && barMax.every(x => x === 100), barMax);
+      // 出典：予算の項目・政策の動き・制度と補助金・事業・支出先・国のデータの、どのまとまりにも公式のページへのリンク
+      const srcMissing = await page.$$eval('#v-search .sx-g:not(.sx-wait)', els =>
+        els.filter(g => g.querySelector('.sx-rows')).filter(g => !g.querySelector('.sx-gn a.srcl[target="_blank"]')).map(g => g.querySelector('.sx-gh').textContent)
+      );
+      check(where, '結果のどのまとまりにも、出典のリンク（新しいタブ）', srcMissing.length === 0, srcMissing);
+      await noOverflow(`「${WORD}」の結果`);
+      const lc1 = await lowContrast(page);
+      check(where, `小さい文字の色の差が 4.5:1 以上：「${WORD}」の結果`, lc1.length === 0, lc1);
+      // 行の状態の札（受付中など）は、この画面の小さい形（.st の 11.5px に負けない）
+      const stSizes = await page.$$eval('#v-search .sx-st', els => [...new Set(els.map(e => getComputedStyle(e).fontSize + ' ' + getComputedStyle(e).paddingLeft))]);
+      check(where, '行の状態の札は 11px・左右 8px', stSizes.length > 0 && stSizes.every(x => x === '11px 8px'), stSizes);
+      await shot('search-multi');
+
+      // 390px：はじめの1画面に入る文の量と、ページの長さ（報告用）
+      if (size.width < 500 && scheme === 'light') {
+        await page.evaluate(() => window.scrollTo(0, 0));
+        const m = await page.evaluate(() => {
+          const vh = window.innerHeight;
+          const inView = el => {
+            const r = el.getBoundingClientRect();
+            return r.bottom > 0 && r.top < vh && r.width > 0;
+          };
+          const textOf = sel => [...document.querySelectorAll(sel)].filter(inView).map(e => e.innerText.replace(/\s+/g, '')).join('');
+          const all = [...document.querySelectorAll('#main *')].filter(e => e.children.length === 0 && inView(e) && !e.closest('.sr')).map(e => e.textContent.replace(/\s+/g, '')).join('');
+          // 文（説明の文章）：注意書き、見出しの上の一行、抜き出し、まとまりの下のひとこと
+          const running = textOf('#v-search .eyebrow, #v-search .sx-x, #v-search .sx-cav summary, #v-search .cap, #v-search .sx-note, #v-search .sx-none');
+          return { all: all.length, running: running.length, height: document.documentElement.scrollHeight, vh };
+        });
+        metrics.push({ where, ...m, viewports: +(m.height / m.vh).toFixed(1) });
+      }
+
+      /* ---------- もっと見る ---------- */
+      const firstGroup = page.locator('#v-search .sx-g:has(.sx-more)').first();
+      const moreId = await firstGroup.locator('.sx-gh').getAttribute('id');
+      const before5 = await firstGroup.locator('.sx-rows > li').count();
+      const total = Number((await firstGroup.locator('.w-cnt').innerText()).replace(/[^\d]/g, ''));
+      await firstGroup.locator('.sx-more').click();
+      const g = page.locator(`#v-search .sx-g:has(#${moreId})`);
+      await page.waitForFunction(id => document.querySelectorAll(`#v-search .sx-g:has(#${id}) .sx-rows > li`).length > 5, moreId);
+      const after = await g.locator('.sx-rows > li').count();
+      check(where, '「もっと見る」で、その場で30件ふえる', after === Math.min(total, before5 + 30), { before5, after, total });
+
+      /* ---------- 種類で絞る ---------- */
+      const hBefore = await histLen();
+      await page.click('#v-search .sx-chip:has-text("事業")');
+      await page.waitForFunction(() => location.hash.includes('k=projects'));
+      check(where, '絞り込みはアドレスに入り、履歴を1つ積む', (await histLen()) === hBefore + 1, { hBefore, after: await histLen() });
+      check(where, '絞り込むと、その種類のまとまりだけ', (await groups()).length === 1 && (await groups())[0].startsWith('事業'), await groups());
+      const projTotal = Number((await page.locator('#v-search .sx-g .w-cnt').innerText()).replace(/[^\d]/g, ''));
+      check(where, '1つの種類だけなら、はじめ30件', (await page.locator('#v-search .sx-rows > li').count()) === Math.min(30, projTotal), undefined);
+      check(where, '押した丸いボタンは押された状態', (await page.locator('#v-search .sx-chip[aria-pressed="true"]').innerText()).includes('事業'), undefined);
+      check(where, '事業の一覧へのリンク（同じことば）', (await page.locator('#v-search a.sx-list').getAttribute('href')) === '#projects/q=' + encodeURIComponent(WORD), await page.locator('#v-search a.sx-list').getAttribute('href'));
+      await noOverflow('1つの種類');
+      await shot('search-filtered');
+
+      // 読み込み直しても、ことばと絞り込みはそのまま
+      await page.reload();
+      await page.waitForSelector('#v-search');
+      await waitLoaded(page);
+      check(where, '読み込み直しても、ことばはそのまま', (await inputValue()) === WORD, await inputValue());
+      check(where, '読み込み直しても、絞り込みはそのまま', (await page.locator('#v-search .sx-chip[aria-pressed="true"]').innerText()).includes('事業'), undefined);
+
+      // 事業の結果を開いて、戻る
+      const firstRow = page.locator('#v-search .sx-rows a.sx-row').first();
+      const rowHref = await firstRow.getAttribute('href');
+      await firstRow.click();
+      await page.waitForFunction(h => location.hash === h, rowHref);
+      check(where, '事業の結果は #project/<6桁>', /^#project\/\d{6}$/.test(rowHref), rowHref);
+      await page.goBack();
+      await page.waitForSelector('#v-search');
+      await waitLoaded(page);
+      check(where, '戻ると、同じことば', (await inputValue()) === WORD, await inputValue());
+      check(where, '戻ると、同じ絞り込みと同じ結果', (await groups()).length === 1 && (await page.locator('#v-search .sx-rows a.sx-row').first().getAttribute('href')) === rowHref, undefined);
+      // 絞り込みを、戻るで外す
+      await page.goBack();
+      await page.waitForFunction(w => location.hash === '#search/' + encodeURIComponent(w), WORD);
+      await waitLoaded(page);
+      check(where, '戻るで、絞り込みの前（すべての種類）に戻る', (await groups()).length >= 3, await groups());
+
+      /* ---------- 区切りのことばから打ちかえる ---------- */
+      // いまの履歴は、戻ってきたことば（区切り）。打ちかえると、前のことばを残して1つ積む
+      // （history.length は「進む」の分も数えるので、ここでは戻った先で確かめる）
+      await page.fill('#sxQ', '防衛');
+      await page.waitForFunction(() => location.hash === '#search/' + encodeURIComponent('防衛'));
+      await page.locator('#sxQ').press('Enter');
+      // 送ったあとに打ち足すと、送ったことばを残して1つ積む。その先の打ち足しは書きかえ
+      await page.locator('#sxQ').pressSequentially(' 装備', { delay: 40 });
+      await page.waitForFunction(() => location.hash === '#search/' + encodeURIComponent('防衛 装備'));
+      const h3 = await histLen();
+      await page.locator('#sxQ').pressSequentially('品', { delay: 40 });
+      await page.waitForFunction(() => location.hash === '#search/' + encodeURIComponent('防衛 装備品'));
+      check(where, '送っていないことばの打ち足しは、履歴を積まない', (await histLen()) === h3, { h3, after: await histLen() });
+      await page.goBack();
+      await page.waitForFunction(() => location.hash === '#search/' + encodeURIComponent('防衛'));
+      check(where, '戻ると、送ったことば', (await inputValue()) === '防衛', await inputValue());
+      await page.goBack();
+      await page.waitForFunction(w => location.hash === '#search/' + encodeURIComponent(w), WORD);
+      await page.waitForFunction(w => document.querySelector('#sxQ').value === w, WORD);
+      check(where, '戻ると、前のことばと結果', (await inputValue()) === WORD, await inputValue());
+
+      /* ---------- 法人番号 ---------- */
+      await page.fill('#sxQ', CORP_TYPED);
+      await page.waitForFunction(() => document.querySelector('#v-search .sx-g .sx-gh'));
+      await waitLoaded(page);
+      if (corp) {
+        const top = await page.locator('#v-search .sx-g').first().innerText();
+        check(where, '法人番号（全角・区切りつき）で、その支出先がいちばん上', top.startsWith('支出先') && top.includes(corp.n), top.slice(0, 80));
+        check(where, '支出先の行き先は #payee/<法人番号>', (await page.locator('#v-search .sx-g').first().locator('a.sx-row').first().getAttribute('href')) === `#payee/${CORP}`, undefined);
+      }
+
+      /* ---------- 見つからないとき ---------- */
+      await page.fill('#sxQ', NOTHING);
+      await page.waitForSelector('#v-search .sx-nohit');
+      await waitLoaded(page);
+      const nh = await page.locator('#v-search .sx-nohit').innerText();
+      check(where, '見つからないと伝え、さがしたものを言う', nh.includes('見つかりませんでした') && nh.includes('7種類'), nh.slice(0, 120));
+      check(where, '0件の丸いボタンは、すべて薄い', (await page.locator('#v-search .sx-chip.is-zero').count()) === 7, undefined);
+      await noOverflow('見つからないとき');
+      const lc2 = await lowContrast(page);
+      check(where, '小さい文字の色の差が 4.5:1 以上：見つからないとき', lc2.length === 0, lc2);
+      await shot('search-nothing');
+      await page.fill('#sxQ', `${WORD} ${NOTHING}`);
+      await page.waitForSelector('#v-search .sx-nohit .chips a.chip');
+      const fewer = await page.$$eval('#v-search .sx-nohit .chips a.chip', els => els.map(e => e.textContent));
+      check(where, '2語なら、1語ずつでためすリンク', fewer.join('|') === `${WORD}|${NOTHING}`, fewer);
+
+      /* ---------- 府省の名前・当初予算の無い事業 ---------- */
+      await page.fill('#sxQ', MINISTRY);
+      await page.waitForFunction(() => document.querySelector('#v-search .sx-g .sx-gh'));
+      await waitLoaded(page);
+      const mOrder = await page.$$eval('#v-search .sx-g:not(.sx-wait) .sx-gh', els => els.map(e => e.id));
+      check(where, `「${MINISTRY}」：事業のまとまりが、名前の同じ支出先より先`, mOrder.indexOf('sx-g-projects') >= 0 && (mOrder.indexOf('sx-g-payees') < 0 || mOrder.indexOf('sx-g-projects') < mOrder.indexOf('sx-g-payees')), mOrder);
+      const mCtx = await page.$$eval('#v-search .sx-g:has(#sx-g-projects) .sx-c', els => els.map(e => e.textContent));
+      check(where, `「${MINISTRY}」：事業はその府省のもの`, mCtx.length > 0 && mCtx.every(t => t.startsWith(MINISTRY)), mCtx);
+      const zero = index.projects.find(p => p.id && p.n && p.b <= 0);
+      if (zero) {
+        await page.fill('#sxQ', zero.id);
+        await page.waitForSelector('#v-search .sx-g:has(#sx-g-projects) a.sx-row');
+        const zr = await page.locator('#v-search .sx-g:has(#sx-g-projects) a.sx-row').first().innerText();
+        check(where, '当初予算の無い事業は「0円」ではなく「当初予算なし」、棒も出さない', zr.includes('当初予算なし') && !/(^|\D)0円/.test(zr) && (await page.locator('#v-search .sx-g:has(#sx-g-projects) .sx-bar').count()) === 0, zr);
+        if (size.width > 500 && scheme === 'light') await shot('search-zero');
+      }
+
+      /* ---------- 予算の項目の金額（お金の流れと同じ文字） ---------- */
+      const koyo = budgetItems.find(i => i.id === 's-work');
+      if (koyo && koyo.exact) {
+        const got = await budgetRowAmount(page, koyo);
+        check(where, `予算の項目の金額は公表の金額（${koyo.name}：${officialText(koyo)}）`, got === officialText(koyo), { got, want: officialText(koyo) });
+        await noOverflow('予算の項目だけ');
+        if (size.width > 500 && scheme === 'light') await shot('search-budget');
+      } else check(where, 'データに、雇用・労災（s-work）と公表の金額がある', false);
+      if (size.width > 500 && scheme === 'light') {
+        // 56項目すべて：その項目の名前でさがし、行の金額の文字が公表の金額と同じ
+        const bad = [];
+        for (const it of budgetItems) {
+          const got = it.exact ? await budgetRowAmount(page, it) : null;
+          if (!it.exact || got !== officialText(it)) bad.push({ id: it.id, name: it.name, got, want: it.exact ? officialText(it) : '（公表の金額なし）' });
+        }
+        check(where, `予算の項目（${budgetItems.length}項目）の金額が、すべて公表の金額と同じ`, budgetItems.length >= 50 && bad.length === 0, bad.slice(0, 8));
+      }
+      // 絞り込み（予算の項目だけ）を外して、最初の画面に戻す（このあとの確かめは、すべての種類で見る）
+      await page.evaluate(() => (location.hash = 'search'));
+      await page.waitForSelector('#v-search .sx-land');
+
+      /* ---------- 当たったのが定例の発表だけ ---------- */
+      if (noiseWord) {
+        await page.fill('#sxQ', noiseWord);
+        await page.waitForSelector('#v-search #sx-g-updates');
+        await waitLoaded(page);
+        check(where, `「${noiseWord}」（定例の発表だけ）：「見つかりませんでした」とは言わない`, (await page.locator('#v-search .sx-nohit').count()) === 0, undefined);
+        const note = await page.locator('#v-search .sx-g:has(#sx-g-updates) .sx-note').innerText();
+        check(where, '定例の発表の件数と、「定例の発表も出す」', note.includes('定例の発表') && note.includes('定例の発表も出す'), note);
+        await page.waitForTimeout(1100);
+        const said2 = await page.locator('#v-search [role="status"]').textContent();
+        check(where, '読み上げも、定例の発表の件数を言う', said2.includes('定例の発表') && !said2.includes('見つかりませんでした'), said2);
+        await shot('search-noise');
+        await page.click('#v-search .sx-note button');
+        await page.waitForSelector('#v-search .sx-g:has(#sx-g-updates) .sx-rows a.sx-row');
+        check(where, '「定例の発表も出す」で、その発表が出る（アドレスにも入る）', (await hash()).includes('n=1'), await hash());
+      }
+
+      /* ---------- 追える案件の結果を開く ---------- */
+      if (matterPick) {
+        await page.goto(BASE + '#search/' + encodeURIComponent(matterPick.title));
+        await page.waitForSelector('#v-search .sx-g:has(#sx-g-matters) a.sx-row');
+        // どの案件も、ウォッチの画面で開く（ウォッチ中なら wm-<ID>、まだなら wa-<ID> のカード）。同じ名前の案件が2つあっても、IDで行き先が決まる
+        const mh = '#watch/' + encodeURIComponent(matterPick.id);
+        const hrefs = await page.locator('#v-search .sx-g:has(#sx-g-matters) a.sx-row').evaluateAll(els => els.map(e => e.getAttribute('href')));
+        check(where, `追える案件の結果は、どれもウォッチの画面のその案件へ行く（${matterPick.title}）`, hrefs.includes(mh) && hrefs.every(h => /^#watch\/./.test(h || '')), hrefs.slice(0, 5));
+        const row = page.locator(`#v-search .sx-g:has(#sx-g-matters) a.sx-row[href="${mh}"]`).first();
+        await row.click();
+        await page.waitForFunction(h => location.hash === h, mh);
+        const mid = matterPick.id;
+        const cardOf = id => document.getElementById('wa-' + id) || document.getElementById('wm-' + id);
+        await page.waitForFunction(cardOf, mid, { timeout: 5000 }).catch(() => {});
+        const seen = await page.evaluate(
+          ([id, title]) => {
+            const el = document.getElementById('wa-' + id) || document.getElementById('wm-' + id);
+            return !!el && (el.textContent || '').includes(title);
+          },
+          [mid, matterPick.title]
+        );
+        check(where, `追える案件の結果（${matterPick.title}）を開くと、その案件のカードが見える`, seen, mh);
+        await page.goBack();
+        await page.waitForSelector('#v-search');
+      }
+
+      /* ---------- ことばが空で、絞り込みだけのアドレス ---------- */
+      await page.goto(BASE + '#search/q=&k=projects');
+      await page.waitForSelector('#v-search .sx-land');
+      await page.waitForFunction(() => location.hash === '#search').catch(() => {});
+      check(where, 'ことばが空なら、絞り込みはアドレスから外れる（最初の画面）', (await hash()) === '#search', await hash());
+
+      /* ---------- キーボード ---------- */
+      await page.fill('#sxQ', WORD);
+      await page.waitForSelector('#v-search .sx-chip');
+      await page.focus('#sxQ');
+      await page.keyboard.press('Tab');
+      await page.keyboard.press('Tab');
+      const kb = await page.evaluate(() => {
+        const el = document.activeElement;
+        const s = getComputedStyle(el);
+        return { cls: el.className, outline: s.outlineStyle, width: s.outlineWidth, pressed: el.getAttribute('aria-pressed') };
+      });
+      check(where, '箱から Tab で、絞り込みの丸いボタンへ。フォーカスの枠が見える', kb.cls.includes('sx-chip') && kb.outline !== 'none' && kb.width !== '0px' && kb.pressed !== null, kb);
+
+      if (size.width < 500) {
+        // Tab で下へ進んでも、フォーカスした所が下のタブの帯（固定）に隠れない
+        await page.waitForSelector('#v-search .sx-g .sx-gn');
+        const hiddenUnder = [];
+        for (let i = 0; i < 45; i++) {
+          await page.keyboard.press('Tab');
+          const r = await page.evaluate(() => {
+            const el = document.activeElement;
+            if (!el || !el.closest('#v-search')) return null;
+            const bar = document.querySelector('.tabbar');
+            const top = bar ? bar.getBoundingClientRect().top : window.innerHeight;
+            const b = el.getBoundingClientRect();
+            return { t: (el.textContent || '').trim().slice(0, 20), bottom: Math.round(b.bottom), top };
+          });
+          if (r && r.bottom > r.top) hiddenUnder.push(r);
+        }
+        check(where, 'Tab で進んでも、フォーカスした所が下のタブの帯に隠れない', hiddenUnder.length === 0, hiddenUnder.slice(0, 3));
+        // 指で押すもの：注意書きの開閉、一覧へのリンク
+        const small = await page.$$eval('#v-search .sx-cav summary, #v-search a.sx-list, #v-search .sx-note .qbtn', els =>
+          els.map(e => ({ t: e.textContent.trim().slice(0, 12), h: Math.round(e.getBoundingClientRect().height) })).filter(x => x.h < 44)
+        );
+        check(where, '注意書きの開閉・一覧へのリンクは、指で押せる高さ（44px 以上）', small.length === 0, small);
+      }
+
+      summary.push({ where, errors: errors.length });
+      check(where, 'コンソールにエラー・警告がない', errors.length === 0, errors.slice(0, 5));
+      await context.close();
+    }
+  }
+
+  /* ---------- ほかの幅 ---------- */
+  {
+    console.log('\n== ほかの幅 ==');
+    for (const scheme of SCHEMES) {
+      const { context, page, errors } = await newPage(browser, { viewport: { width: 320, height: 800 }, colorScheme: scheme });
+      for (const width of MORE_WIDTHS) {
+        const where = `${width}/${scheme}`;
+        await page.setViewportSize({ width, height: 800 });
+        for (const [label, h] of [
+          ['何も打っていないとき', '#search'],
+          [`「${WORD}」`, '#search/' + encodeURIComponent(WORD)],
+          ['1つの種類', '#search/q=' + encodeURIComponent(WORD) + '&k=datasets'],
+          ['見つからないとき', '#search/' + encodeURIComponent(NOTHING)]
+        ]) {
+          await page.goto(BASE + h);
+          await page.waitForSelector('#v-search');
+          await waitLoaded(page);
+          const m = await page.evaluate(() => ({ doc: document.documentElement.scrollWidth, win: window.innerWidth }));
+          check(where, `横にはみ出さない：${label}`, m.doc <= m.win, m);
+          const out = await outside(page);
+          check(where, `本文の外にはみ出す要素がない：${label}`, out.length === 0, out);
+        }
+      }
+      check(`ほかの幅/${scheme}`, 'コンソールにエラー・警告がない', errors.length === 0, errors.slice(0, 5));
+      await context.close();
+    }
+  }
+
+  /* ---------- 代わりの書体：書体のスタイルシートを空で答え（書体は1つも届かない）、320px と 1440px で、はみ出しの見回りをもう一度 ---------- */
+  for (const width of [320, 1440]) {
+    const where = `代わりの書体/${width}`;
+    console.log(`\n== ${where} ==`);
+    const { context, page, errors } = await newPage(browser, { viewport: { width, height: 800 }, faces: 'fallback' });
+    for (const [label, h] of [
+      ['何も打っていないとき', '#search'],
+      [`「${WORD}」`, '#search/' + encodeURIComponent(WORD)],
+      ['1つの種類', '#search/q=' + encodeURIComponent(WORD) + '&k=datasets'],
+      ['見つからないとき', '#search/' + encodeURIComponent(NOTHING)]
+    ]) {
+      await page.goto(BASE + h);
+      await page.waitForSelector('#v-search');
+      await waitLoaded(page);
+      const m = await page.evaluate(() => ({ doc: document.documentElement.scrollWidth, win: window.innerWidth }));
+      check(where, `横にはみ出さない：${label}`, m.doc <= m.win, m);
+      const out = await outside(page);
+      check(where, `本文の外にはみ出す要素がない：${label}`, out.length === 0, out);
+    }
+    await F.fallbackProof(page, where);
+    check(where, 'コンソールにエラー・警告がない', errors.length === 0, errors.slice(0, 5));
+    await context.close();
+  }
+
+  /* ---------- 大きなデータが無いとき・読み込めないとき ---------- */
+  for (const scheme of SCHEMES) {
+    const where = `データが無い/${scheme}`;
+    console.log(`\n== ${where} ==`);
+    // YUKUE_URL_BARE があれば、2つのフォルダーを消した本物のビルドで見る。
+    // 無ければ、事業・支出先は 404、国のデータは「ファイルの代わりにサイトの最初のページ（HTML）」が返る置き場所のふりをする
+    const fake = (route, url) => {
+      if (url.includes('/data/rs/')) return route.fulfill({ status: 404, body: '' });
+      if (url.includes('/data/catalog/')) return route.fulfill({ status: 200, contentType: 'text/html', body: '<!doctype html><title>x</title>' });
+      return route.continue();
+    };
+    const base = BARE || BASE;
+    if (BARE) console.log(`  （${BARE} の、data/rs と data/catalog の無いビルドで見る）`);
+    const { context, page, errors } = await newPage(browser, { viewport: { width: 390, height: 844 }, colorScheme: scheme }, BARE ? null : fake, base);
+    await page.goto(base + '#search');
+    await page.waitForSelector('#v-search');
+    await waitLoaded(page);
+    const absent = await page.$$eval('#v-search .sx-tile.is-absent', els => els.map(e => e.innerText));
+    check(where, '何も打っていないとき：3種類は「まだ集めていません」', absent.length === 3 && absent.every(t => t.includes('まだ集めていません')), absent);
+    check(where, 'ほかの4種類の件数は出る', (await page.locator('#v-search .sx-tile b.sx-kn').count()) === 4, undefined);
+    check(where, 'まだ集めていない種類に、読み直すボタンは出さない', (await page.locator('#v-search .sx-retry').count()) === 0, undefined);
+    await page.fill('#sxQ', WORD);
+    await page.waitForSelector('#v-search .sx-g');
+    const waits = await page.$$eval('#v-search .sx-wait', els => els.map(e => e.innerText));
+    check(where, '結果：まだ集めていない3種類は、1つのまとまりで「まだ集めていません」と1回だけ言う', waits.length === 1 && ['事業', '支出先', '国のデータ・資料'].every(k => waits[0].includes(k)) && waits[0].split('まだ集めていません').length === 2, waits);
+    check(where, '結果：ほかの種類は出る', (await page.locator('#v-search .sx-g:not(.sx-wait)').count()) >= 2, undefined);
+    const chips = await page.$$eval('#v-search .sx-chip .sx-cn-wait .sr', els => els.map(e => e.textContent));
+    check(where, '丸いボタンも、まだ集めていないと伝える', chips.length === 3 && chips.every(t => t === 'まだ集めていません'), chips);
+    await page.fill('#sxQ', NOTHING);
+    await page.waitForSelector('#v-search .sx-nohit');
+    const nh = await page.locator('#v-search .sx-nohit').innerText();
+    check(where, '見つからないとき：さがせなかった種類を言う', nh.includes('さがせなかった種類') && nh.includes('事業') && nh.includes('4種類'), nh);
+    check(where, '見つからないとき：まだ集めていない種類に、読み直すボタンは出さない', (await page.locator('#v-search .sx-nohit button').count()) === 0, undefined);
+    await noOverflowSimple(page, where, check);
+    if (SHOTS) await page.screenshot({ path: path.join(SHOTS, `search-absent-390-${scheme}.png`), fullPage: true });
+    const real = errors.filter(e => !/status of 404/.test(e));
+    check(where, 'コンソールに、404 のほかのエラーがない', real.length === 0, real.slice(0, 5));
+    await context.close();
+  }
+
+  {
+    const where = '読み込めない→もう一度';
+    console.log(`\n== ${where} ==`);
+    let fail = true;
+    const { context, page, errors } = await newPage(browser, { viewport: { width: 1440, height: 900 } }, (route, url) => {
+      if (fail && url.includes('/data/rs/payees.json')) return route.fulfill({ status: 503, body: 'busy' });
+      return route.continue();
+    });
+    await page.goto(BASE + '#search/' + encodeURIComponent(WORD));
+    await page.waitForSelector('#v-search .sx-wait.is-failed');
+    const txt = await page.locator('#v-search .sx-wait.is-failed').innerText();
+    check(where, '支出先は「読み込めませんでした」と、もう一度読み込むボタン', txt.includes('支出先') && txt.includes('読み込めませんでした') && (await page.locator('#v-search .sx-wait.is-failed button').count()) === 1, txt);
+    check(where, 'ほかの種類は出る', (await page.locator('#v-search .sx-g:not(.sx-wait)').count()) >= 3, undefined);
+    const look1440 = await retryLook(page);
+    check(where, '広い画面の「もう一度読み込む」も、折り返せる指定が効いている（.btn の nowrap に負けない）', look1440.length === 1 && look1440.every(b => b.ws === 'normal' && b.minH === '36px' && b.inside), look1440);
+    fail = false;
+    await page.focus('#v-search .sx-wait.is-failed button');
+    await page.keyboard.press('Enter');
+    await page.waitForSelector('#v-search .sx-g:has(#sx-g-payees):not(.sx-wait)');
+    check(where, '「もう一度読み込む」で、支出先が出る', (await page.locator('#v-search .sx-g:has(#sx-g-payees) .sx-rows > li').count()) > 0, undefined);
+    await page.waitForFunction(() => document.activeElement && document.activeElement.id === 'sx-g-payees', null, { timeout: 3000 }).catch(() => {});
+    check(where, '読み込めたら、フォーカスは支出先の見出しへ（押したボタンが消えても、フォーカスを失わない）', (await page.evaluate(() => document.activeElement && document.activeElement.id)) === 'sx-g-payees', await page.evaluate(() => document.activeElement && document.activeElement.id));
+    const real = errors.filter(e => !/status of 503/.test(e));
+    check(where, 'コンソールに、503 のほかのエラーがない', real.length === 0, real.slice(0, 5));
+    await context.close();
+  }
+
+  /* ---------- 320px・390px：読み込めなかったとき・まだ集めていないときの最初の画面 ---------- */
+  for (const width of [320, 390]) {
+    for (const scheme of SCHEMES) {
+      for (const mode of ['failed', 'absent']) {
+        const where = `${width}/${mode}/${scheme}`;
+        const route = (r, url) => {
+          if (url.includes('/data/rs/') || url.includes('/data/catalog/')) return mode === 'failed' ? r.fulfill({ status: 503, body: 'busy' }) : r.fulfill({ status: 404, body: '' });
+          return r.continue();
+        };
+        const { context, page, errors } = await newPage(browser, { viewport: { width, height: 800 }, colorScheme: scheme }, route);
+        await page.goto(BASE + '#search');
+        await page.waitForSelector(`#v-search .sx-tile.is-${mode}`);
+        await waitLoaded(page);
+        await page.evaluate(() => document.fonts.ready);
+        check(where, `最初の画面：3種類が「${mode === 'failed' ? '読み込めませんでした' : 'まだ集めていません'}」`, (await page.locator(`#v-search .sx-tile.is-${mode}`).count()) === 3, undefined);
+        const m = await page.evaluate(() => ({ doc: document.documentElement.scrollWidth, win: window.innerWidth }));
+        check(where, '横にはみ出さない', m.doc <= m.win, m);
+        check(where, '本文の外にはみ出す要素がない', (await outside(page)).length === 0, await outside(page));
+        const inTile = await page.$$eval('#v-search .sx-tile', tiles =>
+          tiles.flatMap(t => {
+            const b = t.getBoundingClientRect();
+            return [...t.querySelectorAll('*')].filter(e => e.getBoundingClientRect().right > b.right + 1).map(e => `${e.className} ${Math.round(e.getBoundingClientRect().right)} > ${Math.round(b.right)}`);
+          })
+        );
+        check(where, 'タイルの中身が、タイルの外にはみ出さない', inTile.length === 0, inTile.slice(0, 3));
+        if (mode === 'failed') {
+          // 狭い画面の「もう一度読み込む」：44px の高さ、折り返す、文字がボタンの内側の余白に食いこまない
+          const look = await retryLook(page);
+          check(where, '「もう一度読み込む」は 44px・折り返す・文字が内側に収まる', look.length === 3 && look.every(b => b.minH === '44px' && b.h >= 44 && b.ws === 'normal' && b.inside), look);
+        }
+        if (SHOTS && scheme === 'light') await page.screenshot({ path: path.join(SHOTS, `search-landing-${mode}-${width}-${scheme}.png`), fullPage: true });
+        const real = errors.filter(e => !/status of (404|503)/.test(e));
+        check(where, 'コンソールに、404・503 のほかのエラーがない', real.length === 0, real.slice(0, 5));
+        await context.close();
+      }
+    }
+  }
+
+  /* ---------- 起動のあとに届くファイル（追える案件・受付中の補助金）：届くまで・読めなかったときに、0件とも「見つからない」とも言わない ---------- */
+  {
+    const LATE = /\/data\/(matters\.json|programs\/jgrants\.json)$/;
+    /** 大きなデータ（事業・支出先・国のデータ）だけを読み終わるまで待つ（追える案件は、わざと待たせている） */
+    const bigLoaded = page => page.waitForFunction(() => ['projects', 'payees', 'datasets'].every(k => { const t = document.getElementById('sx-t-' + k); return !t || !t.classList.contains('is-loading'); }), null, { timeout: 15000 }).catch(() => {});
+    /** 読み上げの文（そのことばについての文になるまで待つ） */
+    const said = (page, q) => page.waitForFunction(w => { const t = (document.querySelector('#v-search p.sr[role="status"]') || {}).textContent || ''; return t.startsWith(w + '：') && t; }, q, { timeout: 5000 }).then(h => h.jsonValue()).catch(() => '');
+    const chip = (page, name) => page.locator('#v-search .sx-chip', { hasText: name }).first();
+
+    for (const mode of ['waiting', 'failed']) {
+      const where = `届くまで・読めない（${mode === 'waiting' ? '届くまで' : '読めない'}）`;
+      console.log(`\n== ${where} ==`);
+      let release;
+      const gate = new Promise(r => (release = r));
+      let fail = mode === 'failed';
+      // 待っているあいだは、画面が書体を読まない（データが落ち着くのを待つ）ので、初めて開いた人と同じく書体を空で答える。読めないときは、そのあと書体が入る
+      const { context, page, errors } = await newPage(browser, { viewport: { width: 390, height: 844 }, faces: mode === 'waiting' ? 'fallback' : 'site' }, async (route, url) => {
+        if (!LATE.test(url)) return route.continue();
+        if (mode === 'waiting') {
+          await gate;
+          return route.continue();
+        }
+        return fail ? route.fulfill({ status: 503, body: 'busy' }) : route.continue();
+      });
+      try {
+        await page.goto(BASE + '#search');
+        await page.waitForSelector('#v-search .sx-tile');
+        if (mode === 'failed') await page.waitForSelector('#sx-t-matters.is-failed');
+        await bigLoaded(page);
+        // 最初の画面：追える案件は「読み込み中…」「読み込めませんでした」。制度・補助金は件数を「—」にし、受付中の補助金を 0件と言わない
+        const mt = await page.locator('#sx-t-matters').innerText();
+        check(where, `最初の画面：追える案件は「${mode === 'waiting' ? '読み込み中…' : '読み込めませんでした'}」（0件と言わない）`, mt.includes(mode === 'waiting' ? '読み込み中' : '読み込めませんでした') && !/\b0\s*件/.test(mt), mt);
+        const pt = await page.locator('#sx-t-programs').innerText();
+        check(where, '最初の画面：制度・補助金は、人が確かめた制度の件数と、受付中の補助金の状態を言う（「受付中の補助金 0件」と言わない）', pt.includes(mode === 'waiting' ? '受付中の補助金（読み込んでいます…）' : '受付中の補助金（読み込めませんでした）') && !pt.includes('受付中の補助金 0件') && /人が確かめた制度 \d+件/.test(pt), pt);
+        const retries = await page.locator('#v-search .sx-tile .sx-retry').count();
+        check(where, mode === 'waiting' ? '待っているあいだは、読み直すボタンを出さない' : '読めなかった2つのタイルに「もう一度読み込む」', retries === (mode === 'waiting' ? 0 : 2), retries);
+        if (mode === 'failed') check(where, '「もう一度読み込む」のあるタイルは、リンクにしない（ボタンをリンクの中に置かない）', (await page.locator('#v-search a.sx-tile .sx-retry').count()) === 0, undefined);
+
+        // ふつうなら追える案件にも当たることば
+        await page.fill('#sxQ', WORD);
+        await page.waitForSelector('#v-search .sx-g');
+        const mc = await chip(page, '追える案件').innerText();
+        check(where, '結果：追える案件の丸いボタンは 0 ではなく、読み込み中・読み込めなかったと伝える', !/\d/.test(mc) && (await chip(page, '追える案件').locator('.sr').innerText()) === (mode === 'waiting' ? '読み込み中…' : '読み込めませんでした'), mc);
+        const pc = await chip(page, '制度・補助金').innerText();
+        const psr = await chip(page, '制度・補助金').locator('.sr').innerText().catch(() => '');
+        check(where, '結果：制度・補助金の丸いボタンは「+」を付け、受付中の補助金のことを読み上げで言う', pc.includes('+') && psr.includes('受付中の補助金'), { pc, psr });
+        check(where, '結果：「すべて」の件数にも「+」', (await chip(page, 'すべて').innerText()).includes('+'), await chip(page, 'すべて').innerText());
+        const wait = await page.locator(`#v-search .sx-wait.is-${mode === 'waiting' ? 'loading' : 'failed'}`).innerText().catch(() => '');
+        check(where, '結果：追える案件は、読めていない種類のまとまりに入る', wait.includes('追える案件'), wait);
+        const pg = await page.locator('#v-search .sx-g:has(#sx-g-programs)').innerText().catch(() => '');
+        check(where, '結果：制度・補助金のまとまりに、受付中の補助金の1行', pg.includes(mode === 'waiting' ? '受付中の補助金を読み込んでいます…' : '受付中の補助金を読み込めませんでした。'), pg.slice(0, 200));
+        // まとまりの見出しの数も、丸いボタンと同じく「+」を付け、受付中の補助金のことを読み上げで言う（「0件」と言い切らない）
+        const ph = await page.locator('#sx-g-programs .w-cnt').innerText().catch(() => '');
+        const phSr = await page.locator('#sx-g-programs .w-cnt .sr').innerText().catch(() => '');
+        check(where, '結果：制度・補助金の見出しの数にも「+」（受付中の補助金のことは読み上げで言う）', /^\d[\d,]*\+/.test(ph) && phSr.includes('受付中の補助金'), { ph, phSr });
+        const s1 = await said(page, WORD);
+        check(where, '読み上げ：追える案件と受付中の補助金の状態を言う', s1.endsWith(mode === 'waiting' ? '追える案件、受付中の補助金は読み込み中です。' : '追える案件、受付中の補助金は読み込めませんでした。'), s1);
+
+        // 追える案件だけに絞る
+        await chip(page, '追える案件').click();
+        await page.waitForFunction(() => /k=matters/.test(location.hash));
+        const fm = await page.locator('#v-search .sx-res').innerText();
+        check(where, '追える案件に絞っても「見つかりませんでした」とは言わない', !fm.includes('見つかりませんでした') && fm.includes(mode === 'waiting' ? '読み込み中' : '読み込めませんでした'), fm.slice(0, 200));
+        await page.waitForTimeout(1000);
+        const s2 = await page.locator('#v-search p.sr[role="status"]').innerText();
+        check(where, '読み上げ（絞り込み）：追える案件の状態だけを言う', s2 === `${WORD}：追える案件は${mode === 'waiting' ? '読み込み中です。' : '読み込めませんでした。'}`, s2);
+        await chip(page, 'すべて').click();
+
+        // どこにも当たらないことば
+        await page.fill('#sxQ', NOTHING);
+        await page.waitForSelector('#v-search .sx-nohit');
+        const nh = await page.locator('#v-search .sx-nohit').innerText();
+        check(where, '見つからないとき：見出しは言い切らない', nh.includes(mode === 'waiting' ? 'いまのところ見つかっていません' : '読み込めた種類には見つかりませんでした') && !nh.includes('に当たるものは、見つかりませんでした'), nh.slice(0, 120));
+        check(where, '見つからないとき：追える案件と受付中の補助金を、さがせなかった・読み込み中として言う', nh.includes('追える案件') && nh.includes('受付中の補助金') && nh.includes('人が確かめた制度だけ'), nh);
+        if (mode === 'failed') check(where, '見つからないとき：その2つに「もう一度読み込む」', (await page.locator('#v-search .sx-nohit button', { hasText: 'もう一度読み込む' }).count()) === 2, undefined);
+        const s3 = await said(page, NOTHING);
+        check(where, '読み上げ（見つからないとき）：言い切らない', s3.includes(mode === 'waiting' ? 'いまのところ見つかっていません' : '読み込めた種類には見つかりませんでした') && !s3.includes(`${NOTHING}：見つかりませんでした`), s3);
+        await noOverflowSimple(page, where, check);
+        if (SHOTS) await page.screenshot({ path: path.join(SHOTS, `search-late-${mode}-nohit-390.png`), fullPage: true });
+
+        // 届く・読み直す：追える案件のまとまりが出て、制度・補助金の「+」が消える（追える案件に当たることばで見る）
+        const mword = matterPick ? matterPick.title : WORD;
+        await page.fill('#sxQ', mword);
+        await page.waitForSelector('#v-search .sx-g');
+        if (SHOTS) await page.screenshot({ path: path.join(SHOTS, `search-late-${mode}-390.png`), fullPage: true });
+        if (mode === 'waiting') release();
+        else {
+          fail = false;
+          await page.locator('#v-search .sx-wait.is-failed button', { hasText: 'もう一度読み込む' }).click();
+          await page.locator('#v-search .sx-g:has(#sx-g-programs) .file-note button', { hasText: 'もう一度読み込む' }).click();
+        }
+        const came = await page.waitForSelector('#v-search .sx-g:has(#sx-g-matters):not(.sx-wait) a.sx-row', { timeout: 15000 }).then(() => true).catch(() => false);
+        check(where, mode === 'waiting' ? '届いたら、追える案件の結果が出る' : '「もう一度読み込む」で、追える案件の結果が出る', came, undefined);
+        const plain = await page.waitForFunction(() => !document.querySelector('#v-search .sx-chip.is-part-loading, #v-search .sx-chip.is-part-failed, #v-search .file-note'), null, { timeout: 15000 }).then(() => true).catch(() => false);
+        check(where, '受付中の補助金が入ると、制度・補助金の「+」と1行が消える', plain, await chip(page, '制度・補助金').innerText());
+        check(where, '打った文字はそのまま', (await page.inputValue('#sxQ')) === mword, await page.inputValue('#sxQ'));
+        const real = errors.filter(e => !/status of 503/.test(e));
+        check(where, 'コンソールに、503 のほかのエラーがない', real.length === 0, real.slice(0, 5));
+        if (mode === 'waiting') await F.fallbackProof(page, where);
+      } finally {
+        release();
+        await context.close();
+      }
+    }
+  }
+
+  /* ---------- 何万字のことば：はじめの500文字でさがし、そう言う。アドレスで来ても、すぐに開き、打ちかえられる ---------- */
+  {
+    const CLIP = 500;
+    // 見出しと読み上げに引くのは、はじめの40文字と「…」（lib/search/engine.ts の QUOTE_MAX・quoteText）
+    const QUOTE = 40;
+    const quote = (t, n = QUOTE) => { const c = [...t.trim()]; return c.length <= n ? c.join('') : c.slice(0, n).join('').trim() + '…'; };
+    // 「ことばを減らす」の札は折り返さないので、はじめの16文字と「…」（views/SearchView.tsx の WORD_CHIP_MAX）
+    const CHIP = 16;
+    const clip = t => [...t.trim()].slice(0, CLIP).join('').trim();
+    const NOTE = `ことばが長すぎるため、はじめの${CLIP}文字でさがしました。`;
+    const status = page => page.waitForFunction(n => { const t = (document.querySelector('#v-search p.sr[role="status"]') || {}).textContent || ''; return t.includes(n) && t; }, NOTE, { timeout: 5000 }).then(h => h.jsonValue()).catch(() => '');
+    for (const scheme of SCHEMES) {
+      const where = `長すぎることば/${scheme}`;
+      console.log(`\n== ${where} ==`);
+      const { context, page, errors } = await newPage(browser, { viewport: { width: 320, height: 800 }, colorScheme: scheme });
+      // 10万字のことばのアドレス（手を加えると画面が固まるリンクになっていたもの）
+      const huge = 'あ'.repeat(100000);
+      await page.goto(BASE + '#search/' + encodeURIComponent(huge));
+      await page.waitForSelector('#v-search #sx-clip');
+      await waitLoaded(page);
+      check(where, 'アドレスで来た10万字のことば：結果の上に「はじめの500文字でさがしました」', (await page.locator('#v-search #sx-clip').innerText()).trim() === NOTE, await page.locator('#v-search #sx-clip').innerText());
+      const head = await page.locator('#v-search #sx-nh').innerText().catch(() => '');
+      check(where, '見つからないときの見出しは、はじめの40文字と「…」だけを引く（さがした500文字の全部は箱にだけ）', head === `「${'あ'.repeat(QUOTE)}…」に当たるものは、見つかりませんでした`, head);
+      const said = await status(page);
+      check(where, '読み上げの文も、はじめの40文字と「…」だけを引き、切ったことを言う', said === `${'あ'.repeat(QUOTE)}…：見つかりませんでした。${NOTE}`, said);
+      check(where, '箱には、来たことばがそのまま入っている（何を切ったかが見える）', (await page.inputValue('#sxQ')).length === huge.length, (await page.inputValue('#sxQ')).length);
+      const m = await page.evaluate(() => ({ doc: document.documentElement.scrollWidth, win: window.innerWidth }));
+      check(where, '320px：横にはみ出さない', m.doc <= m.win, m);
+      check(where, '320px：本文の外にはみ出す要素がない', (await outside(page)).length === 0, await outside(page));
+      if (SHOTS) await page.screenshot({ path: path.join(SHOTS, `search-clip-320-${scheme}.png`) });
+      // 打ちかえれば、ふつうにさがせる（固まっていない）。切ったという1行は消える
+      await page.fill('#sxQ', WORD);
+      await page.waitForSelector('#v-search .sx-g .sx-rows > li');
+      check(where, '打ちかえると、ふつうの結果になり、切ったという1行は消える', (await page.locator('#v-search #sx-clip').count()) === 0, undefined);
+      // 貼りつけた長いことば：同じ言葉を並べただけなら、切っても同じ結果。切ったことは言う
+      await page.fill('#sxQ', (WORD + ' ').repeat(20000));
+      await page.waitForSelector('#v-search #sx-clip');
+      const rows = await page.locator('#v-search .sx-g .sx-rows > li').count();
+      check(where, '貼りつけた長いことば（「医療 」を2万回）：「医療」の結果と、切ったという1行', rows > 0 && (await page.locator('#v-search #sx-clip').innerText()).trim() === NOTE, rows);
+      // 種類で絞って、その種類には無いとき：その1行も、はじめの40文字と「…」だけを引く
+      const zeroChips = await page.locator('#v-search .sx-chip.is-zero').count();
+      let none = '';
+      if (zeroChips) {
+        await page.locator('#v-search .sx-chip.is-zero').first().click();
+        none = await page.locator('#v-search .sx-none').first().innerText({ timeout: 5000 }).catch(() => '');
+      }
+      check(where, '絞った種類に無いときの1行も、はじめの40文字と「…」だけを引く', zeroChips > 0 && none.startsWith(`「${quote(clip((WORD + ' ').repeat(20000)))}」は、`) && [...none].length < QUOTE + 40, { zeroChips, none });
+      // 絞り込みを外す（絞っている間は、見つからないときのまとめを出さない）
+      if (zeroChips) await page.locator('#v-search .sx-chips .sx-chip').first().click();
+      await page.waitForFunction(() => !/&k=/.test(location.hash));
+      // ことばを減らす札：見せるのは、はじめの16文字と「…」。押すと、そのことばの全部でさがす
+      const two = 'あ'.repeat(300) + ' ' + 'い'.repeat(300);
+      await page.fill('#sxQ', two);
+      await page.waitForSelector('#v-search #sx-nh');
+      const chips = await page.locator('#v-search .sx-next .chips a.chip').evaluateAll(as => as.map(a => ({ label: a.textContent, href: decodeURIComponent(a.getAttribute('href')) })));
+      const words = clip(two).split(' ');
+      check(where, 'ことばを減らす札は、はじめの16文字と「…」。行き先は、そのことばの全部', chips.length === 2 && chips.every((c, i) => c.label === quote(words[i], CHIP) && c.href.endsWith(words[i])), chips.map(c => ({ label: c.label.length, href: c.href.length })));
+      const m2 = await page.evaluate(() => ({ doc: document.documentElement.scrollWidth, win: window.innerWidth }));
+      check(where, '320px：長いことばの札があっても、横にはみ出さない', m2.doc <= m2.win, m2);
+      if (SHOTS) await page.screenshot({ path: path.join(SHOTS, `search-clip-words-320-${scheme}.png`) });
+      check(where, 'コンソールにエラー・警告がない', errors.length === 0, errors.slice(0, 5));
+      await context.close();
+    }
+  }
+
+  {
+    const where = '動きを減らす';
+    console.log(`\n== ${where} ==`);
+    let release;
+    const gate = new Promise(r => (release = r));
+    const { context, page } = await newPage(browser, { viewport: { width: 1440, height: 900 }, reducedMotion: 'reduce' }, async (route, url) => {
+      if (url.includes('/data/catalog/')) await gate;
+      return route.continue();
+    });
+    await page.goto(BASE + '#search/' + encodeURIComponent(WORD));
+    await page.waitForSelector('#v-search .sx-chip.is-loading');
+    const anim = await page.evaluate(() => getComputedStyle(document.querySelector('#v-search .sx-chip.is-loading .sx-cn-wait')).animationName);
+    check(where, '読み込み中の印は、動きを減らす設定では動かない', anim === 'none', anim);
+    release();
+    await waitLoaded(page);
+    await context.close();
+  }
+
+  /*
+   * ---------- 公募の動きの行：同じ公募の制度の、締切より前に済ませる手順の期限（時計を、期限の前の日と次の日に） ----------
+   * 同じ公募の人が確かめた制度（lib/callProgram.ts：同じJグランツの補助金のページか、同じ公式・申請のページで、しかも同じ回。
+   * 制度の締切が動きの締切と同じ日）に手順の期限があれば、
+   * 動きの行は「公募中（…まで）」のあとに、期限までは「…の発行依頼は…まで（あと…日）」、過ぎたら「依頼済みの人だけ」。
+   * 制度の行も、同じ日に同じことば（制度をさがすと同じ）。期限の前の日は、いちばん狭い幅（320px）でも見る：行の日付・残りの日数・
+   * 短いかっこ書き（.up-nw）は、行が折り返しても途中で折れない（1つの四角に収まる）
+   */
+  {
+    const where0 = '公募の動きの行と、制度の手順の期限';
+    const programs = await getJson('programs/curated.json');
+    const CALL_STEP = { 公募中: 'call', 公募: 'call', 意見募集: 'comment' };
+    const callKindOf = u => (u.stage ? CALL_STEP[u.stage.steps[u.stage.index]] || CALL_STEP[u.stage.label] || null : null);
+    const jgIdOf = url => (/\/subsidy\/([A-Za-z0-9]+)/.exec(url || '') || [])[1] || null;
+    const progOfCall = u => {
+      if (callKindOf(u) !== 'call') return null;
+      const urls = new Set(u.links.map(l => l.url));
+      const ids = new Set(u.links.map(l => jgIdOf(l.url)).filter(Boolean));
+      // 同じ回（lib/updates.ts の sameRound：制度の締切が、動きの締切と同じ日）
+      return programs.find(p => !!u.deadline && p.deadline === u.deadline && ([p.link, ...(p.sources || [])].some(l => l && ids.has(jgIdOf(l.url))) || (p.link && urls.has(p.link.url)) || (p.apply && urls.has(p.apply.url)))) || null;
+    };
+    const firstCut = (u, p) => [...(p.cutoffs || [])].sort((a, b) => (a.date < b.date ? -1 : 1)).find(c => c.date < p.deadline && c.date < u.deadline) || null;
+    const pick = updates.items
+      .filter(u => !u.noise && u.deadline)
+      .map(u => ({ u, p: progOfCall(u) }))
+      .find(({ u, p }) => p && p.status !== 'closed' && p.deadline && firstCut(u, p));
+    if (!pick) skip(where0, '公募の動きの行で、手順の期限の前とあと', '同じ公募の制度に手順の期限がある、公募中の動きが、データに無い');
+    else {
+      const { u, p } = pick;
+      const cut0 = firstCut(u, p);
+      const addDays = (ymd, n) => new Date(Date.parse(ymd + 'T00:00:00Z') + n * 86400000).toISOString().slice(0, 10);
+      const daysUntil = (from, to) => Math.round((Date.parse(to + 'T00:00:00Z') - Date.parse(from + 'T00:00:00Z')) / 86400000);
+      const md = ymd => `${Number(ymd.slice(5, 7))}月${Number(ymd.slice(8, 10))}日`;
+      const dlOn = (ymd, day) => (ymd.slice(0, 4) === day.slice(0, 4) ? '' : `${Number(ymd.slice(0, 4))}年`) + md(ymd);
+      const nextText = c => (c.left === 0 ? `${c.what}は、きょう（${md(c.date)}）まで` : `${c.what}は${md(c.date)}まで（あと${c.left}日）`);
+      console.log(`\n${where0}：${u.id}（${u.title}）と ${p.id}、期限 ${cut0.date}（${cut0.what}）`);
+      const before = addDays(cut0.date, -1);
+      const runs = [
+        ...[before, addDays(cut0.date, 1)].flatMap(day => SIZES.map(size => ({ day, size, scheme: size === SIZES[0] ? 'light' : 'dark' }))),
+        // 期限の前の日は、行がいちばん長い（「…の発行依頼は12月4日まで（あと1日）」）。いちばん狭い幅でも見る
+        { day: before, size: { name: '320', width: 320, height: 800 }, scheme: 'light' }
+      ];
+      for (const { day, size, scheme } of runs) {
+        const where = `${where0} ${day}/${size.name}/${scheme}`;
+        console.log(`\n== ${where} ==`);
+        const cuts = [...p.cutoffs].sort((a, b) => (a.date < b.date ? -1 : 1));
+        const nx = cuts.find(c => c.date >= day);
+        const next = nx ? { ...nx, left: daysUntil(day, nx.date) } : null;
+        const passed = cuts.filter(c => c.date < day).pop() || null;
+        const { context, page, errors } = await newPage(browser, { viewport: { width: size.width, height: size.height }, colorScheme: scheme });
+        await page.clock.setFixedTime(new Date(`${day}T03:00:00Z`));
+        // 制度の名前が動きの題に入っていれば、その名前でさがす（動きの行と制度の行の両方に当たる）
+        const both = u.title.includes(p.name);
+        await page.goto(BASE + '#search/' + encodeURIComponent(both ? p.name : u.title));
+        // 制度の行（受付中の補助金を読み終わってから並ぶ）と動きの行がそろうまで待つ
+        await page.waitForSelector(`#v-search a.sx-row[href="#updates/${encodeURIComponent(u.id)}"]`, { timeout: 15000 }).catch(() => {});
+        if (both) await page.waitForSelector(`#v-search a.sx-row[href="#find/${encodeURIComponent(p.id)}"]`, { timeout: 15000 }).catch(() => {});
+        const rowOf = href =>
+          page.evaluate(h => {
+            const a = document.querySelector(`#v-search a.sx-row[href="${h}"]`);
+            // 行の文の、折らないことば（components/UpdateBits.tsx の KeepDates）と、そのうち2つ以上の四角に割れたもの
+            const nws = a ? [...a.querySelectorAll('.sx-c .up-nw')] : [];
+            return a ? { c: (a.querySelector('.sx-c') || {}).textContent || '', all: a.textContent, nw: nws.map(x => x.textContent), broken: nws.filter(x => x.getClientRects().length !== 1).map(x => x.textContent) } : null;
+          }, href);
+        const up = await rowOf(`#updates/${encodeURIComponent(u.id)}`);
+        const want = `公募中（${dlOn(u.deadline, day)}まで）・${passed ? '依頼済みの人だけ' : nextText(next)}`;
+        check(where, `さがす：公募の動きの行は「${want}」`, !!up && up.c.includes(want), up);
+        // 期限まえは「（12月15日まで）」「12月4日」「（あと1日）」、過ぎたあとは「（12月15日まで）」
+        check(where, 'さがす：公募の動きの行の日付・残りの日数・短いかっこ書きは、途中で折れない（「12月 / 4日」「（あと / 1日）」と分けない）', !!up && up.nw.length >= (passed ? 1 : 3) && up.broken.length === 0, up && { nw: up.nw, broken: up.broken });
+        const prLabel = passed ? 'さがす：同じ公募の制度の行も「依頼済みの人だけ」（同じ日に同じことば）' : 'さがす：同じ公募の制度の行も、同じ期限まで（「依頼済みの人だけ」とは言わない）';
+        if (!both) skip(where, prLabel, `制度の名前（${p.name}）が動きの題に入っていない（1つのことばで両方に当てられない）`);
+        else {
+          const pr = await rowOf(`#find/${encodeURIComponent(p.id)}`);
+          check(where, prLabel, !!pr && (passed ? pr.all.includes('依頼済みの人だけ') : pr.all.includes(nextText(next)) && !pr.all.includes('依頼済みの人だけ')), pr);
+        }
+        await noOverflowSimple(page, where, check);
+        check(where, 'コンソールにエラーや警告がない', errors.length === 0, errors.slice(0, 5));
+        await context.close();
+      }
+    }
+  }
+
+  /*
+   * ---------- 政策の動きの行の段階：データに段階があるときだけ、その呼び名 ----------
+   * 段階は、このサイトが「いまこの段階です」と言うこと。収集の規則は、題か説明に段階を言うことばがあるときと、閣議で決めた案件にだけ
+   * 段階を付ける（collector/src/classify.ts。前は、分からない制度の発表にも「検討」を付けていた）。
+   * 段階の無い制度の発表の行の説明は、発表元だけ（「・」も段階の名前も付けない）。閣議で決めた・了解した制度の案件
+   * （説明が「…の閣議で決定。」「…の閣議で了解。」）の行は、データの段階の呼び名で、決める前の段階（検討・意見募集）は言わない
+   */
+  {
+    const where0 = '政策の動きの行の段階';
+    const bare = updates.items.find(u => !u.noise && u.type === 'system' && !u.stage && u.ministry);
+    const decided = updates.items.find(u => !u.noise && u.sourceId === 'kakugi' && u.type === 'system' && /^\d+月\d+日の閣議で(決定|了解)。/.test(u.summary) && !/^(検討|意見募集)/.test(u.stage ? u.stage.label : ''));
+    const early = updates.items.filter(u => !u.noise && u.sourceId === 'kakugi' && u.type === 'system' && /^\d+月\d+日の閣議で(決定|了解)。/.test(u.summary) && /^(検討|意見募集)/.test(u.stage ? u.stage.label : ''));
+    check(where0, '閣議で決めた制度の案件に、決める前の段階（検討・意見募集）を付けていない（データ）', early.length === 0, early.map(u => `${u.id} ${u.stage.label}`));
+    if (!bare) skip(where0, 'さがす：段階の無い制度の発表の行', 'データに、段階の無い制度の発表（ふだん外す発表を除く）が無い');
+    if (!decided) skip(where0, 'さがす：閣議で決めた制度の案件の行', 'データに、閣議で決めた・了解した制度の案件（ふだん外す発表を除く）が無い');
+    // 閣議で配っただけの資料（説明が「…の閣議で、資料として配布。」）は、決めたことではないので段階を言わない。定型の扱いなので「定例の発表も出す」（n=1）で見る
+    const handed = updates.items.find(u => u.sourceId === 'kakugi' && /^\d+月\d+日の閣議で、資料として配布。/.test(u.summary) && u.ministry);
+    if (!handed) skip(where0, 'さがす：閣議で配った資料の行', 'データに、閣議で配った資料が無い（定型の扱いで、7日で一覧から外れる）');
+    for (const size of SIZES) {
+      const where = `${where0}/${size.name}`;
+      console.log(`\n== ${where} ==`);
+      const { context, page, errors } = await newPage(browser, { viewport: { width: size.width, height: size.height } });
+      const contextOf = async (u, routine = false) => {
+        await page.goto(BASE + '#search/' + (routine ? new URLSearchParams({ q: u.title, n: '1' }).toString() : encodeURIComponent(u.title)));
+        const sel = `#v-search a.sx-row[href="#updates/${encodeURIComponent(u.id)}"]`;
+        await page.waitForSelector(sel, { timeout: 15000 }).catch(() => {});
+        return page.evaluate(s => {
+          const a = document.querySelector(s);
+          // 種類の札（.sx-b）と、そのあとの説明（発表元・段階）を分けて読む
+          const part = q => ((a.querySelector(q) || {}).textContent || '').trim();
+          return a ? { b: part('.sx-c > .sx-b'), c: part('.sx-c > span:not(.sx-b):not(.sx-st)'), all: a.textContent } : null;
+        }, sel);
+      };
+      if (bare) {
+        const row = await contextOf(bare);
+        check(where, `さがす：段階の無い制度の発表の行は、発表元だけ（${bare.id}）`, !!row && row.b === '制度' && row.c === bare.ministry.trim() && !row.all.includes('段階'), row);
+      }
+      if (decided) {
+        const row = await contextOf(decided);
+        check(where, `さがす：閣議で決めた制度の案件の行は、データの段階の呼び名（${decided.id}：${decided.stage ? decided.stage.label : 'なし'}）`, !!row && !!decided.stage && row.b === '制度' && row.c === `${decided.ministry} ・ ${decided.stage.label}`, row);
+      }
+      if (handed) {
+        const row = await contextOf(handed, true);
+        check(where, `さがす：閣議で配った資料の行は、発表元だけ（${handed.id}）`, !!row && !handed.stage && row.c === handed.ministry.trim() && !/段階|決定/.test(row.all), row);
+      }
+      await noOverflowSimple(page, where, check);
+      check(where, 'コンソールにエラーや警告がない', errors.length === 0, errors.slice(0, 5));
+      await context.close();
+    }
+  }
+
+  await browser.close();
+  F.report();
+
+  console.log('\n---- まとめ ----');
+  for (const s of summary) console.log(`${s.where}: コンソールのエラー・警告 ${s.errors} 件`);
+  for (const m of metrics) console.log(`${m.where}：「${WORD}」の結果、はじめの1画面の文字 ${m.all}字（うち説明の文 ${m.running}字）、ページの長さ ${m.height}px = 画面 ${m.viewports} 枚分`);
+  if (skipped.length) {
+    console.log(`\n！！ データが足りずに見られなかった確かめ ${skipped.length} 件（失敗には数えない）：`);
+    for (const s of skipped) console.log('  - ' + s);
+  }
+  console.log(`確認 ${checks} 件、うち失敗 ${failures.length} 件${skipped.length ? `、見られなかった確かめ ${skipped.length} 件` : ''}`);
+  if (failures.length) {
+    for (const f of failures) console.log('  - ' + f);
+    process.exitCode = 1;
+  }
+}
+
+async function noOverflowSimple(page, where, chk) {
+  const m = await page.evaluate(() => ({ doc: document.documentElement.scrollWidth, win: window.innerWidth }));
+  chk(where, '横にはみ出さない', m.doc <= m.win, m);
+}
+
+run().catch(e => {
+  console.error(e);
+  process.exit(1);
+});

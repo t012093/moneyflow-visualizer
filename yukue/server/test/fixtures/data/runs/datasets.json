@@ -1,0 +1,35 @@
+{
+ "startedAt": "2026-11-25T00:00:00.000Z",
+ "finishedAt": "2026-11-25T00:01:00.000Z",
+ "sources": [
+  {
+   "id": "rs",
+   "name": "行政事業レビュー（事業ごとの予算・執行・支出先）",
+   "kind": "file",
+   "url": "https://rssystem.go.jp/download-csv",
+   "ok": true,
+   "fetched": 2,
+   "added": 2,
+   "ms": 1000,
+   "checkedAt": "2026-11-25T00:00:00.000Z",
+   "failures": 0
+  },
+  {
+   "id": "catalog",
+   "name": "e-Govデータポータル（国のデータの目録）",
+   "kind": "api",
+   "url": "https://data.e-gov.go.jp/data/dataset",
+   "ok": true,
+   "fetched": 3,
+   "added": 3,
+   "ms": 1000,
+   "checkedAt": "2026-11-25T00:00:00.000Z",
+   "failures": 0
+  }
+ ],
+ "totals": {
+  "fetched": 5,
+  "added": 5,
+  "items": 5
+ }
+}

@@ -1,0 +1,202 @@
+/**
+ * ほかの画面に置く、ウォッチの入口（「ウォッチする」「締切をウォッチ」「この分野の補助金を待ち受ける」）と、
+ * 政策の動きとウォッチの両方で使う「まだ決まっていないこと」の一覧。
+ * ウォッチがこのブラウザーに保存できていない（state/store.ts の unsaved）あいだ、保存されている中身とちがうもの（このタブの中だけのもの）は、
+ * 入口そのものがそう言う（「ウォッチ中（このタブだけ）」と、並びの最後の1行・「ファイルに保存」）。どれも store から決める
+ * （押したかどうかではないので、閉じて開き直しても、画面を離れてもどっても同じ）。「ウォッチ中」とだけ言って、閉じたら消えることを隠さない。
+ * ほかのタブで中身が変わっていて、押した操作をしなかったときも、並びの最後に1行（components/Unsaved.tsx の StaleLine）。
+ */
+import { createContext, useContext, useEffect, useId, useRef, useState, type ReactNode } from 'react';
+import { BASIS, canonicalKey, nearCondition, type Condition } from '../lib/watch.ts';
+import { useApp, useUi } from '../state/context.ts';
+import type { Matter, ThemeId } from '../types.ts';
+import { Ic } from './Icons.tsx';
+import { SaveNote, StaleLine, useStale } from './Unsaved.tsx';
+import { AiTag } from './UpdateBits.tsx';
+
+/**
+ * ウォッチが保存できていないあいだ、案件・締切・待ち受けの「している・していない」が、このブラウザーに保存されている中身とちがうか
+ * （ちがえば、このタブの中だけのこと。タブを閉じると、保存されている中身にもどる）。保存できていれば、どれも false
+ */
+export function useWatchKept(): { matter: (id: string) => boolean; deadline: (key: string) => boolean; cond: (c: Condition) => boolean } {
+  const { store, model } = useApp();
+  const st = useUi();
+  const stored = st.unsaved.includes('watch') ? store.storedWatch() : null;
+  const index = model.watchIndex;
+  return {
+    matter: id => !!stored && st.watch.matters.some(m => m.id === id) !== stored.matters.some(m => m.id === id),
+    deadline: key => {
+      if (!stored) return false;
+      const k = canonicalKey(index, key);
+      return store.isDeadlineWatched(key) !== stored.deadlines.some(d => canonicalKey(index, d.key) === k);
+    },
+    cond: c => !!stored && !!nearCondition(st.watch.conds, c) !== !!nearCondition(stored.conds, c)
+  };
+}
+
+/** 「ウォッチ中」の言い方。このブラウザーに保存できていなければ、このタブの中だけのことだと言う */
+export const watchingLabel = (off: boolean): string => (off ? 'ウォッチ中（このタブだけ）' : 'ウォッチ中');
+
+/** ボタンの並び（WatchActs）の中にあるとき：知らせの1行の id と、操作を包む関数（しなかった操作を、並びで見分ける） */
+const RowCtx = createContext<{ noteId: string; act: (fn: () => unknown) => void } | null>(null);
+
+/**
+ * ウォッチの入口が並ぶボタンの並び（政策の動きの「ウォッチする」「締切をウォッチ」など）。
+ * いくつ押しても、知らせは並びの最後に1つだけ：保存できていない1行と「ファイルに保存」、しなかった操作の1行。
+ * matter・deadline は、並びの中の入口が指すもの（このタブの中だけのものがあるかを、ここで見る）
+ */
+export function WatchActs({ className, matter, deadline, children }: { className: string; matter?: string; deadline?: string; children: ReactNode }) {
+  const kept = useWatchKept();
+  const stale = useStale();
+  const noteId = useId();
+  const off = (matter !== undefined && kept.matter(matter)) || (deadline !== undefined && kept.deadline(deadline));
+  return (
+    <div className={className}>
+      <RowCtx.Provider value={{ noteId, act: stale.act }}>{children}</RowCtx.Provider>
+      {off && <SaveNote keys={['watch']} what="ウォッチの変更" id={noteId} inRow />}
+      <StaleLine on={stale.line} n={stale.n} className="keep-in" />
+    </div>
+  );
+}
+
+/**
+ * 1つの入口の、知らせの出し方。並び（WatchActs）の中なら、並びが出す。並びの外なら、入口のすぐあとに出す（ボタンの並びの最後の行に、幅いっぱい）
+ */
+function useEntry(kept: boolean): { act: (fn: () => unknown) => void; describedBy: string | undefined; notes: ReactNode } {
+  const row = useContext(RowCtx);
+  const own = useStale();
+  const ownId = useId();
+  if (row) return { act: row.act, describedBy: kept ? row.noteId : undefined, notes: null };
+  return {
+    act: own.act,
+    describedBy: kept ? ownId : undefined,
+    notes: (
+      <>
+        {kept && <SaveNote keys={['watch']} what="ウォッチの変更" id={ownId} inRow />}
+        <StaleLine on={own.line} n={own.n} className="keep-in" />
+      </>
+    )
+  };
+}
+
+/** 「ウォッチする／ウォッチ中」。id は案件のID（動きのIDなら、それが属する案件に読みかえてから渡す） */
+export function WatchButton({ id }: { id: string }) {
+  const { store } = useApp();
+  const st = useUi();
+  const kept = useWatchKept().matter(id);
+  const { act, describedBy, notes } = useEntry(kept);
+  const on = st.watch.matters.some(m => m.id === id);
+  return (
+    <>
+      <button className="btn btn-ghost" type="button" aria-pressed={on} aria-describedby={describedBy} onClick={() => act(() => store.toggleMatter(id))}>
+        <Ic name={on ? 'check' : 'eye'} />
+        {on ? watchingLabel(kept) : 'ウォッチする'}
+      </button>
+      {notes}
+    </>
+  );
+}
+
+/** 「締切をウォッチ／ウォッチ中」。dkey は jg:… / up:… / prog:… */
+export function DeadlineButton({ dkey }: { dkey: string }) {
+  const { store } = useApp();
+  const st = useUi();
+  const kept = useWatchKept().deadline(dkey);
+  const { act, describedBy, notes } = useEntry(kept);
+  // st を読むのは、ウォッチが変わったときに描き直すため
+  const on = st.watch.deadlines.length > 0 && store.isDeadlineWatched(dkey);
+  return (
+    <>
+      <button className="btn btn-ghost" type="button" aria-pressed={on} aria-describedby={describedBy} onClick={() => act(() => store.toggleDeadline(dkey))}>
+        <Ic name={on ? 'check' : 'clock'} />
+        {on ? watchingLabel(kept) : '締切をウォッチ'}
+      </button>
+      {notes}
+    </>
+  );
+}
+
+/** 分野で待ち受けるときの但し書き（Jグランツの補助金には分野が無い） */
+export const THEME_SCOPE_NOTE = '分野の分かる制度と政策の動きからさがします。Jグランツの補助金は分野が分からないため、ふくみません。';
+
+/** お金の流れの説明の欄：「この分野の補助金を待ち受ける」 */
+export function StandThemeButton({ theme }: { theme: ThemeId }) {
+  const { store, model } = useApp();
+  const st = useUi();
+  const id = 'th-' + theme;
+  const name = model.themeName(theme);
+  const linkRef = useRef<HTMLButtonElement>(null);
+  const [focusLink, setFocusLink] = useState(false);
+  const noteId = useId();
+  const cond: Condition = { id, q: `${name}の補助金`, kind: ['補助金・助成金'], words: [], aud: [], theme: [theme], area: [] };
+  const saved = nearCondition(st.watch.conds, cond);
+  // 保存できていないあいだ、この待ち受けの「している・していない」が、保存されている中身とちがう（このタブの中だけ）
+  const off = useWatchKept().cond(cond);
+  // 押したボタンは確認の文にかわるので、フォーカスを「ウォッチで見る」に移す
+  useEffect(() => {
+    if (!focusLink || !saved) return;
+    linkRef.current?.focus();
+    setFocusLink(false);
+  }, [focusLink, saved]);
+  if (saved) {
+    return (
+      <>
+        <ul className="chk">
+          {/* 保存できていなければ、チェックのかわりに朱の点。このタブの中だけのことだと言う */}
+          <li className={off ? undefined : 'ok'}>
+            {off ? <i className="keep-dot" aria-hidden="true" /> : <Ic name="check" />}
+            <span>
+              {off ? `「${saved.q}」を待ち受けています（このタブだけ）。` : `「${saved.q}」を待ち受けています。`}
+              <button className="lnk" type="button" ref={linkRef} aria-describedby={off ? noteId : undefined} onClick={() => store.showWatch('ws-' + saved.id)}>
+                ウォッチで見る
+              </button>
+            </span>
+          </li>
+        </ul>
+        {off && <SaveNote keys={['watch']} what="この待ち受け" id={noteId} />}
+      </>
+    );
+  }
+  return (
+    <div>
+      <button
+        className="qbtn"
+        type="button"
+        aria-describedby={off ? `thn-${theme} ${noteId}` : `thn-${theme}`}
+        onClick={() => {
+          store.addCondition(cond);
+          setFocusLink(true);
+        }}
+      >
+        <Ic name="bell" />
+        この分野の補助金を待ち受ける
+      </button>
+      <p className="cap" id={`thn-${theme}`}>
+        {THEME_SCOPE_NOTE}
+      </p>
+      {/* ほかの画面で外したのに、保存できていない（タブを閉じると、待ち受けにもどる） */}
+      {off && <SaveNote keys={['watch']} what="この待ち受けの変更" id={noteId} />}
+    </div>
+  );
+}
+
+/** まだ決まっていないこと（根拠と、発表の中の元の言葉）。AIが整理した点には、段階の線の札と同じ「AIが整理」の札（AiTag） */
+export function OpenPoints({ m }: { m: Matter }) {
+  if (!m.open) return <p className="d-empty">この案件の未定の点は、まだ整理されていません</p>;
+  if (!m.open.length) return <p className="d-empty">この案件で、未定とされている点はありません</p>;
+  return (
+    <ul className="wo">
+      {m.open.map((o, i) => (
+        <li key={i}>
+          <b>{o.q}</b>
+          <span className="wo-b">
+            <span className={`basis ${o.basis}`}>{BASIS[o.basis]}</span>
+            {o.quote && <span>{`「${o.quote}」`}</span>}
+            {o.by === 'ai' && <AiTag arranged />}
+          </span>
+          <small>{`分かる時期の目安：${o.due || 'まだ示されていません'}`}</small>
+        </li>
+      ))}
+    </ul>
+  );
+}

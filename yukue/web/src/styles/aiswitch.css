@@ -1,0 +1,13 @@
+/* 「設定の要約をAIに送る」の切りかえ（components/AiSwitch.tsx）。マイページ・申請の準備・「AIに聞く」 */
+.ai-sw .ai-sw-t{flex:1;min-width:0}
+.ai-sw .ai-sw-what{color:var(--ink-2);overflow-wrap:anywhere}
+
+/* 「AIに聞く」の入力欄の上：字を小さく。送る要約は切らずに折り返す（指で操作する画面では、続きを見る手だてがないので） */
+.ai-sw-c{margin:8px 14px 0;font-size:12.5px;line-height:1.5}
+.ai-sw-c input{margin:1px 0 0}
+.ai-sw-c .ai-sw-what{font-size:11.5px;line-height:1.45}
+
+/* 指で押すところは、狭い画面と指で操作する端末では 44px 以上にする（chat.css と同じ） */
+@media (max-width:919px),(pointer:coarse){
+  .ai-sw-c{min-height:44px;margin-top:4px}
+}

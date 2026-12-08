@@ -1,0 +1,184 @@
+name: Yukue CI
+
+# yukue/ 以下（収集システム・サーバー・画面）の型検査・テスト・ビルド。
+# 収集システムのテストは、公開のワークフロー（yukue-pages.yml）の形と、公開するかを決める行も確かめるので、そのファイルの変更でも動く。
+# 毎日の収集が送るデータのコミットでは動かない（GITHUB_TOKEN での push は、ほかのワークフローを起こさないため）。
+
+on:
+  push:
+    paths:
+      - yukue/**
+      - .github/workflows/yukue-ci.yml
+      - .github/workflows/yukue-pages.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: yukue-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  collector:
+    name: Collector
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: yukue/collector
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: yukue/collector/package-lock.json
+
+      - name: Install
+        run: npm ci
+
+      - name: Type check
+        run: npm run typecheck
+
+      - name: Test
+        run: npm test
+
+      # 保存した一覧と「きょうの3件」（yukue/data）が、いまの分類の規則と、人が書いた動き（updates/curated.json）に合っているか（通信はしない）。
+      # 合わないときは、yukue/collector で `node src/cli.ts reclassify` を実行して、結果をコミットする
+      - name: Stored list and briefing agree with the rules and the hand-written entries
+        run: node src/cli.ts reclassify --check
+
+  server:
+    name: Server
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: yukue/server
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: yukue/server/package-lock.json
+
+      - name: Install
+        run: npm ci
+
+      - name: Type check
+        run: npm run typecheck
+
+      # 通信はしない。AIはにせのクライアントに差し替えて確かめる（ANTHROPIC_API_KEY は使わない）
+      - name: Test
+        run: npm test
+
+  web:
+    name: Web
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: yukue/web
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: yukue/web/package-lock.json
+
+      - name: Install
+        run: npm ci
+
+      - name: Type check
+        run: npm run typecheck
+
+      - name: Test
+        run: npm test
+
+      - name: Build
+        run: npm run build
+
+  # ビルドした画面を、実際のブラウザー（Chromium）で開いて確かめる：どの画面も横にはみ出さない、
+  # コンソールにエラーが出ない、主な操作が進む（yukue/web/scripts/browser-check.cjs）。
+  # 外へのリクエストはすべて止めるので、通信はしない。
+  browser:
+    name: Web in a browser
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: yukue/web
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: |
+            yukue/web/package-lock.json
+            yukue/server/package-lock.json
+
+      - name: Install
+        run: npm ci
+
+      # 「AIに聞く」の確かめは、本物のサーバー（キーなし）も立てるので、サーバーの依存も入れておく
+      - name: Install the server
+        working-directory: yukue/server
+        run: npm ci
+
+      # Playwright は、この確かめにしか使わないので、パッケージの依存には入れていない
+      - name: Install Playwright and Chromium
+        run: |
+          npm install --no-save playwright@1.63.0
+          npx playwright install --with-deps chromium
+
+      - name: Build
+        run: npm run build
+
+      # ビルドしたもの（4173）と、部品だけのページを出す開発サーバー（4174）を立てておく
+      - name: Serve the build
+        run: |
+          nohup npx vite preview --port 4173 --strictPort > preview.log 2>&1 &
+          nohup npx vite --port 4174 --strictPort > dev.log 2>&1 &
+          for i in $(seq 1 30); do
+            if curl -sf http://127.0.0.1:4173/ > /dev/null && curl -sf http://127.0.0.1:4174/ > /dev/null; then break; fi
+            sleep 1
+          done
+
+      - name: Check the whole app
+        run: npm run browser-check
+
+      - name: Check the project and payee views
+        run: npm run browser-check-projects
+        env:
+          YUKUE_DEV_URL: http://127.0.0.1:4174/
+
+      - name: Check the search view
+        run: npm run browser-check-search
+
+      - name: Check the money-flow view
+        run: npm run browser-check-flow
+
+      # 「AIに聞く」と「AIとつなぐ」：にせのAIサーバーと、キーのない本物のサーバーを自分で立てて確かめる
+      # （4351・4352）。3通りのビルドを自分で作るので、ほかの確かめのあとに置く。外へは通信しない。
+      - name: Check the chat and the connector page
+        run: npm run browser-check-chat
+
+      # 「制度をさがす」「申請の準備」「マイページ」：2通りのビルド（AIのサーバーの場所なし／あり）を自分で作り、
+      # 自分で出して確かめる（4341）。AIのサーバーへの通信はブラウザーの中で差しかえるので、外へは通信しない。
+      - name: Check the programme, application and settings views
+        run: npm run browser-check-find

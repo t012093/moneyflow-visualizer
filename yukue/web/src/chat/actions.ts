@@ -1,0 +1,192 @@
+/**
+ * 答えに付いてきた操作（ViewAction）で画面を動かし、ウォッチの書きかえ（ChatEffect）を行う。
+ * サーバーから届いた操作は、readChatAction で形を確かめてから使う。
+ */
+import type { ActionLabelRule, ChatAction, ChatActionKind, ChatViewId } from '../../../shared/chat.ts';
+import type { FileStatus, OptionalKey } from '../data/load.ts';
+import { DATA_NAMES } from '../lib/about.ts';
+import { textArg } from '../state/route.ts';
+import type { AppStore } from '../state/store.ts';
+import { asViewAction, type ChatEffect, type ReplyAction, type ViewAction } from './types.ts';
+
+export function runViewAction(store: AppStore, action: ViewAction): void {
+  switch (action.kind) {
+    case 'flow':
+      store.selectFlow(action.id, { drill: action.drill });
+      break;
+    case 'updates':
+      store.showUpdates(action.type, action.theme);
+      break;
+    case 'update':
+      store.openUpdate(action.id);
+      break;
+    case 'programs':
+      store.showPrograms(action.aud, !!action.matched);
+      break;
+    case 'view':
+      store.go(action.view);
+      break;
+    case 'apply':
+      store.startApply(action.id);
+      break;
+    case 'watch':
+      // 案件のIDだけなら、#watch/案件 で開く（ウォッチ中ならそのカード、まだなら上の中身のカードまで動かす）
+      if (action.id && !action.target) store.showMatter(action.id);
+      else store.showWatch(action.target ?? (action.id ? 'wm-' + action.id : undefined));
+      break;
+    case 'project':
+      store.go('project', { arg: textArg(action.id) });
+      break;
+    case 'payee':
+      store.go('payee', { arg: textArg(action.id) });
+      break;
+    case 'search':
+      store.go('search', { arg: textArg(action.query) });
+      break;
+    case 'retry':
+      store.retryFile(action.file);
+      break;
+  }
+}
+
+/**
+ * 答えのもとにするファイルを読めなかったときに、答えの下に付ける「もう一度読み込む」（そのファイルだけを読み直す）。
+ * ほかのボタンと並ぶので、どのファイルかを名前で言う（「ウォッチの案件をもう一度読み込む」）
+ */
+export const retryAct = (file: OptionalKey): ReplyAction => ({ label: `${DATA_NAMES[file]}をもう一度読み込む`, run: { kind: 'retry', file } });
+
+/** そのボタンが読み直すファイル（読み直しのボタンでなければ null） */
+export const retryFileOf = (a: ReplyAction): OptionalKey | null => (a.run.kind === 'retry' ? a.run.file : null);
+
+/**
+ * 答えの下の「もう一度読み込む」（または画面の同じボタン）で読み直したあと、その答えの下に出す1行（ファイルの今から。chat/controller.ts の syncFiles）。
+ * 読めたら、答えはそのファイルなしで作ったものなので、聞き直してもらう
+ */
+export function retryOutcome(file: OptionalKey, status: FileStatus): string {
+  const name = DATA_NAMES[file];
+  if (status.state === 'waiting') return `${name}を読み込んでいます…`;
+  if (status.state === 'ready') return `${name}を読み込めました。もう一度聞いてください。`;
+  return status.file.kind === 'absent' ? `${name}は、まだありません。` : `${name}を読み込めませんでした。`;
+}
+
+/** ウォッチを書きかえる。書いたあと、ウォッチがこのブラウザーに保存できているかを返す（できていなければ false） */
+export function applyChatEffects(store: AppStore, effects: readonly ChatEffect[]): boolean {
+  for (const e of effects) {
+    if (e.kind === 'watch-matter') store.watchMatter(e.id);
+    else store.addCondition(e.cond);
+  }
+  return !store.getState().unsaved.includes('watch');
+}
+
+/* ---------- サーバーから届いた操作を読む ---------- */
+
+/** ボタンの文字の長さの決まり（サーバーの tools.ts と同じ数。shared/chat.ts の型とずれると、型の検査で止まる） */
+export const ACTION_LABEL_RULE: ActionLabelRule = { labelMax: 60, searchQueryMax: 100, searchLabelQueryMax: 40 };
+
+/**
+ * 横断検索のボタンの文字（「「ことば」で探す」）。ことばが長いときは、かぎかっこの中のことばだけを縮める
+ * （できあがった文字は切らない。サーバーの tools.ts の searchLabel と同じ）
+ */
+export function searchLabel(query: string): string {
+  const max = ACTION_LABEL_RULE.searchLabelQueryMax;
+  if (query.length <= max) return `「${query}」で探す`;
+  // 「…」の分を1字あけ、サロゲートペアの途中では切らない
+  let end = max - 1;
+  const c = query.charCodeAt(end - 1);
+  if (c >= 0xd800 && c <= 0xdbff) end--;
+  return `「${query.slice(0, end)}…」で探す`;
+}
+
+type Obj = Record<string, unknown>;
+const isObj = (v: unknown): v is Obj => typeof v === 'object' && v !== null && !Array.isArray(v);
+
+/** 1件を指すID（空白を含まない、200字まで） */
+const idOf = (v: unknown): string | null => (typeof v === 'string' && /^\S{1,200}$/.test(v) ? v : null);
+/** 絞り込みの値（'all' か、英小文字のID）。知らない値は、開く側（store）が「すべて」に読みかえる */
+const filterOf = (v: unknown): string => (typeof v === 'string' && /^[a-z]{1,20}$/.test(v) ? v : 'all');
+
+/** 「画面を切り替えるだけ」で開ける画面（サーバーの SCREEN_VIEWS と同じ。足りないと型の検査で止まる） */
+const CHAT_VIEWS: Record<ChatViewId, true> = {
+  home: true,
+  flow: true,
+  updates: true,
+  find: true,
+  watch: true,
+  me: true,
+  apply: true,
+  connect: true,
+  about: true,
+  projects: true,
+  search: true
+};
+export const CHAT_VIEW_IDS = Object.keys(CHAT_VIEWS) as ChatViewId[];
+
+/** 種類ごとの読み方。ChatAction のすべての種類がここにある（足りないと型の検査で止まる） */
+const READERS: { [K in ChatActionKind]: (o: Obj) => Extract<ChatAction, { kind: K }> | null } = {
+  flow: o => {
+    const id = idOf(o.id);
+    return id ? { kind: 'flow', id, drill: o.drill === true } : null;
+  },
+  updates: o => ({ kind: 'updates', type: filterOf(o.type), theme: filterOf(o.theme) }),
+  update: o => {
+    const id = idOf(o.id);
+    return id ? { kind: 'update', id } : null;
+  },
+  programs: o => ({ kind: 'programs', aud: filterOf(o.aud), ...(o.matched === true ? { matched: true } : {}) }),
+  view: o => (typeof o.view === 'string' && Object.hasOwn(CHAT_VIEWS, o.view) ? { kind: 'view', view: o.view as ChatViewId } : null),
+  apply: o => {
+    const id = idOf(o.id);
+    return id ? { kind: 'apply', id } : null;
+  },
+  // サーバーは案件のIDだけを送る（画面の中の要素 target は、手元の答えだけが使う）
+  watch: o => {
+    const id = idOf(o.id);
+    return o.id === undefined ? { kind: 'watch' } : id ? { kind: 'watch', id } : null;
+  },
+  project: o => (typeof o.id === 'string' && /^\d{6}$/.test(o.id) ? { kind: 'project', id: o.id } : null),
+  payee: o => (typeof o.id === 'string' && /^\d{13}$/.test(o.id) ? { kind: 'payee', id: o.id } : null),
+  search: o => {
+    const query = typeof o.query === 'string' ? o.query.replace(/\s+/g, ' ').trim().slice(0, ACTION_LABEL_RULE.searchQueryMax) : '';
+    return query ? { kind: 'search', query } : null;
+  }
+};
+
+/** サーバーが送る操作の種類（サーバーの show_flow の flow と、show_on_screen の SCREEN_KINDS） */
+export const CHAT_ACTION_KINDS = Object.keys(READERS) as ChatActionKind[];
+
+/** 届いた操作を、画面の操作として読む。知らない種類や、形の合わないものは null（答えは続ける） */
+export function readChatAction(raw: unknown): ViewAction | null {
+  if (!isObj(raw) || typeof raw.kind !== 'string' || !Object.hasOwn(READERS, raw.kind)) return null;
+  const read = READERS[raw.kind as ChatActionKind] as (o: Obj) => ChatAction | null;
+  const a = read(raw);
+  return a ? asViewAction(a) : null;
+}
+
+/** ボタンの文字の既定（サーバーが文字を付けなかったとき） */
+const DEFAULT_LABEL: Record<ViewAction['kind'], string> = {
+  flow: 'お金の流れを開く',
+  updates: '政策の動きを開く',
+  update: 'この動きを開く',
+  programs: '制度をさがす を開く',
+  view: '画面を開く',
+  apply: '申請の準備を開く',
+  watch: 'ウォッチを開く',
+  project: 'この事業を開く',
+  payee: 'この支出先を開く',
+  search: 'さがす で開く',
+  retry: 'もう一度読み込む'
+};
+
+/**
+ * action のイベント（{ label, action }）を、答えに付けるボタンとして読む。読めなければ null。
+ * 文字が長すぎるとき、横断検索のボタンは途中で切らずに、ことばを縮めて作り直す（サーバーと同じ決まり）
+ */
+export function readReplyAction(label: unknown, raw: unknown): ReplyAction | null {
+  const run = readChatAction(raw);
+  if (!run) return null;
+  const text = typeof label === 'string' ? label.replace(/\s+/g, ' ').trim() : '';
+  if (!text) return { label: DEFAULT_LABEL[run.kind], run };
+  if (text.length <= ACTION_LABEL_RULE.labelMax) return { label: text, run };
+  if (run.kind === 'search') return { label: searchLabel(run.query), run };
+  return { label: text.slice(0, ACTION_LABEL_RULE.labelMax), run };
+}

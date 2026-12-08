@@ -1,0 +1,415 @@
+import { mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import type { Briefing, RunReport, SourceStatus, UpdateItem, UpdatesFile } from '../../shared/types.ts';
+import { classify } from './classify.ts';
+import { KEEP_DAYS, KEEP_DAYS_LOW, KEEP_DAYS_MID, KEEP_DAYS_NOISE, LATEST_LIMIT } from './config.ts';
+import { rederiveGrantItem } from './sources/jgrants.ts';
+import { rederiveKakugiItem } from './sources/kakugi.ts';
+import { rederiveCaseItem } from './sources/pubcomment.ts';
+import type { CollectorState } from './sources/types.ts';
+import { addDays, jstDate, lawName } from './text.ts';
+
+export function readJson<T>(file: string, fallback: T): T {
+  try {
+    return JSON.parse(readFileSync(file, 'utf8')) as T;
+  } catch {
+    return fallback;
+  }
+}
+
+/** 途中で止まっても壊れたファイルを残さないよう、別名で書いてから置き換える。 */
+export function writeJson(file: string, value: unknown): void {
+  mkdirSync(dirname(file), { recursive: true });
+  const tmp = file + '.tmp';
+  writeFileSync(tmp, JSON.stringify(value, null, 2) + '\n');
+  renameSync(tmp, file);
+}
+
+export function loadState(dataDir: string): CollectorState {
+  return {
+    http: readJson(join(dataDir, 'state/http.json'), {}),
+    seen: readJson(join(dataDir, 'state/seen.json'), {}),
+    gian: readJson(join(dataDir, 'state/gian.json'), {})
+  };
+}
+
+export function saveState(dataDir: string, state: CollectorState, now: Date): void {
+  // 目印は400日で忘れる（ファイルが増え続けないように）
+  const limit = new Date(now.getTime() - 400 * 86_400_000).toISOString();
+  const seen = Object.fromEntries(Object.entries(state.seen).filter(([, at]) => at >= limit).sort(([a], [b]) => a.localeCompare(b)));
+  const sortKeys = <T>(o: Record<string, T>) => Object.fromEntries(Object.entries(o).sort(([a], [b]) => a.localeCompare(b)));
+  writeJson(join(dataDir, 'state/http.json'), sortKeys(state.http));
+  writeJson(join(dataDir, 'state/seen.json'), seen);
+  writeJson(join(dataDir, 'state/gian.json'), sortKeys(state.gian));
+}
+
+const byNewest = (a: UpdateItem, b: UpdateItem) => b.date.localeCompare(a.date) || b.importance - a.importance || a.id.localeCompare(b.id);
+
+/** 段階や題が変わったか。変わっていれば、AIが整えた文も作り直しの対象にする。 */
+function changed(a: UpdateItem, b: UpdateItem): boolean {
+  return (a.originalTitle ?? a.title) !== (b.originalTitle ?? b.title) || a.stage?.label !== b.stage?.label || a.stage?.index !== b.stage?.index;
+}
+
+export interface MergeResult {
+  items: UpdateItem[];
+  /** 今回はじめて加わったもの、または段階が進んで出し直したもの */
+  touched: UpdateItem[];
+  addedIds: string[];
+  /**
+   * 人が書いた動きと同じ一次情報を指すため一覧には出さない、国会の議案の項目と、その人が書いた動きのID。
+   * 案件（matters.json）は、こちらの実際の経過から組み立てる
+   */
+  shadowed: { bill: UpdateItem; curatedId: string }[];
+}
+
+/**
+ * 前回の項目に付けた資料とポイントを、新しく集めた項目に引き継ぐ。
+ * 集め直した項目にはこれらが入っていないので、引き継がないと毎回取り直しになる（段階や題が変わっても引き継ぐ）。
+ */
+export function carryDerived(old: UpdateItem, next: UpdateItem): UpdateItem {
+  const out = { ...next };
+  if (out.docs === undefined && old.docs !== undefined) out.docs = old.docs;
+  if (out.docsChecked === undefined && old.docsChecked !== undefined) out.docsChecked = old.docsChecked;
+  if (out.points === undefined && old.points !== undefined) out.points = old.points;
+  if (out.pointsChecked === undefined && old.pointsChecked !== undefined) out.pointsChecked = old.pointsChecked;
+  return out;
+}
+
+/**
+ * 前回までの一覧に、今回集めたものを重ねる。
+ * - 人が整えた項目（curated）は常に残し、同じ一次情報を指す収集分は一覧に出さない
+ *   ただし国会の議案なら、人が書いた文はそのままに、段階だけを実際の経過に合わせる（shadowed として返す）
+ * - 同じIDは上書きするが、最初に見つけた日時と、付けた資料・ポイントは保つ
+ * - 同じリンクを指す項目は、重要度の高いほうだけ残す
+ */
+export function mergeUpdates(prev: UpdateItem[], curated: UpdateItem[], incoming: UpdateItem[], now: Date): MergeResult {
+  const byId = new Map<string, UpdateItem>();
+  for (const it of prev) if (it.sourceId !== 'curated') byId.set(it.id, it);
+  const addedIds: string[] = [];
+  const touched: UpdateItem[] = [];
+  for (const it of incoming) {
+    const old = byId.get(it.id);
+    if (!old) {
+      byId.set(it.id, it);
+      addedIds.push(it.id);
+      touched.push(it);
+    } else if (changed(old, it)) {
+      const next = carryDerived(old, { ...it, firstSeen: old.firstSeen });
+      byId.set(it.id, next);
+      touched.push(next);
+    } else if (old.enriched !== 'ai') {
+      // 日付のないフィードの項目が、取りに行くたびに「きょう」へ動かないよう、日付は前のものを保つ
+      byId.set(it.id, carryDerived(old, { ...it, firstSeen: old.firstSeen, date: old.date }));
+    }
+  }
+  // 同じ法律が「閣議での公布決定」と「国会の議案」の両方から来るので、経過の詳しい議案のほうにまとめる
+  const lawKey = (i: UpdateItem) => (i.type === 'law' || i.type === 'tax' ? lawName(i.originalTitle ?? i.title).replace(/\s/g, '') : '');
+  const bills = new Map<string, UpdateItem>();
+  for (const it of byId.values()) if (it.sourceId === 'shugiin') bills.set(lawKey(it), it);
+  for (const it of [...byId.values()]) {
+    if (it.sourceId !== 'kakugi') continue;
+    const bill = bills.get(lawKey(it));
+    if (!bill) continue;
+    if (!bill.links.some(l => l.url === it.links[0]?.url) && it.links[0]) {
+      byId.set(bill.id, { ...bill, links: [...bill.links, it.links[0]] });
+      bills.set(lawKey(it), byId.get(bill.id)!);
+    }
+    byId.delete(it.id);
+  }
+  // 人が整えた項目が指しているリンク → その項目（同じリンクを指す収集分は、一覧に出さない）
+  const curatedByUrl = new Map<string, UpdateItem>();
+  for (const c of curated) for (const l of c.links) if (!curatedByUrl.has(l.url)) curatedByUrl.set(l.url, c);
+  const shadowed: MergeResult['shadowed'] = [];
+  const today = jstDate(now);
+  // 重要なものほど長く残す（月ごとの保管用ファイルには、どれも残る）
+  const keepFrom = (it: UpdateItem) => addDays(today, -(it.noise ? KEEP_DAYS_NOISE : it.importance >= 50 ? KEEP_DAYS : it.importance >= 40 ? KEEP_DAYS_MID : KEEP_DAYS_LOW));
+  // 別々の情報源が同じページを指しているときは、重要度の高いほうだけ残す
+  const seenUrl = new Map<string, string>();
+  const rest: UpdateItem[] = [];
+  for (const it of [...byId.values()].sort((a, b) => b.importance - a.importance || byNewest(a, b))) {
+    const url = it.links[0]?.url ?? it.id;
+    const hand = curatedByUrl.get(url);
+    if (hand) {
+      if (it.sourceId === 'shugiin') shadowed.push({ bill: it, curatedId: hand.id });
+      continue;
+    }
+    const owner = seenUrl.get(url);
+    if (it.date < keepFrom(it) || (owner !== undefined && owner !== it.sourceId)) continue;
+    seenUrl.set(url, it.sourceId);
+    rest.push(it);
+  }
+  // 件数の上限を超えるときは、定型の発表の古いものから先に外す
+  rest.sort((a, b) => Number(!!a.noise) - Number(!!b.noise) || byNewest(a, b));
+  // 人が書いた動きが法案そのもの（最初のリンクが同じ経過のページ）なら、段階は実際の経過に合わせる
+  const live = new Map<string, UpdateItem>();
+  for (const s of shadowed) {
+    const hand = curated.find(c => c.id === s.curatedId);
+    if (!s.bill.stage || hand?.links[0]?.url !== s.bill.links[0]?.url) continue;
+    const before = live.get(s.curatedId);
+    if (!before || s.bill.date > before.date) live.set(s.curatedId, s.bill);
+  }
+  const hands = curated.map(c => (live.has(c.id) ? { ...c, stage: live.get(c.id)!.stage } : c));
+  const items = [...hands, ...rest.slice(0, LATEST_LIMIT)].sort(byNewest);
+  const kept = new Set(items.map(i => i.id));
+  return { items, touched: touched.filter(t => kept.has(t.id)), addedIds: addedIds.filter(id => kept.has(id)), shadowed };
+}
+
+/** 月ごとの保管用ファイルに、今回触った項目を重ねる。latest.json から落ちた古い項目も、ここには残る。 */
+export function writeArchive(dataDir: string, touched: UpdateItem[], now: Date): void {
+  const months = new Map<string, UpdateItem[]>();
+  for (const it of touched) {
+    const m = it.date.slice(0, 7);
+    months.set(m, [...(months.get(m) ?? []), it]);
+  }
+  for (const [month, list] of months) {
+    const file = join(dataDir, `updates/archive/${month}.json`);
+    const old = readJson<UpdatesFile>(file, { generatedAt: '', items: [] });
+    const byId = new Map(old.items.map(i => [i.id, i] as const));
+    for (const it of list) byId.set(it.id, it);
+    writeJson(file, { generatedAt: now.toISOString(), items: [...byId.values()].sort(byNewest) } satisfies UpdatesFile);
+  }
+}
+
+/** 題を、2文字ずつの組にする（空白と記号のちがいは見ない） */
+function pairs(title: string): Map<string, number> {
+  const t = title.normalize('NFKC').replace(/[\s\p{P}\p{S}]/gu, '');
+  const out = new Map<string, number>();
+  for (let i = 0; i < t.length - 1; i++) out.set(t.slice(i, i + 2), (out.get(t.slice(i, i + 2)) ?? 0) + 1);
+  return out;
+}
+
+/**
+ * 同じ知らせを、相手や様式を変えて出したものか：同じ発表元が同じ日に出した、題がほとんど同じ発表
+ * （種類は見ない。題の1語のちがいで種類が分かれることがある：「…予算使用の状況を…報告」と「…国庫の状況を…報告」）。
+ * 法律と税は見ない（「…法の一部を改正する法律」のように、別々の法律でも題がよく似る）
+ */
+export function sameNotice(a: UpdateItem, b: UpdateItem): boolean {
+  if (a.sourceId !== b.sourceId || a.date !== b.date) return false;
+  if ([a, b].some(i => i.type === 'law' || i.type === 'tax')) return false;
+  return alike(official(a), official(b));
+}
+
+/** 発表元が付けた題（AIが題を整えた項目は、もとの題） */
+const official = (i: UpdateItem) => i.originalTitle ?? i.title;
+
+/**
+ * 閣議の案件と、同じ日に府省が出した同じ件の発表か（閣議で決めたことは、たいてい府省も自分のページで発表する）：
+ * 府省の題（かっこの中は外す）の2文字の組の4分の3より多くが、閣議の案件の題に入っている。法律と税は見ない
+ */
+export function sameDecision(a: UpdateItem, b: UpdateItem): boolean {
+  if (a.date !== b.date || (a.sourceId === 'kakugi') === (b.sourceId === 'kakugi')) return false;
+  if ([a, b].some(i => i.type === 'law' || i.type === 'tax')) return false;
+  const [cabinet, other] = a.sourceId === 'kakugi' ? [a, b] : [b, a];
+  return within(official(other).normalize('NFKC').replace(/\([^()]*\)/g, ''), official(cabinet));
+}
+
+/** small の2文字の組の4分の3より多くが big に入っているか。small が短すぎる（組が6つに満たない）ときは、入っているとは見ない */
+export function within(small: string, big: string): boolean {
+  const x = pairs(small);
+  const y = pairs(big);
+  let n = 0;
+  let both = 0;
+  for (const [k, c] of x) { n += c; both += Math.min(c, y.get(k) ?? 0); }
+  return n >= 6 && both / n > 0.75;
+}
+
+/** 2つの題が、ほとんど同じか（2文字の組の4分の3より多くが重なる）。短すぎる題は、同じ文字の並びのときだけ */
+export function alike(a: string, b: string): boolean {
+  const x = pairs(a);
+  const y = pairs(b);
+  let nx = 0;
+  let ny = 0;
+  let both = 0;
+  for (const n of x.values()) nx += n;
+  for (const [k, n] of y) { ny += n; both += Math.min(n, x.get(k) ?? 0); }
+  if (nx < 4 || ny < 4) return a.normalize('NFKC').trim() === b.normalize('NFKC').trim();
+  return (2 * both) / (nx + ny) > 0.75;
+}
+
+/**
+ * 「きょうの国の動き」の3件。直近3日のうち、重要度の高いものから選ぶ。3件は別々のことにする（sameNotice・sameDecision）。
+ * 人が書いた当日分のまとめがあるときは、上書きしない。
+ */
+export function buildBriefing(items: UpdateItem[], prev: Briefing | null, now: Date): Briefing {
+  const today = jstDate(now);
+  if (prev && prev.method === 'curated' && prev.date >= today) return prev;
+  const from = addDays(today, -2);
+  const top: UpdateItem[] = [];
+  const ranked = items
+    .filter(i => !i.noise && i.importance >= 45 && i.date <= today && i.date >= from)
+    .sort((a, b) => b.importance - a.importance || b.date.localeCompare(a.date));
+  // 同じ知らせの、相手や様式だけがちがうもの（題がほとんど同じ）と、閣議の案件と同じ件の府省の発表は、1つだけにする。
+  // 3件は、別々のことにする。外したものと同じ件のものも外す（閣議の2つの報告のうち外したほうの、府省の発表など）
+  const covered: UpdateItem[] = [];
+  for (const i of ranked) {
+    if (top.length === 3) break;
+    if (!covered.some(t => sameNotice(t, i) || sameDecision(t, i))) top.push(i);
+    covered.push(i);
+  }
+  return {
+    date: today,
+    generatedAt: now.toISOString(),
+    method: top.some(t => t.enriched === 'ai') ? 'ai' : 'rules',
+    items: top.map(i => ({ id: i.id, text: i.enriched === 'rules' || !i.summary ? i.title : i.summary }))
+  };
+}
+
+/** 情報源ごとの調子（yukue/data/state/health.json）。フィードの引っ越しなど、続く失敗に気づくために持つ。 */
+export type HealthState = Record<string, { failures: number; lastOk?: string }>;
+
+/** 今回の結果を重ねて、その情報源の「続けて失敗した回数」と「最後に成功した日時」を返す。 */
+export function trackHealth(health: HealthState, id: string, ok: boolean, now: Date): { failures: number; lastOk?: string } {
+  const prev = health[id];
+  const next = ok ? { failures: 0, lastOk: now.toISOString() } : { failures: (prev?.failures ?? 0) + 1, ...(prev?.lastOk ? { lastOk: prev.lastOk } : {}) };
+  health[id] = next;
+  return next;
+}
+
+/**
+ * 実行の記録をまとめる。一部の情報源だけを実行した回でも、ほかの情報源の前回の記録が消えないようにする。
+ * order は登録順のID。登録から外した情報源の記録は捨てる。
+ */
+export function mergeReportSources(prev: RunReport | null, order: string[], current: SourceStatus[]): SourceStatus[] {
+  const now = new Map(current.map(s => [s.id, s] as const));
+  const before = new Map((prev?.sources ?? []).map(s => [s.id, s] as const));
+  return order.map(id => now.get(id) ?? before.get(id)).filter((s): s is SourceStatus => !!s);
+}
+
+/**
+ * 専用の読み方で作る項目のうち、項目に残っている値だけから、いまの決まりで作り直せるもの。
+ * null を返したものは、いまの決まりでは一覧に載せない（Jグランツの採択のあとの手続きなど）。
+ */
+const REDERIVE: Record<string, (item: UpdateItem) => UpdateItem | null> = {
+  jgrants: rederiveGrantItem,
+  kakugi: rederiveKakugiItem,
+  pubcomment: rederiveCaseItem,
+  shugiin: rederiveBillItem
+};
+
+/**
+ * 国会の議案の項目。成立・公布したものは、題を法律の名前にする（集めたときと同じ決まり。
+ * 成立を記録したあとは、経過が次に変わるまで読み直さないので、前の決まりで付けた題をここで直す）。AIや人が整えた題には触らない
+ */
+function rederiveBillItem(item: UpdateItem): UpdateItem {
+  if (item.enriched !== 'rules' || (item.stage?.label !== '成立' && item.stage?.label !== '公布')) return item;
+  const original = item.originalTitle ?? item.title;
+  const title = lawName(original);
+  if (title === item.title) return item;
+  return { ...item, title, ...(title !== original ? { originalTitle: original } : {}) };
+}
+
+/**
+ * 手元の項目に、いまの分類の規則を当て直す。通信はしない。収集のたびに前回までの一覧へ当てるほか、
+ * 規則を直したあとに reclassify コマンドで当てる。
+ * 対象は、規則で分類した項目（フィードや新着ページから集めたもの）と、Jグランツ・パブリック・コメントの項目。
+ * 閣議案件は、一般案件などの種類と段階を（公布・法律案・政令の欄は、欄で段階が決まるので触らない）。
+ * 国会の議案は、成立・公布したものの題だけを直す。人やAIが整えたものは触らない。
+ * changed は作り直して中身が変わったもの、removed は一覧から外したもの。
+ */
+export function reclassify(items: UpdateItem[], defs: Map<string, { ministry: string; boost?: number }>): { items: UpdateItem[]; changed: UpdateItem[]; removed: UpdateItem[] } {
+  const changed: UpdateItem[] = [];
+  const removed: UpdateItem[] = [];
+  const out: UpdateItem[] = [];
+  for (const item of items) {
+    const next = again(item, defs);
+    if (!next) { removed.push(item); continue; }
+    if (next === item || JSON.stringify(next) === JSON.stringify(item)) { out.push(item); continue; }
+    changed.push(next);
+    out.push(next);
+  }
+  return { items: out, changed, removed };
+}
+
+function again(item: UpdateItem, defs: Map<string, { ministry: string; boost?: number }>): UpdateItem | null {
+  const rederive = REDERIVE[item.sourceId];
+  if (rederive) return rederive(item);
+  const def = defs.get(item.sourceId);
+  if (!def || item.enriched !== 'rules') return item;
+  const c = classify({ title: item.title, summary: item.summary, ministry: def.ministry, boost: def.boost });
+  const next: UpdateItem = { ...item, type: c.type, theme: c.theme, importance: c.importance };
+  if (c.stage) next.stage = c.stage; else delete next.stage;
+  if (c.amount) next.amount = c.amount; else delete next.amount;
+  if (c.noise) next.noise = true; else delete next.noise;
+  return next;
+}
+
+/** 国会の議案の経過のページ。人が書いた動きの最初のリンクがこれなら、段階は実際の経過に合わせてある（mergeUpdates） */
+const BILL_PAGE_RE = /shugiin\.go\.jp\/.*\/keika\//;
+
+/**
+ * 人が書いた動き（updates/curated.json）を、手元の一覧に入っている写しへ当て直す。通信はしない。
+ * 一覧（updates/latest.json）は、人が書いた動きも入れた形で保存してあり、画面はそちらを読む。curated.json を直しても、
+ * 次に集めるまでは一覧の中の写しが古い文のままなので、reclassify コマンドでこれを当てる
+ * （CI は reclassify --check で、写しがずれたままの一覧を通さない）。
+ * - 写しは、curated.json の項目そのものにする。段階だけは、国会の議案の実際の経過に合わせてあることがあるので
+ *   （mergeUpdates）、最初のリンクが議案の経過のページなら、一覧にある段階を保つ
+ * - curated.json から消した項目は一覧からも外し、足した項目は一覧に入れる
+ * changed は中身が変わった（か、新しく入れた）写し、removed は外した写し。何も変わらなければ、もとの配列をそのまま返す。
+ */
+export function syncCurated(items: UpdateItem[], curated: UpdateItem[]): { items: UpdateItem[]; changed: UpdateItem[]; removed: UpdateItem[] } {
+  const stored = new Map(items.filter(i => i.sourceId === 'curated').map(i => [i.id, i] as const));
+  const changed: UpdateItem[] = [];
+  const hands = curated.map(c => {
+    const old = stored.get(c.id);
+    const next: UpdateItem = old?.stage && BILL_PAGE_RE.test(c.links[0]?.url ?? '') ? { ...c, stage: old.stage } : c;
+    if (old && JSON.stringify(old) === JSON.stringify(next)) return old;
+    changed.push(next);
+    return next;
+  });
+  const ids = new Set(curated.map(c => c.id));
+  const removed = [...stored.values()].filter(i => !ids.has(i.id));
+  if (!changed.length && !removed.length) return { items, changed, removed };
+  // 写しは、もとの位置で入れかえる（一覧のほかの項目の並びは動かさない）。新しく足した項目は、新しい順の位置に入れる
+  const byId = new Map(hands.map(h => [h.id, h] as const));
+  const out = items.flatMap(i => (i.sourceId !== 'curated' ? [i] : byId.has(i.id) ? [byId.get(i.id)!] : []));
+  for (const h of hands) {
+    if (stored.has(h.id)) continue;
+    const at = out.findIndex(x => byNewest(h, x) < 0);
+    out.splice(at < 0 ? out.length : at, 0, h);
+  }
+  return { items: out, changed, removed };
+}
+
+/** 月ごとの保管用ファイルの場所（古い月から） */
+function archiveFiles(dataDir: string): string[] {
+  const dir = join(dataDir, 'updates/archive');
+  try {
+    return readdirSync(dir).filter(f => /^\d{4}-\d{2}\.json$/.test(f)).sort().map(f => join(dir, f));
+  } catch {
+    return [];
+  }
+}
+
+/** 月ごとの保管用ファイルに入っている項目を、すべて読む。 */
+export function readArchive(dataDir: string): UpdateItem[] {
+  return archiveFiles(dataDir).flatMap(f => readJson<UpdatesFile>(f, { generatedAt: '', items: [] }).items);
+}
+
+/**
+ * 月ごとの保管用ファイルの項目にも、いまの規則を当て直す（reclassify コマンド。通信はしない）。
+ * 一覧から外れた項目も、規則を直したあとの分類にそろえる（前の規則の誤った段階を、保管用に残さない）。
+ * いまの規則では一覧に載せない項目（reclassify の removed）も、保管用からは外さず、そのまま残す。
+ * write が false のときは書き出さず、変わる項目を返すだけ。ファイルの作成日時（generatedAt）は進めない。
+ */
+export function reclassifyArchive(dataDir: string, defs: Map<string, { ministry: string; boost?: number }>, write: boolean): UpdateItem[] {
+  const changed: UpdateItem[] = [];
+  for (const file of archiveFiles(dataDir)) {
+    const data = readJson<UpdatesFile>(file, { generatedAt: '', items: [] });
+    const r = reclassify(data.items, defs);
+    if (!r.changed.length) continue;
+    changed.push(...r.changed);
+    if (!write) continue;
+    const next = new Map(r.changed.map(i => [i.id, i] as const));
+    writeJson(file, { generatedAt: data.generatedAt, items: data.items.map(i => next.get(i.id) ?? i) } satisfies UpdatesFile);
+  }
+  return changed;
+}
+
+/**
+ * 保管用ファイルから、一覧を作り直す。残す期間や件数の決まりを変えたあとに使う（通信はしない）。
+ * いまの一覧にある項目はそのまま生かし、一覧から外れていた項目を、いまの決まりで入れ直す。
+ */
+export function rebuildFromArchive(latest: UpdateItem[], curated: UpdateItem[], archived: UpdateItem[], now: Date): MergeResult {
+  const have = new Set(latest.map(i => i.id));
+  return mergeUpdates(latest, curated, archived.filter(a => !have.has(a.id) && a.sourceId !== 'curated'), now);
+}

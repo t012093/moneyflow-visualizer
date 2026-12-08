@@ -1,0 +1,64 @@
+import type { JGrant, UpdateItem } from '../../../shared/types.ts';
+import type { HttpState, PoliteClient } from '../http.ts';
+
+/** 法案の経過の出来事（提出、各院での議決、公布など）。at は、法案の段階の並び（steps）の何番目で起きたか */
+export interface BillEvent {
+  /** YYYY-MM-DD */
+  date: string;
+  at: number;
+  /** 「衆議院で可決」「公布（法律第87号）」など */
+  text: string;
+}
+
+/** 議案ごとの記録（yukue/data/state/gian.json の1件）。 */
+export interface BillState {
+  /** 前回の審議状況。変わったときだけ経過ページを取りに行く */
+  status: string;
+  /** 経過のページのURL */
+  url?: string;
+  /** 経過のページから読んだ出来事（古い順）。案件（matters.json）を組み立てるのに使う */
+  events?: BillEvent[];
+  /**
+   * 人が書いた動き（updates/curated.json）と同じ法案を指すため、一覧（latest.json）には出さない法案そのものの項目。
+   * 経過が変わらない回でも、人が書いた動きの段階をこれに合わせ、案件をこれから組み立てる
+   */
+  item?: UpdateItem;
+}
+
+/** 実行をまたいで持ち越す状態（yukue/data/state）。 */
+export interface CollectorState {
+  http: HttpState;
+  /** 処理ずみの目印（閣議の回、Jグランツの補助金など）→ 最初に見た日時 */
+  seen: Record<string, string>;
+  /** 議案ごとの前回の審議状況と、経過の出来事 */
+  gian: Record<string, BillState>;
+}
+
+export interface Ctx {
+  http: PoliteClient;
+  now: Date;
+  state: CollectorState;
+  log: (msg: string) => void;
+  /**
+   * 人が書いた動きが指している、議案の経過ページのURL。
+   * まだ出来事を記録していない法案なら、審議状況が変わっていなくても1回だけ経過を読む（案件を実際の経過から組み立てるため）
+   */
+  wantBills?: Set<string>;
+}
+
+export interface SourceResult {
+  items: UpdateItem[];
+  /** 相手から受け取った件数（重複や対象外を除く前） */
+  fetched: number;
+  /** 前回から中身が変わっていなかった（304、または同じ内容）ので、読み込みを省いた */
+  unchanged?: boolean;
+  grants?: JGrant[];
+}
+
+export interface Source {
+  id: string;
+  name: string;
+  kind: 'rss' | 'api' | 'html';
+  url: string;
+  run(ctx: Ctx): Promise<SourceResult>;
+}

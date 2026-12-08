@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="ja">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
+    <title>ゆくえ（仮称）</title>
+    <meta name="description" content="国の予算のゆくえと政策の動きを、府省が公表した資料から集めて、ひと目で分かる形にします。" />
+    <meta name="theme-color" content="#f2f4f8" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#0c1018" media="(prefers-color-scheme: dark)" />
+    <link
+      rel="icon"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Crect width='24' height='24' rx='6' fill='%23c8402d'/%3E%3Cpath d='M5 9.5c3.2 0 3.6 5 7 5s3.8-5 7-5' fill='none' stroke='%23fff' stroke-width='2.2' stroke-linecap='round'/%3E%3C/svg%3E"
+    />
+    <!-- 書体は、このサイトから配る（src/fonts.ts）。画面が使えるようになってから読み、それまでは CSS の代わりの書体で表示する -->
+    <!-- ビルドでは、文字コードの meta のすぐ下に、安全の決まり（Content-Security-Policy）と referrer の meta が入る（src/lib/csp.ts、vite.config.ts） -->
+    <!-- 下の style 要素は、スクリプトが届かないときの表示だけのもの。中身を変えても、ビルドが決まりのハッシュを作り直す -->
+    <!-- 10秒たっても画面ができなければ、「読み込んでいます…」を、読み込めていないことと読み込み直すリンクに変える。
+         遅い回線（速度を制限された電話など）でスクリプトが届くまでの数秒を、読み込めないと言わないための長さ -->
+    <!-- 画面の CSS も届かないときは、ブラウザーの色で出す（暗い色の設定なら暗く。画面の CSS が届けば、そちらが決める） -->
+    <style>
+      @media (prefers-color-scheme:dark){:root{color-scheme:dark}}
+      .boot{max-width:640px;margin:0 auto;padding:28px 16px;line-height:1.8}
+      .boot-name{font-weight:700;font-size:18px;margin:0 0 8px}
+      .boot-msg{display:grid;margin:0}
+      .boot-msg>span{grid-area:1/1}
+      .boot a{color:var(--accent,LinkText);font-weight:600;text-decoration:underline;text-underline-offset:3px}
+      .boot-late{visibility:hidden;animation:boot-late 0s 10s forwards}
+      .boot-wait{animation:boot-wait 0s 10s forwards}
+      @keyframes boot-late{to{visibility:visible}}
+      @keyframes boot-wait{to{visibility:hidden}}
+    </style>
+    <!-- スクリプトを止めたブラウザーでは、待っている・読み込めていない、の文を出さない（サイトの名前と、下の noscript の1行だけ） -->
+    <noscript><style>.boot-msg{display:none}</style></noscript>
+    <!-- 読み込み直すリンクを、いまのアドレスのまま（# より後も）読み込み直すようにする小さなファイル（public/reload.js）。画面のスクリプトを待たせない。
+         ビルドでまとめるものではないので、vite-ignore でそのまま残す（ビルドは、この印だけを外して書き出す） -->
+    <script src="./reload.js" async vite-ignore></script>
+  </head>
+  <body>
+    <!-- 画面ができたら、#root の中は画面に置きかわる。スクリプトが届かない（通信が切れた・古いページが残っていた）ときは、これが残る。
+         読み込み直すリンクは、public/reload.js が届けば、いまのアドレスのまま読み込み直す。届かなければ「?」のとおり
+         （ブラウザーに残った古いページではなく、置き場所から新しく取り直す。# より後は消える） -->
+    <div id="root"><div class="boot"><p class="boot-name">ゆくえ（仮称）</p><p class="boot-msg"><span class="boot-wait">読み込んでいます…</span><span class="boot-late">ページを読み込めていません。通信の状態を確かめて、<a href="?" data-reload>読み込み直してください</a>。</span></p></div></div>
+    <noscript>このページを表示するには、JavaScript を有効にしてください。</noscript>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

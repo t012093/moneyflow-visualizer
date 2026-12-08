@@ -1,0 +1,612 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { PAGE_SIZE, type ViewId } from '../content.ts';
+import { POOL_ID } from '../lib/flowModel.ts';
+import { readCond } from '../lib/watch.ts';
+import { fakeStorage, jgrant, makeModel, matter, program, update } from '../test/fixtures.ts';
+import { DATA_FILES } from '../data/load.ts';
+import { AppStore, applyProgramOf, currentFlow, findModeOf, viewFromHash, type Env } from './store.ts';
+
+function setup(opts: { hash?: string; overlay?: boolean; updates?: ReturnType<typeof update>[] } = {}) {
+  const env = {
+    hash: opts.hash ?? '',
+    overlay: opts.overlay ?? false,
+    readHash(): string {
+      return this.hash;
+    },
+    writeHash(view: ViewId): void {
+      this.hash = view;
+    },
+    isOverlay(): boolean {
+      return this.overlay;
+    },
+    now: () => new Date('2026-11-24T22:06:48.044Z')
+  } satisfies Env & { hash: string; overlay: boolean };
+  const model = makeModel({ updates: { generatedAt: '', items: opts.updates ?? [] } });
+  const store = new AppStore(model, env);
+  let changes = 0;
+  store.subscribe(() => changes++);
+  return { store, env, model, changes: () => changes };
+}
+
+describe('画面の切り替え（URL の #）', () => {
+  it('知らない名前はホーム。昔の #notes は「このサイトについて」', () => {
+    expect(viewFromHash('#flow')).toBe('flow');
+    expect(viewFromHash('about')).toBe('about');
+    expect(viewFromHash('#notes')).toBe('about');
+    expect(viewFromHash('')).toBe('home');
+    expect(viewFromHash('#なにか')).toBe('home');
+    expect(setup({ hash: 'updates' }).store.getState().view).toBe('updates');
+  });
+
+  it('go は画面と # の両方を変える。# が変わったら、その画面にする', () => {
+    const { store, env, changes } = setup();
+    store.go('find');
+    expect(store.getState().view).toBe('find');
+    expect(env.hash).toBe('find');
+    store.show('#me');
+    expect(store.getState().view).toBe('me');
+    const before = changes();
+    store.show('#me');
+    expect(changes()).toBe(before);
+  });
+});
+
+describe('お金の流れ', () => {
+  it('最初は、いちばん上の使いみちをえらんでいる', () => {
+    const { store, model } = setup();
+    const flow = currentFlow(model, store.getState());
+    expect(flow.isRoot).toBe(true);
+    expect(flow.node?.id).toBe('social');
+  });
+
+  it('えらんである使いみちをもう一度押すと、内訳に進む', () => {
+    const { store, model } = setup();
+    const defense = model.root.cols[2]!.nodes.find(n => n.id === 'defense')!;
+    store.pickNode(defense);
+    expect(store.getState()).toMatchObject({ sel: 'defense', path: [] });
+    store.pickNode(defense);
+    expect(store.getState()).toMatchObject({ sel: 'defense', path: ['defense'] });
+    const flow = currentFlow(model, store.getState());
+    expect(flow.isRoot).toBe(false);
+    expect(flow.model.key).toBe('defense');
+    // 内訳のない使いみちは、何度押しても進まない
+    const debt = model.root.cols[2]!.nodes.find(n => n.id === 'debt')!;
+    store.toRoot();
+    store.pickNode(debt);
+    store.pickNode(debt);
+    expect(store.getState()).toMatchObject({ sel: 'debt', path: [] });
+  });
+
+  it('財源や一般会計を押しても、内訳には進まない', () => {
+    const { store, model } = setup();
+    const pool = model.root.cols[1]!.nodes[0]!;
+    store.pickNode(pool);
+    store.pickNode(pool);
+    expect(store.getState()).toMatchObject({ sel: POOL_ID, path: [] });
+  });
+
+  it('「全体」に戻ると、開いていた使いみちをえらび直す', () => {
+    const { store, model } = setup();
+    store.drill('defense');
+    store.selectNode('f-equip');
+    expect(currentFlow(model, store.getState()).node?.name).toBe('装備品の購入・開発');
+    store.selectNode('f-base');
+    expect(currentFlow(model, store.getState()).node).toMatchObject({ id: 'f-base', kind: 'item' });
+    store.toRoot();
+    expect(store.getState()).toMatchObject({ sel: 'defense', path: [] });
+  });
+
+  it('ほかの画面から項目を指して開く（使いみち・財源・内訳の項目）', () => {
+    const { store, env } = setup({ hash: 'home' });
+    store.setMode('table');
+    // 内訳を開くときは、図の上で開いたときと同じ決まり：いちばん大きい内訳をえらび、アドレスはその内訳（#flow/f-equip）
+    store.selectFlow('defense', { drill: true });
+    expect(store.getState()).toMatchObject({ view: 'flow', sel: 'f-equip', path: ['defense'], mode: 'flow', arg: 'f-equip' });
+    expect(env.hash).toBe('flow/f-equip');
+    // 開かないときは、全体の図でその分野（#flow/defense）
+    store.selectFlow('defense');
+    expect(store.getState()).toMatchObject({ sel: 'defense', path: [], arg: 'defense' });
+    expect(env.hash).toBe('flow/defense');
+    store.selectFlow('bond');
+    expect(store.getState()).toMatchObject({ sel: 'bond', path: [] });
+    store.selectFlow('s-care');
+    expect(store.getState()).toMatchObject({ sel: 's-care', path: ['social'] });
+    // 内訳のない使いみちは、drill を指定しても全体の図のまま
+    store.selectFlow('debt', { drill: true });
+    expect(store.getState()).toMatchObject({ sel: 'debt', path: [] });
+    // 知らないIDでも止まらない
+    store.selectFlow('nothing');
+    expect(store.getState().view).toBe('flow');
+  });
+
+  it('図にないIDをえらんでいたら、最初の項目に読みかえる', () => {
+    const { store, model } = setup();
+    store.selectNode('zzz');
+    expect(currentFlow(model, store.getState()).node?.id).toBe('social');
+    store.drill('defense');
+    store.selectNode('zzz');
+    expect(currentFlow(model, store.getState()).node?.id).toBe('defense');
+  });
+});
+
+describe('政策の動き', () => {
+  const many = [
+    ...Array.from({ length: 150 }, (_, i) => update({ id: `u${i}`, date: '2026-11-24', importance: 200 - i })),
+    update({ id: 'noise', date: '2026-11-23', noise: true })
+  ];
+
+  it('1件を開くと、絞り込みを外し、その件が出るところまで件数をふやす', () => {
+    const { store } = setup({ updates: many });
+    store.setUpType('law');
+    store.setUpQuery('なにか');
+    expect(store.getState().upLimit).toBe(PAGE_SIZE);
+    store.openUpdate('u130');
+    expect(store.getState()).toMatchObject({
+      view: 'updates',
+      upType: 'all',
+      upTheme: 'all',
+      upQuery: '',
+      upAll: false,
+      openUp: 'u130',
+      upLimit: PAGE_SIZE * 3
+    });
+    expect(store.getState().reveal).toMatchObject({ kind: 'up', id: 'u130' });
+    const n = store.getState().reveal!.n;
+    store.openUpdate('u130');
+    expect(store.getState().reveal!.n).toBe(n + 1);
+  });
+
+  it('ふだん外している発表を開くときは、「すべての発表を表示」にする', () => {
+    const { store } = setup({ updates: many });
+    store.openUpdate('noise');
+    expect(store.getState()).toMatchObject({ upAll: true, openUp: 'noise', upLimit: PAGE_SIZE * 3 });
+  });
+
+  it('絞り込みを変えると、件数は最初の60件に戻る', () => {
+    const { store } = setup({ updates: many });
+    store.moreUpdates();
+    expect(store.getState().upLimit).toBe(PAGE_SIZE * 2);
+    store.setUpTheme('social');
+    expect(store.getState()).toMatchObject({ upTheme: 'social', upLimit: PAGE_SIZE, openUp: null });
+    store.showUpdates('law', 'なにか');
+    expect(store.getState()).toMatchObject({ view: 'updates', upType: 'law', upTheme: 'all' });
+    store.toggleUp('u1');
+    store.toggleUp('u1');
+    expect(store.getState().openUp).toBeNull();
+  });
+});
+
+describe('制度をさがす・申請の準備', () => {
+  it('設定がまだなら「すべての制度」。Jグランツは設定がなくても出せる', () => {
+    const { store } = setup();
+    expect(findModeOf(store.getState())).toBe('all');
+    store.setFindMode('jgrants');
+    expect(store.getState().view).toBe('find');
+    expect(findModeOf(store.getState())).toBe('jgrants');
+    store.usePreset('person');
+    expect(store.getState().findMode).toBe('match');
+    expect(findModeOf(store.getState())).toBe('match');
+    store.showPrograms('biz');
+    expect(store.getState()).toMatchObject({ aud: 'biz', findMode: 'all' });
+    store.showPrograms('だれか', true);
+    expect(store.getState()).toMatchObject({ aud: 'all', findMode: 'match' });
+  });
+
+  it('申請の準備：記録を作り、段階と入力を残す', () => {
+    const { store, model } = setup();
+    // 制度をえらぶ前は、どの制度でもない（最初の制度を代わりに出さない）。一覧にない制度・申請の準備ができない制度も同じ
+    expect(applyProgramOf(model, store.getState())).toBeNull();
+    expect(applyProgramOf(model, { applyId: 'nope' })).toBeNull();
+    expect(applyProgramOf(model, { applyId: 'juten' })).toBeNull();
+    store.startApply('jidou');
+    expect(store.getState()).toMatchObject({ view: 'apply', applyId: 'jidou' });
+    expect(applyProgramOf(model, store.getState())?.id).toBe('jidou');
+    expect(store.getState().apps.jidou).toEqual({ step: 0, checks: {}, q1: '', q2: '', draft: {}, done: '' });
+    store.setStep('jidou', 1);
+    store.setCheck('jidou', 'id', true);
+    store.setStep('jidou', 9);
+    expect(store.getState().apps.jidou).toMatchObject({ step: 3, checks: { id: true } });
+    // 提出した日は、日本時間の日付（UTC では 11月24日 22時）
+    store.setDone('jidou', true);
+    expect(store.getState().apps.jidou?.done).toBe('11月25日');
+    store.setDone('jidou', false);
+    expect(store.getState().apps.jidou?.done).toBe('');
+    // 下書きの質問がない制度では、下書きは作らない
+    expect(store.makeDraft('jidou')).toBe('none');
+  });
+
+  it('設定を消すと、申請の記録も消える', () => {
+    const { store } = setup();
+    store.usePreset('biz');
+    store.startApply('jidou');
+    store.wipe();
+    expect(store.getState().pf.kind).toBe('');
+    expect(store.getState().apps).toEqual({});
+  });
+
+  it('項目は、値が変わったときだけ保存する', () => {
+    const { store, changes } = setup();
+    expect(store.setProfileField('pref', '東京都')).toBe(true);
+    const before = changes();
+    expect(store.setProfileField('pref', '東京都')).toBe(false);
+    expect(changes()).toBe(before);
+    store.toggleKind('person');
+    store.toggleKid('pre');
+    store.toggleKid('none');
+    expect(store.getState().pf).toMatchObject({ kind: 'person', pref: '東京都', kids: ['none'] });
+    store.toggleKind('person');
+    expect(store.getState().pf.kind).toBe('');
+  });
+});
+
+describe('AIに聞く の開閉', () => {
+  it('広い画面では最初から開く。狭い画面では閉じておく', () => {
+    expect(setup({ overlay: false }).store.getState().dock).toBe(true);
+    expect(setup({ overlay: true }).store.getState().dock).toBe(false);
+  });
+
+  it('ボタンで開いたときだけ、入力欄にフォーカスを移す', () => {
+    const { store } = setup({ overlay: true });
+    store.setDock(true);
+    expect(store.getState()).toMatchObject({ dock: true, focusAsk: 0 });
+    store.setDock(false);
+    store.setDock(true, true);
+    expect(store.getState()).toMatchObject({ dock: true, focusAsk: 1 });
+  });
+});
+
+describe('ウォッチ', () => {
+  let ls: ReturnType<typeof fakeStorage>;
+  beforeEach(() => {
+    ls = fakeStorage();
+    vi.stubGlobal('localStorage', ls);
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  const LAW = ['検討', '閣議決定', '国会審議', '成立', '公布', '施行'];
+  const updates = [
+    update({ id: 'gian:a', date: '2026-11-20', type: 'law', sourceId: 'shugiin', importance: 75, title: '議案A', stage: { steps: LAW, index: 2, label: '衆議院で審議中' } }),
+    update({ id: 'mof:1', date: '2026-11-21', type: 'news', title: '発表', deadline: '2026-12-10' }),
+    update({ id: 'curated:hosei2', date: '2026-11-24', type: 'budget', title: '補正予算の編成を指示', sourceId: 'curated', enriched: 'curated' })
+  ];
+  let clock = new Date('2026-12-02T03:00:00.000Z');
+  function make(over: Parameters<typeof makeModel>[0] = {}) {
+    const env: Env = { readHash: () => '', writeHash: () => undefined, isOverlay: () => false, now: () => clock };
+    const model = makeModel({
+      updates: { generatedAt: '', items: updates },
+      jgrants: { generatedAt: '', items: [jgrant({ id: 'j1', title: '省エネ補助金', start: '2026-11-20', end: '2026-12-10' }), jgrant({ id: 'j2', title: '受付の終わった補助金', end: '2026-11-30' })] },
+      ...over
+    });
+    return { store: new AppStore(model, env), model };
+  }
+
+  it('はじめての人は、何もウォッチしていない。前回見た日時は、はじめて開いた日時', () => {
+    clock = new Date('2026-12-02T03:00:00.000Z');
+    const { store } = make();
+    expect(store.getState().watch).toEqual({ matters: [], conds: [], deadlines: [], follow: [], seen: '2026-12-02T03:00:00.000Z' });
+    expect(store.watchSummary().changes).toEqual([]);
+    // 何もしなければ、保存もしない
+    expect(ls.data.has('yukue.watch')).toBe(false);
+  });
+
+  it('案件を足す・やめる。動きのIDでも、その動きだけの案件として足せる。段階の控えも残す', () => {
+    const { store } = make();
+    expect(store.toggleMatter('gian:a')).toBe(true);
+    expect(store.watchMatter('gian:a')).toBe(false);
+    expect(store.watchMatter('mof:1')).toBe(true);
+    expect(store.watchMatter('どこにもない')).toBe(false);
+    expect(store.getState().watch.matters).toEqual([
+      { id: 'gian:a', cur: 2, title: '議案A' },
+      { id: 'mof:1', cur: 0, title: '発表' }
+    ]);
+    expect(store.isWatching('gian:a')).toBe(true);
+    expect(store.toggleMatter('gian:a')).toBe(false);
+    expect(store.getState().watch.matters.map(m => m.id)).toEqual(['mof:1']);
+    expect(JSON.parse(ls.data.get('yukue.watch')!).matters).toEqual([{ id: 'mof:1', cur: 0, title: '発表' }]);
+  });
+
+  it('待ち受けを足す。同じ条件がすでにあれば、足さずにそれを返す。消せる', () => {
+    const { store } = make();
+    const a = store.addCondition(readCond('生成AIの補助金'));
+    const b = store.addCondition(readCond('生成ＡＩの補助金'));
+    expect(b.id).toBe(a.id);
+    const c = store.addCondition(readCond('省エネの補助金'));
+    expect(store.getState().watch.conds.map(x => x.q)).toEqual(['省エネの補助金', '生成AIの補助金']);
+    store.removeCondition(c.id);
+    expect(store.getState().watch.conds.map(x => x.q)).toEqual(['生成AIの補助金']);
+  });
+
+  it('締切：締切のあるものだけ足せる。名前と日付の控えを持つ', () => {
+    const { store } = make();
+    expect(store.toggleDeadline('jg:j1')).toBe(true);
+    expect(store.toggleDeadline('up:mof:1')).toBe(true);
+    expect(store.toggleDeadline('up:gian:a')).toBe(false);
+    expect(store.toggleDeadline('jg:nothing')).toBe(false);
+    expect(store.getState().watch.deadlines).toEqual([
+      { key: 'jg:j1', title: '省エネ補助金', date: '2026-12-10' },
+      { key: 'up:mof:1', title: '発表', date: '2026-12-10' }
+    ]);
+    expect(store.isDeadlineWatched('jg:j1')).toBe(true);
+    expect(store.toggleDeadline('jg:j1')).toBe(false);
+    expect(store.getState().watch.deadlines.map(d => d.key)).toEqual(['up:mof:1']);
+  });
+
+  it('締切：同じ補助金は、Jグランツ・制度・動きのどの入口から押しても1つ。どこでも「ウォッチ中」になる', () => {
+    const JG = 'https://www.jgrants-portal.go.jp/subsidy/j1';
+    const { store } = make({
+      updates: { generatedAt: '', items: [...updates, update({ id: 'curated:j1', type: 'grant', title: '省エネ補助金、受付中', deadline: '2026-12-10', links: [{ name: 'Jグランツ', url: JG }] })] },
+      programs: [program({ id: 'p1', name: '省エネ補助金', deadline: '2026-12-10', link: { name: 'Jグランツ', url: JG } })]
+    });
+    expect(store.toggleDeadline('up:curated:j1')).toBe(true);
+    expect(store.getState().watch.deadlines).toEqual([{ key: 'jg:j1', title: '省エネ補助金', date: '2026-12-10' }]);
+    for (const k of ['jg:j1', 'prog:p1', 'up:curated:j1']) expect(store.isDeadlineWatched(k), k).toBe(true);
+    // 別の入口から押すと、やめる
+    expect(store.toggleDeadline('prog:p1')).toBe(false);
+    expect(store.getState().watch.deadlines).toEqual([]);
+  });
+
+  it('控えの題がAIの題なら、足したとき・「確認しました」のときに印（ai）も書く。データから消えても、締切の札と案件の札がその印を使う', () => {
+    const AI = update({ id: 'pc:ai', date: '2026-12-01', type: 'system', title: 'AIの題：省令の改正案、意見を募集', enriched: 'ai', deadline: '2026-12-19', stage: { steps: ['検討', '意見募集', '決定'], index: 1, label: '意見募集' } });
+    const { store } = make({ updates: { generatedAt: '', items: [...updates, AI] } });
+    expect(store.watchMatter('pc:ai')).toBe(true);
+    expect(store.toggleDeadline('up:pc:ai')).toBe(true);
+    expect(store.watchMatter('mof:1')).toBe(true);
+    const saved = JSON.parse(ls.data.get('yukue.watch')!) as { matters: unknown[]; deadlines: unknown[] };
+    expect(saved.matters).toEqual([
+      { id: 'pc:ai', cur: 1, title: AI.title, ai: true },
+      { id: 'mof:1', cur: 0, title: '発表' }
+    ]);
+    expect(saved.deadlines).toEqual([{ key: 'up:pc:ai', title: AI.title, date: '2026-12-19', ai: true }]);
+    // 印の無い前の控えも、データにあるうちに「確認しました」を押せば、印が付く
+    ls.data.set('yukue.watch', JSON.stringify({ matters: [{ id: 'pc:ai', cur: 0, title: AI.title }], conds: [], deadlines: [], follow: [], seen: clock.toISOString() }));
+    const again = make({ updates: { generatedAt: '', items: [...updates, AI] } }).store;
+    again.markSeen();
+    expect(again.getState().watch.matters).toEqual([{ id: 'pc:ai', cur: 1, title: AI.title, ai: true }]);
+    // 動きが一覧から消えたあと：締切の札は控えの題と印で
+    const gone = make().store;
+    expect(gone.getState().watch.matters).toEqual([{ id: 'pc:ai', cur: 1, title: AI.title, ai: true }]);
+    ls.data.set('yukue.watch', JSON.stringify({ ...JSON.parse(ls.data.get('yukue.watch')!), deadlines: saved.deadlines }));
+    const tiles = make().store.watchSummary().deadlines;
+    expect(tiles.map(t => [t.title, t.c, t.ai])).toEqual([[AI.title, null, true]]);
+  });
+
+  it('案件の一覧ができる前に動きのIDでウォッチしたものは、読み込むときに、その動きを含む案件にそろえる', () => {
+    ls.data.set('yukue.watch', JSON.stringify({ matters: [{ id: 'curated:hosei2', cur: 0, title: '補正予算の編成を指示' }], conds: [], deadlines: [], follow: [], seen: clock.toISOString() }));
+    const hosei = matter({ id: 'm:hosei2', title: '令和8年度 第2次補正予算', updateIds: ['curated:hosei2'] });
+    const { store, model } = make({ matters: { generatedAt: '', items: [hosei] } });
+    expect(store.getState().watch.matters.map(m => m.id)).toEqual(['m:hosei2']);
+    expect(store.isWatching(model.matterIdOf('curated:hosei2'))).toBe(true);
+    // 動きのIDで引いても、その案件
+    expect(model.matterOf('curated:hosei2')?.id).toBe('m:hosei2');
+    expect(store.watchSummary().matters.map(v => v.m?.id)).toEqual(['m:hosei2']);
+  });
+
+  it('読み込み直しても残る。保存された値がこわれていれば、空から始める', () => {
+    const first = make();
+    first.store.watchMatter('gian:a');
+    first.store.addCondition(readCond('省エネの補助金'));
+    first.store.toggleDeadline('jg:j1');
+    first.store.toggleFollow('social');
+    first.store.toggleFollow('industry');
+    first.store.toggleFollow('social');
+    const again = make().store.getState().watch;
+    expect(again).toEqual(first.store.getState().watch);
+    expect(again.follow).toEqual(['industry']);
+    ls.data.set('yukue.watch', '{こわれた');
+    expect(make().store.getState().watch.matters).toEqual([]);
+    ls.data.set('yukue.watch', JSON.stringify({ matters: 'x', conds: [{ q: 3 }], deadlines: null, follow: 'social', seen: 1 }));
+    expect(make().store.getState().watch).toEqual({ matters: [], conds: [], deadlines: [], follow: [], seen: clock.toISOString() });
+  });
+
+  it('変化：前回より後の出来事と、近づいた締切。「確認しました」で0件にし、段階の控えもそろえる', () => {
+    clock = new Date('2026-11-10T00:00:00.000Z');
+    const { store } = make({
+      matters: {
+        generatedAt: '',
+        items: [
+          matter({ id: 'm:hosei2', title: '第2次補正予算', cur: 1, updateIds: ['curated:hosei2'], events: [{ date: '2026-11-24', at: 0, text: '編成を指示' }, { date: '2026-11-28', at: 1, text: '政府案を決定' }] })
+        ]
+      }
+    });
+    store.watchMatter('m:hosei2');
+    store.toggleDeadline('jg:j1');
+    // 3週間あとに開く（開いたままのタブなら、タブがまた見えたときか0時に、ストアが日付をそろえる：checkDay）
+    clock = new Date('2026-12-02T03:00:00.000Z');
+    store.checkDay();
+    const sum = store.watchSummary();
+    // 新しい順：近づいた締切（日付は締切の日、12/10）、政府案の決定（11/28）、編成の指示（11/24）
+    expect(sum.changes.map(c => [c.key, c.date])).toEqual([
+      ['jg:j1', '2026-12-10'],
+      ['ev:m:hosei2:1', '2026-11-28'],
+      ['ev:m:hosei2:0', '2026-11-24']
+    ]);
+    expect(store.watchSummary()).toBe(sum);
+    store.markSeen();
+    expect(store.watchSummary().changes).toEqual([]);
+    expect(store.getState().watch).toMatchObject({ seen: '2026-12-02T03:00:00.000Z', matters: [{ id: 'm:hosei2', cur: 1 }] });
+  });
+
+  it('動きのIDから、それが属する案件を引いて足す', () => {
+    const { store, model } = make({ matters: { generatedAt: '', items: [matter({ id: 'm:hosei2', title: '第2次補正予算', updateIds: ['curated:hosei2'] })] } });
+    expect(model.matterIdOf('curated:hosei2')).toBe('m:hosei2');
+    store.toggleMatter(model.matterIdOf('curated:hosei2'));
+    expect(store.getState().watch.matters.map(m => m.id)).toEqual(['m:hosei2']);
+  });
+
+  it('すべて消す', () => {
+    const { store } = make();
+    store.watchMatter('gian:a');
+    store.toggleFollow('social');
+    store.clearWatch();
+    expect(store.getState().watch).toMatchObject({ matters: [], conds: [], deadlines: [], follow: [] });
+    expect(ls.data.has('yukue.watch')).toBe(false);
+  });
+
+  it('ウォッチの画面を開き、指した相手まで動かす。Jグランツの1件は、受付中の一覧で見せる', () => {
+    const { store } = make();
+    store.showWatch('wm-gian:a');
+    expect(store.getState()).toMatchObject({ view: 'watch', reveal: { kind: 'watch', id: 'wm-gian:a' } });
+    store.showJGrant('j1');
+    expect(store.getState()).toMatchObject({ view: 'find', findMode: 'jgrants', jgQuery: '', reveal: { kind: 'jg', id: 'j1' } });
+  });
+});
+
+describe('起動のあとに届いたファイル（replaceModel）', () => {
+  let ls: ReturnType<typeof fakeStorage>;
+  beforeEach(() => {
+    ls = fakeStorage();
+    vi.stubGlobal('localStorage', ls);
+  });
+  afterEach(() => vi.unstubAllGlobals());
+
+  const env = (hash: string): Env => ({ readHash: () => hash, writeHash: () => undefined, isOverlay: () => false, now: () => new Date('2026-12-02T03:00:00.000Z') });
+  const waiting = { waiting: [DATA_FILES.matters] };
+  const landed = { matters: { generatedAt: '', items: [matter({ id: 'm:hosei2', title: '第2次補正予算' })] } };
+
+  it('アドレスの案件（#watch/案件）がまだ届いていなければ、届いたときに見せる。読む人が何もしていなければ', () => {
+    const store = new AppStore(makeModel(waiting), env('watch/m:hosei2'));
+    expect(store.getState()).toMatchObject({ view: 'watch', arg: 'm:hosei2', reveal: null });
+    const next = makeModel(landed);
+    store.replaceModel(next, { reveal: true });
+    expect(store.model).toBe(next);
+    expect(store.getState().reveal).toMatchObject({ kind: 'watch', id: 'wa-m:hosei2' });
+  });
+
+  it('読む人が先に操作していたら（打った文字・押したもの）、届いても動かさず、打った文字もそのまま', () => {
+    const store = new AppStore(makeModel(waiting), env('watch/m:hosei2'));
+    store.setJgQuery('省エネ');
+    store.replaceModel(makeModel(landed), { reveal: true });
+    expect(store.getState()).toMatchObject({ view: 'watch', jgQuery: '省エネ', reveal: null });
+    // reveal が false（画面ができてから、キー・ポインター・スクロールがあった）ときも動かさない
+    const quiet = new AppStore(makeModel(waiting), env('watch/m:hosei2'));
+    quiet.replaceModel(makeModel(landed), { reveal: false });
+    expect(quiet.getState().reveal).toBeNull();
+  });
+
+  it('ほかの画面へ移っていたら、もどっても前のアドレスの相手には動かさない', () => {
+    const store = new AppStore(makeModel(waiting), env('watch/m:hosei2'));
+    store.go('home');
+    store.replaceModel(makeModel(landed), { reveal: true });
+    expect(store.getState()).toMatchObject({ view: 'home', reveal: null });
+  });
+
+  it('届いたあとも、変化のまとめは作り直す（前の model のまとめを使い回さない）', () => {
+    // 前に追っていた案件（案件のファイルにだけあるもの）。ファイルが届くまでは、中身が分からない
+    ls.setItem('yukue.watch', JSON.stringify({ matters: [{ id: 'm:hosei2', cur: 0, title: '第2次補正予算' }], conds: [], deadlines: [], follow: [], seen: '2026-12-01T00:00:00.000Z' }));
+    const store = new AppStore(makeModel(waiting), env(''));
+    const before = store.watchSummary();
+    expect(before.matters.map(v => [v.w.id, !!v.m])).toEqual([['m:hosei2', false]]);
+    store.replaceModel(makeModel(landed));
+    const after = store.watchSummary();
+    expect(after).not.toBe(before);
+    expect(after.matters.map(v => v.m?.title)).toEqual(['第2次補正予算']);
+  });
+
+  it('「もう一度読み込む」は、App.tsx がわたした読み直しに、そのファイルの名前でたのむ', () => {
+    const retryFile = vi.fn();
+    const store = new AppStore(makeModel(), env(''), { retryFile });
+    store.retryFile('jgrants');
+    expect(retryFile).toHaveBeenCalledWith('jgrants');
+    // わたされていなければ、何もしない
+    expect(() => new AppStore(makeModel(), env('')).retryFile('run')).not.toThrow();
+  });
+});
+
+describe('開いたままのタブで日付が変わる（checkDay）', () => {
+  let ls: ReturnType<typeof fakeStorage>;
+  beforeEach(() => {
+    ls = fakeStorage();
+    vi.stubGlobal('localStorage', ls);
+  });
+  afterEach(() => vi.unstubAllGlobals());
+
+  /** 日本時間の 12月4日 23:59:30 から始まる時計と、日付の見張り（onDayCheck）の受け口 */
+  function tab(hash = '') {
+    const t = { now: new Date('2026-12-04T14:59:30.000Z'), check: null as (() => void) | null, stopped: 0 };
+    const env: Env = {
+      readHash: () => hash,
+      writeHash: () => undefined,
+      isOverlay: () => false,
+      now: () => t.now,
+      onDayCheck: fn => {
+        t.check = fn;
+        return () => t.stopped++;
+      }
+    };
+    const model = makeModel({
+      updates: { generatedAt: '', items: [update({ id: 'pc:1', type: 'system', deadline: '2026-12-04' })] },
+      jgrants: { generatedAt: '', items: [jgrant({ id: 'j1', end: '2026-12-05' })] },
+      waiting: [DATA_FILES.matters]
+    });
+    const store = new AppStore(model, env);
+    let changes = 0;
+    store.subscribe(() => changes++);
+    return { store, t, changes: () => changes };
+  }
+
+  it('きょうは、開いたときの日本時間の日付。時計が進んでも、そろえるまでは同じ（1つの画面に2つの「きょう」を出さない）', () => {
+    const { store, t, changes } = tab();
+    expect(store.getState().today).toBe('2026-12-04');
+    const sum = store.watchSummary();
+    t.now = new Date('2026-12-04T15:00:01.000Z');
+    expect(store.getState().today).toBe('2026-12-04');
+    expect(store.watchSummary()).toBe(sum);
+    expect(changes()).toBe(0);
+  });
+
+  it('日付が変わっていれば、1回の知らせで入れかえる。変わっていなければ、何もしない（描き直さない）', () => {
+    const { store, t, changes } = tab();
+    store.checkDay();
+    expect(changes()).toBe(0);
+    t.now = new Date('2026-12-04T15:00:00.000Z');
+    store.checkDay();
+    expect(store.getState().today).toBe('2026-12-05');
+    expect(changes()).toBe(1);
+    store.checkDay();
+    expect(changes()).toBe(1);
+  });
+
+  it('入れかえても、開いている項目・打った文字・絞り込みはそのまま。ウォッチのまとめは、新しい日付で作り直す', () => {
+    const { store, t } = tab();
+    store.openUpdate('pc:1');
+    store.setUpQuery('意見');
+    store.setJgQuery('省エネ');
+    store.toggleDeadline('jg:j1');
+    const before = store.watchSummary();
+    expect(before.deadlines.map(d => d.left)).toEqual([1]);
+    const was = store.getState();
+    t.now = new Date('2026-12-04T15:00:00.050Z');
+    store.checkDay();
+    const now = store.getState();
+    expect(now).toMatchObject({ today: '2026-12-05', view: was.view, openUp: 'pc:1', upQuery: '意見', jgQuery: '省エネ', upLimit: was.upLimit, watch: was.watch });
+    const after = store.watchSummary();
+    expect(after).not.toBe(before);
+    expect(after.deadlines.map(d => d.left)).toEqual([0]);
+  });
+
+  it('届くのを待っているアドレスの相手（#watch/案件）は、日付が変わっても残す（読む人の操作ではないので）', () => {
+    const { store, t } = tab();
+    const s = new AppStore(makeModel({ waiting: [DATA_FILES.matters] }), {
+      readHash: () => 'watch/m:hosei2',
+      writeHash: () => undefined,
+      isOverlay: () => false,
+      now: () => t.now
+    });
+    t.now = new Date('2026-12-05T01:00:00.000Z');
+    s.checkDay();
+    s.replaceModel(makeModel({ matters: { generatedAt: '', items: [matter({ id: 'm:hosei2', title: '第2次補正予算' })] } }), { reveal: true });
+    expect(s.getState().reveal).toMatchObject({ kind: 'watch', id: 'wa-m:hosei2' });
+    expect(store.getState().today).toBe('2026-12-04');
+  });
+
+  it('ブラウザーの見張り（onDayCheck）に checkDay をわたし、dispose でやめる', () => {
+    const { store, t } = tab();
+    t.now = new Date('2026-12-05T08:00:00.000Z');
+    t.check?.();
+    expect(store.getState().today).toBe('2026-12-05');
+    store.dispose();
+    expect(t.stopped).toBe(1);
+  });
+});

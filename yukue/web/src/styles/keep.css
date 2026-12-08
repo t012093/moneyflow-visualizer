@@ -1,0 +1,82 @@
+/* このブラウザーに保存できていないこと（components/Unsaved.tsx）と、画面全体の受け皿（components/ShellBoundary.tsx） */
+
+/* 画面の左下の小さな印。狭い画面では、下のタブの上。開く中身は、文書の順では印のあと、見た目は印の上（order） */
+.keep{position:fixed;z-index:54;left:max(16px,env(safe-area-inset-left,0px));bottom:calc(16px + env(safe-area-inset-bottom,0px));display:grid;justify-items:start;gap:8px;width:max-content;max-width:min(360px,calc(100vw - 32px));pointer-events:none}
+.keep > *{pointer-events:auto}
+.keep-mark{display:inline-flex;align-items:center;gap:7px;min-height:36px;padding:0 10px 0 12px;border-radius:18px;border:1px solid var(--seal);background:var(--surface);color:var(--ink);font-size:12.5px;font-weight:600;box-shadow:var(--shadow);white-space:nowrap}
+.keep-mark .ic{width:13px;height:13px;color:var(--ink-3);transform:rotate(-90deg);transition:transform .15s}
+.keep-mark[aria-expanded="true"] .ic{transform:rotate(90deg)}
+.keep-dot{display:inline-block;flex:none;width:8px;height:8px;border-radius:50%;background:var(--seal)}
+.keep-pane{order:-1;display:grid;gap:8px;padding:12px 14px;border:1px solid var(--line);border-radius:12px;background:var(--surface);box-shadow:var(--shadow);font-size:12.5px;line-height:1.6;color:var(--ink-2)}
+.keep-pane[hidden]{display:none}
+.keep-pane-h{font-weight:700;color:var(--ink)}
+.keep-act{display:flex;flex-wrap:wrap;gap:8px}
+.keep-msg{font-size:12px;color:var(--ink-2)}
+.keep-msg:empty{display:none}
+@media (max-width:919.98px){
+  .keep{bottom:calc(var(--tab-h) + env(safe-area-inset-bottom,0px) + 12px)}
+}
+@media (prefers-reduced-motion:reduce){.keep-mark .ic{transition:none}}
+
+/* 操作したところに出す1行 */
+.keep-note{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;padding:10px 12px;border:1px solid var(--seal);border-radius:10px;background:color-mix(in srgb,var(--seal) 6%,var(--surface))}
+.keep-note-t{display:flex;align-items:baseline;gap:8px;flex:1 1 240px;min-width:0;font-size:13px;color:var(--ink)}
+.keep-note-t .keep-dot{transform:translateY(-1px)}
+.keep-note .keep-msg{flex-basis:100%}
+/* ボタンの並び（折り返す横並び）の中：並びの最後に、幅いっぱいで（components/WatchBits.tsx） */
+.keep-note.keep-in{order:1;flex:1 1 100%;min-width:0}
+/* 「待ち受けています」の行：保存できていないときは、チェックのかわりに朱の点 */
+.chk .keep-dot{margin:7px 4px 0}
+
+/* 「AIに聞く」の答えの下の「ファイルに保存」 */
+.keep-chat .act{color:var(--ink);background:var(--surface);border:1px solid var(--seal)}
+.keep-chat .keep-msg{flex-basis:100%}
+
+/* 画面全体の受け皿。サイトの名前は、どの幅でも出す（ふだんのナビは 360px 未満で名前をしまい、印だけにする） */
+.hdr .shell-failed-brand .brand-name,.hdr .shell-failed-brand .brand-seal{display:block}
+.shell-failed-arm{display:grid;gap:10px;padding:12px 14px;border:1px solid var(--line);border-radius:12px;background:var(--surface)}
+.shell-failed .shell-failed-go{border-color:var(--seal);color:var(--seal)}
+.shell-failed-msg:empty{display:none}
+
+/* 置き場所ごとの間（ウォッチ・申請の準備では見出しの下、マイページでは「保存する場所」の文） */
+.vh ~ .keep-note,.life ~ .keep-note{margin:0 0 18px;max-width:880px}
+.fd-store-off{color:var(--ink)}
+.fd-store-off .keep-dot{margin-top:7px}
+
+/* 印が出ているあいだは、ページの終わりが印に隠れないように、下をあける。
+   キーボードで進んだ先も、印に隠れないように（ページ全体のスクロールに効く。印の高さ 36px と、下からの間） */
+body:has(.keep) .shell,body:has(.keep-float > .keep-stale:not(:empty)) .shell{padding-bottom:104px}
+html:has(.keep),html:has(.keep-float > .keep-stale:not(:empty)){scroll-padding-bottom:64px}
+@media (max-width:919.98px){
+  body:has(.keep) .shell,body:has(.keep-float > .keep-stale:not(:empty)) .shell{padding-bottom:calc(var(--tab-h) + 88px)}
+  html:has(.keep),html:has(.keep-float > .keep-stale:not(:empty)){scroll-padding-bottom:calc(var(--tab-h) + env(safe-area-inset-bottom,0px) + 60px)}
+}
+
+/* ほかのタブで内容が変わっていたので、押した操作をしなかったときの1行（components/Unsaved.tsx の StaleLine）。出すときだけ中身が入る */
+.keep-stale:empty{display:none}
+p.keep-stale{padding:8px 12px;border:1px solid var(--line);border-radius:10px;background:var(--surface-2);scroll-margin-top:calc(var(--header-h) + env(safe-area-inset-top,0px) + 8px);scroll-margin-bottom:16px}
+/* 押した印・ボタンのすぐ下に出す1行（申請の準備） */
+.keep-stale.keep-at{margin:8px 0 10px}
+.needs li > .keep-stale.keep-at{margin:0 0 10px 28px}
+.keep-stale-t{display:flex;align-items:flex-start;gap:8px;font-size:13px;line-height:1.6;color:var(--ink)}
+.keep-stale-t .ic{flex:none;width:15px;height:15px;margin-top:3px;color:var(--accent)}
+/* ボタンの並び（折り返す横並び）の中：並びの最後に、幅いっぱいで */
+.keep-stale.keep-in{order:1;flex:1 1 100%;min-width:0}
+.vh ~ .keep-stale,.life ~ .keep-stale{margin:0 0 18px;max-width:880px}
+/* 「AIに聞く」の入力欄の上の切りかえのすぐあと */
+.ch-pf .keep-stale{margin:6px 14px 0}
+/* 操作したところが言わなかったときに、画面の左下（印があれば、その上）に出す1行 */
+.keep-float{position:fixed;z-index:54;left:max(16px,env(safe-area-inset-left,0px));bottom:calc(16px + env(safe-area-inset-bottom,0px));max-width:min(360px,calc(100vw - 32px))}
+.keep-float .keep-stale{background:var(--surface);box-shadow:var(--shadow)}
+body:has(.keep) .keep-float{bottom:calc(60px + env(safe-area-inset-bottom,0px))}
+@media (max-width:919.98px){
+  .keep-float{bottom:calc(var(--tab-h) + env(safe-area-inset-bottom,0px) + 12px)}
+  body:has(.keep) .keep-float{bottom:calc(var(--tab-h) + env(safe-area-inset-bottom,0px) + 56px)}
+}
+/* 書けなかった下書き（views/ApplyView.tsx。答えを待つあいだに、ほかのタブで記録が変わった）。入れるか捨てるかを決めてもらう */
+.fd-kept{display:grid;gap:8px;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--surface-2);font-size:13px;line-height:1.6;color:var(--ink-2)}
+.fd-kept b{color:var(--ink)}
+.fd-kept .fd-pane{background:var(--surface)}
+.life ~ .fd-kept{margin:0 0 18px;max-width:880px}
+/* マイページ：横に並んだ項目（.f-row）の1つで言うときは、その並びの幅いっぱいで、操作した項目のすぐあと */
+.f-row > .keep-stale{grid-column:1/-1}

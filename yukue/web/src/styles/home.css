@@ -1,0 +1,150 @@
+/* ---------- ホーム（HomeView）。幅の切り替えは、本文の幅（container main）で決める ---------- */
+.home{display:grid;grid-template-columns:minmax(0,1fr);gap:22px}
+/* 短い説明は、ことばの切れ目で折り返し、1〜2文字だけの行を作らない（「当初予／算」「レビュ／ー）」のように切らない） */
+.hm-fy,.fig-s,.home-fresh,.home .empty,.ag-m{word-break:auto-phrase;text-wrap:pretty}
+
+/* 何のサイトか、と、まとめてさがす欄 */
+/* 欄の幅は本文の幅にあわせる（入力欄のもとの幅で、320px の画面からはみ出さないように） */
+.home-hero{display:grid;grid-template-columns:minmax(0,1fr);gap:12px;padding-top:2px}
+.home-id{font-family:var(--font-display);font-weight:700;font-size:clamp(19px,calc(1.4vw + 14px),30px);line-height:1.35;letter-spacing:.03em;text-wrap:balance;font-feature-settings:"palt"}
+.home-sx{max-width:680px}
+.home-sx-box{display:flex;align-items:center;gap:8px;min-height:50px;padding:5px 5px 5px 14px;border:1px solid var(--line-2);border-radius:13px;background:var(--surface);color:var(--ink-3)}
+.home-sx-box:focus-within{border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-wash)}
+.home-sx-box > .ic{flex:none}
+.home-sx-inp{flex:1 1 auto;width:0;min-width:0;height:38px;border:0;background:none;color:var(--ink);font-size:16px;outline:none}
+.home-sx-inp::placeholder{color:var(--ink-3)}
+.home-sx-inp::-webkit-search-cancel-button{cursor:pointer}
+.home-sx .home-sx-go{flex:none;min-height:40px;padding:0 16px}
+
+/* お金の流れ：総額と、8つの使いみちを1本の帯に */
+.home-money{display:grid;grid-template-columns:minmax(0,1fr);gap:14px;padding:16px 16px 14px;min-width:0}
+.hm-head{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:baseline;gap:2px 12px;min-width:0}
+.hm-h{font-size:14px;font-weight:700}
+.hm-h a{display:inline-flex;align-items:center;gap:4px;min-height:32px;color:var(--ink)}
+.hm-h a:hover{color:var(--accent)}
+.hm-h .ic{width:15px;height:15px;color:var(--ink-3)}
+.hm-fy{grid-column:1;font-size:12px;color:var(--ink-3)}
+.hm-total{grid-column:2;grid-row:1 / span 2;align-self:end;justify-self:end;line-height:1;white-space:nowrap}
+.hm-total b{font-size:clamp(36px,calc(2vw + 28px),52px);font-weight:600;letter-spacing:-.01em;font-variant-numeric:tabular-nums}
+.hm-total small{font-size:15px;font-weight:600;margin-left:.2em}
+.hm-chg{grid-column:1 / -1;display:flex;flex-wrap:wrap;align-items:baseline;gap:0 6px;font-size:12.5px;color:var(--ink-2);margin-top:6px}
+.hm-chg b{font-weight:600;color:var(--ink)}
+.hm-chg-l{color:var(--ink-3)}
+.hm-chart{display:grid;gap:8px;min-width:0}
+.hm-lead{display:flex;flex-wrap:wrap;align-items:baseline;gap:0 8px;font-size:12.5px;color:var(--ink-2)}
+.hm-lead-n{font-weight:700;color:var(--ink);font-size:13.5px}
+.hm-bar{display:flex;gap:2px;height:30px;border-radius:8px;overflow:hidden;background:var(--plane)}
+.hm-seg{display:block;flex-basis:0;min-width:4px;transition:filter .15s}
+.hm-seg:hover{filter:brightness(1.1)}
+.hm-legend{list-style:none;margin:2px 0 0;padding:0;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 14px}
+.hm-legend a{display:grid;grid-template-columns:8px minmax(0,1fr) auto;align-items:center;gap:0 8px;min-height:36px;padding:3px 0;border-bottom:1px solid var(--line);color:var(--ink)}
+.hm-legend .dot{width:8px;height:8px}
+.hm-legend a:hover .hm-ln{color:var(--accent)}
+.hm-ln{font-size:13px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.hm-lv{font-size:13px;font-weight:600;white-space:nowrap;text-align:right;font-variant-numeric:tabular-nums}
+.hm-lv small{font-size:10.5px;font-weight:500;margin-left:1px;color:var(--ink-2)}
+.hm-ls{grid-column:2 / -1;font-size:11px;color:var(--ink-3);line-height:1.3;margin-top:-2px}
+/* 出典（総額と使いみちの資料と、前年度との比較の資料）。新しいタブで開く */
+.hm-src{grid-column:1 / -1;display:flex;flex-wrap:wrap;align-items:center;gap:8px 8px;min-width:0}
+.hm-src-l{font-size:11px;color:var(--ink-3)}
+.hm-src .srcl{max-width:100%;white-space:normal;overflow-wrap:anywhere;line-height:1.45}
+
+/* 動きのまとめ */
+.brief{display:grid;gap:10px;min-width:0}
+.brief-h{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:2px 12px}
+.brief-h .sec-h{margin-bottom:0}
+.brief-list{border-top:1px solid var(--line)}
+.brief-item{display:grid;grid-template-columns:10px minmax(0,1fr);gap:2px 12px;width:100%;padding:11px 0;border-bottom:1px solid var(--line);text-align:left}
+.brief-item .dot{margin-top:.55em}
+.brief-t{font-size:14.5px;font-weight:600;line-height:1.6;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;line-clamp:2;overflow:hidden}
+.brief-item:hover .brief-t{color:var(--accent)}
+.brief-m{grid-column:2;font-size:12px;color:var(--ink-3)}
+.brief-foot{display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center;font-size:12px;color:var(--ink-3)}
+.brief-foot .lnk{font-size:12.5px;min-height:32px;display:inline-flex;align-items:center}
+
+/* ウォッチ中の動きと、締切と予定 */
+.home-low{display:grid;grid-template-columns:minmax(0,1fr);gap:28px}
+.home-low > section{min-width:0}
+.follow-chips{margin-bottom:12px}
+.home-follow{margin-top:18px}
+
+.ag-list{list-style:none;margin:0;padding:0;border-top:1px solid var(--line)}
+.ag-row{display:grid;grid-template-columns:62px minmax(0,1fr);gap:0 14px;align-items:start;padding:10px 0;border-bottom:1px solid var(--line);color:var(--ink)}
+a.ag-row:hover .ag-t{color:var(--accent)}
+.ag-left{display:grid;grid-template-columns:auto auto auto;justify-content:start;align-items:baseline;gap:0 2px;white-space:nowrap;color:var(--ink-2)}
+.ag-left small{font-size:11px}
+.ag-left b{font-size:19px;font-weight:600;line-height:1.1;color:var(--ink);font-variant-numeric:tabular-nums}
+.ag-left b.ag-today{font-size:14px;grid-column:1 / -1}
+.ag-left[data-near="true"] b{color:var(--seal)}
+.ag-fuzzy b{font-size:12.5px;font-weight:600;color:var(--ink-2)}
+.ag-track{grid-column:1 / -1;display:block;height:3px;margin-top:5px;border-radius:2px;background:var(--line);overflow:hidden;width:56px}
+.ag-track > i{display:block;height:100%;border-radius:2px;background:var(--ink-3)}
+.ag-left[data-near="true"] .ag-track > i{background:var(--seal)}
+.ag-main{display:grid;gap:1px;min-width:0}
+.ag-t{font-size:13.5px;font-weight:600;line-height:1.5;overflow-wrap:anywhere}
+.ag-m{font-size:12px;color:var(--ink-3);overflow-wrap:anywhere}
+.ag-more{display:inline-flex;align-items:center;margin-top:10px;font-size:12.5px;min-height:32px;text-align:left}
+
+/* 事業と支出先、制度・補助金：数を2つずつ、1行に1つ（読み込む前も同じ2行の高さ。数が来ても下が動かない） */
+.home-figs{display:grid;grid-template-columns:minmax(0,1fr);gap:12px}
+.fig-card{display:grid;align-content:start;gap:8px;padding:14px 16px;min-width:0}
+.fig-h{display:flex;align-items:center;gap:7px;font-size:14px;font-weight:700}
+.fig-h .ic{width:17px;height:17px;color:var(--ink-3)}
+.fig-n{display:grid;gap:2px;align-content:start;min-height:70px}
+.fig-n > span{display:flex;align-items:baseline;gap:5px;min-width:0}
+.fig-n b{font-size:28px;font-weight:600;line-height:1.2;font-variant-numeric:tabular-nums;white-space:nowrap}
+.fig-n small{font-size:12px;color:var(--ink-2);min-width:0}
+.fig-n [data-near="true"] b{color:var(--seal)}
+.fig-s{font-size:12px;color:var(--ink-3);line-height:1.6}
+.fig-acts{display:flex;flex-wrap:wrap;align-items:center;gap:6px 14px;min-width:0}
+.fig-go{font-size:12.5px;min-height:32px;display:inline-flex;align-items:center;text-align:left}
+.fig-fail{display:grid;gap:4px;justify-items:start;align-content:start;min-height:70px;font-size:13px;color:var(--ink-2)}
+
+/* データの新しさ（静かな数行）：記録ごとに、いつ・いくつの情報源から */
+.home-fresh{display:grid;grid-template-columns:auto minmax(0,1fr);align-items:start;gap:4px 8px;font-size:12px;color:var(--ink-3);padding-top:8px;border-top:1px solid var(--line)}
+.home-fresh > .ic{width:14px;height:14px;margin-top:3px}
+.hf-list{list-style:none;margin:0;padding:0;display:grid;gap:2px;min-width:0}
+.hf-list li{display:flex;flex-wrap:wrap;align-items:baseline;gap:0 8px;min-width:0}
+.hf-list b{font-weight:600;color:var(--ink-2)}
+.hf-list .lnk{font-size:12px}
+.home-fresh > .lnk{grid-column:2;justify-self:start;font-size:12px;min-height:32px;display:inline-flex;align-items:center}
+
+/* 指で押すものは、狭い画面と指で操作する端末では 44px 以上（見た目の大きさは変えず、押せる範囲を上下に広げる。
+   文の中のリンクと出典の札は、ふちの外に、上下あわせて 44px の範囲を重ねる） */
+@media (max-width:759.98px),(pointer:coarse){
+  .hm-h a,.brief-foot .lnk,.ag-more,.fig-go,.home-fresh > .lnk{min-height:44px}
+  .home .sec-more,.home .empty .lnk,.home .cap .lnk,.hf-list .lnk,.home .srcl{position:relative}
+  .home .sec-more::after,.home .empty .lnk::after,.home .cap .lnk::after,.hf-list .lnk::after,.home .srcl::after{content:"";position:absolute;left:-4px;right:-4px;top:calc(50% - 22px);bottom:calc(50% - 22px)}
+  .hm-src,.fig-acts{row-gap:22px}
+  .home .chip{min-height:44px}
+}
+
+/* とても狭い幅（360px 以下の画面）：総額は見出しの下に置き、使いみちは1列にする（名前を切らない） */
+@container main (max-width:339.98px){
+  .hm-head{grid-template-columns:minmax(0,1fr)}
+  .hm-total{grid-column:1;grid-row:auto;justify-self:start;margin-top:4px}
+  .hm-legend{grid-template-columns:minmax(0,1fr)}
+}
+@container main (min-width:600px){
+  .hm-legend{grid-template-columns:repeat(4,minmax(0,1fr))}
+  .home-figs{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+@container main (min-width:860px){
+  /* 広い幅：きょうの動きとウォッチを左、締切と予定を右に並べる（.home-low は、並べ方の上では無いものとして扱う） */
+  .home{grid-template-columns:minmax(0,1fr) minmax(0,1fr);grid-template-rows:auto auto auto 1fr auto auto;grid-template-areas:"hero hero" "money money" "brief agenda" "watch agenda" "figs figs" "fresh fresh";gap:28px 36px}
+  .home-hero{grid-area:hero}
+  .home-money{grid-area:money}
+  .brief{grid-area:brief}
+  .home-low{display:contents}
+  .home-watch{grid-area:watch;align-self:start}
+  .home-agenda{grid-area:agenda;align-self:start}
+  .home-figs{grid-area:figs}
+  .home-fresh{grid-area:fresh}
+  .home-money{grid-template-columns:minmax(200px,2fr) minmax(0,7fr);gap:24px;padding:18px 20px 16px;align-items:start}
+  .hm-head{grid-template-columns:minmax(0,1fr)}
+  .hm-total{grid-column:1;grid-row:auto;justify-self:start;margin-top:8px}
+  .hm-chg{margin-top:8px}
+  .hm-chg-l{flex-basis:100%}
+  .hm-bar{height:36px}
+}
+@media (prefers-reduced-motion:reduce){.hm-seg{transition:none}}

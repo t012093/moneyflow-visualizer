@@ -1,0 +1,92 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { addDays, amountText, capLimit, choOf, dedupeSources, field, fmtCho, fmtOku, fmtYen, looserTerms, norm, perPerson, score, terms, todayJst } from '../src/text.ts';
+
+test('文字合わせ：全角・半角、大文字・小文字、カタカナ・ひらがなをそろえる', () => {
+  assert.equal(norm('ﾎｼﾞｮｷﾝ'), norm('ほじょきん'));
+  assert.equal(norm('ホジョキン'), 'ほじょきん');
+  assert.equal(norm('ＡＩ・デジタル'), 'ai・でじたる');
+  assert.equal(norm('１２３'), '123');
+  // 長音や記号はそのまま
+  assert.equal(norm('ゼロエミッション'), 'ぜろえみっしょん');
+});
+
+test('検索のことば：空白（全角も）と読点で区切り、重なりを除く', () => {
+  assert.deepEqual(terms('子育て　補助金'), ['子育て', '補助金']);
+  assert.deepEqual(terms('消費税、法案 消費税'), ['消費税', '法案']);
+  assert.deepEqual(terms('  '), []);
+  assert.deepEqual(terms(undefined), []);
+});
+
+test('合い方の点数：すべてのことばを含むときだけ点が付き、重い欄ほど高い', () => {
+  const fields = [field('飲食料品の消費税率を1%に下げる法案', 3), field('内閣提出の法案', 1)];
+  assert.ok(score(fields, terms('消費税 法案')) > 0);
+  assert.equal(score(fields, terms('消費税 存在しないことば')), 0);
+  assert.ok(score([field('消費税', 3)], ['消費税']) > score([field('消費税', 1)], ['消費税']));
+  // ことばがなければ、すべて合う
+  assert.equal(score(fields, []), 1);
+});
+
+test('件数の上限：既定10、最大30、1より小さくしない', () => {
+  assert.equal(capLimit(undefined), 10);
+  assert.equal(capLimit(100), 30);
+  assert.equal(capLimit(0), 1);
+  assert.equal(capLimit(7.6), 8);
+});
+
+test('金額の書き方', () => {
+  assert.equal(fmtCho(39.06), '39.1兆円');
+  assert.equal(fmtCho(0.6519), '6,519億円');
+  // 予算の金額：公表の正確な金額（億円）を億円に四捨五入。1兆円からは兆円の小数1桁
+  assert.equal(fmtOku(456.46721), '456億円');
+  assert.equal(fmtOku(8156), '8,156億円');
+  assert.equal(fmtOku(9999.6), '1.0兆円');
+  assert.equal(fmtOku(23456.95), '2.3兆円');
+  assert.equal(fmtOku(1223092.47035), '122.3兆円');
+  assert.equal(fmtOku(0.3), '1億円未満');
+  assert.equal(fmtOku(0), '0億円');
+  // 項目の金額：正確な金額が v と合えばそれから。なければ（または合わなければ）v を兆円のまま（億円にしない）
+  assert.equal(amountText({ v: 0.05, exact: { oku: 456.46721 } }), '456億円');
+  assert.equal(choOf({ v: 0.05, exact: { oku: 456.46721 } }), 0.045646721);
+  assert.equal(amountText({ v: 0.05 }), '0.05兆円');
+  assert.equal(amountText({ v: 0.05, exact: { oku: 700 } }), '0.05兆円');
+  assert.equal(choOf({ v: 0.05, exact: { oku: 700 } }), 0.05);
+  assert.equal(amountText({ v: 2.35, exact: { oku: 23456.95 } }), '2.3兆円');
+  assert.equal(amountText({ v: 2.35 }), '2.4兆円');
+  assert.equal(fmtYen(34928000), '3,493万円');
+  assert.equal(fmtYen(590000000), '5.9億円');
+  assert.equal(fmtYen(153463000000), '1,535億円');
+  assert.equal(fmtYen(14713709478000), '14.7兆円');
+  assert.equal(fmtYen(9800), '9,800円');
+  assert.equal(fmtYen(null), null);
+  assert.equal(perPerson(39.06, 122430000), '約31.9万円');
+});
+
+test('日付：日本時間のきょうと、日数の足し算', () => {
+  // 日本時間では、UTC の 15時から次の日になる
+  assert.equal(todayJst(new Date('2026-12-01T14:59:59Z')), '2026-12-01');
+  assert.equal(todayJst(new Date('2026-12-01T15:00:00Z')), '2026-12-02');
+  assert.equal(addDays('2026-12-30', 3), '2027-01-02');
+  assert.equal(addDays('2026-12-02', -7), '2026-11-25');
+});
+
+test('出典：同じURLは1つにまとめ、https でないものは外す', () => {
+  const out = dedupeSources([
+    { name: 'A', url: 'https://example.com/a' },
+    { name: 'A2', url: 'https://example.com/a' },
+    { name: 'B', url: 'http://example.com/b' },
+    { name: '', url: 'https://example.com/c' }
+  ]);
+  assert.deepEqual(out, [
+    { name: 'A', url: 'https://example.com/a' },
+    { name: 'https://example.com/c', url: 'https://example.com/c' }
+  ]);
+});
+
+test('ゆるめた探し直し：終わりの「費」を外す', () => {
+  assert.deepEqual(looserTerms(['防衛費']), ['防衛']);
+  assert.deepEqual(looserTerms(['社会保障費', '年金']), ['社会保障', '年金']);
+  assert.equal(looserTerms(['年金']), null, 'ゆるめられることばがない');
+  assert.equal(looserTerms(['経費'.slice(1)]), null, '「費」だけは外さない');
+  assert.equal(looserTerms(['旅費']), null, '外すと1字になるものは外さない');
+});

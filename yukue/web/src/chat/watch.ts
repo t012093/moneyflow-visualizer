@@ -1,0 +1,592 @@
+/**
+ * 「AIに聞く」のうち、ウォッチに関わる聞き方。ほかの聞き方より先に、手元の規則で答える（デザインのファイル design/yukue-sample/index.html の watchAnswer にあたる）。
+ *   ・「〜は、その後どうなった？」……案件の進み具合と、まだ決まっていないこと（「この件」なら、政策の動きで開いている項目）
+ *   ・「〜が決まったら教えて」……その案件をウォッチに足す（決まっていない点の名前が入っていれば、その点を答える）
+ *   ・「〜が出たら教えて」「〜を待ち受けたい」……条件にして待ち受ける（近い条件がすでにあれば、それを使う）
+ *   ・「締切が近いものは？」「いま何をウォッチしている？」「待ち受けって何？」
+ * 「出たら」を含むだけの質問（「補助金が出たらどうなる？」）は、頼みごととしては受け取らない。
+ */
+import { fileNames, fileUnsure, fileWaits, watchNeeds } from '../data/fileState.ts';
+import { callProgram } from '../lib/callProgram.ts';
+import { eventDateLabel } from '../lib/dates.ts';
+import { filterJGrants } from '../lib/jgrants.ts';
+import { isMoving, nextStepName } from '../lib/matters.ts';
+import {
+  BASIS,
+  byDeadline,
+  COND_FIELDS,
+  COND_LABELS,
+  deadlinePhrase,
+  deadlineRank,
+  deadlineTile,
+  exampleConditions,
+  gapNote,
+  hitsOf,
+  isFreshEvent,
+  isSavable,
+  jgrantKey,
+  nearCondition,
+  noAudNote,
+  readCond,
+  readsNothing,
+  standPhrase,
+  summarizeWatch,
+  type Condition,
+  type DeadlineTile,
+  type WatchState,
+  type WatchSummary,
+  wordMissMoreText,
+  wordMissesOf,
+  wordMissText,
+  wordMissWholeText,
+  wordLines
+} from '../lib/watch.ts';
+import type { Matter, OpenPoint, SourceLink } from '../types.ts';
+// AIが整理した点に添える「（AIが整理）」（画面の札・段階の線の札と同じ定数から作ったもの）
+import { AI_ARRANGED_TEXT } from '../components/UpdateBits.tsx';
+import { AI_MARK_TEXT, aiWritten, matterAi, matterCall, matterStepName, safeLinks, stepLabel, type CallState } from '../lib/updates.ts';
+import { argText } from '../state/route.ts';
+import { retryAct } from './actions.ts';
+import type { ChatContext, ChatReply } from './types.ts';
+
+const WHEN_NEW = /出たら|でたら|始まったら/;
+const WHEN_SET = /決まったら|きまったら|分かったら|わかったら|進んだら|動いたら|動きがあったら|成立したら|施行されたら/;
+
+/** 「この件」「それ」など、名前のかわりの言い方 */
+const vague = (s: string): boolean => !s || /^(これ|この|それ|その|あれ)/.test(s);
+/** 決まっていない点の短い名前。段階の線の札と同じ名前（s）を使い、無ければ問いのかっこの前（「規模（総額）」→「規模」） */
+export const ptName = (o: Pick<OpenPoint, 'q' | 's'>): string => o.s?.trim() || (o.q.split(/[（(]/)[0] ?? o.q);
+
+/** 問いの中の、意味のある語（「介護報酬・障害福祉報酬の改定」→「介護報酬」「障害福祉報酬」）。3文字以上で、ありふれたことばは除く */
+const pointWords = (q: string): string[] =>
+  q
+    .normalize('NFKC')
+    .split(/[（）()「」、・のをはがにとやへでなど\s]+/)
+    .filter(w => w.length >= 3 && !GENERIC.test(w));
+
+/**
+ * 質問が、その決まっていない点の名前を言っているか。
+ * 札の短い名前（「燃料油」「日程」）、問いのかっこの前（「規模」）、問いの中の意味のある語（「介護報酬」）のどれかが入っていればよい
+ */
+export function mentionsPoint(question: string, o: Pick<OpenPoint, 'q' | 's'>): boolean {
+  const q = question.normalize('NFKC');
+  const names = [o.s?.trim() ?? '', o.q.split(/[（(]/)[0]?.trim() ?? '', ...pointWords(o.q)].map(x => x.normalize('NFKC'));
+  return names.some(n => n.length >= 2 && q.includes(n));
+}
+
+/**
+ * a の from から to までと t とで、続けて同じ文字の並びの長さ。all は、いちばん長いもの。
+ * named は、そのうち、名前の字（mask が true の字）を2字以上ふくむものの、いちばん長いもの（無ければ0）
+ */
+function runs(a: string, from: number, to: number, t: string, mask: readonly boolean[]): { all: number; named: number } {
+  let all = 0;
+  let named = 0;
+  for (let i = from; i < to; i++) {
+    for (let j = 0; j < t.length; j++) {
+      let k = 0;
+      let m = 0;
+      while (i + k < to && j + k < t.length && a[i + k] === t[j + k]) {
+        if (mask[i + k]) m++;
+        k++;
+      }
+      if (k > all) all = k;
+      if (m >= 2 && k > named) named = k;
+    }
+  }
+  return { all, named };
+}
+
+/** 名前の言い方を区切る助詞など（「商法の改正案」→「商法」「改正案」） */
+const NAME_SEP = /及び|並びに|について|に関する|[のはがをにとやへで、・]/g;
+/** それだけでは、どの案件か決められないことば */
+const GENERIC = /^(法律|法案|法律案|改正|改正案|改正法|一部|予算|予算案|補助金|助成金|制度|措置|案件|案|件|政府|国会)$/;
+
+/**
+ * 名前の言い方の字のうち、名前の字（true）。待ち受けの条件の読み方（readCond）が、ことばとして残した字だけで、
+ * 種類・対象・地域・添えことばとして読んだ字（「AIの補助金」の「の補助金」、「子育ての給付」の「の給付」、「中小企業の」）と、
+ * ありふれたことば（GENERIC）の字は、名前の字にしない。名前にじかに付いた種類（「外国出願補助金」「B型肝炎ウイルス感染者給付金」の
+ * 「補助金」「給付金」）は、readCond が名前ごと残すので、名前の字。どこを読むかは readCond の決まりのまま（ここで書き直さない）
+ */
+function nameMask(b: string): boolean[] {
+  const mask = new Array<boolean>(b.length).fill(false);
+  const up = b.toUpperCase();
+  // 大文字にすると字の数が変わるもの（「ß」など）は、字の場所が合わないので、どの字も名前の字とみなす（これまでの見方）
+  if (up.length !== b.length) return mask.fill(true);
+  for (const w of readCond(b).words) {
+    const f = w.normalize('NFKC').toUpperCase().replace(/\s/g, '');
+    if (f.length < 2 || GENERIC.test(f)) continue;
+    for (let i = up.indexOf(f); i >= 0; i = up.indexOf(f, i + 1)) mask.fill(true, i, i + f.length);
+  }
+  return mask;
+}
+
+/**
+ * 質問の中の名前が、案件の題にどれだけ似ているか（文字の数）を、題ごとに返す。名前の言い方（body）の読み（nameMask）は1回だけ。
+ * 続けて同じ文字の並びの長さと、名前を区切った語ごとの重なりの合計の、大きいほう。どちらも、名前の字（nameMask）が2字以上
+ * 重なるときだけ数える。種類やありふれたことばだけの重なり（「AIの補助金」と「…外国出願補助金」の「補助金」、「子育ての給付」と
+ * 「B型肝炎の給付金…」の「の給付」、「AIの法律」と「…の法律」）では、どの案件とも決めない（待ち受けの条件として読む）。
+ * 語ごとの合計には、名前の字が重なる語があれば、ありふれたことばの重なりも足す
+ * （「商法の改正案」は「商法及び国際海上物品運送法の一部を改正する法律案」に、「商法」2文字＋「改正」2文字で似ている）。
+ */
+export function nameScorer(body: string): (title: string) => number {
+  const b = body.normalize('NFKC').replace(/\s/g, '');
+  const mask = nameMask(b);
+  // 名前を区切った語の、はじめと終わり
+  const segs: [number, number][] = [];
+  let from = 0;
+  for (const s of b.matchAll(NAME_SEP)) {
+    segs.push([from, s.index]);
+    from = s.index + s[0].length;
+  }
+  segs.push([from, b.length]);
+  return title => {
+    const t = title.normalize('NFKC').replace(/\s/g, '');
+    let parts = 0;
+    let distinct = false;
+    for (const [s, e] of segs) {
+      if (e - s < 2) continue;
+      const n = runs(b, s, e, t, mask);
+      if (n.all < 2) continue;
+      parts += n.all;
+      if (n.named) distinct = true;
+    }
+    return Math.max(runs(b, 0, b.length, t, mask).named, distinct ? parts : 0);
+  };
+}
+
+function summaryOf(ctx: ChatContext): WatchSummary {
+  const { model, state, today } = ctx;
+  return summarizeWatch(state.watch, model.watchIndex, { matterOf: model.matterOf, themeName: model.themeName }, today);
+}
+
+const isWatched = (ctx: ChatContext, id: string): boolean => ctx.state.watch.matters.some(m => m.id === id);
+
+/**
+ * 案件のファイル（matters.json）が、まだ届いていない（waiting）・読めなかった（failed）か（data/fileState.ts）。
+ * そのあいだ、案件の一覧は空で、案件は動き1件だけの代わり（data/model.ts）。その代わりを、案件のすべてとしては言わない
+ */
+const mattersLate = (ctx: ChatContext): 'waiting' | 'failed' | null => fileUnsure(ctx.model.data, 'matters');
+
+/** 受付中の補助金（Jグランツの一覧）が、まだ届いていない・読めなかったか */
+const grantsLate = (ctx: ChatContext): 'waiting' | 'failed' | null => fileUnsure(ctx.model.data, 'jgrants');
+
+/** 読めなかったときの答えの終わりの1文（答えの下に、そのファイルだけを読み直すボタン：retryAct） */
+const RETRY_LINE = '下のボタンで、もう一度読み込めます。';
+
+/** 案件のファイルを待っている・読めなかったときの、その案件の中身についての1行 */
+const LATER_CONTENT = {
+  waiting: 'この案件のほかの動き、まだ決まっていないこと、次の節目は、ウォッチの案件を読み込んでから分かります（読み込んでいます…）。',
+  failed: `ウォッチの案件を読み込めなかったので、この案件のほかの動き、まだ決まっていないこと、次の節目は分かりません。${RETRY_LINE}`
+} as const;
+
+/** 受付中の補助金を待っている・読めなかったときの1行（待ち受けに合うものの数に、まだ入っていない） */
+const LATER_GRANTS = {
+  waiting: '受付中の補助金（Jグランツ）は、まだ読み込んでいるところなので、合うかどうかを見ていません。',
+  failed: `受付中の補助金（Jグランツ）は読み込めなかったので、合うかどうかを見ていません。${RETRY_LINE}`
+} as const;
+
+/**
+ * このタブの中だけにあるか（ウォッチがこのブラウザーに保存できていなくて、保存されているウォッチにはない。ChatContext の storedWatch）。
+ * has は、そのウォッチにあるかを見る。保存できていれば false（components/WatchBits.tsx の useWatchKept と同じ見方）
+ */
+const onlyHere = (ctx: ChatContext, has: (w: WatchState) => boolean): boolean => !!ctx.storedWatch && has(ctx.state.watch) && !has(ctx.storedWatch);
+
+/**
+ * 「この件」と聞かれたときの相手：「政策の動き」で開いている項目の案件、ウォッチの画面でアドレスが指している案件（#watch/案件。
+ * ウォッチの案件のカードの「その後は？」は、AIが書いた題を聞いた文に引かないので、その案件を指してウォッチの画面を開いてから（store.showMatter）「この件」で聞く）
+ */
+function ctxMatter(ctx: ChatContext): Matter | null {
+  const { state, model } = ctx;
+  if (state.view === 'updates' && state.openUp) return model.matterOf(model.matterIdOf(state.openUp));
+  return state.view === 'watch' && state.arg ? model.matterOf(argText(state.arg)) : null;
+}
+
+/**
+ * 名前（またはかぎかっこの題）から案件をさがす。似ている度合いが min 文字に届かなければ null。
+ * さがす先は、ウォッチ中の案件、案件の一覧、まだどの案件にも入っていない段階の付いた動き（1件だけの案件として）の順で、
+ * 同じ度合いなら先にあるほう。
+ */
+function pickMatter(body: string, quoted: string | undefined, min: number, ctx: ChatContext): Matter | null {
+  const { model, state } = ctx;
+  const watched = state.watch.matters.map(w => model.matterOf(w.id)).filter((m): m is Matter => !!m);
+  const listed = new Set([...watched, ...model.matters].map(m => m.id));
+  const staged = model.updates
+    .filter(u => u.stage && !u.noise && !listed.has(model.matterIdOf(u.id)))
+    .map(u => model.matterOf(u.id))
+    .filter((m): m is Matter => !!m);
+  const all = [...watched, ...model.matters.filter(m => !watched.some(w => w.id === m.id)), ...staged];
+  const titlesOf = (m: Matter): string[] => [m.title, ...m.updateIds.map(id => model.upById.get(id)?.title ?? '')].filter(Boolean);
+  if (quoted) {
+    const exact = all.find(m => titlesOf(m).includes(quoted));
+    if (exact) return exact;
+    const u = model.updates.find(x => x.title === quoted);
+    if (u) return model.matterOf(model.matterIdOf(u.id));
+  }
+  if (!body) return null;
+  const scoreOf = nameScorer(body);
+  let best: Matter | null = null;
+  let score = min - 1;
+  for (const m of all) {
+    const n = Math.max(...titlesOf(m).map(scoreOf));
+    if (n > score) {
+      score = n;
+      best = m;
+    }
+  }
+  return best;
+}
+
+/**
+ * ウォッチに足したのに、このブラウザーに保存できなかったとき（答えの unstored）に、知らせる約束のかわりに言う文。
+ * 答えの下には「ファイルに保存」が出る（components/Dock.tsx）
+ */
+export const NOT_STORED = 'ただし、このブラウザーに保存できませんでした。このタブを閉じると消えます。';
+
+const sourceOf = (m: Matter): string | undefined => (m.links.length ? `出典：${m.links.map(l => l.name).join('、')}` : undefined);
+/** 案件の一次情報のリンク（https だけ。4件まで） */
+const linksOf = (m: Matter): SourceLink[] | undefined => {
+  const ls = safeLinks(m.links).slice(0, 4).map(l => ({ name: l.name, url: l.url }));
+  return ls.length ? ls : undefined;
+};
+
+/** 案件の題（題をAIが書いた動きから写した案件には、ウォッチの案件のカードと同じ［AI要約］の印を前に） */
+const titleOf = (m: Matter, ctx: ChatContext): string => `${matterAi(m, ctx.model.upById) ? AI_MARK_TEXT : ''}「${m.title}」`;
+/** 締切の札の1行（「・題：12月15日まで（あと11日）」）。題が、AIが書いた動きの題なら、札（［AI要約］）を前に */
+const deadlineLine = (d: DeadlineTile, today: string): string => `・${d.ai ? AI_MARK_TEXT : ''}${d.title}：${deadlinePhrase(d, today)}`;
+
+/**
+ * 案件のいまの段階が公募・意見募集なら、きょうの状態（lib/updates.ts の matterCall）。同じ公募の、人が確かめた制度に
+ * 締切より前の手順の期限があれば、そのことも（政策の動きのカード・ウォッチの案件のカードと同じ。lib/callProgram.ts）
+ */
+const callOf = (m: Matter, ctx: ChatContext): CallState | null => matterCall(m, ctx.model.upById, ctx.today, u => callProgram(u, ctx.model));
+
+/**
+ * 案件のいまの段階を言う1文。公募・意見募集の段階は、きょうの状態と日付（callOf。
+ * 締切を過ぎたら、終わったことと、その日）。それ以外と、締切の日付が分からないものは、状態を言わない段階の名前（「公募」）
+ */
+const stepSentence = (m: Matter, ctx: ChatContext): string => callOf(m, ctx)?.sentence ?? `いまは「${matterStepName(m)}」の段階です。`;
+
+/** かっこの中で言う、案件のいまの段階（「意見募集中・12月18日まで」「公募は12月11日で終了」「公募中・12月15日まで・依頼済みの人だけ」「国会審議」） */
+const stepNote = (m: Matter, ctx: ChatContext): string => callOf(m, ctx)?.note ?? matterStepName(m);
+
+/**
+ * まだ決まっていない点を引く1行（「・規模」「・規模（総額）：発表で「未定」とされている…」）。点を引く答えの行は、どれもここで作る。
+ * AIが整理した点（by が 'ai'）なら、行の終わりに、ウォッチの案件の札と同じことばの「（AIが整理）」（AI_ARRANGED_TEXT）を添える
+ */
+const pointLine = (o: Pick<OpenPoint, 'by'>, text: string): string => `・${text}${o.by === 'ai' ? AI_ARRANGED_TEXT : ''}`;
+
+/** 「〜が決まったら教えて」：案件をウォッチに足す。名前がなければ、いま開いている項目のこととして読む */
+function matterAnswer(q: string, ctx: ChatContext): ChatReply | null {
+  const x = standPhrase(q).replace(/[\s、「」]/g, '');
+  const quoted = /「(.+?)」/.exec(q)?.[1];
+  const cm = ctxMatter(ctx);
+  const pts = (m: Matter): OpenPoint[] => (m.open ?? []).filter(o => mentionsPoint(q, o));
+  /** 名前も開いている項目もないとき：ウォッチ中の案件と一覧の案件のうち、言われた未定の点を持つものが1つだけなら、それ */
+  const byPoint = (): Matter | null => {
+    const { model, state } = ctx;
+    const ids = [...new Set([...state.watch.matters.map(w => w.id), ...model.matters.map(x => x.id)])];
+    const found = ids.map(id => model.matterOf(id)).filter((x): x is Matter => !!x && pts(x).length > 0);
+    return found.length === 1 ? (found[0] ?? null) : null;
+  };
+  const m = vague(x) && cm ? cm : (x && pickMatter(x, quoted, 3, ctx)) || (cm && pts(cm).length ? cm : null) || byPoint();
+  if (!m) return null;
+  const was = isWatched(ctx, m.id);
+  // すでにウォッチしていても、このタブの中だけなら（保存できていない）、知らせる約束は言わない
+  const kept = was && onlyHere(ctx, w => w.matters.some(x => x.id === m.id));
+  const hit = pts(m);
+  const open = m.open ?? [];
+  const lines = [was ? `${titleOf(m, ctx)}は、すでにウォッチしています。` : `ウォッチに足しました：${titleOf(m, ctx)}`, stepSentence(m, ctx)];
+  // 聞かれた点も、並べる点も、AIが整理した点なら「（AIが整理）」を添える（pointLine）
+  if (hit.length) lines.push(...hit.map(o => pointLine(o, `${o.q}：${BASIS[o.basis]}（分かる時期の目安：${o.due || 'まだ示されていません'}）`)));
+  // 点の名前の中にも「、」があるので、1行に1つ
+  else if (open.length) lines.push('まだ決まっていないこと', ...open.map(o => pointLine(o, ptName(o))));
+  return {
+    text: [...lines, kept ? NOT_STORED : '段階が進んだときと、新しい出来事があったときに、ウォッチとホームに出します。'].join('\n'),
+    // 足したのに保存できなかったら、知らせる約束は言わない（タブを閉じたら守れない）
+    unstored: was ? undefined : [...lines, NOT_STORED].join('\n'),
+    unsaved: kept || undefined,
+    effects: was ? undefined : [{ kind: 'watch-matter', id: m.id }],
+    action: { label: 'ウォッチでこの案件を見る', run: { kind: 'watch', id: m.id } },
+    source: sourceOf(m),
+    sources: linksOf(m)
+  };
+}
+
+/** 条件の欄を1行ずつ。ことばは組ごとに（組の中は「か」でつなぎ、組が2つ以上なら、どれも題にあるものだけと言う） */
+const condLines = (c: Condition, themeName: (t: Condition['theme'][number]) => string): string[] =>
+  COND_FIELDS.filter(k => c[k].length).map(k => {
+    if (k !== 'words') return `・${COND_LABELS[k]}：${(k === 'theme' ? c.theme.map(themeName) : c[k]).join('・')}`;
+    const lines = wordLines(c);
+    return `・${COND_LABELS[k]}：${lines.join('、')}${lines.length > 1 ? '（どれも題にあるものだけ）' : ''}`;
+  });
+
+function standHelp(ctx: ChatContext): string {
+  const ex = exampleConditions(ctx.model.watchIndex, ctx.today, ctx.model.themeName, undefined, [], 1)[0]?.phrase ?? '省エネの補助金';
+  return `待ち受けは、まだ出ていない補助金や制度を、条件で待つしくみです。「${ex}が出たら教えて」のように頼むと、条件にして待ち受けます。合うものが出たら、ウォッチとホームに出します。`;
+}
+
+/** 「その後どうなった？」の、かぎかっこの題と、名前の部分 */
+function askedName(q: string): { quoted: string | undefined; body: string } {
+  return { quoted: /「(.+?)」/.exec(q)?.[1], body: q.replace(/は?、?(その後|どうなった|続報).*$/, '').replace(/[\s、。？?！!「」]/g, '') };
+}
+
+/** ウォッチの控えの題が、AIが書いた題か（控えの ai の印。題が無ければ、案件のIDか「ウォッチしている案件」を言うので、印は付けない） */
+const savedAi = (w: WatchState['matters'][number]): boolean => !!w.title && !!w.ai;
+
+/**
+ * 案件のファイルを待っている・読めなかったときの「その後どうなった？」：ウォッチに保存してある題から、聞かれた案件をさがす。
+ * 名前が無く、開いている項目も無ければ、ウォッチのはじめの案件（ふだんの答えと同じ。中身はまだ無いので、保存した題で言う）
+ */
+function laterWatched(q: string, ctx: ChatContext): WatchState['matters'][number] | null {
+  const saved = ctx.state.watch.matters;
+  if (!saved.length) return null;
+  const { quoted, body } = askedName(q);
+  const exact = quoted ? saved.find(w => w.title === quoted) : undefined;
+  if (exact) return exact;
+  let best: WatchState['matters'][number] | null = null;
+  let score = 3;
+  const scoreOf = nameScorer(body);
+  for (const w of saved) {
+    const n = w.title && body ? scoreOf(w.title) : 0;
+    if (n > score) {
+      score = n;
+      best = w;
+    }
+  }
+  if (best) return best;
+  if (body.length >= 2 || ctxMatter(ctx)) return null;
+  return saved[0] ?? null;
+}
+
+/**
+ * ウォッチしている案件の中身が、まだ届いていない・読めなかったときの答え（代わりの中身では答えない）。
+ * 題はウォッチの控えの題。控えに、AIが書いた題の印（lib/watch.ts の WatchedMatter の ai）があれば、［AI要約］の印を前に
+ */
+function laterAnswer(w: WatchState['matters'][number], late: 'waiting' | 'failed'): ChatReply {
+  const title = `${savedAi(w) ? AI_MARK_TEXT : ''}「${w.title || 'ウォッチしている案件'}」`;
+  return {
+    text:
+      late === 'waiting'
+        ? `${title}の中身（ウォッチの案件）を読み込んでいます…。読み込めたら、もう一度聞いてください。`
+        : `${title}の中身（ウォッチの案件）を読み込めませんでした。${RETRY_LINE}`,
+    action: { label: 'ウォッチでこの案件を見る', run: { kind: 'watch', id: w.id } },
+    actions: late === 'failed' ? [retryAct('matters')] : undefined
+  };
+}
+
+/** 「その後どうなった？」：名前から、なければ開いている項目・新しい動きのある案件から */
+function namedMatter(q: string, ctx: ChatContext, sum: WatchSummary): Matter | null {
+  const { quoted, body } = askedName(q);
+  const found = pickMatter(body, quoted, 4, ctx);
+  if (found) return found;
+  if (body.length >= 2 && !vague(body)) return null;
+  const cm = ctxMatter(ctx);
+  if (cm) return cm;
+  if (body.length >= 2) return null;
+  const watched = sum.matters.map(v => v.m).filter((m): m is Matter => !!m);
+  return watched.find(m => m.events.some(e => isFreshEvent(e, ctx.model.watchIndex, ctx.state.watch.seen))) ?? watched[0] ?? null;
+}
+
+export function watchAnswer(q: string, ctx: ChatContext): ChatReply | null {
+  const { model, state, today } = ctx;
+  const tell = /教えて|知らせて|しらせて|通知/.test(q);
+  const add = /(足し|追加し|入れ)(て|たい)/.test(q);
+  const set = WHEN_SET.test(q) && tell;
+  const follow = /ウォッチ(して(?![いる])|したい)/.test(q) || (/ウォッチ(に|へ)/.test(q) && add);
+  const stand = (WHEN_NEW.test(q) && tell) || /待ち受け(て(?![いる])|たい)/.test(q) || (/待ち受け(に|へ)/.test(q) && add);
+
+  if (set || follow) {
+    // 案件のファイルを待っている・読めなかったときは、ウォッチしている案件を、動き1件だけの代わりとして足し直さない（中身がまだ無いと言う）
+    const late = mattersLate(ctx);
+    const saved = late ? laterWatched(q, ctx) : null;
+    if (saved && late) return laterAnswer(saved, late);
+    const a = matterAnswer(q, ctx);
+    if (a) return a;
+  }
+  if (set || follow || stand) {
+    const p = standPhrase(q);
+    const c = p ? readCond(p, state.pf) : null;
+    // ことばから種類も対象も地域も読めず、言い方をつなぎのことばで分けただけのことばしか無ければ（どのつなぎのことばでも同じ：readsNothing）、
+    // 案件の名前として聞かれたとみなす。話題の「子育て」が言う対象（子育て世帯）と、マイページの対象は、言い方から読んだものとは数えない
+    if ((set || follow) && (!c || readsNothing(c, p))) {
+      return { text: 'どの案件のことか、分かりませんでした。案件の名前を入れるか、「政策の動き」で項目を開いてから、もう一度聞いてください。' };
+    }
+    if (!c) return { text: standHelp(ctx), action: { label: 'ウォッチを開く', run: { kind: 'watch', target: 'w-stand' } } };
+    // 地域だけを言ったとき（「東京都」）は、どれにも合ってしまうので足さない（ウォッチの欄で入れたときと同じ）
+    if (!isSavable(c)) {
+      return {
+        text: `「${c.q}」は地域だけなので、待ち受けにできません。地域のほかに、種類・ことば・対象のどれか1つが要ります（「省エネの補助金」のように）。`,
+        action: { label: 'ウォッチを開く', run: { kind: 'watch', target: 'w-stand' } }
+      };
+    }
+    const near = nearCondition(state.watch.conds, c);
+    // 近い条件で待ち受けていても、このタブの中だけなら（保存できていない）、出たら知らせる約束は言わない
+    const kept = !!near && onlyHere(ctx, w => !!nearCondition(w.conds, c));
+    const s = near ?? c;
+    const hits = hitsOf(s, model.watchIndex, today, model.themeName);
+    // 合うものの名前は1行に1つ（題の中にも「、」があるので、つなげると区切りが分からない）。
+    // AIが書いた題の行にだけ、題の前に［AI要約］。残りは、最後の1行に数で
+    const names = hits.slice(0, 3).map(h => `・${h.c.ai ? AI_MARK_TEXT : ''}${h.c.title}`);
+    // 前の読み方で保存した近い条件は、入れたことばとちがうことがある。そのときは、ちがいも言う（ウォッチの札と同じ一言）
+    const gap = near ? gapNote(near, x => hitsOf(x, model.watchIndex, today, model.themeName).length, state.pf) : null;
+    const head = [`${near ? 'すでに、近い条件で待ち受けています' : '待ち受けに足しました'}：「${s.q}」`, ...condLines(s, model.themeName), ...(gap ? [gap] : [])];
+    // 受付中の補助金がまだ届いていない・読めなかったら、いま合うものの数に入っていないと言う（0件とは言わない）
+    const grants = grantsLate(ctx);
+    // 対象を条件にしていて、だれ向けかがデータに書かれていないものも合っていれば、その数も言う（ウォッチの札と同じ一言）
+    const noAud = noAudNote(hits.filter(h => h.noAud).length, hits.length, false);
+    // 何にも合わないときは、合わないわけになっていることば（題に無いことば）と、はずしたときの数（ウォッチの下書き・札の行と同じことば）と、はずし方。
+    // 受付中の補助金が届いていない・読めなかったときは、「題に無い」と言い切れないので言わない
+    // どの組を1つはずしても合うものが出ないとき（whole）は、ことばをどれもはずした条件に合う数と、まとめてはずすボタンのことを言う
+    const miss = !hits.length && !grants && s.words.length ? wordMissesOf(s, model.watchIndex, today, model.themeName) : null;
+    const missLines = miss
+      ? [
+          ...miss.shown.map(f => `${wordMissText(f)}。`),
+          ...(miss.more ? [`${wordMissMoreText(miss.more)}。`] : []),
+          ...(miss.whole
+            ? [`${wordMissWholeText(miss.whole.rest)}。`, 'ウォッチのこの待ち受けで「どれもはずす」を押すと、ことばをまとめてはずせます。']
+            : miss.shown.some(f => f.rest !== null)
+              ? ['ウォッチのこの待ち受けで「はずす」を押すと、このことばをはずせます。']
+              : [])
+        ]
+      : [];
+    const now = [
+      ...(hits.length ? [`条件に合うものが、いま${hits.length}件あります。`, ...names, ...(hits.length > names.length ? [`ほか${hits.length - names.length}件`] : [])] : []),
+      ...missLines,
+      ...(noAud ? [noAud] : []),
+      ...(grants ? [LATER_GRANTS[grants]] : [])
+    ];
+    return {
+      text: kept
+        ? [...head, ...now, NOT_STORED].join('\n')
+        : [...head, ...now, ...(hits.length ? [] : ['条件に合う補助金や制度が出たら、ウォッチとホームに出します。'])].join('\n'),
+      // 足したのに保存できなかったら、出たら知らせる約束は言わない
+      unstored: near ? undefined : [...head, ...now, NOT_STORED].join('\n'),
+      unsaved: kept || undefined,
+      effects: near ? undefined : [{ kind: 'add-condition', cond: c }],
+      action: { label: 'ウォッチで待ち受けを見る', run: { kind: 'watch', target: 'ws-' + s.id } },
+      actions: grants === 'failed' ? [retryAct('jgrants')] : undefined
+    };
+  }
+  if (/待ち受け(って|とは)/.test(q)) {
+    return { text: standHelp(ctx), action: { label: 'ウォッチを開く', run: { kind: 'watch', target: 'w-stand' } } };
+  }
+  const sum = summaryOf(ctx);
+  if (/ウォッチ|待ち受け/.test(q) && /何を|なにを|どれ|一覧|ている|てる|中の|いくつ|何件/.test(q)) {
+    const part = (h: string, rows: string[]): string[] => (rows.length ? [h, ...rows] : []);
+    const n = sum.changes.length;
+    // 案件のファイルを待っている・読めなかったときは、保存してある題で数えて並べる（中身が無いので段階は言わない。0件とも言わない）
+    const late = mattersLate(ctx);
+    const ms = sum.matters.map(v => v.m).filter((m): m is Matter => !!m);
+    const rows = late
+      ? sum.matters.map(v => `・${savedAi(v.w) ? AI_MARK_TEXT : ''}${v.w.title || v.w.id}（${late === 'waiting' ? '中身を読み込んでいます…' : '中身を読み込めませんでした'}）`)
+      : ms.map(m => `・${matterAi(m, model.upById) ? AI_MARK_TEXT : ''}${m.title}（${stepNote(m, ctx)}）`);
+    // 前回からの変化を言い切るのに要るファイル（案件・受付中の補助金）が、まだ届いていない・読めなかったら、「変化はありません」とは言わない
+    const unsure = fileWaits(model.data, watchNeeds(state.watch));
+    const changes = [
+      ...(n ? [`前回見たときから、${n}件の変化があります。`] : unsure.waiting.length || unsure.failed.length ? [] : ['前回見たときから、変化はありません。']),
+      ...(unsure.waiting.length ? [`${fileNames(unsure.waiting)}を読み込んでいます…。${n ? '読み込めたら、ほかにも変化があるかもしれません。' : '前回見たときからの変化は、読み込めてから分かります。'}`] : []),
+      ...(unsure.failed.length ? [`${fileNames(unsure.failed)}を読み込めなかったので、前回見たときからの変化を言い切れません。${RETRY_LINE}`] : [])
+    ];
+    return {
+      text: [
+        `いまウォッチしているのは、案件${rows.length}件、待ち受け${sum.conds.length}件、締切${sum.deadlines.length}件です。`,
+        ...part('追っている案件', rows),
+        ...part('待ち受け', sum.conds.map(v => `・「${v.cond.q}」`)),
+        ...part('締切', sum.deadlines.map(d => deadlineLine(d, today))),
+        ...changes
+      ].join('\n'),
+      action: { label: 'ウォッチを開く', run: { kind: 'watch' } },
+      actions: unsure.failed.length ? unsure.failed.map(retryAct) : undefined
+    };
+  }
+  if (/締切|しめきり/.test(q) && /近|迫|せま/.test(q)) {
+    // 並びは締切の札と同じ（締切より前に済ませる手順の期限がまだなら、その期限の近い順。期限を過ぎたものは、受付中のもののあと）
+    const list = sum.deadlines;
+    // 受付中の補助金がまだ届いていない・読めなかったら、補助金の締切は、ウォッチに置いたときの日付（いまの一覧で確かめていない）
+    const grants = grantsLate(ctx);
+    const stale =
+      grants && list.some(d => d.key.startsWith(jgrantKey('')))
+        ? [`受付中の補助金（Jグランツ）を${grants === 'waiting' ? '読み込んでいるところなので' : '読み込めなかったので'}、補助金の締切は、ウォッチに置いたときの日付です。${grants === 'failed' ? RETRY_LINE : ''}`]
+        : [];
+    const retry = grants === 'failed' ? [retryAct('jgrants')] : undefined;
+    if (list.length) {
+      return {
+        text: [`ウォッチしている締切は${list.length}件です。近い順に並べます。`, ...list.map(d => deadlineLine(d, today)), ...stale].join('\n'),
+        action: { label: 'ウォッチで締切を見る', run: { kind: 'watch', target: 'w-dl' } },
+        actions: stale.length ? retry : undefined
+      };
+    }
+    // 受付中の補助金を、締切の札と同じ読み方で（同じ補助金の制度に、締切より前に済ませる手順の期限があれば、その期限で並べ、先に言う）。
+    // その期限を過ぎたもの（依頼した人だけが申請できるもの）は、受付中としては数えないので出さない
+    const soon = filterJGrants(model.data.jgrants.items, { query: '', area: '' }, today)
+      .flatMap(g => (g.end ? [deadlineTile(model.watchIndex, { key: jgrantKey(g.id), title: g.title, date: g.end }, today)] : []))
+      .filter(d => deadlineRank(d) === 0)
+      .sort(byDeadline)
+      .slice(0, 3);
+    // 受付中の補助金が、まだ届いていない・読めなかったら、締切の近いものは「無い」のではなく、まだ見ていない
+    const late = grants
+      ? [
+          grants === 'waiting'
+            ? '受付中の補助金（Jグランツ）は、まだ読み込んでいるところです。読み込めたら、もう一度聞いてください。'
+            : `受付中の補助金（Jグランツ）を読み込めませんでした。${RETRY_LINE}`
+        ]
+      : [];
+    return {
+      text: [
+        'いま、締切をウォッチしているものはありません。「制度をさがす」で「締切をウォッチ」を押すと、ウォッチに並びます。',
+        ...(soon.length ? ['受付中の補助金（Jグランツ）で、締切の近いものは次のとおりです。', ...soon.map(d => deadlineLine(d, today))] : []),
+        ...late
+      ].join('\n'),
+      action:
+        soon.length || grants
+          ? { label: '受付中の補助金を表示', run: { kind: 'programs', aud: 'all' } }
+          : { label: 'ウォッチを開く', run: { kind: 'watch', target: 'w-dl' } },
+      actions: retry
+    };
+  }
+  const asked = /どうなった|その後|続報/.test(q);
+  // 案件のファイルを待っている・読めなかったときは、ウォッチしている案件を、動き1件だけの代わりの中身では答えない
+  const late = mattersLate(ctx);
+  const later = asked && late ? laterWatched(q, ctx) : null;
+  if (later && late) return laterAnswer(later, late);
+  const m = asked ? namedMatter(q, ctx, sum) : null;
+  if (!m) return null;
+  const nx = nextStepName(m);
+  // 公募・意見募集は「「題」の意見募集は12月18日で締め切られました。」のように、きょうの状態と日付（同じ公募の制度の手順の期限も：callOf）
+  const call = callOf(m, ctx);
+  const lines = [
+    call ? `${titleOf(m, ctx)}の${call.sentence}` : `${titleOf(m, ctx)}は、いま「${matterStepName(m)}」の段階です。`,
+    'これまでの動き',
+    ...[...m.events]
+      .reverse()
+      .slice(0, 3)
+      // 出来事の文は、もとになった動きの題。AIが書いた題なら、札を前に（ウォッチの案件の「これまでの動き」と同じ）
+      .map(e => `・${eventDateLabel(e.date, today)} ${aiWritten(e.updateId ? model.upById.get(e.updateId) : null) ? AI_MARK_TEXT : ''}${e.text}`)
+  ];
+  // 案件のファイルを待っている・読めなかったときの m は、動き1件だけの代わり。未定の点・次の節目は「無い」とは言わず、まだ分からないと言う
+  if (late) lines.push(LATER_CONTENT[late]);
+  else if (!m.open) lines.push('この案件の未定の点は、まだ整理されていません。');
+  else if (!m.open.length) lines.push('この案件で、未定とされている点はありません。');
+  // AIが整理した点は、ウォッチの案件の札と同じことばを添える（pointLine）
+  else lines.push('まだ決まっていないこと', ...m.open.map(o => pointLine(o, `${o.q}：${BASIS[o.basis]}${o.due ? `（目安：${o.due}）` : ''}`)));
+  // 次の節目も、案件のファイルを読み込んでから（上の1行で言う）
+  if (!late) {
+    if (m.next) lines.push(`次の節目：${m.next.what}`, `時期の目安：${m.next.when}`);
+    else lines.push(nx && isMoving(m) ? `次の段階：${stepLabel(nx)}（時期は、まだ示されていません）` : nx ? 'この先の段階には進まない見込みです。' : '最後の段階まで進んでいます。');
+  }
+  const watched = isWatched(ctx, m.id);
+  // 案件のファイルを待っている・読めなかったときは、ウォッチしている案件と同じものかを確かめられないので、「まだウォッチしていません」とは言わない
+  if (!watched && !late) lines.push('この案件は、まだウォッチしていません。ウォッチすると、動きがあったときに知らせます。');
+  const up = m.updateIds.find(id => model.upById.has(id));
+  return {
+    text: lines.join('\n'),
+    action: watched
+      ? { label: 'ウォッチでこの案件を見る', run: { kind: 'watch', id: m.id } }
+      : up
+        ? { label: 'この動きを開く', run: { kind: 'update', id: up } }
+        : { label: 'ウォッチを開く', run: { kind: 'watch' } },
+    actions: late === 'failed' ? [retryAct('matters')] : undefined,
+    source: sourceOf(m),
+    sources: linksOf(m)
+  };
+}

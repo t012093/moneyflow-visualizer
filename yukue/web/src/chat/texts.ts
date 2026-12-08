@@ -1,0 +1,86 @@
+/**
+ * 「AIに聞く」の決まった文言。
+ * 手元の規則で答えるとき（かんたん応答）の呼び名と1行の説明は content.ts の CHAT_MODE_LABEL・CHAT_FOOTNOTE。
+ *
+ * 「だれが答えるか」は、いつでも本当のことを、見出しの札・入力欄の下の1行・答えのいちばん上の印の3か所で言う。
+ * サーバーのAIを使う作りでは、AIにつながるか（AiStatus）で言い分ける（whoAnswers）。
+ */
+import { CHAT_FOOTNOTE, CHAT_MODE_LABEL } from '../content.ts';
+import type { AiStatus } from './types.ts';
+
+/** 見出しの横の呼び名（AIが答えるとき） */
+export const AI_MODE_LABEL = 'AIが回答';
+
+/** 入力欄の下の1行（AIが答えるとき。設定を送るかどうかは、Dock が利用者の設定に合わせて足す） */
+export const AI_FOOTNOTE = '質問は、AIの提供元にも送ります。';
+
+/** AIにつながらず、かんたん応答が代わりに答えたとき（答えのいちばん上に「かんたん応答」と並べて出す） */
+export const FALLBACK_NOTE = 'AIにつながらないため、代わりに答えました。';
+
+/** 答えのいちばん上の印 */
+export const BY_LABEL = { ai: 'AIの回答', local: CHAT_MODE_LABEL } as const;
+
+/** 見出しの札と、入力欄の下の説明（1行と、「くわしく」で開く残り） */
+export interface WhoAnswers {
+  /** 見出しの札 */
+  tag: string;
+  /** 札の説明（title と、読み上げ用） */
+  title: string;
+  /** 札の横に出す、いまの状態（AIにつながらないとき）。なければ空 */
+  state: string;
+  /** 入力欄の下の1行 */
+  line: string;
+  /** 「くわしく」で開く説明 */
+  more: string;
+}
+
+const LOCAL_MORE =
+  '答えられるのは、お金の流れ（財源・使いみち・内訳・推移）、政策の動き、制度の一覧、ウォッチの案件のことです。答えは、このサイトに載せているデータだけから作ります。質問も設定も、この端末の外へは送りません。';
+
+const AI_MORE =
+  '質問とそれまでの会話は、答えを作るために、このサイトのサーバーとAIの提供元（Anthropic）に送ります。答えは、このサイトに載せているデータだけから作り、出典を付けます。AIにつながらないときは、決まった規則で答える「かんたん応答」が代わりに答え、答えのいちばん上にそう示します。';
+
+const DOWN_MORE =
+  'いまは、このサイトのサーバーからAIにつながりません。質問とそれまでの会話は、AIにつながるか確かめるために、このサイトのサーバーへ送ります。つながらないあいだは、AIの提供元には届かず、決まった規則で答える「かんたん応答」が答えます。マイページの設定は、つながらないあいだは送りません。AIにつながれば、AIが答えます。';
+
+/** だれが答えるかの言い方。kind は provider の種類、status はサーバーのAIにつながるか（'local' のときは使わない） */
+export function whoAnswers(kind: 'ai' | 'local', status: AiStatus): WhoAnswers {
+  if (kind === 'local') return { tag: CHAT_MODE_LABEL, title: 'AIではなく、決まった規則で答えます', state: '', line: CHAT_FOOTNOTE, more: LOCAL_MORE };
+  if (status === 'down')
+    return {
+      tag: CHAT_MODE_LABEL,
+      title: 'いまはAIにつながらないため、決まった規則で答えます',
+      state: 'AIにつながりません',
+      line: 'AIにつながらないため、決まった規則で答えます。',
+      more: DOWN_MORE
+    };
+  // 確かめているあいだは、AIが答えるとも、提供元に送るとも言わない（設定の要約も、まだ送らない）
+  if (status === 'unknown') return { tag: '確かめています', title: 'AIにつながるか確かめています', state: '', line: 'AIにつながるか、確かめています。', more: AI_MORE };
+  return { tag: AI_MODE_LABEL, title: 'このサイトのサーバーを通して、AIが答えます', state: '', line: AI_FOOTNOTE, more: AI_MORE };
+}
+
+export const NOTE = {
+  stopped: '止めました。ここまでの答えです。',
+  limit: '上限に達したため、ここまでで止まりました。',
+  refusal: 'この質問には、お答えできませんでした。聞き方を変えて、もう一度お試しください。',
+  error: 'うまく答えを作れませんでした。もう一度お試しください。',
+  cut: '答えが途中で切れました。もう一度お試しください。',
+  lost: '通信が途中で切れました。ここまでの答えです。もう一度お試しください。',
+  empty: '答えを受け取れませんでした。もう一度お試しください。',
+  timeout: '答えに時間がかかりすぎたため、止めました。質問をしぼって、もう一度お試しください。',
+  forbidden: 'このサイトからは、いまAIを使えない設定になっています。',
+  invalid: '質問を受け付けてもらえませんでした。言い方を変えて、もう一度お試しください。',
+  tooLarge: '送った内容が長すぎました。質問を短くして、もう一度お試しください。',
+  busy: '短い時間に多く使われています。しばらくしてから、もう一度お試しください。'
+} as const;
+
+/** 質問が長すぎて送れないとき */
+export const tooLongNote = (chars: number, max: number): string =>
+  `質問が長すぎるため、送っていません（${max.toLocaleString('ja-JP')}字まで。いまは${chars.toLocaleString('ja-JP')}字です）。短くしてから送ってください。`;
+
+/** 待ち時間（Retry-After の秒数）を、ふつうの言い方にする（分か時間。秒では言わない）。分からなければ空 */
+export function waitText(sec: number | undefined): string {
+  if (sec == null || !Number.isFinite(sec) || sec <= 0) return '';
+  if (sec < 3600) return `約${Math.max(1, Math.ceil(sec / 60))}分`;
+  return `約${Math.round(sec / 3600)}時間`;
+}

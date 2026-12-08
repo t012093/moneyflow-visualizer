@@ -1,0 +1,240 @@
+import { describe, expect, it, vi } from 'vitest';
+import { KIND } from '../content.ts';
+import { newAppRecord } from './apply.ts';
+import { BACKUP_MAX_BYTES, backupFileName, backupFromSaved, backupSummary, fileProfile, makeBackup, readBackup, repairWatchDates, writeBackup, type BackupData, type KeyStore } from './backup.ts';
+import { cleanProfile, PRESETS } from './profile.ts';
+import { emptyWatch, type WatchState } from './watch.ts';
+
+const NOW = new Date('2026-12-03T01:00:00.000Z');
+const watch: WatchState = {
+  matters: [{ id: 'm-1', cur: 2, title: '子ども・子育て支援金' }],
+  conds: [],
+  deadlines: [{ key: 'prog:jizoku-p', title: '小規模事業者持続化補助金（創業型）第4回', date: '2026-12-15' }],
+  follow: ['social'],
+  seen: '2026-12-01T00:00:00.000Z'
+};
+const data: BackupData = {
+  profile: cleanProfile(PRESETS.biz),
+  apps: { 'jizoku-p': { ...newAppRecord(), step: 2, q1: 'コーヒー豆を売っています', checks: { gbiz: true } } },
+  watch
+};
+const kindName = (k: keyof typeof KIND): string => KIND[k];
+
+function mapStore(): KeyStore & { data: Map<string, string> } {
+  const m = new Map<string, string>();
+  return { data: m, get: k => (m.has(k) ? (JSON.parse(m.get(k) as string) as unknown) : null), set: (k, v) => void m.set(k, JSON.stringify(v)) };
+}
+
+describe('ファイルに保存', () => {
+  it('印（app・kind・version）と、保存した日時をつける。名前に日付。「設定の要約をAIに送る」は入れない', () => {
+    const f = makeBackup(data, NOW);
+    const { sendToAi: _ai, ...pf } = data.profile;
+    expect(f).toEqual({ app: 'yukue', kind: 'settings', version: 1, savedAt: '2026-12-03T01:00:00.000Z', ...data, profile: pf });
+    expect(makeBackup({ ...data, profile: { ...data.profile, sendToAi: true } }, NOW).profile).toEqual(pf);
+    expect('sendToAi' in fileProfile({ ...data.profile, sendToAi: true })).toBe(false);
+    expect(backupFileName('2026-12-03')).toBe('yukue-settings-2026-12-03.json');
+  });
+
+  it('保存したものを読み込むと、同じ中身にもどる（往復）', () => {
+    const r = readBackup(JSON.stringify(makeBackup(data, NOW)), NOW);
+    expect(r).toEqual({ ok: true, savedAt: '2026-12-03T01:00:00.000Z', data });
+  });
+
+  it('控えの題がAIの題だという印（ai）も、そのまま往復する', () => {
+    const withAi: BackupData = {
+      ...data,
+      watch: {
+        ...watch,
+        matters: [{ id: 'pc:ai', cur: 1, title: 'AIの題', ai: true }, ...watch.matters],
+        deadlines: [{ key: 'up:pc:ai', title: 'AIの題', date: '2026-12-19', ai: true }, ...watch.deadlines]
+      }
+    };
+    expect(readBackup(JSON.stringify(makeBackup(withAi, NOW)), NOW)).toEqual({ ok: true, savedAt: '2026-12-03T01:00:00.000Z', data: withAi });
+  });
+
+  it('何も入れていなくても保存・読み込みできる', () => {
+    const empty: BackupData = { profile: cleanProfile(null), apps: {}, watch: emptyWatch(NOW) };
+    expect(readBackup(JSON.stringify(makeBackup(empty, NOW)), NOW)).toMatchObject({ ok: true, data: empty });
+  });
+});
+
+describe('ファイルから読み込む：ちがうファイルは断る', () => {
+  it('JSON でない・ゆくえのファイルでない・版が新しい・大きすぎる', () => {
+    const bad = (text: string) => {
+      const r = readBackup(text, NOW);
+      expect(r.ok).toBe(false);
+      return r.ok ? '' : r.message;
+    };
+    expect(bad('これは文章です')).toContain('JSON の形ではありません');
+    expect(bad('')).toContain('JSON の形ではありません');
+    expect(bad('[1,2,3]')).toContain('ゆくえで保存した設定のファイルではありません');
+    expect(bad('null')).toContain('ゆくえで保存した設定のファイルではありません');
+    expect(bad(JSON.stringify({ profile: data.profile }))).toContain('ゆくえで保存した設定のファイルではありません');
+    expect(bad(JSON.stringify({ app: 'yukue', kind: 'other', version: 1 }))).toContain('ゆくえで保存した設定のファイルではありません');
+    expect(bad(JSON.stringify({ app: 'yukue', kind: 'settings' }))).toContain('版が読めませんでした');
+    expect(bad(JSON.stringify({ app: 'yukue', kind: 'settings', version: 2 }))).toContain('新しい版');
+    expect(bad(' '.repeat(BACKUP_MAX_BYTES + 1))).toContain('大きすぎます');
+  });
+
+  it('中身が読み直しで1つでも落ちたり変わったりするファイルは、何も変えずに断る（前は捨てて読んでいた）', () => {
+    const raw = {
+      app: 'yukue',
+      kind: 'settings',
+      version: 1,
+      savedAt: 'きのう',
+      profile: { kind: 'biz', bform: 'giant', staff: 12, aims: ['sales', 'sales', 'fly'], sendToAi: false },
+      apps: { a: { step: 9, q1: 1, draft: { gaiyo: '文', x: 3 } }, b: 'こわれた記録' },
+      watch: { matters: [{ id: '' }, { id: 'm-2', cur: 1.5 }], deadlines: [{ key: 'bad', date: '2026-12-15' }], follow: ['social', 'nope'], seen: 'いつか' }
+    };
+    const r = readBackup('\ufeff' + JSON.stringify(raw), NOW);
+    expect(r).toEqual({ ok: false, message: 'ファイルの「設定」に、このサイトで読めない値があります。何も変えていません。' });
+  });
+});
+
+describe('ファイルから読み込む：中身を1つずつ確かめる', () => {
+  const file = (patch: Partial<Record<'profile' | 'apps' | 'watch', unknown>>) => JSON.stringify({ ...makeBackup(data, NOW), ...patch });
+  const why = (text: string, ids?: ReadonlySet<string>): string => {
+    const r = readBackup(text, NOW, ids ? { applyIds: ids } : {});
+    return r.ok ? '' : r.message;
+  };
+
+  it('形のちがう部分', () => {
+    expect(why(file({ profile: [] }))).toBe('ファイルの「設定」の形が読めませんでした。何も変えていません。');
+    expect(why(file({ apps: 'x' }))).toBe('ファイルの「申請の準備の記録」の形が読めませんでした。何も変えていません。');
+    expect(why(file({ watch: null }))).toBe('ファイルの「ウォッチ」の形が読めませんでした。何も変えていません。');
+    expect(why(file({ watch: { ...watch, conds: 'x' } }))).toBe('ファイルの「ウォッチ」の「待ち受けの条件」の形が読めませんでした。何も変えていません。');
+    expect(why(file({ watch: { ...watch, seen: 'いつか' } }))).toBe('ファイルの「ウォッチ」の、確認した日時が読めませんでした。何も変えていません。');
+  });
+
+  it('設定：都道府県は47のどれか、人数と年数は数字だけ。知らない値は断る', () => {
+    expect(why(file({ profile: { ...data.profile, pref: 'アトランティス' } }))).toBe('ファイルの「都道府県」が、47都道府県のどれでもありません。何も変えていません。');
+    expect(why(file({ profile: { ...data.profile, staff: '1e3' } }))).toBe('ファイルの「従業員の数」が、数字ではありません。何も変えていません。');
+    expect(why(file({ profile: { ...data.profile, years: '-1' } }))).toBe('ファイルの「創業からの年数」が、数字ではありません。何も変えていません。');
+    expect(why(file({ profile: { ...data.profile, bform: 'giant' } }))).toContain('「設定」に、このサイトで読めない値があります');
+    expect(why(file({ profile: { ...data.profile, aims: ['sales', 'sales'] } }))).toContain('「設定」に、このサイトで読めない値があります');
+    expect(why(file({ profile: { ...data.profile, extra: 1 } }))).toContain('「設定」に、このサイトで読めない値があります');
+  });
+
+  it('設定：前の版のファイル（「useInAi」を持ち、「sendToAi」が無い）も読む。AIに送るかどうかは、オフとして読む', () => {
+    const { sendToAi: _now, ...rest } = data.profile;
+    for (const useInAi of [true, false]) {
+      const r = readBackup(file({ profile: { ...rest, useInAi } }), NOW);
+      expect(r).toEqual({ ok: true, savedAt: '2026-12-03T01:00:00.000Z', data: { ...data, profile: { ...data.profile, sendToAi: false } } });
+    }
+    // オン・オフでない値は断る
+    expect(why(file({ profile: { ...data.profile, sendToAi: 'yes' } }))).toContain('「設定」に、このサイトで読めない値があります');
+  });
+
+  it('設定：ファイルは「設定の要約をAIに送る」をオンにしない。オンと書いてあるファイルも受け取り、オフとして読む（オンにするのは、その端末で本人が切りかえたとき）', () => {
+    for (const sendToAi of [true, false]) {
+      const r = readBackup(file({ profile: { ...data.profile, sendToAi } }), NOW);
+      expect(r).toEqual({ ok: true, savedAt: '2026-12-03T01:00:00.000Z', data: { ...data, profile: { ...data.profile, sendToAi: false } } });
+    }
+    // いまの版のファイルは、その値を持たない
+    const r = readBackup(JSON.stringify(makeBackup({ ...data, profile: { ...data.profile, sendToAi: true } }, NOW)), NOW);
+    expect(r.ok && r.data.profile.sendToAi).toBe(false);
+  });
+
+  it('申請の準備の記録：準備できない制度のIDや、読めない値は断る', () => {
+    const ids = new Set(['jizoku-p', 'jizoku-tsujo']);
+    expect(why(file({}), ids)).toBe('');
+    expect(why(file({ apps: { ...data.apps, '__proto__x': newAppRecord() } }), ids)).toBe('ファイルの「申請の準備の記録」に、このサイトで準備できない制度（__proto__x）があります。何も変えていません。');
+    expect(why(file({ apps: { 'jizoku-p': { ...newAppRecord(), step: 9 } } }), ids)).toContain('「申請の準備の記録」に、このサイトで読めない値があります');
+    expect(why(file({ apps: { 'jizoku-p': { ...newAppRecord(), draft: { gaiyo: 3 } } } }), ids)).toContain('「申請の準備の記録」に、このサイトで読めない値があります');
+  });
+
+  it('ウォッチ：上限より長い並びは、読み直す前に断る。読めない項目も断る', () => {
+    const many = Array.from({ length: 201 }, (_, i) => ({ id: `m-${i}`, cur: 0, title: '' }));
+    expect(why(file({ watch: { ...watch, matters: many } }))).toBe('ファイルの「ウォッチ」の「追っている案件」が多すぎます（200件まで）。何も変えていません。');
+    const conds = Array.from({ length: 51 }, (_, i) => ({ id: `c${i}`, q: `語${i}`, kind: [], words: [`語${i}`], aud: [], theme: [], area: [] }));
+    expect(why(file({ watch: { ...watch, conds } }))).toContain('「待ち受けの条件」が多すぎます（50件まで）');
+    expect(why(file({ watch: { ...watch, deadlines: [{ key: 'bad', title: '', date: '2026-12-15' }] } }))).toContain('「ウォッチ」に、このサイトで読めない値があります');
+    expect(why(file({ watch: { ...watch, follow: ['social', 'nope'] } }))).toContain('「ウォッチ」に、このサイトで読めない値があります');
+    // 上限ちょうどは読める
+    const ok = Array.from({ length: 200 }, (_, i) => ({ id: `m-${i}`, cur: 0, title: '' }));
+    expect(why(file({ watch: { ...watch, matters: ok } }))).toBe('');
+  });
+
+  it('日付：読めても、画面の日付の関数が扱えない日時（とても遠い年）は断る。どこが読めないかを言う', () => {
+    // 読み込むと、画面のどこにも何も出なくなっていた値（JavaScript の日時のいちばん遠い時刻）
+    expect(why(file({ watch: { ...watch, seen: '+275760-09-13T00:00:00.000Z' } }))).toBe('ファイルの「ウォッチ」の、確認した日時が読めませんでした。何も変えていません。');
+    expect(why(file({ watch: { ...watch, seen: '+010000-01-01T00:00:00.000Z' } }))).toBe('ファイルの「ウォッチ」の、確認した日時が読めませんでした。何も変えていません。');
+    expect(why(file({ watch: { ...watch, seen: '9999-12-31T00:00:00.000Z' } }))).toBe('');
+    expect(why(file({ watch: { ...watch, deadlines: [{ ...watch.deadlines[0], date: '2026-13-45' }] } }))).toBe('ファイルの「ウォッチ」の「締切」に、読めない日付があります。何も変えていません。');
+    // 保存した日時は見せるだけの印：扱えない日時なら出さずに、中身は読む
+    const r = readBackup(JSON.stringify({ ...makeBackup(data, NOW), savedAt: '+275760-09-13T00:00:00.000Z' }), NOW);
+    expect(r).toEqual({ ok: true, savedAt: '', data });
+  });
+
+  it('とても長い並びも、読み直す前にすぐ断る（大きすぎるファイルは JSON として読まず、多すぎる並びは項目を1つも見ない）', () => {
+    // 速さは時計ではなく、した仕事で確かめる：JSON として読んだ回数と、読んだウォッチの並びの項目を見た回数
+    const realParse = JSON.parse;
+    let itemReads = 0;
+    const parse = vi.spyOn(JSON, 'parse').mockImplementation((t: string) => {
+      const v = realParse(t) as { watch?: { matters?: unknown } };
+      const list = v.watch?.matters;
+      if (Array.isArray(list)) {
+        // 番号で項目を読むたびに数える（長さを見るだけなら数えない）
+        v.watch!.matters = new Proxy(list, {
+          get: (o, k, r) => {
+            if (typeof k === 'string' && /^\d+$/.test(k)) itemReads++;
+            return Reflect.get(o, k, r) as unknown;
+          }
+        });
+      }
+      return v;
+    });
+    try {
+      const huge = `{"app":"yukue","kind":"settings","version":1,"profile":${JSON.stringify(data.profile)},"apps":{},"watch":{"matters":[${'0,'.repeat(600000)}0],"conds":[],"deadlines":[],"follow":[],"seen":"2026-12-01T00:00:00.000Z"}}`;
+      expect(huge.length).toBeGreaterThan(BACKUP_MAX_BYTES);
+      expect(why(huge)).toContain('大きすぎます');
+      expect(parse).not.toHaveBeenCalled();
+      const big = JSON.stringify({ ...makeBackup(data, NOW), watch: { ...watch, matters: new Array(300000).fill(0) } });
+      expect(big.length).toBeLessThan(BACKUP_MAX_BYTES);
+      expect(why(big)).toContain('多すぎます');
+      expect(parse).toHaveBeenCalledTimes(1);
+      expect(itemReads).toBe(0);
+      // 数え方の確かめ：上限までの並びなら、読み直しで項目を見る（数えられている）
+      expect(why(file({ watch: { ...watch, matters: [{ id: 'm-1', cur: 2, title: '子ども・子育て支援金' }, { id: 'm-2', cur: 0, title: '' }] } }))).toBe('');
+      expect(itemReads).toBeGreaterThan(0);
+    } finally {
+      parse.mockRestore();
+    }
+  });
+});
+
+describe('読み込んだ中身を書く', () => {
+  it('起動のときに読む3つの場所に書き、読み返して確かめる', () => {
+    const st = mapStore();
+    expect(writeBackup(data, st)).toBe(true);
+    expect([...st.data.keys()].sort()).toEqual(['apps', 'profile', 'watch']);
+    expect(st.get('watch')).toEqual(watch);
+  });
+
+  it('保存できない場所なら false', () => {
+    const broken: KeyStore = { get: () => null, set: () => undefined };
+    expect(writeBackup(data, broken)).toBe(false);
+  });
+
+  it('読み込む前に見せる、ひとこと', () => {
+    expect(backupSummary(data, kindName)).toBe('設定：事業者 ・ ウォッチ 2件 ・ 申請の準備 1件');
+    expect(backupSummary({ profile: cleanProfile(null), apps: {}, watch: emptyWatch(NOW) }, kindName)).toBe('設定：なし ・ ウォッチ 0件 ・ 申請の準備 0件');
+  });
+});
+
+describe('保存されていた中身を読む（起動のとき・画面が出せなくなったときの控え）', () => {
+  it('扱えない「確認した日時」はいまにし、読めない日付の締切は捨てる。直すところがなければ同じもの', () => {
+    expect(repairWatchDates(watch, NOW)).toBe(watch);
+    const bad = { ...watch, seen: '+275760-09-13T00:00:00.000Z', deadlines: [...watch.deadlines, { key: 'prog:x', title: 'X', date: '2026-99-01' }] };
+    expect(repairWatchDates(bad, NOW)).toEqual({ ...watch, seen: NOW.toISOString() });
+  });
+
+  it('保存されている文字から、ファイルに保存する形を作る。こわれた部分は捨て、日付は直す。何も無ければ null', () => {
+    expect(backupFromSaved({ profile: null, apps: null, watch: null }, NOW)).toBeNull();
+    const d = backupFromSaved({ profile: JSON.stringify(data.profile), apps: '{こわれた', watch: JSON.stringify({ ...watch, seen: '+275760-09-13T00:00:00.000Z' }) }, NOW);
+    expect(d).toEqual({ profile: data.profile, apps: {}, watch: { ...watch, seen: NOW.toISOString() } });
+    // 作ったファイルは、そのまま読み込める
+    const r = readBackup(JSON.stringify(makeBackup(d as BackupData, NOW)), NOW);
+    expect(r.ok).toBe(true);
+  });
+});

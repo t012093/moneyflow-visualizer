@@ -1,0 +1,114 @@
+/** 「いま見ている画面」の言い方と、画面に合わせた質問の例。 */
+import { AUD, VIEW_NAMES } from '../content.ts';
+import type { Model } from '../data/model.ts';
+import { exampleConditions } from '../lib/watch.ts';
+import { todayJst } from '../lib/dates.ts';
+import { aiWritten, matterAi } from '../lib/updates.ts';
+import { argText } from '../state/route.ts';
+import { applyProgramOf, currentFlow, findModeOf, type UiState } from '../state/store.ts';
+import type { Matter } from '../types.ts';
+import { ptName } from './watch.ts';
+
+/** 例：「お金の流れ › 防衛 › 装備品の購入・開発」 */
+export function screenLabel(model: Model, st: UiState): string {
+  let t = VIEW_NAMES[st.view];
+  if (st.view === 'flow') {
+    const open = st.path[0] ? model.useById.get(st.path[0]) : undefined;
+    if (open) t += ' › ' + open.name;
+    const name = currentFlow(model, st).node?.name;
+    if (name && (!open || name !== open.name)) t += ' › ' + name;
+  }
+  if (st.view === 'updates' && st.openUp) {
+    const u = model.upById.get(st.openUp);
+    if (u) t += ' › ' + u.title;
+  }
+  // ウォッチの画面でアドレスが指している案件（#watch/案件。案件のカードの「その後は？」が「この件」で聞く相手）
+  const m = watchMatterOf(model, st);
+  if (m) t += ' › ' + m.title;
+  if (st.view === 'find') {
+    const mode = findModeOf(st);
+    if (mode === 'jgrants') t += ' › 受付中の補助金（Jグランツ）';
+    else if (mode === 'match') t += ' › あなたに合う制度';
+    else if (st.aud !== 'all') t += ' › ' + AUD[st.aud];
+  }
+  if (st.view === 'apply') {
+    const p = applyProgramOf(model, st);
+    if (p) t += ' › ' + p.name;
+  }
+  return t;
+}
+
+/** ウォッチの画面で、アドレスが指している案件（#watch/案件。無ければ null） */
+function watchMatterOf(model: Model, st: UiState): Matter | null {
+  return st.view === 'watch' && st.arg ? model.matterOf(argText(st.arg)) : null;
+}
+
+/**
+ * いま見ている画面の言い方（screenLabel）の終わりが、AIが書いた題か（政策の動きで開いている項目の題、
+ * ウォッチの画面でアドレスが指している案件の、AIが書いた動きから写した題）。
+ * そうなら、画面の1行（components/Dock.tsx）で、その題のすぐあとに「AI要約」の札を付ける
+ */
+export function screenAi(model: Model, st: UiState): boolean {
+  if (st.view === 'updates') return !!st.openUp && aiWritten(model.upById.get(st.openUp));
+  const m = watchMatterOf(model, st);
+  return !!m && matterAi(m, model.upById);
+}
+
+/** ウォッチの画面の質問の例：追っている案件（なければ候補）の進み具合、データにある話題の待ち受け、締切 */
+function watchSuggestions(model: Model, st: UiState, today: string): string[] {
+  const watched = st.watch.matters
+    .map(w => model.matterOf(w.id))
+    .filter(m => m != null)
+    .sort((a, b) => (a.updatedAt < b.updatedAt ? 1 : -1));
+  const m = watched[0] ?? model.matters.find(x => x.top);
+  const ex = exampleConditions(model.watchIndex, today, model.themeName, st.pf, st.watch.conds, 1)[0];
+  // 質問の例には札を付けられない（押すと、そのまま聞いた文になる）ので、AIが書いた題（AIが書いた動きから写した案件の名前）は引かない。
+  // そのときは、ウォッチの一覧を聞く（答えでは、その題に［AI要約］が付く）
+  return [
+    m && !matterAi(m, model.upById) ? `「${m.title}」は、その後どうなった？` : 'いま何をウォッチしている？',
+    ex ? `${ex.phrase}が出たら教えて` : '待ち受けって何？',
+    '締切が近いものは？'
+  ];
+}
+
+/**
+ * いちばん新しいまとめ（briefing.json）を聞く例。データがきょうのものとはかぎらないので「きょうの」とは言わない
+ * （答え：chat/local.ts の ansBrief。いつ集めたまとめかを、データの日付で言う）
+ */
+export const BRIEF_QUESTION = '最近の大きな動きをまとめて教えて';
+
+/** 入力欄の上に出す質問の例。today（日本時間）は、ウォッチの例を選ぶのに使う */
+export function suggestions(model: Model, st: UiState, today: string = todayJst()): string[] {
+  if (st.view === 'flow') {
+    const nd = currentFlow(model, st).node;
+    // 分野をえらんでいるとき、または分野の内訳を開いているとき（内訳の項目をえらんでいても）は、その分野について聞く
+    const group = (nd ? model.useById.get(nd.id) : undefined) ?? (st.path[0] ? model.useById.get(st.path[0]) : undefined);
+    if (group) {
+      return [`${group.name}は何に使われているの？`, `${group.name}に関係する最近の動きは？`, 'いちばん大きい支出は？'];
+    }
+    if (nd && model.srcById.has(nd.id)) return [`${nd.name}は全体のどれくらい？`, '税収はどこから来ている？', 'いちばん大きい支出は？'];
+    return ['いちばん大きい支出は？', '国の借金の返済にいくら使っている？', '税収はどこから来ている？'];
+  }
+  if (st.view === 'updates') {
+    // 開いている項目の案件に、まだ決まっていないことがあれば、それを待つ聞き方を出す。
+    // AIが整理した点（by: 'ai'）のことばは、札を付けられない質問の例には引かず、人が確かめた点だけを引く
+    const open = st.openUp ? model.matterOf(model.matterIdOf(st.openUp))?.open : undefined;
+    const first = open?.find(o => o.by !== 'ai');
+    if (first) return [`${ptName(first)}が決まったら教えて`, 'この件は、その後どうなった？', BRIEF_QUESTION];
+    if (open?.length) return ['この件は、その後どうなった？', BRIEF_QUESTION, '最近、成立した法律は？'];
+    return [BRIEF_QUESTION, '最近、成立した法律は？', '社会保障に関係する動きは？'];
+  }
+  if (st.view === 'watch') return watchSuggestions(model, st, today);
+  if (st.view === 'find') {
+    return st.pf.kind
+      ? ['私に合う制度は？', '中小企業が申請できる補助金は？', 'NPOが使える助成は？']
+      : ['子育て世帯が使える制度は？', '中小企業が申請できる補助金は？', 'NPOが使える助成は？'];
+  }
+  if (st.view === 'me') return ['私に合う制度は？', '入れた情報は何に使われるの？'];
+  if (st.view === 'apply') {
+    const p = applyProgramOf(model, st);
+    return p ? [`「${p.name}」の申請で気をつけることは？`, '私に合う制度は？'] : ['私に合う制度は？'];
+  }
+  if (st.view === 'connect') return ['防衛費は何に使われているの？', '社会保障の内訳を見せて'];
+  return [BRIEF_QUESTION, '国の借金の返済にいくら使っている？', '子育て世帯が使える制度は？'];
+}

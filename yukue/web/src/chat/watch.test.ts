@@ -1,0 +1,1123 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { DATA_FILES, LOAD_TEXT, type AppData } from '../data/load.ts';
+import { buildModel } from '../data/model.ts';
+import { hitsOf, readCond, wordGroupFacts, wordMissesOf, wordMissText, wordSets } from '../lib/watch.ts';
+import { textArg } from '../state/route.ts';
+import { AppStore, type Env } from '../state/store.ts';
+import { fakeStorage, jgrant, makeModel, matter, program, update } from '../test/fixtures.ts';
+import type { Matter } from '../types.ts';
+import { applyChatEffects, runViewAction } from './actions.ts';
+import { ChatController } from './controller.ts';
+import { createLocalProvider, localAnswer } from './local.ts';
+import { screenAi, screenLabel, suggestions } from './screen.ts';
+import type { ChatContext } from './types.ts';
+import { NOT_STORED, watchAnswer } from './watch.ts';
+
+const TODAY = '2026-12-02';
+const LAW = ['検討', '閣議決定', '国会審議', '成立', '公布', '施行'];
+const updates = [
+  update({
+    id: 'curated:hosei2',
+    date: '2026-11-24',
+    type: 'budget',
+    theme: 'whole',
+    sourceId: 'curated',
+    enriched: 'curated',
+    importance: 95,
+    title: '令和8年度の第2次補正予算、首相が編成を指示',
+    summary: '首相が財務相に第2次補正予算の編成を指示した。',
+    stage: { steps: ['概算要求', '政府案', '国会審議', '成立', '執行', '決算'], index: 0, label: '編成を指示' },
+    links: [{ name: '首相官邸', url: 'https://www.kantei.go.jp/' }]
+  }),
+  update({ id: 'gian:kaku-222-21', date: '2026-11-16', type: 'law', sourceId: 'shugiin', importance: 63, title: '商法及び国際海上物品運送法の一部を改正する法律案', stage: { steps: LAW, index: 2, label: '参議院で審議中' } }),
+  update({ id: 'mof:1', date: '2026-11-21', type: 'news', title: '年金の検討会を開催' })
+];
+const hosei = matter({
+  id: 'm:hosei2',
+  title: '令和8年度 第2次補正予算',
+  cur: 1,
+  top: true,
+  updateIds: ['curated:hosei2'],
+  events: [
+    { date: '2026-11-24', at: 0, text: '首相が、財務相に編成を指示', updateId: 'curated:hosei2' },
+    { date: '2026-11-28', at: 1, text: '政府案を閣議決定' }
+  ],
+  open: [
+    { q: '規模（総額）', s: '規模', at: 1, basis: 'said', quote: '規模はまだ公表されていない', due: '政府案の閣議決定のとき', by: 'curated' },
+    { q: '財源（国債を追加で発行するか）', s: '財源', at: 1, basis: 'silent', by: 'curated' }
+  ],
+  next: { at: 2, when: '日程は未公表', s: '日程未定', what: '国会に提出' },
+  links: [{ name: '首相官邸', url: 'https://www.kantei.go.jp/' }]
+});
+const grants = [
+  jgrant({ id: 'j1', title: '中小企業の省エネルギー設備導入支援（省エネ補助金）', start: '2026-11-20', end: '2026-12-10' }),
+  jgrant({ id: 'j2', title: '受付が近く終わる補助金', start: '2026-11-01', end: '2026-12-05' })
+];
+
+function setup(matters = [hosei], more: typeof updates = []) {
+  let hash = 'home';
+  const env: Env = { readHash: () => hash, writeHash: v => void (hash = v), isOverlay: () => false, now: () => new Date('2026-12-02T03:00:00Z') };
+  const model = makeModel({
+    updates: { generatedAt: '2026-12-01T21:00:00.000Z', items: [...updates, ...more] },
+    jgrants: { generatedAt: '2026-12-01T22:00:00.000Z', items: grants },
+    matters: { generatedAt: '', items: matters }
+  });
+  const store = new AppStore(model, env);
+  const ctx = (): ChatContext => ({ model, state: store.getState(), screen: screenLabel(model, store.getState()), today: TODAY });
+  /** 答えを返し、書きかえ（ウォッチに足すなど）と画面の移動も行う */
+  const ask = (q: string) => {
+    const a = localAnswer(q, ctx());
+    if (a.effects) applyChatEffects(store, a.effects);
+    if (a.action) runViewAction(store, a.action.run);
+    return a;
+  };
+  return { store, model, ctx, ask };
+}
+
+describe('AIに聞く：ウォッチの聞き方', () => {
+  it('「〜は、その後どうなった？」：段階、これまでの動き、まだ決まっていないこと、次の節目', () => {
+    const { ask, store } = setup();
+    const a = ask('「令和8年度 第2次補正予算」は、その後どうなった？');
+    expect(a.text).toContain('「令和8年度 第2次補正予算」は、いま「政府案を決定」の段階です。');
+    expect(a.text).toContain('・11月28日（土） 政府案を閣議決定');
+    expect(a.text).toContain('・規模（総額）：発表で「未定」とされている（目安：政府案の閣議決定のとき）');
+    expect(a.text).toContain('・財源（国債を追加で発行するか）：発表には書かれていない');
+    expect(a.text).toContain('次の節目：国会に提出');
+    expect(a.text).toContain('この案件は、まだウォッチしていません。');
+    expect(a.effects).toBeUndefined();
+    // ウォッチしていなければ、もとの動きを開く
+    expect(a.action?.run).toEqual({ kind: 'update', id: 'curated:hosei2' });
+    expect(store.getState().view).toBe('updates');
+    expect(a.source).toBe('出典：首相官邸');
+  });
+
+  it('名前の一部でも、似ている案件をさがす。「この件」は、政策の動きで開いている項目のこと', () => {
+    const { ask, store } = setup();
+    expect(ask('商法の改正案は、その後どうなった？').text).toContain('いま「国会審議」の段階です。');
+    store.openUpdate('curated:hosei2');
+    const a = ask('この件は、その後どうなった？');
+    expect(a.text).toContain('「令和8年度 第2次補正予算」は、いま');
+    // 動きのIDから、その動きが属する案件を引く
+    store.openUpdate('mof:1');
+    expect(ask('この件は、その後どうなった？').text).toContain('「年金の検討会を開催」は、いま「発表」の段階です。');
+  });
+
+  it('ありふれたことば（「法律の改正案」）だけでは、どの案件とも決めない', () => {
+    const { ctx } = setup();
+    expect(watchAnswer('法律の改正案は、その後どうなった？', ctx())).toBeNull();
+    expect(watchAnswer('予算は、その後どうなった？', ctx())).toBeNull();
+  });
+
+  it('matters.json が無いときは、段階の付いた動きから組み立てた案件で答える', () => {
+    let hash = 'home';
+    const env: Env = { readHash: () => hash, writeHash: v => void (hash = v), isOverlay: () => false, now: () => new Date('2026-12-02T03:00:00Z') };
+    const model = makeModel({ updates: { generatedAt: '2026-12-01T21:00:00.000Z', items: updates } });
+    expect(model.mattersFromFile).toBe(false);
+    const store = new AppStore(model, env);
+    const ctx = (): ChatContext => ({ model, state: store.getState(), screen: screenLabel(model, store.getState()), today: TODAY });
+    const a = watchAnswer('商法の改正案は、その後どうなった？', ctx());
+    expect(a?.text).toContain('「商法及び国際海上物品運送法の一部を改正する法律案」は、いま「国会審議」の段階です。');
+    expect(a?.text).toContain('・11月16日（月） 参議院で審議中');
+    expect(a?.text).toContain('この案件の未定の点は、まだ整理されていません。');
+    expect(a?.text).toContain('次の段階：成立（時期は、まだ示されていません）');
+    const b = watchAnswer('令和8年度の第2次補正予算が決まったら教えて', ctx());
+    expect(b?.effects).toEqual([{ kind: 'watch-matter', id: 'curated:hosei2' }]);
+  });
+
+  it('「〜をウォッチして」「ウォッチに足して」：その案件を足す。「この件」は開いている項目', () => {
+    const { ask, store } = setup();
+    const a = ask('第2次補正予算をウォッチして');
+    expect(a.effects).toEqual([{ kind: 'watch-matter', id: 'm:hosei2' }]);
+    expect(a.text).toContain('まだ決まっていないこと\n・規模\n・財源\n');
+    store.openUpdate('gian:kaku-222-21');
+    const b = ask('この件をウォッチに足して');
+    expect(b.effects).toEqual([{ kind: 'watch-matter', id: 'gian:kaku-222-21' }]);
+    expect(store.getState().watch.matters.map(m => m.id)).toEqual(['m:hosei2', 'gian:kaku-222-21']);
+    // 「ウォッチしている」「待ち受けている」は、頼みごとではなく、いまの中身を聞いている
+    const c = ask('ウォッチしている案件は？');
+    expect(c.effects).toBeUndefined();
+    expect(c.text).toContain('いまウォッチしているのは、案件2件、待ち受け0件、締切0件です。');
+    const d = ask('待ち受けている条件はある？');
+    expect(d.effects).toBeUndefined();
+    expect(d.text).toContain('いまウォッチしているのは');
+  });
+
+  it('「〜が決まったら教えて」：その案件をウォッチに足し、言われた未定の点を答える。2回目は足さない', () => {
+    const { ask, store } = setup();
+    const a = ask('第2次補正予算の規模が決まったら教えて');
+    expect(a.effects).toEqual([{ kind: 'watch-matter', id: 'm:hosei2' }]);
+    expect(a.text).toContain('ウォッチに足しました：「令和8年度 第2次補正予算」');
+    expect(a.text).toContain('・規模（総額）：発表で「未定」とされている（分かる時期の目安：政府案の閣議決定のとき）');
+    expect(store.getState().watch.matters.map(m => m.id)).toEqual(['m:hosei2']);
+    expect(store.getState()).toMatchObject({ view: 'watch', reveal: { kind: 'watch', id: 'wm-m:hosei2' } });
+    const b = ask('第2次補正予算が決まったら教えて');
+    expect(b.effects).toBeUndefined();
+    expect(b.text).toContain('すでにウォッチしています');
+    expect(b.text).toContain('まだ決まっていないこと\n・規模\n・財源\n');
+  });
+
+  it('名前を言わなくても、開いている項目の未定の点を言えば、その案件のこと', () => {
+    const { ask, store } = setup();
+    store.openUpdate('curated:hosei2');
+    const a = ask('財源が決まったら教えて');
+    expect(a.effects).toEqual([{ kind: 'watch-matter', id: 'm:hosei2' }]);
+    expect(a.text).toContain('・財源（国債を追加で発行するか）：発表には書かれていない');
+  });
+
+  it('未定の点は、段階の線の札と同じ短い名前でも、問いの中のことばでも分かる（いまの matters.json と同じ書き方）', () => {
+    // matters.json の m:r8-hosei2 と同じ未定の点（q は長い問い、s は札の短い名前）
+    const real = {
+      ...hosei,
+      open: [
+        { q: '規模（総額）', s: '規模', at: 1, basis: 'silent' as const, by: 'curated' as const },
+        { q: '政府案の閣議決定と、国会への提出の日程', s: '日程', at: 1, basis: 'said' as const, by: 'curated' as const },
+        { q: 'ガソリンなど燃料油の価格を抑える措置の財源（中東情勢等対応予備費の使い方）', s: '燃料油', at: 1, basis: 'silent' as const, by: 'curated' as const },
+        { q: '介護報酬・障害福祉報酬の改定', s: '報酬改定', at: 1, basis: 'silent' as const, by: 'curated' as const }
+      ]
+    };
+    const opened = setup([real]);
+    opened.store.openUpdate('curated:hosei2');
+    for (const [q, point] of [
+      ['日程が決まったら教えて', '・政府案の閣議決定と、国会への提出の日程：'],
+      ['燃料油が決まったら教えて', '・ガソリンなど燃料油の価格を抑える措置の財源'],
+      ['報酬改定が決まったら教えて', '・介護報酬・障害福祉報酬の改定：'],
+      ['介護報酬が決まったら知らせて', '・介護報酬・障害福祉報酬の改定：']
+    ] as const) {
+      const a = opened.ask(q);
+      expect(a.text, q).toContain(point);
+      expect(a.text, q).not.toContain('どの案件のことか');
+      opened.store.openUpdate('curated:hosei2');
+    }
+    expect(opened.store.getState().watch.matters.map(m => m.id)).toEqual(['m:hosei2']);
+    // 何も開いていなくても、案件の名前と点の短い名前で、その点だけを答える
+    const plain = setup([real]);
+    const b = plain.ask('第2次補正予算の燃料油が決まったら教えて');
+    expect(b.effects).toEqual([{ kind: 'watch-matter', id: 'm:hosei2' }]);
+    expect(b.text).toContain('・ガソリンなど燃料油の価格を抑える措置の財源');
+    expect(b.text).not.toContain('日程');
+    expect(b.text).not.toContain('まだ決まっていないこと');
+    // 名前も開いている項目もなくても、その点を持つ案件が1つだけなら、その案件のこと
+    const bare = setup([real]);
+    const c = bare.ask('燃料油が決まったら教えて');
+    expect(c.effects).toEqual([{ kind: 'watch-matter', id: 'm:hosei2' }]);
+    expect(c.text).toContain('・ガソリンなど燃料油の価格を抑える措置の財源');
+    // 2回目に、点を言わずに聞けば、札と同じ短い名前で並べる（名前の中にも「、」があるので、1行に1つ）
+    expect(plain.ask('第2次補正予算が決まったら教えて').text).toContain('まだ決まっていないこと\n・規模\n・日程\n・燃料油\n・報酬改定\n');
+  });
+
+  it('どの案件か分からないときは、そう答えて何もしない', () => {
+    const { ask, store } = setup();
+    const a = ask('コーヒー豆の値段が決まったら教えて');
+    expect(a.text).toContain('どの案件のことか、分かりませんでした。');
+    expect(a.effects).toBeUndefined();
+    expect(store.getState().watch.matters).toEqual([]);
+  });
+
+  it('ことばだけを並べた「〜が決まったら教えて」は、どのつなぎのことばでも同じ答え（案件の名前とみなす）。「〜が出たら教えて」なら、どれも待ち受けに足す', () => {
+    const spellings = ['AIとDX', 'AI、DX', 'AI,DX', 'AI&DX', 'AI & DX', 'AI/DX', 'AI / DX', 'AIまたはDX', 'AI もしくは DX', 'AI とDX', 'AI& DX'];
+    for (const p of spellings) {
+      const { ask, store } = setup();
+      const set = ask(`${p}が決まったら教えて`);
+      expect(set.text, p).toBe('どの案件のことか、分かりませんでした。案件の名前を入れるか、「政策の動き」で項目を開いてから、もう一度聞いてください。');
+      expect(set.effects, p).toBeUndefined();
+      expect(store.getState().watch.conds, p).toEqual([]);
+      expect(store.getState().watch.matters, p).toEqual([]);
+      // 「出たら」なら、条件として待ち受ける（ことばは、どれも「AI」か「DX」）
+      const stand = ask(`${p}が出たら教えて`);
+      expect(stand.text, p).toContain(`待ち受けに足しました：「${p}」`);
+      expect(stand.text, p).toContain('・ことば：AI か DX');
+      expect(store.getState().watch.conds.map(c => wordSets(c)), p).toEqual([[['AI', 'DX']]]);
+    }
+    // ことばの一部の「&」（「R&D」）も、ことばだけなら案件の名前とみなす
+    expect(setup().ask('R&Dが決まったら教えて').text).toContain('どの案件のことか、分かりませんでした。');
+    // 種類を読んだもの（「AI&DXの補助金」）は、つなぎのことばが何でも、待ち受けに足す
+    for (const p of ['AIとDXの補助金', 'AI&DXの補助金', 'AI/DXの補助金']) expect(setup().ask(`${p}が決まったら教えて`).text, p).toContain(`待ち受けに足しました：「${p}」`);
+  });
+
+  it('種類やありふれたことばだけが題と重なる「〜の補助金・給付・法律が決まったら教えて」は、その案件を足さず、待ち受けに足す。名前の字が重なれば、その案件', () => {
+    // 実データにある題と同じ形の案件：題の終わりが「補助金」「法律案」「法律」、動きの題に「の給付金」
+    const inpit = matter({ id: 'jgrants:inpit', title: '【令和9年度・第1回】INPIT外国出願補助金' });
+    const senkyo = matter({ id: 'gian:senkyo', title: '現行の衆議院選挙制度の見直しのための公職選挙法の一部を改正する等の法律案' });
+    const kanen = matter({ id: 'gian:kanen', title: '特定B型肝炎ウイルス感染者給付金等の支給に関する特別措置法の一部を改正する法律', updateIds: ['gian:kanen-u'] });
+    const kanenUp = update({ id: 'gian:kanen-u', date: '2026-11-20', type: 'law', title: 'B型肝炎の給付金、請求できる期限を延ばす改正法が公布' });
+    const ms = [hosei, inpit, senkyo, kanen];
+    for (const p of ['AIの補助金', '省エネの補助金', '省エネ補助金', 'AI&DXの補助金', '中小企業の補助金', '子育ての給付', '子育て給付', 'AIの法律', '税の法律']) {
+      const { ask, store } = setup(ms, [kanenUp]);
+      const a = ask(`${p}が決まったら教えて`);
+      expect(a.text.split('\n')[0], p).toBe(`待ち受けに足しました：「${p}」`);
+      expect(store.getState().watch.matters, p).toEqual([]);
+      expect(store.getState().watch.conds.map(c => c.q), p).toEqual([p]);
+    }
+    // 名前の字（種類・対象・地域として読まなかったことば）が重なれば、その案件。名前にじかに付いた「補助金」「給付金」も、名前の字
+    for (const [p, m] of [
+      ['INPIT外国出願補助金', inpit],
+      ['外国出願補助金', inpit],
+      ['公職選挙法の改正', senkyo],
+      ['B型肝炎の給付金', kanen],
+      ['特定B型肝炎ウイルス感染者給付金', kanen],
+      ['第2次補正予算', hosei]
+    ] as const) {
+      const a = setup(ms, [kanenUp]).ask(`${p}が決まったら教えて`);
+      expect(a.effects, p).toEqual([{ kind: 'watch-matter', id: m.id }]);
+      expect(a.text.split('\n')[0], p).toBe(`ウォッチに足しました：「${m.title}」`);
+    }
+    // 「その後どうなった？」も、同じ見方（ありふれたことばの「改正案」は、名前の字が重なる語があるときだけ足す）
+    const { ctx } = setup(ms, [kanenUp]);
+    expect(watchAnswer('商法の改正案は、その後どうなった？', ctx())?.text).toContain('いま「国会審議」の段階です。');
+    expect(watchAnswer('B型肝炎の給付金は、その後どうなった？', ctx())?.text).toContain(`「${kanen.title}」は、いま`);
+    expect(watchAnswer('子育ての給付は、その後どうなった？', ctx())).toBeNull();
+  });
+
+  it('「〜が出たら教えて」：条件にして待ち受ける。近い条件がすでにあれば、足さずにそれを使う', () => {
+    const { ask, store } = setup();
+    const a = ask('省エネの補助金が出たら教えて');
+    expect(a.text).toContain('待ち受けに足しました：「省エネの補助金」');
+    expect(a.text).toContain('・種類：補助金・助成金');
+    expect(a.text).toContain('・ことば：省エネ');
+    expect(a.text).toContain('・地域：全国');
+    expect(a.text).toMatch(/^条件に合うものが、いま1件あります。\n・中小企業の省エネルギー設備導入支援（省エネ補助金）$/m);
+    expect(a.effects?.[0]?.kind).toBe('add-condition');
+    const id = store.getState().watch.conds[0]?.id;
+    expect(store.getState()).toMatchObject({ view: 'watch', reveal: { kind: 'watch', id: `ws-${id}` } });
+    const b = ask('省エネの補助金を待ち受けたい');
+    expect(b.text).toContain('すでに、近い条件で待ち受けています：「省エネの補助金」');
+    expect(b.effects).toBeUndefined();
+    expect(store.getState().watch.conds).toHaveLength(1);
+    // 地域や対象だけがちがう条件は、近い条件として使わず、別に足す
+    const c = ask('東京都の省エネの補助金が出たら教えて');
+    expect(c.text).toContain('待ち受けに足しました：「東京都の省エネの補助金」');
+    const d = ask('大阪府の省エネの補助金が出たら教えて');
+    expect(d.text).toContain('待ち受けに足しました：「大阪府の省エネの補助金」');
+    expect(store.getState().watch.conds.map(x => x.q)).toEqual(['大阪府の省エネの補助金', '東京都の省エネの補助金', '省エネの補助金']);
+    // 合うものがまだ無い条件も、待ち受けられる
+    expect(ask('半導体の補助金が出たら知らせて').text).toContain('条件に合う補助金や制度が出たら、ウォッチとホームに出します。');
+  });
+
+  it('種類や地域のほかに残ったことばも条件に入れて、そう言う。前の読み方で保存した近い条件なら、ちがいを言う', () => {
+    const { ask, store } = setup();
+    const a = ask('建築の補助金が出たら教えて');
+    expect(a.text).toContain('待ち受けに足しました：「建築の補助金」');
+    expect(a.text).toContain('・ことば：建築');
+    expect(store.getState().watch.conds[0]).toMatchObject({ q: '建築の補助金', kind: ['補助金・助成金'], words: ['建築'] });
+    // 前の読み方で「建築」を捨てて保存した条件（書きかえない）。もう一度頼まれたら、その条件を使い、「建築」が入っていないと言う
+    const other = setup();
+    other.store.addCondition({ id: 'sold', q: '建築の補助金', kind: ['補助金・助成金'], words: [], aud: [], theme: [], area: ['全国'] });
+    const b = other.ask('建築の補助金が出たら教えて');
+    expect(b.text).toContain('すでに、近い条件で待ち受けています：「建築の補助金」');
+    expect(b.text).not.toContain('・ことば：');
+    // 入れ直すと、いまのデータでは合うものが無くなる（いまの条件には合うものがある）ので、入れ直すようには言わない
+    expect(b.text).toContain('「建築」は、この条件に入っていません。入れたことばのとおりの条件に合うものは、いまはありません。');
+    expect(b.text).not.toContain('入れ直して');
+    expect(other.store.getState().watch.conds).toEqual([{ id: 'sold', q: '建築の補助金', kind: ['補助金・助成金'], words: [], aud: [], theme: [], area: ['全国'] }]);
+    // 入れ直しても合うものがあるなら、入れ直し方を言う
+    const third = setup();
+    third.store.addCondition({ id: 'sold2', q: '省エネの補助金', kind: ['補助金・助成金'], words: [], aud: [], theme: [], area: ['全国'] });
+    expect(third.ask('省エネの補助金が出たら教えて').text).toContain('「省エネ」は、この条件に入っていません。入れたことばのとおりにするには、この待ち受けをやめて、入れ直してください。');
+  });
+
+  it('前の読み方で保存した、対象と並べたことばのある近い条件（「法人や個人の補助金」）には、入れ直すようには言わない。「いまはありません」は、並べたことばを除いた条件に合うものが無いときだけ（ウォッチの札と同じ一言）', () => {
+    const n = (q: string, m: ReturnType<typeof setup>['model']) => hitsOf(readCond(q), m.watchIndex, TODAY, m.themeName).length;
+    // 前の読み方は、どちらも種類だけ（「個人」を対象として読まず、「法人」「蓄電池」も捨てた）
+    const legacy = (id: string, q: string) => ({ id, q, kind: ['補助金・助成金'], words: [], aud: [], theme: [], area: ['全国'] });
+    // 対象「個人」だけの条件に合うものがある：ちがいだけを言う
+    const a = setup();
+    a.store.addCondition(legacy('sn1', '法人や個人の補助金'));
+    expect(n('個人向けの補助金', a.model)).toBeGreaterThan(0);
+    const at = a.ask('法人や個人の補助金が出たら教えて').text;
+    expect(at).toContain('すでに、近い条件で待ち受けています：「法人や個人の補助金」');
+    expect(at.split('\n')).toContain('「個人」は、この条件に入っていません。');
+    expect(at).not.toMatch(/入れ直|いまはありません/);
+    // 入れたことば「蓄電池」と対象「個人」の条件には合うものが無く、札には合うものがある：それは言う。入れ直すようには言わない
+    const b = setup();
+    b.store.addCondition(legacy('sn2', '蓄電池の法人や個人の補助金'));
+    expect(n('個人向けの蓄電池の補助金', b.model)).toBe(0);
+    expect(n('補助金', b.model)).toBeGreaterThan(0);
+    const bt = b.ask('蓄電池の法人や個人の補助金が出たら教えて').text;
+    expect(bt.split('\n')).toContain('「個人」「蓄電池」は、この条件に入っていません。入れたことばのとおりの条件に合うものは、いまはありません。');
+    expect(bt).not.toMatch(/入れ直/);
+  });
+
+  it('地域だけを言ったときは、待ち受けに足さず、何が要るかを言う', () => {
+    const { ask, store } = setup();
+    expect(ask('東京都が出たら教えて').text).toContain('「東京都」は地域だけなので、待ち受けにできません。');
+    expect(ask('全国の新しいものが出たら教えて').text).toContain('地域だけなので');
+    expect(store.getState().watch.conds).toEqual([]);
+  });
+
+  it('ことばの組は、ウォッチの札と同じに言う。だれ向けかが書かれていないものも合えば、その数も言う', () => {
+    const { ask } = setup();
+    expect(ask('建築のDXの補助金が出たら教えて').text).toContain('・ことば：建築、DX（どれも題にあるものだけ）');
+    expect(ask('再エネと脱炭素の補助金が出たら教えて').text).toContain('・ことば：再エネ か 脱炭素');
+    const npo = ask('NPO向けの省エネの補助金が出たら教えて').text;
+    expect(npo).toContain('・対象：NPO');
+    expect(npo).toContain('条件に合うものが、いま1件あります。\n・中小企業の省エネルギー設備導入支援（省エネ補助金）');
+    expect(npo).toContain('どれも、だれ向けかがデータに書かれていません。');
+  });
+
+  it('何にも合わないときは、合わないわけになっていることばと、はずしたときの数を、ウォッチの行と同じことばで言い、はずし方も言う', () => {
+    const { ask, model, store } = setup();
+    const n = (q: string) => hitsOf(readCond(q), model.watchIndex, TODAY, model.themeName).length;
+    const a = ask('蓄電池の補助金が出たら教えて').text;
+    const saved = store.getState().watch.conds[0]!;
+    const line = wordMissText(wordGroupFacts(saved, model.watchIndex, TODAY, model.themeName)[0]!);
+    expect(line).toBe(`題に「蓄電池」があるものは、いまはありません（ほかの条件に合うものは${n('補助金')}件）`);
+    expect(n('補助金')).toBeGreaterThan(0);
+    expect(a.split('\n')).toContain(`${line}。`);
+    expect(a).toContain('ウォッチのこの待ち受けで「はずす」を押すと、このことばをはずせます。');
+    // はずすようにすすめはしない。出たら知らせる約束は、これまでどおり
+    expect(a).not.toMatch(/はずしてください|入れ直/);
+    expect(a).toContain('条件に合う補助金や制度が出たら、ウォッチとホームに出します。');
+    // 題にはあることば（法律案の題の「商法」）でも、ほかの条件に合うものの題に無ければ、そう言う
+    const law = ask('商法の補助金が出たら教えて').text;
+    expect(law.split('\n')).toContain(`ほかの条件に合う${n('補助金')}件の題には、「商法」がありません。`);
+    expect(law).toContain('「はずす」を押すと');
+    // ことばのほかに条件が無ければ、数もはずし方も言わない
+    const b = ask('コーヒー豆が出たら教えて').text;
+    expect(b).toContain('題に「コーヒー豆」があるものは、いまはありません。');
+    expect(b).not.toContain('はずせます');
+    // 合うものがあれば、何も足さない
+    const ok = ask('省エネの補助金が出たら教えて').text;
+    expect(ok).not.toContain('いまはありません');
+    expect(ok).not.toContain('はずせます');
+  });
+
+  it('どのことばも題にはあるのに、1つずつはずしても合うものが出ないときは、ことばをどれもはずした数と、まとめてはずすボタンのことを言う', () => {
+    const { ask, model, store } = setup();
+    const n = (q: string) => hitsOf(readCond(q), model.watchIndex, TODAY, model.themeName).length;
+    // 題にあることばを2つ、データからさがす：補助金の題には無く、ほかの種類の題にあるもの
+    const seen = (w: string) => wordGroupFacts(readCond(`${w}の補助金`), model.watchIndex, TODAY, model.themeName)[0]?.seen === true;
+    const away = ['商法', '法律案', '検討会', '意見募集', '約款', '省エネ法', '宅配便', '改正'].filter(w => seen(w) && n(`${w}の補助金`) === 0);
+    expect(away.length).toBeGreaterThanOrEqual(2);
+    const [a, b] = away as [string, string];
+    const q = `${a}の${b}の補助金`;
+    expect(wordSets(readCond(q))).toEqual([[a], [b]]);
+    const text = ask(`${q}が出たら教えて`).text;
+    const saved = store.getState().watch.conds[0]!;
+    expect(wordMissesOf(saved, model.watchIndex, TODAY, model.themeName)).toEqual({ shown: [], more: 0, whole: { words: [a, b], rest: n('補助金') } });
+    expect(text.split('\n')).toContain(`ことばのほかの条件に合う${n('補助金')}件に、ことばがどれも題にあるものはありません。`);
+    expect(text).toContain('ウォッチのこの待ち受けで「どれもはずす」を押すと、ことばをまとめてはずせます。');
+    // 1つずつはずすボタンのことは言わない（どの行も無い）。はずすようにすすめはしない。出たら知らせる約束は、これまでどおり
+    expect(text).not.toContain('このことばをはずせます');
+    expect(text).not.toMatch(/はずしてください|入れ直/);
+    expect(text).toContain('条件に合う補助金や制度が出たら、ウォッチとホームに出します。');
+  });
+
+  it('「出たら」を含むだけの質問は、頼みごととして受け取らない', () => {
+    const { ctx, store } = setup();
+    for (const q of ['補助金が出たらどうなるの？', 'AIの補助金が出たら、申請はだれがするの？', '結果が出たら、すぐ使える？']) {
+      expect(watchAnswer(q, ctx()), q).toBeNull();
+      expect(localAnswer(q, ctx()).effects, q).toBeUndefined();
+    }
+    expect(store.getState().watch.conds).toEqual([]);
+  });
+
+  it('「締切が近いものは？」：ウォッチしている締切を近い順に。無ければ、受付中の補助金の締切の近いもの', () => {
+    const { ask, store } = setup();
+    const empty = ask('締切が近いものは？');
+    expect(empty.text).toContain('いま、締切をウォッチしているものはありません。');
+    expect(empty.text).toContain('・受付が近く終わる補助金：12月5日まで');
+    store.toggleDeadline('jg:j1');
+    store.toggleDeadline('jg:j2');
+    const a = ask('締切が近いものは？');
+    expect(a.text).toContain('ウォッチしている締切は2件です。');
+    expect(a.text.indexOf('受付が近く終わる補助金：12月5日まで（あと3日）')).toBeLessThan(a.text.indexOf('（あと8日）'));
+    expect(a.action?.run).toEqual({ kind: 'watch', target: 'w-dl' });
+  });
+
+  it('「締切が近いものは？」：締切より前に済ませる手順の期限があれば、その期限で並べ、その期限を先に言う。過ぎたら、そのこと', () => {
+    // 持続化補助金（一般型 通常枠）と同じ形：申請の締切は12月15日 17時、事業支援計画書（様式4）の発行依頼は12月4日まで
+    const tsujo = program({
+      id: 'jizoku-tsujo',
+      name: '小規模事業者持続化補助金（一般型 通常枠）第20回',
+      kind: '補助金',
+      aud: ['biz'],
+      theme: 'industry',
+      status: 'open',
+      statusText: '受付中 ・ 2026年12月15日 17時まで（商工会・商工会議所の書類の依頼は2026年12月4日まで）',
+      deadline: '2026-12-15',
+      cutoffs: [{ date: '2026-12-04', what: '事業支援計画書（様式4）の発行依頼' }]
+    });
+    const model = makeModel({ jgrants: { generatedAt: '2026-12-01T22:00:00.000Z', items: grants }, programs: [tsujo] });
+    const env: Env = { readHash: () => 'home', writeHash: () => {}, isOverlay: () => false, now: () => new Date('2026-12-03T03:00:00Z') };
+    const store = new AppStore(model, env);
+    store.toggleDeadline('jg:j1');
+    store.toggleDeadline('prog:jizoku-tsujo');
+    const ask = (q: string, today: string) => watchAnswer(q, { model, state: store.getState(), screen: '', today })!;
+    const NAME = '小規模事業者持続化補助金（一般型 通常枠）第20回';
+    const before = ask('締切が近いものは？', '2026-12-03').text;
+    expect(before).toContain(`・${NAME}：事業支援計画書（様式4）の発行依頼は12月4日まで（あと1日）。申請の締切は12月15日 17時です`);
+    // 締切（12月15日）ではなく、手順の期限（12月4日）で並べる
+    expect(before.indexOf(NAME)).toBeLessThan(before.indexOf('中小企業の省エネルギー設備導入支援'));
+    expect(before).toContain('・中小企業の省エネルギー設備導入支援（省エネ補助金）：12月10日まで（あと7日）');
+    expect(ask('締切が近いものは？', '2026-12-04').text).toContain(`・${NAME}：事業支援計画書（様式4）の発行依頼は、きょう（12月4日）まで。申請の締切は12月15日 17時です`);
+    const after = ask('締切が近いものは？', '2026-12-05').text;
+    expect(after).toContain(`・${NAME}：事業支援計画書（様式4）の発行依頼は12月4日で締め切られました。すでに依頼した人だけが、12月15日 17時まで申請できます`);
+    expect(after).not.toContain('あと10日');
+    // 受付中のもののあとに並べる
+    expect(after.indexOf(NAME)).toBeGreaterThan(after.indexOf('中小企業の省エネルギー設備導入支援'));
+    expect(ask('締切が近いものは？', '2026-12-16').text).toContain(`・${NAME}：12月15日 17時まで（締切を過ぎました）`);
+    // 「いま何をウォッチしている？」も、同じことばで
+    expect(ask('いま何をウォッチしている？', '2026-12-03').text).toContain(`・${NAME}：事業支援計画書（様式4）の発行依頼は12月4日まで（あと1日）。申請の締切は12月15日 17時です`);
+    expect(ask('いま何をウォッチしている？', '2026-12-05').text).toContain(`・${NAME}：事業支援計画書（様式4）の発行依頼は12月4日で締め切られました。`);
+  });
+
+  it('「締切が近いものは？」（ウォッチしている締切が無いとき）：受付中の補助金も、同じ補助金の制度の手順の期限で読む。期限を過ぎたものは受付中として出さない', () => {
+    // 持続化補助金（創業型）と同じ形：Jグランツの補助金と、それをもとにしたページに持つ制度。申請の締切は12月15日 17時、様式4の発行依頼は12月4日まで
+    const JG = 'a0WfQ000003kEuHUAU';
+    const TITLE = '小規模事業者持続化補助金＜創業型＞ 第4回受付締切';
+    const sogyo = program({
+      id: 'jizoku-p',
+      name: '小規模事業者持続化補助金（創業型）第4回',
+      kind: '補助金',
+      aud: ['biz'],
+      theme: 'industry',
+      status: 'open',
+      statusText: '受付中 ・ 2026年12月15日 17時まで（商工会・商工会議所の書類の依頼は2026年12月4日まで）',
+      deadline: '2026-12-15',
+      cutoffs: [{ date: '2026-12-04', what: '事業支援計画書（様式4）の発行依頼' }],
+      link: { name: '補助金事務局', url: 'https://r6.jizokukahojokin.info/sogyo/' },
+      sources: [{ name: 'Jグランツ', url: `https://www.jgrants-portal.go.jp/subsidy/${JG}` }]
+    });
+    const items = [
+      jgrant({ id: 'a', title: 'きょうまでの補助金', start: '2026-11-01', end: '2026-12-03' }),
+      jgrant({ id: JG, title: TITLE, start: '2026-11-05', end: '2026-12-15' }),
+      jgrant({ id: 'b', title: '12月11日までの補助金', start: '2026-11-01', end: '2026-12-11' }),
+      jgrant({ id: 'c', title: '12月15日までの補助金', start: '2026-11-01', end: '2026-12-15' }),
+      jgrant({ id: 'd', title: '12月20日までの補助金', start: '2026-11-01', end: '2026-12-20' })
+    ];
+    const model = makeModel({ jgrants: { generatedAt: '2026-12-01T22:00:00.000Z', items }, programs: [sogyo] });
+    const env: Env = { readHash: () => 'home', writeHash: () => {}, isOverlay: () => false, now: () => new Date('2026-12-03T03:00:00Z') };
+    const store = new AppStore(model, env);
+    const ask = (today: string) => watchAnswer('締切が近いものは？', { model, state: store.getState(), screen: '', today })!.text;
+    const lines = (today: string) => ask(today).split('\n').filter(l => l.startsWith('・'));
+    // 期限の前：手順の期限（12月4日）で並べ、その期限を先に言う
+    expect(lines('2026-12-03')).toEqual([
+      '・きょうまでの補助金：12月3日まで（きょうまで）',
+      `・${TITLE}：事業支援計画書（様式4）の発行依頼は12月4日まで（あと1日）。申請の締切は12月15日 17時です`,
+      '・12月11日までの補助金：12月11日まで（あと8日）'
+    ]);
+    expect(lines('2026-12-04')[0]).toBe(`・${TITLE}：事業支援計画書（様式4）の発行依頼は、きょう（12月4日）まで。申請の締切は12月15日 17時です`);
+    // 期限を過ぎたら、締切の日（12月15日）が来ても、受付中としては出さない
+    for (const today of ['2026-12-05', '2026-12-15']) {
+      expect(ask(today), today).not.toContain(TITLE);
+      expect(ask(today), today).toContain('受付中の補助金（Jグランツ）で、締切の近いものは次のとおりです。');
+    }
+    expect(lines('2026-12-15')).toEqual(['・12月15日までの補助金：12月15日まで（きょうまで）', '・12月20日までの補助金：12月20日まで（あと5日）']);
+  });
+
+  it('「いま何をウォッチしている？」と「待ち受けって何？」', () => {
+    const { ask, store } = setup();
+    store.watchMatter('m:hosei2');
+    ask('省エネの補助金が出たら教えて');
+    const a = ask('いま何をウォッチしている？');
+    expect(a.text).toContain('いまウォッチしているのは、案件1件、待ち受け1件、締切0件です。');
+    expect(a.text).toContain('・令和8年度 第2次補正予算（政府案を決定）');
+    expect(a.text).toContain('・「省エネの補助金」');
+    expect(a.action?.run).toEqual({ kind: 'watch' });
+    const h = ask('待ち受けって何？');
+    // 例は、いまのデータで合うものがある話題から作る
+    expect(h.text).toContain('「省エネの補助金が出たら教えて」');
+    expect(h.action?.run).toEqual({ kind: 'watch', target: 'w-stand' });
+  });
+
+  describe('足したのに、このブラウザーに保存できなかったとき：知らせる約束は言わず、そう言う（答えの下に「ファイルに保存」）', () => {
+    afterEach(() => {
+      vi.unstubAllGlobals();
+    });
+    const full = () => {
+      const ls = fakeStorage();
+      ls.setItem = () => {
+        throw new DOMException('Quota exceeded', 'QuotaExceededError');
+      };
+      vi.stubGlobal('localStorage', ls);
+    };
+
+    it('答えは、保存できなかったときの文（unstored）も持つ。すでにウォッチしている・近い条件があるとき（足さない）は持たない', () => {
+      vi.stubGlobal('localStorage', fakeStorage());
+      const { ask } = setup();
+      const a = ask('第2次補正予算の規模が決まったら教えて');
+      expect(a.text).toContain('段階が進んだときと、新しい出来事があったときに、ウォッチとホームに出します。');
+      expect(a.unstored?.split('\n')[0]).toBe('ウォッチに足しました：「令和8年度 第2次補正予算」');
+      expect(a.unstored).toContain('・規模（総額）：発表で「未定」とされている');
+      expect(a.unstored).not.toContain('ウォッチとホームに出します');
+      expect(a.unstored?.endsWith(NOT_STORED)).toBe(true);
+      expect(ask('第2次補正予算が決まったら教えて').unstored).toBeUndefined();
+      const c = ask('半導体の補助金が出たら知らせて');
+      expect(c.text).toContain('条件に合う補助金や制度が出たら、ウォッチとホームに出します。');
+      expect(c.unstored).toBe(['待ち受けに足しました：「半導体の補助金」', ...c.text.split('\n').slice(1, -1), NOT_STORED].join('\n'));
+      // 合うものがいまあるときは、その数は言う（いまのことなので）。約束は言わない
+      const d = ask('省エネの補助金が出たら教えて');
+      expect(d.unstored).toContain('条件に合うものが、いま1件あります');
+      expect(d.unstored?.endsWith(NOT_STORED)).toBe(true);
+      expect(ask('省エネの補助金を待ち受けたい').unstored).toBeUndefined();
+    });
+
+    it('「AIに聞く」：保存できなかったら、その文を出し、答えに「保存できなかった」の印（ファイルに保存を出す）を付ける', async () => {
+      full();
+      const { store } = setup();
+      const chat = new ChatController(store, createLocalProvider(), () => true);
+      await chat.ask('第2次補正予算が決まったら教えて');
+      expect(store.getState().watch.matters.map(m => m.id)).toEqual(['m:hosei2']);
+      expect(store.getState().unsaved).toEqual(['watch']);
+      const m = chat.getState().messages.at(-1)!;
+      expect(m.text).toContain('ウォッチに足しました：「令和8年度 第2次補正予算」');
+      expect(m.text).not.toContain('ウォッチとホームに出します');
+      expect(m.text.endsWith(NOT_STORED)).toBe(true);
+      expect(m.unsaved).toBe(true);
+      await chat.ask('GXの補助金が出たら教えて');
+      const n = chat.getState().messages.at(-1)!;
+      expect(n.text).toContain('待ち受けに足しました：「GXの補助金」');
+      expect(n.text).not.toContain('ウォッチとホームに出します');
+      expect(n.unsaved).toBe(true);
+    });
+
+    it('もう一度頼まれても（すでにウォッチしている・近い条件で待ち受けている）、このタブの中だけなら、約束は言わずにそう言う（印も付ける）', async () => {
+      full();
+      const { store } = setup();
+      const chat = new ChatController(store, createLocalProvider(), () => true);
+      await chat.ask('第2次補正予算が決まったら教えて');
+      await chat.ask('第2次補正予算の規模が決まったら教えて');
+      const m = chat.getState().messages.at(-1)!;
+      expect(m.text.split('\n')[0]).toBe('「令和8年度 第2次補正予算」は、すでにウォッチしています。');
+      expect(m.text).toContain('・規模（総額）：発表で「未定」とされている');
+      expect(m.text).not.toContain('ウォッチとホームに出します');
+      expect(m.text.endsWith(NOT_STORED)).toBe(true);
+      expect(m.unsaved).toBe(true);
+      await chat.ask('GXの補助金が出たら教えて');
+      await chat.ask('GXの補助金を待ち受けたい');
+      const n = chat.getState().messages.at(-1)!;
+      expect(n.text.split('\n')[0]).toBe('すでに、近い条件で待ち受けています：「GXの補助金」');
+      expect(n.text).not.toContain('ウォッチとホームに出します');
+      expect(n.text.endsWith(NOT_STORED)).toBe(true);
+      expect(n.unsaved).toBe(true);
+      // 書きかえはしない（1つのまま）
+      expect(store.getState().watch.matters.length).toBe(1);
+      expect(store.getState().watch.conds.length).toBe(1);
+    });
+
+    it('ほかの変更が保存できていなくても、その案件・待ち受けが保存されていれば、ふだんの文のまま（閉じても残るので）', async () => {
+      const ls = fakeStorage();
+      vi.stubGlobal('localStorage', ls);
+      const { store } = setup();
+      const chat = new ChatController(store, createLocalProvider(), () => true);
+      await chat.ask('第2次補正予算が決まったら教えて');
+      await chat.ask('GXの補助金が出たら教えて');
+      expect(store.getState().unsaved).toEqual([]);
+      // ここから空きがなくなる：次の書きかえ（待ち受けを足す）は、このタブの中だけ
+      ls.setItem = () => {
+        throw new DOMException('Quota exceeded', 'QuotaExceededError');
+      };
+      await chat.ask('半導体の補助金が出たら教えて');
+      expect(store.getState().unsaved).toEqual(['watch']);
+      await chat.ask('第2次補正予算が決まったら教えて');
+      const m = chat.getState().messages.at(-1)!;
+      expect(m.text).toContain('すでにウォッチしています');
+      expect(m.text).toContain('段階が進んだときと、新しい出来事があったときに、ウォッチとホームに出します。');
+      expect(m.unsaved).toBeUndefined();
+      await chat.ask('GXの補助金を待ち受けたい');
+      const n = chat.getState().messages.at(-1)!;
+      expect(n.text.split('\n')[0]).toBe('すでに、近い条件で待ち受けています：「GXの補助金」');
+      expect(n.text.endsWith(NOT_STORED)).toBe(false);
+      expect(n.unsaved).toBeUndefined();
+      // 保存できなかった待ち受けは、このタブの中だけ
+      await chat.ask('半導体の補助金を待ち受けたい');
+      const o = chat.getState().messages.at(-1)!;
+      expect(o.text.split('\n')[0]).toBe('すでに、近い条件で待ち受けています：「半導体の補助金」');
+      expect(o.text.endsWith(NOT_STORED)).toBe(true);
+      expect(o.unsaved).toBe(true);
+    });
+
+    it('保存に届いたときは、ふだんの文のまま（印も付けない）', async () => {
+      vi.stubGlobal('localStorage', fakeStorage());
+      const { store } = setup();
+      const chat = new ChatController(store, createLocalProvider(), () => true);
+      await chat.ask('第2次補正予算が決まったら教えて');
+      expect(store.getState().unsaved).toEqual([]);
+      const m = chat.getState().messages.at(-1)!;
+      expect(m.text).toContain('段階が進んだときと、新しい出来事があったときに、ウォッチとホームに出します。');
+      expect(m.unsaved).toBeUndefined();
+    });
+  });
+
+  it('答えが届くと、ウォッチの書きかえと画面の移動を1回だけ行う（ボタンを押し直しても、足すことはしない）', async () => {
+    const { store } = setup();
+    const chat = new ChatController(store, createLocalProvider(), () => true);
+    await chat.ask('第2次補正予算が決まったら教えて');
+    expect(store.getState().watch.matters.map(m => m.id)).toEqual(['m:hosei2']);
+    expect(store.getState().view).toBe('watch');
+    store.unwatchMatter('m:hosei2');
+    const msg = chat.getState().messages.at(-1);
+    expect(msg?.action?.label).toBe('ウォッチでこの案件を見る');
+    chat.runAction(msg!.action!.run);
+    expect(store.getState().watch.matters).toEqual([]);
+  });
+
+  it('質問の例：ウォッチの画面と、未定の点のある項目を開いたとき。どれも答えて画面を動かす', () => {
+    const { store, model, ctx } = setup();
+    store.go('watch');
+    const qs = suggestions(model, store.getState(), TODAY);
+    expect(qs).toEqual(['「令和8年度 第2次補正予算」は、その後どうなった？', '省エネの補助金が出たら教えて', '締切が近いものは？']);
+    for (const q of qs) expect(localAnswer(q, ctx()).action, q).toBeDefined();
+    store.openUpdate('curated:hosei2');
+    const up = suggestions(model, store.getState(), TODAY);
+    expect(up).toEqual(['規模が決まったら教えて', 'この件は、その後どうなった？', '最近の大きな動きをまとめて教えて']);
+    for (const q of up) expect(localAnswer(q, ctx()).action, q).toBeDefined();
+    // 未定の点のない項目では、ふだんの例
+    store.openUpdate('mof:1');
+    expect(suggestions(model, store.getState(), TODAY)[0]).toBe('最近の大きな動きをまとめて教えて');
+  });
+
+  it('質問の例と画面の1行：AIが書いた題・AIが整理した点のことばは、札の付けられない質問の例に引かない。画面の1行の題には札', () => {
+    const AI = 'pubcomment:ai';
+    const AI_T = 'AIの題：省令の改正案への意見募集';
+    const aiPoint = { q: 'AIが整理した点', s: 'AIの点', at: 2, basis: 'silent' as const, by: 'ai' as const };
+    // AIが書いた動きから題を写した案件（未定の点はAIが整理したものだけ）と、未定の点の先頭がAIが整理した点の、人が定義した案件
+    const aiMatter = matter({ id: AI, title: AI_T, cur: 1, updateIds: [AI], events: [{ date: '2026-11-30', at: 1, text: AI_T, updateId: AI }], open: [aiPoint] });
+    const model = makeModel({
+      updates: { generatedAt: '2026-12-01T21:00:00.000Z', items: [...updates, update({ id: AI, date: '2026-11-30', type: 'system', theme: 'social', enriched: 'ai', title: AI_T, stage: { steps: ['検討', '意見募集', '決定', '開始'], index: 1, label: '意見募集' }, deadline: '2026-12-11' })] },
+      jgrants: { generatedAt: '2026-12-01T22:00:00.000Z', items: grants },
+      matters: { generatedAt: '', items: [matter({ ...hosei, open: [aiPoint, ...(hosei.open ?? [])] }), aiMatter] }
+    });
+    let hash = 'home';
+    const store = new AppStore(model, { readHash: () => hash, writeHash: v => void (hash = v), isOverlay: () => false, now: () => new Date('2026-12-02T03:00:00Z') });
+    const ctx = (): ChatContext => ({ model, state: store.getState(), screen: screenLabel(model, store.getState()), today: TODAY });
+    // ウォッチ：追っている案件の題がAIの題なら、題を引かずに、ウォッチの一覧を聞く（答えでは題に［AI要約］）
+    store.watchMatter(AI);
+    store.go('watch');
+    const qs = suggestions(model, store.getState(), TODAY);
+    expect(qs[0]).toBe('いま何をウォッチしている？');
+    expect(qs.join('\n')).not.toContain('AIの');
+    expect(localAnswer(qs[0]!, ctx()).text).toContain(`・［AI要約］${AI_T}`);
+    expect(screenAi(model, store.getState())).toBe(false);
+    // 未定の点の先頭がAIが整理した点なら、人が確かめた点を引く
+    store.openUpdate('curated:hosei2');
+    expect(suggestions(model, store.getState(), TODAY)).toEqual(['規模が決まったら教えて', 'この件は、その後どうなった？', '最近の大きな動きをまとめて教えて']);
+    expect(screenAi(model, store.getState())).toBe(false);
+    // AIが整理した点しかない案件：点のことばは引かず、「この件」で聞く（開いている項目の案件に答える）
+    store.openUpdate(AI);
+    const up = suggestions(model, store.getState(), TODAY);
+    expect(up).toEqual(['この件は、その後どうなった？', '最近の大きな動きをまとめて教えて', '最近、成立した法律は？']);
+    // 「この件」は、開いている項目の案件に答える（あとの2つは、ふだんの例と同じもの）
+    expect(localAnswer(up[0]!, ctx()).action).toBeDefined();
+    expect(localAnswer(up[0]!, ctx()).text).toContain(`［AI要約］「${AI_T}」`);
+    // 画面の1行（いま見ている画面）の終わりがAIの題：札を付ける
+    expect(screenLabel(model, store.getState()).endsWith(` › ${AI_T}`)).toBe(true);
+    expect(screenAi(model, store.getState())).toBe(true);
+  });
+});
+
+describe('AIに聞く：ウォッチの案件の、公募・意見募集の、きょうの状態と、AIが書いた題の印', () => {
+  const PC = { steps: ['検討', '意見募集', '決定', '開始'], index: 1, label: '意見募集' };
+  const GRANT = { steps: ['予告', '公募中', '審査', '採択'], index: 1, label: '公募中' };
+  const items = [
+    update({ id: 'pubcomment:b', date: '2026-11-23', type: 'system', theme: 'social', importance: 80, enriched: 'ai', title: '母子手帳の様式を改める案への意見募集', summary: 'AIが書いた要約。', stage: PC, deadline: '2026-11-30' }),
+    update({ id: 'jgrants:c', date: '2026-11-22', type: 'grant', theme: 'industry', importance: 60, title: '締切の書いていない補助金の公募', stage: GRANT }),
+    update({ id: 'jgrants:d', date: '2026-11-22', type: 'grant', theme: 'industry', importance: 60, title: 'これから公募が始まる補助金', stage: { ...GRANT, index: 0, label: '予告' } })
+  ];
+  /** 案件のファイルは無く、段階の付いた動きから組み立てた案件（1件だけの案件。題と文は、その動きから写す） */
+  function setupOn(today: string) {
+    let hash = 'home';
+    const env: Env = { readHash: () => hash, writeHash: v => void (hash = v), isOverlay: () => false, now: () => new Date(`${today}T03:00:00Z`) };
+    const model = makeModel({ updates: { generatedAt: '2026-11-24T21:00:00.000Z', items } });
+    const store = new AppStore(model, env);
+    const ctx = (): ChatContext => ({ model, state: store.getState(), screen: screenLabel(model, store.getState()), today });
+    const ask = (q: string) => {
+      const a = localAnswer(q, ctx());
+      if (a.effects) applyChatEffects(store, a.effects);
+      return a;
+    };
+    return { ask };
+  }
+
+  it('「その後どうなった？」：締切の前は、締切の日とあと何日。過ぎたら「意見募集中」と言わず、終わったことと、その日', () => {
+    const q = '「母子手帳の様式を改める案への意見募集」は、その後どうなった？';
+    expect(setupOn('2026-11-24').ask(q).text).toContain('［AI要約］「母子手帳の様式を改める案への意見募集」の意見募集は11月30日まで（あと6日）です。');
+    const over = setupOn('2026-12-04').ask(q).text;
+    expect(over).toContain('［AI要約］「母子手帳の様式を改める案への意見募集」の意見募集は11月30日で締め切られました。');
+    expect(over).not.toMatch(/意見募集中|受付中/);
+  });
+
+  it('ウォッチに足したとき・ウォッチの一覧でも、同じ状態と印', () => {
+    const { ask } = setupOn('2026-12-04');
+    const a = ask('「母子手帳の様式を改める案への意見募集」をウォッチして');
+    expect(a.text).toContain('ウォッチに足しました：［AI要約］「母子手帳の様式を改める案への意見募集」\n意見募集は11月30日で締め切られました。');
+    ask('「締切の書いていない補助金の公募」をウォッチして');
+    const list = ask('いま何をウォッチしている？').text;
+    expect(list).toContain('・［AI要約］母子手帳の様式を改める案への意見募集（意見募集は11月30日で終了）');
+    // 締切の日付がなければ、状態は言わず、段階の名前だけ（「公募中」と言わない）
+    expect(list).toContain('・締切の書いていない補助金の公募（公募）');
+  });
+
+  it('締切の日付がない公募は「公募」の段階と言うだけ。次の段階の名前も、状態を言わない呼び名', () => {
+    const { ask } = setupOn('2026-12-04');
+    const a = ask('「締切の書いていない補助金の公募」は、その後どうなった？').text;
+    expect(a).toContain('「締切の書いていない補助金の公募」は、いま「公募」の段階です。');
+    expect(a).not.toContain('公募中');
+    const b = ask('「これから公募が始まる補助金」は、その後どうなった？').text;
+    expect(b).toContain('「これから公募が始まる補助金」は、いま「予告」の段階です。');
+    expect(b).toContain('次の段階：公募（時期は、まだ示されていません）');
+    expect(b).not.toContain('公募中');
+  });
+});
+
+describe('AIに聞く：ウォッチの答えの中で、AIが書いた題・文を言うときの札（画面の札と同じもの）', () => {
+  const PC = { steps: ['検討', '意見募集', '決定', '開始'], index: 1, label: '意見募集' };
+  const AI = 'pubcomment:ai';
+  const items = [
+    ...updates,
+    update({ id: AI, date: '2026-11-30', type: 'system', theme: 'social', importance: 80, enriched: 'ai', title: 'AIの題：省令の改正案への意見募集', stage: PC, deadline: '2026-12-11', firstSeen: '2026-11-30T00:00:00.000Z' })
+  ];
+  // 人が定義した案件に、AIが書いた動きの出来事と、AIが整理した未定の点
+  const human = matter({
+    ...hosei,
+    events: [...hosei.events, { date: '2026-11-30', at: 1, text: 'AIの題：省令の改正案への意見募集', updateId: AI }],
+    open: [...(hosei.open ?? []), { q: 'AIが整理した点', s: '点', at: 2, basis: 'silent', by: 'ai' }]
+  });
+  function setupAi(ms: Matter[] = [human]) {
+    let hash = 'home';
+    const env: Env = { readHash: () => hash, writeHash: v => void (hash = v), isOverlay: () => false, now: () => new Date('2026-12-02T03:00:00Z') };
+    const model = makeModel({
+      updates: { generatedAt: '2026-12-01T21:00:00.000Z', items },
+      jgrants: { generatedAt: '2026-12-01T22:00:00.000Z', items: grants },
+      matters: { generatedAt: '', items: ms }
+    });
+    const store = new AppStore(model, env);
+    const ask = (q: string) => watchAnswer(q, { model, state: store.getState(), screen: '', today: TODAY })!;
+    return { store, ask };
+  }
+
+  it('締切の行：題がAIの題なら［AI要約］。人の題（Jグランツの補助金）には付けない', () => {
+    const { store, ask } = setupAi();
+    store.toggleDeadline('up:' + AI);
+    store.toggleDeadline('jg:j1');
+    const near = ask('締切が近いものは？').text;
+    expect(near).toContain('・［AI要約］AIの題：省令の改正案への意見募集：12月11日まで（あと9日）');
+    expect(near).toContain('・中小企業の省エネルギー設備導入支援（省エネ補助金）：12月10日まで（あと8日）');
+    expect(ask('いま何をウォッチしている？').text).toContain('締切\n・中小企業の省エネルギー設備導入支援（省エネ補助金）：12月10日まで（あと8日）\n・［AI要約］AIの題：省令の改正案への意見募集：12月11日まで（あと9日）');
+  });
+
+  it('これまでの動きの行：もとの動きの題がAIの題なら［AI要約］。AIが整理した未定の点には「AIが整理」', () => {
+    const a = setupAi().ask('「令和8年度 第2次補正予算」は、その後どうなった？').text;
+    expect(a).toContain('・11月30日（月） ［AI要約］AIの題：省令の改正案への意見募集');
+    expect(a).toContain('・11月28日（土） 政府案を閣議決定');
+    expect(a).toContain('・AIが整理した点：発表には書かれていない（AIが整理）');
+    expect(a).toContain('・規模（総額）：発表で「未定」とされている（目安：政府案の閣議決定のとき）\n');
+  });
+
+  it('「〜が決まったら教えて」：まだ決まっていないことは1行に1つ。AIが整理した点には「AIが整理」（「その後どうなった？」と同じことば）', () => {
+    const a = setupAi().ask('第2次補正予算が決まったら教えて').text;
+    expect(a).toContain('まだ決まっていないこと\n・規模\n・財源\n・点（AIが整理）\n');
+    // 人が確かめた点には付けない
+    expect(a.match(/（AIが整理）/g)).toHaveLength(1);
+  });
+
+  it('「〜が決まったら教えて」で点の名前を言ったとき：その点の行も、AIが整理した点なら終わりに「（AIが整理）」。人が整理した点には付けない', () => {
+    // 名前で聞ける点（短い名前が2文字以上）を、AIが整理した点と人が整理した点で1つずつ
+    const named = matter({
+      ...hosei,
+      open: [
+        { q: '交付の時期', s: '交付時期', at: 1, basis: 'silent', by: 'ai' },
+        { q: '対象の範囲', s: '対象範囲', at: 1, basis: 'said', quote: '対象は今後決める', due: '年明け', by: 'curated' }
+      ]
+    });
+    const ai = setupAi([named]).ask('第2次補正予算の交付時期が決まったら教えて').text;
+    expect(ai).toContain('ウォッチに足しました：「令和8年度 第2次補正予算」');
+    expect(ai.split('\n')).toContain('・交付の時期：発表には書かれていない（分かる時期の目安：まだ示されていません）（AIが整理）');
+    expect(ai).not.toContain('対象の範囲');
+    const human = setupAi([named]).ask('第2次補正予算の対象範囲が決まったら教えて').text;
+    expect(human.split('\n')).toContain('・対象の範囲：発表で「未定」とされている（分かる時期の目安：年明け）');
+    expect(human).not.toContain('AIが整理');
+    // 両方の名前を言えば、両方の行。印はAIが整理した点の行にだけ
+    const both = setupAi([named]).ask('第2次補正予算の交付時期と対象範囲が決まったら教えて').text.split('\n');
+    expect(both.filter(l => l.startsWith('・'))).toEqual([
+      '・交付の時期：発表には書かれていない（分かる時期の目安：まだ示されていません）（AIが整理）',
+      '・対象の範囲：発表で「未定」とされている（分かる時期の目安：年明け）'
+    ]);
+  });
+
+  it('待ち受けに足したとき：いま合うものの名前も、AIの題なら［AI要約］', () => {
+    const a = setupAi().ask('省令の改正が出たら教えて').text;
+    expect(a).toMatch(/^条件に合うものが、いま1件あります。\n・［AI要約］AIの題：省令の改正案への意見募集$/m);
+  });
+
+  it('待ち受けに足したとき：合うものは1行に1つ。［AI要約］はAIが書いた題の行にだけ、題に「、」があっても区切りが分かる。4件目からは「ほか」の行に数で', () => {
+    // 題に「、」の入った、AIが書いた題と人の題をまぜる（新しい順に並ぶ：日付の新しいものが先）
+    const mixed = [
+      update({ id: 'up:a', date: '2026-12-01', type: 'grant', theme: 'industry', enriched: 'ai', title: '省エネの補助金、2次公募を開始、締切は年明け' }),
+      update({ id: 'up:b', date: '2026-11-30', type: 'grant', theme: 'industry', enriched: 'curated', title: '省エネの補助金、交付の決定' }),
+      update({ id: 'up:c', date: '2026-11-29', type: 'grant', theme: 'industry', enriched: 'ai', title: '省エネの補助金、説明会を開催' }),
+      update({ id: 'up:d', date: '2026-11-28', type: 'grant', theme: 'industry', title: '省エネの補助金、公募の予告' })
+    ];
+    let hash = 'home';
+    const env: Env = { readHash: () => hash, writeHash: v => void (hash = v), isOverlay: () => false, now: () => new Date('2026-12-02T03:00:00Z') };
+    const model = makeModel({ updates: { generatedAt: '2026-12-01T21:00:00.000Z', items: mixed }, jgrants: { generatedAt: '2026-12-01T22:00:00.000Z', items: [] }, matters: { generatedAt: '', items: [] } });
+    const store = new AppStore(model, env);
+    const a = watchAnswer('省エネの補助金が出たら教えて', { model, state: store.getState(), screen: '', today: TODAY })!.text;
+    const lines = a.split('\n');
+    const at = lines.indexOf('条件に合うものが、いま4件あります。');
+    expect(at).toBeGreaterThan(0);
+    expect(lines.slice(at + 1, at + 5)).toEqual([
+      '・［AI要約］省エネの補助金、2次公募を開始、締切は年明け',
+      '・省エネの補助金、交付の決定',
+      '・［AI要約］省エネの補助金、説明会を開催',
+      'ほか1件'
+    ]);
+    // 印は、AIが書いた題の行の数だけ（ひとつの印が、ほかの題までかかって読めることがない）
+    expect(a.split('［AI要約］')).toHaveLength(3);
+    expect(a).not.toContain('省エネの補助金、公募の予告');
+  });
+});
+
+describe('AIに聞く：起動のあとに届くファイル（ウォッチの案件・受付中の補助金）が、まだ届いていない・読めなかったとき', () => {
+  /** ふつうに読めた画面でウォッチしてから、そのファイルがまだ届いていない（読めなかった）データに置きかえる（起動のあとと同じ形） */
+  function lateSetup(late: 'waiting' | 'failed', keys: ('matters' | 'jgrants')[], watch = true) {
+    const s = setup();
+    if (watch) {
+      s.store.watchMatter('m:hosei2');
+      s.store.toggleDeadline('jg:j1');
+      s.ask('省エネの補助金が出たら教えて');
+    }
+    const data: AppData = {
+      ...s.model.data,
+      ...(keys.includes('matters') ? { matters: { generatedAt: '', items: [] } } : {}),
+      ...(keys.includes('jgrants') ? { jgrants: { generatedAt: '', items: [] } } : {}),
+      waiting: late === 'waiting' ? keys.map(k => DATA_FILES[k]) : [],
+      missing: late === 'failed' ? keys.map(k => ({ path: DATA_FILES[k], kind: 'failed' as const, reason: LOAD_TEXT.slow })) : []
+    };
+    const model = buildModel(data);
+    s.store.replaceModel(model);
+    const ctx = (): ChatContext => ({ model, state: s.store.getState(), screen: screenLabel(model, s.store.getState()), today: TODAY });
+    return { store: s.store, ask: (q: string) => localAnswer(q, ctx()) };
+  }
+
+  it('「その後どうなった？」：ウォッチしている案件は、保存してある題で「読み込んでいます」と言い、動き1件だけの代わりでは答えない', () => {
+    const { ask } = lateSetup('waiting', ['matters']);
+    for (const q of ['「令和8年度 第2次補正予算」は、その後どうなった？', '第2次補正予算は、その後どうなった？', 'その後どうなった？']) {
+      const a = ask(q);
+      expect(a.text, q).toBe('「令和8年度 第2次補正予算」の中身（ウォッチの案件）を読み込んでいます…。読み込めたら、もう一度聞いてください。');
+      expect(a.action?.run, q).toEqual({ kind: 'watch', id: 'm:hosei2' });
+    }
+    const f = lateSetup('failed', ['matters']).ask('第2次補正予算は、その後どうなった？');
+    expect(f.text).toBe('「令和8年度 第2次補正予算」の中身（ウォッチの案件）を読み込めませんでした。下のボタンで、もう一度読み込めます。');
+    expect(f.action?.run).toEqual({ kind: 'watch', id: 'm:hosei2' });
+    // 答えの下に、案件のファイルだけを読み直すボタン（届いたときに動くのは action だけ）
+    expect(f.actions).toEqual([{ label: 'ウォッチの案件をもう一度読み込む', run: { kind: 'retry', file: 'matters' } }]);
+  });
+
+  it('答えの下の「もう一度読み込む」は、そのファイルだけを読み直す（store.retryFile）。待っているあいだは、ボタンを付けない', () => {
+    const retried: string[] = [];
+    const store = new AppStore(makeModel(), { readHash: () => 'home', writeHash: () => {}, isOverlay: () => false, now: () => new Date('2026-11-24T03:00:00Z') }, { retryFile: k => retried.push(k) });
+    runViewAction(store, { kind: 'retry', file: 'matters' });
+    expect(retried).toEqual(['matters']);
+    expect(lateSetup('waiting', ['matters']).ask('第2次補正予算は、その後どうなった？').actions).toBeUndefined();
+  });
+
+  it('「〜が決まったら教えて」：ウォッチしている案件は、動き1件だけの代わりとして足し直さず、中身を読み込んでいると言う', () => {
+    const s = lateSetup('waiting', ['matters']);
+    const a = s.ask('第2次補正予算が決まったら教えて');
+    expect(a.text).toBe('「令和8年度 第2次補正予算」の中身（ウォッチの案件）を読み込んでいます…。読み込めたら、もう一度聞いてください。');
+    expect(a.effects).toBeUndefined();
+    expect(s.store.getState().watch.matters.map(m => m.id)).toEqual(['m:hosei2']);
+    const f = lateSetup('failed', ['matters']).ask('第2次補正予算をウォッチしたい');
+    expect(f.text).toContain('を読み込めませんでした。');
+    expect(f.effects).toBeUndefined();
+    expect(f.actions?.map(x => x.run)).toEqual([{ kind: 'retry', file: 'matters' }]);
+  });
+
+  it('「その後どうなった？」：ウォッチしていない案件は、分かっている段階と動きだけを言い、未定の点・次の節目・「まだウォッチしていません」は言わない', () => {
+    for (const late of ['waiting', 'failed'] as const) {
+      const a = lateSetup(late, ['matters']).ask('商法の改正案は、その後どうなった？');
+      expect(a.text).toContain('「商法及び国際海上物品運送法の一部を改正する法律案」は、いま「国会審議」の段階です。');
+      expect(a.text).toContain('・11月16日（月） 参議院で審議中');
+      expect(a.text).toContain(late === 'waiting' ? 'ウォッチの案件を読み込んでから分かります（読み込んでいます…）' : 'ウォッチの案件を読み込めなかったので、この案件のほかの動き、まだ決まっていないこと、次の節目は分かりません。');
+      expect(a.actions, late).toEqual(late === 'failed' ? [{ label: 'ウォッチの案件をもう一度読み込む', run: { kind: 'retry', file: 'matters' } }] : undefined);
+      expect(a.text).not.toContain('まだ整理されていません');
+      expect(a.text).not.toContain('次の段階');
+      expect(a.text).not.toContain('まだウォッチしていません');
+    }
+  });
+
+  it('「いま何をウォッチしている？」：案件を0件と言わず、保存してある題で並べる。「変化はありません」とは言わない', () => {
+    const w = lateSetup('waiting', ['matters', 'jgrants']).ask('いま何をウォッチしている？');
+    expect(w.text).toContain('いまウォッチしているのは、案件1件、待ち受け1件、締切1件です。');
+    expect(w.text).toContain('・令和8年度 第2次補正予算（中身を読み込んでいます…）');
+    expect(w.text).toContain('ウォッチの案件・受付中の補助金を読み込んでいます…。');
+    expect(w.text).not.toContain('変化はありません');
+    const f = lateSetup('failed', ['matters']).ask('いま何をウォッチしている？');
+    expect(f.text).toContain('いまウォッチしているのは、案件1件、');
+    expect(f.text).toContain('・令和8年度 第2次補正予算（中身を読み込めませんでした）');
+    expect(f.text).toContain('ウォッチの案件を読み込めなかったので、前回見たときからの変化を言い切れません。下のボタンで、もう一度読み込めます。');
+    expect(f.text).not.toContain('変化はありません');
+    expect(f.action?.run).toEqual({ kind: 'watch' });
+    expect(f.actions).toEqual([{ label: 'ウォッチの案件をもう一度読み込む', run: { kind: 'retry', file: 'matters' } }]);
+    // 2つとも読めなかったら、ファイルごとにボタン
+    expect(lateSetup('failed', ['matters', 'jgrants']).ask('いま何をウォッチしている？').actions?.map(a => a.label)).toEqual(['ウォッチの案件をもう一度読み込む', '受付中の補助金をもう一度読み込む']);
+    // 読めていれば、ふだんどおり（ボタンなし）
+    expect(setup().ask('いま何をウォッチしている？').actions).toBeUndefined();
+  });
+
+  it('「〜が出たら教えて」：受付中の補助金がまだ無いときは、合うかどうかを見ていないと言う（0件とは言わない）', () => {
+    const { ask } = lateSetup('waiting', ['jgrants'], false);
+    const a = ask('省エネの補助金が出たら教えて');
+    expect(a.text).toContain('待ち受けに足しました：「省エネの補助金」');
+    expect(a.text).toContain('受付中の補助金（Jグランツ）は、まだ読み込んでいるところなので、合うかどうかを見ていません。');
+    expect(a.unstored).toContain('受付中の補助金（Jグランツ）は、まだ読み込んでいるところなので');
+    const f = lateSetup('failed', ['jgrants'], false).ask('省エネの補助金が出たら教えて');
+    expect(f.text).toContain('受付中の補助金（Jグランツ）は読み込めなかったので、合うかどうかを見ていません。下のボタンで、もう一度読み込めます。');
+    expect(f.actions).toEqual([{ label: '受付中の補助金をもう一度読み込む', run: { kind: 'retry', file: 'jgrants' } }]);
+    expect(f.action?.run.kind).toBe('watch');
+    // 読めていれば、その1行は無い
+    expect(setup().ask('省エネの補助金が出たら教えて').text).not.toContain('受付中の補助金（Jグランツ）は');
+  });
+
+  it('「締切が近いものは？」：補助金の締切はウォッチに置いたときの日付だと言う。ウォッチの締切が無ければ、補助金はまだ見ていないと言う', () => {
+    const a = lateSetup('waiting', ['jgrants']).ask('締切が近いものは？');
+    expect(a.text).toContain('ウォッチしている締切は1件です。');
+    expect(a.text).toContain('受付中の補助金（Jグランツ）を読み込んでいるところなので、補助金の締切は、ウォッチに置いたときの日付です。');
+    const none = lateSetup('failed', ['jgrants'], false).ask('締切が近いものは？');
+    expect(none.text).toContain('いま、締切をウォッチしているものはありません。');
+    expect(none.text).toContain('受付中の補助金（Jグランツ）を読み込めませんでした。下のボタンで、もう一度読み込めます。');
+    expect(none.action?.run).toEqual({ kind: 'programs', aud: 'all' });
+    expect(none.actions).toEqual([{ label: '受付中の補助金をもう一度読み込む', run: { kind: 'retry', file: 'jgrants' } }]);
+    const stale = lateSetup('failed', ['jgrants']).ask('締切が近いものは？');
+    expect(stale.text).toContain('受付中の補助金（Jグランツ）を読み込めなかったので、補助金の締切は、ウォッチに置いたときの日付です。下のボタンで、もう一度読み込めます。');
+    expect(stale.actions).toEqual([{ label: '受付中の補助金をもう一度読み込む', run: { kind: 'retry', file: 'jgrants' } }]);
+    const wait = lateSetup('waiting', ['jgrants'], false).ask('締切が近いものは？');
+    expect(wait.text).toContain('受付中の補助金（Jグランツ）は、まだ読み込んでいるところです。読み込めたら、もう一度聞いてください。');
+    expect(wait.actions).toBeUndefined();
+  });
+});
+
+describe('AIに聞く：AIが書いた題の案件を、題を引かずに聞く・中身を読み込めないあいだも札を付ける', () => {
+  const PC = { steps: ['検討', '意見募集', '決定', '開始'], index: 1, label: '意見募集' };
+  const AI = 'pubcomment:ai';
+  const AI_T = 'AIの題：省令の改正案への意見募集';
+  const aiUp = update({ id: AI, date: '2026-11-30', type: 'system', theme: 'social', importance: 80, enriched: 'ai', title: AI_T, summary: 'AIが書いた要約。', stage: PC, deadline: '2026-12-11' });
+  const aiMatter = matter({ id: AI, title: AI_T, steps: PC.steps, cur: 1, updateIds: [AI], events: [{ date: '2026-11-30', at: 1, text: AI_T, updateId: AI }] });
+  function setupAiMatter() {
+    let hash = 'home';
+    const env: Env = { readHash: () => hash, writeHash: v => void (hash = v), isOverlay: () => false, now: () => new Date('2026-12-02T03:00:00Z') };
+    const model = makeModel({
+      updates: { generatedAt: '2026-12-01T21:00:00.000Z', items: [...updates, aiUp] },
+      jgrants: { generatedAt: '2026-12-01T22:00:00.000Z', items: grants },
+      matters: { generatedAt: '', items: [hosei, aiMatter] }
+    });
+    const store = new AppStore(model, env);
+    let current = model;
+    const ask = (q: string) => localAnswer(q, { model: current, state: store.getState(), screen: screenLabel(current, store.getState()), today: TODAY });
+    /** 案件のファイルを、まだ届いていない・読めなかったものに置きかえる（起動のあとと同じ形） */
+    const late = (kind: 'waiting' | 'failed'): void => {
+      const data: AppData = {
+        ...model.data,
+        matters: { generatedAt: '', items: [] },
+        waiting: kind === 'waiting' ? [DATA_FILES.matters] : [],
+        missing: kind === 'failed' ? [{ path: DATA_FILES.matters, kind: 'failed' as const, reason: LOAD_TEXT.slow }] : []
+      };
+      current = buildModel(data);
+      store.replaceModel(current);
+    };
+    return { store, model, ask, late };
+  }
+
+  it('ウォッチの案件のカードの「その後は？」：その案件を指してウォッチの画面を開き（store.showMatter。#watch/案件）「この件」で聞くと、その案件に答える。画面の1行に題と札', () => {
+    const { store, model, ask } = setupAiMatter();
+    store.watchMatter(AI);
+    store.go('watch');
+    // アドレスが案件を指していなければ、「この件」はどれか決めない
+    expect(ask('この件は、その後どうなった？').text).not.toContain(AI_T);
+    // カードのボタンと同じ動かし方（人が書いた題の答えが動かすのと同じ）
+    store.showMatter(AI);
+    expect(store.getState().arg).toBe(textArg(AI));
+    const a = ask('この件は、その後どうなった？');
+    expect(a.text).toMatch(new RegExp(`^［AI要約］「${AI_T}」の意見募集は12月11日まで（あと9日）です。`));
+    expect(a.action?.run).toEqual({ kind: 'watch', id: AI });
+    expect(screenLabel(model, store.getState())).toBe(`ウォッチ › ${AI_T}`);
+    expect(screenAi(model, store.getState())).toBe(true);
+    // 人が書いた題の案件なら、画面の1行に題を出しても札は付けない
+    store.setArg(textArg('m:hosei2'));
+    expect(screenLabel(model, store.getState())).toBe('ウォッチ › 令和8年度 第2次補正予算');
+    expect(screenAi(model, store.getState())).toBe(false);
+  });
+
+  it('政策の動きのカードの「AIに聞く」：AIが書いた題は引かず「この件を説明して」。開いている項目として答える（要約には［AI要約］）', () => {
+    const { store, ask } = setupAiMatter();
+    store.openUpdate(AI);
+    const a = ask('この件をわかりやすく説明して');
+    expect(a.text).toBe('意見募集は12月11日まで（あと9日）です。\n［AI要約］AIが書いた要約。');
+    expect(a.action?.run).toEqual({ kind: 'update', id: AI });
+  });
+
+  it('案件のファイルを待っている・読めなかったとき：控えにAIの題の印があれば、ウォッチの一覧と「その後どうなった？」の題に［AI要約］', () => {
+    for (const kind of ['waiting', 'failed'] as const) {
+      const s = setupAiMatter();
+      s.store.watchMatter(AI);
+      s.store.watchMatter('m:hosei2');
+      expect(s.store.getState().watch.matters.map(w => [w.id, !!w.ai])).toEqual([
+        [AI, true],
+        ['m:hosei2', false]
+      ]);
+      s.late(kind);
+      const state = kind === 'waiting' ? '中身を読み込んでいます…' : '中身を読み込めませんでした';
+      const list = s.ask('いま何をウォッチしている？').text;
+      expect(list, kind).toContain(`追っている案件\n・［AI要約］${AI_T}（${state}）\n・令和8年度 第2次補正予算（${state}）`);
+      const after = s.ask(`「${AI_T}」は、その後どうなった？`).text;
+      expect(after, kind).toMatch(new RegExp(`^［AI要約］「${AI_T}」の中身（ウォッチの案件）を読み込`));
+      // 人が書いた題には付けない
+      expect(s.ask('第2次補正予算は、その後どうなった？').text, kind).toMatch(/^「令和8年度 第2次補正予算」の中身/);
+    }
+  });
+});
+
+describe('AIに聞く：ウォッチの案件として見た公募も、同じ公募の制度の、締切より前の手順の期限を言う（政策の動きのカードと同じ）', () => {
+  const JG = 'https://www.jgrants-portal.go.jp/subsidy/a0WfQ000003kEuHUAU';
+  const GRANT = { steps: ['予告', '公募中', '審査', '採択'], index: 1, label: '公募中' };
+  const T = '持続化補助金（創業型）第4回の公募';
+  const u = update({ id: 'curated:jizoku', date: '2026-11-20', type: 'grant', theme: 'industry', importance: 90, sourceId: 'curated', enriched: 'curated', title: T, stage: GRANT, deadline: '2026-12-15', links: [{ name: 'Jグランツ', url: JG }] });
+  const prog = program({ id: 'jizoku-p', name: '持続化補助金（創業型）', status: 'open', deadline: '2026-12-15', sources: [{ name: 'Jグランツ', url: JG }], cutoffs: [{ date: '2026-12-04', what: '事業支援計画書（様式4）の発行依頼' }] });
+  // 次の回の公募（締切は2027年2月27日）。制度の公式のページにリンクしていても、ほかの回なので、この制度の期限は言わない
+  const T5 = '持続化補助金（創業型）第5回の公募';
+  const next = update({ id: 'curated:jizoku5', date: '2026-11-21', type: 'grant', theme: 'industry', importance: 80, sourceId: 'curated', enriched: 'curated', title: T5, stage: GRANT, deadline: '2027-02-27', links: [{ name: 'Jグランツ', url: JG }] });
+  function on(today: string) {
+    let hash = 'home';
+    const env: Env = { readHash: () => hash, writeHash: v => void (hash = v), isOverlay: () => false, now: () => new Date(`${today}T03:00:00Z`) };
+    const model = makeModel({ updates: { generatedAt: '2026-11-24T09:00:00.000Z', items: [u, next] }, programs: [prog] });
+    const store = new AppStore(model, env);
+    const ask = (q: string) => {
+      const a = localAnswer(q, { model, state: store.getState(), screen: screenLabel(model, store.getState()), today });
+      if (a.effects) applyChatEffects(store, a.effects);
+      return a.text;
+    };
+    return { ask };
+  }
+
+  it('前の日・その日：「その後どうなった？」「決まったら教えて」「いま何をウォッチしている？」で、手順の期限まで', () => {
+    for (const [day, left, cut, note] of [
+      ['2026-12-03', 12, '事業支援計画書（様式4）の発行依頼は12月4日まで（あと1日）です。', '事業支援計画書（様式4）の発行依頼は12月4日まで（あと1日）'],
+      ['2026-12-04', 11, '事業支援計画書（様式4）の発行依頼は、きょう（12月4日）までです。', '事業支援計画書（様式4）の発行依頼は、きょう（12月4日）まで']
+    ] as const) {
+      const { ask } = on(day);
+      expect(ask(`「${T}」は、その後どうなった？`), day).toContain(`「${T}」の公募は12月15日まで（あと${left}日）です。${cut}\n`);
+      expect(ask(`「${T}」が決まったら教えて`), day).toContain(`ウォッチに足しました：「${T}」\n公募は12月15日まで（あと${left}日）です。${cut}\n`);
+      expect(ask('いま何をウォッチしている？'), day).toContain(`・${T}（公募中・12月15日まで・${note}）`);
+    }
+  });
+
+  it('次の日：「公募中」だけでは言わない。締め切られたことと、依頼した人だけが申請できること（制度をさがすと同じことば）', () => {
+    const { ask } = on('2026-12-05');
+    const past = '事業支援計画書（様式4）の発行依頼は12月4日で締め切られました。すでに依頼した人だけが申請できます。';
+    expect(ask(`「${T}」は、その後どうなった？`)).toContain(`「${T}」の公募は12月15日まで（あと10日）です。${past}\n`);
+    expect(ask(`「${T}」が決まったら教えて`)).toContain(`ウォッチに足しました：「${T}」\n公募は12月15日まで（あと10日）です。${past}\n`);
+    expect(ask('いま何をウォッチしている？')).toContain(`・${T}（公募中・12月15日まで・依頼済みの人だけ）`);
+  });
+
+  it('ほかの回の公募（締切がちがう）には、その制度の期限を言わない', () => {
+    for (const day of ['2026-12-03', '2026-12-05']) {
+      const { ask } = on(day);
+      const a = ask(`「${T5}」は、その後どうなった？`);
+      expect(a, day).toContain(`「${T5}」の公募は2027年2月27日まで`);
+      expect(a, day).not.toMatch(/様式4|依頼/);
+      ask(`「${T5}」をウォッチして`);
+      expect(ask('いま何をウォッチしている？'), day).toContain(`・${T5}（公募中・2027年2月27日まで）`);
+    }
+  });
+});

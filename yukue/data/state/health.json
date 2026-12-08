@@ -1,0 +1,86 @@
+{
+  "kantei": {
+    "failures": 0,
+    "lastOk": "2026-12-04T22:05:08.299Z"
+  },
+  "mof": {
+    "failures": 0,
+    "lastOk": "2026-12-04T22:05:08.299Z"
+  },
+  "mhlw": {
+    "failures": 0,
+    "lastOk": "2026-12-04T22:05:08.299Z"
+  },
+  "soumu": {
+    "failures": 0,
+    "lastOk": "2026-12-04T22:05:08.299Z"
+  },
+  "cao": {
+    "failures": 0,
+    "lastOk": "2026-12-04T22:05:08.299Z"
+  },
+  "mext": {
+    "failures": 0,
+    "lastOk": "2026-12-04T22:05:08.299Z"
+  },
+  "mlit": {
+    "failures": 0,
+    "lastOk": "2026-12-04T22:05:08.299Z"
+  },
+  "maff": {
+    "failures": 0,
+    "lastOk": "2026-12-04T22:05:08.299Z"
+  },
+  "fsa": {
+    "failures": 0,
+    "lastOk": "2026-12-04T22:05:08.299Z"
+  },
+  "caa": {
+    "failures": 0,
+    "lastOk": "2026-12-04T22:05:08.299Z"
+  },
+  "digital": {
+    "failures": 0,
+    "lastOk": "2026-12-04T22:05:08.299Z"
+  },
+  "mod": {
+    "failures": 0,
+    "lastOk": "2026-12-04T22:05:08.299Z"
+  },
+  "env": {
+    "failures": 0,
+    "lastOk": "2026-12-04T22:05:08.299Z"
+  },
+  "cfa": {
+    "failures": 0,
+    "lastOk": "2026-12-04T22:05:08.299Z"
+  },
+  "nta": {
+    "failures": 0,
+    "lastOk": "2026-12-04T22:05:08.299Z"
+  },
+  "moj": {
+    "failures": 0,
+    "lastOk": "2026-12-04T22:05:08.299Z"
+  },
+  "jbaudit": {
+    "failures": 0,
+    "lastOk": "2026-12-04T22:05:08.299Z"
+  },
+  "pubcomment": {
+    "failures": 0,
+    "lastOk": "2026-12-04T22:05:08.299Z"
+  },
+  "kakugi": {
+    "failures": 0,
+    "lastOk": "2026-12-04T22:05:08.299Z"
+  },
+  "shugiin": {
+    "failures": 0,
+    "lastOk": "2026-12-04T22:05:08.299Z"
+  },
+  "jgrants": {
+    "failures": 0,
+    "lastOk": "2026-12-04T22:05:08.299Z"
+  }
+}

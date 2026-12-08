@@ -1,0 +1,442 @@
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { describe, expect, it } from 'vitest';
+import { AIMS, BFORM, INCOME, INDUSTRY, KIDS, KOYO, OFORM, WORK, type MatchLevel } from '../content.ts';
+import { cleanPrograms } from '../data/load.ts';
+import files from '../data/files.json';
+import type { Program, ProgramRule } from '../types.ts';
+import { matchProgram } from './match.ts';
+import { PF0, PROFILE_FIELDS, type KindId, type Profile } from './profile.ts';
+
+/**
+ * 実際のデータ（yukue/data/programs/curated.json）を、画面と同じ読み込みと照合に通して確かめる。
+ * 制度の金額や条件を書きかえたら、ここの期待（設定ごとの段階）も見直す。期待の理由は yukue/docs/programs-sources.md にある。
+ */
+const file = fileURLToPath(new URL(`../../../data/${files.programs}`, import.meta.url));
+const text = readFileSync(file, 'utf8');
+const raw = JSON.parse(text) as Program[];
+const programs = cleanPrograms(raw) ?? [];
+const byId = new Map(programs.map(p => [p.id, p]));
+
+const pf = (over: Partial<Profile>): Profile => ({
+  ...PF0,
+  kids: [],
+  aims: [],
+  ...over
+});
+const level = (id: string, profile: Profile): MatchLevel | undefined => {
+  const p = byId.get(id);
+  if (!p) throw new Error(`データにない制度：${id}`);
+  return matchProgram(p, profile)?.lv;
+};
+
+/** 選択肢のある項目と、その id */
+const OPTIONS: Partial<Record<ProgramRule['field'], readonly string[]>> = {
+  kids: Object.keys(KIDS),
+  koyo: Object.keys(KOYO),
+  work: Object.keys(WORK),
+  income: Object.keys(INCOME),
+  bform: Object.keys(BFORM),
+  aims: Object.keys(AIMS),
+  industry: Object.keys(INDUSTRY),
+  oform: Object.keys(OFORM)
+};
+/** 制度の対象（aud）にあたる、設定の立場 */
+const kindsOf = (p: Program): KindId[] => {
+  const out: KindId[] = [];
+  if (p.aud.includes('person') || p.aud.includes('family')) out.push('person');
+  for (const k of ['biz', 'npo', 'local'] as const) if (p.aud.includes(k)) out.push(k);
+  return out;
+};
+
+const PERSON_PRESET = pf({
+  kind: 'person',
+  kids: ['school'],
+  work: 'emp',
+  koyo: 'yes',
+  income: 'b'
+});
+const PART_TIMER = pf({
+  kind: 'person',
+  kids: ['pre'],
+  work: 'part',
+  koyo: 'yes',
+  income: 'b'
+});
+const BIZ_PRESET = pf({
+  kind: 'biz',
+  bform: 'sole',
+  staff: '3',
+  years: '2',
+  industry: 'shop',
+  aims: ['sales', 'wage']
+});
+const NPO = pf({
+  kind: 'npo',
+  oform: 'npo',
+  staff: '4',
+  aims: ['wage', 'sales']
+});
+const ASSOC = pf({ kind: 'npo', oform: 'assoc', staff: '4', aims: ['sales'] });
+const VOL = pf({ kind: 'npo', oform: 'vol', aims: ['sales'] });
+const NPO_EMPTY = pf({ kind: 'npo' });
+
+describe('実際の制度データ（programs/curated.json）', () => {
+  it('すべての制度が、条件・出典といっしょに読み込める', () => {
+    expect(raw.length).toBeGreaterThan(0);
+    expect(programs.map(p => p.id)).toEqual(raw.map(p => p.id));
+    for (const p of programs) {
+      const src = raw.find(x => x.id === p.id);
+      expect(p.rules, p.id).toEqual(src?.rules);
+      expect(p.criteria, p.id).toEqual(src?.criteria);
+      expect(p.confirm, p.id).toEqual(src?.confirm);
+      expect(p.sources, p.id).toEqual(src?.sources);
+      expect(p.whenNote, p.id).toBe(src?.whenNote);
+      expect(p.deadline, p.id).toBe(src?.deadline);
+      expect(p.cutoffs, p.id).toEqual(src?.cutoffs);
+      expect(p.checkedAt, p.id).toBe(src?.checkedAt);
+      expect(p.status, p.id).toBe(src?.status);
+      expect(p.apply, p.id).toEqual(src?.apply);
+    }
+  });
+
+  it('どの制度にも、条件・公式の文・出典・確かめた日がある。案内するページは https', () => {
+    for (const p of programs) {
+      expect(p.rules, p.id).toBeDefined();
+      expect(p.criteria?.length, p.id).toBeGreaterThan(0);
+      expect(p.sources?.length, p.id).toBeGreaterThan(0);
+      expect(p.checkedAt, p.id).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+      expect(p.link.url, p.id).toMatch(/^https:\/\//);
+      expect(p.aud.length, p.id).toBeGreaterThan(0);
+      if (p.apply) expect(p.apply.url, p.id).toMatch(/^https:\/\//);
+    }
+    expect(text).not.toContain('サンプル');
+  });
+
+  it('条件は、対象の立場の設定にある項目と、画面の選択肢の値で書かれている', () => {
+    for (const p of programs) {
+      const fields = new Set(kindsOf(p).flatMap(k => PROFILE_FIELDS[k]));
+      for (const r of p.rules ?? []) {
+        expect(fields.has(r.field), `${p.id}：${r.field} は対象の立場の設定にない`).toBe(true);
+        for (const v of r.anyOf ?? []) expect(OPTIONS[r.field], `${p.id}：${r.field}=${v}`).toContain(v);
+        // 設定では分からない条件（anyOf が空）は、「条件しだい」までにとどめるためのもの
+        if (r.anyOf?.length === 0) expect(r.otherwise, `${p.id}：${r.field}`).toBe('maybe');
+      }
+    }
+  });
+
+  it('設定が空のうちは、条件のある制度を「対象の可能性が高い」としない', () => {
+    for (const kind of ['person', 'biz', 'npo', 'local'] as const) {
+      for (const p of programs) {
+        const m = matchProgram(p, pf({ kind }));
+        const usable = (p.rules ?? []).filter(r => PROFILE_FIELDS[kind].includes(r.field));
+        if (usable.length) expect(['maybe', 'no'], `${p.id}（${kind}）`).toContain(m?.lv);
+      }
+    }
+  });
+
+  it('設定ごとの段階（レビューで決めた期待）', () => {
+    const cases: [string, Profile, MatchLevel][] = [
+      // 業務改善助成金：NPO法人なども対象（労働者の数で判断）。NPO に事業の形はたずねない
+      ['gyomu', NPO, 'maybe'],
+      ['gyomu', NPO_EMPTY, 'maybe'],
+      // 従業員のいない事業場は対象外。設定では「1人以上」を見られないので、事業者も「条件しだい」まで（2回目のレビュー）
+      ['gyomu', pf({ kind: 'biz', bform: 'sme', staff: '3', aims: ['wage'] }), 'maybe'],
+      ['gyomu', pf({ kind: 'biz', bform: 'sole', staff: '0', aims: ['wage'] }), 'no'],
+      ['gyomu', pf({ kind: 'biz', bform: 'sole', aims: ['wage'] }), 'maybe'],
+      ['gyomu', pf({ kind: 'biz', bform: 'large', aims: ['wage'] }), 'no'],
+      ['gyomu', pf({ kind: 'biz', bform: 'sole' }), 'maybe'],
+      // 持続化補助金：一定の要件を満たす NPO 法人は対象、一般社団・任意団体は対象外
+      ['jizoku-p', NPO, 'maybe'],
+      ['jizoku-p', NPO_EMPTY, 'maybe'],
+      ['jizoku-p', ASSOC, 'no'],
+      ['jizoku-p', VOL, 'no'],
+      ['jizoku-p', pf({ kind: 'npo', oform: 'npo', staff: '25' }), 'no'],
+      ['jizoku-tsujo', NPO, 'maybe'],
+      ['jizoku-tsujo', ASSOC, 'no'],
+      ['jizoku-tsujo', VOL, 'no'],
+      // 商業・サービス業は5人以下：6〜20人は「条件しだい」、21人以上は対象外
+      [
+        'jizoku-p',
+        pf({
+          kind: 'biz',
+          bform: 'sme',
+          staff: '10',
+          years: '0',
+          industry: 'shop'
+        }),
+        'maybe'
+      ],
+      [
+        'jizoku-p',
+        pf({
+          kind: 'biz',
+          bform: 'sme',
+          staff: '6',
+          years: '0',
+          industry: 'service'
+        }),
+        'maybe'
+      ],
+      [
+        'jizoku-p',
+        pf({
+          kind: 'biz',
+          bform: 'sme',
+          staff: '20',
+          years: '0',
+          industry: 'make'
+        }),
+        'maybe'
+      ],
+      [
+        'jizoku-p',
+        pf({
+          kind: 'biz',
+          bform: 'sme',
+          staff: '21',
+          years: '0',
+          industry: 'make'
+        }),
+        'no'
+      ],
+      [
+        'jizoku-p',
+        pf({
+          kind: 'biz',
+          bform: 'sole',
+          staff: '5',
+          years: '1',
+          industry: 'shop'
+        }),
+        'high'
+      ],
+      [
+        'jizoku-p',
+        pf({
+          kind: 'biz',
+          bform: 'sole',
+          staff: '3',
+          years: '2',
+          industry: 'shop'
+        }),
+        'no'
+      ],
+      ['jizoku-tsujo', BIZ_PRESET, 'high'],
+      [
+        'jizoku-tsujo',
+        pf({
+          kind: 'biz',
+          bform: 'sole',
+          staff: '10',
+          industry: 'shop',
+          aims: ['sales']
+        }),
+        'maybe'
+      ],
+      [
+        'jizoku-tsujo',
+        pf({
+          kind: 'biz',
+          bform: 'sole',
+          staff: '21',
+          industry: 'make',
+          aims: ['sales']
+        }),
+        'no'
+      ],
+      // 児童扶養手当：ひとり親家庭かは設定で分からないので「条件しだい」まで
+      ['jifu', PERSON_PRESET, 'maybe'],
+      ['jifu', PART_TIMER, 'maybe'],
+      ['jifu', pf({ kind: 'person', kids: ['high'], income: 'a' }), 'maybe'],
+      ['jifu', pf({ kind: 'person', kids: ['none'], income: 'a' }), 'no'],
+      // 規則で決めきれない制度は「条件しだい」まで（従業員がいるか、公募のテーマ）
+      ['kyumin', NPO, 'maybe'],
+      ['kyumin', NPO_EMPTY, 'maybe'],
+      [
+        'jinzai',
+        pf({
+          kind: 'biz',
+          bform: 'sole',
+          staff: '0',
+          years: '5',
+          industry: 'it',
+          aims: ['invest']
+        }),
+        'no'
+      ],
+      ['jinzai', pf({ kind: 'biz', bform: 'sme', staff: '30' }), 'maybe'],
+      ['jinzai', NPO, 'maybe'],
+      ['ryouritsu', pf({ kind: 'biz', bform: 'sole', staff: '0' }), 'no'],
+      ['ryouritsu', pf({ kind: 'biz', bform: 'large', staff: '500' }), 'maybe'],
+      ['ryouritsu', NPO, 'maybe'],
+      // 求職者支援：世帯の年収300〜600万円は「条件しだい」、雇用保険に入っている人も「条件しだい」
+      ['kyushokusha', PART_TIMER, 'maybe'],
+      ['kyushokusha', pf({ kind: 'person', work: 'seek', koyo: 'no', income: 'a' }), 'high'],
+      ['kyushokusha', pf({ kind: 'person', work: 'seek', koyo: 'yes', income: 'a' }), 'maybe'],
+      ['kyushokusha', pf({ kind: 'person', work: 'seek', koyo: 'no', income: 'b' }), 'maybe'],
+      // 2回目のレビュー：NPO法人も対象の公募（デジタル化・AI導入、新事業進出・ものづくり）
+      ['it-dx', NPO, 'maybe'],
+      ['it-dx', ASSOC, 'maybe'],
+      ['it-dx', VOL, 'no'],
+      ['it-dx', NPO_EMPTY, 'maybe'],
+      [
+        'it-dx',
+        pf({
+          kind: 'biz',
+          bform: 'sme',
+          staff: '10',
+          industry: 'shop',
+          aims: ['sales']
+        }),
+        'high'
+      ],
+      ['it-dx', pf({ kind: 'biz', bform: 'large' }), 'no'],
+      ['shinmono', NPO, 'maybe'],
+      ['shinmono', ASSOC, 'no'],
+      ['shinmono', VOL, 'no'],
+      // 常勤の従業員0人は対象外。設定では「1人以上」を見られないので「条件しだい」まで
+      [
+        'shinmono',
+        pf({
+          kind: 'biz',
+          bform: 'sole',
+          staff: '0',
+          years: '5',
+          industry: 'make',
+          aims: ['invest']
+        }),
+        'no'
+      ],
+      [
+        'shinmono',
+        pf({
+          kind: 'biz',
+          bform: 'sme',
+          staff: '30',
+          years: '5',
+          industry: 'make',
+          aims: ['invest']
+        }),
+        'high'
+      ],
+      [
+        'shinmono',
+        pf({
+          kind: 'biz',
+          bform: 'sole',
+          staff: '1',
+          years: '5',
+          industry: 'make',
+          aims: ['invest']
+        }),
+        'high'
+      ],
+      [
+        'shinmono',
+        pf({
+          kind: 'biz',
+          bform: 'sme',
+          years: '5',
+          industry: 'make',
+          aims: ['invest']
+        }),
+        'maybe'
+      ],
+      ['shinmono', pf({ kind: 'biz', bform: 'large', staff: '400', aims: ['invest'] }), 'maybe'],
+      ['career', pf({ kind: 'biz', bform: 'sole', staff: '0', aims: ['hire'] }), 'no'],
+      ['career', pf({ kind: 'biz', bform: 'sme', staff: '10', aims: ['hire'] }), 'maybe'],
+      // GX：投資額10億円以上などは設定で分からないので「条件しだい」まで（いまの match.ts と同じ）
+      [
+        'gx-p',
+        pf({
+          kind: 'biz',
+          bform: 'sole',
+          staff: '3',
+          industry: 'it',
+          aims: ['gx']
+        }),
+        'maybe'
+      ],
+      [
+        'gx-p',
+        pf({
+          kind: 'biz',
+          bform: 'sme',
+          staff: '0',
+          industry: 'make',
+          aims: ['gx']
+        }),
+        'maybe'
+      ],
+      ['gx-p', pf({ kind: 'biz', bform: 'sme', industry: 'make', aims: ['sales'] }), 'no'],
+      // 高等教育の修学支援：年収の目安を超える世帯は多子世帯の減免だけなので「条件しだい」
+      ['koutou-shugaku', pf({ kind: 'person', work: 'student', income: 'd' }), 'maybe'],
+      ['koutou-shugaku', pf({ kind: 'person', work: 'student', income: 'c' }), 'maybe'],
+      ['koutou-shugaku', pf({ kind: 'person', work: 'student', income: 'a' }), 'high'],
+      ['koutou-shugaku', pf({ kind: 'person', work: 'emp', income: 'a' }), 'maybe'],
+      // 年金生活者支援給付金：市町村民税非課税と所得の額は設定で分からないので「条件しだい」まで
+      ['nenkin-shien', pf({ kind: 'person', work: 'pension', income: 'a' }), 'maybe'],
+      ['nenkin-shien', pf({ kind: 'person', work: 'pension', income: 'd' }), 'maybe'],
+      // 傷病手当金：パートは勤め先の健康保険に入っているとは限らない
+      ['shoubyou', pf({ kind: 'person', work: 'part', koyo: 'no', income: 'a' }), 'maybe'],
+      ['shoubyou', pf({ kind: 'person', work: 'emp', koyo: 'yes', income: 'b' }), 'when'],
+      // もとから変わらないこと
+      ['jidou', PERSON_PRESET, 'high'],
+      ['shugaku', PERSON_PRESET, 'later'],
+      // 2026年12月3日の見直し：教育訓練給付金は加入期間（3年、初回1年・2年）と、辞めた人は離職から1年以内が条件。
+      // 設定の「雇用保険」だけでは分からないので「条件しだい」まで（前は「対象の可能性が高い」）
+      ['kunren', PERSON_PRESET, 'maybe'],
+      ['kunren', PART_TIMER, 'maybe'],
+      ['kunren', pf({ kind: 'person', work: 'seek', koyo: 'yes' }), 'maybe'],
+      ['kunren', pf({ kind: 'person', work: 'emp', koyo: 'no' }), 'no'],
+      // 基本手当は離職前2年間に被保険者期間12か月以上が条件。「必要なときに使える」にしない（前は「必要なときに使える」）
+      ['kihon', PERSON_PRESET, 'maybe'],
+      ['kihon', pf({ kind: 'person', work: 'pension', koyo: 'yes' }), 'maybe'],
+      ['kihon', pf({ kind: 'person', work: 'emp', koyo: 'no' }), 'no'],
+      // 雇用調整助成金は雇用保険の適用事業主（従業員を雇っている）が対象
+      ['koyouchousei', BIZ_PRESET, 'when'],
+      ['koyouchousei', pf({ kind: 'biz', bform: 'sole', staff: '0' }), 'no'],
+      ['koyouchousei', pf({ kind: 'biz', bform: 'sme' }), 'maybe'],
+      ['koyouchousei', NPO, 'when'],
+      ['koyouchousei', NPO_EMPTY, 'maybe'],
+      ['kougaku', PERSON_PRESET, 'when'],
+      ['juten', pf({ kind: 'local' }), 'high'],
+      ['career', NPO_EMPTY, 'maybe']
+    ];
+    for (const [id, profile, lv] of cases) expect(level(id, profile), `${id} ${JSON.stringify(profile)}`).toBe(lv);
+  });
+
+  it('締切より前の手順の期限（cutoffs）は、公式の日付で、締切より後にならない', () => {
+    for (const p of programs) {
+      for (const c of p.cutoffs ?? []) {
+        expect(c.date, p.id).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+        expect(c.what.trim(), p.id).not.toBe('');
+        expect(p.deadline, p.id).toBeDefined();
+        expect(c.date <= (p.deadline ?? ''), p.id).toBe(true);
+      }
+    }
+    // 持続化補助金（創業型・一般型）：事業支援計画書（様式4）の発行依頼は2026年12月4日まで（公募要領 第9版）
+    for (const id of ['jizoku-p', 'jizoku-tsujo']) expect(byId.get(id)?.cutoffs, id).toEqual([{ date: '2026-12-04', what: '事業支援計画書（様式4）の発行依頼' }]);
+  });
+
+  it('その立場の設定にない項目は、たずねない', () => {
+    const cases: [string, Profile, string][] = [
+      ['gyomu', NPO_EMPTY, '事業の形'],
+      ['jizoku-p', NPO_EMPTY, '事業の形'],
+      ['jizoku-p', NPO_EMPTY, '創業からの年数'],
+      ['jizoku-tsujo', NPO_EMPTY, '事業の形'],
+      ['jizoku-p', pf({ kind: 'biz' }), '団体の形'],
+      ['jizoku-tsujo', pf({ kind: 'biz' }), '団体の形'],
+      ['it-dx', pf({ kind: 'biz' }), '団体の形'],
+      ['it-dx', NPO_EMPTY, '事業の形'],
+      ['shinmono', pf({ kind: 'biz' }), '団体の形'],
+      ['shinmono', NPO_EMPTY, '事業の形']
+    ];
+    for (const [id, profile, ask] of cases) {
+      const p = byId.get(id);
+      expect(p, id).toBeDefined();
+      if (p) expect(matchProgram(p, profile)?.ask, `${id}（${profile.kind}）`).not.toContain(ask);
+    }
+  });
+});

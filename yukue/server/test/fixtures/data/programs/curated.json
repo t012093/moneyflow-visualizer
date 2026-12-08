@@ -1,0 +1,136 @@
+[
+ {
+  "id": "jidou",
+  "name": "児童手当",
+  "kind": "給付",
+  "aud": [
+   "family"
+  ],
+  "theme": "social",
+  "amt": "月1万〜3万円",
+  "amtNote": "子ども1人あたり。年齢と人数で変わる",
+  "who": "高校生年代までの子どもを育てている世帯",
+  "by": "こども家庭庁",
+  "status": "always",
+  "statusText": "通年",
+  "link": {
+   "name": "こども家庭庁",
+   "url": "https://www.cfa.go.jp/"
+  },
+  "apply": {
+   "where": "お住まいの市区町村",
+   "whereNote": "窓口のほか、マイナポータルからオンラインで申請できる自治体もあります。",
+   "url": "https://myna.go.jp/",
+   "urlName": "マイナポータル",
+   "needs": [
+    {
+     "id": "id",
+     "name": "申請する人の本人確認書類",
+     "note": "マイナンバーカードなど。"
+    },
+    {
+     "id": "bank",
+     "name": "振込先の口座が分かるもの",
+     "note": "申請する人の名義の口座。"
+    },
+    {
+     "id": "hoken",
+     "name": "健康保険の加入が分かるもの",
+     "note": "求められるかどうかは自治体によります。"
+    }
+   ],
+   "draft": null
+  }
+ },
+ {
+  "id": "jizoku-p",
+  "name": "小規模事業者持続化補助金（創業型）第4回",
+  "kind": "補助金",
+  "aud": [
+   "biz"
+  ],
+  "theme": "industry",
+  "amt": "上限 200万円",
+  "amtNote": "補助率 3分の2",
+  "who": "従業員20名以下の、創業まもない事業者",
+  "by": "Jグランツ掲載",
+  "status": "open",
+  "statusText": "受付中 ・ 12月15日まで",
+  "link": {
+   "name": "Jグランツ",
+   "url": "https://www.jgrants-portal.go.jp/subsidy/a0WfQ000003kEuHUAU"
+  },
+  "apply": {
+   "where": "Jグランツ",
+   "whereNote": "オンラインで申請します。GビズIDのアカウントが必要です。",
+   "url": "https://www.jgrants-portal.go.jp/subsidy/a0WfQ000003kEuHUAU",
+   "needs": [
+    {
+     "id": "gbiz",
+     "name": "GビズIDのアカウント",
+     "note": "発行に日数がかかります。早めに手続きを。"
+    },
+    {
+     "id": "plan",
+     "name": "経営計画と補助事業の計画",
+     "note": "文章の下書きは、次の画面で作れます。"
+    },
+    {
+     "id": "shoko",
+     "name": "商工会・商工会議所の支援計画書",
+     "note": "地域の商工会か商工会議所に依頼します。"
+    },
+    {
+     "id": "sogyo",
+     "name": "創業の時期が分かる書類",
+     "note": "開業届の控え、登記事項証明書など。"
+    },
+    {
+     "id": "kessan",
+     "name": "直近の確定申告書か決算書",
+     "note": "まだ無い場合の扱いは、公募要領で確認。"
+    }
+   ],
+   "draft": {
+    "q1": "どんな事業をしていますか",
+    "q1ph": "例：自家焙煎のコーヒー豆を、店頭とオンラインで販売しています。",
+    "q2": "補助金でやりたいことは何ですか",
+    "q2ph": "例：オンラインショップを作り直して、定期便を案内するチラシを配りたい。",
+    "parts": [
+     {
+      "id": "gaiyo",
+      "name": "事業の概要"
+     },
+     {
+      "id": "torikumi",
+      "name": "販路を広げる取り組み"
+     },
+     {
+      "id": "kouka",
+      "name": "期待できる効果"
+     }
+    ]
+   }
+  }
+ },
+ {
+  "id": "gyomu",
+  "name": "業務改善助成金",
+  "kind": "助成金",
+  "aud": [
+   "biz",
+   "npo"
+  ],
+  "theme": "industry",
+  "amt": "最大600万円",
+  "amtNote": "賃上げの額と人数で変わる",
+  "who": "最低賃金を引き上げ、設備投資をする中小企業など",
+  "by": "厚生労働省",
+  "status": "closed",
+  "statusText": "2026年度の受付は終わりました（次の受付は未発表）",
+  "link": {
+   "name": "厚生労働省",
+   "url": "https://www.mhlw.go.jp/"
+  }
+ }
+]

@@ -1,0 +1,12 @@
+# docker build -f yukue/server/Dockerfile yukue で、文脈（yukue フォルダー）から外すもの
+**/node_modules
+**/.DS_Store
+web
+collector
+design
+docs
+server/test
+server/Dockerfile*
+# サーバーが読まないデータ（収集の記録と、一覧から外れた動きの保管分）
+data/state
+data/updates/archive

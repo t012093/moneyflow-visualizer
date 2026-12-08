@@ -1,0 +1,39 @@
+{
+ "startedAt": "2026-11-24T22:38:54.219Z",
+ "finishedAt": "2026-11-24T22:38:55.789Z",
+ "sources": [
+  {
+   "id": "kantei",
+   "name": "首相官邸 新着情報",
+   "kind": "rss",
+   "url": "https://www.kantei.go.jp/index-jnews.rdf",
+   "checkedAt": "2026-11-24T22:35:43.761Z",
+   "ok": true,
+   "fetched": 0,
+   "added": 0,
+   "unchanged": true,
+   "ms": 1974,
+   "failures": 0,
+   "lastOk": "2026-11-24T22:35:43.761Z"
+  },
+  {
+   "id": "mof",
+   "name": "財務省 新着情報",
+   "kind": "rss",
+   "url": "https://www.mof.go.jp/news.rss",
+   "checkedAt": "2026-11-24T22:35:43.761Z",
+   "ok": true,
+   "fetched": 0,
+   "added": 0,
+   "unchanged": true,
+   "ms": 1724,
+   "failures": 0,
+   "lastOk": "2026-11-24T22:35:43.761Z"
+  }
+ ],
+ "totals": {
+  "fetched": 145,
+  "added": 27,
+  "items": 466
+ }
+}

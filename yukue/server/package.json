@@ -1,0 +1,26 @@
+{
+  "name": "yukue-server",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "yukue/data を読む道具をひとそろい持ち、MCPサーバーと「AIに聞く」の受け口として出す",
+  "engines": {
+    "node": ">=22.18"
+  },
+  "scripts": {
+    "start": "node src/main.ts",
+    "mcp": "node src/mcp-stdio.ts",
+    "tools-json": "node src/write-connector-tools.ts",
+    "test": "node --test \"test/*.test.ts\"",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "^1.13.0",
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.6",
+    "typescript": "^7.0.2"
+  }
+}

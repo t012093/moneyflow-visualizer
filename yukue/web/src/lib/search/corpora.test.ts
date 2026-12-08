@@ -1,0 +1,447 @@
+import { describe, expect, it } from 'vitest';
+import { budget, program, update } from '../../test/fixtures.ts';
+import { catalog, grants, matter, matters, programs, rsIndex, rsPayees } from '../../test/searchFixtures.ts';
+import type { BudgetFile } from '../../types.ts';
+import { budgetCorpus, datasetsCorpus, datasetUrl, matterHref, mattersCorpus, payeesCorpus, programsCorpus, projectsCorpus, shortWho, updatesCorpus, ymdNumber } from './corpora.ts';
+import { parseQuery, searchCorpus } from './engine.ts';
+import { hitContext } from './view.ts';
+import { SEARCH_KINDS, type Corpus, type SearchHit } from './types.ts';
+
+const first = (c: Corpus, q: string): SearchHit => {
+  const hit = searchCorpus(c, parseQuery(q), 1).hits[0];
+  if (!hit) throw new Error(`「${q}」に当たるものがありません`);
+  return hit;
+};
+
+/** どの種類の結果も、同じ形（決まった名前の欄と、決まった型）になっているか */
+function expectUniform(hit: SearchHit): void {
+  const keys = ['kind', 'id', 'title', 'context', 'yen', 'amount', 'noYen', 'date', 'dateRole', 'badge', 'steps', 'call', 'ai', 'source', 'href', 'external', 'excerpt', 'score', 'exact'];
+  expect(Object.keys(hit).filter(k => !keys.includes(k))).toEqual([]);
+  expect(SEARCH_KINDS).toContain(hit.kind);
+  expect(typeof hit.id).toBe('string');
+  expect(hit.id).not.toBe('');
+  expect(typeof hit.title).toBe('string');
+  expect(typeof hit.context).toBe('string');
+  expect(hit.context).not.toMatch(/undefined|null|NaN/);
+  expect(typeof hit.score).toBe('number');
+  if (hit.external) expect(hit.href).toMatch(/^https:\/\//);
+  else expect(hit.href).toMatch(/^#[a-z]+(\/.+)?$/);
+  if (hit.yen !== undefined) expect(Number.isFinite(hit.yen) && hit.yen > 0).toBe(true);
+  // 金額と「金額なし」の言い方は、どちらか1つだけ。金額の文字は、金額があるときだけ
+  expect(hit.yen !== undefined && hit.noYen !== undefined).toBe(false);
+  if (hit.amount !== undefined) expect(hit.yen !== undefined && hit.amount.num !== '' && hit.amount.unit !== '').toBe(true);
+  if (hit.date !== undefined) expect(hit.date).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+  if (hit.date !== undefined) expect(hit.dateRole).toBeDefined();
+  if (hit.badge) expect(hit.badge.text).not.toBe('');
+  if (hit.steps) expect(hit.steps.cur).toBeLessThan(hit.steps.n);
+  if (hit.source) expect(hit.source.url).toMatch(/^https:\/\//);
+  if (hit.call) expect(['updates', 'matters']).toContain(hit.kind);
+  if (hit.ai !== undefined) expect(hit.ai).toBe(true);
+}
+
+describe('結果の形（種類ごと）', () => {
+  it('政策の動き：日付を右に、府省といまの段階を説明に、種類を印に。行き先は #updates/<ID>', () => {
+    const hit = first(
+      updatesCorpus([
+        update({ id: 'gian:1', title: '再構築の法律案', type: 'law', ministry: '内閣', date: '2026-11-25', stage: { steps: ['閣議決定', '国会審議', '成立'], index: 1, label: '衆議院で審議中' } })
+      ]),
+      '再構築'
+    );
+    expectUniform(hit);
+    expect(hit).toMatchObject({ kind: 'updates', context: '内閣 ・ 衆議院で審議中', badge: { text: '法律', icon: 'law' }, date: '2026-11-25', dateRole: 'event', href: '#updates/gian%3A1', external: false });
+    expect(hit.yen).toBeUndefined();
+    expect(hit.call).toBeUndefined();
+    expect(hit.ai).toBeUndefined();
+  });
+
+  it('政策の動き：段階のない制度の発表（収集の規則が段階を付けなかったもの）は、説明が府省だけ（「・」も段階の名前も付けない）', () => {
+    const hit = first(updatesCorpus([update({ id: 'mof:kokko', title: '国庫の状況報告書（財務省調査）', type: 'system', ministry: '財務省', date: '2026-12-04' })]), '国庫');
+    expectUniform(hit);
+    expect(hit).toMatchObject({ context: '財務省', badge: { text: '制度' } });
+    expect(hitContext(hit, '2026-12-05')).toBe('財務省');
+  });
+
+  it('政策の動き：公募・意見募集は、段階の名前を説明に書かず、段階と締切を持つ（きょうの状態は、画面が日付で決める）', () => {
+    const stage = { steps: ['予告', '公募中', '審査', '採択'], index: 1, label: '公募中' };
+    const hit = first(
+      updatesCorpus([update({ id: 'jgrants:a0W5h00000GMgXBEA1', title: '事業再構築補助金', type: 'grant', ministry: 'Jグランツ掲載', date: '2026-11-25', stage, deadline: '2026-12-15' })]),
+      '事業再構築'
+    );
+    expectUniform(hit);
+    expect(hit).toMatchObject({ context: 'Jグランツ掲載', call: { stage, deadline: '2026-12-15' }, badge: { text: '補助金', icon: 'gift' } });
+    // 締切のないものは、締切を持たない（状態は言わない）
+    const none = first(updatesCorpus([update({ id: 'env:1', title: '省エネの公募', type: 'grant', stage })]), '省エネ');
+    expect(none.call).toEqual({ stage });
+  });
+
+  it('政策の動き：公募と同じ公募の、人が確かめた制度（lib/callProgram.ts）も call に持つ。行の説明は、その制度の手順の期限を日付で言い足す', () => {
+    const stage = { steps: ['予告', '公募中', '審査', '採択'], index: 1, label: '公募中' };
+    const prog = program({ id: 'jizoku-p', status: 'open', deadline: '2026-12-15', cutoffs: [{ date: '2026-12-04', what: '事業支援計画書（様式4）の発行依頼' }] });
+    const u = update({ id: 'curated:jizoku', title: '小規模事業者持続化補助金（創業型）第4回', type: 'grant', ministry: '中小企業庁', stage, deadline: '2026-12-15' });
+    const hit = first(updatesCorpus([u], x => (x.id === 'curated:jizoku' ? prog : null)), '持続化');
+    expectUniform(hit);
+    expect(hit.call?.prog?.id).toBe('jizoku-p');
+    expect(hitContext(hit, '2026-12-03')).toBe('中小企業庁 ・ 公募中（12月15日まで）・事業支援計画書（様式4）の発行依頼は12月4日まで（あと1日）');
+    expect(hitContext(hit, '2026-12-04')).toBe('中小企業庁 ・ 公募中（12月15日まで）・事業支援計画書（様式4）の発行依頼は、きょう（12月4日）まで');
+    expect(hitContext(hit, '2026-12-05')).toBe('中小企業庁 ・ 公募中（12月15日まで）・依頼済みの人だけ');
+    expect(hitContext(hit, '2026-12-16')).toBe('中小企業庁 ・ 公募は12月15日で終了');
+    // 結ぶ制度のない公募は、これまでどおり
+    expect(first(updatesCorpus([u]), '持続化').call).toEqual({ stage, deadline: '2026-12-15' });
+  });
+
+  it('政策の動き：AIが書いた題・要約には ai の印', () => {
+    const hit = first(updatesCorpus([update({ id: 'pc:1', title: 'AIの題', summary: 'AIの要約', enriched: 'ai' })]), 'AIの題');
+    expectUniform(hit);
+    expect(hit.ai).toBe(true);
+  });
+
+  it('政策の動き：日付の形がちがうものは、右に出さない', () => {
+    const hit = first(updatesCorpus([update({ id: 'x', title: '医療の発表', date: '2026-11' })]), '医療');
+    expectUniform(hit);
+    expect(hit.date).toBeUndefined();
+    expect(hit.dateRole).toBeUndefined();
+  });
+
+  it('追える案件：いまの段階と金額を説明に、段階の目盛りと種類の印。行き先は #watch/<ID>', () => {
+    const hit = first(mattersCorpus(matters), '令和9年度予算');
+    expectUniform(hit);
+    expect(hit).toMatchObject({
+      kind: 'matters',
+      id: 'm:budget-2027',
+      context: 'いま：概算要求 ・ 122.3兆円',
+      badge: { text: '予算', icon: 'yen' },
+      steps: { n: 4, cur: 0, label: '概算要求' },
+      date: '2026-08-29',
+      href: '#watch/m%3Abudget-2027',
+      exact: true
+    });
+    expect(first(mattersCorpus(matters), '医療法').href).toBe('#watch/gian%3A217%3A1');
+  });
+
+  it('追える案件：いまの段階が意見募集・公募なら、段階の名前を「いま：」と書かず、その段階の動きの締切で、きょうの状態を言う', () => {
+    const stage = { steps: ['検討', '意見募集', '決定', '開始'], index: 1, label: '意見募集' };
+    const u = update({ id: 'pc:9', title: '省令の改正案への意見募集', type: 'system', stage, deadline: '2026-12-19' });
+    const m = matter({ id: 'pc:9', title: '省令の改正', steps: ['検討', '意見募集', '決定', '開始'], cur: 1, updateIds: ['pc:9'] });
+    const hit = first(mattersCorpus([m], new Map([[u.id, u]])), '省令の改正');
+    expectUniform(hit);
+    expect(hit.context).toBe('');
+    expect(hit.call).toEqual({ stage, deadline: '2026-12-19' });
+    // ウォッチの案件の札（matterCall）、政策の動きの行と同じことば
+    expect(hitContext(hit, '2026-12-05')).toBe('意見募集中（12月19日まで）');
+    expect(hitContext(hit, '2026-12-20')).toBe('意見募集は12月19日で終了');
+    // 締切の日付が分からなければ、段階の名前だけ（いまの状態は言わない）。「公募中」は「公募」
+    const bare = first(mattersCorpus([m], new Map()), '省令の改正');
+    expect([bare.context, bare.call]).toEqual(['意見募集', undefined]);
+    const grant = first(mattersCorpus([matter({ id: 'g', title: '補助金G', steps: ['予告', '公募中', '審査', '採択'], cur: 1 })]), '補助金G');
+    expect(grant.context).toBe('公募');
+    // ほかの段階は、これまでどおり「いま：」
+    expect(first(mattersCorpus([m, matter({ id: 'h', title: '医療H', cur: 2 })], new Map([[u.id, u]])), '医療H').context).toMatch(/^いま：/);
+  });
+
+  it('追える案件：公募の段階の動きと同じ公募の、人が確かめた制度（lib/callProgram.ts）も call に持つ。政策の動きの行・ウォッチの案件の札と同じことば', () => {
+    const stage = { steps: ['予告', '公募中', '審査', '採択'], index: 1, label: '公募中' };
+    const prog = program({ id: 'jizoku-p', status: 'open', deadline: '2026-12-15', cutoffs: [{ date: '2026-12-04', what: '事業支援計画書（様式4）の発行依頼' }] });
+    const u = update({ id: 'curated:jizoku', title: '持続化補助金（創業型）第4回の公募', type: 'grant', stage, deadline: '2026-12-15' });
+    const m = matter({ id: 'curated:jizoku', title: '持続化補助金（創業型）第4回の公募', steps: stage.steps, cur: 1, updateIds: ['curated:jizoku'] });
+    const hit = first(mattersCorpus([m], new Map([[u.id, u]]), x => (x.id === 'curated:jizoku' ? prog : null)), '持続化');
+    expectUniform(hit);
+    expect(hit.call?.prog?.id).toBe('jizoku-p');
+    expect(hitContext(hit, '2026-12-03')).toBe('公募中（12月15日まで）・事業支援計画書（様式4）の発行依頼は12月4日まで（あと1日）');
+    expect(hitContext(hit, '2026-12-04')).toBe('公募中（12月15日まで）・事業支援計画書（様式4）の発行依頼は、きょう（12月4日）まで');
+    expect(hitContext(hit, '2026-12-05')).toBe('公募中（12月15日まで）・依頼済みの人だけ');
+    expect(hitContext(hit, '2026-12-16')).toBe('公募は12月15日で終了');
+    // 結ぶ制度が無ければ、これまでどおり
+    expect(hitContext(first(mattersCorpus([m], new Map([[u.id, u]])), '持続化'), '2026-12-05')).toBe('公募中（12月15日まで）');
+  });
+
+  it('追える案件：題と文を、AIが書いた動き（同じID）から写した案件には ai の印', () => {
+    const u = update({ id: 'gian:1', title: 'AIの題', enriched: 'ai' });
+    const hit = first(mattersCorpus([matter({ id: 'gian:1', title: 'AIの題' })], new Map([[u.id, u]])), 'AIの題');
+    expectUniform(hit);
+    expect(hit.ai).toBe(true);
+    expect(first(mattersCorpus([matter({ id: 'gian:2', title: '人の題' })], new Map([[u.id, u]])), '人の題').ai).toBeUndefined();
+  });
+
+  it('追える案件：いまの段階の番号がはみ出していても、目盛りの中に収める。段階が無ければ目盛りを出さない', () => {
+    expect(first(mattersCorpus([matter({ id: 'a', title: '医療A', cur: 9 })]), '医療A').steps).toEqual({ n: 5, cur: 4, label: '施行' });
+    expect(first(mattersCorpus([matter({ id: 'b', title: '医療B', cur: -3 })]), '医療B').steps).toEqual({ n: 5, cur: 0, label: '閣議決定' });
+    const none = first(mattersCorpus([matter({ id: 'c', title: '医療C', steps: [] })]), '医療C');
+    expectUniform(none);
+    expect(none.steps).toBeUndefined();
+    expect(none.context).toBe('');
+  });
+
+  it('追える案件の行き先：どの案件も、ウォッチの画面（#watch/<ID>）。公式のページは出典になる', () => {
+    const top = matter({ id: 'm:top', title: '医療T', top: true, updateIds: ['u1'] });
+    expect(matterHref(top)).toEqual({ href: '#watch/m%3Atop', external: false });
+    // 最後の段階まで進んだ案件も、ウォッチしていない案件も、同じ所で開く
+    expect(matterHref({ ...top, cur: 4 })).toEqual({ href: '#watch/m%3Atop', external: false });
+    const m = matter({ id: 'gian:1', title: '医療法', updateIds: ['gone', 'u2', 'u3'], links: [{ name: '衆議院 議案経過', url: 'https://www.shugiin.go.jp/a.htm' }] });
+    expect(matterHref(m)).toEqual({ href: '#watch/gian%3A1', external: false });
+    const hit = first(mattersCorpus([m]), '医療法');
+    expectUniform(hit);
+    expect(hit).toMatchObject({ href: '#watch/gian%3A1', external: false, source: { name: '衆議院 議案経過', url: 'https://www.shugiin.go.jp/a.htm' } });
+  });
+
+  it('出典：政策の動きは一次情報の1つめ、制度は公式ページ、補助金はJグランツのページ（https のものだけ）', () => {
+    const u = first(updatesCorpus([update({ id: 'a', title: '医療の発表', links: [{ name: '旧', url: 'http://example.invalid/' }, { name: '厚生労働省', url: 'https://www.mhlw.go.jp/x.html' }] })]), '医療');
+    expect(u.source).toEqual({ name: '厚生労働省', url: 'https://www.mhlw.go.jp/x.html' });
+    expect(first(updatesCorpus([update({ id: 'b', title: '医療の発表' })]), '医療').source).toBeUndefined();
+    expect(first(programsCorpus(programs, grants), '児童手当').source).toEqual({ name: 'こども家庭庁', url: 'https://www.cfa.go.jp/' });
+    expect(first(programsCorpus(programs, grants), '医療DX').source).toEqual({ name: 'Jグランツ', url: 'https://www.jgrants-portal.go.jp/subsidy/g-soon' });
+    expect(first(programsCorpus([], grants), '医療的ケア').source).toBeUndefined();
+  });
+
+  it('制度：対象と金額を説明に、受付の状態を印に。行き先は #find/<ID>', () => {
+    const hit = first(programsCorpus(programs, grants), '児童手当');
+    expectUniform(hit);
+    expect(hit).toMatchObject({ kind: 'programs', id: 'jidou', context: '高校生年代までの子どもを育てている世帯 ・ 月1万〜3万円', badge: { text: '通年', tone: 'open' }, href: '#find/jidou', external: false });
+    expect(hit.date).toBeUndefined();
+  });
+
+  it('制度：締切があれば右に出す。受付の状態ごとの印', () => {
+    const p = { ...programs[0]!, id: 'p1', name: '医療の制度', status: 'soon' as const, deadline: '2027-01-15' };
+    const hit = first(programsCorpus([p], []), '医療の制度');
+    expect(hit).toMatchObject({ date: '2027-01-15', dateRole: 'deadline', badge: { text: 'これから', tone: 'soon' } });
+    expect(first(programsCorpus([{ ...p, status: 'closed' }], []), '医療の制度').badge).toEqual({ text: '受付終了', tone: 'closed' });
+    expect(first(programsCorpus([{ ...p, status: 'open' }], []), '医療の制度').badge).toEqual({ text: '受付中', tone: 'open' });
+  });
+
+  it('制度：締切や、先に済ませる手順の期限を過ぎたら「受付中」と書かない（きょうの日付を渡したとき）', () => {
+    const p = { ...programs[0]!, id: 'p1', name: '医療の制度', status: 'open' as const, deadline: '2026-12-15', cutoffs: [{ date: '2026-12-04', what: '書類の発行依頼' }] };
+    const badge = (today?: string) => first(programsCorpus([p], [], today ? { today } : {}), '医療の制度').badge;
+    expect(badge('2026-12-03')).toEqual({ text: '受付中', tone: 'open' });
+    // 期限の日は、まだ間に合う
+    expect(badge('2026-12-04')).toEqual({ text: '受付中', tone: 'open' });
+    expect(badge('2026-12-05')).toEqual({ text: '依頼済みの人だけ', tone: 'closed' });
+    expect(badge('2026-12-15')).toEqual({ text: '依頼済みの人だけ', tone: 'closed' });
+    expect(badge('2026-12-16')).toEqual({ text: '締切を過ぎました', tone: 'closed' });
+    // きょうの日付が分からないときは、データの状態のまま
+    expect(badge()).toEqual({ text: '受付中', tone: 'open' });
+    // 手順の期限がない制度は、締切の日まで「受付中」
+    const plain = { ...p, cutoffs: undefined };
+    expect(first(programsCorpus([plain], [], { today: '2026-12-15' }), '医療の制度').badge).toEqual({ text: '受付中', tone: 'open' });
+    expect(first(programsCorpus([plain], [], { today: '2026-12-16' }), '医療の制度').badge).toEqual({ text: '締切を過ぎました', tone: 'closed' });
+  });
+
+  it('制度：先に済ませる手順の期限がまだなら、何がいつまでかを説明の先頭に。右の日付は締切のまま（きょうの日付を渡したとき）', () => {
+    const p = { ...programs[0]!, id: 'p1', name: '医療の制度', status: 'open' as const, deadline: '2026-12-15', cutoffs: [{ date: '2026-12-04', what: '書類の発行依頼' }] };
+    const hit = (today?: string) => first(programsCorpus([p], [], today ? { today } : {}), '医療の制度');
+    const rest = '高校生年代までの子どもを育てている世帯 ・ 月1万〜3万円';
+    expect(hit('2026-12-03')).toMatchObject({ context: `書類の発行依頼は12月4日まで（あと1日） ・ ${rest}`, date: '2026-12-15', dateRole: 'deadline', badge: { text: '受付中', tone: 'open' } });
+    expect(hit('2026-12-04')).toMatchObject({ context: `書類の発行依頼は、きょう（12月4日）まで ・ ${rest}`, date: '2026-12-15' });
+    expectUniform(hit('2026-12-03'));
+    // 期限を過ぎたら、説明には足さない（印が「依頼済みの人だけ」になる）
+    expect(hit('2026-12-05')).toMatchObject({ context: rest, date: '2026-12-15', badge: { text: '依頼済みの人だけ', tone: 'closed' } });
+    expect(hit('2026-12-16').context).toBe(rest);
+    // きょうの日付が分からないとき、手順の期限が無いときは、説明はこれまでどおり
+    expect(hit().context).toBe(rest);
+    expect(first(programsCorpus([{ ...p, cutoffs: undefined }], [], { today: '2026-12-03' }), '医療の制度').context).toBe(rest);
+    // Jグランツの補助金と1行にまとめた制度も同じ
+    const merged = programsCorpus([p], grants, { today: '2026-12-03', grantOf: x => (x.id === 'p1' ? 'g-soon' : null) });
+    expect(first(merged, '医療の制度').context).toBe(`書類の発行依頼は12月4日まで（あと1日） ・ ${rest}`);
+  });
+
+  it('補助金（Jグランツ）：締切を右に、地域と上限を説明に。行き先は「制度をさがす」のその補助金（#find/<補助金のID>）', () => {
+    const hit = first(programsCorpus(programs, grants), '医療DX');
+    expectUniform(hit);
+    expect(hit).toMatchObject({ id: 'jgrants:g-soon', context: 'Jグランツ ・ 全国', badge: { text: '受付中', tone: 'open' }, date: '2026-12-10', dateRole: 'deadline', href: '#find/g-soon', external: false });
+    expect(first(programsCorpus(programs, grants), '医療機器').context).toBe('Jグランツ ・ 東京都 ・ 上限 14万円');
+  });
+
+  it('補助金：受付の前のものは「受付前」（きょうの日付を渡したときだけ）', () => {
+    const later = [{ ...grants[0]!, start: '2026-12-20' }];
+    expect(first(programsCorpus([], later, { today: '2026-12-02' }), '医療機器').badge).toEqual({ text: '受付前', tone: 'soon' });
+    expect(first(programsCorpus([], later, { today: '2026-12-25' }), '医療機器').badge).toEqual({ text: '受付中', tone: 'open' });
+    expect(first(programsCorpus([], later), '医療機器').badge).toEqual({ text: '受付中', tone: 'open' });
+  });
+
+  it('補助金：締切の無いものは右に何も出さない。地域が多ければ短く書く', () => {
+    const hit = first(programsCorpus([], grants), '医療的ケア');
+    expectUniform(hit);
+    expect(hit).toMatchObject({ href: '#find/g-none', context: 'Jグランツ ・ 大阪府、京都府、ほか1地域 ・ 上限 100万円' });
+    expect(hit.date).toBeUndefined();
+  });
+
+  it('人が整えた制度と同じJグランツの補助金は1行にまとめ、制度の行を出す（Jグランツでの名前でも当たる）', () => {
+    const p = { ...programs[0]!, id: 'dx', name: '医療のデジタル化の支援' };
+    const c = programsCorpus([p], grants, { grantOf: x => (x.id === 'dx' ? 'g-soon' : null) });
+    expect(c.docs).toHaveLength(3);
+    const hit = first(c, '医療DX推進');
+    expectUniform(hit);
+    expect(hit).toMatchObject({ id: 'dx', title: '医療のデジタル化の支援', href: '#find/dx', date: '2026-12-10', dateRole: 'deadline' });
+    expect(hit.excerpt).toBe('Jグランツでの名前：医療DX推進補助金');
+    expect(searchCorpus(c, parseQuery('医療DX'), 9).hits.map(h => h.id)).toEqual(['dx']);
+  });
+
+  it('同じとされた補助金が一覧に無い（受付が終わった）ときは、制度だけを出す', () => {
+    const c = programsCorpus([programs[0]!], grants, { grantOf: () => 'gone' });
+    expect(c.docs).toHaveLength(4);
+    expect(first(c, '児童手当').date).toBeUndefined();
+  });
+
+  it('対象の言い方は、終わりの補足（かっこ）を外して短くする', () => {
+    expect(shortWho('中小企業・小規模事業者（NPO法人なども対象）')).toBe('中小企業・小規模事業者');
+    expect(shortWho('子どもを育てている世帯')).toBe('子どもを育てている世帯');
+    expect(shortWho('（だれでも）')).toBe('（だれでも）');
+    expect(shortWho('学生（4・5年）と（専門学校）')).toBe('学生（4・5年）と');
+  });
+
+  it('予算の項目：財源・使いみち・内訳。金額は円にして右に。行き先は #flow/<ID>', () => {
+    const src = first(budgetCorpus(budget), '消費税');
+    expectUniform(src);
+    expect(src).toMatchObject({ kind: 'budget', id: 'consumption', context: '財源（税）', yen: 26.69e12, href: '#flow/consumption' });
+    const use = first(budgetCorpus(budget), '防衛');
+    expect(use).toMatchObject({ id: 'defense', context: '使いみち ・ 防衛関係費', exact: true });
+    const drill = first(budgetCorpus(budget), '年金');
+    expect(drill).toMatchObject({ id: 's-pension', context: '社会保障の内訳', href: '#flow/s-pension' });
+  });
+
+  it('予算の項目：金額は公表の正確な金額（exact.oku）から。画面の文字はお金の流れと同じ（億円に四捨五入）、並べ方と棒の円も同じ金額', () => {
+    // 雇用・労災の形：v は 0.05兆円（0.01兆円に丸めた値）、公表は 456.46721億円。v からだと 500億円になってしまう
+    const exactBudget: BudgetFile = {
+      ...budget,
+      src: [
+        { id: 'w', name: '雇用・労災', v: 0.05, desc: '', exact: { oku: 456.46721, okuPrev: 457, src: 'a', where: '' } },
+        { id: 'n', name: '正確な金額のない収入', v: 0.05, desc: '' }
+      ],
+      use: []
+    };
+    const c = budgetCorpus(exactBudget);
+    const hit = first(c, '雇用');
+    expectUniform(hit);
+    expect(hit.amount).toEqual({ num: '456', unit: '億円' });
+    expect(hit.yen).toBeCloseTo(456.46721e8, 0);
+    // 正確な金額が無いときは、v を兆円のまま（億円にはしない）
+    expect(first(c, '正確な金額のない収入').amount).toEqual({ num: '0.05', unit: '兆円' });
+    // 並べ方の金額も正確な金額（同じ点数なら、456億円は 0.05兆円 より下）
+    expect(c.docs[0]!.rank).toBeLessThan(c.docs[1]!.rank);
+  });
+
+  it('予算の項目：金額のもとにした資料（https のもの）を付ける。内訳に無ければ使いみちの資料', () => {
+    const withSrc: BudgetFile = {
+      ...budget,
+      sources: [
+        { id: 'a', name: '財務省「予算の説明」', url: 'https://www.mof.go.jp/a.pdf' },
+        { id: 'b', name: '古い資料', url: 'http://example.invalid/b.pdf' }
+      ],
+      use: budget.use.map(u =>
+        u.id === 'social' && u.drill ? { ...u, src: 'a', drill: { items: u.drill.items.map(d => (d.id === 's-care' ? { ...d, src: 'b' } : d)) } } : u
+      )
+    };
+    const c = budgetCorpus(withSrc);
+    expect(first(c, '社会保障').source).toEqual({ name: '財務省「予算の説明」', url: 'https://www.mof.go.jp/a.pdf' });
+    expect(first(c, '年金').source).toEqual({ name: '財務省「予算の説明」', url: 'https://www.mof.go.jp/a.pdf' });
+    expect(first(c, '介護').source).toBeUndefined();
+    expect(first(c, '消費税').source).toBeUndefined();
+    expectUniform(first(c, '年金'));
+  });
+
+  it('予算の項目：金額が数でなければ「0円」とは出さず「金額なし」（並びは金額0として、いちばん下）', () => {
+    const bad: BudgetFile = { ...budget, src: [{ id: 'x', name: '謎の収入', v: Number.NaN, desc: '' }] };
+    const hit = first(budgetCorpus(bad), '謎の収入');
+    expectUniform(hit);
+    expect(hit.yen).toBeUndefined();
+    expect(hit.amount).toBeUndefined();
+    expect(hit.noYen).toBe('金額なし');
+    expect(budgetCorpus(bad).docs[0]?.rank).toBe(0);
+  });
+
+  it('予算の項目：主要経費の正式な名前（cats）でも当たり、ぴったり同じなら先頭に', () => {
+    const withCats: BudgetFile = {
+      ...budget,
+      use: budget.use.map(u =>
+        u.id === 'social' && u.drill ? { ...u, drill: { items: u.drill.items.map(d => (d.id === 's-medical' ? { ...d, cats: ['医療給付費'] } : d)) } } : u
+      )
+    };
+    const hit = first(budgetCorpus(withCats), '医療給付費');
+    expect(hit).toMatchObject({ id: 's-medical', title: '医療', context: '社会保障の内訳 ・ 医療給付費', exact: true });
+    expect(hit.excerpt).toBe('正式な名前・別名：医療給付費');
+  });
+
+  it('事業：府省と主要経費を説明に、当初予算を右に。行き先は #project/<ID>', () => {
+    const hit = first(projectsCorpus(rsIndex), '防衛力');
+    expectUniform(hit);
+    expect(hit).toMatchObject({ kind: 'projects', id: '009001', context: '防衛省 ・ 防衛関係費', yen: 6e12, href: '#project/009001' });
+  });
+
+  it('事業：形のおかしい項目（ID が空）は入れない。6桁の事業IDで直接当たる', () => {
+    const c = projectsCorpus(rsIndex);
+    expect(c.docs).toHaveLength(4);
+    expect(first(c, '002306')).toMatchObject({ title: '医療提供体制推進事業費補助金', exact: true });
+  });
+
+  it('支出先：法人番号と支出の記載の件数を説明に、支出額を右に。行き先は #payee/<法人番号>', () => {
+    const hit = first(payeesCorpus(rsPayees), '全国健康保険協会');
+    expectUniform(hit);
+    expect(hit).toMatchObject({ kind: 'payees', id: '7010005013337', context: '法人番号 7010005013337 ・ 支出の記載 13件', yen: 13_503_774_906_169, href: '#payee/7010005013337' });
+    expect(hit.noYen).toBeUndefined();
+  });
+
+  it('国のデータ：機関と形式を説明に、更新日を右に。データセットのページを新しいタブで開く', () => {
+    const hit = first(datasetsCorpus(catalog), '国債の発行額');
+    expectUniform(hit);
+    expect(hit).toMatchObject({ kind: 'datasets', context: '財務省 ・ CSV', date: '2026-11-01', dateRole: 'updated', href: 'https://data.e-gov.go.jp/data/dataset/ds-bond', external: true });
+  });
+
+  it('国のデータ：形式も更新日もないものは、その分を出さない。ID は URL 用にエスケープする', () => {
+    const hit = first(datasetsCorpus(catalog), '財政統計');
+    expectUniform(hit);
+    expect(hit.context).toBe('財務省');
+    expect(hit.date).toBeUndefined();
+    expect(datasetUrl('ds/slash id')).toBe('https://data.e-gov.go.jp/data/dataset/ds%2Fslash%20id');
+  });
+
+  it('形式（CSV など）や機関の名前でも当たる', () => {
+    expect(searchCorpus(datasetsCorpus(catalog), parseQuery('csv'), 9).total).toBe(2);
+    expect(searchCorpus(datasetsCorpus(catalog), parseQuery('厚生労働省'), 9).total).toBe(2);
+  });
+});
+
+describe('大きなデータは、ファイルごとに1回だけそろえる', () => {
+  it('同じファイルなら同じものを返す', () => {
+    expect(projectsCorpus(rsIndex)).toBe(projectsCorpus(rsIndex));
+    expect(payeesCorpus(rsPayees)).toBe(payeesCorpus(rsPayees));
+    expect(datasetsCorpus(catalog)).toBe(datasetsCorpus(catalog));
+    expect(projectsCorpus({ ...rsIndex })).not.toBe(projectsCorpus(rsIndex));
+  });
+});
+
+describe('とても長い名前・金額のないもの', () => {
+  it('長い名前でも、そのまま結果に入る（切るのは画面の役目）', () => {
+    const long = '令和8年度'.repeat(80) + '医療';
+    const hit = first(payeesCorpus({ generatedAt: '', items: [{ id: '1', n: long, a: 0, k: 0, p: [] }] }), '医療');
+    expect(hit.title).toBe(long);
+    expect(hit.context).toBe('法人番号 1');
+    // 支出額が0の支出先は「0円」ではなく、金額の記載なしと出す
+    expect(hit.yen).toBeUndefined();
+    expect(hit.noYen).toBe('金額の記載なし');
+  });
+
+  it('当初予算が0の事業も当たる。金額は「0円」ではなく「当初予算なし」（棒も出さない）', () => {
+    const c = projectsCorpus({ ...rsIndex, projects: [{ id: '100000', n: '新規の医療事業', m: 'm99', c: '', b: 0, g: 0, e: 5_000_000, r: null, q: null }] });
+    const hit = first(c, '医療');
+    expectUniform(hit);
+    expect(hit).toMatchObject({ noYen: '当初予算なし', context: '' });
+    expect(hit.yen).toBeUndefined();
+  });
+
+  it('金額が数でない・負のものも「0円」とは出さない', () => {
+    const c = projectsCorpus({ ...rsIndex, projects: [{ id: '100001', n: '医療X', m: 'm99', c: '', b: Number.NaN, g: 0, e: null, r: null, q: null }, { id: '100002', n: '医療Y', m: 'm99', c: '', b: -5, g: 0, e: null, r: null, q: null }] });
+    for (const h of searchCorpus(c, parseQuery('医療'), 5).hits) {
+      expectUniform(h);
+      expect(h.yen).toBeUndefined();
+      expect(h.noYen).toBe('当初予算なし');
+    }
+  });
+});
+
+describe('日付を数にする', () => {
+  it('YYYY-MM-DD だけを読む', () => {
+    expect(ymdNumber('2026-11-25')).toBe(20261125);
+    expect(ymdNumber('2026-11-25T10:00:00Z')).toBe(20261125);
+    expect(ymdNumber('2026-11')).toBe(0);
+    expect(ymdNumber('')).toBe(0);
+    expect(ymdNumber(null)).toBe(0);
+  });
+});

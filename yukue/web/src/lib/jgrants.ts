@@ -1,0 +1,104 @@
+/**
+ * Jグランツの「受付中の補助金」の絞り込みと並べ方。1件の補助金が、きょうどうなっているか（jgrantPhase）は、ここだけで決める。
+ * 一覧（filterJGrants）・受付の札（jgrantStatus）・「受付中の補助金 N件」の数（どれも isListedGrant。lib/home.ts の grantCounts、
+ * このサイトについて・さがすの数は filterJGrants の件数）は、どれもこれを使う。
+ */
+import { PREFS } from '../content.ts';
+import type { JGrant } from '../types.ts';
+import { dayLabel } from './dates.ts';
+import { normalizeText } from './updates.ts';
+
+/** 対象地域は「東京都 / 神奈川県」のように並ぶことがあるので、1つずつに分ける */
+export function areaParts(area: string | null | undefined): string[] {
+  return (area ?? '')
+    .split(/[/／、,，]/)
+    .map(s => s.trim())
+    .filter(Boolean);
+}
+
+/**
+ * 対象地域を短く書く。地域がたくさん並ぶ補助金があるので（47都道府県を並べたものもある）、
+ * 「全国」を含めば「全国」、多いときは max 件までを並べて「ほかN地域」とする。
+ */
+export function areaLabel(area: string | null | undefined, max = 2): string {
+  const parts = areaParts(area);
+  if (!parts.length) return '';
+  if (parts.includes('全国')) return '全国';
+  if (parts.length <= max) return parts.join('、');
+  return `${parts.slice(0, max).join('、')}、ほか${parts.length - max}地域`;
+}
+
+/** データに出てくる地域の一覧。「全国」、都道府県（北から）、それ以外の順 */
+export function jgrantAreas(items: readonly JGrant[]): string[] {
+  const set = new Set<string>();
+  for (const g of items) for (const a of areaParts(g.area)) set.add(a);
+  const rank = (a: string): number => {
+    if (a === '全国') return -1;
+    const i = PREFS.indexOf(a);
+    return i >= 0 ? i : PREFS.length;
+  };
+  return [...set].sort((a, b) => rank(a) - rank(b) || a.localeCompare(b, 'ja'));
+}
+
+/**
+ * 補助金の、きょうの状態。
+ *   procedure：新しく申し込む公募ではない。採択のあとの手続き（交付申請・実績報告など）と練習用の窓口（JGrant.procedure。
+ *              収集システムが題の言葉で付ける）。Jグランツには受付中として載っているが、新しい申請の受付ではないので、
+ *              補助金として数えない・並べない（AIのサーバーの jgrantIsCall と同じ決まり）
+ *   closed：締切を過ぎた（締切の日の終わりまでは受付中）／soon：受付の始まる前／open：受付中
+ */
+export type JGrantPhase = 'procedure' | 'closed' | 'soon' | 'open';
+
+export function jgrantPhase(g: Pick<JGrant, 'start' | 'end' | 'procedure'>, today: string): JGrantPhase {
+  if (g.procedure) return 'procedure';
+  if (g.end && g.end < today) return 'closed';
+  if (g.start && g.start > today) return 'soon';
+  return 'open';
+}
+
+/**
+ * 「受付中の補助金」として並べ、数えるもの：新しく申し込む公募で、締切を過ぎていないもの（受付の始まる前のものも入れる。一覧では「受付前」の札）。
+ * 一覧（filterJGrants）と、ホーム・このサイトについて・さがすの数は、どれもこれで数える。AIのサーバーの決まり
+ * （yukue/server/src/tools.ts の jgrantIsCall と jgrantNotClosed）と同じなので、画面とAIの答えの数がそろう
+ */
+export const isListedGrant = (g: Pick<JGrant, 'start' | 'end' | 'procedure'>, today: string): boolean => {
+  const phase = jgrantPhase(g, today);
+  return phase === 'open' || phase === 'soon';
+};
+
+/** 締切を過ぎていない、採択のあとの手続き・練習用の窓口の数（一覧の下で、このほかに載っていて、除いたことを言う） */
+export function jgrantProcedureCount(items: readonly Pick<JGrant, 'end' | 'procedure'>[], today: string): number {
+  return items.filter(g => g.procedure && !(g.end && g.end < today)).length;
+}
+
+export interface JGrantFilter {
+  query: string;
+  /** '' はすべての地域 */
+  area: string;
+}
+
+/** 受付中と受付前の公募だけを残し（締切を過ぎたもの、採択のあとの手続き・練習用の窓口は外す）、キーワード（題・地域）と地域で絞る。締切の近い順 */
+export function filterJGrants(items: readonly JGrant[], f: JGrantFilter, today: string): JGrant[] {
+  const terms = normalizeText(f.query).split(/\s+/).filter(Boolean);
+  return items
+    .filter(g => {
+      if (!isListedGrant(g, today)) return false;
+      if (f.area && !areaParts(g.area).includes(f.area)) return false;
+      if (!terms.length) return true;
+      const hay = normalizeText(`${g.title}\n${g.area}`);
+      return terms.every(t => hay.includes(t));
+    })
+    .map((g, i) => ({ g, i }))
+    .sort((a, b) => {
+      const ea = a.g.end ?? '9999-12-31';
+      const eb = b.g.end ?? '9999-12-31';
+      return ea < eb ? -1 : ea > eb ? 1 : a.i - b.i;
+    })
+    .map(x => x.g);
+}
+
+/** 受付の状態（右上の丸い印に出す。一覧に並ぶ、受付中と受付前のもの） */
+export function jgrantStatus(g: JGrant, today: string): { cls: 'open' | 'soon'; text: string } {
+  if (jgrantPhase(g, today) === 'soon' && g.start) return { cls: 'soon', text: `受付前 ・ ${dayLabel(g.start, today)}から` };
+  return { cls: 'open', text: g.end ? `受付中 ・ ${dayLabel(g.end, today)}まで` : '受付中' };
+}

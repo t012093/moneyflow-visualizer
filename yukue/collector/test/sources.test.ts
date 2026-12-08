@@ -1,0 +1,253 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { test } from 'node:test';
+import { classify } from '../src/classify.ts';
+import { parseFeed } from '../src/feeds.ts';
+import { decodeBody } from '../src/http.ts';
+import { areaLabel, formatYen, grantFromApi, grantToItem } from '../src/sources/jgrants.ts';
+import { itemUrl, kakugiToItems, parseKakugiIndex, parseKakugiMeeting } from '../src/sources/kakugi.ts';
+import { pubcommentItems } from '../src/sources/pubcomment.ts';
+import { entriesToItems } from '../src/sources/rss.ts';
+import { billKey, billToItem, parseBillList, parseKeika, type BillRow } from '../src/sources/shugiin.ts';
+
+const bytes = (name: string) => readFileSync(new URL(`./fixtures/${name}`, import.meta.url));
+const utf8 = (name: string) => bytes(name).toString('utf8');
+const sjis = (name: string) => decodeBody(bytes(name), 'text/html; charset=Shift_JIS');
+const NOW = new Date('2026-11-24T16:00:00Z'); // 日本時間 11月25日 1時
+
+test('分類：題と発表元から、種類・分野・段階・定型かどうかを決める', () => {
+  const c = (title: string, ministry = '財務省') => classify({ title, ministry });
+  assert.deepEqual([c('令和8年度一般会計中東情勢等対応予備費使用について').type, c('令和8年度一般会計中東情勢等対応予備費使用について').stage?.label], ['budget', '執行']);
+  assert.deepEqual([c('令和9年度予算の編成等に関する建議').type, c('令和9年度予算の編成等に関する建議').stage?.label], ['budget', '審議会の提言']);
+  assert.equal(c('租税特別措置法の一部を改正する法律案').type, 'tax');
+  assert.deepEqual([c('こども基本法の一部を改正する法律案', 'こども家庭庁').type, c('こども基本法の一部を改正する法律案', 'こども家庭庁').theme], ['law', 'social']);
+  assert.deepEqual([c('省エネ設備導入補助金の公募を開始します', '経済産業省').type, c('省エネ設備導入補助金の公募を開始します', '経済産業省').theme], ['grant', 'industry']);
+  assert.equal(c('「基本方針」の改定案に対する意見募集', '総務省').stage?.label, '意見募集');
+  assert.deepEqual([c('こども大綱の見直しに関する意見募集を開始しました', 'こども家庭庁').type, c('こども大綱の見直しに関する意見募集を開始しました', 'こども家庭庁').stage?.label], ['system', '意見募集'], '「募集を開始」でも、意見募集は公募ではない');
+  assert.equal(c('審議会の公募委員の募集について', '総務省').type, 'system', '人の募集は、補助金の公募ではない');
+  assert.equal(c('統計調査員の募集を開始しました', '総務省').type, 'news');
+  assert.equal(c('ボランティア活動支援事業の公募について', '内閣府').type, 'grant', '補助金などの名前があれば公募');
+  assert.equal(c('片山財務大臣閣議後記者会見の概要').noise, true);
+  assert.equal(c('国庫短期証券（第1420回）の入札結果').noise, true);
+  assert.equal(c('第134回労働政策審議会労働条件分科会労災保険部会資料', '厚生労働省').noise, true);
+  assert.equal(c('経済財政諮問会議を開催しました', '首相官邸').noise, false, '重要な会議は、定型の言い回しでも残す');
+  // 集まりを開いたという知らせは、題に「決算」や「予算」があっても定型（決まったことの発表ではない）
+  assert.equal(c('「各府省等会計課長等に対する令和7年度決算検査報告説明会の開催報告」を掲載しました。', '会計検査院').noise, true);
+  assert.equal(c('令和9年度予算の概算要求に関する説明会を開催します', '総務省').noise, true);
+  assert.equal(c('「環境省LD-Tech認証製品の公募に関する説明会」の開催について', '環境省').noise, false, '公募の説明会の案内は、応募する人に要るので残す');
+  assert.equal(c('「省エネ設備導入補助金の公募説明会の開催報告」を掲載しました。', '経済産業省').noise, true, '開いたあとの報告は、公募のものでも定型');
+  assert.equal(c('「令和7年度決算検査報告の特徴的な案件」を掲載しました。', '会計検査院').noise, false, '報告の中身の発表は残す');
+  assert.equal(c('令和7年度決算検査報告の概要', '会計検査院').noise, false);
+  assert.equal(c('地方公務員災害補償法の一部を改正する法律案', '総務省').theme, 'other', '公務員の「災害補償」は防災ではない');
+  assert.ok(c('検察官の俸給等に関する法律の一部を改正する法律の公布').importance < c('こども基本法の一部を改正する法律の公布').importance);
+});
+
+test('RSS：フィードの項目を動きにする。古すぎるものや、リンクのないものは落とす', () => {
+  const feed = parseFeed(utf8('mof.rss'));
+  const items = entriesToItems(feed.entries, { id: 'mof', name: '財務省 新着情報', url: 'https://www.mof.go.jp/news.rss', ministry: '財務省', boost: 5 }, NOW);
+  assert.equal(items.length, 8);
+  assert.ok(items.every(i => i.id.startsWith('mof:') && i.sourceId === 'mof' && i.enriched === 'rules' && i.links[0].url.startsWith('https://')));
+  assert.equal(items.find(i => /記者会見/.test(i.title))?.noise, true);
+  assert.equal(items.find(i => /租税条約/.test(i.title))?.type, 'tax');
+  const mof = { id: 'mof', name: '', url: 'https://www.mof.go.jp/news.rss', ministry: '財務省' };
+  const entry = (date: string) => ({ title: '発表', link: 'https://www.mof.go.jp/old.html', date: new Date(date), summary: '', categories: [], author: '' });
+  assert.equal(entriesToItems([entry('2026-01-01T00:00:00Z')], mof, NOW).length, 0);
+  assert.equal(entriesToItems([entry('2026-11-20T00:00:00Z')], mof, NOW).length, 1, '古くなければ取り込む（落ちたのは古さのため）');
+});
+
+test('パブリック・コメント：公示日・締切・担当を説明文から取り出す', () => {
+  const items = pubcommentItems(parseFeed(utf8('pubcomment.xml')).entries, NOW);
+  assert.equal(items.length, 3);
+  const first = items[0];
+  assert.equal(first.id, 'pubcomment:145210800');
+  assert.deepEqual([first.date, first.deadline, first.ministry, first.type, first.stage?.label], ['2026-11-21', '2026-12-21', '総務省', 'system', '意見募集']);
+  assert.match(first.summary, /締切は2026年12月21日/);
+  assert.match(first.title, /意見募集 － 自律型海上無線機器/);
+});
+
+test('パブリック・コメント：説明には「募集しています」と書かず、締切を年つきの日付で書く（保存した文は締切のあとも読まれる）', () => {
+  const items = pubcommentItems(parseFeed(utf8('pubcomment.xml')).entries, NOW);
+  for (const i of items) {
+    assert.doesNotMatch(`${i.title} ${i.summary}`, /募集しています|募集中|受付中|受け付けています/, i.id);
+    assert.match(i.summary, /^意見募集（パブリック・コメント）の案件です。/);
+    if (i.deadline) assert.ok(i.summary.includes(`締切は${Number(i.deadline.slice(0, 4))}年`), i.id);
+  }
+  assert.equal(items[0].summary, '意見募集（パブリック・コメント）の案件です。締切は2026年12月21日。分野：電気通信。');
+});
+
+test('閣議案件の一覧：各回のページを新しい順に返す', () => {
+  const list = parseKakugiIndex(utf8('kakugi-index.html'), 'https://www.kantei.go.jp/jp/kakugi/index.html');
+  assert.equal(list[0].url, 'https://www.kantei.go.jp/jp/kakugi/2026/kakugi-2026112401.html');
+  assert.deepEqual(list.map(m => m.key).slice(0, 3), ['2026112401', '2026112001', '2026111701']);
+});
+
+test('閣議案件：見出しごとに案件を読み、右寄せの担当府省と「同上」をつなぐ', () => {
+  const items = parseKakugiMeeting(utf8('kakugi-meeting.html'));
+  const sections = [...new Set(items.map(i => i.section))];
+  assert.deepEqual(sections, ['一般案件', '国会提出案件', '公布（法律）', '政令', '人事']);
+  const laws = items.filter(i => i.section === '公布（法律）');
+  assert.equal(laws.length, 7);
+  assert.equal(laws[0].title, '地方公共団体の議会の議員及び長の選挙期日等の臨時特例に関する法律（決定）');
+  const orders = items.filter(i => i.section === '政令');
+  assert.deepEqual(orders.map(o => o.ministry), ['総務省', '経済産業省', '経済産業・財務省']);
+  assert.ok(items.filter(i => i.section === '一般案件').every(i => i.ministry), '一般案件には担当府省が付く');
+});
+
+test('閣議案件：令和8年の初めごろまでのページの作り（.block-center、右寄せは class）も読む。議事録の囲みは案件にしない', () => {
+  const items = parseKakugiMeeting(utf8('kakugi-meeting-old.html'));
+  assert.deepEqual([...new Set(items.map(i => i.section))], ['一般案件', '政令', '人事', '配布']);
+  assert.equal(items.length, 10);
+  // 「（同上）」は、直前の府省
+  assert.deepEqual(items.filter(i => i.section === '一般案件').map(i => i.ministry), ['外務省', '外務省']);
+  assert.deepEqual(items.filter(i => i.section === '政令').map(i => i.ministry), ['財務省', '厚生労働・財務省']);
+  assert.equal(items.filter(i => i.section === '人事').length, 5);
+  assert.deepEqual(items.at(-1), { section: '配布', title: '家計調査報告', raw: '家計調査報告', ministry: '総務省' });
+  assert.ok(items.every(i => !/議事録|PDF/.test(i.title)), '議事録へのリンクや注意書きは、案件ではない');
+});
+
+test('閣議案件：動きに直す。公布は法律、政令は制度、人事は定型として扱う', () => {
+  const url = 'https://www.kantei.go.jp/jp/kakugi/2026/kakugi-2026111301.html';
+  const items = kakugiToItems(parseKakugiMeeting(utf8('kakugi-meeting.html')), '2026111301', url, NOW);
+  assert.ok(items.every(i => i.date === '2026-11-13' && i.sourceId === 'kakugi'));
+  const law = items.find(i => i.title === '地方公共団体の議会の議員及び長の選挙期日等の臨時特例に関する法律')!;
+  assert.deepEqual([law.type, law.stage?.label, law.theme], ['law', '公布', 'local']);
+  const order = items.find(i => /施行令$/.test(i.title))!;
+  assert.deepEqual([order.type, order.stage?.label, order.ministry], ['system', '政令を決定', '総務省']);
+  const budget = items.find(i => /予備費使用/.test(i.title))!;
+  assert.deepEqual([budget.type, budget.stage?.label], ['budget', '執行']);
+  assert.ok(items.filter(i => /海外出張/.test(i.title)).every(i => i.noise));
+  assert.equal(new Set(items.map(i => i.links[0].url)).size, items.length, '案件ごとにリンクが別になる');
+  assert.ok(items.every(i => i.links[0].url.startsWith(url + '#:~:text=')));
+});
+
+test('閣議案件：案件の場所を指すリンクは、ページの表記（全角の数字）のまま作る', () => {
+  assert.equal(itemUrl('https://example.go.jp/k.html', '令和７年度決算-について（決定）'), 'https://example.go.jp/k.html#:~:text=' + encodeURIComponent('令和７年度決算').replace(/-/g, '%2D') + '%2D' + encodeURIComponent('について'));
+});
+
+test('閣議案件：同じ府省の似た案件が続くときは、1件にまとめる', () => {
+  const many = Array.from({ length: 5 }, (_, i) => ({ section: '一般案件', title: `令和7年度の報告${i}を国会に提出することについて（決定）`, raw: `令和７年度の報告${i}`, ministry: '財務省' }));
+  const items = kakugiToItems(many, '2026112001', 'https://example.go.jp/k.html', NOW);
+  assert.equal(items.length, 1);
+  assert.match(items[0].summary, /ほかに4件/);
+});
+
+test('衆議院の議案一覧（Shift_JIS）を読む', () => {
+  const rows = parseBillList(sjis('shugiin-list.html'), 'https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/menu.htm');
+  assert.ok(rows.length >= 6);
+  assert.deepEqual([...new Set(rows.map(r => r.kind))].sort(), ['参法', '衆法', '閣法']);
+  assert.ok(rows.every(r => /^https:\/\/www\.shugiin\.go\.jp\/internet\/itdb_gian\.nsf\/html\/gian\/keika\/\w+\.htm$/.test(r.keikaUrl)));
+  assert.ok(rows.some(r => r.status === '成立'));
+  assert.ok(rows.every(r => /^\d+$/.test(r.kaiji) && /^\d+$/.test(r.no) && r.title.length > 3));
+});
+
+const row = (over: Partial<BillRow>): BillRow => ({ kind: '閣法', kaiji: '222', no: '1', title: '', status: '', keikaUrl: 'https://www.shugiin.go.jp/k.htm', honbunUrl: 'https://www.shugiin.go.jp/h.htm', ...over });
+
+test('議案：参議院で審議中の法案。直近の出来事の日付と、経過の文を作る', () => {
+  const keika = parseKeika(sjis('shugiin-keika-pending.html'));
+  assert.equal(keika['議案種類'], '閣法');
+  const item = billToItem(row({ title: keika['議案件名'], status: '参議院で審議中' }), keika, NOW);
+  assert.equal(item.id, 'gian:kaku-222-1');
+  assert.deepEqual([item.type, item.stage?.label, item.stage?.steps[item.stage.index], item.date], ['tax', '参議院で審議中', '国会審議', '2026-11-11']);
+  assert.equal(item.summary, '内閣提出の法案。10月9日に提出、11月6日に衆議院で可決。いまは参議院で審議中。');
+  assert.equal(item.links.length, 2);
+});
+
+test('議案：公布された法律。題は「法律案」ではなく「法律」にし、法律番号を添える', () => {
+  const keika = parseKeika(sjis('shugiin-keika-promulgated.html'));
+  const item = billToItem(row({ no: '9', title: keika['議案件名'], status: '成立' }), keika, NOW);
+  assert.deepEqual([item.type, item.stage?.label, item.date, item.theme], ['law', '公布', '2026-11-20', 'social']);
+  assert.match(item.title, /特別措置法の一部を改正する法律$/);
+  assert.match(item.originalTitle ?? '', /法律案$/);
+  assert.match(item.summary, /11月13日に参議院で可決、11月20日に公布（法律第88号）。$/);
+});
+
+test('議案：題が「…法案」で終わる法案も、成立したあとは法律の名前で呼ぶ。審議中は題を変えない', () => {
+  const name = '特定貨物保険契約及び特定船舶保険契約の履行の確保に関する特別措置法';
+  const done = billToItem(row({ no: '12', title: `${name}案`, status: '成立' }), parseKeika(sjis('shugiin-keika-promulgated.html')), NOW);
+  assert.deepEqual([done.title, done.originalTitle, done.stage?.label], [name, `${name}案`, '公布']);
+  const pending = billToItem(row({ no: '12', title: `${name}案`, status: '参議院で審議中' }), parseKeika(sjis('shugiin-keika-pending.html')), NOW);
+  assert.deepEqual([pending.title, 'originalTitle' in pending], [`${name}案`, false]);
+  // 経過のページに公布の日がまだなくても、一覧が「成立」なら法律の名前にする
+  const passed = billToItem(row({ no: '12', title: `${name}案`, status: '成立' }), parseKeika(sjis('shugiin-keika-pending.html')), NOW);
+  assert.deepEqual([passed.title, passed.originalTitle, passed.stage?.label], [name, `${name}案`, '成立']);
+});
+
+test('議案：前の国会から持ち越した議員立法。付託の日付を使い、重要度は下げる', () => {
+  const keika = parseKeika(sjis('shugiin-keika-carried.html'));
+  const r = row({ kind: '衆法', kaiji: '221', title: keika['議案件名'], status: '衆議院で審議中' });
+  const item = billToItem(r, keika, NOW);
+  assert.equal(billKey(r), 'gian:shu-221-1');
+  assert.deepEqual([item.date, item.ministry, item.stage?.label], ['2026-10-05', '衆議院議員提出の法案', '衆議院で審議中']);
+  assert.match(item.summary, /10月5日に政治改革に関する特別委員会に付託/);
+  const fresh = billToItem(row({ title: '新しい法律案', status: '衆議院で審議中' }), { 衆議院議案受理年月日: '令和 8年11月20日' }, NOW);
+  assert.ok(item.importance < fresh.importance);
+});
+
+test('Jグランツ：APIの行を補助金にし、全国向けは動きにもする', () => {
+  const body = JSON.parse(utf8('jgrants.json')) as { result: Record<string, unknown>[] };
+  const grants = body.result.map(grantFromApi).filter(g => g !== null);
+  assert.equal(grants.length, body.result.length);
+  const national = grants.find(g => g.area === '全国' && g.maxAmount)!;
+  assert.match(national.url, /^https:\/\/www\.jgrants-portal\.go\.jp\/subsidy\/[A-Za-z0-9]+$/);
+  assert.match(national.end ?? '', /^\d{4}-\d{2}-\d{2}$/);
+  const item = grantToItem(national, NOW);
+  assert.deepEqual([item.type, item.stage?.label, item.deadline, item.date], ['grant', '公募中', national.end, '2026-11-25']);
+  assert.equal(item.title, national.title, '題は Jグランツに載っている名前のまま');
+  assert.equal('originalTitle' in item, false);
+  assert.doesNotMatch(`${item.title} ${item.summary}`, /受付中|受け付けています|募集中/, '受け付けているかどうかは、題にも説明にも書かない');
+  assert.match(item.amount ?? '', /^上限 /);
+  assert.notEqual(item.theme, 'whole', '題に「補正予算」とあっても、分野は中身で決める');
+  assert.equal(grantFromApi({ id: '../x', title: 'だめなID' }), null);
+});
+
+test('Jグランツ：締切はいつも年つきで書く（何年も先の締切を近い日付に見せず、年をまたいで読まれても日付を取りちがえない）', () => {
+  const g = { id: 'a0W000', title: '商用車等の電動化促進事業', area: '全国', maxAmount: null, start: '2023-09-22', end: '2031-01-21', employees: null, url: 'https://www.jgrants-portal.go.jp/subsidy/a0W000' };
+  assert.equal(grantToItem(g, NOW).summary, 'Jグランツに掲載された補助金です。締切は2031年1月21日。対象地域：全国。');
+  assert.match(grantToItem({ ...g, end: '2027-01-21' }, NOW).summary, /締切は2027年1月21日。/);
+  assert.match(grantToItem({ ...g, end: '2026-12-15' }, NOW).summary, /締切は2026年12月15日。/, '今年のうちでも年を書く');
+  assert.match(grantToItem({ ...g, end: '2027-01-21' }, new Date('2026-12-31T16:00:00Z')).summary, /締切は2027年1月21日。/);
+  assert.equal(grantToItem({ ...g, end: null }, NOW).summary, 'Jグランツに掲載された補助金です。対象地域：全国。');
+});
+
+test('Jグランツ：採択のあとの手続き（交付申請・実績報告・報告・届・請求）と練習用の窓口には印を付け、申し込みそのものには付けない', () => {
+  // 題は、programs/jgrants.json に実際に載っているもの
+  const procedures = [
+    '［第十回］事業再構築補助金（交付申請等）',
+    '令和6年度 病院勤務者勤務環境改善事業・救急医療体制強化事業（実績報告）',
+    '令和6年度病院勤務者勤務環境改善事業・救急医療体制強化事業【仕入控除税額報告】',
+    '令和7年度 救命救急センター運営費補助金（消費税報告）',
+    '女性活躍情報公開促進奨励金 撤回届',
+    '女性活躍情報公開促進奨励金 奨励金請求',
+    '令和8年_設備投資_事業化状況報告',
+    '設備投資支援事業_事業完了後申請（令和8年）',
+    '中東情勢による原材料価格高騰に伴う経営基盤安定化緊急対策事業【変更承認申請/変更届/中止申請/実績報告】',
+    'デジタル技術活用推進助成金に係る状況報告等について',
+    '申請練習用補助金【補助金の支払いはありません】'
+  ];
+  const calls = [
+    '女性活躍情報公開促進奨励金 支給申請',
+    '令和8年度【1年目申請用】ES（社員満足度）向上による若手人材確保・定着事業助成金',
+    '【令和8年度】INPIT外国出願補助金（中間手続補助）',
+    '事業再構築補助金（共同申請_リース会社）',
+    '東京都民間事業者に係る低公害・低燃費車導入促進補助金（補助金申請）',
+    '令和6年度補正予算 商用車等の電動化促進事業'
+  ];
+  for (const t of procedures) assert.equal(grantFromApi({ id: 'a0W1', title: t })?.procedure, true, t);
+  for (const t of calls) assert.equal('procedure' in grantFromApi({ id: 'a0W1', title: t })!, false, t);
+});
+
+test('Jグランツ：対象地域は、全国ならひとことに、多いときは数にまとめる', () => {
+  assert.equal(areaLabel('全国'), '全国');
+  assert.equal(areaLabel('全国 / 北海道 / 青森県 / 岩手県 / 沖縄県'), '全国');
+  assert.equal(areaLabel('三重県'), '三重県');
+  assert.equal(areaLabel('東京都 / 神奈川県'), '東京都・神奈川県');
+  assert.equal(areaLabel('北海道 / 宮城県 / 茨城県 / 埼玉県 / 千葉県 / 東京都'), '北海道・宮城県・茨城県など6地域');
+  assert.equal(areaLabel(''), '指定なし');
+  assert.equal(grantFromApi({ id: 'a0W1', title: '電波遮へい対策事業', target_area_search: '全国 / 北海道 / 青森県' })?.area, '全国');
+});
+
+test('金額の表示', () => {
+  assert.equal(formatYen(2_700_000_000), '27億円');
+  assert.equal(formatYen(250_000_000), '2億5,000万円');
+  assert.equal(formatYen(2_000_000), '200万円');
+});
