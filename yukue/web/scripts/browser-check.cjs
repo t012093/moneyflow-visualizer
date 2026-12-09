@@ -64,6 +64,11 @@ const faces = require('./lib/faces.cjs');
 
 const BASE = process.env.YUKUE_URL || 'http://127.0.0.1:4173/';
 const SHOTS = process.env.YUKUE_SHOTS || '';
+/**
+ * Chromium に足す起動の引数（空白で区切る）。GitHub の CI の Chromium は、字の位置を整数の px にそろえて描く（手元の既定は、そろえない）。
+ * CI と同じ描き方で見るには YUKUE_CHROMIUM_ARGS=--font-render-hinting=full（字の幅に左右される確かめが、CI でだけ落ちるのを手元で見られる）
+ */
+const CHROMIUM_ARGS = (process.env.YUKUE_CHROMIUM_ARGS || '').split(/\s+/).filter(Boolean);
 const VIEWS = ['home', 'flow', 'projects', 'search', 'updates', 'find', 'watch', 'me', 'apply', 'connect', 'about'];
 /** ページの題（lib/nav.ts の docTitle と同じ形） */
 const SITE = 'ゆくえ（仮称）';
@@ -299,7 +304,8 @@ async function run() {
   if (pinned != null) console.log(`画面の時計は、データの日時に合わせます：${new Date(NOW_MS).toISOString()}（日本時間 ${today}。実際の日付は ${todayJst()}）`);
   else console.log('！！ データに日時が無いので、画面の時計は実際の時計のままです（締切に頼る確かめは、実際の日付で決まります）');
 
-  const browser = await chromium.launch();
+  const browser = await chromium.launch({ args: CHROMIUM_ARGS });
+  if (CHROMIUM_ARGS.length) console.log(`Chromium に足した引数：${CHROMIUM_ARGS.join(' ')}`);
   // どの文脈も、サイトの書体が入った状態で測る（ここで1回だけ準備する。えらんだブロックだけ faces で別の状態にする）。
   // 時計の準備より先に置く（書体の init script が、時計を差しかえる前の本物のコマを覚える）
   const F = await faces.prepare(browser, { bases: [BASE], check, skip });
@@ -4727,8 +4733,9 @@ async function run() {
 
   /* ---------- ヘッダーの余裕：ウォッチの数字がいちばん長い「99+」でも、ナビと右側のあいだに、すき間のほか 16px 以上 ---------- */
   // 文字のナビが出る幅（920px から）で、ナビの最後のリンクの右端と右側の操作の左端のあいだから、列のすき間（.hdr-in の column-gap）を
-  // 引いた余裕を測る。重ならないかだけでなく余裕を見るのは、字の幅が機械によって少しちがうため（CI の機械は、ここの字を数 px 広く描く。
-  // 余裕が数 px しかないヘッダーは、そこで重なる）。
+  // 引いた余裕を測る。重ならないかだけでなく余裕を見るのは、字の幅が機械によって少しちがうため（CI の Chromium は字の位置を整数の px に
+  // そろえて描く。ナビの字が 13.5px だったときは、そこで1字 14px になり、ナビ全体で約 14px 広かった。いまのナビは 13px なので同じ幅。
+  // CI と同じ描き方で手元で見るには YUKUE_CHROMIUM_ARGS=--font-render-hinting=full）。
   // 数字は、その日のデータにかかわらず「99+」にする：案件のファイルに確かめ用の案件（出来事100件）を1つ足して答え、それだけをウォッチして、
   // 前回見た日時を出来事より前にしておく。画面がふだんどおりに変化を数え（100件）、ナビの数字を書く（lib/nav.ts の countLabel。3けたからは「99+」）。
   // 数字が「99+」でないとき・思った項目が太字でないときは、測る前提がくずれたとして失敗に数える（黙って別の形で測らない）。

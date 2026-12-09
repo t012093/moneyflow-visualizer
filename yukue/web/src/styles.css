@@ -87,7 +87,7 @@ ol,ul{padding:0;list-style:none}
 .brand-name{font-family:var(--font-display);font-weight:900;font-size:21px;letter-spacing:.1em;line-height:1}
 .brand-tag{font-family:var(--font-mono);font-size:10px;color:var(--ink-3);border:1px solid var(--line-2);border-radius:4px;padding:1px 5px;line-height:1.4}
 .nav{display:flex;align-self:stretch;gap:2px;min-width:0}
-.nav a{display:flex;align-items:center;padding:0 12px;color:var(--ink-2);font-weight:500;font-size:13.5px;border-bottom:2px solid transparent;margin-bottom:-1px;white-space:nowrap}
+.nav a{display:flex;align-items:center;padding:0 12px;color:var(--ink-2);font-weight:500;font-size:13px;border-bottom:2px solid transparent;margin-bottom:-1px;white-space:nowrap}
 .nav a:hover{color:var(--ink)}
 .nav a[aria-current="page"],.nav a[aria-current="true"]{color:var(--ink);border-bottom-color:var(--accent);font-weight:600}
 .hdr-act{margin-left:auto;display:flex;align-items:center;gap:4px 12px}
@@ -100,7 +100,8 @@ ol,ul{padding:0;list-style:none}
 .nav-dot{position:absolute;top:6px;right:5px;width:8px;height:8px;border-radius:50%;background:var(--seal);box-shadow:0 0 0 2px var(--surface)}
 /* 920〜1119px：文字のナビを詰め、「仮称」の札をしまう（右側に「事業と支出先」が増えたので、ウォッチの数字が「99+」でも重ならないように）。
    ナビの項目の間・数字の前・「AIに聞く」の左右も少しつめ、数字がいちばん長い「99+」で、どの項目が太字でも、ナビと右側のあいだに
-   すき間（10px）のほか 16px 以上の余裕を残す（字の幅は機械によって少しちがう。scripts/browser-check.cjs の「ヘッダーの余裕」で確かめる） */
+   すき間（10px）のほか 16px 以上の余裕を残す（字の幅は、字の位置を整数の px にそろえる機械とそうでない機械とで少しちがう。下の「ヘッダー：」の説明。
+   scripts/browser-check.cjs の「ヘッダーの余裕」で確かめる） */
 @media (min-width:920px) and (max-width:1119.98px){.hdr-in{column-gap:10px}.nav a{padding:0 5px}.nav-n{margin-left:4px}.hdr-act{column-gap:4px}.hdr .btn-ai{padding:0 10px}.brand-tag{display:none}}
 
 .btn{display:inline-flex;align-items:center;justify-content:center;gap:7px;min-height:36px;padding:0 14px;border-radius:10px;font-weight:600;font-size:13px;white-space:nowrap;transition:background .15s,border-color .15s,filter .15s}
@@ -681,7 +682,9 @@ span.wc:hover,.chip:disabled:hover{border-color:var(--line-2)}
    文字のナビは 920px 以上で出す（それより狭いと、下のタブとアイコンにする。デザインのファイルと同じ）。
    右側には、さがす欄（入る幅だけ）、事業と支出先、このサイトについて、マイページ、AIに聞く が並ぶ。
    リンクの名前は入りきる幅でだけ出す（事業と支出先は 1400px 以上、ほかは 1560px 以上。それより狭いとアイコンだけ）。
-   ウォッチの数字が「99+」でも重ならず、ナビとのあいだに、すき間のほか 16px 以上の余裕が残ることを、scripts/browser-check.cjs で確かめている。どの幅でも、ことばの途中では折り返さない */
+   ウォッチの数字が「99+」でも重ならず、ナビとのあいだに、すき間のほか 16px 以上の余裕が残ることを、scripts/browser-check.cjs で確かめている。どの幅でも、ことばの途中では折り返さない。
+   文字のナビの字は 13px（整数の大きさ）。字の位置を整数の px にそろえて描く機械（GitHub の CI の Chromium。--font-render-hinting=full と同じ）では、
+   13.5px の漢字・かなが1字 14px になり、ナビ全体で約 14px 広がって余裕が減っていた。整数の大きさなら、どちらの機械でも同じ幅になる */
 .hdr-link{white-space:nowrap}
 .hdr-link span{display:none}
 .hdr-link{width:36px;padding:0;justify-content:center}
