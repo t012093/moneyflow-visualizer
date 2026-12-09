@@ -22,8 +22,9 @@ export function runViewAction(store: AppStore, action: ViewAction): void {
       store.openUpdate(action.id);
       break;
     case 'programs':
-      // 立場のかわりに 'jgrants' なら、受付中の補助金（Jグランツ）の一覧（かんたん応答の「受付中の補助金（Jグランツ）を表示」）
-      if (action.aud === 'jgrants') store.setFindMode('jgrants');
+      // 立場のかわりに 'jgrants' なら、受付中の補助金（Jグランツ）の一覧（かんたん応答の「受付中の補助金（Jグランツ）を表示」）。
+      // どちらも、一覧の上の絞りこみ（Jグランツのことばと地域、合う制度の段階）を外して開く（答えの数と、開いた一覧の数が同じになるように）
+      if (action.aud === 'jgrants') store.showJGrantList();
       else store.showPrograms(action.aud, !!action.matched);
       break;
     case 'view':

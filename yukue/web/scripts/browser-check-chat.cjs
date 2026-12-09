@@ -857,23 +857,30 @@ async function runOne(browser, c, size, scheme, where) {
         return !!l && (!c.left.startsWith('あと') || (l.includes(c.day) && l.includes(`（${c.left}）`)));
       };
       const pressedMode = () => page.locator('#v-find .seg[aria-label="表示する制度"] button[aria-pressed="true"]').innerText().catch(() => '');
+      /** 受付中の補助金（Jグランツ）の一覧の数（「もっと見る」の横の「N件のうち」。無ければ並んだカードの数） */
+      const jgCount = () =>
+        page.evaluate(() => {
+          const cap = document.querySelector('#v-find .feed-more .cap');
+          const m = cap && /^([\d,]+)件のうち/.exec(cap.textContent);
+          return m ? Number(m[1].replace(/,/g, '')) : document.querySelectorAll('#v-find .progs > article').length;
+        });
 
       // いま受付中の補助金は？
       await visit('home', 'ホーム');
       const calls = await asked('いま受付中の補助金は？');
       await page.waitForSelector('#v-find article.fd-card').catch(() => undefined);
       const all = await cards();
+      // 受付中のカードを、画面に並んだ順に（並べ方の決まり（lib/find.ts の byDue：まだの手順の期限か締切の、近いほう）は、ここで作り直さない。
+      // 答えの並びは、開いた画面の並びとくらべる）
       const openCards = all.filter(x => x.word === '受付中');
-      const dl = name => (progs.find(p => p.name === name) || {}).deadline || '9999-12-31';
       const openNames = listed(calls.t);
       const jgLine = /受付中の補助金（Jグランツ）は([\d,]+)件です。/.exec(calls.t);
       check(
         where,
-        'かんたん応答「いま受付中の補助金は？」：受付中の制度を締切の近い順に、カードと同じ締切で。答えのあとは「制度をさがす」のすべての制度',
+        'かんたん応答「いま受付中の補助金は？」：受付中の制度を、開いた「すべての制度」の受付中のカードと同じ並び（締切の近い順）・同じ締切で。答えのあとは「制度をさがす」のすべての制度',
         /^制度の一覧で、期間を決めて受け付けている制度は\d+件で、いま受付中は\d+件です/.test(calls.t) &&
           openCards.length > 0 &&
-          JSON.stringify([...openNames].sort()) === JSON.stringify(openCards.map(x => x.name).sort()) &&
-          openNames.every((n, i) => i === 0 || dl(openNames[i - 1]) <= dl(n)) &&
+          JSON.stringify(openNames) === JSON.stringify(openCards.map(x => x.name)) &&
           openCards.every(x => sameDue(calls.t, x)) &&
           calls.hash === '#find' &&
           (await pressedMode()) === 'すべての制度',
@@ -892,14 +899,40 @@ async function runOne(browser, c, size, scheme, where) {
         check(where, 'かんたん応答：受付中の補助金（Jグランツ）は、数と、その一覧を開くボタン', calls.acts.includes('受付中の補助金（Jグランツ）を表示'), calls.acts);
         await lastMsg().locator('.ch-acts .act', { hasText: '受付中の補助金（Jグランツ）を表示' }).click().catch(() => undefined);
         await page.waitForFunction(() => (document.querySelector('#v-find .seg[aria-label="表示する制度"] button[aria-pressed="true"]') || {}).textContent === '受付中の補助金（Jグランツ）', null, { timeout: 5000 }).catch(() => undefined);
-        const jg = await page.evaluate(() => {
-          const cap = document.querySelector('#v-find .feed-more .cap');
-          const m = cap && /^([\d,]+)件のうち/.exec(cap.textContent);
-          return m ? Number(m[1].replace(/,/g, '')) : document.querySelectorAll('#v-find .progs > article').length;
-        });
+        const jg = await jgCount();
         check(where, 'かんたん応答：Jグランツのボタンで「受付中の補助金（Jグランツ）」の一覧。答えの数と同じ数', (await pressedMode()) === '受付中の補助金（Jグランツ）' && jg === Number(jgLine[1].replace(/,/g, '')), { jg, said: jgLine[1] });
+        await shot('chat-calls');
+        // 読む人が一覧の上で、地域をえらび、ことば（はじめのカードの名前）を打つ：一覧が絞れ、ほかの画面へ行って戻っても、そのまま
+        if (overlay) await closeDock();
+        const area = await page.$$eval('#jgArea option', os => (os.find(o => o.value) || { value: '' }).value);
+        await page.selectOption('#jgArea', area);
+        const word = await page.locator('#v-find .progs > article .prog-name').first().innerText();
+        await page.fill('#jgQ', word);
+        const narrowed = await jgCount();
+        await go('home');
+        await go('find');
+        const kept = { q: await page.inputValue('#jgQ').catch(() => null), area: await page.inputValue('#jgArea').catch(() => null), n: await jgCount() };
+        check(
+          where,
+          'Jグランツの一覧で、読む人が地域とことばを入れると絞れる。ほかの画面へ行って戻っても、そのまま',
+          !!area && narrowed < Number(jgLine[1].replace(/,/g, '')) && kept.q === word && kept.area === area && kept.n === narrowed,
+          { area, word, narrowed, kept }
+        );
+        // そのあとで聞いて、答えのボタンを押す：ことばと地域を外した一覧（答えの数と同じ数）
+        await visit('home', 'ホーム');
+        const again = await asked('いま受付中の補助金は？');
+        await lastMsg().locator('.ch-acts .act', { hasText: '受付中の補助金（Jグランツ）を表示' }).click();
+        await page.waitForFunction(() => (document.querySelector('#v-find .seg[aria-label="表示する制度"] button[aria-pressed="true"]') || {}).textContent === '受付中の補助金（Jグランツ）', null, { timeout: 5000 }).catch(() => undefined);
+        const said = (/受付中の補助金（Jグランツ）は([\d,]+)件です。/.exec(again.t) || [])[1];
+        const opened = { q: await page.inputValue('#jgQ').catch(() => null), area: await page.inputValue('#jgArea').catch(() => null), n: await jgCount() };
+        check(
+          where,
+          'かんたん応答（Jグランツの一覧で地域とことばを入れたあと）：Jグランツのボタンで開く一覧は、地域とことばを外す。答えの数と同じ数',
+          !!said && opened.q === '' && opened.area === '' && opened.n === Number(said.replace(/,/g, '')),
+          { said, opened }
+        );
+        await shot('chat-calls-jg-unfiltered');
       }
-      await shot('chat-calls');
 
       // 持続化補助金はまだ申し込める？：その制度のカードの「受付」と同じ文
       const jz = await asked('持続化補助金はまだ申し込める？');
@@ -994,16 +1027,43 @@ async function runOne(browser, c, size, scheme, where) {
       await page.locator('#v-me button', { hasText: '例でためす：創業2年の個人事業主' }).first().click();
       await page.waitForFunction(() => JSON.parse(localStorage.getItem('yukue.profile') || '{}').kind === 'biz');
       const preset = await sameAsPage(Q_BIZ, 'あなたに合う制度', null);
-      const presetCards = preset.first;
-      const firstOpen = presetCards.filter(x => x.word === '受付中');
+      // 並びは、開いた画面のはじめの5枚とくらべる（sameAsPage。段階ごとに並べるので、受付中のものが先とは限らない：lib/find.ts の orderMatches）
       check(
         where,
-        'かんたん応答「中小企業が申請できる補助金は？」（例でためす：事業者）：その設定の「あなたに合う制度」と同じ数、はじめの5枚と同じ並び・段階・状態。受付中のものが先で、締切つき',
-        preset.ok && presetCards.slice(0, firstOpen.length).every(x => x.word === '受付中'),
-        { preset: preset.t, said: saidN(preset.t), cards: preset.all.length, presetCards }
+        'かんたん応答「中小企業が申請できる補助金は？」（例でためす：事業者）：その設定の「あなたに合う制度」と同じ数、はじめの5枚と同じ並び・段階・状態（受付中のものは、カードと同じ締切）',
+        preset.ok,
+        { preset: preset.t, said: saidN(preset.t), cards: preset.all.length, presetCards: preset.first }
       );
       if (size.name === '1440' && scheme === 'light') console.log('  例でためす（事業者）の答えのはじめ：\n    ' + preset.t.split('\n').slice(0, 3).join('\n    '));
       await shot('chat-biz-preset');
+      // 読む人が「あなたに合う制度」で段階を押す（いちばん少ない段階）：その段階のカードだけになり、ほかの画面へ行って戻っても、そのまま
+      if (overlay) await closeDock();
+      await go('find');
+      const lvChips = page.locator('#v-find .fd-chips button.fd-chip:not(.all):not([disabled])');
+      const levels = await lvChips.evaluateAll(bs => bs.map((b, i) => ({ i, t: b.innerText.replace(/\s+/g, ' ').trim(), n: Number(b.querySelector('b').textContent) })));
+      const fewest = levels.reduce((a, b) => (b.n < a.n ? b : a), levels[0] || { i: -1, t: '', n: 0 });
+      if (fewest.t) await lvChips.nth(fewest.i).click();
+      const lvPressed = () => page.locator('#v-find .fd-chips button[aria-pressed="true"]').first().innerText().then(t => t.replace(/\s+/g, ' ').trim()).catch(() => '');
+      const narrowed = (await cards()).length;
+      await go('home');
+      await go('find');
+      const keptLv = { pressed: await lvPressed(), n: (await cards()).length };
+      check(
+        where,
+        '「あなたに合う制度」で、読む人が段階を押すと、その段階のカードだけ。ほかの画面へ行って戻っても、押した段階のまま',
+        !!fewest.t && fewest.n < preset.all.length && narrowed === fewest.n && keptLv.pressed === fewest.t && keptLv.n === fewest.n,
+        { levels, fewest, narrowed, keptLv, all: preset.all.length }
+      );
+      // そのあとで聞く：答えのボタンで開く「あなたに合う制度」は、段階で絞らない（答えと同じ数・はじめの5枚。段階の札は「すべて」）
+      await visit('home', 'ホーム');
+      const unLv = await sameAsPage(Q_BIZ, 'あなたに合う制度', null);
+      const unLvPressed = await lvPressed();
+      check(
+        where,
+        'かんたん応答「中小企業が申請できる補助金は？」（段階を押したあと）：ボタンで開いた「あなたに合う制度」は段階で絞らず、答えの数とはじめの5件が同じ（段階の札は「すべて」）',
+        unLv.ok && unLvPressed.startsWith('すべて'),
+        { t: unLv.t, said: saidN(unLv.t), cards: unLv.all.length, first: unLv.first.map(x => x.name), pressed: unLvPressed }
+      );
 
       // 例でためす（子育て中の会社員）：個人・子育て世帯で聞けば「あなたに合う制度」、中小企業で聞けば「すべての制度 › 事業者・中小企業」で、カードは対象外の見込み
       await page.evaluate(() => localStorage.removeItem('yukue.profile'));

@@ -10,7 +10,7 @@ import { AskLinks, CheckLegend, CutChip, CutPast, LevelFilter, OfficialLink, Pre
 import { Ic } from '../components/Icons.tsx';
 import { SaveNote } from '../components/Unsaved.tsx';
 import { DeadlineButton } from '../components/WatchBits.tsx';
-import { AUD, LV, PAGE_SIZE, type AudId, type MatchLevel } from '../content.ts';
+import { AUD, LV, PAGE_SIZE, type AudId } from '../content.ts';
 import { dataName } from '../lib/about.ts';
 import { grantProgram } from '../lib/callProgram.ts';
 import { dateTimeLabel, untilLabel } from '../lib/dates.ts';
@@ -101,9 +101,6 @@ function Cards({ list, today }: { list: readonly ProgramMatch[]; today: string }
   );
 }
 
-/** 段階の絞りこみ。ほかの画面へ行って戻っても（戻るボタンでも）、このタブを開いているあいだは覚えておく */
-let lastLevel: MatchLevel | '' = '';
-
 /**
  * アドレスの補助金（#find/補助金）を見せるために、ストアが一覧を深くした分（store の jgrantPatch が、その補助金まで jgLimit をふやす）。
  * その補助金は一覧の上の「この補助金」に出すので、一覧はいつもどおり上から並べる（何百枚も並べて、そこまで動かさない）。
@@ -123,12 +120,11 @@ const JG_SOURCE = { name: 'Jグランツ（補助金の電子申請システム�
 
 /** あなたに合う制度：段階ごとの数（絞りこみ）、答えると分かること、カード。対象外の見込みは、たたむ */
 function MatchList({ matches, today }: { matches: readonly ProgramMatch[]; today: string }) {
+  const { store } = useApp();
   const st = useUi();
-  const [lv, setLvState] = useState<MatchLevel | ''>(lastLevel);
-  const setLv = (next: MatchLevel | ''): void => {
-    lastLevel = next;
-    setLvState(next);
-  };
+  // 段階の絞りこみは、ストアに置く（state.findLevel）。ほかの画面へ行って戻っても（戻るボタンでも）、このタブを開いているあいだは覚えておき、
+  // チャットの答えのボタンで開いたときは、すべてにもどす（store の showPrograms）
+  const lv = st.findLevel;
   const ordered = useMemo(() => orderMatches(matches, today), [matches, today]);
   const counts = useMemo(() => levelCounts(matches), [matches]);
   const asks = useMemo(() => askFields(matches, st.pf.kind), [matches, st.pf.kind]);
@@ -139,7 +135,7 @@ function MatchList({ matches, today }: { matches: readonly ProgramMatch[]; today
 
   return (
     <>
-      <LevelFilter counts={counts} value={level} onChange={setLv} />
+      <LevelFilter counts={counts} value={level} onChange={store.setFindLevel} />
       <p className="sr" role="status">
         {level ? `${LV[level].n}の制度、${shown.length}件` : `合いそうな制度 ${shown.length}件、対象外の見込み ${no.length}件`}
       </p>
