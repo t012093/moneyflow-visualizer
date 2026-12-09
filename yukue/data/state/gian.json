@@ -717,6 +717,39 @@
   "gian:san-222-1": {
     "status": "参議院で審議中"
   },
+  "gian:san-222-10": {
+    "status": "参議院で審議中",
+    "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE3932.htm",
+    "events": [
+      {
+        "date": "2026-12-04",
+        "at": 2,
+        "text": "提出"
+      }
+    ]
+  },
+  "gian:san-222-11": {
+    "status": "参議院で審議中",
+    "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE394A.htm",
+    "events": [
+      {
+        "date": "2026-12-04",
+        "at": 2,
+        "text": "提出"
+      }
+    ]
+  },
+  "gian:san-222-12": {
+    "status": "参議院で審議中",
+    "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE3962.htm",
+    "events": [
+      {
+        "date": "2026-12-04",
+        "at": 2,
+        "text": "提出"
+      }
+    ]
+  },
   "gian:san-222-2": {
     "status": "参議院で審議中",
     "events": [
@@ -996,6 +1029,17 @@
         "date": "2026-12-01",
         "at": 2,
         "text": "衆議院で可決"
+      }
+    ]
+  },
+  "gian:shu-222-8": {
+    "status": "衆議院で審議中",
+    "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE391E.htm",
+    "events": [
+      {
+        "date": "2026-12-08",
+        "at": 2,
+        "text": "提出"
       }
     ]
   }
