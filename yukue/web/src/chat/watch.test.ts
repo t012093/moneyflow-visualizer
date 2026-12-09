@@ -248,7 +248,8 @@ describe('AIに聞く：ウォッチの聞き方', () => {
       expect(store.getState().watch.matters, p).toEqual([]);
       expect(store.getState().watch.conds.map(c => c.q), p).toEqual([p]);
     }
-    // 名前の字（種類・対象・地域として読まなかったことば）が重なれば、その案件。名前にじかに付いた「補助金」「給付金」も、名前の字
+    // 名前の字（種類・対象・地域として読まなかったことば）が重なれば、その案件。「外国出願補助金」は、待ち受けの読み方が「補助金」を
+    // 種類として外すので、重なるのは「外国出願」。「…感染者給付金」の「給付金」は語の中に残るが、語の終わりの種類のことばなので名前の字にしない
     for (const [p, m] of [
       ['INPIT外国出願補助金', inpit],
       ['外国出願補助金', inpit],
@@ -266,6 +267,59 @@ describe('AIに聞く：ウォッチの聞き方', () => {
     expect(watchAnswer('商法の改正案は、その後どうなった？', ctx())?.text).toContain('いま「国会審議」の段階です。');
     expect(watchAnswer('B型肝炎の給付金は、その後どうなった？', ctx())?.text).toContain(`「${kanen.title}」は、いま`);
     expect(watchAnswer('子育ての給付は、その後どうなった？', ctx())).toBeNull();
+  });
+
+  it('ふつうのことば（支援・対策・推進・決定）、語の途中から始まる並び（化対策・法改正・者給付金）、話題の無い重なりだけでは、案件を足さない。名前で言えば、その案件', () => {
+    // 実データにある題と同じ題の案件（以前の答えは、それぞれ、この案件を足していた）
+    const t = (id: string, title: string) => matter({ id, title });
+    const kanen = t('gian:kanen', '特定B型肝炎ウイルス感染者給付金等の支給に関する特別措置法の一部を改正する法律');
+    const senkyo = t('gian:senkyo', '現行の衆議院選挙制度の見直しのための公職選挙法の一部を改正する等の法律案');
+    const inpit = t('jgrants:inpit', '【令和9年度・第1回】INPIT外国出願補助金');
+    const jido = t('gian:jido', '特別児童扶養手当等の支給に関する法律の一部を改正する法律案');
+    const shohi = t('gian:shohi', '消費税の税率を当分の間の措置として引き下げる等のために講ずべき措置に関する法律案');
+    const r9 = t('m:r9', '令和9年度予算');
+    const ms = [
+      hosei,
+      kanen,
+      senkyo,
+      inpit,
+      jido,
+      shohi,
+      r9,
+      t('mhlw:josei', '第5回 困難な問題を抱える女性への支援に関する検討会を開催いたします'),
+      t('env:ondanka', '地球温暖化対策の推進に関する法律に基づく温室効果ガス排出量算定・報告・公表制度における令和6年度温室効果ガス排出量の集計結果の公表について'),
+      t('mof:gaitame', '外為法改正に伴う各種資料の公表について（ガイドライン・事前届出に係る添付書類）'),
+      t('gian:sports', 'スポーツ競技不正対策の推進に関する法律案'),
+      t('nta:shurui', '酒類事業者向け補助金の第6期採択事業者の決定'),
+      t('gian:jogmec', '独立行政法人エネルギー・金属鉱物資源機構法の一部を改正する法律案'),
+      t('mhlw:roudou', '労働安全衛生法及び作業環境測定法の一部を改正する法律の一部の施行に伴う関係省令の整備等に関する省令の一部を改正する省令案に関する御意見の募集について'),
+      t('mhlw:kakutei', '「確定拠出年金制度について」及び「確定給付企業年金制度について」の一部改正案に関する御意見募集（パブリックコメント）について')
+    ];
+    const phrases = ['子育ての支援', '中小企業の支援', '農業の支援', '少子化対策', '高齢者給付金', '低所得者給付金', '民法改正案', '入管法改正案', '労働基準法改正案', '労働基準法の改正案', 'AIの見直し', 'DXの推進', 'AIの決定', '省エネの法律'];
+    for (const p of phrases) {
+      const { ask, store } = setup(ms);
+      const a = ask(`${p}が決まったら教えて`);
+      expect(a.text.split('\n')[0], p).toMatch(new RegExp(`^(待ち受けに足しました：「${p}」|どの案件のことか、分かりませんでした。)`));
+      expect(store.getState().watch.matters, p).toEqual([]);
+    }
+    // 「その後どうなった？」も、同じ見方（どの案件とも決めない）
+    const { ctx } = setup(ms);
+    for (const p of ['子育ての支援', '少子化対策', '民法改正案', 'AIの見直し']) expect(watchAnswer(`${p}は、その後どうなった？`, ctx()), p).toBeNull();
+    // 名前で言えば、その案件（「商法の改正案」は、段階の付いた動きの案件）
+    for (const [p, title] of [
+      ['商法の改正案', '商法及び国際海上物品運送法の一部を改正する法律案'],
+      ['公職選挙法の改正', senkyo.title],
+      ['B型肝炎の給付金', kanen.title],
+      ['外国出願補助金', inpit.title],
+      ['児童扶養手当', jido.title],
+      ['消費税の引き下げ', shohi.title],
+      ['9年度予算', r9.title],
+      ['補正予算', hosei.title]
+    ] as const) {
+      const { ask, store } = setup(ms);
+      expect(ask(`${p}が決まったら教えて`).text.split('\n')[0], p).toBe(`ウォッチに足しました：「${title}」`);
+      expect(store.getState().watch.matters, p).toHaveLength(1);
+    }
   });
 
   it('「〜が出たら教えて」：条件にして待ち受ける。近い条件がすでにあれば、足さずにそれを使う', () => {

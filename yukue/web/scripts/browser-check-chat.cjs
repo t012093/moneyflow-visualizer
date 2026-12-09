@@ -14,7 +14,8 @@
  *   3. nokey（本物のサーバー yukue/server を、AIの鍵なしで起動）：開いた時点で「AIにつながりません」。質問は 503 で断られ、
  *      かんたん応答が答え、そのことを答えのいちばん上に出す。設定の要約は送らない
  * どれも 1440px と 390px、ライトとダークで、コンソールのエラーがなく、横にはみ出さないこと。390px では、押すところが 44px 以上、
- * 質問の例は横に流れる1列で、キーボードで移ると全部見える。「AIとつなぐ」の最初の画面の、文の字数も出す。
+ * 質問の例は横に流れる1列で、キーボードで移ると全部見える。質問の例を Enter で押すと、フォーカスは「AIに聞く」の中（入力欄）に移る（1440px でも）。
+ * 「AIとつなぐ」の最初の画面の、文の字数も出す。
  * 390px（本文にかぶさって開く）では、「AIに聞く」は対話の窓：role=dialog・aria-modal、うしろ（ヘッダー・本文・下のタブ）は触れない（inert）、
  * Tab・Shift+Tab は窓の中をめぐる、Esc で閉じて開いたボタンへフォーカスを戻す。1440px（横に並べて開く）では窓にしない。
  * 測るのは、サイトの書体が入った状態（scripts/lib/faces.cjs）。代わりの書体（書体のスタイルシートを空で答える）でも、
@@ -64,6 +65,8 @@ const DOWN_LINE = 'AIにつながらないため、決まった規則で答え�
 const UP_LINE = '質問は、AIの提供元にも送ります。設定は送りません。';
 const UP_PROFILE_LINE = '質問と設定の要約を、AIの提供元にも送ります。';
 const FALLBACK_NOTE = 'AIにつながらないため、代わりに答えました。';
+/** 答え（の操作）が届いたとき、ほかの画面にいたので画面を動かさなかった答えの知らせ（texts.ts の NOTE.stayed） */
+const STAYED_NOTE = 'ほかの画面をご覧になっていたので、画面は動かしていません。下のボタンで開けます。';
 const PAYEE = { id: '7010005013337', name: '全国健康保険協会' };
 /**
  * 答えの操作で分野の内訳を開いたときのアドレス。図の上で内訳を開いたときと同じで、いちばん大きい内訳（src/lib/flowNav.ts の breakdownPatch）。
@@ -178,6 +181,39 @@ async function setup() {
   if (health.chat !== false) throw new Error('本物のサーバーにAIの鍵が入っています（この確かめは鍵なしで行います）');
 }
 
+const HOUR_MS = 3600 * 1000;
+const DAY_MS = 24 * HOUR_MS;
+/** 画面に出すデータ（public/data）のファイル。無ければ null */
+const dataJson = p => {
+  try {
+    return JSON.parse(fs.readFileSync(path.join(WEB, 'public/data', p), 'utf8'));
+  } catch {
+    return null;
+  }
+};
+/**
+ * 確かめの「いま」（ミリ秒。browser-check.cjs の pinOf と同じ決まり）：集めたデータのいちばん新しい日時（政策の動き・補助金・収集の記録・
+ * まとめ・案件）の1分あと。日本時間の23時をすぎるときは、次の日の9時。どのブラウザーの文脈の時計もここから始める（run）。
+ * かんたん応答の、制度の受付の状態・締切までの日数が、データの古さ（実際の日付）で変わらないように
+ */
+function pinOf() {
+  const stamps = [
+    (dataJson('updates/latest.json') || {}).generatedAt,
+    (dataJson('programs/jgrants.json') || {}).generatedAt,
+    (dataJson('runs/latest.json') || {}).finishedAt,
+    (dataJson('runs/datasets.json') || {}).finishedAt,
+    (dataJson('briefing.json') || {}).generatedAt,
+    (dataJson('matters.json') || {}).generatedAt
+  ]
+    .map(s => Date.parse(s || ''))
+    .filter(Number.isFinite);
+  if (!stamps.length) return null;
+  const at = Math.max(...stamps) + 60 * 1000;
+  if (new Date(at + 9 * HOUR_MS).getUTCHours() < 23) return at;
+  const dayStart = Math.floor((at + 9 * HOUR_MS) / DAY_MS) * DAY_MS - 9 * HOUR_MS;
+  return dayStart + DAY_MS + 9 * HOUR_MS;
+}
+
 const fakeRequests = async () => (await fetch(FAKE + '/__requests')).json();
 const fakeReset = () => fetch(FAKE + '/__reset', { method: 'POST' });
 
@@ -188,6 +224,17 @@ async function run() {
   const browser = await chromium.launch();
   // どの文脈も、サイトの書体が入った状態で測る（ここで1回だけ準備する。えらんだブロックだけ faces で別の状態にする）
   const F = await faces.prepare(browser, { bases: CONFIGS.map(c => site(c.name) + '/'), check });
+  // どの文脈も、時計をデータの日時（pinOf）から始める（時間は、そこから実際の速さで進む）。書体の準備より後に置く（browser-check.cjs と同じ）
+  const pinned = pinOf();
+  if (pinned != null) {
+    console.log(`画面の時計は、データの日時に合わせます：${new Date(pinned).toISOString()}`);
+    const plainContext = browser.newContext.bind(browser);
+    browser.newContext = async (...args) => {
+      const ctx = await plainContext(...args);
+      await ctx.clock.install({ time: pinned });
+      return ctx;
+    };
+  } else console.log('！！ データに日時が無いので、画面の時計は実際の時計のままです');
   const summary = [];
   try {
     const only = (process.env.YUKUE_CHAT_ONLY || '').split(',').filter(Boolean);
@@ -473,6 +520,41 @@ async function runOne(browser, c, size, scheme, where) {
       await page.waitForFunction(k => document.querySelectorAll('.dock .msg.user').length > k, users, { timeout: 5000 }).catch(() => undefined);
       check(where, '端で切れて見えている質問の例を押すと、その質問を送る', (await count('.dock .msg.user')) === users + 1 && (await page.locator('.dock .msg.user').last().innerText()) === q2, q2);
       await idle();
+      // 指やマウスで押しても、フォーカスは押す前の所（入力欄）に残る（消えた列といっしょに、ページの外へ落ちない）
+      const at = await page.evaluate(() => (document.activeElement ? document.activeElement.id || document.activeElement.tagName : ''));
+      check(where, '質問の例を指やマウスで押しても、フォーカスは押す前の入力欄に残る', at === 'q', at);
+    }
+  };
+  /** 質問の例をキーボード（Enter）で押す：その質問を送り、列は答えているあいだ消えるが、フォーカスは「AIに聞く」の中（入力欄）に移っている */
+  const checkSuggestionEnter = async () => {
+    const b = page.locator('.dock .sugg button').first();
+    const q = await b.innerText();
+    const users = await count('.dock .msg.user');
+    await b.focus();
+    await page.keyboard.press('Enter');
+    await page.waitForFunction(k => document.querySelectorAll('.dock .msg.user').length > k, users, { timeout: 5000 }).catch(() => undefined);
+    await idle();
+    const at = await page.evaluate(() => {
+      const a = document.activeElement;
+      return { inDock: !!a && !!a.closest('.dock'), id: a ? a.id || a.tagName : '' };
+    });
+    check(where, '質問の例を Enter で押すと、その質問を送り、フォーカスは「AIに聞く」の中（入力欄）に移る', (await page.locator('.dock .msg.user').last().innerText()) === q && at.inDock && at.id === 'q', { q, at });
+    await shot('chat-sugg-enter');
+    // 狭い画面：キーボードで質問の例に移ってから、ほかの質問の例を指やマウスで押しても、その質問を送り、フォーカスは入力欄へ
+    // （押した例にはフォーカスが移らないので、キーボードで移った例に残すと、列が消えたときに body へ落ちる）
+    if (overlay) {
+      const row = page.locator('.dock .sugg button');
+      const n = await row.count();
+      const q2 = n >= 2 ? await row.nth(1).innerText() : '';
+      const users2 = await count('.dock .msg.user');
+      if (n >= 2) {
+        await row.first().focus();
+        await row.nth(1).click();
+        await page.waitForFunction(k => document.querySelectorAll('.dock .msg.user').length > k, users2, { timeout: 5000 }).catch(() => undefined);
+        await idle();
+      }
+      const at2 = await page.evaluate(() => (document.activeElement ? document.activeElement.id || document.activeElement.tagName : ''));
+      check(where, 'キーボードで質問の例に移ってから、ほかの質問の例を指やマウスで押すと、その質問を送り、フォーカスは入力欄へ（body へ落ちない）', n >= 2 && (await page.locator('.dock .msg.user').last().innerText()) === q2 && at2 === 'q', { n, q2, at2 });
     }
   };
   /** 「AIとつなぐ」：数で見せる札、道具の一覧、開閉、コピー、はみ出し。最初の画面の文の字数を返す */
@@ -591,6 +673,7 @@ async function runOne(browser, c, size, scheme, where) {
     check(where, '「くわしく」：答えられること、この端末の外へは送らない', more.includes('この端末の外へは送りません') && !/提供元|Anthropic/.test(more), more);
     check(where, '「試作」「公開版」「サンプル」と言わない', !/試作|公開版|サンプル/.test(await text('.dock')), undefined);
     if (overlay) await checkSuggestions();
+    await checkSuggestionEnter();
     await ask('防衛費は何に使われているの？');
     await idle();
     const ans = await lastMsg().innerText();
@@ -614,6 +697,541 @@ async function runOne(browser, c, size, scheme, where) {
     await noOverflow('かんたん応答');
     await shot('chat-local');
     /*
+     * 題に「」の入った動き（閣議の案件には、題が「」で始まるものがある）：「<題>」をわかりやすく説明して、と聞くと、対になる閉じかっこまでを
+     * 題として読み、その動きを答えて開く（前は、はじめの」までを題として読み、決まった説明の文を返していた）。
+     * 閣議の案件のうち、題に「」のあるもの（いまのデータでは3件）を、1440px・ライトではどれも、ほかでは1件だけ聞く
+     */
+    {
+      const items = JSON.parse(fs.readFileSync(path.join(WEB, 'public/data/updates/latest.json'), 'utf8')).items;
+      const quotedCabinet = items.filter(u => !u.noise && u.sourceId === 'kakugi' && /「[^」]*」/.test(u.title));
+      if (!quotedCabinet.length) skip(where, 'かんたん応答：題に「」の入った閣議の案件', 'データに、題に「」の入った閣議の案件（ふだん外す発表を除く）が無い');
+      for (const u of size.name === '1440' && scheme === 'light' ? quotedCabinet : quotedCabinet.slice(0, 1)) {
+        await ask(`「${u.title}」をわかりやすく説明して`);
+        await idle();
+        await page.waitForFunction(id => decodeURIComponent(location.hash) === '#updates/' + id, u.id, { timeout: 5000 }).catch(() => undefined);
+        const a = await lastMsg().innerText();
+        const acts = await inLast('.ch-acts .act').allInnerTexts();
+        check(where, `かんたん応答：題に「」の入った閣議の案件を、題で聞くと答えて開く（${u.id}）`, a.includes(u.summary || u.title) && !a.includes('かんたん応答は、決まった規則で') && acts.includes('この動きを開く') && (await hash()) === '#updates/' + u.id, { a: a.slice(0, 120), acts, hash: await hash() });
+      }
+    }
+    /*
+     * 日本語入力で、変換を確定する Enter は送らない（届き方はブラウザーでちがう。src/lib/ime.ts）。入力方法は Chromium の IME の命令
+     * （Input.imeSetComposition・insertText）で動かし、確定の Enter は、ブラウザーごとの届き方の keydown を入力欄に送ってまねる：
+     *   Chrome・Firefox の順：変換中に isComposing の keydown（keyCode 229）→ 確定（compositionend）
+     *   Safari の順：確定（compositionend）→ isComposing が false で keyCode 229 の keydown
+     *   確定と同じタスクで keyCode 13 の Enter
+     * どれも送らない（前は Safari の順と、同じタスクの Enter で送っていた）。ふつうの Enter は送り、Shift+Enter は改行
+     */
+    {
+      const cdp = await context.newCDPSession(page);
+      const users = () => count('.dock .msg.user');
+      /** 入力欄に keydown を送り、画面が描き直されるのを待つ（2コマ）。送信したか（既定の動きを止めたか）を返す */
+      const keydown = (init, endFirst) =>
+        page.evaluate(
+          ([init, endFirst]) => {
+            const t = document.getElementById('q');
+            if (endFirst) t.dispatchEvent(new CompositionEvent('compositionend', { bubbles: true, data: '' }));
+            const ev = new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', bubbles: true, cancelable: true, ...init });
+            t.dispatchEvent(ev);
+            return new Promise(r => requestAnimationFrame(() => requestAnimationFrame(() => r(ev.defaultPrevented))));
+          },
+          [init, endFirst]
+        );
+      const n0 = await users();
+      await page.fill('#q', '');
+      await page.locator('#q').focus();
+      await cdp.send('Input.imeSetComposition', { text: 'ぼうえいひ', selectionStart: 5, selectionEnd: 5 });
+      const shown = await page.locator('#q').inputValue();
+      const chromeOrder = await keydown({ isComposing: true, keyCode: 229 }, false);
+      await cdp.send('Input.insertText', { text: '防衛費' });
+      check(where, '変換中の Enter（Chrome・Firefox の順：isComposing の keydown のあとに確定）は送らない', !chromeOrder && (await users()) === n0 && shown === 'ぼうえいひ' && (await page.locator('#q').inputValue()) === '防衛費', { chromeOrder, shown });
+      await cdp.send('Input.imeSetComposition', { text: 'は', selectionStart: 1, selectionEnd: 1 });
+      await cdp.send('Input.insertText', { text: 'は' });
+      const safariOrder = await keydown({ isComposing: false, keyCode: 229 }, false);
+      check(where, '確定の Enter（Safari の順：確定のあとに、keyCode 229 の keydown）は送らない', !safariOrder && (await users()) === n0 && (await page.locator('#q').inputValue()) === '防衛費は', safariOrder);
+      const sameTask = await keydown({ isComposing: false, keyCode: 13 }, true);
+      check(where, '確定と同じタスクの Enter（keyCode 13）は送らない', !sameTask && (await users()) === n0 && (await page.locator('#q').inputValue()) === '防衛費は', sameTask);
+      await page.keyboard.press('Shift+Enter');
+      await page.keyboard.insertText('何に使われているの？');
+      check(where, 'Shift+Enter は改行（送らない）', (await users()) === n0 && (await page.locator('#q').inputValue()) === '防衛費は\n何に使われているの？', await page.locator('#q').inputValue());
+      await page.keyboard.press('Enter');
+      await page.waitForFunction(k => document.querySelectorAll('.dock .msg.user').length > k, n0);
+      await idle();
+      check(where, 'ふつうの Enter は送る（改行もそのまま）', (await users()) === n0 + 1 && (await page.locator('.dock .msg.user').last().innerText()) === '防衛費は\n何に使われているの？' && (await page.locator('#q').inputValue()) === '', await page.locator('.dock .msg.user').last().innerText());
+      await cdp.detach();
+    }
+    /*
+     * 入力欄のフォーカスの輪：ほかの入力の部品（.inp・.sel・.ta）と同じ 2px の輪（サイトの色）を、入力欄の箱に付ける。
+     * 輪は「AIに聞く」の中に収まって、切れずに見える。送信のボタンにフォーカスを移すと、箱の輪は消える（ボタンの輪だけ）
+     */
+    {
+      await page.locator('#q').focus();
+      const ring = await page.evaluate(() => {
+        const box = document.querySelector('.dock .composer');
+        const s = getComputedStyle(box);
+        // ほかの入力の部品の輪（同じ画面に、フォーカスした .inp を一時に置いて読む）
+        const inp = document.createElement('input');
+        inp.className = 'inp';
+        document.querySelector('#dock').append(inp);
+        inp.focus();
+        const o = getComputedStyle(inp);
+        const site = `${o.outlineStyle} ${o.outlineWidth} ${o.outlineColor}`;
+        inp.remove();
+        document.getElementById('q').focus();
+        const r = box.getBoundingClientRect();
+        const d = document.querySelector('#dock').getBoundingClientRect();
+        const out = parseFloat(s.outlineOffset) + parseFloat(s.outlineWidth);
+        return { ring: `${s.outlineStyle} ${s.outlineWidth} ${s.outlineColor}`, site, inside: r.left - out >= d.left && r.right + out <= d.right && r.top - out >= d.top && r.bottom + out <= d.bottom };
+      });
+      check(where, '入力欄にフォーカスがあると、入力欄の箱に、ほかの入力の部品と同じ 2px の輪。「AIに聞く」の中で切れない', ring.ring === ring.site && ring.site.startsWith('solid 2px') && ring.inside, ring);
+      await shot('chat-composer-focus');
+      await page.locator('.dock .send').focus();
+      const off = await page.evaluate(() => getComputedStyle(document.querySelector('.dock .composer')).outlineStyle);
+      check(where, '送信のボタンにフォーカスを移すと、入力欄の箱の輪は消える', off === 'none', off);
+    }
+    /*
+     * かんたん応答の、制度の受付・答えられない質問・質問の例（全体レビューの質問。時計はデータの日：pinOf）。
+     *   「いま受付中の補助金は？」：受付中の制度を締切の近い順に締切と。ほかの状態は、カードと同じことばで名前。Jグランツは数と、一覧へのボタン。
+     *     答えのあとは「制度をさがす」（すべての制度）。受付中の答えの行は、受付中のカードと同じ制度・同じ締切。ボタンで Jグランツの一覧（同じ数）
+     *   「持続化補助金はまだ申し込める？」：その制度のカードの「受付」と同じ文
+     *   立場で聞く質問（中小企業・個人・子育て世帯）：答えの数とはじめの5件は、ボタンで開く「制度をさがす」の一覧と同じ数・同じ並び・同じ状態。
+     *     設定がまだなら「すべての制度」でその立場を押した一覧。設定の立場が同じなら（子育て世帯は「個人」）「あなたに合う制度」（段階も同じ）。
+     *     設定の立場がちがえば、立場を押した一覧で、カードに「対象外の見込み」と出ることを言う（「立場だけで見ています」とは言わない）
+     *   答えられない質問（半導体・三菱重工業・物価高・令和9年度予算）：画面は動かさず、そう1行と、さがすボタン。押すと #search/<ことば> で、当たりがある
+     *   規則の知らない話題と、制度・動きを聞くことば（「半導体の補助金は？」）、制度に使うお金（「児童手当の予算は？」）、支出先への支出（「電通への支出は？」）：
+     *     一覧や制度の説明を答えにせず、画面は動かさない。話題のことばでさがすボタンを先に、一覧を開くボタンを2つめに。「の」「は？」には、さがすボタンを出さない。
+     *     「国の支出は？」は「国 支出」で、「NTTデータへの支払いは？」は「NTTデータ」でさがす
+     *   話題が、打ったままのひとつながりのことばでないとき（今週・人気・働き方改革・買い物弱者）と、制度の「いくら出る？」：
+     *     いままでどおりの答え（答えられないとは言わず、さがすボタンも出さない）
+     *   手元のデータに当たらない話題で、事業の一覧（rs/index.json）を待っているあいだ：「止める」で待つのをやめ、短い知らせ「止めました。」だけ
+     *     （答えの文は出ていないので「ここまでの答えです」とは言わない）。届かないままなら、決まった長さで待つのをやめ、いままでどおりの答え（制度の一覧）。
+     *     ただし、待ったあとの答えは画面を動かさず、一覧はボタンで開く（フォーカスは「AIに聞く」の中のまま）
+     *   質問の例：事業・支出先・事業の一覧・さがすでは出さない（線だけの空の帯も出さない）。「このサイトについて」は、答えられる1つだけで、答えても画面は動かさない
+     */
+    {
+      const progs = dataJson('programs/curated.json') || [];
+      const answerText = async () => (await inLast('.bub').last().textContent()) || '';
+      const acts = () => inLast('.ch-acts .act').allInnerTexts();
+      const lineOf = (t, name) => t.split('\n').find(l => l.startsWith(`・${name}：`)) || '';
+      /** 答えの「・名前：…」の行の名前 */
+      const listed = t => t.split('\n').filter(l => l.startsWith('・')).map(l => l.slice(1, l.indexOf('：')));
+      /** 画面を、そのアドレスへ。その画面と、「AIに聞く」の「いま見ている画面」が、その名前になるまで待つ */
+      const visit = async (h, name) => {
+        if (overlay) await closeDock();
+        await page.evaluate(v => (window.location.hash = v), h);
+        await page.waitForSelector(`section.view[data-view="${h.split('/')[0]}"]`);
+        await openDock();
+        await page.waitForFunction(n => (document.querySelector('.dock .ctx b') || {}).textContent === n, name, { timeout: 5000 }).catch(() => undefined);
+      };
+      /** 質問して答え終わるまで待つ。答えの文・ボタン・答えたあとのアドレス */
+      const asked = async q => {
+        const n = await count('.dock .msg.ai');
+        await ask(q);
+        await page.waitForFunction(k => document.querySelectorAll('.dock .msg.ai').length > k, n);
+        await idle();
+        return { t: await answerText(), acts: await acts(), hash: await hash() };
+      };
+      /** 「制度をさがす」で、いま見えている制度のカード（たたんだ「対象外の見込み」を除く）：名前・段階・状態（カードの札のことば）・締切の札 */
+      const cards = async () =>
+        (
+          await page.$$eval('#v-find article.fd-card', as =>
+            as
+              .filter(a => !a.closest('details'))
+              .map(a => {
+                const due = a.querySelector('.fd-dues .fd-due');
+                const st = a.querySelector('.fd-dues .st');
+                const live = due && !due.classList.contains('closed') && !due.classList.contains('past') ? due.querySelector('b') : null;
+                const word = a.classList.contains('cutpast') ? '依頼済みの人だけ' : due && due.classList.contains('closed') ? '受付終了' : due && due.classList.contains('past') ? '締切を過ぎました' : st ? st.textContent.trim() : live ? '受付中' : '';
+                return { name: a.querySelector('.prog-name').textContent.trim(), lv: (a.querySelector('.fd-lv') || { textContent: '' }).textContent.trim(), word, left: live ? live.textContent.trim() : '', day: live ? due.textContent.replace(live.textContent, '').trim() : '' };
+              })
+          )
+        ).map(c => (c.word === '受付中' && (progs.find(p => p.name === c.name) || {}).status === 'soon' ? { ...c, word: 'これから' } : c));
+      /** 答えの行が、そのカードと同じ（状態のことば。段階のあるカードは段階も。受付中で締切の札があれば、その日付と「あとN日」も） */
+      const likeCard = (t, c) => {
+        const l = lineOf(t, c.name);
+        return !!l && l.includes(c.word) && (!c.lv || l.includes(`：${c.lv}`)) && (c.word !== '受付中' || !c.left.startsWith('あと') || (l.includes(c.day) && l.includes(`（${c.left}）`)));
+      };
+      /** 受付中の制度の行が、カードの締切の札と同じ日付と「あとN日」を言う（「いま受付中の補助金は？」の行は「受付中」の札を省く） */
+      const sameDue = (t, c) => {
+        const l = lineOf(t, c.name);
+        return !!l && (!c.left.startsWith('あと') || (l.includes(c.day) && l.includes(`（${c.left}）`)));
+      };
+      const pressedMode = () => page.locator('#v-find .seg[aria-label="表示する制度"] button[aria-pressed="true"]').innerText().catch(() => '');
+
+      // いま受付中の補助金は？
+      await visit('home', 'ホーム');
+      const calls = await asked('いま受付中の補助金は？');
+      await page.waitForSelector('#v-find article.fd-card').catch(() => undefined);
+      const all = await cards();
+      const openCards = all.filter(x => x.word === '受付中');
+      const dl = name => (progs.find(p => p.name === name) || {}).deadline || '9999-12-31';
+      const openNames = listed(calls.t);
+      const jgLine = /受付中の補助金（Jグランツ）は([\d,]+)件です。/.exec(calls.t);
+      check(
+        where,
+        'かんたん応答「いま受付中の補助金は？」：受付中の制度を締切の近い順に、カードと同じ締切で。答えのあとは「制度をさがす」のすべての制度',
+        /^制度の一覧で、期間を決めて受け付けている制度は\d+件で、いま受付中は\d+件です/.test(calls.t) &&
+          openCards.length > 0 &&
+          JSON.stringify([...openNames].sort()) === JSON.stringify(openCards.map(x => x.name).sort()) &&
+          openNames.every((n, i) => i === 0 || dl(openNames[i - 1]) <= dl(n)) &&
+          openCards.every(x => sameDue(calls.t, x)) &&
+          calls.hash === '#find' &&
+          (await pressedMode()) === 'すべての制度',
+        { t: calls.t, openCards, hash: calls.hash }
+      );
+      // 受付中でない制度（通年を除く）は、カードと同じ状態のことばのあとに名前。通年は数だけ
+      const others = all.filter(x => x.word !== '受付中' && x.word !== '通年');
+      check(
+        where,
+        'かんたん応答「いま受付中の補助金は？」：これから・依頼済みの人だけ・受付終了などは、カードと同じ状態のことばで名前を。通年は数',
+        others.every(x => calls.t.split('\n').some(l => l.startsWith(`${x.word}：`) && l.includes(x.name))) && calls.t.includes(`通年で受け付ける制度が${all.filter(x => x.word === '通年').length}件あります。`),
+        { others, t: calls.t }
+      );
+      if (!jgLine) skip(where, 'かんたん応答：受付中の補助金（Jグランツ）の数とボタン', '受付中の補助金（Jグランツ）が0件');
+      else {
+        check(where, 'かんたん応答：受付中の補助金（Jグランツ）は、数と、その一覧を開くボタン', calls.acts.includes('受付中の補助金（Jグランツ）を表示'), calls.acts);
+        await lastMsg().locator('.ch-acts .act', { hasText: '受付中の補助金（Jグランツ）を表示' }).click().catch(() => undefined);
+        await page.waitForFunction(() => (document.querySelector('#v-find .seg[aria-label="表示する制度"] button[aria-pressed="true"]') || {}).textContent === '受付中の補助金（Jグランツ）', null, { timeout: 5000 }).catch(() => undefined);
+        const jg = await page.evaluate(() => {
+          const cap = document.querySelector('#v-find .feed-more .cap');
+          const m = cap && /^([\d,]+)件のうち/.exec(cap.textContent);
+          return m ? Number(m[1].replace(/,/g, '')) : document.querySelectorAll('#v-find .progs > article').length;
+        });
+        check(where, 'かんたん応答：Jグランツのボタンで「受付中の補助金（Jグランツ）」の一覧。答えの数と同じ数', (await pressedMode()) === '受付中の補助金（Jグランツ）' && jg === Number(jgLine[1].replace(/,/g, '')), { jg, said: jgLine[1] });
+      }
+      await shot('chat-calls');
+
+      // 持続化補助金はまだ申し込める？：その制度のカードの「受付」と同じ文
+      const jz = await asked('持続化補助金はまだ申し込める？');
+      const jzNames = listed(jz.t);
+      const jzRows = [];
+      // 狭い画面では「AIに聞く」が本文にかぶさるので、閉じてからカードを開く
+      if (overlay) await closeDock();
+      for (const n of jzNames) {
+        const card = page.locator('#v-find article.fd-card', { has: page.locator('.prog-name', { hasText: n }) }).first();
+        await card.locator('button', { hasText: 'くわしい条件' }).click({ timeout: 5000 }).catch(() => undefined);
+        const status = await card.locator('.fd-dl div', { has: page.locator('dt', { hasText: '受付' }) }).locator('dd').innerText({ timeout: 5000 }).catch(() => '');
+        jzRows.push({ n, status, line: lineOf(jz.t, n) });
+      }
+      check(
+        where,
+        'かんたん応答「持続化補助金はまだ申し込める？」：その制度（同じ名前の型も）の、カードの「受付」と同じ文',
+        jzRows.length > 0 && jzRows.every(r => r.n.includes('持続化補助金') && r.status && r.line.startsWith(`・${r.n}：${r.status.replace(/。$/, '')}`)) && jz.hash === '#find',
+        { jzRows, hash: jz.hash }
+      );
+
+      /**
+       * 立場で聞いた答えと、そのボタンで開いた「制度をさがす」の一覧をくらべる。開いた画面の表示（mode）と押された立場（aud。
+       * 「あなたに合う制度」では null）が、そのボタンの指すものになるまで待ってから、見えているカードを読む（前の一覧のカードで決めない）。
+       * 答えのはじめの行の数がカードの数と、答えの5件がはじめの5枚と、同じ並び・同じ状態（設定で照合したカードは段階も）
+       */
+      const pressedAud = () => page.locator('#v-find .chips[aria-label="立場"] button[aria-pressed="true"]').innerText().catch(() => '');
+      const saidN = t => Number((/は(\d+)件です/.exec(t.split('\n')[0]) || [])[1] || NaN);
+      const sameAsPage = async (q, mode, aud) => {
+        const a = await asked(q);
+        await page
+          .waitForFunction(
+            ([m, au]) => {
+              const pm = document.querySelector('#v-find .seg[aria-label="表示する制度"] button[aria-pressed="true"]');
+              const pa = document.querySelector('#v-find .chips[aria-label="立場"] button[aria-pressed="true"]');
+              return !!pm && pm.textContent.trim() === m && (au === null ? !pa : !!pa && pa.textContent.trim() === au) && !!document.querySelector('#v-find article.fd-card');
+            },
+            [mode, aud],
+            { timeout: 5000 }
+          )
+          .catch(() => undefined);
+        const all = await cards();
+        const first = all.slice(0, 5);
+        const ok =
+          a.hash === '#find' &&
+          (await pressedMode()) === mode &&
+          (aud === null || (await pressedAud()) === aud) &&
+          all.length > 0 &&
+          saidN(a.t) === all.length &&
+          JSON.stringify(listed(a.t)) === JSON.stringify(first.map(x => x.name)) &&
+          first.every(x => likeCard(a.t, mode === 'あなたに合う制度' ? x : { ...x, lv: '' }));
+        return { ...a, all, first, ok };
+      };
+
+      // 中小企業が申請できる補助金は？：設定がまだ → 立場だけ → 例でためす（事業者）
+      const Q_BIZ = '中小企業が申請できる補助金は？';
+      await page.evaluate(() => localStorage.removeItem('yukue.profile'));
+      await page.reload();
+      await page.waitForSelector('section.view');
+      // 立場で聞く質問（設定がまだ）：開く画面は「すべての制度」でその立場を押した一覧
+      for (const [q, aud] of [
+        [Q_BIZ, '事業者・中小企業'],
+        ['個人が使える給付は？', '個人'],
+        ['子育て世帯が使える制度は？', '子育て世帯']
+      ]) {
+        await visit('home', 'ホーム');
+        const r = await sameAsPage(q, 'すべての制度', aud);
+        check(
+          where,
+          `かんたん応答「${q}」（設定がまだ）：答えの数とはじめの5件が、開いた「すべての制度 › ${aud}」の数・はじめの5枚と同じ（並び・状態も）。立場だけで見ていると言う`,
+          r.ok && r.t.includes('立場だけで見ています。'),
+          { t: r.t, said: saidN(r.t), cards: r.all.length, first: r.first.map(x => x.name), hash: r.hash }
+        );
+      }
+      // 立場だけ（マイページで「事業者」だけ）
+      await visit('me', 'マイページ');
+      if (overlay) await closeDock();
+      await page.locator('#v-me .chips[aria-labelledby="l-kind"] button', { hasText: '事業者' }).click();
+      await page.waitForFunction(() => JSON.parse(localStorage.getItem('yukue.profile') || '{}').kind === 'biz');
+      const stance = await sameAsPage(Q_BIZ, 'あなたに合う制度', null);
+      check(
+        where,
+        'かんたん応答「中小企業が申請できる補助金は？」（立場だけ）：答えの数とはじめの5件が、開いた「あなたに合う制度」の数・はじめの5枚と同じ（並び・段階・状態も）',
+        stance.ok,
+        { stance: stance.t, said: saidN(stance.t), cards: stance.all.length, first: stance.first }
+      );
+      // 例でためす（創業2年の個人事業主）
+      await page.evaluate(() => localStorage.removeItem('yukue.profile'));
+      await page.reload();
+      await page.waitForSelector('section.view');
+      await visit('me', 'マイページ');
+      if (overlay) await closeDock();
+      await page.locator('#v-me button', { hasText: '例でためす：創業2年の個人事業主' }).first().click();
+      await page.waitForFunction(() => JSON.parse(localStorage.getItem('yukue.profile') || '{}').kind === 'biz');
+      const preset = await sameAsPage(Q_BIZ, 'あなたに合う制度', null);
+      const presetCards = preset.first;
+      const firstOpen = presetCards.filter(x => x.word === '受付中');
+      check(
+        where,
+        'かんたん応答「中小企業が申請できる補助金は？」（例でためす：事業者）：その設定の「あなたに合う制度」と同じ数、はじめの5枚と同じ並び・段階・状態。受付中のものが先で、締切つき',
+        preset.ok && presetCards.slice(0, firstOpen.length).every(x => x.word === '受付中'),
+        { preset: preset.t, said: saidN(preset.t), cards: preset.all.length, presetCards }
+      );
+      if (size.name === '1440' && scheme === 'light') console.log('  例でためす（事業者）の答えのはじめ：\n    ' + preset.t.split('\n').slice(0, 3).join('\n    '));
+      await shot('chat-biz-preset');
+
+      // 例でためす（子育て中の会社員）：個人・子育て世帯で聞けば「あなたに合う制度」、中小企業で聞けば「すべての制度 › 事業者・中小企業」で、カードは対象外の見込み
+      await page.evaluate(() => localStorage.removeItem('yukue.profile'));
+      await page.reload();
+      await page.waitForSelector('section.view');
+      await visit('me', 'マイページ');
+      if (overlay) await closeDock();
+      await page.locator('#v-me button', { hasText: '例でためす：子育て中の会社員' }).first().click();
+      await page.waitForFunction(() => JSON.parse(localStorage.getItem('yukue.profile') || '{}').kind === 'person');
+      for (const q of ['個人が使える給付は？', '子育て世帯が使える制度は？']) {
+        await visit('home', 'ホーム');
+        const r = await sameAsPage(q, 'あなたに合う制度', null);
+        check(
+          where,
+          `かんたん応答「${q}」（例でためす：子育て中の会社員）：答えの数とはじめの5件が、開いた「あなたに合う制度」の数・はじめの5枚と同じ（並び・段階・状態も）`,
+          r.ok && !r.t.includes('立場だけで見ています'),
+          { t: r.t, said: saidN(r.t), cards: r.all.length, first: r.first.map(x => x.name) }
+        );
+      }
+      await visit('home', 'ホーム');
+      const other = await sameAsPage(Q_BIZ, 'すべての制度', '事業者・中小企業');
+      const noCards = other.all.filter(x => x.lv === '対象外の見込み').length;
+      check(
+        where,
+        'かんたん応答「中小企業が申請できる補助金は？」（例でためす：子育て中の会社員）：数とはじめの5件が「すべての制度 › 事業者・中小企業」と同じ。カードに「対象外の見込み」と出る数を言い、「立場だけで見ています」とは言わない',
+        other.ok &&
+          noCards > 0 &&
+          other.t.split('\n')[1] === `マイページの立場は「個人」なので、画面では、${noCards === other.all.length ? 'どれも' : `このうち${noCards}件が`}「対象外の見込み」と出ます。` &&
+          !other.t.includes('立場だけで見ています'),
+        { t: other.t, noCards, cards: other.all.length }
+      );
+      await page.evaluate(() => localStorage.removeItem('yukue.profile'));
+      await page.reload();
+      await page.waitForSelector('section.view');
+
+      // 大きなデータ（事業の一覧 rs/index.json）を待つあいだ：手元のデータに当たらない話題（半導体）は、事業の一覧が届くのを待ってから答える。
+      // 届かないあいだに「止める」：待つのをやめて、短い知らせ「止めました。」だけ（文は出ていない）。送信のボタンにもどる（ファイルは届いていないまま）。
+      // 画面は動かさず、フォーカスは「AIに聞く」の中のまま。
+      // 届かないまま聞くと、決まった長さ（local.ts の LATER_WAIT_MS）で待つのをやめ、前の回と同じ答え。ただし画面は動かさず、一覧は答えの下のボタンで開く。
+      // 届いたあとは、さがすボタンを先に（止めた答えも、待ったあとの答えも、あとから変わらない）
+      {
+        const BIG = /\/data\/rs\/index\.json(\?|$)/;
+        const held = [];
+        await page.route(BIG, r => void held.push(r));
+        // 読み込んだ事業の一覧は、ページが覚えている。読み直して、まだ読んでいないところから
+        await page.reload();
+        await page.waitForSelector('section.view');
+        await visit('home', 'ホーム');
+        const n = await count('.dock .msg.ai');
+        const sent = page.waitForRequest(r => BIG.test(r.url()), { timeout: 10000 }).then(() => true, () => false);
+        await ask('半導体の補助金は？');
+        const waiting = await sent;
+        await page.click('.dock .send[aria-label="止める"]', { timeout: 5000 }).catch(() => undefined);
+        const back = await page.waitForSelector('.dock .send[aria-label="送信"]', { timeout: 5000 }).then(
+          () => true,
+          () => false
+        );
+        /** フォーカスが「AIに聞く」の中にあるか */
+        const focusInDock = () => page.evaluate(() => !!document.querySelector('#dock') && document.querySelector('#dock').contains(document.activeElement));
+        const stopMsg = page.locator('.dock .msg.ai').nth(n);
+        const stopped = { waiting, back, held: held.length, note: await stopMsg.locator('.ch-note[data-kind="stopped"]').innerText().catch(() => ''), text: await stopMsg.locator('.bub').count(), acts: await stopMsg.locator('.ch-acts .act').allInnerTexts(), hash: await hash(), focus: await focusInDock() };
+        check(
+          where,
+          'かんたん応答「半導体の補助金は？」：事業の一覧が届かないあいだに「止める」を押すと、待つのをやめて、短い知らせ「止めました。」だけ（「ここまでの答えです」と言わない）。送信のボタンにもどり（ファイルは届いていないまま）、画面は動かさず、フォーカスは「AIに聞く」の中',
+          waiting && back && held.length === 1 && stopped.note === '止めました。' && stopped.text === 0 && stopped.acts.length === 0 && stopped.hash === '#home' && stopped.focus,
+          stopped
+        );
+        await shot('chat-stopped');
+        // 届かないまま、もう一度聞く
+        const late = await asked('半導体の補助金は？');
+        const lateMsg = page.locator('.dock .msg.ai').nth(n + 1);
+        const lateFocus = await focusInDock();
+        const dockOpen = (await count('#shell.dock-open')) === 1;
+        check(
+          where,
+          'かんたん応答「半導体の補助金は？」：事業の一覧が届かないままなら、決まった長さで待つのをやめ、前の回と同じ答え（制度の一覧。さがすボタンを出さない）。画面は動かさず（「AIに聞く」も開いたまま、フォーカスもその中）、答えの下に一覧を開くボタン',
+          held.length === 1 &&
+            late.t.startsWith('制度の一覧で、') &&
+            !late.t.includes('決まった規則では答えられません') &&
+            !late.acts.some(x => x.endsWith('で探す')) &&
+            late.acts[0] === '制度をさがす を表示' &&
+            late.hash === '#home' &&
+            dockOpen &&
+            lateFocus,
+          { ...late, dockOpen, lateFocus }
+        );
+        await shot('chat-late');
+        await noOverflow('待つ長さを過ぎた答え');
+        // 一覧のボタンを押すと、「制度をさがす」のすべての制度
+        await lateMsg.locator('.ch-acts .act', { hasText: '制度をさがす を表示' }).first().click().catch(() => undefined);
+        await page.waitForSelector('section.view[data-view="find"]', { timeout: 5000 }).catch(() => undefined);
+        check(where, 'かんたん応答「半導体の補助金は？」（待つ長さを過ぎた答え）：「制度をさがす を表示」を押すと、「制度をさがす」のすべての制度', (await hash()) === '#find' && (await pressedMode()) === 'すべての制度', await hash());
+        await visit('home', 'ホーム');
+        // 止めていた事業の一覧を届けてから、止める決まりをはずす（先にはずすと、止めていた通信は、もう届けられない：Route is already handled）
+        const arrived = page.waitForResponse(r => BIG.test(r.url()), { timeout: 15000 }).then(
+          () => true,
+          () => false
+        );
+        for (const r of held.splice(0)) await r.continue();
+        await page.unroute(BIG);
+        // 事業の一覧を使う答えが出たときには、届いたファイルは読み終わっている（そのあとで、前の答えが画面を動かしていないかを見る）
+        const now = await asked('半導体の補助金は？');
+        const lateAfter = { acts: await lateMsg.locator('.ch-acts .act').allInnerTexts(), t: (await lateMsg.locator('.bub').last().textContent()) || '' };
+        check(
+          where,
+          'かんたん応答「半導体の補助金は？」：事業の一覧が届いたあとは、さがすボタンを先に。止めた答えは止めたまま、待つ長さを過ぎた答えもそのまま（あとから画面を動かさない）',
+          (await arrived) &&
+            now.acts[0] === '「半導体」で探す' &&
+            now.hash === '#home' &&
+            (await stopMsg.locator('.ch-note[data-kind="stopped"]').count()) === 1 &&
+            (await stopMsg.locator('.ch-acts .act').count()) === 0 &&
+            JSON.stringify(lateAfter.acts) === JSON.stringify(late.acts) &&
+            lateAfter.t === late.t,
+          { now, lateAfter }
+        );
+      }
+
+      // 答えられない質問：画面は動かさず、そう1行と、打ったことばでさがすボタン。押すと #search/<ことば> で、当たりがある
+      for (const [q, w] of [
+        ['半導体の事業は？', '半導体 事業'],
+        ['三菱重工業にいくら払った？', '三菱重工業'],
+        ['物価高', '物価高'],
+        ['令和9年度予算はいまどの段階？', '令和9年度予算'],
+        // 終わりの「の支出」をのぞくと1字しか残らないときは、のぞかないことばで。「への支払い」は「への支出」と同じくのぞく
+        ['国の支出は？', '国 支出'],
+        ['NTTデータへの支払いは？', 'NTTデータ']
+      ]) {
+        await visit('home', 'ホーム');
+        const a = await asked(q);
+        check(
+          where,
+          `かんたん応答「${q}」：答えられないと1行で言い、画面は動かさない。ボタンは「「${w}」で探す」だけ`,
+          a.t === `この質問には、決まった規則では答えられません。下のボタンで、サイトの中を「${w}」でさがせます。` && a.hash === '#home' && JSON.stringify(a.acts) === JSON.stringify([`「${w}」で探す`]),
+          a
+        );
+        // ボタンが無ければ押さない（そのときは、下の確かめが失敗する）
+        if (a.acts.length) {
+          await inLast('.ch-acts .act').first().click();
+          await page.waitForSelector('section.view[data-view="search"]', { timeout: 5000 }).catch(() => undefined);
+          // さがした結果がそろうまで（読み上げの文が、そのことばの文になり、読み込み中の種類が無くなるまで）
+          await page
+            .waitForFunction(w => ((document.querySelector('#v-search p.sr[role="status"]') || {}).textContent || '').startsWith(w + '：') && !document.querySelector('#v-search .sx-chip.is-loading, #v-search .sx-chip.is-part-loading'), w, { timeout: 15000 })
+            .catch(() => undefined);
+        }
+        const hits = await page.evaluate(() => Number(((document.querySelector('#v-search .sx-chip .sx-cn') || {}).textContent || '').replace(/[^\d]/g, '')) || 0);
+        check(where, `「「${w}」で探す」を押すと、さがすの画面（#search/${w}）で、当たりがある`, (await hash()) === `#search/${w}` && hits > 0, { hash: await hash(), hits });
+        if (w === '半導体 事業') await shot('chat-unknown-search');
+      }
+
+      // 規則の知らない話題と、制度・動きを聞くことば：一覧を答えにせず、話題のことばでさがすボタンを先に、一覧を開くボタンを2つめに。画面は動かさない
+      for (const [q, w, second] of [
+        ['半導体の補助金は？', '半導体', '制度をさがす を表示'],
+        ['半導体に関する最近の動きは？', '半導体', '政策の動きを表示'],
+        ['児童手当の予算は？', '児童手当', '制度をさがす を表示'],
+        ['電通への支出は？', '電通', null]
+      ]) {
+        await visit('home', 'ホーム');
+        const a = await asked(q);
+        const want = [`「${w}」で探す`, ...(second ? [second] : [])];
+        check(
+          where,
+          `かんたん応答「${q}」：一覧や制度の説明を答えにせず、画面は動かさない。ボタンは「「${w}」で探す」${second ? `、2つめに「${second}」` : 'だけ'}`,
+          a.t === `この質問には、決まった規則では答えられません。下のボタンで、サイトの中を「${w}」でさがせます。` && a.hash === '#home' && JSON.stringify(a.acts) === JSON.stringify(want),
+          a
+        );
+        if (w === '半導体' && second === '制度をさがす を表示') {
+          await shot('chat-handoff');
+          // 2つめのボタンで、制度の一覧が開く
+          await lastMsg().locator('.ch-acts .act', { hasText: second }).click().catch(() => undefined);
+          await page.waitForSelector('section.view[data-view="find"]', { timeout: 5000 }).catch(() => undefined);
+          check(where, `「${second}」を押すと、「制度をさがす」のすべての制度`, (await hash()) === '#find' && (await pressedMode()) === 'すべての制度', await hash());
+        }
+        if (w === '児童手当' || w === '電通') {
+          await visit('home', 'ホーム');
+          const again = await asked(q);
+          if (again.acts.length) await inLast('.ch-acts .act').first().click();
+          await page.waitForSelector('section.view[data-view="search"]', { timeout: 5000 }).catch(() => undefined);
+          await page
+            .waitForFunction(w => ((document.querySelector('#v-search p.sr[role="status"]') || {}).textContent || '').startsWith(w + '：') && !document.querySelector('#v-search .sx-chip.is-loading, #v-search .sx-chip.is-part-loading'), w, { timeout: 15000 })
+            .catch(() => undefined);
+          const hits = await page.evaluate(() => Number(((document.querySelector('#v-search .sx-chip .sx-cn') || {}).textContent || '').replace(/[^\d]/g, '')) || 0);
+          check(where, `「「${w}」で探す」を押すと、さがすの画面（#search/${w}）で、当たりがある`, (await hash()) === `#search/${w}` && hits > 0, { hash: await hash(), hits });
+        }
+      }
+      // さがすことばが2字に満たないときは、さがすボタンを出さない
+      for (const q of ['の', 'は？']) {
+        await visit('home', 'ホーム');
+        const a = await asked(q);
+        check(where, `かんたん応答「${q}」：答えられないと1行で言い、さがすボタンは出さない（1字ではさがさない）。画面は動かさない`, a.t === 'この質問には、決まった規則では答えられません。' && a.acts.length === 0 && a.hash === '#home', a);
+      }
+      // 話題が、打ったままのひとつながりのことばでないとき（時・ようす・一覧そのものを言う語、かなで切れることば、制度の名前）は、
+      // 答えられないと言わず、さがすボタンも出さない（いままでどおりの答え）。制度のお金を聞いても、使うお金（予算・支出）でなければ、制度の説明
+      for (const [q, head] of [
+        ['今週の動きは？', '最近の動きです。'],
+        ['人気の補助金は？', '制度の一覧で、'],
+        ['働き方改革の動きは？', '最近の動きです。'],
+        ['買い物弱者の補助金は？', '制度の一覧で、'],
+        ['児童手当はいくら出る？', '児童手当は、'],
+        ['出産育児一時金はいくら出ますか？', '出産育児一時金は、']
+      ]) {
+        await visit('home', 'ホーム');
+        const a = await asked(q);
+        check(where, `かんたん応答「${q}」：いままでどおり「${head}」と答え、答えられないとは言わない。さがすボタンを出さない`, a.t.startsWith(head) && !a.t.includes('決まった規則では答えられません') && !a.acts.some(x => x.endsWith('で探す')), a);
+      }
+
+      // 質問の例：その画面のデータから答えない画面では出さない。「このサイトについて」は入れた情報の扱いだけ（答えられる）
+      for (const [h, name, want] of [
+        [`project/${PROJECT.id}`, '事業', []],
+        [`payee/${PAYEE.id}`, '支出先', []],
+        ['projects', '事業と支出先', []],
+        [`search/${encodeURIComponent('物価高')}`, 'さがす', []],
+        ['about', 'このサイトについて', ['入れた情報は何に使われるの？']]
+      ]) {
+        await visit(h, name);
+        const sugg = await page.locator('.dock .sugg button').allInnerTexts();
+        check(where, `質問の例：「${name}」の画面では${want.length ? `「${want.join('」「')}」` : '出さない'}`, JSON.stringify(sugg) === JSON.stringify(want), sugg);
+        // 質問の例が無い画面では、列そのものを出さない（入力欄の上に、線だけの空の帯を残さない）
+        const band = await page.evaluate(() => [...document.querySelectorAll('.dock .sugg')].map(e => Math.round(e.getBoundingClientRect().height)));
+        check(where, `質問の例の列：「${name}」の画面では${want.length ? '1列' : '空の帯も出さない'}`, want.length ? band.length === 1 && band[0] > 0 : band.length === 0, band);
+        for (const q of want) {
+          const a = await asked(q);
+          check(where, `質問の例「${q}」に、決まった規則で答える（答えられない、と言わない）`, a.t.length > 0 && !a.t.startsWith('この質問には、決まった規則では答えられません。'), a.t.slice(0, 80));
+          // 「このサイトについて」の質問の例は、その画面の「設定とプライバシー」と同じことなので、画面を動かさずに答える（マイページへ連れて行かない）
+          if (h === 'about') check(where, `質問の例「${q}」（このサイトについて）：画面は動かさず、マイページへのボタンも出さない`, a.hash === '#about' && a.acts.length === 0, { hash: a.hash, acts: a.acts });
+        }
+      }
+    }
+    /*
      * 動きの段階：データに段階があるときだけ言う（収集の規則は、題か説明に段階を言うことばがあるときと、閣議で決めた案件にだけ段階を付ける：
      * collector/src/classify.ts。前は、分からない制度の発表にも「検討」を付け、かんたん応答も「（制度・検討）」「いまの段階は「検討」です。」と言っていた）。
      * 段階の無い制度の発表は「いまの段階は…」の文も、空のかっこも出さない。閣議で決めた・了解した制度の案件（説明が「…の閣議で決定されました。」）は、
@@ -622,7 +1240,7 @@ async function runOne(browser, c, size, scheme, where) {
     {
       const items = JSON.parse(fs.readFileSync(path.join(WEB, 'public/data/updates/latest.json'), 'utf8')).items;
       const bare = items.find(u => !u.noise && u.type === 'system' && !u.stage && !u.qa);
-      // かんたん応答は、聞かれた「」の中（はじめの」まで）を題として引くので、題に「」がある案件は、この聞き方では引けない（段階とは別のこと）
+      // 題に「」がある閣議の案件は、上の確かめ（題に「」の入った閣議の案件）で聞いているので、ここでは除く
       const cabinet = items.filter(u => !u.noise && u.sourceId === 'kakugi' && u.type === 'system' && /^\d+月\d+日の閣議で(決定|了解)されました。/.test(u.summary) && !/[「」]/.test(u.title));
       if (!bare) skip(where, 'かんたん応答：段階の無い制度の発表', 'データに、段階の無い制度の発表（ふだん外す発表を除く）が無い');
       else {
@@ -731,6 +1349,7 @@ async function runOne(browser, c, size, scheme, where) {
     check(where, '届いた操作で、さがす画面が開く。そのことばの結果が出る', (await hash()) === `#search/${PAYEE.name}` && (await page.inputValue('#sxQ')) === PAYEE.name && (await count('#v-search .sx-g')) >= 1 && marks.some(m => PAYEE.name.includes(m)), { hash: await hash(), marks: marks.slice(0, 3) });
     const sa = await inLast('.ch-acts .act').allInnerTexts();
     check(where, 'さがすボタンが残る', sa.length === 1 && sa[0].includes(PAYEE.name), sa);
+    check(where, '同じ画面で待っていて画面が動いた答えには、動かしていないという知らせを出さない', (await inLast('.ch-note').count()) === 0, await inLast('.ch-note').allInnerTexts());
 
     // 前の答えのボタンでも、その画面へ戻れる
     await page.locator('.dock .msg.ai .ch-acts .act', { hasText: 'この支出先を開く' }).first().click();
@@ -809,7 +1428,65 @@ async function runOne(browser, c, size, scheme, where) {
     await idle();
     const stopped = await inLast('.bub').innerText();
     check(where, '止めたら、そこまでの文を残す', stopped.length > 20 && stopped.length < 500, stopped.length);
-    check(where, '止めたことを知らせる', (await inLast('.ch-note[data-kind="stopped"]').count()) === 1, undefined);
+    // 文が届いてから止めたときは、「ここまでの答えです」まで（文が1字も無いときの短い知らせは、かんたん応答の「止める」で見る）
+    const stopNote = await inLast('.ch-note[data-kind="stopped"]').allInnerTexts();
+    check(where, '止めたことを知らせる（届いた文があるので「止めました。ここまでの答えです。」）', stopNote.length === 1 && stopNote[0] === '止めました。ここまでの答えです。', stopNote);
+
+    // 答え（と操作）が届く前に、読む人がほかの画面へ行っていた：画面は動かさない。答えの文が「画面に開きました」と言っても、
+    // 答えの下に、動かしていないことを1行で言う（知らせの欄）。フォーカスは動かさず、ボタンで開ける
+    {
+      const CHAT = /\/api\/chat$/;
+      const held = [];
+      let heldNow = () => {};
+      const isHeld = new Promise(r => (heldNow = r));
+      await page.route(CHAT, r => {
+        held.push(r);
+        heldNow();
+      });
+      await ask(Q.actionSearch);
+      await isHeld;
+      // 読む人は、ほかの画面へ（狭い画面では「AIに聞く」を閉じてから。そのあと開いて、答えを待つ）
+      if (overlay) await closeDock();
+      await go('updates');
+      await openDock();
+      const focusOf = () => page.evaluate(() => {
+        const a = document.activeElement;
+        return a ? `${a.tagName}#${a.id}.${a.className}` : '';
+      });
+      const focusBefore = await focusOf();
+      // 待っているあいだの「考えています…」も .bub なので、文の .bub だけを数える（届いた文で1つふえる）
+      const answers = await count('.dock .msg.ai .bub:not(.thinking)');
+      for (const r of held.splice(0)) await r.continue();
+      await page.unroute(CHAT);
+      await page.waitForFunction(k => document.querySelectorAll('.dock .msg.ai .bub:not(.thinking)').length > k, answers, { timeout: 20000 });
+      await idle();
+      const stayed = {
+        hash: await hash(),
+        text: await inLast('.bub').innerText().catch(() => ''),
+        note: await inLast('.ch-note[data-kind="stopped"]').allInnerTexts(),
+        acts: await inLast('.ch-acts .act').allInnerTexts(),
+        focusBefore,
+        focus: await focusOf()
+      };
+      check(
+        where,
+        '答えが届く前にほかの画面へ行っていたら、画面は動かさない。答えの文が「画面に開きました」と言っても、答えの下に「ほかの画面をご覧になっていたので、画面は動かしていません。下のボタンで開けます。」と1行。さがすボタンは残り、フォーカスは動かない',
+        stayed.hash === '#updates' &&
+          stayed.text.includes('画面に開きました') &&
+          stayed.note.length === 1 &&
+          stayed.note[0] === STAYED_NOTE &&
+          stayed.acts.length === 1 &&
+          stayed.acts[0].includes(PAYEE.name) &&
+          stayed.focus === stayed.focusBefore,
+        stayed
+      );
+      await shot('chat-stayed');
+      await noOverflow('画面を動かさなかった答え');
+      await lastMsg().locator('.ch-acts .act').first().click();
+      await page.waitForFunction(w => decodeURIComponent(location.hash) === '#search/' + w, PAYEE.name, { timeout: 5000 }).catch(() => undefined);
+      check(where, '画面を動かさなかった答えの、さがすボタンで、さがす画面が開く', (await hash()) === `#search/${PAYEE.name}`, await hash());
+      await openDock();
+    }
 
     // 長すぎる質問は送らない
     const before = (await fakeRequests()).length;

@@ -1293,6 +1293,35 @@ async function run() {
             if (isOverlay) await closeDock();
           }
         }
+        // チャット（実データ）：ふつうのことば（「支援」）だけが題と重なる「子育ての支援が決まったら教えて」は、話題（子育て）の無い案件を足さない。
+        // 待ち受けに足すか、どの案件か分からないと言う（chat/watch.ts の nameScorer：「の」の前の話題も題に要る）。
+        // 題に「支援」があり「子育て」が無い案件・段階の付いた動きが無ければ、この答えは確かめにならないので、そう言って飛ばす
+        {
+          const PH = '子育ての支援';
+          const what = `チャット（実データ）：「${PH}が決まったら教えて」は、題に「子育て」の無い案件をウォッチに足さない（待ち受けに足すか、分からないと言う）`;
+          const titles = [...(data.matters ? data.matters.items : []), ...data.updates.items.filter(u => u.stage && !u.noise)].map(x => x.title).filter(Boolean);
+          const withWord = titles.filter(t => t.includes('支援') && !t.includes('子育'));
+          if (!withWord.length) skip(where, what, '題に「支援」があり「子育て」が無い案件・段階の付いた動きが、データに無い');
+          else {
+            const kept = () => page.evaluate(() => JSON.parse(localStorage.getItem('yukue.watch')));
+            const was = await kept();
+            await openDock();
+            const before = await count('.dock .msg.ai');
+            await page.fill('#q', `${PH}が決まったら教えて`);
+            await page.keyboard.press('Enter');
+            await page.waitForFunction(k => document.querySelectorAll('.dock .msg.ai').length > k && document.querySelector('.dock .msgs[aria-busy="false"]'), before, { timeout: 15000 });
+            const ans = await page.locator('.dock .msg.ai .bub').last().innerText();
+            const now = await kept();
+            const line = ans.split('\n')[0];
+            // 足したなら、題に「子育て」がある案件だけ（そういう案件がデータにあれば、それは正しい答え）
+            const added = /^ウォッチに足しました：「(.*)」$/.exec(line);
+            const ok = added
+              ? added[1].includes('子育')
+              : (line === `待ち受けに足しました：「${PH}」` || line.startsWith('どの案件のことか、分かりませんでした。')) && JSON.stringify(now.matters) === JSON.stringify(was.matters);
+            check(where, what, ok, { answer: line, matters: now.matters.map(m => m.id), titles: withWord.slice(0, 2) });
+            if (isOverlay) await closeDock();
+          }
+        }
 
         // 8. マイページで、ウォッチをすべて消す（2回押す）
         await go('me');
@@ -1548,6 +1577,111 @@ async function run() {
       check(where, '従業員を30名にすると、従業員の数に上限のある制度は「対象の可能性が高い」から外れる', staffCap.length >= 1 && staffCap.every(p => !afterHigh.includes(p.name)) && afterHigh.length < bizHigh.length, { before: bizHigh, after: afterHigh });
       await go('me');
       await page.fill('#pf-staff', '3');
+      /*
+       * 数の欄と日本語入力（Chromium の IME の命令 Input.imeSetComposition・insertText で、入力方法を動かす）：
+       * 変換しているあいだは、入力方法が組み立てている字をそのまま見せ、設定にも「いまの設定で合う制度」の数にも入れない。
+       * 確定したら全角の数字を半角にして数として保存し（１２ → 12）、合う制度の数は 12 で数える（入力方法を使わずに 12 と打ったときと同じ数）。
+       * 前は、変換中に欄の値を書きかえて「１」「１２」が「112」と出て、確定で 11212 が入っていた。
+       * 読めない字は黙って落とさない：数字でない字（「12人」の「人」、「十二」）は、確定したとき・欄を離れたときに、欄のすぐ下の1行（role=status）で言う。
+       * 打っているあいだは言わない
+       */
+      {
+        const settle = () => page.evaluate(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))));
+        const field = () =>
+          page.evaluate(() => ({
+            shown: document.getElementById('pf-staff').value,
+            stored: JSON.parse(localStorage.getItem('yukue.profile') || '{}').staff,
+            tally: [...document.querySelectorAll('#v-me .fd-tally li b')].map(b => b.textContent).join(','),
+            note: document.getElementById('n-staff') ? document.getElementById('n-staff').textContent : null,
+            role: document.getElementById('n-staff') ? document.getElementById('n-staff').getAttribute('role') : null
+          }));
+        await page.fill('#pf-staff', '12');
+        const want = (await field()).tally;
+        await page.fill('#pf-staff', '');
+        const empty = (await field()).tally;
+        const cdp = await page.context().newCDPSession(page);
+        await page.locator('#pf-staff').focus();
+        const seen = [];
+        for (const s of ['１', '１２']) {
+          await cdp.send('Input.imeSetComposition', { text: s, selectionStart: s.length, selectionEnd: s.length });
+          await settle();
+          seen.push({ composing: s, ...(await field()) });
+        }
+        check(where, 'マイページ：数の欄で変換しているあいだは、組み立てている字をそのまま見せ、設定にも合う制度の数にも入れない', seen.every(x => x.shown === x.composing && x.stored === '' && x.tally === empty && x.note === ''), seen);
+        await cdp.send('Input.insertText', { text: '１２' });
+        await settle();
+        const done = await field();
+        check(where, 'マイページ：変換を確定すると 12 を保存し、「いまの設定で合う制度」は 12 で数える（入力方法を使わずに 12 と打ったときと同じ）', done.shown === '12' && done.stored === '12' && done.tally === want && done.note === '' && want !== empty, { done, want, empty });
+        // 入力方法を使わずに「12人」：打っているあいだは打ったまま見せて 12 を保存し、何も言わない。離れたら 12 にそろえて、「人」を読まなかったと言う
+        await page.fill('#pf-staff', '');
+        await page.locator('#pf-staff').pressSequentially('12人');
+        const typing = await field();
+        await page.locator('#pf-staff').blur();
+        await settle();
+        const left = await field();
+        check(
+          where,
+          'マイページ：数の欄の読めない字（12人）は、離れたときに欄の下の1行で言う（打っているあいだは言わない）',
+          typing.shown === '12人' && typing.stored === '12' && typing.note === '' && left.shown === '12' && left.stored === '12' && left.role === 'status' && left.note.includes('「人」') && left.note.includes('12'),
+          { typing, left }
+        );
+        // 変換で「十二」：数として読めないので、何も保存せず、そう言う
+        await page.fill('#pf-staff', '');
+        await page.locator('#pf-staff').focus();
+        for (const s of ['じゅうに', '十二']) await cdp.send('Input.imeSetComposition', { text: s, selectionStart: s.length, selectionEnd: s.length });
+        await cdp.send('Input.insertText', { text: '十二' });
+        await settle();
+        const kanji = await field();
+        check(where, 'マイページ：変換で「十二」と入れると、保存せず、数字で入れてほしいと欄の下の1行で言う', kanji.shown === '' && kanji.stored === '' && kanji.note !== null && kanji.note.includes('「十二」') && kanji.note.includes('数字'), kanji);
+        /*
+         * その1行の置き場所：欄の枠（.field）の中ではなく、横に並んだ項目（.f-row）の直下に置き、並びの幅いっぱいに出す（keep.css の .f-row > .keep-stale）。
+         * 欄の説明（h-staff）とその1行（n-staff）を、欄の aria-describedby で読む。前は枠の中にあって、1440px では1つの欄の幅（約200px）に押しこまれていた
+         */
+        const place = await page.evaluate(() => {
+          const n = document.getElementById('n-staff');
+          const row = n && n.closest('.f-row');
+          const f = document.getElementById('pf-staff').closest('.field');
+          const w = el => (el ? Math.round(el.getBoundingClientRect().width) : 0);
+          return { parentIsRow: !!n && !!n.parentElement && n.parentElement.classList.contains('f-row'), inField: !!n && !!n.closest('.field'), cols: row ? getComputedStyle(row).gridTemplateColumns.split(' ').length : 0, note: w(n), row: w(row), field: w(f), below: !!n && Math.round(n.getBoundingClientRect().top) >= Math.round(f.getBoundingClientRect().bottom), describedby: document.getElementById('pf-staff').getAttribute('aria-describedby') };
+        });
+        check(
+          where,
+          `マイページ：数の欄の1行は、欄の枠の外で、横に並んだ項目の幅いっぱい（${size.name}px）。欄の下に出て、欄の説明として読む`,
+          place.parentIsRow && !place.inField && place.row > 0 && Math.abs(place.note - place.row) <= 1 && place.below && place.describedby === 'h-staff n-staff' && (place.cols === 1 || place.note > place.field) && (size.width < 1440 || place.cols > 1),
+          place
+        );
+        /*
+         * 小数・マイナス・けた区切り（入力方法を使わずに打つ）：数にするのは、はじめの数字のまとまりだけ。けた区切りのカンマは黙って飛ばす。
+         * 前は数字を全部つないで、1.5 を 15、-3 を 3 にし、1,200 には「「,」は数字ではない」と言っていた
+         */
+        for (const [id, typed, keep, note] of [
+          ['years', '1.5', '1', '小数点から先は読みませんでした。1 を保存しました。'],
+          ['staff', '-3', '', 'マイナスの数は入れられません。数字（例：12）で入れてください。'],
+          ['staff', '1,200', '1200', '']
+        ]) {
+          const one = () =>
+            page.evaluate(id => ({ shown: document.getElementById('pf-' + id).value, stored: JSON.parse(localStorage.getItem('yukue.profile') || '{}')[id], note: (document.getElementById('n-' + id) || { textContent: '' }).textContent.trim() }), id);
+          await page.fill(`#pf-${id}`, '');
+          await page.locator(`#pf-${id}`).pressSequentially(typed);
+          const typing = await one();
+          await page.locator(`#pf-${id}`).blur();
+          await settle();
+          const left = await one();
+          check(
+            where,
+            `マイページ：数の欄（${id === 'years' ? '年数' : '従業員の数'}）に「${typed}」と打つと、打ったまま見せて${keep ? ` ${keep} を保存` : '何も保存せず'}、離れたら${note ? `「${note}」と言う` : '何も言わない'}`,
+            typing.shown === typed && typing.stored === keep && typing.note === '' && left.shown === keep && left.stored === keep && left.note === note,
+            { typing, left }
+          );
+        }
+        await page.fill('#pf-years', '2');
+        await page.fill('#pf-staff', '十二');
+        await page.locator('#pf-staff').blur();
+        await settle();
+        await shot('me-number-note');
+        await cdp.detach();
+        await page.fill('#pf-staff', '3');
+      }
       // ことばは入りきる幅（1560px 以上）でだけ出す。どの幅でも、読み上げる名前は「マイページ」
       const meLink = page.locator('.hdr a[href="#me"]');
       check(where, 'ヘッダーは「マイページ」', (await meLink.getAttribute('aria-label')) === 'マイページ' && (await meLink.getAttribute('title')) === 'マイページ' && (await meLink.innerText()).trim() === (size.width >= 1560 ? 'マイページ' : ''), undefined);

@@ -75,13 +75,16 @@ export function mentionsPoint(question: string, o: Pick<OpenPoint, 'q' | 's'>): 
 }
 
 /**
- * a の from から to までと t とで、続けて同じ文字の並びの長さ。all は、いちばん長いもの。
+ * a の from から to までと t とで、続けて同じ文字の並びの長さ。並びは、名前の言い方の語のはじめの字（heads が true の字）から始まるものだけ数える
+ * （語の途中から始まる並び：「少子化対策」と「温暖化対策」の「化対策」、「民法改正案」と「外為法改正」の「法改正」、
+ * 「高齢者給付金」と「感染者給付金」の「者給付金」は数えない）。all は、いちばん長いもの。
  * named は、そのうち、名前の字（mask が true の字）を2字以上ふくむものの、いちばん長いもの（無ければ0）
  */
-function runs(a: string, from: number, to: number, t: string, mask: readonly boolean[]): { all: number; named: number } {
+function runs(a: string, from: number, to: number, t: string, mask: readonly boolean[], heads: readonly boolean[]): { all: number; named: number } {
   let all = 0;
   let named = 0;
   for (let i = from; i < to; i++) {
+    if (!heads[i]) continue;
     for (let j = 0; j < t.length; j++) {
       let k = 0;
       let m = 0;
@@ -100,38 +103,52 @@ function runs(a: string, from: number, to: number, t: string, mask: readonly boo
 const NAME_SEP = /及び|並びに|について|に関する|[のはがをにとやへで、・]/g;
 /** それだけでは、どの案件か決められないことば */
 const GENERIC = /^(法律|法案|法律案|改正|改正案|改正法|一部|予算|予算案|補助金|助成金|制度|措置|案件|案|件|政府|国会)$/;
+/**
+ * 語の終わりの、種類のことば。待ち受けの読み方（readCond）は「補助金」「助成金」を種類として語から外すが、
+ * 「給付金」「手当」は語の中に残す（「高齢者給付金」「児童扶養手当」）。名前の字からは外す
+ */
+const KIND_TAIL = /(給付金|手当)$/;
 
 /**
- * 名前の言い方の字のうち、名前の字（true）。待ち受けの条件の読み方（readCond）が、ことばとして残した字だけで、
- * 種類・対象・地域・添えことばとして読んだ字（「AIの補助金」の「の補助金」、「子育ての給付」の「の給付」、「中小企業の」）と、
- * ありふれたことば（GENERIC）の字は、名前の字にしない。名前にじかに付いた種類（「外国出願補助金」「B型肝炎ウイルス感染者給付金」の
- * 「補助金」「給付金」）は、readCond が名前ごと残すので、名前の字。どこを読むかは readCond の決まりのまま（ここで書き直さない）
+ * 名前の言い方の字の読み。待ち受けの条件の読み方（readCond）が、ことばとして残した語だけを見る（どこを読むかは readCond の決まりのまま。ここで書き直さない）。
+ *   mask：名前の字（true）。readCond が残した語の字のうち、ありふれたことば（GENERIC）の語と、語の終わりの種類のことば（KIND_TAIL）を除いたもの。
+ *         種類・対象・地域・添えことばとして読んだ字（「AIの補助金」の「の補助金」、「中小企業の支援」の「中小企業の」）は、名前の字にしない。
+ *         「外国出願補助金」は、readCond が「補助金」を種類として外して「外国出願」を残すので、名前の字は「外国出願」。
+ *         「B型肝炎ウイルス感染者給付金」は「給付金」が語の中に残るが、語の終わりの種類のことばなので、名前の字は「B型肝炎ウイルス感染者」
+ *   heads：語のはじめの字（true。ありふれたことばの語も入れる）。題と重なる並びは、ここから始まるものだけ数える（runs）
  */
-function nameMask(b: string): boolean[] {
+function nameMask(b: string): { mask: boolean[]; heads: boolean[] } {
   const mask = new Array<boolean>(b.length).fill(false);
+  const heads = new Array<boolean>(b.length).fill(false);
   const up = b.toUpperCase();
-  // 大文字にすると字の数が変わるもの（「ß」など）は、字の場所が合わないので、どの字も名前の字とみなす（これまでの見方）
-  if (up.length !== b.length) return mask.fill(true);
+  // 大文字にすると字の数が変わるもの（「ß」など）は、字の場所が合わないので、どの字も名前の字で語のはじめとみなす（これまでの見方）
+  if (up.length !== b.length) return { mask: mask.fill(true), heads: heads.fill(true) };
   for (const w of readCond(b).words) {
     const f = w.normalize('NFKC').toUpperCase().replace(/\s/g, '');
-    if (f.length < 2 || GENERIC.test(f)) continue;
-    for (let i = up.indexOf(f); i >= 0; i = up.indexOf(f, i + 1)) mask.fill(true, i, i + f.length);
+    if (!f) continue;
+    const name = f.replace(KIND_TAIL, '');
+    for (let i = up.indexOf(f); i >= 0; i = up.indexOf(f, i + 1)) {
+      heads[i] = true;
+      if (name.length >= 2 && !GENERIC.test(f)) mask.fill(true, i, i + name.length);
+    }
   }
-  return mask;
+  return { mask, heads };
 }
 
 /**
  * 質問の中の名前が、案件の題にどれだけ似ているか（文字の数）を、題ごとに返す。名前の言い方（body）の読み（nameMask）は1回だけ。
- * 続けて同じ文字の並びの長さと、名前を区切った語ごとの重なりの合計の、大きいほう。どちらも、名前の字（nameMask）が2字以上
- * 重なるときだけ数える。種類やありふれたことばだけの重なり（「AIの補助金」と「…外国出願補助金」の「補助金」、「子育ての給付」と
- * 「B型肝炎の給付金…」の「の給付」、「AIの法律」と「…の法律」）では、どの案件とも決めない（待ち受けの条件として読む）。
+ * 続けて同じ文字の並びの長さと、名前を区切った語ごとの重なりの合計の、大きいほう。どちらも、語のはじめの字から始まる並びだけを数え、
+ * 名前の字（nameMask）が2字以上重なるときだけ数える。種類やありふれたことばだけの重なり（「AIの補助金」と「…外国出願補助金」の「補助金」、
+ * 「子育ての給付」と「B型肝炎の給付金…」の「の給付」、「AIの法律」と「…の法律」）では、どの案件とも決めない（待ち受けの条件として読む）。
  * 語ごとの合計には、名前の字が重なる語があれば、ありふれたことばの重なりも足す
  * （「商法の改正案」は「商法及び国際海上物品運送法の一部を改正する法律案」に、「商法」2文字＋「改正」2文字で似ている）。
+ * 名前の言い方が「の」などで区切れていれば（「子育ての支援」「中小企業の支援」「AIの見直し」）、はじめの語（話題。対象として読んだ
+ * 「中小企業」も）の、はじめから半分より多い字が題に無い案件とは、似ていないとする（後ろの語「支援」「見直し」だけでは決めない）
  */
 export function nameScorer(body: string): (title: string) => number {
   const b = body.normalize('NFKC').replace(/\s/g, '');
-  const mask = nameMask(b);
-  // 名前を区切った語の、はじめと終わり
+  const { mask, heads } = nameMask(b);
+  // 名前を区切った語の、はじめと終わり。区切りのすぐあとも、語のはじめ（readCond が読まなかった語の重なりも、語のはじめから数える）
   const segs: [number, number][] = [];
   let from = 0;
   for (const s of b.matchAll(NAME_SEP)) {
@@ -139,18 +156,26 @@ export function nameScorer(body: string): (title: string) => number {
     from = s.index + s[0].length;
   }
   segs.push([from, b.length]);
+  for (const [s, e] of segs) if (e > s) heads[s] = true;
+  // 話題：区切りが1つ以上あるときの、はじめの語（2字以上）の、はじめから半分より多い字（2字以上）。
+  // 「電気代の支援」は「電気」が「冬の電気・ガス料金の支援…」と重なれば話題が重なったとし、「労働基準法の改正案」は「労働」だけが
+  // 「労働安全衛生法…」と重なっても、そうしない（「労働基」まで要る）
+  const [first] = segs;
+  const topicLen = first ? first[1] - first[0] : 0;
+  const topic = segs.length > 1 && first && topicLen >= 2 ? b.slice(first[0], first[0] + Math.max(2, Math.floor(topicLen / 2) + 1)) : '';
   return title => {
     const t = title.normalize('NFKC').replace(/\s/g, '');
+    if (topic && !t.toUpperCase().includes(topic.toUpperCase())) return 0;
     let parts = 0;
     let distinct = false;
     for (const [s, e] of segs) {
       if (e - s < 2) continue;
-      const n = runs(b, s, e, t, mask);
+      const n = runs(b, s, e, t, mask, heads);
       if (n.all < 2) continue;
       parts += n.all;
       if (n.named) distinct = true;
     }
-    return Math.max(runs(b, 0, b.length, t, mask).named, distinct ? parts : 0);
+    return Math.max(runs(b, 0, b.length, t, mask, heads).named, distinct ? parts : 0);
   };
 }
 

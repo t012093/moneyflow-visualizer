@@ -5,6 +5,7 @@
 import type { ActionLabelRule, ChatAction, ChatActionKind, ChatViewId } from '../../../shared/chat.ts';
 import type { FileStatus, OptionalKey } from '../data/load.ts';
 import { DATA_NAMES } from '../lib/about.ts';
+import { plainSearchArg } from '../lib/search/arg.ts';
 import { textArg } from '../state/route.ts';
 import type { AppStore } from '../state/store.ts';
 import { asViewAction, type ChatEffect, type ReplyAction, type ViewAction } from './types.ts';
@@ -21,7 +22,9 @@ export function runViewAction(store: AppStore, action: ViewAction): void {
       store.openUpdate(action.id);
       break;
     case 'programs':
-      store.showPrograms(action.aud, !!action.matched);
+      // 立場のかわりに 'jgrants' なら、受付中の補助金（Jグランツ）の一覧（かんたん応答の「受付中の補助金（Jグランツ）を表示」）
+      if (action.aud === 'jgrants') store.setFindMode('jgrants');
+      else store.showPrograms(action.aud, !!action.matched);
       break;
     case 'view':
       store.go(action.view);
@@ -41,7 +44,8 @@ export function runViewAction(store: AppStore, action: ViewAction): void {
       store.go('payee', { arg: textArg(action.id) });
       break;
     case 'search':
-      store.go('search', { arg: textArg(action.query) });
+      // さがすの画面が自分で書くのと同じ形（lib/search/arg.ts の plainSearchArg。前後と並びの空白は整える）
+      store.go('search', { arg: plainSearchArg(action.query) });
       break;
     case 'retry':
       store.retryFile(action.file);

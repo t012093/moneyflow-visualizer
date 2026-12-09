@@ -200,6 +200,8 @@
 
 /* ---------- マイページ ---------- */
 .fd-me .me-grid{margin-top:16px}
+/* 項目の行：どの項目も上にそろえる（数の欄の下に、読めなかった字を言う1行が出ても、となりの選ぶ欄が下へ流れない） */
+.fd-me .f-row{align-items:start}
 .fd-store{display:grid;gap:10px;padding:14px 16px;min-width:0;max-width:880px}
 .fd-store-p{display:flex;align-items:flex-start;gap:8px;font-size:13px;color:var(--ink-2)}
 .fd-store-p .ic{width:16px;height:16px;margin-top:2px;color:var(--accent);flex:none}

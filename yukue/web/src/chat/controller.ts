@@ -3,6 +3,8 @@
  * 画面（Dock）からは useSyncExternalStore で読む。
  *
  * 画面を動かす操作は、1つの答えにつき最初の1つだけを実行する（サーバーのAIなら届いたとき、かんたん応答なら答えが出たとき）。
+ * ただし、読む人が、聞いたときと同じ画面（同じアドレス）にいるときだけ。待つあいだにほかの画面へ行っていれば、画面は動かさず、
+ * 答えの下にそう1行で言う（答えの文が「画面に開きました」と言っていても：withStayed）。
  * 操作は、どれもあとから押せるボタンとして答えの下に残す。
  *
  * 少しずつ届く答えの文は、画面の1こま（requestAnimationFrame）に1回だけ書きかえる（届くたびに会話全体を描き直さない）。
@@ -12,6 +14,7 @@ import type { ChatTurn } from '../../../shared/chat.ts';
 import { CHAT_GREETING } from '../content.ts';
 import { fileStatus, type OptionalKey } from '../data/load.ts';
 import type { Model } from '../data/model.ts';
+import { routePath } from '../state/route.ts';
 import type { AppStore } from '../state/store.ts';
 import type { SourceLink } from '../types.ts';
 import { applyChatEffects, retryAct, retryFileOf, retryOutcome, runViewAction } from './actions.ts';
@@ -78,6 +81,19 @@ const nextFrame: FrameScheduler = fn => {
 const FAILED = 'うまく答えを取得できませんでした。もう一度お試しください。';
 const sleep = (ms: number): Promise<void> => new Promise(r => setTimeout(r, ms));
 const sameRun = (a: ReplyAction, b: ReplyAction): boolean => JSON.stringify(a.run) === JSON.stringify(b.run);
+/** いまの画面のアドレス（# のあと。画面とそのさき） */
+const addressOf = (store: AppStore): string => {
+  const s = store.getState();
+  return routePath(s.view, s.arg);
+};
+
+/**
+ * 届いた操作で画面を動かさなかった（読む人が、聞いたときとちがう画面にいた）答えの知らせ。答えの文が「画面に開きました」と言っていても、
+ * 画面は動いていないので、答えの下にそう1行で言う（NOTE.stayed。サーバーのAIでも、かんたん応答でも）。
+ * 知らせの欄は1つなので、ほかの知らせ（上限・失敗・止めた・AIにつながらず代わりに答えた）があれば、その文に続ける。
+ * 知らせが無ければ、止めたときと同じ、控えめな見た目の知らせ（kind は stopped：画面を動かすのを止めた）
+ */
+const withStayed = (note: ChatNote | undefined): ChatNote => (note ? { ...note, text: `${note.text}${NOTE.stayed}` } : { kind: 'stopped', text: NOTE.stayed });
 
 /**
  * これまでのやりとり（古い順）。最初のあいさつは除く。
@@ -284,10 +300,19 @@ export class ChatController {
     };
     let activity: string | null = null;
     let ran = false;
+    // 届いた操作で画面を動かさなかったか（答えの下に、そう1行で言う：withStayed）
+    let stayed = false;
     const arrived: ReplyAction[] = [];
+    // 聞いたときの画面のアドレス。答え（や操作）が届いたとき、読む人がほかの画面へ行っていれば、画面を動かさない（操作はボタンとして残る）
+    const askedAt = addressOf(store);
     const runOnce = (a: ReplyAction | undefined): void => {
       if (!a || ran) return;
       ran = true;
+      if (addressOf(store) !== askedAt) {
+        // 読み直し（retry）は画面を動かさないので、動かさなかったとは言わない
+        stayed = a.run.kind !== 'retry';
+        return;
+      }
       runViewAction(store, a.run);
     };
     try {
@@ -345,10 +370,12 @@ export class ChatController {
       // 書きかえがこのブラウザーに保存できなかったら、そう言う文（unstored）にかえ、答えの下に「ファイルに保存」を出す
       const stored = reply.effects?.length ? applyChatEffects(store, reply.effects) : true;
       const text = !stored && reply.unstored ? reply.unstored : reply.text;
-      runOnce(reply.action ?? reply.actions?.[0]);
+      // かんたん応答は、action だけを届いたときに実行する。actions は押されたときだけ（答えられない質問の「〜で探す」は、画面を動かさない）
+      runOnce(reply.action ?? (by === 'ai' ? reply.actions?.[0] : undefined));
+      const note = stayed ? withStayed(reply.note) : reply.note;
       if (!streamed && text && !this.reducedMotion()) {
         // かんたん応答の答え：だれが答えたかと知らせ（AIにつながらなかった など）を、文より先に出す
-        this.patchMessage(aiId, { by, note: reply.note?.kind === 'fallback' ? reply.note : undefined });
+        this.patchMessage(aiId, { by, note: note?.kind === 'fallback' ? note : undefined });
         for (let i = 0; i <= text.length && !ctl.signal.aborted; i += 3) {
           this.patchMessage(aiId, { text: text.slice(0, i), thinking: false });
           await sleep(12);
@@ -371,20 +398,22 @@ export class ChatController {
         actions,
         sources: reply.sources,
         source: reply.source,
-        note: reply.note,
+        note,
         by,
         files: files.length ? files : undefined
       });
       if (files.length) this.syncFiles();
     } catch {
       dropFrame();
-      // 止めたとき・失敗したときも、届いたところまでと、届いた操作は残す
+      // 止めたとき：届いた文があれば「ここまでの答えです」。文が1字も届いていなければ（かんたん応答は、答えを一度に出すので、いつもこちら）、止めたことだけ
+      const note: ChatNote = ctl.signal.aborted ? { kind: 'stopped', text: streamed.trim() ? NOTE.stopped : NOTE.stoppedEmpty } : { kind: 'error', text: FAILED };
+      // 止めたとき・失敗したときも、届いたところまでと、届いた操作は残す（届いた操作で画面を動かさなかったなら、そうも言う）
       this.patchMessage(aiId, {
         text: streamed,
         thinking: false,
         activity: null,
         actions: arrived.length ? arrived : undefined,
-        note: ctl.signal.aborted ? { kind: 'stopped', text: NOTE.stopped } : { kind: 'error', text: FAILED },
+        note: stayed ? withStayed(note) : note,
         by: this.provider.kind ?? 'local'
       });
     } finally {
