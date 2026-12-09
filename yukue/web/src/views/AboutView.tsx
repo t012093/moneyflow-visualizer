@@ -12,6 +12,7 @@ import type { MouseEvent, ReactNode } from 'react';
 import { SrcLink, SrcLinks } from '../components/Bits.tsx';
 import { showAboutSection } from '../components/aboutSection.ts';
 import { Ic } from '../components/Icons.tsx';
+import { AiTag } from '../components/UpdateBits.tsx';
 import { AI_PROFILE_LOCAL, AI_PROFILE_NONE, AI_PROFILE_RULE, FETCH_KIND, LAW_LINKS, LAW_NOTE, PRIVACY_LINKS } from '../content.ts';
 import { FileNote, fileNames, fileUnsure, fileWaits } from '../components/FileNote.tsx';
 import { DATA_FILES, fileStatus, OPTIONAL_KEYS } from '../data/load.ts';
@@ -43,6 +44,7 @@ import {
   type CollectionKey,
   type DataCredit
 } from '../lib/about.ts';
+import { AI_MARK, AI_MARKS_HEAD } from '../lib/aiMark.ts';
 import { APPLY_HELPS } from '../lib/apply.ts';
 import { dateTimeLabel } from '../lib/dates.ts';
 import { prefersReducedMotion } from '../lib/hooks.ts';
@@ -635,7 +637,7 @@ export function AboutView() {
                 body: briefLate ? (
                   <FileNote keys={['briefing']} />
                 ) : method === 'ai' ? (
-                  '直近の動きから規則で選び、AIが短い文にまとめています（「AI要約」の札）。'
+                  `直近の動きから規則で選び、AIが短い文にまとめています（「${AI_MARK}」の札）。`
                 ) : method === 'curated' ? (
                   '人が選んで、短い文にしています。'
                 ) : (
@@ -643,9 +645,19 @@ export function AboutView() {
                 )
               },
               {
-                head: '「AI要約」などの札が付いた文',
+                head: AI_MARKS_HEAD,
                 by: ['ai'],
-                body: '札の付いた題・要約と、資料のポイントは、AIが発表のページと資料から作りました。札のないものは、発表元の文か、人が書いた文です。'
+                // 札そのものを見せる（画面の札と同じ形。ここでは説明の中なのでリンクにしない）。札のリンクは、どの画面からもこの節へ来る
+                body: (
+                  <>
+                    <span className="about-ai">
+                      <AiTag />
+                      <AiTag kind="arranged" />
+                      <AiTag kind="made" />
+                    </span>
+                    札の付いた題・要約と、資料のポイントは、AIが発表のページと資料から作りました。札は、AIが書いた題や文と、AIがまとめた「まだ決まっていないこと」の点の、すぐあとに付けています。札のないものは、発表元の文か、人が書いた文です。
+                  </>
+                )
               },
               {
                 head: '「AIに聞く」の答え',

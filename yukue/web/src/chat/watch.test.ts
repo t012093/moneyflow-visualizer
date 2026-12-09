@@ -11,7 +11,7 @@ import { ChatController } from './controller.ts';
 import { createLocalProvider, localAnswer } from './local.ts';
 import { screenAi, screenLabel, suggestions } from './screen.ts';
 import type { ChatContext } from './types.ts';
-import { NOT_STORED, watchAnswer } from './watch.ts';
+import { NOT_STORED, PROCESS_ONLY_LINE, watchAnswer } from './watch.ts';
 
 const TODAY = '2026-12-02';
 const LAW = ['検討', '閣議決定', '国会審議', '成立', '公布', '施行'];
@@ -93,13 +93,16 @@ describe('AIに聞く：ウォッチの聞き方', () => {
 
   it('名前の一部でも、似ている案件をさがす。「この件」は、政策の動きで開いている項目のこと', () => {
     const { ask, store } = setup();
-    expect(ask('商法の改正案は、その後どうなった？').text).toContain('いま「国会審議」の段階です。');
+    expect(ask('商法の改正案は、その後どうなった？').text).toContain('いま「参議院で審議中」の段階です。');
     store.openUpdate('curated:hosei2');
     const a = ask('この件は、その後どうなった？');
     expect(a.text).toContain('「令和8年度 第2次補正予算」は、いま');
     // 動きのIDから、その動きが属する案件を引く
     store.openUpdate('mof:1');
-    expect(ask('この件は、その後どうなった？').text).toContain('「年金の検討会を開催」は、いま「発表」の段階です。');
+    // 段階の情報の無い発表は、段階を言わず、発表であることと、その日を言う（ウォッチの案件のカードと同じ文）
+    const one = ask('この件は、その後どうなった？').text;
+    expect(one).toContain('「年金の検討会を開催」は、11月21日（土）の発表です。段階の情報はありません。');
+    expect(one).not.toMatch(/いま「|次の段階|最後の段階/);
   });
 
   it('ありふれたことば（「法律の改正案」）だけでは、どの案件とも決めない', () => {
@@ -116,7 +119,7 @@ describe('AIに聞く：ウォッチの聞き方', () => {
     const store = new AppStore(model, env);
     const ctx = (): ChatContext => ({ model, state: store.getState(), screen: screenLabel(model, store.getState()), today: TODAY });
     const a = watchAnswer('商法の改正案は、その後どうなった？', ctx());
-    expect(a?.text).toContain('「商法及び国際海上物品運送法の一部を改正する法律案」は、いま「国会審議」の段階です。');
+    expect(a?.text).toContain('「商法及び国際海上物品運送法の一部を改正する法律案」は、いま「参議院で審議中」の段階です。');
     expect(a?.text).toContain('・11月16日（月） 参議院で審議中');
     expect(a?.text).toContain('この案件の未定の点は、まだ整理されていません。');
     expect(a?.text).toContain('次の段階：成立（時期は、まだ示されていません）');
@@ -264,7 +267,7 @@ describe('AIに聞く：ウォッチの聞き方', () => {
     }
     // 「その後どうなった？」も、同じ見方（ありふれたことばの「改正案」は、名前の字が重なる語があるときだけ足す）
     const { ctx } = setup(ms, [kanenUp]);
-    expect(watchAnswer('商法の改正案は、その後どうなった？', ctx())?.text).toContain('いま「国会審議」の段階です。');
+    expect(watchAnswer('商法の改正案は、その後どうなった？', ctx())?.text).toContain('いま「参議院で審議中」の段階です。');
     expect(watchAnswer('B型肝炎の給付金は、その後どうなった？', ctx())?.text).toContain(`「${kanen.title}」は、いま`);
     expect(watchAnswer('子育ての給付は、その後どうなった？', ctx())).toBeNull();
   });
@@ -320,6 +323,118 @@ describe('AIに聞く：ウォッチの聞き方', () => {
       expect(ask(`${p}が決まったら教えて`).text.split('\n')[0], p).toBe(`ウォッチに足しました：「${title}」`);
       expect(store.getState().watch.matters, p).toHaveLength(1);
     }
+  });
+
+  describe('手続きや段階のことばだけの「〜が決まったら教えて」と、かっこ書きのある名前', () => {
+    // 実データにある題と同じ形の案件と動き（以前の答えは、手続きのことばが題に入っている案件を、どれか1つ足していた）
+    const t = (id: string, title: string, more: Partial<Matter> = {}) => matter({ id, title, ...more });
+    const PC = { steps: ['検討', '意見募集', '決定', '開始'], index: 1, label: '意見募集' };
+    const procUps = [
+      update({ id: 'soumu:pc', date: '2026-11-30', type: 'system', title: '電気通信事業報告規則の一部を改正する省令案に対する意見募集', stage: PC, deadline: '2026-12-20' }),
+      update({ id: 'mhlw:kentou', date: '2026-11-27', type: 'system', title: '妊娠・出産・産後における診療やケアの内容等に関する検討会 議論の整理', stage: { steps: ['検討', '決定', '開始'], index: 0, label: '検討' } }),
+      // 補助金の公募の段階（収集システムの段階の名前：collector/src/classify.ts の STAGES.grant。「公募中」の呼び名は「公募」）
+      update({ id: 'meti:shoryoku', date: '2026-11-26', type: 'grant', title: '中小企業省力化投資補助金の公募について', stage: { steps: ['予告', '公募中', '審査', '採択'], index: 1, label: '公募中' }, deadline: '2026-12-25' })
+    ];
+    const procMs = [
+      hosei,
+      t('gian:senkyo', '現行の衆議院選挙制度の見直しのための公職選挙法の一部を改正する等の法律案'),
+      t('pubcomment:kakutei', '「確定拠出年金制度について」及び「確定給付企業年金制度について」の一部改正案に関する御意見募集（パブリックコメント）について'),
+      t('mhlw:chingin', '中央最低賃金審議会 目安に関する小委員会'),
+      t('cao:shiko', '民法等の一部を改正する法律の施行期日を定める政令'),
+      t('meti:koubo', '省エネ設備導入補助金の公募開始について'),
+      t('meti:saitaku', 'ものづくり補助金の採択結果'),
+      t('cao:kihon', '令和9年度予算編成の基本方針'),
+      t('cas:kakugi', '経済対策を閣議決定')
+    ];
+    const PROCESS = ['見直し', '意見募集', 'パブリックコメント', '検討会', '審議会', '施行期日', '公募開始', '採択結果', '基本方針', '閣議決定'];
+
+    it('手続きや段階のことばだけなら、どの案件にもせず、そのことばで待ち受ける。そう言う（未定の点の名前からも案件を決めない）', () => {
+      for (const p of PROCESS) {
+        const { ctx } = setup(procMs, procUps);
+        const a = watchAnswer(`${p}が決まったら教えて`, ctx());
+        const lines = a?.text.split('\n') ?? [];
+        expect(lines.slice(0, 2), p).toEqual([`待ち受けに足しました：「${p}」`, PROCESS_ONLY_LINE]);
+        expect(a?.effects?.map(e => e.kind), p).toEqual(['add-condition']);
+      }
+      // ストアに入れても、ウォッチの案件は増えない
+      const { ask, store } = setup(procMs, procUps);
+      ask('閣議決定が決まったら教えて');
+      expect(store.getState().watch.matters).toEqual([]);
+      expect(store.getState().watch.conds.map(c => c.q)).toEqual(['閣議決定']);
+    });
+
+    it('手続きのことばと、案件の名前の字があれば、これまでどおり、その案件', () => {
+      for (const [p, id] of [
+        ['公職選挙法の見直し', 'gian:senkyo'],
+        ['最低賃金審議会', 'mhlw:chingin'],
+        ['電気通信事業報告規則の意見募集', 'soumu:pc'],
+        ['予算編成の基本方針', 'cao:kihon']
+      ] as const) {
+        const a = watchAnswer(`${p}が決まったら教えて`, setup(procMs, procUps).ctx());
+        expect(a?.effects, p).toEqual([{ kind: 'watch-matter', id }]);
+        expect(a?.text, p).not.toContain(PROCESS_ONLY_LINE);
+      }
+    });
+
+    it('「、」で区切った名前は、区切ったまま2つの語として読む（「医薬品、医療機器」は、両方の語を題に持つ医療機器の意見募集。「医薬品」だけの会議の発表ではない）', () => {
+      const ms = [
+        hosei,
+        t('mhlw:ich', '医薬品規制調和国際会議（ICH）が開催されました'),
+        t('pubcomment:kiki', '医薬品、医療機器等の品質、有効性及び安全性の確保等に関する法律に基づき指定する医療機器の一部を改正する件（案）に係る御意見の募集について')
+      ];
+      for (const p of ['医薬品、医療機器', '医薬品、医療機器の改正']) {
+        expect(watchAnswer(`${p}が決まったら教えて`, setup(ms).ctx())?.effects, p).toEqual([{ kind: 'watch-matter', id: 'pubcomment:kiki' }]);
+      }
+    });
+
+    it('かっこ書きを除くと同じ題が2つ以上：かっこ書きまで言えば、その案件。言わなければ、どれとも決めず、そう言う（題を並べる）', () => {
+      const f4 = t('m:frontier4', 'フロンティアAI技術及び産業に関する検討会（第4回）');
+      const f3 = t('m:frontier3', 'フロンティアAI技術及び産業に関する検討会（第3回）');
+      const ro = t('m:nenkin-ro', '年金生活者支援給付金（老齢）');
+      const sho = t('m:nenkin-sho', '年金生活者支援給付金（障害）');
+      const ms = [hosei, f4, f3, ro, sho];
+      for (const [p, m] of [
+        ['フロンティアAI技術及び産業に関する検討会（第4回）', f4],
+        ['フロンティアAI技術及び産業に関する検討会（第3回）', f3],
+        ['フロンティアAI技術及び産業に関する検討会(第3回)', f3],
+        ['年金生活者支援給付金（老齢）', ro],
+        ['年金生活者支援給付金（障害）', sho]
+      ] as const) {
+        expect(watchAnswer(`${p}が決まったら教えて`, setup(ms).ctx())?.effects, p).toEqual([{ kind: 'watch-matter', id: m.id }]);
+      }
+      // 言い方の例は、並べた題のはじめのもののかっこ書き（年金の題に「（第4回）」の例は出さない）
+      for (const [p, two, eg] of [
+        ['フロンティアAI技術及び産業に関する検討会', [f4, f3], '（第4回）'],
+        ['年金生活者支援給付金', [ro, sho], '（老齢）']
+      ] as const) {
+        const { ctx, store } = setup(ms);
+        const a = watchAnswer(`${p}が決まったら教えて`, ctx());
+        expect(a?.effects, p).toBeUndefined();
+        expect(a?.text.split('\n'), p).toEqual([
+          `「${p}」に当たる案件が、2件あります（かっこの中だけがちがいます）。どれのことか決められないので、ウォッチには足していません。`,
+          ...two.map(m => `・「${m.title}」`),
+          `かっこの中まで入れて（「…${eg}」のように）、もう一度聞いてください。`
+        ]);
+        expect(store.getState().watch.matters, p).toEqual([]);
+      }
+    });
+
+    it('かっこ書きを除いた題が、ほかのどの題とも同じでなければ、かっこ書きを言っても言わなくても、その案件', () => {
+      const ho = t('m:hoso', '放送システム委員会報告（案）');
+      const bcp = t('m:bcp', '政府業務継続計画（首都直下地震対策）');
+      const ro = t('m:nenkin-ro', '年金生活者支援給付金（老齢）');
+      const ms = [hosei, ho, bcp, ro];
+      for (const [p, m] of [
+        ['放送システム委員会報告（案）', ho],
+        ['放送システム委員会報告', ho],
+        ['政府業務継続計画（首都直下地震対策）', bcp],
+        ['政府業務継続計画', bcp],
+        ['年金生活者支援給付金（老齢）', ro],
+        ['年金生活者支援給付金', ro]
+      ] as const) {
+        expect(watchAnswer(`${p}が決まったら教えて`, setup(ms).ctx())?.effects, p).toEqual([{ kind: 'watch-matter', id: m.id }]);
+      }
+    });
   });
 
   it('「〜が出たら教えて」：条件にして待ち受ける。近い条件がすでにあれば、足さずにそれを使う', () => {
@@ -981,7 +1096,7 @@ describe('AIに聞く：起動のあとに届くファイル（ウォッチの�
   it('「その後どうなった？」：ウォッチしていない案件は、分かっている段階と動きだけを言い、未定の点・次の節目・「まだウォッチしていません」は言わない', () => {
     for (const late of ['waiting', 'failed'] as const) {
       const a = lateSetup(late, ['matters']).ask('商法の改正案は、その後どうなった？');
-      expect(a.text).toContain('「商法及び国際海上物品運送法の一部を改正する法律案」は、いま「国会審議」の段階です。');
+      expect(a.text).toContain('「商法及び国際海上物品運送法の一部を改正する法律案」は、いま「参議院で審議中」の段階です。');
       expect(a.text).toContain('・11月16日（月） 参議院で審議中');
       expect(a.text).toContain(late === 'waiting' ? 'ウォッチの案件を読み込んでから分かります（読み込んでいます…）' : 'ウォッチの案件を読み込めなかったので、この案件のほかの動き、まだ決まっていないこと、次の節目は分かりません。');
       expect(a.actions, late).toEqual(late === 'failed' ? [{ label: 'ウォッチの案件をもう一度読み込む', run: { kind: 'retry', file: 'matters' } }] : undefined);

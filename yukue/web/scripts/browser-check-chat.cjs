@@ -2,7 +2,8 @@
  * 「AIに聞く」と「AIとつなぐ」を、3つの作り方の画面で、実際のブラウザーで確かめる（Playwright）。
  *
  *   1. local（VITE_YUKUE_API を入れない）：かんたん応答が答え、AIではないと名乗る。どこにも送らない。
- *      動きの段階は、データに段階があるときだけ言う（段階の無い制度の発表には言わない。閣議で決めた案件は、データの呼び名）
+ *      動きの段階は、データに段階があるときだけ言う（段階の無い制度の発表には言わない。閣議で決めた案件は、データの呼び名）。
+ *      手続きのことばだけ（「見直しが決まったら教えて」）は、案件を決めずに、そのことばで待ち受ける
  *   2. ai（にせのサーバー scripts/fake-chat-server.cjs を使う。本物のサーバーのコードから記録した答えを、そのままの SSE で少しずつ返す）：
  *      見出しの札は「AIが回答」、答えのいちばん上に「AIの回答」。少しずつ表示される、調べている1行が出て消える、
  *      画面を動かす操作（支出先・事業・さがす・事業の一覧。1回の答えに1つまで）で、本物の画面がその名前やことばの結果を出す、
@@ -1319,10 +1320,39 @@ async function runOne(browser, c, size, scheme, where) {
           const m = /いまの段階は「(.+?)」です。/.exec(a);
           said.push({ id: u.id, data: u.stage ? u.stage.label : null, said: m ? m[1] : null });
         }
-        const wrong = said.filter(s => !s.said || s.said !== s.data || /^(検討|意見募集)/.test(s.said));
+        // 属する案件がその段階にまだ着いていなければ「…に向けて進行中」（lib/updates.ts の updateStage。政策の動きの行と同じことば）
+        const wrong = said.filter(s => !s.said || (s.said !== s.data && s.said !== `${s.data}に向けて進行中`) || /^(検討|意見募集)/.test(s.said));
         check(where, `かんたん応答：閣議で決めた制度の案件の段階は、データの呼び名で、決める前の段階ではない（${said.length}件）`, wrong.length === 0, wrong);
       }
       await noOverflow('かんたん応答（動きの段階）');
+    }
+    /*
+     * 手続きのことばだけ（「見直し」）で「…が決まったら教えて」と聞くと、どの案件の名前でもないので、案件は決めずに、そのことばで待ち受ける
+     * （chat/watch.ts の processOnly と PROCESS_ONLY_LINE。前は、題に「見直し」のある法律案の1件をウォッチに足していた）。
+     * 足したものは、保存したウォッチでも待ち受けで、案件は増えない
+     */
+    {
+      const before = await page.evaluate(() => JSON.parse(localStorage.getItem('yukue.watch') || '{}').matters || []);
+      await ask('見直しが決まったら教えて');
+      await idle();
+      const lines = (await lastMsg().innerText()).split('\n').map(x => x.trim()).filter(Boolean);
+      const head = lines.findIndex(x => x.endsWith('：「見直し」'));
+      check(
+        where,
+        'かんたん応答「見直しが決まったら教えて」：手続きのことばだけなので、案件は決めずに「見直し」で待ち受け、そう言う',
+        head >= 0 && /^(待ち受けに足しました|すでに、近い条件で待ち受けています)：「見直し」$/.test(lines[head]) && lines[head + 1] === '手続きや段階のことばだけで、どの案件の名前でもないので、案件は決めずに、このことばで待ち受けます。' && !lines.some(x => x.startsWith('ウォッチに足しました')),
+        lines.slice(0, 4)
+      );
+      // 保存は少しあとになることがあるので、待ち受けに入るまで待ってから読む
+      await page.waitForFunction(() => (JSON.parse(localStorage.getItem('yukue.watch') || '{}').conds || []).some(c => c.q === '見直し'), null, { timeout: 5000 }).catch(() => undefined);
+      const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('yukue.watch') || '{}'));
+      check(
+        where,
+        'かんたん応答「見直しが決まったら教えて」：保存したウォッチに「見直し」の待ち受けが入り、案件は増えない',
+        (saved.conds || []).some(c => c.q === '見直し') && (saved.matters || []).length === before.length,
+        { conds: (saved.conds || []).map(c => c.q), matters: (saved.matters || []).map(m => m.id), before: before.map(m => m.id) }
+      );
+      await noOverflow('かんたん応答（手続きのことばだけの待ち受け）');
     }
     connectChars = await checkConnect(false);
   }

@@ -173,6 +173,9 @@ button.row:hover .row-t{color:var(--accent)}
 .life li.done::after{background:var(--ink-2);border-color:var(--ink-2)}
 .life li.now{color:var(--ink);font-weight:700}
 .life li.now::after{background:var(--accent-solid);border-color:var(--accent-solid);box-shadow:0 0 0 4px var(--accent-wash)}
+/* 進めている段階（着いた段階の先で、動きのあるところ。lib/updates.ts の matterStage）：点は半分の塗り、そこまでの線は点線（着いた段階と分ける） */
+.life li.go::before{background:repeating-linear-gradient(90deg,var(--ink-2) 0 3px,transparent 3px 6px)}
+.life li.now.go::after{background:linear-gradient(90deg,var(--accent-solid) 50%,var(--surface) 50%)}
 .life time{font-family:var(--font-mono);font-size:10.5px;font-weight:400;color:var(--ink-3)}
 .flow-grid{display:grid;grid-template-columns:minmax(0,1fr);gap:16px;align-items:start}
 @container main (min-width:900px){.flow-grid{grid-template-columns:minmax(0,1fr) 320px}}
@@ -424,23 +427,29 @@ button.row:hover .row-t{color:var(--accent)}
 
 /* 追っている案件 */
 .wm,.ws{padding:14px 16px;display:grid;grid-template-columns:minmax(0,1fr);gap:12px;min-width:0}
-.wm-top{display:flex;flex-wrap:wrap;align-items:center;gap:2px 12px}
+/* 上の段は2列：左が種類・分野・公募の状態（.wm-meta。この中で折り返す）、右が「その後は？」（.wm-acts。どの幅でも右上の同じ所）。題と要約は2列にまたがる */
+.wm-top{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:start;gap:2px 12px}
+.wm-meta{display:flex;flex-wrap:wrap;align-items:center;gap:2px 12px;min-width:0;min-height:32px}
 .watch .up-type{padding-top:0}
 .wm-th{display:inline-flex;align-items:center;gap:6px;font-size:12px;color:var(--ink-3)}
 .wm-th .dot{width:8px;height:8px}
-.wm-acts{margin-left:auto;display:inline-flex;gap:6px}
+.wm-acts{grid-column:2;grid-row:1;display:inline-flex;gap:6px}
 .wm-acts{flex-wrap:wrap;justify-content:flex-end}
+.wm-top > :not(.wm-meta):not(.wm-acts){grid-column:1 / -1}
 .mini.wm-add{border-color:transparent;background:var(--accent-solid);color:var(--on-accent)}
 .mini.wm-add:hover{filter:brightness(1.12)}
-.wm-title{flex-basis:100%;font-size:16px;font-weight:700;line-height:1.5}
-.wm-gist{flex-basis:100%;font-size:13px;line-height:1.7;color:var(--ink-2);max-width:68ch}
+.wm-title{font-size:16px;font-weight:700;line-height:1.5}
+.wm-gist{font-size:13px;line-height:1.7;color:var(--ink-2);max-width:68ch}
 .wm-gist b{display:inline-block;margin-right:8px;padding:0 8px;border-radius:6px;background:var(--surface-2);color:var(--ink);font-size:12.5px;font-weight:700;line-height:1.7;font-variant-numeric:tabular-nums}
 .life.wn{grid-template-columns:repeat(var(--n),minmax(0,1fr))}
 .wm .life li:not(.done):not(.now)::after{background:var(--surface)}
 .wm .life li{padding-inline:2px}
-/* 段階の名前と次の節目の時期は、句の切れ目（WatchView.tsx の phraseParts。助詞・「、」・送りがなのあと）に置いた wbr でだけ折る。
+/* 段階の名前（と、分けて出す、いまの段階のことば）と次の節目の時期は、句の切れ目（components/UpdateBits.tsx の phraseParts。助詞・「、」・送りがなのあと）に置いた wbr でだけ折る。
    1つの句が列より長いときだけ、句の中で折る。そのときも「、」などは前の字と離さない（.tk-nb：「早けれ｜ば、」） */
-.tk-l,.tk-x{text-wrap:balance;word-break:keep-all;overflow-wrap:anywhere}
+.tk-l,.tk-w,.tk-x{text-wrap:balance;word-break:keep-all;overflow-wrap:anywhere}
+/* いまの段階のことばを、段階の名前と進んだ日の下に分けて出すとき（views/WatchView.tsx の StageTrack。「国会審議 10.13」の下の「参議院で審議中」）：
+   上に区切りの線を置き、いまの段階の点と同じ色の字にする（進んだ日の名前と読み違えないように）。列の幅を使い切れるよう、左右の余白は付けない */
+.life .tk-w{margin-top:3px;padding-top:2px;border-top:1px solid var(--line-2);color:var(--accent)}
 .tk-nb{white-space:nowrap}
 .tk-d{display:inline-flex;flex-wrap:wrap;justify-content:center;align-items:center;gap:2px 4px}
 .tk-d time{white-space:nowrap}
@@ -448,6 +457,8 @@ button.row:hover .row-t{color:var(--accent)}
 .tk-b time{text-decoration:underline;text-decoration-color:var(--line-2);text-underline-offset:3px;color:var(--ink-2)}
 .tk-b:hover time{color:var(--accent);text-decoration-color:var(--accent)}
 .tk-d .pill-n{min-width:16px;height:16px;padding:0 4px;font-size:10px}
+/* いま立っている段階の、いちばん新しい動きの日（「最新 12.04」）。着いた日と分ける */
+.tk-lt{font-size:10px;font-weight:600;color:var(--ink-3)}
 .tk-x{font-size:10.5px;font-weight:400;color:var(--ink-3);line-height:1.35}
 /* 未定の札どうしの間は、札と「AIが整理」の札の間（styles/updates.css の .tk-qa）より広くする（どの札の印か、間で分かるように） */
 .tk-q{display:flex;flex-wrap:wrap;justify-content:center;align-items:center;gap:6px;margin-top:5px;max-width:100%}
@@ -563,6 +574,7 @@ span.wc:hover,.chip:disabled:hover{border-color:var(--line-2)}
 /* スマホ：段階の線の文字を小さくし、未定の札は縦に積む */
 @media (max-width:759.98px){
   .w-digest,.wm,.ws{padding:13px 12px}
+  .wm-acts{flex-direction:column;align-items:flex-end}
   .wm .life li{font-size:10px;letter-spacing:-.02em;padding-inline:1px}
   .wm .life .tk-d,.wm .life .tk-x{font-size:9.5px;letter-spacing:0}
   .qchip{padding:0 5px;font-size:10.5px;letter-spacing:0}
@@ -573,10 +585,13 @@ span.wc:hover,.chip:disabled:hover{border-color:var(--line-2)}
   .w-legend{margin-left:0;flex-basis:100%}
 }
 /*
- * とても狭い画面（320px など）：6つの段階の列（約42px）に、4文字までの札と「AIが整理」の札が1行で入るように、札の字と余白を少し小さくする。
+ * とても狭い画面（320px など）：6つの段階の列（約44px）に、4文字までの札と「AIが整理」の札が1行で入るように、札の字と余白を少し小さくする。
  * 札は列の中だけに置き（隣の列の札とは、いつも間があく）、それより長い名前は列の中で折り返す（隣の列や画面の外に出さない）
  */
 @media (max-width:389.98px){
+  /* 段階の線は、カードの左右の余白に6pxずつ出して、列を少し広くする（4文字の句「概算要求」「参議院で」が、列に3px以上の余りを持って入る。
+     字の幅が少し広い機械でも、句の中で折れない） */
+  .wm .life.wn{margin-inline:-6px}
   .life .qchip{padding:0 1px;font-size:9.5px;letter-spacing:-.03em}
   .tk-q .up-ai{padding:0 1px;letter-spacing:-.03em}
 }

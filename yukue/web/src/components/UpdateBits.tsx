@@ -1,8 +1,11 @@
 /**
  * 政策の動きを出すところ（政策の動きのカード、お金の流れの「関連する動き」、さがすの行、ウォッチの案件、ホーム）で使う小さな印。
- * 公募・意見募集の、きょうの状態（lib/updates.ts の callState）と、AIが書いた文の札（「このサイトについて」の「AI要約」などの札）。
+ * 公募・意見募集の、きょうの状態（lib/updates.ts の callState）、段階の印（行の大きさの StageMark と、開いた中の段階の線 StageLine）と、
+ * AIが書いた文の札（「このサイトについて」の「AI要約」などの札）。
  */
-import { AI_MARK, type CallState } from '../lib/updates.ts';
+import { Fragment, type CSSProperties } from 'react';
+import { AI_HELP_LINK, AI_SECTION_ID, AI_TITLE, AI_WORD, aiHelpLine, aiMarkName, type AiKind } from '../lib/aiMark.ts';
+import { stepLabel, type CallState, type RowStage } from '../lib/updates.ts';
 import { routeHref, textArg } from '../state/route.ts';
 import type { Program } from '../types.ts';
 import { CutChip, CutPast } from './FindBits.tsx';
@@ -30,6 +33,64 @@ export function CallChip({ s }: { s: CallState }) {
 }
 
 /**
+ * 段階の位置を、段階の線と同じ形で小さく並べたもの（読み上げでは「6段階のうち2段階め」）。着いた段階は塗りの点、いまの段階は輪の点、
+ * 進めている段階（着いた段階より先で、動きのあるところ。lib/updates.ts の matterStage）は半分の塗りの点と点線でつなぐ。
+ * 形は styles/updates.css の .sg-d（ウォッチの案件の段階の線 .life と同じ色と形）
+ */
+export function StageDots({ st }: { st: RowStage }) {
+  const go = st.at > st.reached;
+  return (
+    <span className="sg-d">
+      <span className="sr">{go ? `（${st.n}段階のうち${st.at + 1}段階めへ進めているところ）` : `（${st.n}段階のうち${st.at + 1}段階め）`}</span>
+      {Array.from({ length: st.n }, (_, i) => (
+        <i key={i} aria-hidden="true" className={i < st.reached || (go && i === st.reached) ? 'on' : i === st.at ? (go ? 'go' : 'cur') : undefined} />
+      ))}
+    </span>
+  );
+}
+
+/**
+ * 段階の印（行の大きさ）：いまの段階のことばの札と、段階の位置（StageDots）。政策の動きの行、さがすの行、ホームの行、
+ * ウォッチに足す候補の札で、どれもこれを使う。ことばは、どの画面も同じ（lib/updates.ts の matterStage・updateStage の word）。
+ * 公募・意見募集で、きょうの状態が分かるもの（call）は、ことばの札の代わりに状態の札（CallChip）。札の形は、どちらも同じ丸い札（.st）で、
+ * 状態の点は、状態があるときだけ。段階の無いものには出さない（呼ぶ側で st が無ければ出さない）
+ */
+export function StageMark({ st, call }: { st: RowStage; call?: CallState | null }) {
+  return (
+    <span className="sg">
+      {call ? <CallChip s={call} /> : <span className="st sg-w">{st.word}</span>}
+      <StageDots st={st} />
+    </span>
+  );
+}
+
+/**
+ * 段階の線（政策の動きの開いた中）。ウォッチの案件の段階の線と同じ形（styles.css の .life）で、段階の名前を並べ、
+ * いまの段階には、行の印と同じことば（「閣議決定」「政府案を編成中」。段階の名前の「決定」「政府案」の代わりに）。
+ * 段階の名前は、状態を言わない呼び名（「公募中」→「公募」）。折れるのは句の切れ目だけ（Phrases）
+ */
+export function StageLine({ steps, st }: { steps: readonly string[]; st: RowStage }) {
+  // 進めている段階（属する案件が、まだ着いていない段階）は、ウォッチの段階の線と同じく、半分の塗りの点と点線（.go）
+  const go = st.at > st.reached;
+  return (
+    <ol className="life wn up-life" style={{ '--n': st.n } as CSSProperties} aria-label="この動きの段階">
+      {steps.map((x, i) => (
+        <li
+          key={i}
+          className={i < st.reached || (go && i === st.reached) ? 'done' : i === st.at ? (go ? 'now go' : 'now') : undefined}
+          aria-current={i === st.at ? 'step' : undefined}
+        >
+          <span className="tk-l">
+            <Phrases text={i === st.at ? st.word : stepLabel(x)} />
+          </span>
+          {go && i === st.at && <span className="sr">（まだ着いていません。進めているところです）</span>}
+        </li>
+      ))}
+    </ol>
+  );
+}
+
+/**
  * 公募と同じ回の制度の、締切より前に済ませる手順の期限（題の下の1行。たたんだままでも出す。政策の動きのカードと、ウォッチの案件のカード）。
  * ことばと形は「制度をさがす」のもの（まだなら期限とあと何日、過ぎたら締め切られたことと、依頼した人だけが申請できること）。
  * その制度を「制度をさがす」で開くリンクを添える（見出しのボタンの外に置く）。札と文の形は styles/find.css（使う画面が読み込む）
@@ -46,23 +107,44 @@ export function CallCut({ p, today }: { p: Program; today: string }) {
   );
 }
 
-/**
- * 案件の「まだ決まっていないこと」のうち、AIが発表から整理した点（OpenPoint の by が 'ai'）に付ける札のことば
- * （段階の線の札、案件の一覧の札、チャットの行の「（AIが整理）」と同じことば。ことばは、ここにだけ書く）
- */
-export const AI_ARRANGED = 'AIが整理';
-/**
- * 文の中で、AIが整理した点のあとに添える形（「（AIが整理）」）。チャットの答えの行、段階の線の札の押す前に出る文（title）と
- * 読み上げの名前（aria-label）で使う。札（AiTag）を置けない文字だけのところは、どれもこの形
- */
-export const AI_ARRANGED_TEXT = `（${AI_ARRANGED}）`;
+/** 札の説明の行き先（「このサイトについて」の、AIが書いた文の節） */
+const AI_HELP_HREF = routeHref('about', AI_SECTION_ID);
 
-/** AIが書いた題・要約・説明に付ける札。arranged なら、AIが整理した「まだ決まっていないこと」の点の札（AI_ARRANGED） */
-export function AiTag({ arranged = false }: { arranged?: boolean }) {
-  return (
-    <span className="tag up-ai" title={arranged ? 'AIが、発表のページと資料から整理した点です' : 'AIが、発表のページと資料から作った文です'}>
-      {arranged ? AI_ARRANGED : AI_MARK}
+/**
+ * AIが書いた題・要約・説明に付ける札。kind は、AIが書いた文（summary）、AIが整理した「まだ決まっていないこと」の点（arranged。
+ * arranged だけでもよい）、AIが資料から作ったポイント（made）。ことばと押す前に出る文は lib/aiMark.ts のもの（チャットの答えの
+ * ［AI要約］・（AIが整理）と同じことば）。置く所は、どの画面も、AIが書いた題・文のすぐあとか、AIが整理した点のまとまりの頭。
+ * 形は、分類の札（.tag の四角い札）とちがう、点線のふちの丸い札に星の印（styles/updates.css の .up-ai）。
+ * link なら、札そのものが「このサイトについて」の札の説明（#about/about-rules）へのリンク（読み上げの名前は、何の札かと、説明を開くこと）。
+ * 札がリンクやボタンの中にあるとき（行全体が押せるもの）は link にしない（入れ子にしない）。そのときは、開いた先に説明の1行（AiHelp）を置く。
+ * onClick は、リンクの札を押したとき、移る前にすること（「AIに聞く」の中の札：本文にかぶせて開いていれば閉じる。閉じないと、開いた説明に
+ * フォーカスを移せない）
+ */
+export function AiTag({ kind, arranged = false, link = false, onClick }: { kind?: AiKind; arranged?: boolean; link?: boolean; onClick?: () => void }) {
+  const k: AiKind = kind ?? (arranged ? 'arranged' : 'summary');
+  return link ? (
+    <a className="up-ai up-ai-l" href={AI_HELP_HREF} title={AI_TITLE[k]} aria-label={aiMarkName(k)} onClick={onClick}>
+      {AI_WORD[k]}
+    </a>
+  ) : (
+    <span className="up-ai" title={AI_TITLE[k]}>
+      {AI_WORD[k]}
     </span>
+  );
+}
+
+/**
+ * 札がリンクやボタンの中にある行（政策の動きのカードの題、さがす・ホームの行）を開いた先に置く、札の説明の1行
+ * （「「AI要約」の札：AIが、発表のページと資料から作った文です。札の説明」。終わりの「札の説明」が、札のリンクと同じ行き先へのリンク）
+ */
+export function AiHelp({ kind = 'summary' }: { kind?: AiKind }) {
+  return (
+    <p className="ai-help">
+      {aiHelpLine(kind)}
+      <a className="lnk" href={AI_HELP_HREF}>
+        {AI_HELP_LINK}
+      </a>
+    </p>
   );
 }
 
@@ -84,6 +166,74 @@ export function AiAfter({ text, ai }: { text: string; ai?: string | null }) {
       <KeepDates text={text.slice(0, end)} />
       <AiTag />
       <KeepDates text={text.slice(end)} />
+    </>
+  );
+}
+
+/* ---------- 段階の線の上の短い言い方（句の切れ目でだけ折る） ---------- */
+
+/** 行のはじめに来てはいけない字（閉じかっこ・句読点・のばす音・小さい字）。前の字と離さない */
+const NO_START = '、。，．）」』】〕ー・…ぁぃぅぇぉっゃゅょゎァィゥェォッャュョヮヵヶ';
+/**
+ * 句の切れ目（折れ目を置くところ）。ここ以外では折らない：
+ *   ・句を終える助詞（を・に・は・が・の・で・へ・と・も）のあとに、ひらがなでない字か「お」「ご」＋漢字（「結果の｜お知らせ」）が続くところ
+ *     （「政府案を｜決定」「国会に｜提出」「例年は｜12月下旬」）。行のはじめに来てはいけない字の前は除く
+ *   ・「、」のあと（「早ければ、｜年内にも」）
+ *   ・送りがなの付いた語のあとに、漢字2字以上の語が続くところ（「受け付け｜開始」「申し込み｜締切」「支払い｜開始」）。
+ *     語の頭は、文のはじめか、助詞・「、」・漢字でもひらがなでもない字のあと（WORD_HEAD）。折るのは、その語が
+ *     送りがなを2つ持つ（「受け付け」「申し込み」「取り組み」「引き上げ」）か、漢字2字に送りがなが付く（「支払い」）ときだけ。
+ *     漢字1字に送りがなが付いた語（「持ち」「受け」「買い」「盛り」「売り」）のあとは、あとの漢字と1つの語のことが多い
+ *     （「持ち株会社」「受け皿整備」「買い物弱者」「盛り土規制」「売り場面積」）ので折らない。送りがなの中（「受け｜付け」）と、
+ *     送りがなのあとの漢字1字（「見直し案」）でも折らない
+ */
+const PARTICLE = 'をにはがのでへとも';
+/** 語の頭（文のはじめか、助詞・「、」・漢字でもひらがなでもない字のあと） */
+const WORD_HEAD = `(?:^|[${PARTICLE}、]|[^\\p{sc=Han}\\p{sc=Hiragana}])`;
+/** 語の終わりの送りがな（「お」「ご」で終わるものは、次の語の頭の「お」「ご」なので除く） */
+const OKURI_END = `\\p{sc=Hiragana}*[^\\P{sc=Hiragana}おご]`;
+/** 送りがなが2つある語（「受け付け」）か、漢字2字に送りがなが付いた語（「支払い」）。1つめの送りがなに助詞は入れない（「体の受け」） */
+const OKURI_WORD = `${WORD_HEAD}(?:\\p{sc=Han}[^\\P{sc=Hiragana}${PARTICLE}]{1,2}\\p{sc=Han}|\\p{sc=Han}{2})${OKURI_END}`;
+const PHRASE_BREAK = new RegExp(
+  `(?<=[${PARTICLE}])(?=[^\\p{sc=Hiragana}${NO_START}]|[おご]\\p{sc=Han})|(?<=、)(?=.)|(?<=${OKURI_WORD})(?=\\p{sc=Han}{2})`,
+  'u'
+);
+/** 行のはじめに来てはいけない字と、その前の1字（いっしょに折らない：.tk-nb） */
+const GLUED = new RegExp(`(.[${NO_START}]+)`, 'u');
+
+/**
+ * 段階の線の上の短い言い方を、句の切れ目（PHRASE_BREAK）で分けたもの。句ごとに、[文字, 前の字と離さないか] の並び
+ * （行のはじめに来てはいけない字は、前の字と1つ：「早ければ、」→「早けれ」「ば、」）
+ */
+export function phraseParts(text: string): [string, boolean][][] {
+  // かっこでくくった区切りで分けると、奇数番目が、くくったところ（離さない字）
+  return text.split(PHRASE_BREAK).map(p => p.split(GLUED).map((x, k): [string, boolean] => [x, k % 2 === 1]).filter(([x]) => x !== ''));
+}
+
+/**
+ * 段階の線の上の短い言い方（段階の名前「政府案を決定」、次の節目の時期「日程は未公表」）を、句の切れ目でだけ折れるようにする。
+ * 句の切れ目（phraseParts）に折れ目（wbr）を置き、字のあいだでは折らない（styles.css の .tk-l・.tk-x の word-break:keep-all）。
+ * ウォッチの案件の段階の線と、政策の動きの段階の線（StageLine）で使う。
+ * 狭い画面の6つの段階でも、「国会に提｜出」「受け｜付け開始」のようには折れない。
+ * 1つの句が列より長いときだけ、隣の列にはみ出さないように句の中で折る（overflow-wrap:anywhere）。そのときも、「、」などの
+ * 行のはじめに来てはいけない字は、前の字と離さない（.tk-nb。「早けれ｜ば、」）
+ */
+export function Phrases({ text }: { text: string }) {
+  return (
+    <>
+      {phraseParts(text).map((p, i) => (
+        <Fragment key={i}>
+          {i > 0 && <wbr />}
+          {p.map(([x, glued], k) =>
+            glued ? (
+              <span key={k} className="tk-nb">
+                {x}
+              </span>
+            ) : (
+              <Fragment key={k}>{x}</Fragment>
+            )
+          )}
+        </Fragment>
+      ))}
     </>
   );
 }

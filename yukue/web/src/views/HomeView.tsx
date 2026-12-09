@@ -10,7 +10,7 @@ import { Chip, Dot } from '../components/Bits.tsx';
 import { FileNote, fileWaits, watchNeeds } from '../components/FileNote.tsx';
 import { Ic } from '../components/Icons.tsx';
 import { NewTab } from '../components/RsBits.tsx';
-import { AiAfter, AiTag, KeepDates } from '../components/UpdateBits.tsx';
+import { AiAfter, AiTag, KeepDates, StageMark } from '../components/UpdateBits.tsx';
 import { typeInfo } from '../content.ts';
 import { fileStatus, type OptionalKey } from '../data/load.ts';
 import { useRunRecords, type RunRecords } from '../data/runs.ts';
@@ -22,7 +22,7 @@ import { amountLabel, briefHeading, briefQuestion, grantCounts, homeAgenda, proj
 import { localBoxId } from '../lib/nav.ts';
 import { count } from '../lib/projects.ts';
 import { plainSearchArg } from '../lib/search/arg.ts';
-import { aiWritten, isHttps, pickByTheme, resolveBriefing, safeLinks, stageText } from '../lib/updates.ts';
+import { aiWritten, callDetail, callState, isHttps, pickByTheme, resolveBriefing, safeLinks, updateStage } from '../lib/updates.ts';
 import { changeMeta, hasWatches } from '../lib/watch.ts';
 import { useApp, useUi } from '../state/context.ts';
 import { routeHref, textArg } from '../state/route.ts';
@@ -198,6 +198,23 @@ function MoneyBlock() {
 
 const BRIEF_FILES: readonly OptionalKey[] = ['briefing'];
 
+/**
+ * ホームの行の段階の印（政策の動きの行と同じ StageMark）。公募・意見募集は、きょうの状態の札と、締切の日付の1行
+ * （同じ公募の制度の、締切より前の手順の期限がまだなら、それも。lib/updates.ts の callDetail）。段階の無い動きには出さない
+ */
+function RowStage({ u, today }: { u: UpdateItem; today: string }) {
+  const { model } = useApp();
+  const st = updateStage(u, model.matterOf(u.id));
+  if (!st) return null;
+  const call = callState(u, today, callProgram(u, model));
+  return (
+    <span className="home-sg">
+      <StageMark st={st} call={call} />
+      {call && <KeepDates text={callDetail(call)} />}
+    </span>
+  );
+}
+
 function BriefBlock() {
   const { store, chat, model } = useApp();
   const { data } = model;
@@ -218,16 +235,18 @@ function BriefBlock() {
         <p className="eyebrow">{stamp ? `${stamp.date} ${stamp.dow} ・ ${stamp.time} 更新` : ''}</p>
       </div>
       <div className="brief-list">
-        {/* AIが書いた文は、その行の下の1行に「AI要約」の札（文は2行で切るので、札は文のあとに置かない）。
-            公募・意見募集は、きょうの状態と日付（lib/updates.ts の stageText。同じ公募の制度の、締切より前の手順の期限も：lib/callProgram.ts）。
-            日付は途中で折らない */}
+        {/* AIが書いた文は、文のすぐ下の1行の頭に「AI要約」の札（文は2行で切るので、札は文の中に置かない。行全体がボタンなので、札はリンクにせず、
+            開いた先の政策の動きのカードに札の説明の1行：AiHelp）。
+            段階は、政策の動きの行と同じ印（StageMark）。公募・意見募集は、きょうの状態の札と締切の日付
+            （lib/updates.ts の callState・callDetail。同じ公募の制度の、締切より前の手順の期限も：lib/callProgram.ts）。日付は途中で折らない */}
         {tops.map(({ update: u, text, ai }) => (
           <button className="brief-item" type="button" key={u.id} onClick={() => store.openUpdate(u.id)}>
             <Dot color={model.themeVar(u.theme)} />
             <span className="brief-t">{text}</span>
             <span className="brief-m">
-              <KeepDates text={metaLine([typeInfo(u.type).n, stageText(u, today, callProgram(u, model)), u.ministry])} />
               {ai && <AiTag />}
+              <RowStage u={u} today={today} />
+              <KeepDates text={metaLine([typeInfo(u.type).n, u.ministry])} />
             </span>
           </button>
         ))}
@@ -255,7 +274,7 @@ function WatchBlock({ today }: { today: string }) {
   const sum = store.watchSummary();
   const follow = st.watch.follow;
   const followed = useMemo(() => follow.flatMap(t => pickByTheme(model.updates, t, 1, today)), [model.updates, follow, today]);
-  const rowMeta = (u: UpdateItem): string => metaLine([model.themeName(u.theme), typeInfo(u.type).n, stageText(u, today, callProgram(u, model))]);
+  const rowMeta = (u: UpdateItem): string => metaLine([model.themeName(u.theme), typeInfo(u.type).n]);
   // ウォッチ中の案件・待ち受け・補助金の締切は、そのファイルが届くまで（読めなかったときも）変化を言い切れない
   const needs = watchNeeds(st.watch);
   const unsure = fileWaits(model.data, needs);
@@ -336,7 +355,10 @@ function WatchBlock({ today }: { today: string }) {
                     {u.title}
                     {aiWritten(u) && <AiTag />}
                   </span>
-                  <span className="row-s">{rowMeta(u)}</span>
+                  <span className="row-s">
+                    <RowStage u={u} today={today} />
+                    {rowMeta(u)}
+                  </span>
                 </button>
               ))}
             </div>

@@ -9,6 +9,7 @@ import { fileUnsure } from '../data/fileState.ts';
 import { loadCatalog, loadRsIndex, loadRsPayees } from '../data/lazy.ts';
 import { apiBase } from '../lib/api.ts';
 import { applySteps, DRAFT_HELP } from '../lib/apply.ts';
+import { AI_MARK_TEXT } from '../lib/aiMark.ts';
 import { callProgram } from '../lib/callProgram.ts';
 import { dayLabel, daysBetween, jstDayOf, parseYmd, slashDate } from '../lib/dates.ts';
 import { cutNextText, cutoffOf, isOpenNow, namesDate, orderMatches, programsFor, statusLine, statusWord } from '../lib/find.ts';
@@ -21,7 +22,7 @@ import { profileSummary, type KindId, type Profile } from '../lib/profile.ts';
 import { datasetsCorpus, modelCorpora, payeesCorpus, projectsCorpus } from '../lib/search/corpora.ts';
 import { anyMatch, hasQuery, parseQuery } from '../lib/search/engine.ts';
 import type { Corpus } from '../lib/search/types.ts';
-import { AI_MARK_TEXT, aiWritten, callKind, callState, isHttps, isPassedLaw, safeLinks, pickByTheme, resolveBriefing, stageName, stageText } from '../lib/updates.ts';
+import { aiWritten, callKind, callState, isHttps, isPassedLaw, safeLinks, pickByTheme, resolveBriefing, updateStage } from '../lib/updates.ts';
 import { deadlinePhrase, deadlineTile, programKey } from '../lib/watch.ts';
 import { applyProgramOf } from '../state/store.ts';
 import type { Briefing, BudgetFile, DrillItem, FlowSource, FlowUse, Program, SourceLink, ThemeId, UpdateItem } from '../types.ts';
@@ -99,9 +100,10 @@ const matchAud = (q: string): AudId =>
 /**
  * かっこの中で言う段階。公募・意見募集は、きょうの状態と日付（「意見募集中・12月18日まで」「公募は12月11日で終了」。
  * 締切の日付がなければ、状態は言わず「公募」「意見募集」）。同じ公募の、人が確かめた制度に締切より前の手順の期限があれば、
- * そのことも（「公募中・12月15日まで・依頼済みの人だけ」。lib/callProgram.ts）。どれも lib/updates.ts の callState・stageText の決まり
+ * そのことも（「公募中・12月15日まで・依頼済みの人だけ」。lib/callProgram.ts）。ほかの段階は、政策の動きの行と同じことば。
+ * どれも lib/updates.ts の callState・updateStage の決まり
  */
-const stageWord = (u: UpdateItem, ctx: ChatContext): string | null => callState(u, ctx.today, callProgram(u, ctx.model))?.note ?? stageText(u, ctx.today);
+const stageWord = (u: UpdateItem, ctx: ChatContext): string | null => callState(u, ctx.today, callProgram(u, ctx.model))?.note ?? updateStage(u, ctx.model.matterOf(u.id))?.word ?? null;
 
 /** 「（国会審議）」「（意見募集中・12月18日まで）」のように段階を添える。段階のない発表には何も付けない */
 const stageNote = (u: UpdateItem, ctx: ChatContext): string => {
@@ -799,7 +801,8 @@ function ansUpdate(u: UpdateItem, ctx: ChatContext): ChatReply {
   const lines: string[] = call ? [call.sentence] : [];
   lines.push(`${aiMark(aiWritten(u))}${u.summary || u.title}`);
   if (u.qa) lines.push(`・何が変わる：${u.qa.what}`, `・だれに関係：${u.qa.who}`, `・いつから：${u.qa.when}`);
-  const s = callKind(u) ? null : stageName(u);
+  // 段階のことばは、政策の動きの行と開いた中の段階の線と同じ（lib/updates.ts の updateStage）
+  const s = callKind(u) ? null : (updateStage(u, ctx.model.matterOf(u.id))?.word ?? null);
   if (s) lines.push(`いまの段階は「${s}」です。`);
   return {
     text: lines.join('\n'),

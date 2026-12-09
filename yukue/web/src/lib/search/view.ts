@@ -7,7 +7,7 @@
  */
 import { paramsArg, routeHref } from '../../state/route.ts';
 import { parseYmd } from '../dates.ts';
-import { stageText } from '../updates.ts';
+import { callDetail, callState, type CallState } from '../updates.ts';
 import { yenParts, type YenParts } from '../yen.ts';
 import { orderKinds, type Query, type SearchResults } from './engine.ts';
 import { KIND_NAMES, SEARCH_KINDS, type SearchHit, type SearchKind, type Strength } from './types.ts';
@@ -228,12 +228,21 @@ export function barPercent(yen: number | undefined, max: number): number {
 }
 
 /**
- * 行の1行の説明。政策の動きの公募・意見募集は、きょうの状態と日付を足す（lib/updates.ts の stageText：
- * 「意見募集中（12月18日まで）」「意見募集は12月18日で終了」。締切の日付がなければ、段階の名前だけ）。
- * 同じ公募の制度に、締切より前の手順の期限があれば、そのことも（「公募中（12月15日まで）・依頼済みの人だけ」）
+ * 公募・意見募集の、きょうの状態（lib/updates.ts の callState）。行の印（components/UpdateBits.tsx の CallChip）で出す。
+ * 締切の日付がなければ null（状態は言わず、段階の印のことば「公募」「意見募集」だけ）
+ */
+export function hitCall(hit: Pick<SearchHit, 'call'>, today: string): CallState | null {
+  return hit.call ? callState(hit.call, today, hit.call.prog) : null;
+}
+
+/**
+ * 行の1行の説明。政策の動きの公募・意見募集は、状態の印（hitCall）の横に、締切の日付の1行を足す（lib/updates.ts の callDetail：
+ * 「締切 12月18日（あと13日）」「12月18日で締め切られました」）。同じ公募の制度に、締切より前の手順の期限がまだあれば、そのことも
+ * （過ぎたら、印の「依頼済みの人だけ」で言う）
  */
 export function hitContext(hit: Pick<SearchHit, 'context' | 'call'>, today: string): string {
-  return [hit.context, hit.call ? stageText(hit.call, today, hit.call.prog) : null].filter(Boolean).join(' ・ ');
+  const call = hitCall(hit, today);
+  return [hit.context, call ? callDetail(call) : null].filter(Boolean).join(' ・ ');
 }
 
 export interface RowDate {

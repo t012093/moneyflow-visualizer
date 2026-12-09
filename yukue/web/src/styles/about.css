@@ -148,3 +148,5 @@
   .about .src-card .srcl{margin-top:8px}
 }
 @media (prefers-reduced-motion:reduce){.about .about-fold > summary::before,.about .credit-docs > summary::before,.about .about-fd > summary::before{transition:none}}
+/* AIの札の説明の中で、札そのものを見せる（画面の札と同じ形：styles/updates.css の .up-ai） */
+.about-ai{display:inline-flex;flex-wrap:wrap;gap:4px 6px;margin-right:8px;vertical-align:1px}

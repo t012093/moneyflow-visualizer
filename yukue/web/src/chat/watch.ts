@@ -10,7 +10,7 @@ import { fileNames, fileUnsure, fileWaits, watchNeeds } from '../data/fileState.
 import { callProgram } from '../lib/callProgram.ts';
 import { eventDateLabel } from '../lib/dates.ts';
 import { filterJGrants } from '../lib/jgrants.ts';
-import { isMoving, nextStepName } from '../lib/matters.ts';
+import { hasStages, isMoving, nextStepName } from '../lib/matters.ts';
 import {
   BASIS,
   byDeadline,
@@ -43,8 +43,8 @@ import {
 } from '../lib/watch.ts';
 import type { Matter, OpenPoint, SourceLink } from '../types.ts';
 // AIが整理した点に添える「（AIが整理）」（画面の札・段階の線の札と同じ定数から作ったもの）
-import { AI_ARRANGED_TEXT } from '../components/UpdateBits.tsx';
-import { AI_MARK_TEXT, aiWritten, matterAi, matterCall, matterStepName, safeLinks, stepLabel, type CallState } from '../lib/updates.ts';
+import { AI_ARRANGED_TEXT, AI_MARK_TEXT } from '../lib/aiMark.ts';
+import { aiWritten, matterAi, matterCall, matterStageWord, noStageText, safeLinks, stepLabel, type CallState } from '../lib/updates.ts';
 import { argText } from '../state/route.ts';
 import { retryAct } from './actions.ts';
 import type { ChatContext, ChatReply } from './types.ts';
@@ -286,13 +286,28 @@ const deadlineLine = (d: DeadlineTile, today: string): string => `・${d.ai ? AI
 const callOf = (m: Matter, ctx: ChatContext): CallState | null => matterCall(m, ctx.model.upById, ctx.today, u => callProgram(u, ctx.model));
 
 /**
- * 案件のいまの段階を言う1文。公募・意見募集の段階は、きょうの状態と日付（callOf。
- * 締切を過ぎたら、終わったことと、その日）。それ以外と、締切の日付が分からないものは、状態を言わない段階の名前（「公募」）
+ * 段階の無い案件（段階の情報の無い発表1件。lib/matters.ts の matterFromUpdate）について言う文：発表であることと、その日。
+ * 段階は言わない（ウォッチの案件のカードの1行と同じことば）
  */
-const stepSentence = (m: Matter, ctx: ChatContext): string => callOf(m, ctx)?.sentence ?? `いまは「${matterStepName(m)}」の段階です。`;
+const noStageSentence = (m: Matter, ctx: ChatContext): string => noStageText(m, ctx.today);
 
-/** かっこの中で言う、案件のいまの段階（「意見募集中・12月18日まで」「公募は12月11日で終了」「公募中・12月15日まで・依頼済みの人だけ」「国会審議」） */
-const stepNote = (m: Matter, ctx: ChatContext): string => callOf(m, ctx)?.note ?? matterStepName(m);
+/**
+ * 案件のいまの段階を言う1文。公募・意見募集の段階は、きょうの状態と日付（callOf。
+ * 締切を過ぎたら、終わったことと、その日）。それ以外と、締切の日付が分からないものは、画面と同じ、いまの段階のことば
+ * （lib/updates.ts の matterStage：「政府案を編成中」「参議院で審議中」。公募は状態を言わない「公募」）。段階の無い案件は noStageSentence
+ */
+const stepSentence = (m: Matter, ctx: ChatContext): string => {
+  const call = callOf(m, ctx);
+  if (call) return call.sentence;
+  const word = matterStageWord(m, ctx.model.upById);
+  return word ? `いまは「${word}」の段階です。` : noStageSentence(m, ctx);
+};
+
+/**
+ * かっこの中で言う、案件のいまの段階（「意見募集中・12月18日まで」「公募は12月11日で終了」「公募中・12月15日まで・依頼済みの人だけ」
+ * 「参議院で審議中」）。段階の無い案件は「発表」
+ */
+const stepNote = (m: Matter, ctx: ChatContext): string => callOf(m, ctx)?.note ?? matterStageWord(m, ctx.model.upById) ?? '発表';
 
 /**
  * まだ決まっていない点を引く1行（「・規模」「・規模（総額）：発表で「未定」とされている…」）。点を引く答えの行は、どれもここで作る。
@@ -300,10 +315,92 @@ const stepNote = (m: Matter, ctx: ChatContext): string => callOf(m, ctx)?.note ?
  */
 const pointLine = (o: Pick<OpenPoint, 'by'>, text: string): string => `・${text}${o.by === 'ai' ? AI_ARRANGED_TEXT : ''}`;
 
+/**
+ * 手続きのことばの一覧（話題の名前ではない）。データの段階の名前（案件の steps、動きの段階の steps と label。processTerms）に無いが、
+ * どの案件にもある手続きの名前。これだけを言った頼み（「見直しが決まったら教えて」）は、どの案件のことでもない
+ */
+const PROCESS_WORDS: readonly string[] = ['見直し', '検討会', '審議会', '施行期日', '基本方針', 'パブリックコメント', 'パブコメ', '結果'];
+
+/** 手続きのことばだけで頼まれたときの、待ち受けの答えの2行目 */
+export const PROCESS_ONLY_LINE = '手続きや段階のことばだけで、どの案件の名前でもないので、案件は決めずに、このことばで待ち受けます。';
+
+/** 手続きのことば：データの段階の名前と、その状態を言わない呼び名（「公募中」→「公募」）と、PROCESS_WORDS。長いものから */
+const processCache = new WeakMap<object, string[]>();
+function processTerms(model: ChatContext['model']): string[] {
+  const hit = processCache.get(model);
+  if (hit) return hit;
+  const steps = [...model.matters.flatMap(m => m.steps), ...model.updates.flatMap(u => (u.stage ? [...u.stage.steps, u.stage.label] : []))];
+  const terms = [...new Set([...steps, ...steps.map(stepLabel), ...PROCESS_WORDS].map(w => w.normalize('NFKC').toUpperCase()).filter(w => w.length >= 2))].sort(
+    (a, b) => b.length - a.length
+  );
+  processCache.set(model, terms);
+  return terms;
+}
+
+/**
+ * 頼みの言い方（standPhrase）が、手続きのことばだけか。待ち受けの読み方（readCond）が種類・対象・地域として読んだ部分を除いた
+ * ことばの、どれもが、手続きのことば（processTerms）とつなぎの字だけでできているとき。そのときは、どの案件の名前でもないので、
+ * 名前から案件を決めず、待ち受けにする（ことばが1つも無いときは、これまでどおり）
+ */
+function processOnly(p: string, ctx: ChatContext): boolean {
+  const words = p ? readCond(p).words : [];
+  if (!words.length) return false;
+  const terms = processTerms(ctx.model);
+  return words.every(w => {
+    let rest = w.normalize('NFKC').toUpperCase();
+    for (const t of terms) rest = rest.split(t).join('|');
+    return /^[|のとやか、・\s]*$/.test(rest);
+  });
+}
+
+/** 名前の中のかっこ書き（「（老齢）」「(第4回)」）。全角・半角どちらも */
+const BRACKET = /[（(][^（）()]*[）)]/g;
+/** 名前をくらべる形（全角・半角と大文字・小文字をそろえ、空白を除く） */
+const nameKey = (s: string): string => s.normalize('NFKC').toUpperCase().replace(/\s/g, '');
+
+/**
+ * 名前から決めた案件 m と、かっこ書きを除いた題が同じ、ほかの案件・段階の付いた動き（pickMatter がさがす先と同じ：ウォッチ中の案件、
+ * 案件の一覧、まだどの案件にも入っていない段階の付いた動き）。言い方のかっこ書きを、除いた形と、そのままの形の両方でくらべる：
+ * 言い方にかっこ書きがあり、それを題に持つものが1つだけなら、それ。無ければ（かっこ書きを言わなかった・どれの題にも無い）、
+ * かっこ書きを除いた題が同じものが2つ以上あるとき、どれとも決めない（null と、その題の並び）
+ */
+function bracketTwins(m: Matter, typed: string, ctx: ChatContext): { pick: Matter | null; twins: Matter[] } {
+  const stem = nameKey(m.title).replace(BRACKET, '');
+  if (stem === nameKey(m.title)) return { pick: m, twins: [] };
+  const { model, state } = ctx;
+  const seen = new Set<string>();
+  const all = [...state.watch.matters.map(w => model.matterOf(w.id)), ...model.matters, ...model.updates.filter(u => u.stage && !u.noise).map(u => model.matterOf(model.matterIdOf(u.id)))]
+    .filter((x): x is Matter => !!x && !seen.has(x.id) && !!seen.add(x.id))
+    .filter(x => nameKey(x.title).replace(BRACKET, '') === stem);
+  if (all.length < 2) return { pick: m, twins: [] };
+  const said = nameKey(typed).match(BRACKET) ?? [];
+  const withSaid = said.length ? all.filter(x => said.every(b => nameKey(x.title).includes(b))) : [];
+  return withSaid.length === 1 ? { pick: withSaid[0] ?? null, twins: [] } : { pick: null, twins: all };
+}
+
 /** 「〜が決まったら教えて」：案件をウォッチに足す。名前がなければ、いま開いている項目のこととして読む */
 function matterAnswer(q: string, ctx: ChatContext): ChatReply | null {
-  const x = standPhrase(q).replace(/[\s、「」]/g, '');
+  // 「、」は残す（名前を区切る字：nameScorer の NAME_SEP。「医薬品、医療機器」は2つの語として読む）
+  const p = standPhrase(q);
+  const x = p.replace(/[\s「」]/g, '');
   const quoted = /「(.+?)」/.exec(q)?.[1];
+  // 手続きのことばだけ（「見直し」「意見募集」「閣議決定」）なら、名前からも、未定の点からも、案件を決めない（待ち受けにする：watchAnswer）。
+  // 開いている項目の案件の未定の点なら、その案件（「この件」と同じ）
+  const proc = !quoted && processOnly(p, ctx);
+  const named = proc ? null : (x && pickMatter(x, quoted, 3, ctx)) || null;
+  // かっこ書きを除くと同じ題が2つ以上あり、言い方のかっこ書きで1つに決まらなければ、どれとも決めず、そう言う
+  const br = named && !quoted ? bracketTwins(named, x, ctx) : { pick: named, twins: [] };
+  if (br.twins.length) {
+    // 言い方の例は、並べた題のはじめのものの、終わりのかっこ書き（「（第4回）」「（老齢）」。どの題にも無い例は出さない）
+    const eg = br.twins[0]?.title.match(BRACKET)?.at(-1);
+    return {
+      text: [
+        `「${standPhrase(q)}」に当たる案件が、${br.twins.length}件あります（かっこの中だけがちがいます）。どれのことか決められないので、ウォッチには足していません。`,
+        ...br.twins.map(m => `・${titleOf(m, ctx)}`),
+        eg ? `かっこの中まで入れて（「…${eg}」のように）、もう一度聞いてください。` : 'かっこの中まで入れて、もう一度聞いてください。'
+      ].join('\n')
+    };
+  }
   const cm = ctxMatter(ctx);
   const pts = (m: Matter): OpenPoint[] => (m.open ?? []).filter(o => mentionsPoint(q, o));
   /** 名前も開いている項目もないとき：ウォッチ中の案件と一覧の案件のうち、言われた未定の点を持つものが1つだけなら、それ */
@@ -313,7 +410,7 @@ function matterAnswer(q: string, ctx: ChatContext): ChatReply | null {
     const found = ids.map(id => model.matterOf(id)).filter((x): x is Matter => !!x && pts(x).length > 0);
     return found.length === 1 ? (found[0] ?? null) : null;
   };
-  const m = vague(x) && cm ? cm : (x && pickMatter(x, quoted, 3, ctx)) || (cm && pts(cm).length ? cm : null) || byPoint();
+  const m = vague(x) && cm ? cm : br.pick || (cm && pts(cm).length ? cm : null) || (proc ? null : byPoint());
   if (!m) return null;
   const was = isWatched(ctx, m.id);
   // すでにウォッチしていても、このタブの中だけなら（保存できていない）、知らせる約束は言わない
@@ -433,7 +530,9 @@ export function watchAnswer(q: string, ctx: ChatContext): ChatReply | null {
     const c = p ? readCond(p, state.pf) : null;
     // ことばから種類も対象も地域も読めず、言い方をつなぎのことばで分けただけのことばしか無ければ（どのつなぎのことばでも同じ：readsNothing）、
     // 案件の名前として聞かれたとみなす。話題の「子育て」が言う対象（子育て世帯）と、マイページの対象は、言い方から読んだものとは数えない
-    if ((set || follow) && (!c || readsNothing(c, p))) {
+    // ただし、手続きのことばだけのとき（「見直し」「閣議決定」：processOnly）は、どの案件の名前でもないので、そのことばで待ち受ける（そう言う）
+    const proc = (set || follow) && processOnly(p, ctx);
+    if ((set || follow) && !proc && (!c || readsNothing(c, p))) {
       return { text: 'どの案件のことか、分かりませんでした。案件の名前を入れるか、「政策の動き」で項目を開いてから、もう一度聞いてください。' };
     }
     if (!c) return { text: standHelp(ctx), action: { label: 'ウォッチを開く', run: { kind: 'watch', target: 'w-stand' } } };
@@ -454,7 +553,12 @@ export function watchAnswer(q: string, ctx: ChatContext): ChatReply | null {
     const names = hits.slice(0, 3).map(h => `・${h.c.ai ? AI_MARK_TEXT : ''}${h.c.title}`);
     // 前の読み方で保存した近い条件は、入れたことばとちがうことがある。そのときは、ちがいも言う（ウォッチの札と同じ一言）
     const gap = near ? gapNote(near, x => hitsOf(x, model.watchIndex, today, model.themeName).length, state.pf) : null;
-    const head = [`${near ? 'すでに、近い条件で待ち受けています' : '待ち受けに足しました'}：「${s.q}」`, ...condLines(s, model.themeName), ...(gap ? [gap] : [])];
+    const head = [
+      `${near ? 'すでに、近い条件で待ち受けています' : '待ち受けに足しました'}：「${s.q}」`,
+      ...(proc ? [PROCESS_ONLY_LINE] : []),
+      ...condLines(s, model.themeName),
+      ...(gap ? [gap] : [])
+    ];
     // 受付中の補助金がまだ届いていない・読めなかったら、いま合うものの数に入っていないと言う（0件とは言わない）
     const grants = grantsLate(ctx);
     // 対象を条件にしていて、だれ向けかがデータに書かれていないものも合っていれば、その数も言う（ウォッチの札と同じ一言）
@@ -580,7 +684,11 @@ export function watchAnswer(q: string, ctx: ChatContext): ChatReply | null {
   // 公募・意見募集は「「題」の意見募集は12月18日で締め切られました。」のように、きょうの状態と日付（同じ公募の制度の手順の期限も：callOf）
   const call = callOf(m, ctx);
   const lines = [
-    call ? `${titleOf(m, ctx)}の${call.sentence}` : `${titleOf(m, ctx)}は、いま「${matterStepName(m)}」の段階です。`,
+    call
+      ? `${titleOf(m, ctx)}の${call.sentence}`
+      : hasStages(m)
+        ? `${titleOf(m, ctx)}は、いま「${matterStageWord(m, model.upById)}」の段階です。`
+        : `${titleOf(m, ctx)}は、${noStageSentence(m, ctx)}`,
     'これまでの動き',
     ...[...m.events]
       .reverse()
@@ -596,8 +704,9 @@ export function watchAnswer(q: string, ctx: ChatContext): ChatReply | null {
   else lines.push('まだ決まっていないこと', ...m.open.map(o => pointLine(o, `${o.q}：${BASIS[o.basis]}${o.due ? `（目安：${o.due}）` : ''}`)));
   // 次の節目も、案件のファイルを読み込んでから（上の1行で言う）
   if (!late) {
+    // 段階の無い案件は、次の段階も最後の段階も言わない（段階の情報が無い）
     if (m.next) lines.push(`次の節目：${m.next.what}`, `時期の目安：${m.next.when}`);
-    else lines.push(nx && isMoving(m) ? `次の段階：${stepLabel(nx)}（時期は、まだ示されていません）` : nx ? 'この先の段階には進まない見込みです。' : '最後の段階まで進んでいます。');
+    else if (hasStages(m)) lines.push(nx && isMoving(m) ? `次の段階：${stepLabel(nx)}（時期は、まだ示されていません）` : nx ? 'この先の段階には進まない見込みです。' : '最後の段階まで進んでいます。');
   }
   const watched = isWatched(ctx, m.id);
   // 案件のファイルを待っている・読めなかったときは、ウォッチしている案件と同じものかを確かめられないので、「まだウォッチしていません」とは言わない

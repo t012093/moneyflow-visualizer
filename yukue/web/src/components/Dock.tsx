@@ -327,12 +327,15 @@ export function Dock() {
           <Ic name="x" />
         </button>
       </header>
-      {/* 画面の名前の終わりが、AIが書いた動きの題なら、そのすぐあとに札（題と同じ行に続ける） */}
+      {/*
+       * 画面の名前の終わりが、AIが書いた動きの題なら、そのすぐあとに札（題と同じ行に続ける）。リンクやボタンの外なので、札そのものが
+       * 札の説明（「このサイトについて」）へのリンク。押したら、設定へのリンクと同じく、本文にかぶせて開いていれば閉じる（toMe）
+       */}
       <p className="ctx">
         いま見ている画面：
         <b>
           {screenLabel(model, st)}
-          {screenAi(model, st) && <AiTag />}
+          {screenAi(model, st) && <AiTag link onClick={toMe} />}
         </b>
       </p>
       <div

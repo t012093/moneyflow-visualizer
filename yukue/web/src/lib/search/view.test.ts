@@ -15,6 +15,7 @@ import {
   groupPlan,
   groupSources,
   hiddenOf,
+  hitCall,
   hitContext,
   latePart,
   lateState,
@@ -255,15 +256,20 @@ describe('見つからなかったときの次の手', () => {
 
 describe('政策の動きの行：公募・意見募集の、きょうの状態', () => {
   const stage = { steps: ['検討', '意見募集', '決定', '開始'], index: 1, label: '意見募集' };
-  it('締切までは「意見募集中（…まで）」、過ぎたら「…で終了」。ほかの行は説明のまま', () => {
+  it('状態は札（hitCall：締切までは「意見募集中」、過ぎたら「意見募集は終了」）、説明には締切の日付の1行（政策の動きの行と同じ）。ほかの行は説明のまま', () => {
     const hit = { context: '厚生労働省', call: { stage, deadline: '2026-12-18' } };
-    expect(hitContext(hit, '2026-12-04')).toBe('厚生労働省 ・ 意見募集中（12月18日まで）');
-    expect(hitContext(hit, '2026-12-18')).toBe('厚生労働省 ・ 意見募集中（きょうまで）');
-    expect(hitContext(hit, '2026-12-19')).toBe('厚生労働省 ・ 意見募集は12月18日で終了');
-    expect(hitContext(hit, '2027-02-04')).toBe('厚生労働省 ・ 意見募集は2026年12月18日で終了');
-    expect(hitContext({ context: '厚生労働省', call: { stage } }, '2026-12-19')).toBe('厚生労働省 ・ 意見募集');
-    expect(hitContext({ context: '内閣 ・ 衆議院で審議中' }, '2026-12-19')).toBe('内閣 ・ 衆議院で審議中');
-    expect(hitContext({ context: '', call: { stage, deadline: '2026-12-18' } }, '2026-12-19')).toBe('意見募集は12月18日で終了');
+    expect(hitCall(hit, '2026-12-04')?.word).toBe('意見募集中');
+    expect(hitContext(hit, '2026-12-04')).toBe('厚生労働省 ・ 締切 12月18日（あと14日）');
+    expect(hitContext(hit, '2026-12-18')).toBe('厚生労働省 ・ 締切 12月18日（きょうまで）');
+    expect(hitCall(hit, '2026-12-19')?.word).toBe('意見募集は終了');
+    expect(hitContext(hit, '2026-12-19')).toBe('厚生労働省 ・ 12月18日で締め切られました');
+    expect(hitContext(hit, '2027-02-04')).toBe('厚生労働省 ・ 2026年12月18日で締め切られました');
+    // 締切の日付が無ければ、状態は言わない（札も日付も出さない。段階の印のことば「意見募集」だけ）
+    const bare = { context: '厚生労働省', call: { stage } };
+    expect(hitCall(bare, '2026-12-19')).toBeNull();
+    expect(hitContext(bare, '2026-12-19')).toBe('厚生労働省');
+    expect(hitContext({ context: '内閣' }, '2026-12-19')).toBe('内閣');
+    expect(hitContext({ context: '', call: { stage, deadline: '2026-12-18' } }, '2026-12-19')).toBe('12月18日で締め切られました');
   });
 });
 

@@ -42,8 +42,10 @@
  *          （320px・390px は、読み込めなかったとき・まだ集めていないときの最初の画面も。「もう一度読み込む」は折り返して、
  *          44px の高さで、文字がボタンの内側の余白に食いこまない）、動きを減らす設定。
  *          公募の動きの行：同じ公募の制度に締切より前の手順の期限があれば、時計を期限の前の日と次の日にして、
- *          期限までは「…まで（あと…日）」、過ぎたら「依頼済みの人だけ」（制度の行と同じことば）。
- *          政策の動きの行の段階：段階の無い制度の発表は発表元だけ、閣議で決めた制度の案件はデータの段階の呼び名（決める前の段階は言わない）、
+ *          状態の札「公募中」と「締切 …（あと…日）」に続けて、期限までは「…まで（あと…日）」、過ぎたら札「依頼済みの人だけ」
+ *          （制度の行と同じことば）。
+ *          政策の動きの行の段階：段階の無い制度の発表は発表元だけ（段階の印も無い）、閣議で決めた制度の案件は段階の印のことばが
+ *          データの段階の呼び名（決める前の段階は言わない）、
  *          閣議で配っただけの資料は発表元だけ（定例の発表も出す、で見る）。
  * 測るのは、サイトの書体が入った状態（scripts/lib/faces.cjs）。代わりの書体（書体のスタイルシートを空で答える）でも、
  * 320px と 1440px で、はみ出しをもう一度見回す。
@@ -1257,7 +1259,8 @@ async function run() {
    * ---------- 公募の動きの行：同じ公募の制度の、締切より前に済ませる手順の期限（時計を、期限の前の日と次の日に） ----------
    * 同じ公募の人が確かめた制度（lib/callProgram.ts：同じJグランツの補助金のページか、同じ公式・申請のページで、しかも同じ回。
    * 制度の締切が動きの締切と同じ日）に手順の期限があれば、
-   * 動きの行は「公募中（…まで）」のあとに、期限までは「…の発行依頼は…まで（あと…日）」、過ぎたら「依頼済みの人だけ」。
+   * 動きの行は、状態の札「公募中」と締切の日付の1行（「締切 12月15日（あと11日）」。lib/updates.ts の callDetail）のあとに、
+   * 期限までは「…の発行依頼は…まで（あと…日）」、過ぎたら札の横に「依頼済みの人だけ」の札（components/UpdateBits.tsx の CallChip）。
    * 制度の行も、同じ日に同じことば（制度をさがすと同じ）。期限の前の日は、いちばん狭い幅（320px）でも見る：行の日付・残りの日数・
    * 短いかっこ書き（.up-nw）は、行が折り返しても途中で折れない（1つの四角に収まる）
    */
@@ -1315,11 +1318,17 @@ async function run() {
             const a = document.querySelector(`#v-search a.sx-row[href="${h}"]`);
             // 行の文の、折らないことば（components/UpdateBits.tsx の KeepDates）と、そのうち2つ以上の四角に割れたもの
             const nws = a ? [...a.querySelectorAll('.sx-c .up-nw')] : [];
-            return a ? { c: (a.querySelector('.sx-c') || {}).textContent || '', all: a.textContent, nw: nws.map(x => x.textContent), broken: nws.filter(x => x.getClientRects().length !== 1).map(x => x.textContent) } : null;
+            // 状態の札（段階の印 .sg の中の .up-st。公募中・依頼済みの人だけ）
+            const chips = a ? [...a.querySelectorAll('.sx-c .sg .up-st')].map(x => x.textContent.trim()) : [];
+            return a ? { c: (a.querySelector('.sx-c') || {}).textContent || '', chips, all: a.textContent, nw: nws.map(x => x.textContent), broken: nws.filter(x => x.getClientRects().length !== 1).map(x => x.textContent) } : null;
           }, href);
         const up = await rowOf(`#updates/${encodeURIComponent(u.id)}`);
-        const want = `公募中（${dlOn(u.deadline, day)}まで）・${passed ? '依頼済みの人だけ' : nextText(next)}`;
-        check(where, `さがす：公募の動きの行は「${want}」`, !!up && up.c.includes(want), up);
+        // 「公募中（…まで）」の言い方はしない。札のあとの読み上げの一言（「（4段階のうち2段階め）」）は、その言い方ではない
+        const left = daysUntil(day, u.deadline);
+        const dl = `締切 ${dlOn(u.deadline, day)}（${left === 0 ? 'きょうまで' : `あと${left}日`}）`;
+        const want = passed ? dl : `${dl} ・ ${nextText(next)}`;
+        const chips = passed ? ['公募中', '依頼済みの人だけ'] : ['公募中'];
+        check(where, `さがす：公募の動きの行は、状態の札「${chips.join('」「')}」と「${want}」（「公募中（…まで）」の言い方はしない）`, !!up && up.chips.join('|') === chips.join('|') && up.c.includes(want) && !/公募中（[^）]*まで）/.test(up.c) && (passed || !up.c.includes('依頼済みの人だけ')), up);
         // 期限まえは「（12月15日まで）」「12月4日」「（あと1日）」、過ぎたあとは「（12月15日まで）」
         check(where, 'さがす：公募の動きの行の日付・残りの日数・短いかっこ書きは、途中で折れない（「12月 / 4日」「（あと / 1日）」と分けない）', !!up && up.nw.length >= (passed ? 1 : 3) && up.broken.length === 0, up && { nw: up.nw, broken: up.broken });
         const prLabel = passed ? 'さがす：同じ公募の制度の行も「依頼済みの人だけ」（同じ日に同じことば）' : 'さがす：同じ公募の制度の行も、同じ期限まで（「依頼済みの人だけ」とは言わない）';
@@ -1339,8 +1348,9 @@ async function run() {
    * ---------- 政策の動きの行の段階：データに段階があるときだけ、その呼び名 ----------
    * 段階は、このサイトが「いまこの段階です」と言うこと。収集の規則は、題か説明に段階を言うことばがあるときと、閣議で決めた案件にだけ
    * 段階を付ける（collector/src/classify.ts。前は、分からない制度の発表にも「検討」を付けていた）。
-   * 段階の無い制度の発表の行の説明は、発表元だけ（「・」も段階の名前も付けない）。閣議で決めた・了解した制度の案件
-   * （説明が「…の閣議で決定されました。」「…の閣議で了解されました。」）の行は、データの段階の呼び名で、決める前の段階（検討・意見募集）は言わない
+   * 段階の無い制度の発表の行の説明は、発表元だけ（段階の印も、「・」も段階の名前も付けない）。閣議で決めた・了解した制度の案件
+   * （説明が「…の閣議で決定されました。」「…の閣議で了解されました。」）の行は、段階の印（components/UpdateBits.tsx の StageMark：
+   * ことばの札 .sg-w と段階の位置の点 .sg-d）のことばが、データの段階の呼び名で、決める前の段階（検討・意見募集）は言わない。説明は発表元だけ
    */
   {
     const where0 = '政策の動きの行の段階';
@@ -1363,22 +1373,24 @@ async function run() {
         await page.waitForSelector(sel, { timeout: 15000 }).catch(() => {});
         return page.evaluate(s => {
           const a = document.querySelector(s);
-          // 種類の札（.sx-b）と、そのあとの説明（発表元・段階）を分けて読む
+          // 種類の札（.sx-b）、段階の印（.sg のことばの札と点の数）、そのあとの説明（発表元）を分けて読む
           const part = q => ((a.querySelector(q) || {}).textContent || '').trim();
-          return a ? { b: part('.sx-c > .sx-b'), c: part('.sx-c > span:not(.sx-b):not(.sx-st)'), all: a.textContent } : null;
+          return a ? { b: part('.sx-c > .sx-b'), sg: a.querySelectorAll('.sx-c .sg').length, w: part('.sx-c .sg .sg-w'), dots: a.querySelectorAll('.sx-c .sg .sg-d i').length, c: part('.sx-c > span:not(.sx-b):not(.sx-st):not(.sg)'), all: a.textContent } : null;
         }, sel);
       };
       if (bare) {
         const row = await contextOf(bare);
-        check(where, `さがす：段階の無い制度の発表の行は、発表元だけ（${bare.id}）`, !!row && row.b === '制度' && row.c === bare.ministry.trim() && !row.all.includes('段階'), row);
+        check(where, `さがす：段階の無い制度の発表の行は、発表元だけ（段階の印も無い。${bare.id}）`, !!row && row.b === '制度' && row.sg === 0 && row.c === bare.ministry.trim() && !row.all.includes('段階'), row);
       }
       if (decided) {
         const row = await contextOf(decided);
-        check(where, `さがす：閣議で決めた制度の案件の行は、データの段階の呼び名（${decided.id}：${decided.stage ? decided.stage.label : 'なし'}）`, !!row && !!decided.stage && row.b === '制度' && row.c === `${decided.ministry} ・ ${decided.stage.label}`, row);
+        // 属する案件がその段階にまだ着いていなければ「…に向けて進行中」（lib/updates.ts の updateStage）。どちらでも、決める前の段階は言わない
+        const lbl = decided.stage ? decided.stage.label : '';
+        check(where, `さがす：閣議で決めた制度の案件の行は、段階の印のことばがデータの段階の呼び名で、点は段階の数（${decided.id}：${lbl || 'なし'}）`, !!row && !!decided.stage && row.b === '制度' && row.sg === 1 && (row.w === lbl || row.w === `${lbl}に向けて進行中`) && row.dots === decided.stage.steps.length && row.c === decided.ministry.trim(), row);
       }
       if (handed) {
         const row = await contextOf(handed, true);
-        check(where, `さがす：閣議で配った資料の行は、発表元だけ（${handed.id}）`, !!row && !handed.stage && row.c === handed.ministry.trim() && !/段階|決定/.test(row.all), row);
+        check(where, `さがす：閣議で配った資料の行は、発表元だけ（段階の印も無い。${handed.id}）`, !!row && !handed.stage && row.sg === 0 && row.c === handed.ministry.trim() && !/段階|決定/.test(row.all), row);
       }
       await noOverflowSimple(page, where, check);
       check(where, 'コンソールにエラーや警告がない', errors.length === 0, errors.slice(0, 5));

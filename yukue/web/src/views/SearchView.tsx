@@ -19,7 +19,7 @@ import { SrcLink } from '../components/Bits.tsx';
 import { FileNote } from '../components/FileNote.tsx';
 import { Ic, type IconName } from '../components/Icons.tsx';
 import { focusAdded } from '../components/viewFocus.ts';
-import { AiTag, KeepDates } from '../components/UpdateBits.tsx';
+import { AiTag, KeepDates, StageMark } from '../components/UpdateBits.tsx';
 import { fileUnsure } from '../data/fileState.ts';
 import { LongWaitNote, bigDataWait } from '../components/LongWait.tsx';
 import { loadCatalog, loadRsIndex, loadRsPayees, useLazy, type Lazy } from '../data/lazy.ts';
@@ -42,6 +42,7 @@ import {
   groupPlan,
   groupSources,
   hiddenOf,
+  hitCall,
   hitContext,
   latePart,
   lateState,
@@ -860,8 +861,9 @@ function WaitGroup({ block, retry }: { block: WaitBlock; retry: (kind: SearchKin
 /** 1件の行。行ぜんたいが1つのリンク */
 function Row({ hit, terms, today, maxYen }: { hit: SearchHit; terms: readonly string[]; today: string; maxYen: number }) {
   const date = rowDate(hit, today);
-  // 政策の動きの公募・意見募集は、きょうの状態と日付（締切を過ぎたら「…で終了」）
+  // 政策の動きの公募・意見募集は、きょうの状態の札（CallChip）と締切の日付の1行（締切を過ぎたら「…で締め切られました」）
   const context = hitContext(hit, today);
+  const call = hitCall(hit, today);
   // 予算の項目は、お金の流れと同じ文字（rowAmount）
   const yen = rowAmount(hit);
   const pct = barPercent(hit.yen, maxYen);
@@ -879,9 +881,11 @@ function Row({ hit, terms, today, maxYen }: { hit: SearchHit; terms: readonly st
             </>
           )}
         </span>
-        {(hit.badge || context) && (
+        {(hit.badge || context || hit.stage) && (
           <span className="sx-c">
             {hit.badge && <Badge badge={hit.badge} />}
+            {/* 段階の印（政策の動きの行・ウォッチと同じ形とことば。公募・意見募集は、きょうの状態の札） */}
+            {hit.stage && <StageMark st={hit.stage} call={call} />}
             {/* 日付・短いかっこ書き・残りの日数は、狭い画面でも途中で折らない（「12月 / 4日」と分けない） */}
             {context && (
               <span>
@@ -896,7 +900,7 @@ function Row({ hit, terms, today, maxYen }: { hit: SearchHit; terms: readonly st
           </span>
         )}
       </span>
-      {(yen || hit.noYen || date || hit.steps) && (
+      {(yen || hit.noYen || date) && (
         <span className="sx-v">
           {yen && (
             <>
@@ -916,13 +920,6 @@ function Row({ hit, terms, today, maxYen }: { hit: SearchHit; terms: readonly st
               <span aria-hidden="true">{date.text}</span>
               <span className="sr">{date.long}</span>
             </time>
-          )}
-          {hit.steps && (
-            <span className="steps" aria-hidden="true">
-              {Array.from({ length: hit.steps.n }, (_, i) => (
-                <i key={i} className={i < hit.steps!.cur ? 'on' : i === hit.steps!.cur ? 'cur' : undefined} />
-              ))}
-            </span>
           )}
         </span>
       )}

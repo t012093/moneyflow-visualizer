@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { matter, update } from '../test/fixtures.ts';
-import { buildMatterIndex, deriveMatters, isDeciding, isMoving, matterFromUpdate, stoppedWord } from './matters.ts';
+import { buildMatterIndex, deriveMatters, hasStages, isDeciding, isMoving, matterFromUpdate, nextStepName, stoppedWord } from './matters.ts';
 
 const LAW = ['検討', '閣議決定', '国会審議', '成立', '公布', '施行'];
 const BUDGET = ['概算要求', '政府案', '国会審議', '成立', '執行', '決算'];
@@ -56,10 +56,14 @@ describe('動き1件から作る、いちばん小さい案件', () => {
     expect(hosei).toMatchObject({ origin: 'curated', amount: '規模は未公表', qa: { what: '追加の支出が上乗せされる見通し。' } });
   });
 
-  it('段階のない発表は「発表」の1段だけ。種類は「制度」として持つ', () => {
+  it('段階のない発表は段階を持たない（「発表」の1段のような段階を作らない）。種類は「制度」として持つ', () => {
     const m = matterFromUpdate(byId.get('mof:1')!);
-    expect(m).toMatchObject({ steps: ['発表'], cur: 0, type: 'system' });
+    expect(m).toMatchObject({ steps: [], cur: 0, type: 'system' });
+    expect(hasStages(m)).toBe(false);
+    // 最後の段階まで進んだようにも、動いているようにも読まない
+    expect([isMoving(m), nextStepName(m)]).toEqual([false, null]);
     expect(m.events[0]).toMatchObject({ date: '2026-11-21', at: 0, text: '検討会を開いた。' });
+    expect(hasStages(matterFromUpdate(updates[0]!))).toBe(true);
   });
 
   it('段階の番号が範囲の外なら、端にそろえる', () => {

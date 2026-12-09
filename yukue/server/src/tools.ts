@@ -464,6 +464,29 @@ function stageFields(u: UpdateItem, today: string): Record<string, string | numb
   };
 }
 
+/**
+ * 案件のいまの段階。画面と同じ読み方とことば（web/src/lib/updates.ts の matterStage）：cur は、着いた段階のうち、いちばん先のもの。
+ * cur より先の段階に出来事があれば、そのうちいちばん先の段階へ向けて進めているところ（toward。まだ着いていない）。
+ * ことば（word）は、立っている段階の、案件の動き（案件と同じIDの動きと、ひも付いた動き）の段階の呼び名のうち、いちばん新しいもの
+ * （「政府案を編成中」「参議院で審議中」）。無ければ段階の名前で、進めている段階なら「…に向けて進行中」（着いたように読ませない）
+ */
+function matterNow(data: DataStore, m: Matter): { word: string | null; reached: number; toward: number | null } {
+  const n = m.steps.length;
+  if (!n) return { word: null, reached: 0, toward: null };
+  const reached = Math.min(n - 1, Math.max(0, Math.round(Number.isFinite(m.cur) ? m.cur : 0)));
+  const ahead = m.events.filter(e => Number.isInteger(e.at) && e.at > reached && e.at < n).map(e => e.at);
+  const toward = ahead.length ? Math.max(...ahead) : null;
+  const at = toward ?? reached;
+  const up = data.updates();
+  const own = [m.id, ...m.updateIds]
+    .map(id => up?.byId.get(id))
+    .filter((u): u is UpdateItem => !!u?.stage && u.stage.index === at && u.stage.steps[at] === m.steps[at])
+    .sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0))[0];
+  const step = stepName(m.steps[at]) ?? '';
+  const label = own?.stage ? (stepName(own.stage.label.trim() || step) ?? step) : step;
+  return { word: toward != null && label === step ? `${step}に向けて進行中` : label, reached, toward };
+}
+
 /** 案件のいまの段階が公募・意見募集のとき、その段階の動き（案件と同じIDの動き、ひも付いた動き）の締切から決めた、きょうの状態 */
 function matterCall(data: DataStore, m: Matter, today: string): Omit<CallNow, 'stage'> | null {
   if (!CALL_STEP[m.steps[m.cur] ?? '']) return null;
@@ -494,14 +517,17 @@ function updateLite(data: DataStore, u: UpdateItem, today: string) {
 }
 
 function matterLite(data: DataStore, m: Matter, today: string) {
+  // いまの段階のことばは、画面と同じ（matterNow）。進めている段階（まだ着いていない）があれば、着いた段階も添える
+  const now = matterNow(data, m);
   return {
     id: m.id,
     title: m.title,
     type: TYPE_NAMES[m.type] ?? m.type,
     theme: themeName(data, m.theme),
-    stage: stepName(m.steps[m.cur]),
+    stage: now.word,
+    ...(now.toward != null ? { reached: stepName(m.steps[now.reached]) } : {}),
     ...matterCall(data, m, today),
-    progress: `${m.cur + 1}/${m.steps.length}`,
+    progress: `${now.reached + 1}/${m.steps.length}`,
     updatedAt: m.updatedAt,
     ...(m.next ? { next: { what: m.next.what, when: m.next.when } } : {}),
     openPoints: m.open?.length ?? 0,
@@ -789,7 +815,7 @@ const getUpdate = tool({
       writtenBy: WRITTEN_BY[u.enriched] ?? u.enriched,
       ...(u.noise ? { routine: true } : {}),
       links: u.links,
-      ...(matter ? { matter: { id: matter.id, title: matter.title, stage: stepName(matter.steps[matter.cur]) } } : {}),
+      ...(matter ? { matter: { id: matter.id, title: matter.title, stage: matterNow(data, matter).word } } : {}),
       sources: dedupeSources([...u.links, ...docs.map(d => ({ name: d.title, url: d.url }))])
     };
   }
@@ -1006,6 +1032,8 @@ const getMatter = tool({
     const m = mt.byId.get(id);
     if (!m) return { found: false, note: 'そのIDの案件は見つかりません。list_matters か search で探してください。', sources: [] };
     const up = data.updates();
+    // いまの段階のことばは、画面と同じ（matterNow）。index は着いた段階。進めている段階があれば、着いた段階の名前も
+    const now = matterNow(data, m);
     const related = m.updateIds.slice(0, 10).flatMap(uid => {
       const u = up?.byId.get(uid);
       return u ? [{ id: u.id, date: u.date, title: u.title }] : [];
@@ -1018,7 +1046,7 @@ const getMatter = tool({
       theme: themeName(data, m.theme),
       origin: m.origin === 'bill' ? '国会の議案から自動で組み立てた' : '人が定義し、動きを自動でひも付けた',
       steps: m.steps.map(stepName),
-      stage: { now: stepName(m.steps[m.cur]), index: m.cur },
+      stage: { now: now.word, index: now.reached, ...(now.toward != null ? { reached: stepName(m.steps[now.reached]) } : {}) },
       ...matterCall(data, m, today),
       ...(m.amount ? { amount: m.amount } : {}),
       ...(m.summary ? { summary: m.summary } : {}),

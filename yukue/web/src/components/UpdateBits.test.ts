@@ -1,15 +1,37 @@
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
+import { AI_MADE } from '../lib/aiMark.ts';
 import { AI_MARK } from '../lib/updates.ts';
 import { CutPast } from './FindBits.tsx';
-import { AiAfter, KeepDates } from './UpdateBits.tsx';
+import { AiAfter, AiHelp, AiTag, KeepDates } from './UpdateBits.tsx';
 
 /** 札を［札］に置きかえた、行の文（札がどの文字のあとに来るか） */
 const lineOf = (text: string, ai?: string | null): string =>
   renderToStaticMarkup(createElement(AiAfter, { text, ai }))
-    .replace(/<span class="tag up-ai"[^>]*>[^<]*<\/span>/g, '［札］')
+    .replace(/<span class="up-ai"[^>]*>[^<]*<\/span>/g, '［札］')
     .replace(/<[^>]+>/g, '');
+
+describe('AIが書いた文の札（AiTag）と、札の説明の1行（AiHelp）', () => {
+  const SUMMARY = 'AIが、発表のページと資料から作った文です';
+
+  it('分類の札（.tag）とは別の形（.up-ai だけ）。リンクやボタンの中に置く札は、リンクにしない', () => {
+    const inside = renderToStaticMarkup(createElement(AiTag));
+    expect(inside).toBe(`<span class="up-ai" title="${SUMMARY}">${AI_MARK}</span>`);
+    expect(inside).not.toMatch(/class="[^"]*\btag\b/);
+  });
+
+  it('ほかの所の札は、札の説明（「このサイトについて」の節）へのリンク。読み上げの名前は、何の札かと、説明を開くこと', () => {
+    const link = renderToStaticMarkup(createElement(AiTag, { link: true }));
+    expect(link).toBe(`<a class="up-ai up-ai-l" href="#about/about-rules" title="${SUMMARY}" aria-label="${AI_MARK}：${SUMMARY}。札の説明を開きます">${AI_MARK}</a>`);
+    // 資料のポイント（AIが作ったもの）の札も、同じ形とリンク
+    expect(renderToStaticMarkup(createElement(AiTag, { kind: 'made', link: true }))).toMatch(new RegExp(`^<a class="up-ai up-ai-l" href="#about/about-rules"[^>]*>${AI_MADE}</a>$`));
+  });
+
+  it('札がリンクの中にある行を開いた先の1行：札のことばと何の札か。終わりに、札のリンクと同じ行き先へのリンク', () => {
+    expect(renderToStaticMarkup(createElement(AiHelp))).toBe(`<p class="ai-help">「${AI_MARK}」の札：${SUMMARY}。<a class="lnk" href="#about/about-rules">札の説明</a></p>`);
+  });
+});
 
 describe('行の中の、AIが書いた題の札（AiAfter）', () => {
   const T = 'AIの題：省令の改正案への意見募集';
@@ -57,7 +79,7 @@ describe('行の中の短いかっこ書きと日付と年度と残りの日数�
   });
 
   it('札を付ける行（AiAfter）でも、日付は折らない。札の位置は変わらない', () => {
-    expect(renderToStaticMarkup(createElement(AiAfter, { text: `${'AIの題'}の締切は12月15日`, ai: 'AIの題' }))).toMatch(/^AIの題<span class="tag up-ai"[^>]*>[^<]*<\/span>の締切は<span class="up-nw">12月15日<\/span>$/);
+    expect(renderToStaticMarkup(createElement(AiAfter, { text: `${'AIの題'}の締切は12月15日`, ai: 'AIの題' }))).toMatch(/^AIの題<span class="up-ai"[^>]*>[^<]*<\/span>の締切は<span class="up-nw">12月15日<\/span>$/);
     expect(lineOf('締切が近づいています（あと9日）')).toBe('締切が近づいています（あと9日）');
   });
 });

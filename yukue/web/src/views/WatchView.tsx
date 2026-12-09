@@ -16,14 +16,15 @@ import { CutPast } from '../components/FindBits.tsx';
 import { Ic, type IconName } from '../components/Icons.tsx';
 import { revealElement } from '../components/reveal.ts';
 import { SaveNote } from '../components/Unsaved.tsx';
-import { AI_ARRANGED_TEXT, AiAfter, AiTag, CallChip, CallCut, KeepDates } from '../components/UpdateBits.tsx';
+import { AiAfter, AiTag, CallChip, CallCut, KeepDates, phraseParts, Phrases, StageMark } from '../components/UpdateBits.tsx';
 import { DeadlineButton, OpenPoints, THEME_SCOPE_NOTE } from '../components/WatchBits.tsx';
 import { isThemeId, typeInfo } from '../content.ts';
 import { fileStatus } from '../data/load.ts';
+import { AI_ARRANGED_TEXT, AI_MARK_TEXT } from '../lib/aiMark.ts';
 import { callProgram } from '../lib/callProgram.ts';
 import { dateTimeLabel, dayLabel, eventDateLabel, leftText, monthDay, shortDate, trackDate } from '../lib/dates.ts';
 import { cutoffOf, shortDate as dayOnly, statusWord } from '../lib/find.ts';
-import { isDeciding, isMoving, nextStepName } from '../lib/matters.ts';
+import { hasStages, isDeciding, isMoving, nextStepName } from '../lib/matters.ts';
 import { prefersReducedMotion } from '../lib/hooks.ts';
 import {
   BASIS,
@@ -61,7 +62,7 @@ import {
   wordLines,
   wordSets
 } from '../lib/watch.ts';
-import { AI_MARK_TEXT, aiWritten, matterAi, matterCall, matterStepName, safeLinks, stepLabel } from '../lib/updates.ts';
+import { aiWritten, callDetail, matterAi, matterCall, matterStage, noStageText, safeLinks, stepLabel } from '../lib/updates.ts';
 import { useApp, useUi } from '../state/context.ts';
 import { argText } from '../state/route.ts';
 import type { Matter, MatterNext, ThemeId } from '../types.ts';
@@ -392,6 +393,7 @@ function AddMatterChip({ m, onAdd }: { m: Matter; onAdd: (id: string) => void })
   // 公募・意見募集の段階なら、きょうの状態と日付（締切を過ぎたら「…で終了」）。
   // 同じ公募の制度に、締切より前の手順の期限があれば、そのことも（政策の動きのカードと同じ。lib/callProgram.ts）
   const call = matterCall(m, model.upById, today, u => callProgram(u, model));
+  const st = matterStage(m, model.upById);
   return (
     // 手順の期限を言い足すと長くなるので、入らなければ状態を題の下の行に（日付と短いかっこ書きは折らない）。
     // 目の印と題（と札）は1つのかたまり（.w-addc-h）にして、題が長くて折り返しても、印は題の横に残す（となりの札と同じ形）
@@ -402,7 +404,17 @@ function AddMatterChip({ m, onAdd }: { m: Matter; onAdd: (id: string) => void })
         <span>{m.title}</span>
         {matterAi(m, model.upById) && <AiTag />}
       </span>
-      <small>{call ? <KeepDates text={call.short} /> : matterStepName(m)}</small>
+      {/* いまの段階の印（政策の動きの行・さがすの行と同じ形とことば）。公募・意見募集は、状態の札と締切の日付 */}
+      {st && (
+        <span className="w-addc-s">
+          <StageMark st={st} call={call} />
+          {call && (
+            <small>
+              <KeepDates text={callDetail(call)} />
+            </small>
+          )}
+        </span>
+      )}
     </button>
   );
 }
@@ -420,7 +432,7 @@ function LaterMatter({ id, title, failed }: { id: string; title: string; failed:
     <div className="panel wm wm-wait" id={`wm-${id}`} tabIndex={-1} aria-busy={!failed}>
       <h3 className="wm-title">
         {title || id}
-        {ai && <AiTag />}
+        {ai && <AiTag link />}
       </h3>
       <p className="d-empty">
         {failed ? 'この案件の中身を読み込めませんでした。' : 'この案件の中身を読み込んでいます…'}
@@ -455,7 +467,7 @@ function GoneMatter({ id, title }: { id: string; title: string }) {
     <div className="panel wm" id={`wm-${id}`} tabIndex={-1}>
       <h3 className="wm-title">
         {title || id}
-        {ai && <AiTag />}
+        {ai && <AiTag link />}
       </h3>
       <p className="d-empty">いまのデータには見当たりません。一覧から外れたか、名前が変わったのかもしれません。</p>
       <div className="up-acts">
@@ -504,21 +516,24 @@ function MatterCard(props: {
 
   return (
     <article className="panel wm" id={`${preview ? 'wa' : 'wm'}-${m.id}`} tabIndex={-1} aria-labelledby={`wmt-${m.id}`}>
+      {/* 上の段：左に種類・分野・公募の状態（狭い画面では左の中で折り返す）、右に「その後は？」（どの幅でも、どの案件でも右上の同じ所） */}
       <header className="wm-top">
-        <span className="up-type">
-          <Ic name={type.i} />
-          {type.n}
-        </span>
-        <span className="wm-th">
-          <Dot color={model.themeVar(m.theme)} />
-          {model.themeName(m.theme)}
-        </span>
-        {call && (
-          <span className="wm-call">
-            <CallChip s={call} />
-            <small>{call.line}</small>
+        <span className="wm-meta">
+          <span className="up-type">
+            <Ic name={type.i} />
+            {type.n}
           </span>
-        )}
+          <span className="wm-th">
+            <Dot color={model.themeVar(m.theme)} />
+            {model.themeName(m.theme)}
+          </span>
+          {call && (
+            <span className="wm-call">
+              <CallChip s={call} />
+              <small>{call.line}</small>
+            </span>
+          )}
+        </span>
         <span className="wm-acts">
           <button
             className="mini"
@@ -548,7 +563,7 @@ function MatterCard(props: {
         </span>
         <h3 className="wm-title" id={`wmt-${m.id}`}>
           {m.title}
-          {ai && <AiTag />}
+          {ai && <AiTag link />}
         </h3>
         {(gist || m.amount) && (
           <p className="wm-gist">
@@ -559,7 +574,12 @@ function MatterCard(props: {
         {/* 同じ公募の制度の、締切より前の手順の期限と、その制度を「制度をさがす」で開くリンク（政策の動きのカードと同じ1行） */}
         {cutProg && <CallCut p={cutProg} today={today} />}
       </header>
-      <StageTrack m={m} seen={seen} today={today} onEvent={i => showIn(`wev-${m.id}-${i}`)} onOpen={() => showIn(`wo-${m.id}`)} />
+      {/* 段階の無い案件（段階の情報の無い発表1件）は、段階の線を描かず、発表であることと、その日を1行で */}
+      {hasStages(m) ? (
+        <StageTrack m={m} seen={seen} today={today} onEvent={i => showIn(`wev-${m.id}-${i}`)} onOpen={() => showIn(`wo-${m.id}`)} />
+      ) : (
+        <p className="wm-ann">{noStageText(m, today)}</p>
+      )}
       <div className="wm-foot">
         <button className="mini wm-open" type="button" aria-expanded={open} aria-controls={logId} onClick={() => setOpen(!open)}>
           内容と経過を見る
@@ -574,7 +594,7 @@ function MatterCard(props: {
       </div>
       <div className="wm-more" id={logId} hidden={!open}>
         <div className="wm-body">
-          <p className="d-sub">内容{ai && <AiTag />}</p>
+          <p className="d-sub">内容{ai && <AiTag link />}</p>
           {m.summary ? <p className="wm-sum">{m.summary}</p> : !qa.length && <p className="d-empty">この案件の要約は、まだありません。</p>}
           {qa.length > 0 && (
             <dl className="qa">
@@ -609,27 +629,30 @@ function MatterCard(props: {
             <OpenPoints m={m} />
           </div>
           <div className="wm-side">
-            <div>
-              <p className="d-sub">次の節目</p>
-              <p className="w-next">
-                {m.next ? (
-                  <>
-                    <span>{m.next.when}</span>
-                    <b>{m.next.what}</b>
-                    {m.next.note && <small>{m.next.note}</small>}
-                  </>
-                ) : stopped ? (
-                  <small>{stopped}</small>
-                ) : nx ? (
-                  <>
-                    <b>{stepLabel(nx)}</b>
-                    <small>次の段階です。日程は、まだ示されていません</small>
-                  </>
-                ) : (
-                  <small>最後の段階まで進んでいます</small>
-                )}
-              </p>
-            </div>
+            {/* 段階の無い案件には、次の節目も最後の段階も言わない（上の1行で、段階の情報が無いと言う） */}
+            {hasStages(m) && (
+              <div>
+                <p className="d-sub">次の節目</p>
+                <p className="w-next">
+                  {m.next ? (
+                    <>
+                      <span>{m.next.when}</span>
+                      <b>{m.next.what}</b>
+                      {m.next.note && <small>{m.next.note}</small>}
+                    </>
+                  ) : stopped ? (
+                    <small>{stopped}</small>
+                  ) : nx ? (
+                    <>
+                      <b>{stepLabel(nx)}</b>
+                      <small>次の段階です。日程は、まだ示されていません</small>
+                    </>
+                  ) : (
+                    <small>最後の段階まで進んでいます</small>
+                  )}
+                </p>
+              </div>
+            )}
             <div>
               <p className="d-sub">これまでの経過</p>
               <ul className="wm-ev">
@@ -643,8 +666,8 @@ function MatterCard(props: {
                         <time dateTime={e.date}>{eventDateLabel(e.date, today)}</time>
                         {fresh && <NewPill />}
                         {fresh ? <b>{e.text}</b> : <span>{e.text}</span>}
-                        {/* 動きの要約から作った出来事の文は、その動きをAIが書いたなら札 */}
-                        {aiWritten(e.updateId ? model.upById.get(e.updateId) : null) && <AiTag />}
+                        {/* 動きの要約から作った出来事の文は、その動きをAIが書いたなら、文のすぐあとに札（札の説明へのリンク） */}
+                        {aiWritten(e.updateId ? model.upById.get(e.updateId) : null) && <AiTag link />}
                         <SrcLinks links={safeLinks(e.links)} />
                       </li>
                     );
@@ -700,100 +723,78 @@ function nextMark(next: MatterNext, step: string): string {
   return next.when.replace(/[（(].*$/, '').trim() || next.when;
 }
 
-/** 行のはじめに来てはいけない字（閉じかっこ・句読点・のばす音・小さい字）。前の字と離さない */
-const NO_START = '、。，．）」』】〕ー・…ぁぃぅぇぉっゃゅょゎァィゥェォッャュョヮヵヶ';
-/**
- * 句の切れ目（折れ目を置くところ）。ここ以外では折らない：
- *   ・句を終える助詞（を・に・は・が・の・で・へ・と・も）のあとに、ひらがなでない字か「お」「ご」＋漢字（「結果の｜お知らせ」）が続くところ
- *     （「政府案を｜決定」「国会に｜提出」「例年は｜12月下旬」）。行のはじめに来てはいけない字の前は除く
- *   ・「、」のあと（「早ければ、｜年内にも」）
- *   ・漢字に送りがなが付いた語のあとに、漢字2字以上の語が続くところ（「受け付け｜開始」「申し込み｜締切」）。送りがなの中
- *     （「受け｜付け」）と、送りがなのあとの漢字1字（「見直し案」）では折らない
- */
-const PHRASE_BREAK = new RegExp(
-  `(?<=[をにはがのでへとも])(?=[^\\p{sc=Hiragana}${NO_START}]|[おご]\\p{sc=Han})|(?<=、)(?=.)|(?<=\\p{sc=Han}\\p{sc=Hiragana}*[^\\P{sc=Hiragana}おご])(?=\\p{sc=Han}{2})`,
-  'u'
-);
-/** 行のはじめに来てはいけない字と、その前の1字（いっしょに折らない：.tk-nb） */
-const GLUED = new RegExp(`(.[${NO_START}]+)`, 'u');
+// 段階の線の上の短い言い方を句の切れ目でだけ折る決まり（phraseParts・Phrases）は、政策の動きの段階の線（components/UpdateBits.tsx の
+// StageLine）でも使うので、components/UpdateBits.tsx に置く。ここからも、これまでどおり読み込めるようにする
+export { phraseParts };
 
 /**
- * 段階の線の上の短い言い方を、句の切れ目（PHRASE_BREAK）で分けたもの。句ごとに、[文字, 前の字と離さないか] の並び
- * （行のはじめに来てはいけない字は、前の字と1つ：「早ければ、」→「早けれ」「ば、」）
- */
-export function phraseParts(text: string): [string, boolean][][] {
-  // かっこでくくった区切りで分けると、奇数番目が、くくったところ（離さない字）
-  return text.split(PHRASE_BREAK).map(p => p.split(GLUED).map((x, k): [string, boolean] => [x, k % 2 === 1]).filter(([x]) => x !== ''));
-}
-
-/**
- * 段階の線の上の短い言い方（段階の名前「政府案を決定」、次の節目の時期「日程は未公表」）を、句の切れ目でだけ折れるようにする。
- * 句の切れ目（phraseParts）に折れ目（wbr）を置き、字のあいだでは折らない（styles.css の .tk-l・.tk-x の word-break:keep-all）。
- * 狭い画面の6つの段階でも、「国会に提｜出」「受け｜付け開始」のようには折れない。
- * 1つの句が列より長いときだけ、隣の列にはみ出さないように句の中で折る（overflow-wrap:anywhere）。そのときも、「、」などの
- * 行のはじめに来てはいけない字は、前の字と離さない（.tk-nb。「早けれ｜ば、」）
- */
-function Phrases({ text }: { text: string }) {
-  return (
-    <>
-      {phraseParts(text).map((p, i) => (
-        <Fragment key={i}>
-          {i > 0 && <wbr />}
-          {p.map(([x, glued], k) =>
-            glued ? (
-              <span key={k} className="tk-nb">
-                {x}
-              </span>
-            ) : (
-              <Fragment key={k}>{x}</Fragment>
-            )
-          )}
-        </Fragment>
-      ))}
-    </>
-  );
-}
-
-/**
- * 段階の線。通った段階には出来事の日付（押すと、その出来事を開く）、いまの段階には「いまここ」、
+ * 段階の線。着いた段階（lib/updates.ts の matterStage の reached まで）は塗りの点で、その段階に進んだ日（その段階に置いた出来事のうち、
+ * いちばん古いものの日。押すと、その出来事を開く）。進んだ日のほかの日付は、段階の下に出さない。進んだ日の上の名前は、いつも段階そのものの名前。
+ * いま立っている段階には、どの画面とも同じ、いまの段階のことば（「政府案を編成中」「参議院で審議中」）。ことばが段階の名前とちがい、
+ * その段階に進んだ日があるとき（matterStage の apart：「国会審議」に進んだのは衆議院に提出した日で、「参議院で審議中」になった日ではない）は、
+ * 段階の名前と進んだ日の下に、区切りの線を置いて、ことばを分けて出す。着いた段階の先で動きのある段階
+ * （進めている段階）は、半分の塗りの点と点線でつなぎ、着いた段階とは分けて描く。いま立っている段階のいちばん新しい動きは「最新」と書き添える。
  * 次の節目の段階には分かる時期、まだ決まっていないことは、それが決まる段階の下に小さな札で出す
  * （塗りつぶし＝発表で「未定」とされている、点線＝発表に書かれていない）。
  */
 function StageTrack(props: { m: Matter; seen: string; today: string; onEvent: (i: number) => void; onOpen: () => void }) {
   const { m, seen, today } = props;
   const { model } = useApp();
-  const n = m.steps.length;
+  const st = matterStage(m, model.upById);
+  if (!st) return null;
   const nextAt = m.next ? m.next.at : -1;
   const open = m.open ?? [];
+  /** 出来事の日付のボタン（押す前に出る文は出来事の文。AIが書いた動きから作った文なら、これまでの経過の行の札と同じく、前に［AI要約］） */
+  const dateButton = (idx: number, name: string, latest: boolean) => {
+    const e = m.events[idx];
+    if (!e) return null;
+    return (
+      <button
+        className={latest ? 'tk-d tk-b tk-new' : 'tk-d tk-b'}
+        type="button"
+        title={`${aiWritten(e.updateId ? model.upById.get(e.updateId) : null) ? AI_MARK_TEXT : ''}${e.text}`}
+        aria-label={latest ? `いちばん新しい動き（${eventDateLabel(e.date, today)}）の内容を見る` : `${name}に進んだ日（${eventDateLabel(e.date, today)}）の内容を見る`}
+        onClick={() => props.onEvent(idx)}
+      >
+        {latest && <span className="tk-lt">最新</span>}
+        <time dateTime={e.date}>{trackDate(e.date)}</time>
+        {isFreshEvent(e, model.watchIndex, seen) && <NewPill />}
+      </button>
+    );
+  };
   return (
-    <ol className="life wn" style={{ '--n': n } as CSSProperties} aria-label="この案件の段階">
+    <ol className="life wn" style={{ '--n': st.n } as CSSProperties} aria-label="この案件の段階">
       {m.steps.map((x, i) => {
-        const latest = m.events
-          .map((e, idx) => ({ e, idx }))
-          .filter(({ e }) => e.at === i)
-          .sort((a, b) => (a.e.date < b.e.date ? 1 : a.e.date > b.e.date ? -1 : b.idx - a.idx))[0];
         const qs = open.filter(o => o.at === i);
+        const here = i === st.at;
+        const going = here && st.toward != null;
+        // いま立っている段階の名前は、いまの段階のことば（ことばを分けて出すときは、段階の名前）。ほかは、状態を言わない呼び名（「公募中」→「公募」）
+        const step = stepLabel(x);
+        const name = here && !st.apart ? st.word : step;
+        const reached = st.reachedOn[i];
         return (
-          <li key={i} className={i < m.cur ? 'done' : i === m.cur ? 'now' : undefined} aria-current={i === m.cur ? 'step' : undefined}>
-            {/* 段階の名前は、状態を言わない呼び名（「公募中」→「公募」）。受付の、きょうの状態は、案件の上の印。折れるのは句の切れ目だけ（Phrases） */}
+          <li
+            key={i}
+            className={i < st.reached || (i === st.reached && !here) ? 'done' : here ? (going ? 'now go' : 'now') : undefined}
+            aria-current={here ? 'step' : undefined}
+          >
+            {/* 受付の、きょうの状態は、案件の上の印。折れるのは句の切れ目だけ（Phrases）。読み上げの一言は、名前の外に置く（名前の折れ方に入れない） */}
             <span className="tk-l">
-              <Phrases text={stepLabel(x)} />
+              <Phrases text={name} />
             </span>
-            {latest ? (
-              // 押す前に出る文（title）は出来事の文。AIが書いた動きから作った文なら、これまでの経過の行の札と同じく、前に［AI要約］
-              <button
-                className="tk-d tk-b"
-                type="button"
-                title={`${aiWritten(latest.e.updateId ? model.upById.get(latest.e.updateId) : null) ? AI_MARK_TEXT : ''}${latest.e.text}`}
-                aria-label={`${stepLabel(x)}（${eventDateLabel(latest.e.date, today)}）の内容を見る`}
-                onClick={() => props.onEvent(latest.idx)}
-              >
-                <time dateTime={latest.e.date}>{trackDate(latest.e.date)}</time>
-                {isFreshEvent(latest.e, model.watchIndex, seen) && <NewPill />}
-              </button>
-            ) : i === m.cur ? (
-              <span className="tk-d">いまここ</span>
-            ) : null}
+            {going && <span className="sr">（まだ着いていません。進めているところです）</span>}
+            {/* 進んだ日は、段階そのものの名前で言う（いまの段階のことばの日ではない） */}
+            {reached && dateButton(reached.idx, step, false)}
+            {here && st.apart && (
+              <>
+                <span className="sr">いまは</span>
+                <span className="tk-w">
+                  <Phrases text={st.word} />
+                </span>
+              </>
+            )}
+            {here && st.latest && dateButton(st.latest.idx, step, true)}
+            {here && !reached && !st.latest && <span className="tk-d">いまここ</span>}
             {i === nextAt && m.next && (
               <span className="tk-x" title={m.next.when}>
                 <Phrases text={nextMark(m.next, x)} />
@@ -822,7 +823,7 @@ function StageTrack(props: { m: Matter; seen: string; today: string; onEvent: (i
                   return ai ? (
                     <span key={k} className="tk-qa">
                       {chip}
-                      <AiTag arranged />
+                      <AiTag arranged link />
                     </span>
                   ) : (
                     <Fragment key={k}>{chip}</Fragment>
@@ -1424,7 +1425,7 @@ function DeadlineRow({ d, today }: { d: DeadlineTile; today: string }) {
           ) : (
             <>
               {d.title}
-              {d.ai && <AiTag />}
+              {d.ai && <AiTag link />}
             </>
           )}
         </p>

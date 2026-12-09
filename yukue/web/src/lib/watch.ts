@@ -11,7 +11,7 @@ import { cutNextText, cutoffOf, cutPastText, deadlineTime } from './find.ts';
 import { fmtYen } from './format.ts';
 import { areaParts } from './jgrants.ts';
 import { isMoving, nextStepName, stoppedWord } from './matters.ts';
-import { aiWritten, isHttps, matterStepName, stepLabel, type AiSpot } from './updates.ts';
+import { aiWritten, isHttps, matterStageWord, matterStepName, stepLabel, type AiSpot } from './updates.ts';
 
 /* ---------- 保存する形 ---------- */
 
@@ -920,6 +920,8 @@ export interface WatchIndex {
    * 案件の出来事の文（もとになった動きの題）に札を付けるかを見る（lib/updates.ts の matterAi と同じ決まり）
    */
   aiIds: ReadonlySet<string>;
+  /** 動きのIDから動き（案件のいまの段階のことばを、画面と同じ決まりで引く：lib/updates.ts の matterStage）。無ければ段階の名前で言う */
+  upById?: ReadonlyMap<string, UpdateItem>;
   /** データの新しさ（「最後に確かめた」） */
   checkedAt: string;
 }
@@ -1097,7 +1099,7 @@ export function buildWatchIndex(src: {
     if (UPDATE_KIND[u.type]) candidates.push(c);
   }
   const checkedAt = [src.updatesAt, src.jgrantsAt].filter(Boolean).sort().pop() ?? '';
-  return { candidates, byKey, updateSeen, aiIds, checkedAt };
+  return { candidates, byKey, updateSeen, aiIds, upById: new Map(src.updates.map(u => [u.id, u])), checkedAt };
 }
 
 /** 条件の「対象」を、制度の対象（Audience）に読みかえる */
@@ -1608,8 +1610,9 @@ export function summarizeWatch(w: WatchState, index: WatchIndex, deps: WatchDeps
         key: 'stage:' + m.id,
         kind: 'matter',
         date: last && last > seenDay ? last : today,
-        // 段階の名前として（「公募中」は「公募」。公募・意見募集の、きょうの状態は、案件の札が締切の日付で言う）
-        text: `段階が「${matterStepName(m)}」に進みました`,
+        // いまの段階のことば（画面の段階の線・行の印と同じ：lib/updates.ts の matterStage。「公募中」は「公募」。
+        // 公募・意見募集の、きょうの状態は、案件の札が締切の日付で言う）
+        text: `段階が「${matterStageWord(m, index.upById ?? new Map()) ?? matterStepName(m)}」に進みました`,
         of: m.title,
         target: 'wm-' + m.id,
         ...aiOf(false, mAi && m.title)

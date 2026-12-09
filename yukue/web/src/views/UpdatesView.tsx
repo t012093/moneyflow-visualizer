@@ -5,16 +5,16 @@
  * 題は発表元の言葉のまま。AIが書いた題・要約には「AI要約」の札。見出しの上には、この一覧を集めた日時（毎日とは言わない）。
  */
 import { useLayoutEffect, useMemo, useRef, type MouseEvent } from 'react';
-import { Chip, Dot, SrcLinks, Steps } from '../components/Bits.tsx';
+import { Chip, Dot, SrcLinks } from '../components/Bits.tsx';
 import { Ic } from '../components/Icons.tsx';
 import { focusAdded } from '../components/viewFocus.ts';
-import { AiTag, CallChip, CallCut } from '../components/UpdateBits.tsx';
+import { AiHelp, AiTag, CallCut, StageLine, StageMark } from '../components/UpdateBits.tsx';
 import { DeadlineButton, OpenPoints, useWatchKept, WatchActs, watchingLabel, WatchButton } from '../components/WatchBits.tsx';
 import { TYPES, TYPE_IDS, isThemeId, typeInfo } from '../content.ts';
 import { agoText } from '../lib/about.ts';
 import { callProgram } from '../lib/callProgram.ts';
 import { dateLabel, deadlineLabel } from '../lib/dates.ts';
-import { aiWritten, callState, filterUpdates, groupByDay, safeLinks, stageText, stepLabel } from '../lib/updates.ts';
+import { aiWritten, callState, filterUpdates, groupByDay, safeLinks, stepLabel, updateStage } from '../lib/updates.ts';
 import { updateKey } from '../lib/watch.ts';
 import { useApp, useUi } from '../state/context.ts';
 import '../styles/find.css';
@@ -185,7 +185,7 @@ function Docs({ docs, points }: { docs: DocLink[]; points: DocPoint[] }) {
         <div className="up-docs">
           <p className="d-sub">
             <span>
-              資料のポイント <span className="tag">AIが作成</span>
+              資料のポイント <AiTag kind="made" link />
             </span>
             <small>ページの元の文と照らして確かめてください</small>
           </p>
@@ -225,7 +225,9 @@ function UpdateCard({ u, open, today, watched }: { u: UpdateItem; open: boolean;
   // 同じ公募の、人が確かめた制度に、締切より前の手順の期限があれば、印の横と題の下でそのことも言う（lib/callProgram.ts）
   const prog = callProgram(u, model);
   const call = callState(u, today, prog);
-  const stageLabel = call ? null : stageText(u, today);
+  // 段階の印と、開いた中の段階の線は、同じことば（lib/updates.ts の updateStage。いまの段階に「閣議決定」「政府案を編成中」）。
+  // 属する案件がその段階にまだ着いていなければ、ウォッチの段階の線と同じく、進めているところの形
+  const st = updateStage(u, model.matterOf(u.id));
   const deadline = deadlineLabel(u.deadline, today);
   const bodyId = `upb-${u.id}`;
   const links = safeLinks(u.links);
@@ -244,11 +246,14 @@ function UpdateCard({ u, open, today, watched }: { u: UpdateItem; open: boolean;
           <Ic name={type.i} />
           {type.n}
         </span>
-        <span className="up-title">{u.title}</span>
-        {stage && (call || stageLabel) && (
+        {/* AIが書いた題なら、題のすぐあとに札（行全体がボタンなので札はリンクにせず、開いた中に札の説明の1行：AiHelp） */}
+        <span className="up-title">
+          {u.title}
+          {aiWritten(u) && <AiTag />}
+        </span>
+        {stage && st && (
           <span className="up-stage" title={stage.steps.map(stepLabel).join(' → ')}>
-            {call ? <CallChip s={call} /> : stageLabel}
-            <Steps stage={stage} />
+            <StageMark st={st} call={call} />
           </span>
         )}
         {u.summary && <span className="up-sum">{u.summary}</span>}
@@ -260,7 +265,6 @@ function UpdateCard({ u, open, today, watched }: { u: UpdateItem; open: boolean;
           {u.ministry && <span>{u.ministry}</span>}
           {u.amount && <span>{u.amount}</span>}
           {call ? <span className={call.phase === 'closed' ? 'up-closed' : undefined}>{call.line}</span> : deadline && <span>{deadline}</span>}
-          {aiWritten(u) && <AiTag />}
           {watched && (
             <span className="w-on">
               {kept ? <i className="keep-dot" aria-hidden="true" /> : <Ic name="eye" />}
@@ -272,6 +276,7 @@ function UpdateCard({ u, open, today, watched }: { u: UpdateItem; open: boolean;
       {call?.cut && prog && <CallCut p={prog} today={today} />}
       {open && (
         <div className="up-body" id={bodyId}>
+          {aiWritten(u) && <AiHelp />}
           {/* 「何が変わる／だれに関係／いつから」は、人かAIが書いたときだけ。無ければ、ウォッチと一次情報と段階だけを出す */}
           {u.qa && (
             <dl className="qa">
@@ -322,9 +327,13 @@ function UpdateCard({ u, open, today, watched }: { u: UpdateItem; open: boolean;
               <SrcLinks links={links} />
             </p>
           )}
-          {stage && (
-            // 段階の名前は、状態を言わない呼び名（「公募中」→「公募」）。締切を過ぎたかどうかは、上の印と日付で言う
-            <p className="src">{`段階：${stage.steps.map((s, i) => (i === stage.index ? `【${stepLabel(s)}】` : stepLabel(s))).join(' → ')}`}</p>
+          {stage && st && (
+            // 段階の線（ウォッチの案件と同じ形）。いまの段階には、行の印と同じことば。ほかの段階は、状態を言わない呼び名（「公募中」→「公募」）。
+            // 締切を過ぎたかどうかは、上の印と日付で言う
+            <div className="up-lifew">
+              <p className="d-sub">段階</p>
+              <StageLine steps={stage.steps} st={st} />
+            </div>
           )}
           {!u.qa && !formal && !links.length && !stage && !docs.length && <p className="src">この発表には、一次情報のリンクがありません。</p>}
         </div>

@@ -3,6 +3,11 @@
  * 収集システムが書く matters.json があればそれを使う。置かれていないときや空のときは、段階の付いた動きから組み立てる
  * （国会の議案と、人が書いた動き）。まだ届いていない・読めなかったときは、組み立てない（届いたファイルの案件と名前のちがう案件を、
  * 代わりに見せないように。data/model.ts）。どの動きも、デザインのファイル（design/yukue-sample/index.html）の matterOf と同じく、1件から最小の案件にできる。
+ *
+ * 段階の読み方：cur は、着いた段階のうち、いちばん先のもの（その段階のことが起きた。予算なら「概算要求」が公表された、
+ * 法律なら「成立」した）。まだ着いていない段階へ向けた出来事は、その段階（cur より先）に置く。それを「進めている段階」として、
+ * 着いた段階とは分けて描き、言う（lib/updates.ts の matterStage。収集システムの決まりは docs/derive.md の「段階の読み方」）。
+ * 段階の情報の無い発表1件から作った案件は、段階を持たない（steps が空。段階の線も、段階のことばも出さない）
  */
 import type { Matter, UpdateItem } from '../types.ts';
 import { safeLinks } from './updates.ts';
@@ -27,6 +32,9 @@ export function stoppedWord(m: Pick<Matter, 'events'>): string | null {
   return null;
 }
 
+/** 段階を持つ案件か（段階の情報の無い発表1件から作った案件は、段階を持たない：matterFromUpdate） */
+export const hasStages = (m: Pick<Matter, 'steps'>): boolean => m.steps.length > 0;
+
 /** まだ動いている（最後の段階まで進んでおらず、撤回・廃案にもなっていない） */
 export const isMoving = (m: Matter): boolean => m.cur < m.steps.length - 1 && !stoppedWord(m);
 
@@ -48,12 +56,13 @@ export const nextStepName = (m: Pick<Matter, 'steps' | 'cur'>): string | null =>
 
 /**
  * 動き1件から、いちばん小さい案件を作る。
- * 段階があればその段階を、なければ「発表」の1段だけを持ち、出来事は動きの日付の1件だけ。
+ * 段階があればその段階を持ち、なければ段階を持たない（steps が空。「発表」のような1段の段階を作らない：
+ * 段階の情報の無いものを、段階の線の上の1段のように見せないため）。出来事は動きの日付の1件だけ。
  * 案件の種類に「発表」は無いので、段階のない発表は「制度」として持つ（画面では、もとの動きの種類を出す）。
  */
 export function matterFromUpdate(u: UpdateItem): Matter {
-  const steps = u.stage?.steps.length ? [...u.stage.steps] : ['発表'];
-  const cur = u.stage ? clamp(Math.round(u.stage.index), 0, steps.length - 1) : 0;
+  const steps = u.stage?.steps.length ? [...u.stage.steps] : [];
+  const cur = steps.length && u.stage ? clamp(Math.round(u.stage.index), 0, steps.length - 1) : 0;
   const label = u.stage?.label.trim() ?? '';
   const bill = isBill(u);
   const links = safeLinks(u.links);

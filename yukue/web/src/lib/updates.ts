@@ -1,6 +1,6 @@
 /** 「政策の動き」の並べ方・絞り込み・ホームに出す分の取り出し。どれも純粋な関数。 */
 import type { Briefing, CalendarEntry, Matter, Program, ThemeId, UpdateItem, UpdateType } from '../types.ts';
-import { calendarWhen, dayLabel, daysBetween, deadlineLabel, parseYmd } from './dates.ts';
+import { calendarWhen, dayLabel, daysBetween, deadlineLabel, eventDateLabel, parseYmd } from './dates.ts';
 import { CUT_PAST_NOTE, cutNextText, cutoffOf, cutPastText, statusWord } from './find.ts';
 
 /** 新しい日付が先。同じ日のなかでは、重要度の高い順（同じなら元の順） */
@@ -85,8 +85,124 @@ export function stepLabel(step: string): string {
   return kind ? CALL_NAME[kind] : step;
 }
 
-/** 案件のいまの段階の呼び名（状態を言わない名前。公募・意見募集の、きょうの状態は matterCall） */
+/** 案件の、着いた段階の呼び名（状態を言わない名前。公募・意見募集の、きょうの状態は matterCall）。いまの段階のことばは matterStage の word */
 export const matterStepName = (m: Pick<Matter, 'steps' | 'cur'>): string => stepLabel(m.steps[m.cur] ?? '');
+
+/* ---------- 案件のいまの段階（どの画面・答えも、この読み方とことば） ---------- */
+
+/**
+ * 案件の段階の読み方。cur は「着いた段階のうち、いちばん先のもの」（その段階のことが起きた。lib/matters.ts の上の決まり）。
+ * cur より先の段階に置かれた出来事は、その段階へ向けた動き（まだ着いていない。進めているところ）。
+ * 段階の線（ウォッチの案件）、行の段階の印（政策の動き・さがす・ホーム）、ウォッチに足す候補の札、かんたん応答の文は、どれもこれで言う
+ */
+export interface MatterStage {
+  /** 段階の数 */
+  n: number;
+  /** 着いた段階（cur） */
+  reached: number;
+  /** 進めている段階：着いた段階より先で、出来事の置かれた段階のうち、いちばん先のもの。無ければ null */
+  toward: number | null;
+  /** いま立っているところ（進めている段階があればそこ、無ければ着いた段階） */
+  at: number;
+  /**
+   * いまの段階のことば。立っている段階の、案件の動きの段階の呼び名（「政府案を編成中」「参議院で審議中」。いちばん新しい動きのもの）。
+   * 無ければ段階の呼び名（「成立」）。進めている段階なのに、その呼び名が段階の名前だけなら「…に向けて進行中」（着いたように読ませない）。
+   * 公募・意見募集は状態を言わない呼び名（「公募」。きょうの状態は matterCall）
+   */
+  word: string;
+  /** いま立っている段階の、段階そのものの名前（状態を言わない呼び名。「国会審議」「政府案」） */
+  step: string;
+  /**
+   * 段階の線で、いまの段階のことばを、段階の名前と分けて出すか。立っている段階に着いた日があり、ことばが段階の名前とちがうとき
+   * （「国会審議」に着いた日は、衆議院に提出した日。「参議院で審議中」は、その日のことではないので、着いた日の上には段階の名前を置き、
+   * ことばは着いた日の下に分けて出す）
+   */
+  apart: boolean;
+  /**
+   * 段階ごとの、その段階に進んだ日（その段階に置いた出来事のうち、いちばん古いものの日と、その出来事の番号。docs/derive.md の「段階の読み方」）。
+   * 着いていない段階と、出来事の無い段階は null
+   */
+  reachedOn: ({ date: string; idx: number } | null)[];
+  /**
+   * いま立っている段階の、いちばん新しい動きの日と、その出来事の番号。着いた日の出来事と同じなら null
+   * （段階の線では「最新」と書き添える。着いた日とは分ける）
+   */
+  latest: { date: string; idx: number } | null;
+}
+
+/**
+ * 案件のいまの段階（MatterStage）。段階の無い案件（段階の情報の無い発表1件から作った案件。lib/matters.ts の matterFromUpdate）は null。
+ * upById は、案件の動き（案件と同じIDの動きと、ひも付いた動き）の段階の呼び名を引く
+ */
+export function matterStage(m: Pick<Matter, 'id' | 'steps' | 'cur' | 'events' | 'updateIds'>, upById: ReadonlyMap<string, UpdateItem>): MatterStage | null {
+  const n = m.steps.length;
+  if (!n) return null;
+  const reached = Math.min(n - 1, Math.max(0, Math.round(Number.isFinite(m.cur) ? m.cur : 0)));
+  const ahead = m.events.map((e, idx) => ({ e, idx })).filter(({ e }) => Number.isInteger(e.at) && e.at > reached && e.at < n);
+  const toward = ahead.length ? Math.max(...ahead.map(({ e }) => e.at)) : null;
+  const at = toward ?? reached;
+  // 立っている段階の、案件の動きの段階の呼び名（同じ段階にある動きのうち、いちばん新しいもの）
+  const own = [m.id, ...m.updateIds]
+    .map(id => upById.get(id))
+    .filter((u): u is UpdateItem => !!u?.stage && u.stage.index === at && u.stage.steps[at] === m.steps[at])
+    .sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0))[0];
+  const step = stepLabel(m.steps[at] ?? '');
+  const label = own?.stage ? stepLabel(own.stage.label.trim() || step) : step;
+  const word = toward != null && label === step ? `${step}に向けて進行中` : label;
+  const reachedOn = m.steps.map((_, i) => {
+    if (i > reached) return null;
+    const first = m.events.map((e, idx) => ({ e, idx })).filter(({ e }) => e.at === i).sort((a, b) => (a.e.date < b.e.date ? -1 : a.e.date > b.e.date ? 1 : a.idx - b.idx))[0];
+    return first ? { date: first.e.date, idx: first.idx } : null;
+  });
+  const last = m.events
+    .map((e, idx) => ({ e, idx }))
+    .filter(({ e }) => e.at === at)
+    .sort((a, b) => (a.e.date < b.e.date ? 1 : a.e.date > b.e.date ? -1 : b.idx - a.idx))[0];
+  const latest = last && last.idx !== reachedOn[at]?.idx && last.e.date !== reachedOn[at]?.date ? { date: last.e.date, idx: last.idx } : null;
+  // 着いた日の上に置く名前は、いつも段階そのものの名前（その日に着いたのは段階で、いまの段階のことばではない）
+  const apart = !!reachedOn[at] && word !== step;
+  return { n, reached, toward, at, word, step, apart, reachedOn, latest };
+}
+
+/**
+ * 行の大きさの段階の印（components/UpdateBits.tsx の StageMark）に渡すもの：段階の数、着いた段階、いま立っているところ、いまの段階のことば。
+ * 案件は matterStage のまま。政策の動きは updateStage
+ */
+export type RowStage = Pick<MatterStage, 'n' | 'reached' | 'at' | 'word'>;
+
+/**
+ * 政策の動きの段階（行の印と、開いた中の段階の線）。いまの段階のことばは、データの呼び名（stageName。「閣議決定」「政府案を編成中」。
+ * 公募・意見募集は状態を言わない呼び名「公募」：きょうの状態は callState の印）。段階の無い動きは null（印も線も出さない）。
+ * owner は、その動きが属する案件（lib/matters.ts の matterOf）。同じ段階の並びの案件が、その段階にまだ着いていない（案件の cur が前）なら、
+ * 案件の段階の線と同じく、進めているところとして描く（着いた段階は案件の cur。ことばが段階の名前だけなら「…に向けて進行中」）
+ */
+export function updateStage(u: Pick<UpdateItem, 'stage'>, owner?: Pick<Matter, 'steps' | 'cur'> | null): RowStage | null {
+  const s = u.stage;
+  if (!s?.steps.length) return null;
+  const n = s.steps.length;
+  const at = Math.min(n - 1, Math.max(0, Math.round(Number.isFinite(s.index) ? s.index : 0)));
+  const step = stepLabel(s.steps[at] ?? '');
+  const word = stepLabel(stageName(u) ?? s.steps[at] ?? '');
+  const same = !!owner && owner.steps.length === n && owner.steps.every((x, i) => x === s.steps[i]);
+  const reached = same ? Math.min(at, Math.max(0, Math.round(Number.isFinite(owner.cur) ? owner.cur : 0))) : at;
+  return { n, reached, at, word: reached < at && word === step ? `${step}に向けて進行中` : word };
+}
+
+/**
+ * 公募・意見募集の印（CallChip）の横に添える日付の1行（「締切 12月15日（あと11日）」「12月15日で締め切られました」）。
+ * 同じ公募の制度の、締切より前の手順の期限がまだなら、それも（「…の発行依頼は12月4日まで（あと1日）」。過ぎたら、印の「依頼済みの人だけ」で言う）
+ */
+export const callDetail = (s: CallState): string => (s.cut?.next ? `${s.line} ・ ${cutNextText(s.cut.next)}` : s.line);
+
+/**
+ * 段階の無い案件（段階の情報の無い発表1件から作った案件）について言う1文：発表であることと、その日（「12月4日（金）の発表です。…」）。
+ * 段階の線や「次の節目」の代わりに、ウォッチの案件のカードとかんたん応答で、同じ文を出す
+ */
+export const noStageText = (m: Pick<Matter, 'updatedAt'>, today: string): string => `${eventDateLabel(m.updatedAt, today)}の発表です。段階の情報はありません。`;
+
+/** 案件のいまの段階のことば（matterStage の word）。段階の無い案件は null */
+export const matterStageWord = (m: Pick<Matter, 'id' | 'steps' | 'cur' | 'events' | 'updateIds'>, upById: ReadonlyMap<string, UpdateItem>): string | null =>
+  matterStage(m, upById)?.word ?? null;
 
 /** いまの段階が、締切まで受け付ける段階（公募・意見募集）なら、その種類。ほかは null */
 export function callKind(u: Pick<UpdateItem, 'stage'>): CallKind | null {
@@ -240,10 +356,8 @@ export function matterCall(
 
 /* ---------- AIが書いた文の印 ---------- */
 
-/** AIが書いた文に付ける札（政策の動きのカードと同じ。「このサイトについて」の「AI要約」などの札） */
-export const AI_MARK = 'AI要約';
-/** 文の中で、AIが書いた文の前に付ける印（かんたん応答の答え） */
-export const AI_MARK_TEXT = `［${AI_MARK}］`;
+// 印のことば（「AI要約」「［AI要約］」）は lib/aiMark.ts にだけ書く。ここからも、これまでどおり読み込めるようにする
+export { AI_MARK, AI_MARK_TEXT } from './aiMark.ts';
 
 /**
  * 2行でできた行（1行目の題と、2行目の説明）の中で、AIが書いた文（動きの題・案件の題）がどこにあるか。
