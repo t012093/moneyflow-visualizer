@@ -17,7 +17,9 @@
  *     事業と支出先の数（収集の記録の held から。数MBの事業のファイルは読まない）／受付中の補助金の数（受付前のものがあれば、その数。
  *     320〜390px でも「（受付前はN件）」を途中で折らない）／データの新しさ（収集の記録ごと）／数ごとの出典のリンク
  *   ・ヘッダー：事業と支出先へのリンク、「いまここ」の印、「/」のキー、広い幅の入力欄と狭い幅の虫めがね（自分の欄がある画面は虫めがねだけ）。
- *     320〜1920px・ライトとダーク・「AIに聞く」の開け閉め・変化の数（0・9・99+）で、ヘッダーが重ならない。電話の幅では、押せる範囲が 44px 四方で重ならない
+ *     320〜1920px・ライトとダーク・「AIに聞く」の開け閉め・変化の数（0・9・99+）で、ヘッダーが重ならない。電話の幅では、押せる範囲が 44px 四方で重ならない。
+ *     文字のナビが出る幅（920〜1920px）では、ウォッチの数字を画面のふだんの道すじで「99+」にして（その日のデータにかかわらず）、
+ *     どの項目が太字でも、ナビと右側のあいだに、すき間のほか 16px 以上の余裕がある（ヘッダーの余裕）
  *   ・画面が壊れたときの表示（ほかの画面へ移れる）、キーボードで進んだ欄が下のタブにも上のヘッダーにも隠れない
  *   ・このサイトについて：情報源の数と記録（ホームと同じ文）、出典と利用の条件、たたんだ長い文、節へのリンク（#about/<節>。たたんだ本文を開く）、
  *     ファイルの名前・応答の番号・英語の略語を見せない。読めなかったデータは、ふつうの名前で
@@ -4717,6 +4719,126 @@ async function run() {
           }
         }
         await setDock(false);
+      }
+      check(where, 'コンソールにエラーや警告がない', errors.length === 0, errors.slice(0, 5));
+      await context.close();
+    }
+  }
+
+  /* ---------- ヘッダーの余裕：ウォッチの数字がいちばん長い「99+」でも、ナビと右側のあいだに、すき間のほか 16px 以上 ---------- */
+  // 文字のナビが出る幅（920px から）で、ナビの最後のリンクの右端と右側の操作の左端のあいだから、列のすき間（.hdr-in の column-gap）を
+  // 引いた余裕を測る。重ならないかだけでなく余裕を見るのは、字の幅が機械によって少しちがうため（CI の機械は、ここの字を数 px 広く描く。
+  // 余裕が数 px しかないヘッダーは、そこで重なる）。
+  // 数字は、その日のデータにかかわらず「99+」にする：案件のファイルに確かめ用の案件（出来事100件）を1つ足して答え、それだけをウォッチして、
+  // 前回見た日時を出来事より前にしておく。画面がふだんどおりに変化を数え（100件）、ナビの数字を書く（lib/nav.ts の countLabel。3けたからは「99+」）。
+  // 数字が「99+」でないとき・思った項目が太字でないときは、測る前提がくずれたとして失敗に数える（黙って別の形で測らない）。
+  // どの画面も開き、太字の項目を順に変える（「いまここ」の印。事業と支出先は「お金の流れ」と右側のリンク、このサイトについて・マイページは
+  // 右側のリンクが太字。ホーム・さがすは、右側のさがすが虫めがねのボタン）。
+  // 幅は、幅の区切り（styles.css の media）ごとに余裕がいちばん小さくなるところ：920・1120・1240・1400・1560px と、ヘッダーの中の幅が止まる
+  // 1560px より広い 1920px（広い画面で伸びるものがあれば、ここで減る）。ほかの確かめの幅（1000・1024・1100・1180・1440px）も見る
+  {
+    const ROOM = 16;
+    const WIDTHS = [920, 1000, 1024, 1100, 1120, 1180, 1240, 1400, 1440, 1560, 1920];
+    /** 開く画面と、太字になる項目（ナビのリンクの href、右側のリンクの href） */
+    const ROOM_VIEWS = [
+      { view: 'home', nav: ['#home'], act: [] },
+      { view: 'flow', nav: ['#flow'], act: [] },
+      { view: 'updates', nav: ['#updates'], act: [] },
+      { view: 'find', nav: ['#find'], act: [] },
+      { view: 'watch', nav: ['#watch'], act: [] },
+      { view: 'connect', nav: ['#connect'], act: [] },
+      { view: 'projects', nav: ['#flow'], act: ['#projects'] },
+      { view: 'search', nav: [], act: [] },
+      { view: 'about', nav: [], act: ['#about'] },
+      { view: 'me', nav: [], act: ['#me'] }
+    ];
+    const fixture = {
+      id: 'm:check-header-room',
+      title: '確かめ用の案件（ヘッダーの数字）',
+      type: 'system',
+      theme: 'other',
+      steps: ['検討', '決定'],
+      cur: 0,
+      events: Array.from({ length: 100 }, (_, i) => ({ date: '2001-01-01', text: `確かめ用の出来事 ${i + 1}` })),
+      links: [],
+      updateIds: [],
+      origin: 'curated',
+      updatedAt: '2001-01-01'
+    };
+    const mattersFile = JSON.stringify({ generatedAt: data.matters ? data.matters.generatedAt : '', items: [...(data.matters ? data.matters.items : []), fixture] });
+    const watchState = { matters: [{ id: fixture.id, cur: 0, title: fixture.title }], conds: [], deadlines: [], follow: [], seen: '2000-01-01T00:00:00.000Z' };
+    for (const scheme of SCHEMES) {
+      const where = `ヘッダーの余裕/${scheme}`;
+      console.log(`\n== ${where} ==`);
+      const context = await browser.newContext({ viewport: { width: WIDTHS[0], height: 800 }, colorScheme: scheme, locale: 'ja-JP' });
+      await context.route('**/*', route => {
+        const url = route.request().url();
+        if (!url.startsWith(BASE)) return route.abort();
+        if (new URL(url).pathname.endsWith('/data/matters.json')) return route.fulfill({ status: 200, contentType: 'application/json', body: mattersFile });
+        return route.continue();
+      });
+      // ページを開く前に、ウォッチを置く（画面は、読み込むときに読む）
+      await context.addInitScript(w => {
+        try {
+          localStorage.setItem('yukue.watch', JSON.stringify(w));
+        } catch {}
+      }, watchState);
+      const page = await context.newPage();
+      const errors = [];
+      page.on('console', m => {
+        if (m.type() === 'error' || m.type() === 'warning') errors.push(m.text());
+      });
+      page.on('pageerror', e => errors.push('pageerror: ' + String(e)));
+      await page.goto(BASE + '#home');
+      await page.waitForSelector('section.view[data-view="home"]');
+      // 案件のファイルは、起動のあとに届く（必須でないファイル）。ナビの数字が出るまで待つ（出なければ、下の「測る前提」で失敗に数える）
+      await page
+        .waitForFunction(() => {
+          const b = document.querySelector('.hdr .nav a[href="#watch"] .nav-n');
+          return !!b && !!b.firstChild && b.firstChild.nodeValue === '99+';
+        }, null, { timeout: 30000 })
+        .catch(() => undefined);
+      for (const v of ROOM_VIEWS) {
+        await page.evaluate(view => {
+          window.location.hash = view;
+        }, v.view);
+        await page.waitForSelector(`section.view[data-view="${v.view}"]`);
+        for (const width of WIDTHS) {
+          await page.setViewportSize({ width, height: 800 });
+          const h = await page.evaluate(() => {
+            const shown = el => !!el && el.getClientRects().length > 0 && getComputedStyle(el).display !== 'none';
+            const nav = document.querySelector('.hdr .nav');
+            const act = document.querySelector('.hdr .hdr-act');
+            const links = [...nav.querySelectorAll('a')];
+            const badge = nav.querySelector('a[href="#watch"] .nav-n');
+            // 数字の札の、見える文字（読み上げ用の「件の変化」は除く）
+            const label = badge ? [...badge.childNodes].filter(n => n.nodeType === Node.TEXT_NODE).map(n => n.nodeValue).join('').trim() : '';
+            const parts = [...act.children].filter(shown);
+            const left = Math.min(...parts.map(x => x.getBoundingClientRect().left));
+            const right = Math.max(...links.map(a => a.getBoundingClientRect().right));
+            const gap = parseFloat(getComputedStyle(document.querySelector('.hdr .hdr-in')).columnGap) || 0;
+            return {
+              navShown: shown(nav),
+              label,
+              free: Math.round((left - right - gap) * 10) / 10,
+              gap,
+              navOver: nav.scrollWidth - nav.clientWidth,
+              navBold: links.filter(a => a.hasAttribute('aria-current')).map(a => a.getAttribute('href')),
+              actBold: parts.filter(x => x.hasAttribute('aria-current')).map(x => x.getAttribute('href'))
+            };
+          });
+          const at = `${where}/${width}/${v.view}`;
+          const same = (a, b) => a.length === b.length && a.every((x, i) => x === b[i]);
+          check(at, 'ヘッダーの余裕：測る前提（文字のナビが出ていて、ウォッチの数字は「99+」、太字はこの画面の項目）', h.navShown && h.label === '99+' && same(h.navBold, v.nav) && same(h.actBold, v.act), h);
+          check(at, `ヘッダーの余裕：ナビと右側のあいだに、すき間のほか ${ROOM}px 以上（数字「99+」、ナビは枠からはみ出さない）`, h.free >= ROOM && h.navOver <= 0, h);
+        }
+        if (SHOTS && v.view === 'watch') {
+          fs.mkdirSync(path.join(SHOTS, 'header-room'), { recursive: true });
+          for (const width of WIDTHS) {
+            await page.setViewportSize({ width, height: 800 });
+            await page.screenshot({ path: path.join(SHOTS, 'header-room', `${width}-${scheme}.png`), clip: { x: 0, y: 0, width, height: 64 } });
+          }
+        }
       }
       check(where, 'コンソールにエラーや警告がない', errors.length === 0, errors.slice(0, 5));
       await context.close();

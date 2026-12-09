@@ -98,8 +98,10 @@ ol,ul{padding:0;list-style:none}
 .nav-n,.pill-n{display:inline-flex;align-items:center;justify-content:center;min-width:18px;height:18px;padding:0 5px;border-radius:9px;background:var(--seal);color:var(--surface);font-size:10.5px;font-weight:700;line-height:1;flex:none}
 .nav-n{margin-left:6px;font-variant-numeric:tabular-nums}
 .nav-dot{position:absolute;top:6px;right:5px;width:8px;height:8px;border-radius:50%;background:var(--seal);box-shadow:0 0 0 2px var(--surface)}
-/* 920〜1119px：文字のナビを詰め、「仮称」の札をしまう（右側に「事業と支出先」が増えたので、ウォッチの数字が「99+」でも重ならないように） */
-@media (min-width:920px) and (max-width:1119.98px){.hdr-in{column-gap:10px}.nav a{padding:0 6px}.hdr-act{column-gap:4px}.brand-tag{display:none}}
+/* 920〜1119px：文字のナビを詰め、「仮称」の札をしまう（右側に「事業と支出先」が増えたので、ウォッチの数字が「99+」でも重ならないように）。
+   ナビの項目の間・数字の前・「AIに聞く」の左右も少しつめ、数字がいちばん長い「99+」で、どの項目が太字でも、ナビと右側のあいだに
+   すき間（10px）のほか 16px 以上の余裕を残す（字の幅は機械によって少しちがう。scripts/browser-check.cjs の「ヘッダーの余裕」で確かめる） */
+@media (min-width:920px) and (max-width:1119.98px){.hdr-in{column-gap:10px}.nav a{padding:0 5px}.nav-n{margin-left:4px}.hdr-act{column-gap:4px}.hdr .btn-ai{padding:0 10px}.brand-tag{display:none}}
 
 .btn{display:inline-flex;align-items:center;justify-content:center;gap:7px;min-height:36px;padding:0 14px;border-radius:10px;font-weight:600;font-size:13px;white-space:nowrap;transition:background .15s,border-color .15s,filter .15s}
 .btn .ic{width:16px;height:16px}
@@ -679,7 +681,7 @@ span.wc:hover,.chip:disabled:hover{border-color:var(--line-2)}
    文字のナビは 920px 以上で出す（それより狭いと、下のタブとアイコンにする。デザインのファイルと同じ）。
    右側には、さがす欄（入る幅だけ）、事業と支出先、このサイトについて、マイページ、AIに聞く が並ぶ。
    リンクの名前は入りきる幅でだけ出す（事業と支出先は 1400px 以上、ほかは 1560px 以上。それより狭いとアイコンだけ）。
-   ウォッチの数字が「99+」でも重ならない幅を、scripts/browser-check.cjs で確かめている。どの幅でも、ことばの途中では折り返さない */
+   ウォッチの数字が「99+」でも重ならず、ナビとのあいだに、すき間のほか 16px 以上の余裕が残ることを、scripts/browser-check.cjs で確かめている。どの幅でも、ことばの途中では折り返さない */
 .hdr-link{white-space:nowrap}
 .hdr-link span{display:none}
 .hdr-link{width:36px;padding:0;justify-content:center}
@@ -695,8 +697,10 @@ span.wc:hover,.chip:disabled:hover{border-color:var(--line-2)}
 }
 
 /* ヘッダーの「さがす」。入る幅（680〜919px と 1240px 以上）では入力欄、ほかは虫めがねのボタン（さがす画面を開く）。
-   自分の欄を持つ画面（ホーム・さがす）では、どの幅でも虫めがねのボタン（押すと、その画面の欄へ移る。欄を2つ見せない） */
-.hdr-sx{display:none;align-items:center;gap:2px;height:36px;width:clamp(170px,14vw,240px);min-width:0;padding:0 7px 0 2px;border:1px solid var(--line-2);border-radius:10px;background:var(--surface-2);color:var(--ink-2)}
+   自分の欄を持つ画面（ホーム・さがす）では、どの幅でも虫めがねのボタン（押すと、その画面の欄へ移る。欄を2つ見せない）。
+   欄の幅は画面の幅の 14%（170px から）。ヘッダーの中の幅は 1560px で止まるので、欄もそのときの幅（218px）で止める
+   （それより広い画面で欄だけが伸びると、どのリンクにも名前が出る 1560px 以上で、ナビとのあいだの余裕がなくなる） */
+.hdr-sx{display:none;align-items:center;gap:2px;height:36px;width:clamp(170px,14vw,218px);min-width:0;padding:0 7px 0 2px;border:1px solid var(--line-2);border-radius:10px;background:var(--surface-2);color:var(--ink-2)}
 .hdr-sx:focus-within{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent);background:var(--surface)}
 .hdr-sx-go{display:grid;place-items:center;width:30px;height:30px;border-radius:8px;flex:none;color:var(--ink-2)}
 .hdr-sx-go:hover{color:var(--ink)}
