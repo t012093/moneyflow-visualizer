@@ -7,6 +7,7 @@
 import { useLayoutEffect, useMemo, useRef, type MouseEvent } from 'react';
 import { Chip, Dot, SrcLinks } from '../components/Bits.tsx';
 import { Ic } from '../components/Icons.tsx';
+import { NoResults, NotHereLine } from '../components/States.tsx';
 import { focusAdded } from '../components/viewFocus.ts';
 import { AiHelp, AiTag, CallCut, StageLine, StageMark } from '../components/UpdateBits.tsx';
 import { DeadlineButton, OpenPoints, useWatchKept, WatchActs, watchingLabel, WatchButton } from '../components/WatchBits.tsx';
@@ -17,6 +18,7 @@ import { dateLabel, deadlineLabel } from '../lib/dates.ts';
 import { aiWritten, callState, filterUpdates, groupByDay, safeLinks, stepLabel, updateStage } from '../lib/updates.ts';
 import { updateKey } from '../lib/watch.ts';
 import { useApp, useUi } from '../state/context.ts';
+import { updatesTarget } from '../state/target.ts';
 import '../styles/find.css';
 import type { DocKind, DocLink, DocPoint, ThemeId, UpdateItem } from '../types.ts';
 
@@ -57,6 +59,18 @@ export function UpdatesView() {
   // この一覧を集めた日時（ホームと「このサイトについて」の「データを集めた日時」と同じ言い方。読めなければ出さない）
   const collected = agoText(model.data.updates.generatedAt, today);
 
+  // アドレスが指している動き（#updates/動き）が、いまの一覧に無いとき：一覧の上に1行（一覧は、いつもどおり下に）
+  const target = updatesTarget(model, st.view === 'updates' ? st.arg : '');
+  // 0件のとき：いま効いている絞り込み（種類・分野・ことば）を言い、まとめてはずせるようにする
+  const conds = [st.upType !== 'all' ? TYPES[st.upType].n : '', st.upTheme !== 'all' ? model.themeName(st.upTheme) : '', st.upQuery.trim()].filter(Boolean);
+  const clear = (): void => {
+    // はずすと、この知らせ（とボタン）は消えるので、フォーカスは、ことばの欄へ
+    document.getElementById('upQ')?.focus();
+    store.setUpType('all');
+    store.setUpTheme('all');
+    store.setUpQuery('');
+  };
+
   return (
     <section className="view" id="v-updates" data-view="updates">
       <header className="vh">
@@ -74,6 +88,7 @@ export function UpdatesView() {
           法律、予算、税、制度、補助金。発表元がちがっても、「種類」と「いまの段階」をそろえて1か所に並べます。
         </p>
       </header>
+      <NotHereLine target={target} />
 
       <div className="ctrl">
         <div className="chips" role="group" aria-label="種類">
@@ -138,7 +153,9 @@ export function UpdatesView() {
             </section>
           ))
         ) : (
-          <p className="empty">この条件に合う動きは、いまのところありません。</p>
+          <NoResults conds={conds} typed={st.upQuery.trim()} what="動き" onClear={clear}>
+            {!st.upAll && <p className="nr-note">人事・入札・会見などは、「すべての発表を表示」で並べます。</p>}
+          </NoResults>
         )}
         {list.length > shown.length && (
           <div className="feed-more">

@@ -7,7 +7,9 @@ import type { Lazy } from '../data/lazy.ts';
 import { corpRows, projectRows, type CorpRow, type ProjectRow } from '../lib/projects.ts';
 import { yenParts } from '../lib/yen.ts';
 import type { RsIndexFile, RsPayeesFile } from '../types.ts';
+import { LoadFailed, type LoadFailedSize } from './FileNote.tsx';
 import { Ic } from './Icons.tsx';
+import { bigDataWait, LongWaitNote } from './LongWait.tsx';
 import { hideTip, showTip } from './tip.ts';
 import '../styles/projects.css';
 
@@ -153,35 +155,58 @@ export function FoldTitle({ name }: { name: string }) {
 
 /* ---------- 読み込めないとき ---------- */
 
-/** 読み込みに失敗したとき（まだ取り込まれていない／通信の失敗／形がちがう）の知らせ。compact は、ほかの画面の中に置く小さな形 */
-export function LazyFailure({ state, what, compact, children }: { state: Extract<Lazy<unknown>, { status: 'error' }>; what: string; compact?: boolean; children?: ReactNode }) {
-  const absent = state.kind === 'absent';
-  const cls = compact ? 'pj-fail compact' : 'state pj-fail';
-  return (
-    <div className={cls} role={absent ? 'status' : 'alert'}>
-      {compact ? (
-        <p>
-          <b>{absent ? `${what}は、まだ取り込まれていません。` : `${what}を読み込めませんでした。`}</b>
-          {!absent && <span>{` ${state.message}`}</span>}
-        </p>
-      ) : (
-        <>
-          <h1>{absent ? `${what}は、まだ取り込まれていません` : `${what}を読み込めませんでした`}</h1>
-          <p>
-            {absent
-              ? '行政事業レビューのデータを取り込むと、ここに出ます。ほかの画面は、そのまま使えます。'
-              : `${state.message}。通信の状態を確かめて、もう一度お試しください。`}
-          </p>
-        </>
-      )}
-      {!absent && (
-        <button className="btn btn-ghost" type="button" onClick={state.retry}>
-          もう一度読み込む
-        </button>
-      )}
-      {children}
-    </div>
+/**
+ * 読み込みに失敗したとき（通信の失敗／置かれていない／形がちがう）の知らせ。どの画面でも同じ形（components/FileNote.tsx の LoadFailed）。
+ * size は、画面がまるごと（view。既定）・画面の中の節（section）・カードの中の1行（line）。children は、ボタンの横に並べる行き先
+ */
+export function LazyFailure({ state, what, size = 'view', children }: { state: LazyFailed; what: string; size?: LoadFailedSize; children?: ReactNode }) {
+  // 読み直しているあいだは、同じ箱のまま「〜を読み込んでいます…」（押したボタンは消えるが、フォーカスは箱に残る）
+  const waiting = !state.retrying ? null : size === 'line' ? (
+    <span>{`${what}を読み込んでいます…`}</span>
+  ) : (
+    <>
+      <p>{`${what}を読み込んでいます…`}</p>
+      <LongWaitNote text={bigDataWait(what)} />
+    </>
   );
+  return (
+    <LoadFailed what={what} size={size} onRetry={state.retry} className="pj-fail" waiting={waiting}>
+      {children}
+    </LoadFailed>
+  );
+}
+
+/** 読めなかったときの、読み込みの結果（useLazy）。retrying：「もう一度読み込む」を押して、届くのを待っているあいだ */
+export type LazyFailed = Extract<Lazy<unknown>, { status: 'error' }> & { retrying?: boolean };
+/** useLazyHeld が返すもの：useLazy の結果と同じ形で、読み直しているあいだも 'error'（retrying） */
+export type LazyHeld<T> = Exclude<Lazy<T>, { status: 'error' }> | LazyFailed;
+/** 覚えている、さいごの「読めなかった」（どの読み込みのものか：useLazy に渡した key） */
+export interface HeldFailure {
+  key: string;
+  failed: Extract<Lazy<unknown>, { status: 'error' }>;
+}
+
+/**
+ * 読み直しているあいだも、読めなかった箱のままにするための決まり（React に依らない）。
+ * 読めなかった：覚える／読めた：忘れる／読み込み中：同じ key なら覚えたまま（「もう一度読み込む」を押したあと）、
+ * ちがう key なら忘れる（ほかのもの（別の事業・支出先）の読み込み）。覚えたものが変わらなければ、同じものを返す
+ */
+export function heldFailure(last: HeldFailure | null, state: Lazy<unknown>, key: string): HeldFailure | null {
+  if (state.status === 'error') return last && last.key === key && last.failed === state ? last : { key, failed: state };
+  if (state.status === 'ready') return null;
+  return last && last.key === key ? last : null;
+}
+
+/**
+ * useLazy の結果を、読めなかったあと「もう一度読み込む」を押してから届くまで（useLazy は 'loading' にもどる）も、
+ * 'error'（retrying）にして返す。読み込み中の形（灰色の形）に入れかえると、押したボタンのフォーカスが本文の外（body）へ落ちるので、
+ * 同じ箱（LazyFailure）のまま待つ。届いたら、フォーカスは中身の見出しへ（components/FileNote.tsx の LoadFailed）。key は useLazy に渡したもの
+ */
+export function useLazyHeld<T>(state: Lazy<T>, key: string): LazyHeld<T> {
+  const [held, setHeld] = useState<HeldFailure | null>(null);
+  const next = heldFailure(held, state, key);
+  if (next !== held) setHeld(next);
+  return state.status === 'loading' && next ? { ...next.failed, retrying: true } : state;
 }
 
 /* ---------- 公式のことばの説明 ---------- */

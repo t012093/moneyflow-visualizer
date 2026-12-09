@@ -1027,28 +1027,67 @@ async function run() {
     }
   }
 
-  // 事業のデータが無いとき・読み込めないとき（説明の欄の中で小さく知らせる。もう一度読み込める）
+  // 事業のデータが無いとき・読み込めないとき（説明の欄の中で、どの画面とも同じ1行で小さく知らせる。もう一度読み込める）
   {
     const item = groups.flatMap(u => (sameCats(u) ? [] : u.drill.items)).find(i => i.cats && i.cats.length);
     for (const scheme of SCHEMES) {
       const where = `事業のデータ/${scheme}`;
       let mode = 'absent';
+      // hold：返事を止めておく（「もう一度読み込む」のあいだの様子を、時間に頼らずに見る）。release で流す
+      const held = [];
+      let onHeld = null;
       const { context, page, errors } = await newPage(browser, { viewport: { width: 390, height: 844 }, colorScheme: scheme }, (route, url) => {
         if (/data\/rs\/index\.json/.test(url) && mode === 'absent') return route.fulfill({ status: 404, contentType: 'application/json', body: '{}' });
         if (/data\/rs\/index\.json/.test(url) && mode === 'fail') return route.abort();
+        if (/data\/rs\/index\.json/.test(url) && mode === 'hold') {
+          held.push(route);
+          if (onHeld) onHeld();
+          return undefined;
+        }
         return route.continue();
       });
       await arrive(page, 'flow/' + item.id);
-      await page.waitForSelector('#v-flow .detail .pj-fail.compact');
-      check(where, 'まだ取り込まれていないことを小さく知らせる', (await page.locator('#v-flow .detail .pj-fail.compact').innerText()).includes('まだ取り込まれていません'));
+      // ファイルが無い（404）ときも、見に来た人には「読み込めませんでした」の1行と「もう一度読み込む」（運営の言い方「まだ取り込まれていません」は出さない）
+      const line = '#v-flow .detail .pj-fail[data-lf="line"]';
+      await page.waitForSelector(line);
+      const noFile = await page.locator(line).innerText();
+      check(where, 'ファイルが無いときも、読み込めなかったと1行で小さく知らせ、読み直せる', noFile.includes('この区分の事業を読み込めませんでした。') && !noFile.includes('まだ取り込まれていません') && (await page.locator(`${line}[role="status"] button.lnk`).innerText()) === 'もう一度読み込む', noFile);
       mode = 'fail';
       await arrive(page, 'flow/' + item.id);
-      await page.waitForSelector('#v-flow .detail .pj-fail.compact .btn');
-      check(where, '読み込めないときは「もう一度読み込む」', (await page.locator('#v-flow .detail .pj-fail.compact .btn').innerText()).includes('もう一度'));
+      await page.waitForSelector(`${line} button`);
+      check(where, '読み込めないときは「もう一度読み込む」', (await page.locator(`${line} button`).innerText()) === 'もう一度読み込む');
+      // キーボードで押す（フォーカスして Enter）：返事を待つあいだは、同じ1行のまま「読み込んでいます」で、フォーカスは行に残る。
+      // 届いたら、フォーカスは入った中身の最初（事業の数の行）へ。押してから出るまで、本文の外（body）へは一度も落とさない（描き終わりごとに見る）
+      mode = 'hold';
+      const arrived = new Promise(r => (onHeld = r));
+      // 見張りは、ボタンにフォーカスしてから始める（それまでフォーカスは body にある）
+      await page.locator(`${line} button`).focus();
+      await page.evaluate(() => {
+        window.__atBody = 0;
+        window.__bodyWatch = true;
+        const look = () => {
+          if (!window.__bodyWatch) return;
+          if (document.activeElement === document.body || !document.activeElement) window.__atBody++;
+          requestAnimationFrame(look);
+        };
+        look();
+      });
+      await page.keyboard.press('Enter');
+      await arrived;
+      // 古い作り（読み込み中の形に入れかえる）では行が消えるので、待つのは長くて5秒（ここで決めるのは、下の確かめ）
+      await page.waitForFunction(sel => { const b = document.querySelector(sel); return !!b && b.getAttribute('aria-busy') === 'true'; }, line, { timeout: 5000 }).catch(() => undefined);
+      const during = await page.evaluate(sel => { const b = document.querySelector(sel); return { onLine: !!b && document.activeElement === b, text: b ? b.textContent.trim() : '' }; }, line);
+      check(where, '読み直しているあいだは、同じ1行のまま「読み込んでいます」で、フォーカスは行に残る', during.onLine && during.text === 'この区分の事業を読み込んでいます…', during);
       mode = 'ok';
-      await page.locator('#v-flow .detail .pj-fail.compact .btn').click();
+      for (const r of held.splice(0)) await r.continue();
       await page.waitForSelector('#v-flow .detail a.pjc-row');
       check(where, 'もう一度読み込むと、事業の一覧が出る', (await page.locator('#v-flow .detail a.pjc-row').count()) >= 1);
+      const after = await page.evaluate(() => {
+        window.__bodyWatch = false;
+        const a = document.activeElement;
+        return { cls: a ? String(a.className) : null, text: a ? a.textContent.trim().slice(0, 40) : '', atBody: window.__atBody };
+      });
+      check(where, '届いたら、フォーカスは入った中身の最初（事業の数の行）へ。本文の外へは一度も落とさない', /^pjc-(head|none)$/.test(after.cls) && after.atBody === 0, after);
       check(where, 'はみ出さない', (await layoutProblems(page)).length === 0, await layoutProblems(page));
       check(where, 'コンソールのエラーがない', errors.length === 0, errors.slice(0, 5));
       await context.close();

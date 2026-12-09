@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { TERMS, isCut, termText } from './RsBits.tsx';
+import type { Lazy } from '../data/lazy.ts';
+import { TERMS, heldFailure, isCut, termText } from './RsBits.tsx';
 
 describe('たたんだ名前が切れているか（isCut）', () => {
   it('字の形が行の箱から数pxはみ出すだけ（1行・2行・3行の名前）では、切れていない', () => {
@@ -55,5 +56,34 @@ describe('公式のことばの説明（termText）', () => {
     expect(termText('methods', ['よく分からない方法'])).toBe(TERMS.methods.text);
     expect(termText('kind', ['継続'])).toBe(TERMS.kind.text);
     expect(termText('methods', [])).toBe(TERMS.methods.text);
+  });
+});
+
+describe('読み直しているあいだも、読めなかった箱のまま（heldFailure）', () => {
+  const failed = (): Extract<Lazy<unknown>, { status: 'error' }> => ({ status: 'error', kind: 'failed', message: 'x', retry: () => undefined });
+  const loading: Lazy<unknown> = { status: 'loading' };
+  const ready: Lazy<unknown> = { status: 'ready', value: 1 };
+
+  it('読めなかったら覚え、「もう一度読み込む」のあと（同じ読み込みの読み込み中）も覚えたまま', () => {
+    const f = failed();
+    const a = heldFailure(null, f, 'rs/index');
+    expect(a).toEqual({ key: 'rs/index', failed: f });
+    expect(heldFailure(a, loading, 'rs/index')).toBe(a);
+    // 同じ失敗のまま描き直しても、同じものを返す（覚え直さない）
+    expect(heldFailure(a, f, 'rs/index')).toBe(a);
+  });
+
+  it('読めたら忘れる。また読めなかったら、新しい失敗を覚える', () => {
+    const a = heldFailure(null, failed(), 'rs/index');
+    expect(heldFailure(a, ready, 'rs/index')).toBeNull();
+    const f2 = failed();
+    expect(heldFailure(a, f2, 'rs/index')).toEqual({ key: 'rs/index', failed: f2 });
+  });
+
+  it('ほかのもの（別の事業）の読み込みが始まったら忘れる（前の事業の「読み込めませんでした」を出さない）', () => {
+    const a = heldFailure(null, failed(), 'project:001732');
+    expect(heldFailure(a, loading, 'project:001733')).toBeNull();
+    // はじめての読み込みは、何も覚えていない
+    expect(heldFailure(null, loading, 'rs/index')).toBeNull();
   });
 });

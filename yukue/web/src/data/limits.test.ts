@@ -123,10 +123,11 @@ describe('1つのファイルを、決まった時間のうちに読む（fetchJ
     expect((out.error as Error).name).toBe('AbortError');
   });
 
-  it('ないもの・断られたもの・こわれたものを分け、わけの文には応答の番号や機械の言葉を入れない', async () => {
+  it('読めなかったもの（置かれていない・ページが返った・断られた・つながらない）と、こわれたものを分け、わけの文には応答の番号や機械の言葉を入れない', async () => {
+    // 置かれていない（404）・データの代わりにページが返った、も、見に来た人には「読み込めなかった」（もう一度読み込める）
     const cases: [Response | Error, string][] = [
-      [new Response('nf', { status: 404 }), 'absent'],
-      [new Response('<!doctype html>', { status: 200, headers: { 'content-type': 'text/html' } }), 'absent'],
+      [new Response('nf', { status: 404 }), 'failed'],
+      [new Response('<!doctype html>', { status: 200, headers: { 'content-type': 'text/html' } }), 'failed'],
       [new Response('busy', { status: 503 }), 'failed'],
       [new TypeError('Failed to fetch'), 'failed'],
       [json('{"a":'), 'shape']
@@ -187,10 +188,11 @@ describe('起動のときの読み込み（loadData）', () => {
     expect(data.waiting).toEqual([DATA_FILES.calendar]);
     expect(data.missing.find(m => m.path === DATA_FILES.calendar)).toBeUndefined();
     expect(fileStatus(data, 'calendar')).toEqual({ state: 'waiting' });
-    // 置かれていないもの（404）は absent。案件のファイルが無いだけなら、知らせない
-    expect(data.missing.find(m => m.path === DATA_FILES.briefing)?.kind).toBe('absent');
-    expect(data.missing.find(m => m.path === DATA_FILES.matters)).toBeUndefined();
-    expect(fileStatus(data, 'matters')).toEqual({ state: 'ready' });
+    // 置かれていないもの（404）も、読めなかったもの（failed）。案件のファイルも同じ（「まだ無い」と黙って、動きから組み立てない）
+    expect(data.missing.find(m => m.path === DATA_FILES.briefing)).toEqual({ path: DATA_FILES.briefing, kind: 'failed', reason: LOAD_TEXT.refused });
+    expect(data.missing.find(m => m.path === DATA_FILES.matters)).toEqual({ path: DATA_FILES.matters, kind: 'failed', reason: LOAD_TEXT.refused });
+    expect(fileStatus(data, 'matters').state).toBe('missing');
+    expect(buildModel(data).matters).toEqual([]);
   });
 
   it('3秒おくれて届いたファイルは、画面を出したあとで onLate で届き、データに入る（それまでは「まだ届いていない」）', async () => {
@@ -236,11 +238,11 @@ describe('起動のときの読み込み（loadData）', () => {
     const again = waitFile(failed, 'matters');
     expect(fileStatus(again, 'matters')).toEqual({ state: 'waiting' });
     const l = await readOptional('matters', stop.signal, server({}) as typeof fetch);
-    // 置かれていない（404）なら、知らせずに、動きから組み立てる
-    expect(l).toMatchObject({ key: 'matters', ok: false, kind: 'absent' });
+    // 置かれていない（404）ときも、読めなかったとして出す（動きから組み立てた案件を、代わりに見せない。もう一度読み込める）
+    expect(l).toEqual({ key: 'matters', ok: false, kind: 'failed', reason: LOAD_TEXT.refused });
     const absent = landFile(again, l);
-    expect(fileStatus(absent, 'matters')).toEqual({ state: 'ready' });
-    expect(buildModel(absent).mattersFromFile).toBe(false);
+    expect(fileStatus(absent, 'matters')).toEqual({ state: 'missing', file: { path: DATA_FILES.matters, kind: 'failed', reason: LOAD_TEXT.refused } });
+    expect(buildModel(absent).matters).toEqual([]);
   });
 
   it('おくれて失敗したファイル（サーバーの断り）は、失敗として届く。ほかの読めたものは、そのまま', async () => {
@@ -282,13 +284,13 @@ describe('起動のときの読み込み（loadData）', () => {
     expect((r.error as DataLoadError).failures).toEqual([{ path: DATA_FILES.updates, kind: 'failed', reason: LOAD_TEXT.slow }]);
   });
 
-  it('必須のファイルがないときは absent、こわれているときは shape で、読めなかったものをすべて知らせる', async () => {
+  it('必須のファイルがないときは failed、こわれているときは shape で、読めなかったものをすべて知らせる', async () => {
     const r = await settle(
       loadData(undefined, { fetcher: server({ [DATA_FILES.budget]: new Response('nf', { status: 404 }), [DATA_FILES.programs]: json('{"items": [') }) }),
       10
     );
     expect((r.error as DataLoadError).failures.map(f => [f.path, f.kind])).toEqual([
-      [DATA_FILES.budget, 'absent'],
+      [DATA_FILES.budget, 'failed'],
       [DATA_FILES.programs, 'shape']
     ]);
   });
@@ -362,9 +364,9 @@ describe('必須でないファイルを1つ読む（fetchOptional。「もう�
     const ok = await fetchOptional('jgrants', undefined, async () => res(JSON.stringify(FILE)));
     expect(ok.items).toEqual([]);
     const cases: [() => Promise<Response>, string, string][] = [
-      [async () => res('', { status: 404 }), 'absent', LOAD_TEXT.absent],
+      [async () => res('', { status: 404 }), 'failed', LOAD_TEXT.refused],
       [async () => res('', { status: 503 }), 'failed', LOAD_TEXT.refused],
-      [async () => res('<html>', { headers: { 'content-type': 'text/html' } }), 'absent', LOAD_TEXT.absent],
+      [async () => res('<html>', { headers: { 'content-type': 'text/html' } }), 'failed', LOAD_TEXT.refused],
       [async () => res('{'), 'shape', LOAD_TEXT.broken],
       [async () => res('[]'), 'shape', LOAD_TEXT.shape],
       [
@@ -394,7 +396,7 @@ describe('必須でないファイルを1つ読む（fetchOptional。「もう�
   it('政策の動きと補助金を集めた記録（runs/latest.json）も同じ決まりで読む', async () => {
     const run = await fetchOptional('run', undefined, async () => res(real(DATA_FILES.run)));
     expect(run.sources.length).toBeGreaterThan(0);
-    await expect(fetchOptional('run', undefined, async () => res('', { status: 404 }))).rejects.toMatchObject({ kind: 'absent' });
+    await expect(fetchOptional('run', undefined, async () => res('', { status: 404 }))).rejects.toMatchObject({ kind: 'failed', message: LOAD_TEXT.refused });
     await expect(fetchOptional('run', undefined, async () => res('{"sources": 1}'))).rejects.toMatchObject({ kind: 'shape' });
   });
 });

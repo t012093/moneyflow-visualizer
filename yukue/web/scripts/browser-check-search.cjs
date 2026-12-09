@@ -35,11 +35,11 @@
  *   ・390px：注意書きの開閉・一覧へのリンクは、指で押せる高さ（44px）
  *   ・小さい文字の色の差（4.5:1 以上。何も打っていないとき・結果・見つからないとき）
  *   ・styles.css のクラスに重ねた、この画面の指定が効いている（箱の「さがす」ボタン、行の状態の札、「もう一度読み込む」）
- * そのほか：事業・支出先・国のデータが無いとき（まだ集めていない：1つのまとまりにまとめる）・読み込めないとき
+ * そのほか：事業・支出先・国のデータが無いとき・読み込めないとき（どちらも「読み込めませんでした」：1つのまとまりにまとめる）
  *          （もう一度読み込む。読めたら、フォーカスはその種類の見出しへ）、何万字のことば（アドレスで来ても、貼っても、
  *          はじめの500文字でさがし、そう言う。見出しと読み上げは、はじめの40文字と「…」、ことばを減らす札は16文字と「…」
  *          だけを引く）、ほかの幅（320・600・760・919・920・1180px）でのはみ出し
- *          （320px・390px は、読み込めなかったとき・まだ集めていないときの最初の画面も。「もう一度読み込む」は折り返して、
+ *          （320px・390px は、読み込めなかったとき・ファイルが無いときの最初の画面も。「もう一度読み込む」は折り返して、
  *          44px の高さで、文字がボタンの内側の余白に食いこまない）、動きを減らす設定。
  *          公募の動きの行：同じ公募の制度に締切より前の手順の期限があれば、時計を期限の前の日と次の日にして、
  *          状態の札「公募中」と「締切 …（あと…日）」に続けて、期限までは「…まで（あと…日）」、過ぎたら札「依頼済みの人だけ」
@@ -236,7 +236,7 @@ const addedFocus = (page, id, from) =>
 
 /**
  * さがす気になったところ（箱に打った）で大きなデータを読みはじめるので、ことばを打って、結果が出たら消す。
- * 最初の画面に、大きなデータの読み込みの結果（まだ集めていない・読み込めなかった）が出る
+ * 最初の画面に、大きなデータの読み込みの結果（読み込めなかった）が出る
  */
 async function typeAndClear(page) {
   await page.fill('#sxQ', WORD);
@@ -926,22 +926,24 @@ async function run() {
     // 大きなデータは、さがす気になったとき（箱に打った）に読みはじめる。打って消すと、最初の画面に、読めなかったわけが出る
     await typeAndClear(page);
     await waitLoaded(page);
-    const absent = await page.$$eval('#v-search .sx-tile.is-absent', els => els.map(e => e.innerText));
-    check(where, '打って消した最初の画面：3種類は「まだ集めていません」', absent.length === 3 && absent.every(t => t.includes('まだ集めていません')), absent);
+    // 置かれていないファイル（404・ページが返ってきた）も、見に来た人には「読み込めませんでした」と、読み直すボタン（運営の言い方「まだ集めていません」は出さない）
+    const absent = await page.$$eval('#v-search .sx-tile.is-failed', els => els.map(e => e.innerText));
+    check(where, '打って消した最初の画面：3種類は「読み込めませんでした」', absent.length === 3 && absent.every(t => t.includes('読み込めませんでした')), absent);
     check(where, 'ほかの4種類の件数は出る', (await page.locator('#v-search .sx-tile b.sx-kn').count()) === 4, undefined);
-    check(where, 'まだ集めていない種類に、読み直すボタンは出さない', (await page.locator('#v-search .sx-retry').count()) === 0, undefined);
+    check(where, '読めなかった3種類に、「もう一度読み込む」を1つずつ出す', (await page.locator('#v-search .sx-tile .sx-retry:has-text("もう一度読み込む")').count()) === 3, undefined);
+    check(where, '「まだ集めていません」とは言わない', !(await page.locator('#v-search').innerText()).includes('まだ集めていません') && (await page.locator('#v-search .is-absent').count()) === 0, undefined);
     await page.fill('#sxQ', WORD);
     await page.waitForSelector('#v-search .sx-g');
     const waits = await page.$$eval('#v-search .sx-wait', els => els.map(e => e.innerText));
-    check(where, '結果：まだ集めていない3種類は、1つのまとまりで「まだ集めていません」と1回だけ言う', waits.length === 1 && ['事業', '支出先', '国のデータ・資料'].every(k => waits[0].includes(k)) && waits[0].split('まだ集めていません').length === 2, waits);
+    check(where, '結果：読めなかった3種類は、1つのまとまりで「読み込めませんでした」と1回だけ言う', waits.length === 1 && ['事業', '支出先', '国のデータ・資料'].every(k => waits[0].includes(k)) && waits[0].split('これらのデータを読み込めませんでした').length === 2, waits);
     check(where, '結果：ほかの種類は出る', (await page.locator('#v-search .sx-g:not(.sx-wait)').count()) >= 2, undefined);
     const chips = await page.$$eval('#v-search .sx-chip .sx-cn-wait .sr', els => els.map(e => e.textContent));
-    check(where, '丸いボタンも、まだ集めていないと伝える', chips.length === 3 && chips.every(t => t === 'まだ集めていません'), chips);
+    check(where, '丸いボタンも、読み込めなかったと伝える', chips.length === 3 && chips.every(t => t === '読み込めませんでした'), chips);
     await page.fill('#sxQ', NOTHING);
     await page.waitForSelector('#v-search .sx-nohit');
     const nh = await page.locator('#v-search .sx-nohit').innerText();
     check(where, '見つからないとき：さがせなかった種類を言う', nh.includes('さがせなかった種類') && nh.includes('事業') && nh.includes('4種類'), nh);
-    check(where, '見つからないとき：まだ集めていない種類に、読み直すボタンは出さない', (await page.locator('#v-search .sx-nohit button').count()) === 0, undefined);
+    check(where, '見つからないとき：さがせなかった種類ごとに「もう一度読み込む」を出す', (await page.locator('#v-search .sx-nohit button:has-text("もう一度読み込む")').count()) === 3, undefined);
     await noOverflowSimple(page, where, check);
     if (SHOTS) await page.screenshot({ path: path.join(SHOTS, `search-absent-390-${scheme}.png`), fullPage: true });
     const real = errors.filter(e => !/status of 404/.test(e));
@@ -1024,7 +1026,7 @@ async function run() {
     }
   }
 
-  /* ---------- 320px・390px：読み込めなかったとき・まだ集めていないときの最初の画面 ---------- */
+  /* ---------- 320px・390px：読み込めなかったとき（503・置かれていない 404）の最初の画面 ---------- */
   for (const width of [320, 390]) {
     for (const scheme of SCHEMES) {
       for (const mode of ['failed', 'absent']) {
@@ -1037,10 +1039,10 @@ async function run() {
         await page.goto(BASE + '#search');
         await page.waitForSelector('#v-search .sx-tile');
         await typeAndClear(page);
-        await page.waitForSelector(`#v-search .sx-tile.is-${mode}`);
+        await page.waitForSelector('#v-search .sx-tile.is-failed');
         await waitLoaded(page);
         await page.evaluate(() => document.fonts.ready);
-        check(where, `最初の画面：3種類が「${mode === 'failed' ? '読み込めませんでした' : 'まだ集めていません'}」`, (await page.locator(`#v-search .sx-tile.is-${mode}`).count()) === 3, undefined);
+        check(where, '最初の画面：3種類が「読み込めませんでした」（置かれていないファイルも同じ）', (await page.locator('#v-search .sx-tile.is-failed').count()) === 3, undefined);
         const m = await page.evaluate(() => ({ doc: document.documentElement.scrollWidth, win: window.innerWidth }));
         check(where, '横にはみ出さない', m.doc <= m.win, m);
         check(where, '本文の外にはみ出す要素がない', (await outside(page)).length === 0, await outside(page));
@@ -1051,7 +1053,7 @@ async function run() {
           })
         );
         check(where, 'タイルの中身が、タイルの外にはみ出さない', inTile.length === 0, inTile.slice(0, 3));
-        if (mode === 'failed') {
+        {
           // 狭い画面の「もう一度読み込む」：44px の高さ、折り返す、文字がボタンの内側の余白に食いこまない
           const look = await retryLook(page);
           check(where, '「もう一度読み込む」は 44px・折り返す・文字が内側に収まる', look.length === 3 && look.every(b => b.minH === '44px' && b.h >= 44 && b.ws === 'normal' && b.inside), look);

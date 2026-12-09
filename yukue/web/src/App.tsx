@@ -15,6 +15,7 @@ import { IconSprite } from './components/Icons.tsx';
 import { BOOT_WAIT, LongWaitNote } from './components/LongWait.tsx';
 import { revealElement } from './components/reveal.ts';
 import { ShellBoundary } from './components/ShellBoundary.tsx';
+import { NotHereLine } from './components/States.tsx';
 import { FOCUSABLE, firstFocusable, focusQuietly, inBand, mainTarget, readingBand, say, SAY_ID } from './components/viewFocus.ts';
 import { TipLayer } from './components/Tip.tsx';
 import { hideTip } from './components/tip.ts';
@@ -34,8 +35,9 @@ import { ScrollMemory, type Anchor } from './lib/scrollMemory.ts';
 import { parseSearchArg } from './lib/search/arg.ts';
 import { AppContext, useApp, useUi, type AppServices } from './state/context.ts';
 import { holdOnDayChange, type DayHold } from './state/dayHold.ts';
-import { argText } from './state/route.ts';
+import { argText, unknownView } from './state/route.ts';
 import { AppStore, browserEnv, viewFromHash, type Reveal } from './state/store.ts';
+import { unknownViewTarget } from './state/target.ts';
 import { AboutView } from './views/AboutView.tsx';
 import { ApplyView } from './views/ApplyView.tsx';
 import { ConnectView } from './views/ConnectView.tsx';
@@ -691,11 +693,15 @@ function Shell() {
   // 画面が切り替わったら、画面の名前を読み上げ、フォーカスを本文へ（上の「見せる」の動きのあとに置く）
   useViewArrival(st.view, page, reveal);
 
+  // 知らない画面の名前のアドレス（#なにか）では、ホームを出し、その上に「その画面は、このサイトにありません」と1行（アドレスは書きかえない）
+  const unknown = useSyncExternalStore(subscribeHash, () => unknownView(window.location.hash));
+
   return (
     <>
       <Header view={st.view} dock={st.dock} changes={changes} onToggleDock={() => store.setDock(!st.dock, true)} />
       <div className={st.dock ? 'shell dock-open' : 'shell'} id="shell">
         <main className="main" id="main">
+          {st.view === 'home' && <NotHereLine target={unknownViewTarget(unknown)} />}
           <ViewBoundary resetKey={route} atHome={st.view === 'home'}>
             <View />
           </ViewBoundary>

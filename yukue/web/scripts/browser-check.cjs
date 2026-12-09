@@ -135,6 +135,33 @@ function pinOf(data) {
 }
 
 /**
+ * 読み上げの欄（role="status"・role="alert"・aria-live の要素。見えない「お知らせ」の欄 #ykSay も）の文が変わるたびに、ここから控える
+ * （0件のまま打ち続けても、打つたびに同じ文を読み上げつづけないか。0件になったことを1回だけ言うか）。
+ * 見張りは文書ごとに1つで、呼ぶたびに控えを空にする。1回の書きかえで記録が2つ（消す・入れる）来ても、同じ欄の同じ文は1つに数える
+ * （#ykSay は、同じ文を続けて読むとき、終わりの見えない空白を付けたり外したりするので、続けて2回読めば2つに数える）
+ */
+const LIVE = '[role="status"], [role="alert"], [role="log"], [aria-live]';
+const spyLive = page =>
+  page.evaluate(LIVE => {
+    window.__live = [];
+    if (window.__liveSpy) return;
+    window.__liveSpy = true;
+    new MutationObserver(records => {
+      for (const r of records) {
+        const el = r.target.nodeType === 1 ? r.target : r.target.parentElement;
+        const host = el && el.closest(LIVE);
+        const raw = host ? host.textContent : '';
+        const last = window.__live[window.__live.length - 1];
+        if (raw.trim() && !(last && last.host === host && last.raw === raw)) window.__live.push({ host, raw });
+      }
+    }).observe(document.body, { subtree: true, childList: true, characterData: true });
+  }, LIVE);
+/** 控えた文（どの欄か：id か class と、文） */
+const liveLog = page => page.evaluate(() => window.__live.map(x => ({ at: x.host.id || String(x.host.className), text: x.raw.trim() })));
+/** 打つ手が止まってから読み上げるもの（0.9秒あと）を、時計を進めて出し切る（実際の時間は待たない。時計は run の browser.newContext が入れたもの） */
+const settleSay = page => page.clock.runFor(2000);
+
+/**
  * 「受付中の補助金」として並べ、数えるもの（画面の lib/jgrants.ts の isListedGrant、AIのサーバーの jgrantIsCall・jgrantNotClosed と同じ）：
  * 新しく申し込む公募（採択のあとの手続き・練習用の窓口の印 procedure が無い）で、締切を過ぎていないもの（受付前のものも入る）
  */
@@ -858,9 +885,19 @@ async function run() {
       // 読み込み直して、知らない項目のアドレスで開く
       await page.goto('about:blank');
       await page.goto(BASE + '#flow/zzz-unknown');
-      await page.waitForSelector('#v-flow');
-      await page.waitForFunction(id => location.hash === '#flow/' + id, first.id);
-      check(where, '知らない項目のアドレスは、最初の分野にそろえる', (await text('.sel-bar b')) === first.name, undefined);
+      await page.waitForSelector('#v-flow .nh-line');
+      // 知らない項目のアドレスは、図の上に「図にありません」の1行。図は最初の分野を見せるが、アドレスは書きかえない（黙って別の項目にしない）
+      check(
+        where,
+        '知らない項目のアドレス：図の上に1行、図は最初の分野、アドレスはそのまま',
+        (await text('#v-flow .nh-line b')) === 'この項目は、お金の流れの図にありません。' && (await text('.sel-bar b')) === first.name && (await page.evaluate(() => location.hash)) === '#flow/zzz-unknown',
+        await page.evaluate(() => location.hash)
+      );
+      // 図で別の項目をえらび直すと、アドレスはその項目になり、1行は消える
+      const other = data.budget.use[1];
+      await page.locator(`#v-flow g.nd[aria-label^="${other.name} "]`).click();
+      await page.waitForFunction(id => location.hash === '#flow/' + id, other.id, { timeout: 5000 }).catch(() => undefined);
+      check(where, '知らない項目のアドレス：図でえらび直すと、アドレスはその項目になり、1行は消える', (await page.evaluate(() => location.hash)) === '#flow/' + other.id && (await count('#v-flow .nh-line')) === 0, await page.evaluate(() => location.hash));
       if (isOverlay) await closeDock();
 
       /* ---------- 政策の動き ---------- */
@@ -906,8 +943,43 @@ async function run() {
       const norm = s => s.normalize('NFKC').toLowerCase();
       const expected = visible.filter(u => norm(`${u.title}\n${u.summary}\n${u.ministry}`).includes(norm(kw))).length;
       check(where, `キーワード「${kw}」で絞る`, (await count('.up')) === Math.min(60, expected), { got: await count('.up'), expected });
+      if (pinned != null) await spyLive(page);
       await page.fill('#upQ', 'このことばはどこにもないはず');
-      check(where, '合うものがないときの表示', (await text('.feed')).includes('この条件に合う動きは、いまのところありません。'), undefined);
+      // 0件の知らせは、どの画面とも同じ形：何をさがしたかを言い、条件をはずすボタンを出す（はずすと一覧に戻り、フォーカスはことばの欄へ）
+      check(where, '合うものがないとき、何をさがしたかを言う', (await text('#v-updates .nr .nr-text')) === '「このことばはどこにもないはず」に合う動きは、ありません。', await text('#v-updates .feed'));
+      // 0件の知らせは、読み上げの欄にしない（打つたびに文が変わり、打つたびに読み上げてしまう）。0件になったときに1回だけ、
+      // 打つ手が止まってから「お知らせ」の欄で読む。0件のまま打ち足しても読み直さず、押してえらぶ条件（種類）を変えたら1回読み直す
+      if (pinned != null) {
+        const nrLive = await page.locator('#v-updates .nr').evaluate((el, live) => !!el.closest(live) || !!el.querySelector(live), LIVE);
+        await settleSay(page);
+        const first = await liveLog(page);
+        check(where, '0件：読み上げの欄ではなく、0件になったときに1回だけ「お知らせ」の欄で言う', !nrLive && JSON.stringify(first) === JSON.stringify([{ at: 'ykSay', text: '「このことばはどこにもないはず」に合う動きは、ありません。' }]), { nrLive, first });
+        await page.focus('#upQ');
+        await page.keyboard.press('End');
+        await page.keyboard.type('zzzzzz');
+        await page.waitForFunction(() => /zzzzzz」/.test(document.querySelector('#v-updates .nr .nr-text').textContent));
+        await settleSay(page);
+        const typing = (await liveLog(page)).slice(first.length);
+        check(where, '0件：0件のまま打ち足しても、読み上げの欄の文は変わらない（打つたびに読み上げない）', typing.length === 0, typing);
+        await page.fill('#upQ', 'このことばはどこにもないはず');
+        await settleSay(page);
+      } else skip(where, '0件の読み上げ（時計を進めて数える）', 'データに日時が無く、画面の時計を入れていない');
+      const beforeChip = pinned != null ? (await liveLog(page)).length : 0;
+      await page.click('#v-updates .chips[aria-label="種類"] button:has-text("法律")');
+      check(where, '合うものがないとき、効いている絞り込みを全部言う', (await text('#v-updates .nr .nr-text')) === '「法律」「このことばはどこにもないはず」に合う動きは、ありません。', await text('#v-updates .nr'));
+      if (pinned != null) {
+        await settleSay(page);
+        const chip = (await liveLog(page)).slice(beforeChip);
+        check(where, '0件：押してえらぶ条件を変えたら、1回だけ言い直す', JSON.stringify(chip) === JSON.stringify([{ at: 'ykSay', text: '「法律」「このことばはどこにもないはず」に合う動きは、ありません。' }]), chip);
+      }
+      await page.click('#v-updates .nr .nr-clear:has-text("条件をはずす")');
+      await page.waitForSelector('#v-updates .nr', { state: 'detached' });
+      check(
+        where,
+        '「条件をはずす」で、種類もことばも戻る',
+        (await page.inputValue('#upQ')) === '' && (await count('.up')) === Math.min(60, visible.length) && (await page.locator('#v-updates .chips[aria-label="種類"] button[aria-pressed="true"]').innerText()) === 'すべて' && (await page.evaluate(() => document.activeElement && document.activeElement.id)) === 'upQ',
+        await count('.up')
+      );
       await page.fill('#upQ', '');
       // 種類と分野
       for (const [chip, type] of [['法律', 'law'], ['発表', 'news']]) {
@@ -1825,8 +1897,29 @@ async function run() {
         await page.fill('#jgQ', word);
         const hit = open.filter(g => norm(`${g.title}\n${g.area}`).includes(norm(word))).length;
         check(where, `Jグランツ：キーワード「${word}」で絞る`, (await count(LISTED)) === Math.min(60, hit), { got: await count(LISTED), hit });
+        if (pinned != null) await spyLive(page);
         await page.fill('#jgQ', 'このことばはどこにもないはず');
-        check(where, 'Jグランツ：合うものがないとき', (await text('#v-find .empty')) === 'この条件に合う補助金は、いまのところありません。', undefined);
+        // 0件の知らせは、どの画面とも同じ形：何をさがしたかを言い、条件をはずすボタンを出す
+        check(where, 'Jグランツ：合うものがないとき、何をさがしたかを言う', (await text('#v-find .nr .nr-text')) === '「このことばはどこにもないはず」に合う受付中の補助金は、ありません。', await text('#v-find .nr'));
+        // 読み上げの欄にはしない。0件になったときに1回だけ「お知らせ」の欄で言い、0件のまま打ち足しても、どの読み上げの欄の文も変わらない
+        // （件数の欄は「0件」のまま）
+        if (pinned != null) {
+          const nrLive = await page.locator('#v-find .nr').evaluate((el, live) => !!el.closest(live) || !!el.querySelector(live), LIVE);
+          await settleSay(page);
+          const first = await liveLog(page);
+          const nrSaid = first.filter(x => x.at === 'ykSay');
+          check(where, 'Jグランツ：0件は読み上げの欄ではなく、0件になったときに1回だけ「お知らせ」の欄で言う', !nrLive && JSON.stringify(nrSaid) === JSON.stringify([{ at: 'ykSay', text: '「このことばはどこにもないはず」に合う受付中の補助金は、ありません。' }]), { nrLive, first });
+          await page.focus('#jgQ');
+          await page.keyboard.press('End');
+          await page.keyboard.type('zzzzzz');
+          await page.waitForFunction(() => /zzzzzz」/.test(document.querySelector('#v-find .nr .nr-text').textContent));
+          await settleSay(page);
+          const typing = (await liveLog(page)).slice(first.length);
+          check(where, 'Jグランツ：0件のまま打ち足しても、読み上げの欄の文は変わらない', typing.length === 0, typing);
+        } else skip(where, 'Jグランツ：0件の読み上げ（時計を進めて数える）', 'データに日時が無く、画面の時計を入れていない');
+        await page.click('#v-find .nr .nr-clear:has-text("条件をはずす")');
+        await page.waitForSelector('#v-find .nr', { state: 'detached' });
+        check(where, 'Jグランツ：「条件をはずす」で一覧に戻り、フォーカスはことばの欄へ', (await page.inputValue('#jgQ')) === '' && (await count(LISTED)) === Math.min(60, open.length) && (await page.evaluate(() => document.activeElement && document.activeElement.id)) === 'jgQ', await count(LISTED));
         await page.fill('#jgQ', '');
         if (open.length > 60) {
           await page.click('#v-find .feed-more button');
@@ -3331,7 +3424,7 @@ async function run() {
       await page.reload();
       await page.waitForSelector('section.view[data-view="watch"]');
       await page.waitForSelector('[id="wm-syn:ai-call"].wm-wait[aria-busy="false"]', { timeout: 15000 }).catch(() => undefined);
-      const waits = await page.locator('#v-watch .wm-wait').evaluateAll(ws => ws.map(w => ({ id: w.id, t: w.querySelector('.wm-title').textContent, tags: w.querySelectorAll('.wm-title .up-ai').length, note: w.querySelector('.d-empty').textContent })));
+      const waits = await page.locator('#v-watch .wm-wait').evaluateAll(ws => ws.map(w => ({ id: w.id, t: w.querySelector('.wm-title').textContent, tags: w.querySelectorAll('.wm-title .up-ai').length, note: w.querySelector('.file-note[data-lf="line"]').textContent })));
       const wf = waits.find(w => w.id === 'wm-syn:ai-call') || null;
       check(
         where,
@@ -4035,19 +4128,25 @@ async function run() {
     }
   }
 
-  /* ---------- 案件のファイル（matters.json）が無いとき・こわれているとき ---------- */
+  /* ---------- 案件のファイル（matters.json）が無いとき・こわれているとき・中身が0件のとき ---------- */
+  // 無い（404）・ページが返る・こわれている：見に来た人には、どれも「読み込めませんでした」と「もう一度読み込む」（data/load.ts）。
+  // 動きから案件を作らない（作ると、ファイルにある案件を「見当たりません」と言ってしまう）。アドレスが指す案件にも「ここにはありません」と言わない。
+  // 中身が0件（読めたが空）のときだけ、段階の付いた動きから案件を組み立てる
   for (const [label, reply] of [
     ['無い（404）', { status: 404, body: '' }],
     ['HTMLが返る', { status: 200, contentType: 'text/html', body: '<!doctype html><html><body>見つかりません</body></html>' }],
-    ['こわれている', { status: 200, contentType: 'application/json', body: '{"items": [' }]
+    ['こわれている', { status: 200, contentType: 'application/json', body: '{"items": [' }],
+    ['中身が0件', { status: 200, contentType: 'application/json', body: '{"items": []}' }]
   ]) {
     const where = `案件のファイルが${label}`;
+    const empty = label === '中身が0件';
     console.log(`\n== ${where} ==`);
     const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, locale: 'ja-JP' });
+    let broken = true;
     await context.route('**/*', route => {
       const url = route.request().url();
       if (!url.startsWith(BASE)) return route.abort();
-      if (url.includes('/data/matters.json')) return route.fulfill(reply);
+      if (broken && url.includes('/data/matters.json')) return route.fulfill(reply);
       return route.continue();
     });
     const page = await context.newPage();
@@ -4062,15 +4161,105 @@ async function run() {
     await page.waitForSelector('section.view[data-view="watch"]');
     const sugg = await page.locator('#v-watch .w-start button[id^="wa-"]').evaluateAll(bs => bs.map(b => b.id.slice(3)));
     const want = derivedTopIds(data.updates.items);
-    if (label === 'こわれている') {
-      // 読めなかったファイルの代わりに、動きから案件を作らない（作ると、ファイルにある案件を「見当たりません」と言ってしまう）。読めなかったと書き、読み直せる
+    if (!empty) {
       const note = page.locator('#v-watch .w-start .file-note');
       check(
         where,
-        'こわれているときは、動きから案件を作らず、読めなかったと書いて、読み直せる',
+        '読めないときは（ファイルが無いときも）、動きから案件を作らず、読めなかったと書いて、読み直せる',
         sugg.length === 0 && (await note.getAttribute('data-state')) === 'failed' && (await note.innerText()).includes('ウォッチの案件を読み込めませんでした。') && (await note.locator('button:has-text("もう一度読み込む")').count()) === 1 && !JARGON.test(await note.innerText()),
         { sugg, note: await note.innerText().catch(() => '') }
       );
+      // アドレスが、動きではない案件を指している：ファイルが読めないあいだは「ここにはありません」と言わず、読めなかったと書いて読み直せる
+      await page.evaluate(() => (window.location.hash = 'watch/' + encodeURIComponent('zz-ここにない案件')));
+      await page.waitForSelector('#v-watch .wm-wait .file-note[data-state="failed"]');
+      const box = await page.locator('#v-watch .wm-wait').first().innerText();
+      check(
+        where,
+        'アドレスの案件：ファイルが読めないときは「ありません」と言わず、読めなかったと書き、読み直せる',
+        box.includes('読み込めませんでした。') && (await page.locator('#v-watch .wm-wait button:has-text("もう一度読み込む")').count()) === 1 && (await page.locator('#v-watch .nh').count()) === 0 && !box.includes('ありません'),
+        box
+      );
+      // 読めなかった1行は、画面に1つ：「この案件」の節が言っているので、「はじめに」には同じ1行と「もう一度読み込む」を重ねない
+      const failedLines = () => page.locator('#v-watch [data-lf][data-state="failed"]').evaluateAll(ls => ls.map(l => ({ text: l.textContent.trim(), card: !!l.closest('[id^="wm-"]') })));
+      const retries = () => page.locator('#v-watch button', { hasText: 'もう一度読み込む' }).count();
+      const oneLine = await failedLines();
+      check(where, 'アドレスの案件：読めなかった1行と「もう一度読み込む」は、画面に1つだけ（「はじめに」に重ねない）', oneLine.length === 1 && oneLine[0].text.startsWith('ウォッチの案件を読み込めませんでした。') && (await retries()) === 1, { oneLine, retries: await retries() });
+      // 読み直して読めたら：その案件は、本当にいまのデータに無いので、一覧の上に1行（アドレスは変えない）
+      broken = false;
+      await page.locator('#v-watch .wm-wait button:has-text("もう一度読み込む")').click();
+      await page.waitForSelector('#v-watch .nh-line', { timeout: 10000 }).catch(() => undefined);
+      const line = await page.locator('#v-watch .nh-line').innerText().catch(() => '');
+      check(
+        where,
+        '読み直して読めたら、無い案件は「いまのデータにありません」の1行に変わり、ウォッチの一覧への道を出す（アドレスはそのまま）',
+        line.startsWith('この案件は、いまのデータにありません。') && (await page.locator('#v-watch .nh-line a[href="#watch"]').count()) === 1 && (await page.locator('#v-watch .wm-wait').count()) === 0 && (await page.evaluate(() => decodeURIComponent(location.hash))) === '#watch/zz-ここにない案件',
+        line
+      );
+      broken = true;
+      // 待ち受けだけを置いているとき（「ほかに動いている案件」の1行）と、案件を追っているとき（「前回からの変化」の1行と、案件のカード）も、
+      // 画面全体の「ウォッチの案件を読み込めませんでした」は1つ。追っている案件のカードには、そのカードの中身のことを言う1行が残る
+      if (label === 'HTMLが返る') {
+        const pointAt = async () => {
+          await page.goto('about:blank');
+          await page.goto(BASE + '#watch/' + encodeURIComponent('zz-ここにない案件'));
+          await page.waitForSelector('#v-watch .wm-wait .file-note[data-state="failed"]');
+        };
+        const example = page.locator('#v-watch .w-start .w-addc:not(.w-addm)').first();
+        await page.goto('about:blank');
+        await page.goto(BASE + '#watch');
+        await page.waitForSelector('section.view[data-view="watch"]');
+        if (await example.count()) {
+          await example.click();
+          await page.waitForFunction(() => (JSON.parse(localStorage.getItem('yukue.watch') || '{}').conds || []).length === 1);
+          await pointAt();
+          const lines = await failedLines();
+          check(where, '待ち受けだけのとき：読めなかった1行と「もう一度読み込む」は、画面に1つだけ', lines.length === 1 && lines[0].text.startsWith('ウォッチの案件を読み込めませんでした。') && (await retries()) === 1, { lines, retries: await retries() });
+        } else skip(where, '待ち受けだけのとき：読めなかった1行は1つ', '待ち受けの例が出ていない');
+        // 案件を追う（案件のファイルを読めるあいだに、候補から1つ）
+        await page.evaluate(() => localStorage.removeItem('yukue.watch'));
+        broken = false;
+        await page.goto('about:blank');
+        await page.goto(BASE + '#watch');
+        await page.locator('#v-watch .w-start button[id^="wa-"]').first().click();
+        await page.waitForFunction(() => (JSON.parse(localStorage.getItem('yukue.watch') || '{}').matters || []).length === 1);
+        broken = true;
+        await pointAt();
+        await page.waitForSelector('#v-watch [id^="wm-"].wm-wait .file-note[data-state="failed"]');
+        const lines = await failedLines();
+        const whole = lines.filter(l => !l.card);
+        check(
+          where,
+          '案件を追っているとき：画面全体の1行は1つ（「前回からの変化」に重ねない）、追っている案件のカードには、その中身の1行',
+          whole.length === 1 && whole[0].text.startsWith('ウォッチの案件を読み込めませんでした。') && lines.filter(l => l.card).every(l => l.text.startsWith('この案件の中身を読み込めませんでした。')) && lines.length === 2,
+          lines
+        );
+        // 「前回からの変化」は、数を言い切れない（「—」）わけを、欄の中でも言う（上の節の1行は「この案件」のこととして読めるので）。
+        // その1行は、読めなかったので変化を言い切れないと言うだけで、「もう一度読み込む」のボタンは重ねない（画面全体のボタンは1つ）
+        const dig = await page.evaluate(() => {
+          const d = document.querySelector('#w-digest');
+          if (!d) return null;
+          const buttons = [...d.querySelectorAll('button')].map(b => b.textContent.trim());
+          return {
+            n: ((d.querySelector('.wg-n b') || {}).textContent || '').trim(),
+            notes: [...d.querySelectorAll('.file-note')].map(x => ({ state: x.getAttribute('data-state'), text: x.textContent.trim() })),
+            retry: buttons.filter(t => t.includes('もう一度読み込む')).length,
+            seen: buttons.some(t => t.includes('確認しました'))
+          };
+        });
+        const wholeRetries = await page.locator('#v-watch button', { hasText: 'もう一度読み込む' }).evaluateAll(bs => bs.filter(b => !b.closest('[id^="wm-"]')).length);
+        check(
+          where,
+          '案件を追っているとき：「前回からの変化」が「—」でも、欄の中に、言い切れないわけの1行がある（「確認しました」は出さず、「もう一度読み込む」は重ねない。画面全体のボタンは1つ）',
+          !!dig &&
+            dig.notes.some(x => x.state === 'failed' && x.text.startsWith('ウォッチの案件を読み込めなかったので、前回見たときからの変化を言い切れません。')) &&
+            (dig.n !== '—' || dig.notes.some(x => x.state === 'failed' || x.state === 'waiting')) &&
+            !dig.seen &&
+            dig.retry === 0 &&
+            wholeRetries === 1,
+          { dig, wholeRetries }
+        );
+        await page.evaluate(() => localStorage.removeItem('yukue.watch'));
+      }
     } else check(where, '段階の付いた動きから案件を組み立て、候補を出す', sugg.length > 0 && sameSet(sugg, want), { sugg, want });
     if (sugg.length) {
       await page.click(`[id="wa-${sugg[0]}"]`);
@@ -4078,14 +4267,167 @@ async function run() {
       const u = data.updates.items.find(x => x.id === sugg[0]);
       check(where, '組み立てた案件にも、段階の線', (await page.locator(`[id="wm-${sugg[0]}"] ol.life > li`).count()) === u.stage.steps.length, undefined);
     }
-    await page.evaluate(() => {
-      window.location.hash = 'about';
-    });
+    if (!empty) {
+      // 「このサイトについて」でも、ふつうの名前で伝え、そのファイルだけを読み直せる（ページを開き直して、読めない状態から見る。
+      // アドレスの # のあとだけを変える goto は、同じページのままなので、いったん空のページへ）
+      await page.goto('about:blank');
+      await page.goto(BASE + '#about');
+    } else
+      await page.evaluate(() => {
+        window.location.hash = 'about';
+      });
     await page.waitForSelector('section.view[data-view="about"]');
+    if (!empty) await page.waitForSelector('#v-about .about-miss');
     const about = await page.locator('#v-about').innerText();
-    if (label === 'こわれている')
-      check(where, 'こわれているときは「このサイトについて」で、ふつうの名前で伝え、そのファイルだけを読み直せる', about.includes('読み込めなかったデータ：ウォッチの案件（読み込めませんでした）') && !about.includes('matters.json') && (await page.locator('#v-about .about-miss button:has-text("もう一度読み込む")').count()) === 1 && (await page.locator('#v-about .about-miss button:has-text("ページを読み込み直す")').count()) === 0, undefined);
-    else check(where, '無いときは、知らせずに動きから組み立てる', !about.includes('ウォッチの案件（') && !about.includes('matters.json'), undefined);
+    if (!empty)
+      check(where, '読めないときは（ファイルが無いときも）「このサイトについて」で、ふつうの名前で伝え、そのファイルだけを読み直せる', about.includes('読み込めなかったデータ：ウォッチの案件（読み込めませんでした）') && !about.includes('matters.json') && !about.includes('まだありません') && (await page.locator('#v-about .about-miss button:has-text("もう一度読み込む")').count()) === 1 && (await page.locator('#v-about .about-miss button:has-text("ページを読み込み直す")').count()) === 0, about.slice(0, 400));
+    else check(where, '中身が0件のときは、知らせずに動きから組み立てる', !about.includes('ウォッチの案件（') && !about.includes('matters.json'), undefined);
+    check(where, 'コンソールにエラーや警告がない', errors.length === 0, errors.slice(0, 5));
+    await context.close();
+  }
+
+  /* ---------- アドレスの1件が、いまのデータに無いとき（ここにはありません） ---------- */
+  // 一覧の上に1行（何が無いか・なぜか・どこへ行けるか）。下の一覧はいつもどおり。出たときに1回だけ、静かに読み上げる。
+  // アドレスは、読む人がこの1行を見る前に書きかえない（お金の流れは、これまで黙って #flow/social に書きかえていた）。
+  // 知らない画面の名前は、ホームを出し、その上に1行。申請の準備の知らない段階は、ふだんの段階を出し、その上に1行
+  for (const [width, scheme] of [[390, 'light'], [1440, 'dark']]) {
+    const where = `ここにはありません/${width}/${scheme}`;
+    console.log(`\n== ${where} ==`);
+    const context = await browser.newContext({ viewport: { width, height: 900 }, colorScheme: scheme, locale: 'ja-JP' });
+    // 受付を終えた補助金（集めた記録の締切が、きのう）。ほかは実データのまま
+    const yesterday = new Date(Date.parse(`${today}T00:00:00Z`) - DAY_MS).toISOString().slice(0, 10);
+    const ended = listedGrants(data, today)[0] || null;
+    const jgFake = ended ? { ...data.jgrants, items: data.jgrants.items.map(g => (g === ended ? { ...g, start: g.start && g.start < yesterday ? g.start : null, end: yesterday } : g)) } : null;
+    await context.route('**/*', route => {
+      const url = route.request().url();
+      if (!url.startsWith(BASE)) return route.abort();
+      if (jgFake && url.includes('/data/programs/jgrants.json')) return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(jgFake) });
+      return route.continue();
+    });
+    // 見えない「お知らせ」の欄（#ykSay）に書かれた文を、順に控える（同じ文が何回読まれたかを数える）
+    await context.addInitScript(() => {
+      window.__said = [];
+      new MutationObserver(records => {
+        for (const r of records) if (r.target && r.target.id === 'ykSay') for (const n of r.addedNodes) window.__said.push((n.textContent || '').trim());
+      }).observe(document, { subtree: true, childList: true, characterData: true });
+    });
+    const page = await context.newPage();
+    const errors = [];
+    page.on('console', m => {
+      if ((m.type() === 'error' || m.type() === 'warning') && !(m.location().url || '').startsWith('https://fonts.')) errors.push(m.text());
+    });
+    page.on('pageerror', e => errors.push('pageerror: ' + String(e)));
+    /** そのアドレスを新しく開き、1行が出るまで待って、1行・アドレス・読み上げを返す */
+    const arrive = async (hash, view) => {
+      await page.goto(BASE + '#' + hash);
+      await page.waitForSelector(`section.view[data-view="${view}"]`);
+      await page.waitForSelector('main .nh-line', { timeout: 8000 }).catch(() => undefined);
+      // 1行の読み上げ（描き終わりのあと）を待つ
+      await page.waitForFunction(() => window.__said.some(t => /ありません。/.test(t)), null, { timeout: 4000 }).catch(() => undefined);
+      return {
+        line: await page.locator('main .nh-line').innerText().catch(() => ''),
+        lines: await page.locator('main .nh-line').count(),
+        ways: await page.locator('main .nh-line .nh-ways a').evaluateAll(as => as.map(a => [a.getAttribute('href'), a.textContent])),
+        hash: await page.evaluate(() => decodeURIComponent(location.hash)),
+        said: await page.evaluate(() => window.__said.slice()),
+        first: await page.evaluate(() => {
+          // 1行は、その画面の見出しのすぐあと（一覧より上）にある
+          const nh = document.querySelector('main .nh-line');
+          const list = document.querySelector('main .feed, main .progs, main .watch > section, main svg.fl, main .home-agenda, main ol.life');
+          return !!nh && !!list && !!(nh.compareDocumentPosition(list) & Node.DOCUMENT_POSITION_FOLLOWING);
+        })
+      };
+    };
+    const count = sel => page.locator(sel).count();
+    const once = (said, text) => said.filter(t => t === text).length === 1;
+    const sayOf = (title, text) => `${title.replace(/。$/, '')}。${text}`;
+
+    // 政策の動き
+    {
+      const title = 'この動きは、いまの一覧にありません。';
+      const text = '政策の動きの一覧には、発表の日から7〜60日の動きを並べています（大事な動きほど長く残します）。古くなった動きは、一覧から外れます。';
+      const r = await arrive('updates/zz-もう無い動き', 'updates');
+      check(where, '政策の動き：無い動きを指すと、一覧の上に1行（何が無いか・なぜか）', r.lines === 1 && r.line.startsWith(title) && r.line.includes(text) && r.first, r);
+      check(where, '政策の動き：行き先は一覧とサイト内をさがす', JSON.stringify(r.ways) === JSON.stringify([['#updates', '政策の動きの一覧へ'], ['#search', 'サイト内をさがす']]), r.ways);
+      check(where, '政策の動き：一覧は、いつもどおり下に出る', (await count('#v-updates .up')) === Math.min(60, visible.length), await count('#v-updates .up'));
+      check(where, '政策の動き：アドレスは書きかえない', r.hash === '#updates/zz-もう無い動き', r.hash);
+      check(where, '政策の動き：1回だけ、静かに読み上げる', once(r.said, sayOf(title, text)) && (await page.locator('#ykSay[role="status"]').count()) === 1 && (await page.locator('main .nh-line[role], main .nh-line [role="alert"]').count()) === 0, r.said);
+      if (SHOTS) await page.screenshot({ path: path.join(SHOTS, `nothere-updates-${width}-${scheme}.png`) });
+      await page.click('main .nh-line a[href="#updates"]');
+      await page.waitForFunction(() => location.hash === '#updates');
+      // アドレスが変わってから、画面が描き直されるのを待つ
+      await page.waitForFunction(() => !document.querySelector('main .nh-line'), null, { timeout: 4000 }).catch(() => undefined);
+      check(where, '政策の動き：一覧へ行くと、1行は消える', (await page.locator('main .nh-line').count()) === 0, undefined);
+      // 一覧にある動きを指すときは、1行を出さない
+      const r2 = await arrive('updates/' + encodeURIComponent(visible[0].id), 'updates');
+      check(where, '政策の動き：一覧にある動きには、1行を出さない', r2.lines === 0, r2);
+    }
+
+    // 制度をさがす：無い制度・補助金と、受付を終えた補助金
+    {
+      const title = 'この制度・補助金は、いまの一覧にありません。';
+      const r = await arrive('find/zz-もう無い補助金', 'find');
+      check(where, '制度をさがす：無いものを指すと、一覧の上に1行', r.lines === 1 && r.line.startsWith(title) && r.line.includes('受付中の補助金の一覧は、集めるたびに入れかわります。') && !r.line.includes('終わりました'), r);
+      check(where, '制度をさがす：行き先は制度をさがすとサイト内をさがす', JSON.stringify(r.ways) === JSON.stringify([['#find', '制度をさがすへ'], ['#search', 'サイト内をさがす']]), r.ways);
+      check(where, '制度をさがす：制度の一覧は、いつもどおり下に出る', (await count('#v-find .progs .prog')) > 0, undefined);
+      check(where, '制度をさがす：アドレスは書きかえず、1回だけ読み上げる', r.hash === '#find/zz-もう無い補助金' && once(r.said, sayOf(title, '受付中の補助金の一覧は、集めるたびに入れかわります。')), r);
+      if (!ended) skip(where, '制度をさがす：受付を終えた補助金は、集めた記録の締切の日を言う', '受付中の補助金が、データに無い');
+      else {
+        const r2 = await arrive('find/' + encodeURIComponent(ended.id), 'find');
+        const m = /^この補助金は、もう一覧に並べていません。\s*受付は(\d{4}年)?(\d{1,2})月(\d{1,2})日で終わりました。/.exec(r2.line);
+        const [, , mm, dd] = m || [];
+        check(where, '制度をさがす：受付を終えた補助金は、集めた記録の締切の日（きのう）を言う', !!m && Number(mm) === Number(yesterday.slice(5, 7)) && Number(dd) === Number(yesterday.slice(8, 10)) && r2.lines === 1, r2.line);
+        check(where, '制度をさがす：受付を終えた補助金のカードは出さない', (await page.locator(`#v-find [id="jg-${ended.id}"], #v-find .fd-landed`).count()) === 0, undefined);
+        if (SHOTS) await page.screenshot({ path: path.join(SHOTS, `nothere-find-ended-${width}-${scheme}.png`) });
+      }
+    }
+
+    // ウォッチ（案件のファイルは読めている）
+    {
+      const title = 'この案件は、いまのデータにありません。';
+      const r = await arrive('watch/zz-もう無い案件', 'watch');
+      check(where, 'ウォッチ：無い案件を指すと、いちばん上に1行（「読み込んでいます」とは言わない）', r.lines === 1 && r.line.startsWith(title) && (await page.locator('#v-watch .wm-wait').count()) === 0, r);
+      check(where, 'ウォッチ：行き先はウォッチの一覧と政策の動き', JSON.stringify(r.ways) === JSON.stringify([['#watch', 'ウォッチの一覧へ'], ['#updates', '政策の動きの一覧へ']]), r.ways);
+      check(where, 'ウォッチ：アドレスは書きかえず、1回だけ読み上げる', r.hash === '#watch/zz-もう無い案件' && once(r.said, sayOf(title, 'ウォッチの一覧か、政策の動きから、いま動いている案件をさがせます。')), r);
+    }
+
+    // お金の流れ：これまでは、黙って #flow/social に書きかえていた
+    {
+      const title = 'この項目は、お金の流れの図にありません。';
+      const r = await arrive('flow/zz-もう無い項目', 'flow');
+      await page.waitForSelector('#v-flow svg.fl g.nd');
+      await page.evaluate(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))));
+      check(where, 'お金の流れ：図に無い項目を指すと、図の上に1行。図は出る', r.lines === 1 && r.line.startsWith(title) && (await count('#v-flow svg.fl g.nd')) > 5, r);
+      check(where, 'お金の流れ：アドレスを書きかえない（黙って別の項目に変えない）', (await page.evaluate(() => decodeURIComponent(location.hash))) === '#flow/zz-もう無い項目', await page.evaluate(() => location.hash));
+      check(where, 'お金の流れ：1回だけ読み上げる', once(r.said, sayOf(title, '下の図から、えらび直せます。')), r.said);
+      if (SHOTS) await page.screenshot({ path: path.join(SHOTS, `nothere-flow-${width}-${scheme}.png`) });
+    }
+
+    // 知らない画面の名前：ホームを出し、その上に1行
+    {
+      const title = '「updatez」という画面は、このサイトにありません。';
+      const r = await arrive('updatez', 'home');
+      check(where, '知らない画面の名前：ホームを出し、その上に1行', r.lines === 1 && r.line.startsWith(title) && r.line.includes('ホームを出しています。'), r);
+      check(where, '知らない画面の名前：行き先はサイト内をさがす。アドレスは書きかえない', JSON.stringify(r.ways) === JSON.stringify([['#search', 'サイト内をさがす']]) && r.hash === '#updatez', r);
+      check(where, '知らない画面の名前：1回だけ読み上げる', once(r.said, sayOf(title, 'ホームを出しています。')), r.said);
+      if (SHOTS) await page.screenshot({ path: path.join(SHOTS, `nothere-view-${width}-${scheme}.png`) });
+      await page.evaluate(() => (window.location.hash = 'home'));
+      await page.waitForFunction(() => !document.querySelector('main .nh-line'), null, { timeout: 4000 }).catch(() => undefined);
+      check(where, '知らない画面の名前：ホームへ行くと、1行は消える', (await page.locator('main .nh-line').count()) === 0, undefined);
+    }
+
+    // 申請の準備：知らない段階の名前
+    {
+      const prog = data.programs.find(p => p.apply);
+      if (!prog) skip(where, '申請の準備：知らない段階の名前', '申請の準備ができる制度が、データに無い');
+      else {
+        const r = await arrive(`apply/${prog.id}/zzz`, 'apply');
+        check(where, '申請の準備：知らない段階の名前は、ふだんの段階を出し、その上に1行', r.lines === 1 && r.line.startsWith('「zzz」という段階は、申請の準備にありません。') && (await count('#v-apply ol.life')) === 1, r);
+        check(where, '申請の準備：行き先は「対象の確認」から始める。アドレスは書きかえない', r.ways.length === 1 && r.ways[0][1] === '「対象の確認」から始める' && r.ways[0][0].startsWith(`#apply/${prog.id}`) && r.hash === `#apply/${prog.id}/zzz`, r);
+        const r2 = await arrive(`apply/${prog.id}/needs`, 'apply');
+        check(where, '申請の準備：知っている段階には、1行を出さない', r2.lines === 0, r2);
+      }
+    }
     check(where, 'コンソールにエラーや警告がない', errors.length === 0, errors.slice(0, 5));
     await context.close();
   }
@@ -5558,12 +5900,17 @@ async function run() {
         const held = heldOf(real);
         const want = held ? [held.projects, held.payees].filter(n => n != null).map(n => n.toLocaleString('ja-JP')) : [];
         check(where, '数は、収集の記録の取り込んだ数（事業・支出先）', held != null && JSON.stringify(nums) === JSON.stringify(want), { nums, want });
-      } else if (reply.status === 404) {
+      } else if (reply.status === 404 || reply.status === 503) {
+        // 記録が無い（404）ときも、読めない（503）ときも、見に来た人には同じ「読み込めませんでした」の1行と「もう一度読み込む」
+        // （運営の言い方「まだ収集の記録にありません」は出さない。0 とも「—」とも書かない）
         await card.locator('.fig-fail').waitFor();
-        check(where, '記録がまだ無いと伝える（もう一度、は出さない。0 とも「—」とも書かない）', (await card.locator('.fig-fail').innerText()).includes('事業の数は、まだ収集の記録にありません。') && (await card.locator('.fig-fail').getAttribute('role')) === 'status' && (await card.locator('.fig-fail button').count()) === 0 && (await card.locator('.fig-n').count()) === 0, await card.innerText());
-      } else if (reply.status === 503) {
-        await card.locator('.fig-fail').waitFor();
-        check(where, '読めなかったと伝え、もう一度読み込める', (await card.locator('.fig-fail').innerText()).includes('事業の数を読み込めませんでした。') && (await card.locator('.fig-fail').getAttribute('role')) === 'alert', await card.innerText());
+        const said = await card.locator('.fig-fail').innerText();
+        check(
+          where,
+          '読めなかったと、どの画面とも同じ1行で伝え、もう一度読み込める（0 とも「—」とも書かない）',
+          said.includes('事業の数を読み込めませんでした。') && !said.includes('まだ収集の記録にありません') && (await card.locator('.fig-fail[data-lf="line"]').getAttribute('role')) === 'status' && (await card.locator('.fig-n').count()) === 0,
+          await card.innerText()
+        );
         fail = false;
         await card.locator('.fig-fail button:has-text("もう一度読み込む")').click();
         await page.waitForFunction(() => /\d/.test((document.querySelector('#v-home .fig-card .fig-n b') || {}).textContent || ''), null, { timeout: 8000 }).catch(() => undefined);
@@ -7188,8 +7535,10 @@ async function run() {
     await page.click('#v-find .seg button:has-text("受付中の補助金（Jグランツ）")');
     check(
       where,
-      'Jグランツが読めなくても、ほかは動く（まだ集めていないと伝え、読み直せる）',
-      (await page.locator('#v-find .fd-jg-state h2').innerText()) === 'Jグランツの補助金は、まだ集めていません' && (await page.locator('#v-find .fd-jg-state button:has-text("もう一度読み込む")').count()) === 1,
+      'Jグランツが読めなくても、ほかは動く（ファイルが無くても「読み込めませんでした」と伝え、読み直せる。運営の言い方「まだ集めていません」は出さない）',
+      (await page.locator('#v-find .fd-jg-state h2').innerText()) === 'Jグランツの補助金を読み込めませんでした' &&
+        (await page.locator('#v-find .fd-jg-state button:has-text("もう一度読み込む")').count()) === 1 &&
+        !(await page.locator('#v-find').innerText()).includes('まだ集めていません'),
       await page.locator('#v-find .fd-jg-state').innerText()
     );
     await page.evaluate(() => {
@@ -7197,9 +7546,9 @@ async function run() {
     });
     await page.waitForSelector('section.view[data-view="about"]');
     const missText = await page.locator('#v-about').innerText();
-    check(where, '読めなかったデータを「このサイトについて」に、ふつうの名前で出す（まだないものに「読み込み直す」は出さない）', missText.includes('読み込めなかったデータ：受付中の補助金（まだありません）') && !missText.includes('jgrants.json') && (await page.locator('#v-about .about-miss button').count()) === 0, missText.slice(0, 400));
+    check(where, '読めなかったデータを「このサイトについて」に、ふつうの名前で出す（無いファイルも「読み込めませんでした」とし、読み直せる）', missText.includes('読み込めなかったデータ：受付中の補助金（読み込めませんでした）') && !missText.includes('jgrants.json') && !missText.includes('まだありません') && (await page.locator('#v-about .about-miss button').count()) === 1, missText.slice(0, 400));
     const jgCard = (await page.locator('#v-about .src-card').nth(1).innerText()).replace(/\s+/g, ' ');
-    check(where, '受付中の補助金の札：数の代わりに、まだ集めていないと書く（0 とも「—」とも書かない）', jgCard.includes('まだ集めていません') && !/—|\b0件/.test(jgCard), jgCard);
+    check(where, '受付中の補助金の札：数の代わりに、読み込めなかったと書く（0 とも「—」とも書かない）', jgCard.includes('読み込めませんでした') && !jgCard.includes('まだ集めていません') && !/—|\b0件/.test(jgCard), jgCard);
     await context.close();
   }
 

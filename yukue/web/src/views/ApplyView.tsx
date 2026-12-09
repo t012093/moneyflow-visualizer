@@ -15,6 +15,7 @@ import { Fragment, useEffect, useId, useRef, useState } from 'react';
 import { AiSwitch } from '../components/AiSwitch.tsx';
 import { CheckLegend, CutChip, CutPast, DueChip, Fold, LevelMark, OfficialLink, Tick } from '../components/FindBits.tsx';
 import { Ic } from '../components/Icons.tsx';
+import { NotHere, NotHereLine } from '../components/States.tsx';
 import { say as announce } from '../components/viewFocus.ts';
 import { claimStale, SaveNote, STALE_LINE, StaleLine, StaleText, useStale } from '../components/Unsaved.tsx';
 import { AI_PROFILE_LOCAL, AI_PROFILE_RULE, ASTEPS, LV } from '../content.ts';
@@ -27,6 +28,7 @@ import { matchProgram } from '../lib/match.ts';
 import { useApp, useUi } from '../state/context.ts';
 import { applyArg, applyArgOf, routeHref, textArg } from '../state/route.ts';
 import type { UiState } from '../state/store.ts';
+import { applyStepTarget } from '../state/target.ts';
 import type { Model } from '../data/model.ts';
 import type { Program, ProgramApply } from '../types.ts';
 import '../styles/find.css';
@@ -114,7 +116,7 @@ export function ApplyView() {
   const uid = useId();
   const arg = st.view === 'apply' ? st.arg : '';
   const { p, asked } = applyTarget(model.programs, arg, st.applyId);
-  const pid = p?.id ?? null;
+  // 申請の準備の制度は、アドレス（#apply/制度/段階）から store が決める（state/store.ts の patchForArg）
   /** 下書きのボタンを押したあとの知らせ（その制度のあいだだけ出す） */
   const [note, setNote] = useState<Note | null>(null);
   const [aiNote, setAiNote] = useState<{ pid: string; text: string } | null>(null);
@@ -175,16 +177,22 @@ export function ApplyView() {
     []
   );
 
-  // アドレスの制度を、いま準備している制度として覚える（段階つきのアドレス #apply/制度/段階 で来たときも。
-  // 段階のない #apply から来たとき・「AIに聞く」が画面の制度を知るときに使う）。アドレスは変えず、履歴も積まない
-  useEffect(() => {
-    if (st.view === 'apply' && pid && st.applyId !== pid) store.go('apply', { arg: st.arg, applyId: pid });
-  }, [store, st.view, st.arg, st.applyId, pid]);
+  // アドレスの制度を、いま準備している制度として覚えるのは、アドレスを読むところ（state/store.ts の patchForArg。段階つきの #apply/制度/段階 も）。
+  // 段階のない #apply から来たとき・「AIに聞く」が画面の制度を知るときに使う
 
   const ap = p?.apply;
   if (!p || !ap) {
     const ready = model.programs.filter(x => x.apply);
     const unknown = asked && model.programs.find(x => x.id === asked);
+    // アドレスが指す制度が無い・ここでは準備できない：どの画面とも同じ「ここには無い」の形（components/States.tsx の NotHere）
+    const missing = asked
+      ? unknown
+        ? { title: `「${unknown.name}」は、ここでは申請の準備ができません`, text: '申請のしかたは、制度をさがすのカードにある公式ページで確かめてください。' }
+        : {
+            title: '指定された制度が見つかりませんでした',
+            text: ready.length ? '「制度をさがす」で制度をえらび、「申請の準備をする」を押すと、ここで準備できます。' : '申請の準備ができる制度は、いまのところありません。'
+          }
+      : null;
     return (
       <section className="view fd fd-apply" id="v-apply" data-view="apply">
         <header className="vh">
@@ -196,25 +204,24 @@ export function ApplyView() {
           </p>
           <h1 className="vt">申請の準備</h1>
         </header>
-        <div className="state fd-apply-none" role="status">
-          <h2>
-            {asked
-              ? unknown
-                ? `「${unknown.name}」は、ここでは申請の準備ができません`
-                : '指定された制度が見つかりませんでした'
-              : '準備する制度を、えらんでください'}
-          </h2>
-          <p>
-            {asked && unknown
-              ? '申請のしかたは、制度をさがすのカードにある公式ページで確かめてください。'
-              : ready.length
-                ? '「制度をさがす」で制度をえらび、「申請の準備をする」を押すと、ここで準備できます。'
-                : '申請の準備ができる制度は、いまのところありません。'}
-          </p>
-          <a className="btn btn-solid" href={routeHref('find', unknown ? textArg(unknown.id) : '')}>
-            制度をさがす
-          </a>
-        </div>
+        {missing ? (
+          <NotHere
+            page
+            level={2}
+            className="fd-apply-none"
+            title={missing.title}
+            text={missing.text}
+            ways={[{ href: routeHref('find', unknown ? textArg(unknown.id) : ''), label: '制度をさがす' }]}
+          />
+        ) : (
+          <div className="state fd-apply-none" role="status">
+            <h2>準備する制度を、えらんでください</h2>
+            <p>{ready.length ? '「制度をさがす」で制度をえらび、「申請の準備をする」を押すと、ここで準備できます。' : '申請の準備ができる制度は、いまのところありません。'}</p>
+            <a className="btn btn-solid" href={routeHref('find')}>
+              制度をさがす
+            </a>
+          </div>
+        )}
       </section>
     );
   }
@@ -760,6 +767,8 @@ export function ApplyView() {
           </p>
         ) : null}
       </header>
+      {/* アドレスの段階が、知らない名前のとき（#apply/制度/なにか）：段階の線の上に1行。段階は、ふだんの決まり（applyStepOf）で出す */}
+      <NotHereLine target={applyStepTarget(model, arg)} />
       {/* 先に、形で見せる（締切の札と、段階の線）。文はそのあと：リードと、受付が終わった・先の手順の期限を過ぎたことの文（ページに1回だけ） */}
       <ol className={`life s${steps.length}`} aria-label="申請の準備の段階">
         {steps.map(i => (

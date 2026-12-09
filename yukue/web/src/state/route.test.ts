@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { applyArg, applyArgOf, argParams, argText, paramsArg, parseRoute, routeHref, routePath, textArg } from './route.ts';
+import { applyArg, applyArgOf, applyStepText, argParams, argText, paramsArg, parseRoute, routeHref, routePath, textArg, unknownView } from './route.ts';
 
 describe('URL の # を、画面とそのさきに分ける', () => {
   it('「#画面」だけなら、そのさきは空', () => {
@@ -21,6 +21,13 @@ describe('URL の # を、画面とそのさきに分ける', () => {
     expect(parseRoute('#なにか/1')).toEqual({ view: 'home', arg: '' });
     expect(parseRoute('#notes')).toEqual({ view: 'about', arg: '' });
     expect(parseRoute('#/flow')).toEqual({ view: 'home', arg: '' });
+  });
+
+  it('知らない画面の名前は、unknownView が返す（ホームの上に、その画面は無いと出すため）。知っている画面・空・#notes は null', () => {
+    expect(unknownView('#なにか/1')).toBe('なにか');
+    expect(unknownView('#%E3%81%AA%E3%81%AB')).toBe('なに');
+    expect(unknownView('#updatez')).toBe('updatez');
+    for (const h of ['', '#', '#home', '#flow/social', '#notes', '#/flow', '#apply/x/y']) expect(unknownView(h), h).toBeNull();
   });
 });
 
@@ -83,6 +90,12 @@ describe('申請の準備のアドレス（#apply/制度/段階）', () => {
     expect(applyArgOf('jizoku-p/submit')).toEqual({ id: 'jizoku-p', step: 3 });
     expect(applyArgOf('jizoku-p/zzz')).toEqual({ id: 'jizoku-p', step: null });
     expect(applyArgOf('')).toEqual({ id: '', step: null });
+  });
+
+  it('知らない段階の名前は、applyStepText が返す（その上に、その段階は無いと出すため）。段階なし・知っている段階は null', () => {
+    expect(applyStepText('jizoku-p/zzz')).toBe('zzz');
+    expect(applyStepText('jizoku-p/%E4%B8%8B%E6%9B%B8%E3%81%8D')).toBe('下書き');
+    for (const a of ['', 'jizoku-p', 'jizoku-p/check', 'jizoku-p/needs', 'jizoku-p/draft', 'jizoku-p/submit']) expect(applyStepText(a), a).toBeNull();
   });
 
   it('IDに「/」や日本語が入っていても、行って帰ってこられる（IDの「/」は %2F になるので、段階の区切りとまざらない）', () => {

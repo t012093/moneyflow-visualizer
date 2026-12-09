@@ -1553,18 +1553,33 @@ async function runOne(browser, c, size, scheme, where) {
       const stayed = {
         hash: await hash(),
         text: await inLast('.bub').innerText().catch(() => ''),
-        note: await inLast('.ch-note[data-kind="stopped"]').allInnerTexts(),
+        // 知らせの種類は、画面を動かさなかったこと（stayed。止めたこと stopped とは別の種類で、見た目は同じ控えめなもの）
+        note: await inLast('.ch-note[data-kind="stayed"]').allInnerTexts(),
+        // 見た目は、止めたときの知らせと同じ（同じ所に stopped の知らせを並べて、色をくらべる）
+        quiet: await inLast('.ch-note[data-kind="stayed"]')
+          .evaluate(e => {
+            const t = e.cloneNode(true);
+            t.dataset.kind = 'stopped';
+            e.after(t);
+            const a = getComputedStyle(e);
+            const b = getComputedStyle(t);
+            const same = a.borderLeftColor === b.borderLeftColor && a.backgroundColor === b.backgroundColor && a.color === b.color;
+            t.remove();
+            return same;
+          })
+          .catch(() => false),
         acts: await inLast('.ch-acts .act').allInnerTexts(),
         focusBefore,
         focus: await focusOf()
       };
       check(
         where,
-        '答えが届く前にほかの画面へ行っていたら、画面は動かさない。答えの文が「画面に開きました」と言っても、答えの下に「ほかの画面をご覧になっていたので、画面は動かしていません。下のボタンで開けます。」と1行。さがすボタンは残り、フォーカスは動かない',
+        '答えが届く前にほかの画面へ行っていたら、画面は動かさない。答えの文が「画面に開きました」と言っても、答えの下に「ほかの画面をご覧になっていたので、画面は動かしていません。下のボタンで開けます。」と1行（知らせの種類は stayed、見た目は止めたときと同じ）。さがすボタンは残り、フォーカスは動かない',
         stayed.hash === '#updates' &&
           stayed.text.includes('画面に開きました') &&
           stayed.note.length === 1 &&
           stayed.note[0] === STAYED_NOTE &&
+          stayed.quiet &&
           stayed.acts.length === 1 &&
           stayed.acts[0].includes(PAYEE.name) &&
           stayed.focus === stayed.focusBefore,

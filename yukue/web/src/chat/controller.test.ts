@@ -506,7 +506,7 @@ describe('会話の進行（かんたん応答）', () => {
         expect(replyButtons(m).map(b => b.run), String(moved)).toEqual([SEARCH]);
         if (moved) {
           expect(hash()).toBe('flow');
-          expect(m.note).toEqual({ kind: 'stopped', text: NOTE.stayed });
+          expect(m.note).toEqual({ kind: 'stayed', text: NOTE.stayed });
         } else {
           expect(store.getState().view).toBe('search');
           expect(m.note).toBeUndefined();
@@ -530,7 +530,7 @@ describe('会話の進行（かんたん応答）', () => {
           const m = chat.getState().messages[2]!;
           expect(m.action?.run, String(moved)).toEqual(LIST);
           expect(hash(), String(moved)).toBe(moved ? 'updates' : 'find');
-          expect(m.note, String(moved)).toEqual(moved ? { kind: 'stopped', text: NOTE.stayed } : undefined);
+          expect(m.note, String(moved)).toEqual(moved ? { kind: 'stayed', text: NOTE.stayed } : undefined);
         }
         // AIにつながらず、かんたん応答が代わりに答えた（知らせの欄は1つなので、AIにつながらなかった知らせに続ける）
         let release = (): void => {};

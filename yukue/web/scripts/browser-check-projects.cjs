@@ -9,7 +9,7 @@
  *   YUKUE_URL         ビルドしたものの場所（既定 http://127.0.0.1:4173/）
  *   YUKUE_DEV_URL     開発サーバー（npx vite --port … ）の場所。あれば、部品だけを出すページ（scripts/projects-cats.html）と、
  *                     開発サーバー（StrictMode）の最初の画面（フォーカスも読み上げも動かさない・読み込み直すと位置が戻る）も確かめる
- *   YUKUE_ABSENT_URL  data/rs を除いたビルドの場所。あれば、それで「まだ取り込まれていない」を確かめる。
+ *   YUKUE_ABSENT_URL  data/rs を除いたビルドの場所。あれば、それで「ファイルが無いときも、読み込めなかったと伝える」を確かめる。
  *                     無ければ、data/rs へのリクエストに、置き場所がファイルの代わりに返す最初のページ（HTML）を返して確かめる
  *   YUKUE_SHOTS       スクリーンショットの保存先（無ければ撮らない）
  *
@@ -138,6 +138,87 @@ function spyOn(page) {
   });
 }
 const saidOn = page => page.evaluate(() => (window.__said || []).filter(Boolean));
+
+/**
+ * 読み上げの欄（role="status"・role="alert"・aria-live の要素。#ykSay も）の文が変わるたびに、ここから控える（0件のまま打ち続けても、
+ * 打つたびに同じ文を読み上げつづけないか）。見張りは文書ごとに1つで、呼ぶたびに控えを空にする。1回の書きかえで記録が2つ来ても、
+ * 同じ欄の同じ文は1つに数える（#ykSay は、同じ文を続けて読むとき、終わりの見えない空白を付けたり外したりするので、2回読めば2つ）
+ */
+const LIVE = '[role="status"], [role="alert"], [role="log"], [aria-live]';
+const spyLive = page =>
+  page.evaluate(LIVE => {
+    window.__live = [];
+    if (window.__liveSpy) return;
+    window.__liveSpy = true;
+    new MutationObserver(records => {
+      for (const r of records) {
+        const el = r.target.nodeType === 1 ? r.target : r.target.parentElement;
+        const host = el && el.closest(LIVE);
+        const raw = host ? host.textContent : '';
+        const last = window.__live[window.__live.length - 1];
+        if (raw.trim() && !(last && last.host === host && last.raw === raw)) window.__live.push({ host, raw });
+      }
+    }).observe(document.body, { subtree: true, childList: true, characterData: true });
+  }, LIVE);
+const liveLog = page => page.evaluate(() => window.__live.map(x => ({ at: x.host.id || String(x.host.className), text: x.raw.trim() })));
+
+/**
+ * 1つのファイル（pattern）への返事を、こわす（fail）・止めておく（hold）・そのまま通す（pass）。whenHeld は、止めた返事が来るまで待ち、
+ * release は、止めた返事を流して、それからは通す（「もう一度読み込む」のあいだの様子を、時間に頼らずに見る）
+ */
+async function gateFile(context, pattern) {
+  const g = { mode: 'fail', held: [], waiters: [] };
+  await context.route(pattern, route => {
+    if (g.mode === 'fail') return route.abort();
+    if (g.mode === 'pass') return route.continue();
+    g.held.push(route);
+    for (const f of g.waiters.splice(0)) f();
+    return undefined;
+  });
+  g.whenHeld = () => (g.held.length ? Promise.resolve() : new Promise(r => g.waiters.push(r)));
+  g.release = async () => {
+    g.mode = 'pass';
+    for (const r of g.held.splice(0)) await r.continue();
+  };
+  return g;
+}
+
+/**
+ * 読めなかった箱（box）の「もう一度読み込む」を、キーボードで押す（フォーカスして Enter）。返事を止めておくあいだの様子（during）と、
+ * 返事を流して中身（ready）が出たあとのフォーカス（after）を返す。押してから出るまで、描き終わりごとにフォーカスを見て、
+ * 本文の外（body）にあった回数（atBody）を数える
+ */
+async function retryByKey(page, g, box, ready) {
+  g.mode = 'hold';
+  // 見張りは、ボタンにフォーカスしてから始める（開いたばかりの画面では、それまでフォーカスは body にある）
+  await page.locator(`${box} button:has-text("もう一度読み込む")`).focus();
+  await page.evaluate(() => {
+    window.__atBody = 0;
+    window.__bodyWatch = true;
+    const look = () => {
+      if (!window.__bodyWatch) return;
+      if (document.activeElement === document.body || !document.activeElement) window.__atBody++;
+      requestAnimationFrame(look);
+    };
+    look();
+  });
+  await page.keyboard.press('Enter');
+  await g.whenHeld();
+  // 古い作り（読み込み中の形に入れかえる）では箱が消えるので、待つのは長くて5秒（ここで決めるのは、下の確かめ）
+  await page.waitForFunction(sel => { const b = document.querySelector(sel); return !!b && b.getAttribute('aria-busy') === 'true'; }, box, { timeout: 5000 }).catch(() => undefined);
+  const during = await page.evaluate(sel => {
+    const b = document.querySelector(sel);
+    return { onBox: !!b && document.activeElement === b, text: b ? b.textContent.trim() : '' };
+  }, box);
+  await g.release();
+  await page.waitForSelector(ready);
+  const after = await page.evaluate(() => {
+    window.__bodyWatch = false;
+    const a = document.activeElement;
+    return { tag: a ? a.tagName : null, text: a ? a.textContent.trim().slice(0, 40) : '', atBody: window.__atBody };
+  });
+  return { during, after };
+}
 
 /**
  * 見出し（h2）の名前が題だけか。読み上げソフトに渡る名前（中のことばのボタンとのあいだに入る空白は除いて比べる）が names のどれかに、
@@ -1081,9 +1162,12 @@ async function run() {
           await c2.route('**/data/rs/**', r => r.fulfill({ status: 200, contentType: 'text/html', body: '<!doctype html><title>ゆくえ</title>' }));
         for (const h of ['projects', 'projects/tab=payees', 'project/000001', 'payee/' + corps[0].id]) {
           await p2.goto(absentBase + '#' + h);
+          // ファイルが無い（ページが返ってきた）ときも、見に来た人には「読み込めませんでした」と「もう一度読み込む」（運営の言い方は出さない）
           await p2.waitForSelector('.pj-fail');
-          const t = await p2.locator('.pj-fail h1').innerText();
-          check(where, `データが無いとき：${h}`, t.includes('まだ取り込まれていません'), t);
+          const t = await p2.locator('.pj-fail .lf-h').innerText();
+          const whole = await p2.locator('.pj-fail').innerText();
+          check(where, `データが無いとき：${h}`, /^(事業|支出先)のデータを読み込めませんでした$/.test(t) && !whole.includes('まだ取り込まれていません') && (await p2.locator('.pj-fail[role="status"] button:has-text("もう一度読み込む")').count()) === 1, whole);
+          check(where, `データが無いとき、一覧は節の大きさ（h2）、1件の画面は画面の大きさ（h1）：${h}`, (await p2.locator(`.pj-fail[data-lf="${h.startsWith('projects') ? 'section' : 'view'}"] ${h.startsWith('projects') ? 'h2' : 'h1'}.lf-h`).count()) === 1);
           check(where, `データが無いとき、ナビは使える：${h}`, (await p2.locator('.hdr').count()) === 1);
           const m = await p2.evaluate(() => ({ doc: document.documentElement.scrollWidth, win: innerWidth }));
           check(where, `データが無いとき、はみ出さない：${h}`, m.doc <= m.win, m);
@@ -1748,18 +1832,112 @@ async function run() {
   }
 
   /* ---------- 読み込みに失敗したとき（もう一度読み込む） ---------- */
+  // キーボードで押す：返事を待つあいだは、同じ箱のまま「〜を読み込んでいます…」で、フォーカスは箱に残る。届いたら、フォーカスは
+  // 箱のあった所に入った中身の最初の見出しへ（一覧：府省ごと・支出額の大きい支出先、1件のページ：事業・支出先の名前）。本文の外（body）へは落とさない
   {
     const where = 'failure';
-    const { context, page } = await newPage(SIZES[0], 'light');
-    const fail = r => r.abort();
-    await context.route('**/data/rs/index.json', fail);
+    const { context, page, errors } = await newPage(SIZES[0], 'light');
+    const ix = await gateFile(context, '**/data/rs/index.json');
     await page.goto(BASE + '#projects');
     await page.waitForSelector('.pj-fail');
-    check(where, '読み込めないときは知らせる', (await page.locator('.pj-fail[role="alert"] h1').innerText()).includes('読み込めませんでした'));
-    await context.unroute('**/data/rs/index.json', fail);
-    await page.locator('.pj-fail .btn').click();
-    await page.waitForSelector('#v-projects .pj-over .pj-figs');
+    check(where, '読み込めないときは知らせる（どの画面とも同じ形：見出し・ひとこと・「もう一度読み込む」）', (await page.locator('.pj-fail[role="status"] .lf-h').innerText()) === '事業のデータを読み込めませんでした' && (await page.locator('.pj-fail p').first().innerText()).includes('通信の状態を確かめて、もう一度お試しください。'));
+    let r = await retryByKey(page, ix, '#v-projects .pj-fail', '#v-projects .pj-over .pj-figs');
+    check(where, '事業：読み直しているあいだは、同じ箱のまま「読み込んでいます」で、フォーカスは箱に残る', r.during.onBox && r.during.text.startsWith('事業のデータを読み込んでいます…'), r.during);
+    check(where, '事業：届いたら、フォーカスは入った中身の最初の見出しへ（本文の外へは一度も落とさない）', r.after.tag === 'H2' && r.after.text === '府省ごと' && r.after.atBody === 0, r.after);
     check(where, '「もう一度読み込む」で出る', (await page.locator('.pj-list > li').count()) === 60);
+    // 支出先のタブ
+    const pz = await gateFile(context, '**/data/rs/payees.json');
+    await page.goto('about:blank');
+    await page.goto(BASE + '#projects/tab=payees');
+    await page.waitForSelector('#v-projects .pj-fail .lf-h');
+    r = await retryByKey(page, pz, '#v-projects .pj-fail', '#v-projects .pj-list > li');
+    check(where, '支出先：読み直しているあいだは、同じ箱のまま「読み込んでいます」で、フォーカスは箱に残る', r.during.onBox && r.during.text.startsWith('支出先のデータを読み込んでいます…'), r.during);
+    check(where, '支出先：届いたら、フォーカスは一覧の見出しへ（本文の外へは一度も落とさない）', r.after.tag === 'H2' && r.after.text.startsWith('支出額の大きい支出先') && r.after.atBody === 0, r.after);
+    // 1件の事業のページ（くわしい中身のファイル）
+    const detail = await gateFile(context, '**/data/rs/detail/**');
+    const pid = lite[0].id;
+    await page.goto('about:blank');
+    await page.goto(BASE + '#project/' + pid);
+    await page.waitForSelector('#v-project .pj-fail h1');
+    r = await retryByKey(page, detail, '#v-project .pj-fail', '#v-project .pj-title');
+    check(where, '事業1件：読み直しているあいだは、同じ箱のまま「読み込んでいます」で、フォーカスは箱に残る', r.during.onBox && r.during.text.startsWith('事業のデータを読み込んでいます…'), r.during);
+    check(where, '事業1件：届いたら、フォーカスは事業の名前（見出し）へ（本文の外へは一度も落とさない）', r.after.tag === 'H1' && r.after.atBody === 0 && (await page.evaluate(() => document.activeElement === document.querySelector('#v-project h1'))), r.after);
+    check(where, 'コンソールのエラーがない（止めた返事のほかに）', errors.filter(e => !/Failed to load resource|ERR_FAILED/.test(e)).length === 0, errors.slice(0, 5));
+    await context.close();
+  }
+  // 背の低い画面（320×568）：入った中身の最初の見出し（府省ごと）は、見えている範囲の下にある。フォーカスは、見えている範囲の中
+  // （範囲の中に見出しが無いので、箱のあった所に入った最初の要素）へ移し、ページは動かさない。つぎの Tab は、さがす欄（読む順を飛ばさない）
+  {
+    const where = 'failure 320×568';
+    const { context, page, errors } = await newPage({ name: '320x568', width: 320, height: 568 }, 'light');
+    const ix = await gateFile(context, '**/data/rs/index.json');
+    await page.goto(BASE + '#projects');
+    await page.waitForSelector('#v-projects .pj-fail .lf-h');
+    const r = await retryByKey(page, ix, '#v-projects .pj-fail', '#v-projects .pj-over .pj-figs');
+    const at = await page.evaluate(() => {
+      const a = document.activeElement;
+      const hdr = document.querySelector('.hdr')?.getBoundingClientRect();
+      const tab = document.querySelector('.tabbar')?.getBoundingClientRect();
+      const top = hdr && hdr.height ? Math.max(0, hdr.bottom) : 0;
+      const bottom = tab && tab.height ? Math.min(innerHeight, tab.top) : innerHeight;
+      const box = a ? a.getBoundingClientRect() : null;
+      return {
+        tag: a ? a.tagName : null,
+        cls: a ? String(a.className) : '',
+        rect: box ? [Math.round(box.top), Math.round(box.bottom)] : null,
+        band: [Math.round(top), Math.round(bottom)],
+        inBand: !!box && (box.width > 0 || box.height > 0) && box.bottom > top && box.top < bottom,
+        inMain: !!a && !!a.closest('#main'),
+        y: Math.round(scrollY)
+      };
+    });
+    check(where, '事業：届いたら、フォーカスは見えている範囲の中（本文の外へは一度も落とさず、ページは動かさない）', at.inBand && at.inMain && at.y === 0 && r.after.atBody === 0, { at, after: r.after });
+    await page.keyboard.press('Tab');
+    const next = await page.evaluate(() => ({ id: document.activeElement && document.activeElement.id, y: Math.round(scrollY) }));
+    check(where, '事業：つぎの Tab は、さがす欄（府省の一覧へ飛ばない）', next.id === 'pjQ', next);
+    check(where, 'コンソールのエラーがない（止めた返事のほかに）', errors.filter(e => !/Failed to load resource|ERR_FAILED/.test(e)).length === 0, errors.slice(0, 5));
+    await context.close();
+  }
+
+  /* ---------- 0件のとき：読み上げの欄にはせず、0件になったときに1回だけ言う ---------- */
+  // 0件の知らせは、打つたびに文が変わるので、読み上げの欄（role="status"）にしない。0件になったときに1回だけ、打つ手が止まってから
+  // 「お知らせ」の欄（#ykSay）で、何で絞ったかを言う（件数の「0事業」と2回は言わない）。0件のまま打ち足しても、どの読み上げの欄の文も変わらない。
+  // 押してえらぶ条件（府省）を変えたら、1回だけ言い直す。打つ手が止まってからの読み上げ（0.9秒あと）は、時計を進めて出し切る（実際の時間は待たない）
+  {
+    const where = '0件の読み上げ';
+    const { context, page, errors } = await newPage(SIZES[1], 'light');
+    await page.clock.install();
+    const settleSay = () => page.clock.runFor(2000);
+    const zero = async (hash, word, what) => {
+      await page.goto('about:blank');
+      await page.goto(BASE + '#' + hash);
+      await page.waitForSelector('#v-projects .pj-list > li');
+      await settleSay();
+      await spyLive(page);
+      await page.fill('#pjQ', word);
+      await page.waitForSelector('#v-projects .nr');
+      const nrLive = await page.locator('#v-projects .nr').evaluate((el, live) => !!el.closest(live) || !!el.querySelector(live), LIVE);
+      await settleSay();
+      const first = await liveLog(page);
+      check(where, `${what}：0件は読み上げの欄ではなく、0件になったときに1回だけ「お知らせ」の欄で言う`, !nrLive && JSON.stringify(first) === JSON.stringify([{ at: 'ykSay', text: `「${word}」に合う${what}は、ありません。` }]), { nrLive, first });
+      await page.focus('#pjQ');
+      await page.keyboard.press('End');
+      await page.keyboard.type('zzzzzz');
+      await page.waitForFunction(() => /zzzzzz」/.test(document.querySelector('#v-projects .nr .nr-text').textContent));
+      await settleSay();
+      const typing = (await liveLog(page)).slice(first.length);
+      check(where, `${what}：0件のまま打ち足しても、読み上げの欄の文は変わらない（打つたびに読み上げない）`, typing.length === 0, typing);
+      return first.length + typing.length;
+    };
+    const seen = await zero('projects', 'xqzjwどこにもない', '事業');
+    const m = { id: ministryRank[0].id, name: tidy(ministryRank[0].name) };
+    await page.locator('.pj-sels select').first().selectOption(m.id);
+    await page.waitForFunction(name => (document.querySelector('#v-projects .nr .nr-text') || {}).textContent === `「xqzjwどこにもないzzzzzz」「${name}」に合う事業は、ありません。`, m.name);
+    await settleSay();
+    const picked = (await liveLog(page)).slice(seen);
+    check(where, '事業：0件のまま府省をえらび直したら、1回だけ言い直す', JSON.stringify(picked) === JSON.stringify([{ at: 'ykSay', text: `「xqzjwどこにもないzzzzzz」「${m.name}」に合う事業は、ありません。` }]), picked);
+    await zero('projects/tab=payees', 'xqzjwどこにもない', '支出先');
+    check(where, 'コンソールのエラーがない', errors.length === 0, errors.slice(0, 5));
     await context.close();
   }
 
@@ -2088,19 +2266,21 @@ async function run() {
       check(where, 'コンソールのエラーがない', errors.length === 0, errors.slice(0, 5));
       await context.close();
 
-      // 部品の中で知らせる：まだ取り込まれていない・読み込めない（もう一度読み込む）
+      // 部品の中で知らせる：ファイルが無い・読み込めない（どちらも「読み込めませんでした」の1行と、もう一度読み込む）
       const { context: c2, page: p2 } = await newPage({ width: 1500, height: 900 }, scheme, DEV);
       await c2.route('**/data/rs/index.json', r => r.fulfill({ status: 404, contentType: 'application/json', body: '{}' }));
       await p2.goto(url);
-      await p2.waitForSelector('.pj-fail.compact');
-      check(where, '部品：データが無いときは小さく知らせる', (await p2.locator('.pj-fail.compact').first().innerText()).includes('まだ取り込まれていません'));
+      const line = '.pj-fail[data-lf="line"]';
+      await p2.waitForSelector(line);
+      const noFile = await p2.locator(line).first().innerText();
+      check(where, '部品：データが無いときも、読み込めなかったと1行で小さく知らせる', noFile.includes('この区分の事業を読み込めませんでした。') && !noFile.includes('まだ取り込まれていません') && (await p2.locator(`${line} button.lnk`).first().innerText()) === 'もう一度読み込む', noFile);
       await c2.unroute('**/data/rs/index.json');
       const abort = r => r.abort();
       await c2.route('**/data/rs/index.json', abort);
       await p2.reload();
-      await p2.waitForSelector('.pj-fail.compact .btn');
+      await p2.waitForSelector(`${line} button`);
       await c2.unroute('**/data/rs/index.json', abort);
-      await p2.locator('.pj-fail.compact .btn').first().click();
+      await p2.locator(`${line} button`).first().click();
       await p2.waitForSelector('.pjc-list');
       check(where, '部品：「もう一度読み込む」で出る', (await p2.locator('.pjc-list').count()) >= 1);
       await c2.close();

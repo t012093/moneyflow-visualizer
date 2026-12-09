@@ -19,7 +19,7 @@ export interface Route {
   arg: string;
 }
 
-/** # 以下を、画面とそのさきに分ける。知らない画面はホーム。昔の #notes は「このサイトについて」 */
+/** # 以下を、画面とそのさきに分ける。知らない画面はホーム（ホームの上に「その画面は無い」と1行出す：unknownView）。昔の #notes は「このサイトについて」 */
 export function parseRoute(hash: string): Route {
   const raw = hash.replace(/^#/, '');
   const cut = raw.indexOf('/');
@@ -27,6 +27,18 @@ export function parseRoute(hash: string): Route {
   if (name === 'notes') return { view: 'about', arg: '' };
   if (!(VIEWS as readonly string[]).includes(name)) return { view: 'home', arg: '' };
   return { view: name as ViewId, arg: cut < 0 ? '' : raw.slice(cut + 1) };
+}
+
+/**
+ * # 以下が、知らない画面の名前を指しているとき、その名前（% の形は読める形にもどす）。知っている画面・空・昔の #notes なら null。
+ * そのときはホームを出し、その上に「その画面は、このサイトにありません」と1行出す（App.tsx）。アドレスは書きかえない
+ */
+export function unknownView(hash: string): string | null {
+  const raw = hash.replace(/^#/, '');
+  const cut = raw.indexOf('/');
+  const name = cut < 0 ? raw : raw.slice(0, cut);
+  if (!name || name === 'notes' || (VIEWS as readonly string[]).includes(name)) return null;
+  return argText(name);
 }
 
 /** リンクの href に入れる形（先頭の # つき） */
@@ -82,6 +94,17 @@ export function applyArgOf(arg: string): { id: string; step: number | null } {
   if (cut < 0) return { id: argText(arg), step: null };
   const step = (APPLY_STEP_KEYS as readonly string[]).indexOf(arg.slice(cut + 1));
   return { id: argText(arg.slice(0, cut)), step: step < 0 ? null : step };
+}
+
+/**
+ * 申請の準備のアドレスの段階が、知らない名前のとき、その名前（% の形は読める形にもどす）。段階が書いていない・知っている名前なら null。
+ * そのときは、ふだんの段階を出し、その上に「その段階はありません」と1行出す（ApplyView）
+ */
+export function applyStepText(arg: string): string | null {
+  const cut = arg.indexOf('/');
+  if (cut < 0) return null;
+  const key = arg.slice(cut + 1);
+  return (APPLY_STEP_KEYS as readonly string[]).includes(key) ? null : argText(key);
 }
 
 /** 名前つきの条件を arg にする。空の値は書かない。並びは渡した順 */

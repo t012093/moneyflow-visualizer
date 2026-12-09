@@ -7,7 +7,7 @@
  */
 import { useMemo, type FormEvent, type ReactNode } from 'react';
 import { Chip, Dot } from '../components/Bits.tsx';
-import { FileNote, fileWaits, watchNeeds } from '../components/FileNote.tsx';
+import { FileNote, fileWaits, LOAD_FAILED, LoadFailed, watchNeeds } from '../components/FileNote.tsx';
 import { Ic } from '../components/Icons.tsx';
 import { NewTab } from '../components/RsBits.tsx';
 import { AiAfter, AiTag, KeepDates, StageMark } from '../components/UpdateBits.tsx';
@@ -516,14 +516,12 @@ function ProjectsFigure({ record }: { record: RunRecords['datasets'] }) {
         <Ic name="layers" />
         事業と支出先
       </h2>
-      {fig.kind === 'failed' ? (
-        <div className="fig-fail" role="alert">
-          <p>事業の数を読み込めませんでした。</p>
-          {record.retry && (
-            <button className="lnk" type="button" onClick={record.retry}>
-              もう一度読み込む
-            </button>
-          )}
+      {fig.kind === 'failed' && record.retry ? (
+        // 読めなかったときは、どの画面とも同じ1行（components/FileNote.tsx の LoadFailed）。置かれていない（404）ときも同じ
+        <LoadFailed what="事業の数" size="line" className="fig-fail" onRetry={record.retry} />
+      ) : fig.kind === 'failed' ? (
+        <div className="fig-fail" role="status">
+          <p>{`${LOAD_FAILED.head('事業の数')}。`}</p>
         </div>
       ) : fig.kind === 'none' ? (
         <div className="fig-fail" role="status">
@@ -554,7 +552,7 @@ function GrantsFigure({ today }: { today: string }) {
   const waiting = status.state === 'waiting';
   const items = model.data.jgrants.items;
   const n = useMemo(() => grantCounts(items, today), [items, today]);
-  // まだ集めていない（ファイルが置かれていない）・読めなかった、は読み込みが付けた kind で分ける。読めたら、受付中が0件でも0と出す
+  // 読めなかった（置かれていないときも同じ）ときは、どの画面とも同じ1行。読めたら、受付中が0件でも0と出す
   return (
     <section className="panel fig-card" aria-labelledby="homeGrantsH" aria-busy={waiting}>
       <h2 className="fig-h" id="homeGrantsH">
@@ -562,20 +560,7 @@ function GrantsFigure({ today }: { today: string }) {
         制度・補助金
       </h2>
       {status.state === 'missing' ? (
-        <div className="fig-fail" role="status" tabIndex={-1}>
-          <p>{status.file.kind === 'absent' ? '受付中の補助金は、まだ集めていません。' : '受付中の補助金のデータを、読み込めませんでした。'}</p>
-          <button
-            className="lnk"
-            type="button"
-            onClick={e => {
-              // ボタンは読み直しているあいだ消えるので、フォーカスはこの箱に残す
-              e.currentTarget.parentElement?.focus();
-              store.retryFile('jgrants');
-            }}
-          >
-            もう一度読み込む
-          </button>
-        </div>
+        <LoadFailed what="受付中の補助金" size="line" className="fig-fail" onRetry={() => store.retryFile('jgrants')} />
       ) : (
         <p className="fig-n">
           {waiting && <span className="sr">受付中の補助金の数を読み込んでいます</span>}

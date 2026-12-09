@@ -646,9 +646,10 @@ async function run() {
         await page.setInputFiles('#v-me .fd-store input[type="file"]', { name, mimeType: 'application/json', buffer: Buffer.from(body) });
         await page.waitForSelector('#v-me .fd-load.bad');
         const msg = await text('#v-me .fd-load.bad');
-        check(where, `ちがうファイルは断り、何も変えない（${name}）`, msg.includes(word) && Object.values(await stored(page)).every(v => v === null) && (await page.locator('#v-me .fd-load.bad').getAttribute('role')) === 'alert', msg);
+        check(where, `ちがうファイルは断り、何も変えない（${name}）`, msg.includes(word) && !msg.includes('JSON') && Object.values(await stored(page)).every(v => v === null) && (await page.locator('#v-me .fd-load.bad').getAttribute('role')) === 'alert', msg);
       };
-      await bad('broken.json', '{"app":', 'JSON の形ではありません');
+      // 文字として読めないファイルも、見に来た人のことばで（形式の名前は言わない：bad の中で、JSON の語が無いことも確かめる）
+      await bad('broken.json', '{"app":', 'ゆくえで保存した設定のファイルではありません');
       await bad('other.json', '{"hello":1}', 'ゆくえで保存した設定のファイルではありません');
       await bad('newer.json', JSON.stringify({ app: 'yukue', kind: 'settings', version: 99, savedAt: '2026-01-01T00:00:00Z', profile: {}, apps: {}, watch: {} }), 'このサイトより新しい版');
       await page.setInputFiles('#v-me .fd-store input[type="file"]', file);
@@ -1437,12 +1438,15 @@ async function run() {
       };
       await start(page, BASE, 'find');
       await openJg();
+      // 置かれていない（404）ときも、見に来た人には「読み込めなかった」（どの画面とも同じ形：components/FileNote.tsx の LoadFailed）
       check(
         where,
-        'ファイルがない（404）：まだ集めていないと書き、読み直すボタンとJグランツへのリンク',
-        (await text('#v-find .fd-jg-state h2')) === 'Jグランツの補助金は、まだ集めていません' &&
+        'ファイルがない（404）：読み込めなかったと書き（「まだ集めていない」とは言わない）、読み直すボタンとJグランツへのリンク',
+        (await text('#v-find .fd-jg-state h2')) === 'Jグランツの補助金を読み込めませんでした' &&
           (await page.locator('#v-find .fd-jg-state').getAttribute('role')) === 'status' &&
-          (await text('#v-find .fd-jg-state p')).includes('受付中の補助金の一覧は、まだありません。') &&
+          (await page.locator('#v-find .fd-jg-state').getAttribute('data-lf')) === 'section' &&
+          (await text('#v-find .fd-jg-state p')).includes('通信の状態を確かめて、もう一度お試しください。') &&
+          !(await text('#v-find .fd-jg-state')).includes('まだ集めていません') &&
           plain(await text('#v-find .fd-jg-state')) &&
           (await count('#v-find .fd-jg-state a.srcl[href="https://www.jgrants-portal.go.jp/"]')) === 1,
         await text('#v-find .fd-jg-state')
@@ -1452,7 +1456,7 @@ async function run() {
       mode = 503;
       await page.click('#v-find .fd-jg-state button:has-text("もう一度読み込む")');
       await page.waitForFunction(() => /読み込めませんでした/.test((document.querySelector('#v-find .fd-jg-state h2') || {}).textContent || ''), null, { timeout: 5000 }).catch(() => {});
-      check(where, '読み直して読めない（503）：読み込めなかったと、ふつうのことばで書く（応答の番号は出さない）', (await text('#v-find .fd-jg-state h2')) === 'Jグランツの補助金を読み込めませんでした' && (await text('#v-find .fd-jg-state p')).includes('受付中の補助金の一覧を読み込めませんでした。') && plain(await text('#v-find .fd-jg-state')) && !(await text('#v-find .fd-jg-state')).includes('503'), await text('#v-find .fd-jg-state'));
+      check(where, '読み直して読めない（503）：読み込めなかったと、ふつうのことばで書く（応答の番号は出さない。404 と同じ文）', (await text('#v-find .fd-jg-state h2')) === 'Jグランツの補助金を読み込めませんでした' && (await text('#v-find .fd-jg-state p')).includes('通信の状態を確かめて、もう一度お試しください。') && plain(await text('#v-find .fd-jg-state')) && !(await text('#v-find .fd-jg-state')).includes('503'), await text('#v-find .fd-jg-state'));
       mode = 'empty';
       await page.click('#v-find .fd-jg-state button:has-text("もう一度読み込む")');
       await page.waitForSelector('#v-find .fd-jg-none', { timeout: 5000 }).catch(() => {});

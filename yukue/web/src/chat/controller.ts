@@ -91,9 +91,9 @@ const addressOf = (store: AppStore): string => {
  * 届いた操作で画面を動かさなかった（読む人が、聞いたときとちがう画面にいた）答えの知らせ。答えの文が「画面に開きました」と言っていても、
  * 画面は動いていないので、答えの下にそう1行で言う（NOTE.stayed。サーバーのAIでも、かんたん応答でも）。
  * 知らせの欄は1つなので、ほかの知らせ（上限・失敗・止めた・AIにつながらず代わりに答えた）があれば、その文に続ける。
- * 知らせが無ければ、止めたときと同じ、控えめな見た目の知らせ（kind は stopped：画面を動かすのを止めた）
+ * 知らせが無ければ、この知らせだけ（kind は stayed。見た目は、止めたときと同じ控えめなもの：components/Dock.tsx）
  */
-const withStayed = (note: ChatNote | undefined): ChatNote => (note ? { ...note, text: `${note.text}${NOTE.stayed}` } : { kind: 'stopped', text: NOTE.stayed });
+const withStayed = (note: ChatNote | undefined): ChatNote => (note ? { ...note, text: `${note.text}${NOTE.stayed}` } : { kind: 'stayed', text: NOTE.stayed });
 
 /**
  * これまでのやりとり（古い順）。最初のあいさつは除く。

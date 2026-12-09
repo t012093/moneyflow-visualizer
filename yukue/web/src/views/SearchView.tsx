@@ -16,7 +16,7 @@
  */
 import { useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type MouseEvent, type ReactNode } from 'react';
 import { SrcLink } from '../components/Bits.tsx';
-import { FileNote } from '../components/FileNote.tsx';
+import { FileNote, LOAD_FAILED } from '../components/FileNote.tsx';
 import { Ic, type IconName } from '../components/Icons.tsx';
 import { focusAdded } from '../components/viewFocus.ts';
 import { AiTag, KeepDates, StageMark } from '../components/UpdateBits.tsx';
@@ -509,8 +509,8 @@ function Landing(props: {
   );
 }
 
-/** 「もう一度読み込む」は、読み込みに失敗したときだけ出す（まだ集めていないデータは、読み直しても出てこない） */
-const retryOf = (lazy: Lazy<unknown> | undefined): (() => void) | null => (lazy && lazy.status === 'error' && lazy.kind !== 'absent' ? lazy.retry : null);
+/** 「もう一度読み込む」は、読み込めなかったときに出す（置かれていないファイルも、見に来た人には同じ「読み込めませんでした」：data/load.ts） */
+const retryOf = (lazy: Lazy<unknown> | undefined): (() => void) | null => (lazy && lazy.status === 'error' ? lazy.retry : null);
 
 /**
  * 種類の1つ分のタイル（何も打っていないとき）。id は「もう一度読み込む」のあとにフォーカスを戻す先。
@@ -553,18 +553,17 @@ function KindTile(props: { kind: SearchKind; n: number | null; state: SourceStat
       {body}
       {retry && (
         <button className="btn btn-ghost sx-retry" type="button" onClick={retry}>
-          もう一度読み込む
+          {LOAD_FAILED.retry}
         </button>
       )}
     </div>
   );
 }
 
-/** 読めていない種類の言い方 */
+/** 読めていない種類の言い方（読めなかったときは、どの画面とも同じ文：LOAD_FAILED。置かれていないファイルも同じ） */
 function stateWord(state: SourceState): string {
   if (state === 'loading') return '読み込み中…';
-  if (state === 'absent') return 'まだ集めていません';
-  if (state === 'failed') return '読み込めませんでした';
+  if (state === 'absent' || state === 'failed') return LOAD_FAILED.word;
   return '';
 }
 
@@ -820,7 +819,7 @@ function GroupNote(props: {
 }
 
 /**
- * まだ読めていない大きなデータ（読み込み中・まだ集めていない・読み込めなかった）。同じ状態の種類は1つにまとめる。
+ * まだ読めていない大きなデータ（読み込み中・読み込めなかった）。同じ状態の種類は1つにまとめる。
  * 見出しの id（sx-w-状態）は、「もう一度読み込む」のあとにフォーカスを置く先
  */
 function WaitGroup({ block, retry }: { block: WaitBlock; retry: (kind: SearchKind) => (() => void) | null }) {
@@ -840,14 +839,13 @@ function WaitGroup({ block, retry }: { block: WaitBlock; retry: (kind: SearchKin
       </h2>
       <p className="sx-none">
         {state === 'loading' && '読み込み中です。読み終わると、ここに結果が出ます。'}
-        {state === 'absent' && `${many ? 'これらの' : 'この'}データは、まだ集めていません。ほかの種類だけをさがしました。`}
-        {state === 'failed' && `${many ? 'これらの' : 'この'}データを読み込めませんでした。ほかの種類だけをさがしました。`}
-        {state === 'failed' &&
+        {(state === 'absent' || state === 'failed') && `${LOAD_FAILED.head(many ? 'これらのデータ' : 'このデータ')}。ほかの種類だけをさがしました。`}
+        {(state === 'absent' || state === 'failed') &&
           kinds.map(k => {
             const again = retry(k);
             return again ? (
               <button key={k} className="btn btn-ghost sx-retry" type="button" onClick={again}>
-                {many ? `${KIND_NAMES[k]}をもう一度読み込む` : 'もう一度読み込む'}
+                {many ? `${KIND_NAMES[k]}を${LOAD_FAILED.retry}` : LOAD_FAILED.retry}
               </button>
             ) : null;
           })}
@@ -989,10 +987,10 @@ function NoHits(props: ResultsProps) {
             <span className="sx-nl">さがせなかった種類</span>
             {help.part === 'failed' && (
               <span className="sx-skip">
-                {`${PART_NAME}（読み込めませんでした）`}
+                {`${PART_NAME}（${LOAD_FAILED.word}）`}
                 {partAgain && (
                   <button className="qbtn" type="button" onClick={partAgain}>
-                    もう一度読み込む
+                    {LOAD_FAILED.retry}
                   </button>
                 )}
               </span>
@@ -1002,7 +1000,7 @@ function NoHits(props: ResultsProps) {
                 {`${KIND_NAMES[k]}（${stateWord(states[k])}）`}
                 {props.retry(k) && (
                   <button className="qbtn" type="button" onClick={props.retry(k)!}>
-                    もう一度読み込む
+                    {LOAD_FAILED.retry}
                   </button>
                 )}
               </span>
@@ -1016,6 +1014,10 @@ function NoHits(props: ResultsProps) {
           </li>
         )}
       </ul>
+      {/* 0件のときは、どの画面とも同じく、条件（ここでは、さがすことば）をはずす道を出す（components/States.tsx の NoResults と同じボタン） */}
+      <a className="btn btn-ghost nr-clear sx-clear" href={routeHref('search')}>
+        ことばを消す
+      </a>
     </div>
   );
 }

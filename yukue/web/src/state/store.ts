@@ -54,7 +54,7 @@ import {
   type WatchSummary
 } from '../lib/watch.ts';
 import { watchDayInBrowser } from './day.ts';
-import { argText, parseRoute, routePath, textArg } from './route.ts';
+import { applyArgOf, argText, parseRoute, routePath, textArg } from './route.ts';
 import type { Program, ThemeId, UpdateType } from '../types.ts';
 
 export type FindMode = 'match' | 'all' | 'jgrants';
@@ -429,7 +429,11 @@ export class AppStore {
       return {};
     }
     if (view === 'watch') return this.model.matterOf(id) ? { reveal: this.nextReveal('watch', this.watchTarget(id)) } : {};
-    if (view === 'apply') return this.model.programs.some(p => p.id === id && p.apply) ? { applyId: id } : {};
+    if (view === 'apply') {
+      // 段階つきのアドレス（#apply/制度/段階）も、制度のIDだけで見る（applyArgOf）。知らない制度なら何もしない（画面が「見つからない」を出す）
+      const pid = applyArgOf(arg).id;
+      return this.model.programs.some(p => p.id === pid && p.apply) ? { applyId: pid } : {};
+    }
     return {};
   }
 

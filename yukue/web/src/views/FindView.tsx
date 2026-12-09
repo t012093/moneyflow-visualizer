@@ -5,9 +5,10 @@
  */
 import { Fragment, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Chip, Seg } from '../components/Bits.tsx';
-import { FileNote, fileUnsure } from '../components/FileNote.tsx';
+import { FileNote, fileUnsure, LoadFailed } from '../components/FileNote.tsx';
 import { AskLinks, CheckLegend, CutChip, CutPast, LevelFilter, OfficialLink, PresetButtons, ProgramCard } from '../components/FindBits.tsx';
 import { Ic } from '../components/Icons.tsx';
+import { NoResults, NotHereLine } from '../components/States.tsx';
 import { SaveNote } from '../components/Unsaved.tsx';
 import { DeadlineButton } from '../components/WatchBits.tsx';
 import { AUD, LV, PAGE_SIZE, type AudId } from '../content.ts';
@@ -27,6 +28,7 @@ import { DATA_FILES, fileStatus } from '../data/load.ts';
 import { useApp, useUi } from '../state/context.ts';
 import { argText, routeHref, textArg } from '../state/route.ts';
 import { findModeOf, type FindMode, type UiState } from '../state/store.ts';
+import { findTarget } from '../state/target.ts';
 import type { JGrant, Program } from '../types.ts';
 import '../styles/find.css';
 import '../styles/updates.css';
@@ -257,41 +259,28 @@ function JGrantList() {
   const state = jgrantsState(file, fileStatus(model.data, 'jgrants'), open.length);
 
   if (state.kind === 'missing' || state.kind === 'waiting') {
-    // まだ届いていない・まだ無い・読めなかった、を同じ箱の中で言いかえる（「もう一度読み込む」を押すと、フォーカスは箱に残る）。
-    // まだ無いのか、読めなかったのかは、読み込みが付けた kind で分ける（data/load.ts。lib/jgrantsFile.ts の jgrantsState）。
+    // まだ届いていない・読めなかった、を同じ箱の中で言いかえる（「もう一度読み込む」を押すと、フォーカスは箱に残る）。
+    // 読めなかったときは、どの画面とも同じ形（components/FileNote.tsx の LoadFailed）。置かれていない（404・ページが返った）ときも同じ。
     // 画面には、ファイルの名前も応答の番号も出さない（「このサイトについて」と同じ、ふつうの名前：lib/about.ts の dataName）
     const name = dataName(DATA_FILES.jgrants);
-    const absent = state.kind === 'missing' && state.absent;
     return (
-      <div className="state fd-jg-state" role="status" tabIndex={-1} aria-busy={state.kind === 'waiting'}>
-        {state.kind === 'waiting' ? (
-          <>
-            <p>{`${name}の一覧を読み込んでいます…`}</p>
-            <LongWaitNote text={BOOT_WAIT} />
-          </>
-        ) : (
-          <>
-            <h2>{absent ? 'Jグランツの補助金は、まだ集めていません' : 'Jグランツの補助金を読み込めませんでした'}</h2>
-            <p>
-              {absent ? `${name}の一覧は、まだありません。` : `${name}の一覧を読み込めませんでした。通信の状態を確かめて、もう一度お試しください。`}
-              受付中の補助金は、Jグランツで直接さがせます。
-            </p>
-            <div className="fd-acts">
-              <button
-                className="btn btn-ghost"
-                type="button"
-                onClick={e => {
-                  e.currentTarget.closest<HTMLElement>('.fd-jg-state')?.focus();
-                  store.retryFile('jgrants');
-                }}
-              >
-                もう一度読み込む
-              </button>
-              <OfficialLink link={JG_SOURCE} />
-            </div>
-          </>
-        )}
-      </div>
+      <LoadFailed
+        what="Jグランツの補助金"
+        size="section"
+        className="fd-jg-state"
+        note="受付中の補助金は、Jグランツで直接さがせます。"
+        onRetry={() => store.retryFile('jgrants')}
+        waiting={
+          state.kind === 'waiting' ? (
+            <>
+              <p>{`${name}の一覧を読み込んでいます…`}</p>
+              <LongWaitNote text={BOOT_WAIT} />
+            </>
+          ) : null
+        }
+      >
+        <OfficialLink link={JG_SOURCE} />
+      </LoadFailed>
     );
   }
   if (state.kind !== 'ok') {
@@ -369,7 +358,17 @@ function JGrantList() {
           ))}
         </div>
       ) : (
-        <p className="empty">この条件に合う補助金は、いまのところありません。</p>
+        <NoResults
+          conds={[st.jgQuery.trim(), st.jgArea]}
+          typed={st.jgQuery.trim()}
+          what="受付中の補助金"
+          onClear={() => {
+            // はずすと、この知らせ（とボタン）は消えるので、フォーカスは、ことばの欄へ
+            document.getElementById('jgQ')?.focus();
+            store.setJgQuery('');
+            store.setJgArea('');
+          }}
+        />
       )}
       {list.length > shown.length && (
         <div className="feed-more more">
@@ -437,7 +436,10 @@ export function FindView() {
   const waitedFor = useRef<string | null>(null);
   if (argWaits) waitedFor.current = argId;
   else if (mode === 'jgrants' || waitedFor.current !== argId) waitedFor.current = null;
-  const landed = !argWaits && mode !== 'jgrants' && waitedFor.current === argId ? argGrant : undefined;
+  // 届いた補助金が、受付中として並ぶものでなければ（締切を過ぎた・手続き用）、開くボタンではなく「ここには無い」の1行（findTarget）
+  const landed = !argWaits && mode !== 'jgrants' && waitedFor.current === argId && argGrant && isListedGrant(argGrant, today) ? argGrant : undefined;
+  // アドレスが指している制度・補助金が、いまの一覧に無いとき（受付中の補助金のファイルが届いていない・読めなかったときは言い切らない）
+  const target = findTarget(model, st.view === 'find' ? st.arg : '', today);
 
   // 表示の切りかえ・立場の行（狭い画面では横に送る行）。押してある札を、行の中で見える所へ（来たとき・切りかえたとき。書体が届いたあとも）
   const ctrl = useRef<HTMLDivElement>(null);
@@ -506,7 +508,15 @@ export function FindView() {
             ))}
           </div>
         ) : (
-          <p className="empty">この立場に合う制度は、いまの一覧にはありません。</p>
+          <NoResults
+            conds={[st.aud !== 'all' ? AUD[st.aud] : '']}
+            what="制度"
+            onClear={() => {
+              // はずすと、この知らせ（とボタン）は消えるので、フォーカスは、立場の「すべて」へ
+              document.querySelector<HTMLElement>('#v-find .chips[aria-label="立場"] button')?.focus();
+              store.setAud('all');
+            }}
+          />
         )}
       </>
     );
@@ -522,6 +532,7 @@ export function FindView() {
       {/* 「例でためす」の設定と「締切をウォッチ」が、このブラウザーに保存できていないときだけ出る */}
       <SaveNote keys={['profile', 'watch']} />
       {argWaits && <FileNote keys={['jgrants']} className="fd-arg" />}
+      <NotHereLine target={target} />
       {landed && (
         <p className="file-note fd-arg" role="status" data-state="ready">
           <span>{`開いたリンクの補助金：${landed.title}`}</span>

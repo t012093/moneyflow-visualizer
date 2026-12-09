@@ -8,7 +8,8 @@
 import { useId, useState, type PointerEvent } from 'react';
 import { Ic } from '../components/Icons.tsx';
 import { LongWaitNote, bigDataWait } from '../components/LongWait.tsx';
-import { ACCOUNT_COLOR, Bar, FoldTitle, LazyFailure, NewTab, RsCredit, SecHead, Term, Yen, payeeColor, useOverflow } from '../components/RsBits.tsx';
+import { ACCOUNT_COLOR, Bar, FoldTitle, LazyFailure, NewTab, RsCredit, SecHead, Term, Yen, payeeColor, useLazyHeld, useOverflow } from '../components/RsBits.tsx';
+import { NotHere } from '../components/States.tsx';
 import { hideTip, showTip } from '../components/tip.ts';
 import { loadRsIndex, loadRsProject, useLazy } from '../data/lazy.ts';
 import {
@@ -57,7 +58,9 @@ const isHttps = (url: string | null): url is string => !!url && /^https:\/\//.te
 export function ProjectView() {
   const st = useUi();
   const id = projectIdOf(st.arg);
-  const page = useLazy(() => loadPage(id), `project:${id ?? st.arg}`);
+  const key = `project:${id ?? st.arg}`;
+  // 読めなかったあと、読み直しているあいだも、読めなかった箱のまま待つ（フォーカスを箱に残す）
+  const page = useLazyHeld(useLazy(() => loadPage(id), key), key);
 
   return (
     <section className="view pj pj-one" id="v-project" data-view="project">
@@ -73,13 +76,13 @@ export function ProjectView() {
         // 事業が変わったら、開いた・たたんだの状態も初めから
         <ProjectPage key={page.value.project.id} data={page.value} project={page.value.project} />
       ) : (
-        <div className="state pj-missing" role="status">
-          <h1>この事業は見つかりませんでした</h1>
-          <p>{id ? `予算事業ID「${id}」の事業は、いまのデータにはありません。` : '予算事業IDは6けたの数字です。アドレスをお確かめください。'}</p>
-          <a className="btn btn-ghost" href={routeHref('projects')}>
-            事業と支出先の一覧へ
-          </a>
-        </div>
+        <NotHere
+          page
+          className="pj-missing"
+          title="この事業は見つかりませんでした"
+          text={id ? `予算事業ID「${id}」の事業は、いまのデータにはありません。` : '予算事業IDは6けたの数字です。アドレスをお確かめください。'}
+          ways={[{ href: routeHref('projects'), label: '事業と支出先の一覧へ' }]}
+        />
       )}
     </section>
   );

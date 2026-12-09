@@ -134,6 +134,8 @@ const AiMessage = memo(function AiMessage({ m }: { m: ChatMessage }) {
       {/* 答えでウォッチに足したのに、このブラウザーに保存できなかったとき（答えの文も、そう言う） */}
       {m.unsaved && <SaveFileAct keys={['watch']} />}
       {m.sources?.length ? <Sources links={m.sources} /> : m.source ? <p className="msrc">{m.source}</p> : null}
+      {/* 知らせの見た目は、種類（data-kind）で分ける。失敗・断り・待ち（error・refusal・wait）は注意の色、止めた（stopped）と
+          画面を動かさなかった（stayed）は、ほかと同じ控えめな形（styles/chat.css） */}
       {note && (
         <p className="ch-note" data-kind={note.kind}>
           {note.text}

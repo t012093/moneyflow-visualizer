@@ -5,7 +5,8 @@
  */
 import { Ic } from '../components/Icons.tsx';
 import { LongWaitNote, bigDataWait } from '../components/LongWait.tsx';
-import { Bar, FoldTitle, LazyFailure, NEW_TAB, NewTab, RsCredit, SecHead, Yen } from '../components/RsBits.tsx';
+import { Bar, FoldTitle, LazyFailure, NEW_TAB, NewTab, RsCredit, SecHead, Yen, useLazyHeld } from '../components/RsBits.tsx';
+import { NotHere } from '../components/States.tsx';
 import { loadRsIndex, loadRsPayees, loadRsProjects, useLazy } from '../data/lazy.ts';
 import { ntaUrl, paidShow, payeeProjects, payeeTotalYear, payeeYearOf, sheetSearchUrl, type PaidShow, type PayeeProject } from '../lib/project.ts';
 import { barPct, corpIdOf, count, fyLabel, ministryNames, projectsArg } from '../lib/projects.ts';
@@ -33,7 +34,9 @@ const isHttps = (url: string | null): url is string => !!url && /^https:\/\//.te
 export function PayeeView() {
   const st = useUi();
   const corp = corpIdOf(st.arg);
-  const page = useLazy(() => loadPage(corp), `payee:${corp ?? st.arg}`);
+  const key = `payee:${corp ?? st.arg}`;
+  // 読めなかったあと、読み直しているあいだも、読めなかった箱のまま待つ（フォーカスを箱に残す）
+  const page = useLazyHeld(useLazy(() => loadPage(corp), key), key);
 
   return (
     <section className="view pj pj-one" id="v-payee" data-view="payee">
@@ -60,13 +63,13 @@ export function PayeeView() {
       ) : page.value.corp ? (
         <Payee data={page.value} corp={page.value.corp} />
       ) : (
-        <div className="state pj-missing" role="status">
-          <h1>この支出先は見つかりませんでした</h1>
-          <p>{corp ? `法人番号「${corp}」の支出先は、いまのデータにはありません。` : '法人番号は13けたの数字です。アドレスをお確かめください。'}</p>
-          <a className="btn btn-ghost" href={payeesHref}>
-            支出先の一覧へ
-          </a>
-        </div>
+        <NotHere
+          page
+          className="pj-missing"
+          title="この支出先は見つかりませんでした"
+          text={corp ? `法人番号「${corp}」の支出先は、いまのデータにはありません。` : '法人番号は13けたの数字です。アドレスをお確かめください。'}
+          ways={[{ href: payeesHref, label: '支出先の一覧へ' }]}
+        />
       )}
     </section>
   );

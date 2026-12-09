@@ -1,0 +1,28 @@
+/* 「ここには無い」「0件」「読み込めなかった」の、ひとつの形（components/States.tsx と components/FileNote.tsx の LoadFailed）。
+   箱の形（.state・.state-act）と1行の形（.file-note）は styles.css。このファイルは、それより先に読まれるので、
+   上書きするものは、クラスを重ねて強くする */
+
+/* 読み込めなかった：節の大きさ（見出し h2）と、画面の大きさ（見出し h1。styles.css の .state h1 のまま） */
+.state.lf{max-width:640px}
+.state.lf[data-lf="section"]{padding:16px 0;gap:8px}
+.state.lf[data-lf="section"] .lf-h{font-size:15px;font-weight:700}
+.state.lf p{word-break:auto-phrase;text-wrap:pretty}
+/* ボタンの横に並べる行き先（文字のリンク・公式のページ）は、ボタンの高さの真ん中にそろえる */
+.state.lf .state-act{align-items:center;column-gap:16px}
+.state.lf:focus{outline:none}
+.state.lf:focus-visible{outline:2px solid var(--accent);outline-offset:4px;border-radius:4px}
+
+/* ここには無い：一覧の上の1行。印は、文の1行目の高さに、左にぶら下げる（.file-note と同じ形。色は落ち着いたもの） */
+.nh-line{position:relative;display:grid;gap:4px;margin:0 0 16px;padding:10px 12px 10px 30px;border:1px solid var(--line);border-radius:10px;background:var(--surface-2);font-size:13px;line-height:1.6;color:var(--ink-2);word-break:auto-phrase;text-wrap:pretty}
+.nh-line::before{content:"";position:absolute;left:12px;top:calc(10px + .8em - 4px);width:8px;height:8px;border-radius:50%;background:var(--ink-3)}
+.nh-line b{color:var(--ink);font-weight:600}
+.nh-line b + span{margin-left:6px}
+.nh-ways{display:flex;flex-wrap:wrap;gap:2px 16px}
+.nh-ways .lnk{display:inline-flex;align-items:center;min-height:32px}
+/* 画面がまるごと、そのものを見せる画面のとき（事業・支出先・申請の準備） */
+.state.nh p{word-break:auto-phrase;text-wrap:pretty}
+
+/* 0件 */
+.nr{display:grid;gap:10px;justify-items:start;padding:20px 0;color:var(--ink-2);word-break:auto-phrase;text-wrap:pretty}
+.nr-text{color:var(--ink-2)}
+.nr-note{font-size:13px;color:var(--ink-2)}

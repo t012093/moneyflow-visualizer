@@ -9,7 +9,8 @@ import { useDeferredValue, useEffect, useId, useLayoutEffect, useMemo, useRef, u
 import { Seg } from '../components/Bits.tsx';
 import { Ic } from '../components/Icons.tsx';
 import { LongWaitNote, bigDataWait } from '../components/LongWait.tsx';
-import { ACCOUNT_COLOR, Bar, LazyFailure, RsCredit, SecHead, TERMS, Term, Yen, corpsOf, rowsOf } from '../components/RsBits.tsx';
+import { ACCOUNT_COLOR, Bar, LazyFailure, RsCredit, SecHead, TERMS, Term, Yen, corpsOf, rowsOf, useLazyHeld } from '../components/RsBits.tsx';
+import { NoResults } from '../components/States.tsx';
 import { focusAdded, say } from '../components/viewFocus.ts';
 import { PAGE_SIZE } from '../content.ts';
 import { loadRsIndex, loadRsPayees, useLazy } from '../data/lazy.ts';
@@ -67,7 +68,8 @@ export function ProjectsView() {
   const { store } = useApp();
   const st = useUi();
   const query = useMemo(() => parseProjectsArg(st.arg), [st.arg]);
-  const ix = useLazy(loadRsIndex, 'rs/index');
+  // 読めなかったあと、読み直しているあいだも、読めなかった箱のまま待つ（フォーカスを箱に残す）
+  const ix = useLazyHeld(useLazy(loadRsIndex, 'rs/index'), 'rs/index');
 
   const setTab = (tab: ProjectsTab): void => {
     if (tab === query.tab) return;
@@ -101,7 +103,7 @@ export function ProjectsView() {
       </div>
 
       {ix.status === 'error' ? (
-        <LazyFailure state={ix} what="事業のデータ">
+        <LazyFailure state={ix} what="事業のデータ" size="section">
           <a className="lnk" href={routeHref('flow')}>
             お金の流れ（予算の全体）を見る
           </a>
@@ -257,16 +259,18 @@ const SAY_DELAY = 900;
 
 /**
  * 条件が変わって一覧が落ち着いたら、件数だけを短く読み上げる（「12事業」）。打っている間は待ち、打ち終わってから1回。
- * 画面を出したとき（読み込めて最初に件数が出たとき）は読まない（画面の名前を読み上げるので）。text が空のあいだは読み込み中
+ * 画面を出したとき（読み込めて最初に件数が出たとき）は読まない（画面の名前を読み上げるので）。text が空のあいだは読み込み中。
+ * null は0件：0件の知らせ（components/States.tsx の NoResults）が、何で絞ったかを言う文で読むので、ここでは読まない（2回言わない）
  */
-function useSayCount(arg: string, text: string): void {
+function useSayCount(arg: string, text: string | null): void {
   const shown = useRef(false);
   useEffect(() => {
-    if (!text) return;
+    if (text === '') return;
     if (!shown.current) {
       shown.current = true;
       return;
     }
+    if (text === null) return;
     const t = window.setTimeout(() => say(text), SAY_DELAY);
     return () => window.clearTimeout(t);
   }, [arg, text]);
@@ -298,7 +302,7 @@ function ProjectsTab({ index, query }: { index: RsIndexFile | null; query: Proje
   // 日本語の変換中は、絞り込まない（決まった文字だけをアドレスに書く）
   const typed = useTypedWords(query.q, q => store.setArg(projectsArg({ ...query, q })));
   // 条件が変わって落ち着いたら、件数だけを読み上げる（読み込み中は読まない）
-  useSayCount(st.arg, index ? `${count(sum.count)}事業` : '');
+  useSayCount(st.arg, !index ? '' : sum.count ? `${count(sum.count)}事業` : null);
   const shown = sorted.slice(paging.from, paging.to);
   // 横棒の目盛りは、置いている範囲ではなく、絞り込んだ全部から（押すたびに横棒が伸び縮みしないように）
   const max = useMemo(() => barMax(matched, r => r.p.b), [matched]);
@@ -435,12 +439,17 @@ function ProjectsTab({ index, query }: { index: RsIndexFile | null; query: Proje
                 ))}
               </ol>
             ) : (
-              <div className="pj-empty">
-                <p>この条件に合う事業はありません。</p>
-                <button className="btn btn-ghost" type="button" onClick={() => set({ q: '', m: '', c: '' })}>
-                  条件を消す
-                </button>
-              </div>
+              <NoResults
+                className="pj-empty"
+                conds={[query.q.trim(), query.m ? (names.get(query.m) ?? query.m) : '', query.c]}
+                typed={query.q.trim()}
+                what="事業"
+                onClear={() => {
+                  // はずすと、この知らせ（とボタン）は消えるので、フォーカスは、ことばの欄へ
+                  document.getElementById('pjQ')?.focus();
+                  set({ q: '', m: '', c: '' });
+                }}
+              />
             )}
             <MoreRows paging={paging} total={sorted.length} />
           </div>
@@ -745,7 +754,7 @@ function RankList(props: { id: string; title: ReactNode; sub: string; legend?: b
 function PayeesTab({ query }: { query: ProjectsQuery }) {
   const { store } = useApp();
   const st = useUi();
-  const pz = useLazy(loadRsPayees, 'rs/payees');
+  const pz = useLazyHeld(useLazy(loadRsPayees, 'rs/payees'), 'rs/payees');
   const words = useDeferredValue(query.q);
   const terms = useMemo(() => queryTerms(words), [words]);
   const rows = pz.status === 'ready' ? corpsOf(pz.value) : null;
@@ -753,7 +762,7 @@ function PayeesTab({ query }: { query: ProjectsQuery }) {
   const headRef = useRef<HTMLHeadingElement>(null);
   const paging = useListPaging(st.arg, matched.length, headRef);
   const typed = useTypedWords(query.q, q => store.setArg(projectsArg({ ...query, q })));
-  useSayCount(st.arg, rows ? `${count(matched.length)}法人` : '');
+  useSayCount(st.arg, !rows ? '' : matched.length ? `${count(matched.length)}法人` : null);
   const shown = matched.slice(paging.from, paging.to);
   // 横棒の目盛りは、置いている範囲ではなく、絞り込んだ全部から
   const max = useMemo(() => barMax(matched, r => r.c.a), [matched]);
@@ -780,7 +789,7 @@ function PayeesTab({ query }: { query: ProjectsQuery }) {
       {pz.status === 'loading' ? (
         <ListSkeleton overview={false} what="支出先のデータ" />
       ) : pz.status === 'error' ? (
-        <LazyFailure state={pz} what="支出先のデータ" />
+        <LazyFailure state={pz} what="支出先のデータ" size="section" />
       ) : (
         <div className="pj-res">
           <div className="pj-res-h">
@@ -801,12 +810,19 @@ function PayeesTab({ query }: { query: ProjectsQuery }) {
               ))}
             </ol>
           ) : (
-            <div className="pj-empty">
-              <p>このことばに合う支出先はありません。法人番号のない相手（個人など）は、ここには出ません。</p>
-              <button className="btn btn-ghost" type="button" onClick={() => store.setArg(projectsArg({ ...query, q: '' }))}>
-                ことばを消す
-              </button>
-            </div>
+            <NoResults
+              className="pj-empty"
+              conds={[query.q.trim()]}
+              typed={query.q.trim()}
+              what="支出先"
+              clearLabel="ことばを消す"
+              onClear={() => {
+                document.getElementById('pjQ')?.focus();
+                store.setArg(projectsArg({ ...query, q: '' }));
+              }}
+            >
+              <p className="nr-note">法人番号のない相手（個人など）は、ここには出ません。</p>
+            </NoResults>
           )}
           <MoreRows paging={paging} total={matched.length} />
         </div>

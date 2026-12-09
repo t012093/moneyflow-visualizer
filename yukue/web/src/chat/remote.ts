@@ -250,7 +250,7 @@ export function createRemoteProvider(opt: RemoteOptions): ChatProvider {
       } catch {
         if (user?.aborted) throw abortError();
         options.onActivity?.(null);
-        return { text, by: 'ai', reach: 'up', actions, sources, note: { kind: 'error', text: timedOut ? NOTE.timeout : NOTE.lost } };
+        return { text, by: 'ai', reach: 'up', actions, sources, note: { kind: 'error', text: timedOut ? NOTE.timeout : text.trim() ? NOTE.lost : NOTE.lostEmpty } };
       }
       options.onActivity?.(null);
       if (user?.aborted) throw abortError();

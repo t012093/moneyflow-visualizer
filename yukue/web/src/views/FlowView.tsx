@@ -12,6 +12,7 @@ import { TrendChart } from '../components/Charts.tsx';
 import { FlowDiagram } from '../components/FlowDiagram.tsx';
 import { Ic } from '../components/Icons.tsx';
 import { ProjectsOfCats } from '../components/ProjectsOfCats.tsx';
+import { NotHereLine } from '../components/States.tsx';
 import { AiTag, KeepDates } from '../components/UpdateBits.tsx';
 import { StandThemeButton } from '../components/WatchBits.tsx';
 import { typeInfo } from '../content.ts';
@@ -45,6 +46,7 @@ import { prefersReducedMotion } from '../lib/hooks.ts';
 import { aiWritten, pickByTheme, stageText } from '../lib/updates.ts';
 import { useApp, useUi } from '../state/context.ts';
 import { argText } from '../state/route.ts';
+import { flowTarget } from '../state/target.ts';
 import { currentFlow, type FlowMode } from '../state/store.ts';
 import type { BudgetSource, ThemeId } from '../types.ts';
 import { Bar } from '../components/RsBits.tsx';
@@ -150,28 +152,34 @@ export function FlowView() {
   };
   const note = (nd: FlowNode): string | null => pickNote(isRoot, nd);
 
-  // アドレスを、いまえらんでいる項目にそろえる（#flow だけで来たときや、知らない項目を指していたときも）。
+  // アドレスが、図に無い項目を指しているとき：図の上に「この項目は、図にありません」と1行（図は、いつもどおり下に）。
+  // そのアドレスは、読む人がえらび直すまで書きかえない（黙って別の項目のアドレスにしない）
+  const target = flowTarget(model, st.view === 'flow' ? st.arg : '');
+  const unknownArg = target.kind === 'missing';
+
+  // アドレスを、いまえらんでいる項目にそろえる（#flow だけで来たとき）。図に無い項目を指していたときは、そろえない（上の1行）。
   // チャットなどから内訳を開いたとき（store.selectFlow(分野, { drill: true })）も、この画面と同じ決まり（breakdownPatch）で開くので、
   // 内訳の図で分野をえらんだ状態になることはない
   const selId = node?.id ?? null;
   useEffect(() => {
-    if (st.view !== 'flow' || !selId) return;
+    if (st.view !== 'flow' || !selId || unknownArg) return;
     if (argText(st.arg) === selId) return;
     ownArg.current = selectionArg(selId);
     store.setArg(ownArg.current);
-  }, [store, st.view, st.arg, selId]);
+  }, [store, st.view, st.arg, selId, unknownArg]);
 
   // 項目を指すアドレスで来たとき（直接のアドレス・リンク・戻る・チャット）は、えらんだ項目のある図が見えるところまで動かす
-  // （スマホでは、図が画面の下にあるため。広い画面でも、下のほうの細い内訳は画面の下に切れることがある）。この画面の中でえらんだときは動かさない
+  // （スマホでは、図が画面の下にあるため。広い画面でも、下のほうの細い内訳は画面の下に切れることがある）。この画面の中でえらんだときは動かさない。
+  // 図に無い項目を指しているときは動かさない（いちばん上の「図にありません」の1行を見せる）
   const arg = st.arg;
   useEffect(() => {
-    if (!arg || arg === ownArg.current) return;
+    if (!arg || arg === ownArg.current || unknownArg) return;
     ownArg.current = arg;
     const frame = requestAnimationFrame(() => {
       if (cardRef.current) revealFigure(cardRef.current);
     });
     return () => cancelAnimationFrame(frame);
-  }, [arg]);
+  }, [arg, unknownArg]);
 
   // 内訳を開いた・全体に戻ったあと：図の上端（階層と分野の大きさ）とえらんだ項目を見せ、フォーカスを図に移す。
   // 分野の事業を見るときは、説明の欄の事業の一覧を見せ、その見出しにフォーカスを移す
@@ -206,6 +214,7 @@ export function FlowView() {
         {/* 図より上の文は短く（スマホの最初の画面に図を出すため。390px で2行） */}
         <p className="lead">左がお金の出どころ、右が行き先です。行き先を押すと説明と出典が、もう一度押すと内訳が出ます。</p>
       </header>
+      <NotHereLine target={target} />
 
       <BudgetNow />
 

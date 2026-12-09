@@ -11,15 +11,16 @@
  */
 import { Fragment, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { Chip, Dot, SrcLink, SrcLinks } from '../components/Bits.tsx';
-import { FileNote, fileUnsure, fileWaits, watchNeeds } from '../components/FileNote.tsx';
+import { FileNote, fileNames, fileUnsure, fileWaits, LoadFailed, watchNeeds } from '../components/FileNote.tsx';
 import { CutPast } from '../components/FindBits.tsx';
 import { Ic, type IconName } from '../components/Icons.tsx';
 import { revealElement } from '../components/reveal.ts';
+import { NotHereLine } from '../components/States.tsx';
 import { SaveNote } from '../components/Unsaved.tsx';
 import { AiAfter, AiTag, CallChip, CallCut, KeepDates, phraseParts, Phrases, StageMark } from '../components/UpdateBits.tsx';
 import { DeadlineButton, OpenPoints, THEME_SCOPE_NOTE } from '../components/WatchBits.tsx';
 import { isThemeId, typeInfo } from '../content.ts';
-import { fileStatus } from '../data/load.ts';
+import { fileStatus, type OptionalKey } from '../data/load.ts';
 import { AI_ARRANGED_TEXT, AI_MARK_TEXT } from '../lib/aiMark.ts';
 import { callProgram } from '../lib/callProgram.ts';
 import { dateTimeLabel, dayLabel, eventDateLabel, leftText, monthDay, shortDate, trackDate } from '../lib/dates.ts';
@@ -65,6 +66,7 @@ import {
 import { aiWritten, callDetail, matterAi, matterCall, matterStage, noStageText, safeLinks, stepLabel } from '../lib/updates.ts';
 import { useApp, useUi } from '../state/context.ts';
 import { argText } from '../state/route.ts';
+import { watchTarget } from '../state/target.ts';
 import type { Matter, MatterNext, ThemeId } from '../types.ts';
 // 締切の札で、制度のカードと同じ手順の期限の札（.fd-cut・.fd-cutpast）を使う
 import '../styles/find.css';
@@ -122,11 +124,19 @@ export function WatchView() {
   /** アドレスが指している案件（#watch/案件）。まだウォッチしていなければ、中身をいちばん上に出す */
   const pointed = st.arg ? model.matterOf(argText(st.arg)) : null;
   const preview = pointed && !watchedIds.has(pointed.id) ? pointed : null;
-  // 案件のファイルが届いているか（まだ無いときも、届いたのと同じ：動きから作った案件で足りる）
+  // 案件のファイルが届いているか（置かれていない・読めなかったときは、読めなかったと出す。data/load.ts）
   const mattersState = fileStatus(model.data, 'matters').state;
   const settled = mattersState === 'ready';
-  /** アドレスが指している案件が、まだ届いていないファイルの中にあるかもしれないとき */
+  /** アドレスが指している案件が、まだ届いていない・読めなかったファイルの中にあるかもしれないとき（「見つからない」とは言わない） */
   const pointedLater = !!st.arg && !pointed && !settled;
+  // 読めなかった1行は、画面に1つ：「この案件」の節が案件のファイルの「読み込めませんでした」を出しているときは、
+  // ほかの所（はじめに・前回からの変化・ほかに動いている案件）では、同じ1行と「もう一度読み込む」を重ねて出さない
+  const mattersSaidAbove = pointedLater && fileUnsure(model.data, 'matters') === 'failed';
+  const notSaid = (keys: OptionalKey[]): OptionalKey[] => (mattersSaidAbove ? keys.filter(k => k !== 'matters') : keys);
+  /** そのうち、上の節がもう言っているもの（「前回からの変化」は、数を言い切れないわけだけを言う。ボタンは重ねない） */
+  const saidAbove = (keys: OptionalKey[]): OptionalKey[] => (mattersSaidAbove ? keys.filter(k => k === 'matters') : []);
+  /** アドレスが指している案件が、読めたファイルにも無いとき：いちばん上に1行（ウォッチの一覧は、いつもどおり下に） */
+  const target = watchTarget(model, st.view === 'watch' ? st.arg : '');
   // 前回からの変化を言い切るのに要るファイルが、まだ届いていない・読めなかった
   const unsure = fileWaits(model.data, watchNeeds(w));
   const digestUnsure = unsure.waiting.length > 0 || unsure.failed.length > 0;
@@ -166,6 +176,7 @@ export function WatchView() {
       {/* このブラウザーに保存できていないときだけ出る（「ウォッチ中」の印は、このタブの中だけのことになる） */}
       <SaveNote keys={['watch']} what="ウォッチ" />
       <div className="watch">
+        <NotHereLine target={target} />
         {pointedLater && (
           <section className="w-sec" aria-labelledby="w-ph">
             <h2 className="sec-h w-h" id="w-ph">
@@ -194,7 +205,7 @@ export function WatchView() {
           </section>
         )}
         {has ? (
-          <Digest sum={sum} unsure={digestUnsure} />
+          <Digest sum={sum} unsure={digestUnsure} notes={notSaid(watchNeeds(w))} said={saidAbove(watchNeeds(w))} />
         ) : (
           <section className="panel w-start" aria-labelledby="w-start-h">
             <h2 className="sec-h" id="w-start-h">
@@ -204,7 +215,7 @@ export function WatchView() {
               追いかけたい案件、待っている補助金や制度、申し込みの締切をここに置くと、次に開いたとき、前回から動いたことを上にまとめて出します。
             </p>
             {/* 案件のファイルが届くまで・読めなかったときは、候補を動きから作らず、そう書く（届けば、ここに候補が入る） */}
-            <FileNote keys={['matters']} what="いま動いている案件" />
+            <FileNote keys={notSaid(['matters'])} what="いま動いている案件" />
             {suggested.length > 0 && (
               <div className="w-start-g">
                 <p className="d-sub">いま動いている案件から選ぶ</p>
@@ -263,7 +274,7 @@ export function WatchView() {
             </div>
             <div className="w-more-list">
               {/* 追っている案件があれば、上の「前回からの変化」が案件のファイルのことを言う */}
-              {has && !w.matters.length && <FileNote keys={['matters']} what="ほかに動いている案件" />}
+              {has && !w.matters.length && <FileNote keys={notSaid(['matters'])} what="ほかに動いている案件" />}
               {!sum.matters.length && (
                 <p className="d-empty">
                   {has || !suggested.length
@@ -312,13 +323,31 @@ export function WatchView() {
 
 /* ---------- 前回からの動き ---------- */
 
-/** unsure：変化を言い切るのに要るファイルが、まだ届いていない・読めなかった（「変化はありません」とも、「確認しました」とも言わない） */
-function Digest({ sum, unsure }: { sum: WatchSummary; unsure: boolean }) {
-  const { store } = useApp();
-  const st = useUi();
+/**
+ * unsure：変化を言い切るのに要るファイルが、まだ届いていない・読めなかった（「変化はありません」とも、「確認しました」とも言わない）。
+ * notes：そのうち、ここで「読み込んでいます」「読み込めませんでした」を言うファイル（上の節がもう言っているものは除いてある）。
+ * said：上の節が、読めなかった1行と「もう一度読み込む」をもう出しているファイル。ここでは、それで変化を言い切れないことだけを言う
+ * （「—」や、「確認しました」が無いわけを、この欄の中でも分かるように。同じ1行とボタンは重ねない）
+ */
+function Digest({ sum, unsure, notes, said }: { sum: WatchSummary; unsure: boolean; notes: OptionalKey[]; said: OptionalKey[] }) {
+  const { store, model } = useApp();
   const ref = useRef<HTMLElement>(null);
   const n = sum.changes.length;
   const md = monthDay(sum.seenDay);
+  const own = fileWaits(model.data, notes);
+  const saidFailed = fileWaits(model.data, said).failed;
+  // 言い切れないわけ（ひとまとまりにして、数の横か「確認しました」の所に置く）
+  const why =
+    own.waiting.length + own.failed.length + saidFailed.length > 0 ? (
+      <div className="wg-why">
+        <FileNote keys={notes} />
+        {saidFailed.length > 0 && (
+          <p className="file-note" data-state="failed">
+            {`${fileNames(saidFailed)}を読み込めなかったので、前回見たときからの変化を言い切れません。上の「もう一度読み込む」で、読み直せます。`}
+          </p>
+        )}
+      </div>
+    ) : null;
   return (
     <section className="panel w-digest" id="w-digest" ref={ref} tabIndex={-1} aria-live="polite" aria-label="前回からの変化">
       <div className={n ? 'wg-n' : 'wg-n z'} aria-hidden="true">
@@ -337,7 +366,7 @@ function Digest({ sum, unsure }: { sum: WatchSummary; unsure: boolean }) {
           </div>
           {/* まだ届いていない変化まで見たことにしないように、届くまでは「確認しました」を出さない */}
           {unsure ? (
-            <FileNote keys={watchNeeds(st.watch)} />
+            why
           ) : (
             <div className="d-act">
               <button
@@ -354,7 +383,7 @@ function Digest({ sum, unsure }: { sum: WatchSummary; unsure: boolean }) {
           )}
         </>
       ) : unsure ? (
-        <FileNote keys={watchNeeds(st.watch)} />
+        why
       ) : (
         <p className="wg-calm">
           <Ic name="check" />
@@ -434,24 +463,17 @@ function LaterMatter({ id, title, failed }: { id: string; title: string; failed:
         {title || id}
         {ai && <AiTag link />}
       </h3>
-      <p className="d-empty">
-        {failed ? 'この案件の中身を読み込めませんでした。' : 'この案件の中身を読み込んでいます…'}
-        {failed && (
-          <>
-            {' '}
-            <button
-              className="lnk"
-              type="button"
-              onClick={e => {
-                e.currentTarget.closest<HTMLElement>('.wm')?.focus();
-                store.retryFile('matters');
-              }}
-            >
-              もう一度読み込む
-            </button>
-          </>
-        )}
-      </p>
+      {/* 読めなかったときは、どの画面とも同じ1行（components/FileNote.tsx の LoadFailed）。読み直しているあいだは、同じ行のまま待つ */}
+      <LoadFailed
+        what="この案件の中身"
+        size="line"
+        onRetry={() => {
+          // フォーカスは、行ではなくカードに置く（届くと同じ id のカードに入れかわり、App.tsx がフォーカスをそこへ移す）
+          document.getElementById(`wm-${id}`)?.focus();
+          store.retryFile('matters');
+        }}
+        waiting={failed ? null : <span>この案件の中身を読み込んでいます…</span>}
+      />
     </div>
   );
 }

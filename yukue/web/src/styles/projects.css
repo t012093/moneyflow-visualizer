@@ -161,10 +161,7 @@
   .pj-sk{animation:pj-pulse 1.4s ease-in-out infinite alternate}
   @keyframes pj-pulse{from{opacity:1}to{opacity:.55}}
 }
-.pj-fail .btn{margin-top:4px}
-.pj-fail.compact{display:grid;gap:8px;justify-items:start;font-size:12.5px;color:var(--ink-2)}
-.pj-fail.compact b{color:var(--ink);font-weight:600}
-.pj-fail.compact .btn{min-height:32px;font-size:12px;margin:0}
+/* 読み込めなかったときの知らせは、どの画面でも同じ形（styles/states.css。components/FileNote.tsx の LoadFailed） */
 
 /* ---------- 1つの事業・1つの支出先 ---------- */
 .pj-one{max-width:960px}
@@ -274,7 +271,7 @@
 .pj-clamp{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;line-clamp:3;overflow:hidden}
 .pj-links{display:flex;flex-wrap:wrap;gap:8px}
 .pj-links .btn{white-space:normal;text-align:left}
-.pj-missing .btn{margin-top:4px}
+/* 見つからないときは、どの画面でも同じ形（styles/states.css。components/States.tsx の NotHere） */
 
 /* 1つの支出先：支払った事業 */
 .pj-pps{border-top:1px solid var(--line)}
