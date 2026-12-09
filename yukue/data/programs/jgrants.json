@@ -1,16 +1,6 @@
 {
-  "generatedAt": "2026-12-04T22:05:08.299Z",
+  "generatedAt": "2026-12-09T05:51:57.981Z",
   "items": [
-    {
-      "id": "a0WJ200000CDe82MAD",
-      "title": "「太陽光発電導入拡大等技術開発事業」の第3回公募",
-      "area": "全国",
-      "maxAmount": null,
-      "start": "2026-10-19",
-      "end": "2026-12-08",
-      "employees": "従業員数の制約なし",
-      "url": "https://www.jgrants-portal.go.jp/subsidy/a0WJ200000CDe82MAD"
-    },
     {
       "id": "a0WfQ000003zgNCUAY",
       "title": "【事前着手】令和8年度排出削減が困難な産業におけるエネルギー・製造プロセス転換支援事業（事業Ⅰ/鉄鋼）",
@@ -474,6 +464,16 @@
       "url": "https://www.jgrants-portal.go.jp/subsidy/a0WJ200000CDHQZMA5"
     },
     {
+      "id": "a0WfQ000004W0x3UAC",
+      "title": "川越市住宅改修補助金",
+      "area": "埼玉県",
+      "maxAmount": 50000,
+      "start": "2026-10-01",
+      "end": "2026-12-28",
+      "employees": "従業員数の制約なし",
+      "url": "https://www.jgrants-portal.go.jp/subsidy/a0WfQ000004W0x3UAC"
+    },
+    {
       "id": "a0W2x000007CStOEAW",
       "title": "農林水産物認証取得支援事業（水産認証取得支援事業）補助金",
       "area": "東京都",
@@ -554,6 +554,17 @@
       "url": "https://www.jgrants-portal.go.jp/subsidy/a0WJ200000CDaTFMA1"
     },
     {
+      "id": "a0WJ200000CDbYuMAL",
+      "title": "女性活躍情報公開促進奨励金 変更届",
+      "area": "東京都",
+      "maxAmount": 200000,
+      "start": "2026-07-01",
+      "end": "2026-12-31",
+      "employees": "100名以下",
+      "url": "https://www.jgrants-portal.go.jp/subsidy/a0WJ200000CDbYuMAL",
+      "procedure": true
+    },
+    {
       "id": "a0WJ200000CDQuHMAX",
       "title": "令和7年度NBC災害・テロ対策設備整備補助事業",
       "area": "東京都",
@@ -593,6 +604,26 @@
       "end": "2026-12-31",
       "employees": "従業員数の制約なし",
       "url": "https://www.jgrants-portal.go.jp/subsidy/a0WfQ000003ePpBUAU"
+    },
+    {
+      "id": "a0WfQ000004IHhdUAG",
+      "title": "令和8年度在宅訪問実施薬局における防犯機器等導入支援事業",
+      "area": "東京都",
+      "maxAmount": 50000,
+      "start": "2026-12-09",
+      "end": "2027-01-01",
+      "employees": "従業員数の制約なし",
+      "url": "https://www.jgrants-portal.go.jp/subsidy/a0WfQ000004IHhdUAG"
+    },
+    {
+      "id": "a0WfQ000004CX4LUAW",
+      "title": "「競争的な水素サプライチェーン構築に向けた技術開発事業／総合調査研究／国際園芸博覧会を活用した水素等の情報発信に関する調査研究」の公募",
+      "area": "全国",
+      "maxAmount": null,
+      "start": "2026-12-08",
+      "end": "2027-01-07",
+      "employees": "従業員数の制約なし",
+      "url": "https://www.jgrants-portal.go.jp/subsidy/a0WfQ000004CX4LUAW"
     },
     {
       "id": "a0WJ200000CDK7OMAX",
@@ -653,6 +684,16 @@
       "end": "2027-01-20",
       "employees": "従業員数の制約なし",
       "url": "https://www.jgrants-portal.go.jp/subsidy/a0WJ200000CDeC1MAL"
+    },
+    {
+      "id": "a0WfQ000004LT4jUAG",
+      "title": "「ポスト5G情報通信システム基盤強化研究開発事業（社会課題解決に向けた量子コンピュータ次世代機開発・実証の加速）」（g12-4：ユースケース創出に向けた大型実証）の追加公募",
+      "area": "全国",
+      "maxAmount": null,
+      "start": "2026-12-09",
+      "end": "2027-01-25",
+      "employees": "従業員数の制約なし",
+      "url": "https://www.jgrants-portal.go.jp/subsidy/a0WfQ000004LT4jUAG"
     },
     {
       "id": "a0WJ200000CDYq2MAH",
@@ -763,6 +804,16 @@
       "end": "2027-01-29",
       "employees": "従業員数の制約なし",
       "url": "https://www.jgrants-portal.go.jp/subsidy/a0WJ200000CDYSPMA5"
+    },
+    {
+      "id": "a0WfQ000004WLztUAG",
+      "title": "令和8年度第2回ふくいの逸品創造ファンド事業",
+      "area": "福井県",
+      "maxAmount": 2000000,
+      "start": "2026-12-01",
+      "end": "2027-01-29",
+      "employees": "300名以下",
+      "url": "https://www.jgrants-portal.go.jp/subsidy/a0WfQ000004WLztUAG"
     },
     {
       "id": "a0WfQ000003ZH5uUAG",
@@ -1153,16 +1204,6 @@
       "end": "2027-02-28",
       "employees": "300名以下",
       "url": "https://www.jgrants-portal.go.jp/subsidy/a0WJ200000CDYnpMAH"
-    },
-    {
-      "id": "a0WJ200000CDYvQMAX",
-      "title": "令和8年度岸和田市「市内丸ごとラボ」実証事業推進補助金",
-      "area": "大阪府",
-      "maxAmount": 1000000,
-      "start": "2026-04-01",
-      "end": "2027-02-28",
-      "employees": "従業員数の制約なし",
-      "url": "https://www.jgrants-portal.go.jp/subsidy/a0WJ200000CDYvQMAX"
     },
     {
       "id": "a0WJ200000CDYUVMA5",
@@ -1883,6 +1924,16 @@
       "end": "2027-03-31",
       "employees": "300名以下",
       "url": "https://www.jgrants-portal.go.jp/subsidy/a0WJ200000CDYCpMAP"
+    },
+    {
+      "id": "a0WfQ000003aZqLUAU",
+      "title": "成田空港の次代を担う若者の奨学金返還支援事業補助金",
+      "area": "全国",
+      "maxAmount": null,
+      "start": "2026-10-01",
+      "end": "2027-03-31",
+      "employees": "従業員数の制約なし",
+      "url": "https://www.jgrants-portal.go.jp/subsidy/a0WfQ000003aZqLUAU"
     },
     {
       "id": "a0WJ200000CDXoBMAX",
