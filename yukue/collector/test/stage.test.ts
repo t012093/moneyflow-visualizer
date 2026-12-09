@@ -118,6 +118,18 @@ test('段階：「審議会」「審議官」の審議は、国会の審議で�
   assert.equal(stage('第221回国会（常会）提出予定法律案について', '', '内閣官房'), null, '提出の予定');
 });
 
+test('段階：講演・あいさつ・表敬・会談・視察の知らせには、題に段階や重いことばがあっても段階を付けず、軽い知らせとする', () => {
+  const talk = '村上 茂久様に「行政官の基礎教養としての決算分析」について、ご講演いただきました';
+  assert.deepEqual([c(talk, '', '財務省').type, stage(talk, '', '財務省')], ['budget', null], '講演の題の「決算」は、決算の段階ではない');
+  // ほかの講演の知らせ（題に重いことばがないもの）と同じ、軽い知らせ。重さも、軽い知らせの上限まで
+  assert.equal(c(talk, '', '財務省').noise, true);
+  assert.ok(c(talk, '', '財務省').importance <= 15, `重さ ${c(talk, '', '財務省').importance}`);
+  assert.equal(stage('大臣が補正予算の成立を受けてあいさつ', '', '財務省'), null, 'あいさつ');
+  assert.equal(stage('副大臣が補正予算の執行状況を視察', '', '財務省'), null, '視察');
+  assert.equal(stage('令和7年度決算の概要', '', '財務省'), '決算', '講演などでなければ、前からの決まりのまま');
+  assert.equal(stage('令和8年度補正予算が成立しました', '', '財務省'), '成立');
+});
+
 test('段階：補助金は、公募・採択などのことばが言う段階だけ', () => {
   const g = (title: string, summary = '') => classify({ title, summary, ministry: '環境省' });
   assert.deepEqual([g('令和8年度〇〇支援事業補助金の受付について').type, g('令和8年度〇〇支援事業補助金の受付について').stage?.label], ['grant', '公募中'], '題に「公募」がなくても、受付なら公募中');

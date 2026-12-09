@@ -87,6 +87,12 @@ const STRONG = /閣議決定|閣議了解|成立|公布|施行|補正予算|予�
  * 公募や意見募集の説明会の案内だけは、応募する人に要る知らせなので、ここでは定型にしない。
  */
 const HELD = /開催報告/;
+/**
+ * 講演・あいさつ・表敬・会談・視察の知らせは、その出来事を知らせるもので、予算や制度が進んだことを言っていない。
+ * 題に段階や重いことばがあっても、話の題やきっかけ（「「…決算分析」について、ご講演いただきました」の「決算」）なので、
+ * 段階は付けず、ほかの講演や表敬の知らせと同じに軽い知らせ（noise）として扱う
+ */
+const EVENT_ONLY = /講演|挨拶|あいさつ|表敬|会談|視察/;
 const BRIEFING = /説明会(?:の開催|を開催)/;
 const CALL = /公募|補助金|助成|交付金|給付|意見募集|パブリック/;
 
@@ -409,7 +415,7 @@ export function classify(input: ClassifyInput): Classified {
   const t = input.title;
   const all = `${t} ${input.summary ?? ''}`;
   const type = typeOf(t);
-  const noise = HELD.test(t) || (BRIEFING.test(t) && !CALL.test(t)) || (NOISE.test(t) && !STRONG.test(t));
+  const noise = HELD.test(t) || EVENT_ONLY.test(t) || (BRIEFING.test(t) && !CALL.test(t)) || (NOISE.test(t) && !STRONG.test(t));
   const amount = extractAmount(all);
   // 題が、閣議で政令を決めたと言うとき（「「…法律」の施行に伴う関係政令を閣議決定」「「…施行令の一部を改正する政令」の閣議決定について」）は、
   // 段階を読む前に、閣議案件のページの政令の欄と同じに読む（cabinetOrder：種類は制度、段階は「政令を決定」、重さも同じ）。
@@ -421,6 +427,6 @@ export function classify(input: ClassifyInput): Classified {
     return { type: order.type, theme: themeOf(t, input.ministry), stage: order.stage, amount, noise, importance: importanceOf(order.type, order.stage, t, extractAmount(t), noise, order.boost) };
   }
   // 段階は、題と説明の両方から読む（説明にだけ「意見募集」と書いてある発表がある）。説明の、これからのことや条件を言う文は読まない
-  const stage = detectStage(type, stageText(t, input.summary));
+  const stage = EVENT_ONLY.test(t) ? undefined : detectStage(type, stageText(t, input.summary));
   return { type, theme: themeOf(t, input.ministry), stage, amount, noise, importance: importanceOf(type, stage, all, amount, noise, input.boost) };
 }

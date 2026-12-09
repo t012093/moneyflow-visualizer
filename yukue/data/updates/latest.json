@@ -752,18 +752,6 @@
       "title": "村上 茂久様に「行政官の基礎教養としての決算分析」について、ご講演いただきました",
       "summary": "",
       "ministry": "財務省",
-      "stage": {
-        "steps": [
-          "概算要求",
-          "政府案",
-          "国会審議",
-          "成立",
-          "執行",
-          "決算"
-        ],
-        "index": 5,
-        "label": "決算"
-      },
       "links": [
         {
           "name": "財務省",
@@ -772,9 +760,10 @@
       ],
       "sourceId": "mof",
       "firstSeen": "2026-12-09T05:51:57.981Z",
-      "importance": 68,
+      "importance": 15,
       "enriched": "rules",
-      "docsChecked": "2026-12-09T05:51:57.981Z"
+      "docsChecked": "2026-12-09T05:51:57.981Z",
+      "noise": true
     },
     {
       "id": "env:1cdb8b0ab887",

@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-09T07:21:35.574Z",
+  "generatedAt": "2026-12-09T18:50:29.563Z",
   "items": [
     {
       "id": "cfa:bb951712d451",
@@ -743,38 +743,6 @@
       "importance": 8,
       "noise": true,
       "enriched": "rules"
-    },
-    {
-      "id": "mof:90258ca51701",
-      "date": "2026-12-08",
-      "type": "budget",
-      "theme": "whole",
-      "title": "村上 茂久様に「行政官の基礎教養としての決算分析」について、ご講演いただきました",
-      "summary": "",
-      "ministry": "財務省",
-      "stage": {
-        "steps": [
-          "概算要求",
-          "政府案",
-          "国会審議",
-          "成立",
-          "執行",
-          "決算"
-        ],
-        "index": 5,
-        "label": "決算"
-      },
-      "links": [
-        {
-          "name": "財務省",
-          "url": "https://www.mof.go.jp/insideLink/20261207134304.html"
-        }
-      ],
-      "sourceId": "mof",
-      "firstSeen": "2026-12-09T05:51:57.981Z",
-      "importance": 68,
-      "enriched": "rules",
-      "docsChecked": "2026-12-09T05:51:57.981Z"
     },
     {
       "id": "env:1cdb8b0ab887",
@@ -2660,6 +2628,27 @@
       "importance": 15,
       "noise": true,
       "enriched": "rules"
+    },
+    {
+      "id": "mof:90258ca51701",
+      "date": "2026-12-08",
+      "type": "budget",
+      "theme": "whole",
+      "title": "村上 茂久様に「行政官の基礎教養としての決算分析」について、ご講演いただきました",
+      "summary": "",
+      "ministry": "財務省",
+      "links": [
+        {
+          "name": "財務省",
+          "url": "https://www.mof.go.jp/insideLink/20261207134304.html"
+        }
+      ],
+      "sourceId": "mof",
+      "firstSeen": "2026-12-09T05:51:57.981Z",
+      "importance": 15,
+      "enriched": "rules",
+      "docsChecked": "2026-12-09T05:51:57.981Z",
+      "noise": true
     },
     {
       "id": "mhlw:0c0c26f3fa73",
