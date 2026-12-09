@@ -4,9 +4,11 @@
  * 大きなデータ（事業・支出先・国のデータ）は、同じファイルなら1回だけ作る（WeakMap で覚えておく）。
  */
 import { typeInfo } from '../../content.ts';
+import type { Lazy } from '../../data/lazy.ts';
 import type { Model } from '../../data/model.ts';
+import { CATALOG_SOURCE_ID, heldCount, RS_SOURCE_ID, type HeldKey } from '../../data/runs.ts';
 import { routeHref, textArg } from '../../state/route.ts';
-import type { BudgetFile, CatalogFile, JGrant, Matter, Program, RsIndexFile, RsPayeesFile, UpdateItem } from '../../types.ts';
+import type { BudgetFile, CatalogFile, JGrant, Matter, Program, RsIndexFile, RsPayeesFile, RunReport, UpdateItem } from '../../types.ts';
 import { callProgram } from '../callProgram.ts';
 import { cutNextText, cutoffOf, statusWord } from '../find.ts';
 import { amountParts, choOf } from '../format.ts';
@@ -16,6 +18,7 @@ import { canonicalKey, programKey } from '../watch.ts';
 import { fmtYen } from '../yen.ts';
 import { makeDoc, rawField, type Corpora } from './engine.ts';
 import { W, type Corpus, type Doc, type FieldSpec, type HitBadge } from './types.ts';
+import type { SourceState } from './view.ts';
 
 type HitBase = ReturnType<Corpus['hit']>;
 type FieldValue = string | readonly string[] | null | undefined;
@@ -503,4 +506,23 @@ export function modelCorpora(model: Pick<Model, 'updates' | 'upById' | 'matters'
     programs: programsCorpus(model.programs, grants, { today, grantOf }),
     budget: budgetCorpus(model.budget)
   };
+}
+
+/* ---------- 大きなデータを読みはじめる前の件数 ---------- */
+
+/** 大きなデータ（事業・支出先・国のデータの目録）を読みはじめる前の、3種類のタイルの状態と件数 */
+export type HeldTiles = Record<'projects' | 'payees' | 'datasets', { state: SourceState; n: number | null }>;
+
+/**
+ * 大きなデータを読みはじめる前の件数は、収集の記録（runs/datasets.json）の手元の件数（data/runs.ts の heldCount。ホームの「事業と支出先」と同じ数）。
+ * 記録を読んでいる間は「読み込み中」、記録が読めない・件数が書かれていないときは、件数の所を「—」にする
+ * （大きなデータを読めないとは、まだ分からないので言わない）
+ */
+export function heldTiles(run: Lazy<RunReport>): HeldTiles {
+  const one = (id: string, key: HeldKey): { state: SourceState; n: number | null } => {
+    if (run.status === 'loading') return { state: 'loading', n: null };
+    if (run.status === 'error') return { state: 'ready', n: null };
+    return { state: 'ready', n: heldCount(run.value.sources.find(s => s.id === id), key) };
+  };
+  return { projects: one(RS_SOURCE_ID, 'projects'), payees: one(RS_SOURCE_ID, 'payees'), datasets: one(CATALOG_SOURCE_ID, 'datasets') };
 }

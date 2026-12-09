@@ -140,6 +140,36 @@ function spyOn(page) {
 const saidOn = page => page.evaluate(() => (window.__said || []).filter(Boolean));
 
 /**
+ * 見出し（h2）の名前が題だけか。読み上げソフトに渡る名前（中のことばのボタンとのあいだに入る空白は除いて比べる）が names のどれかに、
+ * ちょうど一致する見出しが1つずつあり、root の中のどの h2 にも、補いの一言（small）や「すべて見る」を入れていない（補いの一言は、見出しの横に置く）
+ */
+async function titleOnly(page, root, names) {
+  const inner = await page.locator(`${root} h2 :is(small, .sec-more)`).count();
+  const heads = page.locator(root).getByRole('heading', { level: 2 });
+  const all = [];
+  for (let i = 0; i < (await heads.count()); i++) {
+    const m = /^- heading "(.*)" \[level=2\]/.exec(await heads.nth(i).ariaSnapshot());
+    all.push(m ? m[1] : '');
+  }
+  const bare = all.map(s => s.replace(/\s+/g, ''));
+  const found = {};
+  for (const name of names) found[name] = bare.filter(s => s === name).length;
+  return { ok: inner === 0 && names.every(n => found[n] === 1), inner, found, all };
+}
+
+/**
+ * 新しいタブで開くリンクが、そのことを読み上げの名前で伝えているか。root の中の見えている target="_blank" のリンクと、
+ * 名前（aria-label か中の文。読み上げソフトに渡る名前）に「新しいタブで開きます」を含むリンクの数を比べる
+ */
+async function newTabSaid(page, root) {
+  const all = page.locator(`${root} a[target="_blank"]:visible`);
+  const n = await all.count();
+  const said = await page.locator(root).getByRole('link', { name: /（新しいタブで開きます）/ }).count();
+  const names = await all.evaluateAll(as => as.map(a => a.getAttribute('aria-label') || a.textContent.trim()));
+  return { n, said, names };
+}
+
+/**
  * 書体が届くまで待つ。書体は、最初の画面が使えるようになり、データの読み込みが落ち着いてから読む（src/main.tsx・App.tsx）。
  * 届くと文字の形が変わり、上の行の高さが数px変わる（ブラウザーは見ている所がずれないよう、スクロール位置を直す）。
  * 位置を測るまえに、書体がそろうのを待つ。共通の準備（scripts/lib/faces.cjs）の settle を呼ぶ（サイトの書体の文脈では、書体は
@@ -306,6 +336,35 @@ async function run() {
       check(where, '事業の数', figs.includes(num(index.totals.projects)), figs);
       check(where, '府省ごとの順位：はじめは8つ', (await page.locator('#pjRankM > li').count()) === Math.min(8, index.ministries.length));
       check(where, '主要経費ごとの順位：はじめは8つ', (await page.locator('#pjRankC > li').count()) === Math.min(8, index.categories.length));
+      const ovHeads = await titleOnly(page, '#v-projects', ['府省ごと', '主要経費ごと', 'すべての事業']);
+      check(where, '事業と支出先：見出しの名前は題だけ（補いの一言は見出しの横に）', ovHeads.ok && (await page.locator('#v-projects .pj-rank > .pj-sh > .pj-sh-n').count()) === 2, ovHeads);
+      // 公式のことば「主要経費」：順位の見出しと、えらぶ欄の名前で、押すと短い説明。欄の説明は読み上げでも
+      const descOf = loc => loc.evaluate(el => (document.getElementById(el.getAttribute('aria-describedby') || '') || {}).textContent || '');
+      const rankTerm = page.locator('#pjRankCH .pj-term');
+      const catSel = page.locator('.pj-sels select').nth(1);
+      const labelsShown = await page.locator('.pj-sels .f-l').first().evaluate(e => e.getBoundingClientRect().width > 2);
+      const selTermShown = await page.locator('.pj-sels .pj-term').isVisible();
+      const catTerm = {
+        rank: (await rankTerm.count()) === 1 ? [await rankTerm.innerText(), await descOf(rankTerm)] : null,
+        sel: [await page.getByRole('combobox', { name: '主要経費', exact: true }).count(), await descOf(catSel)],
+        labelsShown,
+        selTermShown,
+        // 見出しの「主要経費」と「ごと」のあいだ（1つのことばとして続けて読めるように、すきまを空けない）
+        gap: await page.locator('#pjRankCH').evaluate(h => {
+          const b = h.querySelector('.pj-term');
+          // 「ごと」の字（ことばのボタンのあとの、説明を入れた見えない要素のさらにあと）
+          const w = document.createTreeWalker(h, NodeFilter.SHOW_TEXT, { acceptNode: n => (n.textContent.trim() === 'ごと' ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_SKIP) });
+          const r = document.createRange();
+          r.selectNodeContents(w.nextNode());
+          return Math.round(r.getBoundingClientRect().left - b.getBoundingClientRect().right);
+        })
+      };
+      check(
+        where,
+        '主要経費：順位の見出し（「主要経費ごと」と続けて）と、えらぶ欄の名前で、押すと短い説明（欄の名前を見せない幅では、押すことばも出さない）',
+        !!catTerm.rank && catTerm.rank[0] === '主要経費' && catTerm.rank[1].includes('主要経費別分類') && catTerm.sel[0] === 1 && catTerm.sel[1].includes('主要経費別分類') && selTermShown === labelsShown && Math.abs(catTerm.gap) <= 1,
+        catTerm
+      );
       const firstRank = await page.locator('#pjRankM .pj-rank-n').first().innerText();
       check(where, '府省の順位は当初予算の大きい順', firstRank.startsWith(tidy(ministryRank[0].name)), firstRank);
       const allBtn = page.locator('.pj-rank:has(#pjRankM) .pj-all');
@@ -315,8 +374,15 @@ async function run() {
       check(where, 'たたむと8つ', (await page.locator('#pjRankM > li').count()) === 8 && (await allBtn.getAttribute('aria-expanded')) === 'false');
       check(where, '一覧は60件', (await page.locator('.pj-list > li').count()) === Math.min(60, lite.length));
       check(where, '「このデータについて」はたたんである', (await page.locator('details.pj-about').getAttribute('open')) === null);
-      const credit = await page.locator('#v-projects .pj-credit').innerText();
+      // 見えている文で比べる（読み上げだけの「新しいタブで開きます」は、出典のリンクの中にあることを別に確かめる）
+      const credit = await page.locator('#v-projects .pj-credit').evaluate(el => {
+        const c = el.cloneNode(true);
+        c.querySelectorAll('.sr').forEach(s => s.remove());
+        return c.textContent;
+      });
       check(where, '出典の1行', credit.includes(`出典：${index.source.name}（${index.source.url}）`) && credit.includes('加工'), credit);
+      const creditTab = await page.locator('#v-projects .pj-credit a[target="_blank"]').evaluateAll(as => as.map(a => a.querySelector('.sr') ? a.querySelector('.sr').textContent : ''));
+      check(where, '出典の1行：リンクは新しいタブで開くと伝える', creditTab.length === 1 && creditTab[0] === '（新しいタブで開きます）', creditTab);
       await noOverflow('#projects');
       await shot('projects');
       check(where, '数字の近くに出典（新しいタブ）', (await page.locator('.pj-figs-note a.srcl[target="_blank"]').count()) === 1 && (await page.locator('.pj-eyebrow a.pj-chip-a[target="_blank"]').count()) === 1);
@@ -528,7 +594,7 @@ async function run() {
         .filter(p => p.m === m0.id && p.q != null)
         .sort((a, b) => b.q - b.b - (a.q - a.b) || (a.id < b.id ? -1 : 1));
       check(where, '要求の増える額が大きい順', (await page.locator('.pj-list a.pj-row').first().getAttribute('href')) === '#project/' + req[0].id);
-      check(where, '並べ方の名前は「増える額」', (await page.locator('.pj-res-h .sec-h small').innerText()).includes('増える額が大きい順'));
+      check(where, '並べ方の名前は「増える額」', (await page.locator('.pj-res-h .pj-sh-n').innerText()).includes('増える額が大きい順'));
       const reqX = await page.locator('.pj-list .pj-row-x').first().innerText();
       check(where, '行には、今年度からの増える額（と割合）', /^今年度より [+−±]/.test(reqX) && /（.+）$/.test(reqX), reqX);
       const shown0 = await page.locator('.pj-list > li').count();
@@ -541,6 +607,8 @@ async function run() {
       await page.waitForSelector('#v-projects .pj-list a.pj-row[href^="#payee/"]');
       check(where, '支出先：法人の数', (await sumCount()) === payees.items.length);
       check(where, '支出先：はじめは支出額の大きい順', (await page.locator('.pj-list .pj-row-n').first().innerText()) === tidy(corps[0].n));
+      const tabHeads = await titleOnly(page, '#v-projects', ['支出額の大きい支出先']);
+      check(where, '支出先のタブ：見出しの名前は題だけ（並べ方の一言は見出しの横に）', tabHeads.ok && (await page.locator('.pj-res-h .pj-sh-n').innerText()) === '記載された支出額の合計の大きい順', tabHeads);
       await page.locator('#pjQ').fill('三菱重工');
       await page.waitForFunction(() => /q=/.test(location.hash));
       await page.waitForTimeout(200);
@@ -592,6 +660,62 @@ async function run() {
       check(where, '表は、図と同じ列（年度・使えたお金・使ったお金・執行率）が先で、横にずらさず見える', firstCols.map(c => c.t).join() === '年度,使えたお金,使ったお金,執行率' && firstCols.every(c => c.inside), firstCols);
       const sheet = page.locator('.pj-links a[href^="https://rssystem.go.jp/"]');
       check(where, '公式のシートへのリンク（新しいタブ）', (await sheet.count()) === 1 && (await sheet.getAttribute('target')) === '_blank');
+      const pjTabs = await newTabSaid(page, '#v-project');
+      // 公式のことば（予算事業ID・主要経費・事業区分・進め方）：押す・フォーカスで短い説明。読み上げでは、ことばの説明として読む
+      const headTerms = await page.locator('#v-project .pj-head .pj-term').evaluateAll(bs =>
+        bs.map(b => ({ t: b.textContent.trim(), d: (document.getElementById(b.getAttribute('aria-describedby') || '') || {}).textContent || '' }))
+      );
+      const termOf = t => headTerms.find(x => x.t === t) || { d: '' };
+      // 実施方法の値（「分担金・拠出金」は中に「・」を含むので、シートの値の一覧から拾う）
+      const methodsText = (await page.locator('#v-project .pj-kind', { hasText: '進め方' }).innerText()).split('：')[1] || '';
+      const methodsShown = ['直接実施', '補助', '負担', '交付', '分担金・拠出金', 'その他'].filter(m => methodsText.includes(m));
+      const kindTerm = headTerms.find(x => /事業$/.test(x.t)) || { t: '', d: '' };
+      check(
+        where,
+        '事業：公式のことばには、公式の説明から書いた短い説明（この事業の値の説明だけ）',
+        termOf('予算事業ID').d.includes('年度をまたいで同じ事業をつなぐ') &&
+          termOf('主要経費').d.includes('主要経費別分類') &&
+          methodsShown.length > 0 &&
+          methodsShown.every(m => termOf('進め方').d.includes(`${m}：`)) &&
+          !!kindTerm.t &&
+          kindTerm.d.includes(`${kindTerm.t}：`) &&
+          (await page.locator('#v-project .pj-cat[title]').count()) === 0,
+        { headTerms, methodsShown }
+      );
+      const tipNow = () =>
+        page.evaluate(() => {
+          const t = document.querySelector('.tip');
+          if (!t || t.hidden) return null;
+          const r = t.getBoundingClientRect();
+          return { b: t.querySelector('b').textContent, s: t.querySelector('span').textContent, inView: r.left >= 0 && r.right <= innerWidth && r.top >= 0 && r.bottom <= innerHeight };
+        });
+      // 描画を2回待つ（ことばまでページが動いたときの知らせ（scroll）は、次の描画で届く。届いたあとも出ているか）
+      const twoFrames = () => page.evaluate(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))));
+      const toEnd = () => page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+      // ページの下にいるところから、ことばを押す・フォーカスする（ページが動く）
+      await toEnd();
+      await page.locator('#v-project .pj-meta .pj-term').click();
+      await twoFrames();
+      const tipTap = await tipNow();
+      await page.keyboard.press('Escape');
+      await twoFrames();
+      const tipEsc = await tipNow();
+      await toEnd();
+      await page.locator('#v-project .pj-tags .pj-term').first().focus();
+      await twoFrames();
+      const tipFocus = await tipNow();
+      await page.evaluate(() => document.activeElement && document.activeElement.blur());
+      await twoFrames();
+      const tipBlur = await tipNow();
+      check(
+        where,
+        '事業：ことばを押すと説明が画面の中に出て、Esc で消える。フォーカスでも出て、外れると消える（ことばまでページが動いたあとも出たまま）',
+        !!tipTap && tipTap.b === '予算事業ID' && tipTap.s.includes('年度をまたいで') && tipTap.inView && tipEsc === null && !!tipFocus && tipFocus.b === '主要経費' && tipFocus.inView && tipBlur === null,
+        { tipTap, tipEsc, tipFocus, tipBlur }
+      );
+      const pjHeads = await titleOnly(page, '#v-project', ['お金のゆくえ', '支出先', '予算と執行の推移']);
+      check(where, '事業：見出しの名前は題だけ（年度・件数・目盛りの一言は見出しの横に）', pjHeads.ok && (await page.locator('#v-project .pj-sh-n').count()) === 3, pjHeads);
+      check(where, '事業：新しいタブで開くリンクは、どれもそう伝える', pjTabs.n >= 3 && pjTabs.said === pjTabs.n, pjTabs);
       check(where, '「この事業名でさがす」', ((await page.locator('.pj-links a[href^="#search/"]').getAttribute('href')) || '').length > 8);
       check(where, 'お金のゆくえ：3本の横棒', (await page.locator('.pj-flow .pj-fb').count()) === 3);
       check(where, 'お金のゆくえ：3本目の端にも金額と、使ったお金に対する割合', /\d/.test(await page.locator('.pj-flow .pj-fb').nth(2).locator('.pj-fb-v').innerText()) && /使ったお金の[\d.]+%/.test(await page.locator('.pj-flow .pj-fb').nth(2).locator('.pj-fb-l').innerText()));
@@ -626,6 +750,8 @@ async function run() {
         if (p.sheet) {
           const link = warn.locator(`a[href="${p.sheet}"]`);
           check(where, '数字が合わない事業：その知らせから公式のシートへ1回で（新しいタブ）', (await link.count()) === 1 && (await link.getAttribute('target')) === '_blank');
+          const unTabs = await newTabSaid(page, '#v-project');
+          check(where, '数字が合わない事業：新しいタブで開くリンクは、どれもそう伝える', unTabs.n >= 3 && unTabs.said === unTabs.n, unTabs);
         }
         check(
           where,
@@ -649,7 +775,7 @@ async function run() {
         const others = yr.flat().filter(x => !x.doubt);
         check(where, '数字が合わない事業：推移の目盛りは、合わない年度の執行額で決めない', doubtBars.length >= 1 && doubtBars.every(x => x.h <= 1.01) && Math.max(...others.map(x => x.h)) > 0.9, yr);
         // 凡例の「いちばん上で止めています」は、止めた年度があるときだけ
-        const legend = await page.locator('#pjYearH ~ .pj-legend').innerText();
+        const legend = await page.locator('.pj-sh:has(#pjYearH) ~ .pj-legend').innerText();
         check(where, '数字が合わない事業：推移の凡例は、止めたときだけ「いちばん上で止めています」', legend.includes('数字が合わない年度') && legend.includes('いちばん上で止めています') === yearScale(p).capped, { id: p.id, legend });
         await page.locator('.pj-tbl summary').click();
         const tblText = await page.locator('.pj-tbl').innerText();
@@ -662,7 +788,7 @@ async function run() {
         const p = picks.doubtShown;
         await go('project/' + p.id);
         await page.waitForSelector('#v-project .pj-years');
-        const legend = await page.locator('#pjYearH ~ .pj-legend').innerText();
+        const legend = await page.locator('.pj-sh:has(#pjYearH) ~ .pj-legend').innerText();
         check(where, '合わない年度が目盛りの中に収まる事業：凡例は「数字が合わない年度」だけ', legend.includes('数字が合わない年度') && !legend.includes('いちばん上で止めています'), { id: p.id, legend });
         const yr = await page.evaluate(() => [...document.querySelectorAll('.pj-yr-b i.pj-doubt')].map(i => i.getBoundingClientRect().height / i.parentElement.getBoundingClientRect().height));
         check(where, '合わない年度が目盛りの中に収まる事業：その横棒は、いちばん上より低い', yr.length >= 1 && yr.every(h => h < 0.999), { id: p.id, yr });
@@ -678,14 +804,14 @@ async function run() {
       if (picks.namesOnly) {
         await go('project/' + picks.namesOnly.id);
         await page.waitForSelector('#v-project .pj-title');
-        const head = await page.locator('#pjPayH').innerText();
+        const head = await page.locator('.pj-sh:has(#pjPayH)').innerText();
         const amounts = await page.locator('.pj-pg-v').allInnerTexts();
         check(where, '支出先の金額がどれも0の事業：年度も0円も出さない', !head.includes('年度') && head.includes('金額の記載なし') && amounts.every(a => !/0円/.test(a)), { id: picks.namesOnly.id, head, amounts: amounts.slice(0, 3) });
       }
       if (picks.noExecPaid) {
         await go('project/' + picks.noExecPaid.id);
         await page.waitForSelector('#v-project .pj-title');
-        const head = await page.locator('#pjPayH').innerText();
+        const head = await page.locator('.pj-sh:has(#pjPayH)').innerText();
         check(where, '支出先の年度の執行額が無い事業：その年度の支払いとは書かない', !head.includes('年度') && (await page.locator('.pj-pg-v > small').count()) === 0, { id: picks.noExecPaid.id, head });
       }
       if (picks.multiCat) {
@@ -739,8 +865,34 @@ async function run() {
       check(where, '支出先：事業は出している金額の大きい順', paid.map(yenOf).every((v, i, a) => i === 0 || a[i - 1] >= v), paid);
       check(where, '支出先：事業ごとに公式のシートへ（新しいタブ）', (await page.locator('.pj-pp a.pj-pp-s[target="_blank"]').count()) === (await page.locator('.pj-pp-v').count()));
       check(where, '支出先：数字の近くに出典', (await page.locator('#v-payee .pj-keys a.srcl[target="_blank"]').count()) === 1);
+      const pyTabs = await newTabSaid(page, '#v-payee');
+      const pyHeads = await titleOnly(page, '#v-payee', ['支払った事業']);
+      check(where, '支出先：見出しの名前は題だけ（並べ方の一言は見出しの横に）', pyHeads.ok && (await page.locator('#v-payee .pj-sh-n').innerText()).length > 0, pyHeads);
+      check(where, '支出先：新しいタブで開くリンクは、どれもそう伝える', pyTabs.n >= 3 && pyTabs.said === pyTabs.n, pyTabs);
       await noOverflow('#payee');
       await shot('payee');
+
+      // 出しきれない記載がある法人：その数と、次の行き先（公式のサイトの「シート検索」。支出先名でさがせる）を1回で。新しいタブで開くと伝える
+      const many = corps.find(c => c.id === '8010401050387') || corps.find(c => c.k > 20 && new Set(c.p).size >= 5);
+      if (many) {
+        await go('payee/' + many.id);
+        await page.waitForSelector('#pyProjH');
+        const note = page.locator('#v-payee .pj-more-note');
+        const noteText = (await note.count()) ? await note.innerText() : '';
+        const next = note.locator('a[href="https://rssystem.go.jp/project"]');
+        check(
+          where,
+          '支出先：出しきれない記載は、数と、公式の「シート検索」への道（新しいタブ）',
+          noteText.includes(`全部で${num(many.k)}件`) &&
+            noteText.includes('「シート検索」で、支出先名からさがせます') &&
+            (await next.count()) === 1 &&
+            (await next.getAttribute('target')) === '_blank' &&
+            (await note.getByRole('link', { name: /シート検索を開く.*（新しいタブで開きます）/ }).count()) === 1,
+          { corp: many.id, k: many.k, noteText }
+        );
+        await noOverflow('#payee（出しきれない記載）');
+        await shot('payee-more');
+      } else check(where, 'データに、出しきれない記載のある法人がある', false);
 
       // 金額が0の記載：事業の画面と同じく「0円」と出さず、横棒も付けない。2つの画面で同じ行の言い方がそろう
       const ppOf = id => page.locator(`.pj-pp:has(a.pj-pp-n[href="#project/${id}"])`);
@@ -770,7 +922,8 @@ async function run() {
         check(where, '支出先：合計が0なら「金額の記載なし」、年度を付けない', f.dd.includes('金額の記載なし') && !f.dt.includes('年度') && !/円/.test(f.dd), { corp: c.id, ...f });
         const main = await page.locator('#v-payee').innerText();
         check(where, '支出先：合計が0の法人の画面に「0円」が無い', !/(^|[^\d,.])0円/.test(main), c.id);
-        check(where, '支出先：合計が0の法人では「支出額の大きい順」と書かない', !(await page.locator('#pyProjH').innerText()).includes('大きい順'), await page.locator('#pyProjH').innerText());
+        const pyHead = await page.locator('.pj-sh:has(#pyProjH)').innerText();
+        check(where, '支出先：合計が0の法人では「支出額の大きい順」と書かない', pyHead.startsWith('支払った事業') && !pyHead.includes('大きい順'), pyHead);
         if (p && !p.payees.some(x => x.amount > 0) && !p.payees.some(x => x.corp === c.id)) {
           const na = await ppOf(p.id).innerText();
           check(where, '支出先がどれも0の事業では「上位10件に入っていない」と言わない', !na.includes('大きい') && na.includes('金額の記載はありません'), { corp: c.id, project: p.id, na });
@@ -1641,6 +1794,144 @@ async function run() {
       }
     }
   }
+
+  /* ---------- 名前の「名前をすべて見る」：3行に入りきらず、本当に切れている名前にだけ出す（サイトの書体で、1行・2行・4行以上の名前） ---------- */
+  // サイトの明朝体は、字の形が行の箱から2pxほどはみ出す（1行の名前でも、描いた高さが見えている高さより少し大きい）。それで出さない
+  const titleState = (page, sel) =>
+    page.evaluate(sel => {
+      const h = document.querySelector(`${sel} .pj-title`);
+      const lh = parseFloat(getComputedStyle(h).lineHeight);
+      const b = document.querySelector(`${sel} .pj-title-more`);
+      return { lines: Math.round(h.scrollHeight / lh), btn: !!b, label: b ? b.textContent : null, text: h.textContent };
+    }, sel);
+  {
+    // 名前の長さで候補をえらぶ（幅によって1〜3行になる長さ）。とても長い名前（picks.longName）は4行以上。指摘のあった 019935（8字）と 001732 も
+    const nameOf = p => tidy(p.n);
+    const byLen = L => lite.reduce((best, p) => (Math.abs(nameOf(p).length - L) < Math.abs(nameOf(best).length - L) ? p : best), lite[0]);
+    const ids = [...new Set([...['019935', '001732'].filter(id => lite.some(p => p.id === id)), ...[8, 16, 22, 30, 45, 60, 90].map(L => byLen(L).id), ...(picks.longName ? [picks.longName.id] : [])])];
+    const payeeIds = [...new Set([corps[0].id, ...(payees.items.some(c => c.id === '9012405001241') ? ['9012405001241'] : [])])];
+    for (const w of [320, 390, 1440]) {
+      const where = `名前のたたみ ${w}`;
+      const { context, page, errors } = await newPage({ width: w, height: 800 }, 'light');
+      await page.goto(BASE + '#project/' + ids[0]);
+      await page.waitForSelector('#v-project .pj-title');
+      const seen = new Set();
+      for (const id of ids) {
+        const name = nameOf(lite.find(p => p.id === id));
+        await page.evaluate(h => (location.hash = h), 'project/' + id);
+        // 前の事業の名前ではなく、この事業の名前が出るまで待つ
+        await page.waitForFunction(n => { const h = document.querySelector('#v-project .pj-title'); return !!h && h.textContent === n; }, name);
+        const t = await titleState(page, '#v-project');
+        seen.add(Math.min(t.lines, 4));
+        check(where, `事業 ${id}（${name.length}字・${t.lines}行）：「名前をすべて見る」は4行以上のときだけ`, t.btn === t.lines > 3 && (!t.btn || t.label === '名前をすべて見る'), t);
+      }
+      check(where, '1行・2行・4行以上の名前を見た', seen.has(1) && seen.has(2) && seen.has(4), [...seen]);
+      for (const id of payeeIds) {
+        const c = payees.items.find(x => x.id === id);
+        await page.evaluate(h => (location.hash = h), 'payee/' + id);
+        await page.waitForFunction(n => { const h = document.querySelector('#v-payee .pj-title'); return !!h && h.textContent === n; }, tidy(c.n));
+        const t = await titleState(page, '#v-payee');
+        check(where, `支出先 ${id}（${t.lines}行）：「名前をすべて見る」は4行以上のときだけ`, t.btn === t.lines > 3, t);
+        // 事業ごとの「公式のシート」のボタンは、ことばの途中で折り返さない（ボタンの中の文字が1行）
+        const sheetLines = await page.evaluate(() =>
+          [...document.querySelectorAll('#v-payee a.pj-pp-s')].map(a => {
+            const r = document.createRange();
+            r.selectNodeContents(a.firstChild);
+            return new Set([...r.getClientRects()].map(x => Math.round(x.top))).size;
+          })
+        );
+        check(where, `支出先 ${id}：「公式のシート」のボタンは1行（「公式のシー／ト」と折り返さない）`, sheetLines.length > 0 && sheetLines.every(n => n === 1), sheetLines);
+      }
+      check(where, 'コンソールのエラーがない（名前のたたみ）', errors.length === 0, errors.slice(0, 5));
+      await context.close();
+    }
+  }
+
+  /* ---------- 書体が届いたら、名前が切れているかを測り直す（初めて開いたときのまま。書体は、名前が出たあとに届く） ---------- */
+  // 代わりの書体では3行に入るが、サイトの書体では4行になる（またはその逆の）名前と幅を、実際のデータからさがす。
+  // 3行でたたんだ箱の高さは、どちらの書体でも変わらないので、書体が届いたことを知って測り直さないと、ボタンの有無がまちがったまま残る。
+  // 書体のファイルは、名前が出てから届くように、こちらで止めておいて放す（書体が届く時期を、機械の速さに任せない）
+  if (F.served(BASE)) {
+    const where = '書体が届いたあとの名前のたたみ';
+    // 長い名前（41字から。字の大きさは 320〜428px の幅で 17px のまま）を、幅を変えて測り、4行目が出る幅が2つの書体でちがう名前をさがす
+    const { context, page } = await newPage({ width: 390, height: 800 }, 'light');
+    const longOnes = lite.filter(p => tidy(p.n).length > 40).slice(0, 600);
+    await page.goto(BASE + '#project/' + longOnes[0].id);
+    await page.waitForSelector('#v-project .pj-title');
+    const plan = await page.evaluate(async names => {
+      const h = document.querySelector('#v-project .pj-title');
+      const gutter = innerWidth - h.getBoundingClientRect().width;
+      const fallback = getComputedStyle(h).fontFamily.split(',').slice(1).join(',').trim();
+      const face = getComputedStyle(h).fontFamily.split(',')[0].trim();
+      const c = document.createElement('h1');
+      c.className = 'vt pj-title long';
+      c.style.cssText = 'visibility:hidden;position:absolute;left:0;top:0;height:auto';
+      h.parentElement.appendChild(c);
+      // サイトの書体は、字の範囲ごとのファイルで、使う字が出たときに届く。測る前に、候補の名前の字をすべて届かせておく
+      c.textContent = names.map(n => n.name).join(' ');
+      for (let i = 0; i < 20; i++) {
+        void c.offsetHeight;
+        await document.fonts.ready;
+        if (document.fonts.status === 'loaded') break;
+      }
+      const lh = parseFloat(getComputedStyle(c).lineHeight);
+      const lines = (w, family) => {
+        c.style.width = w + 'px';
+        c.style.fontFamily = family;
+        return Math.round(c.getBoundingClientRect().height / lh);
+      };
+      // 3行に入る、いちばん狭い幅（幅が広いほど行は減る）
+      const fit = family => {
+        let lo = 320 - gutter;
+        let hi = 428 - gutter;
+        if (lines(hi, family) > 3 || lines(lo, family) <= 3) return null;
+        while (hi - lo > 1) {
+          const mid = Math.floor((lo + hi) / 2);
+          if (lines(mid, family) <= 3) hi = mid;
+          else lo = mid;
+        }
+        return hi;
+      };
+      let out = null;
+      for (const n of names) {
+        // サイトの書体のファイルがそろった名前だけ（そろっていなければ、代わりの書体で測ってしまう）
+        if (!document.fonts.check(`700 17px ${face}`, n.name)) continue;
+        c.textContent = n.name;
+        const site = fit('');
+        const fb = fit(fallback);
+        if (site == null || fb == null || site === fb) continue;
+        // 2つの書体で4行目が出る幅のあいだ（片方は3行、片方は4行）
+        const w = Math.min(site, fb);
+        out = { id: n.id, w, viewport: Math.round(w + gutter), siteLines: lines(w, ''), fbLines: lines(w, fallback), fallback };
+        break;
+      }
+      c.remove();
+      return out;
+    }, longOnes.map(p => ({ id: p.id, name: tidy(p.n) })));
+    await context.close();
+    check(where, '代わりの書体とサイトの書体で、3行に入るかがちがう名前と幅がデータにある', !!plan && (plan.siteLines > 3) !== (plan.fbLines > 3), plan);
+    if (plan) {
+      const fv = await newPage({ width: plan.viewport, height: 800 }, 'light', BASE, 'first-visit');
+      const held = [];
+      const hold = route => held.push(route);
+      await fv.context.route('**/*.woff2', hold);
+      await fv.page.goto(BASE + '#project/' + plan.id);
+      await fv.page.waitForSelector('#v-project .pj-title');
+      const before = await titleState(fv.page, '#v-project');
+      const noFace = await fv.page.evaluate(() => ![...document.fonts].some(f => f.status === 'loaded'));
+      check(where, `書体が届く前（代わりの書体）：${before.lines}行で、「名前をすべて見る」は4行以上のときだけ`, noFace && before.btn === before.lines > 3 && before.lines === plan.fbLines, { plan, before, noFace });
+      await fv.context.unroute('**/*.woff2', hold);
+      for (const r of held.splice(0)) await r.continue().catch(() => {});
+      await fv.page.waitForFunction(() => document.fonts.status === 'loaded' && [...document.fonts].some(f => f.family.replace(/"/g, '') === 'Zen Old Mincho' && f.status === 'loaded'), null, { timeout: 30000 }).catch(() => {});
+      await fv.page.evaluate(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))));
+      // 測り直したあとの描き直しを待つ（行の数と、ボタンの有無がそろうまで。そろわなければ、下で失敗に数える）
+      await fv.page.waitForFunction(() => { const h = document.querySelector('#v-project .pj-title'); const lines = Math.round(h.scrollHeight / parseFloat(getComputedStyle(h).lineHeight)); return !!document.querySelector('#v-project .pj-title-more') === lines > 3; }, null, { timeout: 5000 }).catch(() => {});
+      const after = await titleState(fv.page, '#v-project');
+      check(where, `書体が届いたあと（サイトの書体）：${after.lines}行になり、「名前をすべて見る」は4行以上のときだけ`, after.lines === plan.siteLines && after.btn === after.lines > 3, { plan, after });
+      check(where, 'コンソールのエラーがない（書体が届いたあとの名前のたたみ）', fv.errors.length === 0, fv.errors.slice(0, 5));
+      await fv.context.close();
+    }
+  } else console.log('\n（書体を配らないビルドなので、書体が届いたあとの名前のたたみは確かめていません）');
 
   /* ---------- 代わりの書体：書体のスタイルシートを空で答え（書体は1つも届かない）、320px と 1440px で、はみ出しの見回りをもう一度 ---------- */
   {

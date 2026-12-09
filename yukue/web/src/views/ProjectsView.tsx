@@ -5,11 +5,11 @@
  * 条件が無いときは、上に全体の姿（事業の数と合計、府省ごと・主要経費ごとの順位）を出す。
  * 2つめのタブ「支出先」では、法人を名前か法人番号でさがす。
  */
-import { useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState, type ChangeEvent, type CompositionEvent, type MouseEvent, type RefObject } from 'react';
+import { useDeferredValue, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ChangeEvent, type CompositionEvent, type MouseEvent, type ReactNode, type RefObject } from 'react';
 import { Seg } from '../components/Bits.tsx';
 import { Ic } from '../components/Icons.tsx';
 import { LongWaitNote, bigDataWait } from '../components/LongWait.tsx';
-import { ACCOUNT_COLOR, Bar, LazyFailure, RsCredit, Yen, corpsOf, rowsOf } from '../components/RsBits.tsx';
+import { ACCOUNT_COLOR, Bar, LazyFailure, RsCredit, SecHead, TERMS, Term, Yen, corpsOf, rowsOf } from '../components/RsBits.tsx';
 import { focusAdded, say } from '../components/viewFocus.ts';
 import { PAGE_SIZE } from '../content.ts';
 import { loadRsIndex, loadRsPayees, useLazy } from '../data/lazy.ts';
@@ -292,6 +292,8 @@ function ProjectsTab({ index, query }: { index: RsIndexFile | null; query: Proje
   const sorted = useMemo(() => sortProjects(matched, query.sort), [matched, query.sort]);
   const sum = useMemo(() => sumProjects(matched), [matched]);
   const resultsRef = useRef<HTMLHeadingElement>(null);
+  // 主要経費の欄の説明（読み上げで、欄の説明として読む）
+  const catTermId = useId();
   const paging = useListPaging(st.arg, sorted.length, resultsRef);
   // 日本語の変換中は、絞り込まない（決まった文字だけをアドレスに書く）
   const typed = useTypedWords(query.q, q => store.setArg(projectsArg({ ...query, q })));
@@ -350,9 +352,13 @@ function ProjectsTab({ index, query }: { index: RsIndexFile | null; query: Proje
               )}
             </select>
           </label>
-          <label className="field">
-            <span className="f-l">主要経費</span>
-            <select className="sel" value={query.c} disabled={!index} onChange={e => set({ c: e.target.value })}>
+          {/* 主要経費は公式のことば。名前を押すと短い説明が出る（ボタンを label の中に置けないので、欄の名前は aria-label で付ける）。
+              説明は、読み上げでは欄の説明として読む。狭い幅では名前を見せないので、押す名前も出さない */}
+          <div className="field pj-field-term">
+            <span className="f-l">
+              <Term term="mainCost" />
+            </span>
+            <select className="sel" aria-label={TERMS.mainCost.word} aria-describedby={catTermId} value={query.c} disabled={!index} onChange={e => set({ c: e.target.value })}>
               <option value="">すべての区分</option>
               {cats.map(c => (
                 <option key={c.name} value={c.name}>
@@ -363,7 +369,10 @@ function ProjectsTab({ index, query }: { index: RsIndexFile | null; query: Proje
                 <option value={query.c}>{index ? `${query.c}（いまのデータにない区分）` : '読み込んでいます…'}</option>
               )}
             </select>
-          </label>
+            <span id={catTermId} hidden>
+              {TERMS.mainCost.text}
+            </span>
+          </div>
           <label className="field">
             <span className="f-l">並べ方</span>
             <select className="sel" value={query.sort} disabled={!index} onChange={e => set({ sort: e.target.value as ProjectsSort })}>
@@ -401,10 +410,7 @@ function ProjectsTab({ index, query }: { index: RsIndexFile | null; query: Proje
 
           <div className="pj-res">
             <div className="pj-res-h">
-              <h2 className="sec-h" ref={resultsRef} tabIndex={-1}>
-                {conditions ? 'あてはまる事業' : 'すべての事業'}
-                <small>{SORTS.find(([k]) => k === query.sort)?.[1]}</small>
-              </h2>
+              <SecHead headRef={resultsRef} title={conditions ? 'あてはまる事業' : 'すべての事業'} note={SORTS.find(([k]) => k === query.sort)?.[1]} />
               <p className="pj-sum">
                 <b>{count(sum.count)}</b>
                 <span>事業</span>
@@ -670,23 +676,28 @@ function Overview(props: { index: RsIndexFile; names: Map<string, string>; onMin
           max={max}
           onPick={props.onMinistry}
         />
-        <RankList id="pjRankC" title="主要経費ごと" sub="一般会計の当初予算。押すと、その区分の事業を並べます" items={cats} max={max} onPick={props.onCategory} />
+        <RankList
+          id="pjRankC"
+          title={
+            <>
+              <Term term="mainCost" />
+              ごと
+            </>
+          }
+          sub="一般会計の当初予算。押すと、その区分の事業を並べます" items={cats} max={max} onPick={props.onCategory} />
       </div>
     </div>
   );
 }
 
 /** 順位の横棒。max は横棒の目盛りの最大（並べて見るもう1つの順位と共通にする） */
-function RankList(props: { id: string; title: string; sub: string; legend?: boolean; items: readonly RankItem[]; max: number; onPick: (key: string) => void }) {
+function RankList(props: { id: string; title: ReactNode; sub: string; legend?: boolean; items: readonly RankItem[]; max: number; onPick: (key: string) => void }) {
   const [all, setAll] = useState(false);
   const { items, max } = props;
   const shown = all ? items : items.slice(0, RANK_TOP);
   return (
     <section className="pj-rank" aria-labelledby={`${props.id}H`}>
-      <h2 className="sec-h" id={`${props.id}H`}>
-        {props.title}
-        <small>{props.sub}</small>
-      </h2>
+      <SecHead id={`${props.id}H`} title={props.title} note={props.sub} />
       {props.legend && (
         <p className="pj-legend" aria-hidden="true">
           <span>
@@ -773,10 +784,7 @@ function PayeesTab({ query }: { query: ProjectsQuery }) {
       ) : (
         <div className="pj-res">
           <div className="pj-res-h">
-            <h2 className="sec-h" ref={headRef} tabIndex={-1}>
-              {terms.length ? 'あてはまる支出先' : '支出額の大きい支出先'}
-              <small>記載された支出額の合計の大きい順</small>
-            </h2>
+            <SecHead headRef={headRef} title={terms.length ? 'あてはまる支出先' : '支出額の大きい支出先'} note="記載された支出額の合計の大きい順" />
             <p className="pj-sum">
               <b>{count(matched.length)}</b>
               <span>法人</span>

@@ -6,9 +6,10 @@
  * 決まりごと（帯・締切と予定・数・新しさ）は lib/home.ts。
  */
 import { useMemo, type FormEvent, type ReactNode } from 'react';
-import { Chip, Dot, SrcLink } from '../components/Bits.tsx';
+import { Chip, Dot } from '../components/Bits.tsx';
 import { FileNote, fileWaits, watchNeeds } from '../components/FileNote.tsx';
 import { Ic } from '../components/Icons.tsx';
+import { NewTab } from '../components/RsBits.tsx';
 import { AiAfter, AiTag, KeepDates } from '../components/UpdateBits.tsx';
 import { typeInfo } from '../content.ts';
 import { fileStatus, type OptionalKey } from '../data/load.ts';
@@ -21,7 +22,7 @@ import { amountLabel, briefHeading, briefQuestion, grantCounts, homeAgenda, proj
 import { localBoxId } from '../lib/nav.ts';
 import { count } from '../lib/projects.ts';
 import { plainSearchArg } from '../lib/search/arg.ts';
-import { aiWritten, pickByTheme, resolveBriefing, safeLinks, stageText } from '../lib/updates.ts';
+import { aiWritten, isHttps, pickByTheme, resolveBriefing, safeLinks, stageText } from '../lib/updates.ts';
 import { changeMeta, hasWatches } from '../lib/watch.ts';
 import { useApp, useUi } from '../state/context.ts';
 import { routeHref, textArg } from '../state/route.ts';
@@ -32,6 +33,21 @@ import '../styles/home.css';
 const metaLine = (parts: (string | null | undefined)[]): string => parts.filter(Boolean).join(' ・ ');
 
 const HOME_Q = localBoxId('home') ?? 'homeQ';
+
+/**
+ * 出典へのリンク（新しいタブで開く）。共通の出典リンクと同じ形に、
+ * 新しいタブで開くことを読み上げで伝えることばを足したもの。https でなければ出さない
+ */
+function SrcOut({ name, url }: { name: string; url: string | null | undefined }) {
+  if (!isHttps(url)) return null;
+  return (
+    <a className="srcl" href={url} target="_blank" rel="noopener">
+      {name}
+      <Ic name="ext" />
+      <NewTab />
+    </a>
+  );
+}
 
 export function HomeView() {
   const { store, model } = useApp();
@@ -168,9 +184,9 @@ function MoneyBlock() {
       {(bar.sources.total || bar.sources.change) && (
         <p className="hm-src">
           <span className="hm-src-l">出典</span>
-          {bar.sources.total && <SrcLink link={{ name: fy.srcChip, url: bar.sources.total.url }} />}
+          {bar.sources.total && <SrcOut name={fy.srcChip} url={bar.sources.total.url} />}
           {bar.change && bar.sources.change && bar.sources.change.id !== bar.sources.total?.id && (
-            <SrcLink link={{ name: `前年度との比較：${shortSourceName(bar.sources.change.name)}`, url: bar.sources.change.url }} />
+            <SrcOut name={`前年度との比較：${shortSourceName(bar.sources.change.name)}`} url={bar.sources.change.url} />
           )}
         </p>
       )}
@@ -246,19 +262,22 @@ function WatchBlock({ today }: { today: string }) {
   const quiet = unsure.waiting.length > 0 || unsure.failed.length > 0;
   return (
     <section className="home-watch" aria-labelledby="homeWatchH">
-      <h2 className="sec-h" id="homeWatchH">
-        ウォッチ中の動き
-        <small>
+      {/* 見出しの名前は題だけ。補いの一言と「すべて見る」は、見出しの横に置く */}
+      <div className="home-sh">
+        <h2 className="sec-h" id="homeWatchH">
+          ウォッチ中の動き
+        </h2>
+        <p className="home-sh-n">
           {sum.changes.length
             ? `前回見たときからの変化 ・ ${sum.changes.length}件`
             : hasWatches(st.watch)
               ? 'これからの節目と締切'
               : '追いかけたいことを置いておけます'}
-        </small>
+        </p>
         <a className="lnk sec-more" href={routeHref('watch')}>
           すべて見る
         </a>
-      </h2>
+      </div>
       <div className="rows" id="homeWatchRows">
         {sum.changes.length
           ? sum.changes.slice(0, 3).map(c => (
@@ -394,10 +413,12 @@ function AgendaBlock({ today }: { today: string }) {
   const quiet = unsure.waiting.length > 0 || unsure.failed.length > 0;
   return (
     <section className="home-agenda" aria-labelledby="homeAgendaH">
-      <h2 className="sec-h" id="homeAgendaH">
-        締切と予定
-        <small>近い順</small>
-      </h2>
+      <div className="home-sh">
+        <h2 className="sec-h" id="homeAgendaH">
+          締切と予定
+        </h2>
+        <p className="home-sh-n">近い順</p>
+      </div>
       {agenda.rows.length ? (
         <ol className="ag-list">
           {agenda.rows.map(r => {
@@ -498,7 +519,7 @@ function ProjectsFigure({ record }: { record: RunRecords['datasets'] }) {
         <a className="lnk fig-go" href={routeHref('projects')}>
           事業と支出先を見る
         </a>
-        {RS_CREDIT && <SrcLink link={{ name: '出典：行政事業レビュー', url: RS_CREDIT.url }} />}
+        {RS_CREDIT && <SrcOut name="出典：行政事業レビュー" url={RS_CREDIT.url} />}
       </p>
     </section>
   );
@@ -558,7 +579,7 @@ function GrantsFigure({ today }: { today: string }) {
         <button className="lnk fig-go" type="button" onClick={() => store.setFindMode('jgrants')}>
           受付中の補助金を見る
         </button>
-        <SrcLink link={{ name: '出典：Jグランツ', url: JGRANTS_PORTAL }} />
+        <SrcOut name="出典：Jグランツ" url={JGRANTS_PORTAL} />
       </p>
     </section>
   );

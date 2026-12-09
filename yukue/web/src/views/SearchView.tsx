@@ -11,6 +11,8 @@
  *   ・ことばが空なら、絞り込みはアドレスに残さない
  * 「もっと見る」で広げた行数は、ほかの一覧と同じ決まり（lib/search/more.ts）：条件が変わったら最初の行数から。履歴の項目に書き、その項目に来たときだけ読む。
  * 押したあとは、足した行の最初へフォーカスを移し、足した件数を読み上げる（components/viewFocus.ts の focusAdded）
+ * 大きなデータ（事業・支出先・国のデータの目録）は、さがす気になったとき（アドレスにことばがある・箱に1字でも打った・
+ * 「ためしに」の例を押した）に読みはじめる。それまでの件数は、収集の記録の手元の件数（ホームの数と同じ）で出す
  */
 import { useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type MouseEvent, type ReactNode } from 'react';
 import { SrcLink } from '../components/Bits.tsx';
@@ -19,10 +21,13 @@ import { Ic, type IconName } from '../components/Icons.tsx';
 import { focusAdded } from '../components/viewFocus.ts';
 import { AiTag, KeepDates } from '../components/UpdateBits.tsx';
 import { fileUnsure } from '../data/fileState.ts';
+import { LongWaitNote, bigDataWait } from '../components/LongWait.tsx';
 import { loadCatalog, loadRsIndex, loadRsPayees, useLazy, type Lazy } from '../data/lazy.ts';
+import { loadDatasetsRun } from '../data/runs.ts';
+import { DATA_CREDITS } from '../lib/about.ts';
 import type { OptionalKey } from '../data/load.ts';
 import { searchArg, parseSearchArg, plainSearchArg, type SearchArg } from '../lib/search/arg.ts';
-import { datasetsCorpus, modelCorpora, payeesCorpus, projectsCorpus } from '../lib/search/corpora.ts';
+import { datasetsCorpus, heldTiles, modelCorpora, payeesCorpus, projectsCorpus, type HeldTiles } from '../lib/search/corpora.ts';
 import { QUERY_MAX, quoteText, searchAll, type Corpora, type Query, type SearchResults } from '../lib/search/engine.ts';
 import { currentEntry, updateEntry } from '../lib/entryState.ts';
 import { arrivalMore, moreKeyOf, moreMarkStale, withMoreMark, type MoreMark, type MoreRows } from '../lib/search/more.ts';
@@ -80,6 +85,9 @@ const KIND_ICON: Record<SearchKind, IconName> = {
   datasets: 'note'
 };
 
+/** さがす気になったときに読む、大きなデータの種類（data/lazy.ts） */
+const BIG_KINDS: readonly SearchKind[] = ['projects', 'payees', 'datasets'];
+
 /** 打つのをやめてから、アドレスを書きかえるまで（ミリ秒） */
 const WRITE_DELAY = 400;
 /** 打つのをやめてから、件数を読み上げるまで（ミリ秒） */
@@ -111,10 +119,20 @@ export function SearchView() {
   const today = st.today;
   const arg = useMemo(() => parseSearchArg(st.arg), [st.arg]);
 
-  /* ---------- データ：すぐにさがせる4種類と、要るときに読む3種類 ---------- */
-  const index = useLazy(loadRsIndex);
-  const payees = useLazy(loadRsPayees);
-  const catalog = useLazy(loadCatalog);
+  /* ---------- データ：すぐにさがせる4種類と、さがす気になったときに読む3種類 ---------- */
+  const [text, setText] = useState(arg.q);
+  // 大きなデータ（事業の一覧・支出先・国のデータの目録。あわせて数MB）は、アドレスにことばがある・箱に1字でも打った・
+  // 「ためしに」の例を押した（例は、ことばをアドレスに書くリンク）ときに読みはじめる。画面を開いただけや、箱にフォーカスが
+  // あるだけ（開くと箱にフォーカスを置く）では読まない。一度読みはじめたら、箱を空にしても続ける
+  const [asked, setAsked] = useState(false);
+  const wants = asked || text !== '' || arg.q !== '';
+  if (wants && !asked) setAsked(true);
+  const index = useLazy(loadRsIndex, '', wants);
+  const payees = useLazy(loadRsPayees, '', wants);
+  const catalog = useLazy(loadCatalog, '', wants);
+  // 読みはじめる前の、最初の画面の件数：収集の記録（runs/datasets.json。小さなファイル）の手元の件数
+  const run = useLazy(loadDatasetsRun, 'runs/datasets', !wants);
+  const held = wants ? null : heldTiles(run);
   const small = useMemo(() => modelCorpora(model, today), [model, today]);
   const indexFile = index.status === 'ready' ? index.value : null;
   const payeesFile = payees.status === 'ready' ? payees.value : null;
@@ -131,14 +149,19 @@ export function SearchView() {
   );
   // 追える案件と、制度と補助金のうちの受付中の補助金は、起動のあとに届くファイル（data/load.ts）。届くまで・読めなかったときは、
   // 0件とも「見つからない」とも言わず、読み込み中・読み込めなかったと言う（届けば、model が変わって中身が入る）
-  const states: KindStates = { ...ALL_READY, matters: lateState(fileUnsure(model.data, 'matters')), projects: stateOf(index), payees: stateOf(payees), datasets: stateOf(catalog) };
+  const states: KindStates = {
+    ...ALL_READY,
+    matters: lateState(fileUnsure(model.data, 'matters')),
+    projects: held ? held.projects.state : stateOf(index),
+    payees: held ? held.payees.state : stateOf(payees),
+    datasets: held ? held.datasets.state : stateOf(catalog)
+  };
   const grants: PartState = latePart(fileUnsure(model.data, 'jgrants'));
   const lazies: Partial<Record<SearchKind, Lazy<unknown>>> = { projects: index, payees, datasets: catalog };
   /** 起動のあとに届くファイルの種類：読み込めなかったときは、そのファイルだけを読み直す（store.retryFile） */
   const late: Partial<Record<SearchKind, OptionalKey>> = { matters: 'matters', programs: 'jgrants' };
 
-  /* ---------- ことばとアドレス ---------- */
-  const [text, setText] = useState(arg.q);
+  /* ---------- ことばとアドレス（箱のことば text は、上のデータの所で持つ） ---------- */
   /** アドレスに書いた（または、アドレスから読んだ）ことば */
   const written = useRef(arg.q);
   /** この画面が最後にアドレスに書いた「そのさき」。ちがうアドレスになったら、外から来た（戻る・進む・リンク） */
@@ -349,13 +372,20 @@ export function SearchView() {
       {hasQuery && results ? (
         <Results results={results} counts={counts} hidden={hidden} states={states} grants={grants} retry={retry} arg={arg} today={today} files={{ index: indexFile, catalog: catalogFile }} onKind={setKind} onNoise={setNoise} onMore={showMore} />
       ) : (
-        <Landing corpora={corpora} states={states} grants={grants} retry={retry} today={today} files={{ index: indexFile, payees: payeesFile, catalog: catalogFile }} />
+        <Landing corpora={corpora} states={states} grants={grants} retry={retry} today={today} files={{ index: indexFile, payees: payeesFile, catalog: catalogFile }} held={held} />
       )}
     </section>
   );
 }
 
 /* ---------- 何も打っていないとき ---------- */
+
+/** 大きなデータを読む前の出典（名前・URL は、それぞれのデータの source と同じ：lib/about.ts の DATA_CREDITS） */
+const RS_CREDIT = DATA_CREDITS.find(c => c.url === 'https://rssystem.go.jp') ?? null;
+const CATALOG_CREDIT = DATA_CREDITS.find(c => c.url === 'https://data.e-gov.go.jp') ?? null;
+function SrcOr({ credit, text }: { credit: { name: string; url: string } | null; text: string }) {
+  return credit && isHttps(credit.url) ? <SrcLink link={{ name: credit.name, url: credit.url }} /> : <span>{text}</span>;
+}
 
 /** まとめてさがせるもの：種類ごとの件数（大きなデータの件数は、読み込めたところで出る）と、ことばの例 */
 function Landing(props: {
@@ -365,9 +395,11 @@ function Landing(props: {
   retry: (kind: SearchKind) => (() => void) | null;
   today: string;
   files: { index: RsIndexFile | null; payees: RsPayeesFile | null; catalog: CatalogFile | null };
+  /** 大きなデータを読みはじめる前の件数（読みはじめたら null） */
+  held: HeldTiles | null;
 }) {
   const { model } = useApp();
-  const { corpora, states, grants, files, retry, today } = props;
+  const { corpora, states, grants, files, retry, today, held } = props;
   // ことばの例：すぐにさがせる4種類のうち、3種類以上に当たる予算の項目の名前（データが変われば例も変わる）
   const examples = useMemo(() => {
     const small = (['updates', 'matters', 'programs', 'budget'] as const).map(k => corpora[k]).filter((c): c is NonNullable<typeof c> => !!c);
@@ -382,9 +414,9 @@ function Landing(props: {
     // 受付中の補助金がまだ読めていなければ、制度と補助金の件数は出さない（人が確かめた制度の件数は、説明に書く）
     programs: grants ? null : (corpora.programs?.docs.length ?? null),
     budget: corpora.budget?.docs.length ?? null,
-    projects: corpora.projects?.docs.length ?? null,
-    payees: corpora.payees?.docs.length ?? null,
-    datasets: corpora.datasets?.docs.length ?? null
+    projects: corpora.projects?.docs.length ?? held?.projects.n ?? null,
+    payees: corpora.payees?.docs.length ?? held?.payees.n ?? null,
+    datasets: corpora.datasets?.docs.length ?? held?.datasets.n ?? null
   };
   const what: Record<SearchKind, ReactNode> = {
     updates: '各府省・国会・Jグランツの発表',
@@ -454,11 +486,11 @@ function Landing(props: {
           </dd>
           <dd>
             <span className="sx-sk">事業・支出先</span>
-            {files.index ? <SrcLink link={{ name: files.index.source.name || '行政事業レビュー', url: files.index.source.url }} /> : <span>行政事業レビュー</span>}
+            {files.index ? <SrcLink link={{ name: files.index.source.name || '行政事業レビュー', url: files.index.source.url }} /> : <SrcOr credit={RS_CREDIT} text="行政事業レビュー" />}
           </dd>
           <dd>
             <span className="sx-sk">国のデータ・資料</span>
-            {files.catalog ? <SrcLink link={{ name: files.catalog.source.name || 'e-Govデータポータル', url: files.catalog.source.url }} /> : <span>e-Govデータポータル</span>}
+            {files.catalog ? <SrcLink link={{ name: files.catalog.source.name || 'e-Govデータポータル', url: files.catalog.source.url }} /> : <SrcOr credit={CATALOG_CREDIT} text="e-Govデータポータル" />}
           </dd>
           <dd>
             <span className="sx-sk">政策の動き・追える案件・補助金</span>
@@ -792,6 +824,7 @@ function GroupNote(props: {
  */
 function WaitGroup({ block, retry }: { block: WaitBlock; retry: (kind: SearchKind) => (() => void) | null }) {
   const { state, kinds } = block;
+  const big = kinds.filter(k => BIG_KINDS.includes(k));
   const id = `sx-w-${state}`;
   const many = kinds.length > 1;
   return (
@@ -818,6 +851,8 @@ function WaitGroup({ block, retry }: { block: WaitBlock; retry: (kind: SearchKin
             ) : null;
           })}
       </p>
+      {/* 待つのが長くなったら、止まったのではなく大きいデータを待っていると言う（事業・支出先の画面と同じ文。大きいデータの種類だけを言う） */}
+      {state === 'loading' && big.length > 0 && <LongWaitNote text={bigDataWait(big.map(k => KIND_NAMES[k]).join('・'))} />}
     </section>
   );
 }

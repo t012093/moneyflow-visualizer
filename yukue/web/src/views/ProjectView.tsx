@@ -8,7 +8,7 @@
 import { useId, useState, type PointerEvent } from 'react';
 import { Ic } from '../components/Icons.tsx';
 import { LongWaitNote, bigDataWait } from '../components/LongWait.tsx';
-import { ACCOUNT_COLOR, Bar, FoldTitle, LazyFailure, RsCredit, Yen, payeeColor, useOverflow } from '../components/RsBits.tsx';
+import { ACCOUNT_COLOR, Bar, FoldTitle, LazyFailure, NewTab, RsCredit, SecHead, Term, Yen, payeeColor, useOverflow } from '../components/RsBits.tsx';
 import { hideTip, showTip } from '../components/tip.ts';
 import { loadRsIndex, loadRsProject, useLazy } from '../data/lazy.ts';
 import {
@@ -116,16 +116,35 @@ function ProjectPage({ data, project: p }: { data: PageData; project: RsProject 
         <p className="pj-meta">
           <span>{ministry}</span>
           {p.bureau && <span>{tidyText(p.bureau)}</span>}
-          <span className="pj-num">{`予算事業ID ${p.id}`}</span>
+          <span className="pj-num">
+            <Term term="projectId" /> {p.id}
+          </span>
         </p>
+        {/* 公式のことば（主要経費・事業区分・実施方法）は、押すと短い説明が出る（RsBits の Term。説明は公式の説明から） */}
         <div className="pj-tags">
-          {p.cats.map((c, i) => (
-            <a key={c} className="chip pj-cat" href={routeHref('projects', projectsArg({ c }))} title={i === 0 ? 'この事業の主な区分（主要経費）' : '主要経費（一覧では先頭の区分で数えています）'}>
+          {p.cats.length > 0 && (
+            <span className="pj-kind">
+              <Term term="mainCost" />
+            </span>
+          )}
+          {p.cats.map(c => (
+            <a key={c} className="chip pj-cat" href={routeHref('projects', projectsArg({ c }))}>
               {c}
             </a>
           ))}
-          {(p.kind || run) && <span className="pj-kind">{[p.kind, run].filter(Boolean).join(' ・ ')}</span>}
-          {p.methods.length > 0 && <span className="pj-kind">{`進め方：${p.methods.join('・')}`}</span>}
+          {(p.kind || run) && (
+            <span className="pj-kind">
+              {p.kind && <Term term="kind" values={[p.kind]}>{p.kind}</Term>}
+              {p.kind && run ? ' ・ ' : ''}
+              {run}
+            </span>
+          )}
+          {p.methods.length > 0 && (
+            <span className="pj-kind">
+              <Term term="methods" values={p.methods} />
+              {`：${p.methods.join('・')}`}
+            </span>
+          )}
         </div>
         {/* 2つめからの区分の一覧には、この事業は出ない（一覧と合計は先頭の区分で数える）ことを、そこで言っておく */}
         {p.cats.length > 1 && firstCat && <p className="cap">{`一覧と合計では、先頭の「${firstCat}」で数えています。ほかの区分の一覧には出ません。`}</p>}
@@ -134,10 +153,7 @@ function ProjectPage({ data, project: p }: { data: PageData; project: RsProject 
       <KeyFigures project={p} rows={rows} lite={lite} sheetYear={index.sheetYear} sheet={sheet} />
 
       <section className="pj-sec" aria-labelledby="pjFlowH">
-        <h2 className="sec-h" id="pjFlowH">
-          お金のゆくえ
-          {bars && <small>{`${fyLabel(bars.year)}（使ったお金の記録がある、いちばん新しい年度）`}</small>}
-        </h2>
+        <SecHead id="pjFlowH" title="お金のゆくえ" note={bars && `${fyLabel(bars.year)}（使ったお金の記録がある、いちばん新しい年度）`} />
         {bars ? (
           <FlowFigure bars={bars} project={p} payeeYear={payeeYear} sheet={sheet} />
         ) : (
@@ -172,12 +188,14 @@ function ProjectPage({ data, project: p }: { data: PageData; project: RsProject 
             <a className="btn btn-ghost" href={sheet} target="_blank" rel="noopener">
               公式のレビューシート
               <Ic name="ext" />
+              <NewTab />
             </a>
           )}
           {isHttps(p.url) && (
             <a className="btn btn-ghost" href={p.url} target="_blank" rel="noopener">
               府省の事業紹介ページ
               <Ic name="ext" />
+              <NewTab />
             </a>
           )}
           <a className="btn btn-ghost" href={routeHref('search', textArg(name))}>
@@ -204,6 +222,7 @@ function KeyFigures({ project: p, rows, lite, sheetYear, sheet }: { project: RsP
         {sheet && (
           <a className="lnk" href={sheet} target="_blank" rel="noopener">
             公式のシートを見る
+            <NewTab />
           </a>
         )}
       </p>
@@ -266,6 +285,7 @@ function KeyFigures({ project: p, rows, lite, sheetYear, sheet }: { project: RsP
           <a className="srcl" href={sheet} target="_blank" rel="noopener">
             公式のシート
             <Ic name="ext" />
+            <NewTab />
           </a>
         </p>
       )}
@@ -309,6 +329,7 @@ function Unreconciled({ sheet, skipped }: { sheet: string | null; skipped: boole
         <a className="lnk" href={sheet} target="_blank" rel="noopener">
           公式のシートで確かめる
           <Ic name="ext" />
+          <NewTab />
         </a>
       )}
     </p>
@@ -479,10 +500,7 @@ function Payees({ project: p, rows, bars, payeeYear, sheet }: { project: RsProje
   const list = { colors, spent, base, max, amounts: kind !== 'names-only' };
   return (
     <section className="pj-sec" aria-labelledby="pjPayH">
-      <h2 className="sec-h" id="pjPayH">
-        支出先
-        {n > 0 && <small>{sub}</small>}
-      </h2>
+      <SecHead id="pjPayH" title="支出先" note={n > 0 && sub} />
       {!n ? (
         <p className="pj-note">このシートには、支出先の記載がありません。</p>
       ) : (
@@ -504,6 +522,7 @@ function Payees({ project: p, rows, bars, payeeYear, sheet }: { project: RsProje
           {sheet && (
             <a className="lnk" href={sheet} target="_blank" rel="noopener">
               公式のシートで見る
+              <NewTab />
             </a>
           )}
         </p>
@@ -625,10 +644,7 @@ function YearsChart({ rows, sheet }: { rows: YearRow[]; sheet: string | null }) 
       : '';
   return (
     <section className="pj-sec" aria-labelledby="pjYearH">
-      <h2 className="sec-h" id="pjYearH">
-        予算と執行の推移
-        <small>{`いちばん上は ${fmtYen(max)}`}</small>
-      </h2>
+      <SecHead id="pjYearH" title="予算と執行の推移" note={`いちばん上は ${fmtYen(max)}`} />
       <p className="pj-legend" aria-hidden="true">
         <span>
           <i className="pj-key" style={{ background: 'var(--flow-neutral)' }} />
@@ -719,6 +735,7 @@ function YearsChart({ rows, sheet }: { rows: YearRow[]; sheet: string | null }) 
             {sheet && (
               <a className="lnk" href={sheet} target="_blank" rel="noopener">
                 公式のシートで確かめる
+                <NewTab />
               </a>
             )}
           </p>

@@ -48,6 +48,8 @@
   .pj-sels{grid-template-columns:repeat(2,minmax(0,1fr))}
   .pj-sels .field:last-child{grid-column:1 / -1}
   .pj-sels .f-l{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+  /* 見せない名前の中の、押すことば（フォーカスが見えない所に行かないように、出さない。説明は欄の説明として読む。下の電話の幅の決まりより強く） */
+  .pj .pj-sels .pj-term{display:none}
 }
 .pj-sels .f-l{font-size:11.5px;color:var(--ink-3)}
 .pj-conds .chip .ic{width:13px;height:13px}
@@ -68,12 +70,24 @@
 .pj-keys{display:grid;gap:6px;margin-bottom:6px}
 .pj-from{display:flex;justify-content:flex-end}
 
+/* ---------- 公式のことば（押すと短い説明。RsBits の Term）：点線の下線で、押せることを示す ---------- */
+.pj-term{font:inherit;color:inherit;letter-spacing:inherit;padding:0;border:0;background:none;cursor:help;text-decoration:underline dotted;text-decoration-thickness:1px;text-underline-offset:3px;position:relative}
+.pj-term:hover{color:var(--accent)}
+/* 押せる広さ（上下に少し広げる。となりの部品にかぶらない幅） */
+.pj-term::after{content:"";position:absolute;left:-2px;right:-2px;top:-6px;bottom:-6px}
+
+/* ---------- 節の見出し：題（h2）と、横に小さく置く補いの一言（RsBits の SecHead） ---------- */
+.pj-sh{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 10px;min-width:0}
+/* 見出しの中は題だけ（ことばのボタンと続きの字を、離さずに1つの文として並べる） */
+.pj-sh .sec-h{margin-bottom:0;display:block}
+.pj-sh-n{font-size:12px;color:var(--ink-3)}
+
 /* ---------- 全体の姿：府省ごと・主要経費ごと ---------- */
 .pj-over{display:grid;gap:4px;margin-bottom:28px}
 .pj-ranks{display:grid;grid-template-columns:minmax(0,1fr);gap:26px 36px;margin-top:22px;align-items:start}
 @container main (min-width:760px){.pj-ranks{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}}
 .pj-rank{display:grid;gap:4px;min-width:0}
-.pj-rank .sec-h{margin-bottom:2px}
+.pj-rank > .pj-sh{margin-bottom:2px}
 .pj-rank-list{border-top:1px solid var(--line)}
 .pj-rank-list li{border-bottom:1px solid var(--line)}
 .pj-rank-row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 12px;align-items:baseline;width:100%;padding:8px 6px 9px;border-radius:8px}
@@ -171,7 +185,7 @@
 .pj-cat:hover{color:var(--accent);border-color:var(--accent)}
 .pj-kind{font-size:12px;color:var(--ink-3)}
 .pj-sec{display:grid;grid-template-columns:minmax(0,1fr);gap:10px;margin-top:30px;min-width:0}
-.pj-sec > .sec-h{margin-bottom:0;font-size:15px}
+.pj-sec > .sec-h,.pj-sec > .pj-sh > .sec-h{margin-bottom:0;font-size:15px}
 .pj-more-note{font-size:12.5px;color:var(--ink-2);display:flex;flex-wrap:wrap;gap:4px 10px;align-items:baseline}
 
 /* お金のゆくえ：3本の横棒（1つの目盛り） */
@@ -280,7 +294,9 @@ a.pj-pp-n:focus-visible::after{outline:2px solid var(--accent);outline-offset:-2
 .pj-pp-na{grid-column:1 / -1;display:flex;flex-wrap:wrap;gap:2px 10px;align-items:baseline;color:var(--ink-3)}
 .pj-pp-v{grid-column:2;grid-row:1 / span 3;display:grid;gap:5px;justify-items:end;align-content:start}
 .pj-pp-v .pj-yen{font-size:15.5px}
-@container main (max-width:479.98px){.pj-pp{grid-template-columns:minmax(0,1fr) minmax(84px,34%);gap:4px 10px}}
+/* 右の列は、「公式のシート」のボタンが1行に入る幅より狭くしない（320px の幅で「公式のシー／ト」と折り返さない） */
+.pj-pp-s{white-space:nowrap}
+@container main (max-width:479.98px){.pj-pp{grid-template-columns:minmax(0,1fr) minmax(max-content,34%);gap:4px 10px}}
 
 /* ---------- お金の流れに置く「この区分の事業」（幅 320〜560px の枠） ---------- */
 .pjc{display:grid;gap:8px;min-width:0;overflow-wrap:anywhere}
@@ -309,4 +325,7 @@ a.pj-pp-n:focus-visible::after{outline:2px solid var(--accent);outline-offset:-2
   .pj .pj-crumb a,.pj .pj-cat,.pj .srcl,.pj .mini,.pj .btn,.pj .pj-chip-a,.pj-tabs .seg button,.pj .inp,.pj .sel,.pj-more-note .lnk{min-height:44px}
   .pj-more-note .lnk{display:inline-flex;align-items:center}
   .pj .srcl{padding:0 12px}
+  /* 公式のことばも、行の高さを44pxにして押しやすく（押す広さを上下に足さない：となりの行の押すところと重ねない） */
+  .pj .pj-term{min-height:44px;display:inline-flex;align-items:center}
+  .pj .pj-term::after{top:0;bottom:0}
 }

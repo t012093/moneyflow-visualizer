@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { budget, program, update } from '../../test/fixtures.ts';
 import { catalog, grants, matter, matters, programs, rsIndex, rsPayees } from '../../test/searchFixtures.ts';
-import type { BudgetFile } from '../../types.ts';
-import { budgetCorpus, datasetsCorpus, datasetUrl, matterHref, mattersCorpus, payeesCorpus, programsCorpus, projectsCorpus, shortWho, updatesCorpus, ymdNumber } from './corpora.ts';
+import type { BudgetFile, RunReport, SourceStatus } from '../../types.ts';
+import { budgetCorpus, datasetsCorpus, datasetUrl, heldTiles, matterHref, mattersCorpus, payeesCorpus, programsCorpus, projectsCorpus, shortWho, updatesCorpus, ymdNumber } from './corpora.ts';
 import { parseQuery, searchCorpus } from './engine.ts';
 import { hitContext } from './view.ts';
 import { SEARCH_KINDS, type Corpus, type SearchHit } from './types.ts';
@@ -443,5 +443,28 @@ describe('日付を数にする', () => {
     expect(ymdNumber('2026-11')).toBe(0);
     expect(ymdNumber('')).toBe(0);
     expect(ymdNumber(null)).toBe(0);
+  });
+});
+
+describe('大きなデータを読みはじめる前の件数（heldTiles）', () => {
+  const src = (id: string, more: Partial<SourceStatus>): SourceStatus => ({ id, name: id, kind: 'file', url: 'https://example.go.jp/', checkedAt: '2026-12-02T20:33:08.090Z', ok: true, fetched: 0, added: 0, ms: 1, failures: 0, ...more }) as SourceStatus;
+  const run = (sources: SourceStatus[]): RunReport => ({ sources }) as unknown as RunReport;
+  const retry = (): void => undefined;
+
+  it('収集の記録の手元の件数（held）を、事業・支出先・国のデータの目録に出す', () => {
+    const t = heldTiles({ status: 'ready', value: run([src('rs', { fetched: 5826, held: { projects: 5826, payees: 19632 } }), src('catalog', { fetched: 18832, held: { datasets: 18832 } })]) });
+    expect(t).toEqual({ projects: { state: 'ready', n: 5826 }, payees: { state: 'ready', n: 19632 }, datasets: { state: 'ready', n: 18832 } });
+  });
+
+  it('記録を読んでいる間は「読み込み中」', () => {
+    const t = heldTiles({ status: 'loading' });
+    expect([t.projects, t.payees, t.datasets].every(x => x.state === 'loading' && x.n === null)).toBe(true);
+  });
+
+  it('記録が読めないとき・その情報源や件数が記録に無いときは、件数を出さない（読めなかったとも、0件とも言わない）', () => {
+    const failed = heldTiles({ status: 'error', kind: 'failed', message: '通信に失敗しました', retry });
+    expect([failed.projects, failed.payees, failed.datasets].every(x => x.state === 'ready' && x.n === null)).toBe(true);
+    const partial = heldTiles({ status: 'ready', value: run([src('rs', { fetched: 5826, held: { projects: 5826 } })]) });
+    expect(partial).toEqual({ projects: { state: 'ready', n: 5826 }, payees: { state: 'ready', n: null }, datasets: { state: 'ready', n: null } });
   });
 });

@@ -232,6 +232,17 @@ const addedFocus = (page, id, from) =>
     [id, from]
   );
 
+/**
+ * さがす気になったところ（箱に打った）で大きなデータを読みはじめるので、ことばを打って、結果が出たら消す。
+ * 最初の画面に、大きなデータの読み込みの結果（まだ集めていない・読み込めなかった）が出る
+ */
+async function typeAndClear(page) {
+  await page.fill('#sxQ', WORD);
+  await page.waitForSelector('#v-search .sx-chips');
+  await page.fill('#sxQ', '');
+  await page.waitForSelector('#v-search .sx-land');
+}
+
 const waitLoaded = page =>
   page.waitForFunction(() => !document.querySelector('#v-search .sx-chip.is-loading, #v-search .sx-kn-loading, #v-search .sx-wait.is-loading'), null, { timeout: 15000 });
 
@@ -308,6 +319,13 @@ async function run() {
       const groups = () => page.$$eval('#v-search .sx-g:not(.sx-wait) .sx-gh', els => els.map(e => e.textContent.trim()));
 
       /* ---------- 何も打っていないとき ---------- */
+      // 大きなデータ（事業の一覧・支出先・国のデータの目録）を読んだ回数。開いただけ（ことばの無い #search）では読まず、
+      // ことばを打ったら、どれも1回だけ読む
+      const bigReads = { 'rs/index.json': 0, 'rs/payees.json': 0, 'catalog/datasets.json': 0 };
+      page.on('request', r => {
+        const m = /\/data\/(rs\/index\.json|rs\/payees\.json|catalog\/datasets\.json)$/.exec(new URL(r.url()).pathname);
+        if (m) bigReads[m[1]]++;
+      });
       await page.goto(BASE + '#home');
       await page.waitForSelector('section.view[data-view="home"]');
       await page.evaluate(() => (location.hash = 'search'));
@@ -325,6 +343,7 @@ async function run() {
       const examples = await page.$$eval('#v-search .sx-ex a.chip', els => els.map(e => ({ t: e.textContent, h: e.getAttribute('href') })));
       check(where, 'ことばの例が3つ以上、どれも #search/ことば', examples.length >= 3 && examples.every(e => e.h === '#search/' + encodeURIComponent(e.t)), examples);
       check(where, '出典のリンク（新しいタブ）', (await page.locator('#v-search .sx-srcs a.srcl[target="_blank"]').count()) >= 2, undefined);
+      check(where, '開いただけ（ことばの無い #search）では、大きなデータを読まない（件数は収集の記録から）', Object.values(bigReads).every(n => n === 0), bigReads);
       await noOverflow('何も打っていないとき');
       const goH = await page.$eval('#v-search .sx-go', b => getComputedStyle(b).minHeight);
       check(where, '箱の「さがす」ボタンは、箱と同じ 40px（.btn の 36px に負けない）', goH === '40px', goH);
@@ -354,6 +373,7 @@ async function run() {
       await waitLoaded(page);
       const g1 = await groups();
       check(where, `「${WORD}」：いくつもの種類のまとまりが出る`, g1.length >= Math.max(3, roughKinds), g1);
+      check(where, 'ことばを打ったら、大きなデータをどれも1回だけ読む（戻る・進むでも読み直さない）', Object.values(bigReads).every(n => n === 1), bigReads);
       const marks = await page.locator('#v-search .sx-t mark').count();
       check(where, '当たった所に印（mark）', marks > 0, marks);
       const markText = await page.locator('#v-search .sx-t mark').first().innerText();
@@ -901,9 +921,11 @@ async function run() {
     const { context, page, errors } = await newPage(browser, { viewport: { width: 390, height: 844 }, colorScheme: scheme }, BARE ? null : fake, base);
     await page.goto(base + '#search');
     await page.waitForSelector('#v-search');
+    // 大きなデータは、さがす気になったとき（箱に打った）に読みはじめる。打って消すと、最初の画面に、読めなかったわけが出る
+    await typeAndClear(page);
     await waitLoaded(page);
     const absent = await page.$$eval('#v-search .sx-tile.is-absent', els => els.map(e => e.innerText));
-    check(where, '何も打っていないとき：3種類は「まだ集めていません」', absent.length === 3 && absent.every(t => t.includes('まだ集めていません')), absent);
+    check(where, '打って消した最初の画面：3種類は「まだ集めていません」', absent.length === 3 && absent.every(t => t.includes('まだ集めていません')), absent);
     check(where, 'ほかの4種類の件数は出る', (await page.locator('#v-search .sx-tile b.sx-kn').count()) === 4, undefined);
     check(where, 'まだ集めていない種類に、読み直すボタンは出さない', (await page.locator('#v-search .sx-retry').count()) === 0, undefined);
     await page.fill('#sxQ', WORD);
@@ -952,6 +974,54 @@ async function run() {
     await context.close();
   }
 
+  /* ---------- 大きなデータは、さがす気になってから読む：例を押したら、もう一度押さなくても結果が出る。待つのが長いと、そう言う ---------- */
+  {
+    const where = 'さがす気になってから読む';
+    console.log(`\n== ${where} ==`);
+    const BIG = /\/data\/(rs\/index\.json|rs\/payees\.json|catalog\/datasets\.json)$/;
+    // 事業の一覧だけ、こちらが離すまで返さない（遅い回線のふり）。ほかの2つは、ふつうに返す
+    let release;
+    const gate = new Promise(r => (release = r));
+    let hold = false;
+    const { context, page, errors } = await newPage(browser, { viewport: { width: 390, height: 844 } }, async (route, url) => {
+      if (hold && url.endsWith('/data/rs/index.json')) await gate;
+      return route.continue();
+    });
+    const reads = {};
+    page.on('request', r => {
+      const m = BIG.exec(new URL(r.url()).pathname);
+      if (m) reads[m[1]] = (reads[m[1]] || 0) + 1;
+    });
+    try {
+      await page.goto(BASE + '#search');
+      await page.waitForSelector('#v-search .sx-ex a.chip');
+      await waitLoaded(page);
+      // 箱にフォーカスがある（開くと置く）だけでは読まない
+      check(where, '箱にフォーカスがあるだけでは、大きなデータを読まない', (await page.evaluate(() => document.activeElement && document.activeElement.id)) === 'sxQ' && Object.keys(reads).length === 0, reads);
+      const ex = page.locator('#v-search .sx-ex a.chip').first();
+      const word = (await ex.innerText()).trim();
+      hold = true;
+      await ex.click();
+      await page.waitForFunction(w => location.hash === '#search/' + encodeURIComponent(w), word);
+      await page.waitForSelector('#v-search .sx-wait.is-loading');
+      const waitText = await page.locator('#v-search .sx-wait.is-loading').innerText();
+      check(where, '例を押すと読みはじめ、待っているあいだは「読み込み中」のまとまり', waitText.includes('事業') && waitText.includes('読み込み中です'), waitText);
+      // 待つのが長くなると、止まったのではなく大きいデータを待っていると言う（LongWaitNote。出るまで待つ）
+      const note = await page.waitForSelector('#v-search .sx-wait.is-loading .wait-note', { timeout: 15000 }).then(h => h.innerText()).catch(() => '');
+      check(where, '待つのが長くなると、大きいデータを待っていると1行で言う', note.startsWith('まだ読み込んでいます。') && note.includes('事業') && !note.includes('追える案件'), note);
+      release();
+      // もう一度押さなくても、届いたところで結果が出る
+      await waitLoaded(page);
+      const after = await page.$$eval('#v-search .sx-chip', els => els.map(e => e.textContent.trim()));
+      check(where, '届いたら、もう一度押さなくても、事業の件数まで出る', (await page.locator('#v-search .sx-wait').count()) === 0 && after.some(t => t.startsWith('事業') && /\d/.test(t)), after);
+      check(where, '大きなデータは、どれも1回だけ読む', ['rs/index.json', 'rs/payees.json', 'catalog/datasets.json'].every(k => reads[k] === 1), reads);
+      check(where, 'コンソールにエラーがない', errors.length === 0, errors.slice(0, 5));
+    } finally {
+      release();
+      await context.close();
+    }
+  }
+
   /* ---------- 320px・390px：読み込めなかったとき・まだ集めていないときの最初の画面 ---------- */
   for (const width of [320, 390]) {
     for (const scheme of SCHEMES) {
@@ -963,6 +1033,8 @@ async function run() {
         };
         const { context, page, errors } = await newPage(browser, { viewport: { width, height: 800 }, colorScheme: scheme }, route);
         await page.goto(BASE + '#search');
+        await page.waitForSelector('#v-search .sx-tile');
+        await typeAndClear(page);
         await page.waitForSelector(`#v-search .sx-tile.is-${mode}`);
         await waitLoaded(page);
         await page.evaluate(() => document.fonts.ready);

@@ -521,11 +521,26 @@ async function run() {
       // はじめての人は、何もウォッチしていない（あらかじめ置いたものはない）
       const watchHome = page.locator('.home-low section').nth(0);
       check(where, 'ホーム：「ウォッチ中の動き」', (await watchHome.locator('.sec-h').innerText()).startsWith('ウォッチ中の動き'), await watchHome.locator('.sec-h').innerText());
+      // 見出しの名前は題だけ（読み上げソフトの見出しの一覧に、補いの一言や「すべて見る」が混ざらない）。補いの一言とリンクは見出しの横に
+      const homeH2 = await page.locator('#v-home').getByRole('heading', { level: 2 }).evaluateAll(hs => hs.map(h => ({ id: h.id, text: h.textContent.trim(), inner: h.querySelectorAll('small, .sec-more').length })));
+      const h2Of = id => homeH2.find(h => h.id === id) || {};
+      check(
+        where,
+        'ホーム：見出しの名前は題だけ（補いの一言・「すべて見る」は見出しの横に）',
+        h2Of('homeWatchH').text === 'ウォッチ中の動き' &&
+          h2Of('homeAgendaH').text === '締切と予定' &&
+          homeH2.every(h => h.inner === 0) &&
+          (await page.locator('#v-home').getByRole('heading', { level: 2, name: 'ウォッチ中の動き', exact: true }).count()) === 1 &&
+          (await page.locator('#v-home').getByRole('heading', { level: 2, name: '締切と予定', exact: true }).count()) === 1 &&
+          (await watchHome.locator('.home-sh > a.sec-more[href="#watch"]').count()) === 1 &&
+          (await watchHome.locator('.home-sh > .home-sh-n').innerText()).length > 0,
+        homeH2
+      );
       check(where, 'ホーム：はじめての人には、ウォッチの始め方を出す', (await watchHome.locator('.row').count()) === 0 && (await watchHome.locator('.empty a[href="#watch"]').innerText()) === 'ウォッチを始める', undefined);
       check(where, 'ホーム：追っている分野は、まだない', (await watchHome.locator('.home-follow .chip').count()) === 0, undefined);
       // 締切と予定：近い順に5件まで。残りの日数を大きく（日付の決まっていないものは「目安」「未定」）
       const agendaBox = page.locator('.home-low section').nth(1);
-      check(where, 'ホーム：「締切と予定」', (await agendaBox.locator('.sec-h').innerText()).startsWith('締切と予定'), undefined);
+      check(where, 'ホーム：「締切と予定」', (await agendaBox.locator('.sec-h').innerText()).startsWith('締切と予定') && (await agendaBox.locator('.home-sh-n').innerText()) === '近い順', undefined);
       const lefts = (await agendaBox.locator('.ag-left').allInnerTexts()).map(t => t.replace(/\s+/g, ''));
       check(where, '締切と予定は、日付のあるもの5件と、日程の決まっていない節目1件まで', lefts.length >= 1 && lefts.length <= 6 && lefts.filter(t => t === '未定').length <= 1, lefts);
       check(where, '締切と予定：残りの日数（きょう・あとN日・目安・未定）', lefts.every(t => /^(きょう|あと\d+日|目安|未定)$/.test(t)), lefts);
@@ -568,6 +583,11 @@ async function run() {
       check(where, 'ホーム：お金の帯の出典（財務省の資料、新しいタブで）', JSON.stringify(moneySrc.map(x => x[0])) === JSON.stringify(wantMoney) && moneySrc.every(x => x[1] === '_blank'), { moneySrc, wantMoney });
       const figSrc = await page.locator('#v-home .fig-card .fig-acts a[target="_blank"]').evaluateAll(as => as.map(a => a.getAttribute('href')));
       check(where, 'ホーム：事業の数と補助金の数の出典', JSON.stringify(figSrc) === JSON.stringify(['https://rssystem.go.jp', 'https://www.jgrants-portal.go.jp/']), figSrc);
+      // 新しいタブで開くリンクは、そのことを読み上げの名前で伝える（お金の流れ・さがす・AIとつなぐと同じことば）
+      const homeTabs = page.locator('#v-home a[target="_blank"]:visible');
+      const homeTabNames = await homeTabs.evaluateAll(as => as.map(a => a.getAttribute('aria-label') || a.textContent.trim()));
+      const homeTabSaid = await page.locator('#v-home').getByRole('link', { name: /（新しいタブで開きます）/ }).count();
+      check(where, 'ホーム：新しいタブで開くリンクは、どれもそう伝える', homeTabNames.length >= 3 && homeTabSaid === homeTabNames.length, { homeTabSaid, homeTabNames });
       check(where, 'ホーム：集め方と出どころへのリンク', (await count('#v-home .home-fresh a[href="#about/about-sources"]')) === 1, undefined);
       check(where, '「試作版」の帯や題名がない', (await count('.sample-note')) === 0 && !(await page.title()).includes('試作') && !(await page.locator('#main').innerText()).includes('試作版'), await page.title());
       check(where, '「サンプル」と書かない', !(await page.locator('#main').innerText()).includes('サンプル'), undefined);
@@ -1203,7 +1223,7 @@ async function run() {
         await noOverflow('watch（変化あり）');
         await shot('watch-changes');
         await go('home');
-        const homeSmall = await page.locator('.home-low section').nth(0).locator('.sec-h small').innerText();
+        const homeSmall = await page.locator('.home-low section').nth(0).locator('.home-sh-n').innerText();
         check(where, 'ホーム：ウォッチ中の動きの数も同じ', homeSmall === `前回見たときからの変化 ・ ${n}件` && (await page.locator('#homeWatchRows .row').count()) === Math.min(3, n), homeSmall);
         // チャット：「締切が近いものは？」
         if (jg) {
