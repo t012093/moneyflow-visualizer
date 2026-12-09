@@ -189,6 +189,20 @@ describe('HTTP', () => {
     const evil = await post(s.base + '/mcp', { jsonrpc: '2.0', id: 1, method: 'tools/list' }, { origin: 'https://evil.example', accept: 'application/json, text/event-stream' });
     assert.equal(evil.status, 403);
   });
+
+  test('URL として読めない道（//、//a:b など）にも 404 で答える。サーバーは落ちず、そのあとも答えられる', async () => {
+    for (const [method, path] of [['GET', '//'], ['GET', '///'], ['GET', '//a:b'], ['GET', '//['], ['HEAD', '//healthz'], ['POST', '//api/chat']] as const) {
+      const c = await raw(s.base);
+      c.socket.write(`${method} ${path} HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Length: 0\r\nConnection: close\r\n\r\n`);
+      await until(() => c.ended, `${method} ${path} に答えて閉じる`);
+      const [r, ...more] = responses(c.bytes());
+      assert.equal(more.length, 0);
+      assert.equal(r!.status, 404, `${method} ${path}`);
+      if (method !== 'HEAD') assert.equal((JSON.parse(r!.body) as { error: { code: string } }).error.code, 'not_found');
+    }
+    const h = await fetch(s.base + '/healthz');
+    assert.equal(h.status, 200);
+  });
 });
 
 describe('HTTP：鍵がないとき・使いすぎ', () => {
