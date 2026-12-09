@@ -4233,7 +4233,7 @@ async function run() {
         '審議会の｜提言',
         '政令を｜決定',
         '日程は｜未公表',
-        '例年は｜12月下旬',
+        '例年は｜12月｜下旬',
         // 作った案件
         '受け付け｜開始',
         '申し込み｜締切',
@@ -4351,7 +4351,8 @@ async function run() {
           const partsOf = text => phrases[text] || (/[\p{sc=Hiragana}、]/u.test(text) ? null : [text]);
           /**
            * 句が入る幅：列の中身の幅を小数のまま測る（clientWidth は整数に丸まる。丸めた数で比べると、列より 1px ほど長くて折れた句を「入るのに折れた」と見誤る。
-           * 字の幅は機械ごとに 1〜2px ちがう：CI の機械では「12月下旬」が 320px の列より少し長く、手元では少し短い）
+           * 字の幅は機械ごとに 1〜2px ちがう：CI の機械では「12月下旬」が 320px の列に 1.7px の余りしかなく、手元ではもう少しある。
+           * そのため「12月｜下旬」も句の切れ目にしている：UpdateBits.tsx の PHRASE_BREAK）
            */
           const roomOf = li => {
             const cs2 = getComputedStyle(li);
