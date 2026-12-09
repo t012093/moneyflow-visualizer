@@ -43,6 +43,7 @@ import {
   type CollectionKey,
   type DataCredit
 } from '../lib/about.ts';
+import { APPLY_HELPS } from '../lib/apply.ts';
 import { dateTimeLabel } from '../lib/dates.ts';
 import { prefersReducedMotion } from '../lib/hooks.ts';
 import { filterJGrants } from '../lib/jgrants.ts';
@@ -713,7 +714,8 @@ export function AboutView() {
 
         <Sec id="about-apply">
           <ul className="about-list">
-            <li>「申請の準備」は、そろえるものの一覧と下書きで、本人が自分の申請を進めるのを手伝います。マイページの設定と、準備で入れた答えは、このブラウザーの中に保存します。</li>
+            {/* どの制度にも言えることだけ（申請の準備の画面の頭の1文と同じことば：lib/apply.ts の APPLY_HELPS） */}
+            <li>{`「申請の準備」は、${APPLY_HELPS}マイページの設定と、準備で入れた答えは、このブラウザーの中に保存します。`}</li>
             <li>このサイトから申請を送ることはしません。提出は、本人が公式の窓口で行います。</li>
           </ul>
           <FoldList items={[{ head: '提出は本人が行う：そのわけ', body: LAW_NOTE }]} />

@@ -1,8 +1,9 @@
 /** 申請の準備の記録（制度ごと）。この端末にだけ保存する。 */
 import type { ProgramApply } from '../types.ts';
+import { isHttps } from './updates.ts';
 
 export interface AppRecord {
-  /** いまの段階（0：対象の確認 〜 3：提出） */
+  /** 最後にえらんだ段階（content.ts の ASTEPS の番号。0：対象の確認 〜 3：提出。その制度にない段階のこともある：applySteps・stepIn） */
   step: number;
   /** そろえたものの印 */
   checks: Record<string, boolean>;
@@ -62,3 +63,48 @@ export const hasDraft = (spec: DraftSpec | null | undefined, rec: AppRecord): bo
 /** コピー用に、下書きを1つの文章にまとめる */
 export const draftText = (spec: DraftSpec, rec: AppRecord): string =>
   spec.parts.map(x => `【${x.name}】\n${rec.draft[x.id] ?? ''}`).join('\n\n');
+
+/**
+ * その制度の申請の準備の段階（content.ts の ASTEPS の番号）。制度のデータにあるものだけ：
+ * 対象の確認と提出はいつも。そろえるものは一覧（needs）があるときだけ、下書きはひな形（draft）があるときだけ
+ * （ない段階は出さない。「下書きのひな形はありません」と言うためだけの段階を置かない）
+ */
+export function applySteps(ap: Pick<ProgramApply, 'needs' | 'draft'>): number[] {
+  return [0, ...(ap.needs.length ? [1] : []), ...(ap.draft ? [2] : []), 3];
+}
+
+/**
+ * steps のうち、n の段階。その制度にない段階（下書きのひな形がない制度の「下書き」など、前の版の記録やアドレスが指すもの）なら、
+ * その前にある段階のうち、いちばん後ろ（それもなければ最初の段階）
+ */
+export function stepIn(steps: readonly number[], n: number): number {
+  let out = steps[0] ?? 0;
+  for (const s of steps) if (s <= n) out = s;
+  return out;
+}
+
+/**
+ * 提出の段階に、提出先の公式ページを開くボタンを出すか。受付が終わった制度（over）には出さない。https でなければ出さない。
+ * 画面の頭の1文（applyLead）も、これで「公式ページ」と言うかを決める（出さないページを案内すると言わない）
+ */
+export const submitLink = (ap: Pick<ProgramApply, 'url'>, over: boolean): boolean => !over && isHttps(ap.url);
+
+/** 下書きのひな形がある制度で、申請の準備が手伝うこと（applyLead と、チャットの答え） */
+export const DRAFT_HELP = '対象の確認から下書きまでを手伝います。';
+
+/**
+ * どの制度でも、申請の準備がすること（applyLead の、そろえるものの一覧・下書きのひな形・公式ページへのリンクのない制度の形）と、
+ * 制度によってあるもの。「このサイトについて」が言う
+ */
+export const APPLY_HELPS = '対象の確認を手伝い、提出先をご案内します。そろえるものの一覧と下書きのひな形は、その制度に用意があるときだけです。';
+
+/**
+ * 申請の準備の画面のリード（1行）。この制度で手伝えることだけを言う：下書きのひな形があれば「対象の確認から下書きまで」。
+ * なければ、下書きのことは言わず、対象の確認・そろえるものの一覧（あれば）・提出先の案内。提出の段階に公式ページを開くボタンを
+ * 出すときだけ「提出先の公式ページ」と言う（submitLink。受付が終わった制度（over）・https でないときは「提出先」）
+ */
+export function applyLead(ap: Pick<ProgramApply, 'needs' | 'draft' | 'url'>, over = false): string {
+  if (ap.draft) return `${DRAFT_HELP}提出は、ご本人が行います。`;
+  const what = ap.needs.length ? '対象の確認と、そろえるものの一覧' : '対象の確認';
+  return `${what}を手伝い、${submitLink(ap, over) ? '提出先の公式ページ' : '提出先'}をご案内します。提出は、ご本人が行います。`;
+}

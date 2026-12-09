@@ -23,15 +23,15 @@ import {
   type AskField,
   type CardCheck
 } from '../lib/find.ts';
-import type { Match } from '../lib/match.ts';
+import { confirmFor, type Match } from '../lib/match.ts';
 import type { PresetId } from '../lib/profile.ts';
 import { dayLabel } from '../lib/dates.ts';
 import { NEAR_DAYS, programKey } from '../lib/watch.ts';
 import { isHttps } from '../lib/updates.ts';
-import { useApp } from '../state/context.ts';
+import { useApp, useUi } from '../state/context.ts';
 import { routeHref } from '../state/route.ts';
 import type { Program, SourceLink } from '../types.ts';
-import { Dot, SrcLink } from './Bits.tsx';
+import { Dot } from './Bits.tsx';
 import { Ic, type IconName } from './Icons.tsx';
 import { KeepDates } from './KeepDates.tsx';
 import { DeadlineButton } from './WatchBits.tsx';
@@ -192,6 +192,22 @@ const uniqLinks = (list: readonly SourceLink[]): SourceLink[] => {
   return list.filter(l => isHttps(l.url) && !seen.has(l.url) && seen.add(l.url));
 };
 
+/**
+ * 公式のページへのリンク（新しいタブで開く）。形は components/Bits.tsx の SrcLink と同じで、新しいタブで開くことを
+ * お金の流れ・さがす・AIとつなぐと同じことば（.sr の「（新しいタブで開きます）」）で読み上げる。name は、カードの名前の要素のID
+ * （読み上げで、どの補助金・制度のリンクかが分かるように、説明に添える）。https でなければ出さない
+ */
+export function OfficialLink({ link, name }: { link: SourceLink; name?: string }) {
+  if (!isHttps(link.url)) return null;
+  return (
+    <a className="srcl" href={link.url} target="_blank" rel="noopener" aria-describedby={name}>
+      {link.name}
+      <Ic name="ext" />
+      <span className="sr">（新しいタブで開きます）</span>
+    </a>
+  );
+}
+
 /** 締切の札：「あと12日 12月15日 17時まで」。過ぎていれば「締切を過ぎました」。締切がなければ受付の状態 */
 export function DueChip({ p, today }: { p: Program; today: string }) {
   const due = dueOf(p, today);
@@ -263,6 +279,7 @@ export function CutPast({ p, today }: { p: Pick<Program, 'status' | 'deadline' |
  */
 export function ProgramCard({ p, m, today }: { p: Program; m: Match | null; today: string }) {
   const { store, chat, model } = useApp();
+  const { pf } = useUi();
   const uid = useId();
   const [allTicks, setAllTicks] = useState(false);
   const [pane, setPane] = useState<PaneId | null>(null);
@@ -272,7 +289,8 @@ export function ProgramCard({ p, m, today }: { p: Program; m: Match | null; toda
   const status = statusLine(p, today);
   const checks = m ? cardChecks(m, p) : [];
   const ticks = allTicks ? checks : checks.slice(0, CARD_TICKS);
-  const confirm = [...new Set(p.confirm ?? [])];
+  // 自分で確かめること：設定があれば、その人に出すものだけ（ほかの立場の人に向けたもの・設定で答えが出ているものは除く。lib/match.ts の confirmFor）
+  const confirm = confirmFor(p, pf);
   const sources = uniqLinks([...(p.sources ?? []), p.link]);
   const ap = p.apply;
   const PANE_NAME: Record<PaneId, string> = { crit: 'くわしい条件', confirm: '自分で確かめること', src: '公式ページ', how: '申請のしかた' };
@@ -340,7 +358,7 @@ export function ProgramCard({ p, m, today }: { p: Program; m: Match | null; toda
       <>
         <div className="fd-srcs">
           {sources.map(l => (
-            <SrcLink key={l.url} link={l} />
+            <OfficialLink key={l.url} link={l} name={nameId} />
           ))}
         </div>
         {p.checkedAt && (
@@ -361,7 +379,7 @@ export function ProgramCard({ p, m, today }: { p: Program; m: Match | null; toda
         <p>{`受付：${status}`}</p>
         {ap.url !== p.link.url && (
           <div className="fd-acts">
-            <SrcLink link={{ name: ap.urlName || ap.where, url: ap.url }} />
+            <OfficialLink link={{ name: ap.urlName || ap.where, url: ap.url }} name={nameId} />
           </div>
         )}
       </>
@@ -425,12 +443,12 @@ export function ProgramCard({ p, m, today }: { p: Program; m: Match | null; toda
             {cutPast ? '申請の準備をする（依頼済みの人）' : '申請の準備をする'}
           </button>
         )}
-        {p.deadline && p.deadline >= today && <DeadlineButton dkey={programKey(p.id)} />}
+        {p.deadline && p.deadline >= today && <DeadlineButton dkey={programKey(p.id)} name={nameId} />}
         <button className="btn btn-ghost" type="button" aria-describedby={nameId} onClick={() => void chat.ask(`「${p.name}」の対象になる条件を教えて`)}>
           <Ic name="spark" />
           条件をAIに確認
         </button>
-        <SrcLink link={p.link} />
+        <OfficialLink link={p.link} name={nameId} />
       </div>
       <div className="fd-tabs">
         {panes.map(([k, label]) => (

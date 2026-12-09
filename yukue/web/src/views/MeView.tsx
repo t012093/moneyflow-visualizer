@@ -14,6 +14,7 @@ import { saveBackupFile } from '../components/saveFile.ts';
 import { SaveNote, StaleLine, StaleText, unsavedNames, useStale } from '../components/Unsaved.tsx';
 import { AI_PROFILE_LOCAL, AI_PROFILE_NONE, AI_PROFILE_SWITCH, AIMS, ASTEPS, BFORM, INCOME, INDUSTRY, KIDS, KIND, KOYO, OFORM, PREFS, WORK } from '../content.ts';
 import { apiBase } from '../lib/api.ts';
+import { applySteps, stepIn } from '../lib/apply.ts';
 import { BACKUP_MAX_BYTES, backupSummary, readBackup, type BackupData } from '../lib/backup.ts';
 import { dateTimeLabel } from '../lib/dates.ts';
 import { AI_SEND_AFTER, aiSendNotes, profileForAi } from '../lib/aiProfile.ts';
@@ -525,7 +526,8 @@ export function MeView() {
               apps.map(({ p, rec }) => (
                 <button className="d-link" type="button" key={p.id} onClick={() => store.startApply(p.id)}>
                   <span className="d-link-t">{p.name}</span>
-                  <span className="d-link-m">{rec.done ? `${rec.done}に提出ずみ` : `準備中（${ASTEPS[rec.step] ?? ASTEPS[0]}）`}</span>
+                  {/* 段階の名前は、押して開く段階と同じ（記録の段階が、その制度に無い段階なら、その前の段階。lib/apply.ts の stepIn） */}
+                  <span className="d-link-m">{rec.done ? `${rec.done}に提出ずみ` : `準備中（${ASTEPS[p.apply ? stepIn(applySteps(p.apply), rec.step) : 0]}）`}</span>
                   <Ic name="chev" />
                 </button>
               ))

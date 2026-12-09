@@ -6,7 +6,7 @@
 .fd{overflow-wrap:anywhere}
 /* 見出し・リード・空のときの1行・設定の要約は、日本語の文節で折り返す（語の途中で切らない）。
    1つの文節が1行に入らないとき（狭い幅の長い制度の名前など）だけ、文節の中で折り返す（.fd の overflow-wrap:anywhere） */
-.fd .vt,.fd .lead,.fd .empty,.fd .pf-sum,.fd .state h2,.fd .state p{word-break:auto-phrase}
+.fd .vt,.fd .lead,.fd .empty,.fd .pf-sum,.fd .state h2,.fd .state p,.fd .f-l{word-break:auto-phrase}
 .fd [id]{scroll-margin-top:calc(var(--header-h) + env(safe-area-inset-top,0px) + 16px)}
 
 /* ---------- 段階の印（丸の中の形と色。文字の名前をかならず添える） ---------- */
@@ -119,6 +119,29 @@
 .fd-checked{font-size:12px;color:var(--ink-3)}
 .fd-checked b{font-weight:600;color:var(--ink-2)}
 
+/* 設定がまだの人への案内：1行にたたむ（押すと、説明と「自分の設定を入れる」「例でためす」が開く） */
+.fd .fd-invite{gap:0;padding:0;overflow:hidden}
+.fd-invite-t{display:flex;align-items:center;gap:6px;width:100%;min-height:44px;padding:8px 12px;text-align:left;font-size:13.5px;line-height:1.45;color:var(--ink)}
+.fd-invite-t b{flex:1 1 auto;min-width:0;font-weight:700;word-break:auto-phrase}
+.fd-invite-t .ic{width:16px;height:16px;flex:none;color:var(--accent)}
+.fd-invite-t .ic:last-child{color:var(--ink-2);transform:rotate(90deg)}
+.fd-invite-t[aria-expanded="true"] .ic:last-child{transform:rotate(-90deg)}
+.fd-invite-t:focus-visible{outline-offset:-3px;border-radius:14px}
+.fd-invite-b{display:grid;gap:10px;padding:0 12px 14px}
+/* 設定の要約の項目（「創業2年」と、そのあとの「・」）。行を変えるのは項目のあいだだけ（1行より長い項目だけ、その中で折り返す） */
+.fd-pf-i{display:inline-block;max-width:100%}
+.fd-invite-b[hidden]{display:none}
+
+/* 設定があるときの、めやすの1行と印の見かた：狭い画面では、何を開くかを言う1行にたたむ（広い画面では、はじめから開いておく） */
+.fd-notef{margin:0 0 10px;min-width:0}
+.fd-notef-t{display:inline-flex;align-items:center;gap:6px;min-height:32px;max-width:100%;padding:4px 0;text-align:left;font-size:12.5px;line-height:1.45;color:var(--ink-2)}
+.fd-notef-t span{min-width:0;word-break:auto-phrase}
+.fd-notef-t .ic{width:14px;height:14px;flex:none}
+.fd-notef-t .ic:last-child{transform:rotate(90deg)}
+.fd-notef-t[aria-expanded="true"] .ic:last-child{transform:rotate(-90deg)}
+.fd-notef-b{display:grid;gap:2px}
+.fd-notef-b[hidden]{display:none}
+.fd-notef-b .fd-legend{margin-bottom:0}
 /* 一覧の上の1行（めやすであること） */
 .fd-note{display:flex;align-items:flex-start;gap:6px;margin:0 0 6px;font-size:12px;color:var(--ink-2);max-width:80ch}
 /* アドレスの補助金（#find/補助金）を待っている・読めなかった・あとから届いたときの1行（見出しの下） */
@@ -130,8 +153,17 @@
 .fd-apply .apply-card{max-width:820px}
 /* 文の中の公式ページへのリンク（新しいタブで開く印つき） */
 .fd-apply .lnk.fd-ext .ic{width:13px;height:13px;margin-left:2px;vertical-align:-1px}
-/* 見出しの下の、受付が終わった・期限を過ぎたことの知らせ。段階の列とのあいだをあける */
+/* 段階の線のあとの、受付が終わった・期限を過ぎたことの知らせ。下の段階のカードとのあいだをあける */
 .fd-apply > .fd-why,.fd-apply > .fd-cutpast{max-width:820px;margin:0 0 18px}
+/* 段階の線（制度にある段階だけ：4つ・3つ・2つ）。名前は、ことばの途中で折り返さない（区切ってよい所は <wbr>） */
+.fd-apply .life.s3{grid-template-columns:repeat(3,minmax(0,1fr));max-width:420px;margin-bottom:18px}
+.fd-apply .life.s2{grid-template-columns:repeat(2,minmax(0,1fr));max-width:280px;margin-bottom:18px}
+.fd-apply .life button{word-break:keep-all}
+/* 段階の線のあとのリード（この制度で手伝えること） */
+.fd-apply .fd-apply-lead{margin:0 0 14px}
+/* 段階のカードのボタン（提出先の公式ページの名前が長いもの：「基本手当について（ハローワークインターネットサービス）を開く」）は、
+   狭い幅では折り返す（1行のままだと、カードとページが横にはみ出す） */
+.fd-apply .apply-card .d-act .btn{white-space:normal;max-width:100%;text-align:left;line-height:1.4;padding-block:6px}
 .fd-cnt{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 14px}
 .fd-cnt .big-n{font-variant-numeric:tabular-nums}
 .fd-meter{height:6px;border-radius:3px;background:var(--line-2);overflow:hidden;max-width:360px}
@@ -180,6 +212,16 @@
 .fd .f-save.fd-quiet{min-height:0;margin:0;padding:0;height:0;overflow:hidden}
 .fd-jg-state{padding-top:8px}
 .fd-jg-none{display:grid;gap:8px;justify-items:start}
+/* Jグランツの補助金のカード：同じ公募の制度の、締切より前の手順の期限（制度のカードと同じ札と文）と、その制度のカードへのリンク */
+.fd-jg-prog{display:flex;flex-wrap:wrap;align-items:center;gap:6px 14px;font-size:12.5px;min-width:0}
+.fd-jg-prog .fd-cutpast{flex:1 1 100%}
+/* 手順の期限を過ぎたもの（依頼済みの人だけ）：制度のカードの期限を過ぎたものと同じ地の色。丸い印は、しくじり（赤）ではなく、
+   申し込める人が限られることの色（「受付前」「条件しだい」と同じ注意の色） */
+.fd .prog.fd-jg.held{background:var(--surface-2)}
+.fd .st.held::before{background:var(--warn)}
+/* アドレスで指した補助金（「この補助金」。形はウォッチの「この案件」）：一覧の上に1枚だけ。カードの上の辺に、指したものの色 */
+.fd .fd-jg-here{margin-bottom:18px}
+.fd .prog.fd-jg.here{box-shadow:inset 0 3px 0 var(--accent)}
 .fd-load{display:grid;gap:8px;padding:10px 12px;border-radius:10px;background:var(--accent-wash);font-size:13px}
 .fd-load.bad{background:var(--surface-2)}
 .fd-load.bad .fd-why .ic{color:var(--seal)}
@@ -209,6 +251,20 @@
   .fd .fd-ticks{gap:2px}
   /* 選択欄の文字が切れないように、1列にする */
   .fd-me .f-row{grid-template-columns:minmax(0,1fr)}
+  /* 表示の切りかえ・立場・段階の札は、それぞれ1行に並べ、入りきらない分は、その行の中で横に送る
+     （最初の画面に制度のカードが見えるように。ページは横にはみ出さない。押すものの大きさは変えない。
+     フォーカスの枠が切れないように、行のまわりに枠の分だけ余白をとる） */
+  .fd .ctrl > .seg.wrap,.fd .ctrl > .chips,.fd .fd-chips{flex-wrap:nowrap;overflow-x:auto;overscroll-behavior-x:contain;scrollbar-width:thin;min-width:0;max-width:100%}
+  .fd .ctrl > .chips,.fd .fd-chips{flex:1 1 100%;padding-block:4px;margin-block:-4px}
+  .fd .ctrl > .seg.wrap > *,.fd .ctrl > .chips > *,.fd .fd-chips > *{flex:none}
+  .fd .ctrl > .seg.wrap > :focus-visible,.fd .ctrl > .chips > :focus-visible,.fd .fd-chips > :focus-visible{outline-offset:-3px}
+  .fd .fd-notef-t{min-height:44px}
+  /* 設定の行は、名前・要約・「変更する」を文のように続けて並べる（要約の前後で行を変えない） */
+  .fd .pf-bar{display:block}
+  .fd .pf-bar .pf-sum{display:inline}
+  .fd .pf-sum .ic{width:16px;height:16px;vertical-align:-3px;margin-right:6px}
+  .fd .pf-sum b{margin-right:8px}
+  .fd .pf-bar .lnk{margin-left:10px;vertical-align:middle}
 }
 @media (prefers-reduced-motion:reduce){
   .fd *{scroll-behavior:auto}

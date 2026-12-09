@@ -1,8 +1,8 @@
 /**
- * 制度をさがす：合う制度の並べ方、段階ごとの数、「答えると分かること」、カードに出す条件の並べ方、締切。
+ * 制度をさがす：合う制度とすべての制度の並べ方、段階ごとの数、「答えると分かること」、カードに出す条件の並べ方、締切。
  * どれも純粋な関数（「きょう」は引数で受け取る）。判定そのものは match.ts（制度のデータの rules）が行う。
  */
-import { LV, type MatchLevel } from '../content.ts';
+import { LV, type AudId, type MatchLevel } from '../content.ts';
 import type { Program } from '../types.ts';
 import { daysBetween } from './dates.ts';
 import type { Match, ProgramMatch, RuleCheck } from './match.ts';
@@ -167,24 +167,47 @@ const dueRank = (p: Program, today: string): number => (isOver(p, today) ? 3 : i
 const actBy = (p: Program, today: string): string => cutoffOf(p, today).next?.date ?? p.deadline ?? '';
 
 /**
- * 合う制度の並べ方：段階の順（対象の可能性が高い → … → 対象外の見込み）、
- * 同じ段階のなかでは締切の近い順（受付が終わったもの・締切を過ぎたものは、その段階のいちばん後ろ）、そのあとはデータの順。
+ * 制度の並べ方の決まり（ここだけ）：group の順（合う制度の一覧では段階。すべての制度の一覧では、どれも同じ）、
+ * 同じ group のなかでは締切の近い順（受付が終わったもの・締切を過ぎたものは、そのいちばん後ろ。dueRank）、そのあとはデータの順。
+ * 同じものどうしは、渡した順のまま
  */
-export function orderMatches(list: readonly ProgramMatch[], today: string): ProgramMatch[] {
+function byDue<T>(list: readonly T[], today: string, prog: (x: T) => Program, group: (x: T) => number): T[] {
   return list
-    .map((x, i) => ({ x, i, r: dueRank(x.p, today) }))
+    .map((x, i) => ({ x, i, g: group(x), r: dueRank(prog(x), today) }))
     .sort((a, b) => {
-      const lv = LV[a.x.m.lv].o - LV[b.x.m.lv].o;
-      if (lv) return lv;
+      if (a.g !== b.g) return a.g - b.g;
       if (a.r !== b.r) return a.r - b.r;
       if (a.r === 0) {
-        const da = actBy(a.x.p, today);
-        const db = actBy(b.x.p, today);
+        const da = actBy(prog(a.x), today);
+        const db = actBy(prog(b.x), today);
         if (da !== db) return da < db ? -1 : 1;
       }
       return a.i - b.i;
     })
     .map(y => y.x);
+}
+
+/**
+ * 合う制度の並べ方：段階の順（対象の可能性が高い → … → 対象外の見込み）、
+ * 同じ段階のなかでは締切の近い順（受付が終わったもの・締切を過ぎたものは、その段階のいちばん後ろ）、そのあとはデータの順。
+ */
+export function orderMatches(list: readonly ProgramMatch[], today: string): ProgramMatch[] {
+  return byDue(list, today, x => x.p, x => LV[x.m.lv].o);
+}
+
+/**
+ * 立場でえらんだ「すべての制度」の一覧（'all' はすべて）。並べ方は、合う制度の一覧の1つの段階のなかと同じ
+ * （締切の近い順 → 締切のないもの → 先の手順の期限を過ぎたもの → 受付が終わったもの。そのあとはデータの順）。
+ * 「制度をさがす」の一覧と、チャットの「〜が使える制度は？」の答え（chat/local.ts）は、どちらもこれを使う
+ * （答えの件数とはじめの5件が、答えのボタンで開く一覧と同じになるように）
+ */
+export function programsFor<P extends Program>(programs: readonly P[], aud: AudId, today: string): P[] {
+  return byDue(
+    programs.filter(p => aud === 'all' || p.aud.includes(aud)),
+    today,
+    p => p,
+    () => 0
+  );
 }
 
 /** いま受付中として数えるもの（受付が終わった・締切を過ぎた・先の手順の期限を過ぎた、のどれでもない） */

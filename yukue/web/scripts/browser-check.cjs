@@ -1384,7 +1384,12 @@ async function run() {
       check(where, '立場で絞る', (await names()).length === data.programs.filter(p => p.aud.includes('npo')).length, await names());
       await page.click('#v-find .chips[aria-label="立場"] button:has-text("すべて")');
       check(where, '制度をさがす：「サンプル」と書かない', !(await text('#v-find')).includes('サンプル'), undefined);
-      // 例でためす：子育て中の会社員
+      // 例でためす：子育て中の会社員（設定がまだの人への案内は、狭い画面（760px 未満）では1行にたたんであるので、開いてから押す。
+      // 広い画面では、はじめから開いている）
+      if (size.width < 760) {
+        check(where, '設定がないときの案内は、1行にたたんである（押すと開く）', (await page.locator('#v-find .fd-invite-t[aria-expanded="false"]').count()) === 1 && !(await page.locator('#v-find .fd-invite-b').isVisible()), undefined);
+        await page.click('#v-find .fd-invite-t');
+      } else check(where, '設定がないときの案内は、広い画面でははじめから開いている（押すとたためる）', (await page.locator('#v-find .fd-invite-t[aria-expanded="true"]').count()) === 1 && (await page.locator('#v-find .fd-invite-b').isVisible()), undefined);
       await page.click('#v-find button:has-text("例でためす：子育て中の会社員")');
       await page.waitForSelector('#v-find .seg button[aria-pressed="true"]:has-text("あなたに合う制度")');
       const person = await names();
@@ -1600,18 +1605,61 @@ async function run() {
       // Jグランツ
       await go('find');
       await page.click('#v-find .seg button:has-text("受付中の補助金（Jグランツ）")');
+      // 同じ公募の、人が確かめた制度（制度のデータが、その補助金のページを書いていて、締切が同じ日。画面の lib/callProgram.ts の grantProgram）の、
+      // 締切より前の手順の期限を過ぎた補助金も、Jグランツの締切までは一覧と数に入れる（ホーム・さがす・このサイトについて・AIのサーバーと同じ数）。
+      // そのカードの札と文は、制度のカードと同じ（「依頼済みの人だけ」と、締め切られたことの文。画面の lib/jgrants.ts の held）で、制度のカードへのリンクがある
+      const JG_PAGE_ID = /^https:\/\/(?:(?:www\.)?jgrants-portal\.go\.jp\/subsidy|api\.jgrants-portal\.go\.jp\/exp\/v\d+\/public\/subsidies\/id)\/([A-Za-z0-9]+)(?:[/?#]|$)/;
+      const jgPageIdsOf = p => {
+        const own = (JG_PAGE_ID.exec((p.link && p.link.url) || '') || [])[1];
+        return own ? [own] : [...new Set((p.sources || []).map(x => (JG_PAGE_ID.exec(x.url || '') || [])[1]).filter(Boolean))];
+      };
+      const jgHeldProgOf = g =>
+        data.programs.find(p => p.status !== 'closed' && !!g.end && p.deadline === g.end && p.deadline >= today && jgPageIdsOf(p).includes(g.id) && (p.cutoffs || []).some(c => c.date < today)) || null;
       const open = listedGrants(data, today);
+      const jgHeld = open.filter(g => jgHeldProgOf(g));
+      // 一覧のカード（アドレスで指した「この補助金」のカードは数えない）
+      const LISTED = '#v-find > .progs > .prog';
       if (!open.length) {
         // 1件も集まっていないのか、集めたが受付中のものがないのかを分けて言う
         const none = await text('#v-find .fd-jg-none .empty');
         const want = data.jgrants.items.length ? `補助金${data.jgrants.items.length.toLocaleString('ja-JP')}件のうち、いま受付中のものはありません` : '補助金は、0件でした';
         check(where, 'Jグランツ：受付中のものが無いときの表示', none.includes(want) && (await count('#v-find .fd-jg-none a.srcl[href="https://www.jgrants-portal.go.jp/"]')) === 1, none);
       } else {
-        check(where, 'Jグランツ：60件まで出す', (await count('#v-find .prog')) === Math.min(60, open.length), { got: await count('#v-find .prog'), open: open.length });
+        check(where, 'Jグランツ：60件まで出す', (await count(LISTED)) === Math.min(60, open.length), { got: await count(LISTED), open: open.length });
         check(where, 'Jグランツ：件数', (await text('#v-find .ctrl [role="status"]')) === `${open.length.toLocaleString('ja-JP')}件`, await text('#v-find .ctrl [role="status"]'));
+        if (!jgHeld.length) skip(where, 'Jグランツ：同じ公募の制度の手順の期限を過ぎたものは、一覧と数に入れたまま、札と文が制度のカードと同じ', `${today} に、制度の手順の期限を過ぎた補助金が、データに無い`);
+        for (const g of jgHeld) {
+          const p = jgHeldProgOf(g);
+          const cut = [...p.cutoffs].filter(c => c.date < today).sort((a, b) => (a.date < b.date ? -1 : 1)).pop();
+          const mdOf = ymd => `${Number(ymd.slice(5, 7))}月${Number(ymd.slice(8, 10))}日`;
+          const flatOf = t => (t || '').replace(/\s+/g, '');
+          // その補助金の題で絞る（締切の近い順の最初の60件に入るとは限らないので）。絞ったあとの画面にだけあるもの（そのカード）を待つ
+          await page.fill('#jgQ', g.title);
+          const sel = `${LISTED}[id="jg-${g.id}"]`;
+          await page.waitForSelector(sel, { timeout: 5000 }).catch(() => undefined);
+          const jc = (await count(sel))
+            ? {
+                st: flatOf(await text(`${sel} .prog-top .st`)),
+                held: await page.locator(sel).evaluate(el => el.classList.contains('held')),
+                past: (await count(`${sel} .fd-cutpast`)) ? flatOf(await text(`${sel} .fd-cutpast`)) : '',
+                link: await count(`${sel} a.lnk[href="#find/${encodeURIComponent(p.id)}"]`)
+              }
+            : null;
+          check(
+            where,
+            `Jグランツ：同じ公募の制度（${p.id}）の手順の期限を過ぎた補助金（${g.id}）は、一覧と数に入れたまま、札と文が制度のカードと同じで、制度のカードへのリンクがある`,
+            !!jc &&
+              jc.held &&
+              jc.st === flatOf(`依頼済みの人だけ ・ ${mdOf(g.end)}まで`) &&
+              jc.past === flatOf(`${cut.what}は${mdOf(cut.date)}で締め切られました。すでに依頼した人だけが申請できます。`) &&
+              jc.link === 1,
+            jc
+          );
+          await page.fill('#jgQ', '');
+        }
         const links = await page.locator('#v-find .prog a.srcl').evaluateAll(as => as.map(a => a.getAttribute('href')));
         check(where, 'Jグランツ：リンクは https だけ', links.length > 0 && links.every(h => h.startsWith('https://')), links.slice(0, 2));
-        const card = await page.locator('#v-find .prog').first().innerText();
+        const card = await page.locator(LISTED).first().innerText();
         check(where, 'Jグランツ：上限額と締切', /上限 [\d,.]+(万|億)|上限額の記載なし/.test(card) && /締切\s*((\d+年)?\d+月\d+日（(あと\d+日|きょうまで)）|記載なし)/.test(card), card.slice(0, 200));
         const areas = await page.locator('#jgArea option').allInnerTexts();
         check(where, 'Jグランツ：地域の選択肢はデータから作る', areas.length >= 2 && areas[0] === 'すべての地域', areas.slice(0, 5));
@@ -1619,18 +1667,18 @@ async function run() {
         await page.selectOption('#jgArea', area);
         const parts = g => (g.area || '').split(/[/／、,，]/).map(s => s.trim());
         const inArea = open.filter(g => parts(g).includes(area)).length;
-        check(where, `Jグランツ：地域「${area}」で絞る`, (await count('#v-find .prog')) === Math.min(60, inArea), { got: await count('#v-find .prog'), inArea });
+        check(where, `Jグランツ：地域「${area}」で絞る`, (await count(LISTED)) === Math.min(60, inArea), { got: await count(LISTED), inArea });
         await page.selectOption('#jgArea', '');
         const word = open[0].title.replace(/[【】「」（）()\[\]［］]/g, ' ').split(/\s+/).filter(w => w.length >= 3)[0] || open[0].title.slice(0, 3);
         await page.fill('#jgQ', word);
         const hit = open.filter(g => norm(`${g.title}\n${g.area}`).includes(norm(word))).length;
-        check(where, `Jグランツ：キーワード「${word}」で絞る`, (await count('#v-find .prog')) === Math.min(60, hit), { got: await count('#v-find .prog'), hit });
+        check(where, `Jグランツ：キーワード「${word}」で絞る`, (await count(LISTED)) === Math.min(60, hit), { got: await count(LISTED), hit });
         await page.fill('#jgQ', 'このことばはどこにもないはず');
         check(where, 'Jグランツ：合うものがないとき', (await text('#v-find .empty')) === 'この条件に合う補助金は、いまのところありません。', undefined);
         await page.fill('#jgQ', '');
         if (open.length > 60) {
           await page.click('#v-find .feed-more button');
-          check(where, 'Jグランツ：もっと見る', (await count('#v-find .prog')) === Math.min(120, open.length), await count('#v-find .prog'));
+          check(where, 'Jグランツ：もっと見る', (await count(LISTED)) === Math.min(120, open.length), await count(LISTED));
         }
         await noOverflow('find（Jグランツ）');
         await shot('find-jgrants');

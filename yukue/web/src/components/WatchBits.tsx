@@ -97,17 +97,21 @@ export function WatchButton({ id }: { id: string }) {
   );
 }
 
-/** 「締切をウォッチ／ウォッチ中」。dkey は jg:… / up:… / prog:… */
-export function DeadlineButton({ dkey }: { dkey: string }) {
+/**
+ * 「締切をウォッチ／ウォッチ中」。dkey は jg:… / up:… / prog:…。
+ * name は、カードの名前の要素のID（読み上げで、どの補助金・制度のボタンかが分かるように、説明に添える。制度のカードと同じ）
+ */
+export function DeadlineButton({ dkey, name }: { dkey: string; name?: string }) {
   const { store } = useApp();
   const st = useUi();
   const kept = useWatchKept().deadline(dkey);
   const { act, describedBy, notes } = useEntry(kept);
   // st を読むのは、ウォッチが変わったときに描き直すため
   const on = st.watch.deadlines.length > 0 && store.isDeadlineWatched(dkey);
+  const desc = [name, describedBy].filter(Boolean).join(' ') || undefined;
   return (
     <>
-      <button className="btn btn-ghost" type="button" aria-pressed={on} aria-describedby={describedBy} onClick={() => act(() => store.toggleDeadline(dkey))}>
+      <button className="btn btn-ghost" type="button" aria-pressed={on} aria-describedby={desc} onClick={() => act(() => store.toggleDeadline(dkey))}>
         <Ic name={on ? 'check' : 'clock'} />
         {on ? watchingLabel(kept) : '締切をウォッチ'}
       </button>

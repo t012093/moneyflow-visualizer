@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { matter, program, update } from '../test/fixtures.ts';
 import type { CalendarEntry, JGrant, Program, UpdateItem } from '../types.ts';
-import { callProgram } from './callProgram.ts';
-import { areaLabel, areaParts, filterJGrants, jgrantAreas, jgrantPhase, jgrantProcedureCount, jgrantStatus } from './jgrants.ts';
+import { callProgram, grantProgram } from './callProgram.ts';
+import { areaLabel, areaParts, filterJGrants, isListedGrant, jgrantAreas, jgrantPhase, jgrantProcedureCount, jgrantStatus } from './jgrants.ts';
 import {
   AI_MARK_TEXT,
   aiWritten,
@@ -294,6 +294,54 @@ describe('Jグランツの受付中の補助金', () => {
     expect(list.map(x => jgrantPhase(x, '2026-11-24'))).toEqual(['open', 'open', 'open', 'closed', 'open', 'soon']);
     expect(jgrantPhase(list[4]!, '2026-11-25')).toBe('closed');
     expect(jgrantPhase(list[5]!, '2026-12-01')).toBe('open');
+  });
+
+  describe('同じ公募の、人が確かめた制度（grantProgram）があれば、その制度と同じ状態とことば', () => {
+    // 持続化補助金＜創業型＞第4回：Jグランツの補助金のページを、制度がもとにしたページにしている。締切12月15日、様式4の発行依頼は12月4日まで
+    const JG = 'https://www.jgrants-portal.go.jp/subsidy/a0WfQ000003kEuHUAU';
+    const cutoffs = [{ date: '2026-12-04', what: '事業支援計画書（様式4）の発行依頼' }];
+    const prog = program({ id: 'jizoku-p', status: 'open', deadline: '2026-12-15', cutoffs, link: { name: '事務局', url: 'https://r6.jizokukahojokin.info/sogyo/' }, sources: [{ name: 'Jグランツ', url: JG }] });
+    const grant = g({ id: 'a0WfQ000003kEuHUAU', title: '小規模事業者持続化補助金＜創業型＞ 第4回受付締切', start: '2026-11-05', end: '2026-12-15', url: JG });
+    // 題が似ているだけの、ほかの補助金（ページがちがう）と、同じページでも締切のちがう回
+    const lookalike = g({ id: 'other-jizoku', title: '小規模事業者持続化補助金＜創業型＞ 第5回受付締切', end: '2026-12-15' });
+    const items = [...list, grant, lookalike];
+    const src = { watchIndex: buildWatchIndex({ updates: [], jgrants: items, jgrantsAt: '', updatesAt: '', programs: [prog] }), programs: [prog] };
+    const progOf = (x: JGrant) => grantProgram(x, src);
+
+    it('結ぶのは、制度のデータにある同じJグランツのページで、締切が同じ回のものだけ（題が似ているだけでは結ばない）', () => {
+      expect(grantProgram(grant, src)?.id).toBe('jizoku-p');
+      expect(grantProgram(lookalike, src)).toBeNull();
+      expect(grantProgram({ ...grant, end: '2027-02-27' }, src)).toBeNull();
+      expect(list.map(progOf)).toEqual(list.map(() => null));
+    });
+
+    it('手順の期限の前は受付中のまま。期限を過ぎたら「依頼済みの人だけ」（held）', () => {
+      expect(jgrantPhase(grant, '2026-12-04', progOf(grant))).toBe('open');
+      expect(jgrantPhase(grant, '2026-12-05', progOf(grant))).toBe('held');
+      expect(jgrantPhase(grant, '2026-12-15', progOf(grant))).toBe('held');
+      expect(jgrantPhase(grant, '2026-12-16', progOf(grant))).toBe('closed');
+      // 制度を渡さなければ、Jグランツに載っている状態のまま
+      expect(jgrantPhase(grant, '2026-12-05')).toBe('open');
+      // 制度が受付を終えていれば、Jグランツの締切の前でも終わり
+      expect(jgrantPhase(grant, '2026-12-05', { ...prog, status: 'closed' })).toBe('closed');
+    });
+
+    it('一覧と数：期限を過ぎた補助金も、Jグランツの締切までは一覧に並べて数える（どの画面の数も、AIのサーバーの数え方と同じ）。札だけが「依頼済みの人だけ」', () => {
+      for (const day of ['2026-12-04', '2026-12-05', '2026-12-15']) {
+        expect(isListedGrant(grant, day), day).toBe(true);
+        expect(ids(filterJGrants(items, { query: '持続化', area: '' }, day)), day).toEqual(['a0WfQ000003kEuHUAU', 'other-jizoku']);
+      }
+      expect(isListedGrant(grant, '2026-12-16')).toBe(false);
+      expect(ids(filterJGrants(items, { query: '持続化', area: '' }, '2026-12-16'))).toEqual([]);
+    });
+
+    it('札のことばは、制度のカードと同じ（lib/find.ts の statusWord）', () => {
+      expect(jgrantStatus(grant, '2026-12-05', progOf(grant))).toEqual({ cls: 'held', text: '依頼済みの人だけ ・ 12月15日まで' });
+      expect(jgrantStatus(grant, '2026-12-04', progOf(grant))).toEqual({ cls: 'open', text: '受付中 ・ 12月15日まで' });
+      expect(jgrantStatus(lookalike, '2026-12-05', progOf(lookalike))).toEqual({ cls: 'open', text: '受付中 ・ 12月15日まで' });
+      // 制度のデータが受付を終えたと言うときは、Jグランツの締切の前でも、制度のカードと同じ「受付終了」
+      expect(jgrantStatus(grant, '2026-12-05', { ...prog, status: 'closed' })).toEqual({ cls: 'held', text: '受付終了' });
+    });
   });
 });
 

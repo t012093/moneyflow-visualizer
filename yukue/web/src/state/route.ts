@@ -6,6 +6,7 @@
  *   #payee/7010005013337       1つの支出先（法人番号）
  *   #search/%E7%9C%81%E3%82%A8%E3%83%8D   さがすことば（encodeURIComponent したもの）
  *   #projects/q=...&m=m24      条件つきの一覧（URLSearchParams の形）
+ *   #apply/jizoku-p/needs      申請の準備の、1つの段階（applyArg・applyArgOf。段階のない #apply/制度 も使える）
  *
  * arg は、URL に書かれたままの文字列で持つ（% の形のまま）。読むときは argText / argParams を、
  * 作るときは textArg / paramsArg を使う。こうしておくと、条件の中に & や = が入っても壊れない。
@@ -55,6 +56,32 @@ export function textArg(text: string): string {
 /** arg を、名前つきの条件として読む（q=...&m=...） */
 export function argParams(arg: string): URLSearchParams {
   return new URLSearchParams(arg);
+}
+
+/**
+ * 申請の準備の段階の、アドレスでの名前（#apply/制度/段階）。並びは content.ts の ASTEPS と同じ
+ * （0：対象の確認、1：そろえるもの、2：下書き、3：提出）
+ */
+export const APPLY_STEP_KEYS = ['check', 'needs', 'draft', 'submit'] as const;
+
+/**
+ * 申請の準備のアドレスの arg。段階（ASTEPS の番号）を渡せば「制度/段階」、渡さなければ制度だけ（#apply/制度。前からの形）。
+ * 制度のIDは textArg で書くので、「/」は %2F になり、段階との区切りの「/」とまざらない
+ */
+export function applyArg(id: string, step: number | null = null): string {
+  const key = step == null ? undefined : APPLY_STEP_KEYS[step];
+  return key ? `${textArg(id)}/${key}` : textArg(id);
+}
+
+/**
+ * 申請の準備のアドレスの arg を、制度のIDと段階（ASTEPS の番号）に分ける。段階が書いていない・知らない名前なら null
+ * （どの段階を出すかは、ApplyView が決める）
+ */
+export function applyArgOf(arg: string): { id: string; step: number | null } {
+  const cut = arg.indexOf('/');
+  if (cut < 0) return { id: argText(arg), step: null };
+  const step = (APPLY_STEP_KEYS as readonly string[]).indexOf(arg.slice(cut + 1));
+  return { id: argText(arg.slice(0, cut)), step: step < 0 ? null : step };
 }
 
 /** 名前つきの条件を arg にする。空の値は書かない。並びは渡した順 */
