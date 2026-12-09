@@ -95,7 +95,7 @@ async function readJson(req: IncomingMessage, max: number): Promise<Body> {
   try {
     return { ok: true, value: JSON.parse(Buffer.concat(chunks).toString('utf8')) };
   } catch {
-    return { ok: false, status: 400, code: 'invalid_request', message: '送られた内容が JSON として読めません。' };
+    return { ok: false, status: 400, code: 'invalid_request', message: '送られた内容を読み取れませんでした。' };
   }
 }
 

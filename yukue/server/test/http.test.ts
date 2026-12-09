@@ -133,6 +133,10 @@ describe('HTTP', () => {
     assert.equal(((await bad.json()) as { error: { code: string } }).error.code, 'invalid_request');
     const notJson = await post(s.base + '/api/chat', '{"messages":', {});
     assert.equal(notJson.status, 400);
+    // 読めない本文を断る文も、そのまま画面に出せる文（形式の名前を入れない）
+    const notJsonErr = ((await notJson.json()) as { error: { code: string; message: string } }).error;
+    assert.equal(notJsonErr.code, 'invalid_request');
+    assert.doesNotMatch(notJsonErr.message, /[A-Za-z]|形/);
     const type = await fetch(s.base + '/api/chat', { method: 'POST', headers: { 'content-type': 'text/plain' }, body: 'x' });
     assert.equal(type.status, 415);
     const big = await post(s.base + '/api/chat', { messages: [{ role: 'user', text: 'あ'.repeat(30000) }] });

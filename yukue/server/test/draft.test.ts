@@ -113,6 +113,13 @@ test('下書き：受け取るものの確かめ', () => {
   assert.equal(long.ok ? 0 : long.status, 413);
   const many = validateDraftRequest({ programId: 'jizoku-p', answers: Object.fromEntries(Array.from({ length: 11 }, (_, i) => ['k' + i, 'a'])) }, lim);
   assert.equal(many.ok ? 0 : many.status, 413);
+  // 断るときの文は、そのまま画面に出せる文（項目の名前や英字を入れず、どこが読めなかったかをふつうのことばで言う）
+  for (const body of [null, [], { programId: '../x' }, { programId: 'jizoku-p', answers: [] }, { programId: 'jizoku-p', answers: { 'q 1': 'a' } }, { programId: 'jizoku-p', answers: { q1: 1 } }, { programId: 'jizoku-p', profile: 1 }]) {
+    const r = validateDraftRequest(body, lim);
+    assert.equal(r.ok ? 0 : r.status, 400, JSON.stringify(body));
+    assert.doesNotMatch(r.ok ? '' : r.message, /[A-Za-z]|形/, JSON.stringify(body));
+  }
+  for (const r of [long, many]) assert.doesNotMatch(r.ok ? '' : r.message, /[A-Za-z]/);
   const ok = validateDraftRequest({ programId: 'jizoku-p', answers: { q1: ' a ', q2: '' }, profile: ' 個人事業主 ' }, lim);
   assert.ok(ok.ok);
   assert.deepEqual(ok.value, { programId: 'jizoku-p', answers: { q1: 'a' }, profile: '個人事業主' });
