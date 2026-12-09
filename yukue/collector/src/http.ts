@@ -97,6 +97,21 @@ const V4_INSIDE: [string, number][] = [
   ['172.16.0.0', 12], ['192.168.0.0', 16], ['198.18.0.0', 15], ['224.0.0.0', 3]
 ];
 
+/** IPv6 のアドレス（isIP が 6 と答えたもの）を、16ビットずつの8つの数にする。末尾に IPv4 を書いた形も読む。 */
+function v6(a: string): number[] {
+  let s = a;
+  const tail = /(\d+\.\d+\.\d+\.\d+)$/.exec(s)?.[1];
+  if (tail) {
+    const n = v4(tail);
+    s = `${s.slice(0, -tail.length)}${Math.floor(n / 65536).toString(16)}:${(n % 65536).toString(16)}`;
+  }
+  const [head = '', rest] = s.split('::');
+  const h = head ? head.split(':') : [];
+  if (rest === undefined) return h.map(p => parseInt(p, 16));
+  const r = rest ? rest.split(':') : [];
+  return [...h, ...Array<string>(8 - h.length - r.length).fill('0'), ...r].map(p => parseInt(p, 16));
+}
+
 /** 手元やネットワークの内側を指すアドレスか（IPv4・IPv6）。 */
 export function isInsideAddress(ip: string): boolean {
   const a = ip.replace(/^\[|\]$/g, '').toLowerCase();
@@ -105,12 +120,17 @@ export function isInsideAddress(ip: string): boolean {
     return V4_INSIDE.some(([base, bits]) => Math.floor(n / 2 ** (32 - bits)) === Math.floor(v4(base) / 2 ** (32 - bits)));
   }
   if (isIP(a) !== 6) return true;
-  // IPv4 をそのまま中に入れた形（::ffff:127.0.0.1 など）は、中の IPv4 で決める
-  const mapped = /^(?:::ffff:|::)(\d+\.\d+\.\d+\.\d+)$/.exec(a)?.[1];
-  if (mapped) return isInsideAddress(mapped);
-  if (a === '::' || a === '::1') return true;
-  // fc00::/7（内側）、fe80::/10（リンクローカル）、ff00::/8（マルチキャスト）
-  return /^f[cd]/.test(a) || /^fe[89ab]/.test(a) || /^ff/.test(a);
+  const w = v6(a);
+  const zero = (from: number, to: number) => w.slice(from, to).every(x => x === 0);
+  // IPv4 を中に入れた形は、中の IPv4 で決める。::ffff:127.0.0.1 と ::ffff:7f00:1（同じもの）、::127.0.0.1、
+  // ::ffff:0:127.0.0.1、64:ff9b::127.0.0.1（NAT64）。:: と ::1 も、この形として内側になる（0.0.0.0/8）
+  const embedded =
+    (zero(0, 5) && (w[5] === 0xffff || w[5] === 0)) || (zero(0, 4) && w[4] === 0xffff && w[5] === 0) || (w[0] === 0x64 && w[1] === 0xff9b && zero(2, 6));
+  if (embedded) return isInsideAddress(`${w[6]! >> 8}.${w[6]! & 255}.${w[7]! >> 8}.${w[7]! & 255}`);
+  // 6to4（2002::/16）は、2つ目と3つ目の数に IPv4 を入れている
+  if (w[0] === 0x2002) return isInsideAddress(`${w[1]! >> 8}.${w[1]! & 255}.${w[2]! >> 8}.${w[2]! & 255}`);
+  // fc00::/7（内側）、fe80::/10（リンクローカル）、fec0::/10（以前の内側）、ff00::/8（マルチキャスト）
+  return (w[0]! & 0xfe00) === 0xfc00 || (w[0]! & 0xffc0) === 0xfe80 || (w[0]! & 0xffc0) === 0xfec0 || (w[0]! & 0xff00) === 0xff00;
 }
 
 /** 内側のネットワークで使われる名前（手元、ドットのない名前、.local など）。 */

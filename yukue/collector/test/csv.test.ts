@@ -51,4 +51,8 @@ test('ZIP の中の CSV を読む。CSV が1つでないもの、ZIP でない�
   assert.throws(() => csvFromZip(zipSync({ 'a.txt': strToU8('x\n') }), '1-2'), /0個/);
   assert.throws(() => csvFromZip(strToU8('<html>メンテナンス中</html>'), '2-1 予算・執行_サマリ'), /2-1 予算・執行_サマリ の ZIP を開けません/);
   assert.throws(() => csvFromZip(zipSync({ 'a.csv': new Uint8Array([0x82, 0xa0, 0x0a]) }), '5-1'), /UTF-8 として読めません/);
+  // ほどいたあとが上限を超える CSV は、ほどく前に止める（ZIP に書かれた大きさで見る）
+  const big = zipSync({ 'a.csv': strToU8('見出し\n' + 'あ'.repeat(4000)) });
+  assert.throws(() => csvFromZip(big, '5-1', 1000), /5-1 の CSV は、ほどくと \d+ バイトになり、上限（1000 バイト）を超えます/);
+  assert.equal(csvFromZip(big, '5-1', 100_000).rows.length, 1);
 });
