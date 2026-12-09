@@ -184,6 +184,28 @@ test('議案：前の国会から持ち越した議員立法。付託の日付�
   assert.ok(item.importance < fresh.importance);
 });
 
+/** 衆議院で結果の欄にことばが入った法案（結果の欄のことばと、一覧の状態は、ここで仮に入れたもの。どんなことばでも文がくずれないことを見る） */
+const decidedIn = (note: string, status: string) => billToItem(row({ title: '〇〇法の一部を改正する法律案', status }), {
+  衆議院議案受理年月日: '令和 8年10月 9日',
+  ...(note === '空' ? {} : { '衆議院審議終了年月日／衆議院審議結果': `令和 8年11月 6日／${note}` })
+}, NOW).summary;
+
+test('議案：経過のページの結果の欄にどんなことばが入っても、説明の文はくずれない（「されました」は付けられることばだけ。いまの状態も、審議中だけ「いまは…です。」）', () => {
+  assert.equal(decidedIn('可決', '参議院で審議中'), '内閣提出の法案です。10月9日に提出、11月6日に衆議院で可決されました。いまは参議院で審議中です。');
+  assert.equal(decidedIn('否決', '本院議了'), '内閣提出の法案です。10月9日に提出、11月6日に衆議院で否決されました。いまの状況は「本院議了」です。');
+  assert.equal(decidedIn('修正', '参議院で審議中'), '内閣提出の法案です。10月9日に提出、11月6日に衆議院で修正されました。いまは参議院で審議中です。');
+  // 結果の欄が日付だけなら「議決」
+  assert.equal(decidedIn('', '参議院で審議中'), '内閣提出の法案です。10月9日に提出、11月6日に衆議院で議決されました。いまは参議院で審議中です。');
+  // 「されました」を付けられないことばには「となりました」（前は「閉会中審査されました」「審議未了されました」と書いていた）
+  assert.equal(decidedIn('閉会中審査', '衆議院で閉会中審査'), '内閣提出の法案です。10月9日に提出、11月6日に衆議院で閉会中審査となりました。いまの状況は「衆議院で閉会中審査」です。');
+  assert.equal(decidedIn('審議未了', '未了'), '内閣提出の法案です。10月9日に提出、11月6日に衆議院で審議未了となりました。いまの状況は「未了」です。');
+  // 撤回した法案（data/state/gian.json の3件の状態。前は「いまは撤回です。」と書いていた）
+  assert.equal(decidedIn('空', '撤回'), '内閣提出の法案です。10月9日に提出されました。いまの状況は「撤回」です。');
+  assert.equal(decidedIn('撤回', '撤回'), '内閣提出の法案です。10月9日に提出、11月6日に衆議院で撤回となりました。いまの状況は「撤回」です。');
+  // 一覧の状態の欄が空なら、いまの状態の文は付けない（前は「いまはです。」）
+  assert.equal(decidedIn('空', ''), '内閣提出の法案です。10月9日に提出されました。');
+});
+
 test('Jグランツ：APIの行を補助金にし、全国向けは動きにもする', () => {
   const body = JSON.parse(utf8('jgrants.json')) as { result: Record<string, unknown>[] };
   const grants = body.result.map(grantFromApi).filter(g => g !== null);
@@ -288,5 +310,7 @@ test('説明の文：規則で作る説明（閣議案件・意見募集・補�
   look('議案 成立', billToItem(row({ no: '9', title: '〇〇法案', status: '成立' }), keika('shugiin-keika-pending.html'), NOW).summary);
   look('議案 持ち越し', billToItem(row({ kind: '衆法', kaiji: '221', title: keika('shugiin-keika-carried.html')['議案件名'], status: '衆議院で審議中' }), keika('shugiin-keika-carried.html'), NOW).summary);
   look('議案 出来事なし', billToItem(row({ kind: '参法', title: '〇〇法案', status: '参議院で審議中' }), {}, NOW).summary);
+  // 結果の欄のことばや、いまの状態が「可決」「審議中」でない法案（閉会中審査・本院議了・撤回・状態の欄が空）
+  for (const [note, status] of [['閉会中審査', '衆議院で閉会中審査'], ['否決', '本院議了'], ['審議未了', '未了'], ['空', '撤回'], ['撤回', '撤回'], ['空', '']] as const) look(`議案 ${note}／${status || '状態なし'}`, decidedIn(note, status));
   assert.deepEqual(plain, []);
 });

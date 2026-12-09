@@ -66,6 +66,20 @@ test('議案の出来事：記録する前に集めた法案は、収集シス�
   // です・ますの書き方（いまの billSummary）からも、同じ出来事を読み戻す
   assert.deepEqual(billEventsFromSummary({ ...acrossYear, summary: '内閣提出の法案です。12月10日に提出、1月20日に衆議院で可決されました。いまは参議院で審議中です。' }), billEventsFromSummary(acrossYear));
   assert.deepEqual(billEventsFromSummary({ ...carried, summary: '衆議院議員提出の法案です。10月5日に政治改革に関する特別委員会に付託されました。いまは衆議院で審議中です。' }), billEventsFromSummary(carried));
+  // 結果の欄のことばが「可決」などでない法案の形（「…となりました。」「いまの状況は「…」です。」）と、です・ますにそろえた最初の書き方からも、同じ出来事を読み戻す
+  const closed = item({ id: 'gian:kaku-222-5', sourceId: 'shugiin', type: 'law', date: '2026-11-06', stage: stageOf('law', 2, '衆議院で閉会中審査'), summary: '内閣提出の法案です。10月9日に提出、11月6日に衆議院で閉会中審査となりました。いまの状況は「衆議院で閉会中審査」です。' });
+  assert.deepEqual(billEventsFromSummary(closed), [{ date: '2026-10-09', at: 2, text: '提出' }, { date: '2026-11-06', at: 2, text: '衆議院で閉会中審査' }]);
+  assert.deepEqual(billEventsFromSummary({ ...closed, summary: '内閣提出の法案です。10月9日に提出、11月6日に衆議院で閉会中審査されました。いまは衆議院で閉会中審査です。' }), billEventsFromSummary(closed));
+  assert.deepEqual(billEventsFromSummary({ ...closed, summary: '内閣提出の法案。10月9日に提出、11月6日に衆議院で閉会中審査。いまは衆議院で閉会中審査。' }), billEventsFromSummary(closed));
+  // 撤回した法案
+  const withdrawn = item({ id: 'gian:shu-221-28', sourceId: 'shugiin', type: 'law', date: '2026-10-20', stage: stageOf('law', 2, '撤回'), summary: '衆議院議員提出の法案です。10月9日に提出、10月20日に衆議院で撤回となりました。いまの状況は「撤回」です。' });
+  assert.deepEqual(billEventsFromSummary(withdrawn), [{ date: '2026-10-09', at: 2, text: '提出' }, { date: '2026-10-20', at: 2, text: '衆議院で撤回' }]);
+  // 経過のページから作った出来事と、その文から読み戻した出来事は同じ
+  for (const [note, status] of [['閉会中審査', '衆議院で閉会中審査'], ['否決', '本院議了'], ['撤回', '撤回']]) {
+    const keika = { 衆議院議案受理年月日: '令和 8年10月 9日', '衆議院審議終了年月日／衆議院審議結果': `令和 8年11月 6日／${note}` };
+    const p = billProgress(row({ title: '〇〇法の一部を改正する法律案', status }), keika, NOW);
+    assert.deepEqual(billEventsFromSummary(p.item), p.events, `${note}／${status}`);
+  }
   // AIが書き直した要約は読まない
   assert.deepEqual(billEventsFromSummary({ ...acrossYear, enriched: 'ai' }), []);
 });
@@ -78,6 +92,22 @@ test('議案の説明：前の書き方（です・ますでない）は、出�
   assert.equal(billSummaryAgain(it.summary), it.summary, '2回かけても変わらない');
   assert.equal(billSummaryAgain('内閣提出の法案。12月10日に提出、1月20日に衆議院で可決。いまは参議院で審議中。'), '内閣提出の法案です。12月10日に提出、1月20日に衆議院で可決されました。いまは参議院で審議中です。');
   assert.equal(billSummaryAgain('衆議院議員提出の法案。いまは衆議院で審議中。'), '衆議院議員提出の法案です。いまは衆議院で審議中です。');
+  // 結果の欄のことばや、いまの状態が「可決」「審議中」でない法案：収集システムが書いた3つの書き方（です・ますでない形、どのことばにも
+  // 「されました」「いまは…です。」を付けた、です・ますにそろえた最初の形、いまの形）を、どれもいまの形にする
+  const CLOSED = '内閣提出の法案です。10月9日に提出、11月6日に衆議院で閉会中審査となりました。いまの状況は「衆議院で閉会中審査」です。';
+  for (const s of ['内閣提出の法案。10月9日に提出、11月6日に衆議院で閉会中審査。いまは衆議院で閉会中審査。', '内閣提出の法案です。10月9日に提出、11月6日に衆議院で閉会中審査されました。いまは衆議院で閉会中審査です。', CLOSED]) assert.equal(billSummaryAgain(s), CLOSED, s);
+  // 撤回した法案（data/state/gian.json の3件の状態）
+  const WITHDRAWN = '衆議院議員提出の法案です。10月9日に提出されました。いまの状況は「撤回」です。';
+  for (const s of ['衆議院議員提出の法案。10月9日に提出。いまは撤回。', '衆議院議員提出の法案です。10月9日に提出されました。いまは撤回です。', WITHDRAWN]) assert.equal(billSummaryAgain(s), WITHDRAWN, s);
+  const rejected = '内閣提出の法案です。10月9日に提出、11月6日に衆議院で否決されました。いまの状況は「本院議了」です。';
+  assert.equal(billSummaryAgain('内閣提出の法案です。10月9日に提出、11月6日に衆議院で否決されました。いまは本院議了です。'), rejected);
+  // 一覧の状態の欄が空だった法案（「いまは。」「いまはです。」）は、状態の文のない形にする
+  for (const s of ['内閣提出の法案。10月9日に提出。いまは。', '内閣提出の法案です。10月9日に提出されました。いまはです。']) assert.equal(billSummaryAgain(s), '内閣提出の法案です。10月9日に提出されました。', s);
+  // 経過のページから作った文は、そのまま
+  for (const [note, status] of [['閉会中審査', '衆議院で閉会中審査'], ['審議未了', '未了'], ['撤回', '撤回']]) {
+    const s = billToItem(row({ title: '〇〇法の一部を改正する法律案', status }), { 衆議院議案受理年月日: '令和 8年10月 9日', '衆議院審議終了年月日／衆議院審議結果': `令和 8年11月 6日／${note}` }, NOW).summary;
+    assert.equal(billSummaryAgain(s), s, s);
+  }
   // 人やAIが書いた文は、形が合わないので変えない
   for (const other of ['所得税法の改正案が成立した。', '消費税の軽減税率を見直す法案です。国会で審議されています。', '']) assert.equal(billSummaryAgain(other), other);
 });

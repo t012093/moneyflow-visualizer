@@ -7,7 +7,7 @@ import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import type { Matter, MattersFile, UpdateItem, UpdatesFile } from '../../shared/types.ts';
 import { stageOf } from '../src/classify.ts';
-import { buildMatters, loadCuratedMatters, type CuratedMatterDef } from '../src/derive/matters.ts';
+import { buildMatters, loadCuratedMatters, rewordMatters, type CuratedMatterDef } from '../src/derive/matters.ts';
 import type { BillState } from '../src/sources/types.ts';
 import { kakugiToItems } from '../src/sources/kakugi.ts';
 import { plainSentence } from '../src/sources/wording.ts';
@@ -64,6 +64,26 @@ test('案件：人が書いた動きの陰の法案は、実際の経過から�
   assert.deepEqual([m.id, m.title, m.type, m.steps[m.cur], m.top], ['gian:kaku-222-1', '消費税の法律案', 'tax', '国会審議', true], '重要度は人が書いた動きのほうも見る');
   assert.deepEqual(m.updateIds, ['gian:kaku-222-1', 'curated:vat']);
   assert.deepEqual(m.events.map(e => [e.at, e.text]), [[3, '提出'], [3, '衆議院で可決']]);
+});
+
+test('案件：国会の議案の案件の説明は、議案の項目と同じいまの書き方にそろえ、その文から出来事を読み戻す（結果のことばが「可決」などでない法案、撤回した法案も）', () => {
+  const m = (id: string, summary: string): Matter => ({ id, title: '〇〇法の一部を改正する法律案', type: 'law', theme: 'other', steps: stageOf('law', 2).steps, cur: 2, summary, events: [{ date: '2026-10-09', at: 2, text: '提出' }], links: [], updateIds: [id], origin: 'bill', updatedAt: '2026-11-06' });
+  // です・ますにそろえた最初の書き方（どのことばにも「されました」「いまは…です。」）と、その前の書き方
+  const closed = m('gian:kaku-222-5', '内閣提出の法案です。10月9日に提出、11月6日に衆議院で閉会中審査されました。いまは衆議院で閉会中審査です。');
+  const withdrawn = m('gian:shu-221-28', '衆議院議員提出の法案。10月9日に提出。いまは撤回。');
+  const fine = m('gian:kaku-222-1', '内閣提出の法案です。10月9日に提出、11月6日に衆議院で可決されました。いまは参議院で審議中です。');
+  const { items, changed } = rewordMatters([closed, withdrawn, fine], []);
+  assert.deepEqual(items.map(i => i.summary), [
+    '内閣提出の法案です。10月9日に提出、11月6日に衆議院で閉会中審査となりました。いまの状況は「衆議院で閉会中審査」です。',
+    '衆議院議員提出の法案です。10月9日に提出されました。いまの状況は「撤回」です。',
+    fine.summary
+  ]);
+  assert.deepEqual(changed.map(c => c.id), [closed.id, withdrawn.id], '書き方が変わった案件だけ');
+  assert.deepEqual(rewordMatters(items, []).changed, [], '2回かけても変わらない');
+  // 記録がない議案は、いまの書き方の文から出来事を読み戻して案件を組み立てる
+  const pending = bill({ id: 'gian:kaku-222-5', date: '2026-11-06', stage: stageOf('law', 2, '衆議院で閉会中審査'), summary: items[0].summary! });
+  const { matters } = buildMatters({ items: [pending], hidden: [], defs: [], gian: {}, prev: [] });
+  assert.deepEqual(matters.map(x => [x.id, x.summary, x.events.map(e => [e.date, e.at, e.text])]), [[pending.id, pending.summary, [['2026-10-09', 2, '提出'], ['2026-11-06', 2, '衆議院で閉会中審査']]]]);
 });
 
 test('案件：人が定義した案件に、決まりに合う動きを出来事としてひも付け、段階を進める', () => {
