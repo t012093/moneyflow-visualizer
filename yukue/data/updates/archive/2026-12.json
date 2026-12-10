@@ -1,6 +1,232 @@
 {
-  "generatedAt": "2026-12-09T05:51:57.981Z",
+  "generatedAt": "2026-12-10T00:10:21.648Z",
   "items": [
+    {
+      "id": "pubcomment:145210812",
+      "date": "2026-12-10",
+      "type": "system",
+      "theme": "local",
+      "title": "電気通信事業報告規則の一部を改正する省令案に対する意見募集",
+      "summary": "意見募集（パブリック・コメント）の案件です。締切は2027年1月13日。分野：電気通信。",
+      "ministry": "総務省",
+      "stage": {
+        "steps": [
+          "検討",
+          "意見募集",
+          "決定",
+          "開始"
+        ],
+        "index": 1,
+        "label": "意見募集"
+      },
+      "deadline": "2027-01-13",
+      "links": [
+        {
+          "name": "e-Gov パブリック・コメント",
+          "url": "https://public-comment.e-gov.go.jp/servlet/Public?CLASSNAME=PCMMSTDETAIL&id=145210812&Mode=0"
+        }
+      ],
+      "sourceId": "pubcomment",
+      "firstSeen": "2026-12-10T00:10:21.648Z",
+      "importance": 44,
+      "enriched": "rules"
+    },
+    {
+      "id": "pubcomment:198026106",
+      "date": "2026-12-10",
+      "type": "system",
+      "theme": "other",
+      "title": "放射性同位元素等の規制に関する法律施行規則の一部を改正する規則（案）等に対する意見公募について",
+      "summary": "意見募集（パブリック・コメント）の案件です。締切は2027年1月9日。分野：工業。",
+      "ministry": "原子力規制庁",
+      "stage": {
+        "steps": [
+          "検討",
+          "意見募集",
+          "決定",
+          "開始"
+        ],
+        "index": 1,
+        "label": "意見募集"
+      },
+      "deadline": "2027-01-09",
+      "links": [
+        {
+          "name": "e-Gov パブリック・コメント",
+          "url": "https://public-comment.e-gov.go.jp/servlet/Public?CLASSNAME=PCMMSTDETAIL&id=198026106&Mode=0"
+        }
+      ],
+      "sourceId": "pubcomment",
+      "firstSeen": "2026-12-10T00:10:21.648Z",
+      "importance": 44,
+      "enriched": "rules"
+    },
+    {
+      "id": "pubcomment:198026203",
+      "date": "2026-12-10",
+      "type": "system",
+      "theme": "other",
+      "title": "放射性同位元素等の規制に関する法律施行規則の一部を改正する規則（案）等に対する意見公募について",
+      "summary": "意見募集（パブリック・コメント）の案件です。締切は2027年1月9日。分野：工業。",
+      "ministry": "原子力規制庁",
+      "stage": {
+        "steps": [
+          "検討",
+          "意見募集",
+          "決定",
+          "開始"
+        ],
+        "index": 1,
+        "label": "意見募集"
+      },
+      "deadline": "2027-01-09",
+      "links": [
+        {
+          "name": "e-Gov パブリック・コメント",
+          "url": "https://public-comment.e-gov.go.jp/servlet/Public?CLASSNAME=PCMMSTDETAIL&id=198026203&Mode=0"
+        }
+      ],
+      "sourceId": "pubcomment",
+      "firstSeen": "2026-12-10T00:10:21.648Z",
+      "importance": 44,
+      "enriched": "rules"
+    },
+    {
+      "id": "pubcomment:240000137",
+      "date": "2026-12-10",
+      "type": "system",
+      "theme": "other",
+      "title": "「特定個人情報保護評価に関する規則の一部を改正する規則（案）」及び「特定個人情報保護評価指針の一部を改正する件（案）」に関する意見募集について",
+      "summary": "意見募集（パブリック・コメント）の案件です。締切は2027年1月8日。分野：国民生活の安全・安心の確保。",
+      "ministry": "個人情報保護委員会",
+      "stage": {
+        "steps": [
+          "検討",
+          "意見募集",
+          "決定",
+          "開始"
+        ],
+        "index": 1,
+        "label": "意見募集"
+      },
+      "deadline": "2027-01-08",
+      "links": [
+        {
+          "name": "e-Gov パブリック・コメント",
+          "url": "https://public-comment.e-gov.go.jp/servlet/Public?CLASSNAME=PCMMSTDETAIL&id=240000137&Mode=0"
+        }
+      ],
+      "sourceId": "pubcomment",
+      "firstSeen": "2026-12-10T00:10:21.648Z",
+      "importance": 44,
+      "enriched": "rules"
+    },
+    {
+      "id": "pubcomment:495260285",
+      "date": "2026-12-10",
+      "type": "system",
+      "theme": "social",
+      "title": "候補成分のスイッチOTC化に関する御意見の募集について",
+      "summary": "意見募集（パブリック・コメント）の案件です。締切は2027年1月9日。分野：厚生。",
+      "ministry": "厚生労働省",
+      "stage": {
+        "steps": [
+          "検討",
+          "意見募集",
+          "決定",
+          "開始"
+        ],
+        "index": 1,
+        "label": "意見募集"
+      },
+      "deadline": "2027-01-09",
+      "links": [
+        {
+          "name": "e-Gov パブリック・コメント",
+          "url": "https://public-comment.e-gov.go.jp/servlet/Public?CLASSNAME=PCMMSTDETAIL&id=495260285&Mode=0"
+        }
+      ],
+      "sourceId": "pubcomment",
+      "firstSeen": "2026-12-10T00:10:21.648Z",
+      "importance": 44,
+      "enriched": "rules"
+    },
+    {
+      "id": "kantei:e9dbc8cce14a",
+      "date": "2026-12-10",
+      "type": "news",
+      "theme": "other",
+      "title": "高市総理は北朝鮮からの弾道ミサイルの可能性があるものの発射に関する指示を行いました",
+      "summary": "",
+      "ministry": "首相官邸",
+      "links": [
+        {
+          "name": "首相官邸",
+          "url": "https://www.kantei.go.jp/jp/105/discourse/20261209shiji.html"
+        }
+      ],
+      "sourceId": "kantei",
+      "firstSeen": "2026-12-10T00:10:21.648Z",
+      "importance": 29,
+      "enriched": "rules"
+    },
+    {
+      "id": "kantei:f7828757a0d8",
+      "date": "2026-12-10",
+      "type": "news",
+      "theme": "other",
+      "title": "セミコン・ジャパン2026 高市総理ビデオメッセージ",
+      "summary": "",
+      "ministry": "首相官邸",
+      "links": [
+        {
+          "name": "首相官邸",
+          "url": "https://www.kantei.go.jp/jp/105/discourse/20261210message.html"
+        }
+      ],
+      "sourceId": "kantei",
+      "firstSeen": "2026-12-10T00:10:21.648Z",
+      "importance": 29,
+      "enriched": "rules"
+    },
+    {
+      "id": "cao:03f4854e62b5",
+      "date": "2026-12-10",
+      "type": "news",
+      "theme": "other",
+      "title": "法人企業景気予測調査（令和8年10-12月期）",
+      "summary": "",
+      "ministry": "内閣府",
+      "links": [
+        {
+          "name": "内閣府",
+          "url": "https://www.esri.cao.go.jp/jp/stat/hojin/menu_hojin.html"
+        }
+      ],
+      "sourceId": "cao",
+      "firstSeen": "2026-12-10T00:10:21.648Z",
+      "importance": 25,
+      "enriched": "rules"
+    },
+    {
+      "id": "soumu:aeda9f032de6",
+      "date": "2026-12-10",
+      "type": "news",
+      "theme": "local",
+      "title": "毎年12月10日から16日は北朝鮮人権侵害問題啓発週間です。（内閣官房拉致問題対策本部事務局）",
+      "summary": "",
+      "ministry": "総務省",
+      "links": [
+        {
+          "name": "総務省",
+          "url": "https://www.soumu.go.jp/menu_kyotsuu/important/kinkyu02_000689.html"
+        }
+      ],
+      "sourceId": "soumu",
+      "firstSeen": "2026-12-10T00:10:21.648Z",
+      "importance": 25,
+      "enriched": "rules"
+    },
     {
       "id": "cfa:bb951712d451",
       "date": "2026-12-10",
@@ -19,6 +245,62 @@
       "firstSeen": "2026-12-09T05:51:57.981Z",
       "importance": 15,
       "noise": true,
+      "enriched": "rules"
+    },
+    {
+      "id": "kantei:cc93944017e3",
+      "date": "2026-12-10",
+      "type": "news",
+      "theme": "industry",
+      "title": "高市総理は福島第一原子力発電所の廃炉作業チームに対する総理感謝状授与式に出席しました",
+      "summary": "",
+      "ministry": "首相官邸",
+      "links": [
+        {
+          "name": "首相官邸",
+          "url": "https://www.kantei.go.jp/jp/105/actions/202612/09kanshajou.html"
+        }
+      ],
+      "sourceId": "kantei",
+      "firstSeen": "2026-12-10T00:10:21.648Z",
+      "importance": 15,
+      "noise": true,
+      "enriched": "rules"
+    },
+    {
+      "id": "gian:kaku-222-13",
+      "date": "2026-12-09",
+      "type": "law",
+      "theme": "industry",
+      "title": "独立行政法人エネルギー・金属鉱物資源機構法の一部を改正する法律",
+      "originalTitle": "独立行政法人エネルギー・金属鉱物資源機構法の一部を改正する法律案",
+      "summary": "内閣提出の法案。10月13日に提出、11月24日に衆議院で可決、12月9日に参議院で可決。",
+      "ministry": "内閣提出の法案",
+      "stage": {
+        "steps": [
+          "検討",
+          "閣議決定",
+          "国会審議",
+          "成立",
+          "公布",
+          "施行"
+        ],
+        "index": 3,
+        "label": "成立"
+      },
+      "links": [
+        {
+          "name": "衆議院 議案経過",
+          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE351E.htm"
+        },
+        {
+          "name": "法案の本文",
+          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/honbun/g22209013.htm"
+        }
+      ],
+      "sourceId": "shugiin",
+      "firstSeen": "2026-11-24T22:06:48.044Z",
+      "importance": 83,
       "enriched": "rules"
     },
     {
@@ -82,6 +364,66 @@
       "enriched": "rules"
     },
     {
+      "id": "pubcomment:595320129",
+      "date": "2026-12-09",
+      "type": "system",
+      "theme": "industry",
+      "title": "デジタルガバナンス・コード4.0～AI時代における企業価値向上に向けて～（案）に対する意見公募要領について",
+      "summary": "意見募集（パブリック・コメント）の案件です。締切は2027年1月12日。分野：IT社会化推進。",
+      "ministry": "経済産業省",
+      "stage": {
+        "steps": [
+          "検討",
+          "意見募集",
+          "決定",
+          "開始"
+        ],
+        "index": 1,
+        "label": "意見募集"
+      },
+      "deadline": "2027-01-12",
+      "links": [
+        {
+          "name": "e-Gov パブリック・コメント",
+          "url": "https://public-comment.e-gov.go.jp/servlet/Public?CLASSNAME=PCMMSTDETAIL&id=595320129&Mode=0"
+        }
+      ],
+      "sourceId": "pubcomment",
+      "firstSeen": "2026-12-10T00:10:21.648Z",
+      "importance": 44,
+      "enriched": "rules"
+    },
+    {
+      "id": "pubcomment:620340107",
+      "date": "2026-12-09",
+      "type": "system",
+      "theme": "industry",
+      "title": "エネルギー源の環境適合利用に関する石油精製業者の判断の基準 の一部を改正する告示案について",
+      "summary": "意見募集（パブリック・コメント）の案件です。締切は2027年1月13日。分野：その他。",
+      "ministry": "経済産業省",
+      "stage": {
+        "steps": [
+          "検討",
+          "意見募集",
+          "決定",
+          "開始"
+        ],
+        "index": 1,
+        "label": "意見募集"
+      },
+      "deadline": "2027-01-13",
+      "links": [
+        {
+          "name": "e-Gov パブリック・コメント",
+          "url": "https://public-comment.e-gov.go.jp/servlet/Public?CLASSNAME=PCMMSTDETAIL&id=620340107&Mode=0"
+        }
+      ],
+      "sourceId": "pubcomment",
+      "firstSeen": "2026-12-10T00:10:21.648Z",
+      "importance": 44,
+      "enriched": "rules"
+    },
+    {
       "id": "soumu:2ee47a545227",
       "date": "2026-12-09",
       "type": "system",
@@ -108,6 +450,25 @@
       "sourceId": "soumu",
       "firstSeen": "2026-12-09T05:51:57.981Z",
       "importance": 44,
+      "enriched": "rules"
+    },
+    {
+      "id": "caa:f1db2e9e335b",
+      "date": "2026-12-09",
+      "type": "system",
+      "theme": "other",
+      "title": "機能性表示食品制度届出データベース届出情報の更新 (12月9日)",
+      "summary": "",
+      "ministry": "消費者庁",
+      "links": [
+        {
+          "name": "消費者庁",
+          "url": "https://www.caa.go.jp/notice/entry/048453/"
+        }
+      ],
+      "sourceId": "caa",
+      "firstSeen": "2026-12-10T00:10:21.648Z",
+      "importance": 40,
       "enriched": "rules"
     },
     {
@@ -202,6 +563,25 @@
       ],
       "sourceId": "caa",
       "firstSeen": "2026-12-09T05:51:57.981Z",
+      "importance": 25,
+      "enriched": "rules"
+    },
+    {
+      "id": "cao:b9c139dbd7cc",
+      "date": "2026-12-09",
+      "type": "news",
+      "theme": "other",
+      "title": "第503回消費者委員会本会議【12月8日開催】",
+      "summary": "",
+      "ministry": "内閣府",
+      "links": [
+        {
+          "name": "内閣府",
+          "url": "https://www.cao.go.jp/consumer/iinkai/2026/503/shiryou/index.html"
+        }
+      ],
+      "sourceId": "cao",
+      "firstSeen": "2026-12-10T00:10:21.648Z",
       "importance": 25,
       "enriched": "rules"
     },
@@ -339,6 +719,44 @@
       "enriched": "rules"
     },
     {
+      "id": "mod:55227a0bc2e7",
+      "date": "2026-12-09",
+      "type": "news",
+      "theme": "defense",
+      "title": "北朝鮮のミサイル等関連情報（ミサイル落下推定情報）",
+      "summary": "",
+      "ministry": "防衛省",
+      "links": [
+        {
+          "name": "防衛省",
+          "url": "https://www.mod.go.jp/j/press/news/2026/12/09b.html"
+        }
+      ],
+      "sourceId": "mod",
+      "firstSeen": "2026-12-10T00:10:21.648Z",
+      "importance": 25,
+      "enriched": "rules"
+    },
+    {
+      "id": "mod:bf3464040f97",
+      "date": "2026-12-09",
+      "type": "news",
+      "theme": "defense",
+      "title": "北朝鮮のミサイル等関連情報（ミサイル落下推定情報）",
+      "summary": "",
+      "ministry": "防衛省",
+      "links": [
+        {
+          "name": "防衛省",
+          "url": "https://www.mod.go.jp/j/press/news/2026/12/09d.html"
+        }
+      ],
+      "sourceId": "mod",
+      "firstSeen": "2026-12-10T00:10:21.648Z",
+      "importance": 25,
+      "enriched": "rules"
+    },
+    {
       "id": "moj:68f509128365",
       "date": "2026-12-09",
       "type": "news",
@@ -415,6 +833,106 @@
       "enriched": "rules"
     },
     {
+      "id": "cfa:ac1d115f158e",
+      "date": "2026-12-09",
+      "type": "system",
+      "theme": "social",
+      "title": "児童虐待防止対策部会（第9回）の会議資料を掲載しました",
+      "summary": "",
+      "ministry": "こども家庭庁",
+      "links": [
+        {
+          "name": "こども家庭庁",
+          "url": "https://www.cfa.go.jp/councils/shingikai/gyakutai_boushi/6f02f41c"
+        }
+      ],
+      "sourceId": "cfa",
+      "firstSeen": "2026-12-10T00:10:21.648Z",
+      "importance": 15,
+      "noise": true,
+      "enriched": "rules"
+    },
+    {
+      "id": "cfa:b88fe5679354",
+      "date": "2026-12-09",
+      "type": "news",
+      "theme": "social",
+      "title": "こども性暴力防止法に関するシステムを当面運用しないことに伴う代替方策等に関する自治体・事業者向け説明会の開催について（オンライン）について掲載しました",
+      "summary": "",
+      "ministry": "こども家庭庁",
+      "links": [
+        {
+          "name": "こども家庭庁",
+          "url": "https://www.cfa.go.jp/press/488e8743-e39b-4c0f-9be5-94e0b7168a9e"
+        }
+      ],
+      "sourceId": "cfa",
+      "firstSeen": "2026-12-10T00:10:21.648Z",
+      "importance": 15,
+      "noise": true,
+      "enriched": "rules"
+    },
+    {
+      "id": "digital:3f4cbcc6abd7",
+      "date": "2026-12-09",
+      "type": "news",
+      "theme": "other",
+      "title": "ガバメントAI 源内に関する「源内利用状況ダッシュボード」の解説動画を掲載しました",
+      "summary": "",
+      "ministry": "デジタル庁",
+      "links": [
+        {
+          "name": "デジタル庁",
+          "url": "https://www.digital.go.jp/policies/genai/9e605683-217d-464a-876a-342214d0a743"
+        }
+      ],
+      "sourceId": "digital",
+      "firstSeen": "2026-12-10T00:10:21.648Z",
+      "importance": 15,
+      "noise": true,
+      "enriched": "rules"
+    },
+    {
+      "id": "digital:b31d7183ba2f",
+      "date": "2026-12-09",
+      "type": "news",
+      "theme": "local",
+      "title": "自治体窓口DX「書かないワンストップ窓口」：窓口DXSaaSを導入した自治体に向けて特定個人情報保護評価の情報提供に関する資料を掲載しました",
+      "summary": "",
+      "ministry": "デジタル庁",
+      "links": [
+        {
+          "name": "デジタル庁",
+          "url": "https://www.digital.go.jp/policies/cs-dx"
+        }
+      ],
+      "sourceId": "digital",
+      "firstSeen": "2026-12-10T00:10:21.648Z",
+      "importance": 15,
+      "noise": true,
+      "enriched": "rules"
+    },
+    {
+      "id": "digital:e0e00ded9997",
+      "date": "2026-12-09",
+      "type": "news",
+      "theme": "other",
+      "title": "民間事業者向けのマイナンバーカード活用を検討するための基礎資料を更新しました",
+      "summary": "",
+      "ministry": "デジタル庁",
+      "links": [
+        {
+          "name": "デジタル庁",
+          "url": "https://www.digital.go.jp/policies/mynumber/private-business"
+        }
+      ],
+      "sourceId": "digital",
+      "firstSeen": "2026-12-10T00:10:21.648Z",
+      "importance": 15,
+      "noise": true,
+      "enriched": "rules"
+    },
+    {
       "id": "jbaudit:3adf63e9e9bb",
       "date": "2026-12-09",
       "type": "news",
@@ -470,6 +988,26 @@
       ],
       "sourceId": "maff",
       "firstSeen": "2026-12-09T05:51:57.981Z",
+      "importance": 15,
+      "noise": true,
+      "enriched": "rules"
+    },
+    {
+      "id": "mext:04ac840dee4d",
+      "date": "2026-12-09",
+      "type": "news",
+      "theme": "edu",
+      "title": "生命科学・医学系研究等における個人情報の取扱い等に関する合同会議第2タスクフォース（第1回） 配付資料を掲載しました",
+      "summary": "",
+      "ministry": "文部科学省",
+      "links": [
+        {
+          "name": "文部科学省",
+          "url": "https://www.mext.go.jp/b_menu/shingi/gijyutu/gijyutu1/028/giji_list/mext_00038.html"
+        }
+      ],
+      "sourceId": "mext",
+      "firstSeen": "2026-12-10T00:10:21.648Z",
       "importance": 15,
       "noise": true,
       "enriched": "rules"
@@ -545,6 +1083,26 @@
       "enriched": "rules"
     },
     {
+      "id": "mext:fb6984ab7752",
+      "date": "2026-12-09",
+      "type": "news",
+      "theme": "edu",
+      "title": "文部科学省初等中等教育局 非常勤職員（期間業務職員）採用のお知らせ（令和9年2月1日採用）",
+      "summary": "",
+      "ministry": "文部科学省",
+      "links": [
+        {
+          "name": "文部科学省",
+          "url": "https://www.mext.go.jp/b_menu/saiyou/hijyoukin/1422427_00027.html"
+        }
+      ],
+      "sourceId": "mext",
+      "firstSeen": "2026-12-10T00:10:21.648Z",
+      "importance": 15,
+      "noise": true,
+      "enriched": "rules"
+    },
+    {
       "id": "mhlw:2c53f36c7dbe",
       "date": "2026-12-09",
       "type": "system",
@@ -605,6 +1163,66 @@
       "enriched": "rules"
     },
     {
+      "id": "mhlw:c52b3bd73bde",
+      "date": "2026-12-09",
+      "type": "news",
+      "theme": "social",
+      "title": "第1回検討小委員会 資料",
+      "summary": "",
+      "ministry": "厚生労働省",
+      "links": [
+        {
+          "name": "厚生労働省",
+          "url": "https://www.mhlw.go.jp/stf/newpage_77929.html"
+        }
+      ],
+      "sourceId": "mhlw",
+      "firstSeen": "2026-12-10T00:10:21.648Z",
+      "importance": 15,
+      "noise": true,
+      "enriched": "rules"
+    },
+    {
+      "id": "mod:28b919c671d1",
+      "date": "2026-12-09",
+      "type": "news",
+      "theme": "defense",
+      "title": "北朝鮮のミサイル等関連情報（速報）",
+      "summary": "",
+      "ministry": "防衛省",
+      "links": [
+        {
+          "name": "防衛省",
+          "url": "https://www.mod.go.jp/j/press/news/2026/12/09a.html"
+        }
+      ],
+      "sourceId": "mod",
+      "firstSeen": "2026-12-10T00:10:21.648Z",
+      "importance": 15,
+      "noise": true,
+      "enriched": "rules"
+    },
+    {
+      "id": "mod:71b0903c36fd",
+      "date": "2026-12-09",
+      "type": "news",
+      "theme": "defense",
+      "title": "北朝鮮のミサイル等関連情報（速報）",
+      "summary": "",
+      "ministry": "防衛省",
+      "links": [
+        {
+          "name": "防衛省",
+          "url": "https://www.mod.go.jp/j/press/news/2026/12/09c.html"
+        }
+      ],
+      "sourceId": "mod",
+      "firstSeen": "2026-12-10T00:10:21.648Z",
+      "importance": 15,
+      "noise": true,
+      "enriched": "rules"
+    },
+    {
       "id": "mof:005941af457a",
       "date": "2026-12-09",
       "type": "tax",
@@ -660,6 +1278,26 @@
       ],
       "sourceId": "mof",
       "firstSeen": "2026-11-24T22:06:48.044Z",
+      "importance": 15,
+      "noise": true,
+      "enriched": "rules"
+    },
+    {
+      "id": "moj:08cdc4cde9e4",
+      "date": "2026-12-09",
+      "type": "news",
+      "theme": "other",
+      "title": "法務大臣閣議後記者会見の概要－令和8年12月8日（火）",
+      "summary": "",
+      "ministry": "法務省",
+      "links": [
+        {
+          "name": "法務省",
+          "url": "https://www.moj.go.jp/hisho/kouhou/hisho08_01198.html"
+        }
+      ],
+      "sourceId": "moj",
+      "firstSeen": "2026-12-10T00:10:21.648Z",
       "importance": 15,
       "noise": true,
       "enriched": "rules"
@@ -2623,6 +3261,37 @@
       "firstSeen": "2026-12-09T05:51:57.981Z",
       "importance": 15,
       "noise": true,
+      "enriched": "rules"
+    },
+    {
+      "id": "gian:san-222-13",
+      "date": "2026-12-07",
+      "type": "law",
+      "theme": "other",
+      "title": "国による全ての水俣病の被害者の救済の実現に向けた給付金等の支給に係る制度の創設に関する法律案",
+      "summary": "参議院議員提出の法案。12月7日に提出。いまは参議院で審議中。",
+      "ministry": "参議院議員提出の法案",
+      "stage": {
+        "steps": [
+          "検討",
+          "閣議決定",
+          "国会審議",
+          "成立",
+          "公布",
+          "施行"
+        ],
+        "index": 2,
+        "label": "参議院で審議中"
+      },
+      "links": [
+        {
+          "name": "衆議院 議案経過",
+          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE398A.htm"
+        }
+      ],
+      "sourceId": "shugiin",
+      "firstSeen": "2026-12-10T00:10:21.648Z",
+      "importance": 55,
       "enriched": "rules"
     },
     {
@@ -6306,41 +6975,6 @@
       "enriched": "rules"
     },
     {
-      "id": "gian:shu-222-6",
-      "date": "2026-12-03",
-      "type": "law",
-      "theme": "other",
-      "title": "豪雪地帯対策特別措置法の一部を改正する法律案",
-      "summary": "衆議院議員提出の法案。11月26日に提出、12月1日に衆議院で可決。いまは参議院で審議中。",
-      "ministry": "衆議院議員提出の法案",
-      "stage": {
-        "steps": [
-          "検討",
-          "閣議決定",
-          "国会審議",
-          "成立",
-          "公布",
-          "施行"
-        ],
-        "index": 2,
-        "label": "参議院で審議中"
-      },
-      "links": [
-        {
-          "name": "衆議院 議案経過",
-          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE386E.htm"
-        },
-        {
-          "name": "法案の本文",
-          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/honbun/g22205006.htm"
-        }
-      ],
-      "sourceId": "shugiin",
-      "firstSeen": "2026-12-04T22:05:08.299Z",
-      "importance": 55,
-      "enriched": "rules"
-    },
-    {
       "id": "pubcomment:141000249",
       "date": "2026-12-03",
       "type": "system",
@@ -6761,26 +7395,6 @@
         }
       ],
       "sourceId": "cao",
-      "firstSeen": "2026-12-04T22:05:08.299Z",
-      "importance": 15,
-      "noise": true,
-      "enriched": "rules"
-    },
-    {
-      "id": "cfa:ac1d115f158e",
-      "date": "2026-12-03",
-      "type": "system",
-      "theme": "social",
-      "title": "児童虐待防止対策部会（第9回）について掲載しました",
-      "summary": "",
-      "ministry": "こども家庭庁",
-      "links": [
-        {
-          "name": "こども家庭庁",
-          "url": "https://www.cfa.go.jp/councils/shingikai/gyakutai_boushi/6f02f41c"
-        }
-      ],
-      "sourceId": "cfa",
       "firstSeen": "2026-12-04T22:05:08.299Z",
       "importance": 15,
       "noise": true,
@@ -7350,41 +7964,6 @@
       "sourceId": "shugiin",
       "firstSeen": "2026-11-24T22:06:48.044Z",
       "importance": 78,
-      "enriched": "rules"
-    },
-    {
-      "id": "gian:kaku-222-13",
-      "date": "2026-12-02",
-      "type": "law",
-      "theme": "industry",
-      "title": "独立行政法人エネルギー・金属鉱物資源機構法の一部を改正する法律案",
-      "summary": "内閣提出の法案。10月13日に提出、11月24日に衆議院で可決。いまは参議院で審議中。",
-      "ministry": "内閣提出の法案",
-      "stage": {
-        "steps": [
-          "検討",
-          "閣議決定",
-          "国会審議",
-          "成立",
-          "公布",
-          "施行"
-        ],
-        "index": 2,
-        "label": "参議院で審議中"
-      },
-      "links": [
-        {
-          "name": "衆議院 議案経過",
-          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE351E.htm"
-        },
-        {
-          "name": "法案の本文",
-          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/honbun/g22209013.htm"
-        }
-      ],
-      "sourceId": "shugiin",
-      "firstSeen": "2026-11-24T22:06:48.044Z",
-      "importance": 63,
       "enriched": "rules"
     },
     {
@@ -8644,6 +9223,42 @@
       "firstSeen": "2026-12-04T22:05:08.299Z",
       "importance": 15,
       "noise": true,
+      "enriched": "rules"
+    },
+    {
+      "id": "gian:shu-222-6",
+      "date": "2026-12-01",
+      "type": "law",
+      "theme": "other",
+      "title": "豪雪地帯対策特別措置法の一部を改正する法律",
+      "originalTitle": "豪雪地帯対策特別措置法の一部を改正する法律案",
+      "summary": "衆議院議員提出の法案。11月26日に提出、12月1日に衆議院で可決。",
+      "ministry": "衆議院議員提出の法案",
+      "stage": {
+        "steps": [
+          "検討",
+          "閣議決定",
+          "国会審議",
+          "成立",
+          "公布",
+          "施行"
+        ],
+        "index": 3,
+        "label": "成立"
+      },
+      "links": [
+        {
+          "name": "衆議院 議案経過",
+          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE386E.htm"
+        },
+        {
+          "name": "法案の本文",
+          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/honbun/g22205006.htm"
+        }
+      ],
+      "sourceId": "shugiin",
+      "firstSeen": "2026-12-04T22:05:08.299Z",
+      "importance": 75,
       "enriched": "rules"
     },
     {

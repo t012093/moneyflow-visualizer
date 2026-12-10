@@ -195,7 +195,7 @@
     ]
   },
   "gian:kaku-222-13": {
-    "status": "参議院で審議中",
+    "status": "成立",
     "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE351E.htm",
     "events": [
       {
@@ -217,6 +217,11 @@
         "date": "2026-12-02",
         "at": 2,
         "text": "参議院の経済産業委員会に付託"
+      },
+      {
+        "date": "2026-12-09",
+        "at": 3,
+        "text": "参議院で可決し、成立"
       }
     ]
   },
@@ -750,6 +755,17 @@
       }
     ]
   },
+  "gian:san-222-13": {
+    "status": "参議院で審議中",
+    "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE398A.htm",
+    "events": [
+      {
+        "date": "2026-12-07",
+        "at": 2,
+        "text": "提出"
+      }
+    ]
+  },
   "gian:san-222-2": {
     "status": "参議院で審議中",
     "events": [
@@ -996,7 +1012,7 @@
     ]
   },
   "gian:shu-222-6": {
-    "status": "参議院で審議中",
+    "status": "成立",
     "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE386E.htm",
     "events": [
       {
@@ -1006,8 +1022,8 @@
       },
       {
         "date": "2026-12-01",
-        "at": 2,
-        "text": "衆議院で可決"
+        "at": 3,
+        "text": "衆議院で可決し、成立"
       },
       {
         "date": "2026-12-03",

@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-09T05:51:57.981Z",
+  "generatedAt": "2026-12-10T00:10:21.648Z",
   "items": [
     {
       "id": "digital:908eb6a8acdf",
@@ -15416,6 +15416,64 @@
       "importance": 67,
       "enriched": "rules",
       "docsChecked": "2026-12-04T22:05:08.299Z"
+    },
+    {
+      "id": "kakugi:2026110201:11608c1f0801",
+      "date": "2026-11-02",
+      "type": "system",
+      "theme": "other",
+      "title": "円借款の供与に関する日本国政府とアフリカ開発基金との間の書簡の交換について",
+      "summary": "11月2日の閣議で決定。",
+      "ministry": "外務省",
+      "stage": {
+        "steps": [
+          "検討",
+          "意見募集",
+          "決定",
+          "開始"
+        ],
+        "index": 2,
+        "label": "閣議決定"
+      },
+      "links": [
+        {
+          "name": "首相官邸 閣議案件",
+          "url": "https://www.kantei.go.jp/jp/kakugi/2026/kakugi-2026110201.html#:~:text=%E5%86%86%E5%80%9F%E6%AC%BE%E3%81%AE%E4%BE%9B%E4%B8%8E%E3%81%AB%E9%96%A2%E3%81%99%E3%82%8B%E6%97%A5%E6%9C%AC%E5%9B%BD%E6%94%BF%E5%BA%9C%E3%81%A8%E3%82%A2%E3%83%95%E3%83%AA%E3%82%AB%E9%96%8B%E7%99%BA%E5%9F%BA%E9%87%91%E3%81%A8%E3%81%AE%E9%96%93%E3%81%AE%E6%9B%B8%E7%B0%A1%E3%81%AE%E4%BA%A4%E6%8F%9B%E3%81%AB%E3%81%A4%E3%81%84%E3%81%A6"
+        }
+      ],
+      "sourceId": "kakugi",
+      "firstSeen": "2026-12-10T00:10:21.648Z",
+      "importance": 58,
+      "enriched": "rules"
+    },
+    {
+      "id": "kakugi:2026110201:a11aa6a74a94",
+      "date": "2026-11-02",
+      "type": "system",
+      "theme": "other",
+      "title": "円借款の供与に関する日本国政府とコートジボワール共和国政府との間の書簡の交換について",
+      "summary": "11月2日の閣議で決定。",
+      "ministry": "外務省",
+      "stage": {
+        "steps": [
+          "検討",
+          "意見募集",
+          "決定",
+          "開始"
+        ],
+        "index": 2,
+        "label": "閣議決定"
+      },
+      "links": [
+        {
+          "name": "首相官邸 閣議案件",
+          "url": "https://www.kantei.go.jp/jp/kakugi/2026/kakugi-2026110201.html#:~:text=%E5%86%86%E5%80%9F%E6%AC%BE%E3%81%AE%E4%BE%9B%E4%B8%8E%E3%81%AB%E9%96%A2%E3%81%99%E3%82%8B%E6%97%A5%E6%9C%AC%E5%9B%BD%E6%94%BF%E5%BA%9C%E3%81%A8%E3%82%B3%E3%83%BC%E3%83%88%E3%82%B8%E3%83%9C%E3%83%AF%E3%83%BC%E3%83%AB%E5%85%B1%E5%92%8C%E5%9B%BD%E6%94%BF%E5%BA%9C%E3%81%A8%E3%81%AE%E9%96%93%E3%81%AE%E6%9B%B8%E7%B0%A1%E3%81%AE%E4%BA%A4%E6%8F%9B%E3%81%AB%E3%81%A4%E3%81%84%E3%81%A6"
+        }
+      ],
+      "sourceId": "kakugi",
+      "firstSeen": "2026-12-10T00:10:21.648Z",
+      "importance": 58,
+      "enriched": "rules"
     },
     {
       "id": "nta:216422e81b54",

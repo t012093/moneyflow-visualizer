@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-09T05:51:57.981Z",
+  "generatedAt": "2026-12-10T00:10:21.648Z",
   "items": [
     {
       "id": "a0WfQ000003zgNCUAY",
@@ -492,6 +492,17 @@
       "end": "2026-12-28",
       "employees": "従業員数の制約なし",
       "url": "https://www.jgrants-portal.go.jp/subsidy/a0W2x000007CStEEAW"
+    },
+    {
+      "id": "a0WJ200000CDKBZMA5",
+      "title": "令和6年度 病院勤務者勤務環境改善事業・救急医療体制強化事業（実績報告）",
+      "area": "東京都",
+      "maxAmount": null,
+      "start": "2024-10-30",
+      "end": "2026-12-28",
+      "employees": "従業員数の制約なし",
+      "url": "https://www.jgrants-portal.go.jp/subsidy/a0WJ200000CDKBZMA5",
+      "procedure": true
     },
     {
       "id": "a0WJ200000CDYUPMA5",
