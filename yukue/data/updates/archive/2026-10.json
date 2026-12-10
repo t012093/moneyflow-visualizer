@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-10T00:10:21.648Z",
+  "generatedAt": "2026-12-10T09:44:10.869Z",
   "items": [
     {
       "id": "kakugi:2026103001:e3a2818a7fc5",
@@ -498,6 +498,180 @@
       "sourceId": "kakugi",
       "firstSeen": "2026-12-10T00:10:21.648Z",
       "importance": 42,
+      "enriched": "rules"
+    },
+    {
+      "id": "kakugi:2026102301:11307c53919e",
+      "date": "2026-10-23",
+      "type": "system",
+      "theme": "social",
+      "title": "「令和7年度我が国における自殺の概況及び自殺対策の実施状況」について",
+      "summary": "10月23日の閣議で決定。",
+      "ministry": "厚生労働省",
+      "stage": {
+        "steps": [
+          "検討",
+          "意見募集",
+          "決定",
+          "開始"
+        ],
+        "index": 2,
+        "label": "閣議決定"
+      },
+      "links": [
+        {
+          "name": "首相官邸 閣議案件",
+          "url": "https://www.kantei.go.jp/jp/kakugi/2026/kakugi-2026102301.html#:~:text=%E3%80%8C%E4%BB%A4%E5%92%8C%EF%BC%97%E5%B9%B4%E5%BA%A6%E6%88%91%E3%81%8C%E5%9B%BD%E3%81%AB%E3%81%8A%E3%81%91%E3%82%8B%E8%87%AA%E6%AE%BA%E3%81%AE%E6%A6%82%E6%B3%81%E5%8F%8A%E3%81%B3%E8%87%AA%E6%AE%BA%E5%AF%BE%E7%AD%96%E3%81%AE%E5%AE%9F%E6%96%BD%E7%8A%B6%E6%B3%81%E3%80%8D%E3%81%AB%E3%81%A4%E3%81%84%E3%81%A6"
+        }
+      ],
+      "sourceId": "kakugi",
+      "firstSeen": "2026-12-10T09:44:10.869Z",
+      "importance": 58,
+      "enriched": "rules"
+    },
+    {
+      "id": "kakugi:2026102301:3424d60d4a22",
+      "date": "2026-10-23",
+      "type": "system",
+      "theme": "industry",
+      "title": "「令和7年度エネルギーに関する年次報告」について",
+      "summary": "10月23日の閣議で決定。",
+      "ministry": "経済産業省",
+      "stage": {
+        "steps": [
+          "検討",
+          "意見募集",
+          "決定",
+          "開始"
+        ],
+        "index": 2,
+        "label": "閣議決定"
+      },
+      "links": [
+        {
+          "name": "首相官邸 閣議案件",
+          "url": "https://www.kantei.go.jp/jp/kakugi/2026/kakugi-2026102301.html#:~:text=%E3%80%8C%E4%BB%A4%E5%92%8C%EF%BC%97%E5%B9%B4%E5%BA%A6%E3%82%A8%E3%83%8D%E3%83%AB%E3%82%AE%E3%83%BC%E3%81%AB%E9%96%A2%E3%81%99%E3%82%8B%E5%B9%B4%E6%AC%A1%E5%A0%B1%E5%91%8A%E3%80%8D%E3%81%AB%E3%81%A4%E3%81%84%E3%81%A6"
+        }
+      ],
+      "sourceId": "kakugi",
+      "firstSeen": "2026-12-10T09:44:10.869Z",
+      "importance": 58,
+      "enriched": "rules"
+    },
+    {
+      "id": "kakugi:2026102301:509d80924e1f",
+      "date": "2026-10-23",
+      "type": "system",
+      "theme": "other",
+      "title": "「重大テロ等発生時の政府の初動措置について」の一部改正について",
+      "summary": "10月23日の閣議で決定。",
+      "ministry": "内閣官房",
+      "stage": {
+        "steps": [
+          "検討",
+          "意見募集",
+          "決定",
+          "開始"
+        ],
+        "index": 2,
+        "label": "閣議決定"
+      },
+      "links": [
+        {
+          "name": "首相官邸 閣議案件",
+          "url": "https://www.kantei.go.jp/jp/kakugi/2026/kakugi-2026102301.html#:~:text=%E3%80%8C%E9%87%8D%E5%A4%A7%E3%83%86%E3%83%AD%E7%AD%89%E7%99%BA%E7%94%9F%E6%99%82%E3%81%AE%E6%94%BF%E5%BA%9C%E3%81%AE%E5%88%9D%E5%8B%95%E6%8E%AA%E7%BD%AE%E3%81%AB%E3%81%A4%E3%81%84%E3%81%A6%E3%80%8D%E3%81%AE%E4%B8%80%E9%83%A8%E6%94%B9%E6%AD%A3%E3%81%AB%E3%81%A4%E3%81%84%E3%81%A6"
+        }
+      ],
+      "sourceId": "kakugi",
+      "firstSeen": "2026-12-10T09:44:10.869Z",
+      "importance": 58,
+      "enriched": "rules"
+    },
+    {
+      "id": "kakugi:2026102301:f9795b6ead32",
+      "date": "2026-10-23",
+      "type": "system",
+      "theme": "defense",
+      "title": "防衛装備品及び技術の移転に関する日本国政府とフィンランド共和国政府との間の協定の署名について",
+      "summary": "10月23日の閣議で決定。",
+      "ministry": "外務省",
+      "stage": {
+        "steps": [
+          "検討",
+          "意見募集",
+          "決定",
+          "開始"
+        ],
+        "index": 2,
+        "label": "閣議決定"
+      },
+      "links": [
+        {
+          "name": "首相官邸 閣議案件",
+          "url": "https://www.kantei.go.jp/jp/kakugi/2026/kakugi-2026102301.html#:~:text=%E9%98%B2%E8%A1%9B%E8%A3%85%E5%82%99%E5%93%81%E5%8F%8A%E3%81%B3%E6%8A%80%E8%A1%93%E3%81%AE%E7%A7%BB%E8%BB%A2%E3%81%AB%E9%96%A2%E3%81%99%E3%82%8B%E6%97%A5%E6%9C%AC%E5%9B%BD%E6%94%BF%E5%BA%9C%E3%81%A8%E3%83%95%E3%82%A3%E3%83%B3%E3%83%A9%E3%83%B3%E3%83%89%E5%85%B1%E5%92%8C%E5%9B%BD%E6%94%BF%E5%BA%9C%E3%81%A8%E3%81%AE%E9%96%93%E3%81%AE%E5%8D%94%E5%AE%9A%E3%81%AE%E7%BD%B2%E5%90%8D%E3%81%AB%E3%81%A4%E3%81%84%E3%81%A6"
+        }
+      ],
+      "sourceId": "kakugi",
+      "firstSeen": "2026-12-10T09:44:10.869Z",
+      "importance": 58,
+      "enriched": "rules"
+    },
+    {
+      "id": "kakugi:2026102001:4563a5efc900",
+      "date": "2026-10-20",
+      "type": "system",
+      "theme": "defense",
+      "title": "マレーシア政府に対する政府安全保障能力強化支援に関する日本国政府とマレーシア政府との間の書簡の交換について",
+      "summary": "10月20日の閣議で決定。",
+      "ministry": "外務省",
+      "stage": {
+        "steps": [
+          "検討",
+          "意見募集",
+          "決定",
+          "開始"
+        ],
+        "index": 2,
+        "label": "閣議決定"
+      },
+      "links": [
+        {
+          "name": "首相官邸 閣議案件",
+          "url": "https://www.kantei.go.jp/jp/kakugi/2026/kakugi-2026102001.html#:~:text=%E3%83%9E%E3%83%AC%E3%83%BC%E3%82%B7%E3%82%A2%E6%94%BF%E5%BA%9C%E3%81%AB%E5%AF%BE%E3%81%99%E3%82%8B%E6%94%BF%E5%BA%9C%E5%AE%89%E5%85%A8%E4%BF%9D%E9%9A%9C%E8%83%BD%E5%8A%9B%E5%BC%B7%E5%8C%96%E6%94%AF%E6%8F%B4%E3%81%AB%E9%96%A2%E3%81%99%E3%82%8B%E6%97%A5%E6%9C%AC%E5%9B%BD%E6%94%BF%E5%BA%9C%E3%81%A8%E3%83%9E%E3%83%AC%E3%83%BC%E3%82%B7%E3%82%A2%E6%94%BF%E5%BA%9C%E3%81%A8%E3%81%AE%E9%96%93%E3%81%AE%E6%9B%B8%E7%B0%A1%E3%81%AE%E4%BA%A4%E6%8F%9B%E3%81%AB%E3%81%A4%E3%81%84%E3%81%A6"
+        }
+      ],
+      "sourceId": "kakugi",
+      "firstSeen": "2026-12-10T09:44:10.869Z",
+      "importance": 58,
+      "enriched": "rules"
+    },
+    {
+      "id": "kakugi:2026101601:e7b8d9c53f1b",
+      "date": "2026-10-16",
+      "type": "system",
+      "theme": "other",
+      "title": "経済上の連携に関する日本国とバングラデシュ人民共和国との間の協定の締結について国会の承認を求めるの件",
+      "summary": "10月16日の閣議で決定。",
+      "ministry": "外務省",
+      "stage": {
+        "steps": [
+          "検討",
+          "意見募集",
+          "決定",
+          "開始"
+        ],
+        "index": 2,
+        "label": "閣議決定"
+      },
+      "links": [
+        {
+          "name": "首相官邸 閣議案件",
+          "url": "https://www.kantei.go.jp/jp/kakugi/2026/kakugi-2026101601.html#:~:text=%E7%B5%8C%E6%B8%88%E4%B8%8A%E3%81%AE%E9%80%A3%E6%90%BA%E3%81%AB%E9%96%A2%E3%81%99%E3%82%8B%E6%97%A5%E6%9C%AC%E5%9B%BD%E3%81%A8%E3%83%90%E3%83%B3%E3%82%B0%E3%83%A9%E3%83%87%E3%82%B7%E3%83%A5%E4%BA%BA%E6%B0%91%E5%85%B1%E5%92%8C%E5%9B%BD%E3%81%A8%E3%81%AE%E9%96%93%E3%81%AE%E5%8D%94%E5%AE%9A%E3%81%AE%E7%B7%A0%E7%B5%90%E3%81%AB%E3%81%A4%E3%81%84%E3%81%A6%E5%9B%BD%E4%BC%9A%E3%81%AE%E6%89%BF%E8%AA%8D%E3%82%92%E6%B1%82%E3%82%81%E3%82%8B%E3%81%AE%E4%BB%B6"
+        }
+      ],
+      "sourceId": "kakugi",
+      "firstSeen": "2026-12-10T09:44:10.869Z",
+      "importance": 58,
       "enriched": "rules"
     },
     {

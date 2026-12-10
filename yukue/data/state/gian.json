@@ -345,6 +345,10 @@
         {
           "name": "法案の本文",
           "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/honbun/g22209016.htm"
+        },
+        {
+          "name": "首相官邸 閣議案件",
+          "url": "https://www.kantei.go.jp/jp/kakugi/2026/kakugi-2026101601.html#:~:text=%E5%9C%B0%E6%96%B9%E5%85%AC%E5%85%B1%E5%9B%A3%E4%BD%93%E3%81%AE%E8%AD%B0%E4%BC%9A%E3%81%AE%E8%AD%B0%E5%93%A1%E5%8F%8A%E3%81%B3%E9%95%B7%E3%81%AE%E9%81%B8%E6%8C%99%E6%9C%9F%E6%97%A5%E7%AD%89%E3%81%AE%E8%87%A8%E6%99%82%E7%89%B9%E4%BE%8B%E3%81%AB%E9%96%A2%E3%81%99%E3%82%8B%E6%B3%95%E5%BE%8B%E6%A1%88"
         }
       ],
       "sourceId": "shugiin",
