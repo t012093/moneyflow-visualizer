@@ -513,6 +513,15 @@ const LATER: readonly LaterCorpus[] = [() => loadRsIndex().then(projectsCorpus),
  */
 export const LATER_WAIT_MS = 8000;
 
+/**
+ * 大きな3種類の読み込みを待っているあいだに出す「いま調べていること」の1行と、出すまでの長さ（ミリ秒）。
+ * 待つのは、答えそのものを決めるため（大きな3種類に当たれば、一覧ではなく、さがすの画面へ案内する答えになる）。
+ * 待つあいだ「考えています…」のままにせず、何を待っているかを言う（読み上げにも伝わる）。
+ * 一度読んだあとは、さがすのはすぐ済むので、この長さより早く済めば出さない
+ */
+export const LATER_NOTE = '事業・支出先・国のデータを調べています';
+export const LATER_NOTE_MS = 400;
+
 /** 大きな3種類を順に読んで、words に当たるものがあるか（当たったところでやめる。読めなかったものは、当たらなかったものとする） */
 async function laterHits(words: string, later: readonly LaterCorpus[]): Promise<boolean> {
   for (const load of later) {
@@ -1099,7 +1108,7 @@ function ansPrivacy(here = false, server: string | null = apiBase()): ChatReply 
 
 /**
  * 手元の規則で答える provider。答えは一度に決まるので、逐次の表示（onText）は使わない（大きなデータでたしかめるときは、読み込みを
- * LATER_WAIT_MS まで待ってから答える）。later は、大きな3種類の読み方（テストで、届かないファイルを作るため）
+ * LATER_WAIT_MS まで待ってから答える。待つあいだは、いま調べていること（onActivity）で、何を待っているかを言う）。later は、大きな3種類の読み方（テストで、届かないファイルを作るため）
  */
 export function createLocalProvider(later: readonly LaterCorpus[] = LATER): ChatProvider {
   return {
@@ -1117,7 +1126,16 @@ export function createLocalProvider(later: readonly LaterCorpus[] = LATER): Chat
         for (const w of missed) if (await laterHits(w, later)) found.push(w);
         return found;
       };
-      const found = await waitWithin(look(), LATER_WAIT_MS, options?.signal);
+      // 読み込みを待つことになったら、何を待っているかを1行で言う（すぐ済めば出さない。答える前・止めたときに消す）
+      const note = options?.onActivity;
+      const noteTimer = note ? setTimeout(() => note(LATER_NOTE), LATER_NOTE_MS) : undefined;
+      let found: string[] | null;
+      try {
+        found = await waitWithin(look(), LATER_WAIT_MS, options?.signal);
+      } finally {
+        clearTimeout(noteTimer);
+        note?.(null);
+      }
       if (!found) return lateReply(first);
       return found.length ? localAnswer(question, context, w => heldHits(w, context) || found.includes(w)) : first;
     }

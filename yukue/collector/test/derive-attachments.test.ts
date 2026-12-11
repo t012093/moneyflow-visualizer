@@ -138,7 +138,7 @@ test('資料とAIによる整形は、同じ発表ページを1回だけ取り�
   const attached = await attachDocs(items, pages, { limit: 5, sources: new Set(['mof']), now: NOW, log: () => {} });
   const seen: string[] = [];
   const enricher: Enricher = { async enrich(_it, text) { seen.push(text); return null; } };
-  await enrichItems(attached.items, enricher, pages, { limit: 5, minImportance: 50, log: () => {} });
+  await enrichItems(attached.items, enricher, pages, { limit: 5, minImportance: 50, now: NOW, log: () => {} });
   assert.deepEqual(calls, ['https://www.mof.go.jp/mof-a.html']);
   assert.equal(seen[0], '発表\n資料');
 });

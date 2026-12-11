@@ -1117,6 +1117,18 @@ async function runOne(browser, c, size, scheme, where) {
         const sent = page.waitForRequest(r => BIG.test(r.url()), { timeout: 10000 }).then(() => true, () => false);
         await ask('半導体の補助金は？');
         const waiting = await sent;
+        // 待っているあいだは、何を待っているかを1行で言う（「考えています…」のままにしない。読み上げの欄にも同じ1行）
+        const waitLine = page.locator('.dock .msg.ai').nth(n).locator('.ch-act');
+        const waitNote = await waitLine.waitFor({ timeout: 3000 }).then(
+          async () => ({ line: (await waitLine.innerText()).trim(), thinking: await page.locator('.dock .msg.ai').nth(n).locator('.bub.thinking').count(), status: ((await page.locator('.dock p.sr[role="status"]').textContent()) || '').trim() }),
+          () => ({ line: '', thinking: -1, status: '' })
+        );
+        check(
+          where,
+          'かんたん応答「半導体の補助金は？」：事業の一覧を待っているあいだは、「事業・支出先・国のデータを調べています」と1行で言う（「考えています…」は出さない。読み上げの欄にも同じ1行）',
+          waitNote.line === '事業・支出先・国のデータを調べています' && waitNote.thinking === 0 && waitNote.status === waitNote.line,
+          waitNote
+        );
         await page.click('.dock .send[aria-label="止める"]', { timeout: 5000 }).catch(() => undefined);
         const back = await page.waitForSelector('.dock .send[aria-label="送信"]', { timeout: 5000 }).then(
           () => true,
@@ -1125,11 +1137,11 @@ async function runOne(browser, c, size, scheme, where) {
         /** フォーカスが「AIに聞く」の中にあるか */
         const focusInDock = () => page.evaluate(() => !!document.querySelector('#dock') && document.querySelector('#dock').contains(document.activeElement));
         const stopMsg = page.locator('.dock .msg.ai').nth(n);
-        const stopped = { waiting, back, held: held.length, note: await stopMsg.locator('.ch-note[data-kind="stopped"]').innerText().catch(() => ''), text: await stopMsg.locator('.bub').count(), acts: await stopMsg.locator('.ch-acts .act').allInnerTexts(), hash: await hash(), focus: await focusInDock() };
+        const stopped = { waiting, back, held: held.length, note: await stopMsg.locator('.ch-note[data-kind="stopped"]').innerText().catch(() => ''), text: await stopMsg.locator('.bub').count(), line: await stopMsg.locator('.ch-act').count(), acts: await stopMsg.locator('.ch-acts .act').allInnerTexts(), hash: await hash(), focus: await focusInDock() };
         check(
           where,
-          'かんたん応答「半導体の補助金は？」：事業の一覧が届かないあいだに「止める」を押すと、待つのをやめて、短い知らせ「止めました。」だけ（「ここまでの答えです」と言わない）。送信のボタンにもどり（ファイルは届いていないまま）、画面は動かさず、フォーカスは「AIに聞く」の中',
-          waiting && back && held.length === 1 && stopped.note === '止めました。' && stopped.text === 0 && stopped.acts.length === 0 && stopped.hash === '#home' && stopped.focus,
+          'かんたん応答「半導体の補助金は？」：事業の一覧が届かないあいだに「止める」を押すと、待つのをやめて、短い知らせ「止めました。」だけ（「ここまでの答えです」と言わず、調べている1行も消える）。送信のボタンにもどり（ファイルは届いていないまま）、画面は動かさず、フォーカスは「AIに聞く」の中',
+          waiting && back && held.length === 1 && stopped.note === '止めました。' && stopped.text === 0 && stopped.line === 0 && stopped.acts.length === 0 && stopped.hash === '#home' && stopped.focus,
           stopped
         );
         await shot('chat-stopped');

@@ -1,5 +1,5 @@
-import { appendFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 import { parseArgs } from 'node:util';
 import type { Briefing, JGrant, JGrantsFile, MattersFile, RunReport, SourceStatus, UpdateItem, UpdatesFile } from '../../shared/types.ts';
 import { DATASET_HELP, runDatasetCommand, type DatasetFlags } from './commands/datasets.ts';
@@ -98,9 +98,11 @@ async function collect(opts: { only?: string[]; dryRun: boolean; enrich: boolean
   const incoming: UpdateItem[] = [];
   const statuses: SourceStatus[] = [];
   let grants: JGrant[] | null = null;
+  const defs = classifyDefs();
   for (const s of sources) {
     const t0 = Date.now();
-    const base = { id: s.id, name: s.name, kind: s.kind, url: s.url, checkedAt: now.toISOString() };
+    // 定例の発表だけを届けると登録した情報源は、記録にもそう書く（画面の「このサイトについて」が、定例の発表だけと言わないように）
+    const base = { id: s.id, name: s.name, kind: s.kind, url: s.url, checkedAt: now.toISOString(), ...(defs.get(s.id)?.routine ? { routine: true as const } : {}) };
     try {
       const r = await s.run(ctx);
       // 部首の字（PDF から写した題などに混じる「⼩」「⾦」）は、ふつうの漢字にしてから重ねる（前回の項目と、字の形のちがいで別の題にならないように）
@@ -153,7 +155,7 @@ async function collect(opts: { only?: string[]; dryRun: boolean; enrich: boolean
 
   let enriched = 0;
   if (ai && ENRICH_LIMIT > 0 && !allFailed) {
-    const r = await enrichItems(items, createClaudeEnricher(), pages, { limit: ENRICH_LIMIT, minImportance: 50, log: ctx.log });
+    const r = await enrichItems(items, createClaudeEnricher(), pages, { limit: ENRICH_LIMIT, minImportance: 50, now, log: ctx.log });
     items = r.items;
     enriched = r.done;
     console.log(`  ○ AIによる整形: ${enriched}件`);
@@ -413,11 +415,20 @@ async function fillKakugi(dryRun: boolean, from?: string): Promise<number> {
       try {
         html = (await http.get(url, { accept: 'text/html', conditional: false })).text;
         how = '取得';
-        if (saved) writeFileSync(saved, html);
       } catch (e) {
         refused = e instanceof Error ? e.message : String(e);
         console.log(`  × ${url}：取得できませんでした（${refused}）。ここで取りに行くのをやめます`);
         continue;
+      }
+      // 写しの保存は、取得とは別のこと。書けなくても（フォルダを作れない・書きこめない）、取れたページはそのまま使い、
+      // 相手に断られたことにはしない（残りの回も読みに行く）。フォルダが無ければ作る
+      if (saved) {
+        try {
+          mkdirSync(dirname(saved), { recursive: true });
+          writeFileSync(saved, html);
+        } catch (e) {
+          console.log(`  △ ${saved}：写しを保存できませんでした（${e instanceof Error ? e.message : String(e)}）。取れたページは、そのまま使います`);
+        }
       }
     }
     const parsed = parseKakugiMeeting(html);

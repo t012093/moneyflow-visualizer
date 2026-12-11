@@ -58,7 +58,8 @@ export const ROUTINE_ONLY_DAYS = 14;
  * 定例の発表しか届いていない情報源の id。収集の記録（runs/latest.json）で取れた（手で取り込むものでない）情報源のうち、
  * 一覧（updates/latest.json）の項目で、日付が記録の開始の日（日本時間）までの直近14日のものが1件以上あり、
  * そのどれもが定例の発表（人事・入札・会見など）であるもの。人が書いた動きは数えない。
- * 収集のまとめの注意（collector/src/store.ts の routineOnlySources）と同じ一覧から、同じ決まりで決める。
+ * 定例の発表だけを届けると登録した情報源（収集の記録の routine。大臣会見のフィードなど）は、そのとおりなので入れない。
+ * 収集のまとめの注意（collector/src/store.ts の routineOnlyStatuses）と同じ一覧から、同じ決まりで決める。
  * 情報源ごとの表の結果（sourceState）と、まとめの一言は、どちらもこれから書く
  */
 export function routineOnlyIds(
@@ -73,7 +74,7 @@ export function routineOnlyIds(
     if (n == null || n > ROUTINE_ONLY_DAYS - 1 || i.sourceId === 'curated') continue;
     allRoutine.set(i.sourceId, (allRoutine.get(i.sourceId) ?? true) && !!i.noise);
   }
-  return new Set(report.sources.filter(s => s.ok && !isManual(s) && allRoutine.get(s.id)).map(s => s.id));
+  return new Set(report.sources.filter(s => s.ok && !isManual(s) && !s.routine && allRoutine.get(s.id)).map(s => s.id));
 }
 
 /** まとめの一言：「1つは、定例の発表しか届いていません」。なければ null */

@@ -4,7 +4,7 @@ import { AppStore, type Env } from '../state/store.ts';
 import recorded from '../test/chat-streams.json';
 import { fakeStorage, makeModel } from '../test/fixtures.ts';
 import { ChatController, conversation, replyButtons, type ChatMessage, type FrameScheduler } from './controller.ts';
-import { createLocalProvider, LATER_WAIT_MS } from './local.ts';
+import { createLocalProvider, LATER_NOTE, LATER_NOTE_MS, LATER_WAIT_MS } from './local.ts';
 import { createRemoteProvider } from './remote.ts';
 import { FALLBACK_NOTE, NOTE, whoAnswers } from './texts.ts';
 import type { ChatProvider } from './types.ts';
@@ -434,11 +434,15 @@ describe('会話の進行（かんたん応答）', () => {
       try {
         const { store, chat, hash } = make(createLocalProvider([stalled]));
         const done = chat.ask(Q);
+        // 待っているあいだは、何を待っているかを、いま調べていることの1行で言う（「考えています…」のままにしない）
+        await vi.advanceTimersByTimeAsync(LATER_NOTE_MS);
+        expect(chat.getState().messages[2]).toMatchObject({ thinking: true, activity: LATER_NOTE, text: '' });
         await vi.advanceTimersByTimeAsync(LATER_WAIT_MS);
         await done;
         expect(store.getState().view).toBe('home');
         expect(hash()).toBe('home');
         const m = chat.getState().messages[2]!;
+        expect(m.activity).toBeNull();
         expect(m.action).toBeUndefined();
         expect(replyButtons(m).map(b => b.run)).toEqual([LIST]);
         chat.runAction(replyButtons(m)[0]!.run);
