@@ -1,36 +1,6 @@
 {
-  "generatedAt": "2026-12-11T02:42:10.544Z",
+  "generatedAt": "2026-12-11T10:56:13.708Z",
   "items": [
-    {
-      "id": "a0WfQ000003zgNCUAY",
-      "title": "【事前着手】令和8年度排出削減が困難な産業におけるエネルギー・製造プロセス転換支援事業（事業Ⅰ/鉄鋼）",
-      "area": "全国",
-      "maxAmount": null,
-      "start": "2026-11-09",
-      "end": "2026-12-11",
-      "employees": "従業員数の制約なし",
-      "url": "https://www.jgrants-portal.go.jp/subsidy/a0WfQ000003zgNCUAY"
-    },
-    {
-      "id": "a0WfQ0000049swXUAQ",
-      "title": "令和7年度補正「次世代革新炉の開発・建設に向けた技術開発・サプライチェーン構築支援事業補助金」【三次公募】",
-      "area": "全国",
-      "maxAmount": 2700000000,
-      "start": "2026-11-11",
-      "end": "2026-12-11",
-      "employees": "従業員数の制約なし",
-      "url": "https://www.jgrants-portal.go.jp/subsidy/a0WfQ0000049swXUAQ"
-    },
-    {
-      "id": "a0WfQ000003znYLUAY",
-      "title": "令和8年度排出削減が困難な産業におけるエネルギー・製造プロセス転換支援事業（事業Ⅰ/鉄鋼）",
-      "area": "全国",
-      "maxAmount": null,
-      "start": "2026-11-09",
-      "end": "2026-12-11",
-      "employees": "従業員数の制約なし",
-      "url": "https://www.jgrants-portal.go.jp/subsidy/a0WfQ000003znYLUAY"
-    },
     {
       "id": "a0WJ200000CDXmVMAX",
       "title": "【令和8年度】INPIT外国出願補助金（中間手続補助）",
@@ -585,6 +555,16 @@
       "url": "https://www.jgrants-portal.go.jp/subsidy/a0WJ200000CDaTFMA1"
     },
     {
+      "id": "a0WJ200000CDbYxMAL",
+      "title": "女性活躍情報公開促進奨励金 中止届",
+      "area": "東京都",
+      "maxAmount": 200000,
+      "start": "2026-08-14",
+      "end": "2026-12-31",
+      "employees": "100名以下",
+      "url": "https://www.jgrants-portal.go.jp/subsidy/a0WJ200000CDbYxMAL"
+    },
+    {
       "id": "a0WJ200000CDbYuMAL",
       "title": "女性活躍情報公開促進奨励金 変更届",
       "area": "東京都",
@@ -747,6 +727,16 @@
       "url": "https://www.jgrants-portal.go.jp/subsidy/a0WJ200000CDYq2MAH"
     },
     {
+      "id": "a0WfQ000004MkbNUAS",
+      "title": "【事前着手届出】令和8年度GX戦略地域制度におけるコンビナート等再生に向けた事業化促進事業（二次公募 コンビナート等再生Pre-FEED補助金）",
+      "area": "全国",
+      "maxAmount": null,
+      "start": "2026-12-11",
+      "end": "2027-01-29",
+      "employees": "従業員数の制約なし",
+      "url": "https://www.jgrants-portal.go.jp/subsidy/a0WfQ000004MkbNUAS"
+    },
+    {
       "id": "a0WJ200000CDVn4MAH",
       "title": "【畜産事業者向け】都城市農業資材等価格高騰緊急支援事業費補助金（令和8年度）",
       "area": "宮崎県",
@@ -825,6 +815,16 @@
       "end": "2027-01-29",
       "employees": "従業員数の制約なし",
       "url": "https://www.jgrants-portal.go.jp/subsidy/a0WJ200000CDZDCMA5"
+    },
+    {
+      "id": "a0WfQ000004MnxRUAS",
+      "title": "令和8年度「GX戦略地域制度におけるコンビナート等再生に向けた 事業化促進事業」に係る間接補助事業者の公募（二次公募 コンビナート等再生Pre-FEED補助金）",
+      "area": "全国",
+      "maxAmount": 2766000000,
+      "start": "2026-12-11",
+      "end": "2027-01-29",
+      "employees": "従業員数の制約なし",
+      "url": "https://www.jgrants-portal.go.jp/subsidy/a0WfQ000004MnxRUAS"
     },
     {
       "id": "a0WJ200000CDa1RMAT",
@@ -995,6 +995,16 @@
       "end": "2027-02-05",
       "employees": "従業員数の制約なし",
       "url": "https://www.jgrants-portal.go.jp/subsidy/a0WJ200000CDYUkMAP"
+    },
+    {
+      "id": "a0WfQ000004PHPxUAO",
+      "title": "【応募事業者】令和8年度 プラスチック等資源循環システム構築実証事業 ＜四次公募＞",
+      "area": "全国",
+      "maxAmount": null,
+      "start": "2026-12-11",
+      "end": "2027-02-08",
+      "employees": "従業員数の制約なし",
+      "url": "https://www.jgrants-portal.go.jp/subsidy/a0WfQ000004PHPxUAO"
     },
     {
       "id": "a0WfQ000003Bf7lUAC",
