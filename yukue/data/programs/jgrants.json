@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-10T09:44:10.869Z",
+  "generatedAt": "2026-12-11T02:42:10.544Z",
   "items": [
     {
       "id": "a0WfQ000003zgNCUAY",
@@ -172,6 +172,26 @@
       "end": "2026-12-17",
       "employees": "従業員数の制約なし",
       "url": "https://www.jgrants-portal.go.jp/subsidy/a0WJ200000CDX1KMAX"
+    },
+    {
+      "id": "a0WfQ000003l4EXUAY",
+      "title": "令和8年度先端医療機器アクセラレーションプロジェクト補助事業（継続）",
+      "area": "東京都",
+      "maxAmount": 100000000,
+      "start": "2026-12-11",
+      "end": "2026-12-17",
+      "employees": "300名以下",
+      "url": "https://www.jgrants-portal.go.jp/subsidy/a0WfQ000003l4EXUAY"
+    },
+    {
+      "id": "a0WfQ000003l0m2UAA",
+      "title": "令和8年度先端医療機器アクセラレーションプロジェクト補助事業（新規）",
+      "area": "東京都",
+      "maxAmount": 100000000,
+      "start": "2026-12-11",
+      "end": "2026-12-17",
+      "employees": "300名以下",
+      "url": "https://www.jgrants-portal.go.jp/subsidy/a0WfQ000003l0m2UAA"
     },
     {
       "id": "a0WJ200000CDdicMAD",
@@ -635,6 +655,16 @@
       "end": "2027-01-07",
       "employees": "従業員数の制約なし",
       "url": "https://www.jgrants-portal.go.jp/subsidy/a0WfQ000004CX4LUAW"
+    },
+    {
+      "id": "a0WfQ0000046M0LUAU",
+      "title": "「ポスト5G情報通信システム基盤強化研究開発事業（社会課題解決に向けた量子コンピュータ次世代機開発・実証の加速）」（g12-3：ミドルウェア）の追加公募",
+      "area": "全国",
+      "maxAmount": null,
+      "start": "2026-12-11",
+      "end": "2027-01-12",
+      "employees": "従業員数の制約なし",
+      "url": "https://www.jgrants-portal.go.jp/subsidy/a0WfQ0000046M0LUAU"
     },
     {
       "id": "a0WJ200000CDK7OMAX",
