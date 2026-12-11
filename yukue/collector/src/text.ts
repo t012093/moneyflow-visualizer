@@ -23,7 +23,7 @@ export function stripTags(html: string): string {
   for (let i = 0; i < 2; i++) {
     s = decodeEntities(s.replace(/<(br|\/p|\/div|\/li|\/tr|\/h\d)\s*\/?>/gi, '\n').replace(/<[^>]*>/g, ' '));
   }
-  return squash(s);
+  return plainKanji(squash(s));
 }
 
 /** 全角の英数字だけを半角にする（記号やかっこは、日本語の組み方のまま残す）。 */
@@ -31,8 +31,53 @@ export function toHalfWidth(s: string): string {
   return s.replace(/[０-９Ａ-Ｚａ-ｚ]/g, c => String.fromCharCode(c.charCodeAt(0) - 0xfee0));
 }
 
+/**
+ * 部首の字（CJK部首補助 U+2E80〜2EFF・康熙部首 U+2F00〜2FDF）。PDF から写した題や説明に混じる（「⼩規模」「補助⾦」）。
+ * 見た目はふつうの漢字と同じでも別の字なので、「小規模」「補助金」でさがしても見つからない
+ */
+export const RADICALS = /[⺀-⻿⼀-⿟]/u;
+const RADICALS_ALL = new RegExp(RADICALS.source, 'gu');
+/**
+ * CJK部首補助のうち、Unicode の互換分解（NFKC）を持たない字の、ふつうの漢字。
+ * 保存したデータに出た字だけを、字の名前と、その字の前後の語で確かめて書く（⺠ CJK RADICAL CIVILIAN「国⺠」「⺠間」、
+ * ⻑ CJK RADICAL LONG ONE「成⻑」）。ここに無い字は、そのまま残る（radicals コマンドが、その字を表示する）
+ */
+const SUPPLEMENT: Readonly<Record<string, string>> = { '⺠': '民', '⻑': '長' };
+
+/** 部首の字1字の、ふつうの漢字。分からない字は null（康熙部首は、どれも NFKC で決まる） */
+export function plainRadical(c: string): string | null {
+  const s = SUPPLEMENT[c];
+  if (s) return s;
+  const n = c.normalize('NFKC');
+  return n !== c ? n : null;
+}
+
+/** 部首の字を、ふつうの漢字にする（ほかの字は、全角の記号やかっこも含めて、そのまま。文字列全体の NFKC はしない） */
+export function plainKanji(s: string): string {
+  return RADICALS.test(s) ? s.replace(RADICALS_ALL, c => plainRadical(c) ?? c) : s;
+}
+
+/** JSON にする値の、文字列（オブジェクトの名前も）の部首の字を、ふつうの漢字にする。変わるところが無ければ、同じものを返す */
+export function plainStrings<T>(v: T): T {
+  if (typeof v === 'string') return plainKanji(v) as T;
+  if (Array.isArray(v)) {
+    const out = v.map(plainStrings);
+    return (out.some((x, i) => x !== v[i]) ? out : v) as T;
+  }
+  if (v && typeof v === 'object') {
+    let diff = false;
+    const out = Object.entries(v).map(([k, x]) => {
+      const [k2, x2] = [plainKanji(k), plainStrings(x)];
+      if (k2 !== k || x2 !== x) diff = true;
+      return [k2, x2] as const;
+    });
+    return (diff ? Object.fromEntries(out) : v) as T;
+  }
+  return v;
+}
+
 export function cleanTitle(s: string): string {
-  return toHalfWidth(stripTags(s).replace(/\n/g, ' ')).replace(/ {2,}/g, ' ').trim();
+  return plainKanji(toHalfWidth(stripTags(s).replace(/\n/g, ' ')).replace(/ {2,}/g, ' ').trim());
 }
 
 export function truncate(s: string, max: number): string {

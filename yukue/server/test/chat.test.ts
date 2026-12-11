@@ -450,13 +450,17 @@ describe('受け取ったものの確かめ', () => {
     assert.equal(validateChatRequest({ messages: [{ role: 'user', text: 'あ'.repeat(2000) }] }, lim).ok, true);
     const r3 = validateChatRequest({ messages: [{ role: 'user', text: '質問' }], profile: 'あ'.repeat(601) }, lim);
     assert.equal(r3.ok ? 0 : r3.status, 413);
+    // 断るときの文は、そのまま画面に出せる文（項目の名前や英字を入れない）
+    for (const r of [r1, r2, r3]) assert.doesNotMatch(r.ok ? '' : r.message, /[A-Za-z]/);
   });
 
   test('形がちがうものは断る（400）', () => {
-    for (const body of [null, [], {}, { messages: [] }, { messages: [{ role: 'system', text: 'x' }] }, { messages: [{ role: 'user', text: '  ' }] }, { messages: [{ role: 'user', text: 'q' }, { role: 'assistant', text: 'a' }] }, { messages: [{ role: 'user', text: 'q' }], screen: 'x' }]) {
+    for (const body of [null, [], {}, { messages: [] }, { messages: [{ role: 'system', text: 'x' }] }, { messages: [{ role: 'user', text: '  ' }] }, { messages: [{ role: 'user', text: 'q' }, { role: 'assistant', text: 'a' }] }, { messages: [{ role: 'user', text: 'q' }], screen: 'x' }, { messages: [{ role: 'user', text: 'q' }], profile: 1 }]) {
       const r = validateChatRequest(body, lim);
       assert.equal(r.ok, false, JSON.stringify(body));
       assert.equal(r.ok ? 0 : r.status, 400);
+      // 断るときの文は、そのまま画面に出せる文（項目の名前や英字を入れず、どこが読めなかったかをふつうのことばで言う）
+      assert.doesNotMatch(r.ok ? '' : r.message, /[A-Za-z]|形/, JSON.stringify(body));
     }
   });
 

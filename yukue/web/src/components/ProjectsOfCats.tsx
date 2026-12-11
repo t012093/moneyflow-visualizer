@@ -4,14 +4,15 @@
  * 一般会計と特別会計に色を分けた横棒つきで出す。特別会計から払う事業には印を付ける（予算の資料の一般会計の金額とはくらべられないため）。
  * 並びは、事業の数 → 横棒つきの一覧 → 1行の断り書き（一般会計の分が予算の資料と合うか。数え方のちがいと特別会計のことはたたむ）→ 区分ごとの一覧へ → 出典。
  * 予算の資料の金額（amount）を渡すと、この区分の事業の一般会計の分の合計とくらべる（数え方がちがう資料なので、合うとはかぎらない）。
- * 読み込み中・まだ取り込まれていない・読み込めないときも、この部品の中で小さく知らせる（幅 320〜560px ほどの枠に入る大きさ）。
+ * 読み込み中・読み込めないとき（ファイルが無いときも同じ）も、この部品の中で小さく知らせる（幅 320〜560px ほどの枠に入る大きさ。
+ * 読めなかったときは、どの画面とも同じ1行：components/FileNote.tsx の LoadFailed の line）。
  */
 import { loadRsIndex, useLazy } from '../data/lazy.ts';
 import { accountKind, barPct, catsLine, catsNote, count, ministryNames, projectsArg, projectsOfCats, specialNote } from '../lib/projects.ts';
 import { fmtYen } from '../lib/yen.ts';
 import { routeHref } from '../state/route.ts';
 import { Ic } from './Icons.tsx';
-import { ACCOUNT_COLOR, Bar, LazyFailure, RsCredit, Yen, rowsOf } from './RsBits.tsx';
+import { ACCOUNT_COLOR, Bar, LazyFailure, RsCredit, Yen, rowsOf, useLazyHeld } from './RsBits.tsx';
 import '../styles/cats.css';
 
 export interface ProjectsOfCatsProps {
@@ -101,7 +102,8 @@ function Skeleton({ limit, names }: { limit: number; names: readonly string[] })
 }
 
 export function ProjectsOfCats({ cats, limit = 5, amount }: ProjectsOfCatsProps) {
-  const ix = useLazy(loadRsIndex, 'rs/index');
+  // 読めなかったあと、読み直しているあいだも、読めなかった1行のまま待つ（フォーカスを行に残す）
+  const ix = useLazyHeld(useLazy(loadRsIndex, 'rs/index'), 'rs/index');
   const names = [...new Set(cats.filter(Boolean))];
   if (!names.length) return null;
 
@@ -109,7 +111,7 @@ export function ProjectsOfCats({ cats, limit = 5, amount }: ProjectsOfCatsProps)
   if (ix.status === 'error')
     return (
       <div className="pjc">
-        <LazyFailure state={ix} what="この区分の事業" compact />
+        <LazyFailure state={ix} what="この区分の事業" size="line" />
       </div>
     );
 

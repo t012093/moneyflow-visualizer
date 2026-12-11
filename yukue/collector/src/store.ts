@@ -1,13 +1,15 @@
 import { mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { dirname, join, relative, sep } from 'node:path';
+import { isDeepStrictEqual } from 'node:util';
 import type { Briefing, RunReport, SourceStatus, UpdateItem, UpdatesFile } from '../../shared/types.ts';
-import { classify } from './classify.ts';
 import { KEEP_DAYS, KEEP_DAYS_LOW, KEEP_DAYS_MID, KEEP_DAYS_NOISE, LATEST_LIMIT } from './config.ts';
 import { rederiveGrantItem } from './sources/jgrants.ts';
 import { rederiveKakugiItem } from './sources/kakugi.ts';
 import { rederiveCaseItem } from './sources/pubcomment.ts';
+import { billSummaryAgain } from './sources/shugiin.ts';
+import { classifyFor, type ClassifyDef } from './sources/rss.ts';
 import type { CollectorState } from './sources/types.ts';
-import { addDays, jstDate, lawName } from './text.ts';
+import { addDays, jstDate, lawName, plainKanji, plainRadical, plainStrings, RADICALS } from './text.ts';
 
 export function readJson<T>(file: string, fallback: T): T {
   try {
@@ -265,6 +267,35 @@ export function trackHealth(health: HealthState, id: string, ok: boolean, now: D
   return next;
 }
 
+/** 定例の発表しか届いていないかを見る日数（日本時間で、その日を含む） */
+export const ROUTINE_ONLY_DAYS = 14;
+
+/**
+ * 定例の発表しか届いていない情報源の id（収集のまとめで知らせる）。一覧の項目のうち、日付が直近 ROUTINE_ONLY_DAYS 日の
+ * ものが1件以上あり、そのどれもが定例の発表（noise）である情報源。人が書いた動きは数えない。
+ * 一覧は定例の発表を7日しか残さない（KEEP_DAYS_NOISE）ので、定例の発表は直近7日の分を見ることになる。
+ * 画面の「このサイトについて」も、同じ一覧（updates/latest.json）から、収集の記録の開始の日時を now にして、
+ * 同じ決まりで決める（web/src/lib/about.ts の routineOnlyIds）
+ */
+export function routineOnlySources(items: readonly UpdateItem[], now: Date, days = ROUTINE_ONLY_DAYS): string[] {
+  const from = addDays(jstDate(now), -(days - 1));
+  const allRoutine = new Map<string, boolean>();
+  for (const i of items) {
+    if (i.date < from || i.sourceId === 'curated') continue;
+    allRoutine.set(i.sourceId, (allRoutine.get(i.sourceId) ?? true) && !!i.noise);
+  }
+  return [...allRoutine].filter(([, all]) => all).map(([id]) => id).sort();
+}
+
+/**
+ * 収集のまとめで注意にする情報源：今回取れたのに、直近 ROUTINE_ONLY_DAYS 日に届いたのが定例の発表だけのもの（routineOnlySources）。
+ * 発表の場所が変わったのに気づくため。定例の発表だけを届けると登録した情報源（routine）は、そのとおりなので除く
+ */
+export function routineOnlyStatuses(statuses: readonly SourceStatus[], items: readonly UpdateItem[], now: Date, defs: Map<string, ClassifyDef>): SourceStatus[] {
+  const ids = new Set(routineOnlySources(items, now));
+  return statuses.filter(s => s.ok && ids.has(s.id) && !defs.get(s.id)?.routine);
+}
+
 /**
  * 実行の記録をまとめる。一部の情報源だけを実行した回でも、ほかの情報源の前回の記録が消えないようにする。
  * order は登録順のID。登録から外した情報源の記録は捨てる。
@@ -287,15 +318,19 @@ const REDERIVE: Record<string, (item: UpdateItem) => UpdateItem | null> = {
 };
 
 /**
- * 国会の議案の項目。成立・公布したものは、題を法律の名前にする（集めたときと同じ決まり。
- * 成立を記録したあとは、経過が次に変わるまで読み直さないので、前の決まりで付けた題をここで直す）。AIや人が整えた題には触らない
+ * 国会の議案の項目。説明は、いまの書き方（です・ます）にする（billSummaryAgain。出来事といまの状態は、説明の文のまま）。
+ * 成立・公布したものは、題を法律の名前にする（集めたときと同じ決まり。
+ * 成立を記録したあとは、経過が次に変わるまで読み直さないので、前の決まりで付けた題をここで直す）。AIや人が整えた題と説明には触らない
  */
 function rederiveBillItem(item: UpdateItem): UpdateItem {
-  if (item.enriched !== 'rules' || (item.stage?.label !== '成立' && item.stage?.label !== '公布')) return item;
+  if (item.enriched !== 'rules') return item;
+  const summary = billSummaryAgain(item.summary);
+  const said = summary === item.summary ? item : { ...item, summary };
+  if (item.stage?.label !== '成立' && item.stage?.label !== '公布') return said;
   const original = item.originalTitle ?? item.title;
   const title = lawName(original);
-  if (title === item.title) return item;
-  return { ...item, title, ...(title !== original ? { originalTitle: original } : {}) };
+  if (title === item.title) return said;
+  return { ...said, title, ...(title !== original ? { originalTitle: original } : {}) };
 }
 
 /**
@@ -303,10 +338,10 @@ function rederiveBillItem(item: UpdateItem): UpdateItem {
  * 規則を直したあとに reclassify コマンドで当てる。
  * 対象は、規則で分類した項目（フィードや新着ページから集めたもの）と、Jグランツ・パブリック・コメントの項目。
  * 閣議案件は、一般案件などの種類と段階を（公布・法律案・政令の欄は、欄で段階が決まるので触らない）。
- * 国会の議案は、成立・公布したものの題だけを直す。人やAIが整えたものは触らない。
+ * 国会の議案は、説明をいまの書き方にし、成立・公布したものの題を直す。人やAIが整えたものは触らない。
  * changed は作り直して中身が変わったもの、removed は一覧から外したもの。
  */
-export function reclassify(items: UpdateItem[], defs: Map<string, { ministry: string; boost?: number }>): { items: UpdateItem[]; changed: UpdateItem[]; removed: UpdateItem[] } {
+export function reclassify(items: UpdateItem[], defs: Map<string, ClassifyDef>): { items: UpdateItem[]; changed: UpdateItem[]; removed: UpdateItem[] } {
   const changed: UpdateItem[] = [];
   const removed: UpdateItem[] = [];
   const out: UpdateItem[] = [];
@@ -320,12 +355,12 @@ export function reclassify(items: UpdateItem[], defs: Map<string, { ministry: st
   return { items: out, changed, removed };
 }
 
-function again(item: UpdateItem, defs: Map<string, { ministry: string; boost?: number }>): UpdateItem | null {
+function again(item: UpdateItem, defs: Map<string, ClassifyDef>): UpdateItem | null {
   const rederive = REDERIVE[item.sourceId];
   if (rederive) return rederive(item);
   const def = defs.get(item.sourceId);
   if (!def || item.enriched !== 'rules') return item;
-  const c = classify({ title: item.title, summary: item.summary, ministry: def.ministry, boost: def.boost });
+  const c = classifyFor(def, item.title, item.summary);
   const next: UpdateItem = { ...item, type: c.type, theme: c.theme, importance: c.importance };
   if (c.stage) next.stage = c.stage; else delete next.stage;
   if (c.amount) next.amount = c.amount; else delete next.amount;
@@ -371,7 +406,7 @@ export function syncCurated(items: UpdateItem[], curated: UpdateItem[]): { items
 }
 
 /** 月ごとの保管用ファイルの場所（古い月から） */
-function archiveFiles(dataDir: string): string[] {
+export function archiveFiles(dataDir: string): string[] {
   const dir = join(dataDir, 'updates/archive');
   try {
     return readdirSync(dir).filter(f => /^\d{4}-\d{2}\.json$/.test(f)).sort().map(f => join(dir, f));
@@ -386,12 +421,31 @@ export function readArchive(dataDir: string): UpdateItem[] {
 }
 
 /**
+ * 議案の記録（state/gian.json）に残した法案の項目（人が書いた動きの陰になって一覧には出さないが、案件の一覧はこれから組み立てる）にも、
+ * いまの規則を当て直す（reclassify コマンドと collect。通信はしない）。記録のほかの欄（いまの状態・経過の出来事）には触らない。
+ * write が false のときは書き出さず、変わる項目を返すだけ
+ */
+export function reclassifyHiddenBills(dataDir: string, defs: Map<string, ClassifyDef>, write: boolean): UpdateItem[] {
+  const file = join(dataDir, 'state/gian.json');
+  const gian = readJson<CollectorState['gian']>(file, {});
+  const changed: UpdateItem[] = [];
+  const next = Object.fromEntries(Object.entries(gian).map(([id, g]) => {
+    const r = g.item ? reclassify([g.item], defs) : null;
+    if (!r?.changed.length) return [id, g];
+    changed.push(r.changed[0]!);
+    return [id, { ...g, item: r.changed[0] }];
+  }));
+  if (write && changed.length) writeJson(file, next);
+  return changed;
+}
+
+/**
  * 月ごとの保管用ファイルの項目にも、いまの規則を当て直す（reclassify コマンド。通信はしない）。
  * 一覧から外れた項目も、規則を直したあとの分類にそろえる（前の規則の誤った段階を、保管用に残さない）。
  * いまの規則では一覧に載せない項目（reclassify の removed）も、保管用からは外さず、そのまま残す。
  * write が false のときは書き出さず、変わる項目を返すだけ。ファイルの作成日時（generatedAt）は進めない。
  */
-export function reclassifyArchive(dataDir: string, defs: Map<string, { ministry: string; boost?: number }>, write: boolean): UpdateItem[] {
+export function reclassifyArchive(dataDir: string, defs: Map<string, ClassifyDef>, write: boolean): UpdateItem[] {
   const changed: UpdateItem[] = [];
   for (const file of archiveFiles(dataDir)) {
     const data = readJson<UpdatesFile>(file, { generatedAt: '', items: [] });
@@ -412,4 +466,83 @@ export function reclassifyArchive(dataDir: string, defs: Map<string, { ministry:
 export function rebuildFromArchive(latest: UpdateItem[], curated: UpdateItem[], archived: UpdateItem[], now: Date): MergeResult {
   const have = new Set(latest.map(i => i.id));
   return mergeUpdates(latest, curated, archived.filter(a => !have.has(a.id) && a.sourceId !== 'curated'), now);
+}
+
+/** 部首の字を書きかえた、保存したファイルの中の1か所 */
+export interface RadicalChange {
+  /** データのフォルダからの場所（updates/latest.json など） */
+  file: string;
+  /** ファイルの中の場所。id を持つ項目は、その id で言う（items[id=…].title） */
+  where: string;
+  /** 書きかえた字（'⼩→小'）。ふつうの漢字の分からない字は '⺀→?' */
+  pairs: string[];
+}
+
+/** データのフォルダの JSON ファイル（名前の順。部首の字の書きかえと、それを確かめるテストが読む） */
+export function dataJsonFiles(dataDir: string): string[] {
+  const out: string[] = [];
+  const walk = (dir: string): void => {
+    for (const e of readdirSync(dir, { withFileTypes: true }).sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))) {
+      const p = join(dir, e.name);
+      if (e.isDirectory()) walk(p);
+      else if (e.name.endsWith('.json')) out.push(p);
+    }
+  };
+  walk(dataDir);
+  return out;
+}
+
+/** 値の中で、部首の字を持つ文字列（とオブジェクトの名前）の場所を、上から順に並べる */
+export function radicalSpots(v: unknown, where = ''): { where: string; text: string }[] {
+  const out: { where: string; text: string }[] = [];
+  const visit = (x: unknown, at: string): void => {
+    if (typeof x === 'string') {
+      if (RADICALS.test(x)) out.push({ where: at, text: x });
+    } else if (Array.isArray(x)) {
+      x.forEach((y, i) => {
+        const id = y && typeof y === 'object' && typeof (y as { id?: unknown }).id === 'string' ? `id=${(y as { id: string }).id}` : String(i);
+        visit(y, `${at}[${id}]`);
+      });
+    } else if (x && typeof x === 'object') {
+      for (const [k, y] of Object.entries(x)) {
+        if (RADICALS.test(k)) out.push({ where: `${at}{名前}`, text: k });
+        visit(y, at ? `${at}.${k}` : k);
+      }
+    }
+  };
+  visit(v, where);
+  return out;
+}
+
+/**
+ * 保存したファイルの部首の字を、ふつうの漢字にする（radicals コマンド。通信はせず、集め直しもしない）。
+ * ファイルの文字だけを置きかえるので、書き方（改行・字下げ）も、ほかの字もそのまま残る。
+ * 置きかえたあとを読み直して、値ごとに書きかえたものと同じになることを確かめてから書く（ちがえば、書かずにやめる）。
+ * write が false のときは書き出さず、書きかえる場所を返すだけ。
+ */
+export function plainKanjiFiles(dataDir: string, write: boolean): { changes: RadicalChange[]; files: string[]; unknown: string[] } {
+  const changes: RadicalChange[] = [];
+  const files: string[] = [];
+  const unknown = new Set<string>();
+  for (const file of dataJsonFiles(dataDir)) {
+    const text = readFileSync(file, 'utf8');
+    if (!RADICALS.test(text)) continue;
+    const before: unknown = JSON.parse(text);
+    const name = relative(dataDir, file).split(sep).join('/');
+    for (const s of radicalSpots(before)) {
+      const pairs = [...new Set(s.text.match(new RegExp(RADICALS.source, 'gu')) ?? [])].map(c => `${c}→${plainRadical(c) ?? '?'}`);
+      for (const c of s.text.match(new RegExp(RADICALS.source, 'gu')) ?? []) if (!plainRadical(c)) unknown.add(c);
+      changes.push({ file: name, where: s.where, pairs });
+    }
+    const next = plainKanji(text);
+    if (next === text) continue;
+    if (!isDeepStrictEqual(JSON.parse(next), plainStrings(before))) throw new Error(`${name}：文字を置きかえた結果が、値ごとに書きかえたものと合いません（書き出していません）`);
+    files.push(name);
+    if (write) {
+      const tmp = file + '.tmp';
+      writeFileSync(tmp, next);
+      renameSync(tmp, file);
+    }
+  }
+  return { changes, files, unknown: [...unknown].sort() };
 }

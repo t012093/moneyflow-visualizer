@@ -101,14 +101,14 @@ const bad = (message: string): Checked<never> => ({ ok: false, status: 400, code
 const tooLarge = (message: string): Checked<never> => ({ ok: false, status: 413, code: 'too_large', message });
 
 export function validateChatRequest(body: unknown, lim: InputLimits): Checked<ChatRequest> {
-  if (!body || typeof body !== 'object' || Array.isArray(body)) return bad('送られた内容の形が合いません。');
+  if (!body || typeof body !== 'object' || Array.isArray(body)) return bad('送られた内容を読み取れませんでした。');
   const b = body as Record<string, unknown>;
-  if (!Array.isArray(b.messages) || b.messages.length === 0) return bad('質問（messages）がありません。');
+  if (!Array.isArray(b.messages) || b.messages.length === 0) return bad('質問が入っていません。');
   if (b.messages.length > lim.maxMessages) return tooLarge(`やりとりが長すぎます（${lim.maxMessages}件まで）。新しい会話で聞いてください。`);
   const messages: ChatTurn[] = [];
   for (const m of b.messages as unknown[]) {
     const mm = m as Record<string, unknown> | null;
-    if (!mm || (mm.role !== 'user' && mm.role !== 'assistant') || typeof mm.text !== 'string') return bad('やりとりの形が合いません。');
+    if (!mm || (mm.role !== 'user' && mm.role !== 'assistant') || typeof mm.text !== 'string') return bad('これまでのやりとりを読み取れませんでした。');
     if (mm.text.length > lim.maxMessageChars) return tooLarge(`1つのメッセージが長すぎます（${lim.maxMessageChars.toLocaleString('ja-JP')}字まで）。`);
     const text = mm.text.trim();
     if (!text) {
@@ -117,16 +117,16 @@ export function validateChatRequest(body: unknown, lim: InputLimits): Checked<Ch
     }
     messages.push({ role: mm.role, text });
   }
-  if (messages.at(-1)?.role !== 'user') return bad('最後のメッセージは質問（user）にしてください。');
+  if (messages.at(-1)?.role !== 'user') return bad('やりとりの最後が質問になっていません。');
   const out: ChatRequest = { messages };
   if (b.screen != null) {
     const s = b.screen as Record<string, unknown>;
-    if (typeof s !== 'object' || typeof s.view !== 'string' || typeof s.label !== 'string') return bad('画面の情報（screen）の形が合いません。');
-    if (s.view.length > 40 || s.label.length > 200) return tooLarge('画面の情報（screen）が長すぎます。');
+    if (typeof s !== 'object' || typeof s.view !== 'string' || typeof s.label !== 'string') return bad('いま見ている画面の情報を読み取れませんでした。');
+    if (s.view.length > 40 || s.label.length > 200) return tooLarge('いま見ている画面の情報が長すぎます。');
     out.screen = { view: s.view, label: s.label };
   }
   if (b.profile != null) {
-    if (typeof b.profile !== 'string') return bad('設定の要約（profile）の形が合いません。');
+    if (typeof b.profile !== 'string') return bad('設定の要約を読み取れませんでした。');
     if (b.profile.length > lim.maxProfileChars) return tooLarge(`設定の要約が長すぎます（${lim.maxProfileChars}字まで）。`);
     if (b.profile.trim()) out.profile = b.profile.trim();
   }

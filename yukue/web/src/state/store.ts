@@ -16,7 +16,7 @@
  *   こうすると、ほかのタブが足したものを消さず、「すべて消す」のあとで、ほかのタブが前の中身を書き戻すこともない。
  * ・保存されていた値がこわれていても止まらない。扱えない日付は直すか捨てる（画面が出なくなるので）。
  */
-import { PAGE_SIZE, isAudId, isThemeId, isUpdateType, type AudId, type ViewId } from '../content.ts';
+import { PAGE_SIZE, isAudId, isThemeId, isUpdateType, type AudId, type MatchLevel, type ViewId } from '../content.ts';
 import { fileStatus, type OptionalKey } from '../data/load.ts';
 import type { Model } from '../data/model.ts';
 import { cleanAppRecords, localDraft, newAppRecord, type AppRecord, type AppRecords } from '../lib/apply.ts';
@@ -54,7 +54,7 @@ import {
   type WatchSummary
 } from '../lib/watch.ts';
 import { watchDayInBrowser } from './day.ts';
-import { argText, parseRoute, routePath, textArg } from './route.ts';
+import { applyArgOf, argText, parseRoute, routePath, textArg } from './route.ts';
 import type { Program, ThemeId, UpdateType } from '../types.ts';
 
 export type FindMode = 'match' | 'all' | 'jgrants';
@@ -99,6 +99,11 @@ export interface UiState {
   /* 制度をさがす */
   aud: AudId;
   findMode: FindMode;
+  /**
+   * 「あなたに合う制度」の段階の絞りこみ（'' はすべて）。ほかの画面へ行って戻っても（戻るボタンでも）、このタブを開いているあいだは覚えておく。
+   * チャットの答えのボタンで「あなたに合う制度」を開いたときは、すべてにもどす（showPrograms。答えの数とはじめの5件が、開いた一覧と同じになるように）
+   */
+  findLevel: MatchLevel | '';
   jgQuery: string;
   jgArea: string;
   jgLimit: number;
@@ -289,6 +294,7 @@ export class AppStore {
       openUp: null,
       aud: 'all',
       findMode: 'match',
+      findLevel: '',
       jgQuery: '',
       jgArea: '',
       jgLimit: PAGE_SIZE,
@@ -423,7 +429,11 @@ export class AppStore {
       return {};
     }
     if (view === 'watch') return this.model.matterOf(id) ? { reveal: this.nextReveal('watch', this.watchTarget(id)) } : {};
-    if (view === 'apply') return this.model.programs.some(p => p.id === id && p.apply) ? { applyId: id } : {};
+    if (view === 'apply') {
+      // 段階つきのアドレス（#apply/制度/段階）も、制度のIDだけで見る（applyArgOf）。知らない制度なら何もしない（画面が「見つからない」を出す）
+      const pid = applyArgOf(arg).id;
+      return this.model.programs.some(p => p.id === pid && p.apply) ? { applyId: pid } : {};
+    }
     return {};
   }
 
@@ -543,9 +553,15 @@ export class AppStore {
     else this.go('find', { findMode });
   };
 
-  /** 立場で絞って「制度をさがす」を開く。matched なら「あなたに合う制度」 */
+  /** 「あなたに合う制度」で、段階を絞る（'' はすべて） */
+  setFindLevel = (findLevel: MatchLevel | ''): void => this.set({ findLevel });
+
+  /**
+   * 立場で絞って「制度をさがす」を開く（チャットの答えのボタン）。matched なら「あなたに合う制度」を、段階で絞らずに開く
+   * （前に押した段階が残っていると、答えの数とはじめの5件が、開いた一覧とちがってしまう）
+   */
   showPrograms = (aud: string, matched = false): void => {
-    this.go('find', { aud: isAudId(aud) ? aud : 'all', findMode: matched ? 'match' : 'all' });
+    this.go('find', { aud: isAudId(aud) ? aud : 'all', findMode: matched ? 'match' : 'all', ...(matched ? { findLevel: '' as const } : {}) });
   };
 
   private programPatch(id: string): Partial<UiState> {
@@ -567,6 +583,14 @@ export class AppStore {
   /** Jグランツの補助金を1件、受付中の一覧の中で見せる（絞り込みは外し、その件まで表示をふやす）。アドレスは #find/補助金 になる */
   showJGrant = (id: string): void => {
     this.go('find', { ...this.jgrantPatch(id), arg: textArg(id) });
+  };
+
+  /**
+   * 受付中の補助金（Jグランツ）の一覧を、ことばと地域で絞らずに開く（チャットの答えのボタン。答えの「受付中の補助金（Jグランツ）はN件です」と
+   * 同じ数が並ぶように。読む人が一覧の上で打ったことば・えらんだ地域は、ほかの道（画面の切りかえ・ホームのリンク）では残る）
+   */
+  showJGrantList = (): void => {
+    this.go('find', { findMode: 'jgrants', jgQuery: '', jgArea: '', jgLimit: PAGE_SIZE });
   };
 
   setJgQuery = (jgQuery: string): void => this.set({ jgQuery, jgLimit: PAGE_SIZE });

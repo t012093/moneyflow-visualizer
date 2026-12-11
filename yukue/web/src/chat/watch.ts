@@ -10,7 +10,7 @@ import { fileNames, fileUnsure, fileWaits, watchNeeds } from '../data/fileState.
 import { callProgram } from '../lib/callProgram.ts';
 import { eventDateLabel } from '../lib/dates.ts';
 import { filterJGrants } from '../lib/jgrants.ts';
-import { isMoving, nextStepName } from '../lib/matters.ts';
+import { hasStages, isMoving, nextStepName } from '../lib/matters.ts';
 import {
   BASIS,
   byDeadline,
@@ -43,8 +43,8 @@ import {
 } from '../lib/watch.ts';
 import type { Matter, OpenPoint, SourceLink } from '../types.ts';
 // AIが整理した点に添える「（AIが整理）」（画面の札・段階の線の札と同じ定数から作ったもの）
-import { AI_ARRANGED_TEXT } from '../components/UpdateBits.tsx';
-import { AI_MARK_TEXT, aiWritten, matterAi, matterCall, matterStepName, safeLinks, stepLabel, type CallState } from '../lib/updates.ts';
+import { AI_ARRANGED_TEXT, AI_MARK_TEXT } from '../lib/aiMark.ts';
+import { aiWritten, matterAi, matterCall, matterStageWord, noStageText, safeLinks, stepLabel, type CallState } from '../lib/updates.ts';
 import { argText } from '../state/route.ts';
 import { retryAct } from './actions.ts';
 import type { ChatContext, ChatReply } from './types.ts';
@@ -75,13 +75,16 @@ export function mentionsPoint(question: string, o: Pick<OpenPoint, 'q' | 's'>): 
 }
 
 /**
- * a の from から to までと t とで、続けて同じ文字の並びの長さ。all は、いちばん長いもの。
+ * a の from から to までと t とで、続けて同じ文字の並びの長さ。並びは、名前の言い方の語のはじめの字（heads が true の字）から始まるものだけ数える
+ * （語の途中から始まる並び：「少子化対策」と「温暖化対策」の「化対策」、「民法改正案」と「外為法改正」の「法改正」、
+ * 「高齢者給付金」と「感染者給付金」の「者給付金」は数えない）。all は、いちばん長いもの。
  * named は、そのうち、名前の字（mask が true の字）を2字以上ふくむものの、いちばん長いもの（無ければ0）
  */
-function runs(a: string, from: number, to: number, t: string, mask: readonly boolean[]): { all: number; named: number } {
+function runs(a: string, from: number, to: number, t: string, mask: readonly boolean[], heads: readonly boolean[]): { all: number; named: number } {
   let all = 0;
   let named = 0;
   for (let i = from; i < to; i++) {
+    if (!heads[i]) continue;
     for (let j = 0; j < t.length; j++) {
       let k = 0;
       let m = 0;
@@ -100,38 +103,52 @@ function runs(a: string, from: number, to: number, t: string, mask: readonly boo
 const NAME_SEP = /及び|並びに|について|に関する|[のはがをにとやへで、・]/g;
 /** それだけでは、どの案件か決められないことば */
 const GENERIC = /^(法律|法案|法律案|改正|改正案|改正法|一部|予算|予算案|補助金|助成金|制度|措置|案件|案|件|政府|国会)$/;
+/**
+ * 語の終わりの、種類のことば。待ち受けの読み方（readCond）は「補助金」「助成金」を種類として語から外すが、
+ * 「給付金」「手当」は語の中に残す（「高齢者給付金」「児童扶養手当」）。名前の字からは外す
+ */
+const KIND_TAIL = /(給付金|手当)$/;
 
 /**
- * 名前の言い方の字のうち、名前の字（true）。待ち受けの条件の読み方（readCond）が、ことばとして残した字だけで、
- * 種類・対象・地域・添えことばとして読んだ字（「AIの補助金」の「の補助金」、「子育ての給付」の「の給付」、「中小企業の」）と、
- * ありふれたことば（GENERIC）の字は、名前の字にしない。名前にじかに付いた種類（「外国出願補助金」「B型肝炎ウイルス感染者給付金」の
- * 「補助金」「給付金」）は、readCond が名前ごと残すので、名前の字。どこを読むかは readCond の決まりのまま（ここで書き直さない）
+ * 名前の言い方の字の読み。待ち受けの条件の読み方（readCond）が、ことばとして残した語だけを見る（どこを読むかは readCond の決まりのまま。ここで書き直さない）。
+ *   mask：名前の字（true）。readCond が残した語の字のうち、ありふれたことば（GENERIC）の語と、語の終わりの種類のことば（KIND_TAIL）を除いたもの。
+ *         種類・対象・地域・添えことばとして読んだ字（「AIの補助金」の「の補助金」、「中小企業の支援」の「中小企業の」）は、名前の字にしない。
+ *         「外国出願補助金」は、readCond が「補助金」を種類として外して「外国出願」を残すので、名前の字は「外国出願」。
+ *         「B型肝炎ウイルス感染者給付金」は「給付金」が語の中に残るが、語の終わりの種類のことばなので、名前の字は「B型肝炎ウイルス感染者」
+ *   heads：語のはじめの字（true。ありふれたことばの語も入れる）。題と重なる並びは、ここから始まるものだけ数える（runs）
  */
-function nameMask(b: string): boolean[] {
+function nameMask(b: string): { mask: boolean[]; heads: boolean[] } {
   const mask = new Array<boolean>(b.length).fill(false);
+  const heads = new Array<boolean>(b.length).fill(false);
   const up = b.toUpperCase();
-  // 大文字にすると字の数が変わるもの（「ß」など）は、字の場所が合わないので、どの字も名前の字とみなす（これまでの見方）
-  if (up.length !== b.length) return mask.fill(true);
+  // 大文字にすると字の数が変わるもの（「ß」など）は、字の場所が合わないので、どの字も名前の字で語のはじめとみなす（これまでの見方）
+  if (up.length !== b.length) return { mask: mask.fill(true), heads: heads.fill(true) };
   for (const w of readCond(b).words) {
     const f = w.normalize('NFKC').toUpperCase().replace(/\s/g, '');
-    if (f.length < 2 || GENERIC.test(f)) continue;
-    for (let i = up.indexOf(f); i >= 0; i = up.indexOf(f, i + 1)) mask.fill(true, i, i + f.length);
+    if (!f) continue;
+    const name = f.replace(KIND_TAIL, '');
+    for (let i = up.indexOf(f); i >= 0; i = up.indexOf(f, i + 1)) {
+      heads[i] = true;
+      if (name.length >= 2 && !GENERIC.test(f)) mask.fill(true, i, i + name.length);
+    }
   }
-  return mask;
+  return { mask, heads };
 }
 
 /**
  * 質問の中の名前が、案件の題にどれだけ似ているか（文字の数）を、題ごとに返す。名前の言い方（body）の読み（nameMask）は1回だけ。
- * 続けて同じ文字の並びの長さと、名前を区切った語ごとの重なりの合計の、大きいほう。どちらも、名前の字（nameMask）が2字以上
- * 重なるときだけ数える。種類やありふれたことばだけの重なり（「AIの補助金」と「…外国出願補助金」の「補助金」、「子育ての給付」と
- * 「B型肝炎の給付金…」の「の給付」、「AIの法律」と「…の法律」）では、どの案件とも決めない（待ち受けの条件として読む）。
+ * 続けて同じ文字の並びの長さと、名前を区切った語ごとの重なりの合計の、大きいほう。どちらも、語のはじめの字から始まる並びだけを数え、
+ * 名前の字（nameMask）が2字以上重なるときだけ数える。種類やありふれたことばだけの重なり（「AIの補助金」と「…外国出願補助金」の「補助金」、
+ * 「子育ての給付」と「B型肝炎の給付金…」の「の給付」、「AIの法律」と「…の法律」）では、どの案件とも決めない（待ち受けの条件として読む）。
  * 語ごとの合計には、名前の字が重なる語があれば、ありふれたことばの重なりも足す
  * （「商法の改正案」は「商法及び国際海上物品運送法の一部を改正する法律案」に、「商法」2文字＋「改正」2文字で似ている）。
+ * 名前の言い方が「の」などで区切れていれば（「子育ての支援」「中小企業の支援」「AIの見直し」）、はじめの語（話題。対象として読んだ
+ * 「中小企業」も）の、はじめから半分より多い字が題に無い案件とは、似ていないとする（後ろの語「支援」「見直し」だけでは決めない）
  */
 export function nameScorer(body: string): (title: string) => number {
   const b = body.normalize('NFKC').replace(/\s/g, '');
-  const mask = nameMask(b);
-  // 名前を区切った語の、はじめと終わり
+  const { mask, heads } = nameMask(b);
+  // 名前を区切った語の、はじめと終わり。区切りのすぐあとも、語のはじめ（readCond が読まなかった語の重なりも、語のはじめから数える）
   const segs: [number, number][] = [];
   let from = 0;
   for (const s of b.matchAll(NAME_SEP)) {
@@ -139,18 +156,26 @@ export function nameScorer(body: string): (title: string) => number {
     from = s.index + s[0].length;
   }
   segs.push([from, b.length]);
+  for (const [s, e] of segs) if (e > s) heads[s] = true;
+  // 話題：区切りが1つ以上あるときの、はじめの語（2字以上）の、はじめから半分より多い字（2字以上）。
+  // 「電気代の支援」は「電気」が「冬の電気・ガス料金の支援…」と重なれば話題が重なったとし、「労働基準法の改正案」は「労働」だけが
+  // 「労働安全衛生法…」と重なっても、そうしない（「労働基」まで要る）
+  const [first] = segs;
+  const topicLen = first ? first[1] - first[0] : 0;
+  const topic = segs.length > 1 && first && topicLen >= 2 ? b.slice(first[0], first[0] + Math.max(2, Math.floor(topicLen / 2) + 1)) : '';
   return title => {
     const t = title.normalize('NFKC').replace(/\s/g, '');
+    if (topic && !t.toUpperCase().includes(topic.toUpperCase())) return 0;
     let parts = 0;
     let distinct = false;
     for (const [s, e] of segs) {
       if (e - s < 2) continue;
-      const n = runs(b, s, e, t, mask);
+      const n = runs(b, s, e, t, mask, heads);
       if (n.all < 2) continue;
       parts += n.all;
       if (n.named) distinct = true;
     }
-    return Math.max(runs(b, 0, b.length, t, mask).named, distinct ? parts : 0);
+    return Math.max(runs(b, 0, b.length, t, mask, heads).named, distinct ? parts : 0);
   };
 }
 
@@ -261,13 +286,28 @@ const deadlineLine = (d: DeadlineTile, today: string): string => `・${d.ai ? AI
 const callOf = (m: Matter, ctx: ChatContext): CallState | null => matterCall(m, ctx.model.upById, ctx.today, u => callProgram(u, ctx.model));
 
 /**
- * 案件のいまの段階を言う1文。公募・意見募集の段階は、きょうの状態と日付（callOf。
- * 締切を過ぎたら、終わったことと、その日）。それ以外と、締切の日付が分からないものは、状態を言わない段階の名前（「公募」）
+ * 段階の無い案件（段階の情報の無い発表1件。lib/matters.ts の matterFromUpdate）について言う文：発表であることと、その日。
+ * 段階は言わない（ウォッチの案件のカードの1行と同じことば）
  */
-const stepSentence = (m: Matter, ctx: ChatContext): string => callOf(m, ctx)?.sentence ?? `いまは「${matterStepName(m)}」の段階です。`;
+const noStageSentence = (m: Matter, ctx: ChatContext): string => noStageText(m, ctx.today);
 
-/** かっこの中で言う、案件のいまの段階（「意見募集中・12月18日まで」「公募は12月11日で終了」「公募中・12月15日まで・依頼済みの人だけ」「国会審議」） */
-const stepNote = (m: Matter, ctx: ChatContext): string => callOf(m, ctx)?.note ?? matterStepName(m);
+/**
+ * 案件のいまの段階を言う1文。公募・意見募集の段階は、きょうの状態と日付（callOf。
+ * 締切を過ぎたら、終わったことと、その日）。それ以外と、締切の日付が分からないものは、画面と同じ、いまの段階のことば
+ * （lib/updates.ts の matterStage：「政府案を編成中」「参議院で審議中」。公募は状態を言わない「公募」）。段階の無い案件は noStageSentence
+ */
+const stepSentence = (m: Matter, ctx: ChatContext): string => {
+  const call = callOf(m, ctx);
+  if (call) return call.sentence;
+  const word = matterStageWord(m, ctx.model.upById);
+  return word ? `いまは「${word}」の段階です。` : noStageSentence(m, ctx);
+};
+
+/**
+ * かっこの中で言う、案件のいまの段階（「意見募集中・12月18日まで」「公募は12月11日で終了」「公募中・12月15日まで・依頼済みの人だけ」
+ * 「参議院で審議中」）。段階の無い案件は「発表」
+ */
+const stepNote = (m: Matter, ctx: ChatContext): string => callOf(m, ctx)?.note ?? matterStageWord(m, ctx.model.upById) ?? '発表';
 
 /**
  * まだ決まっていない点を引く1行（「・規模」「・規模（総額）：発表で「未定」とされている…」）。点を引く答えの行は、どれもここで作る。
@@ -275,10 +315,92 @@ const stepNote = (m: Matter, ctx: ChatContext): string => callOf(m, ctx)?.note ?
  */
 const pointLine = (o: Pick<OpenPoint, 'by'>, text: string): string => `・${text}${o.by === 'ai' ? AI_ARRANGED_TEXT : ''}`;
 
+/**
+ * 手続きのことばの一覧（話題の名前ではない）。データの段階の名前（案件の steps、動きの段階の steps と label。processTerms）に無いが、
+ * どの案件にもある手続きの名前。これだけを言った頼み（「見直しが決まったら教えて」）は、どの案件のことでもない
+ */
+const PROCESS_WORDS: readonly string[] = ['見直し', '検討会', '審議会', '施行期日', '基本方針', 'パブリックコメント', 'パブコメ', '結果'];
+
+/** 手続きのことばだけで頼まれたときの、待ち受けの答えの2行目 */
+export const PROCESS_ONLY_LINE = '手続きや段階のことばだけで、どの案件の名前でもないので、案件は決めずに、このことばで待ち受けます。';
+
+/** 手続きのことば：データの段階の名前と、その状態を言わない呼び名（「公募中」→「公募」）と、PROCESS_WORDS。長いものから */
+const processCache = new WeakMap<object, string[]>();
+function processTerms(model: ChatContext['model']): string[] {
+  const hit = processCache.get(model);
+  if (hit) return hit;
+  const steps = [...model.matters.flatMap(m => m.steps), ...model.updates.flatMap(u => (u.stage ? [...u.stage.steps, u.stage.label] : []))];
+  const terms = [...new Set([...steps, ...steps.map(stepLabel), ...PROCESS_WORDS].map(w => w.normalize('NFKC').toUpperCase()).filter(w => w.length >= 2))].sort(
+    (a, b) => b.length - a.length
+  );
+  processCache.set(model, terms);
+  return terms;
+}
+
+/**
+ * 頼みの言い方（standPhrase）が、手続きのことばだけか。待ち受けの読み方（readCond）が種類・対象・地域として読んだ部分を除いた
+ * ことばの、どれもが、手続きのことば（processTerms）とつなぎの字だけでできているとき。そのときは、どの案件の名前でもないので、
+ * 名前から案件を決めず、待ち受けにする（ことばが1つも無いときは、これまでどおり）
+ */
+function processOnly(p: string, ctx: ChatContext): boolean {
+  const words = p ? readCond(p).words : [];
+  if (!words.length) return false;
+  const terms = processTerms(ctx.model);
+  return words.every(w => {
+    let rest = w.normalize('NFKC').toUpperCase();
+    for (const t of terms) rest = rest.split(t).join('|');
+    return /^[|のとやか、・\s]*$/.test(rest);
+  });
+}
+
+/** 名前の中のかっこ書き（「（老齢）」「(第4回)」）。全角・半角どちらも */
+const BRACKET = /[（(][^（）()]*[）)]/g;
+/** 名前をくらべる形（全角・半角と大文字・小文字をそろえ、空白を除く） */
+const nameKey = (s: string): string => s.normalize('NFKC').toUpperCase().replace(/\s/g, '');
+
+/**
+ * 名前から決めた案件 m と、かっこ書きを除いた題が同じ、ほかの案件・段階の付いた動き（pickMatter がさがす先と同じ：ウォッチ中の案件、
+ * 案件の一覧、まだどの案件にも入っていない段階の付いた動き）。言い方のかっこ書きを、除いた形と、そのままの形の両方でくらべる：
+ * 言い方にかっこ書きがあり、それを題に持つものが1つだけなら、それ。無ければ（かっこ書きを言わなかった・どれの題にも無い）、
+ * かっこ書きを除いた題が同じものが2つ以上あるとき、どれとも決めない（null と、その題の並び）
+ */
+function bracketTwins(m: Matter, typed: string, ctx: ChatContext): { pick: Matter | null; twins: Matter[] } {
+  const stem = nameKey(m.title).replace(BRACKET, '');
+  if (stem === nameKey(m.title)) return { pick: m, twins: [] };
+  const { model, state } = ctx;
+  const seen = new Set<string>();
+  const all = [...state.watch.matters.map(w => model.matterOf(w.id)), ...model.matters, ...model.updates.filter(u => u.stage && !u.noise).map(u => model.matterOf(model.matterIdOf(u.id)))]
+    .filter((x): x is Matter => !!x && !seen.has(x.id) && !!seen.add(x.id))
+    .filter(x => nameKey(x.title).replace(BRACKET, '') === stem);
+  if (all.length < 2) return { pick: m, twins: [] };
+  const said = nameKey(typed).match(BRACKET) ?? [];
+  const withSaid = said.length ? all.filter(x => said.every(b => nameKey(x.title).includes(b))) : [];
+  return withSaid.length === 1 ? { pick: withSaid[0] ?? null, twins: [] } : { pick: null, twins: all };
+}
+
 /** 「〜が決まったら教えて」：案件をウォッチに足す。名前がなければ、いま開いている項目のこととして読む */
 function matterAnswer(q: string, ctx: ChatContext): ChatReply | null {
-  const x = standPhrase(q).replace(/[\s、「」]/g, '');
+  // 「、」は残す（名前を区切る字：nameScorer の NAME_SEP。「医薬品、医療機器」は2つの語として読む）
+  const p = standPhrase(q);
+  const x = p.replace(/[\s「」]/g, '');
   const quoted = /「(.+?)」/.exec(q)?.[1];
+  // 手続きのことばだけ（「見直し」「意見募集」「閣議決定」）なら、名前からも、未定の点からも、案件を決めない（待ち受けにする：watchAnswer）。
+  // 開いている項目の案件の未定の点なら、その案件（「この件」と同じ）
+  const proc = !quoted && processOnly(p, ctx);
+  const named = proc ? null : (x && pickMatter(x, quoted, 3, ctx)) || null;
+  // かっこ書きを除くと同じ題が2つ以上あり、言い方のかっこ書きで1つに決まらなければ、どれとも決めず、そう言う
+  const br = named && !quoted ? bracketTwins(named, x, ctx) : { pick: named, twins: [] };
+  if (br.twins.length) {
+    // 言い方の例は、並べた題のはじめのものの、終わりのかっこ書き（「（第4回）」「（老齢）」。どの題にも無い例は出さない）
+    const eg = br.twins[0]?.title.match(BRACKET)?.at(-1);
+    return {
+      text: [
+        `「${standPhrase(q)}」に当たる案件が、${br.twins.length}件あります（かっこの中だけがちがいます）。どれのことか決められないので、ウォッチには足していません。`,
+        ...br.twins.map(m => `・${titleOf(m, ctx)}`),
+        eg ? `かっこの中まで入れて（「…${eg}」のように）、もう一度聞いてください。` : 'かっこの中まで入れて、もう一度聞いてください。'
+      ].join('\n')
+    };
+  }
   const cm = ctxMatter(ctx);
   const pts = (m: Matter): OpenPoint[] => (m.open ?? []).filter(o => mentionsPoint(q, o));
   /** 名前も開いている項目もないとき：ウォッチ中の案件と一覧の案件のうち、言われた未定の点を持つものが1つだけなら、それ */
@@ -288,7 +410,7 @@ function matterAnswer(q: string, ctx: ChatContext): ChatReply | null {
     const found = ids.map(id => model.matterOf(id)).filter((x): x is Matter => !!x && pts(x).length > 0);
     return found.length === 1 ? (found[0] ?? null) : null;
   };
-  const m = vague(x) && cm ? cm : (x && pickMatter(x, quoted, 3, ctx)) || (cm && pts(cm).length ? cm : null) || byPoint();
+  const m = vague(x) && cm ? cm : br.pick || (cm && pts(cm).length ? cm : null) || (proc ? null : byPoint());
   if (!m) return null;
   const was = isWatched(ctx, m.id);
   // すでにウォッチしていても、このタブの中だけなら（保存できていない）、知らせる約束は言わない
@@ -408,7 +530,9 @@ export function watchAnswer(q: string, ctx: ChatContext): ChatReply | null {
     const c = p ? readCond(p, state.pf) : null;
     // ことばから種類も対象も地域も読めず、言い方をつなぎのことばで分けただけのことばしか無ければ（どのつなぎのことばでも同じ：readsNothing）、
     // 案件の名前として聞かれたとみなす。話題の「子育て」が言う対象（子育て世帯）と、マイページの対象は、言い方から読んだものとは数えない
-    if ((set || follow) && (!c || readsNothing(c, p))) {
+    // ただし、手続きのことばだけのとき（「見直し」「閣議決定」：processOnly）は、どの案件の名前でもないので、そのことばで待ち受ける（そう言う）
+    const proc = (set || follow) && processOnly(p, ctx);
+    if ((set || follow) && !proc && (!c || readsNothing(c, p))) {
       return { text: 'どの案件のことか、分かりませんでした。案件の名前を入れるか、「政策の動き」で項目を開いてから、もう一度聞いてください。' };
     }
     if (!c) return { text: standHelp(ctx), action: { label: 'ウォッチを開く', run: { kind: 'watch', target: 'w-stand' } } };
@@ -429,7 +553,12 @@ export function watchAnswer(q: string, ctx: ChatContext): ChatReply | null {
     const names = hits.slice(0, 3).map(h => `・${h.c.ai ? AI_MARK_TEXT : ''}${h.c.title}`);
     // 前の読み方で保存した近い条件は、入れたことばとちがうことがある。そのときは、ちがいも言う（ウォッチの札と同じ一言）
     const gap = near ? gapNote(near, x => hitsOf(x, model.watchIndex, today, model.themeName).length, state.pf) : null;
-    const head = [`${near ? 'すでに、近い条件で待ち受けています' : '待ち受けに足しました'}：「${s.q}」`, ...condLines(s, model.themeName), ...(gap ? [gap] : [])];
+    const head = [
+      `${near ? 'すでに、近い条件で待ち受けています' : '待ち受けに足しました'}：「${s.q}」`,
+      ...(proc ? [PROCESS_ONLY_LINE] : []),
+      ...condLines(s, model.themeName),
+      ...(gap ? [gap] : [])
+    ];
     // 受付中の補助金がまだ届いていない・読めなかったら、いま合うものの数に入っていないと言う（0件とは言わない）
     const grants = grantsLate(ctx);
     // 対象を条件にしていて、だれ向けかがデータに書かれていないものも合っていれば、その数も言う（ウォッチの札と同じ一言）
@@ -555,7 +684,11 @@ export function watchAnswer(q: string, ctx: ChatContext): ChatReply | null {
   // 公募・意見募集は「「題」の意見募集は12月18日で締め切られました。」のように、きょうの状態と日付（同じ公募の制度の手順の期限も：callOf）
   const call = callOf(m, ctx);
   const lines = [
-    call ? `${titleOf(m, ctx)}の${call.sentence}` : `${titleOf(m, ctx)}は、いま「${matterStepName(m)}」の段階です。`,
+    call
+      ? `${titleOf(m, ctx)}の${call.sentence}`
+      : hasStages(m)
+        ? `${titleOf(m, ctx)}は、いま「${matterStageWord(m, model.upById)}」の段階です。`
+        : `${titleOf(m, ctx)}は、${noStageSentence(m, ctx)}`,
     'これまでの動き',
     ...[...m.events]
       .reverse()
@@ -571,8 +704,9 @@ export function watchAnswer(q: string, ctx: ChatContext): ChatReply | null {
   else lines.push('まだ決まっていないこと', ...m.open.map(o => pointLine(o, `${o.q}：${BASIS[o.basis]}${o.due ? `（目安：${o.due}）` : ''}`)));
   // 次の節目も、案件のファイルを読み込んでから（上の1行で言う）
   if (!late) {
+    // 段階の無い案件は、次の段階も最後の段階も言わない（段階の情報が無い）
     if (m.next) lines.push(`次の節目：${m.next.what}`, `時期の目安：${m.next.when}`);
-    else lines.push(nx && isMoving(m) ? `次の段階：${stepLabel(nx)}（時期は、まだ示されていません）` : nx ? 'この先の段階には進まない見込みです。' : '最後の段階まで進んでいます。');
+    else if (hasStages(m)) lines.push(nx && isMoving(m) ? `次の段階：${stepLabel(nx)}（時期は、まだ示されていません）` : nx ? 'この先の段階には進まない見込みです。' : '最後の段階まで進んでいます。');
   }
   const watched = isWatched(ctx, m.id);
   // 案件のファイルを待っている・読めなかったときは、ウォッチしている案件と同じものかを確かめられないので、「まだウォッチしていません」とは言わない

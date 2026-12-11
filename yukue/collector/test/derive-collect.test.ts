@@ -98,7 +98,7 @@ test('collect：前回までの一覧にも、いまの分類の規則を当て�
   assert.match(r.stdout, /○ 前回までの一覧に規則を当て直し: 2件を直し、1件を外しました/);
   const by = new Map((JSON.parse(readFileSync(join(dir, 'updates/latest.json'), 'utf8')) as UpdatesFile).items.map(i => [i.id, i] as const));
   assert.deepEqual([by.get('mof:c')!.type, by.get('mof:c')!.stage], ['news', undefined]);
-  assert.deepEqual([by.get('jgrants:a0W1')!.title, by.get('jgrants:a0W1')!.summary], ['令和6年度補正予算 商用車等の電動化促進事業', 'Jグランツに掲載された補助金です。締切は2027年2月28日。対象地域：全国。']);
+  assert.deepEqual([by.get('jgrants:a0W1')!.title, by.get('jgrants:a0W1')!.summary], ['令和6年度補正予算 商用車等の電動化促進事業', 'Jグランツに掲載された補助金です。締切は2027年2月28日です。対象地域は全国です。']);
   assert.equal(by.has('jgrants:a0W2'), false);
   const archive = readFileSync(join(dir, `updates/archive/${today.slice(0, 7)}.json`), 'utf8');
   assert.match(archive, /Jグランツに掲載された補助金です。/, '当て直した項目は、保管用ファイルにも最後の姿で書く');

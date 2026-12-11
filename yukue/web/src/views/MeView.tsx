@@ -14,11 +14,13 @@ import { saveBackupFile } from '../components/saveFile.ts';
 import { SaveNote, StaleLine, StaleText, unsavedNames, useStale } from '../components/Unsaved.tsx';
 import { AI_PROFILE_LOCAL, AI_PROFILE_NONE, AI_PROFILE_SWITCH, AIMS, ASTEPS, BFORM, INCOME, INDUSTRY, KIDS, KIND, KOYO, OFORM, PREFS, WORK } from '../content.ts';
 import { apiBase } from '../lib/api.ts';
+import { applySteps, stepIn } from '../lib/apply.ts';
 import { BACKUP_MAX_BYTES, backupSummary, readBackup, type BackupData } from '../lib/backup.ts';
 import { dateTimeLabel } from '../lib/dates.ts';
 import { AI_SEND_AFTER, aiSendNotes, profileForAi } from '../lib/aiProfile.ts';
 import { fieldLabel, levelCounts } from '../lib/find.ts';
 import { prefersReducedMotion } from '../lib/hooks.ts';
+import { POINT, readCount, type CountRead } from '../lib/ime.ts';
 import { matchPrograms } from '../lib/match.ts';
 import { cleanProfile, PROFILE_FIELDS, type AimId, type KidsId, type KindId, type Profile, type ProfileField } from '../lib/profile.ts';
 import { WIPE_NOTE, wipeSiteKeys } from '../lib/wipe.ts';
@@ -28,12 +30,94 @@ import '../styles/find.css';
 
 const keysOf = <T extends string>(map: Record<T, string>): T[] => Object.keys(map) as T[];
 
-/** 数の入力：全角の数字も受け取り、数字だけを残す（6けたまで） */
-export const digitsOnly = (v: string): string =>
-  v
-    .replace(/[０-９]/g, c => String.fromCharCode(c.charCodeAt(0) - 0xfee0))
-    .replace(/[^0-9]/g, '')
-    .slice(0, 6);
+/** 数の入力：全角の数字も受け取り、はじめの数字のまとまりだけを残す（6けたまで。マイナスの数は ''。lib/ime.ts の readCount の数字のところ） */
+export const digitsOnly = (v: string): string => readCount(v).digits;
+
+/**
+ * 数の欄で、読めなかった字を言う1行（読めた字だけなら ''。けた区切りのカンマも言わない）。読めない字が長いとき（文をはりつけたときなど）は、はじめの10字だけを見せる
+ *   ・マイナスの数（「-3」）：何も保存しないので、そう言う
+ *   ・はじめの数字のまとまりのあとで読むのをやめたとき（「1.5」「1e3」）：どこから先を読まなかったかと、保存した数を言う
+ */
+export function countNote(r: CountRead): string {
+  if (r.minus) return 'マイナスの数は入れられません。数字（例：12）で入れてください。';
+  const what = r.dropped.length > 10 ? r.dropped.slice(0, 10) + '…' : r.dropped;
+  const notNum = r.dropped ? `「${what}」は数字ではないので、読みませんでした。` : '';
+  if (r.stop) return `${notNum}${POINT.test(r.stop) ? '小数点' : `「${r.stop}」`}から先は読みませんでした。${r.digits} を保存しました。`;
+  if (r.dropped) return r.digits ? `${notNum}${r.digits} を保存しました。` : `「${what}」は数字ではないので、読めませんでした。数字（例：12）で入れてください。`;
+  return r.cut ? `6けたまでなので、${r.digits} を保存しました。` : '';
+}
+
+/**
+ * 数の欄（従業員の数・創業からの年数）。打った字を数として読み、設定に書く（全角の数字も受け取る。lib/ime.ts の readCount）。
+ *   ・日本語入力で変換しているあいだは、入力方法が組み立てている字をそのまま見せ、設定には書かない（欄の値を書きかえると、変換がくずれる）
+ *   ・変換を確定したとき（compositionend）と、欄を離れたとき（blur）に、全角の数字を半角にして、数として保存し、そろえた数を見せる
+ *   ・入力方法を使わずに打った字は、そのつど数を読んで保存する（合う制度の数が、打つそばから変わる）。数字でない字（けた区切りのカンマも）があれば、離れるまで打ったまま見せる
+ *   ・読めなかった字は黙って落とさず、確定したとき・離れたときに、欄のすぐ下の1行で言う（打っているあいだは言わない）。
+ *     その1行は、欄の枠（.field）の中ではなく、となりに置く。横に並んだ項目（.f-row）の中では、並びの幅いっぱいに出る（keep.css の .f-row > .keep-stale）
+ */
+function NumberField({ field, label, hint, value, onValue }: { field: 'staff' | 'years'; label: string; hint: string; value: string; onValue: (digits: string) => void }) {
+  /** 設定の値の代わりに見せる、打ったままの字（変換中か、数字でない字があるとき） */
+  const [draft, setDraft] = useState<string | null>(null);
+  const [note, setNote] = useState('');
+  const composing = useRef(false);
+  const commit = (text: string): void => {
+    const r = readCount(text);
+    onValue(r.digits);
+    setDraft(null);
+    setNote(countNote(r));
+  };
+  return (
+    <>
+      <div className="field" data-stale-at={field}>
+        <label className="f-l" htmlFor={`pf-${field}`}>
+          {label}
+        </label>
+        <input
+          className="inp"
+          id={`pf-${field}`}
+          type="text"
+          inputMode="numeric"
+          autoComplete="off"
+          value={draft ?? value}
+          aria-describedby={note ? `h-${field} n-${field}` : `h-${field}`}
+          onCompositionStart={() => {
+            composing.current = true;
+          }}
+          onCompositionEnd={e => {
+            composing.current = false;
+            commit(e.currentTarget.value);
+          }}
+          onChange={e => {
+            const text = e.target.value;
+            if (composing.current || (e.nativeEvent as InputEvent).isComposing) {
+              setDraft(text);
+              return;
+            }
+            const r = readCount(text);
+            onValue(r.digits);
+            // 打った字が、そろえた数と同じでなければ（「12人」「1,2」「1.5」「-3」など）、離れるまで打ったまま見せる（打っている途中で字が消えたり動いたりしない）
+            setDraft(text !== r.digits ? text : null);
+            setNote('');
+          }}
+          onBlur={e => {
+            if (draft !== null) commit(e.currentTarget.value);
+          }}
+        />
+        <p className="f-h" id={`h-${field}`}>
+          {hint}
+        </p>
+      </div>
+      <p className="keep-stale keep-at" id={`n-${field}`} role="status">
+        {note ? (
+          <span className="keep-stale-t">
+            <Ic name="note" />
+            {note}
+          </span>
+        ) : null}
+      </p>
+    </>
+  );
+}
 
 function Options({ map, empty = 'えらぶ' }: { map: Record<string, string>; empty?: string }) {
   return (
@@ -306,24 +390,7 @@ export function MeView() {
   );
   const number = (field: 'staff' | 'years', hint: string) => (
     <>
-      <div className="field" data-stale-at={field}>
-        <label className="f-l" htmlFor={`pf-${field}`}>
-          {fieldLabel(field, k)}
-        </label>
-        <input
-          className="inp"
-          id={`pf-${field}`}
-          type="text"
-          inputMode="numeric"
-          autoComplete="off"
-          value={pf[field]}
-          aria-describedby={`h-${field}`}
-          onChange={e => setField(field, digitsOnly(e.target.value), true)}
-        />
-        <p className="f-h" id={`h-${field}`}>
-          {hint}
-        </p>
-      </div>
+      <NumberField field={field} label={fieldLabel(field, k)} hint={hint} value={pf[field]} onValue={v => setField(field, v, true)} />
       {pfHere(field)}
     </>
   );
@@ -525,7 +592,8 @@ export function MeView() {
               apps.map(({ p, rec }) => (
                 <button className="d-link" type="button" key={p.id} onClick={() => store.startApply(p.id)}>
                   <span className="d-link-t">{p.name}</span>
-                  <span className="d-link-m">{rec.done ? `${rec.done}に提出ずみ` : `準備中（${ASTEPS[rec.step] ?? ASTEPS[0]}）`}</span>
+                  {/* 段階の名前は、押して開く段階と同じ（記録の段階が、その制度に無い段階なら、その前の段階。lib/apply.ts の stepIn） */}
+                  <span className="d-link-m">{rec.done ? `${rec.done}に提出ずみ` : `準備中（${ASTEPS[p.apply ? stepIn(applySteps(p.apply), rec.step) : 0]}）`}</span>
                   <Ic name="chev" />
                 </button>
               ))

@@ -52,6 +52,15 @@ export function pickAction(isRoot: boolean, node: Pick<FlowNode, 'id' | 'kind' |
   return node.kind === 'use' ? 'whole' : 'select';
 }
 
+/**
+ * 押すと、えらぶのではなく別のことをする項目の、読み上げに足す説明。なければ null。
+ * 図の柱・表の行・分野の色のボタンは、どれも同じ pickAction で動くので、説明もここで1つに決める
+ * （説明のある項目は「えらんでいるか」を伝えない。押してもえらぶのではないため）
+ */
+export function pickNote(isRoot: boolean, node: Pick<FlowNode, 'id' | 'kind' | 'drill'>): string | null {
+  return pickAction(isRoot, node, null) === 'whole' ? '押すと全体の図に戻ります' : null;
+}
+
 /** 画面の上下の範囲（ナビやタブを除いた、見えている帯） */
 export interface Band {
   top: number;

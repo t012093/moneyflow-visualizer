@@ -137,15 +137,15 @@ describe('読み込み', () => {
     expect(shardName(7)).toBe('007');
   });
 
-  it('ファイルがないときは「まだ取り込まれていない」として分ける', async () => {
+  it('ファイルがないときも、読めなかった（failed。もう一度読み込める）として返す', async () => {
     serve({});
-    await expect(loadCatalog()).rejects.toMatchObject({ kind: 'absent' });
+    await expect(loadCatalog()).rejects.toMatchObject({ kind: 'failed' });
     await expect(loadCatalog()).rejects.toBeInstanceOf(LazyLoadError);
   });
 
-  it('ファイルの代わりに HTML が返ってきたときも「ない」として扱う', async () => {
+  it('ファイルの代わりに HTML が返ってきたときも、読めなかった（failed）として扱う', async () => {
     serve({ 'catalog/datasets.json': '<!doctype html><title>ゆくえ</title>' });
-    await expect(loadCatalog()).rejects.toMatchObject({ kind: 'absent' });
+    await expect(loadCatalog()).rejects.toMatchObject({ kind: 'failed' });
   });
 
   it('形がちがうときと、通信の失敗は、別の理由で返す', async () => {
@@ -162,7 +162,7 @@ describe('読み込み', () => {
 
   it('失敗は覚えない（あとで読めるようになったら、読める）', async () => {
     serve({});
-    await expect(loadRsIndex()).rejects.toMatchObject({ kind: 'absent' });
+    await expect(loadRsIndex()).rejects.toMatchObject({ kind: 'failed' });
     serve({ 'rs/index.json': ix([lite('000001')]) });
     expect((await loadRsIndex()).projects).toHaveLength(1);
   });

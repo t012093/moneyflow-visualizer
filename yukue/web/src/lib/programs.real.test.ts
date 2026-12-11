@@ -2,10 +2,16 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { AIMS, BFORM, INCOME, INDUSTRY, KIDS, KOYO, OFORM, WORK, type MatchLevel } from '../content.ts';
-import { cleanPrograms } from '../data/load.ts';
+import { cleanJGrants, cleanPrograms } from '../data/load.ts';
 import files from '../data/files.json';
 import type { Program, ProgramRule } from '../types.ts';
-import { matchProgram } from './match.ts';
+import { grantProgram } from './callProgram.ts';
+import { dayLabel } from './dates.ts';
+import { cutoffOf, isOver, programsFor, statusWord } from './find.ts';
+import { filterJGrants, jgrantPhase, jgrantStatus } from './jgrants.ts';
+import { buildWatchIndex } from './watch.ts';
+import { confirmFor, matchProgram } from './match.ts';
+import { applyLead, applySteps, submitLink } from './apply.ts';
 import { PF0, PROFILE_FIELDS, type KindId, type Profile } from './profile.ts';
 
 /**
@@ -438,5 +444,123 @@ describe('実際の制度データ（programs/curated.json）', () => {
       expect(p, id).toBeDefined();
       if (p) expect(matchProgram(p, profile)?.ask, `${id}（${profile.kind}）`).not.toContain(ask);
     }
+  });
+});
+
+describe('実際のデータで、すべての制度の並べ方（lib/find.ts の programsFor）', () => {
+  // きょうは、データの中の日付（いちばん新しい「公式ページで確かめた日」）。どの日付で走らせても、同じ結果になる
+  const today = programs.map(p => p.checkedAt ?? '').sort().pop() ?? '';
+  /** まだ申請を受け付けていて締切がある（受付が終わっていない・先の手順の期限を過ぎていない）ものの、動くべき日 */
+  const actBy = (p: Program): string | null => (isOver(p, today) || cutoffOf(p, today).passed || !p.deadline ? null : (cutoffOf(p, today).next?.date ?? p.deadline));
+
+  it('受付中で締切のある制度が先頭で、動くべき日の近い順。受付が終わった制度は最後', () => {
+    expect(today).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+    const list = programsFor(programs, 'all', today);
+    expect(list.map(p => p.id).sort()).toEqual(programs.map(p => p.id).sort());
+    const open = programs.filter(p => actBy(p) !== null);
+    // データに、受付中で締切のある制度があるときだけ、それが先頭に来ることを確かめる（その数だけ、先頭から並ぶ）
+    expect(list.slice(0, open.length).map(p => p.id).sort()).toEqual(open.map(p => p.id).sort());
+    const dates = list.slice(0, open.length).map(p => actBy(p) ?? '');
+    expect(dates).toEqual([...dates].sort());
+    const over = programs.filter(p => isOver(p, today));
+    expect(list.slice(list.length - over.length).every(p => isOver(p, today))).toBe(true);
+  });
+
+  it('立場でえらんでも、同じ決まりで並ぶ（その立場の制度だけ）', () => {
+    for (const aud of ['family', 'person', 'biz', 'npo', 'local'] as const) {
+      const list = programsFor(programs, aud, today);
+      expect(list.map(p => p.id), aud).toEqual(programsFor(programs, 'all', today).filter(p => p.aud.includes(aud)).map(p => p.id));
+    }
+  });
+});
+
+describe('実際のデータで、Jグランツの補助金と、人が確かめた制度の結び（lib/callProgram.ts の grantProgram）', () => {
+  const jgFile = fileURLToPath(new URL(`../../../data/${files.jgrants}`, import.meta.url));
+  const jgrants = cleanJGrants(JSON.parse(readFileSync(jgFile, 'utf8')))?.items ?? [];
+  const src = { watchIndex: buildWatchIndex({ updates: [], jgrants, jgrantsAt: '', updatesAt: '', programs }), programs };
+  /** 制度のデータ（公式のページ・もとにしたページ）に書かれている、Jグランツの補助金のページ（と公開APIの1件）のID */
+  const pagesOf = (p: Program): string[] =>
+    [p.link, ...(p.sources ?? [])]
+      .map(l => /^https:\/\/(?:www\.jgrants-portal\.go\.jp\/subsidy|api\.jgrants-portal\.go\.jp\/exp\/v\d+\/public\/subsidies\/id)\/(\w+)$/.exec(l.url)?.[1] ?? '')
+      .filter(Boolean);
+
+  it('結ぶのは、制度のデータが、その補助金のページを書いていて、締切が同じ日のものだけ', () => {
+    for (const g of jgrants) {
+      const prog = grantProgram(g, src);
+      const want = programs.find(p => pagesOf(p).includes(g.id) && !!g.end && p.deadline === g.end) ?? null;
+      expect(prog?.id ?? null, g.id).toBe(want?.id ?? null);
+    }
+  });
+
+  it('結んだ補助金は、制度の手順の期限の次の日から札が「依頼済みの人だけ」になる。一覧と数には、Jグランツの締切まで入れたまま（AIのサーバーと同じ数え方）', () => {
+    for (const g of jgrants) {
+      const prog = grantProgram(g, src);
+      if (!prog?.cutoffs?.length || !g.end) continue;
+      for (const c of prog.cutoffs) {
+        const next = new Date(Date.parse(`${c.date}T00:00:00Z`) + 86400000).toISOString().slice(0, 10);
+        if (next > g.end) continue;
+        expect(jgrantPhase(g, c.date, prog), `${g.id} ${c.date}`).not.toBe('held');
+        expect(jgrantPhase(g, next, prog), `${g.id} ${next}`).toBe('held');
+        expect(jgrantStatus(g, next, prog)).toEqual({ cls: 'held', text: `${statusWord(prog, next)} ・ ${dayLabel(g.end, next)}まで` });
+        expect(statusWord(prog, next)).toBe('依頼済みの人だけ');
+        expect(filterJGrants(jgrants, { query: '', area: '' }, next).some(x => x.id === g.id)).toBe(true);
+      }
+    }
+  });
+});
+
+describe('実際のデータで：自分で確かめることと、申請の準備の段階', () => {
+  it('ものづくり補助金：従業員3名の事業者には「常勤の従業員が1人以上いるか」と「NPO法人なら…」を出さない（設定がまだなら出す）', () => {
+    const p = byId.get('shinmono');
+    if (!p) throw new Error('shinmono');
+    const biz = confirmFor(p, pf({ kind: 'biz', bform: 'sole', industry: 'shop', staff: '3', years: '2', aims: ['sales'] }));
+    expect(biz).not.toContain('常勤の従業員が1人以上いるか');
+    expect(biz.some(c => c.startsWith('NPO法人'))).toBe(false);
+    expect(biz.length).toBeGreaterThan(0);
+    expect(confirmFor(p, PF0)).toEqual([...new Set(p.confirm ?? [])]);
+    // 団体（NPO法人）には、NPO法人に向けた文を出す
+    expect(confirmFor(p, pf({ kind: 'npo', oform: 'npo', staff: '3' })).some(c => c.startsWith('NPO法人'))).toBe(true);
+  });
+
+  it('どの制度でも、除くのは、ほかの立場に向けた文と、従業員の数だけを聞く文だけ', () => {
+    for (const p of programs) {
+      const all = [...new Set(p.confirm ?? [])];
+      for (const k of ['person', 'biz', 'npo', 'local'] as KindId[]) {
+        const left = confirmFor(p, pf({ kind: k, staff: '3' }));
+        for (const c of all.filter(x => !left.includes(x))) expect(c).toMatch(/^NPO法人[^、]*?(?:なら|は)、|^(?:[^、]+なら、)?(?:常勤の|常時使用する)?従業員が\d+人(?:以上|以下)(?:いる)?か$/);
+      }
+    }
+  });
+
+  it('申請の準備：下書きのひな形がない制度は「下書き」の段階を持たず、リードも下書きを言わない', () => {
+    const ready = programs.filter(p => p.apply);
+    expect(ready.length).toBeGreaterThan(0);
+    for (const p of ready) {
+      const ap = p.apply;
+      if (!ap) continue;
+      expect(applySteps(ap).includes(2)).toBe(!!ap.draft);
+      expect(applyLead(ap).includes('下書き')).toBe(!!ap.draft);
+      expect(applySteps(ap)[0]).toBe(0);
+      expect(applySteps(ap).at(-1)).toBe(3);
+    }
+  });
+
+  it('申請の準備：リードが「公式ページ」と言うのは、提出の段階にそのページを開くボタンを出す制度だけ（受付が終わった制度では言わない）', () => {
+    // 受付が終わった制度（データの状態が「受付終了」）。どの日に見ても終わっている
+    const closed = programs.filter(p => p.apply && p.status === 'closed');
+    expect(closed.map(p => p.id)).toContain('gyomu');
+    for (const day of ['2026-12-05', '2026-12-16', '2027-02-01']) {
+      for (const p of programs) {
+        const ap = p.apply;
+        if (!ap) continue;
+        const over = isOver(p, day);
+        // 下書きのひな形がある制度のリードは、提出先のことを言わない（「対象の確認から下書きまで」）
+        if (ap.draft) expect(applyLead(ap, over), p.id).not.toContain('公式ページ');
+        else expect(applyLead(ap, over).includes('公式ページ'), `${p.id} ${day}`).toBe(submitLink(ap, over));
+        if (p.status === 'closed') expect(applyLead(ap, over), p.id).not.toContain('公式ページ');
+      }
+    }
+    const gyomu = byId.get('gyomu');
+    if (gyomu?.apply) expect(applyLead(gyomu.apply, isOver(gyomu, '2026-12-05'))).toBe('対象の確認と、そろえるものの一覧を手伝い、提出先をご案内します。提出は、ご本人が行います。');
   });
 });

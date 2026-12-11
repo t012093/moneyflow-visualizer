@@ -13,6 +13,7 @@ import {
   latestSpent,
   methodsOf,
   ntaUrl,
+  sheetSearchUrl,
   paidShow,
   payeeListKind,
   payeeProjects,
@@ -562,5 +563,20 @@ describe('国税庁 法人番号公表サイトへのリンク', () => {
     expect(ntaUrl('70100050133a7')).toBeNull();
     expect(ntaUrl(null)).toBeNull();
     expect(ntaUrl('')).toBeNull();
+  });
+});
+
+describe('支出先の残りの記載をさがす、公式の「シート検索」', () => {
+  it('出典が行政事業レビュー見える化サイトのときだけ、シート検索のページ', () => {
+    expect(sheetSearchUrl('https://rssystem.go.jp')).toBe('https://rssystem.go.jp/project');
+    expect(sheetSearchUrl('https://rssystem.go.jp/download-csv/2026')).toBe('https://rssystem.go.jp/project');
+  });
+  it('ほかのサイト・http・似た名前のサイト・空なら出さない', () => {
+    expect(sheetSearchUrl('http://rssystem.go.jp')).toBeNull();
+    expect(sheetSearchUrl('https://rssystem.go.jp.example.com/')).toBeNull();
+    expect(sheetSearchUrl('https://example.com/rssystem.go.jp')).toBeNull();
+    expect(sheetSearchUrl('')).toBeNull();
+    expect(sheetSearchUrl(null)).toBeNull();
+    expect(sheetSearchUrl(undefined)).toBeNull();
   });
 });

@@ -1,12 +1,12 @@
 /**
  * 「このサイトについて」の決まりごと（画面を持たない部分）。
  *   ・節の id（#about/<節の id> で、その節へ移る。ほかの画面からも、この id でリンクする）
- *   ・情報源の記録のまとめ（数・取れなかったもの・最後に取れた日時）。ホームの「データの新しさ」も、同じまとめ（collectionStatus）から書く
+ *   ・情報源の記録のまとめ（数・取れなかったもの・定例の発表しか届いていないもの・最後に取れた日時）。ホームの「データの新しさ」も、同じまとめ（collectionStatus）から書く
  *   ・出典と利用の条件の文（リポジトリの文書とデータの source から写したもの。思い出して書かない）
  */
 import files from '../data/files.json';
 import type { MissingFile } from '../data/load.ts';
-import type { RunReport, SourceStatus } from '../types.ts';
+import type { RunReport, SourceStatus, UpdateItem } from '../types.ts';
 import { daysBetween, jstDayOf, parseYmd, stampJst } from './dates.ts';
 
 /* ---------- 節 ---------- */
@@ -42,13 +42,42 @@ export const isManual = (s: Pick<SourceStatus, 'refresh'>): boolean => s.refresh
 
 /**
  * 情報源のいま。ok：取れた／failed：直近の1回だけ失敗／failing：続けて失敗している／
- * manual：人が手で取り込むもの（取れた・失敗の代わりに、最後に取り込んだ日を出す。失敗とは数えない）
+ * manual：人が手で取り込むもの（取れた・失敗の代わりに、最後に取り込んだ日を出す。失敗とは数えない）／
+ * routine：取れてはいるが、定例の発表しか届いていない（routineOnlyIds に入っている。取れたとは言わない。失敗とも数えない）
  */
-export function sourceState(s: Pick<SourceStatus, 'ok' | 'failures' | 'refresh'>): 'ok' | 'failed' | 'failing' | 'manual' {
+export function sourceState(s: Pick<SourceStatus, 'ok' | 'failures' | 'refresh'>, routineOnly = false): 'ok' | 'failed' | 'failing' | 'manual' | 'routine' {
   if (isManual(s)) return 'manual';
-  if (s.ok) return 'ok';
+  if (s.ok) return routineOnly ? 'routine' : 'ok';
   return s.failures != null && s.failures > 1 ? 'failing' : 'failed';
 }
+
+/** 定例の発表しか届いていないかを見る日数（収集のまとめの注意と同じ。collector/src/store.ts の ROUTINE_ONLY_DAYS） */
+export const ROUTINE_ONLY_DAYS = 14;
+
+/**
+ * 定例の発表しか届いていない情報源の id。収集の記録（runs/latest.json）で取れた（手で取り込むものでない）情報源のうち、
+ * 一覧（updates/latest.json）の項目で、日付が記録の開始の日（日本時間）までの直近14日のものが1件以上あり、
+ * そのどれもが定例の発表（人事・入札・会見など）であるもの。人が書いた動きは数えない。
+ * 収集のまとめの注意（collector/src/store.ts の routineOnlySources）と同じ一覧から、同じ決まりで決める。
+ * 情報源ごとの表の結果（sourceState）と、まとめの一言は、どちらもこれから書く
+ */
+export function routineOnlyIds(
+  report: Pick<RunReport, 'startedAt' | 'sources'> | null | undefined,
+  items: readonly Pick<UpdateItem, 'sourceId' | 'date' | 'noise'>[]
+): Set<string> {
+  const day = jstDayOf(report?.startedAt);
+  if (!report || !day) return new Set();
+  const allRoutine = new Map<string, boolean>();
+  for (const i of items) {
+    const n = daysBetween(i.date, day);
+    if (n == null || n > ROUTINE_ONLY_DAYS - 1 || i.sourceId === 'curated') continue;
+    allRoutine.set(i.sourceId, (allRoutine.get(i.sourceId) ?? true) && !!i.noise);
+  }
+  return new Set(report.sources.filter(s => s.ok && !isManual(s) && allRoutine.get(s.id)).map(s => s.id));
+}
+
+/** まとめの一言：「1つは、定例の発表しか届いていません」。なければ null */
+export const routineNote = (n: number): string | null => (n > 0 ? `${n.toLocaleString('ja-JP')}つは、定例の発表しか届いていません` : null);
 
 /** 手で取り込む情報源の一言：「手で更新（最後に取り込んだ日：2026年12月3日）」。日が分からなければ「手で更新」 */
 export function manualText(s: Pick<SourceStatus, 'lastOk' | 'checkedAt' | 'ok'>): string {

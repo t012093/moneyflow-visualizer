@@ -259,12 +259,15 @@ export async function loadRsProjects(ids: readonly string[]): Promise<RsProject[
 /**
  * 読み込みの状態を返す。load は、同じものを指すかぎり同じ関数を渡す（上の loadRsIndex など。
  * 引数つきで使うときは、key に引数を入れる。key が変わると読み直す）。
+ * start が false のあいだは読みはじめない（状態は loading のまま。まだ読まないことを、呼ぶ側が自分で分けて出す）。
+ * true になったところで読みはじめる
  */
-export function useLazy<T>(load: () => Promise<T>, key = ''): Lazy<T> {
+export function useLazy<T>(load: () => Promise<T>, key = '', start = true): Lazy<T> {
   const [attempt, setAttempt] = useState(0);
   const [state, setState] = useState<{ key: string; attempt: number; value: Lazy<T> } | null>(null);
 
   useEffect(() => {
+    if (!start) return;
     let alive = true;
     const retry = (): void => setAttempt(n => n + 1);
     load().then(
@@ -281,8 +284,8 @@ export function useLazy<T>(load: () => Promise<T>, key = ''): Lazy<T> {
     return () => {
       alive = false;
     };
-    // load は、呼ぶ側が「同じものなら同じ関数」を渡す約束。読み直すかどうかは key と attempt で決める
-  }, [key, attempt]);
+    // load は、呼ぶ側が「同じものなら同じ関数」を渡す約束。読み直すかどうかは key と attempt で決める（start は、読みはじめるときだけ）
+  }, [key, attempt, start]);
 
   // key が変わった直後や、もう一度ためしている間は、前の結果を出さない
   return state && state.key === key && state.attempt === attempt ? state.value : { status: 'loading' };

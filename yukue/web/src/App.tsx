@@ -15,11 +15,13 @@ import { IconSprite } from './components/Icons.tsx';
 import { BOOT_WAIT, LongWaitNote } from './components/LongWait.tsx';
 import { revealElement } from './components/reveal.ts';
 import { ShellBoundary } from './components/ShellBoundary.tsx';
+import { NotHereLine } from './components/States.tsx';
+import { FOCUSABLE, firstFocusable, focusQuietly, inBand, mainTarget, readingBand, say, SAY_ID } from './components/viewFocus.ts';
 import { TipLayer } from './components/Tip.tsx';
 import { hideTip } from './components/tip.ts';
 import { UnsavedMark } from './components/Unsaved.tsx';
 import { ViewBoundary } from './components/ViewBoundary.tsx';
-import type { ViewId } from './content.ts';
+import { VIEW_NAMES, type ViewId } from './content.ts';
 import { loadRsIndex, loadRsPayees } from './data/lazy.ts';
 import { DataLoadError, DATA_FILES, landFile, loadData, readOptional, waitFile, whenDataQuiet, type AppData, type Landing, type MissingFile, type OptionalKey } from './data/load.ts';
 import { buildModel } from './data/model.ts';
@@ -29,12 +31,13 @@ import { prefersReducedMotion } from './lib/hooks.ts';
 import { docTitle } from './lib/nav.ts';
 import { corpIdOf, projectIdOf } from './lib/projects.ts';
 import { holdScroll } from './lib/readingHold.ts';
-import { ScrollMemory } from './lib/scrollMemory.ts';
+import { ScrollMemory, type Anchor } from './lib/scrollMemory.ts';
 import { parseSearchArg } from './lib/search/arg.ts';
 import { AppContext, useApp, useUi, type AppServices } from './state/context.ts';
 import { holdOnDayChange, type DayHold } from './state/dayHold.ts';
-import { argText } from './state/route.ts';
+import { argText, unknownView } from './state/route.ts';
 import { AppStore, browserEnv, viewFromHash, type Reveal } from './state/store.ts';
+import { unknownViewTarget } from './state/target.ts';
 import { AboutView } from './views/AboutView.tsx';
 import { ApplyView } from './views/ApplyView.tsx';
 import { ConnectView } from './views/ConnectView.tsx';
@@ -77,15 +80,69 @@ const revealTarget = (r: Reveal): string =>
 /** 「そのさき」が変わったら別のページとして扱う画面（1件を指す画面）。条件つきの一覧では、打つたびに上へ戻さない */
 const PAGE_PER_ARG: ReadonlySet<ViewId> = new Set<ViewId>(['project', 'payee']);
 
-/** 「戻る」「進む」で来た画面を、離れたときの位置で見せる（lib/scrollMemory.ts） */
+/**
+ * 「戻る」「進む」で来た画面と、読み込み直した画面を、離れたときの位置で見せる（lib/scrollMemory.ts）。
+ * 位置は、その履歴の項目の state にだけ書く（このタブの保存場所 localStorage・sessionStorage には書かない）
+ */
 const scrollMemory = new ScrollMemory({
   readState: () => history.state as unknown,
   writeState: state => history.replaceState(state, ''),
   scrollY: () => window.scrollY,
   maxScroll: () => document.documentElement.scrollHeight - window.innerHeight,
   scrollTo: y => window.scrollTo(0, y),
-  newKey: () => `${Date.now().toString(36)}.${Math.random().toString(36).slice(2, 8)}`
+  newKey: () => `${Date.now().toString(36)}.${Math.random().toString(36).slice(2, 8)}`,
+  anchor: () => topAnchor(),
+  toAnchor: (a, near) => anchorY(a, near)
 });
+
+/**
+ * スクロールが止まってから、位置を項目の state に書くまでの長さ（ms）。ブラウザーの「戻る」のボタンは、押す前に知らせが来ないので、
+ * 止まったときに書いておく（書きかえの回数には、ブラウザーの上限がある：打つたびの書きかえと合わせても届かないよう、止まったときだけ）
+ */
+const PIN_AFTER_SCROLL_MS = 400;
+
+/**
+ * 上の帯のすぐ下に見えている本文の要素の目印（リンクの行き先か id。focusMark）と、帯の下からのずれ。
+ * 離れるときに覚え、戻すときに同じ要素を同じずれに合わせる（lib/scrollMemory.ts）。見つからなければ null（位置だけで戻す）
+ */
+function topAnchor(): Anchor | null {
+  const main = document.getElementById('main');
+  if (!main) return null;
+  const band = readingBand().top;
+  const box = main.getBoundingClientRect();
+  const x = box.left + box.width / 2;
+  for (let dy = 2; dy < 160; dy += 8) {
+    const hit = document.elementFromPoint(x, band + dy);
+    if (!hit || !main.contains(hit) || hit.closest(FIXED_PARTS)) continue;
+    const el = hit.closest('a[href], [id]');
+    if (!el || el === main || !main.contains(el)) continue;
+    const mark = focusMark(el);
+    const off = Math.round(el.getBoundingClientRect().top - band);
+    // 画面より上から始まる大きな入れ物（節など）は、目印にしない（中の高さが変わると、同じ所を指さない）
+    if (mark && off > -window.innerHeight) return { mark, off };
+  }
+  return null;
+}
+
+/** 目印の要素を、覚えたずれに見せるスクロール位置。同じ目印の要素がいくつかあれば、near に近いもの。無ければ null */
+function anchorY(a: Anchor, near: number): number | null {
+  const main = document.getElementById('main');
+  if (!main) return null;
+  let els: NodeListOf<HTMLElement>;
+  try {
+    els = main.querySelectorAll<HTMLElement>(a.mark);
+  } catch {
+    return null;
+  }
+  const band = readingBand().top;
+  let best: number | null = null;
+  for (const el of els) {
+    if (!el.getClientRects().length || el.closest(FIXED_PARTS)) continue;
+    const y = window.scrollY + el.getBoundingClientRect().top - band - a.off;
+    if (best == null || Math.abs(y - near) < Math.abs(best - near)) best = y;
+  }
+  return best == null ? null : Math.round(best);
+}
 
 /** 戻している途中で、読む人が自分で動かしたら、そこでやめる */
 const USER_INPUT = ['wheel', 'touchstart', 'pointerdown', 'keydown'] as const;
@@ -95,15 +152,6 @@ const USER_INPUT = ['wheel', 'touchstart', 'pointerdown', 'keydown'] as const;
  * ここにある要素は、見ている所の目印にしない（クリックしたあとフォーカスが残っていても、読む人が見ているのは本文）
  */
 const FIXED_PARTS = '.hdr, .tabbar, .dock, .scrim, .keep';
-
-/** 本文のうち、いま見えている高さの範囲（上の帯の下から、下のタブの上まで） */
-function readingBand(): { top: number; bottom: number } {
-  const hdr = document.querySelector('.hdr')?.getBoundingClientRect();
-  const tab = document.querySelector('.tabbar')?.getBoundingClientRect();
-  const top = hdr && hdr.height ? Math.max(0, hdr.bottom) : 0;
-  const bottom = tab && tab.height ? Math.min(window.innerHeight, tab.top) : window.innerHeight;
-  return { top, bottom: Math.max(top + 1, bottom) };
-}
 
 /** 本文の中にあり、見えている高さの範囲に入っている要素か */
 function inReading(el: Element, band: { top: number; bottom: number }): boolean {
@@ -190,6 +238,8 @@ function columnOf(el: HTMLElement, all: readonly HTMLElement[]): { left: number;
  *   　　　　　　（上で中身が伸び縮みしても、打っている欄や読んでいる所が動かないように。ブラウザーのスクロールの固定は、伸びた所が画面に入っていると効かない）。
  *   　　　　　　目印は、フォーカスしている要素が本文の見えている所にあれば、それ（打っている欄など）。上の帯・下のタブ・「AIに聞く」の欄にあるときや、
  *   　　　　　　スクロールして見えなくなっているときは、読む位置の左・まんなか・右にある本文の要素（readingAnchors）。
+ *   　　　　　　ふだんフォーカスを受けない見出しや入れ物（画面が変わったときや「本文へ」で置いた所）は、本文の始まりの印で、打っている所ではないので、
+ *   　　　　　　見えていても目印にせず、読む位置で測る（見出しを止めると、その下で伸びた分だけ、読み進めた所が下へずれる）。
  *   　　　　　　目印が入れかわって消えたときは、残っているいちばん近い入れ物で測る。
  *   　　　　　　足し引きする分は lib/readingHold.ts の holdScroll で決める（ページのいちばん上（TOP_PX まで）では、フォーカスした欄のほかは目印にしない。
  *   　　　　　　段ごとに動いた分がちがえば、ポインターのある段に合わせ、分からなければ動かさない）
@@ -198,7 +248,7 @@ function holdPlace(): () => void {
   const active = document.activeElement;
   const was = active instanceof HTMLElement && active !== document.body ? active : null;
   const band = readingBand();
-  const focused = !!was && inReading(was, band);
+  const focused = !!was && was.matches(FOCUSABLE) && inReading(was, band);
   const anchors = was && focused ? [was] : readingAnchors(band);
   const atTop = window.scrollY < TOP_PX;
   // 目印ごとに、目印とその入れ物（本文の外へは出ない）の、いまの高さと、段の横の範囲
@@ -236,13 +286,33 @@ function holdPlace(): () => void {
 
 /** ページが伸びる（データを読み込む）のを待つ長さ */
 const RESTORE_WAIT_MS = 2500;
+/** データの読み込みが落ち着いたあと（data/load.ts の whenDataQuiet）、描き終えるのを待つ長さ。遅い端末で読み込みが長引いても、届いてから描くまでは待つ */
+const RESTORE_AFTER_DATA_MS = 1000;
+
+/** 覚えた位置へ戻し終えたら（戻していなければ、すぐ）呼ぶもの。別のアドレスへ移ったら捨てる（useViewArrival） */
+let afterRestore: (() => void) | null = null;
+function whenRestored(fn: () => void): void {
+  if (scrollMemory.restoring) afterRestore = fn;
+  else fn();
+}
+function restoreDone(): void {
+  const f = afterRestore;
+  afterRestore = null;
+  f?.();
+}
 
 /**
  * 画面を切り替えたら、いちばん上から見せる（1件を指す画面は、指す相手が変わったときも）。
- * 「戻る」「進む」で来たときは、離れたときの位置へ戻す。ページが短いうちは、伸びるまで少し待つ。
+ * 「戻る」「進む」で来たとき・読み込み直したときは、離れたときの位置へ戻す（lib/scrollMemory.ts）。
+ * ページが短いうちは、伸びるまで待つ（決まった長さと、データの読み込みが落ち着いてから少しの、長いほう）。
+ * 覚えた位置は、押したとき・スクロールが止まったとき・ページを離れるとき・見えなくなったときに、その履歴の項目の state に書いておく。
  */
 function useScrollPlace(route: string, page: string): void {
-  const lastPage = useRef<string | null>(null);
+  /**
+   * 前に扱ったアドレスと、そのときページが変わったか。開発用の StrictMode（src/main.tsx）は、最初の画面で effect を2回動かす
+   * （あいだで片づけるので、1回目に始めた「覚えた位置へ戻す」は止まる）。同じアドレスでもう一度動いたときは、同じ扱いをくり返す
+   */
+  const last = useRef<{ route: string; page: string; changed: boolean } | null>(null);
 
   useEffect(() => {
     try {
@@ -250,31 +320,84 @@ function useScrollPlace(route: string, page: string): void {
     } catch {
       /* 変えられない環境では、ブラウザーにまかせる */
     }
-    const onScroll = (): void => scrollMemory.record();
+    let pinTimer = 0;
+    // 読み込み直すときは、pagehide の中で書いた state が、読み込み直したページに届かない（Chromium。別のページへ移って「戻る」なら届く）。
+    // 書く前の位置があるあいだ（スクロールしてから止まるまで）だけ、その前の beforeunload でも書く。書いたら受け手を外す
+    // （beforeunload の受け手を置いたままにすると、ブラウザーによっては、離れたページを「戻る」ですぐ出す仕組みが使えなくなる）
+    let unpinned = false;
+    const pinNow = (): void => {
+      window.clearTimeout(pinTimer);
+      scrollMemory.pin();
+      if (!unpinned) return;
+      unpinned = false;
+      window.removeEventListener('beforeunload', pinNow);
+    };
+    const onScroll = (): void => {
+      scrollMemory.record();
+      if (!unpinned) {
+        unpinned = true;
+        window.addEventListener('beforeunload', pinNow);
+      }
+      window.clearTimeout(pinTimer);
+      pinTimer = window.setTimeout(pinNow, PIN_AFTER_SCROLL_MS);
+    };
+    // アドレスが変わる前（画面を描きかえる前）にも、いまの位置と、上に見えている要素の目印を覚える。スクロールの知らせは
+    // 次の描画で届くので、スクロールしてすぐ移ったときに、その前の位置を覚えたままにしない（ほかの受け手より先に聞く）。
+    // 押したときにも覚える（画面の中のボタンで移るときは、アドレスが変わる前に新しい画面を描くことがある）
+    const onLeave = (): void => scrollMemory.pin();
+    const onHide = (): void => scrollMemory.pin();
+    const onVisibility = (): void => {
+      if (document.visibilityState === 'hidden') onHide();
+    };
     window.addEventListener('scroll', onScroll, { passive: true });
-    return () => window.removeEventListener('scroll', onScroll);
+    window.addEventListener('popstate', onLeave, true);
+    window.addEventListener('hashchange', onLeave, true);
+    document.addEventListener('click', onLeave, true);
+    window.addEventListener('pagehide', onHide);
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      window.clearTimeout(pinTimer);
+      window.removeEventListener('beforeunload', pinNow);
+      window.removeEventListener('scroll', onScroll);
+      window.removeEventListener('popstate', onLeave, true);
+      window.removeEventListener('hashchange', onLeave, true);
+      document.removeEventListener('click', onLeave, true);
+      window.removeEventListener('pagehide', onHide);
+      document.removeEventListener('visibilitychange', onVisibility);
+    };
   }, []);
 
   useLayoutEffect(() => {
-    const changed = lastPage.current !== page;
-    lastPage.current = page;
+    const was = last.current;
+    const changed = was && was.route === route && was.page === page ? was.changed : was?.page !== page;
+    last.current = { route, page, changed };
     scrollMemory.arrive(changed);
     if (changed) hideTip();
     if (!scrollMemory.restoring) return;
-    const until = performance.now() + RESTORE_WAIT_MS;
+    let until = performance.now() + RESTORE_WAIT_MS;
+    let quiet = false;
+    let live = true;
+    void whenDataQuiet().then(() => {
+      if (!live) return;
+      quiet = true;
+      until = Math.max(until, performance.now() + RESTORE_AFTER_DATA_MS);
+    });
     let frame = 0;
     const off = (): void => {
+      live = false;
       cancelAnimationFrame(frame);
       for (const t of USER_INPUT) window.removeEventListener(t, onInput);
     };
     function onInput(): void {
       off();
       scrollMemory.stop();
+      restoreDone();
     }
     const tick = (): void => {
-      if (scrollMemory.step() || performance.now() > until) {
+      if (scrollMemory.step() || (quiet && performance.now() > until)) {
         off();
         scrollMemory.stop();
+        restoreDone();
         return;
       }
       frame = requestAnimationFrame(tick);
@@ -284,8 +407,209 @@ function useScrollPlace(route: string, page: string): void {
     return () => {
       off();
       scrollMemory.cancel();
+      afterRestore = null;
     };
   }, [route, page]);
+}
+
+/** 本文の中で、フォーカスした（開いた）要素の目印（あとで同じ要素をさがせるもの：リンクの行き先か id）。目印にできなければ null */
+function focusMark(el: Element): string | null {
+  const href = el.closest('a[href]')?.getAttribute('href');
+  if (href) return `a[href="${CSS.escape(href)}"]`;
+  return el.id ? `#${CSS.escape(el.id)}` : null;
+}
+
+/** 本文のうち、見えている所にある、最初にフォーカスを受ける要素 */
+function firstInBand(): HTMLElement | null {
+  const main = document.getElementById('main');
+  if (!main) return null;
+  const band = readingBand();
+  for (const el of main.querySelectorAll<HTMLElement>(FOCUSABLE)) {
+    if (el.closest(FIXED_PARTS) || !el.getClientRects().length) continue;
+    const r = el.getBoundingClientRect();
+    if (r.top >= band.top && r.bottom <= band.bottom) return el;
+  }
+  return null;
+}
+
+/**
+ * 画面が自分で動かして見せている所（お金の流れの項目を指して来たとき、えらんだ項目の図まで動かす、など）：見えている高さの中で
+ * 始まる、フォーカスを移す先として作った入れ物（tabindex="-1"。お金の流れの図の枠など）のうち、最初のもの。無ければ、見えている最初の要素
+ */
+function shownTarget(): HTMLElement | null {
+  const main = document.getElementById('main');
+  if (!main) return null;
+  const band = readingBand();
+  for (const el of main.querySelectorAll<HTMLElement>('[tabindex="-1"]')) {
+    if (el.closest(FIXED_PARTS) || el.closest('[aria-hidden="true"]') || !el.getClientRects().length) continue;
+    const top = el.getBoundingClientRect().top;
+    if (top >= band.top - 1 && top < band.bottom) return el;
+  }
+  return firstInBand();
+}
+
+/** ページが止まったとみなす、位置の変わらないコマの数と、待つのをやめるコマの数（ずっと動きつづけるとき） */
+const STILL_FRAMES = 6;
+const STILL_MAX = 180;
+
+/** ページを動かすキー（フォーカスを移す Tab などは、ページを動かさない） */
+const SCROLL_KEYS: ReadonlySet<string> = new Set(['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End', ' ', 'Spacebar']);
+
+/**
+ * ページが止まってから呼ぶ（なめらかに動かしている途中なら、着いてから）。画面が来たときに自分で動かすことがあり、
+ * 動かしはじめは、次のコマまで位置が変わらないことがあるので、続けて STILL_FRAMES コマ変わらなければ止まったとする。
+ * 待っているあいだに読む人が操作したら（ホイール・指・ポインター・キー）、待たずにすぐ呼ぶ。byReader は、その操作でページを動かすのが
+ * 読む人か（ホイール・指・ポインター・ページを動かすキー）。Tab などのキーでは false（読む人は、画面が見せている所から先へ進む）。
+ * やめる関数を返す
+ */
+function whenStill(fn: (byReader: boolean) => void): () => void {
+  let frame = 0;
+  let last = window.scrollY;
+  let still = 0;
+  let n = 0;
+  const off = (): void => {
+    cancelAnimationFrame(frame);
+    for (const t of USER_INPUT) window.removeEventListener(t, onInput, true);
+  };
+  function onInput(e: Event): void {
+    off();
+    fn(!(e instanceof KeyboardEvent) || SCROLL_KEYS.has(e.key));
+  }
+  const tick = (): void => {
+    const y = window.scrollY;
+    still = y === last ? still + 1 : 0;
+    last = y;
+    if (still >= STILL_FRAMES || ++n >= STILL_MAX) {
+      off();
+      fn(false);
+      return;
+    }
+    frame = requestAnimationFrame(tick);
+  };
+  for (const t of USER_INPUT) window.addEventListener(t, onInput, { capture: true, passive: true });
+  frame = requestAnimationFrame(tick);
+  return off;
+}
+
+/** 読む人が最後に押した（クリック・Enter）要素。画面が切り替わったとき、それがどこにあったかを見る（useViewArrival） */
+let activated: { el: Element; inDock: boolean } | null = null;
+
+/**
+ * 画面が切り替わったとき（最初の画面のほか。条件を打っている・えらんでいるときは、切り替わりではない）：
+ *   ・見えない「お知らせ」の欄（#ykSay）で、画面の名前を1回だけ読み上げる
+ *   ・フォーカスを、新しい画面の本文へ移す（スクロールは動かさない）。
+ *     　新しく来た画面：画面の見出し（h1）。1件を指して開いた（reveal）ときは、その1件。
+ *     　　画面が自分で動かして、見出しが見えている所の外に出たとき（お金の流れの項目を指して来たときの図など）は、見せている所（shownTarget）
+ *     　「戻る」「進む」で来た画面：前にその画面で開いた・フォーカスしていた要素（見えている所にあれば）、
+ *     　　なければ、戻した位置で見えている最初の要素。位置がいちばん上なら見出し
+ *   画面が自分でフォーカスを置いたとき（入力欄・節・ウォッチの1件など）や、「AIに聞く」の欄で押したとき・打っているときは、動かさない。
+ *   動かすのは、フォーカスが行き場を失った（消えた要素にあった）とき、上の帯・下のタブのリンクで来たとき、押したリンクが新しい画面にも残ったとき。
+ *   位置を戻しているあいだは待ち、戻し終えて、ページが止まってから置く（見出しや「1件を見せる」の動きのあと：この effect は、それらのあとに置く）。
+ *   見出しや開いた行がまだ描かれていない（データを読んでいる）ときは、いったん本文の入れ物などに置き、データが届いて落ち着いたら、
+ *   フォーカスがそのままならそこへ移す
+ */
+function useViewArrival(view: ViewId, page: string, reveal: Reveal | null): void {
+  /**
+   * 前に扱った画面（最初の画面から始める：最初の画面では、フォーカスも読み上げも動かさない）。開発用の StrictMode（src/main.tsx）は
+   * 最初の画面で effect を2回動かすので、回数ではなく、画面がちがうかでくらべる
+   */
+  const handled = useRef(page);
+
+  useEffect(() => {
+    // 押した要素と、本文の中でフォーカスした要素を覚える（「戻る」で来たとき、そこへ戻す：scrollMemory.focusOf）
+    const inMain = (t: EventTarget | null): t is Element => t instanceof Element && !!document.getElementById('main')?.contains(t);
+    const onFocus = (e: FocusEvent): void => {
+      if (inMain(e.target)) scrollMemory.noteFocus(focusMark(e.target));
+    };
+    // Safari は、クリックしたリンクにフォーカスを移さないので、押したときにも覚える
+    const onClick = (e: MouseEvent): void => {
+      if (!(e.target instanceof Element)) return;
+      activated = { el: e.target.closest(FOCUSABLE) ?? e.target, inDock: !!e.target.closest('.dock') };
+      if (inMain(e.target)) scrollMemory.noteFocus(focusMark(e.target));
+    };
+    // ほかの操作（キー・ポインター）が始まったら、前に押したものは忘れる（ブラウザーの「戻る」で来たときに、古いものを使わない）
+    const onOther = (): void => {
+      activated = null;
+    };
+    document.addEventListener('focusin', onFocus);
+    document.addEventListener('click', onClick, true);
+    document.addEventListener('keydown', onOther, true);
+    document.addEventListener('pointerdown', onOther, true);
+    return () => {
+      document.removeEventListener('focusin', onFocus);
+      document.removeEventListener('click', onClick, true);
+      document.removeEventListener('keydown', onOther, true);
+      document.removeEventListener('pointerdown', onOther, true);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (handled.current === page) return;
+    handled.current = page;
+    const act = activated;
+    activated = null;
+    say(VIEW_NAMES[view]);
+    const traversed = scrollMemory.traversed;
+    /**
+     * 置く先。best は、ねらった所が見つかったか（見つからなければ、データが届いて描き終えたあとで、もう一度さがす）。
+     * byReader は、来てから読む人がページを動かしたか（そのときは、見出しが見えないのは読む人が動かしたからなので、見せている所ではなく見出しへ）
+     */
+    const choose = (byReader: boolean): { to: HTMLElement | null; best: boolean } => {
+      if (traversed) {
+        const mark = scrollMemory.focusOf();
+        const band = readingBand();
+        const marked = mark ? [...(document.getElementById('main')?.querySelectorAll<HTMLElement>(mark) ?? [])].find(el => inBand(el, band)) : undefined;
+        if (marked) return { to: marked, best: true };
+        if (scrollMemory.restored) {
+          const first = firstInBand();
+          if (first) return { to: first, best: !mark };
+        }
+      } else if (reveal && !scrollMemory.restored) {
+        const el = document.getElementById(revealTarget(reveal));
+        if (el) return { to: firstFocusable(el) ?? el, best: true };
+      }
+      const to = mainTarget();
+      // 画面が自分で動かして、見出しが見えている所の外に出た：見出しに置くと、次の Tab でページがいちばん上へ戻ってしまう
+      if (!byReader && to && to.id !== 'main' && !scrollMemory.restored && !inBand(to)) {
+        const shown = shownTarget();
+        if (shown) return { to: shown, best: true };
+      }
+      return { to, best: !!to && to.id !== 'main' };
+    };
+    let frame = 0;
+    let still: (() => void) | null = null;
+    let live = true;
+    whenRestored(() => {
+      still = whenStill(byReader => {
+        const at = document.activeElement;
+        // 「AIに聞く」の欄で押した・打っている：欄が自分でフォーカスを置く（閉じたら、開いた所へ戻す）
+        if (act?.inDock || at?.closest('.dock')) return;
+        // 本文の入れ物（#main）は、どの画面でも同じ要素なので、前の画面で置いたままなら、行き場を失ったのと同じ
+        const lost = !at || at === document.body || at.id === 'main' || !at.isConnected || !!at.closest('.hdr, .tabbar') || at === act?.el;
+        if (!lost) return;
+        const first = choose(byReader);
+        if (!first.to) return;
+        focusQuietly(first.to);
+        if (first.best) return;
+        // 見出しや開いた行は、データが届いてから描かれることがある。届いて落ち着いたとき、フォーカスがまだ置いた所にあれば、そこへ移す
+        void whenDataQuiet().then(() => {
+          if (!live) return;
+          frame = requestAnimationFrame(() => {
+            if (document.activeElement !== first.to) return;
+            const next = choose(byReader);
+            if (next.to && next.to !== first.to) focusQuietly(next.to);
+          });
+        });
+      });
+    });
+    return () => {
+      live = false;
+      still?.();
+      cancelAnimationFrame(frame);
+      afterRestore = null;
+    };
+    // 画面が切り替わったときだけ（view と reveal は、そのときの値を使う）
+  }, [page]);
 }
 
 /**
@@ -366,11 +690,18 @@ function Shell() {
     return () => cancelAnimationFrame(frame);
   }, [section]);
 
+  // 画面が切り替わったら、画面の名前を読み上げ、フォーカスを本文へ（上の「見せる」の動きのあとに置く）
+  useViewArrival(st.view, page, reveal);
+
+  // 知らない画面の名前のアドレス（#なにか）では、ホームを出し、その上に「その画面は、このサイトにありません」と1行（アドレスは書きかえない）
+  const unknown = useSyncExternalStore(subscribeHash, () => unknownView(window.location.hash));
+
   return (
     <>
       <Header view={st.view} dock={st.dock} changes={changes} onToggleDock={() => store.setDock(!st.dock, true)} />
       <div className={st.dock ? 'shell dock-open' : 'shell'} id="shell">
         <main className="main" id="main">
+          {st.view === 'home' && <NotHereLine target={unknownViewTarget(unknown)} />}
           <ViewBoundary resetKey={route} atHome={st.view === 'home'}>
             <View />
           </ViewBoundary>
@@ -379,6 +710,8 @@ function Shell() {
       </div>
       <Scrim />
       <TabBar view={st.view} dock={st.dock} onOpenDock={() => store.setDock(true, true)} />
+      {/* 見えない「お知らせ」の欄：画面の名前、「もっと見る」で足した件数など（components/viewFocus.ts の say） */}
+      <p className="sr" id={SAY_ID} role="status" aria-live="polite" aria-atomic="true" />
     </>
   );
 }

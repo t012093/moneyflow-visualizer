@@ -5,9 +5,10 @@
  */
 import { Ic } from '../components/Icons.tsx';
 import { LongWaitNote, bigDataWait } from '../components/LongWait.tsx';
-import { Bar, FoldTitle, LazyFailure, RsCredit, Yen } from '../components/RsBits.tsx';
+import { Bar, FoldTitle, LazyFailure, NEW_TAB, NewTab, RsCredit, SecHead, Yen, useLazyHeld } from '../components/RsBits.tsx';
+import { NotHere } from '../components/States.tsx';
 import { loadRsIndex, loadRsPayees, loadRsProjects, useLazy } from '../data/lazy.ts';
-import { ntaUrl, paidShow, payeeProjects, payeeTotalYear, payeeYearOf, type PaidShow, type PayeeProject } from '../lib/project.ts';
+import { ntaUrl, paidShow, payeeProjects, payeeTotalYear, payeeYearOf, sheetSearchUrl, type PaidShow, type PayeeProject } from '../lib/project.ts';
 import { barPct, corpIdOf, count, fyLabel, ministryNames, projectsArg } from '../lib/projects.ts';
 import { tidyText } from '../lib/text.ts';
 import { useUi } from '../state/context.ts';
@@ -33,7 +34,9 @@ const isHttps = (url: string | null): url is string => !!url && /^https:\/\//.te
 export function PayeeView() {
   const st = useUi();
   const corp = corpIdOf(st.arg);
-  const page = useLazy(() => loadPage(corp), `payee:${corp ?? st.arg}`);
+  const key = `payee:${corp ?? st.arg}`;
+  // 読めなかったあと、読み直しているあいだも、読めなかった箱のまま待つ（フォーカスを箱に残す）
+  const page = useLazyHeld(useLazy(() => loadPage(corp), key), key);
 
   return (
     <section className="view pj pj-one" id="v-payee" data-view="payee">
@@ -60,13 +63,13 @@ export function PayeeView() {
       ) : page.value.corp ? (
         <Payee data={page.value} corp={page.value.corp} />
       ) : (
-        <div className="state pj-missing" role="status">
-          <h1>この支出先は見つかりませんでした</h1>
-          <p>{corp ? `法人番号「${corp}」の支出先は、いまのデータにはありません。` : '法人番号は13けたの数字です。アドレスをお確かめください。'}</p>
-          <a className="btn btn-ghost" href={payeesHref}>
-            支出先の一覧へ
-          </a>
-        </div>
+        <NotHere
+          page
+          className="pj-missing"
+          title="この支出先は見つかりませんでした"
+          text={corp ? `法人番号「${corp}」の支出先は、いまのデータにはありません。` : '法人番号は13けたの数字です。アドレスをお確かめください。'}
+          ways={[{ href: payeesHref, label: '支出先の一覧へ' }]}
+        />
       )}
     </section>
   );
@@ -81,6 +84,8 @@ function Payee({ data, corp }: { data: PayeePage; corp: RsCorp }) {
   // 索引の事業には、どれもこの法人の記載が1件以上ある（上位10件の外で、行が読めない事業も1件と数える）
   const shownRecords = items.reduce((s, it) => s + Math.max(1, it.rows.length), 0);
   const nta = ntaUrl(corp.id);
+  // 法人番号のある支出先は、公式のサイトで支出先名からシートをさがせる（出典がそのサイトのときだけ案内する）
+  const search = nta ? sheetSearchUrl(index.source.url) : null;
   // 事業の画面と同じ決まり：合計が0なら「金額の記載なし」、年度は付けられるときだけ
   const hasTotal = corp.a > 0;
   const year = payeeTotalYear(corp.a, data.projects, payeeYearOf(index.sheetYear));
@@ -110,6 +115,7 @@ function Payee({ data, corp }: { data: PayeePage; corp: RsCorp }) {
             <a className="srcl" href={nta} target="_blank" rel="noopener">
               国税庁の法人番号公表サイト
               <Ic name="ext" />
+              <NewTab />
             </a>
           )}
         </p>
@@ -137,16 +143,14 @@ function Payee({ data, corp }: { data: PayeePage; corp: RsCorp }) {
             <a className="srcl" href={index.source.url} target="_blank" rel="noopener">
               出典
               <Ic name="ext" />
+              <NewTab />
             </a>
           )}
         </p>
       </div>
 
       <section className="pj-sec" aria-labelledby="pyProjH">
-        <h2 className="sec-h" id="pyProjH">
-          支払った事業
-          <small>{order}</small>
-        </h2>
+        <SecHead id="pyProjH" title="支払った事業" note={order} />
         {items.length ? (
           <ul className="pj-pps">
             {items.map(it => (
@@ -156,9 +160,20 @@ function Payee({ data, corp }: { data: PayeePage; corp: RsCorp }) {
         ) : (
           <p className="pj-note">支払った事業の記載がありません。</p>
         )}
+        {/* 出しきれない記載の次の行き先：公式のサイトの「シート検索」（支出先名でさがせる。lib/project.ts の sheetSearchUrl） */}
         {corp.k > shownRecords && (
           <p className="pj-more-note">
-            {`この法人の記載は全部で${count(corp.k)}件あります。ここには、${hasTotal ? '支出額の大きい事業を' : '事業を'}${count(items.length)}つまで出しています。`}
+            <span>
+              {`この法人の記載は全部で${count(corp.k)}件あります。ここには、${hasTotal ? '支出額の大きい事業を' : '事業を'}${count(items.length)}つまで出しています。`}
+              {search && '残りは、公式のサイトの「シート検索」で、支出先名からさがせます。'}
+            </span>
+            {search && (
+              <a className="lnk" href={search} target="_blank" rel="noopener">
+                シート検索を開く
+                <Ic name="ext" />
+                <NewTab />
+              </a>
+            )}
           </p>
         )}
       </section>
@@ -211,7 +226,7 @@ function PaidProject({ item, show, max, ministry }: { item: PayeeProject; show: 
               <span className="pj-none">金額の記載なし</span>
             )}
             {sheet && (
-              <a className="srcl pj-pp-s" href={sheet} target="_blank" rel="noopener" aria-label={`公式のシート（${tidyText(p.name)}）`}>
+              <a className="srcl pj-pp-s" href={sheet} target="_blank" rel="noopener" aria-label={`公式のシート（${tidyText(p.name)}）${NEW_TAB}`}>
                 公式のシート
                 <Ic name="ext" />
               </a>
@@ -226,6 +241,7 @@ function PaidProject({ item, show, max, ministry }: { item: PayeeProject; show: 
           {sheet && (
             <a className="lnk" href={sheet} target="_blank" rel="noopener">
               公式のシートで見る
+              <NewTab />
             </a>
           )}
         </span>

@@ -9,19 +9,28 @@
  *     履歴を1つ積む（戻るで前のことば、または最初の画面に戻れる）
  *   ・種類の絞り込みも、履歴を1つ積む
  *   ・ことばが空なら、絞り込みはアドレスに残さない
+ * 「もっと見る」で広げた行数は、ほかの一覧と同じ決まり（lib/search/more.ts）：条件が変わったら最初の行数から。履歴の項目に書き、その項目に来たときだけ読む。
+ * 押したあとは、足した行の最初へフォーカスを移し、足した件数を読み上げる（components/viewFocus.ts の focusAdded）
+ * 大きなデータ（事業・支出先・国のデータの目録）は、さがす気になったとき（アドレスにことばがある・箱に1字でも打った・
+ * 「ためしに」の例を押した）に読みはじめる。それまでの件数は、収集の記録の手元の件数（ホームの数と同じ）で出す
  */
-import { useDeferredValue, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import { useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type MouseEvent, type ReactNode } from 'react';
 import { SrcLink } from '../components/Bits.tsx';
-import { FileNote } from '../components/FileNote.tsx';
+import { FileNote, LOAD_FAILED } from '../components/FileNote.tsx';
 import { Ic, type IconName } from '../components/Icons.tsx';
-import { AiTag, KeepDates } from '../components/UpdateBits.tsx';
+import { focusAdded } from '../components/viewFocus.ts';
+import { AiTag, KeepDates, StageMark } from '../components/UpdateBits.tsx';
 import { fileUnsure } from '../data/fileState.ts';
+import { LongWaitNote, bigDataWait } from '../components/LongWait.tsx';
 import { loadCatalog, loadRsIndex, loadRsPayees, useLazy, type Lazy } from '../data/lazy.ts';
+import { loadDatasetsRun } from '../data/runs.ts';
+import { DATA_CREDITS } from '../lib/about.ts';
 import type { OptionalKey } from '../data/load.ts';
 import { searchArg, parseSearchArg, plainSearchArg, type SearchArg } from '../lib/search/arg.ts';
-import { datasetsCorpus, modelCorpora, payeesCorpus, projectsCorpus } from '../lib/search/corpora.ts';
+import { datasetsCorpus, heldTiles, modelCorpora, payeesCorpus, projectsCorpus, type HeldTiles } from '../lib/search/corpora.ts';
 import { QUERY_MAX, quoteText, searchAll, type Corpora, type Query, type SearchResults } from '../lib/search/engine.ts';
-import { moreKeyOf, moreMarkOf, withMoreMark, type MoreMark, type MoreRows } from '../lib/search/more.ts';
+import { currentEntry, updateEntry } from '../lib/entryState.ts';
+import { arrivalMore, moreKeyOf, moreMarkStale, withMoreMark, type MoreMark, type MoreRows } from '../lib/search/more.ts';
 import { candidateWords, exampleWords } from '../lib/search/examples.ts';
 import { filterJGrants } from '../lib/jgrants.ts';
 import { KIND_NAMES, SEARCH_KINDS, type KindResult, type SearchHit, type SearchKind } from '../lib/search/types.ts';
@@ -33,6 +42,7 @@ import {
   groupPlan,
   groupSources,
   hiddenOf,
+  hitCall,
   hitContext,
   latePart,
   lateState,
@@ -76,6 +86,9 @@ const KIND_ICON: Record<SearchKind, IconName> = {
   datasets: 'note'
 };
 
+/** さがす気になったときに読む、大きなデータの種類（data/lazy.ts） */
+const BIG_KINDS: readonly SearchKind[] = ['projects', 'payees', 'datasets'];
+
 /** 打つのをやめてから、アドレスを書きかえるまで（ミリ秒） */
 const WRITE_DELAY = 400;
 /** 打つのをやめてから、件数を読み上げるまで（ミリ秒） */
@@ -95,22 +108,11 @@ const WORD_CHIP_MAX = 16;
 /** 「もっと見る」を押していないとき */
 const NO_MORE: MoreRows = {};
 
-/** 履歴の項目に書いた、広げた行数（読めない環境では何もしない） */
-function readMoreMark(key: string): MoreRows | null {
-  try {
-    return moreMarkOf(history.state, key);
-  } catch {
-    return null;
-  }
-}
+/** いまの履歴の項目に書いた、広げた行数（その項目が位置も覚えているときだけ。読めない環境では null） */
+const readMoreMark = (key: string): MoreRows | null => arrivalMore(currentEntry(), key);
 
-function writeMoreMark(mark: MoreMark): void {
-  try {
-    history.replaceState(withMoreMark(history.state, mark), '');
-  } catch {
-    /* 履歴に書けなくても、広げることはできる */
-  }
-}
+/** アドレスの条件の名前（「もっと見る」の行数を数える条件） */
+const keyOfArg = (a: SearchArg): string => moreKeyOf(tidyText(a.q), a.kind, !!a.noise);
 
 export function SearchView() {
   const { store, model } = useApp();
@@ -118,10 +120,20 @@ export function SearchView() {
   const today = st.today;
   const arg = useMemo(() => parseSearchArg(st.arg), [st.arg]);
 
-  /* ---------- データ：すぐにさがせる4種類と、要るときに読む3種類 ---------- */
-  const index = useLazy(loadRsIndex);
-  const payees = useLazy(loadRsPayees);
-  const catalog = useLazy(loadCatalog);
+  /* ---------- データ：すぐにさがせる4種類と、さがす気になったときに読む3種類 ---------- */
+  const [text, setText] = useState(arg.q);
+  // 大きなデータ（事業の一覧・支出先・国のデータの目録。あわせて数MB）は、アドレスにことばがある・箱に1字でも打った・
+  // 「ためしに」の例を押した（例は、ことばをアドレスに書くリンク）ときに読みはじめる。画面を開いただけや、箱にフォーカスが
+  // あるだけ（開くと箱にフォーカスを置く）では読まない。一度読みはじめたら、箱を空にしても続ける
+  const [asked, setAsked] = useState(false);
+  const wants = asked || text !== '' || arg.q !== '';
+  if (wants && !asked) setAsked(true);
+  const index = useLazy(loadRsIndex, '', wants);
+  const payees = useLazy(loadRsPayees, '', wants);
+  const catalog = useLazy(loadCatalog, '', wants);
+  // 読みはじめる前の、最初の画面の件数：収集の記録（runs/datasets.json。小さなファイル）の手元の件数
+  const run = useLazy(loadDatasetsRun, 'runs/datasets', !wants);
+  const held = wants ? null : heldTiles(run);
   const small = useMemo(() => modelCorpora(model, today), [model, today]);
   const indexFile = index.status === 'ready' ? index.value : null;
   const payeesFile = payees.status === 'ready' ? payees.value : null;
@@ -138,16 +150,23 @@ export function SearchView() {
   );
   // 追える案件と、制度と補助金のうちの受付中の補助金は、起動のあとに届くファイル（data/load.ts）。届くまで・読めなかったときは、
   // 0件とも「見つからない」とも言わず、読み込み中・読み込めなかったと言う（届けば、model が変わって中身が入る）
-  const states: KindStates = { ...ALL_READY, matters: lateState(fileUnsure(model.data, 'matters')), projects: stateOf(index), payees: stateOf(payees), datasets: stateOf(catalog) };
+  const states: KindStates = {
+    ...ALL_READY,
+    matters: lateState(fileUnsure(model.data, 'matters')),
+    projects: held ? held.projects.state : stateOf(index),
+    payees: held ? held.payees.state : stateOf(payees),
+    datasets: held ? held.datasets.state : stateOf(catalog)
+  };
   const grants: PartState = latePart(fileUnsure(model.data, 'jgrants'));
   const lazies: Partial<Record<SearchKind, Lazy<unknown>>> = { projects: index, payees, datasets: catalog };
   /** 起動のあとに届くファイルの種類：読み込めなかったときは、そのファイルだけを読み直す（store.retryFile） */
   const late: Partial<Record<SearchKind, OptionalKey>> = { matters: 'matters', programs: 'jgrants' };
 
-  /* ---------- ことばとアドレス ---------- */
-  const [text, setText] = useState(arg.q);
+  /* ---------- ことばとアドレス（箱のことば text は、上のデータの所で持つ） ---------- */
   /** アドレスに書いた（または、アドレスから読んだ）ことば */
   const written = useRef(arg.q);
+  /** この画面が最後にアドレスに書いた「そのさき」。ちがうアドレスになったら、外から来た（戻る・進む・リンク） */
+  const ownArg = useRef(st.arg);
   /**
    * いまの履歴の1つが、残しておく区切りか（送ったことば、リンクで来たことば、何も打っていない最初の画面）。
    * 区切りから打ちはじめると、それを残すために履歴を1つ積む。そのあとの打ち足しは、積んだ1つを書きかえる
@@ -166,7 +185,9 @@ export function SearchView() {
 
   // ことばが空なのに絞り込みなどが付いたアドレス（#search/q=&k=projects）は、何も付かない形に書きかえる
   useEffect(() => {
-    if (!arg.q && st.arg) store.setArg('');
+    if (arg.q || !st.arg) return;
+    ownArg.current = '';
+    store.setArg('');
   }, [arg.q, st.arg, store]);
 
   /**
@@ -177,6 +198,7 @@ export function SearchView() {
     if (q !== written.current) {
       const next = searchArg({ ...latest.current, q });
       written.current = q;
+      ownArg.current = next;
       if (committed.current) store.go('search', { arg: next });
       else store.setArg(next);
       committed.current = false;
@@ -205,14 +227,16 @@ export function SearchView() {
     const q = tidyText(text);
     written.current = q;
     committed.current = true;
-    store.go('search', { arg: searchArg({ ...latest.current, q, kind }) });
+    ownArg.current = searchArg({ ...latest.current, q, kind });
+    store.go('search', { arg: ownArg.current });
   };
 
   /** 定例の発表（人事・入札・会見など）を出すか（履歴は積まない） */
   const setNoise = (noise: boolean): void => {
     const q = tidyText(text);
     written.current = q;
-    store.setArg(searchArg({ ...latest.current, q, noise }));
+    ownArg.current = searchArg({ ...latest.current, q, noise });
+    store.setArg(ownArg.current);
   };
 
   /* ---------- もう一度読み込む：押したボタンは消えるので、フォーカスをその種類の見出しへ移す ---------- */
@@ -242,10 +266,35 @@ export function SearchView() {
   /* ---------- さがす ---------- */
   // 打つたびに全部をさがしても数ミリ秒だが、念のため入力を先に反映する（さがすのは、そのあと）
   const query = useDeferredValue(text);
-  // 「もっと見る」で広げた行数。履歴の項目にも書いておき、「戻る」で戻ってきたときは、その行数で描く（lib/search/more.ts）
-  const [more, setMore] = useState<MoreMark>({ key: '', rows: {} });
-  const moreKey = moreKeyOf(tidyText(query), arg.kind, !!arg.noise);
-  const rows = useMemo(() => (more.key === moreKey ? more.rows : (readMoreMark(moreKey) ?? NO_MORE)), [more, moreKey]);
+  // 「もっと見る」で広げた行数（打っていることばの条件ごと。lib/search/more.ts）。
+  // 外から来たとき（戻る・進む・リンク・最初）は、履歴の項目に書いた行数で描く（離れたときのスクロール位置に届くように）。
+  // 打って条件が変わったら、最初の行数から（打ち戻しても、前に広げた行数は使わない）
+  const typedKey = moreKeyOf(tidyText(text), arg.kind, !!arg.noise);
+  const [more, setMore] = useState<MoreMark>(() => ({ key: typedKey, rows: readMoreMark(typedKey) ?? NO_MORE }));
+  const [seenArg, setSeenArg] = useState(st.arg);
+  let shownMore = more;
+  if (seenArg !== st.arg) {
+    setSeenArg(st.arg);
+    if (st.arg !== ownArg.current) {
+      // 外から来た：ことばも、この描画からアドレスのものにする（行数を、そのことばの条件で読むため）
+      if (text !== arg.q) setText(arg.q);
+      const key = keyOfArg(arg);
+      shownMore = { key, rows: readMoreMark(key) ?? NO_MORE };
+      setMore(shownMore);
+    }
+  }
+  if (shownMore === more && more.key !== typedKey) {
+    shownMore = { key: typedKey, rows: NO_MORE };
+    setMore(shownMore);
+  }
+  const moreKey = shownMore.key;
+  const rows = shownMore.rows;
+  // 履歴の項目には、そのアドレスの条件で、いま広げている行数を書く（打っている途中で、アドレスがまだ前の条件のときは書かない）
+  const addrKey = keyOfArg(arg);
+  useEffect(() => {
+    if (moreKey !== addrKey || !moreMarkStale(currentEntry(), addrKey, rows)) return;
+    updateEntry(state => withMoreMark(state, { key: addrKey, rows }));
+  }, [moreKey, addrKey, rows]);
   const limits = useMemo(() => {
     const out: Partial<Record<SearchKind, number>> = {};
     for (const k of SEARCH_KINDS) out[k] = rows[k] ?? firstRows(arg.kind === k);
@@ -257,11 +306,21 @@ export function SearchView() {
   );
   const counts = tallies(results, states, grants);
   const hidden = arg.noise ? 0 : hiddenOf(results);
-  const showMore = (kind: SearchKind, shown: number, total: number): void => {
-    const next: MoreMark = { key: moreKey, rows: { ...rows, [kind]: nextRows(shown, total) } };
-    setMore(next);
-    writeMoreMark(next);
+  // 押したら、打ったことばをすぐアドレスに書き（行数を、そのことばの履歴の項目に書くため）、足した行の最初へフォーカスを移す
+  const added = useRef<{ kind: SearchKind; from: number; byKey: boolean } | null>(null);
+  const showMore = (kind: SearchKind, shown: number, total: number, e: MouseEvent<HTMLButtonElement>): void => {
+    write(tidyText(text), false);
+    added.current = { kind, from: shown, byKey: e.detail === 0 };
+    setMore({ key: moreKey, rows: { ...rows, [kind]: nextRows(shown, total) } });
   };
+  useLayoutEffect(() => {
+    const a = added.current;
+    const now = a ? (results?.kinds[a.kind]?.hits.length ?? 0) : 0;
+    if (!a || now <= a.from) return;
+    added.current = null;
+    const list = document.getElementById(`sx-g-${a.kind}`)?.closest('section')?.querySelectorAll('.sx-rows > li');
+    focusAdded(list?.[a.from], now - a.from, a.byKey);
+  }, [results]);
 
   /* ---------- 読み上げ：打ち終わってから、件数を知らせる ---------- */
   const [said, setSaid] = useState('');
@@ -314,13 +373,20 @@ export function SearchView() {
       {hasQuery && results ? (
         <Results results={results} counts={counts} hidden={hidden} states={states} grants={grants} retry={retry} arg={arg} today={today} files={{ index: indexFile, catalog: catalogFile }} onKind={setKind} onNoise={setNoise} onMore={showMore} />
       ) : (
-        <Landing corpora={corpora} states={states} grants={grants} retry={retry} today={today} files={{ index: indexFile, payees: payeesFile, catalog: catalogFile }} />
+        <Landing corpora={corpora} states={states} grants={grants} retry={retry} today={today} files={{ index: indexFile, payees: payeesFile, catalog: catalogFile }} held={held} />
       )}
     </section>
   );
 }
 
 /* ---------- 何も打っていないとき ---------- */
+
+/** 大きなデータを読む前の出典（名前・URL は、それぞれのデータの source と同じ：lib/about.ts の DATA_CREDITS） */
+const RS_CREDIT = DATA_CREDITS.find(c => c.url === 'https://rssystem.go.jp') ?? null;
+const CATALOG_CREDIT = DATA_CREDITS.find(c => c.url === 'https://data.e-gov.go.jp') ?? null;
+function SrcOr({ credit, text }: { credit: { name: string; url: string } | null; text: string }) {
+  return credit && isHttps(credit.url) ? <SrcLink link={{ name: credit.name, url: credit.url }} /> : <span>{text}</span>;
+}
 
 /** まとめてさがせるもの：種類ごとの件数（大きなデータの件数は、読み込めたところで出る）と、ことばの例 */
 function Landing(props: {
@@ -330,9 +396,11 @@ function Landing(props: {
   retry: (kind: SearchKind) => (() => void) | null;
   today: string;
   files: { index: RsIndexFile | null; payees: RsPayeesFile | null; catalog: CatalogFile | null };
+  /** 大きなデータを読みはじめる前の件数（読みはじめたら null） */
+  held: HeldTiles | null;
 }) {
   const { model } = useApp();
-  const { corpora, states, grants, files, retry, today } = props;
+  const { corpora, states, grants, files, retry, today, held } = props;
   // ことばの例：すぐにさがせる4種類のうち、3種類以上に当たる予算の項目の名前（データが変われば例も変わる）
   const examples = useMemo(() => {
     const small = (['updates', 'matters', 'programs', 'budget'] as const).map(k => corpora[k]).filter((c): c is NonNullable<typeof c> => !!c);
@@ -347,9 +415,9 @@ function Landing(props: {
     // 受付中の補助金がまだ読めていなければ、制度と補助金の件数は出さない（人が確かめた制度の件数は、説明に書く）
     programs: grants ? null : (corpora.programs?.docs.length ?? null),
     budget: corpora.budget?.docs.length ?? null,
-    projects: corpora.projects?.docs.length ?? null,
-    payees: corpora.payees?.docs.length ?? null,
-    datasets: corpora.datasets?.docs.length ?? null
+    projects: corpora.projects?.docs.length ?? held?.projects.n ?? null,
+    payees: corpora.payees?.docs.length ?? held?.payees.n ?? null,
+    datasets: corpora.datasets?.docs.length ?? held?.datasets.n ?? null
   };
   const what: Record<SearchKind, ReactNode> = {
     updates: '各府省・国会・Jグランツの発表',
@@ -419,11 +487,11 @@ function Landing(props: {
           </dd>
           <dd>
             <span className="sx-sk">事業・支出先</span>
-            {files.index ? <SrcLink link={{ name: files.index.source.name || '行政事業レビュー', url: files.index.source.url }} /> : <span>行政事業レビュー</span>}
+            {files.index ? <SrcLink link={{ name: files.index.source.name || '行政事業レビュー', url: files.index.source.url }} /> : <SrcOr credit={RS_CREDIT} text="行政事業レビュー" />}
           </dd>
           <dd>
             <span className="sx-sk">国のデータ・資料</span>
-            {files.catalog ? <SrcLink link={{ name: files.catalog.source.name || 'e-Govデータポータル', url: files.catalog.source.url }} /> : <span>e-Govデータポータル</span>}
+            {files.catalog ? <SrcLink link={{ name: files.catalog.source.name || 'e-Govデータポータル', url: files.catalog.source.url }} /> : <SrcOr credit={CATALOG_CREDIT} text="e-Govデータポータル" />}
           </dd>
           <dd>
             <span className="sx-sk">政策の動き・追える案件・補助金</span>
@@ -441,8 +509,8 @@ function Landing(props: {
   );
 }
 
-/** 「もう一度読み込む」は、読み込みに失敗したときだけ出す（まだ集めていないデータは、読み直しても出てこない） */
-const retryOf = (lazy: Lazy<unknown> | undefined): (() => void) | null => (lazy && lazy.status === 'error' && lazy.kind !== 'absent' ? lazy.retry : null);
+/** 「もう一度読み込む」は、読み込めなかったときに出す（置かれていないファイルも、見に来た人には同じ「読み込めませんでした」：data/load.ts） */
+const retryOf = (lazy: Lazy<unknown> | undefined): (() => void) | null => (lazy && lazy.status === 'error' ? lazy.retry : null);
 
 /**
  * 種類の1つ分のタイル（何も打っていないとき）。id は「もう一度読み込む」のあとにフォーカスを戻す先。
@@ -485,18 +553,17 @@ function KindTile(props: { kind: SearchKind; n: number | null; state: SourceStat
       {body}
       {retry && (
         <button className="btn btn-ghost sx-retry" type="button" onClick={retry}>
-          もう一度読み込む
+          {LOAD_FAILED.retry}
         </button>
       )}
     </div>
   );
 }
 
-/** 読めていない種類の言い方 */
+/** 読めていない種類の言い方（読めなかったときは、どの画面とも同じ文：LOAD_FAILED。置かれていないファイルも同じ） */
 function stateWord(state: SourceState): string {
   if (state === 'loading') return '読み込み中…';
-  if (state === 'absent') return 'まだ集めていません';
-  if (state === 'failed') return '読み込めませんでした';
+  if (state === 'absent' || state === 'failed') return LOAD_FAILED.word;
   return '';
 }
 
@@ -516,7 +583,7 @@ interface ResultsProps {
   files: { index: RsIndexFile | null; catalog: CatalogFile | null };
   onKind: (kind: SearchKind | null) => void;
   onNoise: (noise: boolean) => void;
-  onMore: (kind: SearchKind, shown: number, total: number) => void;
+  onMore: (kind: SearchKind, shown: number, total: number, e: MouseEvent<HTMLButtonElement>) => void;
 }
 
 function Results(props: ResultsProps) {
@@ -646,7 +713,7 @@ function Group(props: ResultsProps & { kind: SearchKind; r: KindResult | undefin
       </ol>
       <div className="sx-gf">
         {shown < r.total && (
-          <button className="btn btn-ghost sx-more" type="button" onClick={() => onMore(kind, shown, r.total)}>
+          <button className="btn btn-ghost sx-more" type="button" onClick={e => onMore(kind, shown, r.total, e)}>
             もっと見る
             <small>{`あと${num(r.total - shown)}件`}</small>
           </button>
@@ -752,11 +819,12 @@ function GroupNote(props: {
 }
 
 /**
- * まだ読めていない大きなデータ（読み込み中・まだ集めていない・読み込めなかった）。同じ状態の種類は1つにまとめる。
+ * まだ読めていない大きなデータ（読み込み中・読み込めなかった）。同じ状態の種類は1つにまとめる。
  * 見出しの id（sx-w-状態）は、「もう一度読み込む」のあとにフォーカスを置く先
  */
 function WaitGroup({ block, retry }: { block: WaitBlock; retry: (kind: SearchKind) => (() => void) | null }) {
   const { state, kinds } = block;
+  const big = kinds.filter(k => BIG_KINDS.includes(k));
   const id = `sx-w-${state}`;
   const many = kinds.length > 1;
   return (
@@ -771,18 +839,19 @@ function WaitGroup({ block, retry }: { block: WaitBlock; retry: (kind: SearchKin
       </h2>
       <p className="sx-none">
         {state === 'loading' && '読み込み中です。読み終わると、ここに結果が出ます。'}
-        {state === 'absent' && `${many ? 'これらの' : 'この'}データは、まだ集めていません。ほかの種類だけをさがしました。`}
-        {state === 'failed' && `${many ? 'これらの' : 'この'}データを読み込めませんでした。ほかの種類だけをさがしました。`}
-        {state === 'failed' &&
+        {(state === 'absent' || state === 'failed') && `${LOAD_FAILED.head(many ? 'これらのデータ' : 'このデータ')}。ほかの種類だけをさがしました。`}
+        {(state === 'absent' || state === 'failed') &&
           kinds.map(k => {
             const again = retry(k);
             return again ? (
               <button key={k} className="btn btn-ghost sx-retry" type="button" onClick={again}>
-                {many ? `${KIND_NAMES[k]}をもう一度読み込む` : 'もう一度読み込む'}
+                {many ? `${KIND_NAMES[k]}を${LOAD_FAILED.retry}` : LOAD_FAILED.retry}
               </button>
             ) : null;
           })}
       </p>
+      {/* 待つのが長くなったら、止まったのではなく大きいデータを待っていると言う（事業・支出先の画面と同じ文。大きいデータの種類だけを言う） */}
+      {state === 'loading' && big.length > 0 && <LongWaitNote text={bigDataWait(big.map(k => KIND_NAMES[k]).join('・'))} />}
     </section>
   );
 }
@@ -790,8 +859,9 @@ function WaitGroup({ block, retry }: { block: WaitBlock; retry: (kind: SearchKin
 /** 1件の行。行ぜんたいが1つのリンク */
 function Row({ hit, terms, today, maxYen }: { hit: SearchHit; terms: readonly string[]; today: string; maxYen: number }) {
   const date = rowDate(hit, today);
-  // 政策の動きの公募・意見募集は、きょうの状態と日付（締切を過ぎたら「…で終了」）
+  // 政策の動きの公募・意見募集は、きょうの状態の札（CallChip）と締切の日付の1行（締切を過ぎたら「…で締め切られました」）
   const context = hitContext(hit, today);
+  const call = hitCall(hit, today);
   // 予算の項目は、お金の流れと同じ文字（rowAmount）
   const yen = rowAmount(hit);
   const pct = barPercent(hit.yen, maxYen);
@@ -809,9 +879,11 @@ function Row({ hit, terms, today, maxYen }: { hit: SearchHit; terms: readonly st
             </>
           )}
         </span>
-        {(hit.badge || context) && (
+        {(hit.badge || context || hit.stage) && (
           <span className="sx-c">
             {hit.badge && <Badge badge={hit.badge} />}
+            {/* 段階の印（政策の動きの行・ウォッチと同じ形とことば。公募・意見募集は、きょうの状態の札） */}
+            {hit.stage && <StageMark st={hit.stage} call={call} />}
             {/* 日付・短いかっこ書き・残りの日数は、狭い画面でも途中で折らない（「12月 / 4日」と分けない） */}
             {context && (
               <span>
@@ -826,7 +898,7 @@ function Row({ hit, terms, today, maxYen }: { hit: SearchHit; terms: readonly st
           </span>
         )}
       </span>
-      {(yen || hit.noYen || date || hit.steps) && (
+      {(yen || hit.noYen || date) && (
         <span className="sx-v">
           {yen && (
             <>
@@ -846,13 +918,6 @@ function Row({ hit, terms, today, maxYen }: { hit: SearchHit; terms: readonly st
               <span aria-hidden="true">{date.text}</span>
               <span className="sr">{date.long}</span>
             </time>
-          )}
-          {hit.steps && (
-            <span className="steps" aria-hidden="true">
-              {Array.from({ length: hit.steps.n }, (_, i) => (
-                <i key={i} className={i < hit.steps!.cur ? 'on' : i === hit.steps!.cur ? 'cur' : undefined} />
-              ))}
-            </span>
           )}
         </span>
       )}
@@ -922,10 +987,10 @@ function NoHits(props: ResultsProps) {
             <span className="sx-nl">さがせなかった種類</span>
             {help.part === 'failed' && (
               <span className="sx-skip">
-                {`${PART_NAME}（読み込めませんでした）`}
+                {`${PART_NAME}（${LOAD_FAILED.word}）`}
                 {partAgain && (
                   <button className="qbtn" type="button" onClick={partAgain}>
-                    もう一度読み込む
+                    {LOAD_FAILED.retry}
                   </button>
                 )}
               </span>
@@ -935,7 +1000,7 @@ function NoHits(props: ResultsProps) {
                 {`${KIND_NAMES[k]}（${stateWord(states[k])}）`}
                 {props.retry(k) && (
                   <button className="qbtn" type="button" onClick={props.retry(k)!}>
-                    もう一度読み込む
+                    {LOAD_FAILED.retry}
                   </button>
                 )}
               </span>
@@ -949,6 +1014,10 @@ function NoHits(props: ResultsProps) {
           </li>
         )}
       </ul>
+      {/* 0件のときは、どの画面とも同じく、条件（ここでは、さがすことば）をはずす道を出す（components/States.tsx の NoResults と同じボタン） */}
+      <a className="btn btn-ghost nr-clear sx-clear" href={routeHref('search')}>
+        ことばを消す
+      </a>
     </div>
   );
 }

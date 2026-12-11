@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { program, programs } from '../test/fixtures.ts';
 import type { Program } from '../types.ts';
-import { askFields, cardChecks, CARD_TICKS, cutNextText, cutoffOf, deadlineTime, dueOf, fieldLabel, fullDate, isCutPast, isOpenNow, isOver, LEVELS, levelCounts, namesDate, orderMatches, shortDate, statusLine, statusWord } from './find.ts';
+import { askFields, cardChecks, CARD_TICKS, cutNextText, cutoffOf, deadlineTime, dueOf, fieldLabel, fullDate, isCutPast, isOpenNow, isOver, LEVELS, levelCounts, namesDate, orderMatches, programsFor, shortDate, statusLine, statusWord } from './find.ts';
 import { matchPrograms, type Match, type ProgramMatch } from './match.ts';
 import { PF0, type Profile } from './profile.ts';
 
@@ -86,6 +86,36 @@ describe('合う制度の並べ方', () => {
     const all = matchPrograms(programs, pf({ kind: 'person' }));
     const n = levelCounts(all);
     expect(Object.values(n).reduce((a, b) => a + b, 0)).toBe(programs.length);
+  });
+});
+
+describe('すべての制度の並べ方（programsFor）', () => {
+  const list = [
+    program({ id: 'always1', aud: ['person'] }),
+    program({ id: 'closed', aud: ['biz'], status: 'closed' }),
+    program({ id: 'late', aud: ['biz'], status: 'open', deadline: '2027-01-07' }),
+    program({ id: 'soon', aud: ['local'], status: 'soon' }),
+    program({ id: 'near', aud: ['biz', 'npo'], status: 'open', deadline: '2026-12-14' }),
+    program({ id: 'always2', aud: ['family'] })
+  ];
+
+  it('合う制度の一覧の1つの段階のなかと同じ順：締切の近い順 → 締切のないもの（データの順） → 受付が終わったもの', () => {
+    expect(programsFor(list, 'all', TODAY).map(p => p.id)).toEqual(['near', 'late', 'always1', 'soon', 'always2', 'closed']);
+    const asMatches = orderMatches(list.map(p => ({ p, m: mt('high') })), TODAY).map(x => x.p.id);
+    expect(programsFor(list, 'all', TODAY).map(p => p.id)).toEqual(asMatches);
+  });
+
+  it('立場でえらぶ（その立場の制度だけ）。もとの並びは変えない', () => {
+    const before = list.map(p => p.id);
+    expect(programsFor(list, 'biz', TODAY).map(p => p.id)).toEqual(['near', 'late', 'closed']);
+    expect(programsFor(list, 'npo', TODAY).map(p => p.id)).toEqual(['near']);
+    expect(programsFor(list, 'family', TODAY).map(p => p.id)).toEqual(['always2']);
+    expect(list.map(p => p.id)).toEqual(before);
+    expect(programsFor([], 'all', TODAY)).toEqual([]);
+  });
+
+  it('締切を過ぎたら、受付が終わったものと同じ組（いちばん後ろ）', () => {
+    expect(programsFor(list, 'biz', '2026-12-20').map(p => p.id)).toEqual(['late', 'closed', 'near']);
   });
 });
 

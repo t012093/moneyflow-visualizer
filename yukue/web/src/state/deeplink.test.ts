@@ -205,6 +205,26 @@ describe('1件を指すアドレス', () => {
       expect(setup('apply/none').store.getState().applyId).toBeNull();
     });
 
+    it('段階つきのアドレス（#apply/制度/段階）でも、制度のIDで制度をえらぶ（開いたときも、アドレスが変わったときも）', () => {
+      for (const step of ['check', 'needs', 'draft', 'submit']) {
+        expect(setup(`apply/jidou/${step}`).store.getState(), step).toMatchObject({ view: 'apply', applyId: 'jidou' });
+        const { store } = setup('home');
+        store.show(`#apply/jidou/${step}`);
+        expect(store.getState(), step).toMatchObject({ view: 'apply', arg: `jidou/${step}`, applyId: 'jidou' });
+      }
+    });
+
+    it('知らない制度は、段階があってもえらばない。知らない段階でも、制度はえらぶ（段階は画面が決め、その上に1行）', () => {
+      expect(setup('apply/none/needs').store.getState().applyId).toBeNull();
+      expect(setup('apply/kunren/needs').store.getState().applyId).toBeNull();
+      expect(setup('apply/jidou/zzz').store.getState()).toMatchObject({ view: 'apply', arg: 'jidou/zzz', applyId: 'jidou' });
+      // アドレスは書きかえない（読む人が、その1行を見る前に）
+      const { store, env } = setup('home');
+      store.show('#apply/jidou/zzz');
+      expect(store.getState().applyId).toBe('jidou');
+      expect(env.writes).toEqual([]);
+    });
+
     it('画面の中から始めると、アドレスが #apply/制度 になる', () => {
       const { store, env } = setup('find');
       store.startApply('jidou');

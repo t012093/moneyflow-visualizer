@@ -1,5 +1,5 @@
 import type { Matter, MatterEvent, MatterNext, OpenPoint, SourceLink, ThemeId, UpdateItem, UpdateType } from '../../../shared/types.ts';
-import { billEventsFromSummary } from '../sources/shugiin.ts';
+import { billEventsFromSummary, billSummaryAgain } from '../sources/shugiin.ts';
 import type { BillEvent, BillState } from '../sources/types.ts';
 import { readJson } from '../store.ts';
 
@@ -206,6 +206,30 @@ export function buildMatters(input: BuildInput): BuildResult {
     if (added.length) fresh.set(m.id, added);
   }
   return { matters: out, fresh };
+}
+
+/**
+ * 保存した案件の一覧（matters.json）の説明を、いまの書き方にそろえる（reclassify コマンド。通信はしない）。
+ * 国会の議案の案件は、議案の項目と同じ書き直し（billSummaryAgain）。人が定義した案件は、matters/curated.json の説明と
+ * 「何が変わる／だれに関係／いつから」の文にする。段階・出来事・まだ決まっていないことなど、ほかの欄には触らない
+ * （それは collect と matters コマンドが組み立てる）。changed は説明が変わった案件
+ */
+export function rewordMatters(items: Matter[], defs: CuratedMatterDef[]): { items: Matter[]; changed: Matter[] } {
+  const byId = new Map(defs.map(d => [d.id, d] as const));
+  const changed: Matter[] = [];
+  const out = items.map(m => {
+    const next: Matter = { ...m };
+    const def = byId.get(m.id);
+    if (m.origin === 'bill' && m.summary !== undefined) next.summary = billSummaryAgain(m.summary);
+    else if (m.origin !== 'bill' && def) {
+      if (def.summary) next.summary = def.summary;
+      if (def.qa) next.qa = def.qa;
+    }
+    if (JSON.stringify(next) === JSON.stringify(m)) return m;
+    changed.push(next);
+    return next;
+  });
+  return { items: out, changed };
 }
 
 /** 人が書いた動きの陰に隠れた議案の項目を、議案の記録から取り出す */

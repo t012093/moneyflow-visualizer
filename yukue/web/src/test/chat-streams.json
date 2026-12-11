@@ -167,7 +167,7 @@
         "cache-control": "no-store",
         "access-control-expose-headers": "Retry-After"
       },
-      "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"質問（messages）がありません。\"}}"
+      "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"質問が入っていません。\"}}"
     },
     "too_large": {
       "status": 413,

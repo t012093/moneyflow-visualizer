@@ -59,19 +59,21 @@ describe('ファイルに保存', () => {
 });
 
 describe('ファイルから読み込む：ちがうファイルは断る', () => {
-  it('JSON でない・ゆくえのファイルでない・版が新しい・大きすぎる', () => {
+  it('JSON でない・ゆくえのファイルでない・版が新しい・大きすぎる（どれも、見に来た人のことばで断る）', () => {
     const bad = (text: string) => {
       const r = readBackup(text, NOW);
       expect(r.ok).toBe(false);
       return r.ok ? '' : r.message;
     };
-    expect(bad('これは文章です')).toContain('JSON の形ではありません');
-    expect(bad('')).toContain('JSON の形ではありません');
+    // 文字として読めないファイルも、ほかのファイルと同じく「ゆくえで保存した設定のファイルではありません」。形式の名前は言わない
+    expect(bad('これは文章です')).toBe('ゆくえで保存した設定のファイルではありません。何も変えていません。ゆくえの「ファイルに保存」で作ったファイルをえらんでください。');
+    expect(bad('')).toContain('ゆくえで保存した設定のファイルではありません');
+    for (const t of ['これは文章です', '', '{"app":', JSON.stringify({ app: 'yukue', kind: 'settings' })]) expect(bad(t), t).not.toMatch(/JSON|形|版/);
     expect(bad('[1,2,3]')).toContain('ゆくえで保存した設定のファイルではありません');
     expect(bad('null')).toContain('ゆくえで保存した設定のファイルではありません');
     expect(bad(JSON.stringify({ profile: data.profile }))).toContain('ゆくえで保存した設定のファイルではありません');
     expect(bad(JSON.stringify({ app: 'yukue', kind: 'other', version: 1 }))).toContain('ゆくえで保存した設定のファイルではありません');
-    expect(bad(JSON.stringify({ app: 'yukue', kind: 'settings' }))).toContain('版が読めませんでした');
+    expect(bad(JSON.stringify({ app: 'yukue', kind: 'settings' }))).toContain('ゆくえで保存した設定のファイルではありません');
     expect(bad(JSON.stringify({ app: 'yukue', kind: 'settings', version: 2 }))).toContain('新しい版');
     expect(bad(' '.repeat(BACKUP_MAX_BYTES + 1))).toContain('大きすぎます');
   });
@@ -98,11 +100,11 @@ describe('ファイルから読み込む：中身を1つずつ確かめる', () 
     return r.ok ? '' : r.message;
   };
 
-  it('形のちがう部分', () => {
-    expect(why(file({ profile: [] }))).toBe('ファイルの「設定」の形が読めませんでした。何も変えていません。');
-    expect(why(file({ apps: 'x' }))).toBe('ファイルの「申請の準備の記録」の形が読めませんでした。何も変えていません。');
-    expect(why(file({ watch: null }))).toBe('ファイルの「ウォッチ」の形が読めませんでした。何も変えていません。');
-    expect(why(file({ watch: { ...watch, conds: 'x' } }))).toBe('ファイルの「ウォッチ」の「待ち受けの条件」の形が読めませんでした。何も変えていません。');
+  it('形のちがう部分（断る文には「形」と言わない）', () => {
+    expect(why(file({ profile: [] }))).toBe('ファイルの「設定」を読み取れませんでした。何も変えていません。');
+    expect(why(file({ apps: 'x' }))).toBe('ファイルの「申請の準備の記録」を読み取れませんでした。何も変えていません。');
+    expect(why(file({ watch: null }))).toBe('ファイルの「ウォッチ」を読み取れませんでした。何も変えていません。');
+    expect(why(file({ watch: { ...watch, conds: 'x' } }))).toBe('ファイルの「ウォッチ」の「待ち受けの条件」を読み取れませんでした。何も変えていません。');
     expect(why(file({ watch: { ...watch, seen: 'いつか' } }))).toBe('ファイルの「ウォッチ」の、確認した日時が読めませんでした。何も変えていません。');
   });
 

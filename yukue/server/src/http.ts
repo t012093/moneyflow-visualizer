@@ -95,7 +95,7 @@ async function readJson(req: IncomingMessage, max: number): Promise<Body> {
   try {
     return { ok: true, value: JSON.parse(Buffer.concat(chunks).toString('utf8')) };
   } catch {
-    return { ok: false, status: 400, code: 'invalid_request', message: '送られた内容が JSON として読めません。' };
+    return { ok: false, status: 400, code: 'invalid_request', message: '送られた内容を読み取れませんでした。' };
   }
 }
 
@@ -435,7 +435,14 @@ export function createApp(deps: AppDeps): App {
 
   const server = createServer((req, res) => {
     const t0 = Date.now();
-    const path = new URL(req.url ?? '/', 'http://localhost').pathname;
+    // 「//」「//a:b」のように URL として読めない道は、どこにも当たらない道（''）として、下の 404 で答える。
+    // ここで例外が外へ出ると、サーバーのプロセスごと落ちる（メモリにある1日の数えも0に戻る）
+    let path = '';
+    try {
+      path = new URL(req.url ?? '/', 'http://localhost').pathname;
+    } catch {
+      path = '';
+    }
     const extra: Record<string, unknown> = {};
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.on('finish', () => {

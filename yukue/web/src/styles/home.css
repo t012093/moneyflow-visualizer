@@ -65,6 +65,10 @@
 /* ウォッチ中の動きと、締切と予定 */
 .home-low{display:grid;grid-template-columns:minmax(0,1fr);gap:28px}
 .home-low > section{min-width:0}
+/* 節の見出し：題（h2）と、横に置く補いの一言・「すべて見る」 */
+.home-sh{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 10px;margin-bottom:10px;min-width:0}
+.home-sh .sec-h{margin-bottom:0}
+.home-sh-n{font-size:12px;color:var(--ink-3)}
 .follow-chips{margin-bottom:12px}
 .home-follow{margin-top:18px}
 

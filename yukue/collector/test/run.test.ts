@@ -259,5 +259,5 @@ test('Jグランツ：採択のあとの手続きは、上限額が大きくて�
   const r = await jgrantsSource.run(ctx);
   assert.deepEqual(r.items.map(i => i.id), ['jgrants:a0WC1']);
   assert.deepEqual(r.grants?.map(g => [g.id, g.procedure ?? false]).sort(), [['a0WC1', false], ['a0WP1', true], ['a0WP2', true]]);
-  assert.equal(r.items[0].summary, 'Jグランツに掲載された補助金です。締切は2031年1月21日。対象地域：全国。');
+  assert.equal(r.items[0].summary, 'Jグランツに掲載された補助金です。締切は2031年1月21日です。対象地域は全国です。');
 });

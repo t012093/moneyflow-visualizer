@@ -10,7 +10,7 @@
  */
 import type { BudgetFile, BudgetSource, DrillItem, ExactAmount, FlowSource, FlowUse } from '../types.ts';
 import { POOL_ID, parentUseOf, sharedCats, type FlowModel, type FlowNode } from './flowModel.ts';
-import { choOf, totalOf } from './format.ts';
+import { choOf, n1, totalOf } from './format.ts';
 
 /* ---------- 文を分ける ---------- */
 
@@ -57,6 +57,14 @@ export function splitLead(text: string, max = 80): { lead: string; rest: string 
     i = 2;
   }
   return { lead, rest: ss.slice(i).join('') };
+}
+
+/**
+ * 予算のいま（lifeNote）を、図の上に見せる1文と、たたんでおく残りに分ける。図の上には、はじめの1文だけを出す
+ * （図より上の文を短くして、スマホの最初の画面に図を出すため。残りの文は、出典といっしょに1つのボタンで開く）
+ */
+export function lifeLine(note: string): { lead: string; rest: string } {
+  return splitLead(note, 0);
 }
 
 /* ---------- 正式な名前 ---------- */
@@ -257,6 +265,20 @@ export function trendOf(budget: BudgetFile, node: Pick<FlowNode, 'id' | 'kind'>)
           ? budget.fy.trend
           : undefined;
   return t && t.length > 1 ? t : null;
+}
+
+/** 推移の1年ぶん：年度（「2017年度」）と金額（「32.5兆円」）。年度が分からない値は、年度を空にする */
+export interface TrendPoint {
+  year: string;
+  value: string;
+}
+
+/**
+ * 推移の年度と金額の書き方。図にポインターを合わせたときの数字・図の名前（読み上げ）・図の下の表は、どれもこれで書く
+ * （同じ数字が、出るところで食いちがわないように）。金額は小数第1位まで（データの推移は 0.1兆円 の単位）
+ */
+export function trendPoints(values: readonly number[], years: readonly number[], unit: string): TrendPoint[] {
+  return values.map((v, i) => ({ year: years[i] != null ? `${years[i]}年度` : '', value: n1(v) + unit }));
 }
 
 /* ---------- 前年度からの増減 ---------- */

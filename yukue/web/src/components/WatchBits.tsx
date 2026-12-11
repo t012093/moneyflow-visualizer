@@ -97,17 +97,21 @@ export function WatchButton({ id }: { id: string }) {
   );
 }
 
-/** 「締切をウォッチ／ウォッチ中」。dkey は jg:… / up:… / prog:… */
-export function DeadlineButton({ dkey }: { dkey: string }) {
+/**
+ * 「締切をウォッチ／ウォッチ中」。dkey は jg:… / up:… / prog:…。
+ * name は、カードの名前の要素のID（読み上げで、どの補助金・制度のボタンかが分かるように、説明に添える。制度のカードと同じ）
+ */
+export function DeadlineButton({ dkey, name }: { dkey: string; name?: string }) {
   const { store } = useApp();
   const st = useUi();
   const kept = useWatchKept().deadline(dkey);
   const { act, describedBy, notes } = useEntry(kept);
   // st を読むのは、ウォッチが変わったときに描き直すため
   const on = st.watch.deadlines.length > 0 && store.isDeadlineWatched(dkey);
+  const desc = [name, describedBy].filter(Boolean).join(' ') || undefined;
   return (
     <>
-      <button className="btn btn-ghost" type="button" aria-pressed={on} aria-describedby={describedBy} onClick={() => act(() => store.toggleDeadline(dkey))}>
+      <button className="btn btn-ghost" type="button" aria-pressed={on} aria-describedby={desc} onClick={() => act(() => store.toggleDeadline(dkey))}>
         <Ic name={on ? 'check' : 'clock'} />
         {on ? watchingLabel(kept) : '締切をウォッチ'}
       </button>
@@ -180,7 +184,10 @@ export function StandThemeButton({ theme }: { theme: ThemeId }) {
   );
 }
 
-/** まだ決まっていないこと（根拠と、発表の中の元の言葉）。AIが整理した点には、段階の線の札と同じ「AIが整理」の札（AiTag） */
+/**
+ * まだ決まっていないこと（根拠と、発表の中の元の言葉）。AIが整理した点には、段階の線の札と同じ「AIが整理」の札（AiTag）を、点の名前のすぐあとに。
+ * 札は、札の説明（「このサイトについて」）へのリンク
+ */
 export function OpenPoints({ m }: { m: Matter }) {
   if (!m.open) return <p className="d-empty">この案件の未定の点は、まだ整理されていません</p>;
   if (!m.open.length) return <p className="d-empty">この案件で、未定とされている点はありません</p>;
@@ -188,11 +195,13 @@ export function OpenPoints({ m }: { m: Matter }) {
     <ul className="wo">
       {m.open.map((o, i) => (
         <li key={i}>
-          <b>{o.q}</b>
+          <span className="wo-q">
+            <b>{o.q}</b>
+            {o.by === 'ai' && <AiTag arranged link />}
+          </span>
           <span className="wo-b">
             <span className={`basis ${o.basis}`}>{BASIS[o.basis]}</span>
             {o.quote && <span>{`「${o.quote}」`}</span>}
-            {o.by === 'ai' && <AiTag arranged />}
           </span>
           <small>{`分かる時期の目安：${o.due || 'まだ示されていません'}`}</small>
         </li>

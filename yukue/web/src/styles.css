@@ -78,13 +78,16 @@ ol,ul{padding:0;list-style:none}
 
 /* ---------- header ---------- */
 .hdr{position:sticky;top:env(safe-area-inset-top,0px);z-index:50;background:var(--surface);border-bottom:1px solid var(--line)}
+/* 「本文へ」：Tab で最初に止まるリンク。フォーカスしたときだけ、ヘッダーの左上に出す */
+.skip{position:absolute;left:max(12px,env(safe-area-inset-left,0px));top:8px;z-index:60;padding:8px 14px;border-radius:8px;background:var(--surface);color:var(--accent);border:1px solid var(--line-2);box-shadow:var(--shadow);font-weight:600;font-size:14px;line-height:1.4}
+.skip:not(:focus){width:1px;height:1px;padding:0;border:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 .hdr-in{display:flex;align-items:center;gap:8px 26px;height:var(--header-h);max-width:1560px;margin:0 auto;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
 .brand{display:flex;align-items:center;gap:9px;flex:none}
 .brand-seal{width:24px;height:24px;flex:none;display:block}
 .brand-name{font-family:var(--font-display);font-weight:900;font-size:21px;letter-spacing:.1em;line-height:1}
 .brand-tag{font-family:var(--font-mono);font-size:10px;color:var(--ink-3);border:1px solid var(--line-2);border-radius:4px;padding:1px 5px;line-height:1.4}
 .nav{display:flex;align-self:stretch;gap:2px;min-width:0}
-.nav a{display:flex;align-items:center;padding:0 12px;color:var(--ink-2);font-weight:500;font-size:13.5px;border-bottom:2px solid transparent;margin-bottom:-1px;white-space:nowrap}
+.nav a{display:flex;align-items:center;padding:0 12px;color:var(--ink-2);font-weight:500;font-size:13px;border-bottom:2px solid transparent;margin-bottom:-1px;white-space:nowrap}
 .nav a:hover{color:var(--ink)}
 .nav a[aria-current="page"],.nav a[aria-current="true"]{color:var(--ink);border-bottom-color:var(--accent);font-weight:600}
 .hdr-act{margin-left:auto;display:flex;align-items:center;gap:4px 12px}
@@ -95,8 +98,11 @@ ol,ul{padding:0;list-style:none}
 .nav-n,.pill-n{display:inline-flex;align-items:center;justify-content:center;min-width:18px;height:18px;padding:0 5px;border-radius:9px;background:var(--seal);color:var(--surface);font-size:10.5px;font-weight:700;line-height:1;flex:none}
 .nav-n{margin-left:6px;font-variant-numeric:tabular-nums}
 .nav-dot{position:absolute;top:6px;right:5px;width:8px;height:8px;border-radius:50%;background:var(--seal);box-shadow:0 0 0 2px var(--surface)}
-/* 920〜1119px：文字のナビを詰め、「仮称」の札をしまう（右側に「事業と支出先」が増えたので、ウォッチの数字が「99+」でも重ならないように） */
-@media (min-width:920px) and (max-width:1119.98px){.hdr-in{column-gap:10px}.nav a{padding:0 6px}.hdr-act{column-gap:4px}.brand-tag{display:none}}
+/* 920〜1119px：文字のナビを詰め、「仮称」の札をしまう（右側に「事業と支出先」が増えたので、ウォッチの数字が「99+」でも重ならないように）。
+   ナビの項目の間・数字の前・「AIに聞く」の左右も少しつめ、数字がいちばん長い「99+」で、どの項目が太字でも、ナビと右側のあいだに
+   すき間（10px）のほか 16px 以上の余裕を残す（字の幅は、字の位置を整数の px にそろえる機械とそうでない機械とで少しちがう。下の「ヘッダー：」の説明。
+   scripts/browser-check.cjs の「ヘッダーの余裕」で確かめる） */
+@media (min-width:920px) and (max-width:1119.98px){.hdr-in{column-gap:10px}.nav a{padding:0 5px}.nav-n{margin-left:4px}.hdr-act{column-gap:4px}.hdr .btn-ai{padding:0 10px}.brand-tag{display:none}}
 
 .btn{display:inline-flex;align-items:center;justify-content:center;gap:7px;min-height:36px;padding:0 14px;border-radius:10px;font-weight:600;font-size:13px;white-space:nowrap;transition:background .15s,border-color .15s,filter .15s}
 .btn .ic{width:16px;height:16px}
@@ -167,6 +173,9 @@ button.row:hover .row-t{color:var(--accent)}
 .life li.done::after{background:var(--ink-2);border-color:var(--ink-2)}
 .life li.now{color:var(--ink);font-weight:700}
 .life li.now::after{background:var(--accent-solid);border-color:var(--accent-solid);box-shadow:0 0 0 4px var(--accent-wash)}
+/* 進めている段階（着いた段階の先で、動きのあるところ。lib/updates.ts の matterStage）：点は半分の塗り、そこまでの線は点線（着いた段階と分ける） */
+.life li.go::before{background:repeating-linear-gradient(90deg,var(--ink-2) 0 3px,transparent 3px 6px)}
+.life li.now.go::after{background:linear-gradient(90deg,var(--accent-solid) 50%,var(--surface) 50%)}
 .life time{font-family:var(--font-mono);font-size:10.5px;font-weight:400;color:var(--ink-3)}
 .flow-grid{display:grid;grid-template-columns:minmax(0,1fr);gap:16px;align-items:start}
 @container main (min-width:900px){.flow-grid{grid-template-columns:minmax(0,1fr) 320px}}
@@ -401,6 +410,7 @@ button.row:hover .row-t{color:var(--accent)}
   .w-digest .d-act{grid-column:1;grid-row:2}
 }
 .wg-n{display:grid;grid-template-columns:auto auto;justify-content:start;align-items:end;column-gap:8px}
+.wg-why{display:grid;gap:6px;min-width:0}
 .wg-n b{grid-row:1 / 3;font-size:52px;font-weight:600;line-height:.95;letter-spacing:-.02em;color:var(--seal);font-variant-numeric:tabular-nums}
 .wg-n.z b{color:var(--ink-3)}
 .wg-n span{font-size:14px;font-weight:700}
@@ -418,23 +428,29 @@ button.row:hover .row-t{color:var(--accent)}
 
 /* 追っている案件 */
 .wm,.ws{padding:14px 16px;display:grid;grid-template-columns:minmax(0,1fr);gap:12px;min-width:0}
-.wm-top{display:flex;flex-wrap:wrap;align-items:center;gap:2px 12px}
+/* 上の段は2列：左が種類・分野・公募の状態（.wm-meta。この中で折り返す）、右が「その後は？」（.wm-acts。どの幅でも右上の同じ所）。題と要約は2列にまたがる */
+.wm-top{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:start;gap:2px 12px}
+.wm-meta{display:flex;flex-wrap:wrap;align-items:center;gap:2px 12px;min-width:0;min-height:32px}
 .watch .up-type{padding-top:0}
 .wm-th{display:inline-flex;align-items:center;gap:6px;font-size:12px;color:var(--ink-3)}
 .wm-th .dot{width:8px;height:8px}
-.wm-acts{margin-left:auto;display:inline-flex;gap:6px}
+.wm-acts{grid-column:2;grid-row:1;display:inline-flex;gap:6px}
 .wm-acts{flex-wrap:wrap;justify-content:flex-end}
+.wm-top > :not(.wm-meta):not(.wm-acts){grid-column:1 / -1}
 .mini.wm-add{border-color:transparent;background:var(--accent-solid);color:var(--on-accent)}
 .mini.wm-add:hover{filter:brightness(1.12)}
-.wm-title{flex-basis:100%;font-size:16px;font-weight:700;line-height:1.5}
-.wm-gist{flex-basis:100%;font-size:13px;line-height:1.7;color:var(--ink-2);max-width:68ch}
+.wm-title{font-size:16px;font-weight:700;line-height:1.5}
+.wm-gist{font-size:13px;line-height:1.7;color:var(--ink-2);max-width:68ch}
 .wm-gist b{display:inline-block;margin-right:8px;padding:0 8px;border-radius:6px;background:var(--surface-2);color:var(--ink);font-size:12.5px;font-weight:700;line-height:1.7;font-variant-numeric:tabular-nums}
 .life.wn{grid-template-columns:repeat(var(--n),minmax(0,1fr))}
 .wm .life li:not(.done):not(.now)::after{background:var(--surface)}
 .wm .life li{padding-inline:2px}
-/* 段階の名前と次の節目の時期は、句の切れ目（WatchView.tsx の phraseParts。助詞・「、」・送りがなのあと）に置いた wbr でだけ折る。
+/* 段階の名前（と、分けて出す、いまの段階のことば）と次の節目の時期は、句の切れ目（components/UpdateBits.tsx の phraseParts。助詞・「、」・送りがなのあと）に置いた wbr でだけ折る。
    1つの句が列より長いときだけ、句の中で折る。そのときも「、」などは前の字と離さない（.tk-nb：「早けれ｜ば、」） */
-.tk-l,.tk-x{text-wrap:balance;word-break:keep-all;overflow-wrap:anywhere}
+.tk-l,.tk-w,.tk-x{text-wrap:balance;word-break:keep-all;overflow-wrap:anywhere}
+/* いまの段階のことばを、段階の名前と進んだ日の下に分けて出すとき（views/WatchView.tsx の StageTrack。「国会審議 10.13」の下の「参議院で審議中」）：
+   上に区切りの線を置き、いまの段階の点と同じ色の字にする（進んだ日の名前と読み違えないように）。列の幅を使い切れるよう、左右の余白は付けない */
+.life .tk-w{margin-top:3px;padding-top:2px;border-top:1px solid var(--line-2);color:var(--accent)}
 .tk-nb{white-space:nowrap}
 .tk-d{display:inline-flex;flex-wrap:wrap;justify-content:center;align-items:center;gap:2px 4px}
 .tk-d time{white-space:nowrap}
@@ -442,6 +458,8 @@ button.row:hover .row-t{color:var(--accent)}
 .tk-b time{text-decoration:underline;text-decoration-color:var(--line-2);text-underline-offset:3px;color:var(--ink-2)}
 .tk-b:hover time{color:var(--accent);text-decoration-color:var(--accent)}
 .tk-d .pill-n{min-width:16px;height:16px;padding:0 4px;font-size:10px}
+/* いま立っている段階の、いちばん新しい動きの日（「最新 12.04」）。着いた日と分ける */
+.tk-lt{font-size:10px;font-weight:600;color:var(--ink-3)}
 .tk-x{font-size:10.5px;font-weight:400;color:var(--ink-3);line-height:1.35}
 /* 未定の札どうしの間は、札と「AIが整理」の札の間（styles/updates.css の .tk-qa）より広くする（どの札の印か、間で分かるように） */
 .tk-q{display:flex;flex-wrap:wrap;justify-content:center;align-items:center;gap:6px;margin-top:5px;max-width:100%}
@@ -557,6 +575,7 @@ span.wc:hover,.chip:disabled:hover{border-color:var(--line-2)}
 /* スマホ：段階の線の文字を小さくし、未定の札は縦に積む */
 @media (max-width:759.98px){
   .w-digest,.wm,.ws{padding:13px 12px}
+  .wm-acts{flex-direction:column;align-items:flex-end}
   .wm .life li{font-size:10px;letter-spacing:-.02em;padding-inline:1px}
   .wm .life .tk-d,.wm .life .tk-x{font-size:9.5px;letter-spacing:0}
   .qchip{padding:0 5px;font-size:10.5px;letter-spacing:0}
@@ -567,10 +586,13 @@ span.wc:hover,.chip:disabled:hover{border-color:var(--line-2)}
   .w-legend{margin-left:0;flex-basis:100%}
 }
 /*
- * とても狭い画面（320px など）：6つの段階の列（約42px）に、4文字までの札と「AIが整理」の札が1行で入るように、札の字と余白を少し小さくする。
+ * とても狭い画面（320px など）：6つの段階の列（約44px）に、4文字までの札と「AIが整理」の札が1行で入るように、札の字と余白を少し小さくする。
  * 札は列の中だけに置き（隣の列の札とは、いつも間があく）、それより長い名前は列の中で折り返す（隣の列や画面の外に出さない）
  */
 @media (max-width:389.98px){
+  /* 段階の線は、カードの左右の余白に6pxずつ出して、列を少し広くする（4文字の句「概算要求」「参議院で」が、列に3px以上の余りを持って入る。
+     字の幅が少し広い機械でも、句の中で折れない） */
+  .wm .life.wn{margin-inline:-6px}
   .life .qchip{padding:0 1px;font-size:9.5px;letter-spacing:-.03em}
   .tk-q .up-ai{padding:0 1px;letter-spacing:-.03em}
 }
@@ -604,6 +626,9 @@ span.wc:hover,.chip:disabled:hover{border-color:var(--line-2)}
 .sugg button:hover{border-color:var(--accent);color:var(--accent)}
 .composer{display:flex;align-items:flex-end;gap:8px;margin:10px 12px 6px;padding:5px 5px 5px 13px;border:1px solid var(--line-2);border-radius:14px;background:var(--surface)}
 .composer:focus-within{border-color:var(--accent)}
+/* 入力欄にフォーカスがあるときは、ほかの入力の部品（.inp など）と同じ 2px の輪を、入力欄の箱に付ける
+   （入力欄そのものに付けると、箱の中で切れて見えない。送信のボタンには、ボタンの輪が付くので、箱には付けない） */
+.composer:has(textarea:focus-visible){outline:2px solid var(--accent);outline-offset:1px}
 .composer textarea{flex:1;min-width:0;resize:none;border:0;outline:0;background:transparent;color:var(--ink);font:inherit;font-size:14px;line-height:1.6;padding:6px 0;max-height:120px}
 .composer textarea::placeholder{color:var(--ink-3)}
 .send{width:36px;height:36px;border-radius:10px;background:var(--accent-solid);color:var(--on-accent);display:grid;place-items:center;flex:none}
@@ -673,7 +698,9 @@ span.wc:hover,.chip:disabled:hover{border-color:var(--line-2)}
    文字のナビは 920px 以上で出す（それより狭いと、下のタブとアイコンにする。デザインのファイルと同じ）。
    右側には、さがす欄（入る幅だけ）、事業と支出先、このサイトについて、マイページ、AIに聞く が並ぶ。
    リンクの名前は入りきる幅でだけ出す（事業と支出先は 1400px 以上、ほかは 1560px 以上。それより狭いとアイコンだけ）。
-   ウォッチの数字が「99+」でも重ならない幅を、scripts/browser-check.cjs で確かめている。どの幅でも、ことばの途中では折り返さない */
+   ウォッチの数字が「99+」でも重ならず、ナビとのあいだに、すき間のほか 16px 以上の余裕が残ることを、scripts/browser-check.cjs で確かめている。どの幅でも、ことばの途中では折り返さない。
+   文字のナビの字は 13px（整数の大きさ）。字の位置を整数の px にそろえて描く機械（GitHub の CI の Chromium。--font-render-hinting=full と同じ）では、
+   13.5px の漢字・かなが1字 14px になり、ナビ全体で約 14px 広がって余裕が減っていた。整数の大きさなら、どちらの機械でも同じ幅になる */
 .hdr-link{white-space:nowrap}
 .hdr-link span{display:none}
 .hdr-link{width:36px;padding:0;justify-content:center}
@@ -689,8 +716,10 @@ span.wc:hover,.chip:disabled:hover{border-color:var(--line-2)}
 }
 
 /* ヘッダーの「さがす」。入る幅（680〜919px と 1240px 以上）では入力欄、ほかは虫めがねのボタン（さがす画面を開く）。
-   自分の欄を持つ画面（ホーム・さがす）では、どの幅でも虫めがねのボタン（押すと、その画面の欄へ移る。欄を2つ見せない） */
-.hdr-sx{display:none;align-items:center;gap:2px;height:36px;width:clamp(170px,14vw,240px);min-width:0;padding:0 7px 0 2px;border:1px solid var(--line-2);border-radius:10px;background:var(--surface-2);color:var(--ink-2)}
+   自分の欄を持つ画面（ホーム・さがす）では、どの幅でも虫めがねのボタン（押すと、その画面の欄へ移る。欄を2つ見せない）。
+   欄の幅は画面の幅の 14%（170px から）。ヘッダーの中の幅は 1560px で止まるので、欄もそのときの幅（218px）で止める
+   （それより広い画面で欄だけが伸びると、どのリンクにも名前が出る 1560px 以上で、ナビとのあいだの余裕がなくなる） */
+.hdr-sx{display:none;align-items:center;gap:2px;height:36px;width:clamp(170px,14vw,218px);min-width:0;padding:0 7px 0 2px;border:1px solid var(--line-2);border-radius:10px;background:var(--surface-2);color:var(--ink-2)}
 .hdr-sx:focus-within{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent);background:var(--surface)}
 .hdr-sx-go{display:grid;place-items:center;width:30px;height:30px;border-radius:8px;flex:none;color:var(--ink-2)}
 .hdr-sx-go:hover{color:var(--ink)}

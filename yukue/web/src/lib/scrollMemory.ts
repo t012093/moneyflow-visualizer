@@ -1,15 +1,48 @@
 /**
  * 「戻る」「進む」で来た画面を、離れたときのスクロール位置で見せる。
  *
- * 履歴の項目（history.state）に、項目ごとの名前（ykPos）を書いておき、名前ごとに最後の位置を覚える（このタブの中だけ。保存はしない）。
+ * 履歴の項目（history.state）に、項目ごとの名前（ykPos）を書いておき、名前ごとに最後の位置を覚える。
  *   ・リンクや入力で新しく来た項目は、state が空なので新しい名前が付き、覚えた位置はない → いちばん上から見せる
- *   ・「戻る」「進む」で来た項目は、前に付けた名前が残っている → 覚えた位置へ戻す
- * ページが短くて届かないとき（データを読み込んでいる間など）は、届くまで少しのあいだ試し続ける。
- * 事業と支出先の一覧は、出していた件数と位置を同じ state の別の値（pjList）に書いて自分で戻す。
- * どちらも、離れたときのスクロール位置に戻すので、同じ所に落ち着く（state のほかの値は消さない）。
+ *     （同じページの中で条件を選んで来た新しい項目は、動かさない。一覧の府省の横棒のように、画面が自分で結果へ動かすこともある）
+ *   ・「戻る」「進む」で来た項目は、前に付けた名前が残っている → 覚えた位置へ戻す。
+ *     同じページの中の項目のあいだ（一覧で条件を選んだあとの「戻る」「進む」）でも、前の項目とちがう、位置を覚えている項目に来たら戻す
+ *   ・同じ項目の中で条件だけが変わったとき（打っている間。履歴は積まず、state もそのまま）は、動かさない
+ * 位置は、来たときと、スクロールしたときに覚える（来ただけでスクロールしなかった項目にも、戻る位置がある）。
+ * 離れるとき（押した・「戻る」「進む」・ページを離れる）には、上の帯のすぐ下に見えている要素の目印とずれ（Anchor）も覚える。
+ * 戻すときは、まず位置へ動かし、目印の要素があれば、それが同じずれに来るように合わせる（書体が届く前と後のように、
+ * ページの中の高さが離れたときとちがっても、同じ行を上に見せる。そのあと書体が届いて高さが変わっても、ブラウザーが
+ * 上に見えている行を保つ）。
+ * 覚えた位置と目印は、その項目の state にも書いておく（ykAt。押したとき・スクロールが止まったとき・ページを離れるとき・見えなくなったとき）。
+ * ブラウザーがふつうのページの位置を履歴の項目に覚えるのと同じで、読み込み直したとき・ほかの項目から「戻る」で来たときも、
+ * その項目の state から読む。localStorage・sessionStorage には書かない（マイページの「すべて消す」の説明のとおり、このサイトが
+ * ブラウザーに保存するものは、設定・ウォッチ・申請の準備の記録と「AIに聞く」を開いていたかだけ）。履歴に書けない環境では、いまのページの中だけ覚える。
+ * 事業と支出先の一覧は、出していた範囲を同じ state の別の値（pjList）に書き、来たときに読む（lib/projects.ts）。範囲が先にそろうので、
+ * 位置はここだけで戻せる（さがす画面の sxMore も同じ）。範囲は、その項目が位置も覚えているときだけ使う（placeOf。位置を覚えていない
+ * 項目では、深い範囲だけがそろって、そのいちばん上に出てしまう）。どれも、state のほかの値は消さない。
+ * もう1つ、項目ごとに、本文の中で最後にフォーカスした要素（または開いたリンク）の目印も覚える（focusOf。「戻る」で来たとき、そこへフォーカスを戻す：App.tsx）
  */
 
+import { entryValueOf, withEntryValue } from './entryState.ts';
+
 export const ENTRY_KEY = 'ykPos';
+
+/** 項目の state に書く、その項目で覚えた位置と目印の値の名前 */
+export const PLACE_KEY = 'ykAt';
+
+/** メモリの中で覚えておく項目の数（新しいものから。古いものは捨てる。項目の state に書いたものは、その項目に残る） */
+export const SAVED_MAX = 200;
+
+/** 上の帯のすぐ下に見えている要素の目印（mark。リンクの行き先か id で、要素をさがす文字）と、帯の下からのずれ（px） */
+export interface Anchor {
+  mark: string;
+  off: number;
+}
+
+/** 覚えた位置（y）と、離れたときの目印 */
+export interface Place {
+  y: number;
+  anchor?: Anchor;
+}
 
 /** 履歴の項目の名前。付いていなければ null */
 export function entryKeyOf(state: unknown): string | null {
@@ -24,6 +57,23 @@ export function withEntryKey(state: unknown, key: string): Record<string, unknow
   return { ...base, [ENTRY_KEY]: key };
 }
 
+/** 項目の state から、覚えた位置と目印を読む。書いていない・形がちがうとき（前の版が書いた・壊れた）は null。目印が読めなければ、位置だけ */
+export function placeOf(state: unknown): Place | null {
+  const v = entryValueOf(state, PLACE_KEY);
+  if (!v || typeof v !== 'object' || Array.isArray(v)) return null;
+  const { y, mark, off } = v as { y?: unknown; mark?: unknown; off?: unknown };
+  if (typeof y !== 'number' || !Number.isFinite(y) || y < 0) return null;
+  return typeof mark === 'string' && mark !== '' && typeof off === 'number' && Number.isFinite(off) ? { y, anchor: { mark, off } } : { y };
+}
+
+/** 覚えた位置と目印を書き足した state（ほかの値はそのまま残す） */
+export function withPlace(state: unknown, place: Place): Record<string, unknown> {
+  return withEntryValue(state, PLACE_KEY, place.anchor ? { y: place.y, mark: place.anchor.mark, off: place.anchor.off } : { y: place.y });
+}
+
+const samePlace = (a: Place | null, b: Place): boolean =>
+  !!a && Math.abs(a.y - b.y) <= 1 && a.anchor?.mark === b.anchor?.mark && (a.anchor?.off ?? 0) === (b.anchor?.off ?? 0);
+
 /** ブラウザーとのやりとり（テストでは差し替える） */
 export interface ScrollEnv {
   readState(): unknown;
@@ -33,28 +83,88 @@ export interface ScrollEnv {
   maxScroll(): number;
   scrollTo(y: number): void;
   newKey(): string;
+  /** いま上の帯のすぐ下に見えている要素の目印（無い・測れないときは null） */
+  anchor?(): Anchor | null;
+  /** 目印の要素を、覚えたずれに見せるスクロール位置（near に近い要素をえらぶ）。要素が無ければ null */
+  toAnchor?(anchor: Anchor, near: number): number | null;
 }
 
 export class ScrollMemory {
-  private readonly ys = new Map<string, number>();
+  /** 項目の名前ごとの、最後の位置と目印（古いものから順に入っている） */
+  private readonly ys = new Map<string, Place>();
+  /** 項目の名前ごとの、本文の中で最後にフォーカスした要素の目印 */
+  private readonly focus = new Map<string, string>();
   private current: string | null = null;
   /** 戻している途中の位置 */
   private target: number | null = null;
-  /** いちばん新しい画面の切り替えで、覚えた位置へ戻したか（そのときは、画面の「見せたい所へ動かす」をしない） */
+  /** 戻している途中の項目の目印（位置に着いたら、これに合わせる。合わせたら null） */
+  private targetAnchor: Anchor | null = null;
+  /** いちばん新しい画面の切り替えで、覚えた位置（0より下）へ戻したか（そのときは、画面の「見せたい所へ動かす」をしない） */
   restored = false;
+  /** いちばん新しい画面の切り替えが、「戻る」「進む」で、前に来たことのある別の項目に来たものか */
+  traversed = false;
 
   constructor(private readonly env: ScrollEnv) {}
 
-  /** いまの履歴の項目の名前。なければ付ける（書けない環境では null） */
-  private key(): string | null {
+  /** いまの履歴の項目の名前（なければ付ける。fresh は、いま付けたか）。書けない環境では null */
+  private entry(): { key: string | null; fresh: boolean } {
     try {
       const k = entryKeyOf(this.env.readState());
-      if (k) return k;
+      if (k) return { key: k, fresh: false };
       const key = this.env.newKey();
       this.env.writeState(withEntryKey(this.env.readState(), key));
-      return key;
+      return { key, fresh: true };
     } catch {
-      return null;
+      return { key: null, fresh: true };
+    }
+  }
+
+  /**
+   * 位置を覚える。目印は、anchor を渡したときに書きかえる。渡さなければ、位置が変わっていないときだけ前の目印を残す
+   * （目印のずれは、覚えたときの位置でのもの。そのあとスクロールしたなら、その目印は使わない）
+   */
+  private remember(key: string, y: number, anchor?: Anchor | null): void {
+    const was = this.ys.get(key);
+    this.ys.delete(key);
+    const keep = anchor === undefined ? (was && Math.abs(was.y - y) <= 1 ? was.anchor : undefined) : (anchor ?? undefined);
+    this.ys.set(key, keep ? { y, anchor: keep } : { y });
+    if (this.ys.size > SAVED_MAX) {
+      const oldest = this.ys.keys().next().value;
+      if (oldest !== undefined) {
+        this.ys.delete(oldest);
+        this.focus.delete(oldest);
+      }
+    }
+  }
+
+  /**
+   * 項目の覚えた位置：このページの中で覚えたもの。無ければ、いまの項目の state に書いてあるもの（読み込み直したとき・前に開いていたとき）
+   */
+  private placeFor(key: string): Place | undefined {
+    const known = this.ys.get(key);
+    if (known) return known;
+    let state: unknown;
+    try {
+      state = this.env.readState();
+    } catch {
+      return undefined;
+    }
+    const written = entryKeyOf(state) === key ? placeOf(state) : null;
+    if (written) this.remember(key, written.y, written.anchor ?? null);
+    return written ?? undefined;
+  }
+
+  /** いまの項目の state に、覚えた位置と目印を書く（変わっていなければ書かない。もう別の項目に移っていたら書かない） */
+  private write(): void {
+    const key = this.current;
+    const place = key ? this.ys.get(key) : undefined;
+    if (!key || !place) return;
+    try {
+      const state = this.env.readState();
+      if (entryKeyOf(state) !== key || samePlace(placeOf(state), place)) return;
+      this.env.writeState(withPlace(state, place));
+    } catch {
+      /* 書けなくても、このページの中では覚えている */
     }
   }
 
@@ -64,36 +174,93 @@ export class ScrollMemory {
 
   /** スクロールしたとき。戻している途中は覚えない */
   record(): void {
-    if (this.current && this.target == null) this.ys.set(this.current, Math.max(0, this.env.scrollY()));
+    if (this.current && this.target == null) this.remember(this.current, Math.max(0, this.env.scrollY()));
+  }
+
+  /**
+   * 離れるとき（押した・「戻る」「進む」・ページを離れる・見えなくなる）と、スクロールが止まったとき。
+   * 位置と、上に見えている要素の目印を覚え、いまの項目の state にも書く（「戻る」「進む」のあとは、もう別の項目なので書かない。
+   * そのときは、止まったときに書いたものが残っている）。戻している途中は覚えない
+   */
+  pin(): void {
+    if (!this.current || this.target != null) return;
+    let anchor: Anchor | null = null;
+    try {
+      anchor = this.env.anchor?.() ?? null;
+    } catch {
+      anchor = null;
+    }
+    this.remember(this.current, Math.max(0, this.env.scrollY()), anchor);
+    this.write();
+  }
+
+  /** 本文の中でフォーカスした（開いた）要素の目印を、いまの項目に覚える（null は、目印にできない要素） */
+  noteFocus(mark: string | null): void {
+    if (!this.current) return;
+    if (mark) this.focus.set(this.current, mark);
+    else this.focus.delete(this.current);
+  }
+
+  /** いまの項目で、最後にフォーカスした要素の目印 */
+  focusOf(): string | null {
+    return this.current ? (this.focus.get(this.current) ?? null) : null;
   }
 
   /**
    * アドレスが変わったあと（画面を描いた直後）に呼ぶ。
    * pageChanged（別のページになった）なら、覚えた位置があればそこへ、なければいちばん上へ。
-   * 同じページの中で条件だけが変わったときは、動かさない（覚える先の項目だけを切り替える）。
+   * 同じページの中で条件が変わったときは、「戻る」「進む」で前に来たことのある別の項目に来たときだけ、その位置へ。
+   * それ以外（打っている・新しく選んだ）は動かさない（覚える先の項目だけを切り替え、いまの位置をその項目の位置にする）。
    */
   arrive(pageChanged: boolean): void {
-    this.current = this.key();
+    const was = this.current;
+    const { key, fresh } = this.entry();
+    this.current = key;
     this.restored = false;
-    if (!pageChanged) return;
-    const y = this.current ? (this.ys.get(this.current) ?? 0) : 0;
-    this.restored = y > 0;
     this.target = null;
+    this.targetAnchor = null;
+    const place = key != null && !fresh ? this.placeFor(key) : undefined;
+    this.traversed = !fresh && key !== was && !!place;
+    if (!pageChanged && !this.traversed) {
+      this.record();
+      return;
+    }
+    const y = place?.y ?? 0;
+    this.restored = y > 0;
     if (y <= 0) {
       this.env.scrollTo(0);
+      this.record();
       return;
     }
     this.target = y;
+    this.targetAnchor = place?.anchor ?? null;
     this.step();
   }
 
-  /** 戻している途中：届くところまで動かす。届いたら（または戻していなければ）true */
+  /**
+   * 戻している途中：届くところまで動かす。届いたら（または戻していなければ）true。
+   * 位置に着いたとき、目印の要素があれば、それが離れたときと同じずれに来るように、もう一度合わせる
+   */
   step(): boolean {
     const y = this.target;
     if (y == null) return true;
     const max = Math.max(0, this.env.maxScroll());
     this.env.scrollTo(Math.min(y, max));
     if (max + 1 < y) return false;
+    const anchor = this.targetAnchor;
+    this.targetAnchor = null;
+    let to: number | null = null;
+    if (anchor) {
+      try {
+        to = this.env.toAnchor?.(anchor, y) ?? null;
+      } catch {
+        to = null;
+      }
+    }
+    if (to != null && Number.isFinite(to) && Math.abs(to - y) > 1) {
+      this.target = Math.max(0, to);
+      return this.step();
+    }
     this.target = null;
     return true;
   }
@@ -101,11 +268,13 @@ export class ScrollMemory {
   /** 戻すのをやめる（読む人が自分で動かした、時間切れ）。いまの位置を覚える */
   stop(): void {
     this.target = null;
+    this.targetAnchor = null;
     this.record();
   }
 
   /** 戻すのをやめる（別のアドレスへ移るとき）。もう別の画面を描いているので、位置は覚えない */
   cancel(): void {
     this.target = null;
+    this.targetAnchor = null;
   }
 }

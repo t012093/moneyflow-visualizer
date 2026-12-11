@@ -12,6 +12,7 @@ import type { MouseEvent, ReactNode } from 'react';
 import { SrcLink, SrcLinks } from '../components/Bits.tsx';
 import { showAboutSection } from '../components/aboutSection.ts';
 import { Ic } from '../components/Icons.tsx';
+import { AiTag } from '../components/UpdateBits.tsx';
 import { AI_PROFILE_LOCAL, AI_PROFILE_NONE, AI_PROFILE_RULE, FETCH_KIND, LAW_LINKS, LAW_NOTE, PRIVACY_LINKS } from '../content.ts';
 import { FileNote, fileNames, fileUnsure, fileWaits } from '../components/FileNote.tsx';
 import { DATA_FILES, fileStatus, OPTIONAL_KEYS } from '../data/load.ts';
@@ -31,6 +32,9 @@ import {
   latestIso,
   manualText,
   missingText,
+  ROUTINE_ONLY_DAYS,
+  routineNote,
+  routineOnlyIds,
   plainCiteName,
   sourceName,
   sourceOverview,
@@ -40,6 +44,8 @@ import {
   type CollectionKey,
   type DataCredit
 } from '../lib/about.ts';
+import { AI_MARK, AI_MARKS_HEAD } from '../lib/aiMark.ts';
+import { APPLY_HELPS } from '../lib/apply.ts';
 import { dateTimeLabel } from '../lib/dates.ts';
 import { prefersReducedMotion } from '../lib/hooks.ts';
 import { filterJGrants } from '../lib/jgrants.ts';
@@ -135,12 +141,15 @@ function CreditLine({ c }: { c: DataCredit }) {
   );
 }
 
-/** 1つの情報源の、いちばん新しい記録（表の1行。狭い幅では札の形に並べる。data-label は、その見出し） */
-function SourceRow({ s, listed }: { s: SourceStatus; listed: ReactNode }) {
+/**
+ * 1つの情報源の、いちばん新しい記録（表の1行。狭い幅では札の形に並べる。data-label は、その見出し）。
+ * routine は、定例の発表しか届いていない情報源（lib/about.ts の routineOnlyIds）。取れていても「取得できた」とは書かない
+ */
+function SourceRow({ s, listed, routine = false }: { s: SourceStatus; listed: ReactNode; routine?: boolean }) {
   const lastOk = dateTimeLabel(s.lastOk);
   const checked = dateTimeLabel(s.checkedAt);
   const streak = failStreak(s);
-  const state = sourceState(s);
+  const state = sourceState(s, routine);
   const page = sourcePage(s);
   return (
     <tr data-state={state}>
@@ -158,6 +167,11 @@ function SourceRow({ s, listed }: { s: SourceStatus; listed: ReactNode }) {
         {state === 'manual' ? (
           // 手で取り込むものは、取れた・失敗の代わりに、最後に取り込んだ日（失敗のわけは出さない）
           <span className="about-manual">{manualText(s)}</span>
+        ) : state === 'routine' ? (
+          <>
+            <span className="st soon">定例の発表だけ</span>
+            <span className="src about-sub">{`直近${ROUTINE_ONLY_DAYS}日の発表は、どれも会見・人事などの定例のものです`}</span>
+          </>
         ) : (
           <>
             <span className={s.ok ? 'st open' : 'st fail'}>{s.ok ? '取得できた' : state === 'failing' ? 'つづけて失敗' : '失敗'}</span>
@@ -257,6 +271,9 @@ function SourcesSection({ records, today }: { records: RunRecords; today: string
   const { fy, data, budget } = model;
   const status = collectionStatus(records.updates, records.datasets);
   const run = records.updates.report;
+  // 定例の発表しか届いていない情報源（表の結果と、まとめの一言の両方を、これから書く）
+  const routineIds = routineOnlyIds(run, model.updates);
+  const routineSay = routineNote(routineIds.size);
   const big = records.datasets.report;
   const retryOf: Record<CollectionKey, (() => void) | undefined> = { updates: records.updates.retry, datasets: records.datasets.retry };
 
@@ -316,7 +333,17 @@ function SourcesSection({ records, today }: { records: RunRecords; today: string
               <dt>取れなかった情報源</dt>
               <dd>
                 <b>{`${count(status.failing)}件`}</b>
-                <small>{status.failing > 0 ? '下の表に理由' : status.loading ? 'もう1つの記録を読み込んでいます' : status.unread.length ? '読めた記録の中では、どれも取れています' : 'どれも取れています'}</small>
+                <small>
+                  {status.failing > 0
+                    ? `下の表に理由${routineSay ? `。ほかに${routineSay}` : ''}`
+                    : status.loading
+                      ? 'もう1つの記録を読み込んでいます'
+                      : routineSay
+                        ? `${routineSay}（下の表）`
+                        : status.unread.length
+                          ? '読めた記録の中では、どれも取れています'
+                          : 'どれも取れています'}
+                </small>
               </dd>
             </div>
           </>
@@ -436,6 +463,7 @@ function SourcesSection({ records, today }: { records: RunRecords; today: string
                   <SourceRow
                     key={s.id}
                     s={s}
+                    routine={routineIds.has(s.id)}
                     listed={
                       <>
                         {`${count(listed.get(s.id)?.shown ?? 0)}件`}
@@ -609,7 +637,7 @@ export function AboutView() {
                 body: briefLate ? (
                   <FileNote keys={['briefing']} />
                 ) : method === 'ai' ? (
-                  '直近の動きから規則で選び、AIが短い文にまとめています（「AI要約」の札）。'
+                  `直近の動きから規則で選び、AIが短い文にまとめています（「${AI_MARK}」の札）。`
                 ) : method === 'curated' ? (
                   '人が選んで、短い文にしています。'
                 ) : (
@@ -617,9 +645,19 @@ export function AboutView() {
                 )
               },
               {
-                head: '「AI要約」などの札が付いた文',
+                head: AI_MARKS_HEAD,
                 by: ['ai'],
-                body: '札の付いた題・要約と、資料のポイントは、AIが発表のページと資料から作りました。札のないものは、発表元の文か、人が書いた文です。'
+                // 札そのものを見せる（画面の札と同じ形。ここでは説明の中なのでリンクにしない）。札のリンクは、どの画面からもこの節へ来る
+                body: (
+                  <>
+                    <span className="about-ai">
+                      <AiTag />
+                      <AiTag kind="arranged" />
+                      <AiTag kind="made" />
+                    </span>
+                    札の付いた題・要約と、資料のポイントは、AIが発表のページと資料から作りました。札は、AIが書いた題や文と、AIがまとめた「まだ決まっていないこと」の点の、すぐあとに付けています。札のないものは、発表元の文か、人が書いた文です。
+                  </>
+                )
               },
               {
                 head: '「AIに聞く」の答え',
@@ -688,7 +726,8 @@ export function AboutView() {
 
         <Sec id="about-apply">
           <ul className="about-list">
-            <li>「申請の準備」は、そろえるものの一覧と下書きで、本人が自分の申請を進めるのを手伝います。マイページの設定と、準備で入れた答えは、このブラウザーの中に保存します。</li>
+            {/* どの制度にも言えることだけ（申請の準備の画面の頭の1文と同じことば：lib/apply.ts の APPLY_HELPS） */}
+            <li>{`「申請の準備」は、${APPLY_HELPS}マイページの設定と、準備で入れた答えは、このブラウザーの中に保存します。`}</li>
             <li>このサイトから申請を送ることはしません。提出は、本人が公式の窓口で行います。</li>
           </ul>
           <FoldList items={[{ head: '提出は本人が行う：そのわけ', body: LAW_NOTE }]} />

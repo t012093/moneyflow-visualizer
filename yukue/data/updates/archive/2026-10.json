@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-10T09:44:10.869Z",
+  "generatedAt": "2026-12-11T07:08:08.557Z",
   "items": [
     {
       "id": "kakugi:2026103001:e3a2818a7fc5",
@@ -7,7 +7,7 @@
       "type": "budget",
       "theme": "whole",
       "title": "令和8年度一般会計中東情勢等対応予備費使用（2件）について",
-      "summary": "10月30日の閣議で決定。",
+      "summary": "10月30日の閣議で決定されました。",
       "ministry": "財務省",
       "stage": {
         "steps": [
@@ -30,7 +30,9 @@
       "sourceId": "kakugi",
       "firstSeen": "2026-12-10T00:10:21.648Z",
       "importance": 81,
-      "enriched": "rules"
+      "enriched": "rules",
+      "section": "一般案件",
+      "mark": "決定"
     },
     {
       "id": "kakugi:2026103001:86f134fb5aec",
@@ -38,7 +40,7 @@
       "type": "system",
       "theme": "infra",
       "title": "防災庁設置法等の施行に伴う既往の閣議決定の整理について",
-      "summary": "10月30日の閣議で決定。",
+      "summary": "10月30日の閣議で決定されました。",
       "ministry": "内閣官房",
       "stage": {
         "steps": [
@@ -59,7 +61,9 @@
       "sourceId": "kakugi",
       "firstSeen": "2026-12-10T00:10:21.648Z",
       "importance": 68,
-      "enriched": "rules"
+      "enriched": "rules",
+      "section": "一般案件",
+      "mark": "決定"
     },
     {
       "id": "gian:kaku-222-17",
@@ -67,7 +71,7 @@
       "type": "law",
       "theme": "other",
       "title": "特定タンカーに係る特定賠償義務履行担保契約等に関する特別措置法の一部を改正する法律案",
-      "summary": "内閣提出の法案。10月16日に提出、10月30日に衆議院で可決。いまは参議院で審議中。",
+      "summary": "内閣提出の法案です。10月16日に提出、10月30日に衆議院で可決されました。いまは参議院で審議中です。",
       "ministry": "内閣提出の法案",
       "stage": {
         "steps": [
@@ -89,6 +93,10 @@
         {
           "name": "法案の本文",
           "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/honbun/g22209017.htm"
+        },
+        {
+          "name": "首相官邸 閣議案件",
+          "url": "https://www.kantei.go.jp/jp/kakugi/2026/kakugi-2026101601.html#:~:text=%E7%89%B9%E5%AE%9A%E3%82%BF%E3%83%B3%E3%82%AB%E3%83%BC%E3%81%AB%E4%BF%82%E3%82%8B%E7%89%B9%E5%AE%9A%E8%B3%A0%E5%84%9F%E7%BE%A9%E5%8B%99%E5%B1%A5%E8%A1%8C%E6%8B%85%E4%BF%9D%E5%A5%91%E7%B4%84%E7%AD%89%E3%81%AB%E9%96%A2%E3%81%99%E3%82%8B%E7%89%B9%E5%88%A5%E6%8E%AA%E7%BD%AE%E6%B3%95%E3%81%AE%E4%B8%80%E9%83%A8%E3%82%92%E6%94%B9%E6%AD%A3%E3%81%99%E3%82%8B%E6%B3%95%E5%BE%8B%E6%A1%88"
         }
       ],
       "sourceId": "shugiin",
@@ -102,7 +110,7 @@
       "type": "system",
       "theme": "other",
       "title": "「全世代型社会保障構築本部の設置について」の一部改正について",
-      "summary": "10月30日の閣議で決定。",
+      "summary": "10月30日の閣議で決定されました。",
       "ministry": "内閣官房",
       "stage": {
         "steps": [
@@ -123,7 +131,9 @@
       "sourceId": "kakugi",
       "firstSeen": "2026-12-10T00:10:21.648Z",
       "importance": 58,
-      "enriched": "rules"
+      "enriched": "rules",
+      "section": "一般案件",
+      "mark": "決定"
     },
     {
       "id": "gian:san-222-2",
@@ -131,7 +141,7 @@
       "type": "tax",
       "theme": "whole",
       "title": "消費税の税率を当分の間の措置として引き下げる等のために講ずべき措置に関する法律案",
-      "summary": "参議院議員提出の法案。10月30日に提出。いまは参議院で審議中。",
+      "summary": "参議院議員提出の法案です。10月30日に提出されました。いまは参議院で審議中です。",
       "ministry": "参議院議員提出の法案",
       "stage": {
         "steps": [
@@ -166,7 +176,7 @@
       "type": "system",
       "theme": "other",
       "title": "「緊急事態発生時における閣僚の参集等の対応について」の一部改正について",
-      "summary": "10月30日の閣議で了解。",
+      "summary": "10月30日の閣議で了解されました。",
       "ministry": "内閣官房",
       "stage": {
         "steps": [
@@ -187,7 +197,9 @@
       "sourceId": "kakugi",
       "firstSeen": "2026-12-10T00:10:21.648Z",
       "importance": 46,
-      "enriched": "rules"
+      "enriched": "rules",
+      "section": "一般案件",
+      "mark": "了解"
     },
     {
       "id": "nta:b833e9ca0229",
@@ -214,7 +226,7 @@
       "type": "system",
       "theme": "local",
       "title": "電波法施行令の一部を改正する政令",
-      "summary": "10月30日の閣議で、政令を決定。",
+      "summary": "10月30日の閣議で、政令が決定されました。",
       "ministry": "総務省",
       "stage": {
         "steps": [
@@ -235,7 +247,9 @@
       "sourceId": "kakugi",
       "firstSeen": "2026-12-10T00:10:21.648Z",
       "importance": 42,
-      "enriched": "rules"
+      "enriched": "rules",
+      "section": "政令",
+      "mark": "決定"
     },
     {
       "id": "kakugi:2026103001:8e2e471e9537",
@@ -243,7 +257,7 @@
       "type": "system",
       "theme": "infra",
       "title": "独立行政法人鉄道建設・運輸施設整備支援機構法施行令の一部を改正する政令",
-      "summary": "10月30日の閣議で、政令を決定。",
+      "summary": "10月30日の閣議で、政令が決定されました。",
       "ministry": "国土交通・財務省",
       "stage": {
         "steps": [
@@ -264,7 +278,9 @@
       "sourceId": "kakugi",
       "firstSeen": "2026-12-10T00:10:21.648Z",
       "importance": 42,
-      "enriched": "rules"
+      "enriched": "rules",
+      "section": "政令",
+      "mark": "決定"
     },
     {
       "id": "kakugi:2026103001:bd964bee1fcc",
@@ -272,7 +288,7 @@
       "type": "system",
       "theme": "other",
       "title": "規制改革推進会議令の一部を改正する政令",
-      "summary": "10月30日の閣議で、政令を決定。",
+      "summary": "10月30日の閣議で、政令が決定されました。",
       "ministry": "内閣府本府",
       "stage": {
         "steps": [
@@ -293,7 +309,9 @@
       "sourceId": "kakugi",
       "firstSeen": "2026-12-10T00:10:21.648Z",
       "importance": 42,
-      "enriched": "rules"
+      "enriched": "rules",
+      "section": "政令",
+      "mark": "決定"
     },
     {
       "id": "kakugi:2026102701:820950665bb4",
@@ -301,7 +319,7 @@
       "type": "budget",
       "theme": "whole",
       "title": "令和8年度一般会計予備費使用について",
-      "summary": "10月27日の閣議で決定。",
+      "summary": "10月27日の閣議で決定されました。",
       "ministry": "財務省",
       "stage": {
         "steps": [
@@ -324,7 +342,9 @@
       "sourceId": "kakugi",
       "firstSeen": "2026-12-10T00:10:21.648Z",
       "importance": 81,
-      "enriched": "rules"
+      "enriched": "rules",
+      "section": "一般案件",
+      "mark": "決定"
     },
     {
       "id": "kakugi:2026102701:11461f30c07f",
@@ -332,7 +352,7 @@
       "type": "system",
       "theme": "other",
       "title": "国家社会機能継続性確保施策・副首都整備推進本部事務局職員の任命権の委任について",
-      "summary": "10月27日の閣議で決定。",
+      "summary": "10月27日の閣議で決定されました。",
       "ministry": "内閣官房",
       "stage": {
         "steps": [
@@ -353,7 +373,9 @@
       "sourceId": "kakugi",
       "firstSeen": "2026-12-10T00:10:21.648Z",
       "importance": 58,
-      "enriched": "rules"
+      "enriched": "rules",
+      "section": "一般案件",
+      "mark": "決定"
     },
     {
       "id": "kakugi:2026102701:1bd50c008e3e",
@@ -361,7 +383,7 @@
       "type": "system",
       "theme": "other",
       "title": "円借款の供与に関する日本国政府とカンボジア王国政府との間の書簡の交換について",
-      "summary": "10月27日の閣議で決定。",
+      "summary": "10月27日の閣議で決定されました。",
       "ministry": "外務省",
       "stage": {
         "steps": [
@@ -382,7 +404,9 @@
       "sourceId": "kakugi",
       "firstSeen": "2026-12-10T00:10:21.648Z",
       "importance": 58,
-      "enriched": "rules"
+      "enriched": "rules",
+      "section": "一般案件",
+      "mark": "決定"
     },
     {
       "id": "kakugi:2026102701:4c941364fee7",
@@ -390,7 +414,7 @@
       "type": "system",
       "theme": "other",
       "title": "国家社会機能継続性確保施策及び副首都の整備に係る施策の推進に関する法律施行令",
-      "summary": "10月27日の閣議で、政令を決定。",
+      "summary": "10月27日の閣議で、政令が決定されました。",
       "ministry": "内閣官房",
       "stage": {
         "steps": [
@@ -411,7 +435,9 @@
       "sourceId": "kakugi",
       "firstSeen": "2026-12-10T00:10:21.648Z",
       "importance": 42,
-      "enriched": "rules"
+      "enriched": "rules",
+      "section": "政令",
+      "mark": "決定"
     },
     {
       "id": "kakugi:2026102701:797b2d1491bf",
@@ -419,7 +445,7 @@
       "type": "system",
       "theme": "whole",
       "title": "政治資金規正法施行令及び政党助成法施行令の一部を改正する政令",
-      "summary": "10月27日の閣議で、政令を決定。",
+      "summary": "10月27日の閣議で、政令が決定されました。",
       "ministry": "総務・財務省",
       "stage": {
         "steps": [
@@ -440,7 +466,9 @@
       "sourceId": "kakugi",
       "firstSeen": "2026-12-10T00:10:21.648Z",
       "importance": 42,
-      "enriched": "rules"
+      "enriched": "rules",
+      "section": "政令",
+      "mark": "決定"
     },
     {
       "id": "kakugi:2026102701:c53e459cf0be",
@@ -448,7 +476,7 @@
       "type": "system",
       "theme": "local",
       "title": "総務省組織令の一部を改正する政令",
-      "summary": "10月27日の閣議で、政令を決定。",
+      "summary": "10月27日の閣議で、政令が決定されました。",
       "ministry": "総務省",
       "stage": {
         "steps": [
@@ -469,7 +497,9 @@
       "sourceId": "kakugi",
       "firstSeen": "2026-12-10T00:10:21.648Z",
       "importance": 42,
-      "enriched": "rules"
+      "enriched": "rules",
+      "section": "政令",
+      "mark": "決定"
     },
     {
       "id": "kakugi:2026102701:f92ca544e627",
@@ -477,7 +507,7 @@
       "type": "system",
       "theme": "local",
       "title": "日本国憲法の改正手続に関する法律施行令の一部を改正する政令",
-      "summary": "10月27日の閣議で、政令を決定。",
+      "summary": "10月27日の閣議で、政令が決定されました。",
       "ministry": "総務省",
       "stage": {
         "steps": [
@@ -498,7 +528,9 @@
       "sourceId": "kakugi",
       "firstSeen": "2026-12-10T00:10:21.648Z",
       "importance": 42,
-      "enriched": "rules"
+      "enriched": "rules",
+      "section": "政令",
+      "mark": "決定"
     },
     {
       "id": "kakugi:2026102301:11307c53919e",
@@ -506,7 +538,7 @@
       "type": "system",
       "theme": "social",
       "title": "「令和7年度我が国における自殺の概況及び自殺対策の実施状況」について",
-      "summary": "10月23日の閣議で決定。",
+      "summary": "10月23日の閣議で決定されました。",
       "ministry": "厚生労働省",
       "stage": {
         "steps": [
@@ -527,7 +559,9 @@
       "sourceId": "kakugi",
       "firstSeen": "2026-12-10T09:44:10.869Z",
       "importance": 58,
-      "enriched": "rules"
+      "enriched": "rules",
+      "section": "国会提出案件",
+      "mark": "決定"
     },
     {
       "id": "kakugi:2026102301:3424d60d4a22",
@@ -535,7 +569,7 @@
       "type": "system",
       "theme": "industry",
       "title": "「令和7年度エネルギーに関する年次報告」について",
-      "summary": "10月23日の閣議で決定。",
+      "summary": "10月23日の閣議で決定されました。",
       "ministry": "経済産業省",
       "stage": {
         "steps": [
@@ -556,7 +590,9 @@
       "sourceId": "kakugi",
       "firstSeen": "2026-12-10T09:44:10.869Z",
       "importance": 58,
-      "enriched": "rules"
+      "enriched": "rules",
+      "section": "国会提出案件",
+      "mark": "決定"
     },
     {
       "id": "kakugi:2026102301:509d80924e1f",
@@ -564,7 +600,7 @@
       "type": "system",
       "theme": "other",
       "title": "「重大テロ等発生時の政府の初動措置について」の一部改正について",
-      "summary": "10月23日の閣議で決定。",
+      "summary": "10月23日の閣議で決定されました。",
       "ministry": "内閣官房",
       "stage": {
         "steps": [
@@ -585,7 +621,9 @@
       "sourceId": "kakugi",
       "firstSeen": "2026-12-10T09:44:10.869Z",
       "importance": 58,
-      "enriched": "rules"
+      "enriched": "rules",
+      "section": "一般案件",
+      "mark": "決定"
     },
     {
       "id": "kakugi:2026102301:f9795b6ead32",
@@ -593,7 +631,7 @@
       "type": "system",
       "theme": "defense",
       "title": "防衛装備品及び技術の移転に関する日本国政府とフィンランド共和国政府との間の協定の署名について",
-      "summary": "10月23日の閣議で決定。",
+      "summary": "10月23日の閣議で決定されました。",
       "ministry": "外務省",
       "stage": {
         "steps": [
@@ -614,7 +652,9 @@
       "sourceId": "kakugi",
       "firstSeen": "2026-12-10T09:44:10.869Z",
       "importance": 58,
-      "enriched": "rules"
+      "enriched": "rules",
+      "section": "一般案件",
+      "mark": "決定"
     },
     {
       "id": "kakugi:2026102001:4563a5efc900",
@@ -622,7 +662,7 @@
       "type": "system",
       "theme": "defense",
       "title": "マレーシア政府に対する政府安全保障能力強化支援に関する日本国政府とマレーシア政府との間の書簡の交換について",
-      "summary": "10月20日の閣議で決定。",
+      "summary": "10月20日の閣議で決定されました。",
       "ministry": "外務省",
       "stage": {
         "steps": [
@@ -643,7 +683,9 @@
       "sourceId": "kakugi",
       "firstSeen": "2026-12-10T09:44:10.869Z",
       "importance": 58,
-      "enriched": "rules"
+      "enriched": "rules",
+      "section": "一般案件",
+      "mark": "決定"
     },
     {
       "id": "kakugi:2026101601:e7b8d9c53f1b",
@@ -651,7 +693,7 @@
       "type": "system",
       "theme": "other",
       "title": "経済上の連携に関する日本国とバングラデシュ人民共和国との間の協定の締結について国会の承認を求めるの件",
-      "summary": "10月16日の閣議で決定。",
+      "summary": "10月16日の閣議で決定されました。",
       "ministry": "外務省",
       "stage": {
         "steps": [
@@ -672,7 +714,9 @@
       "sourceId": "kakugi",
       "firstSeen": "2026-12-10T09:44:10.869Z",
       "importance": 58,
-      "enriched": "rules"
+      "enriched": "rules",
+      "section": "一般案件",
+      "mark": "決定"
     },
     {
       "id": "gian:san-222-1",
@@ -680,7 +724,7 @@
       "type": "law",
       "theme": "other",
       "title": "旧氏を通称として使用する機会の拡大を図るための措置等に関する法律案",
-      "summary": "参議院議員提出の法案。10月6日に提出。いまは参議院で審議中。",
+      "summary": "参議院議員提出の法案です。10月6日に提出されました。いまは参議院で審議中です。",
       "ministry": "参議院議員提出の法案",
       "stage": {
         "steps": [
@@ -715,7 +759,7 @@
       "type": "law",
       "theme": "other",
       "title": "衆議院議員の選挙制度改革及び定数削減に関する法律案",
-      "summary": "衆議院議員提出の法案。10月5日に政治改革に関する特別委員会に付託。いまは撤回。",
+      "summary": "衆議院議員提出の法案です。10月5日に政治改革に関する特別委員会に付託されました。いまの状況は「撤回」です。",
       "ministry": "衆議院議員提出の法案",
       "stage": {
         "steps": [
@@ -750,7 +794,7 @@
       "type": "tax",
       "theme": "whole",
       "title": "賃金上昇を上回る所得税の負担増加に対処するために所得税に関し講ずべき措置に関する法律案",
-      "summary": "衆議院議員提出の法案。10月5日に財務金融委員会に付託。いまは撤回。",
+      "summary": "衆議院議員提出の法案です。10月5日に財務金融委員会に付託されました。いまの状況は「撤回」です。",
       "ministry": "衆議院議員提出の法案",
       "stage": {
         "steps": [
@@ -785,7 +829,7 @@
       "type": "law",
       "theme": "other",
       "title": "賃金上昇を上回る個人住民税の負担増加等に対処するために個人住民税に関し講ずべき措置に関する法律案",
-      "summary": "衆議院議員提出の法案。10月5日に総務委員会に付託。いまは撤回。",
+      "summary": "衆議院議員提出の法案です。10月5日に総務委員会に付託されました。いまの状況は「撤回」です。",
       "ministry": "衆議院議員提出の法案",
       "stage": {
         "steps": [
@@ -820,7 +864,7 @@
       "type": "law",
       "theme": "other",
       "title": "政治資金規正法の一部を改正する法律案",
-      "summary": "衆議院議員提出の法案。10月5日に政治改革に関する特別委員会に付託。いまは衆議院で審議中。",
+      "summary": "衆議院議員提出の法案です。10月5日に政治改革に関する特別委員会に付託されました。いまは衆議院で審議中です。",
       "ministry": "衆議院議員提出の法案",
       "stage": {
         "steps": [
@@ -855,7 +899,7 @@
       "type": "law",
       "theme": "other",
       "title": "政党等の政治資金の収入に関する制度の在り方に係る措置に関する法律案",
-      "summary": "衆議院議員提出の法案。10月5日に政治改革に関する特別委員会に付託。いまは衆議院で審議中。",
+      "summary": "衆議院議員提出の法案です。10月5日に政治改革に関する特別委員会に付託されました。いまは衆議院で審議中です。",
       "ministry": "衆議院議員提出の法案",
       "stage": {
         "steps": [
@@ -890,7 +934,7 @@
       "type": "law",
       "theme": "other",
       "title": "政治資金規正法の一部を改正する法律案",
-      "summary": "衆議院議員提出の法案。10月5日に政治改革に関する特別委員会に付託。いまは衆議院で審議中。",
+      "summary": "衆議院議員提出の法案です。10月5日に政治改革に関する特別委員会に付託されました。いまは衆議院で審議中です。",
       "ministry": "衆議院議員提出の法案",
       "stage": {
         "steps": [
@@ -925,7 +969,7 @@
       "type": "tax",
       "theme": "other",
       "title": "自動車税及び軽自動車税の税率の上乗せに係る特例の廃止に関する法律案",
-      "summary": "衆議院議員提出の法案。10月5日に総務委員会に付託。いまは衆議院で審議中。",
+      "summary": "衆議院議員提出の法案です。10月5日に総務委員会に付託されました。いまは衆議院で審議中です。",
       "ministry": "衆議院議員提出の法案",
       "stage": {
         "steps": [
@@ -960,7 +1004,7 @@
       "type": "tax",
       "theme": "other",
       "title": "自動車重量税率の上乗せに係る特例の廃止に関する法律案",
-      "summary": "衆議院議員提出の法案。10月5日に財務金融委員会に付託。いまは衆議院で審議中。",
+      "summary": "衆議院議員提出の法案です。10月5日に財務金融委員会に付託されました。いまは衆議院で審議中です。",
       "ministry": "衆議院議員提出の法案",
       "stage": {
         "steps": [
@@ -995,7 +1039,7 @@
       "type": "law",
       "theme": "other",
       "title": "自動車盗難対策等の推進に関する法律案",
-      "summary": "衆議院議員提出の法案。10月5日に内閣委員会に付託。いまは衆議院で審議中。",
+      "summary": "衆議院議員提出の法案です。10月5日に内閣委員会に付託されました。いまは衆議院で審議中です。",
       "ministry": "衆議院議員提出の法案",
       "stage": {
         "steps": [
@@ -1030,7 +1074,7 @@
       "type": "law",
       "theme": "debt",
       "title": "令和八年度における公債の発行の特例に関する法律案",
-      "summary": "衆議院議員提出の法案。10月5日に財務金融委員会に付託。いまは衆議院で審議中。",
+      "summary": "衆議院議員提出の法案です。10月5日に財務金融委員会に付託されました。いまは衆議院で審議中です。",
       "ministry": "衆議院議員提出の法案",
       "stage": {
         "steps": [
@@ -1065,7 +1109,7 @@
       "type": "law",
       "theme": "other",
       "title": "盗難自動車等の処分の防止に関する法律案",
-      "summary": "衆議院議員提出の法案。10月5日に内閣委員会に付託。いまは衆議院で審議中。",
+      "summary": "衆議院議員提出の法案です。10月5日に内閣委員会に付託されました。いまは衆議院で審議中です。",
       "ministry": "衆議院議員提出の法案",
       "stage": {
         "steps": [
@@ -1100,7 +1144,7 @@
       "type": "law",
       "theme": "other",
       "title": "組織的な犯罪の処罰及び犯罪収益の規制等に関する法律及び刑事訴訟法の一部を改正する法律案",
-      "summary": "衆議院議員提出の法案。10月5日に法務委員会に付託。いまは衆議院で審議中。",
+      "summary": "衆議院議員提出の法案です。10月5日に法務委員会に付託されました。いまは衆議院で審議中です。",
       "ministry": "衆議院議員提出の法案",
       "stage": {
         "steps": [
@@ -1135,7 +1179,7 @@
       "type": "law",
       "theme": "other",
       "title": "特別市の設置に係る制度の整備の推進に関する法律案",
-      "summary": "衆議院議員提出の法案。10月5日に地域活性化・こども政策・デジタル社会形成に関する特別委員会に付託。いまは衆議院で審議中。",
+      "summary": "衆議院議員提出の法案です。10月5日に地域活性化・こども政策・デジタル社会形成に関する特別委員会に付託されました。いまは衆議院で審議中です。",
       "ministry": "衆議院議員提出の法案",
       "stage": {
         "steps": [
@@ -1170,7 +1214,7 @@
       "type": "law",
       "theme": "industry",
       "title": "受託中小企業振興法の一部を改正する法律案",
-      "summary": "衆議院議員提出の法案。10月5日に経済産業委員会に付託。いまは衆議院で審議中。",
+      "summary": "衆議院議員提出の法案です。10月5日に経済産業委員会に付託されました。いまは衆議院で審議中です。",
       "ministry": "衆議院議員提出の法案",
       "stage": {
         "steps": [
@@ -1205,7 +1249,7 @@
       "type": "law",
       "theme": "other",
       "title": "ものづくり基盤技術振興基本法の一部を改正する法律案",
-      "summary": "衆議院議員提出の法案。10月5日に経済産業委員会に付託。いまは衆議院で審議中。",
+      "summary": "衆議院議員提出の法案です。10月5日に経済産業委員会に付託されました。いまは衆議院で審議中です。",
       "ministry": "衆議院議員提出の法案",
       "stage": {
         "steps": [
@@ -1240,7 +1284,7 @@
       "type": "law",
       "theme": "social",
       "title": "新型コロナウイルス感染症対策検証委員会等の設置等に関する法律案",
-      "summary": "衆議院議員提出の法案。10月5日に議院運営委員会に付託。いまは衆議院で審議中。",
+      "summary": "衆議院議員提出の法案です。10月5日に議院運営委員会に付託されました。いまは衆議院で審議中です。",
       "ministry": "衆議院議員提出の法案",
       "stage": {
         "steps": [
@@ -1275,7 +1319,7 @@
       "type": "law",
       "theme": "other",
       "title": "公職選挙法の一部を改正する法律案",
-      "summary": "衆議院議員提出の法案。10月5日に政治改革に関する特別委員会に付託。いまは衆議院で審議中。",
+      "summary": "衆議院議員提出の法案です。10月5日に政治改革に関する特別委員会に付託されました。いまは衆議院で審議中です。",
       "ministry": "衆議院議員提出の法案",
       "stage": {
         "steps": [
@@ -1310,7 +1354,7 @@
       "type": "law",
       "theme": "infra",
       "title": "非居住住宅税及び超短期所有住宅等の譲渡に係る事業所得等の課税の特例の創設等に関する法律案",
-      "summary": "衆議院議員提出の法案。10月5日に国土交通委員会に付託。いまは衆議院で審議中。",
+      "summary": "衆議院議員提出の法案です。10月5日に国土交通委員会に付託されました。いまは衆議院で審議中です。",
       "ministry": "衆議院議員提出の法案",
       "stage": {
         "steps": [
@@ -1345,7 +1389,7 @@
       "type": "law",
       "theme": "industry",
       "title": "自動車産業における脱炭素化の推進に関する法律案",
-      "summary": "衆議院議員提出の法案。10月5日に経済産業委員会に付託。いまは衆議院で審議中。",
+      "summary": "衆議院議員提出の法案です。10月5日に経済産業委員会に付託されました。いまは衆議院で審議中です。",
       "ministry": "衆議院議員提出の法案",
       "stage": {
         "steps": [
@@ -1380,7 +1424,7 @@
       "type": "law",
       "theme": "social",
       "title": "障害者及びその家族に対する福祉、教育等に係る支援に関する施策の総合的な推進に関する法律案",
-      "summary": "衆議院議員提出の法案。10月5日に文部科学委員会に付託。いまは衆議院で審議中。",
+      "summary": "衆議院議員提出の法案です。10月5日に文部科学委員会に付託されました。いまは衆議院で審議中です。",
       "ministry": "衆議院議員提出の法案",
       "stage": {
         "steps": [
@@ -1415,7 +1459,7 @@
       "type": "law",
       "theme": "social",
       "title": "全ての国民が安心して医療を受けられる環境の整備を図るための高額療養費等の制度の在り方に係る措置に関する法律案",
-      "summary": "衆議院議員提出の法案。10月5日に厚生労働委員会に付託。いまは衆議院で審議中。",
+      "summary": "衆議院議員提出の法案です。10月5日に厚生労働委員会に付託されました。いまは衆議院で審議中です。",
       "ministry": "衆議院議員提出の法案",
       "stage": {
         "steps": [

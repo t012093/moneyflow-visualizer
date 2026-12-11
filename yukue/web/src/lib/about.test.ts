@@ -27,6 +27,8 @@ import {
   isManual,
   latestIso,
   manualText,
+  routineNote,
+  routineOnlyIds,
   sourceOverview,
   sourceState
 } from './about.ts';
@@ -79,6 +81,31 @@ describe('情報源の記録', () => {
     expect(manualText({ ok: true, checkedAt: '2026-11-30T01:00:00Z' })).toBe('手で更新（最後に取り込んだ日：2026年11月30日）');
     expect(manualText({ ok: false, checkedAt: '2026-11-30T01:00:00Z' })).toBe('手で更新');
     expect(manualText({ ok: true, lastOk: 'x' })).toBe('手で更新');
+  });
+
+  it('定例の発表しか届いていない情報源：取れていて、直近14日の一覧の項目がどれも定例の発表のもの（収集のまとめの注意と同じ決まり）', () => {
+    // 記録の開始は日本時間 12月6日。14日は 11月23日から（collector/test/health-cli.test.ts と同じ例）
+    const report = { startedAt: '2026-12-05T22:00:00Z', sources: [src({ id: 'onlyroutine' }), src({ id: 'recent' }), src({ id: 'stale' }), src({ id: 'normal' }), src({ id: 'quiet' }), src({ id: 'ng', ok: false }), src({ id: 'rs', refresh: 'manual' })] };
+    const it = (sourceId: string, date: string, noise: boolean) => ({ sourceId, date, noise });
+    const items = [
+      it('onlyroutine', '2026-12-05', true),
+      it('recent', '2026-12-05', true), it('recent', '2026-11-23', false),
+      it('stale', '2026-12-04', true), it('stale', '2026-11-22', false),
+      it('normal', '2026-12-01', false),
+      it('quiet', '2026-11-01', true),
+      it('ng', '2026-12-05', true),
+      it('rs', '2026-12-05', true),
+      it('curated', '2026-12-05', true)
+    ];
+    expect([...routineOnlyIds(report, items)].sort()).toEqual(['onlyroutine', 'stale']);
+    expect(routineOnlyIds(null, items).size).toBe(0);
+    expect(routineOnlyIds({ ...report, startedAt: 'x' }, items).size).toBe(0);
+    // 表の結果：取れていても「取れた」ではなく、定例の発表だけ。失敗と手で取り込むものは、そちらが先
+    expect(sourceState({ ok: true }, true)).toBe('routine');
+    expect(sourceState({ ok: false, failures: 3 }, true)).toBe('failing');
+    expect(sourceState({ ok: true, refresh: 'manual' }, true)).toBe('manual');
+    expect(routineNote(1)).toBe('1つは、定例の発表しか届いていません');
+    expect(routineNote(0)).toBeNull();
   });
 
   it('手で取り込む情報源は、取れなかった情報源に数えない', () => {

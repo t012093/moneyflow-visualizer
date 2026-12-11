@@ -1,5 +1,9 @@
 /**
- * 申請の準備：対象の確認 → そろえるもの → 下書き → 提出。
+ * 申請の準備：対象の確認 → そろえるもの → 下書き → 提出。段階は、制度のデータにあるものだけ（lib/apply.ts の applySteps：
+ * そろえるものの一覧がない制度・下書きのひな形がない制度には、その段階を出さず、リードもできることだけを言う）。
+ * 段階はアドレスにも書く（#apply/制度/段階。state/route.ts の applyArg）。段階を変えるたびに履歴に積むので、「戻る」で前の段階、
+ * 「進む」で次の段階。読み込み直しても同じ段階。段階のないアドレス（#apply/制度）は、この端末の記録で最後にえらんだ段階、
+ * 記録がなければ「対象の確認」から。
  * 手伝うのは、ご本人が自分の申請書を書くところまで。提出は、ご本人が公式の窓口で行う（ゆくえは送信を代行しない。理由は content.ts の LAW_NOTE）。
  * 下書きは、端末の中のひな形（いつでも）と、AIのサーバーが設定されているときだけの「AIに下書きを頼む」。
  * AIがうまくいかなければ、理由を1行で伝える。いまの下書きがあれば、そのまま残す（ないときだけ、ひな形で作る。lib/draft.ts）。
@@ -7,24 +11,26 @@
  * （AIに頼む前に確かめる。答えを待つあいだに変わったら、答えは捨てずに画面に残し、入れるかどうかを決めてもらう）。
  * 開いただけでは記録を作らない。記録は、段階を進めたり、答えを書いたりしたときにできる。
  */
-import { useEffect, useId, useRef, useState } from 'react';
+import { Fragment, useEffect, useId, useRef, useState } from 'react';
 import { AiSwitch } from '../components/AiSwitch.tsx';
-import { CheckLegend, CutChip, CutPast, DueChip, Fold, LevelMark, Tick } from '../components/FindBits.tsx';
+import { CheckLegend, CutChip, CutPast, DueChip, Fold, LevelMark, OfficialLink, Tick } from '../components/FindBits.tsx';
 import { Ic } from '../components/Icons.tsx';
-import { SrcLink } from '../components/Bits.tsx';
+import { NotHere, NotHereLine } from '../components/States.tsx';
+import { say as announce } from '../components/viewFocus.ts';
 import { claimStale, SaveNote, STALE_LINE, StaleLine, StaleText, useStale } from '../components/Unsaved.tsx';
 import { AI_PROFILE_LOCAL, AI_PROFILE_RULE, ASTEPS, LV } from '../content.ts';
 import { LAW_SECTION_ID } from '../lib/about.ts';
 import { apiBase, requestDraft } from '../lib/api.ts';
-import { draftText, hasDraft, newAppRecord } from '../lib/apply.ts';
+import { applyLead, applySteps, draftText, hasDraft, newAppRecord, stepIn, submitLink, type AppRecord } from '../lib/apply.ts';
 import { askDraft, countPlaceholders, draftProfile, draftStep, splitPlaceholders } from '../lib/draft.ts';
 import { cardChecks, cutoffOf, fullDate, isOver, statusLine } from '../lib/find.ts';
 import { matchProgram } from '../lib/match.ts';
-import { isHttps } from '../lib/updates.ts';
 import { useApp, useUi } from '../state/context.ts';
-import { argText, routeHref, textArg } from '../state/route.ts';
+import { applyArg, applyArgOf, routeHref, textArg } from '../state/route.ts';
+import type { UiState } from '../state/store.ts';
+import { applyStepTarget } from '../state/target.ts';
 import type { Model } from '../data/model.ts';
-import type { Program } from '../types.ts';
+import type { Program, ProgramApply } from '../types.ts';
 import '../styles/find.css';
 
 const COPY_LABEL = '下書きをコピー';
@@ -34,9 +40,36 @@ const COPY_LABEL = '下書きをコピー';
  * IDがなければ、前に開いていた制度。どちらもなければ null（ほかの制度を勝手に出さない）
  */
 export function applyTarget(programs: Model['programs'], arg: string, applyId: string | null): { p: Program | null; asked: string } {
-  const asked = arg ? argText(arg) : '';
+  const asked = arg ? applyArgOf(arg).id : '';
   const id = asked || applyId || '';
   return { p: id ? (programs.find(x => x.id === id && x.apply) ?? null) : null, asked };
+}
+
+/**
+ * いま出す段階（content.ts の ASTEPS の番号）。アドレスに段階があればそれ（#apply/制度/段階）。なければ、この端末の記録で
+ * 最後にえらんだ段階。記録もなければ「対象の確認」（ほかの人から届いたアドレスは、そこから始まる）。
+ * どれも、その制度にない段階（前の版の記録やアドレスが指す「下書き」など）なら、その前にある段階のうち、いちばん後ろ（lib/apply.ts の stepIn）
+ */
+export function applyStepOf(ap: Pick<ProgramApply, 'needs' | 'draft'>, arg: string, rec: AppRecord | undefined): number {
+  return stepIn(applySteps(ap), (arg ? applyArgOf(arg).step : null) ?? rec?.step ?? 0);
+}
+
+/**
+ * 段階の名前。狭い画面で、ことばの途中で折り返さないように、区切ってよい所（「対象の｜確認」「そろえる｜もの」）にだけ <wbr> を置く
+ * （CSS は keep-all。読み上げ・文字には何も足さない）
+ */
+function StepName({ n }: { n: number }) {
+  const parts = (ASTEPS[n] ?? '').split(/(?<=の)(?=.)|(?=もの$)/);
+  return (
+    <>
+      {parts.map((x, i) => (
+        <Fragment key={i}>
+          {i > 0 && <wbr />}
+          {x}
+        </Fragment>
+      ))}
+    </>
+  );
 }
 
 /** 下書きの1つの欄。【要記入：…】に色をつける（うしろに同じ文を置いて印をつけ、入力欄は透明にする） */
@@ -81,8 +114,9 @@ export function ApplyView() {
   const { store, chat, model } = useApp();
   const st = useUi();
   const uid = useId();
-  const { p, asked } = applyTarget(model.programs, st.view === 'apply' ? st.arg : '', st.applyId);
-  const pid = p?.id ?? null;
+  const arg = st.view === 'apply' ? st.arg : '';
+  const { p, asked } = applyTarget(model.programs, arg, st.applyId);
+  // 申請の準備の制度は、アドレス（#apply/制度/段階）から store が決める（state/store.ts の patchForArg）
   /** 下書きのボタンを押したあとの知らせ（その制度のあいだだけ出す） */
   const [note, setNote] = useState<Note | null>(null);
   const [aiNote, setAiNote] = useState<{ pid: string; text: string } | null>(null);
@@ -106,12 +140,24 @@ export function ApplyView() {
   const abort = useRef<AbortController | null>(null);
   const server = apiBase();
 
-  const step = (pid ? st.apps[pid]?.step : undefined) ?? 0;
-  // 段階を切り替えたら、いまの段階の見出しにフォーカスを移す
+  const step = p?.apply ? applyStepOf(p.apply, arg, st.apps[p.id]) : 0;
+  const shownStep = useRef(step);
+  // 段階を切り替えたら、いまの段階の見出しにフォーカスを移す。
+  // ページのボタンでなく「戻る」「進む」で段階が変わったときは、段階の名前を、画面が変わったときと同じお知らせの欄で1回だけ言う
+  // （「申請の準備：対象の確認」。components/viewFocus.ts の say。この画面の say は、下書きの知らせの行）。フォーカスは、行き場を失った（段階のカードといっしょに消えて、
+  // ページの本体に落ちた）ときと、段階の線のボタン（いまの段階でなくなったボタン）にあったときだけ、いまの段階へ移す。
+  // ほかの所（打っている欄など）からは動かさない。位置も動かさない（戻した位置は App.tsx が決める）
   useEffect(() => {
+    const was = shownStep.current;
+    shownStep.current = step;
     if (focusStep.current) {
       focusStep.current = false;
       currentStep.current?.focus();
+    } else if (was !== step) {
+      announce(`申請の準備：${ASTEPS[step] ?? ''}`);
+      const at = document.activeElement;
+      const onTrack = !!at?.closest('#v-apply .life') && at !== currentStep.current;
+      if (!at || at === document.body || !at.isConnected || onTrack) currentStep.current?.focus({ preventScroll: true });
     }
   }, [step]);
 
@@ -131,10 +177,22 @@ export function ApplyView() {
     []
   );
 
+  // アドレスの制度を、いま準備している制度として覚えるのは、アドレスを読むところ（state/store.ts の patchForArg。段階つきの #apply/制度/段階 も）。
+  // 段階のない #apply から来たとき・「AIに聞く」が画面の制度を知るときに使う
+
   const ap = p?.apply;
   if (!p || !ap) {
     const ready = model.programs.filter(x => x.apply);
     const unknown = asked && model.programs.find(x => x.id === asked);
+    // アドレスが指す制度が無い・ここでは準備できない：どの画面とも同じ「ここには無い」の形（components/States.tsx の NotHere）
+    const missing = asked
+      ? unknown
+        ? { title: `「${unknown.name}」は、ここでは申請の準備ができません`, text: '申請のしかたは、制度をさがすのカードにある公式ページで確かめてください。' }
+        : {
+            title: '指定された制度が見つかりませんでした',
+            text: ready.length ? '「制度をさがす」で制度をえらび、「申請の準備をする」を押すと、ここで準備できます。' : '申請の準備ができる制度は、いまのところありません。'
+          }
+      : null;
     return (
       <section className="view fd fd-apply" id="v-apply" data-view="apply">
         <header className="vh">
@@ -146,30 +204,35 @@ export function ApplyView() {
           </p>
           <h1 className="vt">申請の準備</h1>
         </header>
-        <div className="state fd-apply-none" role="status">
-          <h2>
-            {asked
-              ? unknown
-                ? `「${unknown.name}」は、ここでは申請の準備ができません`
-                : '指定された制度が見つかりませんでした'
-              : '準備する制度を、えらんでください'}
-          </h2>
-          <p>
-            {asked && unknown
-              ? '申請のしかたは、制度をさがすのカードにある公式ページで確かめてください。'
-              : ready.length
-                ? '「制度をさがす」で制度をえらび、「申請の準備をする」を押すと、ここで準備できます。'
-                : '申請の準備ができる制度は、いまのところありません。'}
-          </p>
-          <a className="btn btn-solid" href={routeHref('find', unknown ? textArg(unknown.id) : '')}>
-            制度をさがす
-          </a>
-        </div>
+        {missing ? (
+          <NotHere
+            page
+            level={2}
+            className="fd-apply-none"
+            title={missing.title}
+            text={missing.text}
+            ways={[{ href: routeHref('find', unknown ? textArg(unknown.id) : ''), label: '制度をさがす' }]}
+          />
+        ) : (
+          <div className="state fd-apply-none" role="status">
+            <h2>準備する制度を、えらんでください</h2>
+            <p>{ready.length ? '「制度をさがす」で制度をえらび、「申請の準備をする」を押すと、ここで準備できます。' : '申請の準備ができる制度は、いまのところありません。'}</p>
+            <a className="btn btn-solid" href={routeHref('find')}>
+              制度をさがす
+            </a>
+          </div>
+        )}
       </section>
     );
   }
 
   const today = st.today;
+  const steps = applySteps(ap);
+  const at = steps.indexOf(step);
+  const prevStep = steps[at - 1] ?? null;
+  const nextStep = at >= 0 ? (steps[at + 1] ?? null) : null;
+  // 画面に出している記録があったか（ほかのタブで消されていたら、段階も最初に戻す：restart）
+  const hadRec = !!st.apps[p.id];
   const a = st.apps[p.id] ?? newAppRecord();
   const m = matchProgram(p, st.pf);
   const d = ap.draft;
@@ -193,17 +256,40 @@ export function ApplyView() {
   const act = (fn: () => unknown, moving = false, at = ''): void => {
     const was = step;
     stale.act(fn);
-    const s = store.getState();
-    const now = s.apps[p.id]?.step ?? 0;
+    const s = restart();
+    const now = stepNow(s);
     focusStep.current = now !== was && (moving || s.stale > 0);
     setStaleAt(now === was ? at : '');
     if (s.stale > 0) setArm('');
   };
+  /** 状態 s で出す段階（描くときの step と同じ決まり） */
+  const stepNow = (s: UiState): number => applyStepOf(ap, s.view === 'apply' ? s.arg : '', s.apps[p.id]);
+  /**
+   * 出していた記録が消えていた（ほかのタブの「すべて消す」を、操作してから知った）：アドレスの段階も最初に戻す
+   * （履歴は積まない。前のように、消えた記録の段階のまま空の欄を見せない）。いまの状態を返す
+   */
+  const restart = (): UiState => {
+    const s = store.getState();
+    if (!hadRec || s.apps[p.id] || stepNow(s) === steps[0]) return s;
+    store.setArg(applyArg(p.id, steps[0]));
+    return store.getState();
+  };
   /** 押した印・ボタンのすぐ下の1行（at は、act に渡したもの） */
   const staleHere = (at: string) => <StaleLine on={stale.line && staleAt === at} n={stale.n} className="keep-at" />;
+  /**
+   * 段階を変える。記録に書けたら（ほかのタブで記録が変わっていたら、書かずに1行）、その段階のアドレスへ行く
+   * （履歴に積む：「戻る」で前の段階、「進む」で次の段階。いまの段階を押したときは積まない）
+   */
   const goStep = (n: number, at = ''): void => {
     setArm('');
-    act(() => store.setStep(p.id, n), true, at);
+    act(() => {
+      if (!store.setStep(p.id, n) || n === step) return;
+      // 段階の書いていないアドレス（#apply/制度）で来ていたら、先に、いまの項目のアドレスに、いま出している段階を書く（履歴は積まない）。
+      // 書かないと、「戻る」でこの項目に来たとき、記録の段階（いま進めた段階）が出てしまう
+      const now = store.getState();
+      if (now.view === 'apply' && applyArgOf(now.arg).step == null) store.setArg(applyArg(p.id, step));
+      store.go('apply', { arg: applyArg(p.id, n), applyId: p.id });
+    }, true, at);
   };
   const nav = (prev: number | null, next: number | null) => (
     <>
@@ -242,8 +328,8 @@ export function ApplyView() {
    */
   const refusedDraft = (): void => {
     setArm('');
-    const s = store.getState();
-    if ((s.apps[p.id]?.step ?? 0) === 2) {
+    const s = restart();
+    if (stepNow(s) === 2) {
       claimStale(s.stale);
       setNote({ pid: p.id, text: STALE_LINE, kind: 'stale', n: s.stale });
     } else {
@@ -351,16 +437,6 @@ export function ApplyView() {
     </p>
   );
 
-  // 受付が終わったこと・先の手順の期限を過ぎたことは、判定の段階のとなりと、提出のところにも出す（「受付中」のように見せない）
-  const overNote = over ? (
-    <p className="fd-why fd-over">
-      <Ic name="x" />
-      <span>{`受付は終わっています。${status}`}</span>
-    </p>
-  ) : cutPast ? (
-    <CutPast p={p} today={today} />
-  ) : null;
-
   // 書けなかった下書き（答えを待つあいだに、ほかのタブで記録が変わった）。下書きの段階なら知らせの行のすぐ下、ほかの段階なら段階の線の下に出す
   const keptOn = !!d && !!kept && kept.pid === p.id;
   const keptBox = keptOn && d && kept && (
@@ -408,7 +484,6 @@ export function ApplyView() {
               <LevelMark lv={m.lv} />
               {LV[m.lv].n}
             </p>
-            {overNote}
             {m.lv === 'when' && p.whenNote && (
               <p className="fd-when">
                 <Ic name="clock" />
@@ -429,7 +504,6 @@ export function ApplyView() {
         ) : (
           <>
             <p>設定がまだないので、判定できません。マイページで立場などを入れると、ここに結果が出ます。</p>
-            {overNote}
           </>
         )}
         {confirm.length > 0 && (
@@ -467,16 +541,18 @@ export function ApplyView() {
               </p>
             )}
             <div className="fd-srcs">
-              <SrcLink link={p.link} />
+              <OfficialLink link={p.link} />
             </div>
           </div>
         )}
         <p className="cap">くらべた結果は、公式の条件を設定で分かる範囲に簡単にした、めやすです。対象になるかどうかは、担当の窓口が決めます。</p>
         <div className="d-act">
-          <button className="btn btn-solid" type="button" onClick={() => goStep(1)}>
-            {`次へ：${ASTEPS[1]}`}
-            <Ic name="chev" />
-          </button>
+          {nextStep != null && (
+            <button className="btn btn-solid" type="button" onClick={() => goStep(nextStep)}>
+              {`次へ：${ASTEPS[nextStep]}`}
+              <Ic name="chev" />
+            </button>
+          )}
           <button className="btn btn-ghost" type="button" onClick={() => void chat.ask(`「${p.name}」の対象になる条件を教えて`)}>
             <Ic name="spark" />
             条件をAIに確認
@@ -515,7 +591,7 @@ export function ApplyView() {
           ))}
         </ul>
         <p className="cap">公式の案内をもとにした一覧です。人によって変わるので、正式に必要なものは、公募要領や窓口で確かめてください。</p>
-        {nav(0, 2)}
+        {nav(prevStep, nextStep)}
       </>
     );
   } else if (step === 2 && d) {
@@ -603,37 +679,7 @@ export function ApplyView() {
             ))}
           </>
         )}
-        {nav(1, 3)}
-      </>
-    );
-  } else if (step === 2) {
-    body = (
-      <>
-        <h2>下書き</h2>
-        {/* 窓口で相談して申し込む制度・求職の申込みから始まる制度もあるので、様式に記入するとは言わない。どの制度にも言えることだけを書く */}
-        <p>
-          この制度の下書きのひな形は、このサイトにはありません。申請のしかたと書類は、
-          {isHttps(ap.url) ? (
-            <a className="lnk fd-ext" href={ap.url} target="_blank" rel="noopener">
-              提出先の案内（公式ページ）
-              <Ic name="ext" />
-            </a>
-          ) : (
-            '提出先の案内（公式ページ）'
-          )}
-          で確かめてください。分からないところは、AIに聞けます。
-        </p>
-        <p>
-          <b>{`提出先：${ap.where}`}</b>
-        </p>
-        {ap.whereNote && <Fold label="申請のしかた（提出先の説明）">{<p>{ap.whereNote}</p>}</Fold>}
-        <div className="d-act">
-          <button className="btn btn-ghost" type="button" onClick={() => void chat.ask(`「${p.name}」の申請で気をつけることは？`)}>
-            <Ic name="spark" />
-            AIに聞く
-          </button>
-        </div>
-        {nav(1, 3)}
+        {nav(prevStep, nextStep)}
       </>
     );
   } else {
@@ -644,8 +690,8 @@ export function ApplyView() {
           <b>{`提出先：${ap.where}`}</b>
         </p>
         {ap.whereNote && <Fold label="提出先のくわしい説明">{<p>{ap.whereNote}</p>}</Fold>}
-        <p className="f-h">{`受付：${status}`}</p>
-        {overNote}
+        {/* 受付が終わった・先の手順の期限を過ぎたことは、段階の線の下で1回だけ言う（ここでくり返さない） */}
+        {!over && !cutPast && <p className="f-h">{`受付：${status}`}</p>}
         {lawLine}
         {d && drafted && left > 0 && (
           <p className="fd-why">
@@ -659,16 +705,24 @@ export function ApplyView() {
           </p>
         )}
         <div className="d-act">
-          {!over && isHttps(ap.url) && (
+          {submitLink(ap, over) && (
             <a className={`btn ${cutPast ? 'btn-ghost' : 'btn-solid'}`} href={ap.url} target="_blank" rel="noopener">
               {`${ap.urlName || ap.where}を開く`}
               <Ic name="ext" />
+              <span className="sr">（新しいタブで開きます）</span>
             </a>
           )}
           {drafted && (
             <button className="btn btn-ghost" type="button" onClick={() => void copyDraft()}>
               <Ic name="copy" />
               <span>{copyLabel}</span>
+            </button>
+          )}
+          {!d && (
+            // 下書きのひな形がない制度：申請のしかたで分からないところは、AIに聞ける（前は「下書き」の段階に置いていたもの）
+            <button className="btn btn-ghost" type="button" onClick={() => void chat.ask(`「${p.name}」の申請で気をつけることは？`)}>
+              <Ic name="spark" />
+              気をつけることをAIに聞く
             </button>
           )}
         </div>
@@ -691,7 +745,7 @@ export function ApplyView() {
             {staleHere('done')}
           </>
         )}
-        {nav(2, null)}
+        {nav(prevStep, null)}
       </>
     );
   }
@@ -706,7 +760,6 @@ export function ApplyView() {
           ・ 申請の準備
         </p>
         <h1 className="vt">{p.name}</h1>
-        <p className="lead">対象の確認から下書きまでを手伝います。提出は、ご本人が行います。</p>
         {!over && (p.deadline || p.cutoffs?.length) ? (
           <p className="fd-apply-due">
             <CutChip p={p} today={today} />
@@ -714,6 +767,19 @@ export function ApplyView() {
           </p>
         ) : null}
       </header>
+      {/* アドレスの段階が、知らない名前のとき（#apply/制度/なにか）：段階の線の上に1行。段階は、ふだんの決まり（applyStepOf）で出す */}
+      <NotHereLine target={applyStepTarget(model, arg)} />
+      {/* 先に、形で見せる（締切の札と、段階の線）。文はそのあと：リードと、受付が終わった・先の手順の期限を過ぎたことの文（ページに1回だけ） */}
+      <ol className={`life s${steps.length}`} aria-label="申請の準備の段階">
+        {steps.map(i => (
+          <li key={i} className={i < step ? 'done' : i === step ? 'now' : undefined}>
+            <button type="button" ref={i === step ? currentStep : undefined} aria-current={i === step ? 'step' : undefined} onClick={() => goStep(i)}>
+              <StepName n={i} />
+            </button>
+          </li>
+        ))}
+      </ol>
+      <p className="lead fd-apply-lead">{applyLead(ap, over)}</p>
       {over ? (
         <p className="fd-why fd-over">
           <Ic name="x" />
@@ -722,15 +788,6 @@ export function ApplyView() {
       ) : (
         <CutPast p={p} today={today} />
       )}
-      <ol className="life s4" aria-label="申請の準備の段階">
-        {ASTEPS.map((s, i) => (
-          <li key={s} className={i < step ? 'done' : i === step ? 'now' : undefined}>
-            <button type="button" ref={i === step ? currentStep : undefined} aria-current={i === step ? 'step' : undefined} onClick={() => goStep(i)}>
-              {s}
-            </button>
-          </li>
-        ))}
-      </ol>
       {/* 答え・下書き・そろえたものの印が、このブラウザーに保存できていないときだけ出る */}
       <SaveNote keys={['apps']} what="この準備の記録" />
       {/* ほかのタブで記録が変わっていて、しなかった操作の1行（段階の線で段階を変えた・記録が消えていた。印や「次へ」は、押した所のすぐ下で言う） */}

@@ -7,8 +7,9 @@
  *   node scripts/browser-check-projects.cjs
  * 環境変数：
  *   YUKUE_URL         ビルドしたものの場所（既定 http://127.0.0.1:4173/）
- *   YUKUE_DEV_URL     開発サーバー（npx vite --port … ）の場所。あれば、部品だけを出すページ（scripts/projects-cats.html）も確かめる
- *   YUKUE_ABSENT_URL  data/rs を除いたビルドの場所。あれば、それで「まだ取り込まれていない」を確かめる。
+ *   YUKUE_DEV_URL     開発サーバー（npx vite --port … ）の場所。あれば、部品だけを出すページ（scripts/projects-cats.html）と、
+ *                     開発サーバー（StrictMode）の最初の画面（フォーカスも読み上げも動かさない・読み込み直すと位置が戻る）も確かめる
+ *   YUKUE_ABSENT_URL  data/rs を除いたビルドの場所。あれば、それで「ファイルが無いときも、読み込めなかったと伝える」を確かめる。
  *                     無ければ、data/rs へのリクエストに、置き場所がファイルの代わりに返す最初のページ（HTML）を返して確かめる
  *   YUKUE_SHOTS       スクリーンショットの保存先（無ければ撮らない）
  *
@@ -17,12 +18,14 @@
  *   ・条件が無いときの全体の姿（事業の数と合計、府省ごと・主要経費ごとの順位、「すべて見る」）
  *   ・ことばを打つと、一覧とアドレスが変わる（フォーカスもスクロール位置も失わない。履歴は積まない）
  *   ・全体の姿の府省の横棒から条件をえらぶ（履歴を積む。「戻る」で戻れる）
- *   ・一覧から事業を開く → いちばん大きい支出先を開く → 2回戻ると、一覧の同じ位置に戻る
+ *   ・一覧から事業を開く → いちばん大きい支出先を開く → 2回戻ると、一覧の同じ位置に戻る。画面が変わるたびに、画面の名前を1回だけ
+ *     読み上げ（見えない「お知らせ」の欄 #ykSay）、フォーカスは新しい画面の見出し（h1）、「戻る」で来た一覧では開いた行
  *   ・一覧の深いところから事業を開き、パンくずで一覧へ行くと、上（全体の姿）から見せる（位置を使うのは「戻る」のときだけ）
  *   ・読み込み中も、さがす欄は先に出ていて打てる（府省・区分の選択は読み込めてから）
  *   ・3つの並べ方、「もっと見る」、支出先のタブ（名前と法人番号）、事業の中の「続きを読む」・契約の中身・表
  *   ・「もっと見る」を何度押しても、一覧に置く行は240件まで（上から外し、件数の行は「◯〜◯件目」。いちばん下まで押しても同じ）。
- *     押す前にいちばん下にあった行は同じ高さに残り、キーボードで押しつづけてもフォーカスはボタンのまま。「前の60件を見る」
+ *     押す前にいちばん下にあった行は同じ高さに残り、フォーカスは足した行の最初（見える所。指やマウスで押したときは読んでいる所を
+ *     動かさない）、次の Tab は足した行の続き、足した件数を1回だけ読み上げる。「前の60件を見る」
  *     「1件目から見る」、深いところから開いて「戻る」と同じ範囲・同じ位置。押す前と後で、続けて置いている行の横棒の長さは同じ
  *     （目盛りは置いている範囲ではなく、並べた全部から）。支出先のタブ、予算の順・要求の順も同じ
  *   ・一覧の横棒（320・390・1440px、ライトとダーク）：どの並べ方でも、はじめの画面の横棒が、どれも最小の幅ということはない。
@@ -35,7 +38,19 @@
  *     支出先がどれも0の事業で「上位10件に入っていない」と言わない。執行額の記録がない年度の事業に記載のある法人も、合計に年度を付けない
  *   ・電話の幅（390px）で、押すところ（文の中のリンクを除く）は高さ44px以上
  *   ・見つからない事業・支出先、データが無いとき、読み込みに失敗したとき（もう一度読み込む）
- *   ・キーボードで届く、フォーカスの枠が見える
+ *   ・キーボードで届く、フォーカスの枠が見える。開いたページの最初の Tab は「本文へ」（フォーカスしたときだけ見える。
+ *     押すと、アドレスも履歴もそのままで画面の見出しへ）
+ *   ・履歴の項目ごとの範囲と位置（390px ライト・1440px ダーク）：深い一覧からナビで離れて「戻る」、1件を開いて「戻る」のあと
+ *     さらに深くしてから離れて「戻る」（古い範囲を読まない）、読み込み直す、一覧の中の「戻る」「進む」（府省の横棒・支出先のタブ）、
+ *     長い1件の画面で読み込み直す。どれも、件数の行（範囲）と、上の帯のすぐ下に見えている行がそろう。
+ *     書体が届く前に戻す読み込み直し（初めて開いたときのまま）でも、同じ行が上に来て、書体が届いたあともそのまま。
+ *     位置は履歴の項目にだけ書く（sessionStorage には何も書かない。「すべて消す」のあとも、読み込み直したあとも、何も残らない）。
+ *     sessionStorage が使えない環境でも、読み込み直すと範囲と位置がそろう
+ *   ・本文のリンクから、お金の流れの1項目へ（キーボードの Enter）：画面が図まで動かすので、フォーカスは見えている所。次の Tab でページが動かない
+ *   ・政策の動きの「もっと見る」も同じ決まり：フォーカスは足した最初の1件（見える所）、次の Tab はその先、足した件数を1回だけ読み上げる。
+ *     指やマウスで押したときは、スクロールを動かさない
+ *   ・さがす欄で日本語を変換しているあいだは、絞り込まず、アドレスも読み上げも変えない。決めたら1回で絞り込み、
+ *     打ち終えて落ち着いたら件数を1回だけ読み上げる（CDP の Input.imeSetComposition・insertText で変換をまねる）
  *   ・ほかの幅（320・600・760・919・920・1180px）でも、はみ出さない
  *   ・部品「この区分の事業」：実際の内訳の主要経費で、幅 320・440・560px の枠に入る。予算（一般会計と特別会計）の大きい順で、
  *     特別会計から払う事業に印。予算の資料とのくらべ（ほぼ同じ／合わない）を一覧の下に1行で。くわしい説明と特別会計から払う事業の数は
@@ -108,6 +123,132 @@ const latestSpent = p => {
   for (let i = ys.length - 1; i >= 0; i--) if (ys[i][6] != null) return ys[i];
   return null;
 };
+
+/**
+ * 見えない「お知らせ」の欄（#ykSay。画面が変わったとき・「もっと見る」のあとに、読み上げソフトが読む文）に書かれた文を、ここから数える。
+ * 欄は画面の外枠にあり、同じ文書のあいだは残るので、見張りは文書ごとに1つ
+ */
+function spyOn(page) {
+  return page.evaluate(() => {
+    window.__said = [];
+    const el = document.getElementById('ykSay');
+    if (!el || el.__spied) return;
+    el.__spied = true;
+    new MutationObserver(() => window.__said.push(el.textContent.trim())).observe(el, { childList: true, characterData: true, subtree: true });
+  });
+}
+const saidOn = page => page.evaluate(() => (window.__said || []).filter(Boolean));
+
+/**
+ * 読み上げの欄（role="status"・role="alert"・aria-live の要素。#ykSay も）の文が変わるたびに、ここから控える（0件のまま打ち続けても、
+ * 打つたびに同じ文を読み上げつづけないか）。見張りは文書ごとに1つで、呼ぶたびに控えを空にする。1回の書きかえで記録が2つ来ても、
+ * 同じ欄の同じ文は1つに数える（#ykSay は、同じ文を続けて読むとき、終わりの見えない空白を付けたり外したりするので、2回読めば2つ）
+ */
+const LIVE = '[role="status"], [role="alert"], [role="log"], [aria-live]';
+const spyLive = page =>
+  page.evaluate(LIVE => {
+    window.__live = [];
+    if (window.__liveSpy) return;
+    window.__liveSpy = true;
+    new MutationObserver(records => {
+      for (const r of records) {
+        const el = r.target.nodeType === 1 ? r.target : r.target.parentElement;
+        const host = el && el.closest(LIVE);
+        const raw = host ? host.textContent : '';
+        const last = window.__live[window.__live.length - 1];
+        if (raw.trim() && !(last && last.host === host && last.raw === raw)) window.__live.push({ host, raw });
+      }
+    }).observe(document.body, { subtree: true, childList: true, characterData: true });
+  }, LIVE);
+const liveLog = page => page.evaluate(() => window.__live.map(x => ({ at: x.host.id || String(x.host.className), text: x.raw.trim() })));
+
+/**
+ * 1つのファイル（pattern）への返事を、こわす（fail）・止めておく（hold）・そのまま通す（pass）。whenHeld は、止めた返事が来るまで待ち、
+ * release は、止めた返事を流して、それからは通す（「もう一度読み込む」のあいだの様子を、時間に頼らずに見る）
+ */
+async function gateFile(context, pattern) {
+  const g = { mode: 'fail', held: [], waiters: [] };
+  await context.route(pattern, route => {
+    if (g.mode === 'fail') return route.abort();
+    if (g.mode === 'pass') return route.continue();
+    g.held.push(route);
+    for (const f of g.waiters.splice(0)) f();
+    return undefined;
+  });
+  g.whenHeld = () => (g.held.length ? Promise.resolve() : new Promise(r => g.waiters.push(r)));
+  g.release = async () => {
+    g.mode = 'pass';
+    for (const r of g.held.splice(0)) await r.continue();
+  };
+  return g;
+}
+
+/**
+ * 読めなかった箱（box）の「もう一度読み込む」を、キーボードで押す（フォーカスして Enter）。返事を止めておくあいだの様子（during）と、
+ * 返事を流して中身（ready）が出たあとのフォーカス（after）を返す。押してから出るまで、描き終わりごとにフォーカスを見て、
+ * 本文の外（body）にあった回数（atBody）を数える
+ */
+async function retryByKey(page, g, box, ready) {
+  g.mode = 'hold';
+  // 見張りは、ボタンにフォーカスしてから始める（開いたばかりの画面では、それまでフォーカスは body にある）
+  await page.locator(`${box} button:has-text("もう一度読み込む")`).focus();
+  await page.evaluate(() => {
+    window.__atBody = 0;
+    window.__bodyWatch = true;
+    const look = () => {
+      if (!window.__bodyWatch) return;
+      if (document.activeElement === document.body || !document.activeElement) window.__atBody++;
+      requestAnimationFrame(look);
+    };
+    look();
+  });
+  await page.keyboard.press('Enter');
+  await g.whenHeld();
+  // 古い作り（読み込み中の形に入れかえる）では箱が消えるので、待つのは長くて5秒（ここで決めるのは、下の確かめ）
+  await page.waitForFunction(sel => { const b = document.querySelector(sel); return !!b && b.getAttribute('aria-busy') === 'true'; }, box, { timeout: 5000 }).catch(() => undefined);
+  const during = await page.evaluate(sel => {
+    const b = document.querySelector(sel);
+    return { onBox: !!b && document.activeElement === b, text: b ? b.textContent.trim() : '' };
+  }, box);
+  await g.release();
+  await page.waitForSelector(ready);
+  const after = await page.evaluate(() => {
+    window.__bodyWatch = false;
+    const a = document.activeElement;
+    return { tag: a ? a.tagName : null, text: a ? a.textContent.trim().slice(0, 40) : '', atBody: window.__atBody };
+  });
+  return { during, after };
+}
+
+/**
+ * 見出し（h2）の名前が題だけか。読み上げソフトに渡る名前（中のことばのボタンとのあいだに入る空白は除いて比べる）が names のどれかに、
+ * ちょうど一致する見出しが1つずつあり、root の中のどの h2 にも、補いの一言（small）や「すべて見る」を入れていない（補いの一言は、見出しの横に置く）
+ */
+async function titleOnly(page, root, names) {
+  const inner = await page.locator(`${root} h2 :is(small, .sec-more)`).count();
+  const heads = page.locator(root).getByRole('heading', { level: 2 });
+  const all = [];
+  for (let i = 0; i < (await heads.count()); i++) {
+    const m = /^- heading "(.*)" \[level=2\]/.exec(await heads.nth(i).ariaSnapshot());
+    all.push(m ? m[1] : '');
+  }
+  const bare = all.map(s => s.replace(/\s+/g, ''));
+  const found = {};
+  for (const name of names) found[name] = bare.filter(s => s === name).length;
+  return { ok: inner === 0 && names.every(n => found[n] === 1), inner, found, all };
+}
+
+/**
+ * 新しいタブで開くリンクが、そのことを読み上げの名前で伝えているか。root の中の見えている target="_blank" のリンクと、
+ * 名前（aria-label か中の文。読み上げソフトに渡る名前）に「新しいタブで開きます」を含むリンクの数を比べる
+ */
+async function newTabSaid(page, root) {
+  const all = page.locator(`${root} a[target="_blank"]:visible`);
+  const n = await all.count();
+  const said = await page.locator(root).getByRole('link', { name: /（新しいタブで開きます）/ }).count();
+  const names = await all.evaluateAll(as => as.map(a => a.getAttribute('aria-label') || a.textContent.trim()));
+  return { n, said, names };
+}
 
 /**
  * 書体が届くまで待つ。書体は、最初の画面が使えるようになり、データの読み込みが落ち着いてから読む（src/main.tsx・App.tsx）。
@@ -264,6 +405,9 @@ async function run() {
       const closeDock = async () => {
         if (size.width < 1180 && (await page.locator('#shell.dock-open').count())) await page.click('.dock .icon-btn');
       };
+      // 見えない「お知らせ」の欄（#ykSay）に書かれた文を、ここから数える（画面が変わったときの読み上げは1回だけ）
+      const spySay = () => spyOn(page);
+      const said = () => saidOn(page);
 
       /* ---------- 全体の姿 ---------- */
       await page.goto(BASE + '#projects');
@@ -273,6 +417,35 @@ async function run() {
       check(where, '事業の数', figs.includes(num(index.totals.projects)), figs);
       check(where, '府省ごとの順位：はじめは8つ', (await page.locator('#pjRankM > li').count()) === Math.min(8, index.ministries.length));
       check(where, '主要経費ごとの順位：はじめは8つ', (await page.locator('#pjRankC > li').count()) === Math.min(8, index.categories.length));
+      const ovHeads = await titleOnly(page, '#v-projects', ['府省ごと', '主要経費ごと', 'すべての事業']);
+      check(where, '事業と支出先：見出しの名前は題だけ（補いの一言は見出しの横に）', ovHeads.ok && (await page.locator('#v-projects .pj-rank > .pj-sh > .pj-sh-n').count()) === 2, ovHeads);
+      // 公式のことば「主要経費」：順位の見出しと、えらぶ欄の名前で、押すと短い説明。欄の説明は読み上げでも
+      const descOf = loc => loc.evaluate(el => (document.getElementById(el.getAttribute('aria-describedby') || '') || {}).textContent || '');
+      const rankTerm = page.locator('#pjRankCH .pj-term');
+      const catSel = page.locator('.pj-sels select').nth(1);
+      const labelsShown = await page.locator('.pj-sels .f-l').first().evaluate(e => e.getBoundingClientRect().width > 2);
+      const selTermShown = await page.locator('.pj-sels .pj-term').isVisible();
+      const catTerm = {
+        rank: (await rankTerm.count()) === 1 ? [await rankTerm.innerText(), await descOf(rankTerm)] : null,
+        sel: [await page.getByRole('combobox', { name: '主要経費', exact: true }).count(), await descOf(catSel)],
+        labelsShown,
+        selTermShown,
+        // 見出しの「主要経費」と「ごと」のあいだ（1つのことばとして続けて読めるように、すきまを空けない）
+        gap: await page.locator('#pjRankCH').evaluate(h => {
+          const b = h.querySelector('.pj-term');
+          // 「ごと」の字（ことばのボタンのあとの、説明を入れた見えない要素のさらにあと）
+          const w = document.createTreeWalker(h, NodeFilter.SHOW_TEXT, { acceptNode: n => (n.textContent.trim() === 'ごと' ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_SKIP) });
+          const r = document.createRange();
+          r.selectNodeContents(w.nextNode());
+          return Math.round(r.getBoundingClientRect().left - b.getBoundingClientRect().right);
+        })
+      };
+      check(
+        where,
+        '主要経費：順位の見出し（「主要経費ごと」と続けて）と、えらぶ欄の名前で、押すと短い説明（欄の名前を見せない幅では、押すことばも出さない）',
+        !!catTerm.rank && catTerm.rank[0] === '主要経費' && catTerm.rank[1].includes('主要経費別分類') && catTerm.sel[0] === 1 && catTerm.sel[1].includes('主要経費別分類') && selTermShown === labelsShown && Math.abs(catTerm.gap) <= 1,
+        catTerm
+      );
       const firstRank = await page.locator('#pjRankM .pj-rank-n').first().innerText();
       check(where, '府省の順位は当初予算の大きい順', firstRank.startsWith(tidy(ministryRank[0].name)), firstRank);
       const allBtn = page.locator('.pj-rank:has(#pjRankM) .pj-all');
@@ -282,8 +455,15 @@ async function run() {
       check(where, 'たたむと8つ', (await page.locator('#pjRankM > li').count()) === 8 && (await allBtn.getAttribute('aria-expanded')) === 'false');
       check(where, '一覧は60件', (await page.locator('.pj-list > li').count()) === Math.min(60, lite.length));
       check(where, '「このデータについて」はたたんである', (await page.locator('details.pj-about').getAttribute('open')) === null);
-      const credit = await page.locator('#v-projects .pj-credit').innerText();
+      // 見えている文で比べる（読み上げだけの「新しいタブで開きます」は、出典のリンクの中にあることを別に確かめる）
+      const credit = await page.locator('#v-projects .pj-credit').evaluate(el => {
+        const c = el.cloneNode(true);
+        c.querySelectorAll('.sr').forEach(s => s.remove());
+        return c.textContent;
+      });
       check(where, '出典の1行', credit.includes(`出典：${index.source.name}（${index.source.url}）`) && credit.includes('加工'), credit);
+      const creditTab = await page.locator('#v-projects .pj-credit a[target="_blank"]').evaluateAll(as => as.map(a => a.querySelector('.sr') ? a.querySelector('.sr').textContent : ''));
+      check(where, '出典の1行：リンクは新しいタブで開くと伝える', creditTab.length === 1 && creditTab[0] === '（新しいタブで開きます）', creditTab);
       await noOverflow('#projects');
       await shot('projects');
       check(where, '数字の近くに出典（新しいタブ）', (await page.locator('.pj-figs-note a.srcl[target="_blank"]').count()) === 1 && (await page.locator('.pj-eyebrow a.pj-chip-a[target="_blank"]').count()) === 1);
@@ -383,13 +563,21 @@ async function run() {
       await page.evaluate(() => window.scrollBy(0, -80));
       const yBefore = await page.evaluate(() => Math.round(scrollY));
       const href = await target.getAttribute('href');
+      await spySay();
       await target.click();
       await page.waitForSelector('#v-project .pj-title');
       check(where, '事業を開く', (await page.evaluate(() => location.hash)) === href, href);
+      // 画面が変わったら：フォーカスは新しい画面の見出し（h1。スクロールは動かさない）、画面の名前を1回だけ読み上げる、次の Tab は本文の中
+      await page.waitForFunction(() => !!document.activeElement && document.activeElement.matches('#v-project h1'), null, { timeout: 10000 }).catch(() => undefined);
+      check(where, '事業を開くと、フォーカスはその画面の見出し（h1）', await page.evaluate(() => !!document.activeElement && document.activeElement.matches('#v-project h1')), await page.evaluate(() => document.activeElement && document.activeElement.outerHTML.slice(0, 80)));
+      check(where, '事業を開くと、画面の名前を1回だけ読み上げる', JSON.stringify(await said()) === JSON.stringify(['事業']), await said());
       const pid = href.replace('#project/', '');
       const pLite = lite.find(p => p.id === pid);
       check(where, '事業の名前', (await page.locator('#v-project .pj-title').innerText()) === tidy(pLite.n));
       check(where, '開いた事業は上から見せる', (await page.evaluate(() => scrollY)) === 0);
+      await page.keyboard.press('Tab');
+      const nextTab = await page.evaluate(() => ({ inMain: !!document.activeElement && !!document.activeElement.closest('#main'), tag: document.activeElement && document.activeElement.tagName }));
+      check(where, '見出しの次の Tab は、本文の中（上の帯へ戻らない）', nextTab.inMain && nextTab.tag !== 'H1', nextTab);
       check(where, 'パンくずに府省', (await page.locator('.pj-crumb a').last().getAttribute('href')) === '#projects/' + paramsArg({ m: pLite.m }));
       check(where, '大きく出す数字', (await page.locator('.pj-keys .pj-figs > div').count()) >= 1);
       const firstPayee = page.locator('#v-project .pj-pg-a').first();
@@ -406,12 +594,17 @@ async function run() {
         await page.evaluate(() => history.back());
         await page.waitForSelector('#v-project .pj-title');
       } else check(where, '開いた事業に、法人番号のある支出先がある', false, pid);
+      await spySay();
       await page.evaluate(() => history.back());
       await page.waitForFunction(h => location.hash === h, listHash);
       await page.waitForSelector('.pj-list > li');
       await page.waitForTimeout(300);
       const yAfter = await page.evaluate(() => Math.round(scrollY));
       check(where, '一覧に戻ると、開く前の位置', Math.abs(yAfter - yBefore) <= 40, { yBefore, yAfter });
+      // 「戻る」で一覧に来たら、フォーカスは開いた事業の行（スクロールは動かさない）。画面の名前を1回だけ読み上げる
+      await page.waitForFunction(h => !!document.activeElement && document.activeElement.getAttribute('href') === h, href, { timeout: 10000 }).catch(() => undefined);
+      check(where, '「戻る」で一覧に来ると、フォーカスは開いた事業の行', (await page.evaluate(() => document.activeElement && document.activeElement.getAttribute('href'))) === href, { want: href, got: await page.evaluate(() => document.activeElement && document.activeElement.outerHTML.slice(0, 80)) });
+      check(where, '「戻る」で一覧に来ると、画面の名前を1回だけ読み上げる', JSON.stringify(await said()) === JSON.stringify(['事業と支出先']), await said());
       const visible = await page.evaluate(h => {
         const a = document.querySelector(`a.pj-row[href="${h}"]`);
         const b = a && a.getBoundingClientRect();
@@ -482,7 +675,7 @@ async function run() {
         .filter(p => p.m === m0.id && p.q != null)
         .sort((a, b) => b.q - b.b - (a.q - a.b) || (a.id < b.id ? -1 : 1));
       check(where, '要求の増える額が大きい順', (await page.locator('.pj-list a.pj-row').first().getAttribute('href')) === '#project/' + req[0].id);
-      check(where, '並べ方の名前は「増える額」', (await page.locator('.pj-res-h .sec-h small').innerText()).includes('増える額が大きい順'));
+      check(where, '並べ方の名前は「増える額」', (await page.locator('.pj-res-h .pj-sh-n').innerText()).includes('増える額が大きい順'));
       const reqX = await page.locator('.pj-list .pj-row-x').first().innerText();
       check(where, '行には、今年度からの増える額（と割合）', /^今年度より [+−±]/.test(reqX) && /（.+）$/.test(reqX), reqX);
       const shown0 = await page.locator('.pj-list > li').count();
@@ -495,6 +688,8 @@ async function run() {
       await page.waitForSelector('#v-projects .pj-list a.pj-row[href^="#payee/"]');
       check(where, '支出先：法人の数', (await sumCount()) === payees.items.length);
       check(where, '支出先：はじめは支出額の大きい順', (await page.locator('.pj-list .pj-row-n').first().innerText()) === tidy(corps[0].n));
+      const tabHeads = await titleOnly(page, '#v-projects', ['支出額の大きい支出先']);
+      check(where, '支出先のタブ：見出しの名前は題だけ（並べ方の一言は見出しの横に）', tabHeads.ok && (await page.locator('.pj-res-h .pj-sh-n').innerText()) === '記載された支出額の合計の大きい順', tabHeads);
       await page.locator('#pjQ').fill('三菱重工');
       await page.waitForFunction(() => /q=/.test(location.hash));
       await page.waitForTimeout(200);
@@ -546,6 +741,62 @@ async function run() {
       check(where, '表は、図と同じ列（年度・使えたお金・使ったお金・執行率）が先で、横にずらさず見える', firstCols.map(c => c.t).join() === '年度,使えたお金,使ったお金,執行率' && firstCols.every(c => c.inside), firstCols);
       const sheet = page.locator('.pj-links a[href^="https://rssystem.go.jp/"]');
       check(where, '公式のシートへのリンク（新しいタブ）', (await sheet.count()) === 1 && (await sheet.getAttribute('target')) === '_blank');
+      const pjTabs = await newTabSaid(page, '#v-project');
+      // 公式のことば（予算事業ID・主要経費・事業区分・進め方）：押す・フォーカスで短い説明。読み上げでは、ことばの説明として読む
+      const headTerms = await page.locator('#v-project .pj-head .pj-term').evaluateAll(bs =>
+        bs.map(b => ({ t: b.textContent.trim(), d: (document.getElementById(b.getAttribute('aria-describedby') || '') || {}).textContent || '' }))
+      );
+      const termOf = t => headTerms.find(x => x.t === t) || { d: '' };
+      // 実施方法の値（「分担金・拠出金」は中に「・」を含むので、シートの値の一覧から拾う）
+      const methodsText = (await page.locator('#v-project .pj-kind', { hasText: '進め方' }).innerText()).split('：')[1] || '';
+      const methodsShown = ['直接実施', '補助', '負担', '交付', '分担金・拠出金', 'その他'].filter(m => methodsText.includes(m));
+      const kindTerm = headTerms.find(x => /事業$/.test(x.t)) || { t: '', d: '' };
+      check(
+        where,
+        '事業：公式のことばには、公式の説明から書いた短い説明（この事業の値の説明だけ）',
+        termOf('予算事業ID').d.includes('年度をまたいで同じ事業をつなぐ') &&
+          termOf('主要経費').d.includes('主要経費別分類') &&
+          methodsShown.length > 0 &&
+          methodsShown.every(m => termOf('進め方').d.includes(`${m}：`)) &&
+          !!kindTerm.t &&
+          kindTerm.d.includes(`${kindTerm.t}：`) &&
+          (await page.locator('#v-project .pj-cat[title]').count()) === 0,
+        { headTerms, methodsShown }
+      );
+      const tipNow = () =>
+        page.evaluate(() => {
+          const t = document.querySelector('.tip');
+          if (!t || t.hidden) return null;
+          const r = t.getBoundingClientRect();
+          return { b: t.querySelector('b').textContent, s: t.querySelector('span').textContent, inView: r.left >= 0 && r.right <= innerWidth && r.top >= 0 && r.bottom <= innerHeight };
+        });
+      // 描画を2回待つ（ことばまでページが動いたときの知らせ（scroll）は、次の描画で届く。届いたあとも出ているか）
+      const twoFrames = () => page.evaluate(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))));
+      const toEnd = () => page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+      // ページの下にいるところから、ことばを押す・フォーカスする（ページが動く）
+      await toEnd();
+      await page.locator('#v-project .pj-meta .pj-term').click();
+      await twoFrames();
+      const tipTap = await tipNow();
+      await page.keyboard.press('Escape');
+      await twoFrames();
+      const tipEsc = await tipNow();
+      await toEnd();
+      await page.locator('#v-project .pj-tags .pj-term').first().focus();
+      await twoFrames();
+      const tipFocus = await tipNow();
+      await page.evaluate(() => document.activeElement && document.activeElement.blur());
+      await twoFrames();
+      const tipBlur = await tipNow();
+      check(
+        where,
+        '事業：ことばを押すと説明が画面の中に出て、Esc で消える。フォーカスでも出て、外れると消える（ことばまでページが動いたあとも出たまま）',
+        !!tipTap && tipTap.b === '予算事業ID' && tipTap.s.includes('年度をまたいで') && tipTap.inView && tipEsc === null && !!tipFocus && tipFocus.b === '主要経費' && tipFocus.inView && tipBlur === null,
+        { tipTap, tipEsc, tipFocus, tipBlur }
+      );
+      const pjHeads = await titleOnly(page, '#v-project', ['お金のゆくえ', '支出先', '予算と執行の推移']);
+      check(where, '事業：見出しの名前は題だけ（年度・件数・目盛りの一言は見出しの横に）', pjHeads.ok && (await page.locator('#v-project .pj-sh-n').count()) === 3, pjHeads);
+      check(where, '事業：新しいタブで開くリンクは、どれもそう伝える', pjTabs.n >= 3 && pjTabs.said === pjTabs.n, pjTabs);
       check(where, '「この事業名でさがす」', ((await page.locator('.pj-links a[href^="#search/"]').getAttribute('href')) || '').length > 8);
       check(where, 'お金のゆくえ：3本の横棒', (await page.locator('.pj-flow .pj-fb').count()) === 3);
       check(where, 'お金のゆくえ：3本目の端にも金額と、使ったお金に対する割合', /\d/.test(await page.locator('.pj-flow .pj-fb').nth(2).locator('.pj-fb-v').innerText()) && /使ったお金の[\d.]+%/.test(await page.locator('.pj-flow .pj-fb').nth(2).locator('.pj-fb-l').innerText()));
@@ -580,6 +831,8 @@ async function run() {
         if (p.sheet) {
           const link = warn.locator(`a[href="${p.sheet}"]`);
           check(where, '数字が合わない事業：その知らせから公式のシートへ1回で（新しいタブ）', (await link.count()) === 1 && (await link.getAttribute('target')) === '_blank');
+          const unTabs = await newTabSaid(page, '#v-project');
+          check(where, '数字が合わない事業：新しいタブで開くリンクは、どれもそう伝える', unTabs.n >= 3 && unTabs.said === unTabs.n, unTabs);
         }
         check(
           where,
@@ -603,7 +856,7 @@ async function run() {
         const others = yr.flat().filter(x => !x.doubt);
         check(where, '数字が合わない事業：推移の目盛りは、合わない年度の執行額で決めない', doubtBars.length >= 1 && doubtBars.every(x => x.h <= 1.01) && Math.max(...others.map(x => x.h)) > 0.9, yr);
         // 凡例の「いちばん上で止めています」は、止めた年度があるときだけ
-        const legend = await page.locator('#pjYearH ~ .pj-legend').innerText();
+        const legend = await page.locator('.pj-sh:has(#pjYearH) ~ .pj-legend').innerText();
         check(where, '数字が合わない事業：推移の凡例は、止めたときだけ「いちばん上で止めています」', legend.includes('数字が合わない年度') && legend.includes('いちばん上で止めています') === yearScale(p).capped, { id: p.id, legend });
         await page.locator('.pj-tbl summary').click();
         const tblText = await page.locator('.pj-tbl').innerText();
@@ -616,7 +869,7 @@ async function run() {
         const p = picks.doubtShown;
         await go('project/' + p.id);
         await page.waitForSelector('#v-project .pj-years');
-        const legend = await page.locator('#pjYearH ~ .pj-legend').innerText();
+        const legend = await page.locator('.pj-sh:has(#pjYearH) ~ .pj-legend').innerText();
         check(where, '合わない年度が目盛りの中に収まる事業：凡例は「数字が合わない年度」だけ', legend.includes('数字が合わない年度') && !legend.includes('いちばん上で止めています'), { id: p.id, legend });
         const yr = await page.evaluate(() => [...document.querySelectorAll('.pj-yr-b i.pj-doubt')].map(i => i.getBoundingClientRect().height / i.parentElement.getBoundingClientRect().height));
         check(where, '合わない年度が目盛りの中に収まる事業：その横棒は、いちばん上より低い', yr.length >= 1 && yr.every(h => h < 0.999), { id: p.id, yr });
@@ -632,14 +885,14 @@ async function run() {
       if (picks.namesOnly) {
         await go('project/' + picks.namesOnly.id);
         await page.waitForSelector('#v-project .pj-title');
-        const head = await page.locator('#pjPayH').innerText();
+        const head = await page.locator('.pj-sh:has(#pjPayH)').innerText();
         const amounts = await page.locator('.pj-pg-v').allInnerTexts();
         check(where, '支出先の金額がどれも0の事業：年度も0円も出さない', !head.includes('年度') && head.includes('金額の記載なし') && amounts.every(a => !/0円/.test(a)), { id: picks.namesOnly.id, head, amounts: amounts.slice(0, 3) });
       }
       if (picks.noExecPaid) {
         await go('project/' + picks.noExecPaid.id);
         await page.waitForSelector('#v-project .pj-title');
-        const head = await page.locator('#pjPayH').innerText();
+        const head = await page.locator('.pj-sh:has(#pjPayH)').innerText();
         check(where, '支出先の年度の執行額が無い事業：その年度の支払いとは書かない', !head.includes('年度') && (await page.locator('.pj-pg-v > small').count()) === 0, { id: picks.noExecPaid.id, head });
       }
       if (picks.multiCat) {
@@ -693,8 +946,34 @@ async function run() {
       check(where, '支出先：事業は出している金額の大きい順', paid.map(yenOf).every((v, i, a) => i === 0 || a[i - 1] >= v), paid);
       check(where, '支出先：事業ごとに公式のシートへ（新しいタブ）', (await page.locator('.pj-pp a.pj-pp-s[target="_blank"]').count()) === (await page.locator('.pj-pp-v').count()));
       check(where, '支出先：数字の近くに出典', (await page.locator('#v-payee .pj-keys a.srcl[target="_blank"]').count()) === 1);
+      const pyTabs = await newTabSaid(page, '#v-payee');
+      const pyHeads = await titleOnly(page, '#v-payee', ['支払った事業']);
+      check(where, '支出先：見出しの名前は題だけ（並べ方の一言は見出しの横に）', pyHeads.ok && (await page.locator('#v-payee .pj-sh-n').innerText()).length > 0, pyHeads);
+      check(where, '支出先：新しいタブで開くリンクは、どれもそう伝える', pyTabs.n >= 3 && pyTabs.said === pyTabs.n, pyTabs);
       await noOverflow('#payee');
       await shot('payee');
+
+      // 出しきれない記載がある法人：その数と、次の行き先（公式のサイトの「シート検索」。支出先名でさがせる）を1回で。新しいタブで開くと伝える
+      const many = corps.find(c => c.id === '8010401050387') || corps.find(c => c.k > 20 && new Set(c.p).size >= 5);
+      if (many) {
+        await go('payee/' + many.id);
+        await page.waitForSelector('#pyProjH');
+        const note = page.locator('#v-payee .pj-more-note');
+        const noteText = (await note.count()) ? await note.innerText() : '';
+        const next = note.locator('a[href="https://rssystem.go.jp/project"]');
+        check(
+          where,
+          '支出先：出しきれない記載は、数と、公式の「シート検索」への道（新しいタブ）',
+          noteText.includes(`全部で${num(many.k)}件`) &&
+            noteText.includes('「シート検索」で、支出先名からさがせます') &&
+            (await next.count()) === 1 &&
+            (await next.getAttribute('target')) === '_blank' &&
+            (await note.getByRole('link', { name: /シート検索を開く.*（新しいタブで開きます）/ }).count()) === 1,
+          { corp: many.id, k: many.k, noteText }
+        );
+        await noOverflow('#payee（出しきれない記載）');
+        await shot('payee-more');
+      } else check(where, 'データに、出しきれない記載のある法人がある', false);
 
       // 金額が0の記載：事業の画面と同じく「0円」と出さず、横棒も付けない。2つの画面で同じ行の言い方がそろう
       const ppOf = id => page.locator(`.pj-pp:has(a.pj-pp-n[href="#project/${id}"])`);
@@ -724,7 +1003,8 @@ async function run() {
         check(where, '支出先：合計が0なら「金額の記載なし」、年度を付けない', f.dd.includes('金額の記載なし') && !f.dt.includes('年度') && !/円/.test(f.dd), { corp: c.id, ...f });
         const main = await page.locator('#v-payee').innerText();
         check(where, '支出先：合計が0の法人の画面に「0円」が無い', !/(^|[^\d,.])0円/.test(main), c.id);
-        check(where, '支出先：合計が0の法人では「支出額の大きい順」と書かない', !(await page.locator('#pyProjH').innerText()).includes('大きい順'), await page.locator('#pyProjH').innerText());
+        const pyHead = await page.locator('.pj-sh:has(#pyProjH)').innerText();
+        check(where, '支出先：合計が0の法人では「支出額の大きい順」と書かない', pyHead.startsWith('支払った事業') && !pyHead.includes('大きい順'), pyHead);
         if (p && !p.payees.some(x => x.amount > 0) && !p.payees.some(x => x.corp === c.id)) {
           const na = await ppOf(p.id).innerText();
           check(where, '支出先がどれも0の事業では「上位10件に入っていない」と言わない', !na.includes('大きい') && na.includes('金額の記載はありません'), { corp: c.id, project: p.id, na });
@@ -763,8 +1043,41 @@ async function run() {
       /* ---------- キーボード ---------- */
       await page.goto(BASE + '#projects');
       await page.waitForSelector('#v-projects .pj-over .pj-figs');
+      // 「本文へ」：開いたページの最初の Tab で止まり、フォーカスしたときだけ見える（サイトの色：ヘッダーと同じ地に、強調の色の字）。
+      // 押すと、アドレスも履歴もそのままで、画面の見出し（画面が変わったときのフォーカスと同じ所）へ。次の Tab は本文の中。
+      // 同じ文書の中でアドレスだけ変えると、画面が変わったときのフォーカスが本文に置かれるので、読み込み直して、文書のはじめから Tab する
+      await page.reload();
+      await page.waitForSelector('#v-projects .pj-over .pj-figs');
       await closeDock();
-      let reached = false;
+      const hiddenSkip = await page.evaluate(() => { const a = document.querySelector('a.skip'); const r = a && a.getBoundingClientRect(); return a ? { w: Math.round(r.width), h: Math.round(r.height) } : null; });
+      check(where, '「本文へ」は、フォーカスするまで見えない', !!hiddenSkip && hiddenSkip.w <= 1 && hiddenSkip.h <= 1, hiddenSkip);
+      await page.keyboard.press('Tab');
+      const skip = await page.evaluate(() => {
+        const a = document.activeElement;
+        const r = a.getBoundingClientRect();
+        const cs = getComputedStyle(a);
+        const hdr = getComputedStyle(document.querySelector('.hdr'));
+        // 強調の色（--accent）を、その場で測る
+        const probe = document.createElement('span');
+        probe.style.color = 'var(--accent)';
+        document.body.append(probe);
+        const accent = getComputedStyle(probe).color;
+        probe.remove();
+        return { cls: a.className, text: a.textContent.trim(), w: Math.round(r.width), h: Math.round(r.height), top: Math.round(r.top), left: Math.round(r.left), right: Math.round(r.right), win: innerWidth, bg: cs.backgroundColor, hdrBg: hdr.backgroundColor, color: cs.color, outline: cs.outlineStyle, accent };
+      });
+      check(where, '最初の Tab は「本文へ」：画面の中に出て、フォーカスの枠が見える', skip.cls === 'skip' && skip.text === '本文へ' && skip.w >= 44 && skip.h >= 30 && skip.top >= 0 && skip.left >= 0 && skip.right <= skip.win && skip.outline === 'solid', skip);
+      check(where, '「本文へ」は、ヘッダーと同じ地の色に、強調の色の字', skip.bg === skip.hdrBg && skip.color === skip.accent, skip);
+      if (SHOTS) {
+        fs.mkdirSync(SHOTS, { recursive: true });
+        await page.screenshot({ path: path.join(SHOTS, `projects-skip-${size.name}-${scheme}.png`), clip: { x: 0, y: 0, width: size.width, height: 120 } });
+      }
+      const skipBefore = await page.evaluate(() => ({ hash: location.hash, len: history.length, y: Math.round(scrollY) }));
+      await page.keyboard.press('Enter');
+      const skipAfter = await page.evaluate(() => ({ hash: location.hash, len: history.length, y: Math.round(scrollY), h1: !!document.activeElement && document.activeElement.matches('#main h1'), text: document.activeElement && document.activeElement.textContent.trim() }));
+      check(where, '「本文へ」を押すと、アドレスも履歴もそのままで、画面の見出し（h1）へ', skipAfter.h1 && skipAfter.hash === skipBefore.hash && skipAfter.len === skipBefore.len, { skipBefore, skipAfter });
+      await page.keyboard.press('Tab');
+      check(where, '「本文へ」のあとの Tab は、本文の中', await page.evaluate(() => !!document.activeElement && !!document.activeElement.closest('#main') && !document.activeElement.matches('h1')), await page.evaluate(() => document.activeElement && document.activeElement.outerHTML.slice(0, 80)));
+      let reached = await page.evaluate(() => !!document.activeElement && document.activeElement.id === 'pjQ');
       for (let i = 0; i < 40 && !reached; i++) {
         await page.keyboard.press('Tab');
         reached = await page.evaluate(() => !!document.activeElement && document.activeElement.id === 'pjQ');
@@ -849,9 +1162,12 @@ async function run() {
           await c2.route('**/data/rs/**', r => r.fulfill({ status: 200, contentType: 'text/html', body: '<!doctype html><title>ゆくえ</title>' }));
         for (const h of ['projects', 'projects/tab=payees', 'project/000001', 'payee/' + corps[0].id]) {
           await p2.goto(absentBase + '#' + h);
+          // ファイルが無い（ページが返ってきた）ときも、見に来た人には「読み込めませんでした」と「もう一度読み込む」（運営の言い方は出さない）
           await p2.waitForSelector('.pj-fail');
-          const t = await p2.locator('.pj-fail h1').innerText();
-          check(where, `データが無いとき：${h}`, t.includes('まだ取り込まれていません'), t);
+          const t = await p2.locator('.pj-fail .lf-h').innerText();
+          const whole = await p2.locator('.pj-fail').innerText();
+          check(where, `データが無いとき：${h}`, /^(事業|支出先)のデータを読み込めませんでした$/.test(t) && !whole.includes('まだ取り込まれていません') && (await p2.locator('.pj-fail[role="status"] button:has-text("もう一度読み込む")').count()) === 1, whole);
+          check(where, `データが無いとき、一覧は節の大きさ（h2）、1件の画面は画面の大きさ（h1）：${h}`, (await p2.locator(`.pj-fail[data-lf="${h.startsWith('projects') ? 'section' : 'view'}"] ${h.startsWith('projects') ? 'h2' : 'h1'}.lf-h`).count()) === 1);
           check(where, `データが無いとき、ナビは使える：${h}`, (await p2.locator('.hdr').count()) === 1);
           const m = await p2.evaluate(() => ({ doc: document.documentElement.scrollWidth, win: innerWidth }));
           check(where, `データが無いとき、はみ出さない：${h}`, m.doc <= m.win, m);
@@ -898,7 +1214,26 @@ async function run() {
     await page.waitForSelector('#v-projects .pj-list > li');
     if (size.width < 1180 && (await page.locator('#shell.dock-open').count())) await page.click('.dock .icon-btn');
     const total = Number((await page.locator('.pj-sum b').first().innerText()).replace(/,/g, ''));
-    for (let i = 0; i < 3; i++) await pressMore();
+    // 指やマウスで押す：読んでいる所（スクロール）は動かさず、フォーカスは足した行の最初へ（見える所にある）。足した件数を1回だけ読み上げる
+    const frame = () => page.evaluate(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))));
+    await moreBtn().scrollIntoViewIfNeeded();
+    await frame();
+    const lastBefore = await page.locator('#v-projects .pj-list > li:last-child a.pj-row').getAttribute('href');
+    const yPress = await page.evaluate(() => Math.round(scrollY));
+    await spyOn(page);
+    await pressMore();
+    const byPointer = await page.evaluate(h => {
+      const a = document.activeElement;
+      const next = document.querySelector(`#v-projects a.pj-row[href="${h}"]`)?.closest('li')?.nextElementSibling?.querySelector('a.pj-row');
+      const r = a.getBoundingClientRect();
+      const top = document.querySelector('.hdr').getBoundingClientRect().bottom;
+      const tab = document.querySelector('.tabbar');
+      const bottom = tab && tab.getBoundingClientRect().height ? tab.getBoundingClientRect().top : innerHeight;
+      return { first: !!next && a === next, inView: r.top >= top - 1 && r.bottom <= bottom + 1, y: Math.round(scrollY) };
+    }, lastBefore);
+    check(where, '指やマウスで「もっと見る」：読んでいる所は動かず、フォーカスは足した行の最初（見える所）', byPointer.first && byPointer.inView && Math.abs(byPointer.y - yPress) <= 2, { ...byPointer, yPress });
+    check(where, '「もっと見る」：足した件数を1回だけ読み上げる', JSON.stringify(await saidOn(page)) === JSON.stringify(['60件を追加しました']), await saidOn(page));
+    for (let i = 0; i < 2; i++) await pressMore();
     check(where, '3回押すまで（240件まで）は、上を外さない', (await rowsNow()) === WINDOW && (await page.locator('#pjEarlier').count()) === 0 && (await label()) === `${num(total)}件のうち、${num(WINDOW)}件を表示しています`, await label());
     // 4回目：下に60件、上から60件を外す。押す前にいちばん下にあった行は、画面の同じ高さに残る
     const lastHref = await page.locator('#v-projects .pj-list > li:last-child a.pj-row').getAttribute('href');
@@ -921,20 +1256,39 @@ async function run() {
       await page.locator('#pjEarlier').scrollIntoViewIfNeeded();
       await page.screenshot({ path: path.join(SHOTS, `projects-window-${size.name}-${scheme}.png`) });
     }
-    // キーボード：「もっと見る」で Enter を押しつづけても、フォーカスはそのボタンのまま、置く行は240件まで
-    await moreBtn().focus();
+    // キーボード：「もっと見る」で Enter を押すと、フォーカスは足した行の最初へ移り（見える所にある。ボタンのままだと、足した行より後ろで、
+    // 押すたびに画面の外へ離れていく）、足した件数を1回だけ読み上げる。次の Tab は、足した2行目。
+    // 押しつづけるときは、Tab で進む人と同じく、ボタンへ戻ってから押す。置く行は240件まで
     let most = 0;
-    let kept = true;
+    const keyMoves = [];
     for (let i = 0; i < 6; i++) {
       const before = await label();
       const barsBefore = await barsNow();
+      const lastHref = await page.locator('#v-projects .pj-list > li:last-child a.pj-row').getAttribute('href');
+      await moreBtn().focus();
+      await spyOn(page);
       await page.keyboard.press('Enter');
       await page.waitForFunction(b => { const c = document.querySelector('#v-projects .pj-res > .feed-more:not(#pjEarlier) .cap'); return c && c.textContent !== b; }, before);
       sameBars(barsBefore, await barsNow(), `キーボード${i + 1}回目`);
       most = Math.max(most, await rowsNow());
-      kept = kept && (await page.evaluate(() => (document.activeElement && document.activeElement.textContent) || '')).startsWith('もっと見る');
+      const at = await page.evaluate(h => {
+        const a = document.activeElement;
+        const li = document.querySelector(`#v-projects a.pj-row[href="${h}"]`)?.closest('li');
+        const first = li?.nextElementSibling?.querySelector('a.pj-row');
+        const second = li?.nextElementSibling?.nextElementSibling?.querySelector('a.pj-row');
+        const r = a.getBoundingClientRect();
+        const top = document.querySelector('.hdr').getBoundingClientRect().bottom;
+        const tab = document.querySelector('.tabbar');
+        const bottom = tab && tab.getBoundingClientRect().height ? tab.getBoundingClientRect().top : innerHeight;
+        return { first: !!first && a === first, inView: r.top >= top - 1 && r.bottom <= bottom + 1, second: second ? second.getAttribute('href') : null };
+      }, lastHref);
+      const spoken = await saidOn(page);
+      await page.keyboard.press('Tab');
+      const tabbed = await page.evaluate(() => document.activeElement && document.activeElement.getAttribute('href'));
+      keyMoves.push({ ...at, said: spoken.join('/'), tab: !!at.second && tabbed === at.second });
     }
-    check(where, 'キーボードで6回押す：フォーカスは「もっと見る」のまま、置く行は240件まで', kept && most === WINDOW && (await label()) === `${num(total)}件のうち、421〜660件目を表示しています`, { kept, most, label: await label() });
+    const keyOk = keyMoves.every(m => m.first && m.inView && m.tab && m.said === '60件を追加しました');
+    check(where, 'キーボードで6回押す：フォーカスは毎回、足した行の最初（見える所）、次の Tab は足した2行目、読み上げは1回ずつ。置く行は240件まで', keyOk && most === WINDOW && (await label()) === `${num(total)}件のうち、421〜660件目を表示しています`, { keyMoves: keyMoves.filter(m => !(m.first && m.inView && m.tab && m.said === '60件を追加しました')), most, label: await label() });
     // 深いところから1件を開いて「戻る」：同じ範囲、同じ位置
     const deepRow = page.locator('#v-projects .pj-list > li').nth(150).locator('a.pj-row');
     await deepRow.scrollIntoViewIfNeeded();
@@ -950,6 +1304,8 @@ async function run() {
     const yBack = await page.evaluate(() => Math.round(scrollY));
     const backTop = await topOf(deepHref);
     check(where, '深いところから開いて「戻る」：同じ範囲（421〜660件目）、同じ位置、開いた行が見える', (await label()) === `${num(total)}件のうち、421〜660件目を表示しています` && Math.abs(yBack - yDeep) <= 40 && backTop != null && backTop >= 0 && backTop <= size.height, { label: await label(), yDeep, yBack, backTop });
+    await page.waitForFunction(h => !!document.activeElement && document.activeElement.getAttribute('href') === h, deepHref, { timeout: 10000 }).catch(() => undefined);
+    check(where, '深いところから開いて「戻る」：フォーカスは開いた行', (await page.evaluate(() => document.activeElement && document.activeElement.getAttribute('href'))) === deepHref, await page.evaluate(() => document.activeElement && document.activeElement.outerHTML.slice(0, 80)));
     // 「前の60件を見る」：上に60件、下から60件を外す。一覧の上の端は、画面の同じ高さ
     await page.locator('#pjEarlier').scrollIntoViewIfNeeded();
     const olTop = await page.evaluate(() => Math.round(document.querySelector('#v-projects .pj-list').getBoundingClientRect().top));
@@ -1034,6 +1390,373 @@ async function run() {
     await context.close();
   }
 
+  /* ---------- 履歴の項目ごとの範囲と位置：「戻る」「進む」・読み込み直しで、件数の行と、いちばん上に見えている行がそろう ---------- */
+  // 位置は、件数の行（出している範囲）と、上の帯のすぐ下に見えている行（とそのずれ）でくらべる（スクロールの量は、書体や幅で変わる）。
+  // スクロールしたあとは、2コマ待ってから離れる（スクロールの知らせが届いてから。読む人が離れるまでには、いつも届いている）
+  for (const [size, scheme] of [
+    [SIZES[1], 'light'],
+    [SIZES[0], 'dark']
+  ]) {
+    const where = `履歴の項目/${size.name}/${scheme}`;
+    console.log(`\n== ${where} ==`);
+    const { context, page, errors } = await newPage(size, scheme);
+    const CAP = '#v-projects .pj-res > .feed-more:not(#pjEarlier) .cap';
+    const label = () => page.locator(CAP).innerText().catch(() => '');
+    const pressMore = async () => {
+      const before = await label();
+      await page.locator('#v-projects .pj-res > .feed-more:not(#pjEarlier) .btn').click();
+      await page.waitForFunction(([sel, b]) => { const c = document.querySelector(sel); return c && c.textContent !== b; }, [CAP, before]);
+    };
+    const frame = () => page.evaluate(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))));
+    const closeDock = async () => {
+      if (size.width < 1180 && (await page.locator('#shell.dock-open').count())) await page.click('.dock .icon-btn');
+    };
+    // 上の帯のすぐ下に見えているもの：一覧の行ならその行き先、ほかは要素の名前と文のはじめ。ずれ（px）も。
+    // 待つ条件の中からも呼ぶので、文書ごとに window に置く（このサイトは文字列を実行しない：CSP の script-src 'self'）
+    await context.addInitScript(`window.__topSig = () => {
+      const band = document.querySelector('.hdr').getBoundingClientRect().bottom;
+      const main = document.getElementById('main');
+      const box = main.getBoundingClientRect();
+      for (let dy = 2; dy < 240; dy += 6) {
+        const el = document.elementFromPoint(box.left + box.width / 2, band + dy);
+        if (!el || !main.contains(el)) continue;
+        const row = el.closest('.pj-list > li');
+        const it = row || el.closest('li, tr, p, h1, h2, h3, dt, dd, button, a, section') || el;
+        const a = row && row.querySelector('a.pj-row');
+        const name = a ? a.getAttribute('href') : it.tagName + ':' + (it.textContent || '').replace(/\\s+/g, ' ').trim().slice(0, 24);
+        return { name, off: Math.round(it.getBoundingClientRect().top - band) };
+      }
+      return null;
+    };`);
+    const TOP = '__topSig()';
+    const place = async () => ({ label: await label(), top: await page.evaluate(TOP), hash: await page.evaluate(() => decodeURIComponent(location.hash)) });
+    // 前と同じ件数の行・同じ行が上に来るまで待つ（来なければ、そのまま失敗に数える）
+    const sameAs = async want => {
+      await page
+        .waitForFunction(
+          ([w, cap]) => {
+            const c = document.querySelector(cap);
+            if ((c ? c.textContent : '') !== w.label) return false;
+            const t = window.__topSig();
+            return !!t && !!w.top && t.name === w.top.name && Math.abs(t.off - w.top.off) <= 24;
+          },
+          [want, CAP],
+          { timeout: 20000 }
+        )
+        .catch(() => undefined);
+      const now = await place();
+      return { ok: now.label === want.label && !!now.top && !!want.top && now.top.name === want.top.name && Math.abs(now.top.off - want.top.off) <= 24, want, now };
+    };
+    // 上の帯（狭い幅では下のタブ）の「お金の流れ」で離れる。Playwright の click は、押す前に要素を見える所へ動かそうとして、
+    // 上に貼りついた帯のリンクでもページを数十px動かすことがある（人が押すときは動かない）ので、押した知らせだけを送る
+    const leaveByNav = async () => {
+      await page.locator('a[href="#flow"]:visible').first().dispatchEvent('click');
+      await page.waitForSelector('#v-flow');
+    };
+
+    await page.goto(BASE + '#projects/sort=rate');
+    await page.waitForSelector('#v-projects .pj-list > li');
+    await closeDock();
+    await fontsSettled(page);
+
+    // 1. 深いところ（181〜420件目）から、ナビで別の画面へ行き、「戻る」：同じ範囲、同じ行が上に
+    for (let i = 0; i < 6; i++) await pressMore();
+    await page.locator('#v-projects .pj-list > li').nth(150).scrollIntoViewIfNeeded();
+    await frame();
+    const left1 = await place();
+    await leaveByNav();
+    await page.goBack();
+    const r1 = await sameAs(left1);
+    check(where, 'ナビで離れて「戻る」：同じ範囲（181〜420件目）、いちばん上に見えている行も同じ', r1.ok && left1.label.includes('181〜420件目'), r1);
+    // フォーカスは、戻した位置で見えている所（開いた行が無いときは、見えている最初の行）。戻し終えてから置くので、置かれるのを待つ
+    await page.waitForFunction(() => !!document.activeElement && document.activeElement.matches('a.pj-row'), null, { timeout: 10000 }).catch(() => undefined);
+    check(where, 'ナビで離れて「戻る」：フォーカスは、戻した位置で見えている行', await page.evaluate(() => { const a = document.activeElement; if (!a || !a.matches('a.pj-row')) return false; const r = a.getBoundingClientRect(); return r.top >= document.querySelector('.hdr').getBoundingClientRect().bottom - 1 && r.bottom <= innerHeight; }), await page.evaluate(() => document.activeElement && document.activeElement.outerHTML.slice(0, 80)));
+
+    // 2. 1件を開いて「戻る」のあと、さらに4回押して（421〜660件目）、ナビで離れて「戻る」：前に読んだ範囲（181〜420件目）ではなく、いまの範囲。
+    // 1. の結果によらないよう、新しい項目で深くしなおす
+    await page.goto(BASE + '#flow');
+    await page.waitForSelector('#v-flow');
+    await page.goto(BASE + '#projects/sort=rate');
+    await page.waitForSelector('#v-projects .pj-list > li');
+    for (let i = 0; i < 6; i++) await pressMore();
+    const row = page.locator('#v-projects .pj-list > li').nth(150).locator('a.pj-row');
+    await row.scrollIntoViewIfNeeded();
+    await frame();
+    const atOpen = await place();
+    const openHref = await row.getAttribute('href');
+    await row.click();
+    await page.waitForSelector('#v-project .pj-title');
+    await page.goBack();
+    const r2a = await sameAs(atOpen);
+    await page.waitForFunction(h => !!document.activeElement && document.activeElement.getAttribute('href') === h, openHref, { timeout: 10000 }).catch(() => undefined);
+    check(where, '1件を開いて「戻る」：同じ範囲、同じ行が上に、フォーカスは開いた行', r2a.ok && (await page.evaluate(() => document.activeElement && document.activeElement.getAttribute('href'))) === openHref, r2a);
+    for (let i = 0; i < 4; i++) await pressMore();
+    await page.locator('#v-projects .pj-list > li').nth(200).scrollIntoViewIfNeeded();
+    await frame();
+    const left2 = await place();
+    await leaveByNav();
+    await page.goBack();
+    const r2 = await sameAs(left2);
+    check(where, 'そのあと押して深くしてから離れて「戻る」：いまの範囲（421〜660件目）と行（古い範囲を読まない）', r2.ok && left2.label.includes('421〜660件目'), r2);
+
+    // 3. 読み込み直す：同じ範囲、同じ行が上に（このタブに書いておいた位置）
+    await page.reload();
+    await page.waitForSelector('#v-projects .pj-list > li');
+    const r3 = await sameAs(left2);
+    check(where, '読み込み直す（深い一覧）：同じ範囲、同じ行が上に', r3.ok, r3);
+
+    // 3a. 位置と目印は、その履歴の項目（history.state の ykAt）にだけ書く。このタブの保存場所（sessionStorage）には何も書かず、
+    //     localStorage には、マイページが言う4つ（設定・申請の準備・「AIに聞く」を開いていたか・ウォッチ）のほかは書かない
+    const kept = () => page.evaluate(() => ({ session: Object.keys(sessionStorage), local: Object.keys(localStorage).filter(k => k.startsWith('yukue.')), at: !!(history.state && history.state.ykAt) }));
+    const k3 = await kept();
+    check(where, '読み込み直しで戻す位置は、履歴の項目にだけ書く（sessionStorage には何も書かない。localStorage は設定・申請の準備・AIに聞く・ウォッチだけ）', k3.at && k3.session.length === 0 && k3.local.every(k => ['yukue.profile', 'yukue.apps', 'yukue.dock', 'yukue.watch'].includes(k)), k3);
+    // マイページの「すべて消す」（2回押す）のあとも、読み込み直したあとも、このサイトのものは何も残らない（画面の説明「ほかにありません」「もうありません」のとおり）
+    await page.goto(BASE + '#me');
+    await page.waitForSelector('#v-me .fd-store');
+    await page.locator('#v-me .fd-store button[aria-describedby="fd-wipe-what"]').click();
+    await page.locator('#v-me .fd-store button[aria-describedby="fd-wipe-what"]').click();
+    await page.waitForFunction(() => /すべて消しました/.test(document.querySelector('#v-me .fd-store .f-save')?.textContent || ''), null, { timeout: 10000 }).catch(() => undefined);
+    const wiped = await kept();
+    await page.reload();
+    await page.waitForSelector('#v-me .fd-store');
+    await frame();
+    const wipedReload = await kept();
+    // 「すべて消す」は「AIに聞く」を開いていたかも消すので、狭い幅では欄がまた開く
+    await closeDock();
+    check(where, '「すべて消す」のあと：localStorage にも sessionStorage にも、このサイトのものは残らない。読み込み直したあとも', wiped.session.length === 0 && wiped.local.length === 0 && wipedReload.session.length === 0 && wipedReload.local.length === 0, { wiped, wipedReload });
+
+    // 3c. このタブの保存場所（sessionStorage）が使えない環境（サイトのデータを止める設定など）でも、読み込み直すと、範囲と位置がそろう
+    //     （位置は履歴の項目に書くので、どちらも戻る）
+    {
+      const nb = await newPage(size, scheme);
+      await nb.context.addInitScript(() => {
+        Object.defineProperty(window, 'sessionStorage', {
+          get() {
+            throw new DOMException('このページでは使えません', 'SecurityError');
+          }
+        });
+      });
+      await nb.context.addInitScript(`window.__topSig = ${await page.evaluate(() => window.__topSig.toString())};`);
+      const p = nb.page;
+      const nbPlace = async () => ({ label: await p.locator(CAP).innerText().catch(() => ''), top: await p.evaluate(() => window.__topSig()) });
+      await p.goto(BASE + '#projects/sort=rate');
+      await p.waitForSelector('#v-projects .pj-list > li');
+      if (size.width < 1180 && (await p.locator('#shell.dock-open').count())) await p.click('.dock .icon-btn');
+      await fontsSettled(p);
+      for (let i = 0; i < 6; i++) {
+        const before = await p.locator(CAP).innerText();
+        await p.locator('#v-projects .pj-res > .feed-more:not(#pjEarlier) .btn').click();
+        await p.waitForFunction(([sel, b]) => { const c = document.querySelector(sel); return c && c.textContent !== b; }, [CAP, before]);
+      }
+      await p.locator('#v-projects .pj-list > li').nth(150).scrollIntoViewIfNeeded();
+      await p.evaluate(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))));
+      const nbLeft = await nbPlace();
+      await p.reload();
+      await p.waitForSelector('#v-projects .pj-list > li');
+      await p
+        .waitForFunction(([w, cap]) => { const c = document.querySelector(cap); const t = window.__topSig(); return !!c && c.textContent === w.label && !!t && t.name === w.top.name && Math.abs(t.off - w.top.off) <= 24; }, [nbLeft, CAP], { timeout: 20000 })
+        .catch(() => undefined);
+      const nbNow = await nbPlace();
+      check(where, 'sessionStorage が使えなくても、読み込み直すと同じ範囲（181〜420件目）、同じ行が上に', nbLeft.label.includes('181〜420件目') && nbNow.label === nbLeft.label && !!nbNow.top && !!nbLeft.top && nbNow.top.name === nbLeft.top.name && Math.abs(nbNow.top.off - nbLeft.top.off) <= 24, { nbLeft, nbNow });
+      check(where, 'コンソールのエラーがない（sessionStorage が使えない）', nb.errors.length === 0, nb.errors.slice(0, 5));
+      await nb.context.close();
+    }
+
+    // 3b. 書体が届く前に戻すとき（初めて開いたときのまま：書体は、戻したあとに届き、行の高さが変わる）。離れたときは書体が入っていて、
+    //     戻した直後は代わりの書体なので、位置だけでは別の行になる。同じ行を上に合わせ、書体が届いたあとも、その行のまま。
+    //     この確かめだけ 'first-visit'（書体が届く時期そのものを見るため）。測るのは、どちらも書体がそろってから
+    {
+      const fv = await newPage(size, scheme, BASE, 'first-visit');
+      await fv.context.addInitScript(`window.__topSig = ${await page.evaluate(() => window.__topSig.toString())};`);
+      const p = fv.page;
+      const fontsIn = () =>
+        p.waitForFunction(() => !!document.querySelector('link[href*="fonts-"]') && document.fonts.status === 'loaded' && [...document.fonts].some(f => f.status === 'loaded'), null, { timeout: 30000 });
+      const fvPlace = async () => ({ label: await p.locator(CAP).innerText().catch(() => ''), top: await p.evaluate(() => window.__topSig()) });
+      await p.goto(BASE + '#projects/sort=rate');
+      await p.waitForSelector('#v-projects .pj-list > li');
+      if (size.width < 1180 && (await p.locator('#shell.dock-open').count())) await p.click('.dock .icon-btn');
+      for (let i = 0; i < 6; i++) {
+        const before = await p.locator(CAP).innerText();
+        await p.locator('#v-projects .pj-res > .feed-more:not(#pjEarlier) .btn').click();
+        await p.waitForFunction(([sel, b]) => { const c = document.querySelector(sel); return c && c.textContent !== b; }, [CAP, before]);
+      }
+      await fontsIn();
+      await p.locator('#v-projects .pj-list > li').nth(150).scrollIntoViewIfNeeded();
+      await p.evaluate(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))));
+      const fvLeft = await fvPlace();
+      await p.reload();
+      await p.waitForSelector('#v-projects .pj-list > li');
+      await fontsIn();
+      await p
+        .waitForFunction(([w, cap]) => { const c = document.querySelector(cap); const t = window.__topSig(); return !!c && c.textContent === w.label && !!t && t.name === w.top.name && Math.abs(t.off - w.top.off) <= 24; }, [fvLeft, CAP], { timeout: 20000 })
+        .catch(() => undefined);
+      await p.evaluate(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))));
+      const fvNow = await fvPlace();
+      check(where, '読み込み直す（書体が届く前に戻す）：同じ範囲、同じ行が上に。書体が届いたあとも', fvNow.label === fvLeft.label && !!fvNow.top && !!fvLeft.top && fvNow.top.name === fvLeft.top.name && Math.abs(fvNow.top.off - fvLeft.top.off) <= 24, { fvLeft, fvNow });
+      check(where, 'コンソールのエラーがない（書体が届く前に戻す）', fv.errors.length === 0, fv.errors.slice(0, 5));
+      await fv.context.close();
+    }
+
+    // 4. 一覧の中の「戻る」「進む」（全体の姿の府省の横棒で条件をえらぶ）：深くしてから横棒まで戻って押し、「戻る」で範囲も位置も、「進む」でも
+    await page.goto(BASE + '#projects');
+    await page.waitForSelector('#v-projects .pj-over .pj-figs');
+    for (let i = 0; i < 5; i++) await pressMore();
+    await page.locator('#v-projects .pj-list > li').nth(150).scrollIntoViewIfNeeded();
+    await frame();
+    const bar = page.locator('#pjRankM .pj-rank-row').nth(1);
+    await bar.scrollIntoViewIfNeeded();
+    await frame();
+    const left4 = await place();
+    await bar.click();
+    await page.waitForFunction(() => /#projects\/m=/.test(location.hash));
+    await page.waitForFunction(() => !!document.activeElement && document.activeElement.matches('.pj-res-h .sec-h'), null, { timeout: 5000 }).catch(() => undefined);
+    await frame();
+    const there4 = await place();
+    await page.goBack();
+    const r4 = await sameAs(left4);
+    check(where, '一覧の中の「戻る」（府省の横棒でえらんだあと）：えらぶ前の範囲（121〜360件目）、同じ所が上に', r4.ok && left4.label.includes('121〜360件目'), r4);
+    await page.goForward();
+    const r4f = await sameAs(there4);
+    check(where, '一覧の中の「進む」：えらんだ府省の一覧の、離れたときの所', r4f.ok && there4.hash.includes('m='), r4f);
+    // 支出先のタブでも同じ（深くしてから、上のタブで「事業」へ行き、「戻る」）
+    await page.goto(BASE + '#projects/tab=payees');
+    await page.waitForSelector('#v-projects .pj-list a.pj-row[href^="#payee/"]');
+    for (let i = 0; i < 5; i++) await pressMore();
+    await page.locator('#v-projects .pj-list > li').nth(150).scrollIntoViewIfNeeded();
+    await frame();
+    const tabBtn = page.locator('.pj-tabs button').first();
+    await tabBtn.scrollIntoViewIfNeeded();
+    await page.evaluate(() => window.scrollBy(0, -40));
+    await frame();
+    const left5 = await place();
+    await tabBtn.click();
+    await page.waitForFunction(() => !/tab=payees/.test(location.hash));
+    await page.waitForSelector('#v-projects .pj-list a.pj-row[href^="#project/"]');
+    await page.goBack();
+    const r5 = await sameAs(left5);
+    check(where, '支出先のタブ：上のタブで離れて「戻る」：同じ範囲（121〜360件目）、同じ所が上に', r5.ok && left5.label.includes('121〜360件目'), r5);
+
+    // 5. 長い1件の画面（事業）を下まで読んで読み込み直す：同じ所が上に
+    const longId = (picks.exceed || picks.multiCat || lite[0]).id;
+    await page.goto(BASE + '#project/' + longId);
+    await page.waitForSelector('#v-project .pj-title');
+    await page.waitForSelector('#v-project .pj-flow');
+    await fontsSettled(page);
+    await page.evaluate(() => window.scrollTo(0, Math.round((document.documentElement.scrollHeight - innerHeight) * 0.6)));
+    await frame();
+    const left6 = await place();
+    await page.reload();
+    await page.waitForSelector('#v-project .pj-title');
+    await page
+      .waitForFunction(w => { const t = window.__topSig(); return !!t && t.name === w.top.name && Math.abs(t.off - w.top.off) <= 24; }, left6, { timeout: 20000 })
+      .catch(() => undefined);
+    const now6 = await place();
+    check(where, '長い1件の画面で読み込み直す：同じ所が上に', left6.top && now6.top && now6.top.name === left6.top.name && Math.abs(now6.top.off - left6.top.off) <= 24 && (await page.evaluate(() => scrollY)) > 400, { left6, now6 });
+
+    // 6. 日本語の変換：変換しているあいだは絞り込まず、アドレスも読み上げも変えない。決めたら1回で絞り込み、件数を1回だけ読み上げる
+    await page.goto(BASE + '#projects');
+    await page.waitForSelector('#v-projects .pj-over .pj-figs');
+    const cdp = await context.newCDPSession(page);
+    await page.locator('#pjQ').focus();
+    await spyOn(page);
+    const sumNow = async () => Number((await page.locator('.pj-sum b').first().innerText()).replace(/,/g, ''));
+    const imeBefore = { hash: await page.evaluate(() => location.hash), len: await page.evaluate(() => history.length), sum: await sumNow() };
+    const steps = [];
+    for (const t of ['こ', 'こそ', 'こそだ', 'こそだて', '子育て']) {
+      await cdp.send('Input.imeSetComposition', { text: t, selectionStart: t.length, selectionEnd: t.length });
+      await page.waitForFunction(v => document.getElementById('pjQ').value === v, t);
+      await frame();
+      steps.push({ t, hash: await page.evaluate(() => location.hash), sum: await sumNow(), said: (await saidOn(page)).length });
+    }
+    check(where, '変換しているあいだは、絞り込まず、アドレスも読み上げも変えない', steps.every(x => x.hash === imeBefore.hash && x.sum === imeBefore.sum && x.said === 0), steps);
+    await cdp.send('Input.insertText', { text: '子育て' });
+    await page.waitForFunction(() => location.hash === '#projects/' + 'q=' + encodeURIComponent('子育て'));
+    const wantIme = rows.filter(r => terms('子育て').every(t => r.folded.includes(t))).length;
+    await page.waitForFunction(() => (window.__said || []).filter(Boolean).length > 0, null, { timeout: 10000 }).catch(() => undefined);
+    const imeAfter = { len: await page.evaluate(() => history.length), sum: await sumNow(), said: await saidOn(page), focus: await page.evaluate(() => document.activeElement && document.activeElement.id) };
+    check(where, '変換を決めたら1回で絞り込み、履歴は積まず、フォーカスは欄のまま', imeAfter.sum === wantIme && imeAfter.len === imeBefore.len && imeAfter.focus === 'pjQ', { imeAfter, wantIme });
+    check(where, '打ち終えて落ち着いたら、件数を1回だけ読み上げる', JSON.stringify(imeAfter.said) === JSON.stringify([`${num(wantIme)}事業`]), imeAfter.said);
+    await cdp.detach();
+
+    // ページが止まるまで（なめらかに動かしている途中なら、着くまで）待つ：続けて8コマ、位置が変わらない
+    const still = () => page.evaluate(() => new Promise(r => { let last = scrollY; let n = 0; const t = () => { if (scrollY === last) { if (++n >= 8) return r(); } else { n = 0; last = scrollY; } requestAnimationFrame(t); }; requestAnimationFrame(t); }));
+    // 見えている高さ（上の帯の下から、下のタブの上まで）に、フォーカスしている要素の上の端があるか
+    const focusBox = () =>
+      page.evaluate(() => {
+        const a = document.activeElement;
+        const r = a.getBoundingClientRect();
+        const band = document.querySelector('.hdr').getBoundingClientRect().bottom;
+        const tab = document.querySelector('.tabbar');
+        const bottom = tab && tab.getBoundingClientRect().height ? tab.getBoundingClientRect().top : innerHeight;
+        return { el: `${a.tagName}.${String(a.className).slice(0, 30)}`, text: (a.getAttribute('aria-label') || a.textContent || '').trim().slice(0, 24), top: Math.round(r.top), band: Math.round(band), bottom: Math.round(bottom), y: Math.round(scrollY), inView: r.top >= band - 1 && r.top < bottom };
+      });
+
+    // 7. 本文のリンクから、お金の流れの1項目へ（ホームの「社会保障」など。キーボードの Enter）：画面が図まで動かすので、
+    //    フォーカスは見えている所（図の枠）。見出しに置くと、次の Tab でページがいちばん上へ戻ってしまう
+    await page.goto(BASE + '#home');
+    await page.waitForSelector('#v-home a[href^="#flow/"]');
+    await closeDock();
+    const flowLink = page.locator('#v-home a[href^="#flow/"]').first();
+    const flowHref = await flowLink.getAttribute('href');
+    await flowLink.focus();
+    await page.keyboard.press('Enter');
+    await page.waitForFunction(h => location.hash === h, flowHref);
+    await page.waitForFunction(() => { const a = document.activeElement; return !!a && !!a.closest('#v-flow'); }, null, { timeout: 10000 }).catch(() => undefined);
+    await still();
+    const fl1 = await focusBox();
+    check(where, `本文のリンクでお金の流れの1項目へ（${flowHref}・Enter）：フォーカスは見えている所（上の帯の下）`, fl1.inView && fl1.el !== 'BODY.', fl1);
+    await page.keyboard.press('Tab');
+    await still();
+    const fl2 = await focusBox();
+    check(where, 'その次の Tab で、ページが動かない（いちばん上へ戻らない）', Math.abs(fl2.y - fl1.y) <= 4 && fl2.inView, { fl1, fl2 });
+
+    // 8. 政策の動きの「もっと見る」（どの一覧とも同じ決まり）：キーボードで押すと、フォーカスは足した最初の1件（見える所）、
+    //    次の Tab は足した1件の中かその先、足した件数を1回だけ読み上げる。指やマウスで押したときは、スクロールを動かさない
+    const UP = '#v-updates [id^="up-"]';
+    const upMore = page.locator('#v-updates .feed-more .btn');
+    const upFocus = () =>
+      page.evaluate(sel => {
+        const cards = [...document.querySelectorAll(sel)];
+        return cards.findIndex(c => c.contains(document.activeElement));
+      }, UP);
+    await page.goto(BASE + '#updates');
+    await page.waitForSelector('#v-updates .feed-more .btn');
+    await closeDock();
+    await fontsSettled(page);
+    const u0 = await page.locator(UP).count();
+    await upMore.focus();
+    await spyOn(page);
+    await page.keyboard.press('Enter');
+    await page.waitForFunction(([sel, n]) => document.querySelectorAll(sel).length > n, [UP, u0]);
+    const uAdded = (await page.locator(UP).count()) - u0;
+    await page.waitForFunction(([sel, n]) => { const c = document.querySelectorAll(sel)[n]; return !!c && c.contains(document.activeElement); }, [UP, u0], { timeout: 5000 }).catch(() => undefined);
+    const uk = { at: await upFocus(), ...(await focusBox()) };
+    check(where, '政策の動き「もっと見る」（キーボード）：フォーカスは足した最初の1件（見える所）', uk.at === u0 && uk.inView, uk);
+    await page.waitForFunction(() => (window.__said || []).filter(Boolean).length > 0, null, { timeout: 5000 }).catch(() => undefined);
+    check(where, '政策の動き「もっと見る」（キーボード）：足した件数を1回だけ読み上げる', JSON.stringify(await saidOn(page)) === JSON.stringify([`${num(uAdded)}件を追加しました`]), await saidOn(page));
+    await page.keyboard.press('Tab');
+    check(where, 'その次の Tab は、足した1件の中か、その先', (await upFocus()) >= u0, await focusBox());
+    const u1 = await page.locator(UP).count();
+    if (await upMore.count()) {
+      await upMore.scrollIntoViewIfNeeded();
+      await frame();
+      const yBefore = await page.evaluate(() => Math.round(scrollY));
+      await spyOn(page);
+      await upMore.click();
+      await page.waitForFunction(([sel, n]) => document.querySelectorAll(sel).length > n, [UP, u1]);
+      const uAdded2 = (await page.locator(UP).count()) - u1;
+      await page.waitForFunction(([sel, n]) => { const c = document.querySelectorAll(sel)[n]; return !!c && c.contains(document.activeElement); }, [UP, u1], { timeout: 5000 }).catch(() => undefined);
+      await frame();
+      const up = { at: await upFocus(), yBefore, ...(await focusBox()) };
+      check(where, '政策の動き「もっと見る」（指・マウス）：スクロールは動かさず、フォーカスは足した最初の1件（見える所）', up.at === u1 && up.inView && Math.abs(up.y - yBefore) <= 1, up);
+      await page.waitForFunction(() => (window.__said || []).filter(Boolean).length > 0, null, { timeout: 5000 }).catch(() => undefined);
+      check(where, '政策の動き「もっと見る」（指・マウス）：足した件数を1回だけ読み上げる', JSON.stringify(await saidOn(page)) === JSON.stringify([`${num(uAdded2)}件を追加しました`]), await saidOn(page));
+    } else check(where, '政策の動き：「もっと見る」が2回押せる（120件より多い）', false, u1);
+
+    check(where, 'コンソールのエラーがない（履歴の項目）', errors.length === 0, errors.slice(0, 5));
+    await context.close();
+  }
+
   /* ---------- 一覧の横棒：並べ方ごとの、はじめの画面 ---------- */
   // 予算の順・要求の順・支出先のタブは、額の横棒（目盛りは絞り込んだ全部から）。執行率の順は、並べている執行率を0〜100%の決まった目盛りで描く
   // （予算の目盛りでは、執行率の順のはじめの画面は、どれも最小の幅になる）。どの並べ方でも、はじめの画面の横棒が、どれも最小の幅ということはない
@@ -1109,18 +1832,112 @@ async function run() {
   }
 
   /* ---------- 読み込みに失敗したとき（もう一度読み込む） ---------- */
+  // キーボードで押す：返事を待つあいだは、同じ箱のまま「〜を読み込んでいます…」で、フォーカスは箱に残る。届いたら、フォーカスは
+  // 箱のあった所に入った中身の最初の見出しへ（一覧：府省ごと・支出額の大きい支出先、1件のページ：事業・支出先の名前）。本文の外（body）へは落とさない
   {
     const where = 'failure';
-    const { context, page } = await newPage(SIZES[0], 'light');
-    const fail = r => r.abort();
-    await context.route('**/data/rs/index.json', fail);
+    const { context, page, errors } = await newPage(SIZES[0], 'light');
+    const ix = await gateFile(context, '**/data/rs/index.json');
     await page.goto(BASE + '#projects');
     await page.waitForSelector('.pj-fail');
-    check(where, '読み込めないときは知らせる', (await page.locator('.pj-fail[role="alert"] h1').innerText()).includes('読み込めませんでした'));
-    await context.unroute('**/data/rs/index.json', fail);
-    await page.locator('.pj-fail .btn').click();
-    await page.waitForSelector('#v-projects .pj-over .pj-figs');
+    check(where, '読み込めないときは知らせる（どの画面とも同じ形：見出し・ひとこと・「もう一度読み込む」）', (await page.locator('.pj-fail[role="status"] .lf-h').innerText()) === '事業のデータを読み込めませんでした' && (await page.locator('.pj-fail p').first().innerText()).includes('通信の状態を確かめて、もう一度お試しください。'));
+    let r = await retryByKey(page, ix, '#v-projects .pj-fail', '#v-projects .pj-over .pj-figs');
+    check(where, '事業：読み直しているあいだは、同じ箱のまま「読み込んでいます」で、フォーカスは箱に残る', r.during.onBox && r.during.text.startsWith('事業のデータを読み込んでいます…'), r.during);
+    check(where, '事業：届いたら、フォーカスは入った中身の最初の見出しへ（本文の外へは一度も落とさない）', r.after.tag === 'H2' && r.after.text === '府省ごと' && r.after.atBody === 0, r.after);
     check(where, '「もう一度読み込む」で出る', (await page.locator('.pj-list > li').count()) === 60);
+    // 支出先のタブ
+    const pz = await gateFile(context, '**/data/rs/payees.json');
+    await page.goto('about:blank');
+    await page.goto(BASE + '#projects/tab=payees');
+    await page.waitForSelector('#v-projects .pj-fail .lf-h');
+    r = await retryByKey(page, pz, '#v-projects .pj-fail', '#v-projects .pj-list > li');
+    check(where, '支出先：読み直しているあいだは、同じ箱のまま「読み込んでいます」で、フォーカスは箱に残る', r.during.onBox && r.during.text.startsWith('支出先のデータを読み込んでいます…'), r.during);
+    check(where, '支出先：届いたら、フォーカスは一覧の見出しへ（本文の外へは一度も落とさない）', r.after.tag === 'H2' && r.after.text.startsWith('支出額の大きい支出先') && r.after.atBody === 0, r.after);
+    // 1件の事業のページ（くわしい中身のファイル）
+    const detail = await gateFile(context, '**/data/rs/detail/**');
+    const pid = lite[0].id;
+    await page.goto('about:blank');
+    await page.goto(BASE + '#project/' + pid);
+    await page.waitForSelector('#v-project .pj-fail h1');
+    r = await retryByKey(page, detail, '#v-project .pj-fail', '#v-project .pj-title');
+    check(where, '事業1件：読み直しているあいだは、同じ箱のまま「読み込んでいます」で、フォーカスは箱に残る', r.during.onBox && r.during.text.startsWith('事業のデータを読み込んでいます…'), r.during);
+    check(where, '事業1件：届いたら、フォーカスは事業の名前（見出し）へ（本文の外へは一度も落とさない）', r.after.tag === 'H1' && r.after.atBody === 0 && (await page.evaluate(() => document.activeElement === document.querySelector('#v-project h1'))), r.after);
+    check(where, 'コンソールのエラーがない（止めた返事のほかに）', errors.filter(e => !/Failed to load resource|ERR_FAILED/.test(e)).length === 0, errors.slice(0, 5));
+    await context.close();
+  }
+  // 背の低い画面（320×568）：入った中身の最初の見出し（府省ごと）は、見えている範囲の下にある。フォーカスは、見えている範囲の中
+  // （範囲の中に見出しが無いので、箱のあった所に入った最初の要素）へ移し、ページは動かさない。つぎの Tab は、さがす欄（読む順を飛ばさない）
+  {
+    const where = 'failure 320×568';
+    const { context, page, errors } = await newPage({ name: '320x568', width: 320, height: 568 }, 'light');
+    const ix = await gateFile(context, '**/data/rs/index.json');
+    await page.goto(BASE + '#projects');
+    await page.waitForSelector('#v-projects .pj-fail .lf-h');
+    const r = await retryByKey(page, ix, '#v-projects .pj-fail', '#v-projects .pj-over .pj-figs');
+    const at = await page.evaluate(() => {
+      const a = document.activeElement;
+      const hdr = document.querySelector('.hdr')?.getBoundingClientRect();
+      const tab = document.querySelector('.tabbar')?.getBoundingClientRect();
+      const top = hdr && hdr.height ? Math.max(0, hdr.bottom) : 0;
+      const bottom = tab && tab.height ? Math.min(innerHeight, tab.top) : innerHeight;
+      const box = a ? a.getBoundingClientRect() : null;
+      return {
+        tag: a ? a.tagName : null,
+        cls: a ? String(a.className) : '',
+        rect: box ? [Math.round(box.top), Math.round(box.bottom)] : null,
+        band: [Math.round(top), Math.round(bottom)],
+        inBand: !!box && (box.width > 0 || box.height > 0) && box.bottom > top && box.top < bottom,
+        inMain: !!a && !!a.closest('#main'),
+        y: Math.round(scrollY)
+      };
+    });
+    check(where, '事業：届いたら、フォーカスは見えている範囲の中（本文の外へは一度も落とさず、ページは動かさない）', at.inBand && at.inMain && at.y === 0 && r.after.atBody === 0, { at, after: r.after });
+    await page.keyboard.press('Tab');
+    const next = await page.evaluate(() => ({ id: document.activeElement && document.activeElement.id, y: Math.round(scrollY) }));
+    check(where, '事業：つぎの Tab は、さがす欄（府省の一覧へ飛ばない）', next.id === 'pjQ', next);
+    check(where, 'コンソールのエラーがない（止めた返事のほかに）', errors.filter(e => !/Failed to load resource|ERR_FAILED/.test(e)).length === 0, errors.slice(0, 5));
+    await context.close();
+  }
+
+  /* ---------- 0件のとき：読み上げの欄にはせず、0件になったときに1回だけ言う ---------- */
+  // 0件の知らせは、打つたびに文が変わるので、読み上げの欄（role="status"）にしない。0件になったときに1回だけ、打つ手が止まってから
+  // 「お知らせ」の欄（#ykSay）で、何で絞ったかを言う（件数の「0事業」と2回は言わない）。0件のまま打ち足しても、どの読み上げの欄の文も変わらない。
+  // 押してえらぶ条件（府省）を変えたら、1回だけ言い直す。打つ手が止まってからの読み上げ（0.9秒あと）は、時計を進めて出し切る（実際の時間は待たない）
+  {
+    const where = '0件の読み上げ';
+    const { context, page, errors } = await newPage(SIZES[1], 'light');
+    await page.clock.install();
+    const settleSay = () => page.clock.runFor(2000);
+    const zero = async (hash, word, what) => {
+      await page.goto('about:blank');
+      await page.goto(BASE + '#' + hash);
+      await page.waitForSelector('#v-projects .pj-list > li');
+      await settleSay();
+      await spyLive(page);
+      await page.fill('#pjQ', word);
+      await page.waitForSelector('#v-projects .nr');
+      const nrLive = await page.locator('#v-projects .nr').evaluate((el, live) => !!el.closest(live) || !!el.querySelector(live), LIVE);
+      await settleSay();
+      const first = await liveLog(page);
+      check(where, `${what}：0件は読み上げの欄ではなく、0件になったときに1回だけ「お知らせ」の欄で言う`, !nrLive && JSON.stringify(first) === JSON.stringify([{ at: 'ykSay', text: `「${word}」に合う${what}は、ありません。` }]), { nrLive, first });
+      await page.focus('#pjQ');
+      await page.keyboard.press('End');
+      await page.keyboard.type('zzzzzz');
+      await page.waitForFunction(() => /zzzzzz」/.test(document.querySelector('#v-projects .nr .nr-text').textContent));
+      await settleSay();
+      const typing = (await liveLog(page)).slice(first.length);
+      check(where, `${what}：0件のまま打ち足しても、読み上げの欄の文は変わらない（打つたびに読み上げない）`, typing.length === 0, typing);
+      return first.length + typing.length;
+    };
+    const seen = await zero('projects', 'xqzjwどこにもない', '事業');
+    const m = { id: ministryRank[0].id, name: tidy(ministryRank[0].name) };
+    await page.locator('.pj-sels select').first().selectOption(m.id);
+    await page.waitForFunction(name => (document.querySelector('#v-projects .nr .nr-text') || {}).textContent === `「xqzjwどこにもないzzzzzz」「${name}」に合う事業は、ありません。`, m.name);
+    await settleSay();
+    const picked = (await liveLog(page)).slice(seen);
+    check(where, '事業：0件のまま府省をえらび直したら、1回だけ言い直す', JSON.stringify(picked) === JSON.stringify([{ at: 'ykSay', text: `「xqzjwどこにもないzzzzzz」「${m.name}」に合う事業は、ありません。` }]), picked);
+    await zero('projects/tab=payees', 'xqzjwどこにもない', '支出先');
+    check(where, 'コンソールのエラーがない', errors.length === 0, errors.slice(0, 5));
     await context.close();
   }
 
@@ -1156,6 +1973,144 @@ async function run() {
     }
   }
 
+  /* ---------- 名前の「名前をすべて見る」：3行に入りきらず、本当に切れている名前にだけ出す（サイトの書体で、1行・2行・4行以上の名前） ---------- */
+  // サイトの明朝体は、字の形が行の箱から2pxほどはみ出す（1行の名前でも、描いた高さが見えている高さより少し大きい）。それで出さない
+  const titleState = (page, sel) =>
+    page.evaluate(sel => {
+      const h = document.querySelector(`${sel} .pj-title`);
+      const lh = parseFloat(getComputedStyle(h).lineHeight);
+      const b = document.querySelector(`${sel} .pj-title-more`);
+      return { lines: Math.round(h.scrollHeight / lh), btn: !!b, label: b ? b.textContent : null, text: h.textContent };
+    }, sel);
+  {
+    // 名前の長さで候補をえらぶ（幅によって1〜3行になる長さ）。とても長い名前（picks.longName）は4行以上。指摘のあった 019935（8字）と 001732 も
+    const nameOf = p => tidy(p.n);
+    const byLen = L => lite.reduce((best, p) => (Math.abs(nameOf(p).length - L) < Math.abs(nameOf(best).length - L) ? p : best), lite[0]);
+    const ids = [...new Set([...['019935', '001732'].filter(id => lite.some(p => p.id === id)), ...[8, 16, 22, 30, 45, 60, 90].map(L => byLen(L).id), ...(picks.longName ? [picks.longName.id] : [])])];
+    const payeeIds = [...new Set([corps[0].id, ...(payees.items.some(c => c.id === '9012405001241') ? ['9012405001241'] : [])])];
+    for (const w of [320, 390, 1440]) {
+      const where = `名前のたたみ ${w}`;
+      const { context, page, errors } = await newPage({ width: w, height: 800 }, 'light');
+      await page.goto(BASE + '#project/' + ids[0]);
+      await page.waitForSelector('#v-project .pj-title');
+      const seen = new Set();
+      for (const id of ids) {
+        const name = nameOf(lite.find(p => p.id === id));
+        await page.evaluate(h => (location.hash = h), 'project/' + id);
+        // 前の事業の名前ではなく、この事業の名前が出るまで待つ
+        await page.waitForFunction(n => { const h = document.querySelector('#v-project .pj-title'); return !!h && h.textContent === n; }, name);
+        const t = await titleState(page, '#v-project');
+        seen.add(Math.min(t.lines, 4));
+        check(where, `事業 ${id}（${name.length}字・${t.lines}行）：「名前をすべて見る」は4行以上のときだけ`, t.btn === t.lines > 3 && (!t.btn || t.label === '名前をすべて見る'), t);
+      }
+      check(where, '1行・2行・4行以上の名前を見た', seen.has(1) && seen.has(2) && seen.has(4), [...seen]);
+      for (const id of payeeIds) {
+        const c = payees.items.find(x => x.id === id);
+        await page.evaluate(h => (location.hash = h), 'payee/' + id);
+        await page.waitForFunction(n => { const h = document.querySelector('#v-payee .pj-title'); return !!h && h.textContent === n; }, tidy(c.n));
+        const t = await titleState(page, '#v-payee');
+        check(where, `支出先 ${id}（${t.lines}行）：「名前をすべて見る」は4行以上のときだけ`, t.btn === t.lines > 3, t);
+        // 事業ごとの「公式のシート」のボタンは、ことばの途中で折り返さない（ボタンの中の文字が1行）
+        const sheetLines = await page.evaluate(() =>
+          [...document.querySelectorAll('#v-payee a.pj-pp-s')].map(a => {
+            const r = document.createRange();
+            r.selectNodeContents(a.firstChild);
+            return new Set([...r.getClientRects()].map(x => Math.round(x.top))).size;
+          })
+        );
+        check(where, `支出先 ${id}：「公式のシート」のボタンは1行（「公式のシー／ト」と折り返さない）`, sheetLines.length > 0 && sheetLines.every(n => n === 1), sheetLines);
+      }
+      check(where, 'コンソールのエラーがない（名前のたたみ）', errors.length === 0, errors.slice(0, 5));
+      await context.close();
+    }
+  }
+
+  /* ---------- 書体が届いたら、名前が切れているかを測り直す（初めて開いたときのまま。書体は、名前が出たあとに届く） ---------- */
+  // 代わりの書体では3行に入るが、サイトの書体では4行になる（またはその逆の）名前と幅を、実際のデータからさがす。
+  // 3行でたたんだ箱の高さは、どちらの書体でも変わらないので、書体が届いたことを知って測り直さないと、ボタンの有無がまちがったまま残る。
+  // 書体のファイルは、名前が出てから届くように、こちらで止めておいて放す（書体が届く時期を、機械の速さに任せない）
+  if (F.served(BASE)) {
+    const where = '書体が届いたあとの名前のたたみ';
+    // 長い名前（41字から。字の大きさは 320〜428px の幅で 17px のまま）を、幅を変えて測り、4行目が出る幅が2つの書体でちがう名前をさがす
+    const { context, page } = await newPage({ width: 390, height: 800 }, 'light');
+    const longOnes = lite.filter(p => tidy(p.n).length > 40).slice(0, 600);
+    await page.goto(BASE + '#project/' + longOnes[0].id);
+    await page.waitForSelector('#v-project .pj-title');
+    const plan = await page.evaluate(async names => {
+      const h = document.querySelector('#v-project .pj-title');
+      const gutter = innerWidth - h.getBoundingClientRect().width;
+      const fallback = getComputedStyle(h).fontFamily.split(',').slice(1).join(',').trim();
+      const face = getComputedStyle(h).fontFamily.split(',')[0].trim();
+      const c = document.createElement('h1');
+      c.className = 'vt pj-title long';
+      c.style.cssText = 'visibility:hidden;position:absolute;left:0;top:0;height:auto';
+      h.parentElement.appendChild(c);
+      // サイトの書体は、字の範囲ごとのファイルで、使う字が出たときに届く。測る前に、候補の名前の字をすべて届かせておく
+      c.textContent = names.map(n => n.name).join(' ');
+      for (let i = 0; i < 20; i++) {
+        void c.offsetHeight;
+        await document.fonts.ready;
+        if (document.fonts.status === 'loaded') break;
+      }
+      const lh = parseFloat(getComputedStyle(c).lineHeight);
+      const lines = (w, family) => {
+        c.style.width = w + 'px';
+        c.style.fontFamily = family;
+        return Math.round(c.getBoundingClientRect().height / lh);
+      };
+      // 3行に入る、いちばん狭い幅（幅が広いほど行は減る）
+      const fit = family => {
+        let lo = 320 - gutter;
+        let hi = 428 - gutter;
+        if (lines(hi, family) > 3 || lines(lo, family) <= 3) return null;
+        while (hi - lo > 1) {
+          const mid = Math.floor((lo + hi) / 2);
+          if (lines(mid, family) <= 3) hi = mid;
+          else lo = mid;
+        }
+        return hi;
+      };
+      let out = null;
+      for (const n of names) {
+        // サイトの書体のファイルがそろった名前だけ（そろっていなければ、代わりの書体で測ってしまう）
+        if (!document.fonts.check(`700 17px ${face}`, n.name)) continue;
+        c.textContent = n.name;
+        const site = fit('');
+        const fb = fit(fallback);
+        if (site == null || fb == null || site === fb) continue;
+        // 2つの書体で4行目が出る幅のあいだ（片方は3行、片方は4行）
+        const w = Math.min(site, fb);
+        out = { id: n.id, w, viewport: Math.round(w + gutter), siteLines: lines(w, ''), fbLines: lines(w, fallback), fallback };
+        break;
+      }
+      c.remove();
+      return out;
+    }, longOnes.map(p => ({ id: p.id, name: tidy(p.n) })));
+    await context.close();
+    check(where, '代わりの書体とサイトの書体で、3行に入るかがちがう名前と幅がデータにある', !!plan && (plan.siteLines > 3) !== (plan.fbLines > 3), plan);
+    if (plan) {
+      const fv = await newPage({ width: plan.viewport, height: 800 }, 'light', BASE, 'first-visit');
+      const held = [];
+      const hold = route => held.push(route);
+      await fv.context.route('**/*.woff2', hold);
+      await fv.page.goto(BASE + '#project/' + plan.id);
+      await fv.page.waitForSelector('#v-project .pj-title');
+      const before = await titleState(fv.page, '#v-project');
+      const noFace = await fv.page.evaluate(() => ![...document.fonts].some(f => f.status === 'loaded'));
+      check(where, `書体が届く前（代わりの書体）：${before.lines}行で、「名前をすべて見る」は4行以上のときだけ`, noFace && before.btn === before.lines > 3 && before.lines === plan.fbLines, { plan, before, noFace });
+      await fv.context.unroute('**/*.woff2', hold);
+      for (const r of held.splice(0)) await r.continue().catch(() => {});
+      await fv.page.waitForFunction(() => document.fonts.status === 'loaded' && [...document.fonts].some(f => f.family.replace(/"/g, '') === 'Zen Old Mincho' && f.status === 'loaded'), null, { timeout: 30000 }).catch(() => {});
+      await fv.page.evaluate(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))));
+      // 測り直したあとの描き直しを待つ（行の数と、ボタンの有無がそろうまで。そろわなければ、下で失敗に数える）
+      await fv.page.waitForFunction(() => { const h = document.querySelector('#v-project .pj-title'); const lines = Math.round(h.scrollHeight / parseFloat(getComputedStyle(h).lineHeight)); return !!document.querySelector('#v-project .pj-title-more') === lines > 3; }, null, { timeout: 5000 }).catch(() => {});
+      const after = await titleState(fv.page, '#v-project');
+      check(where, `書体が届いたあと（サイトの書体）：${after.lines}行になり、「名前をすべて見る」は4行以上のときだけ`, after.lines === plan.siteLines && after.btn === after.lines > 3, { plan, after });
+      check(where, 'コンソールのエラーがない（書体が届いたあとの名前のたたみ）', fv.errors.length === 0, fv.errors.slice(0, 5));
+      await fv.context.close();
+    }
+  } else console.log('\n（書体を配らないビルドなので、書体が届いたあとの名前のたたみは確かめていません）');
+
   /* ---------- 代わりの書体：書体のスタイルシートを空で答え（書体は1つも届かない）、320px と 1440px で、はみ出しの見回りをもう一度 ---------- */
   {
     const pages = ['projects', 'projects/tab=payees', 'projects/' + paramsArg({ m: ministryRank[0].id }), 'project/000001', 'payee/' + corps[0].id];
@@ -1189,6 +2144,50 @@ async function run() {
 
   /* ---------- 部品「この区分の事業」（開発サーバーで、部品だけを出す） ---------- */
   if (DEV) {
+    // 開発サーバー（StrictMode：最初の画面で effect が2回動く）でも、最初の画面ではフォーカスも読み上げも動かさない（本体と同じ）。
+    // 最初の Tab は「本文へ」。読み込み直したときは、深い一覧の範囲と位置が戻る（2回目の effect で戻すのをやめない）
+    for (const size of SIZES) {
+      const where = `開発サーバー/${size.name}`;
+      console.log(`\n== ${where} ==`);
+      // 開発サーバーの画面は faces の準備した場所ではなく、ここでは文字の大きさを測らない（フォーカス・読み上げ・行き先だけを見る）
+      const { context, page } = await newPage(size, 'light', DEV, 'first-visit');
+      await context.addInitScript(() => {
+        window.__said = [];
+        const arm = () => {
+          const el = document.getElementById('ykSay');
+          if (!el) return requestAnimationFrame(arm);
+          new MutationObserver(() => window.__said.push(el.textContent.trim())).observe(el, { childList: true, characterData: true, subtree: true });
+        };
+        document.addEventListener('DOMContentLoaded', arm);
+      });
+      const devStill = () => page.evaluate(() => new Promise(r => { let last = scrollY; let n = 0; const t = () => { if (scrollY === last) { if (++n >= 8) return r(); } else { n = 0; last = scrollY; } requestAnimationFrame(t); }; requestAnimationFrame(t); }));
+      await page.goto(DEV + '#projects/sort=rate');
+      await page.waitForSelector('#v-projects .pj-list > li', { timeout: 60000 });
+      await devStill();
+      const first = await page.evaluate(() => ({ active: document.activeElement ? document.activeElement.tagName : null, said: (window.__said || []).filter(Boolean) }));
+      check(where, '最初の画面：フォーカスは動かさず（body のまま）、何も読み上げない', first.active === 'BODY' && first.said.length === 0, first);
+      await page.keyboard.press('Tab');
+      check(where, '最初の画面：最初の Tab は「本文へ」', await page.evaluate(() => !!document.activeElement && document.activeElement.matches('a.skip')), await page.evaluate(() => document.activeElement && document.activeElement.outerHTML.slice(0, 80)));
+      if (size.width < 1180 && (await page.locator('#shell.dock-open').count())) await page.click('.dock .icon-btn');
+      const DCAP = '#v-projects .pj-res > .feed-more:not(#pjEarlier) .cap';
+      for (let i = 0; i < 3; i++) {
+        const before = await page.locator(DCAP).innerText();
+        await page.locator('#v-projects .pj-res > .feed-more:not(#pjEarlier) .btn').click();
+        await page.waitForFunction(([sel, b]) => { const c = document.querySelector(sel); return c && c.textContent !== b; }, [DCAP, before]);
+      }
+      const devRow = page.locator('#v-projects .pj-list > li').nth(150).locator('a.pj-row');
+      await devRow.scrollIntoViewIfNeeded();
+      await devStill();
+      const devLeft = { label: await page.locator(DCAP).innerText(), href: await devRow.getAttribute('href'), y: await page.evaluate(() => Math.round(scrollY)) };
+      await page.reload();
+      await page.waitForSelector('#v-projects .pj-list > li', { timeout: 60000 });
+      await page.waitForFunction(([cap, w]) => { const c = document.querySelector(cap); return !!c && c.textContent === w.label && Math.abs(scrollY - w.y) <= 30; }, [DCAP, devLeft], { timeout: 20000 }).catch(() => undefined);
+      await devStill();
+      const devNow = { label: await page.locator(DCAP).innerText().catch(() => ''), y: await page.evaluate(() => Math.round(scrollY)), seen: await page.evaluate(h => { const a = document.querySelector(`#v-projects a.pj-row[href="${h}"]`); if (!a) return false; const r = a.getBoundingClientRect(); return r.bottom > 0 && r.top < innerHeight; }, devLeft.href) };
+      check(where, '読み込み直す（深い一覧）：同じ範囲、同じ所（開発サーバーでも戻すのをやめない）', devNow.label === devLeft.label && devNow.seen && Math.abs(devNow.y - devLeft.y) <= 30, { devLeft, devNow });
+      await context.close();
+    }
+
     const items = budget.use.flatMap(u => (u.drill ? u.drill.items : [])).filter(d => d.cats && d.cats.length);
     const chosen = ['s-medical', 's-pension', 'f-gsdf'].map(id => items.find(d => d.id === id)).filter(Boolean);
     const url = `${DEV}scripts/projects-cats.html?items=${chosen.map(d => d.id).join(',')}&w=320,440,560`;
@@ -1267,19 +2266,21 @@ async function run() {
       check(where, 'コンソールのエラーがない', errors.length === 0, errors.slice(0, 5));
       await context.close();
 
-      // 部品の中で知らせる：まだ取り込まれていない・読み込めない（もう一度読み込む）
+      // 部品の中で知らせる：ファイルが無い・読み込めない（どちらも「読み込めませんでした」の1行と、もう一度読み込む）
       const { context: c2, page: p2 } = await newPage({ width: 1500, height: 900 }, scheme, DEV);
       await c2.route('**/data/rs/index.json', r => r.fulfill({ status: 404, contentType: 'application/json', body: '{}' }));
       await p2.goto(url);
-      await p2.waitForSelector('.pj-fail.compact');
-      check(where, '部品：データが無いときは小さく知らせる', (await p2.locator('.pj-fail.compact').first().innerText()).includes('まだ取り込まれていません'));
+      const line = '.pj-fail[data-lf="line"]';
+      await p2.waitForSelector(line);
+      const noFile = await p2.locator(line).first().innerText();
+      check(where, '部品：データが無いときも、読み込めなかったと1行で小さく知らせる', noFile.includes('この区分の事業を読み込めませんでした。') && !noFile.includes('まだ取り込まれていません') && (await p2.locator(`${line} button.lnk`).first().innerText()) === 'もう一度読み込む', noFile);
       await c2.unroute('**/data/rs/index.json');
       const abort = r => r.abort();
       await c2.route('**/data/rs/index.json', abort);
       await p2.reload();
-      await p2.waitForSelector('.pj-fail.compact .btn');
+      await p2.waitForSelector(`${line} button`);
       await c2.unroute('**/data/rs/index.json', abort);
-      await p2.locator('.pj-fail.compact .btn').first().click();
+      await p2.locator(`${line} button`).first().click();
       await p2.waitForSelector('.pjc-list');
       check(where, '部品：「もう一度読み込む」で出る', (await p2.locator('.pjc-list').count()) >= 1);
       await c2.close();

@@ -81,11 +81,12 @@ export interface FigureItem {
  * 答えに添える、控えめな知らせ。
  * limit：上限で止まった（答えは残す）／refusal：AIが答えを控えた（答えの文と出典は捨て、画面を動かしたボタンは残す）／
  * error：途中で失敗した（届いた分は残す）／wait：使いすぎで受け付けられなかった（待ち時間つき）／
- * fallback：AIにつながらないので、かんたん応答が答えた（画面は、答えのいちばん上に「かんたん応答」と並べて出す）／stopped：利用者が止めた
+ * fallback：AIにつながらないので、かんたん応答が答えた（画面は、答えのいちばん上に「かんたん応答」と並べて出す）／stopped：利用者が止めた／
+ * stayed：届いた操作で画面を動かさなかった（読む人が、聞いたときとちがう画面にいた。chat/controller.ts の withStayed。見た目は stopped と同じ、控えめなもの）
  * （答えのもとにして読めなかったファイルを読み直した結果は、これとは別に持つ：chat/controller.ts の ChatMessage.fileNote）
  */
 export interface ChatNote {
-  kind: 'limit' | 'refusal' | 'error' | 'wait' | 'fallback' | 'stopped';
+  kind: 'limit' | 'refusal' | 'error' | 'wait' | 'fallback' | 'stopped' | 'stayed';
   text: string;
 }
 

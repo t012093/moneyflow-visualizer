@@ -10,6 +10,7 @@ import { keepOfficialDocs, keepOfficialDocsOf } from '../sources/official.ts';
 import { classifyDefs, officialSitesOf } from '../sources/registry.ts';
 import type { BillState } from '../sources/types.ts';
 import { readJson, writeArchive, writeJson } from '../store.ts';
+import { plainStrings } from '../text.ts';
 import { politeClient, type CommandFlags, type CommandResult } from './shared.ts';
 
 /**
@@ -49,10 +50,14 @@ function parseLimit(raw: string | undefined, fallback: number, max: number): num
   return Number.isInteger(n) && n >= 0 && n <= max ? n : null;
 }
 
-/** 一覧と、月ごとの保管用ファイルに、変わった項目を書く */
+/**
+ * 一覧と、月ごとの保管用ファイルに、変わった項目を書く（attachments と points が書き出すところ）。
+ * 資料の名前やAIが写した文に混じる部首の字（「⼩」「⾦」）は、collect と同じく、ふつうの漢字にしてから書く
+ */
 function saveItems(latest: UpdatesFile, items: UpdateItem[], changed: UpdateItem[]): void {
-  writeJson(latestFile(), { generatedAt: latest.generatedAt, items } satisfies UpdatesFile);
-  if (changed.length) writeArchive(DATA_DIR, changed, new Date());
+  const [all, touched] = plainStrings([items, changed]);
+  writeJson(latestFile(), { generatedAt: latest.generatedAt, items: all } satisfies UpdatesFile);
+  if (touched.length) writeArchive(DATA_DIR, touched, new Date());
 }
 
 async function attachmentsCommand(flags: CommandFlags): Promise<number> {
@@ -88,7 +93,8 @@ async function mattersCommand(flags: CommandFlags): Promise<number> {
   }
   console.log(`\n  案件 ${countMatters(r.file.items)}`);
   if (flags.dryRun) { console.log('  --dry-run のため、書き出していません。'); return r.errors.length ? 1 : 0; }
-  writeJson(join(DATA_DIR, 'matters.json'), r.file);
+  // 人が定義した案件の題などに混じる部首の字も、collect と同じく、ふつうの漢字にしてから書く
+  writeJson(join(DATA_DIR, 'matters.json'), plainStrings(r.file));
   return r.errors.length ? 1 : 0;
 }
 

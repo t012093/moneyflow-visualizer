@@ -64,6 +64,8 @@ test('目録：ファイルの形式は、全角を半角に、先頭の「.」�
   assert.equal(normalizeFormat(null), '');
   assert.equal(normalizeFormat('その他'), 'その他');
   assert.deepEqual(toCatalogItem(PACKAGES[1]), { id: 'ds-d', t: '会議の資料 （第3回）', o: 'org_a', f: ['CSV', 'XLSX'], m: '2026-11-25', n: 3 });
+  // 題の部首の字は、ふつうの漢字にする
+  assert.equal(toCatalogItem({ ...PACKAGES[1], title: '会議の資料（⽀援）' })?.t, '会議の資料（支援）');
   assert.deepEqual(toCatalogItem(PACKAGES[0])?.f, ['PDF']);
   assert.deepEqual(toCatalogItem(PACKAGES[2])?.f, ['HTML']);
   assert.deepEqual(toCatalogItem(PACKAGES[3])?.f, []);

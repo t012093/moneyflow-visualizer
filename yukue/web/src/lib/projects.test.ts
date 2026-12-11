@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { RsCorp, RsMinistry, RsProjectLite } from '../types.ts';
 import {
+  arrivalLimit,
   accountKind,
   barMax,
   barPct,
@@ -17,7 +18,9 @@ import {
   fyLabel,
   hasConditions,
   LIST_WINDOW,
+  type ListMark,
   listMarkOf,
+  listMarkStale,
   listWindow,
   ministryNames,
   parseProjectsArg,
@@ -39,6 +42,7 @@ import {
   yearsRun,
   ymdLabel
 } from './projects.ts';
+import { withPlace } from './scrollMemory.ts';
 import { queryTerms } from './text.ts';
 
 const lite = (id: string, over: Partial<RsProjectLite> = {}): RsProjectLite => ({
@@ -507,12 +511,12 @@ describe('一覧に置いておく行（もっと見る・前の60件を見る�
   });
 });
 
-describe('一覧に戻ったときの位置（履歴の項目に書く）', () => {
-  it('書いた項目に「戻る」で来たときは、同じ条件なら位置と件数を読める', () => {
-    const state = withListMark(null, { arg: 'q=a', y: 1200, limit: 120 });
-    expect(listMarkOf(state, 'q=a')).toEqual({ y: 1200, limit: 120 });
-    // 何度戻ってきても同じ項目なら同じ位置
-    expect(listMarkOf(state, 'q=a')).toEqual({ y: 1200, limit: 120 });
+describe('一覧の履歴の項目が覚える、出している範囲', () => {
+  it('書いた項目に「戻る」で来たときは、同じ条件なら件数を読める', () => {
+    const state = withListMark(null, { arg: 'q=a', limit: 120 });
+    expect(listMarkOf(state, 'q=a')).toBe(120);
+    // 何度戻ってきても同じ項目なら同じ件数
+    expect(listMarkOf(state, 'q=a')).toBe(120);
   });
 
   it('リンクや入力で新しく来た項目（state が空）では使わない', () => {
@@ -522,23 +526,100 @@ describe('一覧に戻ったときの位置（履歴の項目に書く）', () =
   });
 
   it('条件がちがえば使わない（打って条件を変えたあと、state は残っても条件が合わない）', () => {
-    const state = withListMark(null, { arg: 'q=a', y: 1200, limit: 120 });
+    const state = withListMark(null, { arg: 'q=a', limit: 120 });
     expect(listMarkOf(state, 'q=ab')).toBeNull();
     expect(listMarkOf(state, '')).toBeNull();
   });
 
-  it('ほかの値は残し、書き直すと新しい位置になる', () => {
-    const first = withListMark({ other: 1 }, { arg: '', y: 10, limit: 60 });
-    const again = withListMark(first, { arg: '', y: 900, limit: 120 });
+  it('ほかの値は残し、書き直すと新しい件数になる。書くのは条件と件数だけ', () => {
+    const first = withListMark({ other: 1 }, { arg: '', limit: 60 });
+    const again = withListMark(first, { arg: '', limit: 120 });
     expect(again.other).toBe(1);
-    expect(listMarkOf(again, '')).toEqual({ y: 900, limit: 120 });
-    expect(withListMark('x', { arg: '', y: 0, limit: 60 })).toEqual({ pjList: { arg: '', y: 0, limit: 60 } });
+    expect(listMarkOf(again, '')).toBe(120);
+    expect(withListMark('x', { arg: '', limit: 60 })).toEqual({ pjList: { arg: '', limit: 60 } });
+    expect(withListMark(null, { arg: 'q=a', limit: 180, y: 900 } as ListMark)).toEqual({ pjList: { arg: 'q=a', limit: 180 } });
   });
 
   it('形がちがう state は読まない', () => {
-    expect(listMarkOf({ pjList: { arg: '', y: '10', limit: 60 } }, '')).toBeNull();
-    expect(listMarkOf({ pjList: { arg: '', y: 10, limit: 0 } }, '')).toBeNull();
-    expect(listMarkOf({ pjList: { arg: '', y: -5, limit: 60 } }, '')).toBeNull();
+    expect(listMarkOf({ pjList: { arg: '', limit: '60' } }, '')).toBeNull();
+    expect(listMarkOf({ pjList: { arg: '', limit: 0 } }, '')).toBeNull();
+    expect(listMarkOf({ pjList: { arg: '', limit: 60.5 } }, '')).toBeNull();
+    expect(listMarkOf({ pjList: { limit: 60 } }, '')).toBeNull();
     expect(listMarkOf({ pjList: 'x' }, '')).toBeNull();
+    expect(listMarkOf({ pjList: [60] }, '')).toBeNull();
+    expect(listMarkOf([{ arg: '', limit: 60 }], '')).toBeNull();
+  });
+
+  it('来たときの件数は、項目が位置も覚えているときだけ使う（範囲と位置は、どちらも戻すか、どちらも戻さない）', () => {
+    const marked = withListMark({ ykPos: 'k1' }, { arg: 'sort=rate', limit: 420 });
+    // 前の版が書いた項目・位置を書けなかった項目：範囲だけ戻すと、深い範囲のいちばん上に出るので、60件から
+    expect(arrivalLimit(marked, 'sort=rate')).toBeNull();
+    const placed = withPlace(marked, { y: 15398, anchor: { mark: 'a[href="#project/006635"]', off: -9 } });
+    expect(arrivalLimit(placed, 'sort=rate')).toBe(420);
+    expect(arrivalLimit(withPlace(marked, { y: 0 }), 'sort=rate')).toBe(420);
+    expect(arrivalLimit(placed, 'sort=budget')).toBeNull();
+    expect(arrivalLimit({ ...placed, ykAt: { y: 'x' } }, 'sort=rate')).toBeNull();
+    expect(arrivalLimit(null, '')).toBeNull();
+  });
+
+  it('前の版が書いた印（位置 y つき）も、件数は読める（位置は使わない）', () => {
+    expect(listMarkOf({ pjList: { arg: 'sort=rate', y: 15365, limit: 420 } }, 'sort=rate')).toBe(420);
+    // 位置がおかしくても、件数が正しければ読む（位置は読まないので）
+    expect(listMarkOf({ pjList: { arg: '', y: -5, limit: 60 } }, '')).toBe(60);
+    expect(listMarkOf({ pjList: { arg: 'sort=rate', y: 15365, limit: 420 } }, 'sort=budget')).toBeNull();
+  });
+
+  it('書き直す要があるか：深く出しているのに印が言っていないときと、はじめの件数なのに印が深さを言っているとき', () => {
+    const PAGE = 60;
+    const at420 = withListMark(null, { arg: 'q=a', limit: 420 });
+    // 同じ条件で深さがちがう（「1件目から見る」・条件を打って元に戻した）：書き直す
+    expect(listMarkStale(at420, 'q=a', 60, PAGE)).toBe(true);
+    expect(listMarkStale(at420, 'q=a', 480, PAGE)).toBe(true);
+    expect(listMarkStale(at420, 'q=a', 420, PAGE)).toBe(false);
+    // ほかの条件の深さが残っていると、その条件にまた戻ったときに前の深さから始まるので、60件でも書き直す
+    expect(listMarkStale(at420, 'q=ab', 60, PAGE)).toBe(true);
+    // 印が無い・はじめの件数だけを言っているなら、書かなくても、来たときに60件になる
+    expect(listMarkStale(null, '', 60, PAGE)).toBe(false);
+    expect(listMarkStale(withListMark(null, { arg: '', limit: 60 }), '', 60, PAGE)).toBe(false);
+    expect(listMarkStale(withListMark(null, { arg: 'q=a', limit: 60 }), 'q=ab', 60, PAGE)).toBe(false);
+    // 深く出しているのに、印が無い・ほかの条件：書く
+    expect(listMarkStale(null, '', 120, PAGE)).toBe(true);
+    expect(listMarkStale(at420, 'q=ab', 120, PAGE)).toBe(true);
+    // 前の版の印（位置つき）で同じ深さなら、書かなくてよい
+    expect(listMarkStale({ pjList: { arg: 'q=a', y: 900, limit: 420 } }, 'q=a', 420, PAGE)).toBe(false);
+    // 形のちがう印は、無いものとして扱う
+    expect(listMarkStale({ pjList: { arg: 'q=a', limit: '420' } }, 'q=a', 60, PAGE)).toBe(false);
+  });
+
+  it('ひとつの項目の中の流れ：打って元の条件に戻しても60件から、「戻る」で来た項目は離れたときの範囲', () => {
+    const PAGE = 60;
+    /** 一覧の決まり（views/ProjectsView.tsx の useListPaging）：来たときは印を読み、範囲が変わったら要るときだけ書き直す */
+    let state: unknown = null;
+    const arrive = (arg: string): number => listMarkOf(state, arg) ?? PAGE;
+    const show = (arg: string, limit: number): void => {
+      if (listMarkStale(state, arg, limit, PAGE)) state = withListMark(state, { arg, limit });
+    };
+    // 条件なしで「もっと見る」を6回
+    let limit = arrive('sort=rate');
+    for (let i = 0; i < 6; i++) show('sort=rate', (limit += PAGE));
+    expect(arrive('sort=rate')).toBe(420);
+    // 同じ項目の中で打つ（アドレスは書きかえ。履歴は積まない）：60件から
+    expect(arrive('q=補助&sort=rate')).toBe(60);
+    show('q=補助&sort=rate', 60);
+    // 打ったことばを消して、元の条件に戻す：前の深さは引き継がない
+    expect(arrive('sort=rate')).toBe(60);
+    show('sort=rate', 60);
+    // 打ち足しのたびには書かない（印はもう、深さを言っていない）
+    const before = state;
+    show('q=補&sort=rate', 60);
+    show('q=補助金&sort=rate', 60);
+    expect(state).toBe(before);
+    // また深く進んでから、別の画面へ行って「戻る」：離れたときの範囲
+    for (let i = 0; i < 3; i++) show('q=補助金&sort=rate', 60 + PAGE * (i + 1));
+    expect(arrive('q=補助金&sort=rate')).toBe(240);
+    // 新しい項目（state は空）では、同じ条件でも60件から
+    state = null;
+    expect(arrive('q=補助金&sort=rate')).toBe(60);
   });
 });
+

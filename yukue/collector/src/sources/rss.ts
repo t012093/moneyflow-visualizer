@@ -1,5 +1,5 @@
 import type { UpdateItem } from '../../../shared/types.ts';
-import { classify } from '../classify.ts';
+import { classify, importanceOf, type Classified } from '../classify.ts';
 import { FEED_ENTRY_LIMIT, KEEP_DAYS } from '../config.ts';
 import { parseFeed, type FeedEntry } from '../feeds.ts';
 import { addDays, jstDate, shortId, truncate } from '../text.ts';
@@ -18,6 +18,21 @@ export interface RssDef {
    * ここにないホストを指す項目は、出典を示せないので取り込まない（sources/official.ts）
    */
   hosts?: string[];
+  /**
+   * 届く項目が、どれも定例の発表（大臣会見の要旨など）である情報源。題のことばによらず、項目を定例の発表にする
+   * （画面の既定の表示から外し、重要度も定例の発表として出す）。収集のまとめも、定例の発表しか届かないことを注意にしない
+   */
+  routine?: boolean;
+}
+
+/** 分類に使う、情報源の発表元・加点・性質 */
+export type ClassifyDef = Pick<RssDef, 'ministry' | 'boost' | 'routine'>;
+
+/** 情報源の発表元・加点・性質（routine）で、項目を分類する。集めるときも、当て直すとき（store.ts の reclassify）も、これを使う */
+export function classifyFor(def: ClassifyDef, title: string, summary = ''): Classified {
+  const c = classify({ title, summary, ministry: def.ministry, boost: def.boost });
+  if (!def.routine || c.noise) return c;
+  return { ...c, noise: true, importance: importanceOf(c.type, c.stage, `${title} ${summary}`, c.amount, true, def.boost) };
 }
 
 /**
@@ -38,7 +53,7 @@ export function entriesToItems(entries: FeedEntry[], def: RssDef, now: Date, log
     // 期間の中の項目だけを数える（どのみち取り込まない古い項目で、毎回の記録を埋めない）
     if (!isOfficialUrl(e.link, sites)) { offSite.push(e.link); continue; }
     const summary = e.summary && e.summary !== e.title ? truncate(e.summary.replace(/\n/g, ' '), 200) : '';
-    const c = classify({ title: e.title, summary, ministry: def.ministry, boost: def.boost });
+    const c = classifyFor(def, e.title, summary);
     out.push({
       id: `${def.id}:${shortId(e.link)}`,
       date,

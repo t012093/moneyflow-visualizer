@@ -110,5 +110,9 @@ export function suggestions(model: Model, st: UiState, today: string = todayJst(
     return p ? [`「${p.name}」の申請で気をつけることは？`, '私に合う制度は？'] : ['私に合う制度は？'];
   }
   if (st.view === 'connect') return ['防衛費は何に使われているの？', '社会保障の内訳を見せて'];
+  // このサイトについて：入れた情報の扱い（答え：chat/local.ts の ansPrivacy。この画面の「情報の扱い」と同じこと）
+  if (st.view === 'about') return ['入れた情報は何に使われるの？'];
+  // 事業・支出先・事業の一覧・さがす：かんたん応答は、その画面のデータ（事業・支出先・さがした結果）からは答えないので、質問の例を出さない
+  if (st.view === 'project' || st.view === 'payee' || st.view === 'projects' || st.view === 'search') return [];
   return [BRIEF_QUESTION, '国の借金の返済にいくら使っている？', '子育て世帯が使える制度は？'];
 }
