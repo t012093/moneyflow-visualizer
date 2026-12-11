@@ -410,6 +410,15 @@ async function run() {
         if (!(await page.waitForSelector(`${card} .up-life > li`, { timeout: 8000 }).then(() => true).catch(() => false))) return '';
         return page.locator(`${card} .up-life > li`).evaluateAll(ls => ls.map(li => (li.getAttribute('aria-current') === 'step' ? `【${li.querySelector('.tk-l').textContent}】` : li.querySelector('.tk-l').textContent)).join(' → '));
       };
+      /**
+       * 政策の動きの行を開く。もう開いている行は押さない（押すと閉じて、中身を読む確かめが待ったまま止まる）。
+       * データから項目をえらぶ確かめは、同じ項目を続けてえらぶことがある：成立して題が法律の名前になり、閣議のページへのリンクも持つ法案は、
+       * 「#:~:text= の付いたリンク」と「正式な名前」のどちらでも最初の項目になる（2026-12-11 のデータで起きた）
+       */
+      const openUp = async id => {
+        const head = page.locator(`[id="up-${id}"] .up-h`);
+        if ((await head.getAttribute('aria-expanded')) !== 'true') await head.click();
+      };
       const isOverlay = size.width < 1180;
       const openDock = async () => {
         if (await page.locator('#shell.dock-open').count()) return;
@@ -994,7 +1003,7 @@ async function run() {
       const withQa = visible.find(u => u.qa);
       if (withQa) {
         await page.fill('#upQ', withQa.title);
-        await page.locator(`[id="up-${withQa.id}"] .up-h`).click();
+        await openUp(withQa.id);
         const body = page.locator(`[id="up-${withQa.id}"] .up-body`);
         check(where, '要点のある項目：何が変わる／だれに関係／いつから', (await body.locator('.qa div').count()) === 3, undefined);
         const qaBtns = (await body.locator('.up-acts .btn').allInnerTexts()).map(t => t.trim());
@@ -1008,7 +1017,7 @@ async function run() {
       const noQa = visible.find(u => !u.qa && u.links.some(l => l.url.startsWith('https://')));
       if (noQa) {
         await page.fill('#upQ', noQa.title);
-        await page.locator(`[id="up-${noQa.id}"] .up-h`).click();
+        await openUp(noQa.id);
         const body = page.locator(`[id="up-${noQa.id}"] .up-body`);
         // 要点のない項目にも「ウォッチする」（締切があれば「締切をウォッチ」）だけは出す
         const noQaBtns = (await body.locator('.up-acts .btn').allInnerTexts()).map(t => t.trim());
@@ -1027,7 +1036,7 @@ async function run() {
       else {
         const card = `[id="up-${bare.id}"]`;
         await page.fill('#upQ', bare.title);
-        await page.locator(`${card} .up-h`).click();
+        await openUp(bare.id);
         await page.waitForSelector(`${card} .up-body`);
         const all = await page.locator(card).innerText();
         check(where, '段階の無い制度の発表：行に段階の印（ことばの札と点）を出さない', (await page.locator(`${card} .up-stage, ${card} .sg`).count()) === 0, bare.id);
@@ -1059,7 +1068,7 @@ async function run() {
         const early = listed.filter(r => !r.label || /^(検討|意見募集)/.test(r.label) || r.cur < 2);
         check(where, `閣議で決めた制度の案件：行の段階は、決めた段階かそのあと（${listed.length}件）`, listed.length > 0 && early.length === 0, early);
         const first = listed[0];
-        await page.locator(`[id="up-${first.id}"] .up-h`).click();
+        await openUp(first.id);
         // 開いた中の段階の線を「検討 → 意見募集 → 【閣議決定】 → 開始」の形に読む（【】は、いまの段階：aria-current）
         const track = await lifeLine(`[id="up-${first.id}"]`);
         check(where, '閣議で決めた制度の案件：開いた中の段階の線に、いまの段階が1つ（意見募集より先）', (track.match(/【/g) || []).length === 1 && track.indexOf('【') > track.indexOf('意見募集'), track);
@@ -1075,7 +1084,7 @@ async function run() {
         await page.locator('#upAll').check();
         await page.fill('#upQ', handed.title);
         await page.waitForSelector(card);
-        await page.locator(`${card} .up-h`).click();
+        await openUp(handed.id);
         await page.waitForSelector(`${card} .up-body`);
         const all = await page.locator(card).innerText();
         check(where, '閣議で配った資料：行に段階の印を出さない', (await page.locator(`${card} .up-stage, ${card} .sg, ${card} .up-life`).count()) === 0, handed.id);
@@ -1087,7 +1096,7 @@ async function run() {
       const frag = visible.find(u => u.links.some(l => l.url.startsWith('https://') && l.url.includes('#:~:text=')));
       if (frag) {
         await page.fill('#upQ', frag.title);
-        await page.locator(`[id="up-${frag.id}"] .up-h`).click();
+        await openUp(frag.id);
         const hrefs = await page.locator(`[id="up-${frag.id}"] a.srcl`).evaluateAll(as => as.map(a => a.getAttribute('href')));
         const want = frag.links.filter(l => l.url.startsWith('https://')).map(l => l.url);
         check(where, '#:~:text= の付いたリンクは、書きかえずに出す', JSON.stringify(hrefs) === JSON.stringify(want), { hrefs, want });
@@ -1099,7 +1108,7 @@ async function run() {
       const formal = visible.find(u => u.originalTitle && u.originalTitle !== u.title);
       if (formal) {
         await page.fill('#upQ', formal.title);
-        await page.locator(`[id="up-${formal.id}"] .up-h`).click();
+        await openUp(formal.id);
         const body = await page.locator(`[id="up-${formal.id}"] .up-body`).innerText();
         check(where, '「正式な名前」を出す', body.includes(`正式な名前：${formal.originalTitle}`), body.slice(0, 120));
         check(where, '見出しは短い題のまま', (await text(`[id="up-${formal.id}"] .up-title`)) === formal.title, undefined);
