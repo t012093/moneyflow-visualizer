@@ -4,18 +4,21 @@
  * 大きなデータ（事業・支出先・国のデータ）は、同じファイルなら1回だけ作る（WeakMap で覚えておく）。
  */
 import { typeInfo } from '../../content.ts';
+import type { Lazy } from '../../data/lazy.ts';
 import type { Model } from '../../data/model.ts';
+import { CATALOG_SOURCE_ID, heldCount, RS_SOURCE_ID, type HeldKey } from '../../data/runs.ts';
 import { routeHref, textArg } from '../../state/route.ts';
-import type { BudgetFile, CatalogFile, JGrant, Matter, Program, RsIndexFile, RsPayeesFile, UpdateItem } from '../../types.ts';
+import type { BudgetFile, CatalogFile, JGrant, Matter, Program, RsIndexFile, RsPayeesFile, RunReport, UpdateItem } from '../../types.ts';
 import { callProgram } from '../callProgram.ts';
 import { cutNextText, cutoffOf, statusWord } from '../find.ts';
 import { amountParts, choOf } from '../format.ts';
 import { areaLabel, filterJGrants } from '../jgrants.ts';
-import { aiWritten, callKind, isCallStep, isHttps, matterAi, matterCallUpdate, safeLinks, stageName, stepLabel } from '../updates.ts';
+import { aiWritten, callKind, isCallStep, isHttps, matterAi, matterCallUpdate, matterStage, safeLinks, updateStage, type RowStage } from '../updates.ts';
 import { canonicalKey, programKey } from '../watch.ts';
 import { fmtYen } from '../yen.ts';
 import { makeDoc, rawField, type Corpora } from './engine.ts';
 import { W, type Corpus, type Doc, type FieldSpec, type HitBadge } from './types.ts';
+import type { SourceState } from './view.ts';
 
 type HitBase = ReturnType<Corpus['hit']>;
 type FieldValue = string | readonly string[] | null | undefined;
@@ -101,11 +104,12 @@ const UPDATE_FIELDS: readonly FieldSpec[] = [
 
 /**
  * 政策の動き。同じ点数なら新しい順（同じ日なら重要度の高い順）。人事・入札・会見などは noise の印を付ける。
- * 公募・意見募集の段階にあるものは、段階の名前を説明に書かず、段階と締切を call に入れる（きょうの状態は、画面が日付で決める）。
+ * 段階は、説明の文には書かず stage に入れる（行の印。ことばは政策の動きの行と同じ updateStage の word）。
+ * 公募・意見募集の段階にあるものは、段階と締切を call に入れる（きょうの状態は、画面が日付で決める）。
  * 公募と同じ公募の、人が確かめた制度（progOf。lib/callProgram.ts の callProgram）も call に入れる（締切より前の手順の期限を言うため）。
- * AIが書いた題・要約には ai の印
+ * AIが書いた題・要約には ai の印。ownerOf は、動きが属する案件（段階の印を、案件の段階の線と同じ形にする：lib/updates.ts の updateStage）
  */
-export function updatesCorpus(items: readonly UpdateItem[], progOf: (u: UpdateItem) => Program | null = () => null): Corpus {
+export function updatesCorpus(items: readonly UpdateItem[], progOf: (u: UpdateItem) => Program | null = () => null, ownerOf: (u: UpdateItem) => Matter | null = () => null): Corpus {
   return corpus(
     'updates',
     UPDATE_FIELDS,
@@ -116,14 +120,16 @@ export function updatesCorpus(items: readonly UpdateItem[], progOf: (u: UpdateIt
       const t = typeInfo(u.type);
       const prog = u.stage && callKind(u) ? progOf(u) : null;
       const call = u.stage && callKind(u) ? { stage: u.stage, ...(u.deadline ? { deadline: u.deadline } : {}), ...(prog ? { prog } : {}) } : null;
+      const stage = updateStage(u, ownerOf(u));
       const out: HitBase = {
         kind: 'updates',
         id: u.id,
         title: u.title,
-        context: join([u.ministry, !call && stageName(u)]),
+        context: join([u.ministry]),
         badge: { text: t.n, icon: t.i },
         href: routeHref('updates', textArg(u.id)),
         external: false,
+        ...(stage ? { stage } : {}),
         ...(call ? { call } : {}),
         ...(aiWritten(u) ? { ai: true } : {})
       };
@@ -143,12 +149,10 @@ const MATTER_FIELDS: readonly FieldSpec[] = [
   { key: 'amount', w: W.text }
 ];
 
-/** 案件のいまの段階（データの cur が段階の数をはみ出していても、目盛りの中に収める） */
-function matterSteps(m: Matter): HitBase['steps'] {
-  const n = m.steps.length;
-  if (!n) return undefined;
-  const cur = Math.min(n - 1, Math.max(0, Math.round(Number.isFinite(m.cur) ? m.cur : 0)));
-  return { n, cur, label: m.steps[cur] ?? '' };
+/** 案件のいまの段階（画面と同じ決まり：lib/updates.ts の matterStage。データの cur が段階の数をはみ出していても、段階の中に収める） */
+function matterRowStage(m: Matter, upById: ReadonlyMap<string, UpdateItem>): RowStage | undefined {
+  const st = matterStage(m, upById);
+  return st ? { n: st.n, reached: st.reached, at: st.at, word: st.word } : undefined;
 }
 
 /**
@@ -161,7 +165,8 @@ export function matterHref(m: Matter): { href: string; external: boolean } {
 
 /**
  * 追える案件。同じ点数なら、いちばん新しい出来事の日付が新しい順。行き先は matterHref。
- * いまの段階が公募・意見募集なら、段階の名前を「いま：」として書かず、その段階の動きの段階と締切を call に入れる
+ * いまの段階は、説明の文には書かず stage に入れる（行の印。ことばは画面のどこでも同じ matterStage の word）。
+ * いまの段階が公募・意見募集なら、その段階の動きの段階と締切を call に入れる
  * （ウォッチの案件の札と同じ lib/updates.ts の matterCall の決まり。きょうの状態は、画面が日付で決める）。
  * その動きと同じ公募の、人が確かめた制度（progOf。lib/callProgram.ts の callProgram）も call に入れる
  * （政策の動きの行と同じく、締切より前の手順の期限を言うため）。
@@ -177,26 +182,25 @@ export function mattersCorpus(
     'matters',
     MATTER_FIELDS,
     items,
-    m => [m.title, typeInfo(m.type).n, matterSteps(m)?.label, m.summary, m.qa ? [m.qa.what, m.qa.who, m.qa.when] : null, m.amount],
+    m => [m.title, typeInfo(m.type).n, matterRowStage(m, upById)?.word, m.summary, m.qa ? [m.qa.what, m.qa.who, m.qa.when] : null, m.amount],
     (m, v) => makeDoc(v, ymdNumber(m.updatedAt)),
     m => {
       const t = typeInfo(m.type);
-      const steps = matterSteps(m);
-      const step = steps?.label ?? '';
-      const callStep = isCallStep(step);
-      const u = callStep ? matterCallUpdate({ ...m, cur: steps?.cur ?? 0 }, upById) : null;
+      const stage = matterRowStage(m, upById);
+      const callStep = !!stage && isCallStep(m.steps[stage.reached]);
+      const u = callStep ? matterCallUpdate({ ...m, cur: stage?.reached ?? 0 }, upById) : null;
       const prog = u ? progOf(u) : null;
       const out: HitBase = {
         kind: 'matters',
         id: m.id,
         title: m.title,
-        context: join([u ? '' : callStep ? stepLabel(step) : step ? `いま：${step}` : '', m.amount]),
+        context: join([m.amount]),
         badge: { text: t.n, icon: t.i },
         ...matterHref(m),
         ...(u?.stage ? { call: { stage: u.stage, ...(u.deadline ? { deadline: u.deadline } : {}), ...(prog ? { prog } : {}) } } : {}),
         ...(matterAi(m, upById) ? { ai: true } : {})
       };
-      if (steps) out.steps = steps;
+      if (stage) out.stage = stage;
       return withSource(withDate(out, m.updatedAt, 'event'), safeLinks(m.links)[0]);
     }
   );
@@ -491,16 +495,38 @@ export const datasetsCorpus = cached((file: CatalogFile): Corpus => {
  * 画面を開いたときに手元にある4種類（政策の動き・追える案件・制度と補助金・予算の項目）。
  * 補助金は、受付の終わったものを外す。人が整えた制度と同じ補助金は、ウォッチと同じ決まり（lib/watch.ts の索引）で1行にまとめる。
  */
-export function modelCorpora(model: Pick<Model, 'updates' | 'upById' | 'matters' | 'programs' | 'budget' | 'data' | 'watchIndex'>, today: string): Corpora {
+export function modelCorpora(
+  model: Pick<Model, 'updates' | 'upById' | 'matters' | 'programs' | 'budget' | 'data' | 'watchIndex'> & Partial<Pick<Model, 'matterOf'>>,
+  today: string
+): Corpora {
   const grants = filterJGrants(model.data.jgrants.items, { query: '', area: '' }, today);
   const grantOf = (p: Program): string | null => {
     const key = canonicalKey(model.watchIndex, programKey(p.id));
     return key.startsWith('jg:') ? key.slice(3) : null;
   };
   return {
-    updates: updatesCorpus(model.updates, u => callProgram(u, model)),
+    updates: updatesCorpus(model.updates, u => callProgram(u, model), u => model.matterOf?.(u.id) ?? null),
     matters: mattersCorpus(model.matters, model.upById, u => callProgram(u, model)),
     programs: programsCorpus(model.programs, grants, { today, grantOf }),
     budget: budgetCorpus(model.budget)
   };
+}
+
+/* ---------- 大きなデータを読みはじめる前の件数 ---------- */
+
+/** 大きなデータ（事業・支出先・国のデータの目録）を読みはじめる前の、3種類のタイルの状態と件数 */
+export type HeldTiles = Record<'projects' | 'payees' | 'datasets', { state: SourceState; n: number | null }>;
+
+/**
+ * 大きなデータを読みはじめる前の件数は、収集の記録（runs/datasets.json）の手元の件数（data/runs.ts の heldCount。ホームの「事業と支出先」と同じ数）。
+ * 記録を読んでいる間は「読み込み中」、記録が読めない・件数が書かれていないときは、件数の所を「—」にする
+ * （大きなデータを読めないとは、まだ分からないので言わない）
+ */
+export function heldTiles(run: Lazy<RunReport>): HeldTiles {
+  const one = (id: string, key: HeldKey): { state: SourceState; n: number | null } => {
+    if (run.status === 'loading') return { state: 'loading', n: null };
+    if (run.status === 'error') return { state: 'ready', n: null };
+    return { state: 'ready', n: heldCount(run.value.sources.find(s => s.id === id), key) };
+  };
+  return { projects: one(RS_SOURCE_ID, 'projects'), payees: one(RS_SOURCE_ID, 'payees'), datasets: one(CATALOG_SOURCE_ID, 'datasets') };
 }

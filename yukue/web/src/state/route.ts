@@ -6,6 +6,7 @@
  *   #payee/7010005013337       1つの支出先（法人番号）
  *   #search/%E7%9C%81%E3%82%A8%E3%83%8D   さがすことば（encodeURIComponent したもの）
  *   #projects/q=...&m=m24      条件つきの一覧（URLSearchParams の形）
+ *   #apply/jizoku-p/needs      申請の準備の、1つの段階（applyArg・applyArgOf。段階のない #apply/制度 も使える）
  *
  * arg は、URL に書かれたままの文字列で持つ（% の形のまま）。読むときは argText / argParams を、
  * 作るときは textArg / paramsArg を使う。こうしておくと、条件の中に & や = が入っても壊れない。
@@ -18,7 +19,7 @@ export interface Route {
   arg: string;
 }
 
-/** # 以下を、画面とそのさきに分ける。知らない画面はホーム。昔の #notes は「このサイトについて」 */
+/** # 以下を、画面とそのさきに分ける。知らない画面はホーム（ホームの上に「その画面は無い」と1行出す：unknownView）。昔の #notes は「このサイトについて」 */
 export function parseRoute(hash: string): Route {
   const raw = hash.replace(/^#/, '');
   const cut = raw.indexOf('/');
@@ -26,6 +27,18 @@ export function parseRoute(hash: string): Route {
   if (name === 'notes') return { view: 'about', arg: '' };
   if (!(VIEWS as readonly string[]).includes(name)) return { view: 'home', arg: '' };
   return { view: name as ViewId, arg: cut < 0 ? '' : raw.slice(cut + 1) };
+}
+
+/**
+ * # 以下が、知らない画面の名前を指しているとき、その名前（% の形は読める形にもどす）。知っている画面・空・昔の #notes なら null。
+ * そのときはホームを出し、その上に「その画面は、このサイトにありません」と1行出す（App.tsx）。アドレスは書きかえない
+ */
+export function unknownView(hash: string): string | null {
+  const raw = hash.replace(/^#/, '');
+  const cut = raw.indexOf('/');
+  const name = cut < 0 ? raw : raw.slice(0, cut);
+  if (!name || name === 'notes' || (VIEWS as readonly string[]).includes(name)) return null;
+  return argText(name);
 }
 
 /** リンクの href に入れる形（先頭の # つき） */
@@ -55,6 +68,43 @@ export function textArg(text: string): string {
 /** arg を、名前つきの条件として読む（q=...&m=...） */
 export function argParams(arg: string): URLSearchParams {
   return new URLSearchParams(arg);
+}
+
+/**
+ * 申請の準備の段階の、アドレスでの名前（#apply/制度/段階）。並びは content.ts の ASTEPS と同じ
+ * （0：対象の確認、1：そろえるもの、2：下書き、3：提出）
+ */
+export const APPLY_STEP_KEYS = ['check', 'needs', 'draft', 'submit'] as const;
+
+/**
+ * 申請の準備のアドレスの arg。段階（ASTEPS の番号）を渡せば「制度/段階」、渡さなければ制度だけ（#apply/制度。前からの形）。
+ * 制度のIDは textArg で書くので、「/」は %2F になり、段階との区切りの「/」とまざらない
+ */
+export function applyArg(id: string, step: number | null = null): string {
+  const key = step == null ? undefined : APPLY_STEP_KEYS[step];
+  return key ? `${textArg(id)}/${key}` : textArg(id);
+}
+
+/**
+ * 申請の準備のアドレスの arg を、制度のIDと段階（ASTEPS の番号）に分ける。段階が書いていない・知らない名前なら null
+ * （どの段階を出すかは、ApplyView が決める）
+ */
+export function applyArgOf(arg: string): { id: string; step: number | null } {
+  const cut = arg.indexOf('/');
+  if (cut < 0) return { id: argText(arg), step: null };
+  const step = (APPLY_STEP_KEYS as readonly string[]).indexOf(arg.slice(cut + 1));
+  return { id: argText(arg.slice(0, cut)), step: step < 0 ? null : step };
+}
+
+/**
+ * 申請の準備のアドレスの段階が、知らない名前のとき、その名前（% の形は読める形にもどす）。段階が書いていない・知っている名前なら null。
+ * そのときは、ふだんの段階を出し、その上に「その段階はありません」と1行出す（ApplyView）
+ */
+export function applyStepText(arg: string): string | null {
+  const cut = arg.indexOf('/');
+  if (cut < 0) return null;
+  const key = arg.slice(cut + 1);
+  return (APPLY_STEP_KEYS as readonly string[]).includes(key) ? null : argText(key);
 }
 
 /** 名前つきの条件を arg にする。空の値は書かない。並びは渡した順 */

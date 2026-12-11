@@ -16,6 +16,8 @@ globalThis.fetch = (async (input: RequestInfo | URL) => {
     if (url.pathname.endsWith('/menu.htm')) return new Response(fixture('shugiin-list.html'), { headers: sjis });
     if (url.pathname.includes('/keika/')) return new Response(fixture('shugiin-keika-pending.html'), { headers: sjis });
   }
+  // 国土交通省の大臣会見のフィード（定例の発表だけを届けると登録した情報源）。2026年12月5日に読んだフィードの先頭2件を、UTF-8 にした写し
+  if (url.hostname === 'www.mlit.go.jp' && url.pathname === '/index.rdf') return new Response(fixture('derive/mlit-index.rdf'), { headers: { 'content-type': 'application/xml; charset=utf-8' } });
   if (url.hostname.endsWith('.go.jp') && url.pathname.endsWith('.html')) {
     return new Response('<html><body><nav><a href="/menu.pdf">メニュー</a></nav><main><h1>発表</h1><a href="./gaiyo.pdf">概要（PDF：100KB）</a></main></body></html>', { headers: { 'content-type': 'text/html; charset=utf-8' } });
   }

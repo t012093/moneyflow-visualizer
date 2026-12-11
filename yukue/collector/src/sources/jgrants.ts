@@ -79,7 +79,7 @@ export function formatYen(yen: number): string {
 /**
  * 題・締切・対象地域・金額から、規則で決まる欄（種類・分野・段階・重要度・題・説明）を作る。
  * 題は Jグランツに載っている名前のまま。受け付けているかどうかは日がたつと変わるので、題にも説明にも書かず、
- * 締切は年つきの日付で書く（締切の日付そのものは deadline に入れる）。
+ * 締切は年つきの日付で書く（締切の日付そのものは deadline に入れる）。説明は、です・ますで書く（wording.ts の plainSentence）。
  */
 function grantFields(title: string, end: string | null, area: string, amount: string | undefined) {
   const stage = stageOf('grant', 1);
@@ -89,7 +89,7 @@ function grantFields(title: string, end: string | null, area: string, amount: st
     type: 'grant' as const,
     theme: themeOf(subject, '', true),
     title,
-    summary: `Jグランツに掲載された補助金です。${end ? `締切は${jaDate(end)}。` : ''}対象地域：${area}。`,
+    summary: `Jグランツに掲載された補助金です。${end ? `締切は${jaDate(end)}です。` : ''}対象地域は${area}です。`,
     stage,
     importance: importanceOf('grant', stage, subject, amount, false)
   };
@@ -119,7 +119,7 @@ export function grantToItem(g: JGrant, now: Date): UpdateItem {
 
 /**
  * 前に作った「動き」の項目を、いまの決まりで作り直す。通信はせず、項目に残っている値
- * （正式な題・締切・説明の中の対象地域・金額）だけを使う。
+ * （正式な題・締切・説明の中の対象地域・金額）だけを使う。対象地域は、です・ますにそろえる前の書き方（「対象地域：全国。」）からも読む。
  * 採択のあとの手続きなら null（一覧から外す）。人やAIが整えた項目は、外すかどうかだけを決め、文は変えない。
  */
 export function rederiveGrantItem(item: UpdateItem): UpdateItem | null {
@@ -127,7 +127,7 @@ export function rederiveGrantItem(item: UpdateItem): UpdateItem | null {
   const title = item.originalTitle ?? item.title.replace(/、受付中$/, '');
   if (isProcedure(title)) return null;
   if (item.enriched !== 'rules') return item;
-  const area = /対象地域：(.+?)。/.exec(item.summary)?.[1] ?? '指定なし';
+  const area = /対象地域(?:：|は)(.+?)(?:です)?。/.exec(item.summary)?.[1] ?? '指定なし';
   const next: UpdateItem = { ...item, ...grantFields(title, item.deadline ?? null, area, item.amount) };
   delete next.originalTitle;
   return next;

@@ -29,7 +29,7 @@ export interface Match {
   why: string[];
   /** 設定に入れると、判定がはっきりする項目（「従業員の数」） */
   ask: string[];
-  /** 設定では分からないので、本人がたしかめること（対象外の見込みのときは空） */
+  /** 設定では分からないので、本人がたしかめること（対象外の見込みのときは空。confirmFor のとおり、この設定の人に出すものだけ） */
   confirm: string[];
   /** 条件ごとの結果（データに書かれた順。同じ結果で同じ文のものは1つにまとめる） */
   checks: RuleCheck[];
@@ -78,6 +78,38 @@ function checkRule(r: ProgramRule, pf: Profile): RuleCheck {
   return list.includes(v) ? ok : fail('ng');
 }
 
+/** 「NPO法人なら、」「NPO法人などの団体は、」「NPO法人・一般社団法人などは、」で始まる文：団体の人に向けたもの */
+const FOR_NPO = /^NPO法人[^、]*?(?:なら|は)、/;
+/** 「商業・サービス業（宿泊業・娯楽業を除く）なら、」で始まる文：その業種の人に向けたもの */
+const FOR_TRADE = /^商業・サービス業[^、]*なら、/;
+/** 従業員の数だけを聞く文（「常勤の従業員が1人以上いるか」「商業・サービス業（…）なら、常時使用する従業員が5人以下か」） */
+const STAFF_ONLY = /^(?:[^、]+なら、)?(?:常勤の|常時使用する)?従業員が(\d+)人(以上|以下)(?:いる)?か$/;
+
+/**
+ * 「自分で確かめること」（Program.confirm）のうち、この設定の人に出すもの。設定がまだ（立場が未設定）なら、すべて。
+ * 除くのは、文の形で決まる2つだけ：
+ *   ・ほかの立場の人に向けたもの：「NPO法人なら」「NPO法人などは」などで始まる文は、団体の人だけに出す。
+ *     「商業・サービス業（…）なら」で始まる文は、業種が製造の事業者には出さない（データの条件の文のとおり、製造業は「製造業その他」）
+ *   ・設定で答えが出ているもの：従業員の数だけを聞く文で、設定の従業員の数が合っているもの
+ *     （合っていないときは残す。「商業・サービス業なら」のように、業種で決まることもあるので）
+ */
+export function confirmFor(p: Pick<Program, 'confirm'>, pf: Profile): string[] {
+  const all = uniq(p.confirm ?? []);
+  const k = pf.kind;
+  if (!k) return all;
+  const staff = PROFILE_FIELDS[k].includes('staff') ? num(pf.staff) : null;
+  return all.filter(c => {
+    if (FOR_NPO.test(c) && k !== 'npo') return false;
+    if (FOR_TRADE.test(c) && k === 'biz' && pf.industry === 'make') return false;
+    const m = STAFF_ONLY.exec(c);
+    if (m && staff !== null) {
+      const n = Number(m[1]);
+      if (m[2] === '以上' ? staff >= n : staff <= n) return false;
+    }
+    return true;
+  });
+}
+
 /** 設定がまだ（立場が未設定）なら null */
 export function matchProgram(p: Program, pf: Profile): Match | null {
   const k = pf.kind;
@@ -93,7 +125,8 @@ export function matchProgram(p: Program, pf: Profile): Match | null {
       checks: []
     };
 
-  const confirm = uniq(p.confirm ?? []);
+  // 自分で確かめることは、この設定の人に出すものだけ（ほかの立場の人に向けたもの・設定で答えが出ているものは除く）
+  const confirm = confirmFor(p, pf);
   // 条件が書かれていない制度は、立場が合っていても判定しない（条件が空の並びなら、立場だけで決まる制度）
   if (!p.rules) return { lv: 'maybe', why: [], ask: [], confirm, checks: [] };
 

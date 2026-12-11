@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { budget, program, update } from '../../test/fixtures.ts';
 import { catalog, grants, matter, matters, programs, rsIndex, rsPayees } from '../../test/searchFixtures.ts';
-import type { BudgetFile } from '../../types.ts';
-import { budgetCorpus, datasetsCorpus, datasetUrl, matterHref, mattersCorpus, payeesCorpus, programsCorpus, projectsCorpus, shortWho, updatesCorpus, ymdNumber } from './corpora.ts';
+import type { BudgetFile, RunReport, SourceStatus } from '../../types.ts';
+import { budgetCorpus, datasetsCorpus, datasetUrl, heldTiles, matterHref, mattersCorpus, payeesCorpus, programsCorpus, projectsCorpus, shortWho, updatesCorpus, ymdNumber } from './corpora.ts';
 import { parseQuery, searchCorpus } from './engine.ts';
-import { hitContext } from './view.ts';
+import { hitCall, hitContext } from './view.ts';
 import { SEARCH_KINDS, type Corpus, type SearchHit } from './types.ts';
 
 const first = (c: Corpus, q: string): SearchHit => {
@@ -15,7 +15,7 @@ const first = (c: Corpus, q: string): SearchHit => {
 
 /** どの種類の結果も、同じ形（決まった名前の欄と、決まった型）になっているか */
 function expectUniform(hit: SearchHit): void {
-  const keys = ['kind', 'id', 'title', 'context', 'yen', 'amount', 'noYen', 'date', 'dateRole', 'badge', 'steps', 'call', 'ai', 'source', 'href', 'external', 'excerpt', 'score', 'exact'];
+  const keys = ['kind', 'id', 'title', 'context', 'yen', 'amount', 'noYen', 'date', 'dateRole', 'badge', 'stage', 'call', 'ai', 'source', 'href', 'external', 'excerpt', 'score', 'exact'];
   expect(Object.keys(hit).filter(k => !keys.includes(k))).toEqual([]);
   expect(SEARCH_KINDS).toContain(hit.kind);
   expect(typeof hit.id).toBe('string');
@@ -33,14 +33,19 @@ function expectUniform(hit: SearchHit): void {
   if (hit.date !== undefined) expect(hit.date).toMatch(/^\d{4}-\d{2}-\d{2}$/);
   if (hit.date !== undefined) expect(hit.dateRole).toBeDefined();
   if (hit.badge) expect(hit.badge.text).not.toBe('');
-  if (hit.steps) expect(hit.steps.cur).toBeLessThan(hit.steps.n);
+  // 段階の印：立っているところは段階の中、着いた段階はそれより先にならない、ことばは空でない
+  if (hit.stage) {
+    expect(hit.stage.at).toBeLessThan(hit.stage.n);
+    expect(hit.stage.reached).toBeLessThanOrEqual(hit.stage.at);
+    expect(hit.stage.word).not.toBe('');
+  }
   if (hit.source) expect(hit.source.url).toMatch(/^https:\/\//);
   if (hit.call) expect(['updates', 'matters']).toContain(hit.kind);
   if (hit.ai !== undefined) expect(hit.ai).toBe(true);
 }
 
 describe('結果の形（種類ごと）', () => {
-  it('政策の動き：日付を右に、府省といまの段階を説明に、種類を印に。行き先は #updates/<ID>', () => {
+  it('政策の動き：日付を右に、府省を説明に、いまの段階を段階の印（stage。政策の動きの行と同じことば）に、種類を印に。行き先は #updates/<ID>', () => {
     const hit = first(
       updatesCorpus([
         update({ id: 'gian:1', title: '再構築の法律案', type: 'law', ministry: '内閣', date: '2026-11-25', stage: { steps: ['閣議決定', '国会審議', '成立'], index: 1, label: '衆議院で審議中' } })
@@ -48,7 +53,7 @@ describe('結果の形（種類ごと）', () => {
       '再構築'
     );
     expectUniform(hit);
-    expect(hit).toMatchObject({ kind: 'updates', context: '内閣 ・ 衆議院で審議中', badge: { text: '法律', icon: 'law' }, date: '2026-11-25', dateRole: 'event', href: '#updates/gian%3A1', external: false });
+    expect(hit).toMatchObject({ kind: 'updates', context: '内閣', stage: { n: 3, reached: 1, at: 1, word: '衆議院で審議中' }, badge: { text: '法律', icon: 'law' }, date: '2026-11-25', dateRole: 'event', href: '#updates/gian%3A1', external: false });
     expect(hit.yen).toBeUndefined();
     expect(hit.call).toBeUndefined();
     expect(hit.ai).toBeUndefined();
@@ -58,6 +63,7 @@ describe('結果の形（種類ごと）', () => {
     const hit = first(updatesCorpus([update({ id: 'mof:kokko', title: '国庫の状況報告書（財務省調査）', type: 'system', ministry: '財務省', date: '2026-12-04' })]), '国庫');
     expectUniform(hit);
     expect(hit).toMatchObject({ context: '財務省', badge: { text: '制度' } });
+    expect(hit.stage).toBeUndefined();
     expect(hitContext(hit, '2026-12-05')).toBe('財務省');
   });
 
@@ -69,6 +75,8 @@ describe('結果の形（種類ごと）', () => {
     );
     expectUniform(hit);
     expect(hit).toMatchObject({ context: 'Jグランツ掲載', call: { stage, deadline: '2026-12-15' }, badge: { text: '補助金', icon: 'gift' } });
+    // 段階の印のことばは、状態を言わない呼び名（きょうの状態は、状態の札 CallChip が日付で言う）
+    expect(hit.stage).toEqual({ n: 4, reached: 1, at: 1, word: '公募' });
     // 締切のないものは、締切を持たない（状態は言わない）
     const none = first(updatesCorpus([update({ id: 'env:1', title: '省エネの公募', type: 'grant', stage })]), '省エネ');
     expect(none.call).toEqual({ stage });
@@ -81,10 +89,13 @@ describe('結果の形（種類ごと）', () => {
     const hit = first(updatesCorpus([u], x => (x.id === 'curated:jizoku' ? prog : null)), '持続化');
     expectUniform(hit);
     expect(hit.call?.prog?.id).toBe('jizoku-p');
-    expect(hitContext(hit, '2026-12-03')).toBe('中小企業庁 ・ 公募中（12月15日まで）・事業支援計画書（様式4）の発行依頼は12月4日まで（あと1日）');
-    expect(hitContext(hit, '2026-12-04')).toBe('中小企業庁 ・ 公募中（12月15日まで）・事業支援計画書（様式4）の発行依頼は、きょう（12月4日）まで');
-    expect(hitContext(hit, '2026-12-05')).toBe('中小企業庁 ・ 公募中（12月15日まで）・依頼済みの人だけ');
-    expect(hitContext(hit, '2026-12-16')).toBe('中小企業庁 ・ 公募は12月15日で終了');
+    // 状態は札（hitCall → CallChip。政策の動きの行と同じ）、日付は説明の1行（callDetail）
+    expect(hitContext(hit, '2026-12-03')).toBe('中小企業庁 ・ 締切 12月15日（あと12日） ・ 事業支援計画書（様式4）の発行依頼は12月4日まで（あと1日）');
+    expect(hitContext(hit, '2026-12-04')).toBe('中小企業庁 ・ 締切 12月15日（あと11日） ・ 事業支援計画書（様式4）の発行依頼は、きょう（12月4日）まで');
+    expect(hitContext(hit, '2026-12-05')).toBe('中小企業庁 ・ 締切 12月15日（あと10日）');
+    expect([hitCall(hit, '2026-12-05')?.word, hitCall(hit, '2026-12-05')?.cut?.word]).toEqual(['公募中', '依頼済みの人だけ']);
+    expect(hitContext(hit, '2026-12-16')).toBe('中小企業庁 ・ 12月15日で締め切られました');
+    expect(hitCall(hit, '2026-12-16')?.word).toBe('公募は終了');
     // 結ぶ制度のない公募は、これまでどおり
     expect(first(updatesCorpus([u]), '持続化').call).toEqual({ stage, deadline: '2026-12-15' });
   });
@@ -102,15 +113,15 @@ describe('結果の形（種類ごと）', () => {
     expect(hit.dateRole).toBeUndefined();
   });
 
-  it('追える案件：いまの段階と金額を説明に、段階の目盛りと種類の印。行き先は #watch/<ID>', () => {
+  it('追える案件：金額を説明に、いまの段階を段階の印（stage）に、種類の印。行き先は #watch/<ID>', () => {
     const hit = first(mattersCorpus(matters), '令和9年度予算');
     expectUniform(hit);
     expect(hit).toMatchObject({
       kind: 'matters',
       id: 'm:budget-2027',
-      context: 'いま：概算要求 ・ 122.3兆円',
+      context: '122.3兆円',
       badge: { text: '予算', icon: 'yen' },
-      steps: { n: 4, cur: 0, label: '概算要求' },
+      stage: { n: 4, reached: 0, at: 0, word: '概算要求' },
       date: '2026-08-29',
       href: '#watch/m%3Abudget-2027',
       exact: true
@@ -126,16 +137,19 @@ describe('結果の形（種類ごと）', () => {
     expectUniform(hit);
     expect(hit.context).toBe('');
     expect(hit.call).toEqual({ stage, deadline: '2026-12-19' });
-    // ウォッチの案件の札（matterCall）、政策の動きの行と同じことば
-    expect(hitContext(hit, '2026-12-05')).toBe('意見募集中（12月19日まで）');
-    expect(hitContext(hit, '2026-12-20')).toBe('意見募集は12月19日で終了');
-    // 締切の日付が分からなければ、段階の名前だけ（いまの状態は言わない）。「公募中」は「公募」
+    // ウォッチの案件の札（matterCall）、政策の動きの行と同じ札とことば
+    expect(hitCall(hit, '2026-12-05')?.word).toBe('意見募集中');
+    expect(hitContext(hit, '2026-12-05')).toBe('締切 12月19日（あと14日）');
+    expect(hitCall(hit, '2026-12-20')?.word).toBe('意見募集は終了');
+    expect(hitContext(hit, '2026-12-20')).toBe('12月19日で締め切られました');
+    // 締切の日付が分からなければ、段階の印のことばだけ（いまの状態は言わない）。「公募中」は「公募」
     const bare = first(mattersCorpus([m], new Map()), '省令の改正');
-    expect([bare.context, bare.call]).toEqual(['意見募集', undefined]);
+    expect([bare.context, bare.call, bare.stage?.word]).toEqual(['', undefined, '意見募集']);
     const grant = first(mattersCorpus([matter({ id: 'g', title: '補助金G', steps: ['予告', '公募中', '審査', '採択'], cur: 1 })]), '補助金G');
-    expect(grant.context).toBe('公募');
-    // ほかの段階は、これまでどおり「いま：」
-    expect(first(mattersCorpus([m, matter({ id: 'h', title: '医療H', cur: 2 })], new Map([[u.id, u]])), '医療H').context).toMatch(/^いま：/);
+    expect([grant.context, grant.stage?.word]).toEqual(['', '公募']);
+    // ほかの段階も、段階の印のことば（説明の文に「いま：」とは書かない。ウォッチの段階の線と同じことば）
+    const h = first(mattersCorpus([m, matter({ id: 'h', title: '医療H', cur: 2 })], new Map([[u.id, u]])), '医療H');
+    expect([h.context, h.stage]).toEqual(['', { n: 5, reached: 2, at: 2, word: '審議' }]);
   });
 
   it('追える案件：公募の段階の動きと同じ公募の、人が確かめた制度（lib/callProgram.ts）も call に持つ。政策の動きの行・ウォッチの案件の札と同じことば', () => {
@@ -146,12 +160,15 @@ describe('結果の形（種類ごと）', () => {
     const hit = first(mattersCorpus([m], new Map([[u.id, u]]), x => (x.id === 'curated:jizoku' ? prog : null)), '持続化');
     expectUniform(hit);
     expect(hit.call?.prog?.id).toBe('jizoku-p');
-    expect(hitContext(hit, '2026-12-03')).toBe('公募中（12月15日まで）・事業支援計画書（様式4）の発行依頼は12月4日まで（あと1日）');
-    expect(hitContext(hit, '2026-12-04')).toBe('公募中（12月15日まで）・事業支援計画書（様式4）の発行依頼は、きょう（12月4日）まで');
-    expect(hitContext(hit, '2026-12-05')).toBe('公募中（12月15日まで）・依頼済みの人だけ');
-    expect(hitContext(hit, '2026-12-16')).toBe('公募は12月15日で終了');
-    // 結ぶ制度が無ければ、これまでどおり
-    expect(hitContext(first(mattersCorpus([m], new Map([[u.id, u]])), '持続化'), '2026-12-05')).toBe('公募中（12月15日まで）');
+    expect(hitContext(hit, '2026-12-03')).toBe('締切 12月15日（あと12日） ・ 事業支援計画書（様式4）の発行依頼は12月4日まで（あと1日）');
+    expect(hitContext(hit, '2026-12-04')).toBe('締切 12月15日（あと11日） ・ 事業支援計画書（様式4）の発行依頼は、きょう（12月4日）まで');
+    expect(hitContext(hit, '2026-12-05')).toBe('締切 12月15日（あと10日）');
+    expect([hitCall(hit, '2026-12-05')?.word, hitCall(hit, '2026-12-05')?.cut?.word]).toEqual(['公募中', '依頼済みの人だけ']);
+    expect(hitContext(hit, '2026-12-16')).toBe('12月15日で締め切られました');
+    expect(hitCall(hit, '2026-12-16')?.word).toBe('公募は終了');
+    // 結ぶ制度が無ければ、締切だけ
+    const bare = first(mattersCorpus([m], new Map([[u.id, u]])), '持続化');
+    expect([hitCall(bare, '2026-12-05')?.word, hitCall(bare, '2026-12-05')?.cut, hitContext(bare, '2026-12-05')]).toEqual(['公募中', undefined, '締切 12月15日（あと10日）']);
   });
 
   it('追える案件：題と文を、AIが書いた動き（同じID）から写した案件には ai の印', () => {
@@ -162,13 +179,30 @@ describe('結果の形（種類ごと）', () => {
     expect(first(mattersCorpus([matter({ id: 'gian:2', title: '人の題' })], new Map([[u.id, u]])), '人の題').ai).toBeUndefined();
   });
 
-  it('追える案件：いまの段階の番号がはみ出していても、目盛りの中に収める。段階が無ければ目盛りを出さない', () => {
-    expect(first(mattersCorpus([matter({ id: 'a', title: '医療A', cur: 9 })]), '医療A').steps).toEqual({ n: 5, cur: 4, label: '施行' });
-    expect(first(mattersCorpus([matter({ id: 'b', title: '医療B', cur: -3 })]), '医療B').steps).toEqual({ n: 5, cur: 0, label: '閣議決定' });
+  it('追える案件：いまの段階の番号がはみ出していても、段階の中に収める。段階が無ければ段階の印を出さない', () => {
+    expect(first(mattersCorpus([matter({ id: 'a', title: '医療A', cur: 9 })]), '医療A').stage).toEqual({ n: 5, reached: 4, at: 4, word: '施行' });
+    expect(first(mattersCorpus([matter({ id: 'b', title: '医療B', cur: -3 })]), '医療B').stage).toEqual({ n: 5, reached: 0, at: 0, word: '閣議決定' });
     const none = first(mattersCorpus([matter({ id: 'c', title: '医療C', steps: [] })]), '医療C');
     expectUniform(none);
-    expect(none.steps).toBeUndefined();
+    expect(none.stage).toBeUndefined();
     expect(none.context).toBe('');
+  });
+
+  it('追える案件：着いた段階より先の段階に出来事があれば、そこを進めている段階として印に出す（ウォッチの段階の線と同じことば）', () => {
+    const u = update({ id: 'r9', title: '令和9年度予算', type: 'budget', stage: { steps: ['概算要求', '政府案', '国会審議', '成立'], index: 1, label: '政府案を編成中' } });
+    const ev = [
+      { date: '2026-08-29', at: 0, text: '概算要求' },
+      { date: '2026-12-04', at: 1, text: '編成の基本方針', updateId: 'r9' }
+    ];
+    const m = matter({ id: 'm:r9', title: '令和9年度予算', type: 'budget', steps: ['概算要求', '政府案', '国会審議', '成立'], cur: 0, events: ev, updateIds: ['r9'] });
+    const hit = first(mattersCorpus([m], new Map([[u.id, u]])), '令和9年度');
+    expectUniform(hit);
+    expect(hit.stage).toEqual({ n: 4, reached: 0, at: 1, word: '政府案を編成中' });
+    // 動きが無くても、着いたようには言わない
+    expect(first(mattersCorpus([m], new Map()), '令和9年度').stage?.word).toBe('政府案に向けて進行中');
+    // 案件の動きの行も、案件の段階の線と同じ形（着いたのは概算要求、政府案は進めているところ）。案件が無ければ、動きの段階のまま
+    expect(first(updatesCorpus([u], () => null, x => (x.id === 'r9' ? m : null)), '令和9年度').stage).toEqual({ n: 4, reached: 0, at: 1, word: '政府案を編成中' });
+    expect(first(updatesCorpus([u]), '令和9年度').stage).toEqual({ n: 4, reached: 1, at: 1, word: '政府案を編成中' });
   });
 
   it('追える案件の行き先：どの案件も、ウォッチの画面（#watch/<ID>）。公式のページは出典になる', () => {
@@ -443,5 +477,28 @@ describe('日付を数にする', () => {
     expect(ymdNumber('2026-11')).toBe(0);
     expect(ymdNumber('')).toBe(0);
     expect(ymdNumber(null)).toBe(0);
+  });
+});
+
+describe('大きなデータを読みはじめる前の件数（heldTiles）', () => {
+  const src = (id: string, more: Partial<SourceStatus>): SourceStatus => ({ id, name: id, kind: 'file', url: 'https://example.go.jp/', checkedAt: '2026-12-02T20:33:08.090Z', ok: true, fetched: 0, added: 0, ms: 1, failures: 0, ...more }) as SourceStatus;
+  const run = (sources: SourceStatus[]): RunReport => ({ sources }) as unknown as RunReport;
+  const retry = (): void => undefined;
+
+  it('収集の記録の手元の件数（held）を、事業・支出先・国のデータの目録に出す', () => {
+    const t = heldTiles({ status: 'ready', value: run([src('rs', { fetched: 5826, held: { projects: 5826, payees: 19632 } }), src('catalog', { fetched: 18832, held: { datasets: 18832 } })]) });
+    expect(t).toEqual({ projects: { state: 'ready', n: 5826 }, payees: { state: 'ready', n: 19632 }, datasets: { state: 'ready', n: 18832 } });
+  });
+
+  it('記録を読んでいる間は「読み込み中」', () => {
+    const t = heldTiles({ status: 'loading' });
+    expect([t.projects, t.payees, t.datasets].every(x => x.state === 'loading' && x.n === null)).toBe(true);
+  });
+
+  it('記録が読めないとき・その情報源や件数が記録に無いときは、件数を出さない（読めなかったとも、0件とも言わない）', () => {
+    const failed = heldTiles({ status: 'error', kind: 'failed', message: '通信に失敗しました', retry });
+    expect([failed.projects, failed.payees, failed.datasets].every(x => x.state === 'ready' && x.n === null)).toBe(true);
+    const partial = heldTiles({ status: 'ready', value: run([src('rs', { fetched: 5826, held: { projects: 5826 } })]) });
+    expect(partial).toEqual({ projects: { state: 'ready', n: 5826 }, payees: { state: 'ready', n: null }, datasets: { state: 'ready', n: null } });
   });
 });

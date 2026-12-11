@@ -4,13 +4,15 @@
  * さがす：広い幅ではヘッダーに入力欄、狭い幅では虫めがねのボタン（さがす画面を開き、欄にすぐ打てる）。
  * 自分のさがす欄を持つ画面（さがす・ホーム）では、ヘッダーに欄を重ねて出さず、その画面の欄へ移る虫めがねのボタンにする。「/」のキーでも欄へ移る。
  * 欄の中の案内は、ヘッダーもホームも同じ「ことばでさがす」。
+ * いちばん最初に Tab で止まるのは「本文へ」のリンク（フォーカスしたときだけ見える）。押すと、画面の見出しへフォーカスを移す（アドレスは変えない）。
  */
-import { useEffect, type FormEvent } from 'react';
+import { useEffect, type FormEvent, type MouseEvent } from 'react';
 import { NAV_ABOUT, NAV_MAIN, NAV_ME, NAV_PROJECTS, NAV_SEARCH, type NavItem, type ViewId } from '../content.ts';
 import { plainSearchArg } from '../lib/search/arg.ts';
 import { countLabel, localBoxId, navCurrent, slashAction } from '../lib/nav.ts';
 import { routeHref } from '../state/route.ts';
 import { Ic, Seal } from './Icons.tsx';
+import { focusQuietly, inBand, mainTarget } from './viewFocus.ts';
 
 interface NavProps {
   view: ViewId;
@@ -128,12 +130,27 @@ function useSlashKey(view: ViewId): void {
   }, [view]);
 }
 
+/**
+ * 「本文へ」：画面の見出し（画面が変わったときにフォーカスを移すのと同じ所。components/viewFocus.ts の mainTarget）へフォーカスを移す。
+ * アドレスの # は画面の切り替えに使っているので、変えない。見出しが見えていなければ、見える所まで動かす
+ */
+function skipToMain(e: MouseEvent<HTMLAnchorElement>): void {
+  e.preventDefault();
+  const to = mainTarget();
+  if (!to) return;
+  focusQuietly(to);
+  if (!inBand(to)) to.scrollIntoView({ block: 'start' });
+}
+
 export function Header({ view, dock, changes = 0, onToggleDock }: NavProps) {
   useSlashKey(view);
   const watch = NAV_MAIN.find(n => n.view === 'watch');
   const connect = NAV_MAIN.find(n => n.view === 'connect');
   return (
     <header className="hdr">
+      <a className="skip" href="#main" onClick={skipToMain}>
+        本文へ
+      </a>
       <div className="hdr-in">
         <a className="brand" href={routeHref('home')} aria-label="ゆくえ ホーム">
           <Seal />

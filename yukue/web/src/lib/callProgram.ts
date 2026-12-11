@@ -1,11 +1,11 @@
 /**
- * 公募の動きと、人が確かめた制度（programs/curated.json）を結ぶ決まり（callProgram）。
+ * 公募の動き・Jグランツの補助金と、人が確かめた制度（programs/curated.json）を結ぶ決まり（callProgram・grantProgram）。
  * 結んだ制度に、締切より前に済ませる手順の期限（持続化補助金の「事業支援計画書（様式4）の発行依頼」など）があれば、
- * 公募のきょうの状態と並べて言う（lib/updates.ts の callState の prog）。動きの題や要約には書き足さない。
+ * 公募のきょうの状態と並べて言う（lib/updates.ts の callState の prog、lib/jgrants.ts の jgrantPhase の prog）。動きの題や要約には書き足さない。
  */
-import type { Program, UpdateItem } from '../types.ts';
+import type { JGrant, Program, UpdateItem } from '../types.ts';
 import { callKind, isHttps, sameRound } from './updates.ts';
-import { updateKey, type WatchIndex } from './watch.ts';
+import { jgrantKey, updateKey, type WatchIndex } from './watch.ts';
 
 /** 結ぶのに使うもの（Model がそのまま渡せる） */
 export interface CallProgramSource {
@@ -38,4 +38,15 @@ export function callProgram(u: Pick<UpdateItem, 'id' | 'links' | 'stage' | 'dead
   const pages = new Set(u.links.map(l => l.url).filter(isHttps));
   if (!pages.size) return null;
   return src.programs.find(p => sameRound(p, u.deadline) && [p.link.url, p.apply?.url].some(url => isHttps(url) && pages.has(url))) ?? null;
+}
+
+/**
+ * Jグランツの補助金（受付中の補助金の一覧の1件）と同じ公募の、人が確かめた制度。callProgram の決まり1と同じ：
+ * 同じJグランツの補助金のページを、制度が公式のページ・もとにしたページにしていて（ウォッチの索引が同じ補助金として1つにまとめたもの。
+ * keyProgram）、同じ回（制度の締切が補助金の締切と同じ日。sameRound）。題が似ているだけでは結ばない。合わなければ null。
+ * 受付中の補助金の札・一覧・数（lib/jgrants.ts の jgrantPhase・filterJGrants）は、これで引いた制度で、締切より前の手順の期限を読む
+ */
+export function grantProgram(g: Pick<JGrant, 'id' | 'end'>, src: CallProgramSource): Program | null {
+  const prog = keyProgram(jgrantKey(g.id), src);
+  return prog && sameRound(prog, g.end) ? prog : null;
 }

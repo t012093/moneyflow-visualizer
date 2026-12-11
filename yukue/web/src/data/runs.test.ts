@@ -41,11 +41,11 @@ describe('大きなデータを集めた記録（runs/datasets.json）', () => {
     expect(String(f.mock.calls[0])).toContain('data/runs/datasets.json');
   });
 
-  it('ファイルがない（404、または HTML が返る）ときは absent', async () => {
+  it('ファイルがない（404、または HTML が返る）ときも、読めなかった（failed。もう一度ためせる）', async () => {
     serve(() => new Response('nf', { status: 404 }));
-    await expect(loadDatasetsRun()).rejects.toMatchObject({ kind: 'absent' });
+    await expect(loadDatasetsRun()).rejects.toMatchObject({ kind: 'failed' });
     serve(() => new Response('<!doctype html>', { status: 200, headers: { 'content-type': 'text/html' } }));
-    await expect(loadDatasetsRun()).rejects.toMatchObject({ kind: 'absent' });
+    await expect(loadDatasetsRun()).rejects.toMatchObject({ kind: 'failed' });
   });
 
   it('通信の失敗は failed、形のちがうものは shape。失敗は覚えず、次はもう一度読む', async () => {
@@ -79,12 +79,12 @@ describe('政策の動きと補助金を集めた記録の読み直し（runs/la
     expect(rec.report?.sources.map(s => s.id)).toEqual(['rs']);
   });
 
-  it('ないときは absent、つながらないときは failed（どちらも、もう一度ためせる）', async () => {
+  it('ないときも、つながらないときも failed（どちらも、もう一度ためせる）', async () => {
     const retry = vi.fn();
     serve(() => new Response('nf', { status: 404 }));
     const absent = await readOptional('run');
-    expect(absent).toMatchObject({ ok: false, kind: 'absent' });
-    expect(latestRecord(landFile(appData(), absent), retry)).toMatchObject({ state: 'absent', retry });
+    expect(absent).toMatchObject({ ok: false, kind: 'failed' });
+    expect(latestRecord(landFile(appData(), absent), retry)).toMatchObject({ state: 'failed', retry });
     serve(() => Promise.reject(new TypeError('offline')));
     const failed = await readOptional('run');
     expect(failed).toMatchObject({ ok: false, kind: 'failed' });

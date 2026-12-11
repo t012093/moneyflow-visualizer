@@ -2,7 +2,8 @@
  * 起動のあとに届くファイル（load.ts の waiting。必須でないもの）の、いまを言うための小さな決まり（React に依らない）。
  * 画面の1行（components/FileNote.tsx）も、さがす（views/SearchView.tsx）も、チャットの答え（chat/）も、ここから読む。
  *   待っている　：まだ届いていない（読み込みを続けている）
- *   読めなかった：届いたが読めなかった（置かれていない＝まだ集めていないものは入れない。それぞれの部品が「まだ無い」と言う）
+ *   読めなかった：届いたが読めなかった。置かれていない（404・ページが返った）ものも、load.ts が読めなかったものにする（見に来た人には同じ）。
+ *   　　　　　　　置かれていない印（absent）は、いまの load.ts は出さない（出たときは、これまでどおり入れない）
  */
 import { DATA_NAMES } from '../lib/about.ts';
 import { jgrantKey, type WatchState } from '../lib/watch.ts';

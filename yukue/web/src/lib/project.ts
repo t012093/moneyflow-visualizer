@@ -452,6 +452,16 @@ export function ntaUrl(corp: string | null | undefined): string | null {
   return corp && /^\d{13}$/.test(corp) ? `https://www.houjin-bangou.nta.go.jp/henkorireki-johoto.html?selHouzinNo=${corp}` : null;
 }
 
+/**
+ * 行政事業レビュー見える化サイトの「シート検索」のページ。サイトの「データに関する留意事項」に、「支出先名」でシートを検索できる
+ * （法人番号が入力されている支出先が対象）と書かれている（docs/datasets.md）。支出先の画面に出しきれない記載の、次の行き先。
+ * 出典がそのサイトのときだけ返す（ほかの出典のデータなら null）
+ */
+export const RS_SHEET_SEARCH = 'https://rssystem.go.jp/project';
+export function sheetSearchUrl(sourceUrl: string | null | undefined): string | null {
+  return typeof sourceUrl === 'string' && /^https:\/\/rssystem\.go\.jp(\/|$)/.test(sourceUrl) ? RS_SHEET_SEARCH : null;
+}
+
 /** 法人番号 corp への支払いを、事業ごとにまとめる。支出額の大きい順。記載の無い事業は除く */
 export function paymentsTo(corp: string, projects: readonly RsProject[]): Payment[] {
   const out: Payment[] = [];

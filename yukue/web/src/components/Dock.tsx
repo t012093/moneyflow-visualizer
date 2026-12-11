@@ -15,6 +15,7 @@ import { AI_PROFILE_LOCAL, AI_PROFILE_SWITCH } from '../content.ts';
 import { aiProfileSummary } from '../lib/aiProfile.ts';
 import { fmtCho } from '../lib/format.ts';
 import { useMediaQuery } from '../lib/hooks.ts';
+import { imeWatch } from '../lib/ime.ts';
 import { isHttps } from '../lib/updates.ts';
 import { useApp, useChatState, useUi } from '../state/context.ts';
 import { OVERLAY_QUERY } from '../state/store.ts';
@@ -133,6 +134,8 @@ const AiMessage = memo(function AiMessage({ m }: { m: ChatMessage }) {
       {/* 答えでウォッチに足したのに、このブラウザーに保存できなかったとき（答えの文も、そう言う） */}
       {m.unsaved && <SaveFileAct keys={['watch']} />}
       {m.sources?.length ? <Sources links={m.sources} /> : m.source ? <p className="msrc">{m.source}</p> : null}
+      {/* 知らせの見た目は、種類（data-kind）で分ける。失敗・断り・待ち（error・refusal・wait）は注意の色、止めた（stopped）と
+          画面を動かさなかった（stayed）は、ほかと同じ控えめな形（styles/chat.css） */}
       {note && (
         <p className="ch-note" data-kind={note.kind}>
           {note.text}
@@ -271,6 +274,8 @@ export function Dock() {
   const send = (): void => {
     void chat.ask(cs.input);
   };
+  // 変換を確定する Enter は、送信に使わない（届き方はブラウザーでちがう。lib/ime.ts）
+  const [ime] = useState(() => imeWatch());
 
   const ai = chat.provider.kind === 'ai';
   const last = cs.messages[cs.messages.length - 1];
@@ -284,6 +289,8 @@ export function Dock() {
   const sendsProfile = up && profileForAi(st.pf) !== undefined;
   // 設定の要約を送るかの切りかえは、AIが答えて、送る要約があるとき（立場をえらんでいるとき）だけ、入力欄の上に出す
   const offerProfile = up && aiProfileSummary(st.pf) !== '';
+  // 入力欄の上の質問の例（答えているあいだは出さない）
+  const sugg = cs.busy ? [] : suggestions(model, st, st.today);
   const toMe = (): void => {
     if (store.isOverlay()) store.setDock(false);
   };
@@ -322,12 +329,15 @@ export function Dock() {
           <Ic name="x" />
         </button>
       </header>
-      {/* 画面の名前の終わりが、AIが書いた動きの題なら、そのすぐあとに札（題と同じ行に続ける） */}
+      {/*
+       * 画面の名前の終わりが、AIが書いた動きの題なら、そのすぐあとに札（題と同じ行に続ける）。リンクやボタンの外なので、札そのものが
+       * 札の説明（「このサイトについて」）へのリンク。押したら、設定へのリンクと同じく、本文にかぶせて開いていれば閉じる（toMe）
+       */}
       <p className="ctx">
         いま見ている画面：
         <b>
           {screenLabel(model, st)}
-          {screenAi(model, st) && <AiTag />}
+          {screenAi(model, st) && <AiTag link onClick={toMe} />}
         </b>
       </p>
       <div
@@ -359,13 +369,22 @@ export function Dock() {
       <p className="sr" role="status">
         {activity}
       </p>
-      <div className="sugg">
-        {!cs.busy &&
-          suggestions(model, st, st.today).map(q => (
+      {/* 質問の例が無いとき（答えているあいだと、事業・支出先・事業の一覧・さがすの画面）は、列ごと出さない（線だけの空の帯を残さない） */}
+      {sugg.length > 0 && (
+        <div className="sugg">
+          {sugg.map(q => (
             <button
               key={q}
               type="button"
-              onClick={() => void chat.ask(q)}
+              // 押すと、答えているあいだは列ごと消える。キーボード（と読み上げ）で押したときと、フォーカスがこの列の中（キーボードで移った
+              // ほかの質問例）にあるときは、消える前にフォーカスを入力欄へ移す（送信と同じ所。消える列に残すと、フォーカスは body へ落ち、
+              // キーボードでも読み上げでも居場所を見失う）。
+              // フォーカスが列の外にあれば、指やマウスで押してもフォーカスを動かさない（もとの所に残す。入力欄へ移すと、スマホでは画面のキーボードが出て、答えを隠してしまう）
+              onMouseDown={e => e.preventDefault()}
+              onClick={e => {
+                if (e.detail === 0 || e.currentTarget.parentElement?.contains(document.activeElement)) inputRef.current?.focus({ preventScroll: true });
+                void chat.ask(q);
+              }}
               // 狭い画面では横に流れる1列なので、キーボードで移ったら、その質問例を左の端にそろえて全部見せる
               // （列は質問例の左の端にぴたりと止まる作り（scroll-snap）なので、端にそろえないと、もとの位置に戻ってしまう）。
               // 指やマウスで押したときは動かさない（押しているあいだに動くと、押したことにならない）
@@ -376,7 +395,8 @@ export function Dock() {
               {q}
             </button>
           ))}
-      </div>
+        </div>
+      )}
       <p className="ch-notice" id="q-notice" role="status" hidden={!notice}>
         {notice}
       </p>
@@ -405,8 +425,9 @@ export function Dock() {
           aria-invalid={over ? true : undefined}
           aria-describedby={notice ? 'q-notice' : undefined}
           onChange={e => chat.setInput(e.target.value)}
+          onCompositionEnd={() => ime.end()}
           onKeyDown={e => {
-            if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+            if (e.key === 'Enter' && !e.shiftKey && !ime.owns(e.nativeEvent)) {
               e.preventDefault();
               send();
             }

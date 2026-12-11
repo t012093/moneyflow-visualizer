@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { findFeedLinks, parseFeed } from '../src/feeds.ts';
 import { decodeBody } from '../src/http.ts';
-import { canonicalUrl, cleanTitle, extractAmount, jstDate, lawName, parseDate, parseJaDate, stripTags, toHalfWidth } from '../src/text.ts';
+import { canonicalUrl, cleanTitle, extractAmount, jstDate, lawName, parseDate, parseJaDate, plainKanji, plainRadical, plainStrings, RADICALS, stripTags, toHalfWidth } from '../src/text.ts';
 
 const fixture = (name: string) => readFileSync(new URL(`./fixtures/${name}`, import.meta.url));
 
@@ -33,6 +33,32 @@ test('金額を取り出す', () => {
 test('全角の英数字だけを半角にし、かっこは残す', () => {
   assert.equal(toHalfWidth('令和８年第１７回（ＩＣＣ）'), '令和8年第17回（ICC）');
   assert.equal(cleanTitle('  法律案\n  － 概要 －  '), '法律案 － 概要 －');
+});
+
+test('部首の字（康熙部首・CJK部首補助）を、ふつうの漢字にする。全角の記号やかっこ・英数字は、そのまま', () => {
+  // Jグランツに載っていた題（a0WfQ000003tCA5UAM）。「⼩」「⾦」「⼀」「⼯」は康熙部首の字
+  const title = '⼩規模事業者持続化補助⾦＜⼀般型 災害支援枠（令和8年熊本地震）＞2次公募【商⼯会地区】';
+  const plain = '小規模事業者持続化補助金＜一般型 災害支援枠（令和8年熊本地震）＞2次公募【商工会地区】';
+  assert.equal(plainKanji(title), plain);
+  assert.equal(cleanTitle(title), plain, '題を整えるときに、ふつうの漢字にする');
+  assert.equal(stripTags(`<p>${title}</p>`), plain, 'フィードの説明文も');
+  assert.doesNotMatch(plainKanji(title), RADICALS);
+  // 行政事業レビューの文に出た、互換分解を持たない CJK部首補助の字（「国⺠」「成⻑」）
+  assert.equal(plainKanji('官公⺠連携・成⻑志向'), '官公民連携・成長志向');
+  assert.equal(plainKanji('⺟子'), '母子', '互換分解を持つ CJK部首補助の字は、NFKC のとおり');
+  // ふつうの漢字の分からない字は作らず、そのまま残す
+  assert.equal(plainRadical('\u2E80'), null);
+  assert.equal(plainKanji('\u2E80'), '\u2E80');
+  // 全角の記号・かっこ・英数字・半角カナには触らない（文字列全体の NFKC はしない）
+  assert.equal(plainKanji('（ＩＣＣ）＜１＞【ｱ】〜'), '（ＩＣＣ）＜１＞【ｱ】〜');
+});
+
+test('JSON にする値の文字列（オブジェクトの名前も）を、ふつうの漢字にする。変わるところが無ければ、同じものを返す', () => {
+  const v = { items: [{ id: 'a', title: '補助⾦', by: { '⽂部科学省': 1 }, n: 3, ok: true, none: null }] };
+  assert.deepEqual(plainStrings(v), { items: [{ id: 'a', title: '補助金', by: { 文部科学省: 1 }, n: 3, ok: true, none: null }] });
+  assert.equal(v.items[0].title, '補助⾦', 'もとの値は変えない');
+  const same = { items: [{ id: 'b', title: '補助金' }] };
+  assert.equal(plainStrings(same), same);
 });
 
 test('成立した法律の名前：議案の題の終わりの「案」だけを取る（「法律案」も「…法案」も）', () => {

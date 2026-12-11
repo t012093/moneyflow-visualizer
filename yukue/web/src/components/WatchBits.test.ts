@@ -2,7 +2,8 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import { matter } from '../test/fixtures.ts';
-import { AI_ARRANGED, AI_ARRANGED_TEXT, AiTag } from './UpdateBits.tsx';
+import { AI_ARRANGED, AI_ARRANGED_TEXT } from '../lib/aiMark.ts';
+import { AiTag } from './UpdateBits.tsx';
 import { OpenPoints } from './WatchBits.tsx';
 
 describe('まだ決まっていないことの一覧（OpenPoints）の、AIが整理した点の札', () => {
@@ -15,11 +16,13 @@ describe('まだ決まっていないことの一覧（OpenPoints）の、AIが�
   });
   const items = (): string[] => renderToStaticMarkup(createElement(OpenPoints, { m })).split('</li>');
 
-  it('札は、段階の線と同じ共通の札（AiTag の arranged）。ことばは1つの定数（AI_ARRANGED）から', () => {
-    const shared = renderToStaticMarkup(createElement(AiTag, { arranged: true }));
-    expect(shared).toBe(`<span class="tag up-ai" title="AIが、発表のページと資料から整理した点です">${AI_ARRANGED}</span>`);
+  it('札は、段階の線と同じ共通の札（AiTag の arranged）。ことばは1つの定数（AI_ARRANGED）から。点の名前のすぐあとで、札の説明へのリンク', () => {
+    const shared = renderToStaticMarkup(createElement(AiTag, { arranged: true, link: true }));
+    expect(shared).toBe(
+      `<a class="up-ai up-ai-l" href="#about/about-rules" title="AIが、発表のページと資料から整理した点です" aria-label="${AI_ARRANGED}：AIが、発表のページと資料から整理した点です。札の説明を開きます">${AI_ARRANGED}</a>`
+    );
     const [human, ai] = items();
-    expect(ai).toContain(shared);
+    expect(ai).toContain(`<b>AIが整理した点</b>${shared}`);
     // 人が整理した点には、札を付けない
     expect(human).not.toContain('up-ai');
     expect(human).not.toContain(AI_ARRANGED);

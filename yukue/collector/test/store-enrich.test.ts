@@ -6,7 +6,7 @@ import { test } from 'node:test';
 import type { Briefing, UpdateItem, UpdatesFile } from '../../shared/types.ts';
 import { stageOf } from '../src/classify.ts';
 import type Anthropic from '@anthropic-ai/sdk';
-import { applyEnrichment, createClaudeEnricher, enrichItems, isReadablePage, mainText, staleWording, type Enricher, type EnrichedFields } from '../src/enrich.ts';
+import { applyEnrichment, createClaudeEnricher, enrichItems, isReadablePage, mainText, plainWording, staleWording, type Enricher, type EnrichedFields } from '../src/enrich.ts';
 import { PoliteClient } from '../src/http.ts';
 import { grantToItem } from '../src/sources/jgrants.ts';
 import { alike, buildBriefing, mergeUpdates, readArchive, rebuildFromArchive, sameDecision, sameNotice, within, writeArchive } from '../src/store.ts';
@@ -250,7 +250,7 @@ test('AIの整形：重要度の高い順に上限まで処理し、失敗した
     async enrich(it, text) {
       seen.push(`${it.id}|${text}`);
       if (it.id === 'mof:boom') throw new Error('一時的な失敗');
-      return { title: it.title + '（整形）', summary: 's', what: 'w', who: 'h', when: 'n', type: it.type, theme: it.theme, importance: it.importance, noise: false };
+      return { title: it.title + '（整形）', summary: '要約です。', what: '変わることです。', who: '関係する人です。', when: '時期です。', type: it.type, theme: it.theme, importance: it.importance, noise: false };
     }
   };
   const items = [
@@ -326,15 +326,15 @@ test('AIの整形：AIの文に受付中や年のない締切があれば、規�
   const answers: Record<string, Partial<EnrichedFields>> = {
     'jgrants:a1': { title: 'ある補助金、受付中', summary: '補助金を受け付けています。' },
     'jgrants:a2': { title: 'ある補助金の公募', summary: '締切は12月15日。', when: '12月15日まで' },
-    'jgrants:a3': { title: 'ある補助金の公募', summary: '全国の事業者が対象です。締切は2026年12月15日。', when: '2026年12月15日まで' }
+    'jgrants:a3': { title: 'ある補助金の公募', summary: '全国の事業者が対象です。締切は2026年12月15日です。', when: '2026年12月15日までです。' }
   };
-  const enricher: Enricher = { async enrich(it) { return { title: '', summary: '', what: '発表からは分かりません', who: '事業者', when: '', type: 'grant', theme: 'industry', importance: 60, noise: false, ...answers[it.id] }; } };
+  const enricher: Enricher = { async enrich(it) { return { title: '', summary: '', what: '発表からは分かりません', who: '事業者です。', when: '', type: 'grant', theme: 'industry', importance: 60, noise: false, ...answers[it.id] }; } };
   const http = { get: async () => { throw new Error('通信しない'); } };
   const logs: string[] = [];
   const r = await enrichItems(items, enricher, http, { limit: 5, minImportance: 0, log: m => logs.push(m) });
   assert.equal(r.done, 1);
   assert.deepEqual(r.items.slice(0, 2), items.slice(0, 2), '題・説明・印は、規則で作ったまま');
-  assert.equal(r.items[0].summary, 'Jグランツに掲載された補助金です。締切は2026年12月15日。対象地域：全国。');
+  assert.equal(r.items[0].summary, 'Jグランツに掲載された補助金です。締切は2026年12月15日です。対象地域は全国です。');
   assert.deepEqual([r.items[2].enriched, r.items[2].title, r.items[2].originalTitle], ['ai', 'ある補助金の公募', '令和7年度補正予算 ある補助金（a3）']);
   assert.deepEqual(logs, [
     'AIの文に「受付中」という、日がたつと正しくなくなる書き方があったので、規則で作った題と説明のまま残します: jgrants:a1',
@@ -352,9 +352,35 @@ test('AIの整形：AIへの指示に、受け付けているかどうかを書�
   await createClaudeEnricher(client, 'claude-haiku-5-5').enrich(grant, '');
   assert.match(calls[0].system, /「受付中」「募集中」「受け付けています」「募集しています」/);
   assert.match(calls[0].system, /必ず年を付けて/);
+  assert.match(calls[0].system, /要約と「何が変わる／だれに関係／いつから」は、どの文も、です・ますで終えます/);
   assert.match(calls[0].content, /締切（集めたデータの値）：2027年1月21日/);
   assert.match(calls[0].content, /集めた日の段階（規則による判定）：公募中/);
   assert.doesNotMatch(calls[0].content, /いまの段階/);
+});
+
+test('AIの整形：説明と「何が／だれに／いつ」が、です・ますで書かれていなければ、規則で作った題と説明のまま残し、記録に書く', async () => {
+  const fields = (text: Partial<EnrichedFields>): EnrichedFields => ({ title: '題', summary: '', what: '', who: '', when: '', type: 'news', theme: 'other', importance: 50, noise: false, ...text });
+  // です・ますで終わらない文を返す（終わりのかっこ書きは見ない。空の欄は見ない）
+  assert.equal(plainWording(fields({ summary: '基本方針が閣議決定された。政府案がまとめられる。' })), '基本方針が閣議決定された。');
+  assert.equal(plainWording(fields({ summary: '基本方針が閣議決定されました。', who: '国の事業すべて。' })), '国の事業すべて。');
+  assert.equal(plainWording(fields({ summary: '補助金の2次公募。' })), '補助金の2次公募。');
+  assert.equal(plainWording(fields({ summary: '法律が公布されました（令和8年法律第88号）。', what: '発表からは分かりません', who: '事業者です。', when: '2027年4月1日からです。' })), null);
+  // かっこの中の「。」では文を分けず、入れ子のかっこも終わりのかっこ書きとして除く
+  assert.equal(plainWording(fields({ what: '2回目の補正予算です（1回目の補正予算（第1号）は6月に成立しました）。' })), null);
+  assert.equal(plainWording(fields({ when: '日は未公表です（例年は12月下旬。昨年は12月26日でした）。' })), null);
+  assert.equal(plainWording(fields({ when: '日は未公表（例年は12月下旬。昨年は12月26日でした）。' })), '日は未公表（例年は12月下旬。昨年は12月26日でした）。');
+  const items = [item({ id: 'mof:plain', importance: 80 }), item({ id: 'mof:polite', importance: 70 })];
+  const answers: Record<string, Partial<EnrichedFields>> = {
+    'mof:plain': { title: '基本方針を閣議決定', summary: '基本方針が閣議決定された。', what: '予算の考え方が決まる。' },
+    'mof:polite': { title: '基本方針を閣議決定', summary: '基本方針が閣議決定されました。', what: '予算の考え方が決まりました。', who: '国の事業すべてが対象です。', when: '2026年12月4日に決まりました。' }
+  };
+  const enricher: Enricher = { async enrich(it) { return fields({ type: 'system', importance: 60, ...answers[it.id] }); } };
+  const logs: string[] = [];
+  const r = await enrichItems(items, enricher, { get: async () => { throw new Error('通信しない'); } }, { limit: 5, minImportance: 0, log: m => logs.push(m) });
+  assert.equal(r.done, 1);
+  assert.deepEqual(r.items[0], items[0], '規則で作った題と説明のまま');
+  assert.deepEqual([r.items[1].enriched, r.items[1].summary], ['ai', '基本方針が閣議決定されました。']);
+  assert.deepEqual(logs, ['AIの文「基本方針が閣議決定された。」が、です・ますで書かれていなかったので、規則で作った題と説明のまま残します: mof:plain']);
 });
 
 test('本文の抜き出し', () => {

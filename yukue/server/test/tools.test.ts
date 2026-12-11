@@ -550,6 +550,32 @@ describe('公募・意見募集の、きょうの状態', () => {
     assert.equal('status' in call('get_matter', { id: 'm:fy27' }), false);
   });
 
+  test('案件：着いた段階（cur）より先の段階に出来事があれば、そこへ向けて進めているところと言う（画面と同じことば）', () => {
+    withData(
+      file =>
+        file('matters.json', o => {
+          // 令和9年度予算のように、着いたのは「概算要求」で、「政府案」へ向けた出来事があるとき
+          const fy = o.items.find(x => x.id === 'm:fy27')!;
+          fy.cur = 0;
+          fy.events = [{ date: '2026-09-04', at: 0, text: '概算要求を公表した。' }, ...(fy.events as unknown[])];
+          // 段階の呼び名が段階の名前だけの動きしか無いとき
+          const vat = o.items.find(x => x.id === 'm:vat')!;
+          vat.cur = 2;
+          vat.events = [{ date: '2026-10-01', at: 2, text: '閣議で決めた。' }, ...(vat.events as unknown[])];
+        }),
+      d => {
+        const rows = call('list_matters', {}, d).items as (Row & { reached?: string; progress?: string })[];
+        const fy = rows.find(m => m.id === 'm:fy27')!;
+        assert.deepEqual([fy.stage, fy.reached, fy.progress], ['政府案を編成中', '概算要求', '1/6']);
+        assert.deepEqual(call('get_matter', { id: 'm:fy27' }, d).stage, { now: '政府案を編成中', index: 0, reached: '概算要求' });
+        assert.equal(call('get_update', { id: 'curated:hosei2' }, d).matter.stage, '政府案を編成中');
+        const vat = rows.find(m => m.id === 'm:vat')!;
+        assert.deepEqual([vat.stage, vat.reached, vat.progress], ['国会審議に向けて進行中', '閣議決定', '3/6']);
+        assert.deepEqual(call('get_matter', { id: 'm:vat' }, d).stage, { now: '国会審議に向けて進行中', index: 2, reached: '閣議決定' });
+      }
+    );
+  });
+
   test('状態の伝え方を、動きと案件を返す道具の説明に書いてある', () => {
     for (const n of ['list_updates', 'get_update', 'search', 'list_matters', 'get_matter']) {
       const d = TOOL_BY_NAME.get(n)!.description;
@@ -570,7 +596,8 @@ describe('list_matters・get_matter', () => {
 
   test('1件：決まっていないこと（根拠つき）と次の節目', () => {
     const r = call('get_matter', { id: 'm:fy27' });
-    assert.equal(r.stage.now, '政府案');
+    // いまの段階のことばは、画面と同じ（web/src/lib/updates.ts の matterStage）：その段階の、案件の動きの段階の呼び名
+    assert.deepEqual(r.stage, { now: '政府案を編成中', index: 1 });
     assert.equal(r.open[0].basis, '発表で「未定」とされている');
     assert.equal(r.open[0].quote, '政府案の決定時期は未定（例年は12月下旬）');
     assert.equal(r.next.what, '政府案の決定');

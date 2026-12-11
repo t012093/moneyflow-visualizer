@@ -219,6 +219,41 @@ describe('サーバーのAIが答える：記録した答えを読む', () => {
     expect((await run(mid)).reply.note?.text).toBe(NOTE.cut);
   });
 
+  it('通信が切れた：文が届いたあとなら「ここまでの答えです」、文が1字も届かないうちなら、そうは言わない', async () => {
+    /** 記録した答えを、at（本文の文字の位置）まで送ってから、通信が切れたことにする */
+    const broken = (answer: Recorded, at: number) => (): Response => {
+      const head = enc.encode(answer.body.slice(0, at));
+      let sent = false;
+      return new Response(
+        new ReadableStream<Uint8Array>({
+          // 1回目に届いた分を渡し、2回目で切れる（同じ回で切ると、渡した分も読まれずに捨てられる）
+          pull(c) {
+            if (!sent && head.length) {
+              sent = true;
+              c.enqueue(head);
+            } else c.error(new TypeError('network error'));
+          }
+        }),
+        { status: answer.status, headers: answer.headers }
+      );
+    };
+    const firstText = STREAMS.tools.body.indexOf('event: text');
+    expect(firstText).toBeGreaterThan(0);
+    // 道具の知らせだけが届いて、文の前で切れた：答えの文は空
+    const before = await run(broken(STREAMS.tools, firstText));
+    expect(before.reply.text).toBe('');
+    expect(before.reply.note).toEqual({ kind: 'error', text: NOTE.lostEmpty });
+    expect(NOTE.lostEmpty).not.toContain('ここまでの答え');
+    // 何も届かないうちに切れた
+    expect((await run(broken(STREAMS.text, 0))).reply.note).toEqual({ kind: 'error', text: NOTE.lostEmpty });
+    // 文が1つ届いてから切れた：届いた文は残し、「ここまでの答えです」
+    const afterText = STREAMS.tools.body.indexOf('\n\n', firstText) + 2;
+    const after = await run(broken(STREAMS.tools, afterText));
+    expect(after.reply.text.length).toBeGreaterThan(0);
+    expect(after.reply.note).toEqual({ kind: 'error', text: NOTE.lost });
+    expect(NOTE.lost).toContain('ここまでの答えです');
+  });
+
   it('どこで切れて届いても、同じ答えになる（1・2・3・7バイトずつ）', async () => {
     for (const answer of [STREAMS.actions, MANY_ACTIONS]) {
       const whole = await run(answer, { chunk: 100000 });

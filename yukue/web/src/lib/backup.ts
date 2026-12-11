@@ -60,6 +60,8 @@ export type ReadBackup = { ok: true; data: BackupData; savedAt: string } | { ok:
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 const refuse = (message: string): ReadBackup => ({ ok: false, message });
 const KEEP = '何も変えていません。';
+/** ゆくえで保存した設定のファイルではないとき（読めない文字・ほかのファイル） */
+const NOT_BACKUP = `ゆくえで保存した設定のファイルではありません。${KEEP}ゆくえの「ファイルに保存」で作ったファイルをえらんでください。`;
 
 /** ウォッチの並びの上限（cleanWatch が残す数）。これより長いファイルは、読み直す前に断る */
 export const WATCH_CAPS = { matters: 200, conds: 50, deadlines: 200, follow: 20 } as const;
@@ -84,7 +86,7 @@ export interface ReadOptions {
 
 /** 読み直しで落ちたり変わったりするところを探す。なければ null */
 function checkProfile(v: unknown): string | null {
-  if (!isObj(v)) return 'ファイルの「設定」の形が読めませんでした。';
+  if (!isObj(v)) return 'ファイルの「設定」を読み取れませんでした。';
   if (typeof v.pref === 'string' && v.pref !== '' && !PREFS.includes(v.pref)) return 'ファイルの「都道府県」が、47都道府県のどれでもありません。';
   for (const [k, name] of [
     ['staff', '従業員の数'],
@@ -100,7 +102,7 @@ function checkProfile(v: unknown): string | null {
 }
 
 function checkApps(v: unknown, ids: ReadonlySet<string> | undefined): string | null {
-  if (!isObj(v)) return 'ファイルの「申請の準備の記録」の形が読めませんでした。';
+  if (!isObj(v)) return 'ファイルの「申請の準備の記録」を読み取れませんでした。';
   const keys = Object.keys(v);
   if (ids && keys.length > ids.size) return 'ファイルの「申請の準備の記録」が多すぎます。';
   const unknown = ids ? keys.find(k => !ids.has(k)) : undefined;
@@ -110,14 +112,14 @@ function checkApps(v: unknown, ids: ReadonlySet<string> | undefined): string | n
 }
 
 function checkWatch(v: unknown, now: Date): string | null {
-  if (!isObj(v)) return 'ファイルの「ウォッチ」の形が読めませんでした。';
+  if (!isObj(v)) return 'ファイルの「ウォッチ」を読み取れませんでした。';
   for (const [k, name] of [
     ['matters', '追っている案件'],
     ['conds', '待ち受けの条件'],
     ['deadlines', '締切'],
     ['follow', '追っている分野']
   ] as const) {
-    if (!Array.isArray(v[k])) return `ファイルの「ウォッチ」の「${name}」の形が読めませんでした。`;
+    if (!Array.isArray(v[k])) return `ファイルの「ウォッチ」の「${name}」を読み取れませんでした。`;
     // 読み直しは、上限より後ろを捨てる。とても長いファイルは、読み直す前に断る
     if ((v[k] as unknown[]).length > WATCH_CAPS[k]) return `ファイルの「ウォッチ」の「${name}」が多すぎます（${WATCH_CAPS[k]}件まで）。`;
   }
@@ -129,7 +131,7 @@ function checkWatch(v: unknown, now: Date): string | null {
 }
 
 /**
- * ファイルの中身（文字）を読む。ゆくえで保存したファイルでなければ、理由を1行で返す。
+ * ファイルの中身（文字）を読む。ゆくえで保存したファイルでなければ、理由を1行で返す（見に来た人のことばで。ファイルの形式や版の名前は言わない）。
  * 読み直しで値が1つでも落ちたり変わったりするファイル（手で書きかえた・こわれた・ほかの版）は、何も変えずに断る
  */
 export function readBackup(text: string, now: Date, opts: ReadOptions = {}): ReadBackup {
@@ -138,10 +140,11 @@ export function readBackup(text: string, now: Date, opts: ReadOptions = {}): Rea
   try {
     raw = JSON.parse(text.replace(/^﻿/, ''));
   } catch {
-    return refuse('このファイルは読めませんでした（JSON の形ではありません）。ゆくえで保存したファイルをえらんでください。');
+    return refuse(NOT_BACKUP);
   }
-  if (!isObj(raw) || raw.app !== BACKUP_APP || raw.kind !== BACKUP_KIND) return refuse('ゆくえで保存した設定のファイルではありません。何も変えていません。');
-  if (typeof raw.version !== 'number' || !Number.isInteger(raw.version) || raw.version < 1) return refuse('ファイルの版が読めませんでした。何も変えていません。');
+  // 文字として読めない・ゆくえの印が無い・版の数が無いファイルは、どれも「ゆくえで保存した設定のファイルではない」
+  if (!isObj(raw) || raw.app !== BACKUP_APP || raw.kind !== BACKUP_KIND) return refuse(NOT_BACKUP);
+  if (typeof raw.version !== 'number' || !Number.isInteger(raw.version) || raw.version < 1) return refuse(NOT_BACKUP);
   if (raw.version > BACKUP_VERSION) return refuse('このサイトより新しい版で保存したファイルです。何も変えていません。');
   const why = checkProfile(raw.profile) ?? checkApps(raw.apps, opts.applyIds) ?? checkWatch(raw.watch, now);
   if (why) return refuse(`${why}${KEEP}`);

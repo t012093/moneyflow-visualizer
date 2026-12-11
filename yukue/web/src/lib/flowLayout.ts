@@ -19,7 +19,10 @@
  * ・ラベルはいつも自分の柱の真横（柱の中心の高さ）に置く。細い項目が続くところは、ラベルをずらすのではなく、
  *   柱のあいだを広げる（そのぶん図が高くなる）。1つの項目の「わく」（1行のラベルなら 22px、2行なら 30px、3行なら 44px、
  *   指で押す画面なら 44px 以上で、柱がそれより高ければ柱の高さ）が、となりの項目のわくに重ならないようにする
- * ・押せる範囲は、そのわくを、となりのわくとのすきまの真ん中まで広げたもの。となりの項目の柱やラベルにはかからない
+ *
+ * 押せる範囲（どの図のどの列も同じ決まり。hitOf）：項目のわく（内訳の列は上のわく。ほかの列は柱とラベルをおおう高さ）を、
+ * となりのわくとのすきまの真ん中まで広げたもの。となりの項目の押せる範囲とは重ならず、あいだに押しても何も当たらないすきまを残さない。
+ * 列のはしの項目は、外側があいていれば 44px になるまで広げる
  */
 import { textWidth } from './format.ts';
 import type { FlowLink, FlowModel, FlowNode } from './flowModel.ts';
@@ -69,7 +72,7 @@ export interface LaidNode {
   side: Side;
   /** 一般会計の柱にはラベルがない */
   label: LaidLabel | null;
-  /** 押せる範囲（四角とラベルをおおう。内訳の図の内訳の列では、となりの項目の柱とラベルにかからない） */
+  /** 押せる範囲（四角とラベルをおおい、となりの項目の押せる範囲とのすきまの真ん中まで。hitOf） */
   hit: { x: number; y: number; w: number; h: number };
   /** 「内訳に進める」しるしの path。なければ null */
   chevron: string | null;
@@ -130,6 +133,40 @@ export const SLOT_TOUCH = 44;
 export const labelHalfOf = (lines: 1 | 2 | 3): number => (lines === 3 ? 21 : lines === 2 ? 14 : 11);
 const TOP = 26;
 const BOTTOM = 8;
+/** 押せる範囲の上のはし（列の見出しの文字より下） */
+export const HIT_TOP = 16;
+/** 指で押すのに足りる高さ。列のはしの項目は、外側があいていれば、この高さになるまで外へ広げる */
+export const HIT_TOUCH = 44;
+
+/**
+ * 項目の押せる範囲（縦）。同じ列のわく（slots：並び順の、上端と下端）から決める。
+ *   ・となりのわくとのあいだにすきまがあれば、すきまの真ん中まで広げる（となりの押せる範囲とは、そこで接して、重ならない）
+ *   ・わくどうしが重なっていれば（細い項目が続くところで、ラベルの高さが柱のあいだより大きいとき）、自分のわくのまま
+ *     （柱とラベルは、いつも自分の押せる範囲に入る。重なったところは、あとに描く項目が上になる）
+ *   ・列のはし（いちばん上と下）は、外側があいていれば、高さが HIT_TOUCH になるまで外へ広げる（lo と hi は越えない）
+ */
+export function hitOf(slots: readonly { top: number; bottom: number }[], j: number, lo: number, hi: number): { y: number; h: number } {
+  const s = slots[j];
+  if (!s) return { y: 0, h: 0 };
+  const prev = slots[j - 1];
+  const next = slots[j + 1];
+  let top = prev ? Math.min(s.top, (prev.bottom + s.top) / 2) : s.top;
+  let bottom = next ? Math.max(s.bottom, (s.bottom + next.top) / 2) : s.bottom;
+  let short = Math.max(0, HIT_TOUCH - (bottom - top));
+  // 列に1つだけなら、上下に半分ずつ。はしに着いたら、のこりは反対の側へ
+  if (short > 0 && !prev && !next) {
+    const up = Math.min(short / 2, Math.max(0, top - lo));
+    top -= up;
+    short -= up;
+  }
+  if (short > 0 && !next) {
+    const down = Math.min(short, Math.max(0, hi - bottom));
+    bottom += down;
+    short -= down;
+  }
+  if (short > 0 && !prev) top -= Math.min(short, Math.max(0, top - lo));
+  return { y: top, h: bottom - top };
+}
 
 /** 帯の形。太さが 4px を超える帯は、上下に 0.75px のすきまを空ける */
 export function ribbonPath(xa: number, ya: number, xb: number, yb: number, th: number): string {
@@ -443,20 +480,18 @@ export function layoutFlow(model: FlowModel, containerWidth: number, options: La
     spreadLabels(labs, colLines > 1 ? LABEL_GAP_2 : LABEL_GAP, TOP + (colLines === 3 ? 20 : colLines === 2 ? 12 : 6), height - (colLines === 3 ? 21 : colLines === 2 ? 14 : 6));
     const labelY = new Map(labs.map(l => [l.id, l.y]));
 
-    // わくの上端と下端（並び順）。押せる範囲は、となりのわくとのすきまの真ん中まで
+    // わくの上端と下端（並び順）。内訳の図の内訳の列は、項目ごとのわく。ほかの列は、柱とラベルをおおう高さ
+    // （柱が 22px より低ければ、柱の中心から上下 11px）
     const slots = c.nodes.flatMap(nd => {
       const p = pos.get(nd.id);
-      return p ? [{ top: p.y + p.h / 2 - p.slot / 2, bottom: p.y + p.h / 2 + p.slot / 2 }] : [];
+      if (!p) return [];
+      const mid = p.y + p.h / 2;
+      if (spaced(ci)) return [{ top: mid - p.slot / 2, bottom: mid + p.slot / 2 }];
+      const y = labelY.get(nd.id) ?? mid;
+      const half = labelHalfOf(linesOf(nd, ci));
+      return [{ top: Math.min(p.y, y - half, mid - 11), bottom: Math.max(p.y + p.h, y + half, mid + 11) }];
     });
-    const slotHit = (j: number): { y: number; h: number } => {
-      const s = slots[j];
-      if (!s) return { y: 0, h: 0 };
-      const prev = slots[j - 1];
-      const next = slots[j + 1];
-      const top = prev ? (prev.bottom + s.top) / 2 : s.top;
-      const bottom = next ? (s.bottom + next.top) / 2 : s.bottom;
-      return { y: top, h: bottom - top };
-    };
+    const slotHit = (j: number): { y: number; h: number } => hitOf(slots, j, HIT_TOP, height);
 
     c.nodes.forEach((nd, j) => {
       const p = pos.get(nd.id);
@@ -465,12 +500,9 @@ export function layoutFlow(model: FlowModel, containerWidth: number, options: La
       const noLabel = isPool || bare(ci);
       const lw = noLabel ? 0 : labW(nd, ci);
       const nLines = linesOf(nd, ci);
-      const half = labelHalfOf(nLines);
       const y = labelY.get(nd.id) ?? p.y + p.h / 2;
-      const hitH = Math.max(p.h, 22);
-      const hitY = Math.min(p.y, y - half);
       const hitX = side === 'L' ? p.x - lw - 10 : p.x - 6;
-      const hitV = spaced(ci) ? slotHit(j) : { y: hitY, h: Math.max(hitH, y + half - hitY) };
+      const hitV = slotHit(j);
       nodes.push({
         node: nd,
         col: ci,

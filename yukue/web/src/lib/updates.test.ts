@@ -1,12 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { matter, program, update } from '../test/fixtures.ts';
 import type { CalendarEntry, JGrant, Program, UpdateItem } from '../types.ts';
-import { callProgram } from './callProgram.ts';
-import { areaLabel, areaParts, filterJGrants, jgrantAreas, jgrantPhase, jgrantProcedureCount, jgrantStatus } from './jgrants.ts';
+import { callProgram, grantProgram } from './callProgram.ts';
+import { areaLabel, areaParts, filterJGrants, isListedGrant, jgrantAreas, jgrantPhase, jgrantProcedureCount, jgrantStatus } from './jgrants.ts';
 import {
   AI_MARK_TEXT,
   aiWritten,
   callCut,
+  callDetail,
   callKind,
   callState,
   cutText,
@@ -17,7 +18,10 @@ import {
   matchesQuery,
   matterAi,
   matterCall,
+  matterStage,
+  matterStageWord,
   matterStepName,
+  noStageText,
   pickByTheme,
   resolveBriefing,
   safeLinks,
@@ -27,6 +31,7 @@ import {
   stageText,
   stepLabel,
   upcoming,
+  updateStage,
   type UpdateFilter
 } from './updates.ts';
 import { buildWatchIndex } from './watch.ts';
@@ -295,6 +300,54 @@ describe('Jグランツの受付中の補助金', () => {
     expect(jgrantPhase(list[4]!, '2026-11-25')).toBe('closed');
     expect(jgrantPhase(list[5]!, '2026-12-01')).toBe('open');
   });
+
+  describe('同じ公募の、人が確かめた制度（grantProgram）があれば、その制度と同じ状態とことば', () => {
+    // 持続化補助金＜創業型＞第4回：Jグランツの補助金のページを、制度がもとにしたページにしている。締切12月15日、様式4の発行依頼は12月4日まで
+    const JG = 'https://www.jgrants-portal.go.jp/subsidy/a0WfQ000003kEuHUAU';
+    const cutoffs = [{ date: '2026-12-04', what: '事業支援計画書（様式4）の発行依頼' }];
+    const prog = program({ id: 'jizoku-p', status: 'open', deadline: '2026-12-15', cutoffs, link: { name: '事務局', url: 'https://r6.jizokukahojokin.info/sogyo/' }, sources: [{ name: 'Jグランツ', url: JG }] });
+    const grant = g({ id: 'a0WfQ000003kEuHUAU', title: '小規模事業者持続化補助金＜創業型＞ 第4回受付締切', start: '2026-11-05', end: '2026-12-15', url: JG });
+    // 題が似ているだけの、ほかの補助金（ページがちがう）と、同じページでも締切のちがう回
+    const lookalike = g({ id: 'other-jizoku', title: '小規模事業者持続化補助金＜創業型＞ 第5回受付締切', end: '2026-12-15' });
+    const items = [...list, grant, lookalike];
+    const src = { watchIndex: buildWatchIndex({ updates: [], jgrants: items, jgrantsAt: '', updatesAt: '', programs: [prog] }), programs: [prog] };
+    const progOf = (x: JGrant) => grantProgram(x, src);
+
+    it('結ぶのは、制度のデータにある同じJグランツのページで、締切が同じ回のものだけ（題が似ているだけでは結ばない）', () => {
+      expect(grantProgram(grant, src)?.id).toBe('jizoku-p');
+      expect(grantProgram(lookalike, src)).toBeNull();
+      expect(grantProgram({ ...grant, end: '2027-02-27' }, src)).toBeNull();
+      expect(list.map(progOf)).toEqual(list.map(() => null));
+    });
+
+    it('手順の期限の前は受付中のまま。期限を過ぎたら「依頼済みの人だけ」（held）', () => {
+      expect(jgrantPhase(grant, '2026-12-04', progOf(grant))).toBe('open');
+      expect(jgrantPhase(grant, '2026-12-05', progOf(grant))).toBe('held');
+      expect(jgrantPhase(grant, '2026-12-15', progOf(grant))).toBe('held');
+      expect(jgrantPhase(grant, '2026-12-16', progOf(grant))).toBe('closed');
+      // 制度を渡さなければ、Jグランツに載っている状態のまま
+      expect(jgrantPhase(grant, '2026-12-05')).toBe('open');
+      // 制度が受付を終えていれば、Jグランツの締切の前でも終わり
+      expect(jgrantPhase(grant, '2026-12-05', { ...prog, status: 'closed' })).toBe('closed');
+    });
+
+    it('一覧と数：期限を過ぎた補助金も、Jグランツの締切までは一覧に並べて数える（どの画面の数も、AIのサーバーの数え方と同じ）。札だけが「依頼済みの人だけ」', () => {
+      for (const day of ['2026-12-04', '2026-12-05', '2026-12-15']) {
+        expect(isListedGrant(grant, day), day).toBe(true);
+        expect(ids(filterJGrants(items, { query: '持続化', area: '' }, day)), day).toEqual(['a0WfQ000003kEuHUAU', 'other-jizoku']);
+      }
+      expect(isListedGrant(grant, '2026-12-16')).toBe(false);
+      expect(ids(filterJGrants(items, { query: '持続化', area: '' }, '2026-12-16'))).toEqual([]);
+    });
+
+    it('札のことばは、制度のカードと同じ（lib/find.ts の statusWord）', () => {
+      expect(jgrantStatus(grant, '2026-12-05', progOf(grant))).toEqual({ cls: 'held', text: '依頼済みの人だけ ・ 12月15日まで' });
+      expect(jgrantStatus(grant, '2026-12-04', progOf(grant))).toEqual({ cls: 'open', text: '受付中 ・ 12月15日まで' });
+      expect(jgrantStatus(lookalike, '2026-12-05', progOf(lookalike))).toEqual({ cls: 'open', text: '受付中 ・ 12月15日まで' });
+      // 制度のデータが受付を終えたと言うときは、Jグランツの締切の前でも、制度のカードと同じ「受付終了」
+      expect(jgrantStatus(grant, '2026-12-05', { ...prog, status: 'closed' })).toEqual({ cls: 'held', text: '受付終了' });
+    });
+  });
 });
 
 describe('公募・意見募集の、きょうの状態（callState・stageText）', () => {
@@ -550,6 +603,131 @@ describe('公募・意見募集の、きょうの状態（callState・stageText�
     expect(PC.steps.map(stepLabel)).toEqual(PC.steps);
     expect(matterStepName(matter({ id: 'jgrants:x', steps: GRANT.steps, cur: 1 }))).toBe('公募');
     expect(matterStepName(matter({ id: 'm', steps: ['検討', '閣議決定', '国会審議', '成立'], cur: 2 }))).toBe('国会審議');
+  });
+});
+
+describe('案件のいまの段階（matterStage）：どの画面・答えも、この読み方とことば', () => {
+  const BUDGET = ['概算要求', '政府案', '国会審議', '成立'];
+  const CALL_STEPS = ['予告', '公募中', '審査', '採択'];
+  // 令和9年度予算と同じ形：概算要求に着いた（cur 0）。政府案へ向けた動き（編成の基本方針など）は、政府案の段階に置いてある
+  const u = update({ id: 'mof:kihon', date: '2026-12-04', stage: { steps: BUDGET, index: 1, label: '政府案を編成中' } });
+  const r9 = matter({
+    id: 'm:r9',
+    steps: BUDGET,
+    cur: 0,
+    events: [
+      { date: '2026-08-29', at: 0, text: '概算要求の公表' },
+      { date: '2026-11-21', at: 0, text: '概算要求の資料の追加' },
+      { date: '2026-12-02', at: 1, text: '編成の基本方針の案' },
+      { date: '2026-12-04', at: 1, text: '編成の基本方針', updateId: 'mof:kihon' }
+    ],
+    updateIds: ['mof:kihon']
+  });
+  const upById = new Map([[u.id, u]]);
+
+  it('cur は着いた段階。それより先に出来事があれば、そこを進めている段階（toward）として、そこに立つ。ことばは、その段階の動きの呼び名', () => {
+    const st = matterStage(r9, upById);
+    expect(st).toMatchObject({ n: 4, reached: 0, toward: 1, at: 1, word: '政府案を編成中' });
+    // 着いた日は、その段階のいちばん古い出来事の日。着いていない段階には着いた日を置かない
+    expect(st?.reachedOn).toEqual([{ date: '2026-08-29', idx: 0 }, null, null, null]);
+    // いま立っている段階の、いちばん新しい動き（着いた日とは別に「最新」として出す）
+    expect(st?.latest).toEqual({ date: '2026-12-04', idx: 3 });
+    expect(matterStageWord(r9, upById)).toBe('政府案を編成中');
+  });
+
+  it('進めている段階の呼び名が段階の名前だけなら「…に向けて進行中」（着いたようには言わない）', () => {
+    expect(matterStage(r9, new Map())?.word).toBe('政府案に向けて進行中');
+    // ほかの段階の動き（段階の名前がちがう）の呼び名は使わない
+    const other = update({ id: 'mof:kihon', stage: { steps: ['編成を指示', '政府案を決定'], index: 1, label: '政府案を決定' } });
+    expect(matterStage(r9, new Map([[other.id, other]]))?.word).toBe('政府案に向けて進行中');
+  });
+
+  it('先の段階に出来事が無ければ、着いた段階に立つ。ことばは、その段階の動きの呼び名か段階の名前。最新は、着いた日と別の日の動きがあるときだけ', () => {
+    const law = matter({
+      id: 'gian:1',
+      steps: ['閣議決定', '国会審議', '成立'],
+      cur: 1,
+      events: [
+        { date: '2026-11-10', at: 0, text: '閣議決定' },
+        { date: '2026-11-20', at: 1, text: '衆議院で審議中' },
+        { date: '2026-12-03', at: 1, text: '参議院で審議中', updateId: 'gian:1' }
+      ]
+    });
+    const bill = update({ id: 'gian:1', date: '2026-12-03', stage: { steps: ['閣議決定', '国会審議', '成立'], index: 1, label: '参議院で審議中' } });
+    const st = matterStage(law, new Map([[bill.id, bill]]));
+    expect(st).toMatchObject({ reached: 1, toward: null, at: 1, word: '参議院で審議中', latest: { date: '2026-12-03', idx: 2 } });
+    expect(st?.reachedOn).toEqual([{ date: '2026-11-10', idx: 0 }, { date: '2026-11-20', idx: 1 }, null]);
+    expect(matterStage(law, new Map())?.word).toBe('国会審議');
+    const one = matter({ id: 'x', steps: ['検討', '決定'], cur: 1, events: [{ date: '2026-12-01', at: 1, text: '決定' }] });
+    expect(matterStage(one, new Map())).toMatchObject({ at: 1, word: '決定', latest: null });
+    // cur がはみ出していても、段階の中に収める。公募は状態を言わない呼び名
+    expect(matterStage(matter({ id: 'g', steps: ['予告', '公募中', '審査'], cur: 1, events: [] }), new Map())?.word).toBe('公募');
+    expect(matterStage(matter({ id: 'h', steps: ['a', 'b'], cur: 9, events: [] }), new Map())).toMatchObject({ reached: 1, at: 1 });
+  });
+
+  it('衆議院から参議院へ進んだ法案：進んだ日は「国会審議」の日（提出の日）。ことばの「参議院で審議中」は、その日の上に置かず分けて出す（apart）', () => {
+    // 独立行政法人エネルギー・金属鉱物資源機構法の一部を改正する法律案（gian:kaku-222-13）と同じ形：どの出来事も国会審議の段階
+    const steps = ['検討', '閣議決定', '国会審議', '成立', '公布', '施行'];
+    const bill = matter({
+      id: 'gian:kaku-1',
+      steps,
+      cur: 2,
+      events: [
+        { date: '2026-10-13', at: 2, text: '提出' },
+        { date: '2026-11-12', at: 2, text: '衆議院の経済産業委員会に付託' },
+        { date: '2026-11-24', at: 2, text: '衆議院で可決' },
+        { date: '2026-12-02', at: 2, text: '参議院の経済産業委員会に付託' }
+      ],
+      updateIds: ['gian:kaku-1']
+    });
+    const own = update({ id: 'gian:kaku-1', date: '2026-12-02', stage: { steps, index: 2, label: '参議院で審議中' } });
+    const st = matterStage(bill, new Map([[own.id, own]]));
+    expect(st).toMatchObject({ reached: 2, toward: null, at: 2, word: '参議院で審議中', step: '国会審議', apart: true });
+    // 進んだ日は国会審議に進んだ日（提出）。参議院へ移った日ではない。いちばん新しい動き（参議院の委員会に付託）は「最新」
+    expect(st?.reachedOn[2]).toEqual({ date: '2026-10-13', idx: 0 });
+    expect(st?.latest).toEqual({ date: '2026-12-02', idx: 3 });
+    // ことばが段階の名前と同じなら分けない（「国会審議」）。進んだ日の無い段階（進めている段階）でも分けない
+    expect(matterStage(bill, new Map())).toMatchObject({ word: '国会審議', step: '国会審議', apart: false });
+    expect(matterStage(r9, upById)).toMatchObject({ word: '政府案を編成中', step: '政府案', apart: false });
+    // 公布まで進んだ法案：ことばは段階の名前そのもの
+    const done = matter({ id: 'gian:kaku-2', steps, cur: 4, events: [{ date: '2026-10-23', at: 2, text: '提出' }, { date: '2026-11-25', at: 3, text: '参議院で可決し、成立' }, { date: '2026-12-02', at: 4, text: '公布' }] });
+    expect(matterStage(done, new Map())).toMatchObject({ word: '公布', step: '公布', apart: false, latest: null });
+  });
+
+  it('段階の無い案件（段階の情報の無い発表1件から作ったもの）は null。代わりに、発表の日と、段階の情報が無いことを言う', () => {
+    expect(matterStage(matter({ id: 'mof:1', steps: [], events: [{ date: '2026-12-04', at: 0, text: '発表' }] }), new Map())).toBeNull();
+    expect(matterStageWord(matter({ id: 'mof:1', steps: [] }), new Map())).toBeNull();
+    expect(noStageText({ updatedAt: '2026-12-04' }, '2026-12-09')).toBe('12月4日（金）の発表です。段階の情報はありません。');
+  });
+
+  it('政策の動きの段階（updateStage）：行の印と開いた中の段階の線のことばは、データの呼び名。公募は「公募」。段階の無い動きは null', () => {
+    expect(updateStage(u)).toEqual({ n: 4, reached: 1, at: 1, word: '政府案を編成中' });
+    expect(updateStage(update({ id: 'k', stage: { steps: ['閣議決定', '国会審議', '成立'], index: 0, label: '' } }))).toEqual({ n: 3, reached: 0, at: 0, word: '閣議決定' });
+    expect(updateStage(update({ id: 'g', stage: { steps: CALL_STEPS, index: 1, label: '公募中' } }))?.word).toBe('公募');
+    expect(updateStage(update({ id: 'n' }))).toBeNull();
+    expect(updateStage(update({ id: 'e', stage: { steps: [], index: 0, label: '' } }))).toBeNull();
+  });
+
+  it('動きが属する案件が、その段階にまだ着いていなければ、案件の段階の線と同じく進めているところ（着いた段階は案件の cur）', () => {
+    const steps = u.stage!.steps;
+    // 令和9年度予算：案件は「概算要求」に着いたところ。動きは「政府案」の段階で、ことばは「政府案を編成中」
+    expect(updateStage(u, { steps, cur: 0 })).toEqual({ n: 4, reached: 0, at: 1, word: '政府案を編成中' });
+    // 呼び名が段階の名前だけなら「…に向けて進行中」（着いたように読ませない）
+    const bare = update({ id: 'b', stage: { steps, index: 1, label: '' } });
+    expect(updateStage(bare, { steps, cur: 0 })).toEqual({ n: 4, reached: 0, at: 1, word: '政府案に向けて進行中' });
+    // 案件がその段階に着いている・先にいる・段階の並びがちがう・案件が無いときは、動きの段階のまま
+    expect(updateStage(bare, { steps, cur: 1 })).toEqual({ n: 4, reached: 1, at: 1, word: '政府案' });
+    expect(updateStage(bare, { steps, cur: 3 })).toEqual({ n: 4, reached: 1, at: 1, word: '政府案' });
+    expect(updateStage(bare, { steps: ['a', 'b', 'c', 'd'], cur: 0 })).toEqual({ n: 4, reached: 1, at: 1, word: '政府案' });
+    expect(updateStage(bare, null)).toEqual({ n: 4, reached: 1, at: 1, word: '政府案' });
+  });
+
+  it('公募・意見募集の札の横の日付の1行（callDetail）：締切と、締切より前の手順の期限がまだなら、それも', () => {
+    const g = update({ id: 'g', stage: { steps: CALL_STEPS, index: 1, label: '公募中' }, deadline: '2026-12-15' });
+    const prog = program({ id: 'p', status: 'open', deadline: '2026-12-15', cutoffs: [{ date: '2026-12-04', what: '様式4の発行依頼' }] });
+    expect(callDetail(callState(g, '2026-12-03', prog)!)).toBe('締切 12月15日（あと12日） ・ 様式4の発行依頼は12月4日まで（あと1日）');
+    expect(callDetail(callState(g, '2026-12-05', prog)!)).toBe('締切 12月15日（あと10日）');
+    expect(callDetail(callState(g, '2026-12-16', prog)!)).toBe('12月15日で締め切られました');
   });
 });
 

@@ -5,7 +5,7 @@
  * それまでに届かなかったものは「まだ届いていない」（waiting）として画面を出し、読み込みはそのまま続ける。
  * 届いたら（読めても、読めなくても）onLate で知らせ、画面がそれを入れて描き直す（1つの遅いファイルが、画面全体を止めないように）。
  * どの読み込みも、決まった時間で終わる（fetchJsonWithin。止まった通信を待ち続けない）。
- * 案件（matters.json）は、まだ無いこともあるファイル。置かれていないときは知らせずに、動きから案件を組み立てる。
+ * 置かれていないファイル（404、またはデータの代わりにページが返ってきた）も、見に来た人には「読み込めなかった」と同じ（もう一度読み込める）。
  * 収集システムが書きかえるファイルなので、形のおかしい項目は1件ずつ捨てて、画面が止まらないようにする。
  */
 import { isAudId, isThemeId, isUpdateType } from '../content.ts';
@@ -54,9 +54,10 @@ export interface AppData {
 
 /**
  * 読めなかったわけ。画面は、文ではなく、この値で分ける（文の言い回しが変わっても、出し方が変わらないように）。
- *   absent：置かれていない（まだ集めていない。404、またはデータの代わりにページが返ってきた）
- *   failed：通信の失敗、サーバーの断り、時間内に届かなかった
+ *   failed：通信の失敗、サーバーの断り、時間内に届かなかった。置かれていない（404、またはデータの代わりにページが返ってきた）ときも、これ
  *   shape ：届いたが、こわれているか、中身の形がちがう
+ *   absent：読み込みはもう付けない（見に来た人には、置かれていないファイルも「読み込めなかった」と同じなので）。
+ *           画面の一部が、まだこの値で分けているので、型には残している
  */
 export type LoadFailure = 'absent' | 'failed' | 'shape';
 
@@ -125,14 +126,16 @@ export const BOOT_LIMITS: Readonly<FetchLimits> = { answer: 15_000, silence: 15_
  */
 export const LARGE_LIMITS: Readonly<FetchLimits> = { answer: 15_000, silence: 15_000, total: 120_000 };
 
-/** 読めなかったわけの一言（画面に出ることがあるので、ファイルの名前・応答の番号・機械の言葉は入れない） */
+/**
+ * 読めなかったわけの一言（画面に出ることがあるので、見に来た人のことばで書く。ファイルの名前・応答の番号・サーバー・形のような機械の言葉は入れない）。
+ * 置かれていない（404・ページが返ってきた）ときも、断られたときと同じ一言（見に来た人には、どちらも「受け取れなかった」）
+ */
 export const LOAD_TEXT = {
-  offline: 'サーバーにつながりませんでした',
+  offline: '通信がつながりませんでした',
   slow: '時間内に届きませんでした',
-  refused: 'サーバーがデータを返しませんでした',
-  absent: 'データが見つかりませんでした',
+  refused: 'データを受け取れませんでした',
   broken: 'データが途中で切れているか、こわれていました',
-  shape: '中身の形が、想定とちがいます'
+  shape: 'データの中身を読み取れませんでした'
 } as const;
 
 const dataUrl = (path: string): string => `${import.meta.env.BASE_URL}data/${path}`;
@@ -222,10 +225,10 @@ export async function fetchJsonWithin(path: string, limits: Readonly<FetchLimits
       if (ctl.signal.aborted) stopped(e);
       throw new LoadError('failed', LOAD_TEXT.offline);
     }
-    if (res.status === 404) throw new LoadError('absent', LOAD_TEXT.absent);
+    // 置かれていない（404）・断られた・データの代わりにページ（HTML）が返ってきた（置かれていないファイルに、サイトの入口のページを返すサーバーがある）。
+    // どれも、見に来た人には「読み込めなかった」（もう一度読み込める）
     if (!res.ok) throw new LoadError('failed', LOAD_TEXT.refused);
-    // 置かれていないファイルに、サイトの入口のページ（HTML）を返すサーバーがある
-    if ((res.headers.get('content-type') ?? '').includes('text/html')) throw new LoadError('absent', LOAD_TEXT.absent);
+    if ((res.headers.get('content-type') ?? '').includes('text/html')) throw new LoadError('failed', LOAD_TEXT.refused);
     let text = '';
     try {
       if (res.body) {
@@ -837,14 +840,13 @@ const put = <K extends OptionalKey>(d: AppData, key: K, value: AppData[K]): AppD
 
 /**
  * 届いたファイルを、データに入れる（もとのデータは変えずに、新しいデータを返す）。読めたものは中身に、読めなかったものは missing に。
- * どちらも waiting から外す。案件のファイルは、置かれていないだけなら知らせない（動きから案件を組み立てる。data/model.ts）
+ * どちらも waiting から外す。案件のファイルも、ほかと同じ（読めなければ、案件を「見つからない」とは言わずに、読み込めなかったと出す）
  */
 export function landFile(data: AppData, l: Landing): AppData {
   const path = DATA_FILES[l.key];
   const next: AppData = { ...data, waiting: data.waiting.filter(p => p !== path), missing: data.missing.filter(m => m.path !== path) };
   if (l.ok) return put(next, l.key, l.value as AppData[typeof l.key]);
-  const quiet = l.key === 'matters' && l.kind === 'absent';
-  return put({ ...next, missing: quiet ? next.missing : [...next.missing, { path, kind: l.kind, reason: l.reason }] }, l.key, EMPTY[l.key]);
+  return put({ ...next, missing: [...next.missing, { path, kind: l.kind, reason: l.reason }] }, l.key, EMPTY[l.key]);
 }
 
 /** 読み直しを始めたファイルを、「まだ届いていない」にもどす（読めなかったことは、いったん外す） */

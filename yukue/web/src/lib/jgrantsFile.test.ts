@@ -8,7 +8,7 @@ const PATH = 'programs/jgrants.json';
 describe('Jグランツのファイルの状態', () => {
   it('まだ届いていない・まだ置かれていない・読めなかった・1件もない・受付中のものがない、を分ける', () => {
     expect(jgrantsState(FILE, { state: 'waiting' }, 0)).toEqual({ kind: 'waiting' });
-    expect(jgrantsState(FILE, { state: 'missing', file: { path: PATH, kind: 'absent', reason: LOAD_TEXT.absent } }, 0)).toEqual({ kind: 'missing', absent: true, reason: LOAD_TEXT.absent });
+    expect(jgrantsState(FILE, { state: 'missing', file: { path: PATH, kind: 'absent', reason: LOAD_TEXT.refused } }, 0)).toEqual({ kind: 'missing', absent: true, reason: LOAD_TEXT.refused });
     expect(jgrantsState(FILE, { state: 'missing', file: { path: PATH, kind: 'failed', reason: LOAD_TEXT.offline } }, 0)).toMatchObject({ kind: 'missing', absent: false });
     expect(jgrantsState(FILE, { state: 'missing', file: { path: PATH, kind: 'shape', reason: LOAD_TEXT.shape } }, 0)).toMatchObject({ kind: 'missing', absent: false });
     expect(jgrantsState(FILE, { state: 'ready' }, 0).kind).toBe('empty');

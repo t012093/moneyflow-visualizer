@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { PoliteClient } from '../src/http.ts';
 import { extractList, listSource, readDate } from '../src/sources/list.ts';
+import { LIST_PAGES } from '../src/sources/registry.ts';
 import type { CollectorState, Ctx } from '../src/sources/types.ts';
 
 /** 新着ページの巡回。fixtures の list-*.html は、2026年11月時点の実際のページから切り出したもの。 */
@@ -167,4 +168,30 @@ test('巡回：続きのページが取れなくても1ページ目は生かす�
   const b = site(() => asHtml(page('<p>ただいまメンテナンス中です</p>')));
   await assert.rejects(source.run(b.ctx), /新着の並びを読み取れませんでした/);
   await assert.rejects(source.run(b.ctx), /新着の並びを読み取れませんでした/);
+});
+
+test('国土交通省：トップページの「報道発表」のタブだけを読み、分野の名前のリンクと、ほかのタブ（大臣会見など）は拾わない', async () => {
+  // fixtures/list-mlit.html は、2026年12月6日に読んだトップページの「報道発表・新着情報」の欄の写し
+  const def = LIST_PAGES.find(d => d.id === 'mlitpress')!;
+  const at = new Date('2026-12-05T22:45:00Z'); // 日本時間 12月6日 7時45分
+  const list = extractList(html('list-mlit.html'), def.url, at, def);
+  assert.equal(list.length, 25);
+  assert.deepEqual([...new Set(list.map(e => e.date))], ['2026-12-04', '2026-12-03']);
+  assert.deepEqual(list.filter(e => e.date === '2026-12-04').length, 14);
+  assert.ok(list.every(e => /^https:\/\/www\.mlit\.go\.jp\/report\/press\/[a-z0-9_]+\.html$/.test(e.link)), '発表のページだけ');
+  assert.deepEqual(list[6], { title: '「下水道法等の一部を改正する法律」の施行に伴う関係政令を閣議決定 ～強靱で持続可能な下水道の実現及び安全かつ円滑な道路交通の確保に向けて～', link: 'https://www.mlit.go.jp/report/press/mizukokudo13_hh_000773.html', date: '2026-12-04' });
+  // 範囲を指定しないと、欄のほかのタブ（大臣会見など）と、分野の名前のリンクも拾ってしまう
+  const whole = extractList(html('list-mlit.html'), def.url, at);
+  assert.ok(whole.some(e => /\/report\/interview\//.test(e.link)) && whole.some(e => /\/index\.html$/.test(e.link)));
+  // 動きにすると、定例の発表（リコールの届出・会議の開催など）のほかに、ふだん出す発表がある
+  const { ctx, calls } = site(() => asHtml(html('list-mlit.html')));
+  const r = await listSource(def).run({ ...ctx, now: at });
+  assert.deepEqual(calls, ['https://www.mlit.go.jp/']);
+  assert.equal(r.fetched, 25);
+  assert.ok(r.items.every(i => i.sourceId === 'mlitpress' && i.ministry === '国土交通省'));
+  const shown = r.items.filter(i => !i.noise);
+  assert.ok(shown.length >= 10, `${shown.length}件`);
+  // 閣議で政令を決めたという発表は、首相官邸の閣議案件のページの政令の欄と同じに読む（法律の名前があっても、法律の「閣議決定」にしない）
+  const order = r.items.find(i => i.links[0].url.endsWith('mizukokudo13_hh_000773.html'));
+  assert.deepEqual([order?.noise, order?.type, order?.stage?.label, order?.importance], [undefined, 'system', '政令を決定', 42]);
 });

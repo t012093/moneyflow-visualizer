@@ -133,6 +133,10 @@ describe('HTTP', () => {
     assert.equal(((await bad.json()) as { error: { code: string } }).error.code, 'invalid_request');
     const notJson = await post(s.base + '/api/chat', '{"messages":', {});
     assert.equal(notJson.status, 400);
+    // 読めない本文を断る文も、そのまま画面に出せる文（形式の名前を入れない）
+    const notJsonErr = ((await notJson.json()) as { error: { code: string; message: string } }).error;
+    assert.equal(notJsonErr.code, 'invalid_request');
+    assert.doesNotMatch(notJsonErr.message, /[A-Za-z]|形/);
     const type = await fetch(s.base + '/api/chat', { method: 'POST', headers: { 'content-type': 'text/plain' }, body: 'x' });
     assert.equal(type.status, 415);
     const big = await post(s.base + '/api/chat', { messages: [{ role: 'user', text: 'あ'.repeat(30000) }] });
@@ -184,6 +188,20 @@ describe('HTTP', () => {
     assert.match(bb.error.message, /バッチ/);
     const evil = await post(s.base + '/mcp', { jsonrpc: '2.0', id: 1, method: 'tools/list' }, { origin: 'https://evil.example', accept: 'application/json, text/event-stream' });
     assert.equal(evil.status, 403);
+  });
+
+  test('URL として読めない道（//、//a:b など）にも 404 で答える。サーバーは落ちず、そのあとも答えられる', async () => {
+    for (const [method, path] of [['GET', '//'], ['GET', '///'], ['GET', '//a:b'], ['GET', '//['], ['HEAD', '//healthz'], ['POST', '//api/chat']] as const) {
+      const c = await raw(s.base);
+      c.socket.write(`${method} ${path} HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Length: 0\r\nConnection: close\r\n\r\n`);
+      await until(() => c.ended, `${method} ${path} に答えて閉じる`);
+      const [r, ...more] = responses(c.bytes());
+      assert.equal(more.length, 0);
+      assert.equal(r!.status, 404, `${method} ${path}`);
+      if (method !== 'HEAD') assert.equal((JSON.parse(r!.body) as { error: { code: string } }).error.code, 'not_found');
+    }
+    const h = await fetch(s.base + '/healthz');
+    assert.equal(h.status, 200);
   });
 });
 

@@ -7,12 +7,14 @@ import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import type { Matter, MattersFile, UpdateItem, UpdatesFile } from '../../shared/types.ts';
 import { stageOf } from '../src/classify.ts';
-import { buildMatters, loadCuratedMatters, type CuratedMatterDef } from '../src/derive/matters.ts';
+import { buildMatters, loadCuratedMatters, rewordMatters, type CuratedMatterDef } from '../src/derive/matters.ts';
 import type { BillState } from '../src/sources/types.ts';
 import { kakugiToItems } from '../src/sources/kakugi.ts';
+import { plainSentence } from '../src/sources/wording.ts';
 
 const CLI = fileURLToPath(new URL('../src/cli.ts', import.meta.url));
 const CURATED = fileURLToPath(new URL('../../data/matters/curated.json', import.meta.url));
+const UPDATES_CURATED = fileURLToPath(new URL('../../data/updates/curated.json', import.meta.url));
 
 function item(over: Partial<UpdateItem> & { id: string }): UpdateItem {
   return {
@@ -62,6 +64,26 @@ test('案件：人が書いた動きの陰の法案は、実際の経過から�
   assert.deepEqual([m.id, m.title, m.type, m.steps[m.cur], m.top], ['gian:kaku-222-1', '消費税の法律案', 'tax', '国会審議', true], '重要度は人が書いた動きのほうも見る');
   assert.deepEqual(m.updateIds, ['gian:kaku-222-1', 'curated:vat']);
   assert.deepEqual(m.events.map(e => [e.at, e.text]), [[3, '提出'], [3, '衆議院で可決']]);
+});
+
+test('案件：国会の議案の案件の説明は、議案の項目と同じいまの書き方にそろえ、その文から出来事を読み戻す（結果のことばが「可決」などでない法案、撤回した法案も）', () => {
+  const m = (id: string, summary: string): Matter => ({ id, title: '〇〇法の一部を改正する法律案', type: 'law', theme: 'other', steps: stageOf('law', 2).steps, cur: 2, summary, events: [{ date: '2026-10-09', at: 2, text: '提出' }], links: [], updateIds: [id], origin: 'bill', updatedAt: '2026-11-06' });
+  // です・ますにそろえた最初の書き方（どのことばにも「されました」「いまは…です。」）と、その前の書き方
+  const closed = m('gian:kaku-222-5', '内閣提出の法案です。10月9日に提出、11月6日に衆議院で閉会中審査されました。いまは衆議院で閉会中審査です。');
+  const withdrawn = m('gian:shu-221-28', '衆議院議員提出の法案。10月9日に提出。いまは撤回。');
+  const fine = m('gian:kaku-222-1', '内閣提出の法案です。10月9日に提出、11月6日に衆議院で可決されました。いまは参議院で審議中です。');
+  const { items, changed } = rewordMatters([closed, withdrawn, fine], []);
+  assert.deepEqual(items.map(i => i.summary), [
+    '内閣提出の法案です。10月9日に提出、11月6日に衆議院で閉会中審査となりました。いまの状況は「衆議院で閉会中審査」です。',
+    '衆議院議員提出の法案です。10月9日に提出されました。いまの状況は「撤回」です。',
+    fine.summary
+  ]);
+  assert.deepEqual(changed.map(c => c.id), [closed.id, withdrawn.id], '書き方が変わった案件だけ');
+  assert.deepEqual(rewordMatters(items, []).changed, [], '2回かけても変わらない');
+  // 記録がない議案は、いまの書き方の文から出来事を読み戻して案件を組み立てる
+  const pending = bill({ id: 'gian:kaku-222-5', date: '2026-11-06', stage: stageOf('law', 2, '衆議院で閉会中審査'), summary: items[0].summary! });
+  const { matters } = buildMatters({ items: [pending], hidden: [], defs: [], gian: {}, prev: [] });
+  assert.deepEqual(matters.map(x => [x.id, x.summary, x.events.map(e => [e.date, e.at, e.text])]), [[pending.id, pending.summary, [['2026-10-09', 2, '提出'], ['2026-11-06', 2, '衆議院で閉会中審査']]]]);
 });
 
 test('案件：人が定義した案件に、決まりに合う動きを出来事としてひも付け、段階を進める', () => {
@@ -127,6 +149,24 @@ test('data/matters/curated.json：書きまちがいがなく、人が書いた�
   }
 });
 
+test('人が書いた説明（data/updates/curated.json・data/matters/curated.json）は、説明と「何が変わる／だれに関係／いつから」のどの文も、です・ますで終える', () => {
+  const updates = JSON.parse(readFileSync(UPDATES_CURATED, 'utf8')) as UpdatesFile;
+  const texts: [string, string][] = [];
+  for (const u of updates.items) {
+    texts.push([u.id, u.summary]);
+    if (u.qa) for (const [k, v] of Object.entries(u.qa)) texts.push([`${u.id} ${k}`, v]);
+  }
+  for (const d of loadCuratedMatters(CURATED).defs) {
+    if (d.summary) texts.push([d.id, d.summary]);
+    if (d.qa) for (const [k, v] of Object.entries(d.qa)) texts.push([`${d.id} ${k}`, v]);
+  }
+  assert.ok(texts.length >= 60, `人が書いた文を読めている（${texts.length}）`);
+  // 例外として認める文（ここに足すときは、なぜ、です・ますにできないかを書く）。いまは無い
+  const ALLOWED: string[] = [];
+  const plain = texts.map(([where, t]) => [where, plainSentence(t)] as const).filter(([, s]) => s !== null && !ALLOWED.includes(s));
+  assert.deepEqual(plain, []);
+});
+
 test('data/matters/curated.json：「成立を前提に」のような、まだ起きていないことを指す発表では、段階を進めない', () => {
   const { defs } = loadCuratedMatters(CURATED);
   const at = (title: string, summary: string) => {
@@ -182,7 +222,7 @@ test('data/matters/curated.json：条件や打ち消しの書き方（「成立�
   }
 });
 
-test('data/matters/curated.json：閣議案件（首相官邸）の「…補正予算（第2号）等について」「…の閣議で決定。」で、第2次補正は政府案の決定に進む', () => {
+test('data/matters/curated.json：閣議案件（首相官邸）の「…補正予算（第2号）等について」「…の閣議で決定されました。」で、第2次補正は政府案の決定に進む', () => {
   const { defs } = loadCuratedMatters(CURATED);
   // 2026年6月3日の閣議案件のページ（第1号のとき）と同じ書き方で、第2号の場合を作る
   const items = kakugiToItems([
@@ -190,7 +230,7 @@ test('data/matters/curated.json：閣議案件（首相官邸）の「…補正�
     { section: '一般案件', title: '令和8年度一般会計補正予算（第2号）について（決定）', raw: '令和８年度一般会計補正予算（第２号）について（決定）', ministry: '財務省' },
     { section: '一般案件', title: '令和9年度一般会計歳入歳出概算について（決定）', raw: '令和９年度一般会計歳入歳出概算について（決定）', ministry: '財務省' }
   ], '2026121001', 'https://www.kantei.go.jp/jp/kakugi/2026/kakugi-2026121001.html', new Date('2026-12-10T12:00:00Z'));
-  assert.ok(items.some(u => u.summary === '12月10日の閣議で決定。' && !u.noise), '閣議案件の要約は「X月X日の閣議で決定。」');
+  assert.ok(items.some(u => u.summary === '12月10日の閣議で決定されました。' && !u.noise), '閣議案件の要約は「X月X日の閣議で決定されました。」');
   const ms = buildMatters({ items, hidden: [], defs, gian: {}, prev: [] }).matters;
   const h2 = ms.find(m => m.id === 'm:r8-hosei2')!;
   assert.equal(h2.cur, 1);

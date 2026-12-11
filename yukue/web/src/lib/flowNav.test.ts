@@ -7,7 +7,7 @@ import { AppStore, currentFlow, type Env } from '../state/store.ts';
 import { budget as fixtureBudget, makeModel } from '../test/fixtures.ts';
 import type { BudgetFile } from '../types.ts';
 import { drillModel, largestItem, POOL_ID, rootModel } from './flowModel.ts';
-import { breakdownPatch, needsReveal, pickAction, revealDelta, selectionArg, wholePatch } from './flowNav.ts';
+import { breakdownPatch, needsReveal, pickAction, pickNote, revealDelta, selectionArg, wholePatch } from './flowNav.ts';
 
 const file = fileURLToPath(new URL('../../../data/budget/fy2026.json', import.meta.url));
 const real = existsSync(file) ? (JSON.parse(readFileSync(file, 'utf8')) as BudgetFile) : null;
@@ -283,5 +283,16 @@ describe('図の項目を押したときにすること', () => {
     expect(pickAction(false, use, 's-pension')).toBe('whole');
     expect(pickAction(false, use, 'social')).toBe('whole');
     expect(pickAction(false, { id: 's-care', kind: 'item' }, 's-pension')).toBe('select');
+  });
+  it('読み上げに足す説明：全体の図に戻る項目（内訳の図の分野）にだけ。図の柱・表の行・分野の色のボタンで同じことば', () => {
+    expect(pickNote(false, use)).toBe('押すと全体の図に戻ります');
+    expect(pickNote(true, use)).toBeNull();
+    expect(pickNote(false, { id: 's-care', kind: 'item' })).toBeNull();
+    expect(pickNote(true, { id: 'bond', kind: 'src' })).toBeNull();
+    expect(pickNote(true, { id: POOL_ID, kind: 'pool' })).toBeNull();
+    // 説明があるのは、押すと全体に戻る項目だけ（pickAction と食いちがわない）
+    for (const isRoot of [true, false])
+      for (const nd of [use, { id: 'debt', kind: 'use' as const, drill: false }, { id: 's-care', kind: 'item' as const }, { id: 'bond', kind: 'src' as const }])
+        expect(pickNote(isRoot, nd) !== null, `${isRoot} ${nd.id}`).toBe(pickAction(isRoot, nd, null) === 'whole');
   });
 });

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { program, programs } from '../test/fixtures.ts';
-import { matchProgram, matchPrograms, type Match } from './match.ts';
+import { confirmFor, matchProgram, matchPrograms, type Match } from './match.ts';
 import { applyPreset, cleanProfile, PF0, profileSummary, toggleAim, toggleKid, type Profile } from './profile.ts';
 
 const pf = (over: Partial<Profile>): Profile => ({ ...PF0, kids: [], aims: [], ...over });
@@ -219,5 +219,57 @@ describe('プロフィール', () => {
     expect(toggleKid(['none'], 'none')).toEqual([]);
     expect(toggleAim(['sales'], 'wage')).toEqual(['sales', 'wage']);
     expect(toggleAim(['sales', 'wage'], 'sales')).toEqual(['wage']);
+  });
+});
+
+describe('自分で確かめること：この設定の人に出すものだけ（confirmFor）', () => {
+  const p = program({
+    id: 'x',
+    aud: ['biz', 'npo'],
+    confirm: [
+      '常勤の従業員が1人以上いるか',
+      '商業・サービス業（宿泊業・娯楽業を除く）なら、常時使用する従業員が5人以下か',
+      'NPO法人なら、収益事業をしていて、認定NPO法人でないか',
+      'NPO法人などの団体は、常時使用する労働者の数で中小企業にあたるか',
+      'NPO法人・一般社団法人などは、主な業種の従業員の数の基準以下か',
+      '雇入れから6か月を過ぎた、雇用保険に入っている従業員がいるか',
+      '2026年12月25日15時までに電子申請できるか'
+    ]
+  });
+  const all = p.confirm ?? [];
+
+  it('設定がまだなら、すべて', () => {
+    expect(confirmFor(p, PF0)).toEqual(all);
+  });
+
+  it('事業者には、団体の人に向けたもの（「NPO法人なら」「NPO法人などは」で始まる）を出さない。団体の人には出す', () => {
+    const biz = confirmFor(p, pf({ kind: 'biz' }));
+    expect(biz.filter(c => c.startsWith('NPO法人'))).toEqual([]);
+    expect(confirmFor(p, pf({ kind: 'npo' })).filter(c => c.startsWith('NPO法人'))).toHaveLength(3);
+  });
+
+  it('従業員の数だけを聞く文は、設定の数が合っていれば出さない。合っていない・入っていないときは出す', () => {
+    const three = confirmFor(p, pf({ kind: 'biz', staff: '3' }));
+    expect(three).not.toContain('常勤の従業員が1人以上いるか');
+    expect(three).not.toContain('商業・サービス業（宿泊業・娯楽業を除く）なら、常時使用する従業員が5人以下か');
+    const eight = confirmFor(p, pf({ kind: 'biz', staff: '8' }));
+    expect(eight).not.toContain('常勤の従業員が1人以上いるか');
+    // 8人：商業・サービス業かどうかで決まるので、残す
+    expect(eight).toContain('商業・サービス業（宿泊業・娯楽業を除く）なら、常時使用する従業員が5人以下か');
+    expect(confirmFor(p, pf({ kind: 'biz', staff: '0' }))).toContain('常勤の従業員が1人以上いるか');
+    expect(confirmFor(p, pf({ kind: 'biz' }))).toContain('常勤の従業員が1人以上いるか');
+    // 従業員の数のほかの条件がある文は、数だけでは答えが出ないので残す
+    expect(three).toContain('雇入れから6か月を過ぎた、雇用保険に入っている従業員がいるか');
+    expect(three).toContain('2026年12月25日15時までに電子申請できるか');
+  });
+
+  it('「商業・サービス業（…）なら」は、業種が製造の事業者には出さない', () => {
+    expect(confirmFor(p, pf({ kind: 'biz', industry: 'make', staff: '8' }))).not.toContain('商業・サービス業（宿泊業・娯楽業を除く）なら、常時使用する従業員が5人以下か');
+    expect(confirmFor(p, pf({ kind: 'biz', industry: 'shop', staff: '8' }))).toContain('商業・サービス業（宿泊業・娯楽業を除く）なら、常時使用する従業員が5人以下か');
+  });
+
+  it('照合の結果（Match.confirm）も同じ', () => {
+    const got = matchProgram({ ...p, rules: [] }, pf({ kind: 'biz', staff: '3' }));
+    expect(got?.confirm).toEqual(confirmFor(p, pf({ kind: 'biz', staff: '3' })));
   });
 });

@@ -69,17 +69,33 @@ export function parseCsvTable(text: string): CsvTable {
 }
 
 /**
+ * ZIP の中の CSV 1つの、ほどいたあとの大きさの上限（バイト）。
+ * 2026年度のいちばん大きいもの（5-1 支出先_支出情報）は約53メガバイト。
+ * ほどくときの置き場は、ZIP に書かれた大きさの分だけ取り、それより多くは書かない（fflate の unzipSync）。
+ * そのため、書かれた大きさをここで断れば、小さな ZIP が何ギガバイトにもほどける作りでも、メモリーを使い切らない。
+ */
+export const CSV_MAX_BYTES = 256 * 1024 * 1024;
+
+/**
  * ZIP に入った1つの CSV（UTF-8）を読む。label はエラーの文に入れる名前。
  * ZIP の中のファイル名は Shift_JIS のことがあり、正しく読めるとは限らないので、拡張子だけを見る。
  * 文字コードが UTF-8 として正しくないときは、こわれたファイルとして止める。
  */
-export function csvFromZip(zip: Uint8Array, label: string): CsvTable {
+export function csvFromZip(zip: Uint8Array, label: string, maxBytes = CSV_MAX_BYTES): CsvTable {
   let files: Record<string, Uint8Array>;
+  let tooLarge = 0;
   try {
-    files = unzipSync(zip, { filter: f => /\.csv$/i.test(f.name) });
+    files = unzipSync(zip, {
+      filter: f => {
+        if (!/\.csv$/i.test(f.name)) return false;
+        if (f.originalSize > maxBytes) tooLarge = f.originalSize;
+        return f.originalSize <= maxBytes;
+      }
+    });
   } catch (e) {
     throw new Error(`${label} の ZIP を開けません（${e instanceof Error ? e.message : String(e)}）。`);
   }
+  if (tooLarge) throw new Error(`${label} の CSV は、ほどくと ${tooLarge} バイトになり、上限（${maxBytes} バイト）を超えます。`);
   const csvs = Object.values(files);
   if (csvs.length !== 1) throw new Error(`${label} の ZIP には CSV が1つだけ入っているはずですが、${csvs.length}個ありました。`);
   let text: string;

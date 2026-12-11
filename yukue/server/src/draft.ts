@@ -61,23 +61,23 @@ const MSG = {
 };
 
 export function validateDraftRequest(body: unknown, lim: InputLimits): Checked<DraftRequest> {
-  if (!body || typeof body !== 'object' || Array.isArray(body)) return { ok: false, status: 400, code: 'invalid_request', message: '送られた内容の形が合いません。' };
+  if (!body || typeof body !== 'object' || Array.isArray(body)) return { ok: false, status: 400, code: 'invalid_request', message: '送られた内容を読み取れませんでした。' };
   const b = body as Record<string, unknown>;
-  if (typeof b.programId !== 'string' || !/^[\w-]{1,64}$/.test(b.programId)) return { ok: false, status: 400, code: 'invalid_request', message: '制度のID（programId）の形が合いません。' };
+  if (typeof b.programId !== 'string' || !/^[\w-]{1,64}$/.test(b.programId)) return { ok: false, status: 400, code: 'invalid_request', message: 'どの制度の下書きかを読み取れませんでした。' };
   const answers: Record<string, string> = {};
   if (b.answers != null) {
-    if (typeof b.answers !== 'object' || Array.isArray(b.answers)) return { ok: false, status: 400, code: 'invalid_request', message: '答え（answers）の形が合いません。' };
+    if (typeof b.answers !== 'object' || Array.isArray(b.answers)) return { ok: false, status: 400, code: 'invalid_request', message: '質問への答えを読み取れませんでした。' };
     const entries = Object.entries(b.answers as Record<string, unknown>);
     if (entries.length > 10) return { ok: false, status: 413, code: 'too_large', message: '答えの数が多すぎます。' };
     for (const [k, v] of entries) {
-      if (!/^[\w-]{1,20}$/.test(k) || typeof v !== 'string') return { ok: false, status: 400, code: 'invalid_request', message: '答え（answers）の形が合いません。' };
+      if (!/^[\w-]{1,20}$/.test(k) || typeof v !== 'string') return { ok: false, status: 400, code: 'invalid_request', message: '質問への答えを読み取れませんでした。' };
       if (v.length > lim.maxMessageChars) return { ok: false, status: 413, code: 'too_large', message: `答えが長すぎます（1つ${lim.maxMessageChars.toLocaleString('ja-JP')}字まで）。` };
       if (v.trim()) answers[k] = v.trim();
     }
   }
   const out: DraftRequest = { programId: b.programId, answers };
   if (b.profile != null) {
-    if (typeof b.profile !== 'string') return { ok: false, status: 400, code: 'invalid_request', message: '設定の要約（profile）の形が合いません。' };
+    if (typeof b.profile !== 'string') return { ok: false, status: 400, code: 'invalid_request', message: '設定の要約を読み取れませんでした。' };
     if (b.profile.length > lim.maxProfileChars) return { ok: false, status: 413, code: 'too_large', message: `設定の要約が長すぎます（${lim.maxProfileChars}字まで）。` };
     if (b.profile.trim()) out.profile = b.profile.trim();
   }

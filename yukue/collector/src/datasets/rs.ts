@@ -1,4 +1,5 @@
 import type { RsCategory, RsCorp, RsDetailFile, RsIndexFile, RsMinistry, RsPayee, RsPayeesFile, RsProject, RsProjectLite, RsYear } from '../../../shared/types.ts';
+import { plainKanji, RADICALS } from '../text.ts';
 import { columns, type CsvTable } from './csv.ts';
 
 /**
@@ -227,7 +228,14 @@ function getOrCreate<K, V>(map: Map<K, V>, key: K, make: () => V): V {
   return v;
 }
 
-export function buildRs(input: RsInput): RsOutput {
+/** 表のセルの部首の字（「活⽤」「⽀援」。CSV の元の PDF から写ったもの）を、ふつうの漢字にする。見出しはそのまま */
+function plainTable(t: CsvTable): CsvTable {
+  return { header: t.header, rows: t.rows.map(r => (r.some(c => RADICALS.test(c)) ? r.map(plainKanji) : r)) };
+}
+
+export function buildRs(raw: RsInput): RsOutput {
+  // 部首の字は、組み立てる前にそろえる（同じ名前の支出先や府省庁が、字の形のちがいで別々にならないように）
+  const input: RsInput = { ...raw, projects: plainTable(raw.projects), budgets: plainTable(raw.budgets), payments: plainTable(raw.payments), links: plainTable(raw.links) };
   const Y = input.year;
   const pc = columns(input.projects, '1-2 基本情報_事業概要等', [
     '予算事業ID', '事業名', '府省庁の建制順', '府省庁', '局・庁', '事業の目的', '事業の概要', '事業概要URL', '事業区分', '事業開始年度', '事業終了（予定）年度', '主要経費',

@@ -1,0 +1,56 @@
+import { describe, expect, it } from 'vitest';
+import { ASTEPS } from '../content.ts';
+import { APPLY_HELPS, applyLead, applySteps, DRAFT_HELP, stepIn, submitLink } from './apply.ts';
+
+const NEED = { id: 'n', name: '書類', note: '' };
+const DRAFT = { q1: 'Q1', q1ph: '', q2: 'Q2', q2ph: '', parts: [{ id: 'gaiyo', name: '企業概要' }] };
+
+describe('申請の準備の段階は、制度のデータにあるものだけ', () => {
+  it('下書きのひな形があれば4つ。なければ「下書き」を出さない。そろえるものの一覧がなければ「そろえるもの」も出さない', () => {
+    expect(applySteps({ needs: [NEED], draft: DRAFT }).map(i => ASTEPS[i])).toEqual(['対象の確認', 'そろえるもの', '下書き', '提出']);
+    expect(applySteps({ needs: [NEED], draft: null }).map(i => ASTEPS[i])).toEqual(['対象の確認', 'そろえるもの', '提出']);
+    expect(applySteps({ needs: [], draft: null }).map(i => ASTEPS[i])).toEqual(['対象の確認', '提出']);
+    expect(applySteps({ needs: [], draft: DRAFT }).map(i => ASTEPS[i])).toEqual(['対象の確認', '下書き', '提出']);
+  });
+
+  it('記録やアドレスが、その制度にない段階を指していたら、その前にある段階のうち、いちばん後ろ', () => {
+    const steps = applySteps({ needs: [NEED], draft: null });
+    expect(stepIn(steps, 2)).toBe(1);
+    expect(stepIn(steps, 3)).toBe(3);
+    expect(stepIn(steps, 0)).toBe(0);
+    expect(stepIn(applySteps({ needs: [], draft: null }), 2)).toBe(0);
+    expect(stepIn(applySteps({ needs: [], draft: null }), 1)).toBe(0);
+    // 数でないもの・範囲の外は、最初か、いちばん後ろ
+    expect(stepIn(steps, -1)).toBe(0);
+    expect(stepIn(steps, 9)).toBe(3);
+  });
+});
+
+describe('申請の準備のリード（この制度で手伝えることだけ）', () => {
+  it('下書きのひな形があれば、いままでの1行', () => {
+    expect(applyLead({ needs: [NEED], draft: DRAFT, url: 'https://example.go.jp/' })).toBe('対象の確認から下書きまでを手伝います。提出は、ご本人が行います。');
+  });
+
+  it('なければ、下書きのことは言わず、対象の確認・そろえるものの一覧・提出先の公式ページの案内', () => {
+    const lead = applyLead({ needs: [NEED], draft: null, url: 'https://example.go.jp/' });
+    expect(lead).toBe('対象の確認と、そろえるものの一覧を手伝い、提出先の公式ページをご案内します。提出は、ご本人が行います。');
+    expect(lead).not.toContain('下書き');
+    expect(applyLead({ needs: [], draft: null, url: 'https://example.go.jp/' })).toBe('対象の確認を手伝い、提出先の公式ページをご案内します。提出は、ご本人が行います。');
+    // 公式ページへのリンクを出せない（https でない）ときは、「公式ページ」と言わない
+    expect(applyLead({ needs: [], draft: null, url: '' })).toBe('対象の確認を手伝い、提出先をご案内します。提出は、ご本人が行います。');
+  });
+
+  it('受付が終わった制度（提出の段階に公式ページを開くボタンを出さない）では、「公式ページ」と言わない', () => {
+    const ap = { needs: [NEED], draft: null, url: 'https://example.go.jp/' };
+    expect(submitLink(ap, true)).toBe(false);
+    expect(submitLink(ap, false)).toBe(true);
+    expect(submitLink({ url: 'http://example.go.jp/' }, false)).toBe(false);
+    expect(applyLead(ap, true)).toBe('対象の確認と、そろえるものの一覧を手伝い、提出先をご案内します。提出は、ご本人が行います。');
+    expect(applyLead(ap, false)).toContain('提出先の公式ページ');
+  });
+
+  it('どの制度にも言えること（このサイトについて）は、リードの、何もない制度の形から始まる', () => {
+    expect(APPLY_HELPS.startsWith(applyLead({ needs: [], draft: null, url: '' }, true).replace('提出は、ご本人が行います。', ''))).toBe(true);
+    expect(applyLead({ needs: [NEED], draft: DRAFT, url: 'https://example.go.jp/' }).startsWith(DRAFT_HELP)).toBe(true);
+  });
+});

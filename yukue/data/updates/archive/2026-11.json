@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-10T00:10:21.648Z",
+  "generatedAt": "2026-12-11T07:08:08.557Z",
   "items": [
     {
       "id": "digital:908eb6a8acdf",
@@ -663,7 +663,7 @@
       "type": "law",
       "theme": "defense",
       "title": "日本国の自衛隊とオランダ王国の軍隊との間における物品又は役務の相互の提供に関する日本国政府とオランダ王国政府との間の協定",
-      "summary": "11月27日の閣議で、公布を決定。",
+      "summary": "11月27日の閣議で、公布が決定されました。",
       "ministry": "外務省",
       "stage": {
         "steps": [
@@ -686,7 +686,9 @@
       "sourceId": "kakugi",
       "firstSeen": "2026-12-04T22:05:08.299Z",
       "importance": 76,
-      "enriched": "rules"
+      "enriched": "rules",
+      "section": "公布（条約）",
+      "mark": "決定"
     },
     {
       "id": "kakugi:2026112701:84c94bb33f05",
@@ -694,7 +696,7 @@
       "type": "system",
       "theme": "defense",
       "title": "日本国の自衛隊とオランダ王国の軍隊との間における物品又は役務の相互の提供に関する日本国政府とオランダ王国政府との間の協定の効力発生のための外交上の公文の交換について",
-      "summary": "11月27日の閣議で決定。",
+      "summary": "11月27日の閣議で決定されました。",
       "ministry": "外務省",
       "stage": {
         "steps": [
@@ -715,7 +717,9 @@
       "sourceId": "kakugi",
       "firstSeen": "2026-12-04T22:05:08.299Z",
       "importance": 58,
-      "enriched": "rules"
+      "enriched": "rules",
+      "section": "一般案件",
+      "mark": "決定"
     },
     {
       "id": "kakugi:2026112701:cbc0bb22896e",
@@ -723,7 +727,7 @@
       "type": "system",
       "theme": "infra",
       "title": "「政府業務継続計画（首都直下地震対策）」の変更について",
-      "summary": "11月27日の閣議で決定。",
+      "summary": "11月27日の閣議で決定されました。",
       "ministry": "防災庁",
       "stage": {
         "steps": [
@@ -744,7 +748,9 @@
       "sourceId": "kakugi",
       "firstSeen": "2026-12-04T22:05:08.299Z",
       "importance": 58,
-      "enriched": "rules"
+      "enriched": "rules",
+      "section": "一般案件",
+      "mark": "決定"
     },
     {
       "id": "maff:18617d487eac",
@@ -821,7 +827,7 @@
       "type": "system",
       "theme": "social",
       "title": "社会福祉法施行令等の一部を改正する政令",
-      "summary": "11月27日の閣議で、政令を決定。",
+      "summary": "11月27日の閣議で、政令が決定されました。",
       "ministry": "厚生労働・財務省",
       "stage": {
         "steps": [
@@ -842,7 +848,9 @@
       "sourceId": "kakugi",
       "firstSeen": "2026-12-04T22:05:08.299Z",
       "importance": 42,
-      "enriched": "rules"
+      "enriched": "rules",
+      "section": "政令",
+      "mark": "決定"
     },
     {
       "id": "kakugi:2026112701:82f1babd2693",
@@ -850,7 +858,7 @@
       "type": "system",
       "theme": "other",
       "title": "公益通報者保護法別表第8号の法律を定める政令の一部を改正する政令",
-      "summary": "11月27日の閣議で、政令を決定。",
+      "summary": "11月27日の閣議で、政令が決定されました。",
       "ministry": "消費者庁",
       "stage": {
         "steps": [
@@ -871,7 +879,9 @@
       "sourceId": "kakugi",
       "firstSeen": "2026-12-04T22:05:08.299Z",
       "importance": 42,
-      "enriched": "rules"
+      "enriched": "rules",
+      "section": "政令",
+      "mark": "決定"
     },
     {
       "id": "kakugi:2026112701:df44d04a7686",
@@ -879,7 +889,7 @@
       "type": "system",
       "theme": "infra",
       "title": "令和8年5月23日から9月30日までの間の豪雨及び暴風雨による災害についての激甚災害並びにこれに対し適用すべき措置の指定に関する政令",
-      "summary": "11月27日の閣議で、政令を決定。",
+      "summary": "11月27日の閣議で、政令が決定されました。",
       "ministry": "防災庁・総務・財務・文部科学・厚生労働・農林水産・国土交通省",
       "stage": {
         "steps": [
@@ -900,7 +910,9 @@
       "sourceId": "kakugi",
       "firstSeen": "2026-12-04T22:05:08.299Z",
       "importance": 42,
-      "enriched": "rules"
+      "enriched": "rules",
+      "section": "政令",
+      "mark": "決定"
     },
     {
       "id": "env:6fad3864fa16",
@@ -984,7 +996,7 @@
       "type": "system",
       "theme": "defense",
       "title": "「日本国とアメリカ合衆国との間の相互協力及び安全保障条約第6条に基づく施設及び区域並びに日本国における合衆国軍隊の地位に関する協定」第2条に基づく施設及び区域の追加提供について",
-      "summary": "11月27日の閣議で決定。",
+      "summary": "11月27日の閣議で決定されました。",
       "ministry": "防衛省",
       "stage": {
         "steps": [
@@ -1005,7 +1017,9 @@
       "sourceId": "kakugi",
       "firstSeen": "2026-12-04T22:05:08.299Z",
       "importance": 36,
-      "enriched": "rules"
+      "enriched": "rules",
+      "section": "一般案件",
+      "mark": "決定"
     },
     {
       "id": "mof:4043cc09567d",
@@ -1526,7 +1540,7 @@
       "type": "system",
       "theme": "industry",
       "title": "ビスフェノールAに対して課する不当廉売関税に関する政令",
-      "summary": "11月27日の閣議で、政令を決定。",
+      "summary": "11月27日の閣議で、政令が決定されました。",
       "ministry": "財務・経済産業省",
       "stage": {
         "steps": [
@@ -1547,7 +1561,9 @@
       "sourceId": "kakugi",
       "firstSeen": "2026-12-04T22:05:08.299Z",
       "importance": 20,
-      "enriched": "rules"
+      "enriched": "rules",
+      "section": "政令",
+      "mark": "決定"
     },
     {
       "id": "kakugi:2026112701:c3f7f5d509d9",
@@ -1555,7 +1571,7 @@
       "type": "system",
       "theme": "industry",
       "title": "水酸化カリウムに対して課する不当廉売関税に関する政令の一部を改正する政令",
-      "summary": "11月27日の閣議で、政令を決定。",
+      "summary": "11月27日の閣議で、政令が決定されました。",
       "ministry": "財務・経済産業省",
       "stage": {
         "steps": [
@@ -1576,7 +1592,9 @@
       "sourceId": "kakugi",
       "firstSeen": "2026-12-04T22:05:08.299Z",
       "importance": 20,
-      "enriched": "rules"
+      "enriched": "rules",
+      "section": "政令",
+      "mark": "決定"
     },
     {
       "id": "kakugi:2026112701:f8964023451b",
@@ -1584,7 +1602,7 @@
       "type": "system",
       "theme": "industry",
       "title": "溶融亜鉛めっき鋼帯及び鋼板に対して課する暫定的な不当廉売関税に関する政令の一部を改正する政令",
-      "summary": "11月27日の閣議で、政令を決定。",
+      "summary": "11月27日の閣議で、政令が決定されました。",
       "ministry": "財務・経済産業省",
       "stage": {
         "steps": [
@@ -1605,7 +1623,9 @@
       "sourceId": "kakugi",
       "firstSeen": "2026-12-04T22:05:08.299Z",
       "importance": 20,
-      "enriched": "rules"
+      "enriched": "rules",
+      "section": "政令",
+      "mark": "決定"
     },
     {
       "id": "maff:b6035a03dcd7",
@@ -1662,7 +1682,7 @@
       "type": "law",
       "theme": "edu",
       "title": "フュージョンエネルギーの研究開発及び利用の推進に関する法律案",
-      "summary": "衆議院議員提出の法案。11月25日に提出、11月26日に衆議院で可決。いまは参議院で審議中。",
+      "summary": "衆議院議員提出の法案です。11月25日に提出、11月26日に衆議院で可決されました。いまは参議院で審議中です。",
       "ministry": "衆議院議員提出の法案",
       "stage": {
         "steps": [
@@ -1697,7 +1717,7 @@
       "type": "law",
       "theme": "other",
       "title": "官公庁施設の建設等に関する法律の一部を改正する法律案",
-      "summary": "衆議院議員提出の法案。11月25日に提出、11月26日に衆議院で可決。いまは参議院で審議中。",
+      "summary": "衆議院議員提出の法案です。11月25日に提出、11月26日に衆議院で可決されました。いまは参議院で審議中です。",
       "ministry": "衆議院議員提出の法案",
       "stage": {
         "steps": [
@@ -1875,7 +1895,7 @@
       "type": "law",
       "theme": "other",
       "title": "政治資金規正法の一部を改正する法律案",
-      "summary": "参議院議員提出の法案。11月25日に提出。いまは参議院で審議中。",
+      "summary": "参議院議員提出の法案です。11月25日に提出されました。いまは参議院で審議中です。",
       "ministry": "参議院議員提出の法案",
       "stage": {
         "steps": [
@@ -1938,7 +1958,7 @@
       "type": "grant",
       "theme": "industry",
       "title": "【令和8年度】二酸化炭素排出抑制対策事業費等補助金（低炭素型建材活用新築ZEB支援事業）（三次公募）",
-      "summary": "Jグランツに掲載された補助金です。締切は2026年12月15日。対象地域：全国。",
+      "summary": "Jグランツに掲載された補助金です。締切は2026年12月15日です。対象地域は全国です。",
       "ministry": "Jグランツ掲載",
       "amount": "上限 5億円",
       "stage": {
@@ -1969,7 +1989,7 @@
       "type": "grant",
       "theme": "industry",
       "title": "令和7年度補正「次世代革新炉の開発・建設に向けた技術開発・サプライチェーン構築支援事業補助金」【三次公募】",
-      "summary": "Jグランツに掲載された補助金です。締切は2026年12月11日。対象地域：全国。",
+      "summary": "Jグランツに掲載された補助金です。締切は2026年12月11日です。対象地域は全国です。",
       "ministry": "Jグランツ掲載",
       "amount": "上限 27億円",
       "stage": {
@@ -2000,7 +2020,7 @@
       "type": "grant",
       "theme": "industry",
       "title": "令和8年度 脱炭素成長型経済構造移行推進対策費補助金 （業務用建築物の脱炭素改修加速化事業）",
-      "summary": "Jグランツに掲載された補助金です。締切は2026年12月24日。対象地域：全国。",
+      "summary": "Jグランツに掲載された補助金です。締切は2026年12月24日です。対象地域は全国です。",
       "ministry": "Jグランツ掲載",
       "amount": "上限 10億円",
       "stage": {
@@ -2031,7 +2051,7 @@
       "type": "grant",
       "theme": "industry",
       "title": "令和6年度補正予算 商用車等の電動化促進事業",
-      "summary": "Jグランツに掲載された補助金です。締切は2027年2月28日。対象地域：全国。",
+      "summary": "Jグランツに掲載された補助金です。締切は2027年2月28日です。対象地域は全国です。",
       "ministry": "Jグランツ掲載",
       "amount": "上限 295億円",
       "stage": {
@@ -2062,7 +2082,7 @@
       "type": "grant",
       "theme": "industry",
       "title": "令和7年度（補正） 商用車等の電動化促進事業（建設機械）",
-      "summary": "Jグランツに掲載された補助金です。締切は2027年1月29日。対象地域：全国。",
+      "summary": "Jグランツに掲載された補助金です。締切は2027年1月29日です。対象地域は全国です。",
       "ministry": "Jグランツ掲載",
       "amount": "上限 14億3,100万円",
       "stage": {
@@ -2093,7 +2113,7 @@
       "type": "grant",
       "theme": "industry",
       "title": "休廃止鉱山鉱害防止等工事費補助金（令和8年度当初）【関東監督部】",
-      "summary": "Jグランツに掲載された補助金です。締切は2027年3月31日。対象地域：全国。",
+      "summary": "Jグランツに掲載された補助金です。締切は2027年3月31日です。対象地域は全国です。",
       "ministry": "Jグランツ掲載",
       "amount": "上限 22億1,285万円",
       "stage": {
@@ -2202,7 +2222,7 @@
       "type": "law",
       "theme": "other",
       "title": "環境保護に関する南極条約議定書の附属書Ⅵ",
-      "summary": "11月24日の閣議で、公布を決定。",
+      "summary": "11月24日の閣議で、公布が決定されました。",
       "ministry": "外務省",
       "stage": {
         "steps": [
@@ -2225,7 +2245,9 @@
       "sourceId": "kakugi",
       "firstSeen": "2026-11-24T22:06:48.044Z",
       "importance": 54,
-      "enriched": "rules"
+      "enriched": "rules",
+      "section": "公布（条約）",
+      "mark": "決定"
     },
     {
       "id": "fsa:69a32e94ecb7",
@@ -2328,7 +2350,7 @@
       "type": "system",
       "theme": "industry",
       "title": "重要品種の育成及びその種苗の生産の振興に関する法律施行令",
-      "summary": "11月24日の閣議で、政令を決定。",
+      "summary": "11月24日の閣議で、政令が決定されました。",
       "ministry": "農林水産・財務省",
       "stage": {
         "steps": [
@@ -2349,7 +2371,9 @@
       "sourceId": "kakugi",
       "firstSeen": "2026-11-24T22:06:48.044Z",
       "importance": 42,
-      "enriched": "rules"
+      "enriched": "rules",
+      "section": "政令",
+      "mark": "決定"
     },
     {
       "id": "kakugi:2026112401:c93558386c4a",
@@ -2357,7 +2381,7 @@
       "type": "system",
       "theme": "industry",
       "title": "電気事業法の一部を改正する法律の施行に伴う関係政令の整備に関する政令",
-      "summary": "11月24日の閣議で、政令を決定。",
+      "summary": "11月24日の閣議で、政令が決定されました。",
       "ministry": "経済産業・財務省",
       "stage": {
         "steps": [
@@ -2378,7 +2402,9 @@
       "sourceId": "kakugi",
       "firstSeen": "2026-11-24T22:06:48.044Z",
       "importance": 42,
-      "enriched": "rules"
+      "enriched": "rules",
+      "section": "政令",
+      "mark": "決定"
     },
     {
       "id": "kakugi:2026112401:f6b33c6e78fa",
@@ -2386,7 +2412,7 @@
       "type": "system",
       "theme": "industry",
       "title": "種苗法施行令及び個人情報の保護に関する法律施行令の一部を改正する政令",
-      "summary": "11月24日の閣議で、政令を決定。",
+      "summary": "11月24日の閣議で、政令が決定されました。",
       "ministry": "農林水産省",
       "stage": {
         "steps": [
@@ -2407,7 +2433,9 @@
       "sourceId": "kakugi",
       "firstSeen": "2026-11-24T22:06:48.044Z",
       "importance": 42,
-      "enriched": "rules"
+      "enriched": "rules",
+      "section": "政令",
+      "mark": "決定"
     },
     {
       "id": "mext:8edc9373bd29",
@@ -2549,7 +2577,7 @@
       "type": "system",
       "theme": "other",
       "title": "環境保護に関する南極条約議定書の附属書Ⅵの受諾について",
-      "summary": "11月24日の閣議で決定。",
+      "summary": "11月24日の閣議で決定されました。",
       "ministry": "外務省",
       "stage": {
         "steps": [
@@ -2570,7 +2598,9 @@
       "sourceId": "kakugi",
       "firstSeen": "2026-11-24T22:06:48.044Z",
       "importance": 36,
-      "enriched": "rules"
+      "enriched": "rules",
+      "section": "一般案件",
+      "mark": "決定"
     },
     {
       "id": "kantei:b6186ebcfe35",
@@ -3015,7 +3045,7 @@
       "type": "system",
       "theme": "industry",
       "title": "電気事業法の一部を改正する法律の施行期日を定める政令",
-      "summary": "11月24日の閣議で、政令を決定。",
+      "summary": "11月24日の閣議で、政令が決定されました。",
       "ministry": "経済産業省",
       "stage": {
         "steps": [
@@ -3036,7 +3066,9 @@
       "sourceId": "kakugi",
       "firstSeen": "2026-11-24T22:06:48.044Z",
       "importance": 20,
-      "enriched": "rules"
+      "enriched": "rules",
+      "section": "政令",
+      "mark": "決定"
     },
     {
       "id": "kakugi:2026112401:d8eec195a9e5",
@@ -3044,7 +3076,7 @@
       "type": "system",
       "theme": "industry",
       "title": "重要品種の育成及びその種苗の生産の振興に関する法律の施行期日を定める政令",
-      "summary": "11月24日の閣議で、政令を決定。",
+      "summary": "11月24日の閣議で、政令が決定されました。",
       "ministry": "農林水産省",
       "stage": {
         "steps": [
@@ -3065,7 +3097,9 @@
       "sourceId": "kakugi",
       "firstSeen": "2026-11-24T22:06:48.044Z",
       "importance": 20,
-      "enriched": "rules"
+      "enriched": "rules",
+      "section": "政令",
+      "mark": "決定"
     },
     {
       "id": "cao:73e7a852514b",
@@ -3433,7 +3467,7 @@
       "type": "system",
       "theme": "other",
       "title": "元労働事務次官齋藤邦彦外116名の叙位又は叙勲について",
-      "summary": "11月24日の閣議で決定。",
+      "summary": "11月24日の閣議で決定されました。",
       "ministry": "閣議案件",
       "stage": {
         "steps": [
@@ -3455,7 +3489,9 @@
       "firstSeen": "2026-11-24T22:06:48.044Z",
       "importance": 15,
       "noise": true,
-      "enriched": "rules"
+      "enriched": "rules",
+      "section": "人事",
+      "mark": "決定"
     },
     {
       "id": "kakugi:2026112401:4a55c25414f1",
@@ -3463,7 +3499,7 @@
       "type": "system",
       "theme": "other",
       "title": "パラグアイ国駐箚特命全権大使木村泰次郎に交付すべき信任状及び前任特命全権大使板垣克巳の解任状につき認証を仰ぐことについて",
-      "summary": "11月24日の閣議で決定。",
+      "summary": "11月24日の閣議で決定されました。",
       "ministry": "外務省",
       "stage": {
         "steps": [
@@ -3485,7 +3521,9 @@
       "firstSeen": "2026-11-24T22:06:48.044Z",
       "importance": 15,
       "noise": true,
-      "enriched": "rules"
+      "enriched": "rules",
+      "section": "一般案件",
+      "mark": "決定"
     },
     {
       "id": "kakugi:2026112401:69873e9b4166",
@@ -3493,7 +3531,7 @@
       "type": "system",
       "theme": "other",
       "title": "宮端謙一を判事兼簡易裁判所判事に任命し、判事補兼簡易裁判所判事三宅由美子を願に依り免ずることについて",
-      "summary": "11月24日の閣議で決定。",
+      "summary": "11月24日の閣議で決定されました。",
       "ministry": "閣議案件",
       "stage": {
         "steps": [
@@ -3515,7 +3553,9 @@
       "firstSeen": "2026-11-24T22:06:48.044Z",
       "importance": 15,
       "noise": true,
-      "enriched": "rules"
+      "enriched": "rules",
+      "section": "人事",
+      "mark": "決定"
     },
     {
       "id": "kakugi:2026112401:9befc3f29cb6",
@@ -3523,7 +3563,7 @@
       "type": "system",
       "theme": "industry",
       "title": "衆議院議員小川淳也（中道）提出裸麦の生産費上昇を踏まえた交付金の見直しに関する質問に対する答弁書について",
-      "summary": "11月24日の閣議で決定。",
+      "summary": "11月24日の閣議で決定されました。",
       "ministry": "農林水産省",
       "stage": {
         "steps": [
@@ -3545,7 +3585,9 @@
       "firstSeen": "2026-11-24T22:06:48.044Z",
       "importance": 15,
       "noise": true,
-      "enriched": "rules"
+      "enriched": "rules",
+      "section": "国会提出案件",
+      "mark": "決定"
     },
     {
       "id": "kakugi:2026112401:b49f9e196925",
@@ -3553,7 +3595,7 @@
       "type": "system",
       "theme": "other",
       "title": "採用試験の対象官職及び種類並びに採用試験により確保すべき人材に関する政令の一部を改正する政令",
-      "summary": "11月24日の閣議で、政令を決定。",
+      "summary": "11月24日の閣議で、政令が決定されました。",
       "ministry": "内閣官房",
       "stage": {
         "steps": [
@@ -3575,7 +3617,9 @@
       "firstSeen": "2026-11-24T22:06:48.044Z",
       "importance": 15,
       "noise": true,
-      "enriched": "rules"
+      "enriched": "rules",
+      "section": "政令",
+      "mark": "決定"
     },
     {
       "id": "kakugi:2026112401:ccbc64fca602",
@@ -3583,7 +3627,7 @@
       "type": "system",
       "theme": "social",
       "title": "参議院議員仁比聡平（共産）提出独立行政法人地域医療機能推進機構による船橋中央病院の移転用地取得における審議に関する質問に対する答弁書について",
-      "summary": "11月24日の閣議で決定。",
+      "summary": "11月24日の閣議で決定されました。",
       "ministry": "厚生労働省",
       "stage": {
         "steps": [
@@ -3605,7 +3649,9 @@
       "firstSeen": "2026-11-24T22:06:48.044Z",
       "importance": 15,
       "noise": true,
-      "enriched": "rules"
+      "enriched": "rules",
+      "section": "国会提出案件",
+      "mark": "決定"
     },
     {
       "id": "kakugi:2026112401:dad6a8f53dae",
@@ -3613,7 +3659,7 @@
       "type": "system",
       "theme": "other",
       "title": "衆議院議員小川淳也（中道）提出叙位叙勲及び褒章の発表時期並びに官民の公平な評価に関する質問に対する答弁書について",
-      "summary": "11月24日の閣議で決定。",
+      "summary": "11月24日の閣議で決定されました。",
       "ministry": "内閣府本府",
       "stage": {
         "steps": [
@@ -3635,7 +3681,9 @@
       "firstSeen": "2026-11-24T22:06:48.044Z",
       "importance": 15,
       "noise": true,
-      "enriched": "rules"
+      "enriched": "rules",
+      "section": "国会提出案件",
+      "mark": "決定"
     },
     {
       "id": "kakugi:2026112401:df04393511aa",
@@ -3643,7 +3691,7 @@
       "type": "system",
       "theme": "other",
       "title": "参議院議員塩村あやか（立憲）提出日本とペルーとの間の社会保障協定の締結に関する質問に対する答弁書について",
-      "summary": "11月24日の閣議で決定。",
+      "summary": "11月24日の閣議で決定されました。",
       "ministry": "外務省",
       "stage": {
         "steps": [
@@ -3665,7 +3713,9 @@
       "firstSeen": "2026-11-24T22:06:48.044Z",
       "importance": 15,
       "noise": true,
-      "enriched": "rules"
+      "enriched": "rules",
+      "section": "国会提出案件",
+      "mark": "決定"
     },
     {
       "id": "kakugi:2026112401:dfa512c2a04f",
@@ -3673,7 +3723,7 @@
       "type": "system",
       "theme": "other",
       "title": "レバノン国特命全権大使アビール・タハ・アウディ外1名の接受等について",
-      "summary": "11月24日の閣議で決定。",
+      "summary": "11月24日の閣議で決定されました。",
       "ministry": "外務省",
       "stage": {
         "steps": [
@@ -3695,7 +3745,9 @@
       "firstSeen": "2026-11-24T22:06:48.044Z",
       "importance": 15,
       "noise": true,
-      "enriched": "rules"
+      "enriched": "rules",
+      "section": "一般案件",
+      "mark": "決定"
     },
     {
       "id": "kakugi:2026112401:ed51052b05bb",
@@ -3703,7 +3755,7 @@
       "type": "system",
       "theme": "other",
       "title": "日本ユネスコ国内委員会委員の任命につき、内閣の承認を得ることについて",
-      "summary": "11月24日の閣議で決定。",
+      "summary": "11月24日の閣議で決定されました。",
       "ministry": "閣議案件",
       "stage": {
         "steps": [
@@ -3725,7 +3777,9 @@
       "firstSeen": "2026-11-24T22:06:48.044Z",
       "importance": 15,
       "noise": true,
-      "enriched": "rules"
+      "enriched": "rules",
+      "section": "人事",
+      "mark": "決定"
     },
     {
       "id": "kantei:a4de6d7d80d2",
@@ -4352,7 +4406,7 @@
       "type": "system",
       "theme": "local",
       "title": "無線局（基幹放送局を除く。）の開設の根本的基準等の一部を改正する省令案等に係る意見募集 － 自律型海上無線機器（AMRD）の導入等のための制度整備 －",
-      "summary": "意見募集（パブリック・コメント）の案件です。締切は2026年12月21日。分野：電気通信。",
+      "summary": "意見募集（パブリック・コメント）の案件です。締切は2026年12月21日です。分野は電気通信です。",
       "ministry": "総務省",
       "stage": {
         "steps": [
@@ -4382,7 +4436,7 @@
       "type": "system",
       "theme": "local",
       "title": "危険物の規制に関する政令及び消防法施行令の一部を改正する政令（案）に対する意見公募について",
-      "summary": "意見募集（パブリック・コメント）の案件です。締切は2026年12月21日。分野：消防。",
+      "summary": "意見募集（パブリック・コメント）の案件です。締切は2026年12月21日です。分野は消防です。",
       "ministry": "総務省",
       "stage": {
         "steps": [
@@ -4453,7 +4507,7 @@
       "theme": "other",
       "title": "公害健康被害の補償等に関する法律の一部を改正する法律",
       "originalTitle": "公害健康被害の補償等に関する法律の一部を改正する法律案",
-      "summary": "内閣提出の法案。10月13日に提出、11月6日に衆議院で可決、11月13日に参議院で可決、11月20日に公布（法律第87号）。",
+      "summary": "内閣提出の法案です。10月13日に提出、11月6日に衆議院で可決、11月13日に参議院で可決、11月20日に公布されました（法律第87号）。",
       "ministry": "内閣提出の法案",
       "stage": {
         "steps": [
@@ -4479,6 +4533,10 @@
         {
           "name": "首相官邸 閣議案件",
           "url": "https://www.kantei.go.jp/jp/kakugi/2026/kakugi-2026111701.html#:~:text=%E5%85%AC%E5%AE%B3%E5%81%A5%E5%BA%B7%E8%A2%AB%E5%AE%B3%E3%81%AE%E8%A3%9C%E5%84%9F%E7%AD%89%E3%81%AB%E9%96%A2%E3%81%99%E3%82%8B%E6%B3%95%E5%BE%8B%E3%81%AE%E4%B8%80%E9%83%A8%E3%82%92%E6%94%B9%E6%AD%A3%E3%81%99%E3%82%8B%E6%B3%95%E5%BE%8B"
+        },
+        {
+          "name": "首相官邸 閣議案件",
+          "url": "https://www.kantei.go.jp/jp/kakugi/2026/kakugi-2026101301.html#:~:text=%E5%85%AC%E5%AE%B3%E5%81%A5%E5%BA%B7%E8%A2%AB%E5%AE%B3%E3%81%AE%E8%A3%9C%E5%84%9F%E7%AD%89%E3%81%AB%E9%96%A2%E3%81%99%E3%82%8B%E6%B3%95%E5%BE%8B%E3%81%AE%E4%B8%80%E9%83%A8%E3%82%92%E6%94%B9%E6%AD%A3%E3%81%99%E3%82%8B%E6%B3%95%E5%BE%8B%E6%A1%88"
         }
       ],
       "sourceId": "shugiin",
@@ -4492,7 +4550,7 @@
       "type": "budget",
       "theme": "whole",
       "title": "令和7年度一般会計歳入歳出決算を国会に提出することについて",
-      "summary": "11月20日の閣議で決定。同じ種類の案件が、ほかに7件あります。",
+      "summary": "11月20日の閣議で決定されました。同じ種類の案件が、ほかに7件あります。",
       "ministry": "財務省",
       "stage": {
         "steps": [
@@ -4515,7 +4573,9 @@
       "sourceId": "kakugi",
       "firstSeen": "2026-11-24T22:06:48.044Z",
       "importance": 69,
-      "enriched": "rules"
+      "enriched": "rules",
+      "section": "一般案件",
+      "mark": "決定"
     },
     {
       "id": "mof:8c738b48bb2c",
@@ -4746,7 +4806,7 @@
       "theme": "other",
       "title": "地方公務員災害補償法及び地方公務員等共済組合法の一部を改正する法律",
       "originalTitle": "地方公務員災害補償法及び地方公務員等共済組合法の一部を改正する法律案",
-      "summary": "内閣提出の法案。10月9日に提出、10月30日に衆議院で可決、11月13日に参議院で可決、11月20日に公布（法律第86号）。",
+      "summary": "内閣提出の法案です。10月9日に提出、10月30日に衆議院で可決、11月13日に参議院で可決、11月20日に公布されました（法律第86号）。",
       "ministry": "内閣提出の法案",
       "stage": {
         "steps": [
@@ -4772,6 +4832,10 @@
         {
           "name": "首相官邸 閣議案件",
           "url": "https://www.kantei.go.jp/jp/kakugi/2026/kakugi-2026111701.html#:~:text=%E5%9C%B0%E6%96%B9%E5%85%AC%E5%8B%99%E5%93%A1%E7%81%BD%E5%AE%B3%E8%A3%9C%E5%84%9F%E6%B3%95%E5%8F%8A%E3%81%B3%E5%9C%B0%E6%96%B9%E5%85%AC%E5%8B%99%E5%93%A1%E7%AD%89%E5%85%B1%E6%B8%88%E7%B5%84%E5%90%88%E6%B3%95%E3%81%AE%E4%B8%80%E9%83%A8%E3%82%92%E6%94%B9%E6%AD%A3%E3%81%99%E3%82%8B%E6%B3%95%E5%BE%8B"
+        },
+        {
+          "name": "首相官邸 閣議案件",
+          "url": "https://www.kantei.go.jp/jp/kakugi/2026/kakugi-2026100901.html#:~:text=%E5%9C%B0%E6%96%B9%E5%85%AC%E5%8B%99%E5%93%A1%E7%81%BD%E5%AE%B3%E8%A3%9C%E5%84%9F%E6%B3%95%E5%8F%8A%E3%81%B3%E5%9C%B0%E6%96%B9%E5%85%AC%E5%8B%99%E5%93%A1%E7%AD%89%E5%85%B1%E6%B8%88%E7%B5%84%E5%90%88%E6%B3%95%E3%81%AE%E4%B8%80%E9%83%A8%E3%82%92%E6%94%B9%E6%AD%A3%E3%81%99%E3%82%8B%E6%B3%95%E5%BE%8B%E6%A1%88"
         }
       ],
       "sourceId": "shugiin",
@@ -4785,7 +4849,7 @@
       "type": "law",
       "theme": "other",
       "title": "外国人土地法の定める外国人及び外国法人の土地に関する権利の制限を実施するために講ずべき措置に関する法律案",
-      "summary": "参議院議員提出の法案。11月20日に提出。いまは参議院で審議中。",
+      "summary": "参議院議員提出の法案です。11月20日に提出されました。いまは参議院で審議中です。",
       "ministry": "参議院議員提出の法案",
       "stage": {
         "steps": [
@@ -4820,7 +4884,7 @@
       "type": "law",
       "theme": "other",
       "title": "公職選挙法の一部を改正する法律案",
-      "summary": "参議院議員提出の法案。11月20日に提出。いまは参議院で審議中。",
+      "summary": "参議院議員提出の法案です。11月20日に提出されました。いまは参議院で審議中です。",
       "ministry": "参議院議員提出の法案",
       "stage": {
         "steps": [
@@ -4884,7 +4948,7 @@
       "type": "system",
       "theme": "local",
       "title": "携帯音声通信事業者による契約者等の本人確認等及び携帯音声通信役務の不正な利用の防止に関する法律の一部を改正する法律の施行に伴う関係政令の整備に関する政令案に対する意見募集",
-      "summary": "意見募集（パブリック・コメント）の案件です。締切は2026年12月21日。分野：電気通信。",
+      "summary": "意見募集（パブリック・コメント）の案件です。締切は2026年12月21日です。分野は電気通信です。",
       "ministry": "総務省",
       "stage": {
         "steps": [
@@ -4914,7 +4978,7 @@
       "type": "system",
       "theme": "infra",
       "title": "標準宅配便運送約款の一部を改正する告示案に関する意見募集について",
-      "summary": "意見募集（パブリック・コメント）の案件です。締切は2026年12月11日。分野：貨物運送。",
+      "summary": "意見募集（パブリック・コメント）の案件です。締切は2026年12月11日です。分野は貨物運送です。",
       "ministry": "国土交通省",
       "stage": {
         "steps": [
@@ -4944,7 +5008,7 @@
       "type": "system",
       "theme": "infra",
       "title": "「宅配便の多様な受取方法の普及に向けたガイドライン（案）」に関する意見募集",
-      "summary": "意見募集（パブリック・コメント）の案件です。締切は2026年12月11日。分野：貨物運送。",
+      "summary": "意見募集（パブリック・コメント）の案件です。締切は2026年12月11日です。分野は貨物運送です。",
       "ministry": "国土交通省",
       "stage": {
         "steps": [
@@ -4974,7 +5038,7 @@
       "type": "system",
       "theme": "industry",
       "title": "「水質汚濁防止法施行規則等の一部を改正する省令の一部を改正する省令案」に関する意見募集（パブリック・コメント）について",
-      "summary": "意見募集（パブリック・コメント）の案件です。締切は2026年12月20日。分野：環境保全。",
+      "summary": "意見募集（パブリック・コメント）の案件です。締切は2026年12月20日です。分野は環境保全です。",
       "ministry": "環境省",
       "stage": {
         "steps": [
@@ -5004,7 +5068,7 @@
       "type": "system",
       "theme": "social",
       "title": "労働安全衛生法及び作業環境測定法の一部を改正する法律の一部の施行に伴う関係省令の整備等に関する省令の一部を改正する省令案に関する御意見の募集について",
-      "summary": "意見募集（パブリック・コメント）の案件です。締切は2026年12月19日。分野：労働。",
+      "summary": "意見募集（パブリック・コメント）の案件です。締切は2026年12月19日です。分野は労働です。",
       "ministry": "厚生労働省",
       "stage": {
         "steps": [
@@ -5034,7 +5098,7 @@
       "type": "system",
       "theme": "industry",
       "title": "特定デジタルプラットフォームの透明性及び公正性の向上に関する法律に基づく特定デジタルプラットフォームに対する経済産業大臣による評価（案）に対する意見公募について",
-      "summary": "意見募集（パブリック・コメント）の案件です。締切は2026年12月20日。分野：IT社会化推進。",
+      "summary": "意見募集（パブリック・コメント）の案件です。締切は2026年12月20日です。分野はIT社会化推進です。",
       "ministry": "経済産業省",
       "stage": {
         "steps": [
@@ -5064,7 +5128,7 @@
       "type": "system",
       "theme": "industry",
       "title": "特定放射性廃棄物の最終処分に関する法律第十一条第三項の単位数量当たりの第一種最終処分業務に必要な金額及び同法第十一条の二第三項の単位数量当たりの第二種最終処分業務に必要な金額を定める省令の一部を改正する省令（案）に対する意見募集について",
-      "summary": "意見募集（パブリック・コメント）の案件です。締切は2026年12月21日。分野：その他。",
+      "summary": "意見募集（パブリック・コメント）の案件です。締切は2026年12月21日です。分野はその他です。",
       "ministry": "経済産業省",
       "stage": {
         "steps": [
@@ -5987,7 +6051,7 @@
       "type": "system",
       "theme": "social",
       "title": "予防接種法の一部を改正する法律の施行期日を定める政令",
-      "summary": "11月20日の閣議で、政令を決定。",
+      "summary": "11月20日の閣議で、政令が決定されました。",
       "ministry": "厚生労働省",
       "stage": {
         "steps": [
@@ -6008,7 +6072,9 @@
       "sourceId": "kakugi",
       "firstSeen": "2026-11-24T22:06:48.044Z",
       "importance": 20,
-      "enriched": "rules"
+      "enriched": "rules",
+      "section": "政令",
+      "mark": "決定"
     },
     {
       "id": "caa:1299ec6b9715",
@@ -6616,7 +6682,7 @@
       "type": "system",
       "theme": "edu",
       "title": "国立研究開発法人情報通信研究機構令和7年度情報通信研究開発基金に係る業務に関する報告書及び同報告書に付する総務大臣の意見について",
-      "summary": "11月20日の閣議で決定。",
+      "summary": "11月20日の閣議で決定されました。",
       "ministry": "総務省",
       "stage": {
         "steps": [
@@ -6638,7 +6704,9 @@
       "firstSeen": "2026-11-24T22:06:48.044Z",
       "importance": 15,
       "noise": true,
-      "enriched": "rules"
+      "enriched": "rules",
+      "section": "国会提出案件",
+      "mark": "決定"
     },
     {
       "id": "kakugi:2026112001:28db9a651894",
@@ -6646,7 +6714,7 @@
       "type": "system",
       "theme": "other",
       "title": "特命全権大使加藤隆一を願に依り免ずることについて",
-      "summary": "11月20日の閣議で決定。",
+      "summary": "11月20日の閣議で決定されました。",
       "ministry": "閣議案件",
       "stage": {
         "steps": [
@@ -6668,7 +6736,9 @@
       "firstSeen": "2026-11-24T22:06:48.044Z",
       "importance": 15,
       "noise": true,
-      "enriched": "rules"
+      "enriched": "rules",
+      "section": "人事",
+      "mark": "決定"
     },
     {
       "id": "kakugi:2026112001:28fd3805cb5c",
@@ -6676,7 +6746,7 @@
       "type": "system",
       "theme": "industry",
       "title": "独立行政法人エネルギー・金属鉱物資源機構令和7年度重要鉱物に係る安定供給確保支援基金事業に関する報告書及び同報告書に付する経済産業大臣の意見について",
-      "summary": "11月20日の閣議で決定。",
+      "summary": "11月20日の閣議で決定されました。",
       "ministry": "経済産業省",
       "stage": {
         "steps": [
@@ -6698,7 +6768,9 @@
       "firstSeen": "2026-11-24T22:06:48.044Z",
       "importance": 15,
       "noise": true,
-      "enriched": "rules"
+      "enriched": "rules",
+      "section": "国会提出案件",
+      "mark": "決定"
     },
     {
       "id": "kakugi:2026112001:31d4168330cd",
@@ -6706,7 +6778,7 @@
       "type": "system",
       "theme": "industry",
       "title": "一般財団法人肥料経済研究所令和7年度安定供給確保支援法人基金（肥料原料備蓄対策事業基金）に係る業務に関する報告書及び同報告書に付する内閣総理大臣及び農林水産大臣の意見について",
-      "summary": "11月20日の閣議で決定。",
+      "summary": "11月20日の閣議で決定されました。",
       "ministry": "農林水産省・内閣府本府",
       "stage": {
         "steps": [
@@ -6728,7 +6800,9 @@
       "firstSeen": "2026-11-24T22:06:48.044Z",
       "importance": 15,
       "noise": true,
-      "enriched": "rules"
+      "enriched": "rules",
+      "section": "国会提出案件",
+      "mark": "決定"
     },
     {
       "id": "kakugi:2026112001:3592510cdfcd",
@@ -6736,7 +6810,7 @@
       "type": "system",
       "theme": "social",
       "title": "国立研究開発法人日本医療研究開発機構令和7年度特定公募型研究開発業務（革新的研究開発推進基金）に関する報告書及び同報告書に付する内閣総理大臣、文部科学大臣、厚生労働大臣及び経済産業大臣の意見について",
-      "summary": "11月20日の閣議で決定。",
+      "summary": "11月20日の閣議で決定されました。",
       "ministry": "内閣府本府・文部科学・厚生労働・経済産業省",
       "stage": {
         "steps": [
@@ -6758,7 +6832,9 @@
       "firstSeen": "2026-11-24T22:06:48.044Z",
       "importance": 15,
       "noise": true,
-      "enriched": "rules"
+      "enriched": "rules",
+      "section": "国会提出案件",
+      "mark": "決定"
     },
     {
       "id": "kakugi:2026112001:3c654a1ba47d",
@@ -6766,7 +6842,7 @@
       "type": "system",
       "theme": "other",
       "title": "参議院議員石垣のりこ（立憲）提出証券取引に係るシステムへのサイバー攻撃及び安全管理体制に関する質問に対する答弁書について",
-      "summary": "11月20日の閣議で決定。",
+      "summary": "11月20日の閣議で決定されました。",
       "ministry": "金融庁",
       "stage": {
         "steps": [
@@ -6788,7 +6864,9 @@
       "firstSeen": "2026-11-24T22:06:48.044Z",
       "importance": 15,
       "noise": true,
-      "enriched": "rules"
+      "enriched": "rules",
+      "section": "国会提出案件",
+      "mark": "決定"
     },
     {
       "id": "kakugi:2026112001:3e25c7657672",
@@ -6796,7 +6874,7 @@
       "type": "system",
       "theme": "edu",
       "title": "参議院議員奥田ふみよ（い党）提出国民からの公助の要望に関する質問に対する答弁書について",
-      "summary": "11月20日の閣議で決定。",
+      "summary": "11月20日の閣議で決定されました。",
       "ministry": "文部科学省",
       "stage": {
         "steps": [
@@ -6818,7 +6896,9 @@
       "firstSeen": "2026-11-24T22:06:48.044Z",
       "importance": 15,
       "noise": true,
-      "enriched": "rules"
+      "enriched": "rules",
+      "section": "国会提出案件",
+      "mark": "決定"
     },
     {
       "id": "kakugi:2026112001:442ad902d250",
@@ -6826,7 +6906,7 @@
       "type": "system",
       "theme": "edu",
       "title": "衆議院議員日野紗里亜（国民）提出再任用教員の処遇に関する質問に対する答弁書について",
-      "summary": "11月20日の閣議で決定。",
+      "summary": "11月20日の閣議で決定されました。",
       "ministry": "文部科学省",
       "stage": {
         "steps": [
@@ -6848,7 +6928,9 @@
       "firstSeen": "2026-11-24T22:06:48.044Z",
       "importance": 15,
       "noise": true,
-      "enriched": "rules"
+      "enriched": "rules",
+      "section": "国会提出案件",
+      "mark": "決定"
     },
     {
       "id": "kakugi:2026112001:4ceb6487e536",
@@ -6856,7 +6938,7 @@
       "type": "system",
       "theme": "other",
       "title": "元国土交通技官安藤佑治外615名の叙位、叙勲又は紺綬褒章授与等について",
-      "summary": "11月20日の閣議で決定。",
+      "summary": "11月20日の閣議で決定されました。",
       "ministry": "閣議案件",
       "stage": {
         "steps": [
@@ -6878,7 +6960,9 @@
       "firstSeen": "2026-11-24T22:06:48.044Z",
       "importance": 15,
       "noise": true,
-      "enriched": "rules"
+      "enriched": "rules",
+      "section": "人事",
+      "mark": "決定"
     },
     {
       "id": "kakugi:2026112001:4eb3ff86ded6",
@@ -6886,7 +6970,7 @@
       "type": "system",
       "theme": "industry",
       "title": "独立行政法人エネルギー・金属鉱物資源機構令和7年度可燃性天然ガスに係る安定供給確保支援基金事業に関する報告書及び同報告書に付する経済産業大臣の意見について",
-      "summary": "11月20日の閣議で決定。",
+      "summary": "11月20日の閣議で決定されました。",
       "ministry": "経済産業省",
       "stage": {
         "steps": [
@@ -6908,7 +6992,9 @@
       "firstSeen": "2026-11-24T22:06:48.044Z",
       "importance": 15,
       "noise": true,
-      "enriched": "rules"
+      "enriched": "rules",
+      "section": "国会提出案件",
+      "mark": "決定"
     },
     {
       "id": "kakugi:2026112001:51539a0916d1",
@@ -6916,7 +7002,7 @@
       "type": "system",
       "theme": "local",
       "title": "参議院議員齊藤健一郎（無所属）提出日本放送協会の受信料未納者及び未契約者への戸別訪問業務の再開に関する質問に対する答弁書について",
-      "summary": "11月20日の閣議で決定。",
+      "summary": "11月20日の閣議で決定されました。",
       "ministry": "総務省",
       "stage": {
         "steps": [
@@ -6938,7 +7024,9 @@
       "firstSeen": "2026-11-24T22:06:48.044Z",
       "importance": 15,
       "noise": true,
-      "enriched": "rules"
+      "enriched": "rules",
+      "section": "国会提出案件",
+      "mark": "決定"
     },
     {
       "id": "kakugi:2026112001:51c7d912962a",
@@ -6946,7 +7034,7 @@
       "type": "system",
       "theme": "social",
       "title": "国立研究開発法人日本医療研究開発機構令和7年度特定公募型研究開発業務（先端国際共同研究推進基金）に関する報告書及び同報告書に付する内閣総理大臣、文部科学大臣、厚生労働大臣及び経済産業大臣の意見について",
-      "summary": "11月20日の閣議で決定。",
+      "summary": "11月20日の閣議で決定されました。",
       "ministry": "内閣府本府・文部科学・厚生労働・経済産業省",
       "stage": {
         "steps": [
@@ -6968,7 +7056,9 @@
       "firstSeen": "2026-11-24T22:06:48.044Z",
       "importance": 15,
       "noise": true,
-      "enriched": "rules"
+      "enriched": "rules",
+      "section": "国会提出案件",
+      "mark": "決定"
     },
     {
       "id": "kakugi:2026112001:5e54ddd915e0",
@@ -6976,7 +7066,7 @@
       "type": "system",
       "theme": "edu",
       "title": "独立行政法人日本学術振興会令和7年度特定公募型研究開発業務（地域中核・特色ある研究大学強化促進事業）に関する報告書及び同報告書に付する文部科学大臣の意見について",
-      "summary": "11月20日の閣議で決定。同じ種類の案件が、ほかに3件あります。",
+      "summary": "11月20日の閣議で決定されました。同じ種類の案件が、ほかに3件あります。",
       "ministry": "文部科学省",
       "stage": {
         "steps": [
@@ -6998,7 +7088,9 @@
       "firstSeen": "2026-11-24T22:06:48.044Z",
       "importance": 15,
       "noise": true,
-      "enriched": "rules"
+      "enriched": "rules",
+      "section": "国会提出案件",
+      "mark": "決定"
     },
     {
       "id": "kakugi:2026112001:82b264825533",
@@ -7006,7 +7098,7 @@
       "type": "system",
       "theme": "edu",
       "title": "国立研究開発法人農業・食品産業技術総合研究機構令和7年度特定公募型研究開発業務（ムーンショット型研究開発）に関する報告書及び同報告書に付する農林水産大臣の意見について",
-      "summary": "11月20日の閣議で決定。",
+      "summary": "11月20日の閣議で決定されました。",
       "ministry": "農林水産省",
       "stage": {
         "steps": [
@@ -7028,7 +7120,9 @@
       "firstSeen": "2026-11-24T22:06:48.044Z",
       "importance": 15,
       "noise": true,
-      "enriched": "rules"
+      "enriched": "rules",
+      "section": "国会提出案件",
+      "mark": "決定"
     },
     {
       "id": "kakugi:2026112001:88b4e53648ae",
@@ -7036,7 +7130,7 @@
       "type": "system",
       "theme": "edu",
       "title": "国立研究開発法人新エネルギー・産業技術総合開発機構令和7年度特定公募型研究開発業務（ムーンショット型研究開発）に関する報告書及び同報告書に付する経済産業大臣の意見について",
-      "summary": "11月20日の閣議で決定。同じ種類の案件が、ほかに7件あります。",
+      "summary": "11月20日の閣議で決定されました。同じ種類の案件が、ほかに7件あります。",
       "ministry": "経済産業省",
       "stage": {
         "steps": [
@@ -7058,7 +7152,9 @@
       "firstSeen": "2026-11-24T22:06:48.044Z",
       "importance": 15,
       "noise": true,
-      "enriched": "rules"
+      "enriched": "rules",
+      "section": "国会提出案件",
+      "mark": "決定"
     },
     {
       "id": "kakugi:2026112001:8ba397feef1d",
@@ -7066,7 +7162,7 @@
       "type": "system",
       "theme": "local",
       "title": "消費者物価指数",
-      "summary": "11月20日の閣議で、資料として配布。",
+      "summary": "11月20日の閣議で、資料として配布されました。",
       "ministry": "総務省",
       "links": [
         {
@@ -7078,7 +7174,8 @@
       "firstSeen": "2026-11-24T22:06:48.044Z",
       "importance": 15,
       "noise": true,
-      "enriched": "rules"
+      "enriched": "rules",
+      "section": "配布"
     },
     {
       "id": "kakugi:2026112001:9ec28219e7e4",
@@ -7086,7 +7183,7 @@
       "type": "system",
       "theme": "social",
       "title": "国立研究開発法人医薬基盤・健康・栄養研究所令和7年度革新的医薬品等実用化支援基金に係る業務に関する報告書及び同報告書に付する厚生労働大臣の意見について",
-      "summary": "11月20日の閣議で決定。",
+      "summary": "11月20日の閣議で決定されました。",
       "ministry": "厚生労働省",
       "stage": {
         "steps": [
@@ -7108,7 +7205,9 @@
       "firstSeen": "2026-11-24T22:06:48.044Z",
       "importance": 15,
       "noise": true,
-      "enriched": "rules"
+      "enriched": "rules",
+      "section": "国会提出案件",
+      "mark": "決定"
     },
     {
       "id": "kakugi:2026112001:a37ef843c256",
@@ -7116,7 +7215,7 @@
       "type": "system",
       "theme": "infra",
       "title": "一般財団法人日本船舶技術研究協会令和7年度安定供給確保支援法人基金（造船業再生基金）に係る業務に関する報告書及び同報告書に付する内閣総理大臣及び国土交通大臣の意見について",
-      "summary": "11月20日の閣議で決定。",
+      "summary": "11月20日の閣議で決定されました。",
       "ministry": "国土交通省・内閣府本府",
       "stage": {
         "steps": [
@@ -7138,7 +7237,9 @@
       "firstSeen": "2026-11-24T22:06:48.044Z",
       "importance": 15,
       "noise": true,
-      "enriched": "rules"
+      "enriched": "rules",
+      "section": "国会提出案件",
+      "mark": "決定"
     },
     {
       "id": "kakugi:2026112001:ad9df0083f5a",
@@ -7146,7 +7247,7 @@
       "type": "system",
       "theme": "edu",
       "title": "国立研究開発法人宇宙航空研究開発機構令和7年度宇宙戦略基金に係る業務に関する報告書及び同報告書に付する内閣総理大臣、総務大臣、文部科学大臣及び経済産業大臣の意見について",
-      "summary": "11月20日の閣議で決定。",
+      "summary": "11月20日の閣議で決定されました。",
       "ministry": "内閣府本府・総務・文部科学・経済産業省",
       "stage": {
         "steps": [
@@ -7168,7 +7269,9 @@
       "firstSeen": "2026-11-24T22:06:48.044Z",
       "importance": 15,
       "noise": true,
-      "enriched": "rules"
+      "enriched": "rules",
+      "section": "国会提出案件",
+      "mark": "決定"
     },
     {
       "id": "kakugi:2026112001:d8769f9fc94b",
@@ -7176,7 +7279,7 @@
       "type": "system",
       "theme": "edu",
       "title": "国立研究開発法人科学技術振興機構令和7年度特定公募型研究開発業務（大学発新産業創出基金事業）に関する報告書及び同報告書に付する文部科学大臣の意見について",
-      "summary": "11月20日の閣議で決定。同じ種類の案件が、ほかに5件あります。",
+      "summary": "11月20日の閣議で決定されました。同じ種類の案件が、ほかに5件あります。",
       "ministry": "文部科学省",
       "stage": {
         "steps": [
@@ -7198,7 +7301,9 @@
       "firstSeen": "2026-11-24T22:06:48.044Z",
       "importance": 15,
       "noise": true,
-      "enriched": "rules"
+      "enriched": "rules",
+      "section": "国会提出案件",
+      "mark": "決定"
     },
     {
       "id": "kakugi:2026112001:e47822466a86",
@@ -7206,7 +7311,7 @@
       "type": "system",
       "theme": "social",
       "title": "国立研究開発法人医薬基盤・健康・栄養研究所令和7年度安定供給確保支援独立行政法人基金（抗菌薬原薬国産化支援基金）に係る業務に関する報告書及び同報告書に付する厚生労働大臣の意見について",
-      "summary": "11月20日の閣議で決定。",
+      "summary": "11月20日の閣議で決定されました。",
       "ministry": "厚生労働省",
       "stage": {
         "steps": [
@@ -7228,7 +7333,9 @@
       "firstSeen": "2026-11-24T22:06:48.044Z",
       "importance": 15,
       "noise": true,
-      "enriched": "rules"
+      "enriched": "rules",
+      "section": "国会提出案件",
+      "mark": "決定"
     },
     {
       "id": "kakugi:2026112001:ea253861aab9",
@@ -7236,7 +7343,7 @@
       "type": "system",
       "theme": "defense",
       "title": "公益財団法人防衛基盤整備協会令和7年度防衛装備移転円滑化基金に係る業務に関する報告書及び同報告書に付する防衛大臣の意見について",
-      "summary": "11月20日の閣議で決定。",
+      "summary": "11月20日の閣議で決定されました。",
       "ministry": "防衛省",
       "stage": {
         "steps": [
@@ -7258,7 +7365,9 @@
       "firstSeen": "2026-11-24T22:06:48.044Z",
       "importance": 15,
       "noise": true,
-      "enriched": "rules"
+      "enriched": "rules",
+      "section": "国会提出案件",
+      "mark": "決定"
     },
     {
       "id": "kakugi:2026112001:ed21ce437684",
@@ -7266,7 +7375,7 @@
       "type": "system",
       "theme": "social",
       "title": "国立研究開発法人医薬基盤・健康・栄養研究所令和7年度後発医薬品製造基盤整備基金に係る業務に関する報告書及び同報告書に付する厚生労働大臣の意見について",
-      "summary": "11月20日の閣議で決定。",
+      "summary": "11月20日の閣議で決定されました。",
       "ministry": "厚生労働省",
       "stage": {
         "steps": [
@@ -7288,7 +7397,9 @@
       "firstSeen": "2026-11-24T22:06:48.044Z",
       "importance": 15,
       "noise": true,
-      "enriched": "rules"
+      "enriched": "rules",
+      "section": "国会提出案件",
+      "mark": "決定"
     },
     {
       "id": "kantei:466fda6960a3",
@@ -8307,7 +8418,7 @@
       "type": "system",
       "theme": "local",
       "title": "電気通信事業法施行規則等の一部改正に対する意見募集",
-      "summary": "意見募集（パブリック・コメント）の案件です。締切は2026年12月18日。分野：電気通信。",
+      "summary": "意見募集（パブリック・コメント）の案件です。締切は2026年12月18日です。分野は電気通信です。",
       "ministry": "総務省",
       "stage": {
         "steps": [
@@ -8337,7 +8448,7 @@
       "type": "system",
       "theme": "infra",
       "title": "道路運送車両の保安基準等の一部を改正する省令案、道路運送車両の保安基準の細目を定める告示等の一部を改正する告示案及び走行環境条件の付与の実施要領について（依命通達）の一部を改正する案について",
-      "summary": "意見募集（パブリック・コメント）の案件です。締切は2026年12月19日。分野：陸運。",
+      "summary": "意見募集（パブリック・コメント）の案件です。締切は2026年12月19日です。分野は陸運です。",
       "ministry": "国土交通省",
       "stage": {
         "steps": [
@@ -8367,7 +8478,7 @@
       "type": "system",
       "theme": "social",
       "title": "地域における医療及び介護の総合的な確保の促進に関する法律施行規則の一部を改正する省令案について",
-      "summary": "意見募集（パブリック・コメント）の案件です。締切は2026年12月18日。分野：厚生。",
+      "summary": "意見募集（パブリック・コメント）の案件です。締切は2026年12月18日です。分野は厚生です。",
       "ministry": "厚生労働省",
       "stage": {
         "steps": [
@@ -8397,7 +8508,7 @@
       "type": "system",
       "theme": "social",
       "title": "医薬品、医療機器等の品質、有効性及び安全性の確保等に関する法律第二十三条の二の二十三第一項の規定により厚生労働大臣が基準を定めて指定する医療機器の一部を改正する件（案）に係る御意見の募集について",
-      "summary": "意見募集（パブリック・コメント）の案件です。締切は2026年12月19日。分野：厚生。",
+      "summary": "意見募集（パブリック・コメント）の案件です。締切は2026年12月19日です。分野は厚生です。",
       "ministry": "厚生労働省",
       "stage": {
         "steps": [
@@ -8427,7 +8538,7 @@
       "type": "system",
       "theme": "industry",
       "title": "組換えDNA技術応用飼料の安全性確認申請案件についての意見・情報の募集について",
-      "summary": "意見募集（パブリック・コメント）の案件です。締切は2026年12月18日。分野：農業。",
+      "summary": "意見募集（パブリック・コメント）の案件です。締切は2026年12月18日です。分野は農業です。",
       "ministry": "農林水産省",
       "stage": {
         "steps": [
@@ -8457,7 +8568,7 @@
       "type": "system",
       "theme": "industry",
       "title": "米穀の出荷販売事業者が遵守すべき事項を定める省令の一部を改正する省令案についての意見・情報の募集について",
-      "summary": "意見募集（パブリック・コメント）の案件です。締切は2026年12月18日。分野：農業。",
+      "summary": "意見募集（パブリック・コメント）の案件です。締切は2026年12月18日です。分野は農業です。",
       "ministry": "農林水産省",
       "stage": {
         "steps": [
@@ -8487,7 +8598,7 @@
       "type": "system",
       "theme": "local",
       "title": "非常勤消防団員等に係る損害補償の基準を定める政令の一部を改正する政令案に対する意見募集",
-      "summary": "意見募集（パブリック・コメント）の案件です。締切は2026年12月18日。分野：消防。",
+      "summary": "意見募集（パブリック・コメント）の案件です。締切は2026年12月18日です。分野は消防です。",
       "ministry": "総務省",
       "stage": {
         "steps": [
@@ -9628,7 +9739,7 @@
       "theme": "other",
       "title": "一般職の職員の給与に関する法律等の一部を改正する法律",
       "originalTitle": "一般職の職員の給与に関する法律等の一部を改正する法律案",
-      "summary": "内閣提出の法案。10月9日に提出、10月30日に衆議院で可決、11月11日に参議院で可決、11月18日に公布（法律第79号）。",
+      "summary": "内閣提出の法案です。10月9日に提出、10月30日に衆議院で可決、11月11日に参議院で可決、11月18日に公布されました（法律第79号）。",
       "ministry": "内閣提出の法案",
       "stage": {
         "steps": [
@@ -9654,6 +9765,10 @@
         {
           "name": "首相官邸 閣議案件",
           "url": "https://www.kantei.go.jp/jp/kakugi/2026/kakugi-2026111301.html#:~:text=%E4%B8%80%E8%88%AC%E8%81%B7%E3%81%AE%E8%81%B7%E5%93%A1%E3%81%AE%E7%B5%A6%E4%B8%8E%E3%81%AB%E9%96%A2%E3%81%99%E3%82%8B%E6%B3%95%E5%BE%8B%E7%AD%89%E3%81%AE%E4%B8%80%E9%83%A8%E3%82%92%E6%94%B9%E6%AD%A3%E3%81%99%E3%82%8B%E6%B3%95%E5%BE%8B"
+        },
+        {
+          "name": "首相官邸 閣議案件",
+          "url": "https://www.kantei.go.jp/jp/kakugi/2026/kakugi-2026100901.html#:~:text=%E4%B8%80%E8%88%AC%E8%81%B7%E3%81%AE%E8%81%B7%E5%93%A1%E3%81%AE%E7%B5%A6%E4%B8%8E%E3%81%AB%E9%96%A2%E3%81%99%E3%82%8B%E6%B3%95%E5%BE%8B%E7%AD%89%E3%81%AE%E4%B8%80%E9%83%A8%E3%82%92%E6%94%B9%E6%AD%A3%E3%81%99%E3%82%8B%E6%B3%95%E5%BE%8B%E6%A1%88"
         }
       ],
       "sourceId": "shugiin",
@@ -9668,7 +9783,7 @@
       "theme": "other",
       "title": "特別職の職員の給与に関する法律及び二千二十七年国際園芸博覧会政府委員の設置に関する臨時措置法の一部を改正する法律",
       "originalTitle": "特別職の職員の給与に関する法律及び二千二十七年国際園芸博覧会政府委員の設置に関する臨時措置法の一部を改正する法律案",
-      "summary": "内閣提出の法案。10月9日に提出、10月30日に衆議院で可決、11月11日に参議院で可決、11月18日に公布（法律第80号）。",
+      "summary": "内閣提出の法案です。10月9日に提出、10月30日に衆議院で可決、11月11日に参議院で可決、11月18日に公布されました（法律第80号）。",
       "ministry": "内閣提出の法案",
       "stage": {
         "steps": [
@@ -9704,7 +9819,7 @@
       "theme": "other",
       "title": "国家公務員災害補償法及び国家公務員共済組合法の一部を改正する法律",
       "originalTitle": "国家公務員災害補償法及び国家公務員共済組合法の一部を改正する法律案",
-      "summary": "内閣提出の法案。10月9日に提出、10月30日に衆議院で可決、11月11日に参議院で可決、11月18日に公布（法律第82号）。",
+      "summary": "内閣提出の法案です。10月9日に提出、10月30日に衆議院で可決、11月11日に参議院で可決、11月18日に公布されました（法律第82号）。",
       "ministry": "内閣提出の法案",
       "stage": {
         "steps": [
@@ -9730,6 +9845,10 @@
         {
           "name": "首相官邸 閣議案件",
           "url": "https://www.kantei.go.jp/jp/kakugi/2026/kakugi-2026111301.html#:~:text=%E5%9B%BD%E5%AE%B6%E5%85%AC%E5%8B%99%E5%93%A1%E7%81%BD%E5%AE%B3%E8%A3%9C%E5%84%9F%E6%B3%95%E5%8F%8A%E3%81%B3%E5%9B%BD%E5%AE%B6%E5%85%AC%E5%8B%99%E5%93%A1%E5%85%B1%E6%B8%88%E7%B5%84%E5%90%88%E6%B3%95%E3%81%AE%E4%B8%80%E9%83%A8%E3%82%92%E6%94%B9%E6%AD%A3%E3%81%99%E3%82%8B%E6%B3%95%E5%BE%8B"
+        },
+        {
+          "name": "首相官邸 閣議案件",
+          "url": "https://www.kantei.go.jp/jp/kakugi/2026/kakugi-2026100901.html#:~:text=%E5%9B%BD%E5%AE%B6%E5%85%AC%E5%8B%99%E5%93%A1%E7%81%BD%E5%AE%B3%E8%A3%9C%E5%84%9F%E6%B3%95%E5%8F%8A%E3%81%B3%E5%9B%BD%E5%AE%B6%E5%85%AC%E5%8B%99%E5%93%A1%E5%85%B1%E6%B8%88%E7%B5%84%E5%90%88%E6%B3%95%E3%81%AE%E4%B8%80%E9%83%A8%E3%82%92%E6%94%B9%E6%AD%A3%E3%81%99%E3%82%8B%E6%B3%95%E5%BE%8B%E6%A1%88"
         }
       ],
       "sourceId": "shugiin",
@@ -9744,7 +9863,7 @@
       "theme": "other",
       "title": "裁判官の報酬等に関する法律の一部を改正する法律",
       "originalTitle": "裁判官の報酬等に関する法律の一部を改正する法律案",
-      "summary": "内閣提出の法案。10月9日に提出、10月30日に衆議院で可決、11月11日に参議院で可決、11月18日に公布（法律第84号）。",
+      "summary": "内閣提出の法案です。10月9日に提出、10月30日に衆議院で可決、11月11日に参議院で可決、11月18日に公布されました（法律第84号）。",
       "ministry": "内閣提出の法案",
       "stage": {
         "steps": [
@@ -9770,6 +9889,10 @@
         {
           "name": "首相官邸 閣議案件",
           "url": "https://www.kantei.go.jp/jp/kakugi/2026/kakugi-2026111301.html#:~:text=%E8%A3%81%E5%88%A4%E5%AE%98%E3%81%AE%E5%A0%B1%E9%85%AC%E7%AD%89%E3%81%AB%E9%96%A2%E3%81%99%E3%82%8B%E6%B3%95%E5%BE%8B%E3%81%AE%E4%B8%80%E9%83%A8%E3%82%92%E6%94%B9%E6%AD%A3%E3%81%99%E3%82%8B%E6%B3%95%E5%BE%8B"
+        },
+        {
+          "name": "首相官邸 閣議案件",
+          "url": "https://www.kantei.go.jp/jp/kakugi/2026/kakugi-2026100901.html#:~:text=%E8%A3%81%E5%88%A4%E5%AE%98%E3%81%AE%E5%A0%B1%E9%85%AC%E7%AD%89%E3%81%AB%E9%96%A2%E3%81%99%E3%82%8B%E6%B3%95%E5%BE%8B%E3%81%AE%E4%B8%80%E9%83%A8%E3%82%92%E6%94%B9%E6%AD%A3%E3%81%99%E3%82%8B%E6%B3%95%E5%BE%8B%E6%A1%88"
         }
       ],
       "sourceId": "shugiin",
@@ -9784,7 +9907,7 @@
       "theme": "other",
       "title": "検察官の俸給等に関する法律の一部を改正する法律",
       "originalTitle": "検察官の俸給等に関する法律の一部を改正する法律案",
-      "summary": "内閣提出の法案。10月9日に提出、10月30日に衆議院で可決、11月11日に参議院で可決、11月18日に公布（法律第85号）。",
+      "summary": "内閣提出の法案です。10月9日に提出、10月30日に衆議院で可決、11月11日に参議院で可決、11月18日に公布されました（法律第85号）。",
       "ministry": "内閣提出の法案",
       "stage": {
         "steps": [
@@ -9810,6 +9933,10 @@
         {
           "name": "首相官邸 閣議案件",
           "url": "https://www.kantei.go.jp/jp/kakugi/2026/kakugi-2026111301.html#:~:text=%E6%A4%9C%E5%AF%9F%E5%AE%98%E3%81%AE%E4%BF%B8%E7%B5%A6%E7%AD%89%E3%81%AB%E9%96%A2%E3%81%99%E3%82%8B%E6%B3%95%E5%BE%8B%E3%81%AE%E4%B8%80%E9%83%A8%E3%82%92%E6%94%B9%E6%AD%A3%E3%81%99%E3%82%8B%E6%B3%95%E5%BE%8B"
+        },
+        {
+          "name": "首相官邸 閣議案件",
+          "url": "https://www.kantei.go.jp/jp/kakugi/2026/kakugi-2026100901.html#:~:text=%E6%A4%9C%E5%AF%9F%E5%AE%98%E3%81%AE%E4%BF%B8%E7%B5%A6%E7%AD%89%E3%81%AB%E9%96%A2%E3%81%99%E3%82%8B%E6%B3%95%E5%BE%8B%E3%81%AE%E4%B8%80%E9%83%A8%E3%82%92%E6%94%B9%E6%AD%A3%E3%81%99%E3%82%8B%E6%B3%95%E5%BE%8B%E6%A1%88"
         }
       ],
       "sourceId": "shugiin",
@@ -9823,7 +9950,7 @@
       "type": "law",
       "theme": "social",
       "title": "特別児童扶養手当等の支給に関する法律の一部を改正する法律案",
-      "summary": "参議院議員提出の法案。11月18日に提出。いまは参議院で審議中。",
+      "summary": "参議院議員提出の法案です。11月18日に提出されました。いまは参議院で審議中です。",
       "ministry": "参議院議員提出の法案",
       "stage": {
         "steps": [
@@ -9855,7 +9982,7 @@
       "theme": "other",
       "title": "国会議員の秘書の給与等に関する法律の一部を改正する法律",
       "originalTitle": "国会議員の秘書の給与等に関する法律の一部を改正する法律案",
-      "summary": "衆議院議員提出の法案。10月30日に提出、10月30日に衆議院で可決、11月11日に参議院で可決、11月18日に公布（法律第81号）。",
+      "summary": "衆議院議員提出の法案です。10月30日に提出、10月30日に衆議院で可決、11月11日に参議院で可決、11月18日に公布されました（法律第81号）。",
       "ministry": "衆議院議員提出の法案",
       "stage": {
         "steps": [
@@ -10831,7 +10958,7 @@
       "type": "system",
       "theme": "other",
       "title": "指定行政機関の国民の保護に関する計画の作成及び変更について",
-      "summary": "11月17日の閣議で決定。",
+      "summary": "11月17日の閣議で決定されました。",
       "ministry": "内閣官房",
       "stage": {
         "steps": [
@@ -10852,7 +10979,9 @@
       "sourceId": "kakugi",
       "firstSeen": "2026-11-24T22:06:48.044Z",
       "importance": 58,
-      "enriched": "rules"
+      "enriched": "rules",
+      "section": "一般案件",
+      "mark": "決定"
     },
     {
       "id": "env:7f484e7dc9c3",
@@ -10890,7 +11019,7 @@
       "type": "system",
       "theme": "infra",
       "title": "都市再生特別措置法等の一部を改正する法律の施行に伴う関係政令の整備に関する政令",
-      "summary": "11月17日の閣議で、政令を決定。",
+      "summary": "11月17日の閣議で、政令が決定されました。",
       "ministry": "国土交通・財務省",
       "stage": {
         "steps": [
@@ -10911,7 +11040,9 @@
       "sourceId": "kakugi",
       "firstSeen": "2026-11-24T22:06:48.044Z",
       "importance": 42,
-      "enriched": "rules"
+      "enriched": "rules",
+      "section": "政令",
+      "mark": "決定"
     },
     {
       "id": "caa:d70e64b32edb",
@@ -11109,7 +11240,7 @@
       "type": "system",
       "theme": "infra",
       "title": "都市再生特別措置法等の一部を改正する法律の施行期日を定める政令",
-      "summary": "11月17日の閣議で、政令を決定。",
+      "summary": "11月17日の閣議で、政令が決定されました。",
       "ministry": "国土交通省・内閣府本府",
       "stage": {
         "steps": [
@@ -11130,7 +11261,9 @@
       "sourceId": "kakugi",
       "firstSeen": "2026-11-24T22:06:48.044Z",
       "importance": 20,
-      "enriched": "rules"
+      "enriched": "rules",
+      "section": "政令",
+      "mark": "決定"
     },
     {
       "id": "kakugi:2026111701:8f0d739c1dfa",
@@ -11138,7 +11271,7 @@
       "type": "system",
       "theme": "other",
       "title": "防衛省の職員の給与等に関する法律第4条第1項の学生及び生徒に支給する第2種初任給調整手当の特例に関する政令",
-      "summary": "11月17日の閣議で、政令を決定。",
+      "summary": "11月17日の閣議で、政令が決定されました。",
       "ministry": "防衛省",
       "stage": {
         "steps": [
@@ -11159,7 +11292,9 @@
       "sourceId": "kakugi",
       "firstSeen": "2026-11-24T22:06:48.044Z",
       "importance": 20,
-      "enriched": "rules"
+      "enriched": "rules",
+      "section": "政令",
+      "mark": "決定"
     },
     {
       "id": "caa:acadacbcfd32",
@@ -11297,7 +11432,7 @@
       "type": "system",
       "theme": "local",
       "title": "熊本市長選挙結果調",
-      "summary": "11月17日の閣議で、資料として配布。",
+      "summary": "11月17日の閣議で、資料として配布されました。",
       "ministry": "総務省",
       "links": [
         {
@@ -11309,7 +11444,8 @@
       "firstSeen": "2026-11-24T22:06:48.044Z",
       "importance": 15,
       "noise": true,
-      "enriched": "rules"
+      "enriched": "rules",
+      "section": "配布"
     },
     {
       "id": "kakugi:2026111701:1ca8e195ee9e",
@@ -11317,7 +11453,7 @@
       "type": "system",
       "theme": "local",
       "title": "福岡市長選挙結果調",
-      "summary": "11月17日の閣議で、資料として配布。",
+      "summary": "11月17日の閣議で、資料として配布されました。",
       "ministry": "総務省",
       "links": [
         {
@@ -11329,7 +11465,8 @@
       "firstSeen": "2026-11-24T22:06:48.044Z",
       "importance": 15,
       "noise": true,
-      "enriched": "rules"
+      "enriched": "rules",
+      "section": "配布"
     },
     {
       "id": "kakugi:2026111701:1f61c140bdfa",
@@ -11337,7 +11474,7 @@
       "type": "system",
       "theme": "other",
       "title": "各府省幹部職員の任免につき、内閣の承認を得ることについて",
-      "summary": "11月17日の閣議で決定。",
+      "summary": "11月17日の閣議で決定されました。",
       "ministry": "閣議案件",
       "stage": {
         "steps": [
@@ -11359,7 +11496,9 @@
       "firstSeen": "2026-11-24T22:06:48.044Z",
       "importance": 15,
       "noise": true,
-      "enriched": "rules"
+      "enriched": "rules",
+      "section": "人事",
+      "mark": "決定"
     },
     {
       "id": "kakugi:2026111701:28d239918fa2",
@@ -11367,7 +11506,7 @@
       "type": "system",
       "theme": "local",
       "title": "愛媛県知事選挙結果調",
-      "summary": "11月17日の閣議で、資料として配布。",
+      "summary": "11月17日の閣議で、資料として配布されました。",
       "ministry": "総務省",
       "links": [
         {
@@ -11379,7 +11518,8 @@
       "firstSeen": "2026-11-24T22:06:48.044Z",
       "importance": 15,
       "noise": true,
-      "enriched": "rules"
+      "enriched": "rules",
+      "section": "配布"
     },
     {
       "id": "kakugi:2026111701:2dbad742a241",
@@ -11387,7 +11527,7 @@
       "type": "system",
       "theme": "other",
       "title": "乾 悦久外10名を特命全権大使に任命することについて",
-      "summary": "11月17日の閣議で決定。",
+      "summary": "11月17日の閣議で決定されました。",
       "ministry": "閣議案件",
       "stage": {
         "steps": [
@@ -11409,7 +11549,9 @@
       "firstSeen": "2026-11-24T22:06:48.044Z",
       "importance": 15,
       "noise": true,
-      "enriched": "rules"
+      "enriched": "rules",
+      "section": "人事",
+      "mark": "決定"
     },
     {
       "id": "kakugi:2026111701:740745de1b5c",
@@ -11417,7 +11559,7 @@
       "type": "system",
       "theme": "other",
       "title": "衆議院議員西村智奈美（中道）提出石垣市の台湾定期航路事業「やいま丸」に関する質問に対する答弁書について",
-      "summary": "11月17日の閣議で決定。",
+      "summary": "11月17日の閣議で決定されました。",
       "ministry": "内閣府本府",
       "stage": {
         "steps": [
@@ -11439,7 +11581,9 @@
       "firstSeen": "2026-11-24T22:06:48.044Z",
       "importance": 15,
       "noise": true,
-      "enriched": "rules"
+      "enriched": "rules",
+      "section": "国会提出案件",
+      "mark": "決定"
     },
     {
       "id": "kakugi:2026111701:83cf8ea03d51",
@@ -11447,7 +11591,7 @@
       "type": "system",
       "theme": "edu",
       "title": "参議院議員奥田ふみよ（い党）提出奨学金債務免除の必要性に関する質問に対する答弁書について",
-      "summary": "11月17日の閣議で決定。",
+      "summary": "11月17日の閣議で決定されました。",
       "ministry": "文部科学省",
       "stage": {
         "steps": [
@@ -11469,7 +11613,9 @@
       "firstSeen": "2026-11-24T22:06:48.044Z",
       "importance": 15,
       "noise": true,
-      "enriched": "rules"
+      "enriched": "rules",
+      "section": "国会提出案件",
+      "mark": "決定"
     },
     {
       "id": "kakugi:2026111701:8beb2a489e2a",
@@ -11477,7 +11623,7 @@
       "type": "system",
       "theme": "edu",
       "title": "神戸大学名誉教授利根川孝外123名の叙位又は叙勲について",
-      "summary": "11月17日の閣議で決定。",
+      "summary": "11月17日の閣議で決定されました。",
       "ministry": "閣議案件",
       "stage": {
         "steps": [
@@ -11499,7 +11645,9 @@
       "firstSeen": "2026-11-24T22:06:48.044Z",
       "importance": 15,
       "noise": true,
-      "enriched": "rules"
+      "enriched": "rules",
+      "section": "人事",
+      "mark": "決定"
     },
     {
       "id": "kakugi:2026111701:8d93b42f6edf",
@@ -11507,7 +11655,7 @@
       "type": "system",
       "theme": "other",
       "title": "シンガポール国駐箚特命全権大使宇山智哉外1名に交付すべき信任状及び前任特命全権大使石川浩司外1名の解任状につき認証を仰ぐことについて",
-      "summary": "11月17日の閣議で決定。",
+      "summary": "11月17日の閣議で決定されました。",
       "ministry": "外務省",
       "stage": {
         "steps": [
@@ -11529,7 +11677,9 @@
       "firstSeen": "2026-11-24T22:06:48.044Z",
       "importance": 15,
       "noise": true,
-      "enriched": "rules"
+      "enriched": "rules",
+      "section": "一般案件",
+      "mark": "決定"
     },
     {
       "id": "kakugi:2026111701:9ffe3d132aa1",
@@ -11537,7 +11687,7 @@
       "type": "system",
       "theme": "defense",
       "title": "参議院議員石垣のりこ（立憲）提出個人BSD報告書に係る調査についての小泉防衛大臣の発言及び公益通報への対応に関する質問に対する答弁書について",
-      "summary": "11月17日の閣議で決定。",
+      "summary": "11月17日の閣議で決定されました。",
       "ministry": "防衛省",
       "stage": {
         "steps": [
@@ -11559,7 +11709,9 @@
       "firstSeen": "2026-11-24T22:06:48.044Z",
       "importance": 15,
       "noise": true,
-      "enriched": "rules"
+      "enriched": "rules",
+      "section": "国会提出案件",
+      "mark": "決定"
     },
     {
       "id": "kakugi:2026111701:a5d8935cc4b1",
@@ -11567,7 +11719,7 @@
       "type": "system",
       "theme": "other",
       "title": "参議院議員石垣のりこ（立憲）提出証券取引所が定める約定取消し制度の法的根拠及びサイバー攻撃による不正注文への同制度の適用に関する質問に対する答弁書について",
-      "summary": "11月17日の閣議で決定。",
+      "summary": "11月17日の閣議で決定されました。",
       "ministry": "金融庁",
       "stage": {
         "steps": [
@@ -11589,7 +11741,9 @@
       "firstSeen": "2026-11-24T22:06:48.044Z",
       "importance": 15,
       "noise": true,
-      "enriched": "rules"
+      "enriched": "rules",
+      "section": "国会提出案件",
+      "mark": "決定"
     },
     {
       "id": "kakugi:2026111701:b8e17fc1de61",
@@ -11597,7 +11751,7 @@
       "type": "system",
       "theme": "other",
       "title": "参議院議員石垣のりこ（立憲）提出サイバー攻撃による不正売買が証券市場全体に及ぼす影響と投資家保護に関する質問に対する答弁書について",
-      "summary": "11月17日の閣議で決定。",
+      "summary": "11月17日の閣議で決定されました。",
       "ministry": "金融庁",
       "stage": {
         "steps": [
@@ -11619,7 +11773,9 @@
       "firstSeen": "2026-11-24T22:06:48.044Z",
       "importance": 15,
       "noise": true,
-      "enriched": "rules"
+      "enriched": "rules",
+      "section": "国会提出案件",
+      "mark": "決定"
     },
     {
       "id": "kakugi:2026111701:c6c38a3a5540",
@@ -11627,7 +11783,7 @@
       "type": "system",
       "theme": "other",
       "title": "参議院議員石垣のりこ（立憲）提出公的給付におけるステーブルコイン等の活用等に係る問題点に関する質問に対する答弁書について",
-      "summary": "11月17日の閣議で決定。",
+      "summary": "11月17日の閣議で決定されました。",
       "ministry": "デジタル庁",
       "stage": {
         "steps": [
@@ -11649,7 +11805,9 @@
       "firstSeen": "2026-11-24T22:06:48.044Z",
       "importance": 15,
       "noise": true,
-      "enriched": "rules"
+      "enriched": "rules",
+      "section": "国会提出案件",
+      "mark": "決定"
     },
     {
       "id": "kakugi:2026111701:dc1c97309ce0",
@@ -11657,7 +11815,7 @@
       "type": "system",
       "theme": "other",
       "title": "参議院議員石垣のりこ（立憲）提出サイバー攻撃による不正売買に伴う連鎖的な取引及び信用取引の損失処理及び被害者救済に関する質問に対する答弁書について",
-      "summary": "11月17日の閣議で決定。",
+      "summary": "11月17日の閣議で決定されました。",
       "ministry": "金融庁",
       "stage": {
         "steps": [
@@ -11679,7 +11837,9 @@
       "firstSeen": "2026-11-24T22:06:48.044Z",
       "importance": 15,
       "noise": true,
-      "enriched": "rules"
+      "enriched": "rules",
+      "section": "国会提出案件",
+      "mark": "決定"
     },
     {
       "id": "kakugi:2026111701:e54e030444b3",
@@ -11687,7 +11847,7 @@
       "type": "system",
       "theme": "other",
       "title": "衆議院議員山本ジョージ（無）提出核兵器禁止条約第1回再検討会議国会議員会合に関する質問に対する答弁書について",
-      "summary": "11月17日の閣議で決定。",
+      "summary": "11月17日の閣議で決定されました。",
       "ministry": "外務省",
       "stage": {
         "steps": [
@@ -11709,7 +11869,9 @@
       "firstSeen": "2026-11-24T22:06:48.044Z",
       "importance": 15,
       "noise": true,
-      "enriched": "rules"
+      "enriched": "rules",
+      "section": "国会提出案件",
+      "mark": "決定"
     },
     {
       "id": "kakugi:2026111701:ea5d29b94258",
@@ -11717,7 +11879,7 @@
       "type": "system",
       "theme": "other",
       "title": "特命全権大使宇山秀樹の平和と安定に係る国際協力の実施に関し、関係諸国・国際機関等と協議するための日本政府代表を免ずることについて",
-      "summary": "11月17日の閣議で決定。",
+      "summary": "11月17日の閣議で決定されました。",
       "ministry": "閣議案件",
       "stage": {
         "steps": [
@@ -11739,7 +11901,9 @@
       "firstSeen": "2026-11-24T22:06:48.044Z",
       "importance": 15,
       "noise": true,
-      "enriched": "rules"
+      "enriched": "rules",
+      "section": "人事",
+      "mark": "決定"
     },
     {
       "id": "kantei:8311fb336c9c",
@@ -12056,7 +12220,7 @@
       "type": "law",
       "theme": "other",
       "title": "商法及び国際海上物品運送法の一部を改正する法律案",
-      "summary": "内閣提出の法案。10月23日に提出、11月10日に衆議院で可決。いまは参議院で審議中。",
+      "summary": "内閣提出の法案です。10月23日に提出、11月10日に衆議院で可決されました。いまは参議院で審議中です。",
       "ministry": "内閣提出の法案",
       "stage": {
         "steps": [
@@ -12091,7 +12255,7 @@
       "type": "law",
       "theme": "other",
       "title": "現行の衆議院選挙制度の見直しのための公職選挙法の一部を改正する等の法律案",
-      "summary": "衆議院議員提出の法案。11月12日に提出。いまは衆議院で審議中。",
+      "summary": "衆議院議員提出の法案です。11月12日に提出されました。いまは衆議院で審議中です。",
       "ministry": "衆議院議員提出の法案",
       "stage": {
         "steps": [
@@ -12549,7 +12713,7 @@
       "type": "budget",
       "theme": "whole",
       "title": "令和8年度一般会計中東情勢等対応予備費使用（2件）について",
-      "summary": "11月13日の閣議で決定。",
+      "summary": "11月13日の閣議で決定されました。",
       "ministry": "財務省",
       "stage": {
         "steps": [
@@ -12572,7 +12736,9 @@
       "sourceId": "kakugi",
       "firstSeen": "2026-11-24T22:06:48.044Z",
       "importance": 81,
-      "enriched": "rules"
+      "enriched": "rules",
+      "section": "一般案件",
+      "mark": "決定"
     },
     {
       "id": "gian:kaku-222-15",
@@ -12580,7 +12746,7 @@
       "type": "law",
       "theme": "other",
       "title": "警察官職務執行法の一部を改正する法律案",
-      "summary": "内閣提出の法案。10月16日に提出、11月10日に衆議院で可決。いまは参議院で審議中。",
+      "summary": "内閣提出の法案です。10月16日に提出、11月10日に衆議院で可決されました。いまは参議院で審議中です。",
       "ministry": "内閣提出の法案",
       "stage": {
         "steps": [
@@ -12615,7 +12781,7 @@
       "type": "law",
       "theme": "other",
       "title": "公職にある者の街頭演説に対する妨害の防止に関する法律案",
-      "summary": "参議院議員提出の法案。11月13日に提出。いまは参議院で審議中。",
+      "summary": "参議院議員提出の法案です。11月13日に提出されました。いまは参議院で審議中です。",
       "ministry": "参議院議員提出の法案",
       "stage": {
         "steps": [
@@ -12646,7 +12812,7 @@
       "type": "law",
       "theme": "other",
       "title": "特別職の職員の給与に関する法律及び2027年国際園芸博覧会政府委員の設置に関する臨時措置法の一部を改正する法律",
-      "summary": "11月13日の閣議で、公布を決定。",
+      "summary": "11月13日の閣議で、公布が決定されました。",
       "ministry": "閣議案件",
       "stage": {
         "steps": [
@@ -12669,7 +12835,9 @@
       "sourceId": "kakugi",
       "firstSeen": "2026-11-24T22:06:48.044Z",
       "importance": 54,
-      "enriched": "rules"
+      "enriched": "rules",
+      "section": "公布（法律）",
+      "mark": "決定"
     },
     {
       "id": "mof:d890c373ef04",
@@ -12697,7 +12865,7 @@
       "type": "system",
       "theme": "local",
       "title": "地方公共団体の議会の議員及び長の選挙期日等の臨時特例に関する法律施行令",
-      "summary": "11月13日の閣議で、政令を決定。",
+      "summary": "11月13日の閣議で、政令が決定されました。",
       "ministry": "総務省",
       "stage": {
         "steps": [
@@ -12718,7 +12886,9 @@
       "sourceId": "kakugi",
       "firstSeen": "2026-11-24T22:06:48.044Z",
       "importance": 42,
-      "enriched": "rules"
+      "enriched": "rules",
+      "section": "政令",
+      "mark": "決定"
     },
     {
       "id": "kakugi:2026111301:9e5f820e45c7",
@@ -12726,7 +12896,7 @@
       "type": "system",
       "theme": "industry",
       "title": "産業競争力強化法施行令及び登録免許税法施行令の一部を改正する政令",
-      "summary": "11月13日の閣議で、政令を決定。",
+      "summary": "11月13日の閣議で、政令が決定されました。",
       "ministry": "経済産業・財務省",
       "stage": {
         "steps": [
@@ -12747,7 +12917,9 @@
       "sourceId": "kakugi",
       "firstSeen": "2026-11-24T22:06:48.044Z",
       "importance": 42,
-      "enriched": "rules"
+      "enriched": "rules",
+      "section": "政令",
+      "mark": "決定"
     },
     {
       "id": "env:fa86ba38f60d",
@@ -13031,7 +13203,7 @@
       "type": "system",
       "theme": "industry",
       "title": "経済社会情勢の変化を踏まえた企業の事業活動の持続的な発展を図るための産業競争力強化法等の一部を改正する法律の一部の施行期日を定める政令",
-      "summary": "11月13日の閣議で、政令を決定。",
+      "summary": "11月13日の閣議で、政令が決定されました。",
       "ministry": "経済産業省",
       "stage": {
         "steps": [
@@ -13052,7 +13224,9 @@
       "sourceId": "kakugi",
       "firstSeen": "2026-11-24T22:06:48.044Z",
       "importance": 20,
-      "enriched": "rules"
+      "enriched": "rules",
+      "section": "政令",
+      "mark": "決定"
     },
     {
       "id": "env:0e65a6094416",
@@ -13110,7 +13284,7 @@
       "type": "system",
       "theme": "other",
       "title": "元特定郵便局長森岡詳欣外158名の叙位又は叙勲について",
-      "summary": "11月13日の閣議で決定。",
+      "summary": "11月13日の閣議で決定されました。",
       "ministry": "閣議案件",
       "stage": {
         "steps": [
@@ -13132,7 +13306,9 @@
       "firstSeen": "2026-11-24T22:06:48.044Z",
       "importance": 15,
       "noise": true,
-      "enriched": "rules"
+      "enriched": "rules",
+      "section": "人事",
+      "mark": "決定"
     },
     {
       "id": "kakugi:2026111301:1ffbd63b3376",
@@ -13140,7 +13316,7 @@
       "type": "system",
       "theme": "other",
       "title": "内閣総理大臣高市早苗外2名の海外出張について",
-      "summary": "11月13日の閣議で了解。",
+      "summary": "11月13日の閣議で了解されました。",
       "ministry": "閣議案件",
       "stage": {
         "steps": [
@@ -13162,7 +13338,9 @@
       "firstSeen": "2026-11-24T22:06:48.044Z",
       "importance": 15,
       "noise": true,
-      "enriched": "rules"
+      "enriched": "rules",
+      "section": "人事",
+      "mark": "了解"
     },
     {
       "id": "kakugi:2026111301:24139d4fc635",
@@ -13170,7 +13348,7 @@
       "type": "system",
       "theme": "other",
       "title": "ギニア国駐箚特命全権大使北川 洋外1名に交付すべき信任状及び前任特命全権大使加藤隆一外1名の解任状につき認証を仰ぐことについて",
-      "summary": "11月13日の閣議で決定。",
+      "summary": "11月13日の閣議で決定されました。",
       "ministry": "外務省",
       "stage": {
         "steps": [
@@ -13192,7 +13370,9 @@
       "firstSeen": "2026-11-24T22:06:48.044Z",
       "importance": 15,
       "noise": true,
-      "enriched": "rules"
+      "enriched": "rules",
+      "section": "一般案件",
+      "mark": "決定"
     },
     {
       "id": "kakugi:2026111301:351b15942eb1",
@@ -13200,7 +13380,7 @@
       "type": "system",
       "theme": "other",
       "title": "環境大臣笹川博義に気候変動に関する国際連合枠組条約第31回締約国会議日本政府代表等を命ずることについて",
-      "summary": "11月13日の閣議で決定。",
+      "summary": "11月13日の閣議で決定されました。",
       "ministry": "閣議案件",
       "stage": {
         "steps": [
@@ -13222,7 +13402,9 @@
       "firstSeen": "2026-11-24T22:06:48.044Z",
       "importance": 15,
       "noise": true,
-      "enriched": "rules"
+      "enriched": "rules",
+      "section": "人事",
+      "mark": "決定"
     },
     {
       "id": "kakugi:2026111301:40d6bc8e4598",
@@ -13230,7 +13412,7 @@
       "type": "system",
       "theme": "local",
       "title": "参議院議員石垣のりこ（立憲）提出デジタル商品券等を利用した地方自治体の給付事業におけるサイバーセキュリティ対策に関する質問に対する答弁書について",
-      "summary": "11月13日の閣議で決定。",
+      "summary": "11月13日の閣議で決定されました。",
       "ministry": "総務省",
       "stage": {
         "steps": [
@@ -13252,7 +13434,9 @@
       "firstSeen": "2026-11-24T22:06:48.044Z",
       "importance": 15,
       "noise": true,
-      "enriched": "rules"
+      "enriched": "rules",
+      "section": "国会提出案件",
+      "mark": "決定"
     },
     {
       "id": "kakugi:2026111301:44c096a7f811",
@@ -13260,7 +13444,7 @@
       "type": "system",
       "theme": "other",
       "title": "参議院議員石垣のりこ（立憲）提出公的給付におけるデジタル手段の利用要件と公平性に関する質問に対する答弁書について",
-      "summary": "11月13日の閣議で決定。",
+      "summary": "11月13日の閣議で決定されました。",
       "ministry": "デジタル庁",
       "stage": {
         "steps": [
@@ -13282,7 +13466,9 @@
       "firstSeen": "2026-11-24T22:06:48.044Z",
       "importance": 15,
       "noise": true,
-      "enriched": "rules"
+      "enriched": "rules",
+      "section": "国会提出案件",
+      "mark": "決定"
     },
     {
       "id": "kakugi:2026111301:990bc8f40704",
@@ -13290,7 +13476,7 @@
       "type": "system",
       "theme": "social",
       "title": "衆議院議員小川淳也（中道）提出eスポーツ関連業務を活用した障害者就労支援に関する質問に対する答弁書について",
-      "summary": "11月13日の閣議で決定。",
+      "summary": "11月13日の閣議で決定されました。",
       "ministry": "厚生労働省",
       "stage": {
         "steps": [
@@ -13312,7 +13498,9 @@
       "firstSeen": "2026-11-24T22:06:48.044Z",
       "importance": 15,
       "noise": true,
-      "enriched": "rules"
+      "enriched": "rules",
+      "section": "国会提出案件",
+      "mark": "決定"
     },
     {
       "id": "maff:3734086822ad",
@@ -13578,7 +13766,7 @@
       "type": "law",
       "theme": "industry",
       "title": "独立行政法人エネルギー・金属鉱物資源機構法の一部を改正する法律案",
-      "summary": "内閣提出の法案。10月13日に提出。いまは衆議院で審議中。",
+      "summary": "内閣提出の法案です。10月13日に提出されました。いまは衆議院で審議中です。",
       "ministry": "内閣提出の法案",
       "stage": {
         "steps": [
@@ -13987,7 +14175,7 @@
       "type": "law",
       "theme": "other",
       "title": "原油等の安定的な輸送の確保のための指定水路の利用の合理化に関する法律案",
-      "summary": "内閣提出の法案。10月13日に提出、11月10日に衆議院で可決。いまは参議院で審議中。",
+      "summary": "内閣提出の法案です。10月13日に提出、11月10日に衆議院で可決されました。いまは参議院で審議中です。",
       "ministry": "内閣提出の法案",
       "stage": {
         "steps": [
@@ -14022,7 +14210,7 @@
       "type": "law",
       "theme": "other",
       "title": "特定貨物保険契約及び特定船舶保険契約の履行の確保に関する特別措置法案",
-      "summary": "内閣提出の法案。10月13日に提出、11月10日に衆議院で可決。いまは参議院で審議中。",
+      "summary": "内閣提出の法案です。10月13日に提出、11月10日に衆議院で可決されました。いまは参議院で審議中です。",
       "ministry": "内閣提出の法案",
       "stage": {
         "steps": [
@@ -14057,7 +14245,7 @@
       "type": "tax",
       "theme": "whole",
       "title": "就業者の租税及び社会保険料による負担の軽減のために講ずべき措置に関する法律案",
-      "summary": "参議院議員提出の法案。11月11日に提出。いまは参議院で審議中。",
+      "summary": "参議院議員提出の法案です。11月11日に提出されました。いまは参議院で審議中です。",
       "ministry": "参議院議員提出の法案",
       "stage": {
         "steps": [
@@ -14225,7 +14413,7 @@
       "type": "law",
       "theme": "other",
       "title": "重要施設周辺及び国境離島等における土地等の利用状況の調査及び利用の規制等に関する法律の一部を改正する法律案",
-      "summary": "内閣提出の法案。10月23日に提出。いまは衆議院で審議中。",
+      "summary": "内閣提出の法案です。10月23日に提出されました。いまは衆議院で審議中です。",
       "ministry": "内閣提出の法案",
       "stage": {
         "steps": [
@@ -14260,7 +14448,7 @@
       "type": "law",
       "theme": "other",
       "title": "法人等の実質的支配者に係る情報の把握等に関する法律案",
-      "summary": "内閣提出の法案。10月23日に提出。いまは衆議院で審議中。",
+      "summary": "内閣提出の法案です。10月23日に提出されました。いまは衆議院で審議中です。",
       "ministry": "内閣提出の法案",
       "stage": {
         "steps": [
@@ -14295,7 +14483,7 @@
       "type": "law",
       "theme": "other",
       "title": "法人等の実質的支配者に係る情報の把握等に関する法律の施行に伴う関係法律の整備等に関する法律案",
-      "summary": "内閣提出の法案。10月23日に提出。いまは衆議院で審議中。",
+      "summary": "内閣提出の法案です。10月23日に提出されました。いまは衆議院で審議中です。",
       "ministry": "内閣提出の法案",
       "stage": {
         "steps": [
@@ -14330,7 +14518,7 @@
       "type": "system",
       "theme": "other",
       "title": "恩赦について",
-      "summary": "11月10日の閣議で決定。",
+      "summary": "11月10日の閣議で決定されました。",
       "ministry": "内閣官房",
       "stage": {
         "steps": [
@@ -14351,7 +14539,9 @@
       "sourceId": "kakugi",
       "firstSeen": "2026-12-09T05:51:57.981Z",
       "importance": 58,
-      "enriched": "rules"
+      "enriched": "rules",
+      "section": "一般案件",
+      "mark": "決定"
     },
     {
       "id": "kakugi:2026111001:53398c429211",
@@ -14359,7 +14549,7 @@
       "type": "system",
       "theme": "other",
       "title": "無償資金協力に係る取極の締結（令和8年度第5次取りまとめ分）等について",
-      "summary": "11月10日の閣議で決定。",
+      "summary": "11月10日の閣議で決定されました。",
       "ministry": "外務省",
       "stage": {
         "steps": [
@@ -14380,7 +14570,9 @@
       "sourceId": "kakugi",
       "firstSeen": "2026-12-09T05:51:57.981Z",
       "importance": 58,
-      "enriched": "rules"
+      "enriched": "rules",
+      "section": "一般案件",
+      "mark": "決定"
     },
     {
       "id": "kakugi:2026111001:61c665aae22f",
@@ -14388,7 +14580,7 @@
       "type": "system",
       "theme": "other",
       "title": "緊急復旧計画（フェーズ3）の実施のための贈与に関する日本国政府とパレスチナ解放機構との間の書簡の交換について",
-      "summary": "11月10日の閣議で決定。",
+      "summary": "11月10日の閣議で決定されました。",
       "ministry": "外務省",
       "stage": {
         "steps": [
@@ -14409,7 +14601,9 @@
       "sourceId": "kakugi",
       "firstSeen": "2026-12-09T05:51:57.981Z",
       "importance": 58,
-      "enriched": "rules"
+      "enriched": "rules",
+      "section": "一般案件",
+      "mark": "決定"
     },
     {
       "id": "kakugi:2026111001:005c096a4b7b",
@@ -14417,7 +14611,7 @@
       "type": "system",
       "theme": "other",
       "title": "マーシャル諸島共和国大統領ヒルダ・C・ハイネ閣下及び同夫君の公式実務訪問賓客待遇について",
-      "summary": "11月10日の閣議で了解。",
+      "summary": "11月10日の閣議で了解されました。",
       "ministry": "外務省",
       "stage": {
         "steps": [
@@ -14438,7 +14632,9 @@
       "sourceId": "kakugi",
       "firstSeen": "2026-12-09T05:51:57.981Z",
       "importance": 46,
-      "enriched": "rules"
+      "enriched": "rules",
+      "section": "一般案件",
+      "mark": "了解"
     },
     {
       "id": "kakugi:2026111001:c27a1c6cc9da",
@@ -14446,7 +14642,7 @@
       "type": "system",
       "theme": "other",
       "title": "令和8年度第2・四半期に締結された無償資金協力に係る取極について",
-      "summary": "11月10日の閣議で報告。",
+      "summary": "11月10日の閣議で報告されました。",
       "ministry": "外務省",
       "links": [
         {
@@ -14457,7 +14653,8 @@
       "sourceId": "kakugi",
       "firstSeen": "2026-12-09T05:51:57.981Z",
       "importance": 46,
-      "enriched": "rules"
+      "enriched": "rules",
+      "section": "報告"
     },
     {
       "id": "env:f3b074b5adb2",
@@ -14494,7 +14691,7 @@
       "type": "system",
       "theme": "infra",
       "title": "石油コンビナート等特別防災区域を指定する政令の一部を改正する政令",
-      "summary": "11月10日の閣議で、政令を決定。",
+      "summary": "11月10日の閣議で、政令が決定されました。",
       "ministry": "総務・経済産業省",
       "stage": {
         "steps": [
@@ -14515,7 +14712,9 @@
       "sourceId": "kakugi",
       "firstSeen": "2026-12-09T05:51:57.981Z",
       "importance": 42,
-      "enriched": "rules"
+      "enriched": "rules",
+      "section": "政令",
+      "mark": "決定"
     },
     {
       "id": "kakugi:2026111001:5be8a47c36d4",
@@ -14523,7 +14722,7 @@
       "type": "system",
       "theme": "infra",
       "title": "石油コンビナート等災害防止法施行令の一部を改正する政令",
-      "summary": "11月10日の閣議で、政令を決定。",
+      "summary": "11月10日の閣議で、政令が決定されました。",
       "ministry": "総務省",
       "stage": {
         "steps": [
@@ -14544,7 +14743,9 @@
       "sourceId": "kakugi",
       "firstSeen": "2026-12-09T05:51:57.981Z",
       "importance": 42,
-      "enriched": "rules"
+      "enriched": "rules",
+      "section": "政令",
+      "mark": "決定"
     },
     {
       "id": "maff:5bc690806dc2",
@@ -14692,7 +14893,7 @@
       "type": "budget",
       "theme": "whole",
       "title": "令和8年度一般会計予備費使用（3件）について",
-      "summary": "11月6日の閣議で決定。",
+      "summary": "11月6日の閣議で決定されました。",
       "ministry": "財務省",
       "stage": {
         "steps": [
@@ -14715,7 +14916,9 @@
       "sourceId": "kakugi",
       "firstSeen": "2026-12-09T05:51:57.981Z",
       "importance": 81,
-      "enriched": "rules"
+      "enriched": "rules",
+      "section": "一般案件",
+      "mark": "決定"
     },
     {
       "id": "gian:kaku-222-8",
@@ -14723,7 +14926,7 @@
       "type": "law",
       "theme": "infra",
       "title": "公立学校の学校医、学校歯科医及び学校薬剤師の公務災害補償に関する法律の一部を改正する法律案",
-      "summary": "内閣提出の法案。10月9日に提出、11月6日に衆議院で可決。いまは参議院で審議中。",
+      "summary": "内閣提出の法案です。10月9日に提出、11月6日に衆議院で可決されました。いまは参議院で審議中です。",
       "ministry": "内閣提出の法案",
       "stage": {
         "steps": [
@@ -14745,6 +14948,10 @@
         {
           "name": "法案の本文",
           "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/honbun/g22209008.htm"
+        },
+        {
+          "name": "首相官邸 閣議案件",
+          "url": "https://www.kantei.go.jp/jp/kakugi/2026/kakugi-2026100901.html#:~:text=%E5%85%AC%E7%AB%8B%E5%AD%A6%E6%A0%A1%E3%81%AE%E5%AD%A6%E6%A0%A1%E5%8C%BB%E3%80%81%E5%AD%A6%E6%A0%A1%E6%AD%AF%E7%A7%91%E5%8C%BB%E5%8F%8A%E3%81%B3%E5%AD%A6%E6%A0%A1%E8%96%AC%E5%89%A4%E5%B8%AB%E3%81%AE%E5%85%AC%E5%8B%99%E7%81%BD%E5%AE%B3%E8%A3%9C%E5%84%9F%E3%81%AB%E9%96%A2%E3%81%99%E3%82%8B%E6%B3%95%E5%BE%8B%E3%81%AE%E4%B8%80%E9%83%A8%E3%82%92%E6%94%B9%E6%AD%A3%E3%81%99%E3%82%8B%E6%B3%95%E5%BE%8B%E6%A1%88"
         }
       ],
       "sourceId": "shugiin",
@@ -14758,7 +14965,7 @@
       "type": "system",
       "theme": "defense",
       "title": "シナイ半島国際平和協力業務実施計画の変更について",
-      "summary": "11月6日の閣議で決定。",
+      "summary": "11月6日の閣議で決定されました。",
       "ministry": "内閣府本府・外務・防衛省",
       "stage": {
         "steps": [
@@ -14779,7 +14986,9 @@
       "sourceId": "kakugi",
       "firstSeen": "2026-12-09T05:51:57.981Z",
       "importance": 58,
-      "enriched": "rules"
+      "enriched": "rules",
+      "section": "一般案件",
+      "mark": "決定"
     },
     {
       "id": "kakugi:2026110601:19bc7f3ec154",
@@ -14787,7 +14996,7 @@
       "type": "system",
       "theme": "other",
       "title": "円借款の供与に関する日本国政府とモルドバ共和国政府との間の書簡の交換について",
-      "summary": "11月6日の閣議で決定。",
+      "summary": "11月6日の閣議で決定されました。",
       "ministry": "外務省",
       "stage": {
         "steps": [
@@ -14808,7 +15017,9 @@
       "sourceId": "kakugi",
       "firstSeen": "2026-12-09T05:51:57.981Z",
       "importance": 58,
-      "enriched": "rules"
+      "enriched": "rules",
+      "section": "一般案件",
+      "mark": "決定"
     },
     {
       "id": "kakugi:2026110601:241990c7789f",
@@ -14816,7 +15027,7 @@
       "type": "system",
       "theme": "defense",
       "title": "シナイ半島国際平和協力業務の実施の状況について",
-      "summary": "11月6日の閣議で決定。",
+      "summary": "11月6日の閣議で決定されました。",
       "ministry": "内閣府本府・外務・防衛省",
       "stage": {
         "steps": [
@@ -14837,7 +15048,9 @@
       "sourceId": "kakugi",
       "firstSeen": "2026-12-09T05:51:57.981Z",
       "importance": 58,
-      "enriched": "rules"
+      "enriched": "rules",
+      "section": "国会提出案件",
+      "mark": "決定"
     },
     {
       "id": "kakugi:2026110601:454201b76fe2",
@@ -14845,7 +15058,7 @@
       "type": "system",
       "theme": "defense",
       "title": "海賊行為の処罰及び海賊行為への対処に関する法律第7条第3項に基づく国会報告について",
-      "summary": "11月6日の閣議で決定。",
+      "summary": "11月6日の閣議で決定されました。",
       "ministry": "防衛省",
       "stage": {
         "steps": [
@@ -14866,7 +15079,9 @@
       "sourceId": "kakugi",
       "firstSeen": "2026-12-09T05:51:57.981Z",
       "importance": 58,
-      "enriched": "rules"
+      "enriched": "rules",
+      "section": "国会提出案件",
+      "mark": "決定"
     },
     {
       "id": "kakugi:2026110601:59bfa574d155",
@@ -14874,7 +15089,7 @@
       "type": "system",
       "theme": "social",
       "title": "「令和7年度政府が講じた死因究明等に関する施策」について",
-      "summary": "11月6日の閣議で決定。",
+      "summary": "11月6日の閣議で決定されました。",
       "ministry": "厚生労働省",
       "stage": {
         "steps": [
@@ -14895,7 +15110,9 @@
       "sourceId": "kakugi",
       "firstSeen": "2026-12-09T05:51:57.981Z",
       "importance": 58,
-      "enriched": "rules"
+      "enriched": "rules",
+      "section": "国会提出案件",
+      "mark": "決定"
     },
     {
       "id": "kakugi:2026110601:677f83467d16",
@@ -14903,7 +15120,7 @@
       "type": "system",
       "theme": "edu",
       "title": "ベトナム社会主義共和国における日越大学の発展に関する日本国政府とベトナム社会主義共和国政府との間の協定の署名について",
-      "summary": "11月6日の閣議で決定。",
+      "summary": "11月6日の閣議で決定されました。",
       "ministry": "外務省",
       "stage": {
         "steps": [
@@ -14924,7 +15141,9 @@
       "sourceId": "kakugi",
       "firstSeen": "2026-12-09T05:51:57.981Z",
       "importance": 58,
-      "enriched": "rules"
+      "enriched": "rules",
+      "section": "一般案件",
+      "mark": "決定"
     },
     {
       "id": "kakugi:2026110601:897c53fc80f3",
@@ -14932,7 +15151,7 @@
       "type": "system",
       "theme": "defense",
       "title": "海賊対処行動に係る内閣総理大臣の承認について",
-      "summary": "11月6日の閣議で決定。",
+      "summary": "11月6日の閣議で決定されました。",
       "ministry": "防衛省",
       "stage": {
         "steps": [
@@ -14953,7 +15172,9 @@
       "sourceId": "kakugi",
       "firstSeen": "2026-12-09T05:51:57.981Z",
       "importance": 58,
-      "enriched": "rules"
+      "enriched": "rules",
+      "section": "一般案件",
+      "mark": "決定"
     },
     {
       "id": "kakugi:2026110601:993524fd5d6b",
@@ -14961,7 +15182,7 @@
       "type": "system",
       "theme": "other",
       "title": "円借款の供与に関する日本国政府とベトナム社会主義共和国政府との間の書簡の交換について",
-      "summary": "11月6日の閣議で決定。",
+      "summary": "11月6日の閣議で決定されました。",
       "ministry": "外務省",
       "stage": {
         "steps": [
@@ -14982,7 +15203,9 @@
       "sourceId": "kakugi",
       "firstSeen": "2026-12-09T05:51:57.981Z",
       "importance": 58,
-      "enriched": "rules"
+      "enriched": "rules",
+      "section": "一般案件",
+      "mark": "決定"
     },
     {
       "id": "kakugi:2026110601:b174576bf460",
@@ -14990,7 +15213,7 @@
       "type": "system",
       "theme": "other",
       "title": "無償資金協力案件の実施の円滑化に関する日本国政府とベトナム社会主義共和国政府との間の協定の署名について",
-      "summary": "11月6日の閣議で決定。",
+      "summary": "11月6日の閣議で決定されました。",
       "ministry": "外務省",
       "stage": {
         "steps": [
@@ -15011,7 +15234,9 @@
       "sourceId": "kakugi",
       "firstSeen": "2026-12-09T05:51:57.981Z",
       "importance": 58,
-      "enriched": "rules"
+      "enriched": "rules",
+      "section": "一般案件",
+      "mark": "決定"
     },
     {
       "id": "kakugi:2026110601:bf70e83614ed",
@@ -15019,7 +15244,7 @@
       "type": "system",
       "theme": "defense",
       "title": "中東地域における日本関係船舶の安全確保に関する政府の取組の一部変更について",
-      "summary": "11月6日の閣議で決定。",
+      "summary": "11月6日の閣議で決定されました。",
       "ministry": "内閣官房・外務・防衛省",
       "stage": {
         "steps": [
@@ -15040,7 +15265,9 @@
       "sourceId": "kakugi",
       "firstSeen": "2026-12-09T05:51:57.981Z",
       "importance": 58,
-      "enriched": "rules"
+      "enriched": "rules",
+      "section": "一般案件",
+      "mark": "決定"
     },
     {
       "id": "kakugi:2026110601:d219f0d583a6",
@@ -15048,7 +15275,7 @@
       "type": "system",
       "theme": "defense",
       "title": "政府安全保障能力強化支援に係る取極の締結（令和8年度第1次取りまとめ分）について",
-      "summary": "11月6日の閣議で決定。",
+      "summary": "11月6日の閣議で決定されました。",
       "ministry": "外務省",
       "stage": {
         "steps": [
@@ -15069,7 +15296,9 @@
       "sourceId": "kakugi",
       "firstSeen": "2026-12-09T05:51:57.981Z",
       "importance": 58,
-      "enriched": "rules"
+      "enriched": "rules",
+      "section": "一般案件",
+      "mark": "決定"
     },
     {
       "id": "kakugi:2026110601:da3a6f0e0e3b",
@@ -15077,7 +15306,7 @@
       "type": "system",
       "theme": "edu",
       "title": "2025年の国際連合教育科学文化機関第43回総会において採択された勧告に関する報告書について",
-      "summary": "11月6日の閣議で決定。",
+      "summary": "11月6日の閣議で決定されました。",
       "ministry": "外務・文部科学省",
       "stage": {
         "steps": [
@@ -15098,7 +15327,9 @@
       "sourceId": "kakugi",
       "firstSeen": "2026-12-09T05:51:57.981Z",
       "importance": 58,
-      "enriched": "rules"
+      "enriched": "rules",
+      "section": "国会提出案件",
+      "mark": "決定"
     },
     {
       "id": "gian:shu-222-1",
@@ -15106,7 +15337,7 @@
       "type": "tax",
       "theme": "whole",
       "title": "就業者の租税及び社会保険料による負担の軽減のために講ずべき措置に関する法律案",
-      "summary": "衆議院議員提出の法案。10月20日に提出、11月6日に衆議院で否決。いまは本院議了。",
+      "summary": "衆議院議員提出の法案です。10月20日に提出、11月6日に衆議院で否決されました。いまの状況は「本院議了」です。",
       "ministry": "衆議院議員提出の法案",
       "stage": {
         "steps": [
@@ -15171,7 +15402,7 @@
       "type": "system",
       "theme": "social",
       "title": "健康保険法等の一部を改正する法律の施行に伴う関係政令の整備等に関する政令",
-      "summary": "11月6日の閣議で、政令を決定。",
+      "summary": "11月6日の閣議で、政令が決定されました。",
       "ministry": "厚生労働・財務省",
       "stage": {
         "steps": [
@@ -15192,7 +15423,9 @@
       "sourceId": "kakugi",
       "firstSeen": "2026-12-09T05:51:57.981Z",
       "importance": 42,
-      "enriched": "rules"
+      "enriched": "rules",
+      "section": "政令",
+      "mark": "決定"
     },
     {
       "id": "kakugi:2026110601:9972fbda2a9e",
@@ -15200,7 +15433,7 @@
       "type": "system",
       "theme": "infra",
       "title": "公営住宅法施行令の一部を改正する政令",
-      "summary": "11月6日の閣議で、政令を決定。",
+      "summary": "11月6日の閣議で、政令が決定されました。",
       "ministry": "国土交通省",
       "stage": {
         "steps": [
@@ -15221,7 +15454,9 @@
       "sourceId": "kakugi",
       "firstSeen": "2026-12-09T05:51:57.981Z",
       "importance": 42,
-      "enriched": "rules"
+      "enriched": "rules",
+      "section": "政令",
+      "mark": "決定"
     },
     {
       "id": "kakugi:2026110601:c8023b6d8d53",
@@ -15229,7 +15464,7 @@
       "type": "system",
       "theme": "defense",
       "title": "シナイ半島国際平和協力隊の設置等に関する政令の一部を改正する政令",
-      "summary": "11月6日の閣議で、政令を決定。",
+      "summary": "11月6日の閣議で、政令が決定されました。",
       "ministry": "内閣府本府・外務・財務・防衛省",
       "stage": {
         "steps": [
@@ -15250,7 +15485,9 @@
       "sourceId": "kakugi",
       "firstSeen": "2026-12-09T05:51:57.981Z",
       "importance": 42,
-      "enriched": "rules"
+      "enriched": "rules",
+      "section": "政令",
+      "mark": "決定"
     },
     {
       "id": "maff:1928f93150be",
@@ -15423,7 +15660,7 @@
       "type": "system",
       "theme": "other",
       "title": "円借款の供与に関する日本国政府とアフリカ開発基金との間の書簡の交換について",
-      "summary": "11月2日の閣議で決定。",
+      "summary": "11月2日の閣議で決定されました。",
       "ministry": "外務省",
       "stage": {
         "steps": [
@@ -15444,7 +15681,9 @@
       "sourceId": "kakugi",
       "firstSeen": "2026-12-10T00:10:21.648Z",
       "importance": 58,
-      "enriched": "rules"
+      "enriched": "rules",
+      "section": "一般案件",
+      "mark": "決定"
     },
     {
       "id": "kakugi:2026110201:a11aa6a74a94",
@@ -15452,7 +15691,7 @@
       "type": "system",
       "theme": "other",
       "title": "円借款の供与に関する日本国政府とコートジボワール共和国政府との間の書簡の交換について",
-      "summary": "11月2日の閣議で決定。",
+      "summary": "11月2日の閣議で決定されました。",
       "ministry": "外務省",
       "stage": {
         "steps": [
@@ -15473,7 +15712,9 @@
       "sourceId": "kakugi",
       "firstSeen": "2026-12-10T00:10:21.648Z",
       "importance": 58,
-      "enriched": "rules"
+      "enriched": "rules",
+      "section": "一般案件",
+      "mark": "決定"
     },
     {
       "id": "nta:216422e81b54",

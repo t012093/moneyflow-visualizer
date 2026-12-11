@@ -192,6 +192,37 @@ describe('制度をさがす・申請の準備', () => {
     expect(store.getState()).toMatchObject({ aud: 'all', findMode: 'match' });
   });
 
+  it('合う制度の段階の絞りこみ：ほかの画面へ行って戻っても残る。チャットの答えのボタンで「あなたに合う制度」を開くと（showPrograms の matched）、すべてにもどる', () => {
+    const { store } = setup();
+    store.usePreset('person');
+    expect(store.getState().findLevel).toBe('');
+    store.setFindLevel('when');
+    store.go('home');
+    store.go('find');
+    expect(store.getState()).toMatchObject({ findMode: 'match', findLevel: 'when' });
+    // 「すべての制度」を開くボタンは、段階にさわらない（段階は「あなたに合う制度」の中だけの絞りこみ）
+    store.showPrograms('biz');
+    expect(store.getState()).toMatchObject({ findMode: 'all', findLevel: 'when' });
+    store.go('home');
+    store.showPrograms('person', true);
+    expect(store.getState()).toMatchObject({ view: 'find', findMode: 'match', findLevel: '' });
+  });
+
+  it('受付中の補助金（Jグランツ）：読む人が入れたことばと地域は、画面の切りかえでは残る。チャットの答えのボタン（showJGrantList）で開くと外れる', () => {
+    const { store, env } = setup();
+    store.setFindMode('jgrants');
+    store.setJgQuery('省エネ');
+    store.setJgArea('東京都');
+    store.moreJGrants();
+    store.go('home');
+    store.setFindMode('jgrants');
+    expect(store.getState()).toMatchObject({ view: 'find', findMode: 'jgrants', jgQuery: '省エネ', jgArea: '東京都' });
+    store.go('home');
+    store.showJGrantList();
+    expect(env.hash).toBe('find');
+    expect(store.getState()).toMatchObject({ view: 'find', findMode: 'jgrants', jgQuery: '', jgArea: '', jgLimit: PAGE_SIZE });
+  });
+
   it('申請の準備：記録を作り、段階と入力を残す', () => {
     const { store, model } = setup();
     // 制度をえらぶ前は、どの制度でもない（最初の制度を代わりに出さない）。一覧にない制度・申請の準備ができない制度も同じ

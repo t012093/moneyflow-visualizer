@@ -6,10 +6,11 @@
  * 決まりごと（帯・締切と予定・数・新しさ）は lib/home.ts。
  */
 import { useMemo, type FormEvent, type ReactNode } from 'react';
-import { Chip, Dot, SrcLink } from '../components/Bits.tsx';
-import { FileNote, fileWaits, watchNeeds } from '../components/FileNote.tsx';
+import { Chip, Dot } from '../components/Bits.tsx';
+import { FileNote, fileWaits, LOAD_FAILED, LoadFailed, watchNeeds } from '../components/FileNote.tsx';
 import { Ic } from '../components/Icons.tsx';
-import { AiAfter, AiTag, KeepDates } from '../components/UpdateBits.tsx';
+import { NewTab } from '../components/RsBits.tsx';
+import { AiAfter, AiTag, KeepDates, StageMark } from '../components/UpdateBits.tsx';
 import { typeInfo } from '../content.ts';
 import { fileStatus, type OptionalKey } from '../data/load.ts';
 import { useRunRecords, type RunRecords } from '../data/runs.ts';
@@ -21,7 +22,7 @@ import { amountLabel, briefHeading, briefQuestion, grantCounts, homeAgenda, proj
 import { localBoxId } from '../lib/nav.ts';
 import { count } from '../lib/projects.ts';
 import { plainSearchArg } from '../lib/search/arg.ts';
-import { aiWritten, pickByTheme, resolveBriefing, safeLinks, stageText } from '../lib/updates.ts';
+import { aiWritten, callDetail, callState, isHttps, pickByTheme, resolveBriefing, safeLinks, updateStage } from '../lib/updates.ts';
 import { changeMeta, hasWatches } from '../lib/watch.ts';
 import { useApp, useUi } from '../state/context.ts';
 import { routeHref, textArg } from '../state/route.ts';
@@ -32,6 +33,21 @@ import '../styles/home.css';
 const metaLine = (parts: (string | null | undefined)[]): string => parts.filter(Boolean).join(' ・ ');
 
 const HOME_Q = localBoxId('home') ?? 'homeQ';
+
+/**
+ * 出典へのリンク（新しいタブで開く）。共通の出典リンクと同じ形に、
+ * 新しいタブで開くことを読み上げで伝えることばを足したもの。https でなければ出さない
+ */
+function SrcOut({ name, url }: { name: string; url: string | null | undefined }) {
+  if (!isHttps(url)) return null;
+  return (
+    <a className="srcl" href={url} target="_blank" rel="noopener">
+      {name}
+      <Ic name="ext" />
+      <NewTab />
+    </a>
+  );
+}
 
 export function HomeView() {
   const { store, model } = useApp();
@@ -168,9 +184,9 @@ function MoneyBlock() {
       {(bar.sources.total || bar.sources.change) && (
         <p className="hm-src">
           <span className="hm-src-l">出典</span>
-          {bar.sources.total && <SrcLink link={{ name: fy.srcChip, url: bar.sources.total.url }} />}
+          {bar.sources.total && <SrcOut name={fy.srcChip} url={bar.sources.total.url} />}
           {bar.change && bar.sources.change && bar.sources.change.id !== bar.sources.total?.id && (
-            <SrcLink link={{ name: `前年度との比較：${shortSourceName(bar.sources.change.name)}`, url: bar.sources.change.url }} />
+            <SrcOut name={`前年度との比較：${shortSourceName(bar.sources.change.name)}`} url={bar.sources.change.url} />
           )}
         </p>
       )}
@@ -181,6 +197,23 @@ function MoneyBlock() {
 /* ---------- 動きのまとめ（きょうのものでなければ、その日の名前で） ---------- */
 
 const BRIEF_FILES: readonly OptionalKey[] = ['briefing'];
+
+/**
+ * ホームの行の段階の印（政策の動きの行と同じ StageMark）。公募・意見募集は、きょうの状態の札と、締切の日付の1行
+ * （同じ公募の制度の、締切より前の手順の期限がまだなら、それも。lib/updates.ts の callDetail）。段階の無い動きには出さない
+ */
+function RowStage({ u, today }: { u: UpdateItem; today: string }) {
+  const { model } = useApp();
+  const st = updateStage(u, model.matterOf(u.id));
+  if (!st) return null;
+  const call = callState(u, today, callProgram(u, model));
+  return (
+    <span className="home-sg">
+      <StageMark st={st} call={call} />
+      {call && <KeepDates text={callDetail(call)} />}
+    </span>
+  );
+}
 
 function BriefBlock() {
   const { store, chat, model } = useApp();
@@ -202,16 +235,18 @@ function BriefBlock() {
         <p className="eyebrow">{stamp ? `${stamp.date} ${stamp.dow} ・ ${stamp.time} 更新` : ''}</p>
       </div>
       <div className="brief-list">
-        {/* AIが書いた文は、その行の下の1行に「AI要約」の札（文は2行で切るので、札は文のあとに置かない）。
-            公募・意見募集は、きょうの状態と日付（lib/updates.ts の stageText。同じ公募の制度の、締切より前の手順の期限も：lib/callProgram.ts）。
-            日付は途中で折らない */}
+        {/* AIが書いた文は、文のすぐ下の1行の頭に「AI要約」の札（文は2行で切るので、札は文の中に置かない。行全体がボタンなので、札はリンクにせず、
+            開いた先の政策の動きのカードに札の説明の1行：AiHelp）。
+            段階は、政策の動きの行と同じ印（StageMark）。公募・意見募集は、きょうの状態の札と締切の日付
+            （lib/updates.ts の callState・callDetail。同じ公募の制度の、締切より前の手順の期限も：lib/callProgram.ts）。日付は途中で折らない */}
         {tops.map(({ update: u, text, ai }) => (
           <button className="brief-item" type="button" key={u.id} onClick={() => store.openUpdate(u.id)}>
             <Dot color={model.themeVar(u.theme)} />
             <span className="brief-t">{text}</span>
             <span className="brief-m">
-              <KeepDates text={metaLine([typeInfo(u.type).n, stageText(u, today, callProgram(u, model)), u.ministry])} />
               {ai && <AiTag />}
+              <RowStage u={u} today={today} />
+              <KeepDates text={metaLine([typeInfo(u.type).n, u.ministry])} />
             </span>
           </button>
         ))}
@@ -239,26 +274,29 @@ function WatchBlock({ today }: { today: string }) {
   const sum = store.watchSummary();
   const follow = st.watch.follow;
   const followed = useMemo(() => follow.flatMap(t => pickByTheme(model.updates, t, 1, today)), [model.updates, follow, today]);
-  const rowMeta = (u: UpdateItem): string => metaLine([model.themeName(u.theme), typeInfo(u.type).n, stageText(u, today, callProgram(u, model))]);
+  const rowMeta = (u: UpdateItem): string => metaLine([model.themeName(u.theme), typeInfo(u.type).n]);
   // ウォッチ中の案件・待ち受け・補助金の締切は、そのファイルが届くまで（読めなかったときも）変化を言い切れない
   const needs = watchNeeds(st.watch);
   const unsure = fileWaits(model.data, needs);
   const quiet = unsure.waiting.length > 0 || unsure.failed.length > 0;
   return (
     <section className="home-watch" aria-labelledby="homeWatchH">
-      <h2 className="sec-h" id="homeWatchH">
-        ウォッチ中の動き
-        <small>
+      {/* 見出しの名前は題だけ。補いの一言と「すべて見る」は、見出しの横に置く */}
+      <div className="home-sh">
+        <h2 className="sec-h" id="homeWatchH">
+          ウォッチ中の動き
+        </h2>
+        <p className="home-sh-n">
           {sum.changes.length
             ? `前回見たときからの変化 ・ ${sum.changes.length}件`
             : hasWatches(st.watch)
               ? 'これからの節目と締切'
               : '追いかけたいことを置いておけます'}
-        </small>
+        </p>
         <a className="lnk sec-more" href={routeHref('watch')}>
           すべて見る
         </a>
-      </h2>
+      </div>
       <div className="rows" id="homeWatchRows">
         {sum.changes.length
           ? sum.changes.slice(0, 3).map(c => (
@@ -317,7 +355,10 @@ function WatchBlock({ today }: { today: string }) {
                     {u.title}
                     {aiWritten(u) && <AiTag />}
                   </span>
-                  <span className="row-s">{rowMeta(u)}</span>
+                  <span className="row-s">
+                    <RowStage u={u} today={today} />
+                    {rowMeta(u)}
+                  </span>
                 </button>
               ))}
             </div>
@@ -394,10 +435,12 @@ function AgendaBlock({ today }: { today: string }) {
   const quiet = unsure.waiting.length > 0 || unsure.failed.length > 0;
   return (
     <section className="home-agenda" aria-labelledby="homeAgendaH">
-      <h2 className="sec-h" id="homeAgendaH">
-        締切と予定
-        <small>近い順</small>
-      </h2>
+      <div className="home-sh">
+        <h2 className="sec-h" id="homeAgendaH">
+          締切と予定
+        </h2>
+        <p className="home-sh-n">近い順</p>
+      </div>
       {agenda.rows.length ? (
         <ol className="ag-list">
           {agenda.rows.map(r => {
@@ -473,14 +516,12 @@ function ProjectsFigure({ record }: { record: RunRecords['datasets'] }) {
         <Ic name="layers" />
         事業と支出先
       </h2>
-      {fig.kind === 'failed' ? (
-        <div className="fig-fail" role="alert">
-          <p>事業の数を読み込めませんでした。</p>
-          {record.retry && (
-            <button className="lnk" type="button" onClick={record.retry}>
-              もう一度読み込む
-            </button>
-          )}
+      {fig.kind === 'failed' && record.retry ? (
+        // 読めなかったときは、どの画面とも同じ1行（components/FileNote.tsx の LoadFailed）。置かれていない（404）ときも同じ
+        <LoadFailed what="事業の数" size="line" className="fig-fail" onRetry={record.retry} />
+      ) : fig.kind === 'failed' ? (
+        <div className="fig-fail" role="status">
+          <p>{`${LOAD_FAILED.head('事業の数')}。`}</p>
         </div>
       ) : fig.kind === 'none' ? (
         <div className="fig-fail" role="status">
@@ -498,7 +539,7 @@ function ProjectsFigure({ record }: { record: RunRecords['datasets'] }) {
         <a className="lnk fig-go" href={routeHref('projects')}>
           事業と支出先を見る
         </a>
-        {RS_CREDIT && <SrcLink link={{ name: '出典：行政事業レビュー', url: RS_CREDIT.url }} />}
+        {RS_CREDIT && <SrcOut name="出典：行政事業レビュー" url={RS_CREDIT.url} />}
       </p>
     </section>
   );
@@ -511,7 +552,7 @@ function GrantsFigure({ today }: { today: string }) {
   const waiting = status.state === 'waiting';
   const items = model.data.jgrants.items;
   const n = useMemo(() => grantCounts(items, today), [items, today]);
-  // まだ集めていない（ファイルが置かれていない）・読めなかった、は読み込みが付けた kind で分ける。読めたら、受付中が0件でも0と出す
+  // 読めなかった（置かれていないときも同じ）ときは、どの画面とも同じ1行。読めたら、受付中が0件でも0と出す
   return (
     <section className="panel fig-card" aria-labelledby="homeGrantsH" aria-busy={waiting}>
       <h2 className="fig-h" id="homeGrantsH">
@@ -519,20 +560,7 @@ function GrantsFigure({ today }: { today: string }) {
         制度・補助金
       </h2>
       {status.state === 'missing' ? (
-        <div className="fig-fail" role="status" tabIndex={-1}>
-          <p>{status.file.kind === 'absent' ? '受付中の補助金は、まだ集めていません。' : '受付中の補助金のデータを、読み込めませんでした。'}</p>
-          <button
-            className="lnk"
-            type="button"
-            onClick={e => {
-              // ボタンは読み直しているあいだ消えるので、フォーカスはこの箱に残す
-              e.currentTarget.parentElement?.focus();
-              store.retryFile('jgrants');
-            }}
-          >
-            もう一度読み込む
-          </button>
-        </div>
+        <LoadFailed what="受付中の補助金" size="line" className="fig-fail" onRetry={() => store.retryFile('jgrants')} />
       ) : (
         <p className="fig-n">
           {waiting && <span className="sr">受付中の補助金の数を読み込んでいます</span>}
@@ -558,7 +586,7 @@ function GrantsFigure({ today }: { today: string }) {
         <button className="lnk fig-go" type="button" onClick={() => store.setFindMode('jgrants')}>
           受付中の補助金を見る
         </button>
-        <SrcLink link={{ name: '出典：Jグランツ', url: JGRANTS_PORTAL }} />
+        <SrcOut name="出典：Jグランツ" url={JGRANTS_PORTAL} />
       </p>
     </section>
   );

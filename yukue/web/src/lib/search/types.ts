@@ -4,7 +4,7 @@
  */
 import type { IconName } from '../../components/Icons.tsx';
 import type { Stage } from '../../types.ts';
-import type { CallProgram } from '../updates.ts';
+import type { CallProgram, RowStage } from '../updates.ts';
 
 /** さがす相手の種類。並びは、結果のまとまりを出す既定の順 */
 export const SEARCH_KINDS = ['updates', 'matters', 'programs', 'budget', 'projects', 'payees', 'datasets'] as const;
@@ -56,8 +56,11 @@ export interface SearchHit {
   dateRole?: 'event' | 'deadline' | 'updated';
   /** 行の印（なければ出さない） */
   badge?: HitBadge;
-  /** 段階の目盛り（案件）：全部で n 段階のうち、いまは cur 番目（0始まり）。label はいまの段階の名前 */
-  steps?: { n: number; cur: number; label: string };
+  /**
+   * 段階（追える案件と、段階のある政策の動き）：段階の数、着いた段階、いま立っているところ、いまの段階のことば
+   * （lib/updates.ts の matterStage・updateStage。行の印は components/UpdateBits.tsx の StageMark）。段階の無いものには無い
+   */
+  stage?: RowStage;
   /**
    * 政策の動きのうち、公募・意見募集の段階にあるものの、段階と締切（追える案件は、いまの段階が公募・意見募集のとき、その段階の動きのもの）。
    * きょう受け付けているか・終わったかは、画面が描くときに、きょうの日付で決める
