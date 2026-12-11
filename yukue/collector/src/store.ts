@@ -47,9 +47,15 @@ export function saveState(dataDir: string, state: CollectorState, now: Date): vo
 
 const byNewest = (a: UpdateItem, b: UpdateItem) => b.date.localeCompare(a.date) || b.importance - a.importance || a.id.localeCompare(b.id);
 
-/** 段階や題が変わったか。変わっていれば、AIが整えた文も作り直しの対象にする。 */
-function changed(a: UpdateItem, b: UpdateItem): boolean {
+/** 段階や題が変わったか。変わっていれば、AIが整えた文も作り直しの対象にし、AIによる整形を試した印（enrichChecked）も外す。 */
+function titleOrStageChanged(a: UpdateItem, b: UpdateItem): boolean {
   return (a.originalTitle ?? a.title) !== (b.originalTitle ?? b.title) || a.stage?.label !== b.stage?.label || a.stage?.index !== b.stage?.index;
+}
+
+function withoutEnrichChecked(item: UpdateItem): UpdateItem {
+  const out = { ...item };
+  delete out.enrichChecked;
+  return out;
 }
 
 export interface MergeResult {
@@ -82,6 +88,7 @@ export function carryDerived(old: UpdateItem, next: UpdateItem): UpdateItem {
  * - 人が整えた項目（curated）は常に残し、同じ一次情報を指す収集分は一覧に出さない
  *   ただし国会の議案なら、人が書いた文はそのままに、段階だけを実際の経過に合わせる（shadowed として返す）
  * - 同じIDは上書きするが、最初に見つけた日時と、付けた資料・ポイントは保つ
+ * - AIによる整形を試した印（enrichChecked）は、題と段階が変わらないあいだだけ保つ（変わったら、もう一度試す）
  * - 同じリンクを指す項目は、重要度の高いほうだけ残す
  */
 export function mergeUpdates(prev: UpdateItem[], curated: UpdateItem[], incoming: UpdateItem[], now: Date): MergeResult {
@@ -95,13 +102,14 @@ export function mergeUpdates(prev: UpdateItem[], curated: UpdateItem[], incoming
       byId.set(it.id, it);
       addedIds.push(it.id);
       touched.push(it);
-    } else if (changed(old, it)) {
+    } else if (titleOrStageChanged(old, it)) {
       const next = carryDerived(old, { ...it, firstSeen: old.firstSeen });
       byId.set(it.id, next);
       touched.push(next);
     } else if (old.enriched !== 'ai') {
       // 日付のないフィードの項目が、取りに行くたびに「きょう」へ動かないよう、日付は前のものを保つ
-      byId.set(it.id, carryDerived(old, { ...it, firstSeen: old.firstSeen, date: old.date }));
+      const kept = carryDerived(old, { ...it, firstSeen: old.firstSeen, date: old.date });
+      byId.set(it.id, old.enrichChecked ? { ...kept, enrichChecked: old.enrichChecked } : kept);
     }
   }
   // 同じ法律が「閣議での公布決定」と「国会の議案」の両方から来るので、経過の詳しい議案のほうにまとめる
@@ -275,7 +283,8 @@ export const ROUTINE_ONLY_DAYS = 14;
  * ものが1件以上あり、そのどれもが定例の発表（noise）である情報源。人が書いた動きは数えない。
  * 一覧は定例の発表を7日しか残さない（KEEP_DAYS_NOISE）ので、定例の発表は直近7日の分を見ることになる。
  * 画面の「このサイトについて」も、同じ一覧（updates/latest.json）から、収集の記録の開始の日時を now にして、
- * 同じ決まりで決める（web/src/lib/about.ts の routineOnlyIds）
+ * 同じ決まりで決める（web/src/lib/about.ts の routineOnlyIds。定例の発表だけを届けると登録した情報源は、
+ * 収集の記録の routine の印で除く。収集のまとめは routineOnlyStatuses で除く）
  */
 export function routineOnlySources(items: readonly UpdateItem[], now: Date, days = ROUTINE_ONLY_DAYS): string[] {
   const from = addDays(jstDate(now), -(days - 1));
@@ -290,6 +299,7 @@ export function routineOnlySources(items: readonly UpdateItem[], now: Date, days
 /**
  * 収集のまとめで注意にする情報源：今回取れたのに、直近 ROUTINE_ONLY_DAYS 日に届いたのが定例の発表だけのもの（routineOnlySources）。
  * 発表の場所が変わったのに気づくため。定例の発表だけを届けると登録した情報源（routine）は、そのとおりなので除く
+ * （収集の記録にも routine の印を書くので、画面も同じ情報源を除く）
  */
 export function routineOnlyStatuses(statuses: readonly SourceStatus[], items: readonly UpdateItem[], now: Date, defs: Map<string, ClassifyDef>): SourceStatus[] {
   const ids = new Set(routineOnlySources(items, now));
@@ -346,9 +356,11 @@ export function reclassify(items: UpdateItem[], defs: Map<string, ClassifyDef>):
   const removed: UpdateItem[] = [];
   const out: UpdateItem[] = [];
   for (const item of items) {
-    const next = again(item, defs);
-    if (!next) { removed.push(item); continue; }
-    if (next === item || JSON.stringify(next) === JSON.stringify(item)) { out.push(item); continue; }
+    const made = again(item, defs);
+    if (!made) { removed.push(item); continue; }
+    if (made === item || JSON.stringify(made) === JSON.stringify(item)) { out.push(item); continue; }
+    // 題か段階が変わったら、AIによる整形を試した印は外す（集め直したときと同じ。mergeUpdates）
+    const next = made.enrichChecked && titleOrStageChanged(item, made) ? withoutEnrichChecked(made) : made;
     changed.push(next);
     out.push(next);
   }

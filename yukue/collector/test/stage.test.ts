@@ -130,6 +130,23 @@ test('段階：講演・あいさつ・表敬・会談・視察の知らせに�
   assert.equal(stage('令和8年度補正予算が成立しました', '', '財務省'), '成立');
 });
 
+test('段階：題に会談・視察などがあっても、題が決定・成立・公布を言い切って終わるなら、その決定の発表として読む（軽い知らせにしない）', () => {
+  const of = (title: string) => { const r = c(title, '', '内閣府'); return [r.noise ?? false, r.stage?.label ?? null]; };
+  // 会談や視察は、きっかけとして出てくるだけ。決めたことの発表
+  assert.deepEqual(of('日米首脳会談の成果を踏まえた総合経済対策を閣議決定'), [false, '決定']);
+  assert.deepEqual(of('日米首脳会談の成果を踏まえた総合経済対策の閣議決定について'), [false, '決定']);
+  assert.deepEqual(of('被災地の視察を踏まえた令和8年度補正予算が成立しました。'), [false, '成立']);
+  // 会談のことばが無い同じ発表と、同じ読み方（種類・段階・重さ）
+  assert.deepEqual(c('日米首脳会談の成果を踏まえた総合経済対策を閣議決定', '', '内閣府'), c('総合経済対策を閣議決定', '', '内閣府'));
+  // 題の終わりが出来事（講演・あいさつ・会談）なら、これまでどおり、出来事の知らせ
+  assert.deepEqual(of('「総合経済対策の閣議決定」について、大臣が講演'), [true, null]);
+  assert.deepEqual(of('大臣が補正予算の成立を受けてあいさつ'), [true, null]);
+  assert.deepEqual(of('総合経済対策の閣議決定を受けた日米財務相会談'), [true, null]);
+  // かっこ書きで終わる題と、「不成立」「未成立」は、言い切りとしない
+  assert.deepEqual(of('日米財務相会談について（総合経済対策の閣議決定について）'), [true, null]);
+  assert.deepEqual(of('党首会談でも合意に至らず、令和8年度補正予算は不成立'), [true, null]);
+});
+
 test('段階：補助金は、公募・採択などのことばが言う段階だけ', () => {
   const g = (title: string, summary = '') => classify({ title, summary, ministry: '環境省' });
   assert.deepEqual([g('令和8年度〇〇支援事業補助金の受付について').type, g('令和8年度〇〇支援事業補助金の受付について').stage?.label], ['grant', '公募中'], '題に「公募」がなくても、受付なら公募中');

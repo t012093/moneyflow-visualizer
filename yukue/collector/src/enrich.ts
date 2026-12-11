@@ -173,21 +173,27 @@ export function staleWording(item: UpdateItem, r: EnrichedFields): string | null
 export interface EnrichOptions {
   limit: number;
   minImportance: number;
+  /** AIの文を使わなかった項目に付ける、試した印（enrichChecked）の日時 */
+  now: Date;
   log: (msg: string) => void;
 }
 
 /**
  * 重要度の高い順に、まだ規則のままの項目をAIで整える。失敗した項目はそのまま残す。
  * AIの文に、日がたつと正しくなくなる言い方（staleWording）があるか、説明などが、です・ますで書かれていなければ（plainWording）、
- * その項目はAIの文を使わず、規則で作った題と説明のまま残す。
+ * その項目はAIの文を使わず、規則で作った題と説明のまま残す。このとき、試した印（enrichChecked）を付けて、次の回からは対象にしない
+ * （同じ項目を、収集のたびにAIへ送り直さない。使われない答えの項目が、上限 limit の枠をふさぎ続けない）。題か段階が変われば、
+ * 集め直した項目に印は無いので、もう一度試す（store.ts の mergeUpdates）。通信やAIの失敗と、AIが答えを返さなかったときは、印を付けない（次の回にやり直す）。
  * http には、資料を集める段と共有するページの入れ物（derive/pages.ts の PageCache）も渡せる。同じページは1回の実行で1度だけ取る。
  */
 export async function enrichItems(items: UpdateItem[], enricher: Enricher, http: Pick<PoliteClient, 'get'>, opts: EnrichOptions): Promise<{ items: UpdateItem[]; done: number }> {
   const targets = items
-    .filter(i => i.enriched === 'rules' && !i.noise && i.importance >= opts.minImportance)
+    .filter(i => i.enriched === 'rules' && !i.enrichChecked && !i.noise && i.importance >= opts.minImportance)
     .sort((a, b) => b.date.localeCompare(a.date) || b.importance - a.importance)
     .slice(0, opts.limit);
   const out = new Map(items.map(i => [i.id, i] as const));
+  /** AIの文を使わなかった項目に、試した印を付ける */
+  const keepRules = (item: UpdateItem): void => { out.set(item.id, { ...item, enrichChecked: opts.now.toISOString() }); };
   let done = 0;
   for (const item of targets) {
     try {
@@ -201,11 +207,13 @@ export async function enrichItems(items: UpdateItem[], enricher: Enricher, http:
       const stale = staleWording(item, r);
       if (stale) {
         opts.log(`AIの文に「${stale}」という、日がたつと正しくなくなる書き方があったので、規則で作った題と説明のまま残します: ${item.id}`);
+        keepRules(item);
         continue;
       }
       const plain = plainWording(r);
       if (plain) {
         opts.log(`AIの文「${plain}」が、です・ますで書かれていなかったので、規則で作った題と説明のまま残します: ${item.id}`);
+        keepRules(item);
         continue;
       }
       out.set(item.id, applyEnrichment(item, r));

@@ -9,7 +9,7 @@ import type Anthropic from '@anthropic-ai/sdk';
 import { applyEnrichment, createClaudeEnricher, enrichItems, isReadablePage, mainText, plainWording, staleWording, type Enricher, type EnrichedFields } from '../src/enrich.ts';
 import { PoliteClient } from '../src/http.ts';
 import { grantToItem } from '../src/sources/jgrants.ts';
-import { alike, buildBriefing, mergeUpdates, readArchive, rebuildFromArchive, sameDecision, sameNotice, within, writeArchive } from '../src/store.ts';
+import { alike, buildBriefing, mergeUpdates, readArchive, rebuildFromArchive, reclassify, sameDecision, sameNotice, within, writeArchive } from '../src/store.ts';
 import { addDays } from '../src/text.ts';
 
 const NOW = new Date('2026-11-24T16:00:00Z'); // 日本時間 11月25日
@@ -262,7 +262,7 @@ test('AIの整形：重要度の高い順に上限まで処理し、失敗した
     item({ id: 'mof:done', importance: 90, enriched: 'ai' })
   ];
   const logs: string[] = [];
-  const r = await enrichItems(items, enricher, http, { limit: 5, minImportance: 50, log: m => logs.push(m) });
+  const r = await enrichItems(items, enricher, http, { limit: 5, minImportance: 50, now: NOW, log: m => logs.push(m) });
   assert.equal(r.done, 2);
   assert.deepEqual(r.items.map(i => i.enriched), ['ai', 'rules', 'ai', 'rules', 'rules', 'ai']);
   assert.deepEqual(seen.map(s => s.split('|')[0]), ['mof:hi', 'mof:boom', 'mof:pdf']);
@@ -285,7 +285,7 @@ test('AIの整形：本文を取りに行くのは、国の機関のサイトの
   });
   const texts: string[] = [];
   const enricher: Enricher = { async enrich(_it, text) { texts.push(text); return null; } };
-  await enrichItems([item({ id: 'x:a', importance: 80, links: [{ name: 'よそのサイト', url: 'https://example.com/a.html' }] }), item({ id: 'mof:b', importance: 70 })], enricher, http, { limit: 5, minImportance: 50, log: () => {} });
+  await enrichItems([item({ id: 'x:a', importance: 80, links: [{ name: 'よそのサイト', url: 'https://example.com/a.html' }] }), item({ id: 'mof:b', importance: 70 })], enricher, http, { limit: 5, minImportance: 50, now: NOW, log: () => {} });
   assert.deepEqual(pages, ['https://www.mof.go.jp/mof:b.html']);
   assert.deepEqual(texts, ['', '本文'], 'よそのサイトは取りに行かず、題だけで整える');
 });
@@ -331,9 +331,9 @@ test('AIの整形：AIの文に受付中や年のない締切があれば、規�
   const enricher: Enricher = { async enrich(it) { return { title: '', summary: '', what: '発表からは分かりません', who: '事業者です。', when: '', type: 'grant', theme: 'industry', importance: 60, noise: false, ...answers[it.id] }; } };
   const http = { get: async () => { throw new Error('通信しない'); } };
   const logs: string[] = [];
-  const r = await enrichItems(items, enricher, http, { limit: 5, minImportance: 0, log: m => logs.push(m) });
+  const r = await enrichItems(items, enricher, http, { limit: 5, minImportance: 0, now, log: m => logs.push(m) });
   assert.equal(r.done, 1);
-  assert.deepEqual(r.items.slice(0, 2), items.slice(0, 2), '題・説明・印は、規則で作ったまま');
+  assert.deepEqual(r.items.slice(0, 2), items.slice(0, 2).map(i => ({ ...i, enrichChecked: now.toISOString() })), '題・説明・印は、規則で作ったまま。AIによる整形を試した印だけが付く');
   assert.equal(r.items[0].summary, 'Jグランツに掲載された補助金です。締切は2026年12月15日です。対象地域は全国です。');
   assert.deepEqual([r.items[2].enriched, r.items[2].title, r.items[2].originalTitle], ['ai', 'ある補助金の公募', '令和7年度補正予算 ある補助金（a3）']);
   assert.deepEqual(logs, [
@@ -376,11 +376,76 @@ test('AIの整形：説明と「何が／だれに／いつ」が、です・ま
   };
   const enricher: Enricher = { async enrich(it) { return fields({ type: 'system', importance: 60, ...answers[it.id] }); } };
   const logs: string[] = [];
-  const r = await enrichItems(items, enricher, { get: async () => { throw new Error('通信しない'); } }, { limit: 5, minImportance: 0, log: m => logs.push(m) });
+  const r = await enrichItems(items, enricher, { get: async () => { throw new Error('通信しない'); } }, { limit: 5, minImportance: 0, now: NOW, log: m => logs.push(m) });
   assert.equal(r.done, 1);
-  assert.deepEqual(r.items[0], items[0], '規則で作った題と説明のまま');
+  assert.deepEqual(r.items[0], { ...items[0], enrichChecked: NOW.toISOString() }, '規則で作った題と説明のまま。AIによる整形を試した印だけが付く');
   assert.deepEqual([r.items[1].enriched, r.items[1].summary], ['ai', '基本方針が閣議決定されました。']);
   assert.deepEqual(logs, ['AIの文「基本方針が閣議決定された。」が、です・ますで書かれていなかったので、規則で作った題と説明のまま残します: mof:plain']);
+});
+
+test('AIの整形：AIの文を使わなかった項目には試した印を付け、次の回からはAIへ送らない（上限の枠をふさがない）。失敗と答えなしには付けない', async () => {
+  const fields = (text: Partial<EnrichedFields>): EnrichedFields => ({ title: '題', summary: '', what: '', who: '', when: '', type: 'news', theme: 'other', importance: 60, noise: false, ...text });
+  const items = [
+    item({ id: 'mof:plain', importance: 90 }),
+    item({ id: 'mof:stale', importance: 85 }),
+    item({ id: 'mof:boom', importance: 80 }),
+    item({ id: 'mof:none', importance: 75 }),
+    item({ id: 'mof:later', importance: 70 })
+  ];
+  const sent: string[] = [];
+  const enricher: Enricher = {
+    async enrich(it) {
+      sent.push(it.id);
+      if (it.id === 'mof:plain') return fields({ summary: '基本方針が閣議決定された。' });
+      if (it.id === 'mof:stale') return fields({ title: '補助金、受付中', summary: '補助金の知らせです。' });
+      if (it.id === 'mof:boom') throw new Error('一時的な失敗');
+      if (it.id === 'mof:none') return null;
+      return fields({ summary: '基本方針が閣議決定されました。' });
+    }
+  };
+  const http = { get: async () => { throw new Error('通信しない'); } };
+  // 1回目：上限2件。重要度の高い2件を送り、どちらもAIの文を使わない
+  const first = await enrichItems(items, enricher, http, { limit: 2, minImportance: 50, now: NOW, log: () => {} });
+  assert.deepEqual(sent, ['mof:plain', 'mof:stale']);
+  assert.equal(first.done, 0);
+  assert.deepEqual(first.items.map(i => [i.id, i.enriched, i.enrichChecked ?? null]), [
+    ['mof:plain', 'rules', NOW.toISOString()], ['mof:stale', 'rules', NOW.toISOString()], ['mof:boom', 'rules', null], ['mof:none', 'rules', null], ['mof:later', 'rules', null]
+  ]);
+  // 2回目：印の付いた2件は送らず、枠は次の項目に回る。失敗した項目と、答えの無かった項目には印を付けない
+  sent.length = 0;
+  const later = new Date('2026-11-25T04:00:00Z');
+  const second = await enrichItems(first.items, enricher, http, { limit: 2, minImportance: 50, now: later, log: () => {} });
+  assert.deepEqual(sent, ['mof:boom', 'mof:none']);
+  assert.deepEqual(second.items.map(i => i.enrichChecked ?? null), [NOW.toISOString(), NOW.toISOString(), null, null, null]);
+  // 3回目：失敗した項目と答えの無かった項目は、もう一度送る（印の付いた項目に枠を取られていれば、mof:later には回らない）
+  sent.length = 0;
+  const third = await enrichItems(second.items, enricher, http, { limit: 3, minImportance: 50, now: later, log: () => {} });
+  assert.deepEqual(sent, ['mof:boom', 'mof:none', 'mof:later']);
+  assert.deepEqual([third.done, third.items[4].enriched, third.items[4].enrichChecked ?? null], [1, 'ai', null]);
+});
+
+test('重ね合わせ：AIによる整形を試した印は、題と段階が変わらないあいだは保ち、変わったら外す（もう一度試す）。当て直しでも同じ', () => {
+  const stage = stageOf('system', 1, '検討中');
+  const old = item({ id: 'mof:a', title: '基本方針について', importance: 80, stage, enrichChecked: '2026-11-23T22:00:00.000Z' });
+  const again = item({ id: 'mof:a', title: '基本方針について', importance: 80, stage, firstSeen: NOW.toISOString() });
+  // 集め直した項目には印が無い。題と段階が同じなら、前の印を保つ
+  assert.equal(mergeUpdates([old], [], [again], NOW).items[0].enrichChecked, '2026-11-23T22:00:00.000Z');
+  // 題が変わった・段階が変わった：印は引きつがない
+  assert.equal(mergeUpdates([old], [], [{ ...again, title: '基本方針を決定' }], NOW).items[0].enrichChecked, undefined);
+  assert.equal(mergeUpdates([old], [], [{ ...again, stage: stageOf('system', 2, '閣議決定') }], NOW).items[0].enrichChecked, undefined);
+  // 集め直さなかった項目（今回は届かなかった）は、そのまま
+  assert.equal(mergeUpdates([old], [], [], NOW).items[0].enrichChecked, '2026-11-23T22:00:00.000Z');
+  // 規則の当て直し：段階が変わらなければ印は残り、変われば外れる
+  const defs = new Map([['mof', { ministry: '財務省', boost: 0 }]]);
+  const kept = item({ id: 'mof:b', title: '令和9年度予算の基本方針を閣議決定', enrichChecked: '2026-11-23T22:00:00.000Z' });
+  const first = reclassify([kept], defs).items[0];
+  assert.ok(first.stage, '当て直しで段階が付く');
+  assert.equal(first.enrichChecked, undefined, '段階が変わったので、印は外れる');
+  const marked = { ...first, enrichChecked: '2026-11-24T22:00:00.000Z' };
+  assert.equal(reclassify([marked], defs).items[0].enrichChecked, '2026-11-24T22:00:00.000Z', '変わらなければ、印は残る');
+  const loose = { ...marked, theme: 'other' as const, importance: 1 };
+  const r = reclassify([loose], defs);
+  assert.deepEqual([r.changed.length, r.items[0].enrichChecked], [1, '2026-11-24T22:00:00.000Z'], '題も段階も変わらない直しでは、印は残る');
 });
 
 test('本文の抜き出し', () => {

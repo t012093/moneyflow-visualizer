@@ -66,6 +66,11 @@ export interface UpdateItem {
   noise?: boolean;
   /** だれが整えたか：人（curated）／AI（ai）／規則（rules） */
   enriched: 'curated' | 'ai' | 'rules';
+  /**
+   * AIによる整形を試して、AIの文を使わなかった日時（ISO 8601）。AIの文に、日がたつと正しくなくなる言い方があったか、
+   * です・ますで書かれていなかったとき（enriched は rules のまま）。入っていれば、題か段階が変わるまで、AIによる整形をやり直さない
+   */
+  enrichChecked?: string;
   /** 発表ページに付いていた資料（PDF・Excel など）。多いときは先頭から12件 */
   docs?: DocLink[];
   /** docs を確かめた日時（ISO 8601）。資料がなかったときも入る（取り直さないため） */
@@ -377,6 +382,11 @@ export interface SourceStatus {
    * 記録には成功した取り込みだけが残るので、ok は前回の取り込みの結果、lastOk が最後に取り込んだ日時になる
    */
   refresh?: 'manual';
+  /**
+   * 定例の発表だけを届けると登録した情報源（大臣会見のフィードなど。収集システムの登録の routine）。
+   * 定例の発表しか届いていなくても、そのとおりなので、収集のまとめの注意にも、画面の「定例の発表だけ」にもしない
+   */
+  routine?: true;
   /**
    * 最後に取り込みに成功したあと、手元にある件数（runs/datasets.json だけ）。
    * 行政事業レビューは事業（projects）と支出先の法人（payees）、データの目録はデータセット（datasets）。
