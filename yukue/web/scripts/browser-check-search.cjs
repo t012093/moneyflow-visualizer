@@ -821,6 +821,36 @@ async function run() {
       check(where, '読み込み直す：広げた行数のまま、同じ行が上に', reload4.rows === left4.rows && !!reload4.top && reload4.top.name === left4.top.name && Math.abs(reload4.top.off - left4.top.off) <= 24, { left4, reload4 });
     }
 
+    // 4b. 最初の画面からことばを打って広げ、「戻る」（最初の画面）→「進む」：広げた行数のまま。読み込み直しても同じ。
+    //     さがす画面のままアドレスだけが行き来する。前に自分が書いたアドレスへ「進む」で戻っても、履歴の項目の行数を読む（最初の行数で上書きしない）
+    {
+      const typedHash = '#search/' + encodeURIComponent(WORD);
+      await page.goto(BASE + '#home');
+      await page.waitForSelector('section.view[data-view="home"]');
+      await page.goto(BASE + '#search');
+      await page.waitForSelector('#sxQ');
+      await page.locator('#sxQ').fill(WORD);
+      await page.waitForFunction(h => location.hash === h, typedHash);
+      await page.waitForSelector(`#v-search .sx-g:has(#${id4}) .sx-more`);
+      await page.locator(`#v-search .sx-g:has(#${id4}) .sx-more`).click();
+      await page.waitForFunction(id => document.querySelectorAll(`#v-search .sx-g:has(#${id}) .sx-rows > li`).length > 5, id4);
+      const wide5 = await rowsIn(id4);
+      await frame();
+      await page.goBack();
+      await page.waitForFunction(() => location.hash === '#search' && document.getElementById('sxQ').value === '');
+      await frame();
+      await page.goForward();
+      await page.waitForFunction(h => location.hash === h, typedHash);
+      const sameRows = () => page.waitForFunction(([id, n]) => document.querySelectorAll(`#v-search .sx-g:has(#${id}) .sx-rows > li`).length === n, [id4, wide5], { timeout: 10000 }).catch(() => undefined);
+      await sameRows();
+      check(where, '広げてから、さがす画面のまま「戻る」→「進む」：広げた行数のまま', (await rowsIn(id4)) === wide5, { wide: wide5, now: await rowsIn(id4) });
+      await page.reload();
+      await page.waitForSelector('#v-search .sx-g .sx-gh');
+      await waitLoaded(page);
+      await sameRows();
+      check(where, '「進む」のあと読み込み直す：広げた行数のまま（履歴の項目の行数を消していない）', (await rowsIn(id4)) === wide5, { wide: wide5, now: await rowsIn(id4) });
+    }
+
     // 5. 結果のお金の流れの行（#flow/<項目>）を、キーボードの Enter で開く：画面が図まで動かすので、フォーカスは見えている所（図の枠）。
     //    見出しに置くと、次の Tab でページがいちばん上へ戻ってしまう
     {
