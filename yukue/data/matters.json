@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-11T02:42:10.544Z",
+  "generatedAt": "2026-12-11T10:56:13.708Z",
   "items": [
     {
       "id": "gian:kaku-222-13",
@@ -55,6 +55,10 @@
         {
           "name": "首相官邸 閣議案件",
           "url": "https://www.kantei.go.jp/jp/kakugi/2026/kakugi-2026101301.html#:~:text=%E7%8B%AC%E7%AB%8B%E8%A1%8C%E6%94%BF%E6%B3%95%E4%BA%BA%E3%82%A8%E3%83%8D%E3%83%AB%E3%82%AE%E3%83%BC%E3%83%BB%E9%87%91%E5%B1%9E%E9%89%B1%E7%89%A9%E8%B3%87%E6%BA%90%E6%A9%9F%E6%A7%8B%E6%B3%95%E3%81%AE%E4%B8%80%E9%83%A8%E3%82%92%E6%94%B9%E6%AD%A3%E3%81%99%E3%82%8B%E6%B3%95%E5%BE%8B%E6%A1%88"
+        },
+        {
+          "name": "首相官邸 閣議案件",
+          "url": "https://www.kantei.go.jp/jp/kakugi/2026/kakugi-2026121101.html#:~:text=%E7%8B%AC%E7%AB%8B%E8%A1%8C%E6%94%BF%E6%B3%95%E4%BA%BA%E3%82%A8%E3%83%8D%E3%83%AB%E3%82%AE%E3%83%BC%E3%83%BB%E9%87%91%E5%B1%9E%E9%89%B1%E7%89%A9%E8%B3%87%E6%BA%90%E6%A9%9F%E6%A7%8B%E6%B3%95%E3%81%AE%E4%B8%80%E9%83%A8%E3%82%92%E6%94%B9%E6%AD%A3%E3%81%99%E3%82%8B%E6%B3%95%E5%BE%8B"
         }
       ],
       "updateIds": [
@@ -526,6 +530,10 @@
         {
           "name": "法案の本文",
           "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/honbun/g22205006.htm"
+        },
+        {
+          "name": "首相官邸 閣議案件",
+          "url": "https://www.kantei.go.jp/jp/kakugi/2026/kakugi-2026121101.html#:~:text=%E8%B1%AA%E9%9B%AA%E5%9C%B0%E5%B8%AF%E5%AF%BE%E7%AD%96%E7%89%B9%E5%88%A5%E6%8E%AA%E7%BD%AE%E6%B3%95%E3%81%AE%E4%B8%80%E9%83%A8%E3%82%92%E6%94%B9%E6%AD%A3%E3%81%99%E3%82%8B%E6%B3%95%E5%BE%8B"
         }
       ],
       "updateIds": [
@@ -2252,134 +2260,6 @@
       ],
       "origin": "bill",
       "updatedAt": "2026-11-06"
-    },
-    {
-      "id": "gian:shu-222-1",
-      "title": "就業者の租税及び社会保険料による負担の軽減のために講ずべき措置に関する法律案",
-      "type": "tax",
-      "theme": "whole",
-      "steps": [
-        "要望",
-        "与党大綱",
-        "閣議決定",
-        "国会審議",
-        "成立",
-        "施行"
-      ],
-      "cur": 3,
-      "summary": "衆議院議員提出の法案。10月20日に提出、11月6日に衆議院で否決。いまは本院議了。",
-      "events": [
-        {
-          "date": "2026-10-20",
-          "at": 3,
-          "text": "提出"
-        },
-        {
-          "date": "2026-11-06",
-          "at": 3,
-          "text": "衆議院で否決"
-        }
-      ],
-      "links": [
-        {
-          "name": "衆議院 議案経過",
-          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE36B6.htm"
-        },
-        {
-          "name": "法案の本文",
-          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/honbun/g22205001.htm"
-        }
-      ],
-      "updateIds": [
-        "gian:shu-222-1"
-      ],
-      "origin": "bill",
-      "updatedAt": "2026-11-06"
-    },
-    {
-      "id": "gian:kaku-222-17",
-      "title": "特定タンカーに係る特定賠償義務履行担保契約等に関する特別措置法の一部を改正する法律案",
-      "type": "law",
-      "theme": "other",
-      "steps": [
-        "検討",
-        "閣議決定",
-        "国会審議",
-        "成立",
-        "公布",
-        "施行"
-      ],
-      "cur": 2,
-      "summary": "内閣提出の法案。10月16日に提出、10月30日に衆議院で可決。いまは参議院で審議中。",
-      "events": [
-        {
-          "date": "2026-10-16",
-          "at": 2,
-          "text": "提出"
-        },
-        {
-          "date": "2026-10-30",
-          "at": 2,
-          "text": "衆議院で可決"
-        }
-      ],
-      "links": [
-        {
-          "name": "衆議院 議案経過",
-          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE364E.htm"
-        },
-        {
-          "name": "法案の本文",
-          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/honbun/g22209017.htm"
-        },
-        {
-          "name": "首相官邸 閣議案件",
-          "url": "https://www.kantei.go.jp/jp/kakugi/2026/kakugi-2026101601.html#:~:text=%E7%89%B9%E5%AE%9A%E3%82%BF%E3%83%B3%E3%82%AB%E3%83%BC%E3%81%AB%E4%BF%82%E3%82%8B%E7%89%B9%E5%AE%9A%E8%B3%A0%E5%84%9F%E7%BE%A9%E5%8B%99%E5%B1%A5%E8%A1%8C%E6%8B%85%E4%BF%9D%E5%A5%91%E7%B4%84%E7%AD%89%E3%81%AB%E9%96%A2%E3%81%99%E3%82%8B%E7%89%B9%E5%88%A5%E6%8E%AA%E7%BD%AE%E6%B3%95%E3%81%AE%E4%B8%80%E9%83%A8%E3%82%92%E6%94%B9%E6%AD%A3%E3%81%99%E3%82%8B%E6%B3%95%E5%BE%8B%E6%A1%88"
-        }
-      ],
-      "updateIds": [
-        "gian:kaku-222-17"
-      ],
-      "origin": "bill",
-      "updatedAt": "2026-10-30"
-    },
-    {
-      "id": "gian:san-222-2",
-      "title": "消費税の税率を当分の間の措置として引き下げる等のために講ずべき措置に関する法律案",
-      "type": "tax",
-      "theme": "whole",
-      "steps": [
-        "要望",
-        "与党大綱",
-        "閣議決定",
-        "国会審議",
-        "成立",
-        "施行"
-      ],
-      "cur": 3,
-      "summary": "参議院議員提出の法案。10月30日に提出。いまは参議院で審議中。",
-      "events": [
-        {
-          "date": "2026-10-30",
-          "at": 3,
-          "text": "提出"
-        }
-      ],
-      "links": [
-        {
-          "name": "衆議院 議案経過",
-          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE3762.htm"
-        },
-        {
-          "name": "法案の本文",
-          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/honbun/g22206002.htm"
-        }
-      ],
-      "updateIds": [
-        "gian:san-222-2"
-      ],
-      "origin": "bill",
-      "updatedAt": "2026-10-30"
     },
     {
       "id": "m:r8-hosei1",
