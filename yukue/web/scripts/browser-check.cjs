@@ -4235,49 +4235,60 @@ async function run() {
           const lines = await failedLines();
           check(where, '待ち受けだけのとき：読めなかった1行と「もう一度読み込む」は、画面に1つだけ', lines.length === 1 && lines[0].text.startsWith('ウォッチの案件を読み込めませんでした。') && (await retries()) === 1, { lines, retries: await retries() });
         } else skip(where, '待ち受けだけのとき：読めなかった1行は1つ', '待ち受けの例が出ていない');
-        // 案件を追う（案件のファイルを読めるあいだに、候補から1つ）
+        // 案件を追う（案件のファイルを読めるあいだに、候補から1つ）。追うのは、案件のファイルにしか無い案件（id が動きの id でないもの。
+        // 「令和9年度予算」など）。動きと同じ id の案件（法案）は、ファイルが読めないあいだも、その動きだけの案件としてカードが出る
+        // （lib/matters.ts の matterOf）ので、「この案件の中身を読み込めませんでした」のカードにならず、下の確かめは待ったまま止まる。
+        // 候補の1つめがどちらになるかは、その日のデータで決まる（2026-12-11 は、成立した法案が1つめだった）
         await page.evaluate(() => localStorage.removeItem('yukue.watch'));
         broken = false;
         await page.goto('about:blank');
         await page.goto(BASE + '#watch');
-        await page.locator('#v-watch .w-start button[id^="wa-"]').first().click();
-        await page.waitForFunction(() => (JSON.parse(localStorage.getItem('yukue.watch') || '{}').matters || []).length === 1);
+        await page.waitForSelector('#v-watch .w-start button[id^="wa-"]');
+        const upIds = new Set(data.updates.items.map(u => u.id));
+        const fileOnly = (await page.locator('#v-watch .w-start button[id^="wa-"]').evaluateAll(bs => bs.map(b => b.id))).find(id => !upIds.has(id.slice(3)));
+        if (fileOnly) {
+          await page.locator(`[id="${fileOnly}"]`).click();
+          await page.waitForFunction(() => (JSON.parse(localStorage.getItem('yukue.watch') || '{}').matters || []).length === 1);
+        }
         broken = true;
-        await pointAt();
-        await page.waitForSelector('#v-watch [id^="wm-"].wm-wait .file-note[data-state="failed"]');
-        const lines = await failedLines();
-        const whole = lines.filter(l => !l.card);
-        check(
-          where,
-          '案件を追っているとき：画面全体の1行は1つ（「前回からの変化」に重ねない）、追っている案件のカードには、その中身の1行',
-          whole.length === 1 && whole[0].text.startsWith('ウォッチの案件を読み込めませんでした。') && lines.filter(l => l.card).every(l => l.text.startsWith('この案件の中身を読み込めませんでした。')) && lines.length === 2,
-          lines
-        );
-        // 「前回からの変化」は、数を言い切れない（「—」）わけを、欄の中でも言う（上の節の1行は「この案件」のこととして読めるので）。
-        // その1行は、読めなかったので変化を言い切れないと言うだけで、「もう一度読み込む」のボタンは重ねない（画面全体のボタンは1つ）
-        const dig = await page.evaluate(() => {
-          const d = document.querySelector('#w-digest');
-          if (!d) return null;
-          const buttons = [...d.querySelectorAll('button')].map(b => b.textContent.trim());
-          return {
-            n: ((d.querySelector('.wg-n b') || {}).textContent || '').trim(),
-            notes: [...d.querySelectorAll('.file-note')].map(x => ({ state: x.getAttribute('data-state'), text: x.textContent.trim() })),
-            retry: buttons.filter(t => t.includes('もう一度読み込む')).length,
-            seen: buttons.some(t => t.includes('確認しました'))
-          };
-        });
-        const wholeRetries = await page.locator('#v-watch button', { hasText: 'もう一度読み込む' }).evaluateAll(bs => bs.filter(b => !b.closest('[id^="wm-"]')).length);
-        check(
-          where,
-          '案件を追っているとき：「前回からの変化」が「—」でも、欄の中に、言い切れないわけの1行がある（「確認しました」は出さず、「もう一度読み込む」は重ねない。画面全体のボタンは1つ）',
-          !!dig &&
-            dig.notes.some(x => x.state === 'failed' && x.text.startsWith('ウォッチの案件を読み込めなかったので、前回見たときからの変化を言い切れません。')) &&
-            (dig.n !== '—' || dig.notes.some(x => x.state === 'failed' || x.state === 'waiting')) &&
-            !dig.seen &&
-            dig.retry === 0 &&
-            wholeRetries === 1,
-          { dig, wholeRetries }
-        );
+        if (!fileOnly) skip(where, '案件を追っているとき：画面全体の1行は1つ、追っている案件のカードには、その中身の1行', '候補に、案件のファイルにしか無い案件（動きの id でないもの）が出ていない');
+        else {
+          await pointAt();
+          await page.waitForSelector('#v-watch [id^="wm-"].wm-wait .file-note[data-state="failed"]');
+          const lines = await failedLines();
+          const whole = lines.filter(l => !l.card);
+          check(
+            where,
+            '案件を追っているとき：画面全体の1行は1つ（「前回からの変化」に重ねない）、追っている案件のカードには、その中身の1行',
+            whole.length === 1 && whole[0].text.startsWith('ウォッチの案件を読み込めませんでした。') && lines.filter(l => l.card).every(l => l.text.startsWith('この案件の中身を読み込めませんでした。')) && lines.length === 2,
+            lines
+          );
+          // 「前回からの変化」は、数を言い切れない（「—」）わけを、欄の中でも言う（上の節の1行は「この案件」のこととして読めるので）。
+          // その1行は、読めなかったので変化を言い切れないと言うだけで、「もう一度読み込む」のボタンは重ねない（画面全体のボタンは1つ）
+          const dig = await page.evaluate(() => {
+            const d = document.querySelector('#w-digest');
+            if (!d) return null;
+            const buttons = [...d.querySelectorAll('button')].map(b => b.textContent.trim());
+            return {
+              n: ((d.querySelector('.wg-n b') || {}).textContent || '').trim(),
+              notes: [...d.querySelectorAll('.file-note')].map(x => ({ state: x.getAttribute('data-state'), text: x.textContent.trim() })),
+              retry: buttons.filter(t => t.includes('もう一度読み込む')).length,
+              seen: buttons.some(t => t.includes('確認しました'))
+            };
+          });
+          const wholeRetries = await page.locator('#v-watch button', { hasText: 'もう一度読み込む' }).evaluateAll(bs => bs.filter(b => !b.closest('[id^="wm-"]')).length);
+          check(
+            where,
+            '案件を追っているとき：「前回からの変化」が「—」でも、欄の中に、言い切れないわけの1行がある（「確認しました」は出さず、「もう一度読み込む」は重ねない。画面全体のボタンは1つ）',
+            !!dig &&
+              dig.notes.some(x => x.state === 'failed' && x.text.startsWith('ウォッチの案件を読み込めなかったので、前回見たときからの変化を言い切れません。')) &&
+              (dig.n !== '—' || dig.notes.some(x => x.state === 'failed' || x.state === 'waiting')) &&
+              !dig.seen &&
+              dig.retry === 0 &&
+              wholeRetries === 1,
+            { dig, wholeRetries }
+          );
+        }
         await page.evaluate(() => localStorage.removeItem('yukue.watch'));
       }
     } else check(where, '段階の付いた動きから案件を組み立て、候補を出す', sugg.length > 0 && sameSet(sugg, want), { sugg, want });
