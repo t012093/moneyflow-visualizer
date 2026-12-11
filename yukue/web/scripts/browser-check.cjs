@@ -1143,14 +1143,25 @@ async function run() {
       if (await count('.brief-item')) {
         await page.locator('.brief-item').first().click();
         await page.waitForSelector('section.view[data-view="updates"]');
-        await page.waitForTimeout(700);
-        const open = await page.evaluate(() => {
-          const b = document.querySelector('.up-h[aria-expanded="true"]');
-          if (!b) return null;
-          const r = b.getBoundingClientRect();
-          return { top: r.top, bottom: r.bottom, h: window.innerHeight };
-        });
-        check(where, 'ホームから1件を開くと、その件を開いて見える位置まで動く', !!open && open.bottom > 0 && open.top < open.h, open);
+        // なめらかに動くので、止まるまで待つ。動く長さは、その日の1件めが一覧のどこにあるかで決まる：下のほうにあると、決めた 0.7 秒では
+        // まだ動いている途中で、行の上端が画面の下の端のあたりにある（2026-12-11 のデータでは約 5,900px。測るたびに 576〜999px だった）。
+        // 開いた行が画面の中にあって、位置が続けて同じになったら読む。そうならなければ、待ちきったあとの位置を読む（下の確かめが失敗する）
+        const openRow = () =>
+          page.evaluate(() => {
+            const b = document.querySelector('.up-h[aria-expanded="true"]');
+            if (!b) return null;
+            const r = b.getBoundingClientRect();
+            return { top: r.top, bottom: r.bottom, h: window.innerHeight, y: window.scrollY };
+          });
+        const inView = o => !!o && o.bottom > 0 && o.top < o.h;
+        let open = null;
+        for (let last = null, i = 0; i < 40; i++) {
+          await page.waitForTimeout(150);
+          open = await openRow();
+          if (inView(open) && open.y === last) break;
+          last = open ? open.y : null;
+        }
+        check(where, 'ホームから1件を開くと、その件を開いて見える位置まで動く', inView(open), open);
       }
 
       /* ---------- ウォッチ ---------- */
