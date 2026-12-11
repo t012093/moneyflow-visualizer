@@ -118,10 +118,11 @@ jobs:
   # ビルドした画面を、実際のブラウザー（Chromium）で開いて確かめる：どの画面も横にはみ出さない、
   # コンソールにエラーが出ない、主な操作が進む（yukue/web/scripts/browser-check.cjs）。
   # 外へのリクエストはすべて止めるので、通信はしない。
+  # 6本の確かめを順に走らせて、30分ほどかかる（うち全体の確かめが11〜12分）。30分の上限では、少し遅い日に最後の確かめの途中で打ち切られた。
   browser:
     name: Web in a browser
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
     defaults:
       run:
         working-directory: yukue/web
