@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-12T02:33:39.097Z",
+  "generatedAt": "2026-12-12T11:12:02.161Z",
   "items": [
     {
       "id": "pubcomment:300080361",
@@ -29,6 +29,44 @@
       "sourceId": "pubcomment",
       "firstSeen": "2026-12-12T02:33:39.097Z",
       "importance": 44,
+      "enriched": "rules"
+    },
+    {
+      "id": "mof:1bf2a286b32d",
+      "date": "2026-12-12",
+      "type": "news",
+      "theme": "whole",
+      "title": "片山大臣と南アフリカ共和国のゴドングワナ財務大臣との面会（令和8年12月12日（土））",
+      "summary": "",
+      "ministry": "財務省",
+      "links": [
+        {
+          "name": "財務省",
+          "url": "https://www.mof.go.jp/policy/international_policy/convention/UHC/20261211155009.html"
+        }
+      ],
+      "sourceId": "mof",
+      "firstSeen": "2026-12-12T11:12:02.161Z",
+      "importance": 30,
+      "enriched": "rules"
+    },
+    {
+      "id": "mof:992937dd76f3",
+      "date": "2026-12-12",
+      "type": "news",
+      "theme": "whole",
+      "title": "片山大臣と世界銀行ドナフー専務理事との面会（令和8年12月12日（土））",
+      "summary": "",
+      "ministry": "財務省",
+      "links": [
+        {
+          "name": "財務省",
+          "url": "https://www.mof.go.jp/policy/international_policy/convention/UHC/20261211150851.html"
+        }
+      ],
+      "sourceId": "mof",
+      "firstSeen": "2026-12-12T11:12:02.161Z",
+      "importance": 30,
       "enriched": "rules"
     },
     {
@@ -2049,76 +2087,6 @@
         {
           "name": "厚生労働省",
           "url": "https://www.mhlw.go.jp/stf/seisakunitsuite/bunya/0000121431_00485.html"
-        }
-      ],
-      "sourceId": "mhlw",
-      "firstSeen": "2026-12-12T02:33:39.097Z",
-      "importance": 15,
-      "noise": true,
-      "enriched": "rules"
-    },
-    {
-      "id": "mhlw:455f8851ac56",
-      "date": "2026-12-11",
-      "type": "system",
-      "theme": "social",
-      "title": "第34回キャリアコンサルタント登録制度等に関する検討会（会議資料）",
-      "summary": "",
-      "ministry": "厚生労働省",
-      "stage": {
-        "steps": [
-          "検討",
-          "意見募集",
-          "決定",
-          "開始"
-        ],
-        "index": 0,
-        "label": "検討"
-      },
-      "links": [
-        {
-          "name": "厚生労働省",
-          "url": "https://www.mhlw.go.jp/stf/newpage_78020.html"
-        }
-      ],
-      "sourceId": "mhlw",
-      "firstSeen": "2026-12-12T02:33:39.097Z",
-      "importance": 15,
-      "noise": true,
-      "enriched": "rules"
-    },
-    {
-      "id": "mhlw:4dd2e2f52fba",
-      "date": "2026-12-11",
-      "type": "news",
-      "theme": "social",
-      "title": "採用情報（任期付職員（医師共用試験専門官又は主査）募集情報）",
-      "summary": "",
-      "ministry": "厚生労働省",
-      "links": [
-        {
-          "name": "厚生労働省",
-          "url": "https://www.mhlw.go.jp/stf/kouseiroudoushou/saiyou/ninkituki/ninki-ishikyouyoushikensenmonkan.html"
-        }
-      ],
-      "sourceId": "mhlw",
-      "firstSeen": "2026-12-12T02:33:39.097Z",
-      "importance": 15,
-      "noise": true,
-      "enriched": "rules"
-    },
-    {
-      "id": "mhlw:9f7cd55231c6",
-      "date": "2026-12-11",
-      "type": "news",
-      "theme": "social",
-      "title": "令和8年度リスクコミュニケーション「ゼロから始める！化学物質管理セミナー」の開催について",
-      "summary": "",
-      "ministry": "厚生労働省",
-      "links": [
-        {
-          "name": "厚生労働省",
-          "url": "https://www.mhlw.go.jp/stf/newpage_77424.html"
         }
       ],
       "sourceId": "mhlw",
@@ -4608,6 +4576,25 @@
       ],
       "sourceId": "mof",
       "firstSeen": "2026-12-09T05:51:57.981Z",
+      "importance": 30,
+      "enriched": "rules"
+    },
+    {
+      "id": "mof:e6d56825e06f",
+      "date": "2026-12-08",
+      "type": "news",
+      "theme": "whole",
+      "title": "製造たばこの小売定価の認可",
+      "summary": "",
+      "ministry": "財務省",
+      "links": [
+        {
+          "name": "財務省",
+          "url": "https://www.mof.go.jp/policy/tab_salt/topics/kouriteika.html"
+        }
+      ],
+      "sourceId": "mof",
+      "firstSeen": "2026-12-12T11:12:02.161Z",
       "importance": 30,
       "enriched": "rules"
     },

@@ -1,90 +1,90 @@
 {
   "kantei": {
     "failures": 0,
-    "lastOk": "2026-12-12T02:33:39.097Z"
+    "lastOk": "2026-12-12T11:12:02.161Z"
   },
   "mof": {
     "failures": 0,
-    "lastOk": "2026-12-12T02:33:39.097Z"
+    "lastOk": "2026-12-12T11:12:02.161Z"
   },
   "mhlw": {
     "failures": 0,
-    "lastOk": "2026-12-12T02:33:39.097Z"
+    "lastOk": "2026-12-12T11:12:02.161Z"
   },
   "soumu": {
     "failures": 0,
-    "lastOk": "2026-12-12T02:33:39.097Z"
+    "lastOk": "2026-12-12T11:12:02.161Z"
   },
   "cao": {
     "failures": 0,
-    "lastOk": "2026-12-12T02:33:39.097Z"
+    "lastOk": "2026-12-12T11:12:02.161Z"
   },
   "mext": {
     "failures": 0,
-    "lastOk": "2026-12-12T02:33:39.097Z"
+    "lastOk": "2026-12-12T11:12:02.161Z"
   },
   "mlit": {
     "failures": 0,
-    "lastOk": "2026-12-12T02:33:39.097Z"
+    "lastOk": "2026-12-12T11:12:02.161Z"
   },
   "maff": {
     "failures": 0,
-    "lastOk": "2026-12-12T02:33:39.097Z"
+    "lastOk": "2026-12-12T11:12:02.161Z"
   },
   "fsa": {
     "failures": 0,
-    "lastOk": "2026-12-12T02:33:39.097Z"
+    "lastOk": "2026-12-12T11:12:02.161Z"
   },
   "caa": {
     "failures": 0,
-    "lastOk": "2026-12-12T02:33:39.097Z"
+    "lastOk": "2026-12-12T11:12:02.161Z"
   },
   "digital": {
     "failures": 0,
-    "lastOk": "2026-12-12T02:33:39.097Z"
+    "lastOk": "2026-12-12T11:12:02.161Z"
   },
   "mod": {
     "failures": 0,
-    "lastOk": "2026-12-12T02:33:39.097Z"
+    "lastOk": "2026-12-12T11:12:02.161Z"
   },
   "env": {
     "failures": 0,
-    "lastOk": "2026-12-12T02:33:39.097Z"
+    "lastOk": "2026-12-12T11:12:02.161Z"
   },
   "cfa": {
     "failures": 0,
-    "lastOk": "2026-12-12T02:33:39.097Z"
+    "lastOk": "2026-12-12T11:12:02.161Z"
   },
   "nta": {
-    "failures": 5,
+    "failures": 6,
     "lastOk": "2026-12-09T05:51:57.981Z"
   },
   "moj": {
     "failures": 0,
-    "lastOk": "2026-12-12T02:33:39.097Z"
+    "lastOk": "2026-12-12T11:12:02.161Z"
   },
   "jbaudit": {
     "failures": 0,
-    "lastOk": "2026-12-12T02:33:39.097Z"
+    "lastOk": "2026-12-12T11:12:02.161Z"
   },
   "mlitpress": {
     "failures": 0,
-    "lastOk": "2026-12-12T02:33:39.097Z"
+    "lastOk": "2026-12-12T11:12:02.161Z"
   },
   "pubcomment": {
     "failures": 0,
-    "lastOk": "2026-12-12T02:33:39.097Z"
+    "lastOk": "2026-12-12T11:12:02.161Z"
   },
   "kakugi": {
     "failures": 0,
-    "lastOk": "2026-12-12T02:33:39.097Z"
+    "lastOk": "2026-12-12T11:12:02.161Z"
   },
   "shugiin": {
     "failures": 0,
-    "lastOk": "2026-12-12T02:33:39.097Z"
+    "lastOk": "2026-12-12T11:12:02.161Z"
   },
   "jgrants": {
     "failures": 0,
-    "lastOk": "2026-12-12T02:33:39.097Z"
+    "lastOk": "2026-12-12T11:12:02.161Z"
   }
 }
