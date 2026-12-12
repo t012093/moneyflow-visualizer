@@ -1,6 +1,93 @@
 {
-  "generatedAt": "2026-12-11T10:56:13.708Z",
+  "generatedAt": "2026-12-12T02:33:39.097Z",
   "items": [
+    {
+      "id": "pubcomment:300080361",
+      "date": "2026-12-12",
+      "type": "system",
+      "theme": "other",
+      "title": "「譲渡担保契約及び所有権留保契約に関する法律及び譲渡担保契約及び所有権留保契約に関する法律の施行に伴う関係法律の整備等に関する法律の施行に伴う関係政令の整備等に関する政令案」に関する意見募集について",
+      "summary": "意見募集（パブリック・コメント）の案件です。締切は2027年1月12日です。分野は民事です。",
+      "ministry": "法務省",
+      "stage": {
+        "steps": [
+          "検討",
+          "意見募集",
+          "決定",
+          "開始"
+        ],
+        "index": 1,
+        "label": "意見募集"
+      },
+      "deadline": "2027-01-12",
+      "links": [
+        {
+          "name": "e-Gov パブリック・コメント",
+          "url": "https://public-comment.e-gov.go.jp/servlet/Public?CLASSNAME=PCMMSTDETAIL&id=300080361&Mode=0"
+        }
+      ],
+      "sourceId": "pubcomment",
+      "firstSeen": "2026-12-12T02:33:39.097Z",
+      "importance": 44,
+      "enriched": "rules"
+    },
+    {
+      "id": "kantei:4bf7283b08c8",
+      "date": "2026-12-12",
+      "type": "news",
+      "theme": "other",
+      "title": "高市総理は｢安保関連三文書策定｣に向けた今後の対応についての会見を行いました",
+      "summary": "",
+      "ministry": "首相官邸",
+      "links": [
+        {
+          "name": "首相官邸",
+          "url": "https://www.kantei.go.jp/jp/105/statement/2026/1211kaiken.html"
+        }
+      ],
+      "sourceId": "kantei",
+      "firstSeen": "2026-12-12T02:33:39.097Z",
+      "importance": 29,
+      "enriched": "rules"
+    },
+    {
+      "id": "kantei:826b33e77245",
+      "date": "2026-12-12",
+      "type": "news",
+      "theme": "other",
+      "title": "高市総理は｢安保関連三文書策定｣に向けた今後の対応についての会見を行いました",
+      "summary": "",
+      "ministry": "首相官邸",
+      "links": [
+        {
+          "name": "首相官邸",
+          "url": "https://www.kantei.go.jp/jp/105/actions/202612/11kaiken.html"
+        }
+      ],
+      "sourceId": "kantei",
+      "firstSeen": "2026-12-12T02:33:39.097Z",
+      "importance": 29,
+      "enriched": "rules"
+    },
+    {
+      "id": "kantei:abcbf2e32e93",
+      "date": "2026-12-12",
+      "type": "news",
+      "theme": "other",
+      "title": "高市総理大臣発ガディ・アイゼンコット・イスラエル首相宛祝辞の発出",
+      "summary": "",
+      "ministry": "首相官邸",
+      "links": [
+        {
+          "name": "首相官邸",
+          "url": "https://www.kantei.go.jp/jp/105/discourse/20261211message2.html"
+        }
+      ],
+      "sourceId": "kantei",
+      "firstSeen": "2026-12-12T02:33:39.097Z",
+      "importance": 29,
+      "enriched": "rules"
+    },
     {
       "id": "kantei:f07c02668673",
       "date": "2026-12-12",
@@ -19,6 +106,120 @@
       "firstSeen": "2026-12-11T10:56:13.708Z",
       "importance": 29,
       "enriched": "rules"
+    },
+    {
+      "id": "mhlw:1a25f01e26e2",
+      "date": "2026-12-12",
+      "type": "news",
+      "theme": "social",
+      "title": "日本からCEPI（セピ）に対する新たな拠出について",
+      "summary": "",
+      "ministry": "厚生労働省",
+      "links": [
+        {
+          "name": "厚生労働省",
+          "url": "https://www.mhlw.go.jp/stf/newpage_78018.html"
+        }
+      ],
+      "sourceId": "mhlw",
+      "firstSeen": "2026-12-12T02:33:39.097Z",
+      "importance": 25,
+      "enriched": "rules"
+    },
+    {
+      "id": "kantei:9f126110b8eb",
+      "date": "2026-12-12",
+      "type": "news",
+      "theme": "defense",
+      "title": "高市総理は第6回総合的な国力から安全保障を考える有識者会議を開催しました",
+      "summary": "",
+      "ministry": "首相官邸",
+      "links": [
+        {
+          "name": "首相官邸",
+          "url": "https://www.kantei.go.jp/jp/105/actions/202612/11sougouanzenhosyou.html"
+        }
+      ],
+      "sourceId": "kantei",
+      "firstSeen": "2026-12-12T02:33:39.097Z",
+      "importance": 15,
+      "noise": true,
+      "enriched": "rules"
+    },
+    {
+      "id": "soumu:6fb5a627e7da",
+      "date": "2026-12-12",
+      "type": "system",
+      "theme": "whole",
+      "title": "令和8年度地方財政審議会（10月27日）議事要旨",
+      "summary": "",
+      "ministry": "総務省",
+      "links": [
+        {
+          "name": "総務省",
+          "url": "https://www.soumu.go.jp/main_sosiki/singi/chizai/02zaisei02_04001397_00990.html"
+        }
+      ],
+      "sourceId": "soumu",
+      "firstSeen": "2026-12-12T02:33:39.097Z",
+      "importance": 15,
+      "noise": true,
+      "enriched": "rules"
+    },
+    {
+      "id": "mlitpress:07243e92709d",
+      "date": "2026-12-11",
+      "type": "budget",
+      "theme": "whole",
+      "title": "\"防災・減災対策等強化へ\"48億円配分 ～豪雨災害等への緊急対策に必要な予算を支援します～",
+      "summary": "",
+      "ministry": "国土交通省",
+      "amount": "48億円",
+      "stage": {
+        "steps": [
+          "概算要求",
+          "政府案",
+          "国会審議",
+          "成立",
+          "執行",
+          "決算"
+        ],
+        "index": 4,
+        "label": "執行"
+      },
+      "links": [
+        {
+          "name": "国土交通省",
+          "url": "https://www.mlit.go.jp/report/press/kokudoseisaku09_hh_000199.html"
+        }
+      ],
+      "sourceId": "mlitpress",
+      "firstSeen": "2026-12-12T02:33:39.097Z",
+      "importance": 69,
+      "enriched": "rules",
+      "docsChecked": "2026-12-12T02:33:39.097Z",
+      "docs": [
+        {
+          "title": "報道発表資料",
+          "url": "https://www.mlit.go.jp/report/press/content/002049531.pdf",
+          "kind": "pdf"
+        },
+        {
+          "title": "別添１ 配分箇所一覧表",
+          "url": "https://www.mlit.go.jp/report/press/content/002049532.pdf",
+          "kind": "pdf"
+        },
+        {
+          "title": "別添２ 配分箇所図",
+          "url": "https://www.mlit.go.jp/report/press/content/002049533.pdf",
+          "kind": "pdf"
+        },
+        {
+          "title": "別添３ 防災・減災対策等強化事業推進費の概要",
+          "url": "https://www.mlit.go.jp/report/press/content/002049534.pdf",
+          "kind": "pdf"
+        }
+      ]
     },
     {
       "id": "mhlw:1b41b1b81a35",
@@ -50,7 +251,6 @@
       "firstSeen": "2026-12-11T10:56:13.708Z",
       "importance": 63,
       "enriched": "rules",
-      "docsChecked": "2026-12-11T10:56:13.708Z",
       "docs": [
         {
           "title": "政策ごとの決算との対応について(総括表)",
@@ -82,7 +282,8 @@
           "url": "https://www.mhlw.go.jp/wp/yosan/other/r07/dl/06kessan.pdf",
           "kind": "pdf"
         }
-      ]
+      ],
+      "docsChecked": "2026-12-11T10:56:13.708Z"
     },
     {
       "id": "kakugi:2026121101:204bdae35223",
@@ -487,6 +688,36 @@
       "enriched": "rules"
     },
     {
+      "id": "pubcomment:155260942",
+      "date": "2026-12-11",
+      "type": "system",
+      "theme": "infra",
+      "title": "道路運送車両法施行規則の一部を改正する省令案に関する意見募集について",
+      "summary": "意見募集（パブリック・コメント）の案件です。締切は2027年1月11日です。分野は陸運です。",
+      "ministry": "国土交通省",
+      "stage": {
+        "steps": [
+          "検討",
+          "意見募集",
+          "決定",
+          "開始"
+        ],
+        "index": 1,
+        "label": "意見募集"
+      },
+      "deadline": "2027-01-11",
+      "links": [
+        {
+          "name": "e-Gov パブリック・コメント",
+          "url": "https://public-comment.e-gov.go.jp/servlet/Public?CLASSNAME=PCMMSTDETAIL&id=155260942&Mode=0"
+        }
+      ],
+      "sourceId": "pubcomment",
+      "firstSeen": "2026-12-12T02:33:39.097Z",
+      "importance": 44,
+      "enriched": "rules"
+    },
+    {
       "id": "pubcomment:185001518",
       "date": "2026-12-11",
       "type": "system",
@@ -517,6 +748,36 @@
       "enriched": "rules"
     },
     {
+      "id": "pubcomment:495260288",
+      "date": "2026-12-11",
+      "type": "system",
+      "theme": "social",
+      "title": "指定居宅サービス等の事業の人員、設備及び運営に関する基準等の一部を改正する省令案に関する意見募集について",
+      "summary": "意見募集（パブリック・コメント）の案件です。締切は2027年1月10日です。分野は社会福祉です。",
+      "ministry": "厚生労働省",
+      "stage": {
+        "steps": [
+          "検討",
+          "意見募集",
+          "決定",
+          "開始"
+        ],
+        "index": 1,
+        "label": "意見募集"
+      },
+      "deadline": "2027-01-10",
+      "links": [
+        {
+          "name": "e-Gov パブリック・コメント",
+          "url": "https://public-comment.e-gov.go.jp/servlet/Public?CLASSNAME=PCMMSTDETAIL&id=495260288&Mode=0"
+        }
+      ],
+      "sourceId": "pubcomment",
+      "firstSeen": "2026-12-12T02:33:39.097Z",
+      "importance": 44,
+      "enriched": "rules"
+    },
+    {
       "id": "pubcomment:495260298",
       "date": "2026-12-11",
       "type": "system",
@@ -543,6 +804,66 @@
       ],
       "sourceId": "pubcomment",
       "firstSeen": "2026-12-11T02:42:10.544Z",
+      "importance": 44,
+      "enriched": "rules"
+    },
+    {
+      "id": "pubcomment:495260299",
+      "date": "2026-12-11",
+      "type": "system",
+      "theme": "social",
+      "title": "指定登録施設介護支援等の事業の人員及び運営並びに指定登録施設介護予防支援等に係る介護予防のための効果的な支援の方法に関する基準（仮称）案に関する御意見の募集について",
+      "summary": "意見募集（パブリック・コメント）の案件です。締切は2027年1月10日です。分野は社会福祉です。",
+      "ministry": "厚生労働省",
+      "stage": {
+        "steps": [
+          "検討",
+          "意見募集",
+          "決定",
+          "開始"
+        ],
+        "index": 1,
+        "label": "意見募集"
+      },
+      "deadline": "2027-01-10",
+      "links": [
+        {
+          "name": "e-Gov パブリック・コメント",
+          "url": "https://public-comment.e-gov.go.jp/servlet/Public?CLASSNAME=PCMMSTDETAIL&id=495260299&Mode=0"
+        }
+      ],
+      "sourceId": "pubcomment",
+      "firstSeen": "2026-12-12T02:33:39.097Z",
+      "importance": 44,
+      "enriched": "rules"
+    },
+    {
+      "id": "pubcomment:495260301",
+      "date": "2026-12-11",
+      "type": "system",
+      "theme": "social",
+      "title": "高齢者の医療の確保に関する法律による保険者の前期高齢者交付金等の額の算定等に関する省令の一部を改正する省令案に関する意見募集について",
+      "summary": "意見募集（パブリック・コメント）の案件です。締切は2027年1月11日です。分野は社会保険です。",
+      "ministry": "厚生労働省",
+      "stage": {
+        "steps": [
+          "検討",
+          "意見募集",
+          "決定",
+          "開始"
+        ],
+        "index": 1,
+        "label": "意見募集"
+      },
+      "deadline": "2027-01-11",
+      "links": [
+        {
+          "name": "e-Gov パブリック・コメント",
+          "url": "https://public-comment.e-gov.go.jp/servlet/Public?CLASSNAME=PCMMSTDETAIL&id=495260301&Mode=0"
+        }
+      ],
+      "sourceId": "pubcomment",
+      "firstSeen": "2026-12-12T02:33:39.097Z",
       "importance": 44,
       "enriched": "rules"
     },
@@ -603,6 +924,66 @@
       ],
       "sourceId": "pubcomment",
       "firstSeen": "2026-12-11T02:42:10.544Z",
+      "importance": 44,
+      "enriched": "rules"
+    },
+    {
+      "id": "pubcomment:595320131",
+      "date": "2026-12-11",
+      "type": "system",
+      "theme": "industry",
+      "title": "発電用火力設備の技術基準の解釈の一部を改正する規程",
+      "summary": "意見募集（パブリック・コメント）の案件です。締切は2027年1月9日です。分野は工業です。",
+      "ministry": "経済産業省",
+      "stage": {
+        "steps": [
+          "検討",
+          "意見募集",
+          "決定",
+          "開始"
+        ],
+        "index": 1,
+        "label": "意見募集"
+      },
+      "deadline": "2027-01-09",
+      "links": [
+        {
+          "name": "e-Gov パブリック・コメント",
+          "url": "https://public-comment.e-gov.go.jp/servlet/Public?CLASSNAME=PCMMSTDETAIL&id=595320131&Mode=0"
+        }
+      ],
+      "sourceId": "pubcomment",
+      "firstSeen": "2026-12-12T02:33:39.097Z",
+      "importance": 44,
+      "enriched": "rules"
+    },
+    {
+      "id": "pubcomment:620340108",
+      "date": "2026-12-11",
+      "type": "system",
+      "theme": "industry",
+      "title": "「電気事業法に基づく経済産業大臣の処分に係る審査基準等の一部を改正する訓令​（案）」に対する意見の募集について",
+      "summary": "意見募集（パブリック・コメント）の案件です。締切は2027年1月10日です。分野は工業です。",
+      "ministry": "資源エネルギー庁",
+      "stage": {
+        "steps": [
+          "検討",
+          "意見募集",
+          "決定",
+          "開始"
+        ],
+        "index": 1,
+        "label": "意見募集"
+      },
+      "deadline": "2027-01-10",
+      "links": [
+        {
+          "name": "e-Gov パブリック・コメント",
+          "url": "https://public-comment.e-gov.go.jp/servlet/Public?CLASSNAME=PCMMSTDETAIL&id=620340108&Mode=0"
+        }
+      ],
+      "sourceId": "pubcomment",
+      "firstSeen": "2026-12-12T02:33:39.097Z",
       "importance": 44,
       "enriched": "rules"
     },
@@ -698,6 +1079,92 @@
       "enriched": "rules",
       "section": "政令",
       "mark": "決定"
+    },
+    {
+      "id": "mlitpress:848d016f2fee",
+      "date": "2026-12-11",
+      "type": "system",
+      "theme": "infra",
+      "title": "広島平和記念都市建設事業進捗状況報告書等の国会報告について",
+      "summary": "",
+      "ministry": "国土交通省",
+      "links": [
+        {
+          "name": "国土交通省",
+          "url": "https://www.mlit.go.jp/report/press/toshi07_hh_000304.html"
+        }
+      ],
+      "sourceId": "mlitpress",
+      "firstSeen": "2026-12-12T02:33:39.097Z",
+      "importance": 40,
+      "enriched": "rules"
+    },
+    {
+      "id": "mlitpress:be67edb73ba8",
+      "date": "2026-12-11",
+      "type": "system",
+      "theme": "infra",
+      "title": "建築分野におけるBIMの推進等を議論します ～第26回建築BIM環境整備部会を開催～",
+      "summary": "",
+      "ministry": "国土交通省",
+      "links": [
+        {
+          "name": "国土交通省",
+          "url": "https://www.mlit.go.jp/report/press/house05_hh_001172.html"
+        }
+      ],
+      "sourceId": "mlitpress",
+      "firstSeen": "2026-12-12T02:33:39.097Z",
+      "importance": 40,
+      "enriched": "rules"
+    },
+    {
+      "id": "mlitpress:cfa05ff8fec4",
+      "date": "2026-12-11",
+      "type": "system",
+      "theme": "infra",
+      "title": "木曽川水系における水資源開発基本計画等の変更について審議します ～需要主導型の水資源開発の促進からリスク管理型の水の安定供給へ～",
+      "summary": "",
+      "ministry": "国土交通省",
+      "links": [
+        {
+          "name": "国土交通省",
+          "url": "https://www.mlit.go.jp/report/press/water02_hh_000216.html"
+        }
+      ],
+      "sourceId": "mlitpress",
+      "firstSeen": "2026-12-12T02:33:39.097Z",
+      "importance": 40,
+      "enriched": "rules"
+    },
+    {
+      "id": "mlitpress:e5d72e1ffac1",
+      "date": "2026-12-11",
+      "type": "system",
+      "theme": "infra",
+      "title": "国道（国管理）の維持管理等に関する検討会を開催します ～道路陥没対策を踏まえた維持管理の見直しに向けて議論～",
+      "summary": "",
+      "ministry": "国土交通省",
+      "stage": {
+        "steps": [
+          "検討",
+          "意見募集",
+          "決定",
+          "開始"
+        ],
+        "index": 0,
+        "label": "検討"
+      },
+      "links": [
+        {
+          "name": "国土交通省",
+          "url": "https://www.mlit.go.jp/report/press/road01_hh_002180.html"
+        }
+      ],
+      "sourceId": "mlitpress",
+      "firstSeen": "2026-12-12T02:33:39.097Z",
+      "importance": 40,
+      "enriched": "rules"
     },
     {
       "id": "soumu:514956cc289e",
@@ -1223,6 +1690,177 @@
       "enriched": "rules"
     },
     {
+      "id": "mlitpress:098384689ccc",
+      "date": "2026-12-11",
+      "type": "news",
+      "theme": "infra",
+      "title": "第8回日ASEAN スマートシティ・ネットワーク ハイレベル会合の結果概要 ～我が国のスマートシティ海外展開に向けた国際会議を滋賀県大津市で開催～",
+      "summary": "",
+      "ministry": "国土交通省",
+      "links": [
+        {
+          "name": "国土交通省",
+          "url": "https://www.mlit.go.jp/report/press/sogo07_hh_000829.html"
+        }
+      ],
+      "sourceId": "mlitpress",
+      "firstSeen": "2026-12-12T02:33:39.097Z",
+      "importance": 25,
+      "enriched": "rules"
+    },
+    {
+      "id": "mlitpress:119cbf57fcf4",
+      "date": "2026-12-11",
+      "type": "news",
+      "theme": "infra",
+      "title": "リコールの届出について（MUTT MUTT 250 HILTS 他）",
+      "summary": "",
+      "ministry": "国土交通省",
+      "links": [
+        {
+          "name": "国土交通省",
+          "url": "https://www.mlit.go.jp/report/press/jidosha08_hh_005920.html"
+        }
+      ],
+      "sourceId": "mlitpress",
+      "firstSeen": "2026-12-12T02:33:39.097Z",
+      "importance": 25,
+      "enriched": "rules"
+    },
+    {
+      "id": "mlitpress:23b50be430dd",
+      "date": "2026-12-11",
+      "type": "news",
+      "theme": "infra",
+      "title": "「国際物流の多元化・強靱化に向けた実証輸送」の参加事業者を選定しました ～新たな国際物流ルートの開発や既存の成果を発展・進化させるため、実証輸送を行います～",
+      "summary": "",
+      "ministry": "国土交通省",
+      "links": [
+        {
+          "name": "国土交通省",
+          "url": "https://www.mlit.go.jp/report/press/tokatsu01_hh_001053.html"
+        }
+      ],
+      "sourceId": "mlitpress",
+      "firstSeen": "2026-12-12T02:33:39.097Z",
+      "importance": 25,
+      "enriched": "rules"
+    },
+    {
+      "id": "mlitpress:3b536623d366",
+      "date": "2026-12-11",
+      "type": "news",
+      "theme": "infra",
+      "title": "東京湾アクアラインにおけるETC時間帯別料金の社会実験内容を令和9年4月から変更します ～社会実験を継続のうえ、料金を見直し～",
+      "summary": "",
+      "ministry": "国土交通省",
+      "links": [
+        {
+          "name": "国土交通省",
+          "url": "https://www.mlit.go.jp/report/press/road01_hh_002179.html"
+        }
+      ],
+      "sourceId": "mlitpress",
+      "firstSeen": "2026-12-12T02:33:39.097Z",
+      "importance": 25,
+      "enriched": "rules"
+    },
+    {
+      "id": "mlitpress:72182f4b9e95",
+      "date": "2026-12-11",
+      "type": "news",
+      "theme": "infra",
+      "title": "リコールの届出について（日立 ZC220P-6 他）",
+      "summary": "",
+      "ministry": "国土交通省",
+      "links": [
+        {
+          "name": "国土交通省",
+          "url": "https://www.mlit.go.jp/report/press/jidosha08_hh_005919.html"
+        }
+      ],
+      "sourceId": "mlitpress",
+      "firstSeen": "2026-12-12T02:33:39.097Z",
+      "importance": 25,
+      "enriched": "rules"
+    },
+    {
+      "id": "mlitpress:77342a37d997",
+      "date": "2026-12-11",
+      "type": "news",
+      "theme": "infra",
+      "title": "今後の水災害対策等について有識者からご意見を頂いて議論します ～「第3回 水災害調査・対策検討委員会」の開催～",
+      "summary": "",
+      "ministry": "国土交通省",
+      "links": [
+        {
+          "name": "国土交通省",
+          "url": "https://www.mlit.go.jp/report/press/mizukokudo03_hh_001375.html"
+        }
+      ],
+      "sourceId": "mlitpress",
+      "firstSeen": "2026-12-12T02:33:39.097Z",
+      "importance": 25,
+      "enriched": "rules"
+    },
+    {
+      "id": "mlitpress:7e6c1fee8754",
+      "date": "2026-12-11",
+      "type": "news",
+      "theme": "infra",
+      "title": "「夜間の運行における安全確保」及び「緊急停車時の適切な対応」等の重要性 ～大型乗合バスの追突事故から得た教訓～",
+      "summary": "",
+      "ministry": "国土交通省",
+      "links": [
+        {
+          "name": "国土交通省",
+          "url": "https://www.mlit.go.jp/report/press/jidosha02_hh_000784.html"
+        }
+      ],
+      "sourceId": "mlitpress",
+      "firstSeen": "2026-12-12T02:33:39.097Z",
+      "importance": 25,
+      "enriched": "rules"
+    },
+    {
+      "id": "mlitpress:9eb2a6b2c69c",
+      "date": "2026-12-11",
+      "type": "news",
+      "theme": "infra",
+      "title": "不動産価格指数（ 令和8年8月・令和8年第2四半期分）を公表 ～不動産価格指数、住宅は前月比1.9％減少、商業用は前期比0.4％増加～",
+      "summary": "",
+      "ministry": "国土交通省",
+      "links": [
+        {
+          "name": "国土交通省",
+          "url": "https://www.mlit.go.jp/report/press/tochi_fudousan_kensetsugyo05_hh_000001_00284.html"
+        }
+      ],
+      "sourceId": "mlitpress",
+      "firstSeen": "2026-12-12T02:33:39.097Z",
+      "importance": 25,
+      "enriched": "rules"
+    },
+    {
+      "id": "mlitpress:dc6ea549a3d4",
+      "date": "2026-12-11",
+      "type": "news",
+      "theme": "infra",
+      "title": "第49回「全日本中学生水の作文コンクール」の募集開始！ ～中学生のみなさん！大切な「水」への思いをつづってみませんか？～",
+      "summary": "",
+      "ministry": "国土交通省",
+      "links": [
+        {
+          "name": "国土交通省",
+          "url": "https://www.mlit.go.jp/report/press/water01_hh_000195.html"
+        }
+      ],
+      "sourceId": "mlitpress",
+      "firstSeen": "2026-12-12T02:33:39.097Z",
+      "importance": 25,
+      "enriched": "rules"
+    },
+    {
       "id": "mod:a2b21c4c77f9",
       "date": "2026-12-11",
       "type": "news",
@@ -1378,6 +2016,116 @@
       "enriched": "rules",
       "section": "政令",
       "mark": "決定"
+    },
+    {
+      "id": "mhlw:3a884a5826ea",
+      "date": "2026-12-11",
+      "type": "news",
+      "theme": "social",
+      "title": "「第12回電子処方箋等検討ワーキンググループ」を開催します（開催案内）",
+      "summary": "",
+      "ministry": "厚生労働省",
+      "links": [
+        {
+          "name": "厚生労働省",
+          "url": "https://www.mhlw.go.jp/stf/newpage_77876.html"
+        }
+      ],
+      "sourceId": "mhlw",
+      "firstSeen": "2026-12-12T02:33:39.097Z",
+      "importance": 15,
+      "noise": true,
+      "enriched": "rules"
+    },
+    {
+      "id": "mhlw:43bbd8684f7d",
+      "date": "2026-12-11",
+      "type": "news",
+      "theme": "social",
+      "title": "新型コロナウイルス感染症に関する報道発表資料を更新しました",
+      "summary": "",
+      "ministry": "厚生労働省",
+      "links": [
+        {
+          "name": "厚生労働省",
+          "url": "https://www.mhlw.go.jp/stf/seisakunitsuite/bunya/0000121431_00485.html"
+        }
+      ],
+      "sourceId": "mhlw",
+      "firstSeen": "2026-12-12T02:33:39.097Z",
+      "importance": 15,
+      "noise": true,
+      "enriched": "rules"
+    },
+    {
+      "id": "mhlw:455f8851ac56",
+      "date": "2026-12-11",
+      "type": "system",
+      "theme": "social",
+      "title": "第34回キャリアコンサルタント登録制度等に関する検討会（会議資料）",
+      "summary": "",
+      "ministry": "厚生労働省",
+      "stage": {
+        "steps": [
+          "検討",
+          "意見募集",
+          "決定",
+          "開始"
+        ],
+        "index": 0,
+        "label": "検討"
+      },
+      "links": [
+        {
+          "name": "厚生労働省",
+          "url": "https://www.mhlw.go.jp/stf/newpage_78020.html"
+        }
+      ],
+      "sourceId": "mhlw",
+      "firstSeen": "2026-12-12T02:33:39.097Z",
+      "importance": 15,
+      "noise": true,
+      "enriched": "rules"
+    },
+    {
+      "id": "mhlw:4dd2e2f52fba",
+      "date": "2026-12-11",
+      "type": "news",
+      "theme": "social",
+      "title": "採用情報（任期付職員（医師共用試験専門官又は主査）募集情報）",
+      "summary": "",
+      "ministry": "厚生労働省",
+      "links": [
+        {
+          "name": "厚生労働省",
+          "url": "https://www.mhlw.go.jp/stf/kouseiroudoushou/saiyou/ninkituki/ninki-ishikyouyoushikensenmonkan.html"
+        }
+      ],
+      "sourceId": "mhlw",
+      "firstSeen": "2026-12-12T02:33:39.097Z",
+      "importance": 15,
+      "noise": true,
+      "enriched": "rules"
+    },
+    {
+      "id": "mhlw:9f7cd55231c6",
+      "date": "2026-12-11",
+      "type": "news",
+      "theme": "social",
+      "title": "令和8年度リスクコミュニケーション「ゼロから始める！化学物質管理セミナー」の開催について",
+      "summary": "",
+      "ministry": "厚生労働省",
+      "links": [
+        {
+          "name": "厚生労働省",
+          "url": "https://www.mhlw.go.jp/stf/newpage_77424.html"
+        }
+      ],
+      "sourceId": "mhlw",
+      "firstSeen": "2026-12-12T02:33:39.097Z",
+      "importance": 15,
+      "noise": true,
+      "enriched": "rules"
     },
     {
       "id": "mof:0765e7e095bd",
@@ -1800,6 +2548,64 @@
       ],
       "sourceId": "mhlw",
       "firstSeen": "2026-12-10T09:44:10.869Z",
+      "importance": 40,
+      "enriched": "rules"
+    },
+    {
+      "id": "mlitpress:0e8ed43e9883",
+      "date": "2026-12-10",
+      "type": "system",
+      "theme": "infra",
+      "title": "公共交通機関のバリアフリー整備のあり方について議論します ～「令和8年度第1回公共交通機関のバリアフリー基準等に関する検討会」の開催～",
+      "summary": "",
+      "ministry": "国土交通省",
+      "stage": {
+        "steps": [
+          "検討",
+          "意見募集",
+          "決定",
+          "開始"
+        ],
+        "index": 0,
+        "label": "検討"
+      },
+      "links": [
+        {
+          "name": "国土交通省",
+          "url": "https://www.mlit.go.jp/report/press/sogo09_hh_000450.html"
+        }
+      ],
+      "sourceId": "mlitpress",
+      "firstSeen": "2026-12-12T02:33:39.097Z",
+      "importance": 40,
+      "enriched": "rules"
+    },
+    {
+      "id": "mlitpress:ebce820a54e4",
+      "date": "2026-12-10",
+      "type": "system",
+      "theme": "infra",
+      "title": "住宅の買主が安心して取引できる環境整備と消費者保護の充実のあり方を議論します ～「住宅瑕疵担保履行制度をはじめとした住宅取引における消費者保護のあり方検討ワーキンググループ」（第2回）の開催～",
+      "summary": "",
+      "ministry": "国土交通省",
+      "stage": {
+        "steps": [
+          "検討",
+          "意見募集",
+          "決定",
+          "開始"
+        ],
+        "index": 0,
+        "label": "検討"
+      },
+      "links": [
+        {
+          "name": "国土交通省",
+          "url": "https://www.mlit.go.jp/report/press/house04_hh_001383.html"
+        }
+      ],
+      "sourceId": "mlitpress",
+      "firstSeen": "2026-12-12T02:33:39.097Z",
       "importance": 40,
       "enriched": "rules"
     },
@@ -2323,6 +3129,177 @@
       ],
       "sourceId": "mhlw",
       "firstSeen": "2026-12-10T09:44:10.869Z",
+      "importance": 25,
+      "enriched": "rules"
+    },
+    {
+      "id": "mlitpress:1d66cfdc89ee",
+      "date": "2026-12-10",
+      "type": "news",
+      "theme": "infra",
+      "title": "リコールの届出について（ボルボ ボルボ EX30 他）",
+      "summary": "",
+      "ministry": "国土交通省",
+      "links": [
+        {
+          "name": "国土交通省",
+          "url": "https://www.mlit.go.jp/report/press/jidosha08_hh_005917.html"
+        }
+      ],
+      "sourceId": "mlitpress",
+      "firstSeen": "2026-12-12T02:33:39.097Z",
+      "importance": 25,
+      "enriched": "rules"
+    },
+    {
+      "id": "mlitpress:478a622976c1",
+      "date": "2026-12-10",
+      "type": "news",
+      "theme": "infra",
+      "title": "リコールの届出について（マツダ RX-8 他）",
+      "summary": "",
+      "ministry": "国土交通省",
+      "links": [
+        {
+          "name": "国土交通省",
+          "url": "https://www.mlit.go.jp/report/press/jidosha08_hh_005918.html"
+        }
+      ],
+      "sourceId": "mlitpress",
+      "firstSeen": "2026-12-12T02:33:39.097Z",
+      "importance": 25,
+      "enriched": "rules"
+    },
+    {
+      "id": "mlitpress:823c3dbc9935",
+      "date": "2026-12-10",
+      "type": "news",
+      "theme": "infra",
+      "title": "リコールの届出について（ホンダ CBR600RR）",
+      "summary": "",
+      "ministry": "国土交通省",
+      "links": [
+        {
+          "name": "国土交通省",
+          "url": "https://www.mlit.go.jp/report/press/jidosha08_hh_005914.html"
+        }
+      ],
+      "sourceId": "mlitpress",
+      "firstSeen": "2026-12-12T02:33:39.097Z",
+      "importance": 25,
+      "enriched": "rules"
+    },
+    {
+      "id": "mlitpress:83caf857d1f4",
+      "date": "2026-12-10",
+      "type": "news",
+      "theme": "infra",
+      "title": "リコールの届出について（ホンダ Rebel 1100 他）",
+      "summary": "",
+      "ministry": "国土交通省",
+      "links": [
+        {
+          "name": "国土交通省",
+          "url": "https://www.mlit.go.jp/report/press/jidosha08_hh_005913.html"
+        }
+      ],
+      "sourceId": "mlitpress",
+      "firstSeen": "2026-12-12T02:33:39.097Z",
+      "importance": 25,
+      "enriched": "rules"
+    },
+    {
+      "id": "mlitpress:aa70ba1a5df6",
+      "date": "2026-12-10",
+      "type": "news",
+      "theme": "infra",
+      "title": "リコールの届出について（ホンダ NC750X 他）",
+      "summary": "",
+      "ministry": "国土交通省",
+      "links": [
+        {
+          "name": "国土交通省",
+          "url": "https://www.mlit.go.jp/report/press/jidosha08_hh_005915.html"
+        }
+      ],
+      "sourceId": "mlitpress",
+      "firstSeen": "2026-12-12T02:33:39.097Z",
+      "importance": 25,
+      "enriched": "rules"
+    },
+    {
+      "id": "mlitpress:b21a97a4753a",
+      "date": "2026-12-10",
+      "type": "news",
+      "theme": "infra",
+      "title": "リコールの届出について（ホンダ N-BOX 他）",
+      "summary": "",
+      "ministry": "国土交通省",
+      "links": [
+        {
+          "name": "国土交通省",
+          "url": "https://www.mlit.go.jp/report/press/jidosha08_hh_005916.html"
+        }
+      ],
+      "sourceId": "mlitpress",
+      "firstSeen": "2026-12-12T02:33:39.097Z",
+      "importance": 25,
+      "enriched": "rules"
+    },
+    {
+      "id": "mlitpress:b66ab449de9f",
+      "date": "2026-12-10",
+      "type": "news",
+      "theme": "infra",
+      "title": "官民マッチングで「みなと緑地PPP」の案件形成を促進 ～横浜でみなと緑地PPP 意見交換会を開催～",
+      "summary": "",
+      "ministry": "国土交通省",
+      "links": [
+        {
+          "name": "国土交通省",
+          "url": "https://www.mlit.go.jp/report/press/port04_hh_000577.html"
+        }
+      ],
+      "sourceId": "mlitpress",
+      "firstSeen": "2026-12-12T02:33:39.097Z",
+      "importance": 25,
+      "enriched": "rules"
+    },
+    {
+      "id": "mlitpress:c9c4a1e94e9e",
+      "date": "2026-12-10",
+      "type": "news",
+      "theme": "industry",
+      "title": "自動運航船・原子力商船の国際的な安全ルール整備が前進 ～国際海事機関（IMO）第112回海上安全委員会（MSC 112）が開催されます～",
+      "summary": "",
+      "ministry": "国土交通省",
+      "links": [
+        {
+          "name": "国土交通省",
+          "url": "https://www.mlit.go.jp/report/press/kaiji06_hh_000411.html"
+        }
+      ],
+      "sourceId": "mlitpress",
+      "firstSeen": "2026-12-12T02:33:39.097Z",
+      "importance": 25,
+      "enriched": "rules"
+    },
+    {
+      "id": "mlitpress:e08f47032df9",
+      "date": "2026-12-10",
+      "type": "news",
+      "theme": "infra",
+      "title": "建築物リフォーム・リニューアル調査報告（令和8年度第2四半期受注分）",
+      "summary": "",
+      "ministry": "国土交通省",
+      "links": [
+        {
+          "name": "国土交通省",
+          "url": "https://www.mlit.go.jp/report/press/joho04_hh_001407.html"
+        }
+      ],
+      "sourceId": "mlitpress",
+      "firstSeen": "2026-12-12T02:33:39.097Z",
       "importance": 25,
       "enriched": "rules"
     },
@@ -3062,27 +4039,6 @@
       "firstSeen": "2026-12-09T05:51:57.981Z",
       "importance": 25,
       "enriched": "rules"
-    },
-    {
-      "id": "mof:90258ca51701",
-      "date": "2026-12-08",
-      "type": "budget",
-      "theme": "whole",
-      "title": "村上 茂久様に「行政官の基礎教養としての決算分析」について、ご講演いただきました",
-      "summary": "",
-      "ministry": "財務省",
-      "links": [
-        {
-          "name": "財務省",
-          "url": "https://www.mof.go.jp/insideLink/20261207134304.html"
-        }
-      ],
-      "sourceId": "mof",
-      "firstSeen": "2026-12-09T05:51:57.981Z",
-      "importance": 15,
-      "enriched": "rules",
-      "docsChecked": "2026-12-09T05:51:57.981Z",
-      "noise": true
     },
     {
       "id": "env:1cdb8b0ab887",
@@ -7470,73 +8426,6 @@
       "enriched": "rules"
     },
     {
-      "id": "env:bdcfce2cde6c",
-      "date": "2026-12-01",
-      "type": "system",
-      "theme": "industry",
-      "title": "「特定外来生物による生態系等に係る被害の防止に関する法律施行令の一部を改正する政令」の閣議決定について",
-      "summary": "",
-      "ministry": "環境省",
-      "stage": {
-        "steps": [
-          "検討",
-          "意見募集",
-          "決定",
-          "開始"
-        ],
-        "index": 2,
-        "label": "政令を決定"
-      },
-      "links": [
-        {
-          "name": "環境省",
-          "url": "https://www.env.go.jp/press/press_05886.html"
-        }
-      ],
-      "sourceId": "env",
-      "firstSeen": "2026-12-04T22:05:08.299Z",
-      "importance": 42,
-      "enriched": "rules",
-      "docs": [
-        {
-          "title": "添付資料１ 政令の改正概要",
-          "url": "https://www.env.go.jp/content/000444281.pdf",
-          "kind": "pdf"
-        },
-        {
-          "title": "添付資料１-別紙２ 政令の改正概要（オオガシラ属）",
-          "url": "https://www.env.go.jp/content/000444673.pdf",
-          "kind": "pdf"
-        },
-        {
-          "title": "添付資料２ 【要綱】特定外来生物による生態系等に係る被害の防止に関する法律施行令の一部を改正する政令",
-          "url": "https://www.env.go.jp/content/000444282.pdf",
-          "kind": "pdf"
-        },
-        {
-          "title": "添付資料３ 【案文・理由】特定外来生物による生態系等に係る被害の防止に関する法律施行令の一部を改正する政令",
-          "url": "https://www.env.go.jp/content/000444284.pdf",
-          "kind": "pdf"
-        },
-        {
-          "title": "添付資料４ 【新旧対照条文】特定外来生物による生態系等に係る被害の防止に関する法律施行令の一部を改正する政令",
-          "url": "https://www.env.go.jp/content/000444285.pdf",
-          "kind": "pdf"
-        },
-        {
-          "title": "添付資料５ パブリック・コメントの結果概要及び意見に対する考え方一覧",
-          "url": "https://www.env.go.jp/content/000444670.pdf",
-          "kind": "pdf"
-        },
-        {
-          "title": "添付資料６ 飼養等許可の申請手続概要及び各地方環境局等の問合わせ先",
-          "url": "https://www.env.go.jp/content/000444671.pdf",
-          "kind": "pdf"
-        }
-      ],
-      "docsChecked": "2026-12-04T22:05:08.299Z"
-    },
-    {
       "id": "mof:82bd208d8212",
       "date": "2026-12-01",
       "type": "tax",
@@ -7632,6 +8521,73 @@
       "firstSeen": "2026-12-04T22:05:08.299Z",
       "importance": 55,
       "enriched": "rules"
+    },
+    {
+      "id": "env:bdcfce2cde6c",
+      "date": "2026-12-01",
+      "type": "system",
+      "theme": "industry",
+      "title": "「特定外来生物による生態系等に係る被害の防止に関する法律施行令の一部を改正する政令」の閣議決定について",
+      "summary": "",
+      "ministry": "環境省",
+      "stage": {
+        "steps": [
+          "検討",
+          "意見募集",
+          "決定",
+          "開始"
+        ],
+        "index": 2,
+        "label": "政令を決定"
+      },
+      "links": [
+        {
+          "name": "環境省",
+          "url": "https://www.env.go.jp/press/press_05886.html"
+        }
+      ],
+      "sourceId": "env",
+      "firstSeen": "2026-12-04T22:05:08.299Z",
+      "importance": 42,
+      "enriched": "rules",
+      "docs": [
+        {
+          "title": "添付資料１ 政令の改正概要",
+          "url": "https://www.env.go.jp/content/000444281.pdf",
+          "kind": "pdf"
+        },
+        {
+          "title": "添付資料１-別紙２ 政令の改正概要（オオガシラ属）",
+          "url": "https://www.env.go.jp/content/000444673.pdf",
+          "kind": "pdf"
+        },
+        {
+          "title": "添付資料２ 【要綱】特定外来生物による生態系等に係る被害の防止に関する法律施行令の一部を改正する政令",
+          "url": "https://www.env.go.jp/content/000444282.pdf",
+          "kind": "pdf"
+        },
+        {
+          "title": "添付資料３ 【案文・理由】特定外来生物による生態系等に係る被害の防止に関する法律施行令の一部を改正する政令",
+          "url": "https://www.env.go.jp/content/000444284.pdf",
+          "kind": "pdf"
+        },
+        {
+          "title": "添付資料４ 【新旧対照条文】特定外来生物による生態系等に係る被害の防止に関する法律施行令の一部を改正する政令",
+          "url": "https://www.env.go.jp/content/000444285.pdf",
+          "kind": "pdf"
+        },
+        {
+          "title": "添付資料５ パブリック・コメントの結果概要及び意見に対する考え方一覧",
+          "url": "https://www.env.go.jp/content/000444670.pdf",
+          "kind": "pdf"
+        },
+        {
+          "title": "添付資料６ 飼養等許可の申請手続概要及び各地方環境局等の問合わせ先",
+          "url": "https://www.env.go.jp/content/000444671.pdf",
+          "kind": "pdf"
+        }
+      ],
+      "docsChecked": "2026-12-04T22:05:08.299Z"
     },
     {
       "id": "kakugi:2026120101:5de9a532b0b9",
@@ -12077,816 +13033,6 @@
       "firstSeen": "2026-11-24T22:06:48.044Z",
       "importance": 40,
       "enriched": "rules"
-    },
-    {
-      "id": "mof:267e2710c60a",
-      "date": "2026-11-20",
-      "type": "tax",
-      "theme": "whole",
-      "title": "大韓民国及び中華人民共和国（香港地域及びマカオ地域を除く。）を原産地とする水酸化カリウムに対して不当廉売関税を課する期間を延長することについての答申 （令和8年11月20日）",
-      "summary": "",
-      "ministry": "財務省",
-      "links": [
-        {
-          "name": "財務省",
-          "url": "https://www.mof.go.jp/about_mof/councils/customs_foreign_exchange/sub-of_customs/report/20261120c_toushin.html"
-        }
-      ],
-      "sourceId": "mof",
-      "firstSeen": "2026-11-24T22:06:48.044Z",
-      "importance": 38,
-      "enriched": "rules"
-    },
-    {
-      "id": "mof:c6d1512a0e5f",
-      "date": "2026-11-20",
-      "type": "tax",
-      "theme": "whole",
-      "title": "大韓民国並びに台湾、澎湖諸島、金門及び馬祖から成る独立の関税地域を原産地とするビスフェノールAに対して不当廉売関税を課することについての答申 （令和8年11月20日）",
-      "summary": "",
-      "ministry": "財務省",
-      "links": [
-        {
-          "name": "財務省",
-          "url": "https://www.mof.go.jp/about_mof/councils/customs_foreign_exchange/sub-of_customs/report/20261120b_toushin.html"
-        }
-      ],
-      "sourceId": "mof",
-      "firstSeen": "2026-11-24T22:06:48.044Z",
-      "importance": 38,
-      "enriched": "rules"
-    },
-    {
-      "id": "mof:ff6b6c278138",
-      "date": "2026-11-20",
-      "type": "tax",
-      "theme": "whole",
-      "title": "大韓民国及び中華人民共和国（香港地域及びマカオ地域を除く。）を原産地とする溶融亜鉛めっき鋼帯及び鋼板に対して不当廉売関税を課することについての答申 （令和8年11月20日）",
-      "summary": "",
-      "ministry": "財務省",
-      "links": [
-        {
-          "name": "財務省",
-          "url": "https://www.mof.go.jp/about_mof/councils/customs_foreign_exchange/sub-of_customs/report/20261120a_toushin.html"
-        }
-      ],
-      "sourceId": "mof",
-      "firstSeen": "2026-11-24T22:06:48.044Z",
-      "importance": 38,
-      "enriched": "rules"
-    },
-    {
-      "id": "mof:36007b5a0d37",
-      "date": "2026-11-20",
-      "type": "news",
-      "theme": "whole",
-      "title": "国有財産に関する国会報告（令和7年度）",
-      "summary": "",
-      "ministry": "財務省",
-      "links": [
-        {
-          "name": "財務省",
-          "url": "https://www.mof.go.jp/policy/national_property/reference/houkoku/2025.html"
-        }
-      ],
-      "sourceId": "mof",
-      "firstSeen": "2026-11-24T22:06:48.044Z",
-      "importance": 30,
-      "enriched": "rules"
-    },
-    {
-      "id": "mof:654c72fbe5c2",
-      "date": "2026-11-20",
-      "type": "news",
-      "theme": "whole",
-      "title": "政府保有株式の概要",
-      "summary": "",
-      "ministry": "財務省",
-      "links": [
-        {
-          "name": "財務省",
-          "url": "https://www.mof.go.jp/policy/national_property/list/stocks/kabushiki/index.htm"
-        }
-      ],
-      "sourceId": "mof",
-      "firstSeen": "2026-11-24T22:06:48.044Z",
-      "importance": 30,
-      "enriched": "rules"
-    },
-    {
-      "id": "mof:8823abe734c4",
-      "date": "2026-11-20",
-      "type": "news",
-      "theme": "industry",
-      "title": "産業投資現在高（令和8年10月末）",
-      "summary": "",
-      "ministry": "財務省",
-      "links": [
-        {
-          "name": "財務省",
-          "url": "https://www.mof.go.jp/policy/filp/reference/flf_balance/santou/santou0810.html"
-        }
-      ],
-      "sourceId": "mof",
-      "firstSeen": "2026-11-24T22:06:48.044Z",
-      "importance": 30,
-      "enriched": "rules"
-    },
-    {
-      "id": "mof:8b88b8b7670b",
-      "date": "2026-11-20",
-      "type": "news",
-      "theme": "whole",
-      "title": "財政融資資金現在高（令和8年10月末）",
-      "summary": "",
-      "ministry": "財務省",
-      "links": [
-        {
-          "name": "財務省",
-          "url": "https://www.mof.go.jp/policy/filp/reference/flf_balance/zaiyuu/zaiyuu0810.html"
-        }
-      ],
-      "sourceId": "mof",
-      "firstSeen": "2026-11-24T22:06:48.044Z",
-      "importance": 30,
-      "enriched": "rules"
-    },
-    {
-      "id": "mof:d59a83b3c087",
-      "date": "2026-11-20",
-      "type": "news",
-      "theme": "whole",
-      "title": "国庫歳入歳出状況（令和8年度 令和8年9月分）",
-      "summary": "",
-      "ministry": "財務省",
-      "links": [
-        {
-          "name": "財務省",
-          "url": "https://www.mof.go.jp/insideLink/20261112152637.html"
-        }
-      ],
-      "sourceId": "mof",
-      "firstSeen": "2026-11-24T22:06:48.044Z",
-      "importance": 30,
-      "enriched": "rules"
-    },
-    {
-      "id": "mof:e458541b95d2",
-      "date": "2026-11-20",
-      "type": "news",
-      "theme": "debt",
-      "title": "国債のオンチェーン対応に関する研究会",
-      "summary": "",
-      "ministry": "財務省",
-      "links": [
-        {
-          "name": "財務省",
-          "url": "https://www.mof.go.jp/about_mof/councils/study_on_chain/index.html"
-        }
-      ],
-      "sourceId": "mof",
-      "firstSeen": "2026-11-24T22:06:48.044Z",
-      "importance": 30,
-      "enriched": "rules"
-    },
-    {
-      "id": "mof:e53c7bc79eff",
-      "date": "2026-11-20",
-      "type": "news",
-      "theme": "debt",
-      "title": "2年利付国債（12月債）の発行予定額等（令和8年11月20日公表）",
-      "summary": "",
-      "ministry": "財務省",
-      "links": [
-        {
-          "name": "財務省",
-          "url": "https://www.mof.go.jp/jgbs/auction/calendar/yotei/auct20261120b.htm"
-        }
-      ],
-      "sourceId": "mof",
-      "firstSeen": "2026-11-24T22:06:48.044Z",
-      "importance": 30,
-      "enriched": "rules"
-    },
-    {
-      "id": "mof:e6d56825e06f",
-      "date": "2026-11-20",
-      "type": "news",
-      "theme": "whole",
-      "title": "製造たばこの小売定価の認可",
-      "summary": "",
-      "ministry": "財務省",
-      "links": [
-        {
-          "name": "財務省",
-          "url": "https://www.mof.go.jp/policy/tab_salt/topics/kouriteika.html"
-        }
-      ],
-      "sourceId": "mof",
-      "firstSeen": "2026-11-24T22:06:48.044Z",
-      "importance": 30,
-      "enriched": "rules"
-    },
-    {
-      "id": "kantei:2cc692f5d0da",
-      "date": "2026-11-20",
-      "type": "news",
-      "theme": "other",
-      "title": "第66回商工会全国大会 高市総理ビデオメッセージ",
-      "summary": "",
-      "ministry": "首相官邸",
-      "links": [
-        {
-          "name": "首相官邸",
-          "url": "https://www.kantei.go.jp/jp/105/discourse/20261119message.html"
-        }
-      ],
-      "sourceId": "kantei",
-      "firstSeen": "2026-11-24T22:06:48.044Z",
-      "importance": 29,
-      "enriched": "rules"
-    },
-    {
-      "id": "kantei:747c1a174e90",
-      "date": "2026-11-20",
-      "type": "news",
-      "theme": "other",
-      "title": "木原内閣官房長官は埼玉県の大野元裕知事、千葉県の熊谷俊人知事、神奈川県の黒岩祐治（ゆうじ）知事による要請を受けました",
-      "summary": "",
-      "ministry": "首相官邸",
-      "links": [
-        {
-          "name": "首相官邸",
-          "url": "https://www.kantei.go.jp/jp/pages/20261119choukan_yousei.html"
-        }
-      ],
-      "sourceId": "kantei",
-      "firstSeen": "2026-11-24T22:06:48.044Z",
-      "importance": 29,
-      "enriched": "rules"
-    },
-    {
-      "id": "kantei:8be491dedc7a",
-      "date": "2026-11-20",
-      "type": "news",
-      "theme": "other",
-      "title": "閣議の概要について",
-      "summary": "",
-      "ministry": "首相官邸",
-      "links": [
-        {
-          "name": "首相官邸",
-          "url": "https://www.kantei.go.jp/jp/tyoukanpress/202611/20_a.html"
-        }
-      ],
-      "sourceId": "kantei",
-      "firstSeen": "2026-11-24T22:06:48.044Z",
-      "importance": 29,
-      "enriched": "rules"
-    },
-    {
-      "id": "kantei:ede6cdc48a03",
-      "date": "2026-11-20",
-      "type": "news",
-      "theme": "other",
-      "title": "ウクライナに関する有志連合首脳会合に際する高市内閣総理大臣書面メッセージ",
-      "summary": "",
-      "ministry": "首相官邸",
-      "links": [
-        {
-          "name": "首相官邸",
-          "url": "https://www.kantei.go.jp/jp/105/discourse/20261120message.html"
-        }
-      ],
-      "sourceId": "kantei",
-      "firstSeen": "2026-11-24T22:06:48.044Z",
-      "importance": 29,
-      "enriched": "rules"
-    },
-    {
-      "id": "caa:475d41bdcbea",
-      "date": "2026-11-20",
-      "type": "news",
-      "theme": "other",
-      "title": "臨時事務補助員(総務課管理室〔支部図書館〕)の募集について",
-      "summary": "",
-      "ministry": "消費者庁",
-      "links": [
-        {
-          "name": "消費者庁",
-          "url": "https://www.caa.go.jp/notice/entry/048234/"
-        }
-      ],
-      "sourceId": "caa",
-      "firstSeen": "2026-11-24T22:06:48.044Z",
-      "importance": 25,
-      "enriched": "rules"
-    },
-    {
-      "id": "caa:6c8ad4156abb",
-      "date": "2026-11-20",
-      "type": "news",
-      "theme": "other",
-      "title": "消費生活用製品の重大製品事故:リコール製品で火災等(リチウム電池内蔵充電器)(11月20日)",
-      "summary": "",
-      "ministry": "消費者庁",
-      "links": [
-        {
-          "name": "消費者庁",
-          "url": "https://www.caa.go.jp/notice/entry/048230/"
-        }
-      ],
-      "sourceId": "caa",
-      "firstSeen": "2026-11-24T22:06:48.044Z",
-      "importance": 25,
-      "enriched": "rules"
-    },
-    {
-      "id": "caa:b958854f24de",
-      "date": "2026-11-20",
-      "type": "news",
-      "theme": "other",
-      "title": "「個人情報漏えいによる被害を防ぐために」を公表しました",
-      "summary": "",
-      "ministry": "消費者庁",
-      "links": [
-        {
-          "name": "消費者庁",
-          "url": "https://www.caa.go.jp/notice/entry/048226/"
-        }
-      ],
-      "sourceId": "caa",
-      "firstSeen": "2026-11-24T22:06:48.044Z",
-      "importance": 25,
-      "enriched": "rules"
-    },
-    {
-      "id": "cao:5e1a884b88d0",
-      "date": "2026-11-20",
-      "type": "news",
-      "theme": "other",
-      "title": "第94回公共料金等専門調査会【11月27日開催】",
-      "summary": "",
-      "ministry": "内閣府",
-      "links": [
-        {
-          "name": "内閣府",
-          "url": "https://www.cao.go.jp/consumer/kabusoshiki/kokyoryokin/senmon/094/kaisai/index.html"
-        }
-      ],
-      "sourceId": "cao",
-      "firstSeen": "2026-11-24T22:06:48.044Z",
-      "importance": 25,
-      "enriched": "rules"
-    },
-    {
-      "id": "digital:0274fcfc8f99",
-      "date": "2026-11-20",
-      "type": "news",
-      "theme": "other",
-      "title": "公募公告：「第三期電子調達システム及び第二期調達ポータルに係る運用・保守等業務の請負」を掲載しました",
-      "summary": "",
-      "ministry": "デジタル庁",
-      "links": [
-        {
-          "name": "デジタル庁",
-          "url": "https://www.digital.go.jp/procurement/7d5488a2-5747-417e-a623-7729fa9c0ebe"
-        }
-      ],
-      "sourceId": "digital",
-      "firstSeen": "2026-11-24T22:06:48.044Z",
-      "importance": 25,
-      "enriched": "rules"
-    },
-    {
-      "id": "digital:6b2773297c0f",
-      "date": "2026-11-20",
-      "type": "news",
-      "theme": "other",
-      "title": "ガバメントソリューションサービスで提供しているファイル共有サービス上のファイルの漏えいの可能性について",
-      "summary": "",
-      "ministry": "デジタル庁",
-      "links": [
-        {
-          "name": "デジタル庁",
-          "url": "https://www.digital.go.jp/press/a966ee61-478c-4194-8f13-f97599fae986"
-        }
-      ],
-      "sourceId": "digital",
-      "firstSeen": "2026-11-24T22:06:48.044Z",
-      "importance": 25,
-      "enriched": "rules"
-    },
-    {
-      "id": "digital:8e4cb295e2e5",
-      "date": "2026-11-20",
-      "type": "news",
-      "theme": "other",
-      "title": "公募公告：「第4期電子調達システムの設計・開発業務の請負（令和9・10年度）」を掲載しました",
-      "summary": "",
-      "ministry": "デジタル庁",
-      "links": [
-        {
-          "name": "デジタル庁",
-          "url": "https://www.digital.go.jp/procurement/7e452206-c54a-4174-8fed-56fb24ffba82"
-        }
-      ],
-      "sourceId": "digital",
-      "firstSeen": "2026-11-24T22:06:48.044Z",
-      "importance": 25,
-      "enriched": "rules"
-    },
-    {
-      "id": "maff:185fbf34146a",
-      "date": "2026-11-20",
-      "type": "news",
-      "theme": "industry",
-      "title": "令和9年産さとうきび・でん粉原料用かんしょに係る生産者交付金の単価の決定について",
-      "summary": "",
-      "ministry": "農林水産省",
-      "links": [
-        {
-          "name": "農林水産省",
-          "url": "https://www.maff.go.jp/j/press/nousan/chiiki/261120.html"
-        }
-      ],
-      "sourceId": "maff",
-      "firstSeen": "2026-11-24T22:06:48.044Z",
-      "importance": 25,
-      "enriched": "rules"
-    },
-    {
-      "id": "maff:45cbddfea7f9",
-      "date": "2026-11-20",
-      "type": "news",
-      "theme": "industry",
-      "title": "武部農林水産大臣の国内出張について",
-      "summary": "",
-      "ministry": "農林水産省",
-      "links": [
-        {
-          "name": "農林水産省",
-          "url": "https://www.maff.go.jp/j/press/kanbo/bunsyo/saigai/261120.html"
-        }
-      ],
-      "sourceId": "maff",
-      "firstSeen": "2026-11-24T22:06:48.044Z",
-      "importance": 25,
-      "enriched": "rules"
-    },
-    {
-      "id": "maff:7aede4ae8f6b",
-      "date": "2026-11-20",
-      "type": "news",
-      "theme": "industry",
-      "title": "令和8年産の水田における作付状況について",
-      "summary": "",
-      "ministry": "農林水産省",
-      "links": [
-        {
-          "name": "農林水産省",
-          "url": "https://www.maff.go.jp/j/press/nousan/s_taisaku/261120.html"
-        }
-      ],
-      "sourceId": "maff",
-      "firstSeen": "2026-11-24T22:06:48.044Z",
-      "importance": 25,
-      "enriched": "rules"
-    },
-    {
-      "id": "maff:ae371c04f9a6",
-      "date": "2026-11-20",
-      "type": "news",
-      "theme": "industry",
-      "title": "米に関するマンスリーレポート（令和8年11月号）の公表について",
-      "summary": "",
-      "ministry": "農林水産省",
-      "links": [
-        {
-          "name": "農林水産省",
-          "url": "https://www.maff.go.jp/j/press/nousan/kikaku/261120.html"
-        }
-      ],
-      "sourceId": "maff",
-      "firstSeen": "2026-11-24T22:06:48.044Z",
-      "importance": 25,
-      "enriched": "rules"
-    },
-    {
-      "id": "maff:b60bffc6c4f8",
-      "date": "2026-11-20",
-      "type": "news",
-      "theme": "industry",
-      "title": "株式会社ヤマセによる無登録肥料の生産・販売について",
-      "summary": "",
-      "ministry": "農林水産省",
-      "links": [
-        {
-          "name": "農林水産省",
-          "url": "https://www.maff.go.jp/j/press/syouan/nouan/261120_1.html"
-        }
-      ],
-      "sourceId": "maff",
-      "firstSeen": "2026-11-24T22:06:48.044Z",
-      "importance": 25,
-      "enriched": "rules"
-    },
-    {
-      "id": "maff:bb7cedf7cb71",
-      "date": "2026-11-20",
-      "type": "news",
-      "theme": "industry",
-      "title": "農林水産省とペルー共和国農業開発灌漑省との協力覚書の締結について",
-      "summary": "",
-      "ministry": "農林水産省",
-      "links": [
-        {
-          "name": "農林水産省",
-          "url": "https://www.maff.go.jp/j/press/y_kokusai/kokkyo/261120.html"
-        }
-      ],
-      "sourceId": "maff",
-      "firstSeen": "2026-11-24T22:06:48.044Z",
-      "importance": 25,
-      "enriched": "rules"
-    },
-    {
-      "id": "mext:60312c4d0ca4",
-      "date": "2026-11-20",
-      "type": "news",
-      "theme": "edu",
-      "title": "令和8年度大学等卒業予定者の就職内定状況(10月1日現在)を調査しました",
-      "summary": "",
-      "ministry": "文部科学省",
-      "links": [
-        {
-          "name": "文部科学省",
-          "url": "https://www.mext.go.jp/b_menu/toukei/chousa01/naitei/kekka/k_detail/1422624_00029.htm"
-        }
-      ],
-      "sourceId": "mext",
-      "firstSeen": "2026-11-24T22:06:48.044Z",
-      "importance": 25,
-      "enriched": "rules"
-    },
-    {
-      "id": "mext:8e811dafcc2d",
-      "date": "2026-11-20",
-      "type": "news",
-      "theme": "edu",
-      "title": "業務説明会・職員訪問",
-      "summary": "",
-      "ministry": "文部科学省",
-      "links": [
-        {
-          "name": "文部科学省",
-          "url": "https://www.mext.go.jp/b_menu/saiyou/sougoujimu/setumei/1421199_00009.htm"
-        }
-      ],
-      "sourceId": "mext",
-      "firstSeen": "2026-11-24T22:06:48.044Z",
-      "importance": 25,
-      "enriched": "rules"
-    },
-    {
-      "id": "mhlw:09cf7d107826",
-      "date": "2026-11-20",
-      "type": "news",
-      "theme": "edu",
-      "title": "令和9年3月大学等卒業予定者の就職内定状況（10 月1日現在）を公表します",
-      "summary": "",
-      "ministry": "厚生労働省",
-      "links": [
-        {
-          "name": "厚生労働省",
-          "url": "https://www.mhlw.go.jp/stf/houdou/0000184815_00068.html"
-        }
-      ],
-      "sourceId": "mhlw",
-      "firstSeen": "2026-11-24T22:06:48.044Z",
-      "importance": 25,
-      "enriched": "rules"
-    },
-    {
-      "id": "mhlw:117b2c162c1e",
-      "date": "2026-11-20",
-      "type": "news",
-      "theme": "social",
-      "title": "公益事業に関する争議行為の予告公表ページについて更新されました",
-      "summary": "",
-      "ministry": "厚生労働省",
-      "links": [
-        {
-          "name": "厚生労働省",
-          "url": "https://www.mhlw.go.jp/seisakunitsuite/bunya/koyou_roudou/roudouseisaku/sougikoui/index.html"
-        }
-      ],
-      "sourceId": "mhlw",
-      "firstSeen": "2026-11-24T22:06:48.044Z",
-      "importance": 25,
-      "enriched": "rules"
-    },
-    {
-      "id": "mhlw:1797980fa3e7",
-      "date": "2026-11-20",
-      "type": "news",
-      "theme": "social",
-      "title": "薬剤師免許の申請手続き等について",
-      "summary": "",
-      "ministry": "厚生労働省",
-      "links": [
-        {
-          "name": "厚生労働省",
-          "url": "https://www.mhlw.go.jp/bunya/iyakuhin/yakuzaishi/menkyo.html"
-        }
-      ],
-      "sourceId": "mhlw",
-      "firstSeen": "2026-11-24T22:06:48.044Z",
-      "importance": 25,
-      "enriched": "rules"
-    },
-    {
-      "id": "mhlw:38dfb07257c2",
-      "date": "2026-11-20",
-      "type": "news",
-      "theme": "social",
-      "title": "令和9年 医政局所管国家試験会場（予定）一覧",
-      "summary": "",
-      "ministry": "厚生労働省",
-      "links": [
-        {
-          "name": "厚生労働省",
-          "url": "https://www.mhlw.go.jp/kouseiroudoushou/shikaku_shiken/index.html"
-        }
-      ],
-      "sourceId": "mhlw",
-      "firstSeen": "2026-11-24T22:06:48.044Z",
-      "importance": 25,
-      "enriched": "rules"
-    },
-    {
-      "id": "mhlw:b93c528d0697",
-      "date": "2026-11-20",
-      "type": "news",
-      "theme": "social",
-      "title": "総合職（化学・生物・薬学）（薬系技官）",
-      "summary": "",
-      "ministry": "厚生労働省",
-      "links": [
-        {
-          "name": "厚生労働省",
-          "url": "https://www.mhlw.go.jp/general/saiyo/kokka1/yakugaku.html"
-        }
-      ],
-      "sourceId": "mhlw",
-      "firstSeen": "2026-11-24T22:06:48.044Z",
-      "importance": 25,
-      "enriched": "rules"
-    },
-    {
-      "id": "mod:435e4f937949",
-      "date": "2026-11-20",
-      "type": "news",
-      "theme": "defense",
-      "title": "第4回日印外務・防衛閣僚会合（「2＋2」） 共同声明",
-      "summary": "",
-      "ministry": "防衛省",
-      "links": [
-        {
-          "name": "防衛省",
-          "url": "https://www.mod.go.jp/j/approach/exchange/area/2026/20261119_ind-j_b.html"
-        }
-      ],
-      "sourceId": "mod",
-      "firstSeen": "2026-11-24T22:38:54.219Z",
-      "importance": 25,
-      "enriched": "rules"
-    },
-    {
-      "id": "mod:5954a0d96dfd",
-      "date": "2026-11-20",
-      "type": "news",
-      "theme": "social",
-      "title": "駐留軍要員健康保険組合（駐健保）の選定議員の公募について",
-      "summary": "",
-      "ministry": "防衛省",
-      "links": [
-        {
-          "name": "防衛省",
-          "url": "https://www.mod.go.jp/j/press/news/2026/11/20a.html"
-        }
-      ],
-      "sourceId": "mod",
-      "firstSeen": "2026-11-24T22:38:54.219Z",
-      "importance": 25,
-      "enriched": "rules"
-    },
-    {
-      "id": "mod:724754b9057a",
-      "date": "2026-11-20",
-      "type": "news",
-      "theme": "defense",
-      "title": "第4回日印外務・防衛閣僚会合（「2＋2」）",
-      "summary": "",
-      "ministry": "防衛省",
-      "links": [
-        {
-          "name": "防衛省",
-          "url": "https://www.mod.go.jp/j/approach/exchange/area/2026/20261119_ind-j_c.html"
-        }
-      ],
-      "sourceId": "mod",
-      "firstSeen": "2026-11-24T22:38:54.219Z",
-      "importance": 25,
-      "enriched": "rules"
-    },
-    {
-      "id": "mod:850816c4309a",
-      "date": "2026-11-20",
-      "type": "news",
-      "theme": "defense",
-      "title": "日印防衛相共同プレスステートメント",
-      "summary": "",
-      "ministry": "防衛省",
-      "links": [
-        {
-          "name": "防衛省",
-          "url": "https://www.mod.go.jp/j/approach/exchange/area/2026/20261119_ind-j_a.html"
-        }
-      ],
-      "sourceId": "mod",
-      "firstSeen": "2026-11-24T22:38:54.219Z",
-      "importance": 25,
-      "enriched": "rules"
-    },
-    {
-      "id": "moj:3ce59ec5ff8f",
-      "date": "2026-11-20",
-      "type": "news",
-      "theme": "other",
-      "title": "令和8年度土地家屋調査士試験筆記試験（多肢択一式問題）の正解及び基準点等について",
-      "summary": "",
-      "ministry": "法務省",
-      "links": [
-        {
-          "name": "法務省",
-          "url": "https://www.moj.go.jp/MINJI/minji05_00804.html"
-        }
-      ],
-      "sourceId": "moj",
-      "firstSeen": "2026-11-24T22:35:43.761Z",
-      "importance": 25,
-      "enriched": "rules"
-    },
-    {
-      "id": "soumu:edeb7357a805",
-      "date": "2026-11-20",
-      "type": "news",
-      "theme": "local",
-      "title": "通信事業者によるサイバー攻撃防御としてのアクセス抑止策の在り方に関する検討ワーキング（第1回）",
-      "summary": "",
-      "ministry": "総務省",
-      "links": [
-        {
-          "name": "総務省",
-          "url": "https://www.soumu.go.jp/main_sosiki/kenkyu/data_protection/02kiban18_02000521.html"
-        }
-      ],
-      "sourceId": "soumu",
-      "firstSeen": "2026-11-24T22:06:48.044Z",
-      "importance": 25,
-      "enriched": "rules"
-    },
-    {
-      "id": "kakugi:2026112001:d498ab0955ae",
-      "date": "2026-11-20",
-      "type": "system",
-      "theme": "social",
-      "title": "予防接種法の一部を改正する法律の施行期日を定める政令",
-      "summary": "11月20日の閣議で、政令が決定されました。",
-      "ministry": "厚生労働省",
-      "stage": {
-        "steps": [
-          "検討",
-          "意見募集",
-          "決定",
-          "開始"
-        ],
-        "index": 2,
-        "label": "政令を決定"
-      },
-      "links": [
-        {
-          "name": "首相官邸 閣議案件",
-          "url": "https://www.kantei.go.jp/jp/kakugi/2026/kakugi-2026112001.html#:~:text=%E4%BA%88%E9%98%B2%E6%8E%A5%E7%A8%AE%E6%B3%95%E3%81%AE%E4%B8%80%E9%83%A8%E3%82%92%E6%94%B9%E6%AD%A3%E3%81%99%E3%82%8B%E6%B3%95%E5%BE%8B%E3%81%AE%E6%96%BD%E8%A1%8C%E6%9C%9F%E6%97%A5%E3%82%92%E5%AE%9A%E3%82%81%E3%82%8B%E6%94%BF%E4%BB%A4"
-        }
-      ],
-      "sourceId": "kakugi",
-      "firstSeen": "2026-11-24T22:06:48.044Z",
-      "importance": 20,
-      "enriched": "rules",
-      "section": "政令",
-      "mark": "決定"
     },
     {
       "id": "mof:1b7e006901f3",

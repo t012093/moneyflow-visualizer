@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-11T10:56:13.708Z",
+  "generatedAt": "2026-12-12T02:33:39.097Z",
   "items": [
     {
       "id": "a0WJ200000CDXmVMAX",
@@ -84,6 +84,16 @@
       "url": "https://www.jgrants-portal.go.jp/subsidy/a0WfQ000003iibVUAQ"
     },
     {
+      "id": "a0WfQ000003tCA5UAM",
+      "title": "小規模事業者持続化補助金＜一般型 災害支援枠（令和8年熊本地震）＞2次公募【商工会地区】",
+      "area": "熊本県",
+      "maxAmount": 2000000,
+      "start": "2026-11-02",
+      "end": "2026-12-15",
+      "employees": "20名以下",
+      "url": "https://www.jgrants-portal.go.jp/subsidy/a0WfQ000003tCA5UAM"
+    },
+    {
       "id": "a0WfQ000003kEuHUAU",
       "title": "小規模事業者持続化補助金＜創業型＞ 第4回受付締切",
       "area": "全国",
@@ -102,16 +112,6 @@
       "end": "2026-12-15",
       "employees": "300名以下",
       "url": "https://www.jgrants-portal.go.jp/subsidy/a0WfQ000003ao2zUAA"
-    },
-    {
-      "id": "a0WfQ000003tCA5UAM",
-      "title": "小規模事業者持続化補助金＜一般型 災害支援枠（令和8年熊本地震）＞2次公募【商工会地区】",
-      "area": "熊本県",
-      "maxAmount": 2000000,
-      "start": "2026-11-02",
-      "end": "2026-12-15",
-      "employees": "20名以下",
-      "url": "https://www.jgrants-portal.go.jp/subsidy/a0WfQ000003tCA5UAM"
     },
     {
       "id": "a0WfQ000003qLZhUAM",
