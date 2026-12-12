@@ -22,7 +22,7 @@ import { extractList } from './sources/list.ts';
 import { keepOfficialDocs, keepOfficialDocsOf } from './sources/official.ts';
 import { allSources, classifyDefs, officialSitesOf } from './sources/registry.ts';
 import type { Ctx } from './sources/types.ts';
-import { archiveFiles, buildBriefing, plainKanjiFiles, ROUTINE_ONLY_DAYS, routineOnlyStatuses, loadState, mergeReportSources, mergeUpdates, readArchive, readJson, rebuildFromArchive, reclassify, reclassifyArchive, reclassifyHiddenBills, saveState, syncCurated, trackHealth, writeArchive, writeJson, type HealthState } from './store.ts';
+import { archiveFiles, archiveItems, buildBriefing, plainKanjiFiles, ROUTINE_ONLY_DAYS, routineOnlyStatuses, loadState, mergeReportSources, mergeUpdates, readArchive, readJson, rebuildFromArchive, reclassify, reclassifyArchive, reclassifyHiddenBills, saveState, syncCurated, trackHealth, writeArchive, writeJson, type HealthState } from './store.ts';
 import { jstDate, plainStrings } from './text.ts';
 
 /** ほかのファイルが持つコマンドの説明を、前後の改行の付け方によらず、空行1つで区切って並べる */
@@ -57,7 +57,8 @@ const HELP = `ゆくえ 収集システム
   node src/cli.ts fill-kakugi [--from フォルダ] [--dry-run]
       保存した閣議案件の項目に、首相官邸の閣議案件のページの欄（一般案件・配布など）と印（決定・了解・報告）を書き入れる（一度だけの作業）
       欄を持たない項目が載っていた回のページを、1回分につき1度だけ読む。--from のフォルダに kakugi-<回>.html があれば、それを読み、
-      なければ取りに行って、そのフォルダに残す。相手が断ったら（エラー・robots.txt）、そこで取りに行くのをやめる（やり直さない）
+      なければ取りに行って、そのフォルダに残す（案件を読めたページだけ。--dry-run でも残す。案件を読めない写しは使わず、取りに行き直す）。
+      相手が断ったら（エラー・robots.txt）、そこで取りに行くのをやめる（やり直さない）
       合わせられなかった項目は、名前を表示して、そのままにする。書き入れたあと、reclassify で種類・段階・説明の1文目を作り直す
 
   node src/cli.ts radicals [--dry-run | --check]
@@ -154,10 +155,13 @@ async function collect(opts: { only?: string[]; dryRun: boolean; enrich: boolean
   } else console.log(`  － 発表に付いた資料: ${allFailed ? '飛ばしました（どの情報源も取得できなかったため）' : '止めています（YUKUE_ATTACH_LIMIT=0）'}`);
 
   let enriched = 0;
+  /** AIによる整形の段で変えた項目の id（AIの文にした・試した印を付けた） */
+  let aiChanged: string[] = [];
   if (ai && ENRICH_LIMIT > 0 && !allFailed) {
     const r = await enrichItems(items, createClaudeEnricher(), pages, { limit: ENRICH_LIMIT, minImportance: 50, now, log: ctx.log });
     items = r.items;
     enriched = r.done;
+    aiChanged = r.changed;
     console.log(`  ○ AIによる整形: ${enriched}件`);
   } else console.log(`  － AIによる整形: ${ai ? '止めています' : noKey}`);
 
@@ -205,11 +209,9 @@ async function collect(opts: { only?: string[]; dryRun: boolean; enrich: boolean
   if (opts.dryRun) { console.log('\n  --dry-run のため、書き出していません。'); return allFailed ? 1 : 0; }
   if (!allFailed) {
     writeJson(latestFile, { generatedAt: now.toISOString(), items } satisfies UpdatesFile);
-    // 保管用ファイルには、今回触った項目と、資料やポイントを付けた項目を、最後の姿で書く
-    const finalById = new Map(items.map(i => [i.id, i] as const));
-    const archived = new Map(merged.touched.map(t => [t.id, finalById.get(t.id) ?? t] as const));
-    for (const id of [...derived.keys(), ...held.changed.map(c => c.id)]) if (finalById.has(id)) archived.set(id, finalById.get(id)!);
-    writeArchive(DATA_DIR, [...archived.values()], now);
+    // 保管用ファイルには、今回触った項目と、あとの段で変えた項目（資料やポイントを付けた・開催の知らせを直した・
+    // AIの文にした・AIによる整形を試した印を付けた）を、最後の姿で書く
+    writeArchive(DATA_DIR, archiveItems(merged.touched, [...derived.keys(), ...held.changed.map(c => c.id), ...aiChanged], items), now);
     writeJson(join(DATA_DIR, 'briefing.json'), briefing);
     if (grants) writeJson(join(DATA_DIR, 'programs/jgrants.json'), { generatedAt: now.toISOString(), items: grants } satisfies JGrantsFile);
     writeJson(join(DATA_DIR, 'matters.json'), plainStrings(matters.file));
@@ -387,6 +389,7 @@ const KAKUGI_PAGE = /^https:\/\/www\.kantei\.go\.jp\/jp\/kakugi\/\d{4}\/kakugi-(
 /**
  * 保存した閣議案件の項目に、その回のページの欄と印を書き入れる（一度だけの作業）。一覧と保管用ファイルの両方に書く。
  * 欄を持たない項目が載っていた回のページを、1回分につき1度だけ読む。from のフォルダに写し（kakugi-<回>.html）があれば、それを読む。
+ * 写しにするのは、案件を読めたページだけ（dryRun でも残す）。案件を読めない写しは使わず、取りに行き直す。
  * 取りに行くときは、この収集の名乗りで、robots.txt に従い、間隔をあけ、やり直さない。相手が断ったら、そこでやめる
  */
 async function fillKakugi(dryRun: boolean, from?: string): Promise<number> {
@@ -399,40 +402,50 @@ async function fillKakugi(dryRun: boolean, from?: string): Promise<number> {
   let refused = '';
   let filledN = 0;
   let missed = 0;
+  /** 今回、--from のフォルダに残した写しの数 */
+  let copies = 0;
   for (const url of pages) {
     const key = KAKUGI_PAGE.exec(url)?.[1];
     if (!key) { console.log(`  × ${url}：閣議案件のページのURLではないので、読みません`); continue; }
     const saved = from ? join(from, `kakugi-${key}.html`) : '';
-    let html: string;
-    let how: string;
+    let parsed: ReturnType<typeof parseKakugiMeeting> = [];
+    let how = '';
     if (saved && existsSync(saved)) {
-      html = readFileSync(saved, 'utf8');
+      parsed = parseKakugiMeeting(readFileSync(saved, 'utf8'));
       how = `保存した写し（${saved}）`;
-    } else if (refused) {
-      console.log(`  － ${url}：取りに行きません（先に相手が断ったため：${refused}）`);
-      continue;
-    } else {
+      // 案件を読めない写し（混雑やメンテナンスの知らせを取ってしまったものなど）は使わず、取りに行き直す
+      if (!parsed.length) console.log(`  △ ${saved}：保存した写しから案件を読み取れませんでした。取りに行き直します`);
+    }
+    if (!parsed.length) {
+      if (refused) {
+        console.log(`  － ${url}：取りに行きません（先に相手が断ったため：${refused}）`);
+        continue;
+      }
+      let html: string;
       try {
         html = (await http.get(url, { accept: 'text/html', conditional: false })).text;
-        how = '取得';
       } catch (e) {
         refused = e instanceof Error ? e.message : String(e);
         console.log(`  × ${url}：取得できませんでした（${refused}）。ここで取りに行くのをやめます`);
         continue;
       }
+      how = '取得';
+      parsed = parseKakugiMeeting(html);
+      // 案件を読めないページは、写しにしない（残すと、次からもその写しを読んで、読み取れないままになる）
+      if (!parsed.length) { console.log(`  × ${url}：案件を読み取れませんでした（${how}）`); continue; }
       // 写しの保存は、取得とは別のこと。書けなくても（フォルダを作れない・書きこめない）、取れたページはそのまま使い、
-      // 相手に断られたことにはしない（残りの回も読みに行く）。フォルダが無ければ作る
+      // 相手に断られたことにはしない（残りの回も読みに行く）。フォルダが無ければ作る。
+      // --dry-run でも残す（書き出さないのはデータだけ。本番の実行で、同じページをもう一度取りに行かないように）
       if (saved) {
         try {
           mkdirSync(dirname(saved), { recursive: true });
           writeFileSync(saved, html);
+          copies++;
         } catch (e) {
           console.log(`  △ ${saved}：写しを保存できませんでした（${e instanceof Error ? e.message : String(e)}）。取れたページは、そのまま使います`);
         }
       }
     }
-    const parsed = parseKakugiMeeting(html);
-    if (!parsed.length) { console.log(`  × ${url}：案件を読み取れませんでした（${how}）`); continue; }
     const filled = new Map<string, UpdateItem>();
     const unmatched = new Map<string, UpdateItem>();
     for (const d of data) {
@@ -449,7 +462,10 @@ async function fillKakugi(dryRun: boolean, from?: string): Promise<number> {
     for (const i of unmatched.values()) console.log(`      × ${i.id}  ${i.title.slice(0, 40)}`);
   }
   console.log(`\n  ${filledN}件に欄を書き入れました。合わせられなかった項目 ${missed}件。通信 ${http.requests}回。`);
-  if (dryRun) { console.log('  --dry-run のため、書き出していません。'); return 0; }
+  if (dryRun) {
+    console.log(copies ? `  --dry-run のため、データは書き出していません（取ったページの写し${copies}件は、${from} に残しました。次の実行は、この写しを読みます）。` : '  --dry-run のため、書き出していません。');
+    return 0;
+  }
   files.forEach((f, n) => { const d = data[n]; if (d) writeJson(f, d); });
   if (filledN) console.log('  続けて `node src/cli.ts reclassify` で、欄と印から種類・段階・説明の1文目を作り直してください。');
   return refused ? 1 : 0;

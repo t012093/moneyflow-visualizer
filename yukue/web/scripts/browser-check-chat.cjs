@@ -13,7 +13,8 @@
  *      サーバーに届かないとき（通信を止めてまねる）は、質問する前から「AIにつながりません」、答えには「かんたん応答」と、代わりに答えたことを出す。
  *      届くようになれば「AIが回答」に戻る。「AIとつなぐ」は、公開の場所（VITE_YUKUE_MCP_URL）を入れた形
  *   3. nokey（本物のサーバー yukue/server を、AIの鍵なしで起動）：開いた時点で「AIにつながりません」。質問は 503 で断られ、
- *      かんたん応答が答え、そのことを答えのいちばん上に出す。設定の要約は送らない
+ *      かんたん応答が答え、そのことを答えのいちばん上に出す。設定の要約は送らない。
+ *      かんたん応答が大きなデータを待つあいだは、ここでも、何を待っているかを1行で言う
  * どれも 1440px と 390px、ライトとダークで、コンソールのエラーがなく、横にはみ出さないこと。390px では、押すところが 44px 以上、
  * 質問の例は横に流れる1列で、キーボードで移ると全部見える。質問の例を Enter で押すと、フォーカスは「AIに聞く」の中（入力欄）に移る（1440px でも）。
  * 「AIとつなぐ」の最初の画面の、文の字数も出す。
@@ -1740,6 +1741,47 @@ async function runOne(browser, c, size, scheme, where) {
     check(where, 'かんたん応答の答えでも、画面が動く', (await hash()) === breakdownHash('defense'), await hash());
     await noOverflow('かんたん応答に切りかえ');
     await shot('chat-fallback');
+    // かんたん応答に切りかわった質問でも、大きなデータ（事業の一覧 rs/index.json）を待つあいだは、何を待っているかを1行で言う
+    // （「考えています…」のままにしない）。届いたら1行は消え、答えは、かんたん応答が代わりに答えたもの
+    {
+      const BIG = /\/data\/rs\/index\.json(\?|$)/;
+      const held = [];
+      await page.route(BIG, r => void held.push(r));
+      // 読み込んだ事業の一覧は、ページが覚えている。読み直して、まだ読んでいないところから
+      await page.reload();
+      await page.waitForSelector('section.view');
+      await go('home');
+      await openDock();
+      await page.waitForSelector('.dock .ch-state', { timeout: 10000 }).catch(() => undefined);
+      const n = await count('.dock .msg.ai');
+      const sent = page.waitForRequest(r => BIG.test(r.url()), { timeout: 15000 }).then(() => true, () => false);
+      await ask('半導体の補助金は？');
+      const waiting = await sent;
+      const waitLine = page.locator('.dock .msg.ai').nth(n).locator('.ch-act');
+      const waitNote = await waitLine.waitFor({ timeout: 3000 }).then(
+        async () => ({ line: (await waitLine.innerText()).trim(), thinking: await page.locator('.dock .msg.ai').nth(n).locator('.bub.thinking').count() }),
+        () => ({ line: '', thinking: -1 })
+      );
+      check(
+        where,
+        '鍵がない：かんたん応答に切りかわった質問でも、事業の一覧を待っているあいだは、「事業・支出先・国のデータを調べています」と1行で言う（「考えています…」は出さない）',
+        waiting && waitNote.line === '事業・支出先・国のデータを調べています' && waitNote.thinking === 0,
+        { waiting, ...waitNote }
+      );
+      await shot('chat-fallback-waiting');
+      // 止めていた事業の一覧を届けてから、止める決まりをはずす（先にはずすと、止めていた通信は、もう届けられない）
+      const arrived = page.waitForResponse(r => BIG.test(r.url()), { timeout: 15000 }).then(() => true, () => false);
+      for (const r of held.splice(0)) await r.continue();
+      await page.unroute(BIG);
+      await idle();
+      const after = { arrived: await arrived, line: await page.locator('.dock .msg.ai').nth(n).locator('.ch-act').count(), by: await byMark() };
+      check(
+        where,
+        '鍵がない：事業の一覧が届いたら、調べている1行は消え、答えのいちばん上に「かんたん応答」と、代わりに答えたこと',
+        after.arrived && after.line === 0 && !!after.by && after.by.by === 'local' && after.by.fallback === FALLBACK_NOTE,
+        after
+      );
+    }
     if (overlay) await closeDock();
     await go('connect');
     check(where, 'AIとつなぐ：公開していないと言う', (await count('#v-connect .cn-none')) === 1, undefined);

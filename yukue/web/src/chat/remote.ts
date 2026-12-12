@@ -111,9 +111,12 @@ export function createRemoteProvider(opt: RemoteOptions): ChatProvider {
   const doFetch = opt.fetchImpl ?? ((input: RequestInfo | URL, init?: RequestInit) => fetch(input, init));
   const timeoutMs = opt.timeoutMs ?? 100_000;
 
-  /** その質問だけ、かんたん応答で答える */
-  const fallback = async (question: string, ctx: ChatContext, signal: AbortSignal | undefined): Promise<ChatReply> => {
-    const r = await opt.fallback.ask(question, ctx, { signal });
+  /**
+   * その質問だけ、かんたん応答で答える。止める合図（signal）と、いま調べていること（onActivity）は、そのまま渡す
+   * （かんたん応答が大きなデータを待つあいだの1行も、AIに聞いた画面に出る）
+   */
+  const fallback = async (question: string, ctx: ChatContext, options: AskOptions): Promise<ChatReply> => {
+    const r = await opt.fallback.ask(question, ctx, { signal: options.signal, onActivity: options.onActivity });
     return { ...r, by: 'local', note: { kind: 'fallback', text: FALLBACK_NOTE }, reach: 'down' };
   };
 
@@ -181,7 +184,7 @@ export function createRemoteProvider(opt: RemoteOptions): ChatProvider {
         if (user?.aborted) throw abortError();
         if (timedOut) return note({ kind: 'error', text: NOTE.timeout });
         // つながらない：この質問は、かんたん応答で答える
-        return await fallback(question, ctx, user);
+        return await fallback(question, ctx, options);
       }
 
       const type = res.headers.get('content-type') ?? '';
@@ -197,11 +200,11 @@ export function createRemoteProvider(opt: RemoteOptions): ChatProvider {
         if (!err) {
           if (res.status === 429) return note({ kind: 'wait', text: waitNote('', wait) });
           // 約束の形でない答え（中継の失敗のページなど）：AIは使えないものとして、かんたん応答で答える
-          return await fallback(question, ctx, user);
+          return await fallback(question, ctx, options);
         }
         switch (err.code) {
           case 'not_configured':
-            return await fallback(question, ctx, user);
+            return await fallback(question, ctx, options);
           // ここから下は、サーバーがAIの鍵を持ったうえで断ったもの（AIにはつながる）
           case 'rate_limited':
           case 'daily_limit':

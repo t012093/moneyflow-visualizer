@@ -68,7 +68,8 @@ export interface UpdateItem {
   enriched: 'curated' | 'ai' | 'rules';
   /**
    * AIによる整形を試して、AIの文を使わなかった日時（ISO 8601）。AIの文に、日がたつと正しくなくなる言い方があったか、
-   * です・ますで書かれていなかったとき（enriched は rules のまま）。入っていれば、題か段階が変わるまで、AIによる整形をやり直さない
+   * です・ますで書かれていなかったとき（enriched は rules のまま）。入っていれば、この日時から3日のあいだ（collector の ENRICH_RETRY_DAYS）、
+   * AIによる整形をやり直さない。題か段階が変われば外す
    */
   enrichChecked?: string;
   /** 発表ページに付いていた資料（PDF・Excel など）。多いときは先頭から12件 */

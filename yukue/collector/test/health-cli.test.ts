@@ -389,6 +389,7 @@ test('fill-kakugi：保存した閣議案件に、写しのページから欄と
   const dry = run('fill-kakugi', '--from', pages, '--dry-run');
   assert.equal(dry.code, 0, dry.out);
   assert.deepEqual(JSON.parse(readFileSync(join(setup.dir, 'updates/latest.json'), 'utf8')), latest, '--dry-run では書き出さない');
+  assert.match(dry.out, /--dry-run のため、書き出していません。/, '写しを読んだだけ（何も残していない）なら、前からの一言');
   const fill = run('fill-kakugi', '--from', pages);
   assert.equal(fill.code, 0, fill.out);
   assert.match(fill.out, /kakugi-2026120101\.html（保存した写し（[^）]+））：6件に欄を書き入れました。1件は合わせられず、そのままにします/);
@@ -464,6 +465,52 @@ test('fill-kakugi：取りに行ったページの写しを --from のフォル�
   assert.match(third.out, /× https:\/\/www\.kantei\.go\.jp\/jp\/kakugi\/2026\/kakugi-2026010601\.html：取得できませんでした（.+）。ここで取りに行くのをやめます/);
   assert.match(third.out, /－ https:\/\/www\.kantei\.go\.jp\/jp\/kakugi\/2026\/kakugi-2026120101\.html：取りに行きません（先に相手が断ったため：/);
   assert.equal(sections(refusedRun.dir), 0);
+});
+
+test('fill-kakugi：案件を読めないページは写しにしない。案件を読めない写しは使わず、取りに行き直す。--dry-run でも写しは残し、そう知らせる', () => {
+  const fixture = (key: string) => readFileSync(new URL(`./fixtures/kakugi-sections-${key}.html`, import.meta.url), 'utf8');
+  const pageOf = (key: string) => `https://www.kantei.go.jp/jp/kakugi/2026/kakugi-${key}.html`;
+  const bare = kakugiToItems(parseKakugiMeeting(fixture('2026120101')), '2026120101', pageOf('2026120101'), NOW).map(i => {
+    const o: UpdateItem = { ...i };
+    delete o.section;
+    delete o.mark;
+    return o;
+  });
+  // 2026121501 の回は、差し替えが「ただいま混み合っています」のページを返す（200。案件は読めない）
+  assert.deepEqual(parseKakugiMeeting(fixture('2026121501')), []);
+  const busy = { ...bare[0], id: 'kakugi:2026121501:000000000000', links: [{ name: '首相官邸 閣議案件', url: `${pageOf('2026121501')}#:~:text=x` }] };
+  const made = runCli(['health'], undefined, {}, { generatedAt: '2026-12-16T22:00:00.000Z', items: [...bare, busy] });
+  const run = (...args: string[]) => {
+    const r = spawnSync(process.execPath, ['--import', OFFLINE, CLI, ...args], { encoding: 'utf8', timeout: 60_000, env: { ...process.env, YUKUE_DATA_DIR: made.dir, YUKUE_MIN_INTERVAL_MS: '500' } });
+    return { code: r.status, out: r.stdout + r.stderr };
+  };
+  const sections = () => (JSON.parse(readFileSync(join(made.dir, 'updates/latest.json'), 'utf8')) as UpdatesFile).items.filter(i => i.section).length;
+  // フォルダには、前に取ってしまった、案件を読めない写しがある（2026120101 の回）
+  const pages = join(mkdtempSync(join(tmpdir(), 'yukue-kakugi-')), 'pages');
+  mkdirSync(pages, { recursive: true });
+  writeFileSync(join(pages, 'kakugi-2026120101.html'), fixture('2026121501'));
+
+  // 1) --dry-run：読めない写しは使わず、取りに行き直して、読めたページで写しを置きかえる。読めないページが返った回は、写しにしない
+  const dry = run('fill-kakugi', '--from', pages, '--dry-run');
+  assert.equal(dry.code, 0, dry.out);
+  assert.match(dry.out, /△ \S*kakugi-2026120101\.html：保存した写しから案件を読み取れませんでした。取りに行き直します/);
+  assert.match(dry.out, /kakugi-2026120101\.html（取得）：6件に欄を書き入れました/);
+  assert.match(dry.out, /× https:\/\/www\.kantei\.go\.jp\/jp\/kakugi\/2026\/kakugi-2026121501\.html：案件を読み取れませんでした（取得）/);
+  assert.doesNotMatch(dry.out, /取得できませんでした|取りに行きません/, dry.out);
+  assert.equal(readFileSync(join(pages, 'kakugi-2026120101.html'), 'utf8'), fixture('2026120101'), '読めたページで、写しを置きかえる');
+  assert.equal(existsSync(join(pages, 'kakugi-2026121501.html')), false, '案件を読めないページは、写しにしない');
+  // 書き出していないのはデータだけ。写しを残したことを言う
+  assert.ok(dry.out.includes(`--dry-run のため、データは書き出していません（取ったページの写し1件は、${pages} に残しました。次の実行は、この写しを読みます）。`), dry.out);
+  assert.equal(sections(), 0, '--dry-run では、データを書き出さない');
+
+  // 2) 本番の実行：--dry-run で残した写しを読む（その回は取りに行かない）。読めなかった回は、写しが無いので、もう一度取りに行く
+  const real = run('fill-kakugi', '--from', pages);
+  assert.equal(real.code, 0, real.out);
+  assert.match(real.out, /kakugi-2026120101\.html（保存した写し（[^）]+））：6件に欄を書き入れました/);
+  assert.doesNotMatch(real.out, /保存した写しから案件を読み取れませんでした/);
+  assert.match(real.out, /× https:\/\/www\.kantei\.go\.jp\/jp\/kakugi\/2026\/kakugi-2026121501\.html：案件を読み取れませんでした（取得）/);
+  assert.equal(existsSync(join(pages, 'kakugi-2026121501.html')), false);
+  assert.equal(sections(), 6);
 });
 
 /* ---------- 人が書いた動きの写し ---------- */

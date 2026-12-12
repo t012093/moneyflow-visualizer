@@ -88,7 +88,7 @@ export function carryDerived(old: UpdateItem, next: UpdateItem): UpdateItem {
  * - 人が整えた項目（curated）は常に残し、同じ一次情報を指す収集分は一覧に出さない
  *   ただし国会の議案なら、人が書いた文はそのままに、段階だけを実際の経過に合わせる（shadowed として返す）
  * - 同じIDは上書きするが、最初に見つけた日時と、付けた資料・ポイントは保つ
- * - AIによる整形を試した印（enrichChecked）は、題と段階が変わらないあいだだけ保つ（変わったら、もう一度試す）
+ * - AIによる整形を試した印（enrichChecked）は、題と段階が変わらないあいだだけ保つ（変わったら、待たずにもう一度試す。変わらなくても、印は日数で切れる：enrich.ts の ENRICH_RETRY_DAYS）
  * - 同じリンクを指す項目は、重要度の高いほうだけ残す
  */
 export function mergeUpdates(prev: UpdateItem[], curated: UpdateItem[], incoming: UpdateItem[], now: Date): MergeResult {
@@ -162,6 +162,22 @@ export function mergeUpdates(prev: UpdateItem[], curated: UpdateItem[], incoming
   const items = [...hands, ...rest.slice(0, LATEST_LIMIT)].sort(byNewest);
   const kept = new Set(items.map(i => i.id));
   return { items, touched: touched.filter(t => kept.has(t.id)), addedIds: addedIds.filter(id => kept.has(id)), shadowed };
+}
+
+/**
+ * 保管用ファイルに書く項目。今回触った項目（touched：新しく加わった・題か段階が変わった）と、そのあとの段で変えた項目（ids：
+ * 資料やポイントを付けた・開催の知らせを直した・AIの文にした・AIによる整形を試した印を付けた）を、最後の姿（items）で。
+ * 一覧から外れた項目は、触ったときの姿で。あとの段で変えた項目を入れておかないと、保管用ファイルから項目を戻したときに、
+ * AIの文や試した印が無い姿で戻り、同じ項目をもう一度AIへ送ることになる
+ */
+export function archiveItems(touched: readonly UpdateItem[], ids: Iterable<string>, items: readonly UpdateItem[]): UpdateItem[] {
+  const final = new Map(items.map(i => [i.id, i] as const));
+  const out = new Map(touched.map(t => [t.id, final.get(t.id) ?? t] as const));
+  for (const id of ids) {
+    const item = final.get(id);
+    if (item) out.set(id, item);
+  }
+  return [...out.values()];
 }
 
 /** 月ごとの保管用ファイルに、今回触った項目を重ねる。latest.json から落ちた古い項目も、ここには残る。 */
