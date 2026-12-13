@@ -1,19 +1,19 @@
 {
   "https://api.jgrants-portal.go.jp/exp/v1/public/subsidies?keyword=%E4%BA%8B%E6%A5%AD&sort=created_date&order=DESC&acceptance=1": {
     "hash": "74e7528384ac18437ab6047c7a07e544f123d8d6",
-    "fetchedAt": "2026-12-13T01:15:37.303Z"
+    "fetchedAt": "2026-12-13T09:09:49.685Z"
   },
   "https://api.jgrants-portal.go.jp/exp/v1/public/subsidies?keyword=%E5%8A%A9%E6%88%90&sort=created_date&order=DESC&acceptance=1": {
     "hash": "f04f12406f8767331870647eae9145215e73a678",
-    "fetchedAt": "2026-12-13T01:15:33.569Z"
+    "fetchedAt": "2026-12-13T09:09:46.267Z"
   },
   "https://api.jgrants-portal.go.jp/exp/v1/public/subsidies?keyword=%E6%94%AF%E6%8F%B4&sort=created_date&order=DESC&acceptance=1": {
     "hash": "dfa12708ac13db5d7cd7144091d532047f1db077",
-    "fetchedAt": "2026-12-13T01:15:35.262Z"
+    "fetchedAt": "2026-12-13T09:09:47.437Z"
   },
   "https://api.jgrants-portal.go.jp/exp/v1/public/subsidies?keyword=%E8%A3%9C%E5%8A%A9%E9%87%91&sort=created_date&order=DESC&acceptance=1": {
     "hash": "a1bd83fce6ea581694800dd5b62abc4c6bc34927",
-    "fetchedAt": "2026-12-13T01:15:32.692Z"
+    "fetchedAt": "2026-12-13T09:09:45.106Z"
   },
   "https://public-comment.e-gov.go.jp/rss/pcm_list.xml": {
     "etag": "\"ee0a38d35c050bc621550764b9031474-1-gzip\"",
@@ -52,10 +52,10 @@
     "fetchedAt": "2026-12-11T10:56:32.893Z"
   },
   "https://www.cao.go.jp/rss/news.rdf": {
-    "etag": "W/\"193f-662579c8771fb\"",
+    "etag": "W/\"193f-662579c876c41\"",
     "lastModified": "Fri, 11 Dec 2026 08:38:08 GMT",
     "hash": "7ef6eeb5f9aa2c8702a636178908d89c46be8fae",
-    "fetchedAt": "2026-12-13T01:14:55.195Z"
+    "fetchedAt": "2026-12-13T09:09:08.238Z"
   },
   "https://www.cfa.go.jp/news": {
     "etag": "\"1796972231-gzip\"",
@@ -70,10 +70,10 @@
     "fetchedAt": "2026-12-11T10:56:41.016Z"
   },
   "https://www.digital.go.jp/rss/news.xml": {
-    "etag": "\"1796980557-gzip\"",
-    "lastModified": "Fri, 11 Dec 2026 09:15:57 GMT",
+    "etag": "\"1796980548-gzip\"",
+    "lastModified": "Fri, 11 Dec 2026 09:15:48 GMT",
     "hash": "8fe4254a4742d887b4ec1233c36e3dae0b5874cd",
-    "fetchedAt": "2026-12-13T01:15:06.160Z"
+    "fetchedAt": "2026-12-13T09:09:19.799Z"
   },
   "https://www.env.go.jp/press/index.html": {
     "etag": "\"f770a94937ad35e11ac0956ad24c2801\"",
@@ -88,13 +88,31 @@
   },
   "https://www.jbaudit.go.jp/": {
     "hash": "54cb56da9793755f0b2ce91311d2a2cfa513f41b",
-    "fetchedAt": "2026-12-13T01:15:17.709Z"
+    "fetchedAt": "2026-12-13T09:09:30.509Z"
   },
   "https://www.kantei.go.jp/index-jnews.rdf": {
     "etag": "\"135ca0a9ba4e4c6e505183c39062e790\"",
     "lastModified": "Sat, 12 Dec 2026 15:36:15 GMT",
     "hash": "12a69b1fbc026c8f64b4c6fce510997e7cc1c5d7",
     "fetchedAt": "2026-12-13T01:14:45.906Z"
+  },
+  "https://www.kantei.go.jp/jp/kakugi/2026/kakugi-2026090101.html": {
+    "etag": "\"a8710ee13862836cd04565fd174efee2\"",
+    "lastModified": "Fri, 18 Sep 2026 03:20:13 GMT",
+    "hash": "7c04b4a4cce0699e953d82c2ecb12de85f2020aa",
+    "fetchedAt": "2026-12-13T09:09:38.685Z"
+  },
+  "https://www.kantei.go.jp/jp/kakugi/2026/kakugi-2026090401.html": {
+    "etag": "\"e6f080b16d94c4594a78fd949ceea19b\"",
+    "lastModified": "Fri, 25 Sep 2026 02:50:23 GMT",
+    "hash": "934baafdf5c422174d58c9a2978aa76f5c165600",
+    "fetchedAt": "2026-12-13T09:09:37.169Z"
+  },
+  "https://www.kantei.go.jp/jp/kakugi/2026/kakugi-2026090801.html": {
+    "etag": "\"8912150acdbe307069a824015b10eab2\"",
+    "lastModified": "Tue, 29 Sep 2026 02:50:20 GMT",
+    "hash": "773f31eb3d6ce2fcc12a7989b203929e0aa1e1b6",
+    "fetchedAt": "2026-12-13T09:09:35.658Z"
   },
   "https://www.kantei.go.jp/jp/kakugi/2026/kakugi-2026091101.html": {
     "etag": "\"8b9d4f0da88b2e4f82132b77283e58f5\"",
@@ -118,7 +136,7 @@
     "etag": "\"01aeb04e215b497ff633f987fc05734e\"",
     "lastModified": "Thu, 08 Oct 2026 02:50:22 GMT",
     "hash": "62ddd1b0f4507bc65ce5808f952aad963229a70b",
-    "fetchedAt": "2026-12-13T01:15:22.605Z"
+    "fetchedAt": "2026-12-13T09:09:34.180Z"
   },
   "https://www.kantei.go.jp/jp/kakugi/2026/kakugi-2026091702.html": {
     "etag": "\"6454d09ceb9405a34b958ac71f4f1e65\"",
