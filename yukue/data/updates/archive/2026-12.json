@@ -1,6 +1,26 @@
 {
-  "generatedAt": "2026-12-12T11:12:02.161Z",
+  "generatedAt": "2026-12-13T01:14:43.917Z",
   "items": [
+    {
+      "id": "maff:13453e643064",
+      "date": "2026-12-13",
+      "type": "news",
+      "theme": "industry",
+      "title": "山梨県における豚熱の患畜の確認（国内110例目）及び「農林水産省豚熱・アフリカ豚熱防疫対策本部」の持ち回り開催について",
+      "summary": "",
+      "ministry": "農林水産省",
+      "links": [
+        {
+          "name": "農林水産省",
+          "url": "https://www.maff.go.jp/j/press/syouan/douei/261213.html"
+        }
+      ],
+      "sourceId": "maff",
+      "firstSeen": "2026-12-13T01:14:43.917Z",
+      "importance": 15,
+      "noise": true,
+      "enriched": "rules"
+    },
     {
       "id": "pubcomment:300080361",
       "date": "2026-12-12",
@@ -162,6 +182,26 @@
       "sourceId": "mhlw",
       "firstSeen": "2026-12-12T02:33:39.097Z",
       "importance": 25,
+      "enriched": "rules"
+    },
+    {
+      "id": "kantei:47222c9bdcb2",
+      "date": "2026-12-12",
+      "type": "news",
+      "theme": "other",
+      "title": "木原内閣官房長官は政府主催 拉致問題に関するシンポジウムを開催しました",
+      "summary": "",
+      "ministry": "首相官邸",
+      "links": [
+        {
+          "name": "首相官邸",
+          "url": "https://www.kantei.go.jp/jp/pages/20261212choukan_rachisymposium.html"
+        }
+      ],
+      "sourceId": "kantei",
+      "firstSeen": "2026-12-13T01:14:43.917Z",
+      "importance": 15,
+      "noise": true,
       "enriched": "rules"
     },
     {
