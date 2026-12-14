@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-14T01:01:59.003Z",
+  "generatedAt": "2026-12-14T09:32:59.801Z",
   "items": [
     {
       "id": "soumu:f7a9bb3ccc6d",
@@ -18,6 +18,74 @@
       "sourceId": "soumu",
       "firstSeen": "2026-12-14T01:01:59.003Z",
       "importance": 25,
+      "enriched": "rules"
+    },
+    {
+      "id": "soumu:947be21d30d8",
+      "date": "2026-12-14",
+      "type": "system",
+      "theme": "local",
+      "title": "周波数割当計画の一部を変更する告示案に係る意見募集の結果及び電波監理審議会からの答申",
+      "summary": "",
+      "ministry": "総務省",
+      "stage": {
+        "steps": [
+          "検討",
+          "意見募集",
+          "決定",
+          "開始"
+        ],
+        "index": 2,
+        "label": "決定"
+      },
+      "links": [
+        {
+          "name": "総務省",
+          "url": "https://www.soumu.go.jp/menu_news/s-news/01kiban09_02000609.html"
+        }
+      ],
+      "sourceId": "soumu",
+      "firstSeen": "2026-12-14T09:32:59.801Z",
+      "importance": 52,
+      "enriched": "rules",
+      "docsChecked": "2026-12-14T09:32:59.801Z",
+      "docs": [
+        {
+          "title": "別紙",
+          "url": "https://www.soumu.go.jp/main_content/001106223.pdf",
+          "kind": "pdf"
+        }
+      ]
+    },
+    {
+      "id": "jgrants:a0WfQ000004XbmTUAS",
+      "date": "2026-12-14",
+      "type": "grant",
+      "theme": "other",
+      "title": "【二次公募】令和7年度補正グローバルサウス未来志向型共創等事業（大型実証 ASEAN加盟国）",
+      "summary": "Jグランツに掲載された補助金です。締切は2027年1月22日です。対象地域は全国です。",
+      "ministry": "Jグランツ掲載",
+      "amount": "上限 40億円",
+      "stage": {
+        "steps": [
+          "予告",
+          "公募中",
+          "審査",
+          "採択"
+        ],
+        "index": 1,
+        "label": "公募中"
+      },
+      "deadline": "2027-01-22",
+      "links": [
+        {
+          "name": "Jグランツ",
+          "url": "https://www.jgrants-portal.go.jp/subsidy/a0WfQ000004XbmTUAS"
+        }
+      ],
+      "sourceId": "jgrants",
+      "firstSeen": "2026-12-14T09:32:59.801Z",
+      "importance": 50,
       "enriched": "rules"
     },
     {
@@ -141,6 +209,54 @@
       "enriched": "rules"
     },
     {
+      "id": "soumu:357aa0d723b0",
+      "date": "2026-12-14",
+      "type": "system",
+      "theme": "local",
+      "title": "住民基本台帳法施行令等の一部を改正する政令（案）に対する意見募集",
+      "summary": "",
+      "ministry": "総務省",
+      "stage": {
+        "steps": [
+          "検討",
+          "意見募集",
+          "決定",
+          "開始"
+        ],
+        "index": 1,
+        "label": "意見募集"
+      },
+      "links": [
+        {
+          "name": "総務省",
+          "url": "https://www.soumu.go.jp/menu_news/s-news/01gyosei02_02000440.html"
+        }
+      ],
+      "sourceId": "soumu",
+      "firstSeen": "2026-12-14T09:32:59.801Z",
+      "importance": 44,
+      "enriched": "rules"
+    },
+    {
+      "id": "env:f5c5202f493e",
+      "date": "2026-12-14",
+      "type": "system",
+      "theme": "industry",
+      "title": "鳥獣の保護及び管理を図るための事業を実施するための基本的な指針の改正について",
+      "summary": "",
+      "ministry": "環境省",
+      "links": [
+        {
+          "name": "環境省",
+          "url": "https://www.env.go.jp/press/press_05956.html"
+        }
+      ],
+      "sourceId": "env",
+      "firstSeen": "2026-12-14T09:32:59.801Z",
+      "importance": 40,
+      "enriched": "rules"
+    },
+    {
       "id": "soumu:977f10f42d47",
       "date": "2026-12-14",
       "type": "system",
@@ -157,6 +273,25 @@
       "sourceId": "soumu",
       "firstSeen": "2026-12-14T01:01:59.003Z",
       "importance": 40,
+      "enriched": "rules"
+    },
+    {
+      "id": "mof:24ece8836f38",
+      "date": "2026-12-14",
+      "type": "news",
+      "theme": "whole",
+      "title": "片山大臣と国際金融公社（IFC）のディオップ長官との面会（令和8年12月14日）",
+      "summary": "",
+      "ministry": "財務省",
+      "links": [
+        {
+          "name": "財務省",
+          "url": "https://www.mof.go.jp/policy/international_policy/convention/dialogue/20261113.html"
+        }
+      ],
+      "sourceId": "mof",
+      "firstSeen": "2026-12-14T09:32:59.801Z",
+      "importance": 30,
       "enriched": "rules"
     },
     {
@@ -179,6 +314,196 @@
       "enriched": "rules"
     },
     {
+      "id": "caa:1ceca1a59772",
+      "date": "2026-12-14",
+      "type": "news",
+      "theme": "other",
+      "title": "CSF(豚熱)に関する情報(2026年12月14日更新)",
+      "summary": "",
+      "ministry": "消費者庁",
+      "links": [
+        {
+          "name": "消費者庁",
+          "url": "https://www.caa.go.jp/notice/entry/048497/"
+        }
+      ],
+      "sourceId": "caa",
+      "firstSeen": "2026-12-14T09:32:59.801Z",
+      "importance": 25,
+      "enriched": "rules"
+    },
+    {
+      "id": "env:e8023a8d2f15",
+      "date": "2026-12-14",
+      "type": "news",
+      "theme": "industry",
+      "title": "気候変動に関する政府間パネル（IPCC）第65回総会の再開総会の結果について",
+      "summary": "",
+      "ministry": "環境省",
+      "links": [
+        {
+          "name": "環境省",
+          "url": "https://www.env.go.jp/press/press_05940.html"
+        }
+      ],
+      "sourceId": "env",
+      "firstSeen": "2026-12-14T09:32:59.801Z",
+      "importance": 25,
+      "enriched": "rules"
+    },
+    {
+      "id": "env:e9903c76b311",
+      "date": "2026-12-14",
+      "type": "news",
+      "theme": "industry",
+      "title": "福島県外最終処分に向けての復興再生土の利用等の環境省の取組についてのパネル展示について",
+      "summary": "",
+      "ministry": "環境省",
+      "links": [
+        {
+          "name": "環境省",
+          "url": "https://www.env.go.jp/press/press_05944.html"
+        }
+      ],
+      "sourceId": "env",
+      "firstSeen": "2026-12-14T09:32:59.801Z",
+      "importance": 25,
+      "enriched": "rules"
+    },
+    {
+      "id": "mlitpress:e157299cf25a",
+      "date": "2026-12-14",
+      "type": "news",
+      "theme": "infra",
+      "title": "リコールの届出について（ポルシェ 911 Carrera 他）",
+      "summary": "",
+      "ministry": "国土交通省",
+      "links": [
+        {
+          "name": "国土交通省",
+          "url": "https://www.mlit.go.jp/report/press/jidosha08_hh_005922.html"
+        }
+      ],
+      "sourceId": "mlitpress",
+      "firstSeen": "2026-12-14T09:32:59.801Z",
+      "importance": 25,
+      "enriched": "rules"
+    },
+    {
+      "id": "mlitpress:f7b454ecf0d6",
+      "date": "2026-12-14",
+      "type": "news",
+      "theme": "infra",
+      "title": "ICAN2026における各国交渉団との協議の結果について",
+      "summary": "",
+      "ministry": "国土交通省",
+      "links": [
+        {
+          "name": "国土交通省",
+          "url": "https://www.mlit.go.jp/report/press/kouku03_hh_000307.html"
+        }
+      ],
+      "sourceId": "mlitpress",
+      "firstSeen": "2026-12-14T09:32:59.801Z",
+      "importance": 25,
+      "enriched": "rules"
+    },
+    {
+      "id": "mlitpress:f8c421791f0e",
+      "date": "2026-12-14",
+      "type": "news",
+      "theme": "infra",
+      "title": "リコールの届出について（日野 日野プロフィア）",
+      "summary": "",
+      "ministry": "国土交通省",
+      "links": [
+        {
+          "name": "国土交通省",
+          "url": "https://www.mlit.go.jp/report/press/jidosha08_hh_005921.html"
+        }
+      ],
+      "sourceId": "mlitpress",
+      "firstSeen": "2026-12-14T09:32:59.801Z",
+      "importance": 25,
+      "enriched": "rules"
+    },
+    {
+      "id": "mod:0b600250a08e",
+      "date": "2026-12-14",
+      "type": "news",
+      "theme": "defense",
+      "title": "自衛隊の衛生機能の強化に関する防衛大臣・厚生労働大臣の協議について",
+      "summary": "",
+      "ministry": "防衛省",
+      "links": [
+        {
+          "name": "防衛省",
+          "url": "https://www.mod.go.jp/j/press/news/2026/12/14a.html"
+        }
+      ],
+      "sourceId": "mod",
+      "firstSeen": "2026-12-14T09:32:59.801Z",
+      "importance": 25,
+      "enriched": "rules"
+    },
+    {
+      "id": "mod:1754be3b2f4a",
+      "date": "2026-12-14",
+      "type": "news",
+      "theme": "defense",
+      "title": "政府専用機の運航について",
+      "summary": "",
+      "ministry": "防衛省",
+      "links": [
+        {
+          "name": "防衛省",
+          "url": "https://www.mod.go.jp/j/press/news/2026/12/14c.html"
+        }
+      ],
+      "sourceId": "mod",
+      "firstSeen": "2026-12-14T09:32:59.801Z",
+      "importance": 25,
+      "enriched": "rules"
+    },
+    {
+      "id": "mod:534fdd8ec446",
+      "date": "2026-12-14",
+      "type": "news",
+      "theme": "defense",
+      "title": "政府専用機の運航について",
+      "summary": "",
+      "ministry": "防衛省",
+      "links": [
+        {
+          "name": "防衛省",
+          "url": "https://www.mod.go.jp/j/press/news/2026/12/12a.html"
+        }
+      ],
+      "sourceId": "mod",
+      "firstSeen": "2026-12-14T09:32:59.801Z",
+      "importance": 25,
+      "enriched": "rules"
+    },
+    {
+      "id": "soumu:286f74eb31ab",
+      "date": "2026-12-14",
+      "type": "news",
+      "theme": "local",
+      "title": "周波数再編アクションプラン（令和8年度版）の公表",
+      "summary": "",
+      "ministry": "総務省",
+      "links": [
+        {
+          "name": "総務省",
+          "url": "https://www.soumu.go.jp/menu_news/s-news/01kiban09_02000607.html"
+        }
+      ],
+      "sourceId": "soumu",
+      "firstSeen": "2026-12-14T09:32:59.801Z",
+      "importance": 25,
+      "enriched": "rules"
+    },
+    {
       "id": "soumu:7ae08f3df4ea",
       "date": "2026-12-14",
       "type": "news",
@@ -194,6 +519,25 @@
       ],
       "sourceId": "soumu",
       "firstSeen": "2026-12-14T01:01:59.003Z",
+      "importance": 25,
+      "enriched": "rules"
+    },
+    {
+      "id": "soumu:f2f1fb6bbc26",
+      "date": "2026-12-14",
+      "type": "news",
+      "theme": "local",
+      "title": "通信事業者によるサイバー攻撃防御としてのアクセス抑止策の在り方に関する検討ワーキング（第2回）",
+      "summary": "",
+      "ministry": "総務省",
+      "links": [
+        {
+          "name": "総務省",
+          "url": "https://www.soumu.go.jp/main_sosiki/kenkyu/data_protection/02kiban18_02000533.html"
+        }
+      ],
+      "sourceId": "soumu",
+      "firstSeen": "2026-12-14T09:32:59.801Z",
       "importance": 25,
       "enriched": "rules"
     },
@@ -607,7 +951,6 @@
       "firstSeen": "2026-12-12T02:33:39.097Z",
       "importance": 69,
       "enriched": "rules",
-      "docsChecked": "2026-12-12T02:33:39.097Z",
       "docs": [
         {
           "title": "報道発表資料",
@@ -629,7 +972,8 @@
           "url": "https://www.mlit.go.jp/report/press/content/002049534.pdf",
           "kind": "pdf"
         }
-      ]
+      ],
+      "docsChecked": "2026-12-12T02:33:39.097Z"
     },
     {
       "id": "mhlw:1b41b1b81a35",
@@ -939,14 +1283,14 @@
       "firstSeen": "2026-12-11T10:56:13.708Z",
       "importance": 48,
       "enriched": "rules",
-      "docsChecked": "2026-12-11T10:56:13.708Z",
       "docs": [
         {
           "title": "病院情報システム等の刷新に向けた協議会の開催について（分科会C：業務効率化群連携検討のための追加募集）",
           "url": "https://www.digital.go.jp/assets/contents/node/information/field_ref_resources/19b45883-978f-4424-929a-ee8fa5bc20e6/c9716f1c/20260929_policies_health_outline.pdf",
           "kind": "pdf"
         }
-      ]
+      ],
+      "docsChecked": "2026-12-11T10:56:13.708Z"
     },
     {
       "id": "env:a7d28e240018",
@@ -14561,179 +14905,6 @@
       "mark": "決定"
     },
     {
-      "id": "kakugi:2026111001:61c665aae22f",
-      "date": "2026-11-10",
-      "type": "system",
-      "theme": "other",
-      "title": "緊急復旧計画（フェーズ3）の実施のための贈与に関する日本国政府とパレスチナ解放機構との間の書簡の交換について",
-      "summary": "11月10日の閣議で決定されました。",
-      "ministry": "外務省",
-      "stage": {
-        "steps": [
-          "検討",
-          "意見募集",
-          "決定",
-          "開始"
-        ],
-        "index": 2,
-        "label": "閣議決定"
-      },
-      "links": [
-        {
-          "name": "首相官邸 閣議案件",
-          "url": "https://www.kantei.go.jp/jp/kakugi/2026/kakugi-2026111001.html#:~:text=%E7%B7%8A%E6%80%A5%E5%BE%A9%E6%97%A7%E8%A8%88%E7%94%BB%EF%BC%88%E3%83%95%E3%82%A7%E3%83%BC%E3%82%BA%EF%BC%93%EF%BC%89%E3%81%AE%E5%AE%9F%E6%96%BD%E3%81%AE%E3%81%9F%E3%82%81%E3%81%AE%E8%B4%88%E4%B8%8E%E3%81%AB%E9%96%A2%E3%81%99%E3%82%8B%E6%97%A5%E6%9C%AC%E5%9B%BD%E6%94%BF%E5%BA%9C%E3%81%A8%E3%83%91%E3%83%AC%E3%82%B9%E3%83%81%E3%83%8A%E8%A7%A3%E6%94%BE%E6%A9%9F%E6%A7%8B%E3%81%A8%E3%81%AE%E9%96%93%E3%81%AE%E6%9B%B8%E7%B0%A1%E3%81%AE%E4%BA%A4%E6%8F%9B%E3%81%AB%E3%81%A4%E3%81%84%E3%81%A6"
-        }
-      ],
-      "sourceId": "kakugi",
-      "firstSeen": "2026-12-09T05:51:57.981Z",
-      "importance": 58,
-      "enriched": "rules",
-      "section": "一般案件",
-      "mark": "決定"
-    },
-    {
-      "id": "kakugi:2026111001:005c096a4b7b",
-      "date": "2026-11-10",
-      "type": "system",
-      "theme": "other",
-      "title": "マーシャル諸島共和国大統領ヒルダ・C・ハイネ閣下及び同夫君の公式実務訪問賓客待遇について",
-      "summary": "11月10日の閣議で了解されました。",
-      "ministry": "外務省",
-      "stage": {
-        "steps": [
-          "検討",
-          "意見募集",
-          "決定",
-          "開始"
-        ],
-        "index": 2,
-        "label": "閣議了解"
-      },
-      "links": [
-        {
-          "name": "首相官邸 閣議案件",
-          "url": "https://www.kantei.go.jp/jp/kakugi/2026/kakugi-2026111001.html#:~:text=%E3%83%9E%E3%83%BC%E3%82%B7%E3%83%A3%E3%83%AB%E8%AB%B8%E5%B3%B6%E5%85%B1%E5%92%8C%E5%9B%BD%E5%A4%A7%E7%B5%B1%E9%A0%98%E3%83%92%E3%83%AB%E3%83%80%E3%83%BB%EF%BC%A3%E3%83%BB%E3%83%8F%E3%82%A4%E3%83%8D%E9%96%A3%E4%B8%8B%E5%8F%8A%E3%81%B3%E5%90%8C%E5%A4%AB%E5%90%9B%E3%81%AE%E5%85%AC%E5%BC%8F%E5%AE%9F%E5%8B%99%E8%A8%AA%E5%95%8F%E8%B3%93%E5%AE%A2%E5%BE%85%E9%81%87%E3%81%AB%E3%81%A4%E3%81%84%E3%81%A6"
-        }
-      ],
-      "sourceId": "kakugi",
-      "firstSeen": "2026-12-09T05:51:57.981Z",
-      "importance": 46,
-      "enriched": "rules",
-      "section": "一般案件",
-      "mark": "了解"
-    },
-    {
-      "id": "kakugi:2026111001:c27a1c6cc9da",
-      "date": "2026-11-10",
-      "type": "system",
-      "theme": "other",
-      "title": "令和8年度第2・四半期に締結された無償資金協力に係る取極について",
-      "summary": "11月10日の閣議で報告されました。",
-      "ministry": "外務省",
-      "links": [
-        {
-          "name": "首相官邸 閣議案件",
-          "url": "https://www.kantei.go.jp/jp/kakugi/2026/kakugi-2026111001.html#:~:text=%E4%BB%A4%E5%92%8C%EF%BC%98%E5%B9%B4%E5%BA%A6%E7%AC%AC%EF%BC%92%E3%83%BB%E5%9B%9B%E5%8D%8A%E6%9C%9F%E3%81%AB%E7%B7%A0%E7%B5%90%E3%81%95%E3%82%8C%E3%81%9F%E7%84%A1%E5%84%9F%E8%B3%87%E9%87%91%E5%8D%94%E5%8A%9B%E3%81%AB%E4%BF%82%E3%82%8B%E5%8F%96%E6%A5%B5%E3%81%AB%E3%81%A4%E3%81%84%E3%81%A6"
-        }
-      ],
-      "sourceId": "kakugi",
-      "firstSeen": "2026-12-09T05:51:57.981Z",
-      "importance": 46,
-      "enriched": "rules",
-      "section": "報告"
-    },
-    {
-      "id": "env:f3b074b5adb2",
-      "date": "2026-11-10",
-      "type": "grant",
-      "theme": "whole",
-      "title": "【公募期間延長】令和8年度予算「業務用建築物の脱炭素改修加速化事業」の公募開始について",
-      "summary": "",
-      "ministry": "環境省",
-      "stage": {
-        "steps": [
-          "予告",
-          "公募中",
-          "審査",
-          "採択"
-        ],
-        "index": 1,
-        "label": "公募中"
-      },
-      "links": [
-        {
-          "name": "環境省",
-          "url": "https://www.env.go.jp/press/press_05813.html"
-        }
-      ],
-      "sourceId": "env",
-      "firstSeen": "2026-12-04T22:05:08.299Z",
-      "importance": 44,
-      "enriched": "rules"
-    },
-    {
-      "id": "kakugi:2026111001:426637e4bdc1",
-      "date": "2026-11-10",
-      "type": "system",
-      "theme": "infra",
-      "title": "石油コンビナート等特別防災区域を指定する政令の一部を改正する政令",
-      "summary": "11月10日の閣議で、政令が決定されました。",
-      "ministry": "総務・経済産業省",
-      "stage": {
-        "steps": [
-          "検討",
-          "意見募集",
-          "決定",
-          "開始"
-        ],
-        "index": 2,
-        "label": "政令を決定"
-      },
-      "links": [
-        {
-          "name": "首相官邸 閣議案件",
-          "url": "https://www.kantei.go.jp/jp/kakugi/2026/kakugi-2026111001.html#:~:text=%E7%9F%B3%E6%B2%B9%E3%82%B3%E3%83%B3%E3%83%93%E3%83%8A%E3%83%BC%E3%83%88%E7%AD%89%E7%89%B9%E5%88%A5%E9%98%B2%E7%81%BD%E5%8C%BA%E5%9F%9F%E3%82%92%E6%8C%87%E5%AE%9A%E3%81%99%E3%82%8B%E6%94%BF%E4%BB%A4%E3%81%AE%E4%B8%80%E9%83%A8%E3%82%92%E6%94%B9%E6%AD%A3%E3%81%99%E3%82%8B%E6%94%BF%E4%BB%A4"
-        }
-      ],
-      "sourceId": "kakugi",
-      "firstSeen": "2026-12-09T05:51:57.981Z",
-      "importance": 42,
-      "enriched": "rules",
-      "section": "政令",
-      "mark": "決定"
-    },
-    {
-      "id": "kakugi:2026111001:5be8a47c36d4",
-      "date": "2026-11-10",
-      "type": "system",
-      "theme": "infra",
-      "title": "石油コンビナート等災害防止法施行令の一部を改正する政令",
-      "summary": "11月10日の閣議で、政令が決定されました。",
-      "ministry": "総務省",
-      "stage": {
-        "steps": [
-          "検討",
-          "意見募集",
-          "決定",
-          "開始"
-        ],
-        "index": 2,
-        "label": "政令を決定"
-      },
-      "links": [
-        {
-          "name": "首相官邸 閣議案件",
-          "url": "https://www.kantei.go.jp/jp/kakugi/2026/kakugi-2026111001.html#:~:text=%E7%9F%B3%E6%B2%B9%E3%82%B3%E3%83%B3%E3%83%93%E3%83%8A%E3%83%BC%E3%83%88%E7%AD%89%E7%81%BD%E5%AE%B3%E9%98%B2%E6%AD%A2%E6%B3%95%E6%96%BD%E8%A1%8C%E4%BB%A4%E3%81%AE%E4%B8%80%E9%83%A8%E3%82%92%E6%94%B9%E6%AD%A3%E3%81%99%E3%82%8B%E6%94%BF%E4%BB%A4"
-        }
-      ],
-      "sourceId": "kakugi",
-      "firstSeen": "2026-12-09T05:51:57.981Z",
-      "importance": 42,
-      "enriched": "rules",
-      "section": "政令",
-      "mark": "決定"
-    },
-    {
       "id": "curated:gx",
       "date": "2026-11-09",
       "type": "grant",
@@ -14768,70 +14939,6 @@
       "firstSeen": "2026-11-24T09:00:00.000Z",
       "importance": 55,
       "enriched": "curated"
-    },
-    {
-      "id": "env:70a840a0a8af",
-      "date": "2026-11-09",
-      "type": "system",
-      "theme": "industry",
-      "title": "日・インド間の二国間クレジット制度（JCM）の詳細規則（Operational Manual）を策定しました",
-      "summary": "",
-      "ministry": "環境省",
-      "stage": {
-        "steps": [
-          "検討",
-          "意見募集",
-          "決定",
-          "開始"
-        ],
-        "index": 2,
-        "label": "決定"
-      },
-      "links": [
-        {
-          "name": "環境省",
-          "url": "https://www.env.go.jp/press/press_05634.html"
-        }
-      ],
-      "sourceId": "env",
-      "firstSeen": "2026-12-04T22:05:08.299Z",
-      "importance": 52,
-      "enriched": "rules",
-      "docsChecked": "2026-12-04T22:05:08.299Z",
-      "docs": [
-        {
-          "title": "日・インド間の二国間クレジット制度（JCM）の詳細規則",
-          "url": "https://www.env.go.jp/content/000440332.pdf",
-          "kind": "pdf"
-        }
-      ]
-    },
-    {
-      "id": "maff:f87a98fff6eb",
-      "date": "2026-11-09",
-      "type": "system",
-      "theme": "industry",
-      "title": "デジタル水産業戦略拠点の選定結果（令和8年度分・第2回）について",
-      "summary": "",
-      "ministry": "農林水産省",
-      "links": [
-        {
-          "name": "農林水産省",
-          "url": "https://www.jfa.maff.go.jp/j/press/kikaku/261109.html"
-        }
-      ],
-      "sourceId": "maff",
-      "firstSeen": "2026-11-24T22:06:48.044Z",
-      "importance": 45,
-      "enriched": "rules",
-      "docsChecked": "2026-12-04T22:05:08.299Z",
-      "docs": [
-        {
-          "title": "宇久小値賀地域検討事項概要",
-          "url": "https://www.jfa.maff.go.jp/j/press/kikaku/attach/pdf/261109-1.pdf",
-          "kind": "pdf"
-        }
-      ]
     },
     {
       "id": "curated:vat",
@@ -14869,264 +14976,6 @@
       "firstSeen": "2026-11-24T09:00:00.000Z",
       "importance": 92,
       "enriched": "curated"
-    },
-    {
-      "id": "kakugi:2026110601:95bfe3b5f5ce",
-      "date": "2026-11-06",
-      "type": "budget",
-      "theme": "whole",
-      "title": "令和8年度一般会計予備費使用（3件）について",
-      "summary": "11月6日の閣議で決定されました。",
-      "ministry": "財務省",
-      "stage": {
-        "steps": [
-          "概算要求",
-          "政府案",
-          "国会審議",
-          "成立",
-          "執行",
-          "決算"
-        ],
-        "index": 4,
-        "label": "執行"
-      },
-      "links": [
-        {
-          "name": "首相官邸 閣議案件",
-          "url": "https://www.kantei.go.jp/jp/kakugi/2026/kakugi-2026110601.html#:~:text=%E4%BB%A4%E5%92%8C%EF%BC%98%E5%B9%B4%E5%BA%A6%E4%B8%80%E8%88%AC%E4%BC%9A%E8%A8%88%E4%BA%88%E5%82%99%E8%B2%BB%E4%BD%BF%E7%94%A8%EF%BC%88%EF%BC%93%E4%BB%B6%EF%BC%89%E3%81%AB%E3%81%A4%E3%81%84%E3%81%A6"
-        }
-      ],
-      "sourceId": "kakugi",
-      "firstSeen": "2026-12-09T05:51:57.981Z",
-      "importance": 81,
-      "enriched": "rules",
-      "section": "一般案件",
-      "mark": "決定"
-    },
-    {
-      "id": "gian:kaku-222-8",
-      "date": "2026-11-06",
-      "type": "law",
-      "theme": "infra",
-      "title": "公立学校の学校医、学校歯科医及び学校薬剤師の公務災害補償に関する法律の一部を改正する法律案",
-      "summary": "内閣提出の法案です。10月9日に提出、11月6日に衆議院で可決されました。いまは参議院で審議中です。",
-      "ministry": "内閣提出の法案",
-      "stage": {
-        "steps": [
-          "検討",
-          "閣議決定",
-          "国会審議",
-          "成立",
-          "公布",
-          "施行"
-        ],
-        "index": 2,
-        "label": "参議院で審議中"
-      },
-      "links": [
-        {
-          "name": "衆議院 議案経過",
-          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE34BA.htm"
-        },
-        {
-          "name": "法案の本文",
-          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/honbun/g22209008.htm"
-        },
-        {
-          "name": "首相官邸 閣議案件",
-          "url": "https://www.kantei.go.jp/jp/kakugi/2026/kakugi-2026100901.html#:~:text=%E5%85%AC%E7%AB%8B%E5%AD%A6%E6%A0%A1%E3%81%AE%E5%AD%A6%E6%A0%A1%E5%8C%BB%E3%80%81%E5%AD%A6%E6%A0%A1%E6%AD%AF%E7%A7%91%E5%8C%BB%E5%8F%8A%E3%81%B3%E5%AD%A6%E6%A0%A1%E8%96%AC%E5%89%A4%E5%B8%AB%E3%81%AE%E5%85%AC%E5%8B%99%E7%81%BD%E5%AE%B3%E8%A3%9C%E5%84%9F%E3%81%AB%E9%96%A2%E3%81%99%E3%82%8B%E6%B3%95%E5%BE%8B%E3%81%AE%E4%B8%80%E9%83%A8%E3%82%92%E6%94%B9%E6%AD%A3%E3%81%99%E3%82%8B%E6%B3%95%E5%BE%8B%E6%A1%88"
-        }
-      ],
-      "sourceId": "shugiin",
-      "firstSeen": "2026-11-24T22:06:48.044Z",
-      "importance": 63,
-      "enriched": "rules"
-    },
-    {
-      "id": "kakugi:2026110601:0903ba732666",
-      "date": "2026-11-06",
-      "type": "system",
-      "theme": "defense",
-      "title": "シナイ半島国際平和協力業務実施計画の変更について",
-      "summary": "11月6日の閣議で決定されました。",
-      "ministry": "内閣府本府・外務・防衛省",
-      "stage": {
-        "steps": [
-          "検討",
-          "意見募集",
-          "決定",
-          "開始"
-        ],
-        "index": 2,
-        "label": "閣議決定"
-      },
-      "links": [
-        {
-          "name": "首相官邸 閣議案件",
-          "url": "https://www.kantei.go.jp/jp/kakugi/2026/kakugi-2026110601.html#:~:text=%E3%82%B7%E3%83%8A%E3%82%A4%E5%8D%8A%E5%B3%B6%E5%9B%BD%E9%9A%9B%E5%B9%B3%E5%92%8C%E5%8D%94%E5%8A%9B%E6%A5%AD%E5%8B%99%E5%AE%9F%E6%96%BD%E8%A8%88%E7%94%BB%E3%81%AE%E5%A4%89%E6%9B%B4%E3%81%AB%E3%81%A4%E3%81%84%E3%81%A6"
-        }
-      ],
-      "sourceId": "kakugi",
-      "firstSeen": "2026-12-09T05:51:57.981Z",
-      "importance": 58,
-      "enriched": "rules",
-      "section": "一般案件",
-      "mark": "決定"
-    },
-    {
-      "id": "kakugi:2026110601:19bc7f3ec154",
-      "date": "2026-11-06",
-      "type": "system",
-      "theme": "other",
-      "title": "円借款の供与に関する日本国政府とモルドバ共和国政府との間の書簡の交換について",
-      "summary": "11月6日の閣議で決定されました。",
-      "ministry": "外務省",
-      "stage": {
-        "steps": [
-          "検討",
-          "意見募集",
-          "決定",
-          "開始"
-        ],
-        "index": 2,
-        "label": "閣議決定"
-      },
-      "links": [
-        {
-          "name": "首相官邸 閣議案件",
-          "url": "https://www.kantei.go.jp/jp/kakugi/2026/kakugi-2026110601.html#:~:text=%E5%86%86%E5%80%9F%E6%AC%BE%E3%81%AE%E4%BE%9B%E4%B8%8E%E3%81%AB%E9%96%A2%E3%81%99%E3%82%8B%E6%97%A5%E6%9C%AC%E5%9B%BD%E6%94%BF%E5%BA%9C%E3%81%A8%E3%83%A2%E3%83%AB%E3%83%89%E3%83%90%E5%85%B1%E5%92%8C%E5%9B%BD%E6%94%BF%E5%BA%9C%E3%81%A8%E3%81%AE%E9%96%93%E3%81%AE%E6%9B%B8%E7%B0%A1%E3%81%AE%E4%BA%A4%E6%8F%9B%E3%81%AB%E3%81%A4%E3%81%84%E3%81%A6"
-        }
-      ],
-      "sourceId": "kakugi",
-      "firstSeen": "2026-12-09T05:51:57.981Z",
-      "importance": 58,
-      "enriched": "rules",
-      "section": "一般案件",
-      "mark": "決定"
-    },
-    {
-      "id": "kakugi:2026110601:241990c7789f",
-      "date": "2026-11-06",
-      "type": "system",
-      "theme": "defense",
-      "title": "シナイ半島国際平和協力業務の実施の状況について",
-      "summary": "11月6日の閣議で決定されました。",
-      "ministry": "内閣府本府・外務・防衛省",
-      "stage": {
-        "steps": [
-          "検討",
-          "意見募集",
-          "決定",
-          "開始"
-        ],
-        "index": 2,
-        "label": "閣議決定"
-      },
-      "links": [
-        {
-          "name": "首相官邸 閣議案件",
-          "url": "https://www.kantei.go.jp/jp/kakugi/2026/kakugi-2026110601.html#:~:text=%E3%82%B7%E3%83%8A%E3%82%A4%E5%8D%8A%E5%B3%B6%E5%9B%BD%E9%9A%9B%E5%B9%B3%E5%92%8C%E5%8D%94%E5%8A%9B%E6%A5%AD%E5%8B%99%E3%81%AE%E5%AE%9F%E6%96%BD%E3%81%AE%E7%8A%B6%E6%B3%81%E3%81%AB%E3%81%A4%E3%81%84%E3%81%A6"
-        }
-      ],
-      "sourceId": "kakugi",
-      "firstSeen": "2026-12-09T05:51:57.981Z",
-      "importance": 58,
-      "enriched": "rules",
-      "section": "国会提出案件",
-      "mark": "決定"
-    },
-    {
-      "id": "kakugi:2026110601:454201b76fe2",
-      "date": "2026-11-06",
-      "type": "system",
-      "theme": "defense",
-      "title": "海賊行為の処罰及び海賊行為への対処に関する法律第7条第3項に基づく国会報告について",
-      "summary": "11月6日の閣議で決定されました。",
-      "ministry": "防衛省",
-      "stage": {
-        "steps": [
-          "検討",
-          "意見募集",
-          "決定",
-          "開始"
-        ],
-        "index": 2,
-        "label": "閣議決定"
-      },
-      "links": [
-        {
-          "name": "首相官邸 閣議案件",
-          "url": "https://www.kantei.go.jp/jp/kakugi/2026/kakugi-2026110601.html#:~:text=%E6%B5%B7%E8%B3%8A%E8%A1%8C%E7%82%BA%E3%81%AE%E5%87%A6%E7%BD%B0%E5%8F%8A%E3%81%B3%E6%B5%B7%E8%B3%8A%E8%A1%8C%E7%82%BA%E3%81%B8%E3%81%AE%E5%AF%BE%E5%87%A6%E3%81%AB%E9%96%A2%E3%81%99%E3%82%8B%E6%B3%95%E5%BE%8B%E7%AC%AC%EF%BC%97%E6%9D%A1%E7%AC%AC%EF%BC%93%E9%A0%85%E3%81%AB%E5%9F%BA%E3%81%A5%E3%81%8F%E5%9B%BD%E4%BC%9A%E5%A0%B1%E5%91%8A%E3%81%AB%E3%81%A4%E3%81%84%E3%81%A6"
-        }
-      ],
-      "sourceId": "kakugi",
-      "firstSeen": "2026-12-09T05:51:57.981Z",
-      "importance": 58,
-      "enriched": "rules",
-      "section": "国会提出案件",
-      "mark": "決定"
-    },
-    {
-      "id": "kakugi:2026110601:59bfa574d155",
-      "date": "2026-11-06",
-      "type": "system",
-      "theme": "social",
-      "title": "「令和7年度政府が講じた死因究明等に関する施策」について",
-      "summary": "11月6日の閣議で決定されました。",
-      "ministry": "厚生労働省",
-      "stage": {
-        "steps": [
-          "検討",
-          "意見募集",
-          "決定",
-          "開始"
-        ],
-        "index": 2,
-        "label": "閣議決定"
-      },
-      "links": [
-        {
-          "name": "首相官邸 閣議案件",
-          "url": "https://www.kantei.go.jp/jp/kakugi/2026/kakugi-2026110601.html#:~:text=%E3%80%8C%E4%BB%A4%E5%92%8C%EF%BC%97%E5%B9%B4%E5%BA%A6%E6%94%BF%E5%BA%9C%E3%81%8C%E8%AC%9B%E3%81%98%E3%81%9F%E6%AD%BB%E5%9B%A0%E7%A9%B6%E6%98%8E%E7%AD%89%E3%81%AB%E9%96%A2%E3%81%99%E3%82%8B%E6%96%BD%E7%AD%96%E3%80%8D%E3%81%AB%E3%81%A4%E3%81%84%E3%81%A6"
-        }
-      ],
-      "sourceId": "kakugi",
-      "firstSeen": "2026-12-09T05:51:57.981Z",
-      "importance": 58,
-      "enriched": "rules",
-      "section": "国会提出案件",
-      "mark": "決定"
-    },
-    {
-      "id": "kakugi:2026110601:677f83467d16",
-      "date": "2026-11-06",
-      "type": "system",
-      "theme": "edu",
-      "title": "ベトナム社会主義共和国における日越大学の発展に関する日本国政府とベトナム社会主義共和国政府との間の協定の署名について",
-      "summary": "11月6日の閣議で決定されました。",
-      "ministry": "外務省",
-      "stage": {
-        "steps": [
-          "検討",
-          "意見募集",
-          "決定",
-          "開始"
-        ],
-        "index": 2,
-        "label": "閣議決定"
-      },
-      "links": [
-        {
-          "name": "首相官邸 閣議案件",
-          "url": "https://www.kantei.go.jp/jp/kakugi/2026/kakugi-2026110601.html#:~:text=%E3%83%99%E3%83%88%E3%83%8A%E3%83%A0%E7%A4%BE%E4%BC%9A%E4%B8%BB%E7%BE%A9%E5%85%B1%E5%92%8C%E5%9B%BD%E3%81%AB%E3%81%8A%E3%81%91%E3%82%8B%E6%97%A5%E8%B6%8A%E5%A4%A7%E5%AD%A6%E3%81%AE%E7%99%BA%E5%B1%95%E3%81%AB%E9%96%A2%E3%81%99%E3%82%8B%E6%97%A5%E6%9C%AC%E5%9B%BD%E6%94%BF%E5%BA%9C%E3%81%A8%E3%83%99%E3%83%88%E3%83%8A%E3%83%A0%E7%A4%BE%E4%BC%9A%E4%B8%BB%E7%BE%A9%E5%85%B1%E5%92%8C%E5%9B%BD%E6%94%BF%E5%BA%9C%E3%81%A8%E3%81%AE%E9%96%93%E3%81%AE%E5%8D%94%E5%AE%9A%E3%81%AE%E7%BD%B2%E5%90%8D%E3%81%AB%E3%81%A4%E3%81%84%E3%81%A6"
-        }
-      ],
-      "sourceId": "kakugi",
-      "firstSeen": "2026-12-09T05:51:57.981Z",
-      "importance": 58,
-      "enriched": "rules",
-      "section": "一般案件",
-      "mark": "決定"
     },
     {
       "id": "curated:jizoku",

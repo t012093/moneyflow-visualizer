@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-14T01:01:59.003Z",
+  "generatedAt": "2026-12-14T09:32:59.801Z",
   "items": [
     {
       "id": "gian:kaku-222-17",
@@ -2300,53 +2300,6 @@
       ],
       "origin": "bill",
       "updatedAt": "2026-11-11"
-    },
-    {
-      "id": "gian:kaku-222-8",
-      "title": "公立学校の学校医、学校歯科医及び学校薬剤師の公務災害補償に関する法律の一部を改正する法律案",
-      "type": "law",
-      "theme": "infra",
-      "steps": [
-        "検討",
-        "閣議決定",
-        "国会審議",
-        "成立",
-        "公布",
-        "施行"
-      ],
-      "cur": 2,
-      "summary": "内閣提出の法案です。10月9日に提出、11月6日に衆議院で可決されました。いまは参議院で審議中です。",
-      "events": [
-        {
-          "date": "2026-10-09",
-          "at": 2,
-          "text": "提出"
-        },
-        {
-          "date": "2026-11-06",
-          "at": 2,
-          "text": "衆議院で可決"
-        }
-      ],
-      "links": [
-        {
-          "name": "衆議院 議案経過",
-          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE34BA.htm"
-        },
-        {
-          "name": "法案の本文",
-          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/honbun/g22209008.htm"
-        },
-        {
-          "name": "首相官邸 閣議案件",
-          "url": "https://www.kantei.go.jp/jp/kakugi/2026/kakugi-2026100901.html#:~:text=%E5%85%AC%E7%AB%8B%E5%AD%A6%E6%A0%A1%E3%81%AE%E5%AD%A6%E6%A0%A1%E5%8C%BB%E3%80%81%E5%AD%A6%E6%A0%A1%E6%AD%AF%E7%A7%91%E5%8C%BB%E5%8F%8A%E3%81%B3%E5%AD%A6%E6%A0%A1%E8%96%AC%E5%89%A4%E5%B8%AB%E3%81%AE%E5%85%AC%E5%8B%99%E7%81%BD%E5%AE%B3%E8%A3%9C%E5%84%9F%E3%81%AB%E9%96%A2%E3%81%99%E3%82%8B%E6%B3%95%E5%BE%8B%E3%81%AE%E4%B8%80%E9%83%A8%E3%82%92%E6%94%B9%E6%AD%A3%E3%81%99%E3%82%8B%E6%B3%95%E5%BE%8B%E6%A1%88"
-        }
-      ],
-      "updateIds": [
-        "gian:kaku-222-8"
-      ],
-      "origin": "bill",
-      "updatedAt": "2026-11-06"
     },
     {
       "id": "m:r8-hosei1",

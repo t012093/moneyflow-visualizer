@@ -1,36 +1,6 @@
 {
-  "generatedAt": "2026-12-14T01:01:59.003Z",
+  "generatedAt": "2026-12-14T09:32:59.801Z",
   "items": [
-    {
-      "id": "a0WJ200000CDXmVMAX",
-      "title": "【令和8年度】INPIT外国出願補助金（中間手続補助）",
-      "area": "全国",
-      "maxAmount": 500000,
-      "start": "2026-04-01",
-      "end": "2026-12-14",
-      "employees": "300名以下",
-      "url": "https://www.jgrants-portal.go.jp/subsidy/a0WJ200000CDXmVMAX"
-    },
-    {
-      "id": "a0WfQ000003dVevUAE",
-      "title": "GX地域共創補助金2026",
-      "area": "全国",
-      "maxAmount": 25000000000,
-      "start": "2026-11-09",
-      "end": "2026-12-14",
-      "employees": "従業員数の制約なし",
-      "url": "https://www.jgrants-portal.go.jp/subsidy/a0WfQ000003dVevUAE"
-    },
-    {
-      "id": "a0WfQ000003rcVFUAY",
-      "title": "経営力強化に向けた創意工夫チャレンジ促進事業助成金（賃上げ重点コース）【令和8年度第3回】",
-      "area": "茨城県・栃木県・群馬県など8地域",
-      "maxAmount": 6000000,
-      "start": "2026-11-16",
-      "end": "2026-12-14",
-      "employees": "従業員数の制約なし",
-      "url": "https://www.jgrants-portal.go.jp/subsidy/a0WfQ000003rcVFUAY"
-    },
     {
       "id": "a0WJ200000CDaTEMA1",
       "title": "女性の活躍推進に向けた職場環境改善奨励金 撤回届",
@@ -52,16 +22,6 @@
       "employees": "100名以下",
       "url": "https://www.jgrants-portal.go.jp/subsidy/a0WJ200000CDaTGMA1",
       "procedure": true
-    },
-    {
-      "id": "a0WJ200000CDXkTMAX",
-      "title": "令和8年度展示会出展助成事業",
-      "area": "東京都",
-      "maxAmount": 1500000,
-      "start": "2026-12-01",
-      "end": "2026-12-14",
-      "employees": "従業員数の制約なし",
-      "url": "https://www.jgrants-portal.go.jp/subsidy/a0WJ200000CDXkTMAX"
     },
     {
       "id": "a0WfQ000003lu8IUAQ",
@@ -715,6 +675,26 @@
       "end": "2027-01-20",
       "employees": "従業員数の制約なし",
       "url": "https://www.jgrants-portal.go.jp/subsidy/a0WJ200000CDeC1MAL"
+    },
+    {
+      "id": "a0WfQ000004XbmTUAS",
+      "title": "【二次公募】令和7年度補正グローバルサウス未来志向型共創等事業（大型実証 ASEAN加盟国）",
+      "area": "全国",
+      "maxAmount": 4000000000,
+      "start": "2026-12-14",
+      "end": "2027-01-22",
+      "employees": "従業員数の制約なし",
+      "url": "https://www.jgrants-portal.go.jp/subsidy/a0WfQ000004XbmTUAS"
+    },
+    {
+      "id": "a0WfQ000004HcxpUAC",
+      "title": "令和7年度補正グローバルサウス未来志向型共創等事業費補助金（大型実証 非ASEAN加盟国：二次公募）",
+      "area": "全国",
+      "maxAmount": 4000000000,
+      "start": "2026-12-14",
+      "end": "2027-01-22",
+      "employees": "従業員数の制約なし",
+      "url": "https://www.jgrants-portal.go.jp/subsidy/a0WfQ000004HcxpUAC"
     },
     {
       "id": "a0WfQ000004LT4jUAG",
