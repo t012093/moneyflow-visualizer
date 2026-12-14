@@ -1,24 +1,200 @@
 {
-  "generatedAt": "2026-12-13T09:08:57.916Z",
+  "generatedAt": "2026-12-14T01:01:59.003Z",
   "items": [
     {
-      "id": "maff:13453e643064",
-      "date": "2026-12-13",
+      "id": "soumu:f7a9bb3ccc6d",
+      "date": "2026-12-15",
       "type": "news",
-      "theme": "industry",
-      "title": "山梨県における豚熱の患畜の確認（国内110例目）及び「農林水産省豚熱・アフリカ豚熱防疫対策本部」の持ち回り開催について",
+      "theme": "local",
+      "title": "「AIによるリスク」の検討ワーキンググループ（第4回）",
       "summary": "",
-      "ministry": "農林水産省",
+      "ministry": "総務省",
       "links": [
         {
-          "name": "農林水産省",
-          "url": "https://www.maff.go.jp/j/press/syouan/douei/261213.html"
+          "name": "総務省",
+          "url": "https://www.soumu.go.jp/main_sosiki/kenkyu/ai_network/02tsushin06_04000150.html"
         }
       ],
-      "sourceId": "maff",
-      "firstSeen": "2026-12-13T01:14:43.917Z",
-      "importance": 15,
-      "noise": true,
+      "sourceId": "soumu",
+      "firstSeen": "2026-12-14T01:01:59.003Z",
+      "importance": 25,
+      "enriched": "rules"
+    },
+    {
+      "id": "jgrants:a0WfQ000004F3t9UAC",
+      "date": "2026-12-14",
+      "type": "grant",
+      "theme": "other",
+      "title": "「グリーンイノベーション基金事業の俯瞰及び活用に関する調査」の公募",
+      "summary": "Jグランツに掲載された補助金です。締切は2027年2月15日です。対象地域は全国です。",
+      "ministry": "Jグランツ掲載",
+      "stage": {
+        "steps": [
+          "予告",
+          "公募中",
+          "審査",
+          "採択"
+        ],
+        "index": 1,
+        "label": "公募中"
+      },
+      "deadline": "2027-02-15",
+      "links": [
+        {
+          "name": "Jグランツ",
+          "url": "https://www.jgrants-portal.go.jp/subsidy/a0WfQ000004F3t9UAC"
+        }
+      ],
+      "sourceId": "jgrants",
+      "firstSeen": "2026-12-14T01:01:59.003Z",
+      "importance": 44,
+      "enriched": "rules"
+    },
+    {
+      "id": "pubcomment:495260302",
+      "date": "2026-12-14",
+      "type": "system",
+      "theme": "social",
+      "title": "職業能力開発促進法施行規則及び職業能力開発促進法第四十七条第一項に規定する指定試験機関の指定に関する省令の一部を改正する省令案に関する御意見の募集について",
+      "summary": "意見募集（パブリック・コメント）の案件です。締切は2027年1月16日です。分野は労働です。",
+      "ministry": "厚生労働省",
+      "stage": {
+        "steps": [
+          "検討",
+          "意見募集",
+          "決定",
+          "開始"
+        ],
+        "index": 1,
+        "label": "意見募集"
+      },
+      "deadline": "2027-01-16",
+      "links": [
+        {
+          "name": "e-Gov パブリック・コメント",
+          "url": "https://public-comment.e-gov.go.jp/servlet/Public?CLASSNAME=PCMMSTDETAIL&id=495260302&Mode=0"
+        }
+      ],
+      "sourceId": "pubcomment",
+      "firstSeen": "2026-12-14T01:01:59.003Z",
+      "importance": 44,
+      "enriched": "rules"
+    },
+    {
+      "id": "pubcomment:495260303",
+      "date": "2026-12-14",
+      "type": "system",
+      "theme": "social",
+      "title": "厚生労働大臣が定める手数料の額の一部を改正する告示案に関する御意見の募集について",
+      "summary": "意見募集（パブリック・コメント）の案件です。締切は2027年1月16日です。分野は労働です。",
+      "ministry": "厚生労働省",
+      "stage": {
+        "steps": [
+          "検討",
+          "意見募集",
+          "決定",
+          "開始"
+        ],
+        "index": 1,
+        "label": "意見募集"
+      },
+      "deadline": "2027-01-16",
+      "links": [
+        {
+          "name": "e-Gov パブリック・コメント",
+          "url": "https://public-comment.e-gov.go.jp/servlet/Public?CLASSNAME=PCMMSTDETAIL&id=495260303&Mode=0"
+        }
+      ],
+      "sourceId": "pubcomment",
+      "firstSeen": "2026-12-14T01:01:59.003Z",
+      "importance": 44,
+      "enriched": "rules"
+    },
+    {
+      "id": "pubcomment:550004450",
+      "date": "2026-12-14",
+      "type": "system",
+      "theme": "industry",
+      "title": "「農林水産省が優先的にリスク管理を行うべき有害微生物のリスト（案）」及び「食品の安全性に関する有害微生物のサーベイランス・モニタリング中期計画（令和9年度～令和13年度）（案）」についての意見・情報の募集について",
+      "summary": "意見募集（パブリック・コメント）の案件です。締切は2027年1月13日です。分野は農業です。",
+      "ministry": "農林水産省",
+      "stage": {
+        "steps": [
+          "検討",
+          "意見募集",
+          "決定",
+          "開始"
+        ],
+        "index": 1,
+        "label": "意見募集"
+      },
+      "deadline": "2027-01-13",
+      "links": [
+        {
+          "name": "e-Gov パブリック・コメント",
+          "url": "https://public-comment.e-gov.go.jp/servlet/Public?CLASSNAME=PCMMSTDETAIL&id=550004450&Mode=0"
+        }
+      ],
+      "sourceId": "pubcomment",
+      "firstSeen": "2026-12-14T01:01:59.003Z",
+      "importance": 44,
+      "enriched": "rules"
+    },
+    {
+      "id": "soumu:977f10f42d47",
+      "date": "2026-12-14",
+      "type": "system",
+      "theme": "local",
+      "title": "第34次地方制度調査会第13回専門小委員会",
+      "summary": "",
+      "ministry": "総務省",
+      "links": [
+        {
+          "name": "総務省",
+          "url": "https://www.soumu.go.jp/main_sosiki/singi/chihou_seido/singi/02gyosei01_04000511_00015.html"
+        }
+      ],
+      "sourceId": "soumu",
+      "firstSeen": "2026-12-14T01:01:59.003Z",
+      "importance": 40,
+      "enriched": "rules"
+    },
+    {
+      "id": "kantei:372487acbde7",
+      "date": "2026-12-14",
+      "type": "news",
+      "theme": "other",
+      "title": "高市総理はG20マイアミ・サミット出席等についての会見を行いました",
+      "summary": "",
+      "ministry": "首相官邸",
+      "links": [
+        {
+          "name": "首相官邸",
+          "url": "https://www.kantei.go.jp/jp/105/statement/2026/1213kaiken.html"
+        }
+      ],
+      "sourceId": "kantei",
+      "firstSeen": "2026-12-14T01:01:59.003Z",
+      "importance": 29,
+      "enriched": "rules"
+    },
+    {
+      "id": "soumu:7ae08f3df4ea",
+      "date": "2026-12-14",
+      "type": "news",
+      "theme": "local",
+      "title": "令和8年12月14日付 総務省人事",
+      "summary": "",
+      "ministry": "総務省",
+      "links": [
+        {
+          "name": "総務省",
+          "url": "https://www.soumu.go.jp/menu_news/s-news/01kanbo01_02001191.html"
+        }
+      ],
+      "sourceId": "soumu",
+      "firstSeen": "2026-12-14T01:01:59.003Z",
+      "importance": 25,
       "enriched": "rules"
     },
     {
@@ -185,63 +361,219 @@
       "enriched": "rules"
     },
     {
-      "id": "kantei:47222c9bdcb2",
-      "date": "2026-12-12",
-      "type": "news",
+      "id": "gian:kaku-222-17",
+      "date": "2026-12-11",
+      "type": "law",
       "theme": "other",
-      "title": "木原内閣官房長官は政府主催 拉致問題に関するシンポジウムを開催しました",
-      "summary": "",
-      "ministry": "首相官邸",
+      "title": "特定タンカーに係る特定賠償義務履行担保契約等に関する特別措置法の一部を改正する法律",
+      "originalTitle": "特定タンカーに係る特定賠償義務履行担保契約等に関する特別措置法の一部を改正する法律案",
+      "summary": "内閣提出の法案です。10月16日に提出、10月30日に衆議院で可決、12月11日に参議院で可決されました。",
+      "ministry": "内閣提出の法案",
+      "stage": {
+        "steps": [
+          "検討",
+          "閣議決定",
+          "国会審議",
+          "成立",
+          "公布",
+          "施行"
+        ],
+        "index": 3,
+        "label": "成立"
+      },
       "links": [
         {
-          "name": "首相官邸",
-          "url": "https://www.kantei.go.jp/jp/pages/20261212choukan_rachisymposium.html"
+          "name": "衆議院 議案経過",
+          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE364E.htm"
+        },
+        {
+          "name": "法案の本文",
+          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/honbun/g22209017.htm"
         }
       ],
-      "sourceId": "kantei",
-      "firstSeen": "2026-12-13T01:14:43.917Z",
-      "importance": 15,
-      "noise": true,
+      "sourceId": "shugiin",
+      "firstSeen": "2026-12-14T01:01:59.003Z",
+      "importance": 83,
       "enriched": "rules"
     },
     {
-      "id": "kantei:9f126110b8eb",
-      "date": "2026-12-12",
-      "type": "news",
-      "theme": "defense",
-      "title": "高市総理は第6回総合的な国力から安全保障を考える有識者会議を開催しました",
-      "summary": "",
-      "ministry": "首相官邸",
+      "id": "gian:kaku-222-18",
+      "date": "2026-12-11",
+      "type": "law",
+      "theme": "other",
+      "title": "重要施設周辺及び国境離島等における土地等の利用状況の調査及び利用の規制等に関する法律の一部を改正する法律",
+      "originalTitle": "重要施設周辺及び国境離島等における土地等の利用状況の調査及び利用の規制等に関する法律の一部を改正する法律案",
+      "summary": "内閣提出の法案です。10月23日に提出、11月24日に衆議院で可決、12月11日に参議院で可決されました。",
+      "ministry": "内閣提出の法案",
+      "stage": {
+        "steps": [
+          "検討",
+          "閣議決定",
+          "国会審議",
+          "成立",
+          "公布",
+          "施行"
+        ],
+        "index": 3,
+        "label": "成立"
+      },
       "links": [
         {
-          "name": "首相官邸",
-          "url": "https://www.kantei.go.jp/jp/105/actions/202612/11sougouanzenhosyou.html"
+          "name": "衆議院 議案経過",
+          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE36CA.htm"
+        },
+        {
+          "name": "法案の本文",
+          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/honbun/g22209018.htm"
         }
       ],
-      "sourceId": "kantei",
-      "firstSeen": "2026-12-12T02:33:39.097Z",
-      "importance": 15,
-      "noise": true,
+      "sourceId": "shugiin",
+      "firstSeen": "2026-11-24T22:06:48.044Z",
+      "importance": 83,
       "enriched": "rules"
     },
     {
-      "id": "soumu:6fb5a627e7da",
-      "date": "2026-12-12",
-      "type": "system",
-      "theme": "whole",
-      "title": "令和8年度地方財政審議会（10月27日）議事要旨",
-      "summary": "",
-      "ministry": "総務省",
+      "id": "gian:kaku-222-19",
+      "date": "2026-12-11",
+      "type": "law",
+      "theme": "other",
+      "title": "法人等の実質的支配者に係る情報の把握等に関する法律",
+      "originalTitle": "法人等の実質的支配者に係る情報の把握等に関する法律案",
+      "summary": "内閣提出の法案です。10月23日に提出、11月24日に衆議院で可決、12月11日に参議院で可決されました。",
+      "ministry": "内閣提出の法案",
+      "stage": {
+        "steps": [
+          "検討",
+          "閣議決定",
+          "国会審議",
+          "成立",
+          "公布",
+          "施行"
+        ],
+        "index": 3,
+        "label": "成立"
+      },
       "links": [
         {
-          "name": "総務省",
-          "url": "https://www.soumu.go.jp/main_sosiki/singi/chizai/02zaisei02_04001397_00990.html"
+          "name": "衆議院 議案経過",
+          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE36DE.htm"
+        },
+        {
+          "name": "法案の本文",
+          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/honbun/g22209019.htm"
         }
       ],
-      "sourceId": "soumu",
-      "firstSeen": "2026-12-12T02:33:39.097Z",
-      "importance": 15,
-      "noise": true,
+      "sourceId": "shugiin",
+      "firstSeen": "2026-11-24T22:06:48.044Z",
+      "importance": 83,
+      "enriched": "rules"
+    },
+    {
+      "id": "gian:kaku-222-20",
+      "date": "2026-12-11",
+      "type": "law",
+      "theme": "other",
+      "title": "法人等の実質的支配者に係る情報の把握等に関する法律の施行に伴う関係法律の整備等に関する法律",
+      "originalTitle": "法人等の実質的支配者に係る情報の把握等に関する法律の施行に伴う関係法律の整備等に関する法律案",
+      "summary": "内閣提出の法案です。10月23日に提出、11月24日に衆議院で可決、12月11日に参議院で可決されました。",
+      "ministry": "内閣提出の法案",
+      "stage": {
+        "steps": [
+          "検討",
+          "閣議決定",
+          "国会審議",
+          "成立",
+          "公布",
+          "施行"
+        ],
+        "index": 3,
+        "label": "成立"
+      },
+      "links": [
+        {
+          "name": "衆議院 議案経過",
+          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE36F2.htm"
+        },
+        {
+          "name": "法案の本文",
+          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/honbun/g22209020.htm"
+        }
+      ],
+      "sourceId": "shugiin",
+      "firstSeen": "2026-11-24T22:06:48.044Z",
+      "importance": 83,
+      "enriched": "rules"
+    },
+    {
+      "id": "gian:shu-222-4",
+      "date": "2026-12-11",
+      "type": "law",
+      "theme": "edu",
+      "title": "フュージョンエネルギーの研究開発及び利用の推進に関する法律",
+      "originalTitle": "フュージョンエネルギーの研究開発及び利用の推進に関する法律案",
+      "summary": "衆議院議員提出の法案です。11月25日に提出、11月26日に衆議院で可決、12月11日に参議院で可決されました。",
+      "ministry": "衆議院議員提出の法案",
+      "stage": {
+        "steps": [
+          "検討",
+          "閣議決定",
+          "国会審議",
+          "成立",
+          "公布",
+          "施行"
+        ],
+        "index": 3,
+        "label": "成立"
+      },
+      "links": [
+        {
+          "name": "衆議院 議案経過",
+          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE3866.htm"
+        },
+        {
+          "name": "法案の本文",
+          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/honbun/g22205004.htm"
+        }
+      ],
+      "sourceId": "shugiin",
+      "firstSeen": "2026-12-04T22:05:08.299Z",
+      "importance": 75,
+      "enriched": "rules"
+    },
+    {
+      "id": "gian:shu-222-5",
+      "date": "2026-12-11",
+      "type": "law",
+      "theme": "other",
+      "title": "官公庁施設の建設等に関する法律の一部を改正する法律",
+      "originalTitle": "官公庁施設の建設等に関する法律の一部を改正する法律案",
+      "summary": "衆議院議員提出の法案です。11月25日に提出、11月26日に衆議院で可決、12月11日に参議院で可決されました。",
+      "ministry": "衆議院議員提出の法案",
+      "stage": {
+        "steps": [
+          "検討",
+          "閣議決定",
+          "国会審議",
+          "成立",
+          "公布",
+          "施行"
+        ],
+        "index": 3,
+        "label": "成立"
+      },
+      "links": [
+        {
+          "name": "衆議院 議案経過",
+          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE386A.htm"
+        },
+        {
+          "name": "法案の本文",
+          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/honbun/g22205005.htm"
+        }
+      ],
+      "sourceId": "shugiin",
+      "firstSeen": "2026-12-04T22:05:08.299Z",
+      "importance": 75,
       "enriched": "rules"
     },
     {
@@ -7732,123 +8064,6 @@
       "enriched": "rules"
     },
     {
-      "id": "gian:kaku-222-18",
-      "date": "2026-12-02",
-      "type": "law",
-      "theme": "other",
-      "title": "重要施設周辺及び国境離島等における土地等の利用状況の調査及び利用の規制等に関する法律の一部を改正する法律案",
-      "summary": "内閣提出の法案です。10月23日に提出、11月24日に衆議院で可決されました。いまは参議院で審議中です。",
-      "ministry": "内閣提出の法案",
-      "stage": {
-        "steps": [
-          "検討",
-          "閣議決定",
-          "国会審議",
-          "成立",
-          "公布",
-          "施行"
-        ],
-        "index": 2,
-        "label": "参議院で審議中"
-      },
-      "links": [
-        {
-          "name": "衆議院 議案経過",
-          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE36CA.htm"
-        },
-        {
-          "name": "法案の本文",
-          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/honbun/g22209018.htm"
-        },
-        {
-          "name": "首相官邸 閣議案件",
-          "url": "https://www.kantei.go.jp/jp/kakugi/2026/kakugi-2026102301.html#:~:text=%E9%87%8D%E8%A6%81%E6%96%BD%E8%A8%AD%E5%91%A8%E8%BE%BA%E5%8F%8A%E3%81%B3%E5%9B%BD%E5%A2%83%E9%9B%A2%E5%B3%B6%E7%AD%89%E3%81%AB%E3%81%8A%E3%81%91%E3%82%8B%E5%9C%9F%E5%9C%B0%E7%AD%89%E3%81%AE%E5%88%A9%E7%94%A8%E7%8A%B6%E6%B3%81%E3%81%AE%E8%AA%BF%E6%9F%BB%E5%8F%8A%E3%81%B3%E5%88%A9%E7%94%A8%E3%81%AE%E8%A6%8F%E5%88%B6%E7%AD%89%E3%81%AB%E9%96%A2%E3%81%99%E3%82%8B%E6%B3%95%E5%BE%8B%E3%81%AE%E4%B8%80%E9%83%A8%E3%82%92%E6%94%B9%E6%AD%A3%E3%81%99%E3%82%8B%E6%B3%95%E5%BE%8B%E6%A1%88"
-        }
-      ],
-      "sourceId": "shugiin",
-      "firstSeen": "2026-11-24T22:06:48.044Z",
-      "importance": 63,
-      "enriched": "rules"
-    },
-    {
-      "id": "gian:kaku-222-19",
-      "date": "2026-12-02",
-      "type": "law",
-      "theme": "other",
-      "title": "法人等の実質的支配者に係る情報の把握等に関する法律案",
-      "summary": "内閣提出の法案です。10月23日に提出、11月24日に衆議院で可決されました。いまは参議院で審議中です。",
-      "ministry": "内閣提出の法案",
-      "stage": {
-        "steps": [
-          "検討",
-          "閣議決定",
-          "国会審議",
-          "成立",
-          "公布",
-          "施行"
-        ],
-        "index": 2,
-        "label": "参議院で審議中"
-      },
-      "links": [
-        {
-          "name": "衆議院 議案経過",
-          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE36DE.htm"
-        },
-        {
-          "name": "法案の本文",
-          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/honbun/g22209019.htm"
-        },
-        {
-          "name": "首相官邸 閣議案件",
-          "url": "https://www.kantei.go.jp/jp/kakugi/2026/kakugi-2026102301.html#:~:text=%E6%B3%95%E4%BA%BA%E7%AD%89%E3%81%AE%E5%AE%9F%E8%B3%AA%E7%9A%84%E6%94%AF%E9%85%8D%E8%80%85%E3%81%AB%E4%BF%82%E3%82%8B%E6%83%85%E5%A0%B1%E3%81%AE%E6%8A%8A%E6%8F%A1%E7%AD%89%E3%81%AB%E9%96%A2%E3%81%99%E3%82%8B%E6%B3%95%E5%BE%8B%E6%A1%88"
-        }
-      ],
-      "sourceId": "shugiin",
-      "firstSeen": "2026-11-24T22:06:48.044Z",
-      "importance": 63,
-      "enriched": "rules"
-    },
-    {
-      "id": "gian:kaku-222-20",
-      "date": "2026-12-02",
-      "type": "law",
-      "theme": "other",
-      "title": "法人等の実質的支配者に係る情報の把握等に関する法律の施行に伴う関係法律の整備等に関する法律案",
-      "summary": "内閣提出の法案です。10月23日に提出、11月24日に衆議院で可決されました。いまは参議院で審議中です。",
-      "ministry": "内閣提出の法案",
-      "stage": {
-        "steps": [
-          "検討",
-          "閣議決定",
-          "国会審議",
-          "成立",
-          "公布",
-          "施行"
-        ],
-        "index": 2,
-        "label": "参議院で審議中"
-      },
-      "links": [
-        {
-          "name": "衆議院 議案経過",
-          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE36F2.htm"
-        },
-        {
-          "name": "法案の本文",
-          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/honbun/g22209020.htm"
-        },
-        {
-          "name": "首相官邸 閣議案件",
-          "url": "https://www.kantei.go.jp/jp/kakugi/2026/kakugi-2026102301.html#:~:text=%E6%B3%95%E4%BA%BA%E7%AD%89%E3%81%AE%E5%AE%9F%E8%B3%AA%E7%9A%84%E6%94%AF%E9%85%8D%E8%80%85%E3%81%AB%E4%BF%82%E3%82%8B%E6%83%85%E5%A0%B1%E3%81%AE%E6%8A%8A%E6%8F%A1%E7%AD%89%E3%81%AB%E9%96%A2%E3%81%99%E3%82%8B%E6%B3%95%E5%BE%8B%E3%81%AE%E6%96%BD%E8%A1%8C%E3%81%AB%E4%BC%B4%E3%81%86%E9%96%A2%E4%BF%82%E6%B3%95%E5%BE%8B%E3%81%AE%E6%95%B4%E5%82%99%E7%AD%89%E3%81%AB%E9%96%A2%E3%81%99%E3%82%8B%E6%B3%95%E5%BE%8B%E6%A1%88"
-        }
-      ],
-      "sourceId": "shugiin",
-      "firstSeen": "2026-11-24T22:06:48.044Z",
-      "importance": 63,
-      "enriched": "rules"
-    },
-    {
       "id": "kantei:7e9ad5fa4b6b",
       "date": "2026-12-02",
       "type": "system",
@@ -10691,76 +10906,6 @@
       "importance": 57,
       "enriched": "rules",
       "docsChecked": "2026-12-04T22:05:08.299Z"
-    },
-    {
-      "id": "gian:shu-222-4",
-      "date": "2026-11-26",
-      "type": "law",
-      "theme": "edu",
-      "title": "フュージョンエネルギーの研究開発及び利用の推進に関する法律案",
-      "summary": "衆議院議員提出の法案です。11月25日に提出、11月26日に衆議院で可決されました。いまは参議院で審議中です。",
-      "ministry": "衆議院議員提出の法案",
-      "stage": {
-        "steps": [
-          "検討",
-          "閣議決定",
-          "国会審議",
-          "成立",
-          "公布",
-          "施行"
-        ],
-        "index": 2,
-        "label": "参議院で審議中"
-      },
-      "links": [
-        {
-          "name": "衆議院 議案経過",
-          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE3866.htm"
-        },
-        {
-          "name": "法案の本文",
-          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/honbun/g22205004.htm"
-        }
-      ],
-      "sourceId": "shugiin",
-      "firstSeen": "2026-12-04T22:05:08.299Z",
-      "importance": 55,
-      "enriched": "rules"
-    },
-    {
-      "id": "gian:shu-222-5",
-      "date": "2026-11-26",
-      "type": "law",
-      "theme": "other",
-      "title": "官公庁施設の建設等に関する法律の一部を改正する法律案",
-      "summary": "衆議院議員提出の法案です。11月25日に提出、11月26日に衆議院で可決されました。いまは参議院で審議中です。",
-      "ministry": "衆議院議員提出の法案",
-      "stage": {
-        "steps": [
-          "検討",
-          "閣議決定",
-          "国会審議",
-          "成立",
-          "公布",
-          "施行"
-        ],
-        "index": 2,
-        "label": "参議院で審議中"
-      },
-      "links": [
-        {
-          "name": "衆議院 議案経過",
-          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE386A.htm"
-        },
-        {
-          "name": "法案の本文",
-          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/honbun/g22205005.htm"
-        }
-      ],
-      "sourceId": "shugiin",
-      "firstSeen": "2026-12-04T22:05:08.299Z",
-      "importance": 55,
-      "enriched": "rules"
     },
     {
       "id": "env:16eb4e1a3fee",
@@ -14974,161 +15119,6 @@
         {
           "name": "首相官邸 閣議案件",
           "url": "https://www.kantei.go.jp/jp/kakugi/2026/kakugi-2026110601.html#:~:text=%E3%83%99%E3%83%88%E3%83%8A%E3%83%A0%E7%A4%BE%E4%BC%9A%E4%B8%BB%E7%BE%A9%E5%85%B1%E5%92%8C%E5%9B%BD%E3%81%AB%E3%81%8A%E3%81%91%E3%82%8B%E6%97%A5%E8%B6%8A%E5%A4%A7%E5%AD%A6%E3%81%AE%E7%99%BA%E5%B1%95%E3%81%AB%E9%96%A2%E3%81%99%E3%82%8B%E6%97%A5%E6%9C%AC%E5%9B%BD%E6%94%BF%E5%BA%9C%E3%81%A8%E3%83%99%E3%83%88%E3%83%8A%E3%83%A0%E7%A4%BE%E4%BC%9A%E4%B8%BB%E7%BE%A9%E5%85%B1%E5%92%8C%E5%9B%BD%E6%94%BF%E5%BA%9C%E3%81%A8%E3%81%AE%E9%96%93%E3%81%AE%E5%8D%94%E5%AE%9A%E3%81%AE%E7%BD%B2%E5%90%8D%E3%81%AB%E3%81%A4%E3%81%84%E3%81%A6"
-        }
-      ],
-      "sourceId": "kakugi",
-      "firstSeen": "2026-12-09T05:51:57.981Z",
-      "importance": 58,
-      "enriched": "rules",
-      "section": "一般案件",
-      "mark": "決定"
-    },
-    {
-      "id": "kakugi:2026110601:897c53fc80f3",
-      "date": "2026-11-06",
-      "type": "system",
-      "theme": "defense",
-      "title": "海賊対処行動に係る内閣総理大臣の承認について",
-      "summary": "11月6日の閣議で決定されました。",
-      "ministry": "防衛省",
-      "stage": {
-        "steps": [
-          "検討",
-          "意見募集",
-          "決定",
-          "開始"
-        ],
-        "index": 2,
-        "label": "閣議決定"
-      },
-      "links": [
-        {
-          "name": "首相官邸 閣議案件",
-          "url": "https://www.kantei.go.jp/jp/kakugi/2026/kakugi-2026110601.html#:~:text=%E6%B5%B7%E8%B3%8A%E5%AF%BE%E5%87%A6%E8%A1%8C%E5%8B%95%E3%81%AB%E4%BF%82%E3%82%8B%E5%86%85%E9%96%A3%E7%B7%8F%E7%90%86%E5%A4%A7%E8%87%A3%E3%81%AE%E6%89%BF%E8%AA%8D%E3%81%AB%E3%81%A4%E3%81%84%E3%81%A6"
-        }
-      ],
-      "sourceId": "kakugi",
-      "firstSeen": "2026-12-09T05:51:57.981Z",
-      "importance": 58,
-      "enriched": "rules",
-      "section": "一般案件",
-      "mark": "決定"
-    },
-    {
-      "id": "kakugi:2026110601:993524fd5d6b",
-      "date": "2026-11-06",
-      "type": "system",
-      "theme": "other",
-      "title": "円借款の供与に関する日本国政府とベトナム社会主義共和国政府との間の書簡の交換について",
-      "summary": "11月6日の閣議で決定されました。",
-      "ministry": "外務省",
-      "stage": {
-        "steps": [
-          "検討",
-          "意見募集",
-          "決定",
-          "開始"
-        ],
-        "index": 2,
-        "label": "閣議決定"
-      },
-      "links": [
-        {
-          "name": "首相官邸 閣議案件",
-          "url": "https://www.kantei.go.jp/jp/kakugi/2026/kakugi-2026110601.html#:~:text=%E5%86%86%E5%80%9F%E6%AC%BE%E3%81%AE%E4%BE%9B%E4%B8%8E%E3%81%AB%E9%96%A2%E3%81%99%E3%82%8B%E6%97%A5%E6%9C%AC%E5%9B%BD%E6%94%BF%E5%BA%9C%E3%81%A8%E3%83%99%E3%83%88%E3%83%8A%E3%83%A0%E7%A4%BE%E4%BC%9A%E4%B8%BB%E7%BE%A9%E5%85%B1%E5%92%8C%E5%9B%BD%E6%94%BF%E5%BA%9C%E3%81%A8%E3%81%AE%E9%96%93%E3%81%AE%E6%9B%B8%E7%B0%A1%E3%81%AE%E4%BA%A4%E6%8F%9B%E3%81%AB%E3%81%A4%E3%81%84%E3%81%A6"
-        }
-      ],
-      "sourceId": "kakugi",
-      "firstSeen": "2026-12-09T05:51:57.981Z",
-      "importance": 58,
-      "enriched": "rules",
-      "section": "一般案件",
-      "mark": "決定"
-    },
-    {
-      "id": "kakugi:2026110601:b174576bf460",
-      "date": "2026-11-06",
-      "type": "system",
-      "theme": "other",
-      "title": "無償資金協力案件の実施の円滑化に関する日本国政府とベトナム社会主義共和国政府との間の協定の署名について",
-      "summary": "11月6日の閣議で決定されました。",
-      "ministry": "外務省",
-      "stage": {
-        "steps": [
-          "検討",
-          "意見募集",
-          "決定",
-          "開始"
-        ],
-        "index": 2,
-        "label": "閣議決定"
-      },
-      "links": [
-        {
-          "name": "首相官邸 閣議案件",
-          "url": "https://www.kantei.go.jp/jp/kakugi/2026/kakugi-2026110601.html#:~:text=%E7%84%A1%E5%84%9F%E8%B3%87%E9%87%91%E5%8D%94%E5%8A%9B%E6%A1%88%E4%BB%B6%E3%81%AE%E5%AE%9F%E6%96%BD%E3%81%AE%E5%86%86%E6%BB%91%E5%8C%96%E3%81%AB%E9%96%A2%E3%81%99%E3%82%8B%E6%97%A5%E6%9C%AC%E5%9B%BD%E6%94%BF%E5%BA%9C%E3%81%A8%E3%83%99%E3%83%88%E3%83%8A%E3%83%A0%E7%A4%BE%E4%BC%9A%E4%B8%BB%E7%BE%A9%E5%85%B1%E5%92%8C%E5%9B%BD%E6%94%BF%E5%BA%9C%E3%81%A8%E3%81%AE%E9%96%93%E3%81%AE%E5%8D%94%E5%AE%9A%E3%81%AE%E7%BD%B2%E5%90%8D%E3%81%AB%E3%81%A4%E3%81%84%E3%81%A6"
-        }
-      ],
-      "sourceId": "kakugi",
-      "firstSeen": "2026-12-09T05:51:57.981Z",
-      "importance": 58,
-      "enriched": "rules",
-      "section": "一般案件",
-      "mark": "決定"
-    },
-    {
-      "id": "kakugi:2026110601:bf70e83614ed",
-      "date": "2026-11-06",
-      "type": "system",
-      "theme": "defense",
-      "title": "中東地域における日本関係船舶の安全確保に関する政府の取組の一部変更について",
-      "summary": "11月6日の閣議で決定されました。",
-      "ministry": "内閣官房・外務・防衛省",
-      "stage": {
-        "steps": [
-          "検討",
-          "意見募集",
-          "決定",
-          "開始"
-        ],
-        "index": 2,
-        "label": "閣議決定"
-      },
-      "links": [
-        {
-          "name": "首相官邸 閣議案件",
-          "url": "https://www.kantei.go.jp/jp/kakugi/2026/kakugi-2026110601.html#:~:text=%E4%B8%AD%E6%9D%B1%E5%9C%B0%E5%9F%9F%E3%81%AB%E3%81%8A%E3%81%91%E3%82%8B%E6%97%A5%E6%9C%AC%E9%96%A2%E4%BF%82%E8%88%B9%E8%88%B6%E3%81%AE%E5%AE%89%E5%85%A8%E7%A2%BA%E4%BF%9D%E3%81%AB%E9%96%A2%E3%81%99%E3%82%8B%E6%94%BF%E5%BA%9C%E3%81%AE%E5%8F%96%E7%B5%84%E3%81%AE%E4%B8%80%E9%83%A8%E5%A4%89%E6%9B%B4%E3%81%AB%E3%81%A4%E3%81%84%E3%81%A6"
-        }
-      ],
-      "sourceId": "kakugi",
-      "firstSeen": "2026-12-09T05:51:57.981Z",
-      "importance": 58,
-      "enriched": "rules",
-      "section": "一般案件",
-      "mark": "決定"
-    },
-    {
-      "id": "kakugi:2026110601:d219f0d583a6",
-      "date": "2026-11-06",
-      "type": "system",
-      "theme": "defense",
-      "title": "政府安全保障能力強化支援に係る取極の締結（令和8年度第1次取りまとめ分）について",
-      "summary": "11月6日の閣議で決定されました。",
-      "ministry": "外務省",
-      "stage": {
-        "steps": [
-          "検討",
-          "意見募集",
-          "決定",
-          "開始"
-        ],
-        "index": 2,
-        "label": "閣議決定"
-      },
-      "links": [
-        {
-          "name": "首相官邸 閣議案件",
-          "url": "https://www.kantei.go.jp/jp/kakugi/2026/kakugi-2026110601.html#:~:text=%E6%94%BF%E5%BA%9C%E5%AE%89%E5%85%A8%E4%BF%9D%E9%9A%9C%E8%83%BD%E5%8A%9B%E5%BC%B7%E5%8C%96%E6%94%AF%E6%8F%B4%E3%81%AB%E4%BF%82%E3%82%8B%E5%8F%96%E6%A5%B5%E3%81%AE%E7%B7%A0%E7%B5%90%EF%BC%88%E4%BB%A4%E5%92%8C%EF%BC%98%E5%B9%B4%E5%BA%A6%E7%AC%AC%EF%BC%91%E6%AC%A1%E5%8F%96%E3%82%8A%E3%81%BE%E3%81%A8%E3%82%81%E5%88%86%EF%BC%89%E3%81%AB%E3%81%A4%E3%81%84%E3%81%A6"
         }
       ],
       "sourceId": "kakugi",

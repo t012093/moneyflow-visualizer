@@ -366,7 +366,7 @@
     }
   },
   "gian:kaku-222-17": {
-    "status": "参議院で審議中",
+    "status": "成立",
     "events": [
       {
         "date": "2026-10-16",
@@ -374,14 +374,30 @@
         "text": "提出"
       },
       {
+        "date": "2026-10-22",
+        "at": 2,
+        "text": "衆議院の国土交通委員会に付託"
+      },
+      {
         "date": "2026-10-30",
         "at": 2,
         "text": "衆議院で可決"
+      },
+      {
+        "date": "2026-12-02",
+        "at": 2,
+        "text": "参議院の国土交通委員会に付託"
+      },
+      {
+        "date": "2026-12-11",
+        "at": 3,
+        "text": "参議院で可決し、成立"
       }
-    ]
+    ],
+    "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE364E.htm"
   },
   "gian:kaku-222-18": {
-    "status": "参議院で審議中",
+    "status": "成立",
     "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE36CA.htm",
     "events": [
       {
@@ -403,11 +419,16 @@
         "date": "2026-12-02",
         "at": 2,
         "text": "参議院の内閣委員会に付託"
+      },
+      {
+        "date": "2026-12-11",
+        "at": 3,
+        "text": "参議院で可決し、成立"
       }
     ]
   },
   "gian:kaku-222-19": {
-    "status": "参議院で審議中",
+    "status": "成立",
     "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE36DE.htm",
     "events": [
       {
@@ -429,6 +450,11 @@
         "date": "2026-12-02",
         "at": 2,
         "text": "参議院の内閣委員会に付託"
+      },
+      {
+        "date": "2026-12-11",
+        "at": 3,
+        "text": "参議院で可決し、成立"
       }
     ]
   },
@@ -458,7 +484,7 @@
     ]
   },
   "gian:kaku-222-20": {
-    "status": "参議院で審議中",
+    "status": "成立",
     "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE36F2.htm",
     "events": [
       {
@@ -480,6 +506,11 @@
         "date": "2026-12-02",
         "at": 2,
         "text": "参議院の内閣委員会に付託"
+      },
+      {
+        "date": "2026-12-11",
+        "at": 3,
+        "text": "参議院で可決し、成立"
       }
     ]
   },
@@ -1007,7 +1038,7 @@
     ]
   },
   "gian:shu-222-4": {
-    "status": "参議院で審議中",
+    "status": "成立",
     "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE3866.htm",
     "events": [
       {
@@ -1019,11 +1050,21 @@
         "date": "2026-11-26",
         "at": 2,
         "text": "衆議院で可決"
+      },
+      {
+        "date": "2026-12-09",
+        "at": 2,
+        "text": "参議院の経済産業委員会に付託"
+      },
+      {
+        "date": "2026-12-11",
+        "at": 3,
+        "text": "参議院で可決し、成立"
       }
     ]
   },
   "gian:shu-222-5": {
-    "status": "参議院で審議中",
+    "status": "成立",
     "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE386A.htm",
     "events": [
       {
@@ -1035,6 +1076,16 @@
         "date": "2026-11-26",
         "at": 2,
         "text": "衆議院で可決"
+      },
+      {
+        "date": "2026-12-09",
+        "at": 2,
+        "text": "参議院の国土交通委員会に付託"
+      },
+      {
+        "date": "2026-12-11",
+        "at": 3,
+        "text": "参議院で可決し、成立"
       }
     ]
   },

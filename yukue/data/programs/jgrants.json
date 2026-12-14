@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-13T09:08:57.916Z",
+  "generatedAt": "2026-12-14T01:01:59.003Z",
   "items": [
     {
       "id": "a0WJ200000CDXmVMAX",
@@ -637,6 +637,16 @@
       "url": "https://www.jgrants-portal.go.jp/subsidy/a0WfQ000004CX4LUAW"
     },
     {
+      "id": "a0WfQ000004TGALUA4",
+      "title": "R8年度第2回 インキュベーション施設支援機能強化事業助成金",
+      "area": "東京都",
+      "maxAmount": 10000000,
+      "start": "2026-12-14",
+      "end": "2027-01-07",
+      "employees": "300名以下",
+      "url": "https://www.jgrants-portal.go.jp/subsidy/a0WfQ000004TGALUA4"
+    },
+    {
       "id": "a0WfQ0000046M0LUAU",
       "title": "「ポスト5G情報通信システム基盤強化研究開発事業（社会課題解決に向けた量子コンピュータ次世代機開発・実証の加速）」（g12-3：ミドルウェア）の追加公募",
       "area": "全国",
@@ -1005,6 +1015,16 @@
       "end": "2027-02-08",
       "employees": "従業員数の制約なし",
       "url": "https://www.jgrants-portal.go.jp/subsidy/a0WfQ000004PHPxUAO"
+    },
+    {
+      "id": "a0WfQ000004F3t9UAC",
+      "title": "「グリーンイノベーション基金事業の俯瞰及び活用に関する調査」の公募",
+      "area": "全国",
+      "maxAmount": null,
+      "start": "2026-12-14",
+      "end": "2027-02-15",
+      "employees": "従業員数の制約なし",
+      "url": "https://www.jgrants-portal.go.jp/subsidy/a0WfQ000004F3t9UAC"
     },
     {
       "id": "a0WfQ000003Bf7lUAC",
