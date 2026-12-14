@@ -1,6 +1,6 @@
 {
-  "startedAt": "2026-12-02T20:33:08.090Z",
-  "finishedAt": "2026-12-02T20:33:40.822Z",
+  "startedAt": "2026-12-14T09:11:31.269Z",
+  "finishedAt": "2026-12-14T09:13:39.638Z",
   "sources": [
     {
       "id": "rs",
@@ -25,21 +25,21 @@
       "name": "e-Govデータポータル（国のデータの目録）",
       "kind": "api",
       "url": "https://data.e-gov.go.jp/data/dataset",
-      "checkedAt": "2026-12-02T17:11:32.278Z",
+      "checkedAt": "2026-12-14T09:11:31.269Z",
       "ok": true,
-      "fetched": 18832,
-      "added": 2,
-      "ms": 146254,
+      "fetched": 18831,
+      "added": 8,
+      "ms": 128368,
       "failures": 0,
-      "lastOk": "2026-12-02T17:11:32.278Z",
+      "lastOk": "2026-12-14T09:11:31.269Z",
       "held": {
-        "datasets": 18832
+        "datasets": 18831
       }
     }
   ],
   "totals": {
-    "fetched": 24658,
-    "added": 2,
-    "items": 24658
+    "fetched": 24657,
+    "added": 8,
+    "items": 24657
   }
 }
