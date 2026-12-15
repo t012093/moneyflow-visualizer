@@ -445,7 +445,7 @@ button.row:hover .row-t{color:var(--accent)}
 .life.wn{grid-template-columns:repeat(var(--n),minmax(0,1fr))}
 .wm .life li:not(.done):not(.now)::after{background:var(--surface)}
 .wm .life li{padding-inline:2px}
-/* 段階の名前（と、分けて出す、いまの段階のことば）と次の節目の時期は、句の切れ目（components/UpdateBits.tsx の phraseParts。助詞・「、」・送りがなのあと）に置いた wbr でだけ折る。
+/* 段階の名前（と、分けて出す、いまの段階のことば）と次の節目の時期は、句の切れ目（components/UpdateBits.tsx の phraseParts。助詞・「、」・送りがな・院の名前のあと）に置いた wbr でだけ折る。
    1つの句が列より長いときだけ、句の中で折る。そのときも「、」などは前の字と離さない（.tk-nb：「早けれ｜ば、」） */
 .tk-l,.tk-w,.tk-x{text-wrap:balance;word-break:keep-all;overflow-wrap:anywhere}
 /* いまの段階のことばを、段階の名前と進んだ日の下に分けて出すとき（views/WatchView.tsx の StageTrack。「国会審議 10.13」の下の「参議院で審議中」）：
