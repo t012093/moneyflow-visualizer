@@ -1,28 +1,6 @@
 {
-  "generatedAt": "2026-12-14T09:32:59.801Z",
+  "generatedAt": "2026-12-15T06:45:10.830Z",
   "items": [
-    {
-      "id": "a0WJ200000CDaTEMA1",
-      "title": "女性の活躍推進に向けた職場環境改善奨励金 撤回届",
-      "area": "東京都",
-      "maxAmount": 1800000,
-      "start": "2026-10-01",
-      "end": "2026-12-14",
-      "employees": "300名以下",
-      "url": "https://www.jgrants-portal.go.jp/subsidy/a0WJ200000CDaTEMA1",
-      "procedure": true
-    },
-    {
-      "id": "a0WJ200000CDaTGMA1",
-      "title": "女性活躍情報公開促進奨励金 撤回届",
-      "area": "東京都",
-      "maxAmount": 200000,
-      "start": "2026-10-01",
-      "end": "2026-12-14",
-      "employees": "100名以下",
-      "url": "https://www.jgrants-portal.go.jp/subsidy/a0WJ200000CDaTGMA1",
-      "procedure": true
-    },
     {
       "id": "a0WfQ000003lu8IUAQ",
       "title": "【令和8年度】二酸化炭素排出抑制対策事業費等補助金（低炭素型建材活用新築ZEB支援事業）（三次公募）",
@@ -74,6 +52,16 @@
       "url": "https://www.jgrants-portal.go.jp/subsidy/a0WfQ000003ao2zUAA"
     },
     {
+      "id": "a0WfQ000003pvCDUAY",
+      "title": "令和8年度2次公募 情報処理・サービス・製造産業事業費補助金 （重要鉱物に係るサプライチェーン強靱化事業）",
+      "area": "全国",
+      "maxAmount": null,
+      "start": "2026-11-06",
+      "end": "2026-12-15",
+      "employees": "従業員数の制約なし",
+      "url": "https://www.jgrants-portal.go.jp/subsidy/a0WfQ000003pvCDUAY"
+    },
+    {
       "id": "a0WfQ000003qLZhUAM",
       "title": "「ポスト5G情報通信システム基盤強化研究開発事業／記録レス介護実現のための介護特化モデル等に関する研究開発（委託）」の公募",
       "area": "全国",
@@ -82,16 +70,6 @@
       "end": "2026-12-16",
       "employees": "従業員数の制約なし",
       "url": "https://www.jgrants-portal.go.jp/subsidy/a0WfQ000003qLZhUAM"
-    },
-    {
-      "id": "a0WfQ000003pvCDUAY",
-      "title": "令和8年度2次公募 情報処理・サービス・製造産業事業費補助金 （重要鉱物に係るサプライチェーン強靱化事業）",
-      "area": "全国",
-      "maxAmount": null,
-      "start": "2026-11-06",
-      "end": "2026-12-16",
-      "employees": "従業員数の制約なし",
-      "url": "https://www.jgrants-portal.go.jp/subsidy/a0WfQ000003pvCDUAY"
     },
     {
       "id": "a0WJ200000CDX1KMAX",
@@ -617,6 +595,28 @@
       "url": "https://www.jgrants-portal.go.jp/subsidy/a0WfQ0000046M0LUAU"
     },
     {
+      "id": "a0WJ200000CDaTEMA1",
+      "title": "女性の活躍推進に向けた職場環境改善奨励金 撤回届",
+      "area": "東京都",
+      "maxAmount": 1800000,
+      "start": "2026-11-01",
+      "end": "2027-01-14",
+      "employees": "300名以下",
+      "url": "https://www.jgrants-portal.go.jp/subsidy/a0WJ200000CDaTEMA1",
+      "procedure": true
+    },
+    {
+      "id": "a0WJ200000CDaTGMA1",
+      "title": "女性活躍情報公開促進奨励金 撤回届",
+      "area": "東京都",
+      "maxAmount": 200000,
+      "start": "2026-11-01",
+      "end": "2027-01-14",
+      "employees": "100名以下",
+      "url": "https://www.jgrants-portal.go.jp/subsidy/a0WJ200000CDaTGMA1",
+      "procedure": true
+    },
+    {
       "id": "a0WJ200000CDK7OMAX",
       "title": "中小企業の外国人従業員に対する研修等支援助成金（ウクライナ避難民採用企業コース）",
       "area": "東京都",
@@ -1007,6 +1007,66 @@
       "url": "https://www.jgrants-portal.go.jp/subsidy/a0WfQ000004F3t9UAC"
     },
     {
+      "id": "a0WJ200000CDYiwMAH",
+      "title": "①省CO2型プラスチック高度リサイクル設備導入事業（バリューチェーン）【令和8年度5次公募】",
+      "area": "全国",
+      "maxAmount": 7297000000,
+      "start": "2026-12-15",
+      "end": "2027-02-15",
+      "employees": "従業員数の制約なし",
+      "url": "https://www.jgrants-portal.go.jp/subsidy/a0WJ200000CDYiwMAH"
+    },
+    {
+      "id": "a0WJ200000CDYjRMAX",
+      "title": "②化石資源由来プラスチックを代替する再生可能資源由来素材 の省CO2型製造設備導入事業（バリューチェーン）【令和8年度第5次公募】",
+      "area": "全国",
+      "maxAmount": 7297000000,
+      "start": "2026-12-15",
+      "end": "2027-02-15",
+      "employees": "従業員数の制約なし",
+      "url": "https://www.jgrants-portal.go.jp/subsidy/a0WJ200000CDYjRMAX"
+    },
+    {
+      "id": "a0WJ200000CDYkCMAX",
+      "title": "③太陽光パネルリサイクル設備導入事業（バリューチェーン）【令和8年度第5次公募】",
+      "area": "全国",
+      "maxAmount": 7297000000,
+      "start": "2026-12-15",
+      "end": "2027-02-15",
+      "employees": "従業員数の制約なし",
+      "url": "https://www.jgrants-portal.go.jp/subsidy/a0WJ200000CDYkCMAX"
+    },
+    {
+      "id": "a0WJ200000CDYkHMAX",
+      "title": "④リチウム蓄電池リサイクル設備導入事業（バリューチェーン）【令和8年度第5次公募】",
+      "area": "全国",
+      "maxAmount": 7297000000,
+      "start": "2026-12-15",
+      "end": "2027-02-15",
+      "employees": "従業員数の制約なし",
+      "url": "https://www.jgrants-portal.go.jp/subsidy/a0WJ200000CDYkHMAX"
+    },
+    {
+      "id": "a0WJ200000CDYk0MAH",
+      "title": "⑤金属破砕・選別設備導入事業（バリューチェーン）【第8年度第5次公募】",
+      "area": "全国",
+      "maxAmount": 7297000000,
+      "start": "2026-12-15",
+      "end": "2027-02-15",
+      "employees": "従業員数の制約なし",
+      "url": "https://www.jgrants-portal.go.jp/subsidy/a0WJ200000CDYk0MAH"
+    },
+    {
+      "id": "a0WfQ000004PoIfUAK",
+      "title": "令和8年度 国内資源循環体制構築に向けた再エネ関連製品及びベース素材の全体最適化実証事業",
+      "area": "全国",
+      "maxAmount": null,
+      "start": "2026-12-15",
+      "end": "2027-02-15",
+      "employees": "従業員数の制約なし",
+      "url": "https://www.jgrants-portal.go.jp/subsidy/a0WfQ000004PoIfUAK"
+    },
+    {
       "id": "a0WfQ000003Bf7lUAC",
       "title": "令和8年度介護・障害福祉サービス等事業所における育業・介護休業等両立支援事業費補助金",
       "area": "東京都",
@@ -1245,16 +1305,6 @@
       "end": "2027-02-28",
       "employees": "従業員数の制約なし",
       "url": "https://www.jgrants-portal.go.jp/subsidy/a0WJ200000CDL8JMAX"
-    },
-    {
-      "id": "a0WJ200000CDYnpMAH",
-      "title": "令和8年度 バス事業者人材開発支援奨励金",
-      "area": "東京都",
-      "maxAmount": 1900000,
-      "start": "2026-05-29",
-      "end": "2027-02-28",
-      "employees": "300名以下",
-      "url": "https://www.jgrants-portal.go.jp/subsidy/a0WJ200000CDYnpMAH"
     },
     {
       "id": "a0WJ200000CDYUVMA5",
@@ -2116,6 +2166,16 @@
       "end": "2027-03-31",
       "employees": "従業員数の制約なし",
       "url": "https://www.jgrants-portal.go.jp/subsidy/a0WJ200000CDVm7MAH"
+    },
+    {
+      "id": "a0WJ200000CDYnpMAH",
+      "title": "令和8年度 バス事業者人材開発支援奨励金",
+      "area": "東京都",
+      "maxAmount": 1900000,
+      "start": "2026-05-29",
+      "end": "2027-03-31",
+      "employees": "300名以下",
+      "url": "https://www.jgrants-portal.go.jp/subsidy/a0WJ200000CDYnpMAH"
     },
     {
       "id": "a0WJ200000CDa6IMAT",

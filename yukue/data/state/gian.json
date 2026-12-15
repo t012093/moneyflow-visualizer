@@ -1,6 +1,6 @@
 {
   "gian:kaku-222-1": {
-    "status": "参議院で審議中",
+    "status": "成立",
     "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE342E.htm",
     "events": [
       {
@@ -22,15 +22,21 @@
         "date": "2026-11-11",
         "at": 3,
         "text": "参議院の消費税・支援金法案に関する特別委員会に付託"
+      },
+      {
+        "date": "2026-12-14",
+        "at": 4,
+        "text": "参議院で可決し、成立"
       }
     ],
     "item": {
       "id": "gian:kaku-222-1",
-      "date": "2026-11-11",
+      "date": "2026-12-14",
       "type": "tax",
       "theme": "whole",
-      "title": "租税及び社会保険料による負担の軽減のための飲食料品に係る消費税率の臨時的な引下げ及び就業者負担軽減支援金の支給に関する法律案",
-      "summary": "内閣提出の法案です。10月9日に提出、11月6日に衆議院で可決されました。いまは参議院で審議中です。",
+      "title": "租税及び社会保険料による負担の軽減のための飲食料品に係る消費税率の臨時的な引下げ及び就業者負担軽減支援金の支給に関する法律",
+      "originalTitle": "租税及び社会保険料による負担の軽減のための飲食料品に係る消費税率の臨時的な引下げ及び就業者負担軽減支援金の支給に関する法律案",
+      "summary": "内閣提出の法案です。10月9日に提出、11月6日に衆議院で可決、12月14日に参議院で可決されました。",
       "ministry": "内閣提出の法案",
       "stage": {
         "steps": [
@@ -41,8 +47,8 @@
           "成立",
           "施行"
         ],
-        "index": 3,
-        "label": "参議院で審議中"
+        "index": 4,
+        "label": "成立"
       },
       "links": [
         {
@@ -55,12 +61,12 @@
         },
         {
           "name": "首相官邸 閣議案件",
-          "url": "https://www.kantei.go.jp/jp/kakugi/2026/kakugi-2026100901.html#:~:text=%E7%A7%9F%E7%A8%8E%E5%8F%8A%E3%81%B3%E7%A4%BE%E4%BC%9A%E4%BF%9D%E9%99%BA%E6%96%99%E3%81%AB%E3%82%88%E3%82%8B%E8%B2%A0%E6%8B%85%E3%81%AE%E8%BB%BD%E6%B8%9B%E3%81%AE%E3%81%9F%E3%82%81%E3%81%AE%E9%A3%B2%E9%A3%9F%E6%96%99%E5%93%81%E3%81%AB%E4%BF%82%E3%82%8B%E6%B6%88%E8%B2%BB%E7%A8%8E%E7%8E%87%E3%81%AE%E8%87%A8%E6%99%82%E7%9A%84%E3%81%AA%E5%BC%95%E4%B8%8B%E3%81%92%E5%8F%8A%E3%81%B3%E5%B0%B1%E6%A5%AD%E8%80%85%E8%B2%A0%E6%8B%85%E8%BB%BD%E6%B8%9B%E6%94%AF%E6%8F%B4%E9%87%91%E3%81%AE%E6%94%AF%E7%B5%A6%E3%81%AB%E9%96%A2%E3%81%99%E3%82%8B%E6%B3%95%E5%BE%8B%E6%A1%88"
+          "url": "https://www.kantei.go.jp/jp/kakugi/2026/kakugi-2026121502.html#:~:text=%E7%A7%9F%E7%A8%8E%E5%8F%8A%E3%81%B3%E7%A4%BE%E4%BC%9A%E4%BF%9D%E9%99%BA%E6%96%99%E3%81%AB%E3%82%88%E3%82%8B%E8%B2%A0%E6%8B%85%E3%81%AE%E8%BB%BD%E6%B8%9B%E3%81%AE%E3%81%9F%E3%82%81%E3%81%AE%E9%A3%B2%E9%A3%9F%E6%96%99%E5%93%81%E3%81%AB%E4%BF%82%E3%82%8B%E6%B6%88%E8%B2%BB%E7%A8%8E%E7%8E%87%E3%81%AE%E8%87%A8%E6%99%82%E7%9A%84%E3%81%AA%E5%BC%95%E4%B8%8B%E3%81%92%E5%8F%8A%E3%81%B3%E5%B0%B1%E6%A5%AD%E8%80%85%E8%B2%A0%E6%8B%85%E8%BB%BD%E6%B8%9B%E6%94%AF%E6%8F%B4%E9%87%91%E3%81%AE%E6%94%AF%E7%B5%A6%E3%81%AB%E9%96%A2%E3%81%99%E3%82%8B%E6%B3%95%E5%BE%8B"
         }
       ],
       "sourceId": "shugiin",
       "firstSeen": "2026-12-04T22:05:08.299Z",
-      "importance": 63,
+      "importance": 83,
       "enriched": "rules"
     }
   },
@@ -825,24 +831,46 @@
     ]
   },
   "gian:san-222-2": {
-    "status": "参議院で審議中",
+    "status": "議決不要",
     "events": [
       {
         "date": "2026-10-30",
         "at": 3,
         "text": "提出"
+      },
+      {
+        "date": "2026-12-03",
+        "at": 3,
+        "text": "参議院の消費税・支援金法案に関する特別委員会に付託"
+      },
+      {
+        "date": "2026-12-14",
+        "at": 3,
+        "text": "参議院で議決不要"
       }
-    ]
+    ],
+    "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE3762.htm"
   },
   "gian:san-222-3": {
-    "status": "参議院で審議中",
+    "status": "参議院議了",
     "events": [
       {
         "date": "2026-11-11",
         "at": 3,
         "text": "提出"
+      },
+      {
+        "date": "2026-12-03",
+        "at": 3,
+        "text": "参議院の消費税・支援金法案に関する特別委員会に付託"
+      },
+      {
+        "date": "2026-12-14",
+        "at": 3,
+        "text": "参議院で否決"
       }
-    ]
+    ],
+    "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE377A.htm"
   },
   "gian:san-222-4": {
     "status": "参議院で審議中",
@@ -887,7 +915,7 @@
     ]
   },
   "gian:san-222-8": {
-    "status": "参議院で審議中",
+    "status": "参議院議了",
     "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE38EA.htm",
     "events": [
       {
@@ -899,6 +927,11 @@
         "date": "2026-12-03",
         "at": 2,
         "text": "参議院の消費税・支援金法案に関する特別委員会に付託"
+      },
+      {
+        "date": "2026-12-14",
+        "at": 2,
+        "text": "参議院で否決"
       }
     ]
   },
