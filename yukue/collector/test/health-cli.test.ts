@@ -148,6 +148,17 @@ test('collect のまとめ：定例の発表しか届いていない情報源を
   assert.ok(rows.some(l => l.startsWith('| 国土交通省 大臣会見 | ○ |')), rows.join('\n'));
   // 試運転は書き出さない
   assert.deepEqual(JSON.parse(readFileSync(join(dir, 'updates/latest.json'), 'utf8')), latest);
+  assert.equal(existsSync(join(dir, 'runs/latest.json')), false);
+
+  // 書き出す実行：収集の記録（runs/latest.json）に、定例の発表だけを届けると登録した情報源の印（routine）を書く。
+  // 画面の「このサイトについて」は、この印のある情報源を「定例の発表だけ」にしない（web/src/lib/about.ts の routineOnlyIds）
+  const real = spawnSync(process.execPath, ['--import', OFFLINE, CLI, 'collect', '--only', 'shugiin,mlit'], {
+    encoding: 'utf8', timeout: 60_000,
+    env: { ...process.env, YUKUE_DATA_DIR: dir, ANTHROPIC_API_KEY: '', YUKUE_MIN_INTERVAL_MS: '500', GITHUB_STEP_SUMMARY: '' }
+  });
+  assert.equal(real.status, 0, real.stdout + real.stderr);
+  const record = JSON.parse(readFileSync(join(dir, 'runs/latest.json'), 'utf8')) as RunReport;
+  assert.deepEqual(Object.fromEntries(record.sources.map(s => [s.id, [s.ok, s.routine ?? null]])), { shugiin: [true, null], mlit: [true, true] });
 });
 
 test('定例の発表だけを届ける情報源（国土交通省の大臣会見のフィード）：項目は題によらず定例の発表にし、当て直しても変わらない', () => {
@@ -378,6 +389,7 @@ test('fill-kakugi：保存した閣議案件に、写しのページから欄と
   const dry = run('fill-kakugi', '--from', pages, '--dry-run');
   assert.equal(dry.code, 0, dry.out);
   assert.deepEqual(JSON.parse(readFileSync(join(setup.dir, 'updates/latest.json'), 'utf8')), latest, '--dry-run では書き出さない');
+  assert.match(dry.out, /--dry-run のため、書き出していません。/, '写しを読んだだけ（何も残していない）なら、前からの一言');
   const fill = run('fill-kakugi', '--from', pages);
   assert.equal(fill.code, 0, fill.out);
   assert.match(fill.out, /kakugi-2026120101\.html（保存した写し（[^）]+））：6件に欄を書き入れました。1件は合わせられず、そのままにします/);
@@ -403,6 +415,102 @@ test('fill-kakugi：保存した閣議案件に、写しのページから欄と
   // 2回目は、欄を持たない項目の回だけ読む（合わせられなかった1件の回。写しがあるので通信しない）
   const again = run('fill-kakugi', '--from', pages);
   assert.match(again.out, /0件に欄を書き入れました。合わせられなかった項目 1件。通信 0回/);
+});
+
+test('fill-kakugi：取りに行ったページの写しを --from のフォルダに残す（無ければ作る）。写しを保存できなくても、取れたページを使い、残りの回も読みに行く', () => {
+  const fixture = (key: string) => readFileSync(new URL(`./fixtures/kakugi-sections-${key}.html`, import.meta.url), 'utf8');
+  const pageOf = (key: string) => `https://www.kantei.go.jp/jp/kakugi/2026/kakugi-${key}.html`;
+  const bare = (key: string) => kakugiToItems(parseKakugiMeeting(fixture(key)), key, pageOf(key), NOW).map(i => {
+    const o: UpdateItem = { ...i };
+    delete o.section;
+    delete o.mark;
+    return o;
+  });
+  const latest: UpdatesFile = { generatedAt: '2026-12-04T22:00:00.000Z', items: [...bare('2026120101'), ...bare('2026111701')] };
+  // 首相官邸のページは、差し替えが写しを返す（通信しない）
+  const run = (dir: string, ...args: string[]) => {
+    const r = spawnSync(process.execPath, ['--import', OFFLINE, CLI, ...args], { encoding: 'utf8', timeout: 60_000, env: { ...process.env, YUKUE_DATA_DIR: dir, YUKUE_MIN_INTERVAL_MS: '500' } });
+    return { code: r.status, out: r.stdout + r.stderr };
+  };
+  const sections = (dir: string) => (JSON.parse(readFileSync(join(dir, 'updates/latest.json'), 'utf8')) as UpdatesFile).items.filter(i => i.section).length;
+
+  // 1) まだ無いフォルダ：作って、取ったページの写しを置く。次からは、その写しを読む
+  const made = runCli(['health'], undefined, {}, latest);
+  const pages = join(mkdtempSync(join(tmpdir(), 'yukue-kakugi-')), 'new/pages');
+  const first = run(made.dir, 'fill-kakugi', '--from', pages);
+  assert.equal(first.code, 0, first.out);
+  assert.doesNotMatch(first.out, /取得できませんでした|取りに行きません|写しを保存できませんでした/, first.out);
+  assert.match(first.out, /kakugi-2026111701\.html（取得）：\d+件に欄を書き入れました/);
+  assert.match(first.out, /kakugi-2026120101\.html（取得）：6件に欄を書き入れました/);
+  assert.match(first.out, new RegExp(`${latest.items.length}件に欄を書き入れました。合わせられなかった項目 0件。`));
+  for (const key of ['2026120101', '2026111701']) assert.equal(readFileSync(join(pages, `kakugi-${key}.html`), 'utf8'), fixture(key), '取ったページの写し');
+  assert.equal(sections(made.dir), latest.items.length);
+
+  // 2) 写しを置けないフォルダ（ファイルの下）：保存できなかったと知らせるだけで、相手に断られたことにはしない。2回分とも読んで、書き入れる
+  const blocked = runCli(['health'], undefined, {}, latest);
+  const file = join(mkdtempSync(join(tmpdir(), 'yukue-kakugi-')), 'not-a-folder');
+  writeFileSync(file, '');
+  const second = run(blocked.dir, 'fill-kakugi', '--from', join(file, 'pages'));
+  assert.equal(second.code, 0, second.out);
+  assert.equal(second.out.split('\n').filter(l => /△ .*写しを保存できませんでした（.+）。取れたページは、そのまま使います/.test(l)).length, 2, second.out);
+  assert.doesNotMatch(second.out, /取得できませんでした|取りに行くのをやめます|取りに行きません/, second.out);
+  assert.match(second.out, /kakugi-2026111701\.html（取得）：\d+件に欄を書き入れました/);
+  assert.match(second.out, /kakugi-2026120101\.html（取得）：6件に欄を書き入れました/);
+  assert.equal(sections(blocked.dir), latest.items.length, '保存できなくても、欄は書き入れる');
+
+  // 3) 相手が断ったとき（ページが無い回）は、これまでどおり、そこで取りに行くのをやめる
+  const gone = { ...bare('2026120101')[0], id: 'kakugi:2026010601:000000000000', links: [{ name: '首相官邸 閣議案件', url: `${pageOf('2026010601')}#:~:text=x` }] };
+  const refusedRun = runCli(['health'], undefined, {}, { generatedAt: latest.generatedAt, items: [gone, ...bare('2026120101')] });
+  const third = run(refusedRun.dir, 'fill-kakugi');
+  assert.match(third.out, /× https:\/\/www\.kantei\.go\.jp\/jp\/kakugi\/2026\/kakugi-2026010601\.html：取得できませんでした（.+）。ここで取りに行くのをやめます/);
+  assert.match(third.out, /－ https:\/\/www\.kantei\.go\.jp\/jp\/kakugi\/2026\/kakugi-2026120101\.html：取りに行きません（先に相手が断ったため：/);
+  assert.equal(sections(refusedRun.dir), 0);
+});
+
+test('fill-kakugi：案件を読めないページは写しにしない。案件を読めない写しは使わず、取りに行き直す。--dry-run でも写しは残し、そう知らせる', () => {
+  const fixture = (key: string) => readFileSync(new URL(`./fixtures/kakugi-sections-${key}.html`, import.meta.url), 'utf8');
+  const pageOf = (key: string) => `https://www.kantei.go.jp/jp/kakugi/2026/kakugi-${key}.html`;
+  const bare = kakugiToItems(parseKakugiMeeting(fixture('2026120101')), '2026120101', pageOf('2026120101'), NOW).map(i => {
+    const o: UpdateItem = { ...i };
+    delete o.section;
+    delete o.mark;
+    return o;
+  });
+  // 2026121501 の回は、差し替えが「ただいま混み合っています」のページを返す（200。案件は読めない）
+  assert.deepEqual(parseKakugiMeeting(fixture('2026121501')), []);
+  const busy = { ...bare[0], id: 'kakugi:2026121501:000000000000', links: [{ name: '首相官邸 閣議案件', url: `${pageOf('2026121501')}#:~:text=x` }] };
+  const made = runCli(['health'], undefined, {}, { generatedAt: '2026-12-16T22:00:00.000Z', items: [...bare, busy] });
+  const run = (...args: string[]) => {
+    const r = spawnSync(process.execPath, ['--import', OFFLINE, CLI, ...args], { encoding: 'utf8', timeout: 60_000, env: { ...process.env, YUKUE_DATA_DIR: made.dir, YUKUE_MIN_INTERVAL_MS: '500' } });
+    return { code: r.status, out: r.stdout + r.stderr };
+  };
+  const sections = () => (JSON.parse(readFileSync(join(made.dir, 'updates/latest.json'), 'utf8')) as UpdatesFile).items.filter(i => i.section).length;
+  // フォルダには、前に取ってしまった、案件を読めない写しがある（2026120101 の回）
+  const pages = join(mkdtempSync(join(tmpdir(), 'yukue-kakugi-')), 'pages');
+  mkdirSync(pages, { recursive: true });
+  writeFileSync(join(pages, 'kakugi-2026120101.html'), fixture('2026121501'));
+
+  // 1) --dry-run：読めない写しは使わず、取りに行き直して、読めたページで写しを置きかえる。読めないページが返った回は、写しにしない
+  const dry = run('fill-kakugi', '--from', pages, '--dry-run');
+  assert.equal(dry.code, 0, dry.out);
+  assert.match(dry.out, /△ \S*kakugi-2026120101\.html：保存した写しから案件を読み取れませんでした。取りに行き直します/);
+  assert.match(dry.out, /kakugi-2026120101\.html（取得）：6件に欄を書き入れました/);
+  assert.match(dry.out, /× https:\/\/www\.kantei\.go\.jp\/jp\/kakugi\/2026\/kakugi-2026121501\.html：案件を読み取れませんでした（取得）/);
+  assert.doesNotMatch(dry.out, /取得できませんでした|取りに行きません/, dry.out);
+  assert.equal(readFileSync(join(pages, 'kakugi-2026120101.html'), 'utf8'), fixture('2026120101'), '読めたページで、写しを置きかえる');
+  assert.equal(existsSync(join(pages, 'kakugi-2026121501.html')), false, '案件を読めないページは、写しにしない');
+  // 書き出していないのはデータだけ。写しを残したことを言う
+  assert.ok(dry.out.includes(`--dry-run のため、データは書き出していません（取ったページの写し1件は、${pages} に残しました。次の実行は、この写しを読みます）。`), dry.out);
+  assert.equal(sections(), 0, '--dry-run では、データを書き出さない');
+
+  // 2) 本番の実行：--dry-run で残した写しを読む（その回は取りに行かない）。読めなかった回は、写しが無いので、もう一度取りに行く
+  const real = run('fill-kakugi', '--from', pages);
+  assert.equal(real.code, 0, real.out);
+  assert.match(real.out, /kakugi-2026120101\.html（保存した写し（[^）]+））：6件に欄を書き入れました/);
+  assert.doesNotMatch(real.out, /保存した写しから案件を読み取れませんでした/);
+  assert.match(real.out, /× https:\/\/www\.kantei\.go\.jp\/jp\/kakugi\/2026\/kakugi-2026121501\.html：案件を読み取れませんでした（取得）/);
+  assert.equal(existsSync(join(pages, 'kakugi-2026121501.html')), false);
+  assert.equal(sections(), 6);
 });
 
 /* ---------- 人が書いた動きの写し ---------- */

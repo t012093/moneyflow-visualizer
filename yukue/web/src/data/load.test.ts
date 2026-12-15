@@ -13,21 +13,24 @@ describe('読み込んだデータの形を確かめる', () => {
       sources: [
         { id: 'mof', name: '財務省 新着情報', kind: 'rss', url: 'https://www.mof.go.jp/news.rss', ok: true, fetched: 0, added: 0, unchanged: true, ms: 1724, checkedAt: '2026-11-24T22:35:43.761Z', failures: 0, lastOk: '2026-11-24T22:35:43.761Z' },
         { id: 'env', name: '環境省 報道発表', kind: 'html', url: 'https://www.env.go.jp/press/index.html', ok: false, fetched: 0, added: 0, error: 'HTTP 503', ms: 30000, checkedAt: '2026-11-24T22:35:43.761Z', failures: 3, lastOk: '2026-11-23T09:17:00.000Z' },
-        { id: 'jgrants', name: 'Jグランツ', kind: 'api', url: '', ok: true, fetched: 624, added: 0, ms: 7243 },
+        { id: 'jgrants', name: 'Jグランツ', kind: 'api', url: '', ok: true, fetched: 624, added: 0, ms: 7243, routine: 'yes' },
+        { id: 'mlit', name: '国土交通省 大臣会見', kind: 'rss', url: 'https://www.mlit.go.jp/index.rdf', ok: true, fetched: 15, added: 0, ms: 2142, routine: true },
         { name: 'IDのない情報源', kind: 'なにか', ok: 'yes', fetched: '3' },
         'こわれた行'
       ],
       totals: { fetched: 145, added: 27, items: 466 }
     });
-    expect(run?.sources).toHaveLength(4);
+    expect(run?.sources).toHaveLength(5);
     expect(run?.sources[0]).toMatchObject({ id: 'mof', ok: true, unchanged: true, checkedAt: '2026-11-24T22:35:43.761Z', lastOk: '2026-11-24T22:35:43.761Z' });
     expect(run?.sources[0]?.failures).toBeUndefined();
     expect(run?.sources[1]).toMatchObject({ id: 'env', ok: false, error: 'HTTP 503', failures: 3, lastOk: '2026-11-23T09:17:00.000Z' });
     expect(run?.sources[1]?.unchanged).toBeUndefined();
     expect(run?.sources[2]).toMatchObject({ id: 'jgrants', kind: 'api', fetched: 624 });
     expect(run?.sources[2]?.checkedAt).toBeUndefined();
+    // 定例の発表だけを届けると登録した情報源の印（routine）は、true のときだけ残す
+    expect(run?.sources.map(s => s.routine)).toEqual([undefined, undefined, undefined, true, undefined]);
     // 形のおかしい値は、無難な値に読みかえる
-    expect(run?.sources[3]).toMatchObject({ id: 'IDのない情報源', kind: 'html', ok: false, fetched: 0, added: 0, url: '', ms: 0 });
+    expect(run?.sources[4]).toMatchObject({ id: 'IDのない情報源', kind: 'html', ok: false, fetched: 0, added: 0, url: '', ms: 0 });
     expect(run?.totals).toEqual({ fetched: 145, added: 27, items: 466 });
     expect(cleanRun({ sources: [] })).toEqual({ startedAt: '', finishedAt: '', sources: [], totals: { fetched: 0, added: 0, items: 0 } });
     expect(cleanRun(null)).toBeNull();

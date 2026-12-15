@@ -2178,7 +2178,7 @@ async function run() {
         const runDay = jst(data.run.startedAt).ymd;
         const inWindow = {};
         for (const u of data.updates.items) if (u.sourceId !== 'curated' && daysUntil(u.date, runDay) <= 13) (inWindow[u.sourceId] = inWindow[u.sourceId] || []).push(u);
-        const routineIds = data.run.sources.filter(s => s.ok && s.refresh !== 'manual' && (inWindow[s.id] || []).length > 0 && inWindow[s.id].every(u => u.noise)).map(s => s.id);
+        const routineIds = data.run.sources.filter(s => s.ok && s.refresh !== 'manual' && s.routine !== true && (inWindow[s.id] || []).length > 0 && inWindow[s.id].every(u => u.noise)).map(s => s.id);
         const marks = { fail: await count('#v-about .st.fail'), open: await count('#v-about .st.open'), manual: await count('#v-about table .about-manual'), routine: await count('#v-about table .st.soon') };
         check(where, 'このサイトについて：失敗した収集元の印（手で取り込むものは「手で更新」、定例の発表しか届いていないものは「定例の発表だけ」）', marks.fail === ng && marks.open === all.length - ng - manual - routineIds.length && marks.manual === manual && marks.routine === routineIds.length, { marks, ng, manual, routineIds });
         if (routineIds.length) {

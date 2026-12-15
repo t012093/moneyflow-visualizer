@@ -677,6 +677,7 @@ export function cleanRun(v: unknown): RunReport | null {
       failures: isNum(s.failures) && s.failures > 0 ? s.failures : undefined,
       lastOk: isStr(s.lastOk) && s.lastOk ? s.lastOk : undefined,
       refresh: s.refresh === 'manual' ? 'manual' : undefined,
+      routine: s.routine === true ? true : undefined,
       held: cleanHeld(s.held)
     });
   }

@@ -173,21 +173,41 @@ export function staleWording(item: UpdateItem, r: EnrichedFields): string | null
 export interface EnrichOptions {
   limit: number;
   minImportance: number;
+  /** AIの文を使わなかった項目に付ける、試した印（enrichChecked）の日時。前に付けた印が、まだ効いているかも、この日時で見る */
+  now: Date;
   log: (msg: string) => void;
+}
+
+/** AIの文を使わなかった項目を、もう一度AIへ送るまでの日数 */
+export const ENRICH_RETRY_DAYS = 3;
+
+/** 試した印（enrichChecked）が、まだ効いているか：付けてから ENRICH_RETRY_DAYS 日たっていない。読めない日時の印は、効いていないものとする */
+function checkedLately(item: UpdateItem, now: Date): boolean {
+  if (!item.enrichChecked) return false;
+  const at = Date.parse(item.enrichChecked);
+  return Number.isFinite(at) && now.getTime() - at < ENRICH_RETRY_DAYS * 86_400_000;
 }
 
 /**
  * 重要度の高い順に、まだ規則のままの項目をAIで整える。失敗した項目はそのまま残す。
  * AIの文に、日がたつと正しくなくなる言い方（staleWording）があるか、説明などが、です・ますで書かれていなければ（plainWording）、
- * その項目はAIの文を使わず、規則で作った題と説明のまま残す。
+ * その項目はAIの文を使わず、規則で作った題と説明のまま残す。このとき、試した印（enrichChecked）を付けて、ENRICH_RETRY_DAYS 日は対象にしない
+ * （同じ項目を、収集のたびにAIへ送り直さない。使われない答えの項目が、上限 limit の枠をふさぎ続けない）。
+ * AIの答えは毎回ちがうので、ENRICH_RETRY_DAYS 日たったら、もう一度対象にもどす（また使えなければ、印の日時を付け直して、次も同じだけ待つ。
+ * モデルや指示の文を変えたあと、発表のページの本文が変わったあとも、これでやり直される）。題か段階が変われば、
+ * 集め直した項目に印は無いので、待たずに試す（store.ts の mergeUpdates）。通信やAIの失敗と、AIが答えを返さなかったときは、印を付けない（次の回にやり直す）。
+ * AIの文を使った項目からは、印を外す。
  * http には、資料を集める段と共有するページの入れ物（derive/pages.ts の PageCache）も渡せる。同じページは1回の実行で1度だけ取る。
+ * changed は、この回に変えた項目の id（AIの文にした項目と、試した印を付けた項目。保管用ファイルにも、この姿で書く）
  */
-export async function enrichItems(items: UpdateItem[], enricher: Enricher, http: Pick<PoliteClient, 'get'>, opts: EnrichOptions): Promise<{ items: UpdateItem[]; done: number }> {
+export async function enrichItems(items: UpdateItem[], enricher: Enricher, http: Pick<PoliteClient, 'get'>, opts: EnrichOptions): Promise<{ items: UpdateItem[]; done: number; changed: string[] }> {
   const targets = items
-    .filter(i => i.enriched === 'rules' && !i.noise && i.importance >= opts.minImportance)
+    .filter(i => i.enriched === 'rules' && !checkedLately(i, opts.now) && !i.noise && i.importance >= opts.minImportance)
     .sort((a, b) => b.date.localeCompare(a.date) || b.importance - a.importance)
     .slice(0, opts.limit);
   const out = new Map(items.map(i => [i.id, i] as const));
+  /** AIの文を使わなかった項目に、試した印を付ける */
+  const keepRules = (item: UpdateItem): void => { out.set(item.id, { ...item, enrichChecked: opts.now.toISOString() }); };
   let done = 0;
   for (const item of targets) {
     try {
@@ -201,20 +221,25 @@ export async function enrichItems(items: UpdateItem[], enricher: Enricher, http:
       const stale = staleWording(item, r);
       if (stale) {
         opts.log(`AIの文に「${stale}」という、日がたつと正しくなくなる書き方があったので、規則で作った題と説明のまま残します: ${item.id}`);
+        keepRules(item);
         continue;
       }
       const plain = plainWording(r);
       if (plain) {
         opts.log(`AIの文「${plain}」が、です・ますで書かれていなかったので、規則で作った題と説明のまま残します: ${item.id}`);
+        keepRules(item);
         continue;
       }
-      out.set(item.id, applyEnrichment(item, r));
+      // AIの文を使えた：前に付けた試した印は、もう要らない
+      const { enrichChecked: _tried, ...made } = applyEnrichment(item, r);
+      out.set(item.id, made);
       done++;
     } catch (e) {
       opts.log(`AIによる整形に失敗（そのまま残します）: ${item.id}: ${e instanceof Error ? e.message : String(e)}`);
     }
   }
-  return { items: items.map(i => out.get(i.id) ?? i), done };
+  const next = items.map(i => out.get(i.id) ?? i);
+  return { items: next, done, changed: next.filter((i, k) => i !== items[k]).map(i => i.id) };
 }
 
 

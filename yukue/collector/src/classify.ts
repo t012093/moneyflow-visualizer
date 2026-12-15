@@ -93,6 +93,18 @@ const HELD = /開催報告/;
  * 段階は付けず、ほかの講演や表敬の知らせと同じに軽い知らせ（noise）として扱う
  */
 const EVENT_ONLY = /講演|挨拶|あいさつ|表敬|会談|視察/;
+/**
+ * ただし、会談や視察が「…会談の成果を踏まえた」「…視察を受けて」「…会談に基づく」の形で出てくるときは、きっかけとして出てくるだけで、
+ * 題が知らせているのは、そのあとに書いてあること（「日米首脳会談の成果を踏まえた経済対策を閣議決定」「被災地の視察を踏まえた補正予算が成立しました」）。
+ * その会談・視察のことばは、出来事の知らせのしるしとしない（定型のことば NOISE としては数える。題に重いことば STRONG が無ければ、軽い知らせのまま）。
+ * 題の終わり方では決めない：出来事で始まり、話題で終わる題（「副大臣あいさつ：補正予算の成立について」「講演録：補正予算の成立」）は、
+ * 出来事の知らせ。「、」やかっこ・空白をはさんだ先の「…を踏まえ」は、その会談・視察に続くものとしない。
+ * 「会談を受け入れ」は、きっかけではないので当てない。あいさつ・講演・表敬は、きっかけとして書くことがまず無く、
+ * 「表敬を受けました」は出来事そのものなので、会談と視察だけ
+ */
+const EVENT_AS_CAUSE = /(?:会談|視察)[^、。：:\s「」『』（）()]{0,12}?(?:を踏まえ|を受け(?:た|て|、)|に基づ)/g;
+/** 題が、講演・あいさつ・表敬・会談・視察という出来事の知らせか */
+const eventOnly = (t: string): boolean => EVENT_ONLY.test(t.replace(EVENT_AS_CAUSE, ''));
 const BRIEFING = /説明会(?:の開催|を開催)/;
 const CALL = /公募|補助金|助成|交付金|給付|意見募集|パブリック/;
 
@@ -415,7 +427,7 @@ export function classify(input: ClassifyInput): Classified {
   const t = input.title;
   const all = `${t} ${input.summary ?? ''}`;
   const type = typeOf(t);
-  const noise = HELD.test(t) || EVENT_ONLY.test(t) || (BRIEFING.test(t) && !CALL.test(t)) || (NOISE.test(t) && !STRONG.test(t));
+  const noise = HELD.test(t) || eventOnly(t) || (BRIEFING.test(t) && !CALL.test(t)) || (NOISE.test(t) && !STRONG.test(t));
   const amount = extractAmount(all);
   // 題が、閣議で政令を決めたと言うとき（「「…法律」の施行に伴う関係政令を閣議決定」「「…施行令の一部を改正する政令」の閣議決定について」）は、
   // 段階を読む前に、閣議案件のページの政令の欄と同じに読む（cabinetOrder：種類は制度、段階は「政令を決定」、重さも同じ）。
@@ -427,6 +439,6 @@ export function classify(input: ClassifyInput): Classified {
     return { type: order.type, theme: themeOf(t, input.ministry), stage: order.stage, amount, noise, importance: importanceOf(order.type, order.stage, t, extractAmount(t), noise, order.boost) };
   }
   // 段階は、題と説明の両方から読む（説明にだけ「意見募集」と書いてある発表がある）。説明の、これからのことや条件を言う文は読まない
-  const stage = EVENT_ONLY.test(t) ? undefined : detectStage(type, stageText(t, input.summary));
+  const stage = eventOnly(t) ? undefined : detectStage(type, stageText(t, input.summary));
   return { type, theme: themeOf(t, input.ministry), stage, amount, noise, importance: importanceOf(type, stage, all, amount, noise, input.boost) };
 }

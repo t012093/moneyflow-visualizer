@@ -15,7 +15,7 @@ import { jgrant, makeModel, program, update } from '../test/fixtures.ts';
 import type { BudgetFile } from '../types.ts';
 import { runViewAction } from './actions.ts';
 import { ChatController } from './controller.ts';
-import { briefLead, createLocalProvider, LATER_WAIT_MS, localAnswer, quotedTitle, searchWords, topicWords, wholeRuns } from './local.ts';
+import { briefLead, createLocalProvider, LATER_NOTE, LATER_NOTE_MS, LATER_WAIT_MS, localAnswer, quotedTitle, searchWords, topicWords, wholeRuns } from './local.ts';
 import { BRIEF_QUESTION, screenLabel, suggestions } from './screen.ts';
 import type { ChatContext, ChatProvider, ChatReply } from './types.ts';
 
@@ -1100,6 +1100,56 @@ describe('かんたん応答：制度の受付（「制度をさがす」と同�
         expect(action?.run).toEqual({ kind: 'programs', aud: 'all' });
         expect(got).toEqual({ ...plain, actions: [action] });
         expect(got?.action).toBeUndefined();
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('読み込みを待つあいだは、何を待っているかを「いま調べていること」で言う（LATER_NOTE_MS より早く済めば言わない）。答える前と、止めたときに消す', async () => {
+      // すぐ届く（一度読んだあと）：1行は出さない。消す知らせ（null）だけ
+      const quick: (string | null)[] = [];
+      await createLocalProvider([async () => modelCorpora(items([semi]), '2026-11-24').updates!]).ask(Q, ctx, { onActivity: l => quick.push(l) });
+      expect(quick).toEqual([null]);
+      // 話題のない質問は、大きな3種類を読まないので、何も言わない
+      const none: (string | null)[] = [];
+      await createLocalProvider([stalled]).ask('補助金の連絡先は？', ctx, { onActivity: l => none.push(l) });
+      expect(none).toEqual([]);
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+      try {
+        // 届かない：LATER_NOTE_MS たったら1行を出し、待つのをやめて答える前に消す
+        const slow: (string | null)[] = [];
+        let got: ChatReply | undefined;
+        const p = createLocalProvider([stalled])
+          .ask(Q, ctx, { onActivity: l => slow.push(l) })
+          .then(r => (got = r));
+        await vi.advanceTimersByTimeAsync(LATER_NOTE_MS - 1);
+        expect(slow).toEqual([]);
+        await vi.advanceTimersByTimeAsync(1);
+        expect(slow).toEqual([LATER_NOTE]);
+        await vi.advanceTimersByTimeAsync(LATER_WAIT_MS - LATER_NOTE_MS);
+        await p;
+        expect(slow).toEqual([LATER_NOTE, null]);
+        // 答えは、1行を出さないときと同じ（待つ長さを過ぎた答え）
+        const { action, ...plain } = localAnswer(Q, ctx, () => false);
+        expect(got).toEqual({ ...plain, actions: [action] });
+        // 待っているあいだに止めた：1行を消して、止めたことにする
+        const stoppedAt: (string | null)[] = [];
+        const ctl = new AbortController();
+        const asked = createLocalProvider([stalled]).ask(Q, ctx, { signal: ctl.signal, onActivity: l => stoppedAt.push(l) });
+        const failed = expect(asked).rejects.toMatchObject({ name: 'AbortError' });
+        await vi.advanceTimersByTimeAsync(LATER_NOTE_MS);
+        ctl.abort();
+        await failed;
+        expect(stoppedAt).toEqual([LATER_NOTE, null]);
+        // 出す前に止めた：あとから1行が出ることはない
+        const early: (string | null)[] = [];
+        const ctl2 = new AbortController();
+        const asked2 = createLocalProvider([stalled]).ask(Q, ctx, { signal: ctl2.signal, onActivity: l => early.push(l) });
+        const failed2 = expect(asked2).rejects.toMatchObject({ name: 'AbortError' });
+        ctl2.abort();
+        await failed2;
+        await vi.advanceTimersByTimeAsync(LATER_WAIT_MS);
+        expect(early).toEqual([null]);
       } finally {
         vi.useRealTimers();
       }

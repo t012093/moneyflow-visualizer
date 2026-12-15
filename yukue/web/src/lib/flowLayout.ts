@@ -480,22 +480,24 @@ export function layoutFlow(model: FlowModel, containerWidth: number, options: La
     spreadLabels(labs, colLines > 1 ? LABEL_GAP_2 : LABEL_GAP, TOP + (colLines === 3 ? 20 : colLines === 2 ? 12 : 6), height - (colLines === 3 ? 21 : colLines === 2 ? 14 : 6));
     const labelY = new Map(labs.map(l => [l.id, l.y]));
 
+    // 位置の決まった項目だけを、並び順に。わくと押せる範囲は、この並びの番号で引く
+    // （位置の無い項目が列にあっても、そのあとの項目の番号がずれないように）
+    const placed = c.nodes.flatMap(nd => {
+      const p = pos.get(nd.id);
+      return p ? [{ nd, p }] : [];
+    });
     // わくの上端と下端（並び順）。内訳の図の内訳の列は、項目ごとのわく。ほかの列は、柱とラベルをおおう高さ
     // （柱が 22px より低ければ、柱の中心から上下 11px）
-    const slots = c.nodes.flatMap(nd => {
-      const p = pos.get(nd.id);
-      if (!p) return [];
+    const slots = placed.map(({ nd, p }) => {
       const mid = p.y + p.h / 2;
-      if (spaced(ci)) return [{ top: mid - p.slot / 2, bottom: mid + p.slot / 2 }];
+      if (spaced(ci)) return { top: mid - p.slot / 2, bottom: mid + p.slot / 2 };
       const y = labelY.get(nd.id) ?? mid;
       const half = labelHalfOf(linesOf(nd, ci));
-      return [{ top: Math.min(p.y, y - half, mid - 11), bottom: Math.max(p.y + p.h, y + half, mid + 11) }];
+      return { top: Math.min(p.y, y - half, mid - 11), bottom: Math.max(p.y + p.h, y + half, mid + 11) };
     });
     const slotHit = (j: number): { y: number; h: number } => hitOf(slots, j, HIT_TOP, height);
 
-    c.nodes.forEach((nd, j) => {
-      const p = pos.get(nd.id);
-      if (!p) return;
+    placed.forEach(({ nd, p }, j) => {
       const isPool = nd.kind === 'pool';
       const noLabel = isPool || bare(ci);
       const lw = noLabel ? 0 : labW(nd, ci);

@@ -321,6 +321,36 @@ describe('サーバーのAIが答える：受け付ける前に断られたと�
     expect(r.reply.by).toBe('local');
   });
 
+  it('かんたん応答に切りかわったときも、かんたん応答の「いま調べていること」（大きなデータを待つあいだの1行）と、止める合図が、そのまま伝わる', async () => {
+    const answers: Parameters<typeof fakeFetch>[0][] = [
+      () => Promise.reject(new TypeError('Failed to fetch')),
+      REFUSALS.not_configured,
+      { status: 502, headers: { 'content-type': 'text/html' }, body: '<html>Bad Gateway</html>' }
+    ];
+    for (const answer of answers) {
+      const got: AskOptions[] = [];
+      const waiting: ChatProvider = {
+        kind: 'local',
+        modeLabel: 'かんたん応答',
+        footnote: '',
+        ask: async (_q, _c, o) => {
+          got.push(o ?? {});
+          o?.onActivity?.('事業・支出先・国のデータを調べています');
+          o?.onActivity?.(null);
+          return { text: 'かんたん応答の答えです。' };
+        }
+      };
+      const provider = createRemoteProvider({ base: BASE, fallback: waiting, fetchImpl: fakeFetch(answer).impl });
+      const activity: (string | null)[] = [];
+      const ctl = new AbortController();
+      const reply = await provider.ask('半導体の補助金は？', setup().ctx, { signal: ctl.signal, onActivity: a => activity.push(a) });
+      expect(activity).toEqual(['事業・支出先・国のデータを調べています', null]);
+      expect(got).toHaveLength(1);
+      expect(got[0]?.signal).toBe(ctl.signal);
+      expect(reply).toMatchObject({ text: 'かんたん応答の答えです。', by: 'local', reach: 'down' });
+    }
+  });
+
   it('使いすぎ（429 rate_limited・daily_limit）：サーバーの文と待ち時間を出す。かんたん応答には切りかえない', async () => {
     const rate = await run(REFUSALS.rate_limited);
     expect(rate.fallback).not.toHaveBeenCalled();

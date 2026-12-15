@@ -1,7 +1,7 @@
 // collect をネットワークにつながずに通して動かすための差し替え（node --import で読み込む）。
 // 衆議院の一覧と経過は実際の応答を切り出したものを返し、府省の発表ページは資料のリンクが1つあるページを返す。
 import dns from 'node:dns';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 
 const fixture = (name: string) => readFileSync(new URL(`../${name}`, import.meta.url));
 const sjis = { 'content-type': 'text/html; charset=Shift_JIS' };
@@ -18,6 +18,12 @@ globalThis.fetch = (async (input: RequestInfo | URL) => {
   }
   // 国土交通省の大臣会見のフィード（定例の発表だけを届けると登録した情報源）。2026年12月5日に読んだフィードの先頭2件を、UTF-8 にした写し
   if (url.hostname === 'www.mlit.go.jp' && url.pathname === '/index.rdf') return new Response(fixture('derive/mlit-index.rdf'), { headers: { 'content-type': 'application/xml; charset=utf-8' } });
+  // 首相官邸の閣議案件の、1回分のページ（fill-kakugi が読みに行く）。写しのある回はそのページを返し、ない回は 404
+  const meeting = url.hostname === 'www.kantei.go.jp' ? /\/kakugi-(\d{10})\.html$/.exec(url.pathname) : null;
+  if (meeting) {
+    const page = new URL(`../kakugi-sections-${meeting[1]}.html`, import.meta.url);
+    return existsSync(page) ? new Response(readFileSync(page), { headers: { 'content-type': 'text/html; charset=utf-8' } }) : new Response('not found', { status: 404 });
+  }
   if (url.hostname.endsWith('.go.jp') && url.pathname.endsWith('.html')) {
     return new Response('<html><body><nav><a href="/menu.pdf">メニュー</a></nav><main><h1>発表</h1><a href="./gaiyo.pdf">概要（PDF：100KB）</a></main></body></html>', { headers: { 'content-type': 'text/html; charset=utf-8' } });
   }
