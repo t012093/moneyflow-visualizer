@@ -342,20 +342,29 @@ describe('実際のデータで、第4回の言い方', () => {
   });
 
   it('決まりの外の言い方が残したことばは、どの題にも無ければ、見張りの行で、はずしたときの数とともに言う（総当たりの数）', () => {
-    // 合うものが無いことばだけを足した条件：はずした数は、ことばの無い条件を総当たりで数えた数
-    const cases: readonly (readonly [string, Shape])[] = [
-      ['蓄電池なら使える補助金', shape({ kind: [SUBSIDY] })],
-      ['公募型の補助金', shape({ kind: [SUBSIDY] })],
-      ['補助金の募集要項', shape({ kind: [SUBSIDY] })]
+    // 合うものが無いことばだけを足した条件：はずした数は、ことばの無い条件を総当たりで数えた数。
+    // ことばは、いまのデータのどの題にも無いものを、言い方ごとの候補のはじめからえらぶ（データが集め直されると、題に出てくることばは変わる。
+    // 「蓄電池」は、2026年12月15日の収集で、Jグランツの公募の題に入った）
+    const norm = (x: string): string => x.normalize('NFKC').toUpperCase();
+    const titles = index.candidates.filter(c => !(c.src === 'jgrant' && c.end !== null && c.end < TODAY)).map(c => norm(c.title));
+    const forms: readonly (readonly [(word: string) => string, readonly string[]])[] = [
+      [w => `${w}なら使える補助金`, ['蓄電池', '万年筆', '盆栽', '砂時計']],
+      [w => `${w}の補助金`, ['公募型', '抽選型', '先着型']],
+      [w => `補助金の${w}`, ['募集要項', '記入例', '早見表']]
     ];
-    for (const [p, rest] of cases) {
+    const rest = shape({ kind: [SUBSIDY] });
+    for (const [form, words] of forms) {
+      const word = words.find(w => !titles.some(t => t.includes(norm(w))));
+      if (!word) throw new Error(`候補のことばが、どれも、いまのデータの題にあります：${words.join('・')}（題に無いことばを、候補に足してください）`);
+      const p = form(word);
       const c = readCond(p);
+      expect(wordSets(c), p).toEqual([[word]]);
       expect(count(c), p).toBe(0);
       const m = wordMisses(wordGroupFacts(c, index, TODAY, model.themeName));
       expect(m.shown.length, p).toBe(1);
       expect(m.shown[0]!.seen, p).toBe(false);
       expect(m.shown[0]!.rest, p).toBe(brute(rest));
-      expect(wordMissText(m.shown[0]!), p).toBe(`題に「${m.shown[0]!.words[0]}」があるものは、いまはありません（ほかの条件に合うものは${brute(rest)}件）`);
+      expect(wordMissText(m.shown[0]!), p).toBe(`題に「${word}」があるものは、いまはありません（ほかの条件に合うものは${brute(rest)}件）`);
     }
   });
 
