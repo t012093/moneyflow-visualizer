@@ -1,6 +1,103 @@
 {
-  "generatedAt": "2026-12-15T06:45:10.830Z",
+  "generatedAt": "2026-12-15T15:28:29.403Z",
   "items": [
+    {
+      "id": "kantei:70105c46f421",
+      "date": "2026-12-16",
+      "type": "news",
+      "theme": "industry",
+      "title": "中西内閣官房副長官は令和8年度産業標準化事業の表彰式を行いました",
+      "summary": "",
+      "ministry": "首相官邸",
+      "links": [
+        {
+          "name": "首相官邸",
+          "url": "https://www.kantei.go.jp/jp/pages/15fukuchoukan_hyoushousiki.html"
+        }
+      ],
+      "sourceId": "kantei",
+      "firstSeen": "2026-12-15T15:28:29.403Z",
+      "importance": 29,
+      "enriched": "rules"
+    },
+    {
+      "id": "fsa:451ad388f9fc",
+      "date": "2026-12-15",
+      "type": "budget",
+      "theme": "whole",
+      "title": "主要行等の令和8年9月期決算の概要について公表しました。",
+      "summary": "",
+      "ministry": "金融庁",
+      "stage": {
+        "steps": [
+          "概算要求",
+          "政府案",
+          "国会審議",
+          "成立",
+          "執行",
+          "決算"
+        ],
+        "index": 5,
+        "label": "決算"
+      },
+      "links": [
+        {
+          "name": "金融庁",
+          "url": "https://www.fsa.go.jp/news/r8/ginkou/20261215-1/20261215.html"
+        }
+      ],
+      "sourceId": "fsa",
+      "firstSeen": "2026-12-15T15:28:29.403Z",
+      "importance": 63,
+      "enriched": "rules",
+      "docsChecked": "2026-12-15T15:28:29.403Z",
+      "docs": [
+        {
+          "title": "主要行等の令和８年９月期決算の概要",
+          "url": "https://www.fsa.go.jp/news/r8/ginkou/20261215-1/20261215.pdf",
+          "kind": "pdf"
+        }
+      ]
+    },
+    {
+      "id": "fsa:cdbd55e2e95c",
+      "date": "2026-12-15",
+      "type": "budget",
+      "theme": "whole",
+      "title": "地域銀行の令和8年9月期決算の概要について公表しました。",
+      "summary": "",
+      "ministry": "金融庁",
+      "stage": {
+        "steps": [
+          "概算要求",
+          "政府案",
+          "国会審議",
+          "成立",
+          "執行",
+          "決算"
+        ],
+        "index": 5,
+        "label": "決算"
+      },
+      "links": [
+        {
+          "name": "金融庁",
+          "url": "https://www.fsa.go.jp/news/r8/ginkou/20261215/20261215.html"
+        }
+      ],
+      "sourceId": "fsa",
+      "firstSeen": "2026-12-15T15:28:29.403Z",
+      "importance": 63,
+      "enriched": "rules",
+      "docsChecked": "2026-12-15T15:28:29.403Z",
+      "docs": [
+        {
+          "title": "地域銀行の令和８年９月期決算の概要",
+          "url": "https://www.fsa.go.jp/news/r8/ginkou/20261215/01.pdf",
+          "kind": "pdf"
+        }
+      ]
+    },
     {
       "id": "mhlw:1ece4c026815",
       "date": "2026-12-15",
@@ -522,6 +619,26 @@
       "docsChecked": "2026-12-15T06:45:10.830Z"
     },
     {
+      "id": "fsa:cf49ffb56718",
+      "date": "2026-12-15",
+      "type": "system",
+      "theme": "debt",
+      "title": "国際関係,金融安定理事会による市中協議文書「国債市場におけるノンバンクのレバレッジ取引戦略：金融安定モニタリングのための指標」について公表しました。",
+      "summary": "",
+      "ministry": "金融庁",
+      "links": [
+        {
+          "name": "金融庁",
+          "url": "https://www.fsa.go.jp/inter/fsf/20261215/20261215.html"
+        }
+      ],
+      "sourceId": "fsa",
+      "firstSeen": "2026-12-15T15:28:29.403Z",
+      "importance": 45,
+      "enriched": "rules",
+      "docsChecked": "2026-12-15T15:28:29.403Z"
+    },
+    {
       "id": "env:086d785d04e8",
       "date": "2026-12-15",
       "type": "system",
@@ -551,6 +668,64 @@
       "enriched": "rules"
     },
     {
+      "id": "env:2df551d2ec43",
+      "date": "2026-12-15",
+      "type": "grant",
+      "theme": "industry",
+      "title": "令和8年度国内資源循環体制構築に向けた再エネ関連製品及びベース素材の全体最適化実証事業（間接補助）の三次公募について",
+      "summary": "",
+      "ministry": "環境省",
+      "stage": {
+        "steps": [
+          "予告",
+          "公募中",
+          "審査",
+          "採択"
+        ],
+        "index": 1,
+        "label": "公募中"
+      },
+      "links": [
+        {
+          "name": "環境省",
+          "url": "https://www.env.go.jp/press/press_05893.html"
+        }
+      ],
+      "sourceId": "env",
+      "firstSeen": "2026-12-15T15:28:29.403Z",
+      "importance": 44,
+      "enriched": "rules"
+    },
+    {
+      "id": "env:628c6aa9599a",
+      "date": "2026-12-15",
+      "type": "grant",
+      "theme": "industry",
+      "title": "二酸化炭素排出抑制対策事業費等補助金 （プラスチック資源・金属資源等のバリューチェーン脱炭素化のための高度化設備導入等促進事業）の令和8年度4次公募について",
+      "summary": "",
+      "ministry": "環境省",
+      "stage": {
+        "steps": [
+          "予告",
+          "公募中",
+          "審査",
+          "採択"
+        ],
+        "index": 1,
+        "label": "公募中"
+      },
+      "links": [
+        {
+          "name": "環境省",
+          "url": "https://www.env.go.jp/press/press_05917.html"
+        }
+      ],
+      "sourceId": "env",
+      "firstSeen": "2026-12-15T15:28:29.403Z",
+      "importance": 44,
+      "enriched": "rules"
+    },
+    {
       "id": "env:6b106891c8d2",
       "date": "2026-12-15",
       "type": "system",
@@ -576,6 +751,35 @@
       ],
       "sourceId": "env",
       "firstSeen": "2026-12-15T06:45:10.830Z",
+      "importance": 44,
+      "enriched": "rules"
+    },
+    {
+      "id": "fsa:f1e254a1a1d5",
+      "date": "2026-12-15",
+      "type": "system",
+      "theme": "other",
+      "title": "令和8年犯収法改正に係る規則（案）に対するパブリックコメントの実施について公表しました。",
+      "summary": "",
+      "ministry": "金融庁",
+      "stage": {
+        "steps": [
+          "検討",
+          "意見募集",
+          "決定",
+          "開始"
+        ],
+        "index": 1,
+        "label": "意見募集"
+      },
+      "links": [
+        {
+          "name": "金融庁",
+          "url": "https://www.fsa.go.jp/news/r8/sonota/20261215/20261215.html"
+        }
+      ],
+      "sourceId": "fsa",
+      "firstSeen": "2026-12-15T15:28:29.403Z",
       "importance": 44,
       "enriched": "rules"
     },
@@ -1114,6 +1318,44 @@
       "enriched": "rules"
     },
     {
+      "id": "fsa:c8159f6d24ac",
+      "date": "2026-12-15",
+      "type": "system",
+      "theme": "other",
+      "title": "金融審議会「保険制度ワーキング・グループ」報告について公表しました。",
+      "summary": "",
+      "ministry": "金融庁",
+      "links": [
+        {
+          "name": "金融庁",
+          "url": "https://www.fsa.go.jp/singi/singi_kinyu/tosin/20261215-2.html"
+        }
+      ],
+      "sourceId": "fsa",
+      "firstSeen": "2026-12-15T15:28:29.403Z",
+      "importance": 40,
+      "enriched": "rules"
+    },
+    {
+      "id": "fsa:e726cf909206",
+      "date": "2026-12-15",
+      "type": "system",
+      "theme": "other",
+      "title": "金融審議会「成長企業への資金供給の在り方等に関するワーキング・グループ」報告について公表しました。",
+      "summary": "",
+      "ministry": "金融庁",
+      "links": [
+        {
+          "name": "金融庁",
+          "url": "https://www.fsa.go.jp/singi/singi_kinyu/tosin/20261215.html"
+        }
+      ],
+      "sourceId": "fsa",
+      "firstSeen": "2026-12-15T15:28:29.403Z",
+      "importance": 40,
+      "enriched": "rules"
+    },
+    {
       "id": "mhlw:2360625a013f",
       "date": "2026-12-15",
       "type": "system",
@@ -1200,6 +1442,35 @@
       "enriched": "rules"
     },
     {
+      "id": "soumu:3ac643200361",
+      "date": "2026-12-15",
+      "type": "system",
+      "theme": "local",
+      "title": "データセンター・クラウドサービスの安全性に係る認証制度に関する検討会（第1回）",
+      "summary": "",
+      "ministry": "総務省",
+      "stage": {
+        "steps": [
+          "検討",
+          "意見募集",
+          "決定",
+          "開始"
+        ],
+        "index": 0,
+        "label": "検討"
+      },
+      "links": [
+        {
+          "name": "総務省",
+          "url": "https://www.soumu.go.jp/main_sosiki/kenkyu/data_center_cloud_services/02cyber01_04000001_00363.html"
+        }
+      ],
+      "sourceId": "soumu",
+      "firstSeen": "2026-12-15T15:28:29.403Z",
+      "importance": 40,
+      "enriched": "rules"
+    },
+    {
       "id": "soumu:3f58ea3c8335",
       "date": "2026-12-15",
       "type": "system",
@@ -1225,6 +1496,25 @@
       ],
       "sourceId": "soumu",
       "firstSeen": "2026-12-15T06:45:10.830Z",
+      "importance": 40,
+      "enriched": "rules"
+    },
+    {
+      "id": "soumu:45153a651d4a",
+      "date": "2026-12-15",
+      "type": "system",
+      "theme": "local",
+      "title": "第19回衆議院議員選挙区画定審議会",
+      "summary": "",
+      "ministry": "総務省",
+      "links": [
+        {
+          "name": "総務省",
+          "url": "https://www.soumu.go.jp/main_sosiki/singi/senkyoku/02gyosei14_04000284.html"
+        }
+      ],
+      "sourceId": "soumu",
+      "firstSeen": "2026-12-15T15:28:29.403Z",
       "importance": 40,
       "enriched": "rules"
     },
@@ -1263,6 +1553,25 @@
       ],
       "sourceId": "soumu",
       "firstSeen": "2026-12-15T06:45:10.830Z",
+      "importance": 40,
+      "enriched": "rules"
+    },
+    {
+      "id": "soumu:90c649dad7b6",
+      "date": "2026-12-15",
+      "type": "system",
+      "theme": "local",
+      "title": "ブロードバンドに関するユニバーサルサービス制度に基づく交付金の額及び交付方法の認可並びに負担金の額及び徴収方法の認可",
+      "summary": "",
+      "ministry": "総務省",
+      "links": [
+        {
+          "name": "総務省",
+          "url": "https://www.soumu.go.jp/menu_news/s-news/01kiban07_02000136.html"
+        }
+      ],
+      "sourceId": "soumu",
+      "firstSeen": "2026-12-15T15:28:29.403Z",
       "importance": 40,
       "enriched": "rules"
     },
@@ -1448,6 +1757,63 @@
       "enriched": "rules"
     },
     {
+      "id": "fsa:4881c4f5ca06",
+      "date": "2026-12-15",
+      "type": "news",
+      "theme": "other",
+      "title": "国際関係,バーゼル銀行監督委員会による市中協議文書「『健全な流動性リスク管理及びその監督のための諸原則』の的を絞った改訂」について公表しました。",
+      "summary": "",
+      "ministry": "金融庁",
+      "links": [
+        {
+          "name": "金融庁",
+          "url": "https://www.fsa.go.jp/inter/bis/20261215/20261215.html"
+        }
+      ],
+      "sourceId": "fsa",
+      "firstSeen": "2026-12-15T15:28:29.403Z",
+      "importance": 25,
+      "enriched": "rules"
+    },
+    {
+      "id": "fsa:66bb7e051eee",
+      "date": "2026-12-15",
+      "type": "news",
+      "theme": "other",
+      "title": "「令和8年度金融庁政策評価実施計画」の策定について公表しました。",
+      "summary": "",
+      "ministry": "金融庁",
+      "links": [
+        {
+          "name": "金融庁",
+          "url": "https://www.fsa.go.jp/news/r8/20261215/20261215.html"
+        }
+      ],
+      "sourceId": "fsa",
+      "firstSeen": "2026-12-15T15:28:29.403Z",
+      "importance": 25,
+      "enriched": "rules"
+    },
+    {
+      "id": "fsa:b1b240c81cc5",
+      "date": "2026-12-15",
+      "type": "news",
+      "theme": "social",
+      "title": "損害保険会社等の合併について公表しました。（AIG損害保険株式会社、アメリカンホーム医療・損害保険株式会社及びAIGジャパン・ホールディングス株式会社）",
+      "summary": "",
+      "ministry": "金融庁",
+      "links": [
+        {
+          "name": "金融庁",
+          "url": "https://www.fsa.go.jp/news/r8/hoken/20261215/20261215.html"
+        }
+      ],
+      "sourceId": "fsa",
+      "firstSeen": "2026-12-15T15:28:29.403Z",
+      "importance": 25,
+      "enriched": "rules"
+    },
+    {
       "id": "maff:4bdbeca586aa",
       "date": "2026-12-15",
       "type": "news",
@@ -1520,6 +1886,44 @@
       ],
       "sourceId": "maff",
       "firstSeen": "2026-12-15T06:45:10.830Z",
+      "importance": 25,
+      "enriched": "rules"
+    },
+    {
+      "id": "mext:5eea4e72598b",
+      "date": "2026-12-15",
+      "type": "news",
+      "theme": "edu",
+      "title": "文部科学省・経済産業省共同による「第15回キャリア教育推進連携表彰」の受賞団体を決定しました",
+      "summary": "",
+      "ministry": "文部科学省",
+      "links": [
+        {
+          "name": "文部科学省",
+          "url": "https://www.mext.go.jp/a_menu/shotou/career/detail/mext_00026.html"
+        }
+      ],
+      "sourceId": "mext",
+      "firstSeen": "2026-12-15T15:28:29.403Z",
+      "importance": 25,
+      "enriched": "rules"
+    },
+    {
+      "id": "mext:7c73a5174103",
+      "date": "2026-12-15",
+      "type": "news",
+      "theme": "edu",
+      "title": "キャリア教育に関する文部科学大臣表彰の受賞校等を決定しました～「第19回キャリア教育優良教育委員会、学校及びPTA団体等文部科学大臣表彰」～",
+      "summary": "",
+      "ministry": "文部科学省",
+      "links": [
+        {
+          "name": "文部科学省",
+          "url": "https://www.mext.go.jp/a_menu/shotou/career/detail/mext_00027.html"
+        }
+      ],
+      "sourceId": "mext",
+      "firstSeen": "2026-12-15T15:28:29.403Z",
       "importance": 25,
       "enriched": "rules"
     },
@@ -1695,6 +2099,44 @@
       "enriched": "rules"
     },
     {
+      "id": "mod:1e747de48ca4",
+      "date": "2026-12-15",
+      "type": "news",
+      "theme": "defense",
+      "title": "職員の生命及び心身の安全の確保に向けた特別防衛監察の実施等に関する防衛大臣指示",
+      "summary": "",
+      "ministry": "防衛省",
+      "links": [
+        {
+          "name": "防衛省",
+          "url": "https://www.mod.go.jp/j/press/news/2026/12/14e.html"
+        }
+      ],
+      "sourceId": "mod",
+      "firstSeen": "2026-12-15T15:28:29.403Z",
+      "importance": 25,
+      "enriched": "rules"
+    },
+    {
+      "id": "mod:bae2f4ebd30d",
+      "date": "2026-12-15",
+      "type": "news",
+      "theme": "defense",
+      "title": "上杉防衛大臣政務官の出張予定について",
+      "summary": "",
+      "ministry": "防衛省",
+      "links": [
+        {
+          "name": "防衛省",
+          "url": "https://www.mod.go.jp/j/press/news/2026/12/15a.html"
+        }
+      ],
+      "sourceId": "mod",
+      "firstSeen": "2026-12-15T15:28:29.403Z",
+      "importance": 25,
+      "enriched": "rules"
+    },
+    {
       "id": "soumu:0adcc2def6e3",
       "date": "2026-12-15",
       "type": "news",
@@ -1710,6 +2152,25 @@
       ],
       "sourceId": "soumu",
       "firstSeen": "2026-12-15T06:45:10.830Z",
+      "importance": 25,
+      "enriched": "rules"
+    },
+    {
+      "id": "soumu:7b619c5dc3e1",
+      "date": "2026-12-15",
+      "type": "news",
+      "theme": "local",
+      "title": "アジア・太平洋電気通信共同体（APT）事務局次長選挙の結果",
+      "summary": "",
+      "ministry": "総務省",
+      "links": [
+        {
+          "name": "総務省",
+          "url": "https://www.soumu.go.jp/menu_news/s-news/01tsushin06_02000367.html"
+        }
+      ],
+      "sourceId": "soumu",
+      "firstSeen": "2026-12-15T15:28:29.403Z",
       "importance": 25,
       "enriched": "rules"
     },
@@ -2275,6 +2736,25 @@
       "enriched": "rules"
     },
     {
+      "id": "mhlw:520d21ac3477",
+      "date": "2026-12-14",
+      "type": "system",
+      "theme": "social",
+      "title": "社会保障審議会（介護保険部会）",
+      "summary": "",
+      "ministry": "厚生労働省",
+      "links": [
+        {
+          "name": "厚生労働省",
+          "url": "https://www.mhlw.go.jp/stf/shingi/shingi-hosho_126734.html"
+        }
+      ],
+      "sourceId": "mhlw",
+      "firstSeen": "2026-12-15T15:28:29.403Z",
+      "importance": 40,
+      "enriched": "rules"
+    },
+    {
       "id": "soumu:977f10f42d47",
       "date": "2026-12-14",
       "type": "system",
@@ -2366,6 +2846,25 @@
       ],
       "sourceId": "kantei",
       "firstSeen": "2026-12-15T06:45:10.830Z",
+      "importance": 29,
+      "enriched": "rules"
+    },
+    {
+      "id": "kantei:fc0f0d128d5d",
+      "date": "2026-12-14",
+      "type": "news",
+      "theme": "other",
+      "title": "高市総理はG20マイアミ・サミット出席のためアメリカ合衆国のマイアミを訪問しました-1日目-（2）",
+      "summary": "",
+      "ministry": "首相官邸",
+      "links": [
+        {
+          "name": "首相官邸",
+          "url": "https://www.kantei.go.jp/jp/105/actions/202612/14g20summit2.html"
+        }
+      ],
+      "sourceId": "kantei",
+      "firstSeen": "2026-12-15T15:28:29.403Z",
       "importance": 29,
       "enriched": "rules"
     },

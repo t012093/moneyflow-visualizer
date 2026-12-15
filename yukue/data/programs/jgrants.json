@@ -1,66 +1,6 @@
 {
-  "generatedAt": "2026-12-15T06:45:10.830Z",
+  "generatedAt": "2026-12-15T15:28:29.403Z",
   "items": [
-    {
-      "id": "a0WfQ000003lu8IUAQ",
-      "title": "【令和8年度】二酸化炭素排出抑制対策事業費等補助金（低炭素型建材活用新築ZEB支援事業）（三次公募）",
-      "area": "全国",
-      "maxAmount": 500000000,
-      "start": "2026-10-16",
-      "end": "2026-12-15",
-      "employees": "従業員数の制約なし",
-      "url": "https://www.jgrants-portal.go.jp/subsidy/a0WfQ000003lu8IUAQ"
-    },
-    {
-      "id": "a0WfQ000003iibVUAQ",
-      "title": "小規模事業者持続化補助金＜一般型 災害支援枠（令和8年熊本地震）＞2次公募【商工会議所地区】",
-      "area": "熊本県",
-      "maxAmount": 2000000,
-      "start": "2026-11-02",
-      "end": "2026-12-15",
-      "employees": "20名以下",
-      "url": "https://www.jgrants-portal.go.jp/subsidy/a0WfQ000003iibVUAQ"
-    },
-    {
-      "id": "a0WfQ000003tCA5UAM",
-      "title": "小規模事業者持続化補助金＜一般型 災害支援枠（令和8年熊本地震）＞2次公募【商工会地区】",
-      "area": "熊本県",
-      "maxAmount": 2000000,
-      "start": "2026-11-02",
-      "end": "2026-12-15",
-      "employees": "20名以下",
-      "url": "https://www.jgrants-portal.go.jp/subsidy/a0WfQ000003tCA5UAM"
-    },
-    {
-      "id": "a0WfQ000003kEuHUAU",
-      "title": "小規模事業者持続化補助金＜創業型＞ 第4回受付締切",
-      "area": "全国",
-      "maxAmount": 2000000,
-      "start": "2026-11-05",
-      "end": "2026-12-15",
-      "employees": "20名以下",
-      "url": "https://www.jgrants-portal.go.jp/subsidy/a0WfQ000003kEuHUAU"
-    },
-    {
-      "id": "a0WfQ000003ao2zUAA",
-      "title": "令和8年度 第3回 事業承継支援助成金",
-      "area": "東京都",
-      "maxAmount": 2000000,
-      "start": "2026-10-13",
-      "end": "2026-12-15",
-      "employees": "300名以下",
-      "url": "https://www.jgrants-portal.go.jp/subsidy/a0WfQ000003ao2zUAA"
-    },
-    {
-      "id": "a0WfQ000003pvCDUAY",
-      "title": "令和8年度2次公募 情報処理・サービス・製造産業事業費補助金 （重要鉱物に係るサプライチェーン強靱化事業）",
-      "area": "全国",
-      "maxAmount": null,
-      "start": "2026-11-06",
-      "end": "2026-12-15",
-      "employees": "従業員数の制約なし",
-      "url": "https://www.jgrants-portal.go.jp/subsidy/a0WfQ000003pvCDUAY"
-    },
     {
       "id": "a0WfQ000003qLZhUAM",
       "title": "「ポスト5G情報通信システム基盤強化研究開発事業／記録レス介護実現のための介護特化モデル等に関する研究開発（委託）」の公募",
@@ -70,6 +10,16 @@
       "end": "2026-12-16",
       "employees": "従業員数の制約なし",
       "url": "https://www.jgrants-portal.go.jp/subsidy/a0WfQ000003qLZhUAM"
+    },
+    {
+      "id": "a0WfQ000003pvCDUAY",
+      "title": "令和8年度2次公募 情報処理・サービス・製造産業事業費補助金 （重要鉱物に係るサプライチェーン強靱化事業）",
+      "area": "全国",
+      "maxAmount": null,
+      "start": "2026-11-06",
+      "end": "2026-12-16",
+      "employees": "従業員数の制約なし",
+      "url": "https://www.jgrants-portal.go.jp/subsidy/a0WfQ000003pvCDUAY"
     },
     {
       "id": "a0WJ200000CDX1KMAX",
@@ -130,6 +80,17 @@
       "end": "2026-12-18",
       "employees": "901名以上",
       "url": "https://www.jgrants-portal.go.jp/subsidy/a0WJ200000CDYBxMAP"
+    },
+    {
+      "id": "a0WJ200000CDaTEMA1",
+      "title": "女性の活躍推進に向けた職場環境改善奨励金 撤回届",
+      "area": "東京都",
+      "maxAmount": 1800000,
+      "start": "2026-10-01",
+      "end": "2026-12-18",
+      "employees": "300名以下",
+      "url": "https://www.jgrants-portal.go.jp/subsidy/a0WJ200000CDaTEMA1",
+      "procedure": true
     },
     {
       "id": "a0WfQ000003wLYbUAM",
@@ -593,17 +554,6 @@
       "end": "2027-01-12",
       "employees": "従業員数の制約なし",
       "url": "https://www.jgrants-portal.go.jp/subsidy/a0WfQ0000046M0LUAU"
-    },
-    {
-      "id": "a0WJ200000CDaTEMA1",
-      "title": "女性の活躍推進に向けた職場環境改善奨励金 撤回届",
-      "area": "東京都",
-      "maxAmount": 1800000,
-      "start": "2026-11-01",
-      "end": "2027-01-14",
-      "employees": "300名以下",
-      "url": "https://www.jgrants-portal.go.jp/subsidy/a0WJ200000CDaTEMA1",
-      "procedure": true
     },
     {
       "id": "a0WJ200000CDaTGMA1",

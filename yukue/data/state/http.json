@@ -1,19 +1,19 @@
 {
   "https://api.jgrants-portal.go.jp/exp/v1/public/subsidies?keyword=%E4%BA%8B%E6%A5%AD&sort=created_date&order=DESC&acceptance=1": {
-    "hash": "374bac1ba122cc89930fc289a0efd9c927b09b08",
-    "fetchedAt": "2026-12-15T06:46:10.776Z"
+    "hash": "a5ebb5cbc3421636d7b21385bbe8f706393ddfbe",
+    "fetchedAt": "2026-12-15T15:29:21.459Z"
   },
   "https://api.jgrants-portal.go.jp/exp/v1/public/subsidies?keyword=%E5%8A%A9%E6%88%90&sort=created_date&order=DESC&acceptance=1": {
-    "hash": "9f65bdc1a176b7872695f9a567794ff6265531a3",
-    "fetchedAt": "2026-12-15T06:46:06.945Z"
+    "hash": "ff1f71b70cf14fa0cee3de4f38d7dffdb68915fa",
+    "fetchedAt": "2026-12-15T15:29:17.796Z"
   },
   "https://api.jgrants-portal.go.jp/exp/v1/public/subsidies?keyword=%E6%94%AF%E6%8F%B4&sort=created_date&order=DESC&acceptance=1": {
-    "hash": "a3185334d6a3c4988cc455a8cfd2105e21d13288",
-    "fetchedAt": "2026-12-15T06:46:08.944Z"
+    "hash": "512220532e1dd1d03399f991fd92c94aacf572c7",
+    "fetchedAt": "2026-12-15T15:29:19.717Z"
   },
   "https://api.jgrants-portal.go.jp/exp/v1/public/subsidies?keyword=%E8%A3%9C%E5%8A%A9%E9%87%91&sort=created_date&order=DESC&acceptance=1": {
-    "hash": "244414a87fe9ad3c01276f4bc5db7b36c7669fca",
-    "fetchedAt": "2026-12-15T06:46:06.264Z"
+    "hash": "a8a268d08b3bedd3c678b7f0bf980c6635b10321",
+    "fetchedAt": "2026-12-15T15:29:17.023Z"
   },
   "https://public-comment.e-gov.go.jp/rss/pcm_list.xml": {
     "etag": "\"65483465fa7521ec08580226cb2a5597-1-gzip\"",
@@ -46,28 +46,28 @@
     "fetchedAt": "2026-12-02T20:33:15.859Z"
   },
   "https://www.caa.go.jp/news.rss": {
-    "etag": "W/\"12575930968bb73a8bf8e595504fa3f7\"",
-    "lastModified": "Tue, 15 Dec 2026 06:35:15 GMT",
-    "hash": "15f2e44f0caee840e1f788cb99a02097f330a890",
-    "fetchedAt": "2026-12-15T06:45:30.929Z"
+    "etag": "W/\"56af73613f01ae87e43d3463fbe143db\"",
+    "lastModified": "Tue, 15 Dec 2026 07:54:21 GMT",
+    "hash": "2f5afc102cd2c4a1028c9b0b78ad932d6af3929e",
+    "fetchedAt": "2026-12-15T15:28:49.175Z"
   },
   "https://www.cao.go.jp/rss/news.rdf": {
-    "etag": "W/\"1958-662a4375b1ead\"",
+    "etag": "W/\"1958-662a4375b1910\"",
     "lastModified": "Tue, 15 Dec 2026 04:01:43 GMT",
     "hash": "b601ddd5df91945a0b9385d38c4b9e07aa7c9e55",
-    "fetchedAt": "2026-12-15T06:45:21.348Z"
+    "fetchedAt": "2026-12-15T15:28:39.878Z"
   },
   "https://www.cfa.go.jp/news": {
-    "etag": "\"1797316495-gzip\"",
-    "lastModified": "Tue, 15 Dec 2026 06:34:55 GMT",
-    "hash": "b69554d5e0397e4dc780482dfae01290111fdf3b",
-    "fetchedAt": "2026-12-15T06:45:37.670Z"
+    "etag": "\"1797321645-gzip\"",
+    "lastModified": "Tue, 15 Dec 2026 08:00:45 GMT",
+    "hash": "2123b84355cd3aaa90601b419f9fc3cfad2708cd",
+    "fetchedAt": "2026-12-15T15:28:56.179Z"
   },
   "https://www.cfa.go.jp/news?page=1": {
-    "etag": "\"1797316874-gzip\"",
-    "lastModified": "Tue, 15 Dec 2026 06:41:14 GMT",
-    "hash": "df6f012a0a00c305cffeeed7aba018862893ffc9",
-    "fetchedAt": "2026-12-15T06:45:39.817Z"
+    "etag": "\"1797321646-gzip\"",
+    "lastModified": "Tue, 15 Dec 2026 08:00:46 GMT",
+    "hash": "84c26f1a347647ce4a38c72964a636210fe87a94",
+    "fetchedAt": "2026-12-15T15:28:57.673Z"
   },
   "https://www.digital.go.jp/rss/news.xml": {
     "etag": "\"1797314489-gzip\"",
@@ -76,25 +76,43 @@
     "fetchedAt": "2026-12-15T06:45:32.579Z"
   },
   "https://www.env.go.jp/press/index.html": {
-    "etag": "\"3f1457f24b7b582f4ed167db124459a0\"",
-    "lastModified": "Tue, 15 Dec 2026 05:02:56 GMT",
-    "hash": "8c902ea73ecde78b03afa52661c7c29b760228cd",
-    "fetchedAt": "2026-12-15T06:45:36.092Z"
+    "etag": "\"5d12bbde58b35bb8f7421a75f5b6ec71\"",
+    "lastModified": "Tue, 15 Dec 2026 07:02:04 GMT",
+    "hash": "b913db5ab3ea1e77865651a9a8363e21ab843fa9",
+    "fetchedAt": "2026-12-15T15:28:54.366Z"
   },
   "https://www.fsa.go.jp/fsaNewsListAll_rss2.xml": {
-    "lastModified": "Mon, 14 Dec 2026 02:12:03 GMT",
-    "hash": "c2b60aa069bd723994002847d5d6e22ca086ac6f",
-    "fetchedAt": "2026-12-14T09:33:17.376Z"
+    "lastModified": "Tue, 15 Dec 2026 08:00:16 GMT",
+    "hash": "a45fb9c31952f0217d2df6c072abf4390657e544",
+    "fetchedAt": "2026-12-15T15:28:47.081Z"
   },
   "https://www.jbaudit.go.jp/": {
     "hash": "54cb56da9793755f0b2ce91311d2a2cfa513f41b",
-    "fetchedAt": "2026-12-15T06:45:45.275Z"
+    "fetchedAt": "2026-12-15T15:29:02.949Z"
   },
   "https://www.kantei.go.jp/index-jnews.rdf": {
-    "etag": "\"df7db6dbf866cc13cb921c536021b17b\"",
-    "lastModified": "Tue, 15 Dec 2026 06:18:45 GMT",
-    "hash": "e3a6e6dd15b1aa15d535c27f73a31a134e07ce1e",
-    "fetchedAt": "2026-12-15T06:45:12.620Z"
+    "etag": "\"12c39ede7ab9e0893cca77536d973a6a\"",
+    "lastModified": "Tue, 15 Dec 2026 11:11:52 GMT",
+    "hash": "82b01defe424cdc883c809db7744ec3d5c28c810",
+    "fetchedAt": "2026-12-15T15:28:31.142Z"
+  },
+  "https://www.kantei.go.jp/jp/kakugi/2026/kakugi-2026072501.html": {
+    "etag": "\"8bf7885be05b1d5a1207173d3c1856a1\"",
+    "lastModified": "Mon, 27 Jul 2026 04:19:30 GMT",
+    "hash": "336229d1b42b76fe3b8600c95af600ca004d68ec",
+    "fetchedAt": "2026-12-15T15:29:11.260Z"
+  },
+  "https://www.kantei.go.jp/jp/kakugi/2026/kakugi-2026072801.html": {
+    "etag": "\"01f55875aff0fa7062418189ab5547b2\"",
+    "lastModified": "Tue, 18 Aug 2026 02:50:19 GMT",
+    "hash": "e287cab9e905de42c19cac147ad082bac8136bec",
+    "fetchedAt": "2026-12-15T15:29:09.765Z"
+  },
+  "https://www.kantei.go.jp/jp/kakugi/2026/kakugi-2026073001.html": {
+    "etag": "\"93ec2ca47549a5244ccb8b2fbb52f989\"",
+    "lastModified": "Thu, 20 Aug 2026 02:50:19 GMT",
+    "hash": "f93d1e8ab082cc561f7e627f797c2128bed4ed66",
+    "fetchedAt": "2026-12-15T15:29:08.264Z"
   },
   "https://www.kantei.go.jp/jp/kakugi/2026/kakugi-2026073101.html": {
     "etag": "\"4bd2749356b4a499d708337996f51393\"",
@@ -178,7 +196,7 @@
     "etag": "\"01aeb04e215b497ff633f987fc05734e\"",
     "lastModified": "Thu, 08 Oct 2026 02:50:22 GMT",
     "hash": "62ddd1b0f4507bc65ce5808f952aad963229a70b",
-    "fetchedAt": "2026-12-15T06:45:50.846Z"
+    "fetchedAt": "2026-12-15T15:29:06.754Z"
   },
   "https://www.kantei.go.jp/jp/kakugi/2026/kakugi-2026091702.html": {
     "etag": "\"6454d09ceb9405a34b958ac71f4f1e65\"",
@@ -415,40 +433,40 @@
     "fetchedAt": "2026-12-15T06:45:26.926Z"
   },
   "https://www.mext.go.jp/b_menu/news/index.rdf": {
-    "etag": "\"100b7d3fa21498360f93d9684a7da83b\"",
-    "lastModified": "Tue, 15 Dec 2026 06:04:26 GMT",
-    "hash": "c2020b4724450c6cd898c0e795108172edaced94",
-    "fetchedAt": "2026-12-15T06:45:23.534Z"
+    "etag": "\"7ca1232f93004645f40937dd0e28fc96\"",
+    "lastModified": "Tue, 15 Dec 2026 09:01:56 GMT",
+    "hash": "a4e2f65df0587b9ce7c085f868a33631d79a52a1",
+    "fetchedAt": "2026-12-15T15:28:42.112Z"
   },
   "https://www.mhlw.go.jp/stf/news.rdf": {
-    "etag": "\"ea46-662a6039d754e\"",
-    "lastModified": "Tue, 15 Dec 2026 06:10:25 GMT",
-    "hash": "8b799ae457c14a50d63be9508a8022a258d4f8f0",
-    "fetchedAt": "2026-12-15T06:45:16.655Z"
+    "etag": "\"ed97-662a78c064614\"",
+    "lastModified": "Tue, 15 Dec 2026 08:00:08 GMT",
+    "hash": "b136f37f8c37959abc428cfbf7b0e7f43ac52fc1",
+    "fetchedAt": "2026-12-15T15:28:35.471Z"
   },
   "https://www.mlit.go.jp/": {
-    "etag": "W/\"35b87a011123a5493c5a6ea8c6d869a3\"",
-    "lastModified": "Tue, 15 Dec 2026 06:34:01 GMT",
-    "hash": "e0718b2dfe7e9c5f3e62562e4c25e72f0af83b03",
-    "fetchedAt": "2026-12-15T06:45:45.318Z"
+    "etag": "W/\"59de16255440f36c51cb451d93dd6eef\"",
+    "lastModified": "Tue, 15 Dec 2026 10:04:56 GMT",
+    "hash": "6b0c4f847b47160fc32a3f7036b6f8045146790e",
+    "fetchedAt": "2026-12-15T15:29:02.991Z"
   },
   "https://www.mlit.go.jp/index.rdf": {
-    "etag": "W/\"a23ed034cdc80257e9206fbaf2a6be1f\"",
-    "lastModified": "Mon, 14 Dec 2026 06:44:25 GMT",
-    "hash": "ad20532b5e90351a52aa87ec87d618290cf9a398",
-    "fetchedAt": "2026-12-14T09:33:14.231Z"
+    "etag": "W/\"a1eb0c4a3d65adffa7dfdd8e3e49b4e5\"",
+    "lastModified": "Tue, 15 Dec 2026 08:34:42 GMT",
+    "hash": "3fe27c9c37a2aa0983e77189a946d36db5bc9955",
+    "fetchedAt": "2026-12-15T15:28:43.899Z"
   },
   "https://www.mod.go.jp/j/rss/news.xml": {
-    "etag": "W/\"a9f8-6629458b1e7c0\"",
-    "lastModified": "Mon, 14 Dec 2026 09:05:43 GMT",
-    "hash": "de66e7e58a7902e9dc21de2ef42ab29d803268d4",
-    "fetchedAt": "2026-12-14T09:33:22.703Z"
+    "etag": "W/\"acc7-662a87f895b80\"",
+    "lastModified": "Tue, 15 Dec 2026 09:08:14 GMT",
+    "hash": "5f0a7abe555e0caf5779eaab3996fd8d84ba1dae",
+    "fetchedAt": "2026-12-15T15:28:52.508Z"
   },
   "https://www.mof.go.jp/news.rss": {
-    "etag": "\"72d3-662a637f36404\"",
-    "lastModified": "Tue, 15 Dec 2026 06:25:03 GMT",
-    "hash": "f4a33850c80c7d34ab3b54e654b64623e8ac2d76",
-    "fetchedAt": "2026-12-15T06:45:14.768Z"
+    "etag": "\"72b7-662a6b68c38c0\"",
+    "lastModified": "Tue, 15 Dec 2026 07:00:27 GMT",
+    "hash": "772bc51f4000b1289907286fbde04d1202527ac7",
+    "fetchedAt": "2026-12-15T15:28:33.252Z"
   },
   "https://www.moj.go.jp/": {
     "etag": "W/\"c7d4-662a5ea3917c0\"",
@@ -853,9 +871,9 @@
     "fetchedAt": "2026-12-15T06:45:56.332Z"
   },
   "https://www.soumu.go.jp/news.rdf": {
-    "etag": "W/\"384f-662a652227eda\"",
-    "lastModified": "Tue, 15 Dec 2026 06:32:22 GMT",
-    "hash": "aabc167ce3f5f503a36d3bb3aaec54a18c22c966",
-    "fetchedAt": "2026-12-15T06:45:18.577Z"
+    "etag": "W/\"38e1-662aab8f60a9c\"",
+    "lastModified": "Tue, 15 Dec 2026 11:47:27 GMT",
+    "hash": "833081d0e4971691d82a9111ae150e903bad6ca8",
+    "fetchedAt": "2026-12-15T15:28:37.372Z"
   }
 }
