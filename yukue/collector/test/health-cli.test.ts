@@ -9,8 +9,10 @@ import type { Briefing, JGrantsFile, RunReport, SourceStatus, UpdateItem, Update
 import { stageOf } from '../src/classify.ts';
 import { cabinetMismatches, kakugiToItems, parseKakugiMeeting } from '../src/sources/kakugi.ts';
 import { entriesToItems } from '../src/sources/rss.ts';
-import { allSources, classifyDefs, LIST_PAGES, RSS_FEEDS } from '../src/sources/registry.ts';
-import { buildBriefing, dataJsonFiles, mergeReportSources, mergeUpdates, radicalSpots, readArchive, reclassify, routineOnlySources, routineOnlyStatuses, syncCurated, trackHealth, type HealthState } from '../src/store.ts';
+import { allSources, classifyDefs, knownFailures, LIST_PAGES, RSS_FEEDS } from '../src/sources/registry.ts';
+import type { KnownFailure } from '../src/sources/rss.ts';
+import { buildBriefing, dataJsonFiles, healthVerdict, mergeReportSources, mergeUpdates, radicalSpots, readArchive, reclassify, routineOnlySources, routineOnlyStatuses, syncCurated, trackHealth, type HealthState } from '../src/store.ts';
+import { addDays } from '../src/text.ts';
 import { asList, asMap, parseWorkflow } from './workflow.ts';
 
 const NOW = new Date('2026-11-24T16:00:00Z');
@@ -83,6 +85,90 @@ test('health：続けて失敗している情報源があると、終了コー�
   const early = runCli(['health', '--max-failures', '7'], failing);
   assert.equal(early.code, 0);
   assert.match(early.out, /7回以上続けて失敗している情報源はありません/);
+});
+
+test('調子の見立て：理由の分かっている失敗の印に合う失敗だけを、期限まで、知らせから外す', () => {
+  const mark: KnownFailure = { since: '2026-12-12', error: 'HTTP 403', until: '2027-01-15', reason: 'サイトが接続元を制限している' };
+  const known = new Map([['nta', mark]]);
+  const refused = status({ id: 'nta', ok: false, error: 'HTTP 403 https://www.nta.go.jp/', failures: 11 });
+  const names = (v: ReturnType<typeof healthVerdict>) => ({ bad: v.bad.map(s => s.id), excused: v.excused.map(s => s.id), recovered: v.recovered.map(s => s.id) });
+
+  // 印に合う失敗は、6回以上続いていても、知らせない（期限の日まで）
+  for (const today of ['2026-12-15', '2027-01-15']) {
+    const v = healthVerdict([status({ id: 'mof' }), refused], 6, known, today);
+    assert.deepEqual(names(v), { bad: [], excused: ['nta'], recovered: [] }, today);
+    assert.deepEqual(v.failing, [{ status: refused, known: mark }], today);
+  }
+  // 期限を過ぎたら、また知らせる（印を付けたまま忘れない）
+  const late = healthVerdict([refused], 6, known, '2027-01-16');
+  assert.deepEqual(names(late), { bad: ['nta'], excused: [], recovered: [] });
+  assert.deepEqual(late.failing, [{ status: refused, known: mark, expired: true }]);
+  // 同じ情報源でも、ほかの理由の失敗は、いつもどおり知らせる（ページの作りが変わった、ほかのHTTPの状態、理由なし）
+  for (const error of ['新着の並びを読み取れませんでした', 'HTTP 404 https://www.nta.go.jp/', undefined]) {
+    const v = healthVerdict([{ ...refused, error }], 6, known, '2026-12-15');
+    assert.deepEqual(names(v), { bad: ['nta'], excused: [], recovered: [] }, String(error));
+    assert.equal(v.failing[0].known, undefined, String(error));
+  }
+  // 印の無い情報源の同じ失敗は、知らせる。印に合う失敗でも、回数が少ないうちは、どちらにも入らない（失敗の並びには出る）
+  assert.deepEqual(names(healthVerdict([status({ id: 'moj', ok: false, error: 'HTTP 403 https://www.moj.go.jp/', failures: 6 }), refused], 6, known, '2026-12-15')), { bad: ['moj'], excused: ['nta'], recovered: [] });
+  const few = healthVerdict([{ ...refused, failures: 5 }], 6, known, '2026-12-15');
+  assert.deepEqual(names(few), { bad: [], excused: [], recovered: [] });
+  assert.equal(few.failing.length, 1);
+  // 印が付いているのに取れた情報源は、印を外すものとして返す（変化なしで読み込みを省いた回も、取れた回）
+  assert.deepEqual(names(healthVerdict([status({ id: 'nta' }), status({ id: 'mof' })], 6, known, '2026-12-15')), { bad: [], excused: [], recovered: ['nta'] });
+  assert.deepEqual(names(healthVerdict([status({ id: 'nta', unchanged: true, fetched: 0 })], 6, known, '2027-02-01')), { bad: [], excused: [], recovered: ['nta'] });
+  // 印がどこにも無ければ、前と同じ（6回以上の失敗を知らせる）
+  assert.deepEqual(names(healthVerdict([refused], 6, new Map(), '2026-12-15')), { bad: ['nta'], excused: [], recovered: [] });
+});
+
+test('登録：理由の分かっている失敗の印は、日付と理由がそろい、期限は分かった日から60日まで', () => {
+  for (const [id, k] of knownFailures()) {
+    assert.match(k.since, /^\d{4}-\d{2}-\d{2}$/, id);
+    assert.match(k.until, /^\d{4}-\d{2}-\d{2}$/, id);
+    assert.ok(k.since <= k.until && k.until <= addDays(k.since, 60), `${id}：期限（${k.until}）は、分かった日（${k.since}）から60日まで`);
+    assert.ok(k.error.trim().length >= 4 && k.reason.trim().length >= 10, id);
+    assert.ok([...RSS_FEEDS, ...LIST_PAGES].some(d => d.id === id), id);
+  }
+});
+
+test('health：登録に印のある情報源の、印に合う失敗は、出すだけで終了コード0。期限を過ぎるか、ほかの理由なら1。取れたら、印を外すように言う', t => {
+  const entry = [...knownFailures()][0];
+  if (!entry) { t.skip('登録に、理由の分かっている失敗の印が無い'); return; }
+  const [id, k] = entry;
+  const def = [...RSS_FEEDS, ...LIST_PAGES].find(d => d.id === id)!;
+  const at = (day: string, sources: SourceStatus[]): RunReport => ({ ...report(sources), finishedAt: `${day}T03:00:00.000Z` });
+  const failing = status({ id, name: def.name, ok: false, error: `${k.error} ${def.url}`, failures: 11, lastOk: '2026-12-09T05:51:57.981Z' });
+
+  const excused = runCli(['health'], at(k.until, [status({ id: 'mof' }), failing]));
+  assert.equal(excused.code, 0, excused.out);
+  assert.ok(excused.out.includes(`× ${def.name}: 11回続けて失敗（${k.error} ${def.url}）／最後に成功したのは 2026-12-09`), excused.out);
+  assert.ok(excused.out.includes(`理由の分かっている失敗です（${k.since} から。${k.until} までは、知らせから外します）：${k.reason}`), excused.out);
+  assert.ok(excused.out.includes(`6回以上続けて失敗しているのは、理由の分かっている ${def.name} だけです（知らせから外しています）。`), excused.out);
+  assert.doesNotMatch(excused.out, /確かめてください|情報源はありません/);
+
+  // 期限の次の日の実行からは、また失敗として知らせる
+  const expired = runCli(['health'], at(addDays(k.until, 1), [failing]));
+  assert.equal(expired.code, 1, expired.out);
+  assert.ok(expired.out.includes(`理由の分かっている失敗の印（${k.since} から）は、期限（${k.until}）を過ぎました。`), expired.out);
+  assert.ok(expired.out.includes(`${def.name} が、6回以上続けて失敗しています。`), expired.out);
+
+  // ほかの理由の失敗は、印があっても知らせる。ほかの情報源の失敗も、いっしょに知らせる
+  const other = runCli(['health'], at(k.since, [{ ...failing, error: '新着の並びを読み取れませんでした' }]));
+  assert.equal(other.code, 1, other.out);
+  assert.doesNotMatch(other.out, /理由の分かっている/);
+  const both = runCli(['health'], at(k.since, [failing, status({ id: 'pubcomment', name: 'e-Gov パブリック・コメント', ok: false, error: 'HTTP 503', failures: 6 })]));
+  assert.equal(both.code, 1, both.out);
+  assert.ok(both.out.includes('e-Gov パブリック・コメント が、6回以上続けて失敗しています。'), both.out);
+  assert.ok(both.out.includes('理由の分かっている失敗です'), both.out);
+
+  // 取れるようになったら、印を外すように言う（失敗にはしない）。GitHub Actions の中では、注意（::warning）にもする
+  const back = runCli(['health'], at(k.since, [status({ id, name: def.name })]), { GITHUB_ACTIONS: '' });
+  assert.equal(back.code, 0, back.out);
+  assert.ok(back.out.includes(`△ ${def.name}: 取得できました。理由の分かっている失敗の印（src/sources/registry.ts の knownFailure）を外してください。`), back.out);
+  assert.doesNotMatch(back.out, /::warning/);
+  const backCi = runCli(['health'], at(k.since, [status({ id, name: def.name })]), { GITHUB_ACTIONS: 'true' });
+  assert.equal(backCi.code, 0, backCi.out);
+  assert.ok(backCi.out.includes(`::warning title=理由の分かっている失敗の印が残っています::${def.name} は取得できました。`), backCi.out);
 });
 
 test('health：すべて取得できていれば0、記録がなければ1、回数の指定がおかしければ2', () => {

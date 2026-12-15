@@ -6,6 +6,23 @@ import { addDays, jstDate, shortId, truncate } from '../text.ts';
 import { isOfficialUrl, officialSites, offSiteNote } from './official.ts';
 import type { Source } from './types.ts';
 
+/**
+ * 取れない理由が分かっていて、こちらでは直せない失敗の印（情報源の登録に書く）。
+ * 情報源は登録に残し、毎回取りに行く。印に合う失敗のあいだは、続けて失敗していても、収集の実行を失敗にしない
+ * （cli.ts の health。見立ては store.ts の healthVerdict）。印に合わない失敗（ページの作りが変わった、など）は、いつもどおり知らせる。
+ * 取れるようになったら、印を外す（health が、外すように言う）
+ */
+export interface KnownFailure {
+  /** 分かった日（YYYY-MM-DD、日本時間） */
+  since: string;
+  /** 失敗の理由（runs/latest.json の error）が、この書き出しで始まるときだけ、分かっている失敗として扱う（例：'HTTP 403'） */
+  error: string;
+  /** この日（YYYY-MM-DD、日本時間）まで。過ぎたら、また知らせる（いまも同じ理由かを確かめ直すため。印を付けたまま忘れない） */
+  until: string;
+  /** 分かっている理由（health の出力に出す） */
+  reason: string;
+}
+
 export interface RssDef {
   id: string;
   name: string;
@@ -23,6 +40,8 @@ export interface RssDef {
    * （画面の既定の表示から外し、重要度も定例の発表として出す）。収集のまとめも、定例の発表しか届かないことを注意にしない
    */
   routine?: boolean;
+  /** 取れない理由が分かっていて、こちらでは直せない失敗の印（KnownFailure）。取れるようになったら外す */
+  knownFailure?: KnownFailure;
 }
 
 /** 分類に使う、情報源の発表元・加点・性質 */

@@ -3,7 +3,7 @@ import { kakugiSource } from './kakugi.ts';
 import { listSource, type ListDef } from './list.ts';
 import { officialSites } from './official.ts';
 import { pubcommentSource } from './pubcomment.ts';
-import { rssSource, type ClassifyDef, type RssDef } from './rss.ts';
+import { rssSource, type ClassifyDef, type KnownFailure, type RssDef } from './rss.ts';
 import { shugiinSource } from './shugiin.ts';
 import type { Source } from './types.ts';
 
@@ -42,7 +42,20 @@ export const LIST_PAGES: ListDef[] = [
   { id: 'cfa', name: 'こども家庭庁 新着・更新', url: 'https://www.cfa.go.jp/news', ministry: 'こども家庭庁', scope: 'main', more: ['https://www.cfa.go.jp/news?page=1'] },
   // 国税庁の新着は手続きの案内が中心。題に税の名前が入るので、そのままだと重要度が高く出すぎる。
   // 財務省のサイトのページを指す項目もある（2026年12月3日の収集の記録で確かめた）
-  { id: 'nta', name: '国税庁 新着情報', url: 'https://www.nta.go.jp/', ministry: '国税庁', scope: 'table.index_news', boost: -12, hosts: ['www.mof.go.jp'] },
+  // 国税庁のサイトは、2026年12月9日の夜から止まり、12日の19時ごろに再開した。再開のあとも、接続元によっては、どのURLにも
+  // 「ホームページ一時停止のお知らせ」のページを 403 で返す。GitHub のサーバーからの収集は、再開のあとも、ずっとこの 403
+  // （12月15日に、同じ名乗り・同じリクエストを2つの経路から送って確かめた：片方は 403 とお知らせ、もう片方は 200 とふつうのページ。
+  // 200 の経路では、新着情報を125件読めた）。名乗りやページの作りのせいではなく、こちらでは直せないので、情報源は残したまま、
+  // 理由の分かっている失敗の印（knownFailure）を付ける。取れるようになったら、印を外す
+  {
+    id: 'nta', name: '国税庁 新着情報', url: 'https://www.nta.go.jp/', ministry: '国税庁', scope: 'table.index_news', boost: -12, hosts: ['www.mof.go.jp'],
+    knownFailure: {
+      since: '2026-12-12',
+      error: 'HTTP 403',
+      until: '2027-01-15',
+      reason: '国税庁のサイトが、接続元によって「ホームページ一時停止のお知らせ」のページを返しています（サイトは2026年12月12日に再開。GitHub のサーバーからは読めません）'
+    }
+  },
   { id: 'moj', name: '法務省 新着情報', url: 'https://www.moj.go.jp/', ministry: '法務省', scope: 'ul.info_list' },
   { id: 'jbaudit', name: '会計検査院 新着情報', url: 'https://www.jbaudit.go.jp/', ministry: '会計検査院', scope: '.shinchaku', boost: 4 },
   // 国土交通省の報道発表。フィードがないので、トップページの「報道発表・新着情報」の欄の「報道発表」のタブ（#tab-panel01）を読む。
@@ -56,6 +69,11 @@ export const LIST_PAGES: ListDef[] = [
 
 export function allSources(): Source[] {
   return [...RSS_FEEDS.map(rssSource), ...LIST_PAGES.map(listSource), pubcommentSource, kakugiSource(), shugiinSource(), jgrantsSource];
+}
+
+/** 取れない理由が分かっている情報源の印（id ごと。cli.ts の health が、知らせから外すのに使う） */
+export function knownFailures(): Map<string, KnownFailure> {
+  return new Map([...RSS_FEEDS, ...LIST_PAGES].flatMap(d => (d.knownFailure ? [[d.id, d.knownFailure] as const] : [])));
 }
 
 /** フィードと新着ページの情報源ごとの、一次情報として認めるサイト（発表に付いた資料のリンクを確かめるのに使う） */

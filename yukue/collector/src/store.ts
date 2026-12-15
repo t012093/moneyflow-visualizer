@@ -7,7 +7,7 @@ import { rederiveGrantItem } from './sources/jgrants.ts';
 import { rederiveKakugiItem } from './sources/kakugi.ts';
 import { rederiveCaseItem } from './sources/pubcomment.ts';
 import { billSummaryAgain } from './sources/shugiin.ts';
-import { classifyFor, type ClassifyDef } from './sources/rss.ts';
+import { classifyFor, type ClassifyDef, type KnownFailure } from './sources/rss.ts';
 import type { CollectorState } from './sources/types.ts';
 import { addDays, jstDate, lawName, plainKanji, plainRadical, plainStrings, RADICALS } from './text.ts';
 
@@ -289,6 +289,41 @@ export function trackHealth(health: HealthState, id: string, ok: boolean, now: D
   const next = ok ? { failures: 0, lastOk: now.toISOString() } : { failures: (prev?.failures ?? 0) + 1, ...(prev?.lastOk ? { lastOk: prev.lastOk } : {}) };
   health[id] = next;
   return next;
+}
+
+/** 情報源の調子の見立て（cli.ts の health が、これを出して、終了コードを決める） */
+export interface HealthVerdict {
+  /**
+   * 前回の実行で取れなかった情報源。known は、理由の分かっている失敗の印（KnownFailure）に、失敗の理由が合っているもの。
+   * expired は、その印の期限（until）を過ぎたもの
+   */
+  failing: { status: SourceStatus; known?: KnownFailure; expired?: true }[];
+  /** 知らせる（実行を失敗にする）情報源：maxFailures 回以上続けて失敗していて、印に合わないか、印の期限を過ぎたもの */
+  bad: SourceStatus[];
+  /** maxFailures 回以上続けて失敗しているが、印に合うので、知らせから外した情報源 */
+  excused: SourceStatus[];
+  /** 印が付いているのに、取れた情報源（印を外す） */
+  recovered: SourceStatus[];
+}
+
+/**
+ * 続けて失敗している情報源のうち、知らせるものと、理由が分かっているので知らせから外すものを分ける。
+ * 外すのは、登録に印（known）があり、失敗の理由がその印の書き出し（error）で始まり、today（YYYY-MM-DD、日本時間）が印の期限（until）まで
+ * のものだけ。同じ情報源でも、ほかの理由の失敗（ページの作りが変わった、など）は知らせる。期限を過ぎた印は、効かない（確かめ直すために、また知らせる）
+ */
+export function healthVerdict(sources: SourceStatus[], maxFailures: number, known: ReadonlyMap<string, KnownFailure>, today: string): HealthVerdict {
+  const failing = sources.filter(s => !s.ok).map((status): HealthVerdict['failing'][number] => {
+    const k = known.get(status.id);
+    if (!k || !(status.error ?? '').startsWith(k.error)) return { status };
+    return today > k.until ? { status, known: k, expired: true } : { status, known: k };
+  });
+  const over = failing.filter(f => (f.status.failures ?? 1) >= maxFailures);
+  return {
+    failing,
+    bad: over.filter(f => !f.known || f.expired).map(f => f.status),
+    excused: over.filter(f => f.known && !f.expired).map(f => f.status),
+    recovered: sources.filter(s => s.ok && known.has(s.id))
+  };
 }
 
 /** 定例の発表しか届いていないかを見る日数（日本時間で、その日を含む） */

@@ -20,9 +20,9 @@ import { markProcedure } from './sources/jgrants.ts';
 import { cabinetMismatches, fillSections, parseKakugiMeeting } from './sources/kakugi.ts';
 import { extractList } from './sources/list.ts';
 import { keepOfficialDocs, keepOfficialDocsOf } from './sources/official.ts';
-import { allSources, classifyDefs, officialSitesOf } from './sources/registry.ts';
+import { allSources, classifyDefs, knownFailures, officialSitesOf } from './sources/registry.ts';
 import type { Ctx } from './sources/types.ts';
-import { archiveFiles, archiveItems, buildBriefing, plainKanjiFiles, ROUTINE_ONLY_DAYS, routineOnlyStatuses, loadState, mergeReportSources, mergeUpdates, readArchive, readJson, rebuildFromArchive, reclassify, reclassifyArchive, reclassifyHiddenBills, saveState, syncCurated, trackHealth, writeArchive, writeJson, type HealthState } from './store.ts';
+import { archiveFiles, archiveItems, buildBriefing, healthVerdict, plainKanjiFiles, ROUTINE_ONLY_DAYS, routineOnlyStatuses, loadState, mergeReportSources, mergeUpdates, readArchive, readJson, rebuildFromArchive, reclassify, reclassifyArchive, reclassifyHiddenBills, saveState, syncCurated, trackHealth, writeArchive, writeJson, type HealthState } from './store.ts';
 import { jstDate, plainStrings } from './text.ts';
 
 /** ほかのファイルが持つコマンドの説明を、前後の改行の付け方によらず、空行1つで区切って並べる */
@@ -40,6 +40,7 @@ const HELP = `ゆくえ 収集システム
 
   node src/cli.ts health [--max-failures 回数]
       前回の実行の記録を見て、続けて失敗している情報源があれば、終了コード1で知らせる（既定は6回）
+      理由の分かっている失敗（src/sources/registry.ts の knownFailure に合うもの）は、出すだけで、終了コードは0のまま
 
   node src/cli.ts discover <URL...>
       ページからフィード（RSS・Atom）のURLを探し、読めるかを確かめる
@@ -241,15 +242,30 @@ function ciSummary(statuses: SourceStatus[], totals: string, now: Date, routineO
   for (const s of routineOnly) console.log(`::warning title=定例の発表しか届いていない情報源::${s.name}: 直近${ROUTINE_ONLY_DAYS}日に届いたのは、定例の発表（会見・人事など）だけです。発表の場所が変わっていないか、確かめてください。`);
 }
 
-/** 続けて失敗している情報源があれば、終了コード1で知らせる。毎日の自動実行の最後に呼ぶ。 */
+/**
+ * 続けて失敗している情報源があれば、終了コード1で知らせる。毎日の自動実行の最後に呼ぶ。
+ * 理由の分かっている失敗の印（登録の knownFailure）に合う失敗は、知らせから外す（出しはするが、終了コードは0）。
+ * 印の期限は、実行の記録の日（日本時間）で見る。印が付いているのに取れた情報源は、印を外すように言う
+ */
 function checkHealth(maxFailures: number): number {
   const report = readJson<RunReport | null>(join(DATA_DIR, 'runs/latest.json'), null);
   if (!report) { console.error('実行の記録（runs/latest.json）がありません。先に collect を実行してください。'); return 1; }
-  const failing = report.sources.filter(s => !s.ok);
-  for (const s of failing) console.log(`  × ${s.name}: ${s.failures ?? 1}回続けて失敗（${s.error ?? '理由不明'}）${s.lastOk ? `／最後に成功したのは ${jstDate(new Date(s.lastOk))}` : ''}`);
-  const bad = failing.filter(s => (s.failures ?? 1) >= maxFailures);
-  if (!bad.length) { console.log(failing.length ? `  ${maxFailures}回以上続けて失敗している情報源はありません。` : '  すべての情報源が、前回の実行で取得できています。'); return 0; }
-  console.error(`\n  ${bad.map(s => s.name).join('、')} が、${maxFailures}回以上続けて失敗しています。フィードやページの場所が変わっていないか、確かめてください。`);
+  const v = healthVerdict(report.sources, maxFailures, knownFailures(), jstDate(new Date(report.finishedAt)));
+  for (const { status: s, known, expired } of v.failing) {
+    console.log(`  × ${s.name}: ${s.failures ?? 1}回続けて失敗（${s.error ?? '理由不明'}）${s.lastOk ? `／最後に成功したのは ${jstDate(new Date(s.lastOk))}` : ''}`);
+    if (known && expired) console.log(`    理由の分かっている失敗の印（${known.since} から）は、期限（${known.until}）を過ぎました。いまも同じ理由かを確かめて、印の期限を延ばすか、印を外してください：${known.reason}`);
+    else if (known) console.log(`    理由の分かっている失敗です（${known.since} から。${known.until} までは、知らせから外します）：${known.reason}`);
+  }
+  for (const s of v.recovered) {
+    console.log(`  △ ${s.name}: 取得できました。理由の分かっている失敗の印（src/sources/registry.ts の knownFailure）を外してください。`);
+    if (env('GITHUB_ACTIONS')) console.log(`::warning title=理由の分かっている失敗の印が残っています::${s.name} は取得できました。yukue/collector/src/sources/registry.ts の knownFailure を外してください。`);
+  }
+  if (!v.bad.length) {
+    if (v.excused.length) console.log(`  ${maxFailures}回以上続けて失敗しているのは、理由の分かっている ${v.excused.map(s => s.name).join('、')} だけです（知らせから外しています）。`);
+    else console.log(v.failing.length ? `  ${maxFailures}回以上続けて失敗している情報源はありません。` : '  すべての情報源が、前回の実行で取得できています。');
+    return 0;
+  }
+  console.error(`\n  ${v.bad.map(s => s.name).join('、')} が、${maxFailures}回以上続けて失敗しています。フィードやページの場所が変わっていないか、確かめてください。`);
   return 1;
 }
 
