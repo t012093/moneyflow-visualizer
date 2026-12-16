@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-16T04:23:26.992Z",
+  "generatedAt": "2026-12-16T09:32:13.877Z",
   "items": [
     {
       "id": "gian:kaku-222-1",
@@ -1425,40 +1425,6 @@
       ],
       "origin": "bill",
       "updatedAt": "2026-12-01"
-    },
-    {
-      "id": "gian:san-222-9",
-      "title": "政治資金規正法の一部を改正する法律案",
-      "type": "law",
-      "theme": "other",
-      "steps": [
-        "検討",
-        "閣議決定",
-        "国会審議",
-        "成立",
-        "公布",
-        "施行"
-      ],
-      "cur": 2,
-      "summary": "参議院議員提出の法案です。11月25日に提出されました。いまは参議院で審議中です。",
-      "events": [
-        {
-          "date": "2026-11-25",
-          "at": 2,
-          "text": "提出"
-        }
-      ],
-      "links": [
-        {
-          "name": "衆議院 議案経過",
-          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE3906.htm"
-        }
-      ],
-      "updateIds": [
-        "gian:san-222-9"
-      ],
-      "origin": "bill",
-      "updatedAt": "2026-11-25"
     },
     {
       "id": "m:r8-hosei2",

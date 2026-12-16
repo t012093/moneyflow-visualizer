@@ -1,6 +1,68 @@
 {
-  "generatedAt": "2026-12-16T04:23:26.992Z",
+  "generatedAt": "2026-12-16T09:32:13.877Z",
   "items": [
+    {
+      "id": "mlitpress:d1a4f5ce89cf",
+      "date": "2026-12-16",
+      "type": "system",
+      "theme": "infra",
+      "title": "「国土交通省直轄工事等契約関係資料」の公表 ～令和8年度版(令和7年度実績)について取りまとめを行いました～",
+      "summary": "",
+      "ministry": "国土交通省",
+      "stage": {
+        "steps": [
+          "検討",
+          "意見募集",
+          "決定",
+          "開始"
+        ],
+        "index": 2,
+        "label": "決定"
+      },
+      "links": [
+        {
+          "name": "国土交通省",
+          "url": "https://www.mlit.go.jp/report/press/kanbo06_hh_000121.html"
+        }
+      ],
+      "sourceId": "mlitpress",
+      "firstSeen": "2026-12-16T09:32:13.877Z",
+      "importance": 52,
+      "enriched": "rules",
+      "docsChecked": "2026-12-16T09:32:13.877Z",
+      "docs": [
+        {
+          "title": "記者発表資料",
+          "url": "https://www.mlit.go.jp/report/press/content/002050198.pdf",
+          "kind": "pdf"
+        },
+        {
+          "title": "１．各部局工事契約状況等（統合版）",
+          "url": "https://www.mlit.go.jp/report/press/content/002050199.pdf",
+          "kind": "pdf"
+        },
+        {
+          "title": "２．地方整備局等工事契約状況等（港湾空港関係を除く）",
+          "url": "https://www.mlit.go.jp/report/press/content/002050200.pdf",
+          "kind": "pdf"
+        },
+        {
+          "title": "３．地方整備局工事契約状況等（港湾空港に限る）",
+          "url": "https://www.mlit.go.jp/report/press/content/002050201.pdf",
+          "kind": "pdf"
+        },
+        {
+          "title": "４．北海道開発局工事契約状況等",
+          "url": "https://www.mlit.go.jp/report/press/content/002050202.pdf",
+          "kind": "pdf"
+        },
+        {
+          "title": "５．航空局、地方航空局、地方運輸局、国土技術政策総合研究所（横須賀）、気象庁、海上保安庁工事契約状況等",
+          "url": "https://www.mlit.go.jp/report/press/content/002050203.pdf",
+          "kind": "pdf"
+        }
+      ]
+    },
     {
       "id": "pubcomment:145210813",
       "date": "2026-12-16",
@@ -81,6 +143,141 @@
       "enriched": "rules"
     },
     {
+      "id": "mlitpress:b04e80bab0da",
+      "date": "2026-12-16",
+      "type": "system",
+      "theme": "infra",
+      "title": "船員手帳に関する政令の一部を改正する政令案等について審議を行います ～交通政策審議会海事分科会第202回船員部会を開催～",
+      "summary": "",
+      "ministry": "国土交通省",
+      "links": [
+        {
+          "name": "国土交通省",
+          "url": "https://www.mlit.go.jp/report/press/kaiji04_hh_000411.html"
+        }
+      ],
+      "sourceId": "mlitpress",
+      "firstSeen": "2026-12-16T09:32:13.877Z",
+      "importance": 40,
+      "enriched": "rules"
+    },
+    {
+      "id": "mlitpress:efdefff2910e",
+      "date": "2026-12-16",
+      "type": "system",
+      "theme": "infra",
+      "title": "海外インフラプロジェクト技術者認定・表彰制度の本年度の運用について議論を行います！ ～「2026年度 第2回海外インフラプロジェクト技術者評価委員会」の開催～",
+      "summary": "",
+      "ministry": "国土交通省",
+      "links": [
+        {
+          "name": "国土交通省",
+          "url": "https://www.mlit.go.jp/report/press/sogo07_hh_000831.html"
+        }
+      ],
+      "sourceId": "mlitpress",
+      "firstSeen": "2026-12-16T09:32:13.877Z",
+      "importance": 40,
+      "enriched": "rules"
+    },
+    {
+      "id": "soumu:13bc60914ff7",
+      "date": "2026-12-16",
+      "type": "system",
+      "theme": "local",
+      "title": "フロンティアAI時代の通信事業におけるデータの保護・セキュリティの在り方に関する検討会（第5回）",
+      "summary": "",
+      "ministry": "総務省",
+      "stage": {
+        "steps": [
+          "検討",
+          "意見募集",
+          "決定",
+          "開始"
+        ],
+        "index": 0,
+        "label": "検討"
+      },
+      "links": [
+        {
+          "name": "総務省",
+          "url": "https://www.soumu.go.jp/main_sosiki/kenkyu/data_protection/02kiban18_02000535.html"
+        }
+      ],
+      "sourceId": "soumu",
+      "firstSeen": "2026-12-16T09:32:13.877Z",
+      "importance": 40,
+      "enriched": "rules"
+    },
+    {
+      "id": "soumu:313f0616764a",
+      "date": "2026-12-16",
+      "type": "system",
+      "theme": "local",
+      "title": "フロンティアAI時代の通信事業におけるデータの保護・セキュリティの在り方に関する検討会（第6回）",
+      "summary": "",
+      "ministry": "総務省",
+      "stage": {
+        "steps": [
+          "検討",
+          "意見募集",
+          "決定",
+          "開始"
+        ],
+        "index": 0,
+        "label": "検討"
+      },
+      "links": [
+        {
+          "name": "総務省",
+          "url": "https://www.soumu.go.jp/main_sosiki/kenkyu/data_protection/02kiban18_02000536.html"
+        }
+      ],
+      "sourceId": "soumu",
+      "firstSeen": "2026-12-16T09:32:13.877Z",
+      "importance": 40,
+      "enriched": "rules"
+    },
+    {
+      "id": "soumu:c42fd852b1e6",
+      "date": "2026-12-16",
+      "type": "system",
+      "theme": "local",
+      "title": "情報通信行政・郵政行政審議会 電気通信事業部会 市場検証委員会（第15回）",
+      "summary": "",
+      "ministry": "総務省",
+      "links": [
+        {
+          "name": "総務省",
+          "url": "https://www.soumu.go.jp/main_sosiki/joho_tsusin/policyreports/joho_tsusin/kaisai/yusei/02kiban02_04000907.html"
+        }
+      ],
+      "sourceId": "soumu",
+      "firstSeen": "2026-12-16T09:32:13.877Z",
+      "importance": 40,
+      "enriched": "rules"
+    },
+    {
+      "id": "mlitpress:66369c078e4a",
+      "date": "2026-12-16",
+      "type": "news",
+      "theme": "infra",
+      "title": "令和7年の水害被害額（暫定値）は全国で約3,100億円",
+      "summary": "",
+      "ministry": "国土交通省",
+      "amount": "約3,100億円",
+      "links": [
+        {
+          "name": "国土交通省",
+          "url": "https://www.mlit.go.jp/report/press/mizukokudo03_hh_001376.html"
+        }
+      ],
+      "sourceId": "mlitpress",
+      "firstSeen": "2026-12-16T09:32:13.877Z",
+      "importance": 31,
+      "enriched": "rules"
+    },
+    {
       "id": "kantei:70105c46f421",
       "date": "2026-12-16",
       "type": "news",
@@ -97,6 +294,25 @@
       "sourceId": "kantei",
       "firstSeen": "2026-12-15T15:28:29.403Z",
       "importance": 29,
+      "enriched": "rules"
+    },
+    {
+      "id": "caa:dbe66c0197fb",
+      "date": "2026-12-16",
+      "type": "news",
+      "theme": "other",
+      "title": "電話勧誘販売業者【 株式会社WinGrow及び株式会社ConnectEarth 】に対する行政処分について",
+      "summary": "",
+      "ministry": "消費者庁",
+      "links": [
+        {
+          "name": "消費者庁",
+          "url": "https://www.caa.go.jp/notice/entry/048305/"
+        }
+      ],
+      "sourceId": "caa",
+      "firstSeen": "2026-12-16T09:32:13.877Z",
+      "importance": 25,
       "enriched": "rules"
     },
     {
@@ -119,6 +335,139 @@
       "enriched": "rules"
     },
     {
+      "id": "cao:937e6f1bb00a",
+      "date": "2026-12-16",
+      "type": "news",
+      "theme": "other",
+      "title": "第504回消費者委員会本会議【12月23日開催】",
+      "summary": "",
+      "ministry": "内閣府",
+      "links": [
+        {
+          "name": "内閣府",
+          "url": "https://www.cao.go.jp/consumer/iinkai/2026/504/kaisai/index.html"
+        }
+      ],
+      "sourceId": "cao",
+      "firstSeen": "2026-12-16T09:32:13.877Z",
+      "importance": 25,
+      "enriched": "rules"
+    },
+    {
+      "id": "mext:83fed018afa9",
+      "date": "2026-12-16",
+      "type": "news",
+      "theme": "edu",
+      "title": "学校基本調査 令和8年度結果の概要",
+      "summary": "",
+      "ministry": "文部科学省",
+      "links": [
+        {
+          "name": "文部科学省",
+          "url": "https://www.mext.go.jp/b_menu/toukei/chousa01/kihon/kekka/k_detail/2026_00001.htm"
+        }
+      ],
+      "sourceId": "mext",
+      "firstSeen": "2026-12-16T09:32:13.877Z",
+      "importance": 25,
+      "enriched": "rules"
+    },
+    {
+      "id": "mext:8e811dafcc2d",
+      "date": "2026-12-16",
+      "type": "news",
+      "theme": "edu",
+      "title": "業務説明会・職員訪問",
+      "summary": "",
+      "ministry": "文部科学省",
+      "links": [
+        {
+          "name": "文部科学省",
+          "url": "https://www.mext.go.jp/b_menu/saiyou/sougoujimu/setumei/1421199_00009.htm"
+        }
+      ],
+      "sourceId": "mext",
+      "firstSeen": "2026-12-16T09:32:13.877Z",
+      "importance": 25,
+      "enriched": "rules"
+    },
+    {
+      "id": "mext:d5d7f284d9e3",
+      "date": "2026-12-16",
+      "type": "news",
+      "theme": "edu",
+      "title": "短期大学の設置者変更の認可の諮問について",
+      "summary": "",
+      "ministry": "文部科学省",
+      "links": [
+        {
+          "name": "文部科学省",
+          "url": "https://www.mext.go.jp/b_menu/shingi/daigaku/toushin/attach/1415259_00016.htm"
+        }
+      ],
+      "sourceId": "mext",
+      "firstSeen": "2026-12-16T09:32:13.877Z",
+      "importance": 25,
+      "enriched": "rules"
+    },
+    {
+      "id": "mhlw:00fe9ac91def",
+      "date": "2026-12-16",
+      "type": "news",
+      "theme": "social",
+      "title": "「令和7年度石綿ばく露作業による労災認定等事業場」を公表します",
+      "summary": "",
+      "ministry": "厚生労働省",
+      "links": [
+        {
+          "name": "厚生労働省",
+          "url": "https://www.mhlw.go.jp/stf/newpage_77975.html"
+        }
+      ],
+      "sourceId": "mhlw",
+      "firstSeen": "2026-12-16T09:32:13.877Z",
+      "importance": 25,
+      "enriched": "rules"
+    },
+    {
+      "id": "mhlw:140f3e6e338a",
+      "date": "2026-12-16",
+      "type": "news",
+      "theme": "social",
+      "title": "薬の情報管理に関する記事を公開しました～電子処方箋で薬の情報管理・共有をもっと便利に～",
+      "summary": "",
+      "ministry": "厚生労働省",
+      "links": [
+        {
+          "name": "厚生労働省",
+          "url": "https://www.mhlw.go.jp/stf/newpage_78010.html"
+        }
+      ],
+      "sourceId": "mhlw",
+      "firstSeen": "2026-12-16T09:32:13.877Z",
+      "importance": 25,
+      "enriched": "rules"
+    },
+    {
+      "id": "mhlw:42460966ac8a",
+      "date": "2026-12-16",
+      "type": "news",
+      "theme": "social",
+      "title": "「令和7年度 石綿による疾病に関する労災保険給付などの請求・決定状況まとめ（確定値）」を公表します",
+      "summary": "",
+      "ministry": "厚生労働省",
+      "links": [
+        {
+          "name": "厚生労働省",
+          "url": "https://www.mhlw.go.jp/stf/newpage_77981.html"
+        }
+      ],
+      "sourceId": "mhlw",
+      "firstSeen": "2026-12-16T09:32:13.877Z",
+      "importance": 25,
+      "enriched": "rules"
+    },
+    {
       "id": "mhlw:baf69a75e53d",
       "date": "2026-12-16",
       "type": "news",
@@ -134,6 +483,82 @@
       ],
       "sourceId": "mhlw",
       "firstSeen": "2026-12-16T04:23:26.992Z",
+      "importance": 25,
+      "enriched": "rules"
+    },
+    {
+      "id": "mhlw:c3ec8347d565",
+      "date": "2026-12-16",
+      "type": "news",
+      "theme": "social",
+      "title": "令和8年度「テレワーク推進企業等厚生労働大臣表彰（輝くテレワーク賞)」の受賞者を決定しました～令和9年1月8日（金）に総務大臣表彰と併せて表彰式を開催～",
+      "summary": "",
+      "ministry": "厚生労働省",
+      "links": [
+        {
+          "name": "厚生労働省",
+          "url": "https://www.mhlw.go.jp/stf/newpage_78017.html"
+        }
+      ],
+      "sourceId": "mhlw",
+      "firstSeen": "2026-12-16T09:32:13.877Z",
+      "importance": 25,
+      "enriched": "rules"
+    },
+    {
+      "id": "mlitpress:7ea12610003f",
+      "date": "2026-12-16",
+      "type": "news",
+      "theme": "infra",
+      "title": "乃木坂46が軽貨物事業の新たな安全規制を分かりやすく紹介！ ～国土交通省×乃木坂46「黒ナンバールール改正中！」～",
+      "summary": "",
+      "ministry": "国土交通省",
+      "links": [
+        {
+          "name": "国土交通省",
+          "url": "https://www.mlit.go.jp/report/press/jidosha02_hh_000786.html"
+        }
+      ],
+      "sourceId": "mlitpress",
+      "firstSeen": "2026-12-16T09:32:13.877Z",
+      "importance": 25,
+      "enriched": "rules"
+    },
+    {
+      "id": "soumu:02b154fa6da8",
+      "date": "2026-12-16",
+      "type": "news",
+      "theme": "local",
+      "title": "不適正利用対策に関するワーキンググループ（第19回）",
+      "summary": "",
+      "ministry": "総務省",
+      "links": [
+        {
+          "name": "総務省",
+          "url": "https://www.soumu.go.jp/main_sosiki/kenkyu/ICT_services/02kiban18_02000538.html"
+        }
+      ],
+      "sourceId": "soumu",
+      "firstSeen": "2026-12-16T09:32:13.877Z",
+      "importance": 25,
+      "enriched": "rules"
+    },
+    {
+      "id": "soumu:6ff2caaff4fb",
+      "date": "2026-12-16",
+      "type": "news",
+      "theme": "local",
+      "title": "「ワークデザインAX/DX大賞2026」総務大臣賞等の公表",
+      "summary": "",
+      "ministry": "総務省",
+      "links": [
+        {
+          "name": "総務省",
+          "url": "https://www.soumu.go.jp/menu_news/s-news/01ryutsu06_02000490.html"
+        }
+      ],
+      "sourceId": "soumu",
+      "firstSeen": "2026-12-16T09:32:13.877Z",
       "importance": 25,
       "enriched": "rules"
     },

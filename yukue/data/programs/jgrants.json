@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-16T04:23:26.992Z",
+  "generatedAt": "2026-12-16T09:32:13.877Z",
   "items": [
     {
       "id": "a0WfQ000003pvCDUAY",
@@ -281,6 +281,16 @@
       "end": "2026-12-25",
       "employees": "従業員数の制約なし",
       "url": "https://www.jgrants-portal.go.jp/subsidy/a0WfQ0000041oIDUAY"
+    },
+    {
+      "id": "a0WfQ000003qLZhUAM",
+      "title": "「ポスト5G情報通信システム基盤強化研究開発事業／記録レス介護実現のための介護特化モデル等に関する研究開発（委託）」の公募",
+      "area": "全国",
+      "maxAmount": null,
+      "start": "2026-11-16",
+      "end": "2026-12-28",
+      "employees": "従業員数の制約なし",
+      "url": "https://www.jgrants-portal.go.jp/subsidy/a0WfQ000003qLZhUAM"
     },
     {
       "id": "a0WJ200000CDYTvMAP",
