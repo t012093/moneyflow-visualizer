@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-16T09:32:13.877Z",
+  "generatedAt": "2026-12-16T19:30:13.035Z",
   "items": [
     {
       "id": "mlitpress:d1a4f5ce89cf",
@@ -2271,6 +2271,25 @@
       ],
       "sourceId": "kantei",
       "firstSeen": "2026-12-15T06:45:10.830Z",
+      "importance": 29,
+      "enriched": "rules"
+    },
+    {
+      "id": "kantei:6945975f321e",
+      "date": "2026-12-15",
+      "type": "news",
+      "theme": "other",
+      "title": "高市総理はG20マイアミ・サミット出席のためアメリカ合衆国のマイアミを訪問しました-2日目-",
+      "summary": "",
+      "ministry": "首相官邸",
+      "links": [
+        {
+          "name": "首相官邸",
+          "url": "https://www.kantei.go.jp/jp/105/actions/202612/15summit.html"
+        }
+      ],
+      "sourceId": "kantei",
+      "firstSeen": "2026-12-16T19:30:13.035Z",
       "importance": 29,
       "enriched": "rules"
     },
@@ -5726,6 +5745,25 @@
       ],
       "sourceId": "mhlw",
       "firstSeen": "2026-12-11T10:56:13.708Z",
+      "importance": 25,
+      "enriched": "rules"
+    },
+    {
+      "id": "mhlw:cd8209fd482d",
+      "date": "2026-12-11",
+      "type": "news",
+      "theme": "social",
+      "title": "臨床研究法に関する相談窓口",
+      "summary": "",
+      "ministry": "厚生労働省",
+      "links": [
+        {
+          "name": "厚生労働省",
+          "url": "https://www.mhlw.go.jp/stf/newpage_78019.html"
+        }
+      ],
+      "sourceId": "mhlw",
+      "firstSeen": "2026-12-16T19:30:13.035Z",
       "importance": 25,
       "enriched": "rules"
     },
