@@ -5,10 +5,11 @@ import { cleanCatalog, cleanRsIndex, cleanRsPayees } from '../../data/lazy.ts';
 import files from '../../data/files.json';
 import lazyFiles from '../../data/lazy-files.json';
 import { cleanJGrants, cleanMatters, cleanPrograms, cleanUpdates, isBudget, type AppData } from '../../data/load.ts';
-import { buildModel } from '../../data/model.ts';
+import { buildModel, type Model } from '../../data/model.ts';
 import { filterJGrants } from '../jgrants.ts';
 import { foldText } from '../text.ts';
-import { canonicalKey, programKey } from '../watch.ts';
+import type { JGrant } from '../../types.ts';
+import { canonicalKey, jgrantIdOfUrl, programKey } from '../watch.ts';
 import { datasetsCorpus, modelCorpora, payeesCorpus, projectsCorpus } from './corpora.ts';
 import { clipQuery, FIRST_LIMIT, orderKinds, parseQuery, QUERY_MAX, QUOTE_MAX, quoteText, searchAll, searchCorpus, type Corpora } from './engine.ts';
 import { candidateWords, exampleWords } from './examples.ts';
@@ -372,19 +373,37 @@ describe('実際のデータ：結果の形', () => {
   });
 
   it('制度と同じとされたJグランツの補助金は、制度の1行にまとまる（補助金の名前でさがしても、制度の行が出る）', () => {
-    const open = new Set(filterJGrants(model.data.jgrants.items, { query: '', area: '' }, TODAY).map(g => g.id));
-    let merged = 0;
-    for (const p of model.programs) {
-      const key = canonicalKey(model.watchIndex, programKey(p.id));
-      const gid = key.startsWith('jg:') ? key.slice(3) : null;
-      const g = gid && open.has(gid) ? model.data.jgrants.items.find(x => x.id === gid) : null;
-      if (!g) continue;
-      merged++;
-      const ids = searchCorpus(corpora.programs!, parseQuery(g.title), 50).hits.map(h => h.id);
-      expect(ids, g.title).toContain(p.id);
-      expect(ids, g.title).not.toContain(`jgrants:${g.id}`);
+    // まとまった補助金ごとに、その名前でさがすと制度の行が出て、補助金の行は出ないことを確かめ、まとまった数を返す
+    const mergedIn = (m: Model, programs: Corpus): number => {
+      const open = new Set(filterJGrants(m.data.jgrants.items, { query: '', area: '' }, TODAY).map(g => g.id));
+      let merged = 0;
+      for (const p of m.programs) {
+        const key = canonicalKey(m.watchIndex, programKey(p.id));
+        const gid = key.startsWith('jg:') ? key.slice(3) : null;
+        const g = gid && open.has(gid) ? m.data.jgrants.items.find(x => x.id === gid) : null;
+        if (!g) continue;
+        merged++;
+        const ids = searchCorpus(programs, parseQuery(g.title), 50).hits.map(h => h.id);
+        expect(ids, g.title).toContain(p.id);
+        expect(ids, g.title).not.toContain(`jgrants:${g.id}`);
+      }
+      return merged;
+    };
+    let merged = mergedIn(model, corpora.programs!);
+    if (merged === 0) {
+      // 制度が指す公募がどれも締め切られ、収集の一覧（programs/jgrants.json）から外れたとき（12月14・15日に締め切られた
+      // GX地域共創補助金・持続化補助金＜創業型＞の公募のように）。まとめる決まりそのものは、データの日によらず見たいので、
+      // 公式のページがJグランツの補助金のページである制度を1つえらび、その補助金を受付中の1件として足したデータで確かめる。
+      // 題は制度の名前に無いことばにする（補助金の名前でさがして制度の行が出るのは、まとめたときだけ）
+      const p = model.programs.find(x => jgrantIdOfUrl(x.link.url));
+      if (!p) throw new Error('公式のページがJグランツの補助金のページである制度が、データに1つもありません');
+      const id = jgrantIdOfUrl(p.link.url)!;
+      const g: JGrant = { id, title: '確かめ用の公募 第1回受付締切', area: '全国', maxAmount: null, start: '2026-11-04', end: '2027-01-29', employees: null, url: `https://www.jgrants-portal.go.jp/subsidy/${id}` };
+      expect(model.data.jgrants.items.some(x => x.id === id), id).toBe(false);
+      const m = buildModel({ ...data, jgrants: { ...data.jgrants, items: [...data.jgrants.items, g] } });
+      merged = mergedIn(m, modelCorpora(m, TODAY).programs!);
     }
-    // いまのデータでは、少なくとも1つはまとまっている（まとまるものが無くなったら、このテストは何も見ていない）
+    // 少なくとも1つはまとまっている（まとまるものが無いまま通ると、このテストは何も見ていない）
     expect(merged).toBeGreaterThan(0);
     const r = searchCorpus(corpora.programs!, parseQuery('補助金'), 500);
     const hrefs = r.hits.map(h => h.href);
