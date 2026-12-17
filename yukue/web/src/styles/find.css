@@ -13,8 +13,8 @@
 .fd-mk{display:inline-grid;place-items:center;width:22px;height:22px;border-radius:50%;flex:none;color:var(--on-accent);background:var(--ink-3)}
 .fd-mk .ic{width:14px;height:14px;stroke-width:2.4}
 .fd-mk.high{background:var(--good)}
-.fd-mk.when{background:var(--t1)}
-.fd-mk.later{background:var(--t7)}
+.fd-mk.when{background:var(--lv-when)}
+.fd-mk.later{background:var(--lv-later)}
 .fd-mk.maybe{background:transparent;color:var(--ink);box-shadow:inset 0 0 0 2px var(--warn)}
 .fd-mk.no{background:transparent;color:var(--ink-3);box-shadow:inset 0 0 0 1.5px var(--ink-3)}
 .fd-mk.sm{width:16px;height:16px}
@@ -30,8 +30,8 @@
 .fd-bar{display:flex;gap:2px;height:10px;min-width:0}
 .fd-bar i{display:block;height:100%;border-radius:3px;min-width:4px;background:var(--ink-3)}
 .fd-bar i.high{background:var(--good)}
-.fd-bar i.when{background:var(--t1)}
-.fd-bar i.later{background:var(--t7)}
+.fd-bar i.when{background:var(--lv-when)}
+.fd-bar i.later{background:var(--lv-later)}
 .fd-bar i.maybe{background:var(--warn)}
 .fd-bar i.no{background:var(--line-2)}
 .fd .fd-chips{gap:6px}
@@ -56,8 +56,8 @@
 .fd .progs{grid-template-columns:repeat(auto-fill,minmax(min(100%,330px),1fr))}
 .fd .fd-card{gap:10px;box-shadow:inset 0 3px 0 var(--line-2)}
 .fd .fd-card.high{box-shadow:inset 0 3px 0 var(--good)}
-.fd .fd-card.when{box-shadow:inset 0 3px 0 var(--t1)}
-.fd .fd-card.later{box-shadow:inset 0 3px 0 var(--t7)}
+.fd .fd-card.when{box-shadow:inset 0 3px 0 var(--lv-when)}
+.fd .fd-card.later{box-shadow:inset 0 3px 0 var(--lv-later)}
 .fd .fd-card.maybe{box-shadow:inset 0 3px 0 var(--warn)}
 .fd .fd-card.over,.fd .fd-card.cutpast{background:var(--surface-2)}
 .fd .fd-card .prog-top{align-items:flex-start}
@@ -83,7 +83,7 @@
 .fd .fd-amt{font-size:24px;font-weight:600;line-height:1.3;letter-spacing:-.01em}
 .fd .fd-amt small{margin-top:2px;line-height:1.55;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;line-clamp:2;overflow:hidden;letter-spacing:0}
 .fd-when{display:grid;grid-template-columns:18px minmax(0,1fr);gap:7px;font-size:13px;color:var(--ink-2)}
-.fd-when .ic{width:16px;height:16px;margin-top:2px;color:var(--t1)}
+.fd-when .ic{width:16px;height:16px;margin-top:2px;color:var(--lv-when)}
 
 /* 理由（条件ごとの結果） */
 .fd-ticks{display:grid;gap:5px}
@@ -96,7 +96,7 @@
 .fd-t.ng{color:var(--ink)}
 /* 合わなかったが「対象外の見込み」でない条件は、その段階の印と色（条件しだい・これから） */
 .fd-t.lv-maybe > .ic{color:var(--warn)}
-.fd-t.lv-later > .ic{color:var(--t7)}
+.fd-t.lv-later > .ic{color:var(--lv-later)}
 .fd-t a{color:var(--accent);font-weight:600;text-decoration:underline;text-underline-offset:3px;text-decoration-thickness:1px}
 .fd-tmore{justify-self:start}
 
@@ -167,7 +167,7 @@
 .fd-cnt{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 14px}
 .fd-cnt .big-n{font-variant-numeric:tabular-nums}
 .fd-meter{height:6px;border-radius:3px;background:var(--line-2);overflow:hidden;max-width:360px}
-.fd-meter i{display:block;height:100%;border-radius:3px;background:var(--accent-solid)}
+.fd-meter i{display:block;height:100%;border-radius:3px;background:var(--meter)}
 .fd-meter.warn i{background:var(--warn)}
 .fd-crit{display:grid;gap:6px;font-size:13px;color:var(--ink-2)}
 .fd-crit li{display:grid;grid-template-columns:18px minmax(0,1fr);gap:7px}
@@ -234,8 +234,8 @@
 .fd-tally .fd-tb{grid-column:2 / -1;height:4px;border-radius:2px;background:var(--line);overflow:hidden;margin-top:-4px}
 .fd-tally .fd-tb i{display:block;height:100%;border-radius:2px;background:var(--ink-3)}
 .fd-tally .fd-tb i.high{background:var(--good)}
-.fd-tally .fd-tb i.when{background:var(--t1)}
-.fd-tally .fd-tb i.later{background:var(--t7)}
+.fd-tally .fd-tb i.when{background:var(--lv-when)}
+.fd-tally .fd-tb i.later{background:var(--lv-later)}
 .fd-tally .fd-tb i.maybe{background:var(--warn)}
 .fd-tally .fd-tb i.no{background:var(--line-2)}
 .fd-flash{outline:2px solid var(--accent);outline-offset:4px;border-radius:8px}
@@ -244,8 +244,8 @@
 @media (max-width:759.98px){
   .fd .fd-amt{font-size:22px}
   .fd .fd-hl-back{font-size:16px}
-  /* 指で押すものは、高さ44px以上 */
-  .fd .chip,.fd .fd-chip,.fd .mini,.fd .btn{min-height:44px}
+  /* 指で押すものは、高さ44px以上（表示の切りかえのボタンも。切りかえは横に送る行の中にあり、外へ広げた押せる範囲は行で切れるので、ボタンそのものを高くする） */
+  .fd .chip,.fd .fd-chip,.fd .mini,.fd .btn,.fd .seg button{min-height:44px}
   .fd .srcl{min-height:44px;padding:4px 10px}
   .fd .pf-bar .lnk,.fd .eyebrow .lnk{display:inline-flex;align-items:center;min-height:44px}
   .fd-apply .life button{min-height:44px;padding:6px 6px}

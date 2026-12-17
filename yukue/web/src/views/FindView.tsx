@@ -46,7 +46,7 @@ const WIDE = '(min-width:760px)';
 
 /**
  * 1行にたたむ案内の、開いているか。狭い画面でははじめはたたみ、広い画面でははじめから開いておく（押せば閉じる。
- * 押したあとは、その形のまま）。設定の案内（Invite）と、めやすの1行と印の見かた（MatchNote）
+ * 押したあとは、その形のまま）。設定の案内（Invite）と、狭い画面の、めやすの1行と印の見かた（MatchNote）
  */
 function useFold(): [boolean, () => void] {
   const wide = useMediaQuery(WIDE);
@@ -57,11 +57,28 @@ function useFold(): [boolean, () => void] {
 
 /**
  * 設定があるときの、めやすであることの1行と、理由の印の見かた。狭い画面では、最初の画面に制度のカードが見えるように、
- * 何を開くかを言う1行にたたむ（設定の案内と同じ形。押すと開く）
+ * 何を開くかを言う1行にたたむ（設定の案内と同じ形。押すと開く）。広い画面では、たたまずにそのまま出す
+ * （開け閉めのボタンを置くと、同じ印の付いた、めやすの1行とまぎれるので）
  */
 function MatchNote() {
+  const wide = useMediaQuery(WIDE);
   const [open, toggle] = useFold();
   const id = useId();
+  const note = (
+    <>
+      <p className="fd-note">
+        <Ic name="law" />
+        <span>{MATCH_NOTE}</span>
+      </p>
+      <CheckLegend />
+    </>
+  );
+  if (wide)
+    return (
+      <div className="fd-notef">
+        <div className="fd-notef-b">{note}</div>
+      </div>
+    );
   return (
     <div className="fd-notef">
       <button className="fd-notef-t" type="button" aria-expanded={open} aria-controls={id} onClick={toggle}>
@@ -70,11 +87,7 @@ function MatchNote() {
         <Ic name="chev" />
       </button>
       <div className="fd-notef-b" id={id} hidden={!open}>
-        <p className="fd-note">
-          <Ic name="law" />
-          <span>{MATCH_NOTE}</span>
-        </p>
-        <CheckLegend />
+        {note}
       </div>
     </div>
   );

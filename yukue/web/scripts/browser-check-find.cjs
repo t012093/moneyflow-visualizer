@@ -23,7 +23,7 @@
  *     1440px でははじめから開いている（押すとたためる）
  *   ・例でためす（会社員）：並べ方（段階 → 締切の近い順 → 受付が終わったものは、その段階の後ろ → データの順）、
  *     段階ごとの数（合計・カードの印と同じ、0件の段階は押せない）、キーボードで段階を絞る（押した状態・読み上げの文）、
- *     めやすの1行は1回だけ（印の見かたといっしょに、390px では1行にたたみ、1440px でははじめから開いている）、締切の札（あとN日・14日以内は目立たせる・過ぎたら「締切を過ぎました」）、
+ *     めやすの1行は1回だけ（印の見かたといっしょに、390px では1行にたたみ、1440px ではたたまずに出す。開け閉めのボタンは置かない）、締切の札（あとN日・14日以内は目立たせる・過ぎたら「締切を過ぎました」）、
  *     受付が終わった制度に申請の準備・締切のウォッチを出さない、締切のウォッチ（押した状態・保存）、
  *     カードの理由は3つまで（残りは開く）、たたんだ中身（1つだけ開く・aria-controls の先がある・もう一度押すと閉じる）
  *   ・例でためす（事業主）・従業員の数を消す：「答えると分かること」はまだの項目だけ。押すとマイページのその項目にフォーカス
@@ -446,7 +446,8 @@ async function run() {
       check(where, 'もう一度押すと、すべてにもどる', (await page.locator('#v-find .fd-chips button.all').getAttribute('aria-pressed')) === 'true' && (await count('#v-find details.more')) === (counts.no ? 1 : 0), undefined);
       check(where, 'めやすの1行は、一覧の上に1回だけ', (await count('#v-find .fd-note')) === 1 && (await text('#v-find .fd-note')).includes('担当の窓口が決めます'), undefined);
       // 設定があるとき、めやすの1行と印の見かたは、狭い画面（760px 未満）では、何を開くかを言う1行にたたんである（最初の画面に制度のカードが
-      // 見えるように。設定の案内と同じ形。押すと開く）。広い画面では、はじめから開いている
+      // 見えるように。設定の案内と同じ形。押すと開く）。広い画面では、たたまずにそのまま出す（開け閉めのボタンは置かない。
+      // 同じ印の付いたボタンが、めやすの1行のすぐ上に並んで、どちらが文か分からなくなっていた）
       const noteT = page.locator('#v-find .fd-notef-t');
       const note0 = (await noteT.count())
         ? {
@@ -464,7 +465,23 @@ async function run() {
           check(where, '設定があるとき：たたんだ1行を押すと、めやすの1行と印の見かたが出る', (await noteT.getAttribute('aria-expanded')) === 'true' && (await page.locator('#v-find .fd-notef-b .fd-note').isVisible()) && (await page.locator('#v-find .fd-notef-b .fd-legend').isVisible()), undefined);
           await noteT.click();
         }
-      } else check(where, '設定があるとき：広い画面では、めやすの1行と印の見かたは、はじめから開いている', note0.n === 1 && note0.expanded === 'true' && note0.body && note0.inside === 2, note0);
+      } else {
+        const wideNote = await page.evaluate(() => {
+          const box = document.querySelector('#v-find .fd-notef');
+          const shown = e => !!e && e.getClientRects().length > 0;
+          return box
+            ? {
+                toggles: box.querySelectorAll('button').length,
+                note: shown(box.querySelector('.fd-note')),
+                legend: shown(box.querySelector('.fd-legend')),
+                hidden: box.querySelectorAll('[hidden]').length,
+                // 法令の印（めやすの1行の頭）は、1つだけ
+                marks: box.querySelectorAll('.fd-note > .ic').length + [...box.children].filter(c => c.matches('.ic')).length
+              }
+            : null;
+        });
+        check(where, '設定があるとき：広い画面では、めやすの1行と印の見かたを、たたまずに出す（開け閉めのボタンを置かない）', note0.n === 0 && !!wideNote && wideNote.toggles === 0 && wideNote.note && wideNote.legend && wideNote.hidden === 0 && wideNote.marks === 1, { note0, wideNote });
+      }
       // 締切の札（対象外の見込みの制度も見るので、たたんだ一覧を開く）
       if (counts.no) await page.click('#v-find details.more summary');
       const dues = await page.evaluate(() =>

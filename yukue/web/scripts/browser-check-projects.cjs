@@ -1941,6 +1941,55 @@ async function run() {
     await context.close();
   }
 
+  /*
+   * ---------- 用語の説明：画面の下のほうにあることばを指で押しても、説明の吹き出しはことばを隠さない（320×640 と 390×844） ----------
+   * 下に入らないときは、ことばの上に出す。吹き出しは画面の中で、ことばの四角と重ならない
+   */
+  for (const [width, height] of [[320, 640], [390, 844]]) {
+    for (const scheme of SCHEMES) {
+      const where = `用語の説明/${width}x${height}/${scheme}`;
+      console.log(`\n== ${where} ==`);
+      const context = await browser.newContext({ viewport: { width, height }, colorScheme: scheme, deviceScaleFactor: 1, locale: 'ja-JP', hasTouch: true });
+      await context.route('**/*', route => (route.request().url().startsWith(BASE) ? route.continue() : route.abort()));
+      const page = await context.newPage();
+      const errors = [];
+      page.on('pageerror', e => errors.push('pageerror: ' + String(e)));
+      // 一覧の「主要経費別の…」の見出しのことば（ページの中ほどにあり、画面の下のほうまで送れる）
+      await page.goto(BASE + '#projects');
+      await page.waitForSelector('#pjRankCH .pj-term');
+      await fontsSettled(page);
+      for (const sel of ['#pjRankCH .pj-term']) {
+        const term = page.locator(sel).first();
+        // ことばの下端を、下のタブのすぐ上（タブが無ければ画面の下端の少し上）に来るまでページを送る
+        await term.evaluate(el => {
+          const tab = document.querySelector('.tabbar');
+          const floor = tab && tab.getClientRects().length ? tab.getBoundingClientRect().top : innerHeight;
+          window.scrollBy(0, el.getBoundingClientRect().bottom - (floor - 12));
+        });
+        await term.tap();
+        await page.evaluate(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))));
+        const m = await term.evaluate(el => {
+          const tip = document.querySelector('.tip');
+          const w = el.getBoundingClientRect();
+          const t = tip && !tip.hidden ? tip.getBoundingClientRect() : null;
+          const r4 = q => q && { top: Math.round(q.top), bottom: Math.round(q.bottom), left: Math.round(q.left), right: Math.round(q.right) };
+          return {
+            word: r4(w),
+            tip: r4(t),
+            text: tip ? tip.querySelector('b').textContent : null,
+            overlap: !!t && t.top < w.bottom - 0.5 && t.bottom > w.top + 0.5 && t.left < w.right - 0.5 && t.right > w.left + 0.5,
+            inView: !!t && t.top >= 0 && t.bottom <= innerHeight && t.left >= 0 && t.right <= innerWidth,
+            nearBottom: w.bottom > innerHeight / 2
+          };
+        });
+        check(where, `用語の説明（${(await term.innerText()).trim()}）：画面の下のほうのことばを押すと、説明は画面の中に出て、ことばを隠さない`, m.nearBottom && !!m.tip && m.inView && !m.overlap, m);
+        await page.keyboard.press('Escape');
+      }
+      check(where, 'コンソールのエラーがない', errors.length === 0, errors.slice(0, 5));
+      await context.close();
+    }
+  }
+
   /* ---------- ほかの幅 ---------- */
   {
     const pages = ['projects', 'projects/tab=payees', 'projects/' + paramsArg({ m: ministryRank[0].id }), 'project/000001', 'payee/' + corps[0].id];

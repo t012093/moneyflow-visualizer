@@ -211,6 +211,31 @@ const nodeHits = page =>
     return out;
   });
 
+/**
+ * 全体の図の項目の、押せる範囲（rect.hit）と、描いたもの（柱と、ラベルの字の箱）の上端と下端（図の座標）。列（柱の x）ごとに、上から
+ */
+const nodeFrames = page =>
+  page.evaluate(() => {
+    const cols = new Map();
+    for (const g of document.querySelectorAll('#v-flow svg.fl g.nd')) {
+      const hit = g.querySelector('rect.hit');
+      const bar = g.querySelector('rect.bar');
+      const lab = g.querySelector('text.lab');
+      const at = (e, k) => Number(e.getAttribute(k));
+      let top = at(bar, 'y');
+      let bottom = top + at(bar, 'height');
+      if (lab) {
+        const b = lab.getBBox();
+        top = Math.min(top, b.y);
+        bottom = Math.max(bottom, b.y + b.height);
+      }
+      const x = bar.getAttribute('x');
+      if (!cols.has(x)) cols.set(x, []);
+      cols.get(x).push({ name: (g.getAttribute('aria-label') || '').split(' ')[0], hit: [at(hit, 'y'), at(hit, 'y') + at(hit, 'height')], drawn: [top, bottom] });
+    }
+    return [...cols.values()].map(c => c.sort((a, b) => a.hit[0] - b.hit[0]));
+  });
+
 /** えらんだあとの画面：アドレス、全体の図か、えらんだ項目の名前（図の下）と説明の見出し */
 const pickedState = page =>
   page.evaluate(() => ({
@@ -638,7 +663,8 @@ async function run() {
   }
 
   // 全体の図の小さい項目（指で押す画面、320px と 390px）：図の柱の押せる範囲を elementFromPoint ではかる（となりの項目と重ならない
-  // いちばん大きい範囲。44px に足りない項目がある）。44px に足りない項目は、どれも、図の見出しの「表」から1回で開ける表の行（44px以上）
+  // いちばん大きい範囲。44px に足りない項目がある）。小さい項目（押せる範囲が 44px に足りないか、描いたもの（柱とラベル）が 44px より
+  // 低いもの。すきまをもらって 44px になった項目も、描いたものは小さい）は、どれも、図の見出しの「表」から1回で開ける表の行（44px以上）
   // からもえらべ、えらぶと柱を押したときとまったく同じになる（1回目はえらぶ、2回目は内訳のある分野なら内訳を開く）。
   // 分野は、図の下の色のボタンからも同じ
   {
@@ -655,8 +681,30 @@ async function run() {
       const hits = await nodeHits(page);
       report.push(`${where}：押せる範囲の高さ ${hits.map(x => `${x.label.split(' ')[0]} ${x.h}px`).join('、')}`);
       check(where, '押せる範囲：どの項目も、柱のまとまりの真ん中を押すとその項目に当たる', hits.length === rootNodes && hits.every(x => x.h > 0), hits.filter(x => !x.h));
-      const small = hits.filter(x => x.h < 44).map(x => itemOfLabel(x.label));
-      check(where, '44px に足りない項目は、データの項目', small.length > 0 && small.every(Boolean), hits.filter(x => x.h < 44).map(x => x.label));
+      const short = hits.filter(x => x.h < 44).map(x => itemOfLabel(x.label));
+      check(where, '44px に足りない項目は、データの項目', short.length > 0 && short.every(Boolean), hits.filter(x => x.h < 44).map(x => x.label));
+      const frames = await nodeFrames(page);
+      const drawnSmall = new Set(frames.flat().filter(f => f.drawn[1] - f.drawn[0] < 44).map(f => f.name));
+      const small = hits.filter(x => x.h < 44 || drawnSmall.has(x.label.split(' ')[0])).map(x => itemOfLabel(x.label));
+      report.push(`${where}：表と色のボタンからも確かめる小さい項目 ${small.map(x => (x ? x.name : '?')).join('、')}`);
+      // 44px に足りない項目と、すきまの向こうの 44px より大きいとなりが接するところは、となりの描いたもの（柱とラベル）のすぐそば
+      // （となりは、44px を割らないぶんだけ、すきまをゆずる：lib/flowLayout.ts の hitRangesOf。真ん中で分けると、となりの側に
+      // すきまの半分（5px ほど）が残る。わくはラベルの行の高さで決まり、字の箱より少し大きいので、2px までは見のがす）
+      const pairs = [];
+      const spare = [];
+      for (const col of frames) {
+        for (let j = 0; j + 1 < col.length; j++) {
+          const [a, b] = [col[j], col[j + 1]];
+          if (Math.abs(a.hit[1] - b.hit[0]) > 0.2 || a.drawn[1] >= b.drawn[0]) continue;
+          const [ha, hb, cut] = [a.hit[1] - a.hit[0], b.hit[1] - b.hit[0], a.hit[1]];
+          const left = ha < 43.9 && hb > 44.1 ? b.drawn[0] - cut : hb < 43.9 && ha > 44.1 ? cut - a.drawn[1] : null;
+          if (left == null) continue;
+          pairs.push(`${a.name}／${b.name}`);
+          if (left > 2) spare.push(`${a.name} ${ha.toFixed(1)}px／${b.name} ${hb.toFixed(1)}px：となりの側に ${left.toFixed(1)}px 残る`);
+        }
+      }
+      report.push(`${where}：44px に足りない項目と 44px より大きいとなりの組 ${pairs.join('、') || 'なし'}`);
+      check(where, '44px に足りない項目は、となりが 44px を割らないぶん、すきまを多くもらう', spare.length === 0, spare);
       /** 押して、そのあとのアドレスになるまで待ち、画面を読む（2回目に押しても変わらない項目は、そのまま読む） */
       const pressTwice = async (locate, it) => {
         await locate().click();

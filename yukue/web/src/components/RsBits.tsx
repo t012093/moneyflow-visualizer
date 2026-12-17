@@ -72,11 +72,11 @@ export function Bar({ parts, className }: { parts: readonly BarPart[]; className
   );
 }
 
-/** 一般会計と特別会計の色（府省の横棒、事業の行、事業の予算の内訳でそろえる） */
-export const ACCOUNT_COLOR = { general: 'var(--accent-solid)', special: 'var(--t4)' } as const;
+/** 一般会計と特別会計の色（府省の横棒、事業の行、事業の予算の内訳でそろえる。分野の色は使わない：styles.css の --acct-sp） */
+export const ACCOUNT_COLOR = { general: 'var(--accent-solid)', special: 'var(--acct-sp)' } as const;
 
-/** 支出先の色（色の番号 1〜5。0 は「そのほか」） */
-export const payeeColor = (n: number): string => (n >= 1 && n <= 5 ? `var(--t${n})` : 'var(--t0)');
+/** 支出先の色（色の番号 1〜5。0 は「そのほか」。分野の色とは別の組：styles.css の --pr1〜--pr5・--pr0） */
+export const payeeColor = (n: number): string => (n >= 1 && n <= 5 ? `var(--pr${n})` : 'var(--pr0)');
 
 /* ---------- たたんだ文 ---------- */
 
@@ -260,13 +260,13 @@ export function Term({ term, values, children }: { term: TermKey; values?: reado
   const word = TERMS[term].word;
   const frame = useRef(0);
   useEffect(() => () => cancelAnimationFrame(frame.current), []);
-  // フォーカスや押したときは、ことばのすぐ下に出す。
+  // フォーカスや押したときは、ことばのすぐ下に出す（画面の下のほうで入らなければ、ことばの上に。ことばは隠さない）。
   // 画面の外のことばにフォーカスが来るとページが動き、その知らせ（scroll）は次の描画で届いて吹き出しを消すので、知らせが済んでから出す
   const near = (el: HTMLElement): void => {
     cancelAnimationFrame(frame.current);
     frame.current = requestAnimationFrame(() => {
       const r = el.getBoundingClientRect();
-      showTip({ clientX: r.left, clientY: r.bottom }, word, text);
+      showTip({ clientX: r.left, clientY: r.bottom, anchorTop: r.top }, word, text);
     });
   };
   const away = (): void => {

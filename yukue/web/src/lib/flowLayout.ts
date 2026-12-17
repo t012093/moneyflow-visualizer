@@ -22,7 +22,8 @@
  *
  * 押せる範囲（どの図のどの列も同じ決まり。hitOf）：項目のわく（内訳の列は上のわく。ほかの列は柱とラベルをおおう高さ）を、
  * となりのわくとのすきまの真ん中まで広げたもの。となりの項目の押せる範囲とは重ならず、あいだに押しても何も当たらないすきまを残さない。
- * 列のはしの項目は、外側があいていれば 44px になるまで広げる
+ * 列のはしの項目は、外側があいていれば 44px になるまで広げる。44px に足りない項目は、すきまの向こうのとなりが 44px 以上を保てるぶんだけ、
+ * すきまを多くもらう（44px まで）
  */
 import { textWidth } from './format.ts';
 import type { FlowLink, FlowModel, FlowNode } from './flowModel.ts';
@@ -72,7 +73,7 @@ export interface LaidNode {
   side: Side;
   /** 一般会計の柱にはラベルがない */
   label: LaidLabel | null;
-  /** 押せる範囲（四角とラベルをおおい、となりの項目の押せる範囲とのすきまの真ん中まで。hitOf） */
+  /** 押せる範囲（四角とラベルをおおい、となりの項目の押せる範囲とのすきままで。ふつうは真ん中で接する。hitOf） */
   hit: { x: number; y: number; w: number; h: number };
   /** 「内訳に進める」しるしの path。なければ null */
   chevron: string | null;
@@ -139,33 +140,56 @@ export const HIT_TOP = 16;
 export const HIT_TOUCH = 44;
 
 /**
- * 項目の押せる範囲（縦）。同じ列のわく（slots：並び順の、上端と下端）から決める。
+ * 項目の押せる範囲（縦）。同じ列のわく（slots：並び順の、上端と下端）から、列のすべての項目の分をまとめて決める。
  *   ・となりのわくとのあいだにすきまがあれば、すきまの真ん中まで広げる（となりの押せる範囲とは、そこで接して、重ならない）
  *   ・わくどうしが重なっていれば（細い項目が続くところで、ラベルの高さが柱のあいだより大きいとき）、自分のわくのまま
  *     （柱とラベルは、いつも自分の押せる範囲に入る。重なったところは、あとに描く項目が上になる）
  *   ・列のはし（いちばん上と下）は、外側があいていれば、高さが HIT_TOUCH になるまで外へ広げる（lo と hi は越えない）
+ *   ・そのうえで、HIT_TOUCH に足りない項目は、すきまの向こうのとなりが HIT_TOUCH 以上のままでいられるぶんだけ、
+ *     接するところを相手の側へずらして、すきまを多くもらう（HIT_TOUCH まで。相手のわくには入らない）。
+ *     どちらも足りないときは、真ん中のまま。上のすきまから順に決める
  */
+export function hitRangesOf(slots: readonly { top: number; bottom: number }[], lo: number, hi: number): { y: number; h: number }[] {
+  const n = slots.length;
+  const tops = slots.map((s, j) => (j > 0 ? Math.min(s.top, (slots[j - 1]!.bottom + s.top) / 2) : s.top));
+  const bottoms = slots.map((s, j) => (j < n - 1 ? Math.max(s.bottom, (s.bottom + slots[j + 1]!.top) / 2) : s.bottom));
+  // 列のはし：外へ広げる。列に1つだけなら、上下に半分ずつ。はしに着いたら、のこりは反対の側へ
+  for (const j of n === 1 ? [0] : n > 1 ? [0, n - 1] : []) {
+    const first = j === 0;
+    const last = j === n - 1;
+    let short = Math.max(0, HIT_TOUCH - (bottoms[j]! - tops[j]!));
+    if (short > 0 && first && last) {
+      const up = Math.min(short / 2, Math.max(0, tops[j]! - lo));
+      tops[j] = tops[j]! - up;
+      short -= up;
+    }
+    if (short > 0 && last) {
+      const down = Math.min(short, Math.max(0, hi - bottoms[j]!));
+      bottoms[j] = bottoms[j]! + down;
+      short -= down;
+    }
+    if (short > 0 && first) tops[j] = tops[j]! - Math.min(short, Math.max(0, tops[j]! - lo));
+  }
+  // すきまの譲り合い：足りない側へ、接するところをずらす
+  for (let j = 0; j + 1 < n; j++) {
+    const a = slots[j]!;
+    const b = slots[j + 1]!;
+    if (a.bottom >= b.top) continue;
+    const cut = bottoms[j]!;
+    const ha = cut - tops[j]!;
+    const hb = bottoms[j + 1]! - cut;
+    let moved = cut;
+    if (ha < HIT_TOUCH && hb > HIT_TOUCH) moved = cut + Math.min(HIT_TOUCH - ha, hb - HIT_TOUCH, b.top - cut);
+    else if (hb < HIT_TOUCH && ha > HIT_TOUCH) moved = cut - Math.min(HIT_TOUCH - hb, ha - HIT_TOUCH, cut - a.bottom);
+    bottoms[j] = moved;
+    tops[j + 1] = moved;
+  }
+  return slots.map((_, j) => ({ y: tops[j]!, h: bottoms[j]! - tops[j]! }));
+}
+
+/** 1つの項目の押せる範囲（縦）。hitRangesOf の j 番目 */
 export function hitOf(slots: readonly { top: number; bottom: number }[], j: number, lo: number, hi: number): { y: number; h: number } {
-  const s = slots[j];
-  if (!s) return { y: 0, h: 0 };
-  const prev = slots[j - 1];
-  const next = slots[j + 1];
-  let top = prev ? Math.min(s.top, (prev.bottom + s.top) / 2) : s.top;
-  let bottom = next ? Math.max(s.bottom, (s.bottom + next.top) / 2) : s.bottom;
-  let short = Math.max(0, HIT_TOUCH - (bottom - top));
-  // 列に1つだけなら、上下に半分ずつ。はしに着いたら、のこりは反対の側へ
-  if (short > 0 && !prev && !next) {
-    const up = Math.min(short / 2, Math.max(0, top - lo));
-    top -= up;
-    short -= up;
-  }
-  if (short > 0 && !next) {
-    const down = Math.min(short, Math.max(0, hi - bottom));
-    bottom += down;
-    short -= down;
-  }
-  if (short > 0 && !prev) top -= Math.min(short, Math.max(0, top - lo));
-  return { y: top, h: bottom - top };
+  return hitRangesOf(slots, lo, hi)[j] ?? { y: 0, h: 0 };
 }
 
 /** 帯の形。太さが 4px を超える帯は、上下に 0.75px のすきまを空ける */
@@ -495,7 +519,8 @@ export function layoutFlow(model: FlowModel, containerWidth: number, options: La
       const half = labelHalfOf(linesOf(nd, ci));
       return { top: Math.min(p.y, y - half, mid - 11), bottom: Math.max(p.y + p.h, y + half, mid + 11) };
     });
-    const slotHit = (j: number): { y: number; h: number } => hitOf(slots, j, HIT_TOP, height);
+    const hits = hitRangesOf(slots, HIT_TOP, height);
+    const slotHit = (j: number): { y: number; h: number } => hits[j] ?? { y: 0, h: 0 };
 
     placed.forEach(({ nd, p }, j) => {
       const isPool = nd.kind === 'pool';
