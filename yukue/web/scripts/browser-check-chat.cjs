@@ -46,6 +46,7 @@ const net = require('net');
 const os = require('os');
 const path = require('path');
 const faces = require('./lib/faces.cjs');
+const cases = require('./lib/cases.cjs');
 
 const WEB = path.join(__dirname, '..');
 const SERVER = path.join(WEB, '../server');
@@ -255,6 +256,7 @@ async function run() {
     await browser.close();
   }
   F.report();
+  cases.report();
   console.log('\n---- まとめ ----');
   for (const s of summary)
     console.log(
@@ -356,16 +358,17 @@ async function runOne(browser, c, size, scheme, where) {
     blocked.add(url);
     return route.abort();
   });
-  const page = await context.newPage();
+  let page = await context.newPage();
+  const mainPage = page;
   const errors = [];
   const expected = [];
   const chatCalls = [];
   const healthCalls = [];
-  page.on('request', r => {
+  const onRequest = r => {
     if (r.url().endsWith('/api/chat') && r.method() === 'POST') chatCalls.push(r.url());
     if (r.url().endsWith('/healthz')) healthCalls.push(r.url());
-  });
-  page.on('console', m => {
+  };
+  const onConsole = m => {
     if (m.type() !== 'error' && m.type() !== 'warning') return;
     const url = m.location().url || '';
     if (m.type() === 'error' && blocked.has(url)) {
@@ -379,8 +382,44 @@ async function runOne(browser, c, size, scheme, where) {
       return;
     }
     errors.push(`${m.type()}: ${m.text()} ${url}`);
-  });
-  page.on('pageerror', e => errors.push('pageerror: ' + String(e)));
+  };
+  const onError = e => errors.push('pageerror: ' + String(e));
+  const listen = p => {
+    p.on('request', onRequest);
+    p.on('console', onConsole);
+    p.on('pageerror', onError);
+  };
+  listen(page);
+  /**
+   * 作った場合（scripts/lib/cases.cjs）：files（data/ からの道 → 中身）を、その中身で答える文脈を開き、page をそのページにする
+   * （大きさ・色・通す場所・保存した中身は、この文脈と同じ）。ホームを開いたところから始める。返す関数で閉じて、もとのページに戻す
+   */
+  const useCase = async files => {
+    const ctx = await browser.newContext({
+      viewport: { width: size.width, height: size.height },
+      colorScheme: scheme,
+      deviceScaleFactor: 1,
+      locale: 'ja-JP',
+      permissions: ['clipboard-read', 'clipboard-write'],
+      storageState: await context.storageState()
+    });
+    await ctx.route('**/*', route => {
+      const url = route.request().url();
+      const file = url.startsWith(BASE) ? cases.fileOf(BASE, url) : null;
+      if (file != null && Object.prototype.hasOwnProperty.call(files, file)) return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(files[file]) });
+      if (allowed.some(a => url.startsWith(a))) return route.continue();
+      blocked.add(url);
+      return route.abort();
+    });
+    page = await ctx.newPage();
+    listen(page);
+    await page.goto(BASE + '#home');
+    await page.waitForSelector('section.view[data-view="home"]');
+    return async () => {
+      await ctx.close();
+      page = mainPage;
+    };
+  };
 
   const overlay = size.width < 920;
   const shot = async (name, full = false) => {
@@ -704,9 +743,14 @@ async function runOne(browser, c, size, scheme, where) {
      * 閣議の案件のうち、題に「」のあるもの（いまのデータでは3件）を、1440px・ライトではどれも、ほかでは1件だけ聞く
      */
     {
-      const items = JSON.parse(fs.readFileSync(path.join(WEB, 'public/data/updates/latest.json'), 'utf8')).items;
-      const quotedCabinet = items.filter(u => !u.noise && u.sourceId === 'kakugi' && /「[^」]*」/.test(u.title));
-      if (!quotedCabinet.length) skip(where, 'かんたん応答：題に「」の入った閣議の案件', 'データに、題に「」の入った閣議の案件（ふだん外す発表を除く）が無い');
+      const updates = JSON.parse(fs.readFileSync(path.join(WEB, 'public/data/updates/latest.json'), 'utf8'));
+      const items = updates.items;
+      const quotedReal = cases.reals(items.filter(u => !u.noise && u.sourceId === 'kakugi' && /「[^」]*」/.test(u.title)));
+      // データに無ければ、閣議の実際の案件を写して、題に「」のある形にしたもので聞く（cases.cjs の quotedKakugi。作った場合の文脈）
+      const quotedC = quotedReal.length ? null : cases.quotedKakugi({ updates });
+      const quotedCabinet = quotedC ? [quotedC.item] : quotedReal;
+      cases.ran(where, 'かんたん応答：題に「」の入った閣議の案件', quotedCabinet[0], 'データに、題に「」の入った閣議の案件（ふだん外す発表を除く）が無い', quotedC && quotedC.from);
+      const quotedBack = quotedC ? await useCase(quotedC.files) : null;
       for (const u of size.name === '1440' && scheme === 'light' ? quotedCabinet : quotedCabinet.slice(0, 1)) {
         await ask(`「${u.title}」をわかりやすく説明して`);
         await idle();
@@ -715,6 +759,7 @@ async function runOne(browser, c, size, scheme, where) {
         const acts = await inLast('.ch-acts .act').allInnerTexts();
         check(where, `かんたん応答：題に「」の入った閣議の案件を、題で聞くと答えて開く（${u.id}）`, a.includes(u.summary || u.title) && !a.includes('かんたん応答は、決まった規則で') && acts.includes('この動きを開く') && (await hash()) === '#updates/' + u.id, { a: a.slice(0, 120), acts, hash: await hash() });
       }
+      if (quotedBack) await quotedBack();
     }
     /*
      * 日本語入力で、変換を確定する Enter は送らない（届き方はブラウザーでちがう。src/lib/ime.ts）。入力方法は Chromium の IME の命令
@@ -896,8 +941,29 @@ async function runOne(browser, c, size, scheme, where) {
         others.every(x => calls.t.split('\n').some(l => l.startsWith(`${x.word}：`) && l.includes(x.name))) && calls.t.includes(`通年で受け付ける制度が${all.filter(x => x.word === '通年').length}件あります。`),
         { others, t: calls.t }
       );
-      if (!jgLine) skip(where, 'かんたん応答：受付中の補助金（Jグランツ）の数とボタン', '受付中の補助金（Jグランツ）が0件');
-      else {
+      // 受付中の補助金（Jグランツ）が無ければ、実際の補助金を2つ写して受付中にし（cases.cjs の openGrant。地域とことばで絞れるように2つ）、
+      // 作ったものを足したJグランツのファイルで答える文脈で、もう一度聞く
+      let jgCalls = calls;
+      let jgL = jgLine;
+      let jgBack = null;
+      let jgMade = null;
+      if (!cases.real(jgLine)) {
+        const jgrants = dataJson('programs/jgrants.json') || { items: [] };
+        // データの日（画面の時計の日。日本時間）
+        const pinDay = new Date((pinOf() ?? Date.now()) + 9 * HOUR_MS).toISOString().slice(0, 10);
+        const g0 = cases.openGrant({ jgrants, programs: progs }, pinDay);
+        const g1 = cases.openGrant({ jgrants: g0.files['programs/jgrants.json'], programs: progs }, pinDay, 1);
+        jgMade = { item: g0.item, from: `${g0.from}・${g1.from}`, files: g1.files };
+        jgBack = await useCase(jgMade.files);
+        await visit('home', 'ホーム');
+        jgCalls = await asked('いま受付中の補助金は？');
+        jgL = /受付中の補助金（Jグランツ）は([\d,]+)件です。/.exec(jgCalls.t);
+      }
+      cases.ran(where, 'かんたん応答：受付中の補助金（Jグランツ）の数とボタン', jgMade ? jgMade.item : { id: jgLine ? `${jgLine[1]}件` : '-' }, '受付中の補助金（Jグランツ）が0件', jgMade && jgMade.from);
+      check(where, 'かんたん応答「いま受付中の補助金は？」：受付中の補助金（Jグランツ）の数を言う（無ければ作る）', !!jgL, jgCalls.t.slice(0, 200));
+      if (jgL) {
+        const calls = jgCalls;
+        const jgLine = jgL;
         check(where, 'かんたん応答：受付中の補助金（Jグランツ）は、数と、その一覧を開くボタン', calls.acts.includes('受付中の補助金（Jグランツ）を表示'), calls.acts);
         await lastMsg().locator('.ch-acts .act', { hasText: '受付中の補助金（Jグランツ）を表示' }).click().catch(() => undefined);
         await page.waitForFunction(() => (document.querySelector('#v-find .seg[aria-label="表示する制度"] button[aria-pressed="true"]') || {}).textContent === '受付中の補助金（Jグランツ）', null, { timeout: 5000 }).catch(() => undefined);
@@ -935,6 +1001,7 @@ async function runOne(browser, c, size, scheme, where) {
         );
         await shot('chat-calls-jg-unfiltered');
       }
+      if (jgBack) await jgBack();
 
       // 持続化補助金はまだ申し込める？：その制度のカードの「受付」と同じ文
       const jz = await asked('持続化補助金はまだ申し込める？');
@@ -1312,19 +1379,34 @@ async function runOne(browser, c, size, scheme, where) {
      * データの段階の呼び名で言い、決める前の段階（検討・意見募集）は言わない（どの案件も見るのは 1440px・ライトだけ。ほかは1件）
      */
     {
-      const items = JSON.parse(fs.readFileSync(path.join(WEB, 'public/data/updates/latest.json'), 'utf8')).items;
-      const bare = items.find(u => !u.noise && u.type === 'system' && !u.stage && !u.qa);
+      const updates = JSON.parse(fs.readFileSync(path.join(WEB, 'public/data/updates/latest.json'), 'utf8'));
+      const items = updates.items;
+      const bareReal = cases.real(items.find(u => !u.noise && u.type === 'system' && !u.stage && !u.qa));
       // 題に「」がある閣議の案件は、上の確かめ（題に「」の入った閣議の案件）で聞いているので、ここでは除く
-      const cabinet = items.filter(u => !u.noise && u.sourceId === 'kakugi' && u.type === 'system' && /^\d+月\d+日の閣議で(決定|了解)されました。/.test(u.summary) && !/[「」]/.test(u.title));
-      if (!bare) skip(where, 'かんたん応答：段階の無い制度の発表', 'データに、段階の無い制度の発表（ふだん外す発表を除く）が無い');
-      else {
+      const cabinetReal = cases.reals(items.filter(u => !u.noise && u.sourceId === 'kakugi' && u.type === 'system' && /^\d+月\d+日の閣議で(決定|了解)されました。/.test(u.summary) && !/[「」]/.test(u.title)));
+      // データに無い種類は、実際の動きを写して作り（cases.cjs の bareSystem・decidedKakugi）、作ったものを足した動きのファイルで答える文脈で聞く
+      let upd = updates;
+      const made = [];
+      const build = fn => {
+        const b = fn({ updates: upd });
+        upd = b.files['updates/latest.json'];
+        made.push(b);
+        return b;
+      };
+      const bareC = bareReal ? null : build(d => cases.bareSystem(d));
+      const cabinetC = cabinetReal.length ? null : build(d => cases.decidedKakugi(d));
+      const bare = bareC ? bareC.item : bareReal;
+      const cabinet = cabinetC ? [cabinetC.item] : cabinetReal;
+      cases.ran(where, 'かんたん応答：段階の無い制度の発表', bare, 'データに、段階の無い制度の発表（ふだん外す発表を除く）が無い', bareC && bareC.from);
+      cases.ran(where, 'かんたん応答：閣議で決めた制度の案件の段階', cabinet[0], 'データに、閣議で決めた・了解した制度の案件（ふだん外す発表を除く）が無い', cabinetC && cabinetC.from);
+      const stageBack = made.length ? await useCase({ 'updates/latest.json': upd }) : null;
+      {
         await ask(`「${bare.title}」をわかりやすく説明して`);
         await idle();
         const a = await lastMsg().innerText();
         check(where, 'かんたん応答：段階の無い制度の発表には、段階を言わない（「いまの段階は」も空のかっこも無い）', a.includes(bare.summary || bare.title) && !a.includes('段階') && !/（）|「」/.test(a), a.slice(0, 200));
       }
-      if (!cabinet.length) skip(where, 'かんたん応答：閣議で決めた制度の案件の段階', 'データに、閣議で決めた・了解した制度の案件（ふだん外す発表を除く）が無い');
-      else {
+      {
         const said = [];
         for (const u of size.name === '1440' && scheme === 'light' ? cabinet : cabinet.slice(0, 1)) {
           await ask(`「${u.title}」をわかりやすく説明して`);
@@ -1335,9 +1417,10 @@ async function runOne(browser, c, size, scheme, where) {
         }
         // 属する案件がその段階にまだ着いていなければ「…に向けて進行中」（lib/updates.ts の updateStage。政策の動きの行と同じことば）
         const wrong = said.filter(s => !s.said || (s.said !== s.data && s.said !== `${s.data}に向けて進行中`) || /^(検討|意見募集)/.test(s.said));
-        check(where, `かんたん応答：閣議で決めた制度の案件の段階は、データの呼び名で、決める前の段階ではない（${said.length}件）`, wrong.length === 0, wrong);
+        check(where, `かんたん応答：閣議で決めた制度の案件の段階は、データの呼び名で、決める前の段階ではない（${said.length}件）`, said.length > 0 && wrong.length === 0, wrong);
       }
       await noOverflow('かんたん応答（動きの段階）');
+      if (stageBack) await stageBack();
     }
     /*
      * 手続きのことばだけ（「見直し」）で「…が決まったら教えて」と聞くと、どの案件の名前でもないので、案件は決めずに、そのことばで待ち受ける

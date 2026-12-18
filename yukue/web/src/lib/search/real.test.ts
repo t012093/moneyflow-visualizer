@@ -268,15 +268,28 @@ describe('実際のデータ：並び', () => {
   });
 
   it('当初予算が0の事業・支出額が0の支出先は、「0円」ではなく金額なしの言い方で返す', () => {
-    const zero = index.projects.find(p => p.id && p.n && p.b <= 0);
-    if (zero) {
-      const h = searchCorpus(corpora.projects!, parseQuery(zero.id), 1).hits[0]!;
+    // どちらも、データに無ければ、実際の事業・支出先を1つ写して金額を0にしたものを足して確かめる（id のはじめに「syn」）
+    let projectsC = corpora.projects!;
+    let zero = index.projects.find(p => p.id && p.n && p.b <= 0);
+    if (!zero) {
+      const src = index.projects.find(p => p.id && p.n)!;
+      zero = { ...src, id: `syn${src.id}`, b: 0 };
+      projectsC = projectsCorpus({ ...index, projects: [...index.projects, zero] });
+    }
+    {
+      const h = searchCorpus(projectsC, parseQuery(zero.id), 1).hits[0]!;
       expect(h).toMatchObject({ id: zero.id, noYen: '当初予算なし' });
       expect(h.yen).toBeUndefined();
     }
-    const none = payees.items.find(c => c.a <= 0);
-    if (none) {
-      const h = searchCorpus(corpora.payees!, parseQuery(none.id), 1).hits[0]!;
+    let payeesC = corpora.payees!;
+    let none = payees.items.find(c => c.a <= 0);
+    if (!none) {
+      const src = payees.items[0]!;
+      none = { ...src, id: `syn${src.id}`, a: 0 };
+      payeesC = payeesCorpus({ ...payees, items: [...payees.items, none] });
+    }
+    {
+      const h = searchCorpus(payeesC, parseQuery(none.id), 1).hits[0]!;
       expect(h).toMatchObject({ id: none.id, noYen: '金額の記載なし' });
     }
   });
@@ -342,13 +355,24 @@ describe('実際のデータ：並び', () => {
   });
 
   it('定例の発表（人事など）は、ことわらなければ出さず、数だけ返す', () => {
-    const noisy = model.updates.find(u => u.noise);
-    if (!noisy) return;
-    const word = noisy.title.slice(0, 8);
-    const plain = searchCorpus(corpora.updates!, parseQuery(word), 50);
-    const all = searchCorpus(corpora.updates!, parseQuery(word), 50, { noise: true });
-    expect(plain.hits.some(h => h.id === noisy.id)).toBe(false);
-    expect(all.hits.some(h => h.id === noisy.id)).toBe(true);
+    // データの日に定例の発表が無ければ（定型の扱いで、7日で一覧から外れる）、実際の動きを1つ写して定例の発表にしたものを足したデータで確かめる
+    // （制度とJグランツの補助金のまとまりの確かめと同じやり方。id は「syn:」、題は「確かめ用：」で始める）
+    let updates = corpora.updates!;
+    let noisy = model.updates.find(u => u.noise);
+    if (!noisy) {
+      const src = data.updates.items.find(u => !u.noise);
+      if (!src) throw new Error('動きが、データに1つもありません');
+      const item = { ...src, id: `syn:noise:${src.id}`, title: `確かめ用：${src.title}`, noise: true };
+      const m = buildModel({ ...data, updates: { ...data.updates, items: [...data.updates.items, item] } });
+      updates = modelCorpora(m, TODAY).updates!;
+      noisy = m.updates.find(u => u.id === item.id);
+    }
+    expect(noisy).toBeDefined();
+    const word = noisy!.title.slice(0, 8);
+    const plain = searchCorpus(updates, parseQuery(word), 50);
+    const all = searchCorpus(updates, parseQuery(word), 50, { noise: true });
+    expect(plain.hits.some(h => h.id === noisy!.id)).toBe(false);
+    expect(all.hits.some(h => h.id === noisy!.id)).toBe(true);
     expect(plain.hidden).toBeGreaterThan(0);
     expect(all.total).toBe(plain.total + plain.hidden);
   });

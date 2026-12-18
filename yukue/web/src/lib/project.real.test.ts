@@ -76,7 +76,9 @@ describe('シートの数字が合わない年度（実際のデータ）', () =
   });
 
   it('児童虐待防止対策費（006511）：令和7年度は執行率 77,644.3% と書かれていて、合わない。推移の目盛りは、その年度の執行額で決めない', () => {
+    // この事業の、この年度の書き方を見る確かめ（作りかえられない）。データから消えたら、黙って通さずに落とし、確かめを見直す
     const p = projects.find(x => x.id === '006511');
+    expect(p, '事業 006511 が、事業のデータ（rs/detail）に無い').toBeDefined();
     if (!p) return;
     const b = flowBars(p, payeeYear);
     expect(b).toMatchObject({ year: 2025, unreconciled: true, payees: { kind: 'unreconciled' } });

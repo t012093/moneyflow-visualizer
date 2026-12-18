@@ -64,6 +64,7 @@ const fs = require('fs');
 const path = require('path');
 const { dayGuard } = require('./day-guard.cjs');
 const faces = require('./lib/faces.cjs');
+const cases = require('./lib/cases.cjs');
 
 const BASE = process.env.YUKUE_URL || 'http://127.0.0.1:4173/';
 const SHOTS = process.env.YUKUE_SHOTS || '';
@@ -594,17 +595,19 @@ async function run() {
   const deepViews = [];
   if (data.rs && data.rs.projects.length) deepViews.push({ view: 'project', id: data.rs.projects[0].id, name: data.rs.projects[0].n, kind: '事業' });
   if (data.payees && data.payees.items.length) deepViews.push({ view: 'payee', id: data.payees.items[0].id, name: data.payees.items[0].n, kind: '支出先' });
-  // 確かめの「いま」は、データの日（pinOf）。日時の書かれていないデータだけのときは、実際の時計のまま（そう言う）
-  const pinned = pinOf(data);
-  const NOW_MS = pinned ?? Date.now();
+  // 確かめの「いま」は、データの日（pinOf）。日時の書かれていないデータだけのときは、始めたときの時計から（そう言う）。
+  // どちらでも、どの文脈にも画面の時計を入れる（時計を進めて数える確かめを、データにかかわらず見る。pinned は、いつも入っている）
+  const stamped = pinOf(data);
+  const pinned = stamped ?? Date.now();
+  const NOW_MS = pinned;
   const today = jst(new Date(NOW_MS).toISOString()).ymd;
   const visible = data.updates.items.filter(u => !u.noise);
   const noise = data.updates.items.length - visible.length;
   console.log(
     `data: updates ${data.updates.items.length}（noise ${noise}）, jgrants ${data.jgrants.items.length}, sources ${data.run ? data.run.sources.length : '-'}, today(JST) ${today}`
   );
-  if (pinned != null) console.log(`画面の時計は、データの日時に合わせます：${new Date(NOW_MS).toISOString()}（日本時間 ${today}。実際の日付は ${todayJst()}）`);
-  else console.log('！！ データに日時が無いので、画面の時計は実際の時計のままです（締切に頼る確かめは、実際の日付で決まります）');
+  if (stamped != null) console.log(`画面の時計は、データの日時に合わせます：${new Date(NOW_MS).toISOString()}（日本時間 ${today}。実際の日付は ${todayJst()}）`);
+  else console.log(`！！ データに日時が無いので、画面の時計は、始めたときの時計から進めます：${new Date(NOW_MS).toISOString()}（締切に頼る確かめは、実際の日付で決まります）`);
 
   const browser = await chromium.launch({ args: CHROMIUM_ARGS });
   if (CHROMIUM_ARGS.length) console.log(`Chromium に足した引数：${CHROMIUM_ARGS.join(' ')}`);
@@ -641,16 +644,21 @@ async function run() {
         blocked.add(url);
         return route.abort();
       });
-      const page = await context.newPage();
+      // 作った場合で確かめるあいだは、そのページになる（caseOf）。ほかのときは、この文脈のページ
+      let page = await context.newPage();
+      const mainPage = page;
       const errors = [];
       const blockedErrors = [];
-      page.on('console', m => {
-        if (m.type() !== 'error' && m.type() !== 'warning') return;
-        const url = m.location().url || '';
-        if (m.type() === 'error' && blocked.has(url)) blockedErrors.push(url);
-        else errors.push(`${m.type()}: ${m.text()} ${url}`);
-      });
-      page.on('pageerror', e => errors.push('pageerror: ' + String(e)));
+      const listen = p => {
+        p.on('console', m => {
+          if (m.type() !== 'error' && m.type() !== 'warning') return;
+          const url = m.location().url || '';
+          if (m.type() === 'error' && blocked.has(url)) blockedErrors.push(url);
+          else errors.push(`${m.type()}: ${m.text()} ${url}`);
+        });
+        p.on('pageerror', e => errors.push('pageerror: ' + String(e)));
+      };
+      listen(page);
 
       const shot = async name => {
         if (!SHOTS) return;
@@ -713,6 +721,42 @@ async function run() {
         const m = /（(\d+)件の変化）/.exec((await eye.getAttribute('aria-label')) || '');
         const dot = await eye.locator('.nav-dot').count();
         return m && dot ? Number(m[1]) : m || dot ? -1 : 0;
+      };
+      /**
+       * label の確かめに要る項目。データにあれば、それ（item）。無ければ、作った項目（build()。scripts/lib/cases.cjs）：
+       * 作った項目を入れたファイルを答える新しい文脈（この大きさ・色。保存した設定やウォッチは、いまの文脈から写す）で hash の画面を開き、
+       * prep() で確かめの前の形にして、確かめのあいだ page をそのページにする。どちらで見たかを1行で言う。
+       * 確かめのあとで done() を呼ぶ（作った場合は、その文脈を閉じ、page をこの文脈のページにもどす）。why は、作るわけ（データに何が無いか）
+       */
+      const caseOf = async (label, item, build, why, hash, prep) => {
+        if (cases.real(item)) {
+          cases.ran(where, label, item);
+          return { item, done: async () => undefined };
+        }
+        const b = build();
+        if (!b) {
+          check(where, `${label}（作った場合）：データから、作るもとの項目が見つかる`, false, why);
+          return { item: null, done: async () => undefined };
+        }
+        cases.ran(where, label, b.item, why, b.from);
+        const c = await cases.open(browser, BASE, {
+          files: b.files,
+          blocked,
+          options: { viewport: { width: size.width, height: size.height }, colorScheme: scheme, deviceScaleFactor: 1, locale: 'ja-JP', permissions: ['clipboard-read', 'clipboard-write'], storageState: await context.storageState() }
+        });
+        listen(c.page);
+        await c.page.goto(BASE + hash);
+        await c.page.waitForSelector(`section.view[data-view="${hash.slice(1).split('/')[0]}"]`);
+        page = c.page;
+        if (isOverlay) await closeDock();
+        if (prep) await prep();
+        return {
+          ...b,
+          done: async () => {
+            await c.context.close();
+            page = mainPage;
+          }
+        };
       };
 
       /* ---------- 読み込みと、すべての画面 ---------- */
@@ -880,7 +924,7 @@ async function run() {
         await page.waitForFunction(w => (document.querySelector('#v-home .fig-card .fig-n') || {}).textContent?.includes(w), want[0], { timeout: 8000 }).catch(() => undefined);
         const nums = await page.locator('#v-home .fig-card').nth(0).locator('.fig-n b').allInnerTexts();
         check(where, 'ホーム：事業の数と支出先（法人）の数は、収集の記録の取り込んだ数', JSON.stringify(nums) === JSON.stringify(want), { nums, want });
-      }
+      } else skip(where, 'ホーム：事業の数と支出先（法人）の数は、収集の記録の取り込んだ数', '収集の記録（datasets.json）に、事業の取り込んだ数が無い');
       // 受付中の補助金は「制度をさがす」の一覧と同じ数え方：新しく申し込む公募で、締切を過ぎていないもの（受付前も入る）。
       // 採択のあとの手続き・練習用の窓口（procedure）は数えない（AIのサーバーの jgrantIsCall・jgrantNotClosed と同じ）
       const openGrants = listedGrants(data, today);
@@ -1233,18 +1277,30 @@ async function run() {
       if (visible.length > 60) {
         await page.click('.feed-more button');
         check(where, 'もっと見る：60件ずつふえる', (await count('.up')) === Math.min(120, visible.length), await count('.up'));
-      }
+      } else skip(where, 'もっと見る：60件ずつふえる', `ふだん出す動きが60件より多くない（${visible.length}件）`);
       // すべての発表
       await upOpen(page);
       await page.locator('#upAll').check();
       const allShown = await count('.up');
       check(where, 'すべての発表を表示', allShown === Math.min(60, data.updates.items.length), allShown);
-      if (noise > 0) {
-        const all = await page.evaluate(() => [...document.querySelectorAll('.up')].map(a => a.id.slice(3)));
-        check(where, 'すべての発表：人事などが混ざる（最初の60件のうち）', data.updates.items.length <= 60 ? all.some(id => byId.get(id).noise) : true, undefined);
-      }
       await upOpen(page);
       await page.locator('#upAll').uncheck();
+      // 人事などが混ざる：ふだん外す発表のいちばん新しい1件は、ふだんは出ず、「すべての発表」で出る（ことばの欄にその題を入れて見る。
+      // 動きが60件より多いと、はじめの60件にふだん外す発表が入るとはかぎらないので、1件を決めて見る）。データに無ければ、ふだん外す発表でない、
+      // いちばん新しい実際の動きを写して、ふだん外す印を付けたもので見る（cases.cjs の noiseUpdate）
+      const nzC = await caseOf('すべての発表：人事などが混ざる', data.updates.items.filter(u => u.noise).sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0))[0], () => cases.noiseUpdate(data), 'データに、ふだん外す発表が無い', '#updates');
+      const nz = nzC.item;
+      if (nz) {
+        await upFill(page, nz.title);
+        const usual = await count(`[id="up-${nz.id}"]`);
+        await page.locator('#upAll').check();
+        await page.waitForSelector(`[id="up-${nz.id}"]`, { timeout: 5000 }).catch(() => undefined);
+        const all = await count(`[id="up-${nz.id}"]`);
+        check(where, 'すべての発表：人事などが混ざる（ふだん外す発表の1件は、ふだんは出ず、すべての発表で出る）', usual === 0 && all === 1, { usual, all });
+        await page.locator('#upAll').uncheck();
+        await upFill(page, '');
+      }
+      await nzC.done();
       // キーワード
       const sample = visible.find(u => u.ministry && u.ministry.length >= 3) || visible[0];
       const kw = sample.ministry || sample.title.slice(0, 4);
@@ -1273,7 +1329,7 @@ async function run() {
         check(where, '0件：0件のまま打ち足しても、読み上げの欄の文は変わらない（打つたびに読み上げない）', typing.length === 0, typing);
         await upFill(page, 'このことばはどこにもないはず');
         await settleSay(page);
-      } else skip(where, '0件の読み上げ（時計を進めて数える）', 'データに日時が無く、画面の時計を入れていない');
+      }
       const beforeChip = pinned != null ? (await liveLog(page)).length : 0;
       await upOpen(page);
       await page.click('#v-updates .chips[aria-label="種類"] button:has-text("法律")');
@@ -1316,7 +1372,7 @@ async function run() {
         const want = withQa.links.filter(l => l.url.startsWith('https://')).map(l => l.url);
         check(where, '一次情報のリンク', JSON.stringify(hrefs) === JSON.stringify(want), { hrefs, want });
         await upFill(page, '');
-      }
+      } else skip(where, '要点のある項目：何が変わる／だれに関係／いつから', 'データに、要点のある動きが無い');
       // 開く：要点のない項目（集めたままの発表）
       const noQa = visible.find(u => !u.qa && u.links.some(l => l.url.startsWith('https://')));
       if (noQa) {
@@ -1331,13 +1387,20 @@ async function run() {
         check(where, '要点のない項目：段階の線は、段階があるときだけ', (await body.locator('.up-life').count()) === (noQa.stage && noQa.stage.steps && noQa.stage.steps.length ? 1 : 0), undefined);
         check(where, '要約は見出しの下に出ている', !noQa.summary || (await text(`[id="up-${noQa.id}"] .up-sum`)) === noQa.summary.trim(), undefined);
         await upFill(page, '');
-      }
+      } else skip(where, '要点のない項目：要点の枠は出さず、ボタンはウォッチだけ', 'データに、要点が無く、一次情報のリンクのある動きが無い');
       // 段階は、このサイトが「いまこの段階です」と言うこと。データに段階があるときだけ出す（収集の規則は、題か説明に段階を言うことばがあるときと、
       // 閣議で決めた案件にだけ段階を付ける：collector/src/classify.ts。前は、分からない制度の発表にも「検討」を付けていた）。
       // 段階の無い制度の発表は、行に段階の印（ことばの札と点）を出さず、開いた中に段階の線も出さない
-      const bare = visible.find(u => u.type === 'system' && !u.stage && u.links.some(l => l.url.startsWith('https://')));
-      if (!bare) skip(where, '段階の無い制度の発表：行と開いた中に段階を出さない', 'データに、段階の無い制度の発表が無い');
-      else {
+      // データに無ければ、制度の実際の発表を写して段階を除いたもので見る（cases.cjs の bareSystem。作った場合の文脈）
+      const bareC = await caseOf(
+        '段階の無い制度の発表：行と開いた中に段階を出さない',
+        visible.find(u => u.type === 'system' && !u.stage && u.links.some(l => l.url.startsWith('https://'))),
+        () => cases.bareSystem(data),
+        'データに、段階の無い制度の発表が無い',
+        '#updates'
+      );
+      const bare = bareC.item;
+      if (bare) {
         const card = `[id="up-${bare.id}"]`;
         await upFill(page, bare.title);
         await openUp(bare.id);
@@ -1348,12 +1411,21 @@ async function run() {
         check(where, '段階の無い制度の発表：種類は「制度」のまま', (await text(`${card} .up-type`)).trim() === '制度', undefined);
         await upFill(page, '');
       }
+      await bareC.done();
       // 閣議で決めた・了解した制度の案件（集めたときの説明が「…の閣議で決定されました。」「…の閣議で了解されました。」）は、決める前の段階（検討・意見募集）を言わない。
       // 行の札があり、段階の点のいまの印は3つめ（決定）かそのあと。開いた中の段階の線にも、いまの段階が1つだけ（前は、規則が分からないときの「検討」を、
       // 「12月4日の閣議で決定。」のすぐ横に出していた）
-      const cabinet = visible.filter(u => u.sourceId === 'kakugi' && u.type === 'system' && /^\d+月\d+日の閣議で(決定|了解)されました。/.test(u.summary));
-      if (!cabinet.length) skip(where, '閣議で決めた制度の案件：決める前の段階を言わない', 'データに、閣議で決めた・了解した制度の案件（ふだん外す発表を除く）が無い');
-      else {
+      // データに無ければ、閣議の実際の案件を写して、閣議で決めた案件の形にしたもので見る（cases.cjs の decidedKakugi）
+      const cabinetReal = visible.filter(u => u.sourceId === 'kakugi' && u.type === 'system' && /^\d+月\d+日の閣議で(決定|了解)されました。/.test(u.summary));
+      const cabinetC = await caseOf(
+        '閣議で決めた制度の案件：決める前の段階を言わない',
+        cabinetReal[0],
+        () => cases.decidedKakugi(data),
+        'データに、閣議で決めた・了解した制度の案件（ふだん外す発表を除く）が無い',
+        '#updates'
+      );
+      const cabinet = cabinetC.files ? [cabinetC.item] : cabinetC.item ? cabinetReal : [];
+      if (cabinet.length) {
         await upFill(page, '閣議で');
         await page.waitForSelector(`[id="up-${cabinet[0].id}"]`);
         const rows = await page.evaluate(ids =>
@@ -1378,12 +1450,19 @@ async function run() {
         check(where, '閣議で決めた制度の案件：開いた中の段階の線に、いまの段階が1つ（意見募集より先）', (track.match(/【/g) || []).length === 1 && track.indexOf('【') > track.indexOf('意見募集'), track);
         await upFill(page, '');
       }
+      await cabinetC.done();
       // 閣議で配っただけの資料（ページの「配布」の欄。集めたときの説明は「…の閣議で、資料として配布されました。」）は、決めたことではない。
       // 行に段階の札と目盛りを出さず、開いた中にも「段階：」の行と「決定」を出さない（前は、印の無い案件をすべて「閣議で決定」と書き、
       // 「労働力調査報告」に閣議決定の札を付けていた）。定型の扱いなので、「すべての発表を表示」で見る
-      const handed = data.updates.items.find(u => u.sourceId === 'kakugi' && /^\d+月\d+日の閣議で、資料として配布されました。/.test(u.summary));
-      if (!handed) skip(where, '閣議で配った資料：段階も「決定」も言わない', 'データに、閣議で配った資料が無い（定型の扱いで、7日で一覧から外れる）');
-      else {
+      const handedC = await caseOf(
+        '閣議で配った資料：段階も「決定」も言わない',
+        data.updates.items.find(u => u.sourceId === 'kakugi' && /^\d+月\d+日の閣議で、資料として配布されました。/.test(u.summary)),
+        () => cases.cabinetHandout(data, today),
+        'データに、閣議で配った資料が無い（定型の扱いで、7日で一覧から外れる）',
+        '#updates'
+      );
+      const handed = handedC.item;
+      if (handed) {
         const card = `[id="up-${handed.id}"]`;
         await upOpen(page);
         await page.locator('#upAll').check();
@@ -1398,6 +1477,7 @@ async function run() {
         await upOpen(page);
         await page.locator('#upAll').uncheck();
       }
+      await handedC.done();
       // #:~:text= の付いたリンクは、そのまま
       const frag = visible.find(u => u.links.some(l => l.url.startsWith('https://') && l.url.includes('#:~:text=')));
       if (frag) {
@@ -1409,7 +1489,7 @@ async function run() {
         const attrs = await page.locator(`[id="up-${frag.id}"] a.srcl`).first().evaluate(a => [a.target, a.rel]);
         check(where, 'リンクは別のタブで開く', attrs[0] === '_blank' && attrs[1].includes('noopener'), attrs);
         await upFill(page, '');
-      }
+      } else skip(where, '#:~:text= の付いたリンクは、書きかえずに出す', 'データに、#:~:text= の付いたリンクのある動きが無い');
       // 正式な名前
       const formal = visible.find(u => u.originalTitle && u.originalTitle !== u.title);
       if (formal) {
@@ -1419,30 +1499,40 @@ async function run() {
         check(where, '「正式な名前」を出す', body.includes(`正式な名前：${formal.originalTitle}`), body.slice(0, 120));
         check(where, '見出しは短い題のまま', (await text(`[id="up-${formal.id}"] .up-title`)) === formal.title, undefined);
         await upFill(page, '');
-      }
+      } else skip(where, '「正式な名前」を出す', 'データに、正式な名前が短い題とちがう動きが無い');
       // 締切
-      const due = visible.find(u => u.deadline && u.deadline >= today);
+      // データに無ければ、締切のある実際の動きを写して、締切をデータの日の10日あと・10日前にしたもので見る（cases.cjs の deadlineUpdate）
+      const dueC = await caseOf('締切を「あとN日」で出す', visible.find(u => u.deadline && u.deadline >= today), () => cases.deadlineUpdate(data, today, 10), `${today} より先に締切のある動きが、データに無い`, '#updates');
+      const due = dueC.item;
       if (due) {
         await upFill(page, due.title);
         const meta = await text(`[id="up-${due.id}"] .up-meta`);
         check(where, '締切を「あとN日」で出す', /締切 (\d+年)?\d+月\d+日（(あと\d+日|きょうまで)）/.test(meta), meta);
         await upFill(page, '');
-      } else skip(where, '締切を「あとN日」で出す', `${today} より先に締切のある動きが、データに無い`);
-      const past = visible.find(u => u.deadline && u.deadline < today);
+      }
+      await dueC.done();
+      const pastC = await caseOf('過ぎた締切は「締切 …」と出さない', visible.find(u => u.deadline && u.deadline < today), () => cases.deadlineUpdate(data, today, -10), `${today} より前に締切のある動きが、データに無い`, '#updates');
+      const past = pastC.item;
       if (past) {
         await upFill(page, past.title);
         const meta = await text(`[id="up-${past.id}"] .up-meta`);
         check(where, '過ぎた締切は「締切 …」と出さない', !meta.includes('締切 '), meta);
         await upFill(page, '');
-      } else skip(where, '過ぎた締切は「締切 …」と出さない', `${today} より前に締切のある動きが、データに無い`);
-      // AI要約の印
-      const ai = visible.find(u => u.enriched === 'ai');
+      }
+      await pastC.done();
+      // AI要約の印。AIが要約した動きがデータに無ければ、ふだん外す発表でない実際の動きを写して、AIが要約した印を付けたもので見る
+      // （cases.cjs の aiUpdate）。AIが要約していない動きは、データにある（無いときは見ない）
+      const aiC = await caseOf('「AI要約」の札は題のすぐあと（ai）', visible.find(u => u.enriched === 'ai'), () => cases.aiUpdate(data), 'データに、AIが要約した動きが無い', '#updates');
       const notAi = visible.find(u => u.enriched !== 'ai');
-      for (const [u, want] of [[ai, 1], [notAi, 0]]) {
-        if (!u) continue;
+      for (const [u, want] of [[aiC.item, 1], [notAi, 0]]) {
+        if (!u) {
+          if (!want) skip(where, '「AI要約」の札は題のすぐあと（AIでない）', 'データに、AIが要約していない動きが無い');
+          continue;
+        }
         await upFill(page, u.title);
         check(where, `「AI要約」の札は題のすぐあと（${u.enriched}）`, (await page.locator(`[id="up-${u.id}"] .up-title .up-ai`).count()) === want && (await page.locator(`[id="up-${u.id}"] .up-meta .up-ai`).count()) === 0, undefined);
         await upFill(page, '');
+        if (want) await aiC.done();
       }
       // ほかの画面から1件を開く（ホームの「きょうの動き」）
       await go('home');
@@ -1468,7 +1558,7 @@ async function run() {
           last = open ? open.y : null;
         }
         check(where, 'ホームから1件を開くと、その件を開いて見える位置まで動く', inView(open), open);
-      }
+      } else skip(where, 'ホームから1件を開くと、その件を開いて見える位置まで動く', 'ホームの「きょうの動き」に行が無い');
 
       /* ---------- ウォッチ ---------- */
       {
@@ -1521,6 +1611,23 @@ async function run() {
         if (mfile && mfile.open && mfile.open.length) {
           const qchips = await page.locator(`${card} .tk-q .qchip`).evaluateAll(bs => bs.map(b => b.className.replace('qchip', '').trim()));
           check(where, 'ウォッチ：まだ決まっていないことを、段階の下に札で（塗り＝未定と発表、点線＝書かれていない）', JSON.stringify(qchips) === JSON.stringify(mfile.open.map(o => o.basis)), qchips);
+        } else {
+          // 候補の1つめの案件に無ければ、まだ決まっていないことのある実際の動いている案件（無ければ、動いている案件に、次の段階で決まる点を
+          // 2つ足したもの）を写して候補のいちばん前に置いた、作った場合の文脈で見る（cases.cjs の openMatter）。ウォッチを空にして、その候補を押す
+          const omC = await caseOf('ウォッチ：まだ決まっていないことを、段階の下に札で', null, () => cases.openMatter(data), `候補の1つめの案件（${mid}）に、まだ決まっていないことが無い`, '#watch', async () => {
+            await page.evaluate(() => localStorage.removeItem('yukue.watch'));
+            await page.reload();
+            await page.waitForSelector(`${W} .w-start`);
+            if (isOverlay) await closeDock();
+          });
+          const om = omC.item;
+          if (om) {
+            await page.click(`[id="wa-${om.id}"]`);
+            await page.waitForSelector(`[id="wm-${om.id}"]`);
+            const qchips = await page.locator(`[id="wm-${om.id}"] .tk-q .qchip`).evaluateAll(bs => bs.map(b => b.className.replace('qchip', '').trim()));
+            check(where, 'ウォッチ：まだ決まっていないことを、段階の下に札で（塗り＝未定と発表、点線＝書かれていない）', JSON.stringify(qchips) === JSON.stringify(om.open.map(o => o.basis)), qchips);
+          }
+          await omC.done();
         }
         // 2. 中身を開く
         const openBtn = page.locator(`${card} .wm-open`);
@@ -1569,26 +1676,8 @@ async function run() {
         check(where, '待ち受け：この端末に保存する（yukue.watch）', !!savedW && savedW.conds.length === 1 && savedW.matters.length === 1 && savedW.matters[0].id === mid, savedW && savedW.conds);
 
         // 4. 制度をさがす（Jグランツ）で、締切をウォッチする
-        await go('find');
-        await page.click('#v-find .seg button:has-text("受付中の補助金（Jグランツ）")');
-        const jg = await page.evaluate(() => {
-          const b = [...document.querySelectorAll('#v-find .prog .prog-act button')].find(x => x.textContent.includes('締切をウォッチ'));
-          const art = b && b.closest('.prog');
-          return art ? { id: art.id, title: art.querySelector('.prog-name').textContent } : null;
-        });
-        let jgLeft = null;
-        if (jg) {
-          const g = data.jgrants.items.find(x => 'jg-' + x.id === jg.id);
-          jgLeft = g ? daysUntil(today, g.end) : null;
-          const btn = page.locator(`[id="${jg.id}"] .prog-act button`);
-          await btn.click();
-          check(where, '制度をさがす：締切をウォッチ（押した状態を伝える）', (await btn.getAttribute('aria-pressed')) === 'true' && (await btn.innerText()).trim() === 'ウォッチ中', await btn.innerText());
-        } else {
-          skip(where, '制度をさがす：Jグランツの締切をウォッチ（と、ウォッチの締切の札・チャットの締切の答え）', `${today} に受付中で締切のある補助金が、データに無い`);
-        }
-        await page.click('#v-find .seg button:has-text("すべての制度")');
-        await go('watch');
-        if (jg) {
+        // 締切をウォッチしたものの、ウォッチの締切の札（jgTile）と、チャットの「締切が近いものは？」の答え（jgChat）。実データでも作った場合でも同じ確かめ
+        const jgTile = async (jg, jgLeft) => {
           const tile = await page.evaluate(() => {
             const t = document.querySelector('#v-watch .wd');
             const shown = el => [...el.childNodes].filter(n => !(n.classList && n.classList.contains('sr'))).map(n => n.textContent).join('');
@@ -1602,7 +1691,67 @@ async function run() {
           const cutLeft = nextCut ? daysUntil(today, nextCut.date) : null;
           const leftWant = nextCut ? (cutLeft > 0 ? `あと${cutLeft}日` : 'きょうまで') : passedCut ? '依頼済みの人だけ' : jgLeft > 0 ? `あと${jgLeft}日` : 'きょうまで';
           check(where, '締切：残りの日数を大きく、棒と、リンク', !!tile && tile.title === jg.title && tile.left === leftWant && tile.bar && tile.links.every(h => h.startsWith('https://')), { tile, leftWant });
+        };
+        const jgChat = async jg => {
+          await openDock();
+          const before = await count('.dock .msg.ai');
+          await page.fill('#q', '締切が近いものは？');
+          await page.keyboard.press('Enter');
+          await page.waitForFunction(k => document.querySelectorAll('.dock .msg.ai').length > k && document.querySelectorAll('.dock .msg.ai .act').length > 0, before, { timeout: 15000 });
+          await page.waitForTimeout(300);
+          const ans = await page.locator('.dock .msg.ai .bub').last().innerText();
+          check(where, 'チャット：ウォッチしている締切を、近い順に答える', ans.includes('ウォッチしている締切は1件です') && ans.includes(jg.title), ans.slice(0, 120));
+          if (isOverlay) await closeDock();
+        };
+        /** 受付中の補助金（Jグランツ）の一覧で、締切をウォッチできるカードの1つめ（{ id: 'jg-…', title }） */
+        const jgFirst = () =>
+          page.evaluate(() => {
+            const b = [...document.querySelectorAll('#v-find .prog .prog-act button')].find(x => x.textContent.includes('締切をウォッチ'));
+            const art = b && b.closest('.prog');
+            return art ? { id: art.id, title: art.querySelector('.prog-name').textContent } : null;
+          });
+        /** そのカードの「締切をウォッチ」を押して、押した状態を伝えるかを見る。返すのは、締切まであと何日か */
+        const jgWatch = async (jg, items) => {
+          const g = items.find(x => 'jg-' + x.id === jg.id);
+          const btn = page.locator(`[id="${jg.id}"] .prog-act button`);
+          await btn.click();
+          check(where, '制度をさがす：締切をウォッチ（押した状態を伝える）', (await btn.getAttribute('aria-pressed')) === 'true' && (await btn.innerText()).trim() === 'ウォッチ中', await btn.innerText());
+          return g ? daysUntil(today, g.end) : null;
+        };
+        await go('find');
+        await page.click('#v-find .seg button:has-text("受付中の補助金（Jグランツ）")');
+        const jg = cases.real(await jgFirst());
+        let jgLeft = null;
+        if (jg) {
+          cases.ran(where, '制度をさがす：Jグランツの締切をウォッチ（と、ウォッチの締切の札・チャットの締切の答え）', { id: jg.id.slice(3) });
+          jgLeft = await jgWatch(jg, data.jgrants.items);
+        } else {
+          // データの日に受付中の補助金が無ければ、作った補助金（cases.cjs の openGrant）を答える文脈で、締切をウォッチし、
+          // ウォッチの締切の札とチャットの答えまでを、続けて見る（この文脈のウォッチには、締切を足さない）
+          const jgC = await caseOf(
+            '制度をさがす：Jグランツの締切をウォッチ（と、ウォッチの締切の札・チャットの締切の答え）',
+            null,
+            () => cases.openGrant(data, today),
+            `${today} に受付中で締切のある補助金が、データに無い`,
+            '#find',
+            () => page.click('#v-find .seg button:has-text("受付中の補助金（Jグランツ）")')
+          );
+          if (jgC.files) {
+            const jgB = { id: 'jg-' + jgC.item.id, title: jgC.item.title };
+            await page.fill('#jgQ', jgC.item.title);
+            await page.waitForSelector(`[id="${jgB.id}"] .prog-act button`, { timeout: 8000 }).catch(() => undefined);
+            const left = await jgWatch(jgB, jgC.files['programs/jgrants.json'].items);
+            await page.fill('#jgQ', '');
+            await go('watch');
+            if (isOverlay) await closeDock();
+            await jgTile(jgB, left);
+            await jgChat(jgB);
+          }
+          await jgC.done();
         }
+        await page.click('#v-find .seg button:has-text("すべての制度")');
+        await go('watch');
+        if (jg) await jgTile(jg, jgLeft);
 
         // 5. 分野をまとめて追う → ホームにその分野の動き
         for (const name of ['社会保障', '産業・エネルギー']) await page.click(`#w-follow .chips[aria-label="追う分野"] button:has-text("${name}")`);
@@ -1641,18 +1790,8 @@ async function run() {
         await go('home');
         const homeSmall = await page.locator('.home-low section').nth(0).locator('.home-sh-n').innerText();
         check(where, 'ホーム：ウォッチ中の動きの数も同じ', homeSmall === `前回見たときからの変化 ・ ${n}件` && (await page.locator('#homeWatchRows .row').count()) === Math.min(3, n), homeSmall);
-        // チャット：「締切が近いものは？」
-        if (jg) {
-          await openDock();
-          const before = await count('.dock .msg.ai');
-          await page.fill('#q', '締切が近いものは？');
-          await page.keyboard.press('Enter');
-          await page.waitForFunction(k => document.querySelectorAll('.dock .msg.ai').length > k && document.querySelectorAll('.dock .msg.ai .act').length > 0, before, { timeout: 15000 });
-          await page.waitForTimeout(300);
-          const ans = await page.locator('.dock .msg.ai .bub').last().innerText();
-          check(where, 'チャット：ウォッチしている締切を、近い順に答える', ans.includes('ウォッチしている締切は1件です') && ans.includes(jg.title), ans.slice(0, 120));
-          if (isOverlay) await closeDock();
-        }
+        // チャット：「締切が近いものは？」（作った場合は、上で見た）
+        if (jg) await jgChat(jg);
 
         // 7. 「確認しました」で0件に。読み込み直しても残る
         await go('watch');
@@ -1681,16 +1820,18 @@ async function run() {
           await upFill(page, data.updates.items.find(u => u.id === watchedUp).title);
           check(where, '政策の動き：ウォッチしている案件に「ウォッチ中」の印', (await page.locator(`[id="up-${watchedUp}"] .up-meta .w-on`).count()) === 1, watchedUp);
           await upFill(page, '');
-        }
+        } else skip(where, '政策の動き：ウォッチしている案件に「ウォッチ中」の印', `ウォッチした案件（${mid}）の動きが、政策の動きに無い`);
         // チャット（実データ）：種類だけが題と重なる「AIの補助金が決まったら教えて」は、題に「補助金」がある案件を足さず、待ち受けに足す。
         // 名前として似ているかは、種類・ありふれたことばでない字（AI）が題に重なるときだけ数える（chat/watch.ts の nameScorer）。
-        // 題に「補助金」がある案件・段階の付いた動きが無ければ、この答えは確かめにならないので、そう言って飛ばす
+        // 題に「補助金」がある案件・段階の付いた動きが無ければ、この答えは確かめにならないので、題に「補助金」がある案件を作り（cases.cjs の titledMatter）、
+        // ウォッチをこの文脈から写した、作った場合の文脈で聞く
         {
           const PH = 'AIの補助金';
           const what = `チャット（実データ）：「${PH}が決まったら教えて」は、題に「補助金」がある案件をウォッチに足さず、待ち受けに足す`;
           const withWord = [...(data.matters ? data.matters.items : []), ...data.updates.items.filter(u => u.stage && !u.noise)].map(x => x.title).filter(t => t && t.includes('補助金'));
-          if (!withWord.length) skip(where, what, '題に「補助金」がある案件・段階の付いた動きが、データに無い');
-          else {
+          const wordC = await caseOf(what, withWord.length ? { id: withWord[0] } : null, () => cases.titledMatter(data, '補助金', ['AI']), '題に「補助金」がある案件・段階の付いた動きが、データに無い', '#watch');
+          if (wordC.files) withWord.push(wordC.item.title);
+          if (wordC.item) {
             const kept = () => page.evaluate(() => JSON.parse(localStorage.getItem('yukue.watch')));
             const was = await kept();
             await openDock();
@@ -1708,17 +1849,20 @@ async function run() {
             );
             if (isOverlay) await closeDock();
           }
+          await wordC.done();
         }
         // チャット（実データ）：ふつうのことば（「支援」）だけが題と重なる「子育ての支援が決まったら教えて」は、話題（子育て）の無い案件を足さない。
         // 待ち受けに足すか、どの案件か分からないと言う（chat/watch.ts の nameScorer：「の」の前の話題も題に要る）。
-        // 題に「支援」があり「子育て」が無い案件・段階の付いた動きが無ければ、この答えは確かめにならないので、そう言って飛ばす
+        // 題に「支援」があり「子育て」が無い案件・段階の付いた動きが無ければ、この答えは確かめにならないので、そういう案件を作り（cases.cjs の titledMatter）、
+        // 作った場合の文脈で聞く
         {
           const PH = '子育ての支援';
           const what = `チャット（実データ）：「${PH}が決まったら教えて」は、題に「子育て」の無い案件をウォッチに足さない（待ち受けに足すか、分からないと言う）`;
           const titles = [...(data.matters ? data.matters.items : []), ...data.updates.items.filter(u => u.stage && !u.noise)].map(x => x.title).filter(Boolean);
           const withWord = titles.filter(t => t.includes('支援') && !t.includes('子育'));
-          if (!withWord.length) skip(where, what, '題に「支援」があり「子育て」が無い案件・段階の付いた動きが、データに無い');
-          else {
+          const wordC = await caseOf(what, withWord.length ? { id: withWord[0] } : null, () => cases.titledMatter(data, '支援', ['子育']), '題に「支援」があり「子育て」が無い案件・段階の付いた動きが、データに無い', '#watch');
+          if (wordC.files) withWord.push(wordC.item.title);
+          if (wordC.item) {
             const kept = () => page.evaluate(() => JSON.parse(localStorage.getItem('yukue.watch')));
             const was = await kept();
             await openDock();
@@ -1737,6 +1881,7 @@ async function run() {
             check(where, what, ok, { answer: line, matters: now.matters.map(m => m.id), titles: withWord.slice(0, 2) });
             if (isOverlay) await closeDock();
           }
+          await wordC.done();
         }
 
         // 8. マイページで、ウォッチをすべて消す（2回押す）
@@ -1815,7 +1960,7 @@ async function run() {
           await page.reload();
           await page.waitForSelector('section.view[data-view="home"]');
           if (isOverlay) await closeDock();
-        }
+        } else skip(where, 'ウォッチ：まだウォッチしていない案件を、アドレスで指して開く', 'データに、案件が無い');
       }
 
       /* ---------- 制度をさがす ---------- */
@@ -1912,7 +2057,7 @@ async function run() {
       if ((cp.confirm || []).length) {
         await tab('自分で確かめること').click();
         check(where, 'カード：自分で確かめること', (await count(`${card} .fd-pane li`)) === new Set(cp.confirm).size && (await tab('くわしい条件').getAttribute('aria-expanded')) === 'false', undefined);
-      }
+      } else skip(where, 'カード：自分で確かめること', `はじめの制度（${cp.id}）に、自分で確かめることが無い`);
       await tab('公式ページ').click();
       const srcLinks = await page.locator(`${card} .fd-pane a.srcl`).evaluateAll(as => as.map(a => ({ href: a.getAttribute('href'), target: a.getAttribute('target') })));
       const wantSrc = new Set([...(cp.sources || []), cp.link].map(l => l.url).filter(u => u.startsWith('https://'))).size;
@@ -1980,7 +2125,7 @@ async function run() {
         const before = await count(`[id="${many}"] .fd-ticks li`);
         await page.click(`[id="${many}"] .fd-tmore`);
         check(where, 'カード：「理由をすべて見る」で残りの理由を出す', (await count(`[id="${many}"] .fd-ticks li`)) > before && (await page.locator(`[id="${many}"] .fd-tmore`).getAttribute('aria-expanded')) === 'true', before);
-      }
+      } else skip(where, 'カード：「理由をすべて見る」で残りの理由を出す', '「理由をすべて見る」のある制度のカードが無い');
       await noOverflow('find（事業者）');
       await shot('find-biz');
       // マイページ：項目を変えると、判定が変わる（従業員の数に上限のある制度が、対象外に回る）
@@ -2105,10 +2250,28 @@ async function run() {
       await shot('me');
       // ファイルに保存 → すべて消す → 読み込む → 設定とウォッチがもどる
       await go('find');
+      // 締切をウォッチできる、あなたに合う制度のカード。データの日に無ければ、事業者の受付中の制度を作り（cases.cjs の openProgramFor）、
+      // 設定とウォッチをこの文脈から写した、作った場合の文脈で、保存から読み込みまでを見る（この文脈の設定とウォッチは、そのまま）
+      const dlFirst = () =>
+        page.evaluate(() => {
+          const b = [...document.querySelectorAll('#v-find .fd-card .prog-act button')].find(x => x.textContent.includes('締切をウォッチ'));
+          const art = b && b.closest('.prog');
+          return art ? { id: art.id.replace(/^prog-/, '') } : null;
+        });
+      const dlC = await caseOf(
+        'ファイルに保存・読み込み：ウォッチした締切も保存して戻す',
+        await dlFirst(),
+        () => {
+          const b = cases.openProgramFor(data, today, 'biz');
+          return b && { ...b, files: { 'programs/curated.json': [...data.programs, b.item] } };
+        },
+        `${today} より先に締切のある、事業者に合う制度が、データに無い`,
+        '#find'
+      );
       const dlBtn = page.locator('#v-find .fd-card .prog-act button:has-text("締切をウォッチ")').first();
       const hasDl = (await dlBtn.count()) > 0;
       if (hasDl) await dlBtn.click();
-      else skip(where, 'ファイルに保存・読み込み：ウォッチした締切も保存して戻す', `${today} より先に締切のある制度が、データに無い`);
+      check(where, 'ファイルに保存・読み込み：あなたに合う制度のカードに「締切をウォッチ」がある（データに無ければ作る）', hasDl, dlC.item);
       await go('me');
       const stored = () => page.evaluate(() => ({ profile: JSON.parse(localStorage.getItem('yukue.profile')), watch: JSON.parse(localStorage.getItem('yukue.watch')) }));
       const before = await stored();
@@ -2151,6 +2314,10 @@ async function run() {
         { back, status: await text('#v-me .fd-store .f-save') }
       );
       if (isOverlay) await closeDock();
+      if (dlC.files) {
+        await dlC.done();
+        await go('me');
+      }
 
       // Jグランツ
       await go('find');
@@ -2163,8 +2330,8 @@ async function run() {
         const own = (JG_PAGE_ID.exec((p.link && p.link.url) || '') || [])[1];
         return own ? [own] : [...new Set((p.sources || []).map(x => (JG_PAGE_ID.exec(x.url || '') || [])[1]).filter(Boolean))];
       };
-      const jgHeldProgOf = g =>
-        data.programs.find(p => p.status !== 'closed' && !!g.end && p.deadline === g.end && p.deadline >= today && jgPageIdsOf(p).includes(g.id) && (p.cutoffs || []).some(c => c.date < today)) || null;
+      const jgHeldProgOf = (g, programs = data.programs) =>
+        programs.find(p => p.status !== 'closed' && !!g.end && p.deadline === g.end && p.deadline >= today && jgPageIdsOf(p).includes(g.id) && (p.cutoffs || []).some(c => c.date < today)) || null;
       const open = listedGrants(data, today);
       const jgHeld = open.filter(g => jgHeldProgOf(g));
       // 一覧のカード（アドレスで指した「この補助金」のカードは数えない）
@@ -2177,36 +2344,6 @@ async function run() {
       } else {
         check(where, 'Jグランツ：60件まで出す', (await count(LISTED)) === Math.min(60, open.length), { got: await count(LISTED), open: open.length });
         check(where, 'Jグランツ：件数', (await text('#v-find .ctrl [role="status"]')) === `${open.length.toLocaleString('ja-JP')}件`, await text('#v-find .ctrl [role="status"]'));
-        if (!jgHeld.length) skip(where, 'Jグランツ：同じ公募の制度の手順の期限を過ぎたものは、一覧と数に入れたまま、札と文が制度のカードと同じ', `${today} に、制度の手順の期限を過ぎた補助金が、データに無い`);
-        for (const g of jgHeld) {
-          const p = jgHeldProgOf(g);
-          const cut = [...p.cutoffs].filter(c => c.date < today).sort((a, b) => (a.date < b.date ? -1 : 1)).pop();
-          const mdOf = ymd => `${Number(ymd.slice(5, 7))}月${Number(ymd.slice(8, 10))}日`;
-          const flatOf = t => (t || '').replace(/\s+/g, '');
-          // その補助金の題で絞る（締切の近い順の最初の60件に入るとは限らないので）。絞ったあとの画面にだけあるもの（そのカード）を待つ
-          await page.fill('#jgQ', g.title);
-          const sel = `${LISTED}[id="jg-${g.id}"]`;
-          await page.waitForSelector(sel, { timeout: 5000 }).catch(() => undefined);
-          const jc = (await count(sel))
-            ? {
-                st: flatOf(await text(`${sel} .prog-top .st`)),
-                held: await page.locator(sel).evaluate(el => el.classList.contains('held')),
-                past: (await count(`${sel} .fd-cutpast`)) ? flatOf(await text(`${sel} .fd-cutpast`)) : '',
-                link: await count(`${sel} a.lnk[href="#find/${encodeURIComponent(p.id)}"]`)
-              }
-            : null;
-          check(
-            where,
-            `Jグランツ：同じ公募の制度（${p.id}）の手順の期限を過ぎた補助金（${g.id}）は、一覧と数に入れたまま、札と文が制度のカードと同じで、制度のカードへのリンクがある`,
-            !!jc &&
-              jc.held &&
-              jc.st === flatOf(`依頼済みの人だけ ・ ${mdOf(g.end)}まで`) &&
-              jc.past === flatOf(`${cut.what}は${mdOf(cut.date)}で締め切られました。すでに依頼した人だけが申請できます。`) &&
-              jc.link === 1,
-            jc
-          );
-          await page.fill('#jgQ', '');
-        }
         const links = await page.locator('#v-find .prog a.srcl').evaluateAll(as => as.map(a => a.getAttribute('href')));
         check(where, 'Jグランツ：リンクは https だけ', links.length > 0 && links.every(h => h.startsWith('https://')), links.slice(0, 2));
         const card = await page.locator(LISTED).first().innerText();
@@ -2242,7 +2379,7 @@ async function run() {
           await settleSay(page);
           const typing = (await liveLog(page)).slice(first.length);
           check(where, 'Jグランツ：0件のまま打ち足しても、読み上げの欄の文は変わらない', typing.length === 0, typing);
-        } else skip(where, 'Jグランツ：0件の読み上げ（時計を進めて数える）', 'データに日時が無く、画面の時計を入れていない');
+        }
         await page.click('#v-find .nr .nr-clear:has-text("条件をはずす")');
         await page.waitForSelector('#v-find .nr', { state: 'detached' });
         check(where, 'Jグランツ：「条件をはずす」で一覧に戻り、フォーカスはことばの欄へ', (await page.inputValue('#jgQ')) === '' && (await count(LISTED)) === Math.min(60, open.length) && (await page.evaluate(() => document.activeElement && document.activeElement.id)) === 'jgQ', await count(LISTED));
@@ -2250,15 +2387,68 @@ async function run() {
         if (open.length > 60) {
           await page.click('#v-find .feed-more button');
           check(where, 'Jグランツ：もっと見る', (await count(LISTED)) === Math.min(120, open.length), await count(LISTED));
-        }
+        } else skip(where, 'Jグランツ：もっと見る', `受付中の補助金が60件より多くない（${open.length}件）`);
         await noOverflow('find（Jグランツ）');
         await shot('find-jgrants');
       }
+      // データの日に、そういう補助金が無ければ、作った補助金と制度で見る（Jグランツの一覧を開いた、作った場合の文脈で）
+      const heldC = await caseOf(
+        'Jグランツ：同じ公募の制度の手順の期限を過ぎたものは、一覧と数に入れたまま、札と文が制度のカードと同じ',
+        jgHeld[0],
+        () => cases.heldGrant(data, today),
+        `${today} に、制度の手順の期限を過ぎた補助金が、データに無い`,
+        '#find',
+        () => page.click('#v-find .seg button:has-text("受付中の補助金（Jグランツ）")')
+      );
+      for (const g of heldC.files ? [heldC.item] : jgHeld) {
+        const p = jgHeldProgOf(g, heldC.files ? heldC.files['programs/curated.json'] : data.programs);
+        if (!p) {
+          check(where, `Jグランツ：同じ公募の制度の手順の期限を過ぎた補助金（${g.id}）に、結ぶ制度がある`, false, g.id);
+          continue;
+        }
+        const cut = [...p.cutoffs].filter(c => c.date < today).sort((a, b) => (a.date < b.date ? -1 : 1)).pop();
+        const mdOf = ymd => `${Number(ymd.slice(5, 7))}月${Number(ymd.slice(8, 10))}日`;
+        // 札の締切は、画面の dayLabel と同じ決まり（データの日と年がちがえば年も付ける。年をまたぐ締切）
+        const dayOf = ymd => (ymd.slice(0, 4) === today.slice(0, 4) ? '' : `${Number(ymd.slice(0, 4))}年`) + mdOf(ymd);
+        const flatOf = t => (t || '').replace(/\s+/g, '');
+        // その補助金の題で絞る（締切の近い順の最初の60件に入るとは限らないので）。絞ったあとの画面にだけあるもの（そのカード）を待つ
+        await page.fill('#jgQ', g.title);
+        const sel = `${LISTED}[id="jg-${g.id}"]`;
+        await page.waitForSelector(sel, { timeout: 5000 }).catch(() => undefined);
+        const jc = (await count(sel))
+          ? {
+              st: flatOf(await text(`${sel} .prog-top .st`)),
+              held: await page.locator(sel).evaluate(el => el.classList.contains('held')),
+              past: (await count(`${sel} .fd-cutpast`)) ? flatOf(await text(`${sel} .fd-cutpast`)) : '',
+              link: await count(`${sel} a.lnk[href="#find/${encodeURIComponent(p.id)}"]`)
+            }
+          : null;
+        check(
+          where,
+          `Jグランツ：同じ公募の制度（${p.id}）の手順の期限を過ぎた補助金（${g.id}）は、一覧と数に入れたまま、札と文が制度のカードと同じで、制度のカードへのリンクがある`,
+          !!jc &&
+            jc.held &&
+            jc.st === flatOf(`依頼済みの人だけ ・ ${dayOf(g.end)}まで`) &&
+            jc.past === flatOf(`${cut.what}は${mdOf(cut.date)}で締め切られました。すでに依頼した人だけが申請できます。`) &&
+            jc.link === 1,
+          jc
+        );
+        await page.fill('#jgQ', '');
+      }
+      await heldC.done();
       await page.click('#v-find .seg button:has-text("すべての制度")');
 
       /* ---------- 申請の準備 ---------- */
-      const target = data.programs.find(p => p.apply && p.apply.draft && !isOverP(p));
-      if (!target) skip(where, '申請の準備の4つの段階', `${today} に受付中で下書きのある制度が、データに無い`);
+      // データの日に受付中で下書きのある制度が無ければ、作った制度で見る（すべての制度の一覧を開いた、作った場合の文脈で）
+      const applyC = await caseOf(
+        '申請の準備の4つの段階',
+        data.programs.find(p => p.apply && p.apply.draft && !isOverP(p)),
+        () => cases.openDraftProgram(data, today),
+        `${today} に受付中で下書きのある制度が、データに無い`,
+        '#find',
+        () => page.click('#v-find .seg button:has-text("すべての制度")')
+      );
+      const target = applyC.item;
       if (target) {
         await page.locator(`[id="prog-${target.id}"] button:has-text("申請の準備をする")`).click();
         await page.waitForSelector('section.view[data-view="apply"]');
@@ -2279,7 +2469,7 @@ async function run() {
             (await crit.getAttribute('aria-expanded')) === 'true' && (await count('#v-apply .apply-card .fd-pane ul li')) === target.criteria.length && (await count('#v-apply .apply-card .fd-pane .fd-checked')) === (target.checkedAt ? 1 : 0),
             await count('#v-apply .apply-card .fd-pane ul li')
           );
-        }
+        } else skip(where, '申請の準備：公式ページに書かれている条件と、確かめた日', `制度（${target.id}）に、公式ページに書かれている条件が無い`);
         await noOverflow('apply（対象の確認）');
         await shot('apply-check');
         await page.click('#v-apply .apply-card button:has-text("次へ：そろえるもの")');
@@ -2359,6 +2549,7 @@ async function run() {
         await page.waitForSelector('section.view[data-view="me"]');
         check(where, '読み込み直しても、設定と記録が残る', (await text('#me-apps')).includes('に提出ずみ') && (await count('#pf-staff')) === 1, undefined);
       }
+      await applyC.done();
 
       /* ---------- AIに聞く ---------- */
       if (isOverlay) await closeDock();
@@ -2467,7 +2658,7 @@ async function run() {
         const docLinks = await budgetFold.locator('a').evaluateAll(as => as.map(a => a.getAttribute('href')));
         check(where, 'このサイトについて：予算の数字の注と、使った資料（人が読むページへ）', bf.includes(data.budget.fy.dataNote) && docLinks.length === (data.budget.sources || []).length && docLinks.every(h => h.startsWith('https://') && !/\.(rss|rdf|xml)$|\/api\//.test(h)) && !JARGON.test(bf), docLinks.filter(h => !h.startsWith('https://') || /\.(rss|rdf|xml)$|\/api\//.test(h)));
         await budgetFold.locator('summary').click();
-      }
+      } else skip(where, 'このサイトについて：予算の数字の注と、使った資料', '「使った資料」の欄が無い');
       if (data.run && data.run.sources.length) {
         // 情報源ごとの記録は、たたんである。開いてから読む
         check(where, 'このサイトについて：情報源ごとの記録は、たたんでおく', (await page.locator('#v-about .about-fold table').isVisible()) === false, undefined);
@@ -2481,16 +2672,35 @@ async function run() {
         const ng = all.filter(s => !s.ok && s.refresh !== 'manual').length;
         // 定例の発表しか届いていない情報源：取れていて、一覧の項目のうち、収集の記録の開始の日（日本時間）までの直近14日のものが
         // 1件以上あり、どれも定例の発表（収集のまとめの注意と同じ決まり）。「取得できた」とは書かず、まとめでも「どれも取れています」に数えない
-        const runDay = jst(data.run.startedAt).ymd;
-        const inWindow = {};
-        for (const u of data.updates.items) if (u.sourceId !== 'curated' && daysUntil(u.date, runDay) <= 13) (inWindow[u.sourceId] = inWindow[u.sourceId] || []).push(u);
-        const routineIds = data.run.sources.filter(s => s.ok && s.refresh !== 'manual' && s.routine !== true && (inWindow[s.id] || []).length > 0 && inWindow[s.id].every(u => u.noise)).map(s => s.id);
+        const routineIdsOf = (run, items) => {
+          const runDay = jst(run.startedAt).ymd;
+          const inWindow = {};
+          for (const u of items) if (u.sourceId !== 'curated' && daysUntil(u.date, runDay) <= 13) (inWindow[u.sourceId] = inWindow[u.sourceId] || []).push(u);
+          return run.sources.filter(s => s.ok && s.refresh !== 'manual' && s.routine !== true && (inWindow[s.id] || []).length > 0 && inWindow[s.id].every(u => u.noise)).map(s => s.id);
+        };
+        const routineIds = routineIdsOf(data.run, data.updates.items);
         const marks = { fail: await count('#v-about .st.fail'), open: await count('#v-about .st.open'), manual: await count('#v-about table .about-manual'), routine: await count('#v-about table .st.soon') };
         check(where, 'このサイトについて：失敗した収集元の印（手で取り込むものは「手で更新」、定例の発表しか届いていないものは「定例の発表だけ」）', marks.fail === ng && marks.open === all.length - ng - manual - routineIds.length && marks.manual === manual && marks.routine === routineIds.length, { marks, ng, manual, routineIds });
-        if (routineIds.length) {
-          const rows = routineIds.map(id => rowTexts[data.run.sources.findIndex(s => s.id === id)] || '');
-          check(where, 'このサイトについて：定例の発表しか届いていない情報源の行は「定例の発表だけ」（「取得できた」と書かない）', rows.every(r => r.includes('定例の発表だけ') && r.includes('直近14日の発表は、どれも会見・人事などの定例のものです') && !r.includes('取得できた')), rows);
-        } else skip(where, 'このサイトについて：定例の発表しか届いていない情報源の行', 'データに、直近14日の項目がどれも定例の発表の情報源が無い');
+        // データに、そういう情報源が無ければ、作った情報源で見る（情報源ごとの記録を開いた、作った場合の文脈で）
+        const routineC = await caseOf(
+          'このサイトについて：定例の発表しか届いていない情報源の行',
+          routineIds.length ? { id: routineIds.join('・') } : null,
+          () => cases.routineSource(data, iso => jst(iso).ymd),
+          'データに、直近14日の項目がどれも定例の発表の情報源が無い',
+          '#about',
+          async () => {
+            await page.waitForFunction(() => !(document.querySelector('#v-about .about-figs') || {}).textContent?.includes('読み込んでいます'), null, { timeout: 8000 }).catch(() => undefined);
+            await page.click('#v-about .about-fold > summary');
+          }
+        );
+        {
+          const run = routineC.files ? routineC.files['runs/latest.json'] : data.run;
+          const ids = routineC.files ? routineIdsOf(run, routineC.files['updates/latest.json'].items) : routineIds;
+          const texts = routineC.files ? (await page.locator('#v-about table.tbl tbody tr').allInnerTexts()).map(t => t.replace(/\s+/g, ' ')) : rowTexts;
+          const rows = ids.map(id => texts[run.sources.findIndex(s => s.id === id)] || '');
+          check(where, 'このサイトについて：定例の発表しか届いていない情報源の行は「定例の発表だけ」（「取得できた」と書かない）', rows.length > 0 && rows.every(r => r.includes('定例の発表だけ') && r.includes('直近14日の発表は、どれも会見・人事などの定例のものです') && !r.includes('取得できた')), rows);
+        }
+        await routineC.done();
         // 掲載中の数は、政策の動きの一覧・さがすと同じ数え方（定例の発表を除く）。定例の発表は「ほかに、定例の発表 N件」と分けて言う
         const listed = {};
         const routineOf = {};
@@ -2563,7 +2773,7 @@ async function run() {
           check(where, 'このサイトについて：事業と支出先の札の数は、収集の記録の取り込んだ数', !!wantN && rsCard.replace(/ /g, '').startsWith(wantN), { rsCard, wantN });
           if (realRs.refresh === 'manual')
             check(where, 'このサイトについて：手で取り込むものは「手で更新」と最後に取り込んだ日（失敗とは書かない）', /手で更新（最後に取り込んだ日：\d{4}年\d{1,2}月\d{1,2}日）/.test(rsCard) && !rsCard.includes('失敗') && (await page.locator('#v-about .src-card').nth(2).getAttribute('data-failing')) === null, rsCard);
-        }
+        } else skip(where, 'このサイトについて：事業と支出先の札の数は、収集の記録の取り込んだ数', '収集の記録（datasets.json）に、事業と支出先（rs）が無い');
         await noOverflow('about（記録を開く）');
       } else {
         check(where, 'このサイトについて：収集の記録がないときの表示', aboutText.includes('収集の記録は、まだありません') || aboutText.includes('収集の記録を読み込めませんでした'), undefined);
@@ -3079,6 +3289,11 @@ async function run() {
       updatedAt: today
     };
     const synMatters = [matterOf(syn[0]), matterOf(syn[2]), openMatter];
+    // 人が書いた題で、要点のある動き（「AIに聞く」のボタンは、要点のある動きに出る）。データに無ければ、人が書いた実際の動きを写して
+    // 要点を足したもの（cases.cjs の humanQaUpdate）を、この確かめの動きのファイルに足す
+    const humanQaReal = cases.real(data.updates.items.find(x => x.qa && x.enriched !== 'ai' && !x.noise) || null);
+    const humanQaC = humanQaReal ? null : cases.humanQaUpdate(data);
+    const humanQa = humanQaReal || (humanQaC && humanQaC.item);
     const COMMENT_T = syn[2].title;
     for (const size of SIZES) {
       const where = `受付の状態とAIの札/${size.name}`;
@@ -3095,7 +3310,7 @@ async function run() {
         if (url.endsWith('/data/updates/latest.json')) {
           const res = await route.fetch();
           const j = await res.json();
-          j.items = [...kept(syn), ...j.items];
+          j.items = [...kept(syn), ...(humanQaC ? [humanQaC.item] : []), ...j.items];
           return route.fulfill({ response: res, json: j });
         }
         if (url.endsWith('/data/matters.json')) {
@@ -3363,10 +3578,10 @@ async function run() {
         bAi.q === 'この件をわかりやすく説明して' && bAi.a.includes('［AI要約］AIが書いた要約の文です。') && bAi.a.includes(`意見募集は${dl(dayAt(3))}まで（あと3日）です。`) && bAi.tags === 1 && bAi.before.endsWith(` › ${AI_T}`),
         bAi
       );
-      // 人が書いた題で、要点のある動き（「AIに聞く」のボタンは、要点のある動きに出る）
-      const humanQa = data.updates.items.find(x => x.qa && x.enriched !== 'ai' && !x.noise) || null;
+      // 人が書いた題で、要点のある動き（上の humanQa。データに無ければ作ったもの）
       const humanLabel = '政策の動きのカードの「AIに聞く」：人が書いた題は、題で聞く（「「題」をわかりやすく説明して」）';
-      if (!humanQa) skip(where, humanLabel, '人が書いた題で、要点のある動きが、データに無い');
+      cases.ran(where, humanLabel, humanQa, '人が書いた題で、要点のある動きが、データに無い', humanQaC && humanQaC.from);
+      if (!humanQa) check(where, `${humanLabel}（作った場合）：データから、作るもとの動きが見つかる`, false, '人が書いた、ふだん外す発表でない動きが無い');
       else {
         await go('updates/' + encodeURIComponent(humanQa.id));
         await page.waitForSelector(`${card(humanQa.id)} .up-body`, { timeout: 8000 }).catch(() => undefined);
@@ -3743,8 +3958,9 @@ async function run() {
       // 題をかぎかっこで囲んだ行（「「題」が出ました」）：札は閉じかっこのあと（「題」［AI要約］が出ました。かっこの中に札を入れない）
       const quoted = digest.filter(r => r.t.includes(`「${AI_T}」`));
       const quotedLabel = 'ウォッチ：前回からの変化の、題をかぎかっこで囲んだ行の札は、閉じかっこのすぐあと（かっこの中ではない）';
-      if (!quoted.length) skip(where, quotedLabel, '前回からの変化に、AIが書いた題をかぎかっこで囲んだ行が無い');
-      else check(where, quotedLabel, quoted.every(r => r.ai && r.before.every(b => b.endsWith(`「${AI_T}」`))), quoted);
+      // この行は、上で保存した待ち受け「AI題テスト」に、作った動き（1時間前に見つけた）が新しく合った行（lib/watch.ts の「「題」が出ました」）。
+      // どの日のデータでも出るので、無ければ失敗にする（前は、無ければ飛ばしていた）
+      check(where, quotedLabel, quoted.length > 0 && quoted.every(r => r.ai && r.before.every(b => b.endsWith(`「${AI_T}」`))), quoted.length ? quoted : digest);
       await go('home');
       const chRows = await tagRows('#homeWatchRows .row');
       check(where, 'ホーム：ウォッチ中の変化の行も、AIの題が入るなら「AI要約」', chRows.some(r => r.t.includes(AI_T) && r.ai) && chRows.every(r => r.ai === (r.t.includes(AI_T) || r.s.includes(AI_T))), chRows);
@@ -3891,12 +4107,24 @@ async function run() {
       return data.programs.find(p => p.deadline === u.deadline && ([p.link, ...(p.sources || [])].some(l => l && ids.has(jgIdOf(l.url))) || (p.link && urls.has(p.link.url)) || (p.apply && urls.has(p.apply.url)))) || null;
     };
     const firstCut = (u, p) => [...(p.cutoffs || [])].sort((a, b) => (a.date < b.date ? -1 : 1)).find(c => c.date < p.deadline && c.date < u.deadline) || null;
-    const pick = data.updates.items
-      .filter(u => !u.noise && u.deadline)
-      .map(u => ({ u, p: progOfCall(u) }))
-      .find(({ u, p }) => p && p.status !== 'closed' && p.deadline && firstCut(u, p));
+    // お金の流れの関連する動きも見るので、動きの分野に、予算の使いみちがあるもの
+    const useOf = u => data.budget.use.find(x => x.theme === u.theme) || null;
+    const realPick = cases.real(
+      data.updates.items
+        .filter(u => !u.noise && u.deadline)
+        .map(u => ({ u, p: progOfCall(u) }))
+        .find(({ u, p }) => p && p.status !== 'closed' && p.deadline && firstCut(u, p) && useOf(u))
+    );
     const where0 = '公募の動きと制度の手順の期限';
-    if (!pick) skip(where0, '公募の動きの印・カード・関連する動き・かんたん応答で、手順の期限の前とあと', '同じ公募の制度に手順の期限がある、公募中の動きが、データに無い');
+    // データに無ければ、公募中の実際の動きと手順の期限のある実際の制度を写して作り（cases.cjs の callWithCutoff）、どの文脈でも、
+    // 制度のファイルと動きのファイルに足して答える
+    const callC = realPick ? null : cases.callWithCutoff(data, today, data.budget.use.map(x => x.theme));
+    const pick = realPick || (callC && { u: callC.item, p: callC.program });
+    cases.ran(where0, '公募の動きの印・カード・関連する動き・かんたん応答で、手順の期限の前とあと', pick && pick.u, '同じ公募の制度に手順の期限があり、分野に予算の使いみちがある、公募中の動きが、データに無い', callC && callC.from);
+    /** 作った場合は、制度のファイルを答え、動きのファイルに作った動きを足す（route の中で、ほかの書きかえの前に呼ぶ。答えたら true） */
+    const callServe = (route, url) => (callC && url.endsWith('/data/programs/curated.json') ? route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(callC.files['programs/curated.json']) }).then(() => true) : Promise.resolve(false));
+    const callItems = items => (callC ? [...items, callC.item] : items);
+    if (!pick) check(where0, '公募の動きの印・カード・関連する動き・かんたん応答で、手順の期限の前とあと（作った場合）：データから、作るもとの動きと制度が見つかる', false, '公募中の動きか、手順の期限のある制度が無い');
     else {
       const { u, p } = pick;
       const cut0 = firstCut(u, p);
@@ -3927,10 +4155,11 @@ async function run() {
         await context.route('**/*', async route => {
           const url = route.request().url();
           if (!url.startsWith(BASE)) return route.abort();
+          if (await callServe(route, url)) return;
           if (!url.endsWith('/data/updates/latest.json')) return route.continue();
           const res = await route.fetch();
           const j = await res.json();
-          j.items = j.items.map(x => (x.id === u.id ? { ...x, date: days[0], importance: 100 } : x));
+          j.items = callItems(j.items).map(x => (x.id === u.id ? { ...x, date: days[0], importance: 100 } : x));
           return route.fulfill({ response: res, json: j });
         });
         const page = await context.newPage();
@@ -3992,9 +4221,9 @@ async function run() {
         const hashNow = await page.evaluate(() => decodeURIComponent(location.hash));
         const progCut = (await page.locator(`[id="prog-${p.id}"] ${passed ? '.fd-cutpast' : '.fd-cut'}`).count()) === 1;
         check(where, `動きのカードから1回押すと、制度のカード（#find/${p.id}）。そこにも同じ期限の${passed ? '注意の文' : '札'}`, decodeURIComponent(href || '') === `#find/${p.id}` && hashNow === `#find/${p.id}` && progCut, { href, hashNow, progCut });
-        // お金の流れの関連する動き
-        if (!use) skip(where, 'お金の流れの関連する動き', `分野 ${u.theme} の使いみちが、予算のデータに無い`);
-        else {
+        // お金の流れの関連する動き（実データの動きも作った動きも、分野に予算の使いみちがあるものをえらんでいる）
+        check(where, 'お金の流れの関連する動き：動きの分野に、予算の使いみちがある', !!use, u.theme);
+        if (use) {
           await page.evaluate(h => (window.location.hash = h), 'flow/' + encodeURIComponent(use.id));
           await page.waitForSelector('section.view[data-view="flow"]');
           await page.waitForSelector('.detail .d-sub:has-text("関連する動き") ~ button.d-link', { timeout: 8000 }).catch(() => undefined);
@@ -4128,10 +4357,11 @@ async function run() {
           await cctx.route('**/*', async route => {
             const url = route.request().url();
             if (!url.startsWith(BASE)) return route.abort();
+            if (await callServe(route, url)) return;
             if (url.endsWith('/data/updates/latest.json')) {
               const res = await route.fetch();
               const j = await res.json();
-              j.items = [am, ...j.items];
+              j.items = [am, ...callItems(j.items)];
               return route.fulfill({ response: res, json: j });
             }
             if (!url.endsWith('/data/matters.json')) return route.continue();
@@ -4233,10 +4463,16 @@ async function run() {
   {
     const where = '受付中の補助金の数';
     console.log(`\n== ${where} ==`);
-    const want = listedGrants(data, today).length;
-    const procs = data.jgrants.items.filter(g => g.procedure && (!g.end || g.end >= today)).length;
+    // 採択のあとの手続き・練習用の窓口が、データの日に無ければ、印を付けた補助金を作り（cases.cjs の procedureGrant）、
+    // この文脈のJグランツのファイルに足して答える（数は、足したファイルで数える）
+    const procReal = cases.reals(data.jgrants.items.filter(g => g.procedure && (!g.end || g.end >= today)));
+    const procC = procReal.length ? null : cases.procedureGrant(data, today);
+    const jgData = procC ? { ...data, jgrants: procC.files['programs/jgrants.json'] } : data;
+    cases.ran(where, '制度をさがす：除いたものの数を、AIのサーバーと同じことばで言う', procC ? procC.item : procReal[0], '採択のあとの手続き・練習用の窓口が、データに無い', procC && procC.from);
+    const want = listedGrants(jgData, today).length;
+    const procs = jgData.jgrants.items.filter(g => g.procedure && (!g.end || g.end >= today)).length;
     const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, locale: 'ja-JP' });
-    await context.route('**/*', route => (route.request().url().startsWith(BASE) ? route.continue() : route.abort()));
+    await context.route('**/*', cases.serve(BASE, procC ? procC.files : {}));
     const page = await context.newPage();
     const num = s => (/([\d,]+)/.exec(s || '') || [])[1] || null;
     const go = async hash => {
@@ -4258,14 +4494,12 @@ async function run() {
     const about = num(await page.locator('#v-about .src-card').nth(1).locator('.src-n').first().textContent());
     const got = { home, find, search, about };
     check(where, `ホーム・制度をさがす・さがす・このサイトについての数が同じで、AIのサーバーの決まりの数（${want.toLocaleString('ja-JP')}件。採択のあとの手続き・練習用の窓口 ${procs}件は数えない）`, Object.values(got).every(v => v === want.toLocaleString('ja-JP')), got);
-    if (procs)
-      check(
-        where,
-        '制度をさがす：除いたものの数を、AIのサーバーと同じことばで言う',
-        procNote.includes(`Jグランツには、このほかに、採択されたあとの手続き（交付申請・実績報告など）や練習用の窓口が${procs.toLocaleString('ja-JP')}件載っています。新しい申請の受付ではないので、除いています。`),
-        procNote
-      );
-    else skip(where, '制度をさがす：除いたものの数を、AIのサーバーと同じことばで言う', '採択のあとの手続き・練習用の窓口が、データに無い');
+    check(
+      where,
+      '制度をさがす：除いたものの数を、AIのサーバーと同じことばで言う',
+      procs > 0 && procNote.includes(`Jグランツには、このほかに、採択されたあとの手続き（交付申請・実績報告など）や練習用の窓口が${procs.toLocaleString('ja-JP')}件載っています。新しい申請の受付ではないので、除いています。`),
+      procNote
+    );
     await context.close();
   }
 
@@ -4543,10 +4777,14 @@ async function run() {
     console.log(`\n== ${where} ==`);
     const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, locale: 'ja-JP' });
     let broken = true;
+    // 作った場合（下の、待ち受けだけのとき・案件を追っているとき）に足したデータのファイル（data/ からの道 → 中身。cases.cjs）
+    let extra = {};
     await context.route('**/*', route => {
       const url = route.request().url();
       if (!url.startsWith(BASE)) return route.abort();
       if (broken && url.includes('/data/matters.json')) return route.fulfill(reply);
+      const file = cases.fileOf(BASE, url);
+      if (file && Object.prototype.hasOwnProperty.call(extra, file)) return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(extra[file]) });
       return route.continue();
     });
     const page = await context.newPage();
@@ -4608,13 +4846,27 @@ async function run() {
         await page.goto('about:blank');
         await page.goto(BASE + '#watch');
         await page.waitForSelector('section.view[data-view="watch"]');
+        // 待ち受けの例（はじめの一歩。lib/watch.ts の exampleConditions：話題のことばが題にある、受付中の補助金などに合う「…の補助金」）が出なければ、
+        // 題に話題のことばのある実際の補助金を写して受付中にしたもの（cases.cjs の openGrant）を、この文脈のJグランツのファイルに足して開き直す
+        const exLabel = '待ち受けだけのとき：読めなかった1行は1つ';
+        const exReal = cases.real((await example.count()) ? { id: await example.innerText() } : null);
+        if (!exReal) {
+          const b = cases.openGrant(data, today, 0, g => /AI|デジタル|DX|省エネ|脱炭素|GX|子育て|創業|賃上げ|防災|農業|観光|輸出|介護|住宅|医療|教育|研究|再エネ|半導体|物価高/.test(g.title));
+          cases.ran(where, exLabel, b.item, '待ち受けの例が出ていない（話題のことばが題にある、受付中の補助金などが無い）', b.from);
+          extra = { ...extra, ...b.files };
+          await page.goto('about:blank');
+          await page.goto(BASE + '#watch');
+          await page.waitForSelector('section.view[data-view="watch"]');
+          await example.waitFor({ timeout: 8000 }).catch(() => undefined);
+        } else cases.ran(where, exLabel, exReal);
+        check(where, '待ち受けだけのとき：待ち受けの例が出ている（データに無ければ作る）', (await example.count()) > 0, undefined);
         if (await example.count()) {
           await example.click();
           await page.waitForFunction(() => (JSON.parse(localStorage.getItem('yukue.watch') || '{}').conds || []).length === 1);
           await pointAt();
           const lines = await failedLines();
           check(where, '待ち受けだけのとき：読めなかった1行と「もう一度読み込む」は、画面に1つだけ', lines.length === 1 && lines[0].text.startsWith('ウォッチの案件を読み込めませんでした。') && (await retries()) === 1, { lines, retries: await retries() });
-        } else skip(where, '待ち受けだけのとき：読めなかった1行は1つ', '待ち受けの例が出ていない');
+        }
         // 案件を追う（案件のファイルを読めるあいだに、候補から1つ）。追うのは、案件のファイルにしか無い案件（id が動きの id でないもの。
         // 「令和9年度予算」など）。動きと同じ id の案件（法案）は、ファイルが読めないあいだも、その動きだけの案件としてカードが出る
         // （lib/matters.ts の matterOf）ので、「この案件の中身を読み込めませんでした」のカードにならず、下の確かめは待ったまま止まる。
@@ -4625,14 +4877,25 @@ async function run() {
         await page.goto(BASE + '#watch');
         await page.waitForSelector('#v-watch .w-start button[id^="wa-"]');
         const upIds = new Set(data.updates.items.map(u => u.id));
-        const fileOnly = (await page.locator('#v-watch .w-start button[id^="wa-"]').evaluateAll(bs => bs.map(b => b.id))).find(id => !upIds.has(id.slice(3)));
+        let fileOnly = cases.real((await page.locator('#v-watch .w-start button[id^="wa-"]').evaluateAll(bs => bs.map(b => b.id))).find(id => !upIds.has(id.slice(3))));
+        const foLabel = '案件を追っているとき：画面全体の1行は1つ、追っている案件のカードには、その中身の1行';
+        if (!fileOnly && data.matters && data.matters.items.length) {
+          // 候補に、案件のファイルにしか無い案件が無ければ、実際の案件を写し（id は「syn:」で、動きの id ではない）、候補のいちばん前に置いて開き直す
+          const c = cases.candidateMatter(data, data.matters.items.find(m => !upIds.has(m.id)) || data.matters.items[0]);
+          cases.ran(where, foLabel, c.item, '候補に、案件のファイルにしか無い案件（動きの id でないもの）が出ていない', c.from);
+          extra = { ...extra, ...c.files };
+          await page.goto('about:blank');
+          await page.goto(BASE + '#watch');
+          await page.waitForSelector(`[id="wa-${c.item.id}"]`, { timeout: 8000 }).catch(() => undefined);
+          if (await page.locator(`[id="wa-${c.item.id}"]`).count()) fileOnly = `wa-${c.item.id}`;
+        } else if (fileOnly) cases.ran(where, foLabel, { id: fileOnly.slice(3) });
         if (fileOnly) {
           await page.locator(`[id="${fileOnly}"]`).click();
           await page.waitForFunction(() => (JSON.parse(localStorage.getItem('yukue.watch') || '{}').matters || []).length === 1);
         }
         broken = true;
-        if (!fileOnly) skip(where, '案件を追っているとき：画面全体の1行は1つ、追っている案件のカードには、その中身の1行', '候補に、案件のファイルにしか無い案件（動きの id でないもの）が出ていない');
-        else {
+        check(where, '案件を追っているとき：候補に、案件のファイルにしか無い案件がある（無ければ作る）', !!fileOnly, undefined);
+        if (fileOnly) {
           await pointAt();
           await page.waitForSelector('#v-watch [id^="wm-"].wm-wait .file-note[data-state="failed"]');
           const lines = await failedLines();
@@ -4707,12 +4970,25 @@ async function run() {
     const context = await browser.newContext({ viewport: { width, height: 900 }, colorScheme: scheme, locale: 'ja-JP' });
     // 受付を終えた補助金（集めた記録の締切が、きのう）。ほかは実データのまま
     const yesterday = new Date(Date.parse(`${today}T00:00:00Z`) - DAY_MS).toISOString().slice(0, 10);
-    const ended = listedGrants(data, today)[0] || null;
-    const jgFake = ended ? { ...data.jgrants, items: data.jgrants.items.map(g => (g === ended ? { ...g, start: g.start && g.start < yesterday ? g.start : null, end: yesterday } : g)) } : null;
+    // 受付中の補助金の1つを、きのう受付を終えたことにする。データの日に受付中の補助金が無ければ、実際の補助金を写して作った
+    // 受付中の補助金（cases.cjs の openGrant）を足して、それをきのう終えたことにする
+    const endedReal = cases.real(listedGrants(data, today)[0] || null);
+    const endedC = endedReal ? null : cases.openGrant(data, today);
+    const ended = endedReal || endedC.item;
+    const jgBase = endedC ? endedC.files['programs/jgrants.json'] : data.jgrants;
+    const jgFake = { ...jgBase, items: jgBase.items.map(g => (g === ended ? { ...g, start: g.start && g.start < yesterday ? g.start : null, end: yesterday } : g)) };
+    // 作った場合に足したデータのファイル（下の、申請の準備のある制度）。画面は制度のファイルを最初に1回だけ読むので、開く前に足しておく
+    const extra = {};
+    // 申請の準備のある制度。データに無ければ、作った制度（cases.cjs の applyProgram）を、この文脈の制度のファイルに足して答える
+    const progReal = cases.real(data.programs.find(p => p.apply));
+    const progC = progReal ? null : cases.applyProgram(data, today);
+    if (progC) extra['programs/curated.json'] = [...data.programs, progC.item];
     await context.route('**/*', route => {
       const url = route.request().url();
       if (!url.startsWith(BASE)) return route.abort();
       if (jgFake && url.includes('/data/programs/jgrants.json')) return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(jgFake) });
+      const file = cases.fileOf(BASE, url);
+      if (file && Object.prototype.hasOwnProperty.call(extra, file)) return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(extra[file]) });
       return route.continue();
     });
     // 見えない「お知らせ」の欄（#ykSay）に書かれた文を、順に控える（同じ文が何回読まれたかを数える）
@@ -4782,8 +5058,8 @@ async function run() {
       check(where, '制度をさがす：行き先は制度をさがすとサイト内をさがす', JSON.stringify(r.ways) === JSON.stringify([['#find', '制度をさがすへ'], ['#search', 'サイト内をさがす']]), r.ways);
       check(where, '制度をさがす：制度の一覧は、いつもどおり下に出る', (await count('#v-find .progs .prog')) > 0, undefined);
       check(where, '制度をさがす：アドレスは書きかえず、1回だけ読み上げる', r.hash === '#find/zz-もう無い補助金' && once(r.said, sayOf(title, '受付中の補助金の一覧は、集めるたびに入れかわります。')), r);
-      if (!ended) skip(where, '制度をさがす：受付を終えた補助金は、集めた記録の締切の日を言う', '受付中の補助金が、データに無い');
-      else {
+      cases.ran(where, '制度をさがす：受付を終えた補助金は、集めた記録の締切の日を言う', ended, '受付中の補助金が、データに無い', endedC && endedC.from);
+      {
         const r2 = await arrive('find/' + encodeURIComponent(ended.id), 'find');
         const m = /^この補助金は、もう一覧に並べていません。\s*受付は(\d{4}年)?(\d{1,2})月(\d{1,2})日で終わりました。/.exec(r2.line);
         const [, , mm, dd] = m || [];
@@ -4829,12 +5105,14 @@ async function run() {
 
     // 申請の準備：知らない段階の名前
     {
-      const prog = data.programs.find(p => p.apply);
-      if (!prog) skip(where, '申請の準備：知らない段階の名前', '申請の準備ができる制度が、データに無い');
-      else {
+      // 申請の準備のある制度（データに無ければ、上で作って足した制度）
+      const prog = progReal || progC.item;
+      cases.ran(where, '申請の準備：知らない段階の名前', prog, '申請の準備ができる制度が、データに無い', progC && progC.from);
+      {
         const r = await arrive(`apply/${prog.id}/zzz`, 'apply');
         check(where, '申請の準備：知らない段階の名前は、ふだんの段階を出し、その上に1行', r.lines === 1 && r.line.startsWith('「zzz」という段階は、申請の準備にありません。') && (await count('#v-apply ol.life')) === 1, r);
-        check(where, '申請の準備：行き先は「対象の確認」から始める。アドレスは書きかえない', r.ways.length === 1 && r.ways[0][1] === '「対象の確認」から始める' && r.ways[0][0].startsWith(`#apply/${prog.id}`) && r.hash === `#apply/${prog.id}/zzz`, r);
+        // 行き先のリンクは、画面が id を番地の形にしたもの（作った制度の id の「:」は %3A）。もどして比べる
+        check(where, '申請の準備：行き先は「対象の確認」から始める。アドレスは書きかえない', r.ways.length === 1 && r.ways[0][1] === '「対象の確認」から始める' && decodeURIComponent(r.ways[0][0]).startsWith(`#apply/${prog.id}`) && r.hash === `#apply/${prog.id}/zzz`, r);
         const r2 = await arrive(`apply/${prog.id}/needs`, 'apply');
         check(where, '申請の準備：知っている段階には、1行を出さない', r2.lines === 0, r2);
       }
@@ -5066,6 +5344,9 @@ async function run() {
       origin: 'curated',
       updatedAt: today
     };
+    // 政策の動きの開いた中の段階の線を見る、段階のある動き。データに無ければ、閣議の実際の案件を写して、閣議で決めた案件の形
+    // （段階のある動き）にしたもの（cases.cjs の decidedKakugi）を、この文脈の動きのファイルに足して答える
+    const stagedUpC = cases.reals(data.updates.items.filter(u => !u.noise && u.stage && Array.isArray(u.stage.steps) && u.stage.steps.length)).length ? null : cases.decidedKakugi(data);
     for (const width of [320, 360, 390]) {
       for (const scheme of SCHEMES) {
         const where = `ウォッチの段階の線/${width}/${scheme}`;
@@ -5084,6 +5365,7 @@ async function run() {
             j.items = [...j.items, longMatter, phraseMatter, billMatter];
             return route.fulfill({ response: res, json: j });
           }
+          if (stagedUpC && url.endsWith('/data/updates/latest.json')) return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(stagedUpC.files['updates/latest.json']) });
           return route.continue();
         });
         const page = await context.newPage();
@@ -5339,7 +5621,7 @@ async function run() {
          */
         if (scheme === SCHEMES[0]) {
           const groups = new Map();
-          for (const u of data.updates.items) {
+          for (const u of stagedUpC ? [stagedUpC.item] : data.updates.items) {
             if (u.noise || !u.stage || !Array.isArray(u.stage.steps) || !u.stage.steps.length) continue;
             const k = JSON.stringify([u.stage.steps, u.stage.index, u.stage.label]);
             if (!groups.has(k)) groups.set(k, u);
@@ -5401,7 +5683,8 @@ async function run() {
             up.broken.push(...r.broken.map(x => `${u.id}：${x}`));
             for (const x of r.unknown) if (!up.unknown.includes(x)) up.unknown.push(x);
           }
-          if (!groups.size) skip(where, '政策の動きの開いた中の段階の線：どの句も列に3px以上の余りを持って入る', '段階のある動きが、データに無い');
+          cases.ran(where, '政策の動きの開いた中の段階の線：どの句も列に3px以上の余りを持って入る', stagedUpC ? stagedUpC.item : { id: `段階のある動き ${groups.size}組` }, '段階のある動きが、データに無い', stagedUpC && stagedUpC.from);
+          if (!groups.size) check(where, '政策の動きの開いた中の段階の線（作った場合）：データから、作るもとの動きが見つかる', false, undefined);
           else {
             check(where, `政策の動きの開いた中の段階の線：段階の並びとことばのちがう動き（${groups.size}件）が、どれも開いて段階の線を出す`, up.opened === groups.size, up.opened);
             check(where, '政策の動きの開いた中の段階の線：どの句も、列に3px以上の余りを持って入り、句の中で折れない', up.phrases > 0 && up.tight.length === 0 && up.broken.length === 0, { phrases: up.phrases, tight: up.tight.slice(0, 8), broken: up.broken.slice(0, 8) });
@@ -5478,8 +5761,18 @@ async function run() {
     const want = staged.map(m => ({ id: m.id, title: m.title, ...stageOf(m) }));
     /** 進めている段階のある案件（令和9年度予算があれば、それ） */
     const going = want.find(w => w.id === 'm:r9-budget' && w.toward != null) || want.find(w => w.toward != null);
-    const BARE = 'mof:68fcbcfd2d73';
-    const bare = upById.get(BARE);
+    // 進めている段階の案件の、ウォッチの段階の線・かんたん応答・さがすの行・政策の動きの行は、データに無ければ、動いている実際の案件を写し、
+    // 次の段階に出来事とその段階の動きを1つずつ足して作り（cases.cjs の goingCase）、それだけをウォッチした、作った場合の文脈で見る
+    const goingC = cases.real(going) ? null : cases.goingCase(data, today);
+    if (goingC) upById.set(goingC.update.id, goingC.update);
+    const goingW = cases.real(going) || (goingC && { id: goingC.item.id, title: goingC.item.title, ...stageOf(goingC.item) });
+    // 段階の無い発表（ウォッチの画面・政策の動きの行）。この動きが一覧から外れたか段階があれば、段階の無い制度の発表を写して作り
+    // （cases.cjs の bareSystem）、作った場合の文脈で見る
+    const BARE0 = 'mof:68fcbcfd2d73';
+    const bareReal = cases.real(upById.get(BARE0));
+    const bareC = bareReal && !bareReal.stage ? null : cases.bareSystem(data);
+    const bare = bareC ? bareC.item : bareReal;
+    const BARE = bare ? bare.id : BARE0;
     /** 行の大きさの段階の印の、点の形（on：着いた段階／cur：いまの段階／go：進めている段階／''：まだ） */
     const dotsOf = w => Array.from({ length: w.n }, (_, i) => (i < w.reached || (w.toward != null && i === w.reached) ? 'on' : i === w.at ? (w.toward != null ? 'go' : 'cur') : ''));
     for (const [width, scheme] of [
@@ -5494,12 +5787,41 @@ async function run() {
       }
       const context = await browser.newContext({ viewport: { width, height: 900 }, colorScheme: scheme, locale: 'ja-JP' });
       await context.route('**/*', route => (route.request().url().startsWith(BASE) ? route.continue() : route.abort()));
-      const page = await context.newPage();
+      // 作った場合で確かめるあいだは、そのページになる（useCase）
+      let page = await context.newPage();
+      const mainPage = page;
       const errors = [];
-      page.on('console', m => {
-        if ((m.type() === 'error' || m.type() === 'warning') && !(m.location().url || '').startsWith('https://fonts.')) errors.push(m.text());
-      });
-      page.on('pageerror', e => errors.push('pageerror: ' + String(e)));
+      const listen = p => {
+        p.on('console', m => {
+          if ((m.type() === 'error' || m.type() === 'warning') && !(m.location().url || '').startsWith('https://fonts.')) errors.push(m.text());
+        });
+        p.on('pageerror', e => errors.push('pageerror: ' + String(e)));
+      };
+      listen(page);
+      /**
+       * 作った場合（scripts/lib/cases.cjs）：作った案件を入れたファイル（files）を答える、この幅・色の新しい文脈で、作った案件 watch を
+       * ウォッチした（watch が無ければ、何もウォッチしていない）ウォッチの画面を開き、確かめのあいだ page をそのページにする。返す関数でもどす
+       */
+      const useCase = async (files, watch) => {
+        const c = await cases.open(browser, BASE, { files, options: { viewport: { width, height: 900 }, colorScheme: scheme, locale: 'ja-JP' } });
+        listen(c.page);
+        if (watch)
+          await c.context.addInitScript(([matters, seen]) => {
+            if (!localStorage.getItem('yukue.watch')) localStorage.setItem('yukue.watch', JSON.stringify({ matters, conds: [], deadlines: [], follow: [], seen }));
+          }, [watch.map(m => ({ id: m.id, cur: m.cur, title: m.title })), new Date(NOW_MS).toISOString()]);
+        await c.page.goto(BASE + '#watch');
+        await c.page.waitForSelector('section.view[data-view="watch"]');
+        page = c.page;
+        await closeDock();
+        if (watch) {
+          await page.waitForSelector(`article[id="wm-${watch[0].id}"] ol.life`, { timeout: 15000 }).catch(() => undefined);
+          await fontsSettled(page);
+        }
+        return async () => {
+          await c.context.close();
+          page = mainPage;
+        };
+      };
       const closeDock = async () => {
         if (await page.locator('#shell.dock-open').count()) {
           await page.click('.dock .icon-btn');
@@ -5521,13 +5843,18 @@ async function run() {
       await page.goto(BASE + '#watch');
       await page.waitForSelector('section.view[data-view="watch"]');
       await closeDock();
-      if (going) {
-        const chip = page.locator(`button[id="wa-${going.id}"]`);
-        if (await chip.count()) {
-          const [mk] = await markOf(`button[id="wa-${going.id}"] .sg`);
-          check(where, `ウォッチに足す候補の札：「${going.title}」は、いまの段階のことば（${going.word}）と、進めている段階の点`, !!mk && mk.word === going.word && mk.dots.join() === dotsOf(going).join(), mk);
-        } else skip(where, 'ウォッチに足す候補の札の、進めている段階', `「${going.title}」が候補に並んでいない`);
-      } else skip(where, '進めている段階の形（ウォッチに足す候補の札）', '実データに、着いた段階より先に出来事のある案件が無い');
+      // 候補（top の付いた案件のはじめの6つ）に並んでいなければ、その案件を写して候補のいちばん前に置いた、作った場合の文脈で見る。
+      // 進めている段階のある案件がデータに無ければ、動いている案件を写し、次の段階に出来事を1つ足して作る
+      {
+        const onChip = cases.real(going && (await page.locator(`button[id="wa-${going.id}"]`).count()) ? going : null);
+        const c = onChip ? null : cases.candidateMatter(data, going ? staged.find(x => x.id === going.id) : cases.goingMatter(data, today));
+        const w = onChip || (c && { id: c.item.id, title: c.item.title, ...stageOf(c.item) });
+        cases.ran(where, 'ウォッチに足す候補の札の、進めている段階', w, going ? `「${going.title}」が候補に並んでいない` : '実データに、着いた段階より先に出来事のある案件が無い', c && c.from);
+        const back = c ? await useCase(c.files) : null;
+        const [mk] = await markOf(`button[id="wa-${w.id}"] .sg`);
+        check(where, `ウォッチに足す候補の札：「${w.title}」は、いまの段階のことば（${w.word}）と、進めている段階の点`, w.toward != null && !!mk && mk.word === w.word && mk.dots.join() === dotsOf(w).join(), mk);
+        if (back) await back();
+      }
 
       // 実データのどの案件もウォッチして、段階の線をデータの読み方と比べる
       await page.evaluate(([matters, seen]) => localStorage.setItem('yukue.watch', JSON.stringify({ matters, conds: [], deadlines: [], follow: [], seen })), [
@@ -5623,12 +5950,19 @@ async function run() {
       );
       // 衆議院から参議院へ進んだ法案（実データ：いまの段階のことばが「参議院で…」で、立っている段階の出来事に、衆議院での議決のあと参議院のことがあるもの）。
       // 「参議院で審議中」の上に、国会審議に進んだ日（衆議院への提出の日）を置かない：進んだ日の上は「国会審議」、ことばは進んだ日の下に分け、最新の日はそのあと
-      const moved = want.find(w => {
+      const isMoved = (w, m) => {
         if (!w.apart || !/^参議院/.test(w.word)) return false;
-        const evs = staged.find(x => x.id === w.id).events.filter(e => e.at === w.at);
+        const evs = m.events.filter(e => e.at === w.at);
         const shu = evs.findIndex(e => /^衆議院で/.test(e.text));
         return shu >= 0 && evs.slice(shu + 1).some(e => /参議院/.test(e.text));
-      });
+      };
+      // データに無ければ、衆議院で議決した審議中の法案を写し、参議院の委員会への付託を1つ足して作り、それだけをウォッチした、作った場合の文脈で見る
+      const movedReal = cases.real(want.find(w => isMoved(w, staged.find(x => x.id === w.id))));
+      const movedC = movedReal ? null : cases.houseToCouncillors(data, today, m => isMoved(stageOf(m), m));
+      const moved = movedReal || (movedC && { id: movedC.item.id, title: movedC.item.title, ...stageOf(movedC.item) });
+      if (moved) cases.ran(where, '衆議院から参議院へ進んだ法案の段階の線', moved, '実データに、衆議院での議決のあと参議院の出来事がある、審議中の法案が無い', movedC && movedC.from);
+      else check(where, '衆議院から参議院へ進んだ法案の段階の線（作った場合）：データから、作るもとの法案が見つかる', false, '衆議院で議決し、いまの段階のことばが「参議院…」の、審議中の法案が無い');
+      const movedBack = movedC ? await useCase(movedC.files, [movedC.item]) : null;
       if (moved) {
         const g = await page.locator(`article[id="wm-${moved.id}"] ol.life > li`).nth(moved.at).evaluate(li => {
           const textOf = el => {
@@ -5655,10 +5989,17 @@ async function run() {
           g.label === moved.step && g.date === moved.reachedOn[moved.at] && (g.name || '').startsWith(`「${moved.step}」の段階に進んだ日（`) && g.word === moved.word && g.below && g.latest === moved.latest,
           { id: moved.id, ...g }
         );
-      } else skip(where, '衆議院から参議院へ進んだ法案の段階の線', '実データに、衆議院での議決のあと参議院の出来事がある、審議中の法案が無い');
+      }
+      if (movedBack) await movedBack();
       const ask0 = t.asks[0];
       check(where, '「その後は？」は、どのカードでも右上の同じ所', t.asks.length >= want.length && t.asks.every(x => Math.abs(x.right - ask0.right) <= 0.5 && Math.abs(x.top - ask0.top) <= 0.5), t.asks.filter(x => !ask0 || x.right !== ask0.right || x.top !== ask0.top).slice(0, 5));
 
+      cases.ran(where, '進めている段階の案件の段階の線・かんたん応答・さがすの行・政策の動きの行', goingW, '実データに、着いた段階より先に出来事のある案件が無い', goingC && goingC.from);
+      if (!goingW) check(where, '進めている段階の案件（作った場合）：データから、作るもとの案件と動きが見つかる', false, undefined);
+      const goingBack = goingC ? await useCase(goingC.files, [goingC.item]) : null;
+      // この中の going は、実データの案件か、作った案件（goingW）
+      {
+      const going = goingW;
       if (going) {
         // 進めている段階の案件：その段階の下に着いた日は無く、「最新」の日だけ。かんたん応答の答えも同じことば
         const card = `article[id="wm-${going.id}"]`;
@@ -5682,9 +6023,9 @@ async function run() {
         if (mRow >= 0) {
           const [mk] = await markOf(`#v-search a.sx-row >> nth=${mRow} >> .sg`);
           check(where, `さがすの行：「${going.title}」の案件の行は、段階の線と同じことばと点`, !!mk && mk.word === going.word && mk.dots.join() === dotsOf(going).join() && /進めている/.test(mk.sr), mk);
-        } else skip(where, 'さがすの行：進めている段階の案件の行', `「${going.title}」でさがして、案件の行が出ない`);
+        } else check(where, `さがすの行：「${going.title}」でさがすと、案件の行が出る`, false, rows.slice(0, 5));
         // 案件と同じ段階にある、案件の動き（政策の動きの行・開いた中の段階の線も、同じことばと形）
-        const m = staged.find(x => x.id === going.id);
+        const m = staged.find(x => x.id === going.id) || goingC.item;
         const ups = [m.id, ...(m.updateIds || [])].map(id => upById.get(id)).filter(u => u && !u.noise && u.stage && u.stage.index === going.at && u.stage.steps.join() === m.steps.join());
         const top = ups.sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0))[0];
         if (top) {
@@ -5692,7 +6033,7 @@ async function run() {
           if (uRow >= 0) {
             const [mk] = await markOf(`#v-search a.sx-row >> nth=${uRow} >> .sg`);
             check(where, 'さがすの行：案件のいちばん新しい動きの行も、段階の線と同じことばと点', !!mk && mk.word === going.word && mk.dots.join() === dotsOf(going).join(), mk);
-          }
+          } else skip(where, 'さがすの行：案件のいちばん新しい動きの行も、段階の線と同じことばと点', `「${going.title}」でさがした結果に、${top.id} の行が無い`);
           await page.goto(BASE + '#updates/' + encodeURIComponent(top.id));
           await page.waitForSelector(`[id="up-${top.id}"] .up-body`, { timeout: 15000 });
           await closeDock();
@@ -5711,10 +6052,14 @@ async function run() {
             line.length === going.n && line.every((l, i) => l.cls === ({ on: 'done', go: 'now go', cur: 'now', '': '' })[dotsOf(going)[i]] && l.cur === (i === going.at)) && line[going.at].t === going.word,
             line
           );
-        } else skip(where, '政策の動きの行：進めている段階の動き', `「${going.title}」の動きが、政策の動きに無い`);
+        } else check(where, `政策の動きの行：「${going.title}」の、進めている段階の動きが、政策の動きにある`, false, ups.map(u => u.id));
       }
+      }
+      if (goingBack) await goingBack();
 
       // 段階の無い発表：ウォッチの画面に段階の線も「次の節目」も出さず、発表であることと、その日の1行。政策の動きの行にも段階の印を出さない
+      cases.ran(where, '段階の無い発表のウォッチの画面', bare, `${BARE0} が無いか、段階がある`, bareC && bareC.from);
+      const bareBack = bareC ? await useCase(bareC.files) : null;
       if (bare && !bare.stage) {
         await page.goto(BASE + '#watch/' + encodeURIComponent(BARE));
         await page.waitForSelector(`article[id="wa-${BARE}"]`, { timeout: 15000 });
@@ -5738,7 +6083,8 @@ async function run() {
         await page.goto(BASE + '#updates/' + encodeURIComponent(BARE));
         await page.waitForSelector(`[id="up-${BARE}"] .up-body`, { timeout: 15000 });
         check(where, '段階の無い発表：政策の動きの行にも、開いた中にも、段階の印と線を出さない', (await page.locator(`[id="up-${BARE}"] .sg, [id="up-${BARE}"] .up-life`).count()) === 0, undefined);
-      } else skip(where, '段階の無い発表のウォッチの画面', `${BARE} が無いか、段階がある`);
+      } else check(where, '段階の無い発表のウォッチの画面（作った場合）：データから、作るもとの発表が見つかる', false, BARE);
+      if (bareBack) await bareBack();
 
       // 行の大きさの段階の印：段階の数の点と、いまの段階のことば。ことばの札は、公募の状態の札と同じ形
       await page.goto(BASE + '#updates');
@@ -6274,11 +6620,16 @@ async function run() {
   /* ---------- 待ち受け：決まりの外のことばを、下書きと札で数で見せる。ことばの組の一言と札の名前。前の読み方の札（いろいろな幅で） ---------- */
   /** 題にはあるが、補助金の題には無いことば2つと、補助金の数（いまのデータから、はじめの幅で1回だけさがす。null は、まださがしていない） */
   let away = null;
+  // 下の3つの確かめ（中小企業向け・ことばをどれもはずした数・個人向け）は、受付中の補助金に合う数を見る。データの日に受付中の補助金
+  // （Jグランツ）が無ければ、実際の補助金を写して受付中にしたもの（cases.cjs の openGrant）を、どの幅の文脈でも、Jグランツのファイルに足して答える
+  const draftGrantC = cases.reals(listedGrants(data, today)).length ? null : cases.openGrant(data, today);
+  for (const label of ['待ち受けの下書き：決まりの外のことばの行（と、待ち受けの札の行）', '待ち受けの下書きと札：ことばをどれもはずした数の行', '前の読み方の札「法人や個人の補助金」：対象だけなら合うものがあるときの一言'])
+    cases.ran('待ち受けの下書き', label, draftGrantC ? draftGrantC.item : { id: `受付中の補助金 ${listedGrants(data, today).length}件` }, `${today} のデータに、受付中の補助金が無い`, draftGrantC && draftGrantC.from);
   for (const width of [320, 390, 760, 1440]) {
     for (const scheme of SCHEMES) {
       const where = `待ち受けの下書き/${width}/${scheme}`;
       const context = await browser.newContext({ viewport: { width, height: 900 }, colorScheme: scheme, locale: 'ja-JP' });
-      await context.route('**/*', route => (route.request().url().startsWith(BASE) ? route.continue() : route.abort()));
+      await context.route('**/*', cases.serve(BASE, draftGrantC ? draftGrantC.files : {}));
       const page = await context.newPage();
       const errors = [];
       page.on('console', m => {
@@ -6345,7 +6696,7 @@ async function run() {
       if (!n0) {
         // 数が読めないのは、データに無いときだけ（一言の形が変わったのなら、見ないで済ませずに失敗にする）
         check(where, '待ち受けの下書き：中小企業向けの補助金の数の一言が読める', cap0.startsWith('いまのデータには、この条件に合うものはありません'), cap0);
-        skip(where, '待ち受けの下書き：決まりの外のことばの行（と、待ち受けの札の行）', `${today} のデータに、中小企業向けの補助金が無い`);
+        check(where, '待ち受けの下書き：決まりの外のことばの行（と、待ち受けの札の行）：中小企業向けの補助金がある（受付中の補助金が無ければ作っている）', false, cap0);
       } else {
         // 2. 決まりの外の言い方（「ならば」）：残ったことばと、それをはずした数を、数の一言の下に。ボタンは札の「×」と同じ
         const phrase = '中小企業ならば使える補助金';
@@ -6428,7 +6779,7 @@ async function run() {
         }
       }
       if (away.words.length < 2) {
-        skip(where, '待ち受けの下書きと札：ことばをどれもはずした数の行', `${today} のデータに、題にはあるが補助金の題には無いことばが、2つ無い`);
+        check(where, '待ち受けの下書きと札：ことばをどれもはずした数の行：題にはあるが補助金の題には無いことばが2つある', false, away);
       } else {
         const [a, b] = away.words;
         const phrase = `${a}の${b}の補助金`;
@@ -6546,7 +6897,7 @@ async function run() {
       await page.waitForSelector('[id="ws-slegacy3"]');
       if (!personN) {
         check(where, '待ち受けの下書き：個人向けの補助金の数の一言が読める', personCap.startsWith('いまのデータには、この条件に合うものはありません'), personCap);
-        skip(where, '前の読み方の札「法人や個人の補助金」：対象だけなら合うものがあるときの一言', `${today} のデータに、個人向けの補助金が無い`);
+        check(where, '前の読み方の札「法人や個人の補助金」：個人向けの補助金がある（受付中の補助金が無ければ作っている）', false, personCap);
       } else {
         const caps = await page.locator('[id="ws-slegacy3"] .cap').allInnerTexts();
         check(
@@ -6944,7 +7295,9 @@ async function run() {
       const context = await browser.newContext({ viewport: { width: size.width, height: size.height }, colorScheme: scheme, locale: 'ja-JP', acceptDownloads: true });
       await context.route('**/*', route => (route.request().url().startsWith(BASE) ? route.continue() : route.abort()));
       await context.addInitScript(blockers[mode]);
-      const page = await context.newPage();
+      // 作った場合で確かめるあいだは、そのページになる（申請の準備）
+      let page = await context.newPage();
+      const mainPage = page;
       const pageErrors = [];
       page.on('pageerror', e => pageErrors.push(String(e)));
       const go = async view => {
@@ -7052,8 +7405,20 @@ async function run() {
       // 政策の動き：同じ並びの2つのボタン（「ウォッチする」「締切をウォッチ」）を押しても、知らせと「ファイルに保存」は並びの最後に1つだけ。
       // 「（このタブだけ）」は、押したかどうかではなく、保存されている中身とのちがいで決まる（閉じて開き直しても、画面を離れてもどっても同じ）
       {
-        const two = data.updates.items.find(u => !u.noise && u.deadline && u.deadline >= today);
-        if (!two) skip(where, `${at}：政策の動き：2つのボタン（ウォッチする・締切をウォッチ）を押しても、1行は1つ`, `${today} より先に締切のある動きが、データに無い`);
+        // データの日より先に締切のある動きが無ければ、締切のある実際の動きを写して締切を10日あとにしたもの（cases.cjs の deadlineUpdate）を答える、
+        // 同じ保存の止め方の、作った場合の文脈で見る
+        const twoReal = cases.real(data.updates.items.find(u => !u.noise && u.deadline && u.deadline >= today));
+        const twoC = twoReal ? null : cases.deadlineUpdate(data, today, 10);
+        const two = twoReal || (twoC && twoC.item);
+        cases.ran(where, `${at}：政策の動き：2つのボタン（ウォッチする・締切をウォッチ）を押しても、1行は1つ`, two, `${today} より先に締切のある動きが、データに無い`, twoC && twoC.from);
+        const twoOwn = twoC ? await cases.open(browser, BASE, { files: twoC.files, init: blockers[mode], options: { viewport: { width: size.width, height: size.height }, colorScheme: scheme, locale: 'ja-JP' } }) : null;
+        if (twoOwn) {
+          page = twoOwn.page;
+          page.on('pageerror', e => pageErrors.push(String(e)));
+          await page.goto(BASE + '#home');
+          await page.waitForSelector('section.view[data-view="home"]');
+        }
+        if (!two) check(where, `${at}：政策の動き：2つのボタン（作った場合）：データから、作るもとの動きが見つかる`, false, undefined);
         if (two) {
           await go('updates');
           await upFill(page, two.title);
@@ -7089,6 +7454,10 @@ async function run() {
           check(where, `${at}：政策の動き：ほかの画面へ行ってもどっても同じ`, want(v3), v3);
           if (SHOTS) await row.screenshot({ path: path.join(SHOTS, `unsaved-watch-two-${mode}-${size.name}-${scheme}.png`) });
           await upFill(page, '');
+        }
+        if (twoOwn) {
+          await twoOwn.context.close();
+          page = mainPage;
         }
       }
       // お金の流れ：「この分野の補助金を待ち受ける」を押すと、チェックの印のかわりに朱の点と「（このタブだけ）」。すぐあとに1行と「ファイルに保存」
@@ -7166,7 +7535,7 @@ async function run() {
             a2.text.startsWith(`「${mt.title}」は、すでにウォッチしています。`) && a2.text.endsWith(NOT_STORED) && !a2.text.includes('ウォッチとホームに出します') && a2.save === 1,
             a2
           );
-        }
+        } else skip(where, `${at}：チャット：案件を足したのに保存できないとき`, 'データに、ウォッチしていない案件が無い');
         const b = await askDock('省エネの補助金が出たら教えて');
         check(where, `${at}：チャット：待ち受けも同じ`, b.text.startsWith('待ち受けに足しました：「省エネの補助金」') && b.text.endsWith(NOT_STORED) && !b.text.includes('ウォッチとホームに出します') && b.save === 1, b);
         const b2 = await askDock('省エネの補助金を待ち受けたい');
@@ -7182,13 +7551,27 @@ async function run() {
       // 制度をさがす：「例でためす」と「締切をウォッチ」の画面でも言う（保存できていないものの呼び名を並べる）
       await go('find');
       check(where, `${at}：制度をさがす：設定・ウォッチは保存できていないと言う`, (await page.locator('#v-find .keep-note').innerText()).includes('設定・ウォッチは、このブラウザーに保存できていません。このタブを閉じると消えます。'), await page.locator('#v-find .keep-note').innerText().catch(() => ''));
-      // 申請の準備：段階を進めたところで言う
-      if (!target) skip(where, `${at}：申請の準備：保存できていないと言う`, `${today} に受付中で下書きのある制度が、データに無い`);
-      if (target) {
-        await go('apply/' + target.id);
+      // 申請の準備：段階を進めたところで言う。データの日に受付中で下書きのある制度が無ければ、作った制度を答える、
+      // 同じ保存の止め方の、作った場合の文脈で（scripts/lib/cases.cjs）
+      const applyC = cases.real(target) ? null : cases.openDraftProgram(data, today);
+      const applyT = applyC ? applyC.item : target;
+      cases.ran(where, `${at}：申請の準備：保存できていないと言う`, applyT, `${today} に受付中で下書きのある制度が、データに無い`, applyC && applyC.from);
+      const own = applyC ? await cases.open(browser, BASE, { files: applyC.files, init: blockers[mode], options: { viewport: { width: size.width, height: size.height }, colorScheme: scheme, locale: 'ja-JP' } }) : null;
+      if (own) {
+        page = own.page;
+        page.on('pageerror', e => pageErrors.push(String(e)));
+        await page.goto(BASE + '#me');
+        await page.waitForSelector('section.view[data-view="me"]');
+      }
+      {
+        await go('apply/' + applyT.id);
         await page.click('#v-apply .life button >> nth=1');
         await page.waitForSelector('#v-apply .keep-note');
         check(where, `${at}：申請の準備：この準備の記録は保存できていないと言う`, (await page.locator('#v-apply .keep-note').innerText()).includes('この準備の記録は、このブラウザーに保存できていません。'), undefined);
+      }
+      if (own) {
+        await own.context.close();
+        page = mainPage;
       }
       // キーボードで進んだ先が、左下の印に隠れない（ページの下は印の分あけ、それでも重なったら見える所まで動かす）
       {
@@ -7227,7 +7610,11 @@ async function run() {
     const where = 'ほかのタブ';
     console.log(`\n== ${where} ==`);
     const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, locale: 'ja-JP' });
-    await context.route('**/*', route => (route.request().url().startsWith(BASE) ? route.continue() : route.abort()));
+    // 申請の準備のタブ（G）の、受付中で下書きのある制度。データの日に無ければ、作った制度を、この文脈の制度のファイルに足して答える
+    // （scripts/lib/cases.cjs。タブどうしが同じ保存を使うので、G だけを別の文脈にはできない。ほかのタブの確かめは、制度の一覧によらない）
+    const gReal = cases.real(data.programs.find(p => p.apply && p.apply.draft && p.status !== 'closed' && !(p.deadline && p.deadline < today)));
+    const gCase = gReal ? null : cases.openDraftProgram(data, today);
+    await context.route('**/*', cases.serve(BASE, gCase ? gCase.files : {}));
     const open = async (view, deaf = false) => {
       const p = await context.newPage();
       // deaf：ほかのタブからの知らせ（storage）が、まだ届いていないタブ
@@ -7326,9 +7713,9 @@ async function run() {
     // E：マイページで「個人」をえらんだまま／F：政策の動きで「ウォッチ中」を出したまま／G：申請の準備で答えを書いたまま
     const e = await open('me', true);
     const f = await open('updates', true);
-    const target = data.programs.find(p => p.apply && p.apply.draft && p.status !== 'closed' && !(p.deadline && p.deadline < today));
-    const g = target ? await open('apply/' + target.id, true) : null;
-    if (!g) skip(where, '申請の準備（G）：知らせが届いていないタブで書いた答え', `${today} に受付中で下書きのある制度が、データに無い`);
+    const target = gReal || gCase.item;
+    cases.ran(where, '申請の準備（G）：知らせが届いていないタブで書いた答え', target, `${today} に受付中で下書きのある制度が、データに無い`, gCase && gCase.from);
+    const g = await open('apply/' + target.id, true);
     for (const p of [e, f, g]) if (p) watchErrors(p);
     check(where, '（確かめの前提）E は「個人」をえらんでいる', (await kindOf(e)) === '個人', await kindOf(e));
     const fRow = f.locator('#v-updates article.up').first();
@@ -7482,7 +7869,8 @@ async function run() {
     // 打っていた欄が消えたとき（ほかのタブで、すべて消した）は、欄のいちばん下で言い、フォーカスもそこへ移す（ページの先頭に落とさない）
     {
       const phone = await browser.newContext({ viewport: { width: 390, height: 844 }, locale: 'ja-JP', colorScheme: 'dark' });
-      await phone.route('**/*', route => (route.request().url().startsWith(BASE) ? route.continue() : route.abort()));
+      // 下書きのある制度を作ったときは、この文脈でも、それを足した制度のファイルで答える（上と同じ）
+      await phone.route('**/*', cases.serve(BASE, gCase ? gCase.files : {}));
       const openP = async (view, deaf = false) => {
         const p = await phone.newPage();
         if (deaf) await p.addInitScript(() => window.addEventListener('storage', e => e.stopImmediatePropagation(), true));
@@ -7591,7 +7979,7 @@ async function run() {
         check(where, '390px：「次へ」も、押したボタンのすぐ下で1行（画面の中）。段階は進めない', nav.lines === 1 && nav.afterNav && nav.lineIn && nav.needs, nav);
         await qa.close();
         await qb.close();
-      }
+      } else skip(where, '申請の準備（そろえるもの）：知らせが届いていないタブで押した印', `${today} に受付中の、そろえるものが2つ以上ある制度が無い`);
       // ほかのタブで、すべて消す。知らせが届いていないタブで、従業員の数に打つ
       await pa.click('#v-me .fd-store button:has-text("すべて消す")');
       await pa.click('#v-me .fd-store button:has-text("もう一度押すと、すべて消えます")');
@@ -7909,7 +8297,13 @@ async function run() {
   // 期限（cutoffs）のある制度のデータから、日を決める：期限の前日・当日・翌日、締切の当日・翌日（日本時間の正午）。
   // その制度の締切をウォッチした札・前回からの変化・ホームの行・チャットの答えが、同じ日（動く日）とことばになっているか
   {
-    const cutProgs = data.programs.filter(p => (p.cutoffs || []).length && p.deadline && p.status !== 'closed');
+    // 期限のある、受付を終えていない制度がデータに無ければ（公募の回が終わると、制度のデータから期限が外れる）、実際の制度を写して、
+    // 期限をデータの日の14日あと・締切を30日あとにした受付中の制度を作り（cases.cjs の cutoffProgram）、この確かめの文脈の中だけで答える
+    const cutReal = cases.reals(data.programs.filter(p => (p.cutoffs || []).length && p.deadline && p.status !== 'closed'));
+    const cutC = cutReal.length ? null : cases.cutoffProgram(data, today);
+    const cutProgs = cutC ? [cutC.item] : cutReal;
+    const cutFiles = cutC ? { 'programs/curated.json': [...data.programs, cutC.item] } : {};
+    if (cutProgs.length) cases.ran('ウォッチ/時計', 'ウォッチの締切で時計を動かす確かめ', cutProgs[0], '先に済ませる手順の期限のある、受付を終えていない制度が、データに無い', cutC && cutC.from);
     const addDays = (ymd, n) => new Date(Date.parse(ymd + 'T00:00:00Z') + n * 86400000).toISOString().slice(0, 10);
     const md = ymd => `${Number(ymd.slice(5, 7))}月${Number(ymd.slice(8, 10))}日`;
     const mdw = ymd => `${md(ymd)}（${'日月火水木金土'[new Date(ymd + 'T00:00:00Z').getUTCDay()]}）`;
@@ -7924,7 +8318,12 @@ async function run() {
       // 並びを見るために、期限と締切の間に締切のある、手順の期限の無い補助金（Jグランツ）を1つ足す（データにあれば。
       // 採択のあとの手続き・練習用の窓口は、補助金として扱わないので選ばない）
       const cutKeys = new Set(cutProgs.flatMap(p => [p.link, ...(p.sources || [])].map(l => (/\/subsidy\/([A-Za-z0-9]+)/.exec((l && l.url) || '') || [])[1]).filter(Boolean)));
-      const mid = data.jgrants.items.find(g => !g.procedure && g.end && g.end > cut0.date && g.end < p0.deadline && (!g.start || g.start <= days[0]) && !cutKeys.has(g.id));
+      const midReal = cases.real(data.jgrants.items.find(g => !g.procedure && g.end && g.end > cut0.date && g.end < p0.deadline && (!g.start || g.start <= days[0]) && !cutKeys.has(g.id)));
+      // データに無ければ、実際の補助金を写して、受付の始まりを期限の30日前、締切を期限と締切のあいだ（期限の翌日）にしたものを、この確かめの文脈の中だけで足す
+      const midC = midReal ? null : cases.grantBetween(data, addDays(cut0.date, -30), addDays(cut0.date, 1));
+      if (midC) Object.assign(cutFiles, midC.files);
+      const mid = midReal || midC.item;
+      cases.ran('ウォッチ/時計', '並び：手順の期限と締切のあいだに締切のある補助金', mid, '手順の期限と締切のあいだに締切のある補助金が、データに無い', midC && midC.from);
       const keys = [...cutProgs.map(p => 'prog:' + p.id), ...(mid ? ['jg:' + mid.id] : [])];
       // 待ち受けに合った行：制度の名前のかっこの前（「小規模事業者持続化補助金」）を、ことばの条件にする。
       // Jグランツの補助金と同じものとしてまとめた制度は、その補助金の題で出る
@@ -7947,7 +8346,7 @@ async function run() {
         const where = `ウォッチ/時計 ${day}/${size.name}/${scheme}`;
         console.log(`\n== ${where} ==`);
         const context = await browser.newContext({ viewport: { width: size.width, height: size.height }, colorScheme: scheme, locale: 'ja-JP' });
-        await context.route('**/*', route => (route.request().url().startsWith(BASE) ? route.continue() : route.abort()));
+        await context.route('**/*', cases.serve(BASE, cutFiles));
         const page = await context.newPage();
         const errors = [];
         page.on('console', m => {
@@ -8101,7 +8500,7 @@ async function run() {
             await page.waitForSelector(`[id="prog-${w0.p.id}"]`);
             const hash = await page.evaluate(() => location.hash);
             const card = `[id="prog-${w0.p.id}"]`;
-            check(where, `札の題から、制度のカード（#find/${w0.p.id}）を開き、同じ期限の札か注意の文がある`, hash === `#find/${w0.p.id}` && (await count(w0.next ? `${card} .fd-cut` : `${card} .fd-cutpast`)) === 1, hash);
+            check(where, `札の題から、制度のカード（#find/${w0.p.id}）を開き、同じ期限の札か注意の文がある`, decodeURIComponent(hash) === `#find/${w0.p.id}` && (await count(w0.next ? `${card} .fd-cut` : `${card} .fd-cutpast`)) === 1, hash);
           }
         }
 
@@ -8160,13 +8559,11 @@ async function run() {
           if (SHOTS) await page.locator('#w-stand').screenshot({ path: path.join(SHOTS, `watch-cutoff-hits-${day}-${size.name}-${scheme}.png`) });
           const m2 = await page.evaluate(() => ({ doc: document.documentElement.scrollWidth, body: document.body.scrollWidth, win: window.innerWidth }));
           check(where, '横にはみ出さない：待ち受けに合った行（時計を動かす）', m2.doc <= m2.win && m2.body <= m2.win, m2);
-        }
+        } else skip(where, '待ち受けの行：制度の名前のことばの条件', '制度の名前から、2字以上のことばが取れない');
         check(where, 'コンソールにエラーや警告がない', errors.length === 0, errors.slice(0, 5));
         await context.close();
       }
-    } else {
-      console.log('\n（先に済ませる手順の期限のある制度がないので、ウォッチの締切で時計を動かす確かめはしない）');
-    }
+    } else check('ウォッチ/時計', 'ウォッチの締切で時計を動かす確かめ（作った場合）：データから、作るもとの制度が見つかる', false, undefined);
   }
 
   /* ---------- 代わりの書体：書体のスタイルシートを空で答え（書体は1つも届かない）、320px と 1440px で、どの画面もはみ出しの見回りをもう一度 ---------- */
@@ -8654,7 +9051,7 @@ async function run() {
       check(where, '「もう一度読み込む」で、その案件のカードが入り、フォーカスはそのカードに残る', (await page.locator(`${card} ol.life`).count()) === 1 && (await page.evaluate(id => (document.activeElement || {}).id === id, `wm-${lateMatter.id}`)), await page.evaluate(() => (document.activeElement || {}).id));
       await context.close();
     }
-  }
+  } else skip('データが届かない', '案件のファイルがおくれて届くとき', 'データに、手で書いた案件（m:）が無い');
 
   // ホーム：締切と予定・動きのまとめ・補助金のファイルが失敗したら、黙って落とさず、そう書いて読み直せる
   {
@@ -8697,12 +9094,18 @@ async function run() {
     const fold = s => String(s).normalize('NFKC').toLowerCase().replace(/[ァ-ヶ]/g, c => String.fromCharCode(c.charCodeAt(0) - 0x60));
     const others = [...data.programs.map(p => p.name || ''), ...data.updates.items.map(u => u.title || '')].map(fold);
     // 受付中の補助金の題にだけあることば（制度・政策の動きの題には無い）。この条件に合うものは、受付中の補助金にしかない
-    const only = listedGrants(data, today)
-      .map(g => String(g.title).replace(/^[「『]/, '').slice(0, 10))
-      .find(w => w.length >= 6 && !others.some(t => t.includes(fold(w))));
+    const wordOf = gs =>
+      gs
+        .map(g => String(g.title).replace(/^[「『]/, '').slice(0, 10))
+        .find(w => w.length >= 6 && !others.some(t => t.includes(fold(w))));
+    // そういうことばが無いデータでは、実際の補助金を写して受付中にしたもの（cases.cjs の openGrant。題は「確かめ用：」で始まるので、
+    // 題のはじめの10字は、制度・政策の動きの題には無い）を、どの文脈でも、Jグランツのファイルに足して答える
+    const onlyReal = cases.real(wordOf(listedGrants(data, today)));
+    const onlyC = onlyReal ? null : cases.openGrant(data, today);
+    const only = onlyReal || wordOf([onlyC.item]);
+    cases.ran(where, '受付中の補助金にだけ合う待ち受け', onlyC ? onlyC.item : { id: only }, '受付中の補助金の題にだけあることばが、データに無い', onlyC && onlyC.from);
     const cond = (id, q, words) => ({ id, q, kind: ['補助金・助成金'], words, aud: [], theme: [], area: [] });
-    // そういうことばが無いデータでは、それだけに合う条件の確かめは飛ばす（ほかの確かめは行う）
-    if (!only) skip(where, '受付中の補助金にだけ合う待ち受け', '受付中の補助金の題にだけあることばが、データに無い');
+    check(where, '受付中の補助金にだけ合う待ち受け：そのことばがある（データに無ければ作る）', !!only, onlyC && onlyC.item.title);
     {
       const conds = [cond('yk-all', '補助金・助成金', []), ...(only ? [cond('yk-only', only, [only])] : [])];
       const watch = JSON.stringify({ matters: [], conds, deadlines: [], follow: [], seen: '2026-01-01T00:00:00.000Z' });
@@ -8725,6 +9128,7 @@ async function run() {
             if (url.includes('/data/programs/jgrants.json')) {
               if (mode === 'waiting') await gate;
               else if (fail) return route.fulfill({ status: 503, body: 'busy' });
+              if (onlyC) return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(onlyC.files['programs/jgrants.json']) }).catch(() => undefined);
             }
             return route.continue().catch(() => undefined);
           });
@@ -9218,7 +9622,7 @@ async function run() {
         await context.close();
       }
     }
-  }
+  } else skip('データが届かない', '「AIに聞く」と「このサイトについて」は、ファイルの今を読んでから答える', 'データに、手で書いた案件（m:）が無い');
 
   /*
    * ---------- 政策の動き：絞り込みと開いた動きはアドレスに。件数は絞り込みの行に。スマホの最初の画面に動きの題。1件を指すアドレスは「この動き」 ----------
@@ -9298,7 +9702,7 @@ async function run() {
         await settleSay(page);
         const said = (await liveLog(page)).filter(x => x.at === 'ykSay');
         check(where, '件数は、打ち終わってから「お知らせ」の欄で1回だけ「N件」と言う（打つたびには言わない）', JSON.stringify(said) === JSON.stringify([{ at: 'ykSay', text: `${n(want.length)}件` }]), said);
-      } else skip(where, '件数の読み上げ（時計を進めて数える）', 'データに日時が無く、画面の時計を入れていない');
+      }
       const s2 = await state(page);
       check(where, 'ことばを打つと、アドレスに書くが、履歴は積まない', s2.len === s1.len && s2.cnt === `${n(want.length)}件` && s2.conds.includes(`ことば「${lawWord}」の条件を外す`), s2);
 
@@ -9786,7 +10190,7 @@ async function run() {
         const pjs = await paint(page, { account: '#main .pj-bar i, #main .pj-key' });
         const pjsSame = pjs.groups.account.filter(x => like(x.nearFill));
         check(where, '一般会計・特別会計の色は、分野の色を使わず、似た色にもしない（事業と支出先）', pjs.hued.length >= 2 && pjs.groups.account.length >= 2 && pjsSame.length === 0, { n: pjs.groups.account.length, same: outside(pjsSame) });
-      }
+      } else skip(where, '事業の画面の色', '事業と支出先のデータに、事業が無い');
       await context.close();
     }
 
@@ -9977,6 +10381,7 @@ async function run() {
 
   await browser.close();
   F.report();
+  cases.report();
 
   console.log('\n---- まとめ ----');
   for (const s of summary) {

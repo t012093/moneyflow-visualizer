@@ -37,8 +37,11 @@
  * YUKUE_URL_AI があるとき（1440px・390px のライト）：AIに下書きを頼む（うまくいく・断られる・つながらない・読めない答え・
  *   AIが控えた・やめる）、送るもの（設定の要約は「設定の要約をAIに送る」がオンのときだけ）、置きかえる前にもう一度押す。
  *   切りかえのそばの1行（送る要約）は切らずに全部出す。設定のファイルは切りかえを持ち運ばない（オンと書いたファイルも、オフで読み込む）
- * 時計を動かして（2026年12月3日・4日・5日・15日・16日）：持続化補助金の、事業支援計画書（様式4）の発行依頼の期限（12月4日）と締切（12月15日）。
- *   期限の前は札（あとN日・きょうまで）、過ぎたら「受付中」と書かず注意の文、締切を過ぎたら受付終了。並べ方・ボタン・申請の準備の見出しも
+ * 時計を動かして（先に済ませる手順の期限のある制度の、期限の前日・当日・翌日と、締切の当日・翌日。2026年12月17日に集めたデータでは、持続化補助金の、
+ *   事業支援計画書（様式4）の発行依頼の期限（12月4日）と締切（12月15日）。そのうち申請の準備のある制度がデータに無ければ作る：cases.cjs の
+ *   cutoffProgram。作った制度の受付の文は、作った締切から書く）：
+ *   期限の前は札（あとN日・きょうまで）、過ぎたら「受付中」と書かず注意の文、締切を過ぎたら受付終了。並べ方・ボタン・申請の準備の見出しも。
+ *   同じ公募のJグランツの補助金のカードも、制度のカードと同じ札と文（データのJグランツに無ければ作る：cases.cjs の grantForProgram）
  * Jグランツのファイルがない・読めない・0件・受付中がない、「もう一度読み込む」
  * 申請の準備：知らない制度・申請の準備ができない制度・制度の指定なし（記録を作らない）
  * 390px：押すところの高さ（44px 以上）、文字と背景のコントラスト（小さな文字）、文節で折り返す、選択欄の文字が切れない
@@ -64,6 +67,7 @@ const os = require('os');
 const path = require('path');
 const { dayGuard } = require('./day-guard.cjs');
 const faces = require('./lib/faces.cjs');
+const cases = require('./lib/cases.cjs');
 
 const WEB = path.join(__dirname, '..');
 /** YUKUE_URL が無ければ、ビルドして出すところから自分でする */
@@ -223,19 +227,32 @@ const outside = (page, sel) =>
     return out;
   }, sel);
 
-async function newPage(browser, opts, base, apiRoute) {
+/**
+ * どの文脈も、時計はデータの日時（NOW。run のはじめに決める）から進める。データの日に無い種類の項目を作ったときは（cases.cjs）、
+ * そのデータのファイル（data/ からの道 → 中身。FILES）を、どの文脈でも作ったもので答える
+ */
+let NOW = null;
+let FILES = {};
+
+async function newPage(browser, opts, base, apiRoute, files = {}) {
   // スクリーンショットを撮るときは、固定した上下の帯を隠すために、その場で style を足す。ビルドの安全の決まり（CSP）は
   // その場の style を止めるので、撮るときだけ決まりを外す（撮らないふだんの確かめは、決まりのまま見る）
   const context = await browser.newContext({ deviceScaleFactor: 1, locale: 'ja-JP', acceptDownloads: true, ...(SHOTS ? { bypassCSP: true } : {}), ...opts });
   const blocked = new Set();
+  const own = { ...FILES, ...files };
   await context.route('**/*', route => {
     const url = route.request().url();
-    if (url.startsWith(base)) return route.continue();
+    if (url.startsWith(base)) {
+      const file = cases.fileOf(base, url);
+      if (file != null && Object.prototype.hasOwnProperty.call(own, file)) return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(own[file]) });
+      return route.continue();
+    }
     if (API && apiRoute && url.startsWith(API + '/')) return apiRoute(route, url);
     blocked.add(url);
     return route.abort();
   });
   const page = await context.newPage();
+  if (NOW != null) await page.clock.install({ time: NOW });
   const errors = [];
   page.on('console', m => {
     if (m.type() !== 'error' && m.type() !== 'warning') return;
@@ -308,33 +325,84 @@ async function run() {
   const t0 = Date.now();
   await setup();
   const tReady = Date.now();
-  const programs = await getJson('programs/curated.json');
-  const today = todayJst();
-  const byId = new Map(programs.map(p => [p.id, p]));
+  /* ---------- データの日時 ---------- */
+  // 確かめの「いま」は、集めたデータのいちばん新しい日時の1分あと（browser-check.cjs の pinOf と同じ決まり。日本時間の23時をすぎるときは、次の日の9時）。
+  // どの文脈の時計も、ここから進める（newPage）。締切が先にあることを前提にする確かめ（受付中の制度が先に並ぶ・申請の準備ができる）が、
+  // 実際の日付で結果を変えないように。データに日時が無ければ、実際の時計のまま
+  const pinNow = async () => {
+    const files = await Promise.all(['updates/latest.json', 'programs/jgrants.json', 'runs/latest.json', 'runs/datasets.json', 'briefing.json', 'matters.json'].map(f => getJson(f).catch(() => null)));
+    const stamps = files.map(d => Date.parse((d && (d.generatedAt || d.finishedAt)) || '')).filter(Number.isFinite);
+    if (!stamps.length) return null;
+    const H = 3600 * 1000;
+    const at = Math.max(...stamps) + 60 * 1000;
+    if (new Date(at + 9 * H).getUTCHours() < 23) return at;
+    return Math.floor((at + 9 * H) / (24 * H)) * 24 * H - 9 * H + 24 * H + 9 * H;
+  };
+  const PIN = await pinNow();
+  NOW = PIN;
+  const today = PIN == null ? todayJst() : new Date(PIN + 9 * 3600 * 1000).toISOString().slice(0, 10);
+  console.log(PIN == null ? '！！ データに日時が無いので、画面の時計は実際の時計のままです' : `画面の時計は、データの日時に合わせます：${new Date(PIN).toISOString()}（日本時間 ${today}。実際の日付は ${todayJst()}）`);
   const isOverOn = (p, day) => p.status === 'closed' || (!!p.deadline && p.deadline < day);
   const isOver = p => isOverOn(p, today);
+  // 受付中で下書きのある制度（申請の準備の4つの段階・ファイルに保存して読み込む・AIに下書きを頼む）がデータの日に無ければ、
+  // 下書きのある実際の制度を写して作り（cases.cjs の openDraftProgram）、どの文脈でも、制度のファイルに足して答える
+  // （この確かめは、1つの文脈の中で、申請の記録を作ってから保存・読み込み・マイページへと続くので、その制度だけの文脈に分けられない）
+  const programs0 = await getJson('programs/curated.json');
+  const jgrants0 = await getJson('programs/jgrants.json').catch(() => ({ items: [] }));
+  const updates0 = await getJson('updates/latest.json').catch(() => ({ items: [] }));
+  const draftBuilt = cases.reals(programs0.filter(p => p.apply && p.apply.draft && !isOver(p))).length ? null : cases.openDraftProgram({ programs: programs0, jgrants: jgrants0, updates: updates0 }, today);
+  let list = draftBuilt ? draftBuilt.files['programs/curated.json'] : programs0;
+  // 申請の準備のある、受付が終わった制度・下書きのない制度も、無ければ同じように作る（applyProgram。受付が終わったものは、状態だけ「終わり」に）
+  const overBuilt = cases.reals(list.filter(p => p.apply && isOver(p))).length ? null : cases.applyProgram({ programs: list, jgrants: jgrants0, updates: updates0 }, today, { tag: 'over' });
+  if (overBuilt) {
+    // 受付を終えた制度は、実際のデータと同じ形にする（状態を「終わり」にし、締切は持たない。いまの回の締切は、受付を終えると外し、
+    // 受付の状態の文に、終わったことを書く）
+    overBuilt.item.status = 'closed';
+    overBuilt.item.statusText = `${cases.MARK}この回の受付は終わりました（次の受付は未発表）`;
+    delete overBuilt.item.deadline;
+    list = [...list, overBuilt.item];
+  }
+  const noDraftBuilt = cases.reals(list.filter(p => p.apply && !p.apply.draft && !isOver(p))).length ? null : cases.applyProgram({ programs: list, jgrants: jgrants0, updates: updates0 }, today, { draft: false, tag: 'nodraft' });
+  if (noDraftBuilt) list = [...list, noDraftBuilt.item];
+  // 先に済ませる手順の期限のある制度（時計を動かす確かめ）も、無ければ同じように作る（cutoffProgram。公募の回が終わると、制度のデータから期限が外れる）。
+  // 時計では申請の準備も見るので、期限のある実際の制度に申請の準備のあるものが無ければ作り、作るものには申請の準備を持たせる
+  const cutReal = cases.reals(list.filter(p => (p.cutoffs || []).length && p.deadline));
+  const cutBuilt = cutReal.some(p => p.apply) ? null : cases.cutoffProgram({ programs: list, jgrants: jgrants0, updates: updates0 }, today, { apply: true });
+  if (cutBuilt) list = [...list, cutBuilt.item];
+  if (list !== programs0) FILES = { 'programs/curated.json': list };
+  const programs = list;
+  const byId = new Map(programs.map(p => [p.id, p]));
   const cutsOn = (p, day) => (isOverOn(p, day) ? [] : (p.cutoffs || []).map(c => c.date).sort());
   const isCutPastOn = (p, day) => cutsOn(p, day).some(d => d < day);
   /** 動くべき日：まだの、先に済ませる手順の期限。なければ締切 */
   const actByOn = (p, day) => cutsOn(p, day).find(d => d >= day) || p.deadline;
   const dueRankOn = (p, day) => (isOverOn(p, day) ? 3 : isCutPastOn(p, day) ? 2 : p.deadline ? 0 : 1);
-  /** 段階 → 動くべき日の近い順（締切なしはそのあと、先の手順の期限を過ぎたものはそのあと、受付が終わったものは最後） → データの順 */
-  const inOrderOn = (list, day) =>
-    list.every((x, i) => {
+  /**
+   * 段階 → 動くべき日の近い順（締切なしはそのあと、先の手順の期限を過ぎたものはそのあと、受付が終わったものは最後） → データの順。
+   * progs は、その画面が読んだ制度のデータ（作った制度を足した文脈では、それを足したもの）
+   */
+  const inOrderOn = (list, day, progs = programs) => {
+    const ix = progs === programs ? byId : new Map(progs.map(p => [p.id, p]));
+    return list.every((x, i) => {
       if (!i) return true;
       const a = list[i - 1];
-      const pa = byId.get(a.id);
-      const pb = byId.get(x.id);
+      const pa = ix.get(a.id);
+      const pb = ix.get(x.id);
       if (a.lv !== x.lv) return LVS.indexOf(a.lv) < LVS.indexOf(x.lv);
       if (dueRankOn(pa, day) !== dueRankOn(pb, day)) return dueRankOn(pa, day) < dueRankOn(pb, day);
       if (dueRankOn(pa, day) === 0 && actByOn(pa, day) !== actByOn(pb, day)) return actByOn(pa, day) < actByOn(pb, day);
-      return programs.indexOf(pa) < programs.indexOf(pb);
+      return progs.indexOf(pa) < progs.indexOf(pb);
     });
+  };
   const inOrder = list => inOrderOn(list, today);
-  const draftTarget = programs.find(p => p.apply && p.apply.draft && !isOver(p));
-  const overApply = programs.find(p => p.apply && isOver(p));
-  const noDraft = programs.find(p => p.apply && !p.apply.draft && !isOver(p));
+  const draftTarget = draftBuilt ? draftBuilt.item : programs.find(p => p.apply && p.apply.draft && !isOver(p));
+  const overApply = overBuilt ? overBuilt.item : programs.find(p => p.apply && isOver(p));
+  const noDraft = noDraftBuilt ? noDraftBuilt.item : programs.find(p => p.apply && !p.apply.draft && !isOver(p));
   console.log(`data: programs ${programs.length}, today(JST) ${today}, 下書きを見る制度 ${draftTarget ? draftTarget.id : '-'}`);
+  cases.ran('find', '受付中で下書きのある制度（申請の準備の4つの段階・ファイルに保存して読み込む・AIに下書きを頼む）', draftTarget, `${today} に受付中で下書きのある制度が、データに無い`, draftBuilt && draftBuilt.from);
+  cases.ran('find', '申請の準備のある、受付が終わった制度（申請の準備の上で知らせる）', overApply, `${today} に、申請の準備のある制度で受付が終わったものが、データに無い`, overBuilt && overBuilt.from);
+  cases.ran('find', '下書きのない制度（「下書き」を指すアドレス・記録）', noDraft, `${today} に受付中で下書きのない制度が、データに無い`, noDraftBuilt && noDraftBuilt.from);
+  cases.ran('find', '先に済ませる手順の期限のある制度（時計を動かす確かめ。申請の準備も）', cutBuilt ? cutBuilt.item : cutReal.find(p => p.apply), '先に済ませる手順の期限があって、申請の準備のある制度が、データに無い', cutBuilt && cutBuilt.from);
 
   browser = await chromium.launch();
   // どの文脈も、サイトの書体が入った状態で測る（ここで1回だけ準備する。えらんだブロックだけ faces で別の状態にする）
@@ -1224,7 +1292,8 @@ async function run() {
 
   /* ---------- 時計を動かす：先に済ませる手順の期限と、締切 ---------- */
   // 期限（cutoffs）のある制度のデータから、日を決める：期限の前日・当日・翌日、締切の当日・翌日（日本時間の正午）
-  const cutProgs = programs.filter(p => (p.cutoffs || []).length && p.deadline);
+  // 作ったときは、期限のある実際の制度（申請の準備の無いもの）も、作った制度とともに見る（YUKUE_CASES=built では、作った制度だけ）
+  const cutProgs = cutBuilt ? [...cutReal, cutBuilt.item] : cutReal;
   if (!want('clock')) {
     // しぼったので見ない
   } else if (cutProgs.length) {
@@ -1232,8 +1301,15 @@ async function run() {
     const cut0 = [...p0.cutoffs].sort((a, b) => (a.date < b.date ? -1 : 1))[0];
     // p0 と同じ公募の、Jグランツの補助金（画面の lib/callProgram.ts の grantProgram と同じ決まり：制度のデータが、その補助金のページを
     // 書いていて、締切が同じ日）。題が似ているだけのものは選ばない
-    const jgAll = (await getJson('programs/jgrants.json').catch(() => ({ items: [] }))).items;
-    const jgTied = jgAll.find(g => !g.procedure && g.end === p0.deadline && jgIdsOf(p0).includes(g.id)) || null;
+    // その補助金がデータの日のJグランツに無ければ（公募の回が終わると、Jグランツの一覧から外れる）、作る（cases.cjs の grantForProgram）。
+    // 作った補助金と、それを指すように写した p0 は、この時計の文脈の中だけで答える（ほかの確かめの補助金の数は変えない）
+    const jgFile = await getJson('programs/jgrants.json').catch(() => ({ items: [] }));
+    const tieReal = cases.real(jgFile.items.find(g => !g.procedure && g.end === p0.deadline && jgIdsOf(p0).includes(g.id)) || null);
+    const tieBuilt = tieReal ? null : cases.grantForProgram({ programs, jgrants: jgFile }, p0, addDays(cut0.date, -30));
+    const jgAll = tieBuilt ? tieBuilt.files['programs/jgrants.json'].items : jgFile.items;
+    const jgTied = tieReal || tieBuilt.item;
+    const tieFiles = tieBuilt ? tieBuilt.files : {};
+    cases.ran('時計', 'Jグランツの同じ補助金のカード（時計を動かす：期限の前・期限を過ぎたあと・締切を過ぎたあと）', jgTied, `先に済ませる手順の期限のある制度（${p0.id}）と同じ公募の補助金が、データのJグランツに無い`, tieBuilt && tieBuilt.from);
     const nfkc = t => t.normalize('NFKC').toLowerCase();
     /**
      * 受付中の一覧に、題で絞って並ぶ数（その補助金の題で絞る。締切を過ぎたもの・採択のあとの手続きは入れない。手順の期限を過ぎたものは、
@@ -1252,7 +1328,7 @@ async function run() {
     for (const { size, scheme, day } of runs) {
       const where = `時計 ${day}/${size.name}/${scheme}`;
       console.log(`\n== ${where} ==`);
-      const { context, page, errors } = await newPage(browser, { viewport: { width: size.width, height: size.height }, colorScheme: scheme }, BASE);
+      const { context, page, errors } = await newPage(browser, { viewport: { width: size.width, height: size.height }, colorScheme: scheme }, BASE, undefined, tieFiles);
       await page.clock.setFixedTime(new Date(`${day}T03:00:00Z`));
       const text = sel => page.locator(sel).first().innerText();
       const count = sel => page.locator(sel).count();
@@ -1323,6 +1399,12 @@ async function run() {
               (!p.apply || (applyBtn.length === 1 && applyBtn[0].t === '申請の準備をする' && applyBtn[0].solid)),
             { chip, due, applyBtn }
           );
+          // 作った制度：受付の文（たたんだ「申請のしかた」）は、作った締切の日を言う。写したもとの制度の、ほかの回の締切や
+          // 受付の終わりを言わない（カードの締切の札と食い違わない）
+          if (cases.isSyn(p)) {
+            const said = (flat(p.statusText).match(/\d{4}年\d{1,2}月\d{1,2}日/) || [])[0];
+            check(where, `${p.id}（作った制度）：受付の文は、締切の札と同じ締切の日（${fullDate(p.deadline)}）を言う`, how.includes(flat(`受付：${p.statusText}`)) && said === fullDate(p.deadline) && !/終わり|締め切られ|過ぎ/.test(p.statusText), { how, statusText: p.statusText });
+          }
           if (p === p0) await shotEl(cutLeft === 0 ? 'clock-cut-today' : 'clock-cut', card);
         }
       }
@@ -1419,13 +1501,11 @@ async function run() {
           );
         }
         else check(where, '提出：期限の前は、窓口を開くボタンと「提出した」', ext.length === 1 && ext[0].includes('btn-solid') && done === 1, { ext, done });
-      }
+      } else check(where, '申請の準備（時計を動かす）：先に済ませる手順の期限のある制度に、申請の準備のあるものがある（無ければ作る：cases.cjs の cutoffProgram）', false, cutProgs.map(p => p.id));
       await context.close();
       check(where, 'コンソールのエラー・警告がない', errors.length === 0, errors);
     }
-  } else {
-    console.log('\n（先に済ませる手順の期限のある制度がないので、時計を動かす確かめはしない）');
-  }
+  } else check('時計', '時計を動かす確かめ（作った場合）：データから、作るもとの制度が見つかる', false, undefined);
 
   /* ---------- Jグランツ：ファイルがない・読めない・0件・受付中がない・読み直す ---------- */
   if (want('jg')) {
@@ -1852,24 +1932,16 @@ async function run() {
   }
 
   /* ---------- データの日の時計（steps・first・この補助金のフォーカスと札） ---------- */
-  // 確かめの「いま」は、集めたデータのいちばん新しい日時の1分あと（browser-check.cjs の pinOf と同じ決まり。日本時間の23時をすぎるときは、次の日の9時）。
-  // 締切が先にあることを前提にする確かめ（受付中の制度が先に並ぶ・申請の準備ができる）が、実際の日付で結果を変えないように
-  const pinNow = async () => {
-    const files = await Promise.all(['updates/latest.json', 'programs/jgrants.json', 'runs/latest.json', 'runs/datasets.json', 'briefing.json', 'matters.json'].map(f => getJson(f).catch(() => null)));
-    const stamps = files.map(d => Date.parse((d && (d.generatedAt || d.finishedAt)) || '')).filter(Number.isFinite);
-    if (!stamps.length) return null;
-    const H = 3600 * 1000;
-    const at = Math.max(...stamps) + 60 * 1000;
-    if (new Date(at + 9 * H).getUTCHours() < 23) return at;
-    return Math.floor((at + 9 * H) / (24 * H)) * 24 * H - 9 * H + 24 * H + 9 * H;
-  };
+  // 時計はデータの日時に止める（PIN。run のはじめに決めたもの）
   const PINNED = want('steps') || want('first') || want('jg') || want('jghere');
-  const PIN = PINNED ? await pinNow() : null;
-  const pinDay = PIN == null ? today : new Date(PIN + 9 * 3600 * 1000).toISOString().slice(0, 10);
-  if (PINNED) console.log(PIN == null ? '\n！！ データに日時が無いので、steps・first・この補助金のフォーカスと札は、実際の時計のままです' : `\nsteps・first・この補助金のフォーカスと札の時計は、データの日時に合わせます：${new Date(PIN).toISOString()}（日本時間 ${pinDay}）`);
-  /** 時計をデータの日時に合わせたページ（ほかは newPage と同じ）。pf を渡せば、その設定を保存した状態で始める */
-  const pinnedPage = async (opts, pf) => {
-    const made = await newPage(browser, opts, BASE);
+  const pinDay = today;
+  if (PINNED && PIN != null) console.log(`\nsteps・first・この補助金のフォーカスと札の時計は、データの日時に止めます：${new Date(PIN).toISOString()}（日本時間 ${pinDay}）`);
+  /**
+   * 時計をデータの日時に合わせたページ（ほかは newPage と同じ）。pf を渡せば、その設定を保存した状態で始める。
+   * files を渡せば、そのデータのファイルを、その中身で答える（作った場合の文脈）
+   */
+  const pinnedPage = async (opts, pf, files) => {
+    const made = await newPage(browser, opts, BASE, undefined, files);
     if (PIN != null) await made.page.clock.setFixedTime(new Date(PIN));
     if (pf) await made.context.addInitScript(v => {
       try {
@@ -1897,7 +1969,8 @@ async function run() {
     for (const size of SIZES) {
       const where = `Jグランツ/この補助金から制度へ/${size.name}`;
       console.log(`\n== ${where} ==`);
-      const { context, page, errors } = await pinnedPage({ viewport: { width: size.width, height: size.height }, colorScheme: 'light' });
+      const opts = { viewport: { width: size.width, height: size.height }, colorScheme: 'light' };
+      let { context, page, errors } = await pinnedPage(opts);
       const linkIn = id => `#v-find > .fd-jg-here [id="jg-${id}"] .fd-jg-prog a.lnk`;
       let id = '';
       for (const c of tied) {
@@ -1909,8 +1982,22 @@ async function run() {
           break;
         }
       }
-      if (!id) console.log('  見ない  データの日の「この補助金」に、制度と結んだ補助金がない（制度のくわしい内容へのリンク）');
-      else {
+      // データの日に無ければ、補助金と、それと結んだ制度を作り（cases.cjs の tiedGrant）、その文脈で見る
+      id = cases.real(id) || '';
+      const tc = id ? null : cases.tiedGrant({ programs, jgrants: real, updates: updates0 }, pinDay);
+      cases.ran(where, '「この補助金」の「制度のくわしい内容を見る」→ 制度のカード →「戻る」のフォーカス', id ? { id } : tc.item, 'データの日の「この補助金」に、制度と結んだ補助金がない', tc && tc.from);
+      if (tc) {
+        const seenErrors = errors;
+        await context.close();
+        ({ context, page, errors } = await pinnedPage(opts, undefined, tc.files));
+        errors.push(...seenErrors);
+        await page.goto(BASE + '#find/' + encodeURIComponent(tc.item.id));
+        await page.waitForSelector(linkIn(tc.item.id), { timeout: 8000 }).catch(() => {});
+        id = tc.item.id;
+      }
+      const hasLink = (await page.locator(linkIn(id)).count()) === 1;
+      check(where, `「この補助金」（${id}）に、結んだ制度のくわしい内容へのリンクがある`, hasLink, id);
+      if (hasLink) {
         const link = page.locator(linkIn(id));
         const href = await link.getAttribute('href');
         const progId = decodeURIComponent(href.replace(/^#find\//, ''));
@@ -1949,11 +2036,15 @@ async function run() {
       await context.close();
       check(where, 'コンソールのエラー・警告がない（この補助金から制度へ）', errors.length === 0, errors);
     }
-    const open = real.items.find(g => !g.procedure && g.start && g.end && g.start.slice(0, 10) <= pinDay && g.end.slice(0, 10) >= pinDay);
+    // データの日に受付中の補助金が無ければ、補助金を作り（cases.cjs の openGrant）、その文脈で見る
+    const openReal = cases.real(real.items.find(g => !g.procedure && g.start && g.end && g.start.slice(0, 10) <= pinDay && g.end.slice(0, 10) >= pinDay));
+    const og = openReal ? null : cases.openGrant({ programs, jgrants: real, updates: updates0 }, pinDay);
+    const open = openReal || og.item;
     for (const [w, h] of [[320, 568], [390, 844]]) {
       const where = `Jグランツ/押してある表示の札/${w}/事業者の例`;
       console.log(`\n== ${where} ==`);
-      const { context, page, errors } = await pinnedPage({ viewport: { width: w, height: h }, colorScheme: 'light' }, PF_BIZ);
+      cases.ran(where, 'ホームから・アドレスで来たときの、押してある「受付中の補助金（Jグランツ）」の札', open, 'データの日に受付中の補助金がない', og && og.from);
+      const { context, page, errors } = await pinnedPage({ viewport: { width: w, height: h }, colorScheme: 'light' }, PF_BIZ, og ? og.files : undefined);
       const ROW = '#v-find .ctrl > .seg';
       /** 押してある札が、行の中に見えているか（行の端から1px まで） */
       const seen = () =>
@@ -1994,8 +2085,7 @@ async function run() {
       const s1 = await seen();
       check(where, 'ホームの「受付中の補助金を見る」から来たとき：押してある「受付中の補助金（Jグランツ）」の札は、横に送る行の中に見えている（ページは横に動かない）', s1.ok && s1.on.includes('Jグランツ') && s1.sw > s1.cw && s1.x === 0 && s1.ov <= 0, s1);
       // 2. アドレスで来る（#find/補助金）
-      if (!open) console.log('  見ない  データの日に受付中の補助金がない（アドレスで来たときの札）');
-      else {
+      {
         await page.goto('about:blank');
         await page.goto(BASE + '#find/' + encodeURIComponent(open.id));
         await settle();
@@ -2171,11 +2261,29 @@ async function run() {
     {
       const where = '申請の準備/マイページの行/390';
       console.log(`\n== ${where} ==`);
-      const noDraft = ready.find(p => !p.apply.draft && p.apply.needs.length);
-      const bare = ready.filter(p => !p.apply.draft && !p.apply.needs.length);
+      // データの日に、下書きのない制度・そろえるもののない制度（2つ）が無ければ、申請の準備のある実際の制度を写して作る
+      // （cases.cjs の applyProgram）。作ったものは、制度のファイルに足して答える
+      let rows = programs;
+      const made = [];
+      const build = (opt, why) => {
+        const b = cases.applyProgram({ programs: rows, jgrants: jgrants0, updates: updates0 }, pinDay, opt);
+        // 同じ実際の制度から2つ以上作ると、名前が同じになる（マイページの行は、名前でさがす）。作り方のしるし（tag）を名前に足して分ける。
+        // tag は、どの文脈でも足す作った制度（noDraftBuilt など）と重ならないものにする（id が同じになると、画面は先のものを使う）
+        b.item.name += `（${opt.tag}）`;
+        made.push([b, why]);
+        rows = [...rows, b.item];
+        return b.item;
+      };
+      const noDraft = cases.real(ready.find(p => !p.apply.draft && p.apply.needs.length)) || build({ draft: false, needs: true, tag: 'me-nodraft' }, '下書きのない制度');
+      const bare = cases.reals(ready.filter(p => !p.apply.draft && !p.apply.needs.length));
+      while (bare.length < 2) bare.push(build({ draft: false, needs: false, tag: 'bare' + bare.length }, 'そろえるもののない制度'));
       const recs = [[noDraft, 2], [bare[0], 1], [bare[1], 2]].filter(([p], i, a) => p && a.findIndex(([q]) => q === p) === i);
+      for (const [p] of recs) {
+        const m = made.find(([b]) => b.item === p);
+        cases.ran(where, `マイページの「申請の準備」の行（${m ? m[1] : p.id}）`, p, `データの日に、申請の準備ができる${m ? m[1] : ''}が足りない`, m && m[0].from);
+      }
       const rec = step => ({ step, checks: {}, q1: '', q2: '', draft: {}, done: '' });
-      const { context, page, errors } = await pinnedPage({ viewport: { width: 390, height: 844 }, colorScheme: 'light' });
+      const { context, page, errors } = await pinnedPage({ viewport: { width: 390, height: 844 }, colorScheme: 'light' }, undefined, made.length ? { 'programs/curated.json': rows } : undefined);
       await context.addInitScript(v => {
         try {
           if (!localStorage.getItem('yukue.apps')) localStorage.setItem('yukue.apps', v);
@@ -2183,7 +2291,6 @@ async function run() {
           /* 保存できない文脈では、記録なしのまま */
         }
       }, JSON.stringify(Object.fromEntries(recs.map(([p, n]) => [p.id, rec(n)]))));
-      if (recs.length < 2) console.log('  見ない  下書きのない制度・そろえるもののない制度が、データの日に申請の準備ができる制度にない（マイページの行）');
       for (const [p, n] of recs) {
         const want = STEP_NAMES[stepsOf(p).filter(x => x <= n).pop()];
         await page.goto(BASE + '#me');
@@ -2220,29 +2327,55 @@ async function run() {
       // 事業者の設定で、ほかの立場に向けた文か、答えの出ている文を持つ制度（申請の準備ができるもの）。申請の準備の画面は、
       // 対象外の見込みのときは「自分で確かめること」を出さないので、その設定で対象外の見込みでない制度をえらぶ（画面の判定で見る）
       let target = null;
-      {
-        const { context, page } = await pinnedPage({ viewport: { width: 390, height: 844 }, colorScheme: 'light' }, PF_BIZ);
-        for (const p of ready.filter(p => p.aud.includes('biz') && wantFor(p, PF_BIZ).length < [...new Set(p.confirm || [])].length)) {
+      /** 事業者の設定で除く文を持つ制度のうち、画面がその設定で対象外の見込みと言わない最初のもの（files は、答えるデータのファイル） */
+      const pick = async (list, files) => {
+        const { context, page } = await pinnedPage({ viewport: { width: 390, height: 844 }, colorScheme: 'light' }, PF_BIZ, files);
+        let hit = null;
+        for (const p of list.filter(p => p.aud.includes('biz') && wantFor(p, PF_BIZ).length < [...new Set(p.confirm || [])].length)) {
           await page.goto(`${BASE}#apply/${encodeURIComponent(p.id)}`);
           await page.waitForSelector('#v-apply .apply-card .fd-lv', { timeout: 8000 }).catch(() => {});
           if (!(await page.locator('#v-apply .apply-card .fd-lv.no').count())) {
-            target = p;
+            hit = p;
             break;
           }
         }
         await context.close();
+        return hit;
+      };
+      target = await pick(cases.reals(ready));
+      // データの日に無ければ、事業者が申請できる実際の制度（申請の準備ができるもの）を写し、事業者の設定で除く実際の文（データのほかの制度の
+      // 「自分で確かめること」から。団体の人だけに向けた文・従業員の数だけを聞く文）を1つ足して作り（cases.cjs の applyProgram）、同じように画面の判定で選ぶ
+      let confirmFiles;
+      let confirmFrom = '';
+      if (!target) {
+        const out = [...new Set(programs.flatMap(p => p.confirm || []))].find(c => !wantFor({ confirm: [c] }, PF_BIZ).length);
+        let list = programs;
+        const tries = [];
+        for (const base of out ? ready.filter(p => p.aud.includes('biz')) : []) {
+          const b = cases.applyProgram({ programs: list, jgrants: jgrants0, updates: updates0 }, pinDay, { base, tag: 'confirm' });
+          b.item.confirm = [...(b.item.confirm || []), out];
+          tries.push(b);
+          list = [...list, b.item];
+        }
+        if (tries.length) {
+          confirmFiles = { 'programs/curated.json': list };
+          target = await pick(tries.map(b => b.item), confirmFiles);
+          const b = tries.find(b => b.item === target);
+          if (b) confirmFrom = b.from;
+        }
       }
-      if (!target) console.log('  見ない  事業者の設定で除く「自分で確かめること」を持ち、その設定で対象外の見込みでない制度が、データにない');
-      else {
+      cases.ran(where, '「自分で確かめること」は、設定の人に出すものだけ', target || { id: '-' }, 'データの日に、事業者の設定で除く「自分で確かめること」を持ち、その設定で対象外の見込みでない制度が無い', confirmFrom);
+      check(where, '事業者の設定で除く「自分で確かめること」を持ち、その設定で対象外の見込みでない制度がある（無ければ作る）', !!target, pinDay);
+      if (target) {
         for (const [label, pf] of [['事業者（例の設定）', PF_BIZ], ['設定なし', null]]) {
-          const { context, page, errors } = await pinnedPage({ viewport: { width: 390, height: 844 }, colorScheme: 'light' }, pf);
+          const { context, page, errors } = await pinnedPage({ viewport: { width: 390, height: 844 }, colorScheme: 'light' }, pf, confirmFiles);
           const exp = wantFor(target, pf || PF_BASE);
           await page.goto(`${BASE}#apply/${encodeURIComponent(target.id)}`);
           await page.waitForSelector('#v-apply .apply-card h2', { timeout: 8000 }).catch(() => {});
           const onApply = await page.locator('#v-apply .apply-card .fd-crit li').allInnerTexts();
           check(where, `${label}：申請の準備（${target.id}）の「自分で確かめること」は ${exp.length} 件（データ ${[...new Set(target.confirm || [])].length} 件のうち）`, JSON.stringify(onApply.map(t => t.trim())) === JSON.stringify(exp), { onApply, exp });
           await page.goto(`${BASE}#find/${encodeURIComponent(target.id)}`);
-          const card = page.locator(`#prog-${target.id}`);
+          const card = page.locator(`[id="prog-${target.id}"]`);
           await card.waitFor({ timeout: 6000 }).catch(() => {});
           const tab = card.locator('.fd-tabs button').filter({ hasText: '自分で確かめること' });
           if (exp.length) {
@@ -2376,23 +2509,38 @@ async function run() {
     {
       const where = '制度をさがす/すべての制度の並べ方';
       console.log(`\n== ${where} ==`);
-      const { context, page, errors } = await pinnedPage({ viewport: { width: 1440, height: 900 }, colorScheme: 'light' });
+      const AUD_IDS = ['all', 'family', 'person', 'biz', 'npo', 'local'];
+      // 1枚目の確かめ：データの日に受付中の制度が無い立場には、その立場の実際の制度を写して受付中の制度を作り（cases.cjs の openProgramFor）、
+      // 作ったものを足した制度のファイルで答える文脈で見る（並べ方は、足したものを含めて同じ決まり）
+      const openOf = (list, aud) => list.filter(p => (aud === 'all' || p.aud.includes(aud)) && dueRankOn(p, pinDay) === 0);
+      let progs = programs;
+      const madeFor = {};
+      // 「すべて」は最後に見る（ほかの立場のために作ったもので足りれば、作らない）
+      for (const aud of [...AUD_IDS.slice(1), 'all']) {
+        if (cases.reals(openOf(progs, aud)).length) continue;
+        const b = cases.openProgramFor({ programs: progs, jgrants: jgrants0, updates: updates0 }, pinDay, aud);
+        if (!b) continue;
+        madeFor[aud] = b;
+        progs = [...progs, b.item];
+      }
+      const progById = new Map(progs.map(p => [p.id, p]));
+      const { context, page, errors } = await pinnedPage({ viewport: { width: 1440, height: 900 }, colorScheme: 'light' }, undefined, progs === programs ? undefined : { 'programs/curated.json': progs });
       await page.goto(BASE + '#find');
       await page.waitForSelector('#v-find .fd-card', { timeout: 8000 }).catch(() => {});
       const auds = await page.locator('#v-find .ctrl > .chips button').allInnerTexts();
-      const AUD_IDS = ['all', 'family', 'person', 'biz', 'npo', 'local'];
       for (let i = 0; i < auds.length; i++) {
         await page.locator('#v-find .ctrl > .chips button').nth(i).click();
         await page.waitForSelector(`#v-find .ctrl > .chips button:nth-child(${i + 1})[aria-pressed="true"]`, { timeout: 6000 }, { timeout: 8000 }).catch(() => {});
         const ids = await page.locator('#v-find .fd-card').evaluateAll(as => as.map(a => a.id.slice(5)));
         const aud = AUD_IDS[i];
-        const inData = programs.filter(p => aud === 'all' || p.aud.includes(aud));
+        const inData = progs.filter(p => aud === 'all' || p.aud.includes(aud));
         const ordered = ids.map(id => ({ id, lv: '' }));
-        check(where, `${auds[i]}：データのその立場の制度が、合う制度の一覧と同じ並べ方（${ids.length}件）`, ids.length === inData.length && inOrderOn(ordered, pinDay), ids.map(id => `${dueRankOn(byId.get(id), pinDay)}:${id}`));
-        const open = inData.filter(p => dueRankOn(p, pinDay) === 0);
+        check(where, `${auds[i]}：データのその立場の制度が、合う制度の一覧と同じ並べ方（${ids.length}件）`, ids.length === inData.length && inOrderOn(ordered, pinDay, progs), ids.map(id => `${progById.has(id) ? dueRankOn(progById.get(id), pinDay) : '?'}:${id}`));
+        const open = openOf(progs, aud);
         const soonest = open.map(p => actByOn(p, pinDay)).sort()[0];
-        if (open.length) check(where, `${auds[i]}：受付中の制度（${open.length}件）があるので、1枚目はそのうち、動くべき日のいちばん近いもの（${soonest}）`, !!ids[0] && dueRankOn(byId.get(ids[0]), pinDay) === 0 && actByOn(byId.get(ids[0]), pinDay) === soonest, { first: ids[0], open: open.map(p => p.id) });
-        else console.log(`  見ない  ${auds[i]}：データの日に受付中の制度がない（1枚目の確かめ）`);
+        cases.ran(where, `${auds[i]}：1枚目は、受付中の制度のうち動くべき日のいちばん近いもの`, madeFor[aud] ? madeFor[aud].item : { id: open.map(p => p.id).join('・') || '-' }, `データの日に、${auds[i]}の受付中の制度がない`, madeFor[aud] && madeFor[aud].from);
+        const first = progById.get(ids[0]);
+        check(where, `${auds[i]}：受付中の制度（${open.length}件）があるので、1枚目はそのうち、動くべき日のいちばん近いもの（${soonest}）`, open.length > 0 && !!first && dueRankOn(first, pinDay) === 0 && actByOn(first, pinDay) === soonest, { first: ids[0], open: open.map(p => p.id) });
       }
       await context.close();
       check(where, 'コンソールのエラー・警告がない（並べ方）', errors.length === 0, errors);
@@ -2488,6 +2636,7 @@ async function run() {
 
   await browser.close();
   F.report();
+  cases.report();
 
   console.log('\n---- まとめ ----');
   for (const s of summary) console.log(`${s.where}: コンソールのエラー・警告 ${s.errors} 件`);

@@ -203,6 +203,8 @@ node src/cli.ts survey https://www.example.go.jp/ --limit 8
 
 毎日の自動実行（`.github/workflows/yukue-collect.yml`）では、リポジトリの設定の Variables に `YUKUE_ATTACH_LIMIT` と `YUKUE_POINTS_LIMIT` を入れると、それが使われます。`ANTHROPIC_API_KEY` は、書き出す実行にだけ渡し、試運転（main 以外のブランチへの push と、「書き出さずに試す」）には渡しません。
 
+毎日の自動実行は、集めたあと、データをコミットの段へ渡す前に、そのデータで画面の実データのテスト（`yukue/web` の `npm run test:real`。`*.real.test.ts` と `src/lib/search/real.test.ts`）を走らせます。落ちても、集めた分のコミットと公開の依頼は止めず、実行の最後の段（「Source health and real-data tests」）を失敗にして、落ちたテストの名前を1行で言います。テストと6つの画面の確認は、データに無い種類の項目を、実際の項目を写して作って見ます（「確かめ用：」の題と `syn:` の id。`yukue/data` には書きません）。くわしくは `web/README.md` の「データに無いときは、作って見る」と「毎日の収集のあとの、実データのテスト」にあります。
+
 ## ファイル
 
 | ファイル | 書く人 | 内容 |

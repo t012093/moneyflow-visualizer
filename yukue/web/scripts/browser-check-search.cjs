@@ -56,6 +56,7 @@ const { chromium } = require('playwright');
 const fs = require('fs');
 const path = require('path');
 const faces = require('./lib/faces.cjs');
+const cases = require('./lib/cases.cjs');
 
 const BASE = process.env.YUKUE_URL || 'http://127.0.0.1:4173/';
 const SHOTS = process.env.YUKUE_SHOTS || '';
@@ -252,6 +253,8 @@ const waitLoaded = page =>
 
 async function run() {
   const updates = await getJson('updates/latest.json');
+  // データの日（日本時間）。データの日に無い種類の項目を作るときの日付の基にする（cases.cjs）
+  const dataDay = new Date(Date.parse(updates.generatedAt) + 9 * 3600 * 1000).toISOString().slice(0, 10);
   const matters = await getJson('matters.json');
   const payees = await getJson('rs/payees.json');
   const index = await getJson('rs/index.json');
@@ -284,11 +287,17 @@ async function run() {
   console.log(`data: updates ${updates.items.length}, projects ${index.projects.length}, payees ${payees.items.length}, datasets ${catalog.items.length}; 「${WORD}」は少なくとも ${roughKinds} 種類に当たる`);
 
   // 当たるのが定例の発表だけのことば（題・府省・説明のどこにも、定例でない動きに当たらないもの。ほかの種類はページで確かめる）
+  const noiseHay = u => fold([u.title, u.originalTitle, u.ministry, u.summary, u.amount].join(' '));
   const noiseWord = NOISE_CANDIDATES.find(w => {
     const f = fold(w);
-    const hay = u => fold([u.title, u.originalTitle, u.ministry, u.summary, u.amount].join(' '));
-    return updates.items.some(u => u.noise && hay(u).includes(f)) && !updates.items.some(u => !u.noise && hay(u).includes(f));
+    return updates.items.some(u => u.noise && noiseHay(u).includes(f)) && !updates.items.some(u => !u.noise && noiseHay(u).includes(f));
   });
+  // データに無ければ、ふだん外す発表でない、いちばん新しい実際の動きを写して、ふだん外す印を付け、題を「確かめ用：」と、定例でない動きに
+  // 当たらないことば（NOISE_CANDIDATES のうち、はじめのもの）にした動きを作る（cases.cjs の noiseUpdate）。その確かめだけを、作った動きを足した
+  // 動きのファイルで答える文脈で見る
+  const noiseFree = NOISE_CANDIDATES.find(w => !updates.items.some(u => !u.noise && noiseHay(u).includes(fold(w))));
+  const noiseBuilt = cases.real(noiseWord) || !noiseFree ? null : cases.noiseUpdate({ updates }, noiseFree);
+  const noiseC = noiseBuilt && { ...noiseBuilt, word: noiseFree };
   // ウォッチの候補に出ない案件（行き先が、その案件のいちばん新しい動きになるもの）
   const upIds = new Set(updates.items.map(u => u.id));
   const matterPick = matters.items.find(m => !m.top && m.updateIds.some(id => upIds.has(id)) && m.title.length <= 30);
@@ -529,7 +538,7 @@ async function run() {
         const top = await page.locator('#v-search .sx-g').first().innerText();
         check(where, '法人番号（全角・区切りつき）で、その支出先がいちばん上', top.startsWith('支出先') && top.includes(corp.n), top.slice(0, 80));
         check(where, '支出先の行き先は #payee/<法人番号>', (await page.locator('#v-search .sx-g').first().locator('a.sx-row').first().getAttribute('href')) === `#payee/${CORP}`, undefined);
-      }
+      } else skip(where, '法人番号（全角・区切りつき）で、その支出先がいちばん上', `支出先のデータに、法人番号 ${CORP} の支出先が無い`);
 
       /* ---------- 見つからないとき ---------- */
       await page.fill('#sxQ', NOTHING);
@@ -562,7 +571,7 @@ async function run() {
         const zr = await page.locator('#v-search .sx-g:has(#sx-g-projects) a.sx-row').first().innerText();
         check(where, '当初予算の無い事業は「0円」ではなく「当初予算なし」、棒も出さない', zr.includes('当初予算なし') && !/(^|\D)0円/.test(zr) && (await page.locator('#v-search .sx-g:has(#sx-g-projects) .sx-bar').count()) === 0, zr);
         if (size.width > 500 && scheme === 'light') await shot('search-zero');
-      }
+      } else skip(where, '当初予算の無い事業は「0円」ではなく「当初予算なし」', '事業のデータに、当初予算の無い事業が無い');
 
       /* ---------- 予算の項目の金額（お金の流れと同じ文字） ---------- */
       const koyo = budgetItems.find(i => i.id === 's-work');
@@ -586,21 +595,39 @@ async function run() {
       await page.waitForSelector('#v-search .sx-land');
 
       /* ---------- 当たったのが定例の発表だけ ---------- */
-      if (noiseWord) {
-        await page.fill('#sxQ', noiseWord);
-        await page.waitForSelector('#v-search #sx-g-updates');
-        await waitLoaded(page);
-        check(where, `「${noiseWord}」（定例の発表だけ）：「見つかりませんでした」とは言わない`, (await page.locator('#v-search .sx-nohit').count()) === 0, undefined);
-        const note = await page.locator('#v-search .sx-g:has(#sx-g-updates) .sx-note').innerText();
+      // データに無ければ、作った動き（noiseC）を足した動きのファイルで答える、この大きさ・色の新しい文脈で、同じ確かめをする
+      // （その文脈のコンソールのエラー・警告も、この文脈のものとして数える）
+      const noiseCheck = async (pg, word) => {
+        await pg.fill('#sxQ', word);
+        await pg.waitForSelector('#v-search #sx-g-updates');
+        await waitLoaded(pg);
+        check(where, `「${word}」（定例の発表だけ）：「見つかりませんでした」とは言わない`, (await pg.locator('#v-search .sx-nohit').count()) === 0, undefined);
+        const note = await pg.locator('#v-search .sx-g:has(#sx-g-updates) .sx-note').innerText();
         check(where, '定例の発表の件数と、「定例の発表も出す」', note.includes('定例の発表') && note.includes('定例の発表も出す'), note);
-        await page.waitForTimeout(1100);
-        const said2 = await page.locator('#v-search [role="status"]').textContent();
+        await pg.waitForTimeout(1100);
+        const said2 = await pg.locator('#v-search [role="status"]').textContent();
         check(where, '読み上げも、定例の発表の件数を言う', said2.includes('定例の発表') && !said2.includes('見つかりませんでした'), said2);
-        await shot('search-noise');
-        await page.click('#v-search .sx-note button');
-        await page.waitForSelector('#v-search .sx-g:has(#sx-g-updates) .sx-rows a.sx-row');
-        check(where, '「定例の発表も出す」で、その発表が出る（アドレスにも入る）', (await hash()).includes('n=1'), await hash());
-      }
+        if (pg === page) await shot('search-noise');
+        await pg.click('#v-search .sx-note button');
+        await pg.waitForSelector('#v-search .sx-g:has(#sx-g-updates) .sx-rows a.sx-row');
+        const h = await pg.evaluate(() => location.hash);
+        check(where, '「定例の発表も出す」で、その発表が出る（アドレスにも入る）', h.includes('n=1'), h);
+      };
+      if (cases.real(noiseWord)) {
+        cases.ran(where, '定例の発表だけに当たることば', { id: noiseWord });
+        await noiseCheck(page, noiseWord);
+      } else if (noiseC) {
+        cases.ran(where, '定例の発表だけに当たることば', noiseC.item, `データに、定例の発表にだけ当たることば（${NOISE_CANDIDATES.join('・')}）が無い`, noiseC.from);
+        const c = await newPage(browser, { viewport: { width: size.width, height: size.height }, colorScheme: scheme }, cases.serve(BASE, noiseC.files));
+        await c.page.goto(BASE + '#home');
+        await c.page.waitForSelector('section.view[data-view="home"]');
+        await c.page.evaluate(() => (location.hash = 'search'));
+        await c.page.waitForSelector('#v-search .sx-land');
+        await waitLoaded(c.page);
+        await noiseCheck(c.page, noiseC.word);
+        errors.push(...c.errors);
+        await c.context.close();
+      } else check(where, '定例の発表だけに当たることば（作った場合）：データから、作るもとの動きと、定例でない動きに当たらないことばが見つかる', false, undefined);
 
       /* ---------- 追える案件の結果を開く ---------- */
       if (matterPick) {
@@ -626,7 +653,7 @@ async function run() {
         check(where, `追える案件の結果（${matterPick.title}）を開くと、その案件のカードが見える`, seen, mh);
         await page.goBack();
         await page.waitForSelector('#v-search');
-      }
+      } else skip(where, '追える案件の結果は、どれもウォッチの画面のその案件へ行く', 'データに、ウォッチの候補に出ない、題の短い案件が無い');
 
       /* ---------- ことばが空で、絞り込みだけのアドレス ---------- */
       await page.goto(BASE + '#search/q=&k=projects');
@@ -749,8 +776,28 @@ async function run() {
       });
       if (small) break;
     }
-    if (!small) skip(where, 'ボタンが消える「もっと見る」', '残りが30件以下のまとまりが、ためしたことばに無い');
-    else {
+    small = cases.real(small);
+    // ためしたことばに無ければ、「確かめ用：」で始まる動きを10件作り（cases.cjs の manyUpdates）、この文脈の動きのファイルに足して、「確かめ用」でさがす
+    let many = null;
+    if (!small) {
+      many = cases.manyUpdates({ updates }, 10);
+      await context.route('**/data/updates/latest.json', route => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(many.files['updates/latest.json']) }));
+      // 動きのファイルは、文書を読み込むときに読む（アドレスの # だけを変えても読み直さない）。文書を読み込み直して、足した動きを読ませる
+      await page.goto('about:blank');
+      await page.goto(BASE + '#home');
+      await open('#search/' + encodeURIComponent('確かめ用'));
+      small = await page.evaluate(() => {
+        for (const sec of document.querySelectorAll('#v-search .sx-g')) {
+          const b = sec.querySelector('.sx-more');
+          const n = Number((sec.querySelector('.w-cnt') || { textContent: '' }).textContent.replace(/[^\d]/g, ''));
+          if (b && n > 5 && n <= 35) return { id: sec.querySelector('.sx-gh').id, total: n };
+        }
+        return null;
+      });
+    }
+    cases.ran(where, 'ボタンが消える「もっと見る」', many ? many.item : { id: small ? small.id : '-' }, '残りが30件以下のまとまりが、ためしたことばに無い', many && many.from);
+    check(where, '残りが30件以下のまとまりがある（無ければ作る）', !!small, small);
+    if (small) {
       const sec = page.locator(`#v-search .sx-g:has(#${small.id})`);
       await sec.locator('.sx-more').focus();
       await spyOn(page);
@@ -1321,12 +1368,16 @@ async function run() {
       return programs.find(p => !!u.deadline && p.deadline === u.deadline && ([p.link, ...(p.sources || [])].some(l => l && ids.has(jgIdOf(l.url))) || (p.link && urls.has(p.link.url)) || (p.apply && urls.has(p.apply.url)))) || null;
     };
     const firstCut = (u, p) => [...(p.cutoffs || [])].sort((a, b) => (a.date < b.date ? -1 : 1)).find(c => c.date < p.deadline && c.date < u.deadline) || null;
-    const pick = updates.items
+    let pick = cases.real(updates.items
       .filter(u => !u.noise && u.deadline)
       .map(u => ({ u, p: progOfCall(u) }))
-      .find(({ u, p }) => p && p.status !== 'closed' && p.deadline && firstCut(u, p));
-    if (!pick) skip(where0, '公募の動きの行で、手順の期限の前とあと', '同じ公募の制度に手順の期限がある、公募中の動きが、データに無い');
-    else {
+      .find(({ u, p }) => p && p.status !== 'closed' && p.deadline && firstCut(u, p)));
+    // データに無ければ、公募中の実際の動きと手順の期限のある実際の制度を写して作り（cases.cjs の callWithCutoff）、その文脈で見る
+    const callC = pick ? null : cases.callWithCutoff({ updates, programs }, dataDay);
+    if (callC) pick = { u: callC.item, p: callC.program };
+    cases.ran(where0, '公募の動きの行で、手順の期限の前とあと', pick ? pick.u : null, '同じ公募の制度に手順の期限がある、公募中の動きが、データに無い', callC && callC.from);
+    check(where0, '同じ公募の制度に手順の期限がある、公募中の動きがある（無ければ作る）', !!pick, dataDay);
+    if (pick) {
       const { u, p } = pick;
       const cut0 = firstCut(u, p);
       const addDays = (ymd, n) => new Date(Date.parse(ymd + 'T00:00:00Z') + n * 86400000).toISOString().slice(0, 10);
@@ -1348,7 +1399,7 @@ async function run() {
         const nx = cuts.find(c => c.date >= day);
         const next = nx ? { ...nx, left: daysUntil(day, nx.date) } : null;
         const passed = cuts.filter(c => c.date < day).pop() || null;
-        const { context, page, errors } = await newPage(browser, { viewport: { width: size.width, height: size.height }, colorScheme: scheme });
+        const { context, page, errors } = await newPage(browser, { viewport: { width: size.width, height: size.height }, colorScheme: scheme }, callC ? cases.serve(BASE, callC.files) : undefined);
         await page.clock.setFixedTime(new Date(`${day}T03:00:00Z`));
         // 制度の名前が動きの題に入っていれば、その名前でさがす（動きの行と制度の行の両方に当たる）
         const both = u.title.includes(p.name);
@@ -1375,11 +1426,13 @@ async function run() {
         // 期限まえは「（12月15日まで）」「12月4日」「（あと1日）」、過ぎたあとは「（12月15日まで）」
         check(where, 'さがす：公募の動きの行の日付・残りの日数・短いかっこ書きは、途中で折れない（「12月 / 4日」「（あと / 1日）」と分けない）', !!up && up.nw.length >= (passed ? 1 : 3) && up.broken.length === 0, up && { nw: up.nw, broken: up.broken });
         const prLabel = passed ? 'さがす：同じ公募の制度の行も「依頼済みの人だけ」（同じ日に同じことば）' : 'さがす：同じ公募の制度の行も、同じ期限まで（「依頼済みの人だけ」とは言わない）';
-        if (!both) skip(where, prLabel, `制度の名前（${p.name}）が動きの題に入っていない（1つのことばで両方に当てられない）`);
-        else {
-          const pr = await rowOf(`#find/${encodeURIComponent(p.id)}`);
-          check(where, prLabel, !!pr && (passed ? pr.all.includes('依頼済みの人だけ') : pr.all.includes(nextText(next)) && !pr.all.includes('依頼済みの人だけ')), pr);
+        // 制度の名前が動きの題に入っていなければ、同じ日の時計のまま、制度の名前でさがし直して制度の行を見る
+        if (!both) {
+          await page.goto(BASE + '#search/' + encodeURIComponent(p.name));
+          await page.waitForSelector(`#v-search a.sx-row[href="#find/${encodeURIComponent(p.id)}"]`, { timeout: 15000 }).catch(() => {});
         }
+        const pr = await rowOf(`#find/${encodeURIComponent(p.id)}`);
+        check(where, prLabel, !!pr && (passed ? pr.all.includes('依頼済みの人だけ') : pr.all.includes(nextText(next)) && !pr.all.includes('依頼済みの人だけ')), pr);
         await noOverflowSimple(page, where, check);
         check(where, 'コンソールにエラーや警告がない', errors.length === 0, errors.slice(0, 5));
         await context.close();
@@ -1397,19 +1450,33 @@ async function run() {
    */
   {
     const where0 = '政策の動きの行の段階';
-    const bare = updates.items.find(u => !u.noise && u.type === 'system' && !u.stage && u.ministry);
-    const decided = updates.items.find(u => !u.noise && u.sourceId === 'kakugi' && u.type === 'system' && /^\d+月\d+日の閣議で(決定|了解)されました。/.test(u.summary) && !/^(検討|意見募集)/.test(u.stage ? u.stage.label : ''));
+    const bareReal = updates.items.find(u => !u.noise && u.type === 'system' && !u.stage && u.ministry);
+    const decidedReal = updates.items.find(u => !u.noise && u.sourceId === 'kakugi' && u.type === 'system' && /^\d+月\d+日の閣議で(決定|了解)されました。/.test(u.summary) && !/^(検討|意見募集)/.test(u.stage ? u.stage.label : ''));
     const early = updates.items.filter(u => !u.noise && u.sourceId === 'kakugi' && u.type === 'system' && /^\d+月\d+日の閣議で(決定|了解)されました。/.test(u.summary) && /^(検討|意見募集)/.test(u.stage ? u.stage.label : ''));
     check(where0, '閣議で決めた制度の案件に、決める前の段階（検討・意見募集）を付けていない（データ）', early.length === 0, early.map(u => `${u.id} ${u.stage.label}`));
-    if (!bare) skip(where0, 'さがす：段階の無い制度の発表の行', 'データに、段階の無い制度の発表（ふだん外す発表を除く）が無い');
-    if (!decided) skip(where0, 'さがす：閣議で決めた制度の案件の行', 'データに、閣議で決めた・了解した制度の案件（ふだん外す発表を除く）が無い');
     // 閣議で配っただけの資料（説明が「…の閣議で、資料として配布されました。」）は、決めたことではないので段階を言わない。定型の扱いなので「定例の発表も出す」（n=1）で見る
-    const handed = updates.items.find(u => u.sourceId === 'kakugi' && /^\d+月\d+日の閣議で、資料として配布されました。/.test(u.summary) && u.ministry);
-    if (!handed) skip(where0, 'さがす：閣議で配った資料の行', 'データに、閣議で配った資料が無い（定型の扱いで、7日で一覧から外れる）');
+    const handedReal = updates.items.find(u => u.sourceId === 'kakugi' && /^\d+月\d+日の閣議で、資料として配布されました。/.test(u.summary) && u.ministry);
+    // データに無い種類は、実際の動きを写して作り（cases.cjs の bareSystem・decidedKakugi・cabinetHandout）、作ったものを足した動きのファイルで答える文脈で見る
+    const made = [];
+    let upd = updates;
+    const build = (real, fn) => {
+      if (cases.real(real)) return real;
+      const b = fn({ updates: upd });
+      upd = b.files['updates/latest.json'];
+      made.push(b);
+      return b.item;
+    };
+    const bare = build(bareReal, d => cases.bareSystem(d));
+    const decided = build(decidedReal, d => cases.decidedKakugi(d));
+    const handed = build(handedReal, d => cases.cabinetHandout(d, dataDay));
+    const fromOf = item => (made.find(b => b.item === item) || {}).from;
+    cases.ran(where0, 'さがす：段階の無い制度の発表の行', bare, 'データに、段階の無い制度の発表（ふだん外す発表を除く）が無い', fromOf(bare));
+    cases.ran(where0, 'さがす：閣議で決めた制度の案件の行', decided, 'データに、閣議で決めた・了解した制度の案件（ふだん外す発表を除く）が無い', fromOf(decided));
+    cases.ran(where0, 'さがす：閣議で配った資料の行', handed, 'データに、閣議で配った資料が無い（定型の扱いで、7日で一覧から外れる）', fromOf(handed));
     for (const size of SIZES) {
       const where = `${where0}/${size.name}`;
       console.log(`\n== ${where} ==`);
-      const { context, page, errors } = await newPage(browser, { viewport: { width: size.width, height: size.height } });
+      const { context, page, errors } = await newPage(browser, { viewport: { width: size.width, height: size.height } }, made.length ? cases.serve(BASE, { 'updates/latest.json': upd }) : undefined);
       const contextOf = async (u, routine = false) => {
         await page.goto(BASE + '#search/' + (routine ? new URLSearchParams({ q: u.title, n: '1' }).toString() : encodeURIComponent(u.title)));
         const sel = `#v-search a.sx-row[href="#updates/${encodeURIComponent(u.id)}"]`;
@@ -1579,6 +1646,7 @@ async function run() {
 
   await browser.close();
   F.report();
+  cases.report();
 
   console.log('\n---- まとめ ----');
   for (const s of summary) console.log(`${s.where}: コンソールのエラー・警告 ${s.errors} 件`);
