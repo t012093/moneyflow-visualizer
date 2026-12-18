@@ -6,13 +6,14 @@ import { cleanCatalog, cleanRsIndex, cleanRsPayees } from '../data/lazy.ts';
 import { cleanJGrants, cleanMatters, cleanPrograms, cleanUpdates, isBudget, type AppData } from '../data/load.ts';
 import { buildModel } from '../data/model.ts';
 import { applySteps, DRAFT_HELP } from '../lib/apply.ts';
-import { orderMatches, programsFor, statusWord } from '../lib/find.ts';
+import { isOver, orderMatches, programsFor, statusWord } from '../lib/find.ts';
 import { filterJGrants } from '../lib/jgrants.ts';
 import { matchPrograms, type Match } from '../lib/match.ts';
 import { type Profile } from '../lib/profile.ts';
 import { datasetsCorpus, modelCorpora, payeesCorpus, projectsCorpus } from '../lib/search/corpora.ts';
 import { anyMatch, parseQuery } from '../lib/search/engine.ts';
 import type { Corpus } from '../lib/search/types.ts';
+import { isHttps } from '../lib/updates.ts';
 import { AppStore, findModeOf, type Env } from '../state/store.ts';
 import { runViewAction, searchLabel } from './actions.ts';
 import { budgetNamesIn, localAnswer, wholeRuns } from './local.ts';
@@ -404,19 +405,25 @@ describe('かんたん応答：規則の知らない話題のことば（実際�
 
   /**
    * 申請で気をつけることの答え（ボタンが申請の準備）は、あとの回で、申請の準備の画面の段階にそろえた（lib/apply.ts の applySteps：
-   * そろえるものの一覧がない制度に「次のとおりです」と言わず、下書きのひな形がある制度だけ、申請の準備で下書きまで手伝うと言う）。
-   * 前の回の答えの、そろえるものの行だけを、その決まりで書きかえたもの（ほかの文・ボタンは前の回のまま）
+   * そろえるものの一覧がない制度に「次のとおりです」と言わず、下書きのひな形がある制度だけ、申請の準備で下書きまで手伝うと言う。
+   * 受付が終わった回には、下書きを言わない）。前の回の答えの、そろえるものの行だけを、その決まりで書きかえたもの（ほかの文・ボタンは前の回のまま）。
+   * 受付が終わった回のボタンも、あとの回で制度のカードにそろえた（申請の準備をすすめず、制度をさがす と公式ページ。制度について聞かれたときの答えと同じ）
    */
   const applyNow = (b: ChatReply): ChatReply => {
     const run = b.action?.run;
-    const ap = run?.kind === 'apply' ? model.programs.find(p => p.id === run.id)?.apply : undefined;
-    if (!ap) return b;
-    const steps = applySteps(ap);
+    const p = run?.kind === 'apply' ? model.programs.find(x => x.id === run.id) : undefined;
+    const ap = p?.apply;
+    if (!p || !ap) return b;
+    const over = isOver(p, today);
+    const steps = applySteps(ap, over);
     const list = `\nそろえるものは次のとおりです。\n${ap.needs.map(n => `・${n.name}`).join('\n')}`;
     const lines = `${steps.includes(1) ? list : ''}${steps.includes(2) ? `\n申請の準備では、${DRAFT_HELP}` : ''}`;
     const end = '\n提出はご本人が行います。';
     expect(b.text, run?.kind === 'apply' ? run.id : '').toContain(`${list}${end}`);
-    return { ...b, text: b.text.replace(`${list}${end}`, `${lines}${end}`) };
+    const text = b.text.replace(`${list}${end}`, `${lines}${end}`);
+    if (!over) return { ...b, text };
+    expect(b.action, p.id).toEqual({ label: '申請の準備を開く', run: { kind: 'apply', id: p.id } });
+    return { text, action: { label: '制度をさがす を表示', run: { kind: 'programs', aud: p.aud[0] ?? 'all' } }, sources: isHttps(p.link.url) ? [{ name: p.name, url: p.link.url }] : undefined };
   };
 
   it('さがすボタンを先に出さないときの答えは、前の回（c473105）の答えと、いまのデータで同じ（立場の答えは、あとの回で直した言い方と一覧。ボタンは同じ。申請で気をつけることの答えのそろえるもの・下書きは、申請の準備の段階にそろえたもの）', () => {

@@ -14,11 +14,11 @@ import { saveBackupFile } from '../components/saveFile.ts';
 import { SaveNote, StaleLine, StaleText, unsavedNames, useStale } from '../components/Unsaved.tsx';
 import { AI_PROFILE_LOCAL, AI_PROFILE_NONE, AI_PROFILE_SWITCH, AIMS, ASTEPS, BFORM, INCOME, INDUSTRY, KIDS, KIND, KOYO, OFORM, PREFS, WORK } from '../content.ts';
 import { apiBase } from '../lib/api.ts';
-import { applySteps, stepIn } from '../lib/apply.ts';
+import { applySteps, stepIn, type AppRecord } from '../lib/apply.ts';
 import { BACKUP_MAX_BYTES, backupSummary, readBackup, type BackupData } from '../lib/backup.ts';
 import { dateTimeLabel } from '../lib/dates.ts';
 import { AI_SEND_AFTER, aiSendNotes, profileForAi } from '../lib/aiProfile.ts';
-import { fieldLabel, levelCounts } from '../lib/find.ts';
+import { fieldLabel, isOver, levelCounts } from '../lib/find.ts';
 import { prefersReducedMotion } from '../lib/hooks.ts';
 import { POINT, readCount, type CountRead } from '../lib/ime.ts';
 import { matchPrograms } from '../lib/match.ts';
@@ -26,9 +26,19 @@ import { cleanProfile, PROFILE_FIELDS, type AimId, type KidsId, type KindId, typ
 import { WIPE_NOTE, wipeSiteKeys } from '../lib/wipe.ts';
 import { hasWatches } from '../lib/watch.ts';
 import { useApp, useUi } from '../state/context.ts';
+import type { Program } from '../types.ts';
 import '../styles/find.css';
 
 const keysOf = <T extends string>(map: Record<T, string>): T[] => Object.keys(map) as T[];
+
+/**
+ * マイページの「申請の準備と記録」の行に出す段階（content.ts の ASTEPS の番号）。押して開く段階と同じ
+ * （views/ApplyView.tsx の applyStepOf で、アドレスに段階がないとき）：記録の段階が、その制度に無い段階なら、その前の段階（lib/apply.ts の stepIn）。
+ * 受付が終わった回（lib/find.ts の isOver）には、下書きの段階が無い（lib/apply.ts の applySteps）
+ */
+export function meApplyStep(p: Pick<Program, 'status' | 'deadline' | 'apply'>, rec: Pick<AppRecord, 'step'>, today: string): number {
+  return p.apply ? stepIn(applySteps(p.apply, isOver(p, today)), rec.step) : 0;
+}
 
 /** 数の入力：全角の数字も受け取り、はじめの数字のまとまりだけを残す（6けたまで。マイナスの数は ''。lib/ime.ts の readCount の数字のところ） */
 export const digitsOnly = (v: string): string => readCount(v).digits;
@@ -592,8 +602,8 @@ export function MeView() {
               apps.map(({ p, rec }) => (
                 <button className="d-link" type="button" key={p.id} onClick={() => store.startApply(p.id)}>
                   <span className="d-link-t">{p.name}</span>
-                  {/* 段階の名前は、押して開く段階と同じ（記録の段階が、その制度に無い段階なら、その前の段階。lib/apply.ts の stepIn） */}
-                  <span className="d-link-m">{rec.done ? `${rec.done}に提出ずみ` : `準備中（${ASTEPS[p.apply ? stepIn(applySteps(p.apply), rec.step) : 0]}）`}</span>
+                  {/* 段階の名前は、押して開く段階と同じ（meApplyStep：その制度に無い段階・受付が終わった回の下書きなら、その前の段階） */}
+                  <span className="d-link-m">{rec.done ? `${rec.done}に提出ずみ` : `準備中（${ASTEPS[meApplyStep(p, rec, st.today)]}）`}</span>
                   <Ic name="chev" />
                 </button>
               ))

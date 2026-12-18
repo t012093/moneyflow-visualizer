@@ -592,6 +592,11 @@ function curatedOpen(p: Prog, today: string): boolean {
   return !cutoffState(p, today).passed;
 }
 
+/** 受付が終わった回か：この回の受付が終わった（closed）か、締切を過ぎた（画面の lib/find.ts の isOver と同じ決まり） */
+function curatedOver(p: Prog, today: string): boolean {
+  return p.status === 'closed' || (!!p.deadline && p.deadline < today);
+}
+
 /** 受付の状態の文。締切や、先に済ませる手順の期限を過ぎたら、データの「受付中…」の文は使わない */
 function curatedStatus(p: Prog, today: string): string {
   if (p.status === 'soon' || p.status === 'closed') return p.statusText;
@@ -630,7 +635,9 @@ function programLite(p: Prog, today: string) {
       ? { cutoffs: p.cutoffs.map(c => ({ date: c.date, what: c.what, passed: c.date < today, ...(c.date >= today ? { daysLeft: daysBetween(today, c.date) } : {}) })) }
       : {}),
     ...(p.criteria?.length ? { criteria: p.criteria.slice(0, 4) } : {}),
-    ...(p.apply?.draft ? { draftHelp: true } : {}),
+    // 下書きのひな形がある（申請の準備に「下書き」の段階がある）。受付が終わった回には渡さない
+    // （画面も、その回には下書きの段階を出さない：lib/apply.ts の applySteps。無い下書きを約束しない）
+    ...(p.apply?.draft && !curatedOver(p, today) ? { draftHelp: true } : {}),
     checkedAt: p.checkedAt ?? null,
     link: p.link
   };
@@ -1328,7 +1335,7 @@ const showOnScreen = tool({
     query: z.string().max(ACTION_LABEL_RULE.searchQueryMax).optional(),
     view: z.enum(SCREEN_VIEWS).optional()
   }),
-  handler: (q, { data }) => {
+  handler: (q, { data, today }) => {
     const fail = (note: string): ToolResult => ({ ok: false, note, sources: [] });
     const done = (screen: ScreenAction): ToolResult => ({ ok: true, screen, sources: [] });
     switch (q.kind) {
@@ -1345,7 +1352,10 @@ const showOnScreen = tool({
         });
       case 'apply': {
         const p = q.id ? data.program(q.id) : null;
-        return p?.apply ? done({ label: '申請の準備を開く', action: { kind: 'apply', id: p.id } }) : fail('その制度には、申請の準備の画面がありません。');
+        if (!p?.apply) return fail('その制度には、申請の準備の画面がありません。');
+        // 受付が終わった回には、申請の準備をすすめない（画面の制度のカードも、かんたん応答も、その回には申請の準備を出さない）
+        if (curatedOver(p, today)) return fail('その制度は受付が終わった回なので、申請の準備は開きません。受付の状態と公式ページを伝えてください。');
+        return done({ label: '申請の準備を開く', action: { kind: 'apply', id: p.id } });
       }
       case 'watch': {
         const mt = data.matters();

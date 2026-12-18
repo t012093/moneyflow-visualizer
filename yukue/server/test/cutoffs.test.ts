@@ -65,6 +65,55 @@ describe('締切より前の手順の期限（cutoffs）', () => {
     assert.equal(item('2026-12-15').daysLeft, 0);
   });
 
+  test('下書きのひな形があること（draftHelp）は、受付が終わった回には渡さない（画面も「下書き」の段階を出さない。無い下書きを約束しない）', () => {
+    // 締切の前は、先の手順の期限を過ぎていても（すでに依頼した人は申請できる）渡す。締切の当日も
+    for (const today of ['2026-12-03', '2026-12-05', '2026-12-15']) assert.equal(item(today).draftHelp, true, today);
+    // 締切を過ぎたら渡さない
+    for (const today of ['2026-12-16', '2027-01-10']) assert.equal(item(today).draftHelp, undefined, today);
+    // データの状態が「受付終了」の回（締切の日の無い形）も渡さない
+    const ended = { ...jizoku, status: 'closed', statusText: '第4回の受付は2026年12月15日 17時に終わりました（次の回は未発表）' };
+    assert.ok(!('deadline' in ended) && !('cutoffs' in ended));
+    write(progs.map(p => (p.id === 'jizoku-p' ? ended : p)));
+    const t = TOOL_BY_NAME.get('find_programs');
+    assert.ok(t);
+    const r = t.run({ source: 'curated' }, ctx(store(dir), '2026-12-17'));
+    assert.ok(r.ok);
+    const p = (r.result as unknown as { curated: { items: Record<string, unknown>[] } }).curated.items.find(x => x.id === 'jizoku-p');
+    assert.ok(p);
+    assert.equal(p.openNow, false);
+    assert.equal(p.draftHelp, undefined);
+  });
+
+  test('受付が終わった回には、申請の準備の画面を開かない（show_on_screen。画面の制度のカードも、かんたん応答も、その回には申請の準備をすすめない）', () => {
+    const t = TOOL_BY_NAME.get('show_on_screen');
+    assert.ok(t);
+    const open = (list: unknown[], today: string) => {
+      write(list);
+      const r = t.run({ kind: 'apply', id: 'jizoku-p' }, ctx(store(dir), today));
+      assert.ok(r.ok, today);
+      return r.result;
+    };
+    const cut = progs.map(p => (p.id === 'jizoku-p' ? withCut : p));
+    // 締切の前は開く（先の手順の期限を過ぎても、すでに依頼した人は申請できる）。締切の当日も
+    for (const today of ['2026-12-03', '2026-12-05', '2026-12-15']) {
+      const r = open(cut, today);
+      assert.notEqual(r.ok, false, today);
+      assert.deepEqual(r.screen, { label: '申請の準備を開く', action: { kind: 'apply', id: 'jizoku-p' } }, today);
+    }
+    // 締切を過ぎた・データの状態が「受付終了」：開かず、そのわけを道具の結果で伝える
+    const ended = { ...jizoku, status: 'closed', statusText: '第4回の受付は2026年12月15日 17時に終わりました（次の回は未発表）' };
+    const cases: [unknown[], string][] = [
+      [cut, '2026-12-16'],
+      [progs.map(p => (p.id === 'jizoku-p' ? ended : p)), '2026-12-17']
+    ];
+    for (const [list, today] of cases) {
+      const r = open(list, today);
+      assert.equal(r.ok, false, today);
+      assert.equal(r.screen, undefined, today);
+      assert.match(String(r.note), /受付が終わった回/, today);
+    }
+  });
+
   test('締切が近いものの絞り込みは、先に来る期限で数える', () => {
     // 12月3日から2日以内：期限（12月4日）が入るので出す。締切（12月15日）だけなら出ない
     assert.ok(find('2026-12-03', { source: 'curated', deadlineWithinDays: 2 }).curated.items.some(x => x.id === 'jizoku-p'));

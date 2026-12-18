@@ -364,15 +364,15 @@
     "amtNote": "補助率 3分の2以内。インボイス特例にあたる事業者は50万円上乗せ。費用は先に払い、補助金はあとから受け取ります",
     "who": "創業して1年以内で、市区町村の「特定創業支援等事業」の支援を受けた小規模事業者（一定の要件を満たすNPO法人を含む）",
     "by": "中小企業庁（小規模事業者持続化補助金＜創業型＞事務局）",
-    "status": "open",
-    "statusText": "受付中 ・ 2026年12月15日 17時まで（商工会・商工会議所の書類の依頼は2026年12月4日まで）",
+    "status": "closed",
+    "statusText": "第4回の受付は2026年12月15日 17時に終わりました（次の回は未発表）",
     "link": {
       "name": "小規模事業者持続化補助金＜創業型＞（補助金事務局）",
       "url": "https://r6.jizokukahojokin.info/sogyo/"
     },
     "apply": {
       "where": "Jグランツ（電子申請）",
-      "whereNote": "オンラインだけで申請できます。GビズIDプライムのアカウントが必要で、取得には数週間かかります。地域の商工会・商工会議所に「事業支援計画書」の発行を2026年12月4日までに依頼してください。",
+      "whereNote": "オンラインだけで申請できます。GビズIDプライムのアカウントが必要で、取得には数週間かかります。第4回では、地域の商工会・商工会議所への「事業支援計画書」の発行の依頼は2026年12月4日まででした。",
       "url": "https://www.jgrants-portal.go.jp/subsidy/a0WfQ000003kEuHUAU",
       "urlName": "Jグランツ",
       "needs": [
@@ -384,12 +384,12 @@
         {
           "id": "plan",
           "name": "経営計画書兼補助事業計画書①（様式2）と補助事業計画書②（様式3）",
-          "note": "文章の下書きは、次の画面で作れます。"
+          "note": ""
         },
         {
           "id": "shoko",
           "name": "事業支援計画書（様式4）",
-          "note": "地域の商工会・商工会議所が発行します。発行の依頼は2026年12月4日まで。"
+          "note": "地域の商工会・商工会議所が発行します。第4回は、発行の依頼が2026年12月4日まででした。"
         },
         {
           "id": "sengen",
@@ -501,14 +501,8 @@
       "市区町村の「特定創業支援等事業」の支援を受け、証明書をもらっているか",
       "商業・サービス業（宿泊業・娯楽業を除く）なら、常時使用する従業員が5人以下か",
       "開業日（設立日）が2025年12月15日〜2026年12月15日の間か",
-      "NPO法人なら、法人税法上の収益事業をしていて（確定申告書を出していて）、認定NPO法人でないか"
-    ],
-    "deadline": "2026-12-15",
-    "cutoffs": [
-      {
-        "date": "2026-12-04",
-        "what": "事業支援計画書（様式4）の発行依頼"
-      }
+      "NPO法人なら、法人税法上の収益事業をしていて（確定申告書を出していて）、認定NPO法人でないか",
+      "次の回の公募が始まっているか"
     ],
     "sources": [
       {
@@ -528,11 +522,15 @@
         "url": "https://www.jgrants-portal.go.jp/subsidy/a0WfQ000003kEuHUAU"
       },
       {
-        "name": "Jグランツ公開API：「持続化」で受付中の一覧（2026年12月2日）",
-        "url": "https://api.jgrants-portal.go.jp/exp/v1/public/subsidies?keyword=%E6%8C%81%E7%B6%9A%E5%8C%96&sort=created_date&order=DESC&acceptance=1"
+        "name": "Jグランツ公開API：「持続化」の一覧（受付の終わったものを含む。2026年12月17日）",
+        "url": "https://api.jgrants-portal.go.jp/exp/v1/public/subsidies?keyword=%E6%8C%81%E7%B6%9A%E5%8C%96&sort=created_date&order=DESC&acceptance=0"
+      },
+      {
+        "name": "小規模事業者持続化補助金まとめサイト（補助金事務局）",
+        "url": "https://matome.jizokukahojokin.info/"
       }
     ],
-    "checkedAt": "2026-12-03"
+    "checkedAt": "2026-12-17"
   },
   {
     "id": "gx-p",
@@ -546,15 +544,15 @@
     "amtNote": "補助率は最大2分の1（大企業は最大3分の1）。投資額10億円以上（大企業は20億円以上）が条件",
     "who": "脱炭素電源を使って、工場やデータセンターに大きな設備投資をする事業者",
     "by": "GX地域共創補助金事務局（令和8年度 脱炭素電源地域貢献型投資促進事業）",
-    "status": "open",
-    "statusText": "受付中 ・ 2026年12月14日 12時まで",
+    "status": "closed",
+    "statusText": "2次公募の受付は2026年12月14日 12時に終わりました（次の回は未発表）",
     "link": {
       "name": "Jグランツ：GX地域共創補助金2026（2次公募）",
       "url": "https://www.jgrants-portal.go.jp/subsidy/a0WfQ000003dVevUAE"
     },
     "apply": {
       "where": "Jグランツ（電子申請）",
-      "whereNote": "Jグランツでは応募の意思（申請区分・類型・担当者の連絡先）だけを受け付けます。具体的な申請は、事務局があとで案内するシステムで行います。代理申請はできません。",
+      "whereNote": "2次公募では、Jグランツで応募の意思（申請区分・類型・担当者の連絡先）だけを受け付けました。具体的な申請は、事務局があとで案内するシステムで行います。代理申請はできません。",
       "url": "https://www.jgrants-portal.go.jp/subsidy/a0WfQ000003dVevUAE",
       "urlName": "Jグランツ",
       "needs": [],
@@ -598,9 +596,9 @@
     ],
     "confirm": [
       "投資額が10億円以上（大企業は20億円以上）か",
-      "使う電力をすべて脱炭素電力でまかなえるか"
+      "使う電力をすべて脱炭素電力でまかなえるか",
+      "次の回の公募が始まっているか"
     ],
-    "deadline": "2026-12-14",
     "sources": [
       {
         "name": "Jグランツ：GX地域共創補助金2026（2次公募）",
@@ -611,11 +609,11 @@
         "url": "https://api.jgrants-portal.go.jp/exp/v1/public/subsidies/id/a0WfQ000003dVevUAE"
       },
       {
-        "name": "Jグランツ公開API：「GX地域共創」で受付中の一覧（2026年12月2日）",
-        "url": "https://api.jgrants-portal.go.jp/exp/v1/public/subsidies?keyword=GX%E5%9C%B0%E5%9F%9F%E5%85%B1%E5%89%B5&sort=created_date&order=DESC&acceptance=1"
+        "name": "Jグランツ公開API：「GX地域共創」の一覧（受付の終わったものを含む。2026年12月17日）",
+        "url": "https://api.jgrants-portal.go.jp/exp/v1/public/subsidies?keyword=GX%E5%9C%B0%E5%9F%9F%E5%85%B1%E5%89%B5&sort=created_date&order=DESC&acceptance=0"
       }
     ],
-    "checkedAt": "2026-12-02"
+    "checkedAt": "2026-12-17"
   },
   {
     "id": "gyomu",
@@ -732,7 +730,7 @@
         "url": "https://api.jgrants-portal.go.jp/exp/v1/public/subsidies?keyword=%E6%A5%AD%E5%8B%99%E6%94%B9%E5%96%84%E5%8A%A9%E6%88%90%E9%87%91&sort=created_date&order=DESC&acceptance=1"
       }
     ],
-    "checkedAt": "2026-12-02"
+    "checkedAt": "2026-12-17"
   },
   {
     "id": "career",
@@ -906,7 +904,7 @@
         "url": "https://www.mof.go.jp/policy/budget/budger_workflow/budget/fy2026/r81113kakugikettei.pdf"
       }
     ],
-    "checkedAt": "2026-12-02"
+    "checkedAt": "2026-12-17"
   },
   {
     "id": "shussan",
@@ -1975,7 +1973,7 @@
         "url": "https://it-shien.smrj.go.jp/news/40319"
       }
     ],
-    "checkedAt": "2026-12-02"
+    "checkedAt": "2026-12-17"
   },
   {
     "id": "shinmono",
@@ -2110,7 +2108,7 @@
         "url": "https://j-net21.smrj.go.jp/snavi2/articles/195460"
       }
     ],
-    "checkedAt": "2026-12-02"
+    "checkedAt": "2026-12-17"
   },
   {
     "id": "jizoku-tsujo",
@@ -2125,15 +2123,15 @@
     "amtNote": "補助率 3分の2以内。インボイス特例で50万円、賃金引上げ特例で150万円、両方で200万円を上乗せ（賃金引上げ特例の赤字事業者は補助率4分の3以内）",
     "who": "販路を広げる取り組みをする小規模事業者（従業員が商業・サービス業は5人以下、製造業その他は20人以下。一定の要件を満たすNPO法人を含む）",
     "by": "中小企業庁（小規模事業者持続化補助金事務局）",
-    "status": "open",
-    "statusText": "受付中 ・ 2026年12月15日 17時まで（商工会・商工会議所の書類の依頼は2026年12月4日まで）",
+    "status": "closed",
+    "statusText": "第20回の受付は2026年12月15日 17時に終わりました（次の回は未発表）",
     "link": {
       "name": "小規模事業者持続化補助金＜一般型 通常枠＞（商工会議所地区の補助金事務局）",
       "url": "https://r6.jizokukahojokin.info/"
     },
     "apply": {
       "where": "持続化補助金の電子申請システム",
-      "whereNote": "オンラインだけで申請できます。GビズIDプライム（またはメンバー）のアカウントが必要で、取得には数週間かかります。地域の商工会・商工会議所に「事業支援計画書」の発行を2026年12月4日までに依頼してください。商工会地区と商工会議所地区で問い合わせ先が違います。",
+      "whereNote": "オンラインだけで申請できます。GビズIDプライム（またはメンバー）のアカウントが必要で、取得には数週間かかります。第20回では、地域の商工会・商工会議所への「事業支援計画書」の発行の依頼は2026年12月4日まででした。商工会地区と商工会議所地区で問い合わせ先が違います。",
       "url": "https://www.jizokuka-portal.info/",
       "urlName": "持続化補助金 電子申請システム",
       "needs": [
@@ -2150,7 +2148,7 @@
         {
           "id": "shoko",
           "name": "事業支援計画書（様式4）",
-          "note": "地域の商工会・商工会議所が発行します。依頼は2026年12月4日まで。"
+          "note": "地域の商工会・商工会議所が発行します。第20回は、依頼が2026年12月4日まででした。"
         },
         {
           "id": "kessan",
@@ -2224,16 +2222,9 @@
     ],
     "confirm": [
       "商業・サービス業（宿泊業・娯楽業を除く）なら、常時使用する従業員が5人以下か",
-      "事業支援計画書の発行を2026年12月4日までに依頼できるか",
       "創業型に申請していないか",
-      "NPO法人なら、法人税法上の収益事業をしていて（確定申告書を出していて）、認定NPO法人でないか"
-    ],
-    "deadline": "2026-12-15",
-    "cutoffs": [
-      {
-        "date": "2026-12-04",
-        "what": "事業支援計画書（様式4）の発行依頼"
-      }
+      "NPO法人なら、法人税法上の収益事業をしていて（確定申告書を出していて）、認定NPO法人でないか",
+      "次の回の公募が始まっているか"
     ],
     "sources": [
       {
@@ -2243,9 +2234,13 @@
       {
         "name": "一般型 通常枠 第20回公募 公募要領 第9版（PDF）",
         "url": "https://r6.jizokukahojokin.info/doc/r6_koubover9_ip20.pdf"
+      },
+      {
+        "name": "小規模事業者持続化補助金まとめサイト（補助金事務局）",
+        "url": "https://matome.jizokukahojokin.info/"
       }
     ],
-    "checkedAt": "2026-12-03"
+    "checkedAt": "2026-12-17"
   },
   {
     "id": "jfc-sogyo",

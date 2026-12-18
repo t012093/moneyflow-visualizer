@@ -3,7 +3,7 @@ import { program } from '../test/fixtures.ts';
 import { newAppRecord } from '../lib/apply.ts';
 import { readCount } from '../lib/ime.ts';
 import { applyStepOf, applyTarget } from './ApplyView.tsx';
-import { countNote, digitsOnly } from './MeView.tsx';
+import { countNote, digitsOnly, meApplyStep } from './MeView.tsx';
 
 const APPLY = { where: '窓口', whereNote: '', url: 'https://example.go.jp/', needs: [], draft: null };
 const programs = [program({ id: 'jidou' }), program({ id: 'jizoku-p', apply: APPLY }), program({ id: 'gyomu', apply: APPLY })];
@@ -52,6 +52,31 @@ describe('申請の準備：どの段階を出すか', () => {
     expect(applyStepOf(WITHOUT, 'shinmono/draft', undefined)).toBe(1);
     expect(applyStepOf(WITHOUT, 'shinmono', rec(2))).toBe(1);
     expect(applyStepOf(WITHOUT, 'shinmono/submit', rec(2))).toBe(3);
+  });
+
+  it('受付が終わった回（over）では、下書きのひな形がある制度でも「下書き」を出さず、その前の「そろえるもの」（前の記録・アドレスが指していても）', () => {
+    expect(applyStepOf(WITH, 'jizoku-p/draft', rec(3), true)).toBe(1);
+    expect(applyStepOf(WITH, 'jizoku-p', rec(2), true)).toBe(1);
+    expect(applyStepOf(WITH, 'jizoku-p/submit', rec(2), true)).toBe(3);
+    // 受付中なら、いままでどおり
+    expect(applyStepOf(WITH, 'jizoku-p', rec(2), false)).toBe(2);
+  });
+
+  it('マイページの行の段階は、押して開く段階と同じ（受付が終わった回の「下書き」の記録なら「そろえるもの」）', () => {
+    const TODAY = '2026-12-18';
+    const ap = { where: '窓口', whereNote: '', url: 'https://example.go.jp/', ...WITH };
+    const closed = program({ id: 'jizoku-p', status: 'closed', statusText: '受付終了', apply: ap });
+    const past = program({ id: 'jizoku-p', status: 'open', statusText: '受付中', deadline: '2026-12-15', apply: ap });
+    const open = program({ id: 'jizoku-p', status: 'open', statusText: '受付中', deadline: '2026-12-25', apply: ap });
+    for (const p of [closed, past, open]) {
+      const over = p !== open;
+      for (const n of [0, 1, 2, 3]) expect(meApplyStep(p, rec(n), TODAY)).toBe(applyStepOf(ap, '', rec(n), over));
+    }
+    expect(meApplyStep(closed, rec(2), TODAY)).toBe(1);
+    expect(meApplyStep(past, rec(2), TODAY)).toBe(1);
+    expect(meApplyStep(open, rec(2), TODAY)).toBe(2);
+    // 申請の準備ができない制度は「対象の確認」
+    expect(meApplyStep(program({ id: 'jidou' }), rec(2), TODAY)).toBe(0);
   });
 });
 
