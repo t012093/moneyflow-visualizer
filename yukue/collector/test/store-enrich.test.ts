@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import type { Briefing, UpdateItem, UpdatesFile } from '../../shared/types.ts';
-import { stageOf } from '../src/classify.ts';
+import { MEMBER_STAGES, stageOf } from '../src/classify.ts';
 import type Anthropic from '@anthropic-ai/sdk';
 import { applyEnrichment, createClaudeEnricher, ENRICH_RETRY_DAYS, enrichItems, isReadablePage, mainText, plainWording, staleWording, type Enricher, type EnrichedFields } from '../src/enrich.ts';
 import { PoliteClient } from '../src/http.ts';
@@ -516,6 +516,30 @@ test('重ね合わせ：AIによる整形を試した印は、題と段階が変
   const loose = { ...marked, theme: 'other' as const, importance: 1 };
   const r = reclassify([loose], defs);
   assert.deepEqual([r.changed.length, r.items[0].enrichChecked], [1, '2026-11-24T22:00:00.000Z'], '題も段階も変わらない直しでは、印は残る');
+});
+
+test('重ね合わせ：議員の法案を前の並び（閣議決定のある並び）からいまの並びに置き直しただけでは、AIによる整形を試した印を保つ（法案の状態は変わっていない）', () => {
+  const marked = '2026-11-23T22:00:00.000Z';
+  const old = item({
+    id: 'gian:shu-222-2', sourceId: 'shugiin', type: 'law', importance: 75, ministry: '衆議院議員提出の法案',
+    title: '〇〇法の一部を改正する法律', originalTitle: '〇〇法の一部を改正する法律案',
+    summary: '衆議院議員提出の法案です。10月9日に提出、11月6日に衆議院で可決、11月13日に参議院で可決、11月20日に公布されました（法律第81号）。',
+    links: [{ name: '衆議院', url: 'https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE0001.htm' }],
+    stage: stageOf('law', 4, '公布'), enrichChecked: marked
+  });
+  // 当て直し：並びは議員の並びに、段階は同じ「公布」
+  const r = reclassify([old], new Map());
+  assert.deepEqual([r.changed.length, r.items[0].stage], [1, { steps: MEMBER_STAGES.law, index: 2, label: '公布' }]);
+  assert.equal(r.items[0].enrichChecked, marked, '置き直しただけでは、印は残る');
+  // 集め直し：前の並びのまま保存した項目に、いまの並びの同じ段階の項目が届いても、印は残る
+  const again = { ...old, stage: { steps: MEMBER_STAGES.law, index: 2, label: '公布' }, firstSeen: NOW.toISOString() };
+  delete again.enrichChecked;
+  assert.equal(mergeUpdates([old], [], [again], NOW).items[0].enrichChecked, marked);
+  // 段階が本当に変わったら（成立 → 公布）、印は外れる。同じ並びの中で位置だけが変わったときも
+  const enacted = { ...old, stage: { steps: MEMBER_STAGES.law, index: 1, label: '成立' } };
+  assert.equal(mergeUpdates([enacted], [], [again], NOW).items[0].enrichChecked, undefined);
+  const moved = { ...old, stage: { steps: MEMBER_STAGES.law, index: 1, label: '公布' } };
+  assert.equal(mergeUpdates([moved], [], [again], NOW).items[0].enrichChecked, undefined);
 });
 
 test('本文の抜き出し', () => {

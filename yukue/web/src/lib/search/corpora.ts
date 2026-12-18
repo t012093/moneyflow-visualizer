@@ -13,7 +13,7 @@ import { callProgram } from '../callProgram.ts';
 import { cutNextText, cutoffOf, statusWord } from '../find.ts';
 import { amountParts, choOf } from '../format.ts';
 import { areaLabel, filterJGrants } from '../jgrants.ts';
-import { aiWritten, callKind, isCallStep, isHttps, matterAi, matterCallUpdate, matterStage, safeLinks, updateStage, type RowStage } from '../updates.ts';
+import { aiWritten, callKind, isCallStep, isHttps, lastRecorded, matterAi, matterCallUpdate, matterStage, safeLinks, updateStage, type RowStage } from '../updates.ts';
 import { canonicalKey, programKey } from '../watch.ts';
 import { fmtYen } from '../yen.ts';
 import { makeDoc, rawField, type Corpora } from './engine.ts';
@@ -107,7 +107,9 @@ const UPDATE_FIELDS: readonly FieldSpec[] = [
  * 段階は、説明の文には書かず stage に入れる（行の印。ことばは政策の動きの行と同じ updateStage の word）。
  * 公募・意見募集の段階にあるものは、段階と締切を call に入れる（きょうの状態は、画面が日付で決める）。
  * 公募と同じ公募の、人が確かめた制度（progOf。lib/callProgram.ts の callProgram）も call に入れる（締切より前の手順の期限を言うため）。
- * AIが書いた題・要約には ai の印。ownerOf は、動きが属する案件（段階の印を、案件の段階の線と同じ形にする：lib/updates.ts の updateStage）
+ * AIが書いた題・要約には ai の印。ownerOf は、動きが属する案件（段階の印を、案件の段階の線と同じ形にする：lib/updates.ts の updateStage）。
+ * いまの段階の日付が記録に無い動き（stage の undated。一覧では「成立」なのに、成立させた議決の日が記録に無い法案）の日付は、その段階の日ではないので、
+ * 記録のいちばん新しい出来事の日を「最後の記録」（dateRole の last）として出す
  */
 export function updatesCorpus(items: readonly UpdateItem[], progOf: (u: UpdateItem) => Program | null = () => null, ownerOf: (u: UpdateItem) => Matter | null = () => null): Corpus {
   return corpus(
@@ -120,7 +122,8 @@ export function updatesCorpus(items: readonly UpdateItem[], progOf: (u: UpdateIt
       const t = typeInfo(u.type);
       const prog = u.stage && callKind(u) ? progOf(u) : null;
       const call = u.stage && callKind(u) ? { stage: u.stage, ...(u.deadline ? { deadline: u.deadline } : {}), ...(prog ? { prog } : {}) } : null;
-      const stage = updateStage(u, ownerOf(u));
+      const owner = ownerOf(u);
+      const stage = updateStage(u, owner);
       const out: HitBase = {
         kind: 'updates',
         id: u.id,
@@ -133,7 +136,8 @@ export function updatesCorpus(items: readonly UpdateItem[], progOf: (u: UpdateIt
         ...(call ? { call } : {}),
         ...(aiWritten(u) ? { ai: true } : {})
       };
-      return withSource(withDate(out, u.date, 'event'), safeLinks(u.links)[0]);
+      const last = stage?.undated && owner ? lastRecorded(owner.events) : null;
+      return withSource(last ? withDate(out, last, 'last') : withDate(out, u.date, 'event'), safeLinks(u.links)[0]);
     }
   );
 }
@@ -149,10 +153,14 @@ const MATTER_FIELDS: readonly FieldSpec[] = [
   { key: 'amount', w: W.text }
 ];
 
-/** 案件のいまの段階（画面と同じ決まり：lib/updates.ts の matterStage。データの cur が段階の数をはみ出していても、段階の中に収める） */
+/**
+ * 案件のいまの段階（画面と同じ決まり：lib/updates.ts の matterStage。データの cur が段階の数をはみ出していても、段階の中に収める）。
+ * 審議が止まった案件は stopped も（止まった段階より先の点は、政策の動きの行・ウォッチの段階の線と同じ止まった形：components/UpdateBits.tsx の stoppedStep）。
+ * いまの段階の日付が記録に無い案件は undated も（行の日付は「最後の記録」の日：mattersCorpus）
+ */
 function matterRowStage(m: Matter, upById: ReadonlyMap<string, UpdateItem>): RowStage | undefined {
   const st = matterStage(m, upById);
-  return st ? { n: st.n, reached: st.reached, at: st.at, word: st.word } : undefined;
+  return st ? { n: st.n, reached: st.reached, at: st.at, word: st.word, ...(st.stopped ? { stopped: true } : {}), ...(st.undated ? { undated: true } : {}) } : undefined;
 }
 
 /**
@@ -171,7 +179,8 @@ export function matterHref(m: Matter): { href: string; external: boolean } {
  * その動きと同じ公募の、人が確かめた制度（progOf。lib/callProgram.ts の callProgram）も call に入れる
  * （政策の動きの行と同じく、締切より前の手順の期限を言うため）。
  * 締切の日付が分からなければ、段階の名前だけ（「意見募集」。いまの状態は言わない）。
- * 題・要約が、AIが書いた動きから写したものなら ai の印（lib/updates.ts の matterAi）
+ * 題・要約が、AIが書いた動きから写したものなら ai の印（lib/updates.ts の matterAi）。
+ * いまの段階の日付が記録に無い案件（stage の undated）の日付は、いちばん新しい出来事の日を「最後の記録」（dateRole の last）として出す
  */
 export function mattersCorpus(
   items: readonly Matter[],
@@ -201,7 +210,8 @@ export function mattersCorpus(
         ...(matterAi(m, upById) ? { ai: true } : {})
       };
       if (stage) out.stage = stage;
-      return withSource(withDate(out, m.updatedAt, 'event'), safeLinks(m.links)[0]);
+      const last = stage?.undated ? lastRecorded(m.events) : null;
+      return withSource(last ? withDate(out, last, 'last') : withDate(out, m.updatedAt, 'event'), safeLinks(m.links)[0]);
     }
   );
 }

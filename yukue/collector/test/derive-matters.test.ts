@@ -148,7 +148,8 @@ test('案件：議員が提出した法案（衆法・参法）は、閣議決�
 test('案件：reclassify は、議案の案件の止まった印を議案の記録の審議状況から付け直し、議員の法案の段階をいまの並びに置き直す（2回かけても変わらない）', () => {
   const m = (id: string, type: 'law' | 'tax', cur: number, events: Matter['events'], over: Partial<Matter> = {}): Matter => ({ id, title: '〇〇法の一部を改正する法律案', type, theme: 'other', steps: stageOf(type, cur).steps, cur, events, links: [], updateIds: [id], origin: 'bill', updatedAt: events[events.length - 1]!.date, ...over });
   const stopped = m('gian:shu-222-1', 'tax', 3, [{ date: '2026-10-09', at: 3, text: '提出' }, { date: '2026-11-06', at: 3, text: '衆議院で否決' }]);
-  const enacted = m('gian:shu-222-2', 'law', 4, [{ date: '2026-10-09', at: 2, text: '提出' }, { date: '2026-11-13', at: 3, text: '参議院で可決し、成立' }, { date: '2026-11-20', at: 4, text: '公布（法律第81号）' }]);
+  // 成立の印は、先に衆議院で可決したあとの、参議院の可決にだけ付く（片方の院の議決だけでは成立しない）
+  const enacted = m('gian:shu-222-2', 'law', 4, [{ date: '2026-10-09', at: 2, text: '提出' }, { date: '2026-11-06', at: 2, text: '衆議院で可決' }, { date: '2026-11-13', at: 3, text: '参議院で可決し、成立' }, { date: '2026-11-20', at: 4, text: '公布（法律第81号）' }]);
   const cabinet = m('gian:kaku-222-8', 'law', 2, [{ date: '2026-10-09', at: 2, text: '提出' }], { stop: '撤回' });
   const unknown = m('gian:kaku-222-9', 'law', 2, [{ date: '2026-10-09', at: 2, text: '提出' }], { stop: '撤回' });
   const curated = { ...m('m:x', 'law', 2, [{ date: '2026-10-09', at: 2, text: '提出' }]), origin: 'curated' as const };
@@ -156,7 +157,7 @@ test('案件：reclassify は、議案の案件の止まった印を議案の記
   const { items, changed } = rewordMatters([stopped, enacted, cabinet, unknown, curated], [], gian);
   const [s, e, c, u, k] = items;
   assert.deepEqual([s.steps, s.cur, s.stop, s.events.map(x => x.at)], [MEMBER_STAGES.tax, 0, '本院議了', [0, 0]]);
-  assert.deepEqual([e.steps, e.cur, 'stop' in e, e.events.map(x => x.at)], [MEMBER_STAGES.law, 2, false, [0, 1, 2]]);
+  assert.deepEqual([e.steps, e.cur, 'stop' in e, e.events.map(x => x.at)], [MEMBER_STAGES.law, 2, false, [0, 0, 1, 2]]);
   assert.deepEqual([c.steps, c.cur, 'stop' in c], [STAGES.law, 2, false], '閣法の並びはそのまま。動き出した法案の印は外す');
   assert.equal(u, unknown, '記録の無い議案の印には触らない');
   assert.equal(k, curated, '人が定義した案件には触らない');

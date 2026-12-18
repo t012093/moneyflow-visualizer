@@ -195,6 +195,10 @@ button.row:hover .row-t{color:var(--accent)}
 /* 進めている段階（着いた段階の先で、動きのあるところ。lib/updates.ts の matterStage）：点は半分の塗り、そこまでの線は点線（着いた段階と分ける） */
 .life li.go::before{background:repeating-linear-gradient(90deg,var(--ink-2) 0 3px,transparent 3px 6px)}
 .life li.now.go::after{background:linear-gradient(90deg,var(--accent-solid) 50%,var(--surface) 50%)}
+/* 審議が止まった案件の、止まった段階より先の段階（.stp。components/UpdateBits.tsx の stoppedStep）：ウォッチの案件の段階の線、政策の動きの段階の線、
+   行の段階の点（styles/updates.css の .sg-d）で同じ形。これから進む道としては描かないので、前の段階とつなぐ線は引かない（線は止まった段階の点で終わる）。
+   点は、着いていない段階と同じ、ふつうの輪のまま（点線や×にはしない） */
+.life li.stp::before,.sg-d i.stp::before{display:none}
 .life time{font-family:var(--font-mono);font-size:10.5px;font-weight:400;color:var(--ink-3)}
 .flow-grid{display:grid;grid-template-columns:minmax(0,1fr);gap:16px;align-items:start}
 @container main (min-width:900px){.flow-grid{grid-template-columns:minmax(0,1fr) 320px}}

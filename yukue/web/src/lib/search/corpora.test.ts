@@ -205,6 +205,49 @@ describe('結果の形（種類ごと）', () => {
     expect(first(updatesCorpus([u]), '令和9年度').stage).toEqual({ n: 4, reached: 1, at: 1, word: '政府案を編成中' });
   });
 
+  it('追える案件：審議が止まった案件の段階の印は、止まった形（stopped）。同じ法案の政策の動きの行と同じ形とことば', () => {
+    const MEMBER_TAX = ['国会審議', '成立', '施行'];
+    const u = update({ id: 'gian:san-222-2', title: '消費税の税率の法律案', type: 'tax', date: '2026-12-14', stage: { steps: MEMBER_TAX, index: 0, label: '議決不要' } });
+    const events = [
+      { date: '2026-11-11', at: 0, text: '提出' },
+      { date: '2026-12-14', at: 0, text: '参議院で議決不要' }
+    ];
+    const m = matter({ id: u.id, title: u.title, type: 'tax', steps: MEMBER_TAX, cur: 0, stop: '議決不要', events, updateIds: [u.id] });
+    const row = first(mattersCorpus([m], new Map([[u.id, u]])), '消費税');
+    expectUniform(row);
+    expect(row.stage).toEqual({ n: 3, reached: 0, at: 0, word: '参議院で議決不要', stopped: true });
+    expect(first(updatesCorpus([u], () => null, x => (x.id === u.id ? m : null)), '消費税').stage).toEqual(row.stage);
+    // 動いている案件には、止まった印を付けない
+    expect(first(mattersCorpus([{ ...m, stop: undefined, events: events.slice(0, 1) }], new Map()), '消費税').stage).toEqual({ n: 3, reached: 0, at: 0, word: '国会審議' });
+  });
+
+  it('いまの段階の日付が記録に無い法案（一覧では「成立」、成立させた議決の日が記録に無い）：どちらの行も、日付は「最後の記録」の日。ほかの成立した法案は出来事の日のまま', () => {
+    // 衆法 第222回国会 6 の形（2026-12-17 の保存データ）：動きの日付は衆議院の可決の日、案件の日付は参議院の委員会への付託の日
+    const MEMBER_LAW = ['国会審議', '成立', '公布', '施行'];
+    const u = update({ id: 'gian:shu-222-6', title: '豪雪地帯対策特別措置法の一部を改正する法律', type: 'law', date: '2026-12-01', stage: { steps: MEMBER_LAW, index: 1, label: '成立' } });
+    const events = [
+      { date: '2026-11-26', at: 0, text: '提出' },
+      { date: '2026-12-01', at: 0, text: '衆議院で可決' },
+      { date: '2026-12-03', at: 0, text: '参議院の災害対策及び東日本大震災復興特別委員会に付託' }
+    ];
+    const m = matter({ id: u.id, title: u.title, steps: MEMBER_LAW, cur: 1, events, updateIds: [u.id], updatedAt: '2026-12-03' });
+    const up = first(updatesCorpus([u], () => null, x => (x.id === u.id ? m : null)), '豪雪');
+    const row = first(mattersCorpus([m], new Map([[u.id, u]])), '豪雪');
+    for (const hit of [up, row]) {
+      expectUniform(hit);
+      expect(hit).toMatchObject({ date: '2026-12-03', dateRole: 'last', stage: { n: 4, reached: 1, at: 1, word: '成立', undated: true } });
+    }
+    // 成立させた議決の日のある法案は、これまでどおり（動きは動きの日付、案件はいちばん新しい出来事の日。どちらも出来事の日）
+    const passed = { ...m, events: [...events, { date: '2026-12-09', at: 1, text: '参議院で可決し、成立' }], updatedAt: '2026-12-09' };
+    const u2 = { ...u, date: '2026-12-09' };
+    expect(first(updatesCorpus([u2], () => null, x => (x.id === u.id ? passed : null)), '豪雪')).toMatchObject({ date: '2026-12-09', dateRole: 'event', stage: { n: 4, reached: 1, at: 1, word: '成立' } });
+    expect(first(updatesCorpus([u2], () => null, x => (x.id === u.id ? passed : null)), '豪雪').stage?.undated).toBeUndefined();
+    expect(first(mattersCorpus([passed], new Map([[u.id, u2]])), '豪雪')).toMatchObject({ date: '2026-12-09', dateRole: 'event' });
+    expect(first(mattersCorpus([passed], new Map([[u.id, u2]])), '豪雪').stage).toEqual({ n: 4, reached: 1, at: 1, word: '成立' });
+    // 案件が引けない動きは、動きの日付のまま
+    expect(first(updatesCorpus([u]), '豪雪')).toMatchObject({ date: '2026-12-01', dateRole: 'event' });
+  });
+
   it('追える案件の行き先：どの案件も、ウォッチの画面（#watch/<ID>）。公式のページは出典になる', () => {
     const top = matter({ id: 'm:top', title: '医療T', top: true, updateIds: ['u1'] });
     expect(matterHref(top)).toEqual({ href: '#watch/m%3Atop', external: false });

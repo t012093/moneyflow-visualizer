@@ -162,6 +162,17 @@ export interface MatterStage {
    * 止まった段階のことばは、止まったことを記録した出来事の文（「衆議院で否決」。審議状況の「本院議了」ではなく）
    */
   stopped: boolean;
+  /**
+   * 記録に出来事があるのに、いま立っている段階に置いた出来事が1つも無いか（一覧では「成立」なのに、成立させた議決の日が記録に無い法案：
+   * docs/derive.md）。このとき、記録のどの日付も、この段階の日ではない。行の日付は「最後の記録」の日（lastRecorded。lib/search/corpora.ts）、
+   * 行の段階の印には、日付が記録に無いことを添える（components/UpdateBits.tsx の StageMark）。進めている段階（toward）には、いつも出来事がある
+   */
+  undated: boolean;
+}
+
+/** 記録の出来事のうち、いちばん新しいものの日（「最後の記録」）。出来事が無ければ null */
+export function lastRecorded(events: readonly { date: string }[]): string | null {
+  return events.reduce<string | null>((top, e) => (top === null || e.date > top ? e.date : top), null);
 }
 
 /**
@@ -200,14 +211,18 @@ export function matterStage(m: Pick<Matter, 'id' | 'steps' | 'cur' | 'events' | 
   const latest = last && last.idx !== reachedOn[at]?.idx && last.e.date !== reachedOn[at]?.date ? { date: last.e.date, idx: last.idx } : null;
   // 着いた日の上に置く名前は、いつも段階そのものの名前（その日に着いたのは段階で、いまの段階のことばではない）
   const apart = !!reachedOn[at] && word !== step;
-  return { n, reached, toward, at, word, step, apart, reachedOn, latest, stopped: !!stop };
+  // 記録に出来事があるのに、立っている段階に置いた出来事が無い：記録のどの日付も、この段階の日ではない
+  const undated = m.events.length > 0 && !m.events.some(e => e.at === at);
+  return { n, reached, toward, at, word, step, apart, reachedOn, latest, stopped: !!stop, undated };
 }
 
 /**
  * 行の大きさの段階の印（components/UpdateBits.tsx の StageMark）に渡すもの：段階の数、着いた段階、いま立っているところ、いまの段階のことば。
+ * 審議が止まった案件の段階なら stopped（止まった段階より先の段階は、どの段階の線と点も同じ止まった形：components/UpdateBits.tsx の stoppedStep）。
+ * いまの段階の日付が記録に無ければ undated（MatterStage の undated。行の日付を、この段階の日として出さない）。
  * 案件は matterStage のまま。政策の動きは updateStage
  */
-export type RowStage = Pick<MatterStage, 'n' | 'reached' | 'at' | 'word'>;
+export type RowStage = Pick<MatterStage, 'n' | 'reached' | 'at' | 'word'> & Partial<Pick<MatterStage, 'stopped' | 'undated'>>;
 
 /**
  * 政策の動きの段階（行の印と、開いた中の段階の線）。いまの段階のことばは、データの呼び名（stageName。「閣議決定」「政府案を編成中」。
@@ -215,11 +230,14 @@ export type RowStage = Pick<MatterStage, 'n' | 'reached' | 'at' | 'word'>;
  * owner は、その動きが属する案件（lib/matters.ts の matterOf）。同じ段階の並びの案件が、その段階にまだ着いていない（案件の cur が前）なら、
  * 案件の段階の線と同じく、進めているところとして描く（着いた段階は案件の cur。ことばが段階の名前だけなら「…に向けて進行中」）。
  * 案件が審議の止まった案件（matterStop）なら、進めているところとしては描かず、動きの呼び名が止まった審議状況のことば（「本院議了」）で、
- * 止まったことを記録した出来事が同じ名前の段階にあれば、ことばはその出来事の文（「衆議院で否決」。案件の段階の線の matterStage と同じ）
+ * 止まったことを記録した出来事が同じ名前の段階にあれば、ことばはその出来事の文（「衆議院で否決」。案件の段階の線の matterStage と同じ）。
+ * 動きの呼び名が止まった審議状況のことばなら stopped（その先の段階は、案件の段階の線と同じ止まった形）。止まっていなければ stopped は付けない。
+ * 案件が、この動きそのものの記録（同じ id。国会の議案の動きと、その案件）で、記録に出来事があるのに、この動きの段階（名前で引く）に置いた出来事が
+ * 無ければ undated（案件の matterStage と同じ。動きの日付は、この段階の日ではない）。ほかの案件にひも付いた発表の日付は、その発表の日なので付けない
  */
 export function updateStage(
-  u: Pick<UpdateItem, 'stage'>,
-  owner?: (Pick<Matter, 'steps' | 'cur'> & Partial<Pick<Matter, 'events' | 'stop'>>) | null
+  u: Pick<UpdateItem, 'stage'> & Partial<Pick<UpdateItem, 'id'>>,
+  owner?: (Pick<Matter, 'steps' | 'cur'> & Partial<Pick<Matter, 'id' | 'events' | 'stop'>>) | null
 ): RowStage | null {
   const s = u.stage;
   if (!s?.steps.length) return null;
@@ -229,10 +247,15 @@ export function updateStage(
   const word = stepLabel(stageName(u) ?? s.steps[at] ?? '');
   const stop = owner?.events ? matterStop({ stop: owner.stop, events: owner.events }) : null;
   const stopEvent = stop?.idx != null ? owner?.events?.[stop.idx] : null;
-  if (stop && STOPPED.test(s.label) && stopEvent && owner?.steps[stopEvent.at] === s.steps[at]) return { n, reached: at, at, word: stopEvent.text };
+  // 審議が止まった案件の、止まった審議状況の動き：その先の段階は、案件の段階の線と同じ止まった形にする
+  const stopped = !!stop && STOPPED.test(s.label);
+  if (stopped && stopEvent && owner?.steps[stopEvent.at] === s.steps[at]) return { n, reached: at, at, word: stopEvent.text, stopped };
   const same = !stop && !!owner && owner.steps.length === n && owner.steps.every((x, i) => x === s.steps[i]);
   const reached = same ? Math.min(at, Math.max(0, Math.round(Number.isFinite(owner.cur) ? owner.cur : 0))) : at;
-  return { n, reached, at, word: reached < at && word === step ? `${step}に向けて進行中` : word };
+  const row = { n, reached, at, word: reached < at && word === step ? `${step}に向けて進行中` : word };
+  // 動きそのものの記録に出来事があるのに、この段階に置いた出来事が無い（一覧では「成立」なのに、成立させた議決の日が記録に無い法案）
+  const undated = !!u.id && owner?.id === u.id && !!owner.events?.length && !owner.events.some(e => owner.steps[e.at] === s.steps[at]);
+  return { ...row, ...(stopped ? { stopped } : {}), ...(undated ? { undated } : {}) };
 }
 
 /**

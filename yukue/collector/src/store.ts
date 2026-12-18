@@ -1,12 +1,13 @@
 import { mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative, sep } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
-import type { Briefing, RunReport, SourceStatus, UpdateItem, UpdatesFile } from '../../shared/types.ts';
+import type { Briefing, RunReport, SourceStatus, Stage, UpdateItem, UpdatesFile } from '../../shared/types.ts';
 import { KEEP_DAYS, KEEP_DAYS_LOW, KEEP_DAYS_MID, KEEP_DAYS_NOISE, LATEST_LIMIT } from './config.ts';
+import { STOPPED } from './derive/matters.ts';
 import { rederiveGrantItem } from './sources/jgrants.ts';
 import { rederiveKakugiItem } from './sources/kakugi.ts';
 import { rederiveCaseItem } from './sources/pubcomment.ts';
-import { billStageAgain, billSummaryAgain } from './sources/shugiin.ts';
+import { billEventsAgain, billStageAgain, billSummaryAgain } from './sources/shugiin.ts';
 import { classifyFor, type ClassifyDef, type KnownFailure } from './sources/rss.ts';
 import type { CollectorState } from './sources/types.ts';
 import { addDays, jstDate, lawName, plainKanji, plainRadical, plainStrings, RADICALS } from './text.ts';
@@ -47,9 +48,14 @@ export function saveState(dataDir: string, state: CollectorState, now: Date): vo
 
 const byNewest = (a: UpdateItem, b: UpdateItem) => b.date.localeCompare(a.date) || b.importance - a.importance || a.id.localeCompare(b.id);
 
-/** 段階や題が変わったか。変わっていれば、AIが整えた文も作り直しの対象にし、AIによる整形を試した印（enrichChecked）も外す。 */
+/**
+ * 段階や題が変わったか。変わっていれば、AIが整えた文も作り直しの対象にし、AIによる整形を試した印（enrichChecked）も外す。
+ * 段階は名前で比べ、位置（index）は段階の並びが同じときだけ比べる。議員の法案を前の並び（閣議決定のある並び）から
+ * いまの並びへ置き直しただけ（「公布」が5番めから3番めへ）では、法案の状態は変わっていないので、変わったことにしない
+ */
 function titleOrStageChanged(a: UpdateItem, b: UpdateItem): boolean {
-  return (a.originalTitle ?? a.title) !== (b.originalTitle ?? b.title) || a.stage?.label !== b.stage?.label || a.stage?.index !== b.stage?.index;
+  if ((a.originalTitle ?? a.title) !== (b.originalTitle ?? b.title) || a.stage?.label !== b.stage?.label) return true;
+  return !!a.stage && !!b.stage && isDeepStrictEqual(a.stage.steps, b.stage.steps) && a.stage.index !== b.stage.index;
 }
 
 function withoutEnrichChecked(item: UpdateItem): UpdateItem {
@@ -86,7 +92,8 @@ export function carryDerived(old: UpdateItem, next: UpdateItem): UpdateItem {
 /**
  * 前回までの一覧に、今回集めたものを重ねる。
  * - 人が整えた項目（curated）は常に残し、同じ一次情報を指す収集分は一覧に出さない
- *   ただし国会の議案なら、人が書いた文はそのままに、段階だけを実際の経過に合わせる（shadowed として返す）
+ *   ただし国会の議案なら、人が書いた文はそのままに、段階だけを実際の経過に合わせる（shadowed として返す）。
+ *   人が書いた段階が実際の経過より前のままなら、文も法案の集めたものにする（liveHand）
  * - 同じIDは上書きするが、最初に見つけた日時と、付けた資料・ポイントは保つ
  * - AIによる整形を試した印（enrichChecked）は、題と段階が変わらないあいだだけ保つ（変わったら、待たずにもう一度試す。変わらなくても、印は日数で切れる：enrich.ts の ENRICH_RETRY_DAYS）
  * - 同じリンクを指す項目は、重要度の高いほうだけ残す
@@ -158,7 +165,7 @@ export function mergeUpdates(prev: UpdateItem[], curated: UpdateItem[], incoming
     const before = live.get(s.curatedId);
     if (!before || s.bill.date > before.date) live.set(s.curatedId, s.bill);
   }
-  const hands = curated.map(c => (live.has(c.id) ? { ...c, stage: live.get(c.id)!.stage } : c));
+  const hands = curated.map(c => liveHand(c, live.get(c.id)));
   const items = [...hands, ...rest.slice(0, LATEST_LIMIT)].sort(byNewest);
   const kept = new Set(items.map(i => i.id));
   return { items, touched: touched.filter(t => kept.has(t.id)), addedIds: addedIds.filter(id => kept.has(id)), shadowed };
@@ -381,7 +388,8 @@ const REDERIVE: Record<string, (item: UpdateItem) => UpdateItem | null> = {
 /**
  * 国会の議案の項目。段階は、提出した者の種類の並びに置き直す（議員が提出した法案は、閣議決定のない、提出から始まる並び：billStageAgain。
  * 段階の名前と呼び名はそのまま。集めたときと同じ並び。前の並びのまま保存した項目も、これでそろう）。
- * 説明は、いまの書き方（です・ます）にする（billSummaryAgain。出来事といまの状態は、説明の文のまま）。
+ * 説明は、いまの書き方（です・ます）にする（billSummaryAgain。出来事といまの状態は、説明の文のまま。成立した法案で、成立させた議決の日が
+ * 出来事に無いものには、そのことを言う1文を付ける）。
  * 成立・公布したものは、題を法律の名前にする（集めたときと同じ決まり。
  * 成立を記録したあとは、経過が次に変わるまで読み直さないので、前の決まりで付けた題をここで直す）。AIや人が整えた題と説明には触らない
  * （段階の並びは、AIが整えた項目も同じ決まり）
@@ -390,9 +398,11 @@ function rederiveBillItem(given: UpdateItem): UpdateItem {
   const stage = billStageAgain(given);
   const item = stage === given.stage ? given : { ...given, stage };
   if (item.enriched !== 'rules') return item;
-  const summary = billSummaryAgain(item.summary);
+  const done = item.stage?.label === '成立' || item.stage?.label === '公布';
+  // 成立した法案で、成立させた議決の日が説明の出来事に無いものには、そのことを言う1文を付ける（sources/shugiin.ts の UNDATED）
+  const summary = billSummaryAgain(item.summary, done);
   const said = summary === item.summary ? item : { ...item, summary };
-  if (item.stage?.label !== '成立' && item.stage?.label !== '公布') return said;
+  if (!done) return said;
   const original = item.originalTitle ?? item.title;
   const title = lawName(original);
   if (title === item.title) return said;
@@ -440,21 +450,94 @@ function again(item: UpdateItem, defs: Map<string, ClassifyDef>): UpdateItem | n
 const BILL_PAGE_RE = /shugiin\.go\.jp\/.*\/keika\//;
 
 /**
+ * 人が書いた動き（updates/curated.json）に書いた段階が、指している法案の実際の経過（live）より前のままか。
+ * 人が書いた段階の名前が、法案の段階の並びで、いまの段階より手前にある（並びに無い名前も手前とみなす）か、
+ * 法案の審議が止まった（撤回・否決など：derive/matters.ts の STOPPED）のに、人が書いた段階はそう言っていないとき。
+ * 同じ段階の中でことばだけがちがう（「国会審議」と「参議院で審議中」）のは、前のままとはしない
+ */
+export function handBehind(hand: UpdateItem, live: Stage): boolean {
+  if (STOPPED.test(live.label) && !STOPPED.test(hand.stage?.label ?? '')) return true;
+  const name = hand.stage?.steps[hand.stage.index];
+  return (name === undefined ? -1 : live.steps.indexOf(name)) < live.index;
+}
+
+/**
+ * 法案の経過のページを指す人が書いた動きの写し（一覧に入れるもの。mergeUpdates と syncCurated）。段階は法案の実際の経過に合わせる。
+ * 人が書いた段階が実際の経過より前のまま（handBehind）なら、人が書いた題・説明はその前の状態のことなので（「参議院で審議中」のまま成立した、など）、
+ * 法案の集めた題・日付・説明と、その書き手の印（enriched）を出す。ID・リンク・種類・分野・重要度は、人が書いたまま。
+ * 前の状態を前提にした「何が変わる／だれに／いつから」（qa）と金額（amount）は出さない。
+ * 人が curated.json を書き直して追いつけば、人が書いた文に戻る（法案の項目が無い・段階が無いときは、人が書いたまま）
+ */
+export function liveHand(hand: UpdateItem, bill: UpdateItem | undefined): UpdateItem {
+  if (!bill?.stage) return hand;
+  if (!handBehind(hand, bill.stage)) return { ...hand, stage: bill.stage };
+  const out: UpdateItem = { ...hand, title: bill.title, date: bill.date, summary: bill.summary, stage: bill.stage, enriched: bill.enriched };
+  if (bill.originalTitle) out.originalTitle = bill.originalTitle;
+  else delete out.originalTitle;
+  delete out.qa;
+  delete out.amount;
+  return out;
+}
+
+/** 人が書いた動きのうち、自分の段階が、指している法案の実際の経過より前のままのもの（reclassify --check と health が知らせる） */
+export interface HandBehind {
+  id: string;
+  title: string;
+  /** 人が書いた段階の名前 */
+  own: string;
+  /** 法案の実際の経過のいまの段階（ことば） */
+  live: string;
+  bill: string;
+}
+
+/**
+ * 人が書いた動き（curated.json の項目そのもの）で、最初のリンクが法案の経過のページを指し、自分の段階がその法案の実際の経過より
+ * 前のままのものを挙げる（handBehind）。bills は法案の項目（議案の記録 state/gian.json に残した、人が書いた動きの陰の法案と、
+ * 一覧の法案）。画面は法案の文を出すので困らないが、人が書いた文を書き直す合図にする
+ */
+export function handsBehind(curated: readonly UpdateItem[], bills: readonly UpdateItem[]): HandBehind[] {
+  const byUrl = billsByUrl(bills);
+  return curated.flatMap(c => {
+    const url = c.links[0]?.url ?? '';
+    const bill = BILL_PAGE_RE.test(url) ? byUrl.get(url) : undefined;
+    if (!bill?.stage || !handBehind(c, bill.stage)) return [];
+    return [{ id: c.id, title: c.title, own: c.stage?.label ?? '（段階なし）', live: bill.stage.label, bill: bill.id }];
+  });
+}
+
+/** 法案の項目を、最初のリンク（経過のページ）で引けるようにする。同じページを指す項目が2つあれば、日付の新しいほう（mergeUpdates の live と同じ） */
+function billsByUrl(bills: readonly UpdateItem[]): Map<string, UpdateItem> {
+  const out = new Map<string, UpdateItem>();
+  for (const b of bills) {
+    const url = b.links[0]?.url;
+    if (!url || b.sourceId !== 'shugiin') continue;
+    const before = out.get(url);
+    if (!before || b.date > before.date) out.set(url, b);
+  }
+  return out;
+}
+
+/**
  * 人が書いた動き（updates/curated.json）を、手元の一覧に入っている写しへ当て直す。通信はしない。
  * 一覧（updates/latest.json）は、人が書いた動きも入れた形で保存してあり、画面はそちらを読む。curated.json を直しても、
  * 次に集めるまでは一覧の中の写しが古い文のままなので、reclassify コマンドでこれを当てる
  * （CI は reclassify --check で、写しがずれたままの一覧を通さない）。
  * - 写しは、curated.json の項目そのものにする。段階だけは、国会の議案の実際の経過に合わせてあることがあるので
- *   （mergeUpdates）、最初のリンクが議案の経過のページなら、一覧にある段階を保つ
+ *   （mergeUpdates）、最初のリンクが議案の経過のページなら、法案の項目（bills：議案の記録 state/gian.json に残した陰の法案）の
+ *   段階に合わせ、人が書いた段階がそれより前のままなら、文も法案のものにする（liveHand。収集のときと同じ写しになる）。
+ *   法案の項目が無ければ、一覧にある段階を保つ
  * - curated.json から消した項目は一覧からも外し、足した項目は一覧に入れる
  * changed は中身が変わった（か、新しく入れた）写し、removed は外した写し。何も変わらなければ、もとの配列をそのまま返す。
  */
-export function syncCurated(items: UpdateItem[], curated: UpdateItem[]): { items: UpdateItem[]; changed: UpdateItem[]; removed: UpdateItem[] } {
+export function syncCurated(items: UpdateItem[], curated: UpdateItem[], bills: readonly UpdateItem[] = []): { items: UpdateItem[]; changed: UpdateItem[]; removed: UpdateItem[] } {
   const stored = new Map(items.filter(i => i.sourceId === 'curated').map(i => [i.id, i] as const));
+  const byUrl = billsByUrl(bills);
   const changed: UpdateItem[] = [];
   const hands = curated.map(c => {
     const old = stored.get(c.id);
-    const next: UpdateItem = old?.stage && BILL_PAGE_RE.test(c.links[0]?.url ?? '') ? { ...c, stage: old.stage } : c;
+    const url = c.links[0]?.url ?? '';
+    const bill = BILL_PAGE_RE.test(url) ? byUrl.get(url) : undefined;
+    const next: UpdateItem = bill?.stage ? liveHand(c, bill) : old?.stage && BILL_PAGE_RE.test(url) ? { ...c, stage: old.stage } : c;
     if (old && JSON.stringify(old) === JSON.stringify(next)) return old;
     changed.push(next);
     return next;
@@ -508,18 +591,65 @@ export function reclassifyHiddenBills(dataDir: string, defs: Map<string, Classif
 }
 
 /**
+ * 議案の記録（state/gian.json）の経過の出来事の、成立の印（「…し、成立」）を、いまの決まりに付け直す（reclassify コマンドと collect。
+ * 通信はしない：sources/shugiin.ts の billEventsAgain）。一覧は「成立」でも、成立させた議決の日を経過のページから読めなかった法案の、
+ * 前の決まりで最後の議決に付けた印を外す（「衆議院で可決し、成立」のあとに、参議院の委員会への付託がある）。
+ * 記録のほかの欄（いまの状態・項目）には触らない。write が false のときは書き出さず、変わる議案の id を返すだけ
+ */
+export function reclassifyBillEvents(dataDir: string, write: boolean): string[] {
+  const file = join(dataDir, 'state/gian.json');
+  const gian = readJson<CollectorState['gian']>(file, {});
+  const changed: string[] = [];
+  const next = Object.fromEntries(Object.entries(gian).map(([id, g]) => {
+    const events = g.events ? billEventsAgain(g.events, g.status) : undefined;
+    if (!events || events === g.events) return [id, g];
+    changed.push(id);
+    return [id, { ...g, events }];
+  }));
+  if (write && changed.length) writeJson(file, next);
+  return changed;
+}
+
+/** 当て直しで変わった項目の、前と後の姿 */
+export interface ItemChange {
+  before: UpdateItem;
+  after: UpdateItem;
+}
+
+/**
+ * reclassify で変わった項目の、変わった欄の名前（コマンドの出力で言う。案件の derive/matters.ts の matterChanges と同じ形）：
+ * 分類（種類・分野・重要度・定型の印）・段階の並び（steps）・段階（段階の名前と、同じ並びの中の位置。段階を付けた・外した）・題（title と originalTitle）・
+ * 説明（summary）・金額（amount）。どれでもない欄だけなら「そのほかの欄」
+ */
+export function itemChanges(before: UpdateItem, after: UpdateItem): string[] {
+  const same = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b);
+  const out: string[] = [];
+  if (!same([before.type, before.theme, before.importance, !!before.noise], [after.type, after.theme, after.importance, !!after.noise])) out.push('分類');
+  // 段階を付けた・外しただけなら「段階」（並びは、どちらにも段階があるときだけ比べる）
+  const steps = same(before.stage?.steps, after.stage?.steps);
+  if (!steps && before.stage && after.stage) out.push('段階の並び');
+  if (before.stage?.label !== after.stage?.label || (steps && before.stage?.index !== after.stage?.index)) out.push('段階');
+  if (before.title !== after.title || before.originalTitle !== after.originalTitle) out.push('題');
+  if (before.summary !== after.summary) out.push('説明');
+  if (!same(before.amount, after.amount)) out.push('金額');
+  return out.length || same(before, after) ? out : ['そのほかの欄'];
+}
+
+/**
  * 月ごとの保管用ファイルの項目にも、いまの規則を当て直す（reclassify コマンド。通信はしない）。
  * 一覧から外れた項目も、規則を直したあとの分類にそろえる（前の規則の誤った段階を、保管用に残さない）。
  * いまの規則では一覧に載せない項目（reclassify の removed）も、保管用からは外さず、そのまま残す。
- * write が false のときは書き出さず、変わる項目を返すだけ。ファイルの作成日時（generatedAt）は進めない。
+ * write が false のときは書き出さず、変わる項目を、前と後の姿で返すだけ（コマンドは、変わった欄の名前を言う：itemChanges）。
+ * ファイルの作成日時（generatedAt）は進めない。
  */
-export function reclassifyArchive(dataDir: string, defs: Map<string, ClassifyDef>, write: boolean): UpdateItem[] {
-  const changed: UpdateItem[] = [];
+export function reclassifyArchive(dataDir: string, defs: Map<string, ClassifyDef>, write: boolean): ItemChange[] {
+  const changed: ItemChange[] = [];
   for (const file of archiveFiles(dataDir)) {
     const data = readJson<UpdatesFile>(file, { generatedAt: '', items: [] });
     const r = reclassify(data.items, defs);
     if (!r.changed.length) continue;
-    changed.push(...r.changed);
+    const was = new Map(data.items.map(i => [i.id, i] as const));
+    changed.push(...r.changed.map(after => ({ before: was.get(after.id)!, after })));
     if (!write) continue;
     const next = new Map(r.changed.map(i => [i.id, i] as const));
     writeJson(file, { generatedAt: data.generatedAt, items: data.items.map(i => next.get(i.id) ?? i) } satisfies UpdatesFile);

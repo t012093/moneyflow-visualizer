@@ -1,7 +1,7 @@
 import type { Matter, MatterEvent, MatterNext, OpenPoint, SourceLink, ThemeId, UpdateItem, UpdateType } from '../../../shared/types.ts';
 import { join } from 'node:path';
 import { DATA_DIR } from '../config.ts';
-import { billEventsFromSummary, billEventsOn, billStageAgain, billStepsAgain, billSummaryAgain } from '../sources/shugiin.ts';
+import { billEventsFromSummary, billEventsOn, billStageAgain, billStepsAgain, billSummaryAgain, markPassed } from '../sources/shugiin.ts';
 import type { BillEvent, BillState } from '../sources/types.ts';
 import { readJson } from '../store.ts';
 
@@ -112,7 +112,9 @@ function billMatter(bill: UpdateItem, events: BillEvent[], hands: UpdateItem[], 
   // 段階の並びは、提出した者の種類の並び（議員が提出した法案は、提出から：sources/shugiin.ts の billSteps）。
   // 前の並びのまま保存した項目と記録も、いまの並びに置き直す（出来事は、その文から置く段階を決める）
   const stage = billStageAgain(bill) ?? bill.stage;
-  const evs = billEventsOn([...events].sort(byOldest).map(e => ({ date: e.date, at: e.at, text: e.text })), stage.steps);
+  // 成立の印は、成立させた議決にだけ（前の決まりで記録した出来事も、いまの決まりで付け直す：sources/shugiin.ts の markPassed）
+  const done = promulgated || bill.stage.label === '成立' || bill.stage.label === '公布';
+  const evs = billEventsOn(markPassed([...events].sort(byOldest).map(e => ({ date: e.date, at: e.at, text: e.text })), done), stage.steps);
   const m: Matter = {
     id: bill.id,
     title: bill.title,
@@ -228,7 +230,8 @@ const storedBills = (): Record<string, BillState> => readJson<Record<string, Bil
 /**
  * 保存した案件の一覧（matters.json）を、いまの書き方と決まりにそろえる（reclassify コマンド。通信はしない）。
  * 国会の議案の案件は、議案の項目と同じ書き直し（billSummaryAgain）にし、段階を提出した者の種類の並びに置き直し（billStepsAgain。
- * 出来事も、その文から置く段階を決める：billEventsOn）、止まった印（stop）を、議案の記録（gian。既定は state/gian.json）の
+ * 出来事も、その文から置く段階を決める：billEventsOn）、出来事の成立の印を、成立させた議決にだけ付け直し（markPassed。成立した法案で、
+ * 成立させた議決の日が記録した出来事に無ければ、どの出来事にも付けず、説明でそう言う）、止まった印（stop）を、議案の記録（gian。既定は state/gian.json）の
  * 審議状況から付け直す（記録の無い議案の印には触らない）。人が定義した案件は、matters/curated.json の説明と
  * 「何が変わる／だれに関係／いつから」の文にする。まだ決まっていないことなど、ほかの欄には触らない
  * （それは collect と matters コマンドが組み立てる）。changed は変わった案件
@@ -240,14 +243,19 @@ export function rewordMatters(items: Matter[], defs: CuratedMatterDef[], gian: R
     const next: Matter = { ...m };
     const def = byId.get(m.id);
     if (m.origin === 'bill') {
-      if (m.summary !== undefined) next.summary = billSummaryAgain(m.summary);
+      const status = gian[m.id]?.status;
+      // 成立・公布した法案か：議案の記録の審議状況が「成立」か、公布の出来事がある（記録の無い議案は、着いた段階が成立より先か）
+      const promulgated = m.events.some(e => /^公布/.test(e.text));
+      const done = status !== undefined ? status === '成立' || promulgated : promulgated || (m.steps.indexOf('成立') >= 0 && m.cur >= m.steps.indexOf('成立'));
+      if (m.summary !== undefined) next.summary = billSummaryAgain(m.summary, done);
       const again = billStepsAgain(m.id, m.type, m.steps, m.cur);
       if (again) {
         next.steps = again.steps;
         next.cur = again.index;
-        next.events = billEventsOn(m.events, again.steps).map((e, i) => ({ ...m.events[i]!, at: e.at }));
       }
-      const status = gian[m.id]?.status;
+      // 成立の印を、成立させた議決にだけ付け直す（markPassed）。段階の並びか印が変わったら、出来事を文から置き直す（billEventsOn）
+      const marked = markPassed(m.events, done);
+      if (again || marked.some((e, i) => e !== m.events[i])) next.events = billEventsOn(marked, next.steps).map((e, i) => ({ ...marked[i]!, at: e.at }));
       if (status !== undefined) {
         // 止まった法案は、大事な動き（top）にも入れない（billMatter と同じ）。動き出した法案の top は、重要度を知る collect と matters コマンドが付ける
         if (STOPPED.test(status)) {
@@ -267,13 +275,14 @@ export function rewordMatters(items: Matter[], defs: CuratedMatterDef[], gian: R
 }
 
 /**
- * reclassify で変わった案件の、変わった欄の名前（コマンドの出力で言う）：段階の並び（steps と cur）・出来事の段階（出来事の at）・
+ * reclassify で変わった案件の、変わった欄の名前（コマンドの出力で言う）：段階の並び（steps と cur）・出来事の文（成立の印。出来事の text）・出来事の段階（出来事の at）・
  * 止まった印（stop。付けたときも外したときも）・説明（summary と qa）・注目の印（top）。どれでもない欄だけなら「そのほかの欄」
  */
 export function matterChanges(before: Matter, after: Matter): string[] {
   const same = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b);
   const out: string[] = [];
   if (!same([before.steps, before.cur], [after.steps, after.cur])) out.push('段階の並び');
+  if (!same(before.events.map(e => e.text), after.events.map(e => e.text))) out.push('出来事の文');
   if (!same(before.events.map(e => e.at), after.events.map(e => e.at))) out.push('出来事の段階');
   if (before.stop !== after.stop) out.push('止まった印');
   if (!same([before.summary, before.qa], [after.summary, after.qa])) out.push('説明');

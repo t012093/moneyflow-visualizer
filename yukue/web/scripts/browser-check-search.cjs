@@ -47,6 +47,8 @@
  *          政策の動きの行の段階：段階の無い制度の発表は発表元だけ（段階の印も無い）、閣議で決めた制度の案件は段階の印のことばが
  *          データの段階の呼び名（決める前の段階は言わない）、
  *          閣議で配っただけの資料は発表元だけ（定例の発表も出す、で見る）。
+ *          法案の2つの行（政策の動きの行と追える案件の行。320px・1440px、ライト・ダーク）：止まった法案は、どちらの行の点も同じ止まった形、
+ *          成立の日が記録に無い法案は、どちらの行の日付も「最後の記録」の日で、段階の印に「日付は未記録」。成立の日のある法案は、これまでどおり。
  * 測るのは、サイトの書体が入った状態（scripts/lib/faces.cjs）。代わりの書体（書体のスタイルシートを空で答える）でも、
  * 320px と 1440px で、はみ出しをもう一度見回す。
  */
@@ -1432,6 +1434,142 @@ async function run() {
       if (handed) {
         const row = await contextOf(handed, true);
         check(where, `さがす：閣議で配った資料の行は、発表元だけ（段階の印も無い。${handed.id}）`, !!row && !handed.stage && row.sg === 0 && row.c === handed.ministry.trim() && !/段階|決定/.test(row.all), row);
+      }
+      await noOverflowSimple(page, where, check);
+      check(where, 'コンソールにエラーや警告がない', errors.length === 0, errors.slice(0, 5));
+      await context.close();
+    }
+  }
+
+  /*
+   * ---------- 法案の2つの行（政策の動きの行と追える案件の行）：止まった法案の点と、成立の日が記録に無い法案の日付 ----------
+   * 法案の題でさがすと、同じ法案の政策の動きの行（#updates/<id>）と追える案件の行（#watch/<id>）が並ぶ。2つの行の段階の印は同じ形
+   * （lib/updates.ts の updateStage・matterStage。lib/search/corpora.ts）。320px・1440px、ライト・ダーク。法案は、その日の実データから選ぶ
+   * （どれも、同じ id の動きが一覧にある国会の議案）：
+   *   ・審議が止まった法案（止まったことを記録した出来事のある法案。撤回・廃案を除き、止まった印 stop のあるものを先に。scripts/browser-check.cjs の
+   *     recordedStops と同じ決まり）：2つの行の点が同じ並びで、止まった段階より先の点は .stp（前の点とつなぐ線が無く、輪は着いていない点と同じ、ふつうの輪）
+   *   ・いまの段階の日付が記録に無い法案（記録に出来事があるのに、いまの段階に置いた出来事が無い。進めている段階も無い）：2つの行の日付は
+   *     「最後の記録」といちばん新しい出来事の日で、段階の印に「日付は未記録」（行の日付を、その段階の日と読ませない）
+   *   ・成立させた議決の日のある、成立した法案（いまの段階「成立」に出来事のあるもの）：これまでどおり、日付は呼び名の無い出来事の日
+   *     （動きの行は動きの日付、案件の行はいちばん新しい出来事の日）で、「日付は未記録」も無い
+   */
+  {
+    const where0 = 'さがすの法案の2つの行';
+    const STOPPED = /撤回|未了|否決|廃案|本院議了|参議院議了|議決不要/;
+    /** docs/derive.md の決まりで、止まった法案なら { label, idx：止まったことを記録した出来事の番号 }（scripts/browser-check.cjs の stopOf と同じ） */
+    const stopOf = m => {
+      const byNewest = m.events.map((e, idx) => ({ e, idx })).sort((a, b) => (a.e.date < b.e.date ? 1 : a.e.date > b.e.date ? -1 : b.idx - a.idx));
+      const label = (m.stop || '').trim();
+      if (label) {
+        const hit = byNewest.find(({ e }) => STOPPED.test(e.text || ''));
+        return { label, idx: hit ? hit.idx : null };
+      }
+      const top = byNewest[0];
+      const hit = top ? STOPPED.exec(top.e.text || '') : null;
+      return hit ? { label: hit[0], idx: top.idx } : null;
+    };
+    const upById = new Map(updates.items.map(u => [u.id, u]));
+    const bills = matters.items.filter(m => /^gian:/.test(m.id) && Array.isArray(m.steps) && m.steps.length && Array.isArray(m.events) && upById.has(m.id) && upById.get(m.id).stage);
+    const recordedStops = bills.filter(m => {
+      const st = stopOf(m);
+      return st && st.idx != null && !/撤回|廃案/.test(st.label);
+    });
+    const stopped = recordedStops.find(m => (m.stop || '').trim()) || recordedStops[0];
+    // 止まっておらず、いまの段階より先に出来事の無い（進めている段階の無い）法案
+    const standing = m => !stopOf(m) && !m.events.some(e => Number.isInteger(e.at) && e.at > m.cur && e.at < m.steps.length);
+    const undated = bills.find(m => standing(m) && m.events.length > 0 && !m.events.some(e => e.at === m.cur));
+    const dated = bills.find(m => standing(m) && m.steps[m.cur] === '成立' && m.events.some(e => e.at === m.cur));
+    const lastOf = m => m.events.reduce((top, e) => (e.date > top ? e.date : top), '');
+    if (!stopped) skip(where0, '止まった法案の2つの行の点', '実データ（matters.json）に、止まったことを記録した国会の議案で、同じ id の動きが一覧にあるものが無い');
+    if (!undated) skip(where0, '成立の日が記録に無い法案の2つの行の日付', '実データに、いまの段階に出来事の無い国会の議案（記録に出来事のあるもの）が無い');
+    if (!dated) skip(where0, '成立させた議決の日のある法案の2つの行の日付', '実データに、いまの段階「成立」に出来事のある国会の議案が無い');
+    console.log(`\n${where0}：止まった法案 ${stopped ? stopped.id : 'なし'}、成立の日が記録に無い法案 ${undated ? undated.id : 'なし'}、成立の日のある法案 ${dated ? dated.id : 'なし'}`);
+    for (const [width, scheme] of [
+      [320, 'light'],
+      [320, 'dark'],
+      [1440, 'light'],
+      [1440, 'dark']
+    ]) {
+      const where = `${where0}/${width}/${scheme}`;
+      console.log(`\n== ${where} ==`);
+      const { context, page, errors } = await newPage(browser, { viewport: { width, height: 900 }, colorScheme: scheme });
+      /** 法案の題でさがした結果の、動きの行と案件の行（点の形・日付の呼び名と日・段階の印に添えたことば）。行が無ければ null */
+      const rowsOf = async m => {
+        const hrefs = [`#updates/${encodeURIComponent(m.id)}`, `#watch/${encodeURIComponent(m.id)}`];
+        await page.goto(BASE + '#search/' + encodeURIComponent(m.title));
+        for (const h of hrefs) await page.waitForSelector(`#v-search a.sx-row[href="${h}"]`, { timeout: 15000 }).catch(() => {});
+        if (SHOTS) {
+          fs.mkdirSync(SHOTS, { recursive: true });
+          await page.screenshot({ path: path.join(SHOTS, `search-bill-${m.id.replace(/[^\w-]/g, '_')}-${width}-${scheme}.png`) });
+        }
+        return page.evaluate(
+          hs =>
+            hs.map(h => {
+              const a = document.querySelector(`#v-search a.sx-row[href="${h}"]`);
+              if (!a) return null;
+              /** 点の形：輪の形・太さ・色と、中の色 */
+              const ringOf = el => {
+                const cs = getComputedStyle(el);
+                return [cs.borderTopStyle, cs.borderTopWidth, cs.borderTopColor, cs.backgroundColor].join(' ');
+              };
+              /** class を外したときの点の形（着いていない段階の、ふつうの輪） */
+              const plainOf = el => {
+                const was = el.className;
+                el.className = '';
+                const ring = ringOf(el);
+                el.className = was;
+                return ring;
+              };
+              const t = a.querySelector('.sx-date');
+              return {
+                dots: [...a.querySelectorAll('.sx-c .sg .sg-d i')].map(i => ({ cls: i.className, line: getComputedStyle(i, '::before').display, ring: ringOf(i), plain: plainOf(i) })),
+                label: t ? ((t.querySelector('small') || {}).textContent || '') : null,
+                date: t ? t.getAttribute('datetime') : null,
+                note: (a.querySelector('.sx-c .sg .sg-u') || {}).textContent || ''
+              };
+            }),
+          hrefs
+        );
+      };
+      if (stopped) {
+        const [up, row] = await rowsOf(stopped);
+        const at = Math.min(stopped.steps.length - 1, Math.max(0, stopped.cur));
+        const later = row ? row.dots.slice(at + 1) : [];
+        check(
+          where,
+          `止まった法案の追える案件の行（#watch/${stopped.id}）：止まった段階（${stopped.steps[at]}）の点がいまの点で、その先の点（${stopped.steps.slice(at + 1).join('・') || 'なし'}）は止まった形（.stp：前の点とつなぐ線が無く、輪は着いていない点と同じ）`,
+          !!row && row.dots.length === stopped.steps.length && row.dots[at].cls === 'cur' && later.every(d => d.cls === 'stp' && d.line === 'none' && d.ring === d.plain),
+          row && row.dots
+        );
+        check(
+          where,
+          `止まった法案の2つの行（#updates/${stopped.id} と #watch/${stopped.id}）：点の並びと形が同じ（政策の動きの行と追える案件の行で、同じ止まった形）`,
+          !!up && !!row && JSON.stringify(up.dots) === JSON.stringify(row.dots),
+          { up: up && up.dots.map(d => `${d.cls}:${d.line}`), row: row && row.dots.map(d => `${d.cls}:${d.line}`) }
+        );
+      }
+      if (undated) {
+        const last = lastOf(undated);
+        const rows = await rowsOf(undated);
+        ['政策の動きの行', '追える案件の行'].forEach((name, i) => {
+          const r = rows[i];
+          check(
+            where,
+            `成立の日が記録に無い法案の${name}（${undated.id}。いまの段階「${undated.steps[undated.cur]}」）：日付は「最後の記録 ${last}」で、段階の印に「日付は未記録」`,
+            !!r && r.label === '最後の記録' && r.date === last && r.note === '日付は未記録',
+            r && { label: r.label, date: r.date, note: r.note }
+          );
+        });
+      }
+      if (dated) {
+        const [up, row] = await rowsOf(dated);
+        const item = upById.get(dated.id);
+        check(
+          where,
+          `成立させた議決の日のある法案の2つの行（${dated.id}）：日付は呼び名の無い出来事の日（動き ${item.date}・案件 ${dated.updatedAt}）で、「日付は未記録」は無い`,
+          !!up && !!row && up.label === '' && row.label === '' && up.date === item.date && row.date === dated.updatedAt && up.note === '' && row.note === '',
+          { up: up && { label: up.label, date: up.date, note: up.note }, row: row && { label: row.label, date: row.date, note: row.note } }
+        );
       }
       await noOverflowSimple(page, where, check);
       check(where, 'コンソールにエラーや警告がない', errors.length === 0, errors.slice(0, 5));

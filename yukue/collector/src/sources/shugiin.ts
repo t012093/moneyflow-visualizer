@@ -3,7 +3,7 @@ import type { Stage, UpdateItem } from '../../../shared/types.ts';
 import { importanceOf, MEMBER_STAGES, STAGES, themeOf } from '../classify.ts';
 import { addDays, jstDate, lawName, parseJaDate, shortJaDate, toHalfWidth } from '../text.ts';
 import { hostNames, isOfficialUrl, officialSites, offSiteNote } from './official.ts';
-import type { BillEvent, Source } from './types.ts';
+import type { BillEvent, BillState, Source } from './types.ts';
 
 const LIST = 'https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/menu.htm';
 /** 経過と本文のリンクとして認めるサイト（衆議院の下だけ） */
@@ -122,13 +122,63 @@ function billAt(list: readonly string[], step: BillStep): number {
   return i >= 0 ? i : list.indexOf('成立');
 }
 
+/** 成立させた議決の出来事の文の終わり（「参議院で可決し、成立」） */
+const PASSED = 'し、成立';
+/** 院の議決の出来事の文（「衆議院で可決」「参議院で否決」）：院と、結果の欄のことば。成立の印（PASSED）は除いて読む */
+const VOTE = /^(衆議院|参議院)で(.+?)(?:し、成立)?$/;
+/** 院の委員会への付託の出来事の文（「参議院の災害対策…委員会に付託」） */
+const REFER = /^(衆議院|参議院)の.*付託$/;
+/** 成立させる議決の結果のことば（「可決」と、衆議院の「再可決」）。「修正」「否決」などの議決では、成立しない */
+const PASSING = /^(?:再)?可決$/;
+
 /**
- * 経過の出来事を、段階の並び list の上に置く。提出・付託・審議中の議決は「国会審議」、成立した法案の最後の議決は「成立」
- * （文は「…で可決し、成立」）、公布は「公布」（税の段階の並びには公布がないので「成立」）に置く。置く段階は、出来事の文から決める（billEventsOn）
+ * 成立した法案の出来事（古い順の文）のうち、成立させた議決の番号。経過のページにその議決の日が載っていなければ -1。
+ * 成立させた議決は、院の議決のうちいちばん新しいもので、結果が「可決」（「再可決」）であり、それより前にもう一方の院の議決があり、
+ * それより後にもう一方の院への付託も議決も無いもの。もう一方の院へ送られる前の議決（衆議院で可決し、そのあと参議院の委員会に付託）は、
+ * 成立させた議決ではない（参議院の議決の日がまだ経過のページに載っていないときに、衆議院の議決の日を成立の日としない）
+ */
+export function passingVote(texts: readonly string[]): number {
+  const votes = texts.map((t, i) => ({ i, m: VOTE.exec(t) })).filter((v): v is { i: number; m: RegExpExecArray } => !!v.m);
+  const last = votes[votes.length - 1];
+  if (!last || !PASSING.test(last.m[2]!)) return -1;
+  const house = last.m[1];
+  const other = (t: string) => (VOTE.exec(t)?.[1] ?? REFER.exec(t)?.[1] ?? house) !== house;
+  if (!texts.slice(0, last.i).some(t => VOTE.exec(t) && other(t))) return -1;
+  return texts.slice(last.i + 1).some(other) ? -1 : last.i;
+}
+
+/**
+ * 経過の出来事に、成立の印を付け直す（done は、成立か公布の記録がある法案か）。成立させた議決（passingVote）にだけ「…し、成立」を付け、
+ * ほかの出来事からは外す。成立させた議決の日がまだ経過のページに載っていなければ、どの出来事にも付けない（段階は一覧の「成立」のまま）
+ */
+export function markPassed<T extends { text: string }>(events: readonly T[], done: boolean): T[] {
+  const plain = events.map(e => (e.text.endsWith(PASSED) && VOTE.test(e.text) ? e.text.slice(0, -PASSED.length) : e.text));
+  const at = done ? passingVote(plain) : -1;
+  return events.map((e, i) => {
+    const text = i === at ? `${plain[i]}${PASSED}` : plain[i]!;
+    return text === e.text ? e : { ...e, text };
+  });
+}
+
+/**
+ * 経過の出来事を、段階の並び list の上に置く。提出・付託・審議中の議決は「国会審議」、成立させた議決は「成立」
+ * （文は「…で可決し、成立」。markPassed）、公布は「公布」（税の段階の並びには公布がないので「成立」）に置く。置く段階は、出来事の文から決める（billEventsOn）
  */
 function placeSteps(steps: Step[], list: readonly string[], done: boolean): BillEvent[] {
-  const lastHouse = steps.map(s => s.kind).lastIndexOf('house');
-  return billEventsOn(steps.map((s, i) => ({ date: s.date, at: 0, text: s.kind === 'house' && done && i === lastHouse ? `${s.text}し、成立` : s.text })), list);
+  return billEventsOn(markPassed(steps.map(s => ({ date: s.date, at: 0, text: s.text })), done), list);
+}
+
+/**
+ * 記録した経過の出来事（state/gian.json の events）の成立の印を、いまの決まり（markPassed）に付け直す（reclassify。通信はしない）。
+ * done は、一覧の審議状況が「成立」か、公布の出来事があるか。印を外した出来事は、同じ記録の、国会審議に置いた出来事と同じ段階に置く
+ * （記録の段階の番号は、集めたときの並びのもの。案件は、組み立てるときに出来事の文から置き直す：billEventsOn）。変わらなければ、もとの配列
+ */
+export function billEventsAgain(events: readonly BillEvent[], status: string): BillEvent[] {
+  const done = status === '成立' || events.some(e => /^公布/.test(e.text));
+  const next = markPassed(events, done);
+  if (next.every((e, i) => e === events[i])) return events as BillEvent[];
+  const deliberation = events.find(e => !e.text.endsWith(PASSED) && !/^公布/.test(e.text))?.at;
+  return next.map((e, i) => (e === events[i] || e.text.endsWith(PASSED) || deliberation === undefined ? e : { ...e, at: deliberation }));
 }
 
 /**
@@ -173,13 +223,31 @@ const STATUS_IS = /審議中$/;
  * 出来事（「10月13日に提出」）は、並べた最後に「されました」（DONE_BY のことば）か「となりました」（ほかのことば）を付ける
  * （法律の番号のかっこは、そのあと：「12月2日に公布されました（法律第90号）。」）。
  * いまの状態は、審議中なら「いまは参議院で審議中です。」、ほかの状態なら「いまの状況は「撤回」です。」。
- * 成立・公布した法案には、いまの状態の文を付けない（status が null）。一覧の状態の欄が空のときも付けない
+ * 成立・公布した法案には、いまの状態の文を付けない（status が null）。一覧の状態の欄が空のときも付けない。
+ * 成立した法案で、成立させた議決の日が記録した出来事に無いもの（undated。passingVote）には、終わりにそのことを言う1文（UNDATED）
  */
-function billSummary(by: string, steps: string[], status: string | null): string {
+function billSummary(by: string, steps: string[], status: string | null, undated = false): string {
   const [, last, note] = /^(.*?)(（[^（）]*）)?$/.exec(steps.join('、'))!;
   const told = steps.length ? `${last}${DONE_BY.test(last!) ? 'されました' : 'となりました'}${note ?? ''}。` : '';
   const now = !status ? '' : STATUS_IS.test(status) ? `いまは${status}です。` : `いまの状況は「${status}」です。`;
-  return `${by}です。${told}${now}`;
+  return `${by}です。${told}${now}${undated ? UNDATED : ''}`;
+}
+
+/**
+ * 成立した法案で、成立させた議決の日が、記録した経過の出来事に無いときに、説明の終わりに付ける1文。
+ * 一覧の審議状況は「成立」でも、経過のページの各院の欄が、まだそこまで書かれていないことがある（衆議院で可決し、参議院の委員会に付託した
+ * ところまで）。成立の日は、ほかのページ（閣議案件など）から推し量らない。
+ * 文が言うのは、この記録に無いことだけ（経過のページは、あとから書き足される。いまのページに載っていないとは言わない）と、確かめられる所
+ */
+export const UNDATED = '成立した日は、この記録にはまだありません（衆議院の議案経過で確かめられます）。';
+
+/** UNDATED の前の書き方（経過のページに、いまも載っていないように読めた）。読み戻しと書き直し（reclassify）では、どちらも UNDATED として読む */
+const UNDATED_BEFORE = ['成立した日は、衆議院の議案経過にまだ載っていません。'] as const;
+
+/** 説明の終わりの、成立の日が無いことを言う1文（UNDATED か、前の書き方）を除いた文と、その1文があったか */
+function withoutUndated(summary: string): { text: string; had: boolean } {
+  const end = [UNDATED, ...UNDATED_BEFORE].find(x => summary.endsWith(x));
+  return end ? { text: summary.slice(0, -end.length), had: true } : { text: summary, had: false };
 }
 
 /** です・ますにそろえた最初の書き方（どの出来事のことばにも「されました」、どの状態にも「いまは…です。」を付けていた。「…衆議院で閉会中審査されました。いまは撤回です。」） */
@@ -205,19 +273,24 @@ const STATUS_TAIL = /(?:いまは([^。]*?)(?:です)?|いまの状況は「([^�
 /**
  * 保存した議案の項目の説明を、いまの書き方（billSummary）にする（reclassify。通信はしない）。
  * 説明が、収集システムが書いた書き方（いまの書き方・です・ますにそろえた最初の書き方・その前の書き方）のときだけ、
- * 出来事といまの状態を文から読み戻して、そのまま書き直す（出来事を足したり除いたりしない）。ほかの形の説明は、そのまま返す
+ * 出来事といまの状態を文から読み戻して、そのまま書き直す（出来事を足したり除いたりしない）。ほかの形の説明は、そのまま返す。
+ * done（成立・公布した法案か）を渡すと、成立させた議決の日が文の出来事に無い（passingVote）成立した法案に、そのことを言う1文（UNDATED）を付け、
+ * ほかの法案からは外す。渡さなければ、その1文は、あるなら残す（前の書き方の1文も、いまの書き方の UNDATED にする）
  */
-export function billSummaryAgain(summary: string): string {
+export function billSummaryAgain(summary: string, done?: boolean): string {
   const first = /^([^。]*?)(?:です)?。/.exec(summary);
   // 最初の文は、収集システムが書く出し手の名前（KIND の by か「法案」）だけを読む
   if (!first || !BY_NAMES.has(first[1]!)) return summary;
-  const tail = STATUS_TAIL.exec(summary.slice(first[0].length));
+  const { text, had } = withoutUndated(summary);
+  const tail = STATUS_TAIL.exec(text.slice(first[0].length));
   const status = tail ? (tail[1] ?? tail[2])! : null;
-  const body = summary.slice(first[0].length, tail ? summary.length - tail[0].length : summary.length);
-  const steps = [...body.matchAll(STEP)].map(m => `${m[1]}月${m[2]}日に${stepText(m[3]!)}`);
+  const body = text.slice(first[0].length, tail ? text.length - tail[0].length : text.length);
+  const found = [...body.matchAll(STEP)];
+  const steps = found.map(m => `${m[1]}月${m[2]}日に${stepText(m[3]!)}`);
   const by = first[1]!;
-  const now = billSummary(by, steps, status);
-  return [now, firstPoliteBillSummary(by, steps, status), oldBillSummary(by, steps, status)].includes(summary) ? now : summary;
+  const undated = done === undefined ? had : done && status === null && passingVote(found.map(m => stepText(m[3]!))) < 0;
+  const now = billSummary(by, steps, status, undated);
+  return [billSummary(by, steps, status), firstPoliteBillSummary(by, steps, status), oldBillSummary(by, steps, status)].includes(text) ? now : summary;
 }
 
 function billType(title: string): 'law' | 'tax' {
@@ -271,7 +344,17 @@ export function billProgress(row: BillRow, keika: Record<string, string>, now: D
   }
   const eventDate = date ?? today;
   const done = !!pub.date || row.status === '成立';
-  const summary = billSummary(kind.by, steps.map(s => `${shortJaDate(s.date)}に${s.text}`), done ? null : row.status);
+  // 出来事には、要約の文に入れていない委員会への付託も加える（各院の審議がどこまで進んだかが分かるように）
+  const order = { submit: 0, refer: 1, house: 2, promulgate: 3 } as const;
+  const timeline = [...steps];
+  for (const [house, ref] of [['衆議院', shuRef], ['参議院', sanRef]] as const) {
+    if (!ref.date || steps.some(s => s.kind === 'refer' && s.date === ref.date)) continue;
+    timeline.push({ date: ref.date, kind: 'refer', text: `${house}の${ref.note ? `${ref.note}委員会` : '委員会'}に付託` });
+  }
+  timeline.sort((a, b) => a.date.localeCompare(b.date) || order[a.kind] - order[b.kind]);
+  // 成立した法案でも、成立させた議決の日が経過のページから読めなければ、説明でそう言う（どの出来事にも成立の印を付けない：placeSteps）
+  const undated = done && passingVote(timeline.map(s => s.text)) < 0;
+  const summary = billSummary(kind.by, steps.map(s => `${shortJaDate(s.date)}に${s.text}`), done ? null : row.status, undated);
   // 成立したあとは「法律案」ではなく「法律」と呼ぶ（「…特別措置法案」は「…特別措置法」）
   const title = done ? lawName(row.title) : row.title;
   // 長く動きのない継続審議の法案は、重要度を下げる
@@ -294,14 +377,6 @@ export function billProgress(row: BillRow, keika: Record<string, string>, now: D
     importance: Math.max(0, importanceOf(type, stage, row.title, undefined, false, kind.boost) - (stale ? 20 : 0)),
     enriched: 'rules'
   };
-  // 出来事には、要約の文に入れていない委員会への付託も加える（各院の審議がどこまで進んだかが分かるように）
-  const order = { submit: 0, refer: 1, house: 2, promulgate: 3 } as const;
-  const timeline = [...steps];
-  for (const [house, ref] of [['衆議院', shuRef], ['参議院', sanRef]] as const) {
-    if (!ref.date || steps.some(s => s.kind === 'refer' && s.date === ref.date)) continue;
-    timeline.push({ date: ref.date, kind: 'refer', text: `${house}の${ref.note ? `${ref.note}委員会` : '委員会'}に付託` });
-  }
-  timeline.sort((a, b) => a.date.localeCompare(b.date) || order[a.kind] - order[b.kind]);
   return { item, events: placeSteps(timeline, list, done) };
 }
 
@@ -321,7 +396,8 @@ const pad2 = (n: number) => String(n).padStart(2, '0');
  */
 export function billEventsFromSummary(item: UpdateItem): BillEvent[] {
   if (item.sourceId !== 'shugiin' || item.enriched !== 'rules' || !item.stage) return [];
-  const body = item.summary.replace(/^[^。]*。/, '').replace(STATUS_TAIL, '');
+  const { text } = withoutUndated(item.summary);
+  const body = text.replace(/^[^。]*。/, '').replace(STATUS_TAIL, '');
   const found = [...body.matchAll(STEP)];
   if (!found.length) return [];
   const steps: Step[] = [];
@@ -344,6 +420,24 @@ export function billEventsFromSummary(item: UpdateItem): BillEvent[] {
   return placeSteps(steps, item.stage.steps, done);
 }
 
+/** 成立させた議決の日を読めていない法案の経過を、読み直しつづける日数（記録したいちばん新しい出来事の日から） */
+export const UNDATED_RECHECK_DAYS = 30;
+
+/**
+ * 一覧の審議状況が「成立」なのに、記録した経過の出来事に、成立させた議決が無い法案の経過のページ（passingVote）。経過のページは、一覧より
+ * 遅れて書かれることがある（一覧が「成立」になった日に読んだ経過のページには、参議院の議決がまだ無かった）。審議状況が変わらないかぎり
+ * 経過を読み直さない決まりのままだと、成立の日をいつまでも記録できないので、こうした法案は、記録したいちばん新しい出来事の日から
+ * UNDATED_RECHECK_DAYS 日のあいだ、実行のたびに経過を読み直す
+ */
+export function undatedBills(gian: Record<string, BillState>, today: string): Set<string> {
+  const from = addDays(today, -UNDATED_RECHECK_DAYS);
+  return new Set(
+    Object.values(gian)
+      .filter(g => g.url && g.status === '成立' && g.events?.length && passingVote(g.events.map(e => e.text)) < 0 && g.events.some(e => e.date >= from))
+      .map(g => g.url!)
+  );
+}
+
 export function shugiinSource(maxPages = 90): Source {
   return {
     id: 'shugiin',
@@ -355,8 +449,10 @@ export function shugiinSource(maxPages = 90): Source {
       const want = ctx.wantBills ?? new Set<string>();
       const recorded = new Set(Object.values(ctx.state.gian).filter(g => g.url && g.events).map(g => g.url!));
       const pending = [...want].filter(u => !recorded.has(u) && !ctx.state.seen[`gian-want:${u}`]);
-      const list = await ctx.http.get(LIST, { accept: 'text/html', ...(pending.length ? { conditional: false } : {}) });
-      if (!pending.length && (list.notModified || !list.changed)) return { items: [], fetched: 0, unchanged: true };
+      // 一覧では成立なのに、成立させた議決の日を経過のページから読めていない法案（undatedBills）。一覧が変わっていなくても、読めるまで読み直す
+      const undated = undatedBills(ctx.state.gian, jstDate(ctx.now));
+      const list = await ctx.http.get(LIST, { accept: 'text/html', ...(pending.length || undated.size ? { conditional: false } : {}) });
+      if (!pending.length && !undated.size && (list.notModified || !list.changed)) return { items: [], fetched: 0, unchanged: true };
       const off = { keika: [] as string[], honbun: [] as string[] };
       const rows = parseBillList(list.text, LIST, off);
       // 衆議院のサイトの外を指すリンクがあったら、黙って落とさずに記録へ書く
@@ -376,7 +472,7 @@ export function shugiinSource(maxPages = 90): Source {
       for (const row of rows) {
         const key = billKey(row);
         const known = ctx.state.gian[key];
-        if (known?.status === row.status && !(want.has(row.keikaUrl) && !known.events)) continue;
+        if (known?.status === row.status && !(want.has(row.keikaUrl) && !known.events) && !undated.has(row.keikaUrl)) continue;
         if (pages >= maxPages) { ctx.log(`議案: 1回の上限（${maxPages}ページ）に達したので、残りは次回に回します`); leftover = true; break; }
         try {
           const page = await ctx.http.get(row.keikaUrl, { accept: 'text/html', conditional: false });

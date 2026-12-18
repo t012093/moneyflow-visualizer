@@ -5425,7 +5425,9 @@ async function run() {
    *   ・審議が止まった法案（否決・審議未了・本院議了など：docs/derive.md）：#watch/<id> で（320px・1440px、ライト・ダーク）、次の節目の欄の代わりに
    *     「審議の状況」の欄で記録だけを形で出す（「11月6日」「本院議了」「衆議院で否決。この先の段階の記録はありません」。要約の文はくり返さず、
    *     次の段階の名前も、次の節目の印も出さない）、段階のことばは止まったことを記録した出来事（「衆議院で否決」）で、その先の段階を進めているところとしても、
-   *     これから進む道としても描かない（.stp：線でつながず、点は点線の輪）。ウォッチに足す候補にも、ホームの「次は…」にも出さない
+   *     これから進む道としても描かない（.stp：線でつながず、点は着いていない段階と同じ、ふつうの輪）。ウォッチに足す候補にも、ホームの「次は…」にも出さない
+   *   ・審議が止まった法案の動き：#updates/<id> で（320px・1440px、ライト・ダーク）、開いた中の段階の線と行の段階の点も、ウォッチの案件の段階の線と
+   *     同じ止まった形（.stp と同じ読み上げ）。動いている法案の動きの線と点は、これまでどおり
    *   ・議員が提出した法案（衆法・参法）：段階の線に「閣議決定」が無く、はじめの段階は「国会審議」
    *   ・進んだ日の読み上げの全文（進んだ日のいちばん多い案件）：「「国会に提出」の段階に進んだ日（6月3日（水））の内容を見る」
    *   ・進めている段階のある案件（令和9年度予算など）：ウォッチの段階の線・ウォッチに足す候補の札・さがすの行・政策の動きの行と開いた中の段階の線・
@@ -5809,7 +5811,7 @@ async function run() {
      * 止まった法案は、どの案件も動いている扱いにしない（次の節目の欄の代わりに「審議の状況」の欄で記録だけを形で出し、要約の文はくり返さない・
      * 次の段階の名前も次の節目の印も出さない・未定の点が無ければ「まだ決まっていないこと」の欄も出さない・段階のことばは止まったことを
      * 記録した出来事で、その先を進めているところとしても、これから進む道としても描かない（止まった段階より先の段階は .stp：前の段階とつなぐ線が無く、
-     * 点は点線の輪、読み上げは「この段階には進んでいません」）・ウォッチに足す候補にも、ホームの「次は…」にも出さない）。
+     * 点は着いていない段階と同じ、ふつうの輪（点線にしない）、読み上げは「この段階には進んでいません」）・ウォッチに足す候補にも、ホームの「次は…」にも出さない）。
      * 候補に出さないことを確かめるため、この確かめの中だけ、止まった法案にだけ top を付けた案件のファイルを渡す（前の決まりでは、それが候補の1件めになる）。
      * 見る案件は、決まった番号ではなく、そのときのデータから決まりで選ぶ（止まった法案は止まった印 stop のあるものを先に。議員の法案は動いているものを先に。
      * 進んだ日の読み上げは、進んだ日のいちばん多い案件）。320px・ライトでは、止まったことを記録したどの法案も「審議の状況」の欄を見て、
@@ -5967,6 +5969,21 @@ async function run() {
               ring: getComputedStyle(x, '::after').borderTopStyle,
               sr: [...x.querySelectorAll('.sr')].map(y => y.textContent).join('')
             })),
+            // 着いていない段階の、ふつうの輪の形（同じカードの、止まった形でない段階の輪を、class を外して測る。止まった段階より先の段階の輪は、これと同じ）
+            plain: (() => {
+              const li = lis[at + 1];
+              if (!li) return null;
+              const was = li.className;
+              li.className = '';
+              const cs = getComputedStyle(li, '::after');
+              const ring = [cs.borderTopStyle, cs.borderTopWidth, cs.borderTopColor, cs.backgroundColor].join(' ');
+              li.className = was;
+              return ring;
+            })(),
+            rings: lis.slice(at + 1).map(x => {
+              const cs = getComputedStyle(x, '::after');
+              return [cs.borderTopStyle, cs.borderTopWidth, cs.borderTopColor, cs.backgroundColor].join(' ');
+            }),
             all: a.innerText
           };
         }, sw.at);
@@ -5986,12 +6003,13 @@ async function run() {
         );
         check(
           where,
-          `止まった法案：止まった段階より先の段階（${later.join('・') || 'なし'}）は、これから進む道としては描かない（.stp：前の段階とつなぐ線が無く、点は点線の輪。読み上げは「この段階には進んでいません」）`,
+          `止まった法案：止まった段階より先の段階（${later.join('・') || 'なし'}）は、これから進む道としては描かない（.stp：前の段階とつなぐ線が無く、点は着いていない段階と同じ、ふつうの輪で点線にしない。読み上げは「（審議が止まり、この段階には進んでいません）」）`,
           later.length === 0 ||
             (g.after.length === later.length &&
               g.cls.slice(sw.at + 1).every(c => /\bstp\b/.test(c)) &&
-              g.after.every(x => x.line === 'none' && x.ring === 'dashed' && x.sr.includes('この段階には進んでいません'))),
-          { cls: g.cls, after: g.after }
+              g.after.every(x => x.line === 'none' && x.ring === 'solid' && x.sr.includes('（審議が止まり、この段階には進んでいません）')) &&
+              g.rings.every(r => r === g.plain)),
+          { cls: g.cls, after: g.after, rings: g.rings, plain: g.plain }
         );
         check(
           where,
@@ -6111,6 +6129,145 @@ async function run() {
       }
       check(where, 'コンソールにエラーや警告がない', errors.length === 0, errors.slice(0, 5));
       await context.close();
+    }
+
+    /*
+     * 政策の動きの段階の線と行の段階の点も、審議が止まった法案は、ウォッチの案件の段階の線と同じ止まった形（320px・1440px、ライト・ダーク）。
+     * 見る法案は、上の止まった法案と同じ決まり（recordedStops）で選んだ法案の動き（案件と同じIDの動き）。#updates/<id> で開き、
+     *   ・開いた中の段階の線（.up-life）：止まった段階がいまの段階（.now。進めているところの .go は無い）。その先の段階は .stp で、前の段階とつなぐ線が無く、
+     *     点は着いていない段階と同じ、ふつうの輪（点線にしない）。読み上げは、ウォッチの案件の段階の線と同じ「（審議が止まり、この段階には進んでいません）」
+     *   ・行の段階の点（.sg-d）：止まった段階より先の点は .stp で、前の点とつなぐ線が無く、輪は着いていない点と同じ
+     * 動いている法案（止まっていない国会の議案の動きで、いまの段階より先の段階のあるもの。案件の並びの順で最初のもの）は、これまでどおり、
+     * 先の段階も線でつなぎ、止まった形も、止まったことの読み上げも使わない
+     */
+    {
+      const STOP_SR = '（審議が止まり、この段階には進んでいません）';
+      const stopUp = stopped ? upById.get(stopped.id) : null;
+      const stopAt = stopUp && stopUp.stage && Array.isArray(stopUp.stage.steps) && STOPPED.test(stopUp.stage.label || '') ? stopUp.stage.index : null;
+      const movingUp = staged
+        .filter(m => /^gian:/.test(m.id) && !stopOf(m))
+        .map(m => upById.get(m.id))
+        .find(u => u && u.stage && Array.isArray(u.stage.steps) && u.stage.index < u.stage.steps.length - 1);
+      for (const [width, scheme] of [
+        [320, 'light'],
+        [320, 'dark'],
+        [1440, 'light'],
+        [1440, 'dark']
+      ]) {
+        const where = `政策の動きの止まった段階/${width}/${scheme}`;
+        console.log(`\n== ${where} ==`);
+        if (stopAt == null)
+          skip(
+            where,
+            '止まった法案の動きの、段階の線と行の点の止まった形',
+            stopped ? `止まった法案（${stopped.id}）の動きが、いまの動き（updates/latest.json）に、止まった審議状況のことばで無い` : '実データ（matters.json）に、止まったことを記録した法案が無い'
+          );
+        if (!movingUp) skip(where, '動いている法案の動きの、段階の線と行の点', '実データに、止まっていない国会の議案の動きで、いまの段階より先の段階のあるものが無い');
+        if (stopAt == null && !movingUp) continue;
+        const context = await browser.newContext({ viewport: { width, height: 900 }, colorScheme: scheme, locale: 'ja-JP' });
+        await context.route('**/*', route => (route.request().url().startsWith(BASE) ? route.continue() : route.abort()));
+        const page = await context.newPage();
+        const errors = [];
+        page.on('console', m => {
+          if ((m.type() === 'error' || m.type() === 'warning') && !(m.location().url || '').startsWith('https://fonts.')) errors.push(m.text());
+        });
+        page.on('pageerror', e => errors.push('pageerror: ' + String(e)));
+        /** #updates/<id> で開いた動きのカードの、段階の線と行の点の形 */
+        const shapeOf = async id => {
+          await page.goto(BASE + '#updates/' + encodeURIComponent(id));
+          const card = `[id="up-${id}"]`;
+          await page.waitForSelector(`${card} .up-life > li`, { timeout: 15000 });
+          if (await page.locator('#shell.dock-open').count()) {
+            await page.click('.dock .icon-btn');
+            await page.waitForSelector('#shell:not(.dock-open)');
+          }
+          await fontsSettled(page);
+          if (SHOTS) {
+            fs.mkdirSync(SHOTS, { recursive: true });
+            await page.locator(card).screenshot({ path: path.join(SHOTS, `updates-stage-${id.replace(/[^\w-]/g, '_')}-${width}-${scheme}.png`) });
+          }
+          return page.locator(card).evaluate(a => {
+            /** 点の形：輪の形・太さ・色と、中の色 */
+            const ringOf = (el, pseudo) => {
+              const cs = getComputedStyle(el, pseudo);
+              return [cs.borderTopStyle, cs.borderTopWidth, cs.borderTopColor, cs.backgroundColor].join(' ');
+            };
+            /** class を外したときの点の形（着いていない段階の、ふつうの輪） */
+            const plainOf = (el, pseudo) => {
+              const was = el.className;
+              el.className = '';
+              const ring = ringOf(el, pseudo);
+              el.className = was;
+              return ring;
+            };
+            const lis = [...a.querySelectorAll('.up-life > li')];
+            return {
+              track: lis.map(li => ({
+                cls: li.className,
+                line: getComputedStyle(li, '::before').display,
+                ring: ringOf(li, '::after'),
+                plain: plainOf(li, '::after'),
+                sr: [...li.querySelectorAll('.sr')].map(x => x.textContent).join('')
+              })),
+              dots: [...a.querySelectorAll('.sg-d i')].map(i => ({ cls: i.className, line: getComputedStyle(i, '::before').display, ring: ringOf(i, null), plain: plainOf(i, null) })),
+              cur: lis.findIndex(li => li.getAttribute('aria-current') === 'step'),
+              wide: document.documentElement.scrollWidth <= document.documentElement.clientWidth
+            };
+          });
+        };
+
+        if (stopAt != null) {
+          const g = await shapeOf(stopUp.id);
+          const steps = stopUp.stage.steps;
+          const later = g.track.slice(stopAt + 1);
+          check(
+            where,
+            `止まった法案の動き（#updates/${stopUp.id}）：段階の線は、止まった段階（${steps[stopAt]}）がいまの段階で、その先を進めているところとしては描かない`,
+            g.track.length === steps.length &&
+              g.cur === stopAt &&
+              g.track.every((x, i) => !/\bgo\b/.test(x.cls) && (i < stopAt ? /\bdone\b/.test(x.cls) : i === stopAt ? /\bnow\b/.test(x.cls) : !/\b(?:done|now)\b/.test(x.cls))),
+            { stopAt, cls: g.track.map(x => x.cls), cur: g.cur }
+          );
+          check(
+            where,
+            `止まった法案の動き（#updates/${stopUp.id}）：止まった段階より先の段階（${steps.slice(stopAt + 1).join('・') || 'なし'}）は、ウォッチの案件の段階の線と同じ止まった形（.stp：前の段階とつなぐ線が無く、点は着いていない段階と同じ、ふつうの輪。読み上げは「${STOP_SR}」）`,
+            later.length === 0 || later.every(x => /\bstp\b/.test(x.cls) && x.line === 'none' && x.ring.startsWith('solid ') && x.ring === x.plain && x.sr.includes(STOP_SR)),
+            later
+          );
+          check(
+            where,
+            `止まった法案の動き（#updates/${stopUp.id}）：行の段階の点も、止まった段階より先の点は止まった形（.stp：前の点とつなぐ線が無く、輪は着いていない点と同じ）`,
+            g.dots.length === steps.length &&
+              g.dots.every((x, i) => (i > stopAt ? /\bstp\b/.test(x.cls) && x.line === 'none' && x.ring === x.plain : !/\bstp\b/.test(x.cls))),
+            g.dots
+          );
+          check(where, '止まった法案の動きのカード：横にはみ出さない', g.wide, undefined);
+        }
+
+        if (movingUp) {
+          const g = await shapeOf(movingUp.id);
+          check(
+            where,
+            `動いている法案の動き（#updates/${movingUp.id}）：段階の線は、これまでどおり、先の段階も前の段階と線でつなぎ（点はふつうの輪）、止まった形（.stp）も、止まったことの読み上げも使わない`,
+            g.track.length === movingUp.stage.steps.length &&
+              g.cur >= 0 &&
+              g.cur < g.track.length - 1 &&
+              g.track.every(x => !/\bstp\b/.test(x.cls) && !x.sr.includes(STOP_SR)) &&
+              g.track.slice(1).every(x => x.line !== 'none') &&
+              g.track.slice(g.cur + 1).every(x => x.ring === x.plain),
+            g.track
+          );
+          check(
+            where,
+            `動いている法案の動き（#updates/${movingUp.id}）：行の段階の点も、これまでどおり、先の点も前の点と線でつなぎ、止まった形（.stp）は使わない`,
+            g.dots.length === movingUp.stage.steps.length && g.dots.every(x => !/\bstp\b/.test(x.cls)) && g.dots.slice(1).every(x => x.line !== 'none'),
+            g.dots
+          );
+          check(where, '動いている法案の動きのカード：横にはみ出さない', g.wide, undefined);
+        }
+        check(where, 'コンソールにエラーや警告がない', errors.length === 0, errors.slice(0, 5));
+        await context.close();
+      }
     }
   }
 

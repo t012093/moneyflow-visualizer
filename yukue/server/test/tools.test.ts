@@ -642,6 +642,40 @@ describe('公募・意見募集の、きょうの状態', () => {
     );
   });
 
+  test('案件：いまの段階の日付が記録に無い法案（一覧では「成立」、成立させた議決の日が記録に無い）は、updatedAt がその段階の日ではないことを添える', () => {
+    // 衆法 第222回国会 6 の形（2026-12-17 の保存データ）：出来事は提出・衆議院で可決・参議院の委員会への付託まで。updatedAt は付託の日
+    const MEMBER = ['国会審議', '成立', '公布', '施行'];
+    const events = [{ date: '2026-11-26', at: 0, text: '提出' }, { date: '2026-12-01', at: 0, text: '衆議院で可決' }, { date: '2026-12-03', at: 0, text: '参議院の災害対策及び東日本大震災復興特別委員会に付託' }];
+    const NOTE = 'いまの段階（成立）の日付は、この記録にはまだありません。updatedAt は、ほかの段階の出来事の日で、成立の日ではありません。';
+    withData(
+      file => {
+        file('updates/latest.json', o => {
+          const base = o.items.find(x => x.id === 'gian:kaku-222-14')!;
+          o.items.push({ ...base, id: 'gian:shu-222-6', title: '豪雪の法律', date: '2026-12-01', stage: { steps: MEMBER, index: 1, label: '成立' } });
+          o.items.push({ ...base, id: 'gian:shu-222-7', title: '成立した日のある法律', date: '2026-12-09', stage: { steps: MEMBER, index: 1, label: '成立' } });
+        });
+        file('matters.json', o => {
+          const base = o.items.find(x => x.id === 'm:vat')!;
+          const bill = { ...base, type: 'law', origin: 'bill', steps: MEMBER, cur: 1, open: [], next: undefined };
+          o.items.push({ ...bill, id: 'gian:shu-222-6', title: '豪雪の法律', events, updateIds: ['gian:shu-222-6'], updatedAt: '2026-12-03' });
+          // 成立させた議決の日のある法案は、これまでどおり（添えない）
+          o.items.push({ ...bill, id: 'gian:shu-222-7', title: '成立した日のある法律', events: [...events, { date: '2026-12-09', at: 1, text: '参議院で可決し、成立' }], updateIds: ['gian:shu-222-7'], updatedAt: '2026-12-09' });
+        });
+      },
+      d => {
+        const m = call('get_matter', { id: 'gian:shu-222-6' }, d);
+        assert.deepEqual([m.stage, m.updatedAt, m.stageDate], [{ now: '成立', index: 1 }, '2026-12-03', NOTE]);
+        const rows = call('list_matters', { type: 'law' }, d).items as (Row & { updatedAt?: string; stageDate?: string })[];
+        const row = (id: string) => rows.find(x => x.id === id)!;
+        assert.deepEqual([row('gian:shu-222-6').stage, row('gian:shu-222-6').updatedAt, row('gian:shu-222-6').stageDate], ['成立', '2026-12-03', NOTE]);
+        assert.deepEqual([row('gian:shu-222-7').stage, row('gian:shu-222-7').stageDate], ['成立', undefined]);
+        assert.equal(call('get_matter', { id: 'gian:shu-222-7' }, d).stageDate, undefined);
+        // 出来事の無い案件・進めている段階（そこには出来事がある）の案件にも添えない
+        for (const x of rows.filter(r => !/^gian:shu-222-[67]$/.test(r.id))) assert.equal(x.stageDate, undefined, x.id);
+      }
+    );
+  });
+
   test('案件：止まった印（stop）は、法案の動きが一覧（latest）から外れたあとも、案件のファイルから読む', () => {
     const MEMBER_TAX = ['国会審議', '成立', '施行'];
     const events = [{ date: '2026-11-11', at: 0, text: '提出' }, { date: '2026-12-14', at: 0, text: '参議院で否決' }];
