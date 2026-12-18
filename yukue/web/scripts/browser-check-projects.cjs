@@ -221,15 +221,15 @@ async function retryByKey(page, g, box, ready) {
 }
 
 /**
- * 見出し（h2）の名前が題だけか。読み上げソフトに渡る名前（中のことばのボタンとのあいだに入る空白は除いて比べる）が names のどれかに、
- * ちょうど一致する見出しが1つずつあり、root の中のどの h2 にも、補いの一言（small）や「すべて見る」を入れていない（補いの一言は、見出しの横に置く）
+ * 見出し（h2。level で h3 も）の名前が題だけか。読み上げソフトに渡る名前（中のことばのボタンとのあいだに入る空白は除いて比べる）が names のどれかに、
+ * ちょうど一致する見出しが1つずつあり、root の中のどの見出しにも、補いの一言（small）や「すべて見る」を入れていない（補いの一言は、見出しの横に置く）
  */
-async function titleOnly(page, root, names) {
-  const inner = await page.locator(`${root} h2 :is(small, .sec-more)`).count();
-  const heads = page.locator(root).getByRole('heading', { level: 2 });
+async function titleOnly(page, root, names, level = 2) {
+  const inner = await page.locator(`${root} h${level} :is(small, .sec-more)`).count();
+  const heads = page.locator(root).getByRole('heading', { level });
   const all = [];
   for (let i = 0; i < (await heads.count()); i++) {
-    const m = /^- heading "(.*)" \[level=2\]/.exec(await heads.nth(i).ariaSnapshot());
+    const m = new RegExp(`^- heading "(.*)" \\[level=${level}\\]`).exec(await heads.nth(i).ariaSnapshot());
     all.push(m ? m[1] : '');
   }
   const bare = all.map(s => s.replace(/\s+/g, ''));
@@ -796,6 +796,15 @@ async function run() {
       );
       const pjHeads = await titleOnly(page, '#v-project', ['お金のゆくえ', '支出先', '予算と執行の推移']);
       check(where, '事業：見出しの名前は題だけ（年度・件数・目盛りの一言は見出しの横に）', pjHeads.ok && (await page.locator('#v-project .pj-sh-n').count()) === 3, pjHeads);
+      // 支出先の一覧の見出し（h3）も、名前は題だけ（何先かは見出しの横に）。一覧ごとに、何先かの一言が1つ
+      const plHeads = await titleOnly(page, '#v-project .pj-pl', [], 3);
+      const plLists = await page.locator('#v-project .pj-pl').count();
+      check(
+        where,
+        '事業：支出先の一覧の見出しの名前は題だけ（何先かは見出しの横に）',
+        plLists >= 1 && plHeads.ok && plHeads.all.length === plLists && plHeads.all.every(n => ['府省から直接', 'その先（再委託など）'].includes(n)) && (await page.locator('#v-project .pj-pl .pj-pl-n').count()) === plLists,
+        { ...plHeads, plLists }
+      );
       check(where, '事業：新しいタブで開くリンクは、どれもそう伝える', pjTabs.n >= 3 && pjTabs.said === pjTabs.n, pjTabs);
       check(where, '「この事業名でさがす」', ((await page.locator('.pj-links a[href^="#search/"]').getAttribute('href')) || '').length > 8);
       check(where, 'お金のゆくえ：3本の横棒', (await page.locator('.pj-flow .pj-fb').count()) === 3);

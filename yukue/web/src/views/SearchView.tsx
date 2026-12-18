@@ -20,6 +20,7 @@ import { FileNote, LOAD_FAILED } from '../components/FileNote.tsx';
 import { Ic, type IconName } from '../components/Icons.tsx';
 import { focusAdded } from '../components/viewFocus.ts';
 import { AiTag, KeepDates, StageMark } from '../components/UpdateBits.tsx';
+import { SecHead } from '../components/RsBits.tsx';
 import { fileUnsure } from '../data/fileState.ts';
 import { LongWaitNote, bigDataWait } from '../components/LongWait.tsx';
 import { loadCatalog, loadRsIndex, loadRsPayees, useLazy, type Lazy } from '../data/lazy.ts';
@@ -474,10 +475,8 @@ function Landing(props: {
       )}
 
       <section aria-labelledby="sx-what">
-        <h2 className="sec-h" id="sx-what">
-          ここでまとめてさがせるもの
-          <small>いまの件数</small>
-        </h2>
+        {/* 見出しの名前は題だけ（「いまの件数」は、見出しの横に小さく。事業と支出先の節の見出しと同じ SecHead） */}
+        <SecHead id="sx-what" title="ここでまとめてさがせるもの" note="いまの件数" />
         <ul className="sx-kinds">
           {SEARCH_KINDS.map(k => (
             <li key={k}>

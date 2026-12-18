@@ -345,6 +345,15 @@ async function run() {
       const examples = await page.$$eval('#v-search .sx-ex a.chip', els => els.map(e => ({ t: e.textContent, h: e.getAttribute('href') })));
       check(where, 'ことばの例が3つ以上、どれも #search/ことば', examples.length >= 3 && examples.every(e => e.h === '#search/' + encodeURIComponent(e.t)), examples);
       check(where, '出典のリンク（新しいタブ）', (await page.locator('#v-search .sx-srcs a.srcl[target="_blank"]').count()) >= 2, undefined);
+      // 見出しの名前は題だけ（「いまの件数」は見出しの横に小さく。読み上げの見出しの一覧に、補いの一言を入れない）
+      {
+        const what = page.locator('#v-search').getByRole('heading', { level: 2, name: /ここでまとめてさがせるもの/ });
+        const m = /^- heading "(.*)" \[level=2\]/.exec((await what.count()) === 1 ? await what.ariaSnapshot() : '');
+        const name = m ? m[1] : '';
+        const inner = await page.locator('#v-search #sx-what small, #v-search #sx-what .pj-sh-n').count();
+        const note = await page.locator('#v-search .pj-sh:has(> #sx-what) > .pj-sh-n').allInnerTexts();
+        check(where, '最初の画面の見出しの名前は題だけ（「いまの件数」は見出しの横に）', name === 'ここでまとめてさがせるもの' && inner === 0 && JSON.stringify(note) === JSON.stringify(['いまの件数']), { name, inner, note });
+      }
       check(where, '開いただけ（ことばの無い #search）では、大きなデータを読まない（件数は収集の記録から）', Object.values(bigReads).every(n => n === 0), bigReads);
       await noOverflow('何も打っていないとき');
       const goH = await page.$eval('#v-search .sx-go', b => getComputedStyle(b).minHeight);

@@ -9,7 +9,7 @@
  * 出典と利用の条件の文は、リポジトリの文書とデータの source から写したもの（lib/about.ts）。
  */
 import { Fragment, type MouseEvent, type ReactNode } from 'react';
-import { SrcLink, SrcLinks } from '../components/Bits.tsx';
+import { NewTab, SrcLink, SrcLinks } from '../components/Bits.tsx';
 import { showAboutSection } from '../components/aboutSection.ts';
 import { Ic } from '../components/Icons.tsx';
 import { AiTag } from '../components/UpdateBits.tsx';
@@ -135,6 +135,7 @@ function CreditLine({ c }: { c: DataCredit }) {
       {c.credit.slice(0, at)}
       <a className="lnk credit-url" href={c.url} target="_blank" rel="noopener">
         {c.url}
+        <NewTab />
       </a>
       {c.credit.slice(at + c.url.length)}
     </span>
@@ -157,6 +158,7 @@ function SourceRow({ s, listed, routine = false }: { s: SourceStatus; listed: Re
         {page ? (
           <a className="lnk" href={page} target="_blank" rel="noopener">
             {sourceName(s)}
+            <NewTab />
           </a>
         ) : (
           sourceName(s)

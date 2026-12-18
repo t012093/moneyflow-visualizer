@@ -90,15 +90,22 @@ describe('1件を指すアドレス', () => {
       expect(store.getState().reveal).toMatchObject({ kind: 'up', id: 'u3' });
     });
 
-    it('一覧のうしろのほうの1件なら、そこまで表示をふやす', () => {
+    it('一覧のうしろのほうの1件でも、一覧は最初の60件から（その1件は、一覧の上の「この動き」の節に出す）', () => {
       const { store } = setup('home');
       store.show('#updates/u' + (PAGE_SIZE + 2));
-      expect(store.getState().upLimit).toBe(PAGE_SIZE * 2);
+      expect(store.getState()).toMatchObject({ openUp: 'u' + (PAGE_SIZE + 2), upLimit: PAGE_SIZE });
     });
 
-    it('ふだんは出さないお知らせを指したら、それも出す', () => {
+    it('一覧の中で開いた形（#updates/open=動き）なら、一覧のうしろのほうでも、そこまで表示をふやす', () => {
+      const { store } = setup('home');
+      store.show('#updates/open=u' + (PAGE_SIZE + 2));
+      expect(store.getState()).toMatchObject({ openUp: 'u' + (PAGE_SIZE + 2), upLimit: PAGE_SIZE * 2 });
+      expect(store.getState().reveal).toMatchObject({ kind: 'up', id: 'u' + (PAGE_SIZE + 2) });
+    });
+
+    it('ふだんは出さないお知らせを指しても、一覧はふだんのまま（そのお知らせは「この動き」の節に出す）', () => {
       const { store } = setup('updates/u-noise');
-      expect(store.getState()).toMatchObject({ openUp: 'u-noise', upAll: true });
+      expect(store.getState()).toMatchObject({ openUp: 'u-noise', upAll: false });
     });
 
     it('絞り込んだあとで別の1件のアドレスに来たら、絞り込みを外す', () => {

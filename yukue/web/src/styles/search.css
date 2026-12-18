@@ -96,6 +96,8 @@
 .sx-land{display:grid;grid-template-columns:minmax(0,1fr);gap:22px;min-width:0}
 .sx-ex{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px}
 .sx-ex-l{font-size:12px;color:var(--ink-2)}
+/* 「ここでまとめてさがせるもの」の見出し（題だけ）と横の「いまの件数」（RsBits の SecHead）。下のあきは、前の見出し（.sec-h）と同じ */
+.sx-land .pj-sh:has(> #sx-what){margin-bottom:10px}
 .sx-kinds{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,136px),1fr));gap:10px}
 @container main (min-width:640px){.sx-kinds{grid-template-columns:repeat(auto-fill,minmax(190px,1fr))}}
 .sx-kinds > li{display:grid;min-width:0}

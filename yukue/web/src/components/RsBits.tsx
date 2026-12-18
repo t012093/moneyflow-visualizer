@@ -7,6 +7,7 @@ import type { Lazy } from '../data/lazy.ts';
 import { corpRows, projectRows, type CorpRow, type ProjectRow } from '../lib/projects.ts';
 import { yenParts } from '../lib/yen.ts';
 import type { RsIndexFile, RsPayeesFile } from '../types.ts';
+import { NEW_TAB, NewTab } from './Bits.tsx';
 import { LoadFailed, type LoadFailedSize } from './FileNote.tsx';
 import { Ic } from './Icons.tsx';
 import { bigDataWait, LongWaitNote } from './LongWait.tsx';
@@ -315,13 +316,10 @@ export function SecHead({ id, title, note, headRef }: { id?: string; title: Reac
 /* ---------- 出典 ---------- */
 
 /**
- * 新しいタブで開くリンクに添える一言。読み上げだけで聞こえる（見た目は、リンクの横の外向きの矢印）。
- * お金の流れ・さがす・つなぐの画面のリンクと同じことばと形（class="sr"）
+ * 新しいタブで開くリンクに添える一言は、出典のリンク（components/Bits.tsx の SrcLink）と同じ1つのもの。
+ * 事業・支出先の画面は、これまでどおりここから読み込める
  */
-export const NEW_TAB = '（新しいタブで開きます）';
-export function NewTab() {
-  return <span className="sr">{NEW_TAB}</span>;
-}
+export { NEW_TAB, NewTab };
 
 /** 出典の1行（見える化サイトの利用の条件にしたがって、出典と、加工していることを示す） */
 export function RsCredit({ source }: { source: RsIndexFile['source'] }) {

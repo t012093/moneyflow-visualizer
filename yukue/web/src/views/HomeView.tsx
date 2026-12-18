@@ -6,10 +6,9 @@
  * 決まりごと（帯・締切と予定・数・新しさ）は lib/home.ts。
  */
 import { useMemo, type FormEvent, type ReactNode } from 'react';
-import { Chip, Dot } from '../components/Bits.tsx';
+import { Chip, Dot, SrcLink } from '../components/Bits.tsx';
 import { FileNote, fileWaits, LOAD_FAILED, LoadFailed, watchNeeds } from '../components/FileNote.tsx';
 import { Ic } from '../components/Icons.tsx';
-import { NewTab } from '../components/RsBits.tsx';
 import { AiAfter, AiTag, KeepDates, StageMark } from '../components/UpdateBits.tsx';
 import { typeInfo } from '../content.ts';
 import { fileStatus, type OptionalKey } from '../data/load.ts';
@@ -22,7 +21,7 @@ import { amountLabel, briefHeading, briefQuestion, grantCounts, homeAgenda, proj
 import { localBoxId } from '../lib/nav.ts';
 import { count } from '../lib/projects.ts';
 import { plainSearchArg } from '../lib/search/arg.ts';
-import { aiWritten, callDetail, callState, isHttps, pickByTheme, resolveBriefing, safeLinks, updateStage } from '../lib/updates.ts';
+import { aiWritten, callDetail, callState, pickByTheme, resolveBriefing, safeLinks, updateStage } from '../lib/updates.ts';
 import { changeMeta, hasWatches } from '../lib/watch.ts';
 import { useApp, useUi } from '../state/context.ts';
 import { routeHref, textArg } from '../state/route.ts';
@@ -33,21 +32,6 @@ import '../styles/home.css';
 const metaLine = (parts: (string | null | undefined)[]): string => parts.filter(Boolean).join(' ・ ');
 
 const HOME_Q = localBoxId('home') ?? 'homeQ';
-
-/**
- * 出典へのリンク（新しいタブで開く）。共通の出典リンクと同じ形に、
- * 新しいタブで開くことを読み上げで伝えることばを足したもの。https でなければ出さない
- */
-function SrcOut({ name, url }: { name: string; url: string | null | undefined }) {
-  if (!isHttps(url)) return null;
-  return (
-    <a className="srcl" href={url} target="_blank" rel="noopener">
-      {name}
-      <Ic name="ext" />
-      <NewTab />
-    </a>
-  );
-}
 
 export function HomeView() {
   const { store, model } = useApp();
@@ -184,9 +168,9 @@ function MoneyBlock() {
       {(bar.sources.total || bar.sources.change) && (
         <p className="hm-src">
           <span className="hm-src-l">出典</span>
-          {bar.sources.total && <SrcOut name={fy.srcChip} url={bar.sources.total.url} />}
+          {bar.sources.total && <SrcLink link={{ name: fy.srcChip, url: bar.sources.total.url }} />}
           {bar.change && bar.sources.change && bar.sources.change.id !== bar.sources.total?.id && (
-            <SrcOut name={`前年度との比較：${shortSourceName(bar.sources.change.name)}`} url={bar.sources.change.url} />
+            <SrcLink link={{ name: `前年度との比較：${shortSourceName(bar.sources.change.name)}`, url: bar.sources.change.url }} />
           )}
         </p>
       )}
@@ -539,7 +523,7 @@ function ProjectsFigure({ record }: { record: RunRecords['datasets'] }) {
         <a className="lnk fig-go" href={routeHref('projects')}>
           事業と支出先を見る
         </a>
-        {RS_CREDIT && <SrcOut name="出典：行政事業レビュー" url={RS_CREDIT.url} />}
+        {RS_CREDIT && <SrcLink link={{ name: '出典：行政事業レビュー', url: RS_CREDIT.url }} />}
       </p>
     </section>
   );
@@ -586,7 +570,7 @@ function GrantsFigure({ today }: { today: string }) {
         <button className="lnk fig-go" type="button" onClick={() => store.setFindMode('jgrants')}>
           受付中の補助金を見る
         </button>
-        <SrcOut name="出典：Jグランツ" url={JGRANTS_PORTAL} />
+        <SrcLink link={{ name: '出典：Jグランツ', url: JGRANTS_PORTAL }} />
       </p>
     </section>
   );

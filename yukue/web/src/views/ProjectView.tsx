@@ -548,10 +548,11 @@ interface ListProps {
 function PayeeList({ title, note, groups, ...list }: ListProps & { title: string; note?: string; groups: PayeeGroup[] }) {
   return (
     <div className="pj-pl">
-      <h3 className="pj-pl-h">
-        {title}
-        <small>{`${count(groups.length)}先`}</small>
-      </h3>
+      {/* 見出し（h3）の名前は題だけ。何先かは、見出しの横に小さく（節の見出しの SecHead と同じ決まり） */}
+      <div className="pj-pl-hw">
+        <h3 className="pj-pl-h">{title}</h3>
+        <span className="pj-pl-n">{`${count(groups.length)}先`}</span>
+      </div>
       {note && <p className="cap">{note}</p>}
       <ul className="pj-pgs">
         {groups.map(g => (
