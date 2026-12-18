@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join, relative } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import type { Briefing, JGrantsFile, RunReport, SourceStatus, UpdateItem, UpdatesFile } from '../../shared/types.ts';
+import type { Briefing, JGrantsFile, MattersFile, RunReport, SourceStatus, UpdateItem, UpdatesFile } from '../../shared/types.ts';
 import { stageOf } from '../src/classify.ts';
 import { cabinetMismatches, kakugiToItems, parseKakugiMeeting } from '../src/sources/kakugi.ts';
 import { entriesToItems } from '../src/sources/rss.ts';
@@ -319,6 +319,25 @@ test('分類の当て直し：成立・公布した議案で、題が「…法�
   assert.deepEqual(reclassify(r.items, classifyDefs()).changed, [], '2回目は、もう変わるものがない');
 });
 
+test('分類の当て直し：議員が提出した法案（衆法・参法）の項目を、前の並び（閣議決定のある並び）から提出で始まる並びに置き直す。AIが整えた項目も。閣法はそのまま', () => {
+  const member = item({ id: 'gian:san-222-3', sourceId: 'shugiin', type: 'tax', title: '〇〇の負担の軽減のために講ずべき措置に関する法律案', stage: stageOf('tax', 3, '参議院議了'), summary: '参議院議員提出の法案です。11月11日に提出、12月14日に参議院で否決されました。いまの状況は「参議院議了」です。' });
+  const law = item({ id: 'gian:shu-222-4', sourceId: 'shugiin', type: 'law', title: '〇〇法の一部を改正する法律', stage: stageOf('law', 3, '成立'), summary: '衆議院議員提出の法案です。11月25日に提出、11月26日に衆議院で可決、12月11日に参議院で可決されました。' });
+  const ai = item({ id: 'gian:shu-222-5', sourceId: 'shugiin', type: 'law', title: 'やさしい題', originalTitle: '〇〇法案', enriched: 'ai', stage: stageOf('law', 2, '参議院で審議中') });
+  const cabinet = item({ id: 'gian:kaku-222-1', sourceId: 'shugiin', type: 'tax', title: '消費税法の一部を改正する法律案', stage: stageOf('tax', 3, '参議院で審議中') });
+  const r = reclassify([member, law, ai, cabinet], classifyDefs());
+  assert.deepEqual(r.changed.map(i => i.id), ['gian:san-222-3', 'gian:shu-222-4', 'gian:shu-222-5']);
+  assert.deepEqual(r.items.map(i => i.stage), [
+    { steps: ['国会審議', '成立', '施行'], index: 0, label: '参議院議了' },
+    { steps: ['国会審議', '成立', '公布', '施行'], index: 1, label: '成立' },
+    { steps: ['国会審議', '成立', '公布', '施行'], index: 0, label: '参議院で審議中' },
+    cabinet.stage
+  ]);
+  assert.deepEqual(r.items[0], { ...member, stage: r.items[0].stage }, '段階の並びのほかは変えない');
+  assert.deepEqual([r.items[2].title, r.items[2].enriched], ['やさしい題', 'ai'], 'AIが整えた題には触らない');
+  assert.equal(r.items[3], cabinet);
+  assert.deepEqual(reclassify(r.items, classifyDefs()).changed, [], '2回目は、もう変わるものがない');
+});
+
 test('reclassify：通信をせずに一覧へ当て直し、--dry-run では書き出さない', () => {
   const latest: UpdatesFile = { generatedAt: '2026-11-24T22:00:00.000Z', items: [item({ id: 'soumu:a', title: '情報通信審議会の公募委員の募集について', type: 'grant', theme: 'industry', stage: stageOf('grant', 1), importance: 44 })] };
   const dry = runCli(['reclassify', '--dry-run'], undefined, {}, latest);
@@ -436,7 +455,8 @@ test('reclassify：人が書いた動きの陰の法案（state/gian.json）と�
   const check = run('--check');
   assert.equal(check.status, 1, check.stdout + check.stderr);
   assert.match(check.stdout, /議案の記録（state\/gian\.json）の項目を、いまの分類と書き方に   消費税の法律案/);
-  assert.match(check.stdout, /案件の一覧（matters\.json）で、2件の説明が変わります/);
+  assert.match(check.stdout, /案件の説明を、いまの決まりに   消費税の法律案/);
+  assert.match(check.stdout, /案件の一覧（matters\.json）で、2件が変わります/);
   assert.deepEqual(JSON.parse(readFileSync(join(setup.dir, 'matters.json'), 'utf8')), matters, '--check では書き出さない');
   assert.equal(run().status, 0);
   const g = JSON.parse(readFileSync(join(setup.dir, 'state/gian.json'), 'utf8'));
@@ -445,7 +465,34 @@ test('reclassify：人が書いた動きの陰の法案（state/gian.json）と�
   assert.deepEqual(written, { ...matters, items: [{ ...billMatter, summary: NEW }, { ...handMatter, summary: def.summary, qa: def.qa }] }, '説明のほかは変えない。作成日時も進めない');
   const after = run('--check');
   assert.equal(after.status, 0, after.stdout + after.stderr);
-  assert.match(after.stdout, /案件の説明も、いまの書き方です/);
+  assert.match(after.stdout, /案件の一覧も、いまの書き方と決まりのとおりです/);
+});
+
+test('reclassify：議員が提出した法案の項目と案件の段階の並び、案件の止まった印をそろえ、案件ごとに変わった欄を言う', () => {
+  const OLD_TAX = ['要望', '与党大綱', '閣議決定', '国会審議', '成立', '施行'];
+  const MEMBER_TAX = ['国会審議', '成立', '施行'];
+  const SUMMARY = '参議院議員提出の法案です。11月11日に提出、12月14日に参議院で否決されました。いまの状況は「参議院議了」です。';
+  const it = item({ id: 'gian:san-222-3', sourceId: 'shugiin', type: 'tax', date: '2026-12-14', ministry: '参議院議員提出の法案', title: '負担の軽減のための法律案', stage: { steps: OLD_TAX, index: 3, label: '参議院議了' }, summary: SUMMARY });
+  const setup = runCli(['reclassify', '--check'], undefined, {}, { generatedAt: '2026-12-16T22:00:00.000Z', items: [it] });
+  mkdirSync(join(setup.dir, 'state'), { recursive: true });
+  writeFileSync(join(setup.dir, 'state/gian.json'), JSON.stringify({ 'gian:san-222-3': { status: '参議院議了', events: [{ date: '2026-11-11', at: 3, text: '提出' }, { date: '2026-12-14', at: 3, text: '参議院で否決' }] } }));
+  const matter = { id: it.id, title: it.title, type: 'tax', theme: 'other', steps: MEMBER_TAX, cur: 0, summary: SUMMARY, events: [{ date: '2026-11-11', at: 0, text: '提出' }, { date: '2026-12-14', at: 0, text: '参議院で否決' }], links: it.links, updateIds: [it.id], origin: 'bill', updatedAt: '2026-12-14' };
+  const old = { ...matter, steps: OLD_TAX, cur: 3, events: matter.events.map(e => ({ ...e, at: 3 })), id: 'gian:san-222-2', title: '税率を引き下げる法律案' };
+  writeFileSync(join(setup.dir, 'matters.json'), JSON.stringify({ generatedAt: '2026-12-16T22:00:00.000Z', items: [matter, old] }));
+  const run = (...args: string[]) => spawnSync(process.execPath, [CLI, 'reclassify', ...args], { encoding: 'utf8', env: { ...process.env, YUKUE_DATA_DIR: setup.dir } });
+  const check = run('--check');
+  assert.equal(check.status, 1, check.stdout + check.stderr);
+  assert.match(check.stdout, /tax\/other\/参議院議了 \d+ {2}→ {2}（分類は同じ。段階の並びを、いまの決まりに） {3}負担の軽減のための法律案/, '項目は、段階の並びが変わったと言う（説明を書き直したとは言わない）');
+  assert.match(check.stdout, /案件の止まった印を、いまの決まりに（止まった印は「参議院議了」） {3}負担の軽減のための法律案/);
+  assert.match(check.stdout, /案件の段階の並び・出来事の段階を、いまの決まりに {3}税率を引き下げる法律案/, '記録の無い議案の印には触らない');
+  assert.doesNotMatch(check.stdout, /案件の説明/);
+  assert.equal(run().status, 0);
+  const written = JSON.parse(readFileSync(join(setup.dir, 'matters.json'), 'utf8')) as MattersFile;
+  assert.deepEqual(written.items, [{ ...matter, stop: '参議院議了' }, { ...old, steps: MEMBER_TAX, cur: 0, events: matter.events }]);
+  const list = JSON.parse(readFileSync(join(setup.dir, 'updates/latest.json'), 'utf8')) as UpdatesFile;
+  assert.deepEqual(list.items[0].stage, { steps: MEMBER_TAX, index: 0, label: '参議院議了' });
+  const after = run('--check');
+  assert.equal(after.status, 0, after.stdout + after.stderr);
 });
 
 test('fill-kakugi：保存した閣議案件に、写しのページから欄と印を書き入れ（通信しない）、reclassify で配った資料を「資料として配布」に戻す', () => {

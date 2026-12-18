@@ -29,6 +29,7 @@
  *   ・金額：図のラベル・説明の欄の大きな金額・表の金額の列が、公表の正確な金額（exact.oku）を億円に四捨五入したもの（1兆円からは兆円の小数1桁）。
  *     0.01兆円に丸めた v からは出さない（雇用・労災は 500億円 ではなく 456億円）
  *   ・「サンプル」ということばを出さない
+ *   ・関連する動きの行の段階の印：政策の動きの行と同じ印とことば（審議が止まった法案の動きは、止まったことを記録した出来事の文「衆議院で否決」）
  * そのほか：事業のデータが無いとき・読み込めないとき（もう一度読み込む）、動きを減らす設定（直接のアドレスや「内訳を見る」でもすぐに動く。
  *          ここだけは書体を届かせずに測る）、
  *          390px での最初の画面の文字数と、ページの高さ（画面いくつ分か）を表に出す。
@@ -1227,6 +1228,84 @@ async function run() {
     check(where, 'この確かめのあいだ、書体は届いていない（代わりの書体のまま）', faces === 0, { faces, fontCss });
     check(where, 'コンソールのエラーがない', errors.length === 0, errors.slice(0, 5));
     await context.close();
+  }
+
+  // 関連する動きの行の段階の印：政策の動きの行と同じ印とことば（lib/updates.ts の updateStage。動きが属する案件を渡す）。
+  // 審議が止まった法案（否決・審議未了・本院議了・参議院議了・議決不要など：docs/derive.md）の動きを、この確かめの中だけ、ある使いみちの分野の、きょうの日付・重要度100の動きにして、
+  // 関連する動きに出す。行のことば（.sg-w）は、政策の動きの行のことばと同じで、止まったことを記録した出来事の文（「衆議院で否決」）。
+  // 見る法案は、決まった番号ではなく、そのときのデータから選ぶ（止まった印 stop のあるものを先に）
+  {
+    const STOPPED = /撤回|未了|否決|廃案|本院議了|参議院議了|議決不要/;
+    const latest = await getJson('updates/latest.json');
+    const matters = await getJson('matters.json').catch(() => null);
+    /** 審議が止まった案件の、状態のことばと、止まったことを記録した出来事の番号（止まった印 stop があればそれ。無ければ、いちばん新しい出来事の文の中のことば） */
+    const stopOf = m => {
+      const byNewest = m.events.map((e, idx) => ({ e, idx })).sort((a, b) => (a.e.date < b.e.date ? 1 : a.e.date > b.e.date ? -1 : b.idx - a.idx));
+      const label = (m.stop || '').trim();
+      if (label) {
+        const hit = byNewest.find(({ e }) => STOPPED.test(e.text || ''));
+        return { label, idx: hit ? hit.idx : null };
+      }
+      const top = byNewest[0];
+      const hit = top ? STOPPED.exec(top.e.text || '') : null;
+      return hit ? { label: hit[0], idx: top.idx } : null;
+    };
+    const upOf = id => latest.items.find(x => x.id === id && !x.noise && x.stage && x.stage.steps && x.stage.steps.length);
+    const items = matters ? matters.items : [];
+    const candidates = items.filter(x => /^gian:/.test(x.id) && stopOf(x) && stopOf(x).idx != null && upOf(x.id));
+    const m = candidates.find(x => (x.stop || '').trim()) || candidates[0];
+    const use = budget.use.find(x => x.theme);
+    if (!m || !use) {
+      const why = !m ? '実データ（matters.json）に、動きのある、審議が止まった法案が無い' : '予算のデータに、分野の付いた使いみちが無い';
+      console.log(`  見ない  関連する動きの行の、審議が止まった法案のことば（${why}）`);
+      report.push(`見なかった確かめ：関連する動きの行の、審議が止まった法案のことば（${why}）`);
+    } else {
+      const u = upOf(m.id);
+      const s = stopOf(m);
+      const e = s.idx != null ? m.events[s.idx] : null;
+      const at = Math.min(u.stage.steps.length - 1, Math.max(0, Math.round(u.stage.index)));
+      // 止まったことを記録した出来事が、動きのいまの段階と同じ名前の段階にあれば、ことばはその出来事の文
+      const wantWord = e && STOPPED.test(u.stage.label || '') && m.steps[e.at] === u.stage.steps[at] ? e.text : null;
+      const day = new Date(Date.now() + 9 * 3600 * 1000).toISOString().slice(0, 10);
+      for (const [width, scheme] of [
+        [390, 'light'],
+        [1440, 'dark']
+      ]) {
+        const where = `関連する動きの段階の印/${width}/${scheme}`;
+        console.log(`== ${where} ==`);
+        const { context, page, errors } = await newPage(browser, { viewport: { width, height: width <= 600 ? 844 : 900 }, colorScheme: scheme }, async (route, url) => {
+          if (!url.endsWith('/data/updates/latest.json')) return route.continue();
+          const res = await route.fetch();
+          const j = await res.json();
+          j.items = j.items.map(x => (x.id === m.id ? { ...x, theme: use.theme, date: day, importance: 100 } : x));
+          return route.fulfill({ response: res, json: j });
+        });
+        await arrive(page, 'flow/' + use.id);
+        await page.waitForSelector('#v-flow .detail .d-sub:has-text("関連する動き") ~ button.d-link', { timeout: 15000 }).catch(() => undefined);
+        const rows = await page.locator('#v-flow .detail .d-sub:has-text("関連する動き") ~ button.d-link').evaluateAll(bs =>
+          bs.map(b => ({
+            t: b.querySelector('.d-link-t').firstChild.textContent,
+            word: (b.querySelector('.d-link-m .sg .sg-w') || {}).textContent || '',
+            dots: b.querySelectorAll('.d-link-m .sg .sg-d i').length,
+            m: b.querySelector('.d-link-m').textContent
+          }))
+        );
+        const row = rows.find(r => r.t === u.title);
+        check(where, 'はみ出さない：関連する動きの行の段階の印', (await layoutProblems(page)).length === 0, await layoutProblems(page));
+        // 同じ動きの、政策の動きの行の印
+        await page.goto(BASE + '#updates/' + encodeURIComponent(m.id));
+        await page.waitForSelector(`[id="up-${m.id}"] .up-stage .sg`, { timeout: 15000 }).catch(() => undefined);
+        const upWord = (await page.locator(`[id="up-${m.id}"] .up-stage .sg .sg-w`).allTextContents())[0] || '';
+        check(
+          where,
+          `関連する動きの行（${m.id}）の段階のことばと点は、政策の動きの行と同じ（審議が止まった法案は「${wantWord || '止まったことを記録した出来事'}」）`,
+          !!row && !!upWord && row.word === upWord && row.dots === u.stage.steps.length && (!wantWord || row.word === wantWord),
+          { row, rows: rows.map(r => r.t), upWord, wantWord }
+        );
+        check(where, 'コンソールのエラーがない', errors.length === 0, errors.slice(0, 5));
+        await context.close();
+      }
+    }
   }
 
   // 代わりの書体：書体のスタイルシートを空で答え（書体は1つも届かない）、320px と 1440px で、はみ出しの見回りをもう一度。

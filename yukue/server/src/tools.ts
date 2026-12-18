@@ -465,26 +465,63 @@ function stageFields(u: UpdateItem, today: string): Record<string, string | numb
 }
 
 /**
+ * 審議が止まった（もう動かない）法案の審議状況のことば（撤回・審議未了・否決・廃案・本院議了・参議院議了・議決不要。閉会中審査は入れない）。
+ * 収集システム（collector/src/derive/matters.ts の STOPPED）・画面（web/src/lib/updates.ts の STOPPED）と同じ並び（そろっていることはテストで確かめる）
+ */
+export const STOPPED = /撤回|未了|否決|廃案|本院議了|参議院議了|議決不要/;
+
+type MatterStopNow = { label: string; event: Matter['events'][number] | null };
+
+/**
+ * 審議が止まった案件なら、止まった状態のことば（label）と、止まったことを記録した出来事（event：文に止まったことばのある、いちばん新しい出来事）。
+ * ことばは、収集システムが付けた止まった印（Matter.stop。一覧の審議状況「参議院議了」）。印が無ければ、国会の議案の案件と同じIDの動きの
+ * 段階の呼び名（収集システムが印を付けるのと同じ、一覧の審議状況）。それも無い前のファイルでは、いちばん新しい出来事の文の中のことば
+ * （画面の matterStop と同じ）。動いている案件は null
+ */
+function matterStop(data: DataStore, m: Matter): MatterStopNow | null {
+  const byNewest = m.events.map((e, idx) => ({ e, idx })).sort((a, b) => (a.e.date < b.e.date ? 1 : a.e.date > b.e.date ? -1 : b.idx - a.idx));
+  const recorded = byNewest.find(({ e }) => STOPPED.test(e.text))?.e ?? null;
+  const mark = m.stop?.trim();
+  if (mark) return { label: mark, event: recorded };
+  const own = m.origin === 'bill' ? data.updates()?.byId.get(m.id)?.stage?.label.trim() : undefined;
+  if (own && STOPPED.test(own)) return { label: own, event: recorded };
+  const top = byNewest[0];
+  const hit = top ? STOPPED.exec(top.e.text) : null;
+  return top && hit ? { label: hit[0], event: top.e } : null;
+}
+
+/** 審議が止まった案件の返し方：審議状況のことばと、止まったことを記録した出来事。この先のことは言わない（記録に無い） */
+const stoppedOut = (s: MatterStopNow) => ({
+  status: s.label,
+  ...(s.event ? { date: s.event.date, event: s.event.text } : {}),
+  note: `審議が止まった法案です（審議状況「${s.label}」）。記録にあるのはここまでで、次の段階や時期は、記録からは言えません。`
+});
+
+/**
  * 案件のいまの段階。画面と同じ読み方とことば（web/src/lib/updates.ts の matterStage）：cur は、着いた段階のうち、いちばん先のもの。
  * cur より先の段階に出来事があれば、そのうちいちばん先の段階へ向けて進めているところ（toward。まだ着いていない）。
  * ことば（word）は、立っている段階の、案件の動き（案件と同じIDの動きと、ひも付いた動き）の段階の呼び名のうち、いちばん新しいもの
- * （「政府案を編成中」「参議院で審議中」）。無ければ段階の名前で、進めている段階なら「…に向けて進行中」（着いたように読ませない）
+ * （「政府案を編成中」「参議院で審議中」）。無ければ段階の名前で、進めている段階なら「…に向けて進行中」（着いたように読ませない）。
+ * 審議が止まった案件（stop：matterStop）は、先の段階へ進めているところとしては読まず、止まった段階のことばは、止まったことを記録した出来事の文
+ * （「参議院で否決」。審議状況の「参議院議了」は stop で返す）
  */
-function matterNow(data: DataStore, m: Matter): { word: string | null; reached: number; toward: number | null } {
+function matterNow(data: DataStore, m: Matter): { word: string | null; reached: number; toward: number | null; stop: MatterStopNow | null } {
   const n = m.steps.length;
-  if (!n) return { word: null, reached: 0, toward: null };
+  if (!n) return { word: null, reached: 0, toward: null, stop: null };
   const reached = Math.min(n - 1, Math.max(0, Math.round(Number.isFinite(m.cur) ? m.cur : 0)));
-  const ahead = m.events.filter(e => Number.isInteger(e.at) && e.at > reached && e.at < n).map(e => e.at);
+  const stop = matterStop(data, m);
+  const ahead = stop ? [] : m.events.filter(e => Number.isInteger(e.at) && e.at > reached && e.at < n).map(e => e.at);
   const toward = ahead.length ? Math.max(...ahead) : null;
   const at = toward ?? reached;
   const up = data.updates();
+  // 動きの段階は、名前で引く（議員が提出した法案のように、案件の段階の並びを置き直したあとも、前の並びのままの動きの呼び名を引けるように）
   const own = [m.id, ...m.updateIds]
     .map(id => up?.byId.get(id))
-    .filter((u): u is UpdateItem => !!u?.stage && u.stage.index === at && u.stage.steps[at] === m.steps[at])
+    .filter((u): u is UpdateItem => !!u?.stage && u.stage.steps[u.stage.index] === m.steps[at])
     .sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0))[0];
   const step = stepName(m.steps[at]) ?? '';
-  const label = own?.stage ? (stepName(own.stage.label.trim() || step) ?? step) : step;
-  return { word: toward != null && label === step ? `${step}に向けて進行中` : label, reached, toward };
+  const label = stop?.event && stop.event.at === at ? stop.event.text : own?.stage ? (stepName(own.stage.label.trim() || step) ?? step) : step;
+  return { word: toward != null && label === step ? `${step}に向けて進行中` : label, reached, toward, stop };
 }
 
 /** 案件のいまの段階が公募・意見募集のとき、その段階の動き（案件と同じIDの動き、ひも付いた動き）の締切から決めた、きょうの状態 */
@@ -529,7 +566,8 @@ function matterLite(data: DataStore, m: Matter, today: string) {
     ...matterCall(data, m, today),
     progress: `${now.reached + 1}/${m.steps.length}`,
     updatedAt: m.updatedAt,
-    ...(m.next ? { next: { what: m.next.what, when: m.next.when } } : {}),
+    // 審議が止まった案件は、止まった記録だけ（次の節目は言わない）
+    ...(now.stop ? { stopped: stoppedOut(now.stop) } : m.next ? { next: { what: m.next.what, when: m.next.when } } : {}),
     openPoints: m.open?.length ?? 0,
     ...(m.top ? { active: true } : {})
   };
@@ -1060,7 +1098,12 @@ const getMatter = tool({
         ...(p.due ? { due: p.due } : {}),
         writtenBy: p.by === 'ai' ? 'AI' : '人'
       })),
-      ...(m.next ? { next: { what: m.next.what, when: m.next.when, stage: stepName(m.steps[m.next.at]), ...(m.next.note ? { note: m.next.note } : {}) } } : {}),
+      // 審議が止まった案件は、審議状況と止まったことを記録した出来事だけ。次の節目は返さない（記録に無い先のことを言わない）
+      ...(now.stop
+        ? { stopped: stoppedOut(now.stop) }
+        : m.next
+          ? { next: { what: m.next.what, when: m.next.when, stage: stepName(m.steps[m.next.at]), ...(m.next.note ? { note: m.next.note } : {}) } }
+          : {}),
       updatedAt: m.updatedAt,
       relatedUpdates: related,
       links: m.links,

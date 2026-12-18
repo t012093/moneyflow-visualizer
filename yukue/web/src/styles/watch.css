@@ -35,3 +35,10 @@
 @media (max-width:759.98px),(pointer:coarse){
   .w-miss .mini{min-height:44px;padding:0 12px}
 }
+
+/*
+ * 審議が止まった案件の段階の線（views/WatchView.tsx の StageTrack）：止まった段階より先の段階（.stp）は、これから進む道としては描かない。
+ * 前の段階とつなぐ線を引かず（線は止まった段階の点で終わる）、点は点線の輪。styles.css の .life の決まりより強くするため、.wm から書く
+ */
+.wm .life li.stp::before{display:none}
+.wm .life li.stp::after{border-style:dashed}

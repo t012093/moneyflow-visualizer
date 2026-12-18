@@ -758,7 +758,9 @@ function cleanMatter(v: unknown): Matter | null {
     updateIds: Array.isArray(v.updateIds) ? [...new Set(v.updateIds.filter((x): x is string => isStr(x) && !!x))] : [],
     origin: v.origin === 'bill' ? 'bill' : 'curated',
     top: v.top === true ? true : undefined,
-    updatedAt: isStr(v.updatedAt) && YMD.test(v.updatedAt) ? v.updatedAt : latest
+    updatedAt: isStr(v.updatedAt) && YMD.test(v.updatedAt) ? v.updatedAt : latest,
+    // 審議が止まった法案の、公式の審議状況のことば（収集システムが付ける。無ければ、画面は出来事の文から読む：lib/updates.ts の matterStop）
+    stop: optStr(v.stop)?.trim()
   };
 }
 

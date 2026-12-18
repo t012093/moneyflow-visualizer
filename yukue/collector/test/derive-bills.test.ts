@@ -2,10 +2,10 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import type { UpdateItem } from '../../shared/types.ts';
-import { stageOf } from '../src/classify.ts';
+import { MEMBER_STAGES, STAGES, stageOf } from '../src/classify.ts';
 import { rememberBills } from '../src/derive/run.ts';
 import { PoliteClient } from '../src/http.ts';
-import { billEventsFromSummary, billProgress, billSummaryAgain, billToItem, parseKeika, shugiinSource, type BillRow } from '../src/sources/shugiin.ts';
+import { billEventsFromSummary, billEventsOn, billProgress, billStageAgain, billSteps, billStepsAgain, billSummaryAgain, billToItem, parseKeika, shugiinSource, type BillRow } from '../src/sources/shugiin.ts';
 import type { BillState, CollectorState, Ctx } from '../src/sources/types.ts';
 import { mergeUpdates } from '../src/store.ts';
 
@@ -21,6 +21,8 @@ function item(over: Partial<UpdateItem> & { id: string }): UpdateItem {
     firstSeen: '2026-11-24T00:00:00.000Z', importance: 30, enriched: 'rules', ...over
   };
 }
+/** 収集システムが作った議案の項目 */
+const bill = (over: Partial<UpdateItem> & { id: string }) => item({ sourceId: 'shugiin', type: 'law', ministry: '衆議院議員提出の法案', ...over });
 
 test('議案の出来事：公布された法律。提出・付託・各院の議決・成立・公布を、段階の線の上に置く', () => {
   const keika = parseKeika(sjis('shugiin-keika-promulgated.html'));
@@ -47,6 +49,47 @@ test('議案の出来事：税の法案は、税の段階の並び（国会審�
     ['2026-11-06', 3, '衆議院で可決'],
     ['2026-11-11', 3, '参議院の消費税・支援金法案に関する特別委員会に付託']
   ]);
+});
+
+test('議案の段階：議員が提出した法案（衆法・参法）は閣議を通らないので、提出（国会審議）から始まる並び。内閣が提出した法案（閣法）は種類ごとの並び', () => {
+  const promulgated = parseKeika(sjis('shugiin-keika-promulgated.html'));
+  const pending = parseKeika(sjis('shugiin-keika-pending.html'));
+  for (const kind of ['衆法', '参法']) {
+    const law = billProgress(row({ kind, no: '9', title: promulgated['議案件名'], status: '成立' }), promulgated, NOW);
+    assert.deepEqual([law.item.stage?.steps, law.item.stage?.index, law.item.stage?.label], [MEMBER_STAGES.law, 2, '公布'], `${kind}：公布した法律`);
+    assert.ok(!law.item.stage?.steps.includes('閣議決定'));
+    assert.deepEqual(law.events.map(e => [e.at, e.text]), [[0, '提出'], [0, '衆議院の厚生労働委員会に付託'], [0, '衆議院で可決'], [0, '参議院の厚生労働委員会に付託'], [1, '参議院で可決し、成立'], [2, '公布（法律第88号）']]);
+    const tax = billProgress(row({ kind, title: pending['議案件名'], status: '参議院で審議中' }), pending, NOW);
+    assert.deepEqual([tax.item.type, tax.item.stage?.steps, tax.item.stage?.index], ['tax', MEMBER_STAGES.tax, 0], `${kind}：審議中の税の法案`);
+    assert.ok(tax.events.every(e => e.at === 0));
+    const passed = billProgress(row({ kind, no: '9', title: promulgated['議案件名'], status: '成立' }), pending, NOW);
+    assert.deepEqual([passed.item.stage?.steps[passed.item.stage.index], passed.item.stage?.index], ['成立', 1], `${kind}：公布の日がまだない成立した法案`);
+    const rejected = billProgress(row({ kind, title: '〇〇法の一部を改正する法律案', status: '本院議了' }), { 衆議院議案受理年月日: '令和 8年10月 9日', '衆議院審議終了年月日／衆議院審議結果': '令和 8年11月 6日／否決' }, NOW);
+    assert.deepEqual([rejected.item.stage?.steps[rejected.item.stage.index], rejected.item.stage?.label], ['国会審議', '本院議了'], `${kind}：否決された法案`);
+  }
+  // 閣法は、いままでどおり（閣議決定のある並び）
+  const cabinet = billProgress(row({ no: '9', title: promulgated['議案件名'], status: '成立' }), promulgated, NOW);
+  assert.deepEqual([cabinet.item.stage?.steps, cabinet.item.stage?.index], [STAGES.law, 4]);
+  const cabinetTax = billProgress(row({ title: pending['議案件名'], status: '参議院で審議中' }), pending, NOW);
+  assert.deepEqual([cabinetTax.item.stage?.steps, cabinetTax.item.stage?.index], [STAGES.tax, 3]);
+  assert.deepEqual([billSteps('shu', 'law'), billSteps('san', 'tax'), billSteps('kaku', 'law'), billSteps('etc', 'tax')], [MEMBER_STAGES.law, MEMBER_STAGES.tax, STAGES.law, STAGES.tax]);
+});
+
+test('議案の段階：前の並び（閣議決定のある並び）のまま保存した議員の法案は、段階の名前と出来事の文から、いまの並びに置き直す。閣法はそのまま', () => {
+  const old = bill({ id: 'gian:shu-222-2', stage: stageOf('law', 4, '公布'), summary: '衆議院議員提出の法案です。10月9日に提出、11月6日に衆議院で可決、11月13日に参議院で可決、11月20日に公布されました（法律第81号）。' });
+  assert.deepEqual(billStageAgain(old), { steps: MEMBER_STAGES.law, index: 2, label: '公布' });
+  // 要約の文から読み戻す出来事は、項目の並びの上に置き、案件を組み立てるときに、いまの並びへ置き直す
+  const told = billEventsFromSummary(old);
+  assert.deepEqual(told.map(e => [e.at, e.text]), [[2, '提出'], [2, '衆議院で可決'], [3, '参議院で可決し、成立'], [4, '公布（法律第81号）']]);
+  assert.deepEqual(billEventsOn(told, MEMBER_STAGES.law).map(e => [e.at, e.text]), [[0, '提出'], [0, '衆議院で可決'], [1, '参議院で可決し、成立'], [2, '公布（法律第81号）']]);
+  assert.deepEqual(billEventsFromSummary({ ...old, stage: billStageAgain(old) }).map(e => e.at), [0, 0, 1, 2], 'いまの並びの項目なら、その並びの上に');
+  const stopped = bill({ id: 'gian:shu-222-1', type: 'tax', stage: stageOf('tax', 3, '本院議了') });
+  assert.deepEqual(billStageAgain(stopped), { steps: MEMBER_STAGES.tax, index: 0, label: '本院議了' });
+  assert.equal(billStepsAgain('gian:shu-222-1', 'tax', MEMBER_STAGES.tax, 0), null, 'いまの並びなら変えない');
+  const cabinet = bill({ id: 'gian:kaku-222-14', stage: stageOf('law', 4, '公布') });
+  assert.equal(billStageAgain(cabinet), cabinet.stage, '閣法は変えない');
+  assert.deepEqual(billEventsOn([{ date: '2026-10-09', at: 2, text: '提出' }, { date: '2026-11-13', at: 3, text: '参議院で可決し、成立' }, { date: '2026-11-20', at: 4, text: '公布（法律第81号）' }], MEMBER_STAGES.law).map(e => e.at), [0, 1, 2]);
+  assert.deepEqual(billEventsOn([{ date: '2026-11-13', at: 3, text: '参議院で可決し、成立' }], MEMBER_STAGES.tax).map(e => e.at), [1]);
 });
 
 test('議案の出来事：記録する前に集めた法案は、収集システムが書いた要約の文から読み戻す', () => {

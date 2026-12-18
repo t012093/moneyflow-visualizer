@@ -239,6 +239,23 @@ test('AIの整形：結果を項目に反映する。定型と判定されたら
   assert.deepEqual([noisy.noise, noisy.stage, noisy.importance <= 15], [true, undefined, true]);
 });
 
+test('AIの整形：国会の議案の段階は、提出した者の種類の並び。議員が提出した法案は、種類が変わっても閣議決定のない並びのまま', () => {
+  const fields = { title: '題', summary: '要約です。', what: '何がです。', who: 'だれにです。', when: 'いつです。', theme: 'whole', importance: 80, noise: false } as const;
+  const member = item({ id: 'gian:shu-222-4', sourceId: 'shugiin', type: 'law', stage: { steps: ['国会審議', '成立', '公布', '施行'], index: 1, label: '成立' } });
+  const toTax = applyEnrichment(member, { ...fields, type: 'tax' });
+  assert.deepEqual(toTax.stage, { steps: ['国会審議', '成立', '施行'], index: 1, label: '成立' }, '税の並びでも、閣議決定・要望・与党大綱は無い');
+  assert.deepEqual(applyEnrichment(member, { ...fields, type: 'law' }).stage, member.stage, '種類が同じなら、そのまま');
+  // 前の並び（閣議決定のある並び）のまま保存した項目も、提出から始まる並びに
+  const old = item({ id: 'gian:san-222-3', sourceId: 'shugiin', type: 'tax', stage: stageOf('tax', 3, '参議院議了') });
+  assert.deepEqual(applyEnrichment(old, { ...fields, type: 'tax' }).stage, { steps: ['国会審議', '成立', '施行'], index: 0, label: '参議院議了' });
+  const promulgated = item({ id: 'gian:san-222-20', sourceId: 'shugiin', type: 'law', stage: { steps: ['国会審議', '成立', '公布', '施行'], index: 2, label: '公布' } });
+  assert.deepEqual(applyEnrichment(promulgated, { ...fields, type: 'tax' }).stage, { steps: ['国会審議', '成立', '施行'], index: 1, label: '公布' }, '公布の無い税の並びでは、公布は「成立」に');
+  // 内閣が提出した法案（閣法）は、種類ごとの並びの同じ名前の段階に
+  const cabinet = item({ id: 'gian:kaku-222-1', sourceId: 'shugiin', type: 'law', stage: stageOf('law', 2, '参議院で審議中') });
+  assert.deepEqual(applyEnrichment(cabinet, { ...fields, type: 'tax' }).stage, stageOf('tax', 3, '参議院で審議中'));
+  assert.equal(applyEnrichment(cabinet, { ...fields, type: 'news' }).stage, undefined, 'ニュースには段階が無い');
+});
+
 test('AIの整形：重要度の高い順に上限まで処理し、失敗した項目はそのまま残す', async () => {
   const pages: string[] = [];
   const http = new PoliteClient({

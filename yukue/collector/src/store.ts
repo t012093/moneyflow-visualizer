@@ -6,7 +6,7 @@ import { KEEP_DAYS, KEEP_DAYS_LOW, KEEP_DAYS_MID, KEEP_DAYS_NOISE, LATEST_LIMIT 
 import { rederiveGrantItem } from './sources/jgrants.ts';
 import { rederiveKakugiItem } from './sources/kakugi.ts';
 import { rederiveCaseItem } from './sources/pubcomment.ts';
-import { billSummaryAgain } from './sources/shugiin.ts';
+import { billStageAgain, billSummaryAgain } from './sources/shugiin.ts';
 import { classifyFor, type ClassifyDef, type KnownFailure } from './sources/rss.ts';
 import type { CollectorState } from './sources/types.ts';
 import { addDays, jstDate, lawName, plainKanji, plainRadical, plainStrings, RADICALS } from './text.ts';
@@ -379,11 +379,16 @@ const REDERIVE: Record<string, (item: UpdateItem) => UpdateItem | null> = {
 };
 
 /**
- * 国会の議案の項目。説明は、いまの書き方（です・ます）にする（billSummaryAgain。出来事といまの状態は、説明の文のまま）。
+ * 国会の議案の項目。段階は、提出した者の種類の並びに置き直す（議員が提出した法案は、閣議決定のない、提出から始まる並び：billStageAgain。
+ * 段階の名前と呼び名はそのまま。集めたときと同じ並び。前の並びのまま保存した項目も、これでそろう）。
+ * 説明は、いまの書き方（です・ます）にする（billSummaryAgain。出来事といまの状態は、説明の文のまま）。
  * 成立・公布したものは、題を法律の名前にする（集めたときと同じ決まり。
  * 成立を記録したあとは、経過が次に変わるまで読み直さないので、前の決まりで付けた題をここで直す）。AIや人が整えた題と説明には触らない
+ * （段階の並びは、AIが整えた項目も同じ決まり）
  */
-function rederiveBillItem(item: UpdateItem): UpdateItem {
+function rederiveBillItem(given: UpdateItem): UpdateItem {
+  const stage = billStageAgain(given);
+  const item = stage === given.stage ? given : { ...given, stage };
   if (item.enriched !== 'rules') return item;
   const summary = billSummaryAgain(item.summary);
   const said = summary === item.summary ? item : { ...item, summary };

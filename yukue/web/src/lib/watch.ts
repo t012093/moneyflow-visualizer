@@ -6,12 +6,12 @@
  */
 import { AUD, KIND, PREFS, isThemeId } from '../content.ts';
 import type { Audience, JGrant, Matter, Program, ThemeId, UpdateItem } from '../types.ts';
-import { dayLabel, daysBetween, jstDayOf, leftText, parseYmd } from './dates.ts';
+import { dayLabel, daysBetween, eventDateLabel, jstDayOf, leftText, parseYmd } from './dates.ts';
 import { cutNextText, cutoffOf, cutPastText, deadlineTime } from './find.ts';
 import { fmtYen } from './format.ts';
 import { areaParts } from './jgrants.ts';
-import { isMoving, nextStepName, stoppedWord } from './matters.ts';
-import { aiWritten, isHttps, matterStageWord, matterStepName, stepLabel, type AiSpot } from './updates.ts';
+import { isMoving, nextStepName } from './matters.ts';
+import { aiWritten, isHttps, matterStageWord, matterStepName, matterStop, stepLabel, type AiSpot } from './updates.ts';
 
 /* ---------- 保存する形 ---------- */
 
@@ -1662,7 +1662,8 @@ export function summarizeWatch(w: WatchState, index: WatchIndex, deps: WatchDeps
         return { date: d.date, text: `${d.title}の締切`, of: leftText(d.left), kind: 'deadline', target, ...aiOf(d.ai && d.title) };
       }),
     ...matters.flatMap(({ m }): UpcomingRow[] => {
-      if (!m) return [];
+      // 審議が止まった案件には、次の節目も次の段階も無い（stoppedNote）
+      if (!m || matterStop(m)) return [];
       const ai = aiOf(false, matterAiOf(m) && m.title);
       if (m.next) return [{ date: null, text: m.next.what, of: `${m.title} ・ ${m.next.when}`, kind: 'matter', target: 'wm-' + m.id, ...ai }];
       const nx = nextStepName(m);
@@ -1674,8 +1675,53 @@ export function summarizeWatch(w: WatchState, index: WatchIndex, deps: WatchDeps
   return { seenDay, matters, conds, deadlines, changes: ordered, upcoming };
 }
 
-/** 案件が撤回・廃案になったときの説明（次の節目の欄） */
-export const stoppedNote = (m: Matter): string | null => {
-  const word = stoppedWord(m);
-  return word ? `この案件は「${word}」となり、この先の段階には進みません` : null;
+/**
+ * 出来事のことばのうち、「されました」を付けて言えるもの（収集システムの議案の説明の文と同じ：collector/src/sources/shugiin.ts の DONE_BY）。
+ * ほかのことば（「閉会中審査」「審議未了」など）には「となりました」
+ */
+const DONE_BY = /(?:提出|付託|可決|否決|修正|議決|公布)$/;
+
+/** 記録の日付（「11月6日」。きょうと年がちがえば年も。日の分からないものは「2026年6月」） */
+const recordDay = (d: string, today: string): string => {
+  const p = parseYmd(d);
+  return p ? `${today.slice(0, 4) === String(p.y) ? '' : `${p.y}年`}${p.m}月${p.d}日` : eventDateLabel(d, today);
 };
+
+/**
+ * 審議が止まった案件（lib/updates.ts の matterStop）の記録。撤回・廃案は、そのことば（end）。ほかの止まり方（否決・審議未了・本院議了など）は、
+ * 止まったことを記録した出来事とその日の文（told：「11月6日に衆議院で否決されました」。出来事の文が審議状況のことばと同じ・記録が無ければ null）と、
+ * 一覧の審議状況のことば（label：「本院議了」）。この先のことは言わない（記録だけ）。動いている案件は null
+ */
+export function stoppedRecord(m: Pick<Matter, 'stop' | 'events'>, today: string): { end: string } | { told: string | null; label: string } | null {
+  const stop = matterStop(m);
+  if (!stop) return null;
+  const end = /撤回|廃案/.exec(stop.label);
+  if (end) return { end: end[0] };
+  const e = stop.idx != null ? m.events[stop.idx] : null;
+  const told = e && e.text !== stop.label ? `${recordDay(e.date, today)}に${e.text}${DONE_BY.test(e.text) ? 'されました' : 'となりました'}` : null;
+  return { told, label: stop.label };
+}
+
+/**
+ * 審議が止まった案件の説明の文（かんたん応答の答え：chat/watch.ts）。撤回・廃案は「この案件は「撤回」となり、この先の段階には進みません」。
+ * ほかの止まり方は、記録だけ：「11月6日に衆議院で否決されました。いまの状況は「本院議了」です」（stoppedRecord）。動いている案件は null
+ */
+export const stoppedNote = (m: Pick<Matter, 'stop' | 'events'>, today: string): string | null => {
+  const r = stoppedRecord(m, today);
+  if (!r) return null;
+  if ('end' in r) return `この案件は「${r.end}」となり、この先の段階には進みません`;
+  return `${r.told ? `${r.told}。` : ''}いまの状況は「${r.label}」です`;
+};
+
+/**
+ * 審議が止まった案件の、ウォッチのカードの「審議の状況」の欄（次の節目の欄の代わり）に、文にせず形で出すもの：
+ * 止まったことを記録した出来事の日（date：「2026-12-14」、day：「12月14日」。記録が無ければ null）、一覧の審議状況のことば（label：止まった印「参議院議了」。
+ * 印の無い前のファイルでは出来事の文の中のことば「否決」）、その出来事の文（event：「参議院で否決」。審議状況のことばと同じ・記録が無ければ null）。
+ * 要約（内容の欄）が同じことを文で言うので、文はくり返さない。この先のことは言わない（記録だけ）。動いている案件は null
+ */
+export function stoppedState(m: Pick<Matter, 'stop' | 'events'>, today: string): { date: string | null; day: string | null; label: string; event: string | null } | null {
+  const stop = matterStop(m);
+  if (!stop) return null;
+  const e = stop.idx != null ? m.events[stop.idx] : null;
+  return { date: e?.date ?? null, day: e ? recordDay(e.date, today) : null, label: stop.label, event: e && e.text !== stop.label ? e.text : null };
+}

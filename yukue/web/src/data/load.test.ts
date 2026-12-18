@@ -256,6 +256,21 @@ describe('案件（matters.json）', () => {
     expect(m?.next).toEqual({ at: 3, when: '日程は未定', s: '日程未定', what: '参議院での採決', note: undefined });
   });
 
+  it('審議が止まった法案の止まった印（stop：公式の審議状況のことば）を渡す。無い・空・文字でない印は、無いものとする（画面は出来事の文から読む）', () => {
+    const MEMBER = ['国会審議', '成立', '公布', '施行'];
+    const stopped = { ...good, id: 'gian:san-222-8', steps: MEMBER, cur: 0, top: undefined, next: undefined, events: [{ date: '2026-11-24', at: 0, text: '提出' }, { date: '2026-12-14', at: 0, text: '参議院で否決' }], stop: '参議院議了' };
+    const file = cleanMatters({
+      items: [stopped, { ...stopped, id: 'gian:san-222-2', stop: ' 議決不要 ' }, { ...good, id: 'a' }, { ...good, id: 'b', stop: '  ' }, { ...good, id: 'c', stop: 1 }]
+    });
+    expect(file?.items.map(m => [m.id, m.stop])).toEqual([
+      ['gian:san-222-8', '参議院議了'],
+      ['gian:san-222-2', '議決不要'],
+      ['a', undefined],
+      ['b', undefined],
+      ['c', undefined]
+    ]);
+  });
+
   it('こわれた案件は捨て、同じIDは最初のものを使う。知らない種類は「制度」、知らない分野は「その他」', () => {
     const file = cleanMatters({
       items: [

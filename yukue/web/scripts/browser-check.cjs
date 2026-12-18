@@ -191,9 +191,28 @@ function pickByTheme(items, theme, count, today, days = 14) {
   return [...recent, ...pool.filter(u => age(u) > days).sort(byWeight)].slice(0, count);
 }
 
-/** 画面と同じ決まり：動いている（最後の段階の前で、撤回・廃案になっていない）案件か */
-const STOPPED = /撤回|廃案/;
-const isMovingMatter = m => m.cur < m.steps.length - 1 && !m.events.some(e => STOPPED.test(e.text || ''));
+/**
+ * 審議が止まったことを表すことば（撤回・否決・審議未了・廃案・本院議了・参議院議了・議決不要。収集システムと画面と同じ：docs/derive.md）。
+ * 国会が閉じているあいだの「閉会中審査」は、止まったことを表すことばではないので入れない
+ */
+const STOPPED = /撤回|未了|否決|廃案|本院議了|参議院議了|議決不要/;
+/**
+ * docs/derive.md の決まりで、案件が審議の止まった案件なら { label：状態のことば, idx：止まったことを記録した出来事の番号 }。動いていれば null。
+ * 止まった印（stop：国会の審議状況のことば「本院議了」）があれば、それ。印の無い前のファイルでは、いちばん新しい出来事の文の中のことば
+ */
+const stopOf = m => {
+  const byNewest = m.events.map((e, idx) => ({ e, idx })).sort((a, b) => (a.e.date < b.e.date ? 1 : a.e.date > b.e.date ? -1 : b.idx - a.idx));
+  const label = (m.stop || '').trim();
+  if (label) {
+    const hit = byNewest.find(({ e }) => STOPPED.test(e.text || ''));
+    return { label, idx: hit ? hit.idx : null };
+  }
+  const top = byNewest[0];
+  const hit = top ? STOPPED.exec(top.e.text || '') : null;
+  return hit ? { label: hit[0], idx: top.idx } : null;
+};
+/** 画面と同じ決まり：動いている（最後の段階の前で、審議が止まっていない）案件か */
+const isMovingMatter = m => m.cur < m.steps.length - 1 && !stopOf(m);
 
 /** matters.json の、はじめの一歩に出す候補（top の付いた、動いている案件。6件まで） */
 function fileTopIds(file) {
@@ -3358,17 +3377,23 @@ async function run() {
       await go('updates');
 
       // お金の流れ：関連する動き（いちばん上の使いみちの分野。足した2件が、重要度の高い順に出る）
+      // 段階の印は、政策の動き・ホームの行と同じ（状態の札と、締切の日付の1行）
       await go('flow');
       if (size.width < 1180 && (await page.locator('#shell.dock-open').count())) await page.click('.dock .icon-btn');
       const rel = await page.locator('.detail .d-sub:has-text("関連する動き") ~ button.d-link').evaluateAll(bs =>
-        bs.map(b => ({ t: b.querySelector('.d-link-t').firstChild.textContent, ai: !!b.querySelector('.d-link-t .up-ai'), m: b.querySelector('.d-link-m').textContent }))
+        bs.map(b => ({
+          t: b.querySelector('.d-link-t').firstChild.textContent,
+          ai: !!b.querySelector('.d-link-t .up-ai'),
+          m: b.querySelector('.d-link-m').textContent,
+          st: (b.querySelector('.d-link-m .sg .up-st, .d-link-m .sg .sg-w') || {}).textContent || ''
+        }))
       );
       check(
         where,
-        'お金の流れ：関連する動きにも、AIの札と、きょうの状態（締切を過ぎたら「…で終了」）',
+        'お金の流れ：関連する動きにも、AIの札と、きょうの状態の札と日付（締切を過ぎたら「…は終了」と締め切られた日）',
         rel.length === 2 &&
-          rel[0].t === AI_T && rel[0].ai && rel[0].m.includes(`意見募集中（${dl(dayAt(3))}まで）`) &&
-          rel[1].t === CLOSED_T && !rel[1].ai && rel[1].m.includes(`公募は${dl(dayAt(-3))}で終了`) && !NOW_WORDS.test(rel[1].m),
+          rel[0].t === AI_T && rel[0].ai && rel[0].st === '意見募集中' && rel[0].m.includes(`締切 ${dl(dayAt(3))}（あと3日）`) &&
+          rel[1].t === CLOSED_T && !rel[1].ai && rel[1].st === '公募は終了' && rel[1].m.includes(`${dl(dayAt(-3))}で締め切られました`) && !NOW_WORDS.test(rel[1].m),
         rel
       );
 
@@ -3977,12 +4002,26 @@ async function run() {
           const rel = await page.locator('.detail .d-sub:has-text("関連する動き") ~ button.d-link').evaluateAll(bs =>
             bs.map(b => {
               const nws = [...b.querySelectorAll('.d-link-m .up-nw')];
-              return { t: b.querySelector('.d-link-t').firstChild.textContent, m: b.querySelector('.d-link-m').textContent, dates: nws.length, broken: nws.filter(s => s.getClientRects().length !== 1).map(s => s.textContent) };
+              return {
+                t: b.querySelector('.d-link-t').firstChild.textContent,
+                m: b.querySelector('.d-link-m').textContent,
+                chips: [...b.querySelectorAll('.d-link-m .sg .up-st')].map(c => c.textContent),
+                dates: nws.length,
+                broken: nws.filter(s => s.getClientRects().length !== 1).map(s => s.textContent)
+              };
             })
           );
           const row = rel.find(r => r.t === u.title);
-          const want = `公募中（${dlOn(u.deadline, day)}まで）・${passed ? '依頼済みの人だけ' : nextText(next)}`;
-          check(where, `お金の流れ：関連する動きの行も「${want}」`, !!row && row.m.includes(want), rel);
+          // 動きのカードと同じ印（「公募中」、期限を過ぎたら、となりに「依頼済みの人だけ」）と、締切の日付の1行（期限まえは、そのあとに手順の期限）
+          const left = daysUntil(day, u.deadline);
+          const wantChips = passed ? ['公募中', '依頼済みの人だけ'] : ['公募中'];
+          const want = `締切 ${dlOn(u.deadline, day)}（${left === 0 ? 'きょうまで' : `あと${left}日`}）${passed ? '' : ` ・ ${nextText(next)}`}`;
+          check(
+            where,
+            `お金の流れ：関連する動きの行も、印「${wantChips.join('」「')}」と「${want}」`,
+            !!row && JSON.stringify(row.chips) === JSON.stringify(wantChips) && row.m.includes(want),
+            rel
+          );
           check(where, 'お金の流れ：関連する動きの行の日付・残りの日数・短いかっこ書き（「（12月15日まで）」「（あと1日）」）は、途中で折れない', !!row && row.dates >= (passed ? 1 : 2) && row.broken.length === 0, row);
           const w2 = await wide();
           check(where, 'お金の流れ：横にはみ出さない', w2.doc <= w2.win, w2);
@@ -4930,7 +4969,7 @@ async function run() {
    * くっつかない（横に2px以上あく）。作った案件（6つの段階。未定の点の短い名前が6字・12字と、実データのいちばん長い問いより長い字数。
    * 短い名前の無い点は、問いがそのまま札に出る）でも、札は自分の列の中に収まり、ページも横にずれない。AIが整理した点の「AIが整理」の札は、
    * 札の下に積む形でも、次の札より自分の札の近く。もう1つの作った案件は、送りがなのある名前（「受け付け開始」「申し込み締切」）と、
-   * 「、」のある時期（「早ければ、年内にも」）
+   * 「、」のある時期（「早ければ、年内にも」）。3つめの作った案件は、国会の議案の審議状況のことば（「衆議院で｜閉会中｜審査」「参議院で｜議決不要」）
    */
   {
     const realMatters = data.matters ? data.matters.items.filter(m => Array.isArray(m.steps) && m.steps.length) : [];
@@ -4943,8 +4982,16 @@ async function run() {
         '政府案を｜編成中',
         '参議院で｜審議中',
         '衆議院で｜審議中',
+        // 審議が止まった法案のいまの段階のことば（止まったことを記録した出来事の文）
+        '衆議院で｜否決',
+        '参議院で｜否決',
         // 国会の議案の経過のことばが、そのまま段階の名前になったもの（参議院で否決された法案）。漢字だけの名前だが、院の名前のあとが句の切れ目
         '参議院｜議了',
+        '参議院で｜議決不要',
+        // 国会が閉じているあいだの審議状況（止まった印ではない）。漢字5字の「閉会中審査」は列に入らないので、「閉会中」のあとも句の切れ目
+        '衆議院で｜閉会中｜審査',
+        '参議院で｜閉会中｜審査',
+        '閉会中｜審査',
         '国会に｜提出',
         '審議会の｜提言',
         '政令を｜決定',
@@ -4971,6 +5018,22 @@ async function run() {
       next: { at: 1, when: '早ければ、年内にも', what: '申し込み締切' },
       open: [],
       links: phraseLinks,
+      updateIds: [],
+      origin: 'curated',
+      updatedAt: today
+    };
+    /** 作った案件：国会の議案の審議状況のことばが段階の名前になったもの（「衆議院で閉会中審査」は、いまの実データに無いこともある） */
+    const BILL_M = 'syn:bill-phrases';
+    const billLinks = [{ name: '経過', url: 'https://www.example.go.jp/syn' }];
+    const billMatter = {
+      id: BILL_M,
+      title: '作った案件：国会の議案の審議状況の名前',
+      type: 'law',
+      steps: ['国会審議', '衆議院で閉会中審査', '参議院で閉会中審査', '閉会中審査', '参議院で議決不要', '参議院議了'],
+      cur: 0,
+      events: [{ date: today, at: 0, text: '作った案件の提出', links: billLinks }],
+      open: [],
+      links: billLinks,
       updateIds: [],
       origin: 'curated',
       updatedAt: today
@@ -5018,7 +5081,7 @@ async function run() {
           if (url.endsWith('/data/matters.json')) {
             const res = await route.fetch();
             const j = await res.json();
-            j.items = [...j.items, longMatter, phraseMatter];
+            j.items = [...j.items, longMatter, phraseMatter, billMatter];
             return route.fulfill({ response: res, json: j });
           }
           return route.continue();
@@ -5031,7 +5094,7 @@ async function run() {
         page.on('pageerror', e => errors.push('pageerror: ' + String(e)));
         await page.goto(BASE + '#watch');
         await page.waitForSelector('section.view[data-view="watch"]');
-        const watched = [...realMatters, longMatter, phraseMatter].map(m => ({ id: m.id, cur: m.cur, title: m.title }));
+        const watched = [...realMatters, longMatter, phraseMatter, billMatter].map(m => ({ id: m.id, cur: m.cur, title: m.title }));
         await page.evaluate(([matters, seen]) => localStorage.setItem('yukue.watch', JSON.stringify({ matters, conds: [], deadlines: [], follow: [], seen })), [watched, new Date(NOW_MS).toISOString()]);
         await page.reload();
         await page.waitForSelector('section.view[data-view="watch"]');
@@ -5356,9 +5419,15 @@ async function run() {
    * cur より先の段階に置かれた出来事は、その段階へ進めているところ（まだ着いていない）。ここでは、その読み方をデータから組み直し（stageOf）、画面と比べる。
    *   ・実データのどの案件も（1440px ライト・390px ダーク）、ウォッチの段階の線が、段階の数・着いた段階（塗り）・いまの段階（aria-current）・
    *     進めている段階の形（半分の塗りの点と点線：.now.go）・いまの段階のことばで、データとそろう。段階の下の日付は、その段階に進んだ日だけで、
-   *     その上の名前も読み上げの名前も、段階そのものの名前（「国会審議に進んだ日」）。いまの段階のことばが段階の名前とちがい、進んだ日があるときは、
-   *     ことばを進んだ日の下に分けて出す（.tk-w）。いま立っている段階の、いちばん新しい動きの日は「最新」と書き添える
+   *     その上の名前も読み上げの名前も、段階そのものの名前（「「国会審議」の段階に進んだ日」）。いまの段階のことばが段階の名前とちがい、進んだ日があるときは、
+   *     ことばを進んだ日の下に分けて出す（.tk-w。読み上げの前置きは「いまは」、審議が止まった案件は「この段階で」）。いま立っている段階の、いちばん新しい動きの日は「最新」と書き添える
    *   ・衆議院から参議院へ進んだ法案：「参議院で審議中」の上に、提出の日（国会審議に進んだ日）を置かない
+   *   ・審議が止まった法案（否決・審議未了・本院議了など：docs/derive.md）：#watch/<id> で（320px・1440px、ライト・ダーク）、次の節目の欄の代わりに
+   *     「審議の状況」の欄で記録だけを形で出す（「11月6日」「本院議了」「衆議院で否決。この先の段階の記録はありません」。要約の文はくり返さず、
+   *     次の段階の名前も、次の節目の印も出さない）、段階のことばは止まったことを記録した出来事（「衆議院で否決」）で、その先の段階を進めているところとしても、
+   *     これから進む道としても描かない（.stp：線でつながず、点は点線の輪）。ウォッチに足す候補にも、ホームの「次は…」にも出さない
+   *   ・議員が提出した法案（衆法・参法）：段階の線に「閣議決定」が無く、はじめの段階は「国会審議」
+   *   ・進んだ日の読み上げの全文（進んだ日のいちばん多い案件）：「「国会に提出」の段階に進んだ日（6月3日（水））の内容を見る」
    *   ・進めている段階のある案件（令和9年度予算など）：ウォッチの段階の線・ウォッチに足す候補の札・さがすの行・政策の動きの行と開いた中の段階の線・
    *     かんたん応答の答えで、同じことばと形（政策の動きの行も、着いた段階の先は進めているところの点）
    *   ・段階の無い発表（#watch/mof:68fcbcfd2d73）：段階の線も「次の節目」も出さず、発表であることと、その日の1行。政策の動きの行にも段階の印を出さない
@@ -5376,16 +5445,21 @@ async function run() {
       const n = m.steps.length;
       const reached = Math.min(n - 1, Math.max(0, Math.round(Number.isFinite(m.cur) ? m.cur : 0)));
       const evs = m.events.map((e, idx) => ({ e, idx })).filter(({ e }) => Number.isInteger(e.at));
-      const ahead = evs.filter(({ e }) => e.at > reached && e.at < n).map(({ e }) => e.at);
+      // 審議が止まった案件は、先の段階へ進めているところとしては読まない
+      const stop = stopOf(m);
+      const ahead = stop ? [] : evs.filter(({ e }) => e.at > reached && e.at < n).map(({ e }) => e.at);
       const toward = ahead.length ? Math.max(...ahead) : null;
       const at = toward ?? reached;
-      // いまの段階のことば：立っている段階の、案件の動きのうち、いちばん新しいものの段階の呼び名。無ければ段階の名前（進めているところなら「…に向けて進行中」）
+      // いまの段階のことば：立っている段階と同じ名前の段階にある、案件の動きのうち、いちばん新しいものの段階の呼び名
+      // （段階は名前で引く。議員が提出した法案のように、案件の段階の並びが、動きの段階の並びとちがっても）。無ければ段階の名前（進めているところなら「…に向けて進行中」）
       const own = [m.id, ...(m.updateIds || [])]
         .map(id => upById.get(id))
-        .filter(u => u && u.stage && u.stage.index === at && u.stage.steps[at] === m.steps[at])
+        .filter(u => u && u.stage && u.stage.steps[u.stage.index] === m.steps[at])
         .sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0))[0];
       const step = stepName(m.steps[at]);
-      const label = own ? stepName((own.stage.label || '').trim() || step) : step;
+      // 止まった段階のことばは、止まったことを記録した出来事の文（「衆議院で否決」）
+      const stopEvent = stop && stop.idx != null ? m.events[stop.idx] : null;
+      const label = stopEvent && stopEvent.at === at ? stopEvent.text : own ? stepName((own.stage.label || '').trim() || step) : step;
       const word = toward != null && label === step ? `${step}に向けて進行中` : label;
       const reachedOn = m.steps.map((_, i) => {
         const first = i <= reached ? evs.filter(({ e }) => e.at === i).sort(byDate)[0] : null;
@@ -5396,7 +5470,7 @@ async function run() {
       const latest = last && !(at <= reached && firstAt && (last.idx === firstAt.idx || last.e.date === firstAt.e.date)) ? last.e.date : null;
       // 進んだ日の上の名前は、段階そのものの名前。ことばがそれとちがい、立っている段階に進んだ日があれば、ことばは分けて出す
       const apart = !!reachedOn[at] && word !== step;
-      return { n, reached, toward, at, word, step, apart, steps: m.steps.map(stepName), reachedOn, latest };
+      return { n, reached, toward, at, word, step, apart, steps: m.steps.map(stepName), reachedOn, latest, stopped: !!stop, stopLabel: stop ? stop.label : null };
     };
     const staged = data.matters ? data.matters.items.filter(m => Array.isArray(m.steps) && m.steps.length) : [];
     const want = staged.map(m => ({ id: m.id, title: m.title, ...stageOf(m) }));
@@ -5510,6 +5584,10 @@ async function run() {
               const beforeNew = !newB || (!!sep && !!(sep.compareDocumentPosition(newB) & Node.DOCUMENT_POSITION_FOLLOWING));
               const rule = sep ? getComputedStyle(sep).borderTopStyle : '';
               if (!sep || textOf(sep) !== w.word || !below || !beforeNew || rule === 'none') out.bad.push(`${at}：いまの段階のことば「${sep ? textOf(sep) : 'なし'}」が、進んだ日の下に分けて出ていない（「${w.word}」のはず。下 ${below}・最新の前 ${beforeNew}・線 ${rule}）`);
+              // 読み上げの前置き：動いている案件は「いまは」、審議が止まった案件は、止まったことを記録した出来事なので「この段階で」
+              const lead = sep && sep.previousElementSibling && sep.previousElementSibling.matches('.sr') ? sep.previousElementSibling.textContent : null;
+              const wantLead = w.stopped ? 'この段階で' : 'いまは';
+              if (lead !== wantLead) out.bad.push(`${at}：分けて出すことばの読み上げの前置き「${lead}」（「${wantLead}」のはず）`);
             } else if (sep) out.bad.push(`${at}：分けて出すことばが、ここにある「${textOf(sep)}」`);
             // 段階の下の日付は、その段階に進んだ日だけ。読み上げの名前は、段階そのものの名前で言う。いちばん新しい動きの日は「最新」と書き添える
             const reached = [...li.querySelectorAll('.tk-b:not(.tk-new) time')].map(x => x.getAttribute('datetime'));
@@ -5517,7 +5595,7 @@ async function run() {
             if (reached.join() !== wantR.join()) out.bad.push(`${at}：着いた日 ${reached.join() || 'なし'}（${wantR.join() || 'なし'}のはず）`);
             for (const b of li.querySelectorAll('.tk-b:not(.tk-new)')) {
               const name = b.getAttribute('aria-label') || '';
-              if (!name.startsWith(`${w.steps[i]}に進んだ日（`)) out.bad.push(`${at}：進んだ日の読み上げ「${name}」（「${w.steps[i]}に進んだ日（…」のはず）`);
+              if (!name.startsWith(`「${w.steps[i]}」の段階に進んだ日（`)) out.bad.push(`${at}：進んだ日の読み上げ「${name}」（「「${w.steps[i]}」の段階に進んだ日（…」のはず）`);
             }
             const latest = [...li.querySelectorAll('.tk-new')].map(b => ({ d: b.querySelector('time').getAttribute('datetime'), lt: (b.querySelector('.tk-lt') || {}).textContent || '' }));
             const wantL = i === w.at && w.latest ? [w.latest] : [];
@@ -5572,7 +5650,7 @@ async function run() {
         check(
           where,
           `衆議院から参議院へ進んだ法案（${moved.title}）：「${moved.word}」の上に提出の日を置かず、「${moved.step}」と、その段階に進んだ日の下に分けて出す。最新の動きの日はそのあと`,
-          g.label === moved.step && g.date === moved.reachedOn[moved.at] && (g.name || '').startsWith(`${moved.step}に進んだ日（`) && g.word === moved.word && g.below && g.latest === moved.latest,
+          g.label === moved.step && g.date === moved.reachedOn[moved.at] && (g.name || '').startsWith(`「${moved.step}」の段階に進んだ日（`) && g.word === moved.word && g.below && g.latest === moved.latest,
           { id: moved.id, ...g }
         );
       } else skip(where, '衆議院から参議院へ進んだ法案の段階の線', '実データに、衆議院での議決のあと参議院の出来事がある、審議中の法案が無い');
@@ -5722,6 +5800,315 @@ async function run() {
         shape.ai.border === 'dashed' && shape.tag.border !== 'dashed' && shape.ai.radius >= 99 && shape.tag.radius < 8 && /polygon/.test(shape.ai.star),
         shape
       );
+      check(where, 'コンソールにエラーや警告がない', errors.length === 0, errors.slice(0, 5));
+      await context.close();
+    }
+
+    /*
+     * 審議が止まった法案（否決・審議未了・本院議了・参議院議了・議決不要など）・議員が提出した法案・進んだ日の読み上げの全文（320px・1440px、ライト・ダーク）。
+     * 止まった法案は、どの案件も動いている扱いにしない（次の節目の欄の代わりに「審議の状況」の欄で記録だけを形で出し、要約の文はくり返さない・
+     * 次の段階の名前も次の節目の印も出さない・未定の点が無ければ「まだ決まっていないこと」の欄も出さない・段階のことばは止まったことを
+     * 記録した出来事で、その先を進めているところとしても、これから進む道としても描かない（止まった段階より先の段階は .stp：前の段階とつなぐ線が無く、
+     * 点は点線の輪、読み上げは「この段階には進んでいません」）・ウォッチに足す候補にも、ホームの「次は…」にも出さない）。
+     * 候補に出さないことを確かめるため、この確かめの中だけ、止まった法案にだけ top を付けた案件のファイルを渡す（前の決まりでは、それが候補の1件めになる）。
+     * 見る案件は、決まった番号ではなく、そのときのデータから決まりで選ぶ（止まった法案は止まった印 stop のあるものを先に。議員の法案は動いているものを先に。
+     * 進んだ日の読み上げは、進んだ日のいちばん多い案件）。320px・ライトでは、止まったことを記録したどの法案も「審議の状況」の欄を見て、
+     * 止まった印の無い前のファイル（stop を抜いて渡す）でも、出来事の文の中のことばで止まった法案として出すことを見る
+     */
+    const DONE_BY = /(?:提出|付託|可決|否決|修正|議決|公布)$/;
+    const ymdOf = d => /^(\d{4})-(\d{2})-(\d{2})$/.exec(d || '');
+    /** 記録の日付（「11月6日」。きょうと年がちがえば年も。月までの日付は「2026年6月」） */
+    const recordDay = d => {
+      const p = ymdOf(d);
+      const mo = /^(\d{4})-(\d{2})$/.exec(d || '');
+      if (!p) return mo ? `${mo[1]}年${Number(mo[2])}月` : d;
+      return `${p[1] === today.slice(0, 4) ? '' : `${p[1]}年`}${Number(p[2])}月${Number(p[3])}日`;
+    };
+    /** 段階の線の日付の読み上げ（「6月3日（水）」。きょうと年がちがえば年も） */
+    const eventDay = d => {
+      const p = ymdOf(d);
+      if (!p) return recordDay(d);
+      const dow = '日月火水木金土'[new Date(Date.UTC(Number(p[1]), Number(p[2]) - 1, Number(p[3]))).getUTCDay()];
+      return `${recordDay(d)}（${dow}）`;
+    };
+    /** 止まったことを記録した出来事のある、審議が止まった法案（撤回・廃案は、出来事の無いものがあるので除く） */
+    const recordedStops = staged.filter(m => {
+      const s = stopOf(m);
+      return s && s.idx != null && !/撤回|廃案/.test(s.label);
+    });
+    // 止まった印（stop）のあるものを先に（画面が印のことばで言うことを見るため）
+    const stopped = recordedStops.find(m => (m.stop || '').trim()) || recordedStops[0];
+    const sw = stopped ? want.find(w => w.id === stopped.id) : null;
+    /** 止まった印を抜いても、いちばん新しい出来事の文の中のことばで止まった法案と読める法案（印の無い前のファイルの見え方を見る） */
+    const unmarked = recordedStops.find(m => stopOf({ ...m, stop: undefined }));
+    const members = staged.filter(m => /^gian:(shu|san)-/.test(m.id));
+    const member = members.find(m => !stopOf(m)) || members[0];
+    /** 段階の付いた国会の議案の動きのうち、議員が提出した法案のもの（収集システムの決まり：段階の並びも議員の並び） */
+    const memberUps = data.updates.items.filter(u => u.sourceId === 'shugiin' && /議員提出の法案/.test(u.ministry || '') && u.stage && Array.isArray(u.stage.steps));
+    /** 進んだ日の読み上げを見る案件：進んだ日のいちばん多い案件（同じなら id の順） */
+    const reachCount = w => w.reachedOn.filter(Boolean).length;
+    const rw = want.filter(w => reachCount(w) > 0).sort((a, b) => reachCount(b) - reachCount(a) || (a.id < b.id ? -1 : 1))[0] || null;
+    for (const [width, scheme] of [
+      [320, 'light'],
+      [320, 'dark'],
+      [1440, 'light'],
+      [1440, 'dark']
+    ]) {
+      const where = `止まった法案・議員の法案/${width}/${scheme}`;
+      console.log(`\n== ${where} ==`);
+      if (!stopped)
+        skip(where, '審議が止まった法案の、審議の状況の欄・段階のことば・候補・ホームの「次は…」', '実データ（matters.json）に、否決・審議未了・本院議了・参議院議了・議決不要などで止まったことを記録した法案が無い');
+      if (!members.length) skip(where, '議員が提出した法案の段階の線', '実データ（matters.json）に、衆法・参法の案件が無い');
+      if (!memberUps.length) skip(where, '議員が提出した法案の動きの段階の並び', '実データ（updates/latest.json）に、段階の付いた、議員が提出した法案の動きが無い');
+      if (!rw) skip(where, '進んだ日の読み上げの全文', '実データ（matters.json）に、進んだ日の記録のある案件が無い');
+      if (!stopped && !members.length && !memberUps.length && !rw) continue;
+      const context = await browser.newContext({ viewport: { width, height: 900 }, colorScheme: scheme, locale: 'ja-JP' });
+      /** true のあいだ、案件のファイルから止まった印（stop）を抜いて渡す（印の無い前のファイル） */
+      let dropStop = false;
+      await context.route('**/*', async route => {
+        const url = route.request().url();
+        if (!url.startsWith(BASE)) return route.abort();
+        if (!stopped || !url.endsWith('/data/matters.json')) return route.continue();
+        const res = await route.fetch();
+        const j = await res.json();
+        j.items = j.items.map(x => {
+          const { top, stop, ...rest } = x;
+          const kept = dropStop || stop === undefined ? rest : { ...rest, stop };
+          return x.id === stopped.id ? { ...kept, top: true } : kept;
+        });
+        return route.fulfill({ response: res, json: j });
+      });
+      const page = await context.newPage();
+      const errors = [];
+      page.on('console', m => {
+        if ((m.type() === 'error' || m.type() === 'warning') && !(m.location().url || '').startsWith('https://fonts.')) errors.push(m.text());
+      });
+      page.on('pageerror', e => errors.push('pageerror: ' + String(e)));
+      const closeDock = async () => {
+        if (await page.locator('#shell.dock-open').count()) {
+          await page.click('.dock .icon-btn');
+          await page.waitForSelector('#shell:not(.dock-open)');
+        }
+      };
+      const wide = () => page.evaluate(() => ({ doc: document.documentElement.scrollWidth, win: document.documentElement.clientWidth }));
+      /** #watch/<id> の、まだウォッチしていない案件のカード（開いた形） */
+      const openPreview = async id => {
+        await page.goto(BASE + '#watch/' + encodeURIComponent(id));
+        await page.waitForSelector(`article[id="wa-${id}"] ol.life`, { timeout: 15000 });
+        await closeDock();
+        await fontsSettled(page);
+        return `article[id="wa-${id}"]`;
+      };
+
+      if (stopped) {
+        const s = stopOf(stopped);
+        const e = stopped.events[s.idx];
+        /** 要約の文と同じ形の、止まった記録の文（lib/watch.ts の stoppedNote。「12月14日に参議院で否決されました。いまの状況は「参議院議了」です」）。カードでは、くり返さない */
+        const noteOf = (m, st) => {
+          const ev = st.idx != null ? m.events[st.idx] : null;
+          const told = ev && ev.text !== st.label ? `${recordDay(ev.date)}に${ev.text}${DONE_BY.test(ev.text) ? 'されました' : 'となりました'}` : null;
+          return `${told ? `${told}。` : ''}いまの状況は「${st.label}」です`;
+        };
+        /**
+         * 「審議の状況」の欄（lib/watch.ts の stoppedState）：止まったことを記録した日（time）、審議状況のことば（b。止まった印 stop があれば、そのことば）、
+         * その出来事の文と、先の段階の記録が無いこと（small）。文にせず形で出す
+         */
+        const stateOf = (m, st) => {
+          const ev = st.idx != null ? m.events[st.idx] : null;
+          const small = `${ev && ev.text !== st.label ? `${ev.text}。` : ''}この先の段階の記録はありません`;
+          return { date: ev ? ev.date : null, day: ev ? recordDay(ev.date) : null, b: st.label, small, text: `${ev ? recordDay(ev.date) : ''}${st.label}${small}` };
+        };
+        /** カードの「審議の状況」の欄の中身と、欄の見出し */
+        const stateIn = c =>
+          page.locator(c).evaluate(a => {
+            const nx = a.querySelector('.w-next');
+            const time = nx && nx.querySelector('time');
+            const subs = [...a.querySelectorAll('.d-sub')].map(x => x.textContent);
+            return {
+              head: nx && nx.parentElement.querySelector('.d-sub') ? nx.parentElement.querySelector('.d-sub').textContent : null,
+              text: nx ? nx.textContent : null,
+              date: time ? time.getAttribute('datetime') : null,
+              b: nx ? [...nx.querySelectorAll('b')].map(x => x.textContent) : [],
+              small: nx ? [...nx.querySelectorAll('small')].map(x => x.textContent) : [],
+              subs
+            };
+          });
+        const sameState = (got, want) =>
+          !!got.text && got.text === want.text && got.head === '審議の状況' && !got.subs.includes('次の節目') && got.date === want.date && JSON.stringify(got.b) === JSON.stringify([want.b]) && JSON.stringify(got.small) === JSON.stringify([want.small]);
+        const note = noteOf(stopped, s);
+        const want = stateOf(stopped, s);
+        const card = await openPreview(stopped.id);
+        const g = await page.locator(card).evaluate((a, at) => {
+          const textOf = el => {
+            if (!el) return null;
+            const c = el.cloneNode(true);
+            for (const x of c.querySelectorAll('.sr')) x.remove();
+            return c.textContent;
+          };
+          const nx = a.querySelector('.w-next');
+          const lis = [...a.querySelectorAll('ol.life > li')];
+          const li = lis[at];
+          const w = li && li.querySelector('.tk-w');
+          const lead = w && w.previousElementSibling && w.previousElementSibling.matches('.sr') ? w.previousElementSibling.textContent : null;
+          const sum = a.querySelector('.wm-sum');
+          return {
+            next: nx ? nx.textContent : null,
+            sum: sum ? sum.textContent : null,
+            cur: lis.findIndex(x => x.getAttribute('aria-current') === 'step'),
+            cls: lis.map(x => x.className),
+            label: li ? textOf(li.querySelector('.tk-l')) : null,
+            word: textOf(w),
+            lead,
+            spoken: li ? li.textContent : '',
+            marks: a.querySelectorAll('.tk-x').length,
+            // 止まった段階より先の段階：前の段階とつなぐ線（::before）と点（::after）の形、読み上げの一言
+            after: lis.slice(at + 1).map(x => ({
+              line: getComputedStyle(x, '::before').display,
+              ring: getComputedStyle(x, '::after').borderTopStyle,
+              sr: [...x.querySelectorAll('.sr')].map(y => y.textContent).join('')
+            })),
+            all: a.innerText
+          };
+        }, sw.at);
+        const st0 = await stateIn(card);
+        const later = stopped.steps.slice(sw.at + 1);
+        check(
+          where,
+          `止まった法案（#watch/${stopped.id}）：次の節目の欄の代わりに「審議の状況」の欄で、記録だけを形で出す（${want.day || ''}・${want.b}・「${want.small}」）。次の段階の名前も「次の段階」も言わない`,
+          sameState(st0, want) && !later.some(x => g.next.includes(x)) && !/次の段階/.test(g.all) && !/次は/.test(g.next),
+          { want, got: st0, stop: stopped.stop }
+        );
+        check(
+          where,
+          '止まった法案：要約（内容の欄）が言う止まった記録の文を、「審議の状況」の欄でくり返さない。未定の点が無ければ「まだ決まっていないこと」の欄も出さない',
+          !!g.next && !g.next.includes(note) && !(g.sum || '').includes(g.next) && (st0.subs.includes('まだ決まっていないこと') === !!(stopped.open && stopped.open.length)),
+          { note, next: g.next, sum: g.sum, subs: st0.subs, open: stopped.open }
+        );
+        check(
+          where,
+          `止まった法案：止まった段階より先の段階（${later.join('・') || 'なし'}）は、これから進む道としては描かない（.stp：前の段階とつなぐ線が無く、点は点線の輪。読み上げは「この段階には進んでいません」）`,
+          later.length === 0 ||
+            (g.after.length === later.length &&
+              g.cls.slice(sw.at + 1).every(c => /\bstp\b/.test(c)) &&
+              g.after.every(x => x.line === 'none' && x.ring === 'dashed' && x.sr.includes('この段階には進んでいません'))),
+          { cls: g.cls, after: g.after }
+        );
+        check(
+          where,
+          `止まった法案：段階のことばは止まったことを記録した出来事（「${sw.word}」）で、読み上げは「この段階で${sw.word}」`,
+          sw.stopped && sw.toward == null && g.cur === sw.at && g.label === sw.step && g.word === sw.word && g.word === (e ? e.text : null) && g.lead === 'この段階で' && g.spoken.includes(`この段階で${sw.word}`),
+          { want: { at: sw.at, step: sw.step, word: sw.word }, label: g.label, word: g.word, lead: g.lead, spoken: g.spoken }
+        );
+        check(
+          where,
+          '止まった法案：その先の段階を進めているところとしては描かず（.go も塗りも無い）、次の節目の印（.tk-x）も付けない',
+          g.marks === 0 && g.cls.every((c, i) => !/\bgo\b/.test(c) && (i <= sw.at || !/\bdone\b/.test(c))),
+          { cls: g.cls, marks: g.marks }
+        );
+        const w1 = await wide();
+        check(where, '止まった法案のカード：横にはみ出さない', w1.doc <= w1.win, w1);
+
+        if (width === 320 && scheme === 'light') {
+          // 止まったことを記録した、どの法案も（参議院議了・議決不要を含む）：「審議の状況」の欄は記録のとおり（止まった日・審議状況のことば・その出来事）
+          const notes = [];
+          for (const x of recordedStops) {
+            const c = await openPreview(x.id);
+            const want = stateOf(x, stopOf(x));
+            const got = await stateIn(c);
+            notes.push({ id: x.id, stop: x.stop, got: got.text, want: want.text, ok: sameState(got, want) });
+          }
+          const off = notes.filter(n => !n.ok || /(?:不要|議了|未了|廃案|撤回)されました/.test(n.got || ''));
+          check(where, `止まったことを記録したどの法案（${notes.length}件）も、「審議の状況」の欄は記録のとおり（止まった印があれば、そのことば）`, notes.length > 0 && off.length === 0, off.length ? off : notes.map(n => n.got));
+          // 止まった印の無い前のファイル：いちばん新しい出来事の文の中のことばで、止まった法案として出す
+          if (!unmarked) skip(where, '止まった印の無い前のファイルの、止まった法案の審議の状況の欄', '実データに、いちばん新しい出来事の文で止まったと読める法案が無い');
+          else {
+            const plain = stopOf({ ...unmarked, stop: undefined });
+            dropStop = true;
+            await page.goto(BASE + '#watch/' + encodeURIComponent(unmarked.id));
+            await page.reload();
+            await page.waitForSelector(`article[id="wa-${unmarked.id}"] ol.life`, { timeout: 15000 });
+            await closeDock();
+            const got = await stateIn(`article[id="wa-${unmarked.id}"]`);
+            const marks = await page.locator(`article[id="wa-${unmarked.id}"] .tk-x`).count();
+            const stp = await page.locator(`article[id="wa-${unmarked.id}"] ol.life > li.stp`).count();
+            const want = stateOf(unmarked, plain);
+            check(
+              where,
+              `止まった印の無い前のファイルでも（#watch/${unmarked.id}）、出来事の文の中のことば（「${plain.label}」）で、止まった法案として記録だけを出す（先の段階も止まった形）`,
+              sameState(got, want) && marks === 0 && stp === unmarked.steps.length - 1 - unmarked.cur,
+              { got, want, marks, stp }
+            );
+            dropStop = false;
+            await page.reload();
+          }
+        }
+
+        // ウォッチに足す候補：止まった法案にだけ top を付けても、候補には並べない（ほかの動いている案件が並ぶ）
+        await page.goto(BASE + '#watch');
+        await page.waitForSelector('section.view[data-view="watch"]');
+        await closeDock();
+        await page.waitForSelector('.w-start-g button[id^="wa-"]', { timeout: 15000 }).catch(() => undefined);
+        const chips = await page.locator('button[id^="wa-"]').evaluateAll(bs => bs.map(b => b.id.slice(3)));
+        check(where, `止まった法案は、top が付いていても、ウォッチに足す候補に並ばない`, chips.length > 0 && !chips.includes(stopped.id), chips);
+
+        // ウォッチしても、ホームの「これからの節目と締切」に「次は…」を出さない
+        await page.evaluate(([matters, seen]) => localStorage.setItem('yukue.watch', JSON.stringify({ matters, conds: [], deadlines: [], follow: [], seen })), [
+          [{ id: stopped.id, cur: stopped.cur, title: stopped.title }],
+          new Date(NOW_MS).toISOString()
+        ]);
+        // 保存したウォッチは、読み込み直したときに読む
+        await page.goto(BASE + '#home');
+        await page.reload();
+        await page.waitForSelector('section.view[data-view="home"]');
+        await closeDock();
+        await page.waitForFunction(() => document.querySelector('#homeWatchRows button.row') || document.querySelector('.home-watch p.empty'), undefined, { timeout: 15000 }).catch(() => undefined);
+        const rows = await page.locator('#homeWatchRows button.row').allTextContents();
+        const empty = await page.locator('.home-watch p.empty').count();
+        check(where, 'ウォッチした止まった法案は、ホームに「次は…」の行を出さない（これからの節目は無い）', empty === 1 && !rows.some(r => /次は/.test(r) || r.includes(stopped.title)), { rows, empty });
+        await page.evaluate(() => localStorage.removeItem('yukue.watch'));
+      }
+
+      if (members.length) {
+        // 議員が提出した法案（衆法・参法）：閣議決定を経ない。段階の並びに「閣議決定」が無く、はじめの段階は「国会審議」
+        const plain = members.filter(m => m.steps[0] !== '国会審議' || m.steps.includes('閣議決定')).map(m => m.id);
+        check(where, `議員が提出した法案（${members.length}件）の段階の並びは、どれも「国会審議」から始まり、「閣議決定」が無い`, plain.length === 0, plain.slice(0, 5));
+        const card = await openPreview(member.id);
+        const t = await page.locator(card).evaluate(a => {
+          const lis = [...a.querySelectorAll('ol.life > li')];
+          return {
+            n: lis.length,
+            track: lis.map(li => li.textContent).join('｜'),
+            first: (lis[0] && lis[0].querySelector('.tk-b:not(.tk-new)') && lis[0].querySelector('.tk-b:not(.tk-new)').getAttribute('aria-label')) || null,
+            stp: a.querySelectorAll('ol.life > li.stp').length,
+            // 2つめから先の段階の、前の段階とつなぐ線
+            lines: lis.slice(1).map(li => getComputedStyle(li, '::before').display)
+          };
+        });
+        check(
+          where,
+          `議員が提出した法案（#watch/${member.id}）：段階の線に「閣議決定」が無く、はじめの段階は「国会審議」（進んだ日の読み上げ）`,
+          t.n === member.steps.length && !t.track.includes('閣議決定') && (t.first || '').startsWith('「国会審議」の段階に進んだ日（'),
+          t
+        );
+        // 動いている法案は、先の段階も、これまでどおり線でつなぐ（止まった形 .stp は、止まった法案だけ）
+        if (!stopOf(member)) check(where, `動いている議員の法案（#watch/${member.id}）：先の段階も線でつなぎ、止まった形（.stp）は使わない`, t.stp === 0 && t.lines.every(d => d !== 'none'), { stp: t.stp, lines: t.lines });
+        const w2 = await wide();
+        check(where, '議員が提出した法案のカード：横にはみ出さない', w2.doc <= w2.win, w2);
+      }
+
+      if (memberUps.length) {
+        // 議員が提出した法案の動き（政策の動きの行・関連する動きの行の段階の印）も、議員の段階の並び（「閣議決定」が無く、はじめは「国会審議」）
+        const cabinet = memberUps.filter(u => u.stage.steps[0] !== '国会審議' || u.stage.steps.includes('閣議決定')).map(u => `${u.id}：${u.stage.steps.join('→')}`);
+        check(where, `議員が提出した法案の動き（${memberUps.length}件）の段階の並びも、どれも「国会審議」から始まり、「閣議決定」が無い`, cabinet.length === 0, cabinet.slice(0, 5));
+      }
+
+      if (rw) {
+        // 進んだ日の読み上げの全文：「「国会に提出」の段階に進んだ日（6月3日（水））の内容を見る」
+        const card = await openPreview(rw.id);
+        const names = await page.locator(`${card} ol.life .tk-b:not(.tk-new)`).evaluateAll(bs => bs.map(b => b.getAttribute('aria-label')));
+        const wantNames = rw.reachedOn.map((d, i) => (d ? `「${rw.steps[i]}」の段階に進んだ日（${eventDay(d)}）の内容を見る` : null)).filter(Boolean);
+        check(where, `進んだ日の読み上げの全文（#watch/${rw.id}）：「「段階の名前」の段階に進んだ日（日付）の内容を見る」`, wantNames.length > 0 && JSON.stringify(names) === JSON.stringify(wantNames), { names, wantNames });
+      }
       check(where, 'コンソールにエラーや警告がない', errors.length === 0, errors.slice(0, 5));
       await context.close();
     }

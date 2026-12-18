@@ -98,7 +98,7 @@ npm start
 ```bash
 node src/cli.ts reclassify --dry-run   # 何が変わるかを見る
 node src/cli.ts reclassify             # 当て直す（人が書いた動きを直したあとも、これで一覧へ映す）
-node src/cli.ts reclassify --check     # 保存した一覧（保管用ファイルを含む）・議案の記録・案件の説明・補助金の一覧（programs/jgrants.json）の「採択のあとの手続き」の印と、きょうの3件が、いまの規則と人が書いた動き（案件の説明は matters/curated.json も）に合っているかを確かめる（合わなければ終了コード1。CI で使う）
+node src/cli.ts reclassify --check     # 保存した一覧（保管用ファイルを含む）・議案の記録・案件の説明（段階の並びと、審議が止まった法案の止まった印も）・補助金の一覧（programs/jgrants.json）の「採択のあとの手続き」の印と、きょうの3件が、いまの規則と人が書いた動き（案件の説明は matters/curated.json も）に合っているかを確かめる（合わなければ終了コード1。CI で使う）
 node src/cli.ts fill-kakugi --from フォルダ  # 欄と印を持たない閣議案件に、その回のページから書き入れる（一度だけの作業。ページは1回分につき1度だけ読み、フォルダに写しがあればそれを読む。写しに残すのは、案件を読めたページだけ）
 node src/cli.ts rebuild                # 残す期間の決まりを変えたとき、保管分から一覧を作り直す
 node src/cli.ts radicals               # 保存したファイルの部首の字（「⼩」「⾦」）を、ふつうの漢字にする（通信なし。書きかえた場所を項目の id で表示。--check は確かめるだけ）

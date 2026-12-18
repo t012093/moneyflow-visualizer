@@ -16,6 +16,12 @@ export const STAGES: Record<StagedType, string[]> = {
   grant: ['予告', '公募中', '審査', '採択']
 };
 
+/** 議員が提出した法案（衆法・参法）の段階の並び。閣議を通らないので、記録の始まる提出（国会審議）から（sources/shugiin.ts の billSteps） */
+export const MEMBER_STAGES: Record<'law' | 'tax', string[]> = {
+  law: ['国会審議', '成立', '公布', '施行'],
+  tax: ['国会審議', '成立', '施行']
+};
+
 export function stageOf(type: StagedType, index: number, label?: string): Stage {
   return { steps: STAGES[type], index, label: label ?? STAGES[type][index] };
 }

@@ -1,6 +1,6 @@
 import { parse } from 'node-html-parser';
-import type { Stage, UpdateItem, UpdateType } from '../../../shared/types.ts';
-import { importanceOf, stageOf, themeOf } from '../classify.ts';
+import type { Stage, UpdateItem } from '../../../shared/types.ts';
+import { importanceOf, MEMBER_STAGES, STAGES, themeOf } from '../classify.ts';
 import { addDays, jstDate, lawName, parseJaDate, shortJaDate, toHalfWidth } from '../text.ts';
 import { hostNames, isOfficialUrl, officialSites, offSiteNote } from './official.ts';
 import type { BillEvent, Source } from './types.ts';
@@ -102,21 +102,61 @@ interface Step {
   text: string;
 }
 
-/** 段階の並び（STAGES の law と tax）の中で、国会審議・成立・公布にあたる位置。 */
-const AT = { law: { review: 2, enacted: 3, promulgated: 4 }, tax: { review: 3, enacted: 4, promulgated: 4 } } as const;
+/** 議案の項目のIDから、提出した者の種類のコード（KIND の code：kaku・shu・san。billKey）を読む */
+const kindCodeOf = (id: string): string => /^gian:([a-z]+)-/.exec(id)?.[1] ?? 'etc';
 
 /**
- * 経過の出来事を、段階の線の上に置く。提出・付託・審議中の議決は「国会審議」、
- * 成立した法案の最後の議決は「成立」、公布は「公布」（税の段階の並びには公布がないので「成立」）に置く。
+ * 議案の段階の並び。議員が提出した法案（衆法・参法）は、閣議を通らないので、提出から始まる並び（classify.ts の MEMBER_STAGES）。
+ * 内閣が提出した法案（閣法）と、種類の分からない法案は、種類ごとの並び（STAGES）
  */
-function placeSteps(steps: Step[], type: 'law' | 'tax', done: boolean): BillEvent[] {
-  const at = AT[type];
+export function billSteps(code: string, type: 'law' | 'tax'): string[] {
+  return code === 'shu' || code === 'san' ? MEMBER_STAGES[type] : STAGES[type];
+}
+
+/** 議案の出来事を置く段階 */
+type BillStep = '国会審議' | '成立' | '公布';
+
+/** 段階の並びの中で、国会審議・成立・公布にあたる位置（税の並びのように公布の無い並びでは、公布は「成立」に置く） */
+function billAt(list: readonly string[], step: BillStep): number {
+  const i = list.indexOf(step);
+  return i >= 0 ? i : list.indexOf('成立');
+}
+
+/**
+ * 経過の出来事を、段階の並び list の上に置く。提出・付託・審議中の議決は「国会審議」、成立した法案の最後の議決は「成立」
+ * （文は「…で可決し、成立」）、公布は「公布」（税の段階の並びには公布がないので「成立」）に置く。置く段階は、出来事の文から決める（billEventsOn）
+ */
+function placeSteps(steps: Step[], list: readonly string[], done: boolean): BillEvent[] {
   const lastHouse = steps.map(s => s.kind).lastIndexOf('house');
-  return steps.map((s, i) => {
-    if (s.kind === 'promulgate') return { date: s.date, at: at.promulgated, text: s.text };
-    if (s.kind === 'house' && done && i === lastHouse) return { date: s.date, at: at.enacted, text: `${s.text}し、成立` };
-    return { date: s.date, at: at.review, text: s.text };
-  });
+  return billEventsOn(steps.map((s, i) => ({ date: s.date, at: 0, text: s.kind === 'house' && done && i === lastHouse ? `${s.text}し、成立` : s.text })), list);
+}
+
+/**
+ * 経過の出来事を、段階の並び list の上に置き直す（placeSteps と同じ置き方を、出来事の文から：「公布…」は公布、「…し、成立」は成立、ほかは国会審議）。
+ * 記録した出来事（state/gian.json）を、段階の並びを変えたあとも、そのまま使えるように
+ */
+export function billEventsOn(events: readonly BillEvent[], list: readonly string[]): BillEvent[] {
+  return events.map(e => ({ ...e, at: billAt(list, /^公布/.test(e.text) ? '公布' : /し、成立$/.test(e.text) ? '成立' : '国会審議') }));
+}
+
+/**
+ * 保存した議案の段階（並びと、その何番目か）を、いまの並び（billSteps）に置き直す。いまの段階の名前（国会審議・成立・公布）の位置へ移す
+ * （公布の無い税の並びへ移すときは、公布は「成立」に置く：billAt）。並びが同じとき・名前が新しい並びに無いときは null（そのままにする）
+ */
+export function billStepsAgain(id: string, type: string, steps: readonly string[], index: number): { steps: string[]; index: number } | null {
+  if (type !== 'law' && type !== 'tax') return null;
+  const list = billSteps(kindCodeOf(id), type);
+  const name = steps[index] ?? '';
+  const at = name === '公布' ? billAt(list, '公布') : list.indexOf(name);
+  if (at < 0 || (at === index && steps.length === list.length && steps.every((x, i) => x === list[i]))) return null;
+  return { steps: list, index: at };
+}
+
+/** 保存した議案の項目の段階を、いまの並びに置き直したもの（billStepsAgain。呼び名はそのまま）。変わらなければ、もとの段階 */
+export function billStageAgain(item: Pick<UpdateItem, 'id' | 'type' | 'stage'>): Stage | undefined {
+  const s = item.stage;
+  const again = s ? billStepsAgain(item.id, item.type, s.steps, s.index) : null;
+  return again && s ? { steps: again.steps, index: again.index, label: s.label } : s;
 }
 
 /**
@@ -198,8 +238,10 @@ export function billProgress(row: BillRow, keika: Record<string, string>, now: D
   const submitted = [shuRecv.date, sanRecv.date].filter((d): d is string => !!d).sort()[0] ?? null;
   // 前の国会から持ち越した法案は受理日が空で、委員会への付託日だけが入っている
   const referred = [shuRef, sanRef].filter(c => c.date).sort((a, b) => (a.date ?? '').localeCompare(b.date ?? '')).pop() ?? null;
-  const type: UpdateType = billType(row.title);
-  const at = (law: number, tax: number, label?: string): Stage => (type === 'tax' ? stageOf('tax', tax, label) : stageOf('law', law, label));
+  const type = billType(row.title);
+  // 段階の並びは、提出した者の種類で決まる（議員が提出した法案は、提出から始まる並び：billSteps）
+  const list = billSteps(kind.code, type);
+  const at = (step: BillStep, label: string): Stage => ({ steps: list, index: billAt(list, step), label });
 
   const steps: Step[] = [];
   if (submitted) steps.push({ date: submitted, kind: 'submit', text: '提出' });
@@ -214,17 +256,17 @@ export function billProgress(row: BillRow, keika: Record<string, string>, now: D
   let stage: Stage;
   let date: string | null;
   if (pub.date) {
-    stage = at(4, 4, '公布');
+    stage = at('公布', '公布');
     date = pub.date;
     steps.push({ date: pub.date, kind: 'promulgate', text: `公布${pub.note ? `（法律第${pub.note}号）` : ''}` });
   } else if (row.status === '成立') {
-    stage = at(3, 4, '成立');
+    stage = at('成立', '成立');
     date = [shuEnd.date, sanEnd.date].filter((d): d is string => !!d).sort().pop() ?? null;
   } else if (/審議中/.test(row.status)) {
-    stage = at(2, 3, row.status);
+    stage = at('国会審議', row.status);
     date = [submitted, referred?.date, first.date].filter((d): d is string => !!d).sort().pop() ?? null;
   } else {
-    stage = at(2, 3, row.status || '国会審議');
+    stage = at('国会審議', row.status || '国会審議');
     date = [submitted, referred?.date, shuEnd.date, sanEnd.date].filter((d): d is string => !!d).sort().pop() ?? null;
   }
   const eventDate = date ?? today;
@@ -260,7 +302,7 @@ export function billProgress(row: BillRow, keika: Record<string, string>, now: D
     timeline.push({ date: ref.date, kind: 'refer', text: `${house}の${ref.note ? `${ref.note}委員会` : '委員会'}に付託` });
   }
   timeline.sort((a, b) => a.date.localeCompare(b.date) || order[a.kind] - order[b.kind]);
-  return { item, events: placeSteps(timeline, billType(row.title), done) };
+  return { item, events: placeSteps(timeline, list, done) };
 }
 
 /** 一覧の1行と経過から、画面に出す動きを作る。 */
@@ -297,9 +339,9 @@ export function billEventsFromSummary(item: UpdateItem): BillEvent[] {
     const kind: Step['kind'] = /^公布/.test(text) ? 'promulgate' : /^(衆議院|参議院)で/.test(text) ? 'house' : /付託$/.test(text) ? 'refer' : 'submit';
     steps.push({ date: dates[i], kind, text });
   });
-  const type = item.type === 'tax' ? 'tax' : 'law';
-  const done = item.stage.index >= AT[type].enacted;
-  return placeSteps(steps, type, done);
+  // 出来事は、項目の段階の並びの上に置く（前の並びのまま保存した議員の法案の項目でも、項目と同じ並び。案件は、そのあと billEventsOn で置き直す）
+  const done = item.stage.index >= billAt(item.stage.steps, '成立');
+  return placeSteps(steps, item.stage.steps, done);
 }
 
 export function shugiinSource(maxPages = 90): Source {
