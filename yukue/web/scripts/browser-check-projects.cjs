@@ -221,15 +221,15 @@ async function retryByKey(page, g, box, ready) {
 }
 
 /**
- * 見出し（h2）の名前が題だけか。読み上げソフトに渡る名前（中のことばのボタンとのあいだに入る空白は除いて比べる）が names のどれかに、
- * ちょうど一致する見出しが1つずつあり、root の中のどの h2 にも、補いの一言（small）や「すべて見る」を入れていない（補いの一言は、見出しの横に置く）
+ * 見出し（h2。level で h3 も）の名前が題だけか。読み上げソフトに渡る名前（中のことばのボタンとのあいだに入る空白は除いて比べる）が names のどれかに、
+ * ちょうど一致する見出しが1つずつあり、root の中のどの見出しにも、補いの一言（small）や「すべて見る」を入れていない（補いの一言は、見出しの横に置く）
  */
-async function titleOnly(page, root, names) {
-  const inner = await page.locator(`${root} h2 :is(small, .sec-more)`).count();
-  const heads = page.locator(root).getByRole('heading', { level: 2 });
+async function titleOnly(page, root, names, level = 2) {
+  const inner = await page.locator(`${root} h${level} :is(small, .sec-more)`).count();
+  const heads = page.locator(root).getByRole('heading', { level });
   const all = [];
   for (let i = 0; i < (await heads.count()); i++) {
-    const m = /^- heading "(.*)" \[level=2\]/.exec(await heads.nth(i).ariaSnapshot());
+    const m = new RegExp(`^- heading "(.*)" \\[level=${level}\\]`).exec(await heads.nth(i).ariaSnapshot());
     all.push(m ? m[1] : '');
   }
   const bare = all.map(s => s.replace(/\s+/g, ''));
@@ -796,6 +796,15 @@ async function run() {
       );
       const pjHeads = await titleOnly(page, '#v-project', ['お金のゆくえ', '支出先', '予算と執行の推移']);
       check(where, '事業：見出しの名前は題だけ（年度・件数・目盛りの一言は見出しの横に）', pjHeads.ok && (await page.locator('#v-project .pj-sh-n').count()) === 3, pjHeads);
+      // 支出先の一覧の見出し（h3）も、名前は題だけ（何先かは見出しの横に）。一覧ごとに、何先かの一言が1つ
+      const plHeads = await titleOnly(page, '#v-project .pj-pl', [], 3);
+      const plLists = await page.locator('#v-project .pj-pl').count();
+      check(
+        where,
+        '事業：支出先の一覧の見出しの名前は題だけ（何先かは見出しの横に）',
+        plLists >= 1 && plHeads.ok && plHeads.all.length === plLists && plHeads.all.every(n => ['府省から直接', 'その先（再委託など）'].includes(n)) && (await page.locator('#v-project .pj-pl .pj-pl-n').count()) === plLists,
+        { ...plHeads, plLists }
+      );
       check(where, '事業：新しいタブで開くリンクは、どれもそう伝える', pjTabs.n >= 3 && pjTabs.said === pjTabs.n, pjTabs);
       check(where, '「この事業名でさがす」', ((await page.locator('.pj-links a[href^="#search/"]').getAttribute('href')) || '').length > 8);
       check(where, 'お金のゆくえ：3本の横棒', (await page.locator('.pj-flow .pj-fb').count()) === 3);
@@ -1939,6 +1948,55 @@ async function run() {
     await zero('projects/tab=payees', 'xqzjwどこにもない', '支出先');
     check(where, 'コンソールのエラーがない', errors.length === 0, errors.slice(0, 5));
     await context.close();
+  }
+
+  /*
+   * ---------- 用語の説明：画面の下のほうにあることばを指で押しても、説明の吹き出しはことばを隠さない（320×640 と 390×844） ----------
+   * 下に入らないときは、ことばの上に出す。吹き出しは画面の中で、ことばの四角と重ならない
+   */
+  for (const [width, height] of [[320, 640], [390, 844]]) {
+    for (const scheme of SCHEMES) {
+      const where = `用語の説明/${width}x${height}/${scheme}`;
+      console.log(`\n== ${where} ==`);
+      const context = await browser.newContext({ viewport: { width, height }, colorScheme: scheme, deviceScaleFactor: 1, locale: 'ja-JP', hasTouch: true });
+      await context.route('**/*', route => (route.request().url().startsWith(BASE) ? route.continue() : route.abort()));
+      const page = await context.newPage();
+      const errors = [];
+      page.on('pageerror', e => errors.push('pageerror: ' + String(e)));
+      // 一覧の「主要経費別の…」の見出しのことば（ページの中ほどにあり、画面の下のほうまで送れる）
+      await page.goto(BASE + '#projects');
+      await page.waitForSelector('#pjRankCH .pj-term');
+      await fontsSettled(page);
+      for (const sel of ['#pjRankCH .pj-term']) {
+        const term = page.locator(sel).first();
+        // ことばの下端を、下のタブのすぐ上（タブが無ければ画面の下端の少し上）に来るまでページを送る
+        await term.evaluate(el => {
+          const tab = document.querySelector('.tabbar');
+          const floor = tab && tab.getClientRects().length ? tab.getBoundingClientRect().top : innerHeight;
+          window.scrollBy(0, el.getBoundingClientRect().bottom - (floor - 12));
+        });
+        await term.tap();
+        await page.evaluate(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))));
+        const m = await term.evaluate(el => {
+          const tip = document.querySelector('.tip');
+          const w = el.getBoundingClientRect();
+          const t = tip && !tip.hidden ? tip.getBoundingClientRect() : null;
+          const r4 = q => q && { top: Math.round(q.top), bottom: Math.round(q.bottom), left: Math.round(q.left), right: Math.round(q.right) };
+          return {
+            word: r4(w),
+            tip: r4(t),
+            text: tip ? tip.querySelector('b').textContent : null,
+            overlap: !!t && t.top < w.bottom - 0.5 && t.bottom > w.top + 0.5 && t.left < w.right - 0.5 && t.right > w.left + 0.5,
+            inView: !!t && t.top >= 0 && t.bottom <= innerHeight && t.left >= 0 && t.right <= innerWidth,
+            nearBottom: w.bottom > innerHeight / 2
+          };
+        });
+        check(where, `用語の説明（${(await term.innerText()).trim()}）：画面の下のほうのことばを押すと、説明は画面の中に出て、ことばを隠さない`, m.nearBottom && !!m.tip && m.inView && !m.overlap, m);
+        await page.keyboard.press('Escape');
+      }
+      check(where, 'コンソールのエラーがない', errors.length === 0, errors.slice(0, 5));
+      await context.close();
+    }
   }
 
   /* ---------- ほかの幅 ---------- */

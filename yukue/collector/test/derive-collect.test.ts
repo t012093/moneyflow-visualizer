@@ -57,7 +57,10 @@ test('collect：議案を集め、資料を付け、人が書いた法案の動�
   const by = new Map(latest.items.map(i => [i.id, i] as const));
   assert.deepEqual(by.get('mof:a')!.docs, [{ title: '概要', url: 'https://www.mof.go.jp/gaiyo.pdf', kind: 'pdf' }]);
   assert.equal(by.get('mof:b')!.docsChecked, undefined, '重要度の低い項目は読まない');
-  assert.deepEqual([by.get('curated:vat')!.title, by.get('curated:vat')!.stage?.label], ['人が書いた題', '参議院で審議中'], '文はそのまま、段階は実際の経過に');
+  // 人が書いた段階（要望）は、法案の実際の経過（国会審議の段階の「参議院で審議中」）より前のまま：写しは法案の題と説明にし、段階は実際の経過に（store.ts の liveHand）
+  const bill = JSON.parse(readFileSync(join(dir, 'state/gian.json'), 'utf8'))['gian:kaku-222-1'].item as UpdateItem;
+  assert.deepEqual([by.get('curated:vat')!.title, by.get('curated:vat')!.summary, by.get('curated:vat')!.stage?.label, by.get('curated:vat')!.sourceId], [bill.title, bill.summary, '参議院で審議中', 'curated'], '人が書いた段階が前のままなので、文は法案の集めたもの。段階は実際の経過に');
+  assert.match(bill.title, /^租税及び社会保険料による負担の軽減のための飲食料品に係る/);
   assert.equal(by.get('gian:kaku-222-1'), undefined, '法案そのものは一覧に出さない');
   const gian = JSON.parse(readFileSync(join(dir, 'state/gian.json'), 'utf8')) as Record<string, BillState>;
   assert.equal(gian['gian:kaku-222-1'].item?.id, 'gian:kaku-222-1', '隠れた法案の項目を、次の実行のために残す');

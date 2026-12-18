@@ -7,6 +7,7 @@ import type { Lazy } from '../data/lazy.ts';
 import { corpRows, projectRows, type CorpRow, type ProjectRow } from '../lib/projects.ts';
 import { yenParts } from '../lib/yen.ts';
 import type { RsIndexFile, RsPayeesFile } from '../types.ts';
+import { NEW_TAB, NewTab } from './Bits.tsx';
 import { LoadFailed, type LoadFailedSize } from './FileNote.tsx';
 import { Ic } from './Icons.tsx';
 import { bigDataWait, LongWaitNote } from './LongWait.tsx';
@@ -72,11 +73,11 @@ export function Bar({ parts, className }: { parts: readonly BarPart[]; className
   );
 }
 
-/** 一般会計と特別会計の色（府省の横棒、事業の行、事業の予算の内訳でそろえる） */
-export const ACCOUNT_COLOR = { general: 'var(--accent-solid)', special: 'var(--t4)' } as const;
+/** 一般会計と特別会計の色（府省の横棒、事業の行、事業の予算の内訳でそろえる。分野の色は使わない：styles.css の --acct-sp） */
+export const ACCOUNT_COLOR = { general: 'var(--accent-solid)', special: 'var(--acct-sp)' } as const;
 
-/** 支出先の色（色の番号 1〜5。0 は「そのほか」） */
-export const payeeColor = (n: number): string => (n >= 1 && n <= 5 ? `var(--t${n})` : 'var(--t0)');
+/** 支出先の色（色の番号 1〜5。0 は「そのほか」。分野の色とは別の組：styles.css の --pr1〜--pr5・--pr0） */
+export const payeeColor = (n: number): string => (n >= 1 && n <= 5 ? `var(--pr${n})` : 'var(--pr0)');
 
 /* ---------- たたんだ文 ---------- */
 
@@ -260,13 +261,13 @@ export function Term({ term, values, children }: { term: TermKey; values?: reado
   const word = TERMS[term].word;
   const frame = useRef(0);
   useEffect(() => () => cancelAnimationFrame(frame.current), []);
-  // フォーカスや押したときは、ことばのすぐ下に出す。
+  // フォーカスや押したときは、ことばのすぐ下に出す（画面の下のほうで入らなければ、ことばの上に。ことばは隠さない）。
   // 画面の外のことばにフォーカスが来るとページが動き、その知らせ（scroll）は次の描画で届いて吹き出しを消すので、知らせが済んでから出す
   const near = (el: HTMLElement): void => {
     cancelAnimationFrame(frame.current);
     frame.current = requestAnimationFrame(() => {
       const r = el.getBoundingClientRect();
-      showTip({ clientX: r.left, clientY: r.bottom }, word, text);
+      showTip({ clientX: r.left, clientY: r.bottom, anchorTop: r.top }, word, text);
     });
   };
   const away = (): void => {
@@ -315,13 +316,10 @@ export function SecHead({ id, title, note, headRef }: { id?: string; title: Reac
 /* ---------- 出典 ---------- */
 
 /**
- * 新しいタブで開くリンクに添える一言。読み上げだけで聞こえる（見た目は、リンクの横の外向きの矢印）。
- * お金の流れ・さがす・つなぐの画面のリンクと同じことばと形（class="sr"）
+ * 新しいタブで開くリンクに添える一言は、出典のリンク（components/Bits.tsx の SrcLink）と同じ1つのもの。
+ * 事業・支出先の画面は、これまでどおりここから読み込める
  */
-export const NEW_TAB = '（新しいタブで開きます）';
-export function NewTab() {
-  return <span className="sr">{NEW_TAB}</span>;
-}
+export { NEW_TAB, NewTab };
 
 /** 出典の1行（見える化サイトの利用の条件にしたがって、出典と、加工していることを示す） */
 export function RsCredit({ source }: { source: RsIndexFile['source'] }) {

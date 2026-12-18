@@ -292,6 +292,8 @@ describe('件数・リンク・日付・棒', () => {
     expect(rowDate({ date: '2026-11-25', dateRole: 'event' }, '2026-12-02')).toEqual({ text: '11.25', long: '2026年11月25日', label: '' });
     expect(rowDate({ date: '2027-01-31', dateRole: 'deadline' }, '2026-12-02')).toEqual({ text: '2027.01.31', long: '2027年1月31日', label: '締切' });
     expect(rowDate({ date: '2021-03-05', dateRole: 'updated' }, '2026-12-02')?.label).toBe('更新');
+    // いまの段階の日付が記録に無いとき（lib/updates.ts の undated）の、記録のいちばん新しい出来事の日
+    expect(rowDate({ date: '2026-12-03', dateRole: 'last' }, '2026-12-18')).toEqual({ text: '12.03', long: '2026年12月3日', label: '最後の記録' });
     expect(rowDate({}, '2026-12-02')).toBeNull();
     expect(rowDate({ date: '2026-13-40', dateRole: 'event' }, '2026-12-02')).toBeNull();
   });

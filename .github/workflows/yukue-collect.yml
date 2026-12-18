@@ -12,7 +12,8 @@ name: Yukue collect
 # ・コミットする（commit）：この段だけが書き込める。依存は入れず、パッチを当てる。パッチが yukue/data の下の
 #   ふつうのファイルだけを変えていることを確かめてから、コミットして送る（ほかのものが含まれていれば止める）。
 #   送れたら、main のときは公開（Yukue pages）を頼む。実行の最後の結果（情報源の調子）によらず、データが変われば公開を頼む
-# ・知らせる（report）：同じ情報源が続けて失敗していたら、この実行を失敗にする（データのコミットと公開の依頼は、すでに済んでいる）
+# ・知らせる（report）：同じ情報源が続けて失敗していたら、または集めたデータで実データのテスト（yukue/web の real.test）が落ちたら、
+#   この実行を失敗にし、どのテストが落ちたかを1行で言う（データのコミットと公開の依頼は、すでに済んでいる）
 # ・試運転（push と dry_run）には、AIのキーも書き込める鍵も渡さない
 
 on:
@@ -60,6 +61,9 @@ jobs:
       changed: ${{ steps.package.outputs.changed }}
       # 情報源の調子（false：同じ情報源が続けて失敗している）
       healthy: ${{ steps.health.outputs.healthy }}
+      # 集めたデータで、実データのテストが通ったか（false：落ちた。段そのものが途中で止まったときも false）と、落ちたテストの名前（1行）
+      realdata: ${{ steps.realdata.outcome == 'failure' && 'false' || steps.realdata.outputs.passed }}
+      realdata_failed: ${{ steps.realdata.outputs.failed }}
 
     steps:
       - name: Checkout
@@ -73,7 +77,9 @@ jobs:
         with:
           node-version: 24
           cache: npm
-          cache-dependency-path: yukue/collector/package-lock.json
+          cache-dependency-path: |
+            yukue/collector/package-lock.json
+            yukue/web/package-lock.json
 
       - name: Install
         run: npm ci
@@ -110,6 +116,28 @@ jobs:
             echo "healthy=true" >> "$GITHUB_OUTPUT"
           else
             echo "healthy=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      # 集めたデータで、画面の実データのテスト（yukue/web の *.real.test.ts と search/real.test.ts。npm run test:real）を走らせる。
+      # 人が書いた動きの写し・制度と補助金のデータ・待ち受けの数・かんたん応答などが、その日のデータで決まりどおりかを、集めた日のうちに見る。
+      # ここでは止めない（集めた分は、コミットして公開を頼む）。落ちたら、落ちたテストの名前を report の段で知らせる。
+      # 依存の導入とテストは、書き込める鍵を持たない（commit の段は、yukue/data の下のふつうのファイルの変化だけを受け取る）
+      - name: Real-data tests
+        id: realdata
+        if: env.DRY_RUN != 'true'
+        # 段そのものが止まっても、データのパッチとコミットへ進む（落ちたことは、上の realdata で report の段に渡す）
+        continue-on-error: true
+        # 依存の導入かテストが固まっても、ジョブの時間切れ（25分）で、このあとのパッチとコミットまで止まらないように
+        # （ふだんは1〜2分。時間切れは段の失敗になり、continue-on-error で先へ進み、realdata が false になる）
+        timeout-minutes: 5
+        working-directory: yukue/web
+        run: |
+          result="$RUNNER_TEMP/real-tests.json"
+          if npm ci && npm run test:real -- --reporter=default --reporter=json --outputFile.json="$result"; then
+            echo "passed=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "passed=false" >> "$GITHUB_OUTPUT"
+            echo "failed=$(node scripts/real-test-failures.cjs "$result")" >> "$GITHUB_OUTPUT"
           fi
 
       # yukue/data の下の変化（新しいファイルと消えたファイルも）を、1つのパッチにする。
@@ -208,14 +236,26 @@ jobs:
         run: gh api -X POST "repos/${{ github.repository }}/actions/workflows/yukue-pages.yml/dispatches" -f ref=main
 
   report:
-    name: Source health
+    name: Source health and real-data tests
     needs: [collect, commit]
-    # データのコミットと公開の依頼が済んだあと（変化がなく commit を飛ばした回も）、情報源の調子が悪ければ失敗にする
-    if: always() && needs.collect.outputs.healthy == 'false'
+    # データのコミットと公開の依頼が済んだあと（変化がなく commit を飛ばした回も）、情報源の調子が悪いか、実データのテストが落ちていれば失敗にする
+    if: always() && (needs.collect.outputs.healthy == 'false' || needs.collect.outputs.realdata == 'false')
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
       - name: Report
+        env:
+          HEALTHY: ${{ needs.collect.outputs.healthy }}
+          REALDATA: ${{ needs.collect.outputs.realdata }}
+          REALDATA_FAILED: ${{ needs.collect.outputs.realdata_failed }}
         run: |
-          echo "::error::同じ情報源が6回以上続けて失敗しています。くわしくは「Collect」の段の「Check source health」を見てください。フィードやページの場所が変わっていないか、確かめてください。ほかの情報源で集めた分がどうなったかは、「Commit data」の段を見てください（変わっていればコミットし、main では公開（Yukue pages）を頼みます）。"
+          if [ "$HEALTHY" = "false" ]; then
+            echo "::error::同じ情報源が6回以上続けて失敗しています。くわしくは「Collect」の段の「Check source health」を見てください。フィードやページの場所が変わっていないか、確かめてください。ほかの情報源で集めた分がどうなったかは、「Commit data」の段を見てください（変わっていればコミットし、main では公開（Yukue pages）を頼みます）。"
+          fi
+          if [ "$REALDATA" = "false" ]; then
+            # 落ちたテストの名前は、それだけで1行に（注記の行のほかに、ログにもそのまま出す）。名前が無ければ、段が途中で止まった
+            REALDATA_FAILED="${REALDATA_FAILED:-（テストの段が途中で止まりました。「Real-data tests」の段のログを見てください）}"
+            echo "Real-data test failed: $REALDATA_FAILED"
+            echo "::error::集めたデータで、実データのテストが落ちました：$REALDATA_FAILED。くわしくは「Collect」の段の「Real-data tests」を見てください。集めた分はコミットし、main では公開を頼んでいます（「Commit data」の段）。データの形が変わったのか、画面のコードが新しいデータに合わないのかを確かめてください。"
+          fi
           exit 1

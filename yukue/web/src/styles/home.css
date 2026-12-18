@@ -8,7 +8,7 @@
 .home-hero{display:grid;grid-template-columns:minmax(0,1fr);gap:12px;padding-top:2px}
 .home-id{font-family:var(--font-display);font-weight:700;font-size:clamp(19px,calc(1.4vw + 14px),30px);line-height:1.35;letter-spacing:.03em;text-wrap:balance;font-feature-settings:"palt"}
 .home-sx{max-width:680px}
-.home-sx-box{display:flex;align-items:center;gap:8px;min-height:50px;padding:5px 5px 5px 14px;border:1px solid var(--line-2);border-radius:13px;background:var(--surface);color:var(--ink-3)}
+.home-sx-box{display:flex;align-items:center;gap:8px;min-height:50px;padding:5px 5px 5px 14px;border:1px solid var(--line-ctl);border-radius:13px;background:var(--surface);color:var(--ink-3)}
 .home-sx-box:focus-within{border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-wash)}
 .home-sx-box > .ic{flex:none}
 .home-sx-inp{flex:1 1 auto;width:0;min-width:0;height:38px;border:0;background:none;color:var(--ink);font-size:16px;outline:none}

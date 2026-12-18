@@ -17,7 +17,7 @@ import { Ic, type IconName } from '../components/Icons.tsx';
 import { revealElement } from '../components/reveal.ts';
 import { NotHereLine } from '../components/States.tsx';
 import { SaveNote } from '../components/Unsaved.tsx';
-import { AiAfter, AiTag, CallChip, CallCut, KeepDates, phraseParts, Phrases, StageMark } from '../components/UpdateBits.tsx';
+import { AiAfter, AiTag, CallChip, CallCut, KeepDates, phraseParts, Phrases, StageMark, stoppedStep } from '../components/UpdateBits.tsx';
 import { DeadlineButton, OpenPoints, THEME_SCOPE_NOTE } from '../components/WatchBits.tsx';
 import { isThemeId, typeInfo } from '../content.ts';
 import { fileStatus, type OptionalKey } from '../data/load.ts';
@@ -44,7 +44,7 @@ import {
   noAudNote,
   readCond,
   standPhrase,
-  stoppedNote,
+  stoppedState,
   type ChangeKind,
   type Candidate,
   type Condition,
@@ -523,7 +523,9 @@ function MatterCard(props: {
   const u = m.updateIds.map(id => model.upById.get(id)).find(x => x != null);
   const qa = m.qa ? ([['何が変わる', m.qa.what], ['だれに関係', m.qa.who], ['いつから', m.qa.when]] as const).filter(x => x[1]) : [];
   const nx = nextStepName(m);
-  const stopped = stoppedNote(m);
+  // 審議が止まった案件は、次の節目の欄の代わりに「審議の状況」の欄で、その記録だけを形で出す（次の段階も、次の節目も言わない。
+  // 要約が同じことを文で言うので、文はくり返さない：lib/watch.ts の stoppedState。段階の無い案件は、かんたん応答と同じく、止まったとは読まない）
+  const stopped = hasStages(m) ? stoppedState(m, today) : null;
   // 公募・意見募集の段階にある案件は、きょうの状態と日付（締切を過ぎたら「…は終了」と、その日）。
   // 同じ公募の、人が確かめた制度に、締切より前の手順の期限があれば、政策の動きのカードと同じく、印の横と題の下でそのことも言う（lib/callProgram.ts）
   const call = matterCall(m, model.upById, today, x => callProgram(x, model));
@@ -646,24 +648,37 @@ function MatterCard(props: {
           )}
         </div>
         <div className="wm-cols">
-          <div id={`wo-${m.id}`} tabIndex={-1}>
-            <p className="d-sub">まだ決まっていないこと</p>
-            <OpenPoints m={m} />
-          </div>
+          {/* 審議が止まった案件は、未定の点が1つも無ければ、この欄を出さない（これから決まることとしては読ませない。人が書いた未定の点があれば、そのまま出す） */}
+          {!(stopped && !m.open?.length) && (
+            <div id={`wo-${m.id}`} tabIndex={-1}>
+              <p className="d-sub">まだ決まっていないこと</p>
+              <OpenPoints m={m} />
+            </div>
+          )}
           <div className="wm-side">
             {/* 段階の無い案件には、次の節目も最後の段階も言わない（上の1行で、段階の情報が無いと言う） */}
             {hasStages(m) && (
               <div>
-                <p className="d-sub">次の節目</p>
+                {/* 審議が止まった案件は、次の節目ではなく、記録にある審議の状況：止まったことを記録した日、一覧の審議状況のことば（「参議院議了」）、
+                    その出来事（「参議院で否決」）。この先のことは言わず、先の段階の記録が無いことだけを言う */}
+                <p className="d-sub">{stopped ? '審議の状況' : '次の節目'}</p>
                 <p className="w-next">
-                  {m.next ? (
+                  {stopped ? (
+                    <>
+                      {stopped.date && stopped.day && (
+                        <span>
+                          <time dateTime={stopped.date}>{stopped.day}</time>
+                        </span>
+                      )}
+                      <b>{stopped.label}</b>
+                      <small>{`${stopped.event ? `${stopped.event}。` : ''}この先の段階の記録はありません`}</small>
+                    </>
+                  ) : m.next ? (
                     <>
                       <span>{m.next.when}</span>
                       <b>{m.next.what}</b>
                       {m.next.note && <small>{m.next.note}</small>}
                     </>
-                  ) : stopped ? (
-                    <small>{stopped}</small>
                   ) : nx ? (
                     <>
                       <b>{stepLabel(nx)}</b>
@@ -758,13 +773,23 @@ export { phraseParts };
  * （進めている段階）は、半分の塗りの点と点線でつなぎ、着いた段階とは分けて描く。いま立っている段階のいちばん新しい動きは「最新」と書き添える。
  * 次の節目の段階には分かる時期、まだ決まっていないことは、それが決まる段階の下に小さな札で出す
  * （塗りつぶし＝発表で「未定」とされている、点線＝発表に書かれていない）。
+ * 審議が止まった案件（matterStage の stopped）は、止まった段階より先の段階を、これから進む道としては描かない
+ * （前の段階とつなぐ線を引かず、点は着いていない段階と同じ、ふつうの輪。読み上げでは、その段階に進んでいないことを言う。
+ * 政策の動きの段階の線・行の段階の点と同じ形：components/UpdateBits.tsx の stoppedStep）。
  */
+/**
+ * 段階の線の、段階に進んだ日のボタンの読み上げ（「「国会に提出」の段階に進んだ日（6月3日（水））の内容を見る」）。
+ * 段階の名前は、かぎかっこに入れて「…の段階」と言う（名前が「国会に提出」のような句でも、「概算要求」のような名詞でも、同じ形で読める）
+ */
+const reachLabel = (step: string, day: string): string => `「${step}」の段階に進んだ日（${day}）の内容を見る`;
+
 function StageTrack(props: { m: Matter; seen: string; today: string; onEvent: (i: number) => void; onOpen: () => void }) {
   const { m, seen, today } = props;
   const { model } = useApp();
   const st = matterStage(m, model.upById);
   if (!st) return null;
-  const nextAt = m.next ? m.next.at : -1;
+  // 審議が止まった案件には、次の節目の印を付けない（次の節目の欄の代わりの「審議の状況」の欄も、止まった記録だけを言う）
+  const nextAt = m.next && !st.stopped ? m.next.at : -1;
   const open = m.open ?? [];
   /** 出来事の日付のボタン（押す前に出る文は出来事の文。AIが書いた動きから作った文なら、これまでの経過の行の札と同じく、前に［AI要約］） */
   const dateButton = (idx: number, name: string, latest: boolean) => {
@@ -775,7 +800,7 @@ function StageTrack(props: { m: Matter; seen: string; today: string; onEvent: (i
         className={latest ? 'tk-d tk-b tk-new' : 'tk-d tk-b'}
         type="button"
         title={`${aiWritten(e.updateId ? model.upById.get(e.updateId) : null) ? AI_MARK_TEXT : ''}${e.text}`}
-        aria-label={latest ? `いちばん新しい動き（${eventDateLabel(e.date, today)}）の内容を見る` : `${name}に進んだ日（${eventDateLabel(e.date, today)}）の内容を見る`}
+        aria-label={latest ? `いちばん新しい動き（${eventDateLabel(e.date, today)}）の内容を見る` : reachLabel(name, eventDateLabel(e.date, today))}
         onClick={() => props.onEvent(idx)}
       >
         {latest && <span className="tk-lt">最新</span>}
@@ -794,10 +819,13 @@ function StageTrack(props: { m: Matter; seen: string; today: string; onEvent: (i
         const step = stepLabel(x);
         const name = here && !st.apart ? st.word : step;
         const reached = st.reachedOn[i];
+        // 審議が止まった案件の、止まった段階より先の段階：これから進む道としては描かない（前の段階とつなぐ線を引かず、点は着いていない段階と同じ、ふつうの輪。
+        // 政策の動きの段階の線・行の段階の点と同じ形：components/UpdateBits.tsx の stoppedStep。styles.css の .life）
+        const past = stoppedStep(st, i);
         return (
           <li
             key={i}
-            className={i < st.reached || (i === st.reached && !here) ? 'done' : here ? (going ? 'now go' : 'now') : undefined}
+            className={i < st.reached || (i === st.reached && !here) ? 'done' : here ? (going ? 'now go' : 'now') : past?.cls}
             aria-current={here ? 'step' : undefined}
           >
             {/* 受付の、きょうの状態は、案件の上の印。折れるのは句の切れ目だけ（Phrases）。読み上げの一言は、名前の外に置く（名前の折れ方に入れない） */}
@@ -805,11 +833,13 @@ function StageTrack(props: { m: Matter; seen: string; today: string; onEvent: (i
               <Phrases text={name} />
             </span>
             {going && <span className="sr">（まだ着いていません。進めているところです）</span>}
+            {past && <span className="sr">{past.sr}</span>}
             {/* 進んだ日は、段階そのものの名前で言う（いまの段階のことばの日ではない） */}
             {reached && dateButton(reached.idx, step, false)}
             {here && st.apart && (
               <>
-                <span className="sr">いまは</span>
+                {/* 審議が止まった案件のことばは、止まったことを記録した出来事（「衆議院で否決」）。この段階で起きたこととして読む */}
+                <span className="sr">{st.stopped ? 'この段階で' : 'いまは'}</span>
                 <span className="tk-w">
                   <Phrases text={st.word} />
                 </span>

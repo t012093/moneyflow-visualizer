@@ -10,33 +10,27 @@
  * 段階の情報の無い発表1件から作った案件は、段階を持たない（steps が空。段階の線も、段階のことばも出さない）
  */
 import type { Matter, UpdateItem } from '../types.ts';
-import { safeLinks } from './updates.ts';
+import { matterStop, safeLinks, STOPPED } from './updates.ts';
 
 /** この重要度以上の、まだ動いている案件を「いま動いている案件」として候補に出す（収集システムと同じ決まり） */
 export const TOP_IMPORTANCE = 70;
-
-/** 撤回・廃案になったことを表す出来事 */
-const STOPPED = /撤回|廃案/;
 
 const clamp = (n: number, lo: number, hi: number): number => Math.min(hi, Math.max(lo, n));
 
 /** 国会の議案（衆議院の議案情報から集めたもの）か */
 export const isBill = (u: Pick<UpdateItem, 'id' | 'sourceId'>): boolean => u.sourceId === 'shugiin' || u.id.startsWith('gian:');
 
-/** 撤回・廃案になった案件なら、その言葉（「撤回」）。そうでなければ null */
-export function stoppedWord(m: Pick<Matter, 'events'>): string | null {
-  for (let i = m.events.length - 1; i >= 0; i--) {
-    const hit = STOPPED.exec(m.events[i]?.text ?? '');
-    if (hit) return hit[0];
-  }
-  return null;
-}
+/**
+ * 審議が止まった案件なら、その状態のことば（止まった印の「本院議了」「撤回」。印の無い前のファイルでは、いちばん新しい出来事の文の中の
+ * 「否決」「撤回」など：lib/updates.ts の matterStop）。動いている案件は null
+ */
+export const stoppedWord = (m: Pick<Matter, 'stop' | 'events'>): string | null => matterStop(m)?.label ?? null;
 
 /** 段階を持つ案件か（段階の情報の無い発表1件から作った案件は、段階を持たない：matterFromUpdate） */
 export const hasStages = (m: Pick<Matter, 'steps'>): boolean => m.steps.length > 0;
 
-/** まだ動いている（最後の段階まで進んでおらず、撤回・廃案にもなっていない） */
-export const isMoving = (m: Matter): boolean => m.cur < m.steps.length - 1 && !stoppedWord(m);
+/** まだ動いている（最後の段階まで進んでおらず、審議が止まってもいない：撤回・否決・審議未了・廃案など。matterStop） */
+export const isMoving = (m: Matter): boolean => m.cur < m.steps.length - 1 && !matterStop(m);
 
 /**
  * まだ中身が決まっていく途中か。動いていて、法律なら公布の前（公布のあとは施行を待つだけなので、候補には出さない。
@@ -70,6 +64,8 @@ export function matterFromUpdate(u: UpdateItem): Matter {
   // ほかは要約の1文目（無ければ題）
   const first = /^.+?。/.exec(u.summary)?.[0] ?? u.summary;
   const text = bill && label ? label : first.trim() || u.title;
+  // 審議が止まった議案には、収集システムと同じく、審議状況のことばを止まった印に（collector/src/derive/matters.ts の billMatter）
+  const stop = bill && STOPPED.test(label) ? label : null;
   return {
     id: u.id,
     title: u.title,
@@ -84,7 +80,8 @@ export function matterFromUpdate(u: UpdateItem): Matter {
     links,
     updateIds: [u.id],
     origin: bill ? 'bill' : 'curated',
-    updatedAt: u.date
+    updatedAt: u.date,
+    ...(stop ? { stop } : {})
   };
 }
 
@@ -101,7 +98,7 @@ export function deriveMatters(updates: readonly UpdateItem[]): Matter[] {
     const curated = u.sourceId === 'curated' || u.enriched === 'curated';
     if (!isBill(u) && !(curated && u.type !== 'news')) continue;
     const m = matterFromUpdate(u);
-    if (isDeciding(m) && u.importance >= TOP_IMPORTANCE && !/撤回|廃案/.test(u.stage.label)) m.top = true;
+    if (isDeciding(m) && u.importance >= TOP_IMPORTANCE && !STOPPED.test(u.stage.label)) m.top = true;
     out.push(m);
   }
   return out.sort((a, b) => (a.updatedAt < b.updatedAt ? 1 : a.updatedAt > b.updatedAt ? -1 : a.id < b.id ? -1 : 1));

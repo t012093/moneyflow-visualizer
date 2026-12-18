@@ -32,6 +32,9 @@ import {
   readsNothing,
   resolveMatterIds,
   standPhrase,
+  stoppedNote,
+  stoppedRecord,
+  stoppedState,
   summarizeWatch,
   updateKey,
   watchedDeadline,
@@ -1067,6 +1070,21 @@ describe('前回見たときからの変化', () => {
     expect(next.upcoming.map(r => r.text)).toEqual(['次は「公募」']);
   });
 
+  it('審議が止まった案件（否決して「本院議了」）は、これからの予定に「次は…」を出さない', () => {
+    const rejected: Matter = matter({ id: 'gian:shu-222-1', title: '消費税の法律案', type: 'tax', origin: 'bill', steps: ['国会審議', '成立', '施行'], cur: 0, stop: '本院議了', events: [{ date: '2026-10-09', at: 0, text: '提出' }, { date: '2026-11-06', at: 0, text: '衆議院で否決' }], updatedAt: '2026-11-06' });
+    const w: WatchState = { ...base, matters: [{ id: rejected.id, cur: 0, title: '' }], conds: [], deadlines: [] };
+    const sum = summarizeWatch(w, index, { matterOf: id => (id === rejected.id ? rejected : null), themeName }, TODAY);
+    expect(sum.upcoming).toEqual([]);
+    // 印の無い前のファイル（いちばん新しい出来事の「否決」で読む）でも、次の節目のある案件でも、出さない
+    const old: Matter = { ...rejected, next: { at: 1, when: '未定', s: '未定', what: '参議院で審議' } };
+    delete old.stop;
+    expect(summarizeWatch(w, index, { matterOf: id => (id === old.id ? old : null), themeName }, TODAY).upcoming).toEqual([]);
+    // 動いている案件には「次は…」を出す（くらべるため）
+    const moving: Matter = { ...rejected, events: rejected.events.slice(0, 1) };
+    delete moving.stop;
+    expect(summarizeWatch(w, index, { matterOf: id => (id === moving.id ? moving : null), themeName }, TODAY).upcoming.map(r => r.text)).toEqual(['次は「成立」']);
+  });
+
   describe('AIが書いた題（動きの enriched が ai）は、行と答えに札を付けられるように ai の印を持つ', () => {
     const AI = 'pc:ai';
     const ups = [
@@ -1441,5 +1459,66 @@ describe('控えの題を、AIが書いたか（データから消えたあと�
   it('動きのIDでウォッチしていた控えを案件のIDにそろえても、題の印はそのまま', () => {
     const w: WatchState = { ...emptyWatch(new Date(SEEN)), matters: [{ id: 'pc:ai', cur: 1, title: AI_UP.title, ai: true }] };
     expect(resolveMatterIds(w, () => 'm:x').matters).toEqual([{ id: 'm:x', cur: -1, title: AI_UP.title, ai: true }]);
+  });
+});
+
+describe('審議が止まった案件の説明（ウォッチのカードの「審議の状況」の欄・かんたん応答）', () => {
+  const ev = (date: string, text: string) => ({ date, at: 0, text });
+  it('否決・審議未了などは、記録だけを言う：止まったことを記録した出来事とその日、一覧の審議状況のことば。この先のことは言わない', () => {
+    const m = { stop: '本院議了', events: [ev('2026-10-09', '提出'), ev('2026-11-06', '衆議院で否決')] };
+    expect(stoppedNote(m, '2026-12-09')).toBe('11月6日に衆議院で否決されました。いまの状況は「本院議了」です');
+    expect(stoppedRecord(m, '2026-12-09')).toEqual({ told: '11月6日に衆議院で否決されました', label: '本院議了' });
+    // 「されました」を付けられないことばには「となりました」。年がちがえば年も
+    expect(stoppedNote({ stop: '未了', events: [ev('2026-06-20', '参議院で審議未了')] }, '2027-01-10')).toBe('2026年6月20日に参議院で審議未了となりました。いまの状況は「未了」です');
+    // 止まったことを記録した出来事が無い・文が審議状況のことばと同じなら、審議状況だけ
+    expect(stoppedNote({ stop: '本院議了', events: [ev('2026-10-09', '提出')] }, '2026-12-09')).toBe('いまの状況は「本院議了」です');
+    expect(stoppedNote({ stop: '否決', events: [ev('2026-11-06', '否決')] }, '2026-12-09')).toBe('いまの状況は「否決」です');
+    // 印の無い前のファイルでも、いちばん新しい出来事の文で読む
+    expect(stoppedNote({ events: m.events }, '2026-12-09')).toBe('11月6日に衆議院で否決されました。いまの状況は「否決」です');
+    for (const note of [stoppedNote(m, '2026-12-09'), stoppedNote({ events: m.events }, '2026-12-09')]) expect(note).not.toMatch(/この先|次の|見込み|進みません/);
+  });
+
+  it('参議院で否決して「参議院議了」・「議決不要」も、記録だけを言う。どのことばも日本語の文になる（「議決不要されました」とは言わない）。閉会中審査は止まっていない', () => {
+    const rejected = { stop: '参議院議了', events: [ev('2026-11-11', '提出'), ev('2026-12-03', '参議院の特別委員会に付託'), ev('2026-12-14', '参議院で否決')] };
+    expect(stoppedNote(rejected, '2026-12-17')).toBe('12月14日に参議院で否決されました。いまの状況は「参議院議了」です');
+    const needless = { stop: '議決不要', events: [ev('2026-10-30', '提出'), ev('2026-12-14', '参議院で議決不要')] };
+    expect(stoppedNote(needless, '2026-12-17')).toBe('12月14日に参議院で議決不要となりました。いまの状況は「議決不要」です');
+    // 印の無い前のファイルでも、出来事の文の同じことばで読む
+    expect(stoppedNote({ events: needless.events }, '2026-12-17')).toBe('12月14日に参議院で議決不要となりました。いまの状況は「議決不要」です');
+    expect(stoppedNote({ events: rejected.events }, '2026-12-17')).toBe('12月14日に参議院で否決されました。いまの状況は「否決」です');
+    // ことばごとに：「されました」は、されたことを言うことば（否決）だけ
+    for (const [stop, text, told] of [
+      ['本院議了', '衆議院で否決', '衆議院で否決されました'],
+      ['参議院議了', '参議院で否決', '参議院で否決されました'],
+      ['議決不要', '参議院で議決不要', '参議院で議決不要となりました'],
+      ['未了', '衆議院で審議未了', '衆議院で審議未了となりました']
+    ] as const) {
+      const note = stoppedNote({ stop, events: [ev('2026-12-14', text)] }, '2026-12-17');
+      expect(note, stop).toBe(`12月14日に${told}。いまの状況は「${stop}」です`);
+      expect(note).not.toMatch(/不要されました|未了されました|この先|次の|見込み/);
+    }
+    for (const closed of ['衆議院で閉会中審査', '参議院で閉会中審査']) expect(stoppedNote({ events: [ev('2026-12-14', closed)] }, '2026-12-17'), closed).toBeNull();
+  });
+
+  it('ウォッチのカードの「審議の状況」の欄は、文にせず形で：止まったことを記録した日、一覧の審議状況のことば、その出来事（要約の文はくり返さない）', () => {
+    const rejected = { stop: '参議院議了', events: [ev('2026-11-11', '提出'), ev('2026-12-03', '参議院の特別委員会に付託'), ev('2026-12-14', '参議院で否決')] };
+    expect(stoppedState(rejected, '2026-12-17')).toEqual({ date: '2026-12-14', day: '12月14日', label: '参議院議了', event: '参議院で否決' });
+    // 年がちがえば年も
+    expect(stoppedState(rejected, '2027-01-10')?.day).toBe('2026年12月14日');
+    // 印の無い前のファイル：出来事の文の中のことば
+    expect(stoppedState({ events: rejected.events }, '2026-12-17')).toEqual({ date: '2026-12-14', day: '12月14日', label: '否決', event: '参議院で否決' });
+    // 出来事の文が審議状況のことばと同じなら、出来事は出さない。止まったことを記録した出来事が無ければ、日も出さない
+    expect(stoppedState({ stop: '撤回', events: [ev('2026-06-01', '提出'), ev('2026-06-10', '撤回')] }, '2026-12-17')).toEqual({ date: '2026-06-10', day: '6月10日', label: '撤回', event: null });
+    expect(stoppedState({ stop: '本院議了', events: [ev('2026-10-09', '提出')] }, '2026-12-17')).toEqual({ date: null, day: null, label: '本院議了', event: null });
+    // 動いている案件・閉会中審査は null
+    expect(stoppedState({ events: [ev('2026-12-14', '参議院で可決')] }, '2026-12-17')).toBeNull();
+    expect(stoppedState({ events: [ev('2026-12-14', '衆議院で閉会中審査')] }, '2026-12-17')).toBeNull();
+  });
+
+  it('撤回・廃案は、いままでの文のまま。動いている案件は null', () => {
+    expect(stoppedNote({ stop: '撤回', events: [ev('2026-10-09', '提出')] }, '2026-12-09')).toBe('この案件は「撤回」となり、この先の段階には進みません');
+    expect(stoppedNote({ events: [ev('2026-10-09', '提出'), ev('2026-10-20', '衆議院で撤回')] }, '2026-12-09')).toBe('この案件は「撤回」となり、この先の段階には進みません');
+    expect(stoppedNote({ stop: '廃案', events: [] }, '2026-12-09')).toBe('この案件は「廃案」となり、この先の段階には進みません');
+    expect(stoppedNote({ events: [ev('2026-10-09', '提出')] }, '2026-12-09')).toBeNull();
   });
 });

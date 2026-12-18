@@ -67,10 +67,11 @@ export const draftText = (spec: DraftSpec, rec: AppRecord): string =>
 /**
  * その制度の申請の準備の段階（content.ts の ASTEPS の番号）。制度のデータにあるものだけ：
  * 対象の確認と提出はいつも。そろえるものは一覧（needs）があるときだけ、下書きはひな形（draft）があるときだけ
- * （ない段階は出さない。「下書きのひな形はありません」と言うためだけの段階を置かない）
+ * （ない段階は出さない。「下書きのひな形はありません」と言うためだけの段階を置かない）。
+ * 受付が終わった回（over：lib/find.ts の isOver）には、ひな形があっても下書きの段階を出さない（終わった回の申請書を書かせない。無い下書きを約束しない）
  */
-export function applySteps(ap: Pick<ProgramApply, 'needs' | 'draft'>): number[] {
-  return [0, ...(ap.needs.length ? [1] : []), ...(ap.draft ? [2] : []), 3];
+export function applySteps(ap: Pick<ProgramApply, 'needs' | 'draft'>, over = false): number[] {
+  return [0, ...(ap.needs.length ? [1] : []), ...(ap.draft && !over ? [2] : []), 3];
 }
 
 /**
@@ -99,12 +100,13 @@ export const DRAFT_HELP = '対象の確認から下書きまでを手伝いま�
 export const APPLY_HELPS = '対象の確認を手伝い、提出先をご案内します。そろえるものの一覧と下書きのひな形は、その制度に用意があるときだけです。';
 
 /**
- * 申請の準備の画面のリード（1行）。この制度で手伝えることだけを言う：下書きのひな形があれば「対象の確認から下書きまで」。
+ * 申請の準備の画面のリード（1行）。この制度で手伝えることだけを言う：下書きのひな形があれば「対象の確認から下書きまで」
+ * （受付が終わった回（over）は、下書きの段階を出さないので言わない：applySteps）。
  * なければ、下書きのことは言わず、対象の確認・そろえるものの一覧（あれば）・提出先の案内。提出の段階に公式ページを開くボタンを
  * 出すときだけ「提出先の公式ページ」と言う（submitLink。受付が終わった制度（over）・https でないときは「提出先」）
  */
 export function applyLead(ap: Pick<ProgramApply, 'needs' | 'draft' | 'url'>, over = false): string {
-  if (ap.draft) return `${DRAFT_HELP}提出は、ご本人が行います。`;
+  if (ap.draft && !over) return `${DRAFT_HELP}提出は、ご本人が行います。`;
   const what = ap.needs.length ? '対象の確認と、そろえるものの一覧' : '対象の確認';
   return `${what}を手伝い、${submitLink(ap, over) ? '提出先の公式ページ' : '提出先'}をご案内します。提出は、ご本人が行います。`;
 }

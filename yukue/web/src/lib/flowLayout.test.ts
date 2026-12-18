@@ -716,6 +716,40 @@ describe('流れ図の部品', () => {
     expect(hitOf([], 0, 0, 200)).toEqual({ y: 0, h: 0 });
   });
 
+  it('押せる範囲（縦）：44px に足りない項目は、すきまの向こうのとなりが 44px 以上のままでいられるぶん、すきまを多くもらう', () => {
+    // 0〜60・80〜90・110〜170：真ん中で接すると、まん中の項目は 70〜100 の 30px。
+    // 上のすきま（60〜80）は、上の項目のわくの下端（60）まで、下のすきま（90〜110）は、足りない 4px だけもらって 44px に
+    const s = [
+      { top: 0, bottom: 60 },
+      { top: 80, bottom: 90 },
+      { top: 110, bottom: 170 }
+    ];
+    expect(hitOf(s, 0, 0, 300)).toEqual({ y: 0, h: 60 });
+    expect(hitOf(s, 1, 0, 300)).toEqual({ y: 60, h: 44 });
+    expect(hitOf(s, 2, 0, 300)).toEqual({ y: 104, h: 66 });
+    // となりは 44px を割らない（0〜40・50〜60、下のはしが 60：真ん中の 45 で接すると、上は 45px・下は 15px。上がゆずれるのは 1px だけ）
+    const t = [
+      { top: 0, bottom: 40 },
+      { top: 50, bottom: 60 }
+    ];
+    expect(hitOf(t, 0, 0, 60)).toEqual({ y: 0, h: 44 });
+    expect(hitOf(t, 1, 0, 60)).toEqual({ y: 44, h: 16 });
+    // どちらも足りなければ、真ん中のまま（10〜30・40〜50・80〜90 で、上のはしが 5 のとき）
+    const u = [
+      { top: 10, bottom: 30 },
+      { top: 40, bottom: 50 },
+      { top: 80, bottom: 90 }
+    ];
+    expect(hitOf(u, 1, 5, 95)).toEqual({ y: 35, h: 30 });
+    // 譲り合っても、となりと接して重ならない（すきまを残さない）
+    for (const slots of [s, t, u]) {
+      for (let j = 1; j < slots.length; j++) {
+        const a = hitOf(slots, j - 1, 0, 300);
+        expect(hitOf(slots, j, 0, 300).y).toBeCloseTo(a.y + a.h, 9);
+      }
+    }
+  });
+
   it('ラベルを上から 15px ずつはなし、下にはみ出したら下から詰め直す', () => {
     const a = [{ y: 10 }, { y: 12 }, { y: 14 }];
     spreadLabels(a, 15, 0, 100);

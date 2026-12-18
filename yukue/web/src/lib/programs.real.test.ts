@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { AIMS, BFORM, INCOME, INDUSTRY, KIDS, KOYO, OFORM, WORK, type MatchLevel } from '../content.ts';
 import { cleanJGrants, cleanPrograms } from '../data/load.ts';
 import files from '../data/files.json';
-import type { Program, ProgramRule } from '../types.ts';
+import type { JGrant, Program, ProgramRule } from '../types.ts';
 import { grantProgram } from './callProgram.ts';
 import { dayLabel } from './dates.ts';
 import { cutoffOf, isOver, programsFor, statusWord } from './find.ts';
@@ -23,6 +23,8 @@ const text = readFileSync(file, 'utf8');
 const raw = JSON.parse(text) as Program[];
 const programs = cleanPrograms(raw) ?? [];
 const byId = new Map(programs.map(p => [p.id, p]));
+/** YYYY-MM-DD に n 日足す */
+const addDays = (ymd: string, n: number): string => new Date(Date.parse(`${ymd}T00:00:00Z`) + n * 86400000).toISOString().slice(0, 10);
 
 const pf = (over: Partial<Profile>): Profile => ({
   ...PF0,
@@ -413,7 +415,7 @@ describe('実際の制度データ（programs/curated.json）', () => {
     for (const [id, profile, lv] of cases) expect(level(id, profile), `${id} ${JSON.stringify(profile)}`).toBe(lv);
   });
 
-  it('締切より前の手順の期限（cutoffs）は、公式の日付で、締切より後にならない', () => {
+  it('締切より前の手順の期限（cutoffs）は、公式の日付で、締切より後にならない。受付が終わった制度には、締切も期限も書かない', () => {
     for (const p of programs) {
       for (const c of p.cutoffs ?? []) {
         expect(c.date, p.id).toMatch(/^\d{4}-\d{2}-\d{2}$/);
@@ -421,9 +423,26 @@ describe('実際の制度データ（programs/curated.json）', () => {
         expect(p.deadline, p.id).toBeDefined();
         expect(c.date <= (p.deadline ?? ''), p.id).toBe(true);
       }
+      // 受付終了（closed）：終わった回の締切・期限は残さない（いつ終わったかは statusText に書く。yukue/docs/programs-sources.md の「毎年の見直しのしかた」）
+      if (p.status === 'closed') {
+        expect(p.deadline, p.id).toBeUndefined();
+        expect(p.cutoffs, p.id).toBeUndefined();
+      }
     }
-    // 持続化補助金（創業型・一般型）：事業支援計画書（様式4）の発行依頼は2026年12月4日まで（公募要領 第9版）
-    for (const id of ['jizoku-p', 'jizoku-tsujo']) expect(byId.get(id)?.cutoffs, id).toEqual([{ date: '2026-12-04', what: '事業支援計画書（様式4）の発行依頼' }]);
+    // 持続化補助金（創業型 第4回・一般型 通常枠 第20回）：事業支援計画書（様式4）の発行依頼は2026年12月4日まで（公募要領 第9版）だった。
+    // GX地域共創補助金2026の2次公募とともに締め切られ、次の回は未発表（2026年12月の見直し）。期限は外し、終わった回を状態の文に書く
+    const ended: [string, string][] = [
+      ['jizoku-p', '第4回の受付は2026年12月15日 17時に終わりました（次の回は未発表）'],
+      ['jizoku-tsujo', '第20回の受付は2026年12月15日 17時に終わりました（次の回は未発表）'],
+      ['gx-p', '2次公募の受付は2026年12月14日 12時に終わりました（次の回は未発表）']
+    ];
+    for (const [id, text] of ended) {
+      const p = byId.get(id);
+      expect(p?.status, id).toBe('closed');
+      expect(p?.statusText, id).toBe(text);
+      expect(p?.deadline, id).toBeUndefined();
+      expect(p?.cutoffs, id).toBeUndefined();
+    }
   });
 
   it('その立場の設定にない項目は、たずねない', () => {
@@ -455,14 +474,21 @@ describe('実際のデータで、すべての制度の並べ方（lib/find.ts �
 
   it('受付中で締切のある制度が先頭で、動くべき日の近い順。受付が終わった制度は最後', () => {
     expect(today).toMatch(/^\d{4}-\d{2}-\d{2}$/);
-    const list = programsFor(programs, 'all', today);
-    expect(list.map(p => p.id).sort()).toEqual(programs.map(p => p.id).sort());
-    const open = programs.filter(p => actBy(p) !== null);
-    // データに、受付中で締切のある制度があるときだけ、それが先頭に来ることを確かめる（その数だけ、先頭から並ぶ）
+    // データの日に、受付中で締切のある制度が1つも無いと、先頭の並びを何も見ない。そのときは、実際の制度を1つ写し、受付中で、締切が
+    // データの日の30日あと（手順の期限なし）のものとして足した並びで見る
+    const first = programs[0];
+    if (!first) throw new Error('制度が、データに1つもありません');
+    const { cutoffs: _cut, ...base } = first;
+    const progs: Program[] = programs.some(p => actBy(p) !== null) ? programs : [...programs, { ...base, id: `syn:${first.id}`, name: `確かめ用：${first.name}`, status: 'open', deadline: addDays(today, 30) }];
+    const list = programsFor(progs, 'all', today);
+    expect(list.map(p => p.id).sort()).toEqual(progs.map(p => p.id).sort());
+    const open = progs.filter(p => actBy(p) !== null);
+    // 受付中で締切のある制度が、先頭から、その数だけ並ぶ
+    expect(open.length).toBeGreaterThan(0);
     expect(list.slice(0, open.length).map(p => p.id).sort()).toEqual(open.map(p => p.id).sort());
     const dates = list.slice(0, open.length).map(p => actBy(p) ?? '');
     expect(dates).toEqual([...dates].sort());
-    const over = programs.filter(p => isOver(p, today));
+    const over = progs.filter(p => isOver(p, today));
     expect(list.slice(list.length - over.length).every(p => isOver(p, today))).toBe(true);
   });
 
@@ -477,35 +503,85 @@ describe('実際のデータで、すべての制度の並べ方（lib/find.ts �
 describe('実際のデータで、Jグランツの補助金と、人が確かめた制度の結び（lib/callProgram.ts の grantProgram）', () => {
   const jgFile = fileURLToPath(new URL(`../../../data/${files.jgrants}`, import.meta.url));
   const jgrants = cleanJGrants(JSON.parse(readFileSync(jgFile, 'utf8')))?.items ?? [];
-  const src = { watchIndex: buildWatchIndex({ updates: [], jgrants, jgrantsAt: '', updatesAt: '', programs }), programs };
   /** 制度のデータ（公式のページ・もとにしたページ）に書かれている、Jグランツの補助金のページ（と公開APIの1件）のID */
   const pagesOf = (p: Program): string[] =>
     [p.link, ...(p.sources ?? [])]
       .map(l => /^https:\/\/(?:www\.jgrants-portal\.go\.jp\/subsidy|api\.jgrants-portal\.go\.jp\/exp\/v\d+\/public\/subsidies\/id)\/(\w+)$/.exec(l.url)?.[1] ?? '')
       .filter(Boolean);
 
+  /**
+   * 制度と結んだ補助金が、収集の一覧（programs/jgrants.json）に1つも無いときに作るもの。公募が締め切られると、その補助金は一覧から外れる
+   * （2026年12月17日の収集では、制度が指す持続化補助金＜創業型＞とGX地域共創補助金の公募が、どちらも外れた）。結ぶ決まりと札の決まりは、
+   * データの日によらず見たいので、手順の期限のある実際の制度を写し、公式のページを作った補助金（番号は「syn」で始まる英数字）の
+   * Jグランツのページにして、締切を、手順の期限の11日あと（補助金の受付の終わりと同じ日）にする。手順の期限のある制度が無ければ
+   * （公募の回が終わると、制度のデータから期限が外れる）、はじめの制度に期限を1つ書き足して写す（期限の日は、制度を確かめた日のうち、いちばん新しい日）
+   */
+  const tiedCase = (): { programs: Program[]; jgrants: JGrant[] } => {
+    const base = programs.find(p => p.cutoffs?.length && p.deadline) ?? programs[0];
+    if (!base) throw new Error('制度が、データに1つもありません');
+    const day = programs.map(p => p.checkedAt ?? '').sort().pop() ?? '';
+    expect(day, '制度を確かめた日').toMatch(/^\d{4}-\d{2}-\d{2}$/);
+    const cut = base.cutoffs?.[0] ?? { date: day, what: '先に済ませる手順' };
+    const id = `syn${base.id.replace(/[^A-Za-z0-9]/g, '')}`;
+    const url = `https://www.jgrants-portal.go.jp/subsidy/${id}`;
+    const deadline = addDays(cut.date, 11);
+    const prog: Program = { ...base, id: `syn:${base.id}`, name: `確かめ用：${base.name}`, status: 'open', deadline, cutoffs: [cut], link: { ...base.link, url }, sources: [] };
+    const grant: JGrant = { id, title: '確かめ用の公募 第1回受付締切', area: '全国', maxAmount: null, start: addDays(cut.date, -30), end: deadline, employees: null, url };
+    expect(jgrants.some(g => g.id === id), id).toBe(false);
+    return { programs: [...programs, prog], jgrants: [...jgrants, grant] };
+  };
+  const srcOf = (list: JGrant[], progs: Program[]) => ({ watchIndex: buildWatchIndex({ updates: [], jgrants: list, jgrantsAt: '', updatesAt: '', programs: progs }), programs: progs });
+
   it('結ぶのは、制度のデータが、その補助金のページを書いていて、締切が同じ日のものだけ', () => {
-    for (const g of jgrants) {
-      const prog = grantProgram(g, src);
-      const want = programs.find(p => pagesOf(p).includes(g.id) && !!g.end && p.deadline === g.end) ?? null;
-      expect(prog?.id ?? null, g.id).toBe(want?.id ?? null);
+    // 補助金ごとに、結んだ制度が決まりどおりかを確かめ、結んだ数を返す
+    const tiedIn = (list: JGrant[], progs: Program[]): number => {
+      const s = srcOf(list, progs);
+      let tied = 0;
+      for (const g of list) {
+        const prog = grantProgram(g, s);
+        const want = progs.find(p => pagesOf(p).includes(g.id) && !!g.end && p.deadline === g.end) ?? null;
+        expect(prog?.id ?? null, g.id).toBe(want?.id ?? null);
+        if (want) tied++;
+      }
+      return tied;
+    };
+    let tied = tiedIn(jgrants, programs);
+    if (!tied) {
+      const t = tiedCase();
+      tied = tiedIn(t.jgrants, t.programs);
     }
+    // 少なくとも1つは結んでいる（結ぶものが無いまま通ると、このテストは何も見ていない）
+    expect(tied).toBeGreaterThan(0);
   });
 
   it('結んだ補助金は、制度の手順の期限の次の日から札が「依頼済みの人だけ」になる。一覧と数には、Jグランツの締切まで入れたまま（AIのサーバーと同じ数え方）', () => {
-    for (const g of jgrants) {
-      const prog = grantProgram(g, src);
-      if (!prog?.cutoffs?.length || !g.end) continue;
-      for (const c of prog.cutoffs) {
-        const next = new Date(Date.parse(`${c.date}T00:00:00Z`) + 86400000).toISOString().slice(0, 10);
-        if (next > g.end) continue;
-        expect(jgrantPhase(g, c.date, prog), `${g.id} ${c.date}`).not.toBe('held');
-        expect(jgrantPhase(g, next, prog), `${g.id} ${next}`).toBe('held');
-        expect(jgrantStatus(g, next, prog)).toEqual({ cls: 'held', text: `${statusWord(prog, next)} ・ ${dayLabel(g.end, next)}まで` });
-        expect(statusWord(prog, next)).toBe('依頼済みの人だけ');
-        expect(filterJGrants(jgrants, { query: '', area: '' }, next).some(x => x.id === g.id)).toBe(true);
+    // 結んだ補助金の手順の期限ごとに確かめ、確かめた数を返す
+    const heldIn = (list: JGrant[], progs: Program[]): number => {
+      const s = srcOf(list, progs);
+      let seen = 0;
+      for (const g of list) {
+        const prog = grantProgram(g, s);
+        if (!prog?.cutoffs?.length || !g.end) continue;
+        for (const c of prog.cutoffs) {
+          const next = addDays(c.date, 1);
+          if (next > g.end) continue;
+          expect(jgrantPhase(g, c.date, prog), `${g.id} ${c.date}`).not.toBe('held');
+          expect(jgrantPhase(g, next, prog), `${g.id} ${next}`).toBe('held');
+          expect(jgrantStatus(g, next, prog)).toEqual({ cls: 'held', text: `${statusWord(prog, next)} ・ ${dayLabel(g.end, next)}まで` });
+          expect(statusWord(prog, next)).toBe('依頼済みの人だけ');
+          expect(filterJGrants(list, { query: '', area: '' }, next).some(x => x.id === g.id)).toBe(true);
+          seen++;
+        }
       }
+      return seen;
+    };
+    let seen = heldIn(jgrants, programs);
+    if (!seen) {
+      const t = tiedCase();
+      seen = heldIn(t.jgrants, t.programs);
     }
+    // 少なくとも1つの期限を見ている
+    expect(seen).toBeGreaterThan(0);
   });
 });
 
@@ -542,7 +618,12 @@ describe('実際のデータで：自分で確かめることと、申請の準�
       expect(applyLead(ap).includes('下書き')).toBe(!!ap.draft);
       expect(applySteps(ap)[0]).toBe(0);
       expect(applySteps(ap).at(-1)).toBe(3);
+      // 受付が終わった回には、ひな形があっても「下書き」の段階を出さず、リードも下書きを言わない（無い下書きを約束しない）
+      expect(applySteps(ap, true), p.id).not.toContain(2);
+      expect(applyLead(ap, true), p.id).not.toContain('下書き');
     }
+    // ひな形のある制度で確かめている（無いまま通ると、上の2行は何も見ていない）
+    expect(ready.some(p => p.apply?.draft)).toBe(true);
   });
 
   it('申請の準備：リードが「公式ページ」と言うのは、提出の段階にそのページを開くボタンを出す制度だけ（受付が終わった制度では言わない）', () => {

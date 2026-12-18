@@ -12,7 +12,7 @@ import { applySteps, DRAFT_HELP } from '../lib/apply.ts';
 import { AI_MARK_TEXT } from '../lib/aiMark.ts';
 import { callProgram } from '../lib/callProgram.ts';
 import { dayLabel, daysBetween, jstDayOf, parseYmd, slashDate } from '../lib/dates.ts';
-import { cutNextText, cutoffOf, isOpenNow, namesDate, orderMatches, programsFor, statusLine, statusWord } from '../lib/find.ts';
+import { cutNextText, cutoffOf, isOpenNow, isOver, namesDate, orderMatches, programsFor, statusLine, statusWord } from '../lib/find.ts';
 import { changeOf, changeSentence, type Change } from '../lib/flowDetail.ts';
 import { sharePct } from '../lib/flowLayout.ts';
 import { amountText, choOf, fmtCho, totalOf } from '../lib/format.ts';
@@ -1082,14 +1082,16 @@ function ansApply(p: Program, today: string): ChatReply {
   const cut = cutAhead(p, today, `${ap.where}${ap.whereNote}`);
   const first = p.status === 'closed' || line !== p.statusText ? `${line.replace(/。?$/, '。')}\n` : cut ? `${cut}です。\n` : '';
   // そろえるものと下書きは、申請の準備の画面に、その段階があるときだけ言う（lib/apply.ts の applySteps。一覧の無い制度に
-  // 「次のとおりです」と言って何も並べない。下書きのひな形の無い制度に、下書きを言わない）
-  const steps = applySteps(ap);
+  // 「次のとおりです」と言って何も並べない。下書きのひな形の無い制度・受付が終わった回に、下書きを言わない）
+  const over = isOver(p, today);
+  const steps = applySteps(ap, over);
   const needs = steps.includes(1) ? `\nそろえるものは次のとおりです。\n${ap.needs.map(n => `・${n.name}`).join('\n')}` : '';
   const draft = steps.includes(2) ? `\n申請の準備では、${DRAFT_HELP}` : '';
-  return {
-    text: `${first}${p.name}の提出先は、${ap.where}です。${ap.whereNote}${needs}${draft}\n提出はご本人が行います。正式に必要なものは、公募要領や窓口で確認してください。`,
-    action: { label: '申請の準備を開く', run: { kind: 'apply', id: p.id } }
-  };
+  const text = `${first}${p.name}の提出先は、${ap.where}です。${ap.whereNote}${needs}${draft}\n提出はご本人が行います。正式に必要なものは、公募要領や窓口で確認してください。`;
+  // 受付が終わった回には、申請の準備をすすめない（制度のカードも、その回には「申請の準備をする」を出さない：components/FindBits.tsx）。
+  // かわりに、その制度の並ぶ一覧と、次の回を確かめる公式ページ（制度について聞かれたときの答えと同じ：ansProgram）
+  if (over) return { text, action: { label: '制度をさがす を表示', run: { kind: 'programs', aud: p.aud[0] ?? 'all' } }, sources: programLinks([p]) };
+  return { text, action: { label: '申請の準備を開く', run: { kind: 'apply', id: p.id } } };
 }
 
 /**

@@ -250,7 +250,7 @@ export interface RowDate {
   text: string;
   /** 読み上げ用の長い言い方（「2026年11月25日」） */
   long: string;
-  /** 前に付ける呼び名（「締切」「更新」）。出来事の日には付けない */
+  /** 前に付ける呼び名（「締切」「更新」「最後の記録」）。出来事の日には付けない */
   label: string;
 }
 
@@ -264,7 +264,7 @@ export function rowDate(hit: Pick<SearchHit, 'date' | 'dateRole'>, today: string
   return {
     text: `${sameYear ? '' : `${p.y}.`}${pad2(p.m)}.${pad2(p.d)}`,
     long: `${p.y}年${p.m}月${p.d}日`,
-    label: hit.dateRole === 'deadline' ? '締切' : hit.dateRole === 'updated' ? '更新' : ''
+    label: hit.dateRole === 'deadline' ? '締切' : hit.dateRole === 'updated' ? '更新' : hit.dateRole === 'last' ? '最後の記録' : ''
   };
 }
 

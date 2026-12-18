@@ -352,6 +352,41 @@ describe('かんたん応答（手元の規則で答える）', () => {
     expect(ask('「テスト用の補助金」の申請で気をつけることは？', '2026-12-16').text).toMatch(/^締切（2026年12月15日 17時）を過ぎました。次の受付は、公式ページで確かめてください。\nテスト用の補助金の提出先/);
   });
 
+  it('申請で気をつけることの答え：受付が終わった回には「申請の準備を開く」を出さない（制度のカードと同じ。終わった回の申請の準備をすすめない）。かわりに公式ページ', () => {
+    const base = program({
+      id: 'hojo',
+      name: 'テスト用の補助金',
+      kind: '補助金',
+      aud: ['biz'],
+      status: 'open',
+      statusText: '受付中 ・ 2026年12月15日 17時まで',
+      deadline: '2026-12-15',
+      cutoffs: [{ date: '2026-12-04', what: '書類の発行依頼' }],
+      link: { name: '公募のページ', url: 'https://example.go.jp/hojo/' },
+      apply: { where: '電子申請', whereNote: '', url: 'https://example.go.jp/apply/', needs: [{ id: 'plan', name: '計画書', note: '' }], draft: null }
+    });
+    const ended = { ...base, status: 'closed' as const, statusText: '第1回の受付は2026年12月15日 17時に終わりました（次の回は未発表）', deadline: undefined, cutoffs: undefined };
+    const ask = (p: typeof base, today: string) => {
+      const model = makeModel({ programs: [p] });
+      const env: Env = { readHash: () => 'home', writeHash: () => {}, isOverlay: () => false, now: () => new Date(`${today}T03:00:00Z`) };
+      return localAnswer('「テスト用の補助金」の申請で気をつけることは？', { model, state: new AppStore(model, env).getState(), screen: '', today });
+    };
+    // 受付中・先の手順の期限を過ぎた（依頼済みの人は申請できる。カードも「申請の準備をする（依頼済みの人）」）：申請の準備を開く
+    for (const today of ['2026-12-03', '2026-12-05', '2026-12-15']) expect(ask(base, today).action, today).toEqual({ label: '申請の準備を開く', run: { kind: 'apply', id: 'hojo' } });
+    // 締切を過ぎた・データの状態が「受付終了」：申請の準備を開かず、制度の一覧と、次の回を確かめる公式ページ
+    const cases: [typeof base, string][] = [
+      [base, '2026-12-16'],
+      [ended, '2026-12-17']
+    ];
+    for (const [p, today] of cases) {
+      const a = ask(p, today);
+      expect(a.text, today).toMatch(/^(締切（2026年12月15日 17時）を過ぎました。|第1回の受付は2026年12月15日 17時に終わりました)/);
+      expect(a.action, today).toEqual({ label: '制度をさがす を表示', run: { kind: 'programs', aud: 'biz' } });
+      expect(a.actions, today).toBeUndefined();
+      expect(a.sources, today).toEqual([{ name: 'テスト用の補助金', url: 'https://example.go.jp/hojo/' }]);
+    }
+  });
+
   it('制度の答え：受付の文が手順の期限の日をすでに言っていれば（持続化補助金）、日付をくり返さない。期限を過ぎたら、ほかの制度と同じ', () => {
     // 持続化補助金（一般型 通常枠）と同じ受付の文と期限
     const jizoku = program({
@@ -392,8 +427,8 @@ describe('かんたん応答（手元の規則で答える）', () => {
     expect(cut).not.toContain('あと');
   });
 
-  it('申請の答え：提出先の案内が手順の期限の日をすでに言っていれば（持続化補助金のいまのデータ）、日付を先にくり返さない', () => {
-    // yukue/data/programs/curated.json の jizoku-tsujo と同じ受付の文・期限・提出先の案内
+  it('申請の答え：提出先の案内が手順の期限の日をすでに言っていれば（持続化補助金の第20回の受付中のデータ）、日付を先にくり返さない', () => {
+    // yukue/data/programs/curated.json の jizoku-tsujo が第20回の受付中だったとき（2026年12月3日に確かめた）と同じ受付の文・期限・提出先の案内
     const jizoku = program({
       id: 'jizoku-tsujo',
       name: '小規模事業者持続化補助金（一般型 通常枠）第20回',

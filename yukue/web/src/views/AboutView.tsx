@@ -8,8 +8,8 @@
  * 情報源の数と収集の日時は、ホームの「データの新しさ」と同じまとめ（lib/about.ts の collectionStatus と groupLine）から書く。
  * 出典と利用の条件の文は、リポジトリの文書とデータの source から写したもの（lib/about.ts）。
  */
-import type { MouseEvent, ReactNode } from 'react';
-import { SrcLink, SrcLinks } from '../components/Bits.tsx';
+import { Fragment, type MouseEvent, type ReactNode } from 'react';
+import { NewTab, SrcLink, SrcLinks } from '../components/Bits.tsx';
 import { showAboutSection } from '../components/aboutSection.ts';
 import { Ic } from '../components/Icons.tsx';
 import { AiTag } from '../components/UpdateBits.tsx';
@@ -135,6 +135,7 @@ function CreditLine({ c }: { c: DataCredit }) {
       {c.credit.slice(0, at)}
       <a className="lnk credit-url" href={c.url} target="_blank" rel="noopener">
         {c.url}
+        <NewTab />
       </a>
       {c.credit.slice(at + c.url.length)}
     </span>
@@ -157,6 +158,7 @@ function SourceRow({ s, listed, routine = false }: { s: SourceStatus; listed: Re
         {page ? (
           <a className="lnk" href={page} target="_blank" rel="noopener">
             {sourceName(s)}
+            <NewTab />
           </a>
         ) : (
           sourceName(s)
@@ -184,8 +186,27 @@ function SourceRow({ s, listed, routine = false }: { s: SourceStatus; listed: Re
         {listed}
       </td>
       <td data-label="直近の確認">
-        {!s.ok ? '―' : s.unchanged ? '変化なし' : `取得 ${count(s.fetched)}件 ・ 新着 ${count(s.added)}件`}
-        {checked && <span className="src about-sub about-nw">{`${checked} に確認`}</span>}
+        {/* 件数の行と「…に確認」の行は、表の形ではそれぞれ1行のまま（.about-nw）。札の形（狭い幅）では、
+            ことばのまとまり（.about-pc：「取得 …件 ・」「新着 …件」、日付・時刻・「に確認」）の途中では折り返さず、そのあいだで折り返す（about.css） */}
+        {!s.ok ? (
+          '―'
+        ) : s.unchanged ? (
+          '変化なし'
+        ) : (
+          <span className="about-nw">
+            <span className="about-pc">{`取得 ${count(s.fetched)}件 ・`}</span> <span className="about-pc">{`新着 ${count(s.added)}件`}</span>
+          </span>
+        )}
+        {checked && (
+          <span className="src about-sub about-nw">
+            {[...checked.split(' '), 'に確認'].map((w, i) => (
+              <Fragment key={i}>
+                {i > 0 && ' '}
+                <span className="about-pc">{w}</span>
+              </Fragment>
+            ))}
+          </span>
+        )}
       </td>
     </tr>
   );

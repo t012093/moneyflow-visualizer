@@ -7,6 +7,7 @@
  *   #search/%E7%9C%81%E3%82%A8%E3%83%8D   さがすことば（encodeURIComponent したもの）
  *   #projects/q=...&m=m24      条件つきの一覧（URLSearchParams の形）
  *   #apply/jizoku-p/needs      申請の準備の、1つの段階（applyArg・applyArgOf。段階のない #apply/制度 も使える）
+ *   #updates/type=law&open=…   政策の動きの絞り込みと、開いている動き（updatesArg・updatesCondsOf。#updates/動き は1件の動き）
  *
  * arg は、URL に書かれたままの文字列で持つ（% の形のまま）。読むときは argText / argParams を、
  * 作るときは textArg / paramsArg を使う。こうしておくと、条件の中に & や = が入っても壊れない。
@@ -112,4 +113,45 @@ export function paramsArg(params: Readonly<Record<string, string | null | undefi
   const out = new URLSearchParams();
   for (const [k, v] of Object.entries(params)) if (v) out.set(k, v);
   return out.toString();
+}
+
+/**
+ * 政策の動きのアドレスの arg（#updates/そのさき）の、条件の形。どれも、あるときだけ書く：
+ *   type  種類（law など。すべてなら書かない）     theme  分野（すべてなら書かない）
+ *   q     打ったことば                              all    1 なら「すべての発表を表示」
+ *   open  開いている動きのID
+ * #updates/動き（1件の動きのID）は、前からの1件を指す形（ホーム・さがす・AIの答えのリンク）で、これとは別に読む
+ */
+export interface UpdatesConds {
+  type: string;
+  theme: string;
+  q: string;
+  all: boolean;
+  open: string;
+}
+
+/** 条件の形に書く名前（この順に書く） */
+export const UPDATES_KEYS = ['type', 'theme', 'q', 'all', 'open'] as const;
+
+/**
+ * #updates/そのさき を、条件の形として読む。「名前=値」を & でつないだもので、名前がどれも上の5つ（同じ名前は1回まで）のときだけ。
+ * そうでなければ null（空、または1件の動きのID）。動きのIDに = は入らない（入っても、リンクは textArg で %3D になる）ので、
+ * 1件の動きのアドレスを条件と読みちがえない（state/route.test.ts で、集めたすべての動きのIDで確かめる）
+ */
+export function updatesCondsOf(arg: string): UpdatesConds | null {
+  if (!arg) return null;
+  const seen = new Set<string>();
+  for (const part of arg.split('&')) {
+    const cut = part.indexOf('=');
+    const key = cut > 0 ? part.slice(0, cut) : '';
+    if (!(UPDATES_KEYS as readonly string[]).includes(key) || seen.has(key)) return null;
+    seen.add(key);
+  }
+  const p = argParams(arg);
+  return { type: p.get('type') ?? '', theme: p.get('theme') ?? '', q: p.get('q') ?? '', all: p.get('all') === '1', open: p.get('open') ?? '' };
+}
+
+/** 条件を #updates/そのさき にする。空の条件は書かない（何も無ければ空文字：#updates）。ことばは、空白だけなら書かない */
+export function updatesArg(c: Partial<UpdatesConds>): string {
+  return paramsArg({ type: c.type, theme: c.theme, q: c.q && c.q.trim() ? c.q : '', all: c.all ? '1' : '', open: c.open });
 }

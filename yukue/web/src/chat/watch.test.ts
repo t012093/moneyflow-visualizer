@@ -105,6 +105,122 @@ describe('AIに聞く：ウォッチの聞き方', () => {
     expect(one).not.toMatch(/いま「|次の段階|最後の段階/);
   });
 
+  it('審議が止まった法案（否決して「本院議了」）は、記録だけを言い、次の段階も、この先のことも言わない', () => {
+    const rejected = matter({
+      id: 'gian:shu-222-1',
+      title: '消費税の税率を引き下げる法律案',
+      type: 'tax',
+      origin: 'bill',
+      steps: ['国会審議', '成立', '施行'],
+      cur: 0,
+      stop: '本院議了',
+      events: [
+        { date: '2026-10-09', at: 0, text: '提出' },
+        { date: '2026-11-06', at: 0, text: '衆議院で否決' }
+      ],
+      updatedAt: '2026-11-06'
+    });
+    const { ask } = setup([hosei, rejected]);
+    const a = ask('「消費税の税率を引き下げる法律案」は、その後どうなった？').text;
+    expect(a).toContain('「消費税の税率を引き下げる法律案」は、11月6日に衆議院で否決されました。いまの状況は「本院議了」です。');
+    expect(a).toContain('・11月6日（金） 衆議院で否決');
+    expect(a).not.toMatch(/次の段階|次の節目|この先|見込み|いま「/);
+    // 未定の点が1つも無ければ、未定の点のことも言わない（ウォッチのカードと同じく、これから決まることとしては読ませない）
+    expect(a).not.toMatch(/未定/);
+    // 印の無い前の matters.json でも、同じく次の段階を言わない
+    const old = { ...rejected };
+    delete old.stop;
+    const b = setup([hosei, old]).ask('「消費税の税率を引き下げる法律案」は、その後どうなった？').text;
+    expect(b).toContain('は、11月6日に衆議院で否決されました。いまの状況は「否決」です。');
+    expect(b).not.toMatch(/次の段階|この先|見込み/);
+    // 撤回は、いままでどおり
+    const withdrawn = matter({ ...rejected, id: 'gian:shu-221-28', title: '撤回した法律案', stop: '撤回', events: [{ date: '2026-10-09', at: 0, text: '提出' }] });
+    const c = setup([hosei, withdrawn]).ask('「撤回した法律案」は、その後どうなった？').text;
+    expect(c).toContain('この先の段階には進まない見込みです。');
+    expect(c).not.toContain('次の段階');
+    for (const x of [b, c]) expect(x).not.toMatch(/未定/);
+    // 人が書いた未定の点があれば、止まった案件でも、そのまま言う
+    const noted = matter({ ...rejected, open: [{ q: '財源', s: '財源', at: 1, basis: 'silent', by: 'curated' }] });
+    expect(setup([hosei, noted]).ask('「消費税の税率を引き下げる法律案」は、その後どうなった？').text).toContain('まだ決まっていないこと');
+  });
+
+  it('参議院で否決（「参議院議了」）・「議決不要」の法案も、記録だけを言う（「議決不要されました」とは言わない）。ウォッチに足したときの1文も同じ', () => {
+    const bill = (id: string, title: string, stop: string | undefined, last: string) =>
+      matter({
+        id,
+        title,
+        type: 'tax',
+        origin: 'bill',
+        steps: ['国会審議', '成立', '施行'],
+        cur: 0,
+        ...(stop ? { stop } : {}),
+        events: [
+          { date: '2026-11-11', at: 0, text: '提出' },
+          { date: '2026-12-14', at: 0, text: last }
+        ],
+        updatedAt: '2026-12-14'
+      });
+    const rejected = bill('gian:san-222-3', '負担を軽くするための法律案', '参議院議了', '参議院で否決');
+    const needless = bill('gian:san-222-2', '税率を引き下げる法律案', '議決不要', '参議院で議決不要');
+    const old = bill('gian:san-222-9', '前のファイルの法律案', undefined, '参議院で議決不要');
+    const { ask } = setup([hosei, rejected, needless, old]);
+    const a = ask('「負担を軽くするための法律案」は、その後どうなった？').text;
+    expect(a).toContain('「負担を軽くするための法律案」は、12月14日に参議院で否決されました。いまの状況は「参議院議了」です。');
+    const b = ask('「税率を引き下げる法律案」は、その後どうなった？').text;
+    expect(b).toContain('「税率を引き下げる法律案」は、12月14日に参議院で議決不要となりました。いまの状況は「議決不要」です。');
+    const c = ask('「前のファイルの法律案」は、その後どうなった？').text;
+    expect(c).toContain('は、12月14日に参議院で議決不要となりました。いまの状況は「議決不要」です。');
+    for (const x of [a, b, c]) expect(x).not.toMatch(/次の段階|次の節目|この先|見込み|いま「|不要されました|未定/);
+    // ウォッチに足したときの、いまの1文も記録だけ（「いまは「参議院で議決不要」の段階です。」とは言わない）
+    const d = ask('「税率を引き下げる法律案」が決まったら教えて').text;
+    expect(d).toContain('12月14日に参議院で議決不要となりました。いまの状況は「議決不要」です。');
+    expect(d).not.toMatch(/の段階です|不要されました/);
+  });
+
+  it('同じ題の案件が2つ（衆議院と参議院の議員が同じ題で出した法案）：開いている案件か、言った院の案件。決まらなければ、どちらも出し手といまの状態で並べ、ウォッチには足さない', () => {
+    const TITLE = '消費税の税率を引き下げる法律案';
+    const twin = (id: string, by: string, stop: string | undefined, last: string) =>
+      matter({
+        id,
+        title: TITLE,
+        type: 'tax',
+        origin: 'bill',
+        steps: ['国会審議', '成立', '施行'],
+        cur: 0,
+        summary: `${by}です。10月9日に提出、${last}。`,
+        ...(stop ? { stop } : {}),
+        events: [
+          { date: '2026-10-09', at: 0, text: '提出' },
+          { date: '2026-11-06', at: 0, text: last }
+        ],
+        updatedAt: '2026-11-06'
+      });
+    const shu = twin('gian:shu-222-1', '衆議院議員提出の法案', '本院議了', '衆議院で否決');
+    const san = twin('gian:san-222-3', '参議院議員提出の法案', undefined, '参議院の委員会に付託');
+    const { ask, store } = setup([hosei, san, shu]);
+    const a = ask(`「${TITLE}」は、その後どうなった？`).text;
+    expect(a.split('\n')).toEqual([
+      `「${TITLE}」という題の案件が、2件あります。それぞれのいまの状態です。`,
+      '・参議院議員提出の法案：いまは「国会審議」の段階です。',
+      '・衆議院議員提出の法案：11月6日に衆議院で否決されました。いまの状況は「本院議了」です。',
+      'どれのことか、「参議院の」のように出し手を入れて、もう一度聞いてください。'
+    ]);
+    // 院を言えば、その案件
+    expect(ask(`衆議院の「${TITLE}」は、その後どうなった？`).text).toContain(`「${TITLE}」は、11月6日に衆議院で否決されました。いまの状況は「本院議了」です。`);
+    expect(ask(`参議院の「${TITLE}」は、その後どうなった？`).text).toContain(`「${TITLE}」は、いま「国会審議」の段階です。`);
+    // ウォッチに足すときも、決まらなければ足さない
+    const w = ask(`「${TITLE}」が決まったら教えて`);
+    expect(w.text).toContain('どれのことか決められないので、ウォッチには足していません。');
+    expect(w.effects).toBeUndefined();
+    expect(store.getState().watch.matters).toEqual([]);
+    // 開いている案件（ウォッチの画面のアドレスの案件）なら、それ
+    store.go('watch', { arg: shu.id });
+    expect(ask(`「${TITLE}」は、その後どうなった？`).text.split('\n')[0]).toBe(`「${TITLE}」は、11月6日に衆議院で否決されました。いまの状況は「本院議了」です。`);
+    // 答えのボタンの動き（ask が行う）で画面が変わるので、開き直してから聞く
+    store.go('watch', { arg: shu.id });
+    expect(ask(`「${TITLE}」が決まったら教えて`).effects).toEqual([{ kind: 'watch-matter', id: shu.id }]);
+  });
+
   it('ありふれたことば（「法律の改正案」）だけでは、どの案件とも決めない', () => {
     const { ctx } = setup();
     expect(watchAnswer('法律の改正案は、その後どうなった？', ctx())).toBeNull();

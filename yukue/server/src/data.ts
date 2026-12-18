@@ -123,6 +123,8 @@ const MatterS = z.object({
   theme: ThemeS,
   steps: z.array(z.string()).min(1),
   cur: z.number().int().min(0),
+  // 審議が止まった法案の、一覧の審議状況のことば（収集システムが付ける印）。法案の動きが一覧から外れたあとも、これで止まったと読む
+  stop: optStr,
   amount: optStr,
   summary: optStr,
   qa: Qa.optional().catch(undefined),
@@ -310,6 +312,10 @@ export type _Checks = [
   Assignable<z.infer<typeof RsCorpS>, RsCorp>,
   Assignable<z.infer<typeof CatalogItemS>, CatalogItem>
 ];
+// 任意のキー（stop など）は、形の確かめに無くても上の検査を通り、読み込みで黙って捨てられる。案件は、共有の型のキーがすべてあることも確かめる
+// （足りないと「Type '"stop"' does not satisfy the constraint 'never'」のように、そのキーの名前で落ちる）
+type NoneLeft<K extends never> = K;
+export type _KeyChecks = [NoneLeft<Exclude<keyof Matter, keyof z.infer<typeof MatterS>>>];
 
 /* ---------- 読み込んだあとの形（索引つき） ---------- */
 

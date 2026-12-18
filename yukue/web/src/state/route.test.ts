@@ -1,5 +1,21 @@
+import { readdirSync, readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { applyArg, applyArgOf, applyStepText, argParams, argText, paramsArg, parseRoute, routeHref, routePath, textArg, unknownView } from './route.ts';
+import {
+  applyArg,
+  applyArgOf,
+  applyStepText,
+  argParams,
+  argText,
+  paramsArg,
+  parseRoute,
+  routeHref,
+  routePath,
+  textArg,
+  unknownView,
+  updatesArg,
+  updatesCondsOf
+} from './route.ts';
 
 describe('URL の # を、画面とそのさきに分ける', () => {
   it('「#画面」だけなら、そのさきは空', () => {
@@ -106,5 +122,50 @@ describe('申請の準備のアドレス（#apply/制度/段階）', () => {
         expect(applyArgOf(r.arg)).toEqual({ id, step });
       }
     }
+  });
+});
+
+describe('政策の動きのアドレス（#updates/条件 と #updates/動き）', () => {
+  it('条件は、あるものだけを決まった順に書き、読み戻すと同じ', () => {
+    expect(updatesArg({})).toBe('');
+    expect(updatesArg({ type: '', theme: '', q: '', all: false, open: '' })).toBe('');
+    const arg = updatesArg({ open: 'mhlw:a1', all: true, q: '子育て 支援', theme: 'social', type: 'law' });
+    expect(arg).toBe('type=law&theme=social&q=' + new URLSearchParams({ q: '子育て 支援' }).toString().slice(2) + '&all=1&open=mhlw%3Aa1');
+    expect(updatesCondsOf(arg)).toEqual({ type: 'law', theme: 'social', q: '子育て 支援', all: true, open: 'mhlw:a1' });
+    // & や = や % の入ったことばも壊れない
+    const odd = updatesArg({ q: 'a&b=c%d' });
+    expect(updatesCondsOf(odd)).toEqual({ type: '', theme: '', q: 'a&b=c%d', all: false, open: '' });
+    // 空白だけのことばは書かない
+    expect(updatesArg({ q: '   ' })).toBe('');
+  });
+
+  it('知っている名前=値だけのときに条件と読む。ほかは1件の動きのID（null）', () => {
+    expect(updatesCondsOf('')).toBeNull();
+    expect(updatesCondsOf('u1')).toBeNull();
+    expect(updatesCondsOf('mhlw%3Aa1')).toBeNull();
+    expect(updatesCondsOf('type=law&page=2')).toBeNull();
+    expect(updatesCondsOf('type=law&type=tax')).toBeNull();
+    expect(updatesCondsOf('=law')).toBeNull();
+    expect(updatesCondsOf('type')).toBeNull();
+    expect(updatesCondsOf('all=1')).toEqual({ type: '', theme: '', q: '', all: true, open: '' });
+    expect(updatesCondsOf('all=0')).toMatchObject({ all: false });
+    expect(updatesCondsOf('open=')).toMatchObject({ open: '' });
+  });
+
+  it('集めたどの動きのIDも、1件を指すアドレス（そのままでも、textArg でも）を条件と読みちがえない（実データ）', () => {
+    const at = (rel: string): string => fileURLToPath(new URL(`../../../data/${rel}`, import.meta.url));
+    const items = (rel: string): { id: string }[] => (JSON.parse(readFileSync(at(rel), 'utf8')) as { items: { id: string }[] }).items;
+    const ids = new Set<string>();
+    for (const rel of ['updates/latest.json', 'updates/curated.json', ...readdirSync(at('updates/archive')).map(f => `updates/archive/${f}`)]) for (const u of items(rel)) ids.add(u.id);
+    for (const m of JSON.parse(readFileSync(at('matters.json'), 'utf8')).items as { updateIds?: string[]; events?: { updateId?: string }[] }[]) {
+      for (const id of m.updateIds ?? []) ids.add(id);
+      for (const e of m.events ?? []) if (e.updateId) ids.add(e.updateId);
+    }
+    expect(ids.size).toBeGreaterThan(500);
+    const mistaken = [...ids].filter(id => updatesCondsOf(id) !== null || updatesCondsOf(textArg(id)) !== null);
+    expect(mistaken).toEqual([]);
+    // 開いている動きとして条件に書いても、同じIDに読み戻せる
+    const lost = [...ids].filter(id => updatesCondsOf(updatesArg({ open: id }))?.open !== id);
+    expect(lost).toEqual([]);
   });
 });

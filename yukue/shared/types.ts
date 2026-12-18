@@ -453,8 +453,10 @@ export interface Matter {
   type: Exclude<UpdateType, 'news'>;
   theme: ThemeId;
   steps: string[];
-  /** いまの段階（steps の何番目か） */
+  /** 着いた段階（steps の何番目か）。まだ着いていない段階へ向けた出来事は、その段階（cur より先）に置く */
   cur: number;
+  /** 審議が止まった法案の、公式の審議状況のことば（「本院議了」「撤回」）。収集システムが議案の一覧の審議状況から付ける。動いている案件には無い */
+  stop?: string;
   amount?: string;
   summary?: string;
   qa?: { what: string; who: string; when: string };

@@ -6,8 +6,8 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import type { Matter, MattersFile, UpdateItem, UpdatesFile } from '../../shared/types.ts';
-import { stageOf } from '../src/classify.ts';
-import { buildMatters, loadCuratedMatters, rewordMatters, type CuratedMatterDef } from '../src/derive/matters.ts';
+import { MEMBER_STAGES, STAGES, stageOf } from '../src/classify.ts';
+import { buildMatters, loadCuratedMatters, matterChanges, rewordMatters, type CuratedMatterDef } from '../src/derive/matters.ts';
 import type { BillState } from '../src/sources/types.ts';
 import { kakugiToItems } from '../src/sources/kakugi.ts';
 import { plainSentence } from '../src/sources/wording.ts';
@@ -72,18 +72,97 @@ test('案件：国会の議案の案件の説明は、議案の項目と同じ�
   const closed = m('gian:kaku-222-5', '内閣提出の法案です。10月9日に提出、11月6日に衆議院で閉会中審査されました。いまは衆議院で閉会中審査です。');
   const withdrawn = m('gian:shu-221-28', '衆議院議員提出の法案。10月9日に提出。いまは撤回。');
   const fine = m('gian:kaku-222-1', '内閣提出の法案です。10月9日に提出、11月6日に衆議院で可決されました。いまは参議院で審議中です。');
-  const { items, changed } = rewordMatters([closed, withdrawn, fine], []);
+  const { items, changed } = rewordMatters([closed, withdrawn, fine], [], {});
   assert.deepEqual(items.map(i => i.summary), [
     '内閣提出の法案です。10月9日に提出、11月6日に衆議院で閉会中審査となりました。いまの状況は「衆議院で閉会中審査」です。',
     '衆議院議員提出の法案です。10月9日に提出されました。いまの状況は「撤回」です。',
     fine.summary
   ]);
   assert.deepEqual(changed.map(c => c.id), [closed.id, withdrawn.id], '書き方が変わった案件だけ');
-  assert.deepEqual(rewordMatters(items, []).changed, [], '2回かけても変わらない');
+  assert.deepEqual(rewordMatters(items, [], {}).changed, [], '2回かけても変わらない');
   // 記録がない議案は、いまの書き方の文から出来事を読み戻して案件を組み立てる
   const pending = bill({ id: 'gian:kaku-222-5', date: '2026-11-06', stage: stageOf('law', 2, '衆議院で閉会中審査'), summary: items[0].summary! });
   const { matters } = buildMatters({ items: [pending], hidden: [], defs: [], gian: {}, prev: [] });
   assert.deepEqual(matters.map(x => [x.id, x.summary, x.events.map(e => [e.date, e.at, e.text])]), [[pending.id, pending.summary, [['2026-10-09', 2, '提出'], ['2026-11-06', 2, '衆議院で閉会中審査']]]]);
+});
+
+test('案件：審議が止まった法案（否決して「本院議了」など）には、一覧の審議状況のことばを止まった印（stop）として付ける。動いている法案には付けない', () => {
+  const rejected = bill({ id: 'gian:kaku-222-40', type: 'tax', date: '2026-11-06', importance: 80, stage: stageOf('tax', 3, '本院議了'), summary: '内閣提出の法案です。10月9日に提出、11月6日に衆議院で否決されました。いまの状況は「本院議了」です。' });
+  const moving = bill({ id: 'gian:kaku-222-41', date: '2026-11-06', importance: 80, stage: stageOf('law', 2, '参議院で審議中'), summary: '内閣提出の法案です。10月9日に提出、11月6日に衆議院で可決されました。いまは参議院で審議中です。' });
+  const done = bill({ id: 'gian:kaku-222-42', date: '2026-11-20', stage: stageOf('law', 4, '公布'), summary: '内閣提出の法案です。10月9日に提出、11月6日に衆議院で可決、11月13日に参議院で可決、11月20日に公布されました（法律第99号）。' });
+  const { matters } = buildMatters({ items: [rejected, moving, done], hidden: [], defs: [], gian: {}, prev: [] });
+  const by = new Map(matters.map(m => [m.id, m] as const));
+  assert.deepEqual([by.get(rejected.id)?.stop, by.get(rejected.id)?.top], ['本院議了', undefined], '止まった法案は、ことばをそのまま。大事な動きにも入れない');
+  assert.deepEqual(by.get(rejected.id)?.events.map(e => [e.at, e.text]), [[3, '提出'], [3, '衆議院で否決']]);
+  assert.ok(!('stop' in by.get(moving.id)!), '動いている法案には印が無い');
+  assert.ok(!('stop' in by.get(done.id)!), '公布した法律にも印が無い');
+  for (const label of ['撤回', '審議未了', '否決', '廃案']) {
+    const [m] = buildMatters({ items: [{ ...rejected, stage: stageOf('tax', 3, label) }], hidden: [], defs: [], gian: {}, prev: [] }).matters;
+    assert.equal(m.stop, label, label);
+  }
+});
+
+test('案件：参議院で審議を終えた「参議院議了」と「議決不要」も、止まった印。閉会中審査には、止まった印を付けない', () => {
+  const at = (id: string, label: string, summary: string) => bill({ id, type: 'tax', ministry: '参議院議員提出の法案', date: '2026-12-14', importance: 80, stage: stageOf('tax', 3, label), summary });
+  const rejected = at('gian:san-222-3', '参議院議了', '参議院議員提出の法案です。11月11日に提出、12月14日に参議院で否決されました。いまの状況は「参議院議了」です。');
+  const needless = at('gian:san-222-2', '議決不要', '参議院議員提出の法案です。10月30日に提出、12月14日に参議院で議決不要となりました。いまの状況は「議決不要」です。');
+  const shuClosed = at('gian:kaku-222-5', '衆議院で閉会中審査', '内閣提出の法案です。10月9日に提出、12月14日に衆議院で閉会中審査となりました。いまの状況は「衆議院で閉会中審査」です。');
+  const sanClosed = at('gian:kaku-222-6', '参議院で閉会中審査', '内閣提出の法案です。10月9日に提出、11月6日に衆議院で可決、12月14日に参議院で閉会中審査となりました。いまの状況は「参議院で閉会中審査」です。');
+  const by = new Map(buildMatters({ items: [rejected, needless, shuClosed, sanClosed], hidden: [], defs: [], gian: {}, prev: [] }).matters.map(m => [m.id, m] as const));
+  assert.deepEqual([by.get(rejected.id)?.stop, by.get(rejected.id)?.top], ['参議院議了', undefined]);
+  assert.deepEqual([by.get(needless.id)?.stop, by.get(needless.id)?.top], ['議決不要', undefined]);
+  assert.deepEqual(by.get(needless.id)?.events.map(e => [e.at, e.text]), [[0, '提出'], [0, '参議院で議決不要']], '議員の法案の並びの上に');
+  for (const closed of [shuClosed, sanClosed]) assert.deepEqual([by.get(closed.id)?.stop, by.get(closed.id)?.top], [undefined, true], `${closed.stage?.label}：動いている`);
+  // reclassify も、議案の記録の審議状況から同じ印を付ける（止まった法案の注目の印は外す）
+  const stored = (id: string, top: boolean): Matter => ({ id, title: '法律案', type: 'tax', theme: 'other', steps: MEMBER_STAGES.tax, cur: 0, events: [{ date: '2026-11-11', at: 0, text: '提出' }], links: [], updateIds: [id], origin: 'bill', updatedAt: '2026-11-11', ...(top ? { top: true } : {}) });
+  const gian: Record<string, BillState> = { 'gian:san-222-3': { status: '参議院議了', events: [] }, 'gian:san-222-2': { status: '議決不要', events: [] }, 'gian:kaku-222-5': { status: '衆議院で閉会中審査', events: [] }, 'gian:kaku-222-6': { status: '参議院で閉会中審査', events: [] } };
+  const again = rewordMatters([stored('gian:san-222-3', true), stored('gian:san-222-2', false), { ...stored('gian:kaku-222-5', true), steps: STAGES.tax, cur: 3, events: [{ date: '2026-10-09', at: 3, text: '提出' }] }, { ...stored('gian:kaku-222-6', true), steps: STAGES.tax, cur: 3, events: [{ date: '2026-10-09', at: 3, text: '提出' }] }], [], gian);
+  assert.deepEqual(again.items.map(m => [m.id, m.stop, m.top]), [['gian:san-222-3', '参議院議了', undefined], ['gian:san-222-2', '議決不要', undefined], ['gian:kaku-222-5', undefined, true], ['gian:kaku-222-6', undefined, true]]);
+  assert.deepEqual(again.changed.map(m => m.id), ['gian:san-222-3', 'gian:san-222-2']);
+});
+
+test('案件：reclassify で変わった案件の、変わった欄の名前（コマンドの出力で言う）', () => {
+  const base: Matter = { id: 'gian:san-222-3', title: '法律案', type: 'tax', theme: 'other', steps: STAGES.tax, cur: 3, summary: '説明です。', events: [{ date: '2026-11-11', at: 3, text: '提出' }], links: [], updateIds: [], origin: 'bill', updatedAt: '2026-11-11', top: true };
+  assert.deepEqual(matterChanges(base, base), []);
+  assert.deepEqual(matterChanges(base, { ...base, steps: MEMBER_STAGES.tax, cur: 0, events: [{ ...base.events[0]!, at: 0 }] }), ['段階の並び', '出来事の段階']);
+  const { top: _top, ...untop } = base;
+  assert.deepEqual(matterChanges(base, { ...untop, stop: '参議院議了' }), ['止まった印', '注目の印']);
+  assert.deepEqual(matterChanges({ ...base, stop: '本院議了' }, base), ['止まった印'], '印を外したときも');
+  assert.deepEqual(matterChanges(base, { ...base, summary: '説明が変わりました。' }), ['説明']);
+  assert.deepEqual(matterChanges(base, { ...base, qa: { what: '何がです。', who: 'だれにです。', when: 'いつです。' } }), ['説明']);
+  assert.deepEqual(matterChanges(base, { ...base, updatedAt: '2026-11-12' }), ['そのほかの欄']);
+});
+
+test('案件：議員が提出した法案（衆法・参法）は、閣議決定のない並び。前の並びのまま保存した項目や記録からも、いまの並びで組み立てる', () => {
+  const member = bill({ id: 'gian:shu-222-1', type: 'tax', ministry: '衆議院議員提出の法案', date: '2026-11-06', stage: stageOf('tax', 3, '本院議了'), summary: '衆議院議員提出の法案です。10月9日に提出、11月6日に衆議院で否決されました。いまの状況は「本院議了」です。' });
+  const gian: Record<string, BillState> = { 'gian:shu-222-1': { status: '本院議了', events: [{ date: '2026-10-09', at: 3, text: '提出' }, { date: '2026-11-06', at: 3, text: '衆議院で否決' }] } };
+  const [m] = buildMatters({ items: [member], hidden: [], defs: [], gian, prev: [] }).matters;
+  assert.deepEqual([m.steps, m.cur, m.stop], [MEMBER_STAGES.tax, 0, '本院議了']);
+  assert.ok(!m.steps.includes('閣議決定'));
+  assert.deepEqual(m.events.map(e => [e.at, e.text]), [[0, '提出'], [0, '衆議院で否決']]);
+  const promulgated = bill({ id: 'gian:san-222-20', date: '2026-11-20', ministry: '参議院議員提出の法案', stage: stageOf('law', 4, '公布'), summary: '参議院議員提出の法案です。10月9日に提出、11月6日に参議院で可決、11月13日に衆議院で可決、11月20日に公布されました（法律第99号）。' });
+  const [law] = buildMatters({ items: [promulgated], hidden: [], defs: [], gian: {}, prev: [] }).matters;
+  assert.deepEqual([law.steps, law.cur, law.events.map(e => e.at)], [MEMBER_STAGES.law, 2, [0, 0, 1, 2]]);
+});
+
+test('案件：reclassify は、議案の案件の止まった印を議案の記録の審議状況から付け直し、議員の法案の段階をいまの並びに置き直す（2回かけても変わらない）', () => {
+  const m = (id: string, type: 'law' | 'tax', cur: number, events: Matter['events'], over: Partial<Matter> = {}): Matter => ({ id, title: '〇〇法の一部を改正する法律案', type, theme: 'other', steps: stageOf(type, cur).steps, cur, events, links: [], updateIds: [id], origin: 'bill', updatedAt: events[events.length - 1]!.date, ...over });
+  const stopped = m('gian:shu-222-1', 'tax', 3, [{ date: '2026-10-09', at: 3, text: '提出' }, { date: '2026-11-06', at: 3, text: '衆議院で否決' }]);
+  // 成立の印は、先に衆議院で可決したあとの、参議院の可決にだけ付く（片方の院の議決だけでは成立しない）
+  const enacted = m('gian:shu-222-2', 'law', 4, [{ date: '2026-10-09', at: 2, text: '提出' }, { date: '2026-11-06', at: 2, text: '衆議院で可決' }, { date: '2026-11-13', at: 3, text: '参議院で可決し、成立' }, { date: '2026-11-20', at: 4, text: '公布（法律第81号）' }]);
+  const cabinet = m('gian:kaku-222-8', 'law', 2, [{ date: '2026-10-09', at: 2, text: '提出' }], { stop: '撤回' });
+  const unknown = m('gian:kaku-222-9', 'law', 2, [{ date: '2026-10-09', at: 2, text: '提出' }], { stop: '撤回' });
+  const curated = { ...m('m:x', 'law', 2, [{ date: '2026-10-09', at: 2, text: '提出' }]), origin: 'curated' as const };
+  const gian: Record<string, BillState> = { 'gian:shu-222-1': { status: '本院議了', events: [] }, 'gian:shu-222-2': { status: '成立', events: [] }, 'gian:kaku-222-8': { status: '参議院で審議中', events: [] } };
+  const { items, changed } = rewordMatters([stopped, enacted, cabinet, unknown, curated], [], gian);
+  const [s, e, c, u, k] = items;
+  assert.deepEqual([s.steps, s.cur, s.stop, s.events.map(x => x.at)], [MEMBER_STAGES.tax, 0, '本院議了', [0, 0]]);
+  assert.deepEqual([e.steps, e.cur, 'stop' in e, e.events.map(x => x.at)], [MEMBER_STAGES.law, 2, false, [0, 0, 1, 2]]);
+  assert.deepEqual([c.steps, c.cur, 'stop' in c], [STAGES.law, 2, false], '閣法の並びはそのまま。動き出した法案の印は外す');
+  assert.equal(u, unknown, '記録の無い議案の印には触らない');
+  assert.equal(k, curated, '人が定義した案件には触らない');
+  assert.deepEqual(changed.map(x => x.id), ['gian:shu-222-1', 'gian:shu-222-2', 'gian:kaku-222-8']);
+  assert.deepEqual(rewordMatters(items, [], gian).changed, [], '2回かけても変わらない');
 });
 
 test('案件：人が定義した案件に、決まりに合う動きを出来事としてひも付け、段階を進める', () => {

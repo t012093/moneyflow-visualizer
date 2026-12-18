@@ -15,6 +15,61 @@ a.up-ai:hover{color:var(--ink);border-color:var(--ink-2)}
 .ai-help{font-size:12px;line-height:1.7;color:var(--ink-3)}
 .ai-help .lnk{margin-left:6px;font-size:12px}
 
+/*
+ * 政策の動きのカードの見出しの行（views/UpdatesView.tsx）：種類・題（見出し h3 の中のボタン）・段階・要約・府省などの並び。
+ * 並びの形は、前のボタン全体の形（styles.css の .up-h）と同じ。ボタンは題だけを持ち、押せる所（::after）を行の全体に広げる。
+ * フォーカスの枠も、行の全体に出す。styles.css の .up-h の形（グリッド・上下のあき）は、ここで外す（置き場所のクラスから書く）
+ */
+.up-hw{position:relative;display:grid;grid-template-columns:78px minmax(0,1fr) auto;gap:3px 14px;padding:14px 0;align-items:start}
+.up-hd{font:inherit;min-width:0}
+.up .up-hd .up-h{display:block;width:100%;padding:0}
+.up .up-hd .up-h::after{content:"";position:absolute;inset:0}
+.up .up-hd .up-h:focus-visible{outline:none}
+.up .up-hd .up-h:focus-visible::after{outline:2px solid var(--accent);outline-offset:2px;border-radius:4px}
+.up-hw:hover .up-title{color:var(--accent)}
+@container main (max-width:620px){
+  .up-hw{grid-template-columns:minmax(0,1fr);gap:4px}
+}
+
+/*
+ * 政策の動きの絞り込みの行（views/UpdatesView.tsx の .up-bar）：件数（数字を先に）・えらんでいる条件の札（押すと外す）・絞り込みのボタンを1行に
+ * （入らなければ折り返す）。ボタンで開く絞り込みの欄（.up-fp）に、種類・分野の札、ことばの欄、「すべての発表を表示」。
+ * スマホの最初の画面に、動きの題が2つ見えるように、閉じた形から始める
+ */
+.up-bar{display:flex;flex-wrap:wrap;align-items:center;gap:8px 10px;margin-bottom:14px;max-width:880px}
+.up-cnt{display:flex;align-items:baseline;gap:2px;font-size:13px;color:var(--ink-2)}
+.up-cnt b{font-size:22px;font-weight:600;line-height:1.1;color:var(--ink);font-variant-numeric:proportional-nums}
+.up-conds{min-width:0}
+.up-bar .up-cond{max-width:100%;white-space:normal;overflow-wrap:anywhere;text-align:start}
+.up-cond .ic{width:13px;height:13px;flex:none}
+.up-cond .ic:last-child{width:12px;height:12px;color:var(--ink-3)}
+.up-cond:hover .ic:last-child{color:var(--ink)}
+.up-bar .up-fb{margin-left:auto}
+.up-fb .ic{transform:rotate(90deg)}
+.up-fb[aria-expanded="true"] .ic{transform:rotate(-90deg)}
+.up-fp{max-width:880px;margin-bottom:14px;padding-top:12px;border-top:1px solid var(--line)}
+.up-fp[hidden]{display:none}
+@container main (max-width:620px){
+  /* スマホ：見出しの下と絞り込みの行の下の空きを少し詰めて、1件目のカードを上から300pxまでに */
+  .up-v .vh{margin-bottom:14px}
+  .up-bar{margin-bottom:10px}
+}
+
+/*
+ * 1件を指すアドレス（#updates/動き）で来たときの「この動き」の節（.up-pt）：その動きだけを開いて、一覧の上に出す。
+ * ふちと左の太い線（アクセントの色）で、一覧のカードとちがう、指した1件であることが分かるように。来たときは、この節まで動かす
+ */
+.up-pt{max-width:880px;margin-bottom:22px;padding:0 16px 12px;border:1px solid var(--accent);border-left-width:4px;border-radius:12px;background:var(--surface);scroll-margin-top:calc(var(--header-h) + env(safe-area-inset-top,0px) + 16px)}
+.up-pt-h{padding-top:12px;font-size:12px;font-weight:700;letter-spacing:.04em;color:var(--accent)}
+.up-pt-go{padding-top:10px;font-size:13px}
+@container main (max-width:620px){
+  /*
+   * 狭い画面では、節を左右のあき（16px）に12pxずつはみ出させ、ふちと内側のあきをその12pxに収める（左は太い線4px＋8px、右は線1px＋11px）。
+   * 節の中のカードは、一覧のカードと同じ幅になる（段階の線の列が、一覧で開いたときと同じ幅で、句が入る）
+   */
+  .up-pt{margin-inline:-12px;padding:0 11px 10px 8px}
+}
+
 /* カードの右の段階の欄（狭い画面では、題の下の行）。印は、段階の目盛りの上 */
 .up-stage .up-st{font-size:11.5px}
 /*
@@ -119,3 +174,6 @@ a.up-ai:hover{color:var(--ink);border-color:var(--ink-2)}
 
 /* ホームの補助金の数：受付前の数のかっこは、途中で折り返さない（狭い画面では、かっこごと次の行へ） */
 .fig-n .fig-nw{white-space:nowrap}
+
+/* 政策の動きの見出しの上の行：日付・時刻・出どころの名前は、途中で折り返さない（まとまりの間でだけ折り返す） */
+.up-v .eyebrow .up-nw{white-space:nowrap}

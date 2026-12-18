@@ -32,9 +32,26 @@ export function CallChip({ s }: { s: CallState }) {
   );
 }
 
+/** 止まった段階より先の段階の形（stoppedStep）：class と、段階の線で読み上げに添える一言 */
+export interface StoppedStep {
+  cls: 'stp';
+  sr: string;
+}
+
+/**
+ * 審議が止まった案件（lib/updates.ts の matterStage・updateStage の stopped）の、止まった段階より先の段階の形。止まっていない案件と、止まった段階までは null。
+ * ウォッチの案件の段階の線（views/WatchView.tsx の StageTrack）、政策の動きの段階の線（StageLine）、行の段階の点（StageDots）で、同じ形にする：
+ * class は stp（これから進む道としては描かない。前の段階とつなぐ線を引かず、点は着いていない段階と同じ、ふつうの輪。styles.css の .life の決まり）、
+ * 段階の線では、その段階の読み上げに sr の一言を添える（行の点は読み上げない）
+ */
+export function stoppedStep(st: Pick<RowStage, 'at' | 'stopped'>, i: number): StoppedStep | null {
+  return st.stopped && i > st.at ? { cls: 'stp', sr: '（審議が止まり、この段階には進んでいません）' } : null;
+}
+
 /**
  * 段階の位置を、段階の線と同じ形で小さく並べたもの（読み上げでは「6段階のうち2段階め」）。着いた段階は塗りの点、いまの段階は輪の点、
  * 進めている段階（着いた段階より先で、動きのあるところ。lib/updates.ts の matterStage）は半分の塗りの点と点線でつなぐ。
+ * 審議が止まった案件の、止まった段階より先の点は、段階の線と同じ止まった形（stoppedStep：前の点とつなぐ線が無い、ふつうの輪）。
  * 形は styles/updates.css の .sg-d（ウォッチの案件の段階の線 .life と同じ色と形）
  */
 export function StageDots({ st }: { st: RowStage }) {
@@ -43,7 +60,7 @@ export function StageDots({ st }: { st: RowStage }) {
     <span className="sg-d">
       <span className="sr">{go ? `（${st.n}段階のうち${st.at + 1}段階めへ進めているところ）` : `（${st.n}段階のうち${st.at + 1}段階め）`}</span>
       {Array.from({ length: st.n }, (_, i) => (
-        <i key={i} aria-hidden="true" className={i < st.reached || (go && i === st.reached) ? 'on' : i === st.at ? (go ? 'go' : 'cur') : undefined} />
+        <i key={i} aria-hidden="true" className={i < st.reached || (go && i === st.reached) ? 'on' : i === st.at ? (go ? 'go' : 'cur') : stoppedStep(st, i)?.cls} />
       ))}
     </span>
   );
@@ -53,39 +70,50 @@ export function StageDots({ st }: { st: RowStage }) {
  * 段階の印（行の大きさ）：いまの段階のことばの札と、段階の位置（StageDots）。政策の動きの行、さがすの行、ホームの行、
  * ウォッチに足す候補の札で、どれもこれを使う。ことばは、どの画面も同じ（lib/updates.ts の matterStage・updateStage の word）。
  * 公募・意見募集で、きょうの状態が分かるもの（call）は、ことばの札の代わりに状態の札（CallChip）。札の形は、どちらも同じ丸い札（.st）で、
- * 状態の点は、状態があるときだけ。段階の無いものには出さない（呼ぶ側で st が無ければ出さない）
+ * 状態の点は、状態があるときだけ。段階の無いものには出さない（呼ぶ側で st が無ければ出さない）。
+ * いまの段階の日付が記録に無いとき（lib/updates.ts の undated。一覧では「成立」なのに、成立させた議決の日が記録に無い法案）は、点のあとに
+ * UNDATED_MARK を添える（行の日付や一覧の日の見出しを、この段階の日と読ませない。さがすの行の日付は「最後の記録」の日）
  */
 export function StageMark({ st, call }: { st: RowStage; call?: CallState | null }) {
   return (
     <span className="sg">
       {call ? <CallChip s={call} /> : <span className="st sg-w">{st.word}</span>}
       <StageDots st={st} />
+      {st.undated && <span className="sg-u">{UNDATED_MARK}</span>}
     </span>
   );
 }
 
+/** いまの段階の日付が記録に無いことを、段階の印に添えることば（StageMark） */
+export const UNDATED_MARK = '日付は未記録';
+
 /**
  * 段階の線（政策の動きの開いた中）。ウォッチの案件の段階の線と同じ形（styles.css の .life）で、段階の名前を並べ、
  * いまの段階には、行の印と同じことば（「閣議決定」「政府案を編成中」。段階の名前の「決定」「政府案」の代わりに）。
- * 段階の名前は、状態を言わない呼び名（「公募中」→「公募」）。折れるのは句の切れ目だけ（Phrases）
+ * 段階の名前は、状態を言わない呼び名（「公募中」→「公募」）。折れるのは句の切れ目だけ（Phrases）。
+ * 審議が止まった案件の動きは、止まった段階より先の段階を、ウォッチの案件の段階の線と同じ止まった形で描く（stoppedStep）
  */
 export function StageLine({ steps, st }: { steps: readonly string[]; st: RowStage }) {
   // 進めている段階（属する案件が、まだ着いていない段階）は、ウォッチの段階の線と同じく、半分の塗りの点と点線（.go）
   const go = st.at > st.reached;
   return (
     <ol className="life wn up-life" style={{ '--n': st.n } as CSSProperties} aria-label="この動きの段階">
-      {steps.map((x, i) => (
-        <li
-          key={i}
-          className={i < st.reached || (go && i === st.reached) ? 'done' : i === st.at ? (go ? 'now go' : 'now') : undefined}
-          aria-current={i === st.at ? 'step' : undefined}
-        >
-          <span className="tk-l">
-            <Phrases text={i === st.at ? st.word : stepLabel(x)} />
-          </span>
-          {go && i === st.at && <span className="sr">（まだ着いていません。進めているところです）</span>}
-        </li>
-      ))}
+      {steps.map((x, i) => {
+        const past = stoppedStep(st, i);
+        return (
+          <li
+            key={i}
+            className={i < st.reached || (go && i === st.reached) ? 'done' : i === st.at ? (go ? 'now go' : 'now') : past?.cls}
+            aria-current={i === st.at ? 'step' : undefined}
+          >
+            <span className="tk-l">
+              <Phrases text={i === st.at ? st.word : stepLabel(x)} />
+            </span>
+            {go && i === st.at && <span className="sr">（まだ着いていません。進めているところです）</span>}
+            {past && <span className="sr">{past.sr}</span>}
+          </li>
+        );
+      })}
     </ol>
   );
 }
@@ -190,6 +218,8 @@ const NO_START = '、。，．）」』】〕ー・…ぁぃぅぇぉっゃゅ�
  *   ・院の名前（「衆議院」「参議院」）のあとに、漢字2字以上の語が続くところ（「参議院｜議了」）。国会の議案の経過のことばが、そのまま
  *     段階の名前になる（collector の sources/shugiin.ts）。漢字5字の「参議院議了」は、幅320pxの6つの段階の列（約44px）に入らず、
  *     句の切れ目が無いと「参議院議｜了」と折れる
+ *   ・「閉会中」のあとに、漢字2字以上の語が続くところ（国会が閉じているあいだの審議状況「衆議院で｜閉会中｜審査」）。漢字5字の「閉会中審査」も、
+ *     同じ列に入らず、句の切れ目が無いと「閉会中審｜査」と折れる
  */
 const PARTICLE = 'をにはがのでへとも';
 /** 語の頭（文のはじめか、助詞・「、」・漢字でもひらがなでもない字のあと） */
@@ -199,7 +229,7 @@ const OKURI_END = `\\p{sc=Hiragana}*[^\\P{sc=Hiragana}おご]`;
 /** 送りがなが2つある語（「受け付け」）か、漢字2字に送りがなが付いた語（「支払い」）。1つめの送りがなに助詞は入れない（「体の受け」） */
 const OKURI_WORD = `${WORD_HEAD}(?:\\p{sc=Han}[^\\P{sc=Hiragana}${PARTICLE}]{1,2}\\p{sc=Han}|\\p{sc=Han}{2})${OKURI_END}`;
 const PHRASE_BREAK = new RegExp(
-  `(?<=[${PARTICLE}])(?=[^\\p{sc=Hiragana}${NO_START}]|[おご]\\p{sc=Han})|(?<=、)(?=.)|(?<=[0-9０-９]月)(?=[上中下]旬)|(?<=${OKURI_WORD})(?=\\p{sc=Han}{2})|(?<=[衆参]議院)(?=\\p{sc=Han}{2})`,
+  `(?<=[${PARTICLE}])(?=[^\\p{sc=Hiragana}${NO_START}]|[おご]\\p{sc=Han})|(?<=、)(?=.)|(?<=[0-9０-９]月)(?=[上中下]旬)|(?<=${OKURI_WORD})(?=\\p{sc=Han}{2})|(?<=[衆参]議院)(?=\\p{sc=Han}{2})|(?<=閉会中)(?=\\p{sc=Han}{2})`,
   'u'
 );
 /** 行のはじめに来てはいけない字と、その前の1字（いっしょに折らない：.tk-nb） */
