@@ -115,6 +115,8 @@ const sent = (recv: Cell, otherEnd: Cell): boolean => !!recv.date && !!otherEnd.
  * （参議院先議）ので、閣法と、種類の分からない法案は、経過のページの各院の欄（議案受理年月日・審議終了年月日）から読む：
  * - 参議院の受理の日があり、それが衆議院から送られてきた日（sent）でなく、衆議院の受理の日が無いか、参議院から送られてきた日か、
  *   参議院の受理の日より後なら、参議院
+ * - 参議院の受理の日が無く、衆議院の受理の日が、参議院から送られてきた日なら、参議院（前の国会から持ち越した法案を、参議院が先に可決した。
+ *   参議院の受理の日は、前の国会のことなので空）
  * - どちらの院の受理の日も無い（前の国会から持ち越した）ときは、参議院の審議終了の日があり、衆議院の審議終了の日が無いか、それより後なら、参議院
  * - ほかは、衆議院
  */
@@ -122,6 +124,7 @@ export function upperHouseFirst(kind: string, c: { shuRecv: Cell; shuEnd: Cell; 
   if (kind === '参法') return true;
   if (kind === '衆法') return false;
   if (c.sanRecv.date && !sent(c.sanRecv, c.shuEnd)) return !c.shuRecv.date || sent(c.shuRecv, c.sanEnd) || c.sanRecv.date < c.shuRecv.date;
+  if (!c.sanRecv.date && sent(c.shuRecv, c.sanEnd)) return true;
   if (!c.shuRecv.date && !c.sanRecv.date) return !!c.sanEnd.date && (!c.shuEnd.date || c.sanEnd.date < c.shuEnd.date);
   return false;
 }
@@ -472,16 +475,43 @@ export function billEventsFromSummary(item: UpdateItem): BillEvent[] {
  */
 export const FOLLOW_UP_DAYS = 45;
 
-/** 一覧から外れたので、経過を読み直すのをやめた法案の印（ctx.state.seen の名前。経過のページのURLごと） */
+/**
+ * 経過のページに日付が1つも無いので、記録した経過を残して読み直している法案の印（ctx.state.seen の名前。値は、初めて見た日時）。
+ * 議案と、そのときの一覧の審議状況ごと（審議状況が変われば、読み直す日数を新しく数える。前に日付の無いページを長く見た法案でも、
+ * あとで審議状況が変わったときの、一時の保守のページで、すぐにあきらめないように）。日付のあるページを読んだら、その議案の印をすべて消す
+ */
+const datelessMark = (key: string, status: string) => `gian-dateless:${key}:${status}`;
+const clearDateless = (seen: Record<string, string>, key: string) => {
+  for (const name of Object.keys(seen)) if (name.startsWith(`gian-dateless:${key}:`)) delete seen[name];
+};
+
+/** 経過を記録した法案のページに日付が1つも無いとき、記録した経過を残して読み直しつづける日数（日付の無いページを初めて見た日時から） */
+export const DATELESS_RETRY_DAYS = 7;
+
+/**
+ * 議案の記録（state/gian.json の1件）。審議状況・経過のページのURL・経過の出来事と、一覧が「成立」になったのを初めて見た日（passedSeen：
+ * すでに「成立」と記録していた法案には付けない。ほかの審議状況になったら外す）。記録のほかの欄（陰の法案の項目 item）は、前のまま。
+ * seenDay は、一覧がいまの審議状況になったのを初めて見た日（ふつうは、きょう。経過のページに日付が無いので記録せずに読み直していたときは、
+ * その審議状況で日付の無いページを初めて見た日）
+ */
+function recordOf(known: BillState | undefined, row: BillRow, events: BillEvent[], seenDay: string): BillState {
+  const { passedSeen: seenBefore, ...rest } = known ?? {};
+  const passedSeen = row.status !== '成立' ? undefined : seenBefore ?? (known?.status === '成立' ? undefined : seenDay);
+  return { ...rest, status: row.status, url: row.keikaUrl, events, ...(passedSeen ? { passedSeen } : {}) };
+}
+
+/** 一覧から外れたので、経過を読み直すのをやめた法案の印（ctx.state.seen の名前。外れたときに記録していた経過のページのURLごと） */
 const goneMark = (url: string) => `gian-gone:${url}`;
 
 /**
- * 成立したあとも経過を読み直しつづける法案の、経過のページ。一覧の審議状況が「成立」で、記録した経過の出来事に、公布が無いか、
+ * 成立したあとも経過を読み直しつづける法案（議案の記録の名前：billKey）。一覧の審議状況が「成立」で、記録した経過の出来事に、公布が無いか、
  * 成立させた議決（passingVote）が無い法案。経過のページは、一覧より遅れて書かれる（一覧が「成立」になった日に読んだページには、参議院の議決が
  * まだ無いことがあり、公布の日と法律の番号は、さらにあとから載る）。審議状況が変わったときだけ経過を読む決まりのままだと、成立の日も公布も
- * 記録できないので、こうした法案は、一覧が変わっていなくても、公布を記録するまで、実行のたびに経過を読み直す。
+ * 記録できないので、こうした法案は、一覧が変わっていなくても、公布と成立させた議決の両方を記録するまで、実行のたびに経過を読み直す
+ * （公布を記録しても、成立させた議決が記録に無ければ、下の日数が終わるまで読み直す。参議院が回付した法案は、読む行のページに衆議院の同意が無いので、そうなる）。
  * 読み直すのは FOLLOW_UP_DAYS 日のあいだ（一覧が「成立」になったのを初めて見た日 passedSeen から。無ければ、記録したいちばん新しい出来事の日から）。
- * 出来事を1つも記録していない法案と、一覧から外れた法案（seen に goneMark の印がある）は、読み直さない
+ * 出来事を1つも記録していない法案と、一覧から外れた法案（記録した経過のページのURLに、seen の goneMark の印がある）は、読み直さない。
+ * 読み直すページは、一覧のいまの行のもの（同じ議案の行の、経過のページのURLが変わっていても、議案の名前で見つける）
  */
 export function followUpBills(gian: Record<string, BillState>, today: string, seen: Record<string, string> = {}): Set<string> {
   const from = addDays(today, -FOLLOW_UP_DAYS);
@@ -491,7 +521,7 @@ export function followUpBills(gian: Record<string, BillState>, today: string, se
     if (texts.some(t => /^公布/.test(t)) && passingVote(texts) >= 0) return false;
     return (g.passedSeen ?? latest(g.events.map(e => e.date)) ?? '') >= from;
   };
-  return new Set(Object.values(gian).filter(followed).map(g => g.url!));
+  return new Set(Object.entries(gian).filter(([, g]) => followed(g)).map(([key]) => key));
 }
 
 /**
@@ -511,8 +541,10 @@ export function oneRowPerBill(rows: readonly BillRow[]): BillRow[] {
 
 /**
  * 衆議院の議案情報。議案の一覧を読み、審議状況が前回と変わった法案の経過のページだけを取りに行く。変わっていなくても読むのは、
- * 人が書いた動きが指す法案で、まだ経過を記録していないもの（1回だけ）と、成立したあと、公布を記録するまでの法案（followUpBills）。
- * 議案の記録（ctx.state.gian）には、審議状況・経過のページのURL・経過の出来事と、一覧が「成立」になったのを初めて見た日（passedSeen）を残す
+ * 人が書いた動きが指す法案で、まだ経過を記録していないもの（1回だけ）と、成立したあと、成立させた議決と公布を記録するまでの法案（45日まで。followUpBills）。
+ * 議案の記録（ctx.state.gian）には、審議状況・経過のページのURL・経過の出来事と、一覧が「成立」になったのを初めて見た日（passedSeen）を残す。
+ * 経過を記録した法案のページに、日付が1つも無かったとき（保守のお知らせのページ、作りの変わったページなど）は、記録をそのまま残し
+ * （審議状況も前のまま）、項目も出さずに、次の回にもう一度読む。記録した経過を、空で上書きしない
  */
 export function shugiinSource(maxPages = 90): Source {
   return {
@@ -525,7 +557,7 @@ export function shugiinSource(maxPages = 90): Source {
       const want = ctx.wantBills ?? new Set<string>();
       const recorded = new Set(Object.values(ctx.state.gian).filter(g => g.url && g.events).map(g => g.url!));
       const pending = [...want].filter(u => !recorded.has(u) && !ctx.state.seen[`gian-want:${u}`]);
-      // 成立したあと、公布を記録するまで経過を読み直しつづける法案（followUpBills）。一覧が変わっていなくても読み直す
+      // 成立したあと、成立させた議決と公布を記録するまで（45日まで）経過を読み直しつづける法案（followUpBills）。一覧が変わっていなくても読み直す
       const today = jstDate(ctx.now);
       const follow = followUpBills(ctx.state.gian, today, ctx.state.seen);
       const list = await ctx.http.get(LIST, { accept: 'text/html', ...(pending.length || follow.size ? { conditional: false } : {}) });
@@ -545,12 +577,15 @@ export function shugiinSource(maxPages = 90): Source {
       // 一覧に載っていない法案は、探しつづけない（毎回、一覧を丸ごと受け取ることになるため）
       const listed = new Set(rows.map(r => r.keikaUrl));
       for (const u of pending) if (!listed.has(u)) ctx.state.seen[`gian-want:${u}`] = ctx.now.toISOString();
-      // 読み直しつづけている法案が一覧から外れたら、そう記録に書いて、読み直すのをやめる（同じ理由。次の国会の一覧に替わったあとなど）
-      const gone = [...follow].filter(u => !listed.has(u));
+      // 読み直しつづけている法案が一覧から外れたら、そう記録に書いて、読み直すのをやめる（同じ理由。次の国会の一覧に替わったあとなど）。
+      // 外れたかは、議案の名前（billKey）で見る。同じ議案の行が、別の経過のページのURLで載っているだけなら、外れていない（その行のページを読み、URLも記録し直す）
+      const keys = new Set(rows.map(billKey));
+      // 日付の無いページを読み直している（いた）議案（datelessMark の印がある議案）
+      const datelessKeys = new Set(Object.keys(ctx.state.seen).filter(n => n.startsWith('gian-dateless:')).map(n => n.slice('gian-dateless:'.length, n.lastIndexOf(':'))));
+      const gone = [...follow].filter(key => !keys.has(key));
       if (gone.length) {
-        for (const u of gone) ctx.state.seen[goneMark(u)] = ctx.now.toISOString();
-        const ids = Object.entries(ctx.state.gian).filter(([, g]) => g.url && gone.includes(g.url)).map(([id]) => id);
-        ctx.log(`議案: 成立したあとの経過を読み直していた法案のうち${gone.length}件（${ids.join('、')}）が、一覧にありません。この法案の経過は、もう読み直しません`);
+        for (const key of gone) ctx.state.seen[goneMark(ctx.state.gian[key]!.url!)] = ctx.now.toISOString();
+        ctx.log(`議案: 成立したあとの経過を読み直していた法案のうち${gone.length}件（${gone.join('、')}）が、一覧にありません。この法案の経過は、もう読み直しません`);
       }
       const out: UpdateItem[] = [];
       let pages = 0;
@@ -558,7 +593,12 @@ export function shugiinSource(maxPages = 90): Source {
       for (const row of rows) {
         const key = billKey(row);
         const known = ctx.state.gian[key];
-        if (known?.status === row.status && !(want.has(row.keikaUrl) && !known.events) && !follow.has(row.keikaUrl)) continue;
+        if (known?.status === row.status && !(want.has(row.keikaUrl) && !known.events) && !follow.has(key)) {
+          // 一覧が記録と同じ審議状況に戻った：日付の無いページを読み直していた審議状況の印は、もういらない（あとで、またその審議状況に
+          // なったとき、前に見た日から数えて、すぐにあきらめないように）
+          if (datelessKeys.has(key)) clearDateless(ctx.state.seen, key);
+          continue;
+        }
         if (pages >= maxPages) { ctx.log(`議案: 1回の上限（${maxPages}ページ）に達したので、残りは次回に回します`); leftover = true; break; }
         try {
           const page = await ctx.http.get(row.keikaUrl, { accept: 'text/html', conditional: false });
@@ -566,12 +606,40 @@ export function shugiinSource(maxPages = 90): Source {
           const keika = parseKeika(page.text);
           // 日付がひとつも入っていない法案は、いつの動きか分からないので一覧には出さない
           const dated = Object.values(keika).some(v => parseJaDate(v));
+          // 経過を記録した法案のページに、日付が1つも無い（保守のお知らせのページ、作りの変わったページなど）：記録した経過を空で上書きせず、
+          // 記録はそのまま残す（審議状況も前のまま。変わっていれば、次の回にまた読む。読み直しつづけている法案は、そのまま読み直す）。
+          // 一覧も、変わっていなくても次の回にもう一度見る。経過を記録していない法案（前の国会から持ち越した法案の、日付の無いページ）は、
+          // 毎回読みに行かないよう、いままでどおり、審議状況を記録する
+          // 読み直すのは、日付の無いページを初めて見てから DATELESS_RETRY_DAYS 日まで。そのあとは、記録した経過を残したまま、審議状況を記録する
+          // （ページの作りが変わったままなら、毎回、そのページと一覧を読みつづけることになるので）
+          // 人が書いた動きの陰にある法案の経過のページが、別のURLに移った：人が書いた動きの最初のリンクは前のURLのままなので、
+          // 法案はもう陰にならず、一覧に並ぶ。curated.json のリンクを書き直す合図に、記録へ書く（新しいURLを記録するとき。記録したあとは、もう書かない）。
+          // 同じ議案の行が一覧に2つあって、残す行（oneRowPerBill）が入れかわっただけのときも書く（人が書いた動きは、最初のリンクのURLそのもので法案を探すので）
+          const noteMove = () => {
+            if (known?.item && known.url && known.url !== row.keikaUrl) {
+              ctx.log(`議案 ${key} の経過のページが ${known.url} から ${row.keikaUrl} に移りました。この法案を指す人が書いた動き（updates/curated.json）のリンクを書き直してください`);
+            }
+          };
+          if (!dated && known?.events?.length) {
+            const mark = datelessMark(key, row.status);
+            const since = (ctx.state.seen[mark] ??= ctx.now.toISOString());
+            if (since > new Date(ctx.now.getTime() - DATELESS_RETRY_DAYS * 86_400_000).toISOString()) {
+              leftover = true;
+              ctx.log(`議案 ${key} の経過のページに、日付が1つもありませんでした。記録した経過はそのまま残し、次の回にもう一度読みます`);
+              continue;
+            }
+            ctx.log(`議案 ${key} の経過のページに、${DATELESS_RETRY_DAYS}日のあいだ日付が1つもありませんでした。記録した経過は残し、審議状況（${row.status}）だけを記録します`);
+            noteMove();
+            ctx.state.gian[key] = recordOf(known, row, known.events, jstDate(new Date(since)));
+            continue;
+          }
+          // 日付の無いページを読み直していた審議状況なら、一覧がその審議状況になったのを初めて見たのは、そのページを初めて見た日
+          const since = ctx.state.seen[datelessMark(key, row.status)];
+          if (dated) clearDateless(ctx.state.seen, key);
           const progress = dated ? billProgress(row, keika, ctx.now) : null;
           if (progress) out.push(progress.item);
-          // 一覧が「成立」になったのを初めて見た日（すでに「成立」と記録していた法案には、付けない。ほかの審議状況になったら外す）
-          const { passedSeen: seenBefore, ...rest } = known ?? {};
-          const passedSeen = row.status !== '成立' ? undefined : seenBefore ?? (known?.status === '成立' ? undefined : today);
-          ctx.state.gian[key] = { ...rest, status: row.status, url: row.keikaUrl, events: progress?.events ?? [], ...(passedSeen ? { passedSeen } : {}) };
+          noteMove();
+          ctx.state.gian[key] = recordOf(known, row, progress?.events ?? [], since ? jstDate(new Date(since)) : today);
         } catch (e) {
           leftover = true;
           ctx.log(`議案 ${key} の経過を取得できませんでした: ${e instanceof Error ? e.message : String(e)}`);

@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { DATA_DIR } from '../config.ts';
 import { billEventsFromSummary, billEventsOn, billStageAgain, billStepsAgain, billSummaryAgain, markPassed } from '../sources/shugiin.ts';
 import type { BillEvent, BillState } from '../sources/types.ts';
-import { readJson } from '../store.ts';
+import { billPageOf, readJson } from '../store.ts';
 
 /**
  * 案件（時間をかけて進むもの。ウォッチの単位）を組み立てる。通信はしない。
@@ -194,11 +194,13 @@ export function buildMatters(input: BuildInput): BuildResult {
   const prevAi = (id: string) => (prevById.get(id)?.open ?? []).filter(o => o.by === 'ai');
   const out: Matter[] = [];
 
-  // 人が書いた動きのうち、最初のリンクが議案の経過のページを指しているもの（その法案の案件に加える）
+  // 人が書いた動きのうち、最初のリンクが議案の経過のページを指しているもの（その法案の案件に加える）。2つ目以降のリンクで法案に触れているだけの
+  // 動きは加えない（一覧の写しを法案に合わせる動きと同じ選び方：store.ts の billPageOf。触れているだけの動きを加えると、その動きが法案の案件の
+  // 動きになり、画面で、その動きから法案の案件を開く・ウォッチすることになる）
   const handsByUrl = new Map<string, UpdateItem[]>();
   for (const it of input.items) {
-    if (it.sourceId !== 'curated') continue;
-    for (const l of it.links) handsByUrl.set(l.url, [...(handsByUrl.get(l.url) ?? []), it]);
+    const url = it.sourceId === 'curated' ? billPageOf(it) : undefined;
+    if (url) handsByUrl.set(url, [...(handsByUrl.get(url) ?? []), it]);
   }
   const bills = [...input.items.filter(i => i.sourceId === 'shugiin'), ...input.hidden.filter(h => h.sourceId === 'shugiin')];
   const doneBills = new Set<string>();

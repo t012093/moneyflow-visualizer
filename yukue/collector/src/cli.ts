@@ -78,6 +78,7 @@ const HELP = `ゆくえ 収集システム
 
   node src/cli.ts rebuild [--dry-run]
       一覧に残す期間や件数の決まりを変えたあと、月ごとの保管用ファイルから一覧を作り直す
+      （人が書いた動きの陰の法案（state/gian.json）も collect と同じに重ね、人が書いた動きの写しは法案に合わせたまま）
 
   node src/cli.ts sources
       登録してある情報源の一覧を表示する
@@ -130,7 +131,7 @@ async function collect(opts: { only?: string[]; dryRun: boolean; enrich: boolean
   // 記録した経過の出来事の成立の印を、成立させた議決にだけ付け直す（前の決まりで最後の議決に付けた印を外す。reclassifyBillEvents と同じ）
   for (const g of Object.values(state.gian)) if (g.events) g.events = billEventsAgain(g.events, g.status);
   // 前回までの項目と陰の法案にも、いまの分類の規則を当て直す（通信はしない。項目に残っている値から）
-  const hidden = reclassify(Object.values(state.gian).map(g => g.item).filter((i): i is UpdateItem => !!i && !prevIds.has(i.id)), classifyDefs()).items;
+  const hidden = hiddenBills(state.gian, prevIds);
   const held = reclassify(prev.items, classifyDefs());
   if (held.changed.length || held.removed.length) console.log(`  ○ 前回までの一覧に規則を当て直し: ${held.changed.length}件を直し、${held.removed.length}件を外しました`);
   const merged = mergeUpdates([...held.items, ...hidden], curated, incoming, now);
@@ -323,8 +324,17 @@ async function discover(urls: string[]): Promise<number> {
 }
 
 /**
+ * 議案の記録（state/gian.json）に残した、人が書いた動きの陰の法案のうち、一覧（listed の id）に無いものに、いまの規則を当てた姿。
+ * 一覧を作る段（collect と rebuild）は、これも前回の分として重ねる（mergeUpdates が、人が書いた動きの写しを、この法案に合わせる。
+ * 渡さないと、写しは法案を見失い、人が書いた段階と文に戻って、reclassify --check を通らない）
+ */
+function hiddenBills(gian: CollectorState['gian'], listed: ReadonlySet<string>): UpdateItem[] {
+  return reclassify(Object.values(gian).map(g => g.item).filter((i): i is UpdateItem => !!i && !listed.has(i.id)), classifyDefs()).items;
+}
+
+/**
  * 法案の項目：一覧の法案と、議案の記録（state/gian.json）に残した、人が書いた動きの陰の法案（いまの規則を当てた姿）。
- * 人が書いた動きの写しの段階と、前のままのときの文は、これに合わせる（store.ts の liveHand）
+ * 人が書いた動きの写しは、これと比べる（並んでいれば段階を、前のままなら文も、これに合わせる。先に進んでいれば、段階も人が書いたまま：store.ts の liveHand）
  */
 function billItems(listed: readonly UpdateItem[]): UpdateItem[] {
   const gian = readJson<CollectorState['gian']>(join(DATA_DIR, 'state/gian.json'), {});
@@ -371,7 +381,8 @@ function reclassifyLatest(dryRun: boolean, check: boolean): number {
   for (const i of r.removed.slice(0, 40)) console.log(`  ${show(i)}  →  外す   ${i.title.slice(0, 44)}`);
   // 人が書いた動きの写しを、いまの curated.json に合わせる（ファイルがないときは、写しに触らない）
   const curated = readJson<UpdatesFile | null>(join(DATA_DIR, 'updates/curated.json'), null);
-  // 法案を指す動きの写しは、陰の法案（議案の記録に残した項目。下で当て直すのと同じ姿）の段階と、前のままなら文に合わせる（store.ts の liveHand）
+  // 法案を指す動きの写しは、陰の法案（議案の記録に残した項目。下で当て直すのと同じ姿）と比べ、並んでいれば段階を、前のままなら文も合わせる。
+  // 先に進んでいる写しは、段階も人が書いたまま（store.ts の liveHand）
   const bills = billItems(r.items);
   const hand = curated ? syncCurated(r.items, curated.items, bills) : { items: r.items, changed: [], removed: [] };
   for (const i of hand.changed) console.log(`  人が書いた動きの写しを、いまの updates/curated.json の内容に   ${i.title.slice(0, 44)}`);
@@ -574,7 +585,11 @@ async function compare(models: string[], limit: number, out: string): Promise<nu
   return results.some(c => c.results.some(r => r.fields)) ? 0 : 1;
 }
 
-/** 保管用ファイルから一覧を作り直す。通信はしない。 */
+/**
+ * 保管用ファイルから一覧を作り直す。通信はしない。
+ * 人が書いた動きの陰の法案（議案の記録 state/gian.json にだけ残し、保管用ファイルには無い）も、collect と同じに重ねる
+ * （人が書いた動きの写しを、法案の実際の経過に合わせたまま作り直す。作り直したあとも reclassify --check を通る）
+ */
 function rebuildLatest(dryRun: boolean): number {
   const file = join(DATA_DIR, 'updates/latest.json');
   const latest = readJson<UpdatesFile>(file, { generatedAt: '', items: [] });
@@ -582,7 +597,9 @@ function rebuildLatest(dryRun: boolean): number {
   const now = new Date();
   // 保管用ファイルの項目は、そのときの規則で分類したままなので、いまの規則を当ててから戻す
   const defs = classifyDefs();
-  const r = rebuildFromArchive(reclassify(latest.items, defs).items, curated, reclassify(readArchive(DATA_DIR), defs).items, now);
+  const gian = readJson<CollectorState['gian']>(join(DATA_DIR, 'state/gian.json'), {});
+  const held = [...reclassify(latest.items, defs).items, ...hiddenBills(gian, new Set(latest.items.map(i => i.id)))];
+  const r = rebuildFromArchive(held, curated, reclassify(readArchive(DATA_DIR), defs).items, now);
   const before = new Set(latest.items.map(i => i.id));
   const after = new Set(r.items.map(i => i.id));
   const back = r.items.filter(i => !before.has(i.id));

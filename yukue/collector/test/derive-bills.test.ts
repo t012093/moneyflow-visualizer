@@ -7,7 +7,7 @@ import { rememberBills } from '../src/derive/run.ts';
 import { PoliteClient } from '../src/http.ts';
 import { billEventsAgain, billEventsFromSummary, billEventsOn, billProgress, billStageAgain, billSteps, billStepsAgain, billSummaryAgain, billToItem, FOLLOW_UP_DAYS, followUpBills, markPassed, parseKeika, passingVote, shugiinSource, UNDATED, upperHouseFirst, type BillRow } from '../src/sources/shugiin.ts';
 import type { BillState, CollectorState, Ctx } from '../src/sources/types.ts';
-import { handBehind, handGap, handsBehind, liveHand, mergeUpdates, stagePosition, syncCurated } from '../src/store.ts';
+import { handBehind, handGap, handsBehind, liveHand, mergeUpdates, stagePosition, syncCurated, votedHouses } from '../src/store.ts';
 
 const NOW = new Date('2026-11-24T16:00:00Z');
 const bytes = (name: string) => readFileSync(new URL(`./fixtures/${name}`, import.meta.url));
@@ -315,9 +315,9 @@ test('人が書いた動きと法案の関係（handGap）：段階の位置で�
 
 test('人が書いた動きと法案の関係（handGap）：同じ国会審議の中でも、法案がもう一方の院に移ったのに、人が書いた呼び名か題が前の院のままなら、前のまま', () => {
   const gap = (hand: Partial<UpdateItem>, label: string) => handGap(handOn(hand), stageOf('tax', 3, label));
-  // 段階の呼び名が、前の院のまま
+  // 段階の呼び名が、前の院のまま（法案がもう議決した院が分からないとき。分かるときは、次のテスト）
   assert.equal(gap({ stage: stageOf('tax', 3, '衆議院で審議中') }, '参議院で審議中'), 'behind');
-  assert.equal(gap({ stage: stageOf('tax', 3, '参議院で審議中') }, '衆議院で審議中'), 'behind', '参議院から先に審議した法案が、衆議院へ');
+  assert.equal(handGap(handOn({ stage: stageOf('tax', 3, '参議院で審議中') }), stageOf('tax', 3, '衆議院で審議中'), ['参議院']), 'behind', '参議院から先に審議した法案が、参議院で可決されて衆議院へ');
   assert.equal(gap({ stage: stageOf('tax', 3, '参議院で審議中') }, '参議院で審議中'), 'level');
   // 呼び名は院を言わず（「国会審議」）、題が前の院のまま（「衆議院で審議」「参議院で審議」「…で閉会中審査」の形）
   assert.equal(gap({ title: '消費税率を下げる法案、衆議院で審議中' }, '参議院で審議中'), 'behind', '前は、同じ「国会審議」なので、題「衆議院で審議中」のまま、呼び名「参議院で審議中」を並べていた');
@@ -327,10 +327,61 @@ test('人が書いた動きと法案の関係（handGap）：同じ国会審議�
   // 国会が閉じているあいだの審議状況（「…で閉会中審査」）も、院を言う
   assert.equal(gap({ title: '消費税率を下げる法案、参議院で審議中' }, '衆議院で閉会中審査'), 'behind');
   assert.equal(gap({ stage: stageOf('tax', 3, '衆議院で閉会中審査') }, '衆議院で閉会中審査'), 'level');
+  // 略した院の名前（「衆院」「参院」）と、「…での審議」も、院を言う（前は、「衆議院」「参議院」に「で審議」が続く形だけを数え、
+  // 題「…衆院で審議入り」のまま、呼び名「参議院で審議中」を並べていた）
+  assert.equal(gap({ title: '選挙制度を見直す法案、衆院で審議入り' }, '参議院で審議中'), 'behind');
+  assert.equal(gap({ title: '選挙制度を見直す法案、衆議院での審議始まる' }, '参議院で審議中'), 'behind');
+  assert.equal(gap({ title: '選挙制度を見直す法案、衆院での審議が続く' }, '参議院で審議中'), 'behind');
+  assert.equal(gap({ title: '消費税率を下げる法案、参院で閉会中審査に' }, '衆議院で審議中'), 'behind');
+  assert.equal(gap({ stage: stageOf('tax', 3, '衆院で審議中') }, '参議院で審議中'), 'behind', '呼び名でも');
+  assert.equal(gap({ title: '選挙制度を見直す法案、参院で審議入り' }, '参議院で審議中'), 'level', '「参院」は参議院のこと');
+  assert.equal(gap({ title: '衆院で審議を終えた法案、参院で審議入り' }, '参議院で審議中'), 'level');
+  // 審議を終えた院を言う題も、法案がいまある院を言っていないので、数えない（前は、「衆院での審議」を、いまある院として数え、
+  // 法案が参議院に移ったあとに書いた題を、前のままとしていた）
+  for (const title of ['選挙制度を見直す法案、衆院での審議を終え参議院へ', '選挙制度を見直す法案、衆議院での審議を経て参議院へ', '選挙制度を見直す法案、衆院で審議終了、参院へ', '選挙制度を見直す法案、衆院での審議終える', '選挙制度を見直す法案、衆議院での審議が終わり参議院へ', '選挙制度を見直す法案、衆議院で審議未了',
+    '選挙制度を見直す法案、衆議院での審議は終わり参議院へ', '選挙制度を見直す法案、衆院での審議は終了', '選挙制度を見直す法案、衆議院での審議も終え参議院へ',
+    '選挙制度を見直す法案、衆院での審議済み', '選挙制度を見直す法案、衆議院での審議を完了',
+    // 審議したと言う、過去の形やつなぎの形（前は、「審議」のすぐあとが「を／が」＋「終」などのときだけ、終わったとした）
+    '選挙制度を見直す法案、衆院で審議し可決', '選挙制度を見直す法案、衆院で審議して可決', '選挙制度を見直す法案、衆院で審議・可決', '選挙制度を見直す法案、衆院で審議され可決',
+    '衆院で審議された選挙制度を見直す法案、参院へ', '選挙制度を見直す法案、衆院で審議を尽くし可決', '選挙制度を見直す法案、衆議院での審議の末に可決',
+    '選挙制度を見直す法案、衆院での審議を通じて修正し可決', '選挙制度を見直す法案、衆議院での審議を通過', '選挙制度を見直す法案、衆院の審議を経て参院へ',
+    '選挙制度を見直す法案、衆院で審議、可決', '選挙制度を見直す法案、衆院で審議を重ね可決', '選挙制度を見直す法案、衆院での審議後、参院へ', '選挙制度を見直す法案、衆院での審議を踏まえ参院で修正',
+    '選挙制度を見直す法案、衆院での審議時間は20時間', '選挙制度を見直す法案、衆院厚生労働委員会での審議で修正', '衆院で審議中だった選挙制度を見直す法案が参院へ',
+    // 振り返る見出し（前の形は、「で」「での」のあとだけを読んだので、合わなかった。見出しの形を読むようにしたあとも、合わないままにする）
+    '選挙制度を見直す法案、衆院審議で修正、参院へ送付', '選挙制度を見直す法案、衆院審議後に参院へ', '選挙制度を見直す法案、衆院の審議を踏まえ修正', '選挙制度を見直す法案、衆院の委員会審議で修正可決',
+    '選挙制度を見直す法案、衆院の審議時間は計30時間', '選挙制度を見直す法案、衆院審議の結果、修正可決',
+    // 院の名前のあとに、もう一方の院の動きが続く題（委員会の名前に、院の名前・助詞・「可決」「通過」は入らない）。前の院は、いまある院として数えない
+    '選挙制度を見直す法案、衆院で可決し参院の委員会で審議入り', '選挙制度を見直す法案、衆院を通過し参院厚労委員会で審議入り', '衆院可決の選挙制度を見直す法案が参院委員会で審議入り',
+    '選挙制度を見直す法案、衆院での審議を終え参院の委員会で審議入り', '衆院解散で選挙制度を見直す法案の委員会審議が中断', '衆院選後の委員会で審議へ']) {
+    assert.equal(gap({ title }, '参議院で審議中'), 'level', title);
+  }
+  // 審議の終わりごろ（「審議終盤」）と、閉会中審査（「継続審議」）は、まだその院にあると言っている
+  // 審議が終わるのはまだ先だと言う題と、続いている審議を言う題も、まだその院にあると言っている（前は、「終」が続けば、終わったとした）
+  // 見出しの形（「衆院審議入り」「衆院の審議入り」「衆院本会議で審議入り」「衆院で来週審議入り」など。前は、「で」「での」の形だけを読んだ）も
+  for (const title of ['選挙制度を見直す法案、衆院で審議終盤', '選挙制度を見直す法案、衆議院での審議が終盤に', '選挙制度を見直す法案、衆議院で継続審議に',
+    '選挙制度を見直す法案、衆院での審議を終える見通し', '選挙制度を見直す法案、衆院で審議終了へ', '選挙制度を見直す法案、衆院での審議が終わらず',
+    '選挙制度を見直す法案、衆院での審議は終わっていない', '選挙制度を見直す法案、衆院で審議している', '選挙制度を見直す法案、衆院での審議経過',
+    '選挙制度を見直す法案、衆院審議入り', '選挙制度を見直す法案が衆院の審議入り', '選挙制度を見直す法案、衆院本会議で審議入り',
+    '選挙制度を見直す法案、衆院政治改革特別委員会で審議入り', '選挙制度を見直す法案、衆院では審議が続く', '選挙制度を見直す法案、衆院で来週審議入り',
+    '選挙制度を見直す法案、衆院厚労委で審議入り', '選挙制度を見直す法案、衆院で実質審議入り', '選挙制度を見直す法案、衆院で18日審議入り', '選挙制度を見直す法案、衆院で継続審査に',
+    '選挙制度を見直す法案、衆院審議大詰め', '選挙制度を見直す法案、衆院の審議日程固まる', '選挙制度を見直す法案、衆院審議が紛糾',
+    // 審議が終わっていない・まだ先だと言う、否定や見通しの形（前は、「し」「され」「・」「尽く」が続けば、終わったとした）
+    '選挙制度を見直す法案、衆院で審議されず廃案の恐れ', '選挙制度を見直す法案、衆院で審議される見通し', '選挙制度を見直す法案、衆院で審議しきれず継続へ',
+    '選挙制度を見直す法案、衆院で審議・採決へ', '選挙制度を見直す法案、衆院で審議を尽くすべきだ', '選挙制度を見直す法案、衆院での審議が終わらない',
+    '選挙制度を見直す法案、衆院での審議を終えていない', '選挙制度を見直す法案、衆院での審議終了は来週', '選挙制度を見直す法案、衆院で審議未了の恐れ', '選挙制度を見直す法案、衆院で審議を経ずに採決']) {
+    assert.equal(gap({ title }, '参議院で審議中'), 'behind', title);
+    assert.equal(gap({ title }, '衆議院で審議中'), 'level', title);
+  }
+  // 院の名前が、選挙の名前や法案の名前の中にあるだけの題も、数えない（衆議院にある法案の、人が書いた動きを、先に進んでいるとしない）
+  for (const title of ['参院選にらみ委員会審議を急ぐ', '参院選前に委員会審議を加速', '参院合区解消法案が特別委員会で審議入り', '参院審議を見据え修正協議']) {
+    assert.equal(handGap(handOn({ title }), stageOf('tax', 3, '衆議院で審議中'), []), 'level', title);
+  }
   // 院の名前が出てくるだけの題は、数えない（法案がいまある院を言っていない）
   assert.equal(gap({ title: '消費税率を下げる法案、衆議院を通過' }, '参議院で審議中'), 'level');
   assert.equal(gap({ title: '消費税率を下げる法案、衆議院で可決' }, '参議院で審議中'), 'level');
   assert.equal(gap({ title: '消費税率を下げる法案を衆議院に提出' }, '参議院で審議中'), 'level');
+  assert.equal(gap({ title: '選挙制度を見直す法案、衆院を通過' }, '参議院で審議中'), 'level');
+  assert.equal(gap({ title: '選挙制度を見直す法案、衆院で可決' }, '参議院で審議中'), 'level');
   // 呼び名が院を言っていれば、題は見ない。両方の院を言う題は、法案のいまある院も言っているので、前のままとしない
   assert.equal(gap({ title: '衆議院で審議した消費税の法案', stage: stageOf('tax', 3, '参議院で審議中') }, '参議院で審議中'), 'level');
   assert.equal(gap({ title: '衆議院で審議を終えた消費税の法案、参議院で審議入り' }, '参議院で審議中'), 'level');
@@ -339,6 +390,64 @@ test('人が書いた動きと法案の関係（handGap）：同じ国会審議�
   assert.equal(gap({ stage: stageOf('tax', 3, '衆議院で審議中') }, '両院協議会'), 'level');
   // 院を比べるのは、どちらも国会審議のときだけ（成立した法案の題に「参議院で審議」が残っていても、段階が並んでいれば、並んでいる）
   assert.equal(handGap(handOn({ title: '参議院で審議していた法案が成立', stage: stageOf('tax', 4) }), stageOf('tax', 4)), 'level');
+});
+
+test('人が書いた動きと法案の関係（handGap）：人が書いた院と法案のいまある院がちがうとき、法案がその院でもう議決していれば前のまま、まだなら先に進んでいる', () => {
+  const gap = (hand: Partial<UpdateItem>, label: string, voted?: readonly string[]) => handGap(handOn(hand), stageOf('tax', 3, label), voted);
+  // 衆議院から先に審議する法案が、衆議院で可決されて参議院へ：人が書いた「衆議院で審議中」は前のまま
+  assert.equal(gap({ title: '消費税率を下げる法案、衆議院で審議中' }, '参議院で審議中', ['衆議院']), 'behind');
+  assert.equal(gap({ stage: stageOf('tax', 3, '衆議院で審議中') }, '参議院で審議中', ['衆議院']), 'behind');
+  // 衆議院から先に審議する法案が、まだ衆議院にある：人が書いた「参議院で審議」は、衆議院の議決のすぐあと、集める前に書いたもの（先に進んでいる）
+  // （前は、どちらの向きでも前のままとし、人が書いた新しい文と「何が変わる／だれに／いつから」を、前の法案の文に入れかえ、△で知らせていた）
+  assert.equal(gap({ title: '消費税率を下げる法案、衆議院で可決し参議院で審議入り' }, '衆議院で審議中', []), 'ahead');
+  assert.equal(gap({ stage: stageOf('tax', 3, '参議院で審議中') }, '衆議院で審議中', []), 'ahead');
+  // 参議院から先に審議する法案（参法）が、まだ参議院にある：人が書いた「衆議院で審議中」も、先に進んでいる
+  assert.equal(gap({ title: '旧氏を使う法案、参議院で可決し衆議院で審議中' }, '参議院で審議中', []), 'ahead');
+  // 参議院から先に審議した法案が、参議院で可決されて衆議院へ：人が書いた「参議院で審議中」は前のまま
+  assert.equal(gap({ stage: stageOf('tax', 3, '参議院で審議中') }, '衆議院で審議中', ['参議院']), 'behind');
+  // 参議院が修正して衆議院に回付した：どちらの院でも議決している。人が書いた「参議院で審議中」は前のまま
+  assert.equal(gap({ stage: stageOf('tax', 3, '参議院で審議中') }, '衆議院で審議中', ['衆議院', '参議院']), 'behind');
+  // 議決した院が分からない（渡さない）ときは、前のまま（前の決まり）
+  assert.equal(gap({ stage: stageOf('tax', 3, '参議院で審議中') }, '衆議院で審議中'), 'behind');
+  // 同じ院を言っていれば、議決した院によらず並んでいる
+  assert.equal(gap({ stage: stageOf('tax', 3, '参議院で審議中') }, '参議院で審議中', ['衆議院']), 'level');
+  assert.equal(handBehind(handOn({ stage: stageOf('tax', 3, '参議院で審議中') }), stageOf('tax', 3, '衆議院で審議中'), []), false);
+
+  // 法案がもう出た院（votedHouses）：収集システムが書いた説明の、日付のある院の出来事から読む。AIが書き直した説明からは読まない
+  const said = (summary: string, label: string, over: Partial<UpdateItem> = {}) => votedHouses(billOn(stageOf('tax', 3, label), { summary, ...over }));
+  assert.deepEqual(said('内閣提出の法案です。10月9日に提出、11月6日に衆議院で可決されました。いまは参議院で審議中です。', '参議院で審議中'), ['衆議院']);
+  assert.deepEqual(said('参議院議員提出の法案です。12月2日に参議院で可決、12月10日に衆議院で修正、12月14日に参議院で可決されました。いまは衆議院で審議中です。', '衆議院で審議中', { id: 'gian:san-222-2' }), ['参議院', '衆議院']);
+  assert.deepEqual(said('内閣提出の法案です。10月9日に提出されました。いまは衆議院で審議中です。', '衆議院で審議中'), [], '「いまは衆議院で審議中」は議決ではない');
+  assert.deepEqual(said('内閣提出の法案です。10月5日に政治改革に関する特別委員会に付託されました。いまは衆議院で閉会中審査です。', '衆議院で閉会中審査'), []);
+  assert.deepEqual(said('参議院議員提出の法案です。12月1日に提出されました。いまは参議院で審議中です。', '参議院で審議中', { id: 'gian:san-222-4' }), []);
+  // 経過のページが一覧より遅れて、最初の院の議決がまだ説明に無くても、一覧が「もう一方の院にある」と言うなら、最初の院はもう出ている
+  // （最初の院は、法案の種類から：参法は参議院、ほかは衆議院）
+  assert.deepEqual(said('内閣提出の法案です。10月9日に提出されました。いまは参議院で審議中です。', '参議院で審議中'), ['衆議院']);
+  assert.deepEqual(said('参議院議員提出の法案です。12月1日に提出されました。いまは衆議院で審議中です。', '衆議院で審議中', { id: 'gian:san-222-4' }), ['参議院']);
+  // AIが書き直した説明からは出来事を読まないが、一覧の言う院から、最初の院を出たことは分かる
+  assert.deepEqual(said('衆議院で可決され、参議院で審議されている法案です。', '参議院で審議中', { enriched: 'ai' }), ['衆議院']);
+  assert.deepEqual(said('衆議院で審議されている法案です。', '衆議院で審議中', { enriched: 'ai' }), []);
+
+  // 一覧の写し（liveHand）と知らせ（handsBehind）は、法案の説明から読んだ院で決める
+  const sent = billOn(stageOf('tax', 3, '参議院で審議中'), { summary: '内閣提出の法案です。10月9日に提出、11月6日に衆議院で可決されました。いまは参議院で審議中です。' });
+  const before = billOn(stageOf('tax', 3, '衆議院で審議中'), { summary: '内閣提出の法案です。10月9日に提出されました。いまは衆議院で審議中です。' });
+  const early = handOn({ title: '消費税率を下げる法案、衆議院で可決し参議院で審議入り', qa: { what: '何が', who: 'だれに', when: '成立すれば来年から' } });
+  assert.equal(liveHand(early, before), early, '先に進んでいる：人が書いたまま（段階も「衆議院で審議中」にしない）');
+  assert.deepEqual(handsBehind([early], [before]), []);
+  // 集めるとき（mergeUpdates）も、当て直すとき（syncCurated）も、同じ写し
+  const merged = mergeUpdates([], [early], [before], NOW);
+  assert.deepEqual(merged.items.find(i => i.id === 'curated:vat'), early);
+  assert.deepEqual(syncCurated(merged.items, [early], merged.shadowed.map(x => x.bill)).changed, []);
+  const late = handOn({ title: '消費税率を下げる法案、衆議院で審議中' });
+  assert.deepEqual([liveHand(late, sent).title, liveHand(late, sent).enriched], [sent.title, 'rules']);
+  assert.deepEqual(handsBehind([late], [sent]).map(h => h.id), ['curated:vat']);
+  // AIが書き直した説明の法案でも、一覧の言う院（衆議院で審議中）から、衆議院をまだ出ていないと分かるので、先に進んでいる
+  const aiBill = { ...before, summary: '衆議院で審議されている法案です。', enriched: 'ai' as const };
+  assert.equal(liveHand(early, aiBill), early);
+  // 経過のページが一覧より遅れて、衆議院の議決がまだ説明に無くても、一覧が「参議院で審議中」と言えば、人が書いた「衆議院で審議中」は前のまま
+  const lagging = billOn(stageOf('tax', 3, '参議院で審議中'), { summary: '内閣提出の法案です。10月9日に提出されました。いまは参議院で審議中です。' });
+  assert.equal(liveHand(late, lagging).title, lagging.title);
+  assert.deepEqual(handsBehind([late], [lagging]).map(h => h.id), ['curated:vat']);
 });
 
 test('人が書いた動きと法案の関係（handGap）：法案の審議が止まったのに、人が書いた段階がそう言っていなければ、前のまま（最初に見る）', () => {
@@ -351,6 +460,29 @@ test('人が書いた動きと法案の関係（handGap）：法案の審議が�
   assert.equal(handGap(handOn(), stageOf('tax', 3, '衆議院で閉会中審査')), 'level');
 });
 
+test('人が書いた動きと法案の関係（handGap）：人が、審議が止まったと書いたのに、法案はもう成立・公布・施行まで進んだなら、前のまま', () => {
+  for (const label of ['撤回', '審議未了', '否決']) {
+    const stopped = handOn({ title: `選挙制度を見直す法案、${label}`, stage: stageOf('law', 2, label) });
+    for (const live of [stageOf('law', 3), stageOf('law', 4), stageOf('law', 5)]) {
+      // 前は、人が「止まった」と書けば、法案がどこまで進んでも先に進んでいるとし、成立した法案を「否決」のまま並べていた
+      assert.equal(handGap(stopped, live), 'behind', `${label}／${live.label}`);
+      assert.equal(liveHand(stopped, billOn(live)).title, billOn(live).title, `${label}／${live.label}`);
+    }
+  }
+});
+
+test('人が書いた動きと法案の関係（handGap）：人が、審議が止まったと書いたのに、法案の集めた経過はまだ止まっていなければ、先に進んでいる（人が書いたまま）', () => {
+  for (const label of ['撤回', '本院議了', '参議院議了', '審議未了', '否決', '議決不要']) {
+    const stopped = handOn({ title: `選挙制度を見直す法案、${label}`, stage: stageOf('tax', 3, label), qa: { what: '何が', who: 'だれに', when: 'いつから' } });
+    for (const live of [stageOf('tax', 3, '衆議院で審議中'), stageOf('tax', 3, '参議院で閉会中審査'), stageOf('tax', 3)]) {
+      assert.equal(handGap(stopped, live), 'ahead', `${label}／${live.label}`);
+      // 前は、並んでいるとして、題が「撤回」と言うのに、段階を「衆議院で審議中」にしていた
+      assert.equal(liveHand(stopped, billOn(live)), stopped, `${label}／${live.label}`);
+    }
+    assert.deepEqual(handsBehind([stopped], [billOn(stageOf('tax', 3, '衆議院で審議中'))]), [], label);
+  }
+});
+
 test('人が書いた動きの写し（liveHand）：並んでいれば段階だけを合わせ、先に進んでいれば人が書いたまま、前のままなら法案の文にして、前の状態のために書いた欄を外す', () => {
   // 人が、前の状態（国会で審議中）を前提に書いた欄をすべて持つ動き
   const earlier = {
@@ -359,8 +491,8 @@ test('人が書いた動きの写し（liveHand）：並んでいれば段階だ
     points: [{ text: '点', doc: 0, page: 1, quote: '元の文' }], pointsChecked: '2026-11-08T00:00:00.000Z'
   };
   const hand = handOn(earlier);
-  // 並んでいる：人が書いた文と欄はそのまま、段階だけを法案の実際の経過に
-  const moving = billOn(stageOf('tax', 3, '参議院で審議中'));
+  // 並んでいる：人が書いた文と欄はそのまま、段階だけを法案の実際の経過に（法案は、衆議院で可決されて参議院へ）
+  const moving = billOn(stageOf('tax', 3, '参議院で審議中'), { summary: '内閣提出の法案です。10月9日に提出、11月6日に衆議院で可決されました。いまは参議院で審議中です。' });
   assert.deepEqual(liveHand(hand, moving), { ...hand, stage: moving.stage });
   // 人が「成立」と書いた法案が公布された：人が書いた文と欄は残り、段階は公布に
   const enacted = handOn({ ...earlier, title: '消費税率を下げる法律が成立', stage: stageOf('tax', 4) });
@@ -390,7 +522,9 @@ test('人が書いた動きの写し（liveHand）：並んでいれば段階だ
 test('人が書いた動きの知らせ（handsBehind）：挙げるのは、前のままの動きだけ。並んでいる動き・先に進んでいる動きは挙げない', () => {
   const page = (n: string) => `https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/${n}.htm`;
   const on = (n: string, over: Partial<UpdateItem>) => handOn({ id: `curated:${n}`, links: [{ name: '衆議院 議案経過', url: page(n) }], ...over });
-  const billAt = (n: string, stage: Stage) => billOn(stage, { id: `gian:kaku-222-${n}`, links: [{ name: '衆議院 議案経過', url: page(n) }] });
+  const billAt = (n: string, stage: Stage, over: Partial<UpdateItem> = {}) => billOn(stage, { id: `gian:kaku-222-${n}`, links: [{ name: '衆議院 議案経過', url: page(n) }], ...over });
+  /** 衆議院で可決されて、参議院で審議中の法案の説明 */
+  const sent = { summary: '内閣提出の法案です。10月9日に提出、11月6日に衆議院で可決されました。いまは参議院で審議中です。' };
   const curated = [
     on('1', { title: '国会審議と書いた法案', stage: stageOf('tax', 3) }),
     on('2', { title: '衆議院で審議中と書いた法案' }),
@@ -405,18 +539,24 @@ test('人が書いた動きの知らせ（handsBehind）：挙げるのは、前
   ];
   const bills = [
     billAt('1', stageOf('tax', 4)),
-    billAt('2', stageOf('tax', 3, '参議院で審議中')),
+    billAt('2', stageOf('tax', 3, '参議院で審議中'), sent),
     billAt('3', stageOf('law', 4)),
     billAt('4', stageOf('law', 4)),
     billAt('5', stageOf('tax', 4, '公布')),
     billAt('6', stageOf('tax', 3, '撤回')),
-    billAt('7', stageOf('tax', 3, '参議院で審議中'))
+    billAt('7', stageOf('tax', 3, '参議院で審議中'), sent)
   ];
+  // 題の言う院のために前のままとした動き（2）は、段階の呼び名に、その院を添えて言う（「国会審議」は、法案の「参議院で審議中」より前ではないので、
+  // そう言わないと、書き直すのが題だと分からない）
   assert.deepEqual(handsBehind(curated, bills), [
     { id: 'curated:1', title: '国会審議と書いた法案', own: '国会審議', live: '成立', bill: 'gian:kaku-222-1' },
-    { id: 'curated:2', title: '衆議院で審議中と書いた法案', own: '国会審議', live: '参議院で審議中', bill: 'gian:kaku-222-2' },
+    { id: 'curated:2', title: '衆議院で審議中と書いた法案', own: '国会審議・衆議院', live: '参議院で審議中', bill: 'gian:kaku-222-2' },
     { id: 'curated:6', title: '撤回された法案', own: '国会審議', live: '撤回', bill: 'gian:kaku-222-6' }
   ], '前は、同じ国会審議の中の院のちがい（2）を挙げず、成立と書いて公布された法律（3）と、法律の並びで公布と書いた税の法律（5）を挙げていた');
+  // 呼び名が院を言うときは、呼び名だけ（呼び名そのものが、前の院を言っている）。略した院の名前の題も、院を添える
+  const named = on('2', { title: '消費税の法案', stage: stageOf('tax', 3, '衆議院で審議中') });
+  const short = on('2', { title: '消費税の法案、衆院で審議入り' });
+  assert.deepEqual(handsBehind([named, short], [bills[1]!]).map(h => h.own), ['衆議院で審議中', '国会審議・衆議院']);
   // 挙げた動きだけが、一覧の写しで法案の文になる（知らせと写しは、同じ決まり）
   const copies = syncCurated([], curated, bills).items;
   assert.deepEqual(copies.filter(c => c.enriched === 'rules').map(c => c.id), ['curated:1', 'curated:2', 'curated:6']);
@@ -637,7 +777,45 @@ test('議案の成立の日：内閣が提出した法案でも、参議院に�
     assert.equal(first(kind, null, null, null, null), '衆議院');
     // 持ち越した法案を衆議院が可決し、参議院が受理した（参議院の受理の日は、送られてきた日）
     assert.equal(first(kind, null, '2026-11-20', '2026-11-20', null), '衆議院');
+    // 持ち越した法案を参議院が可決し、衆議院が受理した（参議院の受理の日は前の国会のことで空。衆議院の受理の日は、参議院から送られてきた日）
+    assert.equal(first(kind, '2026-11-20', null, null, '2026-11-20'), '参議院', '前は、衆議院');
+    assert.equal(first(kind, '2026-11-25', '2026-12-04', null, '2026-11-20'), '参議院', '前は、衆議院');
+    // 衆議院の受理の日が、参議院の議決より前なら、送られてきた日ではない（衆議院が先に受理した法案）
+    assert.equal(first(kind, '2026-11-04', null, null, '2026-11-20'), '衆議院');
   }
+});
+
+test('議案の成立の日：前の国会から持ち越した閣法で、参議院に先に出したもの（参議院の受理の日が空で、衆議院の受理の日は参議院から送られてきた日）も、参議院から先に読む', () => {
+  // 経過のページの欄の形（前の国会から持ち越した法案を、参議院が可決して衆議院へ送った。日付と委員会は、ここで仮に入れたもの）。
+  // ふつうの閣法を持ち越したとき（衆議院の受理の日が空で、参議院の受理の日は衆議院から送られてきた日）の、衆議院と参議院を入れかえた形
+  const carried = {
+    '参議院付託年月日／参議院付託委員会': '令和 8年10月 5日／内閣', '参議院審議終了年月日／参議院審議結果': '令和 8年11月20日／可決',
+    衆議院議案受理年月日: '令和 8年11月20日', '衆議院付託年月日／衆議院付託委員会': '令和 8年11月24日／内閣', '衆議院審議終了年月日／衆議院審議結果': '令和 8年12月 4日／可決'
+  };
+  const cabinet = (keika: Record<string, string>, status: string) => billProgress(row({ kaiji: '221', title: '〇〇法の一部を改正する法律案', status }), keika, NOW);
+  // 前は、衆議院から先に審議した法案として読み、説明が「12月4日に衆議院で可決、11月20日に参議院で可決」と、日付の順にならなかった
+  const done = cabinet(carried, '成立');
+  assert.deepEqual(done.events.map(e => [e.date, e.text]), [
+    ['2026-10-05', '内閣委員会に付託'],
+    ['2026-11-20', '参議院で可決'],
+    ['2026-11-24', '衆議院の内閣委員会に付託'],
+    ['2026-12-04', '衆議院で可決し、成立']
+  ]);
+  assert.equal(done.item.summary, '内閣提出の法案です。10月5日に内閣委員会に付託、11月20日に参議院で可決、12月4日に衆議院で可決されました。');
+  assert.equal(done.item.date, '2026-12-04');
+  // 衆議院で審議しているあいだ：説明は参議院の可決まで
+  const { '衆議院審議終了年月日／衆議院審議結果': _end, ...inLower } = carried;
+  assert.equal(cabinet(inLower, '衆議院で審議中').item.summary, '内閣提出の法案です。10月5日に内閣委員会に付託、11月20日に参議院で可決されました。いまは衆議院で審議中です。');
+  // 衆議院から先に審議した法案を持ち越したとき（衆議院の受理の日が空で、参議院の受理の日は衆議院から送られてきた日）は、いままでどおり衆議院から
+  const other = (name: string) => name.replace(/衆議院|参議院/g, house => (house === '衆議院' ? '参議院' : '衆議院'));
+  const lowerFirst = Object.fromEntries(Object.entries(carried).map(([k, v]) => [other(k), v]));
+  const mirror = cabinet(lowerFirst, '成立');
+  assert.deepEqual(mirror.events.map(e => [e.date, e.text]), [
+    ['2026-10-05', '内閣委員会に付託'],
+    ['2026-11-20', '衆議院で可決'],
+    ['2026-11-24', '参議院の内閣委員会に付託'],
+    ['2026-12-04', '参議院で可決し、成立']
+  ]);
 });
 
 test('議案：成立した法案は、一覧が変わっていなくても、公布を記録するまで経過を読み直す。成立させた議決の日が載ったら、項目の日付もその日にする', async () => {
@@ -675,7 +853,7 @@ test('議案：成立した法案は、一覧が変わっていなくても、�
   const stored = mergeUpdates([], [], first.r.items, first.now).items;
   assert.deepEqual([mine(stored).date, mine(stored).stage?.label, mine(stored).summary.endsWith(UNDATED)], ['2026-12-01', '成立', true]);
   assert.equal(state.gian[ID].passedSeen, '2026-12-04', '一覧が「成立」になったのを初めて見た日を記録する');
-  assert.deepEqual([...followUpBills(state.gian, '2026-12-04')], [PAGE], '公布まで載っている法案（閣法 222 2）は、読み直さない');
+  assert.deepEqual([...followUpBills(state.gian, '2026-12-04')], [ID], '公布まで載っている法案（閣法 222 2）は、読み直さない');
 
   // 12月10日：経過のページに参議院の議決（12月9日）が載った。公布はまだ
   page = { ...ENACTED, '公布年月日／法律番号': ' ／' };
@@ -692,7 +870,7 @@ test('議案：成立した法案は、一覧が変わっていなくても、�
   const rewritten = mine(mergeUpdates(stored.map(i => (i.id === ID ? ai : i)), [], second.r.items, second.now).items);
   assert.deepEqual([rewritten.date, rewritten.enriched, rewritten.summary], ['2026-12-09', 'rules', mine(merged.items).summary]);
   // 成立の日を記録できても、公布を記録するまでは読み直しつづける（前は、ここで読み直すのをやめ、公布の日と法律の番号を記録しなかった）
-  assert.deepEqual([...followUpBills(state.gian, '2026-12-10')], [PAGE]);
+  assert.deepEqual([...followUpBills(state.gian, '2026-12-10')], [ID]);
   assert.equal(state.gian[ID].passedSeen, '2026-12-04', '初めて見た日は、読み直しても変えない');
 
   // 12月11日：ページは変わっていない。読み直すが、項目は前のまま（触った項目にも入れない）
@@ -747,6 +925,7 @@ test('議案：成立した法案の経過を読み直すのは、一覧が「�
   assert.equal(followed({ events: [...voted.slice(0, 4), { date: '2026-12-14', at: 3, text: '参議院で修正' }, { date: '2026-12-18', at: 4, text: '公布（法律第96号）' }] }, day), true);
   assert.equal(followed({ status: '参議院で審議中', events: voted.slice(0, 4) }, day), false, '成立していない法案は、ふだんどおり');
   assert.equal(followed({ events: [] }, day), false, '出来事を1つも記録していない法案は、読み直さない');
+  assert.equal(followed({ events: [], passedSeen: day }, day), false, '「成立」を初めて見たのがきょうでも、出来事を1つも記録していなければ読み直さない');
   const { url: _url, ...noUrl } = { status: '成立', url: PAGE, events: voted };
   assert.deepEqual([...followUpBills({ x: noUrl }, day)], [], '経過のページのURLを記録していない法案は、読み直せない');
   // 一覧から外れた印（gian-gone）のある法案は、読み直さない

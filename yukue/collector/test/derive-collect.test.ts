@@ -105,6 +105,9 @@ test('collect のあとの reclassify --check：同じ法案を指す人が書�
   assert.deepEqual([by.get('curated:vat-shien')!.title, by.get('curated:vat-shien')!.stage?.label], [bill.title, '参議院で審議中'], '前は、前に並ぶ動きが法案に触れているので、どちらの動きも人が書いたまま残った');
   assert.deepEqual(by.get('curated:hosei'), cites, '触れているだけの動きは、人が書いたまま');
   assert.equal(by.has('gian:kaku-222-1'), false);
+  // 案件も同じ選び方：法案の案件の動きには、法案そのものを書いた動きだけを入れる（前は、触れているだけの動きも入れた）
+  const matters = JSON.parse(readFileSync(join(dir, 'matters.json'), 'utf8')) as MattersFile;
+  assert.deepEqual(matters.items.find(m => m.id === 'gian:kaku-222-1')?.updateIds.filter(id => id.startsWith('curated:')).sort(), ['curated:vat', 'curated:vat-shien']);
   // 集めた一覧を、そのまま確かめる（CI と同じ）：写しは curated.json と法案の項目から作り直したものと同じ。前のままの動きは、△で挙げる（終了コードは変えない）
   const check = spawnSync(process.execPath, [CLI, 'reclassify', '--check'], { encoding: 'utf8', env: { ...process.env, YUKUE_DATA_DIR: dir, GITHUB_ACTIONS: '' } });
   assert.equal(check.status, 0, check.stdout + check.stderr);
