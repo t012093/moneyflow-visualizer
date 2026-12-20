@@ -763,6 +763,48 @@ test('reclassify --check と health：自分の段階が法案の実際の経過
   assert.doesNotMatch(after.stdout + run(['health']).stdout, /△ 人が書いた動き/);
 });
 
+test('reclassify --check と health：同じ国会審議の中で、法案がもう一方の院に移ったのに、題が前の院のままの動きも挙げる。先に進んでいる動きと、成立と書いて公布された動きは挙げず、人が書いた文のまま', () => {
+  const page = (n: string) => `https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/${n}.htm`;
+  const on = (n: string, over: Partial<UpdateItem> & { id: string }) => hand({ date: '2026-11-06', type: 'law', summary: '人が書いた説明です。', qa: { what: '何が', who: 'だれに', when: 'いつから' }, links: [{ name: '衆議院 議案経過', url: page(n) }], ...over });
+  const billAt = (n: string, over: Partial<UpdateItem>) => item({ id: `gian:kaku-222-${n}`, sourceId: 'shugiin', date: '2026-12-14', type: 'law', ministry: '内閣提出の法案', title: `法律${n}`, summary: `内閣提出の法案です。法律${n}の集めた説明です。`, links: [{ name: '衆議院 議案経過', url: page(n) }], ...over });
+  // 1) 題は「衆議院で審議中」のまま、法案は参議院へ（どちらも国会審議）  2) 人が「施行」と書いた（収集システムは、施行を記録しない）
+  // 3) 人が「成立」と書いた法律が公布された  4) 人が法律の並びで「公布」と書いた、税の並びの法律（公布は「成立」の位置、呼び名「公布」）
+  const moved = on('1', { id: 'curated:moved', title: '法案1、衆議院で審議中', stage: stageOf('law', 2) });
+  const inForce = on('2', { id: 'curated:inforce', title: '法律2が施行', stage: stageOf('law', 5) });
+  const enacted = on('3', { id: 'curated:enacted', title: '法律3が成立', stage: stageOf('law', 3) });
+  const taxLaw = on('4', { id: 'curated:taxlaw', title: '法律4が公布', stage: stageOf('law', 4) });
+  const curated = [moved, inForce, enacted, taxLaw];
+  const bills = [
+    billAt('1', { stage: stageOf('law', 2, '参議院で審議中'), title: '法律案1' }),
+    billAt('2', { stage: stageOf('law', 4) }),
+    billAt('3', { stage: stageOf('law', 4) }),
+    billAt('4', { type: 'tax', stage: stageOf('tax', 4, '公布'), title: '消費税法の一部を改正する法律' })
+  ];
+  const ok: SourceStatus = { id: 'soumu', name: '総務省', kind: 'rss', url: 'https://www.soumu.go.jp/', ok: true, fetched: 1, added: 0, ms: 1, failures: 0 };
+  // 一覧の写しは、まだ人が書いたまま（curated.json を足したところ）
+  const setup = runCli(['health'], report([ok]), {}, { generatedAt: '2026-12-15T00:00:00.000Z', items: curated }, undefined, { generatedAt: '', items: curated });
+  mkdirSync(join(setup.dir, 'state'), { recursive: true });
+  writeFileSync(join(setup.dir, 'state/gian.json'), JSON.stringify(Object.fromEntries(bills.map(b => [b.id, { status: b.stage!.label, item: b }]))));
+  const run = (args: string[], env: Record<string, string> = {}) => spawnSync(process.execPath, [CLI, ...args], { encoding: 'utf8', env: { ...process.env, GITHUB_ACTIONS: '', YUKUE_DATA_DIR: setup.dir, ...env } });
+  assert.equal(run(['reclassify']).status, 0);
+  const check = run(['reclassify', '--check']);
+  assert.equal(check.status, 0, check.stdout + check.stderr);
+  const LINE = /△ 人が書いた動き curated:moved「法案1、衆議院で審議中」の段階（国会審議）が、法案（gian:kaku-222-1）の実際の経過（参議院で審議中）より前のままです。一覧には法案の題と説明を出しています。updates\/curated\.json を書き直してください。/;
+  assert.match(check.stdout, LINE);
+  assert.equal(check.stdout.match(/△ 人が書いた動き/g)?.length, 1, check.stdout);
+  const health = run(['health'], { GITHUB_ACTIONS: 'true' });
+  assert.equal(health.status, 0, health.stdout + health.stderr);
+  assert.match(health.stdout, LINE);
+  assert.equal(health.stdout.match(/::warning title=人が書いた動きが法案の経過より前のままです::/g)?.length, 1, health.stdout);
+  const copies = new Map((JSON.parse(readFileSync(join(setup.dir, 'updates/latest.json'), 'utf8')) as UpdatesFile).items.map(i => [i.id, i] as const));
+  // 挙げた動きの写しは、法案の題と説明。前の状態のために書いた「何が／だれに／いつから」は出さない
+  assert.deepEqual([copies.get('curated:moved')!.title, copies.get('curated:moved')!.summary, copies.get('curated:moved')!.stage?.label, 'qa' in copies.get('curated:moved')!], ['法律案1', bills[0]!.summary, '参議院で審議中', false]);
+  // 先に進んでいる動きは、段階も人が書いたまま。並んでいる動きは、人が書いた文のまま、段階だけを法案の実際の経過に
+  assert.deepEqual(copies.get('curated:inforce'), inForce);
+  assert.deepEqual(copies.get('curated:enacted'), { ...enacted, stage: bills[2]!.stage });
+  assert.deepEqual(copies.get('curated:taxlaw'), { ...taxLaw, stage: bills[3]!.stage });
+});
+
 test('reclassify：人が書いた動きを直したら、--check が知らせ、当て直すと一覧の写しとまとめに映る（集めた日時は進めない）', () => {
   // 3件のまとめに入る日付にしておく（まとめは、作った日までの3日間の動きから選ぶ）
   const old = hand({ id: 'curated:boshi', date: '2026-11-24', type: 'system', theme: 'social', title: '様式改正、意見を募集中', summary: '12月18日まで意見を募集している。', stage: stageOf('system', 1), deadline: '2026-12-18' });

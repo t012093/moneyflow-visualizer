@@ -12,12 +12,20 @@ export interface BillEvent {
 
 /** 議案ごとの記録（yukue/data/state/gian.json の1件）。 */
 export interface BillState {
-  /** 前回の審議状況。変わったときだけ経過ページを取りに行く */
+  /**
+   * 前回の審議状況。変わったときに経過ページを取りに行く。成立した法案は、変わらなくても、公布を記録するまで読み直しつづける
+   * （sources/shugiin.ts の followUpBills）
+   */
   status: string;
   /** 経過のページのURL */
   url?: string;
   /** 経過のページから読んだ出来事（古い順）。案件（matters.json）を組み立てるのに使う */
   events?: BillEvent[];
+  /**
+   * 一覧の審議状況が「成立」になったのを、収集システムが初めて見た日（日本時間、YYYY-MM-DD）。経過を読み直しつづける日数を、ここから数える
+   * （followUpBills）。この欄を持つ前に「成立」と記録した法案には無い（そのときは、記録したいちばん新しい出来事の日から数える）
+   */
+  passedSeen?: string;
   /**
    * 人が書いた動き（updates/curated.json）と同じ法案を指すため、一覧（latest.json）には出さない法案そのものの項目。
    * 経過が変わらない回でも、人が書いた動きの段階をこれに合わせ、案件をこれから組み立てる

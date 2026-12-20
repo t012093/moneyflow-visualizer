@@ -85,6 +85,34 @@ test('collect：議案を集め、資料を付け、人が書いた法案の動�
   assert.deepEqual(latest2.items.find(i => i.id === 'mof:a')!.docs?.length, 1, '資料は引き継ぐ');
 });
 
+test('collect のあとの reclassify --check：同じ法案を指す人が書いた動きが2つあっても、前に並ぶ動きが2つ目のリンクでその法案に触れていても、集めた一覧のまま通る', () => {
+  const dir = setup();
+  const list = JSON.parse(readFileSync(join(dir, 'updates/latest.json'), 'utf8')) as UpdatesFile;
+  const vat = list.items.find(i => i.id === 'curated:vat')!;
+  // 法案そのものを書いた動きが2つ（最初のリンクが経過のページ）。前に、同じページに2つ目のリンクで触れているだけの動き
+  const cites = item({ id: 'curated:hosei', sourceId: 'curated', enriched: 'curated', importance: 70, title: '補正予算と、関連の法案', stage: stageOf('budget', 1), links: [{ name: '財務省', url: 'https://www.mof.go.jp/hosei.html' }, { name: '関連の法案', url: VAT }] });
+  const shien = { ...vat, id: 'curated:vat-shien', title: '支援金の法案、衆議院で審議中', stage: stageOf('tax', 3) };
+  const curated = [cites, vat, shien];
+  writeFileSync(join(dir, 'updates/curated.json'), JSON.stringify({ generatedAt: '', items: curated } satisfies UpdatesFile));
+  writeFileSync(join(dir, 'updates/latest.json'), JSON.stringify({ generatedAt: '', items: [...curated, ...list.items.filter(i => i.sourceId !== 'curated')] } satisfies UpdatesFile));
+  const r = run(dir, []);
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  const by = new Map((JSON.parse(readFileSync(join(dir, 'updates/latest.json'), 'utf8')) as UpdatesFile).items.map(i => [i.id, i] as const));
+  const bill = JSON.parse(readFileSync(join(dir, 'state/gian.json'), 'utf8'))['gian:kaku-222-1'].item as UpdateItem;
+  assert.equal(bill.stage?.label, '参議院で審議中');
+  // どちらの動きも、法案の実際の経過より前のまま（「要望」と、国会審議の中の「衆議院で審議中」）：写しは、法案の題と説明
+  assert.deepEqual([by.get('curated:vat')!.title, by.get('curated:vat')!.stage?.label], [bill.title, '参議院で審議中']);
+  assert.deepEqual([by.get('curated:vat-shien')!.title, by.get('curated:vat-shien')!.stage?.label], [bill.title, '参議院で審議中'], '前は、前に並ぶ動きが法案に触れているので、どちらの動きも人が書いたまま残った');
+  assert.deepEqual(by.get('curated:hosei'), cites, '触れているだけの動きは、人が書いたまま');
+  assert.equal(by.has('gian:kaku-222-1'), false);
+  // 集めた一覧を、そのまま確かめる（CI と同じ）：写しは curated.json と法案の項目から作り直したものと同じ。前のままの動きは、△で挙げる（終了コードは変えない）
+  const check = spawnSync(process.execPath, [CLI, 'reclassify', '--check'], { encoding: 'utf8', env: { ...process.env, YUKUE_DATA_DIR: dir, GITHUB_ACTIONS: '' } });
+  assert.equal(check.status, 0, check.stdout + check.stderr);
+  assert.match(check.stdout, /人が書いた動きの写しも、updates\/curated\.json と同じです/);
+  assert.doesNotMatch(check.stdout, /人が書いた動き（updates\/curated\.json）の写しが\d+件変わります/);
+  assert.deepEqual(check.stdout.match(/△ 人が書いた動き (\S+?)「/g), ['△ 人が書いた動き curated:vat「', '△ 人が書いた動き curated:vat-shien「']);
+});
+
 test('collect：前回までの一覧にも、いまの分類の規則を当て直す（通信はしない。採択のあとの手続きは外す）', () => {
   const dir = setup();
   const list = JSON.parse(readFileSync(join(dir, 'updates/latest.json'), 'utf8')) as UpdatesFile;

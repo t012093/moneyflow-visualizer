@@ -1,13 +1,13 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import type { UpdateItem } from '../../shared/types.ts';
+import type { Stage, UpdateItem } from '../../shared/types.ts';
 import { MEMBER_STAGES, STAGES, stageOf } from '../src/classify.ts';
 import { rememberBills } from '../src/derive/run.ts';
 import { PoliteClient } from '../src/http.ts';
-import { billEventsAgain, billEventsFromSummary, billEventsOn, billProgress, billStageAgain, billSteps, billStepsAgain, billSummaryAgain, billToItem, markPassed, parseKeika, passingVote, shugiinSource, UNDATED, undatedBills, type BillRow } from '../src/sources/shugiin.ts';
+import { billEventsAgain, billEventsFromSummary, billEventsOn, billProgress, billStageAgain, billSteps, billStepsAgain, billSummaryAgain, billToItem, FOLLOW_UP_DAYS, followUpBills, markPassed, parseKeika, passingVote, shugiinSource, UNDATED, upperHouseFirst, type BillRow } from '../src/sources/shugiin.ts';
 import type { BillState, CollectorState, Ctx } from '../src/sources/types.ts';
-import { mergeUpdates } from '../src/store.ts';
+import { handBehind, handGap, handsBehind, liveHand, mergeUpdates, stagePosition, syncCurated } from '../src/store.ts';
 
 const NOW = new Date('2026-11-24T16:00:00Z');
 const bytes = (name: string) => readFileSync(new URL(`./fixtures/${name}`, import.meta.url));
@@ -54,11 +54,16 @@ test('議案の出来事：税の法案は、税の段階の並び（国会審�
 test('議案の段階：議員が提出した法案（衆法・参法）は閣議を通らないので、提出（国会審議）から始まる並び。内閣が提出した法案（閣法）は種類ごとの並び', () => {
   const promulgated = parseKeika(sjis('shugiin-keika-promulgated.html'));
   const pending = parseKeika(sjis('shugiin-keika-pending.html'));
+  // 参法は参議院から先に審議するので、参法として読む公布した法律のページは、衆議院と参議院の欄を入れかえた形にする
+  // （衆議院から先に審議した法案のページのままだと、参議院の受理の日が、衆議院から送られてきた日になる）
+  const other = (name: string) => name.replace(/衆議院|参議院/g, house => (house === '衆議院' ? '参議院' : '衆議院'));
+  const sanFirst = Object.fromEntries(Object.entries(promulgated).map(([k, v]) => [other(k), v]));
   for (const kind of ['衆法', '参法']) {
-    const law = billProgress(row({ kind, no: '9', title: promulgated['議案件名'], status: '成立' }), promulgated, NOW);
+    const law = billProgress(row({ kind, no: '9', title: promulgated['議案件名'], status: '成立' }), kind === '参法' ? sanFirst : promulgated, NOW);
     assert.deepEqual([law.item.stage?.steps, law.item.stage?.index, law.item.stage?.label], [MEMBER_STAGES.law, 2, '公布'], `${kind}：公布した法律`);
     assert.ok(!law.item.stage?.steps.includes('閣議決定'));
-    assert.deepEqual(law.events.map(e => [e.at, e.text]), [[0, '提出'], [0, '衆議院の厚生労働委員会に付託'], [0, '衆議院で可決'], [0, '参議院の厚生労働委員会に付託'], [1, '参議院で可決し、成立'], [2, '公布（法律第88号）']]);
+    const events = [[0, '提出'], [0, '衆議院の厚生労働委員会に付託'], [0, '衆議院で可決'], [0, '参議院の厚生労働委員会に付託'], [1, '参議院で可決し、成立'], [2, '公布（法律第88号）']] as const;
+    assert.deepEqual(law.events.map(e => [e.at, e.text]), kind === '参法' ? events.map(([at, text]) => [at, other(text)]) : events);
     const tax = billProgress(row({ kind, title: pending['議案件名'], status: '参議院で審議中' }), pending, NOW);
     assert.deepEqual([tax.item.type, tax.item.stage?.steps, tax.item.stage?.index], ['tax', MEMBER_STAGES.tax, 0], `${kind}：審議中の税の法案`);
     assert.ok(tax.events.every(e => e.at === 0));
@@ -169,7 +174,7 @@ test('議案：人が書いた動きが指す法案は、経過を記録して�
       calls.push(url);
       const headers = (init?.headers ?? {}) as Record<string, string>;
       if (url === LIST) return headers['if-none-match'] === '"v1"' ? new Response(null, { status: 304 }) : new Response(bytes('shugiin-list.html'), { headers: { ...sjisHtml, etag: '"v1"' } });
-      // 一覧で成立した法案の経過は、両院の議決のそろったページ（成立させた議決の日を読めていない法案は、読み直しつづけるため）
+      // 一覧で成立した法案の経過は、公布まで載ったページ（公布を記録していない成立した法案は、経過を読み直しつづけるため：followUpBills）
       return new Response(bytes(url === VAT ? 'shugiin-keika-pending.html' : 'shugiin-keika-promulgated.html'), { headers: sjisHtml });
     }) as typeof fetch
   });
@@ -204,15 +209,17 @@ test('重ね合わせ：資料とポイントは、段階や題が変わって�
 });
 
 test('重ね合わせ：人が書いた法案の動きは、段階を実際の経過に合わせる。人が書いた段階が同じなら文はそのまま、前のままなら文も法案のものにする', () => {
-  const KEIKA = 'https://www.shugiin.go.jp/keika/1DE342E.htm';
+  // 経過のページのリンクは、実際の形（…/gian/keika/….htm）にする。人が書いた動きの法案は、最初のリンクが経過のページのときに、そのページで選ぶ（store.ts の billOfHand）
+  const KEIKA = 'https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE342E.htm';
+  const KEIKA2 = 'https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE3442.htm';
   const hand = item({
     id: 'curated:vat', sourceId: 'curated', enriched: 'curated', type: 'tax', importance: 92, date: '2026-11-06', title: '人が書いた題', summary: '人が書いた要約',
     amount: '人が書いた金額', qa: { what: '何が', who: 'だれに', when: '成立すれば来年から' }, stage: stageOf('tax', 3, '国会審議'), links: [{ name: '衆議院 議案経過', url: KEIKA }]
   });
-  const other = item({ id: 'curated:other', sourceId: 'curated', enriched: 'curated', importance: 70, stage: stageOf('budget', 1), links: [{ name: '財務省', url: 'https://www.mof.go.jp/x.html' }, { name: '関連の法案', url: 'https://www.shugiin.go.jp/keika/2.htm' }] });
+  const other = item({ id: 'curated:other', sourceId: 'curated', enriched: 'curated', importance: 70, stage: stageOf('budget', 1), links: [{ name: '財務省', url: 'https://www.mof.go.jp/x.html' }, { name: '関連の法案', url: KEIKA2 }] });
   // 法案はまだ国会審議の段階（ことばだけがちがう）：人が書いた文のまま、段階だけを合わせる
   const moving = item({ id: 'gian:kaku-222-1', sourceId: 'shugiin', type: 'tax', title: '消費税法案', summary: '集めた要約（審議中）', date: '2026-11-20', stage: stageOf('tax', 3, '参議院で審議中'), links: [{ name: '衆議院 議案経過', url: KEIKA }] });
-  const bill2 = item({ id: 'gian:kaku-222-2', sourceId: 'shugiin', type: 'law', stage: stageOf('law', 3, '成立'), links: [{ name: '衆議院 議案経過', url: 'https://www.shugiin.go.jp/keika/2.htm' }] });
+  const bill2 = item({ id: 'gian:kaku-222-2', sourceId: 'shugiin', type: 'law', stage: stageOf('law', 3, '成立'), links: [{ name: '衆議院 議案経過', url: KEIKA2 }] });
   const same = mergeUpdates([], [hand, other], [moving, bill2], NOW);
   assert.deepEqual(same.items.map(i => i.id).sort(), ['curated:other', 'curated:vat'], '法案そのものは一覧に出さない');
   assert.deepEqual(same.items.find(i => i.id === 'curated:vat'), { ...hand, stage: moving.stage }, '人が書いた段階と同じ段階なら、文はそのまま');
@@ -239,6 +246,224 @@ test('重ね合わせ：人が書いた法案の動きは、段階を実際の�
   const hidden = Object.values(gian).map(g => g.item).filter((i): i is UpdateItem => !!i);
   const next = mergeUpdates([...r.items, ...hidden], [hand, other], [], NOW);
   assert.deepEqual([next.items.find(i => i.id === 'curated:vat')!.stage?.label, next.items.find(i => i.id === 'curated:vat')!.title], ['成立', '消費税法']);
+});
+
+/* ---------- 人が書いた動きと、指している法案の実際の経過 ---------- */
+
+/** 法案の経過のページ（実際のリンクの形） */
+const PAGE = 'https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE342E.htm';
+/** 人が書いた動き。最初のリンクは法案の経過のページ（PAGE）、段階は税の並びの「国会審議」 */
+const handOn = (over: Partial<UpdateItem> = {}): UpdateItem => item({
+  id: 'curated:vat', sourceId: 'curated', enriched: 'curated', type: 'tax', importance: 92, date: '2026-11-06', title: '消費税率を下げる法案', summary: '人が書いた要約です。',
+  stage: stageOf('tax', 3), links: [{ name: '衆議院 議案経過', url: PAGE }], ...over
+});
+/** その経過のページの法案の項目（収集システムが作るもの）。段階 stage が、実際の経過 */
+const billOn = (stage: Stage, over: Partial<UpdateItem> = {}): UpdateItem => item({
+  id: 'gian:kaku-222-1', sourceId: 'shugiin', type: 'tax', ministry: '内閣提出の法案', importance: 80, date: '2026-11-20', title: '消費税法案', summary: '内閣提出の法案です。集めた要約です。',
+  stage, links: [{ name: '衆議院 議案経過', url: PAGE }, { name: '法案の本文', url: 'https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/honbun/houan/g22209001.htm' }], ...over
+});
+/** 議員が提出した法案の並び（国会審議から始まる）の上の段階 */
+const memberStage = (type: 'law' | 'tax', index: number, label?: string): Stage => ({ steps: MEMBER_STAGES[type], index, label: label ?? MEMBER_STAGES[type][index]! });
+
+test('段階の位置：並びによらない位置で言う（国会に出る前 0・国会審議 1・成立 2・公布 3・施行 4）。税の並びの公布は、呼び名から読む', () => {
+  assert.deepEqual(STAGES.law.map((_, i) => stagePosition(stageOf('law', i))), [0, 0, 1, 2, 3, 4], '検討・閣議決定・国会審議・成立・公布・施行');
+  assert.deepEqual(STAGES.tax.map((_, i) => stagePosition(stageOf('tax', i))), [0, 0, 0, 1, 2, 4], '要望・与党大綱・閣議決定・国会審議・成立・施行');
+  assert.deepEqual(MEMBER_STAGES.law.map((_, i) => stagePosition(memberStage('law', i))), [1, 2, 3, 4]);
+  assert.deepEqual(MEMBER_STAGES.tax.map((_, i) => stagePosition(memberStage('tax', i))), [1, 2, 4]);
+  // 税の並びには「公布」が無い。収集システムは、公布を「成立」の位置に、呼び名「公布」で置く（billProgress）：呼び名の位置も見て、後ろのほうを取る
+  const promulgated = billProgress(row({ no: '9', title: '消費税法の一部を改正する法律案', status: '成立' }), parseKeika(sjis('shugiin-keika-promulgated.html')), NOW).item.stage!;
+  assert.deepEqual([promulgated.steps, promulgated.steps[promulgated.index], promulgated.label], [STAGES.tax, '成立', '公布']);
+  assert.equal(stagePosition(promulgated), 3);
+  assert.equal(stagePosition(memberStage('tax', 1, '公布')), 3);
+  // 呼び名が審議状況のことば（表に無い）のときは、段階の名前の位置
+  assert.deepEqual([stagePosition(stageOf('tax', 3, '参議院で審議中')), stagePosition(stageOf('law', 2, '撤回')), stagePosition(memberStage('law', 0, '衆議院で閉会中審査'))], [1, 1, 1]);
+  // 表に無い名前は、自分の並びで「成立」より後ろなら 4（予算の執行・決算）。ほかの名前、並びに無い番号、段階なしは 0
+  assert.deepEqual(STAGES.budget.map((_, i) => stagePosition(stageOf('budget', i))), [0, 0, 1, 2, 4, 4], '概算要求・政府案・国会審議・成立・執行・決算');
+  assert.deepEqual(STAGES.system.map((_, i) => stagePosition(stageOf('system', i))), [0, 0, 0, 0], '「成立」の無い並びの名前は、どれも 0');
+  assert.deepEqual([stagePosition(undefined), stagePosition({ steps: STAGES.law, index: 9, label: '' }), stagePosition({ steps: ['constructor'], index: 0, label: 'constructor' })], [0, 0, 0]);
+});
+
+test('人が書いた動きと法案の関係（handGap）：段階の位置で、前のまま・並んでいる・先に進んでいるを決める。並びがちがっても比べられる', () => {
+  const gap = (hand: Partial<UpdateItem>, live: Stage) => handGap(handOn(hand), live);
+  const inSan = stageOf('tax', 3, '参議院で審議中');
+  // 人が書いた段階が、法案の段階より手前：前のまま
+  assert.equal(gap({ stage: stageOf('tax', 3) }, stageOf('tax', 4)), 'behind', '国会審議と書いた法案が成立した');
+  assert.equal(gap({ stage: stageOf('tax', 0) }, inSan), 'behind', '要望と書いた法案が、国会で審議されている');
+  assert.equal(gap({ type: 'law', stage: stageOf('law', 2) }, stageOf('law', 4)), 'behind', '国会審議と書いた法案が公布された');
+  assert.equal(gap({ type: 'law', stage: stageOf('law', 2) }, stageOf('tax', 4, '公布')), 'behind', '税の並びの公布（成立の位置、呼び名「公布」）でも');
+  assert.equal(gap({ stage: undefined }, inSan), 'behind', '段階を書いていない');
+  // 人が「成立」と書いた法案が公布された：並んでいる（成立したと言う題は、公布されても、まちがいにならない）。法律の並びでも、税の並びでも
+  assert.equal(gap({ type: 'law', stage: stageOf('law', 3) }, stageOf('law', 4)), 'level', '法律の並び：前は、番号で比べて、前のままとしていた');
+  assert.equal(gap({ stage: stageOf('tax', 4) }, stageOf('tax', 4, '公布')), 'level', '税の並び');
+  assert.equal(gap({ type: 'law', stage: stageOf('law', 3) }, memberStage('law', 2)), 'level', '議員の法案の並び');
+  // 人が法律の並びで「公布」と書いた動きが、税の並びの法案（公布は「成立」の位置、呼び名「公布」）を指す：並んでいる
+  assert.equal(gap({ type: 'law', stage: stageOf('law', 4) }, stageOf('tax', 4, '公布')), 'level', '前は、税の並びに「公布」の名前が無いので、前のままとしていた');
+  assert.equal(gap({ type: 'law', stage: stageOf('law', 4) }, memberStage('tax', 1, '公布')), 'level');
+  // 並びがちがっても、同じ段階なら並んでいる
+  assert.equal(gap({ type: 'law', stage: stageOf('law', 2) }, memberStage('law', 0, '参議院で審議中')), 'level');
+  assert.equal(gap({ type: 'law', stage: stageOf('law', 3) }, stageOf('tax', 4)), 'level');
+  assert.equal(gap({ stage: stageOf('tax', 3) }, inSan), 'level', 'ことばだけがちがう（「国会審議」と「参議院で審議中」）');
+  // 人が書いた段階が、法案の段階より後ろ：先に進んでいる
+  assert.equal(gap({ type: 'law', stage: stageOf('law', 5) }, stageOf('law', 4)), 'ahead', '人が「施行」と書いた（収集システムは、施行を記録しない）');
+  assert.equal(gap({ stage: stageOf('tax', 5) }, stageOf('tax', 4, '公布')), 'ahead');
+  assert.equal(gap({ type: 'law', stage: stageOf('law', 5) }, memberStage('tax', 1)), 'ahead', '議員の税の法案の並びでは「施行」は3番め。番号では比べられない');
+  assert.equal(gap({ stage: stageOf('tax', 4) }, inSan), 'ahead', '人が「成立」と書いたが、集めた経過はまだ審議中（収集が遅れている）');
+  assert.equal(gap({ type: 'law', stage: stageOf('law', 4) }, stageOf('law', 3)), 'ahead');
+  // 前のままかどうかだけを言う形（handBehind）も、同じ決まり
+  assert.deepEqual([handBehind(handOn(), stageOf('tax', 4)), handBehind(handOn(), inSan), handBehind(handOn({ stage: stageOf('tax', 5) }), stageOf('tax', 4))], [true, false, false]);
+});
+
+test('人が書いた動きと法案の関係（handGap）：同じ国会審議の中でも、法案がもう一方の院に移ったのに、人が書いた呼び名か題が前の院のままなら、前のまま', () => {
+  const gap = (hand: Partial<UpdateItem>, label: string) => handGap(handOn(hand), stageOf('tax', 3, label));
+  // 段階の呼び名が、前の院のまま
+  assert.equal(gap({ stage: stageOf('tax', 3, '衆議院で審議中') }, '参議院で審議中'), 'behind');
+  assert.equal(gap({ stage: stageOf('tax', 3, '参議院で審議中') }, '衆議院で審議中'), 'behind', '参議院から先に審議した法案が、衆議院へ');
+  assert.equal(gap({ stage: stageOf('tax', 3, '参議院で審議中') }, '参議院で審議中'), 'level');
+  // 呼び名は院を言わず（「国会審議」）、題が前の院のまま（「衆議院で審議」「参議院で審議」「…で閉会中審査」の形）
+  assert.equal(gap({ title: '消費税率を下げる法案、衆議院で審議中' }, '参議院で審議中'), 'behind', '前は、同じ「国会審議」なので、題「衆議院で審議中」のまま、呼び名「参議院で審議中」を並べていた');
+  assert.equal(gap({ title: '消費税率を下げる法案が衆議院で審議入り' }, '参議院で審議中'), 'behind');
+  assert.equal(gap({ title: '消費税率を下げる法案、衆議院で閉会中審査に' }, '参議院で審議中'), 'behind');
+  assert.equal(gap({ title: '消費税率を下げる法案、参議院で審議中' }, '参議院で審議中'), 'level');
+  // 国会が閉じているあいだの審議状況（「…で閉会中審査」）も、院を言う
+  assert.equal(gap({ title: '消費税率を下げる法案、参議院で審議中' }, '衆議院で閉会中審査'), 'behind');
+  assert.equal(gap({ stage: stageOf('tax', 3, '衆議院で閉会中審査') }, '衆議院で閉会中審査'), 'level');
+  // 院の名前が出てくるだけの題は、数えない（法案がいまある院を言っていない）
+  assert.equal(gap({ title: '消費税率を下げる法案、衆議院を通過' }, '参議院で審議中'), 'level');
+  assert.equal(gap({ title: '消費税率を下げる法案、衆議院で可決' }, '参議院で審議中'), 'level');
+  assert.equal(gap({ title: '消費税率を下げる法案を衆議院に提出' }, '参議院で審議中'), 'level');
+  // 呼び名が院を言っていれば、題は見ない。両方の院を言う題は、法案のいまある院も言っているので、前のままとしない
+  assert.equal(gap({ title: '衆議院で審議した消費税の法案', stage: stageOf('tax', 3, '参議院で審議中') }, '参議院で審議中'), 'level');
+  assert.equal(gap({ title: '衆議院で審議を終えた消費税の法案、参議院で審議入り' }, '参議院で審議中'), 'level');
+  // 法案の呼び名が院を言っていなければ、院では比べない
+  assert.equal(gap({ title: '消費税率を下げる法案、衆議院で審議中' }, '国会審議'), 'level');
+  assert.equal(gap({ stage: stageOf('tax', 3, '衆議院で審議中') }, '両院協議会'), 'level');
+  // 院を比べるのは、どちらも国会審議のときだけ（成立した法案の題に「参議院で審議」が残っていても、段階が並んでいれば、並んでいる）
+  assert.equal(handGap(handOn({ title: '参議院で審議していた法案が成立', stage: stageOf('tax', 4) }), stageOf('tax', 4)), 'level');
+});
+
+test('人が書いた動きと法案の関係（handGap）：法案の審議が止まったのに、人が書いた段階がそう言っていなければ、前のまま（最初に見る）', () => {
+  for (const label of ['撤回', '本院議了', '参議院議了', '審議未了', '否決', '議決不要']) {
+    assert.equal(handGap(handOn(), stageOf('tax', 3, label)), 'behind', label);
+    assert.equal(handGap(handOn({ stage: stageOf('tax', 4) }), stageOf('tax', 3, label)), 'behind', `人が「成立」と書いていても（位置は先でも）：${label}`);
+    assert.equal(handGap(handOn({ stage: stageOf('tax', 3, label) }), stageOf('tax', 3, label)), 'level', `人が書いた段階も、そう言っている：${label}`);
+  }
+  // 国会が閉じているあいだの「閉会中審査」は、止まったことを表すことばではない
+  assert.equal(handGap(handOn(), stageOf('tax', 3, '衆議院で閉会中審査')), 'level');
+});
+
+test('人が書いた動きの写し（liveHand）：並んでいれば段階だけを合わせ、先に進んでいれば人が書いたまま、前のままなら法案の文にして、前の状態のために書いた欄を外す', () => {
+  // 人が、前の状態（国会で審議中）を前提に書いた欄をすべて持つ動き
+  const earlier = {
+    amount: '年5兆円', deadline: '2026-12-18', qa: { what: '何が', who: 'だれに', when: '成立すれば来年から' },
+    docs: [{ title: '法律案の概要', url: 'https://www.mof.go.jp/gaiyo.pdf', kind: 'pdf' as const }], docsChecked: '2026-11-07T00:00:00.000Z',
+    points: [{ text: '点', doc: 0, page: 1, quote: '元の文' }], pointsChecked: '2026-11-08T00:00:00.000Z'
+  };
+  const hand = handOn(earlier);
+  // 並んでいる：人が書いた文と欄はそのまま、段階だけを法案の実際の経過に
+  const moving = billOn(stageOf('tax', 3, '参議院で審議中'));
+  assert.deepEqual(liveHand(hand, moving), { ...hand, stage: moving.stage });
+  // 人が「成立」と書いた法案が公布された：人が書いた文と欄は残り、段階は公布に
+  const enacted = handOn({ ...earlier, title: '消費税率を下げる法律が成立', stage: stageOf('tax', 4) });
+  const promulgated = billOn(stageOf('tax', 4, '公布'), { title: '消費税法', originalTitle: '消費税法案', date: '2026-12-21', summary: '内閣提出の法案です。12月21日に公布されました（法律第99号）。' });
+  assert.deepEqual(liveHand(enacted, promulgated), { ...enacted, stage: promulgated.stage });
+  // 先に進んでいる：人が書いたまま。段階も、法案の手前の段階にしない（前は、題「…が施行」に、段階「公布」を付けていた）
+  const inForce = handOn({ ...earlier, title: '消費税率を下げる法律が施行', stage: stageOf('tax', 5) });
+  assert.equal(liveHand(inForce, promulgated), inForce);
+  assert.equal(liveHand(enacted, moving), enacted, '収集が遅れているあいだも、人が書いた「成立」のまま（前は、題「…が成立」に、段階「参議院で審議中」を付けていた）');
+  // 前のまま：法案の集めた題・日付・説明・段階と、その書き手の印。ID・リンク・種類・分野・重要度・発表元・最初に見つけた日時は、人が書いたまま。
+  // 前の状態のために書いた欄（何が／だれに／いつから・金額・締切・資料・ポイントと、それを確かめた日時）は、どれも出さない
+  const done = billOn(stageOf('tax', 4), { title: '消費税法', originalTitle: '消費税法案', date: '2026-12-14', summary: '内閣提出の法案です。12月14日に参議院で可決されました。' });
+  assert.deepEqual(liveHand(hand, done), {
+    id: 'curated:vat', sourceId: 'curated', type: 'tax', theme: 'other', importance: 92, ministry: '財務省', firstSeen: hand.firstSeen, links: hand.links,
+    title: '消費税法', originalTitle: '消費税法案', date: '2026-12-14', summary: done.summary, stage: done.stage, enriched: 'rules'
+  });
+  // 同じ国会審議の中で、院が前のままのときも、法案の文に
+  const stale = handOn({ ...earlier, title: '消費税率を下げる法案、衆議院で審議中' });
+  assert.deepEqual([liveHand(stale, moving).title, liveHand(stale, moving).summary, liveHand(stale, moving).stage, 'qa' in liveHand(stale, moving), 'deadline' in liveHand(stale, moving)], [moving.title, moving.summary, moving.stage, false, false]);
+  // 法案の題がもとの題のまま（originalTitle が無い）なら、人が書いた動きの originalTitle も残さない
+  assert.equal('originalTitle' in liveHand(handOn({ originalTitle: '人が控えたもとの題' }), billOn(stageOf('tax', 4))), false);
+  // 法案の項目が無い・法案に段階が無いときは、人が書いたまま
+  assert.equal(liveHand(hand, undefined), hand);
+  assert.equal(liveHand(hand, { ...done, stage: undefined }), hand);
+});
+
+test('人が書いた動きの知らせ（handsBehind）：挙げるのは、前のままの動きだけ。並んでいる動き・先に進んでいる動きは挙げない', () => {
+  const page = (n: string) => `https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/${n}.htm`;
+  const on = (n: string, over: Partial<UpdateItem>) => handOn({ id: `curated:${n}`, links: [{ name: '衆議院 議案経過', url: page(n) }], ...over });
+  const billAt = (n: string, stage: Stage) => billOn(stage, { id: `gian:kaku-222-${n}`, links: [{ name: '衆議院 議案経過', url: page(n) }] });
+  const curated = [
+    on('1', { title: '国会審議と書いた法案', stage: stageOf('tax', 3) }),
+    on('2', { title: '衆議院で審議中と書いた法案' }),
+    on('3', { title: '成立と書いた法律', type: 'law', stage: stageOf('law', 3) }),
+    on('4', { title: '施行と書いた法律', type: 'law', stage: stageOf('law', 5) }),
+    on('5', { title: '法律の並びで公布と書いた、税の法律', type: 'law', stage: stageOf('law', 4) }),
+    on('6', { title: '撤回された法案', stage: stageOf('tax', 3) }),
+    on('7', { title: '国会審議と書いた、審議中の法案' }),
+    // 最初のリンクが経過のページでない動き（2つ目のリンクで触れているだけ）と、法案の項目が無い動きは、比べない
+    on('8', { title: '関連の法案に触れた動き', stage: stageOf('budget', 1), links: [{ name: '財務省', url: 'https://www.mof.go.jp/x.html' }, { name: '関連の法案', url: page('1') }] }),
+    on('9', { title: '法案の項目が無い動き' })
+  ];
+  const bills = [
+    billAt('1', stageOf('tax', 4)),
+    billAt('2', stageOf('tax', 3, '参議院で審議中')),
+    billAt('3', stageOf('law', 4)),
+    billAt('4', stageOf('law', 4)),
+    billAt('5', stageOf('tax', 4, '公布')),
+    billAt('6', stageOf('tax', 3, '撤回')),
+    billAt('7', stageOf('tax', 3, '参議院で審議中'))
+  ];
+  assert.deepEqual(handsBehind(curated, bills), [
+    { id: 'curated:1', title: '国会審議と書いた法案', own: '国会審議', live: '成立', bill: 'gian:kaku-222-1' },
+    { id: 'curated:2', title: '衆議院で審議中と書いた法案', own: '国会審議', live: '参議院で審議中', bill: 'gian:kaku-222-2' },
+    { id: 'curated:6', title: '撤回された法案', own: '国会審議', live: '撤回', bill: 'gian:kaku-222-6' }
+  ], '前は、同じ国会審議の中の院のちがい（2）を挙げず、成立と書いて公布された法律（3）と、法律の並びで公布と書いた税の法律（5）を挙げていた');
+  // 挙げた動きだけが、一覧の写しで法案の文になる（知らせと写しは、同じ決まり）
+  const copies = syncCurated([], curated, bills).items;
+  assert.deepEqual(copies.filter(c => c.enriched === 'rules').map(c => c.id), ['curated:1', 'curated:2', 'curated:6']);
+  assert.deepEqual(copies.filter(c => c.enriched === 'curated').map(c => [c.id, c.title, c.stage?.label]), [
+    ['curated:3', '成立と書いた法律', '公布'], ['curated:4', '施行と書いた法律', '施行'], ['curated:5', '法律の並びで公布と書いた、税の法律', '公布'],
+    ['curated:7', '国会審議と書いた、審議中の法案', '参議院で審議中'], ['curated:8', '関連の法案に触れた動き', '政府案'], ['curated:9', '法案の項目が無い動き', '国会審議']
+  ]);
+});
+
+test('重ね合わせと当て直し：法案は、人が書いた動きごとに、最初のリンクで選ぶ。集めたばかりの一覧を当て直しても、写しは変わらない', () => {
+  const bill = billOn(stageOf('tax', 4), { title: '消費税法', originalTitle: '消費税法案', date: '2026-11-24', summary: '内閣提出の法案です。11月24日に参議院で可決されました。' });
+  const listed = item({ id: 'mof:a', date: '2026-11-24' });
+  /** 集めて（mergeUpdates）、その一覧を、陰にした法案で当て直す（syncCurated。reclassify と同じ） */
+  const collect = (curated: UpdateItem[]) => {
+    const merged = mergeUpdates([], curated, [bill, listed], NOW);
+    assert.deepEqual(merged.shadowed.map(s => s.bill.id), ['gian:kaku-222-1'], '法案そのものは、一覧に出さない');
+    const again = syncCurated(merged.items, curated, merged.shadowed.map(s => s.bill));
+    assert.deepEqual([again.changed.map(i => i.id), again.removed.map(i => i.id)], [[], []], '当て直しても、写しは変わらない（reclassify --check を通る）');
+    assert.equal(again.items, merged.items);
+    return new Map(merged.items.map(i => [i.id, i] as const));
+  };
+  // 同じ経過のページを最初のリンクにした動きが2つ：どちらも、法案の実際の経過に合わせる（前は、1つ目だけ）
+  const first = handOn({ id: 'curated:vat', title: '消費税率を下げる法案、参議院で審議中', qa: { what: '何が', who: 'だれに', when: '成立すれば来年から' } });
+  const second = handOn({ id: 'curated:vat-shien', title: '就業者への支援金の法案を審議', date: '2026-11-10' });
+  const two = collect([first, second]);
+  assert.deepEqual([two.get('curated:vat')!.title, two.get('curated:vat')!.stage?.label, 'qa' in two.get('curated:vat')!], ['消費税法', '成立', false]);
+  assert.deepEqual([two.get('curated:vat-shien')!.title, two.get('curated:vat-shien')!.stage?.label], ['消費税法', '成立'], '前は、人が書いた「国会審議」のまま残り、当て直すと変わった');
+  assert.deepEqual(handsBehind([first, second], [bill]).map(h => h.id), ['curated:vat', 'curated:vat-shien'], '知らせも、どちらも挙げる');
+  // 並んでいる動きと、前のままの動きが、同じページを指す：それぞれの関係で決める
+  const caughtUp = handOn({ id: 'curated:vat-shien', title: '支援金の法律が成立', stage: stageOf('tax', 4, '成立（12月公布の見込み）') });
+  const mixed = collect([first, caughtUp]);
+  assert.deepEqual([mixed.get('curated:vat')!.title, mixed.get('curated:vat-shien')!.title, mixed.get('curated:vat-shien')!.stage], ['消費税法', '支援金の法律が成立', bill.stage]);
+  // 前に並ぶ動きが、同じページに2つ目のリンクで触れている：法案そのものを書いた動き（最初のリンクが経過のページ）を合わせ、触れているだけの動きは合わせない
+  // （前は、法案を、触れているだけの動きのものと決めて、どの動きも合わせなかった）
+  const cites = item({ id: 'curated:hosei', sourceId: 'curated', enriched: 'curated', type: 'budget', importance: 70, title: '補正予算と、関連の法案', stage: stageOf('budget', 1), links: [{ name: '財務省', url: 'https://www.mof.go.jp/hosei.html' }, { name: '関連の法案', url: PAGE }] });
+  const cited = collect([cites, first]);
+  assert.deepEqual(cited.get('curated:hosei'), cites, '触れているだけの動きは、人が書いたまま');
+  assert.deepEqual([cited.get('curated:vat')!.title, cited.get('curated:vat')!.stage?.label], ['消費税法', '成立']);
+  assert.equal(cited.has('gian:kaku-222-1'), false, '触れているだけでも、法案そのものは一覧に出さない（いままでどおり）');
+  // 先に進んでいる動き：集めても、当て直しても、人が書いたまま
+  const ahead = handOn({ title: '消費税率を下げる法律が施行', stage: stageOf('tax', 5) });
+  assert.deepEqual(collect([ahead]).get('curated:vat'), ahead);
+  // 同じページを指す法案の項目が2つあれば、どちらの段でも、日付の新しいほう
+  const older = billOn(stageOf('tax', 3, '参議院で審議中'), { id: 'gian:kaku-221-9', date: '2026-06-01' });
+  const both = mergeUpdates([], [first], [older, bill], NOW);
+  assert.equal(both.items.find(i => i.id === 'curated:vat')!.stage?.label, '成立');
+  assert.deepEqual(syncCurated(both.items, [first], both.shadowed.map(s => s.bill)).changed, []);
 });
 
 test('議案の記録：隠れた法案の項目を残し、出来事のない記録には要約から読み戻した出来事を1回だけ入れる', () => {
@@ -354,12 +579,76 @@ test('議案の成立の日：記録した出来事（state/gian.json）の、�
   assert.deepEqual(billEventsFromSummary(item), [{ date: '2026-11-26', at: 0, text: '提出' }, { date: '2026-12-01', at: 0, text: '衆議院で可決' }]);
 });
 
-test('議案：一覧では成立なのに成立させた議決の日を読めていない法案は、一覧が変わっていなくても、読めるまで経過を読み直す（30日まで）', async () => {
+/** 経過のページの形（項目と内容の2列の表）の HTML。欄の名前と値は、渡したもの */
+const keikaPage = (keika: Record<string, string>): string => `<html><body><table>${Object.entries(keika).map(([k, v]) => `<tr><td>${k}</td><td>${v}</td></tr>`).join('')}</table></body></html>`;
+
+test('議案の成立の日：内閣が提出した法案でも、参議院に先に出したもの（参議院先議）は、参議院から先に審議した法案として読む', () => {
+  // 参議院先議の閣法の経過のページの欄の形：参議院の受理の日が提出の日。衆議院の受理の日は、参議院の議決のあとに送られてきた日
+  // （ふつうの閣法の、衆議院と参議院を入れかえた形。日付と委員会は、ここで仮に入れたもの）
+  const sanFirst = {
+    参議院議案受理年月日: '令和 8年11月 4日', '参議院付託年月日／参議院付託委員会': '令和 8年11月 6日／内閣', '参議院審議終了年月日／参議院審議結果': '令和 8年11月20日／可決',
+    衆議院議案受理年月日: '令和 8年11月20日', '衆議院付託年月日／衆議院付託委員会': '令和 8年11月24日／内閣', '衆議院審議終了年月日／衆議院審議結果': '令和 8年12月 4日／可決'
+  };
+  const cabinet = (keika: Record<string, string>, status: string) => billProgress(row({ title: '〇〇法の一部を改正する法律案', status }), keika, NOW);
+  // 説明は、議決を日付の順に（参議院、衆議院）。成立させた議決は、あとから審議した衆議院の可決（前は「12月4日に衆議院で可決、11月20日に参議院で可決」）
+  const done = cabinet(sanFirst, '成立');
+  assert.deepEqual(done.events.map(e => [e.date, e.at, e.text]), [
+    ['2026-11-04', 2, '提出'],
+    ['2026-11-06', 2, '参議院の内閣委員会に付託'],
+    ['2026-11-20', 2, '参議院で可決'],
+    ['2026-11-24', 2, '衆議院の内閣委員会に付託'],
+    ['2026-12-04', 3, '衆議院で可決し、成立']
+  ]);
+  assert.equal(done.item.summary, '内閣提出の法案です。11月4日に提出、11月20日に参議院で可決、12月4日に衆議院で可決されました。');
+  assert.equal(done.item.date, '2026-12-04');
+  // 両院が同じ日に議決したとき：成立の印は、あとから審議した衆議院の議決に付ける（前は、参議院の議決に付いた）
+  const sameDay = { 参議院議案受理年月日: '令和 8年11月 4日', '参議院審議終了年月日／参議院審議結果': '令和 8年12月 4日／可決', 衆議院議案受理年月日: '令和 8年12月 4日', '衆議院審議終了年月日／衆議院審議結果': '令和 8年12月 4日／可決' };
+  assert.deepEqual(cabinet(sameDay, '成立').events.map(e => e.text), ['提出', '参議院で可決', '衆議院で可決し、成立']);
+  // ふつうの閣法（衆議院から先）が同じ日に議決したときは、参議院の議決に
+  const shuSameDay = { 衆議院議案受理年月日: '令和 8年11月 4日', '衆議院審議終了年月日／衆議院審議結果': '令和 8年12月 4日／可決', 参議院議案受理年月日: '令和 8年12月 4日', '参議院審議終了年月日／参議院審議結果': '令和 8年12月 4日／可決' };
+  assert.deepEqual(cabinet(shuSameDay, '成立').events.map(e => e.text), ['提出', '衆議院で可決', '参議院で可決し、成立']);
+  // 衆議院で審議しているあいだ：項目の日付は、参議院の議決の日（前は、参議院の議決を見ずに、付託の日の11月6日）
+  const inLower = { 参議院議案受理年月日: '令和 8年11月 4日', '参議院付託年月日／参議院付託委員会': '令和 8年11月 6日／内閣', '参議院審議終了年月日／参議院審議結果': '令和 8年11月20日／可決', 衆議院議案受理年月日: '令和 8年11月20日' };
+  const moving = cabinet(inLower, '衆議院で審議中');
+  assert.equal(moving.item.date, '2026-11-20');
+  assert.equal(moving.item.summary, '内閣提出の法案です。11月4日に提出、11月20日に参議院で可決されました。いまは衆議院で審議中です。');
+  assert.deepEqual(moving.events.map(e => e.text), ['提出', '参議院の内閣委員会に付託', '参議院で可決']);
+
+  // 先に審議した院の読み方。参法は参議院、衆法は衆議院。閣法と、種類の分からない法案は、各院の受理の日と審議終了の日から
+  const c = (date: string | null) => ({ date, note: '' });
+  const first = (kind: string, shuRecv: string | null, shuEnd: string | null, sanRecv: string | null, sanEnd: string | null) => (upperHouseFirst(kind, { shuRecv: c(shuRecv), shuEnd: c(shuEnd), sanRecv: c(sanRecv), sanEnd: c(sanEnd) }) ? '参議院' : '衆議院');
+  assert.deepEqual([first('参法', '2026-11-20', '2026-12-04', '2026-11-04', '2026-11-20'), first('衆法', '2026-11-04', '2026-11-20', '2026-11-20', '2026-12-04')], ['参議院', '衆議院']);
+  assert.deepEqual([first('参法', null, null, null, null), first('衆法', null, null, '2026-11-04', null)], ['参議院', '衆議院'], '参法と衆法は、欄を見ない');
+  for (const kind of ['閣法', '']) {
+    // 閣法 第222回国会 1 の経過のページの欄（2026-12-18 の写し）：衆議院が10月9日に受理し11月6日に可決、参議院は11月6日に受理し12月14日に可決
+    assert.equal(first(kind, '2026-10-09', '2026-11-06', '2026-11-06', '2026-12-14'), '衆議院', kind);
+    assert.equal(first(kind, '2026-10-09', '2026-11-06', '2026-11-06', null), '衆議院', '参議院の受理の日は、衆議院から送られてきた日');
+    assert.equal(first(kind, '2026-10-09', null, null, null), '衆議院', '衆議院だけが受理している');
+    assert.equal(first(kind, '2026-11-20', '2026-12-04', '2026-11-04', '2026-11-20'), '参議院', '衆議院の受理の日は、参議院から送られてきた日');
+    assert.equal(first(kind, '2026-11-20', null, '2026-11-04', '2026-11-20'), '参議院');
+    assert.equal(first(kind, null, null, '2026-11-04', null), '参議院', '参議院だけが受理している');
+    assert.equal(first(kind, '2026-11-10', null, '2026-11-04', null), '参議院', '受理の日の早いほう');
+    assert.equal(first(kind, '2026-11-04', null, '2026-11-10', null), '衆議院');
+    // 前の国会から持ち越した法案（どちらの院の受理の日も空）：審議終了の日から
+    assert.equal(first(kind, null, null, null, '2026-11-20'), '参議院');
+    assert.equal(first(kind, null, '2026-12-04', null, '2026-11-20'), '参議院');
+    assert.equal(first(kind, null, '2026-11-20', null, '2026-12-04'), '衆議院');
+    assert.equal(first(kind, null, '2026-11-20', null, null), '衆議院');
+    assert.equal(first(kind, null, null, null, null), '衆議院');
+    // 持ち越した法案を衆議院が可決し、参議院が受理した（参議院の受理の日は、送られてきた日）
+    assert.equal(first(kind, null, '2026-11-20', '2026-11-20', null), '衆議院');
+  }
+});
+
+test('議案：成立した法案は、一覧が変わっていなくても、公布を記録するまで経過を読み直す。成立させた議決の日が載ったら、項目の日付もその日にする', async () => {
   const LIST = 'https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/menu.htm';
   const PAGE = 'https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE374A.htm';
+  const ID = 'gian:shu-222-2';
   const sjisHtml = { 'content-type': 'text/html; charset=Shift_JIS' };
   const calls: string[] = [];
   const state: CollectorState = { http: {}, seen: {}, gian: {} };
+  // 一覧の「衆法 222 2 成立」の経過のページ。あとから書き足される（はじめは、衆議院の議決と参議院の委員会への付託まで：記録したときの形）
+  let page = ENACTED_AS_RECORDED;
   const http = new PoliteClient({
     userAgent: 'yukue-collector/0.1 (test)', minIntervalMs: 0, timeoutMs: 5000, state: state.http, sleep: async () => {},
     fetchImpl: (async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -368,29 +657,99 @@ test('議案：一覧では成立なのに成立させた議決の日を読め�
       calls.push(url);
       const headers = (init?.headers ?? {}) as Record<string, string>;
       if (url === LIST) return headers['if-none-match'] === '"v1"' ? new Response(null, { status: 304 }) : new Response(bytes('shugiin-list.html'), { headers: { ...sjisHtml, etag: '"v1"' } });
-      if (url === PAGE) return new Response(bytes('shugiin-keika-member-enacted.html'), { headers: sjisHtml });
-      return new Response(bytes('shugiin-keika-pending.html'), { headers: sjisHtml });
+      if (url === PAGE) return new Response(keikaPage(page), { headers: { 'content-type': 'text/html; charset=utf-8' } });
+      // 一覧のもう1本の成立した法案（閣法 222 2）は、公布まで載ったページ。ほかの法案は、審議中のページ
+      return new Response(bytes(url.endsWith('/keika/1DE3442.htm') ? 'shugiin-keika-promulgated.html' : 'shugiin-keika-pending.html'), { headers: sjisHtml });
     }) as typeof fetch
   });
-  const at = new Date('2026-12-17T00:00:00Z');
-  const ctx: Ctx = { http, now: at, state, log: () => {} };
-  await shugiinSource().run(ctx);
-  // 一覧の「衆法 222 2 成立」の記録を、成立させた議決の無い形にする（記録したときに、ページに参議院の議決がまだ無かった）
-  const undated = { status: '成立', url: PAGE, events: [{ date: '2026-11-26', at: 0, text: '提出' }, { date: '2026-12-01', at: 0, text: '衆議院で可決' }, { date: '2026-12-03', at: 0, text: '参議院の災害対策及び東日本大震災復興特別委員会に付託' }] };
-  state.gian['gian:shu-222-2'] = structuredClone(undated);
-  assert.deepEqual([...undatedBills(state.gian, '2026-12-17')], [PAGE]);
-  calls.length = 0;
-  const r = await shugiinSource().run(ctx);
+  /** その日（日本時間の朝）に集める */
+  const collect = (day: string) => {
+    calls.length = 0;
+    const now = new Date(`${day}T00:00:00Z`);
+    return shugiinSource().run({ http, now, state, log: () => {} }).then(r => ({ r, now }));
+  };
+  const mine = (items: UpdateItem[]) => items.find(i => i.id === ID)!;
+
+  // 12月4日：一覧は「成立」、経過のページには参議院の議決がまだ無い。項目の日付は衆議院の議決の日で、説明は、成立した日が記録に無いと言う
+  const first = await collect('2026-12-04');
+  const stored = mergeUpdates([], [], first.r.items, first.now).items;
+  assert.deepEqual([mine(stored).date, mine(stored).stage?.label, mine(stored).summary.endsWith(UNDATED)], ['2026-12-01', '成立', true]);
+  assert.equal(state.gian[ID].passedSeen, '2026-12-04', '一覧が「成立」になったのを初めて見た日を記録する');
+  assert.deepEqual([...followUpBills(state.gian, '2026-12-04')], [PAGE], '公布まで載っている法案（閣法 222 2）は、読み直さない');
+
+  // 12月10日：経過のページに参議院の議決（12月9日）が載った。公布はまだ
+  page = { ...ENACTED, '公布年月日／法律番号': ' ／' };
+  const second = await collect('2026-12-10');
   assert.deepEqual(calls, [LIST, PAGE], '一覧は条件なしで受け取り、その法案の経過だけを読み直す');
-  assert.deepEqual(state.gian['gian:shu-222-2'].events?.slice(-2).map(e => [e.date, e.text]), [['2026-12-09', '参議院で可決し、成立'], ['2026-12-16', '公布（法律第95号）']]);
-  assert.deepEqual(r.items.map(i => i.id), ['gian:shu-222-2']);
-  // 読めたら、ふだんどおり（一覧が変わっていなければ何もしない）
-  calls.length = 0;
-  assert.deepEqual(await shugiinSource().run(ctx), { items: [], fetched: 0, unchanged: true });
+  assert.deepEqual(second.r.items.map(i => i.id), [ID]);
+  assert.deepEqual(state.gian[ID].events?.slice(-2).map(e => [e.date, e.text]), [['2026-12-03', '参議院の災害対策及び東日本大震災復興特別委員会に付託'], ['2026-12-09', '参議院で可決し、成立']]);
+  const merged = mergeUpdates(stored, [], second.r.items, second.now);
+  assert.deepEqual([mine(merged.items).date, mine(merged.items).stage?.label], ['2026-12-09', '成立'], '題と段階は同じでも、項目の日付は、成立させた議決の日になる（前は、衆議院の議決の日のまま）');
+  assert.equal(mine(merged.items).summary, '衆議院議員提出の法案です。11月26日に提出、12月1日に衆議院で可決、12月9日に参議院で可決されました。');
+  assert.deepEqual(merged.touched.map(t => t.id), [ID], '保管用ファイルにも書く');
+  // AIが整えた項目でも、日付が変わったら、集め直した項目に入れかえる（AIの文は、衆議院の議決までのことを言っている）
+  const ai: UpdateItem = { ...mine(stored), title: 'やさしい題', summary: 'AIが書いた説明です。', enriched: 'ai' };
+  const rewritten = mine(mergeUpdates(stored.map(i => (i.id === ID ? ai : i)), [], second.r.items, second.now).items);
+  assert.deepEqual([rewritten.date, rewritten.enriched, rewritten.summary], ['2026-12-09', 'rules', mine(merged.items).summary]);
+  // 成立の日を記録できても、公布を記録するまでは読み直しつづける（前は、ここで読み直すのをやめ、公布の日と法律の番号を記録しなかった）
+  assert.deepEqual([...followUpBills(state.gian, '2026-12-10')], [PAGE]);
+  assert.equal(state.gian[ID].passedSeen, '2026-12-04', '初めて見た日は、読み直しても変えない');
+
+  // 12月11日：ページは変わっていない。読み直すが、項目は前のまま（触った項目にも入れない）
+  const third = await collect('2026-12-11');
+  assert.deepEqual(calls, [LIST, PAGE]);
+  const kept = mergeUpdates(merged.items, [], third.r.items, third.now);
+  assert.deepEqual([mine(kept.items).date, kept.touched.length], ['2026-12-09', 0]);
+
+  // 12月17日：公布（12月16日、法律第95号）が載った。公布を記録したら、読み直すのをやめる
+  page = ENACTED;
+  const fourth = await collect('2026-12-17');
+  assert.deepEqual(calls, [LIST, PAGE]);
+  assert.deepEqual(state.gian[ID].events?.slice(-2).map(e => [e.date, e.text]), [['2026-12-09', '参議院で可決し、成立'], ['2026-12-16', '公布（法律第95号）']]);
+  const promulgated = mine(mergeUpdates(kept.items, [], fourth.r.items, fourth.now).items);
+  assert.deepEqual([promulgated.date, promulgated.stage?.label], ['2026-12-16', '公布']);
+  assert.match(promulgated.summary, /12月16日に公布されました（法律第95号）。$/);
+  assert.deepEqual([...followUpBills(state.gian, '2026-12-17')], []);
+  // そのあとは、ふだんどおり（一覧が変わっていなければ何もしない）
+  assert.deepEqual((await collect('2026-12-18')).r, { items: [], fetched: 0, unchanged: true });
   assert.deepEqual(calls, [LIST]);
-  // いちばん新しい出来事から30日を過ぎたら、読み直さない
-  state.gian['gian:shu-222-2'] = structuredClone(undated);
-  assert.deepEqual([...undatedBills(state.gian, '2027-01-02')], [PAGE]);
-  assert.deepEqual([...undatedBills(state.gian, '2027-01-03')], []);
-  assert.deepEqual([...undatedBills({ x: { ...undated, status: '参議院で審議中' } }, '2026-12-17')], [], '成立していない法案は、ふだんどおり');
+});
+
+test('議案：成立した法案の経過を読み直すのは、一覧が「成立」になったのを初めて見た日から45日まで（その日を持たない記録は、いちばん新しい出来事の日から）', () => {
+  const PAGE = 'https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE342E.htm';
+  assert.equal(FOLLOW_UP_DAYS, 45);
+  // 閣法 第222回国会 1 の記録（2026-12-18 の保存データ）：成立させた議決（12月14日）まで。公布はまだ
+  const voted = [
+    { date: '2026-10-09', at: 3, text: '提出' },
+    { date: '2026-10-20', at: 3, text: '衆議院の財務金融委員会に付託' },
+    { date: '2026-11-06', at: 3, text: '衆議院で可決' },
+    { date: '2026-11-11', at: 3, text: '参議院の消費税・支援金法案に関する特別委員会に付託' },
+    { date: '2026-12-14', at: 4, text: '参議院で可決し、成立' }
+  ];
+  const followed = (g: Partial<BillState>, today: string, seen?: Record<string, string>) => [...followUpBills({ x: { status: '成立', url: PAGE, events: voted, ...g } }, today, seen)].length === 1;
+  // いちばん新しい出来事（12月14日）から40日・60日たっていても、「成立」を初めて見たのが5日前なら、読み直す
+  assert.equal(followed({ passedSeen: '2027-01-18' }, '2027-01-23'), true);
+  assert.equal(followed({ passedSeen: '2027-02-07' }, '2027-02-12'), true, 'いちばん新しい出来事から45日を過ぎていても');
+  // 初めて見た日から45日まで。46日めからは読み直さない（いちばん新しい出来事が、まだ新しくても）
+  assert.equal(followed({ passedSeen: '2026-12-15' }, '2027-01-29'), true);
+  assert.equal(followed({ passedSeen: '2026-12-15' }, '2027-01-30'), false);
+  assert.equal(followed({ passedSeen: '2026-11-01' }, '2026-12-17'), false, 'いちばん新しい出来事（12月14日）は3日前でも、初めて見た日から46日');
+  // 初めて見た日を持たない記録（この欄を持つ前に「成立」と記録した法案）：いちばん新しい出来事の日（12月14日）から45日まで
+  assert.equal(followed({}, '2027-01-28'), true);
+  assert.equal(followed({}, '2027-01-29'), false);
+  // 読み直すのは、成立した法案で、公布か、成立させた議決が、記録に無いもの
+  const day = '2026-12-20';
+  const promulgated = [...voted, { date: '2026-12-18', at: 4, text: '公布（法律第96号）' }];
+  assert.equal(followed({}, day), true, '成立させた議決はあるが、公布が無い');
+  assert.equal(followed({ events: voted.slice(0, 4) }, day), true, '成立させた議決が無い');
+  assert.equal(followed({ events: promulgated }, day), false, '公布まで記録した');
+  // 公布はあるが、成立させた議決が無い（参議院が修正して回付した法案の「成立」の行。衆議院の同意は、もう1つの行の経過のページにある）
+  assert.equal(followed({ events: [...voted.slice(0, 4), { date: '2026-12-14', at: 3, text: '参議院で修正' }, { date: '2026-12-18', at: 4, text: '公布（法律第96号）' }] }, day), true);
+  assert.equal(followed({ status: '参議院で審議中', events: voted.slice(0, 4) }, day), false, '成立していない法案は、ふだんどおり');
+  assert.equal(followed({ events: [] }, day), false, '出来事を1つも記録していない法案は、読み直さない');
+  const { url: _url, ...noUrl } = { status: '成立', url: PAGE, events: voted };
+  assert.deepEqual([...followUpBills({ x: noUrl }, day)], [], '経過のページのURLを記録していない法案は、読み直せない');
+  // 一覧から外れた印（gian-gone）のある法案は、読み直さない
+  assert.equal(followed({}, day, { [`gian-gone:${PAGE}`]: '2026-12-19T00:00:00.000Z' }), false);
+  assert.equal(followed({}, day, { 'gian-gone:https://www.shugiin.go.jp/other.htm': '2026-12-19T00:00:00.000Z' }), true);
 });

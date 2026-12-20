@@ -201,12 +201,16 @@ function checkedLately(item: UpdateItem, now: Date): boolean {
  * モデルや指示の文を変えたあと、発表のページの本文が変わったあとも、これでやり直される）。題か段階が変われば、
  * 集め直した項目に印は無いので、待たずに試す（store.ts の mergeUpdates）。通信やAIの失敗と、AIが答えを返さなかったときは、印を付けない（次の回にやり直す）。
  * AIの文を使った項目からは、印を外す。
+ * 人が書いた動き（sourceId が curated）は、対象にしない。法案を指す動きの写しは、人が書いた段階が法案の実際の経過より前のままのとき、
+ * 法案の規則で作った題と説明を出し、書き手の印も rules になる（store.ts の liveHand）が、それもAIへ送らない
+ * （AIが整えると、写しが、人が書いた動きと法案の項目から作り直した姿（store.ts の syncCurated）と合わなくなり、集めた一覧が reclassify --check を通らない。
+ * 収集のたびに、同じ写しをAIへ送り直すことにもなる）。
  * http には、資料を集める段と共有するページの入れ物（derive/pages.ts の PageCache）も渡せる。同じページは1回の実行で1度だけ取る。
  * changed は、この回に変えた項目の id（AIの文にした項目と、試した印を付けた項目。保管用ファイルにも、この姿で書く）
  */
 export async function enrichItems(items: UpdateItem[], enricher: Enricher, http: Pick<PoliteClient, 'get'>, opts: EnrichOptions): Promise<{ items: UpdateItem[]; done: number; changed: string[] }> {
   const targets = items
-    .filter(i => i.enriched === 'rules' && !checkedLately(i, opts.now) && !i.noise && i.importance >= opts.minImportance)
+    .filter(i => i.sourceId !== 'curated' && i.enriched === 'rules' && !checkedLately(i, opts.now) && !i.noise && i.importance >= opts.minImportance)
     .sort((a, b) => b.date.localeCompare(a.date) || b.importance - a.importance)
     .slice(0, opts.limit);
   const out = new Map(items.map(i => [i.id, i] as const));
