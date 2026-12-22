@@ -9881,12 +9881,154 @@ async function run() {
       await context.close();
     }
 
-    // #updates/動き：ほかの画面から、一覧のうしろのほうの動きを指して来る
-    const far = visible.length > 60 ? visible[visible.length - 1] : null;
+    // 1件を見せる動き（components/reveal.ts）が止まった位置を見る。止まるのを待つ：スクロールの位置が、本物のコマで16コマ続けて
+    // 変わらず、そのあいだ書体を取りに行っていない（書体の決まりの数も変わらない）まで（コマは document.timeline の時刻で数える。
+    // 時計を差しかえた文脈の requestAnimationFrame は、重いと同じコマの中でまとめて呼ばれる）。1200コマ待っても止まらなければ、
+    // 止まらなかったとして失敗に数える
+    const REST_FRAMES = 16;
+    const restOf = page =>
+      page.evaluate(
+        need =>
+          new Promise(done => {
+            let last = null;
+            let same = 0;
+            let at = null;
+            let frames = 0;
+            let calls = 0;
+            const tick = () => {
+              const t = document.timeline.currentTime;
+              if (t !== at) {
+                at = t;
+                frames++;
+                const now = `${scrollY}|${document.fonts.size}`;
+                same = now === last && document.fonts.status !== 'loading' ? same + 1 : 0;
+                last = now;
+              }
+              if (same >= need) return done({ ok: true, frames, y: Math.round(scrollY) });
+              if (frames > 1200 || ++calls > 4800) return done({ ok: false, frames, y: Math.round(scrollY) });
+              requestAnimationFrame(tick);
+            };
+            requestAnimationFrame(tick);
+          }),
+        REST_FRAMES
+      );
+    // 止まる位置の決まり：見えている高さ（上の帯の下から、下のタブの上まで）から 24px 引いた高さより低い要素は、その高さの真ん中に。
+    // 高い要素は、上の端を上の帯の 16px 下に。ページの端では、端で止まる。どれも 2px まで。off は決まりの位置からのずれ（+ は通り過ぎ）
+    const restAt = (page, sel) =>
+      page.evaluate(sel => {
+        const el = document.querySelector(sel);
+        if (!el) return { ok: false, missing: sel };
+        const box = q => {
+          const e = document.querySelector(q);
+          const b = e && e.getBoundingClientRect();
+          return b && b.height ? b : null;
+        };
+        const r = el.getBoundingClientRect();
+        const hdr = box('.hdr');
+        const tab = box('.tabbar');
+        const top = hdr ? Math.max(0, hdr.bottom) : 0;
+        const bottom = tab ? Math.min(innerHeight, tab.top) : innerHeight;
+        const root = document.documentElement;
+        const max = Math.max(0, root.scrollHeight - root.clientHeight);
+        const tall = r.height > bottom - top - 24;
+        const shift = tall ? r.top - (top + 16) : (r.top + r.bottom) / 2 - (top + bottom) / 2;
+        const want = Math.min(Math.max(0, scrollY + shift), max);
+        const off = scrollY - want;
+        const seen = r.top >= top - 1 && (tall ? r.top < bottom : r.bottom <= bottom + 1);
+        const n = x => Math.round(x * 10) / 10;
+        return {
+          ok: Math.abs(off) <= 2 && seen,
+          tall,
+          off: n(off),
+          top: n(r.top),
+          bottom: n(r.bottom),
+          band: [n(top), n(bottom)],
+          y: n(scrollY),
+          max,
+          edge: want <= 0 ? 'top' : want >= max ? 'end' : '',
+          focus: document.activeElement === el
+        };
+      }, sel);
+    // 書体のスタイルシートを、止めておいて、あとで通す（初めて開いた人が、書体が届く前にリンクを押した形をつくる。画面は、データの
+    // 読み込みが落ち着いてから書体を読む：main.tsx）。faces 'first-visit' の文脈で使う。書体を配らないビルドでは何もしない
+    const FONT_SHEET = /\/assets\/fonts-[^/]*\.css(\?|$)/;
+    // 本物のコマを n コマ待つ（コマは document.timeline の時刻で数える。restOf と同じ。時計では待たない）
+    const framesOf = (page, n) =>
+      page.evaluate(
+        need =>
+          new Promise(done => {
+            let at = null;
+            let frames = 0;
+            let calls = 0;
+            const tick = () => {
+              const t = document.timeline.currentTime;
+              if (t !== at) {
+                at = t;
+                frames++;
+              }
+              if (frames >= need || ++calls > need * 4) return done(frames);
+              requestAnimationFrame(tick);
+            };
+            requestAnimationFrame(tick);
+          }),
+        n
+      );
+    const holdFonts = async (context, page) => {
+      if (!F.served(BASE)) return { asked: async () => false, release: () => undefined };
+      let open = false;
+      let saw = false;
+      const held = [];
+      await context.route(
+        u => FONT_SHEET.test(u.href),
+        async route => {
+          saw = true;
+          if (!open) await new Promise(r => held.push(r));
+          return route.continue().catch(() => undefined);
+        }
+      );
+      return {
+        // 画面が書体を読みに来たか（データの読み込みが落ち着くと読みに来る：main.tsx）。止めている経路そのもので知る。時計では待たず、
+        // 本物のコマを数えて待つ：3000コマたっても来なければ false（そのときは「書体があとから届く形」を作れていないので、確かめは落ちる）
+        asked: async () => {
+          for (let i = 0; i < 60 && !saw; i++) await framesOf(page, 50);
+          return saw;
+        },
+        release: () => {
+          open = true;
+          for (const r of held.splice(0)) r();
+        }
+      };
+    };
+    // リンクを押したあとの最初のスクロール（アドレスが open=… になってから）を覚える
+    const armFirst = page =>
+      page.evaluate(() => {
+        window.__ykFirst = null;
+        addEventListener('scroll', () => {
+          if (window.__ykFirst === null && /open=/.test(location.hash)) window.__ykFirst = scrollY;
+        }, { passive: true });
+      });
+    // 書体を止めたまま、リンクを押して一覧の中の場所へ。動きはじめたら書体を通し、届くのを待つ（動いている途中で、上の行が組み直る）
+    const pressWithLateFonts = async (page, fonts, link, sel) => {
+      const held = await fonts.asked();
+      await restOf(page);
+      await armFirst(page);
+      await page.click(link);
+      // リンクを押したあとの最初のスクロールを待つ（本物のコマで1200コマまで。動かないまま終わる形もあるので、待ち切っても先へ進む）
+      for (let i = 0; i < 24 && !(await page.evaluate(() => window.__ykFirst !== null)); i++) await framesOf(page, 50);
+      fonts.release();
+      await page.waitForSelector(`${sel} .up-body`);
+      if (held) await page.waitForFunction(() => document.fonts.size > 0);
+      return held;
+    };
+
+    // #updates/動き：ほかの画面から、一覧のうしろのほうの動きを指して来る（うしろに60件ある動き。少なければ、いちばん下の動き）
+    const far = visible.length > 60 ? visible[Math.max(60, visible.length - 61)] : null;
     if (!far) skip(where, '#updates/動き（一覧のうしろのほうの動き）', '動きが60件より少ない');
     else {
-      const context = await browser.newContext({ viewport: { width: 390, height: 844 }, locale: 'ja-JP' });
+      // faces 'first-visit'：書体がリンクを押したあとに届く形で、止まる位置を見る（初めて開いた人。書体は holdFonts で止めておく）
+      const context = await browser.newContext({ viewport: { width: 390, height: 844 }, locale: 'ja-JP', faces: 'first-visit' });
       const page = await context.newPage();
+      const fonts = await holdFonts(context, page);
       await page.goto(BASE + '#home');
       await page.waitForSelector('section.view[data-view="home"]');
       if (await page.locator('#shell.dock-open').count()) {
@@ -9926,27 +10068,18 @@ async function run() {
       );
       check(where, '#updates/動き：一覧は上から60件（うしろのほうまで描かない）。一覧のカードは開かない', r.feed === 60 && r.feedFirst === `up-${visible[0].id}` && r.feedOpen === 0, r);
       check(where, '#updates/動き：一覧の中の場所へは、節のリンクで（条件の形 open=…）', r.go === goHref, { go: r.go, goHref });
-      if (SHOTS) {
-        fs.mkdirSync(SHOTS, { recursive: true });
-        await page.screenshot({ path: path.join(SHOTS, 'updates-pointed-390-light.png') });
-      }
       // 節のリンクで、一覧の中の場所へ（そこまで出して、そこまで動かす）。「戻る」で「この動き」、もう一度「戻る」で来た画面（ホーム）
-      await page.click('#v-updates .up-pt-go a');
-      await page.waitForSelector(`#v-updates .feed ${anchor} .up-body`);
+      const late = await pressWithLateFonts(page, fonts, '#v-updates .up-pt-go a', `#v-updates .feed ${anchor}`);
       const at = visible.findIndex(u => u.id === far.id);
-      // そこまで動かす（なめらかに動かすので、開いたカードが画面に入るまで待つ）
-      const inView = sel => {
-        const r = document.querySelector(sel).getBoundingClientRect();
-        return r.top >= 0 && r.top < innerHeight;
-      };
-      await page.waitForFunction(inView, `#v-updates .feed ${anchor}`, { timeout: 8000 }).catch(() => undefined);
+      // そこまで動かす：止まるのを待って、決まりの位置か（なめらかに動かしている途中で、足した行の書体が届いて上の行が縮んでも）
+      const rest = await restOf(page);
       const j = await state(page);
-      const seen = await page.evaluate(inView, `#v-updates .feed ${anchor}`);
+      const seen = await restAt(page, `#v-updates .feed ${anchor}`);
       check(
         where,
-        '#updates/動き：リンクを押すと、一覧の中のその動きを開いて、そこまで出し（60件ずつ。一覧の終わりまで）、そこまで動かす（節は消える）',
-        !j.pt && j.cards === Math.min(visible.length, Math.ceil((at + 1) / 60) * 60) && JSON.stringify(j.open) === JSON.stringify([`up-${far.id}`]) && seen,
-        { ...j, seen }
+        '#updates/動き：リンクを押すと、一覧の中のその動きを開いて、そこまで出し（60件ずつ。一覧の終わりまで）、そこまで動かして止まる（開いたカードは見えている高さの真ん中に。高ければ上の端を上の帯の 16px 下に。節は消える）',
+        !j.pt && j.cards === Math.min(visible.length, Math.ceil((at + 1) / 60) * 60) && JSON.stringify(j.open) === JSON.stringify([`up-${far.id}`]) && rest.ok && seen.ok && (!F.served(BASE) || late),
+        { ...j, lateFonts: late, rest, seen }
       );
       await page.goBack();
       await page.waitForSelector(`#v-updates .up-pt${anchor}`);
@@ -9956,6 +10089,13 @@ async function run() {
       // 「この動き」がある形で一覧のカードを押す：そのカードを開いて条件の形（open=…）に書きかえる（履歴は積まない）。押したカードは同じ高さに残る
       await page.goForward();
       await page.waitForSelector(`#v-updates .up-pt${anchor}`);
+      if (SHOTS) {
+        // 書体が届いてから撮る（この文脈では、書体はリンクを押したあとに届く）
+        await page.evaluate(() => document.fonts.ready);
+        await restOf(page);
+        fs.mkdirSync(SHOTS, { recursive: true });
+        await page.screenshot({ path: path.join(SHOTS, 'updates-pointed-390-light.png') });
+      }
       const other = visible[3];
       const card = `#v-updates .feed [id="up-${other.id}"]`;
       await page.locator(card).scrollIntoViewIfNeeded();
@@ -9970,6 +10110,199 @@ async function run() {
         { before, after }
       );
       await context.close();
+    }
+
+    // 「一覧の中で、この動きの場所を見る」で止まる位置：3つの大きさで、一覧のいちばん下の動き・うしろのほうの動き（うしろに60件ある）・
+    // 上から60件の中の動き。動きを減らす設定でも1回。どれも、ホームから「この動き」の節へ来て、止まってからリンクを押す。
+    // faces 'first-visit'：書体は、リンクを押して動きはじめてから届く（初めて開いた人が、すぐ押した形。holdFonts）
+    {
+      const where = '一覧の中の場所を見る（止まる位置）';
+      console.log(`\n== ${where} ==`);
+      const sizes = [
+        { width: 320, height: 640 },
+        { width: 390, height: 844 },
+        { width: 1440, height: 900 }
+      ];
+      const picks = [
+        ['いちばん下の動き', visible.length > 60 ? visible[visible.length - 1] : null],
+        ['うしろのほうの動き', visible.length > 120 ? visible[visible.length - 61] : null],
+        ['上から60件の中の動き', visible.length > 60 ? visible[40] : null]
+      ];
+      const runs = [];
+      for (const size of sizes) for (const [name, u] of picks) if (u) runs.push({ size, name, u, reduce: false });
+      const back = picks[1][1] || picks[0][1];
+      if (back) runs.push({ size: sizes[0], name: picks[1][1] ? picks[1][0] : picks[0][0], u: back, reduce: true });
+      if (!runs.length) skip(where, '止まる位置', '動きが60件より少ない');
+      for (const c of runs) {
+        const label = `${c.size.width}×${c.size.height}${c.reduce ? '・動きを減らす設定' : ''}`;
+        const context = await browser.newContext({ viewport: c.size, locale: 'ja-JP', reducedMotion: c.reduce ? 'reduce' : 'no-preference', faces: 'first-visit' });
+        const page = await context.newPage();
+        const fonts = await holdFonts(context, page);
+        await page.goto(BASE + '#home');
+        await page.waitForSelector('section.view[data-view="home"]');
+        if (await page.locator('#shell.dock-open').count()) {
+          await page.click('.dock .icon-btn');
+          await page.waitForSelector('#shell:not(.dock-open)');
+        }
+        await page.evaluate(id => (location.hash = 'updates/' + encodeURIComponent(id)), c.u.id);
+        await page.waitForSelector('#v-updates .up-pt .up-pt-go a');
+        const sel = `#v-updates .feed [id="up-${c.u.id}"]`;
+        const late = await pressWithLateFonts(page, fonts, '#v-updates .up-pt-go a', sel);
+        const rest = await restOf(page);
+        const r = await restAt(page, sel);
+        check(where, `${label}：${c.name}は、リンクを押して止まったとき、決まりの位置（見えている高さの真ん中・高ければ上の端を上の帯の 16px 下・ページの端では端）。書体を配るビルドでは、書体は動きはじめてから届いている`, rest.ok && r.ok && (!F.served(BASE) || late), { id: c.u.id, lateFonts: late, rest, at: r });
+        await context.close();
+      }
+    }
+
+    // 読む人が、動いている途中でホイールを回したら、読む人が勝つ（そこで止め、カードの所へ戻さない）。390×844
+    {
+      const where = '一覧の中の場所を見る（途中で読む人が動かす）';
+      console.log(`\n== ${where} ==`);
+      const u = visible.length > 120 ? visible[visible.length - 61] : visible.length > 60 ? visible[visible.length - 1] : null;
+      if (!u) skip(where, 'ホイールで止める', '動きが60件より少ない');
+      else {
+        const context = await browser.newContext({ viewport: { width: 390, height: 844 }, locale: 'ja-JP', reducedMotion: 'no-preference' });
+        const page = await context.newPage();
+        await page.goto(BASE + '#home');
+        await page.waitForSelector('section.view[data-view="home"]');
+        if (await page.locator('#shell.dock-open').count()) {
+          await page.click('.dock .icon-btn');
+          await page.waitForSelector('#shell:not(.dock-open)');
+        }
+        await page.evaluate(id => (location.hash = 'updates/' + encodeURIComponent(id)), u.id);
+        await page.waitForSelector('#v-updates .up-pt .up-pt-go a');
+        await restOf(page);
+        const sel = `#v-updates .feed [id="up-${u.id}"]`;
+        // リンクを押したあとの最初のスクロール（アドレスが open=… になってから）と、ホイールが来たときの位置とカードの位置を覚える
+        await page.evaluate(sel => {
+          window.__ykFirst = null;
+          window.__ykWheel = null;
+          addEventListener('scroll', () => {
+            if (window.__ykFirst === null && /open=/.test(location.hash)) window.__ykFirst = scrollY;
+          }, { passive: true });
+          addEventListener('wheel', () => {
+            if (window.__ykWheel !== null) return;
+            const c = document.querySelector(sel);
+            window.__ykWheel = { y: scrollY, below: !!c && c.getBoundingClientRect().top >= innerHeight };
+          }, { capture: true, passive: true });
+        }, sel);
+        await page.click('#v-updates .up-pt-go a');
+        await page.waitForFunction(() => window.__ykFirst !== null);
+        await page.mouse.wheel(0, -400);
+        const rest = await restOf(page);
+        const w = await page.evaluate(() => window.__ykWheel);
+        const r = await restAt(page, sel);
+        check(
+          where,
+          'リンクを押して動いている途中に、ホイールを上へ回すと、そこで止まる（止まったあと、カードの所へ戻さない）',
+          rest.ok && !!w && w.below && r.y <= w.y + 1 && r.top >= r.band[1],
+          { id: u.id, wheel: w, rest, at: r }
+        );
+        await context.close();
+      }
+    }
+
+    // 1件を見せる動きが止まる位置（政策の動き・「この動き」の節・制度・補助金・ウォッチの案件）。ホームからアドレスで来たときと、
+    // アドレスを開いたとき。3つの大きさで、動きを減らす設定は大きさごとに入れかえる。見せるものは、その日のデータからえらぶ
+    {
+      const where = '1件を見せて止まる位置';
+      console.log(`\n== ${where} ==`);
+      const kinds = [];
+      const deep = visible.length > 120 ? visible[visible.length - 61] : visible[visible.length - 1];
+      if (deep) kinds.push({ name: '政策の動き（一覧の中。open=…）', addr: 'updates/' + new URLSearchParams({ open: deep.id }).toString(), sel: `#v-updates .feed [id="up-${deep.id}"]` });
+      else skip(where, '政策の動き', '動きが無い');
+      const lastUp = visible[visible.length - 1];
+      if (lastUp) kinds.push({ name: '「この動き」の節', addr: 'updates/' + encodeURIComponent(lastUp.id), sel: `#v-updates .up-pt[id="up-${lastUp.id}"]` });
+      const prog = data.programs[data.programs.length - 1];
+      if (prog) kinds.push({ name: '制度（すべての制度の一覧の中）', addr: 'find/' + encodeURIComponent(prog.id), sel: `[id="prog-${prog.id}"]` });
+      else skip(where, '制度', '制度が無い');
+      // 補助金：その日に受付中のもの（受付の始まりと締切のあいだ。採択のあとの手続きは除く）。無ければ、実際の補助金を写して、
+      // 受付中のものを1件つくる（scripts/lib/cases.cjs の openGrant と同じ形。確かめの文脈の中だけ）
+      const ymd = s => String(s || '').slice(0, 10);
+      const listed = data.jgrants.items.filter(g => !g.procedure && g.start && g.end && ymd(g.start) <= today && ymd(g.end) >= today);
+      let grant = listed[listed.length - 1] || null;
+      let grantFile = null;
+      const src = grant ? null : data.jgrants.items.find(g => !g.procedure);
+      if (src) {
+        const shift = n => new Date(Date.parse(today + 'T00:00:00Z') + n * DAY_MS).toISOString().slice(0, 10);
+        const id = 'syn' + String(src.id).replace(/[^A-Za-z0-9]/g, '');
+        grant = { ...JSON.parse(JSON.stringify(src)), id, title: '確かめ用：' + src.title, start: shift(-20), end: shift(30), url: `https://www.jgrants-portal.go.jp/subsidy/${id}` };
+        delete grant.procedure;
+        grantFile = { ...data.jgrants, items: [...data.jgrants.items, grant] };
+      }
+      if (grant) kinds.push({ name: '補助金（「この補助金」）', addr: 'find/' + encodeURIComponent(grant.id), sel: `[id="jg-${grant.id}"]`, file: grantFile });
+      else skip(where, '補助金', 'Jグランツの補助金が無い');
+      const matter = data.matters && data.matters.items.length ? data.matters.items[data.matters.items.length - 1] : null;
+      // ウォッチの案件は、見せた要素にフォーカスも移す
+      if (matter) kinds.push({ name: 'ウォッチの案件', addr: 'watch/' + encodeURIComponent(matter.id), sel: `[id="wa-${matter.id}"]`, focus: true });
+      else skip(where, 'ウォッチの案件', '案件のファイルが無い');
+      // ホームから：サイトの書体が、はじめから入っている（書体はもう届いている人。止まる位置の決まりだけを見る）。
+      // アドレスを開いて：3つの大きさで、動きを減らす設定の入と切の両方。faces 'first-visit'：書体のスタイルシートを止めておき、画面が
+      // 書体を読みに来て（データの読み込みが落ち着いた）、ページが止まってから通す（初めて開いた人には、書体は見せる動きのあとに届く）。
+      // 届くと、どの行もカードも組み直る。見せる動きは、書体が届いて落ち着くまで追い、そのあいだのスクロールの固定の動きも許さない
+      const plan = [
+        { size: { width: 320, height: 640 }, from: true, reduce: false },
+        { size: { width: 320, height: 640 }, from: false, reduce: false },
+        { size: { width: 320, height: 640 }, from: false, reduce: true },
+        { size: { width: 390, height: 844 }, from: true, reduce: true },
+        { size: { width: 390, height: 844 }, from: false, reduce: false },
+        { size: { width: 390, height: 844 }, from: false, reduce: true },
+        { size: { width: 1440, height: 900 }, from: true, reduce: false },
+        { size: { width: 1440, height: 900 }, from: false, reduce: false },
+        { size: { width: 1440, height: 900 }, from: false, reduce: true }
+      ];
+      const contextFor = async (p, faces) => {
+        const context = await browser.newContext({ viewport: p.size, locale: 'ja-JP', reducedMotion: p.reduce ? 'reduce' : 'no-preference', ...(faces ? { faces } : {}) });
+        if (grantFile) await context.route('**/data/programs/jgrants.json', route => route.fulfill({ json: grantFile }));
+        return context;
+      };
+      for (const p of plan) {
+        const shared = p.from ? await contextFor(p) : null;
+        const label = `${p.size.width}×${p.size.height}・${p.from ? 'ホームから' : 'アドレスを開いて（書体は止まってから届く）'}・${p.reduce ? '動きを減らす設定' : 'なめらか'}`;
+        for (const k of kinds) {
+          // 1件ごとに新しいタブ（同じタブの goto は、アドレスの # だけが変わると、読み込み直さない）。アドレスを開くときは、文脈も
+          // 1件ごとに新しく（書体を止めるのは文脈ごとで、1回通すと、その文脈では止まらない）
+          const context = shared || (await contextFor(p, 'first-visit'));
+          const page = await context.newPage();
+          let fonts = null;
+          let early = null;
+          let lateFonts = false;
+          if (p.from) {
+            await page.goto(BASE + '#home');
+            await page.waitForSelector('section.view[data-view="home"]');
+            if (await page.locator('#shell.dock-open').count()) {
+              await page.click('.dock .icon-btn');
+              await page.waitForSelector('#shell:not(.dock-open)');
+            }
+            await page.waitForFunction(() => !document.querySelector('main [aria-busy="true"]'));
+            await restOf(page);
+            await page.evaluate(a => (location.hash = a), k.addr);
+          } else {
+            fonts = await holdFonts(context, page);
+            await page.goto(BASE + '#' + k.addr);
+          }
+          await page.waitForSelector(k.sel);
+          if (fonts) {
+            // 画面が書体を読みに来るのを待ち、書体の無いまま止まってから通す。届いたら（書体の決まりが入ったら）、もう一度止まるのを待つ
+            lateFonts = await fonts.asked();
+            early = await restOf(page);
+            fonts.release();
+            if (lateFonts) await page.waitForFunction(() => document.fonts.size > 0);
+          }
+          const rest = await restOf(page);
+          const r = await restAt(page, k.sel);
+          check(
+            where,
+            `${label}：${k.name}は、止まったとき決まりの位置${k.focus ? '（フォーカスもそこに）' : ''}`,
+            (!early || early.ok) && rest.ok && r.ok && (!k.focus || r.focus) && (!fonts || !F.served(BASE) || lateFonts),
+            { addr: k.addr, ...(fonts ? { lateFonts, early } : {}), rest, at: r }
+          );
+          await page.close();
+          if (!shared) await context.close();
+        }
+        if (shared) await shared.close();
+      }
     }
   }
 
