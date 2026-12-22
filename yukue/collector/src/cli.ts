@@ -23,7 +23,7 @@ import { extractList } from './sources/list.ts';
 import { keepOfficialDocs, keepOfficialDocsOf } from './sources/official.ts';
 import { allSources, classifyDefs, knownFailures, officialSitesOf } from './sources/registry.ts';
 import type { CollectorState, Ctx } from './sources/types.ts';
-import { archiveFiles, archiveItems, buildBriefing, handsBehind, healthVerdict, itemChanges, plainKanjiFiles, ROUTINE_ONLY_DAYS, routineOnlyStatuses, loadState, mergeReportSources, mergeUpdates, readArchive, readJson, rebuildFromArchive, reclassify, reclassifyArchive, reclassifyBillEvents, reclassifyHiddenBills, saveState, syncCurated, trackHealth, writeArchive, writeJson, type HealthState } from './store.ts';
+import { archiveFiles, archiveItems, buildBriefing, byNewest, handsBehind, healthVerdict, itemChanges, plainKanjiFiles, ROUTINE_ONLY_DAYS, routineOnlyStatuses, loadState, mergeReportSources, mergeUpdates, readArchive, readJson, rebuildFromArchive, reclassify, reclassifyArchive, reclassifyBillEvents, reclassifyHiddenBills, saveState, syncCurated, trackHealth, writeArchive, writeJson, type HealthState } from './store.ts';
 import { jstDate, plainStrings } from './text.ts';
 
 /** ほかのファイルが持つコマンドの説明を、前後の改行の付け方によらず、空行1つで区切って並べる */
@@ -181,6 +181,10 @@ async function collect(opts: { only?: string[]; dryRun: boolean; enrich: boolean
   } else console.log(`  － 資料のポイント（AI）: ${ai ? '止めています' : noKey}`);
   // AIが書いた文（整形・ポイント）に部首の字が写っていても、ふつうの漢字にして残す
   items = items.map(plainStrings);
+  // 一覧は、mergeUpdates と同じ並べ方（日付の新しい順、同じ日は重要度の高い順、同じなら id の順：store.ts の byNewest）に並べ直してから、
+  // 案件・きょうの3件・書き出しに使う。AIによる整形は項目の重要度を AI の答えに変える（enrich.ts の applyEnrichment）ので、
+  // 重ねたときの並びのまま書くと、その並べ方からずれる。reclassify もこの並べ方で書き、--check は、この並びで保存した一覧と比べる
+  items = [...items].sort(byNewest);
 
   const matters = await makeMatters({
     dataDir: DATA_DIR, items, gian: state.gian, now,
@@ -348,7 +352,9 @@ function warnHandsBehind(curated: readonly UpdateItem[], bills: readonly UpdateI
 /**
  * 分類の規則を、手元の一覧と補助金の一覧に当て直す。人が書いた動き（updates/curated.json）も、一覧の中の写しへ映す。
  * きょうの3件も、作った日のままで選び直す。通信はしない。
- * check のときは書き出さず、変わるものがあれば1を返す（保存した一覧と3件が、いまの規則と人が書いた動きに合っているかを CI で確かめる）。
+ * 一覧は、collect が書くのと同じ並べ方で書く（日付の新しい順、同じ日は重要度の高い順、同じなら id の順：store.ts の byNewest）。
+ * check のときは書き出さず、変わるものがあれば1を返す（保存した一覧と3件が、いまの規則と人が書いた動きに合っているかを CI で確かめる。
+ * 一覧は、その並べ方の並びで比べる）。
  */
 function reclassifyLatest(dryRun: boolean, check: boolean): number {
   const file = join(DATA_DIR, 'updates/latest.json');
@@ -376,6 +382,14 @@ function reclassifyLatest(dryRun: boolean, check: boolean): number {
   const hand = curated ? syncCurated(r.items, curated.items, bills) : { items: r.items, changed: [], removed: [] };
   for (const i of hand.changed) console.log(`  人が書いた動きの写しを、いまの updates/curated.json の内容に   ${i.title.slice(0, 44)}`);
   for (const i of hand.removed) console.log(`  人が書いた動きの写しを外す（updates/curated.json にない）   ${i.title.slice(0, 44)}`);
+  // 一覧は、collect が書くのと同じ並べ方で書く（collect は mergeUpdates で重ね、AIの段のあとにも並べ直す。どちらも store.ts の byNewest）。当て直して重要度が
+  // 変わった項目や、日付の変わった人が書いた動きの写しを、もとの位置のまま書くと、その並べ方からずれる（同じ日付の中で、重要度の低い
+  // 項目が上に残る）。--check も、この並びで、保存した一覧と比べる（並びだけがずれていても、合っていないと知らせる）
+  const listed = [...hand.items].sort(byNewest);
+  // その並べ方で、すぐ上の項目より前に来るはずの項目（並びのずれ）。ひとつも無ければ、並びは collect と同じ
+  const lifted = hand.items.filter((i, n) => n > 0 && byNewest(hand.items[n - 1]!, i) > 0);
+  for (const i of lifted.slice(0, 40)) console.log(`  並びを、すぐ上の項目より前に（${i.date}・重要度${i.importance}）   ${i.title.slice(0, 44)}`);
+  if (lifted.length) console.log(`  一覧の並びを、collect と同じ並べ方（日付の新しい順、同じ日は重要度の高い順）にそろえます（ずれは${lifted.length}か所）。`);
   // 補助金の一覧の「採択のあとの手続き」の印も、題から付け直す
   const grantsFile = join(DATA_DIR, 'programs/jgrants.json');
   const grants = readJson<JGrantsFile | null>(grantsFile, null);
@@ -417,10 +431,10 @@ function reclassifyLatest(dryRun: boolean, check: boolean): number {
   const briefingFile = join(DATA_DIR, 'briefing.json');
   const prevBriefing = readJson<Briefing | null>(briefingFile, null);
   const asOf = new Date(prevBriefing?.generatedAt || latest.generatedAt || now.toISOString());
-  const briefing = buildBriefing(hand.items, prevBriefing, asOf);
+  const briefing = buildBriefing(listed, prevBriefing, asOf);
   const rebrief = !!prevBriefing && JSON.stringify([briefing.date, briefing.method, briefing.items]) !== JSON.stringify([prevBriefing.date, prevBriefing.method, prevBriefing.items]);
   if (rebrief) console.log('  きょうの3件（briefing.json）が、いまの決まりで選び直すと変わります。');
-  const listChanged = r.changed.length + r.removed.length + handN > 0;
+  const listChanged = r.changed.length + r.removed.length + handN + lifted.length > 0;
   const differs = listChanged || archived.length > 0 || remarked > 0 || rebrief || hiddenBills.length > 0 || billEvents.length > 0 || !!reworded?.changed.length;
   if (check) {
     // 保存した閣議案件が、ページの欄と印に合っているか（配った資料に段階や「決定」がない。決めた案件は「決定」と書き、その段階）。
@@ -432,13 +446,13 @@ function reclassifyLatest(dryRun: boolean, check: boolean): number {
       return 1;
     }
     if (curated) warnHandsBehind(curated.items, bills);
-    if (differs) console.error('  上に挙げたもの（保存した一覧・保管用ファイル・議案の記録・案件の一覧・補助金の一覧の「採択のあとの手続き」の印・きょうの3件のどれか）が、いまの分類の規則か、人が書いた動き（updates/curated.json）と合っていません（案件の説明は、人が定義した案件 matters/curated.json とも、案件の止まった印は、議案の記録 state/gian.json の審議状況とも比べます）。`node src/cli.ts reclassify` を実行して、結果をコミットしてください。');
+    if (differs) console.error('  上に挙げたもの（保存した一覧とその並び・保管用ファイル・議案の記録・案件の一覧・補助金の一覧の「採択のあとの手続き」の印・きょうの3件のどれか）が、いまの分類の規則か、人が書いた動き（updates/curated.json）と合っていません（案件の説明は、人が定義した案件 matters/curated.json とも、案件の止まった印は、議案の記録 state/gian.json の審議状況とも比べます）。`node src/cli.ts reclassify` を実行して、結果をコミットしてください。');
     else console.log(`  保存した一覧と保管用ファイルは、いまの分類の規則と合っています。${curated ? '人が書いた動きの写しも、updates/curated.json と同じです。' : ''}${prevBriefing ? 'きょうの3件も、いまの決まりで選んだものと同じです。' : ''}${matters ? '案件の一覧も、いまの書き方と決まりのとおりです。' : ''}${grants ? '補助金の一覧の「採択のあとの手続き」の印も、いまの決まりのとおりです。' : ''}`);
     return differs ? 1 : 0;
   }
   if (dryRun) { console.log('  --dry-run のため、書き出していません。'); return 0; }
   if (listChanged) {
-    writeJson(file, { generatedAt: latest.generatedAt, items: hand.items } satisfies UpdatesFile);
+    writeJson(file, { generatedAt: latest.generatedAt, items: listed } satisfies UpdatesFile);
     // 保管用ファイルに入るのは、集めた項目だけ（人が書いた動きは curated.json にある）
     if (r.changed.length) writeArchive(DATA_DIR, r.changed, now);
   }

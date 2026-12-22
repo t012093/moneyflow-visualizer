@@ -10089,7 +10089,11 @@ async function run() {
         r.head === 'この動き' && r.inPt === 1 && r.open === 1 && r.ids === 1 && r.mark >= 3 && !!r.focus && r.focus.h3 && r.focus.up && r.focus.expanded === 'true',
         r
       );
-      check(where, '#updates/動き：一覧は上から60件（うしろのほうまで描かない）。一覧のカードは開かない', r.feed === 60 && r.feedFirst === `up-${visible[0].id}` && r.feedOpen === 0, r);
+      // 一覧の1件目は、画面の並べ方（新しい日付が先、同じ日は重要度の高い順、同じなら元の順。lib/updates.ts の sortUpdates）で決まる。
+      // collect と reclassify は、保存する一覧をこの並び（collector の store.ts の byNewest。collect は AIによる整形のあとにも並べ直す）で書き、
+      // CI の reclassify --check がそれを確かめるので、保存した順の先頭とも同じになる。ここで確かめるのは画面の並べ方なので、保存した順にはよらずに求める
+      const first = visible.reduce((a, u) => (u.date > a.date || (u.date === a.date && u.importance > a.importance) ? u : a), visible[0]);
+      check(where, '#updates/動き：一覧は上から60件（うしろのほうまで描かない）。一覧のカードは開かない', r.feed === 60 && r.feedFirst === `up-${first.id}` && r.feedOpen === 0, { ...r, first: first.id });
       check(where, '#updates/動き：一覧の中の場所へは、節のリンクで（条件の形 open=…）', r.go === goHref, { go: r.go, goHref });
       // 節のリンクで、一覧の中の場所へ（そこまで出して、そこまで動かす）。「戻る」で「この動き」、もう一度「戻る」で来た画面（ホーム）
       const late = await pressWithLateFonts(page, fonts, '#v-updates .up-pt-go a', `#v-updates .feed ${anchor}`);

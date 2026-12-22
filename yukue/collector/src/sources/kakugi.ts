@@ -211,9 +211,13 @@ export function kakugiToItems(items: KakugiItem[], key: string, url: string, now
  * - 持たない項目（欄を保存する前に集め、ページを読み直せなかったもの）は、集めたときに書いた説明の1文目（HOW）から
  *   閣議での扱いを読み戻す。公布・法律案・政令の欄の言い方（「公布が決定されました」など）なら、種類や段階には触らない。
  *   説明の1文目が言う扱いは書き換えない（欄が分からないので、保存したときの扱いのままにする）。言い方だけ、いまの言い方（です・ます）にする
+ * 分野は、欄の有る無しや説明の1文目によらず、どの項目も集めたとき（kakugiToItems）と同じ1つの呼び方（themeOf に題と担当府省）で決め直す
+ * （前の決まりで発表元から付けた分野を、いまの決まりが付けないのに残さない）
  */
-export function rederiveKakugiItem(item: UpdateItem): UpdateItem {
-  if (item.enriched !== 'rules') return item;
+export function rederiveKakugiItem(given: UpdateItem): UpdateItem {
+  if (given.enriched !== 'rules') return given;
+  const theme = themeOf(given.title, given.ministry);
+  const item = theme === given.theme ? given : { ...given, theme };
   if (item.section) {
     const r = cabinetItem(item.title, item.ministry, item.section, item.mark, item.date);
     const next: UpdateItem = { ...item, type: r.type, importance: importanceOf(r.type, r.stage, item.title, item.amount, !!item.noise, r.boost) };

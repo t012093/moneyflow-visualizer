@@ -46,7 +46,7 @@ export function saveState(dataDir: string, state: CollectorState, now: Date): vo
   writeJson(join(dataDir, 'state/gian.json'), sortKeys(state.gian));
 }
 
-const byNewest = (a: UpdateItem, b: UpdateItem) => b.date.localeCompare(a.date) || b.importance - a.importance || a.id.localeCompare(b.id);
+export const byNewest = (a: UpdateItem, b: UpdateItem) => b.date.localeCompare(a.date) || b.importance - a.importance || a.id.localeCompare(b.id);
 
 /**
  * 段階や題が変わったか。変わっていれば、AIが整えた文も作り直しの対象にし、AIによる整形を試した印（enrichChecked）も外す。
@@ -535,7 +535,8 @@ function rederiveBillItem(given: UpdateItem): UpdateItem {
  * changed は作り直して中身が変わったもの、removed は一覧から外したもの。
  */
 export function reclassify(items: UpdateItem[], defs: Map<string, ClassifyDef>, opts: { twins?: boolean } = {}): { items: UpdateItem[]; changed: UpdateItem[]; removed: UpdateItem[] } {
-  const changed = new Map<string, UpdateItem>();
+  // 変わった項目は、id ではなく一覧の中の位置で覚える（同じ id の項目が2つ渡されても、変わったほうだけを返す）
+  const changedAt = new Set<number>();
   const removed: UpdateItem[] = [];
   const out: UpdateItem[] = [];
   for (const item of items) {
@@ -544,14 +545,14 @@ export function reclassify(items: UpdateItem[], defs: Map<string, ClassifyDef>, 
     if (made === item || JSON.stringify(made) === JSON.stringify(item)) { out.push(item); continue; }
     // 題か段階が変わったら、AIによる整形を試した印は外す（集め直したときと同じ。mergeUpdates）
     const next = made.enrichChecked && titleOrStageChanged(item, made) ? withoutEnrichChecked(made) : made;
-    changed.set(next.id, next);
+    changedAt.add(out.length);
     out.push(next);
   }
   // 同じ件の知らせのリンクも、いまの決まりで付け直す（linkTwins。一覧の全体を見て決めるので、月ごとの保管用ファイルでは付け直さない：reclassifyArchive）
-  if (opts.twins === false) return { items: out, changed: [...changed.values()], removed };
+  if (opts.twins === false) return { items: out, changed: out.filter((_, k) => changedAt.has(k)), removed };
+  // linkTwins は一覧の順と長さを保ち、リンクを付け直さなかった項目はそのまま返す
   const linked = linkTwins(out);
-  for (const c of linked.changed) changed.set(c.id, c);
-  return { items: linked.items, changed: linked.items.filter(i => changed.has(i.id)), removed };
+  return { items: linked.items, changed: linked.items.filter((i, k) => changedAt.has(k) || i !== out[k]), removed };
 }
 
 function again(item: UpdateItem, defs: Map<string, ClassifyDef>): UpdateItem | null {

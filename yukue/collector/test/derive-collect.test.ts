@@ -34,7 +34,7 @@ function setup(): string {
   writeFileSync(join(dir, 'updates/curated.json'), JSON.stringify({ generatedAt: '', items: [vat] } satisfies UpdatesFile));
   // 前回までの項目は、いまの分類の規則が付けるとおりの種類と重要度にしておく（collect は毎回、規則を当て直す）
   const a = item({ id: 'mof:a', title: '令和8年度補正予算（第2号）の概要', importance: 72 });
-  const b = item({ id: 'mof:b', title: '財務局の窓口の受付時間について', type: 'news', importance: 30 });
+  const b = item({ id: 'mof:b', title: '財務局の窓口の受付時間について', type: 'news', theme: 'other', importance: 30 });
   writeFileSync(join(dir, 'updates/latest.json'), JSON.stringify({ generatedAt: '', items: [vat, a, b] } satisfies UpdatesFile));
   writeFileSync(join(dir, 'matters/curated.json'), JSON.stringify({ items: [{ id: 'm:x', title: '案件', type: 'budget', theme: 'whole', steps: ['a', 'b'], cur: 0, links: [], match: { any: ['^令和8年度補正予算（第2号）'] } }] }));
   return dir;

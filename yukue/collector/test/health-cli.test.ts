@@ -292,7 +292,8 @@ test('分類の当て直し：規則で分類した収集分だけを直し、�
   assert.deepEqual(r.changed.map(i => i.id).sort(), ['soumu:a', 'soumu:c']);
   const fixed = r.items[0];
   // 委員の公募は、制度がいまどの段階かを言っていないので、段階なし（前は、分からないときの代わりに「検討」を付けていた）
-  assert.deepEqual([fixed.type, fixed.theme, fixed.stage?.label], ['system', 'local', undefined]);
+  // 分野も、題に地方の話がないので「その他」（前は、総務省の発表をみな「地方」にしていた）
+  assert.deepEqual([fixed.type, fixed.theme, fixed.stage?.label], ['system', 'other', undefined]);
   assert.equal(r.items[1], ai);
   assert.equal(r.items[2], bill);
   assert.ok(r.items[3].importance > fine.importance, '重要度も規則どおりに付け直す');
@@ -803,7 +804,7 @@ test('reclassify：きょうの3件が、いまの決まりで選び直すと変
   const items = [
     mk('soumu:a', '令和8年度補正予算（第2号）の概要'),
     mk('soumu:b', '令和8年度補正予算（第2号）の概要（別紙）'),
-    mk('soumu:c', '地方税法施行規則の見直しに関する取りまとめ'),
+    mk('soumu:c', '地方税法施行規則の一部を改正する省令の公布について'),
     mk('soumu:d', '電波利用料の改定に関する答申')
   ];
   assert.ok(items.every(i => !i.noise && i.importance >= 45), '4件とも、まとめの候補になる重要度');
