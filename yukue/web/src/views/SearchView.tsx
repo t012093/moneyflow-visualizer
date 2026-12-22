@@ -921,9 +921,9 @@ function Row({ hit, terms, today, maxYen }: { hit: SearchHit; terms: readonly st
           )}
           {!yen && hit.noYen && <span className="sx-noyen">{hit.noYen}</span>}
           {date && (
-            <time className="sx-date" dateTime={hit.date}>
+            <time className={date.wraps ? 'sx-date sx-wrap' : 'sx-date'} dateTime={hit.date}>
               {date.label && <small>{date.label}</small>}
-              <span aria-hidden="true">{date.text}</span>
+              <span aria-hidden="true">{date.wraps ? <KeepDates text={date.text} /> : date.text}</span>
               <span className="sr">{date.long}</span>
             </time>
           )}

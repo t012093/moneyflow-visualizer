@@ -57,6 +57,8 @@ export interface SearchHit {
    * last：記録のいちばん新しい出来事の日（いまの段階の日付が記録に無いとき。その段階の日として出さない：lib/updates.ts の undated）
    */
   dateRole?: 'event' | 'deadline' | 'updated' | 'last';
+  /** date が、Jグランツの補助金の記載の締切か（遠い仮の締切は、制度をさがすのカードと同じ「定めなし（…）」で出す：lib/jgrants.ts の grantUntil） */
+  grantEnd?: boolean;
   /** 行の印（なければ出さない） */
   badge?: HitBadge;
   /**

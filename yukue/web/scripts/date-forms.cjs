@@ -65,6 +65,19 @@ const deadlineLabel = (ymd, today) => {
   const n = daysBetween(today, ymd);
   return n < 0 ? null : `締切 ${dayText(ymd, today)}・${leftText(n)}`;
 };
+/** 「あとN日」を数字で別に大きく出す所の横：「締切 12月25日（金）」（時刻があれば「締切 12月25日（金）15時」） */
+const deadlineDayLabel = (ymd, today, time = '') => `締切 ${dayText(ymd, today)}${time}`;
+/**
+ * 締切の定めがないものとして扱う遠い締切か：きょうから10年より先（きょうが2026年12月17日なら、2036年12月18日から）。
+ * そう扱う締切は、Jグランツのカードで「定めなし（Jグランツの記載は2124年3月31日（金））」と書き、あと何日かを数えない
+ */
+const farDeadline = (ymd, today) => {
+  const d = partsOf(String(ymd || '').slice(0, 10));
+  const t = partsOf(today);
+  if (!d || !t) return false;
+  const key = p => p.y * 10000 + p.m * 100 + p.d;
+  return key(d) > key({ y: t.y + 10, m: t.m, d: t.d });
+};
 
 /*
  * 決まりの外の形。画面の文字（見えている文字と、読み上げの名前）にあれば、見回りが知らせる。
@@ -93,4 +106,4 @@ const RULE_BREAKS = [
  */
 const BARE_DAY = /(?<![\d年])(?:\d{4}年)?\d{1,2}月\d{1,2}日(?!（[日月火水木金土]）)/g;
 
-module.exports = { DOW, partsOf, dowOf, daysBetween, jstOf, dayText, dayCompact, ageText, collectedText, fyLabel, fyFull, leftText, deadlineLabel, RULE_BREAKS, BARE_DAY };
+module.exports = { DOW, partsOf, dowOf, daysBetween, jstOf, dayText, dayCompact, ageText, collectedText, fyLabel, fyFull, leftText, deadlineLabel, deadlineDayLabel, farDeadline, RULE_BREAKS, BARE_DAY };

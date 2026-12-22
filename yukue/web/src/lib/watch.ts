@@ -6,10 +6,10 @@
  */
 import { AUD, KIND, PREFS, isThemeId } from '../content.ts';
 import type { Audience, JGrant, Matter, Program, ThemeId, UpdateItem } from '../types.ts';
-import { dayText, daysBetween, eventDateLabel, jstDayOf, leftText, parseYmd } from './dates.ts';
+import { dayText, daysBetween, eventDateLabel, farDeadline, jstDayOf, leftText, parseYmd } from './dates.ts';
 import { cutNextText, cutoffOf, cutPastText, deadlineTime } from './find.ts';
 import { fmtYen } from './format.ts';
-import { areaParts } from './jgrants.ts';
+import { areaParts, grantUntil } from './jgrants.ts';
 import { nextWord } from './matters.ts';
 import { aiWritten, isHttps, matterStageWord, matterStepName, matterStop, type AiSpot } from './updates.ts';
 
@@ -1369,6 +1369,12 @@ export interface DeadlineTile {
   end: string;
   /** 締切の時刻（制度の受付の文に書かれていれば「17時」、無ければ ''） */
   time: string;
+  /**
+   * 締切が、締切の定めがないものとして扱う、Jグランツの遠い仮の日付か（lib/dates.ts の farDeadline）。
+   * そう扱う札は、あと何日かを言わず（left は並べる順だけに使う）、「定めなし（Jグランツの記載は…）」と書く（lib/jgrants.ts の grantUntil）。
+   * 新しくは置けないが（制度をさがすのカードにボタンが無い）、前に置いたものが、この端末に残っていることがある
+   */
+  far: boolean;
   /** まだ来ていない、締切より前に済ませる手順の期限（lib/find.ts の cutoffOf の next）。あれば date と left は、この期限のもの */
   step: { what: string; date: string; left: number } | null;
   /**
@@ -1425,6 +1431,7 @@ export function deadlineTile(index: WatchIndex, d: { key: string; title: string;
     left: step ? step.left : endLeft,
     end,
     time: p && p.deadline === end ? deadlineTime(p) : '',
+    far: !step && !cut?.passed && (c?.src === 'jgrant' || d.key.startsWith(jgrantKey(''))) && farDeadline(end, today),
     step,
     stepPast: cut?.passed ?? null,
     c,
@@ -1462,9 +1469,11 @@ export const endLabel = (d: Pick<DeadlineTile, 'end' | 'time'>, today: string): 
 /**
  * 締切の札を、文の中で言うとき（チャットの答え）。札の組（deadlineRank）、制度の受付の文（statusLine）、変化の一覧と同じ順に読む：
  * 手順の期限を過ぎて締切の前は、まずそのこと（制度の受付の文と同じことば）、次の手順の期限がまだあれば、そのあとに。
- * 手順の期限の前は、その期限を先に（「…は12月4日（金）まで（あと1日）」）。ほかは「12月15日（火）まで（あと12日）」
+ * 手順の期限の前は、その期限を先に（「…は12月4日（金）まで（あと1日）」）。ほかは「12月15日（火）まで（あと12日）」。
+ * Jグランツの遠い仮の締切は「締切の定めなし（Jグランツの記載は2124年3月31日（金））」（あと何日かは言わない）
  */
 export function deadlinePhrase(d: DeadlineTile, today: string): string {
+  if (d.far) return `締切の${grantUntil(d.end, today)}`;
   if (d.left >= 0 && d.stepPast)
     return `${cutPastText(d.stepPast, today)}。すでに依頼した人だけが、${endLabel(d, today)}まで申請できます${d.step ? `。${cutNextText(d.step, today)}です` : ''}`;
   if (d.left >= 0 && d.step) return `${cutNextText(d.step, today)}。申請の締切は${endLabel(d, today)}です`;
@@ -1647,11 +1656,11 @@ export function summarizeWatch(w: WatchState, index: WatchIndex, deps: WatchDeps
     .sort((a, b) => (a.c.date < b.c.date ? 1 : a.c.date > b.c.date ? -1 : a.i - b.i))
     .map(x => x.c);
 
-  // これからの締切（締切の札と同じ順）。手順の期限を過ぎて締切の前は、締切の日とそのこと（次の手順の期限がまだあれば、そのあとに）。
+  // これからの締切（締切の札と同じ順。締切の定めがないものとして扱うもの（far）は、これから来る日ではないので入れない）。手順の期限を過ぎて締切の前は、締切の日とそのこと（次の手順の期限がまだあれば、そのあとに）。
   // 手順の期限の前は、その期限の日と名前
   const upcoming: UpcomingRow[] = [
     ...deadlines
-      .filter(d => d.left >= 0)
+      .filter(d => d.left >= 0 && !d.far)
       .map((d): UpcomingRow => {
         const target = 'wd-' + d.key;
         if (d.stepPast) {

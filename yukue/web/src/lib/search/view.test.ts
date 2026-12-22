@@ -294,6 +294,15 @@ describe('件数・リンク・日付・棒', () => {
     expect(rowDate({ date: '2027-01-31', dateRole: 'deadline' }, '2026-12-02')).toEqual({ text: '2027年1月31日（日）・あと60日', long: '2027年1月31日（日）・あと60日', label: '締切' });
     expect(rowDate({ date: '2026-12-02', dateRole: 'deadline' }, '2026-12-02')?.text).toBe('12月2日（水）・きょうまで');
     expect(rowDate({ date: '2026-11-30', dateRole: 'deadline' }, '2026-12-02')?.text).toBe('11月30日（月）');
+    // Jグランツの記載の締切も同じ形。遠い仮の締切だけは、カードと同じ「定めなし（…）」（lib/jgrants.ts の grantUntil）で、折り返して出す
+    expect(rowDate({ date: '2027-01-31', dateRole: 'deadline', grantEnd: true }, '2026-12-02')).toEqual({ text: '2027年1月31日（日）・あと60日', long: '2027年1月31日（日）・あと60日', label: '締切' });
+    expect(rowDate({ date: '2026-11-30', dateRole: 'deadline', grantEnd: true }, '2026-12-02')?.text).toBe('11月30日（月）');
+    expect(rowDate({ date: '2042-05-07', dateRole: 'deadline', grantEnd: true }, '2026-12-02')).toEqual({
+      text: '定めなし（Jグランツの記載は2042年5月7日（水））',
+      long: '定めなし（Jグランツの記載は2042年5月7日（水））',
+      label: '締切',
+      wraps: true
+    });
     expect(rowDate({ date: '2021-03-05', dateRole: 'updated' }, '2026-12-02')?.label).toBe('更新');
     // いまの段階の日付が記録に無いとき（lib/updates.ts の undated）の、記録のいちばん新しい出来事の日
     expect(rowDate({ date: '2026-12-03', dateRole: 'last' }, '2026-12-18')).toEqual({ text: '12.03', long: '12月3日（木）', label: '最後の記録' });

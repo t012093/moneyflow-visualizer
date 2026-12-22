@@ -17,16 +17,17 @@ import { Ic, type IconName } from '../components/Icons.tsx';
 import { revealElement } from '../components/reveal.ts';
 import { NotHereLine } from '../components/States.tsx';
 import { SaveNote } from '../components/Unsaved.tsx';
-import { AiAfter, AiTag, CallChip, CallCut, KeepDates, LINE_CLASS, phraseParts, Phrases, StageMark, stepForm, stoppedStep, UNRECORDED_MARK } from '../components/UpdateBits.tsx';
+import { AiAfter, AiTag, CallChip, CallCut, KeepDates, LINE_CLASS, phraseParts, Phrases, StageMark, stepForm, stoppedStep, UNDATED_MARK, UNRECORDED_MARK } from '../components/UpdateBits.tsx';
 import { DeadlineButton, OpenPoints, THEME_SCOPE_NOTE } from '../components/WatchBits.tsx';
 import { isThemeId, typeInfo } from '../content.ts';
 import { fileStatus, type OptionalKey } from '../data/load.ts';
 import { AI_ARRANGED_TEXT, AI_MARK_TEXT } from '../lib/aiMark.ts';
 import { callProgram } from '../lib/callProgram.ts';
-import { collectedText, dayCompact, dayText, eventDateLabel, leftText, trackDate } from '../lib/dates.ts';
+import { collectedText, dayCompact, dayText, deadlineLabel, eventDateLabel, farDeadline, leftText, trackDate } from '../lib/dates.ts';
 import { cutoffOf, statusWord } from '../lib/find.ts';
 import { hasStages, isDeciding, isMoving, nextWord } from '../lib/matters.ts';
 import { prefersReducedMotion } from '../lib/hooks.ts';
+import { grantUntil } from '../lib/jgrants.ts';
 import {
   BASIS,
   CHANGE_LABEL,
@@ -78,6 +79,17 @@ const KICON: Record<ChangeKind, IconName> = { matter: 'eye', cond: 'bell', deadl
 const HIT_LIMIT = 4;
 /** 「ほかに動いている案件」に出す数 */
 const MORE_LIMIT = 8;
+/** はじめの一歩の候補を、はじめに並べる数（残りは「ほかのN件も見る」で開く） */
+const SUGGEST_LIMIT = 6;
+
+/**
+ * はじめの一歩の候補の順：次の節目の記録（Matter.next：何が、いつごろ起きるか）がある案件を先に、ないものをそのあとに（それぞれの中は、
+ * 渡された順）。成立したあと公布・施行の時期の記録が無い法律ばかりを先に並べて、これから政府案が決まる予算のように、次に起きることの
+ * 記録がある案件を隠さない。時期の目安（「例年は12月下旬」）はことばなので、日付として比べて並べることはしない
+ */
+export function suggestOrder<T extends Pick<Matter, 'next'>>(list: readonly T[]): T[] {
+  return [...list.filter(m => !!m.next), ...list.filter(m => !m.next)];
+}
 
 /** 数の小さな丸（画面の読み上げでは「N件」） */
 function Count({ n }: { n: number }) {
@@ -149,11 +161,16 @@ export function WatchView() {
     const rank = (m: Matter): number => (m.top ? 0 : isDeciding(m) ? 1 : 2);
     return list.map((m, i) => ({ m, i })).sort((a, b) => rank(a.m) - rank(b.m) || a.i - b.i).map(x => x.m);
   }, [model.matters, watchedIds, previewId]);
-  /** はじめの一歩に出す候補：top の付いた案件（無ければ、いま動いている案件から） */
+  /**
+   * はじめの一歩に出す候補：top の付いた案件（無ければ、いま動いている案件から）。次の節目の記録がある案件を先に（suggestOrder）、
+   * はじめは SUGGEST_LIMIT 件まで並べ、残りの数を「ほかのN件も見る」で言って開く
+   */
   const suggested = useMemo(() => {
     const top = moving.filter(m => m.top);
-    return (top.length ? top : moving).slice(0, 6);
+    return suggestOrder(top.length ? top : moving);
   }, [moving]);
+  const [allSuggested, setAllSuggested] = useState(false);
+  const shownSuggested = allSuggested ? suggested : suggested.slice(0, SUGGEST_LIMIT);
   const examples = useMemo(
     () => exampleConditions(model.watchIndex, today, model.themeName, st.pf, w.conds),
     [model, today, st.pf, w.conds]
@@ -220,11 +237,19 @@ export function WatchView() {
             {suggested.length > 0 && (
               <div className="w-start-g">
                 <p className="d-sub">いま動いている案件から選ぶ</p>
-                <div className="chips">
-                  {suggested.map(m => (
+                <div className="chips" id="w-sugg">
+                  {shownSuggested.map(m => (
                     <AddMatterChip key={m.id} m={m} onAdd={addMatter} />
                   ))}
                 </div>
+                {suggested.length > SUGGEST_LIMIT && (
+                  <div className="w-row-a">
+                    <button className="mini" type="button" aria-expanded={allSuggested} aria-controls="w-sugg" onClick={() => setAllSuggested(!allSuggested)}>
+                      {allSuggested ? `はじめの${SUGGEST_LIMIT}件だけにする` : `ほかの${suggested.length - SUGGEST_LIMIT}件も見る`}
+                      <Ic name="chev" />
+                    </button>
+                  </div>
+                )}
               </div>
             )}
             {examples.length > 0 && (
@@ -851,6 +876,9 @@ function StageTrack(props: { m: Matter; seen: string; today: string; onEvent: (i
                 </span>
               </>
             )}
+            {/* いまの段階の日付が記録に無いとき（成立させた議決の日が記録に無い法案。lib/updates.ts の undated）は、政策の動きの行の段階の印・
+                さがすの行と同じことば（components/UpdateBits.tsx の UNDATED_MARK）。そのあとの「最新」の日付は、いちばん新しい記録の日で、この段階の日ではない */}
+            {here && st.undated && <span className="tk-d tk-unrec">{UNDATED_MARK}</span>}
             {here && st.latest && dateButton(st.latest.idx, step, true)}
             {here && !reached && !st.latest && <span className="tk-d">いまここ</span>}
             {i === nextAt && m.next && (
@@ -1346,6 +1374,11 @@ function HitRow({ h, fresh }: { h: Hit; fresh: boolean }) {
   const c = h.c;
   const facts = c.prog && c.end ? { status: c.prog.status, deadline: c.end, cutoffs: c.prog.cutoffs } : null;
   const cut = facts ? cutoffOf(facts, today) : null;
+  // 締切は、ほかの画面の締切と同じ形（「締切 2027年1月22日（金）・あと36日」。lib/dates.ts の deadlineLabel）。
+  // Jグランツの遠い仮の締切（farDeadline）は「締切 定めなし（…）」で、あと何日かは数えず、締切のウォッチも置かない（制度をさがすのカードと同じ）
+  const far = c.src === 'jgrant' && farDeadline(c.end, today);
+  const due = far ? `締切 ${grantUntil(c.end, today)}` : deadlineLabel(c.end, today);
+  const watchable = !!c.end && c.end >= today && !far;
   return (
     <div className="whit">
       <p className="w-row-t">
@@ -1359,10 +1392,9 @@ function HitRow({ h, fresh }: { h: Hit; fresh: boolean }) {
       <p className="w-row-m">
         <span>{c.src === 'jgrant' ? 'Jグランツ' : c.kind}</span>
         {facts && cut?.passed && <span className="st">{statusWord(facts, today)}</span>}
-        {c.end && c.end >= today && (
+        {due && (
           <span>
-            {'締切 '}
-            <span className="w-nw">{dayText(c.end, today)}</span>
+            <KeepDates text={due} />
           </span>
         )}
         {c.amount && <span>{c.amount}</span>}
@@ -1374,9 +1406,9 @@ function HitRow({ h, fresh }: { h: Hit; fresh: boolean }) {
       )}
       {facts && cut?.passed && <CutPast p={facts} today={today} />}
       <p className="w-why">{h.why}</p>
-      {(c.end && c.end >= today) || c.url ? (
+      {watchable || c.url ? (
         <div className="w-row-a">
-          {c.end && c.end >= today && <DeadlineButton dkey={c.key} />}
+          {watchable && <DeadlineButton dkey={c.key} />}
           {c.url && <SrcLink link={{ name: c.urlName || '公式のページ', url: c.url }} />}
         </div>
       ) : null}
@@ -1443,7 +1475,8 @@ function StepChip({ step, today, near, withLeft = false }: { step: { what: strin
 /**
  * 締切の札。大きな数は、動く日（締切より前に済ませる手順の期限がまだなら、その期限）まであと何日か。
  * 手順の期限の前は、何がいつまでかを札（制度のカードと同じ色）で添え、締切はその下に。
- * 手順の期限を過ぎて締切の前は、「あと何日」ではなく、ひとこと（「依頼済みの人だけ」）と、制度のカードと同じ注意の文
+ * 手順の期限を過ぎて締切の前は、「あと何日」ではなく、ひとこと（「依頼済みの人だけ」）と、制度のカードと同じ注意の文。
+ * Jグランツの遠い仮の締切（lib/watch.ts の far）は、大きな数の代わりに「定めなし」、締切は制度をさがすのカードと同じ文で、近さの棒は出さない
  */
 function DeadlineRow({ d, today }: { d: DeadlineTile; today: string }) {
   const { store } = useApp();
@@ -1462,6 +1495,8 @@ function DeadlineRow({ d, today }: { d: DeadlineTile; today: string }) {
       <span className="wd-left">
         {rank === 1 && facts ? (
           <b className="wd-t">{statusWord(facts, today)}</b>
+        ) : d.far ? (
+          <b className="wd-t">定めなし</b>
         ) : d.left > 0 ? (
           <>
             <small>あと</small>
@@ -1496,10 +1531,10 @@ function DeadlineRow({ d, today }: { d: DeadlineTile; today: string }) {
           </p>
         )}
         <p className="w-row-m">
-          <span>
+          <span className={d.far ? 'wd-far' : undefined}>
             {'締切 '}
             {/* 日付と時刻は、間をあけずに（「12月15日（火）17時」。lib/watch.ts の endLabel と同じ形） */}
-            <span className="w-nw">{endLabel(d, today)}</span>
+            {d.far ? <KeepDates text={grantUntil(d.end, today) ?? ''} /> : <span className="w-nw">{endLabel(d, today)}</span>}
           </span>
           {c?.amount && <span>{c.amount}</span>}
           {c?.url && <SrcLink link={{ name: c.urlName || '公式のページ', url: c.url }} />}
@@ -1518,9 +1553,11 @@ function DeadlineRow({ d, today }: { d: DeadlineTile; today: string }) {
       >
         <Ic name="x" />
       </button>
-      <span className="wd-bar" aria-hidden="true">
-        <i style={{ width: `${bar}%` }} />
-      </span>
+      {!d.far && (
+        <span className="wd-bar" aria-hidden="true">
+          <i style={{ width: `${bar}%` }} />
+        </span>
+      )}
       {p?.apply && rank < 2 && (
         <div className="w-row-a">
           <button className="mini" type="button" onClick={() => store.startApply(p.id)}>

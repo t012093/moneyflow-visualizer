@@ -881,7 +881,10 @@ async function runOne(browser, c, size, scheme, where) {
         await idle();
         return { t: await answerText(), acts: await acts(), hash: await hash() };
       };
-      /** 「制度をさがす」で、いま見えている制度のカード（たたんだ「対象外の見込み」を除く）：名前・段階・状態（カードの札のことば）・締切の札 */
+      /**
+       * 「制度をさがす」で、いま見えている制度のカード（たたんだ「対象外の見込み」を除く）：名前・段階・状態（カードの札のことば）・締切の札。
+       * 札は「あと8日 締切 12月25日（金）15時」（大きな「あとN日」の横は「締切 日付」：docs/dates.md）。答えの行の言い方（「12月25日（金）15時まで（あと8日）」）にそろえて持つ
+       */
       const cards = async () =>
         (
           await page.$$eval('#v-find article.fd-card', as =>
@@ -892,7 +895,7 @@ async function runOne(browser, c, size, scheme, where) {
                 const st = a.querySelector('.fd-dues .st');
                 const live = due && !due.classList.contains('closed') && !due.classList.contains('past') ? due.querySelector('b') : null;
                 const word = a.classList.contains('cutpast') ? '依頼済みの人だけ' : due && due.classList.contains('closed') ? '受付終了' : due && due.classList.contains('past') ? '締切を過ぎました' : st ? st.textContent.trim() : live ? '受付中' : '';
-                return { name: a.querySelector('.prog-name').textContent.trim(), lv: (a.querySelector('.fd-lv') || { textContent: '' }).textContent.trim(), word, left: live ? live.textContent.trim() : '', day: live ? due.textContent.replace(live.textContent, '').trim() : '' };
+                return { name: a.querySelector('.prog-name').textContent.trim(), lv: (a.querySelector('.fd-lv') || { textContent: '' }).textContent.trim(), word, left: live ? live.textContent.trim() : '', day: live ? due.textContent.replace(live.textContent, '').trim().replace(/^締切\s*/, '') + 'まで' : '' };
               })
           )
         ).map(c => (c.word === '受付中' && (progs.find(p => p.name === c.name) || {}).status === 'soon' ? { ...c, word: 'これから' } : c));

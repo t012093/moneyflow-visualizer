@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { budget, program, update } from '../../test/fixtures.ts';
 import { catalog, grants, matter, matters, programs, rsIndex, rsPayees } from '../../test/searchFixtures.ts';
-import type { BudgetFile, RunReport, SourceStatus } from '../../types.ts';
+import type { BudgetFile, JGrant, RunReport, SourceStatus } from '../../types.ts';
 import { CABINET_PROMULGATION, TWIN_MARK } from '../updates.ts';
 import { budgetCorpus, datasetsCorpus, datasetUrl, heldTiles, matterHref, mattersCorpus, payeesCorpus, programsCorpus, projectsCorpus, shortWho, updatesCorpus, ymdNumber } from './corpora.ts';
 import { parseQuery, searchCorpus } from './engine.ts';
-import { hitCall, hitContext } from './view.ts';
+import { hitCall, hitContext, rowDate } from './view.ts';
 import { SEARCH_KINDS, type Corpus, type SearchHit } from './types.ts';
 
 const first = (c: Corpus, q: string): SearchHit => {
@@ -16,7 +16,7 @@ const first = (c: Corpus, q: string): SearchHit => {
 
 /** どの種類の結果も、同じ形（決まった名前の欄と、決まった型）になっているか */
 function expectUniform(hit: SearchHit): void {
-  const keys = ['kind', 'id', 'title', 'context', 'yen', 'amount', 'noYen', 'date', 'dateRole', 'badge', 'stage', 'call', 'ai', 'source', 'href', 'external', 'excerpt', 'score', 'exact'];
+  const keys = ['kind', 'id', 'title', 'context', 'yen', 'amount', 'noYen', 'date', 'dateRole', 'grantEnd', 'badge', 'stage', 'call', 'ai', 'source', 'href', 'external', 'excerpt', 'score', 'exact'];
   expect(Object.keys(hit).filter(k => !keys.includes(k))).toEqual([]);
   expect(SEARCH_KINDS).toContain(hit.kind);
   expect(typeof hit.id).toBe('string');
@@ -33,6 +33,8 @@ function expectUniform(hit: SearchHit): void {
   if (hit.amount !== undefined) expect(hit.yen !== undefined && hit.amount.num !== '' && hit.amount.unit !== '').toBe(true);
   if (hit.date !== undefined) expect(hit.date).toMatch(/^\d{4}-\d{2}-\d{2}$/);
   if (hit.date !== undefined) expect(hit.dateRole).toBeDefined();
+  // Jグランツの記載の締切という印は、締切の日付があるときだけ
+  if (hit.grantEnd !== undefined) expect([hit.dateRole, hit.date !== undefined]).toEqual(['deadline', true]);
   if (hit.badge) expect(hit.badge.text).not.toBe('');
   // 段階の印：立っているところは段階の中、着いた段階はそれより先にならない、ことばは空でない
   if (hit.stage) {
@@ -373,6 +375,24 @@ describe('結果の形（種類ごと）', () => {
     expectUniform(hit);
     expect(hit).toMatchObject({ id: 'jgrants:g-soon', context: 'Jグランツ ・ 全国', badge: { text: '受付中', tone: 'open' }, date: '2026-12-10', dateRole: 'deadline', href: '#find/g-soon', external: false });
     expect(first(programsCorpus(programs, grants), '医療機器').context).toBe('Jグランツ ・ 東京都 ・ 上限 14万円');
+  });
+
+  it('補助金：上限の額は、制度をさがすのカードと同じ額（切り上げない）。遠い仮の締切は、カードと同じ「定めなし（…）」で、あと何日かを数えない', () => {
+    // 2026年12月の記録にある形（data/programs/jgrants.json：上限 2,798,000円、締切 2124年3月31日）
+    const far: JGrant = { ...grants[0]!, id: 'g-far', title: '医療資金の保証の補助金', area: '東京都', maxAmount: 2_798_000, end: '2124-03-31' };
+    const hit = first(programsCorpus([], [far]), '医療資金');
+    expectUniform(hit);
+    expect(hit).toMatchObject({ context: 'Jグランツ ・ 東京都 ・ 上限 279.8万円', date: '2124-03-31', dateRole: 'deadline', grantEnd: true });
+    const text = '定めなし（Jグランツの記載は2124年3月31日（金））';
+    expect(rowDate(hit, '2026-12-17')).toEqual({ text, long: text, label: '締切', wraps: true });
+    // 上限額の字でも当たる（さがす字は、出す字と同じ）
+    expect(first(programsCorpus([], [far]), '279.8万円').id).toBe('jgrants:g-far');
+    // Jグランツの補助金と1行にまとめた制度：制度のデータに締切が無ければ Jグランツの記載の締切、あれば制度の締切
+    const p = { ...programs[0]!, id: 'p1', name: '医療資金の保証の制度' };
+    const merged = (deadline?: string) => first(programsCorpus([{ ...p, deadline }], [far], { grantOf: x => (x.id === 'p1' ? 'g-far' : null) }), '医療資金');
+    expect(rowDate(merged(), '2026-12-17')?.text).toBe(text);
+    expect(merged('2027-01-15').grantEnd).toBeUndefined();
+    expect(rowDate(merged('2027-01-15'), '2026-12-17')).toEqual({ text: '2027年1月15日（金）・あと29日', long: '2027年1月15日（金）・あと29日', label: '締切' });
   });
 
   it('補助金：受付の前のものは「受付前」（きょうの日付を渡したときだけ）', () => {

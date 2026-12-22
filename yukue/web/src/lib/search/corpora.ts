@@ -11,11 +11,10 @@ import { routeHref, textArg } from '../../state/route.ts';
 import type { BudgetFile, CatalogFile, JGrant, Matter, Program, RsIndexFile, RsPayeesFile, RunReport, UpdateItem } from '../../types.ts';
 import { callProgram } from '../callProgram.ts';
 import { cutNextText, cutoffOf, statusWord } from '../find.ts';
-import { amountParts, choOf } from '../format.ts';
+import { amountParts, choOf, fmtYen } from '../format.ts';
 import { areaLabel, filterJGrants } from '../jgrants.ts';
 import { aiWritten, callKind, isCallStep, isHttps, lastMarked, lastRecorded, matterAi, matterCallUpdate, matterStage, safeLinks, twinSeen, updateStage, type RowStage } from '../updates.ts';
 import { canonicalKey, programKey } from '../watch.ts';
-import { fmtYen } from '../yen.ts';
 import { makeDoc, rawField, type Corpora } from './engine.ts';
 import { W, type Corpus, type Doc, type FieldSpec, type HitBadge } from './types.ts';
 import type { SourceState } from './view.ts';
@@ -81,6 +80,12 @@ function withYen(out: HitBase, yen: number | null | undefined, none: string): Hi
   return out;
 }
 
+/** 補助の上限額（「上限 279.8万円」）。額は、制度をさがすのカードと同じ書き方（lib/format.ts の fmtYen：切り上げない）。記載がなければ '' */
+const capText = (g: Pick<JGrant, 'maxAmount'>): string => {
+  const cap = fmtYen(g.maxAmount);
+  return cap ? `上限 ${cap}` : '';
+};
+
 /** 日付を結果に入れる（形がちがうものは入れない） */
 function withDate(out: HitBase, date: string | null | undefined, role: NonNullable<HitBase['dateRole']>): HitBase {
   const d = ymdOrUndefined(date);
@@ -88,6 +93,13 @@ function withDate(out: HitBase, date: string | null | undefined, role: NonNullab
     out.date = d;
     out.dateRole = role;
   }
+  return out;
+}
+
+/** Jグランツの記載の締切を結果に入れる（書き方は、画面が描くときに、きょうの日付で決める：lib/search/view.ts の rowDate） */
+function withGrantEnd(out: HitBase, end: string | null | undefined): HitBase {
+  withDate(out, end, 'deadline');
+  if (out.dateRole === 'deadline') out.grantEnd = true;
   return out;
 }
 
@@ -312,7 +324,7 @@ export function programsCorpus(programs: readonly Program[], grants: readonly JG
     x =>
       'p' in x
         ? [x.p.name, x.g && x.g.title !== x.p.name ? x.g.title : null, x.p.kind, x.p.by, '', x.p.who, x.p.amt, x.p.amtNote]
-        : [x.g.title, null, '補助金', '', x.g.area, x.g.employees, x.g.maxAmount != null ? `上限 ${fmtYen(x.g.maxAmount)}` : '', ''],
+        : [x.g.title, null, '補助金', '', x.g.area, x.g.employees, capText(x.g), ''],
     (x, v) => makeDoc(v, 'p' in x ? PROGRAM_RANK : x.g.end ? PROGRAM_RANK / 2 - ymdNumber(x.g.end) : 0),
     x => {
       if ('p' in x) {
@@ -328,19 +340,19 @@ export function programsCorpus(programs: readonly Program[], grants: readonly JG
           href: routeHref('find', textArg(x.p.id)),
           external: false
         };
-        return withSource(withDate(out, x.p.deadline ?? x.g?.end, 'deadline'), x.p.link);
+        return withSource(x.p.deadline != null ? withDate(out, x.p.deadline, 'deadline') : withGrantEnd(out, x.g?.end), x.p.link);
       }
       const g = x.g;
       const out: HitBase = {
         kind: 'programs',
         id: `jgrants:${g.id}`,
         title: g.title,
-        context: join(['Jグランツ', areaLabel(g.area), g.maxAmount != null ? `上限 ${fmtYen(g.maxAmount)}` : '']),
+        context: join(['Jグランツ', areaLabel(g.area), capText(g)]),
         badge: today && g.start && g.start > today ? { text: '受付前', tone: 'soon' } : { text: '受付中', tone: 'open' },
         href: routeHref('find', textArg(g.id)),
         external: false
       };
-      return withSource(withDate(out, g.end, 'deadline'), { name: 'Jグランツ', url: g.url });
+      return withSource(withGrantEnd(out, g.end), { name: 'Jグランツ', url: g.url });
     }
   );
 }

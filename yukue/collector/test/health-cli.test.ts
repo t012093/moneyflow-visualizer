@@ -804,10 +804,13 @@ test('reclassify：きょうの3件が、いまの決まりで選び直すと変
   const items = [
     mk('soumu:a', '令和8年度補正予算（第2号）の概要'),
     mk('soumu:b', '令和8年度補正予算（第2号）の概要（別紙）'),
+    // 題が終わりのかっこの中だけちがう組（実際にあった組：厚生労働省、2026年12月15日）。一覧は collect と同じ並び（同じ日は重要度の高い順）
+    mk('soumu:e', '決算に関する情報（年金特別会計）'),
+    mk('soumu:f', '決算に関する情報（労働保険特別会計）'),
     mk('soumu:c', '地方税法施行規則の一部を改正する省令の公布について'),
     mk('soumu:d', '電波利用料の改定に関する答申')
   ];
-  assert.ok(items.every(i => !i.noise && i.importance >= 45), '4件とも、まとめの候補になる重要度');
+  assert.ok(items.every(i => !i.noise && i.importance >= 45), '6件とも、まとめの候補になる重要度');
   const latest: UpdatesFile = { generatedAt: '2026-11-24T22:00:00.000Z', items };
   // まとめを作ったのは、一覧を最後に書いた時刻より前（日本時間では前の日）。選び直しは、まとめを作った日のままで行う
   const asOf = new Date('2026-11-24T14:30:00.000Z');
@@ -815,6 +818,8 @@ test('reclassify：きょうの3件が、いまの決まりで選び直すと変
   assert.equal(right.date, '2026-11-24');
   assert.equal(right.items.length, 3);
   assert.equal(right.items.some(x => x.id === 'soumu:b'), false, '題がほとんど同じ2つ目は、まとめに入らない');
+  assert.equal(right.items.some(x => x.id === 'soumu:f'), false, '題が終わりのかっこの中だけちがう2つ目も、まとめに入らない');
+  assert.deepEqual(right.items.map(x => x.id), ['soumu:a', 'soumu:e', 'soumu:c'], '空いた席は、次に重要な別のことに回す');
   // 前の決まりで選んだまとめ（同じ知らせが2つ入っている）
   const ranked = [...items].sort((x, y) => y.importance - x.importance);
   const stale: Briefing = { ...right, items: ranked.slice(0, 3).map(i => ({ id: i.id, text: i.summary || i.title })) };

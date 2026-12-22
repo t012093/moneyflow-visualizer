@@ -279,3 +279,28 @@ export function deadlineLabel(deadline: string | null | undefined, today: string
   const s = untilLabel(deadline, today);
   return s ? `締切 ${s}` : null;
 }
+
+/**
+ * 「締切 12月14日（月）」（time は日のすぐあとに続ける時刻。「締切 12月15日（火）17時」）。
+ * 「あとN日」を数字として別に大きく出す所で、その横に書く形（制度のカードの締切の札、ホームの締切の行。docs/dates.md）
+ */
+export function deadlineDayLabel(deadline: string, today: string, time = ''): string {
+  return `締切 ${dayText(deadline, today)}${time}`;
+}
+
+/**
+ * 締切の定めがないものとして扱う、締切の遠さ（年）。Jグランツには、受付を続ける補助金の締切の欄に、遠い仮の日付を入れたものがある。
+ * 2026年12月の記録（data/programs/jgrants.json）の締切は、2032年12月31日までのものと、2040年12月31日（採択のあとの手続き3件）・
+ * 2042年5月7日・2124年3月31日とに分かれる。線は、その間（きょうから10年）に引く
+ */
+export const FAR_DEADLINE_YEARS = 10;
+
+/**
+ * 締切が、締切の定めがないものとして扱うほど遠いか（きょうから FAR_DEADLINE_YEARS 年より先）。
+ * そう扱う締切には、あと何日かを数えず、締切のウォッチも置かない（記録の日付は、注として添える）
+ */
+export function farDeadline(deadline: string | null | undefined, today: string): boolean {
+  const t = parseYmd(today);
+  if (!deadline || !parseYmd(deadline) || !t) return false;
+  return deadline.slice(0, 10) > `${t.y + FAR_DEADLINE_YEARS}${today.slice(4, 10)}`;
+}

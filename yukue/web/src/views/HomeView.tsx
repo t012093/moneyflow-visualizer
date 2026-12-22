@@ -15,9 +15,9 @@ import { fileStatus, type OptionalKey } from '../data/load.ts';
 import { useRunRecords, type RunRecords } from '../data/runs.ts';
 import { collectionStatus, DATA_CREDITS, groupLine, JGRANTS_PORTAL } from '../lib/about.ts';
 import { callProgram } from '../lib/callProgram.ts';
-import { collectedText, dayCompact, stampJst } from '../lib/dates.ts';
+import { collectedText, dayCompact, dayText, parseYmd, stampJst } from '../lib/dates.ts';
 import { shortSourceName } from '../lib/flowDetail.ts';
-import { amountLabel, briefHeading, briefQuestion, grantCounts, homeAgenda, projectsFigure, shareText, spendingBar, type HomeAgendaRow } from '../lib/home.ts';
+import { amountLabel, briefQuestion, briefTitle, grantCounts, homeAgenda, projectsFigure, shareText, spendingBar, type HomeAgendaRow } from '../lib/home.ts';
 import { localBoxId } from '../lib/nav.ts';
 import { count } from '../lib/projects.ts';
 import { plainSearchArg } from '../lib/search/arg.ts';
@@ -39,12 +39,20 @@ export function HomeView() {
   const { today } = useUi();
   // 収集の記録（政策の動きと補助金・事業と目録）。「このサイトについて」と同じものから、データの新しさを書く
   const records = useRunRecords(data, () => store.retryFile('run'));
+  // 集めた日時と、その古さ（政策の動き・このサイトについて・この画面の下と同じ形：lib/dates.ts の collectedText）。
+  // 何日も前のデータなら、どの幅でも最初の画面でそう分かるように、さがす欄のすぐ下に置く（320px の幅では、お金の流れの枠が最初の画面を占める）
+  const collected = collectedText(data.updates.generatedAt, today);
 
   return (
     <section className="view home" id="v-home" data-view="home">
       <header className="home-hero">
         <h1 className="home-id">国のお金と政策の動きを、ひと目で</h1>
         <HomeSearch />
+        {collected && (
+          <p className="eyebrow home-asof">
+            <KeepDates text={`更新 ${collected}`} />
+          </p>
+        )}
       </header>
       <MoneyBlock />
       <BriefBlock />
@@ -206,22 +214,20 @@ function BriefBlock() {
   const { data } = model;
   const { today } = useUi();
   const stamp = stampJst(data.updates.generatedAt);
-  const collected = collectedText(data.updates.generatedAt, today);
   // まとめが届くまでは、代わりの動きも出さない（届いたときに、押せるものが入れかわらないように）。読めなかったら、代わりの動きと、そう伝える1行
   const waiting = fileStatus(data, 'briefing').state === 'waiting';
   const tops = useMemo(() => (waiting ? [] : resolveBriefing(data.briefing, model.updates).slice(0, 3)), [waiting, data.briefing, model.updates]);
   const sources = tops.reduce((n, t) => n + safeLinks(t.update.links).length, 0);
-  // まとめの日（無ければ、動きを集めた日）。きょうのものでなければ「きょうの動き」とは言わない（AIに聞く質問も、同じ言い方で）
-  const heading = briefHeading(data.briefing?.date ?? stamp?.ymd, today);
+  // 見出しは、並ぶ動きの日で決める（lib/home.ts の briefTitle）。みな同じ日ならその日の言い方、いくつかの日にまたがれば「最新の動き」で、
+  // 行ごとにその動きの日を出す（ほかの日の動きを「きょう」「きのう」と呼ばない）。並ぶ動きが無ければ、まとめの日（無ければ、動きを集めた日）。
+  // AIに聞く質問も、同じ言い方で
+  const { heading, rowDates } = briefTitle(tops.map(t => t.update.date), data.briefing?.date ?? stamp?.ymd, today);
   return (
     <section className="brief" aria-labelledby="homeBriefH">
       <div className="brief-h">
         <h2 className="sec-h" id="homeBriefH">
           {heading}
         </h2>
-        {/* 集めた日時と、その古さ（政策の動き・このサイトについて・この画面の下と同じ形：lib/dates.ts の collectedText）。
-            何日も前のデータなら、最初の画面で、そう分かる */}
-        <p className="eyebrow">{collected && <KeepDates text={`更新 ${collected}`} />}</p>
       </div>
       <div className="brief-list">
         {/* AIが書いた文は、文のすぐ下の1行の頭に「AI要約」の札（文は2行で切るので、札は文の中に置かない。行全体がボタンなので、札はリンクにせず、
@@ -235,7 +241,7 @@ function BriefBlock() {
             <span className="brief-m">
               {ai && <AiTag />}
               <RowStage u={u} today={today} />
-              <KeepDates text={metaLine([typeInfo(u.type).n, u.ministry])} />
+              <KeepDates text={metaLine([rowDates && parseYmd(u.date) ? dayText(u.date, today) : null, typeInfo(u.type).n, u.ministry])} />
             </span>
           </button>
         ))}
@@ -593,7 +599,9 @@ function Freshness({ records, today }: { records: RunRecords; today: string }) {
         {status.groups.map(g => (
           <li key={g.key}>
             <b>{g.label}</b>
-            <span>{groupLine(g, today)}</span>
+            <span>
+              <KeepDates text={groupLine(g, today)} />
+            </span>
             {(g.state === 'failed' || g.state === 'absent') && retryOf[g.key] && (
               <button className="lnk" type="button" onClick={retryOf[g.key]}>
                 もう一度読み込む

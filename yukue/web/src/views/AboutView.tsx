@@ -12,7 +12,7 @@ import { type MouseEvent, type ReactNode } from 'react';
 import { NewTab, SrcLink, SrcLinks } from '../components/Bits.tsx';
 import { showAboutSection } from '../components/aboutSection.ts';
 import { Ic } from '../components/Icons.tsx';
-import { AiTag } from '../components/UpdateBits.tsx';
+import { AiTag, KeepDates } from '../components/UpdateBits.tsx';
 import { AI_PROFILE_LOCAL, AI_PROFILE_NONE, AI_PROFILE_RULE, FETCH_KIND, LAW_LINKS, LAW_NOTE, PRIVACY_LINKS } from '../content.ts';
 import { FileNote, fileNames, fileUnsure, fileWaits } from '../components/FileNote.tsx';
 import { DATA_FILES, fileStatus, OPTIONAL_KEYS } from '../data/load.ts';
@@ -261,7 +261,12 @@ function SourceCard(props: {
         </p>
       )}
       <p className="src-what">{props.what}</p>
-      {meta.length > 0 && <p className="src-meta">{meta.join(' ・ ')}</p>}
+      {/* 日付と時刻と古さ（「12月17日（木）4:30」）は、狭い画面でも途中で折らない（ホーム・政策の動きと同じ KeepDates） */}
+      {meta.length > 0 && (
+        <p className="src-meta">
+          <KeepDates text={meta.join(' ・ ')} />
+        </p>
+      )}
       {props.link && <SrcLink link={props.link} />}
       {props.inner && (
         <a className="lnk src-in" href={props.inner.href}>
@@ -381,7 +386,9 @@ function SourcesSection({ records, today }: { records: RunRecords; today: string
               {status.groups.map(g => (
                 <li key={g.key} data-state={g.state}>
                   <b>{g.label}</b>
-                  <span>{groupLine(g, today)}</span>
+                  <span>
+                    <KeepDates text={groupLine(g, today)} />
+                  </span>
                   {(g.state === 'failed' || g.state === 'absent') && retryOf[g.key] && (
                     <button className="lnk" type="button" onClick={retryOf[g.key]}>
                       もう一度読み込む

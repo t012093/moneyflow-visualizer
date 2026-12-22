@@ -156,8 +156,38 @@ export interface CollectionGroup {
   sources: number;
   /** 直近の記録で取れなかった情報源の数 */
   failing: number;
-  /** 最後に取れた日時（ISO）。どれからも取れていなければ null */
+  /**
+   * この記録のデータを、いつまでに集めたと言える日時（ISO。groupAsOf）：直近の記録で取れた情報源（と、手で取り込む情報源）の、
+   * 取れた日時のうち、いちばん古いもの。どれからも取れていなければ null
+   */
   lastOk: string | null;
+}
+
+/**
+ * 記録の一行に書く日時（ISO）：直近の記録で取れた情報源の、取れた日時（手で取り込む情報源は、取れた・失敗にかかわらず、最後に取り込んだ日時）の
+ * うち、いちばん古いもの。
+ * 1つの記録に、取り込んだ日のちがう情報源があっても（事業と支出先は手で12月3日、データの目録は12月14日）、新しいほうの日で記録の全体を
+ * 新しく見せない。取れなかった情報源は、一行の「（Nつは取れませんでした）」で言う（その最後に取れた日時は、情報源ごとの表）。
+ * 取れた情報源が無ければ、取れなかった情報源の最後に取れた日時のうち、いちばん新しいもの。どれも無ければ null
+ */
+export function groupAsOf(sources: readonly SourceStatus[]): string | null {
+  // 手で取り込む情報源は、取れた・失敗にかかわらず、最後に取り込んだ日時（manualText と同じ）のデータを載せている
+  const read = sources.filter(s => s.ok || isManual(s)).map(s => (isManual(s) ? (s.lastOk ?? (s.ok ? s.checkedAt : undefined)) : (s.checkedAt ?? s.lastOk)));
+  return oldestIso(read) ?? latestIso(sources.map(s => s.lastOk));
+}
+
+/** いちばん古い日時（ISO の文字列どうしをくらべる。読めない日時は数えない）。なければ null */
+export function oldestIso(values: readonly (string | null | undefined)[]): string | null {
+  let best: string | null = null;
+  let bestMs = Infinity;
+  for (const v of values) {
+    const ms = v ? Date.parse(v) : NaN;
+    if (Number.isFinite(ms) && ms < bestMs) {
+      best = v ?? null;
+      bestMs = ms;
+    }
+  }
+  return best;
 }
 
 export interface CollectionStatus {
@@ -179,7 +209,7 @@ export function collectionStatus(updates: RunRecord, datasets: RunRecord): Colle
     const r = records[key];
     const list = r.state === 'ready' ? (r.report?.sources ?? []) : [];
     const o = sourceOverview([list]);
-    return { key, label, state: r.state === 'ready' && !r.report ? 'failed' : r.state, sources: o.sources, failing: o.failing, lastOk: o.lastOk };
+    return { key, label, state: r.state === 'ready' && !r.report ? 'failed' : r.state, sources: o.sources, failing: o.failing, lastOk: groupAsOf(list) };
   });
   const all = sourceOverview(COLLECTION_GROUPS.map(({ key }) => (records[key].state === 'ready' ? records[key].report?.sources : null)));
   return {

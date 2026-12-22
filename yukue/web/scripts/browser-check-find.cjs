@@ -55,7 +55,7 @@
  *     合う制度の一覧と同じ並び。320・360px で、設定の行の要約は項目の途中で折り返さない
  *   ・「この補助金」の「制度のくわしい内容を見る」→ 制度のカード →「戻る」で、フォーカスがページの本体に落ちない。
  *     320・390px・設定ありで、読み込み直したとき・アドレスで来たとき、押してある表示の札は、横に送る行の中に見えている
- * そのほか：ほかの幅（320・600・760・919・920・1180px）でのはみ出し、動きを減らす設定。
+ * そのほか：ほかの幅（320・600・760・919・920・1180px）でのはみ出し（受付中の補助金の一覧では、欄の名前が途中で折れないことも）、動きを減らす設定。
  * 測るのは、サイトの書体が入った状態（scripts/lib/faces.cjs）。代わりの書体（書体のスタイルシートを空で答える）でも、
  * 320px と 1440px で、はみ出しと選択欄の文字をもう一度見る。
  */
@@ -1440,6 +1440,11 @@ async function run() {
         const jc = (await count(card))
           ? {
               st: flat(await text(`${card} .prog-top .st`)),
+              // 締切は「締切」の欄だけが言う（受付の札は状態だけ：docs/dates.md）
+              due: await page.locator(card).evaluate(el => {
+                const row = [...el.querySelectorAll('.prog-dl > div')].find(d => (d.querySelector('dt') || {}).textContent === '締切');
+                return row ? row.querySelector('dd').textContent.replace(/\s+/g, '') : '';
+              }),
               held: await page.locator(card).evaluate(el => el.classList.contains('held')),
               cut: (await count(`${card} .fd-cut`)) ? flat(await text(`${card} .fd-cut`)) : '',
               past: (await count(`${card} .fd-cutpast`)) ? flat(await text(`${card} .fd-cutpast`)) : '',
@@ -1456,7 +1461,8 @@ async function run() {
               got.inList === 1 &&
               !!jc &&
               jc.held &&
-              jc.st === flat(`依頼済みの人だけ ・ ${md(p0.deadline)}まで`) &&
+              jc.st === '依頼済みの人だけ' &&
+              jc.due.startsWith(md(p0.deadline)) &&
               jc.past === progPast &&
               jc.past === flat(`${cut0.what}は${md(cut0.date)}で締め切られました。すでに依頼した人だけが申請できます。`) &&
               jc.cut === '' &&
@@ -1468,7 +1474,7 @@ async function run() {
           check(
             where,
             `Jグランツの同じ補助金（${jgTied.id}）：期限の前は受付中の一覧に入り、制度のカードと同じ期限の札と、制度のカードへのリンク`,
-            got.status === `${n}件` && got.inList === 1 && !!jc && !jc.held && jc.st.startsWith('受付中') && jc.cut === progCut && jc.cut !== '' && jc.past === '' && jc.link === 1,
+            got.status === `${n}件` && got.inList === 1 && !!jc && !jc.held && jc.st === '受付中' && jc.due.startsWith(md(p0.deadline)) && jc.cut === progCut && jc.cut !== '' && jc.past === '' && jc.link === 1,
             { got, jc, progCut }
           );
           if (scheme === 'light' && SHOTS) await shotEl('clock-jg-cut', card);
@@ -2594,6 +2600,21 @@ async function run() {
       const out = await outside(page, '#v-apply');
       check(where, '横にはみ出さない：下書き', m <= 0 && out.length === 0, { m, out });
     }
+    // 受付中の補助金（Jグランツ）の一覧：はみ出さず、欄の名前（「地域」）が1字ずつ縦に割れない（狭い画面では、名前ではなく、えらぶ欄が縮む）
+    await go(page, 'find');
+    await page.click('#v-find .seg button:has-text("受付中の補助金（Jグランツ）")');
+    await page.waitForSelector('#v-find #jgArea', { timeout: 8000 });
+    const jgOver = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+    const jgOut = await outside(page, '#v-find');
+    check(where, '横にはみ出さない：受付中の補助金（Jグランツ）', jgOver <= 0 && jgOut.length === 0, { jgOver, jgOut });
+    const names = await page.locator('#v-find .ctrl-g > .ctrl-l').evaluateAll(els =>
+      els.map(el => {
+        const r = document.createRange();
+        r.selectNodeContents(el);
+        return { name: el.textContent, lines: new Set([...r.getClientRects()].map(b => Math.round(b.top))).size };
+      })
+    );
+    check(where, '受付中の補助金（Jグランツ）：欄の名前（「地域」）が、途中で折れない', names.length > 0 && names.every(n => n.lines === 1), names);
     await context.close();
     check(where, 'コンソールのエラー・警告がない', errors.length === 0, errors);
   }

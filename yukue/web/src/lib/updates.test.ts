@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { matter, program, update } from '../test/fixtures.ts';
 import type { CalendarEntry, JGrant, Matter, Program, UpdateItem } from '../types.ts';
 import { callProgram, grantProgram } from './callProgram.ts';
-import { areaLabel, areaParts, filterJGrants, isListedGrant, jgrantAreas, jgrantPhase, jgrantProcedureCount, jgrantStatus } from './jgrants.ts';
+import { areaLabel, areaParts, filterJGrants, grantUntil, isListedGrant, jgrantAreas, jgrantPhase, jgrantProcedureCount, jgrantStatus } from './jgrants.ts';
 import {
   AI_MARK_TEXT,
   aiWritten,
@@ -287,11 +287,25 @@ describe('Jグランツの受付中の補助金', () => {
     expect(ids(filterJGrants(list, { query: '補助金', area: '大阪府' }, '2026-11-24'))).toEqual([]);
   });
 
-  it('受付の状態', () => {
-    expect(jgrantStatus(list[0]!, '2026-11-24')).toEqual({ cls: 'open', text: '受付中 ・ 12月20日（日）まで' });
+  it('受付の状態：札は状態だけを言う（締切は、カードの「締切」の欄だけが言う）。受付前だけは、いつ始まるかを添える', () => {
+    expect(jgrantStatus(list[0]!, '2026-11-24')).toEqual({ cls: 'open', text: '受付中' });
     expect(jgrantStatus(list[2]!, '2026-11-24')).toEqual({ cls: 'open', text: '受付中' });
     expect(jgrantStatus(list[5]!, '2026-11-24')).toEqual({ cls: 'soon', text: '受付前 ・ 12月1日（火）から' });
-    expect(jgrantStatus(g({ id: 'far', end: '2027-01-31' }), '2026-11-24')).toEqual({ cls: 'open', text: '受付中 ・ 2027年1月31日（日）まで' });
+    expect(jgrantStatus(g({ id: 'far', end: '2027-01-31' }), '2026-11-24')).toEqual({ cls: 'open', text: '受付中' });
+  });
+
+  it('締切の書き方（grantUntil）：日付と残りの日数。きょうから10年より先の仮の締切は「定めなし」と記載の日付で、あと何日かを数えない', () => {
+    const today = '2026-12-17';
+    expect(grantUntil('2026-12-25', today)).toBe('12月25日（金）・あと8日');
+    expect(grantUntil('2027-01-22', today)).toBe('2027年1月22日（金）・あと36日');
+    expect(grantUntil('2026-12-17', today)).toBe('12月17日（木）・きょうまで');
+    // 2026年12月の記録にある、遠い仮の締切（data/programs/jgrants.json）
+    expect(grantUntil('2124-03-31', today)).toBe('定めなし（Jグランツの記載は2124年3月31日（金））');
+    expect(grantUntil('2042-05-07', today)).toBe('定めなし（Jグランツの記載は2042年5月7日（水））');
+    // 過ぎた締切・締切の無いもの・日付として読めないものは null
+    expect(grantUntil('2026-12-16', today)).toBeNull();
+    expect(grantUntil(null, today)).toBeNull();
+    expect(grantUntil('12月中', today)).toBeNull();
   });
 
   it('採択のあとの手続き・練習用の窓口（procedure）は、受付中として並べず、数えない。締切を過ぎていないものの数だけを言う', () => {
@@ -354,9 +368,9 @@ describe('Jグランツの受付中の補助金', () => {
     });
 
     it('札のことばは、制度のカードと同じ（lib/find.ts の statusWord）', () => {
-      expect(jgrantStatus(grant, '2026-12-05', progOf(grant))).toEqual({ cls: 'held', text: '依頼済みの人だけ ・ 12月15日（火）まで' });
-      expect(jgrantStatus(grant, '2026-12-04', progOf(grant))).toEqual({ cls: 'open', text: '受付中 ・ 12月15日（火）まで' });
-      expect(jgrantStatus(lookalike, '2026-12-05', progOf(lookalike))).toEqual({ cls: 'open', text: '受付中 ・ 12月15日（火）まで' });
+      expect(jgrantStatus(grant, '2026-12-05', progOf(grant))).toEqual({ cls: 'held', text: '依頼済みの人だけ' });
+      expect(jgrantStatus(grant, '2026-12-04', progOf(grant))).toEqual({ cls: 'open', text: '受付中' });
+      expect(jgrantStatus(lookalike, '2026-12-05', progOf(lookalike))).toEqual({ cls: 'open', text: '受付中' });
       // 制度のデータが受付を終えたと言うときは、Jグランツの締切の前でも、制度のカードと同じ「受付終了」
       expect(jgrantStatus(grant, '2026-12-05', { ...prog, status: 'closed' })).toEqual({ cls: 'held', text: '受付終了' });
     });

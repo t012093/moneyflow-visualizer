@@ -8,7 +8,7 @@
  */
 import { PREFS } from '../content.ts';
 import type { JGrant, Program } from '../types.ts';
-import { dayText } from './dates.ts';
+import { dayText, farDeadline, untilLabel } from './dates.ts';
 import { isCutPast, isOver, statusWord } from './find.ts';
 import { normalizeText } from './updates.ts';
 
@@ -112,13 +112,24 @@ export function filterJGrants(items: readonly JGrant[], f: JGrantFilter, today: 
 
 /**
  * 受付の状態（右上の丸い印に出す。一覧に並ぶ、受付中と受付前のもの。prog は同じ公募の、人が確かめた制度）。
+ * 状態だけを言い、締切は書かない（締切は、同じカードの「締切」の欄だけが言う：grantUntil。1枚のカードに、締切を2つの形で書かない）。
+ * 受付前だけは、いつ始まるかを添える（「受付前 ・ 12月1日（火）から」。始まる日は、カードのほかの所に無い）。
  * 制度の手順の期限を過ぎたもの（held）は、制度のカードと同じことば（lib/find.ts の statusWord：「依頼済みの人だけ」）。
  * 制度のデータが受付を終えたと言うもの（Jグランツの締切はまだ先で、一覧には並ぶ）も、制度のカードと同じことば（「受付終了」）
  */
 export function jgrantStatus(g: JGrant, today: string, prog?: GrantProgram | null): { cls: 'open' | 'soon' | 'held'; text: string } {
   const phase = jgrantPhase(g, today, prog);
-  if (phase === 'held' && prog) return { cls: 'held', text: g.end ? `${statusWord(prog, today)} ・ ${dayText(g.end, today)}まで` : statusWord(prog, today) };
-  if (phase === 'closed' && prog) return { cls: 'held', text: statusWord(prog, today) };
+  if ((phase === 'held' || phase === 'closed') && prog) return { cls: 'held', text: statusWord(prog, today) };
   if (phase === 'soon' && g.start) return { cls: 'soon', text: `受付前 ・ ${dayText(g.start, today)}から` };
-  return { cls: 'open', text: g.end ? `受付中 ・ ${dayText(g.end, today)}まで` : '受付中' };
+  return { cls: 'open', text: '受付中' };
+}
+
+/**
+ * Jグランツの記載の締切を、呼び名「締切」のあとに書く形（制度をさがすのカードの「締切」の欄、さがすの行、ウォッチの行。どれもこれだけを使う）：
+ * 「12月21日（月）・あと16日」（lib/dates.ts の untilLabel）。
+ * 遠い仮の締切（lib/dates.ts の farDeadline）は、締切の定めがないものとして扱う：「定めなし（Jグランツの記載は2124年3月31日（金））」。
+ * あと何日かは数えず、記載の日付は、記載のもとを名指して添える。過ぎた締切と、日付として読めないものは null
+ */
+export function grantUntil(end: string | null | undefined, today: string): string | null {
+  return end && farDeadline(end, today) ? `定めなし（Jグランツの記載は${dayText(end, today)}）` : untilLabel(end, today);
 }

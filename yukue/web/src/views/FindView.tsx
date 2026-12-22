@@ -8,17 +8,18 @@ import { Chip, Seg } from '../components/Bits.tsx';
 import { FileNote, fileUnsure, LoadFailed } from '../components/FileNote.tsx';
 import { AskLinks, CheckLegend, CutChip, CutPast, LevelFilter, OfficialLink, PresetButtons, ProgramCard } from '../components/FindBits.tsx';
 import { Ic } from '../components/Icons.tsx';
+import { KeepDates } from '../components/KeepDates.tsx';
 import { NoResults, NotHereLine } from '../components/States.tsx';
 import { SaveNote } from '../components/Unsaved.tsx';
 import { DeadlineButton } from '../components/WatchBits.tsx';
 import { AUD, LV, PAGE_SIZE, type AudId } from '../content.ts';
 import { dataName } from '../lib/about.ts';
 import { grantProgram } from '../lib/callProgram.ts';
-import { collectedText, untilLabel } from '../lib/dates.ts';
+import { collectedText, farDeadline } from '../lib/dates.ts';
 import { askFields, levelCounts, orderMatches, programsFor } from '../lib/find.ts';
 import { fmtYen } from '../lib/format.ts';
 import { useMediaQuery } from '../lib/hooks.ts';
-import { areaLabel, filterJGrants, isListedGrant, jgrantAreas, jgrantProcedureCount, jgrantStatus } from '../lib/jgrants.ts';
+import { areaLabel, filterJGrants, grantUntil, isListedGrant, jgrantAreas, jgrantProcedureCount, jgrantStatus } from '../lib/jgrants.ts';
 import { matchPrograms, type ProgramMatch } from '../lib/match.ts';
 import { profileSummary } from '../lib/profile.ts';
 import { jgrantsState } from '../lib/jgrantsFile.ts';
@@ -185,9 +186,12 @@ function MatchList({ matches, today }: { matches: readonly ProgramMatch[]; today
  * 付かない）に、このカードへフォーカスを移す（スクロールは動かさない）
  */
 function JGrantCard({ g, today, prog, anchor = true, here = false }: { g: JGrant; today: string; prog: Program | null; anchor?: boolean; here?: boolean }) {
+  // 遠い仮の締切（lib/dates.ts の farDeadline）は、締切の定めがないものとして扱う：「締切」の欄は「定めなし」と記載の日付
+  // （あと何日かは数えない。lib/jgrants.ts の grantUntil）、締切のウォッチも置かない
+  const far = farDeadline(g.end, today);
   const status = jgrantStatus(g, today, prog);
   const amount = fmtYen(g.maxAmount);
-  const until = untilLabel(g.end, today);
+  const until = grantUntil(g.end, today);
   const area = areaLabel(g.area);
   // 読み上げで、どの補助金のカード・ボタン・リンクかが分かるように、補助金の名前を添える（制度のカードと同じ）
   const uid = useId();
@@ -232,7 +236,7 @@ function JGrantCard({ g, today, prog, anchor = true, here = false }: { g: JGrant
         </div>
         <div>
           <dt>締切</dt>
-          <dd>{until ?? '記載なし'}</dd>
+          <dd>{until ? <KeepDates text={until} /> : '記載なし'}</dd>
         </div>
         {g.employees && (
           <div>
@@ -242,7 +246,7 @@ function JGrantCard({ g, today, prog, anchor = true, here = false }: { g: JGrant
         )}
       </dl>
       <div className="prog-act">
-        {g.end && g.end >= today && <DeadlineButton dkey={jgrantKey(g.id)} name={nameId} />}
+        {g.end && g.end >= today && !far && <DeadlineButton dkey={jgrantKey(g.id)} name={nameId} />}
         <OfficialLink link={{ name: 'Jグランツ', url: g.url }} name={nameId} />
       </div>
     </article>

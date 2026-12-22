@@ -217,9 +217,14 @@ const stopOf = m => {
 /** 画面と同じ決まり：動いている（最後の段階の前で、審議が止まっていない）案件か */
 const isMovingMatter = m => m.cur < m.steps.length - 1 && !stopOf(m);
 
-/** matters.json の、はじめの一歩に出す候補（top の付いた、動いている案件。6件まで） */
-function fileTopIds(file) {
-  return file.items.filter(m => m.top && isMovingMatter(m)).slice(0, 6).map(m => m.id);
+/**
+ * matters.json の、はじめの一歩に出す候補（top の付いた、動いている案件）。次の節目の記録（next）があるものを先に、ないものをそのあとに
+ * （それぞれの中はファイルの順。画面の views/WatchView.tsx の suggestOrder）。all が無ければ、はじめに並ぶ6件まで
+ */
+function fileTopIds(file, all) {
+  const top = file.items.filter(m => m.top && isMovingMatter(m));
+  const order = [...top.filter(m => !!m.next), ...top.filter(m => !m.next)].map(m => m.id);
+  return all ? order : order.slice(0, 6);
 }
 
 /**
@@ -270,21 +275,18 @@ const heldOf = datasets => {
   return rs.ok ? { projects: rs.fetched, payees: null } : null;
 };
 /**
- * 収集の記録ごとの「最後に取れた日時」の書き方（ホームの「データの新しさ」と「このサイトについて」の直近の収集。lib/about.ts の agoText と同じ）。
- * 取れた情報源は確認した日時、取れなかった情報源は最後に取れた日時の、いちばん新しいもの。「12月3日 5:33（きょう）」
+ * 収集の記録ごとの「いつまでに集めたか」の書き方（ホームの「データの新しさ」と「このサイトについて」の直近の収集。lib/about.ts の groupAsOf と同じ決まり）。
+ * 取れた情報源（取れた日時は確認した日時）と、手で取り込む情報源（最後に取り込んだ日時）の、いちばん古いもの。1つの記録に、取り込んだ日のちがう
+ * 情報源があっても、新しいほうの日で記録の全体を新しく見せない。どれからも取れていなければ、最後に取れた日時の、いちばん新しいもの。「12月3日（木）5:33（きょう）」
  */
 const groupAt = (sources, today) => {
-  let best = null;
-  let bestMs = -Infinity;
-  for (const s of sources) {
-    const v = s.ok ? s.checkedAt || s.lastOk : s.lastOk;
-    const ms = v ? Date.parse(v) : NaN;
-    if (ms > bestMs) {
-      best = v;
-      bestMs = ms;
-    }
-  }
-  return best ? agoAt(best, today) : null;
+  const valid = v => !!v && Number.isFinite(Date.parse(v));
+  const read = sources
+    .filter(s => s.ok || s.refresh === 'manual')
+    .map(s => (s.refresh === 'manual' ? s.lastOk || (s.ok ? s.checkedAt : null) : s.checkedAt || s.lastOk))
+    .filter(valid);
+  const pick = read.length ? read.reduce((a, b) => (Date.parse(b) < Date.parse(a) ? b : a)) : sources.map(s => s.lastOk).filter(valid).reduce((a, b) => (a && Date.parse(a) >= Date.parse(b) ? a : b), null);
+  return pick ? agoAt(pick, today) : null;
 };
 /** 集めた日時の書き方（lib/dates.ts の collectedText と同じ決まり。docs/dates.md）。「12月3日（木）5:33（きょう）」 */
 const agoAt = (iso, today) => forms.collectedText(iso, today);
@@ -856,19 +858,52 @@ async function run() {
         check(where, 'ホーム：前年度からの増減は、正確な金額から', !!chg && chg.startsWith('前年度から' + (up ? '+' : '−')) && chg.endsWith(`（${up ? '+' : '−'}${rate.replace('-', '')}%）`), chg);
       } else check(where, 'ホーム：正確な金額がなければ、増減を出さない', chg === null, chg);
       const stamp = jst(data.updates.generatedAt);
-      const eyebrow = await text('.brief .eyebrow');
+      const eyebrow = (await count('#v-home .home-hero .home-asof')) ? await text('#v-home .home-hero .home-asof') : null;
       // 集めた日時は、ほかの画面と同じ形で、古さつき（「更新 12月5日（土）7:05（きょう）」：docs/dates.md）
       check(where, '更新の日時は日本時間', eyebrow === `更新 ${agoAt(data.updates.generatedAt, today)}`, { eyebrow, stamp });
+      // データの古さは、どの幅でも最初の画面に（上の段の、さがす欄のすぐ下。スマホの幅で、まとめの上に1行だけ置き、下の「データの新しさ」まで行かなくても読める）
+      {
+        const at = await page.evaluate(() => {
+          const el = document.querySelector('#v-home .home-hero .home-asof');
+          if (!el) return null;
+          const r = el.getBoundingClientRect();
+          // 日付・時刻・古さのまとまり（KeepDates の .up-nw）が、2行に分かれていないか
+          const split = [...el.querySelectorAll('.up-nw')].filter(n => new Set([...n.getClientRects()].map(x => Math.round(x.top))).size > 1).map(n => n.textContent);
+          return { top: Math.round(r.top + window.scrollY), bottom: Math.round(r.bottom + window.scrollY), vh: window.innerHeight, spans: el.querySelectorAll('.up-nw').length, split, inBrief: !!el.closest('.brief') };
+        });
+        check(where, 'ホーム：データの古さ（更新の日時）は、上の段に1つ。最初の画面に入り、日付の途中で折れない', !!at && at.bottom <= at.vh && !at.inBrief && at.spans > 0 && at.split.length === 0 && (await count('#v-home .brief .eyebrow')) === 0, at);
+      }
       const ids = new Set(data.updates.items.map(u => u.id));
       const briefExpected = data.briefing ? [...new Set(data.briefing.items.map(i => i.id).filter(id => ids.has(id)))].slice(0, 3).length : 0;
       const briefShown = await count('.brief-item');
       check(where, '動きのまとめは briefing.json から（3件まで）', briefExpected ? briefShown === briefExpected : briefShown <= 3, { briefShown, briefExpected });
-      // 見出しは、まとめの日で（きょうのものでなければ「きょうの動き」とは言わない）
+      // 見出しは、並ぶ動きの日で（lib/home.ts の briefTitle と同じ決まり）。みな同じ日ならその日の言い方（きょうのものでなければ「きょうの動き」とは言わない）、
+      // いくつかの日にまたがれば「最新の動き」で、行ごとにその動きの日。並ぶ動きが無ければ、まとめの日（無ければ、動きを集めた日）
       {
-        const bd = (data.briefing && data.briefing.date) || stamp.ymd;
-        const n = daysUntil(bd, today);
-        const want = n <= 0 ? 'きょうの動き' : n === 1 ? 'きのうの動き' : `${forms.dayText(bd, today)}の動き`;
-        check(where, 'ホーム：動きのまとめの見出しは、まとめの日で', (await text('#homeBriefH')) === want, { got: await text('#homeBriefH'), want });
+        const upOf = new Map(data.updates.items.map(u => [u.id, u]));
+        const shownUps = data.briefing ? [...new Set(data.briefing.items.map(i => i.id).filter(id => upOf.has(id)))].slice(0, 3).map(id => upOf.get(id)) : null;
+        const dayWord = d => {
+          const n = daysUntil(d, today);
+          return n <= 0 ? 'きょうの動き' : n === 1 ? 'きのうの動き' : `${forms.dayText(d, today)}の動き`;
+        };
+        const got = await text('#homeBriefH');
+        if (shownUps && shownUps.length) {
+          const days = new Set(shownUps.map(u => (/^\d{4}-\d{2}-\d{2}/.test(u.date || '') ? u.date.slice(0, 10) : '')));
+          const [only] = days;
+          const many = !(days.size === 1 && only);
+          const want = many ? '最新の動き' : dayWord(only);
+          const metas = await page.locator('#v-home .brief-item .brief-m').allInnerTexts();
+          const dated = metas.map((m, i) => !!shownUps[i] && /^\d{4}-\d{2}-\d{2}/.test(shownUps[i].date || '') && m.includes(forms.dayText(shownUps[i].date, today)));
+          check(
+            where,
+            `ホーム：動きのまとめの見出しは、並ぶ動きの日で（${many ? 'いくつかの日にまたがるので「最新の動き」、行ごとにその日' : 'みな同じ日'}）`,
+            got === want && (many ? dated.every(Boolean) : dated.every(x => !x)),
+            { got, want, days: [...days], metas }
+          );
+        } else {
+          const bd = (data.briefing && data.briefing.date) || stamp.ymd;
+          check(where, 'ホーム：動きのまとめの見出しは、並ぶ動きが無ければ、まとめの日で', got === dayWord(bd) || got === '最新の動き', { got, want: dayWord(bd) });
+        }
       }
       // 「AI要約」の札は、AIが書いた行ごとに（行の下の1行）。動きの題・要約をそのまま使った行は、その動きをAIが書いたか。
       // まとめが自分で書いた文は、まとめをAIが作ったか（lib/updates.ts の resolveBriefing と同じ決まり）
@@ -1578,7 +1613,30 @@ async function run() {
         // 候補の案件：matters.json の top（無ければ、動きから組み立てた案件の top）
         const suggIds = await page.locator(`${W} .w-start button[id^="wa-"]`).evaluateAll(bs => bs.map(b => b.id.slice(3)));
         const topWant = data.matters ? fileTopIds(data.matters) : derivedTopIds(data.updates.items);
-        check(where, 'ウォッチ：候補は、top の付いた動いている案件', suggIds.length > 0 && sameSet(suggIds, topWant), { suggIds, topWant });
+        // 並ぶ順も：次の節目の記録がある案件（これから政府案が決まる予算など）が先。成立したあとの法律ばかりで、それを隠さない
+        check(where, 'ウォッチ：候補は、top の付いた動いている案件。次の節目の記録があるものから並ぶ', suggIds.length > 0 && (data.matters ? suggIds.join() === topWant.join() : sameSet(suggIds, topWant)), { suggIds, topWant });
+        // 6件より多ければ、残りの数を言うボタン（押すと残りも並び、もう一度押すと、はじめの6件に戻る）
+        {
+          const allWant = data.matters ? fileTopIds(data.matters, true) : topWant;
+          const more = page.locator(`${W} .w-start button[aria-controls="w-sugg"]`);
+          if (allWant.length > topWant.length && !(await more.count())) check(where, `ウォッチ：候補が${allWant.length}件のとき、「ほかの${allWant.length - topWant.length}件も見る」がある`, false, 'ボタンが無い');
+          else if (allWant.length > topWant.length) {
+            const label0 = ((await more.textContent()) || '').trim();
+            await more.click();
+            await page.waitForFunction(([sel, n]) => document.querySelectorAll(sel).length === n, [`${W} .w-start #w-sugg button[id^="wa-"]`, allWant.length]);
+            const opened = await page.locator(`${W} .w-start #w-sugg button[id^="wa-"]`).evaluateAll(bs => bs.map(b => b.id.slice(3)));
+            const label1 = ((await more.textContent()) || '').trim();
+            const exp1 = await more.getAttribute('aria-expanded');
+            await more.click();
+            await page.waitForFunction(([sel, n]) => document.querySelectorAll(sel).length === n, [`${W} .w-start #w-sugg button[id^="wa-"]`, topWant.length]);
+            check(
+              where,
+              `ウォッチ：候補が${allWant.length}件のとき、はじめの${topWant.length}件のあとに「ほかの${allWant.length - topWant.length}件も見る」。押すと残りも同じ順で並び、もう一度押すと戻る`,
+              label0 === `ほかの${allWant.length - topWant.length}件も見る` && opened.join() === allWant.join() && exp1 === 'true' && label1 === `はじめの${topWant.length}件だけにする` && (await more.getAttribute('aria-expanded')) === 'false',
+              { label0, opened, label1, exp1 }
+            );
+          } else if (data.matters) check(where, 'ウォッチ：候補が6件までなら、「ほかのN件も見る」は出さない', (await more.count()) === 0, await more.count());
+        }
         // 待ち受けの例：いまのデータで合うものがある2〜3件。合う数の多い順
         const examples = await page.locator(`${W} .w-start button.w-addc:not([id^="wa-"])`).evaluateAll(bs =>
           bs.map(b => [b.querySelector('span').textContent, Number((/^いま(\d+)件$/.exec(b.querySelector('small').textContent) || [0, 0])[1])])
@@ -2410,8 +2468,6 @@ async function run() {
         const cut = [...p.cutoffs].filter(c => c.date < today).sort((a, b) => (a.date < b.date ? -1 : 1)).pop();
         // 文と一覧の日（「12月16日（水）」：docs/dates.md）
         const mdOf = ymd => forms.dayText(ymd, today);
-        // 札の締切は、画面の dayLabel と同じ決まり（データの日と年がちがえば年も付ける。年をまたぐ締切）
-        const dayOf = ymd => forms.dayText(ymd, today);
         const flatOf = t => (t || '').replace(/\s+/g, '');
         // その補助金の題で絞る（締切の近い順の最初の60件に入るとは限らないので）。絞ったあとの画面にだけあるもの（そのカード）を待つ
         await page.fill('#jgQ', g.title);
@@ -2420,6 +2476,11 @@ async function run() {
         const jc = (await count(sel))
           ? {
               st: flatOf(await text(`${sel} .prog-top .st`)),
+              // 締切は「締切」の欄だけが言う（受付の札は状態だけ：docs/dates.md）
+              due: await page.locator(sel).evaluate(el => {
+                const row = [...el.querySelectorAll('.prog-dl > div')].find(d => (d.querySelector('dt') || {}).textContent === '締切');
+                return row ? row.querySelector('dd').textContent.replace(/\s+/g, '') : '';
+              }),
               held: await page.locator(sel).evaluate(el => el.classList.contains('held')),
               past: (await count(`${sel} .fd-cutpast`)) ? flatOf(await text(`${sel} .fd-cutpast`)) : '',
               link: await count(`${sel} a.lnk[href="#find/${encodeURIComponent(p.id)}"]`)
@@ -2430,7 +2491,8 @@ async function run() {
           `Jグランツ：同じ公募の制度（${p.id}）の手順の期限を過ぎた補助金（${g.id}）は、一覧と数に入れたまま、札と文が制度のカードと同じで、制度のカードへのリンクがある`,
           !!jc &&
             jc.held &&
-            jc.st === flatOf(`依頼済みの人だけ ・ ${dayOf(g.end)}まで`) &&
+            jc.st === '依頼済みの人だけ' &&
+            jc.due.startsWith(flatOf(forms.dayText(g.end, today))) &&
             jc.past === flatOf(`${cut.what}は${mdOf(cut.date)}で締め切られました。すでに依頼した人だけが申請できます。`) &&
             jc.link === 1,
           jc
@@ -3016,7 +3078,7 @@ async function run() {
     if (await page.locator('#shell.dock-open').count()) await page.click('.dock .icon-btn');
 
     // ホーム：日付は日本時間（UTC の 12月31日 15:30 は、日本では 1月1日 0:30）
-    const eyebrow = await page.locator('.brief .eyebrow').innerText();
+    const eyebrow = (await page.locator('#v-home .home-hero .home-asof').count()) ? await page.locator('#v-home .home-hero .home-asof').innerText() : '';
     check(where, '年をまたぐ更新日時も、日本時間で出す', eyebrow === `更新 ${agoAt('2026-12-31T15:30:00.000Z', today)}` && eyebrow.includes('2027年1月1日（金）0:30'), eyebrow);
     check(where, 'きょうの動き：見つからない id は飛ばす', (await page.locator('.brief-item').count()) === 1, await page.locator('.brief-item').count());
     check(where, 'きょうの動き：AIがまとめた行に「AI要約」（行の下の1行。まとめの下には出さない）', (await page.locator('.brief-item .brief-m .up-ai').allInnerTexts()).join() === 'AI要約' && (await page.locator('.brief-foot .tag').count()) === 0, undefined);
@@ -3120,7 +3182,8 @@ async function run() {
     check(where, 'Jグランツ：締切の近い順（締切のないものは最後）', cards[0].includes('地域がたくさんある補助金') && cards[3].includes('LLLL'), cards.map(c => c.slice(0, 30)));
     check(where, 'Jグランツ：万円と、きょうまで', cards[0].includes('上限 200万円') && cards[0].includes('・きょうまで') && cards[0].includes('北海道、青森県、ほか11地域') && cards[0].includes('20名以下'), cards[0]);
     check(where, 'Jグランツ：億円と、あとN日', cards[1].includes('上限 250億円') && cards[1].includes('・あと40日'), cards[1]);
-    check(where, 'Jグランツ：これから受付', cards[2].includes('受付前') && cards[2].includes('上限 1億2,346万円'), cards[2]);
+    // 上限額は切り上げない（1億2,345万6,789円を「1億2,346万円」と、公表より多く言わない）
+    check(where, 'Jグランツ：これから受付（上限額は公表の額どおり）', cards[2].includes('受付前') && cards[2].includes('上限 1億2,345万6,789円'), cards[2]);
     check(where, 'Jグランツ：上限額や締切が分からないとき', cards[3].includes('上限額の記載なし') && cards[3].includes('受付中'), cards[3].slice(0, 80));
     const jHrefs = await page.locator('#v-find .prog a').evaluateAll(as => as.map(a => a.getAttribute('href')));
     check(where, 'Jグランツ：https でないリンクは出さない', JSON.stringify(jHrefs) === JSON.stringify(['https://www.jgrants-portal.go.jp/subsidy/j1', 'https://www.jgrants-portal.go.jp/subsidy/j5']), jHrefs);
@@ -5772,7 +5835,9 @@ async function run() {
       const apart = !!reachedOn[at] && word !== step;
       // 段階ごとの記録の有無（その段階に置いた出来事があるか）。いまの段階より前で記録の無い段階は、済みの形にせず「記録なし」の形（components/UpdateBits.tsx の stepForm）
       const recorded = m.steps.map((_, i) => evs.some(({ e }) => e.at === i));
-      return { n, reached, toward, at, word, step, apart, steps: m.steps.map(stepName), reachedOn, latest, stopped: !!stop, stopLabel: stop ? stop.label : null, recorded };
+      // いまの段階の日付が記録に無い（記録に出来事があるのに、立っている段階に進んだことの記録が無い。成立させた議決の日が記録に無い法案）
+      const undated = m.events.length > 0 && !evs.some(x => x.e.at === at && marksStep(x));
+      return { n, reached, toward, at, word, step, apart, steps: m.steps.map(stepName), reachedOn, latest, stopped: !!stop, stopLabel: stop ? stop.label : null, recorded, undated };
     };
     const staged = data.matters ? data.matters.items.filter(m => Array.isArray(m.steps) && m.steps.length) : [];
     const want = staged.map(m => ({ id: m.id, title: m.title, ...stageOf(m) }));
@@ -5913,7 +5978,10 @@ async function run() {
             const prior = i < w.reached || (w.toward != null && i === w.reached);
             if (done !== (prior && w.recorded[i])) out.bad.push(`${at}：着いた段階の塗り ${done}`);
             if (nr !== (prior && !w.recorded[i])) out.bad.push(`${at}：記録の無い段階の形 ${nr}`);
-            if (nr !== ((li.querySelector(':scope > .tk-unrec') || {}).textContent === '記録なし')) out.bad.push(`${at}：記録の無い段階の「記録なし」`);
+            // 段階の下の、記録が無いことのことば：記録の無い前の段階は「記録なし」、日付の記録が無いいまの段階は「日付は未記録」（政策の動きの行の段階の印と同じことば）
+            const marks = [...li.querySelectorAll(':scope > .tk-unrec')].map(x => x.textContent);
+            const wantMarks = [...(nr ? ['記録なし'] : []), ...(i === w.at && w.undated ? ['日付は未記録'] : [])];
+            if (marks.join() !== wantMarks.join()) out.bad.push(`${at}：記録が無いことのことば「${marks.join('・') || 'なし'}」（「${wantMarks.join('・') || 'なし'}」のはず）`);
             if ((li.getAttribute('aria-current') === 'step') !== (i === w.at)) out.bad.push(`${at}：いまの段階の印`);
             const go = li.classList.contains('go');
             if (go !== (i === w.at && w.toward != null)) out.bad.push(`${at}：進めている段階の形 ${go}`);
@@ -5968,7 +6036,7 @@ async function run() {
       check(where, `実データのどの案件も（${want.length}件）、ウォッチの一覧に段階の線つきで並ぶ`, t.cards === want.length, t.cards);
       check(
         where,
-        '段階の線がデータの読み方とそろう：着いた段階は塗り、進めている段階は半分の塗りと点線、いまの段階のことば、段階の下は着いた日だけ、いちばん新しい動きには「最新」',
+        `段階の線がデータの読み方とそろう：着いた段階は塗り、進めている段階は半分の塗りと点線、いまの段階のことば、段階の下は着いた日だけ、いちばん新しい動きには「最新」、日付の記録が無いいまの段階には「日付は未記録」（${want.filter(w => w.undated).length}件）`,
         t.bad.length === 0,
         t.bad.slice(0, 10)
       );
@@ -7218,20 +7286,37 @@ async function run() {
     }
   }
 
-  /* ---------- ホーム：「このまとめについて聞く」は、見出しと同じ日の言い方で聞く（何日も前のまとめを「きょう」と呼ばない） ---------- */
+  /*
+   * ---------- ホーム：まとめの見出しは、並ぶ動きの日で（lib/home.ts の briefTitle）。「このまとめについて聞く」は、見出しと同じ日の言い方で聞く
+   * （何日も前の動きを「きょう」と呼ばない） ----------
+   * 作った場合の文脈：まとめに並ぶ動き（briefing.json の動き。無ければ、はじめの3つの動き）の日を、8日前・きょう・いくつかの日（きょうと3日前）に
+   * 置きかえ、まとめの日は、いつもきょうにする（まとめを作った日ではなく、並ぶ動きの日で見出しが決まることを見る）
+   */
   for (const [label, ago] of [
-    ['8日前のまとめ', 8],
-    ['きょうのまとめ', 0]
+    ['8日前の動き', 8],
+    ['きょうの動き', 0],
+    ['いくつかの日の動き', 'mix']
   ]) {
     const where = `ホームのまとめを聞く/${label}`;
     console.log(`\n== ${where} ==`);
-    const date = new Date(NOW_MS + 9 * 3600 * 1000 - ago * 86400000).toISOString().slice(0, 10);
-    const brief = { ...(data.briefing || { method: 'rules', items: [] }), date };
+    const dayAgo = n => new Date(NOW_MS + 9 * 3600 * 1000 - n * 86400000).toISOString().slice(0, 10);
+    const pinnedDay = jst(new Date(NOW_MS).toISOString()).ymd;
+    const known = new Set(data.updates.items.map(u => u.id));
+    const items = data.briefing && data.briefing.items.some(i => known.has(i.id)) ? data.briefing.items : data.updates.items.slice(0, 3).map(u => ({ id: u.id }));
+    const ids = [...new Set(items.map(i => i.id).filter(id => known.has(id)))].slice(0, 3);
+    const dateOf = (id, i) => (ago === 'mix' ? dayAgo(i === 0 ? 0 : 3) : dayAgo(ago));
+    const brief = { ...(data.briefing || { method: 'rules' }), items, date: dayAgo(0) };
     const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, locale: 'ja-JP' });
-    await context.route('**/*', route => {
+    await context.route('**/*', async route => {
       const url = route.request().url();
       if (!url.startsWith(BASE)) return route.abort();
       if (url.endsWith('/data/briefing.json')) return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(brief) });
+      if (url.endsWith('/data/updates/latest.json')) {
+        const res = await route.fetch();
+        const j = await res.json();
+        j.items = j.items.map(u => (ids.includes(u.id) ? { ...u, date: dateOf(u.id, ids.indexOf(u.id)) } : u));
+        return route.fulfill({ response: res, json: j });
+      }
       return route.continue();
     });
     const page = await context.newPage();
@@ -7239,9 +7324,13 @@ async function run() {
     page.on('pageerror', e => errors.push('pageerror: ' + String(e)));
     await page.goto(BASE + '#home');
     await page.waitForSelector('section.view[data-view="home"]');
-    const want = ago === 0 ? 'きょうの動き' : `${forms.dayText(date, jst(new Date(NOW_MS).toISOString()).ymd)}の動き`;
+    await page.waitForSelector('#v-home .brief-item');
+    const want = ago === 'mix' ? '最新の動き' : ago === 0 ? 'きょうの動き' : `${forms.dayText(dayAgo(ago), pinnedDay)}の動き`;
     const heading = await page.locator('#homeBriefH').innerText();
-    check(where, '見出しは、まとめの日で', heading === want, { heading, want });
+    const metas = await page.locator('#v-home .brief-item .brief-m').allInnerTexts();
+    // いくつかの日にまたがるときは、行ごとにその動きの日。みな同じ日なら、行に日は出さない（見出しが言う）
+    const rowDays = metas.map((m, i) => (ids[i] ? m.includes(forms.dayText(dateOf(ids[i], i), pinnedDay)) : false));
+    check(where, '見出しは、並ぶ動きの日で（まとめを作った日ではない）', heading === want && metas.length === ids.length && (ago === 'mix' ? rowDays.every(Boolean) : !rowDays.some(Boolean)), { heading, want, metas });
     await page.click('#v-home .brief-foot button:has-text("このまとめについて聞く")');
     await page.waitForSelector('.dock .msg.user .bub');
     const asked = (await page.locator('.dock .msg.user .bub').last().innerText()).trim();

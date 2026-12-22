@@ -14,7 +14,7 @@ import { datasetsCorpus, modelCorpora, payeesCorpus, projectsCorpus } from './co
 import { clipQuery, FIRST_LIMIT, orderKinds, parseQuery, QUERY_MAX, QUOTE_MAX, quoteText, searchAll, searchCorpus, type Corpora } from './engine.ts';
 import { candidateWords, exampleWords } from './examples.ts';
 import { SEARCH_KINDS, type Corpus, type Doc, type SearchKind } from './types.ts';
-import { ALL_READY, announce, noHitHead, noHitHelp, rowsMaxYen, tallies } from './view.ts';
+import { ALL_READY, announce, noHitHead, noHitHelp, rowDate, rowsMaxYen, tallies } from './view.ts';
 
 /**
  * 実際のデータ（yukue/data）で「さがす」を確かめる：大きなファイルを1回だけそろえること、
@@ -394,6 +394,27 @@ describe('実際のデータ：結果の形', () => {
         if (h.date !== undefined) expect(h.date).toMatch(/^\d{4}-\d{2}-\d{2}$/);
       }
     }
+  });
+
+  it('Jグランツの補助金のどの行も：上限額は、読みもどすと記録の額ちょうど（切り上げない）。何年も先の仮の締切に「あとN日」を付けない', () => {
+    /** 「22億1,284.9万円」「44万3,200円」「9,800円」を円に読みもどす */
+    const yenOf = (s: string): number => {
+      const m = /^(?:([\d,]+)億)?(?:([\d,.]+)万)?([\d,]+)?円$/.exec(s);
+      const n = (x: string | undefined): number => Number((x ?? '0').replace(/,/g, ''));
+      return m ? Math.round(n(m[1]) * 1e8 + n(m[2]) * 1e4 + n(m[3])) : Number.NaN;
+    };
+    const open = new Map(filterJGrants(model.data.jgrants.items, { query: '', area: '' }, TODAY).map(g => [`jgrants:${g.id}`, g]));
+    let seen = 0;
+    for (const h of searchCorpus(corpora.programs!, parseQuery('補助'), 1000).hits) {
+      const g = open.get(h.id);
+      if (!g) continue;
+      seen++;
+      const cap = /上限 ([\d,.億万]+円)/.exec(h.context)?.[1];
+      expect(cap ? yenOf(cap) : null, `${g.id} ${h.context}`).toBe(g.maxAmount && g.maxAmount > 0 ? g.maxAmount : null);
+      const left = /あと(\d+)日/.exec(rowDate(h, TODAY)?.text ?? '')?.[1];
+      expect(Number(left ?? 0), `${g.id} ${g.end}`).toBeLessThanOrEqual(3653);
+    }
+    expect(seen).toBeGreaterThan(0);
   });
 
   it('制度と同じとされたJグランツの補助金は、制度の1行にまとまる（補助金の名前でさがしても、制度の行が出る）', () => {

@@ -23,7 +23,7 @@ import {
 } from '../lib/find.ts';
 import { confirmFor, type Match } from '../lib/match.ts';
 import type { PresetId } from '../lib/profile.ts';
-import { dayText } from '../lib/dates.ts';
+import { dayText, deadlineDayLabel, leftText } from '../lib/dates.ts';
 import { NEAR_DAYS, programKey } from '../lib/watch.ts';
 import { isHttps } from '../lib/updates.ts';
 import { useApp, useUi } from '../state/context.ts';
@@ -206,7 +206,10 @@ export function OfficialLink({ link, name }: { link: SourceLink; name?: string }
   );
 }
 
-/** 締切の札：「あと12日 12月15日 17時まで」。過ぎていれば「締切を過ぎました」。締切がなければ受付の状態 */
+/**
+ * 締切の札：大きな数の「あと12日」と、その横に「締切 12月15日（火）17時」（「あとN日」を別に大きく出す所の締切の形。
+ * lib/dates.ts の deadlineDayLabel。docs/dates.md）。過ぎていれば「締切を過ぎました」。締切がなければ受付の状態
+ */
 export function DueChip({ p, today }: { p: Program; today: string }) {
   const due = dueOf(p, today);
   if (p.status === 'closed')
@@ -224,8 +227,8 @@ export function DueChip({ p, today }: { p: Program; today: string }) {
   if (due && due.left !== null)
     return (
       <span className={`fd-due${due.left <= NEAR_DAYS ? ' near' : ''}`}>
-        <b>{due.left === 0 ? 'きょうまで' : `あと${due.left}日`}</b>
-        {`${dayText(due.date, today)}${deadlineTime(p)}まで`}
+        <b>{leftText(due.left)}</b>
+        {deadlineDayLabel(due.date, today, deadlineTime(p))}
       </span>
     );
   return <span className={`st ${p.status}`}>{statusWord(p, today)}</span>;

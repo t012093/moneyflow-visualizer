@@ -213,14 +213,28 @@ function pairs(title: string): Map<string, number> {
 }
 
 /**
- * 同じ知らせを、相手や様式を変えて出したものか：同じ発表元が同じ日に出した、題がほとんど同じ発表
- * （種類は見ない。題の1語のちがいで種類が分かれることがある：「…予算使用の状況を…報告」と「…国庫の状況を…報告」）。
+ * 同じ知らせを、相手や様式を変えて出したものか：同じ発表元が同じ日に出した、題がほとんど同じ発表か、
+ * 題が終わりのかっこの中だけちがう発表（「決算に関する情報（年金特別会計）」と「決算に関する情報（労働保険特別会計）」。
+ * かっこの外が短いと、2文字の組の重なりでは似ていると見えない）。
+ * 種類は見ない（題の1語のちがいで種類が分かれることがある：「…予算使用の状況を…報告」と「…国庫の状況を…報告」）。
  * 法律と税は見ない（「…法の一部を改正する法律」のように、別々の法律でも題がよく似る）
  */
 export function sameNotice(a: UpdateItem, b: UpdateItem): boolean {
   if (a.sourceId !== b.sourceId || a.date !== b.date) return false;
   if ([a, b].some(i => i.type === 'law' || i.type === 'tax')) return false;
-  return alike(official(a), official(b));
+  const [x, y] = [official(a), official(b)];
+  if (alike(x, y)) return true;
+  const [bx, by] = [beforeLastBracket(x), beforeLastBracket(y)];
+  return bx !== null && bx === by;
+}
+
+/**
+ * 題の、終わりのかっこ（「（年金特別会計）」「（第6回）」）より前（全角と半角、空白のちがいは見ない）。
+ * 題がかっこで終わらないとき、かっこの前に何もないときは null
+ */
+function beforeLastBracket(title: string): string | null {
+  const m = /^(.*\S)\s*\([^()]*\)$/.exec(title.normalize('NFKC').trim());
+  return m ? m[1]!.replace(/\s+/g, ' ') : null;
 }
 
 /** 発表元が付けた題（AIが題を整えた項目は、もとの題） */
@@ -388,7 +402,7 @@ export function buildBriefing(items: UpdateItem[], prev: Briefing | null, now: D
   const ranked = items
     .filter(i => !i.noise && i.importance >= 45 && i.date <= today && i.date >= from)
     .sort((a, b) => b.importance - a.importance || b.date.localeCompare(a.date));
-  // 同じ知らせの、相手や様式だけがちがうもの（題がほとんど同じ）と、閣議の案件と同じ件の府省の発表と、同じ件の知らせ（linkTwins）は、1つだけにする。
+  // 同じ知らせの、相手や様式だけがちがうもの（題がほとんど同じか、終わりのかっこの中だけちがう）と、閣議の案件と同じ件の府省の発表と、同じ件の知らせ（linkTwins）は、1つだけにする。
   // 3件は、別々のことにする。外したものと同じ件のものも外す（閣議の2つの報告のうち外したほうの、府省の発表など）
   const covered: UpdateItem[] = [];
   for (const i of ranked) {

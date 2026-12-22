@@ -108,13 +108,24 @@ describe('円の金額（Jグランツの補助上限額）', () => {
   it('万円と億円で書く', () => {
     expect(fmtYen(2_000_000)).toBe('200万円');
     expect(fmtYen(5_000_000)).toBe('500万円');
-    expect(fmtYen(12_345_678)).toBe('1,235万円');
+    expect(fmtYen(12_345_678)).toBe('1,234万5,678円');
     expect(fmtYen(55_000)).toBe('5.5万円');
     expect(fmtYen(100_000_000)).toBe('1億円');
     expect(fmtYen(25_000_000_000)).toBe('250億円');
     expect(fmtYen(150_000_000)).toBe('1億5,000万円');
-    expect(fmtYen(99_999_900)).toBe('1億円');
+    expect(fmtYen(99_999_900)).toBe('9,999万9,900円');
     expect(fmtYen(9_800)).toBe('9,800円');
+  });
+
+  it('上限の額は、切り上げない（千円の位までなら万円の小数1桁、それより細かければ円まで）', () => {
+    // Jグランツの記録にある上限額（data/programs/jgrants.json）
+    expect(fmtYen(2_725_000)).toBe('272.5万円');
+    expect(fmtYen(2_798_000)).toBe('279.8万円');
+    expect(fmtYen(2_212_849_000)).toBe('22億1,284.9万円');
+    expect(fmtYen(443_200)).toBe('44万3,200円');
+    expect(fmtYen(100_000_500)).toBe('1億500円');
+    expect(fmtYen(100_005_000)).toBe('1億5,000円');
+    expect(fmtYen(9_999.6)).toBe('9,999円');
   });
 
   it('分からないとき（null・0・負の数）は null', () => {

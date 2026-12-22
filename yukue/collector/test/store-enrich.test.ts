@@ -133,6 +133,22 @@ test('きょうのまとめ：同じ発表元が同じ日に出した、題が�
   assert.equal(sameNotice(use, treasury), true);
   assert.deepEqual(buildBriefing([use, treasury, policy, low], null, NOW).items.map(i => i.id), ['kakugi:1', 'kakugi:use', 'mof:low']);
 
+  // 題が終わりのかっこの中だけちがう知らせも、同じ知らせ（実際にあった組：厚生労働省、2026年12月15日。
+  // かっこの外が短く、2文字の組の重なりでは似ていると見えない）。かっこの外がちがえば、別の知らせ
+  const fund = (id: string, title: string) => item({ id: `mhlw:${id}`, sourceId: 'mhlw', type: 'budget', importance: 63, date: '2026-11-25', title });
+  const pension = fund('pension', '決算に関する情報（年金特別会計）');
+  const labour = fund('labour', '決算に関する情報（労働保険特別会計）');
+  const outline = fund('outline', '令和7年度決算の概要');
+  assert.equal(alike(pension.title, labour.title), false, '題の2文字の組の重なりだけでは、同じとは見えない');
+  assert.deepEqual([sameNotice(pension, labour), sameNotice(labour, pension)], [true, true]);
+  assert.equal(sameNotice({ ...pension, title: '決算に関する情報(年金特別会計)' }, { ...labour, title: '決算に関する情報 （労働保険特別会計）' }), true, '全角と半角、空白のちがいは見ない');
+  assert.equal(sameNotice(pension, { ...labour, title: '予算に関する情報（労働保険特別会計）' }), false);
+  assert.equal(sameNotice(pension, outline), false);
+  assert.equal(sameNotice({ ...pension, title: '（年金特別会計）' }, { ...labour, title: '（労働保険特別会計）' }), false, 'かっこの前に何もない題');
+  assert.equal(sameNotice(pension, { ...labour, sourceId: 'mof' }), false, '発表元がちがう');
+  assert.equal(sameNotice(pension, { ...labour, date: '2026-11-24' }), false, '日がちがう');
+  assert.deepEqual(buildBriefing([outline, pension, labour, policy, low], null, NOW).items.map(i => i.id), ['kakugi:1', 'mhlw:outline', 'mhlw:pension'], '2つ目の席は、別のことに回す');
+
   // 同じ知らせとは見ないもの：発表元がちがう、日がちがう、どちらかが法律か税
   const variants: [string, Partial<UpdateItem>][] = [['発表元', { sourceId: 'mof' }], ['日', { date: '2026-11-24' }], ['法律', { type: 'law' }], ['税', { type: 'tax' }]];
   for (const [what, over] of variants) {

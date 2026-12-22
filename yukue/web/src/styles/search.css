@@ -67,6 +67,8 @@
 .sx-bar i{display:block;height:100%;border-radius:2px;background:var(--meter)}
 .sx-date{font-family:var(--font-mono);font-size:12px;line-height:1.5;color:var(--ink-2);font-variant-numeric:tabular-nums}
 .sx-date small{font-family:var(--font-ui);font-size:11px;color:var(--ink-2);margin-right:4px}
+/* 長い文の締切（「定めなし（Jグランツの記載は2124年3月31日（金））」）は、題の幅を取りすぎないように折り返す（日付の途中では折らない） */
+.sx-date.sx-wrap{max-width:200px;white-space:normal;word-break:auto-phrase}
 /* 金額の種類で、金額が無いとき（「当初予算なし」）。「0円」とは出さず、棒も出さない */
 .sx-noyen{font-size:12px;line-height:1.5;color:var(--ink-2)}
 
@@ -150,4 +152,5 @@ span.sx-kn{display:flex;align-items:center;min-height:35px;font-size:13px;line-h
   /* 日付の行は、日付を題の上に置いて、題の幅を広くとる（金額の行は、くらべやすいように右のまま） */
   .sx-dated{grid-template-columns:minmax(0,1fr);gap:2px}
   .sx-dated .sx-v{order:-1;display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px;justify-content:flex-start;padding-top:0;text-align:left}
+  .sx-dated .sx-date.sx-wrap{max-width:none}
 }

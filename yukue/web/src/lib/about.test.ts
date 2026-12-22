@@ -9,7 +9,9 @@ import {
   JGRANTS_PORTAL,
   PLAIN_CSV,
   collectionStatus,
+  groupAsOf,
   groupLine,
+  oldestIso,
   sourceName,
   sourcePage,
   DATA_NAMES,
@@ -161,16 +163,38 @@ describe('収集の記録のまとめ（ホームの一行と、このサイト�
   const datasets = report([src({ id: 'rs', kind: 'file', checkedAt: '2026-12-02T20:33:08.090Z' }), src({ id: 'catalog', kind: 'api', checkedAt: '2026-12-02T17:11:32.278Z' })]);
   const ready = (r: RunReport) => ({ state: 'ready' as const, report: r });
 
-  it('2つの記録をまとめて数え、記録ごとに最後に取れた日時を出す', () => {
+  it('2つの記録をまとめて数え、記録ごとに、取れた情報源のうち、いちばん古い取れた日時を出す', () => {
     const c = collectionStatus(ready(updates), ready(datasets));
     expect([c.sources, c.failing, c.loading, c.unread.length]).toEqual([5, 1, false, 0]);
     expect(c.kinds).toEqual({ rss: 1, html: 1, api: 2, file: 1 });
+    // 動き：取れた2つのうち古いほう（取れなかった jgrants の11月20日は、一行の「1つは取れませんでした」で言う）。
+    // 事業と目録：同じ日に取れた2つのうち、古いほう（目録の 17:11。事業の 20:33 で、記録の全体を新しく見せない）
     expect(c.groups.map(g => [g.key, g.sources, g.failing, g.lastOk])).toEqual([
-      ['updates', 3, 1, '2026-11-24T22:38:54.219Z'],
-      ['datasets', 2, 0, '2026-12-02T20:33:08.090Z']
+      ['updates', 3, 1, '2026-11-24T22:35:43.761Z'],
+      ['datasets', 2, 0, '2026-12-02T17:11:32.278Z']
     ]);
     // 8日前に集めた動きと、きょう集めた事業を、それぞれの日で書く（どちらかの日で全体を言わない）
-    expect(c.groups.map(g => groupLine(g, TODAY))).toEqual(['11月25日（水）7:38（8日前） ・ 3の情報源（1つは取れませんでした）', '12月3日（木）5:33（きょう） ・ 2の情報源']);
+    expect(c.groups.map(g => groupLine(g, TODAY))).toEqual(['11月25日（水）7:35（8日前） ・ 3の情報源（1つは取れませんでした）', '12月3日（木）2:11（きょう） ・ 2の情報源']);
+  });
+
+  it('1つの記録に取り込んだ日のちがう情報源があれば、古いほうの日で書く（新しいほうの日で、記録の全体を新しく見せない）', () => {
+    // 実際にあった形（runs/datasets.json）：事業と支出先は手で12月3日に取り込み、データの目録は12月14日に集めた
+    const big = report([
+      src({ id: 'rs', kind: 'file', refresh: 'manual', checkedAt: '2026-12-02T20:33:08.090Z', lastOk: '2026-12-02T20:33:08.090Z' }),
+      src({ id: 'catalog', kind: 'api', checkedAt: '2026-12-14T09:11:31.269Z', lastOk: '2026-12-14T09:11:31.269Z' })
+    ]);
+    const g = collectionStatus(ready(updates), ready(big)).groups[1]!;
+    expect(g.lastOk).toBe('2026-12-02T20:33:08.090Z');
+    expect(groupLine(g, '2026-12-18')).toBe('12月3日（木）5:33（15日前） ・ 2の情報源');
+    // 手で取り込む情報源は、失敗の印があっても、最後に取り込んだ日時のデータを載せている（失敗とは数えない）
+    const stale = report([src({ id: 'rs', kind: 'file', refresh: 'manual', ok: false, failures: 1, lastOk: '2026-12-02T20:33:08.090Z' }), src({ id: 'catalog', kind: 'api', checkedAt: '2026-12-14T09:11:31.269Z' })]);
+    expect(collectionStatus(ready(updates), ready(stale)).groups[1]!.lastOk).toBe('2026-12-02T20:33:08.090Z');
+    // どれからも取れていなければ、最後に取れた日時のうち新しいほう（一行は「（2つは取れませんでした）」と言う）
+    const none = report([src({ id: 'a', ok: false, failures: 2, lastOk: '2026-11-20T00:00:00Z' }), src({ id: 'b', ok: false, failures: 1, lastOk: '2026-11-22T00:00:00Z' })]);
+    const n = collectionStatus(ready(none), ready(big)).groups[0]!;
+    expect([n.lastOk, groupLine(n, TODAY)]).toEqual(['2026-11-22T00:00:00Z', '11月22日（日）9:00（11日前） ・ 2の情報源（2つは取れませんでした）']);
+    expect(groupAsOf([])).toBeNull();
+    expect(oldestIso(['2026-12-14T09:11:31.269Z', 'x', null, '2026-12-02T20:33:08.090Z'])).toBe('2026-12-02T20:33:08.090Z');
   });
 
   it('読めない記録は数に入れず、読めなかったと言う（0とは言わない）。読み込み中は数を決めない', () => {

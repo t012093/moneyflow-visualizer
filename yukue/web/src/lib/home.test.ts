@@ -5,7 +5,8 @@ import files from '../data/files.json';
 import { cleanCalendar, cleanJGrants, cleanPrograms, cleanUpdates, isBudget } from '../data/load.ts';
 import { budget as fixtureBudget, jgrant, matter, program, update } from '../test/fixtures.ts';
 import type { BudgetFile, CalendarEntry, Matter, MattersFile, SourceStatus } from '../types.ts';
-import { amountLabel, briefHeading, briefQuestion, grantCounts, homeAgenda, isOpenGrant, projectsFigure, shareText, spendingBar, type AgendaInput } from './home.ts';
+import { amountLabel, briefHeading, briefQuestion, briefTitle, grantCounts, homeAgenda, isOpenGrant, projectsFigure, shareText, spendingBar, type AgendaInput } from './home.ts';
+import { addDays } from './dates.ts';
 import { buildWatchIndex, NEAR_DAYS } from './watch.ts';
 import { filterJGrants } from './jgrants.ts';
 
@@ -149,6 +150,18 @@ describe('homeAgenda', () => {
     expect(rows.map(r => r.when)).toEqual(['締切 12月10日（木）', '締切 12月25日（金）']);
     expect(rows[0]?.href).toBe('#find/g1');
     expect(rows[1]?.href).toBe('#find/p-open');
+  });
+
+  it('遠い仮の締切（きょうから10年より先。lib/dates.ts の farDeadline）の補助金は、締切の行にしない', () => {
+    const jgrants = [
+      jgrant({ id: 'near', title: '全国の補助金', end: '2026-12-10' }),
+      jgrant({ id: 'far', title: '受付を続ける補助金', end: '2124-03-31' }),
+      jgrant({ id: 'ten', title: 'ちょうど10年の補助金', end: '2036-12-03' })
+    ];
+    // 行の数の上限で落ちたのではないことを見るため、自動で集めた締切の行を3つまで出せるようにする
+    const { rows, more } = homeAgenda(base({ jgrants }), TODAY, { maxAuto: 3 });
+    expect(rows.map(r => r.title)).toEqual(['全国の補助金の締切', 'ちょうど10年の補助金の締切']);
+    expect(more).toBe(false);
   });
 
   it('同じ補助金を指す予定・制度・Jグランツは1行にし、人が書いた予定の書き方を使う', () => {
@@ -384,6 +397,49 @@ describe('briefHeading', () => {
     expect(briefHeading('', TODAY)).toBe('最新の動き');
     expect(briefHeading('11月25日', TODAY)).toBe('最新の動き');
     expect(briefHeading('2026-12-04', TODAY)).toBe('きょうの動き');
+  });
+});
+
+describe('briefTitle', () => {
+  it('見出しは、まとめに並ぶ動きの日で決める。みな同じ日なら、その日の言い方で、行に日は出さない', () => {
+    // まとめを作ったのは12月17日でも、並ぶ動きがみな12月15日なら「きのうの動き」とは言わない（2026年12月18日に見た、実際のまとめ）
+    expect(briefTitle(['2026-12-15', '2026-12-15', '2026-12-15'], '2026-12-17', '2026-12-18')).toEqual({ heading: '12月15日（火）の動き', rowDates: false });
+    expect(briefTitle(['2026-12-15', '2026-12-15', '2026-12-15'], '2026-12-17', '2026-12-17')).toEqual({ heading: '12月15日（火）の動き', rowDates: false });
+    expect(briefTitle(['2026-12-16', '2026-12-16'], '2026-12-17', '2026-12-17')).toEqual({ heading: 'きのうの動き', rowDates: false });
+    expect(briefTitle(['2026-12-17'], '2026-12-17', '2026-12-17')).toEqual({ heading: 'きょうの動き', rowDates: false });
+    expect(briefTitle(['2026-12-15'], '2026-12-17', '2027-01-26')).toEqual({ heading: '2026年12月15日（火）の動き', rowDates: false });
+  });
+
+  it('いくつかの日にまたがるときは「最新の動き」で、行ごとに動きの日を出す（「きょう」「きのう」とは言わない）', () => {
+    for (const today of ['2026-12-17', '2026-12-18']) {
+      const t = briefTitle(['2026-12-15', '2026-12-16', '2026-12-15'], '2026-12-17', today);
+      expect(t).toEqual({ heading: '最新の動き', rowDates: true });
+      expect(t.heading).not.toMatch(/きょう|きのう/);
+    }
+    // 日の分からない動きがあるときも、行ごとに出せる日を出す
+    expect(briefTitle(['2026-12-15', ''], '2026-12-17', '2026-12-17')).toEqual({ heading: '最新の動き', rowDates: true });
+    expect(briefTitle([null, undefined], '2026-12-17', '2026-12-17')).toEqual({ heading: '最新の動き', rowDates: true });
+  });
+
+  it('並ぶ動きが無いときは、まとめの日の言い方（briefHeading）', () => {
+    expect(briefTitle([], '2026-12-17', '2026-12-17')).toEqual({ heading: 'きょうの動き', rowDates: false });
+    expect(briefTitle([], null, '2026-12-17')).toEqual({ heading: '最新の動き', rowDates: false });
+  });
+
+  it('実際のまとめ（yukue/data/briefing.json）：見出しの日は、並ぶ動きの日のどれか。並ぶ動きの日でない日を「きょう」「きのう」と呼ばない', () => {
+    const read = (path: string): unknown => JSON.parse(readFileSync(fileURLToPath(new URL(`../../../data/${path}`, import.meta.url)), 'utf8')) as unknown;
+    const briefing = read(files.briefing) as { date: string; items: { id: string }[] };
+    const byId = new Map((cleanUpdates(read(files.updates))?.items ?? []).map(u => [u.id, u]));
+    const dates = briefing.items.map(i => byId.get(i.id)?.date ?? null);
+    expect(dates.length).toBeGreaterThan(0);
+    for (const today of [briefing.date, addDays(briefing.date, 1), addDays(briefing.date, 3)]) {
+      const t = briefTitle(dates, briefing.date, today);
+      const days = new Set(dates);
+      if (days.size === 1) expect(t.heading).toBe(briefHeading(dates[0], today));
+      else expect(t).toEqual({ heading: '最新の動き', rowDates: true });
+      if (t.heading === 'きょうの動き') expect(dates.every(d => d === today)).toBe(true);
+      if (t.heading === 'きのうの動き') expect(dates.every(d => d === addDays(today, -1))).toBe(true);
+    }
   });
 });
 

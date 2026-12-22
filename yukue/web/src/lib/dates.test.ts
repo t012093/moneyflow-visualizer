@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { calendarWhenText as serverCalendarWhen, dayText as serverDayText } from '../../../server/src/text.ts';
 import {
+  FAR_DEADLINE_YEARS,
   addDays,
   ageText,
   calendarWhen,
@@ -12,8 +13,10 @@ import {
   dayText,
   daysBetween,
   daysLeft,
+  deadlineDayLabel,
   deadlineLabel,
   eventDateLabel,
+  farDeadline,
   fyFull,
   fyLabel,
   fyWest,
@@ -265,6 +268,28 @@ describe('締切：「締切 12月21日（月）・あと16日」', () => {
     expect(leftText(12)).toBe('あと12日');
     expect(leftText(0)).toBe('きょうまで');
     expect(leftText(-3)).toBe('締切を過ぎました');
+  });
+
+  it('「あとN日」を別に大きく出す所の横は「締切 12月21日（月）」まで（時刻は日のすぐあと）', () => {
+    expect(deadlineDayLabel('2026-12-21', '2026-12-05')).toBe('締切 12月21日（月）');
+    expect(deadlineDayLabel('2026-12-15', '2026-12-05', '17時')).toBe('締切 12月15日（火）17時');
+    expect(deadlineDayLabel('2027-01-22', '2026-12-05')).toBe('締切 2027年1月22日（金）');
+  });
+
+  it('きょうから10年より先の締切は、締切の定めがないものとして扱う（Jグランツの記録にある遠い仮の日付）', () => {
+    // 2026年12月の記録の締切は、2032年12月31日までと、2040年12月31日・2042年5月7日・2124年3月31日に分かれる
+    const today = '2026-12-17';
+    expect(farDeadline('2124-03-31', today)).toBe(true);
+    expect(farDeadline('2042-05-07', today)).toBe(true);
+    expect(farDeadline('2040-12-31', today)).toBe(true);
+    expect(farDeadline('2032-12-31', today)).toBe(false);
+    expect(farDeadline('2027-01-22', today)).toBe(false);
+    // 線は、きょうからちょうど10年の日（その日までは、ふつうの締切）
+    expect(farDeadline('2036-12-17', today)).toBe(false);
+    expect(farDeadline('2036-12-18', today)).toBe(true);
+    expect(farDeadline(null, today)).toBe(false);
+    expect(farDeadline('12月中', today)).toBe(false);
+    expect(FAR_DEADLINE_YEARS).toBe(10);
   });
 });
 

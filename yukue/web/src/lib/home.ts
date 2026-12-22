@@ -12,7 +12,7 @@ import type { BudgetFile, BudgetSource, CalendarEntry, JGrant, Matter, Program, 
 import { textArg, routeHref } from '../state/route.ts';
 import { heldCount, RS_SOURCE_ID } from '../data/runs.ts';
 import type { RecordState } from './about.ts';
-import { calendarWhen, dayText, daysBetween, parseYmd } from './dates.ts';
+import { calendarWhen, dayText, daysBetween, deadlineDayLabel, farDeadline, parseYmd } from './dates.ts';
 import { callProgram, keyProgram } from './callProgram.ts';
 import { cutoffOf, isOpenNow } from './find.ts';
 import { isListedGrant, jgrantPhase } from './jgrants.ts';
@@ -210,8 +210,9 @@ export function homeAgenda(input: AgendaInput, today: string, opt: AgendaOptions
     return cut ? cutText(cut, today) : null;
   };
   const withCut = (note: string, cut: string | null): string => (cut ? (note ? `${cut} ・ ${note}` : cut) : note);
-  // 締切の行の日付は「締切 12月14日（月）」（政策の動き・ウォッチ・制度をさがす・さがすの締切と同じ形。残りの日数は、行の左の数で出す）
-  const dueWhen = (date: string): string => `締切 ${dayText(date, today)}`;
+  // 締切の行の日付は「締切 12月14日（月）」（政策の動き・ウォッチ・制度をさがす・さがすの締切と同じ形。残りの日数は、行の左の数で出す。
+  // lib/dates.ts の deadlineDayLabel）
+  const dueWhen = (date: string): string => deadlineDayLabel(date, today);
 
   const coveredMatters = new Set<string>();
   for (const c of input.calendar) {
@@ -265,8 +266,9 @@ export function homeAgenda(input: AgendaInput, today: string, opt: AgendaOptions
     if (take(key)) dated.push(updateRow(u, key, cutOfRow(key, u.deadline ?? '', u.id)));
   }
 
+  // 遠い仮の締切（lib/dates.ts の farDeadline）は、締切の定めがないものとして扱うので、締切の行にしない
   for (const g of input.jgrants) {
-    if (!g.end || !parseYmd(g.end) || !isOpenGrant(g, today) || g.area !== '全国') continue;
+    if (!g.end || !parseYmd(g.end) || !isOpenGrant(g, today) || g.area !== '全国' || farDeadline(g.end, today)) continue;
     const key = canonicalKey(input.index, jgrantKey(g.id));
     if (!take(key)) continue;
     auto.push({ key, kind: 'grant', date: g.end, days: left(g.end), when: dueWhen(g.end), title: `${g.title}の締切`, note: withCut('受付中の補助金（Jグランツ）', cutOfRow(key, g.end)), href: routeHref('find', textArg(g.id)) });
@@ -341,6 +343,21 @@ export function briefHeading(date: string | null | undefined, today: string): st
   if (n <= 0) return 'きょうの動き';
   if (n === 1) return 'きのうの動き';
   return `${dayText(date, today)}の動き`;
+}
+
+/**
+ * ホームの、動きのまとめの見出しと、行ごとに動きの日を出すか。見出しは、まとめに並ぶ動きの日（dates。並ぶ順）から決める
+ * （まとめを作った日ではない。まとめは直近3日の動きから選ぶので、作った日の「きのうの動き」の下に、3日前の動きが並ぶことがある）。
+ * 並ぶ動きがみな同じ日なら、その日の言い方（briefHeading：「きょうの動き」「きのうの動き」「12月15日（火）の動き」）で、行に日は出さない。
+ * いくつかの日にまたがるとき（日の分からない動きがあるときも）は「最新の動き」で、行ごとにその動きの日（lib/dates.ts の dayText）を出す。
+ * 並ぶ動きが無いときは、まとめの日（fallback）の言い方
+ */
+export function briefTitle(dates: readonly (string | null | undefined)[], fallback: string | null | undefined, today: string): { heading: string; rowDates: boolean } {
+  if (!dates.length) return { heading: briefHeading(fallback, today), rowDates: false };
+  const days = new Set(dates.map(d => (d && parseYmd(d) ? d.slice(0, 10) : '')));
+  const [only] = days;
+  if (days.size === 1 && only) return { heading: briefHeading(only, today), rowDates: false };
+  return { heading: briefHeading(null, today), rowDates: true };
 }
 
 /**

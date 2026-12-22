@@ -794,6 +794,8 @@ span.wc,span.wc:hover{border-color:var(--line-2)}
 .seg.wrap{flex-wrap:wrap;max-width:100%}
 .prog-kind.wrap{white-space:normal;min-width:0}
 .ctrl-g{min-width:0;max-width:100%}
+/* 欄の名前（「地域」「単位」）は縮めない（狭い画面で、名前が1字ずつ縦に割れないように。縮むのは、えらぶ欄のほう） */
+.ctrl-g > .ctrl-l{flex:none}
 .ctrl .sel{min-width:0;max-width:min(100%,280px)}
 
 /* 集めた発表には、切れ目のない長い文字列（URLなど）が入ることがある。枠からはみ出さないように折り返す */

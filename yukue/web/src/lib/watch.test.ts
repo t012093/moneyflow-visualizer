@@ -757,6 +757,36 @@ describe('締切', () => {
     // 時計を進めると、日数も変わる
     expect(deadlineTiles(w, index, '2026-12-10')[0]).toMatchObject({ key: 'jg:shoene', left: 0 });
   });
+
+  it('前に置いた、Jグランツの遠い仮の締切（きょうから10年より先）：あと何日かを言わず「定めなし」と記載の日付。これからの締切には数えない', () => {
+    const FAR = jgrant({ id: 'far', title: '受付を続ける補助金', end: '2124-03-31' });
+    const ix = buildWatchIndex({ updates: [], jgrants: [FAR, jgrant({ id: 'near', title: '近い補助金', end: '2026-12-10' })], jgrantsAt: '', updatesAt: '', programs: [] });
+    const w: WatchState = {
+      ...emptyWatch(new Date(SEEN)),
+      deadlines: [
+        { key: 'jg:far', title: '受付を続ける補助金', date: '2124-03-31' },
+        // データから消えた補助金の控え
+        { key: 'jg:gone', title: 'もう載っていない補助金', date: '2042-05-07' },
+        { key: 'jg:near', title: '近い補助金', date: '2026-12-10' }
+      ]
+    };
+    const tiles = deadlineTiles(w, ix, TODAY);
+    expect(tiles.map(t => [t.key, t.far, deadlineRank(t)])).toEqual([
+      ['jg:near', false, 0],
+      ['jg:gone', true, 0],
+      ['jg:far', true, 0]
+    ]);
+    expect(tiles.map(t => deadlinePhrase(t, TODAY))).toEqual([
+      '12月10日（木）まで（あと8日）',
+      '締切の定めなし（Jグランツの記載は2042年5月7日（水））',
+      '締切の定めなし（Jグランツの記載は2124年3月31日（金））'
+    ]);
+    const sum = summarizeWatch(w, ix, { matterOf: () => null, themeName: t => t }, TODAY);
+    expect(sum.upcoming.map(r => [r.text, r.of])).toEqual([['近い補助金の締切', 'あと8日']]);
+    expect(JSON.stringify([sum.changes, sum.upcoming])).not.toMatch(/あと\d{4,}日/);
+    // 記載のもとを名指す言い方なので、Jグランツでない締切には使わない
+    expect(deadlineTiles({ ...w, deadlines: [{ key: 'up:x', title: '遠い締切の発表', date: '2042-05-07' }] }, ix, TODAY)[0]!.far).toBe(false);
+  });
 });
 
 describe('締切より前に済ませる手順の期限（持続化補助金の様式4の発行依頼）', () => {

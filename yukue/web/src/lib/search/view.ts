@@ -6,7 +6,8 @@
  *   ・行の右に出す日付と金額、金額の棒の長さ、まとまりの下の出典
  */
 import { paramsArg, routeHref } from '../../state/route.ts';
-import { dayCompact, dayText, parseYmd, untilLabel } from '../dates.ts';
+import { dayCompact, dayText, farDeadline, parseYmd, untilLabel } from '../dates.ts';
+import { grantUntil } from '../jgrants.ts';
 import { callDetail, callState, type CallState } from '../updates.ts';
 import { yenParts, type YenParts } from '../yen.ts';
 import { orderKinds, type Query, type SearchResults } from './engine.ts';
@@ -248,22 +249,25 @@ export function hitContext(hit: Pick<SearchHit, 'context' | 'call'>, today: stri
 export interface RowDate {
   /**
    * 画面に出す日付。出来事・更新・最後の記録の日は短い形（「11.25」、年がちがえば「2025.11.25」。lib/dates.ts の dayCompact）。
-   * 締切は、ほかの画面の締切と同じ形（呼び名「締切」のあとに「2027年1月31日（日）・あと60日」。過ぎていれば日だけ：docs/dates.md）
+   * 締切は、ほかの画面の締切と同じ形（呼び名「締切」のあとに「2027年1月31日（日）・あと60日」。過ぎていれば日だけ：docs/dates.md）。
+   * Jグランツの遠い仮の締切は、制度をさがすのカードと同じ「定めなし（Jグランツの記載は2124年3月31日（金））」（lib/jgrants.ts の grantUntil）
    */
   text: string;
   /** 読み上げ用の長い言い方（「11月25日（水）」、年がちがえば「2025年11月25日（火）」。lib/dates.ts の dayText） */
   long: string;
   /** 前に付ける呼び名（「締切」「更新」「最後の記録」）。出来事の日には付けない */
   label: string;
+  /** text が長い文か（「定めなし（…）」）。画面は、1行にせず折り返す */
+  wraps?: true;
 }
 
 /** 行の右に出す日付。日付のない結果は null */
-export function rowDate(hit: Pick<SearchHit, 'date' | 'dateRole'>, today: string): RowDate | null {
+export function rowDate(hit: Pick<SearchHit, 'date' | 'dateRole' | 'grantEnd'>, today: string): RowDate | null {
   if (!parseYmd(hit.date)) return null;
   const date = hit.date ?? '';
   if (hit.dateRole === 'deadline') {
-    const text = untilLabel(date, today) ?? dayText(date, today);
-    return { text, long: text, label: '締切' };
+    const text = (hit.grantEnd ? grantUntil(date, today) : untilLabel(date, today)) ?? dayText(date, today);
+    return { text, long: text, label: '締切', ...(hit.grantEnd && farDeadline(date, today) ? { wraps: true as const } : {}) };
   }
   return {
     text: dayCompact(date, today),
