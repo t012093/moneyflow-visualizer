@@ -148,8 +148,8 @@ export interface MatterStage {
    */
   apart: boolean;
   /**
-   * 段階ごとの、その段階に進んだ日（その段階に置いた出来事のうち、いちばん古いものの日と、その出来事の番号。docs/derive.md の「段階の読み方」）。
-   * 着いていない段階と、出来事の無い段階は null
+   * 段階ごとの、その段階に進んだ日（その段階に置いた出来事のうち、段階に進んだことの記録（marksStep）の、いちばん古いものの日と、その出来事の番号。
+   * docs/derive.md の「段階の読み方」）。着いていない段階と、そうした出来事の無い段階は null
    */
   reachedOn: ({ date: string; idx: number } | null)[];
   /**
@@ -163,17 +163,44 @@ export interface MatterStage {
    */
   stopped: boolean;
   /**
-   * 記録に出来事があるのに、いま立っている段階に置いた出来事が1つも無いか（一覧では「成立」なのに、成立させた議決の日が記録に無い法案：
-   * docs/derive.md）。このとき、記録のどの日付も、この段階の日ではない。行の日付は「最後の記録」の日（lastRecorded。lib/search/corpora.ts）、
+   * 記録に出来事があるのに、いま立っている段階に進んだことの記録（marksStep）が1つも無いか（一覧では「成立」なのに、成立させた議決の日が記録に無い法案：
+   * docs/derive.md。成立の段階に、閣議で公布を決めたことだけがある法案も）。このとき、記録のどの日付も、この段階の日ではない。行の日付は「最後の記録」の日（lastRecorded。lib/search/corpora.ts）、
    * 行の段階の印には、日付が記録に無いことを添える（components/UpdateBits.tsx の StageMark）。進めている段階（toward）には、いつも出来事がある
    */
   undated: boolean;
+  /**
+   * 段階ごとに、日付のある記録（その段階に置いた出来事）があるか。いま立っている段階より前の段階を「済み」の形に描くのは、記録のある段階だけ。
+   * 記録の無い段階は「記録なし」の形（components/UpdateBits.tsx の stepForm。段階の線・行の点のどれも）。
+   * 段階を飛ばしたように見えても、記録が無いことと、その段階が無かったことは分けられないので、「済み」とも「無かった」とも描かない
+   */
+  recorded: boolean[];
 }
+
+/**
+ * 閣議で、成立した法律の公布を決めたことの出来事の文（収集システムが、議案に付いた首相官邸の閣議案件のリンクから作り、成立の段階に置く：
+ * collector/src/sources/shugiin.ts の CABINET_PROMULGATION と同じ文）。成立のあとに起きたことで、成立した日でも、公布の日でもない
+ * （公布の日は、衆議院の議案経過の「公布年月日」で記録する）
+ */
+export const CABINET_PROMULGATION = '閣議で公布を決定';
+
+/**
+ * 出来事が、置いた段階に進んだことの記録か。閣議で公布を決めたこと（CABINET_PROMULGATION）は、成立の段階に置くが、成立した日の記録ではない。
+ * 段階に進んだ日（matterStage の reachedOn）と、いまの段階の日付が記録にあるか（matterStage・updateStage の undated）は、これで決める
+ * （成立させた議決の日が記録に無い法案で、閣議の日を成立した日として出さない）。その段階に記録があるか（recorded）と、いちばん新しい動き（latest）には数える
+ */
+export const marksStep = (e: { text: string }): boolean => e.text !== CABINET_PROMULGATION;
 
 /** 記録の出来事のうち、いちばん新しいものの日（「最後の記録」）。出来事が無ければ null */
 export function lastRecorded(events: readonly { date: string }[]): string | null {
   return events.reduce<string | null>((top, e) => (top === null || e.date > top ? e.date : top), null);
 }
+
+/**
+ * 記録の出来事のうち、段階に進んだことの記録（marksStep）の、いちばん新しいものの日。そうした出来事が無ければ null。
+ * 一覧の行で、段階の印の横に置く日付（lib/search/corpora.ts の mattersCorpus）。閣議で公布を決めたこと（CABINET_PROMULGATION）は、
+ * 成立の段階に置くが成立した日ではないので、印の「成立」の横には出さない（その日は、ウォッチの段階の線で「最新」として出す）
+ */
+export const lastMarked = (events: readonly { date: string; text: string }[]): string | null => lastRecorded(events.filter(marksStep));
 
 /**
  * 案件のいまの段階（MatterStage）。段階の無い案件（段階の情報の無い発表1件から作った案件。lib/matters.ts の matterFromUpdate）は null。
@@ -189,9 +216,11 @@ export function matterStage(m: Pick<Matter, 'id' | 'steps' | 'cur' | 'events' | 
   const toward = ahead.length ? Math.max(...ahead.map(({ e }) => e.at)) : null;
   const at = toward ?? reached;
   // 立っている段階の、案件の動きの段階の呼び名（同じ名前の段階にある動きのうち、いちばん新しいもの）。段階は名前で引く
-  // （議員が提出した法案のように、案件の段階の並びを置き直したあとも、前の並びのままの動きの呼び名を引けるように）
+  // （議員が提出した法案のように、案件の段階の並びを置き直したあとも、前の並びのままの動きの呼び名を引けるように）。
+  // 動きの呼び名は、同じ件の知らせとそろえたもの（twinSeen。政策の動きのカードと同じことば）
   const own = [m.id, ...m.updateIds]
     .map(id => upById.get(id))
+    .map(u => (u ? twinSeen(u, upById).item : u))
     .filter((u): u is UpdateItem => !!u?.stage && u.stage.steps[u.stage.index] === m.steps[at])
     .sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0))[0];
   const step = stepLabel(m.steps[at] ?? '');
@@ -201,7 +230,7 @@ export function matterStage(m: Pick<Matter, 'id' | 'steps' | 'cur' | 'events' | 
   const word = toward != null && label === step ? `${step}に向けて進行中` : label;
   const reachedOn = m.steps.map((_, i) => {
     if (i > reached) return null;
-    const first = m.events.map((e, idx) => ({ e, idx })).filter(({ e }) => e.at === i).sort((a, b) => (a.e.date < b.e.date ? -1 : a.e.date > b.e.date ? 1 : a.idx - b.idx))[0];
+    const first = m.events.map((e, idx) => ({ e, idx })).filter(({ e }) => e.at === i && marksStep(e)).sort((a, b) => (a.e.date < b.e.date ? -1 : a.e.date > b.e.date ? 1 : a.idx - b.idx))[0];
     return first ? { date: first.e.date, idx: first.idx } : null;
   });
   const last = m.events
@@ -211,18 +240,21 @@ export function matterStage(m: Pick<Matter, 'id' | 'steps' | 'cur' | 'events' | 
   const latest = last && last.idx !== reachedOn[at]?.idx && last.e.date !== reachedOn[at]?.date ? { date: last.e.date, idx: last.idx } : null;
   // 着いた日の上に置く名前は、いつも段階そのものの名前（その日に着いたのは段階で、いまの段階のことばではない）
   const apart = !!reachedOn[at] && word !== step;
-  // 記録に出来事があるのに、立っている段階に置いた出来事が無い：記録のどの日付も、この段階の日ではない
-  const undated = m.events.length > 0 && !m.events.some(e => e.at === at);
-  return { n, reached, toward, at, word, step, apart, reachedOn, latest, stopped: !!stop, undated };
+  // 記録に出来事があるのに、立っている段階に進んだことの記録（marksStep）が無い：記録のどの日付も、この段階の日ではない
+  // （成立の段階に、閣議で公布を決めたことだけがある法案も。その日は成立した日ではない）
+  const undated = m.events.length > 0 && !m.events.some(e => e.at === at && marksStep(e));
+  const recorded = m.steps.map((_, i) => m.events.some(e => e.at === i));
+  return { n, reached, toward, at, word, step, apart, reachedOn, latest, stopped: !!stop, undated, recorded };
 }
 
 /**
  * 行の大きさの段階の印（components/UpdateBits.tsx の StageMark）に渡すもの：段階の数、着いた段階、いま立っているところ、いまの段階のことば。
  * 審議が止まった案件の段階なら stopped（止まった段階より先の段階は、どの段階の線と点も同じ止まった形：components/UpdateBits.tsx の stoppedStep）。
  * いまの段階の日付が記録に無ければ undated（MatterStage の undated。行の日付を、この段階の日として出さない）。
+ * 段階ごとの記録の有無（recorded）が無ければ、どの段階にも日付のある記録が無いものとして描く（前の段階は「記録なし」の形：components/UpdateBits.tsx の stepForm）。
  * 案件は matterStage のまま。政策の動きは updateStage
  */
-export type RowStage = Pick<MatterStage, 'n' | 'reached' | 'at' | 'word'> & Partial<Pick<MatterStage, 'stopped' | 'undated'>>;
+export type RowStage = Pick<MatterStage, 'n' | 'reached' | 'at' | 'word'> & Partial<Pick<MatterStage, 'stopped' | 'undated'>> & { recorded?: readonly boolean[] };
 
 /**
  * 政策の動きの段階（行の印と、開いた中の段階の線）。いまの段階のことばは、データの呼び名（stageName。「閣議決定」「政府案を編成中」。
@@ -233,7 +265,9 @@ export type RowStage = Pick<MatterStage, 'n' | 'reached' | 'at' | 'word'> & Part
  * 止まったことを記録した出来事が同じ名前の段階にあれば、ことばはその出来事の文（「衆議院で否決」。案件の段階の線の matterStage と同じ）。
  * 動きの呼び名が止まった審議状況のことばなら stopped（その先の段階は、案件の段階の線と同じ止まった形）。止まっていなければ stopped は付けない。
  * 案件が、この動きそのものの記録（同じ id。国会の議案の動きと、その案件）で、記録に出来事があるのに、この動きの段階（名前で引く）に置いた出来事が
- * 無ければ undated（案件の matterStage と同じ。動きの日付は、この段階の日ではない）。ほかの案件にひも付いた発表の日付は、その発表の日なので付けない
+ * 無ければ undated（案件の matterStage と同じ。動きの日付は、この段階の日ではない）。ほかの案件にひも付いた発表の日付は、その発表の日なので付けない。
+ * 段階ごとの記録の有無（recorded）は、属する案件の出来事から（段階は名前で引く）。発表そのものには出来事（日付のある段階の記録）が無いので、
+ * 属する案件が無いか、案件のどの出来事もこの動きの段階の名前に無ければ、付けない（前の段階は、どれも「記録なし」の形）
  */
 export function updateStage(
   u: Pick<UpdateItem, 'stage'> & Partial<Pick<UpdateItem, 'id'>>,
@@ -249,13 +283,17 @@ export function updateStage(
   const stopEvent = stop?.idx != null ? owner?.events?.[stop.idx] : null;
   // 審議が止まった案件の、止まった審議状況の動き：その先の段階は、案件の段階の線と同じ止まった形にする
   const stopped = !!stop && STOPPED.test(s.label);
-  if (stopped && stopEvent && owner?.steps[stopEvent.at] === s.steps[at]) return { n, reached: at, at, word: stopEvent.text, stopped };
+  // 段階ごとの記録の有無（属する案件の出来事。段階は名前で引く）
+  const recorded = owner?.events?.length ? s.steps.map(name => owner.events!.some(e => owner.steps[e.at] === name)) : [];
+  const rec = recorded.some(Boolean) ? { recorded } : {};
+  if (stopped && stopEvent && owner?.steps[stopEvent.at] === s.steps[at]) return { n, reached: at, at, word: stopEvent.text, stopped, ...rec };
   const same = !stop && !!owner && owner.steps.length === n && owner.steps.every((x, i) => x === s.steps[i]);
   const reached = same ? Math.min(at, Math.max(0, Math.round(Number.isFinite(owner.cur) ? owner.cur : 0))) : at;
   const row = { n, reached, at, word: reached < at && word === step ? `${step}に向けて進行中` : word };
-  // 動きそのものの記録に出来事があるのに、この段階に置いた出来事が無い（一覧では「成立」なのに、成立させた議決の日が記録に無い法案）
-  const undated = !!u.id && owner?.id === u.id && !!owner.events?.length && !owner.events.some(e => owner.steps[e.at] === s.steps[at]);
-  return { ...row, ...(stopped ? { stopped } : {}), ...(undated ? { undated } : {}) };
+  // 動きそのものの記録に出来事があるのに、この段階に進んだことの記録（marksStep）が無い（一覧では「成立」なのに、成立させた議決の日が記録に無い法案。
+  // 閣議で公布を決めたことだけがあっても、成立した日ではない）
+  const undated = !!u.id && owner?.id === u.id && !!owner.events?.length && !owner.events.some(e => owner.steps[e.at] === s.steps[at] && marksStep(e));
+  return { ...row, ...(stopped ? { stopped } : {}), ...(undated ? { undated } : {}), ...rec };
 }
 
 /**
@@ -399,12 +437,14 @@ export const isCallStep = (step: string | undefined): boolean => !!CALL_STEP[ste
 
 /**
  * 案件のいまの段階が公募・意見募集なら、その状態をあらわす動き（案件と同じIDの動き、なければひも付いた動きのうち、
- * 受付の段階にあって締切の日付が読めるもの）。きょうの日付によらないので、データを読んだときに1回だけ引ける（さがすの行）
+ * 受付の段階にあって締切の日付が読めるもの）。きょうの日付によらないので、データを読んだときに1回だけ引ける（さがすの行）。
+ * 動きは、同じ件の知らせと読み合わせたもの（twinSeen：締切を記録していない府省のページの動きの案件も、相手の e-Gov・Jグランツが記録している締切で言う）
  */
 export function matterCallUpdate(m: Pick<Matter, 'id' | 'steps' | 'cur' | 'updateIds'>, upById: ReadonlyMap<string, UpdateItem>): UpdateItem | null {
   if (!isCallStep(m.steps[m.cur])) return null;
   for (const id of [m.id, ...m.updateIds]) {
-    const u = upById.get(id);
+    const own = upById.get(id);
+    const u = own ? twinSeen(own, upById).item : null;
     if (u && callKind(u) && /^\d{4}-\d{2}-\d{2}$/.test(u.deadline ?? '') && parseYmd(u.deadline)) return u;
   }
   return null;
@@ -453,6 +493,104 @@ export function isPassedLaw(u: UpdateItem): boolean {
   if (u.type !== 'law' || !u.stage) return false;
   const passed = u.stage.steps.indexOf('成立');
   return u.stage.index >= (passed >= 0 ? passed : 3);
+}
+
+/**
+ * 同じ件の知らせのリンクの名前の終わりの印。収集システムが、別々の情報源が出した同じ件の項目（e-Gov の意見募集と、府省の報道資料など）に、
+ * たがいの一次情報のリンクを、この印を名前の終わりに付けて加える（collector/src/store.ts の TWIN_MARK と linkTwins。どちらの項目も一覧に残す）
+ */
+export const TWIN_MARK = '（同じ件の知らせ）';
+
+/** 同じ件の知らせ：相手の動きと、相手の発表元の名前（印のリンクの名前から、印を除いたもの） */
+export interface Twin {
+  item: UpdateItem;
+  source: string;
+}
+
+/** 動きの一覧ごとの、最初のリンク → 動き（同じ件の知らせを引く） */
+const byFirstLink = new WeakMap<ReadonlyMap<string, UpdateItem>, Map<string, UpdateItem>>();
+
+/**
+ * 動きの、同じ件の知らせ。名前の終わりに TWIN_MARK のあるリンクの行き先が、一覧のほかの動きの最初のリンクなら、その動き。
+ * 印のリンクが無い・相手が一覧に無ければ null（相手の一次情報のリンクは、そのまま一次情報として出す）
+ */
+export function twinOf(u: Pick<UpdateItem, 'id' | 'links'>, upById: ReadonlyMap<string, UpdateItem>): Twin | null {
+  const marked = (u.links ?? []).filter(l => l.name.endsWith(TWIN_MARK));
+  if (!marked.length) return null;
+  let index = byFirstLink.get(upById);
+  if (!index) {
+    index = new Map();
+    for (const i of upById.values()) {
+      const url = i.links?.[0]?.url;
+      if (url && !index.has(url)) index.set(url, i);
+    }
+    byFirstLink.set(upById, index);
+  }
+  for (const l of marked) {
+    const item = index.get(l.url);
+    if (item && item.id !== u.id) return { item, source: l.name.slice(0, -TWIN_MARK.length) };
+  }
+  return null;
+}
+
+/**
+ * 締切を記録していない動きに、同じ件の知らせが記録している締切を借りる（同じ段階の名前のときだけ。収集システムも、同じ段階の項目だけを組にする）。
+ * 借りなければ null。カードの印と日付はこの締切で言い、どの知らせの記録かを、開いた中で言う（components/UpdateBits.tsx の TwinLine）
+ */
+export function twinDeadline(u: Pick<UpdateItem, 'deadline' | 'stage'>, twin: Twin | null): string | null {
+  const t = twin?.item;
+  if (u.deadline || !t?.deadline || !u.stage || !t.stage) return null;
+  return u.stage.steps[u.stage.index] === t.stage.steps[t.stage.index] ? t.deadline : null;
+}
+
+/**
+ * 同じ件の知らせの、いまの段階のことばをそろえる。同じ段階の名前で、この動きのことばが段階の名前だけ（「決定」）、相手のことばが
+ * それをくわしく言ったもの（「政令を決定」：段階の名前で終わる、より長いことば）なら、相手のことばにする（どちらのカードも同じことば）。
+ * そろえなければ、動きのまま
+ */
+export function twinStaged<T extends Pick<UpdateItem, 'stage'>>(u: T, twin: Twin | null): T {
+  const s = u.stage;
+  const t = twin?.item.stage;
+  const step = s?.steps[s.index];
+  if (!s || !t || !step || step !== t.steps[t.index]) return u;
+  const own = (s.label ?? '').trim();
+  const other = (t.label ?? '').trim();
+  if ((own && own !== step) || other.length <= step.length || !other.endsWith(step)) return u;
+  return { ...u, stage: { ...s, label: other } };
+}
+
+/** 同じ件の知らせと読み合わせた動き（twinSeen） */
+export interface TwinSeen {
+  /** 画面で状態を言うときの動き（相手の締切を借りたら、その締切。段階のことばも、相手にそろえたもの）。相手が無ければ、動きのまま */
+  item: UpdateItem;
+  /** 同じ件の知らせ（twinOf） */
+  twin: Twin | null;
+  /** 相手から借りた締切（twinDeadline）。借りなければ null */
+  borrowed: string | null;
+}
+
+/** 動きの一覧ごとの、読み合わせた動き（同じ動きには、同じものを返す：画面の描き直しで、毎回ちがうものにならないように） */
+const seenOf = new WeakMap<ReadonlyMap<string, UpdateItem>, Map<string, TwinSeen & { src: UpdateItem }>>();
+
+/**
+ * 動きを、同じ件の知らせと読み合わせる（twinOf の相手から、締切を借り：twinDeadline、段階のことばをそろえる：twinStaged）。
+ * 動きのきょうの状態（公募・意見募集の札と締切）と段階のことばは、どの画面もこれで読む：政策の動きのカード（views/UpdatesView.tsx）、
+ * さがすの行（lib/search/corpora.ts の updatesCorpus）、ウォッチの案件の札と、さがす・かんたん応答の案件の状態（matterCallUpdate・matterStage）、
+ * ホームの行（views/HomeView.tsx）、お金の流れの関連する動き（views/FlowView.tsx）。同じ件の2つの知らせは、どの画面でも同じ状態と締切になる
+ */
+export function twinSeen(u: UpdateItem, upById: ReadonlyMap<string, UpdateItem>): TwinSeen {
+  let memo = seenOf.get(upById);
+  if (!memo) {
+    memo = new Map();
+    seenOf.set(upById, memo);
+  }
+  const hit = memo.get(u.id);
+  if (hit && hit.src === u) return hit;
+  const twin = twinOf(u, upById);
+  const borrowed = twinDeadline(u, twin);
+  const made = { item: twin ? twinStaged(borrowed ? { ...u, deadline: borrowed } : u, twin) : u, twin, borrowed, src: u };
+  memo.set(u.id, made);
+  return made;
 }
 
 /** https:// で始まるリンクだけを通す */

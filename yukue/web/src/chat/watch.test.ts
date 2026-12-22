@@ -91,6 +91,28 @@ describe('AIに聞く：ウォッチの聞き方', () => {
     expect(a.source).toBe('出典：首相官邸');
   });
 
+  it('成立して公布を待つ法律：次の段階の時期は、かっこの中の1つの句（公布の日は未記録と、閣議で公布を決めた日）。かっこの中に文を入れない', () => {
+    // 閣法 第222回国会 11 の形（2026-12-17 の保存データ）：12月2日に成立、12月4日の閣議で公布を決定
+    const law = matter({
+      id: 'gian:kaku-222-11',
+      title: '指定水路の利用の合理化に関する法律',
+      type: 'law',
+      origin: 'bill',
+      steps: LAW,
+      cur: 3,
+      events: [
+        { date: '2026-12-02', at: 3, text: '参議院で可決し、成立' },
+        { date: '2026-12-04', at: 3, text: '閣議で公布を決定' }
+      ],
+      updateIds: [],
+      updatedAt: '2026-12-04'
+    });
+    const text = setup([hosei, law]).ask('「指定水路の利用の合理化に関する法律」は、その後どうなった？').text;
+    expect(text).toContain('次の段階：公布（日付は未記録・12月4日（金）に閣議で公布を決定）');
+    const line = text.split('\n').find(l => l.startsWith('次の段階：'))!;
+    expect(line.slice(line.indexOf('（'))).not.toMatch(/。/);
+  });
+
   it('名前の一部でも、似ている案件をさがす。「この件」は、政策の動きで開いている項目のこと', () => {
     const { ask, store } = setup();
     expect(ask('商法の改正案は、その後どうなった？').text).toContain('いま「参議院で審議中」の段階です。');
@@ -238,7 +260,7 @@ describe('AIに聞く：ウォッチの聞き方', () => {
     expect(a?.text).toContain('「商法及び国際海上物品運送法の一部を改正する法律案」は、いま「参議院で審議中」の段階です。');
     expect(a?.text).toContain('・11月16日（月） 参議院で審議中');
     expect(a?.text).toContain('この案件の未定の点は、まだ整理されていません。');
-    expect(a?.text).toContain('次の段階：成立（時期は、まだ示されていません）');
+    expect(a?.text).toContain('次の段階：成立（時期は未記録）');
     const b = watchAnswer('令和8年度の第2次補正予算が決まったら教えて', ctx());
     expect(b?.effects).toEqual([{ kind: 'watch-matter', id: 'curated:hosei2' }]);
   });
@@ -1040,7 +1062,7 @@ describe('AIに聞く：ウォッチの案件の、公募・意見募集の、�
     expect(a).not.toContain('公募中');
     const b = ask('「これから公募が始まる補助金」は、その後どうなった？').text;
     expect(b).toContain('「これから公募が始まる補助金」は、いま「予告」の段階です。');
-    expect(b).toContain('次の段階：公募（時期は、まだ示されていません）');
+    expect(b).toContain('次の段階：公募（時期は未記録）');
     expect(b).not.toContain('公募中');
   });
 });

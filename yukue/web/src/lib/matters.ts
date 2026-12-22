@@ -10,7 +10,8 @@
  * 段階の情報の無い発表1件から作った案件は、段階を持たない（steps が空。段階の線も、段階のことばも出さない）
  */
 import type { Matter, UpdateItem } from '../types.ts';
-import { matterStop, safeLinks, STOPPED } from './updates.ts';
+import { dayText } from './dates.ts';
+import { CABINET_PROMULGATION, matterStop, safeLinks, stepLabel, STOPPED } from './updates.ts';
 
 /** この重要度以上の、まだ動いている案件を「いま動いている案件」として候補に出す（収集システムと同じ決まり） */
 export const TOP_IMPORTANCE = 70;
@@ -47,6 +48,56 @@ export const stepName = (m: Pick<Matter, 'steps' | 'cur'>): string => m.steps[m.
 
 /** 次の段階の呼び名。最後まで進んでいれば null */
 export const nextStepName = (m: Pick<Matter, 'steps' | 'cur'>): string | null => m.steps[m.cur + 1] ?? null;
+
+/**
+ * 閣議で、成立した法律の公布を決めたことの出来事の文（lib/updates.ts の CABINET_PROMULGATION。段階に進んだ日を決めるところと同じものを使う）。
+ * 公布そのものではない（公布の日は、衆議院の議案経過の「公布年月日」で記録する）
+ */
+export { CABINET_PROMULGATION };
+
+/** 時期の記録が無い次の段階に添える一文（ウォッチの案件のカード。文の終わりの「。」は nextWord が付ける） */
+export const NEXT_UNDATED = '時期の記録は、まだありません';
+
+/** 公布の日の記録が無い法律に添える一文（ウォッチの案件のカード） */
+export const PROMULGATION_UNDATED = '公布の日の記録は、まだありません';
+
+/** 時期の記録が無い次の段階の、短い言い方（行とかっこの中。行の段階の印の「日付は未記録」と同じ言い方） */
+export const NEXT_UNDATED_SHORT = '時期は未記録';
+
+/** 公布の日の記録が無い法律の、短い言い方（行とかっこの中。次の段階の名前「公布」のあとに置くので、何の日かは言わない） */
+export const PROMULGATION_UNDATED_SHORT = '日付は未記録';
+
+/**
+ * 次の節目・次の段階の言い方。kind が next なら、人や収集システムが書いた次の節目（Matter.next：名前・時期の目安・添える一文）。
+ * step なら、段階の並びから言う次の段階（名前と、時期について記録から言えること）。note は、ウォッチの案件のカードに出す文
+ * （どの文も「。」で終わる）。short は、行（ウォッチの「これからのこと」・ホームの「ウォッチ中の動き」）とかんたん応答のかっこの中に出す、
+ * 文にしない短い言い方（「。」もかっこも入れない）
+ */
+export type NextWord = { kind: 'next'; what: string; when: string; note: string | null } | { kind: 'step'; what: string; note: string; short: string };
+
+/**
+ * 案件の次の節目・次の段階の言い方。ウォッチの案件のカードの「次の節目」の欄（views/WatchView.tsx。note）、かんたん応答の答え（chat/watch.ts。short）、
+ * ウォッチの「これからのこと」の行とホームの「ウォッチ中の動き」の行（lib/watch.ts。short）は、どれもこれで言う。
+ * 審議が止まった案件・最後の段階まで進んだ案件・段階の無い案件は null（それぞれの言い方は、呼ぶ側）。
+ * 次の節目（Matter.next）が無く、次の段階の時期が記録に無いときは、記録に無いとだけ言う（「示されていない」とは言わない：
+ * 公表されていても、集めた記録に無いだけのことがある）。成立して公布を待つ法律は、公布の日の記録が無いことと、記録にある閣議で公布を決めた日
+ * （CABINET_PROMULGATION の出来事。公布の日ではない）を言う：カードでは2つの文（「公布の日の記録は、まだありません。12月4日（金）の閣議で、公布が決定されました。」）、
+ * 行とかっこでは1つの句（「日付は未記録・12月4日（金）に閣議で公布を決定」）
+ */
+export function nextWord(m: Matter, today: string): NextWord | null {
+  if (!hasStages(m) || matterStop(m)) return null;
+  if (m.next) return { kind: 'next', what: m.next.what, when: m.next.when, note: m.next.note?.trim() || null };
+  const nx = nextStepName(m);
+  if (!nx || !isMoving(m)) return null;
+  const what = stepLabel(nx);
+  if (nx !== '公布') return { kind: 'step', what, note: `${NEXT_UNDATED}。`, short: NEXT_UNDATED_SHORT };
+  const decided = m.events
+    .filter(e => e.text === CABINET_PROMULGATION && /^\d{4}-\d{2}-\d{2}$/.test(e.date))
+    .reduce<string | null>((d, e) => (d === null || e.date > d ? e.date : d), null);
+  if (!decided) return { kind: 'step', what, note: `${PROMULGATION_UNDATED}。`, short: PROMULGATION_UNDATED_SHORT };
+  const day = dayText(decided, today);
+  return { kind: 'step', what, note: `${PROMULGATION_UNDATED}。${day}の閣議で、公布が決定されました。`, short: `${PROMULGATION_UNDATED_SHORT}・${day}に閣議で公布を決定` };
+}
 
 /**
  * 動き1件から、いちばん小さい案件を作る。

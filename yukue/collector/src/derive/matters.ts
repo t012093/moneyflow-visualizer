@@ -1,7 +1,7 @@
 import type { Matter, MatterEvent, MatterNext, OpenPoint, SourceLink, ThemeId, UpdateItem, UpdateType } from '../../../shared/types.ts';
 import { join } from 'node:path';
 import { DATA_DIR } from '../config.ts';
-import { billEventsFromSummary, billEventsOn, billStageAgain, billStepsAgain, billSummaryAgain, markPassed } from '../sources/shugiin.ts';
+import { billEventsFromSummary, billEventsOn, billStageAgain, billStepsAgain, billSummaryAgain, CABINET_BILL, CABINET_PROMULGATION, cabinetEvents, markPassed } from '../sources/shugiin.ts';
 import type { BillEvent, BillState } from '../sources/types.ts';
 import { readJson } from '../store.ts';
 
@@ -87,6 +87,8 @@ export interface BuildResult {
 const eventKey = (e: MatterEvent) => `${e.date}|${e.text}|${e.updateId ?? ''}`;
 /** 古い順。同じ日は段階の順 */
 const byOldest = (a: MatterEvent, b: MatterEvent) => a.date.localeCompare(b.date) || a.at - b.at;
+/** 日付の分かる出来事（年月日まで書いた日付）か */
+const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
 const byNewestItem = (a: UpdateItem, b: UpdateItem) => b.date.localeCompare(a.date) || a.id.localeCompare(b.id);
 
 /**
@@ -103,6 +105,70 @@ export function billEventsOf(bill: UpdateItem, gian: Record<string, BillState>):
   return gian[bill.id]?.events ?? billEventsFromSummary(bill);
 }
 
+/** 閣議の出来事の文か（cabinetEvents が作るもの。組み立て直すときは、リンクから作り直す） */
+const isCabinet = (e: Pick<MatterEvent, 'text'>): boolean => e.text === CABINET_BILL || e.text === CABINET_PROMULGATION;
+
+/**
+ * 議案の案件の出来事に、議案の閣議案件のリンクから読む閣議の出来事（cabinetEvents）を加える。前に加えた閣議の出来事は除いてから加える
+ * （リンクが変われば、作り直す）。古い順（同じ日は段階の順。同じ日・同じ段階は、もとの並び）
+ */
+function withCabinet<T extends MatterEvent>(events: readonly T[], bill: Pick<UpdateItem, 'title' | 'originalTitle' | 'links'>, steps: readonly string[]): MatterEvent[] {
+  return [...events.filter(e => !isCabinet(e)), ...cabinetEvents(bill, steps)].sort(byOldest);
+}
+
+/**
+ * 予算の案件のいまの段階の決まり：成立を記録した予算は、成立した日から執行の段階にある（お金の流れの「予算のいま」と同じ決まり。
+ * 予算は成立すると執行される）。段階の並びに「成立」と、すぐあとの「執行」があり、着いた段階が成立で、成立の段階に出来事（日付のある記録）が
+ * あれば、着いた段階を執行にし、執行の段階に、成立した日の出来事（BUDGET_UNDERWAY）を置く。そのとき次の段階が「決算」なら、
+ * 次の節目は決算（BUDGET_SETTLEMENT。日付は作らない）。人が書いた次の節目（手書きの案件の定義の next）がすでに先の段階を指しているときは、それ
+ */
+export const BUDGET_UNDERWAY = '成立し、執行の段階に入りました';
+
+/**
+ * 決算の時期の言い方。財政法は「内閣は、会計検査院の検査を経た歳入歳出決算を、翌年度開会の常会において国会に提出するのを常例とする。」と定める
+ * （e-Gov 法令API の財政法の本文で確かめた）。年度が終わってからでなければ決算は出せないので、時期は「年度の終了後」とだけ言い、日付は作らない
+ * （ウォッチの段階の線の、狭い画面の列にも、句の中で折れずに入る短さ：「年度の｜終了後」）
+ */
+export const BUDGET_SETTLEMENT: Omit<MatterNext, 'at'> = {
+  when: '年度の終了後',
+  what: '決算',
+  note: '決算は、会計検査院の検査を経て、翌年度の常会（通常国会）に出すのが常例です（財政法）。'
+};
+
+/**
+ * 成立を記録した予算の案件を、執行の段階にする（上の決まり）。hand は人が書いた次の節目（手書きの案件の定義の next。無ければ undefined）。
+ * すでに執行の段階にある案件（前に、この決まりで執行にしたもの）にも、同じ決まりを当て直す（決算の言い方を直したときに、reclassify で、
+ * 保存した案件の次の節目にも行き渡るように。執行に入った出来事は、2つにしない）
+ */
+export function budgetUnderway<T extends Pick<Matter, 'type' | 'steps' | 'cur' | 'events'> & { next?: MatterNext }>(m: T, enactedOn: string | undefined, hand?: MatterNext): T {
+  const passed = m.steps.indexOf('成立');
+  const run = m.steps.indexOf('執行');
+  if (m.type !== 'budget' || passed < 0 || run !== passed + 1 || (m.cur !== passed && m.cur !== run) || !enactedOn) return m;
+  // 成立した日（enactedOn：enactedOnOf か curatedMatter が決める）の、成立の段階の出来事。その出典を、執行に入った出来事にも付ける
+  const enacted = m.events.filter(e => e.at === passed && e.date === enactedOn).sort(byOldest)[0];
+  if (!enacted) return m;
+  const underway: MatterEvent = { date: enacted.date, at: run, text: BUDGET_UNDERWAY, ...(enacted.links?.length ? { links: enacted.links } : {}) };
+  const events = m.events.some(e => e.at === run && e.text === BUDGET_UNDERWAY) ? m.events : [...m.events, underway].sort(byOldest);
+  const settle = m.steps[run + 1] === '決算' ? run + 1 : -1;
+  // 次の節目：人が書いた、執行より先の節目があればそれ。無ければ決算（決算の段階が無い並びなら、いまの次の節目のまま）
+  const next = hand && hand.at > run ? hand : settle >= 0 ? { at: settle, ...BUDGET_SETTLEMENT } : m.next;
+  return { ...m, cur: run, events, ...(next ? { next } : {}) };
+}
+
+/**
+ * 保存した予算の案件の、成立した日（reclassify が使う）。手書きの案件の定義があれば、定義に書いた成立の出来事か、成立の決まり（stageRules）に
+ * 文が合った成立の段階の出来事の、いちばん古い日（決まりに合わず、そのときの段階として成立の段階に置いた動きの日は、成立した日ではない：curatedMatter と同じ）。
+ * 定義が無ければ、成立の段階の、いちばん古い日付のある出来事。日付（年月日）が分からなければ undefined（執行に進めない）
+ */
+export function enactedOnOf(m: Pick<Matter, 'steps' | 'events'>, def: CuratedMatterDef | undefined): string | undefined {
+  const passed = m.steps.indexOf('成立');
+  if (passed < 0) return undefined;
+  const rules = (def?.stageRules ?? []).filter(r => r.advance && r.at === passed).map(r => new RegExp(r.when));
+  const hand = new Set((def?.events ?? []).filter(e => e.at === passed).map(e => `${e.date}|${e.text}`));
+  const told = (e: MatterEvent) => !def || hand.has(`${e.date}|${e.text}`) || rules.some(re => re.test(e.text));
+  return m.events.filter(e => e.at === passed && ISO_DATE.test(e.date) && told(e)).map(e => e.date).sort()[0];
+}
+
 function billMatter(bill: UpdateItem, events: BillEvent[], hands: UpdateItem[], prevOpen: OpenPoint[]): Matter | null {
   if (!bill.stage || (bill.type !== 'law' && bill.type !== 'tax') || !events.length) return null;
   const promulgated = events.some(e => /^公布/.test(e.text));
@@ -114,7 +180,8 @@ function billMatter(bill: UpdateItem, events: BillEvent[], hands: UpdateItem[], 
   const stage = billStageAgain(bill) ?? bill.stage;
   // 成立の印は、成立させた議決にだけ（前の決まりで記録した出来事も、いまの決まりで付け直す：sources/shugiin.ts の markPassed）
   const done = promulgated || bill.stage.label === '成立' || bill.stage.label === '公布';
-  const evs = billEventsOn(markPassed([...events].sort(byOldest).map(e => ({ date: e.date, at: e.at, text: e.text })), done), stage.steps);
+  // 閣議で法律案を決めた日と、成立した法律の公布を決めた日も、出来事にする（議案の項目に付いた、首相官邸の閣議案件のリンクから：sources/shugiin.ts の cabinetEvents）
+  const evs = withCabinet(billEventsOn(markPassed([...events].sort(byOldest).map(e => ({ date: e.date, at: e.at, text: e.text })), done), stage.steps), bill, stage.steps);
   const m: Matter = {
     id: bill.id,
     title: bill.title,
@@ -151,16 +218,29 @@ function curatedMatter(def: CuratedMatterDef, items: UpdateItem[], prevOpen: Ope
   const handIds = new Set(hand.map(e => e.updateId).filter(Boolean));
   const seen = new Set(hand.map(e => `${e.date}|${e.text}`));
   let cur = def.cur;
+  // 予算の成立と執行の段階（budgetUnderway と同じ並びのときだけ）。決まりに合わない動きは、そのときの段階に置く。
+  // 成立した日より後の動きは、執行の段階に置く（成立した予算は、その日から執行の段階）
+  const passed = def.type === 'budget' ? def.steps.indexOf('成立') : -1;
+  const run = passed >= 0 && def.steps[passed + 1] === '執行' ? passed + 1 : -1;
+  let enactedOn = run < 0 ? undefined : hand.filter(e => e.at === passed && ISO_DATE.test(e.date)).map(e => e.date).sort()[0];
   const auto: MatterEvent[] = [];
   for (const u of matched) {
     const rule = rules.find(r => r.re.test(textOf(u)));
     if (rule?.advance && rule.at > cur) cur = rule.at;
+    if (run >= 0 && rule?.advance && rule.at === passed && !handIds.has(u.id) && ISO_DATE.test(u.date) && (!enactedOn || u.date < enactedOn)) enactedOn = u.date;
     if (handIds.has(u.id) || seen.has(`${u.date}|${u.title}`)) continue;
     seen.add(`${u.date}|${u.title}`);
-    auto.push({ date: u.date, at: rule ? rule.at : cur, text: u.title, updateId: u.id, ...(u.links[0] ? { links: [u.links[0]] } : {}) });
+    const at = rule ? rule.at : cur === passed && enactedOn && u.date >= enactedOn ? run : cur;
+    auto.push({ date: u.date, at, text: u.title, updateId: u.id, ...(u.links[0] ? { links: [u.links[0]] } : {}) });
   }
-  const events = [...hand, ...auto].sort(byOldest);
-  if (!events.length) return null;
+  const all = [...hand, ...auto].sort(byOldest);
+  if (!all.length) return null;
+  // 成立を記録した予算は、成立した日から執行の段階（budgetUnderway）
+  // 成立した日は、人が書いた成立の出来事か、成立の決まりに合った動きの日（決まりに合わず、そのときの段階として成立に置いた動きの日ではない）。分からなければ、執行に進めない
+  const now = budgetUnderway({ type: def.type, steps: def.steps, cur, events: all, ...(def.next ? { next: def.next } : {}) }, enactedOn, def.next);
+  cur = now.cur;
+  const events = now.events;
+  const next = now.next;
   const curatedOpen: OpenPoint[] = (def.open ?? []).map(o => ({ ...o, by: 'curated' as const }));
   const open = [...curatedOpen, ...prevOpen.filter(o => o.by === 'ai')];
   const updateIds = [...new Set([...matched].sort(byNewestItem).map(u => u.id).concat(hand.map(e => e.updateId).filter((id): id is string => !!id)))];
@@ -176,7 +256,7 @@ function curatedMatter(def: CuratedMatterDef, items: UpdateItem[], prevOpen: Ope
     ...(def.qa ? { qa: def.qa } : {}),
     events,
     ...(open.length ? { open } : {}),
-    ...(def.next ? { next: def.next } : {}),
+    ...(next ? { next } : {}),
     links: def.links,
     updateIds,
     origin: 'curated',
@@ -232,8 +312,9 @@ const storedBills = (): Record<string, BillState> => readJson<Record<string, Bil
  * 国会の議案の案件は、議案の項目と同じ書き直し（billSummaryAgain）にし、段階を提出した者の種類の並びに置き直し（billStepsAgain。
  * 出来事も、その文から置く段階を決める：billEventsOn）、出来事の成立の印を、成立させた議決にだけ付け直し（markPassed。成立した法案で、
  * 成立させた議決の日が記録した出来事に無ければ、どの出来事にも付けず、説明でそう言う）、止まった印（stop）を、議案の記録（gian。既定は state/gian.json）の
- * 審議状況から付け直す（記録の無い議案の印には触らない）。人が定義した案件は、matters/curated.json の説明と
- * 「何が変わる／だれに関係／いつから」の文にする。まだ決まっていないことなど、ほかの欄には触らない
+ * 審議状況から付け直し、閣議で法律案を決めた日と公布を決めた日の出来事を、案件の閣議案件のリンクから作り直す（withCabinet）。
+ * 人が定義した案件は、matters/curated.json の説明と「何が変わる／だれに関係／いつから」の文にする。
+ * 成立を記録した予算の案件は、成立した日から執行の段階にし、次の節目を決算にする（budgetUnderway）。まだ決まっていないことなど、ほかの欄には触らない
  * （それは collect と matters コマンドが組み立てる）。changed は変わった案件
  */
 export function rewordMatters(items: Matter[], defs: CuratedMatterDef[], gian: Record<string, BillState> = storedBills()): { items: Matter[]; changed: Matter[] } {
@@ -256,6 +337,12 @@ export function rewordMatters(items: Matter[], defs: CuratedMatterDef[], gian: R
       // 成立の印を、成立させた議決にだけ付け直す（markPassed）。段階の並びか印が変わったら、出来事を文から置き直す（billEventsOn）
       const marked = markPassed(m.events, done);
       if (again || marked.some((e, i) => e !== m.events[i])) next.events = billEventsOn(marked, next.steps).map((e, i) => ({ ...marked[i]!, at: e.at }));
+      // 閣議で法律案を決めた日と、公布を決めた日の出来事を、案件の閣議案件のリンクから作り直す（billMatter と同じ：withCabinet）
+      const cabinet = withCabinet(next.events, { title: m.title, links: m.links }, next.steps);
+      if (JSON.stringify(cabinet) !== JSON.stringify(next.events)) {
+        next.events = cabinet;
+        next.updatedAt = cabinet[cabinet.length - 1]?.date ?? m.updatedAt;
+      }
       if (status !== undefined) {
         // 止まった法案は、大事な動き（top）にも入れない（billMatter と同じ）。動き出した法案の top は、重要度を知る collect と matters コマンドが付ける
         if (STOPPED.test(status)) {
@@ -263,9 +350,12 @@ export function rewordMatters(items: Matter[], defs: CuratedMatterDef[], gian: R
           delete next.top;
         } else delete next.stop;
       }
-    } else if (def) {
-      if (def.summary) next.summary = def.summary;
-      if (def.qa) next.qa = def.qa;
+    } else {
+      if (def?.summary) next.summary = def.summary;
+      if (def?.qa) next.qa = def.qa;
+      // 成立を記録した予算は、成立した日から執行の段階（curatedMatter と同じ：budgetUnderway）
+      const run = budgetUnderway(next, enactedOnOf(next, def), def?.next);
+      if (run !== next) Object.assign(next, run);
     }
     if (JSON.stringify(next) === JSON.stringify(m)) return m;
     changed.push(next);
@@ -276,7 +366,7 @@ export function rewordMatters(items: Matter[], defs: CuratedMatterDef[], gian: R
 
 /**
  * reclassify で変わった案件の、変わった欄の名前（コマンドの出力で言う）：段階の並び（steps と cur）・出来事の文（成立の印。出来事の text）・出来事の段階（出来事の at）・
- * 止まった印（stop。付けたときも外したときも）・説明（summary と qa）・注目の印（top）。どれでもない欄だけなら「そのほかの欄」
+ * 止まった印（stop。付けたときも外したときも）・説明（summary と qa）・注目の印（top）・次の節目（next）。どれでもない欄だけなら「そのほかの欄」
  */
 export function matterChanges(before: Matter, after: Matter): string[] {
   const same = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b);
@@ -287,6 +377,7 @@ export function matterChanges(before: Matter, after: Matter): string[] {
   if (before.stop !== after.stop) out.push('止まった印');
   if (!same([before.summary, before.qa], [after.summary, after.qa])) out.push('説明');
   if (before.top !== after.top) out.push('注目の印');
+  if (!same(before.next, after.next)) out.push('次の節目');
   return out.length || same(before, after) ? out : ['そのほかの欄'];
 }
 

@@ -5,7 +5,7 @@
  */
 import { Fragment, type CSSProperties } from 'react';
 import { AI_HELP_LINK, AI_SECTION_ID, AI_TITLE, AI_WORD, aiHelpLine, aiMarkName, type AiKind } from '../lib/aiMark.ts';
-import { stepLabel, type CallState, type RowStage } from '../lib/updates.ts';
+import { aiWritten, stepLabel, type CallState, type RowStage, type Twin } from '../lib/updates.ts';
 import { routeHref, textArg } from '../state/route.ts';
 import type { Program } from '../types.ts';
 import { CutChip, CutPast } from './FindBits.tsx';
@@ -49,18 +49,60 @@ export function stoppedStep(st: Pick<RowStage, 'at' | 'stopped'>, i: number): St
 }
 
 /**
- * 段階の位置を、段階の線と同じ形で小さく並べたもの（読み上げでは「6段階のうち2段階め」）。着いた段階は塗りの点、いまの段階は輪の点、
+ * 段階の形：済み（done。日付のある記録がある前の段階）、記録なし（nr。いま立っている段階より前なのに、記録の無い段階）、いまの段階（now）、
+ * 進めている段階（go）、審議が止まった段階より先（stp）、まだ（''）
+ */
+export type StepForm = 'done' | 'nr' | 'now' | 'go' | 'stp' | '';
+
+/**
+ * i 番めの段階の形。ウォッチの案件の段階の線（views/WatchView.tsx の StageTrack）、政策の動きの段階の線（StageLine）、行の段階の点（StageDots）は、
+ * どれもこれで決める。いま立っている段階より前（着いた段階より前と、進めている段階があるときの着いた段階）は、日付のある記録
+ * （lib/updates.ts の recorded：その段階に置いた出来事）がある段階だけを済みの形にし、記録の無い段階は記録なしの形（済みの形にしない。
+ * 発表1件の動きのように、前の段階の記録を持たないものは、前の段階がどれも記録なし）。いまの段階の形は、記録があってもなくても同じ
+ */
+export function stepForm(st: Pick<RowStage, 'reached' | 'at' | 'stopped' | 'recorded'>, i: number): StepForm {
+  const go = st.at > st.reached;
+  if (i === st.at) return go ? 'go' : 'now';
+  if (i < st.reached || (go && i === st.reached)) return st.recorded?.[i] ? 'done' : 'nr';
+  return stoppedStep(st, i)?.cls ?? '';
+}
+
+/** 記録なしの段階の下に出すことば（段階の線。段階に進んだ日の代わりの所） */
+export const UNRECORDED_MARK = '記録なし';
+
+/**
+ * 行の段階の点の読み上げに添える、前の段階の記録のこと（記録なしの段階があるときだけ）：
+ * 前の段階がどれも記録なしなら「前の段階の記録はありません」、一部なら「前の段階のうちN段階は、記録がありません」
+ */
+export function unrecordedNote(st: Pick<RowStage, 'reached' | 'at' | 'stopped' | 'recorded'>): string {
+  const before = Array.from({ length: st.at }, (_, i) => stepForm(st, i));
+  const nr = before.filter(f => f === 'nr').length;
+  if (!nr) return '';
+  return nr === before.filter(f => f === 'done' || f === 'nr').length ? '前の段階の記録はありません' : `前の段階のうち${nr}段階は、記録がありません`;
+}
+
+/**
+ * 行の段階の点の class（段階の形 stepForm から。済みは塗りの点 on、記録なしは unrec、いまの段階は cur）。
+ * 記録なしの class は、ほかの部品の class（「0件」の欄の .nr：styles/states.css）と重ならない名前にする（重なると、その欄の形が点に付く）
+ */
+const DOT_CLASS: Record<StepForm, string | undefined> = { done: 'on', nr: 'unrec', now: 'cur', go: 'go', stp: 'stp', '': undefined };
+
+/**
+ * 段階の位置を、段階の線と同じ形で小さく並べたもの（読み上げでは「6段階のうち2段階め」）。記録のある前の段階は塗りの点、記録の無い前の段階は
+ * 点線の輪（記録なし。読み上げでは、前の段階の記録が無いことを添える：unrecordedNote）、いまの段階は輪の点、
  * 進めている段階（着いた段階より先で、動きのあるところ。lib/updates.ts の matterStage）は半分の塗りの点と点線でつなぐ。
  * 審議が止まった案件の、止まった段階より先の点は、段階の線と同じ止まった形（stoppedStep：前の点とつなぐ線が無い、ふつうの輪）。
- * 形は styles/updates.css の .sg-d（ウォッチの案件の段階の線 .life と同じ色と形）
+ * 形は stepForm で決め、見た目は styles/updates.css の .sg-d（ウォッチの案件の段階の線 .life と同じ色と形）
  */
 export function StageDots({ st }: { st: RowStage }) {
   const go = st.at > st.reached;
+  const note = unrecordedNote(st);
+  const pos = go ? `${st.n}段階のうち${st.at + 1}段階めへ進めているところ` : `${st.n}段階のうち${st.at + 1}段階め`;
   return (
     <span className="sg-d">
-      <span className="sr">{go ? `（${st.n}段階のうち${st.at + 1}段階めへ進めているところ）` : `（${st.n}段階のうち${st.at + 1}段階め）`}</span>
+      <span className="sr">{`（${pos}${note ? `。${note}` : ''}）`}</span>
       {Array.from({ length: st.n }, (_, i) => (
-        <i key={i} aria-hidden="true" className={i < st.reached || (go && i === st.reached) ? 'on' : i === st.at ? (go ? 'go' : 'cur') : stoppedStep(st, i)?.cls} />
+        <i key={i} aria-hidden="true" className={DOT_CLASS[stepForm(st, i)]} />
       ))}
     </span>
   );
@@ -87,29 +129,30 @@ export function StageMark({ st, call }: { st: RowStage; call?: CallState | null 
 /** いまの段階の日付が記録に無いことを、段階の印に添えることば（StageMark） */
 export const UNDATED_MARK = '日付は未記録';
 
+/** 段階の線の li の class（段階の形 stepForm から。記録なしは unrec。進めている段階は、いまの段階の形に半分の塗り：now go） */
+export const LINE_CLASS: Record<StepForm, string | undefined> = { done: 'done', nr: 'unrec', now: 'now', go: 'now go', stp: 'stp', '': undefined };
+
 /**
  * 段階の線（政策の動きの開いた中）。ウォッチの案件の段階の線と同じ形（styles.css の .life）で、段階の名前を並べ、
  * いまの段階には、行の印と同じことば（「閣議決定」「政府案を編成中」。段階の名前の「決定」「政府案」の代わりに）。
  * 段階の名前は、状態を言わない呼び名（「公募中」→「公募」）。折れるのは句の切れ目だけ（Phrases）。
+ * いまの段階より前で、日付のある記録の無い段階は、済みの形にせず、記録なしの形と「記録なし」のことば（stepForm。発表1件の動きは、前の段階がどれも記録なし）。
  * 審議が止まった案件の動きは、止まった段階より先の段階を、ウォッチの案件の段階の線と同じ止まった形で描く（stoppedStep）
  */
 export function StageLine({ steps, st }: { steps: readonly string[]; st: RowStage }) {
-  // 進めている段階（属する案件が、まだ着いていない段階）は、ウォッチの段階の線と同じく、半分の塗りの点と点線（.go）
-  const go = st.at > st.reached;
   return (
     <ol className="life wn up-life" style={{ '--n': st.n } as CSSProperties} aria-label="この動きの段階">
       {steps.map((x, i) => {
+        const form = stepForm(st, i);
         const past = stoppedStep(st, i);
         return (
-          <li
-            key={i}
-            className={i < st.reached || (go && i === st.reached) ? 'done' : i === st.at ? (go ? 'now go' : 'now') : past?.cls}
-            aria-current={i === st.at ? 'step' : undefined}
-          >
+          <li key={i} className={LINE_CLASS[form]} aria-current={i === st.at ? 'step' : undefined}>
             <span className="tk-l">
               <Phrases text={i === st.at ? st.word : stepLabel(x)} />
             </span>
-            {go && i === st.at && <span className="sr">（まだ着いていません。進めているところです）</span>}
+            {/* 進めている段階（属する案件が、まだ着いていない段階）は、ウォッチの段階の線と同じく、半分の塗りの点と点線（.go） */}
+            {form === 'go' && <span className="sr">（まだ着いていません。進めているところです）</span>}
+            {form === 'nr' && <span className="tk-d tk-unrec">{UNRECORDED_MARK}</span>}
             {past && <span className="sr">{past.sr}</span>}
           </li>
         );
@@ -270,5 +313,22 @@ export function Phrases({ text }: { text: string }) {
         </Fragment>
       ))}
     </>
+  );
+}
+
+/**
+ * 同じ件の知らせ（別の情報源が、同じ件を別の動きとして出したもの：lib/updates.ts の twinOf）への1行。動きのカードの開いた中に出す。
+ * 相手が記録している締切を借りたとき（lib/updates.ts の twinDeadline）は、その締切が相手の記録であることを言う。
+ * 相手の題は、相手の動きの番地（#updates/動き）へのリンク。相手の題をAIが書いていれば、題のあとに札
+ */
+export function TwinLine({ twin, borrowed }: { twin: Twin; borrowed: boolean }) {
+  return (
+    <p className="src up-twin">
+      {borrowed ? `締切の日は、同じ件を知らせている${twin.source}の記録です。` : `同じ件を、${twin.source}でも知らせています。`}
+      <a className="lnk" href={routeHref('updates', textArg(twin.item.id))}>
+        {twin.item.title}
+      </a>
+      {aiWritten(twin.item) && <AiTag link />}
+    </p>
   );
 }

@@ -17,7 +17,7 @@ import { Ic, type IconName } from '../components/Icons.tsx';
 import { revealElement } from '../components/reveal.ts';
 import { NotHereLine } from '../components/States.tsx';
 import { SaveNote } from '../components/Unsaved.tsx';
-import { AiAfter, AiTag, CallChip, CallCut, KeepDates, phraseParts, Phrases, StageMark, stoppedStep } from '../components/UpdateBits.tsx';
+import { AiAfter, AiTag, CallChip, CallCut, KeepDates, LINE_CLASS, phraseParts, Phrases, StageMark, stepForm, stoppedStep, UNRECORDED_MARK } from '../components/UpdateBits.tsx';
 import { DeadlineButton, OpenPoints, THEME_SCOPE_NOTE } from '../components/WatchBits.tsx';
 import { isThemeId, typeInfo } from '../content.ts';
 import { fileStatus, type OptionalKey } from '../data/load.ts';
@@ -25,7 +25,7 @@ import { AI_ARRANGED_TEXT, AI_MARK_TEXT } from '../lib/aiMark.ts';
 import { callProgram } from '../lib/callProgram.ts';
 import { collectedText, dayCompact, dayText, eventDateLabel, leftText, trackDate } from '../lib/dates.ts';
 import { cutoffOf, statusWord } from '../lib/find.ts';
-import { hasStages, isDeciding, isMoving, nextStepName } from '../lib/matters.ts';
+import { hasStages, isDeciding, isMoving, nextWord } from '../lib/matters.ts';
 import { prefersReducedMotion } from '../lib/hooks.ts';
 import {
   BASIS,
@@ -525,7 +525,8 @@ function MatterCard(props: {
   const links = safeLinks(m.links);
   const u = m.updateIds.map(id => model.upById.get(id)).find(x => x != null);
   const qa = m.qa ? ([['何が変わる', m.qa.what], ['だれに関係', m.qa.who], ['いつから', m.qa.when]] as const).filter(x => x[1]) : [];
-  const nx = nextStepName(m);
+  // 次の節目・次の段階の言い方は、かんたん応答・ウォッチの「これからのこと」と同じ（lib/matters.ts の nextWord）
+  const nw = nextWord(m, today);
   // 審議が止まった案件は、次の節目の欄の代わりに「審議の状況」の欄で、その記録だけを形で出す（次の段階も、次の節目も言わない。
   // 要約が同じことを文で言うので、文はくり返さない：lib/watch.ts の stoppedState。段階の無い案件は、かんたん応答と同じく、止まったとは読まない）
   const stopped = hasStages(m) ? stoppedState(m, today) : null;
@@ -676,16 +677,17 @@ function MatterCard(props: {
                       <b>{stopped.label}</b>
                       <small>{`${stopped.event ? `${stopped.event}。` : ''}この先の段階の記録はありません`}</small>
                     </>
-                  ) : m.next ? (
+                  ) : nw?.kind === 'next' ? (
                     <>
-                      <span>{m.next.when}</span>
-                      <b>{m.next.what}</b>
-                      {m.next.note && <small>{m.next.note}</small>}
+                      <span>{nw.when}</span>
+                      <b>{nw.what}</b>
+                      {nw.note && <small>{nw.note}</small>}
                     </>
-                  ) : nx ? (
+                  ) : nw ? (
                     <>
-                      <b>{stepLabel(nx)}</b>
-                      <small>次の段階です。日程は、まだ示されていません</small>
+                      {/* 時期は、記録から言えることだけ（記録に無いこと。成立して公布を待つ法律は、公布の日の記録が無いことと、閣議で公布を決めた日） */}
+                      <b>{nw.what}</b>
+                      <small>{`次の段階です。${nw.note}`}</small>
                     </>
                   ) : (
                     <small>最後の段階まで進んでいます</small>
@@ -768,8 +770,9 @@ function nextMark(next: MatterNext, step: string): string {
 export { phraseParts };
 
 /**
- * 段階の線。着いた段階（lib/updates.ts の matterStage の reached まで）は塗りの点で、その段階に進んだ日（その段階に置いた出来事のうち、
- * いちばん古いものの日。押すと、その出来事を開く）。進んだ日のほかの日付は、段階の下に出さない。進んだ日の上の名前は、いつも段階そのものの名前。
+ * 段階の線。着いた段階（lib/updates.ts の matterStage の reached まで）のうち、日付のある記録（その段階に置いた出来事）のある段階は塗りの点で、
+ * その段階に進んだ日（その段階に置いた出来事のうち、いちばん古いものの日。押すと、その出来事を開く）。記録の無い段階は、済みの形にせず、
+ * 点線の輪と「記録なし」（components/UpdateBits.tsx の stepForm）。進んだ日のほかの日付は、段階の下に出さない。進んだ日の上の名前は、いつも段階そのものの名前。
  * いま立っている段階には、どの画面とも同じ、いまの段階のことば（「政府案を編成中」「参議院で審議中」）。ことばが段階の名前とちがい、
  * その段階に進んだ日があるとき（matterStage の apart：「国会審議」に進んだのは衆議院に提出した日で、「参議院で審議中」になった日ではない）は、
  * 段階の名前と進んだ日の下に、区切りの線を置いて、ことばを分けて出す。着いた段階の先で動きのある段階
@@ -825,12 +828,11 @@ function StageTrack(props: { m: Matter; seen: string; today: string; onEvent: (i
         // 審議が止まった案件の、止まった段階より先の段階：これから進む道としては描かない（前の段階とつなぐ線を引かず、点は着いていない段階と同じ、ふつうの輪。
         // 政策の動きの段階の線・行の段階の点と同じ形：components/UpdateBits.tsx の stoppedStep。styles.css の .life）
         const past = stoppedStep(st, i);
+        // 段階の形（済み・記録なし・いまの段階・進めている段階・止まった先）は、政策の動きの段階の線・行の段階の点と同じ決まり（components/UpdateBits.tsx の stepForm）。
+        // いまの段階より前でも、日付のある記録（その段階に置いた出来事）の無い段階は、済みの形にせず、記録なしの形と「記録なし」のことば
+        const form = stepForm(st, i);
         return (
-          <li
-            key={i}
-            className={i < st.reached || (i === st.reached && !here) ? 'done' : here ? (going ? 'now go' : 'now') : past?.cls}
-            aria-current={here ? 'step' : undefined}
-          >
+          <li key={i} className={LINE_CLASS[form]} aria-current={here ? 'step' : undefined}>
             {/* 受付の、きょうの状態は、案件の上の印。折れるのは句の切れ目だけ（Phrases）。読み上げの一言は、名前の外に置く（名前の折れ方に入れない） */}
             <span className="tk-l">
               <Phrases text={name} />
@@ -839,6 +841,7 @@ function StageTrack(props: { m: Matter; seen: string; today: string; onEvent: (i
             {past && <span className="sr">{past.sr}</span>}
             {/* 進んだ日は、段階そのものの名前で言う（いまの段階のことばの日ではない） */}
             {reached && dateButton(reached.idx, step, false)}
+            {form === 'nr' && <span className="tk-d tk-unrec">{UNRECORDED_MARK}</span>}
             {here && st.apart && (
               <>
                 {/* 審議が止まった案件のことばは、止まったことを記録した出来事（「衆議院で否決」）。この段階で起きたこととして読む */}

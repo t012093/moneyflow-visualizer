@@ -10,8 +10,8 @@ import { dayText, daysBetween, eventDateLabel, jstDayOf, leftText, parseYmd } fr
 import { cutNextText, cutoffOf, cutPastText, deadlineTime } from './find.ts';
 import { fmtYen } from './format.ts';
 import { areaParts } from './jgrants.ts';
-import { isMoving, nextStepName } from './matters.ts';
-import { aiWritten, isHttps, matterStageWord, matterStepName, matterStop, stepLabel, type AiSpot } from './updates.ts';
+import { nextWord } from './matters.ts';
+import { aiWritten, isHttps, matterStageWord, matterStepName, matterStop, type AiSpot } from './updates.ts';
 
 /* ---------- 保存する形 ---------- */
 
@@ -1665,10 +1665,12 @@ export function summarizeWatch(w: WatchState, index: WatchIndex, deps: WatchDeps
       // 審議が止まった案件には、次の節目も次の段階も無い（stoppedNote）
       if (!m || matterStop(m)) return [];
       const ai = aiOf(false, matterAiOf(m) && m.title);
-      if (m.next) return [{ date: null, text: m.next.what, of: `${m.title} ・ ${m.next.when}`, kind: 'matter', target: 'wm-' + m.id, ...ai }];
-      const nx = nextStepName(m);
-      if (!nx || !isMoving(m)) return [];
-      return [{ date: null, text: `次は「${stepLabel(nx)}」`, of: `${m.title} ・ 時期は、まだ示されていません`, kind: 'matter', target: 'wm-' + m.id, ...ai }];
+      // 次の節目・次の段階の言い方は、ウォッチの案件のカードの「次の節目」の欄・かんたん応答と同じ（lib/matters.ts の nextWord）
+      const nw = nextWord(m, today);
+      if (!nw) return [];
+      if (nw.kind === 'next') return [{ date: null, text: nw.what, of: `${m.title} ・ ${nw.when}`, kind: 'matter', target: 'wm-' + m.id, ...ai }];
+      // 次の段階の時期は、行の短い言い方（文にしない。くわしい文は、案件のカードの「次の節目」の欄：lib/matters.ts の nextWord）
+      return [{ date: null, text: `次は「${nw.what}」`, of: `${m.title} ・ ${nw.short}`, kind: 'matter', target: 'wm-' + m.id, ...ai }];
     })
   ];
 

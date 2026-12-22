@@ -21,7 +21,7 @@ import { amountLabel, briefHeading, briefQuestion, grantCounts, homeAgenda, proj
 import { localBoxId } from '../lib/nav.ts';
 import { count } from '../lib/projects.ts';
 import { plainSearchArg } from '../lib/search/arg.ts';
-import { aiWritten, callDetail, callState, pickByTheme, resolveBriefing, safeLinks, updateStage } from '../lib/updates.ts';
+import { aiWritten, callDetail, callState, pickByTheme, resolveBriefing, safeLinks, twinSeen, updateStage } from '../lib/updates.ts';
 import { changeMeta, hasWatches } from '../lib/watch.ts';
 import { useApp, useUi } from '../state/context.ts';
 import { routeHref, textArg } from '../state/route.ts';
@@ -188,9 +188,11 @@ const BRIEF_FILES: readonly OptionalKey[] = ['briefing'];
  */
 function RowStage({ u, today }: { u: UpdateItem; today: string }) {
   const { model } = useApp();
-  const st = updateStage(u, model.matterOf(u.id));
+  // 同じ件の知らせと読み合わせた状態と締切（政策の動きのカード・さがすの行と同じ：lib/updates.ts の twinSeen）
+  const seen = twinSeen(u, model.upById).item;
+  const st = updateStage(seen, model.matterOf(u.id));
   if (!st) return null;
-  const call = callState(u, today, callProgram(u, model));
+  const call = callState(seen, today, callProgram(u, model));
   return (
     <span className="home-sg">
       <StageMark st={st} call={call} />

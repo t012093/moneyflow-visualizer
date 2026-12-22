@@ -1,8 +1,9 @@
 import { parse } from 'node-html-parser';
-import type { Stage, UpdateItem } from '../../../shared/types.ts';
+import type { SourceLink, Stage, UpdateItem } from '../../../shared/types.ts';
 import { importanceOf, MEMBER_STAGES, STAGES, themeOf } from '../classify.ts';
 import { addDays, jstDate, lawName, parseJaDate, shortJaDate, toHalfWidth } from '../text.ts';
 import { hostNames, isOfficialUrl, officialSites, offSiteNote } from './official.ts';
+import type { HttpState } from '../http.ts';
 import type { BillEvent, BillState, Source } from './types.ts';
 
 const LIST = 'https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/menu.htm';
@@ -113,13 +114,22 @@ export function billSteps(code: string, type: 'law' | 'tax'): string[] {
   return code === 'shu' || code === 'san' ? MEMBER_STAGES[type] : STAGES[type];
 }
 
-/** 議案の出来事を置く段階 */
-type BillStep = '国会審議' | '成立' | '公布';
+/** 議案の段階の並び（billSteps）を、項目のIDと種類から引く。法律と税のほかは null */
+export function billStepsOf(id: string, type: string): string[] | null {
+  return type === 'law' || type === 'tax' ? billSteps(kindCodeOf(id), type) : null;
+}
 
-/** 段階の並びの中で、国会審議・成立・公布にあたる位置（税の並びのように公布の無い並びでは、公布は「成立」に置く） */
+/** 議案の出来事を置く段階 */
+type BillStep = '閣議決定' | '国会審議' | '成立' | '公布';
+
+/**
+ * 段階の並びの中で、閣議決定・国会審議・成立・公布にあたる位置（税の並びのように公布の無い並びでは、公布は「成立」に置く。
+ * 閣議決定の無い並び（議員が提出した法案）では、閣議決定は「国会審議」に置く）
+ */
 function billAt(list: readonly string[], step: BillStep): number {
   const i = list.indexOf(step);
-  return i >= 0 ? i : list.indexOf('成立');
+  if (i >= 0) return i;
+  return step === '閣議決定' ? list.indexOf('国会審議') : list.indexOf('成立');
 }
 
 /** 成立させた議決の出来事の文の終わり（「参議院で可決し、成立」） */
@@ -170,23 +180,79 @@ function placeSteps(steps: Step[], list: readonly string[], done: boolean): Bill
 
 /**
  * 記録した経過の出来事（state/gian.json の events）の成立の印を、いまの決まり（markPassed）に付け直す（reclassify。通信はしない）。
- * done は、一覧の審議状況が「成立」か、公布の出来事があるか。印を外した出来事は、同じ記録の、国会審議に置いた出来事と同じ段階に置く
- * （記録の段階の番号は、集めたときの並びのもの。案件は、組み立てるときに出来事の文から置き直す：billEventsOn）。変わらなければ、もとの配列
+ * done は、一覧の審議状況が「成立」か、公布の出来事があるか。
+ * list（法案のいまの段階の並び：billStepsOf）を渡すと、出来事をその並びの上に、文から置き直す（billEventsOn。案件を組み立てるときと同じ置き方。
+ * 前の並びのまま記録した議員の法案の出来事も、案件 matters.json と同じ段階の番号になる）。
+ * 渡さなければ、印を外した出来事は、同じ記録の、国会審議に置いた出来事と同じ段階に置く（記録の段階の番号は、集めたときの並びのまま）。
+ * 変わらなければ、もとの配列
  */
-export function billEventsAgain(events: readonly BillEvent[], status: string): BillEvent[] {
+export function billEventsAgain(events: readonly BillEvent[], status: string, list?: readonly string[]): BillEvent[] {
   const done = status === '成立' || events.some(e => /^公布/.test(e.text));
-  const next = markPassed(events, done);
-  if (next.every((e, i) => e === events[i])) return events as BillEvent[];
+  const marked = markPassed(events, done);
+  if (list) {
+    const placed = billEventsOn(marked, list);
+    return placed.every((e, i) => e.at === events[i]!.at && e.text === events[i]!.text) ? (events as BillEvent[]) : placed;
+  }
+  if (marked.every((e, i) => e === events[i])) return events as BillEvent[];
   const deliberation = events.find(e => !e.text.endsWith(PASSED) && !/^公布/.test(e.text))?.at;
-  return next.map((e, i) => (e === events[i] || e.text.endsWith(PASSED) || deliberation === undefined ? e : { ...e, at: deliberation }));
+  return marked.map((e, i) => (e === events[i] || e.text.endsWith(PASSED) || deliberation === undefined ? e : { ...e, at: deliberation }));
 }
 
 /**
- * 経過の出来事を、段階の並び list の上に置き直す（placeSteps と同じ置き方を、出来事の文から：「公布…」は公布、「…し、成立」は成立、ほかは国会審議）。
- * 記録した出来事（state/gian.json）を、段階の並びを変えたあとも、そのまま使えるように
+ * 法案についての閣議の出来事の文（cabinetEvents）。首相官邸の閣議案件のページの「法律案」の欄（国会に出す法律案を決めた）と、
+ * 「公布（法律）」の欄（成立した法律の公布を決めた）から。公布を決めたのは閣議で、公布そのものではない（公布の日は、衆議院の議案経過の
+ * 「公布年月日」で記録する）
  */
-export function billEventsOn(events: readonly BillEvent[], list: readonly string[]): BillEvent[] {
-  return events.map(e => ({ ...e, at: billAt(list, /^公布/.test(e.text) ? '公布' : /し、成立$/.test(e.text) ? '成立' : '国会審議') }));
+export const CABINET_BILL = '閣議で法律案を決定';
+export const CABINET_PROMULGATION = '閣議で公布を決定';
+
+/**
+ * 経過の出来事を、段階の並び list の上に置き直す（placeSteps と同じ置き方を、出来事の文から：「公布…」は公布、「…し、成立」は成立、
+ * 閣議で公布を決めたこと（CABINET_PROMULGATION）は成立（成立のあと、公布の前）、閣議で法律案を決めたこと（CABINET_BILL）は閣議決定、
+ * ほかは国会審議）。記録した出来事（state/gian.json）を、段階の並びを変えたあとも、そのまま使えるように
+ */
+export function billEventsOn<T extends BillEvent>(events: readonly T[], list: readonly string[]): T[] {
+  const stepOf = (text: string): BillStep =>
+    /^公布/.test(text) ? '公布' : /し、成立$/.test(text) || text === CABINET_PROMULGATION ? '成立' : text === CABINET_BILL ? '閣議決定' : '国会審議';
+  return events.map(e => ({ ...e, at: billAt(list, stepOf(e.text)) }));
+}
+
+/** 閣議案件の1回分のページのアドレス（kakugi-<日付8桁><回2桁>.html。sources/kakugi.ts の parseKakugiIndex と同じ形）と、案件の場所を指す部分（itemUrl） */
+const CABINET_PAGE = /^https:\/\/www\.kantei\.go\.jp\/jp\/kakugi\/\d{4}\/kakugi-(\d{4})(\d{2})(\d{2})\d{2}\.html#:~:text=(.+)$/;
+/** 閣議案件のリンクの、案件の場所を指す文字の長さの上限（sources/kakugi.ts の itemUrl が、案件名の頭から切り出す長さ） */
+const CABINET_HEAD = 80;
+
+/**
+ * 議案の項目に付いた、首相官邸の閣議案件へのリンク（収集のとき、同じ法律の閣議案件の項目をまとめた：store.ts の mergeUpdates）から読む、
+ * 閣議の出来事。日付は、リンクの指す回のページのアドレスの日付（閣議案件の項目の日付と同じ決まり：sources/kakugi.ts の kakugiToItems）。
+ * 何を決めたかは、リンクが指す案件の名前で分ける：法律案の名前（「…に関する法律案」）なら、国会に出す法律案を決めた（CABINET_BILL。
+ * 閣議決定の段階の無い議員の法案には付けない）、法律の名前（「…に関する法律」）なら、成立した法律の公布を決めた（CABINET_PROMULGATION）。
+ * 案件の名前が長くて切れている（どちらの名前か分からない）リンクや、この法案の名前でないリンクからは、出来事を作らない。
+ * 出来事は段階の並び list の上に置き（billEventsOn）、そのリンクを添える。古い順
+ */
+export function cabinetEvents(bill: Pick<UpdateItem, 'title' | 'links'> & { originalTitle?: string }, list: readonly string[]): (BillEvent & { links: SourceLink[] })[] {
+  const norm = (s: string) => s.normalize('NFKC').replace(/\s/g, '');
+  // 法律の名前（成立する前の題の「…法律案」も、成立したあとの題の「…法律」も、法律の名前にしてくらべる）
+  const law = norm(lawName(bill.originalTitle ?? bill.title));
+  const out: (BillEvent & { links: SourceLink[] })[] = [];
+  for (const l of bill.links) {
+    const m = CABINET_PAGE.exec(l.url);
+    if (!m) continue;
+    let head: string;
+    try {
+      head = decodeURIComponent(m[4]!);
+    } catch {
+      continue;
+    }
+    if (head.length >= CABINET_HEAD) continue;
+    const name = norm(head);
+    // この法案の名前でないリンクからは作らない。法律案の名前なら法律案を決めた、法律の名前なら公布を決めた
+    if (lawName(name) !== law) continue;
+    const text = name === law ? CABINET_PROMULGATION : CABINET_BILL;
+    if (text === CABINET_BILL && !list.includes('閣議決定')) continue;
+    out.push({ date: `${m[1]}-${m[2]}-${m[3]}`, at: 0, text, links: [{ name: l.name, url: l.url }] });
+  }
+  return billEventsOn(out, list).sort((a, b) => a.date.localeCompare(b.date) || a.at - b.at);
 }
 
 /**
@@ -438,6 +504,43 @@ export function undatedBills(gian: Record<string, BillState>, today: string): Se
   );
 }
 
+/**
+ * 成立した法案の経過を、公布を記録できるまで読み直す日数（成立させた議決の日から）。
+ * 国会法は「法律は、奏上の日から三十日以内にこれを公布しなければならない。」と定める（e-Gov 法令API の国会法の本文で確かめた）。
+ * 奏上は最後の議決のあとなので、成立の日から30日では足りないことがある。奏上までと、経過のページが書き足されるまでの日を見込んで、15日を足す
+ */
+export const PROMULGATION_RECHECK_DAYS = 45;
+
+/**
+ * 公布を待つ法案の経過を、読み直す間隔（時間）。前に読んだ時刻（state/http.json の fetchedAt）から、これだけたっていれば読む。
+ * 収集は1日2回（日本時間の6時と18時ごろ）なので、1本の法案の経過は1日に1回だけ読む
+ */
+export const PROMULGATION_RECHECK_HOURS = 20;
+
+/**
+ * 一覧の審議状況が「成立」で、成立させた議決の日は記録したが、公布をまだ記録していない法案の経過のページ。
+ * 一覧の審議状況は、公布のあとも「成立」のままなので、審議状況が変わらないかぎり経過を読み直さない決まりのままだと、
+ * あとで経過のページに書き足される「公布年月日／法律番号」をいつまでも記録できない。こうした法案は、成立させた議決の日から
+ * PROMULGATION_RECHECK_DAYS 日のあいだ、前に読んでから PROMULGATION_RECHECK_HOURS 時間たっていれば読み直す
+ * （1回に読むページ数の上限と、同じサイトへの間隔は、ほかの経過と同じ。成立させた議決の日を読めていない法案は undatedBills）
+ */
+export function unpromulgatedBills(gian: Record<string, BillState>, http: HttpState, now: Date): Set<string> {
+  const from = addDays(jstDate(now), -PROMULGATION_RECHECK_DAYS);
+  const due = (url: string): boolean => {
+    const at = Date.parse(http[url]?.fetchedAt ?? '');
+    return !Number.isFinite(at) || now.getTime() - at >= PROMULGATION_RECHECK_HOURS * 3_600_000;
+  };
+  return new Set(
+    Object.values(gian)
+      .filter(g => {
+        if (!g.url || g.status !== '成立' || !g.events?.length || g.events.some(e => /^公布/.test(e.text))) return false;
+        const passed = g.events[passingVote(g.events.map(e => e.text))];
+        return !!passed && passed.date >= from && due(g.url);
+      })
+      .map(g => g.url!)
+  );
+}
+
 export function shugiinSource(maxPages = 90): Source {
   return {
     id: 'shugiin',
@@ -449,8 +552,9 @@ export function shugiinSource(maxPages = 90): Source {
       const want = ctx.wantBills ?? new Set<string>();
       const recorded = new Set(Object.values(ctx.state.gian).filter(g => g.url && g.events).map(g => g.url!));
       const pending = [...want].filter(u => !recorded.has(u) && !ctx.state.seen[`gian-want:${u}`]);
-      // 一覧では成立なのに、成立させた議決の日を経過のページから読めていない法案（undatedBills）。一覧が変わっていなくても、読めるまで読み直す
-      const undated = undatedBills(ctx.state.gian, jstDate(ctx.now));
+      // 一覧では成立なのに、成立させた議決の日を経過のページから読めていない法案（undatedBills）と、公布をまだ記録していない法案
+      // （unpromulgatedBills）。一覧が変わっていなくても、読み直す
+      const undated = new Set([...undatedBills(ctx.state.gian, jstDate(ctx.now)), ...unpromulgatedBills(ctx.state.gian, ctx.state.http, ctx.now)]);
       const list = await ctx.http.get(LIST, { accept: 'text/html', ...(pending.length || undated.size ? { conditional: false } : {}) });
       if (!pending.length && !undated.size && (list.notModified || !list.changed)) return { items: [], fetched: 0, unchanged: true };
       const off = { keika: [] as string[], honbun: [] as string[] };

@@ -8,6 +8,7 @@ import { areaLabel, areaParts, filterJGrants, isListedGrant, jgrantAreas, jgrant
 import {
   AI_MARK_TEXT,
   aiWritten,
+  CABINET_PROMULGATION,
   callCut,
   callDetail,
   callKind,
@@ -18,9 +19,11 @@ import {
   isHttps,
   isPassedLaw,
   lastRecorded,
+  marksStep,
   matchesQuery,
   matterAi,
   matterCall,
+  matterCallUpdate,
   matterStage,
   matterStageWord,
   matterStepName,
@@ -35,6 +38,11 @@ import {
   STOPPED,
   stageText,
   stepLabel,
+  TWIN_MARK,
+  twinDeadline,
+  twinOf,
+  twinSeen,
+  twinStaged,
   upcoming,
   updateStage,
   type UpdateFilter
@@ -820,14 +828,14 @@ describe('案件のいまの段階（matterStage）：どの画面・答えも�
     ];
     const undated = matter({ id: own.id, type: 'law', steps: MEMBER_LAW, cur: 1, events, updateIds: [own.id], origin: 'bill', updatedAt: '2026-12-03' });
     expect(matterStage(undated, new Map([[own.id, own]]))).toMatchObject({ n: 4, reached: 1, toward: null, at: 1, word: '成立', stopped: false, undated: true });
-    expect(updateStage(own, undated)).toEqual({ n: 4, reached: 1, at: 1, word: '成立', undated: true });
+    expect(updateStage(own, undated)).toEqual({ n: 4, reached: 1, at: 1, word: '成立', undated: true, recorded: [true, false, false, false] });
     expect(lastRecorded(undated.events)).toBe('2026-12-03');
     expect(lastRecorded([])).toBeNull();
     // 成立させた議決の日がある法案（参議院で可決し、成立）は付かない（行の日付は、これまでどおり出来事の日）
     const dated = { ...undated, events: [...events, { date: '2026-12-09', at: 1, text: '参議院で可決し、成立' }], updatedAt: '2026-12-09' };
     expect(matterStage(dated, new Map([[own.id, own]]))?.undated).toBe(false);
     const ownLater: UpdateItem = { ...own, date: '2026-12-09' };
-    expect(updateStage(ownLater, dated)).toEqual({ n: 4, reached: 1, at: 1, word: '成立' });
+    expect(updateStage(ownLater, dated)).toEqual({ n: 4, reached: 1, at: 1, word: '成立', recorded: [true, true, false, false] });
     // 出来事の無い案件・進めている段階（そこには出来事がある）・審議が止まった案件は付かない
     expect(matterStage({ ...undated, events: [] }, new Map())?.undated).toBe(false);
     expect(matterStage(r9, upById)?.undated).toBe(false);
@@ -835,25 +843,74 @@ describe('案件のいまの段階（matterStage）：どの画面・答えも�
     // 案件にひも付いた、ほかの id の発表は、その発表の日なので付けない。案件が無い・出来事の無い案件でも付けない
     const linked = update({ id: 'mlit:1', date: '2026-12-10', stage: { steps: MEMBER_LAW, index: 1, label: '成立' } });
     const both: Matter = { ...undated, updateIds: [own.id, linked.id] };
-    expect(updateStage(linked, both)).toEqual({ n: 4, reached: 1, at: 1, word: '成立' });
+    expect(updateStage(linked, both)).toEqual({ n: 4, reached: 1, at: 1, word: '成立', recorded: [true, false, false, false] });
     expect(updateStage(own, null)).toEqual({ n: 4, reached: 1, at: 1, word: '成立' });
     expect(updateStage(own, { ...undated, events: [] })).toEqual({ n: 4, reached: 1, at: 1, word: '成立' });
   });
 
+  it('閣議で公布を決めたこと（CABINET_PROMULGATION）は、成立の段階の記録だが、成立した日ではない：進んだ日にも、いまの段階の日にもしない', () => {
+    // 衆法 第222回国会 6 の形（reclassify のあとの保存データ）：一覧は「成立」、成立させた議決の日は記録に無く、成立の段階には 12月11日の閣議で公布を決めたことだけ
+    const MEMBER_LAW = ['国会審議', '成立', '公布', '施行'];
+    const own = update({ id: 'gian:shu-222-6', date: '2026-12-11', type: 'law', stage: { steps: MEMBER_LAW, index: 1, label: '成立' } });
+    const deliberation = [
+      { date: '2026-11-26', at: 0, text: '提出' },
+      { date: '2026-12-01', at: 0, text: '衆議院で可決' },
+      { date: '2026-12-03', at: 0, text: '参議院の災害対策及び東日本大震災復興特別委員会に付託' }
+    ];
+    const decided = { date: '2026-12-11', at: 1, text: CABINET_PROMULGATION };
+    expect(CABINET_PROMULGATION).toBe('閣議で公布を決定');
+    expect([marksStep(decided), marksStep(deliberation[0]!)]).toEqual([false, true]);
+    const m = matter({ id: own.id, type: 'law', steps: MEMBER_LAW, cur: 1, events: [...deliberation, decided], updateIds: [own.id], origin: 'bill', updatedAt: '2026-12-11' });
+    const st = matterStage(m, new Map([[own.id, own]]));
+    // 成立に進んだ日は記録に無い（閣議の日を成立した日として出さない）。いちばん新しい動きは閣議の日で、行の日付は「最後の記録」の日（12月11日）と「日付は未記録」
+    expect(st?.reachedOn[1]).toBeNull();
+    expect(st?.latest).toEqual({ date: '2026-12-11', idx: 3 });
+    expect(st?.undated).toBe(true);
+    // 成立の段階に記録はある（閣議が、成立した法律として公布を決めた）
+    expect(st?.recorded).toEqual([true, true, false, false]);
+    expect(updateStage(own, m)).toEqual({ n: 4, reached: 1, at: 1, word: '成立', undated: true, recorded: [true, true, false, false] });
+    expect(lastRecorded(m.events)).toBe('2026-12-11');
+    // 成立させた議決の日が記録にあれば、それが成立に進んだ日。閣議の日は、いちばん新しい動き
+    const passed = { date: '2026-12-09', at: 1, text: '参議院で可決し、成立' };
+    const both = matter({ ...m, events: [...deliberation, passed, decided] });
+    const st2 = matterStage(both, new Map([[own.id, own]]));
+    expect(st2?.reachedOn[1]).toEqual({ date: '2026-12-09', idx: 3 });
+    expect(st2?.latest).toEqual({ date: '2026-12-11', idx: 4 });
+    expect(st2?.undated).toBe(false);
+    expect(updateStage(own, both)).toEqual({ n: 4, reached: 1, at: 1, word: '成立', recorded: [true, true, false, false] });
+  });
+
   it('政策の動きの段階（updateStage）：属する案件が審議の止まった案件なら、止まった審議状況の動きのことばは、止まったことを記録した出来事。進めているところにはしない', () => {
+    // 段階ごとの記録の有無（recorded）は、属する案件の出来事から、段階の名前で引く（出来事は国会審議の段階にだけある）
+    const ON_DIET = [false, false, false, true, false, false];
     // その先の段階は、案件の段階の線と同じ止まった形（stopped）
-    expect(updateStage(rejectedItem, rejected)).toEqual({ n: 6, reached: 3, at: 3, word: '衆議院で否決', stopped: true });
+    expect(updateStage(rejectedItem, rejected)).toEqual({ n: 6, reached: 3, at: 3, word: '衆議院で否決', stopped: true, recorded: ON_DIET });
     // 前の並びのままの案件（印も無い前のファイル）でも同じ
     const old = { steps: TAX, cur: 3, events: rejected.events.map(e => ({ ...e, at: 3 })) };
-    expect(updateStage(rejectedItem, old)).toEqual({ n: 6, reached: 3, at: 3, word: '衆議院で否決', stopped: true });
+    expect(updateStage(rejectedItem, old)).toEqual({ n: 6, reached: 3, at: 3, word: '衆議院で否決', stopped: true, recorded: ON_DIET });
     // 止まった印はあるが、止まったことを記録した出来事が無い案件でも、止まった審議状況の動きは止まった形（ことばは動きの呼び名のまま）
-    expect(updateStage(rejectedItem, { ...rejected, events: rejected.events.slice(0, 1) })).toEqual({ n: 6, reached: 3, at: 3, word: '本院議了', stopped: true });
+    expect(updateStage(rejectedItem, { ...rejected, events: rejected.events.slice(0, 1) })).toEqual({ n: 6, reached: 3, at: 3, word: '本院議了', stopped: true, recorded: ON_DIET });
     // 案件が無い・出来事の無い案件なら、動きの呼び名のまま
     expect(updateStage(rejectedItem, null)?.word).toBe('本院議了');
     expect(updateStage(rejectedItem, { steps: MEMBER_TAX, cur: 0 })?.word).toBe('本院議了');
     // 止まった案件の、審議状況でない呼び名の動き（審議中だったころの動き）は、その呼び名のまま
     const earlier = update({ id: 'x', stage: { steps: MEMBER_TAX, index: 0, label: '衆議院で審議中' } });
-    expect(updateStage(earlier, rejected)).toEqual({ n: 3, reached: 0, at: 0, word: '衆議院で審議中' });
+    expect(updateStage(earlier, rejected)).toEqual({ n: 3, reached: 0, at: 0, word: '衆議院で審議中', recorded: [true, false, false] });
+  });
+
+  it('段階ごとの記録の有無（recorded）：その段階に置いた出来事があるか。前の段階を「済み」と描くのは、記録のある段階だけ', () => {
+    // 案件：段階の番号で引く（令和9年度予算の形：概算要求と、進めている政府案の段階にだけ出来事がある）
+    expect(matterStage(r9, upById)?.recorded).toEqual([true, true, false, false]);
+    // 成立の記録だけある補正予算（前の段階の記録は無い）
+    const enacted = matter({ id: 'm:hosei', steps: BUDGET, cur: 3, events: [{ date: '2026-06-05', at: 3, text: '成立' }] });
+    expect(matterStage(enacted, new Map())?.recorded).toEqual([false, false, false, true]);
+    expect(matterStage({ ...enacted, events: [] }, new Map())?.recorded).toEqual([false, false, false, false]);
+    // 政策の動き：属する案件の出来事から、段階の名前で引く。案件が無い・出来事の無い案件・名前の合う出来事が無ければ付けない（どの前の段階も記録なし）
+    const item = update({ id: 'mof:pass', stage: { steps: BUDGET, index: 3, label: '成立' } });
+    expect(updateStage(item, enacted)).toEqual({ n: 4, reached: 3, at: 3, word: '成立', recorded: [false, false, false, true] });
+    expect(updateStage(item, null)).toEqual({ n: 4, reached: 3, at: 3, word: '成立' });
+    expect(updateStage(item, { ...enacted, events: [] })).toEqual({ n: 4, reached: 3, at: 3, word: '成立' });
+    expect(updateStage(item, { ...enacted, steps: ['a', 'b', 'c', 'd'] })).toEqual({ n: 4, reached: 3, at: 3, word: '成立' });
   });
 
   it('公募・意見募集の札の横の日付の1行（callDetail）：締切と、締切より前の手順の期限がまだなら、それも', () => {
@@ -898,5 +955,102 @@ describe('AIが書いた文の印', () => {
       ['b', false],
       ['c', false]
     ]);
+  });
+});
+
+describe('同じ件の知らせ（twinOf・twinDeadline）：別の情報源が出した同じ件の動き', () => {
+  const SYSTEM = ['検討', '意見募集', '決定', '開始'];
+  const EGOV_URL = 'https://public-comment.e-gov.go.jp/servlet/Public?CLASSNAME=PCMMSTDETAIL&id=145210813&Mode=0';
+  const SOUMU_URL = 'https://www.soumu.go.jp/menu_news/s-news/01kiban03_02001035.html';
+  // 2026-12-17 の保存データと同じ形（収集システムが、たがいの一次情報のリンクを、印を付けて加えたもの：collector/src/store.ts の linkTwins）
+  const egov = update({
+    id: 'pubcomment:145210813', date: '2026-12-16', deadline: '2027-01-19', stage: { steps: SYSTEM, index: 1, label: '意見募集' },
+    links: [{ name: 'e-Gov パブリック・コメント', url: EGOV_URL }, { name: `総務省${TWIN_MARK}`, url: SOUMU_URL }]
+  });
+  const soumu = update({
+    id: 'soumu:369d0daf5173', date: '2026-12-15', stage: { steps: SYSTEM, index: 1, label: '意見募集' },
+    links: [{ name: '総務省', url: SOUMU_URL }, { name: `e-Gov パブリック・コメント${TWIN_MARK}`, url: EGOV_URL }]
+  });
+  const upById = new Map([egov, soumu].map(u => [u.id, u] as const));
+
+  it('印は収集システムと同じ。印のリンクの行き先が、一覧のほかの動きの最初のリンクなら、その動きと、相手の発表元の名前', () => {
+    const src = readFileSync(fileURLToPath(new URL('../../../collector/src/store.ts', import.meta.url)), 'utf8');
+    expect(/export const TWIN_MARK = '([^']+)';/.exec(src)?.[1]).toBe(TWIN_MARK);
+    expect(twinOf(soumu, upById)).toEqual({ item: egov, source: 'e-Gov パブリック・コメント' });
+    expect(twinOf(egov, upById)).toEqual({ item: soumu, source: '総務省' });
+  });
+
+  it('印のリンクが無い・相手が一覧に無い・自分を指すなら null（印の無いリンクは、同じ件の知らせとは読まない）', () => {
+    expect(twinOf(update({ id: 'x', links: [{ name: '総務省', url: SOUMU_URL }] }), upById)).toBeNull();
+    expect(twinOf(soumu, new Map([[soumu.id, soumu]]))).toBeNull();
+    expect(twinOf(update({ id: 'y', links: [{ name: 'e-Gov', url: EGOV_URL }] }), upById)).toBeNull();
+    expect(twinOf({ ...soumu, links: [{ name: `総務省${TWIN_MARK}`, url: SOUMU_URL }] }, upById)).toBeNull();
+  });
+
+  it('締切を記録していない動きは、同じ段階の相手が記録している締切を借りる。自分の締切があれば借りない。段階がちがえば借りない', () => {
+    expect(twinDeadline(soumu, twinOf(soumu, upById))).toBe('2027-01-19');
+    expect(twinDeadline(egov, twinOf(egov, upById))).toBeNull();
+    expect(twinDeadline({ ...soumu, deadline: '2027-01-10' }, twinOf(soumu, upById))).toBeNull();
+    expect(twinDeadline({ ...soumu, stage: { steps: SYSTEM, index: 2, label: '決定' } }, twinOf(soumu, upById))).toBeNull();
+    expect(twinDeadline(soumu, null)).toBeNull();
+    // 借りた締切で、相手と同じ状態と日付（意見募集中・1月19日まで）
+    expect(callState({ ...soumu, deadline: twinDeadline(soumu, twinOf(soumu, upById))! }, '2026-12-17')?.short).toBe(callState(egov, '2026-12-17')?.short);
+  });
+
+  it('段階のことばは、同じ段階で、相手が段階の名前をくわしく言っていれば（「決定」と「政令を決定」）、相手のことばにそろえる', () => {
+    // 2026-12-17 の保存データの、閣議の案件（kakugi:2026112701:df44d04a7686）と、同じ政令の農林水産省の発表（maff:18617d487eac）
+    const KANTEI_URL = 'https://www.kantei.go.jp/jp/kakugi/2026/kakugi-2026112701.html';
+    const MAFF_URL = 'https://www.maff.go.jp/j/press/kanbo/bunsyo/saigai/261127.html';
+    const kakugi = update({
+      id: 'kakugi:2026112701:df44d04a7686', stage: { steps: SYSTEM, index: 2, label: '政令を決定' },
+      links: [{ name: '首相官邸 閣議案件', url: KANTEI_URL }, { name: `農林水産省${TWIN_MARK}`, url: MAFF_URL }]
+    });
+    const maff = update({
+      id: 'maff:18617d487eac', stage: { steps: SYSTEM, index: 2, label: '決定' },
+      links: [{ name: '農林水産省', url: MAFF_URL }, { name: `首相官邸 閣議案件${TWIN_MARK}`, url: KANTEI_URL }]
+    });
+    const by = new Map([kakugi, maff].map(u => [u.id, u] as const));
+    const word = (u: typeof maff) => updateStage(twinStaged(u, twinOf(u, by)))?.word;
+    expect(word(maff)).toBe('政令を決定');
+    expect(word(kakugi)).toBe('政令を決定');
+    // 自分のことばがくわしければ、そのまま。段階がちがえば、そろえない。相手が無ければ、そのまま
+    expect(twinStaged({ ...maff, stage: { steps: SYSTEM, index: 2, label: '省令を決定' } }, twinOf(maff, by)).stage?.label).toBe('省令を決定');
+    expect(twinStaged({ ...maff, stage: { steps: SYSTEM, index: 3, label: '開始' } }, twinOf(maff, by)).stage?.label).toBe('開始');
+    expect(twinStaged(maff, null)).toBe(maff);
+    // 意見募集どうし（同じことば）は、そのまま
+    expect(twinStaged(soumu, twinOf(soumu, upById))).toBe(soumu);
+  });
+
+  it('読み合わせた動き（twinSeen）：締切を借りた動きと、相手と、借りた締切。相手が無ければ動きのまま。同じ動きには同じものを返す', () => {
+    const seen = twinSeen(soumu, upById);
+    expect(seen.item).toMatchObject({ id: soumu.id, deadline: '2027-01-19', stage: soumu.stage });
+    expect(seen.twin?.item).toBe(egov);
+    expect(seen.borrowed).toBe('2027-01-19');
+    expect(twinSeen(soumu, upById)).toBe(seen);
+    expect(twinSeen(egov, upById)).toMatchObject({ item: egov, borrowed: null });
+    const alone = update({ id: 'z', links: [{ name: '総務省', url: 'https://www.soumu.go.jp/z.html' }] });
+    expect(twinSeen(alone, upById)).toEqual({ item: alone, twin: null, borrowed: null, src: alone });
+    // 同じ id でも、ちがう動き（読み直したデータ）なら、読み直す
+    const later = { ...soumu, deadline: '2027-01-10' };
+    expect(twinSeen(later, upById)).toMatchObject({ item: later, borrowed: null });
+  });
+
+  it('どの画面の状態も、読み合わせた動きで言う：締切を記録していない知らせの案件（ウォッチの札）も、相手と同じ状態・締切。段階のことばも、相手とそろえる', () => {
+    // ウォッチした府省のページの動き（案件のファイルに無いので、その動きだけの案件。lib/matters.ts の matterFromUpdate）
+    const own = matter({ id: soumu.id, title: soumu.title, steps: soumu.stage!.steps, cur: 1, events: [{ date: soumu.date, at: 1, text: '意見募集' }], updateIds: [soumu.id] });
+    expect(matterCallUpdate(own, upById)).toMatchObject({ id: soumu.id, deadline: '2027-01-19' });
+    expect(matterCall(own, upById, '2026-12-17')?.line).toBe(callState(egov, '2026-12-17')?.line);
+    expect(matterCall(own, upById, '2026-12-17')?.word).toBe('意見募集中');
+    // 相手の無い一覧では、これまでどおり状態を言わない（締切の分からない意見募集）
+    expect(matterCall(own, new Map([[soumu.id, soumu]]), '2026-12-17')).toBeNull();
+    // 閣議の案件と同じ政令の府省の発表：案件のいまの段階のことばも、相手のことば
+    const KANTEI_URL = 'https://www.kantei.go.jp/jp/kakugi/2026/kakugi-2026112701.html';
+    const MAFF_URL = 'https://www.maff.go.jp/j/press/kanbo/bunsyo/saigai/261127.html';
+    const kakugi = update({ id: 'kakugi:1', stage: { steps: SYSTEM, index: 2, label: '政令を決定' }, links: [{ name: '首相官邸 閣議案件', url: KANTEI_URL }, { name: `農林水産省${TWIN_MARK}`, url: MAFF_URL }] });
+    const maff = update({ id: 'maff:1', stage: { steps: SYSTEM, index: 2, label: '決定' }, links: [{ name: '農林水産省', url: MAFF_URL }, { name: `首相官邸 閣議案件${TWIN_MARK}`, url: KANTEI_URL }] });
+    const by = new Map([kakugi, maff].map(u => [u.id, u] as const));
+    const small = matter({ id: maff.id, title: maff.title, steps: SYSTEM, cur: 2, events: [{ date: maff.date, at: 2, text: '決定' }], updateIds: [maff.id] });
+    expect(matterStage(small, by)?.word).toBe('政令を決定');
+    expect(matterStage(small, new Map([[maff.id, maff]]))?.word).toBe('決定');
   });
 });

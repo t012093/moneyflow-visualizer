@@ -48,7 +48,10 @@
  *          データの段階の呼び名（決める前の段階は言わない）、
  *          閣議で配っただけの資料は発表元だけ（定例の発表も出す、で見る）。
  *          法案の2つの行（政策の動きの行と追える案件の行。320px・1440px、ライト・ダーク）：止まった法案は、どちらの行の点も同じ止まった形、
- *          成立の日が記録に無い法案は、どちらの行の日付も「最後の記録」の日で、段階の印に「日付は未記録」。成立の日のある法案は、これまでどおり。
+ *          成立の日が記録に無い法案は、どちらの行の日付も「最後の記録」の日で、段階の印に「日付は未記録」。成立の日のある法案は、
+ *          どちらの行も成立の日（成立のあとに閣議で公布を決めた法律でも、閣議の日ではない）。
+ *          同じ件の2つの知らせ（別の情報源が出した同じ件の動き。320px・1440px、ライト・ダーク）：締切を記録しているのが片方だけでも、
+ *          2つの行は同じ状態の札と同じ締切の1行。
  * 測るのは、サイトの書体が入った状態（scripts/lib/faces.cjs）。代わりの書体（書体のスタイルシートを空で答える）でも、
  * 320px と 1440px で、はみ出しをもう一度見回す。
  */
@@ -1518,10 +1521,12 @@ async function run() {
    * （どれも、同じ id の動きが一覧にある国会の議案）：
    *   ・審議が止まった法案（止まったことを記録した出来事のある法案。撤回・廃案を除き、止まった印 stop のあるものを先に。scripts/browser-check.cjs の
    *     recordedStops と同じ決まり）：2つの行の点が同じ並びで、止まった段階より先の点は .stp（前の点とつなぐ線が無く、輪は着いていない点と同じ、ふつうの輪）
-   *   ・いまの段階の日付が記録に無い法案（記録に出来事があるのに、いまの段階に置いた出来事が無い。進めている段階も無い）：2つの行の日付は
+   *   ・いまの段階の日付が記録に無い法案（記録に出来事があるのに、いまの段階に進んだことの記録が無い。閣議で公布を決めたことだけでは、成立した日ではない。
+   *     進めている段階も無い）：2つの行の日付は
    *     「最後の記録」といちばん新しい出来事の日で、段階の印に「日付は未記録」（行の日付を、その段階の日と読ませない）
-   *   ・成立させた議決の日のある、成立した法案（いまの段階「成立」に出来事のあるもの）：これまでどおり、日付は呼び名の無い出来事の日
-   *     （動きの行は動きの日付、案件の行はいちばん新しい出来事の日）で、「日付は未記録」も無い
+   *   ・成立させた議決の日のある、成立した法案（いまの段階「成立」に出来事のあるもの。成立のあとに閣議で公布を決めた法律を先に）：
+   *     日付は呼び名の無い出来事の日（動きの行は動きの日付、案件の行は段階に進んだことの記録のうち、いちばん新しい出来事の日。
+   *     閣議で公布を決めた日は、印の「成立」の横に置かない：lib/search/corpora.ts の matterDate）で、2つの行は同じ日。「日付は未記録」も無い
    */
   {
     const where0 = 'さがすの法案の2つの行';
@@ -1547,9 +1552,16 @@ async function run() {
     const stopped = recordedStops.find(m => (m.stop || '').trim()) || recordedStops[0];
     // 止まっておらず、いまの段階より先に出来事の無い（進めている段階の無い）法案
     const standing = m => !stopOf(m) && !m.events.some(e => Number.isInteger(e.at) && e.at > m.cur && e.at < m.steps.length);
-    const undated = bills.find(m => standing(m) && m.events.length > 0 && !m.events.some(e => e.at === m.cur));
-    const dated = bills.find(m => standing(m) && m.steps[m.cur] === '成立' && m.events.some(e => e.at === m.cur));
+    // いまの段階に進んだことの記録：閣議で公布を決めたこと（収集システムが成立の段階に置く）は、成立した日の記録ではない（lib/updates.ts の marksStep）
+    const marksStep = e => e.text !== '閣議で公布を決定';
+    const undated = bills.find(m => standing(m) && m.events.length > 0 && !m.events.some(e => e.at === m.cur && marksStep(e)));
+    const enacted = m => standing(m) && m.steps[m.cur] === '成立' && m.events.some(e => e.at === m.cur && marksStep(e));
+    // 閣議で公布を決めた日（成立の段階に置く。成立した日ではない）
+    const cabinetOf = m => m.events.filter(e => !marksStep(e)).map(e => e.date);
+    const dated = bills.find(m => enacted(m) && cabinetOf(m).length > 0) || bills.find(enacted);
     const lastOf = m => m.events.reduce((top, e) => (e.date > top ? e.date : top), '');
+    /** 段階に進んだことの記録のうち、いちばん新しい出来事の日（lib/updates.ts の lastMarked） */
+    const lastMarkedOf = m => m.events.filter(marksStep).reduce((top, e) => (e.date > top ? e.date : top), '');
     if (!stopped) skip(where0, '止まった法案の2つの行の点', '実データ（matters.json）に、止まったことを記録した国会の議案で、同じ id の動きが一覧にあるものが無い');
     if (!undated) skip(where0, '成立の日が記録に無い法案の2つの行の日付', '実データに、いまの段階に出来事の無い国会の議案（記録に出来事のあるもの）が無い');
     if (!dated) skip(where0, '成立させた議決の日のある法案の2つの行の日付', '実データに、いまの段階「成立」に出来事のある国会の議案が無い');
@@ -1634,13 +1646,120 @@ async function run() {
       if (dated) {
         const [up, row] = await rowsOf(dated);
         const item = upById.get(dated.id);
+        const day = lastMarkedOf(dated);
+        const cabinet = cabinetOf(dated);
         check(
           where,
-          `成立させた議決の日のある法案の2つの行（${dated.id}）：日付は呼び名の無い出来事の日（動き ${item.date}・案件 ${dated.updatedAt}）で、「日付は未記録」は無い`,
-          !!up && !!row && up.label === '' && row.label === '' && up.date === item.date && row.date === dated.updatedAt && up.note === '' && row.note === '',
+          `成立させた議決の日のある法案の2つの行（${dated.id}）：日付は呼び名の無い出来事の日（動き ${item.date}・案件 ${day}）で、「日付は未記録」は無い`,
+          !!up && !!row && up.label === '' && row.label === '' && up.date === item.date && row.date === day && up.note === '' && row.note === '',
           { up: up && { label: up.label, date: up.date, note: up.note }, row: row && { label: row.label, date: row.date, note: row.note } }
         );
+        if (cabinet.length)
+          check(
+            where,
+            `成立のあとに閣議で公布を決めた法律の2つの行（${dated.id}。閣議 ${cabinet.join('・')}）：どちらも成立の日 ${day} で同じ日。案件の行の「成立」の横に、閣議の日を置かない`,
+            !!up && !!row && up.date === row.date && row.date === day && !cabinet.includes(row.date),
+            { up: up && up.date, row: row && row.date }
+          );
       }
+      await noOverflowSimple(page, where, check);
+      check(where, 'コンソールにエラーや警告がない', errors.length === 0, errors.slice(0, 5));
+      await context.close();
+    }
+  }
+
+  /*
+   * ---------- 同じ件の2つの知らせ（別の情報源が出した同じ件の動き）：政策の動きの行の状態と締切 ----------
+   * 収集システムは、同じ件を知らせる2つの動き（e-Gov の意見募集と府省の報道資料、Jグランツの公募と府省のページ）に、たがいの一次情報のリンクを、
+   * 名前の終わりの印「（同じ件の知らせ）」を付けて加える（collector/src/store.ts の linkTwins）。締切を記録しているのが片方だけでも、
+   * 2つの行は、政策の動きのカードと同じく、同じ状態の札と同じ締切の1行（lib/updates.ts の twinSeen）。320px・1440px、ライト・ダーク。時計はデータの日。
+   * 組は、その日の実データから選ぶ（受付の段階で、片方だけが締切を記録しているもの）。無ければ、締切のある実際の動きを写して、
+   * 締切の無い片方と組にした2つの動きを作り（syn:）、その2つを足した動きのファイルで答える文脈で見る
+   */
+  {
+    const where0 = 'さがすの同じ件の2つの知らせ';
+    const TWIN_MARK = '（同じ件の知らせ）';
+    const CALL = new Set(['公募中', '公募', '意見募集']);
+    const callStep = u => !!u.stage && CALL.has(u.stage.steps[u.stage.index]);
+    const firstUrl = new Map();
+    for (const u of updates.items) if (u.links && u.links[0] && !firstUrl.has(u.links[0].url)) firstUrl.set(u.links[0].url, u);
+    /** 印のリンクの行き先が、一覧のほかの動きの最初のリンクなら、その動き（lib/updates.ts の twinOf と同じ読み方） */
+    const twinOfItem = u => {
+      for (const l of u.links || []) {
+        if (!l.name.endsWith(TWIN_MARK)) continue;
+        const t = firstUrl.get(l.url);
+        if (t && t.id !== u.id) return t;
+      }
+      return null;
+    };
+    const realPair = cases.real(
+      updates.items
+        .filter(u => !u.noise && callStep(u) && !u.deadline)
+        .map(u => [u, twinOfItem(u)])
+        .find(([u, t]) => t && !t.noise && callStep(t) && t.deadline && t.stage.steps[t.stage.index] === u.stage.steps[u.stage.index]) || null
+    );
+    let pair = realPair;
+    let files;
+    if (!pair) {
+      // 締切のある、受付の段階の実際の動きを写して、締切のある片方（e-Gov などの記録）と、締切の無い片方（府省のページ）を作る
+      const src = updates.items.find(u => !u.noise && callStep(u) && u.deadline && u.links.some(l => l.url.startsWith('https://')));
+      const mk = (tag, url, other) => {
+        const item = JSON.parse(JSON.stringify(src));
+        Object.assign(item, { id: `${cases.SYN}twin-${tag}:${src.id}`, title: cases.MARK + src.title, links: [{ name: tag === 'a' ? '公表の一覧' : '府省のページ', url }, { name: (tag === 'a' ? '府省のページ' : '公表の一覧') + TWIN_MARK, url: other }] });
+        return item;
+      };
+      // 2つの最初のリンクは、もとの動きの一次情報のページに、別々の印（#…）を付けたもの（もとの動きとも、たがいとも別の行き先として引ける）
+      const page0 = src.links.find(l => l.url.startsWith('https://')).url.replace(/#.*$/, '');
+      const A = `${page0}#syn-twin-a`;
+      const B = `${page0}#syn-twin-b`;
+      const a = mk('a', A, B);
+      const b = mk('b', B, A);
+      delete b.deadline;
+      pair = [b, a];
+      files = { 'updates/latest.json': { ...updates, items: [...updates.items, a, b] } };
+      cases.ran(where0, '同じ件の2つの知らせの行', b, 'データに、受付の段階で片方だけが締切を記録している、同じ件の2つの知らせが無い', src.id);
+    } else cases.ran(where0, '同じ件の2つの知らせの行', pair[0]);
+    const [bare, rec] = pair;
+    console.log(`\n${where0}：締切の無い知らせ ${bare.id}、締切を記録している知らせ ${rec.id}（締切 ${rec.deadline}）`);
+    for (const [width, scheme] of [
+      [320, 'light'],
+      [320, 'dark'],
+      [1440, 'light'],
+      [1440, 'dark']
+    ]) {
+      const where = `${where0}/${width}/${scheme}`;
+      console.log(`\n== ${where} ==`);
+      const { context, page, errors } = await newPage(browser, { viewport: { width, height: 900 }, colorScheme: scheme }, files ? cases.serve(BASE, files) : undefined);
+      await page.clock.setFixedTime(new Date(`${dataDay}T03:00:00Z`));
+      /** 動きの題でさがした結果の、その動きの行：状態の札・段階のことば・発表元のあとの1行（締切の日付）。無ければ null */
+      const rowOf = async u => {
+        const href = `#updates/${encodeURIComponent(u.id)}`;
+        await page.goto(BASE + '#search/' + encodeURIComponent(u.title));
+        await page.waitForSelector(`#v-search a.sx-row[href="${href}"]`, { timeout: 15000 }).catch(() => {});
+        if (SHOTS) {
+          fs.mkdirSync(SHOTS, { recursive: true });
+          await page.screenshot({ path: path.join(SHOTS, `search-twin-${u.id.replace(/[^\w-]/g, '_')}-${width}-${scheme}.png`) });
+        }
+        return page.evaluate(
+          ([h, ministry]) => {
+            const a = document.querySelector(`#v-search a.sx-row[href="${h}"]`);
+            if (!a) return null;
+            const chip = a.querySelector('.sx-c .sg .up-st');
+            const word = a.querySelector('.sx-c .sg .sg-w');
+            const line = ((a.querySelector('.sx-c > span:last-child') || {}).textContent || '').replace(/\s+/g, ' ').trim();
+            return { chip: chip ? chip.textContent : null, word: word ? word.textContent : null, tail: line.startsWith(ministry) ? line.slice(ministry.length) : line };
+          },
+          [href, u.ministry || '']
+        );
+      };
+      const b = await rowOf(bare);
+      const r = await rowOf(rec);
+      check(
+        where,
+        `締切を記録していない知らせの行（${bare.id}）に、同じ件の知らせ（${rec.id}）と同じ状態の札と、同じ締切の1行`,
+        !!b && !!r && !!r.chip && b.chip === r.chip && /締切|締め切られました/.test(r.tail) && b.tail === r.tail,
+        { bare: b, rec: r }
+      );
       await noOverflowSimple(page, where, check);
       check(where, 'コンソールにエラーや警告がない', errors.length === 0, errors.slice(0, 5));
       await context.close();

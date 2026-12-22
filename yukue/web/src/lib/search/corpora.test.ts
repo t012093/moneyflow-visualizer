@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { budget, program, update } from '../../test/fixtures.ts';
 import { catalog, grants, matter, matters, programs, rsIndex, rsPayees } from '../../test/searchFixtures.ts';
 import type { BudgetFile, RunReport, SourceStatus } from '../../types.ts';
+import { CABINET_PROMULGATION, TWIN_MARK } from '../updates.ts';
 import { budgetCorpus, datasetsCorpus, datasetUrl, heldTiles, matterHref, mattersCorpus, payeesCorpus, programsCorpus, projectsCorpus, shortWho, updatesCorpus, ymdNumber } from './corpora.ts';
 import { parseQuery, searchCorpus } from './engine.ts';
 import { hitCall, hitContext } from './view.ts';
@@ -197,11 +198,12 @@ describe('結果の形（種類ごと）', () => {
     const m = matter({ id: 'm:r9', title: '令和9年度予算', type: 'budget', steps: ['概算要求', '政府案', '国会審議', '成立'], cur: 0, events: ev, updateIds: ['r9'] });
     const hit = first(mattersCorpus([m], new Map([[u.id, u]])), '令和9年度');
     expectUniform(hit);
-    expect(hit.stage).toEqual({ n: 4, reached: 0, at: 1, word: '政府案を編成中' });
+    // 段階ごとの記録の有無（概算要求と、進めている政府案の段階に出来事がある。記録の無い前の段階は「済み」と描かない：components/UpdateBits.tsx の stepForm）
+    expect(hit.stage).toEqual({ n: 4, reached: 0, at: 1, word: '政府案を編成中', recorded: [true, true, false, false] });
     // 動きが無くても、着いたようには言わない
     expect(first(mattersCorpus([m], new Map()), '令和9年度').stage?.word).toBe('政府案に向けて進行中');
     // 案件の動きの行も、案件の段階の線と同じ形（着いたのは概算要求、政府案は進めているところ）。案件が無ければ、動きの段階のまま
-    expect(first(updatesCorpus([u], () => null, x => (x.id === 'r9' ? m : null)), '令和9年度').stage).toEqual({ n: 4, reached: 0, at: 1, word: '政府案を編成中' });
+    expect(first(updatesCorpus([u], () => null, x => (x.id === 'r9' ? m : null)), '令和9年度').stage).toEqual({ n: 4, reached: 0, at: 1, word: '政府案を編成中', recorded: [true, true, false, false] });
     expect(first(updatesCorpus([u]), '令和9年度').stage).toEqual({ n: 4, reached: 1, at: 1, word: '政府案を編成中' });
   });
 
@@ -215,10 +217,10 @@ describe('結果の形（種類ごと）', () => {
     const m = matter({ id: u.id, title: u.title, type: 'tax', steps: MEMBER_TAX, cur: 0, stop: '議決不要', events, updateIds: [u.id] });
     const row = first(mattersCorpus([m], new Map([[u.id, u]])), '消費税');
     expectUniform(row);
-    expect(row.stage).toEqual({ n: 3, reached: 0, at: 0, word: '参議院で議決不要', stopped: true });
+    expect(row.stage).toEqual({ n: 3, reached: 0, at: 0, word: '参議院で議決不要', stopped: true, recorded: [true, false, false] });
     expect(first(updatesCorpus([u], () => null, x => (x.id === u.id ? m : null)), '消費税').stage).toEqual(row.stage);
     // 動いている案件には、止まった印を付けない
-    expect(first(mattersCorpus([{ ...m, stop: undefined, events: events.slice(0, 1) }], new Map()), '消費税').stage).toEqual({ n: 3, reached: 0, at: 0, word: '国会審議' });
+    expect(first(mattersCorpus([{ ...m, stop: undefined, events: events.slice(0, 1) }], new Map()), '消費税').stage).toEqual({ n: 3, reached: 0, at: 0, word: '国会審議', recorded: [true, false, false] });
   });
 
   it('いまの段階の日付が記録に無い法案（一覧では「成立」、成立させた議決の日が記録に無い）：どちらの行も、日付は「最後の記録」の日。ほかの成立した法案は出来事の日のまま', () => {
@@ -243,9 +245,56 @@ describe('結果の形（種類ごと）', () => {
     expect(first(updatesCorpus([u2], () => null, x => (x.id === u.id ? passed : null)), '豪雪')).toMatchObject({ date: '2026-12-09', dateRole: 'event', stage: { n: 4, reached: 1, at: 1, word: '成立' } });
     expect(first(updatesCorpus([u2], () => null, x => (x.id === u.id ? passed : null)), '豪雪').stage?.undated).toBeUndefined();
     expect(first(mattersCorpus([passed], new Map([[u.id, u2]])), '豪雪')).toMatchObject({ date: '2026-12-09', dateRole: 'event' });
-    expect(first(mattersCorpus([passed], new Map([[u.id, u2]])), '豪雪').stage).toEqual({ n: 4, reached: 1, at: 1, word: '成立' });
+    expect(first(mattersCorpus([passed], new Map([[u.id, u2]])), '豪雪').stage).toEqual({ n: 4, reached: 1, at: 1, word: '成立', recorded: [true, true, false, false] });
     // 案件が引けない動きは、動きの日付のまま
     expect(first(updatesCorpus([u]), '豪雪')).toMatchObject({ date: '2026-12-01', dateRole: 'event' });
+  });
+
+  it('同じ件の2つの知らせ（別の情報源が出した同じ件の動き）：政策の動きの行は、どちらも同じ状態・締切・段階のことば（政策の動きのカードと同じ twinSeen）', () => {
+    // 2026-12-17 の保存データと同じ形：e-Gov の意見募集（締切あり）と、同じ件の総務省の報道資料（締切なし）。収集システムが、たがいのリンクを印付きで加えたもの
+    const SYSTEM = ['検討', '意見募集', '決定', '開始'];
+    const EGOV = 'https://public-comment.e-gov.go.jp/servlet/Public?CLASSNAME=PCMMSTDETAIL&id=145210813&Mode=0';
+    const SOUMU = 'https://www.soumu.go.jp/menu_news/s-news/01kiban03_02001035.html';
+    const egov = update({ id: 'pubcomment:145210813', title: '運用ガイドラインの改正案に対する意見募集', ministry: '総務省', date: '2026-12-16', deadline: '2027-01-19', stage: { steps: SYSTEM, index: 1, label: '意見募集' }, links: [{ name: 'e-Gov パブリック・コメント', url: EGOV }, { name: `総務省${TWIN_MARK}`, url: SOUMU }] });
+    const soumu = update({ id: 'soumu:369d0daf5173', title: '運用ガイドラインの改正案に対する意見募集', ministry: '総務省', date: '2026-12-15', stage: { steps: SYSTEM, index: 1, label: '意見募集' }, links: [{ name: '総務省', url: SOUMU }, { name: `e-Gov パブリック・コメント${TWIN_MARK}`, url: EGOV }] });
+    const by = new Map([egov, soumu].map(u => [u.id, u] as const));
+    const rows = searchCorpus(updatesCorpus([egov, soumu], () => null, () => null, by), parseQuery('運用ガイドライン'), 5).hits;
+    const of = (id: string) => rows.find(h => h.id === id)!;
+    for (const h of rows) expectUniform(h);
+    expect(of(soumu.id).call?.deadline).toBe('2027-01-19');
+    expect(hitCall(of(soumu.id), '2026-12-17')).toEqual(hitCall(of(egov.id), '2026-12-17'));
+    expect(hitContext(of(soumu.id), '2026-12-17')).toBe(hitContext(of(egov.id), '2026-12-17'));
+    expect(hitCall(of(soumu.id), '2026-12-17')?.word).toBe('意見募集中');
+    // 一覧を渡さなければ（相手を引けなければ）、これまでどおり、締切の分からない意見募集
+    expect(first(updatesCorpus([soumu]), '運用ガイドライン').call?.deadline).toBeUndefined();
+    // 閣議の案件と同じ政令の府省の発表：段階のことばを、くわしいほうにそろえる
+    const KANTEI = 'https://www.kantei.go.jp/jp/kakugi/2026/kakugi-2026112701.html';
+    const MAFF = 'https://www.maff.go.jp/j/press/kanbo/bunsyo/saigai/261127.html';
+    const kakugi = update({ id: 'kakugi:1', title: '激甚災害の指定に関する政令', stage: { steps: SYSTEM, index: 2, label: '政令を決定' }, links: [{ name: '首相官邸 閣議案件', url: KANTEI }, { name: `農林水産省${TWIN_MARK}`, url: MAFF }] });
+    const maff = update({ id: 'maff:1', title: '激甚災害の指定に関する政令について', stage: { steps: SYSTEM, index: 2, label: '決定' }, links: [{ name: '農林水産省', url: MAFF }, { name: `首相官邸 閣議案件${TWIN_MARK}`, url: KANTEI }] });
+    const words = searchCorpus(updatesCorpus([kakugi, maff], () => null, () => null, new Map([kakugi, maff].map(u => [u.id, u] as const))), parseQuery('激甚災害'), 5).hits.map(h => h.stage?.word);
+    expect(words).toEqual(['政令を決定', '政令を決定']);
+  });
+
+  it('成立のあとに閣議で公布を決めた法律：追える案件の行の日付は、成立の日（閣議の日ではない）。政策の動きの行と同じ日で、並びもその日', () => {
+    // 閣法 第222回国会 11 の形（2026-12-17 の保存データ）：12月2日に成立、12月4日の閣議で公布を決定。案件の updatedAt は閣議の日
+    const LAW = ['検討', '閣議決定', '国会審議', '成立', '公布', '施行'];
+    const u = update({ id: 'gian:kaku-222-11', title: '指定水路の利用の合理化に関する法律', type: 'law', date: '2026-12-02', stage: { steps: LAW, index: 3, label: '成立' } });
+    const events = [
+      { date: '2026-10-13', at: 2, text: '提出' },
+      { date: '2026-11-10', at: 2, text: '衆議院で可決' },
+      { date: '2026-12-02', at: 3, text: '参議院で可決し、成立' },
+      { date: '2026-12-04', at: 3, text: CABINET_PROMULGATION }
+    ];
+    const m = matter({ id: u.id, title: u.title, steps: LAW, cur: 3, events, updateIds: [u.id], updatedAt: '2026-12-04' });
+    const row = first(mattersCorpus([m], new Map([[u.id, u]])), '指定水路');
+    expectUniform(row);
+    expect(row).toMatchObject({ date: '2026-12-02', dateRole: 'event', stage: { n: 6, reached: 3, at: 3, word: '成立' } });
+    expect(row.stage?.undated).toBeUndefined();
+    expect(first(updatesCorpus([u], () => null, x => (x.id === u.id ? m : null)), '指定水路')).toMatchObject({ date: '2026-12-02', dateRole: 'event' });
+    // 並びも行の日付で：12月3日の出来事のある案件が、先に来る
+    const other = matter({ id: 'gian:x', title: '指定水路のほかの法律', steps: LAW, cur: 2, events: [{ date: '2026-12-03', at: 2, text: '衆議院で可決' }], updateIds: [], updatedAt: '2026-12-03' });
+    expect(searchCorpus(mattersCorpus([m, other], new Map([[u.id, u]])), parseQuery('指定水路'), 5).hits.map(h => h.id)).toEqual(['gian:x', u.id]);
   });
 
   it('追える案件の行き先：どの案件も、ウォッチの画面（#watch/<ID>）。公式のページは出典になる', () => {

@@ -1,7 +1,7 @@
 /** あちこちで使う小さな部品。 */
 import type { ReactNode } from 'react';
 import { isHttps } from '../lib/updates.ts';
-import type { SourceLink, Stage } from '../types.ts';
+import type { SourceLink } from '../types.ts';
 import { Ic } from './Icons.tsx';
 
 /** 分野の色の丸 */
@@ -43,17 +43,6 @@ export function SrcLinks({ links }: { links: readonly SourceLink[] }) {
         <SrcLink key={`${i}:${l.url}`} link={l} />
       ))}
     </>
-  );
-}
-
-/** 段階の小さな目盛り（過ぎた段階・いまの段階・これから） */
-export function Steps({ stage }: { stage: Stage }) {
-  return (
-    <span className="steps" aria-hidden="true">
-      {stage.steps.map((_, i) => (
-        <i key={i} className={i < stage.index ? 'on' : i === stage.index ? 'cur' : undefined} />
-      ))}
-    </span>
   );
 }
 

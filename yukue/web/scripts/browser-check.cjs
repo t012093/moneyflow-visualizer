@@ -5285,6 +5285,8 @@ async function run() {
         '政令を｜決定',
         '日程は｜未公表',
         '例年は｜12月｜下旬',
+        // 成立して執行に入った予算の、次の節目（決算）の時期（collector の derive/matters.ts の BUDGET_SETTLEMENT）
+        '年度の｜終了後',
         // 作った案件
         '受け付け｜開始',
         '申し込み｜締切',
@@ -5756,16 +5758,21 @@ async function run() {
       const stopEvent = stop && stop.idx != null ? m.events[stop.idx] : null;
       const label = stopEvent && stopEvent.at === at ? stopEvent.text : own ? stepName((own.stage.label || '').trim() || step) : step;
       const word = toward != null && label === step ? `${step}に向けて進行中` : label;
+      // 段階に進んだ日は、その段階に進んだことの記録のうち、いちばん古いものの日。閣議で公布を決めたこと（収集システムが成立の段階に置く）は、
+      // 成立した日の記録ではないので数えない（いちばん新しい動きには数える。lib/updates.ts の marksStep）
+      const marksStep = ({ e }) => e.text !== '閣議で公布を決定';
       const reachedOn = m.steps.map((_, i) => {
-        const first = i <= reached ? evs.filter(({ e }) => e.at === i).sort(byDate)[0] : null;
+        const first = i <= reached ? evs.filter(x => x.e.at === i && marksStep(x)).sort(byDate)[0] : null;
         return first ? first.e.date : null;
       });
-      const firstAt = evs.filter(({ e }) => e.at === at).sort(byDate)[0];
+      const firstAt = evs.filter(x => x.e.at === at && marksStep(x)).sort(byDate)[0];
       const last = evs.filter(({ e }) => e.at === at).sort((a, b) => -byDate(a, b))[0];
       const latest = last && !(at <= reached && firstAt && (last.idx === firstAt.idx || last.e.date === firstAt.e.date)) ? last.e.date : null;
       // 進んだ日の上の名前は、段階そのものの名前。ことばがそれとちがい、立っている段階に進んだ日があれば、ことばは分けて出す
       const apart = !!reachedOn[at] && word !== step;
-      return { n, reached, toward, at, word, step, apart, steps: m.steps.map(stepName), reachedOn, latest, stopped: !!stop, stopLabel: stop ? stop.label : null };
+      // 段階ごとの記録の有無（その段階に置いた出来事があるか）。いまの段階より前で記録の無い段階は、済みの形にせず「記録なし」の形（components/UpdateBits.tsx の stepForm）
+      const recorded = m.steps.map((_, i) => evs.some(({ e }) => e.at === i));
+      return { n, reached, toward, at, word, step, apart, steps: m.steps.map(stepName), reachedOn, latest, stopped: !!stop, stopLabel: stop ? stop.label : null, recorded };
     };
     const staged = data.matters ? data.matters.items.filter(m => Array.isArray(m.steps) && m.steps.length) : [];
     const want = staged.map(m => ({ id: m.id, title: m.title, ...stageOf(m) }));
@@ -5783,8 +5790,10 @@ async function run() {
     const bareC = bareReal && !bareReal.stage ? null : cases.bareSystem(data);
     const bare = bareC ? bareC.item : bareReal;
     const BARE = bare ? bare.id : BARE0;
-    /** 行の大きさの段階の印の、点の形（on：着いた段階／cur：いまの段階／go：進めている段階／''：まだ） */
-    const dotsOf = w => Array.from({ length: w.n }, (_, i) => (i < w.reached || (w.toward != null && i === w.reached) ? 'on' : i === w.at ? (w.toward != null ? 'go' : 'cur') : ''));
+    /** いまの段階より前の段階か（着いた段階より前と、進めている段階があるときの着いた段階） */
+    const before = (w, i) => i < w.reached || (w.toward != null && i === w.reached);
+    /** 行の大きさの段階の印の、点の形（on：記録のある前の段階／nr：記録の無い前の段階（class は unrec）／cur：いまの段階／go：進めている段階／''：まだ） */
+    const dotsOf = w => Array.from({ length: w.n }, (_, i) => (before(w, i) ? (w.recorded[i] ? 'on' : 'nr') : i === w.at ? (w.toward != null ? 'go' : 'cur') : ''));
     for (const [width, scheme] of [
       [1440, 'light'],
       [390, 'dark']
@@ -5844,7 +5853,7 @@ async function run() {
           ss.map(s => ({
             word: (s.querySelector('.sg-w, .up-st') || {}).textContent || '',
             call: !!s.querySelector('.up-st'),
-            dots: [...s.querySelectorAll('.sg-d i')].map(i => (i.classList.contains('on') ? 'on' : i.classList.contains('go') ? 'go' : i.classList.contains('cur') ? 'cur' : '')),
+            dots: [...s.querySelectorAll('.sg-d i')].map(i => (i.classList.contains('on') ? 'on' : i.classList.contains('unrec') ? 'nr' : i.classList.contains('go') ? 'go' : i.classList.contains('cur') ? 'cur' : '')),
             sr: (s.querySelector('.sg-d .sr') || {}).textContent || ''
           }))
         );
@@ -5898,8 +5907,13 @@ async function run() {
           }
           lis.forEach((li, i) => {
             const at = `${w.id} ${i + 1}段階め`;
+            // いまの段階より前の段階は、記録（その段階に置いた出来事）があれば塗り（done）、無ければ記録なしの形（unrec）と「記録なし」のことば
             const done = li.classList.contains('done');
-            if (done !== (i < w.reached || (w.toward != null && i === w.reached))) out.bad.push(`${at}：着いた段階の塗り ${done}`);
+            const nr = li.classList.contains('unrec');
+            const prior = i < w.reached || (w.toward != null && i === w.reached);
+            if (done !== (prior && w.recorded[i])) out.bad.push(`${at}：着いた段階の塗り ${done}`);
+            if (nr !== (prior && !w.recorded[i])) out.bad.push(`${at}：記録の無い段階の形 ${nr}`);
+            if (nr !== ((li.querySelector(':scope > .tk-unrec') || {}).textContent === '記録なし')) out.bad.push(`${at}：記録の無い段階の「記録なし」`);
             if ((li.getAttribute('aria-current') === 'step') !== (i === w.at)) out.bad.push(`${at}：いまの段階の印`);
             const go = li.classList.contains('go');
             if (go !== (i === w.at && w.toward != null)) out.bad.push(`${at}：進めている段階の形 ${go}`);
@@ -6059,7 +6073,7 @@ async function run() {
           check(
             where,
             '政策の動きの開いた中の段階の線：着いた段階は塗り、進めている段階は半分の塗りの形で、行の印と同じことば',
-            line.length === going.n && line.every((l, i) => l.cls === ({ on: 'done', go: 'now go', cur: 'now', '': '' })[dotsOf(going)[i]] && l.cur === (i === going.at)) && line[going.at].t === going.word,
+            line.length === going.n && line.every((l, i) => l.cls === ({ on: 'done', nr: 'unrec', go: 'now go', cur: 'now', '': '' })[dotsOf(going)[i]] && l.cur === (i === going.at)) && line[going.at].t === going.word,
             line
           );
         } else check(where, `政策の動きの行：「${going.title}」の、進めている段階の動きが、政策の動きにある`, false, ups.map(u => u.id));
@@ -6576,7 +6590,8 @@ async function run() {
             `止まった法案の動き（#updates/${stopUp.id}）：段階の線は、止まった段階（${steps[stopAt]}）がいまの段階で、その先を進めているところとしては描かない`,
             g.track.length === steps.length &&
               g.cur === stopAt &&
-              g.track.every((x, i) => !/\bgo\b/.test(x.cls) && (i < stopAt ? /\bdone\b/.test(x.cls) : i === stopAt ? /\bnow\b/.test(x.cls) : !/\b(?:done|now)\b/.test(x.cls))),
+              // 止まった段階より前は、済み（記録のある段階）か記録なし（記録の無い段階：components/UpdateBits.tsx の stepForm）
+              g.track.every((x, i) => !/\bgo\b/.test(x.cls) && (i < stopAt ? /\b(?:done|unrec)\b/.test(x.cls) : i === stopAt ? /\bnow\b/.test(x.cls) : !/\b(?:done|unrec|now)\b/.test(x.cls))),
             { stopAt, cls: g.track.map(x => x.cls), cur: g.cur }
           );
           check(

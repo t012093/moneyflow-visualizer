@@ -498,18 +498,29 @@ const stoppedOut = (s: MatterStopNow) => ({
 });
 
 /**
+ * 成立した法律の公布を閣議で決めたことの出来事の文。収集システム（collector/src/sources/shugiin.ts の CABINET_PROMULGATION）が、
+ * 首相官邸の閣議案件の欄から、成立の段階に置いて加える。画面（web/src/lib/updates.ts の CABINET_PROMULGATION）と同じ文
+ * （そろっていることはテストで確かめる）。成立のあとに起きたことで、成立した日でも、公布の日でもない
+ */
+export const CABINET_PROMULGATION = '閣議で公布を決定';
+
+/** 出来事が、置いた段階に着いたことの記録か（画面の marksStep と同じ）。閣議で公布を決めたことは、成立の段階に置くが、成立した日の記録ではない */
+const marksStep = (e: { text: string }): boolean => e.text !== CABINET_PROMULGATION;
+
+/**
  * 案件のいまの段階。画面と同じ読み方とことば（web/src/lib/updates.ts の matterStage）：cur は、着いた段階のうち、いちばん先のもの。
  * cur より先の段階に出来事があれば、そのうちいちばん先の段階へ向けて進めているところ（toward。まだ着いていない）。
  * ことば（word）は、立っている段階の、案件の動き（案件と同じIDの動きと、ひも付いた動き）の段階の呼び名のうち、いちばん新しいもの
  * （「政府案を編成中」「参議院で審議中」）。無ければ段階の名前で、進めている段階なら「…に向けて進行中」（着いたように読ませない）。
  * 審議が止まった案件（stop：matterStop）は、先の段階へ進めているところとしては読まず、止まった段階のことばは、止まったことを記録した出来事の文
  * （「参議院で否決」。審議状況の「参議院議了」は stop で返す）。
- * 記録に出来事があるのに、立っている段階に置いた出来事が1つも無ければ undated（一覧では「成立」なのに、成立させた議決の日が記録に無い法案。
- * 画面の matterStage の undated と同じ）。そのとき updatedAt は、ほかの段階の出来事の日で、いまの段階の日ではない（undatedNote で言う）
+ * 記録に出来事があるのに、立っている段階に着いたことの記録（marksStep）が1つも無ければ undated（一覧では「成立」なのに、成立させた議決の日が
+ * 記録に無い法案。成立の段階に、閣議で公布を決めたことしか無い法案も同じ。画面の matterStage の undated と同じ）。
+ * そのとき updatedAt は、ほかの出来事（ほかの段階の出来事や、閣議で公布を決めた日）の日で、いまの段階の日ではない（undatedNote で言う）
  */
-function matterNow(data: DataStore, m: Matter): { word: string | null; reached: number; toward: number | null; stop: MatterStopNow | null; undated: boolean } {
+function matterNow(data: DataStore, m: Matter): { word: string | null; reached: number; toward: number | null; stop: MatterStopNow | null; undated: boolean; reachedOn: string | null } {
   const n = m.steps.length;
-  if (!n) return { word: null, reached: 0, toward: null, stop: null, undated: false };
+  if (!n) return { word: null, reached: 0, toward: null, stop: null, undated: false, reachedOn: null };
   const reached = Math.min(n - 1, Math.max(0, Math.round(Number.isFinite(m.cur) ? m.cur : 0)));
   const stop = matterStop(data, m);
   const ahead = stop ? [] : m.events.filter(e => Number.isInteger(e.at) && e.at > reached && e.at < n).map(e => e.at);
@@ -523,15 +534,26 @@ function matterNow(data: DataStore, m: Matter): { word: string | null; reached: 
     .sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0))[0];
   const step = stepName(m.steps[at]) ?? '';
   const label = stop?.event && stop.event.at === at ? stop.event.text : own?.stage ? (stepName(own.stage.label.trim() || step) ?? step) : step;
-  const undated = m.events.length > 0 && !m.events.some(e => e.at === at);
-  return { word: toward != null && label === step ? `${step}に向けて進行中` : label, reached, toward, stop, undated };
+  const undated = m.events.length > 0 && !m.events.some(e => e.at === at && marksStep(e));
+  // いまの段階に着いた日：その段階に置いた、着いたことの記録（marksStep）のうち、いちばん新しい日（成立なら、成立させた議決の日）。
+  // 進めている段階（toward）には、まだ着いていないので無し
+  const reachedOn = toward == null ? (m.events.filter(e => e.at === at && marksStep(e) && e.date).map(e => e.date).sort().pop() ?? null) : null;
+  return { word: toward != null && label === step ? `${step}に向けて進行中` : label, reached, toward, stop, undated, reachedOn };
 }
 
 /** いまの段階の日付が記録に無い案件（matterNow の undated）に添える1文。updatedAt を、いまの段階の日として答えさせない */
 const undatedNote = (m: Matter, now: { reached: number; toward: number | null }): string => {
   const step = stepName(m.steps[now.toward ?? now.reached]) ?? '';
-  return `いまの段階（${step}）の日付は、この記録にはまだありません。updatedAt は、ほかの段階の出来事の日で、${step}の日ではありません。`;
+  return `いまの段階（${step}）の日付は、この記録にはまだありません。updatedAt は、記録にあるほかの出来事の日で、${step}の日ではありません。`;
 };
+
+/**
+ * いまの段階の日についての欄（list_matters・search の案件・get_matter で同じ）。updatedAt（いちばん新しい出来事の日）を、いまの段階の日として
+ * 読ませない：日付が記録に無ければ stageDate（そのことを言う1文）。着いた日（reachedOn）が updatedAt と違えば stageReachedOn（着いた日）。
+ * 成立した法律の updatedAt が、成立のあとに閣議で公布を決めた日になっているとき、成立した日は stageReachedOn で言う（画面の検索の行と同じ日：web の lastMarked）
+ */
+const stageDateFields = (m: Matter, now: { reached: number; toward: number | null; undated: boolean; reachedOn: string | null }): { stageDate?: string; stageReachedOn?: string } =>
+  now.undated ? { stageDate: undatedNote(m, now) } : now.reachedOn && now.reachedOn !== m.updatedAt ? { stageReachedOn: now.reachedOn } : {};
 
 /** 案件のいまの段階が公募・意見募集のとき、その段階の動き（案件と同じIDの動き、ひも付いた動き）の締切から決めた、きょうの状態 */
 function matterCall(data: DataStore, m: Matter, today: string): Omit<CallNow, 'stage'> | null {
@@ -575,7 +597,7 @@ function matterLite(data: DataStore, m: Matter, today: string) {
     ...matterCall(data, m, today),
     progress: `${now.reached + 1}/${m.steps.length}`,
     updatedAt: m.updatedAt,
-    ...(now.undated ? { stageDate: undatedNote(m, now) } : {}),
+    ...stageDateFields(m, now),
     // 審議が止まった案件は、止まった記録だけ（次の節目は言わない）
     ...(now.stop ? { stopped: stoppedOut(now.stop) } : m.next ? { next: { what: m.next.what, when: m.next.when } } : {}),
     openPoints: m.open?.length ?? 0,
@@ -1123,7 +1145,7 @@ const getMatter = tool({
           ? { next: { what: m.next.what, when: m.next.when, stage: stepName(m.steps[m.next.at]), ...(m.next.note ? { note: m.next.note } : {}) } }
           : {}),
       updatedAt: m.updatedAt,
-      ...(now.undated ? { stageDate: undatedNote(m, now) } : {}),
+      ...stageDateFields(m, now),
       relatedUpdates: related,
       links: m.links,
       sources: dedupeSources([...m.links, ...m.events.flatMap(e => e.links ?? [])])

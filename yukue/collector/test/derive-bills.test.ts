@@ -5,7 +5,7 @@ import type { UpdateItem } from '../../shared/types.ts';
 import { MEMBER_STAGES, STAGES, stageOf } from '../src/classify.ts';
 import { rememberBills } from '../src/derive/run.ts';
 import { PoliteClient } from '../src/http.ts';
-import { billEventsAgain, billEventsFromSummary, billEventsOn, billProgress, billStageAgain, billSteps, billStepsAgain, billSummaryAgain, billToItem, markPassed, parseKeika, passingVote, shugiinSource, UNDATED, undatedBills, type BillRow } from '../src/sources/shugiin.ts';
+import { billEventsAgain, billEventsFromSummary, billEventsOn, billProgress, billStageAgain, billSteps, billStepsAgain, billSummaryAgain, billToItem, markPassed, parseKeika, passingVote, shugiinSource, UNDATED, undatedBills, unpromulgatedBills, type BillRow } from '../src/sources/shugiin.ts';
 import type { BillState, CollectorState, Ctx } from '../src/sources/types.ts';
 import { mergeUpdates } from '../src/store.ts';
 
@@ -393,4 +393,62 @@ test('議案：一覧では成立なのに成立させた議決の日を読め�
   assert.deepEqual([...undatedBills(state.gian, '2027-01-02')], [PAGE]);
   assert.deepEqual([...undatedBills(state.gian, '2027-01-03')], []);
   assert.deepEqual([...undatedBills({ x: { ...undated, status: '参議院で審議中' } }, '2026-12-17')], [], '成立していない法案は、ふだんどおり');
+});
+
+test('議案：一覧では成立のまま公布を記録していない法案は、一覧が変わっていなくても、公布を記録できるまで1日に1回経過を読み直す（成立から45日まで）', async () => {
+  const LIST = 'https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/menu.htm';
+  // 一覧（fixtures/shugiin-list.html）で「成立」の閣法 222-2 の経過のページ。写しは、閣法 222-11 の経過のページ（2026-12-18 に1回だけ読んだもの。
+  // 公布年月日／法律番号は「令和 8年12月 9日／92」）と、その公布の欄を空にした、成立したときのページ（2026-12-04 に読んだときの形）
+  const PAGE = 'https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE3442.htm';
+  const sjisHtml = { 'content-type': 'text/html; charset=Shift_JIS' };
+  const calls: string[] = [];
+  let promulgated = false;
+  let clock = Date.parse('2026-12-04T22:06:00Z');
+  const state: CollectorState = { http: {}, seen: {}, gian: {} };
+  const http = new PoliteClient({
+    userAgent: 'yukue-collector/0.1 (test)', minIntervalMs: 0, timeoutMs: 5000, state: state.http, sleep: async () => {}, now: () => clock,
+    fetchImpl: (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.endsWith('/robots.txt')) return new Response('User-agent: *\nDisallow:\n');
+      calls.push(url);
+      const headers = (init?.headers ?? {}) as Record<string, string>;
+      if (url === LIST) return headers['if-none-match'] === '"v1"' ? new Response(null, { status: 304 }) : new Response(bytes('shugiin-list.html'), { headers: { ...sjisHtml, etag: '"v1"' } });
+      if (url === PAGE) return new Response(bytes(promulgated ? 'shugiin-keika-enacted-promulgated.html' : 'shugiin-keika-enacted.html'), { headers: sjisHtml });
+      if (/\/1DE374A\.htm$/.test(url)) return new Response(bytes('shugiin-keika-member-enacted.html'), { headers: sjisHtml });
+      return new Response(bytes('shugiin-keika-pending.html'), { headers: sjisHtml });
+    }) as typeof fetch
+  });
+  const run = (at: string) => {
+    clock = Date.parse(at);
+    calls.length = 0;
+    return shugiinSource().run({ http, now: new Date(clock), state, log: () => {} });
+  };
+  // 成立した日の2日あと：経過のページに、成立させた議決（参議院で可決）はあるが、公布の欄は空
+  await run('2026-12-04T22:06:00Z');
+  const texts = () => state.gian['gian:kaku-222-2'].events?.map(e => `${e.date} ${e.text}`);
+  assert.deepEqual(texts()?.slice(-1), ['2026-12-02 参議院で可決し、成立']);
+  assert.deepEqual([...unpromulgatedBills(state.gian, state.http, new Date('2026-12-05T10:06:00Z'))], [], '読んでから20時間たつまでは読み直さない');
+  // 12時間あと（次の収集）：まだ読み直さない。一覧が変わっていなければ、何もしない
+  assert.deepEqual(await run('2026-12-05T10:06:00Z'), { items: [], fetched: 0, unchanged: true });
+  assert.deepEqual(calls, [LIST]);
+  // 1日あと：一覧は変わっていなくても、その法案の経過だけを読み直す。公布はまだ
+  assert.deepEqual([...unpromulgatedBills(state.gian, state.http, new Date('2026-12-05T22:06:00Z'))], [PAGE]);
+  await run('2026-12-05T22:06:00Z');
+  assert.deepEqual(calls, [LIST, PAGE], '一覧は条件なしで受け取り、公布を待つ法案の経過だけを読み直す');
+  assert.equal(texts()?.some(t => t.includes('公布')), false);
+  // 経過のページに公布の日が書き足された：次に読み直したときに記録する
+  promulgated = true;
+  const r = await run('2026-12-17T04:31:00Z');
+  assert.deepEqual(calls, [LIST, PAGE]);
+  assert.deepEqual(texts()?.slice(-2), ['2026-12-02 参議院で可決し、成立', '2026-12-09 公布（法律第92号）']);
+  assert.deepEqual(r.items.map(i => [i.id, i.stage?.label, i.date]), [['gian:kaku-222-2', '公布', '2026-12-09']]);
+  // 公布を記録したら、ふだんどおり（一覧が変わっていなければ何もしない）
+  assert.deepEqual(await run('2026-12-18T04:31:00Z'), { items: [], fetched: 0, unchanged: true });
+  assert.deepEqual(calls, [LIST]);
+  // 読み直すのは、成立させた議決の日から45日まで。成立させた議決の日を読めていない法案は、ここでは読まない（undatedBills が読み直す）
+  const enacted = { status: '成立', url: PAGE, events: [{ date: '2026-11-10', at: 2, text: '衆議院で可決' }, { date: '2026-12-02', at: 3, text: '参議院で可決し、成立' }] };
+  assert.deepEqual([...unpromulgatedBills({ x: enacted }, {}, new Date('2027-01-16T00:00:00Z'))], [PAGE]);
+  assert.deepEqual([...unpromulgatedBills({ x: enacted }, {}, new Date('2027-01-17T00:00:00Z'))], []);
+  assert.deepEqual([...unpromulgatedBills({ x: { ...enacted, events: enacted.events.slice(0, 1) } }, {}, new Date('2026-12-05T00:00:00Z'))], []);
+  assert.deepEqual([...unpromulgatedBills({ x: { ...enacted, status: '参議院で審議中' } }, {}, new Date('2026-12-05T00:00:00Z'))], [], '成立していない法案は、ふだんどおり');
 });

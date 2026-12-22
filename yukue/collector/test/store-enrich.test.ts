@@ -9,7 +9,7 @@ import type Anthropic from '@anthropic-ai/sdk';
 import { applyEnrichment, createClaudeEnricher, ENRICH_RETRY_DAYS, enrichItems, isReadablePage, mainText, plainWording, staleWording, type Enricher, type EnrichedFields } from '../src/enrich.ts';
 import { PoliteClient } from '../src/http.ts';
 import { grantToItem } from '../src/sources/jgrants.ts';
-import { alike, archiveItems, buildBriefing, mergeUpdates, readArchive, rebuildFromArchive, reclassify, sameDecision, sameNotice, within, writeArchive } from '../src/store.ts';
+import { alike, archiveItems, buildBriefing, linkTwins, mergeUpdates, readArchive, rebuildFromArchive, reclassify, sameDecision, sameNotice, TWIN_MARK, twinPairs, within, writeArchive } from '../src/store.ts';
 import { addDays } from '../src/text.ts';
 
 const NOW = new Date('2026-11-24T16:00:00Z'); // 日本時間 11月25日
@@ -581,4 +581,113 @@ test('作り直し：保管用ファイルから、一覧から外れていた�
   const r = rebuildFromArchive([kept], [], readArchive(dir), NOW);
   assert.deepEqual(r.items.map(i => [i.id, i.title]), [['mof:kept', '一覧にあるほうの題'], ['gian:kaku-222-9', '一覧から外れていた法案']]);
   assert.deepEqual(readArchive(join(dir, 'missing')), []);
+});
+
+/* ---------- 同じ件の知らせ（別々の情報源が出した、同じ件の項目） ---------- */
+
+// 2026-12-17 の保存データと同じ形の項目（e-Gov の意見募集と総務省の報道資料、Jグランツと環境省の公募、閣議の案件と農林水産省の発表）
+const EGOV_GUIDE = item({
+  id: 'pubcomment:145210813', sourceId: 'pubcomment', type: 'system', ministry: '総務省', date: '2026-12-16', deadline: '2027-01-19', importance: 44,
+  title: '「電気通信事業法第27条の3等の運用に関するガイドライン」の改正案に対する意見募集', stage: stageOf('system', 1, '意見募集'),
+  links: [{ name: 'e-Gov パブリック・コメント', url: 'https://public-comment.e-gov.go.jp/servlet/Public?CLASSNAME=PCMMSTDETAIL&id=145210813&Mode=0' }]
+});
+const SOUMU_GUIDE = item({
+  id: 'soumu:369d0daf5173', sourceId: 'soumu', type: 'system', ministry: '総務省', date: '2026-12-15', importance: 44,
+  title: '「電気通信事業法第27条の3等の運用に関するガイドライン」の改正案に対する意見募集', stage: stageOf('system', 1, '意見募集'),
+  links: [{ name: '総務省', url: 'https://www.soumu.go.jp/menu_news/s-news/01kiban03_02001035.html' }]
+});
+const JG_PLASTIC = item({
+  id: 'jgrants:a0WfQ000004PHPxUAO', sourceId: 'jgrants', type: 'grant', ministry: 'Jグランツ掲載', date: '2026-12-11', deadline: '2027-02-08', importance: 44,
+  title: '【応募事業者】令和8年度 プラスチック等資源循環システム構築実証事業 ＜四次公募＞', stage: stageOf('grant', 1, '公募中'),
+  links: [{ name: 'Jグランツ', url: 'https://www.jgrants-portal.go.jp/subsidy/a0WfQ000004PHPxUAO' }]
+});
+const ENV_PLASTIC_4 = item({
+  id: 'env:a7d28e240018', sourceId: 'env', type: 'grant', ministry: '環境省', date: '2026-12-11', importance: 44,
+  title: '令和8年度脱炭素型循環経済システム構築促進事業 （うち、プラスチック等資源循環システム構築実証事業）（間接補助事業）の4次公募について', stage: stageOf('grant', 1, '公募中'),
+  links: [{ name: '環境省', url: 'https://www.env.go.jp/press/press_05904.html' }]
+});
+const ENV_PLASTIC_3 = item({
+  id: 'env:69c7fa594356', sourceId: 'env', type: 'grant', ministry: '環境省', date: '2026-12-10', importance: 40,
+  title: '令和8年度脱炭素型循環経済システム構築促進事業 （うち、プラスチック等資源循環システム構築実証事業）（間接補助事業）の3次公募について', stage: stageOf('grant', 1, '公募中'),
+  links: [{ name: '環境省', url: 'https://www.env.go.jp/press/press_05903.html' }]
+});
+const KAKUGI_GEKIJIN = item({
+  id: 'kakugi:2026112701:df44d04a7686', sourceId: 'kakugi', type: 'system', ministry: '防災庁・総務・財務・文部科学・厚生労働・農林水産・国土交通省', date: '2026-11-27', importance: 42,
+  title: '令和8年5月23日から9月30日までの間の豪雨及び暴風雨による災害についての激甚災害並びにこれに対し適用すべき措置の指定に関する政令', stage: stageOf('system', 2, '政令を決定'),
+  links: [{ name: '首相官邸 閣議案件', url: 'https://www.kantei.go.jp/jp/kakugi/2026/kakugi-2026112701.html#:~:text=a' }]
+});
+const MAFF_GEKIJIN = item({
+  id: 'maff:18617d487eac', sourceId: 'maff', type: 'system', ministry: '農林水産省', date: '2026-11-27', importance: 52,
+  title: '令和8年5月23日から9月30日までの間の豪雨及び暴風雨による災害についての激甚災害及びこれに対し適用すべき措置の指定に関する政令について', stage: stageOf('system', 2, '決定'),
+  links: [{ name: '農林水産省', url: 'https://www.maff.go.jp/j/press/kanbo/bunsyo/saigai/261127.html' }]
+});
+const ids = (ps: [UpdateItem, UpdateItem][]) => ps.map(([a, b]) => `${a.id}=${b.id}`);
+
+test('同じ件の知らせ：e-Gov の意見募集と同じ府省の意見募集、Jグランツと同じ回の府省の公募、閣議の案件と同じ日の担当の府省の発表を組にする', () => {
+  assert.deepEqual(ids(twinPairs([SOUMU_GUIDE, EGOV_GUIDE, JG_PLASTIC, ENV_PLASTIC_4, KAKUGI_GEKIJIN, MAFF_GEKIJIN])).sort(), [
+    'jgrants:a0WfQ000004PHPxUAO=env:a7d28e240018',
+    'kakugi:2026112701:df44d04a7686=maff:18617d487eac',
+    'pubcomment:145210813=soumu:369d0daf5173'
+  ]);
+  // 公募の回がちがえば組にしない（三次と四次）。回の書き方は漢数字でも数字でも同じ
+  assert.deepEqual(ids(twinPairs([JG_PLASTIC, ENV_PLASTIC_3])), []);
+});
+
+test('同じ件の知らせ：ちがう件を組にするよりは、組にしない（相手が2つ以上・ちがう府省・ちがう段階・日付が離れている・法律）', () => {
+  // 同じ題の意見募集を、2つの府省が e-Gov に別々に出した（環境省のページは、環境省の意見募集とだけ組）
+  const title = '「農林水産大臣がその生産又は流通を所管する遺伝子組換え植物に係る第一種使用規程の承認の申請について」の一部改正案について';
+  const egovEnv = item({ ...EGOV_GUIDE, id: 'pubcomment:195260087', ministry: '環境省', date: '2026-12-15', deadline: '2027-01-14', title, links: [{ name: 'e-Gov パブリック・コメント', url: 'https://public-comment.e-gov.go.jp/195260087' }] });
+  const egovMaff = item({ ...egovEnv, id: 'pubcomment:550004451', ministry: '農林水産省', deadline: '2027-01-13', links: [{ name: 'e-Gov パブリック・コメント', url: 'https://public-comment.e-gov.go.jp/550004451' }] });
+  const env = item({ ...SOUMU_GUIDE, id: 'env:6b106891c8d2', sourceId: 'env', ministry: '環境省', date: '2026-12-15', title, links: [{ name: '環境省', url: 'https://www.env.go.jp/press/18492_00001.html' }] });
+  assert.deepEqual(ids(twinPairs([egovEnv, egovMaff, env])), ['pubcomment:195260087=env:6b106891c8d2']);
+  // 同じ府省に相手が2つあれば、どれとも組にしない
+  const twice = item({ ...egovEnv, id: 'pubcomment:195260099', links: [{ name: 'e-Gov パブリック・コメント', url: 'https://public-comment.e-gov.go.jp/195260099' }] });
+  assert.deepEqual(ids(twinPairs([egovEnv, twice, env])), []);
+  // ちがう府省・ちがう段階（意見募集の結果）・4日以上の離れ・法律は組にしない
+  assert.deepEqual(ids(twinPairs([EGOV_GUIDE, { ...SOUMU_GUIDE, ministry: '経済産業省' }])), []);
+  assert.deepEqual(ids(twinPairs([EGOV_GUIDE, { ...SOUMU_GUIDE, stage: undefined, title: `${SOUMU_GUIDE.title}の結果` }])), []);
+  assert.deepEqual(ids(twinPairs([EGOV_GUIDE, { ...SOUMU_GUIDE, date: '2026-12-12' }])), []);
+  assert.deepEqual(ids(twinPairs([KAKUGI_GEKIJIN, { ...MAFF_GEKIJIN, type: 'law' }])), []);
+  // 閣議の案件は、同じ日で、担当に入っている府省の発表とだけ
+  assert.deepEqual(ids(twinPairs([KAKUGI_GEKIJIN, { ...MAFF_GEKIJIN, date: '2026-11-28' }])), []);
+  assert.deepEqual(ids(twinPairs([KAKUGI_GEKIJIN, { ...MAFF_GEKIJIN, ministry: '環境省' }])), []);
+  // 段階の無い発表と、段階のある閣議の案件は、組にしない（どちらのカードも、同じ状態を言えない）
+  assert.deepEqual(ids(twinPairs([KAKUGI_GEKIJIN, { ...MAFF_GEKIJIN, stage: undefined }])), []);
+  // 集めた先の一覧どうし（e-Gov と閣議の案件）も組にしない
+  assert.deepEqual(ids(twinPairs([EGOV_GUIDE, { ...SOUMU_GUIDE, id: 'kakugi:x', sourceId: 'kakugi' }])), []);
+});
+
+test('同じ件の知らせのリンク：どちらの項目も残し、たがいの一次情報のリンクを、印を付けて加える。決まりで組でなくなったら外す。2回かけても変わらない', () => {
+  const r = linkTwins([EGOV_GUIDE, SOUMU_GUIDE, ENV_PLASTIC_3]);
+  const [egov, soumu, env] = r.items;
+  assert.deepEqual(soumu!.links, [...SOUMU_GUIDE.links, { name: `e-Gov パブリック・コメント${TWIN_MARK}`, url: EGOV_GUIDE.links[0]!.url }]);
+  assert.deepEqual(egov!.links, [...EGOV_GUIDE.links, { name: `総務省${TWIN_MARK}`, url: SOUMU_GUIDE.links[0]!.url }]);
+  assert.equal(env, ENV_PLASTIC_3, '組でない項目は、そのまま');
+  assert.deepEqual(r.changed.map(i => i.id), [EGOV_GUIDE.id, SOUMU_GUIDE.id]);
+  assert.deepEqual(linkTwins(r.items).changed, [], '2回かけても変わらない');
+  // 締切と段階は、それぞれの項目の記録のまま（画面が、相手の記録として見せる）
+  assert.deepEqual([soumu!.deadline, soumu!.stage], [undefined, SOUMU_GUIDE.stage]);
+  // 相手が一覧に無くなった（組でなくなった）ら、印のリンクを外す
+  const alone = linkTwins([soumu!]);
+  assert.deepEqual(alone.items[0]!.links, SOUMU_GUIDE.links);
+});
+
+test('同じ件の知らせ：集め直しても（mergeUpdates）、規則を当て直しても（reclassify）、リンクは同じ。保管用ファイルの当て直しでは、書いた姿のまま', () => {
+  const merged = mergeUpdates([EGOV_GUIDE], [], [SOUMU_GUIDE], new Date('2026-12-16T12:00:00Z'));
+  assert.deepEqual(merged.items.map(i => i.id).sort(), [EGOV_GUIDE.id, SOUMU_GUIDE.id].sort(), 'どちらの項目も一覧に残す（どちらの番地も開ける）');
+  for (const i of merged.items) assert.equal(i.links.filter(l => l.name.endsWith(TWIN_MARK)).length, 1, i.id);
+  // 次の回に、リンクの無い姿で集め直しても、同じリンク
+  const again = mergeUpdates(merged.items, [], [SOUMU_GUIDE, EGOV_GUIDE], new Date('2026-12-16T21:00:00Z'));
+  assert.deepEqual(again.items.map(i => i.links), merged.items.map(i => i.links));
+  // 規則の当て直し：一覧では付け直し、保管用ファイル（twins: false）では、書いた姿のまま
+  const re = reclassify([EGOV_GUIDE, SOUMU_GUIDE], new Map());
+  assert.deepEqual(re.changed.map(i => i.id), [EGOV_GUIDE.id, SOUMU_GUIDE.id]);
+  assert.deepEqual(reclassify(re.items, new Map()).changed, [], '2回かけても変わらない');
+  assert.deepEqual(reclassify([re.items[1]!], new Map(), { twins: false }).changed, [], '保管用ファイルでは、相手が同じ月に無くても外さない');
+});
+
+test('きょうのまとめ：同じ件の知らせ（たがいにリンクを持つ組）は、1つだけにする', () => {
+  const at = new Date('2026-12-16T12:00:00Z');
+  const linked = linkTwins([{ ...EGOV_GUIDE, importance: 60 }, { ...SOUMU_GUIDE, importance: 55 }, item({ id: 'mof:z', date: '2026-12-16', importance: 50 })]).items;
+  assert.deepEqual(buildBriefing(linked, null, at).items.map(i => i.id), [EGOV_GUIDE.id, 'mof:z']);
 });

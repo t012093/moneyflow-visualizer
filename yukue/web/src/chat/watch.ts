@@ -10,7 +10,7 @@ import { fileNames, fileUnsure, fileWaits, watchNeeds } from '../data/fileState.
 import { callProgram } from '../lib/callProgram.ts';
 import { eventDateLabel } from '../lib/dates.ts';
 import { filterJGrants } from '../lib/jgrants.ts';
-import { hasStages, isMoving, nextStepName } from '../lib/matters.ts';
+import { hasStages, nextWord } from '../lib/matters.ts';
 import {
   BASIS,
   byDeadline,
@@ -740,7 +740,8 @@ export function watchAnswer(q: string, ctx: ChatContext): ChatReply | null {
     };
   }
   const m = named;
-  const nx = nextStepName(m);
+  // 次の節目・次の段階の言い方は、ウォッチの案件のカードの「次の節目」の欄と同じ（lib/matters.ts の nextWord）
+  const nw = nextWord(m, today);
   // 公募・意見募集は「「題」の意見募集は12月18日で締め切られました。」のように、きょうの状態と日付（同じ公募の制度の手順の期限も：callOf）
   const call = callOf(m, ctx);
   // 審議が止まった案件（撤回・廃案でないもの）は、ウォッチのカードの「審議の状況」の欄と同じく、記録だけを言う
@@ -778,8 +779,10 @@ export function watchAnswer(q: string, ctx: ChatContext): ChatReply | null {
     // 審議が止まった案件は、次の節目も次の段階も言わない（撤回・廃案は、いままでどおり、先へ進まないことを言う）
     if (stop) {
       if ('end' in stop) lines.push('この先の段階には進まない見込みです。');
-    } else if (m.next) lines.push(`次の節目：${m.next.what}`, `時期の目安：${m.next.when}`);
-    else if (hasStages(m)) lines.push(nx && isMoving(m) ? `次の段階：${stepLabel(nx)}（時期は、まだ示されていません）` : nx ? 'この先の段階には進まない見込みです。' : '最後の段階まで進んでいます。');
+    } else if (nw?.kind === 'next') lines.push(`次の節目：${nw.what}`, `時期の目安：${nw.when}`, ...(nw.note ? [nw.note] : []));
+    // 次の段階の時期は、かっこの中の短い言い方（文にしない：lib/matters.ts の nextWord の short）
+    else if (nw) lines.push(`次の段階：${nw.what}（${nw.short}）`);
+    else if (hasStages(m)) lines.push('最後の段階まで進んでいます。');
   }
   const watched = isWatched(ctx, m.id);
   // 案件のファイルを待っている・読めなかったときは、ウォッチしている案件と同じものかを確かめられないので、「まだウォッチしていません」とは言わない

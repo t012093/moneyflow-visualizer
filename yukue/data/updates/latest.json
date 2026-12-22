@@ -86,6 +86,10 @@
         {
           "name": "e-Gov パブリック・コメント",
           "url": "https://public-comment.e-gov.go.jp/servlet/Public?CLASSNAME=PCMMSTDETAIL&id=145210813&Mode=0"
+        },
+        {
+          "name": "総務省（同じ件の知らせ）",
+          "url": "https://www.soumu.go.jp/menu_news/s-news/01kiban03_02001035.html"
         }
       ],
       "sourceId": "pubcomment",
@@ -1202,6 +1206,10 @@
         {
           "name": "環境省",
           "url": "https://www.env.go.jp/press/press_05840.html"
+        },
+        {
+          "name": "e-Gov パブリック・コメント（同じ件の知らせ）",
+          "url": "https://public-comment.e-gov.go.jp/servlet/Public?CLASSNAME=PCMMSTDETAIL&id=195260088&Mode=0"
         }
       ],
       "sourceId": "env",
@@ -1231,6 +1239,10 @@
         {
           "name": "環境省",
           "url": "https://www.env.go.jp/press/press_05893.html"
+        },
+        {
+          "name": "Jグランツ（同じ件の知らせ）",
+          "url": "https://www.jgrants-portal.go.jp/subsidy/a0WfQ000004PoIfUAK"
         }
       ],
       "sourceId": "env",
@@ -1289,6 +1301,10 @@
         {
           "name": "環境省",
           "url": "https://www.env.go.jp/press/18492_00001.html"
+        },
+        {
+          "name": "e-Gov パブリック・コメント（同じ件の知らせ）",
+          "url": "https://public-comment.e-gov.go.jp/servlet/Public?CLASSNAME=PCMMSTDETAIL&id=195260087&Mode=0"
         }
       ],
       "sourceId": "env",
@@ -1318,6 +1334,10 @@
         {
           "name": "金融庁",
           "url": "https://www.fsa.go.jp/news/r8/sonota/20261215/20261215.html"
+        },
+        {
+          "name": "e-Gov パブリック・コメント（同じ件の知らせ）",
+          "url": "https://public-comment.e-gov.go.jp/servlet/Public?CLASSNAME=PCMMSTDETAIL&id=225026075&Mode=0"
         }
       ],
       "sourceId": "fsa",
@@ -1348,6 +1368,10 @@
         {
           "name": "Jグランツ",
           "url": "https://www.jgrants-portal.go.jp/subsidy/a0WfQ000004PoIfUAK"
+        },
+        {
+          "name": "環境省（同じ件の知らせ）",
+          "url": "https://www.env.go.jp/press/press_05893.html"
         }
       ],
       "sourceId": "jgrants",
@@ -1378,6 +1402,10 @@
         {
           "name": "e-Gov パブリック・コメント",
           "url": "https://public-comment.e-gov.go.jp/servlet/Public?CLASSNAME=PCMMSTDETAIL&id=145210811&Mode=0"
+        },
+        {
+          "name": "総務省（同じ件の知らせ）",
+          "url": "https://www.soumu.go.jp/menu_news/s-news/01gyosei02_02000440.html"
         }
       ],
       "sourceId": "pubcomment",
@@ -1438,6 +1466,10 @@
         {
           "name": "e-Gov パブリック・コメント",
           "url": "https://public-comment.e-gov.go.jp/servlet/Public?CLASSNAME=PCMMSTDETAIL&id=195260087&Mode=0"
+        },
+        {
+          "name": "環境省（同じ件の知らせ）",
+          "url": "https://www.env.go.jp/press/18492_00001.html"
         }
       ],
       "sourceId": "pubcomment",
@@ -1468,6 +1500,10 @@
         {
           "name": "e-Gov パブリック・コメント",
           "url": "https://public-comment.e-gov.go.jp/servlet/Public?CLASSNAME=PCMMSTDETAIL&id=195260088&Mode=0"
+        },
+        {
+          "name": "環境省（同じ件の知らせ）",
+          "url": "https://www.env.go.jp/press/press_05840.html"
         }
       ],
       "sourceId": "pubcomment",
@@ -1498,6 +1534,10 @@
         {
           "name": "e-Gov パブリック・コメント",
           "url": "https://public-comment.e-gov.go.jp/servlet/Public?CLASSNAME=PCMMSTDETAIL&id=225026075&Mode=0"
+        },
+        {
+          "name": "金融庁（同じ件の知らせ）",
+          "url": "https://www.fsa.go.jp/news/r8/sonota/20261215/20261215.html"
         }
       ],
       "sourceId": "pubcomment",
@@ -1677,6 +1717,10 @@
         {
           "name": "総務省",
           "url": "https://www.soumu.go.jp/menu_news/s-news/01kiban03_02001035.html"
+        },
+        {
+          "name": "e-Gov パブリック・コメント（同じ件の知らせ）",
+          "url": "https://public-comment.e-gov.go.jp/servlet/Public?CLASSNAME=PCMMSTDETAIL&id=145210813&Mode=0"
         }
       ],
       "sourceId": "soumu",
@@ -1892,6 +1936,10 @@
         {
           "name": "首相官邸 閣議案件",
           "url": "https://www.kantei.go.jp/jp/kakugi/2026/kakugi-2026121502.html#:~:text=%E8%BB%8A%E4%B8%A1%E5%88%B6%E9%99%90%E4%BB%A4%E3%81%AE%E4%B8%80%E9%83%A8%E3%82%92%E6%94%B9%E6%AD%A3%E3%81%99%E3%82%8B%E6%94%BF%E4%BB%A4"
+        },
+        {
+          "name": "国土交通省（同じ件の知らせ）",
+          "url": "https://www.mlit.go.jp/report/press/road01_hh_002183.html"
         }
       ],
       "sourceId": "kakugi",
@@ -1923,6 +1971,10 @@
         {
           "name": "国土交通省",
           "url": "https://www.mlit.go.jp/report/press/road01_hh_002183.html"
+        },
+        {
+          "name": "首相官邸 閣議案件（同じ件の知らせ）",
+          "url": "https://www.kantei.go.jp/jp/kakugi/2026/kakugi-2026121502.html#:~:text=%E8%BB%8A%E4%B8%A1%E5%88%B6%E9%99%90%E4%BB%A4%E3%81%AE%E4%B8%80%E9%83%A8%E3%82%92%E6%94%B9%E6%AD%A3%E3%81%99%E3%82%8B%E6%94%BF%E4%BB%A4"
         }
       ],
       "sourceId": "mlitpress",
@@ -3352,6 +3404,10 @@
         {
           "name": "総務省",
           "url": "https://www.soumu.go.jp/menu_news/s-news/01gyosei02_02000440.html"
+        },
+        {
+          "name": "e-Gov パブリック・コメント（同じ件の知らせ）",
+          "url": "https://public-comment.e-gov.go.jp/servlet/Public?CLASSNAME=PCMMSTDETAIL&id=145210811&Mode=0"
         }
       ],
       "sourceId": "soumu",
@@ -4551,6 +4607,10 @@
         {
           "name": "環境省",
           "url": "https://www.env.go.jp/press/press_05904.html"
+        },
+        {
+          "name": "Jグランツ（同じ件の知らせ）",
+          "url": "https://www.jgrants-portal.go.jp/subsidy/a0WfQ000004PHPxUAO"
         }
       ],
       "sourceId": "env",
@@ -4611,6 +4671,10 @@
         {
           "name": "Jグランツ",
           "url": "https://www.jgrants-portal.go.jp/subsidy/a0WfQ000004PHPxUAO"
+        },
+        {
+          "name": "環境省（同じ件の知らせ）",
+          "url": "https://www.env.go.jp/press/press_05904.html"
         }
       ],
       "sourceId": "jgrants",
@@ -6157,6 +6221,10 @@
         {
           "name": "e-Gov パブリック・コメント",
           "url": "https://public-comment.e-gov.go.jp/servlet/Public?CLASSNAME=PCMMSTDETAIL&id=145210812&Mode=0"
+        },
+        {
+          "name": "総務省（同じ件の知らせ）",
+          "url": "https://www.soumu.go.jp/menu_news/s-news/01kiban03_02001033.html"
         }
       ],
       "sourceId": "pubcomment",
@@ -7551,6 +7619,10 @@
         {
           "name": "総務省",
           "url": "https://www.soumu.go.jp/menu_news/s-news/01kiban03_02001033.html"
+        },
+        {
+          "name": "e-Gov パブリック・コメント（同じ件の知らせ）",
+          "url": "https://public-comment.e-gov.go.jp/servlet/Public?CLASSNAME=PCMMSTDETAIL&id=145210812&Mode=0"
         }
       ],
       "sourceId": "soumu",
@@ -8195,6 +8267,10 @@
         {
           "name": "e-Gov パブリック・コメント",
           "url": "https://public-comment.e-gov.go.jp/servlet/Public?CLASSNAME=PCMMSTDETAIL&id=145210804&Mode=0"
+        },
+        {
+          "name": "総務省（同じ件の知らせ）",
+          "url": "https://www.soumu.go.jp/menu_news/s-news/01ryutsu08_02000336.html"
         }
       ],
       "sourceId": "pubcomment",
@@ -9107,6 +9183,10 @@
         {
           "name": "総務省",
           "url": "https://www.soumu.go.jp/menu_news/s-news/01ryutsu08_02000336.html"
+        },
+        {
+          "name": "e-Gov パブリック・コメント（同じ件の知らせ）",
+          "url": "https://public-comment.e-gov.go.jp/servlet/Public?CLASSNAME=PCMMSTDETAIL&id=145210804&Mode=0"
         }
       ],
       "sourceId": "soumu",
@@ -12293,6 +12373,10 @@
         {
           "name": "環境省",
           "url": "https://www.env.go.jp/press/press_05886.html"
+        },
+        {
+          "name": "首相官邸 閣議案件（同じ件の知らせ）",
+          "url": "https://www.kantei.go.jp/jp/kakugi/2026/kakugi-2026120101.html#:~:text=%E7%89%B9%E5%AE%9A%E5%A4%96%E6%9D%A5%E7%94%9F%E7%89%A9%E3%81%AB%E3%82%88%E3%82%8B%E7%94%9F%E6%85%8B%E7%B3%BB%E7%AD%89%E3%81%AB%E4%BF%82%E3%82%8B%E8%A2%AB%E5%AE%B3%E3%81%AE%E9%98%B2%E6%AD%A2%E3%81%AB%E9%96%A2%E3%81%99%E3%82%8B%E6%B3%95%E5%BE%8B%E6%96%BD%E8%A1%8C%E4%BB%A4%E3%81%AE%E4%B8%80%E9%83%A8%E3%82%92%E6%94%B9%E6%AD%A3%E3%81%99%E3%82%8B%E6%94%BF%E4%BB%A4"
         }
       ],
       "sourceId": "env",
@@ -12360,6 +12444,10 @@
         {
           "name": "首相官邸 閣議案件",
           "url": "https://www.kantei.go.jp/jp/kakugi/2026/kakugi-2026120101.html#:~:text=%E7%89%B9%E5%AE%9A%E5%A4%96%E6%9D%A5%E7%94%9F%E7%89%A9%E3%81%AB%E3%82%88%E3%82%8B%E7%94%9F%E6%85%8B%E7%B3%BB%E7%AD%89%E3%81%AB%E4%BF%82%E3%82%8B%E8%A2%AB%E5%AE%B3%E3%81%AE%E9%98%B2%E6%AD%A2%E3%81%AB%E9%96%A2%E3%81%99%E3%82%8B%E6%B3%95%E5%BE%8B%E6%96%BD%E8%A1%8C%E4%BB%A4%E3%81%AE%E4%B8%80%E9%83%A8%E3%82%92%E6%94%B9%E6%AD%A3%E3%81%99%E3%82%8B%E6%94%BF%E4%BB%A4"
+        },
+        {
+          "name": "環境省（同じ件の知らせ）",
+          "url": "https://www.env.go.jp/press/press_05886.html"
         }
       ],
       "sourceId": "kakugi",
@@ -13552,6 +13640,10 @@
         {
           "name": "農林水産省",
           "url": "https://www.maff.go.jp/j/press/kanbo/bunsyo/saigai/261127.html"
+        },
+        {
+          "name": "首相官邸 閣議案件（同じ件の知らせ）",
+          "url": "https://www.kantei.go.jp/jp/kakugi/2026/kakugi-2026112701.html#:~:text=%E4%BB%A4%E5%92%8C%EF%BC%98%E5%B9%B4%EF%BC%95%E6%9C%88%EF%BC%92%EF%BC%93%E6%97%A5%E3%81%8B%E3%82%89%EF%BC%99%E6%9C%88%EF%BC%93%EF%BC%90%E6%97%A5%E3%81%BE%E3%81%A7%E3%81%AE%E9%96%93%E3%81%AE%E8%B1%AA%E9%9B%A8%E5%8F%8A%E3%81%B3%E6%9A%B4%E9%A2%A8%E9%9B%A8%E3%81%AB%E3%82%88%E3%82%8B%E7%81%BD%E5%AE%B3%E3%81%AB%E3%81%A4%E3%81%84%E3%81%A6%E3%81%AE%E6%BF%80%E7%94%9A%E7%81%BD%E5%AE%B3%E4%B8%A6%E3%81%B3%E3%81%AB%E3%81%93%E3%82%8C%E3%81%AB%E5%AF%BE%E3%81%97%E9%81%A9%E7%94%A8%E3%81%99%E3%81%B9%E3%81%8D%E6%8E%AA%E7%BD%AE%E3%81%AE%E6%8C%87%E5%AE%9A%E3%81%AB%E9%96%A2%E3%81%99%E3%82%8B%E6%94%BF%E4%BB%A4"
         }
       ],
       "sourceId": "maff",
@@ -13683,6 +13775,10 @@
         {
           "name": "首相官邸 閣議案件",
           "url": "https://www.kantei.go.jp/jp/kakugi/2026/kakugi-2026112701.html#:~:text=%E4%BB%A4%E5%92%8C%EF%BC%98%E5%B9%B4%EF%BC%95%E6%9C%88%EF%BC%92%EF%BC%93%E6%97%A5%E3%81%8B%E3%82%89%EF%BC%99%E6%9C%88%EF%BC%93%EF%BC%90%E6%97%A5%E3%81%BE%E3%81%A7%E3%81%AE%E9%96%93%E3%81%AE%E8%B1%AA%E9%9B%A8%E5%8F%8A%E3%81%B3%E6%9A%B4%E9%A2%A8%E9%9B%A8%E3%81%AB%E3%82%88%E3%82%8B%E7%81%BD%E5%AE%B3%E3%81%AB%E3%81%A4%E3%81%84%E3%81%A6%E3%81%AE%E6%BF%80%E7%94%9A%E7%81%BD%E5%AE%B3%E4%B8%A6%E3%81%B3%E3%81%AB%E3%81%93%E3%82%8C%E3%81%AB%E5%AF%BE%E3%81%97%E9%81%A9%E7%94%A8%E3%81%99%E3%81%B9%E3%81%8D%E6%8E%AA%E7%BD%AE%E3%81%AE%E6%8C%87%E5%AE%9A%E3%81%AB%E9%96%A2%E3%81%99%E3%82%8B%E6%94%BF%E4%BB%A4"
+        },
+        {
+          "name": "農林水産省（同じ件の知らせ）",
+          "url": "https://www.maff.go.jp/j/press/kanbo/bunsyo/saigai/261127.html"
         }
       ],
       "sourceId": "kakugi",

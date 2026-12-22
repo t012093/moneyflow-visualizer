@@ -774,6 +774,10 @@
         {
           "name": "農林水産省",
           "url": "https://www.maff.go.jp/j/press/kanbo/bunsyo/saigai/261127.html"
+        },
+        {
+          "name": "首相官邸 閣議案件（同じ件の知らせ）",
+          "url": "https://www.kantei.go.jp/jp/kakugi/2026/kakugi-2026112701.html#:~:text=%E4%BB%A4%E5%92%8C%EF%BC%98%E5%B9%B4%EF%BC%95%E6%9C%88%EF%BC%92%EF%BC%93%E6%97%A5%E3%81%8B%E3%82%89%EF%BC%99%E6%9C%88%EF%BC%93%EF%BC%90%E6%97%A5%E3%81%BE%E3%81%A7%E3%81%AE%E9%96%93%E3%81%AE%E8%B1%AA%E9%9B%A8%E5%8F%8A%E3%81%B3%E6%9A%B4%E9%A2%A8%E9%9B%A8%E3%81%AB%E3%82%88%E3%82%8B%E7%81%BD%E5%AE%B3%E3%81%AB%E3%81%A4%E3%81%84%E3%81%A6%E3%81%AE%E6%BF%80%E7%94%9A%E7%81%BD%E5%AE%B3%E4%B8%A6%E3%81%B3%E3%81%AB%E3%81%93%E3%82%8C%E3%81%AB%E5%AF%BE%E3%81%97%E9%81%A9%E7%94%A8%E3%81%99%E3%81%B9%E3%81%8D%E6%8E%AA%E7%BD%AE%E3%81%AE%E6%8C%87%E5%AE%9A%E3%81%AB%E9%96%A2%E3%81%99%E3%82%8B%E6%94%BF%E4%BB%A4"
         }
       ],
       "sourceId": "maff",
@@ -905,6 +909,10 @@
         {
           "name": "首相官邸 閣議案件",
           "url": "https://www.kantei.go.jp/jp/kakugi/2026/kakugi-2026112701.html#:~:text=%E4%BB%A4%E5%92%8C%EF%BC%98%E5%B9%B4%EF%BC%95%E6%9C%88%EF%BC%92%EF%BC%93%E6%97%A5%E3%81%8B%E3%82%89%EF%BC%99%E6%9C%88%EF%BC%93%EF%BC%90%E6%97%A5%E3%81%BE%E3%81%A7%E3%81%AE%E9%96%93%E3%81%AE%E8%B1%AA%E9%9B%A8%E5%8F%8A%E3%81%B3%E6%9A%B4%E9%A2%A8%E9%9B%A8%E3%81%AB%E3%82%88%E3%82%8B%E7%81%BD%E5%AE%B3%E3%81%AB%E3%81%A4%E3%81%84%E3%81%A6%E3%81%AE%E6%BF%80%E7%94%9A%E7%81%BD%E5%AE%B3%E4%B8%A6%E3%81%B3%E3%81%AB%E3%81%93%E3%82%8C%E3%81%AB%E5%AF%BE%E3%81%97%E9%81%A9%E7%94%A8%E3%81%99%E3%81%B9%E3%81%8D%E6%8E%AA%E7%BD%AE%E3%81%AE%E6%8C%87%E5%AE%9A%E3%81%AB%E9%96%A2%E3%81%99%E3%82%8B%E6%94%BF%E4%BB%A4"
+        },
+        {
+          "name": "農林水産省（同じ件の知らせ）",
+          "url": "https://www.maff.go.jp/j/press/kanbo/bunsyo/saigai/261127.html"
         }
       ],
       "sourceId": "kakugi",
