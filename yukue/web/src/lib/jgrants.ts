@@ -8,7 +8,7 @@
  */
 import { PREFS } from '../content.ts';
 import type { JGrant, Program } from '../types.ts';
-import { dayLabel } from './dates.ts';
+import { dayText } from './dates.ts';
 import { isCutPast, isOver, statusWord } from './find.ts';
 import { normalizeText } from './updates.ts';
 
@@ -117,8 +117,8 @@ export function filterJGrants(items: readonly JGrant[], f: JGrantFilter, today: 
  */
 export function jgrantStatus(g: JGrant, today: string, prog?: GrantProgram | null): { cls: 'open' | 'soon' | 'held'; text: string } {
   const phase = jgrantPhase(g, today, prog);
-  if (phase === 'held' && prog) return { cls: 'held', text: g.end ? `${statusWord(prog, today)} ・ ${dayLabel(g.end, today)}まで` : statusWord(prog, today) };
+  if (phase === 'held' && prog) return { cls: 'held', text: g.end ? `${statusWord(prog, today)} ・ ${dayText(g.end, today)}まで` : statusWord(prog, today) };
   if (phase === 'closed' && prog) return { cls: 'held', text: statusWord(prog, today) };
-  if (phase === 'soon' && g.start) return { cls: 'soon', text: `受付前 ・ ${dayLabel(g.start, today)}から` };
-  return { cls: 'open', text: g.end ? `受付中 ・ ${dayLabel(g.end, today)}まで` : '受付中' };
+  if (phase === 'soon' && g.start) return { cls: 'soon', text: `受付前 ・ ${dayText(g.start, today)}から` };
+  return { cls: 'open', text: g.end ? `受付中 ・ ${dayText(g.end, today)}まで` : '受付中' };
 }

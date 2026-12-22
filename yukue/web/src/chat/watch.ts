@@ -10,7 +10,7 @@ import { fileNames, fileUnsure, fileWaits, watchNeeds } from '../data/fileState.
 import { callProgram } from '../lib/callProgram.ts';
 import { eventDateLabel } from '../lib/dates.ts';
 import { filterJGrants } from '../lib/jgrants.ts';
-import { hasStages, isMoving, nextStepName } from '../lib/matters.ts';
+import { hasStages, nextWord } from '../lib/matters.ts';
 import {
   BASIS,
   byDeadline,
@@ -30,6 +30,8 @@ import {
   readCond,
   readsNothing,
   standPhrase,
+  stoppedNote,
+  stoppedRecord,
   summarizeWatch,
   type Condition,
   type DeadlineTile,
@@ -299,8 +301,49 @@ const noStageSentence = (m: Matter, ctx: ChatContext): string => noStageText(m, 
 const stepSentence = (m: Matter, ctx: ChatContext): string => {
   const call = callOf(m, ctx);
   if (call) return call.sentence;
+  // 審議が止まった案件は、ウォッチのカードの「審議の状況」の欄と同じく、記録だけ（「12月14日に参議院で否決されました。いまの状況は「参議院議了」です。」：lib/watch.ts の stoppedNote）
+  const stop = hasStages(m) ? stoppedNote(m, ctx.today) : null;
+  if (stop) return `${stop}。`;
   const word = matterStageWord(m, ctx.model.upById);
   return word ? `いまは「${word}」の段階です。` : noStageSentence(m, ctx);
+};
+
+/**
+ * 同じ題の案件を見分ける、記録のことば：案件と同じIDの動きの発表元（国会の議案は出し手の「衆議院議員提出の法案」「参議院議員提出の法案」）か、
+ * 案件の説明の1文目の出し手。分からなければ null
+ */
+const whoOf = (m: Matter, ctx: ChatContext): string | null => ctx.model.upById.get(m.id)?.ministry ?? /^(.+?提出の法案)です。/.exec(m.summary ?? '')?.[1] ?? null;
+
+/**
+ * 名前から決めた案件 m と、題が同じ（全角・半角と空白をそろえて同じ）、ほかの案件・段階の付いた動き（pickMatter がさがす先と同じ）。
+ * 同じ法案を、衆議院と参議院の議員が、同じ題で出すことがある（衆法と参法）。そのときは、開いている項目・アドレスの案件（ctxMatter）がそのどれかなら、それ。
+ * 聞いた文が、どれか1つの出し手の院（「参議院」）か内閣を言っていれば、それ（題の中のことばは数えない）。決まらなければ、同じ題の案件のすべて（m が先）
+ */
+function pickTwin(m: Matter, q: string, ctx: ChatContext): Matter | Matter[] {
+  const { model, state } = ctx;
+  const key = nameKey(m.title);
+  const seen = new Set<string>();
+  const twins = [m, ...state.watch.matters.map(w => model.matterOf(w.id)), ...model.matters, ...model.updates.filter(u => u.stage && !u.noise).map(u => model.matterOf(model.matterIdOf(u.id)))]
+    .filter((x): x is Matter => !!x && !seen.has(x.id) && !!seen.add(x.id))
+    .filter(x => nameKey(x.title) === key);
+  if (twins.length < 2) return m;
+  const cm = ctxMatter(ctx);
+  const here = twins.find(t => t.id === cm?.id);
+  if (here) return here;
+  const rest = nameKey(q).split(key).join('');
+  const said = twins.filter(t => {
+    const by = /^(衆議院|参議院|内閣)/.exec(whoOf(t, ctx) ?? '')?.[1];
+    return !!by && rest.includes(by);
+  });
+  return said.length === 1 ? said[0]! : twins;
+}
+
+/** 同じ題の案件が2つ以上あり、どれのことか決められないときの行：出し手（whoOf）と、いまの状態の1文（stepSentence） */
+const twinLines = (ms: Matter[], ctx: ChatContext): string[] => ms.map(m => `・${whoOf(m, ctx) ?? titleOf(m, ctx)}：${stepSentence(m, ctx)}`);
+/** どれのことか、出し手を入れて聞き直してもらう1文（例は、はじめの案件の出し手） */
+const twinAsk = (ms: Matter[], ctx: ChatContext): string => {
+  const eg = /^(衆議院|参議院|内閣)/.exec(whoOf(ms[0]!, ctx) ?? '')?.[1];
+  return eg ? `どれのことか、「${eg}の」のように出し手を入れて、もう一度聞いてください。` : 'どれのことか、ウォッチでその案件を開いてから、もう一度聞いてください。';
 };
 
 /**
@@ -410,8 +453,14 @@ function matterAnswer(q: string, ctx: ChatContext): ChatReply | null {
     const found = ids.map(id => model.matterOf(id)).filter((x): x is Matter => !!x && pts(x).length > 0);
     return found.length === 1 ? (found[0] ?? null) : null;
   };
-  const m = vague(x) && cm ? cm : br.pick || (cm && pts(cm).length ? cm : null) || (proc ? null : byPoint());
-  if (!m) return null;
+  const picked = vague(x) && cm ? cm : br.pick || (cm && pts(cm).length ? cm : null) || (proc ? null : byPoint());
+  if (!picked) return null;
+  // 題が同じ案件が2つ以上あり（衆法と参法）、どれのことか決まらなければ、ウォッチには足さず、そう言う（pickTwin）
+  const twin = picked === br.pick ? pickTwin(picked, q, ctx) : picked;
+  if (Array.isArray(twin)) {
+    return { text: [`「${twin[0]!.title}」という題の案件が、${twin.length}件あります。どれのことか決められないので、ウォッチには足していません。`, ...twinLines(twin, ctx), twinAsk(twin, ctx)].join('\n') };
+  }
+  const m = twin;
   const was = isWatched(ctx, m.id);
   // すでにウォッチしていても、このタブの中だけなら（保存できていない）、知らせる約束は言わない
   const kept = was && onlyHere(ctx, w => w.matters.some(x => x.id === m.id));
@@ -496,11 +545,14 @@ function laterAnswer(w: WatchState['matters'][number], late: 'waiting' | 'failed
   };
 }
 
-/** 「その後どうなった？」：名前から、なければ開いている項目・新しい動きのある案件から */
-function namedMatter(q: string, ctx: ChatContext, sum: WatchSummary): Matter | null {
+/**
+ * 「その後どうなった？」：名前から、なければ開いている項目・新しい動きのある案件から。
+ * 名前から決めた案件と題が同じ案件があり、どれのことか決まらなければ、そのすべて（pickTwin。watchAnswer が並べて答える）
+ */
+function namedMatter(q: string, ctx: ChatContext, sum: WatchSummary): Matter | Matter[] | null {
   const { quoted, body } = askedName(q);
   const found = pickMatter(body, quoted, 4, ctx);
-  if (found) return found;
+  if (found) return pickTwin(found, q, ctx);
   if (body.length >= 2 && !vague(body)) return null;
   const cm = ctxMatter(ctx);
   if (cm) return cm;
@@ -678,17 +730,34 @@ export function watchAnswer(q: string, ctx: ChatContext): ChatReply | null {
   const late = mattersLate(ctx);
   const later = asked && late ? laterWatched(q, ctx) : null;
   if (later && late) return laterAnswer(later, late);
-  const m = asked ? namedMatter(q, ctx, sum) : null;
-  if (!m) return null;
-  const nx = nextStepName(m);
+  const named = asked ? namedMatter(q, ctx, sum) : null;
+  if (!named) return null;
+  // 題が同じ案件が2つ以上あり、どれのことか決まらなければ、どれも出し手といまの状態で並べる（ちがう法案のことを答えない）
+  if (Array.isArray(named)) {
+    return {
+      text: [`「${named[0]!.title}」という題の案件が、${named.length}件あります。それぞれのいまの状態です。`, ...twinLines(named, ctx), twinAsk(named, ctx)].join('\n'),
+      sources: linksOf({ ...named[0]!, links: named.flatMap(x => x.links) })
+    };
+  }
+  const m = named;
+  // 次の節目・次の段階の言い方は、ウォッチの案件のカードの「次の節目」の欄と同じ（lib/matters.ts の nextWord）
+  const nw = nextWord(m, today);
   // 公募・意見募集は「「題」の意見募集は12月18日で締め切られました。」のように、きょうの状態と日付（同じ公募の制度の手順の期限も：callOf）
   const call = callOf(m, ctx);
+  // 審議が止まった案件（撤回・廃案でないもの）は、ウォッチのカードの「審議の状況」の欄と同じく、記録だけを言う
+  // （「…は、11月6日に衆議院で否決されました。いまの状況は「本院議了」です。」。この先のことも、次の段階も言わない：lib/watch.ts の stoppedRecord）
+  const stop = hasStages(m) ? stoppedRecord(m, today) : null;
+  const record = stop && !('end' in stop) ? stop : null;
   const lines = [
     call
       ? `${titleOf(m, ctx)}の${call.sentence}`
-      : hasStages(m)
-        ? `${titleOf(m, ctx)}は、いま「${matterStageWord(m, model.upById)}」の段階です。`
-        : `${titleOf(m, ctx)}は、${noStageSentence(m, ctx)}`,
+      : record
+        ? record.told
+          ? `${titleOf(m, ctx)}は、${record.told}。いまの状況は「${record.label}」です。`
+          : `${titleOf(m, ctx)}の、いまの状況は「${record.label}」です。`
+        : hasStages(m)
+          ? `${titleOf(m, ctx)}は、いま「${matterStageWord(m, model.upById)}」の段階です。`
+          : `${titleOf(m, ctx)}は、${noStageSentence(m, ctx)}`,
     'これまでの動き',
     ...[...m.events]
       .reverse()
@@ -698,15 +767,22 @@ export function watchAnswer(q: string, ctx: ChatContext): ChatReply | null {
   ];
   // 案件のファイルを待っている・読めなかったときの m は、動き1件だけの代わり。未定の点・次の節目は「無い」とは言わず、まだ分からないと言う
   if (late) lines.push(LATER_CONTENT[late]);
-  else if (!m.open) lines.push('この案件の未定の点は、まだ整理されていません。');
-  else if (!m.open.length) lines.push('この案件で、未定とされている点はありません。');
+  else if (!m.open?.length) {
+    // 審議が止まった案件は、未定の点が1つも無ければ、未定の点のことは言わない（ウォッチのカードと同じく、これから決まることとしては読ませない）
+    if (!stop) lines.push(m.open ? 'この案件で、未定とされている点はありません。' : 'この案件の未定の点は、まだ整理されていません。');
+  }
   // AIが整理した点は、ウォッチの案件の札と同じことばを添える（pointLine）
   else lines.push('まだ決まっていないこと', ...m.open.map(o => pointLine(o, `${o.q}：${BASIS[o.basis]}${o.due ? `（目安：${o.due}）` : ''}`)));
   // 次の節目も、案件のファイルを読み込んでから（上の1行で言う）
   if (!late) {
     // 段階の無い案件は、次の段階も最後の段階も言わない（段階の情報が無い）
-    if (m.next) lines.push(`次の節目：${m.next.what}`, `時期の目安：${m.next.when}`);
-    else if (hasStages(m)) lines.push(nx && isMoving(m) ? `次の段階：${stepLabel(nx)}（時期は、まだ示されていません）` : nx ? 'この先の段階には進まない見込みです。' : '最後の段階まで進んでいます。');
+    // 審議が止まった案件は、次の節目も次の段階も言わない（撤回・廃案は、いままでどおり、先へ進まないことを言う）
+    if (stop) {
+      if ('end' in stop) lines.push('この先の段階には進まない見込みです。');
+    } else if (nw?.kind === 'next') lines.push(`次の節目：${nw.what}`, `時期の目安：${nw.when}`, ...(nw.note ? [nw.note] : []));
+    // 次の段階の時期は、かっこの中の短い言い方（文にしない：lib/matters.ts の nextWord の short）
+    else if (nw) lines.push(`次の段階：${nw.what}（${nw.short}）`);
+    else if (hasStages(m)) lines.push('最後の段階まで進んでいます。');
   }
   const watched = isWatched(ctx, m.id);
   // 案件のファイルを待っている・読めなかったときは、ウォッチしている案件と同じものかを確かめられないので、「まだウォッチしていません」とは言わない

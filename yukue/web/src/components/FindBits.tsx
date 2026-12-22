@@ -13,10 +13,8 @@ import {
   cutPastText,
   deadlineTime,
   dueOf,
-  fullDate,
   isOver,
   LEVELS,
-  shortDate,
   statusLine,
   statusWord,
   tickLevel,
@@ -25,7 +23,7 @@ import {
 } from '../lib/find.ts';
 import { confirmFor, type Match } from '../lib/match.ts';
 import type { PresetId } from '../lib/profile.ts';
-import { dayLabel } from '../lib/dates.ts';
+import { dayText } from '../lib/dates.ts';
 import { NEAR_DAYS, programKey } from '../lib/watch.ts';
 import { isHttps } from '../lib/updates.ts';
 import { useApp, useUi } from '../state/context.ts';
@@ -227,7 +225,7 @@ export function DueChip({ p, today }: { p: Program; today: string }) {
     return (
       <span className={`fd-due${due.left <= NEAR_DAYS ? ' near' : ''}`}>
         <b>{due.left === 0 ? 'きょうまで' : `あと${due.left}日`}</b>
-        {`${dayLabel(due.date, today)}${deadlineTime(p) ? ` ${deadlineTime(p)}` : ''}まで`}
+        {`${dayText(due.date, today)}${deadlineTime(p)}まで`}
       </span>
     );
   return <span className={`st ${p.status}`}>{statusWord(p, today)}</span>;
@@ -235,8 +233,8 @@ export function DueChip({ p, today }: { p: Program; today: string }) {
 
 /**
  * 締切より前に済ませる手順の期限。
- * 期限の前：締切の札のとなりに、色のついた札（「事業支援計画書（様式4）の発行依頼 あと1日（12月4日まで）」）。
- * 期限を過ぎて締切の前：ふつうの注意の文（「…は12月4日で締め切られました」）と、すでに依頼した人だけが申請できること
+ * 期限の前：締切の札のとなりに、色のついた札（「事業支援計画書（様式4）の発行依頼 あと1日・12月4日（金）まで」。日付は lib/dates.ts の dayText）。
+ * 期限を過ぎて締切の前：ふつうの注意の文（「…は12月4日（金）で締め切られました」）と、すでに依頼した人だけが申請できること
  */
 export function CutChip({ p, today }: { p: Program; today: string }) {
   const { next } = cutoffOf(p, today);
@@ -247,7 +245,7 @@ export function CutChip({ p, today }: { p: Program; today: string }) {
       <span>
         {`${next.what} `}
         <b>{next.left === 0 ? 'きょうまで' : `あと${next.left}日`}</b>
-        {`（${shortDate(next.date)}まで）`}
+        {`・${dayText(next.date, today)}まで`}
       </span>
     </span>
   );
@@ -265,7 +263,7 @@ export function CutPast({ p, today }: { p: Pick<Program, 'status' | 'deadline' |
       <Ic name="clock" />
       <span>
         <b>
-          <KeepDates text={`${cutPastText(passed)}。`} />
+          <KeepDates text={`${cutPastText(passed, today)}。`} />
         </b>
         {CUT_PAST_NOTE}
       </span>
@@ -363,7 +361,7 @@ export function ProgramCard({ p, m, today }: { p: Program; m: Match | null; toda
         </div>
         {p.checkedAt && (
           <p className="fd-checked">
-            公式ページで確かめた日：<b>{fullDate(p.checkedAt)}</b>
+            公式ページで確かめた日：<b>{dayText(p.checkedAt, today)}</b>
           </p>
         )}
       </>

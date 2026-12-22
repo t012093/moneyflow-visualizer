@@ -9,7 +9,7 @@ import { isBudget } from '../data/load.ts';
 import { AppStore, type Env } from '../state/store.ts';
 import { makeModel } from '../test/fixtures.ts';
 import type { BudgetFile, DrillItem, ExactAmount, FlowSource, FlowUse } from '../types.ts';
-import { changeOf, changeText, flowRows } from './flowDetail.ts';
+import { changeOf, changeText, flowRows, sentences } from './flowDetail.ts';
 import { layoutFlow } from './flowLayout.ts';
 import { drillModel, rootModel, type FlowModel } from './flowModel.ts';
 import { amountText, fmtCho, fmtOku } from './format.ts';
@@ -171,5 +171,49 @@ describe('予算の金額は、公表の金額を億円に四捨五入したも�
     }
     expect(serverFmtOku(budget.fy.exact!.oku)).toBe(fmtOku(budget.fy.exact!.oku));
     for (const oku of [0, 0.4, 0.6, 99.5, 456.46721, 9999.4, 9999.6, 23456.95, 1223092.47035]) expect(serverFmtOku(oku), String(oku)).toBe(fmtOku(oku));
+  });
+});
+
+describe('お金の流れの「数字について」の文（たたんだ中の文ぜんたい：全体の図は capRoot の2文めから、内訳の図は capDrill、どちらも続けて dataNote）は、画面の金額の書き方と、足したときのずれを、画面のとおりに1回だけ言う（実際のデータ）', () => {
+  /** 画面の金額の文字（official）を兆円の数にしたもの */
+  const cho = (oku: number): number => {
+    const t = official(oku);
+    const m = /^([\d,.]+)(兆円|億円)$/.exec(t)!;
+    const n = Number(m[1]!.replace(/,/g, ''));
+    return m[2] === '兆円' ? n : n / 1e4;
+  };
+  /** 使いみちごとの、内訳の画面の金額を足した額と、使いみちの画面の金額とのずれ（兆円） */
+  const gaps = budget.use
+    .filter(u => u.drill?.items.length)
+    .map(u => ({ id: u.id, gap: Math.abs(u.drill!.items.reduce((s, it) => s + cho(okuOf(it.id)), 0) - cho(okuOf(u.id))) }));
+  /** 全体の図の、使いみち・財源の画面の金額を足した額と、総額の画面の金額とのずれ（兆円） */
+  const rootGaps = [budget.use, budget.src].map(xs => Math.abs(xs.reduce((s, x) => s + cho(okuOf(x.id)), 0) - cho(okuOf('pool'))));
+  /** たたんだ「数字について」の中の文（views/FlowView.tsx の FlowCaption と同じ組み立て）：全体の図と、内訳の図 */
+  const folds = {
+    root: [...sentences(budget.fy.capRoot).slice(1), ...sentences(budget.fy.dataNote)].join(''),
+    drill: [...sentences(budget.fy.capDrill), ...sentences(budget.fy.dataNote)].join('')
+  };
+  const count = (text: string, word: string): number => text.split(word).length - 1;
+
+  it('金額の書き方は、画面の決まり（1兆円以上は兆円の小数第1位、1兆円未満は億円。lib/format.ts の fmtOku）。どちらの図のたたんだ中も、それを1回だけ言い、小数第2位までとも、兆円に直したとも言わない', () => {
+    expect(fmtOku(okuOf('defense'))).toMatch(/^\d+\.\d兆円$/);
+    expect(fmtOku(okuOf('s-work'))).toMatch(/^[\d,]+億円$/);
+    for (const [name, text] of Object.entries(folds)) {
+      expect(count(text, '1兆円以上は兆円の小数第1位まで、1兆円未満は億円で示しています'), name).toBe(1);
+      expect(count(text, '四捨五入'), name).toBe(1);
+      expect(text, name).not.toMatch(/小数第2位|兆円に直して/);
+    }
+  });
+
+  it('内訳を足した額と全体の額のずれは、画面の金額で最大0.1兆円ほど（0.01兆円より大きい。全体の図の足し算も0.1兆円まで）。どちらの図のたたんだ中も、そう1回だけ言う', () => {
+    const worst = Math.max(...gaps.map(g => g.gap));
+    expect(worst).toBeGreaterThan(0.01);
+    expect(worst).toBeLessThanOrEqual(0.1 + 1e-9);
+    for (const g of rootGaps) expect(g).toBeLessThanOrEqual(0.1 + 1e-9);
+    for (const [name, text] of Object.entries(folds)) {
+      expect(count(text, '最大で0.1兆円ほど合わないことがあります'), name).toBe(1);
+      expect(count(text, '合わない'), name).toBe(1);
+      expect(text, name).not.toMatch(/0\.01兆円|わずかに合わない/);
+    }
   });
 });

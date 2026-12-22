@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { cleanPrograms } from '../data/load.ts';
 import files from '../data/files.json';
 import { applySteps, DRAFT_HELP } from '../lib/apply.ts';
+import { isOver } from '../lib/find.ts';
 import { AppStore, type Env } from '../state/store.ts';
 import { makeModel } from '../test/fixtures.ts';
 import type { Program } from '../types.ts';
@@ -14,20 +15,23 @@ import type { ChatContext } from './types.ts';
 /**
  * かんたん応答の「申請で気をつけることは？」（申請の準備の提出の段階のボタン「気をつけることをAIに聞く」が聞く文）を、
  * 実際の制度のデータ（yukue/data/programs/curated.json）で確かめる。答えは、申請の準備の画面の段階（lib/apply.ts の applySteps）と同じ：
- * そろえるものの一覧がない制度に「そろえるものは次のとおりです」と言わず、下書きのひな形がない制度に下書きを言わない
+ * そろえるものの一覧がない制度に「そろえるものは次のとおりです」と言わず、下書きのひな形がない制度・受付が終わった回に下書きを言わない
  */
 const file = fileURLToPath(new URL(`../../../data/${files.programs}`, import.meta.url));
 const programs = cleanPrograms(JSON.parse(readFileSync(file, 'utf8')) as Program[]) ?? [];
 const byId = new Map(programs.map(p => [p.id, p]));
 const TODAY = '2026-12-05';
 
-function ask(p: Program): string {
-  const env: Env = { readHash: () => 'apply', writeHash: () => undefined, isOverlay: () => false, now: () => new Date(`${TODAY}T03:00:00Z`) };
-  const model = makeModel({ programs });
+/** list は答えに使う制度の一覧（はじめは実際のデータ。1件だけ差しかえて確かめるときは swap） */
+function ask(p: Program, list: readonly Program[] = programs, today = TODAY): string {
+  const env: Env = { readHash: () => 'apply', writeHash: () => undefined, isOverlay: () => false, now: () => new Date(`${today}T03:00:00Z`) };
+  const model = makeModel({ programs: [...list] });
   const store = new AppStore(model, env);
-  const ctx: ChatContext = { model, state: store.getState(), screen: screenLabel(model, store.getState()), today: TODAY };
+  const ctx: ChatContext = { model, state: store.getState(), screen: screenLabel(model, store.getState()), today };
   return localAnswer(`「${p.name}」の申請で気をつけることは？`, ctx).text;
 }
+/** 実際のデータの1件だけを p に差しかえた一覧（ほかの制度はそのまま） */
+const swap = (p: Program): Program[] => programs.map(x => (x.id === p.id ? p : x));
 
 const real = (id: string): Program & { apply: NonNullable<Program['apply']> } => {
   const p = byId.get(id);
@@ -56,11 +60,29 @@ describe('かんたん応答：申請で気をつけること（実際の制度�
     expect(a).not.toContain('下書き');
   });
 
-  it('下書きのひな形がある制度だけ、申請の準備で下書きまで手伝うことを言う', () => {
+  it('下書きのひな形がある制度だけ、受付中の回に、申請の準備で下書きまで手伝うことを言う（受付が終わった回には言わない）', () => {
     const p = real('jizoku-p');
     expect(p.apply.draft).toBeTruthy();
-    const a = ask(p);
-    expect(a).toContain(`${p.apply.needs.map(n => `・${n.name}`).join('\n')}\n申請の準備では、${DRAFT_HELP}\n提出はご本人が行います。`);
+    const list = `${p.apply.needs.map(n => `・${n.name}`).join('\n')}`;
+    // 受付中の回は、データの日によって無いことがある（2026年12月15日に第4回が締め切られた）。決まりそのものは毎回見たいので、
+    // 実際の1件を、第4回の受付中の形（締切 2026年12月15日・発行依頼の期限 12月4日。公募要領 第9版）にして確かめる
+    const open: Program = { ...p, status: 'open', statusText: '受付中 ・ 2026年12月15日 17時まで', deadline: '2026-12-15', cutoffs: [{ date: '2026-12-04', what: '事業支援計画書（様式4）の発行依頼' }] };
+    expect(isOver(open, TODAY)).toBe(false);
+    expect(ask(open, swap(open))).toContain(`${list}\n申請の準備では、${DRAFT_HELP}\n提出はご本人が行います。`);
+    // 受付が終わった回（締切を過ぎた・データの状態が「受付終了」）は、そろえるもののあと、すぐ「提出はご本人が行います」
+    const ended: Program = { ...p, status: 'closed', statusText: '第4回の受付は2026年12月15日 17時に終わりました（次の回は未発表）', deadline: undefined, cutoffs: undefined };
+    const cases: [Program, string][] = [
+      [open, '2026-12-16'],
+      [ended, '2026-12-17']
+    ];
+    for (const [q, day] of cases) {
+      const where = `${q.status} ${day}`;
+      expect(isOver(q, day), where).toBe(true);
+      const a = ask(q, swap(q), day);
+      expect(a, where).toContain(`${list}\n提出はご本人が行います。`);
+      expect(a, where).not.toContain(DRAFT_HELP);
+      expect(a, where).not.toContain('下書き');
+    }
   });
 
   it('どの制度でも、答えの「そろえるもの」と「下書き」は、申請の準備の画面の段階と同じ', () => {
@@ -68,7 +90,8 @@ describe('かんたん応答：申請で気をつけること（実際の制度�
     expect(ready.length).toBeGreaterThan(0);
     for (const p of ready) {
       if (!p.apply) continue;
-      const steps = applySteps(p.apply);
+      // 受付が終わった回には「下書き」の段階を出さない（lib/apply.ts の applySteps）
+      const steps = applySteps(p.apply, isOver(p, TODAY));
       const a = ask(p);
       expect(a.includes('そろえるものは次のとおりです。'), p.id).toBe(steps.includes(1));
       expect(a.includes(DRAFT_HELP), p.id).toBe(steps.includes(2));

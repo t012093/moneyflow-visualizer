@@ -70,8 +70,9 @@
 .about-tbl .src.about-sub{display:block;margin-top:2px}
 /* styles.css の .tbl.wrap td（左そろえ）より後に効くよう、.about を付けて強くする */
 .about .about-tbl .about-num{text-align:right;font-variant-numeric:tabular-nums}
-/* 「…に確認」は、日時の途中で折り返さない */
-.about-nw{white-space:nowrap}
+/* 表の形では、件数の行（取得 …件 ・ 新着 …件）と「…に確認」の行を、それぞれ1行のまま出す（欄は、その行の幅を保つ）。
+   札の形では、下の @container で、ことばのまとまり（.about-pc）のあいだだけ折り返せるようにする */
+.about-nw,.about-pc{white-space:nowrap}
 .about-miss{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 10px;font-size:12.5px;color:var(--ink-2)}
 
 /* 狭い幅：表の1行を、見出し付きの札にする（横にずらさずに読めるように）。名前を1行目に、その下に「取り方・結果」「掲載中・直近の確認」を2つずつ。
@@ -86,6 +87,8 @@
   .about .about-tbl .tbl td::before{content:attr(data-label);display:block;font-size:11px;font-weight:600;color:var(--ink-3)}
   .about .about-tbl .tbl td:first-child{grid-column:1 / -1;font-size:14px}
   .about .about-tbl .tbl td:first-child::before{content:none}
+  /* 札は狭い。件数と「…に確認」の行は、日付・時刻・「に確認」・「取得 …件 ・」・「新着 …件」の途中では折り返さず、そのあいだで折り返す（札の外に出さない） */
+  .about .about-tbl .about-nw{white-space:normal}
   /* 情報源のまとまりの札：名前と数を1行に（札を短くして、ページを長くしない）。数の代わりの一言は、次の行に */
   .src-card{grid-template-columns:minmax(0,1fr) auto;column-gap:12px}
   .src-card > *{grid-column:1 / -1}

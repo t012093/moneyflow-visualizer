@@ -5,9 +5,10 @@
  * 条件が無いときは、上に全体の姿（事業の数と合計、府省ごと・主要経費ごとの順位）を出す。
  * 2つめのタブ「支出先」では、法人を名前か法人番号でさがす。
  */
-import { useDeferredValue, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ChangeEvent, type CompositionEvent, type MouseEvent, type ReactNode, type RefObject } from 'react';
-import { Seg } from '../components/Bits.tsx';
+import { useDeferredValue, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode, type RefObject } from 'react';
+import { NewTab, Seg, SrcLink } from '../components/Bits.tsx';
 import { Ic } from '../components/Icons.tsx';
+import { useSayCount, useTypedWords } from '../components/listWords.ts';
 import { LongWaitNote, bigDataWait } from '../components/LongWait.tsx';
 import { ACCOUNT_COLOR, Bar, LazyFailure, RsCredit, SecHead, TERMS, Term, Yen, corpsOf, rowsOf, useLazyHeld } from '../components/RsBits.tsx';
 import { NoResults } from '../components/States.tsx';
@@ -25,7 +26,6 @@ import {
   filterProjects,
   fmtChange,
   fmtYenChange,
-  fyLabel,
   hasConditions,
   listMarkStale,
   listWindow,
@@ -41,13 +41,13 @@ import {
   sumProjects,
   windowLabel,
   withListMark,
-  ymdLabel,
   type CorpRow,
   type ProjectRow,
   type ProjectsQuery,
   type ProjectsSort,
   type ProjectsTab
 } from '../lib/projects.ts';
+import { dayText, fyFull, fyLabel, parseYmd } from '../lib/dates.ts';
 import { currentEntry, updateEntry } from '../lib/entryState.ts';
 import { rateOver } from '../lib/project.ts';
 import { markTerms, queryTerms } from '../lib/text.ts';
@@ -88,7 +88,7 @@ export function ProjectsView() {
             // 読み込めたときに札が入っても、下の検索欄が動かないように、場所だけ取っておく
             ix.status === 'loading' && (
               <span className="tag pj-chip pj-chip-a pj-chip-ph" aria-hidden="true">
-                令和0年度のシート ・ 2000年00月00日の版
+                令和0年度（2000年度）のシート ・ 00月00日（土）の版
                 <Ic name="ext" />
               </span>
             )
@@ -126,15 +126,20 @@ export function ProjectsView() {
 
 const isHttps = (url: string): boolean => /^https:\/\//.test(url);
 
-/** シートの年度と、元のファイルの日付（控えめな札）。出典のサイトを新しいタブで開く */
+/**
+ * シートの年度と、元のファイルの日付（控えめな札）。出典のサイトを新しいタブで開く。
+ * 西暦の日付と並ぶので、年度には西暦を添える（「令和8年度（2026年度）のシート」。さがすのタイルも同じ形：lib/dates.ts の fyFull）
+ */
 function SheetChip({ index }: { index: RsIndexFile }) {
-  const date = ymdLabel(index.asOf);
-  const text = `${fyLabel(index.sheetYear)}のシート${date ? ` ・ ${date}の版` : ''}`;
+  const { today } = useUi();
+  const date = index.asOf && parseYmd(index.asOf) ? dayText(index.asOf, today) : null;
+  const text = `${fyFull(index.sheetYear)}のシート${date ? ` ・ ${date}の版` : ''}`;
   if (!isHttps(index.source.url)) return <span className="tag pj-chip">{text}</span>;
   return (
     <a className="tag pj-chip pj-chip-a" href={index.source.url} target="_blank" rel="noopener" title={`出典：${index.source.name}`}>
       {text}
       <Ic name="ext" />
+      <NewTab />
     </a>
   );
 }
@@ -223,57 +228,6 @@ function useListPaging(arg: string, total: number, head: RefObject<HTMLElement |
       });
     }
   };
-}
-
-/**
- * さがす欄の文字。日本語の変換中（まだ決まっていない文字）は欄にだけ出し、絞り込み・アドレス・読み上げには使わない
- * （変換の途中の「こそだて」で0件にならない）。決まった文字（変換を終えた・ふつうに打った）は、すぐアドレスに書く（write。履歴は積まない）。
- * アドレスがほかの所から変わったら（「戻る」・条件を消す・タブ）、欄もそれに合わせる（さがす画面の箱と同じ）
- */
-function useTypedWords(q: string, write: (q: string) => void) {
-  const [text, setText] = useState(q);
-  /** アドレスに書いた（または、アドレスから読んだ）ことば */
-  const written = useRef(q);
-  useEffect(() => {
-    if (q === written.current) return;
-    written.current = q;
-    setText(q);
-  }, [q]);
-  const commit = (v: string): void => {
-    if (v === written.current) return;
-    written.current = v;
-    write(v);
-  };
-  return {
-    value: text,
-    onChange: (e: ChangeEvent<HTMLInputElement>): void => {
-      setText(e.target.value);
-      if (!(e.nativeEvent as InputEvent).isComposing) commit(e.target.value);
-    },
-    onCompositionEnd: (e: CompositionEvent<HTMLInputElement>): void => commit(e.currentTarget.value)
-  };
-}
-
-/** 打ち終わってから、読み上げるまで（さがす画面と同じ長さ） */
-const SAY_DELAY = 900;
-
-/**
- * 条件が変わって一覧が落ち着いたら、件数だけを短く読み上げる（「12事業」）。打っている間は待ち、打ち終わってから1回。
- * 画面を出したとき（読み込めて最初に件数が出たとき）は読まない（画面の名前を読み上げるので）。text が空のあいだは読み込み中。
- * null は0件：0件の知らせ（components/States.tsx の NoResults）が、何で絞ったかを言う文で読むので、ここでは読まない（2回言わない）
- */
-function useSayCount(arg: string, text: string | null): void {
-  const shown = useRef(false);
-  useEffect(() => {
-    if (text === '') return;
-    if (!shown.current) {
-      shown.current = true;
-      return;
-    }
-    if (text === null) return;
-    const t = window.setTimeout(() => say(text), SAY_DELAY);
-    return () => window.clearTimeout(t);
-  }, [arg, text]);
 }
 
 /* ---------- 事業のタブ ---------- */
@@ -666,12 +620,7 @@ function Overview(props: { index: RsIndexFile; names: Map<string, string>; onMin
       </dl>
       <p className="cap pj-figs-note">
         {`金額は${year}の当初予算。レビューの対象になっている事業だけの合計で、国の予算全体ではありません。`}
-        {isHttps(index.source.url) && (
-          <a className="srcl" href={index.source.url} target="_blank" rel="noopener">
-            出典
-            <Ic name="ext" />
-          </a>
-        )}
+        <SrcLink link={{ name: '出典', url: index.source.url }} />
       </p>
 
       {/* 2つの順位は並べて見るので、横棒は1つの目盛り（両方の最大）で描く。同じ金額は同じ長さになる */}
@@ -861,10 +810,11 @@ function CorpLink({ row: r, max, terms }: { row: CorpRow; max: number; terms: re
 /* ---------- このデータについて ---------- */
 
 function AboutData({ index }: { index: RsIndexFile }) {
+  const { today } = useUi();
   const year = fyLabel(index.sheetYear);
   const prev = fyLabel(index.sheetYear - 1);
   const url = /^https:\/\//.test(index.source.url) ? index.source.url : null;
-  const date = ymdLabel(index.asOf);
+  const date = index.asOf && parseYmd(index.asOf) ? dayText(index.asOf, today) : null;
   return (
     <details className="pj-about">
       <summary>
@@ -882,6 +832,7 @@ function AboutData({ index }: { index: RsIndexFile }) {
           {url ? (
             <a className="lnk" href={url} target="_blank" rel="noopener">
               {`${index.source.name}（${url}）`}
+              <NewTab />
             </a>
           ) : (
             index.source.name

@@ -17,6 +17,12 @@
 .fv-life-lead{color:var(--ink-2)}
 .fv-life-body{display:grid;gap:4px}
 .fv-life-body[hidden]{display:none}
+/* 段階の線の日付（「2025.12.26」「〜2026.04」：docs/dates.md の短い形）は、途中で折らない。
+   6つの列が長い日付より細い幅では、となりの日付と重ならないよう、1つおきに1行下げる（日付は、それぞれの段階の点の真下のまま） */
+#v-flow .fv-life .life time{white-space:nowrap}
+@media (max-width:420px){
+  #v-flow .fv-life .life li:nth-child(even) time{margin-top:1.5em}
+}
 .fv-chip{white-space:normal}
 .fv-chip .lnk{font-weight:600}
 

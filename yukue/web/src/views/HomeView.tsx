@@ -6,23 +6,22 @@
  * 決まりごと（帯・締切と予定・数・新しさ）は lib/home.ts。
  */
 import { useMemo, type FormEvent, type ReactNode } from 'react';
-import { Chip, Dot } from '../components/Bits.tsx';
+import { Chip, Dot, SrcLink } from '../components/Bits.tsx';
 import { FileNote, fileWaits, LOAD_FAILED, LoadFailed, watchNeeds } from '../components/FileNote.tsx';
 import { Ic } from '../components/Icons.tsx';
-import { NewTab } from '../components/RsBits.tsx';
 import { AiAfter, AiTag, KeepDates, StageMark } from '../components/UpdateBits.tsx';
 import { typeInfo } from '../content.ts';
 import { fileStatus, type OptionalKey } from '../data/load.ts';
 import { useRunRecords, type RunRecords } from '../data/runs.ts';
 import { collectionStatus, DATA_CREDITS, groupLine, JGRANTS_PORTAL } from '../lib/about.ts';
 import { callProgram } from '../lib/callProgram.ts';
-import { shortDate, stampJst } from '../lib/dates.ts';
+import { collectedText, dayCompact, stampJst } from '../lib/dates.ts';
 import { shortSourceName } from '../lib/flowDetail.ts';
 import { amountLabel, briefHeading, briefQuestion, grantCounts, homeAgenda, projectsFigure, shareText, spendingBar, type HomeAgendaRow } from '../lib/home.ts';
 import { localBoxId } from '../lib/nav.ts';
 import { count } from '../lib/projects.ts';
 import { plainSearchArg } from '../lib/search/arg.ts';
-import { aiWritten, callDetail, callState, isHttps, pickByTheme, resolveBriefing, safeLinks, updateStage } from '../lib/updates.ts';
+import { aiWritten, callDetail, callState, pickByTheme, resolveBriefing, safeLinks, twinSeen, updateStage } from '../lib/updates.ts';
 import { changeMeta, hasWatches } from '../lib/watch.ts';
 import { useApp, useUi } from '../state/context.ts';
 import { routeHref, textArg } from '../state/route.ts';
@@ -33,21 +32,6 @@ import '../styles/home.css';
 const metaLine = (parts: (string | null | undefined)[]): string => parts.filter(Boolean).join(' ・ ');
 
 const HOME_Q = localBoxId('home') ?? 'homeQ';
-
-/**
- * 出典へのリンク（新しいタブで開く）。共通の出典リンクと同じ形に、
- * 新しいタブで開くことを読み上げで伝えることばを足したもの。https でなければ出さない
- */
-function SrcOut({ name, url }: { name: string; url: string | null | undefined }) {
-  if (!isHttps(url)) return null;
-  return (
-    <a className="srcl" href={url} target="_blank" rel="noopener">
-      {name}
-      <Ic name="ext" />
-      <NewTab />
-    </a>
-  );
-}
 
 export function HomeView() {
   const { store, model } = useApp();
@@ -131,7 +115,7 @@ function MoneyBlock() {
             <Ic name="arrow" />
           </a>
         </h2>
-        <p className="hm-fy">{`${fy.label} ${fy.kind}`}</p>
+        <p className="hm-fy">{`${fy.label}（${fy.west}）${fy.kind}`}</p>
         {/* 金額は、お金の流れの画面と同じく公表の正確な金額から（lib/home.ts の spendingBar） */}
         <p className="hm-total">
           <b>{bar.totalAmount.num}</b>
@@ -184,9 +168,9 @@ function MoneyBlock() {
       {(bar.sources.total || bar.sources.change) && (
         <p className="hm-src">
           <span className="hm-src-l">出典</span>
-          {bar.sources.total && <SrcOut name={fy.srcChip} url={bar.sources.total.url} />}
+          {bar.sources.total && <SrcLink link={{ name: fy.srcChip, url: bar.sources.total.url }} />}
           {bar.change && bar.sources.change && bar.sources.change.id !== bar.sources.total?.id && (
-            <SrcOut name={`前年度との比較：${shortSourceName(bar.sources.change.name)}`} url={bar.sources.change.url} />
+            <SrcLink link={{ name: `前年度との比較：${shortSourceName(bar.sources.change.name)}`, url: bar.sources.change.url }} />
           )}
         </p>
       )}
@@ -204,13 +188,15 @@ const BRIEF_FILES: readonly OptionalKey[] = ['briefing'];
  */
 function RowStage({ u, today }: { u: UpdateItem; today: string }) {
   const { model } = useApp();
-  const st = updateStage(u, model.matterOf(u.id));
+  // 同じ件の知らせと読み合わせた状態と締切（政策の動きのカード・さがすの行と同じ：lib/updates.ts の twinSeen）
+  const seen = twinSeen(u, model.upById).item;
+  const st = updateStage(seen, model.matterOf(u.id));
   if (!st) return null;
-  const call = callState(u, today, callProgram(u, model));
+  const call = callState(seen, today, callProgram(u, model));
   return (
     <span className="home-sg">
       <StageMark st={st} call={call} />
-      {call && <KeepDates text={callDetail(call)} />}
+      {call && <KeepDates text={callDetail(call, today)} />}
     </span>
   );
 }
@@ -220,6 +206,7 @@ function BriefBlock() {
   const { data } = model;
   const { today } = useUi();
   const stamp = stampJst(data.updates.generatedAt);
+  const collected = collectedText(data.updates.generatedAt, today);
   // まとめが届くまでは、代わりの動きも出さない（届いたときに、押せるものが入れかわらないように）。読めなかったら、代わりの動きと、そう伝える1行
   const waiting = fileStatus(data, 'briefing').state === 'waiting';
   const tops = useMemo(() => (waiting ? [] : resolveBriefing(data.briefing, model.updates).slice(0, 3)), [waiting, data.briefing, model.updates]);
@@ -232,7 +219,9 @@ function BriefBlock() {
         <h2 className="sec-h" id="homeBriefH">
           {heading}
         </h2>
-        <p className="eyebrow">{stamp ? `${stamp.date} ${stamp.dow} ・ ${stamp.time} 更新` : ''}</p>
+        {/* 集めた日時と、その古さ（政策の動き・このサイトについて・この画面の下と同じ形：lib/dates.ts の collectedText）。
+            何日も前のデータなら、最初の画面で、そう分かる */}
+        <p className="eyebrow">{collected && <KeepDates text={`更新 ${collected}`} />}</p>
       </div>
       <div className="brief-list">
         {/* AIが書いた文は、文のすぐ下の1行の頭に「AI要約」の札（文は2行で切るので、札は文の中に置かない。行全体がボタンなので、札はリンクにせず、
@@ -301,7 +290,7 @@ function WatchBlock({ today }: { today: string }) {
         {sum.changes.length
           ? sum.changes.slice(0, 3).map(c => (
               <button className="row" type="button" key={c.key} onClick={() => store.showWatch(c.target)}>
-                <span className="row-d">{shortDate(c.date)}</span>
+                <span className="row-d">{dayCompact(c.date, today)}</span>
                 {/* 札は、AIが書いた題のすぐあと（1行目でも2行目でも、その題のあと。「の締切」「・ 未定」の横には付けない） */}
                 <span className="row-t">
                   <AiAfter text={c.text} ai={c.ai?.first} />
@@ -313,7 +302,7 @@ function WatchBlock({ today }: { today: string }) {
             ))
           : sum.upcoming.slice(0, 3).map(r => (
               <button className="row" type="button" key={r.target + r.text} onClick={() => store.showWatch(r.target)}>
-                <span className="row-d">{r.date ? shortDate(r.date) : 'これから'}</span>
+                <span className="row-d">{r.date ? dayCompact(r.date, today) : 'これから'}</span>
                 <span className="row-t">
                   <AiAfter text={r.text} ai={r.ai?.first} />
                 </span>
@@ -350,7 +339,7 @@ function WatchBlock({ today }: { today: string }) {
             <div className="rows">
               {followed.map(u => (
                 <button className="row" type="button" key={u.id} onClick={() => store.openUpdate(u.id)}>
-                  <span className="row-d">{shortDate(u.date)}</span>
+                  <span className="row-d">{dayCompact(u.date, today)}</span>
                   <span className="row-t">
                     {u.title}
                     {aiWritten(u) && <AiTag />}
@@ -539,7 +528,7 @@ function ProjectsFigure({ record }: { record: RunRecords['datasets'] }) {
         <a className="lnk fig-go" href={routeHref('projects')}>
           事業と支出先を見る
         </a>
-        {RS_CREDIT && <SrcOut name="出典：行政事業レビュー" url={RS_CREDIT.url} />}
+        {RS_CREDIT && <SrcLink link={{ name: '出典：行政事業レビュー', url: RS_CREDIT.url }} />}
       </p>
     </section>
   );
@@ -586,7 +575,7 @@ function GrantsFigure({ today }: { today: string }) {
         <button className="lnk fig-go" type="button" onClick={() => store.setFindMode('jgrants')}>
           受付中の補助金を見る
         </button>
-        <SrcOut name="出典：Jグランツ" url={JGRANTS_PORTAL} />
+        <SrcLink link={{ name: '出典：Jグランツ', url: JGRANTS_PORTAL }} />
       </p>
     </section>
   );

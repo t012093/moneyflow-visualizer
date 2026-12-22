@@ -4,21 +4,23 @@ import { describe, expect, it } from 'vitest';
 import files from '../data/files.json';
 import { cleanCatalog, cleanRsIndex, cleanRsPayees } from '../data/lazy.ts';
 import { cleanJGrants, cleanMatters, cleanPrograms, cleanUpdates, isBudget, type AppData } from '../data/load.ts';
-import { buildModel } from '../data/model.ts';
+import { buildModel, type Model } from '../data/model.ts';
 import { applySteps, DRAFT_HELP } from '../lib/apply.ts';
-import { orderMatches, programsFor, statusWord } from '../lib/find.ts';
+import { isOver, orderMatches, programsFor, statusWord } from '../lib/find.ts';
 import { filterJGrants } from '../lib/jgrants.ts';
 import { matchPrograms, type Match } from '../lib/match.ts';
 import { type Profile } from '../lib/profile.ts';
 import { datasetsCorpus, modelCorpora, payeesCorpus, projectsCorpus } from '../lib/search/corpora.ts';
 import { anyMatch, parseQuery } from '../lib/search/engine.ts';
 import type { Corpus } from '../lib/search/types.ts';
+import { isHttps } from '../lib/updates.ts';
 import { AppStore, findModeOf, type Env } from '../state/store.ts';
 import { runViewAction, searchLabel } from './actions.ts';
 import { budgetNamesIn, localAnswer, wholeRuns } from './local.ts';
 import { localAnswer as round1Answer } from './local.round1.ts';
 import { screenLabel } from './screen.ts';
 import type { ChatContext, ChatReply } from './types.ts';
+import type { JGrant, Program } from '../types.ts';
 
 /**
  * 実際のデータ（yukue/data）で、かんたん応答を確かめる。
@@ -46,8 +48,10 @@ const model = buildModel(data);
 const now = new Date(Date.parse(data.updates.generatedAt) + 60 * 1000);
 const today = new Date(now.getTime() + 9 * 3600 * 1000).toISOString().slice(0, 10);
 const env: Env = { readHash: () => 'home', writeHash: () => undefined, isOverlay: () => false, now: () => now };
-const ctxOf = (store: AppStore): ChatContext => ({ model, state: store.getState(), screen: screenLabel(model, store.getState()), today });
+const ctxOf = (store: AppStore, m: Model = model): ChatContext => ({ model: m, state: store.getState(), screen: screenLabel(m, store.getState()), today });
 const ask = (q: string, store = new AppStore(model, env)) => localAnswer(q, ctxOf(store));
+/** 日付に n 日足す（YYYY-MM-DD） */
+const addDays = (ymd: string, n: number): string => new Date(Date.parse(`${ymd}T00:00:00Z`) + n * 86400000).toISOString().slice(0, 10);
 
 describe('かんたん応答（実際のデータ）', () => {
   it('題に「」の入った動きも、「<題>」で聞けば、その動きを答える（対になる閉じかっこまでが題）', () => {
@@ -71,20 +75,37 @@ describe('かんたん応答：制度の受付（実際のデータ。「制度�
   const jgN = filterJGrants(model.data.jgrants.items, { query: '', area: '' }, today).length;
 
   it('「いま受付中の補助金は？」：受付中の制度を、すべて「制度をさがす」と同じ決まりで締切の近い順に。ほかの状態は、カードと同じ状態のことばで名前を。Jグランツは一覧と同じ数', () => {
-    const a = ask('いま受付中の補助金は？');
-    const lines = a.text.split('\n');
-    const rounds = model.programs.filter(p => p.status !== 'always');
     const same: Match = { lv: 'maybe', why: [], ask: [], confirm: [], checks: [] };
-    const open = orderMatches(rounds.map(p => ({ p, m: same })), today).map(x => x.p).filter(p => statusWord(p, today) === '受付中');
+    const openIn = (ps: readonly Program[]) => orderMatches(ps.filter(p => p.status !== 'always').map(p => ({ p, m: same })), today).map(x => x.p).filter(p => statusWord(p, today) === '受付中');
+    // データの日に、受付中の制度か受付中の補助金（Jグランツ）が無ければ、実際のものを写して受付中にしたものを足したデータで確かめる
+    // （search/real.test.ts と同じやり方。id は「syn:」「syn」で、名前は「確かめ用：」で始める）。締切は、データの日の30日あと
+    let m = model;
+    if (!openIn(model.programs).length || !jgN) {
+      const src = model.programs.find(p => p.status !== 'always');
+      if (!src) throw new Error('期間を決めて受け付ける制度が、データに1つもありません');
+      const prog: Program = { ...src, id: `syn:${src.id}`, name: `確かめ用：${src.name}`, status: 'open', deadline: addDays(today, 30) };
+      delete prog.cutoffs;
+      const g0 = data.jgrants.items.find(g => !g.procedure);
+      const grant: JGrant | null = g0 ? { ...g0, id: `syn${g0.id}`, title: `確かめ用：${g0.title}`, start: addDays(today, -20), end: addDays(today, 30) } : null;
+      m = buildModel({
+        ...data,
+        programs: openIn(model.programs).length ? data.programs : [...data.programs, prog],
+        jgrants: jgN || !grant ? data.jgrants : { ...data.jgrants, items: [...data.jgrants.items, grant] }
+      });
+    }
+    const jgOpen = filterJGrants(m.data.jgrants.items, { query: '', area: '' }, today).length;
+    const a = localAnswer('いま受付中の補助金は？', ctxOf(new AppStore(m, env), m));
+    const lines = a.text.split('\n');
+    const rounds = m.programs.filter(p => p.status !== 'always');
+    const open = openIn(m.programs);
     expect(open.length).toBeGreaterThan(0);
     expect(listed(a.text)).toEqual(open.map(p => p.name));
     // 受付中でないものは、状態のことばのあとに名前（「受付終了：…」）。どの名前も、その制度のきょうの状態の行にある
     for (const p of rounds.filter(x => !open.includes(x))) expect(lines.find(l => l.startsWith(`${statusWord(p, today)}：`)) ?? '', p.name).toContain(p.name);
-    expect(a.text).toContain(`通年で受け付ける制度が${model.programs.length - rounds.length}件あります。`);
-    if (jgN) {
-      expect(lines.at(-1)).toBe(`受付中の補助金（Jグランツ）は${jgN}件です。`);
-      expect(a.actions?.[0]?.run).toEqual({ kind: 'programs', aud: 'jgrants' });
-    }
+    expect(a.text).toContain(`通年で受け付ける制度が${m.programs.length - rounds.length}件あります。`);
+    expect(jgOpen).toBeGreaterThan(0);
+    expect(lines.at(-1)).toBe(`受付中の補助金（Jグランツ）は${jgOpen}件です。`);
+    expect(a.actions?.[0]?.run).toEqual({ kind: 'programs', aud: 'jgrants' });
     expect(a.action?.run).toEqual({ kind: 'programs', aud: 'all' });
   });
 
@@ -404,19 +425,25 @@ describe('かんたん応答：規則の知らない話題のことば（実際�
 
   /**
    * 申請で気をつけることの答え（ボタンが申請の準備）は、あとの回で、申請の準備の画面の段階にそろえた（lib/apply.ts の applySteps：
-   * そろえるものの一覧がない制度に「次のとおりです」と言わず、下書きのひな形がある制度だけ、申請の準備で下書きまで手伝うと言う）。
-   * 前の回の答えの、そろえるものの行だけを、その決まりで書きかえたもの（ほかの文・ボタンは前の回のまま）
+   * そろえるものの一覧がない制度に「次のとおりです」と言わず、下書きのひな形がある制度だけ、申請の準備で下書きまで手伝うと言う。
+   * 受付が終わった回には、下書きを言わない）。前の回の答えの、そろえるものの行だけを、その決まりで書きかえたもの（ほかの文・ボタンは前の回のまま）。
+   * 受付が終わった回のボタンも、あとの回で制度のカードにそろえた（申請の準備をすすめず、制度をさがす と公式ページ。制度について聞かれたときの答えと同じ）
    */
   const applyNow = (b: ChatReply): ChatReply => {
     const run = b.action?.run;
-    const ap = run?.kind === 'apply' ? model.programs.find(p => p.id === run.id)?.apply : undefined;
-    if (!ap) return b;
-    const steps = applySteps(ap);
+    const p = run?.kind === 'apply' ? model.programs.find(x => x.id === run.id) : undefined;
+    const ap = p?.apply;
+    if (!p || !ap) return b;
+    const over = isOver(p, today);
+    const steps = applySteps(ap, over);
     const list = `\nそろえるものは次のとおりです。\n${ap.needs.map(n => `・${n.name}`).join('\n')}`;
     const lines = `${steps.includes(1) ? list : ''}${steps.includes(2) ? `\n申請の準備では、${DRAFT_HELP}` : ''}`;
     const end = '\n提出はご本人が行います。';
     expect(b.text, run?.kind === 'apply' ? run.id : '').toContain(`${list}${end}`);
-    return { ...b, text: b.text.replace(`${list}${end}`, `${lines}${end}`) };
+    const text = b.text.replace(`${list}${end}`, `${lines}${end}`);
+    if (!over) return { ...b, text };
+    expect(b.action, p.id).toEqual({ label: '申請の準備を開く', run: { kind: 'apply', id: p.id } });
+    return { text, action: { label: '制度をさがす を表示', run: { kind: 'programs', aud: p.aud[0] ?? 'all' } }, sources: isHttps(p.link.url) ? [{ name: p.name, url: p.link.url }] : undefined };
   };
 
   it('さがすボタンを先に出さないときの答えは、前の回（c473105）の答えと、いまのデータで同じ（立場の答えは、あとの回で直した言い方と一覧。ボタンは同じ。申請で気をつけることの答えのそろえるもの・下書きは、申請の準備の段階にそろえたもの）', () => {

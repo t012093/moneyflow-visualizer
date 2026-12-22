@@ -8,6 +8,7 @@
  */
 import { argParams, paramsArg } from '../state/route.ts';
 import type { RsCategory, RsCorp, RsIndexFile, RsMinistry, RsProjectLite } from '../types.ts';
+import { fyLabel } from './dates.ts';
 import { entryValueOf, withEntryValue } from './entryState.ts';
 import { fmtCho } from './format.ts';
 import { rateOver } from './project.ts';
@@ -384,27 +385,12 @@ export function filterCorps(rows: readonly CorpRow[], terms: readonly string[]):
 
 /* ---------- 年度の書き方 ---------- */
 
-/** 「令和7年度」。令和元年度（2019）より前は平成・昭和で書く */
-export function fyLabel(year: number): string {
-  if (!Number.isInteger(year) || year < 1926) return `${year}年度`;
-  const era = year >= 2019 ? ['令和', 2018] : year >= 1989 ? ['平成', 1988] : ['昭和', 1925];
-  const n = year - (era[1] as number);
-  return `${era[0] as string}${n === 1 ? '元' : n}年度`;
-}
-
-/** 事業の期間：「2014年度から」「2021〜2025年度」「2025年度まで」。どちらも無ければ null */
+/** 事業の期間：「平成26年度から」「令和3年度〜令和7年度」「令和7年度まで」（年度は lib/dates.ts の fyLabel）。どちらも無ければ null */
 export function yearsRun(start: number | null, end: number | null): string | null {
-  if (start != null && end != null) return start === end ? `${start}年度` : `${start}〜${end}年度`;
-  if (start != null) return `${start}年度から`;
-  if (end != null) return `${end}年度まで`;
+  if (start != null && end != null) return start === end ? fyLabel(start) : `${fyLabel(start)}〜${fyLabel(end)}`;
+  if (start != null) return `${fyLabel(start)}から`;
+  if (end != null) return `${fyLabel(end)}まで`;
   return null;
-}
-
-/** 'YYYY-MM-DD' を「2026年10月24日」に。読めなければそのまま */
-export function ymdLabel(ymd: string | null): string | null {
-  if (!ymd) return null;
-  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(ymd);
-  return m ? `${Number(m[1])}年${Number(m[2])}月${Number(m[3])}日` : ymd;
 }
 
 /** 件数を「1,234」の形に */

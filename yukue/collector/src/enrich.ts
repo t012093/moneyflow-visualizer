@@ -6,6 +6,7 @@ import type { UpdateItem } from '../../shared/types.ts';
 import { importanceOf, STAGES, type StagedType } from './classify.ts';
 import { ENRICH_MODEL } from './config.ts';
 import type { PoliteClient } from './http.ts';
+import { billStageAgain } from './sources/shugiin.ts';
 import { jaDate, plainSentence } from './sources/wording.ts';
 import { squash, toHalfWidth, truncate } from './text.ts';
 
@@ -93,9 +94,12 @@ export function mainText(html: string, max = 6000): string {
 export function applyEnrichment(item: UpdateItem, r: EnrichedFields): UpdateItem {
   const typeChanged = r.type !== item.type;
   // 種類が変わったときは、段階の並びが合わなくなるので、合うものだけ残す
-  const stage = !typeChanged ? item.stage : r.type !== 'news' && item.stage && STAGES[r.type as StagedType].includes(item.stage.label)
+  const kept = !typeChanged ? item.stage : r.type !== 'news' && item.stage && STAGES[r.type as StagedType].includes(item.stage.label)
     ? { steps: STAGES[r.type as StagedType], index: STAGES[r.type as StagedType].indexOf(item.stage.label), label: item.stage.label }
     : undefined;
+  // 国会の議案の法律・税は、提出した者の種類と、新しい種類の並びの上の、同じ名前の段階に置く（議員が提出した法案は、閣議決定のない並び：
+  // sources/shugiin.ts の billStageAgain。段階の呼び名は審議状況のことばのまま）
+  const stage = item.sourceId === 'shugiin' && item.stage && (r.type === 'law' || r.type === 'tax') ? billStageAgain({ id: item.id, type: r.type, stage: item.stage }) : kept;
   const importance = Math.max(0, Math.min(100, Math.round(r.importance)));
   const next: UpdateItem = {
     ...item,

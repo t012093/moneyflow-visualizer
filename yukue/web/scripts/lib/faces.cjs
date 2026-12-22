@@ -18,9 +18,12 @@
  *      document.fonts.ready を待つ部品）まで、届いたときから2コマと2つの仕事を待つ（測る前にもう済んでいれば、待たない）。
  *      Playwright の測る呼び出し（evaluate・$eval・$$eval・evaluateAll・boundingBox・screenshot）が、測る前に自分で呼ぶ
  *      （ここで1回だけ差しかえる）。あとから足した確かめも、書きかえずにこの状態で測る
- *   4. 見張り（guard）：画面が出た文書ごとに1回、サイトの書体が使われていることを、確かめの1件に数える
+ *   4. 見張り（guard）：画面が出た文書ごとに1回、サイトの書体が使われていることを確かめる
  *      （スタイルシートが読めた・書体がある・status が 'loaded'・読み込み中も失敗もない・本文の書体の面が1つ以上読めている・
- *      見えている文字の書体がそろっている（document.fonts.check））。そのあとも、測る前にそろっていなければ失敗に数える。
+ *      見えている文字の書体がそろっている（document.fonts.check））。そろっていなければ失敗に数える。そろっていた文書は、
+ *      確かめの件数には入れず、その数を終わりの行（report）で言う（測る呼び出しが、文書が描かれたあとに来るかどうかは
+ *      機械の速さしだいで、数えると、同じ確かめでも回ごとに件数が変わるため。終わりに、測った文書が1つ以上あったことを1件に数える）。
+ *      そのあとも、測る前にそろっていなければ失敗に数える。
  *      準備した場所（bases・pages）に無い画面を、サイトの書体の文脈で開いたら、文書ごとに1回、失敗に数える（黙って代わりの書体で測らない）
  * 書体を入れないビルド（VITE_YUKUE_FONTS=none）では、スタイルシートが無いことをはじめに1回言い、代わりの書体のまま測る
  * （見張りは「書体が1つも無い」を確かめる）。
@@ -393,7 +396,8 @@ async function prepare(browser, { bases = [], pages = [], check, skip } = {}) {
       ? r.size === 0
       : r.links.every(x => x === 'loaded') && r.size > 0 && r.status === 'loaded' && r.loading === 0 && r.error.length === 0 && r.uiLoaded > 0 && r.uncovered.length === 0;
     if (r.full) stats[none ? 'bare' : 'documents']++;
-    if (!r.full && ok) return;
+    // そろっていた文書は数えるだけ（確かめの件数には入れない。ファイルのはじめの 4. のとおり）
+    if (ok) return;
     const vp = page.viewportSize();
     check(
       `書体 ${vp ? vp.width + 'px ' : ''}${r.hash || '#'}`,
@@ -514,9 +518,10 @@ async function prepare(browser, { bases = [], pages = [], check, skip } = {}) {
       }
       check(where, '代わりの書体：書体のスタイルシートを空で答え、書体は1つも届いていない', r.size === 0 && (!sheets.length || answered > 0), { ...r, answered });
     },
-    /** 終わりに1回：どの状態で何回測ったか（と、見られなかった確かめ） */
+    /** 終わりに1回：どの状態で何回測ったか（と、見られなかった確かめ）。サイトの書体の文脈を開いたなら、測った文書が1つ以上あったか */
     report() {
       const c = stats.contexts;
+      if (c.site) check('書体', `サイトの書体の文脈で開いた画面を、書体をそろえて測った（測った文書 ${stats.documents + stats.bare}）`, stats.documents + stats.bare > 0, stats);
       console.log(
         `書体：サイトの書体で測った文書 ${stats.documents}${stats.bare ? `・書体の無いビルドで（代わりの書体で）測った文書 ${stats.bare}` : ''}（測る前にそろえた回数 ${stats.settled}・あわせて ${(stats.ms / 1000).toFixed(1)} 秒、書体が届いたあと描き直しを待った回数 ${stats.waited}）／` +
           ` 文脈 サイトの書体 ${c.site}・代わりの書体 ${c.fallback}（スタイルシートを空で答えた回数 ${stats.answered}）・初めて開いたときのまま ${c['first-visit']}` +

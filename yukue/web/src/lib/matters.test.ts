@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { matter, update } from '../test/fixtures.ts';
-import { buildMatterIndex, deriveMatters, hasStages, isDeciding, isMoving, matterFromUpdate, nextStepName, stoppedWord } from './matters.ts';
+import type { Matter } from '../types.ts';
+import { buildMatterIndex, CABINET_PROMULGATION, deriveMatters, hasStages, isDeciding, isMoving, matterFromUpdate, NEXT_UNDATED, NEXT_UNDATED_SHORT, nextStepName, nextWord, PROMULGATION_UNDATED, PROMULGATION_UNDATED_SHORT, stoppedWord } from './matters.ts';
 
 const LAW = ['検討', '閣議決定', '国会審議', '成立', '公布', '施行'];
 const BUDGET = ['概算要求', '政府案', '国会審議', '成立', '執行', '決算'];
@@ -94,6 +95,72 @@ describe('matters.json が無いときの案件の一覧', () => {
   });
 });
 
+describe('審議が止まった法案（否決して「本院議了」など）', () => {
+  const TAX = ['要望', '与党大綱', '閣議決定', '国会審議', '成立', '施行'];
+  const MEMBER_TAX = ['国会審議', '成立', '施行'];
+  // 消費税の法律案（gian:shu-222-1）と同じ形：議員が提出し、衆議院で否決（一覧の審議状況は「本院議了」）
+  const rejected = matter({
+    id: 'gian:shu-222-1',
+    type: 'tax',
+    steps: MEMBER_TAX,
+    cur: 0,
+    origin: 'bill',
+    stop: '本院議了',
+    events: [
+      { date: '2026-10-09', at: 0, text: '提出' },
+      { date: '2026-11-06', at: 0, text: '衆議院で否決' }
+    ]
+  });
+
+  it('止まった印（stop）があれば、動いていない・決まっていく途中でもない。次の段階はあっても、止まった案件として扱う', () => {
+    expect([isMoving(rejected), isDeciding(rejected), stoppedWord(rejected)]).toEqual([false, false, '本院議了']);
+    // 印の無い前の matters.json でも、いちばん新しい出来事の文の同じことば（「否決」）で読む
+    const old: Matter = { ...rejected };
+    delete old.stop;
+    expect([isMoving(old), stoppedWord(old)]).toEqual([false, '否決']);
+    // 前の院で否決されても、いちばん新しい出来事がそのあとの動き（再可決して成立）なら、止まったとは読まない
+    const passed = matter({ ...old, id: 'x', steps: ['国会審議', '成立', '施行'], cur: 1, events: [{ date: '2026-11-06', at: 0, text: '参議院で否決' }, { date: '2026-11-20', at: 1, text: '衆議院で再可決し、成立' }] });
+    expect([isMoving(passed), stoppedWord(passed)]).toEqual([true, null]);
+  });
+
+  it('参議院議了・議決不要の法案も止まった案件。閉会中審査の法案は動いている', () => {
+    const at = (over: Partial<Matter>): Matter => matter({ ...rejected, ...over });
+    const needless = at({ id: 'gian:san-222-2', stop: '議決不要', events: [{ date: '2026-10-30', at: 0, text: '提出' }, { date: '2026-12-14', at: 0, text: '参議院で議決不要' }] });
+    const sanRejected = at({ id: 'gian:san-222-3', stop: '参議院議了', events: [{ date: '2026-11-11', at: 0, text: '提出' }, { date: '2026-12-14', at: 0, text: '参議院で否決' }] });
+    expect([needless, sanRejected].map(m => [isMoving(m), isDeciding(m), stoppedWord(m)])).toEqual([
+      [false, false, '議決不要'],
+      [false, false, '参議院議了']
+    ]);
+    // 印の無い前の matters.json でも、出来事の文の同じことばで読む（「議決不要」は前は読めず、動いている案件にしていた）
+    const { stop: _n, ...oldNeedless } = needless;
+    expect([isMoving(oldNeedless), stoppedWord(oldNeedless)]).toEqual([false, '議決不要']);
+    const closed = at({ id: 'gian:kaku-222-5', stop: undefined, events: [{ date: '2026-10-09', at: 0, text: '提出' }, { date: '2026-12-14', at: 0, text: '衆議院で閉会中審査' }] });
+    expect([isMoving(closed), stoppedWord(closed)]).toEqual([true, null]);
+    for (const label of ['参議院議了', '議決不要']) {
+      const u = update({ id: 'gian:san-222-9', date: '2026-12-14', type: 'tax', sourceId: 'shugiin', importance: 90, title: '法律案', stage: { steps: TAX, index: 3, label } });
+      expect([matterFromUpdate(u).stop, deriveMatters([u])[0]?.top], label).toEqual([label, undefined]);
+    }
+    const closedUp = update({ id: 'gian:kaku-222-5', date: '2026-12-14', type: 'tax', sourceId: 'shugiin', importance: 90, title: '法律案', stage: { steps: TAX, index: 3, label: '参議院で閉会中審査' } });
+    expect(['stop' in matterFromUpdate(closedUp), deriveMatters([closedUp])[0]?.top]).toEqual([false, true]);
+  });
+
+  it('matters.json が無いときも、審議状況が止まったことばの議案は、止まった印を付け、top を付けない', () => {
+    const u = update({ id: 'gian:shu-222-1', date: '2026-11-06', type: 'tax', sourceId: 'shugiin', importance: 90, title: '消費税の法律案', stage: { steps: TAX, index: 3, label: '本院議了' } });
+    const m = matterFromUpdate(u);
+    expect([m.stop, isMoving(m), isDeciding(m)]).toEqual(['本院議了', false, false]);
+    expect(deriveMatters([u])[0]?.top).toBeUndefined();
+    // 動いている議案・議案でない動きには、印を付けない
+    expect('stop' in matterFromUpdate(updates[0]!)).toBe(false);
+    expect('stop' in matterFromUpdate(update({ id: 'mof:2', stage: { steps: ['検討', '決定'], index: 0, label: '否決' } }))).toBe(false);
+  });
+
+  it('議員が提出した法案の案件は、閣議決定のない4段階（データの並びのまま）', () => {
+    const MEMBER_LAW = ['国会審議', '成立', '公布', '施行'];
+    const m = matter({ id: 'gian:shu-222-6', type: 'law', steps: MEMBER_LAW, cur: 0, origin: 'bill', events: [{ date: '2026-10-09', at: 0, text: '提出' }] });
+    expect([hasStages(m), m.steps.length, m.steps.includes('閣議決定'), nextStepName(m), isMoving(m), isDeciding(m)]).toEqual([true, 4, false, '成立', true, true]);
+  });
+});
+
 describe('案件の索引', () => {
   it('ファイルが無ければ動きから組み立て、一覧に無い動きも小さな案件として引ける（同じものを返す）', () => {
     const idx = buildMatterIndex([], updates, byId);
@@ -120,5 +187,80 @@ describe('案件の索引', () => {
     expect(idx.matterOf('m:hosei2')?.title).toBe('令和8年度 第2次補正予算');
     // ファイルに無い動きは、その動きだけの案件
     expect(idx.matterOf('gian:san-222-4')?.origin).toBe('bill');
+  });
+});
+
+describe('次の節目・次の段階の言い方（nextWord）：ウォッチのカード・かんたん応答・「これからのこと」の行で同じ', () => {
+  const TODAY = '2026-12-17';
+  // 成立して、公布を待つ法律（gian:kaku-222-11 と同じ形）
+  const enacted = matter({
+    id: 'gian:kaku-222-11',
+    type: 'law',
+    steps: LAW,
+    cur: 3,
+    origin: 'bill',
+    events: [
+      { date: '2026-10-13', at: 2, text: '提出' },
+      { date: '2026-12-02', at: 3, text: '参議院で可決し、成立' }
+    ]
+  });
+
+  it('公布を待つ法律で、閣議で公布を決めた記録が無ければ、公布の日の記録が無いことだけを言う（「示されていない」「日程」とは言わない）', () => {
+    expect(PROMULGATION_UNDATED).toBe('公布の日の記録は、まだありません');
+    expect(PROMULGATION_UNDATED_SHORT).toBe('日付は未記録');
+    expect(nextWord(enacted, TODAY)).toEqual({ kind: 'step', what: '公布', note: `${PROMULGATION_UNDATED}。`, short: PROMULGATION_UNDATED_SHORT });
+  });
+
+  it('閣議で公布を決めた記録があれば、その日（いちばん新しいもの）を言う。公布の日とは言わない。カードは2つの文（どちらも「。」で終わる）、行とかっこの中は1つの句', () => {
+    const decided = matter({ ...enacted, events: [...enacted.events, { date: '2026-12-04', at: 3, text: CABINET_PROMULGATION }] });
+    expect(CABINET_PROMULGATION).toBe('閣議で公布を決定');
+    expect(nextWord(decided, TODAY)).toEqual({
+      kind: 'step',
+      what: '公布',
+      note: `${PROMULGATION_UNDATED}。12月4日（金）の閣議で、公布が決定されました。`,
+      short: '日付は未記録・12月4日（金）に閣議で公布を決定'
+    });
+    const twice = matter({ ...decided, events: [...decided.events, { date: '2026-12-11', at: 3, text: CABINET_PROMULGATION }] });
+    expect(nextWord(twice, TODAY)?.note).toMatch(/。12月11日（金）の閣議で、公布が決定されました。$/);
+    // 年がちがえば年も書く（日付の書き方は lib/dates.ts の dayText。docs/dates.md の「文と一覧の日」）
+    expect(nextWord(decided, '2027-01-05')?.note).toMatch(/。2026年12月4日（金）の閣議で/);
+    expect(nextWord(decided, '2027-01-05')).toMatchObject({ short: '日付は未記録・2026年12月4日（金）に閣議で公布を決定' });
+  });
+
+  it('行とかっこの中の短い言い方（short）は、文にしない：「。」もかっこも無い。カードの文（note）は、どの文も「。」で終わる', () => {
+    const decided = matter({ ...enacted, events: [...enacted.events, { date: '2026-12-04', at: 3, text: CABINET_PROMULGATION }] });
+    const moving = matter({ ...enacted, cur: 2, events: enacted.events.slice(0, 1) });
+    for (const m of [enacted, decided, moving]) {
+      const w = nextWord(m, TODAY);
+      if (w?.kind !== 'step') throw new Error('次の段階の言い方がありません');
+      // 曜日の「（金）」は、日付の決まりの形（docs/dates.md）。それを除いて、文の「。」も、かっこ書きも無い
+      expect(w.short.replace(/（[月火水木金土日]）/g, '')).not.toMatch(/[。（）()]/);
+      expect(w.note).toMatch(/。$/);
+      expect(w.note.split('。').filter(Boolean).every(x => !/^[、・]/.test(x))).toBe(true);
+    }
+  });
+
+  it('公布ではない次の段階は、時期の記録が無いことだけを言う', () => {
+    expect(NEXT_UNDATED).toBe('時期の記録は、まだありません');
+    expect(NEXT_UNDATED_SHORT).toBe('時期は未記録');
+    const moving = matter({ ...enacted, cur: 2, events: enacted.events.slice(0, 1) });
+    expect(nextWord(moving, TODAY)).toEqual({ kind: 'step', what: '成立', note: `${NEXT_UNDATED}。`, short: NEXT_UNDATED_SHORT });
+  });
+
+  it('次の節目（Matter.next）があれば、その名前と時期の目安と添える一文（執行中の予算の、決算）', () => {
+    const running = matter({
+      id: 'm:r8-hosei1',
+      cur: 4,
+      events: [{ date: '2026-06-05', at: 3, text: '政府案どおり成立' }, { date: '2026-06-05', at: 4, text: '成立し、執行の段階に入りました' }],
+      next: { at: 5, when: '年度の終了後', what: '決算', note: '決算は、会計検査院の検査を経て、翌年度の常会（通常国会）に出すのが常例です（財政法）。' }
+    });
+    expect(nextWord(running, TODAY)).toEqual({ kind: 'next', what: '決算', when: '年度の終了後', note: '決算は、会計検査院の検査を経て、翌年度の常会（通常国会）に出すのが常例です（財政法）。' });
+    expect(nextWord(matter({ ...running, next: { at: 5, when: '未定', what: '決算' } }), TODAY)).toEqual({ kind: 'next', what: '決算', when: '未定', note: null });
+  });
+
+  it('止まった案件・最後の段階まで進んだ案件・段階の無い案件は null（言い方は呼ぶ側）', () => {
+    expect(nextWord(matter({ ...enacted, stop: '参議院議了' }), TODAY)).toBeNull();
+    expect(nextWord(matter({ ...enacted, cur: LAW.length - 1 }), TODAY)).toBeNull();
+    expect(nextWord(matter({ id: 'x', steps: [], cur: 0 }), TODAY)).toBeNull();
   });
 });

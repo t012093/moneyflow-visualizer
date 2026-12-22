@@ -1,4 +1,14 @@
-/** 日付の扱い。画面に出す日付は、どれも日本時間（UTC+9、夏時間なし）。 */
+/**
+ * 日付の扱いと書き方。画面に出す日付は、どれも日本時間（UTC+9、夏時間なし）。
+ * 日付・締切・年度・集めた日時を画面と答えに書くのは、この節の関数だけ（決まりは docs/dates.md）：
+ *   ・年は4けた（「2026」）か、元号つきの年度（「令和8年度」）。「25.08」「26.04」「27年」のような2けたの年は書かない
+ *   ・文と一覧の日：「12月5日（土）」。きょう（画面の日）と年がちがえば「2027年2月1日（月）」（dayText）
+ *   ・線・印・表のます目で長い形が入らないところだけ、短い形：「12.05」「2026.12.05」「2026.04」「2027年」（dayCompact・monthCompact）
+ *   ・曜日は「（土）」の形だけ
+ *   ・年度は「令和8年度」。西暦を添えるときは「令和8年度（2026年度）」（fyLabel・fyFull）
+ *   ・締切は「締切 12月21日（月）・あと16日」（deadlineLabel）
+ *   ・集めた日時は「12月5日（土）7:05（3日前）」。きょうなら「（きょう）」（collectedText）
+ */
 
 const DOW = '日月火水木金土';
 const JST_OFFSET_MS = 9 * 60 * 60 * 1000;
@@ -73,38 +83,8 @@ export function jstDayOf(iso: string | null | undefined): string | null {
   return isUsableTime(t) ? todayJst(new Date(t)) : null;
 }
 
-/** 「11月24日（火）」 */
-export function dateLabel(ymd: string): string {
-  const p = parseYmd(ymd);
-  return p ? `${p.m}月${p.d}日（${dowOf(p)}）` : ymd;
-}
-
-/** 「12月14日」 */
-export function monthDay(ymd: string): string {
-  const p = parseYmd(ymd);
-  return p ? `${p.m}月${p.d}日` : ymd;
-}
-
-/** 「11.20」（一覧の左に出す短い日付） */
-export function shortDate(ymd: string): string {
-  const p = parseYmd(ymd);
-  return p ? `${pad2(p.m)}.${pad2(p.d)}` : ymd;
-}
-
-/** 「11/20」 */
-export function slashDate(ymd: string): string {
-  const p = parseYmd(ymd);
-  return p ? `${pad2(p.m)}/${pad2(p.d)}` : ymd;
-}
-
-/** 「12.14 月」（予定の一覧） */
-export function calendarWhen(ymd: string): string {
-  const p = parseYmd(ymd);
-  return p ? `${pad2(p.m)}.${pad2(p.d)} ${dowOf(p)}` : ymd;
-}
-
 export interface Stamp {
-  /** 2026.11.24 */
+  /** 2026.11.24（データの形。画面には、このまま出さない：dateTimeText・collectedText） */
   date: string;
   /** 火 */
   dow: string;
@@ -129,12 +109,151 @@ export function stampJst(iso: string | null | undefined): Stamp | null {
   };
 }
 
-/** 「2026年11月24日 18:00」 */
-export function dateTimeLabel(iso: string | null | undefined): string | null {
-  const s = stampJst(iso);
-  const p = s && parseYmd(s.ymd);
-  return s && p ? `${p.y}年${p.m}月${p.d}日 ${s.time}` : null;
+/** 'YYYY-MM'（日の分からない日付）を読む。形式がちがうときは null */
+function parseYm(s: string | null | undefined): { y: number; m: number } | null {
+  const m = s ? /^(\d{4})-(\d{2})$/.exec(s) : null;
+  if (!m) return null;
+  const mo = Number(m[2]);
+  return mo >= 1 && mo <= 12 ? { y: Number(m[1]), m: mo } : null;
 }
+
+/** 年を書かずにすむか：きょう（画面の日）と同じ年のときだけ。きょうが読めなければ、年を書く */
+const thisYear = (y: number, today: string): boolean => parseYmd(today)?.y === y;
+
+/* ---------- 日 ---------- */
+
+/** 文と一覧の日付：「12月5日（土）」。きょうと年がちがえば「2027年2月1日（月）」。読めなければ、そのまま */
+export function dayText(ymd: string, today: string): string {
+  const p = parseYmd(ymd);
+  return p ? `${thisYear(p.y, today) ? '' : `${p.y}年`}${p.m}月${p.d}日（${dowOf(p)}）` : ymd;
+}
+
+/** 短い形（線・印・表のます目で、長い形が入らないところだけ）：「12.05」。きょうと年がちがえば「2026.12.05」。読めなければ、そのまま */
+export function dayCompact(ymd: string, today: string): string {
+  const p = parseYmd(ymd);
+  return p ? `${thisYear(p.y, today) ? '' : `${p.y}.`}${pad2(p.m)}.${pad2(p.d)}` : ymd;
+}
+
+/* ---------- 月・年 ---------- */
+
+/** 文の中の月（日の分からない日付 'YYYY-MM'）：「6月」。きょうと年がちがえば「2025年8月」。読めなければ、そのまま */
+export function monthText(ym: string, today: string): string {
+  const p = parseYm(ym);
+  return p ? `${thisYear(p.y, today) ? '' : `${p.y}年`}${p.m}月` : ym;
+}
+
+/** 月の短い形：「2026.04」（いつも年つき）。読めなければ、そのまま */
+export function monthCompact(ym: string): string {
+  const p = parseYm(ym);
+  return p ? `${p.y}.${pad2(p.m)}` : ym;
+}
+
+/** 年の短い形：「2027年」 */
+export const yearCompact = (y: number): string => `${y}年`;
+
+/**
+ * 出来事の日付を文で（'YYYY-MM-DD' は dayText、日の分からない 'YYYY-MM' は monthText）。
+ * どちらでもない書き方（「12月下旬」など）は、そのまま
+ */
+export function eventDateLabel(d: string, today: string): string {
+  return parseYm(d) ? monthText(d, today) : dayText(d, today);
+}
+
+/** 段階の線に載せる短い日付（'YYYY-MM-DD' は dayCompact、'YYYY-MM' は monthCompact） */
+export function trackDate(d: string, today: string): string {
+  return parseYm(d) ? monthCompact(d) : dayCompact(d, today);
+}
+
+/**
+ * 予定（calendar.json）の when が、date と同じ日を指しているか。データの短い形（「12.14 月」「12.14」「12/14」）の月と日が
+ * date と同じなら true。日の決まっていない書き方（「12月下旬」「例年の時期」）は false
+ */
+function sameDayWhen(when: string, date: string): boolean {
+  const p = parseYmd(date);
+  const m = /^(\d{1,2})[./](\d{1,2})(?:\s*[（(]?[日月火水木金土][)）]?)?$/.exec(when.trim());
+  return !!p && !!m && Number(m[1]) === p.m && Number(m[2]) === p.d;
+}
+
+/**
+ * 予定の日付のことば。when が空か、date と同じ日を指すなら、date から書く（dayText。exact：true）。
+ * 日の決まっていない予定（「12月下旬」）は、データのことばのまま（exact：false。date は並べ替えのための日で、その日とは言わない）
+ */
+export function calendarWhen(c: { date: string; when?: string | null }, today: string): { text: string; exact: boolean } {
+  const when = c.when?.trim() ?? '';
+  if (!when || sameDayWhen(when, c.date)) return { text: parseYmd(c.date) ? dayText(c.date, today) : when, exact: !!parseYmd(c.date) };
+  return { text: when, exact: false };
+}
+
+/* ---------- 時刻・日時・集めた日時 ---------- */
+
+/** 時刻：「7:05」（時は0で埋めない）。読めない日時は null */
+export function timeText(iso: string | null | undefined): string | null {
+  const s = stampJst(iso);
+  return s ? `${Number(s.time.slice(0, 2))}:${s.time.slice(3)}` : null;
+}
+
+/** 日時：「12月5日（土）7:05」（日は dayText）。読めない日時は null */
+export function dateTimeText(iso: string | null | undefined, today: string): string | null {
+  const s = stampJst(iso);
+  const t = timeText(iso);
+  return s && t ? `${dayText(s.ymd, today)}${t}` : null;
+}
+
+/** その日が、きょうから何日前か：「きょう」「きのう」「3日前」（先の日も「きょう」）。読めなければ null */
+export function ageText(ymd: string, today: string): string | null {
+  const n = daysBetween(ymd, today);
+  if (n == null) return null;
+  return n <= 0 ? 'きょう' : n === 1 ? 'きのう' : `${n}日前`;
+}
+
+/** 集めた日時の部品（ことばのまとまりの途中で折り返さないように、画面が分けて置くとき）。読めない日時は null */
+export interface CollectedParts {
+  /** 「12月5日（土）」 */
+  day: string;
+  /** 「7:05」 */
+  time: string;
+  /** 「きょう」「きのう」「3日前」 */
+  age: string;
+}
+
+/** 集めた日時の部品（collectedText と同じもの）。読めない日時は null */
+export function collectedParts(iso: string | null | undefined, today: string): CollectedParts | null {
+  const s = stampJst(iso);
+  const time = timeText(iso);
+  const age = s ? ageText(s.ymd, today) : null;
+  return s && time && age ? { day: dayText(s.ymd, today), time, age } : null;
+}
+
+/**
+ * 集めた日時と、その古さ：「12月5日（土）7:05（3日前）」。きょうなら「（きょう）」、きのうなら「（きのう）」。
+ * ホームの上と下・政策の動き・このサイトについて・かんたん応答は、どれもこれで書く。読めない日時は null
+ */
+export function collectedText(iso: string | null | undefined, today: string): string | null {
+  const p = collectedParts(iso, today);
+  return p ? `${p.day}${p.time}（${p.age}）` : null;
+}
+
+/* ---------- 年度 ---------- */
+
+/** 年度：「令和8年度」。令和元年度（2019）より前は平成・昭和で書く。元号の無い年は「1900年度」 */
+export function fyLabel(year: number): string {
+  if (!Number.isInteger(year) || year < 1926) return `${year}年度`;
+  const era = year >= 2019 ? ['令和', 2018] : year >= 1989 ? ['平成', 1988] : ['昭和', 1925];
+  const n = year - (era[1] as number);
+  return `${era[0] as string}${n === 1 ? '元' : n}年度`;
+}
+
+/** 年度に添える西暦：「（2026年度）」。元号で書けない年は、年度がもう西暦なので空 */
+export function fyWest(year: number): string {
+  return fyLabel(year) === `${year}年度` ? '' : `（${year}年度）`;
+}
+
+/** 西暦を添えた年度：「令和8年度（2026年度）」（入るところで。西暦の日付が並ぶ画面では、少なくとも1回） */
+export function fyFull(year: number): string {
+  return fyLabel(year) + fyWest(year);
+}
+
+/* ---------- 締切 ---------- */
 
 /** あと何日か。きょうなら 0。過ぎていれば null */
 export function daysLeft(deadline: string | null | undefined, today: string): number | null {
@@ -143,46 +262,19 @@ export function daysLeft(deadline: string | null | undefined, today: string): nu
   return n == null || n < 0 ? null : n;
 }
 
-/** 「12月14日」。きょうと年がちがう日付は、年も書く（「2027年1月29日」） */
-export function dayLabel(ymd: string, today: string): string {
-  const p = parseYmd(ymd);
-  if (!p) return ymd;
-  const t = parseYmd(today);
-  return t && t.y !== p.y ? `${p.y}年${p.m}月${p.d}日` : `${p.m}月${p.d}日`;
-}
-
 /** 締切までの残りを言葉で（「あと12日」「きょうまで」「締切を過ぎました」） */
 export function leftText(n: number): string {
   return n > 0 ? `あと${n}日` : n === 0 ? 'きょうまで' : '締切を過ぎました';
 }
 
-/**
- * 出来事の日付を長く書く。'YYYY-MM'（日が分からない）は「2026年6月」。
- * 日まで分かるものは「11月24日（火）」で、きょうと年がちがえば年も書く。
- */
-export function eventDateLabel(d: string, today: string): string {
-  const month = /^(\d{4})-(\d{2})$/.exec(d);
-  if (month) return `${month[1]}年${Number(month[2])}月`;
-  const p = parseYmd(d);
-  if (!p) return d;
-  return (today.slice(0, 4) === String(p.y) ? '' : `${p.y}年`) + dateLabel(d);
-}
-
-/** 段階の線に載せる短い日付（「11.24」。日が分からないものは「2026.6」） */
-export function trackDate(d: string): string {
-  const month = /^(\d{4})-(\d{2})$/.exec(d);
-  if (month) return `${month[1]}.${Number(month[2])}`;
-  return shortDate(d);
-}
-
-/** 「12月14日（あと20日）」。きょうが締切なら「（きょうまで）」。過ぎていれば null */
+/** 「12月14日（月）・あと20日」。きょうが締切なら「12月14日（月）・きょうまで」。過ぎていれば null */
 export function untilLabel(deadline: string | null | undefined, today: string): string | null {
   const n = daysLeft(deadline, today);
   if (n == null || !deadline) return null;
-  return `${dayLabel(deadline, today)}（${n === 0 ? 'きょうまで' : `あと${n}日`}）`;
+  return `${dayText(deadline, today)}・${leftText(n)}`;
 }
 
-/** 「締切 12月14日（あと20日）」。過ぎていれば null */
+/** 「締切 12月14日（月）・あと20日」。過ぎていれば null。政策の動き・ウォッチ・制度をさがす・ホーム・さがすの締切は、どれもこの形 */
 export function deadlineLabel(deadline: string | null | undefined, today: string): string | null {
   const s = untilLabel(deadline, today);
   return s ? `締切 ${s}` : null;

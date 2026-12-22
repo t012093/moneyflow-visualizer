@@ -1,6 +1,7 @@
 /**
  * 申請の準備：対象の確認 → そろえるもの → 下書き → 提出。段階は、制度のデータにあるものだけ（lib/apply.ts の applySteps：
- * そろえるものの一覧がない制度・下書きのひな形がない制度には、その段階を出さず、リードもできることだけを言う）。
+ * そろえるものの一覧がない制度・下書きのひな形がない制度には、その段階を出さず、リードもできることだけを言う。
+ * 受付が終わった回には、ひな形があっても下書きの段階を出さない）。
  * 段階はアドレスにも書く（#apply/制度/段階。state/route.ts の applyArg）。段階を変えるたびに履歴に積むので、「戻る」で前の段階、
  * 「進む」で次の段階。読み込み直しても同じ段階。段階のないアドレス（#apply/制度）は、この端末の記録で最後にえらんだ段階、
  * 記録がなければ「対象の確認」から。
@@ -21,9 +22,10 @@ import { claimStale, SaveNote, STALE_LINE, StaleLine, StaleText, useStale } from
 import { AI_PROFILE_LOCAL, AI_PROFILE_RULE, ASTEPS, LV } from '../content.ts';
 import { LAW_SECTION_ID } from '../lib/about.ts';
 import { apiBase, requestDraft } from '../lib/api.ts';
-import { applyLead, applySteps, draftText, hasDraft, newAppRecord, stepIn, submitLink, type AppRecord } from '../lib/apply.ts';
+import { applyLead, applySteps, doneText, draftText, hasDraft, newAppRecord, stepIn, submitLink, type AppRecord } from '../lib/apply.ts';
 import { askDraft, countPlaceholders, draftProfile, draftStep, splitPlaceholders } from '../lib/draft.ts';
-import { cardChecks, cutoffOf, fullDate, isOver, statusLine } from '../lib/find.ts';
+import { cardChecks, cutoffOf, isOver, statusLine } from '../lib/find.ts';
+import { dayText } from '../lib/dates.ts';
 import { matchProgram } from '../lib/match.ts';
 import { useApp, useUi } from '../state/context.ts';
 import { applyArg, applyArgOf, routeHref, textArg } from '../state/route.ts';
@@ -48,10 +50,11 @@ export function applyTarget(programs: Model['programs'], arg: string, applyId: s
 /**
  * いま出す段階（content.ts の ASTEPS の番号）。アドレスに段階があればそれ（#apply/制度/段階）。なければ、この端末の記録で
  * 最後にえらんだ段階。記録もなければ「対象の確認」（ほかの人から届いたアドレスは、そこから始まる）。
- * どれも、その制度にない段階（前の版の記録やアドレスが指す「下書き」など）なら、その前にある段階のうち、いちばん後ろ（lib/apply.ts の stepIn）
+ * どれも、その制度にない段階（前の版の記録やアドレスが指す「下書き」、受付が終わった回の「下書き」など）なら、その前にある段階のうち、
+ * いちばん後ろ（lib/apply.ts の stepIn）。over は、受付が終わった回か（lib/find.ts の isOver）
  */
-export function applyStepOf(ap: Pick<ProgramApply, 'needs' | 'draft'>, arg: string, rec: AppRecord | undefined): number {
-  return stepIn(applySteps(ap), (arg ? applyArgOf(arg).step : null) ?? rec?.step ?? 0);
+export function applyStepOf(ap: Pick<ProgramApply, 'needs' | 'draft'>, arg: string, rec: AppRecord | undefined, over = false): number {
+  return stepIn(applySteps(ap, over), (arg ? applyArgOf(arg).step : null) ?? rec?.step ?? 0);
 }
 
 /**
@@ -140,7 +143,7 @@ export function ApplyView() {
   const abort = useRef<AbortController | null>(null);
   const server = apiBase();
 
-  const step = p?.apply ? applyStepOf(p.apply, arg, st.apps[p.id]) : 0;
+  const step = p?.apply ? applyStepOf(p.apply, arg, st.apps[p.id], isOver(p, st.today)) : 0;
   const shownStep = useRef(step);
   // 段階を切り替えたら、いまの段階の見出しにフォーカスを移す。
   // ページのボタンでなく「戻る」「進む」で段階が変わったときは、段階の名前を、画面が変わったときと同じお知らせの欄で1回だけ言う
@@ -227,7 +230,9 @@ export function ApplyView() {
   }
 
   const today = st.today;
-  const steps = applySteps(ap);
+  // 受付が終わった回（締切を過ぎた・データの状態が「受付終了」）。下書きの段階を出さない（applySteps）
+  const over = isOver(p, today);
+  const steps = applySteps(ap, over);
   const at = steps.indexOf(step);
   const prevStep = steps[at - 1] ?? null;
   const nextStep = at >= 0 ? (steps[at + 1] ?? null) : null;
@@ -237,7 +242,6 @@ export function ApplyView() {
   const m = matchProgram(p, st.pf);
   const d = ap.draft;
   const drafted = hasDraft(d, a);
-  const over = isOver(p, today);
   // 先に済ませる手順の期限を過ぎた（すでに済ませた人だけが申請できる）
   const cutPast = !over && !!cutoffOf(p, today).passed;
   const status = statusLine(p, today);
@@ -263,7 +267,7 @@ export function ApplyView() {
     if (s.stale > 0) setArm('');
   };
   /** 状態 s で出す段階（描くときの step と同じ決まり） */
-  const stepNow = (s: UiState): number => applyStepOf(ap, s.view === 'apply' ? s.arg : '', s.apps[p.id]);
+  const stepNow = (s: UiState): number => applyStepOf(ap, s.view === 'apply' ? s.arg : '', s.apps[p.id], over);
   /**
    * 出していた記録が消えていた（ほかのタブの「すべて消す」を、操作してから知った）：アドレスの段階も最初に戻す
    * （履歴は積まない。前のように、消えた記録の段階のまま空の欄を見せない）。いまの状態を返す
@@ -537,7 +541,7 @@ export function ApplyView() {
             </ul>
             {p.checkedAt && (
               <p className="fd-checked">
-                公式ページで確かめた日：<b>{fullDate(p.checkedAt)}</b>
+                公式ページで確かめた日：<b>{dayText(p.checkedAt, today)}</b>
               </p>
             )}
             <div className="fd-srcs">
@@ -693,7 +697,8 @@ export function ApplyView() {
         {/* 受付が終わった・先の手順の期限を過ぎたことは、段階の線の下で1回だけ言う（ここでくり返さない） */}
         {!over && !cutPast && <p className="f-h">{`受付：${status}`}</p>}
         {lawLine}
-        {d && drafted && left > 0 && (
+        {/* 受付が終わった回は、下書きの段階が無いので、もどるように言わない（前に書いた下書きは、コピーできるように残す） */}
+        {d && drafted && left > 0 && !over && (
           <p className="fd-why">
             <Ic name="x" />
             <span>
@@ -736,8 +741,8 @@ export function ApplyView() {
                 <small>
                   {a.done
                     ? st.unsaved.includes('apps')
-                      ? `${a.done}に提出ずみとしました（このブラウザーには保存できていません）。`
-                      : `${a.done}に提出ずみとして記録しました。`
+                      ? `${doneText(a.done, st.today)}に提出ずみとしました（このブラウザーには保存できていません）。`
+                      : `${doneText(a.done, st.today)}に提出ずみとして記録しました。`
                     : 'チェックすると、マイページに記録します。'}
                 </small>
               </span>

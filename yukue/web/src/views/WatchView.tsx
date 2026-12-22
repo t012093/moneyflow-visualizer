@@ -17,15 +17,15 @@ import { Ic, type IconName } from '../components/Icons.tsx';
 import { revealElement } from '../components/reveal.ts';
 import { NotHereLine } from '../components/States.tsx';
 import { SaveNote } from '../components/Unsaved.tsx';
-import { AiAfter, AiTag, CallChip, CallCut, KeepDates, phraseParts, Phrases, StageMark } from '../components/UpdateBits.tsx';
+import { AiAfter, AiTag, CallChip, CallCut, KeepDates, LINE_CLASS, phraseParts, Phrases, StageMark, stepForm, stoppedStep, UNRECORDED_MARK } from '../components/UpdateBits.tsx';
 import { DeadlineButton, OpenPoints, THEME_SCOPE_NOTE } from '../components/WatchBits.tsx';
 import { isThemeId, typeInfo } from '../content.ts';
 import { fileStatus, type OptionalKey } from '../data/load.ts';
 import { AI_ARRANGED_TEXT, AI_MARK_TEXT } from '../lib/aiMark.ts';
 import { callProgram } from '../lib/callProgram.ts';
-import { dateTimeLabel, dayLabel, eventDateLabel, leftText, monthDay, shortDate, trackDate } from '../lib/dates.ts';
-import { cutoffOf, shortDate as dayOnly, statusWord } from '../lib/find.ts';
-import { hasStages, isDeciding, isMoving, nextStepName } from '../lib/matters.ts';
+import { collectedText, dayCompact, dayText, eventDateLabel, leftText, trackDate } from '../lib/dates.ts';
+import { cutoffOf, statusWord } from '../lib/find.ts';
+import { hasStages, isDeciding, isMoving, nextWord } from '../lib/matters.ts';
 import { prefersReducedMotion } from '../lib/hooks.ts';
 import {
   BASIS,
@@ -33,6 +33,7 @@ import {
   COND_FIELDS,
   COND_LABELS,
   deadlineRank,
+  endLabel,
   dropFromCond,
   dropWords,
   exampleConditions,
@@ -44,7 +45,7 @@ import {
   noAudNote,
   readCond,
   standPhrase,
-  stoppedNote,
+  stoppedState,
   type ChangeKind,
   type Candidate,
   type Condition,
@@ -331,9 +332,10 @@ export function WatchView() {
  */
 function Digest({ sum, unsure, notes, said }: { sum: WatchSummary; unsure: boolean; notes: OptionalKey[]; said: OptionalKey[] }) {
   const { store, model } = useApp();
+  const { today } = useUi();
   const ref = useRef<HTMLElement>(null);
   const n = sum.changes.length;
-  const md = monthDay(sum.seenDay);
+  const md = dayText(sum.seenDay, today);
   const own = fileWaits(model.data, notes);
   const saidFailed = fileWaits(model.data, said).failed;
   // 言い切れないわけ（ひとまとまりにして、数の横か「確認しました」の所に置く）
@@ -358,7 +360,7 @@ function Digest({ sum, unsure, notes, said }: { sum: WatchSummary; unsure: boole
       </div>
       {n > 0 ? (
         <>
-          <p className="sr">{`前回見たとき（${md}）から、${n}件の変化があります`}</p>
+          <p className="sr">{`前回${md}に見たときから、${n}件の変化があります`}</p>
           <div className="rows">
             {sum.changes.map(c => (
               <ChangeRow key={c.key} c={c} />
@@ -396,6 +398,7 @@ function Digest({ sum, unsure, notes, said }: { sum: WatchSummary; unsure: boole
 
 function ChangeRow({ c }: { c: WatchChange }) {
   const { store } = useApp();
+  const { today } = useUi();
   return (
     <button className="row" type="button" onClick={() => store.showWatch(c.target)}>
       <span className="wk on">
@@ -407,7 +410,7 @@ function ChangeRow({ c }: { c: WatchChange }) {
       </span>
       {/* 札は、AIが書いた題のすぐあと（1行目でも2行目でも、その題のあと） */}
       <span className="row-s">
-        <time dateTime={c.date}>{shortDate(c.date)}</time>
+        <time dateTime={c.date}>{dayCompact(c.date, today)}</time>
         <AiAfter text={c.of} ai={c.ai?.second} />
       </span>
     </button>
@@ -439,7 +442,7 @@ function AddMatterChip({ m, onAdd }: { m: Matter; onAdd: (id: string) => void })
           <StageMark st={st} call={call} />
           {call && (
             <small>
-              <KeepDates text={callDetail(call)} />
+              <KeepDates text={callDetail(call, today)} />
             </small>
           )}
         </span>
@@ -522,8 +525,11 @@ function MatterCard(props: {
   const links = safeLinks(m.links);
   const u = m.updateIds.map(id => model.upById.get(id)).find(x => x != null);
   const qa = m.qa ? ([['何が変わる', m.qa.what], ['だれに関係', m.qa.who], ['いつから', m.qa.when]] as const).filter(x => x[1]) : [];
-  const nx = nextStepName(m);
-  const stopped = stoppedNote(m);
+  // 次の節目・次の段階の言い方は、かんたん応答・ウォッチの「これからのこと」と同じ（lib/matters.ts の nextWord）
+  const nw = nextWord(m, today);
+  // 審議が止まった案件は、次の節目の欄の代わりに「審議の状況」の欄で、その記録だけを形で出す（次の段階も、次の節目も言わない。
+  // 要約が同じことを文で言うので、文はくり返さない：lib/watch.ts の stoppedState。段階の無い案件は、かんたん応答と同じく、止まったとは読まない）
+  const stopped = hasStages(m) ? stoppedState(m, today) : null;
   // 公募・意見募集の段階にある案件は、きょうの状態と日付（締切を過ぎたら「…は終了」と、その日）。
   // 同じ公募の、人が確かめた制度に、締切より前の手順の期限があれば、政策の動きのカードと同じく、印の横と題の下でそのことも言う（lib/callProgram.ts）
   const call = matterCall(m, model.upById, today, x => callProgram(x, model));
@@ -646,28 +652,42 @@ function MatterCard(props: {
           )}
         </div>
         <div className="wm-cols">
-          <div id={`wo-${m.id}`} tabIndex={-1}>
-            <p className="d-sub">まだ決まっていないこと</p>
-            <OpenPoints m={m} />
-          </div>
+          {/* 審議が止まった案件は、未定の点が1つも無ければ、この欄を出さない（これから決まることとしては読ませない。人が書いた未定の点があれば、そのまま出す） */}
+          {!(stopped && !m.open?.length) && (
+            <div id={`wo-${m.id}`} tabIndex={-1}>
+              <p className="d-sub">まだ決まっていないこと</p>
+              <OpenPoints m={m} />
+            </div>
+          )}
           <div className="wm-side">
             {/* 段階の無い案件には、次の節目も最後の段階も言わない（上の1行で、段階の情報が無いと言う） */}
             {hasStages(m) && (
               <div>
-                <p className="d-sub">次の節目</p>
+                {/* 審議が止まった案件は、次の節目ではなく、記録にある審議の状況：止まったことを記録した日、一覧の審議状況のことば（「参議院議了」）、
+                    その出来事（「参議院で否決」）。この先のことは言わず、先の段階の記録が無いことだけを言う */}
+                <p className="d-sub">{stopped ? '審議の状況' : '次の節目'}</p>
                 <p className="w-next">
-                  {m.next ? (
+                  {stopped ? (
                     <>
-                      <span>{m.next.when}</span>
-                      <b>{m.next.what}</b>
-                      {m.next.note && <small>{m.next.note}</small>}
+                      {stopped.date && stopped.day && (
+                        <span>
+                          <time dateTime={stopped.date}>{stopped.day}</time>
+                        </span>
+                      )}
+                      <b>{stopped.label}</b>
+                      <small>{`${stopped.event ? `${stopped.event}。` : ''}この先の段階の記録はありません`}</small>
                     </>
-                  ) : stopped ? (
-                    <small>{stopped}</small>
-                  ) : nx ? (
+                  ) : nw?.kind === 'next' ? (
                     <>
-                      <b>{stepLabel(nx)}</b>
-                      <small>次の段階です。日程は、まだ示されていません</small>
+                      <span>{nw.when}</span>
+                      <b>{nw.what}</b>
+                      {nw.note && <small>{nw.note}</small>}
+                    </>
+                  ) : nw ? (
+                    <>
+                      {/* 時期は、記録から言えることだけ（記録に無いこと。成立して公布を待つ法律は、公布の日の記録が無いことと、閣議で公布を決めた日） */}
+                      <b>{nw.what}</b>
+                      <small>{`次の段階です。${nw.note}`}</small>
                     </>
                   ) : (
                     <small>最後の段階まで進んでいます</small>
@@ -750,21 +770,32 @@ function nextMark(next: MatterNext, step: string): string {
 export { phraseParts };
 
 /**
- * 段階の線。着いた段階（lib/updates.ts の matterStage の reached まで）は塗りの点で、その段階に進んだ日（その段階に置いた出来事のうち、
- * いちばん古いものの日。押すと、その出来事を開く）。進んだ日のほかの日付は、段階の下に出さない。進んだ日の上の名前は、いつも段階そのものの名前。
+ * 段階の線。着いた段階（lib/updates.ts の matterStage の reached まで）のうち、日付のある記録（その段階に置いた出来事）のある段階は塗りの点で、
+ * その段階に進んだ日（その段階に置いた出来事のうち、いちばん古いものの日。押すと、その出来事を開く）。記録の無い段階は、済みの形にせず、
+ * 点線の輪と「記録なし」（components/UpdateBits.tsx の stepForm）。進んだ日のほかの日付は、段階の下に出さない。進んだ日の上の名前は、いつも段階そのものの名前。
  * いま立っている段階には、どの画面とも同じ、いまの段階のことば（「政府案を編成中」「参議院で審議中」）。ことばが段階の名前とちがい、
  * その段階に進んだ日があるとき（matterStage の apart：「国会審議」に進んだのは衆議院に提出した日で、「参議院で審議中」になった日ではない）は、
  * 段階の名前と進んだ日の下に、区切りの線を置いて、ことばを分けて出す。着いた段階の先で動きのある段階
  * （進めている段階）は、半分の塗りの点と点線でつなぎ、着いた段階とは分けて描く。いま立っている段階のいちばん新しい動きは「最新」と書き添える。
  * 次の節目の段階には分かる時期、まだ決まっていないことは、それが決まる段階の下に小さな札で出す
  * （塗りつぶし＝発表で「未定」とされている、点線＝発表に書かれていない）。
+ * 審議が止まった案件（matterStage の stopped）は、止まった段階より先の段階を、これから進む道としては描かない
+ * （前の段階とつなぐ線を引かず、点は着いていない段階と同じ、ふつうの輪。読み上げでは、その段階に進んでいないことを言う。
+ * 政策の動きの段階の線・行の段階の点と同じ形：components/UpdateBits.tsx の stoppedStep）。
  */
+/**
+ * 段階の線の、段階に進んだ日のボタンの読み上げ（「「国会に提出」の段階に進んだ日（6月3日（水））の内容を見る」）。
+ * 段階の名前は、かぎかっこに入れて「…の段階」と言う（名前が「国会に提出」のような句でも、「概算要求」のような名詞でも、同じ形で読める）
+ */
+const reachLabel = (step: string, day: string): string => `「${step}」の段階に進んだ日（${day}）の内容を見る`;
+
 function StageTrack(props: { m: Matter; seen: string; today: string; onEvent: (i: number) => void; onOpen: () => void }) {
   const { m, seen, today } = props;
   const { model } = useApp();
   const st = matterStage(m, model.upById);
   if (!st) return null;
-  const nextAt = m.next ? m.next.at : -1;
+  // 審議が止まった案件には、次の節目の印を付けない（次の節目の欄の代わりの「審議の状況」の欄も、止まった記録だけを言う）
+  const nextAt = m.next && !st.stopped ? m.next.at : -1;
   const open = m.open ?? [];
   /** 出来事の日付のボタン（押す前に出る文は出来事の文。AIが書いた動きから作った文なら、これまでの経過の行の札と同じく、前に［AI要約］） */
   const dateButton = (idx: number, name: string, latest: boolean) => {
@@ -775,11 +806,11 @@ function StageTrack(props: { m: Matter; seen: string; today: string; onEvent: (i
         className={latest ? 'tk-d tk-b tk-new' : 'tk-d tk-b'}
         type="button"
         title={`${aiWritten(e.updateId ? model.upById.get(e.updateId) : null) ? AI_MARK_TEXT : ''}${e.text}`}
-        aria-label={latest ? `いちばん新しい動き（${eventDateLabel(e.date, today)}）の内容を見る` : `${name}に進んだ日（${eventDateLabel(e.date, today)}）の内容を見る`}
+        aria-label={latest ? `いちばん新しい動き（${eventDateLabel(e.date, today)}）の内容を見る` : reachLabel(name, eventDateLabel(e.date, today))}
         onClick={() => props.onEvent(idx)}
       >
         {latest && <span className="tk-lt">最新</span>}
-        <time dateTime={e.date}>{trackDate(e.date)}</time>
+        <time dateTime={e.date}>{trackDate(e.date, today)}</time>
         {isFreshEvent(e, model.watchIndex, seen) && <NewPill />}
       </button>
     );
@@ -794,22 +825,27 @@ function StageTrack(props: { m: Matter; seen: string; today: string; onEvent: (i
         const step = stepLabel(x);
         const name = here && !st.apart ? st.word : step;
         const reached = st.reachedOn[i];
+        // 審議が止まった案件の、止まった段階より先の段階：これから進む道としては描かない（前の段階とつなぐ線を引かず、点は着いていない段階と同じ、ふつうの輪。
+        // 政策の動きの段階の線・行の段階の点と同じ形：components/UpdateBits.tsx の stoppedStep。styles.css の .life）
+        const past = stoppedStep(st, i);
+        // 段階の形（済み・記録なし・いまの段階・進めている段階・止まった先）は、政策の動きの段階の線・行の段階の点と同じ決まり（components/UpdateBits.tsx の stepForm）。
+        // いまの段階より前でも、日付のある記録（その段階に置いた出来事）の無い段階は、済みの形にせず、記録なしの形と「記録なし」のことば
+        const form = stepForm(st, i);
         return (
-          <li
-            key={i}
-            className={i < st.reached || (i === st.reached && !here) ? 'done' : here ? (going ? 'now go' : 'now') : undefined}
-            aria-current={here ? 'step' : undefined}
-          >
+          <li key={i} className={LINE_CLASS[form]} aria-current={here ? 'step' : undefined}>
             {/* 受付の、きょうの状態は、案件の上の印。折れるのは句の切れ目だけ（Phrases）。読み上げの一言は、名前の外に置く（名前の折れ方に入れない） */}
             <span className="tk-l">
               <Phrases text={name} />
             </span>
             {going && <span className="sr">（まだ着いていません。進めているところです）</span>}
+            {past && <span className="sr">{past.sr}</span>}
             {/* 進んだ日は、段階そのものの名前で言う（いまの段階のことばの日ではない） */}
             {reached && dateButton(reached.idx, step, false)}
+            {form === 'nr' && <span className="tk-d tk-unrec">{UNRECORDED_MARK}</span>}
             {here && st.apart && (
               <>
-                <span className="sr">いまは</span>
+                {/* 審議が止まった案件のことばは、止まったことを記録した出来事（「衆議院で否決」）。この段階で起きたこととして読む */}
+                <span className="sr">{st.stopped ? 'この段階で' : 'いまは'}</span>
                 <span className="tk-w">
                   <Phrases text={st.word} />
                 </span>
@@ -1027,7 +1063,8 @@ function Stands(props: { sum: WatchSummary; examples: { phrase: string; cond: Co
     [draft, draftHits, grants, model, today]
   );
   const placeholder = props.examples[0]?.phrase ?? exampleConditions(model.watchIndex, today, model.themeName, undefined, [], 1)[0]?.phrase ?? 'AIの補助金';
-  const checked = dateTimeLabel(model.watchIndex.checkedAt);
+  // 集めた日時と、その古さ（どの画面でも同じ形：lib/dates.ts の collectedText）
+  const checked = collectedText(model.watchIndex.checkedAt, today);
 
   // 下書きができたら「保存する」へ、条件をはずしたら残りの条件（無ければ「やめる」）へ、フォーカスを移す
   useEffect(() => {
@@ -1325,7 +1362,7 @@ function HitRow({ h, fresh }: { h: Hit; fresh: boolean }) {
         {c.end && c.end >= today && (
           <span>
             {'締切 '}
-            <span className="w-nw">{dayLabel(c.end, today)}</span>
+            <span className="w-nw">{dayText(c.end, today)}</span>
           </span>
         )}
         {c.amount && <span>{c.amount}</span>}
@@ -1380,7 +1417,7 @@ function Deadlines({ tiles, today }: { tiles: DeadlineTile[]; today: string }) {
 /**
  * 締切より前に済ませる手順の期限の札（制度のカードの .fd-cut と同じ形）。日付と「あと何日」は、途中で折り返さない。
  * 締切の札では大きな数があと何日かを言うので、日だけ（「…の発行依頼 12月4日（金）まで」）。
- * 待ち受けの行では、制度のカードの札と同じことば（「…の発行依頼 あと1日（12月4日まで）」）
+ * 待ち受けの行では、制度のカードの札と同じことば（「…の発行依頼 あと1日・12月4日（金）まで」。日付は lib/dates.ts の dayText）
  */
 function StepChip({ step, today, near, withLeft = false }: { step: { what: string; date: string; left: number }; today: string; near: boolean; withLeft?: boolean }) {
   return (
@@ -1391,7 +1428,7 @@ function StepChip({ step, today, near, withLeft = false }: { step: { what: strin
         {withLeft ? (
           <>
             <b className="w-nw">{step.left === 0 ? 'きょうまで' : `あと${step.left}日`}</b>
-            <span className="w-nw">{`（${dayOnly(step.date)}まで）`}</span>
+            <span className="w-nw">{`・${dayText(step.date, today)}まで`}</span>
           </>
         ) : (
           <span className="w-nw">
@@ -1461,13 +1498,8 @@ function DeadlineRow({ d, today }: { d: DeadlineTile; today: string }) {
         <p className="w-row-m">
           <span>
             {'締切 '}
-            <span className="w-nw">{eventDateLabel(d.end, today)}</span>
-            {d.time && (
-              <>
-                {' '}
-                <span className="w-nw">{d.time}</span>
-              </>
-            )}
+            {/* 日付と時刻は、間をあけずに（「12月15日（火）17時」。lib/watch.ts の endLabel と同じ形） */}
+            <span className="w-nw">{endLabel(d, today)}</span>
           </span>
           {c?.amount && <span>{c.amount}</span>}
           {c?.url && <SrcLink link={{ name: c.urlName || '公式のページ', url: c.url }} />}

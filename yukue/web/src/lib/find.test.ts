@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { program, programs } from '../test/fixtures.ts';
 import type { Program } from '../types.ts';
-import { askFields, cardChecks, CARD_TICKS, cutNextText, cutoffOf, deadlineTime, dueOf, fieldLabel, fullDate, isCutPast, isOpenNow, isOver, LEVELS, levelCounts, namesDate, orderMatches, programsFor, shortDate, statusLine, statusWord } from './find.ts';
+import { askFields, cardChecks, CARD_TICKS, cutNextText, cutoffOf, deadlineTime, dueOf, fieldLabel, isCutPast, isOpenNow, isOver, LEVELS, levelCounts, namesDate, orderMatches, programsFor, statusLine, statusWord } from './find.ts';
 import { matchPrograms, type Match, type ProgramMatch } from './match.ts';
 import { PF0, type Profile } from './profile.ts';
+import { dayText } from './dates.ts';
 
 const TODAY = '2026-12-03';
 const pf = (over: Partial<Profile>): Profile => ({ ...PF0, kids: [], aims: [], ...over });
@@ -18,10 +19,11 @@ describe('締切と受付', () => {
     expect(dueOf({ deadline: '2026-12-02' }, TODAY)).toEqual({ date: '2026-12-02', left: null, past: true });
   });
 
-  it('確かめた日は年もつけて書く', () => {
-    expect(fullDate('2026-12-02')).toBe('2026年12月2日');
-    expect(fullDate('2027-01-07')).toBe('2027年1月7日');
-    expect(fullDate('きのう')).toBe('きのう');
+  it('確かめた日は、ほかの日付と同じ形（曜日つき。きょうと年がちがえば年も：lib/dates.ts の dayText）', () => {
+    expect(dayText('2026-12-02', TODAY)).toBe('12月2日（水）');
+    expect(dayText('2027-01-07', TODAY)).toBe('2027年1月7日（木）');
+    expect(dayText('2026-12-02', '2027-01-14')).toBe('2026年12月2日（水）');
+    expect(dayText('きのう', TODAY)).toBe('きのう');
   });
 
   it('締切のない制度・読めない日付は null', () => {
@@ -217,7 +219,6 @@ describe('締切より前の手順の期限（cutoffs）と、受付の文', () 
     expect(deadlineTime({ statusText: '受付中 ・ 2026年12月14日 12時まで' })).toBe('12時');
     expect(deadlineTime({ statusText: '受付中 ・ 2026年12月25日 15時30分まで' })).toBe('15時30分');
     expect(deadlineTime({ statusText: '通年' })).toBe('');
-    expect(shortDate('2026-12-04')).toBe('12月4日');
   });
 
   it('受付の文：期限の前は、データの文のまま', () => {
@@ -230,7 +231,8 @@ describe('締切より前の手順の期限（cutoffs）と、受付の文', () 
 
   it('受付の文：期限を過ぎて締切の前は「受付中」と言わない。すでに依頼した人だけが申請できる', () => {
     for (const today of ['2026-12-05', '2026-12-15']) {
-      expect(statusLine(JIZOKU, today)).toBe('事業支援計画書（様式4）の発行依頼は12月4日で締め切られました。すでに依頼した人だけが、2026年12月15日 17時まで申請できます。');
+      // 日付は曜日つき、時刻は日のすぐあと（lib/dates.ts の dayText。かっこは重ねない）
+      expect(statusLine(JIZOKU, today)).toBe('事業支援計画書（様式4）の発行依頼は12月4日（金）で締め切られました。すでに依頼した人だけが、12月15日（火）17時まで申請できます。');
       expect(statusLine(JIZOKU, today)).not.toContain('受付中');
       expect(statusWord(JIZOKU, today)).toBe('依頼済みの人だけ');
       expect(isOpenNow(JIZOKU, today)).toBe(false);
@@ -240,12 +242,14 @@ describe('締切より前の手順の期限（cutoffs）と、受付の文', () 
 
   it('受付の文：締切を過ぎたら、データの「受付中…」の文は使わない', () => {
     for (const today of ['2026-12-16', '2027-02-01']) {
-      expect(statusLine(JIZOKU, today)).toBe('締切（2026年12月15日 17時）を過ぎました。次の受付は、公式ページで確かめてください。');
       expect(statusWord(JIZOKU, today)).toBe('締切を過ぎました');
       expect(isOpenNow(JIZOKU, today)).toBe(false);
     }
+    // 年が明けたら、年も書く
+    expect(statusLine(JIZOKU, '2026-12-16')).toBe('締切の12月15日（火）17時を過ぎました。次の受付は、公式ページで確かめてください。');
+    expect(statusLine(JIZOKU, '2027-02-01')).toBe('締切の2026年12月15日（火）17時を過ぎました。次の受付は、公式ページで確かめてください。');
     const open = program({ id: 'o', status: 'open', statusText: '受付中 ・ 12月1日まで', deadline: '2026-12-01' });
-    expect(statusLine(open, TODAY)).toBe('締切（2026年12月1日）を過ぎました。次の受付は、公式ページで確かめてください。');
+    expect(statusLine(open, TODAY)).toBe('締切の12月1日（火）を過ぎました。次の受付は、公式ページで確かめてください。');
     // 受付が終わった制度は、データの文のまま（「受付は終わりました」）
     const closed = program({ id: 'c', status: 'closed', statusText: '2026年度の受付は終わりました', deadline: '2026-12-01' });
     expect(statusLine(closed, TODAY)).toBe('2026年度の受付は終わりました');
@@ -264,11 +268,11 @@ describe('締切より前の手順の期限（cutoffs）と、受付の文', () 
 });
 
 describe('まだの手順の期限を、文の中で言う', () => {
-  it('期限の前は「…は12月4日まで（あと1日）」、当日は「…は、きょう（12月4日）まで」', () => {
+  it('期限の前は「…は12月4日（金）まで（あと1日）」、当日は「…は、きょう12月4日（金）まで」', () => {
     const at = (today: string) => cutoffOf(JIZOKU, today).next;
-    expect(cutNextText(at('2026-12-03')!)).toBe('事業支援計画書（様式4）の発行依頼は12月4日まで（あと1日）');
-    expect(cutNextText(at('2026-11-20')!)).toBe('事業支援計画書（様式4）の発行依頼は12月4日まで（あと14日）');
-    expect(cutNextText(at('2026-12-04')!)).toBe('事業支援計画書（様式4）の発行依頼は、きょう（12月4日）まで');
+    expect(cutNextText(at('2026-12-03')!, '2026-12-03')).toBe('事業支援計画書（様式4）の発行依頼は12月4日（金）まで（あと1日）');
+    expect(cutNextText(at('2026-11-20')!, '2026-11-20')).toBe('事業支援計画書（様式4）の発行依頼は12月4日（金）まで（あと14日）');
+    expect(cutNextText(at('2026-12-04')!, '2026-12-04')).toBe('事業支援計画書（様式4）の発行依頼は、きょう12月4日（金）まで');
     expect(at('2026-12-05')).toBeNull();
   });
 

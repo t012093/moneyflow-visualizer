@@ -4,7 +4,7 @@ import { POOL_ID } from '../lib/flowModel.ts';
 import { readCond } from '../lib/watch.ts';
 import { fakeStorage, jgrant, makeModel, matter, program, update } from '../test/fixtures.ts';
 import { DATA_FILES } from '../data/load.ts';
-import { AppStore, applyProgramOf, currentFlow, findModeOf, viewFromHash, type Env } from './store.ts';
+import { AppStore, applyProgramOf, currentFlow, findModeOf, pointedUpdateId, viewFromHash, type Env } from './store.ts';
 
 function setup(opts: { hash?: string; overlay?: boolean; updates?: ReturnType<typeof update>[] } = {}) {
   const env = {
@@ -131,35 +131,56 @@ describe('お金の流れ', () => {
 
 describe('政策の動き', () => {
   const many = [
-    ...Array.from({ length: 150 }, (_, i) => update({ id: `u${i}`, date: '2026-11-24', importance: 200 - i })),
+    ...Array.from({ length: 150 }, (_, i) => update({ id: `u${i}`, date: '2026-11-24', importance: 200 - i, type: i % 2 ? 'law' : 'news' })),
     update({ id: 'noise', date: '2026-11-23', noise: true })
   ];
 
-  it('1件を開くと、絞り込みを外し、その件が出るところまで件数をふやす', () => {
-    const { store } = setup({ updates: many });
+  /** 履歴に積んだアドレス（pushed）と、積まずに書きかえたアドレス（replaced）を覚える */
+  function track(hash = 'updates') {
+    const s = setup({ updates: many, hash });
+    const pushed: string[] = [];
+    const replaced: string[] = [];
+    Object.assign(s.env, {
+      writeHash(path: string) {
+        s.env.hash = path;
+        pushed.push(path);
+      },
+      replaceHash(path: string) {
+        s.env.hash = path;
+        replaced.push(path);
+      }
+    });
+    return { ...s, pushed, replaced };
+  }
+
+  it('1件を開くと、絞り込みを外し、その件を「この動き」に開いて見せる。一覧は最初の60件から（うしろのほうまで描かない）', () => {
+    const { store, model } = setup({ updates: many });
     store.setUpType('law');
     store.setUpQuery('なにか');
     expect(store.getState().upLimit).toBe(PAGE_SIZE);
     store.openUpdate('u130');
     expect(store.getState()).toMatchObject({
       view: 'updates',
+      arg: 'u130',
       upType: 'all',
       upTheme: 'all',
       upQuery: '',
       upAll: false,
       openUp: 'u130',
-      upLimit: PAGE_SIZE * 3
+      upLimit: PAGE_SIZE
     });
+    expect(pointedUpdateId(model, store.getState())).toBe('u130');
     expect(store.getState().reveal).toMatchObject({ kind: 'up', id: 'u130' });
     const n = store.getState().reveal!.n;
     store.openUpdate('u130');
     expect(store.getState().reveal!.n).toBe(n + 1);
   });
 
-  it('ふだん外している発表を開くときは、「すべての発表を表示」にする', () => {
-    const { store } = setup({ updates: many });
+  it('ふだん外している発表を開いても、一覧はふだんのまま（その発表は「この動き」の節に出す）', () => {
+    const { store, model } = setup({ updates: many });
     store.openUpdate('noise');
-    expect(store.getState()).toMatchObject({ upAll: true, openUp: 'noise', upLimit: PAGE_SIZE * 3 });
+    expect(store.getState()).toMatchObject({ upAll: false, openUp: 'noise', upLimit: PAGE_SIZE });
+    expect(pointedUpdateId(model, store.getState())).toBe('noise');
   });
 
   it('絞り込みを変えると、件数は最初の60件に戻る', () => {
@@ -173,6 +194,109 @@ describe('政策の動き', () => {
     store.toggleUp('u1');
     store.toggleUp('u1');
     expect(store.getState().openUp).toBeNull();
+  });
+
+  it('押してえらんだ条件（種類・分野・すべての発表・条件を外す）は、アドレスに書いて履歴に積む', () => {
+    const { store, env, pushed, replaced } = track();
+    store.setUpType('law');
+    expect(env.hash).toBe('updates/type=law');
+    store.setUpTheme('social');
+    expect(env.hash).toBe('updates/type=law&theme=social');
+    store.setUpAll(true);
+    expect(env.hash).toBe('updates/type=law&theme=social&all=1');
+    store.setUpType('all');
+    expect(env.hash).toBe('updates/theme=social&all=1');
+    store.clearUpConds();
+    expect(env.hash).toBe('updates/all=1');
+    store.setUpAll(false);
+    expect(env.hash).toBe('updates');
+    expect(pushed).toEqual(['updates/type=law', 'updates/type=law&theme=social', 'updates/type=law&theme=social&all=1', 'updates/theme=social&all=1', 'updates/all=1', 'updates']);
+    expect(replaced).toEqual([]);
+    // ホームのテーマ・AIの答えの「政策の動きを見る」も、条件の形のアドレス
+    store.go('home');
+    store.showUpdates('law', 'social');
+    expect(env.hash).toBe('updates/type=law&theme=social');
+  });
+
+  it('打ったことばと、一覧のカードの開け閉めは、履歴を積まずに書きかえる。ことばの「×」は、えらんで外すので積む', () => {
+    const { store, env, pushed, replaced } = track();
+    const q = 'q=' + encodeURIComponent('子育て');
+    store.setUpQuery('子育て');
+    expect(env.hash).toBe('updates/' + q);
+    store.toggleUp('u3');
+    expect(env.hash).toBe(`updates/${q}&open=u3`);
+    store.toggleUp('u3');
+    expect(env.hash).toBe('updates/' + q);
+    // 空白だけのことばは書かない
+    store.setUpQuery('  ');
+    expect(env.hash).toBe('updates');
+    store.setUpQuery('子育て');
+    store.clearUpQuery();
+    expect(env.hash).toBe('updates');
+    expect(replaced).toEqual(['updates/' + q, `updates/${q}&open=u3`, 'updates/' + q, 'updates', 'updates/' + q]);
+    expect(pushed).toEqual(['updates']);
+    expect(store.getState()).toMatchObject({ upQuery: '', openUp: null });
+  });
+
+  it('アドレスの条件で来ると、同じ条件と開いている動きになる（読み直し・共有・「戻る」「進む」）', () => {
+    const { store, model } = setup({ updates: many, hash: 'updates/type=law&theme=social&q=%E5%AD%90&all=1&open=u5' });
+    expect(store.getState()).toMatchObject({ view: 'updates', upType: 'law', upTheme: 'social', upQuery: '子', upAll: true, openUp: 'u5', upLimit: PAGE_SIZE });
+    expect(pointedUpdateId(model, store.getState())).toBeNull();
+    store.show('#updates');
+    expect(store.getState()).toMatchObject({ upType: 'all', upTheme: 'all', upQuery: '', upAll: false, openUp: null, upLimit: PAGE_SIZE });
+    // 開いている動きが一覧のうしろのほうなら、そこまで出して、そこまで動かす（法律だけの一覧で、u131 は66件目）
+    store.show('#updates/type=law&open=u131');
+    expect(store.getState()).toMatchObject({ upType: 'law', openUp: 'u131', upLimit: PAGE_SIZE * 2 });
+    expect(store.getState().reveal).toMatchObject({ kind: 'up', id: 'u131' });
+    // 知らない種類・分野は外す。知らない動きは開かない（画面が「いまの一覧にありません」の1行）
+    store.show('#updates/type=zzz&theme=yyy&open=nothing');
+    expect(store.getState()).toMatchObject({ upType: 'all', upTheme: 'all', openUp: 'nothing' });
+  });
+
+  it('画面だけのアドレス（#updates）で開くと、前の絞り込みを残さない（AIの答えの「政策の動き」の画面を開く操作も）', () => {
+    const { store, env } = track();
+    store.setUpType('law');
+    store.setUpQuery('子育て');
+    store.toggleUp('u1');
+    store.go('home');
+    store.go('updates');
+    expect(env.hash).toBe('updates');
+    expect(store.getState()).toMatchObject({ upType: 'all', upTheme: 'all', upQuery: '', upAll: false, openUp: null, upLimit: PAGE_SIZE });
+  });
+
+  it('1件を指す形から、一覧のカードを開いたり条件を変えたりすると、条件の形になる（「この動き」の節は消える）', () => {
+    const { store, env, model, pushed, replaced } = track('updates/u130');
+    expect(pointedUpdateId(model, store.getState())).toBe('u130');
+    // 節のカードの開け閉めは、アドレスを変えない
+    store.toggleHere('u130');
+    expect(store.getState().openUp).toBeNull();
+    store.toggleHere('u130');
+    expect(store.getState().openUp).toBe('u130');
+    expect(env.hash).toBe('updates/u130');
+    // 一覧のカードを押すと、そのカードを開く（節で開いていた動きでも、一覧のほうで開く）
+    store.toggleUp('u2');
+    expect(env.hash).toBe('updates/open=u2');
+    expect(store.getState().openUp).toBe('u2');
+    expect(pointedUpdateId(model, store.getState())).toBeNull();
+    expect(replaced).toEqual(['updates/open=u2']);
+    store.show('#updates/u130');
+    store.setUpType('law');
+    expect(env.hash).toBe('updates/type=law');
+    expect(pushed).toEqual(['updates/type=law']);
+    expect(pointedUpdateId(model, store.getState())).toBeNull();
+    // 打ったことば・「すべての発表」でも、節で開いていた動きは持ち越さない（アドレスに open= が付かない）
+    store.show('#updates/u130');
+    store.setUpQuery('子');
+    expect(env.hash).toBe('updates/q=%E5%AD%90');
+    expect(store.getState().openUp).toBeNull();
+    store.show('#updates/u130');
+    store.setUpAll(true);
+    expect(env.hash).toBe('updates/all=1');
+    expect(store.getState().openUp).toBeNull();
+    // 条件の形では、開いているカードは、条件を足しても開いたまま（一覧に残れば）
+    store.toggleUp('u2');
+    store.setUpAll(false);
+    expect(env.hash).toBe('updates/open=u2');
   });
 });
 
@@ -237,9 +361,9 @@ describe('制度をさがす・申請の準備', () => {
     store.setCheck('jidou', 'id', true);
     store.setStep('jidou', 9);
     expect(store.getState().apps.jidou).toMatchObject({ step: 3, checks: { id: true } });
-    // 提出した日は、日本時間の日付（UTC では 11月24日 22時）
+    // 提出した日は、日本時間の日付（UTC では 11月24日 22時）。日付のまま残し、画面で日付の決まりの形に書く（lib/apply.ts の doneText）
     store.setDone('jidou', true);
-    expect(store.getState().apps.jidou?.done).toBe('11月25日');
+    expect(store.getState().apps.jidou?.done).toBe('2026-11-25');
     store.setDone('jidou', false);
     expect(store.getState().apps.jidou?.done).toBe('');
     // 下書きの質問がない制度では、下書きは作らない
@@ -603,6 +727,8 @@ describe('開いたままのタブで日付が変わる（checkDay）', () => {
     const { store, t } = tab();
     store.openUpdate('pc:1');
     store.setUpQuery('意見');
+    // ことばを打つと、1件を指す形（「この動き」の節）から条件の形になり、節で開いていた動きは持ち越さない。一覧のほうで開き直す
+    store.toggleUp('pc:1');
     store.setJgQuery('省エネ');
     store.toggleDeadline('jg:j1');
     const before = store.watchSummary();

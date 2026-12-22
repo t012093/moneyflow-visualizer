@@ -397,11 +397,11 @@ describe('同じブラウザーの、ほかのタブとそろえる', () => {
       // B は下書きの段階で q1 を打っている（知らせは届いていない）
       expect(b.st().apps.dr?.step).toBe(2);
       expect(b.store.setAnswer('dr', 'q1', '店の説明ですこ')).toBe(true);
-      expect(b.st().apps.dr).toMatchObject({ q1: '店の説明ですこ', q2: 'A が書いた、やりたいこと', step: 2, done: '12月3日' });
+      expect(b.st().apps.dr).toMatchObject({ q1: '店の説明ですこ', q2: 'A が書いた、やりたいこと', step: 2, done: '2026-12-03' });
       expect(b.st().stale).toBe(0);
       // 続けて打った字も、どれも落ちない
       expect(b.store.setAnswer('dr', 'q1', '店の説明ですこんにちは')).toBe(true);
-      expect(apps().dr).toMatchObject({ q1: '店の説明ですこんにちは', q2: 'A が書いた、やりたいこと', step: 2, done: '12月3日' });
+      expect(apps().dr).toMatchObject({ q1: '店の説明ですこんにちは', q2: 'A が書いた、やりたいこと', step: 2, done: '2026-12-03' });
       // 下書きの欄も同じ
       a.send('apps');
       a.store.setStep('dr', 0);

@@ -34,7 +34,7 @@ function setup(): string {
   writeFileSync(join(dir, 'updates/curated.json'), JSON.stringify({ generatedAt: '', items: [vat] } satisfies UpdatesFile));
   // 前回までの項目は、いまの分類の規則が付けるとおりの種類と重要度にしておく（collect は毎回、規則を当て直す）
   const a = item({ id: 'mof:a', title: '令和8年度補正予算（第2号）の概要', importance: 72 });
-  const b = item({ id: 'mof:b', title: '財務局の窓口の受付時間について', type: 'news', importance: 30 });
+  const b = item({ id: 'mof:b', title: '財務局の窓口の受付時間について', type: 'news', theme: 'other', importance: 30 });
   writeFileSync(join(dir, 'updates/latest.json'), JSON.stringify({ generatedAt: '', items: [vat, a, b] } satisfies UpdatesFile));
   writeFileSync(join(dir, 'matters/curated.json'), JSON.stringify({ items: [{ id: 'm:x', title: '案件', type: 'budget', theme: 'whole', steps: ['a', 'b'], cur: 0, links: [], match: { any: ['^令和8年度補正予算（第2号）'] } }] }));
   return dir;
@@ -57,7 +57,10 @@ test('collect：議案を集め、資料を付け、人が書いた法案の動�
   const by = new Map(latest.items.map(i => [i.id, i] as const));
   assert.deepEqual(by.get('mof:a')!.docs, [{ title: '概要', url: 'https://www.mof.go.jp/gaiyo.pdf', kind: 'pdf' }]);
   assert.equal(by.get('mof:b')!.docsChecked, undefined, '重要度の低い項目は読まない');
-  assert.deepEqual([by.get('curated:vat')!.title, by.get('curated:vat')!.stage?.label], ['人が書いた題', '参議院で審議中'], '文はそのまま、段階は実際の経過に');
+  // 人が書いた段階（要望）は、法案の実際の経過（国会審議の段階の「参議院で審議中」）より前のまま：写しは法案の題と説明にし、段階は実際の経過に（store.ts の liveHand）
+  const bill = JSON.parse(readFileSync(join(dir, 'state/gian.json'), 'utf8'))['gian:kaku-222-1'].item as UpdateItem;
+  assert.deepEqual([by.get('curated:vat')!.title, by.get('curated:vat')!.summary, by.get('curated:vat')!.stage?.label, by.get('curated:vat')!.sourceId], [bill.title, bill.summary, '参議院で審議中', 'curated'], '人が書いた段階が前のままなので、文は法案の集めたもの。段階は実際の経過に');
+  assert.match(bill.title, /^租税及び社会保険料による負担の軽減のための飲食料品に係る/);
   assert.equal(by.get('gian:kaku-222-1'), undefined, '法案そのものは一覧に出さない');
   const gian = JSON.parse(readFileSync(join(dir, 'state/gian.json'), 'utf8')) as Record<string, BillState>;
   assert.equal(gian['gian:kaku-222-1'].item?.id, 'gian:kaku-222-1', '隠れた法案の項目を、次の実行のために残す');
@@ -98,7 +101,7 @@ test('collect：前回までの一覧にも、いまの分類の規則を当て�
   assert.match(r.stdout, /○ 前回までの一覧に規則を当て直し: 2件を直し、1件を外しました/);
   const by = new Map((JSON.parse(readFileSync(join(dir, 'updates/latest.json'), 'utf8')) as UpdatesFile).items.map(i => [i.id, i] as const));
   assert.deepEqual([by.get('mof:c')!.type, by.get('mof:c')!.stage], ['news', undefined]);
-  assert.deepEqual([by.get('jgrants:a0W1')!.title, by.get('jgrants:a0W1')!.summary], ['令和6年度補正予算 商用車等の電動化促進事業', 'Jグランツに掲載された補助金です。締切は2027年2月28日です。対象地域は全国です。']);
+  assert.deepEqual([by.get('jgrants:a0W1')!.title, by.get('jgrants:a0W1')!.summary], ['令和6年度補正予算 商用車等の電動化促進事業', 'Jグランツに掲載された補助金です。締切は2027年2月28日（日）です。対象地域は全国です。']);
   assert.equal(by.has('jgrants:a0W2'), false);
   const archive = readFileSync(join(dir, `updates/archive/${today.slice(0, 7)}.json`), 'utf8');
   assert.match(archive, /Jグランツに掲載された補助金です。/, '当て直した項目は、保管用ファイルにも最後の姿で書く');

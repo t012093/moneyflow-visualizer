@@ -20,6 +20,7 @@ import { FileNote, LOAD_FAILED } from '../components/FileNote.tsx';
 import { Ic, type IconName } from '../components/Icons.tsx';
 import { focusAdded } from '../components/viewFocus.ts';
 import { AiTag, KeepDates, StageMark } from '../components/UpdateBits.tsx';
+import { SecHead } from '../components/RsBits.tsx';
 import { fileUnsure } from '../data/fileState.ts';
 import { LongWaitNote, bigDataWait } from '../components/LongWait.tsx';
 import { loadCatalog, loadRsIndex, loadRsPayees, useLazy, type Lazy } from '../data/lazy.ts';
@@ -69,6 +70,7 @@ import {
   type WaitBlock
 } from '../lib/search/view.ts';
 import { markTerms, tidyText } from '../lib/text.ts';
+import { fyFull } from '../lib/dates.ts';
 import { isHttps } from '../lib/updates.ts';
 import { useApp, useUi } from '../state/context.ts';
 import { routeHref } from '../state/route.ts';
@@ -431,7 +433,8 @@ function Landing(props: {
     matters: '国会の議案と、予算などの節目',
     programs: programsWhat(model.programs.length, openGrants, count.programs ?? model.programs.length + openGrants, grants),
     budget: `${model.fy.label}の${model.fy.kind}の、財源・使いみち・内訳`,
-    projects: files.index ? `行政事業レビュー（${files.index.sheetYear}年度のシート）` : '行政事業レビューの事業',
+    // シートの年度は、事業と支出先の画面の札と同じ形（「令和8年度（2026年度）のシート」：lib/dates.ts の fyFull）
+    projects: files.index ? `行政事業レビューの${fyFull(files.index.sheetYear)}のシート` : '行政事業レビューの事業',
     payees: '事業のお金を受け取った法人',
     // 狭いタイルでも「e-／Gov」「ポータ／ル」と切らず、ことばの切れ目で折り返す
     datasets: (
@@ -474,10 +477,8 @@ function Landing(props: {
       )}
 
       <section aria-labelledby="sx-what">
-        <h2 className="sec-h" id="sx-what">
-          ここでまとめてさがせるもの
-          <small>いまの件数</small>
-        </h2>
+        {/* 見出しの名前は題だけ（「いまの件数」は、見出しの横に小さく。事業と支出先の節の見出しと同じ SecHead） */}
+        <SecHead id="sx-what" title="ここでまとめてさがせるもの" note="いまの件数" />
         <ul className="sx-kinds">
           {SEARCH_KINDS.map(k => (
             <li key={k}>

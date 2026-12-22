@@ -2,7 +2,7 @@ import { z } from 'zod';
 import type { ActionLabelRule, ChatAction, ChatActionKind, ChatViewId } from '../../shared/chat.ts';
 import type { CatalogItem, JGrant, Matter, RsProject, RsProjectLite, SourceLink, ThemeId, UpdateItem } from '../../shared/types.ts';
 import { looselyIncludes, ministryName, type Budget, type BudgetEntry, type DataStore, type Indexed, type Prog, type RsIdx } from './data.ts';
-import { addDays, amountText, capLimit, choOf, clip, dedupeSources, fmtYen, looserTerms, norm, pct, perPerson, score, terms, YMD_RE, type Amountish } from './text.ts';
+import { addDays, amountText, calendarWhenText, capLimit, choOf, clip, dayText, dedupeSources, fmtYen, looserTerms, norm, pct, perPerson, score, terms, YMD_RE, type Amountish } from './text.ts';
 
 /**
  * データを調べる道具。MCPサーバーと「AIに聞く」の両方が、この定義をそのまま使う。
@@ -465,27 +465,95 @@ function stageFields(u: UpdateItem, today: string): Record<string, string | numb
 }
 
 /**
+ * 審議が止まった（もう動かない）法案の審議状況のことば（撤回・審議未了・否決・廃案・本院議了・参議院議了・議決不要。閉会中審査は入れない）。
+ * 収集システム（collector/src/derive/matters.ts の STOPPED）・画面（web/src/lib/updates.ts の STOPPED）と同じ並び（そろっていることはテストで確かめる）
+ */
+export const STOPPED = /撤回|未了|否決|廃案|本院議了|参議院議了|議決不要/;
+
+type MatterStopNow = { label: string; event: Matter['events'][number] | null };
+
+/**
+ * 審議が止まった案件なら、止まった状態のことば（label）と、止まったことを記録した出来事（event：文に止まったことばのある、いちばん新しい出来事）。
+ * ことばは、収集システムが付けた止まった印（Matter.stop。一覧の審議状況「参議院議了」）。印が無ければ、国会の議案の案件と同じIDの動きの
+ * 段階の呼び名（収集システムが印を付けるのと同じ、一覧の審議状況）。それも無い前のファイルでは、いちばん新しい出来事の文の中のことば
+ * （画面の matterStop と同じ）。動いている案件は null
+ */
+function matterStop(data: DataStore, m: Matter): MatterStopNow | null {
+  const byNewest = m.events.map((e, idx) => ({ e, idx })).sort((a, b) => (a.e.date < b.e.date ? 1 : a.e.date > b.e.date ? -1 : b.idx - a.idx));
+  const recorded = byNewest.find(({ e }) => STOPPED.test(e.text))?.e ?? null;
+  const mark = m.stop?.trim();
+  if (mark) return { label: mark, event: recorded };
+  const own = m.origin === 'bill' ? data.updates()?.byId.get(m.id)?.stage?.label.trim() : undefined;
+  if (own && STOPPED.test(own)) return { label: own, event: recorded };
+  const top = byNewest[0];
+  const hit = top ? STOPPED.exec(top.e.text) : null;
+  return top && hit ? { label: hit[0], event: top.e } : null;
+}
+
+/** 審議が止まった案件の返し方：審議状況のことばと、止まったことを記録した出来事。この先のことは言わない（記録に無い） */
+const stoppedOut = (s: MatterStopNow) => ({
+  status: s.label,
+  ...(s.event ? { date: s.event.date, event: s.event.text } : {}),
+  note: `審議が止まった法案です（審議状況「${s.label}」）。記録にあるのはここまでで、次の段階や時期は、記録からは言えません。`
+});
+
+/**
+ * 成立した法律の公布を閣議で決めたことの出来事の文。収集システム（collector/src/sources/shugiin.ts の CABINET_PROMULGATION）が、
+ * 首相官邸の閣議案件の欄から、成立の段階に置いて加える。画面（web/src/lib/updates.ts の CABINET_PROMULGATION）と同じ文
+ * （そろっていることはテストで確かめる）。成立のあとに起きたことで、成立した日でも、公布の日でもない
+ */
+export const CABINET_PROMULGATION = '閣議で公布を決定';
+
+/** 出来事が、置いた段階に着いたことの記録か（画面の marksStep と同じ）。閣議で公布を決めたことは、成立の段階に置くが、成立した日の記録ではない */
+const marksStep = (e: { text: string }): boolean => e.text !== CABINET_PROMULGATION;
+
+/**
  * 案件のいまの段階。画面と同じ読み方とことば（web/src/lib/updates.ts の matterStage）：cur は、着いた段階のうち、いちばん先のもの。
  * cur より先の段階に出来事があれば、そのうちいちばん先の段階へ向けて進めているところ（toward。まだ着いていない）。
  * ことば（word）は、立っている段階の、案件の動き（案件と同じIDの動きと、ひも付いた動き）の段階の呼び名のうち、いちばん新しいもの
- * （「政府案を編成中」「参議院で審議中」）。無ければ段階の名前で、進めている段階なら「…に向けて進行中」（着いたように読ませない）
+ * （「政府案を編成中」「参議院で審議中」）。無ければ段階の名前で、進めている段階なら「…に向けて進行中」（着いたように読ませない）。
+ * 審議が止まった案件（stop：matterStop）は、先の段階へ進めているところとしては読まず、止まった段階のことばは、止まったことを記録した出来事の文
+ * （「参議院で否決」。審議状況の「参議院議了」は stop で返す）。
+ * 記録に出来事があるのに、立っている段階に着いたことの記録（marksStep）が1つも無ければ undated（一覧では「成立」なのに、成立させた議決の日が
+ * 記録に無い法案。成立の段階に、閣議で公布を決めたことしか無い法案も同じ。画面の matterStage の undated と同じ）。
+ * そのとき updatedAt は、ほかの出来事（ほかの段階の出来事や、閣議で公布を決めた日）の日で、いまの段階の日ではない（undatedNote で言う）
  */
-function matterNow(data: DataStore, m: Matter): { word: string | null; reached: number; toward: number | null } {
+function matterNow(data: DataStore, m: Matter): { word: string | null; reached: number; toward: number | null; stop: MatterStopNow | null; undated: boolean; reachedOn: string | null } {
   const n = m.steps.length;
-  if (!n) return { word: null, reached: 0, toward: null };
+  if (!n) return { word: null, reached: 0, toward: null, stop: null, undated: false, reachedOn: null };
   const reached = Math.min(n - 1, Math.max(0, Math.round(Number.isFinite(m.cur) ? m.cur : 0)));
-  const ahead = m.events.filter(e => Number.isInteger(e.at) && e.at > reached && e.at < n).map(e => e.at);
+  const stop = matterStop(data, m);
+  const ahead = stop ? [] : m.events.filter(e => Number.isInteger(e.at) && e.at > reached && e.at < n).map(e => e.at);
   const toward = ahead.length ? Math.max(...ahead) : null;
   const at = toward ?? reached;
   const up = data.updates();
+  // 動きの段階は、名前で引く（議員が提出した法案のように、案件の段階の並びを置き直したあとも、前の並びのままの動きの呼び名を引けるように）
   const own = [m.id, ...m.updateIds]
     .map(id => up?.byId.get(id))
-    .filter((u): u is UpdateItem => !!u?.stage && u.stage.index === at && u.stage.steps[at] === m.steps[at])
+    .filter((u): u is UpdateItem => !!u?.stage && u.stage.steps[u.stage.index] === m.steps[at])
     .sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0))[0];
   const step = stepName(m.steps[at]) ?? '';
-  const label = own?.stage ? (stepName(own.stage.label.trim() || step) ?? step) : step;
-  return { word: toward != null && label === step ? `${step}に向けて進行中` : label, reached, toward };
+  const label = stop?.event && stop.event.at === at ? stop.event.text : own?.stage ? (stepName(own.stage.label.trim() || step) ?? step) : step;
+  const undated = m.events.length > 0 && !m.events.some(e => e.at === at && marksStep(e));
+  // いまの段階に着いた日：その段階に置いた、着いたことの記録（marksStep）のうち、いちばん新しい日（成立なら、成立させた議決の日）。
+  // 進めている段階（toward）には、まだ着いていないので無し
+  const reachedOn = toward == null ? (m.events.filter(e => e.at === at && marksStep(e) && e.date).map(e => e.date).sort().pop() ?? null) : null;
+  return { word: toward != null && label === step ? `${step}に向けて進行中` : label, reached, toward, stop, undated, reachedOn };
 }
+
+/** いまの段階の日付が記録に無い案件（matterNow の undated）に添える1文。updatedAt を、いまの段階の日として答えさせない */
+const undatedNote = (m: Matter, now: { reached: number; toward: number | null }): string => {
+  const step = stepName(m.steps[now.toward ?? now.reached]) ?? '';
+  return `いまの段階（${step}）の日付は、この記録にはまだありません。updatedAt は、記録にあるほかの出来事の日で、${step}の日ではありません。`;
+};
+
+/**
+ * いまの段階の日についての欄（list_matters・search の案件・get_matter で同じ）。updatedAt（いちばん新しい出来事の日）を、いまの段階の日として
+ * 読ませない：日付が記録に無ければ stageDate（そのことを言う1文）。着いた日（reachedOn）が updatedAt と違えば stageReachedOn（着いた日）。
+ * 成立した法律の updatedAt が、成立のあとに閣議で公布を決めた日になっているとき、成立した日は stageReachedOn で言う（画面の検索の行と同じ日：web の lastMarked）
+ */
+const stageDateFields = (m: Matter, now: { reached: number; toward: number | null; undated: boolean; reachedOn: string | null }): { stageDate?: string; stageReachedOn?: string } =>
+  now.undated ? { stageDate: undatedNote(m, now) } : now.reachedOn && now.reachedOn !== m.updatedAt ? { stageReachedOn: now.reachedOn } : {};
 
 /** 案件のいまの段階が公募・意見募集のとき、その段階の動き（案件と同じIDの動き、ひも付いた動き）の締切から決めた、きょうの状態 */
 function matterCall(data: DataStore, m: Matter, today: string): Omit<CallNow, 'stage'> | null {
@@ -529,7 +597,9 @@ function matterLite(data: DataStore, m: Matter, today: string) {
     ...matterCall(data, m, today),
     progress: `${now.reached + 1}/${m.steps.length}`,
     updatedAt: m.updatedAt,
-    ...(m.next ? { next: { what: m.next.what, when: m.next.when } } : {}),
+    ...stageDateFields(m, now),
+    // 審議が止まった案件は、止まった記録だけ（次の節目は言わない）
+    ...(now.stop ? { stopped: stoppedOut(now.stop) } : m.next ? { next: { what: m.next.what, when: m.next.when } } : {}),
     openPoints: m.open?.length ?? 0,
     ...(m.top ? { active: true } : {})
   };
@@ -554,12 +624,18 @@ function curatedOpen(p: Prog, today: string): boolean {
   return !cutoffState(p, today).passed;
 }
 
+/** 受付が終わった回か：この回の受付が終わった（closed）か、締切を過ぎた（画面の lib/find.ts の isOver と同じ決まり） */
+function curatedOver(p: Prog, today: string): boolean {
+  return p.status === 'closed' || (!!p.deadline && p.deadline < today);
+}
+
 /** 受付の状態の文。締切や、先に済ませる手順の期限を過ぎたら、データの「受付中…」の文は使わない */
 function curatedStatus(p: Prog, today: string): string {
   if (p.status === 'soon' || p.status === 'closed') return p.statusText;
-  if (p.deadline && p.deadline < today) return `締切（${p.deadline}）を過ぎました。次の受付は公式ページで確かめてください。`;
+  // 文の中の日付は「12月15日（火）」の形（text.ts の dayText。docs/dates.md）
+  if (p.deadline && p.deadline < today) return `締切の${dayText(p.deadline, today)}を過ぎました。次の受付は公式ページで確かめてください。`;
   const { passed } = cutoffState(p, today);
-  if (passed) return `${passed.what}は${passed.date}で締め切られました。すでに依頼した人だけが${p.deadline ? `、${p.deadline}までに` : ''}申請できます。`;
+  if (passed) return `${passed.what}は${dayText(passed.date, today)}で締め切られました。すでに依頼した人だけが${p.deadline ? `、${dayText(p.deadline, today)}までに` : ''}申請できます。`;
   return p.statusText;
 }
 
@@ -592,7 +668,9 @@ function programLite(p: Prog, today: string) {
       ? { cutoffs: p.cutoffs.map(c => ({ date: c.date, what: c.what, passed: c.date < today, ...(c.date >= today ? { daysLeft: daysBetween(today, c.date) } : {}) })) }
       : {}),
     ...(p.criteria?.length ? { criteria: p.criteria.slice(0, 4) } : {}),
-    ...(p.apply?.draft ? { draftHelp: true } : {}),
+    // 下書きのひな形がある（申請の準備に「下書き」の段階がある）。受付が終わった回には渡さない
+    // （画面も、その回には下書きの段階を出さない：lib/apply.ts の applySteps。無い下書きを約束しない）
+    ...(p.apply?.draft && !curatedOver(p, today) ? { draftHelp: true } : {}),
     checkedAt: p.checkedAt ?? null,
     link: p.link
   };
@@ -1060,8 +1138,14 @@ const getMatter = tool({
         ...(p.due ? { due: p.due } : {}),
         writtenBy: p.by === 'ai' ? 'AI' : '人'
       })),
-      ...(m.next ? { next: { what: m.next.what, when: m.next.when, stage: stepName(m.steps[m.next.at]), ...(m.next.note ? { note: m.next.note } : {}) } } : {}),
+      // 審議が止まった案件は、審議状況と止まったことを記録した出来事だけ。次の節目は返さない（記録に無い先のことを言わない）
+      ...(now.stop
+        ? { stopped: stoppedOut(now.stop) }
+        : m.next
+          ? { next: { what: m.next.what, when: m.next.when, stage: stepName(m.steps[m.next.at]), ...(m.next.note ? { note: m.next.note } : {}) } }
+          : {}),
       updatedAt: m.updatedAt,
+      ...stageDateFields(m, now),
       relatedUpdates: related,
       links: m.links,
       sources: dedupeSources([...m.links, ...m.events.flatMap(e => e.links ?? [])])
@@ -1257,7 +1341,8 @@ const getCalendar = tool({
     const n = capLimit(limit);
     const items = hits.slice(0, n).map(c => {
       const u = c.updateId ? up?.byId.get(c.updateId) : undefined;
-      return { date: c.date, when: c.when, title: c.title, note: c.note, ...(u ? { update: { id: u.id, title: u.title } } : {}) };
+      // when は、日の決まった予定なら「12月14日（月）」の形（データの「12.14 月」から書き直す）。決まっていない予定は「12月下旬」などのまま
+      return { date: c.date, when: calendarWhenText(c.date, c.when, today), title: c.title, note: c.note, ...(u ? { update: { id: u.id, title: u.title } } : {}) };
     });
     const linked = hits.slice(0, n).flatMap(c => (c.updateId ? (up?.byId.get(c.updateId)?.links.slice(0, 1) ?? []) : []));
     return { today, until, total: hits.length, limit: n, items, sources: dedupeSources(linked) };
@@ -1285,7 +1370,7 @@ const showOnScreen = tool({
     query: z.string().max(ACTION_LABEL_RULE.searchQueryMax).optional(),
     view: z.enum(SCREEN_VIEWS).optional()
   }),
-  handler: (q, { data }) => {
+  handler: (q, { data, today }) => {
     const fail = (note: string): ToolResult => ({ ok: false, note, sources: [] });
     const done = (screen: ScreenAction): ToolResult => ({ ok: true, screen, sources: [] });
     switch (q.kind) {
@@ -1302,7 +1387,10 @@ const showOnScreen = tool({
         });
       case 'apply': {
         const p = q.id ? data.program(q.id) : null;
-        return p?.apply ? done({ label: '申請の準備を開く', action: { kind: 'apply', id: p.id } }) : fail('その制度には、申請の準備の画面がありません。');
+        if (!p?.apply) return fail('その制度には、申請の準備の画面がありません。');
+        // 受付が終わった回には、申請の準備をすすめない（画面の制度のカードも、かんたん応答も、その回には申請の準備を出さない）
+        if (curatedOver(p, today)) return fail('その制度は受付が終わった回なので、申請の準備は開きません。受付の状態と公式ページを伝えてください。');
+        return done({ label: '申請の準備を開く', action: { kind: 'apply', id: p.id } });
       }
       case 'watch': {
         const mt = data.matters();

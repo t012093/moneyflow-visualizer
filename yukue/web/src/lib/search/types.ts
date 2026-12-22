@@ -52,8 +52,11 @@ export interface SearchHit {
   noYen?: string;
   /** 比べるための日付（YYYY-MM-DD） */
   date?: string;
-  /** date の意味。event：出来事の日／deadline：締切／updated：更新日 */
-  dateRole?: 'event' | 'deadline' | 'updated';
+  /**
+   * date の意味。event：出来事の日／deadline：締切／updated：更新日／
+   * last：記録のいちばん新しい出来事の日（いまの段階の日付が記録に無いとき。その段階の日として出さない：lib/updates.ts の undated）
+   */
+  dateRole?: 'event' | 'deadline' | 'updated' | 'last';
   /** 行の印（なければ出さない） */
   badge?: HitBadge;
   /**

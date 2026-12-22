@@ -13,11 +13,11 @@ import { FlowDiagram } from '../components/FlowDiagram.tsx';
 import { Ic } from '../components/Icons.tsx';
 import { ProjectsOfCats } from '../components/ProjectsOfCats.tsx';
 import { NotHereLine } from '../components/States.tsx';
-import { AiTag, KeepDates } from '../components/UpdateBits.tsx';
+import { AiTag, KeepDates, StageMark } from '../components/UpdateBits.tsx';
 import { StandThemeButton } from '../components/WatchBits.tsx';
 import { typeInfo } from '../content.ts';
 import { callProgram } from '../lib/callProgram.ts';
-import { shortDate } from '../lib/dates.ts';
+import { dayText } from '../lib/dates.ts';
 import {
   amountAndChangeSources,
   changeOf,
@@ -43,12 +43,12 @@ import { breakdownPatch, pickAction, pickNote, revealDelta, selectionArg, wholeP
 import { choOf, fmtCho, totalOf, type Unit } from '../lib/format.ts';
 import { fmtShare } from '../lib/yen.ts';
 import { prefersReducedMotion } from '../lib/hooks.ts';
-import { aiWritten, pickByTheme, stageText } from '../lib/updates.ts';
+import { aiWritten, callDetail, callState, pickByTheme, twinSeen, updateStage } from '../lib/updates.ts';
 import { useApp, useUi } from '../state/context.ts';
 import { argText } from '../state/route.ts';
 import { flowTarget } from '../state/target.ts';
 import { currentFlow, type FlowMode } from '../state/store.ts';
-import type { BudgetSource, ThemeId } from '../types.ts';
+import type { BudgetSource, ThemeId, UpdateItem } from '../types.ts';
 import { Bar } from '../components/RsBits.tsx';
 import '../styles/flow.css';
 
@@ -668,6 +668,27 @@ function Lead({ text }: { text: string }) {
   );
 }
 
+/**
+ * 関連する動きの行の段階の印。政策の動きの行・ホームの行と同じ印（StageMark）とことば（lib/updates.ts の updateStage。動きが属する案件を渡すので、
+ * 進めている段階・審議が止まった案件のことばも同じ）。公募・意見募集は、きょうの状態の札（CallChip）と、締切の日付の1行
+ * （同じ公募の制度の、締切より前の手順の期限がまだなら、それも。期限を過ぎたら「依頼済みの人だけ」：lib/callProgram.ts）。
+ * 形はホームの行の印と同じ（styles/updates.css の .home-sg）。段階の無い動きには出さない
+ */
+function RelatedStage({ u, today }: { u: UpdateItem; today: string }) {
+  const { model } = useApp();
+  // 同じ件の知らせと読み合わせた状態と締切（政策の動きのカード・さがすの行と同じ：lib/updates.ts の twinSeen）
+  const seen = twinSeen(u, model.upById).item;
+  const st = updateStage(seen, model.matterOf(u.id));
+  if (!st) return null;
+  const call = callState(seen, today, callProgram(u, model));
+  return (
+    <span className="home-sg">
+      <StageMark st={st} call={call} />
+      {call && <KeepDates text={callDetail(call, today)} />}
+    </span>
+  );
+}
+
 /** えらんだ項目の説明。名前 → 金額 → 推移 → 説明 → 出典 → 事業 → 関連する動きと待ち受け の順 */
 function Detail({ flow, node: nd, nav }: { flow: FlowModel; node: FlowNode; nav: FlowNav }) {
   const { store, chat, model } = useApp();
@@ -797,10 +818,10 @@ function Detail({ flow, node: nd, nav }: { flow: FlowModel; node: FlowNode; nav:
                 {x.title}
                 {aiWritten(x) && <AiTag />}
               </span>
-              {/* 公募・意見募集は、きょうの状態と日付（締切を過ぎたら「…は12月18日で終了」）。同じ公募の制度に、締切より前の手順の
-                  期限があれば、そのことも（lib/callProgram.ts。期限を過ぎたら「依頼済みの人だけ」）。日付は途中で折らない */}
+              {/* 段階は、政策の動き・ホームの行と同じ印（RelatedStage）。日付は途中で折らない */}
               <span className="d-link-m">
-                <KeepDates text={[shortDate(x.date), typeInfo(x.type).n, stageText(x, today, callProgram(x, model))].filter(Boolean).join(' ・ ')} />
+                <RelatedStage u={x} today={today} />
+                <KeepDates text={`${dayText(x.date, today)} ・ ${typeInfo(x.type).n}`} />
               </span>
               <Ic name="chev" />
             </button>

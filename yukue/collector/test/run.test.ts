@@ -99,13 +99,19 @@ test('閣議案件：まだ見ていない回だけを読み、一覧が変わ�
   assert.ok(fresh.items.every(i => i.date === '2026-11-27'));
 });
 
+/**
+ * 議案の経過のページの写し。一覧（fixtures/shugiin-list.html）で「成立」の法案（衆法 222-2・閣法 222-2）には、両院の議決のそろったページを、
+ * ほかの法案には審議中のページを返す（成立させた議決の日を読めていない成立した法案は、読めるまで経過を読み直しつづけるので：sources/shugiin.ts の undatedBills）
+ */
+const keikaFixture = (url: string) => bytes(/\/keika\/(?:1DE374A|1DE3442)\.htm$/.test(url) ? 'shugiin-keika-promulgated.html' : 'shugiin-keika-pending.html');
+
 test('議案：審議状況が変わった法案の経過だけを取りに行く', async () => {
   const LIST = 'https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/menu.htm';
   const sjis = { headers: { 'content-type': 'text/html; charset=Shift_JIS' } };
   let extra = '';
   const { ctx, calls, state, logs } = site(url => {
     if (url === LIST) return new Response(Buffer.concat([bytes('shugiin-list.html'), Buffer.from(extra)]), sjis);
-    if (url.includes('/keika/')) return new Response(bytes('shugiin-keika-pending.html'), sjis);
+    if (url.includes('/keika/')) return new Response(keikaFixture(url), sjis);
     return undefined;
   });
   const source = shugiinSource();
@@ -140,7 +146,7 @@ test('議案：審議状況が変わった法案の経過だけを取りに行�
 test('議案：1回に読むページ数の上限を超えた分は、次の回に回す', async () => {
   const sjis = { headers: { 'content-type': 'text/html; charset=Shift_JIS' } };
   let extra = '';
-  const { ctx, state, logs } = site(url => (url.includes('/keika/') ? new Response(bytes('shugiin-keika-pending.html'), sjis) : new Response(Buffer.concat([bytes('shugiin-list.html'), Buffer.from(extra)]), sjis)));
+  const { ctx, state, logs } = site(url => (url.includes('/keika/') ? new Response(keikaFixture(url), sjis) : new Response(Buffer.concat([bytes('shugiin-list.html'), Buffer.from(extra)]), sjis)));
   const source = shugiinSource(4);
   assert.equal((await source.run(ctx)).items.length, 4);
   assert.match(logs[0], /上限（4ページ）/);
@@ -157,7 +163,7 @@ test('議案：経過のページが1本取れなくても、ほかの法案は�
   let down = true;
   const { ctx, state, logs, calls } = site(url => {
     if (down && url.endsWith('/keika/1DE342E.htm')) return new Response('gone', { status: 404 });
-    return url.includes('/keika/') ? new Response(bytes('shugiin-keika-pending.html'), sjis) : new Response(bytes('shugiin-list.html'), sjis);
+    return url.includes('/keika/') ? new Response(keikaFixture(url), sjis) : new Response(bytes('shugiin-list.html'), sjis);
   });
   const source = shugiinSource();
   const r = await source.run(ctx);
@@ -259,5 +265,5 @@ test('Jグランツ：採択のあとの手続きは、上限額が大きくて�
   const r = await jgrantsSource.run(ctx);
   assert.deepEqual(r.items.map(i => i.id), ['jgrants:a0WC1']);
   assert.deepEqual(r.grants?.map(g => [g.id, g.procedure ?? false]).sort(), [['a0WC1', false], ['a0WP1', true], ['a0WP2', true]]);
-  assert.equal(r.items[0].summary, 'Jグランツに掲載された補助金です。締切は2031年1月21日です。対象地域は全国です。');
+  assert.equal(r.items[0].summary, 'Jグランツに掲載された補助金です。締切は2031年1月21日（火）です。対象地域は全国です。');
 });

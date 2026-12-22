@@ -1,7 +1,7 @@
 /** あちこちで使う小さな部品。 */
 import type { ReactNode } from 'react';
 import { isHttps } from '../lib/updates.ts';
-import type { SourceLink, Stage } from '../types.ts';
+import type { SourceLink } from '../types.ts';
 import { Ic } from './Icons.tsx';
 
 /** 分野の色の丸 */
@@ -9,13 +9,26 @@ export function Dot({ color }: { color: string }) {
   return <span className="dot" style={{ background: color }} />;
 }
 
-/** 外のページへのリンク。https:// で始まるものだけを出す（#:~:text= の付いたURLも、そのまま使う） */
-export function SrcLink({ link }: { link: SourceLink }) {
+/**
+ * 新しいタブで開くリンクに添える一言。読み上げだけで聞こえる（見た目は、リンクの横の外向きの矢印）。
+ * 出典のリンク（SrcLink）が自分で言うので、ほかの所で同じ形のリンクを作るときも、これを使う（お金の流れ・さがす・つなぐの画面と同じことば）
+ */
+export const NEW_TAB = '（新しいタブで開きます）';
+export function NewTab() {
+  return <span className="sr">{NEW_TAB}</span>;
+}
+
+/**
+ * 外のページへのリンク（新しいタブで開く。読み上げでは、名前のあとに「（新しいタブで開きます）」）。
+ * https:// で始まるものだけを出す（#:~:text= の付いたURLも、そのまま使う）。どの画面の出典のリンクも、これを使う
+ */
+export function SrcLink({ link }: { link: { name: string; url: string | null | undefined } }) {
   if (!isHttps(link.url)) return null;
   return (
     <a className="srcl" href={link.url} target="_blank" rel="noopener">
       {link.name}
       <Ic name="ext" />
+      <NewTab />
     </a>
   );
 }
@@ -30,17 +43,6 @@ export function SrcLinks({ links }: { links: readonly SourceLink[] }) {
         <SrcLink key={`${i}:${l.url}`} link={l} />
       ))}
     </>
-  );
-}
-
-/** 段階の小さな目盛り（過ぎた段階・いまの段階・これから） */
-export function Steps({ stage }: { stage: Stage }) {
-  return (
-    <span className="steps" aria-hidden="true">
-      {stage.steps.map((_, i) => (
-        <i key={i} className={i < stage.index ? 'on' : i === stage.index ? 'cur' : undefined} />
-      ))}
-    </span>
   );
 }
 

@@ -8,8 +8,8 @@
  * 情報源の数と収集の日時は、ホームの「データの新しさ」と同じまとめ（lib/about.ts の collectionStatus と groupLine）から書く。
  * 出典と利用の条件の文は、リポジトリの文書とデータの source から写したもの（lib/about.ts）。
  */
-import type { MouseEvent, ReactNode } from 'react';
-import { SrcLink, SrcLinks } from '../components/Bits.tsx';
+import { type MouseEvent, type ReactNode } from 'react';
+import { NewTab, SrcLink, SrcLinks } from '../components/Bits.tsx';
 import { showAboutSection } from '../components/aboutSection.ts';
 import { Ic } from '../components/Icons.tsx';
 import { AiTag } from '../components/UpdateBits.tsx';
@@ -46,7 +46,7 @@ import {
 } from '../lib/about.ts';
 import { AI_MARK, AI_MARKS_HEAD } from '../lib/aiMark.ts';
 import { APPLY_HELPS } from '../lib/apply.ts';
-import { dateTimeLabel } from '../lib/dates.ts';
+import { collectedParts, collectedText, dayText, jstDayOf } from '../lib/dates.ts';
 import { prefersReducedMotion } from '../lib/hooks.ts';
 import { filterJGrants } from '../lib/jgrants.ts';
 import { useApp, useUi } from '../state/context.ts';
@@ -135,6 +135,7 @@ function CreditLine({ c }: { c: DataCredit }) {
       {c.credit.slice(0, at)}
       <a className="lnk credit-url" href={c.url} target="_blank" rel="noopener">
         {c.url}
+        <NewTab />
       </a>
       {c.credit.slice(at + c.url.length)}
     </span>
@@ -146,8 +147,10 @@ function CreditLine({ c }: { c: DataCredit }) {
  * routine は、定例の発表しか届いていない情報源（lib/about.ts の routineOnlyIds）。取れていても「取得できた」とは書かない
  */
 function SourceRow({ s, listed, routine = false }: { s: SourceStatus; listed: ReactNode; routine?: boolean }) {
-  const lastOk = dateTimeLabel(s.lastOk);
-  const checked = dateTimeLabel(s.checkedAt);
+  const { today } = useUi();
+  // 集めた日時は、どこでも同じ形と古さ（「12月17日（木）4:31（きょう）」。lib/dates.ts の collectedText）
+  const lastOk = collectedText(s.lastOk, today);
+  const checked = collectedParts(s.checkedAt, today);
   const streak = failStreak(s);
   const state = sourceState(s, routine);
   const page = sourcePage(s);
@@ -157,6 +160,7 @@ function SourceRow({ s, listed, routine = false }: { s: SourceStatus; listed: Re
         {page ? (
           <a className="lnk" href={page} target="_blank" rel="noopener">
             {sourceName(s)}
+            <NewTab />
           </a>
         ) : (
           sourceName(s)
@@ -166,7 +170,7 @@ function SourceRow({ s, listed, routine = false }: { s: SourceStatus; listed: Re
       <td data-label="結果">
         {state === 'manual' ? (
           // 手で取り込むものは、取れた・失敗の代わりに、最後に取り込んだ日（失敗のわけは出さない）
-          <span className="about-manual">{manualText(s)}</span>
+          <span className="about-manual">{manualText(s, today)}</span>
         ) : state === 'routine' ? (
           <>
             <span className="st soon">定例の発表だけ</span>
@@ -184,8 +188,29 @@ function SourceRow({ s, listed, routine = false }: { s: SourceStatus; listed: Re
         {listed}
       </td>
       <td data-label="直近の確認">
-        {!s.ok ? '―' : s.unchanged ? '変化なし' : `取得 ${count(s.fetched)}件 ・ 新着 ${count(s.added)}件`}
-        {checked && <span className="src about-sub about-nw">{`${checked} に確認`}</span>}
+        {/* 件数の行と「…に確認」の行は、表の形ではそれぞれ1行のまま（.about-nw）。札の形（狭い幅）では、
+            ことばのまとまり（.about-pc：「取得 …件 ・」「新着 …件」、日付・時刻・「に確認」）の途中では折り返さず、そのあいだで折り返す（about.css） */}
+        {!s.ok ? (
+          '―'
+        ) : s.unchanged ? (
+          '変化なし'
+        ) : (
+          <span className="about-nw">
+            <span className="about-pc">{`取得 ${count(s.fetched)}件 ・`}</span> <span className="about-pc">{`新着 ${count(s.added)}件`}</span>
+          </span>
+        )}
+        {checked && (
+          // 「12月17日（木）4:30（きょう）に確認」（lib/dates.ts の collectedText と同じ形）。表の形では1行のまま。
+          // 札の形では、年・月日と曜日・時刻・古さと「に確認」のまとまりのあいだでだけ折り返す（あいだに空白も <wbr> も置かない。
+          // <wbr> は折らない指定の中でも折れてしまうので、表の形の1行が崩れる。まとまりのあいだは、日本語の折り返しの決まりで折れる）
+          <span className="src about-sub about-nw">
+            {[...checked.day.split(/(?<=^\d{4}年)/), checked.time, `（${checked.age}）に確認`].map((w, i) => (
+              <span key={i} className="about-pc">
+                {w}
+              </span>
+            ))}
+          </span>
+        )}
       </td>
     </tr>
   );
@@ -260,8 +285,8 @@ function heldFigure(record: RunRecords['datasets'], n: number | null): { n: stri
   return { n: null, none: { text: '数は、収集の記録にありません' } };
 }
 
-const lastOkOf = (s: SourceStatus | null): string | null => {
-  const at = s ? dateTimeLabel(s.ok ? (s.checkedAt ?? s.lastOk) : s.lastOk) : null;
+const lastOkOf = (s: SourceStatus | null, today: string): string | null => {
+  const at = s ? collectedText(s.ok ? (s.checkedAt ?? s.lastOk) : s.lastOk, today) : null;
   return at ? `最後に取れたのは ${at}` : null;
 };
 
@@ -308,7 +333,8 @@ function SourcesSection({ records, today }: { records: RunRecords; today: string
   const rsManual = !!rs && isManual(rs);
   const rsFailing = !!rs && !rs.ok && !rsManual;
 
-  const programChecked = dateTimeLabel(latestIso(model.programs.map(p => (p.checkedAt ? `${p.checkedAt}T00:00:00+09:00` : null))))?.replace(/ .*$/, '');
+  const programDay = jstDayOf(latestIso(model.programs.map(p => (p.checkedAt ? `${p.checkedAt}T00:00:00+09:00` : null))));
+  const programChecked = programDay ? dayText(programDay, today) : null;
   const budgetHome = budget.sources?.find(s => s.id === 'mof-fy2026') ?? null;
   const kinds = (Object.keys(FETCH_KIND) as SourceStatus['kind'][]).filter(k => status.kinds[k] > 0).map(k => `${FETCH_KIND[k]} ${status.kinds[k]}`);
   const unreadNote = status.unread.length ? '（読めなかった記録の分は、入っていません）' : '';
@@ -384,7 +410,7 @@ function SourcesSection({ records, today }: { records: RunRecords; today: string
                     .map(k => `${FETCH_KIND[k]} ${upd.kinds[k]}`)
                     .join('・'),
                   `新しく加わった動き ${count(run.totals.added)}件`,
-                  upd.lastOk ? `最後に取れたのは ${dateTimeLabel(upd.lastOk)}` : null
+                  upd.lastOk ? `最後に取れたのは ${collectedText(upd.lastOk, today)}` : null
                 ]
               : [groupLine(status.groups[0]!, today)]
           }
@@ -396,7 +422,7 @@ function SourcesSection({ records, today }: { records: RunRecords; today: string
           none={jgNone}
           unit="件"
           what="Jグランツに出ている補助金の、名前・受付の期間・対象の地域・上限額"
-          meta={[jg ? FETCH_KIND[jg.kind] : null, lastOkOf(jg), !!jg && !jg.ok && '直近の収集は失敗']}
+          meta={[jg ? FETCH_KIND[jg.kind] : null, lastOkOf(jg, today), !!jg && !jg.ok && '直近の収集は失敗']}
           link={{ name: 'Jグランツ', url: JGRANTS_PORTAL }}
           failing={!!jg && !jg.ok}
         />
@@ -409,8 +435,8 @@ function SourcesSection({ records, today }: { records: RunRecords; today: string
           what="国の事業ごとの予算・執行と、お金が渡った先（行政事業レビュー）"
           meta={
             rsManual
-              ? ['公開された表の取り込み（年に数回）', manualText(rs)]
-              : ['公開された表の取り込み（年に数回、手で）', lastOkOf(rs), rsFailing && '直近の収集は失敗（前に取り込んだものを載せています）']
+              ? ['公開された表の取り込み（年に数回）', manualText(rs, today)]
+              : ['公開された表の取り込み（年に数回、手で）', lastOkOf(rs, today), rsFailing && '直近の収集は失敗（前に取り込んだものを載せています）']
           }
           link={{ name: '行政事業レビュー見える化サイト', url: 'https://rssystem.go.jp' }}
           inner={{ label: '事業と支出先を見る', href: routeHref('projects') }}
@@ -422,7 +448,7 @@ function SourcesSection({ records, today }: { records: RunRecords; today: string
           none={catFig.none}
           unit="件"
           what="府省などが公開しているデータの、名前・提供元・形式"
-          meta={[cat ? FETCH_KIND[cat.kind] : null, lastOkOf(cat), !!cat && !cat.ok && '直近の収集は失敗（前に集めたものを載せています）']}
+          meta={[cat ? FETCH_KIND[cat.kind] : null, lastOkOf(cat, today), !!cat && !cat.ok && '直近の収集は失敗（前に集めたものを載せています）']}
           link={{ name: 'e-Govデータポータル', url: 'https://data.e-gov.go.jp' }}
           failing={!!cat && !cat.ok}
         />

@@ -55,7 +55,7 @@ describe('アドレスが指す1件が、いまのデータにあるか（「こ
       }
     });
     const closed = findTarget(m, 'closed1', TODAY);
-    expect(closed).toMatchObject({ kind: 'missing', text: '受付は12月8日で終わりました。' });
+    expect(closed).toMatchObject({ kind: 'missing', text: '受付は12月8日（火）で終わりました。' });
     for (const id of ['proc1', 'noend', 'nowhere']) {
       const t = findTarget(m, id, TODAY);
       expect(t.kind, id).toBe('missing');

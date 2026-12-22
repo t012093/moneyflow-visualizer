@@ -10,33 +10,28 @@
  * 段階の情報の無い発表1件から作った案件は、段階を持たない（steps が空。段階の線も、段階のことばも出さない）
  */
 import type { Matter, UpdateItem } from '../types.ts';
-import { safeLinks } from './updates.ts';
+import { dayText } from './dates.ts';
+import { CABINET_PROMULGATION, matterStop, safeLinks, stepLabel, STOPPED } from './updates.ts';
 
 /** この重要度以上の、まだ動いている案件を「いま動いている案件」として候補に出す（収集システムと同じ決まり） */
 export const TOP_IMPORTANCE = 70;
-
-/** 撤回・廃案になったことを表す出来事 */
-const STOPPED = /撤回|廃案/;
 
 const clamp = (n: number, lo: number, hi: number): number => Math.min(hi, Math.max(lo, n));
 
 /** 国会の議案（衆議院の議案情報から集めたもの）か */
 export const isBill = (u: Pick<UpdateItem, 'id' | 'sourceId'>): boolean => u.sourceId === 'shugiin' || u.id.startsWith('gian:');
 
-/** 撤回・廃案になった案件なら、その言葉（「撤回」）。そうでなければ null */
-export function stoppedWord(m: Pick<Matter, 'events'>): string | null {
-  for (let i = m.events.length - 1; i >= 0; i--) {
-    const hit = STOPPED.exec(m.events[i]?.text ?? '');
-    if (hit) return hit[0];
-  }
-  return null;
-}
+/**
+ * 審議が止まった案件なら、その状態のことば（止まった印の「本院議了」「撤回」。印の無い前のファイルでは、いちばん新しい出来事の文の中の
+ * 「否決」「撤回」など：lib/updates.ts の matterStop）。動いている案件は null
+ */
+export const stoppedWord = (m: Pick<Matter, 'stop' | 'events'>): string | null => matterStop(m)?.label ?? null;
 
 /** 段階を持つ案件か（段階の情報の無い発表1件から作った案件は、段階を持たない：matterFromUpdate） */
 export const hasStages = (m: Pick<Matter, 'steps'>): boolean => m.steps.length > 0;
 
-/** まだ動いている（最後の段階まで進んでおらず、撤回・廃案にもなっていない） */
-export const isMoving = (m: Matter): boolean => m.cur < m.steps.length - 1 && !stoppedWord(m);
+/** まだ動いている（最後の段階まで進んでおらず、審議が止まってもいない：撤回・否決・審議未了・廃案など。matterStop） */
+export const isMoving = (m: Matter): boolean => m.cur < m.steps.length - 1 && !matterStop(m);
 
 /**
  * まだ中身が決まっていく途中か。動いていて、法律なら公布の前（公布のあとは施行を待つだけなので、候補には出さない。
@@ -55,6 +50,56 @@ export const stepName = (m: Pick<Matter, 'steps' | 'cur'>): string => m.steps[m.
 export const nextStepName = (m: Pick<Matter, 'steps' | 'cur'>): string | null => m.steps[m.cur + 1] ?? null;
 
 /**
+ * 閣議で、成立した法律の公布を決めたことの出来事の文（lib/updates.ts の CABINET_PROMULGATION。段階に進んだ日を決めるところと同じものを使う）。
+ * 公布そのものではない（公布の日は、衆議院の議案経過の「公布年月日」で記録する）
+ */
+export { CABINET_PROMULGATION };
+
+/** 時期の記録が無い次の段階に添える一文（ウォッチの案件のカード。文の終わりの「。」は nextWord が付ける） */
+export const NEXT_UNDATED = '時期の記録は、まだありません';
+
+/** 公布の日の記録が無い法律に添える一文（ウォッチの案件のカード） */
+export const PROMULGATION_UNDATED = '公布の日の記録は、まだありません';
+
+/** 時期の記録が無い次の段階の、短い言い方（行とかっこの中。行の段階の印の「日付は未記録」と同じ言い方） */
+export const NEXT_UNDATED_SHORT = '時期は未記録';
+
+/** 公布の日の記録が無い法律の、短い言い方（行とかっこの中。次の段階の名前「公布」のあとに置くので、何の日かは言わない） */
+export const PROMULGATION_UNDATED_SHORT = '日付は未記録';
+
+/**
+ * 次の節目・次の段階の言い方。kind が next なら、人や収集システムが書いた次の節目（Matter.next：名前・時期の目安・添える一文）。
+ * step なら、段階の並びから言う次の段階（名前と、時期について記録から言えること）。note は、ウォッチの案件のカードに出す文
+ * （どの文も「。」で終わる）。short は、行（ウォッチの「これからのこと」・ホームの「ウォッチ中の動き」）とかんたん応答のかっこの中に出す、
+ * 文にしない短い言い方（「。」もかっこも入れない）
+ */
+export type NextWord = { kind: 'next'; what: string; when: string; note: string | null } | { kind: 'step'; what: string; note: string; short: string };
+
+/**
+ * 案件の次の節目・次の段階の言い方。ウォッチの案件のカードの「次の節目」の欄（views/WatchView.tsx。note）、かんたん応答の答え（chat/watch.ts。short）、
+ * ウォッチの「これからのこと」の行とホームの「ウォッチ中の動き」の行（lib/watch.ts。short）は、どれもこれで言う。
+ * 審議が止まった案件・最後の段階まで進んだ案件・段階の無い案件は null（それぞれの言い方は、呼ぶ側）。
+ * 次の節目（Matter.next）が無く、次の段階の時期が記録に無いときは、記録に無いとだけ言う（「示されていない」とは言わない：
+ * 公表されていても、集めた記録に無いだけのことがある）。成立して公布を待つ法律は、公布の日の記録が無いことと、記録にある閣議で公布を決めた日
+ * （CABINET_PROMULGATION の出来事。公布の日ではない）を言う：カードでは2つの文（「公布の日の記録は、まだありません。12月4日（金）の閣議で、公布が決定されました。」）、
+ * 行とかっこでは1つの句（「日付は未記録・12月4日（金）に閣議で公布を決定」）
+ */
+export function nextWord(m: Matter, today: string): NextWord | null {
+  if (!hasStages(m) || matterStop(m)) return null;
+  if (m.next) return { kind: 'next', what: m.next.what, when: m.next.when, note: m.next.note?.trim() || null };
+  const nx = nextStepName(m);
+  if (!nx || !isMoving(m)) return null;
+  const what = stepLabel(nx);
+  if (nx !== '公布') return { kind: 'step', what, note: `${NEXT_UNDATED}。`, short: NEXT_UNDATED_SHORT };
+  const decided = m.events
+    .filter(e => e.text === CABINET_PROMULGATION && /^\d{4}-\d{2}-\d{2}$/.test(e.date))
+    .reduce<string | null>((d, e) => (d === null || e.date > d ? e.date : d), null);
+  if (!decided) return { kind: 'step', what, note: `${PROMULGATION_UNDATED}。`, short: PROMULGATION_UNDATED_SHORT };
+  const day = dayText(decided, today);
+  return { kind: 'step', what, note: `${PROMULGATION_UNDATED}。${day}の閣議で、公布が決定されました。`, short: `${PROMULGATION_UNDATED_SHORT}・${day}に閣議で公布を決定` };
+}
+
+/**
  * 動き1件から、いちばん小さい案件を作る。
  * 段階があればその段階を持ち、なければ段階を持たない（steps が空。「発表」のような1段の段階を作らない：
  * 段階の情報の無いものを、段階の線の上の1段のように見せないため）。出来事は動きの日付の1件だけ。
@@ -70,6 +115,8 @@ export function matterFromUpdate(u: UpdateItem): Matter {
   // ほかは要約の1文目（無ければ題）
   const first = /^.+?。/.exec(u.summary)?.[0] ?? u.summary;
   const text = bill && label ? label : first.trim() || u.title;
+  // 審議が止まった議案には、収集システムと同じく、審議状況のことばを止まった印に（collector/src/derive/matters.ts の billMatter）
+  const stop = bill && STOPPED.test(label) ? label : null;
   return {
     id: u.id,
     title: u.title,
@@ -84,7 +131,8 @@ export function matterFromUpdate(u: UpdateItem): Matter {
     links,
     updateIds: [u.id],
     origin: bill ? 'bill' : 'curated',
-    updatedAt: u.date
+    updatedAt: u.date,
+    ...(stop ? { stop } : {})
   };
 }
 
@@ -101,7 +149,7 @@ export function deriveMatters(updates: readonly UpdateItem[]): Matter[] {
     const curated = u.sourceId === 'curated' || u.enriched === 'curated';
     if (!isBill(u) && !(curated && u.type !== 'news')) continue;
     const m = matterFromUpdate(u);
-    if (isDeciding(m) && u.importance >= TOP_IMPORTANCE && !/撤回|廃案/.test(u.stage.label)) m.top = true;
+    if (isDeciding(m) && u.importance >= TOP_IMPORTANCE && !STOPPED.test(u.stage.label)) m.top = true;
     out.push(m);
   }
   return out.sort((a, b) => (a.updatedAt < b.updatedAt ? 1 : a.updatedAt > b.updatedAt ? -1 : a.id < b.id ? -1 : 1));

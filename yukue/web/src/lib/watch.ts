@@ -6,12 +6,12 @@
  */
 import { AUD, KIND, PREFS, isThemeId } from '../content.ts';
 import type { Audience, JGrant, Matter, Program, ThemeId, UpdateItem } from '../types.ts';
-import { dayLabel, daysBetween, jstDayOf, leftText, parseYmd } from './dates.ts';
+import { dayText, daysBetween, eventDateLabel, jstDayOf, leftText, parseYmd } from './dates.ts';
 import { cutNextText, cutoffOf, cutPastText, deadlineTime } from './find.ts';
 import { fmtYen } from './format.ts';
 import { areaParts } from './jgrants.ts';
-import { isMoving, nextStepName, stoppedWord } from './matters.ts';
-import { aiWritten, isHttps, matterStageWord, matterStepName, stepLabel, type AiSpot } from './updates.ts';
+import { nextWord } from './matters.ts';
+import { aiWritten, isHttps, matterStageWord, matterStepName, matterStop, type AiSpot } from './updates.ts';
 
 /* ---------- 保存する形 ---------- */
 
@@ -1456,18 +1456,18 @@ export function deadlineTiles(w: WatchState, index: WatchIndex, today: string): 
     .sort(byDeadline);
 }
 
-/** 締切の日（「12月15日 17時」）。時刻が分からなければ日だけ */
-export const endLabel = (d: Pick<DeadlineTile, 'end' | 'time'>, today: string): string => `${dayLabel(d.end, today)}${d.time ? ` ${d.time}` : ''}`;
+/** 締切の日（「12月15日（火）17時」。日は lib/dates.ts の dayText、時刻は間をあけずに）。時刻が分からなければ日だけ */
+export const endLabel = (d: Pick<DeadlineTile, 'end' | 'time'>, today: string): string => `${dayText(d.end, today)}${d.time ?? ''}`;
 
 /**
  * 締切の札を、文の中で言うとき（チャットの答え）。札の組（deadlineRank）、制度の受付の文（statusLine）、変化の一覧と同じ順に読む：
  * 手順の期限を過ぎて締切の前は、まずそのこと（制度の受付の文と同じことば）、次の手順の期限がまだあれば、そのあとに。
- * 手順の期限の前は、その期限を先に（「…は12月4日まで（あと1日）」）。ほかは「12月15日まで（あと12日）」
+ * 手順の期限の前は、その期限を先に（「…は12月4日（金）まで（あと1日）」）。ほかは「12月15日（火）まで（あと12日）」
  */
 export function deadlinePhrase(d: DeadlineTile, today: string): string {
   if (d.left >= 0 && d.stepPast)
-    return `${cutPastText(d.stepPast)}。すでに依頼した人だけが、${endLabel(d, today)}まで申請できます${d.step ? `。${cutNextText(d.step)}です` : ''}`;
-  if (d.left >= 0 && d.step) return `${cutNextText(d.step)}。申請の締切は${endLabel(d, today)}です`;
+    return `${cutPastText(d.stepPast, today)}。すでに依頼した人だけが、${endLabel(d, today)}まで申請できます${d.step ? `。${cutNextText(d.step, today)}です` : ''}`;
+  if (d.left >= 0 && d.step) return `${cutNextText(d.step, today)}。申請の締切は${endLabel(d, today)}です`;
   return `${endLabel(d, today)}まで（${leftText(d.left)}）`;
 }
 
@@ -1628,7 +1628,7 @@ export function summarizeWatch(w: WatchState, index: WatchIndex, deps: WatchDeps
     const target = 'wd-' + d.key;
     if (d.stepPast) {
       const was = daysBetween(seenDay, d.stepPast.date);
-      if (was != null && was >= 0) push({ key, kind: 'deadline', date: d.stepPast.date, text: cutPastText(d.stepPast), of: d.title, target, ...aiOf(false, d.ai && d.title) });
+      if (was != null && was >= 0) push({ key, kind: 'deadline', date: d.stepPast.date, text: cutPastText(d.stepPast, today), of: d.title, target, ...aiOf(false, d.ai && d.title) });
       continue;
     }
     const before = daysBetween(seenDay, d.date);
@@ -1655,27 +1655,72 @@ export function summarizeWatch(w: WatchState, index: WatchIndex, deps: WatchDeps
       .map((d): UpcomingRow => {
         const target = 'wd-' + d.key;
         if (d.stepPast) {
-          const of = d.step ? `${cutPastText(d.stepPast)} ・ ${cutNextText(d.step)}` : cutPastText(d.stepPast);
+          const of = d.step ? `${cutPastText(d.stepPast, today)} ・ ${cutNextText(d.step, today)}` : cutPastText(d.stepPast, today);
           return { date: d.end, text: `${d.title}の締切`, of, kind: 'deadline', target, ...aiOf(d.ai && d.title) };
         }
         if (d.step) return { date: d.date, text: `${d.step.what}の期限`, of: `${d.title} ・ ${leftText(d.left)}`, kind: 'deadline', target, ...aiOf(false, d.ai && d.title) };
         return { date: d.date, text: `${d.title}の締切`, of: leftText(d.left), kind: 'deadline', target, ...aiOf(d.ai && d.title) };
       }),
     ...matters.flatMap(({ m }): UpcomingRow[] => {
-      if (!m) return [];
+      // 審議が止まった案件には、次の節目も次の段階も無い（stoppedNote）
+      if (!m || matterStop(m)) return [];
       const ai = aiOf(false, matterAiOf(m) && m.title);
-      if (m.next) return [{ date: null, text: m.next.what, of: `${m.title} ・ ${m.next.when}`, kind: 'matter', target: 'wm-' + m.id, ...ai }];
-      const nx = nextStepName(m);
-      if (!nx || !isMoving(m)) return [];
-      return [{ date: null, text: `次は「${stepLabel(nx)}」`, of: `${m.title} ・ 時期は、まだ示されていません`, kind: 'matter', target: 'wm-' + m.id, ...ai }];
+      // 次の節目・次の段階の言い方は、ウォッチの案件のカードの「次の節目」の欄・かんたん応答と同じ（lib/matters.ts の nextWord）
+      const nw = nextWord(m, today);
+      if (!nw) return [];
+      if (nw.kind === 'next') return [{ date: null, text: nw.what, of: `${m.title} ・ ${nw.when}`, kind: 'matter', target: 'wm-' + m.id, ...ai }];
+      // 次の段階の時期は、行の短い言い方（文にしない。くわしい文は、案件のカードの「次の節目」の欄：lib/matters.ts の nextWord）
+      return [{ date: null, text: `次は「${nw.what}」`, of: `${m.title} ・ ${nw.short}`, kind: 'matter', target: 'wm-' + m.id, ...ai }];
     })
   ];
 
   return { seenDay, matters, conds, deadlines, changes: ordered, upcoming };
 }
 
-/** 案件が撤回・廃案になったときの説明（次の節目の欄） */
-export const stoppedNote = (m: Matter): string | null => {
-  const word = stoppedWord(m);
-  return word ? `この案件は「${word}」となり、この先の段階には進みません` : null;
+/**
+ * 出来事のことばのうち、「されました」を付けて言えるもの（収集システムの議案の説明の文と同じ：collector/src/sources/shugiin.ts の DONE_BY）。
+ * ほかのことば（「閉会中審査」「審議未了」など）には「となりました」
+ */
+const DONE_BY = /(?:提出|付託|可決|否決|修正|議決|公布)$/;
+
+/** 記録の日付（「11月6日（金）」。きょうと年がちがえば年も。日の分からないものは「6月」「2025年6月」）。lib/dates.ts の eventDateLabel */
+const recordDay = (d: string, today: string): string => eventDateLabel(d, today);
+
+/**
+ * 審議が止まった案件（lib/updates.ts の matterStop）の記録。撤回・廃案は、そのことば（end）。ほかの止まり方（否決・審議未了・本院議了など）は、
+ * 止まったことを記録した出来事とその日の文（told：「11月6日に衆議院で否決されました」。出来事の文が審議状況のことばと同じ・記録が無ければ null）と、
+ * 一覧の審議状況のことば（label：「本院議了」）。この先のことは言わない（記録だけ）。動いている案件は null
+ */
+export function stoppedRecord(m: Pick<Matter, 'stop' | 'events'>, today: string): { end: string } | { told: string | null; label: string } | null {
+  const stop = matterStop(m);
+  if (!stop) return null;
+  const end = /撤回|廃案/.exec(stop.label);
+  if (end) return { end: end[0] };
+  const e = stop.idx != null ? m.events[stop.idx] : null;
+  const told = e && e.text !== stop.label ? `${recordDay(e.date, today)}に${e.text}${DONE_BY.test(e.text) ? 'されました' : 'となりました'}` : null;
+  return { told, label: stop.label };
+}
+
+/**
+ * 審議が止まった案件の説明の文（かんたん応答の答え：chat/watch.ts）。撤回・廃案は「この案件は「撤回」となり、この先の段階には進みません」。
+ * ほかの止まり方は、記録だけ：「11月6日に衆議院で否決されました。いまの状況は「本院議了」です」（stoppedRecord）。動いている案件は null
+ */
+export const stoppedNote = (m: Pick<Matter, 'stop' | 'events'>, today: string): string | null => {
+  const r = stoppedRecord(m, today);
+  if (!r) return null;
+  if ('end' in r) return `この案件は「${r.end}」となり、この先の段階には進みません`;
+  return `${r.told ? `${r.told}。` : ''}いまの状況は「${r.label}」です`;
 };
+
+/**
+ * 審議が止まった案件の、ウォッチのカードの「審議の状況」の欄（次の節目の欄の代わり）に、文にせず形で出すもの：
+ * 止まったことを記録した出来事の日（date：「2026-12-14」、day：「12月14日」。記録が無ければ null）、一覧の審議状況のことば（label：止まった印「参議院議了」。
+ * 印の無い前のファイルでは出来事の文の中のことば「否決」）、その出来事の文（event：「参議院で否決」。審議状況のことばと同じ・記録が無ければ null）。
+ * 要約（内容の欄）が同じことを文で言うので、文はくり返さない。この先のことは言わない（記録だけ）。動いている案件は null
+ */
+export function stoppedState(m: Pick<Matter, 'stop' | 'events'>, today: string): { date: string | null; day: string | null; label: string; event: string | null } | null {
+  const stop = matterStop(m);
+  if (!stop) return null;
+  const e = stop.idx != null ? m.events[stop.idx] : null;
+  return { date: e?.date ?? null, day: e ? recordDay(e.date, today) : null, label: stop.label, event: e && e.text !== stop.label ? e.text : null };
+}

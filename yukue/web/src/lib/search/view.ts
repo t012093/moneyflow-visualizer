@@ -6,7 +6,7 @@
  *   ・行の右に出す日付と金額、金額の棒の長さ、まとまりの下の出典
  */
 import { paramsArg, routeHref } from '../../state/route.ts';
-import { parseYmd } from '../dates.ts';
+import { dayCompact, dayText, parseYmd, untilLabel } from '../dates.ts';
 import { callDetail, callState, type CallState } from '../updates.ts';
 import { yenParts, type YenParts } from '../yen.ts';
 import { orderKinds, type Query, type SearchResults } from './engine.ts';
@@ -237,34 +237,38 @@ export function hitCall(hit: Pick<SearchHit, 'call'>, today: string): CallState 
 
 /**
  * 行の1行の説明。政策の動きの公募・意見募集は、状態の印（hitCall）の横に、締切の日付の1行を足す（lib/updates.ts の callDetail：
- * 「締切 12月18日（あと13日）」「12月18日で締め切られました」）。同じ公募の制度に、締切より前の手順の期限がまだあれば、そのことも
+ * 「締切 12月18日（金）・あと13日」「12月18日（金）で締め切られました」）。同じ公募の制度に、締切より前の手順の期限がまだあれば、そのことも
  * （過ぎたら、印の「依頼済みの人だけ」で言う）
  */
 export function hitContext(hit: Pick<SearchHit, 'context' | 'call'>, today: string): string {
   const call = hitCall(hit, today);
-  return [hit.context, call ? callDetail(call) : null].filter(Boolean).join(' ・ ');
+  return [hit.context, call ? callDetail(call, today) : null].filter(Boolean).join(' ・ ');
 }
 
 export interface RowDate {
-  /** 画面に出す短い日付（「11.25」、年がちがえば「2025.11.25」） */
+  /**
+   * 画面に出す日付。出来事・更新・最後の記録の日は短い形（「11.25」、年がちがえば「2025.11.25」。lib/dates.ts の dayCompact）。
+   * 締切は、ほかの画面の締切と同じ形（呼び名「締切」のあとに「2027年1月31日（日）・あと60日」。過ぎていれば日だけ：docs/dates.md）
+   */
   text: string;
-  /** 読み上げ用の長い言い方（「2026年11月25日」） */
+  /** 読み上げ用の長い言い方（「11月25日（水）」、年がちがえば「2025年11月25日（火）」。lib/dates.ts の dayText） */
   long: string;
-  /** 前に付ける呼び名（「締切」「更新」）。出来事の日には付けない */
+  /** 前に付ける呼び名（「締切」「更新」「最後の記録」）。出来事の日には付けない */
   label: string;
 }
 
-const pad2 = (x: number): string => String(x).padStart(2, '0');
-
 /** 行の右に出す日付。日付のない結果は null */
 export function rowDate(hit: Pick<SearchHit, 'date' | 'dateRole'>, today: string): RowDate | null {
-  const p = parseYmd(hit.date);
-  if (!p) return null;
-  const sameYear = today.slice(0, 4) === String(p.y);
+  if (!parseYmd(hit.date)) return null;
+  const date = hit.date ?? '';
+  if (hit.dateRole === 'deadline') {
+    const text = untilLabel(date, today) ?? dayText(date, today);
+    return { text, long: text, label: '締切' };
+  }
   return {
-    text: `${sameYear ? '' : `${p.y}.`}${pad2(p.m)}.${pad2(p.d)}`,
-    long: `${p.y}年${p.m}月${p.d}日`,
-    label: hit.dateRole === 'deadline' ? '締切' : hit.dateRole === 'updated' ? '更新' : ''
+    text: dayCompact(date, today),
+    long: dayText(date, today),
+    label: hit.dateRole === 'updated' ? '更新' : hit.dateRole === 'last' ? '最後の記録' : ''
   };
 }
 

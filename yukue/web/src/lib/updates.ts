@@ -1,6 +1,6 @@
 /** 「政策の動き」の並べ方・絞り込み・ホームに出す分の取り出し。どれも純粋な関数。 */
 import type { Briefing, CalendarEntry, Matter, Program, ThemeId, UpdateItem, UpdateType } from '../types.ts';
-import { calendarWhen, dayLabel, daysBetween, deadlineLabel, eventDateLabel, parseYmd } from './dates.ts';
+import { calendarWhen, dayText, daysBetween, deadlineLabel, eventDateLabel, parseYmd } from './dates.ts';
 import { CUT_PAST_NOTE, cutNextText, cutoffOf, cutPastText, statusWord } from './find.ts';
 
 /** 新しい日付が先。同じ日のなかでは、重要度の高い順（同じなら元の順） */
@@ -88,6 +88,35 @@ export function stepLabel(step: string): string {
 /** 案件の、着いた段階の呼び名（状態を言わない名前。公募・意見募集の、きょうの状態は matterCall）。いまの段階のことばは matterStage の word */
 export const matterStepName = (m: Pick<Matter, 'steps' | 'cur'>): string => stepLabel(m.steps[m.cur] ?? '');
 
+/* ---------- 審議が止まった案件 ---------- */
+
+/**
+ * 審議が止まった（もう動かない）法案の審議状況のことば（撤回・審議未了・否決・廃案と、院での審議を終えた「本院議了」「参議院議了」、
+ * 「議決不要」。国会が閉じているあいだの「閉会中審査」は、止まったことを表すことばではないので入れない）。収集システム（collector/src/derive/matters.ts の STOPPED）と
+ * AIのサーバー（server/src/tools.ts の STOPPED）も同じ並び（そろっていることは lib/updates.test.ts で確かめる）。
+ * 収集システムは、これに合う法案の案件に、一覧の審議状況のことばを止まった印（Matter.stop。「本院議了」）として付ける。
+ * 印の無い前の matters.json では、いちばん新しい出来事の文を、同じことばで読む（「衆議院で否決」「参議院で議決不要」）
+ */
+export const STOPPED = /撤回|未了|否決|廃案|本院議了|参議院議了|議決不要/;
+
+export interface MatterStop {
+  /** 止まった状態のことば：止まった印のことば（「本院議了」「撤回」）。印が無ければ、出来事の文の中の、そのことば（「否決」） */
+  label: string;
+  /** 止まったことを記録した出来事（文に止まったことばのある、いちばん新しい出来事。「衆議院で否決」）の番号。無ければ null */
+  idx: number | null;
+}
+
+/** 審議が止まった案件なら、その状態のことばと、止まったことを記録した出来事。動いている案件は null */
+export function matterStop(m: Pick<Matter, 'stop' | 'events'>): MatterStop | null {
+  const byNewest = m.events.map((e, idx) => ({ e, idx })).sort((a, b) => (a.e.date < b.e.date ? 1 : a.e.date > b.e.date ? -1 : b.idx - a.idx));
+  const label = m.stop?.trim();
+  if (label) return { label, idx: byNewest.find(({ e }) => STOPPED.test(e.text))?.idx ?? null };
+  // 印の無い前のファイル：いちばん新しい出来事だけを見る（前の院で否決されても、あとで成立した法案を、止まったとは読まない）
+  const top = byNewest[0];
+  const hit = top ? STOPPED.exec(top.e.text) : null;
+  return top && hit ? { label: hit[0], idx: top.idx } : null;
+}
+
 /* ---------- 案件のいまの段階（どの画面・答えも、この読み方とことば） ---------- */
 
 /**
@@ -119,8 +148,8 @@ export interface MatterStage {
    */
   apart: boolean;
   /**
-   * 段階ごとの、その段階に進んだ日（その段階に置いた出来事のうち、いちばん古いものの日と、その出来事の番号。docs/derive.md の「段階の読み方」）。
-   * 着いていない段階と、出来事の無い段階は null
+   * 段階ごとの、その段階に進んだ日（その段階に置いた出来事のうち、段階に進んだことの記録（marksStep）の、いちばん古いものの日と、その出来事の番号。
+   * docs/derive.md の「段階の読み方」）。着いていない段階と、そうした出来事の無い段階は null
    */
   reachedOn: ({ date: string; idx: number } | null)[];
   /**
@@ -128,30 +157,80 @@ export interface MatterStage {
    * （段階の線では「最新」と書き添える。着いた日とは分ける）
    */
   latest: { date: string; idx: number } | null;
+  /**
+   * 審議が止まった案件か（matterStop）。止まった案件は、先の段階へ進めているところとしては描かず（toward は null）、
+   * 止まった段階のことばは、止まったことを記録した出来事の文（「衆議院で否決」。審議状況の「本院議了」ではなく）
+   */
+  stopped: boolean;
+  /**
+   * 記録に出来事があるのに、いま立っている段階に進んだことの記録（marksStep）が1つも無いか（一覧では「成立」なのに、成立させた議決の日が記録に無い法案：
+   * docs/derive.md。成立の段階に、閣議で公布を決めたことだけがある法案も）。このとき、記録のどの日付も、この段階の日ではない。行の日付は「最後の記録」の日（lastRecorded。lib/search/corpora.ts）、
+   * 行の段階の印には、日付が記録に無いことを添える（components/UpdateBits.tsx の StageMark）。進めている段階（toward）には、いつも出来事がある
+   */
+  undated: boolean;
+  /**
+   * 段階ごとに、日付のある記録（その段階に置いた出来事）があるか。いま立っている段階より前の段階を「済み」の形に描くのは、記録のある段階だけ。
+   * 記録の無い段階は「記録なし」の形（components/UpdateBits.tsx の stepForm。段階の線・行の点のどれも）。
+   * 段階を飛ばしたように見えても、記録が無いことと、その段階が無かったことは分けられないので、「済み」とも「無かった」とも描かない
+   */
+  recorded: boolean[];
 }
+
+/**
+ * 閣議で、成立した法律の公布を決めたことの出来事の文（収集システムが、議案に付いた首相官邸の閣議案件のリンクから作り、成立の段階に置く：
+ * collector/src/sources/shugiin.ts の CABINET_PROMULGATION と同じ文）。成立のあとに起きたことで、成立した日でも、公布の日でもない
+ * （公布の日は、衆議院の議案経過の「公布年月日」で記録する）
+ */
+export const CABINET_PROMULGATION = '閣議で公布を決定';
+
+/**
+ * 出来事が、置いた段階に進んだことの記録か。閣議で公布を決めたこと（CABINET_PROMULGATION）は、成立の段階に置くが、成立した日の記録ではない。
+ * 段階に進んだ日（matterStage の reachedOn）と、いまの段階の日付が記録にあるか（matterStage・updateStage の undated）は、これで決める
+ * （成立させた議決の日が記録に無い法案で、閣議の日を成立した日として出さない）。その段階に記録があるか（recorded）と、いちばん新しい動き（latest）には数える
+ */
+export const marksStep = (e: { text: string }): boolean => e.text !== CABINET_PROMULGATION;
+
+/** 記録の出来事のうち、いちばん新しいものの日（「最後の記録」）。出来事が無ければ null */
+export function lastRecorded(events: readonly { date: string }[]): string | null {
+  return events.reduce<string | null>((top, e) => (top === null || e.date > top ? e.date : top), null);
+}
+
+/**
+ * 記録の出来事のうち、段階に進んだことの記録（marksStep）の、いちばん新しいものの日。そうした出来事が無ければ null。
+ * 一覧の行で、段階の印の横に置く日付（lib/search/corpora.ts の mattersCorpus）。閣議で公布を決めたこと（CABINET_PROMULGATION）は、
+ * 成立の段階に置くが成立した日ではないので、印の「成立」の横には出さない（その日は、ウォッチの段階の線で「最新」として出す）
+ */
+export const lastMarked = (events: readonly { date: string; text: string }[]): string | null => lastRecorded(events.filter(marksStep));
 
 /**
  * 案件のいまの段階（MatterStage）。段階の無い案件（段階の情報の無い発表1件から作った案件。lib/matters.ts の matterFromUpdate）は null。
  * upById は、案件の動き（案件と同じIDの動きと、ひも付いた動き）の段階の呼び名を引く
  */
-export function matterStage(m: Pick<Matter, 'id' | 'steps' | 'cur' | 'events' | 'updateIds'>, upById: ReadonlyMap<string, UpdateItem>): MatterStage | null {
+export function matterStage(m: Pick<Matter, 'id' | 'steps' | 'cur' | 'events' | 'updateIds' | 'stop'>, upById: ReadonlyMap<string, UpdateItem>): MatterStage | null {
   const n = m.steps.length;
   if (!n) return null;
   const reached = Math.min(n - 1, Math.max(0, Math.round(Number.isFinite(m.cur) ? m.cur : 0)));
-  const ahead = m.events.map((e, idx) => ({ e, idx })).filter(({ e }) => Number.isInteger(e.at) && e.at > reached && e.at < n);
+  const stop = matterStop(m);
+  // 止まった案件は、先の段階へ進めているところとしては描かない
+  const ahead = stop ? [] : m.events.map((e, idx) => ({ e, idx })).filter(({ e }) => Number.isInteger(e.at) && e.at > reached && e.at < n);
   const toward = ahead.length ? Math.max(...ahead.map(({ e }) => e.at)) : null;
   const at = toward ?? reached;
-  // 立っている段階の、案件の動きの段階の呼び名（同じ段階にある動きのうち、いちばん新しいもの）
+  // 立っている段階の、案件の動きの段階の呼び名（同じ名前の段階にある動きのうち、いちばん新しいもの）。段階は名前で引く
+  // （議員が提出した法案のように、案件の段階の並びを置き直したあとも、前の並びのままの動きの呼び名を引けるように）。
+  // 動きの呼び名は、同じ件の知らせとそろえたもの（twinSeen。政策の動きのカードと同じことば）
   const own = [m.id, ...m.updateIds]
     .map(id => upById.get(id))
-    .filter((u): u is UpdateItem => !!u?.stage && u.stage.index === at && u.stage.steps[at] === m.steps[at])
+    .map(u => (u ? twinSeen(u, upById).item : u))
+    .filter((u): u is UpdateItem => !!u?.stage && u.stage.steps[u.stage.index] === m.steps[at])
     .sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0))[0];
   const step = stepLabel(m.steps[at] ?? '');
-  const label = own?.stage ? stepLabel(own.stage.label.trim() || step) : step;
+  // 止まった段階のことばは、止まったことを記録した出来事の文（「衆議院で否決」）。審議状況のことば（「本院議了」）は、ウォッチのカードの「審議の状況」の欄で言う
+  const stopEvent = stop?.idx != null ? m.events[stop.idx] : null;
+  const label = stopEvent && stopEvent.at === at ? stopEvent.text : own?.stage ? stepLabel(own.stage.label.trim() || step) : step;
   const word = toward != null && label === step ? `${step}に向けて進行中` : label;
   const reachedOn = m.steps.map((_, i) => {
     if (i > reached) return null;
-    const first = m.events.map((e, idx) => ({ e, idx })).filter(({ e }) => e.at === i).sort((a, b) => (a.e.date < b.e.date ? -1 : a.e.date > b.e.date ? 1 : a.idx - b.idx))[0];
+    const first = m.events.map((e, idx) => ({ e, idx })).filter(({ e }) => e.at === i && marksStep(e)).sort((a, b) => (a.e.date < b.e.date ? -1 : a.e.date > b.e.date ? 1 : a.idx - b.idx))[0];
     return first ? { date: first.e.date, idx: first.idx } : null;
   });
   const last = m.events
@@ -161,38 +240,67 @@ export function matterStage(m: Pick<Matter, 'id' | 'steps' | 'cur' | 'events' | 
   const latest = last && last.idx !== reachedOn[at]?.idx && last.e.date !== reachedOn[at]?.date ? { date: last.e.date, idx: last.idx } : null;
   // 着いた日の上に置く名前は、いつも段階そのものの名前（その日に着いたのは段階で、いまの段階のことばではない）
   const apart = !!reachedOn[at] && word !== step;
-  return { n, reached, toward, at, word, step, apart, reachedOn, latest };
+  // 記録に出来事があるのに、立っている段階に進んだことの記録（marksStep）が無い：記録のどの日付も、この段階の日ではない
+  // （成立の段階に、閣議で公布を決めたことだけがある法案も。その日は成立した日ではない）
+  const undated = m.events.length > 0 && !m.events.some(e => e.at === at && marksStep(e));
+  const recorded = m.steps.map((_, i) => m.events.some(e => e.at === i));
+  return { n, reached, toward, at, word, step, apart, reachedOn, latest, stopped: !!stop, undated, recorded };
 }
 
 /**
  * 行の大きさの段階の印（components/UpdateBits.tsx の StageMark）に渡すもの：段階の数、着いた段階、いま立っているところ、いまの段階のことば。
+ * 審議が止まった案件の段階なら stopped（止まった段階より先の段階は、どの段階の線と点も同じ止まった形：components/UpdateBits.tsx の stoppedStep）。
+ * いまの段階の日付が記録に無ければ undated（MatterStage の undated。行の日付を、この段階の日として出さない）。
+ * 段階ごとの記録の有無（recorded）が無ければ、どの段階にも日付のある記録が無いものとして描く（前の段階は「記録なし」の形：components/UpdateBits.tsx の stepForm）。
  * 案件は matterStage のまま。政策の動きは updateStage
  */
-export type RowStage = Pick<MatterStage, 'n' | 'reached' | 'at' | 'word'>;
+export type RowStage = Pick<MatterStage, 'n' | 'reached' | 'at' | 'word'> & Partial<Pick<MatterStage, 'stopped' | 'undated'>> & { recorded?: readonly boolean[] };
 
 /**
  * 政策の動きの段階（行の印と、開いた中の段階の線）。いまの段階のことばは、データの呼び名（stageName。「閣議決定」「政府案を編成中」。
  * 公募・意見募集は状態を言わない呼び名「公募」：きょうの状態は callState の印）。段階の無い動きは null（印も線も出さない）。
  * owner は、その動きが属する案件（lib/matters.ts の matterOf）。同じ段階の並びの案件が、その段階にまだ着いていない（案件の cur が前）なら、
- * 案件の段階の線と同じく、進めているところとして描く（着いた段階は案件の cur。ことばが段階の名前だけなら「…に向けて進行中」）
+ * 案件の段階の線と同じく、進めているところとして描く（着いた段階は案件の cur。ことばが段階の名前だけなら「…に向けて進行中」）。
+ * 案件が審議の止まった案件（matterStop）なら、進めているところとしては描かず、動きの呼び名が止まった審議状況のことば（「本院議了」）で、
+ * 止まったことを記録した出来事が同じ名前の段階にあれば、ことばはその出来事の文（「衆議院で否決」。案件の段階の線の matterStage と同じ）。
+ * 動きの呼び名が止まった審議状況のことばなら stopped（その先の段階は、案件の段階の線と同じ止まった形）。止まっていなければ stopped は付けない。
+ * 案件が、この動きそのものの記録（同じ id。国会の議案の動きと、その案件）で、記録に出来事があるのに、この動きの段階（名前で引く）に置いた出来事が
+ * 無ければ undated（案件の matterStage と同じ。動きの日付は、この段階の日ではない）。ほかの案件にひも付いた発表の日付は、その発表の日なので付けない。
+ * 段階ごとの記録の有無（recorded）は、属する案件の出来事から（段階は名前で引く）。発表そのものには出来事（日付のある段階の記録）が無いので、
+ * 属する案件が無いか、案件のどの出来事もこの動きの段階の名前に無ければ、付けない（前の段階は、どれも「記録なし」の形）
  */
-export function updateStage(u: Pick<UpdateItem, 'stage'>, owner?: Pick<Matter, 'steps' | 'cur'> | null): RowStage | null {
+export function updateStage(
+  u: Pick<UpdateItem, 'stage'> & Partial<Pick<UpdateItem, 'id'>>,
+  owner?: (Pick<Matter, 'steps' | 'cur'> & Partial<Pick<Matter, 'id' | 'events' | 'stop'>>) | null
+): RowStage | null {
   const s = u.stage;
   if (!s?.steps.length) return null;
   const n = s.steps.length;
   const at = Math.min(n - 1, Math.max(0, Math.round(Number.isFinite(s.index) ? s.index : 0)));
   const step = stepLabel(s.steps[at] ?? '');
   const word = stepLabel(stageName(u) ?? s.steps[at] ?? '');
-  const same = !!owner && owner.steps.length === n && owner.steps.every((x, i) => x === s.steps[i]);
+  const stop = owner?.events ? matterStop({ stop: owner.stop, events: owner.events }) : null;
+  const stopEvent = stop?.idx != null ? owner?.events?.[stop.idx] : null;
+  // 審議が止まった案件の、止まった審議状況の動き：その先の段階は、案件の段階の線と同じ止まった形にする
+  const stopped = !!stop && STOPPED.test(s.label);
+  // 段階ごとの記録の有無（属する案件の出来事。段階は名前で引く）
+  const recorded = owner?.events?.length ? s.steps.map(name => owner.events!.some(e => owner.steps[e.at] === name)) : [];
+  const rec = recorded.some(Boolean) ? { recorded } : {};
+  if (stopped && stopEvent && owner?.steps[stopEvent.at] === s.steps[at]) return { n, reached: at, at, word: stopEvent.text, stopped, ...rec };
+  const same = !stop && !!owner && owner.steps.length === n && owner.steps.every((x, i) => x === s.steps[i]);
   const reached = same ? Math.min(at, Math.max(0, Math.round(Number.isFinite(owner.cur) ? owner.cur : 0))) : at;
-  return { n, reached, at, word: reached < at && word === step ? `${step}に向けて進行中` : word };
+  const row = { n, reached, at, word: reached < at && word === step ? `${step}に向けて進行中` : word };
+  // 動きそのものの記録に出来事があるのに、この段階に進んだことの記録（marksStep）が無い（一覧では「成立」なのに、成立させた議決の日が記録に無い法案。
+  // 閣議で公布を決めたことだけがあっても、成立した日ではない）
+  const undated = !!u.id && owner?.id === u.id && !!owner.events?.length && !owner.events.some(e => owner.steps[e.at] === s.steps[at] && marksStep(e));
+  return { ...row, ...(stopped ? { stopped } : {}), ...(undated ? { undated } : {}), ...rec };
 }
 
 /**
- * 公募・意見募集の印（CallChip）の横に添える日付の1行（「締切 12月15日（あと11日）」「12月15日で締め切られました」）。
- * 同じ公募の制度の、締切より前の手順の期限がまだなら、それも（「…の発行依頼は12月4日まで（あと1日）」。過ぎたら、印の「依頼済みの人だけ」で言う）
+ * 公募・意見募集の印（CallChip）の横に添える日付の1行（「締切 12月15日（火）・あと11日」「12月15日（火）で締め切られました」）。
+ * 同じ公募の制度の、締切より前の手順の期限がまだなら、それも（「…の発行依頼は12月4日（金）まで（あと1日）」。過ぎたら、印の「依頼済みの人だけ」で言う）
  */
-export const callDetail = (s: CallState): string => (s.cut?.next ? `${s.line} ・ ${cutNextText(s.cut.next)}` : s.line);
+export const callDetail = (s: CallState, today: string): string => (s.cut?.next ? `${s.line} ・ ${cutNextText(s.cut.next, today)}` : s.line);
 
 /**
  * 段階の無い案件（段階の情報の無い発表1件から作った案件）について言う1文：発表であることと、その日（「12月4日（金）の発表です。…」）。
@@ -201,7 +309,7 @@ export const callDetail = (s: CallState): string => (s.cut?.next ? `${s.line} �
 export const noStageText = (m: Pick<Matter, 'updatedAt'>, today: string): string => `${eventDateLabel(m.updatedAt, today)}の発表です。段階の情報はありません。`;
 
 /** 案件のいまの段階のことば（matterStage の word）。段階の無い案件は null */
-export const matterStageWord = (m: Pick<Matter, 'id' | 'steps' | 'cur' | 'events' | 'updateIds'>, upById: ReadonlyMap<string, UpdateItem>): string | null =>
+export const matterStageWord = (m: Pick<Matter, 'id' | 'steps' | 'cur' | 'events' | 'updateIds' | 'stop'>, upById: ReadonlyMap<string, UpdateItem>): string | null =>
   matterStage(m, upById)?.word ?? null;
 
 /** いまの段階が、締切まで受け付ける段階（公募・意見募集）なら、その種類。ほかは null */
@@ -221,13 +329,13 @@ export interface CallState {
   left: number;
   /** 丸い印のことば（「公募中」「意見募集中」「公募は終了」「意見募集は終了」） */
   word: string;
-  /** 印の横の、日付の1行（「締切 12月15日（あと11日）」「12月15日で締め切られました」） */
+  /** 印の横の、日付の1行（「締切 12月15日（火）・あと11日」「12月15日（火）で締め切られました」） */
   line: string;
-  /** 短い1行の中で言うとき（「意見募集中（12月18日まで）」「意見募集は12月18日で終了」） */
+  /** 短い1行の中で言うとき（「意見募集中・12月18日（金）まで」「意見募集は12月18日（金）で終了」） */
   short: string;
-  /** かっこの中で言うとき（「意見募集中・12月18日まで」「意見募集は12月18日で終了」。かんたん応答の答え） */
+  /** かっこの中で言うとき（「意見募集中・12月18日（金）まで」「意見募集は12月18日（金）で終了」。かんたん応答の答え） */
   note: string;
-  /** 文で言うとき（「意見募集は12月18日まで（あと14日）です。」「意見募集は12月18日で締め切られました。」） */
+  /** 文で言うとき（「意見募集は12月18日（金）まで（あと14日）です。」「意見募集は12月18日（金）で締め切られました。」） */
   sentence: string;
   /**
    * 同じ公募の、人が確かめた制度に、締切より前に済ませる手順の期限があるとき（公募中のあいだだけ）。
@@ -269,8 +377,8 @@ export function callCut(prog: CallProgram | null | undefined, deadline: string, 
   return { prog: prog.id, passed, next, word: passed ? statusWord(prog, today) : null };
 }
 
-/** 締切の1行に足すことば：期限まではその期限（「…の発行依頼は12月4日まで（あと1日）」）、過ぎたら「依頼済みの人だけ」 */
-export const cutText = (cut: CallCut): string | null => (cut.passed ? cut.word : cut.next ? cutNextText(cut.next) : null);
+/** 締切の1行に足すことば：期限まではその期限（「…の発行依頼は12月4日（金）まで（あと1日）」）、過ぎたら「依頼済みの人だけ」 */
+export const cutText = (cut: CallCut, today: string): string | null => (cut.passed ? cut.word : cut.next ? cutNextText(cut.next, today) : null);
 
 /**
  * 公募・意見募集が、きょう（日本時間）どうなっているか。締切（deadline）をきょうとくらべて決める。どの画面・答えも、これを使う
@@ -287,17 +395,18 @@ export function callState(u: Pick<UpdateItem, 'stage' | 'deadline'>, today: stri
   const left = daysBetween(today, deadline);
   if (left == null) return null;
   const name = CALL_NAME[kind];
-  const day = dayLabel(deadline, today);
+  const day = dayText(deadline, today);
   if (left < 0) {
     const short = `${name}は${day}で終了`;
     return { kind, phase: 'closed', deadline, left, word: `${name}は終了`, line: `${day}で締め切られました`, short, note: short, sentence: `${name}は${day}で締め切られました。` };
   }
-  const short = `${name}中（${left === 0 ? 'きょう' : day}まで）`;
+  // 日付は「12月18日（金）」の形（lib/dates.ts の dayText）。かっこを重ねないよう、短い1行も「・」でつなぐ（かっこの中で言うときと同じ形）
   const note = `${name}中・${left === 0 ? 'きょう' : day}まで`;
-  const sentence = left === 0 ? `${name}は、きょう（${day}）までです。` : `${name}は${day}まで（あと${left}日）です。`;
+  const short = note;
+  const sentence = left === 0 ? `${name}は、きょう${day}までです。` : `${name}は${day}まで（あと${left}日）です。`;
   const cut = kind === 'call' ? callCut(prog, deadline, today) : null;
-  // 期限を過ぎたら「依頼済みの人だけ」と、過ぎたこと。まだなら、その期限まで（「…の発行依頼は12月4日まで（あと1日）」）
-  const add = cut ? cutText(cut) : null;
+  // 期限を過ぎたら「依頼済みの人だけ」と、過ぎたこと。まだなら、その期限まで（「…の発行依頼は12月4日（金）まで（あと1日）」）
+  const add = cut ? cutText(cut, today) : null;
   return {
     kind,
     phase: 'open',
@@ -307,7 +416,7 @@ export function callState(u: Pick<UpdateItem, 'stage' | 'deadline'>, today: stri
     line: deadlineLabel(deadline, today) ?? '',
     short: add ? `${short}・${add}` : short,
     note: add ? `${note}・${add}` : note,
-    sentence: cut?.passed ? `${sentence}${cutPastText(cut.passed)}。${CUT_PAST_NOTE}` : cut?.next ? `${sentence}${cutNextText(cut.next)}です。` : sentence,
+    sentence: cut?.passed ? `${sentence}${cutPastText(cut.passed, today)}。${CUT_PAST_NOTE}` : cut?.next ? `${sentence}${cutNextText(cut.next, today)}です。` : sentence,
     ...(cut ? { cut } : {})
   };
 }
@@ -328,12 +437,14 @@ export const isCallStep = (step: string | undefined): boolean => !!CALL_STEP[ste
 
 /**
  * 案件のいまの段階が公募・意見募集なら、その状態をあらわす動き（案件と同じIDの動き、なければひも付いた動きのうち、
- * 受付の段階にあって締切の日付が読めるもの）。きょうの日付によらないので、データを読んだときに1回だけ引ける（さがすの行）
+ * 受付の段階にあって締切の日付が読めるもの）。きょうの日付によらないので、データを読んだときに1回だけ引ける（さがすの行）。
+ * 動きは、同じ件の知らせと読み合わせたもの（twinSeen：締切を記録していない府省のページの動きの案件も、相手の e-Gov・Jグランツが記録している締切で言う）
  */
 export function matterCallUpdate(m: Pick<Matter, 'id' | 'steps' | 'cur' | 'updateIds'>, upById: ReadonlyMap<string, UpdateItem>): UpdateItem | null {
   if (!isCallStep(m.steps[m.cur])) return null;
   for (const id of [m.id, ...m.updateIds]) {
-    const u = upById.get(id);
+    const own = upById.get(id);
+    const u = own ? twinSeen(own, upById).item : null;
     if (u && callKind(u) && /^\d{4}-\d{2}-\d{2}$/.test(u.deadline ?? '') && parseYmd(u.deadline)) return u;
   }
   return null;
@@ -382,6 +493,104 @@ export function isPassedLaw(u: UpdateItem): boolean {
   if (u.type !== 'law' || !u.stage) return false;
   const passed = u.stage.steps.indexOf('成立');
   return u.stage.index >= (passed >= 0 ? passed : 3);
+}
+
+/**
+ * 同じ件の知らせのリンクの名前の終わりの印。収集システムが、別々の情報源が出した同じ件の項目（e-Gov の意見募集と、府省の報道資料など）に、
+ * たがいの一次情報のリンクを、この印を名前の終わりに付けて加える（collector/src/store.ts の TWIN_MARK と linkTwins。どちらの項目も一覧に残す）
+ */
+export const TWIN_MARK = '（同じ件の知らせ）';
+
+/** 同じ件の知らせ：相手の動きと、相手の発表元の名前（印のリンクの名前から、印を除いたもの） */
+export interface Twin {
+  item: UpdateItem;
+  source: string;
+}
+
+/** 動きの一覧ごとの、最初のリンク → 動き（同じ件の知らせを引く） */
+const byFirstLink = new WeakMap<ReadonlyMap<string, UpdateItem>, Map<string, UpdateItem>>();
+
+/**
+ * 動きの、同じ件の知らせ。名前の終わりに TWIN_MARK のあるリンクの行き先が、一覧のほかの動きの最初のリンクなら、その動き。
+ * 印のリンクが無い・相手が一覧に無ければ null（相手の一次情報のリンクは、そのまま一次情報として出す）
+ */
+export function twinOf(u: Pick<UpdateItem, 'id' | 'links'>, upById: ReadonlyMap<string, UpdateItem>): Twin | null {
+  const marked = (u.links ?? []).filter(l => l.name.endsWith(TWIN_MARK));
+  if (!marked.length) return null;
+  let index = byFirstLink.get(upById);
+  if (!index) {
+    index = new Map();
+    for (const i of upById.values()) {
+      const url = i.links?.[0]?.url;
+      if (url && !index.has(url)) index.set(url, i);
+    }
+    byFirstLink.set(upById, index);
+  }
+  for (const l of marked) {
+    const item = index.get(l.url);
+    if (item && item.id !== u.id) return { item, source: l.name.slice(0, -TWIN_MARK.length) };
+  }
+  return null;
+}
+
+/**
+ * 締切を記録していない動きに、同じ件の知らせが記録している締切を借りる（同じ段階の名前のときだけ。収集システムも、同じ段階の項目だけを組にする）。
+ * 借りなければ null。カードの印と日付はこの締切で言い、どの知らせの記録かを、開いた中で言う（components/UpdateBits.tsx の TwinLine）
+ */
+export function twinDeadline(u: Pick<UpdateItem, 'deadline' | 'stage'>, twin: Twin | null): string | null {
+  const t = twin?.item;
+  if (u.deadline || !t?.deadline || !u.stage || !t.stage) return null;
+  return u.stage.steps[u.stage.index] === t.stage.steps[t.stage.index] ? t.deadline : null;
+}
+
+/**
+ * 同じ件の知らせの、いまの段階のことばをそろえる。同じ段階の名前で、この動きのことばが段階の名前だけ（「決定」）、相手のことばが
+ * それをくわしく言ったもの（「政令を決定」：段階の名前で終わる、より長いことば）なら、相手のことばにする（どちらのカードも同じことば）。
+ * そろえなければ、動きのまま
+ */
+export function twinStaged<T extends Pick<UpdateItem, 'stage'>>(u: T, twin: Twin | null): T {
+  const s = u.stage;
+  const t = twin?.item.stage;
+  const step = s?.steps[s.index];
+  if (!s || !t || !step || step !== t.steps[t.index]) return u;
+  const own = (s.label ?? '').trim();
+  const other = (t.label ?? '').trim();
+  if ((own && own !== step) || other.length <= step.length || !other.endsWith(step)) return u;
+  return { ...u, stage: { ...s, label: other } };
+}
+
+/** 同じ件の知らせと読み合わせた動き（twinSeen） */
+export interface TwinSeen {
+  /** 画面で状態を言うときの動き（相手の締切を借りたら、その締切。段階のことばも、相手にそろえたもの）。相手が無ければ、動きのまま */
+  item: UpdateItem;
+  /** 同じ件の知らせ（twinOf） */
+  twin: Twin | null;
+  /** 相手から借りた締切（twinDeadline）。借りなければ null */
+  borrowed: string | null;
+}
+
+/** 動きの一覧ごとの、読み合わせた動き（同じ動きには、同じものを返す：画面の描き直しで、毎回ちがうものにならないように） */
+const seenOf = new WeakMap<ReadonlyMap<string, UpdateItem>, Map<string, TwinSeen & { src: UpdateItem }>>();
+
+/**
+ * 動きを、同じ件の知らせと読み合わせる（twinOf の相手から、締切を借り：twinDeadline、段階のことばをそろえる：twinStaged）。
+ * 動きのきょうの状態（公募・意見募集の札と締切）と段階のことばは、どの画面もこれで読む：政策の動きのカード（views/UpdatesView.tsx）、
+ * さがすの行（lib/search/corpora.ts の updatesCorpus）、ウォッチの案件の札と、さがす・かんたん応答の案件の状態（matterCallUpdate・matterStage）、
+ * ホームの行（views/HomeView.tsx）、お金の流れの関連する動き（views/FlowView.tsx）。同じ件の2つの知らせは、どの画面でも同じ状態と締切になる
+ */
+export function twinSeen(u: UpdateItem, upById: ReadonlyMap<string, UpdateItem>): TwinSeen {
+  let memo = seenOf.get(upById);
+  if (!memo) {
+    memo = new Map();
+    seenOf.set(upById, memo);
+  }
+  const hit = memo.get(u.id);
+  if (hit && hit.src === u) return hit;
+  const twin = twinOf(u, upById);
+  const borrowed = twinDeadline(u, twin);
+  const made = { item: twin ? twinStaged(borrowed ? { ...u, deadline: borrowed } : u, twin) : u, twin, borrowed, src: u };
+  memo.set(u.id, made);
+  return made;
 }
 
 /** https:// で始まるリンクだけを通す */
@@ -455,11 +664,11 @@ export function upcoming(
     if (!parseYmd(c.date) || c.date < today) continue;
     const updateId = c.updateId && ids.has(c.updateId) ? c.updateId : undefined;
     if (c.updateId) linked.add(c.updateId);
-    rows.push({ date: c.date, when: c.when || calendarWhen(c.date), title: c.title, note: c.note, updateId });
+    rows.push({ date: c.date, when: calendarWhen(c, today).text, title: c.title, note: c.note, updateId });
   }
   for (const u of updates) {
     if (u.noise || !u.deadline || !parseYmd(u.deadline) || u.deadline < today || linked.has(u.id)) continue;
-    rows.push({ date: u.deadline, when: calendarWhen(u.deadline), title: u.title, note: `締切 ・ ${u.ministry}`, updateId: u.id });
+    rows.push({ date: u.deadline, when: dayText(u.deadline, today), title: u.title, note: `締切 ・ ${u.ministry}`, updateId: u.id });
   }
   return rows
     .map((r, i) => ({ r, i }))

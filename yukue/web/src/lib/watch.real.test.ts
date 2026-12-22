@@ -5,6 +5,7 @@ import { PREFS } from '../content.ts';
 import files from '../data/files.json';
 import { cleanJGrants, cleanMatters, cleanPrograms, cleanUpdates, isBudget, type AppData } from '../data/load.ts';
 import { buildModel } from '../data/model.ts';
+import type { JGrant } from '../types.ts';
 import { WATCH_PHRASES } from '../test/watchPhrases.ts';
 import {
   cleanCondition,
@@ -324,21 +325,40 @@ describe('実際のデータで、第4回の言い方', () => {
       ['個人や学生向けの給付', '学生', '個人の給付'],
       ['自治体と大学向けの補助金', '大学', '自治体向けの補助金']
     ];
-    for (const [p, word, alone] of pairs) {
-      const c = readCond(p);
-      const facts = wordGroupFacts(c, index, TODAY, model.themeName);
-      expect(facts.map(f => f.words), p).toEqual([[word]]);
-      expect(facts[0]!.rest, p).toBe(n(alone));
-      expect(count(dropWords(c, [word])), p).toBe(n(alone));
-      // 並べたときより狭い（どちらも要る）
-      expect(n(p), p).toBeLessThanOrEqual(n(alone));
-      if (n(p) === 0 && n(alone) > 0) {
-        const m = wordMisses(facts);
-        expect(m.shown.map(f => f.words), p).toEqual([[word]]);
-        expect(wordMissText(m.shown[0]!), p).toContain(`${n(alone)}件`);
-        expect(wordMissText(m.shown[0]!), p).toContain(`「${word}」`);
+    // 索引ごとに確かめ、見張りの行を見た数（並べた言い方に合うものが無く、対象だけなら合うものがあった数）を返す
+    const pairsIn = (idx: typeof index): number => {
+      const cnt = (c: Condition): number => hitsOf(c, idx, TODAY, model.themeName).length;
+      const nn = (p: string): number => cnt(readCond(standPhrase(p) || p));
+      let shown = 0;
+      for (const [p, word, alone] of pairs) {
+        const c = readCond(p);
+        const facts = wordGroupFacts(c, idx, TODAY, model.themeName);
+        expect(facts.map(f => f.words), p).toEqual([[word]]);
+        expect(facts[0]!.rest, p).toBe(nn(alone));
+        expect(cnt(dropWords(c, [word])), p).toBe(nn(alone));
+        // 並べたときより狭い（どちらも要る）
+        expect(nn(p), p).toBeLessThanOrEqual(nn(alone));
+        if (nn(p) === 0 && nn(alone) > 0) {
+          const m = wordMisses(facts);
+          expect(m.shown.map(f => f.words), p).toEqual([[word]]);
+          expect(wordMissText(m.shown[0]!), p).toContain(`${nn(alone)}件`);
+          expect(wordMissText(m.shown[0]!), p).toContain(`「${word}」`);
+          shown++;
+        }
       }
+      return shown;
+    };
+    let shown = pairsIn(index);
+    if (!shown) {
+      // その日のデータで、どの言い方も、対象だけの条件にも合うものが無かった（または並べたことばの題があった）ときは、見張りの行を見ないまま通る。
+      // そのときは、受付中のJグランツの補助金を1つ足した索引で見る（Jグランツの補助金は対象を書かないので、どの対象だけの数にも入る。
+      // 題は、並べたことばのどれも含まない）
+      const g: JGrant = { id: 'synpairs', title: '確かめ用の公募 第1回受付締切', area: '全国', maxAmount: null, start: '2026-11-04', end: '2027-01-29', employees: null, url: 'https://www.jgrants-portal.go.jp/subsidy/synpairs' };
+      expect(pairs.some(([, word]) => g.title.includes(word))).toBe(false);
+      shown = pairsIn(buildModel({ ...data, jgrants: { ...data.jgrants, items: [...data.jgrants.items, g] } }).watchIndex);
     }
+    // 少なくとも1つの言い方で、見張りの行を見ている
+    expect(shown).toBeGreaterThan(0);
   });
 
   it('決まりの外の言い方が残したことばは、どの題にも無ければ、見張りの行で、はずしたときの数とともに言う（総当たりの数）', () => {

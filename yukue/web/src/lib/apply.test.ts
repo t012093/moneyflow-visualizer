@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { ASTEPS } from '../content.ts';
-import { APPLY_HELPS, applyLead, applySteps, DRAFT_HELP, stepIn, submitLink } from './apply.ts';
+import { APPLY_HELPS, applyLead, applySteps, doneText, DRAFT_HELP, stepIn, submitLink } from './apply.ts';
 
 const NEED = { id: 'n', name: '書類', note: '' };
 const DRAFT = { q1: 'Q1', q1ph: '', q2: 'Q2', q2ph: '', parts: [{ id: 'gaiyo', name: '企業概要' }] };
@@ -11,6 +11,15 @@ describe('申請の準備の段階は、制度のデータにあるものだけ'
     expect(applySteps({ needs: [NEED], draft: null }).map(i => ASTEPS[i])).toEqual(['対象の確認', 'そろえるもの', '提出']);
     expect(applySteps({ needs: [], draft: null }).map(i => ASTEPS[i])).toEqual(['対象の確認', '提出']);
     expect(applySteps({ needs: [], draft: DRAFT }).map(i => ASTEPS[i])).toEqual(['対象の確認', '下書き', '提出']);
+  });
+
+  it('受付が終わった回（over）には、下書きのひな形があっても「下書き」の段階を出さない（無い下書きを約束しない）', () => {
+    expect(applySteps({ needs: [NEED], draft: DRAFT }, true).map(i => ASTEPS[i])).toEqual(['対象の確認', 'そろえるもの', '提出']);
+    expect(applySteps({ needs: [], draft: DRAFT }, true).map(i => ASTEPS[i])).toEqual(['対象の確認', '提出']);
+    // 受付中（over でない）は、いままでどおり
+    expect(applySteps({ needs: [NEED], draft: DRAFT }, false)).toEqual(applySteps({ needs: [NEED], draft: DRAFT }));
+    // 記録やアドレスが「下書き」を指していたら、その前の段階
+    expect(stepIn(applySteps({ needs: [NEED], draft: DRAFT }, true), 2)).toBe(1);
   });
 
   it('記録やアドレスが、その制度にない段階を指していたら、その前にある段階のうち、いちばん後ろ', () => {
@@ -49,8 +58,27 @@ describe('申請の準備のリード（この制度で手伝えることだけ�
     expect(applyLead(ap, false)).toContain('提出先の公式ページ');
   });
 
+  it('下書きのひな形がある制度でも、受付が終わった回では下書きを言わない（「下書き」の段階を出さないので）', () => {
+    const ap = { needs: [NEED], draft: DRAFT, url: 'https://example.go.jp/' };
+    expect(applyLead(ap, true)).toBe('対象の確認と、そろえるものの一覧を手伝い、提出先をご案内します。提出は、ご本人が行います。');
+    expect(applyLead(ap, true)).not.toContain('下書き');
+    expect(applyLead({ ...ap, needs: [] }, true)).toBe('対象の確認を手伝い、提出先をご案内します。提出は、ご本人が行います。');
+    expect(applyLead(ap, false)).toBe(`${DRAFT_HELP}提出は、ご本人が行います。`);
+  });
+
   it('どの制度にも言えること（このサイトについて）は、リードの、何もない制度の形から始まる', () => {
     expect(APPLY_HELPS.startsWith(applyLead({ needs: [], draft: null, url: '' }, true).replace('提出は、ご本人が行います。', ''))).toBe(true);
     expect(applyLead({ needs: [NEED], draft: DRAFT, url: 'https://example.go.jp/' }).startsWith(DRAFT_HELP)).toBe(true);
+  });
+});
+
+describe('提出した日（docs/dates.md の文と一覧の日の形）', () => {
+  it('日付で残した日は、曜日つき。年がちがえば年から', () => {
+    expect(doneText('2026-11-25', '2026-12-17')).toBe('11月25日（水）');
+    expect(doneText('2026-11-25', '2027-01-26')).toBe('2026年11月25日（水）');
+  });
+
+  it('前からの記録（年の無い「11月24日」）は、年も曜日も足さず、保存されたまま', () => {
+    expect(doneText('11月24日', '2026-12-17')).toBe('11月24日');
   });
 });

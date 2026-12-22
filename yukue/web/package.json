@@ -13,6 +13,7 @@
     "preview": "vite preview",
     "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p tsconfig.test.json && tsc --noEmit -p tsconfig.node.json",
     "test": "vitest run",
+    "test:real": "vitest run real.test",
     "test:watch": "vitest",
     "browser-check": "node scripts/browser-check.cjs",
     "browser-check-projects": "node scripts/browser-check-projects.cjs",
@@ -20,6 +21,7 @@
     "browser-check-flow": "node scripts/browser-check-flow.cjs",
     "browser-check-chat": "node scripts/browser-check-chat.cjs",
     "browser-check-find": "node scripts/browser-check-find.cjs",
+    "browser-check-dates": "node scripts/browser-check-dates.cjs",
     "record-chat": "node scripts/record-chat-streams.mjs"
   },
   "engines": {
