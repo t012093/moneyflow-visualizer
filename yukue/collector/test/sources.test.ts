@@ -73,7 +73,7 @@ test('パブリック・コメント：説明には「募集しています」�
     assert.match(i.summary, /^意見募集（パブリック・コメント）の案件です。/);
     if (i.deadline) assert.ok(i.summary.includes(`締切は${Number(i.deadline.slice(0, 4))}年`), i.id);
   }
-  assert.equal(items[0].summary, '意見募集（パブリック・コメント）の案件です。締切は2026年12月21日です。分野は電気通信です。');
+  assert.equal(items[0].summary, '意見募集（パブリック・コメント）の案件です。締切は2026年12月21日（月）です。分野は電気通信です。');
 });
 
 test('閣議案件の一覧：各回のページを新しい順に返す', () => {
@@ -301,10 +301,10 @@ test('Jグランツ：題の部首の字（⼩・⾦・⼀・⼯）は、ふつ�
 
 test('Jグランツ：締切はいつも年つきで書く（何年も先の締切を近い日付に見せず、年をまたいで読まれても日付を取りちがえない）', () => {
   const g = { id: 'a0W000', title: '商用車等の電動化促進事業', area: '全国', maxAmount: null, start: '2023-09-22', end: '2031-01-21', employees: null, url: 'https://www.jgrants-portal.go.jp/subsidy/a0W000' };
-  assert.equal(grantToItem(g, NOW).summary, 'Jグランツに掲載された補助金です。締切は2031年1月21日です。対象地域は全国です。');
-  assert.match(grantToItem({ ...g, end: '2027-01-21' }, NOW).summary, /締切は2027年1月21日です。/);
-  assert.match(grantToItem({ ...g, end: '2026-12-15' }, NOW).summary, /締切は2026年12月15日です。/, '今年のうちでも年を書く');
-  assert.match(grantToItem({ ...g, end: '2027-01-21' }, new Date('2026-12-31T16:00:00Z')).summary, /締切は2027年1月21日です。/);
+  assert.equal(grantToItem(g, NOW).summary, 'Jグランツに掲載された補助金です。締切は2031年1月21日（火）です。対象地域は全国です。');
+  assert.match(grantToItem({ ...g, end: '2027-01-21' }, NOW).summary, /締切は2027年1月21日（木）です。/);
+  assert.match(grantToItem({ ...g, end: '2026-12-15' }, NOW).summary, /締切は2026年12月15日（火）です。/, '今年のうちでも年を書く');
+  assert.match(grantToItem({ ...g, end: '2027-01-21' }, new Date('2026-12-31T16:00:00Z')).summary, /締切は2027年1月21日（木）です。/);
   assert.equal(grantToItem({ ...g, end: null }, NOW).summary, 'Jグランツに掲載された補助金です。対象地域は全国です。');
 });
 

@@ -292,7 +292,8 @@ test('分類の当て直し：規則で分類した収集分だけを直し、�
   assert.deepEqual(r.changed.map(i => i.id).sort(), ['soumu:a', 'soumu:c']);
   const fixed = r.items[0];
   // 委員の公募は、制度がいまどの段階かを言っていないので、段階なし（前は、分からないときの代わりに「検討」を付けていた）
-  assert.deepEqual([fixed.type, fixed.theme, fixed.stage?.label], ['system', 'local', undefined]);
+  // 分野も、題に地方の話がないので「その他」（前は、総務省の発表をみな「地方」にしていた）
+  assert.deepEqual([fixed.type, fixed.theme, fixed.stage?.label], ['system', 'other', undefined]);
   assert.equal(r.items[1], ai);
   assert.equal(r.items[2], bill);
   assert.ok(r.items[3].importance > fine.importance, '重要度も規則どおりに付け直す');
@@ -370,9 +371,9 @@ test('分類の当て直し：Jグランツとパブリック・コメントの�
   assert.deepEqual(r.removed.map(i => i.id), [procedure.id]);
   assert.deepEqual(r.items.map(i => i.id), [call.id, oldCase.id]);
   const [g, c] = r.items;
-  assert.deepEqual([g.title, g.summary, g.deadline, g.amount, g.stage?.label, g.firstSeen, g.date], ['令和6年度補正予算 商用車等の電動化促進事業', 'Jグランツに掲載された補助金です。締切は2027年2月28日です。対象地域は全国です。', '2027-02-28', '上限 5億円', '公募中', call.firstSeen, call.date]);
+  assert.deepEqual([g.title, g.summary, g.deadline, g.amount, g.stage?.label, g.firstSeen, g.date], ['令和6年度補正予算 商用車等の電動化促進事業', 'Jグランツに掲載された補助金です。締切は2027年2月28日（日）です。対象地域は全国です。', '2027-02-28', '上限 5億円', '公募中', call.firstSeen, call.date]);
   assert.equal('originalTitle' in g, false);
-  assert.equal(c.summary, '意見募集（パブリック・コメント）の案件です。締切は2026年12月21日です。分野は電気通信です。');
+  assert.equal(c.summary, '意見募集（パブリック・コメント）の案件です。締切は2026年12月21日（月）です。分野は電気通信です。');
   assert.equal(c.title, oldCase.title);
   // 2回目は、もう変わるものがない
   const again = reclassify(r.items, classifyDefs());
@@ -896,7 +897,7 @@ test('reclassify：きょうの3件が、いまの決まりで選び直すと変
   const items = [
     mk('soumu:a', '令和8年度補正予算（第2号）の概要'),
     mk('soumu:b', '令和8年度補正予算（第2号）の概要（別紙）'),
-    mk('soumu:c', '地方税法施行規則の見直しに関する取りまとめ'),
+    mk('soumu:c', '地方税法施行規則の一部を改正する省令の公布について'),
     mk('soumu:d', '電波利用料の改定に関する答申')
   ];
   assert.ok(items.every(i => !i.noise && i.importance >= 45), '4件とも、まとめの候補になる重要度');

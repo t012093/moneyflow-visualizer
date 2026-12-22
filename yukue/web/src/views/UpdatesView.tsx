@@ -7,21 +7,21 @@
  * 読み直し・共有・「戻る」「進む」で、同じ条件と同じ動きに戻る）。1件を指すアドレス（#updates/動き）では、その動きだけを
  * 一覧の上の「この動き」の節に開いて出し、一覧は上から、いつもの条件で出す（一覧のうしろのほうまで描かない）
  */
-import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from 'react';
 import { Chip, Dot, NewTab, SrcLinks } from '../components/Bits.tsx';
 import { Ic } from '../components/Icons.tsx';
 import { useSayCount, useTypedWords } from '../components/listWords.ts';
 import { NoResults, NotHereLine } from '../components/States.tsx';
 import { focusAdded } from '../components/viewFocus.ts';
-import { AiHelp, AiTag, CallCut, StageLine, StageMark } from '../components/UpdateBits.tsx';
+import { KeepDates } from '../components/KeepDates.tsx';
+import { AiHelp, AiTag, CallCut, StageLine, StageMark, TwinLine } from '../components/UpdateBits.tsx';
 import { DeadlineButton, OpenPoints, useWatchKept, WatchActs, watchingLabel, WatchButton } from '../components/WatchBits.tsx';
 import { PAGE_SIZE, TYPES, TYPE_IDS, isThemeId, typeInfo } from '../content.ts';
-import { agoText } from '../lib/about.ts';
 import { callProgram } from '../lib/callProgram.ts';
-import { dateLabel, deadlineLabel } from '../lib/dates.ts';
+import { collectedText, dayText, deadlineLabel } from '../lib/dates.ts';
 import { currentEntry, updateEntry } from '../lib/entryState.ts';
 import { listMarkStale, withListMark } from '../lib/projects.ts';
-import { aiWritten, callState, filterUpdates, groupByDay, safeLinks, stepLabel, updateStage } from '../lib/updates.ts';
+import { aiWritten, callState, filterUpdates, groupByDay, safeLinks, stepLabel, twinSeen, updateStage } from '../lib/updates.ts';
 import { updateKey } from '../lib/watch.ts';
 import { useApp, useUi } from '../state/context.ts';
 import { routeHref, textArg, updatesArg, updatesCondsOf } from '../state/route.ts';
@@ -104,7 +104,8 @@ export function UpdatesView() {
   }, [model, st.upAll, st.upTheme]);
 
   // この一覧を集めた日時（ホームと「このサイトについて」の「データを集めた日時」と同じ言い方。読めなければ出さない）
-  const collected = agoText(model.data.updates.generatedAt, today);
+  // 集めた日時と、その古さ（ホームの上と下・このサイトについてと同じ形：lib/dates.ts の collectedText）
+  const collected = collectedText(model.data.updates.generatedAt, today);
 
   // アドレスが指している動き（#updates/動き。条件の形なら、開いている動き open=）が、いまの一覧に無いとき：一覧の上に1行（一覧は、いつもどおり下に）
   const arg = st.view === 'updates' ? st.arg : '';
@@ -171,16 +172,11 @@ export function UpdatesView() {
     <section className="view up-v" id="v-updates" data-view="updates">
       <header className="vh">
         <p className="eyebrow">
-          {/* ことばのまとまり（「集めた日時」「12月17日」「4:31（きょう）」「各府省・」「国会・」「Jグランツから」）の途中では折り返さない */}
+          {/* ことばのまとまり（「集めた日時」「12月17日（木）4:31」「（きょう）」「各府省・」「国会・」「Jグランツから」）の途中では折り返さない（KeepDates） */}
           {collected && (
             <>
               <span className="up-at">
-                {['集めた日時', ...collected.split(' ')].map((w, i) => (
-                  <Fragment key={i}>
-                    {i > 0 && ' '}
-                    <span className="up-nw">{w}</span>
-                  </Fragment>
-                ))}
+                <span className="up-nw">集めた日時</span> <KeepDates text={collected} />
               </span>
               {' ・ '}
             </>
@@ -307,7 +303,7 @@ export function UpdatesView() {
             <section key={g.date}>
               <h2 className="day-h">
                 {g.date === today ? 'きょう ・ ' : ''}
-                {dateLabel(g.date)}
+                {dayText(g.date, today)}
               </h2>
               {g.items.map(u => (
                 <UpdateCard
@@ -422,12 +418,18 @@ function UpdateCard(props: { u: UpdateItem; open: boolean; today: string; watche
   // 公募・意見募集は、きょうの状態（締切を過ぎたら「…は終了」と、その日）。ほかの段階は、データの呼び名。
   // 同じ公募の、人が確かめた制度に、締切より前の手順の期限があれば、印の横と題の下でそのことも言う（lib/callProgram.ts）
   const prog = callProgram(u, model);
-  const call = callState(u, today, prog);
+  // 同じ件の知らせ（別の情報源が出した同じ件の動き：lib/updates.ts の twinOf）。締切を記録していなければ、相手が記録している締切で、印と日付を言う
+  // （どの知らせの記録かは、開いた中の1行で言う：TwinLine。締切を追うボタンは、締切を記録している相手のカードに出す）。
+  // 段階のことばも、相手がくわしく言っていれば、相手のことばにそろえる（「決定」→「政令を決定」）。さがすの行・ウォッチ・ホームと同じ読み方（lib/updates.ts の twinSeen）
+  const { item: seen, twin, borrowed } = twinSeen(u, model.upById);
+  const call = callState(seen, today, prog);
   // 段階の印と、開いた中の段階の線は、同じことば（lib/updates.ts の updateStage。いまの段階に「閣議決定」「政府案を編成中」）。
   // 属する案件がその段階にまだ着いていなければ、ウォッチの段階の線と同じく、進めているところの形
-  const st = updateStage(u, model.matterOf(u.id));
+  const st = updateStage(seen, model.matterOf(u.id));
   const deadline = deadlineLabel(u.deadline, today);
+  const shownDeadline = deadlineLabel(borrowed ?? u.deadline, today);
   const bodyId = `upb-${u.id}`;
+  // 相手の一次情報のリンクも、一次情報の並びに出す（名前の終わりの「（同じ件の知らせ）」で、相手の発表元のページと分かる）
   const links = safeLinks(u.links);
   const formal = u.originalTitle && u.originalTitle !== u.title ? u.originalTitle : null;
   const matterId = model.matterIdOf(u.id);
@@ -470,7 +472,7 @@ function UpdateCard(props: { u: UpdateItem; open: boolean; today: string; watche
           </span>
           {u.ministry && <span>{u.ministry}</span>}
           {u.amount && <span>{u.amount}</span>}
-          {call ? <span className={call.phase === 'closed' ? 'up-closed' : undefined}>{call.line}</span> : deadline && <span>{deadline}</span>}
+          {call ? <span className={call.phase === 'closed' ? 'up-closed' : undefined}>{call.line}</span> : shownDeadline && <span>{shownDeadline}</span>}
           {watched && (
             <span className="w-on">
               {kept ? <i className="keep-dot" aria-hidden="true" /> : <Ic name="eye" />}
@@ -527,6 +529,7 @@ function UpdateCard(props: { u: UpdateItem; open: boolean; today: string; watche
           </WatchActs>
           <Docs docs={docs} points={points} />
           {formal && <p className="src">{`正式な名前：${formal}`}</p>}
+          {twin && <TwinLine twin={twin} borrowed={!!borrowed} />}
           {links.length > 0 && (
             <p className="srcs">
               一次情報

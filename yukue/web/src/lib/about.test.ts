@@ -3,11 +3,11 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import type { MissingFile } from '../data/load.ts';
 import type { RunReport, SourceStatus } from '../types.ts';
+import { collectedText } from './dates.ts';
 import {
   ABOUT_SECTIONS,
   JGRANTS_PORTAL,
   PLAIN_CSV,
-  agoText,
   collectionStatus,
   groupLine,
   sourceName,
@@ -77,10 +77,12 @@ describe('情報源の記録', () => {
     expect(sourceState({ ok: true, refresh: 'manual' })).toBe('manual');
     // 記録が失敗を持っていても、失敗とは言わない
     expect(sourceState({ ok: false, failures: 4, refresh: 'manual' })).toBe('manual');
-    expect(manualText({ ok: true, lastOk: '2026-12-02T20:33:08.090Z' })).toBe('手で更新（最後に取り込んだ日：2026年12月3日）');
-    expect(manualText({ ok: true, checkedAt: '2026-11-30T01:00:00Z' })).toBe('手で更新（最後に取り込んだ日：2026年11月30日）');
-    expect(manualText({ ok: false, checkedAt: '2026-11-30T01:00:00Z' })).toBe('手で更新');
-    expect(manualText({ ok: true, lastOk: 'x' })).toBe('手で更新');
+    // 最後に取り込んだ日時は、集めた日時と同じ形（日・時刻・古さ。lib/dates.ts の collectedText）
+    expect(manualText({ ok: true, lastOk: '2026-12-02T20:33:08.090Z' }, '2026-12-03')).toBe('手で更新 ・ 最後に取り込んだのは 12月3日（木）5:33（きょう）');
+    expect(manualText({ ok: true, checkedAt: '2026-11-30T01:00:00Z' }, '2026-12-03')).toBe('手で更新 ・ 最後に取り込んだのは 11月30日（月）10:00（3日前）');
+    expect(manualText({ ok: true, checkedAt: '2026-11-30T01:00:00Z' }, '2027-01-14')).toBe('手で更新 ・ 最後に取り込んだのは 2026年11月30日（月）10:00（45日前）');
+    expect(manualText({ ok: false, checkedAt: '2026-11-30T01:00:00Z' }, '2026-12-03')).toBe('手で更新');
+    expect(manualText({ ok: true, lastOk: 'x' }, '2026-12-03')).toBe('手で更新');
   });
 
   it('定例の発表しか届いていない情報源：取れていて、直近14日の一覧の項目がどれも定例の発表のもの（収集のまとめの注意と同じ決まり）', () => {
@@ -168,7 +170,7 @@ describe('収集の記録のまとめ（ホームの一行と、このサイト�
       ['datasets', 2, 0, '2026-12-02T20:33:08.090Z']
     ]);
     // 8日前に集めた動きと、きょう集めた事業を、それぞれの日で書く（どちらかの日で全体を言わない）
-    expect(c.groups.map(g => groupLine(g, TODAY))).toEqual(['11月25日 7:38（8日前） ・ 3の情報源（1つは取れませんでした）', '12月3日 5:33（きょう） ・ 2の情報源']);
+    expect(c.groups.map(g => groupLine(g, TODAY))).toEqual(['11月25日（水）7:38（8日前） ・ 3の情報源（1つは取れませんでした）', '12月3日（木）5:33（きょう） ・ 2の情報源']);
   });
 
   it('読めない記録は数に入れず、読めなかったと言う（0とは言わない）。読み込み中は数を決めない', () => {
@@ -183,12 +185,12 @@ describe('収集の記録のまとめ（ホームの一行と、このサイト�
     expect(groupLine(collectionStatus(ready(report([])), ready(datasets)).groups[0]!, TODAY)).toBe('収集の記録は、まだありません');
   });
 
-  it('日時の書き方：きょう・きのう・何日前', () => {
-    expect(agoText('2026-12-03T01:05:00Z', TODAY)).toBe('12月3日 10:05（きょう）');
-    expect(agoText('2026-12-02T10:00:00Z', TODAY)).toBe('12月2日 19:00（きのう）');
-    expect(agoText('2026-11-24T22:38:55.789Z', TODAY)).toBe('11月25日 7:38（8日前）');
-    expect(agoText('x', TODAY)).toBeNull();
-    expect(agoText(null, TODAY)).toBeNull();
+  it('日時の書き方：きょう・きのう・何日前（政策の動きの「集めた日時」と同じ関数：lib/dates.ts の collectedText）', () => {
+    expect(collectedText('2026-12-03T01:05:00Z', TODAY)).toBe('12月3日（木）10:05（きょう）');
+    expect(collectedText('2026-12-02T10:00:00Z', TODAY)).toBe('12月2日（水）19:00（きのう）');
+    expect(collectedText('2026-11-24T22:38:55.789Z', TODAY)).toBe('11月25日（水）7:38（8日前）');
+    expect(collectedText('x', TODAY)).toBeNull();
+    expect(collectedText(null, TODAY)).toBeNull();
   });
 
   it('実際の記録：動きと補助金の情報源と、事業と目録の情報源を合わせた数', () => {

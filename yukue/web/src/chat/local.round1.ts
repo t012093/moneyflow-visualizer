@@ -1,7 +1,8 @@
 // テスト専用（画面からは使わない）：かんたん応答の前の回の答え方。
-// コミット c473105 の yukue/web/src/chat/local.ts を、そのまま写したもの（このはじめの4行だけを足した）。
+// コミット c473105 の yukue/web/src/chat/local.ts を、そのまま写したもの（このはじめの5行だけを足した）。
 // local.real.test.ts が、いまの答え（さがすボタンを先に出さないとき）を、手元のデータで、これの答えとくらべる。
 // 書きかえない（前の回の答えを、データが集め直されてもくらべられるように残しておくためのもの）。
+// ただし日付と年度の書き方だけは、いまの決まり（lib/dates.ts の dayText・fyLabel。docs/dates.md）にそろえた（日付と年度の関数の呼び方の6か所。ことばはそのまま）。
 /**
  * かんたん応答：AIを使わず、決まった規則で、このサイトのデータから答える。
  * サーバーのAIがないとき（VITE_YUKUE_API を入れずにビルドしたとき）と、AIにつながらなかったときに答える。
@@ -12,7 +13,7 @@ import { AI_PROFILE_NONE, AUD, CHAT_FOOTNOTE, CHAT_MODE_LABEL, LV, typeInfo, typ
 import { fileUnsure } from '../data/fileState.ts';
 import { apiBase } from '../lib/api.ts';
 import { callProgram } from '../lib/callProgram.ts';
-import { dayLabel, daysBetween, jstDayOf, parseYmd, slashDate } from '../lib/dates.ts';
+import { dayText, daysBetween, fyLabel, jstDayOf, parseYmd } from '../lib/dates.ts';
 import { cutNextText, cutoffOf, isOpenNow, namesDate, orderMatches, statusLine, statusWord } from '../lib/find.ts';
 import { changeOf, changeSentence, type Change } from '../lib/flowDetail.ts';
 import { sharePct } from '../lib/flowLayout.ts';
@@ -274,7 +275,7 @@ function ansTheme(id: string, ctx: ChatContext): ChatReply {
   const y0 = years[0];
   const y1 = years[years.length - 1];
   if (trend.length > 1 && years.length === trend.length && a != null && b != null && y0 != null && y1 != null) {
-    text += `\n当初予算の推移では、${y0}年度が${amountText({ v: a })}、${y1}年度が${amountText({ v: b })}です。`;
+    text += `\n当初予算の推移では、${fyLabel(y0)}が${amountText({ v: a })}、${fyLabel(y1)}が${amountText({ v: b })}です。`;
   }
   if (rel) text += `\n関連する最近の動きは${aiMark(aiWritten(rel))}「${rel.title}」${stageNote(rel, ctx)}です。`;
   return {
@@ -385,13 +386,13 @@ export function briefLead(briefing: Briefing | null, tops: readonly { update: Pi
   const fromBriefing = !!briefing && tops.some(t => briefing.items.some(i => i.id === t.update.id));
   if (!fromBriefing) {
     const latest = tops.reduce((m, t) => (parseYmd(t.update.date) && t.update.date > m ? t.update.date : m), '');
-    return latest ? `${dayLabel(latest, today)}までの1週間に発表された動きのうち、とくに大きなものは次の${n}件です。` : `最近の動きのうち、とくに大きなものは次の${n}件です。`;
+    return latest ? `${dayText(latest, today)}までの1週間に発表された動きのうち、とくに大きなものは次の${n}件です。` : `最近の動きのうち、とくに大きなものは次の${n}件です。`;
   }
   const day = parseYmd(briefing.date) ? briefing.date : jstDayOf(briefing.generatedAt);
   if (!day) return `いちばん新しいまとめでは、とくに大きな動きは次の${n}件です。`;
   const ago = daysBetween(day, today);
-  if (ago === 0) return `きょう（${dayLabel(day, today)}）集めた中で、とくに大きな動きは次の${n}件です。`;
-  const head = `${dayLabel(day, today)}に集めた中で、とくに大きな動きは次の${n}件です。`;
+  if (ago === 0) return `きょう${dayText(day, today)}に集めた中で、とくに大きな動きは次の${n}件です。`;
+  const head = `${dayText(day, today)}に集めた中で、とくに大きな動きは次の${n}件です。`;
   return ago != null && ago > 0 ? `${head}${ago}日前のまとめで、きょうの分ではありません。` : head;
 }
 
@@ -436,7 +437,7 @@ function ansUpdates(theme: ThemeId | undefined, lawsOnly: boolean, ctx: ChatCont
     text: `${head}\n${list
       .map(u => {
         const s = stageWord(u, ctx);
-        return `・${slashDate(u.date)} ${aiMark(aiWritten(u))}${u.title}（${typeInfo(u.type).n}${s ? '・' + s : ''}）`;
+        return `・${dayText(u.date, ctx.today)} ${aiMark(aiWritten(u))}${u.title}（${typeInfo(u.type).n}${s ? '・' + s : ''}）`;
       })
       .join('\n')}`,
     action: { label: '政策の動きを表示', run: { kind: 'updates', type: lawsOnly ? 'law' : 'all', theme: theme ?? 'all' } },
@@ -652,7 +653,7 @@ function programStateSentence(p: Program, today: string): string {
  */
 function cutAhead(p: Program, today: string, shown: string): string {
   const next = cutoffOf(p, today).next;
-  return next && !namesDate(shown, next.date) ? cutNextText(next) : '';
+  return next && !namesDate(shown, next.date) ? cutNextText(next, today) : '';
 }
 
 function ansProgram(p: Program, today: string): ChatReply {

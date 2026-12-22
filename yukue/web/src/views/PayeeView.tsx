@@ -9,7 +9,8 @@ import { Bar, FoldTitle, LazyFailure, NEW_TAB, NewTab, RsCredit, SecHead, Yen, u
 import { NotHere } from '../components/States.tsx';
 import { loadRsIndex, loadRsPayees, loadRsProjects, useLazy } from '../data/lazy.ts';
 import { ntaUrl, paidShow, payeeProjects, payeeTotalYear, payeeYearOf, sheetSearchUrl, type PaidShow, type PayeeProject } from '../lib/project.ts';
-import { barPct, corpIdOf, count, fyLabel, ministryNames, projectsArg } from '../lib/projects.ts';
+import { fyLabel } from '../lib/dates.ts';
+import { barPct, corpIdOf, count, ministryNames, projectsArg } from '../lib/projects.ts';
 import { tidyText } from '../lib/text.ts';
 import { useUi } from '../state/context.ts';
 import { routeHref } from '../state/route.ts';

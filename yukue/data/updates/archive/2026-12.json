@@ -1,75 +1,13 @@
 {
-  "generatedAt": "2026-12-18T05:06:28.895Z",
+  "generatedAt": "2026-12-22T12:20:23.873Z",
   "items": [
-    {
-      "id": "mlitpress:d1a4f5ce89cf",
-      "date": "2026-12-16",
-      "type": "system",
-      "theme": "infra",
-      "title": "「国土交通省直轄工事等契約関係資料」の公表 ～令和8年度版(令和7年度実績)について取りまとめを行いました～",
-      "summary": "",
-      "ministry": "国土交通省",
-      "stage": {
-        "steps": [
-          "検討",
-          "意見募集",
-          "決定",
-          "開始"
-        ],
-        "index": 2,
-        "label": "決定"
-      },
-      "links": [
-        {
-          "name": "国土交通省",
-          "url": "https://www.mlit.go.jp/report/press/kanbo06_hh_000121.html"
-        }
-      ],
-      "sourceId": "mlitpress",
-      "firstSeen": "2026-12-16T09:32:13.877Z",
-      "importance": 52,
-      "enriched": "rules",
-      "docsChecked": "2026-12-16T09:32:13.877Z",
-      "docs": [
-        {
-          "title": "記者発表資料",
-          "url": "https://www.mlit.go.jp/report/press/content/002050198.pdf",
-          "kind": "pdf"
-        },
-        {
-          "title": "１．各部局工事契約状況等（統合版）",
-          "url": "https://www.mlit.go.jp/report/press/content/002050199.pdf",
-          "kind": "pdf"
-        },
-        {
-          "title": "２．地方整備局等工事契約状況等（港湾空港関係を除く）",
-          "url": "https://www.mlit.go.jp/report/press/content/002050200.pdf",
-          "kind": "pdf"
-        },
-        {
-          "title": "３．地方整備局工事契約状況等（港湾空港に限る）",
-          "url": "https://www.mlit.go.jp/report/press/content/002050201.pdf",
-          "kind": "pdf"
-        },
-        {
-          "title": "４．北海道開発局工事契約状況等",
-          "url": "https://www.mlit.go.jp/report/press/content/002050202.pdf",
-          "kind": "pdf"
-        },
-        {
-          "title": "５．航空局、地方航空局、地方運輸局、国土技術政策総合研究所（横須賀）、気象庁、海上保安庁工事契約状況等",
-          "url": "https://www.mlit.go.jp/report/press/content/002050203.pdf",
-          "kind": "pdf"
-        }
-      ]
-    },
     {
       "id": "pubcomment:145210813",
       "date": "2026-12-16",
       "type": "system",
-      "theme": "local",
+      "theme": "other",
       "title": "「電気通信事業法第27条の3等の運用に関するガイドライン」の改正案に対する意見募集",
-      "summary": "意見募集（パブリック・コメント）の案件です。締切は2027年1月19日です。分野は電気通信です。",
+      "summary": "意見募集（パブリック・コメント）の案件です。締切は2027年1月19日（火）です。分野は電気通信です。",
       "ministry": "総務省",
       "stage": {
         "steps": [
@@ -86,6 +24,10 @@
         {
           "name": "e-Gov パブリック・コメント",
           "url": "https://public-comment.e-gov.go.jp/servlet/Public?CLASSNAME=PCMMSTDETAIL&id=145210813&Mode=0"
+        },
+        {
+          "name": "総務省（同じ件の知らせ）",
+          "url": "https://www.soumu.go.jp/menu_news/s-news/01kiban03_02001035.html"
         }
       ],
       "sourceId": "pubcomment",
@@ -99,7 +41,7 @@
       "type": "system",
       "theme": "industry",
       "title": "産業競争力強化法施行規則の一部を改正する命令（案）等に対する意見公募について",
-      "summary": "意見募集（パブリック・コメント）の案件です。締切は2027年1月20日です。分野は産業一般です。",
+      "summary": "意見募集（パブリック・コメント）の案件です。締切は2027年1月20日（水）です。分野は産業一般です。",
       "ministry": "中小企業庁",
       "stage": {
         "steps": [
@@ -146,7 +88,7 @@
       "id": "mlitpress:b04e80bab0da",
       "date": "2026-12-16",
       "type": "system",
-      "theme": "infra",
+      "theme": "other",
       "title": "船員手帳に関する政令の一部を改正する政令案等について審議を行います ～交通政策審議会海事分科会第202回船員部会を開催～",
       "summary": "",
       "ministry": "国土交通省",
@@ -184,7 +126,7 @@
       "id": "soumu:13bc60914ff7",
       "date": "2026-12-16",
       "type": "system",
-      "theme": "local",
+      "theme": "other",
       "title": "フロンティアAI時代の通信事業におけるデータの保護・セキュリティの在り方に関する検討会（第5回）",
       "summary": "",
       "ministry": "総務省",
@@ -213,7 +155,7 @@
       "id": "soumu:313f0616764a",
       "date": "2026-12-16",
       "type": "system",
-      "theme": "local",
+      "theme": "other",
       "title": "フロンティアAI時代の通信事業におけるデータの保護・セキュリティの在り方に関する検討会（第6回）",
       "summary": "",
       "ministry": "総務省",
@@ -242,7 +184,7 @@
       "id": "soumu:c42fd852b1e6",
       "date": "2026-12-16",
       "type": "system",
-      "theme": "local",
+      "theme": "other",
       "title": "情報通信行政・郵政行政審議会 電気通信事業部会 市場検証委員会（第15回）",
       "summary": "",
       "ministry": "総務省",
@@ -509,7 +451,7 @@
       "id": "mlitpress:7ea12610003f",
       "date": "2026-12-16",
       "type": "news",
-      "theme": "infra",
+      "theme": "other",
       "title": "乃木坂46が軽貨物事業の新たな安全規制を分かりやすく紹介！ ～国土交通省×乃木坂46「黒ナンバールール改正中！」～",
       "summary": "",
       "ministry": "国土交通省",
@@ -525,10 +467,62 @@
       "enriched": "rules"
     },
     {
+      "id": "mlitpress:d1a4f5ce89cf",
+      "date": "2026-12-16",
+      "type": "news",
+      "theme": "infra",
+      "title": "「国土交通省直轄工事等契約関係資料」の公表 ～令和8年度版(令和7年度実績)について取りまとめを行いました～",
+      "summary": "",
+      "ministry": "国土交通省",
+      "links": [
+        {
+          "name": "国土交通省",
+          "url": "https://www.mlit.go.jp/report/press/kanbo06_hh_000121.html"
+        }
+      ],
+      "sourceId": "mlitpress",
+      "firstSeen": "2026-12-16T09:32:13.877Z",
+      "importance": 25,
+      "enriched": "rules",
+      "docsChecked": "2026-12-16T09:32:13.877Z",
+      "docs": [
+        {
+          "title": "記者発表資料",
+          "url": "https://www.mlit.go.jp/report/press/content/002050198.pdf",
+          "kind": "pdf"
+        },
+        {
+          "title": "１．各部局工事契約状況等（統合版）",
+          "url": "https://www.mlit.go.jp/report/press/content/002050199.pdf",
+          "kind": "pdf"
+        },
+        {
+          "title": "２．地方整備局等工事契約状況等（港湾空港関係を除く）",
+          "url": "https://www.mlit.go.jp/report/press/content/002050200.pdf",
+          "kind": "pdf"
+        },
+        {
+          "title": "３．地方整備局工事契約状況等（港湾空港に限る）",
+          "url": "https://www.mlit.go.jp/report/press/content/002050201.pdf",
+          "kind": "pdf"
+        },
+        {
+          "title": "４．北海道開発局工事契約状況等",
+          "url": "https://www.mlit.go.jp/report/press/content/002050202.pdf",
+          "kind": "pdf"
+        },
+        {
+          "title": "５．航空局、地方航空局、地方運輸局、国土技術政策総合研究所（横須賀）、気象庁、海上保安庁工事契約状況等",
+          "url": "https://www.mlit.go.jp/report/press/content/002050203.pdf",
+          "kind": "pdf"
+        }
+      ]
+    },
+    {
       "id": "soumu:02b154fa6da8",
       "date": "2026-12-16",
       "type": "news",
-      "theme": "local",
+      "theme": "other",
       "title": "不適正利用対策に関するワーキンググループ（第19回）",
       "summary": "",
       "ministry": "総務省",
@@ -547,7 +541,7 @@
       "id": "soumu:6ff2caaff4fb",
       "date": "2026-12-16",
       "type": "news",
-      "theme": "local",
+      "theme": "other",
       "title": "「ワークデザインAX/DX大賞2026」総務大臣賞等の公表",
       "summary": "",
       "ministry": "総務省",
@@ -561,84 +555,6 @@
       "firstSeen": "2026-12-16T09:32:13.877Z",
       "importance": 25,
       "enriched": "rules"
-    },
-    {
-      "id": "fsa:451ad388f9fc",
-      "date": "2026-12-15",
-      "type": "budget",
-      "theme": "whole",
-      "title": "主要行等の令和8年9月期決算の概要について公表しました。",
-      "summary": "",
-      "ministry": "金融庁",
-      "stage": {
-        "steps": [
-          "概算要求",
-          "政府案",
-          "国会審議",
-          "成立",
-          "執行",
-          "決算"
-        ],
-        "index": 5,
-        "label": "決算"
-      },
-      "links": [
-        {
-          "name": "金融庁",
-          "url": "https://www.fsa.go.jp/news/r8/ginkou/20261215-1/20261215.html"
-        }
-      ],
-      "sourceId": "fsa",
-      "firstSeen": "2026-12-15T15:28:29.403Z",
-      "importance": 63,
-      "enriched": "rules",
-      "docsChecked": "2026-12-15T15:28:29.403Z",
-      "docs": [
-        {
-          "title": "主要行等の令和８年９月期決算の概要",
-          "url": "https://www.fsa.go.jp/news/r8/ginkou/20261215-1/20261215.pdf",
-          "kind": "pdf"
-        }
-      ]
-    },
-    {
-      "id": "fsa:cdbd55e2e95c",
-      "date": "2026-12-15",
-      "type": "budget",
-      "theme": "whole",
-      "title": "地域銀行の令和8年9月期決算の概要について公表しました。",
-      "summary": "",
-      "ministry": "金融庁",
-      "stage": {
-        "steps": [
-          "概算要求",
-          "政府案",
-          "国会審議",
-          "成立",
-          "執行",
-          "決算"
-        ],
-        "index": 5,
-        "label": "決算"
-      },
-      "links": [
-        {
-          "name": "金融庁",
-          "url": "https://www.fsa.go.jp/news/r8/ginkou/20261215/20261215.html"
-        }
-      ],
-      "sourceId": "fsa",
-      "firstSeen": "2026-12-15T15:28:29.403Z",
-      "importance": 63,
-      "enriched": "rules",
-      "docsChecked": "2026-12-15T15:28:29.403Z",
-      "docs": [
-        {
-          "title": "地域銀行の令和８年９月期決算の概要",
-          "url": "https://www.fsa.go.jp/news/r8/ginkou/20261215/01.pdf",
-          "kind": "pdf"
-        }
-      ]
     },
     {
       "id": "mhlw:1ece4c026815",
@@ -939,59 +855,12 @@
       ]
     },
     {
-      "id": "mlitpress:e4946f85b1eb",
-      "date": "2026-12-15",
-      "type": "system",
-      "theme": "infra",
-      "title": "国土交通省のインフラ長寿命化に関する取組状況を取りまとめました ～インフラ長寿命化計画（行動計画）のフォローアップ結果～",
-      "summary": "",
-      "ministry": "国土交通省",
-      "stage": {
-        "steps": [
-          "検討",
-          "意見募集",
-          "決定",
-          "開始"
-        ],
-        "index": 2,
-        "label": "決定"
-      },
-      "links": [
-        {
-          "name": "国土交通省",
-          "url": "https://www.mlit.go.jp/report/press/sogo24_hh_000001_00019.html"
-        }
-      ],
-      "sourceId": "mlitpress",
-      "firstSeen": "2026-12-15T06:45:10.830Z",
-      "importance": 52,
-      "enriched": "rules",
-      "docsChecked": "2026-12-15T06:45:10.830Z",
-      "docs": [
-        {
-          "title": "報道発表資料",
-          "url": "https://www.mlit.go.jp/report/press/content/002050472.pdf",
-          "kind": "pdf"
-        },
-        {
-          "title": "（本文）令和8年度インフラ長寿命化計画（行動計画）のフォローアップ",
-          "url": "https://www.mlit.go.jp/report/press/content/002050535.pdf",
-          "kind": "pdf"
-        },
-        {
-          "title": "（概要）令和8年度インフラ長寿命化計画（行動計画）のフォローアップ",
-          "url": "https://www.mlit.go.jp/report/press/content/002050474.pdf",
-          "kind": "pdf"
-        }
-      ]
-    },
-    {
       "id": "jgrants:a0WJ200000CDYiwMAH",
       "date": "2026-12-15",
       "type": "grant",
       "theme": "other",
       "title": "①省CO2型プラスチック高度リサイクル設備導入事業（バリューチェーン）【令和8年度5次公募】",
-      "summary": "Jグランツに掲載された補助金です。締切は2027年2月15日です。対象地域は全国です。",
+      "summary": "Jグランツに掲載された補助金です。締切は2027年2月15日（月）です。対象地域は全国です。",
       "ministry": "Jグランツ掲載",
       "amount": "上限 72億9,700万円",
       "stage": {
@@ -1022,7 +891,7 @@
       "type": "grant",
       "theme": "other",
       "title": "②化石資源由来プラスチックを代替する再生可能資源由来素材 の省CO2型製造設備導入事業（バリューチェーン）【令和8年度第5次公募】",
-      "summary": "Jグランツに掲載された補助金です。締切は2027年2月15日です。対象地域は全国です。",
+      "summary": "Jグランツに掲載された補助金です。締切は2027年2月15日（月）です。対象地域は全国です。",
       "ministry": "Jグランツ掲載",
       "amount": "上限 72億9,700万円",
       "stage": {
@@ -1053,7 +922,7 @@
       "type": "grant",
       "theme": "other",
       "title": "⑤金属破砕・選別設備導入事業（バリューチェーン）【第8年度第5次公募】",
-      "summary": "Jグランツに掲載された補助金です。締切は2027年2月15日です。対象地域は全国です。",
+      "summary": "Jグランツに掲載された補助金です。締切は2027年2月15日（月）です。対象地域は全国です。",
       "ministry": "Jグランツ掲載",
       "amount": "上限 72億9,700万円",
       "stage": {
@@ -1084,7 +953,7 @@
       "type": "grant",
       "theme": "industry",
       "title": "③太陽光パネルリサイクル設備導入事業（バリューチェーン）【令和8年度第5次公募】",
-      "summary": "Jグランツに掲載された補助金です。締切は2027年2月15日です。対象地域は全国です。",
+      "summary": "Jグランツに掲載された補助金です。締切は2027年2月15日（月）です。対象地域は全国です。",
       "ministry": "Jグランツ掲載",
       "amount": "上限 72億9,700万円",
       "stage": {
@@ -1115,7 +984,7 @@
       "type": "grant",
       "theme": "industry",
       "title": "④リチウム蓄電池リサイクル設備導入事業（バリューチェーン）【令和8年度第5次公募】",
-      "summary": "Jグランツに掲載された補助金です。締切は2027年2月15日です。対象地域は全国です。",
+      "summary": "Jグランツに掲載された補助金です。締切は2027年2月15日（月）です。対象地域は全国です。",
       "ministry": "Jグランツ掲載",
       "amount": "上限 72億9,700万円",
       "stage": {
@@ -1144,7 +1013,7 @@
       "id": "mof:30ea2c1d25c8",
       "date": "2026-12-15",
       "type": "system",
-      "theme": "whole",
+      "theme": "other",
       "title": "日米政府の戦略的投資イニシアティブに関する協議委員会の会合を開催（令和8年12月15日）",
       "summary": "",
       "ministry": "財務省",
@@ -1184,7 +1053,7 @@
       "id": "env:086d785d04e8",
       "date": "2026-12-15",
       "type": "system",
-      "theme": "industry",
+      "theme": "other",
       "title": "「30by30ロードマップ中間評価（案）」に対する意見の募集（パブリックコメント）について",
       "summary": "",
       "ministry": "環境省",
@@ -1202,6 +1071,10 @@
         {
           "name": "環境省",
           "url": "https://www.env.go.jp/press/press_05840.html"
+        },
+        {
+          "name": "e-Gov パブリック・コメント（同じ件の知らせ）",
+          "url": "https://public-comment.e-gov.go.jp/servlet/Public?CLASSNAME=PCMMSTDETAIL&id=195260088&Mode=0"
         }
       ],
       "sourceId": "env",
@@ -1231,6 +1104,10 @@
         {
           "name": "環境省",
           "url": "https://www.env.go.jp/press/press_05893.html"
+        },
+        {
+          "name": "Jグランツ（同じ件の知らせ）",
+          "url": "https://www.jgrants-portal.go.jp/subsidy/a0WfQ000004PoIfUAK"
         }
       ],
       "sourceId": "env",
@@ -1289,6 +1166,10 @@
         {
           "name": "環境省",
           "url": "https://www.env.go.jp/press/18492_00001.html"
+        },
+        {
+          "name": "e-Gov パブリック・コメント（同じ件の知らせ）",
+          "url": "https://public-comment.e-gov.go.jp/servlet/Public?CLASSNAME=PCMMSTDETAIL&id=195260087&Mode=0"
         }
       ],
       "sourceId": "env",
@@ -1318,6 +1199,10 @@
         {
           "name": "金融庁",
           "url": "https://www.fsa.go.jp/news/r8/sonota/20261215/20261215.html"
+        },
+        {
+          "name": "e-Gov パブリック・コメント（同じ件の知らせ）",
+          "url": "https://public-comment.e-gov.go.jp/servlet/Public?CLASSNAME=PCMMSTDETAIL&id=225026075&Mode=0"
         }
       ],
       "sourceId": "fsa",
@@ -1331,7 +1216,7 @@
       "type": "grant",
       "theme": "industry",
       "title": "令和8年度 国内資源循環体制構築に向けた再エネ関連製品及びベース素材の全体最適化実証事業",
-      "summary": "Jグランツに掲載された補助金です。締切は2027年2月15日です。対象地域は全国です。",
+      "summary": "Jグランツに掲載された補助金です。締切は2027年2月15日（月）です。対象地域は全国です。",
       "ministry": "Jグランツ掲載",
       "stage": {
         "steps": [
@@ -1348,6 +1233,10 @@
         {
           "name": "Jグランツ",
           "url": "https://www.jgrants-portal.go.jp/subsidy/a0WfQ000004PoIfUAK"
+        },
+        {
+          "name": "環境省（同じ件の知らせ）",
+          "url": "https://www.env.go.jp/press/press_05893.html"
         }
       ],
       "sourceId": "jgrants",
@@ -1361,7 +1250,7 @@
       "type": "system",
       "theme": "local",
       "title": "住民基本台帳法施行令等の一部を改正する政令（案）に対する意見募集",
-      "summary": "意見募集（パブリック・コメント）の案件です。締切は2027年1月18日です。分野は地方自治です。",
+      "summary": "意見募集（パブリック・コメント）の案件です。締切は2027年1月18日（月）です。分野は地方自治です。",
       "ministry": "総務省",
       "stage": {
         "steps": [
@@ -1378,6 +1267,10 @@
         {
           "name": "e-Gov パブリック・コメント",
           "url": "https://public-comment.e-gov.go.jp/servlet/Public?CLASSNAME=PCMMSTDETAIL&id=145210811&Mode=0"
+        },
+        {
+          "name": "総務省（同じ件の知らせ）",
+          "url": "https://www.soumu.go.jp/menu_news/s-news/01gyosei02_02000440.html"
         }
       ],
       "sourceId": "pubcomment",
@@ -1391,7 +1284,7 @@
       "type": "system",
       "theme": "edu",
       "title": "学校教育法施行規則及び高等学校通信教育規程の一部を改正する省令案並びに高等学校の通信教育の適正な実施及び運営の確保のための基本的な指針案に関するパブリック・コメント（意見公募手続）の実施について",
-      "summary": "意見募集（パブリック・コメント）の案件です。締切は2027年1月13日です。分野は教育です。",
+      "summary": "意見募集（パブリック・コメント）の案件です。締切は2027年1月13日（水）です。分野は教育です。",
       "ministry": "文部科学省",
       "stage": {
         "steps": [
@@ -1421,7 +1314,7 @@
       "type": "system",
       "theme": "industry",
       "title": "「農林水産大臣がその生産又は流通を所管する遺伝子組換え植物に係る第一種使用規程の承認の申請について」の一部改正案についての意見の募集（パブリック・コメント）について",
-      "summary": "意見募集（パブリック・コメント）の案件です。締切は2027年1月14日です。分野は環境保全です。",
+      "summary": "意見募集（パブリック・コメント）の案件です。締切は2027年1月14日（木）です。分野は環境保全です。",
       "ministry": "環境省",
       "stage": {
         "steps": [
@@ -1438,6 +1331,10 @@
         {
           "name": "e-Gov パブリック・コメント",
           "url": "https://public-comment.e-gov.go.jp/servlet/Public?CLASSNAME=PCMMSTDETAIL&id=195260087&Mode=0"
+        },
+        {
+          "name": "環境省（同じ件の知らせ）",
+          "url": "https://www.env.go.jp/press/18492_00001.html"
         }
       ],
       "sourceId": "pubcomment",
@@ -1449,9 +1346,9 @@
       "id": "pubcomment:195260088",
       "date": "2026-12-15",
       "type": "system",
-      "theme": "industry",
+      "theme": "other",
       "title": "「30by30ロードマップ中間評価（案）」に関する意見募集（パブリック・コメント）について",
-      "summary": "意見募集（パブリック・コメント）の案件です。締切は2027年1月14日です。分野は環境保全です。",
+      "summary": "意見募集（パブリック・コメント）の案件です。締切は2027年1月14日（木）です。分野は環境保全です。",
       "ministry": "環境省",
       "stage": {
         "steps": [
@@ -1468,6 +1365,10 @@
         {
           "name": "e-Gov パブリック・コメント",
           "url": "https://public-comment.e-gov.go.jp/servlet/Public?CLASSNAME=PCMMSTDETAIL&id=195260088&Mode=0"
+        },
+        {
+          "name": "環境省（同じ件の知らせ）",
+          "url": "https://www.env.go.jp/press/press_05840.html"
         }
       ],
       "sourceId": "pubcomment",
@@ -1481,7 +1382,7 @@
       "type": "system",
       "theme": "other",
       "title": "令和8年犯収法改正に係る規則（案）に対するパブリックコメントの実施について",
-      "summary": "意見募集（パブリック・コメント）の案件です。締切は2027年1月22日です。分野は金融、保険です。",
+      "summary": "意見募集（パブリック・コメント）の案件です。締切は2027年1月22日（金）です。分野は金融、保険です。",
       "ministry": "金融庁",
       "stage": {
         "steps": [
@@ -1498,6 +1399,10 @@
         {
           "name": "e-Gov パブリック・コメント",
           "url": "https://public-comment.e-gov.go.jp/servlet/Public?CLASSNAME=PCMMSTDETAIL&id=225026075&Mode=0"
+        },
+        {
+          "name": "金融庁（同じ件の知らせ）",
+          "url": "https://www.fsa.go.jp/news/r8/sonota/20261215/20261215.html"
         }
       ],
       "sourceId": "pubcomment",
@@ -1511,7 +1416,7 @@
       "type": "system",
       "theme": "social",
       "title": "予防接種法施行令等の一部を改正する政令案に関する御意見の募集について",
-      "summary": "意見募集（パブリック・コメント）の案件です。締切は2027年1月15日です。分野は厚生です。",
+      "summary": "意見募集（パブリック・コメント）の案件です。締切は2027年1月15日（金）です。分野は厚生です。",
       "ministry": "厚生労働省",
       "stage": {
         "steps": [
@@ -1541,7 +1446,7 @@
       "type": "system",
       "theme": "industry",
       "title": "「農林水産大臣がその生産又は流通を所管する遺伝子組換え植物に係る第一種使用規程の承認の申請について」の一部改正案についての意見・情報の募集について",
-      "summary": "意見募集（パブリック・コメント）の案件です。締切は2027年1月13日です。分野は環境保全です。",
+      "summary": "意見募集（パブリック・コメント）の案件です。締切は2027年1月13日（水）です。分野は環境保全です。",
       "ministry": "農林水産省",
       "stage": {
         "steps": [
@@ -1571,7 +1476,7 @@
       "type": "system",
       "theme": "industry",
       "title": "旧簡易ガスみなしガス小売事業者の指定旧供給地点の指定の解除（関東経済産業局所管分・令和8年11月報告分）に対する意見の募集について",
-      "summary": "意見募集（パブリック・コメント）の案件です。締切は2027年1月15日です。分野は工業です。",
+      "summary": "意見募集（パブリック・コメント）の案件です。締切は2027年1月15日（金）です。分野は工業です。",
       "ministry": "e-Gov パブリック・コメント",
       "stage": {
         "steps": [
@@ -1601,7 +1506,7 @@
       "type": "system",
       "theme": "industry",
       "title": "NEDOの機能強化に向けた制度的対応（案）に対する意見公募",
-      "summary": "意見募集（パブリック・コメント）の案件です。締切は2027年1月13日です。分野は産業一般です。",
+      "summary": "意見募集（パブリック・コメント）の案件です。締切は2027年1月13日（水）です。分野は産業一般です。",
       "ministry": "経済産業省",
       "stage": {
         "steps": [
@@ -1631,7 +1536,7 @@
       "type": "system",
       "theme": "industry",
       "title": "中小企業等経営強化法施行規則の一部を改正する省令（案）に対する意見募集",
-      "summary": "意見募集（パブリック・コメント）の案件です。締切は2027年1月13日です。分野は産業一般です。",
+      "summary": "意見募集（パブリック・コメント）の案件です。締切は2027年1月13日（水）です。分野は産業一般です。",
       "ministry": "中小企業庁",
       "stage": {
         "steps": [
@@ -1659,7 +1564,7 @@
       "id": "soumu:369d0daf5173",
       "date": "2026-12-15",
       "type": "system",
-      "theme": "local",
+      "theme": "other",
       "title": "「電気通信事業法第27条の3等の運用に関するガイドライン」の改正案に対する意見募集",
       "summary": "",
       "ministry": "総務省",
@@ -1677,6 +1582,10 @@
         {
           "name": "総務省",
           "url": "https://www.soumu.go.jp/menu_news/s-news/01kiban03_02001035.html"
+        },
+        {
+          "name": "e-Gov パブリック・コメント（同じ件の知らせ）",
+          "url": "https://public-comment.e-gov.go.jp/servlet/Public?CLASSNAME=PCMMSTDETAIL&id=145210813&Mode=0"
         }
       ],
       "sourceId": "soumu",
@@ -1874,7 +1783,7 @@
       "id": "kakugi:2026121502:eb5d0bda2a9d",
       "date": "2026-12-15",
       "type": "system",
-      "theme": "infra",
+      "theme": "other",
       "title": "車両制限令の一部を改正する政令",
       "summary": "12月15日の閣議で、政令が決定されました。",
       "ministry": "国土交通省",
@@ -1892,6 +1801,10 @@
         {
           "name": "首相官邸 閣議案件",
           "url": "https://www.kantei.go.jp/jp/kakugi/2026/kakugi-2026121502.html#:~:text=%E8%BB%8A%E4%B8%A1%E5%88%B6%E9%99%90%E4%BB%A4%E3%81%AE%E4%B8%80%E9%83%A8%E3%82%92%E6%94%B9%E6%AD%A3%E3%81%99%E3%82%8B%E6%94%BF%E4%BB%A4"
+        },
+        {
+          "name": "国土交通省（同じ件の知らせ）",
+          "url": "https://www.mlit.go.jp/report/press/road01_hh_002183.html"
         }
       ],
       "sourceId": "kakugi",
@@ -1905,7 +1818,7 @@
       "id": "mlitpress:4a929703095e",
       "date": "2026-12-15",
       "type": "system",
-      "theme": "infra",
+      "theme": "other",
       "title": "「車両制限令の一部を改正する政令」を閣議決定 ～車両登録の更新にかかる手数料の額を改定～",
       "summary": "",
       "ministry": "国土交通省",
@@ -1923,6 +1836,10 @@
         {
           "name": "国土交通省",
           "url": "https://www.mlit.go.jp/report/press/road01_hh_002183.html"
+        },
+        {
+          "name": "首相官邸 閣議案件（同じ件の知らせ）",
+          "url": "https://www.kantei.go.jp/jp/kakugi/2026/kakugi-2026121502.html#:~:text=%E8%BB%8A%E4%B8%A1%E5%88%B6%E9%99%90%E4%BB%A4%E3%81%AE%E4%B8%80%E9%83%A8%E3%82%92%E6%94%B9%E6%AD%A3%E3%81%99%E3%82%8B%E6%94%BF%E4%BB%A4"
         }
       ],
       "sourceId": "mlitpress",
@@ -2048,7 +1965,7 @@
       "id": "soumu:32eeadd2f449",
       "date": "2026-12-15",
       "type": "system",
-      "theme": "local",
+      "theme": "other",
       "title": "巧妙化・複雑化するサイバー攻撃への対策の在り方に関する検討会（第5回）",
       "summary": "",
       "ministry": "総務省",
@@ -2077,7 +1994,7 @@
       "id": "soumu:3ac643200361",
       "date": "2026-12-15",
       "type": "system",
-      "theme": "local",
+      "theme": "other",
       "title": "データセンター・クラウドサービスの安全性に係る認証制度に関する検討会（第1回）",
       "summary": "",
       "ministry": "総務省",
@@ -2106,7 +2023,7 @@
       "id": "soumu:3f58ea3c8335",
       "date": "2026-12-15",
       "type": "system",
-      "theme": "local",
+      "theme": "other",
       "title": "「データセンター・クラウドサービスの安全性に係る認証制度に関する検討会」の開催",
       "summary": "",
       "ministry": "総務省",
@@ -2135,7 +2052,7 @@
       "id": "soumu:45153a651d4a",
       "date": "2026-12-15",
       "type": "system",
-      "theme": "local",
+      "theme": "other",
       "title": "第19回衆議院議員選挙区画定審議会",
       "summary": "",
       "ministry": "総務省",
@@ -2154,7 +2071,7 @@
       "id": "soumu:5996746008e9",
       "date": "2026-12-15",
       "type": "system",
-      "theme": "local",
+      "theme": "other",
       "title": "選挙の公正に対する悪影響を軽減するための措置の適切かつ有効な実施に関する指針案等に対する意見募集の結果等の公表",
       "summary": "",
       "ministry": "総務省",
@@ -2173,7 +2090,7 @@
       "id": "soumu:641fccd2dfa9",
       "date": "2026-12-15",
       "type": "system",
-      "theme": "local",
+      "theme": "other",
       "title": "第一種指定電気通信設備接続料規則の一部を改正する省令案に対する意見募集の結果",
       "summary": "",
       "ministry": "総務省",
@@ -2192,7 +2109,7 @@
       "id": "soumu:90c649dad7b6",
       "date": "2026-12-15",
       "type": "system",
-      "theme": "local",
+      "theme": "other",
       "title": "ブロードバンドに関するユニバーサルサービス制度に基づく交付金の額及び交付方法の認可並びに負担金の額及び徴収方法の認可",
       "summary": "",
       "ministry": "総務省",
@@ -2211,7 +2128,7 @@
       "id": "soumu:cfe1659e4a0c",
       "date": "2026-12-15",
       "type": "system",
-      "theme": "local",
+      "theme": "other",
       "title": "巧妙化・複雑化するサイバー攻撃への対策の在り方に関する検討会（第6回）",
       "summary": "",
       "ministry": "総務省",
@@ -2408,6 +2325,33 @@
       "enriched": "rules"
     },
     {
+      "id": "fsa:451ad388f9fc",
+      "date": "2026-12-15",
+      "type": "news",
+      "theme": "other",
+      "title": "主要行等の令和8年9月期決算の概要について公表しました。",
+      "summary": "",
+      "ministry": "金融庁",
+      "links": [
+        {
+          "name": "金融庁",
+          "url": "https://www.fsa.go.jp/news/r8/ginkou/20261215-1/20261215.html"
+        }
+      ],
+      "sourceId": "fsa",
+      "firstSeen": "2026-12-15T15:28:29.403Z",
+      "importance": 25,
+      "enriched": "rules",
+      "docsChecked": "2026-12-15T15:28:29.403Z",
+      "docs": [
+        {
+          "title": "主要行等の令和８年９月期決算の概要",
+          "url": "https://www.fsa.go.jp/news/r8/ginkou/20261215-1/20261215.pdf",
+          "kind": "pdf"
+        }
+      ]
+    },
+    {
       "id": "fsa:4881c4f5ca06",
       "date": "2026-12-15",
       "type": "news",
@@ -2463,6 +2407,33 @@
       "firstSeen": "2026-12-15T15:28:29.403Z",
       "importance": 25,
       "enriched": "rules"
+    },
+    {
+      "id": "fsa:cdbd55e2e95c",
+      "date": "2026-12-15",
+      "type": "news",
+      "theme": "other",
+      "title": "地域銀行の令和8年9月期決算の概要について公表しました。",
+      "summary": "",
+      "ministry": "金融庁",
+      "links": [
+        {
+          "name": "金融庁",
+          "url": "https://www.fsa.go.jp/news/r8/ginkou/20261215/20261215.html"
+        }
+      ],
+      "sourceId": "fsa",
+      "firstSeen": "2026-12-15T15:28:29.403Z",
+      "importance": 25,
+      "enriched": "rules",
+      "docsChecked": "2026-12-15T15:28:29.403Z",
+      "docs": [
+        {
+          "title": "地域銀行の令和８年９月期決算の概要",
+          "url": "https://www.fsa.go.jp/news/r8/ginkou/20261215/01.pdf",
+          "kind": "pdf"
+        }
+      ]
     },
     {
       "id": "maff:4bdbeca586aa",
@@ -2639,7 +2610,7 @@
       "id": "mlitpress:369feec6edd9",
       "date": "2026-12-15",
       "type": "news",
-      "theme": "infra",
+      "theme": "other",
       "title": "改善対策の届出について（いすゞ エルフ 他）",
       "summary": "",
       "ministry": "国土交通省",
@@ -2696,7 +2667,7 @@
       "id": "mlitpress:c762e92142d1",
       "date": "2026-12-15",
       "type": "news",
-      "theme": "infra",
+      "theme": "other",
       "title": "日産「ルークス」、三菱「デリカミニ」/「eK スペース」の安全性能評価結果を公表します！ ～2026年度自動車アセスメントによる評価結果公表第3弾～",
       "summary": "",
       "ministry": "国土交通省",
@@ -2715,7 +2686,7 @@
       "id": "mlitpress:cf7ec06634f8",
       "date": "2026-12-15",
       "type": "news",
-      "theme": "infra",
+      "theme": "other",
       "title": "令和9年度技術検定のスケジュール等を公表します ～実施計画を国土交通省HPに掲載～",
       "summary": "",
       "ministry": "国土交通省",
@@ -2734,7 +2705,7 @@
       "id": "mlitpress:de1a2130fa91",
       "date": "2026-12-15",
       "type": "news",
-      "theme": "infra",
+      "theme": "other",
       "title": "主要都市の地価は11四半期連続で全地区において上昇 ～令和8年第2四半期・第3四半期地価LOOKレポート～",
       "summary": "",
       "ministry": "国土交通省",
@@ -2748,6 +2719,43 @@
       "firstSeen": "2026-12-15T06:45:10.830Z",
       "importance": 25,
       "enriched": "rules"
+    },
+    {
+      "id": "mlitpress:e4946f85b1eb",
+      "date": "2026-12-15",
+      "type": "news",
+      "theme": "infra",
+      "title": "国土交通省のインフラ長寿命化に関する取組状況を取りまとめました ～インフラ長寿命化計画（行動計画）のフォローアップ結果～",
+      "summary": "",
+      "ministry": "国土交通省",
+      "links": [
+        {
+          "name": "国土交通省",
+          "url": "https://www.mlit.go.jp/report/press/sogo24_hh_000001_00019.html"
+        }
+      ],
+      "sourceId": "mlitpress",
+      "firstSeen": "2026-12-15T06:45:10.830Z",
+      "importance": 25,
+      "enriched": "rules",
+      "docs": [
+        {
+          "title": "報道発表資料",
+          "url": "https://www.mlit.go.jp/report/press/content/002050472.pdf",
+          "kind": "pdf"
+        },
+        {
+          "title": "（本文）令和8年度インフラ長寿命化計画（行動計画）のフォローアップ",
+          "url": "https://www.mlit.go.jp/report/press/content/002050535.pdf",
+          "kind": "pdf"
+        },
+        {
+          "title": "（概要）令和8年度インフラ長寿命化計画（行動計画）のフォローアップ",
+          "url": "https://www.mlit.go.jp/report/press/content/002050474.pdf",
+          "kind": "pdf"
+        }
+      ],
+      "docsChecked": "2026-12-15T06:45:10.830Z"
     },
     {
       "id": "mod:1e747de48ca4",
@@ -2791,7 +2799,7 @@
       "id": "soumu:0adcc2def6e3",
       "date": "2026-12-15",
       "type": "news",
-      "theme": "local",
+      "theme": "other",
       "title": "未来社会を見据えた人とデジタルの関係の在り方に関する研究会（第9回）",
       "summary": "",
       "ministry": "総務省",
@@ -2810,7 +2818,7 @@
       "id": "soumu:7b619c5dc3e1",
       "date": "2026-12-15",
       "type": "news",
-      "theme": "local",
+      "theme": "other",
       "title": "アジア・太平洋電気通信共同体（APT）事務局次長選挙の結果",
       "summary": "",
       "ministry": "総務省",
@@ -2829,7 +2837,7 @@
       "id": "soumu:a468a7d08b55",
       "date": "2026-12-15",
       "type": "news",
-      "theme": "local",
+      "theme": "other",
       "title": "利用者情報に関するワーキンググループ（第45回）",
       "summary": "",
       "ministry": "総務省",
@@ -2848,7 +2856,7 @@
       "id": "soumu:f7a9bb3ccc6d",
       "date": "2026-12-15",
       "type": "news",
-      "theme": "local",
+      "theme": "other",
       "title": "「AIによるリスク」の検討ワーキンググループ（第4回）",
       "summary": "",
       "ministry": "総務省",
@@ -3026,7 +3034,7 @@
       "id": "soumu:947be21d30d8",
       "date": "2026-12-14",
       "type": "system",
-      "theme": "local",
+      "theme": "other",
       "title": "周波数割当計画の一部を変更する告示案に係る意見募集の結果及び電波監理審議会からの答申",
       "summary": "",
       "ministry": "総務省",
@@ -3050,14 +3058,14 @@
       "firstSeen": "2026-12-14T09:32:59.801Z",
       "importance": 52,
       "enriched": "rules",
-      "docsChecked": "2026-12-14T09:32:59.801Z",
       "docs": [
         {
           "title": "別紙",
           "url": "https://www.soumu.go.jp/main_content/001106223.pdf",
           "kind": "pdf"
         }
-      ]
+      ],
+      "docsChecked": "2026-12-14T09:32:59.801Z"
     },
     {
       "id": "jgrants:a0WfQ000004XbmTUAS",
@@ -3065,7 +3073,7 @@
       "type": "grant",
       "theme": "other",
       "title": "【二次公募】令和7年度補正グローバルサウス未来志向型共創等事業（大型実証 ASEAN加盟国）",
-      "summary": "Jグランツに掲載された補助金です。締切は2027年1月22日です。対象地域は全国です。",
+      "summary": "Jグランツに掲載された補助金です。締切は2027年1月22日（金）です。対象地域は全国です。",
       "ministry": "Jグランツ掲載",
       "amount": "上限 40億円",
       "stage": {
@@ -3096,7 +3104,7 @@
       "type": "grant",
       "theme": "other",
       "title": "「グリーンイノベーション基金事業の俯瞰及び活用に関する調査」の公募",
-      "summary": "Jグランツに掲載された補助金です。締切は2027年2月15日です。対象地域は全国です。",
+      "summary": "Jグランツに掲載された補助金です。締切は2027年2月15日（月）です。対象地域は全国です。",
       "ministry": "Jグランツ掲載",
       "stage": {
         "steps": [
@@ -3126,7 +3134,7 @@
       "type": "system",
       "theme": "infra",
       "title": "秩父鉄道株式会社の鉄道事業の旅客運賃上限変更認可申請について",
-      "summary": "意見募集（パブリック・コメント）の案件です。締切は2026年12月29日です。分野は陸運です。",
+      "summary": "意見募集（パブリック・コメント）の案件です。締切は2026年12月29日（火）です。分野は陸運です。",
       "ministry": "国土交通省",
       "stage": {
         "steps": [
@@ -3156,7 +3164,7 @@
       "type": "system",
       "theme": "social",
       "title": "職業能力開発促進法施行規則及び職業能力開発促進法第四十七条第一項に規定する指定試験機関の指定に関する省令の一部を改正する省令案に関する御意見の募集について",
-      "summary": "意見募集（パブリック・コメント）の案件です。締切は2027年1月16日です。分野は労働です。",
+      "summary": "意見募集（パブリック・コメント）の案件です。締切は2027年1月16日（土）です。分野は労働です。",
       "ministry": "厚生労働省",
       "stage": {
         "steps": [
@@ -3186,7 +3194,7 @@
       "type": "system",
       "theme": "social",
       "title": "厚生労働大臣が定める手数料の額の一部を改正する告示案に関する御意見の募集について",
-      "summary": "意見募集（パブリック・コメント）の案件です。締切は2027年1月16日です。分野は労働です。",
+      "summary": "意見募集（パブリック・コメント）の案件です。締切は2027年1月16日（土）です。分野は労働です。",
       "ministry": "厚生労働省",
       "stage": {
         "steps": [
@@ -3216,7 +3224,7 @@
       "type": "system",
       "theme": "social",
       "title": "臓器の移植に関する法律施行規則の一部を改正する省令案に関する御意見の募集について",
-      "summary": "意見募集（パブリック・コメント）の案件です。締切は2027年1月13日です。分野は厚生です。",
+      "summary": "意見募集（パブリック・コメント）の案件です。締切は2027年1月13日（水）です。分野は厚生です。",
       "ministry": "厚生労働省",
       "stage": {
         "steps": [
@@ -3246,7 +3254,7 @@
       "type": "system",
       "theme": "industry",
       "title": "「農林水産省が優先的にリスク管理を行うべき有害微生物のリスト（案）」及び「食品の安全性に関する有害微生物のサーベイランス・モニタリング中期計画（令和9年度～令和13年度）（案）」についての意見・情報の募集について",
-      "summary": "意見募集（パブリック・コメント）の案件です。締切は2027年1月13日です。分野は農業です。",
+      "summary": "意見募集（パブリック・コメント）の案件です。締切は2027年1月13日（水）です。分野は農業です。",
       "ministry": "農林水産省",
       "stage": {
         "steps": [
@@ -3276,7 +3284,7 @@
       "type": "system",
       "theme": "industry",
       "title": "「貨物の原産地又は船積地域に係る輸入の承認について」等の一部改正案（水産物等の申請電子化、みなみまぐろ漁獲証明制度の電子化に伴う改正等）に対する意見公募",
-      "summary": "意見募集（パブリック・コメント）の案件です。締切は2027年1月16日です。分野は外国為替、貿易です。",
+      "summary": "意見募集（パブリック・コメント）の案件です。締切は2027年1月16日（土）です。分野は外国為替、貿易です。",
       "ministry": "経済産業省",
       "stage": {
         "steps": [
@@ -3306,7 +3314,7 @@
       "type": "system",
       "theme": "edu",
       "title": "産業競争力・研究力中核大学群に関するワーキンググループとりまとめ（案）に対する意見公募",
-      "summary": "意見募集（パブリック・コメント）の案件です。締切は2027年1月12日です。分野は産業一般です。",
+      "summary": "意見募集（パブリック・コメント）の案件です。締切は2027年1月12日（火）です。分野は産業一般です。",
       "ministry": "経済産業省",
       "stage": {
         "steps": [
@@ -3334,7 +3342,7 @@
       "id": "soumu:357aa0d723b0",
       "date": "2026-12-14",
       "type": "system",
-      "theme": "local",
+      "theme": "other",
       "title": "住民基本台帳法施行令等の一部を改正する政令（案）に対する意見募集",
       "summary": "",
       "ministry": "総務省",
@@ -3352,6 +3360,10 @@
         {
           "name": "総務省",
           "url": "https://www.soumu.go.jp/menu_news/s-news/01gyosei02_02000440.html"
+        },
+        {
+          "name": "e-Gov パブリック・コメント（同じ件の知らせ）",
+          "url": "https://public-comment.e-gov.go.jp/servlet/Public?CLASSNAME=PCMMSTDETAIL&id=145210811&Mode=0"
         }
       ],
       "sourceId": "soumu",
@@ -3363,7 +3375,7 @@
       "id": "env:f5c5202f493e",
       "date": "2026-12-14",
       "type": "system",
-      "theme": "industry",
+      "theme": "other",
       "title": "鳥獣の保護及び管理を図るための事業を実施するための基本的な指針の改正について",
       "summary": "",
       "ministry": "環境省",
@@ -3420,7 +3432,7 @@
       "id": "mof:24ece8836f38",
       "date": "2026-12-14",
       "type": "news",
-      "theme": "whole",
+      "theme": "other",
       "title": "片山大臣と国際金融公社（IFC）のディオップ長官との面会（令和8年12月14日）",
       "summary": "",
       "ministry": "財務省",
@@ -3439,7 +3451,7 @@
       "id": "mof:8fb2401eb33f",
       "date": "2026-12-14",
       "type": "news",
-      "theme": "whole",
+      "theme": "other",
       "title": "片山大臣と国際金融公社（IFC）のディオップ長官との面会（令和8年12月14日）",
       "summary": "",
       "ministry": "財務省",
@@ -3534,7 +3546,7 @@
       "id": "env:e8023a8d2f15",
       "date": "2026-12-14",
       "type": "news",
-      "theme": "industry",
+      "theme": "other",
       "title": "気候変動に関する政府間パネル（IPCC）第65回総会の再開総会の結果について",
       "summary": "",
       "ministry": "環境省",
@@ -3553,7 +3565,7 @@
       "id": "env:e9903c76b311",
       "date": "2026-12-14",
       "type": "news",
-      "theme": "industry",
+      "theme": "other",
       "title": "福島県外最終処分に向けての復興再生土の利用等の環境省の取組についてのパネル展示について",
       "summary": "",
       "ministry": "環境省",
@@ -3591,7 +3603,7 @@
       "id": "mlitpress:e157299cf25a",
       "date": "2026-12-14",
       "type": "news",
-      "theme": "infra",
+      "theme": "other",
       "title": "リコールの届出について（ポルシェ 911 Carrera 他）",
       "summary": "",
       "ministry": "国土交通省",
@@ -3610,7 +3622,7 @@
       "id": "mlitpress:f7b454ecf0d6",
       "date": "2026-12-14",
       "type": "news",
-      "theme": "infra",
+      "theme": "other",
       "title": "ICAN2026における各国交渉団との協議の結果について",
       "summary": "",
       "ministry": "国土交通省",
@@ -3629,7 +3641,7 @@
       "id": "mlitpress:f8c421791f0e",
       "date": "2026-12-14",
       "type": "news",
-      "theme": "infra",
+      "theme": "other",
       "title": "リコールの届出について（日野 日野プロフィア）",
       "summary": "",
       "ministry": "国土交通省",
@@ -3705,7 +3717,7 @@
       "id": "soumu:286f74eb31ab",
       "date": "2026-12-14",
       "type": "news",
-      "theme": "local",
+      "theme": "other",
       "title": "周波数再編アクションプラン（令和8年度版）の公表",
       "summary": "",
       "ministry": "総務省",
@@ -3724,7 +3736,7 @@
       "id": "soumu:7ae08f3df4ea",
       "date": "2026-12-14",
       "type": "news",
-      "theme": "local",
+      "theme": "other",
       "title": "令和8年12月14日付 総務省人事",
       "summary": "",
       "ministry": "総務省",
@@ -3743,7 +3755,7 @@
       "id": "soumu:f2f1fb6bbc26",
       "date": "2026-12-14",
       "type": "news",
-      "theme": "local",
+      "theme": "other",
       "title": "通信事業者によるサイバー攻撃防御としてのアクセス抑止策の在り方に関する検討ワーキング（第2回）",
       "summary": "",
       "ministry": "総務省",
@@ -3784,7 +3796,7 @@
       "type": "system",
       "theme": "other",
       "title": "「譲渡担保契約及び所有権留保契約に関する法律及び譲渡担保契約及び所有権留保契約に関する法律の施行に伴う関係法律の整備等に関する法律の施行に伴う関係政令の整備等に関する政令案」に関する意見募集について",
-      "summary": "意見募集（パブリック・コメント）の案件です。締切は2027年1月12日です。分野は民事です。",
+      "summary": "意見募集（パブリック・コメント）の案件です。締切は2027年1月12日（火）です。分野は民事です。",
       "ministry": "法務省",
       "stage": {
         "steps": [
@@ -3812,7 +3824,7 @@
       "id": "mof:1bf2a286b32d",
       "date": "2026-12-12",
       "type": "news",
-      "theme": "whole",
+      "theme": "other",
       "title": "片山大臣と南アフリカ共和国のゴドングワナ財務大臣との面会（令和8年12月12日（土））",
       "summary": "",
       "ministry": "財務省",
@@ -3831,7 +3843,7 @@
       "id": "mof:992937dd76f3",
       "date": "2026-12-12",
       "type": "news",
-      "theme": "whole",
+      "theme": "other",
       "title": "片山大臣と世界銀行ドナフー専務理事との面会（令和8年12月12日（土））",
       "summary": "",
       "ministry": "財務省",
@@ -4344,7 +4356,7 @@
       "id": "kakugi:2026121101:204bdae35223",
       "date": "2026-12-11",
       "type": "system",
-      "theme": "whole",
+      "theme": "other",
       "title": "破綻金融機関の処理のために講じた措置の内容等に関する報告について",
       "summary": "12月11日の閣議で決定されました。",
       "ministry": "金融庁・財務省",
@@ -4375,7 +4387,7 @@
       "id": "kakugi:2026121101:4882f0e440e7",
       "date": "2026-12-11",
       "type": "system",
-      "theme": "local",
+      "theme": "other",
       "title": "日本放送協会令和7年度財産目録、貸借対照表、損益計算書、資本等変動計算書及びキャッシュ・フロー計算書並びにこれらに関する説明書並びに監査委員会及び会計監査人の意見書を国会に提出することについて",
       "summary": "12月11日の閣議で決定されました。",
       "ministry": "総務省",
@@ -4468,7 +4480,7 @@
       "id": "kakugi:2026121101:cee84c623bf8",
       "date": "2026-12-11",
       "type": "system",
-      "theme": "whole",
+      "theme": "other",
       "title": "日本銀行の「通貨及び金融の調節に関する報告書」について",
       "summary": "12月11日の閣議で決定されました。",
       "ministry": "財務省",
@@ -4501,7 +4513,7 @@
       "type": "grant",
       "theme": "industry",
       "title": "令和8年度「GX戦略地域制度におけるコンビナート等再生に向けた 事業化促進事業」に係る間接補助事業者の公募（二次公募 コンビナート等再生Pre-FEED補助金）",
-      "summary": "Jグランツに掲載された補助金です。締切は2027年1月29日です。対象地域は全国です。",
+      "summary": "Jグランツに掲載された補助金です。締切は2027年1月29日（金）です。対象地域は全国です。",
       "ministry": "Jグランツ掲載",
       "amount": "上限 27億6,600万円",
       "stage": {
@@ -4532,7 +4544,7 @@
       "type": "grant",
       "theme": "industry",
       "title": "【事前着手届出】令和8年度GX戦略地域制度におけるコンビナート等再生に向けた事業化促進事業（二次公募 コンビナート等再生Pre-FEED補助金）",
-      "summary": "Jグランツに掲載された補助金です。締切は2027年1月29日です。対象地域は全国です。",
+      "summary": "Jグランツに掲載された補助金です。締切は2027年1月29日（金）です。対象地域は全国です。",
       "ministry": "Jグランツ掲載",
       "stage": {
         "steps": [
@@ -4557,43 +4569,6 @@
       "enriched": "rules"
     },
     {
-      "id": "digital:354c63c9b561",
-      "date": "2026-12-11",
-      "type": "system",
-      "theme": "other",
-      "title": "【終了】令和8年度「病院情報システム等の刷新に向けた協議会」の構成員の追加募集（分科会C）を開始しました",
-      "summary": "",
-      "ministry": "デジタル庁",
-      "stage": {
-        "steps": [
-          "検討",
-          "意見募集",
-          "決定",
-          "開始"
-        ],
-        "index": 3,
-        "label": "開始"
-      },
-      "links": [
-        {
-          "name": "デジタル庁",
-          "url": "https://www.digital.go.jp/news/19b45883-978f-4424-929a-ee8fa5bc20e6"
-        }
-      ],
-      "sourceId": "digital",
-      "firstSeen": "2026-12-11T10:56:13.708Z",
-      "importance": 48,
-      "enriched": "rules",
-      "docsChecked": "2026-12-11T10:56:13.708Z",
-      "docs": [
-        {
-          "title": "病院情報システム等の刷新に向けた協議会の開催について（分科会C：業務効率化群連携検討のための追加募集）",
-          "url": "https://www.digital.go.jp/assets/contents/node/information/field_ref_resources/19b45883-978f-4424-929a-ee8fa5bc20e6/c9716f1c/20260929_policies_health_outline.pdf",
-          "kind": "pdf"
-        }
-      ]
-    },
-    {
       "id": "env:a7d28e240018",
       "date": "2026-12-11",
       "type": "grant",
@@ -4615,6 +4590,10 @@
         {
           "name": "環境省",
           "url": "https://www.env.go.jp/press/press_05904.html"
+        },
+        {
+          "name": "Jグランツ（同じ件の知らせ）",
+          "url": "https://www.jgrants-portal.go.jp/subsidy/a0WfQ000004PHPxUAO"
         }
       ],
       "sourceId": "env",
@@ -4628,7 +4607,7 @@
       "type": "grant",
       "theme": "edu",
       "title": "「ポスト5G情報通信システム基盤強化研究開発事業（社会課題解決に向けた量子コンピュータ次世代機開発・実証の加速）」（g12-3：ミドルウェア）の追加公募",
-      "summary": "Jグランツに掲載された補助金です。締切は2027年1月12日です。対象地域は全国です。",
+      "summary": "Jグランツに掲載された補助金です。締切は2027年1月12日（火）です。対象地域は全国です。",
       "ministry": "Jグランツ掲載",
       "stage": {
         "steps": [
@@ -4658,7 +4637,7 @@
       "type": "grant",
       "theme": "other",
       "title": "【応募事業者】令和8年度 プラスチック等資源循環システム構築実証事業 ＜四次公募＞",
-      "summary": "Jグランツに掲載された補助金です。締切は2027年2月8日です。対象地域は全国です。",
+      "summary": "Jグランツに掲載された補助金です。締切は2027年2月8日（月）です。対象地域は全国です。",
       "ministry": "Jグランツ掲載",
       "stage": {
         "steps": [
@@ -4675,6 +4654,10 @@
         {
           "name": "Jグランツ",
           "url": "https://www.jgrants-portal.go.jp/subsidy/a0WfQ000004PHPxUAO"
+        },
+        {
+          "name": "環境省（同じ件の知らせ）",
+          "url": "https://www.env.go.jp/press/press_05904.html"
         }
       ],
       "sourceId": "jgrants",
@@ -4688,7 +4671,7 @@
       "type": "system",
       "theme": "other",
       "title": "「犯罪被害者等給付金の支給等による犯罪被害者等の支援に関する法律施行令の一部を改正する政令案」に対する意見の募集について",
-      "summary": "意見募集（パブリック・コメント）の案件です。締切は2027年1月10日です。分野は警察です。",
+      "summary": "意見募集（パブリック・コメント）の案件です。締切は2027年1月10日（日）です。分野は警察です。",
       "ministry": "警察庁",
       "stage": {
         "steps": [
@@ -4718,7 +4701,7 @@
       "type": "system",
       "theme": "other",
       "title": "「犯罪被害給付制度事務処理要領の改正案」に対する意見の募集について",
-      "summary": "意見募集（パブリック・コメント）の案件です。締切は2027年1月10日です。分野は警察です。",
+      "summary": "意見募集（パブリック・コメント）の案件です。締切は2027年1月10日（日）です。分野は警察です。",
       "ministry": "警察庁",
       "stage": {
         "steps": [
@@ -4748,7 +4731,7 @@
       "type": "system",
       "theme": "infra",
       "title": "道路運送車両法施行規則の一部を改正する省令案に関する意見募集について",
-      "summary": "意見募集（パブリック・コメント）の案件です。締切は2027年1月11日です。分野は陸運です。",
+      "summary": "意見募集（パブリック・コメント）の案件です。締切は2027年1月11日（月）です。分野は陸運です。",
       "ministry": "国土交通省",
       "stage": {
         "steps": [
@@ -4778,7 +4761,7 @@
       "type": "system",
       "theme": "edu",
       "title": "学校教育法等の一部を改正する法律の施行に伴う関係政令の整備に関する政令案に対する意見募集について",
-      "summary": "意見募集（パブリック・コメント）の案件です。締切は2027年1月11日です。分野は教育です。",
+      "summary": "意見募集（パブリック・コメント）の案件です。締切は2027年1月11日（月）です。分野は教育です。",
       "ministry": "文部科学省",
       "stage": {
         "steps": [
@@ -4808,7 +4791,7 @@
       "type": "system",
       "theme": "social",
       "title": "指定居宅サービス等の事業の人員、設備及び運営に関する基準等の一部を改正する省令案に関する意見募集について",
-      "summary": "意見募集（パブリック・コメント）の案件です。締切は2027年1月10日です。分野は社会福祉です。",
+      "summary": "意見募集（パブリック・コメント）の案件です。締切は2027年1月10日（日）です。分野は社会福祉です。",
       "ministry": "厚生労働省",
       "stage": {
         "steps": [
@@ -4838,7 +4821,7 @@
       "type": "system",
       "theme": "social",
       "title": "生活保護システム及びレセプト管理システムに関して厚生労働大臣が定める機能要件の標準の細目並びに実装区分及び適合基準日並びに帳票要件の標準の細目並びに実装区分及び適合基準日その他書面の出力に際し必要な事項の一部を改正する件について",
-      "summary": "意見募集（パブリック・コメント）の案件です。締切は2027年1月13日です。分野は社会福祉です。",
+      "summary": "意見募集（パブリック・コメント）の案件です。締切は2027年1月13日（水）です。分野は社会福祉です。",
       "ministry": "厚生労働省",
       "stage": {
         "steps": [
@@ -4868,7 +4851,7 @@
       "type": "system",
       "theme": "social",
       "title": "指定登録施設介護支援等の事業の人員及び運営並びに指定登録施設介護予防支援等に係る介護予防のための効果的な支援の方法に関する基準（仮称）案に関する御意見の募集について",
-      "summary": "意見募集（パブリック・コメント）の案件です。締切は2027年1月10日です。分野は社会福祉です。",
+      "summary": "意見募集（パブリック・コメント）の案件です。締切は2027年1月10日（日）です。分野は社会福祉です。",
       "ministry": "厚生労働省",
       "stage": {
         "steps": [
@@ -4898,7 +4881,7 @@
       "type": "system",
       "theme": "social",
       "title": "高齢者の医療の確保に関する法律による保険者の前期高齢者交付金等の額の算定等に関する省令の一部を改正する省令案に関する意見募集について",
-      "summary": "意見募集（パブリック・コメント）の案件です。締切は2027年1月11日です。分野は社会保険です。",
+      "summary": "意見募集（パブリック・コメント）の案件です。締切は2027年1月11日（月）です。分野は社会保険です。",
       "ministry": "厚生労働省",
       "stage": {
         "steps": [
@@ -4928,7 +4911,7 @@
       "type": "system",
       "theme": "industry",
       "title": "旧簡易ガスみなしガス小売事業者の指定旧供給地点の指定の解除（近畿経済産業局所管分）（令和8年11月報告分）に対する意見公募要領",
-      "summary": "意見募集（パブリック・コメント）の案件です。締切は2027年1月11日です。分野は工業です。",
+      "summary": "意見募集（パブリック・コメント）の案件です。締切は2027年1月11日（月）です。分野は工業です。",
       "ministry": "e-Gov パブリック・コメント",
       "stage": {
         "steps": [
@@ -4958,7 +4941,7 @@
       "type": "system",
       "theme": "industry",
       "title": "経済連携協定に基づく特定原産地証明書の発給等に関する法律施行令の一部を改正する政令案に対する意見募集について",
-      "summary": "意見募集（パブリック・コメント）の案件です。締切は2027年1月11日です。分野は外国為替、貿易です。",
+      "summary": "意見募集（パブリック・コメント）の案件です。締切は2027年1月11日（月）です。分野は外国為替、貿易です。",
       "ministry": "経済産業省",
       "stage": {
         "steps": [
@@ -4988,7 +4971,7 @@
       "type": "system",
       "theme": "industry",
       "title": "発電用火力設備の技術基準の解釈の一部を改正する規程",
-      "summary": "意見募集（パブリック・コメント）の案件です。締切は2027年1月9日です。分野は工業です。",
+      "summary": "意見募集（パブリック・コメント）の案件です。締切は2027年1月9日（土）です。分野は工業です。",
       "ministry": "経済産業省",
       "stage": {
         "steps": [
@@ -5018,7 +5001,7 @@
       "type": "system",
       "theme": "industry",
       "title": "「電気事業法に基づく経済産業大臣の処分に係る審査基準等の一部を改正する訓令​（案）」に対する意見の募集について",
-      "summary": "意見募集（パブリック・コメント）の案件です。締切は2027年1月10日です。分野は工業です。",
+      "summary": "意見募集（パブリック・コメント）の案件です。締切は2027年1月10日（日）です。分野は工業です。",
       "ministry": "資源エネルギー庁",
       "stage": {
         "steps": [
@@ -5136,6 +5119,33 @@
       "mark": "決定"
     },
     {
+      "id": "digital:354c63c9b561",
+      "date": "2026-12-11",
+      "type": "system",
+      "theme": "other",
+      "title": "【終了】令和8年度「病院情報システム等の刷新に向けた協議会」の構成員の追加募集（分科会C）を開始しました",
+      "summary": "",
+      "ministry": "デジタル庁",
+      "links": [
+        {
+          "name": "デジタル庁",
+          "url": "https://www.digital.go.jp/news/19b45883-978f-4424-929a-ee8fa5bc20e6"
+        }
+      ],
+      "sourceId": "digital",
+      "firstSeen": "2026-12-11T10:56:13.708Z",
+      "importance": 40,
+      "enriched": "rules",
+      "docs": [
+        {
+          "title": "病院情報システム等の刷新に向けた協議会の開催について（分科会C：業務効率化群連携検討のための追加募集）",
+          "url": "https://www.digital.go.jp/assets/contents/node/information/field_ref_resources/19b45883-978f-4424-929a-ee8fa5bc20e6/c9716f1c/20260929_policies_health_outline.pdf",
+          "kind": "pdf"
+        }
+      ],
+      "docsChecked": "2026-12-11T10:56:13.708Z"
+    },
+    {
       "id": "mlitpress:848d016f2fee",
       "date": "2026-12-11",
       "type": "system",
@@ -5225,7 +5235,7 @@
       "id": "soumu:514956cc289e",
       "date": "2026-12-11",
       "type": "system",
-      "theme": "local",
+      "theme": "other",
       "title": "日本放送協会令和7年度業務報告書等の国会への報告等",
       "summary": "",
       "ministry": "総務省",
@@ -5244,7 +5254,7 @@
       "id": "soumu:61ee05b9c1cc",
       "date": "2026-12-11",
       "type": "system",
-      "theme": "local",
+      "theme": "other",
       "title": "情報通信審議会 情報通信技術分科会 陸上無線通信委員会 特定ラジオマイク作業班（第11回）",
       "summary": "",
       "ministry": "総務省",
@@ -5263,7 +5273,7 @@
       "id": "soumu:fae75a1633f5",
       "date": "2026-12-11",
       "type": "system",
-      "theme": "local",
+      "theme": "other",
       "title": "情報通信法学研究会通信法分科会(令和8年度第1回)",
       "summary": "",
       "ministry": "総務省",
@@ -5282,7 +5292,7 @@
       "id": "soumu:fc66ace46209",
       "date": "2026-12-11",
       "type": "system",
-      "theme": "local",
+      "theme": "other",
       "title": "情報通信審議会 情報通信技術分科会 電波有効利用委員会 無線設備の認証の在り方検討作業班（第8回）",
       "summary": "",
       "ministry": "総務省",
@@ -5767,7 +5777,7 @@
       "id": "mlitpress:098384689ccc",
       "date": "2026-12-11",
       "type": "news",
-      "theme": "infra",
+      "theme": "other",
       "title": "第8回日ASEAN スマートシティ・ネットワーク ハイレベル会合の結果概要 ～我が国のスマートシティ海外展開に向けた国際会議を滋賀県大津市で開催～",
       "summary": "",
       "ministry": "国土交通省",
@@ -5786,7 +5796,7 @@
       "id": "mlitpress:119cbf57fcf4",
       "date": "2026-12-11",
       "type": "news",
-      "theme": "infra",
+      "theme": "other",
       "title": "リコールの届出について（MUTT MUTT 250 HILTS 他）",
       "summary": "",
       "ministry": "国土交通省",
@@ -5805,7 +5815,7 @@
       "id": "mlitpress:23b50be430dd",
       "date": "2026-12-11",
       "type": "news",
-      "theme": "infra",
+      "theme": "other",
       "title": "「国際物流の多元化・強靱化に向けた実証輸送」の参加事業者を選定しました ～新たな国際物流ルートの開発や既存の成果を発展・進化させるため、実証輸送を行います～",
       "summary": "",
       "ministry": "国土交通省",
@@ -5824,7 +5834,7 @@
       "id": "mlitpress:3b536623d366",
       "date": "2026-12-11",
       "type": "news",
-      "theme": "infra",
+      "theme": "other",
       "title": "東京湾アクアラインにおけるETC時間帯別料金の社会実験内容を令和9年4月から変更します ～社会実験を継続のうえ、料金を見直し～",
       "summary": "",
       "ministry": "国土交通省",
@@ -5843,7 +5853,7 @@
       "id": "mlitpress:72182f4b9e95",
       "date": "2026-12-11",
       "type": "news",
-      "theme": "infra",
+      "theme": "other",
       "title": "リコールの届出について（日立 ZC220P-6 他）",
       "summary": "",
       "ministry": "国土交通省",
@@ -5881,7 +5891,7 @@
       "id": "mlitpress:7e6c1fee8754",
       "date": "2026-12-11",
       "type": "news",
-      "theme": "infra",
+      "theme": "other",
       "title": "「夜間の運行における安全確保」及び「緊急停車時の適切な対応」等の重要性 ～大型乗合バスの追突事故から得た教訓～",
       "summary": "",
       "ministry": "国土交通省",
@@ -5919,7 +5929,7 @@
       "id": "mlitpress:dc6ea549a3d4",
       "date": "2026-12-11",
       "type": "news",
-      "theme": "infra",
+      "theme": "other",
       "title": "第49回「全日本中学生水の作文コンクール」の募集開始！ ～中学生のみなさん！大切な「水」への思いをつづってみませんか？～",
       "summary": "",
       "ministry": "国土交通省",
@@ -6014,7 +6024,7 @@
       "id": "soumu:a1b8fb0acd71",
       "date": "2026-12-11",
       "type": "news",
-      "theme": "local",
+      "theme": "other",
       "title": "ミクロデータ利用電子申出窓口（e-Micro）への不正アクセスによる情報漏えい",
       "summary": "",
       "ministry": "総務省",
@@ -6245,7 +6255,7 @@
       "id": "mof:31e99dea37cb",
       "date": "2026-12-11",
       "type": "news",
-      "theme": "whole",
+      "theme": "other",
       "title": "「EBPM研究会－政策分析と政策形成をどのようにつなげるか－」第1回会合を開催しました",
       "summary": "",
       "ministry": "財務省",
@@ -6265,7 +6275,7 @@
       "id": "mof:4cc5bcde4ab9",
       "date": "2026-12-11",
       "type": "news",
-      "theme": "whole",
+      "theme": "other",
       "title": "法人企業景気予測調査 財務局等別主要データを掲載しました",
       "summary": "",
       "ministry": "財務省",
@@ -6285,7 +6295,7 @@
       "id": "mof:57f7e9a87784",
       "date": "2026-12-11",
       "type": "news",
-      "theme": "whole",
+      "theme": "other",
       "title": "「国際物流と税関行政に関する懇談会」の開催について",
       "summary": "",
       "ministry": "財務省",
@@ -6341,70 +6351,12 @@
       "enriched": "rules"
     },
     {
-      "id": "digital:ad0564788de5",
-      "date": "2026-12-10",
-      "type": "grant",
-      "theme": "local",
-      "title": "令和9年度ガバメントクラウドにおける地方公共団体への窓口DXSaaS提供事業者の募集を開始しました",
-      "summary": "",
-      "ministry": "デジタル庁",
-      "stage": {
-        "steps": [
-          "予告",
-          "公募中",
-          "審査",
-          "採択"
-        ],
-        "index": 1,
-        "label": "公募中"
-      },
-      "links": [
-        {
-          "name": "デジタル庁",
-          "url": "https://www.digital.go.jp/policies/cs-dx/dxsaas/13c03906-b2ac-48e3-ab2d-e529bcd4e722"
-        }
-      ],
-      "sourceId": "digital",
-      "firstSeen": "2026-12-10T09:44:10.869Z",
-      "importance": 44,
-      "enriched": "rules"
-    },
-    {
-      "id": "mhlw:7b2837d55048",
-      "date": "2026-12-10",
-      "type": "grant",
-      "theme": "social",
-      "title": "「生涯現役地域づくり環境整備事業（令和8年度開始分・第2次募集）」の実施団体候補を決定",
-      "summary": "",
-      "ministry": "厚生労働省",
-      "stage": {
-        "steps": [
-          "予告",
-          "公募中",
-          "審査",
-          "採択"
-        ],
-        "index": 1,
-        "label": "公募中"
-      },
-      "links": [
-        {
-          "name": "厚生労働省",
-          "url": "https://www.mhlw.go.jp/stf/newpage_77428.html"
-        }
-      ],
-      "sourceId": "mhlw",
-      "firstSeen": "2026-12-10T09:44:10.869Z",
-      "importance": 44,
-      "enriched": "rules"
-    },
-    {
       "id": "pubcomment:141000250",
       "date": "2026-12-10",
       "type": "system",
       "theme": "social",
       "title": "児童手当システムに関して内閣総理大臣が定める機能要件の標準の細目並びに実装区分及び適合基準日並びに帳票要件の標準の実装区分及び適合基準日並びに書面の出力に際し必要な事項及び内閣総理大臣が認める地方公共団体の児童手当システムに係る機能要件の標準又は帳票要件の標準の経過措置及び内閣総理大臣が認める地方公共団体の一部を改正する告示(案）に関する御意見の募集について",
-      "summary": "意見募集（パブリック・コメント）の案件です。締切は2026年12月24日です。分野は社会福祉です。",
+      "summary": "意見募集（パブリック・コメント）の案件です。締切は2026年12月24日（木）です。分野は社会福祉です。",
       "ministry": "こども家庭庁",
       "stage": {
         "steps": [
@@ -6432,9 +6384,9 @@
       "id": "pubcomment:145210812",
       "date": "2026-12-10",
       "type": "system",
-      "theme": "local",
+      "theme": "other",
       "title": "電気通信事業報告規則の一部を改正する省令案に対する意見募集",
-      "summary": "意見募集（パブリック・コメント）の案件です。締切は2027年1月13日です。分野は電気通信です。",
+      "summary": "意見募集（パブリック・コメント）の案件です。締切は2027年1月13日（水）です。分野は電気通信です。",
       "ministry": "総務省",
       "stage": {
         "steps": [
@@ -6451,6 +6403,10 @@
         {
           "name": "e-Gov パブリック・コメント",
           "url": "https://public-comment.e-gov.go.jp/servlet/Public?CLASSNAME=PCMMSTDETAIL&id=145210812&Mode=0"
+        },
+        {
+          "name": "総務省（同じ件の知らせ）",
+          "url": "https://www.soumu.go.jp/menu_news/s-news/01kiban03_02001033.html"
         }
       ],
       "sourceId": "pubcomment",
@@ -6464,7 +6420,7 @@
       "type": "system",
       "theme": "infra",
       "title": "特定個人情報保護評価書（全項目評価書）（案）に対する意見募集について",
-      "summary": "意見募集（パブリック・コメント）の案件です。締切は2027年1月9日です。分野は建築、住宅です。",
+      "summary": "意見募集（パブリック・コメント）の案件です。締切は2027年1月9日（土）です。分野は建築、住宅です。",
       "ministry": "国土交通省",
       "stage": {
         "steps": [
@@ -6494,7 +6450,7 @@
       "type": "system",
       "theme": "other",
       "title": "放射性同位元素等の規制に関する法律施行規則の一部を改正する規則（案）等に対する意見公募について",
-      "summary": "意見募集（パブリック・コメント）の案件です。締切は2027年1月9日です。分野は工業です。",
+      "summary": "意見募集（パブリック・コメント）の案件です。締切は2027年1月9日（土）です。分野は工業です。",
       "ministry": "原子力規制庁",
       "stage": {
         "steps": [
@@ -6524,7 +6480,7 @@
       "type": "system",
       "theme": "other",
       "title": "放射性同位元素等の規制に関する法律施行規則の一部を改正する規則（案）等に対する意見公募について",
-      "summary": "意見募集（パブリック・コメント）の案件です。締切は2027年1月9日です。分野は工業です。",
+      "summary": "意見募集（パブリック・コメント）の案件です。締切は2027年1月9日（土）です。分野は工業です。",
       "ministry": "原子力規制庁",
       "stage": {
         "steps": [
@@ -6554,7 +6510,7 @@
       "type": "system",
       "theme": "other",
       "title": "「特定個人情報保護評価に関する規則の一部を改正する規則（案）」及び「特定個人情報保護評価指針の一部を改正する件（案）」に関する意見募集について",
-      "summary": "意見募集（パブリック・コメント）の案件です。締切は2027年1月8日です。分野は国民生活の安全・安心の確保です。",
+      "summary": "意見募集（パブリック・コメント）の案件です。締切は2027年1月8日（金）です。分野は国民生活の安全・安心の確保です。",
       "ministry": "個人情報保護委員会",
       "stage": {
         "steps": [
@@ -6584,7 +6540,7 @@
       "type": "system",
       "theme": "social",
       "title": "候補成分のスイッチOTC化に関する御意見の募集について",
-      "summary": "意見募集（パブリック・コメント）の案件です。締切は2027年1月9日です。分野は厚生です。",
+      "summary": "意見募集（パブリック・コメント）の案件です。締切は2027年1月9日（土）です。分野は厚生です。",
       "ministry": "厚生労働省",
       "stage": {
         "steps": [
@@ -6614,7 +6570,7 @@
       "type": "system",
       "theme": "social",
       "title": "健康保険法施行規則の一部を改正する省令案及び健康保険法施行規則附則第一条の十一の規定により読み替えられた同令第百三十五条の二の二第二項第一号及び第百三十五条の七第一号イの規定に基づき厚生労働大臣が定める額（案）について（概要）",
-      "summary": "意見募集（パブリック・コメント）の案件です。締切は2027年1月9日です。分野は社会保険です。",
+      "summary": "意見募集（パブリック・コメント）の案件です。締切は2027年1月9日（土）です。分野は社会保険です。",
       "ministry": "厚生労働省",
       "stage": {
         "steps": [
@@ -6644,7 +6600,7 @@
       "type": "system",
       "theme": "industry",
       "title": "J－クレジット制度文書の改定案に対する意見の募集について",
-      "summary": "意見募集（パブリック・コメント）の案件です。締切は2026年12月24日です。分野は環境保全です。",
+      "summary": "意見募集（パブリック・コメント）の案件です。締切は2026年12月24日（木）です。分野は環境保全です。",
       "ministry": "経済産業省",
       "stage": {
         "steps": [
@@ -6746,10 +6702,39 @@
       "enriched": "rules"
     },
     {
+      "id": "mhlw:7b2837d55048",
+      "date": "2026-12-10",
+      "type": "grant",
+      "theme": "social",
+      "title": "「生涯現役地域づくり環境整備事業（令和8年度開始分・第2次募集）」の実施団体候補を決定",
+      "summary": "",
+      "ministry": "厚生労働省",
+      "stage": {
+        "steps": [
+          "予告",
+          "公募中",
+          "審査",
+          "採択"
+        ],
+        "index": 3,
+        "label": "採択"
+      },
+      "links": [
+        {
+          "name": "厚生労働省",
+          "url": "https://www.mhlw.go.jp/stf/newpage_77428.html"
+        }
+      ],
+      "sourceId": "mhlw",
+      "firstSeen": "2026-12-10T09:44:10.869Z",
+      "importance": 40,
+      "enriched": "rules"
+    },
+    {
       "id": "mlitpress:0e8ed43e9883",
       "date": "2026-12-10",
       "type": "system",
-      "theme": "infra",
+      "theme": "other",
       "title": "公共交通機関のバリアフリー整備のあり方について議論します ～「令和8年度第1回公共交通機関のバリアフリー基準等に関する検討会」の開催～",
       "summary": "",
       "ministry": "国土交通省",
@@ -6807,7 +6792,7 @@
       "id": "soumu:26e09b9a253c",
       "date": "2026-12-10",
       "type": "system",
-      "theme": "local",
+      "theme": "other",
       "title": "フロンティアAI時代の通信事業におけるデータの保護・セキュリティの在り方に関する検討会（第5回）",
       "summary": "",
       "ministry": "総務省",
@@ -6836,7 +6821,7 @@
       "id": "soumu:2a75ae5e6053",
       "date": "2026-12-10",
       "type": "system",
-      "theme": "local",
+      "theme": "other",
       "title": "情報通信審議会 情報通信技術分科会 陸上無線通信委員会 公共業務用無線システム作業班（第3回）",
       "summary": "",
       "ministry": "総務省",
@@ -6855,7 +6840,7 @@
       "id": "mof:200fd51da9c3",
       "date": "2026-12-10",
       "type": "news",
-      "theme": "whole",
+      "theme": "other",
       "title": "対外及び対内証券売買契約等の状況(週次・指定報告機関ベース)",
       "summary": "",
       "ministry": "財務省",
@@ -6893,7 +6878,7 @@
       "id": "mof:433439723664",
       "date": "2026-12-10",
       "type": "news",
-      "theme": "whole",
+      "theme": "other",
       "title": "法人企業景気予測調査時系列データ(BSI項目)",
       "summary": "",
       "ministry": "財務省",
@@ -6912,7 +6897,7 @@
       "id": "mof:f6be35e4ce82",
       "date": "2026-12-10",
       "type": "news",
-      "theme": "whole",
+      "theme": "other",
       "title": "法人企業景気予測調査(令和8年10～12月期)の結果",
       "summary": "",
       "ministry": "財務省",
@@ -7118,10 +7103,29 @@
       "enriched": "rules"
     },
     {
+      "id": "digital:ad0564788de5",
+      "date": "2026-12-10",
+      "type": "news",
+      "theme": "local",
+      "title": "令和9年度ガバメントクラウドにおける地方公共団体への窓口DXSaaS提供事業者の募集を開始しました",
+      "summary": "",
+      "ministry": "デジタル庁",
+      "links": [
+        {
+          "name": "デジタル庁",
+          "url": "https://www.digital.go.jp/policies/cs-dx/dxsaas/13c03906-b2ac-48e3-ab2d-e529bcd4e722"
+        }
+      ],
+      "sourceId": "digital",
+      "firstSeen": "2026-12-10T09:44:10.869Z",
+      "importance": 25,
+      "enriched": "rules"
+    },
+    {
       "id": "env:0885a88c701d",
       "date": "2026-12-10",
       "type": "news",
-      "theme": "industry",
+      "theme": "other",
       "title": "令和8年度自然公園関係功労者環境大臣表彰について",
       "summary": "",
       "ministry": "環境省",
@@ -7330,7 +7334,7 @@
       "id": "mlitpress:1d66cfdc89ee",
       "date": "2026-12-10",
       "type": "news",
-      "theme": "infra",
+      "theme": "other",
       "title": "リコールの届出について（ボルボ ボルボ EX30 他）",
       "summary": "",
       "ministry": "国土交通省",
@@ -7349,7 +7353,7 @@
       "id": "mlitpress:478a622976c1",
       "date": "2026-12-10",
       "type": "news",
-      "theme": "infra",
+      "theme": "other",
       "title": "リコールの届出について（マツダ RX-8 他）",
       "summary": "",
       "ministry": "国土交通省",
@@ -7368,7 +7372,7 @@
       "id": "mlitpress:823c3dbc9935",
       "date": "2026-12-10",
       "type": "news",
-      "theme": "infra",
+      "theme": "other",
       "title": "リコールの届出について（ホンダ CBR600RR）",
       "summary": "",
       "ministry": "国土交通省",
@@ -7387,7 +7391,7 @@
       "id": "mlitpress:83caf857d1f4",
       "date": "2026-12-10",
       "type": "news",
-      "theme": "infra",
+      "theme": "other",
       "title": "リコールの届出について（ホンダ Rebel 1100 他）",
       "summary": "",
       "ministry": "国土交通省",
@@ -7406,7 +7410,7 @@
       "id": "mlitpress:aa70ba1a5df6",
       "date": "2026-12-10",
       "type": "news",
-      "theme": "infra",
+      "theme": "other",
       "title": "リコールの届出について（ホンダ NC750X 他）",
       "summary": "",
       "ministry": "国土交通省",
@@ -7425,7 +7429,7 @@
       "id": "mlitpress:b21a97a4753a",
       "date": "2026-12-10",
       "type": "news",
-      "theme": "infra",
+      "theme": "other",
       "title": "リコールの届出について（ホンダ N-BOX 他）",
       "summary": "",
       "ministry": "国土交通省",
@@ -7444,7 +7448,7 @@
       "id": "mlitpress:b66ab449de9f",
       "date": "2026-12-10",
       "type": "news",
-      "theme": "infra",
+      "theme": "other",
       "title": "官民マッチングで「みなと緑地PPP」の案件形成を促進 ～横浜でみなと緑地PPP 意見交換会を開催～",
       "summary": "",
       "ministry": "国土交通省",
@@ -7558,7 +7562,7 @@
       "id": "soumu:87e832fd5ff5",
       "date": "2026-12-10",
       "type": "news",
-      "theme": "local",
+      "theme": "other",
       "title": "第7回緊急消防援助隊全国合同訓練〔北海道〕実動訓練（進出・宿営等）",
       "summary": "",
       "ministry": "総務省",
@@ -7577,7 +7581,7 @@
       "id": "soumu:aeda9f032de6",
       "date": "2026-12-10",
       "type": "news",
-      "theme": "local",
+      "theme": "other",
       "title": "毎年12月10日から16日は北朝鮮人権侵害問題啓発週間です。（内閣官房拉致問題対策本部事務局）",
       "summary": "",
       "ministry": "総務省",
@@ -7596,7 +7600,7 @@
       "id": "soumu:f85a4b1874ca",
       "date": "2026-12-10",
       "type": "news",
-      "theme": "local",
+      "theme": "other",
       "title": "地域における外国人との秩序ある共生社会の実現のための研究会（第5回）",
       "summary": "",
       "ministry": "総務省",
@@ -7809,7 +7813,7 @@
       "type": "grant",
       "theme": "industry",
       "title": "「競争的な水素サプライチェーン構築に向けた技術開発事業／総合調査研究／国際園芸博覧会を活用した水素等の情報発信に関する調査研究」の公募",
-      "summary": "Jグランツに掲載された補助金です。締切は2027年1月7日です。対象地域は全国です。",
+      "summary": "Jグランツに掲載された補助金です。締切は2027年1月7日（木）です。対象地域は全国です。",
       "ministry": "Jグランツ掲載",
       "stage": {
         "steps": [
@@ -7839,7 +7843,7 @@
       "type": "grant",
       "theme": "edu",
       "title": "「ポスト5G情報通信システム基盤強化研究開発事業（社会課題解決に向けた量子コンピュータ次世代機開発・実証の加速）」（g12-4：ユースケース創出に向けた大型実証）の追加公募",
-      "summary": "Jグランツに掲載された補助金です。締切は2027年1月25日です。対象地域は全国です。",
+      "summary": "Jグランツに掲載された補助金です。締切は2027年1月25日（月）です。対象地域は全国です。",
       "ministry": "Jグランツ掲載",
       "stage": {
         "steps": [
@@ -7869,7 +7873,7 @@
       "type": "system",
       "theme": "industry",
       "title": "デジタルガバナンス・コード4.0～AI時代における企業価値向上に向けて～（案）に対する意見公募要領について",
-      "summary": "意見募集（パブリック・コメント）の案件です。締切は2027年1月12日です。分野はIT社会化推進です。",
+      "summary": "意見募集（パブリック・コメント）の案件です。締切は2027年1月12日（火）です。分野はIT社会化推進です。",
       "ministry": "経済産業省",
       "stage": {
         "steps": [
@@ -7899,7 +7903,7 @@
       "type": "system",
       "theme": "industry",
       "title": "エネルギー源の環境適合利用に関する石油精製業者の判断の基準 の一部を改正する告示案について",
-      "summary": "意見募集（パブリック・コメント）の案件です。締切は2027年1月13日です。分野はその他です。",
+      "summary": "意見募集（パブリック・コメント）の案件です。締切は2027年1月13日（水）です。分野はその他です。",
       "ministry": "経済産業省",
       "stage": {
         "steps": [
@@ -7927,7 +7931,7 @@
       "id": "soumu:2ee47a545227",
       "date": "2026-12-09",
       "type": "system",
-      "theme": "local",
+      "theme": "other",
       "title": "電気通信事業報告規則の一部を改正する省令案に対する意見募集",
       "summary": "",
       "ministry": "総務省",
@@ -7945,6 +7949,10 @@
         {
           "name": "総務省",
           "url": "https://www.soumu.go.jp/menu_news/s-news/01kiban03_02001033.html"
+        },
+        {
+          "name": "e-Gov パブリック・コメント（同じ件の知らせ）",
+          "url": "https://public-comment.e-gov.go.jp/servlet/Public?CLASSNAME=PCMMSTDETAIL&id=145210812&Mode=0"
         }
       ],
       "sourceId": "soumu",
@@ -7994,7 +8002,7 @@
       "id": "soumu:dc2d343e9fdf",
       "date": "2026-12-09",
       "type": "system",
-      "theme": "local",
+      "theme": "other",
       "title": "情報通信審議会 情報通信政策部会 放送政策委員会（第7回）",
       "summary": "",
       "ministry": "総務省",
@@ -8013,7 +8021,7 @@
       "id": "mof:69faaec0c52f",
       "date": "2026-12-09",
       "type": "news",
-      "theme": "whole",
+      "theme": "other",
       "title": "企画官級ポストの公募について（国際局為替市場課資金管理専門官）",
       "summary": "",
       "ministry": "財務省",
@@ -8279,7 +8287,7 @@
       "id": "soumu:97919a90ce9c",
       "date": "2026-12-09",
       "type": "news",
-      "theme": "local",
+      "theme": "other",
       "title": "「第11回JET地域国際化塾」の開催",
       "summary": "",
       "ministry": "総務省",
@@ -8298,7 +8306,7 @@
       "id": "soumu:af924339c455",
       "date": "2026-12-09",
       "type": "news",
-      "theme": "local",
+      "theme": "other",
       "title": "電気通信紛争処理委員会（第266回）",
       "summary": "",
       "ministry": "総務省",
@@ -8806,7 +8814,7 @@
       "id": "soumu:b30523c8dff6",
       "date": "2026-12-09",
       "type": "system",
-      "theme": "local",
+      "theme": "other",
       "title": "情報通信審議会 情報通信技術分科会 ITU部会 電気通信システム委員会（第23回） 会議資料",
       "summary": "",
       "ministry": "総務省",
@@ -9100,9 +9108,9 @@
       "id": "pubcomment:145210804",
       "date": "2026-12-08",
       "type": "system",
-      "theme": "local",
+      "theme": "other",
       "title": "放送システム委員会報告（案）に対する意見募集 －「放送システムに関する技術的条件」のうち「マイクロ波帯を使用する放送事業用無線局（STL/TTL/TSL）の高度化のための技術的条件」－",
-      "summary": "意見募集（パブリック・コメント）の案件です。締切は2027年1月12日です。分野は電気通信です。",
+      "summary": "意見募集（パブリック・コメント）の案件です。締切は2027年1月12日（火）です。分野は電気通信です。",
       "ministry": "総務省",
       "stage": {
         "steps": [
@@ -9119,6 +9127,10 @@
         {
           "name": "e-Gov パブリック・コメント",
           "url": "https://public-comment.e-gov.go.jp/servlet/Public?CLASSNAME=PCMMSTDETAIL&id=145210804&Mode=0"
+        },
+        {
+          "name": "総務省（同じ件の知らせ）",
+          "url": "https://www.soumu.go.jp/menu_news/s-news/01ryutsu08_02000336.html"
         }
       ],
       "sourceId": "pubcomment",
@@ -9132,7 +9144,7 @@
       "type": "system",
       "theme": "other",
       "title": "「自己資本比率規制（第1の柱・第3の柱）に関する告示」等の一部改正（案）の公表について",
-      "summary": "意見募集（パブリック・コメント）の案件です。締切は2027年1月8日です。分野は金融、保険です。",
+      "summary": "意見募集（パブリック・コメント）の案件です。締切は2027年1月8日（金）です。分野は金融、保険です。",
       "ministry": "金融庁",
       "stage": {
         "steps": [
@@ -9162,7 +9174,7 @@
       "type": "system",
       "theme": "social",
       "title": "介護保険法施行規則等の一部を改正する省令案に関する御意見の募集について",
-      "summary": "意見募集（パブリック・コメント）の案件です。締切は2027年1月7日です。分野は社会福祉です。",
+      "summary": "意見募集（パブリック・コメント）の案件です。締切は2027年1月7日（木）です。分野は社会福祉です。",
       "ministry": "厚生労働省",
       "stage": {
         "steps": [
@@ -9192,7 +9204,7 @@
       "type": "system",
       "theme": "social",
       "title": "厚生労働大臣が定める介護支援専門員等に係る研修の基準及び介護保険法施行令第三十七条の十五第二項に規定する厚生労働大臣が定める基準の一部を改正する告示案に関する御意見の募集について",
-      "summary": "意見募集（パブリック・コメント）の案件です。締切は2027年1月7日です。分野は社会福祉です。",
+      "summary": "意見募集（パブリック・コメント）の案件です。締切は2027年1月7日（木）です。分野は社会福祉です。",
       "ministry": "厚生労働省",
       "stage": {
         "steps": [
@@ -9378,7 +9390,7 @@
       "id": "soumu:68317580e1ce",
       "date": "2026-12-08",
       "type": "system",
-      "theme": "local",
+      "theme": "other",
       "title": "情報通信審議会 郵政政策部会 郵便事業政策委員会（第5回）",
       "summary": "",
       "ministry": "総務省",
@@ -9416,7 +9428,7 @@
       "id": "mof:573fbb2327fb",
       "date": "2026-12-08",
       "type": "news",
-      "theme": "whole",
+      "theme": "other",
       "title": "対外及び対内証券売買契約等の状況(月次・指定報告機関ベース)",
       "summary": "",
       "ministry": "財務省",
@@ -9435,7 +9447,7 @@
       "id": "mof:e6d56825e06f",
       "date": "2026-12-08",
       "type": "news",
-      "theme": "whole",
+      "theme": "other",
       "title": "製造たばこの小売定価の認可",
       "summary": "",
       "ministry": "財務省",
@@ -9549,7 +9561,7 @@
       "id": "env:538a3b2fac1f",
       "date": "2026-12-08",
       "type": "news",
-      "theme": "industry",
+      "theme": "other",
       "title": "「生物多様性に関する世論調査」の結果について（確報）",
       "summary": "",
       "ministry": "環境省",
@@ -9587,7 +9599,7 @@
       "id": "env:79f3056397d8",
       "date": "2026-12-08",
       "type": "news",
-      "theme": "industry",
+      "theme": "other",
       "title": "福島県外最終処分に向けての復興再生土の利用等の環境省の取組についての巡回パネル展について",
       "summary": "",
       "ministry": "環境省",
@@ -9739,7 +9751,7 @@
       "id": "soumu:f749e9736ecd",
       "date": "2026-12-08",
       "type": "news",
-      "theme": "local",
+      "theme": "other",
       "title": "家計調査報告（二人以上の世帯）2026年（令和8年）10月分",
       "summary": "",
       "ministry": "総務省",
@@ -9758,7 +9770,7 @@
       "id": "soumu:fbe4bcbb82af",
       "date": "2026-12-08",
       "type": "news",
-      "theme": "local",
+      "theme": "other",
       "title": "令和7年（1～12月）における火災の状況（確定値）",
       "summary": "",
       "ministry": "総務省",
@@ -9897,7 +9909,7 @@
       "id": "env:26ad44ab0f34",
       "date": "2026-12-08",
       "type": "system",
-      "theme": "industry",
+      "theme": "other",
       "title": "中央環境審議会地球環境部会気候変動影響評価・適応小委員会 （第12回）の開催について",
       "summary": "",
       "ministry": "環境省",
@@ -9917,7 +9929,7 @@
       "id": "env:3004ac61afe1",
       "date": "2026-12-08",
       "type": "system",
-      "theme": "industry",
+      "theme": "other",
       "title": "令和8年度リユース業の優良事業者ガイドラインに関するワーキンググループ（第2回）の開催について",
       "summary": "",
       "ministry": "環境省",
@@ -9937,7 +9949,7 @@
       "id": "env:85573188ce13",
       "date": "2026-12-08",
       "type": "news",
-      "theme": "industry",
+      "theme": "other",
       "title": "令和8年度第1回自然再生専門家会議の開催について",
       "summary": "",
       "ministry": "環境省",
@@ -9957,7 +9969,7 @@
       "id": "env:e6eb8d56fdcc",
       "date": "2026-12-08",
       "type": "system",
-      "theme": "industry",
+      "theme": "other",
       "title": "中央環境審議会第124回総合政策部会の開催について",
       "summary": "",
       "ministry": "環境省",
@@ -10254,7 +10266,7 @@
       "id": "kakugi:2026120801:c76b814a0a4b",
       "date": "2026-12-08",
       "type": "system",
-      "theme": "local",
+      "theme": "other",
       "title": "家計調査報告",
       "summary": "12月8日の閣議で、資料として配布されました。",
       "ministry": "総務省",
@@ -10914,7 +10926,7 @@
       "type": "system",
       "theme": "other",
       "title": "食品表示基準及び食品表示法第六条第八項に規定するアレルゲン、消費期限、食品を安全に摂取するために加熱を要するかどうかの別その他の食品を摂取する際の安全性に重要な影響を及ぼす事項等を定める内閣府令の一部を改正する内閣府令（案）に関する意見募集について",
-      "summary": "意見募集（パブリック・コメント）の案件です。締切は2027年1月12日です。分野は国民生活の安全・安心の確保です。",
+      "summary": "意見募集（パブリック・コメント）の案件です。締切は2027年1月12日（火）です。分野は国民生活の安全・安心の確保です。",
       "ministry": "消費者庁",
       "stage": {
         "steps": [
@@ -10944,7 +10956,7 @@
       "type": "system",
       "theme": "other",
       "title": "サプリメント食品に係る規格基準の策定等に関する御意見の募集について",
-      "summary": "意見募集（パブリック・コメント）の案件です。締切は2027年1月12日です。分野は国民生活の安全・安心の確保です。",
+      "summary": "意見募集（パブリック・コメント）の案件です。締切は2027年1月12日（火）です。分野は国民生活の安全・安心の確保です。",
       "ministry": "消費者庁",
       "stage": {
         "steps": [
@@ -10974,7 +10986,7 @@
       "type": "system",
       "theme": "other",
       "title": "「乳及び乳製品の成分規格等に関する命令の一部を改正する内閣府令（案）」に関する御意見の募集について",
-      "summary": "意見募集（パブリック・コメント）の案件です。締切は2027年1月12日です。分野は国民生活の安全・安心の確保です。",
+      "summary": "意見募集（パブリック・コメント）の案件です。締切は2027年1月12日（火）です。分野は国民生活の安全・安心の確保です。",
       "ministry": "消費者庁",
       "stage": {
         "steps": [
@@ -11004,7 +11016,7 @@
       "type": "system",
       "theme": "social",
       "title": "食品衛生法施行規則の一部を改正する省令案に関する御意見の募集について",
-      "summary": "意見募集（パブリック・コメント）の案件です。締切は2027年1月12日です。分野は厚生です。",
+      "summary": "意見募集（パブリック・コメント）の案件です。締切は2027年1月12日（火）です。分野は厚生です。",
       "ministry": "厚生労働省",
       "stage": {
         "steps": [
@@ -11034,7 +11046,7 @@
       "type": "system",
       "theme": "social",
       "title": "食品衛生に関する監視指導の実施に関する指針の一部を改正する件（案）に関する御意見の募集について",
-      "summary": "意見募集（パブリック・コメント）の案件です。締切は2027年1月12日です。分野は厚生です。",
+      "summary": "意見募集（パブリック・コメント）の案件です。締切は2027年1月12日（火）です。分野は厚生です。",
       "ministry": "厚生労働省",
       "stage": {
         "steps": [
@@ -11064,7 +11076,7 @@
       "type": "system",
       "theme": "social",
       "title": "食品衛生法施行規則に係る情報通信技術を活用した行政の推進等に関する省令案に関する御意見の募集について",
-      "summary": "意見募集（パブリック・コメント）の案件です。締切は2027年1月6日です。分野は厚生です。",
+      "summary": "意見募集（パブリック・コメント）の案件です。締切は2027年1月6日（水）です。分野は厚生です。",
       "ministry": "厚生労働省",
       "stage": {
         "steps": [
@@ -11092,7 +11104,7 @@
       "id": "soumu:4031e3152a53",
       "date": "2026-12-07",
       "type": "system",
-      "theme": "local",
+      "theme": "other",
       "title": "放送システム委員会報告（案）に対する意見募集",
       "summary": "",
       "ministry": "総務省",
@@ -11110,6 +11122,10 @@
         {
           "name": "総務省",
           "url": "https://www.soumu.go.jp/menu_news/s-news/01ryutsu08_02000336.html"
+        },
+        {
+          "name": "e-Gov パブリック・コメント（同じ件の知らせ）",
+          "url": "https://public-comment.e-gov.go.jp/servlet/Public?CLASSNAME=PCMMSTDETAIL&id=145210804&Mode=0"
         }
       ],
       "sourceId": "soumu",
@@ -11246,7 +11262,7 @@
       "id": "soumu:f2df2edadb90",
       "date": "2026-12-07",
       "type": "system",
-      "theme": "local",
+      "theme": "other",
       "title": "情報通信審議会 情報通信技術分科会 陸上無線通信委員会 特定ラジオマイク作業班（第10回）",
       "summary": "",
       "ministry": "総務省",
@@ -11303,7 +11319,7 @@
       "id": "mof:cabda2b3d2a5",
       "date": "2026-12-07",
       "type": "news",
-      "theme": "whole",
+      "theme": "other",
       "title": "外貨準備等の状況（令和8年11月末現在）",
       "summary": "",
       "ministry": "財務省",
@@ -11398,7 +11414,7 @@
       "id": "env:6ef400a3abc0",
       "date": "2026-12-07",
       "type": "news",
-      "theme": "industry",
+      "theme": "other",
       "title": "公害健康被害補償不服審査会の裁決について",
       "summary": "",
       "ministry": "環境省",
@@ -11533,7 +11549,7 @@
       "type": "grant",
       "theme": "other",
       "title": "【令和9年度・第1回】INPIT外国出願補助金",
-      "summary": "Jグランツに掲載された補助金です。締切は2026年12月21日です。対象地域は全国です。",
+      "summary": "Jグランツに掲載された補助金です。締切は2026年12月21日（月）です。対象地域は全国です。",
       "ministry": "Jグランツ掲載",
       "amount": "上限 300万円",
       "stage": {
@@ -11564,7 +11580,7 @@
       "type": "system",
       "theme": "social",
       "title": "結核医療の基準の一部を改正する件（案）について",
-      "summary": "意見募集（パブリック・コメント）の案件です。締切は2027年1月4日です。分野は厚生です。",
+      "summary": "意見募集（パブリック・コメント）の案件です。締切は2027年1月4日（月）です。分野は厚生です。",
       "ministry": "厚生労働省",
       "stage": {
         "steps": [
@@ -11594,7 +11610,7 @@
       "type": "system",
       "theme": "industry",
       "title": "通訳案内士法施行規則の一部を改正する省令案に関する意見募集について",
-      "summary": "意見募集（パブリック・コメント）の案件です。締切は2027年1月3日です。分野は観光です。",
+      "summary": "意見募集（パブリック・コメント）の案件です。締切は2027年1月3日（日）です。分野は観光です。",
       "ministry": "観光庁",
       "stage": {
         "steps": [
@@ -11708,7 +11724,7 @@
       "id": "kakugi:2026120401:44fb94d5b5fc",
       "date": "2026-12-04",
       "type": "system",
-      "theme": "other",
+      "theme": "infra",
       "title": "都市再生基本方針の一部変更について",
       "summary": "12月4日の閣議で決定されました。",
       "ministry": "内閣府本府",
@@ -11838,7 +11854,7 @@
       "id": "mof:73aaf596be84",
       "date": "2026-12-04",
       "type": "system",
-      "theme": "whole",
+      "theme": "other",
       "title": "外為法改正に伴う各種資料の公表について（ガイドライン・事前届出に係る添付書類）",
       "summary": "",
       "ministry": "財務省",
@@ -11862,7 +11878,6 @@
       "firstSeen": "2026-12-04T22:05:08.299Z",
       "importance": 57,
       "enriched": "rules",
-      "docsChecked": "2026-12-04T22:05:08.299Z",
       "docs": [
         {
           "title": "リスク軽減措置に関するガイドライン",
@@ -11884,7 +11899,8 @@
           "url": "https://www.mof.go.jp/policy/international_policy/20261204_tenpuhinagata.docx",
           "kind": "doc"
         }
-      ]
+      ],
+      "docsChecked": "2026-12-04T22:05:08.299Z"
     },
     {
       "id": "gian:san-222-10",
@@ -11977,7 +11993,7 @@
       "id": "env:cf49ea994745",
       "date": "2026-12-04",
       "type": "system",
-      "theme": "industry",
+      "theme": "other",
       "title": "土壌汚染対策法施行規則の一部を改正する省令等の公布について",
       "summary": "",
       "ministry": "環境省",
@@ -12001,7 +12017,6 @@
       "firstSeen": "2026-12-04T22:05:08.299Z",
       "importance": 52,
       "enriched": "rules",
-      "docsChecked": "2026-12-04T22:05:08.299Z",
       "docs": [
         {
           "title": "別添１_【概要】土壌汚染対策法施行規則の一部を改正する省令等の概要",
@@ -12033,7 +12048,8 @@
           "url": "https://www.env.go.jp/content/000445139.pdf",
           "kind": "pdf"
         }
-      ]
+      ],
+      "docsChecked": "2026-12-04T22:05:08.299Z"
     },
     {
       "id": "pubcomment:195260085",
@@ -12041,7 +12057,7 @@
       "type": "system",
       "theme": "industry",
       "title": "国及び独立行政法人等における温室効果ガス等の排出の削減に配慮した契約の推進に関する基本方針の改定案に対する意見募集（パブリック・コメント）について",
-      "summary": "意見募集（パブリック・コメント）の案件です。締切は2027年1月5日です。分野は環境保全です。",
+      "summary": "意見募集（パブリック・コメント）の案件です。締切は2027年1月5日（火）です。分野は環境保全です。",
       "ministry": "環境省",
       "stage": {
         "steps": [
@@ -12148,7 +12164,7 @@
       "type": "system",
       "theme": "defense",
       "title": "元自衛官の再任用に関する訓令の一部を改正する訓令案に関する意見の募集について",
-      "summary": "意見募集（パブリック・コメント）の案件です。締切は2027年1月5日です。分野は防衛です。",
+      "summary": "意見募集（パブリック・コメント）の案件です。締切は2027年1月5日（火）です。分野は防衛です。",
       "ministry": "防衛省",
       "stage": {
         "steps": [
@@ -12178,7 +12194,7 @@
       "type": "system",
       "theme": "social",
       "title": "「特定個人情報保護評価書（全項目評価書）（案）」に関する御意見の募集について",
-      "summary": "意見募集（パブリック・コメント）の案件です。締切は2027年1月4日です。分野は厚生です。",
+      "summary": "意見募集（パブリック・コメント）の案件です。締切は2027年1月4日（月）です。分野は厚生です。",
       "ministry": "厚生労働省",
       "stage": {
         "steps": [
@@ -12324,7 +12340,7 @@
       "id": "soumu:15fdfd8f1843",
       "date": "2026-12-04",
       "type": "system",
-      "theme": "local",
+      "theme": "other",
       "title": "放送コンテンツの製作取引及び製作環境の適正化に関する検証・検討会議(第34回)・放送コンテンツ適正製作取引推進ワーキンググループ（第31回）",
       "summary": "",
       "ministry": "総務省",
@@ -12353,7 +12369,7 @@
       "id": "soumu:8f7b6db4c9bb",
       "date": "2026-12-04",
       "type": "system",
-      "theme": "local",
+      "theme": "other",
       "title": "情報通信行政・郵政行政審議会 電気通信事業部会（第176回）",
       "summary": "",
       "ministry": "総務省",
@@ -12372,7 +12388,7 @@
       "id": "soumu:a07e5b5afffe",
       "date": "2026-12-04",
       "type": "system",
-      "theme": "local",
+      "theme": "other",
       "title": "情報通信審議会 情報通信技術分科会 電波有効利用委員会無線設備の認証の在り方検討作業班（第8回）",
       "summary": "",
       "ministry": "総務省",
@@ -12603,7 +12619,7 @@
       "id": "env:127f4e032136",
       "date": "2026-12-04",
       "type": "news",
-      "theme": "industry",
+      "theme": "other",
       "title": "（仮称）地下鉄7号線中間駅周辺地区土地区画整理事業に係る計画段階環境配慮書に対する環境大臣意見の提出について",
       "summary": "",
       "ministry": "環境省",
@@ -12945,7 +12961,7 @@
       "id": "soumu:68454be734e1",
       "date": "2026-12-04",
       "type": "news",
-      "theme": "local",
+      "theme": "other",
       "title": "緊急消防援助隊動態情報システムのクライアント証明書の不正取得",
       "summary": "",
       "ministry": "総務省",
@@ -13226,7 +13242,7 @@
       "id": "env:39d03b400d0e",
       "date": "2026-12-04",
       "type": "system",
-      "theme": "industry",
+      "theme": "other",
       "title": "「太陽電池廃棄物の再資源化等の推進に関する法律」の下位法令の策定等に係る検討会（第4回）の開催について",
       "summary": "",
       "ministry": "環境省",
@@ -13256,7 +13272,7 @@
       "id": "env:5a896e530744",
       "date": "2026-12-04",
       "type": "system",
-      "theme": "industry",
+      "theme": "other",
       "title": "中央環境審議会水環境・土壌農薬部会農薬小委員会（第103回）の開催について",
       "summary": "",
       "ministry": "環境省",
@@ -14144,7 +14160,7 @@
       "id": "mlit:3f5f7edc4078",
       "date": "2026-12-04",
       "type": "news",
-      "theme": "infra",
+      "theme": "other",
       "title": "井林大臣会見要旨",
       "summary": "",
       "ministry": "国土交通省",
@@ -14184,7 +14200,7 @@
       "id": "mof:8c0288125a73",
       "date": "2026-12-04",
       "type": "news",
-      "theme": "whole",
+      "theme": "other",
       "title": "日米財務大臣会談（令和8年12月3日（木））",
       "summary": "",
       "ministry": "財務省",
@@ -14244,7 +14260,7 @@
       "id": "mof:e722b717f5d6",
       "date": "2026-12-04",
       "type": "news",
-      "theme": "whole",
+      "theme": "other",
       "title": "片山財務大臣兼内閣府特命担当大臣閣議後記者会見の概要(令和8年12月4日(金曜日))",
       "summary": "",
       "ministry": "財務省",
@@ -14304,7 +14320,7 @@
       "id": "soumu:5180a672ddad",
       "date": "2026-12-04",
       "type": "news",
-      "theme": "local",
+      "theme": "other",
       "title": "藤井総務大臣閣議後記者会見の概要",
       "summary": "",
       "ministry": "総務省",
@@ -14344,7 +14360,7 @@
       "id": "soumu:989a0ddc6fe6",
       "date": "2026-12-04",
       "type": "system",
-      "theme": "local",
+      "theme": "other",
       "title": "情報通信審議会 情報通信技術分科会 陸上無線通信委員会 公共業務用無線システム作業班（第3回）の開催について",
       "summary": "",
       "ministry": "総務省",
@@ -14522,7 +14538,7 @@
       "type": "system",
       "theme": "social",
       "title": "児童扶養手当システムに関して内閣総理大臣が定める機能要件の標準の細目並びに実装区分及び適合基準日並びに帳票要件の標準の実装区分及び適合基準日並びに様式及び細目の一部を改正する件（案）に関する御意見の募集について",
-      "summary": "意見募集（パブリック・コメント）の案件です。締切は2026年12月16日です。分野は社会福祉です。",
+      "summary": "意見募集（パブリック・コメント）の案件です。締切は2026年12月16日（水）です。分野は社会福祉です。",
       "ministry": "こども家庭庁",
       "stage": {
         "steps": [
@@ -14552,7 +14568,7 @@
       "type": "system",
       "theme": "other",
       "title": "「個人情報の保護に関する法律に係る英国域内から英国十分性認定により移転を受けた個人データの取扱いに関する補完的ルール（案）」に関する意見募集について",
-      "summary": "意見募集（パブリック・コメント）の案件です。締切は2027年1月3日です。分野は国民生活の安全・安心の確保です。",
+      "summary": "意見募集（パブリック・コメント）の案件です。締切は2027年1月3日（日）です。分野は国民生活の安全・安心の確保です。",
       "ministry": "個人情報保護委員会",
       "stage": {
         "steps": [
@@ -14582,7 +14598,7 @@
       "type": "system",
       "theme": "social",
       "title": "「確定拠出年金制度について」及び「確定給付企業年金制度について」の一部改正案及び「確定拠出年金の企業型年金に係る規約の承認基準等について」及び「確定給付企業年金の規約の承認及び認可の基準等について」の一部改正案に関する御意見募集（パブリックコメント）について",
-      "summary": "意見募集（パブリック・コメント）の案件です。締切は2027年1月1日です。分野は社会保険です。",
+      "summary": "意見募集（パブリック・コメント）の案件です。締切は2027年1月1日（金）です。分野は社会保険です。",
       "ministry": "e-Gov パブリック・コメント",
       "stage": {
         "steps": [
@@ -14630,7 +14646,7 @@
       "id": "soumu:6d4335a37ab7",
       "date": "2026-12-03",
       "type": "system",
-      "theme": "local",
+      "theme": "other",
       "title": "情報通信審議会 情報通信技術分科会 電波有効利用委員会（第18回）",
       "summary": "",
       "ministry": "総務省",
@@ -14649,7 +14665,7 @@
       "id": "soumu:97ebfffa6d48",
       "date": "2026-12-03",
       "type": "system",
-      "theme": "local",
+      "theme": "other",
       "title": "フロンティアAI時代の通信事業におけるデータの保護・セキュリティの在り方に関する検討会（第4回）",
       "summary": "",
       "ministry": "総務省",
@@ -15216,7 +15232,7 @@
       "id": "mof:3fe053b65f0e",
       "date": "2026-12-03",
       "type": "news",
-      "theme": "whole",
+      "theme": "infra",
       "title": "入札、落札結果情報（工事等）",
       "summary": "",
       "ministry": "財務省",
@@ -15276,7 +15292,7 @@
       "id": "mof:79c65057eef1",
       "date": "2026-12-03",
       "type": "news",
-      "theme": "whole",
+      "theme": "other",
       "title": "交付税及び譲与税配付金特別会計の借入金の入札結果（令和8年12月3日入札）",
       "summary": "",
       "ministry": "財務省",
@@ -15554,7 +15570,7 @@
       "type": "system",
       "theme": "other",
       "title": "トルクロホスメチルに係る食品健康影響評価に関する審議結果（案）についての意見・情報の募集について",
-      "summary": "意見募集（パブリック・コメント）の案件です。締切は2026年12月31日です。分野は国民生活の安全・安心の確保です。",
+      "summary": "意見募集（パブリック・コメント）の案件です。締切は2026年12月31日（木）です。分野は国民生活の安全・安心の確保です。",
       "ministry": "内閣府",
       "stage": {
         "steps": [
@@ -15714,7 +15730,7 @@
       "id": "soumu:707689897a49",
       "date": "2026-12-02",
       "type": "system",
-      "theme": "local",
+      "theme": "other",
       "title": "第49回政策評価審議会（第47回政策評価制度部会と合同）（令和8年12月2日開催）",
       "summary": "",
       "ministry": "総務省",
@@ -15980,7 +15996,7 @@
       "id": "soumu:1528326ca9e8",
       "date": "2026-12-02",
       "type": "news",
-      "theme": "local",
+      "theme": "other",
       "title": "合同会社アシストライズに対する電気通信番号使用計画の認定の取消し",
       "summary": "",
       "ministry": "総務省",
@@ -15999,7 +16015,7 @@
       "id": "soumu:2e52d0f507ac",
       "date": "2026-12-02",
       "type": "news",
-      "theme": "local",
+      "theme": "other",
       "title": "不適正利用対策に関するワーキンググループ（第18回）",
       "summary": "",
       "ministry": "総務省",
@@ -16018,7 +16034,7 @@
       "id": "soumu:6b823191df84",
       "date": "2026-12-02",
       "type": "news",
-      "theme": "local",
+      "theme": "other",
       "title": "日本郵政株式会社の剰余金の処分に係る決議に対する認可",
       "summary": "",
       "ministry": "総務省",
@@ -16037,7 +16053,7 @@
       "id": "soumu:f6f61f492870",
       "date": "2026-12-02",
       "type": "news",
-      "theme": "local",
+      "theme": "other",
       "title": "救急業務のAX・DX推進に係る技術カタログに掲載するシステムの公募",
       "summary": "",
       "ministry": "総務省",
@@ -16646,7 +16662,7 @@
       "id": "soumu:de8b9d37e584",
       "date": "2026-12-02",
       "type": "system",
-      "theme": "local",
+      "theme": "other",
       "title": "情報通信審議会 情報通信技術分科会 ITU部会電気通信システム委員会（第23回） 開催案内",
       "summary": "",
       "ministry": "総務省",
@@ -16817,7 +16833,7 @@
       "id": "env:bdcfce2cde6c",
       "date": "2026-12-01",
       "type": "system",
-      "theme": "industry",
+      "theme": "other",
       "title": "「特定外来生物による生態系等に係る被害の防止に関する法律施行令の一部を改正する政令」の閣議決定について",
       "summary": "",
       "ministry": "環境省",
@@ -16835,6 +16851,10 @@
         {
           "name": "環境省",
           "url": "https://www.env.go.jp/press/press_05886.html"
+        },
+        {
+          "name": "首相官邸 閣議案件（同じ件の知らせ）",
+          "url": "https://www.kantei.go.jp/jp/kakugi/2026/kakugi-2026120101.html#:~:text=%E7%89%B9%E5%AE%9A%E5%A4%96%E6%9D%A5%E7%94%9F%E7%89%A9%E3%81%AB%E3%82%88%E3%82%8B%E7%94%9F%E6%85%8B%E7%B3%BB%E7%AD%89%E3%81%AB%E4%BF%82%E3%82%8B%E8%A2%AB%E5%AE%B3%E3%81%AE%E9%98%B2%E6%AD%A2%E3%81%AB%E9%96%A2%E3%81%99%E3%82%8B%E6%B3%95%E5%BE%8B%E6%96%BD%E8%A1%8C%E4%BB%A4%E3%81%AE%E4%B8%80%E9%83%A8%E3%82%92%E6%94%B9%E6%AD%A3%E3%81%99%E3%82%8B%E6%94%BF%E4%BB%A4"
         }
       ],
       "sourceId": "env",
@@ -16884,7 +16904,7 @@
       "id": "kakugi:2026120101:5de9a532b0b9",
       "date": "2026-12-01",
       "type": "system",
-      "theme": "industry",
+      "theme": "other",
       "title": "特定外来生物による生態系等に係る被害の防止に関する法律施行令の一部を改正する政令",
       "summary": "12月1日の閣議で、政令が決定されました。",
       "ministry": "環境省",
@@ -16902,6 +16922,10 @@
         {
           "name": "首相官邸 閣議案件",
           "url": "https://www.kantei.go.jp/jp/kakugi/2026/kakugi-2026120101.html#:~:text=%E7%89%B9%E5%AE%9A%E5%A4%96%E6%9D%A5%E7%94%9F%E7%89%A9%E3%81%AB%E3%82%88%E3%82%8B%E7%94%9F%E6%85%8B%E7%B3%BB%E7%AD%89%E3%81%AB%E4%BF%82%E3%82%8B%E8%A2%AB%E5%AE%B3%E3%81%AE%E9%98%B2%E6%AD%A2%E3%81%AB%E9%96%A2%E3%81%99%E3%82%8B%E6%B3%95%E5%BE%8B%E6%96%BD%E8%A1%8C%E4%BB%A4%E3%81%AE%E4%B8%80%E9%83%A8%E3%82%92%E6%94%B9%E6%AD%A3%E3%81%99%E3%82%8B%E6%94%BF%E4%BB%A4"
+        },
+        {
+          "name": "環境省（同じ件の知らせ）",
+          "url": "https://www.env.go.jp/press/press_05886.html"
         }
       ],
       "sourceId": "kakugi",
@@ -16982,7 +17006,7 @@
       "id": "mof:5437b320a232",
       "date": "2026-12-01",
       "type": "news",
-      "theme": "whole",
+      "theme": "other",
       "title": "片山大臣と渡部AMRO事務局長兼CEOの面会（令和8年12月1日（火））",
       "summary": "",
       "ministry": "財務省",
@@ -17039,7 +17063,7 @@
       "id": "mof:d5b1743123ee",
       "date": "2026-12-01",
       "type": "news",
-      "theme": "whole",
+      "theme": "other",
       "title": "看護師の募集について（大臣官房会計課）",
       "summary": "",
       "ministry": "財務省",
@@ -17058,7 +17082,7 @@
       "id": "mof:fb2d785bf514",
       "date": "2026-12-01",
       "type": "news",
-      "theme": "whole",
+      "theme": "other",
       "title": "2027年国際園芸博覧会記念貨幣の販売要領が公表されました【造幣局ホームページ】",
       "summary": "",
       "ministry": "財務省",
@@ -17210,7 +17234,7 @@
       "id": "env:b0fc69f1d02b",
       "date": "2026-12-01",
       "type": "news",
-      "theme": "industry",
+      "theme": "other",
       "title": "石綿救済法に基づく指定疾病の認定に係る医学的判定結果について",
       "summary": "",
       "ministry": "環境省",
@@ -17693,7 +17717,7 @@
       "id": "env:026355251e49",
       "date": "2026-12-01",
       "type": "news",
-      "theme": "industry",
+      "theme": "other",
       "title": "循環経済・炭素中立・自然再興の統合的取組とビジネスのためのグローバル循環プロトコル（GCP）の活用ワークショップの開催のお知らせ",
       "summary": "",
       "ministry": "環境省",
@@ -17713,7 +17737,7 @@
       "id": "env:f856d73bfd4a",
       "date": "2026-12-01",
       "type": "system",
-      "theme": "industry",
+      "theme": "other",
       "title": "中央環境審議会大気・騒音振動部会 有害大気汚染物質排出抑制対策等専門委員会（第6回）の開催について",
       "summary": "",
       "ministry": "環境省",
@@ -17881,7 +17905,7 @@
       "id": "kakugi:2026120101:6cfdedf5bc8d",
       "date": "2026-12-01",
       "type": "system",
-      "theme": "local",
+      "theme": "other",
       "title": "労働力調査報告",
       "summary": "12月1日の閣議で、資料として配布されました。",
       "ministry": "総務省",

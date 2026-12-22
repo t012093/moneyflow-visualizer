@@ -361,9 +361,9 @@ describe('制度をさがす・申請の準備', () => {
     store.setCheck('jidou', 'id', true);
     store.setStep('jidou', 9);
     expect(store.getState().apps.jidou).toMatchObject({ step: 3, checks: { id: true } });
-    // 提出した日は、日本時間の日付（UTC では 11月24日 22時）
+    // 提出した日は、日本時間の日付（UTC では 11月24日 22時）。日付のまま残し、画面で日付の決まりの形に書く（lib/apply.ts の doneText）
     store.setDone('jidou', true);
-    expect(store.getState().apps.jidou?.done).toBe('11月25日');
+    expect(store.getState().apps.jidou?.done).toBe('2026-11-25');
     store.setDone('jidou', false);
     expect(store.getState().apps.jidou?.done).toBe('');
     // 下書きの質問がない制度では、下書きは作らない

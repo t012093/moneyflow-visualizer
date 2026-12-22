@@ -14,9 +14,9 @@ import { saveBackupFile } from '../components/saveFile.ts';
 import { SaveNote, StaleLine, StaleText, unsavedNames, useStale } from '../components/Unsaved.tsx';
 import { AI_PROFILE_LOCAL, AI_PROFILE_NONE, AI_PROFILE_SWITCH, AIMS, ASTEPS, BFORM, INCOME, INDUSTRY, KIDS, KIND, KOYO, OFORM, PREFS, WORK } from '../content.ts';
 import { apiBase } from '../lib/api.ts';
-import { applySteps, stepIn, type AppRecord } from '../lib/apply.ts';
+import { applySteps, doneText, stepIn, type AppRecord } from '../lib/apply.ts';
 import { BACKUP_MAX_BYTES, backupSummary, readBackup, type BackupData } from '../lib/backup.ts';
-import { dateTimeLabel } from '../lib/dates.ts';
+import { dateTimeText } from '../lib/dates.ts';
 import { AI_SEND_AFTER, aiSendNotes, profileForAi } from '../lib/aiProfile.ts';
 import { fieldLabel, isOver, levelCounts } from '../lib/find.ts';
 import { prefersReducedMotion } from '../lib/hooks.ts';
@@ -255,7 +255,8 @@ function StoreCard() {
             <p>
               <b>このファイルの中身：</b>
               {loaded.summary}
-              {loaded.savedAt && `（${dateTimeLabel(loaded.savedAt) ?? ''}に保存）`}
+              {/* 保存した日時は、ほかの日時と同じ形（lib/dates.ts の dateTimeText。曜日のかっこの外に、かっこを重ねない） */}
+              {loaded.savedAt && dateTimeText(loaded.savedAt, st.today) && ` ・ ${dateTimeText(loaded.savedAt, st.today)}に保存`}
             </p>
             <p className="f-h">{`置きかえると、いまの設定・ウォッチ・申請の記録は、このファイルの内容になります。${aiGoesOff ? `「${AI_PROFILE_SWITCH}」は、オフになります（この端末で、またオンにできます）。` : ''}`}</p>
             <div className="fd-acts">
@@ -603,7 +604,7 @@ export function MeView() {
                 <button className="d-link" type="button" key={p.id} onClick={() => store.startApply(p.id)}>
                   <span className="d-link-t">{p.name}</span>
                   {/* 段階の名前は、押して開く段階と同じ（meApplyStep：その制度に無い段階・受付が終わった回の下書きなら、その前の段階） */}
-                  <span className="d-link-m">{rec.done ? `${rec.done}に提出ずみ` : `準備中（${ASTEPS[meApplyStep(p, rec, st.today)]}）`}</span>
+                  <span className="d-link-m">{rec.done ? `${doneText(rec.done, st.today)}に提出ずみ` : `準備中（${ASTEPS[meApplyStep(p, rec, st.today)]}）`}</span>
                   <Ic name="chev" />
                 </button>
               ))

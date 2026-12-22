@@ -1,5 +1,6 @@
 /** 申請の準備の記録（制度ごと）。この端末にだけ保存する。 */
 import type { ProgramApply } from '../types.ts';
+import { dayText, parseYmd } from './dates.ts';
 import { isHttps } from './updates.ts';
 
 export interface AppRecord {
@@ -11,9 +12,15 @@ export interface AppRecord {
   q2: string;
   /** 下書き（項目ID → 文章） */
   draft: Record<string, string>;
-  /** 提出した日（「11月24日」）。まだなら '' */
+  /** 提出した日（「2026-11-24」か、前からの記録の「11月24日」）。まだなら '' */
   done: string;
 }
+
+/**
+ * 提出した日を画面に書く。日付（YYYY-MM-DD）として読めれば、ほかの日付と同じ形（「11月24日（火）」。lib/dates.ts の dayText）。
+ * 前からの記録（年の無い「11月24日」）は、年を足さず、保存されたまま
+ */
+export const doneText = (done: string, today: string): string => (parseYmd(done) ? dayText(done, today) : done);
 
 export type AppRecords = Record<string, AppRecord>;
 

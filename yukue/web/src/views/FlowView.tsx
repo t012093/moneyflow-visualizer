@@ -17,7 +17,7 @@ import { AiTag, KeepDates, StageMark } from '../components/UpdateBits.tsx';
 import { StandThemeButton } from '../components/WatchBits.tsx';
 import { typeInfo } from '../content.ts';
 import { callProgram } from '../lib/callProgram.ts';
-import { shortDate } from '../lib/dates.ts';
+import { dayText } from '../lib/dates.ts';
 import {
   amountAndChangeSources,
   changeOf,
@@ -43,7 +43,7 @@ import { breakdownPatch, pickAction, pickNote, revealDelta, selectionArg, wholeP
 import { choOf, fmtCho, totalOf, type Unit } from '../lib/format.ts';
 import { fmtShare } from '../lib/yen.ts';
 import { prefersReducedMotion } from '../lib/hooks.ts';
-import { aiWritten, callDetail, callState, pickByTheme, updateStage } from '../lib/updates.ts';
+import { aiWritten, callDetail, callState, pickByTheme, twinSeen, updateStage } from '../lib/updates.ts';
 import { useApp, useUi } from '../state/context.ts';
 import { argText } from '../state/route.ts';
 import { flowTarget } from '../state/target.ts';
@@ -676,13 +676,15 @@ function Lead({ text }: { text: string }) {
  */
 function RelatedStage({ u, today }: { u: UpdateItem; today: string }) {
   const { model } = useApp();
-  const st = updateStage(u, model.matterOf(u.id));
+  // 同じ件の知らせと読み合わせた状態と締切（政策の動きのカード・さがすの行と同じ：lib/updates.ts の twinSeen）
+  const seen = twinSeen(u, model.upById).item;
+  const st = updateStage(seen, model.matterOf(u.id));
   if (!st) return null;
-  const call = callState(u, today, callProgram(u, model));
+  const call = callState(seen, today, callProgram(u, model));
   return (
     <span className="home-sg">
       <StageMark st={st} call={call} />
-      {call && <KeepDates text={callDetail(call)} />}
+      {call && <KeepDates text={callDetail(call, today)} />}
     </span>
   );
 }
@@ -819,7 +821,7 @@ function Detail({ flow, node: nd, nav }: { flow: FlowModel; node: FlowNode; nav:
               {/* 段階は、政策の動き・ホームの行と同じ印（RelatedStage）。日付は途中で折らない */}
               <span className="d-link-m">
                 <RelatedStage u={x} today={today} />
-                <KeepDates text={`${shortDate(x.date)} ・ ${typeInfo(x.type).n}`} />
+                <KeepDates text={`${dayText(x.date, today)} ・ ${typeInfo(x.type).n}`} />
               </span>
               <Ic name="chev" />
             </button>

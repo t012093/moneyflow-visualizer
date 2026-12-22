@@ -45,7 +45,8 @@ describe('締切より前の手順の期限（cutoffs）', () => {
     const p = item('2026-12-05');
     assert.equal(p.openNow, false);
     assert.doesNotMatch(String(p.status), /受付中/);
-    assert.equal(p.status, '事業支援計画書（様式4）の発行依頼は2026-12-04で締め切られました。すでに依頼した人だけが、2026-12-15までに申請できます。');
+    // 文の中の日付は「12月4日（金）」の形（docs/dates.md）
+    assert.equal(p.status, '事業支援計画書（様式4）の発行依頼は12月4日（金）で締め切られました。すでに依頼した人だけが、12月15日（火）までに申請できます。');
     assert.deepEqual(p.cutoffs, [{ ...CUT, passed: true }]);
     // 「いま受付中」の絞り込みには入れない
     assert.ok(!find('2026-12-05', { source: 'curated', openNow: true }).curated.items.some(x => x.id === 'jizoku-p'));
@@ -57,7 +58,8 @@ describe('締切より前の手順の期限（cutoffs）', () => {
       const p = item(today);
       assert.equal(p.openNow, false);
       assert.doesNotMatch(String(p.status), /受付中/);
-      assert.match(String(p.status), /締切（2026-12-15）を過ぎました/);
+      // 年が変われば、年から書く
+      assert.equal(p.status, `締切の${today.startsWith('2026') ? '' : '2026年'}12月15日（火）を過ぎました。次の受付は公式ページで確かめてください。`);
       assert.equal(p.daysLeft, undefined);
     }
     // 締切の当日：締切はまだでも、期限を過ぎているので「いま受付中」とはしない

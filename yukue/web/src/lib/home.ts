@@ -12,7 +12,7 @@ import type { BudgetFile, BudgetSource, CalendarEntry, JGrant, Matter, Program, 
 import { textArg, routeHref } from '../state/route.ts';
 import { heldCount, RS_SOURCE_ID } from '../data/runs.ts';
 import type { RecordState } from './about.ts';
-import { calendarWhen, daysBetween, monthDay, parseYmd } from './dates.ts';
+import { calendarWhen, dayText, daysBetween, parseYmd } from './dates.ts';
 import { callProgram, keyProgram } from './callProgram.ts';
 import { cutoffOf, isOpenNow } from './find.ts';
 import { isListedGrant, jgrantPhase } from './jgrants.ts';
@@ -113,10 +113,10 @@ export interface HomeAgendaRow {
   date: string | null;
   /** あと何日か。きょうなら 0。日付が目安（「12月下旬」）のときと、日程が決まっていないときは null */
   days: number | null;
-  /** 日付の書き方（「12.14 月」「12月下旬」「日程は未公表」） */
+  /** 日付の書き方（締切は「締切 12月14日（月）」、予定は「12月14日（月）」「12月下旬」「日程は未公表」。lib/dates.ts の dayText・calendarWhen） */
   when: string;
   title: string;
-  /** 種類と出どころ（「締切 ・ Jグランツ」） */
+  /** 出どころと説明（「中小企業庁」「受付中の補助金（Jグランツ）」） */
   note: string;
   /** 開く先（無ければ null） */
   href: string | null;
@@ -177,7 +177,7 @@ const matterOfCalendar = (c: CalendarEntry, matters: readonly Matter[]): Matter 
  * 行が多いときは、人が書いたもの（予定・制度・動き）と案件を先に残し、自動で集めた締切は maxAuto 行まで（どれも近い順）。
  * 公募の締切の行（予定・動き・補助金）と同じ公募の、同じ回の制度に、締切より前に済ませる手順の期限があるときは（結び方は lib/callProgram.ts、
  * 同じ回か・期限のことばは lib/updates.ts の callCut・cutText。政策の動きのカードと同じ決まり）、締切の行はそのままに、説明の前に、期限がまだならその期限
- * （「事業支援計画書（様式4）の発行依頼は12月4日まで（あと1日）」）、期限を過ぎたら「依頼済みの人だけ」（制度をさがすと同じことば）と添える。
+ * （「事業支援計画書（様式4）の発行依頼は12月4日（金）まで（あと1日）」）、期限を過ぎたら「依頼済みの人だけ」（制度をさがすと同じことば）と添える。
  * more は、出さなかった行があるか。moreGrants は、そのうちに受付中の補助金があるか（「もっと見る」の行き先を決める）。
  */
 export function homeAgenda(input: AgendaInput, today: string, opt: AgendaOptions = {}): { rows: HomeAgendaRow[]; more: boolean; moreGrants: boolean } {
@@ -207,9 +207,11 @@ export function homeAgenda(input: AgendaInput, today: string, opt: AgendaOptions
     upOf ??= new Map(input.updates.map(u => [u.id, u]));
     const u = updateId ? upOf.get(updateId) : undefined;
     const cut = callCut(u ? callProgram(u, join) : keyProgram(key, join), date, today);
-    return cut ? cutText(cut) : null;
+    return cut ? cutText(cut, today) : null;
   };
-  const withCut = (note: string, cut: string | null): string => (cut ? `${cut} ・ ${note}` : note);
+  const withCut = (note: string, cut: string | null): string => (cut ? (note ? `${cut} ・ ${note}` : cut) : note);
+  // 締切の行の日付は「締切 12月14日（月）」（政策の動き・ウォッチ・制度をさがす・さがすの締切と同じ形。残りの日数は、行の左の数で出す）
+  const dueWhen = (date: string): string => `締切 ${dayText(date, today)}`;
 
   const coveredMatters = new Set<string>();
   for (const c of input.calendar) {
@@ -219,9 +221,10 @@ export function homeAgenda(input: AgendaInput, today: string, opt: AgendaOptions
     const cut = c.updateId ? cutOfRow(key, c.date, c.updateId) : null;
     const matter = matterOfCalendar(c, input.matters);
     if (matter) coveredMatters.add(matter.id);
-    const exact = !c.when || c.when === calendarWhen(c.date);
+    // 日の決まった予定は、日付を date から書く（lib/dates.ts の calendarWhen）。「12月下旬」のような目安は、データのことばのまま、残りの日数を出さない
+    const when = calendarWhen(c, today);
     const href = c.updateId && input.hasUpdate(c.updateId) ? routeHref('updates', textArg(c.updateId)) : matter ? routeHref('watch', textArg(matter.id)) : null;
-    dated.push({ key, kind: 'calendar', date: c.date, days: exact ? left(c.date) : null, when: c.when || calendarWhen(c.date), title: c.title, note: withCut(c.note, cut), href });
+    dated.push({ key, kind: 'calendar', date: c.date, days: when.exact ? left(c.date) : null, when: when.text, title: c.title, note: withCut(c.note, cut), href });
   }
 
   // 制度は、いま受付中のもの（締切も、先に済ませる手順の期限も過ぎていない）だけ。日付は、動くべき日（まだの手順の期限か、締切）
@@ -237,9 +240,9 @@ export function homeAgenda(input: AgendaInput, today: string, opt: AgendaOptions
       kind: 'program',
       date: act,
       days: left(act),
-      when: calendarWhen(act),
+      when: next ? dayText(act, today) : dueWhen(act),
       title: next ? `${p.name}：${next.what}の期限` : `${p.name}の締切`,
-      note: next ? `申請の締切は${monthDay(p.deadline)}${by}` : `締切${by}`,
+      note: next ? `申請の締切は${dayText(p.deadline, today)}${by}` : (p.by ?? ''),
       href: routeHref('find', textArg(p.id))
     });
   }
@@ -250,9 +253,9 @@ export function homeAgenda(input: AgendaInput, today: string, opt: AgendaOptions
     kind: 'update',
     date: u.deadline ?? null,
     days: u.deadline ? left(u.deadline) : null,
-    when: calendarWhen(u.deadline ?? ''),
+    when: dueWhen(u.deadline ?? ''),
     title: u.title,
-    note: withCut(u.ministry ? `締切 ・ ${u.ministry}` : '締切', cut),
+    note: withCut(u.ministry ?? '', cut),
     href: input.hasUpdate(u.id) ? routeHref('updates', textArg(u.id)) : null,
     ...(aiWritten(u) ? { ai: { first: u.title } } : {})
   });
@@ -266,7 +269,7 @@ export function homeAgenda(input: AgendaInput, today: string, opt: AgendaOptions
     if (!g.end || !parseYmd(g.end) || !isOpenGrant(g, today) || g.area !== '全国') continue;
     const key = canonicalKey(input.index, jgrantKey(g.id));
     if (!take(key)) continue;
-    auto.push({ key, kind: 'grant', date: g.end, days: left(g.end), when: calendarWhen(g.end), title: `${g.title}の締切`, note: withCut('締切 ・ 受付中の補助金（Jグランツ）', cutOfRow(key, g.end)), href: routeHref('find', textArg(g.id)) });
+    auto.push({ key, kind: 'grant', date: g.end, days: left(g.end), when: dueWhen(g.end), title: `${g.title}の締切`, note: withCut('受付中の補助金（Jグランツ）', cutOfRow(key, g.end)), href: routeHref('find', textArg(g.id)) });
   }
 
   for (const u of withDeadline) {
@@ -330,14 +333,14 @@ export function grantCounts(items: readonly JGrant[], today: string, days = NEAR
 
 /**
  * ホームの、動きのまとめ（briefing.json）の見出し。まとめの日（YYYY-MM-DD）がきょうなら「きょうの動き」、
- * きのうなら「きのうの動き」、それより前なら「11月25日の動き」。日が分からなければ「最新の動き」
+ * きのうなら「きのうの動き」、それより前なら「11月25日（水）の動き」（日付は lib/dates.ts の dayText）。日が分からなければ「最新の動き」
  */
 export function briefHeading(date: string | null | undefined, today: string): string {
   const n = date && parseYmd(date) ? daysBetween(date, today) : null;
   if (n == null || !date) return '最新の動き';
   if (n <= 0) return 'きょうの動き';
   if (n === 1) return 'きのうの動き';
-  return `${monthDay(date)}の動き`;
+  return `${dayText(date, today)}の動き`;
 }
 
 /**

@@ -213,6 +213,7 @@ test('閣議案件：保存した一覧に、いまの決まりを当て直す�
   };
   const fixed = rederiveKakugiItem(base);
   assert.deepEqual([fixed.stage?.label, fixed.importance], ['閣議決定', 63], '前の決まりの「検討」を、閣議決定に。重要度も付け直す');
+  assert.equal(fixed.theme, 'infra', '分野も、集めたときと同じ呼び方で決め直す（題の「都市再生」で公共事業・防災）');
   assert.deepEqual(rederiveKakugiItem(fixed), fixed, '2回目は変わらない');
   const grouped = { ...base, summary: '12月4日の閣議で決定。同じ種類の案件が、ほかに3件あります。' };
   assert.equal(rederiveKakugiItem(grouped).stage?.label, '閣議決定', 'まとめた案件も');
@@ -223,7 +224,8 @@ test('閣議案件：保存した一覧に、いまの決まりを当て直す�
   assert.equal(rederiveKakugiItem(grouped).summary, '12月4日の閣議で決定されました。同じ種類の案件が、ほかに3件あります。');
   assert.equal(reported.summary, '12月4日の閣議で報告されました。');
   // 公布・政令の欄は、欄で段階を決めているので、種類や段階には触らない（前の言い方なら、言い方だけ直す）。AIが整えた項目には触らない
-  const order = { ...base, id: 'kakugi:x:1', summary: '12月4日の閣議で、政令が決定されました。', stage: stageOf('system', 2, '政令を決定') };
+  // （この項目の分野は、いまの決まりで集めたときのまま）
+  const order = { ...base, id: 'kakugi:x:1', theme: 'infra' as const, summary: '12月4日の閣議で、政令が決定されました。', stage: stageOf('system', 2, '政令を決定') };
   assert.equal(rederiveKakugiItem(order), order);
   assert.deepEqual(rederiveKakugiItem({ ...order, summary: '12月4日の閣議で、政令を決定。' }), order);
   assert.deepEqual(rederiveKakugiItem({ ...order, summary: '12月4日の閣議で、公布を決定。' }), { ...order, summary: '12月4日の閣議で、公布が決定されました。' });

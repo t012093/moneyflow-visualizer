@@ -668,17 +668,23 @@ function Shell() {
 
   // 1件の動き・1つの制度・ウォッチの1件を指して開いたときは、画面を描いたあとで、それが見える位置まで動かす。
   // ウォッチの1件にはフォーカスも移し、しばらく枠を付けて、どれのことか分かるようにする
-  // 「戻る」「進む」で離れたときの位置へ戻したときは、動かさない（読んでいた所を見せる）
+  // 「戻る」「進む」で離れたときの位置へ戻したときは、動かさない（読んでいた所を見せる）。
+  // 動かしはじめたあとも、ページが落ち着くまで、その1件の位置を追う（足した行の書体があとから届いて、上の行の高さが変わるなど：
+  // components/reveal.ts）。読む人が操作したら、そこでやめる。ほかの1件を見せるとき・画面を離れるときも、やめる
   const reveal = st.reveal;
   useEffect(() => {
     if (!reveal || scrollMemory.restored) return;
+    let stop: (() => void) | null = null;
     const frame = requestAnimationFrame(() => {
       const el = document.getElementById(revealTarget(reveal));
       if (!el) return;
       const smooth = reveal.kind !== 'prog' && !prefersReducedMotion();
-      revealElement(el, { smooth, focus: reveal.kind === 'watch', mark: reveal.kind === 'watch' || reveal.kind === 'jg' });
+      stop = revealElement(el, { smooth, focus: reveal.kind === 'watch', mark: reveal.kind === 'watch' || reveal.kind === 'jg' });
     });
-    return () => cancelAnimationFrame(frame);
+    return () => {
+      cancelAnimationFrame(frame);
+      stop?.();
+    };
   }, [reveal]);
 
   // 「このサイトについて」の節を指して開いたとき（#about/<節の id>）は、節の中のたたんだ本文を開き、その節まで動かし、フォーカスを移す。

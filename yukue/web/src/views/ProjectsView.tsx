@@ -26,7 +26,6 @@ import {
   filterProjects,
   fmtChange,
   fmtYenChange,
-  fyLabel,
   hasConditions,
   listMarkStale,
   listWindow,
@@ -42,13 +41,13 @@ import {
   sumProjects,
   windowLabel,
   withListMark,
-  ymdLabel,
   type CorpRow,
   type ProjectRow,
   type ProjectsQuery,
   type ProjectsSort,
   type ProjectsTab
 } from '../lib/projects.ts';
+import { dayText, fyFull, fyLabel, parseYmd } from '../lib/dates.ts';
 import { currentEntry, updateEntry } from '../lib/entryState.ts';
 import { rateOver } from '../lib/project.ts';
 import { markTerms, queryTerms } from '../lib/text.ts';
@@ -89,7 +88,7 @@ export function ProjectsView() {
             // 読み込めたときに札が入っても、下の検索欄が動かないように、場所だけ取っておく
             ix.status === 'loading' && (
               <span className="tag pj-chip pj-chip-a pj-chip-ph" aria-hidden="true">
-                令和0年度のシート ・ 2000年00月00日の版
+                令和0年度（2000年度）のシート ・ 00月00日（土）の版
                 <Ic name="ext" />
               </span>
             )
@@ -127,10 +126,14 @@ export function ProjectsView() {
 
 const isHttps = (url: string): boolean => /^https:\/\//.test(url);
 
-/** シートの年度と、元のファイルの日付（控えめな札）。出典のサイトを新しいタブで開く */
+/**
+ * シートの年度と、元のファイルの日付（控えめな札）。出典のサイトを新しいタブで開く。
+ * 西暦の日付と並ぶので、年度には西暦を添える（「令和8年度（2026年度）のシート」。さがすのタイルも同じ形：lib/dates.ts の fyFull）
+ */
 function SheetChip({ index }: { index: RsIndexFile }) {
-  const date = ymdLabel(index.asOf);
-  const text = `${fyLabel(index.sheetYear)}のシート${date ? ` ・ ${date}の版` : ''}`;
+  const { today } = useUi();
+  const date = index.asOf && parseYmd(index.asOf) ? dayText(index.asOf, today) : null;
+  const text = `${fyFull(index.sheetYear)}のシート${date ? ` ・ ${date}の版` : ''}`;
   if (!isHttps(index.source.url)) return <span className="tag pj-chip">{text}</span>;
   return (
     <a className="tag pj-chip pj-chip-a" href={index.source.url} target="_blank" rel="noopener" title={`出典：${index.source.name}`}>
@@ -807,10 +810,11 @@ function CorpLink({ row: r, max, terms }: { row: CorpRow; max: number; terms: re
 /* ---------- このデータについて ---------- */
 
 function AboutData({ index }: { index: RsIndexFile }) {
+  const { today } = useUi();
   const year = fyLabel(index.sheetYear);
   const prev = fyLabel(index.sheetYear - 1);
   const url = /^https:\/\//.test(index.source.url) ? index.source.url : null;
-  const date = ymdLabel(index.asOf);
+  const date = index.asOf && parseYmd(index.asOf) ? dayText(index.asOf, today) : null;
   return (
     <details className="pj-about">
       <summary>

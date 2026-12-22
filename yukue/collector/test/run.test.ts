@@ -26,12 +26,15 @@ function site(handler: Handler) {
   const calls: string[] = [];
   const logs: string[] = [];
   const state: CollectorState = { http: {}, seen: {}, gian: {} };
+  /** 通信した時刻（state/http.json の fetchedAt）になる時計。ctx.now と同じ時刻から始める。回の時刻を進めるテストは、これも進める */
+  const clock = { now: NOW };
   const http = new PoliteClient({
     userAgent: 'yukue-collector/0.1 (test)',
     minIntervalMs: 1500,
     timeoutMs: 5000,
     state: state.http,
     sleep: async () => {},
+    now: () => clock.now.getTime(),
     fetchImpl: (async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input);
       if (url.endsWith('/robots.txt')) return new Response('User-agent: *\nDisallow:\n');
@@ -40,7 +43,7 @@ function site(handler: Handler) {
     }) as typeof fetch
   });
   const ctx: Ctx = { http, now: NOW, state, log: msg => logs.push(msg) };
-  return { ctx, calls, logs, state };
+  return { ctx, calls, logs, state, clock };
 }
 
 test('RSS：2回目は条件付きで取りに行き、変わっていなければ読み込みを省く', async () => {
@@ -313,13 +316,14 @@ test('議案：経過を記録した法案のページに日付が1つも無い�
   // 日付の無い 200 の返事（保守のお知らせのページ）
   const notice = keikaPage({ お知らせ: 'ただいまシステムの保守作業中です。しばらくしてから、もう一度お試しください' });
   const down = new Set<string>();
-  const { ctx, calls, state, logs } = site((url, headers) => {
+  const { ctx, calls, state, logs, clock } = site((url, headers) => {
     if (url === LIST) return headers['if-none-match'] === '"v1"' ? new Response(null, { status: 304 }) : new Response(bytes('shugiin-list.html'), { headers: { ...sjis, etag: '"v1"' } });
     if (down.has(url)) return new Response(notice, { headers: html });
     if (url === `${KEIKA}1DE374A.htm`) return new Response(keikaPage(voted), { headers: html });
     return url.includes('/keika/') ? new Response(keikaFixture(url), { headers: sjis }) : undefined;
   });
   const SHU = 'gian:shu-222-2';
+  const at = (days: number) => (clock.now = new Date(NOW.getTime() + days * 86_400_000));
   await shugiinSource().run(ctx);
   assert.deepEqual([...followUpBills(state.gian, '2026-11-25', state.seen)], [SHU]);
   const followed = structuredClone(state.gian[SHU]);
@@ -331,10 +335,10 @@ test('議案：経過を記録した法案のページに日付が1つも無い�
   // 参法 222-2（一覧は「参議院で審議中」）は、経過の出来事を記録していない法案（前の国会から持ち越した法案の、日付の無いページなど）
   state.gian['gian:san-222-2'] = { status: '衆議院で審議中', url: `${KEIKA}1DE3762.htm`, events: [] };
 
-  // 次の回：3本の経過のページが、日付の無いお知らせのページになった
+  // 1日あとの回（公布だけを待つ衆法 222-2 の経過は、1日に1回読む：dueBills）：3本の経過のページが、日付の無いお知らせのページになった
   for (const page of ['1DE374A', '1DE342E', '1DE3762']) down.add(`${KEIKA}${page}.htm`);
   calls.length = 0;
-  const r = await shugiinSource().run(ctx);
+  const r = await shugiinSource().run({ ...ctx, now: at(1) });
   assert.deepEqual(calls.filter(u => u.includes('/keika/')), [`${KEIKA}1DE374A.htm`, `${KEIKA}1DE3762.htm`, `${KEIKA}1DE342E.htm`]);
   assert.deepEqual(r.items, [], '日付の無いページからは、項目を出さない');
   assert.deepEqual(state.gian[SHU], followed, '記録はそのまま（前は、経過の出来事を空で上書きし、案件が消え、読み直すのもやめた）');
@@ -346,10 +350,11 @@ test('議案：経過を記録した法案のページに日付が1つも無い�
   assert.equal(state.http[LIST], undefined, '一覧も、変わっていなくても次の回にもう一度見る');
   assert.deepEqual([...followUpBills(state.gian, '2026-11-25', state.seen)], [SHU], '読み直しつづける');
 
-  // その次の回：ページが戻った。2本の経過を読み、記録を進める。経過を記録していない法案（審議状況は記録ずみ）は、読まない
+  // その半日あとの回：ページが戻った。2本の経過を読み、記録を進める（日付の無いページを読んだ衆法 222-2 は、前に読んでから1日たっていなくても読む）。
+  // 経過を記録していない法案（審議状況は記録ずみ）は、読まない
   down.clear();
   calls.length = 0;
-  const back = await shugiinSource().run(ctx);
+  const back = await shugiinSource().run({ ...ctx, now: at(1.5) });
   assert.deepEqual(calls.filter(u => u.includes('/keika/')), [`${KEIKA}1DE374A.htm`, `${KEIKA}1DE342E.htm`]);
   assert.deepEqual(back.items.map(i => i.id), [SHU, 'gian:kaku-222-1']);
   assert.equal(state.gian['gian:kaku-222-1'].status, '参議院で審議中');
@@ -838,5 +843,5 @@ test('Jグランツ：採択のあとの手続きは、上限額が大きくて�
   const r = await jgrantsSource.run(ctx);
   assert.deepEqual(r.items.map(i => i.id), ['jgrants:a0WC1']);
   assert.deepEqual(r.grants?.map(g => [g.id, g.procedure ?? false]).sort(), [['a0WC1', false], ['a0WP1', true], ['a0WP2', true]]);
-  assert.equal(r.items[0].summary, 'Jグランツに掲載された補助金です。締切は2031年1月21日です。対象地域は全国です。');
+  assert.equal(r.items[0].summary, 'Jグランツに掲載された補助金です。締切は2031年1月21日（火）です。対象地域は全国です。');
 });

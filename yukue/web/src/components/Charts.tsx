@@ -94,7 +94,7 @@ export function TrendChart({ values, years, color, unit, name }: TrendProps) {
     const i = Math.max(0, Math.min(n - 1, Math.round(((((e.clientX - bb.left) / bb.width) * W - l) / (W - l - r)) * (n - 1))));
     const p = pts[i] ?? pz;
     setAt(i);
-    showTip(e, p.value, `${p.year}（当初予算）`);
+    showTip(e, p.value, `${p.full}（当初予算）`);
   };
   const leave = (): void => {
     setAt(null);
@@ -108,7 +108,7 @@ export function TrendChart({ values, years, color, unit, name }: TrendProps) {
         viewBox={`0 0 ${W} ${H}`}
         className="trend"
         role="img"
-        aria-label={`${p0.year} ${p0.value} から ${pz.year} ${pz.value} への推移（縦軸は0から）。年度ごとの金額は、すぐ下の表にあります`}
+        aria-label={`${p0.full} ${p0.value} から ${pz.full} ${pz.value} への推移（縦軸は0から）。年度ごとの金額は、すぐ下の表にあります`}
       >
         <line x1={l} x2={W - r} y1={H - b} y2={H - b} style={{ stroke: 'var(--line-2)' }} strokeWidth={1} />
         <path d={`${d}L${X(n - 1).toFixed(1)},${H - b}L${X(0).toFixed(1)},${H - b}Z`} style={{ fill: color }} fillOpacity={0.1} />
@@ -159,7 +159,7 @@ export function TrendChart({ values, years, color, unit, name }: TrendProps) {
           <tbody>
             {pts.map((p, i) => (
               <tr key={i}>
-                <th scope="row">{p.year || '—'}</th>
+                <th scope="row">{p.full || '—'}</th>
                 <td>{p.value}</td>
               </tr>
             ))}

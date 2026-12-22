@@ -19,6 +19,7 @@ import {
   mcpUrl,
   stdioScript
 } from '../lib/connector.ts';
+import { dayText, todayJst } from '../lib/dates.ts';
 import '../styles/connect.css';
 
 /** コピーできる文字（コマンドや設定）。コピーできないときは、選んだ状態にして手でコピーできるようにする */
@@ -86,6 +87,8 @@ function AppSteps({ name, children }: { name: ReactNode; children: ReactNode }) 
 }
 
 export function ConnectView() {
+  // この画面はデータも画面の状態も使わない（そのまま描ける）。きょうは、確かめた日に年を書くか（lib/dates.ts の dayText）を決めるのにだけ使う
+  const today = todayJst();
   const hosted = mcpUrl();
   const [repo, setRepo] = useState('');
   const repoId = useId();
@@ -239,7 +242,7 @@ export function ConnectView() {
           </section>
 
           <div className="cn-docs">
-            <p className="cap">手順は{CONNECT_DOCS.checked}に、次の公式の説明で確かめました（画面の言い方や場所は変わることがあります）。</p>
+            <p className="cap">手順は{dayText(CONNECT_DOCS.checked, today)}に、次の公式の説明で確かめました（画面の言い方や場所は変わることがあります）。</p>
             <span className="cn-doc-links">
               <DocLink doc={CONNECT_DOCS.desktopLocal} />
               <DocLink doc={CONNECT_DOCS.customConnector} />

@@ -90,6 +90,21 @@ a.up-ai:hover{color:var(--ink);border-color:var(--ink-2)}
 .sg-d i.cur{background:var(--accent-solid);border-color:var(--accent-solid);box-shadow:0 0 0 2px var(--accent-wash)}
 .sg-d i.go{border-color:var(--accent-solid);background:linear-gradient(90deg,var(--accent-solid) 50%,transparent 50%)}
 .sg-d i.go::before{background:repeating-linear-gradient(90deg,var(--ink-2) 0 2px,transparent 2px 4px)}
+/*
+ * 記録なしの段階（.unrec。components/UpdateBits.tsx の stepForm。「0件」の欄の .nr とは別の名前）：いまの段階より前なのに、日付のある記録の無い段階。ウォッチの案件の段階の線・
+ * 政策の動きの段階の線（.life）と、行の段階の点（.sg-d）で同じ形。済みの塗りの点にはせず、点は中を抜いた点線の輪（済みと同じ濃さの線）。
+ * 道は通ったので、前の段階とつなぐ線は済みと同じ線。段階の線では、名前の下に「記録なし」（.tk-unrec。進んだ日の代わりの所）
+ */
+.sg-d i.unrec{border-style:dashed;border-color:var(--ink-2)}
+.sg-d i.unrec::before,.life li.unrec::before{background:var(--ink-2)}
+.life li.unrec::after{background:var(--surface);border-style:dashed;border-color:var(--ink-2)}
+.life .tk-unrec{font-size:10.5px;font-weight:400;color:var(--ink-3)}
+/* 色を強制する表示（styles.css の forced-colors の決まりと同じく、印は作った色のまま塗り、文字の色の線で囲む）：済みの点は塗りのまま、記録なしの点は点線の輪のまま、
+   まだの点（ふつうの輪）と見分けられるように */
+@media (forced-colors: active){
+  .sg-d i.on,.life li.done::after{forced-color-adjust:none;outline:1px solid CanvasText;outline-offset:0}
+  .sg-d i.unrec,.life li.unrec::after{border-color:CanvasText}
+}
 /* 政策の動きのカードの右の段階の欄：札と点を右にそろえる（狭い画面では、題の下の行で左に） */
 .up-stage .sg{justify-content:flex-end}
 /* 行の説明の行の中（さがす・ホーム）：札と点は、まわりの文字と同じ高さで並べる */

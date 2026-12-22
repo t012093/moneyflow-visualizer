@@ -6,7 +6,7 @@ import { MEMBER_STAGES, STAGES, stageOf } from '../src/classify.ts';
 import { buildMatters, hiddenBills } from '../src/derive/matters.ts';
 import { rememberBills } from '../src/derive/run.ts';
 import { PoliteClient } from '../src/http.ts';
-import { billEventsAgain, billEventsFromSummary, billEventsOn, billProgress, billStageAgain, billSteps, billStepsAgain, billSummaryAgain, billToItem, FOLLOW_UP_DAYS, followUpBills, markPassed, parseKeika, passingVote, shugiinSource, UNDATED, upperHouseFirst, type BillRow } from '../src/sources/shugiin.ts';
+import { billEventsAgain, billEventsFromSummary, billEventsOn, billProgress, billStageAgain, billSteps, billStepsAgain, billSummaryAgain, billToItem, dueBills, FOLLOW_UP_DAYS, followUpBills, markPassed, parseKeika, passingVote, PROMULGATION_RECHECK_HOURS, shugiinSource, UNDATED, upperHouseFirst, type BillRow } from '../src/sources/shugiin.ts';
 import type { BillState, CollectorState, Ctx } from '../src/sources/types.ts';
 import { handBehind, handGap, handsBehind, liveHand, mergeUpdates, stagePosition, syncCurated, votedHouses } from '../src/store.ts';
 
@@ -889,8 +889,9 @@ test('議案：成立した法案は、一覧が変わっていなくても、�
   const state: CollectorState = { http: {}, seen: {}, gian: {} };
   // 一覧の「衆法 222 2 成立」の経過のページ。あとから書き足される（はじめは、衆議院の議決と参議院の委員会への付託まで：記録したときの形）
   let page = ENACTED_AS_RECORDED;
+  let clock = Date.parse('2026-12-04T00:00:00Z');
   const http = new PoliteClient({
-    userAgent: 'yukue-collector/0.1 (test)', minIntervalMs: 0, timeoutMs: 5000, state: state.http, sleep: async () => {},
+    userAgent: 'yukue-collector/0.1 (test)', minIntervalMs: 0, timeoutMs: 5000, state: state.http, sleep: async () => {}, now: () => clock,
     fetchImpl: (async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input);
       if (url.endsWith('/robots.txt')) return new Response('User-agent: *\nDisallow:\n');
@@ -906,6 +907,7 @@ test('議案：成立した法案は、一覧が変わっていなくても、�
   const collect = (day: string) => {
     calls.length = 0;
     const now = new Date(`${day}T00:00:00Z`);
+    clock = now.getTime();
     return shugiinSource().run({ http, now, state, log: () => {} }).then(r => ({ r, now }));
   };
   const mine = (items: UpdateItem[]) => items.find(i => i.id === ID)!;
@@ -993,4 +995,86 @@ test('議案：成立した法案の経過を読み直すのは、一覧が「�
   // 一覧から外れた印（gian-gone）のある法案は、読み直さない
   assert.equal(followed({}, day, { [`gian-gone:${PAGE}`]: '2026-12-19T00:00:00.000Z' }), false);
   assert.equal(followed({}, day, { 'gian-gone:https://www.shugiin.go.jp/other.htm': '2026-12-19T00:00:00.000Z' }), true);
+});
+
+test('議案：一覧では成立のまま公布を記録していない法案は、一覧が変わっていなくても、公布を記録できるまで1日に1回経過を読み直す（45日まで）', async () => {
+  const LIST = 'https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/menu.htm';
+  // 一覧（fixtures/shugiin-list.html）で「成立」の閣法 222-2 の経過のページ。写しは、閣法 222-11 の経過のページ（2026-12-18 に1回だけ読んだもの。
+  // 公布年月日／法律番号は「令和 8年12月 9日／92」）と、その公布の欄を空にした、成立したときのページ（2026-12-04 に読んだときの形）
+  const PAGE = 'https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE3442.htm';
+  const sjisHtml = { 'content-type': 'text/html; charset=Shift_JIS' };
+  const calls: string[] = [];
+  let promulgated = false;
+  let clock = Date.parse('2026-12-04T22:06:00Z');
+  const state: CollectorState = { http: {}, seen: {}, gian: {} };
+  const http = new PoliteClient({
+    userAgent: 'yukue-collector/0.1 (test)', minIntervalMs: 0, timeoutMs: 5000, state: state.http, sleep: async () => {}, now: () => clock,
+    fetchImpl: (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.endsWith('/robots.txt')) return new Response('User-agent: *\nDisallow:\n');
+      calls.push(url);
+      const headers = (init?.headers ?? {}) as Record<string, string>;
+      if (url === LIST) return headers['if-none-match'] === '"v1"' ? new Response(null, { status: 304 }) : new Response(bytes('shugiin-list.html'), { headers: { ...sjisHtml, etag: '"v1"' } });
+      if (url === PAGE) return new Response(bytes(promulgated ? 'shugiin-keika-enacted-promulgated.html' : 'shugiin-keika-enacted.html'), { headers: sjisHtml });
+      if (/\/1DE374A\.htm$/.test(url)) return new Response(bytes('shugiin-keika-member-enacted.html'), { headers: sjisHtml });
+      return new Response(bytes('shugiin-keika-pending.html'), { headers: sjisHtml });
+    }) as typeof fetch
+  });
+  const run = (at: string) => {
+    clock = Date.parse(at);
+    calls.length = 0;
+    return shugiinSource().run({ http, now: new Date(clock), state, log: () => {} });
+  };
+  // 成立した日の2日あと：経過のページに、成立させた議決（参議院で可決）はあるが、公布の欄は空
+  await run('2026-12-04T22:06:00Z');
+  const texts = () => state.gian['gian:kaku-222-2'].events?.map(e => `${e.date} ${e.text}`);
+  /** その時刻に集めるとしたら、経過を読む法案（読み直しつづける法案のうち、その回に読むもの） */
+  const due = (at: string) => [...dueBills(followUpBills(state.gian, '2026-12-06', state.seen), state, new Date(at))];
+  assert.deepEqual(texts()?.slice(-1), ['2026-12-02 参議院で可決し、成立']);
+  assert.deepEqual(due('2026-12-05T10:06:00Z'), [], '読んでから20時間たつまでは読み直さない');
+  // 12時間あと（次の収集）：まだ読み直さない。一覧が変わっていなければ、何もしない
+  assert.deepEqual(await run('2026-12-05T10:06:00Z'), { items: [], fetched: 0, unchanged: true });
+  assert.deepEqual(calls, [LIST]);
+  // 1日あと：一覧は変わっていなくても、その法案の経過だけを読み直す。公布はまだ
+  assert.deepEqual(due('2026-12-05T22:06:00Z'), ['gian:kaku-222-2']);
+  await run('2026-12-05T22:06:00Z');
+  assert.deepEqual(calls, [LIST, PAGE], '一覧は条件なしで受け取り、公布を待つ法案の経過だけを読み直す');
+  assert.equal(texts()?.some(t => t.includes('公布')), false);
+  // 経過のページに公布の日が書き足された：次に読み直したときに記録する
+  promulgated = true;
+  const r = await run('2026-12-17T04:31:00Z');
+  assert.deepEqual(calls, [LIST, PAGE]);
+  assert.deepEqual(texts()?.slice(-2), ['2026-12-02 参議院で可決し、成立', '2026-12-09 公布（法律第92号）']);
+  assert.deepEqual(r.items.map(i => [i.id, i.stage?.label, i.date]), [['gian:kaku-222-2', '公布', '2026-12-09']]);
+  // 公布を記録したら、ふだんどおり（一覧が変わっていなければ何もしない）
+  assert.deepEqual(await run('2026-12-18T04:31:00Z'), { items: [], fetched: 0, unchanged: true });
+  assert.deepEqual(calls, [LIST]);
+});
+
+test('議案：読み直しつづける法案のうち、この回に経過を読むもの（dueBills）：公布だけを待つ法案は、前に読んでから20時間たっていれば。成立させた議決がまだ無い・前のページに日付が無かった・一覧に見当たらなかった法案は、実行のたびに', () => {
+  const PAGE = 'https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE3442.htm';
+  const K = 'gian:kaku-222-2';
+  const events = [{ date: '2026-10-09', at: 2, text: '提出' }, { date: '2026-11-10', at: 2, text: '衆議院で可決' }, { date: '2026-12-02', at: 3, text: '参議院で可決し、成立' }];
+  const READ = '2026-12-05T21:17:00.000Z';
+  const due = (now: string, opts: { events?: BillState['events']; seen?: Record<string, string>; fetchedAt?: string | null } = {}) => {
+    const http: CollectorState['http'] = opts.fetchedAt === null ? {} : { [PAGE]: { fetchedAt: opts.fetchedAt ?? READ } };
+    return dueBills(new Set([K]), { gian: { [K]: { status: '成立', url: PAGE, events: opts.events ?? events } }, http, seen: opts.seen ?? {} }, new Date(now)).has(K);
+  };
+  assert.equal(PROMULGATION_RECHECK_HOURS, 20);
+  // 定時の収集は1日に2回（世界時の21時17分と9時17分）：半日あとの回は読まず、1日あとの回に読む。始まりが前の日より少し早くても読む
+  assert.equal(due('2026-12-06T09:17:00Z'), false);
+  assert.equal(due('2026-12-06T17:16:59Z'), false);
+  assert.equal(due('2026-12-06T17:17:00Z'), true);
+  assert.equal(due('2026-12-06T21:05:00Z'), true);
+  // 前に読んだ時刻の記録が無い・読めないときは読む
+  assert.equal(due('2026-12-06T09:17:00Z', { fetchedAt: null }), true);
+  assert.equal(due('2026-12-06T09:17:00Z', { fetchedAt: '読めない' }), true);
+  // 成立させた議決を記録していない法案は、実行のたびに（成立の日を、なるべく早く記録する）
+  assert.equal(due('2026-12-06T09:17:00Z', { events: events.slice(0, 2) }), true);
+  // 前に読んだページに日付が1つも無かった法案と、前の回の一覧に見当たらなかった法案も、次の回にすぐ。ほかの法案・ほかのページの印では読まない
+  assert.equal(due('2026-12-06T09:17:00Z', { seen: { [`gian-dateless:${K}:成立`]: READ } }), true);
+  assert.equal(due('2026-12-06T09:17:00Z', { seen: { [`gian-missing:${PAGE}`]: READ } }), true);
+  assert.equal(due('2026-12-06T09:17:00Z', { seen: { 'gian-dateless:gian:kaku-222-22:成立': READ, 'gian-missing:https://www.shugiin.go.jp/other.htm': READ } }), false);
+  // 読み直しつづける法案でなければ、読まない
+  assert.deepEqual([...dueBills(new Set(), { gian: { [K]: { status: '成立', url: PAGE, events } }, http: {}, seen: {} }, new Date('2026-12-06T09:17:00Z'))], []);
 });

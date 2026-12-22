@@ -11,6 +11,7 @@
 import type { BudgetFile, BudgetSource, DrillItem, ExactAmount, FlowSource, FlowUse } from '../types.ts';
 import { POOL_ID, parentUseOf, sharedCats, type FlowModel, type FlowNode } from './flowModel.ts';
 import { choOf, n1, totalOf } from './format.ts';
+import { fyFull, fyLabel } from './dates.ts';
 
 /* ---------- 文を分ける ---------- */
 
@@ -267,9 +268,13 @@ export function trendOf(budget: BudgetFile, node: Pick<FlowNode, 'id' | 'kind'>)
   return t && t.length > 1 ? t : null;
 }
 
-/** 推移の1年ぶん：年度（「2017年度」）と金額（「32.5兆円」）。年度が分からない値は、年度を空にする */
+/**
+ * 推移の1年ぶん：年度（軸の「平成29年度」と、西暦を添えた「平成29年度（2017年度）」）と金額（「32.5兆円」）。
+ * 年度の書き方は yukue/docs/dates.md のきまり。年度が分からない値は、年度を空にする
+ */
 export interface TrendPoint {
   year: string;
+  full: string;
   value: string;
 }
 
@@ -278,7 +283,10 @@ export interface TrendPoint {
  * （同じ数字が、出るところで食いちがわないように）。金額は小数第1位まで（データの推移は 0.1兆円 の単位）
  */
 export function trendPoints(values: readonly number[], years: readonly number[], unit: string): TrendPoint[] {
-  return values.map((v, i) => ({ year: years[i] != null ? `${years[i]}年度` : '', value: n1(v) + unit }));
+  return values.map((v, i) => {
+    const y = years[i];
+    return { year: y != null ? fyLabel(y) : '', full: y != null ? fyFull(y) : '', value: n1(v) + unit };
+  });
 }
 
 /* ---------- 前年度からの増減 ---------- */

@@ -33,7 +33,8 @@ import {
   type PayeeGroup,
   type YearRow
 } from '../lib/project.ts';
-import { barPct, count, fmtChange, fyLabel, ministryNames, projectIdOf, projectsArg, yearsRun } from '../lib/projects.ts';
+import { fyLabel, fyWest } from '../lib/dates.ts';
+import { barPct, count, fmtChange, ministryNames, projectIdOf, projectsArg, yearsRun } from '../lib/projects.ts';
 import { tidyText } from '../lib/text.ts';
 import { fmtRate, fmtShare, fmtYen } from '../lib/yen.ts';
 import { useUi } from '../state/context.ts';
@@ -162,7 +163,7 @@ function ProjectPage({ data, project: p }: { data: PageData; project: RsProject 
         ) : (
           <p className="pj-note">
             この事業には、まだ使ったお金（執行額）の記録がありません。
-            {p.start != null && p.start >= index.sheetYear ? `${p.start}年度からの事業です。` : ''}
+            {p.start != null && p.start >= index.sheetYear ? `${fyLabel(p.start)}からの事業です。` : ''}
           </p>
         )}
       </section>
@@ -630,8 +631,22 @@ function PayeeRow({ g, color, spent, base, max, amounts }: Omit<ListProps, 'colo
 
 /* ---------- 予算と執行の推移 ---------- */
 
-/** 年度の短い書き方（「令和3」） */
-const fyShort = (year: number): string => fyLabel(year).replace(/年度$/, '');
+/**
+ * 図の下の年度（「令和3年度」）。棒が細い狭い画面では「令和3」と「年度」の間だけで2行に折る
+ * （年度の書き方は yukue/docs/dates.md。「令和3」と年度を落とした形にはしない）
+ */
+function FyAxis({ year }: { year: number }) {
+  const t = fyLabel(year);
+  return t.endsWith('年度') ? (
+    <>
+      {t.slice(0, -2)}
+      <wbr />
+      年度
+    </>
+  ) : (
+    <>{t}</>
+  );
+}
 
 function YearsChart({ rows, sheet }: { rows: YearRow[]; sheet: string | null }) {
   const { bars, max } = yearBars(rows);
@@ -687,7 +702,9 @@ function YearsChart({ rows, sheet }: { rows: YearRow[]; sheet: string | null }) 
                 onPointerLeave={hideTip}
               />
             </span>
-            <span className="pj-yr-l">{fyShort(b.year)}</span>
+            <span className="pj-yr-l">
+              <FyAxis year={b.year} />
+            </span>
           </div>
         ))}
       </div>
@@ -718,7 +735,7 @@ function YearsChart({ rows, sheet }: { rows: YearRow[]; sheet: string | null }) 
                 <tr key={r.year}>
                   <th scope="row">
                     {fyLabel(r.year)}
-                    <small>{r.year}</small>
+                    <small>{fyWest(r.year)}</small>
                   </th>
                   <td>{fmtYen(r.available)}</td>
                   <td>{r.spent != null ? fmtYen(r.spent) : '—'}</td>

@@ -68,6 +68,8 @@ const path = require('path');
 const { dayGuard } = require('./day-guard.cjs');
 const faces = require('./lib/faces.cjs');
 const cases = require('./lib/cases.cjs');
+// 日付と年度の書き方の決まり（docs/dates.md）を、画面の関数とは別に書いたもの
+const forms = require('./date-forms.cjs');
 
 const WEB = path.join(__dirname, '..');
 /** YUKUE_URL が無ければ、ビルドして出すところから自分でする */
@@ -179,9 +181,14 @@ async function getJson(file) {
 const todayJst = () => new Date(Date.now() + 9 * 3600 * 1000).toISOString().slice(0, 10);
 const daysBetween = (a, b) => Math.round((Date.parse(b + 'T00:00:00Z') - Date.parse(a + 'T00:00:00Z')) / 86400000);
 const addDays = (ymd, n) => new Date(Date.parse(ymd + 'T00:00:00Z') + n * 86400000).toISOString().slice(0, 10);
-/** 「12月4日」と「2026年12月15日」（画面と同じ言い方） */
-const md = ymd => `${Number(ymd.slice(5, 7))}月${Number(ymd.slice(8, 10))}日`;
-const fullDate = ymd => `${Number(ymd.slice(0, 4))}年${md(ymd)}`;
+/**
+ * 画面の日付：「12月4日（金）」、時計の日と年がちがえば「2027年1月15日（金）」（docs/dates.md。時計を動かす確かめでは、その回の日）。
+ * dataDate は、人が書いたデータの文の中の日付の形（「2026年12月15日」。受付の文 statusText と見くらべるとき）
+ */
+let clockDay = todayJst();
+const md = ymd => forms.dayText(ymd, clockDay);
+const fullDate = md;
+const dataDate = ymd => `${Number(ymd.slice(0, 4))}年${Number(ymd.slice(5, 7))}月${Number(ymd.slice(8, 10))}日`;
 /** 締切の時刻（受付の文の「17時まで」から） */
 /** 制度のデータが書いている、Jグランツの補助金のID（画面の lib/watch.ts の jgrantIdOfUrl と programGrantId と同じ決まり） */
 const JG_ID = /^https:\/\/(?:(?:www\.)?jgrants-portal\.go\.jp\/subsidy|api\.jgrants-portal\.go\.jp\/exp\/v\d+\/public\/subsidies\/id)\/([A-Za-z0-9]+)(?:[/?#]|$)/;
@@ -341,6 +348,7 @@ async function run() {
   const PIN = await pinNow();
   NOW = PIN;
   const today = PIN == null ? todayJst() : new Date(PIN + 9 * 3600 * 1000).toISOString().slice(0, 10);
+  clockDay = today;
   console.log(PIN == null ? '！！ データに日時が無いので、画面の時計は実際の時計のままです' : `画面の時計は、データの日時に合わせます：${new Date(PIN).toISOString()}（日本時間 ${today}。実際の日付は ${todayJst()}）`);
   const isOverOn = (p, day) => p.status === 'closed' || (!!p.deadline && p.deadline < day);
   const isOver = p => isOverOn(p, today);
@@ -1326,6 +1334,7 @@ async function run() {
       for (const day of [days[0], days[2], days[4]]) runs.push({ size, scheme: 'dark', day });
     }
     for (const { size, scheme, day } of runs) {
+      clockDay = day;
       const where = `時計 ${day}/${size.name}/${scheme}`;
       console.log(`\n== ${where} ==`);
       const { context, page, errors } = await newPage(browser, { viewport: { width: size.width, height: size.height }, colorScheme: scheme }, BASE, undefined, tieFiles);
@@ -1367,7 +1376,7 @@ async function run() {
           check(
             where,
             `${p.id}：締切を過ぎたら、受付終了の札だけ。「受付中」・申請の準備・締切のウォッチを出さない`,
-            due === '締切を過ぎました' && (await count(`${card} .fd-cut, ${card} .fd-cutpast`)) === 0 && !all.includes('受付中') && applyBtn.length === 0 && (await count(`${card} .prog-act button:has-text("締切をウォッチ")`)) === 0 && how.includes(flat(`受付：締切（${fullDate(p.deadline)}${t ? ` ${t}` : ''}）を過ぎました。次の受付は、公式ページで確かめてください。`)),
+            due === '締切を過ぎました' && (await count(`${card} .fd-cut, ${card} .fd-cutpast`)) === 0 && !all.includes('受付中') && applyBtn.length === 0 && (await count(`${card} .prog-act button:has-text("締切をウォッチ")`)) === 0 && how.includes(flat(`受付：締切の${fullDate(p.deadline)}${t}を過ぎました。次の受付は、公式ページで確かめてください。`)),
             { due, how, applyBtn }
           );
           if (p === p0 && scheme === 'light') await shotEl('clock-over', card);
@@ -1380,7 +1389,7 @@ async function run() {
               cp === flat(`${cut.what}は${md(cut.date)}で締め切られました。すでに依頼した人だけが申請できます。`) &&
               !all.includes('受付中') &&
               due.startsWith(dlLeft === 0 ? 'きょうまで' : `あと${dlLeft}日`) &&
-              how.includes(flat(`受付：${cut.what}は${md(cut.date)}で締め切られました。すでに依頼した人だけが、${fullDate(p.deadline)}${t ? ` ${t}` : ''}まで申請できます。`)) &&
+              how.includes(flat(`受付：${cut.what}は${md(cut.date)}で締め切られました。すでに依頼した人だけが、${fullDate(p.deadline)}${t}まで申請できます。`)) &&
               (!p.apply || (applyBtn.length === 1 && applyBtn[0].t === '申請の準備をする（依頼済みの人）' && !applyBtn[0].solid)),
             { cp, due, how, applyBtn }
           );
@@ -1391,7 +1400,7 @@ async function run() {
             where,
             `${p.id}：期限（${cut.date}）の前は、締切の札のとなりに期限の札（${cutLeft === 0 ? 'きょうまで' : `あと${cutLeft}日`}）`,
             chip.length === 1 &&
-              chip[0].t === flat(`${cut.what}${cutLeft === 0 ? 'きょうまで' : `あと${cutLeft}日`}（${md(cut.date)}まで）`) &&
+              chip[0].t === flat(`${cut.what}${cutLeft === 0 ? 'きょうまで' : `あと${cutLeft}日`}・${md(cut.date)}まで`) &&
               chip[0].near === cutLeft <= 14 &&
               (await count(`${card} .fd-cutpast`)) === 0 &&
               due.startsWith(`あと${dlLeft}日`) &&
@@ -1403,7 +1412,7 @@ async function run() {
           // 受付の終わりを言わない（カードの締切の札と食い違わない）
           if (cases.isSyn(p)) {
             const said = (flat(p.statusText).match(/\d{4}年\d{1,2}月\d{1,2}日/) || [])[0];
-            check(where, `${p.id}（作った制度）：受付の文は、締切の札と同じ締切の日（${fullDate(p.deadline)}）を言う`, how.includes(flat(`受付：${p.statusText}`)) && said === fullDate(p.deadline) && !/終わり|締め切られ|過ぎ/.test(p.statusText), { how, statusText: p.statusText });
+            check(where, `${p.id}（作った制度）：受付の文は、締切の札と同じ締切の日（${dataDate(p.deadline)}）を言う`, how.includes(flat(`受付：${p.statusText}`)) && said === dataDate(p.deadline) && !/終わり|締め切られ|過ぎ/.test(p.statusText), { how, statusText: p.statusText });
           }
           if (p === p0) await shotEl(cutLeft === 0 ? 'clock-cut-today' : 'clock-cut', card);
         }
@@ -1478,8 +1487,11 @@ async function run() {
         const top = await text('#v-apply');
         const head = { cut: await count('#v-apply .fd-apply-due .fd-cut'), due: await count('#v-apply .fd-apply-due .fd-due'), cutpast: await count('#v-apply > .fd-cutpast'), over: await count('#v-apply > .fd-why.fd-over'), step0: await count('#v-apply .apply-card .fd-cutpast, #v-apply .apply-card .fd-over') };
         // 受付が終わった・期限を過ぎたことの文は、段階の線のすぐ下に1回だけ（段階のカードの中で、くり返さない）
-        if (over) check(where, '申請の準備：締切を過ぎたら、段階の線の下に受付終了（1回だけ）。期限と締切の札は出さず、「受付中」と書かない', head.over === 1 && head.cut + head.due + head.cutpast === 0 && head.step0 === 0 && !top.includes('受付中') && (await text('#v-apply > .fd-why')).startsWith('この制度の受付は終わっています。締切（'), head);
-        else if (past) check(where, '申請の準備：期限を過ぎたら、段階の線の下に注意の文（1回だけ。締切の札は残す）。「受付中」と書かない', head.cutpast === 1 && head.cut === 0 && head.due === 1 && head.step0 === 0 && top.split(`${cut.what}は${md(cut.date)}で締め切られました`).length === 2 && !top.includes('受付中'), head);
+        // 受付の終わりの文の締切の日は、文と一覧の日の形（docs/dates.md）
+        if (over) {
+          const why = flat(await text('#v-apply > .fd-why'));
+          check(where, '申請の準備：締切を過ぎたら、段階の線の下に受付終了（1回だけ）。期限と締切の札は出さず、「受付中」と書かない', head.over === 1 && head.cut + head.due + head.cutpast === 0 && head.step0 === 0 && !top.includes('受付中') && why.startsWith(flat(`この制度の受付は終わっています。締切の${fullDate(pa.deadline)}${timeOf(pa)}を過ぎました。`)), { ...head, why });
+        } else if (past) check(where, '申請の準備：期限を過ぎたら、段階の線の下に注意の文（1回だけ。締切の札は残す）。「受付中」と書かない', head.cutpast === 1 && head.cut === 0 && head.due === 1 && head.step0 === 0 && top.split(`${cut.what}は${md(cut.date)}で締め切られました`).length === 2 && !top.includes('受付中'), head);
         else check(where, '申請の準備：見出しの下に、期限の札と締切の札', head.cut === 1 && head.due === 1 && head.cutpast + head.over + head.step0 === 0, head);
         if (scheme === 'light' || past) {
           if (SHOTS) await page.screenshot({ path: path.join(SHOTS, `clock-apply-${over ? 'over' : past ? 'cutpast' : 'cut'}-${size.name}-${scheme}.png`) });

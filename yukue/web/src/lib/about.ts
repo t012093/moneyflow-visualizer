@@ -7,7 +7,7 @@
 import files from '../data/files.json';
 import type { MissingFile } from '../data/load.ts';
 import type { RunReport, SourceStatus, UpdateItem } from '../types.ts';
-import { daysBetween, jstDayOf, parseYmd, stampJst } from './dates.ts';
+import { collectedText, daysBetween, jstDayOf } from './dates.ts';
 
 /* ---------- 節 ---------- */
 
@@ -80,10 +80,13 @@ export function routineOnlyIds(
 /** まとめの一言：「1つは、定例の発表しか届いていません」。なければ null */
 export const routineNote = (n: number): string | null => (n > 0 ? `${n.toLocaleString('ja-JP')}つは、定例の発表しか届いていません` : null);
 
-/** 手で取り込む情報源の一言：「手で更新（最後に取り込んだ日：2026年12月3日）」。日が分からなければ「手で更新」 */
-export function manualText(s: Pick<SourceStatus, 'lastOk' | 'checkedAt' | 'ok'>): string {
-  const p = parseYmd(jstDayOf(s.lastOk ?? (s.ok ? s.checkedAt : undefined)));
-  return p ? `手で更新（最後に取り込んだ日：${p.y}年${p.m}月${p.d}日）` : '手で更新';
+/**
+ * 手で取り込む情報源の一言：「手で更新 ・ 最後に取り込んだのは 12月3日（木）5:33（15日前）」（日時は、集めた日時と同じ形：lib/dates.ts の collectedText）。
+ * 日時が分からなければ「手で更新」
+ */
+export function manualText(s: Pick<SourceStatus, 'lastOk' | 'checkedAt' | 'ok'>, today: string): string {
+  const at = collectedText(s.lastOk ?? (s.ok ? s.checkedAt : undefined), today);
+  return at ? `手で更新 ・ 最後に取り込んだのは ${at}` : '手で更新';
 }
 
 /** いちばん新しい日時（ISO の文字列どうしをくらべる）。なければ null */
@@ -189,19 +192,9 @@ export function collectionStatus(updates: RunRecord, datasets: RunRecord): Colle
   };
 }
 
-/** 「11月25日 7:38（8日前）」。きょう・きのうは、そう書く。読めない日時は null */
-export function agoText(iso: string | null | undefined, today: string): string | null {
-  const s = stampJst(iso);
-  const p = s && parseYmd(s.ymd);
-  if (!s || !p) return null;
-  const n = daysBetween(s.ymd, today);
-  const ago = n == null || n <= 0 ? 'きょう' : n === 1 ? 'きのう' : `${n}日前`;
-  return `${p.m}月${p.d}日 ${Number(s.time.slice(0, 2))}:${s.time.slice(3)}（${ago}）`;
-}
-
 /**
  * 記録ごとの一行（ホームの「データの新しさ」と、このページのまとめ）。
- * 「11月25日 7:38（8日前） ・ 21の情報源」。取れなかった情報源があれば「（2つは取れませんでした）」。
+ * 「11月25日（水）7:38（8日前） ・ 21の情報源」（日時は lib/dates.ts の collectedText）。取れなかった情報源があれば「（2つは取れませんでした）」。
  * 読めなかった記録は、読めなかったと言う（数は出さない。0 とは言わない）
  */
 export function groupLine(g: CollectionGroup, today: string): string {
@@ -209,7 +202,7 @@ export function groupLine(g: CollectionGroup, today: string): string {
   if (g.state === 'absent') return '収集の記録は、まだありません';
   if (g.state === 'failed') return '収集の記録を読み込めませんでした';
   if (!g.sources) return '収集の記録は、まだありません';
-  const at = agoText(g.lastOk, today);
+  const at = collectedText(g.lastOk, today);
   const fail = g.failing ? `（${g.failing}つは取れませんでした）` : '';
   return at ? `${at} ・ ${g.sources}の情報源${fail}` : `${g.sources}の情報源から、まだ取れていません`;
 }

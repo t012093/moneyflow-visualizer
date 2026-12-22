@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { matter, update } from '../test/fixtures.ts';
 import type { Matter } from '../types.ts';
-import { buildMatterIndex, deriveMatters, hasStages, isDeciding, isMoving, matterFromUpdate, nextStepName, stoppedWord } from './matters.ts';
+import { buildMatterIndex, CABINET_PROMULGATION, deriveMatters, hasStages, isDeciding, isMoving, matterFromUpdate, NEXT_UNDATED, NEXT_UNDATED_SHORT, nextStepName, nextWord, PROMULGATION_UNDATED, PROMULGATION_UNDATED_SHORT, stoppedWord } from './matters.ts';
 
 const LAW = ['検討', '閣議決定', '国会審議', '成立', '公布', '施行'];
 const BUDGET = ['概算要求', '政府案', '国会審議', '成立', '執行', '決算'];
@@ -206,5 +206,80 @@ describe('案件の索引', () => {
     expect(idx.matterOf('m:hosei2')?.title).toBe('令和8年度 第2次補正予算');
     // ファイルに無い動きは、その動きだけの案件
     expect(idx.matterOf('gian:san-222-4')?.origin).toBe('bill');
+  });
+});
+
+describe('次の節目・次の段階の言い方（nextWord）：ウォッチのカード・かんたん応答・「これからのこと」の行で同じ', () => {
+  const TODAY = '2026-12-17';
+  // 成立して、公布を待つ法律（gian:kaku-222-11 と同じ形）
+  const enacted = matter({
+    id: 'gian:kaku-222-11',
+    type: 'law',
+    steps: LAW,
+    cur: 3,
+    origin: 'bill',
+    events: [
+      { date: '2026-10-13', at: 2, text: '提出' },
+      { date: '2026-12-02', at: 3, text: '参議院で可決し、成立' }
+    ]
+  });
+
+  it('公布を待つ法律で、閣議で公布を決めた記録が無ければ、公布の日の記録が無いことだけを言う（「示されていない」「日程」とは言わない）', () => {
+    expect(PROMULGATION_UNDATED).toBe('公布の日の記録は、まだありません');
+    expect(PROMULGATION_UNDATED_SHORT).toBe('日付は未記録');
+    expect(nextWord(enacted, TODAY)).toEqual({ kind: 'step', what: '公布', note: `${PROMULGATION_UNDATED}。`, short: PROMULGATION_UNDATED_SHORT });
+  });
+
+  it('閣議で公布を決めた記録があれば、その日（いちばん新しいもの）を言う。公布の日とは言わない。カードは2つの文（どちらも「。」で終わる）、行とかっこの中は1つの句', () => {
+    const decided = matter({ ...enacted, events: [...enacted.events, { date: '2026-12-04', at: 3, text: CABINET_PROMULGATION }] });
+    expect(CABINET_PROMULGATION).toBe('閣議で公布を決定');
+    expect(nextWord(decided, TODAY)).toEqual({
+      kind: 'step',
+      what: '公布',
+      note: `${PROMULGATION_UNDATED}。12月4日（金）の閣議で、公布が決定されました。`,
+      short: '日付は未記録・12月4日（金）に閣議で公布を決定'
+    });
+    const twice = matter({ ...decided, events: [...decided.events, { date: '2026-12-11', at: 3, text: CABINET_PROMULGATION }] });
+    expect(nextWord(twice, TODAY)?.note).toMatch(/。12月11日（金）の閣議で、公布が決定されました。$/);
+    // 年がちがえば年も書く（日付の書き方は lib/dates.ts の dayText。docs/dates.md の「文と一覧の日」）
+    expect(nextWord(decided, '2027-01-05')?.note).toMatch(/。2026年12月4日（金）の閣議で/);
+    expect(nextWord(decided, '2027-01-05')).toMatchObject({ short: '日付は未記録・2026年12月4日（金）に閣議で公布を決定' });
+  });
+
+  it('行とかっこの中の短い言い方（short）は、文にしない：「。」もかっこも無い。カードの文（note）は、どの文も「。」で終わる', () => {
+    const decided = matter({ ...enacted, events: [...enacted.events, { date: '2026-12-04', at: 3, text: CABINET_PROMULGATION }] });
+    const moving = matter({ ...enacted, cur: 2, events: enacted.events.slice(0, 1) });
+    for (const m of [enacted, decided, moving]) {
+      const w = nextWord(m, TODAY);
+      if (w?.kind !== 'step') throw new Error('次の段階の言い方がありません');
+      // 曜日の「（金）」は、日付の決まりの形（docs/dates.md）。それを除いて、文の「。」も、かっこ書きも無い
+      expect(w.short.replace(/（[月火水木金土日]）/g, '')).not.toMatch(/[。（）()]/);
+      expect(w.note).toMatch(/。$/);
+      expect(w.note.split('。').filter(Boolean).every(x => !/^[、・]/.test(x))).toBe(true);
+    }
+  });
+
+  it('公布ではない次の段階は、時期の記録が無いことだけを言う', () => {
+    expect(NEXT_UNDATED).toBe('時期の記録は、まだありません');
+    expect(NEXT_UNDATED_SHORT).toBe('時期は未記録');
+    const moving = matter({ ...enacted, cur: 2, events: enacted.events.slice(0, 1) });
+    expect(nextWord(moving, TODAY)).toEqual({ kind: 'step', what: '成立', note: `${NEXT_UNDATED}。`, short: NEXT_UNDATED_SHORT });
+  });
+
+  it('次の節目（Matter.next）があれば、その名前と時期の目安と添える一文（執行中の予算の、決算）', () => {
+    const running = matter({
+      id: 'm:r8-hosei1',
+      cur: 4,
+      events: [{ date: '2026-06-05', at: 3, text: '政府案どおり成立' }, { date: '2026-06-05', at: 4, text: '成立し、執行の段階に入りました' }],
+      next: { at: 5, when: '年度の終了後', what: '決算', note: '決算は、会計検査院の検査を経て、翌年度の常会（通常国会）に出すのが常例です（財政法）。' }
+    });
+    expect(nextWord(running, TODAY)).toEqual({ kind: 'next', what: '決算', when: '年度の終了後', note: '決算は、会計検査院の検査を経て、翌年度の常会（通常国会）に出すのが常例です（財政法）。' });
+    expect(nextWord(matter({ ...running, next: { at: 5, when: '未定', what: '決算' } }), TODAY)).toEqual({ kind: 'next', what: '決算', when: '未定', note: null });
+  });
+
+  it('止まった案件・最後の段階まで進んだ案件・段階の無い案件は null（言い方は呼ぶ側）', () => {
+    expect(nextWord(matter({ ...enacted, stop: '参議院議了' }), TODAY)).toBeNull();
+    expect(nextWord(matter({ ...enacted, cur: LAW.length - 1 }), TODAY)).toBeNull();
+    expect(nextWord(matter({ id: 'x', steps: [], cur: 0 }), TODAY)).toBeNull();
   });
 });

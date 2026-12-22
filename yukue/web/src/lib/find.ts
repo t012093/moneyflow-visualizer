@@ -4,7 +4,7 @@
  */
 import { LV, type AudId, type MatchLevel } from '../content.ts';
 import type { Program } from '../types.ts';
-import { daysBetween } from './dates.ts';
+import { dayText, daysBetween } from './dates.ts';
 import type { Match, ProgramMatch, RuleCheck } from './match.ts';
 import { PROFILE_FIELDS, type KindId, type ProfileField } from './profile.ts';
 
@@ -52,19 +52,7 @@ export function isOver(p: Pick<Program, 'status' | 'deadline'>, today: string): 
   return !!d && d.past;
 }
 
-/** 「2026年12月2日」（公式ページで確かめた日など。年もつける）。読めない日付は、そのまま */
-export function fullDate(ymd: string): string {
-  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(ymd);
-  return m ? `${Number(m[1])}年${Number(m[2])}月${Number(m[3])}日` : ymd;
-}
-
-/** 「12月4日」（年はつけない。札の中など、短く言うとき）。読めない日付は、そのまま */
-export function shortDate(ymd: string): string {
-  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(ymd);
-  return m ? `${Number(m[2])}月${Number(m[3])}日` : ymd;
-}
-
-/** 締切の時刻（受付の文の「12月15日 17時まで」から「17時」）。書かれていなければ '' */
+/** 締切の時刻（受付の文の「12月15日 17時まで」から「17時」）。書かれていなければ ''。日付のすぐあとに、間をあけずに置く（「12月15日（火）17時まで」） */
 export function deadlineTime(p: Pick<Program, 'statusText'>): string {
   const m = /(\d{1,2})時(?:(\d{1,2})分)?\s*まで/.exec(p.statusText);
   if (!m) return '';
@@ -102,18 +90,19 @@ export function cutoffOf(p: Pick<Program, 'status' | 'deadline' | 'cutoffs'>, to
 /** 締切は過ぎていないが、先に済ませる手順の期限を過ぎた（その手順を済ませた人だけが申請できる）。「受付中」とは言わない */
 export const isCutPast = (p: Pick<Program, 'status' | 'deadline' | 'cutoffs'>, today: string): boolean => !!cutoffOf(p, today).passed;
 
-/** 期限を過ぎたことの1行目（「事業支援計画書（様式4）の発行依頼は12月4日で締め切られました」） */
-export const cutPastText = (c: { what: string; date: string }): string => `${c.what}は${shortDate(c.date)}で締め切られました`;
+/** 期限を過ぎたことの1行目（「事業支援計画書（様式4）の発行依頼は12月4日（金）で締め切られました」。日付は lib/dates.ts の dayText） */
+export const cutPastText = (c: { what: string; date: string }, today: string): string => `${c.what}は${dayText(c.date, today)}で締め切られました`;
 
 /** 期限を過ぎたあとの2行目 */
 export const CUT_PAST_NOTE = 'すでに依頼した人だけが申請できます。';
 
 /**
- * まだの期限を、文の中で言うとき（「事業支援計画書（様式4）の発行依頼は12月4日まで（あと1日）」、当日は「…は、きょう（12月4日）まで」）。
+ * まだの期限を、文の中で言うとき（「事業支援計画書（様式4）の発行依頼は12月4日（金）まで（あと1日）」、当日は「…は、きょう12月4日（金）まで」）。
+ * 日付は lib/dates.ts の dayText（曜日のかっこの中に、かっこを重ねない）。
  * チャットの答え、さがすの行、ウォッチの締切で同じことばを使う
  */
-export const cutNextText = (c: { what: string; date: string; left: number }): string =>
-  c.left === 0 ? `${c.what}は、きょう（${shortDate(c.date)}）まで` : `${c.what}は${shortDate(c.date)}まで（あと${c.left}日）`;
+export const cutNextText = (c: { what: string; date: string; left: number }, today: string): string =>
+  c.left === 0 ? `${c.what}は、きょう${dayText(c.date, today)}まで` : `${c.what}は${dayText(c.date, today)}まで（あと${c.left}日）`;
 
 /**
  * 文が、その日（YYYY-MM-DD）を「12月4日」「2026年12月4日」の形で言っているか。
@@ -137,12 +126,12 @@ export function statusLine(p: Pick<Program, 'status' | 'statusText' | 'deadline'
   const due = dueOf(p, today);
   if (due?.past) {
     const t = deadlineTime(p);
-    return `締切（${fullDate(due.date)}${t ? ` ${t}` : ''}）を過ぎました。次の受付は、公式ページで確かめてください。`;
+    return `締切の${dayText(due.date, today)}${t}を過ぎました。次の受付は、公式ページで確かめてください。`;
   }
   const { passed } = cutoffOf(p, today);
   if (passed && p.deadline) {
     const t = deadlineTime(p);
-    return `${cutPastText(passed)}。すでに依頼した人だけが、${fullDate(p.deadline)}${t ? ` ${t}` : ''}まで申請できます。`;
+    return `${cutPastText(passed, today)}。すでに依頼した人だけが、${dayText(p.deadline, today)}${t}まで申請できます。`;
   }
   return p.statusText;
 }

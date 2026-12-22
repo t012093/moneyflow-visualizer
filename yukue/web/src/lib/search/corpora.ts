@@ -13,7 +13,7 @@ import { callProgram } from '../callProgram.ts';
 import { cutNextText, cutoffOf, statusWord } from '../find.ts';
 import { amountParts, choOf } from '../format.ts';
 import { areaLabel, filterJGrants } from '../jgrants.ts';
-import { aiWritten, callKind, isCallStep, isHttps, lastRecorded, matterAi, matterCallUpdate, matterStage, safeLinks, updateStage, type RowStage } from '../updates.ts';
+import { aiWritten, callKind, isCallStep, isHttps, lastMarked, lastRecorded, matterAi, matterCallUpdate, matterStage, safeLinks, twinSeen, updateStage, type RowStage } from '../updates.ts';
 import { canonicalKey, programKey } from '../watch.ts';
 import { fmtYen } from '../yen.ts';
 import { makeDoc, rawField, type Corpora } from './engine.ts';
@@ -109,9 +109,15 @@ const UPDATE_FIELDS: readonly FieldSpec[] = [
  * 公募と同じ公募の、人が確かめた制度（progOf。lib/callProgram.ts の callProgram）も call に入れる（締切より前の手順の期限を言うため）。
  * AIが書いた題・要約には ai の印。ownerOf は、動きが属する案件（段階の印を、案件の段階の線と同じ形にする：lib/updates.ts の updateStage）。
  * いまの段階の日付が記録に無い動き（stage の undated。一覧では「成立」なのに、成立させた議決の日が記録に無い法案）の日付は、その段階の日ではないので、
- * 記録のいちばん新しい出来事の日を「最後の記録」（dateRole の last）として出す
+ * 記録のいちばん新しい出来事の日を「最後の記録」（dateRole の last）として出す。
+ * 段階と締切は、同じ件の知らせと読み合わせたもの（lib/updates.ts の twinSeen。upById は動きの一覧：政策の動きのカードと同じ状態・締切・ことば）
  */
-export function updatesCorpus(items: readonly UpdateItem[], progOf: (u: UpdateItem) => Program | null = () => null, ownerOf: (u: UpdateItem) => Matter | null = () => null): Corpus {
+export function updatesCorpus(
+  items: readonly UpdateItem[],
+  progOf: (u: UpdateItem) => Program | null = () => null,
+  ownerOf: (u: UpdateItem) => Matter | null = () => null,
+  upById: ReadonlyMap<string, UpdateItem> = new Map()
+): Corpus {
   return corpus(
     'updates',
     UPDATE_FIELDS,
@@ -120,10 +126,11 @@ export function updatesCorpus(items: readonly UpdateItem[], progOf: (u: UpdateIt
     (u, v) => makeDoc(v, ymdNumber(u.date) * 1000 + Math.max(0, Math.min(999, Math.round(u.importance))), { noise: u.noise }),
     u => {
       const t = typeInfo(u.type);
-      const prog = u.stage && callKind(u) ? progOf(u) : null;
-      const call = u.stage && callKind(u) ? { stage: u.stage, ...(u.deadline ? { deadline: u.deadline } : {}), ...(prog ? { prog } : {}) } : null;
+      const seen = twinSeen(u, upById).item;
+      const prog = seen.stage && callKind(seen) ? progOf(u) : null;
+      const call = seen.stage && callKind(seen) ? { stage: seen.stage, ...(seen.deadline ? { deadline: seen.deadline } : {}), ...(prog ? { prog } : {}) } : null;
       const owner = ownerOf(u);
-      const stage = updateStage(u, owner);
+      const stage = updateStage(seen, owner);
       const out: HitBase = {
         kind: 'updates',
         id: u.id,
@@ -156,11 +163,25 @@ const MATTER_FIELDS: readonly FieldSpec[] = [
 /**
  * 案件のいまの段階（画面と同じ決まり：lib/updates.ts の matterStage。データの cur が段階の数をはみ出していても、段階の中に収める）。
  * 審議が止まった案件は stopped も（止まった段階より先の点は、政策の動きの行・ウォッチの段階の線と同じ止まった形：components/UpdateBits.tsx の stoppedStep）。
- * いまの段階の日付が記録に無い案件は undated も（行の日付は「最後の記録」の日：mattersCorpus）
+ * いまの段階の日付が記録に無い案件は undated も（行の日付は「最後の記録」の日：mattersCorpus）。
+ * 段階ごとの記録の有無（recorded。前の段階を「済み」と描くのは記録のある段階だけ：components/UpdateBits.tsx の stepForm）も、記録のある段階があれば
  */
 function matterRowStage(m: Matter, upById: ReadonlyMap<string, UpdateItem>): RowStage | undefined {
   const st = matterStage(m, upById);
-  return st ? { n: st.n, reached: st.reached, at: st.at, word: st.word, ...(st.stopped ? { stopped: true } : {}), ...(st.undated ? { undated: true } : {}) } : undefined;
+  return st
+    ? { n: st.n, reached: st.reached, at: st.at, word: st.word, ...(st.stopped ? { stopped: true } : {}), ...(st.undated ? { undated: true } : {}), ...(st.recorded.some(Boolean) ? { recorded: st.recorded } : {}) }
+    : undefined;
+}
+
+/**
+ * 追える案件の行の日付と、その意味。いまの段階の日付が記録に無い案件（stage の undated）は、いちばん新しい出来事の日を「最後の記録」（last）。
+ * ほかは、段階に進んだことの記録（lib/updates.ts の lastMarked）のうち、いちばん新しい出来事の日（出来事の日：event）。
+ * 閣議で公布を決めた日は、印の「成立」の横に置くと成立した日に読めるので、使わない（政策の動きの行の、同じ法律の成立の日と同じ日になる）。
+ * 出来事が無ければ updatedAt
+ */
+function matterDate(m: Matter, stage: RowStage | undefined): { date: string; role: 'event' | 'last' } {
+  if (stage?.undated) return { date: lastRecorded(m.events) ?? m.updatedAt, role: 'last' };
+  return { date: lastMarked(m.events) ?? m.updatedAt, role: 'event' };
 }
 
 /**
@@ -172,7 +193,7 @@ export function matterHref(m: Matter): { href: string; external: boolean } {
 }
 
 /**
- * 追える案件。同じ点数なら、いちばん新しい出来事の日付が新しい順。行き先は matterHref。
+ * 追える案件。同じ点数なら、行の日付（matterDate）が新しい順。行き先は matterHref。
  * いまの段階は、説明の文には書かず stage に入れる（行の印。ことばは画面のどこでも同じ matterStage の word）。
  * いまの段階が公募・意見募集なら、その段階の動きの段階と締切を call に入れる
  * （ウォッチの案件の札と同じ lib/updates.ts の matterCall の決まり。きょうの状態は、画面が日付で決める）。
@@ -180,7 +201,8 @@ export function matterHref(m: Matter): { href: string; external: boolean } {
  * （政策の動きの行と同じく、締切より前の手順の期限を言うため）。
  * 締切の日付が分からなければ、段階の名前だけ（「意見募集」。いまの状態は言わない）。
  * 題・要約が、AIが書いた動きから写したものなら ai の印（lib/updates.ts の matterAi）。
- * いまの段階の日付が記録に無い案件（stage の undated）の日付は、いちばん新しい出来事の日を「最後の記録」（dateRole の last）として出す
+ * いまの段階の日付が記録に無い案件（stage の undated）の日付は、いちばん新しい出来事の日を「最後の記録」（dateRole の last）として出す。
+ * ほかの案件の日付は、段階に進んだことの記録のうち、いちばん新しい出来事の日（閣議で公布を決めた日ではない：matterDate）
  */
 export function mattersCorpus(
   items: readonly Matter[],
@@ -192,7 +214,7 @@ export function mattersCorpus(
     MATTER_FIELDS,
     items,
     m => [m.title, typeInfo(m.type).n, matterRowStage(m, upById)?.word, m.summary, m.qa ? [m.qa.what, m.qa.who, m.qa.when] : null, m.amount],
-    (m, v) => makeDoc(v, ymdNumber(m.updatedAt)),
+    (m, v) => makeDoc(v, ymdNumber(matterDate(m, matterRowStage(m, upById)).date)),
     m => {
       const t = typeInfo(m.type);
       const stage = matterRowStage(m, upById);
@@ -210,8 +232,8 @@ export function mattersCorpus(
         ...(matterAi(m, upById) ? { ai: true } : {})
       };
       if (stage) out.stage = stage;
-      const last = stage?.undated ? lastRecorded(m.events) : null;
-      return withSource(last ? withDate(out, last, 'last') : withDate(out, m.updatedAt, 'event'), safeLinks(m.links)[0]);
+      const day = matterDate(m, stage);
+      return withSource(withDate(out, day.date, day.role), safeLinks(m.links)[0]);
     }
   );
 }
@@ -301,7 +323,7 @@ export function programsCorpus(programs: readonly Program[], grants: readonly JG
           kind: 'programs',
           id: x.p.id,
           title: x.p.name,
-          context: join([next ? cutNextText(next) : '', shortWho(x.p.who), x.p.amt]),
+          context: join([next ? cutNextText(next, today) : '', shortWho(x.p.who), x.p.amt]),
           badge: programBadge(x.p, today),
           href: routeHref('find', textArg(x.p.id)),
           external: false
@@ -515,7 +537,7 @@ export function modelCorpora(
     return key.startsWith('jg:') ? key.slice(3) : null;
   };
   return {
-    updates: updatesCorpus(model.updates, u => callProgram(u, model), u => model.matterOf?.(u.id) ?? null),
+    updates: updatesCorpus(model.updates, u => callProgram(u, model), u => model.matterOf?.(u.id) ?? null, model.upById),
     matters: mattersCorpus(model.matters, model.upById, u => callProgram(u, model)),
     programs: programsCorpus(model.programs, grants, { today, grantOf }),
     budget: budgetCorpus(model.budget)

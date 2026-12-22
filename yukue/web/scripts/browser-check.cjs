@@ -65,6 +65,8 @@ const path = require('path');
 const { dayGuard } = require('./day-guard.cjs');
 const faces = require('./lib/faces.cjs');
 const cases = require('./lib/cases.cjs');
+/** 日付の書き方の決まり（docs/dates.md）を、このスクリプトの側で別に書いたもの */
+const forms = require('./date-forms.cjs');
 
 const BASE = process.env.YUKUE_URL || 'http://127.0.0.1:4173/';
 const SHOTS = process.env.YUKUE_SHOTS || '';
@@ -287,12 +289,8 @@ const groupAt = (sources, today) => {
   }
   return best ? agoAt(best, today) : null;
 };
-/** 日時の書き方（lib/about.ts の agoText と同じ）。「12月3日 5:33（きょう）」 */
-const agoAt = (iso, today) => {
-  const j = jst(iso);
-  const n = Math.round((Date.parse(today + 'T00:00:00Z') - Date.parse(j.ymd + 'T00:00:00Z')) / 86400000);
-  return `${Number(j.ymd.slice(5, 7))}月${Number(j.ymd.slice(8, 10))}日 ${Number(j.time.slice(0, 2))}:${j.time.slice(3)}（${n <= 0 ? 'きょう' : n === 1 ? 'きのう' : n + '日前'}）`;
-};
+/** 集めた日時の書き方（lib/dates.ts の collectedText と同じ決まり。docs/dates.md）。「12月3日（木）5:33（きょう）」 */
+const agoAt = (iso, today) => forms.collectedText(iso, today);
 /**
  * 書体がそろうのを待つ。共通の準備（scripts/lib/faces.cjs）の settle を呼ぶ：サイトの書体の文脈では、書体は文書のはじめから入り、
  * 測る呼び出しも自分でそろえる。ここでは、それを先に済ませる。書体を配らないビルドや、ほかの状態の文脈では、すぐ戻る
@@ -862,7 +860,8 @@ async function run() {
       } else check(where, 'ホーム：正確な金額がなければ、増減を出さない', chg === null, chg);
       const stamp = jst(data.updates.generatedAt);
       const eyebrow = await text('.brief .eyebrow');
-      check(where, '更新の日時は日本時間', eyebrow === `${stamp.date} ${stamp.dow} ・ ${stamp.time} 更新`, { eyebrow, stamp });
+      // 集めた日時は、ほかの画面と同じ形で、古さつき（「更新 12月5日（土）7:05（きょう）」：docs/dates.md）
+      check(where, '更新の日時は日本時間', eyebrow === `更新 ${agoAt(data.updates.generatedAt, today)}`, { eyebrow, stamp });
       const ids = new Set(data.updates.items.map(u => u.id));
       const briefExpected = data.briefing ? [...new Set(data.briefing.items.map(i => i.id).filter(id => ids.has(id)))].slice(0, 3).length : 0;
       const briefShown = await count('.brief-item');
@@ -871,7 +870,7 @@ async function run() {
       {
         const bd = (data.briefing && data.briefing.date) || stamp.ymd;
         const n = daysUntil(bd, today);
-        const want = n <= 0 ? 'きょうの動き' : n === 1 ? 'きのうの動き' : `${Number(bd.slice(5, 7))}月${Number(bd.slice(8, 10))}日の動き`;
+        const want = n <= 0 ? 'きょうの動き' : n === 1 ? 'きのうの動き' : `${forms.dayText(bd, today)}の動き`;
         check(where, 'ホーム：動きのまとめの見出しは、まとめの日で', (await text('#homeBriefH')) === want, { got: await text('#homeBriefH'), want });
       }
       // 「AI要約」の札は、AIが書いた行ごとに（行の下の1行）。動きの題・要約をそのまま使った行は、その動きをAIが書いたか。
@@ -1510,7 +1509,8 @@ async function run() {
       if (due) {
         await upFill(page, due.title);
         const meta = await text(`[id="up-${due.id}"] .up-meta`);
-        check(where, '締切を「あとN日」で出す', /締切 (\d+年)?\d+月\d+日（(あと\d+日|きょうまで)）/.test(meta), meta);
+        // 締切は「締切 12月21日（月）・あと16日」（docs/dates.md）
+        check(where, '締切を「あとN日」で出す', meta.includes(forms.deadlineLabel(due.deadline, today)), { meta, want: forms.deadlineLabel(due.deadline, today) });
         await upFill(page, '');
       }
       await dueC.done();
@@ -2041,7 +2041,8 @@ async function run() {
       const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('yukue.profile')));
       check(where, '設定はこのブラウザーに保存する（yukue.profile）', saved && saved.kind === 'person' && saved.pref === '東京都', saved);
       // カード：理由は3つまで。くわしい条件・自分で確かめること・公式ページ（確かめた日）・申請のしかたは、1回押すと開く
-      const fullDate = ymd => ymd.split('-').map(Number).reduce((s, n, i) => s + n + '年月日'[i], '');
+      // 確かめた日は、文と一覧の日の形（「12月2日（水）」。年がちがえば年から：docs/dates.md）
+      const fullDate = ymd => forms.dayText(ymd, today);
       const cards = await page.evaluate(() => [...document.querySelectorAll('#v-find .fd-card')].map(a => ({ id: a.id.slice(5), ticks: a.querySelectorAll('.fd-ticks li').length, more: !!a.querySelector('.fd-tmore') })));
       check(where, 'カード：理由は3つまで見せる', cards.every(c => c.ticks <= 3), cards.filter(c => c.ticks > 3));
       const cp = data.programs.find(p => p.id === pOrder[0].id);
@@ -2350,7 +2351,7 @@ async function run() {
         const links = await page.locator('#v-find .prog a.srcl').evaluateAll(as => as.map(a => a.getAttribute('href')));
         check(where, 'Jグランツ：リンクは https だけ', links.length > 0 && links.every(h => h.startsWith('https://')), links.slice(0, 2));
         const card = await page.locator(LISTED).first().innerText();
-        check(where, 'Jグランツ：上限額と締切', /上限 [\d,.]+(万|億)|上限額の記載なし/.test(card) && /締切\s*((\d+年)?\d+月\d+日（(あと\d+日|きょうまで)）|記載なし)/.test(card), card.slice(0, 200));
+        check(where, 'Jグランツ：上限額と締切', /上限 [\d,.]+(万|億)|上限額の記載なし/.test(card) && /締切\s*((\d{4}年)?\d+月\d+日（[日月火水木金土]）・(あと\d+日|きょうまで)|記載なし)/.test(card), card.slice(0, 200));
         const areas = await page.locator('#jgArea option').allInnerTexts();
         check(where, 'Jグランツ：地域の選択肢はデータから作る', areas.length >= 2 && areas[0] === 'すべての地域', areas.slice(0, 5));
         const area = areas.find(a => a !== 'すべての地域' && a !== '全国') || areas[1];
@@ -2410,9 +2411,10 @@ async function run() {
           continue;
         }
         const cut = [...p.cutoffs].filter(c => c.date < today).sort((a, b) => (a.date < b.date ? -1 : 1)).pop();
-        const mdOf = ymd => `${Number(ymd.slice(5, 7))}月${Number(ymd.slice(8, 10))}日`;
+        // 文と一覧の日（「12月16日（水）」：docs/dates.md）
+        const mdOf = ymd => forms.dayText(ymd, today);
         // 札の締切は、画面の dayLabel と同じ決まり（データの日と年がちがえば年も付ける。年をまたぐ締切）
-        const dayOf = ymd => (ymd.slice(0, 4) === today.slice(0, 4) ? '' : `${Number(ymd.slice(0, 4))}年`) + mdOf(ymd);
+        const dayOf = ymd => forms.dayText(ymd, today);
         const flatOf = t => (t || '').replace(/\s+/g, '');
         // その補助金の題で絞る（締切の近い順の最初の60件に入るとは限らないので）。絞ったあとの画面にだけあるもの（そのカード）を待つ
         await page.fill('#jgQ', g.title);
@@ -2536,7 +2538,9 @@ async function run() {
         const copied = await text('#v-apply .apply-card button:has(svg use[href="#i-copy"]) span');
         check(where, '提出：下書きをコピー', copied === 'コピーしました' || copied === 'コピーできませんでした', copied);
         await page.locator('#adone').check();
-        check(where, '提出：記録する', (await text('#v-apply .sw small')).endsWith('に提出ずみとして記録しました。'), await text('#v-apply .sw small'));
+        // 提出した日は、文と一覧の日の形（「12月17日（木）」。docs/dates.md）。画面の時計はデータの日
+        const doneDay = forms.dayText(today, today);
+        check(where, '提出：記録する（その日を、日付の決まりの形で）', (await text('#v-apply .sw small')) === `${doneDay}に提出ずみとして記録しました。`, await text('#v-apply .sw small'));
         const apps = await page.evaluate(() => JSON.parse(localStorage.getItem('yukue.apps')));
         check(where, '申請の記録はこのブラウザーに保存する（yukue.apps）', apps && apps[target.id] && apps[target.id].step === 3 && !!apps[target.id].done, apps && apps[target.id]);
         await noOverflow('apply（提出）');
@@ -2546,11 +2550,11 @@ async function run() {
         await page.click('#v-apply .life button:has-text("提出")');
         check(where, '申請の準備：上の段階から直接うつれる', (await stepNow()) === '提出', await stepNow());
         await go('me');
-        check(where, 'マイページに記録が残る', (await text('#me-apps')).includes('に提出ずみ'), undefined);
+        check(where, 'マイページに記録が残る（提出した日は、日付の決まりの形で）', (await text('#me-apps')).includes(`${doneDay}に提出ずみ`), await text('#me-apps'));
         // 読み込み直しても残る
         await page.reload();
         await page.waitForSelector('section.view[data-view="me"]');
-        check(where, '読み込み直しても、設定と記録が残る', (await text('#me-apps')).includes('に提出ずみ') && (await count('#pf-staff')) === 1, undefined);
+        check(where, '読み込み直しても、設定と記録が残る', (await text('#me-apps')).includes(`${doneDay}に提出ずみ`) && (await count('#pf-staff')) === 1, undefined);
       }
       await applyC.done();
 
@@ -2605,7 +2609,7 @@ async function run() {
         // まとめの答えは、いつ集めたものかを書く（まとめの日がきょうでなくても「けさ」とは言わない）
         const lead = (await page.locator('.dock .msg.ai .bub').last().innerText()).split('\n')[0];
         const bday = data.briefing && /^\d{4}-\d{2}-\d{2}$/.test(data.briefing.date) ? data.briefing.date : null;
-        const dated = lead.includes('集めた中で') ? !!bday && lead.includes(`${Number(bday.slice(5, 7))}月${Number(bday.slice(8, 10))}日`) : /1週間に発表された|最近の動き|いちばん新しいまとめ/.test(lead);
+        const dated = lead.includes('集めた中で') ? !!bday && lead.includes(forms.dayText(bday, today)) : /1週間に発表された|最近の動き|いちばん新しいまとめ/.test(lead);
         check(where, 'チャット：まとめの答えは、集めた日を書く（「けさ」とは言わない）', !lead.includes('けさ') && dated, lead);
       }
       check(where, 'チャット：入力欄は空に戻る', (await page.locator('#q').inputValue()) === '', undefined);
@@ -2720,10 +2724,8 @@ async function run() {
           if (r ? !row.includes(`ほかに、定例の発表 ${r.toLocaleString('ja-JP')}件`) : row.includes('定例の発表')) wrong.push(`${src.id}: 定例の発表 ${r}件 → ${row}`);
           if (src.ok && src.unchanged && (!row.includes('変化なし') || row.includes('取得 0件'))) wrong.push(`${src.id}: 変化なし → ${row}`);
           if (src.ok && !src.unchanged && !row.includes(`取得 ${src.fetched.toLocaleString('ja-JP')}件 ・ 新着 ${src.added.toLocaleString('ja-JP')}件`)) wrong.push(`${src.id}: 件数 → ${row}`);
-          if (src.checkedAt) {
-            const c = jst(src.checkedAt);
-            if (!row.includes(`${Number(c.ymd.slice(5, 7))}月${Number(c.ymd.slice(8, 10))}日 ${c.time} に確認`)) wrong.push(`${src.id}: 確認の日時 → ${row}`);
-          }
+          // 確認の日時は、集めた日時と同じ形（日・曜日・時刻と古さ：docs/dates.md）
+          if (src.checkedAt && !row.includes(`${agoAt(src.checkedAt, today)}に確認`)) wrong.push(`${src.id}: 確認の日時 → ${row}`);
         });
         check(where, 'このサイトについて：情報源ごとの掲載中の件数、変化なし、確認の日時', wrong.length === 0, wrong.slice(0, 4));
         // 表のリンクは、人が読むページ（配信のファイルや機械が読む窓口ではなく）
@@ -2775,7 +2777,7 @@ async function run() {
           const wantN = held && held.projects != null ? `事業と支出先${held.projects.toLocaleString('ja-JP')}の事業${held.payees != null ? `${held.payees.toLocaleString('ja-JP')}の支出先（法人）` : ''}` : null;
           check(where, 'このサイトについて：事業と支出先の札の数は、収集の記録の取り込んだ数', !!wantN && rsCard.replace(/ /g, '').startsWith(wantN), { rsCard, wantN });
           if (realRs.refresh === 'manual')
-            check(where, 'このサイトについて：手で取り込むものは「手で更新」と最後に取り込んだ日（失敗とは書かない）', /手で更新（最後に取り込んだ日：\d{4}年\d{1,2}月\d{1,2}日）/.test(rsCard) && !rsCard.includes('失敗') && (await page.locator('#v-about .src-card').nth(2).getAttribute('data-failing')) === null, rsCard);
+            check(where, 'このサイトについて：手で取り込むものは「手で更新」と最後に取り込んだ日（失敗とは書かない）', rsCard.includes(`手で更新 ・ 最後に取り込んだのは ${agoAt(realRs.lastOk || realRs.checkedAt, today)}`) && !rsCard.includes('失敗') && (await page.locator('#v-about .src-card').nth(2).getAttribute('data-failing')) === null, rsCard);
         } else skip(where, 'このサイトについて：事業と支出先の札の数は、収集の記録の取り込んだ数', '収集の記録（datasets.json）に、事業と支出先（rs）が無い');
         await noOverflow('about（記録を開く）');
       } else {
@@ -3018,7 +3020,7 @@ async function run() {
 
     // ホーム：日付は日本時間（UTC の 12月31日 15:30 は、日本では 1月1日 0:30）
     const eyebrow = await page.locator('.brief .eyebrow').innerText();
-    check(where, '年をまたぐ更新日時も、日本時間で出す', eyebrow === '2027.01.01 金 ・ 00:30 更新', eyebrow);
+    check(where, '年をまたぐ更新日時も、日本時間で出す', eyebrow === `更新 ${agoAt('2026-12-31T15:30:00.000Z', today)}` && eyebrow.includes('2027年1月1日（金）0:30'), eyebrow);
     check(where, 'きょうの動き：見つからない id は飛ばす', (await page.locator('.brief-item').count()) === 1, await page.locator('.brief-item').count());
     check(where, 'きょうの動き：AIがまとめた行に「AI要約」（行の下の1行。まとめの下には出さない）', (await page.locator('.brief-item .brief-m .up-ai').allInnerTexts()).join() === 'AI要約' && (await page.locator('.brief-foot .tag').count()) === 0, undefined);
     check(where, 'きょうの動き：一次情報は https のリンクだけを数える', (await page.locator('.brief-foot').innerText()).includes('一次情報 1件にもとづく'), await page.locator('.brief-foot').innerText());
@@ -3031,7 +3033,7 @@ async function run() {
     const todayAt = agRows.findIndex(r => r.t === 'きょうが締切の補助金');
     check(where, '締切と予定：きょうが締切のものは「きょう」で先頭に', todayAt >= 0 && agRows[todayAt].left === 'きょう' && agRows[todayAt].href === '#updates/' + encodeURIComponent('syn:today') && agRows.slice(0, todayAt + 1).every(r => r.left === 'きょう'), agRows.slice(0, todayAt + 1));
     const calRow = agRows.filter(r => r.t === 'when のない予定');
-    check(where, '締切と予定：同じ動きは重ねず、when が無ければ日付から作る', calRow.length === 1 && calRow[0].left === 'あと3日' && /^\d\d\.\d\d [日月火水木金土]/.test(calRow[0].m) && !agT.includes('給付金の請求期限を延ばす法案'), calRow);
+    check(where, '締切と予定：同じ動きは重ねず、when が無ければ日付から作る', calRow.length === 1 && calRow[0].left === 'あと3日' && calRow[0].m.startsWith(forms.dayText(day(3), today)) && !agT.includes('給付金の請求期限を延ばす法案'), calRow);
     check(where, '締切と予定：全国が対象の補助金だけ（Jグランツ）', agT.includes('上限が億円の補助金の締切') && !agT.some(t => t.includes('地域がたくさんある補助金')), agT);
     check(where, '締切と予定：過ぎた締切と、日付の無い予定は出さない', !agT.some(t => t.includes('締切を過ぎた補助金') || t.includes('受付が終わった補助金') || t === '日付のない予定'), agT);
     await noOverflow('home');
@@ -3042,7 +3044,7 @@ async function run() {
     check(where, 'こわれた項目は捨て、ふだん外す発表は出さない', JSON.stringify(idsShown) === JSON.stringify(['up-syn:ai', 'up-syn:odd', 'up-syn:min', 'up-syn:long', 'up-syn:today', 'up-syn:past', 'up-syn:same']), idsShown);
     await noOverflow('updates（長い文字列）');
     const meta = await page.locator('[id="up-syn:ai"] .up-meta').innerText();
-    check(where, 'AIが整えた項目：金額、締切（「AI要約」の札は、下の行ではなく題のすぐあと）', !meta.includes('AI要約') && meta.includes('約10億円') && /締切 (\d+年)?\d+月\d+日（あと10日）/.test(meta), meta);
+    check(where, 'AIが整えた項目：金額、締切（「AI要約」の札は、下の行ではなく題のすぐあと）', !meta.includes('AI要約') && meta.includes('約10億円') && /締切 (\d{4}年)?\d+月\d+日（[日月火水木金土]）・あと10日/.test(meta), meta);
     const aiTitle = await page.locator('[id="up-syn:ai"] .up-title').evaluate(t => ({ last: t.lastElementChild && t.lastElementChild.matches('span.up-ai') ? t.lastElementChild.textContent : null, before: t.lastElementChild && t.lastElementChild.previousSibling ? t.lastElementChild.previousSibling.textContent : '' }));
     check(where, 'AIが整えた項目：「AI要約」の札は、題のすぐあと（行全体がボタンなので、札はリンクにしない）', aiTitle.last === 'AI要約' && aiTitle.before === '給付金の請求期限を延ばす法案', aiTitle);
     check(where, 'AIが整えた項目：段階の印は、いまの段階のことばと、段階の数の点', (await page.locator('[id="up-syn:ai"] .up-stage .sg-w').innerText({ timeout: 3000 }).catch(() => '')).trim() === '審議中' && (await page.locator('[id="up-syn:ai"] .up-stage .sg-d i').count()) === 3, undefined);
@@ -3098,7 +3100,7 @@ async function run() {
         (await minBody.locator('.qa, .up-docs').count()) === 0,
       await minBody.innerText()
     );
-    check(where, 'きょうが締切', (await page.locator('[id="up-syn:today"] .up-meta').innerText()).includes('（きょうまで）'), undefined);
+    check(where, 'きょうが締切', (await page.locator('[id="up-syn:today"] .up-meta').innerText()).includes('・きょうまで'), undefined);
     check(where, '過ぎた締切は出さない', !(await page.locator('[id="up-syn:past"] .up-meta').innerText()).includes('締切'), undefined);
     await page.locator('[id="up-syn:same"] .up-h').click();
     check(where, '題と同じ「正式な名前」は出さない', !(await page.locator('[id="up-syn:same"]').innerText()).includes('正式な名前：'), undefined);
@@ -3119,8 +3121,8 @@ async function run() {
     const cards = await page.locator('#v-find .prog').allInnerTexts();
     check(where, 'Jグランツ：受付が終わったものと、こわれた項目は出さない', cards.length === 4, cards.length);
     check(where, 'Jグランツ：締切の近い順（締切のないものは最後）', cards[0].includes('地域がたくさんある補助金') && cards[3].includes('LLLL'), cards.map(c => c.slice(0, 30)));
-    check(where, 'Jグランツ：万円と、きょうまで', cards[0].includes('上限 200万円') && cards[0].includes('（きょうまで）') && cards[0].includes('北海道、青森県、ほか11地域') && cards[0].includes('20名以下'), cards[0]);
-    check(where, 'Jグランツ：億円と、あとN日', cards[1].includes('上限 250億円') && cards[1].includes('（あと40日）'), cards[1]);
+    check(where, 'Jグランツ：万円と、きょうまで', cards[0].includes('上限 200万円') && cards[0].includes('・きょうまで') && cards[0].includes('北海道、青森県、ほか11地域') && cards[0].includes('20名以下'), cards[0]);
+    check(where, 'Jグランツ：億円と、あとN日', cards[1].includes('上限 250億円') && cards[1].includes('・あと40日'), cards[1]);
     check(where, 'Jグランツ：これから受付', cards[2].includes('受付前') && cards[2].includes('上限 1億2,346万円'), cards[2]);
     check(where, 'Jグランツ：上限額や締切が分からないとき', cards[3].includes('上限額の記載なし') && cards[3].includes('受付中'), cards[3].slice(0, 80));
     const jHrefs = await page.locator('#v-find .prog a').evaluateAll(as => as.map(a => a.getAttribute('href')));
@@ -3139,11 +3141,11 @@ async function run() {
     const about = await page.locator('#v-about').innerText();
     const aboutRows = (await page.locator('#v-about table.tbl tbody tr').allInnerTexts()).map(t => t.replace(/\s+/g, ' '));
     check(where, '収集元：行の数と、失敗の印', aboutRows.length === 6 && (await page.locator('#v-about .st.fail').count()) === 3, aboutRows.length);
-    check(where, '収集元：続けて失敗した回数と、最後に取得できた日時（応答の番号や英語のエラーは出さない）', aboutRows[1].includes('失敗') && aboutRows[1].includes('3回つづけて失敗') && !aboutRows[1].includes('HTTP') && !aboutRows[1].includes('503') && !aboutRows[1].includes('eeee') && aboutRows[1].includes('最後に取得できたのは 2026年12月30日 09:00'), aboutRows[1].slice(0, 160));
+    check(where, '収集元：続けて失敗した回数と、最後に取得できた日時（応答の番号や英語のエラーは出さない）', aboutRows[1].includes('失敗') && aboutRows[1].includes('3回つづけて失敗') && !aboutRows[1].includes('HTTP') && !aboutRows[1].includes('503') && !aboutRows[1].includes('eeee') && aboutRows[1].includes(`最後に取得できたのは ${agoAt('2026-12-30T00:00:00.000Z', today)}`), aboutRows[1].slice(0, 160));
     check(where, '収集元：1回だけの失敗には、回数を出さない', aboutRows[2].includes('失敗') && !aboutRows[2].includes('時間切れ') && !aboutRows[2].includes('つづけて') && !aboutRows[2].includes('最後に取得'), aboutRows[2]);
-    check(where, '収集元：変わっていないときは「変化なし」', aboutRows[3].includes('変化なし') && !aboutRows[3].includes('取得 0件') && aboutRows[3].includes('2026年12月25日 12:00 に確認'), aboutRows[3]);
+    check(where, '収集元：変わっていないときは「変化なし」', aboutRows[3].includes('変化なし') && !aboutRows[3].includes('取得 0件') && aboutRows[3].includes(`${agoAt('2026-12-25T03:00:00.000Z', today)}に確認`), aboutRows[3]);
     check(where, '収集元：取り方の呼び名は、ふつうのことば', about.includes('新着の配信') && about.includes('ページの巡回') && about.includes('データの窓口') && aboutRows[5].includes('ファイルの取り込み') && !JARGON.test(about), (about.match(new RegExp(JARGON.source, 'g')) || []).slice(0, 5));
-    check(where, '収集元：件数は桁区切り', aboutRows[0].includes('取得 1,234件 ・ 新着 5件') && aboutRows[0].includes('2027年1月1日 00:29 に確認'), aboutRows[0]);
+    check(where, '収集元：件数は桁区切り', aboutRows[0].includes('取得 1,234件 ・ 新着 5件') && aboutRows[0].includes(`${agoAt('2026-12-31T15:29:00.000Z', today)}に確認`), aboutRows[0]);
     // 掲載中は、一覧・さがすと同じく定例の発表を除いた数（読めた8件のうち、人事異動の1件を除いた7件）。定例の発表は分けて言う
     check(
       where,
@@ -3151,7 +3153,7 @@ async function run() {
       aboutRows[0].includes(' 7件 ') && aboutRows[0].includes('ほかに、定例の発表 1件') && aboutRows[1].includes(' 0件 ') && !aboutRows[1].includes('定例の発表') && aboutRows[4].includes('ほかに、受付中の補助金 4件'),
       [aboutRows[0], aboutRows[4]]
     );
-    check(where, '収集元：事業と目録の記録も同じ表に（失敗したときは件数を出さない）', aboutRows[5].includes('事業のファイル') && aboutRows[5].includes('2回つづけて失敗') && !aboutRows[5].includes('HTTP') && aboutRows[5].includes('最後に取得できたのは 2026年12月1日 09:00') && aboutRows[5].includes('―'), aboutRows[5]);
+    check(where, '収集元：事業と目録の記録も同じ表に（失敗したときは件数を出さない）', aboutRows[5].includes('事業のファイル') && aboutRows[5].includes('2回つづけて失敗') && !aboutRows[5].includes('HTTP') && aboutRows[5].includes(`最後に取得できたのは ${agoAt('2026-12-01T00:00:00.000Z', today)}`) && aboutRows[5].includes('―'), aboutRows[5]);
     const figs = (await page.locator('#v-about .about-figs').innerText()).replace(/\s+/g, ' ');
     check(
       where,
@@ -3251,7 +3253,8 @@ async function run() {
   {
     const theme = data.budget.use[0].theme;
     const dayAt = n => new Date(Date.parse(today + 'T00:00:00Z') + n * DAY_MS).toISOString().slice(0, 10);
-    const dl = ymd => (ymd.slice(0, 4) === today.slice(0, 4) ? '' : `${Number(ymd.slice(0, 4))}年`) + `${Number(ymd.slice(5, 7))}月${Number(ymd.slice(8, 10))}日`;
+    // 文と一覧の日（「12月20日（日）」。年がちがえば年から：docs/dates.md）
+    const dl = ymd => forms.dayText(ymd, today);
     // 見つけた日時は、確かめの「いま」の1時間前（「確認しました」のあとは、前回からの変化にしない）
     const base = { sourceId: 'syn', firstSeen: new Date(NOW_MS - HOUR_MS).toISOString(), date: today, theme, links: [{ name: '発表', url: 'https://www.example.go.jp/syn' }], ministry: '厚生労働省', importance: 60, enriched: 'rules' };
     const AI_T = 'AI題テスト：作った省令案への意見募集';
@@ -3443,7 +3446,7 @@ async function run() {
       const card = id => `[id="up-${id}"]`;
       await upFill(page, 'テスト');
       const ai = { st: await inner(`${card('syn:ai-call')} .up-stage .up-st`), meta: await inner(`${card('syn:ai-call')} .up-meta`), tag: await page.locator(`${card('syn:ai-call')} .up-title .up-ai`).count() };
-      check(where, '政策の動き：受付中の意見募集は「意見募集中」と締切（あと3日）。AIが書いた動きに「AI要約」', ai.st === '意見募集中' && ai.meta.includes(`締切 ${dl(dayAt(3))}（あと3日）`) && ai.tag === 1, ai);
+      check(where, '政策の動き：受付中の意見募集は「意見募集中」と締切（あと3日）。AIが書いた動きに「AI要約」', ai.st === '意見募集中' && ai.meta.includes(`締切 ${dl(dayAt(3))}・あと3日`) && ai.tag === 1, ai);
       const closed = { title: await inner(`${card('syn:closed-call')} .up-title`), st: await inner(`${card('syn:closed-call')} .up-stage .up-st`), cls: await page.locator(`${card('syn:closed-call')} .up-st.closed`).count(), all: await inner(card('syn:closed-call')) };
       check(
         where,
@@ -3610,7 +3613,7 @@ async function run() {
         where,
         'お金の流れ：関連する動きにも、AIの札と、きょうの状態の札と日付（締切を過ぎたら「…は終了」と締め切られた日）',
         rel.length === 2 &&
-          rel[0].t === AI_T && rel[0].ai && rel[0].st === '意見募集中' && rel[0].m.includes(`締切 ${dl(dayAt(3))}（あと3日）`) &&
+          rel[0].t === AI_T && rel[0].ai && rel[0].st === '意見募集中' && rel[0].m.includes(`締切 ${dl(dayAt(3))}・あと3日`) &&
           rel[1].t === CLOSED_T && !rel[1].ai && rel[1].st === '公募は終了' && rel[1].m.includes(`${dl(dayAt(-3))}で締め切られました`) && !NOW_WORDS.test(rel[1].m),
         rel
       );
@@ -3638,12 +3641,12 @@ async function run() {
       const rAi = await rowOf('AI題テスト', AI_T);
       const rClosed = await rowOf('テストの補助金', CLOSED_T);
       // 公募・意見募集の状態は、政策の動きのカードと同じ札（「意見募集中」「公募は終了」）と、締切の日付の1行。段階の点も並べる
-      check(where, 'さがす：AIが書いた題の行に「AI要約」、受付中なら状態の札と締切の日', !!rAi && rAi.ai && rAi.st === '意見募集中' && rAi.dots >= 2 && rAi.c.includes(`締切 ${dl(dayAt(3))}（あと3日）`), rAi);
+      check(where, 'さがす：AIが書いた題の行に「AI要約」、受付中なら状態の札と締切の日', !!rAi && rAi.ai && rAi.st === '意見募集中' && rAi.dots >= 2 && rAi.c.includes(`締切 ${dl(dayAt(3))}・あと3日`), rAi);
       check(where, 'さがす：締切を過ぎた公募の行は「公募は終了」の札と締め切られた日（受付中とは言わない）', !!rClosed && !rClosed.ai && rClosed.st === '公募は終了' && rClosed.c.includes(`${dl(dayAt(-3))}で締め切られました`) && !NOW_WORDS.test(rClosed.c), rClosed);
       // 追える案件の行：題を写した動きがAIの題なら札。いまの段階が意見募集なら、ウォッチの案件の札と同じく、きょうの状態と日付（「いま：意見募集」と言わない）
       const mAi = await rowOf('AI題テスト', AI_T, 'watch');
       const mClosed = await rowOf('テストの告示案', COMMENT_T, 'watch');
-      check(where, 'さがす：AIが書いた動きから題を写した案件の行に「AI要約」と、意見募集中の札・締切の日', !!mAi && mAi.ai && mAi.st === '意見募集中' && mAi.c.includes(`締切 ${dl(dayAt(3))}（あと3日）`) && !mAi.c.includes('いま：'), mAi);
+      check(where, 'さがす：AIが書いた動きから題を写した案件の行に「AI要約」と、意見募集中の札・締切の日', !!mAi && mAi.ai && mAi.st === '意見募集中' && mAi.c.includes(`締切 ${dl(dayAt(3))}・あと3日`) && !mAi.c.includes('いま：'), mAi);
       check(where, 'さがす：締切を過ぎた意見募集の段階にある案件の行は「意見募集は終了」の札と締め切られた日（「いま：意見募集」と言わない）', !!mClosed && !mClosed.ai && mClosed.st === '意見募集は終了' && mClosed.c.includes(`${dl(dayAt(-1))}で締め切られました`) && !mClosed.c.includes('いま：') && !NOW_WORDS.test(mClosed.c), mClosed);
 
       // ウォッチの案件：題の札と、公募・意見募集の、きょうの状態
@@ -3655,7 +3658,7 @@ async function run() {
       });
       const wAi = await wm('syn:ai-call');
       const wClosed = await wm('syn:closed-call');
-      check(where, 'ウォッチ：AIが書いた動きの案件の題に「AI要約」、意見募集中と締切', wAi.ai === 1 && wAi.call.includes('意見募集中') && wAi.call.includes(`締切 ${dl(dayAt(3))}（あと3日）`), wAi);
+      check(where, 'ウォッチ：AIが書いた動きの案件の題に「AI要約」、意見募集中と締切', wAi.ai === 1 && wAi.call.includes('意見募集中') && wAi.call.includes(`締切 ${dl(dayAt(3))}・あと3日`), wAi);
       // 押せる行の外の札は、それ自体が「このサイトについて」の札の説明へのリンク（題のすぐあと。読み上げの名前は、何の札かと、説明を開くこと）。
       // キーボードで札まで進んで Enter を押すと、その節が開く
       const wLink = await page.locator('article[id="wm-syn:ai-call"] .wm-title').evaluate(h => {
@@ -3917,7 +3920,7 @@ async function run() {
           brows[0].ai &&
           brows[0].head &&
           brows[0].st === '意見募集中' &&
-          brows[0].m.includes(`締切 ${dl(dayAt(3))}（あと3日）`) &&
+          brows[0].m.includes(`締切 ${dl(dayAt(3))}・あと3日`) &&
           brows[1].t === CLOSED_T &&
           !brows[1].ai &&
           brows[1].st === '公募は終了' &&
@@ -4132,10 +4135,14 @@ async function run() {
       const { u, p } = pick;
       const cut0 = firstCut(u, p);
       const addDays = (ymd, n) => new Date(Date.parse(ymd + 'T00:00:00Z') + n * DAY_MS).toISOString().slice(0, 10);
-      const md = ymd => `${Number(ymd.slice(5, 7))}月${Number(ymd.slice(8, 10))}日`;
-      const dlOn = (ymd, day) => (ymd.slice(0, 4) === day.slice(0, 4) ? '' : `${Number(ymd.slice(0, 4))}年`) + md(ymd);
+      // 文の中の日付は、その回の時計の日から書く（docs/dates.md：同じ年なら「12月31日（木）」、ちがう年なら「2026年12月31日（木）」）
+      let clockDay = today;
+      const md = ymd => forms.dayText(ymd, clockDay);
+      const dlOn = (ymd, day) => forms.dayText(ymd, day);
       const flat = t => t.replace(/\s+/g, '');
-      const nextText = c => (c.left === 0 ? `${c.what}は、きょう（${md(c.date)}）まで` : `${c.what}は${md(c.date)}まで（あと${c.left}日）`);
+      const nextText = c => (c.left === 0 ? `${c.what}は、きょう${md(c.date)}まで` : `${c.what}は${md(c.date)}まで（あと${c.left}日）`);
+      /** 手順の期限の札：「…の発行依頼 あと1日・12月31日（木）まで」 */
+      const nextChip = c => `${c.what} ${forms.leftText(c.left)}・${md(c.date)}まで`;
       const days = [addDays(cut0.date, -1), cut0.date, addDays(cut0.date, 1)];
       const use = data.budget.use.find(x => x.theme === u.theme) || null;
       console.log(`\n${where0}：${u.id}（${u.title}）と ${p.id}、期限 ${cut0.date}（${cut0.what}）、時計 ${days.join(' / ')}`);
@@ -4147,6 +4154,7 @@ async function run() {
       ];
       for (const { day, size, scheme } of runs) {
         const where = `${where0} ${day}/${size.name}/${scheme}`;
+        clockDay = day;
         console.log(`\n== ${where} ==`);
         // その日の期限（制度をさがすの cutoffOf と同じ：期限の日までは「まだ」、次の日から「過ぎた」）
         const cuts = [...p.cutoffs].sort((a, b) => (a.date < b.date ? -1 : 1));
@@ -4194,7 +4202,7 @@ async function run() {
           passed ? '動きのカード：期限を過ぎたことと、すでに依頼した人だけが申請できること（制度をさがすと同じことば）' : `動きのカード：期限の札（${next && next.left === 0 ? 'きょうまで' : `あと${next ? next.left : '-'}日`}）`,
           passed
             ? cutLine.includes(flat(`${passed.what}は${md(passed.date)}で締め切られました。すでに依頼した人だけが申請できます。`))
-            : !!next && cutLine.includes(flat(`${next.what} ${next.left === 0 ? 'きょうまで' : `あと${next.left}日`}（${md(next.date)}まで）`)),
+            : !!next && cutLine.includes(flat(nextChip(next))),
           cutLine
         );
         const w1 = await wide();
@@ -4211,7 +4219,8 @@ async function run() {
             })
           );
           const p0 = ps[0];
-          const want = p0 ? [md(passed.date), ...(p0.text.match(/（[^（）]{1,10}）/g) || [])] : [];
+          // 日付の曜日（「（木）」）は日付の囲みの中なので、短いかっこ書きは日付を除いた文から拾う
+          const want = p0 ? [md(passed.date), ...(p0.text.split(md(passed.date)).join('').match(/（[^（）]{1,10}）/g) || [])] : [];
           return { ok: ps.length === 1 && want.every(w => p0.kept.includes(w)) && p0.broken.length === 0, want, ps };
         };
         if (passed) {
@@ -4247,14 +4256,14 @@ async function run() {
           // 動きのカードと同じ印（「公募中」、期限を過ぎたら、となりに「依頼済みの人だけ」）と、締切の日付の1行（期限まえは、そのあとに手順の期限）
           const left = daysUntil(day, u.deadline);
           const wantChips = passed ? ['公募中', '依頼済みの人だけ'] : ['公募中'];
-          const want = `締切 ${dlOn(u.deadline, day)}（${left === 0 ? 'きょうまで' : `あと${left}日`}）${passed ? '' : ` ・ ${nextText(next)}`}`;
+          const want = `${forms.deadlineLabel(u.deadline, day)}${passed ? '' : ` ・ ${nextText(next)}`}`;
           check(
             where,
             `お金の流れ：関連する動きの行も、印「${wantChips.join('」「')}」と「${want}」`,
             !!row && JSON.stringify(row.chips) === JSON.stringify(wantChips) && row.m.includes(want),
             rel
           );
-          check(where, 'お金の流れ：関連する動きの行の日付・残りの日数・短いかっこ書き（「（12月15日まで）」「（あと1日）」）は、途中で折れない', !!row && row.dates >= (passed ? 1 : 2) && row.broken.length === 0, row);
+          check(where, 'お金の流れ：関連する動きの行の日付・残りの日数・短いかっこ書き（「12月15日（火）」「あと1日」「（あと1日）」）は、途中で折れない', !!row && row.dates >= (passed ? 1 : 2) && row.broken.length === 0, row);
           const w2 = await wide();
           check(where, 'お金の流れ：横にはみ出さない', w2.doc <= w2.win, w2);
         }
@@ -4303,7 +4312,7 @@ async function run() {
           passed ? 'ウォッチの案件（同じ動き）：題の下に、期限を過ぎたことと、すでに依頼した人だけが申請できること' : `ウォッチの案件（同じ動き）：題の下に、期限の札（${next && next.left === 0 ? 'きょうまで' : `あと${next ? next.left : '-'}日`}）`,
           passed
             ? wCut.includes(flat(`${passed.what}は${md(passed.date)}で締め切られました。すでに依頼した人だけが申請できます。`))
-            : !!next && wCut.includes(flat(`${next.what} ${next.left === 0 ? 'きょうまで' : `あと${next.left}日`}（${md(next.date)}まで）`)),
+            : !!next && wCut.includes(flat(nextChip(next))),
           wCut
         );
         const w3 = await wide();
@@ -4557,8 +4566,9 @@ async function run() {
   {
     const D = today;
     const D1 = new Date(Date.parse(D + 'T00:00:00Z') + DAY_MS).toISOString().slice(0, 10);
-    const dl = ymd => (ymd.slice(0, 4) === D1.slice(0, 4) ? '' : `${Number(ymd.slice(0, 4))}年`) + `${Number(ymd.slice(5, 7))}月${Number(ymd.slice(8, 10))}日`;
-    const dl0 = ymd => (ymd.slice(0, 4) === D.slice(0, 4) ? '' : `${Number(ymd.slice(0, 4))}年`) + `${Number(ymd.slice(5, 7))}月${Number(ymd.slice(8, 10))}日`;
+    // 日付は、0時のあと（D1）と前（D）の時計で書く（docs/dates.md の dayText）
+    const dl = ymd => forms.dayText(ymd, D1);
+    const dl0 = ymd => forms.dayText(ymd, D);
     const jstAt = (ymd, hms) => new Date(Date.parse(`${ymd}T${hms}+09:00`));
     // 人が書いた動きにする（締切と予定に、件数の上限なしで並ぶ）
     const base = { sourceId: 'syn', firstSeen: `${D}T00:00:00.000Z`, date: D, theme: 'industry', links: [{ name: '発表', url: 'https://www.example.go.jp/syn' }], ministry: '経済産業省', importance: 95, enriched: 'curated', summary: '' };
@@ -4614,10 +4624,10 @@ async function run() {
       const f0 = (await freshText()).replace(/\s+/g, ' ');
       check(
         where,
-        'ホーム（23時59分）：きょうが締切は「きょう」、あすが締切は「あと1日」。まとめの行は「意見募集中」の札と「締切 …（きょうまで）」',
+        'ホーム（23時59分）：きょうが締切は「きょう」、あすが締切は「あと1日」。まとめの行は「意見募集中」の札と「締切 …・きょうまで」',
         ag0.some(r => r.t.startsWith('日付テスト：きょうが締切') && r.left === 'きょう') &&
           ag0.some(r => r.t.startsWith('日付テスト：あすが締切') && r.left === 'あと1日') &&
-          b0.some(m => m.includes('意見募集中') && m.includes(`締切${dl0(D)}（きょうまで）`)),
+          b0.some(m => m.includes('意見募集中') && m.includes(`締切${dl0(D)}・きょうまで`)),
         { ag0: ag0.slice(0, 4), b0 }
       );
       check(where, 'ホーム（23時59分）：データの新しさは、その日から数える', freshWant(D).every(l => f0.includes(l)), { f0, want: freshWant(D) });
@@ -4636,11 +4646,11 @@ async function run() {
       const meta = id => inner(`[id="up-${id}"] .up-meta`);
       const st = id => inner(`[id="up-${id}"] .up-stage .up-st`);
       const u0 = { today: await meta('syn:due-today'), todaySt: await st('syn:due-today'), tomorrow: await meta('syn:due-tomorrow') };
-      check(where, '政策の動き（23時59分）：「きょうまで」と「あと1日」', u0.today.includes(`締切 ${dl0(D)}（きょうまで）`) && u0.todaySt === '意見募集中' && u0.tomorrow.includes(`締切 ${dl0(D1)}（あと1日）`), u0);
+      check(where, '政策の動き（23時59分）：「きょうまで」と「あと1日」', u0.today.includes(`締切 ${dl0(D)}・きょうまで`) && u0.todaySt === '意見募集中' && u0.tomorrow.includes(`締切 ${dl0(D1)}・あと1日`), u0);
       const place0 = await page.evaluate(() => ({ y: window.scrollY, top: document.querySelector('[id="up-syn:due-tomorrow"]').getBoundingClientRect().top }));
       // ここから時計を止めて、0時の前で確かめ、それから0時をまたぐ
       await page.clock.pauseAt(jstAt(D, '23:59:50'));
-      check(where, '（確かめの前提）0時の前は、まだ前の日のまま', (await meta('syn:due-today')).includes('（きょうまで）'), await meta('syn:due-today'));
+      check(where, '（確かめの前提）0時の前は、まだ前の日のまま', (await meta('syn:due-today')).includes('・きょうまで'), await meta('syn:due-today'));
       if (how === 'timer') {
         // 0時のタイマー（0時を少し過ぎたところ）
         await page.clock.fastForward('00:15');
@@ -4648,7 +4658,7 @@ async function run() {
         // 見えていないあいだに、タイマーが動かないまま0時を過ぎた（タイマーは遅れる）。時刻だけ進める
         await page.clock.setSystemTime(jstAt(D1, '00:40:00'));
         await page.waitForTimeout(200);
-        check(where, '（確かめの前提）タイマーが動かないあいだは、前の日のまま', (await meta('syn:due-today')).includes('（きょうまで）'), await meta('syn:due-today'));
+        check(where, '（確かめの前提）タイマーが動かないあいだは、前の日のまま', (await meta('syn:due-today')).includes('・きょうまで'), await meta('syn:due-today'));
         if (how === 'visible') await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
         else await page.evaluate(() => window.dispatchEvent(new Event('focus')));
       }
@@ -4657,7 +4667,7 @@ async function run() {
       check(
         where,
         '政策の動き（0時を過ぎて）：きょうまでだった意見募集は「意見募集は終了」とその日、あと1日だった公募は「きょうまで」（読み込み直さない）',
-        u1.todaySt === '意見募集は終了' && u1.today.includes(`${dl(D)}で締め切られました`) && !u1.today.includes('きょうまで') && u1.tomorrowSt === '公募中' && u1.tomorrow.includes(`締切 ${dl(D1)}（きょうまで）`) && (await page.evaluate(() => window.__sameLoad === true)),
+        u1.todaySt === '意見募集は終了' && u1.today.includes(`${dl(D)}で締め切られました`) && !u1.today.includes('きょうまで') && u1.tomorrowSt === '公募中' && u1.tomorrow.includes(`締切 ${dl(D1)}・きょうまで`) && (await page.evaluate(() => window.__sameLoad === true)),
         u1
       );
       const place1 = await page.evaluate(() => ({
@@ -4688,7 +4698,7 @@ async function run() {
         !ag1.some(r => r.t.startsWith('日付テスト：きょうが締切')) &&
           ag1.some(r => r.t.startsWith('日付テスト：あすが締切') && r.left === 'きょう') &&
           b1.some(m => m.includes('意見募集は終了') && m.includes(`${dl(D)}で締め切られました`)) &&
-          b1.some(m => m.includes('公募中') && m.includes(`締切${dl(D1)}（きょうまで）`)),
+          b1.some(m => m.includes('公募中') && m.includes(`締切${dl(D1)}・きょうまで`)),
         { ag1: ag1.slice(0, 4), b1 }
       );
       check(where, 'ホーム（0時を過ぎて）：データの新しさも、新しい日から数える', freshWant(D1).every(l => f1.includes(l)), { f1, want: freshWant(D1) });
@@ -5064,9 +5074,9 @@ async function run() {
       cases.ran(where, '制度をさがす：受付を終えた補助金は、集めた記録の締切の日を言う', ended, '受付中の補助金が、データに無い', endedC && endedC.from);
       {
         const r2 = await arrive('find/' + encodeURIComponent(ended.id), 'find');
-        const m = /^この補助金は、もう一覧に並べていません。\s*受付は(\d{4}年)?(\d{1,2})月(\d{1,2})日で終わりました。/.exec(r2.line);
-        const [, , mm, dd] = m || [];
-        check(where, '制度をさがす：受付を終えた補助金は、集めた記録の締切の日（きのう）を言う', !!m && Number(mm) === Number(yesterday.slice(5, 7)) && Number(dd) === Number(yesterday.slice(8, 10)) && r2.lines === 1, r2.line);
+        // 日付は、文と一覧の日の形（「12月16日（水）」：docs/dates.md）
+        const endedSaid = `この補助金は、もう一覧に並べていません。受付は${forms.dayText(yesterday, today)}で終わりました。`;
+        check(where, '制度をさがす：受付を終えた補助金は、集めた記録の締切の日（きのう）を言う', r2.line.replace(/\s+/g, '').startsWith(endedSaid) && r2.lines === 1, r2.line);
         check(where, '制度をさがす：受付を終えた補助金のカードは出さない', (await page.locator(`#v-find [id="jg-${ended.id}"], #v-find .fd-landed`).count()) === 0, undefined);
         if (SHOTS) await page.screenshot({ path: path.join(SHOTS, `nothere-find-ended-${width}-${scheme}.png`) });
       }
@@ -5278,6 +5288,8 @@ async function run() {
         '政令を｜決定',
         '日程は｜未公表',
         '例年は｜12月｜下旬',
+        // 成立して執行に入った予算の、次の節目（決算）の時期（collector の derive/matters.ts の BUDGET_SETTLEMENT）
+        '年度の｜終了後',
         // 作った案件
         '受け付け｜開始',
         '申し込み｜締切',
@@ -5749,16 +5761,21 @@ async function run() {
       const stopEvent = stop && stop.idx != null ? m.events[stop.idx] : null;
       const label = stopEvent && stopEvent.at === at ? stopEvent.text : own ? stepName((own.stage.label || '').trim() || step) : step;
       const word = toward != null && label === step ? `${step}に向けて進行中` : label;
+      // 段階に進んだ日は、その段階に進んだことの記録のうち、いちばん古いものの日。閣議で公布を決めたこと（収集システムが成立の段階に置く）は、
+      // 成立した日の記録ではないので数えない（いちばん新しい動きには数える。lib/updates.ts の marksStep）
+      const marksStep = ({ e }) => e.text !== '閣議で公布を決定';
       const reachedOn = m.steps.map((_, i) => {
-        const first = i <= reached ? evs.filter(({ e }) => e.at === i).sort(byDate)[0] : null;
+        const first = i <= reached ? evs.filter(x => x.e.at === i && marksStep(x)).sort(byDate)[0] : null;
         return first ? first.e.date : null;
       });
-      const firstAt = evs.filter(({ e }) => e.at === at).sort(byDate)[0];
+      const firstAt = evs.filter(x => x.e.at === at && marksStep(x)).sort(byDate)[0];
       const last = evs.filter(({ e }) => e.at === at).sort((a, b) => -byDate(a, b))[0];
       const latest = last && !(at <= reached && firstAt && (last.idx === firstAt.idx || last.e.date === firstAt.e.date)) ? last.e.date : null;
       // 進んだ日の上の名前は、段階そのものの名前。ことばがそれとちがい、立っている段階に進んだ日があれば、ことばは分けて出す
       const apart = !!reachedOn[at] && word !== step;
-      return { n, reached, toward, at, word, step, apart, steps: m.steps.map(stepName), reachedOn, latest, stopped: !!stop, stopLabel: stop ? stop.label : null };
+      // 段階ごとの記録の有無（その段階に置いた出来事があるか）。いまの段階より前で記録の無い段階は、済みの形にせず「記録なし」の形（components/UpdateBits.tsx の stepForm）
+      const recorded = m.steps.map((_, i) => evs.some(({ e }) => e.at === i));
+      return { n, reached, toward, at, word, step, apart, steps: m.steps.map(stepName), reachedOn, latest, stopped: !!stop, stopLabel: stop ? stop.label : null, recorded };
     };
     const staged = data.matters ? data.matters.items.filter(m => Array.isArray(m.steps) && m.steps.length) : [];
     const want = staged.map(m => ({ id: m.id, title: m.title, ...stageOf(m) }));
@@ -5776,8 +5793,10 @@ async function run() {
     const bareC = bareReal && !bareReal.stage ? null : cases.bareSystem(data);
     const bare = bareC ? bareC.item : bareReal;
     const BARE = bare ? bare.id : BARE0;
-    /** 行の大きさの段階の印の、点の形（on：着いた段階／cur：いまの段階／go：進めている段階／''：まだ） */
-    const dotsOf = w => Array.from({ length: w.n }, (_, i) => (i < w.reached || (w.toward != null && i === w.reached) ? 'on' : i === w.at ? (w.toward != null ? 'go' : 'cur') : ''));
+    /** いまの段階より前の段階か（着いた段階より前と、進めている段階があるときの着いた段階） */
+    const before = (w, i) => i < w.reached || (w.toward != null && i === w.reached);
+    /** 行の大きさの段階の印の、点の形（on：記録のある前の段階／nr：記録の無い前の段階（class は unrec）／cur：いまの段階／go：進めている段階／''：まだ） */
+    const dotsOf = w => Array.from({ length: w.n }, (_, i) => (before(w, i) ? (w.recorded[i] ? 'on' : 'nr') : i === w.at ? (w.toward != null ? 'go' : 'cur') : ''));
     for (const [width, scheme] of [
       [1440, 'light'],
       [390, 'dark']
@@ -5837,7 +5856,7 @@ async function run() {
           ss.map(s => ({
             word: (s.querySelector('.sg-w, .up-st') || {}).textContent || '',
             call: !!s.querySelector('.up-st'),
-            dots: [...s.querySelectorAll('.sg-d i')].map(i => (i.classList.contains('on') ? 'on' : i.classList.contains('go') ? 'go' : i.classList.contains('cur') ? 'cur' : '')),
+            dots: [...s.querySelectorAll('.sg-d i')].map(i => (i.classList.contains('on') ? 'on' : i.classList.contains('unrec') ? 'nr' : i.classList.contains('go') ? 'go' : i.classList.contains('cur') ? 'cur' : '')),
             sr: (s.querySelector('.sg-d .sr') || {}).textContent || ''
           }))
         );
@@ -5891,8 +5910,13 @@ async function run() {
           }
           lis.forEach((li, i) => {
             const at = `${w.id} ${i + 1}段階め`;
+            // いまの段階より前の段階は、記録（その段階に置いた出来事）があれば塗り（done）、無ければ記録なしの形（unrec）と「記録なし」のことば
             const done = li.classList.contains('done');
-            if (done !== (i < w.reached || (w.toward != null && i === w.reached))) out.bad.push(`${at}：着いた段階の塗り ${done}`);
+            const nr = li.classList.contains('unrec');
+            const prior = i < w.reached || (w.toward != null && i === w.reached);
+            if (done !== (prior && w.recorded[i])) out.bad.push(`${at}：着いた段階の塗り ${done}`);
+            if (nr !== (prior && !w.recorded[i])) out.bad.push(`${at}：記録の無い段階の形 ${nr}`);
+            if (nr !== ((li.querySelector(':scope > .tk-unrec') || {}).textContent === '記録なし')) out.bad.push(`${at}：記録の無い段階の「記録なし」`);
             if ((li.getAttribute('aria-current') === 'step') !== (i === w.at)) out.bad.push(`${at}：いまの段階の印`);
             const go = li.classList.contains('go');
             if (go !== (i === w.at && w.toward != null)) out.bad.push(`${at}：進めている段階の形 ${go}`);
@@ -6052,7 +6076,7 @@ async function run() {
           check(
             where,
             '政策の動きの開いた中の段階の線：着いた段階は塗り、進めている段階は半分の塗りの形で、行の印と同じことば',
-            line.length === going.n && line.every((l, i) => l.cls === ({ on: 'done', go: 'now go', cur: 'now', '': '' })[dotsOf(going)[i]] && l.cur === (i === going.at)) && line[going.at].t === going.word,
+            line.length === going.n && line.every((l, i) => l.cls === ({ on: 'done', nr: 'unrec', go: 'now go', cur: 'now', '': '' })[dotsOf(going)[i]] && l.cur === (i === going.at)) && line[going.at].t === going.word,
             line
           );
         } else check(where, `政策の動きの行：「${going.title}」の、進めている段階の動きが、政策の動きにある`, false, ups.map(u => u.id));
@@ -6076,7 +6100,7 @@ async function run() {
           next: await page.locator(`${card} .d-sub:text-is("次の節目")`).count(),
           all: await page.locator(card).innerText()
         };
-        const day = `${Number(ymd.slice(5, 7))}月${Number(ymd.slice(8, 10))}日`;
+        const day = forms.dayText(ymd, today);
         check(
           where,
           `段階の無い発表（#watch/${BARE}）：段階の線も「次の節目」も出さず、発表であることとその日の1行`,
@@ -6168,20 +6192,15 @@ async function run() {
      */
     const DONE_BY = /(?:提出|付託|可決|否決|修正|議決|公布)$/;
     const ymdOf = d => /^(\d{4})-(\d{2})-(\d{2})$/.exec(d || '');
-    /** 記録の日付（「11月6日」。きょうと年がちがえば年も。月までの日付は「2026年6月」） */
+    /** 記録の日付（「11月6日（金）」。きょうと年がちがえば年も。月までの日付は「6月」「2025年6月」：docs/dates.md） */
     const recordDay = d => {
       const p = ymdOf(d);
       const mo = /^(\d{4})-(\d{2})$/.exec(d || '');
-      if (!p) return mo ? `${mo[1]}年${Number(mo[2])}月` : d;
-      return `${p[1] === today.slice(0, 4) ? '' : `${p[1]}年`}${Number(p[2])}月${Number(p[3])}日`;
+      if (!p) return mo ? `${mo[1] === today.slice(0, 4) ? '' : `${mo[1]}年`}${Number(mo[2])}月` : d;
+      return forms.dayText(d, today);
     };
-    /** 段階の線の日付の読み上げ（「6月3日（水）」。きょうと年がちがえば年も） */
-    const eventDay = d => {
-      const p = ymdOf(d);
-      if (!p) return recordDay(d);
-      const dow = '日月火水木金土'[new Date(Date.UTC(Number(p[1]), Number(p[2]) - 1, Number(p[3]))).getUTCDay()];
-      return `${recordDay(d)}（${dow}）`;
-    };
+    /** 段階の線の日付の読み上げ（「6月3日（水）」。きょうと年がちがえば年も）。文の中の日付と同じ形 */
+    const eventDay = recordDay;
     /** 止まったことを記録した出来事のある、審議が止まった法案（撤回・廃案は、出来事の無いものがあるので除く） */
     const recordedStops = staged.filter(m => {
       const s = stopOf(m);
@@ -6574,7 +6593,8 @@ async function run() {
             `止まった法案の動き（#updates/${stopUp.id}）：段階の線は、止まった段階（${steps[stopAt]}）がいまの段階で、その先を進めているところとしては描かない`,
             g.track.length === steps.length &&
               g.cur === stopAt &&
-              g.track.every((x, i) => !/\bgo\b/.test(x.cls) && (i < stopAt ? /\bdone\b/.test(x.cls) : i === stopAt ? /\bnow\b/.test(x.cls) : !/\b(?:done|now)\b/.test(x.cls))),
+              // 止まった段階より前は、済み（記録のある段階）か記録なし（記録の無い段階：components/UpdateBits.tsx の stepForm）
+              g.track.every((x, i) => !/\bgo\b/.test(x.cls) && (i < stopAt ? /\b(?:done|unrec)\b/.test(x.cls) : i === stopAt ? /\bnow\b/.test(x.cls) : !/\b(?:done|unrec|now)\b/.test(x.cls))),
             { stopAt, cls: g.track.map(x => x.cls), cur: g.cur }
           );
           check(
@@ -7222,7 +7242,7 @@ async function run() {
     page.on('pageerror', e => errors.push('pageerror: ' + String(e)));
     await page.goto(BASE + '#home');
     await page.waitForSelector('section.view[data-view="home"]');
-    const want = ago === 0 ? 'きょうの動き' : `${Number(date.slice(5, 7))}月${Number(date.slice(8, 10))}日の動き`;
+    const want = ago === 0 ? 'きょうの動き' : `${forms.dayText(date, jst(new Date(NOW_MS).toISOString()).ymd)}の動き`;
     const heading = await page.locator('#homeBriefH').innerText();
     check(where, '見出しは、まとめの日で', heading === want, { heading, want });
     await page.click('#v-home .brief-foot button:has-text("このまとめについて聞く")');
@@ -8308,8 +8328,10 @@ async function run() {
     const cutFiles = cutC ? { 'programs/curated.json': [...data.programs, cutC.item] } : {};
     if (cutProgs.length) cases.ran('ウォッチ/時計', 'ウォッチの締切で時計を動かす確かめ', cutProgs[0], '先に済ませる手順の期限のある、受付を終えていない制度が、データに無い', cutC && cutC.from);
     const addDays = (ymd, n) => new Date(Date.parse(ymd + 'T00:00:00Z') + n * 86400000).toISOString().slice(0, 10);
-    const md = ymd => `${Number(ymd.slice(5, 7))}月${Number(ymd.slice(8, 10))}日`;
-    const mdw = ymd => `${md(ymd)}（${'日月火水木金土'[new Date(ymd + 'T00:00:00Z').getUTCDay()]}）`;
+    // 日付は、その回の時計の日から書く（docs/dates.md：同じ年なら「12月31日（木）」、ちがう年なら年から。短い形は「12.31」）
+    let clockDay = today;
+    const md = ymd => forms.dayText(ymd, clockDay);
+    const mdw = md;
     const flat = t => t.replace(/\s+/g, '');
     if (cutProgs.length) {
       const p0 = cutProgs[0];
@@ -8347,6 +8369,7 @@ async function run() {
       for (const day of [days[0], days[2], days[3]]) runs.push({ size: { name: '320', width: 320, height: 700 }, scheme: 'light', day });
       for (const { size, scheme, day } of runs) {
         const where = `ウォッチ/時計 ${day}/${size.name}/${scheme}`;
+        clockDay = day;
         console.log(`\n== ${where} ==`);
         const context = await browser.newContext({ viewport: { width: size.width, height: size.height }, colorScheme: scheme, locale: 'ja-JP' });
         await context.route('**/*', cases.serve(BASE, cutFiles));
@@ -8474,7 +8497,7 @@ async function run() {
               check(
                 where,
                 `チャット：${w.p.id} は、手順の期限を先に言う`,
-                line.includes(w.left === 0 ? `${w.next.what}は、きょう（${md(w.next.date)}）まで。申請の締切は${md(w.p.deadline)}` : `${w.next.what}は${md(w.next.date)}まで（あと${w.left}日）。申請の締切は${md(w.p.deadline)}`),
+                line.includes(w.left === 0 ? `${w.next.what}は、きょう${md(w.next.date)}まで。申請の締切は${md(w.p.deadline)}` : `${w.next.what}は${md(w.next.date)}まで（あと${w.left}日）。申請の締切は${md(w.p.deadline)}`),
                 line
               );
             else if (w.passed) check(where, `チャット：${w.p.id} は、期限を過ぎたことを言い、「あと何日」と言わない`, line.includes(`${w.passed.what}は${md(w.passed.date)}で締め切られました。すでに依頼した人だけが、${md(w.p.deadline)}`) && !line.includes('あと'), line);
@@ -8488,7 +8511,7 @@ async function run() {
           const rows = await page.$$eval('#homeWatchRows .row', rs => rs.map(r => ({ d: r.querySelector('.row-d').textContent, t: r.querySelector('.row-t').textContent, s: r.querySelector('.row-s').textContent })));
           for (const w of wants) {
             if (!w.tile || w.over || tiles.indexOf(w.tile) >= 3) continue;
-            const dot = ymd => `${ymd.slice(5, 7)}.${ymd.slice(8, 10)}`;
+            const dot = ymd => forms.dayCompact(ymd, day);
             if (w.next) check(where, `ホーム：${w.p.id} の行は、期限の日と名前`, rows.some(r => r.d === dot(w.next.date) && r.t === `${w.next.what}の期限` && r.s.includes(w.tile.title)), rows);
             else if (w.passed) check(where, `ホーム：${w.p.id} の行は、締切の日と、期限を過ぎたこと`, rows.some(r => r.d === dot(w.p.deadline) && r.t === `${w.tile.title}の締切` && r.s.includes(`${w.passed.what}は${md(w.passed.date)}で締め切られました`)), rows);
           }
@@ -8544,7 +8567,7 @@ async function run() {
               check(
                 where,
                 `待ち受けの行：${w.p.id} は期限（${w.next.date}）の前、何がいつまでかの札（制度のカードと同じことば）と締切`,
-                flat(h.step) === flat(`${w.next.what}${w.left === 0 ? 'きょうまで' : `あと${w.left}日`}（${md(w.next.date)}まで）`) && !h.st && !h.cutpast && flat(h.meta).includes('締切') && h.watchBtn,
+                flat(h.step) === flat(`${w.next.what}${forms.leftText(w.left)}・${md(w.next.date)}まで`) && !h.st && !h.cutpast && flat(h.meta).includes('締切') && h.watchBtn,
                 h
               );
             } else if (w.passed) {
@@ -9808,7 +9831,7 @@ async function run() {
         const p = document.querySelector('#v-updates .eyebrow');
         if (!p) return ['（見出しの上の行が無い）'];
         const text = p.textContent;
-        const words = ['集めた日時', '各府省', '国会', 'Jグランツから', ...(text.match(/\d+月\d+日|\d+:\d+（[^）]+）/g) || [])];
+        const words = ['集めた日時', '各府省', '国会', 'Jグランツから', ...(text.match(/(?:\d{4}年)?\d+月\d+日（[日月火水木金土]）\d+:\d+|（[^）]+）/g) || [])];
         const nodes = [];
         const walker = document.createTreeWalker(p, NodeFilter.SHOW_TEXT);
         for (let n = walker.nextNode(); n; n = walker.nextNode()) nodes.push(n);
@@ -9884,12 +9907,154 @@ async function run() {
       await context.close();
     }
 
-    // #updates/動き：ほかの画面から、一覧のうしろのほうの動きを指して来る
-    const far = visible.length > 60 ? visible[visible.length - 1] : null;
+    // 1件を見せる動き（components/reveal.ts）が止まった位置を見る。止まるのを待つ：スクロールの位置が、本物のコマで16コマ続けて
+    // 変わらず、そのあいだ書体を取りに行っていない（書体の決まりの数も変わらない）まで（コマは document.timeline の時刻で数える。
+    // 時計を差しかえた文脈の requestAnimationFrame は、重いと同じコマの中でまとめて呼ばれる）。1200コマ待っても止まらなければ、
+    // 止まらなかったとして失敗に数える
+    const REST_FRAMES = 16;
+    const restOf = page =>
+      page.evaluate(
+        need =>
+          new Promise(done => {
+            let last = null;
+            let same = 0;
+            let at = null;
+            let frames = 0;
+            let calls = 0;
+            const tick = () => {
+              const t = document.timeline.currentTime;
+              if (t !== at) {
+                at = t;
+                frames++;
+                const now = `${scrollY}|${document.fonts.size}`;
+                same = now === last && document.fonts.status !== 'loading' ? same + 1 : 0;
+                last = now;
+              }
+              if (same >= need) return done({ ok: true, frames, y: Math.round(scrollY) });
+              if (frames > 1200 || ++calls > 4800) return done({ ok: false, frames, y: Math.round(scrollY) });
+              requestAnimationFrame(tick);
+            };
+            requestAnimationFrame(tick);
+          }),
+        REST_FRAMES
+      );
+    // 止まる位置の決まり：見えている高さ（上の帯の下から、下のタブの上まで）から 24px 引いた高さより低い要素は、その高さの真ん中に。
+    // 高い要素は、上の端を上の帯の 16px 下に。ページの端では、端で止まる。どれも 2px まで。off は決まりの位置からのずれ（+ は通り過ぎ）
+    const restAt = (page, sel) =>
+      page.evaluate(sel => {
+        const el = document.querySelector(sel);
+        if (!el) return { ok: false, missing: sel };
+        const box = q => {
+          const e = document.querySelector(q);
+          const b = e && e.getBoundingClientRect();
+          return b && b.height ? b : null;
+        };
+        const r = el.getBoundingClientRect();
+        const hdr = box('.hdr');
+        const tab = box('.tabbar');
+        const top = hdr ? Math.max(0, hdr.bottom) : 0;
+        const bottom = tab ? Math.min(innerHeight, tab.top) : innerHeight;
+        const root = document.documentElement;
+        const max = Math.max(0, root.scrollHeight - root.clientHeight);
+        const tall = r.height > bottom - top - 24;
+        const shift = tall ? r.top - (top + 16) : (r.top + r.bottom) / 2 - (top + bottom) / 2;
+        const want = Math.min(Math.max(0, scrollY + shift), max);
+        const off = scrollY - want;
+        const seen = r.top >= top - 1 && (tall ? r.top < bottom : r.bottom <= bottom + 1);
+        const n = x => Math.round(x * 10) / 10;
+        return {
+          ok: Math.abs(off) <= 2 && seen,
+          tall,
+          off: n(off),
+          top: n(r.top),
+          bottom: n(r.bottom),
+          band: [n(top), n(bottom)],
+          y: n(scrollY),
+          max,
+          edge: want <= 0 ? 'top' : want >= max ? 'end' : '',
+          focus: document.activeElement === el
+        };
+      }, sel);
+    // 書体のスタイルシートを、止めておいて、あとで通す（初めて開いた人が、書体が届く前にリンクを押した形をつくる。画面は、データの
+    // 読み込みが落ち着いてから書体を読む：main.tsx）。faces 'first-visit' の文脈で使う。書体を配らないビルドでは何もしない
+    const FONT_SHEET = /\/assets\/fonts-[^/]*\.css(\?|$)/;
+    // 本物のコマを n コマ待つ（コマは document.timeline の時刻で数える。restOf と同じ。時計では待たない）
+    const framesOf = (page, n) =>
+      page.evaluate(
+        need =>
+          new Promise(done => {
+            let at = null;
+            let frames = 0;
+            let calls = 0;
+            const tick = () => {
+              const t = document.timeline.currentTime;
+              if (t !== at) {
+                at = t;
+                frames++;
+              }
+              if (frames >= need || ++calls > need * 4) return done(frames);
+              requestAnimationFrame(tick);
+            };
+            requestAnimationFrame(tick);
+          }),
+        n
+      );
+    const holdFonts = async (context, page) => {
+      if (!F.served(BASE)) return { asked: async () => false, release: () => undefined };
+      let open = false;
+      let saw = false;
+      const held = [];
+      await context.route(
+        u => FONT_SHEET.test(u.href),
+        async route => {
+          saw = true;
+          if (!open) await new Promise(r => held.push(r));
+          return route.continue().catch(() => undefined);
+        }
+      );
+      return {
+        // 画面が書体を読みに来たか（データの読み込みが落ち着くと読みに来る：main.tsx）。止めている経路そのもので知る。時計では待たず、
+        // 本物のコマを数えて待つ：3000コマたっても来なければ false（そのときは「書体があとから届く形」を作れていないので、確かめは落ちる）
+        asked: async () => {
+          for (let i = 0; i < 60 && !saw; i++) await framesOf(page, 50);
+          return saw;
+        },
+        release: () => {
+          open = true;
+          for (const r of held.splice(0)) r();
+        }
+      };
+    };
+    // リンクを押したあとの最初のスクロール（アドレスが open=… になってから）を覚える
+    const armFirst = page =>
+      page.evaluate(() => {
+        window.__ykFirst = null;
+        addEventListener('scroll', () => {
+          if (window.__ykFirst === null && /open=/.test(location.hash)) window.__ykFirst = scrollY;
+        }, { passive: true });
+      });
+    // 書体を止めたまま、リンクを押して一覧の中の場所へ。動きはじめたら書体を通し、届くのを待つ（動いている途中で、上の行が組み直る）
+    const pressWithLateFonts = async (page, fonts, link, sel) => {
+      const held = await fonts.asked();
+      await restOf(page);
+      await armFirst(page);
+      await page.click(link);
+      // リンクを押したあとの最初のスクロールを待つ（本物のコマで1200コマまで。動かないまま終わる形もあるので、待ち切っても先へ進む）
+      for (let i = 0; i < 24 && !(await page.evaluate(() => window.__ykFirst !== null)); i++) await framesOf(page, 50);
+      fonts.release();
+      await page.waitForSelector(`${sel} .up-body`);
+      if (held) await page.waitForFunction(() => document.fonts.size > 0);
+      return held;
+    };
+
+    // #updates/動き：ほかの画面から、一覧のうしろのほうの動きを指して来る（うしろに60件ある動き。少なければ、いちばん下の動き）
+    const far = visible.length > 60 ? visible[Math.max(60, visible.length - 61)] : null;
     if (!far) skip(where, '#updates/動き（一覧のうしろのほうの動き）', '動きが60件より少ない');
     else {
-      const context = await browser.newContext({ viewport: { width: 390, height: 844 }, locale: 'ja-JP' });
+      // faces 'first-visit'：書体がリンクを押したあとに届く形で、止まる位置を見る（初めて開いた人。書体は holdFonts で止めておく）
+      const context = await browser.newContext({ viewport: { width: 390, height: 844 }, locale: 'ja-JP', faces: 'first-visit' });
       const page = await context.newPage();
+      const fonts = await holdFonts(context, page);
       await page.goto(BASE + '#home');
       await page.waitForSelector('section.view[data-view="home"]');
       if (await page.locator('#shell.dock-open').count()) {
@@ -9927,29 +10092,24 @@ async function run() {
         r.head === 'この動き' && r.inPt === 1 && r.open === 1 && r.ids === 1 && r.mark >= 3 && !!r.focus && r.focus.h3 && r.focus.up && r.focus.expanded === 'true',
         r
       );
-      check(where, '#updates/動き：一覧は上から60件（うしろのほうまで描かない）。一覧のカードは開かない', r.feed === 60 && r.feedFirst === `up-${visible[0].id}` && r.feedOpen === 0, r);
+      // 一覧の1件目は、画面の並べ方（新しい日付が先、同じ日は重要度の高い順、同じなら元の順。lib/updates.ts の sortUpdates）で決まる。
+      // collect と reclassify は、保存する一覧をこの並び（collector の store.ts の byNewest。collect は AIによる整形のあとにも並べ直す）で書き、
+      // CI の reclassify --check がそれを確かめるので、保存した順の先頭とも同じになる。ここで確かめるのは画面の並べ方なので、保存した順にはよらずに求める
+      const first = visible.reduce((a, u) => (u.date > a.date || (u.date === a.date && u.importance > a.importance) ? u : a), visible[0]);
+      check(where, '#updates/動き：一覧は上から60件（うしろのほうまで描かない）。一覧のカードは開かない', r.feed === 60 && r.feedFirst === `up-${first.id}` && r.feedOpen === 0, { ...r, first: first.id });
       check(where, '#updates/動き：一覧の中の場所へは、節のリンクで（条件の形 open=…）', r.go === goHref, { go: r.go, goHref });
-      if (SHOTS) {
-        fs.mkdirSync(SHOTS, { recursive: true });
-        await page.screenshot({ path: path.join(SHOTS, 'updates-pointed-390-light.png') });
-      }
       // 節のリンクで、一覧の中の場所へ（そこまで出して、そこまで動かす）。「戻る」で「この動き」、もう一度「戻る」で来た画面（ホーム）
-      await page.click('#v-updates .up-pt-go a');
-      await page.waitForSelector(`#v-updates .feed ${anchor} .up-body`);
+      const late = await pressWithLateFonts(page, fonts, '#v-updates .up-pt-go a', `#v-updates .feed ${anchor}`);
       const at = visible.findIndex(u => u.id === far.id);
-      // そこまで動かす（なめらかに動かすので、開いたカードが画面に入るまで待つ）
-      const inView = sel => {
-        const r = document.querySelector(sel).getBoundingClientRect();
-        return r.top >= 0 && r.top < innerHeight;
-      };
-      await page.waitForFunction(inView, `#v-updates .feed ${anchor}`, { timeout: 8000 }).catch(() => undefined);
+      // そこまで動かす：止まるのを待って、決まりの位置か（なめらかに動かしている途中で、足した行の書体が届いて上の行が縮んでも）
+      const rest = await restOf(page);
       const j = await state(page);
-      const seen = await page.evaluate(inView, `#v-updates .feed ${anchor}`);
+      const seen = await restAt(page, `#v-updates .feed ${anchor}`);
       check(
         where,
-        '#updates/動き：リンクを押すと、一覧の中のその動きを開いて、そこまで出し（60件ずつ。一覧の終わりまで）、そこまで動かす（節は消える）',
-        !j.pt && j.cards === Math.min(visible.length, Math.ceil((at + 1) / 60) * 60) && JSON.stringify(j.open) === JSON.stringify([`up-${far.id}`]) && seen,
-        { ...j, seen }
+        '#updates/動き：リンクを押すと、一覧の中のその動きを開いて、そこまで出し（60件ずつ。一覧の終わりまで）、そこまで動かして止まる（開いたカードは見えている高さの真ん中に。高ければ上の端を上の帯の 16px 下に。節は消える）',
+        !j.pt && j.cards === Math.min(visible.length, Math.ceil((at + 1) / 60) * 60) && JSON.stringify(j.open) === JSON.stringify([`up-${far.id}`]) && rest.ok && seen.ok && (!F.served(BASE) || late),
+        { ...j, lateFonts: late, rest, seen }
       );
       await page.goBack();
       await page.waitForSelector(`#v-updates .up-pt${anchor}`);
@@ -9959,6 +10119,13 @@ async function run() {
       // 「この動き」がある形で一覧のカードを押す：そのカードを開いて条件の形（open=…）に書きかえる（履歴は積まない）。押したカードは同じ高さに残る
       await page.goForward();
       await page.waitForSelector(`#v-updates .up-pt${anchor}`);
+      if (SHOTS) {
+        // 書体が届いてから撮る（この文脈では、書体はリンクを押したあとに届く）
+        await page.evaluate(() => document.fonts.ready);
+        await restOf(page);
+        fs.mkdirSync(SHOTS, { recursive: true });
+        await page.screenshot({ path: path.join(SHOTS, 'updates-pointed-390-light.png') });
+      }
       const other = visible[3];
       const card = `#v-updates .feed [id="up-${other.id}"]`;
       await page.locator(card).scrollIntoViewIfNeeded();
@@ -9973,6 +10140,199 @@ async function run() {
         { before, after }
       );
       await context.close();
+    }
+
+    // 「一覧の中で、この動きの場所を見る」で止まる位置：3つの大きさで、一覧のいちばん下の動き・うしろのほうの動き（うしろに60件ある）・
+    // 上から60件の中の動き。動きを減らす設定でも1回。どれも、ホームから「この動き」の節へ来て、止まってからリンクを押す。
+    // faces 'first-visit'：書体は、リンクを押して動きはじめてから届く（初めて開いた人が、すぐ押した形。holdFonts）
+    {
+      const where = '一覧の中の場所を見る（止まる位置）';
+      console.log(`\n== ${where} ==`);
+      const sizes = [
+        { width: 320, height: 640 },
+        { width: 390, height: 844 },
+        { width: 1440, height: 900 }
+      ];
+      const picks = [
+        ['いちばん下の動き', visible.length > 60 ? visible[visible.length - 1] : null],
+        ['うしろのほうの動き', visible.length > 120 ? visible[visible.length - 61] : null],
+        ['上から60件の中の動き', visible.length > 60 ? visible[40] : null]
+      ];
+      const runs = [];
+      for (const size of sizes) for (const [name, u] of picks) if (u) runs.push({ size, name, u, reduce: false });
+      const back = picks[1][1] || picks[0][1];
+      if (back) runs.push({ size: sizes[0], name: picks[1][1] ? picks[1][0] : picks[0][0], u: back, reduce: true });
+      if (!runs.length) skip(where, '止まる位置', '動きが60件より少ない');
+      for (const c of runs) {
+        const label = `${c.size.width}×${c.size.height}${c.reduce ? '・動きを減らす設定' : ''}`;
+        const context = await browser.newContext({ viewport: c.size, locale: 'ja-JP', reducedMotion: c.reduce ? 'reduce' : 'no-preference', faces: 'first-visit' });
+        const page = await context.newPage();
+        const fonts = await holdFonts(context, page);
+        await page.goto(BASE + '#home');
+        await page.waitForSelector('section.view[data-view="home"]');
+        if (await page.locator('#shell.dock-open').count()) {
+          await page.click('.dock .icon-btn');
+          await page.waitForSelector('#shell:not(.dock-open)');
+        }
+        await page.evaluate(id => (location.hash = 'updates/' + encodeURIComponent(id)), c.u.id);
+        await page.waitForSelector('#v-updates .up-pt .up-pt-go a');
+        const sel = `#v-updates .feed [id="up-${c.u.id}"]`;
+        const late = await pressWithLateFonts(page, fonts, '#v-updates .up-pt-go a', sel);
+        const rest = await restOf(page);
+        const r = await restAt(page, sel);
+        check(where, `${label}：${c.name}は、リンクを押して止まったとき、決まりの位置（見えている高さの真ん中・高ければ上の端を上の帯の 16px 下・ページの端では端）。書体を配るビルドでは、書体は動きはじめてから届いている`, rest.ok && r.ok && (!F.served(BASE) || late), { id: c.u.id, lateFonts: late, rest, at: r });
+        await context.close();
+      }
+    }
+
+    // 読む人が、動いている途中でホイールを回したら、読む人が勝つ（そこで止め、カードの所へ戻さない）。390×844
+    {
+      const where = '一覧の中の場所を見る（途中で読む人が動かす）';
+      console.log(`\n== ${where} ==`);
+      const u = visible.length > 120 ? visible[visible.length - 61] : visible.length > 60 ? visible[visible.length - 1] : null;
+      if (!u) skip(where, 'ホイールで止める', '動きが60件より少ない');
+      else {
+        const context = await browser.newContext({ viewport: { width: 390, height: 844 }, locale: 'ja-JP', reducedMotion: 'no-preference' });
+        const page = await context.newPage();
+        await page.goto(BASE + '#home');
+        await page.waitForSelector('section.view[data-view="home"]');
+        if (await page.locator('#shell.dock-open').count()) {
+          await page.click('.dock .icon-btn');
+          await page.waitForSelector('#shell:not(.dock-open)');
+        }
+        await page.evaluate(id => (location.hash = 'updates/' + encodeURIComponent(id)), u.id);
+        await page.waitForSelector('#v-updates .up-pt .up-pt-go a');
+        await restOf(page);
+        const sel = `#v-updates .feed [id="up-${u.id}"]`;
+        // リンクを押したあとの最初のスクロール（アドレスが open=… になってから）と、ホイールが来たときの位置とカードの位置を覚える
+        await page.evaluate(sel => {
+          window.__ykFirst = null;
+          window.__ykWheel = null;
+          addEventListener('scroll', () => {
+            if (window.__ykFirst === null && /open=/.test(location.hash)) window.__ykFirst = scrollY;
+          }, { passive: true });
+          addEventListener('wheel', () => {
+            if (window.__ykWheel !== null) return;
+            const c = document.querySelector(sel);
+            window.__ykWheel = { y: scrollY, below: !!c && c.getBoundingClientRect().top >= innerHeight };
+          }, { capture: true, passive: true });
+        }, sel);
+        await page.click('#v-updates .up-pt-go a');
+        await page.waitForFunction(() => window.__ykFirst !== null);
+        await page.mouse.wheel(0, -400);
+        const rest = await restOf(page);
+        const w = await page.evaluate(() => window.__ykWheel);
+        const r = await restAt(page, sel);
+        check(
+          where,
+          'リンクを押して動いている途中に、ホイールを上へ回すと、そこで止まる（止まったあと、カードの所へ戻さない）',
+          rest.ok && !!w && w.below && r.y <= w.y + 1 && r.top >= r.band[1],
+          { id: u.id, wheel: w, rest, at: r }
+        );
+        await context.close();
+      }
+    }
+
+    // 1件を見せる動きが止まる位置（政策の動き・「この動き」の節・制度・補助金・ウォッチの案件）。ホームからアドレスで来たときと、
+    // アドレスを開いたとき。3つの大きさで、動きを減らす設定は大きさごとに入れかえる。見せるものは、その日のデータからえらぶ
+    {
+      const where = '1件を見せて止まる位置';
+      console.log(`\n== ${where} ==`);
+      const kinds = [];
+      const deep = visible.length > 120 ? visible[visible.length - 61] : visible[visible.length - 1];
+      if (deep) kinds.push({ name: '政策の動き（一覧の中。open=…）', addr: 'updates/' + new URLSearchParams({ open: deep.id }).toString(), sel: `#v-updates .feed [id="up-${deep.id}"]` });
+      else skip(where, '政策の動き', '動きが無い');
+      const lastUp = visible[visible.length - 1];
+      if (lastUp) kinds.push({ name: '「この動き」の節', addr: 'updates/' + encodeURIComponent(lastUp.id), sel: `#v-updates .up-pt[id="up-${lastUp.id}"]` });
+      const prog = data.programs[data.programs.length - 1];
+      if (prog) kinds.push({ name: '制度（すべての制度の一覧の中）', addr: 'find/' + encodeURIComponent(prog.id), sel: `[id="prog-${prog.id}"]` });
+      else skip(where, '制度', '制度が無い');
+      // 補助金：その日に受付中のもの（受付の始まりと締切のあいだ。採択のあとの手続きは除く）。無ければ、実際の補助金を写して、
+      // 受付中のものを1件つくる（scripts/lib/cases.cjs の openGrant と同じ形。確かめの文脈の中だけ）
+      const ymd = s => String(s || '').slice(0, 10);
+      const listed = data.jgrants.items.filter(g => !g.procedure && g.start && g.end && ymd(g.start) <= today && ymd(g.end) >= today);
+      let grant = listed[listed.length - 1] || null;
+      let grantFile = null;
+      const src = grant ? null : data.jgrants.items.find(g => !g.procedure);
+      if (src) {
+        const shift = n => new Date(Date.parse(today + 'T00:00:00Z') + n * DAY_MS).toISOString().slice(0, 10);
+        const id = 'syn' + String(src.id).replace(/[^A-Za-z0-9]/g, '');
+        grant = { ...JSON.parse(JSON.stringify(src)), id, title: '確かめ用：' + src.title, start: shift(-20), end: shift(30), url: `https://www.jgrants-portal.go.jp/subsidy/${id}` };
+        delete grant.procedure;
+        grantFile = { ...data.jgrants, items: [...data.jgrants.items, grant] };
+      }
+      if (grant) kinds.push({ name: '補助金（「この補助金」）', addr: 'find/' + encodeURIComponent(grant.id), sel: `[id="jg-${grant.id}"]`, file: grantFile });
+      else skip(where, '補助金', 'Jグランツの補助金が無い');
+      const matter = data.matters && data.matters.items.length ? data.matters.items[data.matters.items.length - 1] : null;
+      // ウォッチの案件は、見せた要素にフォーカスも移す
+      if (matter) kinds.push({ name: 'ウォッチの案件', addr: 'watch/' + encodeURIComponent(matter.id), sel: `[id="wa-${matter.id}"]`, focus: true });
+      else skip(where, 'ウォッチの案件', '案件のファイルが無い');
+      // ホームから：サイトの書体が、はじめから入っている（書体はもう届いている人。止まる位置の決まりだけを見る）。
+      // アドレスを開いて：3つの大きさで、動きを減らす設定の入と切の両方。faces 'first-visit'：書体のスタイルシートを止めておき、画面が
+      // 書体を読みに来て（データの読み込みが落ち着いた）、ページが止まってから通す（初めて開いた人には、書体は見せる動きのあとに届く）。
+      // 届くと、どの行もカードも組み直る。見せる動きは、書体が届いて落ち着くまで追い、そのあいだのスクロールの固定の動きも許さない
+      const plan = [
+        { size: { width: 320, height: 640 }, from: true, reduce: false },
+        { size: { width: 320, height: 640 }, from: false, reduce: false },
+        { size: { width: 320, height: 640 }, from: false, reduce: true },
+        { size: { width: 390, height: 844 }, from: true, reduce: true },
+        { size: { width: 390, height: 844 }, from: false, reduce: false },
+        { size: { width: 390, height: 844 }, from: false, reduce: true },
+        { size: { width: 1440, height: 900 }, from: true, reduce: false },
+        { size: { width: 1440, height: 900 }, from: false, reduce: false },
+        { size: { width: 1440, height: 900 }, from: false, reduce: true }
+      ];
+      const contextFor = async (p, faces) => {
+        const context = await browser.newContext({ viewport: p.size, locale: 'ja-JP', reducedMotion: p.reduce ? 'reduce' : 'no-preference', ...(faces ? { faces } : {}) });
+        if (grantFile) await context.route('**/data/programs/jgrants.json', route => route.fulfill({ json: grantFile }));
+        return context;
+      };
+      for (const p of plan) {
+        const shared = p.from ? await contextFor(p) : null;
+        const label = `${p.size.width}×${p.size.height}・${p.from ? 'ホームから' : 'アドレスを開いて（書体は止まってから届く）'}・${p.reduce ? '動きを減らす設定' : 'なめらか'}`;
+        for (const k of kinds) {
+          // 1件ごとに新しいタブ（同じタブの goto は、アドレスの # だけが変わると、読み込み直さない）。アドレスを開くときは、文脈も
+          // 1件ごとに新しく（書体を止めるのは文脈ごとで、1回通すと、その文脈では止まらない）
+          const context = shared || (await contextFor(p, 'first-visit'));
+          const page = await context.newPage();
+          let fonts = null;
+          let early = null;
+          let lateFonts = false;
+          if (p.from) {
+            await page.goto(BASE + '#home');
+            await page.waitForSelector('section.view[data-view="home"]');
+            if (await page.locator('#shell.dock-open').count()) {
+              await page.click('.dock .icon-btn');
+              await page.waitForSelector('#shell:not(.dock-open)');
+            }
+            await page.waitForFunction(() => !document.querySelector('main [aria-busy="true"]'));
+            await restOf(page);
+            await page.evaluate(a => (location.hash = a), k.addr);
+          } else {
+            fonts = await holdFonts(context, page);
+            await page.goto(BASE + '#' + k.addr);
+          }
+          await page.waitForSelector(k.sel);
+          if (fonts) {
+            // 画面が書体を読みに来るのを待ち、書体の無いまま止まってから通す。届いたら（書体の決まりが入ったら）、もう一度止まるのを待つ
+            lateFonts = await fonts.asked();
+            early = await restOf(page);
+            fonts.release();
+            if (lateFonts) await page.waitForFunction(() => document.fonts.size > 0);
+          }
+          const rest = await restOf(page);
+          const r = await restAt(page, k.sel);
+          check(
+            where,
+            `${label}：${k.name}は、止まったとき決まりの位置${k.focus ? '（フォーカスもそこに）' : ''}`,
+            (!early || early.ok) && rest.ok && r.ok && (!k.focus || r.focus) && (!fonts || !F.served(BASE) || lateFonts),
+            { addr: k.addr, ...(fonts ? { lateFonts, early } : {}), rest, at: r }
+          );
+          await page.close();
+          if (!shared) await context.close();
+        }
+        if (shared) await shared.close();
+      }
     }
   }
 

@@ -70,6 +70,7 @@ import {
   type WaitBlock
 } from '../lib/search/view.ts';
 import { markTerms, tidyText } from '../lib/text.ts';
+import { fyFull } from '../lib/dates.ts';
 import { isHttps } from '../lib/updates.ts';
 import { useApp, useUi } from '../state/context.ts';
 import { routeHref } from '../state/route.ts';
@@ -432,7 +433,8 @@ function Landing(props: {
     matters: '国会の議案と、予算などの節目',
     programs: programsWhat(model.programs.length, openGrants, count.programs ?? model.programs.length + openGrants, grants),
     budget: `${model.fy.label}の${model.fy.kind}の、財源・使いみち・内訳`,
-    projects: files.index ? `行政事業レビュー（${files.index.sheetYear}年度のシート）` : '行政事業レビューの事業',
+    // シートの年度は、事業と支出先の画面の札と同じ形（「令和8年度（2026年度）のシート」：lib/dates.ts の fyFull）
+    projects: files.index ? `行政事業レビューの${fyFull(files.index.sheetYear)}のシート` : '行政事業レビューの事業',
     payees: '事業のお金を受け取った法人',
     // 狭いタイルでも「e-／Gov」「ポータ／ル」と切らず、ことばの切れ目で折り返す
     datasets: (

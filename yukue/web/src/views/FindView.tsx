@@ -14,7 +14,7 @@ import { DeadlineButton } from '../components/WatchBits.tsx';
 import { AUD, LV, PAGE_SIZE, type AudId } from '../content.ts';
 import { dataName } from '../lib/about.ts';
 import { grantProgram } from '../lib/callProgram.ts';
-import { dateTimeLabel, untilLabel } from '../lib/dates.ts';
+import { collectedText, untilLabel } from '../lib/dates.ts';
 import { askFields, levelCounts, orderMatches, programsFor } from '../lib/find.ts';
 import { fmtYen } from '../lib/format.ts';
 import { useMediaQuery } from '../lib/hooks.ts';
@@ -268,7 +268,8 @@ function JGrantList() {
   const pointed = argId ? (file.items.find(g => g.id === argId && isListedGrant(g, today)) ?? null) : null;
   // Jグランツに受付中として載っている、採択のあとの手続き・練習用の窓口（締切を過ぎていないもの）。一覧には並べず、除いたことを数で言う
   const procedures = useMemo(() => jgrantProcedureCount(file.items, today), [file.items, today]);
-  const asOf = dateTimeLabel(file.generatedAt);
+  // 集めた日時と、その古さ（どの画面でも同じ形：lib/dates.ts の collectedText）
+  const asOf = collectedText(file.generatedAt, today);
   const state = jgrantsState(file, fileStatus(model.data, 'jgrants'), open.length);
 
   if (state.kind === 'missing' || state.kind === 'waiting') {
@@ -301,8 +302,8 @@ function JGrantList() {
       <div className="fd-jg-none">
         <p className="empty">
           {state.kind === 'empty'
-            ? `Jグランツから集めた補助金は、0件でした${asOf ? `（${asOf} 時点）` : ''}。`
-            : `Jグランツから集めた補助金${state.total.toLocaleString('ja-JP')}件のうち、いま受付中のものはありません${asOf ? `（${asOf} 時点）` : ''}。`}
+            ? `Jグランツから集めた補助金は、0件でした。${asOf ? `集めた日時は${asOf}です。` : ''}`
+            : `Jグランツから集めた補助金${state.total.toLocaleString('ja-JP')}件のうち、いま受付中のものはありません。${asOf ? `集めた日時は${asOf}です。` : ''}`}
         </p>
         <OfficialLink link={JG_SOURCE} />
       </div>

@@ -1,12 +1,14 @@
 import { readdirSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import { AI_MADE } from '../lib/aiMark.ts';
-import { AI_MARK, updateStage, type RowStage } from '../lib/updates.ts';
+import { AI_MARK, updateStage, type RowStage, type Twin } from '../lib/updates.ts';
 import { CutPast } from './FindBits.tsx';
-import { AiAfter, AiHelp, AiTag, KeepDates, StageDots, StageLine, StageMark, stoppedStep, UNDATED_MARK } from './UpdateBits.tsx';
+import { update } from '../test/fixtures.ts';
+import { AiAfter, AiHelp, AiTag, KeepDates, StageDots, StageLine, StageMark, stepForm, stoppedStep, TwinLine, UNDATED_MARK, UNRECORDED_MARK, unrecordedNote } from './UpdateBits.tsx';
 
 /** 札を［札］に置きかえた、行の文（札がどの文字のあとに来るか） */
 const lineOf = (text: string, ai?: string | null): string =>
@@ -67,10 +69,16 @@ describe('行の中の短いかっこ書きと日付と年度と残りの日数�
   const html = (text: string): string => renderToStaticMarkup(createElement(KeepDates, { text }));
 
   it('短いかっこ書き・日付（年のあるものも）・和暦の年度・「あとN日」だけを、折らない囲みに入れる。文の字は変えない', () => {
-    const t = '公募中（12月15日まで）・事業支援計画書（様式4）の発行依頼は12月4日まで（あと1日）';
+    const t = '公募中・12月15日（火）まで・事業支援計画書（様式4）の発行依頼は12月4日（金）まで（あと1日）';
     expect(html(t)).toBe(
-      '公募中<span class="up-nw">（12月15日まで）</span>・事業支援計画書<span class="up-nw">（様式4）</span>の発行依頼は<span class="up-nw">12月4日</span>まで<span class="up-nw">（あと1日）</span>'
+      '公募中・<span class="up-nw">12月15日（火）</span>まで・事業支援計画書<span class="up-nw">（様式4）</span>の発行依頼は<span class="up-nw">12月4日（金）</span>まで<span class="up-nw">（あと1日）</span>'
     );
+    // 決まりの形（docs/dates.md）：日付は曜日ごと、時刻は日のすぐあとに続けて、西暦を添えた年度はかっこごと、締切の「あとN日」も、折らない
+    expect(html('締切 12月21日（月）・あと16日')).toBe('締切 <span class="up-nw">12月21日（月）</span>・<span class="up-nw">あと16日</span>');
+    expect(html('更新 12月5日（土）7:05（3日前）')).toBe('更新 <span class="up-nw">12月5日（土）7:05</span><span class="up-nw">（3日前）</span>');
+    expect(html('締切の2026年12月15日（火）17時を過ぎました')).toBe('締切の<span class="up-nw">2026年12月15日（火）17時</span>を過ぎました');
+    expect(html('令和8年度（2026年度）のシート')).toBe('<span class="up-nw">令和8年度（2026年度）</span>のシート');
+    expect(html('平成29年度から')).toBe('<span class="up-nw">平成29年度</span>から');
     expect(html('締切は2027年1月8日')).toBe('締切は<span class="up-nw">2027年1月8日</span>');
     expect(html('12.15 火 ・ 締切')).toBe('12.15 火 ・ 締切');
     expect(html('次の節目 ・ 令和8年度 第2次補正予算')).toBe('次の節目 ・ <span class="up-nw">令和8年度</span> 第2次補正予算');
@@ -91,8 +99,8 @@ describe('手順の期限を過ぎたことの1文（FindBits.tsx の CutPast。
 
   it('日付と短いかっこ書きは、狭い画面でも途中で折らない（KeepDates と同じ囲み）。文の字は変えない', () => {
     const html = renderToStaticMarkup(createElement(CutPast, { p, today: '2026-12-05' }));
-    expect(html).toContain('<b>事業支援計画書<span class="up-nw">（様式4）</span>の発行依頼は<span class="up-nw">12月4日</span>で締め切られました。</b>');
-    expect(html.replace(/<[^>]+>/g, '')).toBe('事業支援計画書（様式4）の発行依頼は12月4日で締め切られました。すでに依頼した人だけが申請できます。');
+    expect(html).toContain('<b>事業支援計画書<span class="up-nw">（様式4）</span>の発行依頼は<span class="up-nw">12月4日（金）</span>で締め切られました。</b>');
+    expect(html.replace(/<[^>]+>/g, '')).toBe('事業支援計画書（様式4）の発行依頼は12月4日（金）で締め切られました。すでに依頼した人だけが申請できます。');
   });
 
   it('期限の前は、何も出さない', () => {
@@ -114,12 +122,17 @@ describe('審議が止まった案件の、止まった段階より先の段階�
     { stage: { steps: LAW, index: 2, label: '参議院で審議中' } },
     { steps: LAW, cur: 2, events: [{ date: '2026-11-11', at: 2, text: '提出' }, { date: '2026-12-01', at: 2, text: '衆議院で可決' }] }
   );
-  /** 段階の線の li の class と、li の中の読み上げの一言 */
+  /** 段階の線の li の class と、li の中の読み上げの一言（記録なしの段階には、見える「記録なし」のことばも：nr） */
   const trackOf = (steps: readonly string[], st: RowStage) =>
     [...renderToStaticMarkup(createElement(StageLine, { steps, st })).matchAll(/<li( class="([^"]*)")?[^>]*>(.*?)<\/li>/g)].map(m => ({
       cls: m[2] ?? '',
-      sr: [...(m[3] ?? '').matchAll(/<span class="sr">([^<]*)<\/span>/g)].map(x => x[1]).join('')
+      sr: [...(m[3] ?? '').matchAll(/<span class="sr">([^<]*)<\/span>/g)].map(x => x[1]).join(''),
+      ...(/<span class="tk-d tk-unrec">/.test(m[3] ?? '') ? { nr: /<span class="tk-d tk-unrec">([^<]*)<\/span>/.exec(m[3] ?? '')![1] } : {})
     }));
+  /** 記録の無い前の段階（済みの形にしない。見える「記録なし」のことば） */
+  const NR = { cls: 'unrec', sr: '', nr: UNRECORDED_MARK };
+  /** 案件の出来事から引いた、段階ごとの記録の有無（国会審議の段階にだけ、出来事がある） */
+  const ONLY_DIET = [false, false, true, false, false, false];
   /** 行の段階の点の class と、点の並びの読み上げ */
   const dotsOf = (st: RowStage) => {
     const html = renderToStaticMarkup(createElement(StageDots, { st }));
@@ -135,10 +148,10 @@ describe('審議が止まった案件の、止まった段階より先の段階�
   });
 
   it('政策の動きの段階の線（StageLine）：止まった動きは、止まった段階より先の段階が stp で、ウォッチの案件の段階の線と同じ読み上げの一言', () => {
-    expect(stopped).toEqual({ n: 6, reached: 2, at: 2, word: '参議院で否決', stopped: true });
+    expect(stopped).toEqual({ n: 6, reached: 2, at: 2, word: '参議院で否決', stopped: true, recorded: ONLY_DIET });
     expect(trackOf(LAW, stopped!)).toEqual([
-      { cls: 'done', sr: '' },
-      { cls: 'done', sr: '' },
+      NR,
+      NR,
       { cls: 'now', sr: '' },
       { cls: 'stp', sr: SR },
       { cls: 'stp', sr: SR },
@@ -147,24 +160,27 @@ describe('審議が止まった案件の、止まった段階より先の段階�
   });
 
   it('行の段階の点（StageDots）：止まった動きは、止まった段階より先の点が stp（前の点とつなぐ線が無い）。点の並びの読み上げは段階の位置のまま', () => {
-    expect(dotsOf(stopped!)).toEqual({ cls: ['on', 'on', 'cur', 'stp', 'stp', 'stp'], sr: '（6段階のうち3段階め）' });
+    expect(dotsOf(stopped!)).toEqual({ cls: ['unrec', 'unrec', 'cur', 'stp', 'stp', 'stp'], sr: '（6段階のうち3段階め。前の段階の記録はありません）' });
   });
 
-  it('動いている法案の段階の線と点は、これまでと同じ（stp も、止まったことの読み上げも無い）', () => {
-    expect(moving).toEqual({ n: 6, reached: 2, at: 2, word: '参議院で審議中' });
+  it('動いている法案の段階の線と点は、これまでと同じ（stp も、止まったことの読み上げも無い。記録の無い前の段階は記録なし）', () => {
+    expect(moving).toEqual({ n: 6, reached: 2, at: 2, word: '参議院で審議中', recorded: ONLY_DIET });
     expect(trackOf(LAW, moving!)).toEqual([
-      { cls: 'done', sr: '' },
-      { cls: 'done', sr: '' },
+      NR,
+      NR,
       { cls: 'now', sr: '' },
       { cls: '', sr: '' },
       { cls: '', sr: '' },
       { cls: '', sr: '' }
     ]);
-    expect(dotsOf(moving!)).toEqual({ cls: ['on', 'on', 'cur', '', '', ''], sr: '（6段階のうち3段階め）' });
-    // 進めている段階のある動きも、これまでどおり（半分の塗りの点と点線）
+    expect(dotsOf(moving!)).toEqual({ cls: ['unrec', 'unrec', 'cur', '', '', ''], sr: '（6段階のうち3段階め。前の段階の記録はありません）' });
+    // 進めている段階のある動きも、これまでどおり（半分の塗りの点と点線）。着いた段階は、記録があれば済み、無ければ記録なし
     const going: RowStage = { n: 4, reached: 0, at: 1, word: '政府案を編成中' };
-    expect(trackOf(['概算要求', '政府案', '国会審議', '成立'], going).map(x => x.cls)).toEqual(['done', 'now go', '', '']);
-    expect(dotsOf(going).cls).toEqual(['on', 'go', '', '']);
+    expect(trackOf(['概算要求', '政府案', '国会審議', '成立'], going).map(x => x.cls)).toEqual(['unrec', 'now go', '', '']);
+    expect(dotsOf(going).cls).toEqual(['unrec', 'go', '', '']);
+    const goingRecorded: RowStage = { ...going, recorded: [true, true, false, false] };
+    expect(trackOf(['概算要求', '政府案', '国会審議', '成立'], goingRecorded).map(x => x.cls)).toEqual(['done', 'now go', '', '']);
+    expect(dotsOf(goingRecorded)).toEqual({ cls: ['on', 'go', '', ''], sr: '（4段階のうち2段階めへ進めているところ）' });
   });
 
   it('止まった形の決まりは、styles.css の .life の決まりに1つ（段階の線と行の点で同じ。前の線を引かない）。点を点線の輪にする決まりは、どこにも無い', () => {
@@ -179,14 +195,102 @@ describe('審議が止まった案件の、止まった段階より先の段階�
   });
 });
 
+describe('記録の無い前の段階（stepForm の nr）：済みの形は、日付のある記録がある段階だけ', () => {
+  const LAW = ['検討', '閣議決定', '国会審議', '成立', '公布', '施行'];
+  const formsOf = (st: RowStage): string[] => LAW.map((_, i) => stepForm(st, i));
+
+  it('いまの段階より前は、記録があれば済み（done）、無ければ記録なし（nr）。いまの段階の形は、記録の有無で変わらない。先の段階は空', () => {
+    const st: RowStage = { n: 6, reached: 3, at: 3, word: '成立', recorded: [false, true, true, false, false, false] };
+    expect(formsOf(st)).toEqual(['nr', 'done', 'done', 'now', '', '']);
+    expect(formsOf({ ...st, recorded: [true, true, true, true, false, false] })).toEqual(['done', 'done', 'done', 'now', '', '']);
+  });
+
+  it('記録の有無を持たない段階（発表1件の動き）は、前の段階がどれも記録なし。済みの形（done）は出さない', () => {
+    expect(formsOf({ n: 6, reached: 3, at: 3, word: '成立' })).toEqual(['nr', 'nr', 'nr', 'now', '', '']);
+    expect(formsOf({ n: 6, reached: 0, at: 0, word: '検討' })).toEqual(['now', '', '', '', '', '']);
+  });
+
+  it('止まった段階より先は、これまでどおり止まった形（stp）', () => {
+    expect(formsOf({ n: 6, reached: 2, at: 2, word: '参議院で否決', stopped: true, recorded: [true, false, true, false, false, false] })).toEqual(['done', 'nr', 'now', 'stp', 'stp', 'stp']);
+  });
+
+  it('行の段階の点の読み上げに添える一言：前の段階がどれも記録なしなら「前の段階の記録はありません」、一部なら段階の数。記録なしが無ければ空', () => {
+    expect(unrecordedNote({ reached: 3, at: 3 })).toBe('前の段階の記録はありません');
+    expect(unrecordedNote({ reached: 3, at: 3, recorded: [false, true, true, true] })).toBe('前の段階のうち1段階は、記録がありません');
+    expect(unrecordedNote({ reached: 3, at: 3, recorded: [true, true, true, false] })).toBe('');
+    expect(unrecordedNote({ reached: 0, at: 0 })).toBe('');
+  });
+
+  it('段階の線の記録なしの段階には、見える「記録なし」のことば。済みの段階には出さない', () => {
+    const html = renderToStaticMarkup(createElement(StageLine, { steps: LAW, st: { n: 6, reached: 2, at: 2, word: '国会審議', recorded: [true, false, true, false, false, false] } }));
+    const lis = [...html.matchAll(/<li[^>]*>(.*?)<\/li>/g)].map(m => m[1]!.replace(/<[^>]+>/g, ''));
+    expect(lis.slice(0, 3)).toEqual(['検討', `閣議決定${UNRECORDED_MARK}`, '国会審議']);
+    expect(UNRECORDED_MARK).toBe('記録なし');
+  });
+
+  it('記録なしの形の決まり（styles/updates.css）：点線の輪で、済みの塗りの点とは別の形。ハイコントラスト表示でも枠の色を CanvasText に', () => {
+    const css = readFileSync(fileURLToPath(new URL('../styles/updates.css', import.meta.url)), 'utf8');
+    expect(css).toMatch(/\.sg-d i\.unrec\{[^}]*border-style:dashed/);
+    expect(css).toMatch(/\.life li\.unrec::after\{[^}]*border-style:dashed/);
+    const forced = css.slice(css.indexOf('@media (forced-colors: active)'));
+    expect(forced).toMatch(/\.sg-d i\.unrec,\.life li\.unrec::after\{border-color:CanvasText\}/);
+  });
+
+  it('記録なしの段階の class は、ほかの部品の class と重ならない（重なると、その部品の形が点に付く：「0件」の欄の .nr は display:grid と上下の余白）', () => {
+    // 記録なしの段階の、行の点・段階の線の li・見える「記録なし」の class を、描いたものから引く
+    const st: RowStage = { n: 3, reached: 2, at: 2, word: '成立', recorded: [false, true, false] };
+    const dot = /<i [^>]*class="([^"]*)"/.exec(renderToStaticMarkup(createElement(StageDots, { st })))?.[1] ?? '';
+    const line = renderToStaticMarkup(createElement(StageLine, { steps: ['国会審議', '可決', '成立'], st }));
+    const li = /<li class="([^"]*)"/.exec(line)?.[1] ?? '';
+    const mark = (new RegExp(`<span class="tk-d ([^"]*)">${UNRECORDED_MARK}</span>`).exec(line)?.[1]) ?? '';
+    expect([dot, li, mark].every(Boolean)).toBe(true);
+    // どのスタイルシートでも、これらの class は、段階の点（.sg-d i）・段階の線（.life li と .life の中の「記録なし」）にだけ使う
+    const dir = fileURLToPath(new URL('../', import.meta.url));
+    const sheets = [join(dir, 'styles.css'), ...readdirSync(join(dir, 'styles')).filter(f => f.endsWith('.css')).map(f => join(dir, 'styles', f))];
+    const allowed = new Map<string, string[]>();
+    for (const [c, at] of [[dot, '.sg-d i'], [li, '.life li'], [mark, '.life ']] as const) allowed.set(c, [...(allowed.get(c) ?? []), at]);
+    const stray: string[] = [];
+    for (const file of sheets) {
+      const css = readFileSync(file, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+      for (const [cls, ats] of allowed) {
+        for (const m of css.matchAll(new RegExp(`\\.${cls}(?![\\w-])`, 'g'))) {
+          const k = m.index ?? 0;
+          if (!ats.some(at => css.slice(k - at.length, k) === at)) stray.push(`${file.slice(dir.length)}: ${css.slice(Math.max(0, k - 20), k + cls.length + 1)}`);
+        }
+      }
+    }
+    expect(stray).toEqual([]);
+  });
+});
+
 describe('いまの段階の日付が記録に無い段階の印（StageMark の undated）', () => {
   /** 段階の印の文（タグを除いたもの） */
   const textOf = (st: RowStage): string => renderToStaticMarkup(createElement(StageMark, { st })).replace(/<[^>]+>/g, '');
 
   it('点のあとに「日付は未記録」を添える（行の日付・一覧の日の見出しを、この段階の日と読ませない）。日付のある段階には添えない', () => {
     expect(UNDATED_MARK).toBe('日付は未記録');
-    expect(textOf({ n: 4, reached: 1, at: 1, word: '成立', undated: true })).toBe('成立（4段階のうち2段階め）日付は未記録');
-    expect(textOf({ n: 4, reached: 1, at: 1, word: '成立' })).toBe('成立（4段階のうち2段階め）');
-    expect(textOf({ n: 4, reached: 1, at: 1, word: '成立', undated: false })).toBe('成立（4段階のうち2段階め）');
+    // 前の段階（国会審議）には記録がある（記録の無い前の段階の読み上げの一言は、別の確かめ：stepForm の nr）
+    const r = [true, false, false, false];
+    expect(textOf({ n: 4, reached: 1, at: 1, word: '成立', undated: true, recorded: r })).toBe('成立（4段階のうち2段階め）日付は未記録');
+    expect(textOf({ n: 4, reached: 1, at: 1, word: '成立', recorded: r })).toBe('成立（4段階のうち2段階め）');
+    expect(textOf({ n: 4, reached: 1, at: 1, word: '成立', undated: false, recorded: r })).toBe('成立（4段階のうち2段階め）');
+    expect(textOf({ n: 4, reached: 1, at: 1, word: '成立', undated: true })).toBe('成立（4段階のうち2段階め。前の段階の記録はありません）日付は未記録');
+  });
+});
+
+describe('同じ件の知らせへの1行（TwinLine）', () => {
+  const twin: Twin = { item: update({ id: 'pubcomment:145210813', title: '「電気通信事業法第27条の3等の運用に関するガイドライン」の改正案に対する意見募集' }), source: 'e-Gov パブリック・コメント' };
+  const textOf = (t: Twin, borrowed: boolean) => renderToStaticMarkup(createElement(TwinLine, { twin: t, borrowed }));
+
+  it('相手の題は、相手の動きの番地へのリンク。締切を借りたときは、その締切が相手の記録であることを言う', () => {
+    const html = textOf(twin, true);
+    expect(html).toContain('<a class="lnk" href="#updates/pubcomment%3A145210813">');
+    expect(html.replace(/<[^>]+>/g, '')).toBe(`締切の日は、同じ件を知らせているe-Gov パブリック・コメントの記録です。${twin.item.title}`);
+    expect(textOf(twin, false).replace(/<[^>]+>/g, '')).toBe(`同じ件を、e-Gov パブリック・コメントでも知らせています。${twin.item.title}`);
+  });
+
+  it('相手の題をAIが書いていれば、題のリンクのあとに札（札の説明へのリンク）', () => {
+    const html = textOf({ ...twin, item: { ...twin.item, enriched: 'ai' } }, false);
+    expect(html).toMatch(/<\/a><a class="up-ai up-ai-l" href="#about\/about-rules"/);
   });
 });

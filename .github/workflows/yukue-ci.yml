@@ -180,6 +180,11 @@ jobs:
       - name: Check the money-flow view
         run: npm run browser-check-flow
 
+      # 日付・締切・年度・集めた日時の書き方が、どの画面でも決まり（yukue/docs/dates.md）どおりか。ホームは、時計を3日・40日先へ
+      # 動かしても、データの古さを最初の画面に出しているかを見る（yukue/web/scripts/browser-check-dates.cjs）
+      - name: Check the date forms on every view
+        run: npm run browser-check-dates
+
       # 「AIに聞く」と「AIとつなぐ」：にせのAIサーバーと、キーのない本物のサーバーを自分で立てて確かめる
       # （4351・4352）。3通りのビルドを自分で作るので、ほかの確かめのあとに置く。外へは通信しない。
       - name: Check the chat and the connector page

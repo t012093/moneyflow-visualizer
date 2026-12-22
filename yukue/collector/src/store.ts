@@ -7,7 +7,7 @@ import { STOPPED } from './derive/matters.ts';
 import { rederiveGrantItem } from './sources/jgrants.ts';
 import { rederiveKakugiItem } from './sources/kakugi.ts';
 import { rederiveCaseItem } from './sources/pubcomment.ts';
-import { billEventsAgain, billStageAgain, billSummaryAgain } from './sources/shugiin.ts';
+import { billEventsAgain, billStageAgain, billStepsOf, billSummaryAgain } from './sources/shugiin.ts';
 import { siteOf } from './sources/official.ts';
 import { classifyFor, type ClassifyDef, type KnownFailure } from './sources/rss.ts';
 import type { CollectorState } from './sources/types.ts';
@@ -47,7 +47,7 @@ export function saveState(dataDir: string, state: CollectorState, now: Date): vo
   writeJson(join(dataDir, 'state/gian.json'), sortKeys(state.gian));
 }
 
-const byNewest = (a: UpdateItem, b: UpdateItem) => b.date.localeCompare(a.date) || b.importance - a.importance || a.id.localeCompare(b.id);
+export const byNewest = (a: UpdateItem, b: UpdateItem) => b.date.localeCompare(a.date) || b.importance - a.importance || a.id.localeCompare(b.id);
 
 /**
  * 段階や題が変わったか。変わっていれば、AIが整えた文も作り直しの対象にし、AIによる整形を試した印（enrichChecked）も外す。
@@ -117,7 +117,7 @@ export function carryDerived(old: UpdateItem, next: UpdateItem): UpdateItem {
 /**
  * 国会の議案の項目にまとめた、閣議の案件のリンク（mergeUpdates が足す「首相官邸 閣議案件」）を、集め直した項目に引き継ぐ。
  * まとめた閣議の案件そのものは一覧から外しているので、引き継がないと、議案の経過を読み直したときにリンクが消える
- * （成立した法案は、成立させた議決と公布を記録するまで（45日まで）、実行のたびに経過を読み直す：sources/shugiin.ts の followUpBills）。
+ * （成立した法案は、成立させた議決と公布を記録するまで（45日まで）、経過を読み直しつづける：sources/shugiin.ts の followUpBills）。
  * 議案が自分で持つリンク（経過と本文）は、どれも最初のリンクと同じサイト（衆議院：shugiin.go.jp。ホストが www. から変わっても同じサイト）にあるので、
  * ほかのサイトを指すリンクだけを引き継ぐ（経過のページが別のホストに移っても、前の経過のページのリンクを引き継がないように）
  */
@@ -235,7 +235,8 @@ export function mergeUpdates(prev: UpdateItem[], curated: UpdateItem[], incoming
   // 法案は、ほかの法案と同じに一覧に並ぶ）
   const hiddenByUrl = billsByUrl(shadowed.map(s => s.bill));
   const hands = curated.map(c => liveHand(c, billOfHand(c, hiddenByUrl)));
-  const items = [...hands, ...rest.slice(0, LATEST_LIMIT)].sort(byNewest);
+  // 同じ件の知らせ（別々の情報源が出した、同じ件の項目）には、たがいの一次情報のリンクを加える（linkTwins。どちらも一覧に残す）
+  const items = [...hands, ...linkTwins(rest.slice(0, LATEST_LIMIT)).items].sort(byNewest);
   const kept = new Set(items.map(i => i.id));
   return { items, touched: touched.filter(t => kept.has(t.id)), addedIds: addedIds.filter(id => kept.has(id)), shadowed };
 }
@@ -307,12 +308,17 @@ export function sameDecision(a: UpdateItem, b: UpdateItem): boolean {
 
 /** small の2文字の組の4分の3より多くが big に入っているか。small が短すぎる（組が6つに満たない）ときは、入っているとは見ない */
 export function within(small: string, big: string): boolean {
+  return share(small, big) > 0.75;
+}
+
+/** small の2文字の組のうち、big に入っているものの割合。small が短すぎる（組が6つに満たない）ときは 0 */
+function share(small: string, big: string): number {
   const x = pairs(small);
   const y = pairs(big);
   let n = 0;
   let both = 0;
   for (const [k, c] of x) { n += c; both += Math.min(c, y.get(k) ?? 0); }
-  return n >= 6 && both / n > 0.75;
+  return n >= 6 ? both / n : 0;
 }
 
 /** 2つの題が、ほとんど同じか（2文字の組の4分の3より多くが重なる）。短すぎる題は、同じ文字の並びのときだけ */
@@ -329,6 +335,117 @@ export function alike(a: string, b: string): boolean {
 }
 
 /**
+ * 同じ件の知らせ（twin）：別々の情報源が、同じ件を別々の項目として出したもの。どちらの項目も一覧に残し（どちらの番地も開ける）、
+ * それぞれのリンクの終わりに、相手の一次情報のリンクを、この印を名前の終わりに付けて加える（linkTwins）。画面は、この印のリンクから、
+ * 相手の項目のカードへつなぎ、相手が記録している締切を見せる
+ */
+export const TWIN_MARK = '（同じ件の知らせ）';
+
+/** 同じ件の知らせとして組にしてよい、日付の離れ（日）。府省が自分のページに出した翌日に、e-Gov やJグランツに載ることがある */
+const TWIN_DAYS = 3;
+
+/** 項目のいまの段階の名前（段階の並びの中の名前）。段階が無ければ null */
+const stepOf = (i: UpdateItem): string | null => i.stage?.steps[i.stage.index] ?? null;
+
+/** 2つの日付（YYYY-MM-DD）の離れ（日） */
+const daysApart = (a: string, b: string): number => Math.abs(Date.parse(`${a}T00:00:00Z`) - Date.parse(`${b}T00:00:00Z`)) / 86_400_000;
+
+/** 府省の名前の、省・庁を除いた部分（閣議の案件の担当は「…・農林水産・国土交通省」のように並べて書く） */
+const ministryBase = (m: string): string => m.trim().replace(/[省庁]$/, '');
+
+/** 公募の回（「三次公募」「4次公募」「第5次公募」）。書いていなければ null */
+function roundOf(title: string): number | null {
+  const m = /(?:第)?([0-9０-９]+|[一二三四五六七八九十]+)次(?:公募|募集)/.exec(title);
+  if (!m) return null;
+  const k = m[1]!.normalize('NFKC');
+  if (/^\d+$/.test(k)) return Number(k);
+  const n = '一二三四五六七八九'.indexOf(k) + 1;
+  return k === '十' ? 10 : n > 0 && k.length === 1 ? n : null;
+}
+
+/** 同じ件の知らせの組の種類と、組にしてよいか */
+type TwinKind = 'pubcomment' | 'jgrants' | 'kakugi';
+
+/** 集めた先の一覧（e-Gov・Jグランツ・閣議案件）。府省の発表とだけ組にする（同じ一覧どうしは組にしない） */
+const LISTS = new Set<string>(['pubcomment', 'jgrants', 'kakugi']);
+
+/**
+ * a（集めた先の一覧の項目）と b（府省が自分のページで出した項目）が、同じ件の知らせか。どれも、段階があれば同じ段階の名前であること
+ * （ちがう段階の知らせ：意見募集と、その結果の公表は、別の件）と、法律・税でないこと（題がよく似た別々の法律がある）。
+ * - e-Gov の意見募集：同じ府省（担当の名前が同じ）、日付の離れが3日まで、どちらも意見募集の段階、題がほとんど同じか、一方の題の
+ *   2文字の組の9割より多くが、もう一方の題に入っている
+ * - Jグランツの公募：どちらも公募の段階の補助金、日付の離れが3日まで、Jグランツの題（【】・＜＞の中を除く）の2文字の組の4分の3より多くが、
+ *   府省の題に入っている。どちらにも公募の回（「三次公募」）が書いてあれば、同じ回（Jグランツの項目には担当の府省が無いので、府省は比べない）
+ * - 閣議の案件：同じ日、府省が閣議の案件の担当に入っている、一方の題（かっこの中を除く）の2文字の組の4分の3より多くが、もう一方の題に入っている
+ */
+function twinKind(a: UpdateItem, b: UpdateItem): TwinKind | null {
+  if (!LISTS.has(a.sourceId) || LISTS.has(b.sourceId) || b.sourceId === 'curated' || b.sourceId === 'shugiin') return null;
+  if ([a, b].some(i => i.noise || i.type === 'law' || i.type === 'tax')) return null;
+  if (stepOf(a) !== stepOf(b)) return null;
+  const [ta, tb] = [official(a), official(b)];
+  const bare = (t: string) => t.normalize('NFKC').replace(/\([^()]*\)/g, '');
+  if (a.sourceId === 'pubcomment') {
+    if (a.ministry !== b.ministry || stepOf(a) !== '意見募集' || daysApart(a.date, b.date) > TWIN_DAYS) return null;
+    return alike(ta, tb) || share(ta, tb) > 0.9 || share(tb, ta) > 0.9 ? 'pubcomment' : null;
+  }
+  if (a.sourceId === 'jgrants') {
+    if (a.type !== 'grant' || b.type !== 'grant' || stepOf(a) !== '公募中' || daysApart(a.date, b.date) > TWIN_DAYS) return null;
+    const [ra, rb] = [roundOf(ta), roundOf(tb)];
+    if (ra !== null && rb !== null && ra !== rb) return null;
+    return within(ta.replace(/【[^】]*】|＜[^＞]*＞|<[^>]*>/g, ''), tb) ? 'jgrants' : null;
+  }
+  if (a.date !== b.date || !a.ministry.split('・').map(ministryBase).includes(ministryBase(b.ministry))) return null;
+  return within(bare(tb), ta) || within(bare(ta), tb) ? 'kakugi' : null;
+}
+
+/**
+ * 一覧の中の、同じ件の知らせの組（twinKind）。どちらの項目も、組になりうる相手が1つだけのときに限る
+ * （同じ題の意見募集を2つの府省が別々に出したときなど、相手が2つ以上あれば、どれとも組にしない。ちがう件を組にするよりは、組にしない）
+ */
+export function twinPairs(items: readonly UpdateItem[]): [UpdateItem, UpdateItem][] {
+  const lists = items.filter(i => LISTS.has(i.sourceId));
+  const others = items.filter(i => !LISTS.has(i.sourceId));
+  const found: [UpdateItem, UpdateItem][] = [];
+  const count = new Map<string, number>();
+  for (const a of lists) {
+    for (const b of others) {
+      if (!twinKind(a, b)) continue;
+      found.push([a, b]);
+      count.set(a.id, (count.get(a.id) ?? 0) + 1);
+      count.set(b.id, (count.get(b.id) ?? 0) + 1);
+    }
+  }
+  return found.filter(([a, b]) => count.get(a.id) === 1 && count.get(b.id) === 1);
+}
+
+/**
+ * 同じ件の知らせの組（twinPairs）の、それぞれの項目のリンクの終わりに、相手の一次情報のリンク（相手の最初のリンク。名前の終わりに TWIN_MARK）を加える。
+ * 前に加えた印のリンクのうち、いまの組に無いものは外す（決まりを直して組でなくなったもの）。changed は、リンクが変わった項目
+ */
+export function linkTwins(items: readonly UpdateItem[]): { items: UpdateItem[]; changed: UpdateItem[] } {
+  const twin = new Map<string, UpdateItem>();
+  for (const [a, b] of twinPairs(items)) {
+    twin.set(a.id, b);
+    twin.set(b.id, a);
+  }
+  const changed: UpdateItem[] = [];
+  const out = items.map(i => {
+    const own = i.links.filter(l => !l.name.endsWith(TWIN_MARK));
+    const t = twin.get(i.id)?.links[0];
+    const links = t && !own.some(l => l.url === t.url) ? [...own, { name: `${t.name}${TWIN_MARK}`, url: t.url }] : own;
+    if (JSON.stringify(links) === JSON.stringify(i.links)) return i;
+    const next = { ...i, links };
+    changed.push(next);
+    return next;
+  });
+  return { items: out, changed };
+}
+
+/** 2つの項目が、同じ件の知らせとして、たがいにリンクを持っているか（linkTwins） */
+const twins = (a: UpdateItem, b: UpdateItem): boolean =>
+  a.links.some(l => l.name.endsWith(TWIN_MARK) && l.url === b.links[0]?.url) || b.links.some(l => l.name.endsWith(TWIN_MARK) && l.url === a.links[0]?.url);
+
+/**
  * 「きょうの国の動き」の3件。直近3日のうち、重要度の高いものから選ぶ。3件は別々のことにする（sameNotice・sameDecision）。
  * 人が書いた当日分のまとめがあるときは、上書きしない。
  */
@@ -340,12 +457,12 @@ export function buildBriefing(items: UpdateItem[], prev: Briefing | null, now: D
   const ranked = items
     .filter(i => !i.noise && i.importance >= 45 && i.date <= today && i.date >= from)
     .sort((a, b) => b.importance - a.importance || b.date.localeCompare(a.date));
-  // 同じ知らせの、相手や様式だけがちがうもの（題がほとんど同じ）と、閣議の案件と同じ件の府省の発表は、1つだけにする。
+  // 同じ知らせの、相手や様式だけがちがうもの（題がほとんど同じ）と、閣議の案件と同じ件の府省の発表と、同じ件の知らせ（linkTwins）は、1つだけにする。
   // 3件は、別々のことにする。外したものと同じ件のものも外す（閣議の2つの報告のうち外したほうの、府省の発表など）
   const covered: UpdateItem[] = [];
   for (const i of ranked) {
     if (top.length === 3) break;
-    if (!covered.some(t => sameNotice(t, i) || sameDecision(t, i))) top.push(i);
+    if (!covered.some(t => sameNotice(t, i) || sameDecision(t, i) || twins(t, i))) top.push(i);
     covered.push(i);
   }
   return {
@@ -487,8 +604,9 @@ function rederiveBillItem(given: UpdateItem): UpdateItem {
  * 国会の議案は、説明をいまの書き方にし、成立・公布したものの題を直す。人やAIが整えたものは触らない。
  * changed は作り直して中身が変わったもの、removed は一覧から外したもの。
  */
-export function reclassify(items: UpdateItem[], defs: Map<string, ClassifyDef>): { items: UpdateItem[]; changed: UpdateItem[]; removed: UpdateItem[] } {
-  const changed: UpdateItem[] = [];
+export function reclassify(items: UpdateItem[], defs: Map<string, ClassifyDef>, opts: { twins?: boolean } = {}): { items: UpdateItem[]; changed: UpdateItem[]; removed: UpdateItem[] } {
+  // 変わった項目は、id ではなく一覧の中の位置で覚える（同じ id の項目が2つ渡されても、変わったほうだけを返す）
+  const changedAt = new Set<number>();
   const removed: UpdateItem[] = [];
   const out: UpdateItem[] = [];
   for (const item of items) {
@@ -497,10 +615,14 @@ export function reclassify(items: UpdateItem[], defs: Map<string, ClassifyDef>):
     if (made === item || JSON.stringify(made) === JSON.stringify(item)) { out.push(item); continue; }
     // 題か段階が変わったら、AIによる整形を試した印は外す（集め直したときと同じ。mergeUpdates）
     const next = made.enrichChecked && titleOrStageChanged(item, made) ? withoutEnrichChecked(made) : made;
-    changed.push(next);
+    changedAt.add(out.length);
     out.push(next);
   }
-  return { items: out, changed, removed };
+  // 同じ件の知らせのリンクも、いまの決まりで付け直す（linkTwins。一覧の全体を見て決めるので、月ごとの保管用ファイルでは付け直さない：reclassifyArchive）
+  if (opts.twins === false) return { items: out, changed: out.filter((_, k) => changedAt.has(k)), removed };
+  // linkTwins は一覧の順と長さを保ち、リンクを付け直さなかった項目はそのまま返す
+  const linked = linkTwins(out);
+  return { items: linked.items, changed: linked.items.filter((i, k) => changedAt.has(k) || i !== out[k]), removed };
 }
 
 function again(item: UpdateItem, defs: Map<string, ClassifyDef>): UpdateItem | null {
@@ -845,14 +967,20 @@ export function reclassifyHiddenBills(dataDir: string, defs: Map<string, Classif
  * 議案の記録（state/gian.json）の経過の出来事の、成立の印（「…し、成立」）を、いまの決まりに付け直す（reclassify コマンドと collect。
  * 通信はしない：sources/shugiin.ts の billEventsAgain）。一覧は「成立」でも、成立させた議決の日を経過のページから読めなかった法案の、
  * 前の決まりで最後の議決に付けた印を外す（「衆議院で可決し、成立」のあとに、参議院の委員会への付託がある）。
+ * 出来事の段階の番号も、法案のいまの段階の並び（提出した者の種類と、法律か税か：billStepsOf）の上に、文から置き直す（案件 matters.json と同じ番号にする。
+ * 前の並び（閣議決定のある並び）のまま記録した議員の法案の出来事は、国会審議が3番めから1番めになる）。法律か税かは、記録に残した項目、
+ * 一覧（updates/latest.json）、月ごとの保管用ファイルの、同じ id の項目から読む（どれにも無い法案は、番号を置き直さない）。
  * 記録のほかの欄（いまの状態・項目）には触らない。write が false のときは書き出さず、変わる議案の id を返すだけ
  */
 export function reclassifyBillEvents(dataDir: string, write: boolean): string[] {
   const file = join(dataDir, 'state/gian.json');
   const gian = readJson<CollectorState['gian']>(file, {});
+  const types = new Map<string, string>();
+  for (const i of [...readArchive(dataDir), ...readJson<UpdatesFile>(join(dataDir, 'updates/latest.json'), { generatedAt: '', items: [] }).items]) if (i.sourceId === 'shugiin') types.set(i.id, i.type);
   const changed: string[] = [];
   const next = Object.fromEntries(Object.entries(gian).map(([id, g]) => {
-    const events = g.events ? billEventsAgain(g.events, g.status) : undefined;
+    const type = g.item?.type ?? types.get(id);
+    const events = g.events ? billEventsAgain(g.events, g.status, (type && billStepsOf(id, type)) || undefined) : undefined;
     if (!events || events === g.events) return [id, g];
     changed.push(id);
     return [id, { ...g, events }];
@@ -897,7 +1025,8 @@ export function reclassifyArchive(dataDir: string, defs: Map<string, ClassifyDef
   const changed: ItemChange[] = [];
   for (const file of archiveFiles(dataDir)) {
     const data = readJson<UpdatesFile>(file, { generatedAt: '', items: [] });
-    const r = reclassify(data.items, defs);
+    // 同じ件の知らせのリンクは、一覧（latest.json）の全体で決めたものを、書き出した姿のまま残す（月の中だけでは、相手が別の月にいることがある）
+    const r = reclassify(data.items, defs, { twins: false });
     if (!r.changed.length) continue;
     const was = new Map(data.items.map(i => [i.id, i] as const));
     changed.push(...r.changed.map(after => ({ before: was.get(after.id)!, after })));

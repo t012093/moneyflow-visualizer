@@ -47,6 +47,8 @@ const os = require('os');
 const path = require('path');
 const faces = require('./lib/faces.cjs');
 const cases = require('./lib/cases.cjs');
+// 日付と年度の書き方の決まり（docs/dates.md）を、画面の関数とは別に書いたもの
+const forms = require('./date-forms.cjs');
 
 const WEB = path.join(__dirname, '..');
 const SERVER = path.join(WEB, '../server');
@@ -718,11 +720,12 @@ async function runOne(browser, c, size, scheme, where) {
     await ask('防衛費は何に使われているの？');
     await idle();
     const ans = await lastMsg().innerText();
-    // 前年度からの増減は正確な金額の差（歳入歳出概算 3ページの 3,153億円・3.6%）。推移は2つの値を並べるだけで、差は出さない
+    // 前年度からの増減は正確な金額の差（歳入歳出概算 3ページの 3,153億円・3.6%）。推移は2つの値を並べるだけで、差は出さない。
+    // 推移の年度は、推移の図の軸と同じ元号の年度（docs/dates.md）
     check(
       where,
       'データのとおりに答える',
-      ans.includes('防衛関係費は9.0兆円') && ans.includes('前年度の当初予算と比べると、3,153億円の増（+3.6%）です。') && ans.includes('当初予算の推移では、2017年度が5.1兆円、2026年度が9.0兆円です。') && !/年で/.test(ans),
+      ans.includes('防衛関係費は9.0兆円') && ans.includes('前年度の当初予算と比べると、3,153億円の増（+3.6%）です。') && ans.includes(`当初予算の推移では、${forms.fyLabel(2017)}が5.1兆円、${forms.fyLabel(2026)}が9.0兆円です。`) && !/年で/.test(ans),
       ans.slice(0, 200)
     );
     const by = await byMark();
@@ -1486,8 +1489,9 @@ async function runOne(browser, c, size, scheme, where) {
         /** 答えの1行め：止まったことを記録した出来事とその日、審議状況のことば。題はかぎかっこで囲む（chat/watch.ts の titleOf） */
         const firstOf = st => {
           const e = st.idx != null ? m.events[st.idx] : null;
+          // 日付は、文と一覧の日の形（「12月14日（月）」。年がちがえば年から：docs/dates.md）
           const ymd = /^(\d{4})-(\d{2})-(\d{2})$/.exec((e && e.date) || '');
-          const day = ymd ? `${ymd[1] === year ? '' : `${ymd[1]}年`}${Number(ymd[2])}月${Number(ymd[3])}日` : null;
+          const day = ymd ? forms.dayText(e.date, `${year}-01-01`) : null;
           const told = e && day && e.text !== st.label ? `${day}に${e.text}${DONE_BY.test(e.text) ? 'されました' : 'となりました'}` : null;
           return told ? `「${m.title}」は、${told}。いまの状況は「${st.label}」です。` : `「${m.title}」の、いまの状況は「${st.label}」です。`;
         };
