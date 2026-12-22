@@ -119,7 +119,8 @@ describe('homeAgenda', () => {
     );
     expect(rows.map(r => r.title)).toEqual(['きょう', 'B', 'C']);
     expect(rows.map(r => r.days)).toEqual([0, 11, 15]);
-    expect(rows[1]?.when).toBe('12.14 月');
+    // 予定の日付は、文と一覧の形（「12月14日（月）」。lib/dates.ts の calendarWhen・dayText）
+    expect(rows[1]?.when).toBe('12月14日（月）');
   });
 
   it('日付が目安（「12月下旬」）の予定は、残りの日数を出さない', () => {
@@ -141,9 +142,11 @@ describe('homeAgenda', () => {
     ];
     const { rows } = homeAgenda(base({ programs, jgrants }), TODAY);
     expect(rows.map(r => [r.kind, r.title, r.note])).toEqual([
-      ['grant', '全国の補助金の締切', '締切 ・ 受付中の補助金（Jグランツ）'],
-      ['program', '開いている制度の締切', '締切 ・ 中小企業庁']
+      ['grant', '全国の補助金の締切', '受付中の補助金（Jグランツ）'],
+      ['program', '開いている制度の締切', '中小企業庁']
     ]);
+    // 締切の行の日付は、ほかの画面の締切と同じ形（「締切 12月10日（木）」。残りの日数は行の左の数）
+    expect(rows.map(r => r.when)).toEqual(['締切 12月10日（木）', '締切 12月25日（金）']);
     expect(rows[0]?.href).toBe('#find/g1');
     expect(rows[1]?.href).toBe('#find/p-open');
   });
@@ -179,8 +182,8 @@ describe('homeAgenda', () => {
 
     it('前の日・その日：締切の予定の行はそのまま（日付は締切の日）。説明の前に、発行依頼の期限（制度をさがすと同じことば）', () => {
       for (const [day, days, cut] of [
-        ['2026-12-03', 12, '事業支援計画書（様式4）の発行依頼は12月4日まで（あと1日）'],
-        ['2026-12-04', 11, '事業支援計画書（様式4）の発行依頼は、きょう（12月4日）まで']
+        ['2026-12-03', 12, '事業支援計画書（様式4）の発行依頼は12月4日（金）まで（あと1日）'],
+        ['2026-12-04', 11, '事業支援計画書（様式4）の発行依頼は、きょう12月4日（金）まで']
       ] as const) {
         const { rows } = homeAgenda(input(), day);
         expect(rows.map(r => [r.kind, r.date, r.days, r.title, r.note]), day).toEqual([['calendar', '2026-12-15', days, '小規模事業者持続化補助金（創業型）第4回の締切', `${cut} ・ Jグランツ ・ 17時まで`]]);
@@ -197,10 +200,10 @@ describe('homeAgenda', () => {
       const noCal = { ...input(), calendar: [] };
       // 期限まえは、動きや補助金の行より先に、制度の行（同じ補助金として1行にまとめる。日付は、動くべき日＝発行依頼の期限の日）
       expect(homeAgenda(noCal, '2026-12-03').rows.map(r => [r.kind, r.date, r.title])).toEqual([['program', '2026-12-04', '小規模事業者持続化補助金（創業型）第4回：事業支援計画書（様式4）の発行依頼の期限']]);
-      expect(homeAgenda(noCal, '2026-12-05').rows.map(r => [r.kind, r.note])).toEqual([['update', '依頼済みの人だけ ・ 締切']]);
+      expect(homeAgenda(noCal, '2026-12-05').rows.map(r => [r.kind, r.when, r.note])).toEqual([['update', '締切 12月15日（火）', '依頼済みの人だけ']]);
       const onlyGrant = { ...noCal, updates: [], index: buildWatchIndex({ updates: [], jgrants: [g], jgrantsAt: '', updatesAt: '', programs: [p] }) };
       expect(homeAgenda(onlyGrant, '2026-12-03').rows.map(r => [r.kind, r.date])).toEqual([['program', '2026-12-04']]);
-      expect(homeAgenda(onlyGrant, '2026-12-05').rows.map(r => [r.kind, r.note])).toEqual([['grant', '依頼済みの人だけ ・ 締切 ・ 受付中の補助金（Jグランツ）']]);
+      expect(homeAgenda(onlyGrant, '2026-12-05').rows.map(r => [r.kind, r.when, r.note])).toEqual([['grant', '締切 12月15日（火）', '依頼済みの人だけ ・ 受付中の補助金（Jグランツ）']]);
     });
 
     it('同じ公募でも、締切の日でない予定（説明会など）には添えない', () => {
@@ -223,10 +226,10 @@ describe('homeAgenda', () => {
         expect(rows.find(r => r.title === '小規模事業者持続化補助金（創業型）第5回の締切')?.note, day).toBe('17時まで');
         // 予定の無いときの、動きの行も
         const noCal = homeAgenda({ ...two, calendar: [] }, day).rows.find(r => r.title === next.title);
-        expect(noCal?.note, day).toBe('締切');
+        expect([noCal?.when, noCal?.note], day).toEqual(['締切 2027年2月27日（土）', '']);
       }
       // 同じ回（第4回）の締切の行には、これまでどおり添える
-      expect(homeAgenda(two, '2026-12-05').rows.find(r => r.title === u.title)?.note).toBe('依頼済みの人だけ ・ 締切');
+      expect(homeAgenda(two, '2026-12-05').rows.find(r => r.title === u.title)?.note).toBe('依頼済みの人だけ');
     });
   });
 
@@ -257,9 +260,9 @@ describe('homeAgenda', () => {
     const { rows } = homeAgenda({ calendar: [], matters, programs: [], updates: ups, jgrants: [], index, hasUpdate: () => true }, TODAY, { maxAuto: 3 });
     // ai は、AIが書いた文の場所：first は題（1行目）、second は説明（2行目）の中の、その文そのもの（札はそのすぐあと）
     expect(rows.map(r => [r.title, r.note, r.ai ?? null])).toEqual([
-      ['AIが書いた題', '締切', { first: 'AIが書いた題' }],
-      ['発表元の題', '締切', null],
-      ['人が書いた題', '締切', null],
+      ['AIが書いた題', '', { first: 'AIが書いた題' }],
+      ['発表元の題', '', null],
+      ['人が書いた題', '', null],
       // 次の節目（人が書いた文）ではなく、2行目の案件の名前に
       ['国会に提出', '次の節目 ・ AIが書いた法案の題', { second: 'AIが書いた法案の題' }]
     ]);
@@ -300,7 +303,8 @@ describe('homeAgenda', () => {
       ['持続化補助金：様式4の発行依頼の期限', '2026-12-04', 1],
       ['ふつうの制度の締切', '2026-12-20', 17]
     ]);
-    expect(rows[0]).toMatchObject({ note: '申請の締切は12月15日 ・ 事務局', href: '#find/jizoku', when: '12.04 金' });
+    // 手順の期限の行は、その日（「12月4日（金）」）と、申請の締切の日（曜日つき）
+    expect(rows[0]).toMatchObject({ note: '申請の締切は12月15日（火） ・ 事務局', href: '#find/jizoku', when: '12月4日（金）' });
     // 期限の日までは出す（きょうまで）
     expect(homeAgenda(base({ programs }), '2026-12-04').rows[0]).toMatchObject({ date: '2026-12-04', days: 0 });
     // 期限を過ぎたら、締切の前でも「受付中」としては出さない
@@ -327,7 +331,7 @@ describe('homeAgenda', () => {
       ['update', '母子健康手帳の様式改正、意見を募集中'],
       ['update', 'もう1つの意見募集']
     ]);
-    expect(rows[1]).toMatchObject({ note: '締切 ・ こども家庭庁', href: '#updates/curated%3Aboshi', days: 15, when: '12.18 金' });
+    expect(rows[1]).toMatchObject({ note: 'こども家庭庁', href: '#updates/curated%3Aboshi', days: 15, when: '締切 12月18日（金）' });
     // 全国の補助金（12月30日）は、自動の枠（2行）からあふれた
     expect([more, moreGrants]).toEqual([true, true]);
   });
@@ -370,8 +374,9 @@ describe('briefHeading', () => {
   it('まとめの日がきょうなら「きょうの動き」、きのうなら「きのうの動き」、それより前はその日の名前', () => {
     expect(briefHeading('2026-12-03', TODAY)).toBe('きょうの動き');
     expect(briefHeading('2026-12-02', TODAY)).toBe('きのうの動き');
-    expect(briefHeading('2026-11-25', TODAY)).toBe('11月25日の動き');
-    expect(briefHeading('2025-12-31', TODAY)).toBe('12月31日の動き');
+    // その日の名前は、ほかの画面の日付と同じ形（曜日つき。きょうと年がちがえば年も：lib/dates.ts の dayText）
+    expect(briefHeading('2026-11-25', TODAY)).toBe('11月25日（水）の動き');
+    expect(briefHeading('2025-12-31', TODAY)).toBe('2025年12月31日（水）の動き');
   });
 
   it('日が分からないときは「最新の動き」。先の日付は、きょうのものとして扱う', () => {
@@ -385,7 +390,7 @@ describe('briefHeading', () => {
 describe('briefQuestion', () => {
   it('「このまとめについて聞く」は、見出しと同じ日の言い方で聞く（古いまとめを「きょう」と呼ばない）', () => {
     expect(briefQuestion(briefHeading('2026-12-03', TODAY))).toBe('きょうの動きをまとめて教えて');
-    expect(briefQuestion(briefHeading('2026-11-25', TODAY))).toBe('11月25日の動きをまとめて教えて');
+    expect(briefQuestion(briefHeading('2026-11-25', TODAY))).toBe('11月25日（水）の動きをまとめて教えて');
     expect(briefQuestion(briefHeading(null, TODAY))).toBe('最新の動きをまとめて教えて');
     expect(briefQuestion(briefHeading('2026-11-25', TODAY))).not.toContain('きょう');
   });

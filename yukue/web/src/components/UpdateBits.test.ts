@@ -67,10 +67,16 @@ describe('行の中の短いかっこ書きと日付と年度と残りの日数�
   const html = (text: string): string => renderToStaticMarkup(createElement(KeepDates, { text }));
 
   it('短いかっこ書き・日付（年のあるものも）・和暦の年度・「あとN日」だけを、折らない囲みに入れる。文の字は変えない', () => {
-    const t = '公募中（12月15日まで）・事業支援計画書（様式4）の発行依頼は12月4日まで（あと1日）';
+    const t = '公募中・12月15日（火）まで・事業支援計画書（様式4）の発行依頼は12月4日（金）まで（あと1日）';
     expect(html(t)).toBe(
-      '公募中<span class="up-nw">（12月15日まで）</span>・事業支援計画書<span class="up-nw">（様式4）</span>の発行依頼は<span class="up-nw">12月4日</span>まで<span class="up-nw">（あと1日）</span>'
+      '公募中・<span class="up-nw">12月15日（火）</span>まで・事業支援計画書<span class="up-nw">（様式4）</span>の発行依頼は<span class="up-nw">12月4日（金）</span>まで<span class="up-nw">（あと1日）</span>'
     );
+    // 決まりの形（docs/dates.md）：日付は曜日ごと、時刻は日のすぐあとに続けて、西暦を添えた年度はかっこごと、締切の「あとN日」も、折らない
+    expect(html('締切 12月21日（月）・あと16日')).toBe('締切 <span class="up-nw">12月21日（月）</span>・<span class="up-nw">あと16日</span>');
+    expect(html('更新 12月5日（土）7:05（3日前）')).toBe('更新 <span class="up-nw">12月5日（土）7:05</span><span class="up-nw">（3日前）</span>');
+    expect(html('締切の2026年12月15日（火）17時を過ぎました')).toBe('締切の<span class="up-nw">2026年12月15日（火）17時</span>を過ぎました');
+    expect(html('令和8年度（2026年度）のシート')).toBe('<span class="up-nw">令和8年度（2026年度）</span>のシート');
+    expect(html('平成29年度から')).toBe('<span class="up-nw">平成29年度</span>から');
     expect(html('締切は2027年1月8日')).toBe('締切は<span class="up-nw">2027年1月8日</span>');
     expect(html('12.15 火 ・ 締切')).toBe('12.15 火 ・ 締切');
     expect(html('次の節目 ・ 令和8年度 第2次補正予算')).toBe('次の節目 ・ <span class="up-nw">令和8年度</span> 第2次補正予算');
@@ -91,8 +97,8 @@ describe('手順の期限を過ぎたことの1文（FindBits.tsx の CutPast。
 
   it('日付と短いかっこ書きは、狭い画面でも途中で折らない（KeepDates と同じ囲み）。文の字は変えない', () => {
     const html = renderToStaticMarkup(createElement(CutPast, { p, today: '2026-12-05' }));
-    expect(html).toContain('<b>事業支援計画書<span class="up-nw">（様式4）</span>の発行依頼は<span class="up-nw">12月4日</span>で締め切られました。</b>');
-    expect(html.replace(/<[^>]+>/g, '')).toBe('事業支援計画書（様式4）の発行依頼は12月4日で締め切られました。すでに依頼した人だけが申請できます。');
+    expect(html).toContain('<b>事業支援計画書<span class="up-nw">（様式4）</span>の発行依頼は<span class="up-nw">12月4日（金）</span>で締め切られました。</b>');
+    expect(html.replace(/<[^>]+>/g, '')).toBe('事業支援計画書（様式4）の発行依頼は12月4日（金）で締め切られました。すでに依頼した人だけが申請できます。');
   });
 
   it('期限の前は、何も出さない', () => {

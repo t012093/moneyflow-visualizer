@@ -370,9 +370,9 @@ test('分類の当て直し：Jグランツとパブリック・コメントの�
   assert.deepEqual(r.removed.map(i => i.id), [procedure.id]);
   assert.deepEqual(r.items.map(i => i.id), [call.id, oldCase.id]);
   const [g, c] = r.items;
-  assert.deepEqual([g.title, g.summary, g.deadline, g.amount, g.stage?.label, g.firstSeen, g.date], ['令和6年度補正予算 商用車等の電動化促進事業', 'Jグランツに掲載された補助金です。締切は2027年2月28日です。対象地域は全国です。', '2027-02-28', '上限 5億円', '公募中', call.firstSeen, call.date]);
+  assert.deepEqual([g.title, g.summary, g.deadline, g.amount, g.stage?.label, g.firstSeen, g.date], ['令和6年度補正予算 商用車等の電動化促進事業', 'Jグランツに掲載された補助金です。締切は2027年2月28日（日）です。対象地域は全国です。', '2027-02-28', '上限 5億円', '公募中', call.firstSeen, call.date]);
   assert.equal('originalTitle' in g, false);
-  assert.equal(c.summary, '意見募集（パブリック・コメント）の案件です。締切は2026年12月21日です。分野は電気通信です。');
+  assert.equal(c.summary, '意見募集（パブリック・コメント）の案件です。締切は2026年12月21日（月）です。分野は電気通信です。');
   assert.equal(c.title, oldCase.title);
   // 2回目は、もう変わるものがない
   const again = reclassify(r.items, classifyDefs());

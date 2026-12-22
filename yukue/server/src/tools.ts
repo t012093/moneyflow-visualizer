@@ -2,7 +2,7 @@ import { z } from 'zod';
 import type { ActionLabelRule, ChatAction, ChatActionKind, ChatViewId } from '../../shared/chat.ts';
 import type { CatalogItem, JGrant, Matter, RsProject, RsProjectLite, SourceLink, ThemeId, UpdateItem } from '../../shared/types.ts';
 import { looselyIncludes, ministryName, type Budget, type BudgetEntry, type DataStore, type Indexed, type Prog, type RsIdx } from './data.ts';
-import { addDays, amountText, capLimit, choOf, clip, dedupeSources, fmtYen, looserTerms, norm, pct, perPerson, score, terms, YMD_RE, type Amountish } from './text.ts';
+import { addDays, amountText, calendarWhenText, capLimit, choOf, clip, dayText, dedupeSources, fmtYen, looserTerms, norm, pct, perPerson, score, terms, YMD_RE, type Amountish } from './text.ts';
 
 /**
  * データを調べる道具。MCPサーバーと「AIに聞く」の両方が、この定義をそのまま使う。
@@ -610,9 +610,10 @@ function curatedOver(p: Prog, today: string): boolean {
 /** 受付の状態の文。締切や、先に済ませる手順の期限を過ぎたら、データの「受付中…」の文は使わない */
 function curatedStatus(p: Prog, today: string): string {
   if (p.status === 'soon' || p.status === 'closed') return p.statusText;
-  if (p.deadline && p.deadline < today) return `締切（${p.deadline}）を過ぎました。次の受付は公式ページで確かめてください。`;
+  // 文の中の日付は「12月15日（火）」の形（text.ts の dayText。docs/dates.md）
+  if (p.deadline && p.deadline < today) return `締切の${dayText(p.deadline, today)}を過ぎました。次の受付は公式ページで確かめてください。`;
   const { passed } = cutoffState(p, today);
-  if (passed) return `${passed.what}は${passed.date}で締め切られました。すでに依頼した人だけが${p.deadline ? `、${p.deadline}までに` : ''}申請できます。`;
+  if (passed) return `${passed.what}は${dayText(passed.date, today)}で締め切られました。すでに依頼した人だけが${p.deadline ? `、${dayText(p.deadline, today)}までに` : ''}申請できます。`;
   return p.statusText;
 }
 
@@ -1318,7 +1319,8 @@ const getCalendar = tool({
     const n = capLimit(limit);
     const items = hits.slice(0, n).map(c => {
       const u = c.updateId ? up?.byId.get(c.updateId) : undefined;
-      return { date: c.date, when: c.when, title: c.title, note: c.note, ...(u ? { update: { id: u.id, title: u.title } } : {}) };
+      // when は、日の決まった予定なら「12月14日（月）」の形（データの「12.14 月」から書き直す）。決まっていない予定は「12月下旬」などのまま
+      return { date: c.date, when: calendarWhenText(c.date, c.when, today), title: c.title, note: c.note, ...(u ? { update: { id: u.id, title: u.title } } : {}) };
     });
     const linked = hits.slice(0, n).flatMap(c => (c.updateId ? (up?.byId.get(c.updateId)?.links.slice(0, 1) ?? []) : []));
     return { today, until, total: hits.length, limit: n, items, sources: dedupeSources(linked) };

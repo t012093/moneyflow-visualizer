@@ -42,7 +42,7 @@
  *          （320px・390px は、読み込めなかったとき・ファイルが無いときの最初の画面も。「もう一度読み込む」は折り返して、
  *          44px の高さで、文字がボタンの内側の余白に食いこまない）、動きを減らす設定。
  *          公募の動きの行：同じ公募の制度に締切より前の手順の期限があれば、時計を期限の前の日と次の日にして、
- *          状態の札「公募中」と「締切 …（あと…日）」に続けて、期限までは「…まで（あと…日）」、過ぎたら札「依頼済みの人だけ」
+ *          状態の札「公募中」と「締切 …・あと…日」に続けて、期限までは「…まで（あと…日）」、過ぎたら札「依頼済みの人だけ」
  *          （制度の行と同じことば）。
  *          政策の動きの行の段階：段階の無い制度の発表は発表元だけ（段階の印も無い）、閣議で決めた制度の案件は段階の印のことばが
  *          データの段階の呼び名（決める前の段階は言わない）、
@@ -57,6 +57,8 @@ const fs = require('fs');
 const path = require('path');
 const faces = require('./lib/faces.cjs');
 const cases = require('./lib/cases.cjs');
+// 日付と年度の書き方の決まり（docs/dates.md）を、画面の関数とは別に書いたもの
+const forms = require('./date-forms.cjs');
 
 const BASE = process.env.YUKUE_URL || 'http://127.0.0.1:4173/';
 const SHOTS = process.env.YUKUE_SHOTS || '';
@@ -1349,7 +1351,7 @@ async function run() {
    * ---------- 公募の動きの行：同じ公募の制度の、締切より前に済ませる手順の期限（時計を、期限の前の日と次の日に） ----------
    * 同じ公募の人が確かめた制度（lib/callProgram.ts：同じJグランツの補助金のページか、同じ公式・申請のページで、しかも同じ回。
    * 制度の締切が動きの締切と同じ日）に手順の期限があれば、
-   * 動きの行は、状態の札「公募中」と締切の日付の1行（「締切 12月15日（あと11日）」。lib/updates.ts の callDetail）のあとに、
+   * 動きの行は、状態の札「公募中」と締切の日付の1行（「締切 12月15日（火）・あと11日」。lib/updates.ts の callDetail）のあとに、
    * 期限までは「…の発行依頼は…まで（あと…日）」、過ぎたら札の横に「依頼済みの人だけ」の札（components/UpdateBits.tsx の CallChip）。
    * 制度の行も、同じ日に同じことば（制度をさがすと同じ）。期限の前の日は、いちばん狭い幅（320px）でも見る：行の日付・残りの日数・
    * 短いかっこ書き（.up-nw）は、行が折り返しても途中で折れない（1つの四角に収まる）
@@ -1382,19 +1384,21 @@ async function run() {
       const cut0 = firstCut(u, p);
       const addDays = (ymd, n) => new Date(Date.parse(ymd + 'T00:00:00Z') + n * 86400000).toISOString().slice(0, 10);
       const daysUntil = (from, to) => Math.round((Date.parse(to + 'T00:00:00Z') - Date.parse(from + 'T00:00:00Z')) / 86400000);
-      const md = ymd => `${Number(ymd.slice(5, 7))}月${Number(ymd.slice(8, 10))}日`;
-      const dlOn = (ymd, day) => (ymd.slice(0, 4) === day.slice(0, 4) ? '' : `${Number(ymd.slice(0, 4))}年`) + md(ymd);
-      const nextText = c => (c.left === 0 ? `${c.what}は、きょう（${md(c.date)}）まで` : `${c.what}は${md(c.date)}まで（あと${c.left}日）`);
+      // 文の中の日付は、その回の時計の日から書く（docs/dates.md：同じ年なら「12月31日（木）」、ちがう年なら年から）
+      let clockDay = dataDay;
+      const md = ymd => forms.dayText(ymd, clockDay);
+      const nextText = c => (c.left === 0 ? `${c.what}は、きょう${md(c.date)}まで` : `${c.what}は${md(c.date)}まで（あと${c.left}日）`);
       console.log(`\n${where0}：${u.id}（${u.title}）と ${p.id}、期限 ${cut0.date}（${cut0.what}）`);
       const before = addDays(cut0.date, -1);
       const runs = [
         ...[before, addDays(cut0.date, 1)].flatMap(day => SIZES.map(size => ({ day, size, scheme: size === SIZES[0] ? 'light' : 'dark' }))),
-        // 期限の前の日は、行がいちばん長い（「…の発行依頼は12月4日まで（あと1日）」）。いちばん狭い幅でも見る
+        // 期限の前の日は、行がいちばん長い（「…の発行依頼は12月4日（金）まで（あと1日）」）。いちばん狭い幅でも見る
         { day: before, size: { name: '320', width: 320, height: 800 }, scheme: 'light' }
       ];
       for (const { day, size, scheme } of runs) {
         const where = `${where0} ${day}/${size.name}/${scheme}`;
         console.log(`\n== ${where} ==`);
+        clockDay = day;
         const cuts = [...p.cutoffs].sort((a, b) => (a.date < b.date ? -1 : 1));
         const nx = cuts.find(c => c.date >= day);
         const next = nx ? { ...nx, left: daysUntil(day, nx.date) } : null;
@@ -1418,13 +1422,12 @@ async function run() {
           }, href);
         const up = await rowOf(`#updates/${encodeURIComponent(u.id)}`);
         // 「公募中（…まで）」の言い方はしない。札のあとの読み上げの一言（「（4段階のうち2段階め）」）は、その言い方ではない
-        const left = daysUntil(day, u.deadline);
-        const dl = `締切 ${dlOn(u.deadline, day)}（${left === 0 ? 'きょうまで' : `あと${left}日`}）`;
+        const dl = forms.deadlineLabel(u.deadline, day);
         const want = passed ? dl : `${dl} ・ ${nextText(next)}`;
         const chips = passed ? ['公募中', '依頼済みの人だけ'] : ['公募中'];
         check(where, `さがす：公募の動きの行は、状態の札「${chips.join('」「')}」と「${want}」（「公募中（…まで）」の言い方はしない）`, !!up && up.chips.join('|') === chips.join('|') && up.c.includes(want) && !/公募中（[^）]*まで）/.test(up.c) && (passed || !up.c.includes('依頼済みの人だけ')), up);
-        // 期限まえは「（12月15日まで）」「12月4日」「（あと1日）」、過ぎたあとは「（12月15日まで）」
-        check(where, 'さがす：公募の動きの行の日付・残りの日数・短いかっこ書きは、途中で折れない（「12月 / 4日」「（あと / 1日）」と分けない）', !!up && up.nw.length >= (passed ? 1 : 3) && up.broken.length === 0, up && { nw: up.nw, broken: up.broken });
+        // 期限まえは「12月15日（火）」「あと11日」「12月4日（金）」「（あと1日）」、過ぎたあとは「12月15日（火）」「あと11日」
+        check(where, 'さがす：公募の動きの行の日付・残りの日数・短いかっこ書きは、途中で折れない（「12月 / 4日」「（あと / 1日）」と分けない）', !!up && up.nw.length >= (passed ? 2 : 4) && up.broken.length === 0, up && { nw: up.nw, broken: up.broken });
         const prLabel = passed ? 'さがす：同じ公募の制度の行も「依頼済みの人だけ」（同じ日に同じことば）' : 'さがす：同じ公募の制度の行も、同じ期限まで（「依頼済みの人だけ」とは言わない）';
         // 制度の名前が動きの題に入っていなければ、同じ日の時計のまま、制度の名前でさがし直して制度の行を見る
         if (!both) {

@@ -351,7 +351,7 @@ test('AIの整形：AIの文に受付中や年のない締切があれば、規�
   const r = await enrichItems(items, enricher, http, { limit: 5, minImportance: 0, now, log: m => logs.push(m) });
   assert.equal(r.done, 1);
   assert.deepEqual(r.items.slice(0, 2), items.slice(0, 2).map(i => ({ ...i, enrichChecked: now.toISOString() })), '題・説明・印は、規則で作ったまま。AIによる整形を試した印だけが付く');
-  assert.equal(r.items[0].summary, 'Jグランツに掲載された補助金です。締切は2026年12月15日です。対象地域は全国です。');
+  assert.equal(r.items[0].summary, 'Jグランツに掲載された補助金です。締切は2026年12月15日（火）です。対象地域は全国です。');
   assert.deepEqual([r.items[2].enriched, r.items[2].title, r.items[2].originalTitle], ['ai', 'ある補助金の公募', '令和7年度補正予算 ある補助金（a3）']);
   assert.deepEqual(logs, [
     'AIの文に「受付中」という、日がたつと正しくなくなる書き方があったので、規則で作った題と説明のまま残します: jgrants:a1',

@@ -52,7 +52,7 @@ describe('かんたん応答：実際の予算データのとおりに答える'
     // 内訳の金額は公表の正確な金額から（海上自衛隊は 23,456.95億円 → 2.3兆円。0.01兆円に丸めた 2.35 から書くと 2.4兆円になり、公表とずれる）
     expect(a.text).toContain('内訳で大きいのは陸上自衛隊（2.5兆円）と海上自衛隊（2.3兆円）です。');
     // 推移は 0.1兆円に丸めた値なので、2つを並べるだけで差は出さない（期間も「9年で」などと数えない）
-    expect(a.text).toContain('当初予算の推移では、2017年度が5.1兆円、2026年度が9.0兆円です。');
+    expect(a.text).toContain('当初予算の推移では、平成29年度が5.1兆円、令和8年度が9.0兆円です。');
     expect(a.text).not.toMatch(/年で|兆円増え|兆円減っ/);
     expect(a.figure?.items).toHaveLength(9);
     expect(a.sources?.map(s => s.url)).toEqual([url('mof-gaisan'), url('mof-yosetsu'), url('mof-stat19'), url('stat-pop')]);
@@ -78,7 +78,7 @@ describe('かんたん応答：実際の予算データのとおりに答える'
       const items = [...(u.drill?.items ?? [])].sort((x, y) => y.v - x.v);
       expect(a.figure?.items.map(i => i.name), q).toEqual(items.map(i => i.name));
       const t = u.trend!;
-      expect(a.text, q).toContain(`当初予算の推移では、2017年度が${t[0]!.toFixed(1)}兆円、2026年度が${t[t.length - 1]!.toFixed(1)}兆円です。`);
+      expect(a.text, q).toContain(`当初予算の推移では、平成29年度が${t[0]!.toFixed(1)}兆円、令和8年度が${t[t.length - 1]!.toFixed(1)}兆円です。`);
       expect(a.text, q).not.toMatch(/年で/);
       // 前年度からの増減は、資料に印刷された増減と同じ（伸率も、印刷されているものは同じ）
       const [oku, rate] = PRINTED[id]!;

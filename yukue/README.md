@@ -12,7 +12,7 @@ yukue/
   collector/        収集システム（RSS・公開API・ページの巡回、まとまったデータの取り込み）
   web/              画面（React）
   server/           「AIに聞く」と申請の下書きの受け口、外部のAIから使うコネクター（MCP）
-  docs/             データの出典と確かめ方、サーバーの説明
+  docs/             データの出典と確かめ方、サーバーの説明、日付の書き方の決まり（dates.md）
 ```
 
 デザインの見本は `design/yukue-sample/index.html`（1ファイルで開ける試作）にあります。

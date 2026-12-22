@@ -1,6 +1,6 @@
 /** 「政策の動き」の並べ方・絞り込み・ホームに出す分の取り出し。どれも純粋な関数。 */
 import type { Briefing, CalendarEntry, Matter, Program, ThemeId, UpdateItem, UpdateType } from '../types.ts';
-import { calendarWhen, dayLabel, daysBetween, deadlineLabel, eventDateLabel, parseYmd } from './dates.ts';
+import { calendarWhen, dayText, daysBetween, deadlineLabel, eventDateLabel, parseYmd } from './dates.ts';
 import { CUT_PAST_NOTE, cutNextText, cutoffOf, cutPastText, statusWord } from './find.ts';
 
 /** 新しい日付が先。同じ日のなかでは、重要度の高い順（同じなら元の順） */
@@ -259,10 +259,10 @@ export function updateStage(
 }
 
 /**
- * 公募・意見募集の印（CallChip）の横に添える日付の1行（「締切 12月15日（あと11日）」「12月15日で締め切られました」）。
- * 同じ公募の制度の、締切より前の手順の期限がまだなら、それも（「…の発行依頼は12月4日まで（あと1日）」。過ぎたら、印の「依頼済みの人だけ」で言う）
+ * 公募・意見募集の印（CallChip）の横に添える日付の1行（「締切 12月15日（火）・あと11日」「12月15日（火）で締め切られました」）。
+ * 同じ公募の制度の、締切より前の手順の期限がまだなら、それも（「…の発行依頼は12月4日（金）まで（あと1日）」。過ぎたら、印の「依頼済みの人だけ」で言う）
  */
-export const callDetail = (s: CallState): string => (s.cut?.next ? `${s.line} ・ ${cutNextText(s.cut.next)}` : s.line);
+export const callDetail = (s: CallState, today: string): string => (s.cut?.next ? `${s.line} ・ ${cutNextText(s.cut.next, today)}` : s.line);
 
 /**
  * 段階の無い案件（段階の情報の無い発表1件から作った案件）について言う1文：発表であることと、その日（「12月4日（金）の発表です。…」）。
@@ -291,13 +291,13 @@ export interface CallState {
   left: number;
   /** 丸い印のことば（「公募中」「意見募集中」「公募は終了」「意見募集は終了」） */
   word: string;
-  /** 印の横の、日付の1行（「締切 12月15日（あと11日）」「12月15日で締め切られました」） */
+  /** 印の横の、日付の1行（「締切 12月15日（火）・あと11日」「12月15日（火）で締め切られました」） */
   line: string;
-  /** 短い1行の中で言うとき（「意見募集中（12月18日まで）」「意見募集は12月18日で終了」） */
+  /** 短い1行の中で言うとき（「意見募集中・12月18日（金）まで」「意見募集は12月18日（金）で終了」） */
   short: string;
-  /** かっこの中で言うとき（「意見募集中・12月18日まで」「意見募集は12月18日で終了」。かんたん応答の答え） */
+  /** かっこの中で言うとき（「意見募集中・12月18日（金）まで」「意見募集は12月18日（金）で終了」。かんたん応答の答え） */
   note: string;
-  /** 文で言うとき（「意見募集は12月18日まで（あと14日）です。」「意見募集は12月18日で締め切られました。」） */
+  /** 文で言うとき（「意見募集は12月18日（金）まで（あと14日）です。」「意見募集は12月18日（金）で締め切られました。」） */
   sentence: string;
   /**
    * 同じ公募の、人が確かめた制度に、締切より前に済ませる手順の期限があるとき（公募中のあいだだけ）。
@@ -339,8 +339,8 @@ export function callCut(prog: CallProgram | null | undefined, deadline: string, 
   return { prog: prog.id, passed, next, word: passed ? statusWord(prog, today) : null };
 }
 
-/** 締切の1行に足すことば：期限まではその期限（「…の発行依頼は12月4日まで（あと1日）」）、過ぎたら「依頼済みの人だけ」 */
-export const cutText = (cut: CallCut): string | null => (cut.passed ? cut.word : cut.next ? cutNextText(cut.next) : null);
+/** 締切の1行に足すことば：期限まではその期限（「…の発行依頼は12月4日（金）まで（あと1日）」）、過ぎたら「依頼済みの人だけ」 */
+export const cutText = (cut: CallCut, today: string): string | null => (cut.passed ? cut.word : cut.next ? cutNextText(cut.next, today) : null);
 
 /**
  * 公募・意見募集が、きょう（日本時間）どうなっているか。締切（deadline）をきょうとくらべて決める。どの画面・答えも、これを使う
@@ -357,17 +357,18 @@ export function callState(u: Pick<UpdateItem, 'stage' | 'deadline'>, today: stri
   const left = daysBetween(today, deadline);
   if (left == null) return null;
   const name = CALL_NAME[kind];
-  const day = dayLabel(deadline, today);
+  const day = dayText(deadline, today);
   if (left < 0) {
     const short = `${name}は${day}で終了`;
     return { kind, phase: 'closed', deadline, left, word: `${name}は終了`, line: `${day}で締め切られました`, short, note: short, sentence: `${name}は${day}で締め切られました。` };
   }
-  const short = `${name}中（${left === 0 ? 'きょう' : day}まで）`;
+  // 日付は「12月18日（金）」の形（lib/dates.ts の dayText）。かっこを重ねないよう、短い1行も「・」でつなぐ（かっこの中で言うときと同じ形）
   const note = `${name}中・${left === 0 ? 'きょう' : day}まで`;
-  const sentence = left === 0 ? `${name}は、きょう（${day}）までです。` : `${name}は${day}まで（あと${left}日）です。`;
+  const short = note;
+  const sentence = left === 0 ? `${name}は、きょう${day}までです。` : `${name}は${day}まで（あと${left}日）です。`;
   const cut = kind === 'call' ? callCut(prog, deadline, today) : null;
-  // 期限を過ぎたら「依頼済みの人だけ」と、過ぎたこと。まだなら、その期限まで（「…の発行依頼は12月4日まで（あと1日）」）
-  const add = cut ? cutText(cut) : null;
+  // 期限を過ぎたら「依頼済みの人だけ」と、過ぎたこと。まだなら、その期限まで（「…の発行依頼は12月4日（金）まで（あと1日）」）
+  const add = cut ? cutText(cut, today) : null;
   return {
     kind,
     phase: 'open',
@@ -377,7 +378,7 @@ export function callState(u: Pick<UpdateItem, 'stage' | 'deadline'>, today: stri
     line: deadlineLabel(deadline, today) ?? '',
     short: add ? `${short}・${add}` : short,
     note: add ? `${note}・${add}` : note,
-    sentence: cut?.passed ? `${sentence}${cutPastText(cut.passed)}。${CUT_PAST_NOTE}` : cut?.next ? `${sentence}${cutNextText(cut.next)}です。` : sentence,
+    sentence: cut?.passed ? `${sentence}${cutPastText(cut.passed, today)}。${CUT_PAST_NOTE}` : cut?.next ? `${sentence}${cutNextText(cut.next, today)}です。` : sentence,
     ...(cut ? { cut } : {})
   };
 }
@@ -525,11 +526,11 @@ export function upcoming(
     if (!parseYmd(c.date) || c.date < today) continue;
     const updateId = c.updateId && ids.has(c.updateId) ? c.updateId : undefined;
     if (c.updateId) linked.add(c.updateId);
-    rows.push({ date: c.date, when: c.when || calendarWhen(c.date), title: c.title, note: c.note, updateId });
+    rows.push({ date: c.date, when: calendarWhen(c, today).text, title: c.title, note: c.note, updateId });
   }
   for (const u of updates) {
     if (u.noise || !u.deadline || !parseYmd(u.deadline) || u.deadline < today || linked.has(u.id)) continue;
-    rows.push({ date: u.deadline, when: calendarWhen(u.deadline), title: u.title, note: `締切 ・ ${u.ministry}`, updateId: u.id });
+    rows.push({ date: u.deadline, when: dayText(u.deadline, today), title: u.title, note: `締切 ・ ${u.ministry}`, updateId: u.id });
   }
   return rows
     .map((r, i) => ({ r, i }))

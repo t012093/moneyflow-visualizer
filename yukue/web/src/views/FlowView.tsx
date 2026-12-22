@@ -17,7 +17,7 @@ import { AiTag, KeepDates, StageMark } from '../components/UpdateBits.tsx';
 import { StandThemeButton } from '../components/WatchBits.tsx';
 import { typeInfo } from '../content.ts';
 import { callProgram } from '../lib/callProgram.ts';
-import { shortDate } from '../lib/dates.ts';
+import { dayText } from '../lib/dates.ts';
 import {
   amountAndChangeSources,
   changeOf,
@@ -682,7 +682,7 @@ function RelatedStage({ u, today }: { u: UpdateItem; today: string }) {
   return (
     <span className="home-sg">
       <StageMark st={st} call={call} />
-      {call && <KeepDates text={callDetail(call)} />}
+      {call && <KeepDates text={callDetail(call, today)} />}
     </span>
   );
 }
@@ -819,7 +819,7 @@ function Detail({ flow, node: nd, nav }: { flow: FlowModel; node: FlowNode; nav:
               {/* 段階は、政策の動き・ホームの行と同じ印（RelatedStage）。日付は途中で折らない */}
               <span className="d-link-m">
                 <RelatedStage u={x} today={today} />
-                <KeepDates text={`${shortDate(x.date)} ・ ${typeInfo(x.type).n}`} />
+                <KeepDates text={`${dayText(x.date, today)} ・ ${typeInfo(x.type).n}`} />
               </span>
               <Ic name="chev" />
             </button>

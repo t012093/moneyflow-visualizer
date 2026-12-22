@@ -21,7 +21,7 @@ import { fileStatus, type OptionalKey } from '../data/load.ts';
 import type { Model } from '../data/model.ts';
 import { cleanAppRecords, localDraft, newAppRecord, type AppRecord, type AppRecords } from '../lib/apply.ts';
 import { repairWatchDates } from '../lib/backup.ts';
-import { monthDay, todayJst } from '../lib/dates.ts';
+import { todayJst } from '../lib/dates.ts';
 import { findNode, parentUseOf, POOL_ID, type FlowModel, type FlowNode } from '../lib/flowModel.ts';
 import { breakdownPatch } from '../lib/flowNav.ts';
 import type { Unit } from '../lib/format.ts';
@@ -1164,9 +1164,9 @@ export class AppStore {
     return 'made';
   };
 
-  /** 「提出した」の印。日付（日本時間）を記録する */
+  /** 「提出した」の印。日付（日本時間の YYYY-MM-DD）を記録する。画面には lib/apply.ts の doneText で、日付の決まりの形で書く */
   setDone = (id: string, done: boolean): boolean =>
-    this.updateApp(id, rec => ({ ...rec, done: done ? monthDay(todayJst(this.env.now())) : '' }));
+    this.updateApp(id, rec => ({ ...rec, done: done ? todayJst(this.env.now()) : '' }));
 
   /* ---------- AIに聞く ---------- */
 

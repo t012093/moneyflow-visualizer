@@ -853,6 +853,8 @@ describe('get_calendar', () => {
   test('きょうから先の予定だけ、近い順', () => {
     const r = call('get_calendar', {});
     assert.deepEqual(r.items.map((c: { date: string }) => c.date), ['2026-12-14', '2026-12-15', '2026-12-18', '2026-12-25']);
+    // 日の決まった予定は「12月14日（月）」の形（データの「12.14 月」から書き直す。docs/dates.md）。決まっていない予定はデータのことばのまま
+    assert.deepEqual(r.items.map((c: { when: string }) => c.when), ['12月14日（月）', '12月15日（火）', '12月18日（金）', '12月下旬']);
     // 関係する動きがデータにあれば、その題と一次情報も返す（curated:gx はテスト用データにない）
     assert.equal(r.items[0].update, undefined);
     assert.equal(r.items[1].update.id, 'curated:jizoku');

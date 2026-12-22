@@ -23,8 +23,8 @@ import { isThemeId, typeInfo } from '../content.ts';
 import { fileStatus, type OptionalKey } from '../data/load.ts';
 import { AI_ARRANGED_TEXT, AI_MARK_TEXT } from '../lib/aiMark.ts';
 import { callProgram } from '../lib/callProgram.ts';
-import { dateTimeLabel, dayLabel, eventDateLabel, leftText, monthDay, shortDate, trackDate } from '../lib/dates.ts';
-import { cutoffOf, shortDate as dayOnly, statusWord } from '../lib/find.ts';
+import { collectedText, dayCompact, dayText, eventDateLabel, leftText, trackDate } from '../lib/dates.ts';
+import { cutoffOf, statusWord } from '../lib/find.ts';
 import { hasStages, isDeciding, isMoving, nextStepName } from '../lib/matters.ts';
 import { prefersReducedMotion } from '../lib/hooks.ts';
 import {
@@ -33,6 +33,7 @@ import {
   COND_FIELDS,
   COND_LABELS,
   deadlineRank,
+  endLabel,
   dropFromCond,
   dropWords,
   exampleConditions,
@@ -331,9 +332,10 @@ export function WatchView() {
  */
 function Digest({ sum, unsure, notes, said }: { sum: WatchSummary; unsure: boolean; notes: OptionalKey[]; said: OptionalKey[] }) {
   const { store, model } = useApp();
+  const { today } = useUi();
   const ref = useRef<HTMLElement>(null);
   const n = sum.changes.length;
-  const md = monthDay(sum.seenDay);
+  const md = dayText(sum.seenDay, today);
   const own = fileWaits(model.data, notes);
   const saidFailed = fileWaits(model.data, said).failed;
   // 言い切れないわけ（ひとまとまりにして、数の横か「確認しました」の所に置く）
@@ -358,7 +360,7 @@ function Digest({ sum, unsure, notes, said }: { sum: WatchSummary; unsure: boole
       </div>
       {n > 0 ? (
         <>
-          <p className="sr">{`前回見たとき（${md}）から、${n}件の変化があります`}</p>
+          <p className="sr">{`前回${md}に見たときから、${n}件の変化があります`}</p>
           <div className="rows">
             {sum.changes.map(c => (
               <ChangeRow key={c.key} c={c} />
@@ -396,6 +398,7 @@ function Digest({ sum, unsure, notes, said }: { sum: WatchSummary; unsure: boole
 
 function ChangeRow({ c }: { c: WatchChange }) {
   const { store } = useApp();
+  const { today } = useUi();
   return (
     <button className="row" type="button" onClick={() => store.showWatch(c.target)}>
       <span className="wk on">
@@ -407,7 +410,7 @@ function ChangeRow({ c }: { c: WatchChange }) {
       </span>
       {/* 札は、AIが書いた題のすぐあと（1行目でも2行目でも、その題のあと） */}
       <span className="row-s">
-        <time dateTime={c.date}>{shortDate(c.date)}</time>
+        <time dateTime={c.date}>{dayCompact(c.date, today)}</time>
         <AiAfter text={c.of} ai={c.ai?.second} />
       </span>
     </button>
@@ -439,7 +442,7 @@ function AddMatterChip({ m, onAdd }: { m: Matter; onAdd: (id: string) => void })
           <StageMark st={st} call={call} />
           {call && (
             <small>
-              <KeepDates text={callDetail(call)} />
+              <KeepDates text={callDetail(call, today)} />
             </small>
           )}
         </span>
@@ -804,7 +807,7 @@ function StageTrack(props: { m: Matter; seen: string; today: string; onEvent: (i
         onClick={() => props.onEvent(idx)}
       >
         {latest && <span className="tk-lt">最新</span>}
-        <time dateTime={e.date}>{trackDate(e.date)}</time>
+        <time dateTime={e.date}>{trackDate(e.date, today)}</time>
         {isFreshEvent(e, model.watchIndex, seen) && <NewPill />}
       </button>
     );
@@ -1057,7 +1060,8 @@ function Stands(props: { sum: WatchSummary; examples: { phrase: string; cond: Co
     [draft, draftHits, grants, model, today]
   );
   const placeholder = props.examples[0]?.phrase ?? exampleConditions(model.watchIndex, today, model.themeName, undefined, [], 1)[0]?.phrase ?? 'AIの補助金';
-  const checked = dateTimeLabel(model.watchIndex.checkedAt);
+  // 集めた日時と、その古さ（どの画面でも同じ形：lib/dates.ts の collectedText）
+  const checked = collectedText(model.watchIndex.checkedAt, today);
 
   // 下書きができたら「保存する」へ、条件をはずしたら残りの条件（無ければ「やめる」）へ、フォーカスを移す
   useEffect(() => {
@@ -1355,7 +1359,7 @@ function HitRow({ h, fresh }: { h: Hit; fresh: boolean }) {
         {c.end && c.end >= today && (
           <span>
             {'締切 '}
-            <span className="w-nw">{dayLabel(c.end, today)}</span>
+            <span className="w-nw">{dayText(c.end, today)}</span>
           </span>
         )}
         {c.amount && <span>{c.amount}</span>}
@@ -1410,7 +1414,7 @@ function Deadlines({ tiles, today }: { tiles: DeadlineTile[]; today: string }) {
 /**
  * 締切より前に済ませる手順の期限の札（制度のカードの .fd-cut と同じ形）。日付と「あと何日」は、途中で折り返さない。
  * 締切の札では大きな数があと何日かを言うので、日だけ（「…の発行依頼 12月4日（金）まで」）。
- * 待ち受けの行では、制度のカードの札と同じことば（「…の発行依頼 あと1日（12月4日まで）」）
+ * 待ち受けの行では、制度のカードの札と同じことば（「…の発行依頼 あと1日・12月4日（金）まで」。日付は lib/dates.ts の dayText）
  */
 function StepChip({ step, today, near, withLeft = false }: { step: { what: string; date: string; left: number }; today: string; near: boolean; withLeft?: boolean }) {
   return (
@@ -1421,7 +1425,7 @@ function StepChip({ step, today, near, withLeft = false }: { step: { what: strin
         {withLeft ? (
           <>
             <b className="w-nw">{step.left === 0 ? 'きょうまで' : `あと${step.left}日`}</b>
-            <span className="w-nw">{`（${dayOnly(step.date)}まで）`}</span>
+            <span className="w-nw">{`・${dayText(step.date, today)}まで`}</span>
           </>
         ) : (
           <span className="w-nw">
@@ -1491,13 +1495,8 @@ function DeadlineRow({ d, today }: { d: DeadlineTile; today: string }) {
         <p className="w-row-m">
           <span>
             {'締切 '}
-            <span className="w-nw">{eventDateLabel(d.end, today)}</span>
-            {d.time && (
-              <>
-                {' '}
-                <span className="w-nw">{d.time}</span>
-              </>
-            )}
+            {/* 日付と時刻は、間をあけずに（「12月15日（火）17時」。lib/watch.ts の endLabel と同じ形） */}
+            <span className="w-nw">{endLabel(d, today)}</span>
           </span>
           {c?.amount && <span>{c.amount}</span>}
           {c?.url && <SrcLink link={{ name: c.urlName || '公式のページ', url: c.url }} />}

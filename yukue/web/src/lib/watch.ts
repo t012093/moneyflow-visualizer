@@ -6,7 +6,7 @@
  */
 import { AUD, KIND, PREFS, isThemeId } from '../content.ts';
 import type { Audience, JGrant, Matter, Program, ThemeId, UpdateItem } from '../types.ts';
-import { dayLabel, daysBetween, eventDateLabel, jstDayOf, leftText, parseYmd } from './dates.ts';
+import { dayText, daysBetween, eventDateLabel, jstDayOf, leftText, parseYmd } from './dates.ts';
 import { cutNextText, cutoffOf, cutPastText, deadlineTime } from './find.ts';
 import { fmtYen } from './format.ts';
 import { areaParts } from './jgrants.ts';
@@ -1456,18 +1456,18 @@ export function deadlineTiles(w: WatchState, index: WatchIndex, today: string): 
     .sort(byDeadline);
 }
 
-/** 締切の日（「12月15日 17時」）。時刻が分からなければ日だけ */
-export const endLabel = (d: Pick<DeadlineTile, 'end' | 'time'>, today: string): string => `${dayLabel(d.end, today)}${d.time ? ` ${d.time}` : ''}`;
+/** 締切の日（「12月15日（火）17時」。日は lib/dates.ts の dayText、時刻は間をあけずに）。時刻が分からなければ日だけ */
+export const endLabel = (d: Pick<DeadlineTile, 'end' | 'time'>, today: string): string => `${dayText(d.end, today)}${d.time ?? ''}`;
 
 /**
  * 締切の札を、文の中で言うとき（チャットの答え）。札の組（deadlineRank）、制度の受付の文（statusLine）、変化の一覧と同じ順に読む：
  * 手順の期限を過ぎて締切の前は、まずそのこと（制度の受付の文と同じことば）、次の手順の期限がまだあれば、そのあとに。
- * 手順の期限の前は、その期限を先に（「…は12月4日まで（あと1日）」）。ほかは「12月15日まで（あと12日）」
+ * 手順の期限の前は、その期限を先に（「…は12月4日（金）まで（あと1日）」）。ほかは「12月15日（火）まで（あと12日）」
  */
 export function deadlinePhrase(d: DeadlineTile, today: string): string {
   if (d.left >= 0 && d.stepPast)
-    return `${cutPastText(d.stepPast)}。すでに依頼した人だけが、${endLabel(d, today)}まで申請できます${d.step ? `。${cutNextText(d.step)}です` : ''}`;
-  if (d.left >= 0 && d.step) return `${cutNextText(d.step)}。申請の締切は${endLabel(d, today)}です`;
+    return `${cutPastText(d.stepPast, today)}。すでに依頼した人だけが、${endLabel(d, today)}まで申請できます${d.step ? `。${cutNextText(d.step, today)}です` : ''}`;
+  if (d.left >= 0 && d.step) return `${cutNextText(d.step, today)}。申請の締切は${endLabel(d, today)}です`;
   return `${endLabel(d, today)}まで（${leftText(d.left)}）`;
 }
 
@@ -1628,7 +1628,7 @@ export function summarizeWatch(w: WatchState, index: WatchIndex, deps: WatchDeps
     const target = 'wd-' + d.key;
     if (d.stepPast) {
       const was = daysBetween(seenDay, d.stepPast.date);
-      if (was != null && was >= 0) push({ key, kind: 'deadline', date: d.stepPast.date, text: cutPastText(d.stepPast), of: d.title, target, ...aiOf(false, d.ai && d.title) });
+      if (was != null && was >= 0) push({ key, kind: 'deadline', date: d.stepPast.date, text: cutPastText(d.stepPast, today), of: d.title, target, ...aiOf(false, d.ai && d.title) });
       continue;
     }
     const before = daysBetween(seenDay, d.date);
@@ -1655,7 +1655,7 @@ export function summarizeWatch(w: WatchState, index: WatchIndex, deps: WatchDeps
       .map((d): UpcomingRow => {
         const target = 'wd-' + d.key;
         if (d.stepPast) {
-          const of = d.step ? `${cutPastText(d.stepPast)} ・ ${cutNextText(d.step)}` : cutPastText(d.stepPast);
+          const of = d.step ? `${cutPastText(d.stepPast, today)} ・ ${cutNextText(d.step, today)}` : cutPastText(d.stepPast, today);
           return { date: d.end, text: `${d.title}の締切`, of, kind: 'deadline', target, ...aiOf(d.ai && d.title) };
         }
         if (d.step) return { date: d.date, text: `${d.step.what}の期限`, of: `${d.title} ・ ${leftText(d.left)}`, kind: 'deadline', target, ...aiOf(false, d.ai && d.title) };
@@ -1681,11 +1681,8 @@ export function summarizeWatch(w: WatchState, index: WatchIndex, deps: WatchDeps
  */
 const DONE_BY = /(?:提出|付託|可決|否決|修正|議決|公布)$/;
 
-/** 記録の日付（「11月6日」。きょうと年がちがえば年も。日の分からないものは「2026年6月」） */
-const recordDay = (d: string, today: string): string => {
-  const p = parseYmd(d);
-  return p ? `${today.slice(0, 4) === String(p.y) ? '' : `${p.y}年`}${p.m}月${p.d}日` : eventDateLabel(d, today);
-};
+/** 記録の日付（「11月6日（金）」。きょうと年がちがえば年も。日の分からないものは「6月」「2025年6月」）。lib/dates.ts の eventDateLabel */
+const recordDay = (d: string, today: string): string => eventDateLabel(d, today);
 
 /**
  * 審議が止まった案件（lib/updates.ts の matterStop）の記録。撤回・廃案は、そのことば（end）。ほかの止まり方（否決・審議未了・本院議了など）は、

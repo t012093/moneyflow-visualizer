@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { ASTEPS } from '../content.ts';
-import { APPLY_HELPS, applyLead, applySteps, DRAFT_HELP, stepIn, submitLink } from './apply.ts';
+import { APPLY_HELPS, applyLead, applySteps, doneText, DRAFT_HELP, stepIn, submitLink } from './apply.ts';
 
 const NEED = { id: 'n', name: '書類', note: '' };
 const DRAFT = { q1: 'Q1', q1ph: '', q2: 'Q2', q2ph: '', parts: [{ id: 'gaiyo', name: '企業概要' }] };
@@ -69,5 +69,16 @@ describe('申請の準備のリード（この制度で手伝えることだけ�
   it('どの制度にも言えること（このサイトについて）は、リードの、何もない制度の形から始まる', () => {
     expect(APPLY_HELPS.startsWith(applyLead({ needs: [], draft: null, url: '' }, true).replace('提出は、ご本人が行います。', ''))).toBe(true);
     expect(applyLead({ needs: [NEED], draft: DRAFT, url: 'https://example.go.jp/' }).startsWith(DRAFT_HELP)).toBe(true);
+  });
+});
+
+describe('提出した日（docs/dates.md の文と一覧の日の形）', () => {
+  it('日付で残した日は、曜日つき。年がちがえば年から', () => {
+    expect(doneText('2026-11-25', '2026-12-17')).toBe('11月25日（水）');
+    expect(doneText('2026-11-25', '2027-01-26')).toBe('2026年11月25日（水）');
+  });
+
+  it('前からの記録（年の無い「11月24日」）は、年も曜日も足さず、保存されたまま', () => {
+    expect(doneText('11月24日', '2026-12-17')).toBe('11月24日');
   });
 });

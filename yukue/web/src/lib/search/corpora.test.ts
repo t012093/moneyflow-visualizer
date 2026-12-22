@@ -90,11 +90,11 @@ describe('結果の形（種類ごと）', () => {
     expectUniform(hit);
     expect(hit.call?.prog?.id).toBe('jizoku-p');
     // 状態は札（hitCall → CallChip。政策の動きの行と同じ）、日付は説明の1行（callDetail）
-    expect(hitContext(hit, '2026-12-03')).toBe('中小企業庁 ・ 締切 12月15日（あと12日） ・ 事業支援計画書（様式4）の発行依頼は12月4日まで（あと1日）');
-    expect(hitContext(hit, '2026-12-04')).toBe('中小企業庁 ・ 締切 12月15日（あと11日） ・ 事業支援計画書（様式4）の発行依頼は、きょう（12月4日）まで');
-    expect(hitContext(hit, '2026-12-05')).toBe('中小企業庁 ・ 締切 12月15日（あと10日）');
+    expect(hitContext(hit, '2026-12-03')).toBe('中小企業庁 ・ 締切 12月15日（火）・あと12日 ・ 事業支援計画書（様式4）の発行依頼は12月4日（金）まで（あと1日）');
+    expect(hitContext(hit, '2026-12-04')).toBe('中小企業庁 ・ 締切 12月15日（火）・あと11日 ・ 事業支援計画書（様式4）の発行依頼は、きょう12月4日（金）まで');
+    expect(hitContext(hit, '2026-12-05')).toBe('中小企業庁 ・ 締切 12月15日（火）・あと10日');
     expect([hitCall(hit, '2026-12-05')?.word, hitCall(hit, '2026-12-05')?.cut?.word]).toEqual(['公募中', '依頼済みの人だけ']);
-    expect(hitContext(hit, '2026-12-16')).toBe('中小企業庁 ・ 12月15日で締め切られました');
+    expect(hitContext(hit, '2026-12-16')).toBe('中小企業庁 ・ 12月15日（火）で締め切られました');
     expect(hitCall(hit, '2026-12-16')?.word).toBe('公募は終了');
     // 結ぶ制度のない公募は、これまでどおり
     expect(first(updatesCorpus([u]), '持続化').call).toEqual({ stage, deadline: '2026-12-15' });
@@ -139,9 +139,9 @@ describe('結果の形（種類ごと）', () => {
     expect(hit.call).toEqual({ stage, deadline: '2026-12-19' });
     // ウォッチの案件の札（matterCall）、政策の動きの行と同じ札とことば
     expect(hitCall(hit, '2026-12-05')?.word).toBe('意見募集中');
-    expect(hitContext(hit, '2026-12-05')).toBe('締切 12月19日（あと14日）');
+    expect(hitContext(hit, '2026-12-05')).toBe('締切 12月19日（土）・あと14日');
     expect(hitCall(hit, '2026-12-20')?.word).toBe('意見募集は終了');
-    expect(hitContext(hit, '2026-12-20')).toBe('12月19日で締め切られました');
+    expect(hitContext(hit, '2026-12-20')).toBe('12月19日（土）で締め切られました');
     // 締切の日付が分からなければ、段階の印のことばだけ（いまの状態は言わない）。「公募中」は「公募」
     const bare = first(mattersCorpus([m], new Map()), '省令の改正');
     expect([bare.context, bare.call, bare.stage?.word]).toEqual(['', undefined, '意見募集']);
@@ -160,15 +160,15 @@ describe('結果の形（種類ごと）', () => {
     const hit = first(mattersCorpus([m], new Map([[u.id, u]]), x => (x.id === 'curated:jizoku' ? prog : null)), '持続化');
     expectUniform(hit);
     expect(hit.call?.prog?.id).toBe('jizoku-p');
-    expect(hitContext(hit, '2026-12-03')).toBe('締切 12月15日（あと12日） ・ 事業支援計画書（様式4）の発行依頼は12月4日まで（あと1日）');
-    expect(hitContext(hit, '2026-12-04')).toBe('締切 12月15日（あと11日） ・ 事業支援計画書（様式4）の発行依頼は、きょう（12月4日）まで');
-    expect(hitContext(hit, '2026-12-05')).toBe('締切 12月15日（あと10日）');
+    expect(hitContext(hit, '2026-12-03')).toBe('締切 12月15日（火）・あと12日 ・ 事業支援計画書（様式4）の発行依頼は12月4日（金）まで（あと1日）');
+    expect(hitContext(hit, '2026-12-04')).toBe('締切 12月15日（火）・あと11日 ・ 事業支援計画書（様式4）の発行依頼は、きょう12月4日（金）まで');
+    expect(hitContext(hit, '2026-12-05')).toBe('締切 12月15日（火）・あと10日');
     expect([hitCall(hit, '2026-12-05')?.word, hitCall(hit, '2026-12-05')?.cut?.word]).toEqual(['公募中', '依頼済みの人だけ']);
-    expect(hitContext(hit, '2026-12-16')).toBe('12月15日で締め切られました');
+    expect(hitContext(hit, '2026-12-16')).toBe('12月15日（火）で締め切られました');
     expect(hitCall(hit, '2026-12-16')?.word).toBe('公募は終了');
     // 結ぶ制度が無ければ、締切だけ
     const bare = first(mattersCorpus([m], new Map([[u.id, u]])), '持続化');
-    expect([hitCall(bare, '2026-12-05')?.word, hitCall(bare, '2026-12-05')?.cut, hitContext(bare, '2026-12-05')]).toEqual(['公募中', undefined, '締切 12月15日（あと10日）']);
+    expect([hitCall(bare, '2026-12-05')?.word, hitCall(bare, '2026-12-05')?.cut, hitContext(bare, '2026-12-05')]).toEqual(['公募中', undefined, '締切 12月15日（火）・あと10日']);
   });
 
   it('追える案件：題と文を、AIが書いた動き（同じID）から写した案件には ai の印', () => {
@@ -305,8 +305,8 @@ describe('結果の形（種類ごと）', () => {
     const p = { ...programs[0]!, id: 'p1', name: '医療の制度', status: 'open' as const, deadline: '2026-12-15', cutoffs: [{ date: '2026-12-04', what: '書類の発行依頼' }] };
     const hit = (today?: string) => first(programsCorpus([p], [], today ? { today } : {}), '医療の制度');
     const rest = '高校生年代までの子どもを育てている世帯 ・ 月1万〜3万円';
-    expect(hit('2026-12-03')).toMatchObject({ context: `書類の発行依頼は12月4日まで（あと1日） ・ ${rest}`, date: '2026-12-15', dateRole: 'deadline', badge: { text: '受付中', tone: 'open' } });
-    expect(hit('2026-12-04')).toMatchObject({ context: `書類の発行依頼は、きょう（12月4日）まで ・ ${rest}`, date: '2026-12-15' });
+    expect(hit('2026-12-03')).toMatchObject({ context: `書類の発行依頼は12月4日（金）まで（あと1日） ・ ${rest}`, date: '2026-12-15', dateRole: 'deadline', badge: { text: '受付中', tone: 'open' } });
+    expect(hit('2026-12-04')).toMatchObject({ context: `書類の発行依頼は、きょう12月4日（金）まで ・ ${rest}`, date: '2026-12-15' });
     expectUniform(hit('2026-12-03'));
     // 期限を過ぎたら、説明には足さない（印が「依頼済みの人だけ」になる）
     expect(hit('2026-12-05')).toMatchObject({ context: rest, date: '2026-12-15', badge: { text: '依頼済みの人だけ', tone: 'closed' } });
@@ -316,7 +316,7 @@ describe('結果の形（種類ごと）', () => {
     expect(first(programsCorpus([{ ...p, cutoffs: undefined }], [], { today: '2026-12-03' }), '医療の制度').context).toBe(rest);
     // Jグランツの補助金と1行にまとめた制度も同じ
     const merged = programsCorpus([p], grants, { today: '2026-12-03', grantOf: x => (x.id === 'p1' ? 'g-soon' : null) });
-    expect(first(merged, '医療の制度').context).toBe(`書類の発行依頼は12月4日まで（あと1日） ・ ${rest}`);
+    expect(first(merged, '医療の制度').context).toBe(`書類の発行依頼は12月4日（金）まで（あと1日） ・ ${rest}`);
   });
 
   it('補助金（Jグランツ）：締切を右に、地域と上限を説明に。行き先は「制度をさがす」のその補助金（#find/<補助金のID>）', () => {

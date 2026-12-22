@@ -24,6 +24,7 @@ const textOf = (html: string): string =>
 
 afterEach(() => {
   vi.unstubAllEnvs();
+  vi.useRealTimers();
 });
 
 describe('AIとつなぐ：はじめに見せるもの', () => {
@@ -139,5 +140,17 @@ describe('AIとつなぐ：手元で動かすコマンドと設定（yukue/docs/
     expect(doc).toContain('claude mcp add --transport stdio yukue -- node /Users/username/moneyflow-visualizer/yukue/server/src/mcp-stdio.ts');
     expect(codeStdioCommand('/Users/username/moneyflow-visualizer')).toBe('claude mcp add --transport stdio yukue -- node /Users/username/moneyflow-visualizer/yukue/server/src/mcp-stdio.ts');
     expect(doc).toContain('"mcpServers"');
+  });
+});
+
+describe('AIとつなぐ：手順を確かめた日', () => {
+  it('日付の決まり（docs/dates.md）の形で書く。今年なら年を書かず、年が変われば年も書く（曜日つき）', () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    // データを集めた時刻（日本時間 2026年12月5日 7:05）
+    vi.setSystemTime(new Date('2026-12-04T22:05:00.000Z'));
+    expect(textOf(render())).toContain('手順は12月3日（木）に、次の公式の説明で確かめました');
+    // 40日あと（日本時間 2027年1月14日）
+    vi.setSystemTime(new Date('2027-01-14T03:00:00.000Z'));
+    expect(textOf(render())).toContain('手順は2026年12月3日（木）に、次の公式の説明で確かめました');
   });
 });

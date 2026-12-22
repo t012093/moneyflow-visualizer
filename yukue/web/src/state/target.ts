@@ -12,7 +12,7 @@
 import { VIEW_NAMES } from '../content.ts';
 import { fileStatus, type OptionalKey } from '../data/load.ts';
 import type { Model } from '../data/model.ts';
-import { dayLabel } from '../lib/dates.ts';
+import { dayText } from '../lib/dates.ts';
 import { parentUseOf, POOL_ID } from '../lib/flowModel.ts';
 import { isListedGrant, jgrantPhase } from '../lib/jgrants.ts';
 import { applyArg, applyArgOf, applyStepText, argText, routeHref } from './route.ts';
@@ -77,7 +77,7 @@ export function findTarget(model: Pick<Model, 'programs' | 'data'>, arg: string,
   if (g && isListedGrant(g, today)) return FOUND;
   const ways = [{ href: routeHref('find'), label: '制度をさがすへ' }, SEARCH_WAY];
   if (g && jgrantPhase(g, today) === 'closed' && g.end) {
-    return { kind: 'missing', title: 'この補助金は、もう一覧に並べていません。', text: `受付は${dayLabel(g.end, today)}で終わりました。`, ways };
+    return { kind: 'missing', title: 'この補助金は、もう一覧に並べていません。', text: `受付は${dayText(g.end, today)}で終わりました。`, ways };
   }
   return { kind: 'missing', title: 'この制度・補助金は、いまの一覧にありません。', text: '受付中の補助金の一覧は、集めるたびに入れかわります。', ways };
 }

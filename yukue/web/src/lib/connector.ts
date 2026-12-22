@@ -80,9 +80,9 @@ export function codeHttpCommand(url: string): string {
   return `claude mcp add --transport http ${CONNECTOR_NAME} ${shellArg(url)}`;
 }
 
-/** 手順を確かめた公式の説明（2026年12月3日に確かめた） */
+/** 手順を確かめた公式の説明（2026年12月3日に確かめた）。checked は日付（YYYY-MM-DD）で持ち、画面では lib/dates.ts の dayText で書く */
 export const CONNECT_DOCS = {
-  checked: '2026年12月3日',
+  checked: '2026-12-03',
   desktopLocal: { name: 'Model Context Protocol「Connect to local MCP servers」', url: 'https://modelcontextprotocol.io/docs/develop/connect-local-servers' },
   customConnector: {
     name: 'Claude ヘルプセンター（カスタムコネクターの始め方）',

@@ -15,7 +15,7 @@ import { fileStatus, type OptionalKey } from '../data/load.ts';
 import { useRunRecords, type RunRecords } from '../data/runs.ts';
 import { collectionStatus, DATA_CREDITS, groupLine, JGRANTS_PORTAL } from '../lib/about.ts';
 import { callProgram } from '../lib/callProgram.ts';
-import { shortDate, stampJst } from '../lib/dates.ts';
+import { collectedText, dayCompact, stampJst } from '../lib/dates.ts';
 import { shortSourceName } from '../lib/flowDetail.ts';
 import { amountLabel, briefHeading, briefQuestion, grantCounts, homeAgenda, projectsFigure, shareText, spendingBar, type HomeAgendaRow } from '../lib/home.ts';
 import { localBoxId } from '../lib/nav.ts';
@@ -115,7 +115,7 @@ function MoneyBlock() {
             <Ic name="arrow" />
           </a>
         </h2>
-        <p className="hm-fy">{`${fy.label} ${fy.kind}`}</p>
+        <p className="hm-fy">{`${fy.label}（${fy.west}）${fy.kind}`}</p>
         {/* 金額は、お金の流れの画面と同じく公表の正確な金額から（lib/home.ts の spendingBar） */}
         <p className="hm-total">
           <b>{bar.totalAmount.num}</b>
@@ -194,7 +194,7 @@ function RowStage({ u, today }: { u: UpdateItem; today: string }) {
   return (
     <span className="home-sg">
       <StageMark st={st} call={call} />
-      {call && <KeepDates text={callDetail(call)} />}
+      {call && <KeepDates text={callDetail(call, today)} />}
     </span>
   );
 }
@@ -204,6 +204,7 @@ function BriefBlock() {
   const { data } = model;
   const { today } = useUi();
   const stamp = stampJst(data.updates.generatedAt);
+  const collected = collectedText(data.updates.generatedAt, today);
   // まとめが届くまでは、代わりの動きも出さない（届いたときに、押せるものが入れかわらないように）。読めなかったら、代わりの動きと、そう伝える1行
   const waiting = fileStatus(data, 'briefing').state === 'waiting';
   const tops = useMemo(() => (waiting ? [] : resolveBriefing(data.briefing, model.updates).slice(0, 3)), [waiting, data.briefing, model.updates]);
@@ -216,7 +217,9 @@ function BriefBlock() {
         <h2 className="sec-h" id="homeBriefH">
           {heading}
         </h2>
-        <p className="eyebrow">{stamp ? `${stamp.date} ${stamp.dow} ・ ${stamp.time} 更新` : ''}</p>
+        {/* 集めた日時と、その古さ（政策の動き・このサイトについて・この画面の下と同じ形：lib/dates.ts の collectedText）。
+            何日も前のデータなら、最初の画面で、そう分かる */}
+        <p className="eyebrow">{collected && <KeepDates text={`更新 ${collected}`} />}</p>
       </div>
       <div className="brief-list">
         {/* AIが書いた文は、文のすぐ下の1行の頭に「AI要約」の札（文は2行で切るので、札は文の中に置かない。行全体がボタンなので、札はリンクにせず、
@@ -285,7 +288,7 @@ function WatchBlock({ today }: { today: string }) {
         {sum.changes.length
           ? sum.changes.slice(0, 3).map(c => (
               <button className="row" type="button" key={c.key} onClick={() => store.showWatch(c.target)}>
-                <span className="row-d">{shortDate(c.date)}</span>
+                <span className="row-d">{dayCompact(c.date, today)}</span>
                 {/* 札は、AIが書いた題のすぐあと（1行目でも2行目でも、その題のあと。「の締切」「・ 未定」の横には付けない） */}
                 <span className="row-t">
                   <AiAfter text={c.text} ai={c.ai?.first} />
@@ -297,7 +300,7 @@ function WatchBlock({ today }: { today: string }) {
             ))
           : sum.upcoming.slice(0, 3).map(r => (
               <button className="row" type="button" key={r.target + r.text} onClick={() => store.showWatch(r.target)}>
-                <span className="row-d">{r.date ? shortDate(r.date) : 'これから'}</span>
+                <span className="row-d">{r.date ? dayCompact(r.date, today) : 'これから'}</span>
                 <span className="row-t">
                   <AiAfter text={r.text} ai={r.ai?.first} />
                 </span>
@@ -334,7 +337,7 @@ function WatchBlock({ today }: { today: string }) {
             <div className="rows">
               {followed.map(u => (
                 <button className="row" type="button" key={u.id} onClick={() => store.openUpdate(u.id)}>
-                  <span className="row-d">{shortDate(u.date)}</span>
+                  <span className="row-d">{dayCompact(u.date, today)}</span>
                   <span className="row-t">
                     {u.title}
                     {aiWritten(u) && <AiTag />}

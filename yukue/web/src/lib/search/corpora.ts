@@ -301,7 +301,7 @@ export function programsCorpus(programs: readonly Program[], grants: readonly JG
           kind: 'programs',
           id: x.p.id,
           title: x.p.name,
-          context: join([next ? cutNextText(next) : '', shortWho(x.p.who), x.p.amt]),
+          context: join([next ? cutNextText(next, today) : '', shortWho(x.p.who), x.p.amt]),
           badge: programBadge(x.p, today),
           href: routeHref('find', textArg(x.p.id)),
           external: false

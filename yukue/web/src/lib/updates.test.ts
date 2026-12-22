@@ -177,11 +177,11 @@ describe('ホームに出す分', () => {
       update({ id: 'k', title: '日付が読めない', deadline: '12月中' })
     ];
     expect(upcoming(calendar, ups, '2026-11-24')).toEqual([
-      { date: '2026-11-24', when: '11.24 火', title: 'きょうが締切', note: '締切 ・ 総務省', updateId: 'i' },
-      { date: '2026-11-25', when: '11.25 水', title: '検討会', note: '厚生労働省', updateId: undefined },
-      // 同じ動きが両方にあるときは、calendar.json の書き方を使う（重ねて出さない）
-      { date: '2026-12-14', when: '12.14 月', title: 'GX補助金の締切', note: 'Jグランツ ・ 正午まで', updateId: 'e' },
-      { date: '2026-12-18', when: '12.18 金', title: '意見募集', note: '締切 ・ こども家庭庁', updateId: 'g' },
+      { date: '2026-11-24', when: '11月24日（火）', title: 'きょうが締切', note: '締切 ・ 総務省', updateId: 'i' },
+      { date: '2026-11-25', when: '11月25日（水）', title: '検討会', note: '厚生労働省', updateId: undefined },
+      // 同じ動きが両方にあるときは、calendar.json の行を使う（重ねて出さない）。日の決まった予定の日付は、date から書く（lib/dates.ts の calendarWhen）
+      { date: '2026-12-14', when: '12月14日（月）', title: 'GX補助金の締切', note: 'Jグランツ ・ 正午まで', updateId: 'e' },
+      { date: '2026-12-18', when: '12月18日（金）', title: '意見募集', note: '締切 ・ こども家庭庁', updateId: 'g' },
       { date: '2026-12-25', when: '12月下旬', title: '政府案', note: '例年の時期', updateId: undefined }
     ]);
     const many = Array.from({ length: 9 }, (_, n) => update({ id: `m${n}`, deadline: `2026-12-0${n + 1}` }));
@@ -280,10 +280,10 @@ describe('Jグランツの受付中の補助金', () => {
   });
 
   it('受付の状態', () => {
-    expect(jgrantStatus(list[0]!, '2026-11-24')).toEqual({ cls: 'open', text: '受付中 ・ 12月20日まで' });
+    expect(jgrantStatus(list[0]!, '2026-11-24')).toEqual({ cls: 'open', text: '受付中 ・ 12月20日（日）まで' });
     expect(jgrantStatus(list[2]!, '2026-11-24')).toEqual({ cls: 'open', text: '受付中' });
-    expect(jgrantStatus(list[5]!, '2026-11-24')).toEqual({ cls: 'soon', text: '受付前 ・ 12月1日から' });
-    expect(jgrantStatus(g({ id: 'far', end: '2027-01-31' }), '2026-11-24')).toEqual({ cls: 'open', text: '受付中 ・ 2027年1月31日まで' });
+    expect(jgrantStatus(list[5]!, '2026-11-24')).toEqual({ cls: 'soon', text: '受付前 ・ 12月1日（火）から' });
+    expect(jgrantStatus(g({ id: 'far', end: '2027-01-31' }), '2026-11-24')).toEqual({ cls: 'open', text: '受付中 ・ 2027年1月31日（日）まで' });
   });
 
   it('採択のあとの手続き・練習用の窓口（procedure）は、受付中として並べず、数えない。締切を過ぎていないものの数だけを言う', () => {
@@ -346,9 +346,9 @@ describe('Jグランツの受付中の補助金', () => {
     });
 
     it('札のことばは、制度のカードと同じ（lib/find.ts の statusWord）', () => {
-      expect(jgrantStatus(grant, '2026-12-05', progOf(grant))).toEqual({ cls: 'held', text: '依頼済みの人だけ ・ 12月15日まで' });
-      expect(jgrantStatus(grant, '2026-12-04', progOf(grant))).toEqual({ cls: 'open', text: '受付中 ・ 12月15日まで' });
-      expect(jgrantStatus(lookalike, '2026-12-05', progOf(lookalike))).toEqual({ cls: 'open', text: '受付中 ・ 12月15日まで' });
+      expect(jgrantStatus(grant, '2026-12-05', progOf(grant))).toEqual({ cls: 'held', text: '依頼済みの人だけ ・ 12月15日（火）まで' });
+      expect(jgrantStatus(grant, '2026-12-04', progOf(grant))).toEqual({ cls: 'open', text: '受付中 ・ 12月15日（火）まで' });
+      expect(jgrantStatus(lookalike, '2026-12-05', progOf(lookalike))).toEqual({ cls: 'open', text: '受付中 ・ 12月15日（火）まで' });
       // 制度のデータが受付を終えたと言うときは、Jグランツの締切の前でも、制度のカードと同じ「受付終了」
       expect(jgrantStatus(grant, '2026-12-05', { ...prog, status: 'closed' })).toEqual({ cls: 'held', text: '受付終了' });
     });
@@ -376,10 +376,10 @@ describe('公募・意見募集の、きょうの状態（callState・stageText�
       deadline: '2026-12-15',
       left: 11,
       word: '公募中',
-      line: '締切 12月15日（あと11日）',
-      short: '公募中（12月15日まで）',
-      note: '公募中・12月15日まで',
-      sentence: '公募は12月15日まで（あと11日）です。'
+      line: '締切 12月15日（火）・あと11日',
+      short: '公募中・12月15日（火）まで',
+      note: '公募中・12月15日（火）まで',
+      sentence: '公募は12月15日（火）まで（あと11日）です。'
     });
     expect(callState(pc, '2026-12-18')).toEqual({
       kind: 'comment',
@@ -387,12 +387,12 @@ describe('公募・意見募集の、きょうの状態（callState・stageText�
       deadline: '2026-12-18',
       left: 0,
       word: '意見募集中',
-      line: '締切 12月18日（きょうまで）',
-      short: '意見募集中（きょうまで）',
+      line: '締切 12月18日（金）・きょうまで',
+      short: '意見募集中・きょうまで',
       note: '意見募集中・きょうまで',
-      sentence: '意見募集は、きょう（12月18日）までです。'
+      sentence: '意見募集は、きょう12月18日（金）までです。'
     });
-    expect(stageText(pc, '2026-12-04')).toBe('意見募集中（12月18日まで）');
+    expect(stageText(pc, '2026-12-04')).toBe('意見募集中・12月18日（金）まで');
   });
 
   it('締切を過ぎたら、終わったことと、その日。「受付中」「公募中」「意見募集中」とは言わない', () => {
@@ -403,16 +403,16 @@ describe('公募・意見募集の、きょうの状態（callState・stageText�
       deadline: '2026-12-15',
       left: -1,
       word: '公募は終了',
-      line: '12月15日で締め切られました',
-      short: '公募は12月15日で終了',
-      note: '公募は12月15日で終了',
-      sentence: '公募は12月15日で締め切られました。'
+      line: '12月15日（火）で締め切られました',
+      short: '公募は12月15日（火）で終了',
+      note: '公募は12月15日（火）で終了',
+      sentence: '公募は12月15日（火）で締め切られました。'
     });
     const p = callState(pc, '2027-02-04');
-    expect(p).toMatchObject({ phase: 'closed', word: '意見募集は終了', line: '2026年12月18日で締め切られました', short: '意見募集は2026年12月18日で終了' });
+    expect(p).toMatchObject({ phase: 'closed', word: '意見募集は終了', line: '2026年12月18日（金）で締め切られました', short: '意見募集は2026年12月18日（金）で終了' });
     for (const s of [g, p]) expect(`${s?.word} ${s?.line} ${s?.short} ${s?.note} ${s?.sentence}`).not.toMatch(/受付中|公募中|募集中/);
-    expect(stageText(grant, '2026-12-16')).toBe('公募は12月15日で終了');
-    expect(stageText(pc, '2026-12-19')).toBe('意見募集は12月18日で終了');
+    expect(stageText(grant, '2026-12-16')).toBe('公募は12月15日（火）で終了');
+    expect(stageText(pc, '2026-12-19')).toBe('意見募集は12月18日（金）で終了');
   });
 
   it('日本時間の0時で切りかわる（締切の日の終わりまでは受付中）', () => {
@@ -456,18 +456,18 @@ describe('公募・意見募集の、きょうの状態（callState・stageText�
         deadline: '2026-12-15',
         left: 12,
         word: '公募中',
-        line: '締切 12月15日（あと12日）',
-        short: '公募中（12月15日まで）・事業支援計画書（様式4）の発行依頼は12月4日まで（あと1日）',
-        note: '公募中・12月15日まで・事業支援計画書（様式4）の発行依頼は12月4日まで（あと1日）',
-        sentence: '公募は12月15日まで（あと12日）です。事業支援計画書（様式4）の発行依頼は12月4日まで（あと1日）です。',
+        line: '締切 12月15日（火）・あと12日',
+        short: '公募中・12月15日（火）まで・事業支援計画書（様式4）の発行依頼は12月4日（金）まで（あと1日）',
+        note: '公募中・12月15日（火）まで・事業支援計画書（様式4）の発行依頼は12月4日（金）まで（あと1日）',
+        sentence: '公募は12月15日（火）まで（あと12日）です。事業支援計画書（様式4）の発行依頼は12月4日（金）まで（あと1日）です。',
         cut: { prog: 'jizoku-p', passed: null, next: { what: '事業支援計画書（様式4）の発行依頼', date: '2026-12-04', left: 1 }, word: null }
       });
     });
 
-    it('その日：まだ間に合う（「きょう（12月4日）まで」）', () => {
+    it('その日：まだ間に合う（「きょう12月4日（金）まで」）', () => {
       const s = callState(call, '2026-12-04', prog);
-      expect(s).toMatchObject({ word: '公募中', short: '公募中（12月15日まで）・事業支援計画書（様式4）の発行依頼は、きょう（12月4日）まで', cut: { passed: null, next: { left: 0 }, word: null } });
-      expect(s?.sentence).toBe('公募は12月15日まで（あと11日）です。事業支援計画書（様式4）の発行依頼は、きょう（12月4日）までです。');
+      expect(s).toMatchObject({ word: '公募中', short: '公募中・12月15日（火）まで・事業支援計画書（様式4）の発行依頼は、きょう12月4日（金）まで', cut: { passed: null, next: { left: 0 }, word: null } });
+      expect(s?.sentence).toBe('公募は12月15日（火）まで（あと11日）です。事業支援計画書（様式4）の発行依頼は、きょう12月4日（金）までです。');
     });
 
     it('次の日：印のことばは公式の「公募中」のまま、横に「依頼済みの人だけ」（制度をさがすと同じことば）。文では、締め切られたことと、依頼した人だけ', () => {
@@ -478,22 +478,22 @@ describe('公募・意見募集の、きょうの状態（callState・stageText�
         deadline: '2026-12-15',
         left: 10,
         word: '公募中',
-        line: '締切 12月15日（あと10日）',
-        short: '公募中（12月15日まで）・依頼済みの人だけ',
-        note: '公募中・12月15日まで・依頼済みの人だけ',
-        sentence: '公募は12月15日まで（あと10日）です。事業支援計画書（様式4）の発行依頼は12月4日で締め切られました。すでに依頼した人だけが申請できます。',
+        line: '締切 12月15日（火）・あと10日',
+        short: '公募中・12月15日（火）まで・依頼済みの人だけ',
+        note: '公募中・12月15日（火）まで・依頼済みの人だけ',
+        sentence: '公募は12月15日（火）まで（あと10日）です。事業支援計画書（様式4）の発行依頼は12月4日（金）で締め切られました。すでに依頼した人だけが申請できます。',
         cut: { prog: 'jizoku-p', passed: { what: '事業支援計画書（様式4）の発行依頼', date: '2026-12-04' }, next: null, word: '依頼済みの人だけ' }
       });
-      expect(stageText(call, '2026-12-05', prog)).toBe('公募中（12月15日まで）・依頼済みの人だけ');
+      expect(stageText(call, '2026-12-05', prog)).toBe('公募中・12月15日（火）まで・依頼済みの人だけ');
       // 制度を渡さなければ、これまでどおり（動きだけでは、期限は分からない）
-      expect(stageText(call, '2026-12-05')).toBe('公募中（12月15日まで）');
+      expect(stageText(call, '2026-12-05')).toBe('公募中・12月15日（火）まで');
     });
 
     it('締切を過ぎたら、公募の終わりだけを言う。期限の無い制度、意見募集には足さない', () => {
-      expect(callState(call, '2026-12-16', prog)).toMatchObject({ phase: 'closed', word: '公募は終了', short: '公募は12月15日で終了' });
+      expect(callState(call, '2026-12-16', prog)).toMatchObject({ phase: 'closed', word: '公募は終了', short: '公募は12月15日（火）で終了' });
       expect(callState(call, '2026-12-16', prog)?.cut).toBeUndefined();
       expect(callState(call, '2026-12-05', program({ id: 'p', status: 'open', deadline: '2026-12-15' }))?.cut).toBeUndefined();
-      expect(callState(pc, '2026-12-05', prog)).toMatchObject({ short: '意見募集中（12月18日まで）' });
+      expect(callState(pc, '2026-12-05', prog)).toMatchObject({ short: '意見募集中・12月18日（金）まで' });
       expect(callState(pc, '2026-12-05', prog)?.cut).toBeUndefined();
     });
   });
@@ -557,11 +557,11 @@ describe('公募・意見募集の、きょうの状態（callState・stageText�
         for (const day of ['2026-12-03', '2026-12-04', '2026-12-05']) {
           const s = callState(next, day, callProgram(next, s2));
           expect(s?.cut, day).toBeUndefined();
-          expect(s?.short, day).toBe('公募中（2027年2月27日まで）');
+          expect(s?.short, day).toBe('公募中・2027年2月27日（土）まで');
           expect(s?.sentence, day).not.toContain('様式4');
         }
         // 制度を渡されても、締切がちがえば言わない（callCut が、同じ回かを見る）
-        expect(callState(next, '2026-12-05', tsujo)?.short).toBe('公募中（2027年2月27日まで）');
+        expect(callState(next, '2026-12-05', tsujo)?.short).toBe('公募中・2027年2月27日（土）まで');
         expect(callCut(tsujo, '2027-02-27', '2026-12-05')).toBeNull();
         expect(callCut(tsujo, DL, '2026-12-05')).toMatchObject({ prog: 'jizoku-tsujo', word: '依頼済みの人だけ' });
       });
@@ -574,7 +574,7 @@ describe('公募・意見募集の、きょうの状態（callState・stageText�
       it('案件として見ても（ウォッチの案件の札、チャット）、ほかの回の制度の期限は言わない', () => {
         const m = matter({ id: 'mhlw:next', steps: GRANT.steps, cur: 1, updateIds: ['mhlw:next'] });
         const upById = new Map([[next.id, next]]);
-        expect(matterCall(m, upById, '2026-12-05', u => callProgram(u, s2))).toMatchObject({ short: '公募中（2027年2月27日まで）' });
+        expect(matterCall(m, upById, '2026-12-05', u => callProgram(u, s2))).toMatchObject({ short: '公募中・2027年2月27日（土）まで' });
         expect(matterCall(m, upById, '2026-12-05', u => callProgram(u, s2))?.cut).toBeUndefined();
       });
     });
@@ -589,16 +589,16 @@ describe('公募・意見募集の、きょうの状態（callState・stageText�
 
     it('前の日・その日・次の日：政策の動きのカードと同じ（callState と同じことば）', () => {
       for (const day of ['2026-12-03', '2026-12-04', '2026-12-05']) expect(matterCall(m, upById, day, progOf), day).toEqual(callState(call, day, prog));
-      expect(matterCall(m, upById, '2026-12-03', progOf)?.short).toBe('公募中（12月15日まで）・事業支援計画書（様式4）の発行依頼は12月4日まで（あと1日）');
-      expect(matterCall(m, upById, '2026-12-04', progOf)?.note).toBe('公募中・12月15日まで・事業支援計画書（様式4）の発行依頼は、きょう（12月4日）まで');
+      expect(matterCall(m, upById, '2026-12-03', progOf)?.short).toBe('公募中・12月15日（火）まで・事業支援計画書（様式4）の発行依頼は12月4日（金）まで（あと1日）');
+      expect(matterCall(m, upById, '2026-12-04', progOf)?.note).toBe('公募中・12月15日（火）まで・事業支援計画書（様式4）の発行依頼は、きょう12月4日（金）まで');
       const after = matterCall(m, upById, '2026-12-05', progOf);
-      expect(after).toMatchObject({ word: '公募中', short: '公募中（12月15日まで）・依頼済みの人だけ', cut: { prog: 'jizoku-p', word: '依頼済みの人だけ' } });
-      expect(after?.sentence).toBe('公募は12月15日まで（あと10日）です。事業支援計画書（様式4）の発行依頼は12月4日で締め切られました。すでに依頼した人だけが申請できます。');
-      expect(cutText(after?.cut ?? { prog: '', passed: null, next: null, word: null })).toBe('依頼済みの人だけ');
+      expect(after).toMatchObject({ word: '公募中', short: '公募中・12月15日（火）まで・依頼済みの人だけ', cut: { prog: 'jizoku-p', word: '依頼済みの人だけ' } });
+      expect(after?.sentence).toBe('公募は12月15日（火）まで（あと10日）です。事業支援計画書（様式4）の発行依頼は12月4日（金）で締め切られました。すでに依頼した人だけが申請できます。');
+      expect(cutText(after?.cut ?? { prog: '', passed: null, next: null, word: null }, '2026-12-05')).toBe('依頼済みの人だけ');
     });
 
     it('制度を渡さなければ、これまでどおり（公募中と締切だけ）', () => {
-      expect(matterCall(m, upById, '2026-12-05')?.short).toBe('公募中（12月15日まで）');
+      expect(matterCall(m, upById, '2026-12-05')?.short).toBe('公募中・12月15日（火）まで');
       expect(matterCall(m, upById, '2026-12-05')?.cut).toBeUndefined();
     });
   });
@@ -859,9 +859,9 @@ describe('案件のいまの段階（matterStage）：どの画面・答えも�
   it('公募・意見募集の札の横の日付の1行（callDetail）：締切と、締切より前の手順の期限がまだなら、それも', () => {
     const g = update({ id: 'g', stage: { steps: CALL_STEPS, index: 1, label: '公募中' }, deadline: '2026-12-15' });
     const prog = program({ id: 'p', status: 'open', deadline: '2026-12-15', cutoffs: [{ date: '2026-12-04', what: '様式4の発行依頼' }] });
-    expect(callDetail(callState(g, '2026-12-03', prog)!)).toBe('締切 12月15日（あと12日） ・ 様式4の発行依頼は12月4日まで（あと1日）');
-    expect(callDetail(callState(g, '2026-12-05', prog)!)).toBe('締切 12月15日（あと10日）');
-    expect(callDetail(callState(g, '2026-12-16', prog)!)).toBe('12月15日で締め切られました');
+    expect(callDetail(callState(g, '2026-12-03', prog)!, '2026-12-03')).toBe('締切 12月15日（火）・あと12日 ・ 様式4の発行依頼は12月4日（金）まで（あと1日）');
+    expect(callDetail(callState(g, '2026-12-05', prog)!, '2026-12-05')).toBe('締切 12月15日（火）・あと10日');
+    expect(callDetail(callState(g, '2026-12-16', prog)!, '2026-12-16')).toBe('12月15日（火）で締め切られました');
   });
 });
 

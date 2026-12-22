@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { addDays, amountText, capLimit, choOf, dedupeSources, field, fmtCho, fmtOku, fmtYen, looserTerms, norm, perPerson, score, terms, todayJst } from '../src/text.ts';
+import { addDays, amountText, calendarWhenText, capLimit, choOf, dayText, dedupeSources, field, fmtCho, fmtOku, fmtYen, looserTerms, norm, perPerson, score, terms, todayJst } from '../src/text.ts';
 
 test('文字合わせ：全角・半角、大文字・小文字、カタカナ・ひらがなをそろえる', () => {
   assert.equal(norm('ﾎｼﾞｮｷﾝ'), norm('ほじょきん'));
@@ -68,6 +68,21 @@ test('日付：日本時間のきょうと、日数の足し算', () => {
   assert.equal(todayJst(new Date('2026-12-01T15:00:00Z')), '2026-12-02');
   assert.equal(addDays('2026-12-30', 3), '2027-01-02');
   assert.equal(addDays('2026-12-02', -7), '2026-11-25');
+});
+
+test('日付：文の中の日は「12月5日（土）」、年がちがえば4けたの年から（docs/dates.md）', () => {
+  assert.equal(dayText('2026-12-05', '2026-12-05'), '12月5日（土）');
+  assert.equal(dayText('2027-02-01', '2026-12-05'), '2027年2月1日（月）');
+  assert.equal(dayText('2026-12-15', '2027-01-14'), '2026年12月15日（火）');
+  // きょうが読めなければ年も書く。読めない日付はそのまま
+  assert.equal(dayText('2026-12-05', ''), '2026年12月5日（土）');
+  assert.equal(dayText('未定', '2026-12-05'), '未定');
+  assert.equal(dayText('2026-13-01', '2026-12-05'), '2026-13-01');
+  // 予定：データの「12.14 月」は日付から書き直す。日の決まっていない予定・ちがう日を言うことばはそのまま
+  assert.equal(calendarWhenText('2026-12-14', '12.14 月', '2026-12-05'), '12月14日（月）');
+  assert.equal(calendarWhenText('2027-01-05', '', '2026-12-05'), '2027年1月5日（火）');
+  assert.equal(calendarWhenText('2026-12-25', '12月下旬', '2026-12-05'), '12月下旬');
+  assert.equal(calendarWhenText('2026-12-14', '12.15 火', '2026-12-05'), '12.15 火');
 });
 
 test('出典：同じURLは1つにまとめ、https でないものは外す', () => {

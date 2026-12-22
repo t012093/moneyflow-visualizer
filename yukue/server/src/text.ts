@@ -161,6 +161,33 @@ export function todayJst(now: Date): string {
   return new Date(now.getTime() + 9 * 3600e3).toISOString().slice(0, 10);
 }
 
+const DOW = '日月火水木金土';
+
+/**
+ * 文の中の日付：「12月5日（土）」。きょう（today）と年がちがえば「2027年2月1日（月）」と、4けたの年から書く。
+ * 画面（web/src/lib/dates.ts の dayText）と同じ形（決まりは docs/dates.md。そろっていることは画面のテストで確かめる）。読めない日付はそのまま返す
+ */
+export function dayText(ymd: string, today: string): string {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(ymd);
+  if (!m) return ymd;
+  const mo = Number(m[2]);
+  const d = Number(m[3]);
+  if (mo < 1 || mo > 12 || d < 1 || d > 31) return ymd;
+  const md = `${mo}月${d}日（${DOW[new Date(Date.UTC(Number(m[1]), mo - 1, d)).getUTCDay()]}）`;
+  return YMD_RE.test(today) && today.slice(0, 4) === m[1] ? md : `${Number(m[1])}年${md}`;
+}
+
+/**
+ * 予定の日付のことば。when が空か、date と同じ日を指す形（「12.14 月」「12/14」）なら、date から書く（dayText）。
+ * 日の決まっていない予定（「12月下旬」）は、データのことばのまま（画面の web/src/lib/dates.ts の calendarWhen と同じ）
+ */
+export function calendarWhenText(date: string, when: string, today: string): string {
+  const w = when.trim();
+  const m = /^(\d{1,2})[./](\d{1,2})(?:\s*[（(]?[日月火水木金土][)）]?)?$/.exec(w);
+  const same = !!m && YMD_RE.test(date) && Number(m[1]) === Number(date.slice(5, 7)) && Number(m[2]) === Number(date.slice(8, 10));
+  return !w || same ? (YMD_RE.test(date) ? dayText(date, today) : w) : w;
+}
+
 /** YYYY-MM-DD に日数を足す */
 export function addDays(ymd: string, days: number): string {
   const t = Date.parse(ymd + 'T00:00:00Z');

@@ -22,9 +22,10 @@ import { claimStale, SaveNote, STALE_LINE, StaleLine, StaleText, useStale } from
 import { AI_PROFILE_LOCAL, AI_PROFILE_RULE, ASTEPS, LV } from '../content.ts';
 import { LAW_SECTION_ID } from '../lib/about.ts';
 import { apiBase, requestDraft } from '../lib/api.ts';
-import { applyLead, applySteps, draftText, hasDraft, newAppRecord, stepIn, submitLink, type AppRecord } from '../lib/apply.ts';
+import { applyLead, applySteps, doneText, draftText, hasDraft, newAppRecord, stepIn, submitLink, type AppRecord } from '../lib/apply.ts';
 import { askDraft, countPlaceholders, draftProfile, draftStep, splitPlaceholders } from '../lib/draft.ts';
-import { cardChecks, cutoffOf, fullDate, isOver, statusLine } from '../lib/find.ts';
+import { cardChecks, cutoffOf, isOver, statusLine } from '../lib/find.ts';
+import { dayText } from '../lib/dates.ts';
 import { matchProgram } from '../lib/match.ts';
 import { useApp, useUi } from '../state/context.ts';
 import { applyArg, applyArgOf, routeHref, textArg } from '../state/route.ts';
@@ -540,7 +541,7 @@ export function ApplyView() {
             </ul>
             {p.checkedAt && (
               <p className="fd-checked">
-                公式ページで確かめた日：<b>{fullDate(p.checkedAt)}</b>
+                公式ページで確かめた日：<b>{dayText(p.checkedAt, today)}</b>
               </p>
             )}
             <div className="fd-srcs">
@@ -740,8 +741,8 @@ export function ApplyView() {
                 <small>
                   {a.done
                     ? st.unsaved.includes('apps')
-                      ? `${a.done}に提出ずみとしました（このブラウザーには保存できていません）。`
-                      : `${a.done}に提出ずみとして記録しました。`
+                      ? `${doneText(a.done, st.today)}に提出ずみとしました（このブラウザーには保存できていません）。`
+                      : `${doneText(a.done, st.today)}に提出ずみとして記録しました。`
                     : 'チェックすると、マイページに記録します。'}
                 </small>
               </span>

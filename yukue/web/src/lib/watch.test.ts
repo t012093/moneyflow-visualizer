@@ -818,11 +818,11 @@ describe('締切より前に済ませる手順の期限（持続化補助金の�
     expect(t[0]).toMatchObject({ end: '2026-12-15', time: '17時', step: { what: WHAT, date: '2026-12-04', left: 1 }, stepPast: null });
     // 手順の期限の無いものは、動く日が締切
     expect(t[1]).toMatchObject({ end: '2026-12-10', time: '', step: null, stepPast: null });
-    expect(deadlinePhrase(t[0]!, '2026-12-03')).toBe(`${WHAT}は12月4日まで（あと1日）。申請の締切は12月15日 17時です`);
-    expect(deadlinePhrase(t[1]!, '2026-12-03')).toBe('12月10日まで（あと7日）');
+    expect(deadlinePhrase(t[0]!, '2026-12-03')).toBe(`${WHAT}は12月4日（金）まで（あと1日）。申請の締切は12月15日（火）17時です`);
+    expect(deadlinePhrase(t[1]!, '2026-12-03')).toBe('12月10日（木）まで（あと7日）');
     const on = tiles('2026-12-04');
     expect(on[0]).toMatchObject({ key: 'prog:jizoku-tsujo', date: '2026-12-04', left: 0, step: { left: 0 } });
-    expect(deadlinePhrase(on[0]!, '2026-12-04')).toBe(`${WHAT}は、きょう（12月4日）まで。申請の締切は12月15日 17時です`);
+    expect(deadlinePhrase(on[0]!, '2026-12-04')).toBe(`${WHAT}は、きょう12月4日（金）まで。申請の締切は12月15日（火）17時です`);
   });
 
   it('期限を過ぎて締切の前：受付中としては数えず、受付中のもののあと、締切を過ぎたものの前。「あと何日」ではなく、そのことを言う', () => {
@@ -843,7 +843,7 @@ describe('締切より前に済ませる手順の期限（持続化補助金の�
       );
       const jz = t.find(x => x.key === 'prog:jizoku-tsujo')!;
       expect(jz).toMatchObject({ date: '2026-12-15', end: '2026-12-15', step: null, stepPast: { what: WHAT, date: '2026-12-04' } });
-      expect(deadlinePhrase(jz, today)).toBe(`${WHAT}は12月4日で締め切られました。すでに依頼した人だけが、12月15日 17時まで申請できます`);
+      expect(deadlinePhrase(jz, today)).toBe(`${WHAT}は12月4日（金）で締め切られました。すでに依頼した人だけが、12月15日（火）17時まで申請できます`);
     }
   });
 
@@ -851,7 +851,7 @@ describe('締切より前に済ませる手順の期限（持続化補助金の�
     const jz = tiles('2026-12-16').find(x => x.key === 'prog:jizoku-tsujo')!;
     expect(jz).toMatchObject({ date: '2026-12-15', left: -1, step: null, stepPast: null });
     expect(deadlineRank(jz)).toBe(2);
-    expect(deadlinePhrase(jz, '2026-12-16')).toBe('12月15日 17時まで（締切を過ぎました）');
+    expect(deadlinePhrase(jz, '2026-12-16')).toBe('12月15日（火）17時まで（締切を過ぎました）');
   });
 
   it('Jグランツの補助金とまとめた制度も、どちらの入口からウォッチしても、手順の期限で1枚', () => {
@@ -873,7 +873,7 @@ describe('締切より前に済ませる手順の期限（持続化補助金の�
   });
 
   it('前回からの変化：前回見たときにはまだだった手順の期限を過ぎたら、そのことを1件。過ぎてから見ていれば数えない', () => {
-    const closed = [['deadline', 'prog:jizoku-tsujo', '2026-12-04', `${WHAT}は12月4日で締め切られました`]];
+    const closed = [['deadline', 'prog:jizoku-tsujo', '2026-12-04', `${WHAT}は12月4日（金）で締め切られました`]];
     const at = (seen: string, today: string) =>
       summarizeWatch(watching(seen, ['prog:jizoku-tsujo']), ix, deps, today).changes.map(c => [c.kind, c.key, c.date, c.text]);
     expect(at('2026-12-02T03:00:00.000Z', '2026-12-05')).toEqual(closed);
@@ -894,7 +894,7 @@ describe('締切より前に済ませる手順の期限（持続化補助金の�
     ]);
     expect(rows('2026-12-05')).toEqual([
       ['2026-12-10', '省エネ補助金の締切', 'あと5日', 'wd-jg:shoene'],
-      ['2026-12-15', '小規模事業者持続化補助金（一般型 通常枠）第20回の締切', `${WHAT}は12月4日で締め切られました`, 'wd-prog:jizoku-tsujo']
+      ['2026-12-15', '小規模事業者持続化補助金（一般型 通常枠）第20回の締切', `${WHAT}は12月4日（金）で締め切られました`, 'wd-prog:jizoku-tsujo']
     ]);
     expect(rows('2026-12-16')).toEqual([]);
   });
@@ -906,7 +906,7 @@ describe('締切より前に済ませる手順の期限（持続化補助金の�
       name: '二段の制度',
       kind: '補助金',
       status: 'open',
-      statusText: '受付中 ・ 2026年12月25日まで',
+      statusText: '受付中 ・ 2026年12月25日（金）まで',
       deadline: '2026-12-25',
       cutoffs: [
         { date: '2026-12-10', what: '書類の発行依頼' },
@@ -930,25 +930,25 @@ describe('締切より前に済ませる手順の期限（持続化補助金の�
     ]);
     const tw = t[1]!;
     expect(tw).toMatchObject({ end: '2026-12-25', step: { what: '書類の発行依頼', date: '2026-12-10', left: 5 }, stepPast: { what: '事前の届け出', date: '2026-12-04' } });
-    expect(statusLine(two, today)).toBe('事前の届け出は12月4日で締め切られました。すでに依頼した人だけが、2026年12月25日まで申請できます。');
-    expect(deadlinePhrase(tw, today)).toBe('事前の届け出は12月4日で締め切られました。すでに依頼した人だけが、12月25日まで申請できます。書類の発行依頼は12月10日まで（あと5日）です');
+    expect(statusLine(two, today)).toBe('事前の届け出は12月4日（金）で締め切られました。すでに依頼した人だけが、12月25日（金）まで申請できます。');
+    expect(deadlinePhrase(tw, today)).toBe('事前の届け出は12月4日（金）で締め切られました。すでに依頼した人だけが、12月25日（金）まで申請できます。書類の発行依頼は12月10日（木）まで（あと5日）です');
     const sum = summarizeWatch(w('2026-12-05T03:00:00.000Z'), ix2, deps, today);
     expect(sum.upcoming.map(r => [r.date, r.text, r.of])).toEqual([
       ['2026-12-08', 'ふつうの補助金の締切', 'あと3日'],
-      ['2026-12-25', '二段の制度の締切', '事前の届け出は12月4日で締め切られました ・ 書類の発行依頼は12月10日まで（あと5日）']
+      ['2026-12-25', '二段の制度の締切', '事前の届け出は12月4日（金）で締め切られました ・ 書類の発行依頼は12月10日（木）まで（あと5日）']
     ]);
     // 前回見たのが1つ目の期限より前なら、変化は「締め切られました」の1件（2つ目の期限が近いことは、別には数えない）
     expect(summarizeWatch(w('2026-12-02T03:00:00.000Z'), ix2, deps, today).changes.filter(c => c.key === 'prog:two').map(c => [c.date, c.text])).toEqual([
-      ['2026-12-04', '事前の届け出は12月4日で締め切られました']
+      ['2026-12-04', '事前の届け出は12月4日（金）で締め切られました']
     ]);
     // 1つ目の期限の前は、近いほうの期限だけを言う（ふつうの手順の期限と同じ）
     const before = deadlineTiles(w('2026-12-03T03:00:00.000Z'), ix2, '2026-12-03').find(x => x.key === 'prog:two')!;
     expect(deadlineRank(before)).toBe(0);
-    expect(deadlinePhrase(before, '2026-12-03')).toBe('事前の届け出は12月4日まで（あと1日）。申請の締切は12月25日です');
+    expect(deadlinePhrase(before, '2026-12-03')).toBe('事前の届け出は12月4日（金）まで（あと1日）。申請の締切は12月25日（金）です');
     // 2つとも過ぎたら、遅いほうの期限を過ぎたことを言う
     const both = deadlineTiles(w('2026-12-11T03:00:00.000Z'), ix2, '2026-12-11').find(x => x.key === 'prog:two')!;
     expect(both).toMatchObject({ date: '2026-12-25', left: 14, step: null, stepPast: { what: '書類の発行依頼', date: '2026-12-10' } });
-    expect(deadlinePhrase(both, '2026-12-11')).toBe('書類の発行依頼は12月10日で締め切られました。すでに依頼した人だけが、12月25日まで申請できます');
+    expect(deadlinePhrase(both, '2026-12-11')).toBe('書類の発行依頼は12月10日（木）で締め切られました。すでに依頼した人だけが、12月25日（金）まで申請できます');
   });
 });
 
@@ -1466,26 +1466,26 @@ describe('審議が止まった案件の説明（ウォッチのカードの「�
   const ev = (date: string, text: string) => ({ date, at: 0, text });
   it('否決・審議未了などは、記録だけを言う：止まったことを記録した出来事とその日、一覧の審議状況のことば。この先のことは言わない', () => {
     const m = { stop: '本院議了', events: [ev('2026-10-09', '提出'), ev('2026-11-06', '衆議院で否決')] };
-    expect(stoppedNote(m, '2026-12-09')).toBe('11月6日に衆議院で否決されました。いまの状況は「本院議了」です');
-    expect(stoppedRecord(m, '2026-12-09')).toEqual({ told: '11月6日に衆議院で否決されました', label: '本院議了' });
+    expect(stoppedNote(m, '2026-12-09')).toBe('11月6日（金）に衆議院で否決されました。いまの状況は「本院議了」です');
+    expect(stoppedRecord(m, '2026-12-09')).toEqual({ told: '11月6日（金）に衆議院で否決されました', label: '本院議了' });
     // 「されました」を付けられないことばには「となりました」。年がちがえば年も
-    expect(stoppedNote({ stop: '未了', events: [ev('2026-06-20', '参議院で審議未了')] }, '2027-01-10')).toBe('2026年6月20日に参議院で審議未了となりました。いまの状況は「未了」です');
+    expect(stoppedNote({ stop: '未了', events: [ev('2026-06-20', '参議院で審議未了')] }, '2027-01-10')).toBe('2026年6月20日（土）に参議院で審議未了となりました。いまの状況は「未了」です');
     // 止まったことを記録した出来事が無い・文が審議状況のことばと同じなら、審議状況だけ
     expect(stoppedNote({ stop: '本院議了', events: [ev('2026-10-09', '提出')] }, '2026-12-09')).toBe('いまの状況は「本院議了」です');
     expect(stoppedNote({ stop: '否決', events: [ev('2026-11-06', '否決')] }, '2026-12-09')).toBe('いまの状況は「否決」です');
     // 印の無い前のファイルでも、いちばん新しい出来事の文で読む
-    expect(stoppedNote({ events: m.events }, '2026-12-09')).toBe('11月6日に衆議院で否決されました。いまの状況は「否決」です');
+    expect(stoppedNote({ events: m.events }, '2026-12-09')).toBe('11月6日（金）に衆議院で否決されました。いまの状況は「否決」です');
     for (const note of [stoppedNote(m, '2026-12-09'), stoppedNote({ events: m.events }, '2026-12-09')]) expect(note).not.toMatch(/この先|次の|見込み|進みません/);
   });
 
   it('参議院で否決して「参議院議了」・「議決不要」も、記録だけを言う。どのことばも日本語の文になる（「議決不要されました」とは言わない）。閉会中審査は止まっていない', () => {
     const rejected = { stop: '参議院議了', events: [ev('2026-11-11', '提出'), ev('2026-12-03', '参議院の特別委員会に付託'), ev('2026-12-14', '参議院で否決')] };
-    expect(stoppedNote(rejected, '2026-12-17')).toBe('12月14日に参議院で否決されました。いまの状況は「参議院議了」です');
+    expect(stoppedNote(rejected, '2026-12-17')).toBe('12月14日（月）に参議院で否決されました。いまの状況は「参議院議了」です');
     const needless = { stop: '議決不要', events: [ev('2026-10-30', '提出'), ev('2026-12-14', '参議院で議決不要')] };
-    expect(stoppedNote(needless, '2026-12-17')).toBe('12月14日に参議院で議決不要となりました。いまの状況は「議決不要」です');
+    expect(stoppedNote(needless, '2026-12-17')).toBe('12月14日（月）に参議院で議決不要となりました。いまの状況は「議決不要」です');
     // 印の無い前のファイルでも、出来事の文の同じことばで読む
-    expect(stoppedNote({ events: needless.events }, '2026-12-17')).toBe('12月14日に参議院で議決不要となりました。いまの状況は「議決不要」です');
-    expect(stoppedNote({ events: rejected.events }, '2026-12-17')).toBe('12月14日に参議院で否決されました。いまの状況は「否決」です');
+    expect(stoppedNote({ events: needless.events }, '2026-12-17')).toBe('12月14日（月）に参議院で議決不要となりました。いまの状況は「議決不要」です');
+    expect(stoppedNote({ events: rejected.events }, '2026-12-17')).toBe('12月14日（月）に参議院で否決されました。いまの状況は「否決」です');
     // ことばごとに：「されました」は、されたことを言うことば（否決）だけ
     for (const [stop, text, told] of [
       ['本院議了', '衆議院で否決', '衆議院で否決されました'],
@@ -1494,7 +1494,7 @@ describe('審議が止まった案件の説明（ウォッチのカードの「�
       ['未了', '衆議院で審議未了', '衆議院で審議未了となりました']
     ] as const) {
       const note = stoppedNote({ stop, events: [ev('2026-12-14', text)] }, '2026-12-17');
-      expect(note, stop).toBe(`12月14日に${told}。いまの状況は「${stop}」です`);
+      expect(note, stop).toBe(`12月14日（月）に${told}。いまの状況は「${stop}」です`);
       expect(note).not.toMatch(/不要されました|未了されました|この先|次の|見込み/);
     }
     for (const closed of ['衆議院で閉会中審査', '参議院で閉会中審査']) expect(stoppedNote({ events: [ev('2026-12-14', closed)] }, '2026-12-17'), closed).toBeNull();
@@ -1502,13 +1502,13 @@ describe('審議が止まった案件の説明（ウォッチのカードの「�
 
   it('ウォッチのカードの「審議の状況」の欄は、文にせず形で：止まったことを記録した日、一覧の審議状況のことば、その出来事（要約の文はくり返さない）', () => {
     const rejected = { stop: '参議院議了', events: [ev('2026-11-11', '提出'), ev('2026-12-03', '参議院の特別委員会に付託'), ev('2026-12-14', '参議院で否決')] };
-    expect(stoppedState(rejected, '2026-12-17')).toEqual({ date: '2026-12-14', day: '12月14日', label: '参議院議了', event: '参議院で否決' });
+    expect(stoppedState(rejected, '2026-12-17')).toEqual({ date: '2026-12-14', day: '12月14日（月）', label: '参議院議了', event: '参議院で否決' });
     // 年がちがえば年も
-    expect(stoppedState(rejected, '2027-01-10')?.day).toBe('2026年12月14日');
+    expect(stoppedState(rejected, '2027-01-10')?.day).toBe('2026年12月14日（月）');
     // 印の無い前のファイル：出来事の文の中のことば
-    expect(stoppedState({ events: rejected.events }, '2026-12-17')).toEqual({ date: '2026-12-14', day: '12月14日', label: '否決', event: '参議院で否決' });
+    expect(stoppedState({ events: rejected.events }, '2026-12-17')).toEqual({ date: '2026-12-14', day: '12月14日（月）', label: '否決', event: '参議院で否決' });
     // 出来事の文が審議状況のことばと同じなら、出来事は出さない。止まったことを記録した出来事が無ければ、日も出さない
-    expect(stoppedState({ stop: '撤回', events: [ev('2026-06-01', '提出'), ev('2026-06-10', '撤回')] }, '2026-12-17')).toEqual({ date: '2026-06-10', day: '6月10日', label: '撤回', event: null });
+    expect(stoppedState({ stop: '撤回', events: [ev('2026-06-01', '提出'), ev('2026-06-10', '撤回')] }, '2026-12-17')).toEqual({ date: '2026-06-10', day: '6月10日（水）', label: '撤回', event: null });
     expect(stoppedState({ stop: '本院議了', events: [ev('2026-10-09', '提出')] }, '2026-12-17')).toEqual({ date: null, day: null, label: '本院議了', event: null });
     // 動いている案件・閉会中審査は null
     expect(stoppedState({ events: [ev('2026-12-14', '参議院で可決')] }, '2026-12-17')).toBeNull();

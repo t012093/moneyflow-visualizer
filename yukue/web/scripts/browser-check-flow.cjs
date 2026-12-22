@@ -29,6 +29,8 @@
  *   ・金額：図のラベル・説明の欄の大きな金額・表の金額の列が、公表の正確な金額（exact.oku）を億円に四捨五入したもの（1兆円からは兆円の小数1桁）。
  *     0.01兆円に丸めた v からは出さない（雇用・労災は 500億円 ではなく 456億円）
  *   ・「サンプル」ということばを出さない
+ *   ・予算のいまの段階の線の日付（「2025.12.26」「〜2026.04」：docs/dates.md の短い形）は、320〜1440px のどの幅でも1行で、
+ *     となりの日付と重ならず、画面の横にはみ出さない
  *   ・関連する動きの行の段階の印：政策の動きの行と同じ印とことば（審議が止まった法案の動きは、止まったことを記録した出来事の文「衆議院で否決」）
  * そのほか：事業のデータが無いとき・読み込めないとき（もう一度読み込む）、動きを減らす設定（直接のアドレスや「内訳を見る」でもすぐに動く。
  *          ここだけは書体を届かせずに測る）、
@@ -40,6 +42,8 @@ const { chromium } = require('playwright');
 const fs = require('fs');
 const path = require('path');
 const faces = require('./lib/faces.cjs');
+// 日付と年度の書き方の決まり（docs/dates.md）を、画面の関数とは別に書いたもの
+const forms = require('./date-forms.cjs');
 
 const BASE = process.env.YUKUE_URL || 'http://127.0.0.1:4173/';
 const SHOTS = process.env.YUKUE_SHOTS || '';
@@ -588,6 +592,43 @@ async function run() {
     }
   }
 
+  // 予算のいまの段階の線の日付（データの短い形「2025.12.26」「〜2026.04」：docs/dates.md）：どの幅でも1行のまま（「〜」のあとでも折れない）、
+  // となりの日付と重ならず（同じ高さなら、あいだに2px以上）、画面の横にはみ出さない
+  for (const width of [320, 360, 390, 430, 1440]) {
+    const where = `予算のいまの日付/${width}`;
+    const { context, page, errors } = await newPage(browser, { viewport: { width, height: width <= 600 ? 844 : 900 }, colorScheme: 'light' });
+    await arrive(page, 'flow');
+    const got = await page.evaluate(() => {
+      const ts = [...document.querySelectorAll('#v-flow .fv-life ol.life time')];
+      const rs = ts.map(t => {
+        const range = document.createRange();
+        range.selectNodeContents(t);
+        const tops = [];
+        for (const q of range.getClientRects()) if (q.width > 0 && !tops.some(y => Math.abs(y - q.top) < 3)) tops.push(q.top);
+        const r = t.getBoundingClientRect();
+        return { text: t.textContent, lines: tops.length, left: r.left, right: r.right, top: r.top, bottom: r.bottom };
+      });
+      const hits = [];
+      for (let i = 0; i < rs.length; i++) {
+        for (let j = i + 1; j < rs.length; j++) {
+          const a = rs[i];
+          const b = rs[j];
+          if (!a.text || !b.text || a.bottom <= b.top || b.bottom <= a.top) continue;
+          const gap = Math.max(b.left - a.right, a.left - b.right);
+          if (gap < 2) hits.push(`${a.text}｜${b.text}（あいだ ${Math.round(gap)}px）`);
+        }
+      }
+      return { texts: rs.map(r => r.text), wrapped: rs.filter(r => r.lines > 1).map(r => r.text), outside: rs.filter(r => r.left < 0 || r.right > innerWidth).map(r => r.text), hits };
+    });
+    const want = budget.life.map(s => s.d);
+    check(where, '段階の線の日付は、データのとおり', JSON.stringify(got.texts) === JSON.stringify(want), { got: got.texts, want });
+    check(where, '段階の線の日付は、どれも1行（途中で折れない）', got.texts.length > 0 && got.wrapped.length === 0, got.wrapped);
+    check(where, '段階の線の日付は、となりの日付と重ならない', got.hits.length === 0, got.hits);
+    check(where, '段階の線の日付は、画面の横にはみ出さない', got.outside.length === 0, got.outside);
+    check(where, 'コンソールにエラーが無い', errors.length === 0, errors.slice(0, 3));
+    await context.close();
+  }
+
   // 電話の幅の押すところ：すべての分野の内訳で、どの柱とラベルもその項目に当たり、ラベルは自分の柱の横。
   // 押すところの高さは、マウスで22px以上、指で押す画面（pointer: coarse）で44px以上
   for (const [touch, widths] of [
@@ -900,7 +941,8 @@ async function run() {
         await page.locator('#v-flow .detail details.trend-fold summary').click();
         check(w2, '推移の表：開くと見える', await page.locator('#v-flow .detail details.trend-fold table').evaluate(t => t.checkVisibility()));
         const rows = await page.locator('#v-flow .detail details.trend-fold tbody tr').evaluateAll(trs => trs.map(tr => [tr.querySelector('th').textContent, tr.querySelector('td').textContent]));
-        const want = it.trend.map((v, i) => [`${fy.years[i]}年度`, `${n1(v)}兆円`]);
+        // 年度は、元号と西暦を並べた形（「令和8年度（2026年度）」：docs/dates.md）
+        const want = it.trend.map((v, i) => [forms.fyFull(fy.years[i]), `${n1(v)}兆円`]);
         check(w2, `推移の表：${it.trend.length}年度ぶんの年度と金額が、データと同じ`, rows.length === it.trend.length && JSON.stringify(rows) === JSON.stringify(want), { rows, want });
         // ポインターを合わせたときの数字（1440px。年度ごとに図のその位置へ）と、表が同じ
         if (width === 1440 && it === withTrend[0]) {

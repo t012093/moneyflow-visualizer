@@ -325,6 +325,8 @@ scripts/
   browser-check-chat.cjs   「AIに聞く」と「AIとつなぐ」を、3つの作り方でビルドして確かめる（下を参照）
   browser-check-find.cjs   制度をさがす・申請の準備・マイページを確かめる（何を見るかは、ファイルの頭に書いてある。YUKUE_URL が無ければ、
                            自分でビルドして YUKUE_FIND_PORT（既定 4341）で出し、終わったら止める）
+  browser-check-dates.cjs  日付・締切・年度・集めた日時の書き方が、どの画面でも決まり（yukue/docs/dates.md）どおりかを見る（下を参照）
+  date-forms.cjs           browser-check-dates が使う、決まりの外の日付の形を見つける部品
   fake-chat-server.cjs     browser-check-chat が使う、にせのサーバー（記録した答えを返す。ビルドした画面も出す）
   record-chat-streams.mjs  本物のサーバーのコードで答えを記録する（src/test/chat-streams.json。npm run record-chat）
   projects-cats.html       部品「この区分の事業」だけを出す、開発サーバー用のページ（ビルドには入らない。src/dev/catsDemo.tsx）
@@ -477,6 +479,14 @@ npm run browser-check-search     # さがす
 
 GitHub Actions（`.github/workflows/yukue-ci.yml` の「Web in a browser」）は、この3つをすべて走らせます。
 
+日付の書き方は、別の見回りで見ます。同じビルドを見ます（確かめる先とスクリーンショットの指定は同じ）。
+
+```bash
+npm run browser-check-dates
+```
+
+時計をデータを集めた日時に止め、幅 390px と 1440px で画面をひとつずつ開いて、画面の文字（読み上げの文字も）に2けたの年や決まりの外の形（斜線・ISO の形・かっこの無い曜日）が無いか、画面が組み立てた日付がどれも曜日つきか、年度が同じ書き方かを見ます。時計を3日・40日進めたホームでは、最初の画面に集めた日時とその古さが出るかも見ます。決まりは `yukue/docs/dates.md` にあります。GitHub Actions の「Web in a browser」も、これを走らせます。
+
 「AIに聞く」と「AIとつなぐ」は、別の確認で見ます。このスクリプトが、3つの作り方（サーバーなし・にせのサーバー・AIの鍵のない本物のサーバー）で画面をビルドし、サーバーを起動して、終わったら止めます（`public/data` が無ければ、先に写します）。
 先に `yukue/web` と `yukue/server` の両方で `npm ci` をしておきます。本物のサーバーを TypeScript のまま動かすので、Node.js 22.18 以上が要ります。Playwright の用意は上と同じです。
 
@@ -532,7 +542,7 @@ npm run browser-check-chat
 ### どの書体の状態で測るか
 
 画面は、書体を、最初の画面が出てデータの読み込みが落ち着いてから読みます（上の「書体」）。書体は文字の範囲ごとの小さなファイルで、届いたものから順に入り、そのたびに字の幅と行の高さが変わります。何もしないで測ると、測った値が「代わりの書体」「書体が半分届いたところ」「サイトの書体」のどれになるかが、機械の速さしだいになります。
-そこで、6つの確認（`browser-check`・`browser-check-projects`・`browser-check-search`・`browser-check-flow`・`browser-check-chat`・`browser-check-find`）は、どれもブラウザーを起動したすぐあとに `scripts/lib/faces.cjs` で準備し、測る状態を次の3つのどれかに決めます（ブロックごとに `browser.newContext` の `faces` でえらび、標準でないものには、なぜかを1行で書いてあります）。
+そこで、7つの確認（`browser-check`・`browser-check-projects`・`browser-check-search`・`browser-check-flow`・`browser-check-chat`・`browser-check-find`・`browser-check-dates`）は、どれもブラウザーを起動したすぐあとに `scripts/lib/faces.cjs` で準備し、測る状態を次の3つのどれかに決めます（ブロックごとに `browser.newContext` の `faces` でえらび、標準でないものには、なぜかを1行で書いてあります）。
 
 | 状態 | 測る確かめ | どうするか |
 |---|---|---|

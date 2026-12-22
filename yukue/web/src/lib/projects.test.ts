@@ -15,7 +15,6 @@ import {
   filterProjects,
   fmtChange,
   fmtYenChange,
-  fyLabel,
   hasConditions,
   LIST_WINDOW,
   type ListMark,
@@ -39,9 +38,9 @@ import {
   sumProjects,
   windowLabel,
   withListMark,
-  yearsRun,
-  ymdLabel
+  yearsRun
 } from './projects.ts';
+import { dayText, fyLabel } from './dates.ts';
 import { withPlace } from './scrollMemory.ts';
 import { queryTerms } from './text.ts';
 
@@ -378,7 +377,7 @@ describe('支出先（法人）の検索', () => {
 });
 
 describe('年度・日付・増減の書き方', () => {
-  it('和暦の年度', () => {
+  it('和暦の年度（lib/dates.ts の fyLabel。事業と支出先の画面は、どれもこれで書く）', () => {
     expect(fyLabel(2026)).toBe('令和8年度');
     expect(fyLabel(2019)).toBe('令和元年度');
     expect(fyLabel(2018)).toBe('平成30年度');
@@ -387,18 +386,18 @@ describe('年度・日付・増減の書き方', () => {
     expect(fyLabel(1900)).toBe('1900年度');
   });
 
-  it('事業の期間', () => {
-    expect(yearsRun(2014, null)).toBe('2014年度から');
-    expect(yearsRun(2021, 2025)).toBe('2021〜2025年度');
-    expect(yearsRun(2025, 2025)).toBe('2025年度');
-    expect(yearsRun(null, 2025)).toBe('2025年度まで');
+  it('事業の期間も、和暦の年度（「平成26年度から」。西暦だけの「2014年度」とは書かない）', () => {
+    expect(yearsRun(2014, null)).toBe('平成26年度から');
+    expect(yearsRun(2021, 2025)).toBe('令和3年度〜令和7年度');
+    expect(yearsRun(2025, 2025)).toBe('令和7年度');
+    expect(yearsRun(null, 2025)).toBe('令和7年度まで');
     expect(yearsRun(null, null)).toBeNull();
   });
 
-  it('元のファイルの日付', () => {
-    expect(ymdLabel('2026-10-24')).toBe('2026年10月24日');
-    expect(ymdLabel(null)).toBeNull();
-    expect(ymdLabel('いつか')).toBe('いつか');
+  it('元のファイルの日付は、ほかの日付と同じ形（lib/dates.ts の dayText）', () => {
+    expect(dayText('2026-10-24', '2026-12-17')).toBe('10月24日（土）');
+    expect(dayText('2026-10-24', '2027-01-14')).toBe('2026年10月24日（土）');
+    expect(dayText('いつか', '2026-12-17')).toBe('いつか');
   });
 
   it('増減の割合', () => {

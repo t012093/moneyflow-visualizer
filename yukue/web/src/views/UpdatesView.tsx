@@ -7,18 +7,18 @@
  * 読み直し・共有・「戻る」「進む」で、同じ条件と同じ動きに戻る）。1件を指すアドレス（#updates/動き）では、その動きだけを
  * 一覧の上の「この動き」の節に開いて出し、一覧は上から、いつもの条件で出す（一覧のうしろのほうまで描かない）
  */
-import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from 'react';
 import { Chip, Dot, NewTab, SrcLinks } from '../components/Bits.tsx';
 import { Ic } from '../components/Icons.tsx';
 import { useSayCount, useTypedWords } from '../components/listWords.ts';
 import { NoResults, NotHereLine } from '../components/States.tsx';
 import { focusAdded } from '../components/viewFocus.ts';
+import { KeepDates } from '../components/KeepDates.tsx';
 import { AiHelp, AiTag, CallCut, StageLine, StageMark } from '../components/UpdateBits.tsx';
 import { DeadlineButton, OpenPoints, useWatchKept, WatchActs, watchingLabel, WatchButton } from '../components/WatchBits.tsx';
 import { PAGE_SIZE, TYPES, TYPE_IDS, isThemeId, typeInfo } from '../content.ts';
-import { agoText } from '../lib/about.ts';
 import { callProgram } from '../lib/callProgram.ts';
-import { dateLabel, deadlineLabel } from '../lib/dates.ts';
+import { collectedText, dayText, deadlineLabel } from '../lib/dates.ts';
 import { currentEntry, updateEntry } from '../lib/entryState.ts';
 import { listMarkStale, withListMark } from '../lib/projects.ts';
 import { aiWritten, callState, filterUpdates, groupByDay, safeLinks, stepLabel, updateStage } from '../lib/updates.ts';
@@ -104,7 +104,8 @@ export function UpdatesView() {
   }, [model, st.upAll, st.upTheme]);
 
   // この一覧を集めた日時（ホームと「このサイトについて」の「データを集めた日時」と同じ言い方。読めなければ出さない）
-  const collected = agoText(model.data.updates.generatedAt, today);
+  // 集めた日時と、その古さ（ホームの上と下・このサイトについてと同じ形：lib/dates.ts の collectedText）
+  const collected = collectedText(model.data.updates.generatedAt, today);
 
   // アドレスが指している動き（#updates/動き。条件の形なら、開いている動き open=）が、いまの一覧に無いとき：一覧の上に1行（一覧は、いつもどおり下に）
   const arg = st.view === 'updates' ? st.arg : '';
@@ -171,16 +172,11 @@ export function UpdatesView() {
     <section className="view up-v" id="v-updates" data-view="updates">
       <header className="vh">
         <p className="eyebrow">
-          {/* ことばのまとまり（「集めた日時」「12月17日」「4:31（きょう）」「各府省・」「国会・」「Jグランツから」）の途中では折り返さない */}
+          {/* ことばのまとまり（「集めた日時」「12月17日（木）4:31」「（きょう）」「各府省・」「国会・」「Jグランツから」）の途中では折り返さない（KeepDates） */}
           {collected && (
             <>
               <span className="up-at">
-                {['集めた日時', ...collected.split(' ')].map((w, i) => (
-                  <Fragment key={i}>
-                    {i > 0 && ' '}
-                    <span className="up-nw">{w}</span>
-                  </Fragment>
-                ))}
+                <span className="up-nw">集めた日時</span> <KeepDates text={collected} />
               </span>
               {' ・ '}
             </>
@@ -307,7 +303,7 @@ export function UpdatesView() {
             <section key={g.date}>
               <h2 className="day-h">
                 {g.date === today ? 'きょう ・ ' : ''}
-                {dateLabel(g.date)}
+                {dayText(g.date, today)}
               </h2>
               {g.items.map(u => (
                 <UpdateCard
