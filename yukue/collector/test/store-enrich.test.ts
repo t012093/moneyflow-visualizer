@@ -403,7 +403,7 @@ test('AIの整形：国会の議案は、AIがほかの種類（制度・ニュ�
   // ほかの情報源の項目は、いままでどおり、AIの答えた種類にする
   assert.equal(applyEnrichment(item({ id: 'kakugi:1', sourceId: 'kakugi', type: 'law', stage: stageOf('law', 1) }), { ...fields, type: 'system' }).type, 'system');
 
-  // 成立した法案（公布はまだ。公布を記録するまで、実行のたびに経過を読み直す：sources/shugiin.ts の followUpBills）を、AIが「制度」と答えた
+  // 成立した法案（公布はまだ。公布を記録するまで、1日に1回経過を読み直す：sources/shugiin.ts の followUpBills と dueBills）を、AIが「制度」と答えた
   const KEIKA = 'https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE3456.htm';
   const enacted = item({
     id: 'gian:kaku-222-7', sourceId: 'shugiin', type: 'law', importance: 80, date: '2026-11-20', title: '◯◯の整備に関する法律', originalTitle: '◯◯の整備に関する法律案',
@@ -782,6 +782,18 @@ test('作り直し：保管用ファイルから、一覧から外れていた�
   const r = rebuildFromArchive([kept], [], readArchive(dir), NOW);
   assert.deepEqual(r.items.map(i => [i.id, i.title]), [['mof:kept', '一覧にあるほうの題'], ['gian:kaku-222-9', '一覧から外れていた法案']]);
   assert.deepEqual(readArchive(join(dir, 'missing')), []);
+});
+
+test('作り直し：もう法案にまとめた閣議の案件は、法案がそのあと成立・公布・撤回まで進んでいても、別の項目として戻さない', () => {
+  const title = '港湾の脱炭素化の推進に関する法律案';
+  const cabinet = item({ id: 'kakugi:2026111301:abc', sourceId: 'kakugi', type: 'law', importance: 60, date: '2026-11-13', title, stage: stageOf('law', 1), links: [{ name: '首相官邸 閣議案件', url: 'https://www.kantei.go.jp/jp/kakugi/2026/kakugi-2026111301.html#:~:text=a' }] });
+  const bill = item({ id: 'gian:kaku-222-40', sourceId: 'shugiin', type: 'law', importance: 60, date: '2026-11-17', title, stage: stageOf('law', 2), links: [{ name: '衆議院 議案経過', url: 'https://www.shugiin.go.jp/keika/40.htm' }] });
+  const merged = mergeUpdates([bill], [], [cabinet], NOW).items;
+  assert.deepEqual(merged.map(i => [i.id, i.links.map(l => l.name)]), [[bill.id, ['衆議院 議案経過', '首相官邸 閣議案件']]]);
+  for (const stage of [stageOf('law', 2), stageOf('law', 3), stageOf('law', 4), { ...stageOf('law', 2), label: '撤回' }]) {
+    const now = merged.map(i => ({ ...i, stage }));
+    assert.deepEqual(rebuildFromArchive(now, [], [cabinet], NOW).items, now, stage.label);
+  }
 });
 
 /* ---------- 同じ件の知らせ（別々の情報源が出した、同じ件の項目） ---------- */

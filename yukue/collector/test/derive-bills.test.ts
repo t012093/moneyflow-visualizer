@@ -1035,6 +1035,10 @@ test('議案：一覧では成立のまま公布を記録していない法案�
   // 12時間あと（次の収集）：まだ読み直さない。一覧が変わっていなければ、何もしない
   assert.deepEqual(await run('2026-12-05T10:06:00Z'), { items: [], fetched: 0, unchanged: true });
   assert.deepEqual(calls, [LIST]);
+  // 一覧の行を1つずつ見直す回（前の回にほかの法案の経過を読めず、一覧の記録を消したあとなど）でも、同じ：公布だけを待つ法案は、まだ読まない
+  delete state.http[LIST];
+  await run('2026-12-05T10:06:00Z');
+  assert.deepEqual(calls, [LIST]);
   // 1日あと：一覧は変わっていなくても、その法案の経過だけを読み直す。公布はまだ
   assert.deepEqual(due('2026-12-05T22:06:00Z'), ['gian:kaku-222-2']);
   await run('2026-12-05T22:06:00Z');

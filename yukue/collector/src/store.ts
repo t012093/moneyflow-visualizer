@@ -187,10 +187,17 @@ export function mergeUpdates(prev: UpdateItem[], curated: UpdateItem[], incoming
   for (const it of [...byId.values()]) {
     if (it.sourceId !== 'kakugi') continue;
     const same = (bills.get(lawKey(it)) ?? []).map(id => byId.get(id)!);
+    const link = it.links[0];
+    // もう議案にまとめてある案件（そのリンクを持つ、同じ題の議案がある）は、議案がそのあとどの段階に進んでいても外す。保管用ファイルから
+    // 作り直すとき（rebuildFromArchive）に、「閣議決定」のままの案件が、成立した法案などとは別の項目として戻らないように
+    if (link && same.some(b => b.links.some(l => l.url === link.url))) {
+      byId.delete(it.id);
+      continue;
+    }
     const fit = same.filter(b => (it.stage?.label === '公布' ? enacted(b) : pending(b)));
     if (fit.length !== 1) continue;
     const bill = fit[0]!;
-    if (!bill.links.some(l => l.url === it.links[0]?.url) && it.links[0]) byId.set(bill.id, { ...bill, links: [...bill.links, it.links[0]] });
+    if (link) byId.set(bill.id, { ...bill, links: [...bill.links, link] });
     byId.delete(it.id);
   }
   // 人が整えた項目が指しているリンク（同じリンクを指す収集分は、一覧に出さない。国会の議案は、下の handOfBillPage で決める）

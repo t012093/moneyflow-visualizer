@@ -733,6 +733,11 @@ describe('案件のいまの段階（matterStage）：どの画面・答えも�
     expect(updateStage(bare, { steps, cur: 3 })).toEqual({ n: 4, reached: 1, at: 1, word: '政府案' });
     expect(updateStage(bare, { steps: ['a', 'b', 'c', 'd'], cur: 0 })).toEqual({ n: 4, reached: 1, at: 1, word: '政府案' });
     expect(updateStage(bare, null)).toEqual({ n: 4, reached: 1, at: 1, word: '政府案' });
+    // 国会の議案の案件より先に進んだ、人が書いた動き（「…法律が施行」。収集は、まだ公布まで）：書いたままの段階（docs/derive.md の「先に進んでいる」）
+    const LAW = ['検討会', '閣議決定', '国会審議', '成立', '公布', '施行'];
+    const ahead = update({ id: 'curated:stat', type: 'law', stage: { steps: LAW, index: 5, label: '施行' } });
+    expect(updateStage(ahead, { steps: LAW, cur: 4, origin: 'bill' })).toEqual({ n: 6, reached: 5, at: 5, word: '施行' });
+    expect(updateStage(ahead, { steps: LAW, cur: 4, origin: 'curated' })).toEqual({ n: 6, reached: 4, at: 5, word: '施行に向けて進行中' });
   });
 
   // 消費税の法律案（gian:shu-222-1）と同じ形：議員が提出した税の法案。衆議院で否決され、一覧の審議状況は「本院議了」。

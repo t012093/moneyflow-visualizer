@@ -195,7 +195,7 @@ describe('結果の形（種類ごと）', () => {
       { date: '2026-08-29', at: 0, text: '概算要求' },
       { date: '2026-12-04', at: 1, text: '編成の基本方針', updateId: 'r9' }
     ];
-    const m = matter({ id: 'm:r9', title: '令和9年度予算', type: 'budget', steps: ['概算要求', '政府案', '国会審議', '成立'], cur: 0, events: ev, updateIds: ['r9'] });
+    const m = matter({ id: 'm:r9', title: '令和9年度予算', type: 'budget', origin: 'curated', steps: ['概算要求', '政府案', '国会審議', '成立'], cur: 0, events: ev, updateIds: ['r9'] });
     const hit = first(mattersCorpus([m], new Map([[u.id, u]])), '令和9年度');
     expectUniform(hit);
     // 段階ごとの記録の有無（概算要求と、進めている政府案の段階に出来事がある。記録の無い前の段階は「済み」と描かない：components/UpdateBits.tsx の stepForm）

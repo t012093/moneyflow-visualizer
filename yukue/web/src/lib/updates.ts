@@ -268,6 +268,8 @@ export type RowStage = Pick<MatterStage, 'n' | 'reached' | 'at' | 'word'> & Part
  * 公募・意見募集は状態を言わない呼び名「公募」：きょうの状態は callState の印）。段階の無い動きは null（印も線も出さない）。
  * owner は、その動きが属する案件（lib/matters.ts の matterOf）。同じ段階の並びの案件が、その段階にまだ着いていない（案件の cur が前）なら、
  * 案件の段階の線と同じく、進めているところとして描く（着いた段階は案件の cur。ことばが段階の名前だけなら「…に向けて進行中」）。
+ * 国会の議案の案件（origin が bill）でも、進めているところとしては描かない：議案の出来事は、着いた段階より先には置かれないので、先の段階にいるのは、
+ * 収集より先に進んだ、人が書いた動きだけ（書いたままの段階を出す。docs/derive.md の「先に進んでいる」。「…法律が施行」を「施行に向けて進行中」とは言わない）。
  * 案件が審議の止まった案件（matterStop）なら、進めているところとしては描かず、動きの呼び名が止まった審議状況のことば（「本院議了」）で、
  * 止まったことを記録した出来事が同じ名前の段階にあれば、ことばはその出来事の文（「衆議院で否決」。案件の段階の線の matterStage と同じ）。
  * 案件の種類（origin）の無い owner は、国会の議案の案件としては読まない（止まった印が無ければ、出来事の文からは止まったと読まない：matterStop）。
@@ -296,7 +298,7 @@ export function updateStage(
   const recorded = owner?.events?.length ? s.steps.map(name => owner.events!.some(e => owner.steps[e.at] === name)) : [];
   const rec = recorded.some(Boolean) ? { recorded } : {};
   if (stopped && stopEvent && owner?.steps[stopEvent.at] === s.steps[at]) return { n, reached: at, at, word: stopEvent.text, stopped, ...rec };
-  const same = !stop && !!owner && owner.steps.length === n && owner.steps.every((x, i) => x === s.steps[i]);
+  const same = !stop && !!owner && owner.origin !== 'bill' && owner.steps.length === n && owner.steps.every((x, i) => x === s.steps[i]);
   const reached = same ? Math.min(at, Math.max(0, Math.round(Number.isFinite(owner.cur) ? owner.cur : 0))) : at;
   const row = { n, reached, at, word: reached < at && word === step ? `${step}に向けて進行中` : word };
   // 動きそのものの記録に出来事があるのに、この段階に進んだことの記録（marksStep）が無い（一覧では「成立」なのに、成立させた議決の日が記録に無い法案。
