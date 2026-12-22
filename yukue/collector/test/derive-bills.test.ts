@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import type { Stage, UpdateItem } from '../../shared/types.ts';
 import { MEMBER_STAGES, STAGES, stageOf } from '../src/classify.ts';
+import { buildMatters, hiddenBills } from '../src/derive/matters.ts';
 import { rememberBills } from '../src/derive/run.ts';
 import { PoliteClient } from '../src/http.ts';
 import { billEventsAgain, billEventsFromSummary, billEventsOn, billProgress, billStageAgain, billSteps, billStepsAgain, billSummaryAgain, billToItem, FOLLOW_UP_DAYS, followUpBills, markPassed, parseKeika, passingVote, shugiinSource, UNDATED, upperHouseFirst, type BillRow } from '../src/sources/shugiin.ts';
@@ -219,12 +220,13 @@ test('重ね合わせ：人が書いた法案の動きは、段階を実際の�
   const other = item({ id: 'curated:other', sourceId: 'curated', enriched: 'curated', importance: 70, stage: stageOf('budget', 1), links: [{ name: '財務省', url: 'https://www.mof.go.jp/x.html' }, { name: '関連の法案', url: KEIKA2 }] });
   // 法案はまだ国会審議の段階（ことばだけがちがう）：人が書いた文のまま、段階だけを合わせる
   const moving = item({ id: 'gian:kaku-222-1', sourceId: 'shugiin', type: 'tax', title: '消費税法案', summary: '集めた要約（審議中）', date: '2026-11-20', stage: stageOf('tax', 3, '参議院で審議中'), links: [{ name: '衆議院 議案経過', url: KEIKA }] });
-  const bill2 = item({ id: 'gian:kaku-222-2', sourceId: 'shugiin', type: 'law', stage: stageOf('law', 3, '成立'), links: [{ name: '衆議院 議案経過', url: KEIKA2 }] });
+  // curated:other が2つ目のリンクで触れているだけの法案（日付は、一覧に残す期間のうち）
+  const bill2 = item({ id: 'gian:kaku-222-2', sourceId: 'shugiin', type: 'law', date: '2026-11-24', stage: stageOf('law', 3, '成立'), links: [{ name: '衆議院 議案経過', url: KEIKA2 }] });
   const same = mergeUpdates([], [hand, other], [moving, bill2], NOW);
-  assert.deepEqual(same.items.map(i => i.id).sort(), ['curated:other', 'curated:vat'], '法案そのものは一覧に出さない');
+  assert.deepEqual(same.items.map(i => i.id).sort(), ['curated:other', 'curated:vat', 'gian:kaku-222-2'], '法案そのもの（人が書いた動きの最初のリンクが、その経過のページ）は一覧に出さない。2つ目以降のリンクで触れているだけの法案は、一覧に出す');
   assert.deepEqual(same.items.find(i => i.id === 'curated:vat'), { ...hand, stage: moving.stage }, '人が書いた段階と同じ段階なら、文はそのまま');
   assert.equal(same.items.find(i => i.id === 'curated:other')!.stage?.label, '政府案', '2つ目以降のリンクが法案なだけなら、段階は変えない');
-  assert.deepEqual(same.shadowed.map(s => [s.bill.id, s.curatedId]).sort(), [['gian:kaku-222-1', 'curated:vat'], ['gian:kaku-222-2', 'curated:other']]);
+  assert.deepEqual(same.shadowed.map(s => [s.bill.id, s.curatedId]), [['gian:kaku-222-1', 'curated:vat']], '前は、触れているだけの法案（gian:kaku-222-2）も陰にし、一覧にも、どの写しにも、案件の動きにも無かった');
 
   // 法案が成立した（人が書いた「国会審議」より先）：人が書いた題と要約は前の状態のことなので、法案の集めた題・日付・要約を出す
   const bill = { ...moving, title: '消費税法', originalTitle: '消費税法案', summary: '集めた要約（成立）', date: '2026-12-05', stage: stageOf('tax', 4, '成立') };
@@ -239,13 +241,16 @@ test('重ね合わせ：人が書いた法案の動きは、段階を実際の�
   const caughtUp = { ...hand, title: '成立した', stage: stageOf('tax', 4, '成立') };
   assert.equal(mergeUpdates([], [caughtUp], [bill], NOW).items.find(i => i.id === 'curated:vat')!.title, '成立した');
 
-  // 次の実行：法案の経過が変わらず、収集分に来なくても、記録しておいた法案の項目から段階と文を合わせる
-  const gian: Record<string, BillState> = { 'gian:kaku-222-1': { status: '成立' }, 'gian:kaku-222-2': { status: '成立' }, 'gian:kaku-222-3': { status: '成立', item: bill2 } };
+  // 次の実行：法案の経過が変わらず、収集分に来なくても、記録しておいた法案の項目から段階と文を合わせる。
+  // gian:kaku-222-2 の項目は、前の決まりで、触れているだけの動きのために陰にして記録に残したもの
+  const gian: Record<string, BillState> = { 'gian:kaku-222-1': { status: '成立' }, 'gian:kaku-222-2': { status: '成立', item: bill2 }, 'gian:kaku-222-3': { status: '成立', item: bill2 } };
   rememberBills(gian, r.items, r.shadowed);
   assert.equal(gian['gian:kaku-222-1'].item, bill);
+  assert.deepEqual([gian['gian:kaku-222-2'].item, gian['gian:kaku-222-3'].item], [undefined, undefined], '一覧に出した法案と、もう陰でない法案の項目は、記録に残さない');
   const hidden = Object.values(gian).map(g => g.item).filter((i): i is UpdateItem => !!i);
   const next = mergeUpdates([...r.items, ...hidden], [hand, other], [], NOW);
   assert.deepEqual([next.items.find(i => i.id === 'curated:vat')!.stage?.label, next.items.find(i => i.id === 'curated:vat')!.title], ['成立', '消費税法']);
+  assert.deepEqual([next.items.some(i => i.id === 'gian:kaku-222-2'), next.shadowed.map(s => s.bill.id)], [true, ['gian:kaku-222-1']], '触れているだけの法案は、次の回も一覧に');
 });
 
 /* ---------- 人が書いた動きと、指している法案の実際の経過 ---------- */
@@ -595,7 +600,8 @@ test('重ね合わせと当て直し：法案は、人が書いた動きごと�
   const cited = collect([cites, first]);
   assert.deepEqual(cited.get('curated:hosei'), cites, '触れているだけの動きは、人が書いたまま');
   assert.deepEqual([cited.get('curated:vat')!.title, cited.get('curated:vat')!.stage?.label], ['消費税法', '成立']);
-  assert.equal(cited.has('gian:kaku-222-1'), false, '触れているだけでも、法案そのものは一覧に出さない（いままでどおり）');
+  assert.equal(cited.has('gian:kaku-222-1'), false, '法案そのものを書いた動き（curated:vat）があるので、法案は一覧に出さない');
+  assert.deepEqual(mergeUpdates([], [cites, first], [bill, listed], NOW).shadowed.map(s => [s.bill.id, s.curatedId]), [['gian:kaku-222-1', 'curated:vat']], '陰にした法案は、法案そのものを書いた動きのもの（前は、curated.json で先に並ぶ、触れているだけの動きのものとした）');
   // 先に進んでいる動き：集めても、当て直しても、人が書いたまま
   const ahead = handOn({ title: '消費税率を下げる法律が施行', stage: stageOf('tax', 5) });
   assert.deepEqual(collect([ahead]).get('curated:vat'), ahead);
@@ -604,6 +610,62 @@ test('重ね合わせと当て直し：法案は、人が書いた動きごと�
   const both = mergeUpdates([], [first], [older, bill], NOW);
   assert.equal(both.items.find(i => i.id === 'curated:vat')!.stage?.label, '成立');
   assert.deepEqual(syncCurated(both.items, [first], both.shadowed.map(s => s.bill)).changed, []);
+});
+
+test('重ね合わせと案件：人が書いた動きが2つ目以降のリンクで法案の経過のページに触れているだけなら、法案はほかの法案と同じに扱い（残す期間のうちは一覧に出す）、議案の記録に項目を残さず、法案の案件は一覧の法案の行からたどれる', () => {
+  // 人が書いた予算の動きが、参考として、関連の法案の経過のページを2つ目のリンクに付ける。前は、その法案を一覧から隠し（陰の法案）、
+  // 法案の案件の関係する動きには、触れているだけの動きを入れないので、案件の updateIds には一覧に無い法案の id しか残らず、
+  // 政策の動きの一覧にも、さがすの動きの項目にも、法案の行が無く、一覧のどの行からも法案の案件を開けなかった
+  const budget = item({
+    id: 'curated:hosei', sourceId: 'curated', enriched: 'curated', type: 'budget', importance: 95, date: '2026-11-21', title: '第2次補正予算案を閣議決定', summary: '人が書いた要約です。',
+    stage: stageOf('budget', 1), links: [{ name: '財務省', url: 'https://www.mof.go.jp/hosei.html' }, { name: '関連の法案', url: PAGE }]
+  });
+  const bill = billOn(stageOf('tax', 3, '参議院で審議中'), { summary: '内閣提出の法案です。10月9日に提出、11月6日に衆議院で可決されました。いまは参議院で審議中です。' });
+  const events = [{ date: '2026-10-09', at: 3, text: '提出' }, { date: '2026-11-06', at: 3, text: '衆議院で可決' }];
+  /** 法案の案件（議案の記録に残した陰の法案も渡す：derive/run.ts の makeMatters と同じ） */
+  const matterOf = (items: UpdateItem[], gian: Record<string, BillState>) => buildMatters({ items, hidden: hiddenBills(gian), defs: [], gian, prev: [] }).matters.find(m => m.id === bill.id);
+
+  // 法案を集めた回：法案は一覧に出し（新しく加わったものに数え、保管用ファイルにも書く）、陰にしない。人が書いた動きは、人が書いたまま
+  const merged = mergeUpdates([], [budget], [bill], NOW);
+  assert.deepEqual(merged.items.map(i => i.id), ['curated:hosei', 'gian:kaku-222-1']);
+  assert.equal(merged.items.find(i => i.id === 'curated:hosei'), budget);
+  assert.deepEqual([merged.shadowed, merged.addedIds, merged.touched.map(t => t.id)], [[], ['gian:kaku-222-1'], ['gian:kaku-222-1']]);
+  // 議案の記録には、法案の項目を残さない（陰の法案ではない）
+  const gian: Record<string, BillState> = { [bill.id]: { status: '参議院で審議中', url: PAGE, events } };
+  rememberBills(gian, merged.items, merged.shadowed);
+  assert.equal(gian[bill.id]!.item, undefined);
+  // 法案の案件の関係する動きは、一覧にある法案の行（触れているだけの動きは入れない）。画面は、一覧の行から案件を開く
+  const m = matterOf(merged.items, gian)!;
+  assert.deepEqual(m.updateIds, ['gian:kaku-222-1']);
+  assert.ok(m.updateIds.every(id => merged.items.some(i => i.id === id)), '案件の関係する動きは、どれも一覧にある');
+  // 当て直しても（reclassify）写しは変わらず、△の知らせにも挙げない（触れているだけの動きは、法案と比べない）
+  assert.deepEqual(syncCurated(merged.items, [budget], [bill]).changed, []);
+  assert.deepEqual(handsBehind([budget], [bill]), []);
+
+  // 前の決まりで陰にして、議案の記録に項目を残した法案（前の回の一覧には無い）。collect は、記録の項目のうち一覧に無いものを、前回の分として重ねる
+  // （cli.ts の hiddenBills）。法案の経過が変わらず収集分に来なくても、残す期間のうちなら、次の回に一覧へ戻し、記録の項目は消す（経過の出来事は残す）
+  const before: Record<string, BillState> = { [bill.id]: { status: '参議院で審議中', url: PAGE, events, item: bill } };
+  const latest = [budget];
+  const held = hiddenBills(before).filter(h => !latest.some(i => i.id === h.id));
+  const back = mergeUpdates([...latest, ...held], [budget], [], NOW);
+  assert.deepEqual([back.items.map(i => i.id), back.shadowed], [['curated:hosei', 'gian:kaku-222-1'], []]);
+  rememberBills(before, back.items, back.shadowed);
+  assert.deepEqual([before[bill.id]!.item, before[bill.id]!.events], [undefined, events]);
+  assert.deepEqual(matterOf(back.items, before)?.updateIds, ['gian:kaku-222-1']);
+
+  // 残す期間（重要度80なら60日）を過ぎた法案は、前の決まりで陰にしていても、ほかの法案と同じに一覧へ戻さない。触れているだけの動きは、
+  // 法案を残す理由にならない（陰の法案を、残す期間を過ぎても渡すのは、法案そのものを書いた動きの写しが、その法案に合わせるため）。
+  // shadowed にも入らないので、記録の項目は消え（経過の出来事は残す）、法案の案件も、一覧から外れたほかの法案と同じに、もう組み立てない
+  const old = { ...bill, date: '2026-09-01' };
+  const stale: Record<string, BillState> = { [bill.id]: { status: '参議院で審議中', url: PAGE, events, item: old } };
+  const gone = mergeUpdates([...latest, ...hiddenBills(stale)], [budget], [], NOW);
+  assert.deepEqual([gone.items.map(i => i.id), gone.shadowed], [['curated:hosei'], []]);
+  const plain = { ...budget, links: budget.links.slice(0, 1) };
+  assert.deepEqual(mergeUpdates([plain, old], [plain], [], NOW).items.map(i => i.id), ['curated:hosei'], '法案に触れていない動きのときと同じ');
+  assert.deepEqual(mergeUpdates([old], [handOn()], [], NOW).shadowed.map(s => s.bill.id), [bill.id], '法案そのものを書いた動きの陰の法案は、残す期間を過ぎても渡す');
+  rememberBills(stale, gone.items, gone.shadowed);
+  assert.deepEqual([stale[bill.id]!.item, stale[bill.id]!.events], [undefined, events]);
+  assert.equal(matterOf(gone.items, stale), undefined);
 });
 
 test('議案の記録：隠れた法案の項目を残し、出来事のない記録には要約から読み戻した出来事を1回だけ入れる', () => {

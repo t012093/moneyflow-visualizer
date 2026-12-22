@@ -137,6 +137,15 @@ async function collect(opts: { only?: string[]; dryRun: boolean; enrich: boolean
   const merged = mergeUpdates([...held.items, ...hidden], curated, incoming, now);
   let items = merged.items;
   for (const st of statuses) st.added = merged.addedIds.filter(id => items.find(i => i.id === id)?.sourceId === st.id).length;
+  // 前の回まで陰にしていて、今回は陰にしない法案（陰にした動きの最初のリンクが、その法案の経過のページを指さなくなった：動きが
+  // curated.json から消えた・リンクを外したか、ほかのページにした・2つ目以降のリンクで触れているだけになった。経過のページのURLが移って
+  // （法案を読み直して、法案の項目のURLが新しくなったあと）、動きの最初のリンクが前のURLのままになったときも）。
+  // 陰の法案は保管用ファイルに書いていないので、下で書く（一覧に戻ったものは最後の姿で、一覧からも外れたものは陰にしていたときの姿で
+  // ＝ページが移ったときは前のURLのまま。
+  // 書かないと、議案の記録の項目は rememberBills が消すので、一覧から外れたあと、法案の項目がどこにも残らない）。
+  // 議案の記録に項目のある法案は、どれも見る（前回の一覧にあるものも：rebuild が一覧に戻した法案は、議案の記録の項目を残したまま一覧に並ぶ）
+  const stillHidden = new Set(merged.shadowed.map(s => s.bill.id));
+  const unshadowed = [...hidden, ...hiddenBills(state.gian, new Set()).filter(b => prevIds.has(b.id))].filter(b => !stillHidden.has(b.id));
   rememberBills(state.gian, items, merged.shadowed);
 
   // ここから先の段：資料 → AIによる整形 → 資料のポイント → 案件。同じページは1回の実行で1度だけ取る
@@ -216,9 +225,9 @@ async function collect(opts: { only?: string[]; dryRun: boolean; enrich: boolean
   if (opts.dryRun) { console.log('\n  --dry-run のため、書き出していません。'); return allFailed ? 1 : 0; }
   if (!allFailed) {
     writeJson(latestFile, { generatedAt: now.toISOString(), items } satisfies UpdatesFile);
-    // 保管用ファイルには、今回触った項目と、あとの段で変えた項目（資料やポイントを付けた・開催の知らせを直した・
+    // 保管用ファイルには、今回触った項目と、陰から出た法案と、あとの段で変えた項目（資料やポイントを付けた・開催の知らせを直した・
     // AIの文にした・AIによる整形を試した印を付けた）を、最後の姿で書く
-    writeArchive(DATA_DIR, archiveItems(merged.touched, [...derived.keys(), ...held.changed.map(c => c.id), ...aiChanged], items), now);
+    writeArchive(DATA_DIR, archiveItems([...merged.touched, ...unshadowed], [...derived.keys(), ...held.changed.map(c => c.id), ...aiChanged], items), now);
     writeJson(join(DATA_DIR, 'briefing.json'), briefing);
     if (grants) writeJson(join(DATA_DIR, 'programs/jgrants.json'), { generatedAt: now.toISOString(), items: grants } satisfies JGrantsFile);
     writeJson(join(DATA_DIR, 'matters.json'), plainStrings(matters.file));

@@ -77,12 +77,20 @@ test('重ね合わせ：国会の議案は、題と段階が同じでも、日�
   assert.equal(mergeUpdates([{ ...feed, title: 'やさしい題', originalTitle: 'mof:a', enriched: 'ai' }], [], [item({ id: 'mof:a', date: '2026-11-24' })], NOW).items[0].title, 'やさしい題');
 });
 
-test('重ね合わせ：人が整えた項目は常に残し、同じ一次情報を指す収集分は出さない', () => {
-  const curated = item({ id: 'curated:x', sourceId: 'curated', enriched: 'curated', importance: 90, links: [{ name: '衆議院', url: 'https://www.shugiin.go.jp/keika/1.htm' }] });
-  const dup = item({ id: 'gian:kaku-222-9', sourceId: 'shugiin', links: [{ name: '衆議院 議案経過', url: 'https://www.shugiin.go.jp/keika/1.htm' }] });
+test('重ね合わせ：人が整えた項目は常に残し、同じ一次情報を指す収集分は出さない（国会の議案は、人が書いた動きの最初のリンクがその経過のページのときだけ）', () => {
+  // 経過のページは、実際の形（…/gian/keika/….htm）にする。人が書いた動きが法案そのものかは、最初のリンクがこの形かで見る（store.ts の billPageOf）
+  const KEIKA = 'https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE34CE.htm';
+  const curated = item({ id: 'curated:x', sourceId: 'curated', enriched: 'curated', importance: 90, links: [{ name: '衆議院 議案経過', url: KEIKA }] });
+  const dup = item({ id: 'gian:kaku-222-9', sourceId: 'shugiin', links: [{ name: '衆議院 議案経過', url: KEIKA }] });
   const r = mergeUpdates([], [curated], [dup, item({ id: 'mof:c' })], NOW);
   assert.deepEqual(r.items.map(i => i.id), ['curated:x', 'mof:c']);
   assert.deepEqual(r.addedIds, ['mof:c']);
+  assert.deepEqual(r.shadowed.map(s => [s.bill.id, s.curatedId]), [['gian:kaku-222-9', 'curated:x']]);
+  // 2つ目以降のリンクで指しているとき：ほかの情報源の項目は、いままでどおり出さない。国会の議案は出す（前は、どのリンクで指していても隠し、
+  // 法案の行が無く、一覧のどの行からも、その案件を開けなかった：derive-bills.test.ts）
+  const cites = item({ id: 'curated:y', sourceId: 'curated', enriched: 'curated', importance: 90, links: [{ name: '財務省', url: 'https://www.mof.go.jp/y.html' }, { name: '関連の発表', url: 'https://www.mof.go.jp/mof:c.html' }, { name: '関連の法案', url: KEIKA }] });
+  const later = mergeUpdates([], [cites], [dup, item({ id: 'mof:c' })], NOW);
+  assert.deepEqual([later.items.map(i => i.id), later.addedIds, later.shadowed], [['curated:y', 'gian:kaku-222-9'], ['gian:kaku-222-9'], []]);
 });
 
 test('重ね合わせ：同じ法律は、閣議の公布決定を国会の議案のほうにまとめる', () => {

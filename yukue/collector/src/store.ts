@@ -85,12 +85,17 @@ function withoutEnrichChecked(item: UpdateItem): UpdateItem {
 
 export interface MergeResult {
   items: UpdateItem[];
-  /** 今回はじめて加わったもの、または段階が進んで出し直したもの（題が変わったもの、国会の議案で日付が変わったものも） */
+  /**
+   * 今回はじめて加わったもの、または段階が進んで出し直したもの（題が変わったもの、国会の議案で日付が変わったものも）。
+   * 前回の分（prev）として渡された陰の法案が、一覧へ戻っただけのものは、ここにも addedIds にも入らない（前回の一覧に無かったかを、ここでは知らない）
+   */
   touched: UpdateItem[];
   addedIds: string[];
   /**
-   * 人が書いた動きと同じ一次情報を指すため一覧には出さない、国会の議案の項目と、その人が書いた動きのID
-   * （その経過のページを、どこかのリンクに持つ動きのうち、最初のもの。段階を合わせる相手は、これでは決めない：billOfHand）。
+   * 人が書いた動きが法案そのもの（最初のリンクがその法案の経過のページ：billPageOf）なので一覧には出さない、国会の議案の項目と、
+   * その人が書いた動きのID（そのページを最初のリンクにした動きのうち、curated.json で最初のもの。段階を合わせる相手は、これでは決めない：billOfHand）。
+   * 2つ目以降のリンクで経過のページに触れているだけの動きでは、法案を隠さない（ここに入らず、ほかの法案と同じに、残す期間と件数の上限（LATEST_LIMIT）のうちは
+   * 一覧に並び、その行から法案の案件も開ける。過ぎれば、一覧から外れる）。
    * 案件（matters.json）は、こちらの実際の経過から組み立てる
    */
   shadowed: { bill: UpdateItem; curatedId: string }[];
@@ -126,7 +131,12 @@ function carryMergedLinks(old: UpdateItem, next: UpdateItem): UpdateItem {
 
 /**
  * 前回までの一覧に、今回集めたものを重ねる。
- * - 人が整えた項目（curated）は常に残し、同じ一次情報を指す収集分は一覧に出さない（どのリンクで指していても。国会の議案は shadowed として返す）
+ * - 人が整えた項目（curated）は常に残し、同じ一次情報を指す収集分は一覧に出さない（どのリンクで指していても）。
+ *   ただし国会の議案は、人が書いた動きの最初のリンクがその経過のページのとき（人が書いた動きが法案そのもの：billPageOf）だけ一覧に出さず、
+ *   残す期間を過ぎていても shadowed として返す。2つ目以降のリンクで触れているだけなら、ほかの法案と同じに、残す期間と件数の上限のうちは一覧に並べ、過ぎれば外す
+ *   （その動きは、法案の写しにも、法案の案件の動きにもならないので、隠すと、法案の行が無く、さがすの動きの項目にも出ず、一覧のどの行からも
+ *   法案の案件を開けなくなる。前の回に、そうして隠した法案（議案の記録に残した項目を、前回の分として渡される）も同じで、shadowed には
+ *   入らないので、議案の記録の項目は消える：derive/run.ts の rememberBills）。
  *   人が書いた動きの最初のリンクが議案の経過のページなら、人が書いた文はそのままに、段階だけをその議案の実際の経過に合わせる。
  *   人が書いた段階が実際の経過より前のままなら、文も法案の集めたものにし、先に進んでいれば、段階も人が書いたままにする（liveHand）
  * - 同じIDは上書きするが、最初に見つけた日時と、付けた資料・ポイントは保つ。題と段階が変わらなければ、日付は前のものを保ち、AIが整えた項目は
@@ -183,9 +193,16 @@ export function mergeUpdates(prev: UpdateItem[], curated: UpdateItem[], incoming
     if (!bill.links.some(l => l.url === it.links[0]?.url) && it.links[0]) byId.set(bill.id, { ...bill, links: [...bill.links, it.links[0]] });
     byId.delete(it.id);
   }
-  // 人が整えた項目が指しているリンク → その項目（同じリンクを指す収集分は、一覧に出さない）
-  const curatedByUrl = new Map<string, UpdateItem>();
-  for (const c of curated) for (const l of c.links) if (!curatedByUrl.has(l.url)) curatedByUrl.set(l.url, c);
+  // 人が整えた項目が指しているリンク（同じリンクを指す収集分は、一覧に出さない。国会の議案は、下の handOfBillPage で決める）
+  const curatedUrls = new Set(curated.flatMap(c => c.links.map(l => l.url)));
+  // 国会の議案の経過のページ → そのページを最初のリンクにした、人が書いた動き（curated.json で最初のもの）。議案を一覧に出さないのは、
+  // これに当たるときだけ（写しを合わせる法案：billOfHand、法案の案件に加える動き：derive/matters.ts の buildMatters と同じ選び方：billPageOf。
+  // 選び方がちがうと、隠した法案が、どの写しにも案件の動きにも結ばれず、一覧のどの行からもたどれなくなる）
+  const handOfBillPage = new Map<string, UpdateItem>();
+  for (const c of curated) {
+    const page = billPageOf(c);
+    if (page && !handOfBillPage.has(page)) handOfBillPage.set(page, c);
+  }
   const shadowed: MergeResult['shadowed'] = [];
   const today = jstDate(now);
   // 重要なものほど長く残す（月ごとの保管用ファイルには、どれも残る）
@@ -195,11 +212,15 @@ export function mergeUpdates(prev: UpdateItem[], curated: UpdateItem[], incoming
   const rest: UpdateItem[] = [];
   for (const it of [...byId.values()].sort((a, b) => b.importance - a.importance || byNewest(a, b))) {
     const url = it.links[0]?.url ?? it.id;
-    const hand = curatedByUrl.get(url);
-    if (hand) {
-      if (it.sourceId === 'shugiin') shadowed.push({ bill: it, curatedId: hand.id });
-      continue;
-    }
+    if (it.sourceId === 'shugiin') {
+      // 陰にした法案は、残す期間を過ぎていても渡す（人が書いた動きの写しは、これに合わせる）。2つ目以降のリンクで触れているだけの動きは、
+      // 写しを法案に合わせないので、法案を残す理由にならない（その法案は、下で、ほかの法案と同じに残す期間と件数の上限で決める）
+      const hand = handOfBillPage.get(url);
+      if (hand) {
+        shadowed.push({ bill: it, curatedId: hand.id });
+        continue;
+      }
+    } else if (curatedUrls.has(url)) continue;
     const owner = seenUrl.get(url);
     if (it.date < keepFrom(it) || (owner !== undefined && owner !== it.sourceId)) continue;
     seenUrl.set(url, it.sourceId);
@@ -209,9 +230,9 @@ export function mergeUpdates(prev: UpdateItem[], curated: UpdateItem[], incoming
   rest.sort((a, b) => Number(!!a.noise) - Number(!!b.noise) || byNewest(a, b));
   // 人が書いた動きが法案そのもの（最初のリンクが、その法案の経過のページ）なら、段階は実際の経過に合わせる。法案は、人が書いた動きごとに、
   // 最初のリンクで選ぶ（billOfHand。syncCurated・handsBehind と同じ選び方なので、reclassify で当て直しても同じ写しになる）。
-  // 同じページを最初のリンクにした動きが2つあれば、どちらも合わせる。2つ目以降のリンクで触れているだけの動きは、合わせない
-  // （陰にした法案を、そのページをどこかのリンクに持つ最初の動きのものと決めると、その動きが2つ目以降のリンクで触れているだけのとき、
-  // 法案そのものを書いた動きが合わせられないまま残る）
+  // 同じページを最初のリンクにした動きが2つあれば、どちらも合わせる（shadowed の curatedId は、curated.json で先に並ぶほうだけ）。
+  // 2つ目以降のリンクで触れているだけの動きは、合わせない（その動きのためには、法案を陰にしない。同じページを最初のリンクにした動きが無ければ、
+  // 法案は、ほかの法案と同じに一覧に並ぶ）
   const hiddenByUrl = billsByUrl(shadowed.map(s => s.bill));
   const hands = curated.map(c => liveHand(c, billOfHand(c, hiddenByUrl)));
   const items = [...hands, ...rest.slice(0, LATEST_LIMIT)].sort(byNewest);
@@ -495,7 +516,10 @@ function again(item: UpdateItem, defs: Map<string, ClassifyDef>): UpdateItem | n
   return next;
 }
 
-/** 国会の議案の経過のページ。人が書いた動きの最初のリンクがこれなら、その動きは法案そのものを書いたものとして、法案の実際の経過と比べる（billOfHand・liveHand） */
+/**
+ * 国会の議案の経過のページ。人が書いた動きの最初のリンクがこれなら、その動きは法案そのものを書いたものとして、法案を一覧から隠し（mergeUpdates）、
+ * 法案の実際の経過と比べる（billOfHand・liveHand）
+ */
 const BILL_PAGE_RE = /shugiin\.go\.jp\/.*\/keika\//;
 
 /**
@@ -737,7 +761,8 @@ function billOfHand(hand: UpdateItem, byUrl: ReadonlyMap<string, UpdateItem>): U
 
 /**
  * 人が書いた動きが法案そのものを書いたものなら、その法案の経過のページ（最初のリンクが議案の経過のページ：BILL_PAGE_RE）。ほかは undefined。
- * 写しを合わせる法案（billOfHand）も、案件の一覧で法案の案件に加える動き（derive/matters.ts の buildMatters）も、これで選ぶ
+ * 一覧から隠す法案（mergeUpdates の shadowed）も、写しを合わせる法案（billOfHand）も、案件の一覧で法案の案件に加える動き（derive/matters.ts の
+ * buildMatters）も、これで選ぶ（選び方がちがうと、隠した法案が、どの写しにも案件の動きにも結ばれず、一覧のどの行からもたどれなくなる）
  */
 export function billPageOf(hand: UpdateItem): string | undefined {
   const url = hand.links[0]?.url;

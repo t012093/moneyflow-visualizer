@@ -95,23 +95,30 @@ export const matterStepName = (m: Pick<Matter, 'steps' | 'cur'>): string => step
  * 「議決不要」。国会が閉じているあいだの「閉会中審査」は、止まったことを表すことばではないので入れない）。収集システム（collector/src/derive/matters.ts の STOPPED）と
  * AIのサーバー（server/src/tools.ts の STOPPED）も同じ並び（そろっていることは lib/updates.test.ts で確かめる）。
  * 収集システムは、これに合う法案の案件に、一覧の審議状況のことばを止まった印（Matter.stop。「本院議了」）として付ける。
- * 印の無い前の matters.json では、いちばん新しい出来事の文を、同じことばで読む（「衆議院で否決」「参議院で議決不要」）
+ * 印の無い前の matters.json では、国会の議案の案件にかぎり、いちばん新しい出来事の文を、同じことばで読む（「衆議院で否決」「参議院で議決不要」。matterStop）
  */
 export const STOPPED = /撤回|未了|否決|廃案|本院議了|参議院議了|議決不要/;
 
 export interface MatterStop {
-  /** 止まった状態のことば：止まった印のことば（「本院議了」「撤回」）。印が無ければ、出来事の文の中の、そのことば（「否決」） */
+  /** 止まった状態のことば：止まった印のことば（「本院議了」「撤回」）。印の無い国会の議案の案件なら、出来事の文の中の、そのことば（「否決」） */
   label: string;
   /** 止まったことを記録した出来事（文に止まったことばのある、いちばん新しい出来事。「衆議院で否決」）の番号。無ければ null */
   idx: number | null;
 }
 
-/** 審議が止まった案件なら、その状態のことばと、止まったことを記録した出来事。動いている案件は null */
-export function matterStop(m: Pick<Matter, 'stop' | 'events'>): MatterStop | null {
+/**
+ * 審議が止まった案件なら、その状態のことばと、止まったことを記録した出来事。動いている案件は null。
+ * 止まった印（Matter.stop）は、どの案件でも読む。印が無いとき、いちばん新しい出来事の文から読むのは、国会の議案の案件（origin が bill）だけ。
+ * 人が定義した案件（curated）の出来事の文には、集めた発表の題（「参院予算委、野党の組み替え動議を否決」は、案件の審議が止まったことではない）も入り、
+ * 収集システムも止まった印を付けないので、文に「否決」「未了」などがあっても、止まったとは読まない
+ * （読むと、ウォッチのカードの「次の節目」の欄が「審議の状況」に変わり、次の節目の印と予定の行が消える）
+ */
+export function matterStop(m: Pick<Matter, 'stop' | 'events' | 'origin'>): MatterStop | null {
   const byNewest = m.events.map((e, idx) => ({ e, idx })).sort((a, b) => (a.e.date < b.e.date ? 1 : a.e.date > b.e.date ? -1 : b.idx - a.idx));
   const label = m.stop?.trim();
   if (label) return { label, idx: byNewest.find(({ e }) => STOPPED.test(e.text))?.idx ?? null };
-  // 印の無い前のファイル：いちばん新しい出来事だけを見る（前の院で否決されても、あとで成立した法案を、止まったとは読まない）
+  if (m.origin !== 'bill') return null;
+  // 印の無い前のファイルの議案：いちばん新しい出来事だけを見る（前の院で否決されても、あとで成立した法案を、止まったとは読まない）
   const top = byNewest[0];
   const hit = top ? STOPPED.exec(top.e.text) : null;
   return top && hit ? { label: hit[0], idx: top.idx } : null;
@@ -179,7 +186,7 @@ export function lastRecorded(events: readonly { date: string }[]): string | null
  * 案件のいまの段階（MatterStage）。段階の無い案件（段階の情報の無い発表1件から作った案件。lib/matters.ts の matterFromUpdate）は null。
  * upById は、案件の動き（案件と同じIDの動きと、ひも付いた動き）の段階の呼び名を引く
  */
-export function matterStage(m: Pick<Matter, 'id' | 'steps' | 'cur' | 'events' | 'updateIds' | 'stop'>, upById: ReadonlyMap<string, UpdateItem>): MatterStage | null {
+export function matterStage(m: Pick<Matter, 'id' | 'steps' | 'cur' | 'events' | 'updateIds' | 'stop' | 'origin'>, upById: ReadonlyMap<string, UpdateItem>): MatterStage | null {
   const n = m.steps.length;
   if (!n) return null;
   const reached = Math.min(n - 1, Math.max(0, Math.round(Number.isFinite(m.cur) ? m.cur : 0)));
@@ -231,13 +238,14 @@ export type RowStage = Pick<MatterStage, 'n' | 'reached' | 'at' | 'word'> & Part
  * 案件の段階の線と同じく、進めているところとして描く（着いた段階は案件の cur。ことばが段階の名前だけなら「…に向けて進行中」）。
  * 案件が審議の止まった案件（matterStop）なら、進めているところとしては描かず、動きの呼び名が止まった審議状況のことば（「本院議了」）で、
  * 止まったことを記録した出来事が同じ名前の段階にあれば、ことばはその出来事の文（「衆議院で否決」。案件の段階の線の matterStage と同じ）。
+ * 案件の種類（origin）の無い owner は、国会の議案の案件としては読まない（止まった印が無ければ、出来事の文からは止まったと読まない：matterStop）。
  * 動きの呼び名が止まった審議状況のことばなら stopped（その先の段階は、案件の段階の線と同じ止まった形）。止まっていなければ stopped は付けない。
  * 案件が、この動きそのものの記録（同じ id。国会の議案の動きと、その案件）で、記録に出来事があるのに、この動きの段階（名前で引く）に置いた出来事が
  * 無ければ undated（案件の matterStage と同じ。動きの日付は、この段階の日ではない）。ほかの案件にひも付いた発表の日付は、その発表の日なので付けない
  */
 export function updateStage(
   u: Pick<UpdateItem, 'stage'> & Partial<Pick<UpdateItem, 'id'>>,
-  owner?: (Pick<Matter, 'steps' | 'cur'> & Partial<Pick<Matter, 'id' | 'events' | 'stop'>>) | null
+  owner?: (Pick<Matter, 'steps' | 'cur'> & Partial<Pick<Matter, 'id' | 'events' | 'stop' | 'origin'>>) | null
 ): RowStage | null {
   const s = u.stage;
   if (!s?.steps.length) return null;
@@ -245,7 +253,8 @@ export function updateStage(
   const at = Math.min(n - 1, Math.max(0, Math.round(Number.isFinite(s.index) ? s.index : 0)));
   const step = stepLabel(s.steps[at] ?? '');
   const word = stepLabel(stageName(u) ?? s.steps[at] ?? '');
-  const stop = owner?.events ? matterStop({ stop: owner.stop, events: owner.events }) : null;
+  // 種類の分からない案件は、国会の議案の案件としては読まない（人が定義した案件と同じく、止まった印だけを見る）
+  const stop = owner?.events ? matterStop({ stop: owner.stop, events: owner.events, origin: owner.origin ?? 'curated' }) : null;
   const stopEvent = stop?.idx != null ? owner?.events?.[stop.idx] : null;
   // 審議が止まった案件の、止まった審議状況の動き：その先の段階は、案件の段階の線と同じ止まった形にする
   const stopped = !!stop && STOPPED.test(s.label);
@@ -271,7 +280,7 @@ export const callDetail = (s: CallState): string => (s.cut?.next ? `${s.line} �
 export const noStageText = (m: Pick<Matter, 'updatedAt'>, today: string): string => `${eventDateLabel(m.updatedAt, today)}の発表です。段階の情報はありません。`;
 
 /** 案件のいまの段階のことば（matterStage の word）。段階の無い案件は null */
-export const matterStageWord = (m: Pick<Matter, 'id' | 'steps' | 'cur' | 'events' | 'updateIds' | 'stop'>, upById: ReadonlyMap<string, UpdateItem>): string | null =>
+export const matterStageWord = (m: Pick<Matter, 'id' | 'steps' | 'cur' | 'events' | 'updateIds' | 'stop' | 'origin'>, upById: ReadonlyMap<string, UpdateItem>): string | null =>
   matterStage(m, upById)?.word ?? null;
 
 /** いまの段階が、締切まで受け付ける段階（公募・意見募集）なら、その種類。ほかは null */

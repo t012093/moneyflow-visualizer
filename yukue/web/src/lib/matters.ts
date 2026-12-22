@@ -21,10 +21,10 @@ const clamp = (n: number, lo: number, hi: number): number => Math.min(hi, Math.m
 export const isBill = (u: Pick<UpdateItem, 'id' | 'sourceId'>): boolean => u.sourceId === 'shugiin' || u.id.startsWith('gian:');
 
 /**
- * 審議が止まった案件なら、その状態のことば（止まった印の「本院議了」「撤回」。印の無い前のファイルでは、いちばん新しい出来事の文の中の
- * 「否決」「撤回」など：lib/updates.ts の matterStop）。動いている案件は null
+ * 審議が止まった案件なら、その状態のことば（止まった印の「本院議了」「撤回」。印の無い前のファイルの国会の議案の案件では、いちばん新しい出来事の文の中の
+ * 「否決」「撤回」など。人が定義した案件の出来事の文には、集めた発表の題も入るので、そこからは読まない：lib/updates.ts の matterStop）。動いている案件は null
  */
-export const stoppedWord = (m: Pick<Matter, 'stop' | 'events'>): string | null => matterStop(m)?.label ?? null;
+export const stoppedWord = (m: Pick<Matter, 'stop' | 'events' | 'origin'>): string | null => matterStop(m)?.label ?? null;
 
 /** 段階を持つ案件か（段階の情報の無い発表1件から作った案件は、段階を持たない：matterFromUpdate） */
 export const hasStages = (m: Pick<Matter, 'steps'>): boolean => m.steps.length > 0;

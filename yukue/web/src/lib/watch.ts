@@ -15,11 +15,23 @@ import { aiWritten, isHttps, matterStageWord, matterStepName, matterStop, stepLa
 
 /* ---------- 保存する形 ---------- */
 
-/** 追っている案件。cur と title は、前回「確認しました」を押したとき（または足したとき）の段階と名前 */
+/** 追っている案件。cur・step と title は、前回「確認しました」を押したとき（または足したとき）の段階と、案件の名前 */
 export interface WatchedMatter {
   id: string;
-  /** 段階が進んだかを見るための控え。分からないときは -1 */
+  /**
+   * 段階が進んだかを見るための控え：そのときの案件の段階の並び（steps）の何番目か（0から数える）。分からないときは -1。
+   * 段階の並びが変わると、同じ番号が別の段階を指す（議員が提出した法案の並びが変わって、法律の並びでは、国会審議の番号は2から0に、成立は3から1に、
+   * 税の並びでは、国会審議は3から0に、成立は4から1になった）ので、
+   * くらべるときは、段階の名前でいまの並びの番号に読みかえる（watchedAt）
+   */
   cur: number;
+  /**
+   * 控えの段階の名前（そのときの案件の steps[cur]。「国会審議」）。データにあるあいだに足した・確かめたときに書く（watchedMatter）。
+   * この控えができる前に保存した控えと、この控えを知らない前の版のタブが保存し直した控えには無い（番号だけ。watchedAt が、控えを書いたときの
+   * 段階の並びで名前に読みかえる）。
+   * 段階の無い案件の控えと、名前が上限（STEP_MAX）より長い段階の控え、案件が変わった控え（resolveMatterIds）にも無い
+   */
+  step?: string;
   title: string;
   /**
    * 控えの題（title）が、AIが書いた動きの題を写したものか。データにあるあいだに足した・確かめたときに書く（watchedMatter）。
@@ -178,6 +190,15 @@ export const WATCH_READ_LIMIT = 5000;
 /** 控えの題がAIの題かの印は、true か false のときだけ残す（ほかの値は捨てる。無いものは無いまま） */
 const aiFlag = (v: unknown): { ai?: boolean } => (typeof v === 'boolean' ? { ai: v } : {});
 
+/** 段階の名前の控えの長さの上限（集めた段階の名前は、どれも短い：「国会審議」「政府案を決定」） */
+const STEP_MAX = 60;
+/**
+ * 段階の名前の控えは、空でない、上限までの長さの文字列だけを、そのまま残す（ほかの値は捨てる。無いものは無いまま）。
+ * 名前は、案件の段階の名前と同じ文字でなければ引けない（watchedAt）ので、ほかの欄のように端の空白をはずしたり、切りつめたりはしない。
+ * 控えを書くとき（watchedMatter）も、この決まりに合う名前だけを書く（ファイルに保存した控えを、読み直しで変えないように：lib/backup.ts の checkWatch）
+ */
+const stepField = (v: unknown): { step?: string } => (typeof v === 'string' && v.length > 0 && v.length <= STEP_MAX ? { step: v } : {});
+
 /** 並びの先頭から、上限までだけを返す */
 const head = (v: unknown): readonly unknown[] => (Array.isArray(v) ? (v.length > WATCH_READ_LIMIT ? v.slice(0, WATCH_READ_LIMIT) : v) : []);
 
@@ -196,7 +217,7 @@ export function cleanWatch(raw: unknown, now: Date): WatchState {
     if (!id || matterIds.has(id)) continue;
     matterIds.add(id);
     const cur = typeof m.cur === 'number' && Number.isInteger(m.cur) && m.cur >= 0 ? m.cur : -1;
-    matters.push({ id, cur, title: text(m.title, 300), ...aiFlag(m.ai) });
+    matters.push({ id, cur, ...stepField(m.step), title: text(m.title, 300), ...aiFlag(m.ai) });
   }
   const conds: Condition[] = [];
   const condIds = new Set<string>();
@@ -249,18 +270,77 @@ export function resolveMatterIds(w: WatchState, matterIdOf: (id: string) => stri
       if (id === m.id) matters[at] = m;
       continue;
     }
-    // 案件が変われば段階の数え方も変わるので、段階の控えは「分からない」にする（題の控えと、その題をだれが書いたかの印は、そのまま）
+    // 案件が変われば段階の並びも変わるので、段階の控えは「分からない」にする（番号は -1 にし、段階の名前は持たせない。
+    // 題の控えと、その題をだれが書いたかの印は、そのまま）
     matters.push(id === m.id ? m : { id, cur: -1, title: m.title, ...aiFlag(m.ai) });
   }
   return changed ? { ...w, matters } : w;
 }
 
 /**
- * 追っている案件の控えを書く（足したとき・「確認しました」のとき。state/store.ts）。いまの段階と題を写し、
- * 題が、AIが書いた動きから写したものなら ai: true（lib/updates.ts の matterAi と同じ決まり：案件と同じIDの動きをAIが書いたか）
+ * 追っている案件の控えを書く（足したとき・「確認しました」のとき。state/store.ts）。いまの段階（番号と、段階の名前）と題を写し、
+ * 題が、AIが書いた動きから写したものなら ai: true（lib/updates.ts の matterAi と同じ決まり：案件と同じIDの動きをAIが書いたか）。
+ * 段階の名前は、読み直しで残る名前（stepField）のときだけ書く（段階の無い案件には無い）
  */
-export function watchedMatter(id: string, m: Pick<Matter, 'id' | 'cur' | 'title'>, index: Pick<WatchIndex, 'aiIds'>): WatchedMatter {
-  return { id, cur: m.cur, title: m.title, ...(index.aiIds.has(m.id) ? { ai: true } : {}) };
+export function watchedMatter(id: string, m: Pick<Matter, 'id' | 'cur' | 'title' | 'steps'>, index: Pick<WatchIndex, 'aiIds'>): WatchedMatter {
+  return { id, cur: m.cur, ...stepField(m.steps[m.cur]), title: m.title, ...(index.aiIds.has(m.id) ? { ai: true } : {}) };
+}
+
+/** 議員が提出した法案（衆法・参法）の案件のID（collector/src/sources/shugiin.ts の kindCodeOf の shu・san） */
+const MEMBER_BILL = /^gian:(?:shu|san)-/;
+
+/**
+ * 議員が提出した法案の、前の段階の並び。収集システムの collector/src/classify.ts の STAGES の law と tax を写したもの。
+ * 前は、議員の法案も、内閣が提出した法案と同じ、種類ごとのこの並びで数えていた。いまは閣議を通らないので、提出から始まる並び
+ * （classify.ts の MEMBER_STAGES：「国会審議・成立・公布・施行」「国会審議・成立・施行」）で、同じ段階でも番号がちがう
+ * （法律の国会審議は2から0に、成立は3から1に。税の国会審議は3から0に、成立は4から1に）。段階の名前の無い、前に保存した控えの番号は、
+ * この並びの番号として読む（watchedAt）。ただし、いまの並び（m.steps）で書いたと分かる控えと、まだこの並びのままのデータの案件は、
+ * いまの並びで読む（stepsWhenSaved）。
+ * 前に保存した控えの数え方なので、classify.ts の STAGES が変わっても、ここは変えない
+ */
+const MEMBER_STEPS_BEFORE: Record<'law' | 'tax', readonly string[]> = {
+  law: ['検討', '閣議決定', '国会審議', '成立', '公布', '施行'],
+  tax: ['要望', '与党大綱', '閣議決定', '国会審議', '成立', '施行']
+};
+
+const sameSteps = (a: readonly string[], b: readonly string[]): boolean => a.length === b.length && a.every((s, i) => s === b[i]);
+
+/** 段階の控えのうち、段階を読むのに見る欄。題（title）は、段階の名前の無い控えだけで見る（stepsWhenSaved） */
+type SavedStep = Pick<WatchedMatter, 'cur' | 'step'> & Partial<Pick<WatchedMatter, 'title'>>;
+
+/**
+ * 段階の名前の無い控えの番号（cur）を、どの段階の並びで数えたか。議員が提出した法案で、いまの並びが前の並び（MEMBER_STEPS_BEFORE）と
+ * ちがえば、ふつうは前の並び（前に保存した控え）。いまの並びで書いた控えも、入れかえの前から開いていたタブの前の版が、段階の名前を落として
+ * 保存し直すことがある。次の2つは、そうした控えと分かるので、いまの並びで読む。
+ * 1. 国会審議の番号より小さい番号（法律の0・1、税の0〜2）：前の並びでは、議員の法案を国会審議より前の段階に置かなかった
+ *    （収集システムは国会審議の位置から置いた）
+ * 2. 法律の番号2（前の並びの国会審議か、いまの並びの公布か）で、控えの題が法律の名前（「…法律」「…法」）のもの：法案の題は、
+ *    成立すると「案」の付かない法律の名前に変わる（collector/src/sources/shugiin.ts）ので、国会審議のころの控えではない
+ * 法律の番号3（前の並びの成立か、いまの並びの施行か）は、前の並びで読む（収集システムは、議員の法案を施行の段階には置かない：
+ * collector/src/sources/shugiin.ts の BillStep。いまの並びの施行の控えはできない）。税の番号3（前の並びの国会審議）は、いまの並びには無い番号なので、
+ * 前の並びで読む。ほかの案件（と、まだ前の並びのままのデータ）は、いまの並び
+ */
+function stepsWhenSaved(m: Pick<Matter, 'id' | 'type' | 'origin' | 'steps'>, wm: SavedStep): readonly string[] {
+  const before = m.origin === 'bill' && MEMBER_BILL.test(m.id) && (m.type === 'law' || m.type === 'tax') ? MEMBER_STEPS_BEFORE[m.type] : null;
+  if (!before || sameSteps(before, m.steps)) return m.steps;
+  const diet = before.indexOf('国会審議');
+  const promulgated = wm.cur === diet && diet < m.steps.length && /法律?$/.test(wm.title ?? '');
+  return wm.cur < diet || promulgated ? m.steps : before;
+}
+
+/**
+ * 控えの段階（前回「確認しました」を押したとき、または足したときの段階）が、案件のいまの段階の並びの何番目か。分からなければ -1。
+ * 控えの段階の名前は、段階の名前の控え（step）。名前の無い、前に保存した控えは、番号を、控えを書いたときの並び（stepsWhenSaved）で名前に読みかえる
+ * （議員の法律の法案の番号2は、前の並びの「国会審議」。控えの題が、成立したあとの法律の名前なら、いまの並びの「公布」。税の法案の番号3は、前の並びの
+ * 「国会審議」。それより小さい番号は、いまの並びで読む）。いまの並びの同じ番号が同じ名前なら、その番号（段階の並びの変わっていない案件は、前と同じに番号でくらべる）。
+ * ちがえば、いまの並びでその名前を引く（「国会審議」は、いまの議員の並びの番号0。いまの並びに無い名前なら -1）。
+ * 控えを書いたときの並びの外の番号と、案件が変わった控え（resolveMatterIds）など、番号が -1 の控えも -1
+ */
+export function watchedAt(wm: SavedStep, m: Pick<Matter, 'id' | 'type' | 'origin' | 'steps'>): number {
+  if (wm.cur < 0) return -1;
+  const name = wm.step ?? stepsWhenSaved(m, wm)[wm.cur];
+  if (name === undefined) return -1;
+  return m.steps[wm.cur] === name ? wm.cur : m.steps.indexOf(name);
 }
 
 /* ---------- ことばを条件に読みかえる ---------- */
@@ -1546,7 +1626,7 @@ export interface WatchDeps {
  * いまのウォッチの中身と、前回見たときからの変化をまとめる。
  * 変化として数えるのは：追っている案件の、前回見た日より後の日付の出来事／待ち受けに新しく合ったもの／
  * 前回から締切（締切より前に済ませる手順の期限があれば、その期限）まで14日以内に入ったもの、または前回のあとで手順の期限を過ぎたもの／
- * 段階が進んだ案件（その案件の新しい出来事を数えていないとき）。
+ * 段階が進んだ案件（その案件の新しい出来事を数えていないとき。控えの段階を、段階の名前でいまの段階の並びの番号に読みかえてくらべる：watchedAt）。
  * 現実の1つの出来事は、1回だけ数える（同じ補助金が2つの待ち受けに合っても、案件の出来事でもあっても1件）。
  */
 export function summarizeWatch(w: WatchState, index: WatchIndex, deps: WatchDeps, today: string): WatchSummary {
@@ -1604,7 +1684,9 @@ export function summarizeWatch(w: WatchState, index: WatchIndex, deps: WatchDeps
       const eAi = !!e.updateId && index.aiIds.has(e.updateId);
       push({ key: e.updateId ? canonicalKey(index, updateKey(e.updateId)) : `ev:${m.id}:${i}`, kind: 'matter', date: e.date, text: e.text, of: m.title, target: 'wm-' + m.id, ...aiOf(eAi && e.text, mAi && m.title) });
     });
-    if (!fresh && wm.cur >= 0 && m.cur > wm.cur) {
+    // 控えの段階は、いまの段階の並びの番号に読みかえてからくらべる（watchedAt。段階の並びが変わった議員の法案でも、同じ段階どうしをくらべる）
+    const was = watchedAt(wm, m);
+    if (!fresh && was >= 0 && m.cur > was) {
       const last = m.events[m.events.length - 1]?.date;
       push({
         key: 'stage:' + m.id,
@@ -1690,9 +1772,11 @@ const recordDay = (d: string, today: string): string => {
 /**
  * 審議が止まった案件（lib/updates.ts の matterStop）の記録。撤回・廃案は、そのことば（end）。ほかの止まり方（否決・審議未了・本院議了など）は、
  * 止まったことを記録した出来事とその日の文（told：「11月6日に衆議院で否決されました」。出来事の文が審議状況のことばと同じ・記録が無ければ null）と、
- * 一覧の審議状況のことば（label：「本院議了」）。この先のことは言わない（記録だけ）。動いている案件は null
+ * 一覧の審議状況のことば（label：「本院議了」）。この先のことは言わない（記録だけ）。動いている案件は null。
+ * 案件の種類（origin）も受け取る：止まった印の無い前のファイルで、いちばん新しい出来事の文から止まったと読むのは、国会の議案の案件だけだから
+ * （人が定義した案件の出来事の文には、集めた発表の題も入るので読まない：matterStop）
  */
-export function stoppedRecord(m: Pick<Matter, 'stop' | 'events'>, today: string): { end: string } | { told: string | null; label: string } | null {
+export function stoppedRecord(m: Pick<Matter, 'stop' | 'events' | 'origin'>, today: string): { end: string } | { told: string | null; label: string } | null {
   const stop = matterStop(m);
   if (!stop) return null;
   const end = /撤回|廃案/.exec(stop.label);
@@ -1706,7 +1790,7 @@ export function stoppedRecord(m: Pick<Matter, 'stop' | 'events'>, today: string)
  * 審議が止まった案件の説明の文（かんたん応答の答え：chat/watch.ts）。撤回・廃案は「この案件は「撤回」となり、この先の段階には進みません」。
  * ほかの止まり方は、記録だけ：「11月6日に衆議院で否決されました。いまの状況は「本院議了」です」（stoppedRecord）。動いている案件は null
  */
-export const stoppedNote = (m: Pick<Matter, 'stop' | 'events'>, today: string): string | null => {
+export const stoppedNote = (m: Pick<Matter, 'stop' | 'events' | 'origin'>, today: string): string | null => {
   const r = stoppedRecord(m, today);
   if (!r) return null;
   if ('end' in r) return `この案件は「${r.end}」となり、この先の段階には進みません`;
@@ -1716,10 +1800,11 @@ export const stoppedNote = (m: Pick<Matter, 'stop' | 'events'>, today: string): 
 /**
  * 審議が止まった案件の、ウォッチのカードの「審議の状況」の欄（次の節目の欄の代わり）に、文にせず形で出すもの：
  * 止まったことを記録した出来事の日（date：「2026-12-14」、day：「12月14日」。記録が無ければ null）、一覧の審議状況のことば（label：止まった印「参議院議了」。
- * 印の無い前のファイルでは出来事の文の中のことば「否決」）、その出来事の文（event：「参議院で否決」。審議状況のことばと同じ・記録が無ければ null）。
- * 要約（内容の欄）が同じことを文で言うので、文はくり返さない。この先のことは言わない（記録だけ）。動いている案件は null
+ * 印の無い前のファイルの国会の議案の案件では、出来事の文の中のことば「否決」）、その出来事の文（event：「参議院で否決」。審議状況のことばと同じ・記録が無ければ null）。
+ * 要約（内容の欄）が同じことを文で言うので、文はくり返さない。この先のことは言わない（記録だけ）。動いている案件は null。
+ * 案件の種類（origin）を受け取るわけは、stoppedRecord と同じ
  */
-export function stoppedState(m: Pick<Matter, 'stop' | 'events'>, today: string): { date: string | null; day: string | null; label: string; event: string | null } | null {
+export function stoppedState(m: Pick<Matter, 'stop' | 'events' | 'origin'>, today: string): { date: string | null; day: string | null; label: string; event: string | null } | null {
   const stop = matterStop(m);
   if (!stop) return null;
   const e = stop.idx != null ? m.events[stop.idx] : null;

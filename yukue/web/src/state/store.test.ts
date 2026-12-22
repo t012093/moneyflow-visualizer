@@ -446,14 +446,15 @@ describe('ウォッチ', () => {
     expect(ls.data.has('yukue.watch')).toBe(false);
   });
 
-  it('案件を足す・やめる。動きのIDでも、その動きだけの案件として足せる。段階の控えも残す', () => {
+  it('案件を足す・やめる。動きのIDでも、その動きだけの案件として足せる。段階の控え（番号と段階の名前）も残す', () => {
     const { store } = make();
     expect(store.toggleMatter('gian:a')).toBe(true);
     expect(store.watchMatter('gian:a')).toBe(false);
     expect(store.watchMatter('mof:1')).toBe(true);
     expect(store.watchMatter('どこにもない')).toBe(false);
+    // 段階の無い発表（mof:1）には、段階の名前は無い
     expect(store.getState().watch.matters).toEqual([
-      { id: 'gian:a', cur: 2, title: '議案A' },
+      { id: 'gian:a', cur: 2, step: '国会審議', title: '議案A' },
       { id: 'mof:1', cur: 0, title: '発表' }
     ]);
     expect(store.isWatching('gian:a')).toBe(true);
@@ -510,18 +511,18 @@ describe('ウォッチ', () => {
     expect(store.watchMatter('mof:1')).toBe(true);
     const saved = JSON.parse(ls.data.get('yukue.watch')!) as { matters: unknown[]; deadlines: unknown[] };
     expect(saved.matters).toEqual([
-      { id: 'pc:ai', cur: 1, title: AI.title, ai: true },
+      { id: 'pc:ai', cur: 1, step: '意見募集', title: AI.title, ai: true },
       { id: 'mof:1', cur: 0, title: '発表' }
     ]);
     expect(saved.deadlines).toEqual([{ key: 'up:pc:ai', title: AI.title, date: '2026-12-19', ai: true }]);
-    // 印の無い前の控えも、データにあるうちに「確認しました」を押せば、印が付く
+    // 印の無い前の控えも、データにあるうちに「確認しました」を押せば、印が付く（段階の名前も）
     ls.data.set('yukue.watch', JSON.stringify({ matters: [{ id: 'pc:ai', cur: 0, title: AI.title }], conds: [], deadlines: [], follow: [], seen: clock.toISOString() }));
     const again = make({ updates: { generatedAt: '', items: [...updates, AI] } }).store;
     again.markSeen();
-    expect(again.getState().watch.matters).toEqual([{ id: 'pc:ai', cur: 1, title: AI.title, ai: true }]);
+    expect(again.getState().watch.matters).toEqual([{ id: 'pc:ai', cur: 1, step: '意見募集', title: AI.title, ai: true }]);
     // 動きが一覧から消えたあと：締切の札は控えの題と印で
     const gone = make().store;
-    expect(gone.getState().watch.matters).toEqual([{ id: 'pc:ai', cur: 1, title: AI.title, ai: true }]);
+    expect(gone.getState().watch.matters).toEqual([{ id: 'pc:ai', cur: 1, step: '意見募集', title: AI.title, ai: true }]);
     ls.data.set('yukue.watch', JSON.stringify({ ...JSON.parse(ls.data.get('yukue.watch')!), deadlines: saved.deadlines }));
     const tiles = make().store.watchSummary().deadlines;
     expect(tiles.map(t => [t.title, t.c, t.ai])).toEqual([[AI.title, null, true]]);
@@ -580,7 +581,22 @@ describe('ウォッチ', () => {
     expect(store.watchSummary()).toBe(sum);
     store.markSeen();
     expect(store.watchSummary().changes).toEqual([]);
-    expect(store.getState().watch).toMatchObject({ seen: '2026-12-02T03:00:00.000Z', matters: [{ id: 'm:hosei2', cur: 1 }] });
+    expect(store.getState().watch).toMatchObject({ seen: '2026-12-02T03:00:00.000Z', matters: [{ id: 'm:hosei2', cur: 1, step: '政府案を決定' }] });
+  });
+
+  it('前の段階の並びで保存した、議員の法案の番号だけの控えも、段階が進んだことを言う。「確認しました」で、いまの番号と段階の名前を書き、読み込み直しても残る', () => {
+    clock = new Date('2026-12-02T03:00:00.000Z');
+    // 衆法の段階の並びは、前は法律の並び（国会審議は番号2）で、いまは提出から始まる並び（国会審議は0、成立は1）。
+    // 控えは国会審議のころに足したもの。議決の日の無いまま、一覧の審議状況が「成立」になった（新しい出来事は無い）
+    ls.data.set('yukue.watch', JSON.stringify({ matters: [{ id: 'gian:shu-222-6', cur: 2, title: '議員の法律案' }], conds: [], deadlines: [], follow: [], seen: '2026-11-25T00:00:00.000Z' }));
+    const bill = matter({ id: 'gian:shu-222-6', title: '議員の法律案', type: 'law', origin: 'bill', steps: ['国会審議', '成立', '公布', '施行'], cur: 1, events: [{ date: '2026-11-06', at: 0, text: '提出' }], updatedAt: '2026-11-06' });
+    const data = { matters: { generatedAt: '', items: [bill] } };
+    const { store } = make(data);
+    expect(store.watchSummary().changes.map(c => [c.key, c.text])).toEqual([['stage:gian:shu-222-6', '段階が「成立」に進みました']]);
+    store.markSeen();
+    expect(store.getState().watch.matters).toEqual([{ id: 'gian:shu-222-6', cur: 1, step: '成立', title: '議員の法律案' }]);
+    expect(store.watchSummary().changes).toEqual([]);
+    expect(make(data).store.getState().watch.matters).toEqual(store.getState().watch.matters);
   });
 
   it('動きのIDから、それが属する案件を引いて足す', () => {

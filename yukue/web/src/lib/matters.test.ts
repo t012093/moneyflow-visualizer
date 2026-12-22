@@ -144,6 +144,25 @@ describe('審議が止まった法案（否決して「本院議了」など）'
     expect(['stop' in matterFromUpdate(closedUp), deriveMatters([closedUp])[0]?.top]).toEqual([false, true]);
   });
 
+  it('人が定義した案件（origin が curated）は、出来事の文に「否決」「未了」があっても動いている（出来事の文には、集めた発表の題も入る。収集システムは止まった印を付けない）', () => {
+    // 第2次補正予算と同じ形：国会に提出したあと、野党の組み替え動議が否決されたという発表が、いちばん新しい出来事として加わった
+    const hosei = matter({
+      id: 'm:r8-hosei2',
+      cur: 2,
+      events: [
+        { date: '2026-11-24', at: 0, text: '首相が編成を指示' },
+        { date: '2026-12-09', at: 2, text: '第2次補正予算案を国会に提出' },
+        { date: '2026-12-16', at: 2, text: '参院予算委、野党の組み替え動議を否決' }
+      ]
+    });
+    expect([hosei.origin, stoppedWord(hosei), isMoving(hosei), isDeciding(hosei)]).toEqual(['curated', null, true, true]);
+    // 審議未了の発表も同じ
+    const unfinished: Matter = { ...hosei, events: [...hosei.events, { date: '2026-12-17', at: 2, text: '第2次補正予算の組み替えを求める野党の法案、審議未了に' }] };
+    expect([stoppedWord(unfinished), isMoving(unfinished), isDeciding(unfinished)]).toEqual([null, true, true]);
+    // 同じ出来事の並びでも、国会の議案の案件なら、印の無い前のファイルとして、いちばん新しい出来事の文で読む
+    expect(stoppedWord({ ...hosei, origin: 'bill' })).toBe('否決');
+  });
+
   it('matters.json が無いときも、審議状況が止まったことばの議案は、止まった印を付け、top を付けない', () => {
     const u = update({ id: 'gian:shu-222-1', date: '2026-11-06', type: 'tax', sourceId: 'shugiin', importance: 90, title: '消費税の法律案', stage: { steps: TAX, index: 3, label: '本院議了' } });
     const m = matterFromUpdate(u);

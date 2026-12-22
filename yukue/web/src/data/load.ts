@@ -759,7 +759,7 @@ function cleanMatter(v: unknown): Matter | null {
     origin: v.origin === 'bill' ? 'bill' : 'curated',
     top: v.top === true ? true : undefined,
     updatedAt: isStr(v.updatedAt) && YMD.test(v.updatedAt) ? v.updatedAt : latest,
-    // 審議が止まった法案の、公式の審議状況のことば（収集システムが付ける。無ければ、画面は出来事の文から読む：lib/updates.ts の matterStop）
+    // 審議が止まった法案の、公式の審議状況のことば（収集システムが付ける。無ければ、国会の議案の案件にかぎり、画面は出来事の文から読む：lib/updates.ts の matterStop）
     stop: optStr(v.stop)?.trim()
   };
 }

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -82,7 +82,68 @@ test('collect：議案を集め、資料を付け、人が書いた法案の動�
   assert.match(again.stdout, /○ 発表に付いた資料: 0件を確かめ/);
   const latest2 = JSON.parse(readFileSync(join(dir, 'updates/latest.json'), 'utf8')) as UpdatesFile;
   assert.equal(latest2.items.find(i => i.id === 'curated:vat')!.stage?.label, '参議院で審議中');
+  assert.deepEqual(archivedIn(dir, bill.id), [], '陰にしているあいだは、2回目からも、法案の項目を保管用ファイルに書かない');
   assert.deepEqual(latest2.items.find(i => i.id === 'mof:a')!.docs?.length, 1, '資料は引き継ぐ');
+});
+
+/** 議案の記録に残した、陰の法案の項目。日付を date にして書き戻す（いつ走らせても、残す期間のうち・過ぎたあとのどちらかに決まるように） */
+function hiddenBill(dir: string, date: string): UpdateItem {
+  const file = join(dir, 'state/gian.json');
+  const gian = JSON.parse(readFileSync(file, 'utf8')) as Record<string, BillState>;
+  const bill: UpdateItem = { ...gian['gian:kaku-222-1'].item!, date };
+  gian['gian:kaku-222-1'].item = bill;
+  writeFileSync(file, JSON.stringify(gian));
+  return bill;
+}
+
+/** 人が書いた動きが、法案の経過のページに2つ目のリンクで触れているだけになる（法案そのものを書いた動きではなくなる） */
+function citeOnly(dir: string): void {
+  const vat = (JSON.parse(readFileSync(join(dir, 'updates/curated.json'), 'utf8')) as UpdatesFile).items[0]!;
+  writeFileSync(join(dir, 'updates/curated.json'), JSON.stringify({ generatedAt: '', items: [{ ...vat, links: [{ name: '財務省', url: 'https://www.mof.go.jp/vat.html' }, ...vat.links] }] } satisfies UpdatesFile));
+}
+
+const listedIn = (dir: string, id: string): UpdateItem | undefined => (JSON.parse(readFileSync(join(dir, 'updates/latest.json'), 'utf8')) as UpdatesFile).items.find(i => i.id === id);
+/** 保管用ファイルに書いた、その項目（どの月のファイルにあっても） */
+const archivedIn = (dir: string, id: string): UpdateItem[] =>
+  readdirSync(join(dir, 'updates/archive')).flatMap(f => (JSON.parse(readFileSync(join(dir, 'updates/archive', f), 'utf8')) as UpdatesFile).items.filter(i => i.id === id));
+
+test('collect：前の回まで人が書いた動きの陰にした法案が陰から出たら、保管用ファイルにも書く（動きが2つ目のリンクで触れているだけになった）', () => {
+  // 残す期間のうちなら一覧に戻り、その姿で書く。過ぎていれば一覧から外れ、陰にしていたときの姿で書く（どちらでも、法案の項目がどこかに残る）
+  for (const [date, kept] of [[today, true], ['2025-11-11', false]] as const) {
+    const dir = setup();
+    const first = run(dir, []);
+    assert.equal(first.status, 0, first.stdout + first.stderr);
+    const bill = hiddenBill(dir, date);
+    assert.deepEqual(archivedIn(dir, bill.id), [], '陰にしたときは、保管用ファイルに書かない');
+    citeOnly(dir);
+    const again = run(dir, []);
+    assert.equal(again.status, 0, again.stdout + again.stderr);
+    assert.equal((JSON.parse(readFileSync(join(dir, 'state/gian.json'), 'utf8')) as Record<string, BillState>)[bill.id].item, undefined, '議案の記録の項目は消す');
+    const listed = listedIn(dir, bill.id);
+    assert.equal(!!listed, kept, `${date}: 残す期間のうちなら、一覧に戻る`);
+    assert.deepEqual(archivedIn(dir, bill.id), [listed ?? bill], `${date}: 陰から出た法案は、保管用ファイルに書く`);
+  }
+});
+
+test('collect：rebuild が先に陰から出して一覧に並べた法案も、次の collect で保管用ファイルに書く', () => {
+  const dir = setup();
+  const first = run(dir, []);
+  assert.equal(first.status, 0, first.stdout + first.stderr);
+  const bill = hiddenBill(dir, today);
+  citeOnly(dir);
+  // rebuild は、一覧を作り直すだけ（議案の記録も保管用ファイルも書かない）。法案は、もう陰にならないので一覧に並ぶ
+  const rebuilt = spawnSync(process.execPath, ['--import', OFFLINE, CLI, 'rebuild'], { encoding: 'utf8', timeout: 60_000, env: { ...process.env, YUKUE_DATA_DIR: dir, ANTHROPIC_API_KEY: '', GITHUB_STEP_SUMMARY: '' } });
+  assert.equal(rebuilt.status, 0, rebuilt.stdout + rebuilt.stderr);
+  assert.ok(listedIn(dir, bill.id), 'rebuild が、法案を一覧に並べる');
+  assert.deepEqual(archivedIn(dir, bill.id), [], 'rebuild は、保管用ファイルを書かない');
+  assert.ok((JSON.parse(readFileSync(join(dir, 'state/gian.json'), 'utf8')) as Record<string, BillState>)[bill.id].item, 'rebuild は、議案の記録の項目を残す');
+  const again = run(dir, []);
+  assert.equal(again.status, 0, again.stdout + again.stderr);
+  assert.equal((JSON.parse(readFileSync(join(dir, 'state/gian.json'), 'utf8')) as Record<string, BillState>)[bill.id].item, undefined);
+  const listed = listedIn(dir, bill.id);
+  assert.ok(listed);
+  // 前回の一覧にある法案も、陰から出たと数える（数えないと、議案の記録の項目を消したのに、保管用ファイルにも書かない）
+  assert.deepEqual(archivedIn(dir, bill.id), [listed], '陰から出た法案は、保管用ファイルに書く');
 });
 
 test('collect のあとの reclassify --check：同じ法案を指す人が書いた動きが2つあっても、前に並ぶ動きが2つ目のリンクでその法案に触れていても、集めた一覧のまま通る', () => {

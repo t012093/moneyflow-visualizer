@@ -37,6 +37,7 @@ import {
   stoppedState,
   summarizeWatch,
   updateKey,
+  watchedAt,
   watchedDeadline,
   watchedMatter,
   wordGroupFacts,
@@ -49,6 +50,7 @@ import {
   wordLines,
   wordSets,
   type Condition,
+  type WatchedMatter,
   type WatchState
 } from './watch.ts';
 
@@ -1170,6 +1172,162 @@ describe('前回見たときからの変化', () => {
   });
 });
 
+describe('段階の控えは、段階の名前でくらべる（議員が提出した法案の段階の並びが変わったあとも）', () => {
+  // 議員が提出した法案（衆法・参法）の段階の並びは、前は種類ごとの並び（収集システムの STAGES）で、いまは提出から始まる並び（MEMBER_STAGES）。
+  // この変更より前に保存した控えは、番号だけ（前の並びの番号）
+  const LAW_BEFORE = ['検討', '閣議決定', '国会審議', '成立', '公布', '施行'];
+  /** 衆法。提出と衆議院の可決は、前回見た日（11月25日）より前。議決の日の無いまま、一覧の審議状況が「成立」になった（成立に置いた出来事は無い） */
+  const shu = (over: Partial<Matter> = {}): Matter =>
+    matter({
+      id: 'gian:shu-222-6',
+      title: '議員が提出した法律案',
+      type: 'law',
+      origin: 'bill',
+      steps: ['国会審議', '成立', '公布', '施行'],
+      cur: 1,
+      events: [
+        { date: '2026-10-09', at: 0, text: '提出' },
+        { date: '2026-11-06', at: 0, text: '衆議院で可決' }
+      ],
+      updatedAt: '2026-11-06',
+      ...over
+    });
+  /** 参法の税の法律案。いまの並びは「国会審議・成立・施行」（前の並びでは、国会審議は3、成立は4） */
+  const san = (over: Partial<Matter> = {}): Matter =>
+    matter({ id: 'gian:san-222-2', title: '議員が提出した税の法律案', type: 'tax', origin: 'bill', steps: ['国会審議', '成立', '施行'], cur: 1, events: [{ date: '2026-10-30', at: 0, text: '提出' }], updatedAt: '2026-10-30', ...over });
+  /** 番号だけの、前に保存した控え */
+  const old = (id: string, cur: number): WatchedMatter => ({ id, cur, title: '' });
+  /** 控え1つと案件1つの、前回見たとき（11月25日）からの変化 */
+  const changesOf = (wm: WatchedMatter, m: Matter) =>
+    summarizeWatch({ ...emptyWatch(new Date(SEEN)), matters: [wm] }, index, { matterOf: id => (id === m.id ? m : null), themeName }, TODAY).changes.map(c => [c.kind, c.key, c.text]);
+  const advanced = (m: Matter, step: string) => [['matter', 'stage:' + m.id, `段階が「${step}」に進みました`]];
+
+  it('国会審議のころに足した前の控え（番号2）は、議決の日の無いまま成立になったら、段階が「成立」に進んだと言う', () => {
+    // 前は番号のままくらべた（1 > 2 にならない）ので言わず、新しい出来事も無いので、変化が1つも出なかった
+    expect(watchedAt(old('gian:shu-222-6', 2), shu())).toBe(0);
+    expect(changesOf(old('gian:shu-222-6', 2), shu())).toEqual(advanced(shu(), '成立'));
+  });
+
+  it('前の控えの番号は、前の並びの段階の名前で、いまの並びの番号に読みかえる（成立のままなら言わない。公布に進めば言う）。税の並びも同じ', () => {
+    // 成立のころの控え（前の並びの3）：いまも成立（1）
+    expect(watchedAt(old('gian:shu-222-6', 3), shu())).toBe(1);
+    expect(changesOf(old('gian:shu-222-6', 3), shu())).toEqual([]);
+    // 公布（いまの並びの2）に進んだ：国会審議のころ（2）からも、成立のころ（3）からも言う（前は 2 > 2、2 > 3 にならず、言わなかった）
+    for (const cur of [2, 3]) expect(changesOf(old('gian:shu-222-6', cur), shu({ cur: 2 })), String(cur)).toEqual(advanced(shu(), '公布'));
+    // 公布のころの控え（前の並びの4）：いまも公布（2）
+    expect(changesOf(old('gian:shu-222-6', 4), shu({ cur: 2 }))).toEqual([]);
+    // 税：前の並びの国会審議（3）から、いまの並びの成立（1）に進んだ。成立のころの控え（4）は、いまも成立
+    expect(watchedAt(old('gian:san-222-2', 3), san())).toBe(0);
+    expect(changesOf(old('gian:san-222-2', 3), san())).toEqual(advanced(san(), '成立'));
+    expect(watchedAt(old('gian:san-222-2', 4), san())).toBe(1);
+    expect(changesOf(old('gian:san-222-2', 4), san())).toEqual([]);
+    // 前の並びの外の番号は、分からない（-1）。何も言わない
+    expect(watchedAt(old('gian:shu-222-6', 6), shu({ cur: 3 }))).toBe(-1);
+    expect(changesOf(old('gian:shu-222-6', 6), shu({ cur: 3 }))).toEqual([]);
+    // 前の並びでは、議員の法案を国会審議より前に置かなかったので、それより小さい番号（法律の0・1、税の0〜2）は、いまの並びで書いた控えが
+    // 段階の名前を落として保存し直されたもの（入れかえの前から開いていたタブの前の版が、名前を持たない形で保存し直す）。いまの並びで読む
+    // （前の並びで読むと、検討・閣議決定は、いまの並びに無いので -1 になり、成立に進んでも言わない）
+    expect(watchedAt(old('gian:shu-222-6', 0), shu())).toBe(0);
+    expect(changesOf(old('gian:shu-222-6', 0), shu())).toEqual(advanced(shu(), '成立'));
+    expect(watchedAt(old('gian:shu-222-6', 1), shu())).toBe(1);
+    expect(changesOf(old('gian:shu-222-6', 1), shu())).toEqual([]);
+    for (const cur of [0, 1, 2]) expect(watchedAt(old('gian:san-222-2', cur), san({ cur: 2 })), String(cur)).toBe(cur);
+    expect(changesOf(old('gian:san-222-2', 0), san())).toEqual(advanced(san(), '成立'));
+  });
+
+  it('名前の無い控えの法律の番号2：控えの題が法律の名前（成立したあと）なら、いまの並びの公布。「…案」と、題の無い控えなら、前の並びの国会審議', () => {
+    const law = shu({ cur: 2, title: '議員が提出した法律' });
+    const saved = (title: string): WatchedMatter => ({ ...old(law.id, 2), title });
+    // 公布のころの控えが、段階の名前を落として保存し直された（入れかえの前から開いていたタブ）。いまも公布なので、何も言わない
+    for (const t of ['議員が提出した法律', '特定の契約の履行の確保に関する特別措置法']) {
+      expect(watchedAt(saved(t), law), t).toBe(2);
+      expect(changesOf(saved(t), law), t).toEqual([]);
+    }
+    for (const t of ['議員が提出した法律案', '']) {
+      expect(watchedAt(saved(t), law), t).toBe(0);
+      expect(changesOf(saved(t), law), t).toEqual(advanced(law, '公布'));
+    }
+    // 税の番号3（前の並びの国会審議）は、いまの並びには無い番号なので、題によらず、前の並び
+    expect(watchedAt({ ...old('gian:san-222-2', 3), title: '議員が提出した税の法律' }, san())).toBe(0);
+    // 番号3（前の並びの成立）も、題によらず、前の並び（いまの並びの施行の控えはできない）
+    expect(watchedAt({ ...old(law.id, 3), title: '議員が提出した法律' }, law)).toBe(1);
+  });
+
+  it('いまの控えは段階の名前を持ち、名前でくらべる。いまの並びに無い名前なら、何も言わない', () => {
+    // 足したとき（・「確認しました」のとき）の控え：番号と段階の名前
+    const added = watchedMatter('gian:shu-222-6', shu({ cur: 0 }), index);
+    expect(added).toEqual({ id: 'gian:shu-222-6', cur: 0, step: '国会審議', title: '議員が提出した法律案' });
+    expect(changesOf(added, shu())).toEqual(advanced(shu(), '成立'));
+    expect(changesOf(watchedMatter('gian:shu-222-6', shu(), index), shu())).toEqual([]);
+    // 名前は番号より先：番号が、いまの並びの別の段階（2は公布）を指していても、名前の段階の番号でくらべる
+    expect(watchedAt({ cur: 2, step: '国会審議' }, shu())).toBe(0);
+    // いまの並びに無い名前（並びが変わって無くなった段階）は、分からない
+    const gone: WatchedMatter = { id: 'gian:shu-222-6', cur: 0, step: '委員会審査', title: '' };
+    expect(watchedAt(gone, shu({ cur: 3 }))).toBe(-1);
+    expect(changesOf(gone, shu({ cur: 3 }))).toEqual([]);
+    // 段階の控えが分からない（-1）控えは、名前があっても分からない
+    expect(watchedAt({ cur: -1, step: '国会審議' }, shu())).toBe(-1);
+  });
+
+  it('段階の並びの変わっていない案件の、名前の無い前の控えは、前と同じに番号でくらべる（内閣が提出した法案、前の並びのままのデータの衆法）', () => {
+    const kaku = shu({
+      id: 'gian:kaku-222-1',
+      title: '内閣が提出した法律案',
+      steps: LAW_BEFORE,
+      cur: 3,
+      events: [
+        { date: '2026-10-09', at: 2, text: '提出' },
+        { date: '2026-11-06', at: 2, text: '衆議院で可決' }
+      ]
+    });
+    expect(watchedAt(old(kaku.id, 2), kaku)).toBe(2);
+    expect(changesOf(old(kaku.id, 2), kaku)).toEqual(advanced(kaku, '成立'));
+    expect(changesOf(old(kaku.id, 3), kaku)).toEqual([]);
+    // 並びの外の番号は、分からない（前も、進んだとは言わなかった）
+    expect(watchedAt(old(kaku.id, 6), kaku)).toBe(-1);
+    // 衆法でも、データがまだ前の並びのまま（前の並びの3が成立）なら、番号のまま
+    const before = shu({ steps: LAW_BEFORE, cur: 3, events: kaku.events });
+    expect(watchedAt(old(before.id, 2), before)).toBe(2);
+    expect(changesOf(old(before.id, 2), before)).toEqual(advanced(before, '成立'));
+    expect(changesOf(old(before.id, 3), before)).toEqual([]);
+  });
+
+  it('段階の名前の控えの読み直し：空でない60文字までの文字列だけを、そのまま残す。書いた控えは、保存して読み直しても同じ。案件のIDをそろえ直したら、名前も持たせない', () => {
+    const now = new Date('2026-12-02T03:00:00.000Z');
+    const w = cleanWatch(
+      {
+        matters: [
+          { id: 'm:a', cur: 0, step: '国会審議', title: 'A' },
+          { id: 'm:b', cur: 1, step: 3, title: 'B' },
+          { id: 'm:c', cur: 1, step: '', title: 'C' },
+          { id: 'm:d', cur: 1, step: 'あ'.repeat(61), title: 'D' },
+          { id: 'm:e', cur: 1, step: 'あ'.repeat(60), title: 'E' },
+          { id: 'm:f', cur: 1, title: 'F' }
+        ]
+      },
+      now
+    );
+    expect(w.matters).toEqual([
+      { id: 'm:a', cur: 0, step: '国会審議', title: 'A' },
+      { id: 'm:b', cur: 1, title: 'B' },
+      { id: 'm:c', cur: 1, title: 'C' },
+      { id: 'm:d', cur: 1, title: 'D' },
+      { id: 'm:e', cur: 1, step: 'あ'.repeat(60), title: 'E' },
+      { id: 'm:f', cur: 1, title: 'F' }
+    ]);
+    // 書いた控え（watchedMatter）は、保存して読み直しても同じ（ファイルに保存した控えも、読み直しで変わらない：lib/backup.ts の checkWatch）
+    const saved: WatchState = { ...emptyWatch(now), matters: [watchedMatter('gian:shu-222-6', shu(), index)] };
+    expect(saved.matters).toEqual([{ id: 'gian:shu-222-6', cur: 1, step: '成立', title: '議員が提出した法律案' }]);
+    expect(cleanWatch(JSON.parse(JSON.stringify(saved)), now)).toEqual(saved);
+    // 読み直しで残らない長い名前は書かない。段階の無い案件（発表1件）にも、名前は無い
+    expect(watchedMatter('m:long', { id: 'm:long', cur: 0, title: 'L', steps: ['あ'.repeat(61)] }, index)).toEqual({ id: 'm:long', cur: 0, title: 'L' });
+    expect(watchedMatter('mof:1', { id: 'mof:1', cur: 0, title: '発表', steps: [] }, index)).toEqual({ id: 'mof:1', cur: 0, title: '発表' });
+    // 案件のIDをそろえ直したら、段階の控えは分からない（番号は -1、名前は持たない）。そろえ直さない控えは、名前もそのまま
+    expect(resolveMatterIds(saved, () => 'm:other').matters).toEqual([{ id: 'm:other', cur: -1, title: '議員が提出した法律案' }]);
+    expect(resolveMatterIds(saved, id => id)).toBe(saved);
+  });
+});
+
 describe('同じ補助金を1つに数える', () => {
   // 1つの補助金を、Jグランツ・人が書いた動き・人が整えた制度の3つが指している
   const JG = 'https://www.jgrants-portal.go.jp/subsidy/a0WfQ000003dVevUAE';
@@ -1391,8 +1549,9 @@ describe('控えの題を、AIが書いたか（データから消えたあと�
   const gone = buildWatchIndex({ updates: [], updatesAt: '2026-12-01T21:00:00.000Z', jgrants: [], jgrantsAt: '', programs: [] });
 
   it('控えを書くとき：AIが書いた題なら ai: true、人の題には印を付けない（無いまま）', () => {
-    expect(watchedMatter('pc:ai', { id: 'pc:ai', cur: 1, title: AI_UP.title }, live)).toEqual({ id: 'pc:ai', cur: 1, title: AI_UP.title, ai: true });
-    expect(watchedMatter('pc:human', { id: 'pc:human', cur: 1, title: HUMAN_UP.title }, live)).toEqual({ id: 'pc:human', cur: 1, title: HUMAN_UP.title });
+    const steps = ['検討', '意見募集', '決定', '開始'];
+    expect(watchedMatter('pc:ai', { id: 'pc:ai', cur: 1, title: AI_UP.title, steps }, live)).toEqual({ id: 'pc:ai', cur: 1, step: '意見募集', title: AI_UP.title, ai: true });
+    expect(watchedMatter('pc:human', { id: 'pc:human', cur: 1, title: HUMAN_UP.title, steps }, live)).toEqual({ id: 'pc:human', cur: 1, step: '意見募集', title: HUMAN_UP.title });
     expect(watchedDeadline(live, 'up:pc:ai')).toEqual({ key: 'up:pc:ai', title: AI_UP.title, date: '2026-12-19', ai: true });
     expect(watchedDeadline(live, 'up:pc:human')).toEqual({ key: 'up:pc:human', title: HUMAN_UP.title, date: '2026-12-20' });
     // データに締切の無いものは書かない
@@ -1464,28 +1623,31 @@ describe('控えの題を、AIが書いたか（データから消えたあと�
 
 describe('審議が止まった案件の説明（ウォッチのカードの「審議の状況」の欄・かんたん応答）', () => {
   const ev = (date: string, text: string) => ({ date, at: 0, text });
+  // ここの案件は、どれも国会の議案の案件（origin が bill）。止まった印の無い前のファイルで、いちばん新しい出来事の文から止まったと読むのは、
+  // 議案の案件だけ（人が定義した案件の出来事の文には、集めた発表の題も入るので読まない：lib/updates.ts の matterStop）
+  const bill = 'bill' as const;
   it('否決・審議未了などは、記録だけを言う：止まったことを記録した出来事とその日、一覧の審議状況のことば。この先のことは言わない', () => {
-    const m = { stop: '本院議了', events: [ev('2026-10-09', '提出'), ev('2026-11-06', '衆議院で否決')] };
+    const m = { origin: bill, stop: '本院議了', events: [ev('2026-10-09', '提出'), ev('2026-11-06', '衆議院で否決')] };
     expect(stoppedNote(m, '2026-12-09')).toBe('11月6日に衆議院で否決されました。いまの状況は「本院議了」です');
     expect(stoppedRecord(m, '2026-12-09')).toEqual({ told: '11月6日に衆議院で否決されました', label: '本院議了' });
     // 「されました」を付けられないことばには「となりました」。年がちがえば年も
-    expect(stoppedNote({ stop: '未了', events: [ev('2026-06-20', '参議院で審議未了')] }, '2027-01-10')).toBe('2026年6月20日に参議院で審議未了となりました。いまの状況は「未了」です');
+    expect(stoppedNote({ origin: bill, stop: '未了', events: [ev('2026-06-20', '参議院で審議未了')] }, '2027-01-10')).toBe('2026年6月20日に参議院で審議未了となりました。いまの状況は「未了」です');
     // 止まったことを記録した出来事が無い・文が審議状況のことばと同じなら、審議状況だけ
-    expect(stoppedNote({ stop: '本院議了', events: [ev('2026-10-09', '提出')] }, '2026-12-09')).toBe('いまの状況は「本院議了」です');
-    expect(stoppedNote({ stop: '否決', events: [ev('2026-11-06', '否決')] }, '2026-12-09')).toBe('いまの状況は「否決」です');
-    // 印の無い前のファイルでも、いちばん新しい出来事の文で読む
-    expect(stoppedNote({ events: m.events }, '2026-12-09')).toBe('11月6日に衆議院で否決されました。いまの状況は「否決」です');
-    for (const note of [stoppedNote(m, '2026-12-09'), stoppedNote({ events: m.events }, '2026-12-09')]) expect(note).not.toMatch(/この先|次の|見込み|進みません/);
+    expect(stoppedNote({ origin: bill, stop: '本院議了', events: [ev('2026-10-09', '提出')] }, '2026-12-09')).toBe('いまの状況は「本院議了」です');
+    expect(stoppedNote({ origin: bill, stop: '否決', events: [ev('2026-11-06', '否決')] }, '2026-12-09')).toBe('いまの状況は「否決」です');
+    // 印の無い前のファイルの議案でも、いちばん新しい出来事の文で読む
+    expect(stoppedNote({ origin: bill, events: m.events }, '2026-12-09')).toBe('11月6日に衆議院で否決されました。いまの状況は「否決」です');
+    for (const note of [stoppedNote(m, '2026-12-09'), stoppedNote({ origin: bill, events: m.events }, '2026-12-09')]) expect(note).not.toMatch(/この先|次の|見込み|進みません/);
   });
 
   it('参議院で否決して「参議院議了」・「議決不要」も、記録だけを言う。どのことばも日本語の文になる（「議決不要されました」とは言わない）。閉会中審査は止まっていない', () => {
-    const rejected = { stop: '参議院議了', events: [ev('2026-11-11', '提出'), ev('2026-12-03', '参議院の特別委員会に付託'), ev('2026-12-14', '参議院で否決')] };
+    const rejected = { origin: bill, stop: '参議院議了', events: [ev('2026-11-11', '提出'), ev('2026-12-03', '参議院の特別委員会に付託'), ev('2026-12-14', '参議院で否決')] };
     expect(stoppedNote(rejected, '2026-12-17')).toBe('12月14日に参議院で否決されました。いまの状況は「参議院議了」です');
-    const needless = { stop: '議決不要', events: [ev('2026-10-30', '提出'), ev('2026-12-14', '参議院で議決不要')] };
+    const needless = { origin: bill, stop: '議決不要', events: [ev('2026-10-30', '提出'), ev('2026-12-14', '参議院で議決不要')] };
     expect(stoppedNote(needless, '2026-12-17')).toBe('12月14日に参議院で議決不要となりました。いまの状況は「議決不要」です');
-    // 印の無い前のファイルでも、出来事の文の同じことばで読む
-    expect(stoppedNote({ events: needless.events }, '2026-12-17')).toBe('12月14日に参議院で議決不要となりました。いまの状況は「議決不要」です');
-    expect(stoppedNote({ events: rejected.events }, '2026-12-17')).toBe('12月14日に参議院で否決されました。いまの状況は「否決」です');
+    // 印の無い前のファイルの議案でも、出来事の文の同じことばで読む
+    expect(stoppedNote({ origin: bill, events: needless.events }, '2026-12-17')).toBe('12月14日に参議院で議決不要となりました。いまの状況は「議決不要」です');
+    expect(stoppedNote({ origin: bill, events: rejected.events }, '2026-12-17')).toBe('12月14日に参議院で否決されました。いまの状況は「否決」です');
     // ことばごとに：「されました」は、されたことを言うことば（否決）だけ
     for (const [stop, text, told] of [
       ['本院議了', '衆議院で否決', '衆議院で否決されました'],
@@ -1493,32 +1655,32 @@ describe('審議が止まった案件の説明（ウォッチのカードの「�
       ['議決不要', '参議院で議決不要', '参議院で議決不要となりました'],
       ['未了', '衆議院で審議未了', '衆議院で審議未了となりました']
     ] as const) {
-      const note = stoppedNote({ stop, events: [ev('2026-12-14', text)] }, '2026-12-17');
+      const note = stoppedNote({ origin: bill, stop, events: [ev('2026-12-14', text)] }, '2026-12-17');
       expect(note, stop).toBe(`12月14日に${told}。いまの状況は「${stop}」です`);
       expect(note).not.toMatch(/不要されました|未了されました|この先|次の|見込み/);
     }
-    for (const closed of ['衆議院で閉会中審査', '参議院で閉会中審査']) expect(stoppedNote({ events: [ev('2026-12-14', closed)] }, '2026-12-17'), closed).toBeNull();
+    for (const closed of ['衆議院で閉会中審査', '参議院で閉会中審査']) expect(stoppedNote({ origin: bill, events: [ev('2026-12-14', closed)] }, '2026-12-17'), closed).toBeNull();
   });
 
   it('ウォッチのカードの「審議の状況」の欄は、文にせず形で：止まったことを記録した日、一覧の審議状況のことば、その出来事（要約の文はくり返さない）', () => {
-    const rejected = { stop: '参議院議了', events: [ev('2026-11-11', '提出'), ev('2026-12-03', '参議院の特別委員会に付託'), ev('2026-12-14', '参議院で否決')] };
+    const rejected = { origin: bill, stop: '参議院議了', events: [ev('2026-11-11', '提出'), ev('2026-12-03', '参議院の特別委員会に付託'), ev('2026-12-14', '参議院で否決')] };
     expect(stoppedState(rejected, '2026-12-17')).toEqual({ date: '2026-12-14', day: '12月14日', label: '参議院議了', event: '参議院で否決' });
     // 年がちがえば年も
     expect(stoppedState(rejected, '2027-01-10')?.day).toBe('2026年12月14日');
-    // 印の無い前のファイル：出来事の文の中のことば
-    expect(stoppedState({ events: rejected.events }, '2026-12-17')).toEqual({ date: '2026-12-14', day: '12月14日', label: '否決', event: '参議院で否決' });
+    // 印の無い前のファイルの議案：出来事の文の中のことば
+    expect(stoppedState({ origin: bill, events: rejected.events }, '2026-12-17')).toEqual({ date: '2026-12-14', day: '12月14日', label: '否決', event: '参議院で否決' });
     // 出来事の文が審議状況のことばと同じなら、出来事は出さない。止まったことを記録した出来事が無ければ、日も出さない
-    expect(stoppedState({ stop: '撤回', events: [ev('2026-06-01', '提出'), ev('2026-06-10', '撤回')] }, '2026-12-17')).toEqual({ date: '2026-06-10', day: '6月10日', label: '撤回', event: null });
-    expect(stoppedState({ stop: '本院議了', events: [ev('2026-10-09', '提出')] }, '2026-12-17')).toEqual({ date: null, day: null, label: '本院議了', event: null });
+    expect(stoppedState({ origin: bill, stop: '撤回', events: [ev('2026-06-01', '提出'), ev('2026-06-10', '撤回')] }, '2026-12-17')).toEqual({ date: '2026-06-10', day: '6月10日', label: '撤回', event: null });
+    expect(stoppedState({ origin: bill, stop: '本院議了', events: [ev('2026-10-09', '提出')] }, '2026-12-17')).toEqual({ date: null, day: null, label: '本院議了', event: null });
     // 動いている案件・閉会中審査は null
-    expect(stoppedState({ events: [ev('2026-12-14', '参議院で可決')] }, '2026-12-17')).toBeNull();
-    expect(stoppedState({ events: [ev('2026-12-14', '衆議院で閉会中審査')] }, '2026-12-17')).toBeNull();
+    expect(stoppedState({ origin: bill, events: [ev('2026-12-14', '参議院で可決')] }, '2026-12-17')).toBeNull();
+    expect(stoppedState({ origin: bill, events: [ev('2026-12-14', '衆議院で閉会中審査')] }, '2026-12-17')).toBeNull();
   });
 
   it('撤回・廃案は、いままでの文のまま。動いている案件は null', () => {
-    expect(stoppedNote({ stop: '撤回', events: [ev('2026-10-09', '提出')] }, '2026-12-09')).toBe('この案件は「撤回」となり、この先の段階には進みません');
-    expect(stoppedNote({ events: [ev('2026-10-09', '提出'), ev('2026-10-20', '衆議院で撤回')] }, '2026-12-09')).toBe('この案件は「撤回」となり、この先の段階には進みません');
-    expect(stoppedNote({ stop: '廃案', events: [] }, '2026-12-09')).toBe('この案件は「廃案」となり、この先の段階には進みません');
-    expect(stoppedNote({ events: [ev('2026-10-09', '提出')] }, '2026-12-09')).toBeNull();
+    expect(stoppedNote({ origin: bill, stop: '撤回', events: [ev('2026-10-09', '提出')] }, '2026-12-09')).toBe('この案件は「撤回」となり、この先の段階には進みません');
+    expect(stoppedNote({ origin: bill, events: [ev('2026-10-09', '提出'), ev('2026-10-20', '衆議院で撤回')] }, '2026-12-09')).toBe('この案件は「撤回」となり、この先の段階には進みません');
+    expect(stoppedNote({ origin: bill, stop: '廃案', events: [] }, '2026-12-09')).toBe('この案件は「廃案」となり、この先の段階には進みません');
+    expect(stoppedNote({ origin: bill, events: [ev('2026-10-09', '提出')] }, '2026-12-09')).toBeNull();
   });
 });

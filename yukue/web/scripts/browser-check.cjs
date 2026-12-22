@@ -199,7 +199,8 @@ function pickByTheme(items, theme, count, today, days = 14) {
 const STOPPED = /撤回|未了|否決|廃案|本院議了|参議院議了|議決不要/;
 /**
  * docs/derive.md の決まりで、案件が審議の止まった案件なら { label：状態のことば, idx：止まったことを記録した出来事の番号 }。動いていれば null。
- * 止まった印（stop：国会の審議状況のことば「本院議了」）があれば、それ。印の無い前のファイルでは、いちばん新しい出来事の文の中のことば
+ * 止まった印（stop：国会の審議状況のことば「本院議了」）があれば、それ。印の無い前のファイルの国会の議案の案件（origin が bill）では、
+ * いちばん新しい出来事の文の中のことば。人が定義した案件の出来事の文には、集めた発表の題も入るので、そこからは読まない（画面の lib/updates.ts の matterStop と同じ）
  */
 const stopOf = m => {
   const byNewest = m.events.map((e, idx) => ({ e, idx })).sort((a, b) => (a.e.date < b.e.date ? 1 : a.e.date > b.e.date ? -1 : b.idx - a.idx));
@@ -208,6 +209,7 @@ const stopOf = m => {
     const hit = byNewest.find(({ e }) => STOPPED.test(e.text || ''));
     return { label, idx: hit ? hit.idx : null };
   }
+  if (m.origin !== 'bill') return null;
   const top = byNewest[0];
   const hit = top ? STOPPED.exec(top.e.text || '') : null;
   return hit ? { label: hit[0], idx: top.idx } : null;
@@ -236,7 +238,8 @@ function derivedTopIds(items) {
     const label = (u.stage.label || '').trim();
     const first = (/^.+?。/.exec(u.summary || '') || [u.summary || ''])[0];
     const text = isBill(u) && label ? label : first.trim() || u.title;
-    const moving = cur < steps.length - 1 && !STOPPED.test(text);
+    // 出来事の文から止まったと読むのは、国会の議案だけ（画面の matterFromUpdate と matterStop：人が書いた動きの案件は、止まった印を持たない）
+    const moving = cur < steps.length - 1 && !(isBill(u) && STOPPED.test(text));
     const pub = steps.indexOf('公布');
     if (moving && (pub < 0 || cur < pub) && u.importance >= 70 && !STOPPED.test(label)) out.push(u);
   }

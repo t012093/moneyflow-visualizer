@@ -1,12 +1,16 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
+import type { UpdateItem } from '../../shared/types.ts';
+import { buildMatters, rewordMatters } from '../src/derive/matters.ts';
+import { billUrlsOf } from '../src/derive/run.ts';
 import { PoliteClient } from '../src/http.ts';
 import { jgrantsSource } from '../src/sources/jgrants.ts';
 import { kakugiSource } from '../src/sources/kakugi.ts';
 import { rssSource } from '../src/sources/rss.ts';
-import { followUpBills, shugiinSource } from '../src/sources/shugiin.ts';
+import { billProgress, billProgressFromEvents, followUpBills, GONE_AFTER_DAYS, parseKeika, shugiinSource, UNDATED } from '../src/sources/shugiin.ts';
 import type { BillState, CollectorState, Ctx } from '../src/sources/types.ts';
+import { lawName } from '../src/text.ts';
 
 /**
  * 情報源を、にせの通信相手に向けて最初から最後まで走らせる。
@@ -196,8 +200,9 @@ test('議案：一覧が「成立」になったのを初めて見た日を、�
   assert.equal(state.gian['gian:san-222-1'].passedSeen, undefined, '成立していない法案には付けない');
 });
 
-test('議案：経過を読み直しつづけている法案が一覧から外れたら、記録に1行書いて、読み直すのをやめる（一覧を毎回、条件なしで受け取りつづけない）', async () => {
+test('議案：経過を読み直しつづけている法案が一覧に見当たらなくても、1日は読み直す法案のままにし、それでも見当たらなければ、記録に1行書いて、読み直すのをやめる（一覧を毎回、条件なしで受け取りつづけない）', async () => {
   const LIST = 'https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/menu.htm';
+  const KEIKA = 'https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/';
   const sjis = { 'content-type': 'text/html; charset=Shift_JIS' };
   const conditional: boolean[] = [];
   const { ctx, calls, state, logs } = site((url, headers) => {
@@ -207,24 +212,44 @@ test('議案：経過を読み直しつづけている法案が一覧から外�
   });
   await shugiinSource().run(ctx);
   // 前の国会で成立し、公布をまだ記録していない法案が2本（成立させた議決まで記録した法案と、それも無い法案）。いまの一覧（fixtures/shugiin-list.html）には載っていない
-  const gone = (no: number, events: BillState['events']): BillState => ({ status: '成立', url: `https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE2E0${no}.htm`, events, passedSeen: '2026-11-20' });
+  const gone = (no: number, events: BillState['events']): BillState => ({ status: '成立', url: `${KEIKA}1DE2E0${no}.htm`, events, passedSeen: '2026-11-20' });
   state.gian['gian:kaku-221-61'] = gone(1, [{ date: '2026-10-09', at: 2, text: '提出' }, { date: '2026-11-06', at: 2, text: '衆議院で可決' }, { date: '2026-11-18', at: 3, text: '参議院で可決し、成立' }]);
   state.gian['gian:kaku-221-62'] = gone(2, [{ date: '2026-10-09', at: 2, text: '提出' }, { date: '2026-11-06', at: 2, text: '衆議院で可決' }]);
   assert.equal(followUpBills(state.gian, '2026-11-25', state.seen).size, 2);
-  calls.length = 0;
-  conditional.length = 0;
-  const r = await shugiinSource().run(ctx);
+  const pages = [`${KEIKA}1DE2E01.htm`, `${KEIKA}1DE2E02.htm`];
+  const marks = (kind: 'missing' | 'gone') => Object.keys(state.seen).filter(k => k.startsWith(`gian-${kind}:`)).sort();
+  const at = (days: number) => new Date(NOW.getTime() + days * 86_400_000);
+  const run = (days: number) => {
+    calls.length = 0;
+    conditional.length = 0;
+    return shugiinSource().run({ ...ctx, now: at(days) });
+  };
+  // 初めて見当たらなかった回：見当たらなかった印を付け、記録に1行書く。一覧のページが欠けて届いただけかもしれないので、読み直す法案のまま
+  const r = await run(0);
   assert.deepEqual([calls, conditional], [[LIST], [false]], '読み直す法案があるので、一覧は条件なしで受け取る。一覧にない法案の経過は、取りに行かない');
   assert.deepEqual(r.items, []);
   assert.equal(logs.length, 1);
-  assert.match(logs[0], /^議案: .*2件（gian:kaku-221-61、gian:kaku-221-62）が、一覧にありません。.*もう読み直しません$/);
-  assert.deepEqual(Object.keys(state.seen).filter(k => k.startsWith('gian-gone:')).sort(), ['gian-gone:https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE2E01.htm', 'gian-gone:https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE2E02.htm']);
-  assert.equal(followUpBills(state.gian, '2026-11-25', state.seen).size, 0);
+  assert.match(logs[0], /^議案: .*2件（gian:kaku-221-61、gian:kaku-221-62）が、一覧にありませんでした。.*次の回にもう一度探します（1日たっても無ければ、この法案の経過は、もう読み直しません）$/);
+  assert.deepEqual([marks('missing'), marks('gone')], [pages.map(u => `gian-missing:${u}`), []], '前は、1回見当たらなかっただけで外れた印を付け、一覧に戻っても読み直さなかった');
+  assert.equal(state.seen[`gian-missing:${pages[0]}`], NOW.toISOString());
+  assert.equal(followUpBills(state.gian, '2026-11-25', state.seen).size, 2, '読み直す法案のまま');
+  // 半日後の回：まだ1日たっていないので、読み直す法案のまま（一覧を条件なしで受け取り、もう一度探す。同じことを、もう一度は書かない）
+  await run(0.5);
+  assert.deepEqual([calls, conditional, logs.length], [[LIST], [false], 1]);
+  assert.deepEqual([marks('missing'), marks('gone')], [pages.map(u => `gian-missing:${u}`), []]);
+  assert.equal(state.seen[`gian-missing:${pages[0]}`], NOW.toISOString(), '初めて見当たらなかった日時のまま');
+  // 初めて見当たらなかったときから1日たった回：まだ見当たらない。外れたとして記録に1行書き、読み直すのをやめる
+  assert.equal(GONE_AFTER_DAYS, 1);
+  await run(GONE_AFTER_DAYS);
+  assert.deepEqual([calls, conditional], [[LIST], [false]]);
+  assert.equal(logs.length, 2);
+  assert.match(logs[1], /^議案: .*2件（gian:kaku-221-61、gian:kaku-221-62）が、一覧にありません。.*もう読み直しません$/);
+  assert.deepEqual([marks('missing'), marks('gone')], [[], pages.map(u => `gian-gone:${u}`)]);
+  assert.equal(state.seen[`gian-gone:${pages[0]}`], at(GONE_AFTER_DAYS).toISOString());
+  assert.equal(followUpBills(state.gian, '2026-11-26', state.seen).size, 0);
   // 次の回からは、ふだんどおり（一覧は条件付きで確かめ、変わっていなければ何もしない。同じことを、もう一度は書かない）
-  calls.length = 0;
-  conditional.length = 0;
-  assert.deepEqual(await shugiinSource().run(ctx), { items: [], fetched: 0, unchanged: true });
-  assert.deepEqual([calls, conditional, logs.length], [[LIST], [true], 1]);
+  assert.deepEqual(await run(1.5), { items: [], fetched: 0, unchanged: true });
+  assert.deepEqual([calls, conditional, logs.length], [[LIST], [true], 2]);
 });
 
 /** 議案の一覧のページの形（種類ごとの表）の HTML。行は、回次・番号・件名・審議状況・経過のページの名前 */
@@ -331,7 +356,7 @@ test('議案：経過を記録した法案のページに日付が1つも無い�
   assert.deepEqual(state.gian[SHU], followed);
 });
 
-test('議案：経過のページに日付が無いまま7日たったら、記録した経過は残して審議状況だけを記録し、一覧とページを毎回読みに行くのをやめる', async () => {
+test('議案：経過のページに日付が無いまま7日たったら、記録した経過は残して審議状況を記録し、項目は記録した経過と一覧の行から出し直して、一覧とページを毎回読みに行くのをやめる', async () => {
   const LIST = 'https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/menu.htm';
   const KEIKA = 'https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/';
   const html = { 'content-type': 'text/html; charset=utf-8' };
@@ -364,13 +389,15 @@ test('議案：経過のページに日付が無いまま7日たったら、記�
     assert.match(logs.join('\n'), /^議案 gian:kaku-222-7 の経過のページに、日付が1つもありませんでした。.*次の回にもう一度読みます$/);
     assert.equal(state.http[LIST], undefined);
   }
-  // 7日を過ぎた：記録した経過は残し、審議状況だけを記録する。一覧の印（ETag）も記録する
+  // 7日を過ぎた：記録した経過は残し、審議状況を記録する。項目は、記録した経過と一覧の行から出し直す（段階の呼び名は、公布を記録していなければ、記録する審議状況と同じ。
+  // 前は項目を出さず、一覧と案件は、前の段階「衆議院で審議中」のまま止まった）。一覧の印（ETag）も記録する
   calls.length = 0;
   logs.length = 0;
   const r = await shugiinSource().run({ ...ctx, now: at(7.01) });
-  assert.deepEqual([calls, r.items], [[LIST, `${KEIKA}AAA1.htm`], []]);
+  assert.deepEqual(calls, [LIST, `${KEIKA}AAA1.htm`]);
+  assert.deepEqual(r.items.map(i => [i.id, i.date, i.stage?.label, i.summary]), [[K, '2026-10-09', '参議院で審議中', '内閣提出の法案です。10月9日に提出されました。いまは参議院で審議中です。']]);
   assert.deepEqual(state.gian[K], { ...before, status: '参議院で審議中' });
-  assert.deepEqual(logs, ['議案 gian:kaku-222-7 の経過のページに、7日のあいだ日付が1つもありませんでした。記録した経過は残し、審議状況（参議院で審議中）だけを記録します']);
+  assert.deepEqual(logs, ['議案 gian:kaku-222-7 の経過のページに、7日のあいだ日付が1つもありませんでした。記録した経過は残して審議状況（参議院で審議中）を記録し、項目は記録した経過から出し直します']);
   assert.ok(state.http[LIST], '前は、一覧とページを、日付が戻るまで毎回読みつづけた');
   // 次の回：一覧が変わっていないので、ページは読まない
   calls.length = 0;
@@ -482,6 +509,25 @@ test('議案：人が書いた動きの陰にある法案の経過のページ�
   assert.deepEqual(state.gian['gian:kaku-222-7'].item, item, '陰の法案の項目は、前のまま');
 });
 
+test('議案：陰にしていない法案でも、人が書いた動きのリンク（2つ目以降のリンクも）が経過のページを指していれば、ページが移ったときに書き直す合図を書く', async () => {
+  const LIST = 'https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/menu.htm';
+  const KEIKA = 'https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/';
+  const html = { 'content-type': 'text/html; charset=utf-8' };
+  const { ctx, state, logs } = site(url => {
+    if (url === LIST) return new Response(listPage('閣法', [['222', '7', '◯◯の整備に関する法律案', '参議院で審議中', 'BBB2'], ['222', '8', '△△の一部を改正する法律案', '参議院で審議中', 'DDD4']]), { headers: html });
+    return url.startsWith(KEIKA) ? new Response(keikaPage({ 衆議院議案受理年月日: '令和 8年10月 9日', '衆議院審議終了年月日／衆議院審議結果': '令和 8年11月 6日／可決', 参議院議案受理年月日: '令和 8年11月 6日' }), { headers: html }) : undefined;
+  });
+  const events = [{ date: '2026-10-09', at: 2, text: '提出' }];
+  // どちらも陰にしていない法案（item が無い）。閣法 222-7 の前のページだけを、人が書いた動きの2つ目のリンクが指している
+  const hand = { id: 'curated:hosei', sourceId: 'curated', title: '補正予算の動き', links: [{ name: '財務省', url: 'https://www.mof.go.jp/hosei.html' }, { name: '関連の法案', url: `${KEIKA}AAA1.htm` }] } as unknown as UpdateItem;
+  assert.deepEqual([...billUrlsOf([hand])], [`${KEIKA}AAA1.htm`], '議案の経過のページのリンクだけ');
+  state.gian['gian:kaku-222-7'] = { status: '衆議院で審議中', url: `${KEIKA}AAA1.htm`, events };
+  state.gian['gian:kaku-222-8'] = { status: '衆議院で審議中', url: `${KEIKA}CCC3.htm`, events };
+  await shugiinSource().run({ ...ctx, wantBills: billUrlsOf([hand]) });
+  assert.deepEqual(logs, [`議案 gian:kaku-222-7 の経過のページが ${KEIKA}AAA1.htm から ${KEIKA}BBB2.htm に移りました。この法案を指す人が書いた動き（updates/curated.json）のリンクを書き直してください`], '前は、陰の法案のときだけ書いた');
+  assert.deepEqual([state.gian['gian:kaku-222-7'].url, state.gian['gian:kaku-222-8'].url], [`${KEIKA}BBB2.htm`, `${KEIKA}DDD4.htm`]);
+});
+
 test('議案：陰の法案の経過のページが、日付の無いページに移ったまま7日たったときも、新しいURLを記録するときに、リンクを書き直す合図を書く', async () => {
   const LIST = 'https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/menu.htm';
   const KEIKA = 'https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/';
@@ -527,11 +573,182 @@ test('議案：読み直しつづけている法案は、議案の名前で一�
   assert.deepEqual(r.items.map(i => [i.id, i.stage?.label]), [['gian:kaku-222-7', '公布']]);
   assert.equal(state.gian['gian:kaku-222-7'].url, `${KEIKA}BBB2.htm`);
   assert.equal(state.gian['gian:kaku-222-7'].events?.at(-1)?.text, '公布（法律第101号）');
-  // 一覧から外れたとするのは、議案の名前が一覧に無い法案だけ（印は、記録していた経過のページのURLに付ける）
+  // 見当たらなかったとするのは、議案の名前が一覧に無い法案だけ（印は、記録していた経過のページのURLに付ける）。1回見当たらなかっただけでは、
+  // 外れたとしない（次の回に、もう一度一覧で探す）
+  const marks = () => Object.keys(state.seen).filter(k => /^gian-(missing|gone):/.test(k));
   assert.equal(logs.length, 1);
-  assert.match(logs[0], /のうち1件（gian:kaku-222-8）が、一覧にありません。/);
-  assert.deepEqual(Object.keys(state.seen).filter(k => k.startsWith('gian-gone:')), [`gian-gone:${KEIKA}CCC3.htm`]);
-  assert.deepEqual([...followUpBills(state.gian, '2026-11-25', state.seen)], [], '公布を記録した法案と、一覧から外れた法案は、もう読み直さない');
+  assert.match(logs[0], /のうち1件（gian:kaku-222-8）が、一覧にありませんでした。/);
+  assert.deepEqual(marks(), [`gian-missing:${KEIKA}CCC3.htm`]);
+  assert.deepEqual([...followUpBills(state.gian, '2026-11-25', state.seen)], ['gian:kaku-222-8'], '公布を記録した法案は、もう読み直さない。見当たらなかった法案は、読み直す法案のまま');
+  // 1日たっても一覧に無いので、外れたとする（印は、記録していた経過のページのURLに付ける）
+  calls.length = 0;
+  await shugiinSource().run({ ...ctx, now: new Date(NOW.getTime() + GONE_AFTER_DAYS * 86_400_000) });
+  assert.deepEqual(calls, [LIST], '公布を記録した閣法 222-7 のページは、もう読まない');
+  assert.equal(logs.length, 2);
+  assert.match(logs[1], /のうち1件（gian:kaku-222-8）が、一覧にありません。/);
+  assert.deepEqual(marks(), [`gian-gone:${KEIKA}CCC3.htm`]);
+  assert.deepEqual([...followUpBills(state.gian, '2026-11-26', state.seen)], [], '公布を記録した法案と、一覧から外れた法案は、もう読み直さない');
+});
+
+test('議案：読み直しつづけている法案の行が、一覧に1回だけ無かった（一覧のページが欠けて届いた）ときは、外れたとせず、次の回に一覧で見つけたら、ページを読み直して公布を記録する', async () => {
+  const LIST = 'https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/menu.htm';
+  const KEIKA = 'https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/';
+  const html = { 'content-type': 'text/html; charset=utf-8' };
+  const enacted: Parameters<typeof listPage>[1][number] = ['222', '7', '◯◯の整備に関する法律案', '成立', 'AAA1'];
+  const other: Parameters<typeof listPage>[1][number] = ['222', '8', '△△の一部を改正する法律案', '参議院で審議中', 'BBB2'];
+  let rows = [enacted, other];
+  // 閣法 222-7 の経過のページ：両院の議決まで載り、公布はまだ（公布を記録するまで読み直しつづける）
+  const voted = { 衆議院議案受理年月日: '令和 8年10月 9日', '衆議院審議終了年月日／衆議院審議結果': '令和 8年11月 6日／可決', 参議院議案受理年月日: '令和 8年11月 6日', '参議院審議終了年月日／参議院審議結果': '令和 8年11月20日／可決' };
+  let page: Record<string, string> = voted;
+  const { ctx, calls, state, logs } = site(url => {
+    if (url === LIST) return new Response(listPage('閣法', rows), { headers: html });
+    if (url === `${KEIKA}AAA1.htm`) return new Response(keikaPage(page), { headers: html });
+    return url === `${KEIKA}BBB2.htm` ? new Response(keikaPage({ 衆議院議案受理年月日: '令和 8年10月 9日', '衆議院審議終了年月日／衆議院審議結果': '令和 8年11月 6日／可決', 参議院議案受理年月日: '令和 8年11月 6日' }), { headers: html }) : undefined;
+  });
+  const K = 'gian:kaku-222-7';
+  const at = (days: number) => new Date(NOW.getTime() + days * 86_400_000);
+  const marks = () => Object.keys(state.seen).filter(k => /^gian-(missing|gone):/.test(k));
+  await shugiinSource().run(ctx);
+  assert.deepEqual([...followUpBills(state.gian, '2026-11-25', state.seen)], [K]);
+  // 半日後の回：一覧のページが欠けて届き、閣法 222-7 の行が無い。見当たらなかった印を付けるだけで、外れたとはしない
+  rows = [other];
+  calls.length = 0;
+  await shugiinSource().run({ ...ctx, now: at(0.5) });
+  assert.deepEqual(calls, [LIST]);
+  assert.deepEqual(marks(), [`gian-missing:${KEIKA}AAA1.htm`]);
+  assert.equal(logs.length, 1);
+  assert.match(logs[0], /^議案: .*1件（gian:kaku-222-7）が、一覧にありませんでした。/);
+  assert.deepEqual([...followUpBills(state.gian, '2026-11-25', state.seen)], [K], '読み直す法案のまま');
+  // 1日後の回：一覧がそろって届き、ページには公布が載った。見当たらなかった印を消し、ページを読み直して公布を記録する
+  rows = [enacted, other];
+  page = { ...voted, '公布年月日／法律番号': '令和 8年11月25日／101' };
+  calls.length = 0;
+  const r = await shugiinSource().run({ ...ctx, now: at(1) });
+  assert.deepEqual(calls, [LIST, `${KEIKA}AAA1.htm`]);
+  assert.deepEqual(r.items.map(i => [i.id, i.stage?.label]), [[K, '公布']]);
+  assert.equal(state.gian[K].events?.at(-1)?.text, '公布（法律第101号）');
+  assert.deepEqual(marks(), [], '外れた印は付けない（前は、1回見当たらなかっただけで外れた印を付け、一覧に戻っても読み直さなかったので、公布を記録できなかった）');
+  assert.equal(logs.length, 1, '見当たらなかった回のほかには、書かない');
+  assert.deepEqual([...followUpBills(state.gian, '2026-11-26', state.seen)], [], '公布まで記録したので、もう読み直さない');
+});
+
+test('議案：一覧から外れたとした印（前の決まりで、1回見当たらなかっただけで付けた印など）のある法案が一覧に戻っていたら、印を消し、読み直す日数のうちなら、その回から経過を読み直す', async () => {
+  const LIST = 'https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/menu.htm';
+  const KEIKA = 'https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/';
+  const html = { 'content-type': 'text/html; charset=utf-8' };
+  // 閣法 222-7 の経過のページには、公布まで載った
+  const promulgated = {
+    衆議院議案受理年月日: '令和 8年10月 9日', '衆議院審議終了年月日／衆議院審議結果': '令和 8年11月 6日／可決', 参議院議案受理年月日: '令和 8年11月 6日',
+    '参議院審議終了年月日／参議院審議結果': '令和 8年11月20日／可決', '公布年月日／法律番号': '令和 8年11月24日／101'
+  };
+  const { ctx, calls, state, logs } = site(url => {
+    if (url === LIST) return new Response(listPage('閣法', [['222', '7', '◯◯の整備に関する法律案', '成立', 'AAA1'], ['222', '8', '△△の一部を改正する法律案', '成立', 'CCC3']]), { headers: html });
+    return url === `${KEIKA}AAA1.htm` ? new Response(keikaPage(promulgated), { headers: html }) : undefined;
+  });
+  const voted = [{ date: '2026-10-09', at: 2, text: '提出' }, { date: '2026-11-06', at: 2, text: '衆議院で可決' }, { date: '2026-11-20', at: 3, text: '参議院で可決し、成立' }];
+  // 閣法 222-7：成立させた議決まで記録し、公布はまだ（読み直す45日のうち）。閣法 222-8：読み直す45日を過ぎた。どちらにも、外れた印がある
+  state.gian['gian:kaku-222-7'] = { status: '成立', url: `${KEIKA}AAA1.htm`, events: voted, passedSeen: '2026-11-21' };
+  state.gian['gian:kaku-222-8'] = { status: '成立', url: `${KEIKA}CCC3.htm`, events: voted, passedSeen: '2026-09-01' };
+  state.seen[`gian-gone:${KEIKA}AAA1.htm`] = '2026-11-22T00:00:00.000Z';
+  state.seen[`gian-gone:${KEIKA}CCC3.htm`] = '2026-09-20T00:00:00.000Z';
+  assert.deepEqual([...followUpBills(state.gian, '2026-11-25', state.seen)], []);
+  const r = await shugiinSource().run(ctx);
+  assert.deepEqual(calls, [LIST, `${KEIKA}AAA1.htm`], '一覧に戻った法案のページを、この回に読む（前は、一覧に戻っても読み直さなかった）');
+  assert.deepEqual(r.items.map(i => [i.id, i.stage?.label]), [['gian:kaku-222-7', '公布']]);
+  assert.equal(state.gian['gian:kaku-222-7'].events?.at(-1)?.text, '公布（法律第101号）');
+  assert.deepEqual(Object.keys(state.seen).filter(k => /^gian-(missing|gone):/.test(k)), [], '一覧にある法案の印は消す');
+  assert.deepEqual(logs, ['議案: 一覧に無いので経過を読み直すのをやめていた法案のうち1件（gian:kaku-222-7）が、一覧に戻っていました。この法案の経過を、また読み直します'], '読み直す日数を過ぎた閣法 222-8 は、印を消すだけ');
+  assert.deepEqual([...followUpBills(state.gian, '2026-11-25', state.seen)], [], '公布まで記録したので、もう読み直さない');
+});
+
+/**
+ * 経過を記録した閣法 222-7（記録した出来事は「提出」「衆議院で可決」、記録の審議状況は「参議院で審議中」）の一覧の審議状況が status に変わり、
+ * 経過のページは、日付の無いお知らせのページのまま。日付の無いページを初めて見た日から6日目までは、記録をそのまま残して読み直し、
+ * 項目は出さないことを確かめ、7日（DATELESS_RETRY_DAYS）を過ぎた回の結果と、そのときの状態を返す
+ */
+async function datelessPastLimit(status: string) {
+  const LIST = 'https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/menu.htm';
+  const KEIKA = 'https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/';
+  const html = { 'content-type': 'text/html; charset=utf-8' };
+  const { ctx, calls, state, logs } = site(url => {
+    if (url === LIST) return new Response(listPage('閣法', [['222', '7', '◯◯の整備に関する法律案', status, 'AAA1']]), { headers: html });
+    return url === `${KEIKA}AAA1.htm` ? new Response(keikaPage({ お知らせ: 'ただいまシステムの保守作業中です' }), { headers: html }) : undefined;
+  });
+  const K = 'gian:kaku-222-7';
+  const events = [{ date: '2026-10-09', at: 2, text: '提出' }, { date: '2026-11-06', at: 2, text: '衆議院で可決' }];
+  state.gian[K] = { status: '参議院で審議中', url: `${KEIKA}AAA1.htm`, events };
+  const before = structuredClone(state.gian[K]);
+  const at = (days: number) => new Date(NOW.getTime() + days * 86_400_000);
+  for (let days = 0; days <= 6; days++) {
+    calls.length = 0;
+    const r = await shugiinSource().run({ ...ctx, now: at(days) });
+    assert.deepEqual([calls, r.items], [[LIST, `${KEIKA}AAA1.htm`], []], `${days}日目：ページを読み直し、項目は出さない`);
+    assert.deepEqual(state.gian[K], before, `${days}日目：記録はそのまま`);
+  }
+  calls.length = 0;
+  const r = await shugiinSource().run({ ...ctx, now: at(7.01) });
+  assert.deepEqual(calls, [LIST, `${KEIKA}AAA1.htm`]);
+  return { r, state, logs, K, events };
+}
+
+test('議案：経過のページに日付が無いまま7日たった法案の一覧の審議状況が「撤回」なら、項目も「撤回」で出し直し、案件の止まった印は collect と reclassify でそろう', async () => {
+  const { r, state, logs, K, events } = await datelessPastLimit('撤回');
+  // 項目は、記録した出来事と一覧の行から（前は項目を出さず、一覧・案件・人が書いた動きの写しは「参議院で審議中」のまま止まった）
+  assert.deepEqual(r.items.map(i => [i.id, i.date, i.stage?.steps[i.stage.index], i.stage?.label]), [[K, '2026-11-06', '国会審議', '撤回']]);
+  assert.equal(r.items[0]!.summary, '内閣提出の法案です。10月9日に提出、11月6日に衆議院で可決されました。いまの状況は「撤回」です。');
+  assert.equal(state.gian[K].status, '撤回');
+  assert.deepEqual(state.gian[K].events, events, '記録した出来事は、そのまま');
+  assert.equal(logs.at(-1), '議案 gian:kaku-222-7 の経過のページに、7日のあいだ日付が1つもありませんでした。記録した経過は残して審議状況（撤回）を記録し、項目は記録した経過から出し直します');
+  // 案件の止まった印：collect は項目の段階の呼び名から、reclassify は議案の記録の審議状況から付ける。どちらも「撤回」
+  // （前は、collect の案件に印が無く、reclassify --check が、印を付けるべきだとして落ちた。collect と reclassify のたびに、印が付いたり外れたりした）
+  const { matters } = buildMatters({ items: r.items, hidden: [], defs: [], gian: state.gian, prev: [] });
+  assert.deepEqual(matters.map(m => [m.id, m.stop, m.events.map(e => e.text)]), [[K, '撤回', ['提出', '衆議院で可決']]]);
+  assert.deepEqual(rewordMatters(matters, [], state.gian).changed, [], 'reclassify が書き直す案件は無い');
+});
+
+test('議案：経過のページに日付が無いまま7日たった法案の一覧の審議状況が「成立」なら、法律の名前と「成立」の段階で出し直す。成立させた議決の日は記録に無いので、説明でそう言い、どの出来事にも成立の印を付けない', async () => {
+  const { r, state, K, events } = await datelessPastLimit('成立');
+  const item = r.items[0]!;
+  assert.deepEqual([r.items.length, item.id, item.title, item.originalTitle, item.stage?.steps[item.stage.index], item.stage?.label], [1, K, lawName('◯◯の整備に関する法律案'), '◯◯の整備に関する法律案', '成立', '成立']);
+  assert.equal(item.title, '◯◯の整備に関する法律');
+  assert.equal(item.summary, `内閣提出の法案です。10月9日に提出、11月6日に衆議院で可決されました。${UNDATED}`);
+  assert.equal(item.date, '2026-11-06', 'いちばん新しい議決の日');
+  assert.deepEqual(state.gian[K].events, events, '衆議院の可決は、成立させた議決ではない（参議院の議決がまだ無い）ので、どの出来事にも成立の印を付けない');
+  assert.ok(state.gian[K].events?.every(e => !e.text.endsWith('し、成立')));
+  assert.deepEqual([state.gian[K].status, state.gian[K].passedSeen], ['成立', '2026-11-25'], '一覧が「成立」になったのを初めて見た日は、日付の無いページを初めて見た日');
+  // 成立した法案なので、成立させた議決と公布を記録するまで、経過を読み直しつづける（followUpBills）
+  assert.deepEqual([...followUpBills(state.gian, '2026-12-02', state.seen)], [K]);
+  // 案件も「成立」の段階で、止まった印は無い。reclassify が書き直すところも無い
+  const { matters } = buildMatters({ items: r.items, hidden: [], defs: [], gian: state.gian, prev: [] });
+  assert.deepEqual(matters.map(m => [m.id, m.steps[m.cur], m.stop]), [[K, '成立', undefined]]);
+  assert.deepEqual(rewordMatters(matters, [], state.gian).changed, []);
+});
+
+test('議案：記録した経過の出来事から作る項目と出来事は、その出来事を読んだ経過のページから作るもの（billProgress）と同じ決まり', () => {
+  const sjis = (name: string) => new TextDecoder('shift_jis').decode(bytes(name));
+  const row = { kaiji: '222', no: '9', keikaUrl: 'https://www.shugiin.go.jp/k.htm', honbunUrl: 'https://www.shugiin.go.jp/h.htm' };
+  // 経過のページの写し（fixtures）と、その法案の種類。審議状況は、ページを読んだときと同じものと、そのあと変わったもの
+  for (const [name, kind] of [['shugiin-keika-promulgated.html', '閣法'], ['shugiin-keika-pending.html', '閣法'], ['shugiin-keika-carried.html', '衆法'], ['shugiin-keika-member-enacted.html', '衆法']] as const) {
+    const keika = parseKeika(sjis(name));
+    for (const status of ['衆議院で審議中', '参議院で審議中', '成立', '撤回', '本院議了', '']) {
+      const r = { ...row, kind, title: keika['議案件名']!, status };
+      const page = billProgress(r, keika, NOW);
+      assert.deepEqual(billProgressFromEvents(r, page.events, NOW), page, `${name}／${status}`);
+    }
+  }
+  // 審議中の法案の日付が、先に審議した院の議決の日で決まるもの（写しのページには無い形）：参議院の付託がまだの法案と、参議院の議決もある法案
+  const voted = { 衆議院議案受理年月日: '令和 8年10月 9日', '衆議院付託年月日／衆議院付託委員会': '令和 8年10月20日／財務金融', '衆議院審議終了年月日／衆議院審議結果': '令和 8年11月 6日／可決', 参議院議案受理年月日: '令和 8年11月 6日' };
+  const r = { ...row, kind: '閣法', title: '〇〇法の一部を改正する法律案', status: '参議院で審議中' };
+  assert.equal(billProgressFromEvents(r, billProgress(r, voted, NOW).events, NOW).item.date, '2026-11-06');
+  for (const keika of [voted, { ...voted, '参議院審議終了年月日／参議院審議結果': '令和 8年11月20日／修正' }]) {
+    const page = billProgress(r, keika, NOW);
+    assert.deepEqual(billProgressFromEvents(r, page.events, NOW), page);
+  }
+  // 前の決まりで、成立させた議決でない議決に付けた成立の印は、いまの決まりで付け直す（衆議院の可決のあと、参議院の委員会に付託した法案）
+  const stored = [{ date: '2026-11-26', at: 2, text: '提出' }, { date: '2026-12-01', at: 3, text: '衆議院で可決し、成立' }, { date: '2026-12-03', at: 2, text: '参議院の災害対策及び東日本大震災復興特別委員会に付託' }];
+  const again = billProgressFromEvents({ ...row, kind: '衆法', title: '豪雪地帯対策特別措置法の一部を改正する法律案', status: '成立' }, stored, NOW);
+  assert.deepEqual(again.events.map(e => [e.at, e.text]), [[0, '提出'], [0, '衆議院で可決'], [0, '参議院の災害対策及び東日本大震災復興特別委員会に付託']]);
+  assert.equal(again.item.summary, `衆議院議員提出の法案です。11月26日に提出、12月1日に衆議院で可決されました。${UNDATED}`, '説明の出来事に、各院の委員会への付託は入れない');
 });
 
 test('議案・閣議案件・Jグランツ：中身が1件も読み取れないときは、空で上書きせずに失敗として知らせる', async () => {

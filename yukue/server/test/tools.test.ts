@@ -698,6 +698,28 @@ describe('公募・意見募集の、きょうの状態', () => {
     );
   });
 
+  test('案件：人が定義した案件（origin が curated）は、出来事の文に「否決」があっても止まったとは読まず、次の節目を返す（出来事の文には、集めた発表の題も入る）', () => {
+    withData(
+      file =>
+        file('matters.json', o => {
+          // 予算の案件に、新しい発表「参院予算委、野党の組み替え動議を否決」が、いちばん新しい出来事として加わったとき（人が定義した案件には、止まった印は付かない）
+          const fy = o.items.find(x => x.id === 'm:fy27')!;
+          fy.events = [...(fy.events as unknown[]), { date: '2026-12-16', at: 1, text: '参院予算委、野党の組み替え動議を否決' }];
+          fy.updatedAt = '2026-12-16';
+        }),
+      d => {
+        const m = call('get_matter', { id: 'm:fy27' }, d);
+        assert.equal(m.origin, '人が定義し、動きを自動でひも付けた');
+        assert.equal(m.events.at(-1).text, '参院予算委、野党の組み替え動議を否決');
+        // いまの段階のことばも、発表の題ではなく、これまでどおり
+        assert.deepEqual([m.stopped, m.next?.what, m.stage], [undefined, '政府案の決定', { now: '政府案を編成中', index: 1 }]);
+        const row = (call('list_matters', {}, d).items as (Row & { stopped?: unknown; next?: { what: string } })[]).find(x => x.id === 'm:fy27')!;
+        assert.deepEqual([row.stopped, row.next?.what, row.stage], [undefined, '政府案の決定', '政府案を編成中']);
+        assert.equal(call('get_update', { id: 'curated:hosei2' }, d).matter.stage, '政府案を編成中');
+      }
+    );
+  });
+
   test('止まった法案の審議状況のことばの並びは、収集システムと画面と同じ', () => {
     const src = (rel: string) => readFileSync(fileURLToPath(new URL(rel, import.meta.url)), 'utf8');
     const of = (text: string) => /\bSTOPPED = (\/.+\/);/.exec(text)?.[1];

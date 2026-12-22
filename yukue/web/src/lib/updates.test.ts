@@ -737,6 +737,7 @@ describe('案件のいまの段階（matterStage）：どの画面・答えも�
     type: 'tax',
     steps: MEMBER_TAX,
     cur: 0,
+    origin: 'bill',
     stop: '本院議了',
     events: [
       { date: '2026-10-09', at: 0, text: '提出' },
@@ -745,16 +746,16 @@ describe('案件のいまの段階（matterStage）：どの画面・答えも�
     updateIds: ['gian:shu-222-1']
   });
 
-  it('審議が止まった案件（matterStop）：止まった印のことばと、止まったことを記録した出来事。印が無ければ、いちばん新しい出来事の文で読む', () => {
+  it('審議が止まった案件（matterStop）：止まった印のことばと、止まったことを記録した出来事。印が無ければ、国会の議案の案件は、いちばん新しい出来事の文で読む', () => {
     expect(matterStop(rejected)).toEqual({ label: '本院議了', idx: 1 });
     // 止まったことを記録した出来事が無い（撤回した日の出来事が無い）ときは、印のことばだけ
-    expect(matterStop({ stop: '撤回', events: [{ date: '2026-10-09', at: 0, text: '提出' }] })).toEqual({ label: '撤回', idx: null });
-    // 印の無い前のファイル：いちばん新しい出来事の文のことば（同じ日なら、あとの出来事）
-    expect(matterStop({ events: rejected.events })).toEqual({ label: '否決', idx: 1 });
-    expect(matterStop({ events: [{ date: '2026-11-06', at: 0, text: '衆議院で審議未了' }, { date: '2026-10-09', at: 0, text: '提出' }] })).toEqual({ label: '未了', idx: 0 });
+    expect(matterStop({ stop: '撤回', origin: 'bill', events: [{ date: '2026-10-09', at: 0, text: '提出' }] })).toEqual({ label: '撤回', idx: null });
+    // 印の無い前のファイルの議案：いちばん新しい出来事の文のことば（同じ日なら、あとの出来事）
+    expect(matterStop({ origin: 'bill', events: rejected.events })).toEqual({ label: '否決', idx: 1 });
+    expect(matterStop({ origin: 'bill', events: [{ date: '2026-11-06', at: 0, text: '衆議院で審議未了' }, { date: '2026-10-09', at: 0, text: '提出' }] })).toEqual({ label: '未了', idx: 0 });
     // 前の院で否決されても、そのあと成立した法案や、動いている法案は、止まっていない
-    expect(matterStop({ events: [{ date: '2026-11-06', at: 0, text: '参議院で否決' }, { date: '2026-11-20', at: 1, text: '衆議院で再可決し、成立' }] })).toBeNull();
-    expect(matterStop({ events: [{ date: '2026-10-09', at: 0, text: '提出' }] })).toBeNull();
+    expect(matterStop({ origin: 'bill', events: [{ date: '2026-11-06', at: 0, text: '参議院で否決' }, { date: '2026-11-20', at: 1, text: '衆議院で再可決し、成立' }] })).toBeNull();
+    expect(matterStop({ origin: 'bill', events: [{ date: '2026-10-09', at: 0, text: '提出' }] })).toBeNull();
   });
 
   it('審議が止まった案件の段階：止まった段階のことばは、止まったことを記録した出来事（「衆議院で否決」。「本院議了」ではない）。先の段階へ進めているところとしては描かない', () => {
@@ -780,7 +781,7 @@ describe('案件のいまの段階（matterStage）：どの画面・答えも�
       ['議決不要', '参議院で議決不要', MEMBER_TAX, TAX]
     ] as const) {
       const item = update({ id: 'gian:san-222-9', date: '2026-12-14', stage: { steps: old, index: old.indexOf('国会審議'), label: stop } });
-      const m = matter({ id: item.id, steps, cur: 0, stop, events: [{ date: '2026-11-11', at: 0, text: '提出' }, { date: '2026-12-14', at: 0, text }], updateIds: [item.id] });
+      const m = matter({ id: item.id, steps, cur: 0, origin: 'bill', stop, events: [{ date: '2026-11-11', at: 0, text: '提出' }, { date: '2026-12-14', at: 0, text }], updateIds: [item.id] });
       expect(matterStage(m, new Map([[item.id, item]])), stop).toMatchObject({ at: 0, toward: null, word: text, stopped: true });
       expect(updateStage(item, m)?.word, stop).toBe(text);
       // 印の無い前のファイルでも
@@ -788,6 +789,32 @@ describe('案件のいまの段階（matterStage）：どの画面・答えも�
       expect(matterStage(plain, new Map([[item.id, item]]))?.word, stop).toBe(text);
       expect(updateStage(item, plain)?.word, stop).toBe(text);
     }
+  });
+
+  it('人が定義した案件（origin が curated）は、出来事の文に「否決」「未了」などがあっても、止まったとは読まない（出来事の文には、集めた発表の題も入る）。止まった印があれば読む', () => {
+    // 第2次補正予算と同じ形：国会に提出したあと、予算委員会で野党の組み替え動議が否決されたという発表が、いちばん新しい出来事として加わった
+    const hosei = matter({
+      id: 'm:r8-hosei2',
+      cur: 2,
+      events: [
+        { date: '2026-11-24', at: 0, text: '首相が編成を指示' },
+        { date: '2026-12-05', at: 1, text: '第2次補正予算案を閣議決定' },
+        { date: '2026-12-09', at: 2, text: '第2次補正予算案を国会に提出' },
+        { date: '2026-12-16', at: 2, text: '参院予算委、野党の組み替え動議を否決' }
+      ]
+    });
+    expect(hosei.origin).toBe('curated');
+    expect(matterStop(hosei)).toBeNull();
+    // いまの段階のことばは段階の名前のまま（発表の題「…を否決」を、止まったことを記録した出来事として出さない）。止まった形にもしない
+    expect(matterStage(hosei, new Map())).toMatchObject({ at: 2, toward: null, word: '国会に提出', stopped: false });
+    // 先の段階へ向けた出来事のある案件（令和9年度予算と同じ形。基本方針の発表は、政府案の段階に置く）も、進めているところのまま。属する動きの行も同じ
+    const voted = { ...r9, events: [...r9.events, { date: '2026-12-08', at: 1, text: '予算編成の基本方針の見直しを求める野党の動議を否決' }] };
+    expect(matterStage(voted, upById)).toMatchObject({ reached: 0, toward: 1, at: 1, word: '政府案を編成中', stopped: false });
+    expect(updateStage(u, voted)).toEqual({ n: 4, reached: 0, at: 1, word: '政府案を編成中' });
+    // 同じ出来事の並びでも、国会の議案の案件なら、印の無い前のファイルとして、いちばん新しい出来事の文で読む
+    expect(matterStop({ ...hosei, origin: 'bill' })).toEqual({ label: '否決', idx: 3 });
+    // 止まった印は、どの案件でも読む
+    expect(matterStop({ ...hosei, stop: '撤回' })?.label).toBe('撤回');
   });
 
   it('止まった法案の審議状況のことばの並びは、収集システムとAIのサーバーと同じ（閉会中審査は入れない）', () => {
@@ -844,8 +871,11 @@ describe('案件のいまの段階（matterStage）：どの画面・答えも�
     // その先の段階は、案件の段階の線と同じ止まった形（stopped）
     expect(updateStage(rejectedItem, rejected)).toEqual({ n: 6, reached: 3, at: 3, word: '衆議院で否決', stopped: true });
     // 前の並びのままの案件（印も無い前のファイル）でも同じ
-    const old = { steps: TAX, cur: 3, events: rejected.events.map(e => ({ ...e, at: 3 })) };
+    const old = { steps: TAX, cur: 3, origin: 'bill' as const, events: rejected.events.map(e => ({ ...e, at: 3 })) };
     expect(updateStage(rejectedItem, old)).toEqual({ n: 6, reached: 3, at: 3, word: '衆議院で否決', stopped: true });
+    // 案件の種類（origin）の分からない案件は、議案としては読まない：印が無ければ、出来事の文の「否決」からは止まったと読まない
+    const { origin: _o, ...noOrigin } = old;
+    expect(updateStage(rejectedItem, noOrigin)).toEqual({ n: 6, reached: 3, at: 3, word: '本院議了' });
     // 止まった印はあるが、止まったことを記録した出来事が無い案件でも、止まった審議状況の動きは止まった形（ことばは動きの呼び名のまま）
     expect(updateStage(rejectedItem, { ...rejected, events: rejected.events.slice(0, 1) })).toEqual({ n: 6, reached: 3, at: 3, word: '本院議了', stopped: true });
     // 案件が無い・出来事の無い案件なら、動きの呼び名のまま

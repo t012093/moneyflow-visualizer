@@ -474,16 +474,20 @@ type MatterStopNow = { label: string; event: Matter['events'][number] | null };
 
 /**
  * 審議が止まった案件なら、止まった状態のことば（label）と、止まったことを記録した出来事（event：文に止まったことばのある、いちばん新しい出来事）。
- * ことばは、収集システムが付けた止まった印（Matter.stop。一覧の審議状況「参議院議了」）。印が無ければ、国会の議案の案件と同じIDの動きの
- * 段階の呼び名（収集システムが印を付けるのと同じ、一覧の審議状況）。それも無い前のファイルでは、いちばん新しい出来事の文の中のことば
- * （画面の matterStop と同じ）。動いている案件は null
+ * ことばは、収集システムが付けた止まった印（Matter.stop。一覧の審議状況「参議院議了」）。印はどの案件でも読む。
+ * 印が無いときに読むのは、国会の議案の案件（origin が bill）だけ：案件と同じIDの動きの段階の呼び名（収集システムが印を付けるのと同じ、
+ * 一覧の審議状況）。それも無い前のファイルでは、いちばん新しい出来事の文の中のことば（画面の matterStop と同じ）。
+ * 人が定義した案件（curated）の出来事の文には、集めた発表の題（「参院予算委、野党の組み替え動議を否決」は、案件の審議が止まったことではない）も入り、
+ * 収集システムも止まった印を付けないので、文に「否決」「未了」などがあっても止まったとは読まない（読むと、答えから次の節目が消える）。
+ * 動いている案件は null
  */
 function matterStop(data: DataStore, m: Matter): MatterStopNow | null {
   const byNewest = m.events.map((e, idx) => ({ e, idx })).sort((a, b) => (a.e.date < b.e.date ? 1 : a.e.date > b.e.date ? -1 : b.idx - a.idx));
   const recorded = byNewest.find(({ e }) => STOPPED.test(e.text))?.e ?? null;
   const mark = m.stop?.trim();
   if (mark) return { label: mark, event: recorded };
-  const own = m.origin === 'bill' ? data.updates()?.byId.get(m.id)?.stage?.label.trim() : undefined;
+  if (m.origin !== 'bill') return null;
+  const own = data.updates()?.byId.get(m.id)?.stage?.label.trim();
   if (own && STOPPED.test(own)) return { label: own, event: recorded };
   const top = byNewest[0];
   const hit = top ? STOPPED.exec(top.e.text) : null;
