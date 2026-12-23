@@ -264,7 +264,7 @@ async function run() {
   const payees = await getJson('rs/payees.json');
   const index = await getJson('rs/index.json');
   const catalog = await getJson('catalog/datasets.json');
-  const budget = await getJson('budget/fy2026.json');
+  const budget = await getJson('budget/current.json');
   const corp = payees.items.find(c => c.id === CORP);
   // 予算の項目（財源・使いみち・内訳）と、画面に出るはずの金額の文字（公表の金額を億円に四捨五入。1兆円からは兆円の小数1桁。お金の流れと同じ）
   const budgetItems = [...budget.src, ...budget.use, ...budget.use.flatMap(u => (u.drill ? u.drill.items : []))];

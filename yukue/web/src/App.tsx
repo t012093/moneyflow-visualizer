@@ -901,6 +901,12 @@ export function App({ onReady }: { onReady?: (() => void) | undefined } = {}) {
           <BootScreen
             boot={boot}
             onRetry={() => {
+              // 2回続けて読めなかった：開いているのが前の版の画面で、もう無い名前のファイルを読みに行っているのかもしれない（サイトが
+              // 新しくなった直後など）。ページごと読み込み直して、いまの版で読む。電波が無いときは、ブラウザーの知らせに変わってしまうので、しない
+              if (attempt > 0 && navigator.onLine) {
+                window.location.reload();
+                return;
+              }
               setBoot({ status: 'loading' });
               setAttempt(n => n + 1);
             }}

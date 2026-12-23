@@ -77,7 +77,7 @@ const PAYEE = { id: '7010005013337', name: '全国健康保険協会' };
  * 答えの操作で分野の内訳を開いたときのアドレス。図の上で内訳を開いたときと同じで、いちばん大きい内訳（src/lib/flowNav.ts の breakdownPatch）。
  * サーバーの show_flow も、かんたん応答も { kind: 'flow', id: 分野, drill: true } を送り、画面はこのアドレスにする
  */
-const BUDGET = JSON.parse(fs.readFileSync(path.join(WEB, '../data/budget/fy2026.json'), 'utf8'));
+const BUDGET = JSON.parse(fs.readFileSync(path.join(WEB, '../data/budget/current.json'), 'utf8'));
 const breakdownHash = id => {
   const items = BUDGET.use.find(u => u.id === id).drill.items;
   return '#flow/' + items.reduce((a, b) => (b.v > a.v ? b : a)).id;
@@ -162,7 +162,7 @@ async function setup() {
   // ビルドの前に見る（ポートがふさがっていれば、待たずに止める）
   await assertFree(P0, 'にせのサーバー');
   await assertFree(P0 + 1, '本物のサーバー');
-  if (!fs.existsSync(path.join(WEB, 'public/data/budget/fy2026.json'))) {
+  if (!fs.existsSync(path.join(WEB, 'public/data/budget/current.json'))) {
     console.log('public/data がないので、yukue/data から写します（npm run sync-data と同じ）');
     execFileSync(process.execPath, [path.join(__dirname, 'sync-data.mjs')], { cwd: WEB, stdio: 'inherit' });
   }
@@ -179,9 +179,9 @@ async function setup() {
   delete env.ANTHROPIC_API_KEY;
   delete env.ANTHROPIC_AUTH_TOKEN;
   const real = start(process.execPath, ['src/main.ts'], { cwd: SERVER, env });
-  // どちらも、待ち受けを始めたときに場所を書く（にせのサーバー：…／ゆくえのサーバーを起動しました：…）
+  // どちらも、待ち受けを始めたときに場所を書く（にせのサーバー：…／…のサーバーを起動しました：…）
   await waitOwn(fake, new RegExp(`にせのサーバー：http://127\\.0\\.0\\.1:${P0}[^0-9]`), FAKE + '/__requests', 'にせのサーバー');
-  await waitOwn(real, new RegExp(`ゆくえのサーバーを起動しました：http://127\\.0\\.0\\.1:${P0 + 1}(?![0-9])`), REAL + '/healthz', '本物のサーバー');
+  await waitOwn(real, new RegExp(`のサーバーを起動しました：http://127\\.0\\.0\\.1:${P0 + 1}(?![0-9])`), REAL + '/healthz', '本物のサーバー');
   const health = await (await fetch(REAL + '/healthz')).json();
   if (health.chat !== false) throw new Error('本物のサーバーにAIの鍵が入っています（この確かめは鍵なしで行います）');
 }

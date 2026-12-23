@@ -21,9 +21,15 @@ import {
   plainCiteName,
   DATA_CREDIT_RULE,
   DATA_CREDITS,
+  DIET_PROCESSED,
+  DIET_TERMS,
   FONT_CREDITS,
   FONT_LICENSE,
+  GRANTS_PROCESSED,
   LAW_SECTION_ID,
+  NEWS_PROCESSED,
+  NEWS_TERMS,
+  PUBLIC_DATA_LICENSE,
   aboutSectionOf,
   failStreak,
   isManual,
@@ -271,7 +277,7 @@ describe('人が読むページと、資料の名前', () => {
   });
 
   it('実際の予算のデータ：どの出典にも人が読める https のページがあり、名前に RSS・API がない', () => {
-    const budget = readJson(repo('data/budget/fy2026.json')) as { sources: { id: string; name: string; url: string }[] };
+    const budget = readJson(repo('data/budget/current.json')) as { sources: { id: string; name: string; url: string }[] };
     expect(budget.sources.length).toBeGreaterThan(0);
     for (const s of budget.sources) {
       expect(humanPage(s.url), s.id).toMatch(/^https:\/\//);
@@ -335,6 +341,32 @@ describe('出典と利用の条件は、リポジトリにある文とデータ�
       expect(c.processed).not.toMatch(/CSV|API|RSS/);
       expect(part).toContain(c.license);
     }
+  });
+
+  it('政策の動き・議案の集め先の利用の条件：名前・情報源・ページは、docs/data-terms.md の表と同じ', () => {
+    const doc = readFileSync(repo('docs/data-terms.md'), 'utf8');
+    // 表の行：| 集め先 | `id`・`id` | 利用の条件のページ | …
+    const rows = [...doc.matchAll(/^\| ([^|]+) \| ((?:`[a-z0-9_-]+`・?)+) \| (\S+) \|/gm)].map(m => ({ name: m[1], ids: [...(m[2] ?? '').matchAll(/`([^`]+)`/g)].map(x => x[1]), url: m[3] }));
+    expect(rows.length).toBeGreaterThan(3);
+    // Jグランツの行は、公開APIの仕様のページ（画面には、Jグランツのサイトへのリンクを出す）
+    expect(rows.filter(r => !r.ids.includes('jgrants'))).toEqual([...NEWS_TERMS, DIET_TERMS].map(t => ({ name: t.name, ids: [...t.ids], url: t.url })));
+    for (const t of [...NEWS_TERMS, DIET_TERMS]) expect(new URL(t.url).protocol).toBe('https:');
+    expect(new Set([...NEWS_TERMS, DIET_TERMS].map(t => t.name)).size).toBe(NEWS_TERMS.length + 1);
+  });
+
+  it('実際の収集の記録：動き・議案・補助金のどの情報源にも、利用の条件が書いてある（足したばかりで、まだ1度も集めていない情報源は、記録にない）', () => {
+    const run = readJson(repo('data/runs/latest.json')) as RunReport;
+    const known = [...NEWS_TERMS, DIET_TERMS].flatMap(t => t.ids);
+    expect(new Set(known).size).toBe(known.length);
+    expect(run.sources.length).toBeGreaterThan(10);
+    expect(run.sources.map(s => s.id).filter(id => id !== 'jgrants' && !known.includes(id))).toEqual([]);
+  });
+
+  it('規約の名前と、加工の説明は、docs/data-terms.md と同じ', () => {
+    const doc = readFileSync(repo('docs/data-terms.md'), 'utf8');
+    expect(DATA_CREDITS.every(c => c.license === PUBLIC_DATA_LICENSE.name)).toBe(true);
+    expect(doc).toContain(`[${PUBLIC_DATA_LICENSE.name}](${PUBLIC_DATA_LICENSE.url})`);
+    for (const s of [NEWS_PROCESSED, DIET_PROCESSED, GRANTS_PROCESSED]) expect(doc, s).toContain(s);
   });
 
   it('書体：名前・著作権の表示・パッケージと版・使う条件は、README の「書体」の表と package-lock.json に記録したもの', () => {

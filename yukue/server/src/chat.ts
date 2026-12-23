@@ -9,6 +9,7 @@ import type {
   BetaToolUseBlock
 } from '@anthropic-ai/sdk/resources/beta/messages/messages';
 import type { ChatErrorCode, ChatEvent, ChatRequest, ChatStop, ChatTurn, ChatUsage } from '../../shared/chat.ts';
+import { SITE_NAME, SITE_TITLE } from '../../shared/site.ts';
 import type { SourceLink } from '../../shared/types.ts';
 import { fallbackParams, isApiError, readUsage, type ModelClient, type ModelStream, type UsageCount } from './anthropic.ts';
 import type { Config } from './config.ts';
@@ -23,7 +24,7 @@ import { inputJsonSchema, TOOL_BY_NAME, TOOLS, type ToolResult } from './tools.t
  */
 
 /** 指示文。毎回まったく同じ文にして、道具の定義とあわせてキャッシュに載せる（日付などの変わるものは入れない） */
-export const SYSTEM_PROMPT = `あなたは「ゆくえ（仮称）」の案内役です。ゆくえは、国のお金の流れ（予算）と、政策・法律・制度・補助金の動きを、ふつうの人が追えるようにする日本語のサービスです。利用者の質問に、道具（tools）で調べたデータだけをもとに答えます。
+export const SYSTEM_PROMPT = `あなたは「${SITE_TITLE}」の案内役です。${SITE_NAME}は、国のお金の流れ（予算）と、政策・法律・制度・補助金の動きを、ふつうの人が追えるようにする日本語のサービスです。利用者の質問に、道具（tools）で調べたデータだけをもとに答えます。
 
 ## 答え方
 - 答えの根拠は、このやりとりの中で道具が返したデータだけです。前から知っていることや推測で、数字・日付・制度の中身を足してはいけません。

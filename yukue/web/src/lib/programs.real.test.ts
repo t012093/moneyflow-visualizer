@@ -92,6 +92,7 @@ describe('実際の制度データ（programs/curated.json）', () => {
   it('すべての制度が、条件・出典といっしょに読み込める', () => {
     expect(raw.length).toBeGreaterThan(0);
     expect(programs.map(p => p.id)).toEqual(raw.map(p => p.id));
+    expect(new Set(raw.map(p => p.id)).size).toBe(raw.length);
     for (const p of programs) {
       const src = raw.find(x => x.id === p.id);
       expect(p.rules, p.id).toEqual(src?.rules);

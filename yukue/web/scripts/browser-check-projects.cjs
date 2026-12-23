@@ -347,7 +347,7 @@ async function pickPayees(index, payees) {
 async function run() {
   const index = await getJson('rs/index.json');
   const payees = await getJson('rs/payees.json');
-  const budget = await getJson('budget/fy2026.json');
+  const budget = await getJson('budget/current.json');
   const picks = await pickProjects(index);
   const payPicks = await pickPayees(index, payees);
   const lite = index.projects.filter(p => p.id);
@@ -1168,7 +1168,7 @@ async function run() {
         const absentBase = ABSENT || BASE;
         const { context: c2, page: p2, errors: e2 } = await newPage(size, scheme, absentBase);
         if (!ABSENT)
-          await c2.route('**/data/rs/**', r => r.fulfill({ status: 200, contentType: 'text/html', body: '<!doctype html><title>ゆくえ</title>' }));
+          await c2.route('**/data/rs/**', r => r.fulfill({ status: 200, contentType: 'text/html', body: '<!doctype html><title>最初のページ</title>' }));
         for (const h of ['projects', 'projects/tab=payees', 'project/000001', 'payee/' + corps[0].id]) {
           await p2.goto(absentBase + '#' + h);
           // ファイルが無い（ページが返ってきた）ときも、見に来た人には「読み込めませんでした」と「もう一度読み込む」（運営の言い方は出さない）

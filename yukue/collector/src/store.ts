@@ -1,6 +1,7 @@
 import { mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative, sep } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
+import { jsonTrouble } from '../../shared/jsonTrouble.ts';
 import type { Briefing, RunReport, SourceStatus, Stage, UpdateItem, UpdatesFile } from '../../shared/types.ts';
 import { KEEP_DAYS, KEEP_DAYS_LOW, KEEP_DAYS_MID, KEEP_DAYS_NOISE, LATEST_LIMIT } from './config.ts';
 import { STOPPED } from './derive/matters.ts';
@@ -12,12 +13,31 @@ import { classifyFor, type ClassifyDef, type KnownFailure } from './sources/rss.
 import type { CollectorState } from './sources/types.ts';
 import { addDays, jstDate, lawName, plainKanji, plainRadical, plainStrings, RADICALS } from './text.ts';
 
+/** 人が書いたファイルが読めないとき。わけは message に（コマンドは、これだけを言って、終了コード1で終わる：cli.ts） */
+export class HandFileError extends Error {}
+
+/** 収集システムが読む、人が書いたファイル：動き（updates/curated.json）と、案件の定義（matters/curated.json） */
+const HAND_FILE = /(?:^|[\\/])(?:updates|matters)[\\/]curated\.json$/;
+
+/**
+ * JSON のファイルを読む。無いとき・読めないときは fallback。
+ * 人が書いたファイル（HAND_FILE）だけは、あるのに読めなければ止める。「無いもの」として続けると、書きまちがい1つで、
+ * 人が書いた動きや案件が、だれも気づかないまま一覧から消える
+ */
 export function readJson<T>(file: string, fallback: T): T {
+  const hand = HAND_FILE.test(file);
+  const say = (why: string) => new HandFileError(`人が書いたファイル ${file} を読めません（${why}）。書きまちがいを直してから、もう一度実行してください。`);
+  let text = '';
+  let value: T;
   try {
-    return JSON.parse(readFileSync(file, 'utf8')) as T;
-  } catch {
+    text = readFileSync(file, 'utf8');
+    value = JSON.parse(text) as T;
+  } catch (e) {
+    if (hand && (e as NodeJS.ErrnoException).code !== 'ENOENT') throw say(e instanceof SyntaxError ? `JSON になっていません：${jsonTrouble(text)}` : String(e));
     return fallback;
   }
+  if (hand && !Array.isArray((value as { items?: unknown } | null)?.items)) throw say('items の並びがありません');
+  return value;
 }
 
 /** 途中で止まっても壊れたファイルを残さないよう、別名で書いてから置き換える。 */

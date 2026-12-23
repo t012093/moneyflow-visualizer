@@ -471,7 +471,7 @@ describe('実際のデータ（yukue/data）で、締切と予定', () => {
     expect(bar.segments).toHaveLength(budget.use.length);
     expect(bar.change?.dir).toBe(budget.fy.exact && budget.fy.exact.oku > budget.fy.exact.okuPrev ? 'up' : bar.change?.dir);
     // 出典：総額と使いみちは流れ図の「出典：」と同じ資料、増減は2つの金額をとった資料（どちらも https）
-    expect(bar.sources.total?.id).toBe('mof-fy2026');
+    expect(bar.sources.total?.id).toBe('mof-budget-page');
     expect(bar.sources.change?.id).toBe(budget.fy.exact?.src);
     expect(bar.sources.change?.id).toBe('mof-yosetsu');
     for (const src of [bar.sources.total, bar.sources.change]) expect(src?.url).toMatch(/^https:\/\//);

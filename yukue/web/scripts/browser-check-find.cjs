@@ -70,6 +70,7 @@ const faces = require('./lib/faces.cjs');
 const cases = require('./lib/cases.cjs');
 // 日付と年度の書き方の決まり（docs/dates.md）を、画面の関数とは別に書いたもの
 const forms = require('./date-forms.cjs');
+const { SITE_NAME } = require('./lib/site.cjs');
 
 const WEB = path.join(__dirname, '..');
 /** YUKUE_URL が無ければ、ビルドして出すところから自分でする */
@@ -742,8 +743,8 @@ async function run() {
         check(where, `ちがうファイルは断り、何も変えない（${name}）`, msg.includes(word) && !msg.includes('JSON') && Object.values(await stored(page)).every(v => v === null) && (await page.locator('#v-me .fd-load.bad').getAttribute('role')) === 'alert', msg);
       };
       // 文字として読めないファイルも、見に来た人のことばで（形式の名前は言わない：bad の中で、JSON の語が無いことも確かめる）
-      await bad('broken.json', '{"app":', 'ゆくえで保存した設定のファイルではありません');
-      await bad('other.json', '{"hello":1}', 'ゆくえで保存した設定のファイルではありません');
+      await bad('broken.json', '{"app":', `${SITE_NAME}で保存した設定のファイルではありません`);
+      await bad('other.json', '{"hello":1}', `${SITE_NAME}で保存した設定のファイルではありません`);
       await bad('newer.json', JSON.stringify({ app: 'yukue', kind: 'settings', version: 99, savedAt: '2026-01-01T00:00:00Z', profile: {}, apps: {}, watch: {} }), 'このサイトより新しい版');
       await page.setInputFiles('#v-me .fd-store input[type="file"]', file);
       await page.waitForSelector('#v-me .fd-load:not(.bad)');

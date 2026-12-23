@@ -11,6 +11,7 @@
     "collect": "node src/cli.ts collect",
     "discover": "node src/cli.ts discover",
     "test": "node --test \"test/*.test.ts\"",
+    "test:collect": "node --test \"test/!(real|hands|docs).test.ts\"",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {

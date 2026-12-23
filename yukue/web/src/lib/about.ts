@@ -349,6 +349,58 @@ export const DATA_CREDITS: readonly DataCredit[] = [
 /** 2つのデータを使うときの決まり（yukue/docs/datasets.md:128） */
 export const DATA_CREDIT_RULE = '画面やデータを使うときは、出典と、加工していることを示してください。';
 
+/* ---------- 政策の動きを集めているサイトの、利用の条件 ---------- */
+
+/** 公共データ利用規約（第1.0版）の本文のページ（デジタル庁）。名前は DATA_CREDITS の license と同じ */
+export const PUBLIC_DATA_LICENSE = { name: '公共データ利用規約（第1.0版）', url: 'https://www.digital.go.jp/resources/open_data/public_data_license_v1.0' } as const;
+
+export interface SiteTerms {
+  /** 収集システムの情報源のID（runs/latest.json の sources）。1つのサイトから、いくつかの情報源を集めていることがある */
+  ids: readonly string[];
+  /** 画面に出す名前（サイトの持ち主） */
+  name: string;
+  /** そのサイトが、利用の条件を書いているページ */
+  url: string;
+}
+
+/**
+ * 公共データ利用規約（第1.0版）を使っている、政策の動きの集め先。名前とページは yukue/docs/data-terms.md の表と同じ
+ * （それぞれのサイトのページを読んで確かめたもの。思い出して書かない。情報源を足したら、ここと文書に足す：どちらも、テストで確かめる）
+ */
+export const NEWS_TERMS: readonly SiteTerms[] = [
+  { ids: ['kantei', 'kakugi'], name: '首相官邸', url: 'https://www.kantei.go.jp/jp/terms.html' },
+  { ids: ['cao'], name: '内閣府', url: 'https://www.cao.go.jp/notice/rule.html' },
+  { ids: ['digital'], name: 'デジタル庁', url: 'https://www.digital.go.jp/copyright-policy' },
+  { ids: ['soumu'], name: '総務省', url: 'https://www.soumu.go.jp/menu_kyotsuu/policy/tyosaku.html' },
+  { ids: ['moj'], name: '法務省', url: 'https://www.moj.go.jp/hisho06_00280.html' },
+  { ids: ['mof'], name: '財務省', url: 'https://www.mof.go.jp/about_mof/notice/index.html' },
+  { ids: ['nta'], name: '国税庁', url: 'https://www.nta.go.jp/chuijiko/copy.htm' },
+  { ids: ['mext'], name: '文部科学省', url: 'https://www.mext.go.jp/b_menu/1351168.htm' },
+  { ids: ['mhlw'], name: '厚生労働省', url: 'https://www.mhlw.go.jp/chosakuken/index.html' },
+  { ids: ['maff'], name: '農林水産省', url: 'https://www.maff.go.jp/j/use/link.html' },
+  { ids: ['mlit', 'mlitpress'], name: '国土交通省', url: 'https://www.mlit.go.jp/link.html' },
+  { ids: ['env'], name: '環境省', url: 'https://www.env.go.jp/mail.html' },
+  { ids: ['mod'], name: '防衛省', url: 'https://www.mod.go.jp/j/info/contents.html' },
+  { ids: ['fsa'], name: '金融庁', url: 'https://www.fsa.go.jp/rules/index.html' },
+  { ids: ['caa'], name: '消費者庁', url: 'https://www.caa.go.jp/terms_of_use/' },
+  { ids: ['cfa'], name: 'こども家庭庁', url: 'https://www.cfa.go.jp/copyright-policy' },
+  { ids: ['jbaudit'], name: '会計検査院', url: 'https://www.jbaudit.go.jp/general/term.html' },
+  { ids: ['pubcomment'], name: 'e-Govパブリック・コメント', url: 'https://public-comment.e-gov.go.jp/contents/terms' }
+];
+
+/** 国会の議案の集め先（衆議院ホームページ）。公共データ利用規約ではなく、自分の決まりを持つ */
+export const DIET_TERMS: SiteTerms = { ids: ['shugiin'], name: '衆議院ホームページ', url: 'https://www.shugiin.go.jp/internet/itdb_annai.nsf/html/statics/link.html' };
+
+/**
+ * 集めたものを、このサイトでどう加工しているか。どれも yukue/docs/data-terms.md と同じ文（テストで確かめる）。
+ * 公共データ利用規約は、編集・加工したことと、だれがしたかを書くように求めている
+ */
+export const NEWS_PROCESSED = '発表の題・日付・リンクを取り込み、種類・分野・段階・要約を付けるなど、加工しています';
+export const DIET_PROCESSED = '法案の名前と審議の経過を読み取り、説明の文は、このサイトで書いています';
+export const GRANTS_PROCESSED = '補助金の名前・上限額・締切などを取り込み、書き方をそろえるなど、加工しています';
+
+/* ---------- 書体 ---------- */
+
 export interface FontCredit {
   name: string;
   /** 書体の LICENSE の1行目の著作権の表示 */

@@ -3,6 +3,7 @@
  * 金額の出し方、横棒、読み込めないときの知らせ方、出典の書き方をそろえる。
  */
 import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode, type Ref, type RefObject } from 'react';
+import { SITE_NAME } from '../content.ts';
 import type { Lazy } from '../data/lazy.ts';
 import { corpRows, projectRows, type CorpRow, type ProjectRow } from '../lib/projects.ts';
 import { yenParts } from '../lib/yen.ts';
@@ -337,7 +338,7 @@ export function RsCredit({ source }: { source: RsIndexFile['source'] }) {
           ）
         </>
       )}
-      。ゆくえで集計し、表示のために加工しています。
+      {`。${SITE_NAME}で集計し、表示のために加工しています。`}
     </p>
   );
 }

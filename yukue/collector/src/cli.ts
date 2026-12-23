@@ -5,10 +5,10 @@ import type { Briefing, JGrant, JGrantsFile, MattersFile, RunReport, SourceStatu
 import { DATASET_HELP, runDatasetCommand, type DatasetFlags } from './commands/datasets.ts';
 import { DERIVE_HELP, runDeriveCommand } from './commands/derive.ts';
 import { politeClient, type CommandFlags } from './commands/shared.ts';
-import { ATTACH_LIMIT, DATA_DIR, ENRICH_LIMIT, MIN_INTERVAL_MS, POINTS_LIMIT, TIMEOUT_MS, USER_AGENT, env } from './config.ts';
+import { ATTACH_LIMIT, DATA_DIR, ENRICH_LIMIT, MIN_INTERVAL_MS, POINTS_LIMIT, SettingError, TIMEOUT_MS, env, userAgent } from './config.ts';
 import { compareModels, pickSamples, renderReport } from './compare.ts';
 import { attachDocs } from './derive/attachments.ts';
-import { loadCuratedMatters, matterChanges, rewordMatters } from './derive/matters.ts';
+import { loadCuratedMatters, matterChanges, rewordMatters, syncCuratedMatters } from './derive/matters.ts';
 import { createClaudeOpenPointWriter } from './derive/openPoints.ts';
 import { PageCache, forgetPages } from './derive/pages.ts';
 import { createPointsClient, writePoints } from './derive/points.ts';
@@ -23,7 +23,7 @@ import { extractList } from './sources/list.ts';
 import { keepOfficialDocs, keepOfficialDocsOf } from './sources/official.ts';
 import { allSources, classifyDefs, knownFailures, officialSitesOf } from './sources/registry.ts';
 import type { CollectorState, Ctx } from './sources/types.ts';
-import { archiveFiles, archiveItems, buildBriefing, byNewest, handsBehind, healthVerdict, itemChanges, plainKanjiFiles, ROUTINE_ONLY_DAYS, routineOnlyStatuses, loadState, mergeReportSources, mergeUpdates, readArchive, readJson, rebuildFromArchive, reclassify, reclassifyArchive, reclassifyBillEvents, reclassifyHiddenBills, saveState, syncCurated, trackHealth, writeArchive, writeJson, type HealthState } from './store.ts';
+import { archiveFiles, archiveItems, buildBriefing, byNewest, HandFileError, handsBehind, healthVerdict, itemChanges, plainKanjiFiles, ROUTINE_ONLY_DAYS, routineOnlyStatuses, loadState, mergeReportSources, mergeUpdates, readArchive, readJson, rebuildFromArchive, reclassify, reclassifyArchive, reclassifyBillEvents, reclassifyHiddenBills, saveState, syncCurated, trackHealth, writeArchive, writeJson, type HealthState } from './store.ts';
 import { jstDate, plainStrings } from './text.ts';
 
 /** ほかのファイルが持つコマンドの説明を、前後の改行の付け方によらず、空行1つで区切って並べる */
@@ -31,7 +31,7 @@ function helpBlocks(...blocks: string[]): string {
   return blocks.map(b => b.replace(/^\n+|\s+$/g, '')).filter(Boolean).map(b => `\n${b}\n`).join('');
 }
 
-const HELP = `ゆくえ 収集システム
+const HELP = `収集システム（yukue/collector）
 
   node src/cli.ts collect [--only id,id] [--dry-run] [--no-enrich]
       各情報源から集めて、yukue/data に書き出す
@@ -51,7 +51,7 @@ const HELP = `ゆくえ 収集システム
       分類の規則を直したあと、通信をせずに、手元の一覧（updates/latest.json）と補助金の一覧（programs/jgrants.json）へ当て直す
       月ごとの保管用ファイル（updates/archive）の項目にも当てる（一覧から外れた項目も、いまの分類にそろえる）
       （collect も、前回までの一覧へ毎回当て直す）
-      人が書いた動き（updates/curated.json）を直したあとも、これで一覧の中の写しへ映す（画面は一覧のほうを読む）
+      人が書いた動き（updates/curated.json）と、案件の定義（matters/curated.json）を直したあとも、これで一覧へ映す（画面は一覧のほうを読む）
       きょうの3件（briefing.json）も、作った日のままで、いまの決まりで選び直す
       人が書いた動きの陰の法案（state/gian.json）にも当て、案件の一覧（matters.json）の説明も、いまの書き方にそろえる
       （議案の記録の経過の出来事と案件の出来事の成立の印は、成立させた議決にだけ付け直す）
@@ -89,6 +89,9 @@ function newClient(state: Ctx['state']): PoliteClient {
 
 async function collect(opts: { only?: string[]; dryRun: boolean; enrich: boolean }): Promise<number> {
   const now = new Date();
+  // 人が書いたファイル（次の行と、下の updates/curated.json）が読めないときは、取りに行く前に、ここで止まる（store.ts の readJson）。
+  // 案件を組み立てる段は最後なので、そこで止まると、集めた分がむだになる
+  loadCuratedMatters(join(DATA_DIR, 'matters/curated.json'));
   const state = loadState(DATA_DIR);
   const http = newClient(state);
   const curated = readJson<UpdatesFile>(join(DATA_DIR, 'updates/curated.json'), { generatedAt: '', items: [] }).items;
@@ -245,7 +248,7 @@ function ciSummary(statuses: SourceStatus[], totals: string, now: Date, routineO
   const okText = (s: SourceStatus) => `${s.unchanged ? '○ 変化なし' : '○'}${routine.has(s.id) ? `（直近${ROUTINE_ONLY_DAYS}日は定例の発表だけ）` : ''}`;
   const rows = statuses.map(s => `| ${cell(s.name)} | ${s.ok ? okText(s) : `× ${cell(s.error ?? '')}`} | ${s.fetched} | ${s.added} | ${(s.ms / 1000).toFixed(1)}秒 |`);
   try {
-    appendFileSync(file, [`### ゆくえ 収集の結果（${jstDate(now)}）`, '', totals, '', '| 情報源 | 結果 | 取得 | 追加 | 時間 |', '|---|---|---:|---:|---:|', ...rows, ''].join('\n'));
+    appendFileSync(file, [`### 収集の結果（${jstDate(now)}）`, '', totals, '', '| 情報源 | 結果 | 取得 | 追加 | 時間 |', '|---|---|---:|---:|---:|', ...rows, ''].join('\n'));
   } catch { /* まとめが書けなくても、収集そのものは続ける */ }
   for (const s of statuses) if (!s.ok) console.log(`::warning title=取得できなかった情報源::${s.name}: ${(s.error ?? '').replace(/\r?\n/g, ' ')}`);
   for (const s of routineOnly) console.log(`::warning title=定例の発表しか届いていない情報源::${s.name}: 直近${ROUTINE_ONLY_DAYS}日に届いたのは、定例の発表（会見・人事など）だけです。発表の場所が変わっていないか、確かめてください。`);
@@ -413,18 +416,34 @@ function reclassifyLatest(dryRun: boolean, check: boolean): number {
   // 議案の記録の経過の出来事の成立の印も、成立させた議決にだけ付け直す（sources/shugiin.ts の billEventsAgain）
   const billEvents = reclassifyBillEvents(DATA_DIR, false);
   for (const id of billEvents.slice(0, 40)) console.log(`  議案の記録（state/gian.json）の経過の出来事の成立の印を、いまの決まりに   ${id}`);
-  // 案件の一覧（matters.json）の説明を、いまの書き方にそろえ、国会の議案の案件の段階の並びと止まった印を、いまの決まりと議案の記録にそろえる
-  // （出来事やまだ決まっていないことは、collect と matters コマンドが組み立てる）。案件ごとに、変わった欄の名前を言う（matterChanges）
+  // 案件の一覧（matters.json）：国会の議案の案件の説明を、いまの書き方に、段階の並びと止まった印を、いまの決まりと議案の記録にそろえる（rewordMatters）。
+  // 人が定義した案件は、いまの定義（matters/curated.json）と一覧の動きから、collect と同じに組み立て直す（syncCuratedMatters。題・金額・次の節目・
+  // まだ決まっていないこと・リンクの直しも、足した案件・消した案件も映す）。書きまちがいで読めない定義が1つでもあるときは、人が定義した案件を
+  // どれも保存したままにして（読めない案件を一覧から外さず、読めた案件だけを書きかえることもしない）、わけを言って、終了コードを1にする。
+  // 定義のファイルが無いときは、組み立て直さない。
+  // 案件ごとに、変わった欄の名前を言う（matterChanges）。AIが書く「まだ決まっていないこと」は、collect が足す
   const mattersFile = join(DATA_DIR, 'matters.json');
   const matters = readJson<MattersFile | null>(mattersFile, null);
-  const reworded = matters ? rewordMatters(matters.items, loadCuratedMatters(join(DATA_DIR, 'matters/curated.json')).defs) : null;
+  const definedFile = join(DATA_DIR, 'matters/curated.json');
+  const defined = loadCuratedMatters(definedFile);
+  for (const e of defined.errors) console.error(`  × 人が定義した案件（matters/curated.json）を読めませんでした: ${e}`);
+  const reworded = matters ? rewordMatters(matters.items, defined.defs).items : [];
+  const synced = matters && existsSync(definedFile) && !defined.errors.length ? syncCuratedMatters(reworded, defined.defs, listed) : null;
   const beforeMatter = new Map((matters?.items ?? []).map(m => [m.id, m] as const));
-  for (const m of reworded?.changed.slice(0, 40) ?? []) {
+  const mattersNow = synced?.items ?? (defined.errors.length ? reworded.map(m => (m.origin === 'bill' ? m : beforeMatter.get(m.id)!)) : reworded);
+  const matterEdits = mattersNow.filter(m => beforeMatter.has(m.id) && beforeMatter.get(m.id) !== m);
+  for (const m of matterEdits.slice(0, 40)) {
     const was = beforeMatter.get(m.id)!;
     const stop = m.stop !== was.stop ? (m.stop ? `（止まった印は「${m.stop}」）` : '（止まった印を外す）') : '';
-    console.log(`  案件の${matterChanges(was, m).join('・')}を、いまの決まりに${stop}   ${m.title.slice(0, 44)}`);
+    console.log(`  案件の${matterChanges(was, m).join('・')}を、いまの${m.origin === 'curated' ? '定義と' : ''}決まりに${stop}   ${m.title.slice(0, 44)}`);
   }
-  if (reworded?.changed.length) console.log(`  案件の一覧（matters.json）で、${reworded.changed.length}件が変わります。`);
+  for (const m of synced?.added ?? []) console.log(`  人が定義した案件（matters/curated.json）を、案件の一覧に足す   ${m.title.slice(0, 44)}`);
+  for (const m of synced?.removed ?? []) console.log(`  人が定義した案件を、案件の一覧から外す（matters/curated.json に無いか、出来事が無い）   ${m.title.slice(0, 44)}`);
+  for (const d of synced?.empty ?? []) console.log(`  △ 人が定義した案件 ${d.id} は、出来事が1つも無いので、案件の一覧に出ません（match に合う動きが無く、events も空です）。`);
+  if (synced?.moved) console.log('  案件の一覧の並びを、collect と同じ並べ方（いちばん新しい出来事の日付の新しい順）にそろえます。');
+  const matterN = matterEdits.length + (synced?.added.length ?? 0) + (synced?.removed.length ?? 0);
+  if (matterN) console.log(`  案件の一覧（matters.json）で、${matterN}件が変わります。`);
+  const mattersDiffer = matterN > 0 || !!synced?.moved;
   // きょうの3件も、いまの決まりで選び直す。作った日のままで選ぶ（当て直しは新しく集めたわけではないので、日付を進めない）。
   // まとめのファイルがあって、選び直すと中身が変わるなら、それも「合っていない」として知らせる
   const now = new Date();
@@ -435,7 +454,7 @@ function reclassifyLatest(dryRun: boolean, check: boolean): number {
   const rebrief = !!prevBriefing && JSON.stringify([briefing.date, briefing.method, briefing.items]) !== JSON.stringify([prevBriefing.date, prevBriefing.method, prevBriefing.items]);
   if (rebrief) console.log('  きょうの3件（briefing.json）が、いまの決まりで選び直すと変わります。');
   const listChanged = r.changed.length + r.removed.length + handN + lifted.length > 0;
-  const differs = listChanged || archived.length > 0 || remarked > 0 || rebrief || hiddenBills.length > 0 || billEvents.length > 0 || !!reworded?.changed.length;
+  const differs = listChanged || archived.length > 0 || remarked > 0 || rebrief || hiddenBills.length > 0 || billEvents.length > 0 || mattersDiffer;
   if (check) {
     // 保存した閣議案件が、ページの欄と印に合っているか（配った資料に段階や「決定」がない。決めた案件は「決定」と書き、その段階）。
     // 規則そのものがまちがっていると、当て直しても同じになるので、規則とは別に確かめる
@@ -446,11 +465,11 @@ function reclassifyLatest(dryRun: boolean, check: boolean): number {
       return 1;
     }
     if (curated) warnHandsBehind(curated.items, bills);
-    if (differs) console.error('  上に挙げたもの（保存した一覧とその並び・保管用ファイル・議案の記録・案件の一覧・補助金の一覧の「採択のあとの手続き」の印・きょうの3件のどれか）が、いまの分類の規則か、人が書いた動き（updates/curated.json）と合っていません（案件の説明は、人が定義した案件 matters/curated.json とも、案件の止まった印は、議案の記録 state/gian.json の審議状況とも比べます）。`node src/cli.ts reclassify` を実行して、結果をコミットしてください。');
-    else console.log(`  保存した一覧と保管用ファイルは、いまの分類の規則と合っています。${curated ? '人が書いた動きの写しも、updates/curated.json と同じです。' : ''}${prevBriefing ? 'きょうの3件も、いまの決まりで選んだものと同じです。' : ''}${matters ? '案件の一覧も、いまの書き方と決まりのとおりです。' : ''}${grants ? '補助金の一覧の「採択のあとの手続き」の印も、いまの決まりのとおりです。' : ''}`);
-    return differs ? 1 : 0;
+    if (differs) console.error('  上に挙げたもの（保存した一覧とその並び・保管用ファイル・議案の記録・案件の一覧・補助金の一覧の「採択のあとの手続き」の印・きょうの3件のどれか）が、いまの分類の規則か、人が書いたもの（updates/curated.json・matters/curated.json）と合っていません（人が定義した案件は、いまの定義 matters/curated.json から組み立て直したものと、案件の止まった印は、議案の記録 state/gian.json の審議状況と比べます）。`node src/cli.ts reclassify` を実行して、結果をコミットしてください。');
+    else console.log(`  保存した一覧と保管用ファイルは、いまの分類の規則と合っています。${curated ? '人が書いた動きの写しも、updates/curated.json と同じです。' : ''}${prevBriefing ? 'きょうの3件も、いまの決まりで選んだものと同じです。' : ''}${!matters || defined.errors.length ? '' : synced ? '案件の一覧も、いまの決まりと matters/curated.json のとおりです。' : '案件の一覧も、いまの決まりのとおりです。'}${grants ? '補助金の一覧の「採択のあとの手続き」の印も、いまの決まりのとおりです。' : ''}`);
+    return differs || defined.errors.length ? 1 : 0;
   }
-  if (dryRun) { console.log('  --dry-run のため、書き出していません。'); return 0; }
+  if (dryRun) { console.log('  --dry-run のため、書き出していません。'); return defined.errors.length ? 1 : 0; }
   if (listChanged) {
     writeJson(file, { generatedAt: latest.generatedAt, items: listed } satisfies UpdatesFile);
     // 保管用ファイルに入るのは、集めた項目だけ（人が書いた動きは curated.json にある）
@@ -460,11 +479,11 @@ function reclassifyLatest(dryRun: boolean, check: boolean): number {
   if (archived.length) reclassifyArchive(DATA_DIR, classifyDefs(), true);
   if (hiddenBills.length) reclassifyHiddenBills(DATA_DIR, classifyDefs(), true);
   if (billEvents.length) reclassifyBillEvents(DATA_DIR, true);
-  // 案件の一覧の作成日時（generatedAt）は進めない（組み立て直したのではなく、説明の書き方をそろえただけ）
-  if (matters && reworded?.changed.length) writeJson(mattersFile, { ...matters, items: reworded.items } satisfies MattersFile);
+  // 案件の一覧の作成日時（generatedAt）は進めない（新しく集めたのではなく、手元の定義と決まりにそろえただけ）
+  if (matters && mattersDiffer) writeJson(mattersFile, { ...matters, items: mattersNow } satisfies MattersFile);
   if (listChanged || rebrief) writeJson(briefingFile, briefing);
   if (grants && remarked) writeJson(grantsFile, { generatedAt: grants.generatedAt, items: marked } satisfies JGrantsFile);
-  return 0;
+  return defined.errors.length ? 1 : 0;
 }
 
 /** 閣議案件のページのURL（保存した項目のリンクから取る。このほかのURLは読みに行かない） */
@@ -482,7 +501,7 @@ async function fillKakugi(dryRun: boolean, from?: string): Promise<number> {
   const all = data.flatMap(d => d?.items ?? []);
   const pages = [...new Set(all.filter(i => i.sourceId === 'kakugi' && !i.section && i.links[0]).map(i => i.links[0].url.split('#')[0]))].sort();
   if (!pages.length) { console.log('  欄を持たない閣議案件の項目はありません。'); return 0; }
-  const http = new PoliteClient({ userAgent: USER_AGENT, minIntervalMs: MIN_INTERVAL_MS, timeoutMs: TIMEOUT_MS, state: {}, retries: 0 });
+  const http = new PoliteClient({ userAgent: userAgent(), minIntervalMs: MIN_INTERVAL_MS, timeoutMs: TIMEOUT_MS, state: {}, retries: 0 });
   let refused = '';
   let filledN = 0;
   let missed = 0;
@@ -619,30 +638,46 @@ const { values, positionals } = parseArgs({
   }
 });
 const flags: CommandFlags & DatasetFlags = { dryRun: values['dry-run'], force: values.force, full: values.full, only: values.only, limit: values.limit, year: values.year, model: values.model, out: values.out, from: values.from, asOf: values['as-of'] };
+
+/** コマンドを1つ動かして、終了コードを返す */
+async function run(command: string, rest: string[]): Promise<number> {
+  if (command === 'collect') return collect({ only: values.only?.split(',').map(s => s.trim()).filter(Boolean), dryRun: values['dry-run'], enrich: !values['no-enrich'] });
+  if (command === 'health') {
+    const max = Number(values['max-failures'] ?? 6);
+    if (!Number.isInteger(max) || max < 1) { console.error('--max-failures は1以上の整数で指定してください。'); return 2; }
+    return checkHealth(max);
+  }
+  if (command === 'reclassify') return reclassifyLatest(values['dry-run'], values.check);
+  if (command === 'rebuild') return rebuildLatest(values['dry-run']);
+  if (command === 'fill-kakugi') return fillKakugi(values['dry-run'], values.from);
+  if (command === 'radicals') return radicals(values['dry-run'], values.check);
+  if (command === 'compare') {
+    const models = (values.models ?? 'claude-haiku-5-5,claude-sonnet-5-5').split(',').map(m => m.trim()).filter(Boolean);
+    const limit = Number(values.limit ?? 10);
+    if (models.length < 1 || !Number.isInteger(limit) || limit < 1 || limit > 50) { console.error('--models はカンマ区切り、--limit は1〜50の整数で指定してください。'); return 2; }
+    return compare(models, limit, values.out ?? 'compare-report.md');
+  }
+  if (command === 'discover') return discover(rest);
+  if (command === 'sources') {
+    for (const s of allSources()) console.log(`${s.id.padEnd(12)} ${s.kind.padEnd(5)} ${s.name}  ${s.url}`);
+    return 0;
+  }
+  const code = (await runDatasetCommand(command, rest, flags)) ?? (await runDeriveCommand(command, rest, flags));
+  if (code === undefined) { console.error(`知らないコマンドです: ${command}\n\n${HELP}`); return 2; }
+  return code;
+}
+
 const [command, ...rest] = positionals;
-let code = 0;
 if (values.help || !command) console.log(HELP);
-else if (command === 'collect') code = await collect({ only: values.only?.split(',').map(s => s.trim()).filter(Boolean), dryRun: values['dry-run'], enrich: !values['no-enrich'] });
-else if (command === 'health') {
-  const max = Number(values['max-failures'] ?? 6);
-  if (!Number.isInteger(max) || max < 1) { console.error('--max-failures は1以上の整数で指定してください。'); code = 2; }
-  else code = checkHealth(max);
-}
-else if (command === 'reclassify') code = reclassifyLatest(values['dry-run'], values.check);
-else if (command === 'rebuild') code = rebuildLatest(values['dry-run']);
-else if (command === 'fill-kakugi') code = await fillKakugi(values['dry-run'], values.from);
-else if (command === 'radicals') code = radicals(values['dry-run'], values.check);
-else if (command === 'compare') {
-  const models = (values.models ?? 'claude-haiku-5-5,claude-sonnet-5-5').split(',').map(m => m.trim()).filter(Boolean);
-  const limit = Number(values.limit ?? 10);
-  if (models.length < 1 || !Number.isInteger(limit) || limit < 1 || limit > 50) { console.error('--models はカンマ区切り、--limit は1〜50の整数で指定してください。'); code = 2; }
-  else code = await compare(models, limit, values.out ?? 'compare-report.md');
-}
-else if (command === 'discover') code = await discover(rest);
-else if (command === 'sources') for (const s of allSources()) console.log(`${s.id.padEnd(12)} ${s.kind.padEnd(5)} ${s.name}  ${s.url}`);
 else {
-  const ext = (await runDatasetCommand(command, rest, flags)) ?? (await runDeriveCommand(command, rest, flags));
-  if (ext === undefined) { console.error(`知らないコマンドです: ${command}\n\n${HELP}`); code = 2; }
-  else code = ext;
+  try {
+    process.exitCode = await run(command, rest);
+  } catch (e) {
+    // 人が書いたファイルと設定の書きまちがいは、プログラムの不具合ではない。どこで止まったかの跡は出さず、わけだけを言う
+    const title = e instanceof HandFileError ? '人が書いたファイルを読めません' : e instanceof SettingError ? '設定を使えません' : '';
+    if (!(e instanceof Error) || !title) throw e;
+    console.error(`  ${e.message}`);
+    if (env('GITHUB_ACTIONS')) console.log(`::error title=${title}::${e.message.replace(/\r?\n/g, ' ')}`);
+    process.exitCode = 1;
+  }
 }
-process.exitCode = code;

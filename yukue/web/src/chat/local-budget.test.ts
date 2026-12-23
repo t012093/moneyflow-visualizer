@@ -9,8 +9,8 @@ import { budgetNamesIn, createLocalProvider, localAnswer } from './local.ts';
 import { screenLabel, suggestions } from './screen.ts';
 import type { ChatContext } from './types.ts';
 
-/* かんたん応答のお金の流れの答えが、実際の予算データ（yukue/data/budget/fy2026.json）のとおりになっているか */
-const file = fileURLToPath(new URL('../../../data/budget/fy2026.json', import.meta.url));
+/* かんたん応答のお金の流れの答えが、実際の予算データ（yukue/data/budget/current.json）のとおりになっているか */
+const file = fileURLToPath(new URL('../../../data/budget/current.json', import.meta.url));
 const real = existsSync(file) ? (JSON.parse(readFileSync(file, 'utf8')) as BudgetFile) : null;
 
 function ctx(): ChatContext {

@@ -181,7 +181,7 @@ describe('かんたん応答（手元の規則で答える）', () => {
     expect(askOn(undated, q0, '2026-12-03').text).toBe('いちばん新しいまとめでは、とくに大きな動きは次の1件です。' + item);
     // どの月・日の見出しも（「1月1日の動き」〜「12月31日の動き」）、実際の予算の名前（内訳・財源・別名）と取りちがえない。
     // 答えの日付は、きょうと年がちがえば年も書く（12月29日のまとめを、年が明けて聞いたとき）
-    const real = JSON.parse(readFileSync(fileURLToPath(new URL('../../../data/budget/fy2026.json', import.meta.url)), 'utf8')) as BudgetFile;
+    const real = JSON.parse(readFileSync(fileURLToPath(new URL('../../../data/budget/current.json', import.meta.url)), 'utf8')) as BudgetFile;
     const m = makeModel({ budget: real, updates: { generatedAt: '2026-11-24T09:00:00.000Z', items: updates }, briefing });
     const asked: string[] = [];
     for (let day = '2026-01-01'; day <= '2026-12-31'; day = addDays(day, 1)) {

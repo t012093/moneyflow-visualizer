@@ -296,7 +296,7 @@ const projectsShown = page =>
   });
 
 async function run() {
-  const budget = await getJson('budget/fy2026.json');
+  const budget = await getJson('budget/current.json');
   const fy = budget.fy;
   const sourceById = new Map(budget.sources.map(s => [s.id, s]));
   const groups = budget.use.filter(u => u.drill && u.drill.items.length);

@@ -6,7 +6,7 @@
  *   ・前年度からの増減：正確な金額（exact の今年度と前年度の当初予算、億円）の差だけで出す。
  *     推移は小数第1位（0.1兆円）に丸めた値なので、2つの差は公表の増減と 0.1兆円ずれることがあり、使わない
  *   ・表の行
- * 数字はどれも、予算のファイル（yukue/data/budget/fy2026.json）にある公表値だけを使う。
+ * 数字はどれも、予算のファイル（yukue/data/budget/current.json）にある公表値だけを使う。
  */
 import type { BudgetFile, BudgetSource, DrillItem, ExactAmount, FlowSource, FlowUse } from '../types.ts';
 import { POOL_ID, parentUseOf, sharedCats, type FlowModel, type FlowNode } from './flowModel.ts';

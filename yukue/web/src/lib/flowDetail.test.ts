@@ -296,8 +296,8 @@ describe('表', () => {
   });
 });
 
-describe('実際のデータ（yukue/data/budget/fy2026.json）の出典', () => {
-  const file = fileURLToPath(new URL('../../../data/budget/fy2026.json', import.meta.url));
+describe('実際のデータ（yukue/data/budget/current.json）の出典', () => {
+  const file = fileURLToPath(new URL('../../../data/budget/current.json', import.meta.url));
   const real = existsSync(file) ? (JSON.parse(readFileSync(file, 'utf8')) as BudgetFile) : null;
 
   it.skipIf(!real)('どの項目にも、資料（https）と資料の中の場所がある', () => {
@@ -343,7 +343,7 @@ describe('実際のデータ（yukue/data/budget/fy2026.json）の出典', () =>
   it.skipIf(!real)('1人あたりの人口の資料と、予算のいまの出典（成立と補正は財務省、第2次補正の指示は首相官邸）', () => {
     const b = real!;
     expect(popSource(b)?.url).toBe('https://www.stat.go.jp/data/jinsui/new.html');
-    expect(lifeSources(b).map(s => s.id)).toEqual(['mof-fy2026', 'mof-hosei1-frame', 'kantei-1124']);
+    expect(lifeSources(b).map(s => s.id)).toEqual(['mof-budget-page', 'mof-hosei1-frame', 'kantei-1124']);
     expect(lifeSources(b).map(s => shortSourceName(s.name))).toEqual([
       '財務省「令和８年度予算」',
       '財務省「令和８年度一般会計補正予算（第１号）フレーム」',
@@ -436,7 +436,7 @@ describe('実際のデータ（yukue/data/budget/fy2026.json）の出典', () =>
     // 出典の文に出てくる資料の名前は、どれも sources にある
     expect(citedSources(fy.capRoot, real!.sources ?? []).map(s => s.id)).toEqual(['mof-gaisan', 'mof-point']);
     expect(citedSources(fy.srcDrill, real!.sources ?? []).map(s => s.id)).toEqual(['mof-yosetsu']);
-    expect(citedSources(fy.srcShort, real!.sources ?? []).map(s => s.id)).toEqual(['mof-fy2026', 'mof-stat19']);
-    expect(citedSources(fy.srcChip, real!.sources ?? []).map(s => s.id)).toEqual(['mof-fy2026']);
+    expect(citedSources(fy.srcShort, real!.sources ?? []).map(s => s.id)).toEqual(['mof-budget-page', 'mof-stat19']);
+    expect(citedSources(fy.srcChip, real!.sources ?? []).map(s => s.id)).toEqual(['mof-budget-page']);
   });
 });

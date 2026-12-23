@@ -272,7 +272,7 @@ async function run() {
     briefing: await getJson('briefing.json').catch(() => null),
     run: await getJson('runs/latest.json').catch(() => null),
     datasets: await getJson('runs/datasets.json').catch(() => null),
-    budget: await getJson('budget/fy2026.json'),
+    budget: await getJson('budget/current.json'),
     rs: await getJson('rs/index.json').catch(() => null),
     payees: await getJson('rs/payees.json').catch(() => null)
   };

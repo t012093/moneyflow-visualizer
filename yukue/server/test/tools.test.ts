@@ -51,6 +51,11 @@ describe('道具の定義', () => {
     );
   });
 
+  test('道具の説明に、年や年度を書かない（年度が変わると、まちがった説明になる。どの年度かは、答えの中の year で渡す）', () => {
+    const YEAR = /(?:令和|平成|Ｒ|R)\s*[0-9０-９元〇一二三四五六七八九十]+|(?:19|20)[0-9]{2}\s*年/;
+    for (const t of TOOLS) assert.doesNotMatch([t.title, t.summary, t.label, t.description, JSON.stringify(inputJsonSchema(t))].join('\n'), YEAR, t.name);
+  });
+
   test('入力の形が合わないときは、例外ではなく失敗を返す', () => {
     const r = TOOL_BY_NAME.get('get_project')!.run({ id: '12' }, ctx(data));
     assert.equal(r.ok, false);
@@ -148,13 +153,13 @@ describe('get_budget_item', () => {
   });
 });
 
-describe('前年度の当初予算からの増減（実際の予算のファイル yukue/data/budget/fy2026.json）', () => {
-  const real = fileURLToPath(new URL('../../data/budget/fy2026.json', import.meta.url));
+describe('前年度の当初予算からの増減（実際の予算のファイル yukue/data/budget/current.json）', () => {
+  const real = fileURLToPath(new URL('../../data/budget/current.json', import.meta.url));
   /** テスト用のデータの予算だけを、実際のファイルにかえて呼ぶ */
   function withReal<T>(fn: (d: ReturnType<typeof store>) => T): T {
     const { dir, cleanup } = tempData();
     try {
-      copyFileSync(real, join(dir, 'budget/fy2026.json'));
+      copyFileSync(real, join(dir, 'budget/current.json'));
       return fn(store(dir));
     } finally {
       cleanup();
@@ -1077,7 +1082,7 @@ describe('入力の上限と、思わぬ失敗', () => {
   test('道具が思わぬ失敗をしたときは、決まった1文だけを返し、くわしいことはログにだけ書く', () => {
     const broken = Object.create(data) as typeof data;
     broken.budget = () => {
-      throw new Error('内部の事情 /srv/yukue/data/budget/fy2026.json');
+      throw new Error('内部の事情 /srv/yukue/data/budget/current.json');
     };
     const lines: string[] = [];
     const r = TOOL_BY_NAME.get('show_flow')!.run({}, { data: broken, today: '2026-12-02', log: l => lines.push(l) });

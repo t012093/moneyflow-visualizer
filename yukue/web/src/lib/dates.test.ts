@@ -316,9 +316,9 @@ describe('2けたの年を書かない', () => {
     for (const s of ['12.05', '2026.12.05', '2026.04', '2027年', '令和8年度', '令和10年']) expect(s).not.toMatch(TWO_DIGIT_YEAR);
   });
 
-  it('お金の流れの段階の線（data/budget/fy2026.json の life。手で書いた日付）は、決まりの短い形（「2025.08」「2025.12.26」「〜2026.04」「2027年」）か、ことば', () => {
+  it('お金の流れの段階の線（data/budget/current.json の life。手で書いた日付）は、決まりの短い形（「2025.08」「2025.12.26」「〜2026.04」「2027年」）か、ことば', () => {
     // 日付は財務省「令和８年度予算」のページ（概算要求 令和7年8月、政府案 令和7年12月26日、成立 令和8年4月7日）と docs/budget-sources.md による
-    const file = JSON.parse(readFileSync(new URL('../../../data/budget/fy2026.json', import.meta.url), 'utf8')) as { life: { k: string; d: string }[] };
+    const file = JSON.parse(readFileSync(new URL('../../../data/budget/current.json', import.meta.url), 'utf8')) as { life: { k: string; d: string }[] };
     expect(file.life.length).toBeGreaterThan(0);
     for (const s of file.life) {
       expect(s.d, s.k).not.toMatch(TWO_DIGIT_YEAR);

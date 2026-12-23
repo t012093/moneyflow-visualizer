@@ -44,6 +44,7 @@ jobs:
         env:
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
           YUKUE_USER_AGENT: ${{ vars.YUKUE_USER_AGENT }}
+          YUKUE_CONTACT_URL: ${{ vars.YUKUE_CONTACT_URL }}
           MODELS: ${{ inputs.models }}
           LIMIT: ${{ inputs.limit }}
         run: node src/cli.ts compare --models "$MODELS" --limit "$LIMIT" --out compare-report.md

@@ -6,6 +6,7 @@
  * 原因は、React が開発者向けの表示（コンソール）に書く。
  */
 import { Component, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { SITE_NAME, SITE_TAG } from '../content.ts';
 import { backupFromSaved, type BackupData } from '../lib/backup.ts';
 import { storage } from '../lib/storage.ts';
 import { wipeSiteKeys } from '../lib/wipe.ts';
@@ -99,8 +100,8 @@ function ShellFailed() {
           {/* サイトの名前は、どの幅でも出す（keep.css。ふだんのナビは、狭い幅で名前をしまう） */}
           <span className="brand shell-failed-brand">
             <Seal />
-            <span className="brand-name">ゆくえ</span>
-            <span className="brand-tag">仮称</span>
+            <span className="brand-name">{SITE_NAME}</span>
+            {SITE_TAG && <span className="brand-tag">{SITE_TAG}</span>}
           </span>
         </div>
       </header>

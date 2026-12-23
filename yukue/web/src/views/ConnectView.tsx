@@ -8,6 +8,7 @@
  */
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { Ic } from '../components/Icons.tsx';
+import { SITE_NAME } from '../content.ts';
 import {
   CONNECT_DOCS,
   CONNECTOR_NAME,
@@ -101,7 +102,7 @@ export function ConnectView() {
         <h1 className="vt cn-h1">
           ほかのAIから、
           <wbr />
-          ゆくえのデータを調べる
+          {`${SITE_NAME}のデータを調べる`}
         </h1>
         <p className="lead">AIのアプリにつなぐと、会話の中でこのサイトのデータを調べてもらえます。</p>
       </header>
@@ -191,14 +192,14 @@ export function ConnectView() {
                 </div>
               </>
             ) : (
-              <p className="cn-none">いまは公開していません。下の「手元のパソコンで動かす」方法なら、ゆくえのソースコードがあれば使えます。</p>
+              <p className="cn-none">{`いまは公開していません。下の「手元のパソコンで動かす」方法なら、${SITE_NAME}のソースコードがあれば使えます。`}</p>
             )}
           </section>
 
           <section className="panel con-card" aria-labelledby="cn-local-h">
             <h2 id="cn-local-h">手元のパソコンで動かす</h2>
             <p className="cn-one">
-              ゆくえのソースコード（リポジトリ）を手元に置き、AIのアプリから起動します。Node.js 22.18 以上が要ります。AIの鍵は要りません。
+              {`${SITE_NAME}のソースコード（リポジトリ）を手元に置き、AIのアプリから起動します。Node.js 22.18 以上が要ります。AIの鍵は要りません。`}
             </p>
             <div className="cn-repo">
               <label htmlFor={repoId}>リポジトリを置いた場所（省略しない形のパス）</label>

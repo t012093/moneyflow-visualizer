@@ -114,7 +114,7 @@ describe('1つのファイルを、決まった時間のうちに読む（fetchJ
 
   it('外から止めたときは、止めたこと（AbortError）をそのまま返す（失敗とは言わない）', async () => {
     const ctl = new AbortController();
-    const p = fetchJsonWithin('budget/fy2026.json', BOOT_LIMITS, ctl.signal, (_u, init) => silent(init));
+    const p = fetchJsonWithin('budget/current.json', BOOT_LIMITS, ctl.signal, (_u, init) => silent(init));
     const r = settle(p, 10);
     ctl.abort();
     const out = await r;

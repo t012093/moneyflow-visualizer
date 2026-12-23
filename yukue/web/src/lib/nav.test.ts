@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { NAV_MAIN, NAV_PROJECTS, NAV_SEARCH, VIEWS } from '../content.ts';
+import { NAV_MAIN, NAV_PROJECTS, NAV_SEARCH, SITE_TITLE, VIEWS } from '../content.ts';
 import { countLabel, docTitle, isTypingTarget, localBoxId, navChain, navCurrent, slashAction } from './nav.ts';
 
 describe('navCurrent', () => {
@@ -58,16 +58,16 @@ describe('countLabel', () => {
 
 describe('docTitle', () => {
   it('ホームはサイトの名前だけ、ほかは画面の名前を前に付ける', () => {
-    expect(docTitle('home')).toBe('ゆくえ（仮称）');
-    expect(docTitle('projects')).toBe('事業と支出先 ・ ゆくえ（仮称）');
-    expect(docTitle('search')).toBe('さがす ・ ゆくえ（仮称）');
+    expect(docTitle('home')).toBe(SITE_TITLE);
+    expect(docTitle('projects')).toBe(`事業と支出先 ・ ${SITE_TITLE}`);
+    expect(docTitle('search')).toBe(`さがす ・ ${SITE_TITLE}`);
   });
 
   it('事業・支出先は、名前が読めたら名前を前に。読めるまでは画面の名前だけ', () => {
-    expect(docTitle('project')).toBe('事業 ・ ゆくえ（仮称）');
-    expect(docTitle('project', null)).toBe('事業 ・ ゆくえ（仮称）');
-    expect(docTitle('project', '  子ども・子育て  支援 ')).toBe('子ども・子育て 支援 ・ 事業 ・ ゆくえ（仮称）');
-    expect(docTitle('payee', '支出先の名前')).toBe('支出先の名前 ・ 支出先 ・ ゆくえ（仮称）');
+    expect(docTitle('project')).toBe(`事業 ・ ${SITE_TITLE}`);
+    expect(docTitle('project', null)).toBe(`事業 ・ ${SITE_TITLE}`);
+    expect(docTitle('project', '  子ども・子育て  支援 ')).toBe(`子ども・子育て 支援 ・ 事業 ・ ${SITE_TITLE}`);
+    expect(docTitle('payee', '支出先の名前')).toBe(`支出先の名前 ・ 支出先 ・ ${SITE_TITLE}`);
   });
 
   it('長い名前は60字で切る', () => {

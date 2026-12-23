@@ -144,7 +144,7 @@ describe('読み込み', () => {
   });
 
   it('ファイルの代わりに HTML が返ってきたときも、読めなかった（failed）として扱う', async () => {
-    serve({ 'catalog/datasets.json': '<!doctype html><title>ゆくえ</title>' });
+    serve({ 'catalog/datasets.json': '<!doctype html><title>最初のページ</title>' });
     await expect(loadCatalog()).rejects.toMatchObject({ kind: 'failed' });
   });
 

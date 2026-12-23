@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { SITE_NAME } from '../content.ts';
 import { CONNECTOR_NAME, CONNECTOR_TOOLS, codeHttpCommand, codeStdioCommand, desktopConfig, installCommand, mcpUrl, REPO_PLACEHOLDER, stdioScript } from '../lib/connector.ts';
 import { ConnectView } from './ConnectView.tsx';
 
@@ -31,7 +32,7 @@ describe('AIとつなぐ：はじめに見せるもの', () => {
   it('道具の数と「読むだけ」を、数で見せる。見出しは「、」のあとでだけ折り返す', () => {
     const html = render();
     expect(textOf(html)).toContain(`道具${serverFile.tools.length}種類読むだけ`);
-    expect(html).toContain('ほかのAIから、<wbr/>ゆくえのデータを調べる');
+    expect(html).toContain(`ほかのAIから、<wbr/>${SITE_NAME}のデータを調べる`);
   });
 
   it('アプリごとの手順は、アプリの名前のついた開閉にたたむ（開いた状態では出さない）', () => {
@@ -68,7 +69,7 @@ describe('AIとつなぐ：公開しているコネクター', () => {
     const t = textOf(render());
     expect(t).toContain('いまは公開していません。');
     // 手元の方法には、ソースコードが要ることも言う（「いまでも使えます」とだけは言わない）
-    expect(t).toContain('ゆくえのソースコードがあれば使えます');
+    expect(t).toContain(`${SITE_NAME}のソースコードがあれば使えます`);
     expect(t).toMatch(/公開の場所なし/);
     expect(t).toMatch(/つなぎ方1通り/);
     expect(t).not.toContain('Add custom connector');

@@ -1,13 +1,18 @@
 /* ---------- このサイトについて（AboutView）。幅の切り替えは、本文の幅（container main）で決める ---------- */
 .about-head{margin-bottom:14px}
 /* 短い文は、ことばの切れ目で折り返す。長い段落は行をそろえたまま、1〜2文字だけの行を作らない */
-.about-lines li,.src-what,.src-meta,.about .kv dd,.about-list li,.about-runs span{word-break:auto-phrase;text-wrap:pretty}
+.about-lines li,.about-sec > p,.src-what,.src-meta,.about .kv dd,.about .credit-docs > p,.about-list li,.about-runs span{word-break:auto-phrase;text-wrap:pretty}
 .about .note-sec > p,.about-fd-b{text-wrap:pretty}
-/* 節の見出しも、ことばの切れ目で折り返し、1文字だけの行を作らない（320px の「…AIが作るもの」） */
+/* 節の見出しと、たたんだ本文の見出しも、ことばの切れ目で折り返し、1文字だけの行を作らない（320px の「…AIが作るもの」、390px の「…足しても合いません」） */
 .about-sec > h2{word-break:auto-phrase;text-wrap:balance}
+.about .about-fd > summary{word-break:auto-phrase;text-wrap:pretty}
 .about-lines{list-style:none;margin:0;padding:0;display:grid;gap:4px;max-width:62ch;color:var(--ink-2)}
 .about-lines li{padding-left:14px;position:relative}
 .about-lines li::before{content:"";position:absolute;left:0;top:.72em;width:6px;height:6px;border-radius:50%;background:var(--line-2)}
+/* 運営する人と連絡先（公開する人が入れたときだけ） */
+.about-op{display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;margin:10px 0 0;color:var(--ink-2)}
+.about-op>span{min-width:0;overflow-wrap:anywhere;word-break:auto-phrase}
+.about-op .srcl{max-width:100%;white-space:normal;overflow-wrap:anywhere}
 
 /* このページの中（節へのリンク） */
 .about-toc{margin:0 0 30px;max-width:940px}
@@ -104,9 +109,11 @@
 .credit-url{white-space:nowrap;font-weight:600}
 .credit-sub{font-size:12.5px;margin-top:2px}
 .about .credit-docs{margin-top:8px}
-.credit-docs > p{margin-top:6px;max-width:64ch}
+.credit-docs > p{margin-top:6px;max-width:64ch;color:var(--ink-2)}
 .credit-docs ul{list-style:none;margin:6px 0 0;padding:0;display:grid;gap:4px}
 .credit-docs .srcl{white-space:normal;overflow-wrap:anywhere}
+/* 政策の動きの集め先の、利用の条件のページ：名前の短いリンクを、横に並べて折り返す */
+.credit-docs .credit-sites{display:flex;flex-wrap:wrap;gap:6px}
 
 /* 一行の見出しと、たたんだ本文の並び（できないこと・プライバシー・申請を本人が行うわけ） */
 .about-folds{list-style:none;margin:0;padding:0;display:grid;gap:6px;max-width:68ch}

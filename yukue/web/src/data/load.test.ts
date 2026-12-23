@@ -119,7 +119,7 @@ describe('読み込んだデータの形を確かめる', () => {
   });
 
   describe('予算：2段（分野と内訳）のファイルと、出典', () => {
-    const file = fileURLToPath(new URL('../../../data/budget/fy2026.json', import.meta.url));
+    const file = fileURLToPath(new URL('../../../data/budget/current.json', import.meta.url));
     const real = existsSync(file) ? (JSON.parse(readFileSync(file, 'utf8')) as Record<string, unknown>) : null;
     const withSources = {
       ...budget,

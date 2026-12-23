@@ -9,7 +9,7 @@ import type { BudgetFile } from '../types.ts';
 import { drillModel, largestItem, POOL_ID, rootModel } from './flowModel.ts';
 import { breakdownPatch, needsReveal, pickAction, pickNote, revealDelta, selectionArg, wholePatch } from './flowNav.ts';
 
-const file = fileURLToPath(new URL('../../../data/budget/fy2026.json', import.meta.url));
+const file = fileURLToPath(new URL('../../../data/budget/current.json', import.meta.url));
 const real = existsSync(file) ? (JSON.parse(readFileSync(file, 'utf8')) as BudgetFile) : null;
 
 /** ブラウザの履歴をまねる：writeHash は積む、replaceHash は今の位置を書きかえる、back は1つ戻って hashchange を起こす */

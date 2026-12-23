@@ -45,7 +45,7 @@
       "where": "11ページ「歳入予算対前年度比較表」の「計」の行（千円）"
     },
     "lifeSrc": [
-      "mof-fy2026",
+      "mof-budget-page",
       "mof-hosei1-frame",
       "kantei-1124"
     ]
@@ -1257,7 +1257,7 @@
       "where": "2ページ（PDFの4枚目）「歳出予算（一般会計）」（防衛省所管の防衛関係費 8兆9,843億円）、10ページ（PDFの12枚目）「防衛関係予算の推移」、17ページ（PDFの19枚目）「研究開発」"
     },
     {
-      "id": "mof-fy2026",
+      "id": "mof-budget-page",
       "name": "財務省「令和８年度予算」（予算の編成・成立・補正・予備費使用の資料の一覧）",
       "url": "https://www.mof.go.jp/policy/budget/budger_workflow/budget/fy2026/index.html",
       "where": "「予算成立」の欄（令和8年4月7日 政府案どおり成立、6月5日 補正予算が政府案どおり成立）。2026年11月26日（日本時間）に取得"

@@ -1,7 +1,7 @@
 /**
  * 「この区分の事業」（components/ProjectsOfCats.tsx）だけを、お金の流れの内訳と同じ大きさの枠に出して確かめるページ。
  * アプリには入らない（scripts/projects-cats.html から、開発サーバーで開く）。scripts/browser-check-projects.cjs が使う。
- *   ?items=s-medical,f-gsdf   出す内訳（予算のデータ budget/fy2026.json の内訳の id。主要経費 cats を持つもの）
+ *   ?items=s-medical,f-gsdf   出す内訳（予算のデータ budget/current.json の内訳の id。主要経費 cats を持つもの）
  *   ?w=320,440,560            枠の幅（px）
  */
 import { StrictMode, useEffect, useState } from 'react';
@@ -20,7 +20,7 @@ function Demo() {
   const [items, setItems] = useState<DrillItem[] | null>(null);
   const [error, setError] = useState('');
   useEffect(() => {
-    fetch(`${import.meta.env.BASE_URL}data/budget/fy2026.json`)
+    fetch(`${import.meta.env.BASE_URL}data/budget/current.json`)
       .then(r => r.json() as Promise<BudgetFile>)
       .then(b => {
         const all = b.use.flatMap(u => u.drill?.items ?? []);

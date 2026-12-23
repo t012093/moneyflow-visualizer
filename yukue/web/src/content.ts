@@ -1,6 +1,7 @@
 /** 画面にそのまま出す決まった文言と選択肢。データ（yukue/data）に入っていないものをここに置く。 */
 import type { Audience, SourceLink, SourceStatus, ThemeId, UpdateType } from './types.ts';
 import type { IconName } from './components/Icons.tsx';
+import { SITE_NAME } from '../../shared/site.ts';
 
 export type ViewId =
   | 'home'
@@ -49,8 +50,8 @@ export const VIEW_NAMES: Record<ViewId, string> = {
   search: 'さがす'
 };
 
-/** サイトの名前（ページの題の最後に付ける） */
-export const SITE_TITLE = 'ゆくえ（仮称）';
+/** サイトの名前と札（決める場所は yukue/shared/site.ts だけ。文の中で名のるときも、ここから取る） */
+export { SITE_NAME, SITE_TAG, SITE_TITLE } from '../../shared/site.ts';
 
 /** ナビの行き先。label は上のナビとヘッダーの名前、tab は下のタブ（スマホ）の短い名前、icon はアイコン */
 export interface NavItem {
@@ -172,7 +173,7 @@ export const FETCH_KIND: Record<SourceStatus['kind'], string> = { rss: '新着�
 
 /** 「このサイトについて」：提出は本人が行う理由 */
 export const LAW_NOTE =
-  '他人の依頼を受け、報酬を得て官公署に出す書類を作ることは、行政書士法で行政書士に限られています。2026年1月施行の改正で「いかなる名目によるかを問わず」と明記されました。雇用関係の助成金（キャリアアップ助成金など）は、社会保険労務士法で社会保険労務士の業務です。総務省の回答例では、利用者が自分の判断で書類を作るための道具なら、作成者は利用者本人とされています。一方、AIが文章の中身まで書くことについての公式の見解は、まだ見当たりません。そのため、ゆくえは本人が自分で書いて自分で出すのを助ける道具にとどめ、送信の代行はしません。';
+  `他人の依頼を受け、報酬を得て官公署に出す書類を作ることは、行政書士法で行政書士に限られています。2026年1月施行の改正で「いかなる名目によるかを問わず」と明記されました。雇用関係の助成金（キャリアアップ助成金など）は、社会保険労務士法で社会保険労務士の業務です。総務省の回答例では、利用者が自分の判断で書類を作るための道具なら、作成者は利用者本人とされています。一方、AIが文章の中身まで書くことについての公式の見解は、まだ見当たりません。そのため、${SITE_NAME}は本人が自分で書いて自分で出すのを助ける道具にとどめ、送信の代行はしません。`;
 
 export const LAW_LINKS: readonly SourceLink[] = [
   { name: '行政書士法（e-Gov）', url: 'https://laws.e-gov.go.jp/law/326AC1000000004' },

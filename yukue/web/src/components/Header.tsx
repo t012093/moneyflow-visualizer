@@ -7,7 +7,7 @@
  * いちばん最初に Tab で止まるのは「本文へ」のリンク（フォーカスしたときだけ見える）。押すと、画面の見出しへフォーカスを移す（アドレスは変えない）。
  */
 import { useEffect, type FormEvent, type MouseEvent } from 'react';
-import { NAV_ABOUT, NAV_MAIN, NAV_ME, NAV_PROJECTS, NAV_SEARCH, type NavItem, type ViewId } from '../content.ts';
+import { NAV_ABOUT, NAV_MAIN, NAV_ME, NAV_PROJECTS, NAV_SEARCH, SITE_NAME, SITE_TAG, type NavItem, type ViewId } from '../content.ts';
 import { plainSearchArg } from '../lib/search/arg.ts';
 import { countLabel, localBoxId, navCurrent, slashAction } from '../lib/nav.ts';
 import { routeHref } from '../state/route.ts';
@@ -152,10 +152,10 @@ export function Header({ view, dock, changes = 0, onToggleDock }: NavProps) {
         本文へ
       </a>
       <div className="hdr-in">
-        <a className="brand" href={routeHref('home')} aria-label="ゆくえ ホーム">
+        <a className="brand" href={routeHref('home')} aria-label={`${SITE_NAME} ホーム`}>
           <Seal />
-          <span className="brand-name">ゆくえ</span>
-          <span className="brand-tag">仮称</span>
+          <span className="brand-name">{SITE_NAME}</span>
+          {SITE_TAG && <span className="brand-tag">{SITE_TAG}</span>}
         </a>
         <nav className="nav" aria-label="メイン">
           {NAV_MAIN.map(n => (

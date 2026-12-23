@@ -403,7 +403,7 @@ const parseBudget: Parser<Budget> = (raw, log) => {
   const o = obj(raw);
   const fy = FyS.safeParse(o?.fy);
   if (!o || !fy.success) {
-    log('budget/fy2026.json：年度の情報（fy）が読めません');
+    log('budget/current.json：年度の情報（fy）が読めません');
     return null;
   }
   const src = each(o.src, FlowSourceS, 'budget の財源', log);
@@ -687,7 +687,7 @@ export class DataStore {
     this.maxShards = o.maxShards ?? 6;
     const f = <T>(rel: string, p: Parser<T>) => new JsonFile(join(this.dir, rel), p, this.opts);
     this.files = {
-      budget: f('budget/fy2026.json', parseBudget),
+      budget: f('budget/current.json', parseBudget),
       updates: f('updates/latest.json', parseUpdates),
       curated: f('programs/curated.json', parseCurated),
       jgrants: f('programs/jgrants.json', parseJGrants),

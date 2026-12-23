@@ -6,7 +6,7 @@
  * 「設定の要約をAIに送る」は、ファイルに入れず、ファイルから読まない。読み込むと、いつもオフ（オンにするのは、その端末で本人が切りかえたときだけ。
  * 前に別の端末で作ったファイルや、人からもらったファイルで、知らないうちにオンにならないように）。前の版のファイルが持つ値は、受け取って読まない。
  */
-import { PREFS } from '../content.ts';
+import { PREFS, SITE_NAME } from '../content.ts';
 import { cleanAppRecords, type AppRecords } from './apply.ts';
 import { isUsableIso, parseYmd } from './dates.ts';
 import { cleanProfile, type Profile } from './profile.ts';
@@ -60,8 +60,8 @@ export type ReadBackup = { ok: true; data: BackupData; savedAt: string } | { ok:
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 const refuse = (message: string): ReadBackup => ({ ok: false, message });
 const KEEP = '何も変えていません。';
-/** ゆくえで保存した設定のファイルではないとき（読めない文字・ほかのファイル） */
-const NOT_BACKUP = `ゆくえで保存した設定のファイルではありません。${KEEP}ゆくえの「ファイルに保存」で作ったファイルをえらんでください。`;
+/** このサイトで保存した設定のファイルではないとき（読めない文字・ほかのファイル） */
+const NOT_BACKUP = `${SITE_NAME}で保存した設定のファイルではありません。${KEEP}${SITE_NAME}の「ファイルに保存」で作ったファイルをえらんでください。`;
 
 /** ウォッチの並びの上限（cleanWatch が残す数）。これより長いファイルは、読み直す前に断る */
 export const WATCH_CAPS = { matters: 200, conds: 50, deadlines: 200, follow: 20 } as const;
@@ -135,7 +135,7 @@ function checkWatch(v: unknown, now: Date): string | null {
  * 読み直しで値が1つでも落ちたり変わったりするファイル（手で書きかえた・こわれた・ほかの版）は、何も変えずに断る
  */
 export function readBackup(text: string, now: Date, opts: ReadOptions = {}): ReadBackup {
-  if (text.length > BACKUP_MAX_BYTES) return refuse('ファイルが大きすぎます。ゆくえで保存したファイルをえらんでください。');
+  if (text.length > BACKUP_MAX_BYTES) return refuse(`ファイルが大きすぎます。${SITE_NAME}で保存したファイルをえらんでください。`);
   let raw: unknown;
   try {
     raw = JSON.parse(text.replace(/^﻿/, ''));

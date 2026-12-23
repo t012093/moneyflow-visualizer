@@ -12,7 +12,7 @@ import { Ic } from '../components/Icons.tsx';
 import { revealElement } from '../components/reveal.ts';
 import { saveBackupFile } from '../components/saveFile.ts';
 import { SaveNote, StaleLine, StaleText, unsavedNames, useStale } from '../components/Unsaved.tsx';
-import { AI_PROFILE_LOCAL, AI_PROFILE_NONE, AI_PROFILE_SWITCH, AIMS, ASTEPS, BFORM, INCOME, INDUSTRY, KIDS, KIND, KOYO, OFORM, PREFS, WORK } from '../content.ts';
+import { AI_PROFILE_LOCAL, AI_PROFILE_NONE, AI_PROFILE_SWITCH, AIMS, ASTEPS, BFORM, INCOME, INDUSTRY, KIDS, KIND, KOYO, OFORM, PREFS, SITE_NAME, WORK } from '../content.ts';
 import { apiBase } from '../lib/api.ts';
 import { applySteps, doneText, stepIn, type AppRecord } from '../lib/apply.ts';
 import { BACKUP_MAX_BYTES, backupSummary, readBackup, type BackupData } from '../lib/backup.ts';
@@ -175,7 +175,7 @@ function StoreCard() {
     e.target.value = '';
     if (!f) return;
     if (f.size > BACKUP_MAX_BYTES) {
-      setLoaded({ ok: false, message: 'ファイルが大きすぎます。ゆくえで保存したファイルをえらんでください。' });
+      setLoaded({ ok: false, message: `ファイルが大きすぎます。${SITE_NAME}で保存したファイルをえらんでください。` });
       setMsg('');
       return;
     }

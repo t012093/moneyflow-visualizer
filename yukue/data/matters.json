@@ -77,145 +77,6 @@
       "updatedAt": "2026-12-15"
     },
     {
-      "id": "gian:san-222-2",
-      "title": "消費税の税率を当分の間の措置として引き下げる等のために講ずべき措置に関する法律案",
-      "type": "tax",
-      "theme": "whole",
-      "steps": [
-        "国会審議",
-        "成立",
-        "施行"
-      ],
-      "cur": 0,
-      "summary": "参議院議員提出の法案です。10月30日に提出、12月14日に参議院で議決不要となりました。いまの状況は「議決不要」です。",
-      "events": [
-        {
-          "date": "2026-10-30",
-          "at": 0,
-          "text": "提出"
-        },
-        {
-          "date": "2026-12-03",
-          "at": 0,
-          "text": "参議院の消費税・支援金法案に関する特別委員会に付託"
-        },
-        {
-          "date": "2026-12-14",
-          "at": 0,
-          "text": "参議院で議決不要"
-        }
-      ],
-      "links": [
-        {
-          "name": "衆議院 議案経過",
-          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE3762.htm"
-        },
-        {
-          "name": "法案の本文",
-          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/honbun/g22206002.htm"
-        }
-      ],
-      "updateIds": [
-        "gian:san-222-2"
-      ],
-      "origin": "bill",
-      "updatedAt": "2026-12-14",
-      "stop": "議決不要"
-    },
-    {
-      "id": "gian:san-222-3",
-      "title": "就業者の租税及び社会保険料による負担の軽減のために講ずべき措置に関する法律案",
-      "type": "tax",
-      "theme": "whole",
-      "steps": [
-        "国会審議",
-        "成立",
-        "施行"
-      ],
-      "cur": 0,
-      "summary": "参議院議員提出の法案です。11月11日に提出、12月14日に参議院で否決されました。いまの状況は「参議院議了」です。",
-      "events": [
-        {
-          "date": "2026-11-11",
-          "at": 0,
-          "text": "提出"
-        },
-        {
-          "date": "2026-12-03",
-          "at": 0,
-          "text": "参議院の消費税・支援金法案に関する特別委員会に付託"
-        },
-        {
-          "date": "2026-12-14",
-          "at": 0,
-          "text": "参議院で否決"
-        }
-      ],
-      "links": [
-        {
-          "name": "衆議院 議案経過",
-          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE377A.htm"
-        },
-        {
-          "name": "法案の本文",
-          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/honbun/g22206003.htm"
-        }
-      ],
-      "updateIds": [
-        "gian:san-222-3"
-      ],
-      "origin": "bill",
-      "updatedAt": "2026-12-14",
-      "stop": "参議院議了"
-    },
-    {
-      "id": "gian:san-222-8",
-      "title": "生活負担軽減給付等の実施等のために講ずべき措置に関する法律案",
-      "type": "law",
-      "theme": "other",
-      "steps": [
-        "国会審議",
-        "成立",
-        "公布",
-        "施行"
-      ],
-      "cur": 0,
-      "summary": "参議院議員提出の法案です。11月24日に提出、12月14日に参議院で否決されました。いまの状況は「参議院議了」です。",
-      "events": [
-        {
-          "date": "2026-11-24",
-          "at": 0,
-          "text": "提出"
-        },
-        {
-          "date": "2026-12-03",
-          "at": 0,
-          "text": "参議院の消費税・支援金法案に関する特別委員会に付託"
-        },
-        {
-          "date": "2026-12-14",
-          "at": 0,
-          "text": "参議院で否決"
-        }
-      ],
-      "links": [
-        {
-          "name": "衆議院 議案経過",
-          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE38EA.htm"
-        },
-        {
-          "name": "法案の本文",
-          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/honbun/g22206008.htm"
-        }
-      ],
-      "updateIds": [
-        "gian:san-222-8"
-      ],
-      "origin": "bill",
-      "updatedAt": "2026-12-14",
-      "stop": "参議院議了"
-    },
-    {
       "id": "gian:kaku-222-17",
       "title": "特定タンカーに係る特定賠償義務履行担保契約等に関する特別措置法の一部を改正する法律",
       "type": "law",
@@ -646,6 +507,145 @@
       "updatedAt": "2026-12-15"
     },
     {
+      "id": "gian:san-222-2",
+      "title": "消費税の税率を当分の間の措置として引き下げる等のために講ずべき措置に関する法律案",
+      "type": "tax",
+      "theme": "whole",
+      "steps": [
+        "国会審議",
+        "成立",
+        "施行"
+      ],
+      "cur": 0,
+      "summary": "参議院議員提出の法案です。10月30日に提出、12月14日に参議院で議決不要となりました。いまの状況は「議決不要」です。",
+      "events": [
+        {
+          "date": "2026-10-30",
+          "at": 0,
+          "text": "提出"
+        },
+        {
+          "date": "2026-12-03",
+          "at": 0,
+          "text": "参議院の消費税・支援金法案に関する特別委員会に付託"
+        },
+        {
+          "date": "2026-12-14",
+          "at": 0,
+          "text": "参議院で議決不要"
+        }
+      ],
+      "links": [
+        {
+          "name": "衆議院 議案経過",
+          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE3762.htm"
+        },
+        {
+          "name": "法案の本文",
+          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/honbun/g22206002.htm"
+        }
+      ],
+      "updateIds": [
+        "gian:san-222-2"
+      ],
+      "origin": "bill",
+      "updatedAt": "2026-12-14",
+      "stop": "議決不要"
+    },
+    {
+      "id": "gian:san-222-3",
+      "title": "就業者の租税及び社会保険料による負担の軽減のために講ずべき措置に関する法律案",
+      "type": "tax",
+      "theme": "whole",
+      "steps": [
+        "国会審議",
+        "成立",
+        "施行"
+      ],
+      "cur": 0,
+      "summary": "参議院議員提出の法案です。11月11日に提出、12月14日に参議院で否決されました。いまの状況は「参議院議了」です。",
+      "events": [
+        {
+          "date": "2026-11-11",
+          "at": 0,
+          "text": "提出"
+        },
+        {
+          "date": "2026-12-03",
+          "at": 0,
+          "text": "参議院の消費税・支援金法案に関する特別委員会に付託"
+        },
+        {
+          "date": "2026-12-14",
+          "at": 0,
+          "text": "参議院で否決"
+        }
+      ],
+      "links": [
+        {
+          "name": "衆議院 議案経過",
+          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE377A.htm"
+        },
+        {
+          "name": "法案の本文",
+          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/honbun/g22206003.htm"
+        }
+      ],
+      "updateIds": [
+        "gian:san-222-3"
+      ],
+      "origin": "bill",
+      "updatedAt": "2026-12-14",
+      "stop": "参議院議了"
+    },
+    {
+      "id": "gian:san-222-8",
+      "title": "生活負担軽減給付等の実施等のために講ずべき措置に関する法律案",
+      "type": "law",
+      "theme": "other",
+      "steps": [
+        "国会審議",
+        "成立",
+        "公布",
+        "施行"
+      ],
+      "cur": 0,
+      "summary": "参議院議員提出の法案です。11月24日に提出、12月14日に参議院で否決されました。いまの状況は「参議院議了」です。",
+      "events": [
+        {
+          "date": "2026-11-24",
+          "at": 0,
+          "text": "提出"
+        },
+        {
+          "date": "2026-12-03",
+          "at": 0,
+          "text": "参議院の消費税・支援金法案に関する特別委員会に付託"
+        },
+        {
+          "date": "2026-12-14",
+          "at": 0,
+          "text": "参議院で否決"
+        }
+      ],
+      "links": [
+        {
+          "name": "衆議院 議案経過",
+          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE38EA.htm"
+        },
+        {
+          "name": "法案の本文",
+          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/honbun/g22206008.htm"
+        }
+      ],
+      "updateIds": [
+        "gian:san-222-8"
+      ],
+      "origin": "bill",
+      "updatedAt": "2026-12-14",
+      "stop": "参議院議了"
+    },
+    {
       "id": "gian:kaku-222-13",
       "title": "独立行政法人エネルギー・金属鉱物資源機構法の一部を改正する法律",
       "type": "law",
@@ -729,6 +729,68 @@
       ],
       "updateIds": [
         "gian:kaku-222-13"
+      ],
+      "origin": "bill",
+      "top": true,
+      "updatedAt": "2026-12-11"
+    },
+    {
+      "id": "gian:shu-222-6",
+      "title": "豪雪地帯対策特別措置法の一部を改正する法律",
+      "type": "law",
+      "theme": "other",
+      "steps": [
+        "国会審議",
+        "成立",
+        "公布",
+        "施行"
+      ],
+      "cur": 1,
+      "summary": "衆議院議員提出の法案です。11月26日に提出、12月1日に衆議院で可決されました。成立した日は、この記録にはまだありません（衆議院の議案経過で確かめられます）。",
+      "events": [
+        {
+          "date": "2026-11-26",
+          "at": 0,
+          "text": "提出"
+        },
+        {
+          "date": "2026-12-01",
+          "at": 0,
+          "text": "衆議院で可決"
+        },
+        {
+          "date": "2026-12-03",
+          "at": 0,
+          "text": "参議院の災害対策及び東日本大震災復興特別委員会に付託"
+        },
+        {
+          "date": "2026-12-11",
+          "at": 1,
+          "text": "閣議で公布を決定",
+          "links": [
+            {
+              "name": "首相官邸 閣議案件",
+              "url": "https://www.kantei.go.jp/jp/kakugi/2026/kakugi-2026121101.html#:~:text=%E8%B1%AA%E9%9B%AA%E5%9C%B0%E5%B8%AF%E5%AF%BE%E7%AD%96%E7%89%B9%E5%88%A5%E6%8E%AA%E7%BD%AE%E6%B3%95%E3%81%AE%E4%B8%80%E9%83%A8%E3%82%92%E6%94%B9%E6%AD%A3%E3%81%99%E3%82%8B%E6%B3%95%E5%BE%8B"
+            }
+          ]
+        }
+      ],
+      "links": [
+        {
+          "name": "衆議院 議案経過",
+          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE386E.htm"
+        },
+        {
+          "name": "法案の本文",
+          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/honbun/g22205006.htm"
+        },
+        {
+          "name": "首相官邸 閣議案件",
+          "url": "https://www.kantei.go.jp/jp/kakugi/2026/kakugi-2026121101.html#:~:text=%E8%B1%AA%E9%9B%AA%E5%9C%B0%E5%B8%AF%E5%AF%BE%E7%AD%96%E7%89%B9%E5%88%A5%E6%8E%AA%E7%BD%AE%E6%B3%95%E3%81%AE%E4%B8%80%E9%83%A8%E3%82%92%E6%94%B9%E6%AD%A3%E3%81%99%E3%82%8B%E6%B3%95%E5%BE%8B"
+        }
+      ],
+      "updateIds": [
+        "gian:shu-222-6"
       ],
       "origin": "bill",
       "top": true,
@@ -829,326 +891,6 @@
       ],
       "origin": "bill",
       "updatedAt": "2026-12-07"
-    },
-    {
-      "id": "gian:san-222-10",
-      "title": "特別児童扶養手当等の支給に関する法律の一部を改正する法律案",
-      "type": "law",
-      "theme": "social",
-      "steps": [
-        "国会審議",
-        "成立",
-        "公布",
-        "施行"
-      ],
-      "cur": 0,
-      "summary": "参議院議員提出の法案です。12月4日に提出されました。いまは参議院で審議中です。",
-      "events": [
-        {
-          "date": "2026-12-04",
-          "at": 0,
-          "text": "提出"
-        }
-      ],
-      "links": [
-        {
-          "name": "衆議院 議案経過",
-          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE3932.htm"
-        }
-      ],
-      "updateIds": [
-        "gian:san-222-10"
-      ],
-      "origin": "bill",
-      "updatedAt": "2026-12-04"
-    },
-    {
-      "id": "gian:san-222-11",
-      "title": "児童扶養手当法の一部を改正する等の法律案",
-      "type": "law",
-      "theme": "social",
-      "steps": [
-        "国会審議",
-        "成立",
-        "公布",
-        "施行"
-      ],
-      "cur": 0,
-      "summary": "参議院議員提出の法案です。12月4日に提出されました。いまは参議院で審議中です。",
-      "events": [
-        {
-          "date": "2026-12-04",
-          "at": 0,
-          "text": "提出"
-        }
-      ],
-      "links": [
-        {
-          "name": "衆議院 議案経過",
-          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE394A.htm"
-        }
-      ],
-      "updateIds": [
-        "gian:san-222-11"
-      ],
-      "origin": "bill",
-      "updatedAt": "2026-12-04"
-    },
-    {
-      "id": "gian:san-222-12",
-      "title": "国籍法の一部を改正する法律案",
-      "type": "law",
-      "theme": "other",
-      "steps": [
-        "国会審議",
-        "成立",
-        "公布",
-        "施行"
-      ],
-      "cur": 0,
-      "summary": "参議院議員提出の法案です。12月4日に提出されました。いまは参議院で審議中です。",
-      "events": [
-        {
-          "date": "2026-12-04",
-          "at": 0,
-          "text": "提出"
-        }
-      ],
-      "links": [
-        {
-          "name": "衆議院 議案経過",
-          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE3962.htm"
-        }
-      ],
-      "updateIds": [
-        "gian:san-222-12"
-      ],
-      "origin": "bill",
-      "updatedAt": "2026-12-04"
-    },
-    {
-      "id": "m:r9-budget",
-      "title": "令和9年度予算",
-      "type": "budget",
-      "theme": "whole",
-      "steps": [
-        "概算要求",
-        "政府案",
-        "国会審議",
-        "成立",
-        "執行",
-        "決算"
-      ],
-      "cur": 0,
-      "amount": "概算要求 143.1兆円",
-      "summary": "来年度（令和9年度）の国の予算です。各府省の概算要求の額が9月4日に公表されました。「予算編成の基本方針」は、12月3日の経済財政諮問会議の答申を受けて、12月4日に閣議決定されました。この方針に沿って、政府案がまとめられます。",
-      "qa": {
-        "what": "来年度の国の事業に使うお金の総額と内訳が決まります。",
-        "who": "来年度の国の事業すべてです。",
-        "when": "政府案を閣議決定する日は未公表です（例年は12月下旬。令和8年度予算は令和7年12月26日でした）。"
-      },
-      "events": [
-        {
-          "date": "2026-07-30",
-          "at": 0,
-          "text": "概算要求の基本的な方針を閣議了解",
-          "links": [
-            {
-              "name": "財務省 令和9年度予算",
-              "url": "https://www.mof.go.jp/policy/budget/budger_workflow/budget/fy2027/index.html"
-            }
-          ]
-        },
-        {
-          "date": "2026-09-04",
-          "at": 0,
-          "text": "各府省の概算要求の額を、財務省が公表",
-          "links": [
-            {
-              "name": "財務省 概算要求",
-              "url": "https://www.mof.go.jp/policy/budget/budger_workflow/budget/fy2027/sy20260904.pdf"
-            }
-          ]
-        },
-        {
-          "date": "2026-11-24",
-          "at": 1,
-          "text": "経済財政諮問会議に「予算編成の基本方針」の原案を提示",
-          "links": [
-            {
-              "name": "経済財政諮問会議",
-              "url": "https://www5.cao.go.jp/keizai-shimon/kaigi/minutes/2026/1124agenda.html"
-            }
-          ]
-        },
-        {
-          "date": "2026-12-03",
-          "at": 1,
-          "text": "経済財政諮問会議が「予算編成の基本方針」を答申",
-          "links": [
-            {
-              "name": "首相官邸 経済財政諮問会議",
-              "url": "https://www.kantei.go.jp/jp/105/actions/202612/03keizai.html"
-            }
-          ]
-        },
-        {
-          "date": "2026-12-04",
-          "at": 1,
-          "text": "「予算編成の基本方針」を閣議決定",
-          "updateId": "curated:fy27",
-          "links": [
-            {
-              "name": "首相官邸 閣議案件",
-              "url": "https://www.kantei.go.jp/jp/kakugi/2026/kakugi-2026120401.html#:~:text=%E4%BB%A4%E5%92%8C%EF%BC%99%E5%B9%B4%E5%BA%A6%E4%BA%88%E7%AE%97%E7%B7%A8%E6%88%90%E3%81%AE%E5%9F%BA%E6%9C%AC%E6%96%B9%E9%87%9D%E3%81%AB%E3%81%A4%E3%81%84%E3%81%A6"
-            }
-          ]
-        }
-      ],
-      "open": [
-        {
-          "q": "予算の総額（どこまでの規模にするか）",
-          "s": "総額",
-          "at": 1,
-          "basis": "said",
-          "quote": "可能となる財政規模を精査し、適切にコントロールする",
-          "due": "政府案の閣議決定のとき",
-          "by": "curated"
-        },
-        {
-          "q": "介護報酬・障害福祉報酬の改定",
-          "s": "報酬改定",
-          "at": 1,
-          "basis": "said",
-          "quote": "令和９年度介護報酬・障害福祉報酬改定の検討を進めてください",
-          "by": "curated"
-        },
-        {
-          "q": "就業者負担軽減支援金の対象となる年収の上限",
-          "s": "支援金",
-          "at": 1,
-          "basis": "said",
-          "quote": "予算編成過程で確定させていただきたい",
-          "due": "予算編成の過程（12月1日の財務相の会見）",
-          "by": "curated"
-        }
-      ],
-      "next": {
-        "at": 1,
-        "when": "例年は12月下旬（令和8年度予算は令和7年12月26日）",
-        "s": "政府案",
-        "what": "政府案の閣議決定"
-      },
-      "links": [
-        {
-          "name": "首相官邸 閣議案件（12月4日）",
-          "url": "https://www.kantei.go.jp/jp/kakugi/2026/kakugi-2026120401.html#:~:text=%E4%BB%A4%E5%92%8C%EF%BC%99%E5%B9%B4%E5%BA%A6%E4%BA%88%E7%AE%97%E7%B7%A8%E6%88%90%E3%81%AE%E5%9F%BA%E6%9C%AC%E6%96%B9%E9%87%9D%E3%81%AB%E3%81%A4%E3%81%84%E3%81%A6"
-        },
-        {
-          "name": "首相官邸 経済財政諮問会議（12月3日）",
-          "url": "https://www.kantei.go.jp/jp/105/actions/202612/03keizai.html"
-        },
-        {
-          "name": "経済財政諮問会議 第18回 会議資料",
-          "url": "https://www5.cao.go.jp/keizai-shimon/kaigi/minutes/2026/1203agenda.html"
-        },
-        {
-          "name": "首相官邸 経済財政諮問会議（11月24日）",
-          "url": "https://www.kantei.go.jp/jp/105/actions/202611/24keizai.html"
-        },
-        {
-          "name": "経済財政諮問会議 第17回 会議資料",
-          "url": "https://www5.cao.go.jp/keizai-shimon/kaigi/minutes/2026/1124agenda.html"
-        },
-        {
-          "name": "財務省 令和9年度予算",
-          "url": "https://www.mof.go.jp/policy/budget/budger_workflow/budget/fy2027/index.html"
-        },
-        {
-          "name": "財務省 概算要求",
-          "url": "https://www.mof.go.jp/policy/budget/budger_workflow/budget/fy2027/sy20260904.pdf"
-        },
-        {
-          "name": "財務大臣 記者会見（12月4日）",
-          "url": "https://www.mof.go.jp/public_relations/conference/my20261204.html"
-        },
-        {
-          "name": "財務大臣 記者会見（12月1日）",
-          "url": "https://www.mof.go.jp/public_relations/conference/my20261201.html"
-        },
-        {
-          "name": "財務省 令和8年度予算（前年の日程）",
-          "url": "https://www.mof.go.jp/policy/budget/budger_workflow/budget/fy2026/index.html"
-        }
-      ],
-      "updateIds": [
-        "curated:fy27"
-      ],
-      "origin": "curated",
-      "top": true,
-      "updatedAt": "2026-12-04"
-    },
-    {
-      "id": "gian:shu-222-6",
-      "title": "豪雪地帯対策特別措置法の一部を改正する法律",
-      "type": "law",
-      "theme": "other",
-      "steps": [
-        "国会審議",
-        "成立",
-        "公布",
-        "施行"
-      ],
-      "cur": 1,
-      "summary": "衆議院議員提出の法案です。11月26日に提出、12月1日に衆議院で可決されました。成立した日は、この記録にはまだありません（衆議院の議案経過で確かめられます）。",
-      "events": [
-        {
-          "date": "2026-11-26",
-          "at": 0,
-          "text": "提出"
-        },
-        {
-          "date": "2026-12-01",
-          "at": 0,
-          "text": "衆議院で可決"
-        },
-        {
-          "date": "2026-12-03",
-          "at": 0,
-          "text": "参議院の災害対策及び東日本大震災復興特別委員会に付託"
-        },
-        {
-          "date": "2026-12-11",
-          "at": 1,
-          "text": "閣議で公布を決定",
-          "links": [
-            {
-              "name": "首相官邸 閣議案件",
-              "url": "https://www.kantei.go.jp/jp/kakugi/2026/kakugi-2026121101.html#:~:text=%E8%B1%AA%E9%9B%AA%E5%9C%B0%E5%B8%AF%E5%AF%BE%E7%AD%96%E7%89%B9%E5%88%A5%E6%8E%AA%E7%BD%AE%E6%B3%95%E3%81%AE%E4%B8%80%E9%83%A8%E3%82%92%E6%94%B9%E6%AD%A3%E3%81%99%E3%82%8B%E6%B3%95%E5%BE%8B"
-            }
-          ]
-        }
-      ],
-      "links": [
-        {
-          "name": "衆議院 議案経過",
-          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE386E.htm"
-        },
-        {
-          "name": "法案の本文",
-          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/honbun/g22205006.htm"
-        },
-        {
-          "name": "首相官邸 閣議案件",
-          "url": "https://www.kantei.go.jp/jp/kakugi/2026/kakugi-2026121101.html#:~:text=%E8%B1%AA%E9%9B%AA%E5%9C%B0%E5%B8%AF%E5%AF%BE%E7%AD%96%E7%89%B9%E5%88%A5%E6%8E%AA%E7%BD%AE%E6%B3%95%E3%81%AE%E4%B8%80%E9%83%A8%E3%82%92%E6%94%B9%E6%AD%A3%E3%81%99%E3%82%8B%E6%B3%95%E5%BE%8B"
-        }
-      ],
-      "updateIds": [
-        "gian:shu-222-6"
-      ],
-      "origin": "bill",
-      "top": true,
-      "updatedAt": "2026-12-11"
     },
     {
       "id": "gian:kaku-222-11",
@@ -1414,6 +1156,264 @@
         "gian:kaku-222-15"
       ],
       "origin": "bill",
+      "top": true,
+      "updatedAt": "2026-12-04"
+    },
+    {
+      "id": "gian:san-222-10",
+      "title": "特別児童扶養手当等の支給に関する法律の一部を改正する法律案",
+      "type": "law",
+      "theme": "social",
+      "steps": [
+        "国会審議",
+        "成立",
+        "公布",
+        "施行"
+      ],
+      "cur": 0,
+      "summary": "参議院議員提出の法案です。12月4日に提出されました。いまは参議院で審議中です。",
+      "events": [
+        {
+          "date": "2026-12-04",
+          "at": 0,
+          "text": "提出"
+        }
+      ],
+      "links": [
+        {
+          "name": "衆議院 議案経過",
+          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE3932.htm"
+        }
+      ],
+      "updateIds": [
+        "gian:san-222-10"
+      ],
+      "origin": "bill",
+      "updatedAt": "2026-12-04"
+    },
+    {
+      "id": "gian:san-222-11",
+      "title": "児童扶養手当法の一部を改正する等の法律案",
+      "type": "law",
+      "theme": "social",
+      "steps": [
+        "国会審議",
+        "成立",
+        "公布",
+        "施行"
+      ],
+      "cur": 0,
+      "summary": "参議院議員提出の法案です。12月4日に提出されました。いまは参議院で審議中です。",
+      "events": [
+        {
+          "date": "2026-12-04",
+          "at": 0,
+          "text": "提出"
+        }
+      ],
+      "links": [
+        {
+          "name": "衆議院 議案経過",
+          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE394A.htm"
+        }
+      ],
+      "updateIds": [
+        "gian:san-222-11"
+      ],
+      "origin": "bill",
+      "updatedAt": "2026-12-04"
+    },
+    {
+      "id": "gian:san-222-12",
+      "title": "国籍法の一部を改正する法律案",
+      "type": "law",
+      "theme": "other",
+      "steps": [
+        "国会審議",
+        "成立",
+        "公布",
+        "施行"
+      ],
+      "cur": 0,
+      "summary": "参議院議員提出の法案です。12月4日に提出されました。いまは参議院で審議中です。",
+      "events": [
+        {
+          "date": "2026-12-04",
+          "at": 0,
+          "text": "提出"
+        }
+      ],
+      "links": [
+        {
+          "name": "衆議院 議案経過",
+          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE3962.htm"
+        }
+      ],
+      "updateIds": [
+        "gian:san-222-12"
+      ],
+      "origin": "bill",
+      "updatedAt": "2026-12-04"
+    },
+    {
+      "id": "m:r9-budget",
+      "title": "令和9年度予算",
+      "type": "budget",
+      "theme": "whole",
+      "steps": [
+        "概算要求",
+        "政府案",
+        "国会審議",
+        "成立",
+        "執行",
+        "決算"
+      ],
+      "cur": 0,
+      "amount": "概算要求 143.1兆円",
+      "summary": "来年度（令和9年度）の国の予算です。各府省の概算要求の額が9月4日に公表されました。「予算編成の基本方針」は、12月3日の経済財政諮問会議の答申を受けて、12月4日に閣議決定されました。この方針に沿って、政府案がまとめられます。",
+      "qa": {
+        "what": "来年度の国の事業に使うお金の総額と内訳が決まります。",
+        "who": "来年度の国の事業すべてです。",
+        "when": "政府案を閣議決定する日は未公表です（例年は12月下旬。令和8年度予算は令和7年12月26日でした）。"
+      },
+      "events": [
+        {
+          "date": "2026-07-30",
+          "at": 0,
+          "text": "概算要求の基本的な方針を閣議了解",
+          "links": [
+            {
+              "name": "財務省 令和9年度予算",
+              "url": "https://www.mof.go.jp/policy/budget/budger_workflow/budget/fy2027/index.html"
+            }
+          ]
+        },
+        {
+          "date": "2026-09-04",
+          "at": 0,
+          "text": "各府省の概算要求の額を、財務省が公表",
+          "links": [
+            {
+              "name": "財務省 概算要求",
+              "url": "https://www.mof.go.jp/policy/budget/budger_workflow/budget/fy2027/sy20260904.pdf"
+            }
+          ]
+        },
+        {
+          "date": "2026-11-24",
+          "at": 1,
+          "text": "経済財政諮問会議に「予算編成の基本方針」の原案を提示",
+          "links": [
+            {
+              "name": "経済財政諮問会議",
+              "url": "https://www5.cao.go.jp/keizai-shimon/kaigi/minutes/2026/1124agenda.html"
+            }
+          ]
+        },
+        {
+          "date": "2026-12-03",
+          "at": 1,
+          "text": "経済財政諮問会議が「予算編成の基本方針」を答申",
+          "links": [
+            {
+              "name": "首相官邸 経済財政諮問会議",
+              "url": "https://www.kantei.go.jp/jp/105/actions/202612/03keizai.html"
+            }
+          ]
+        },
+        {
+          "date": "2026-12-04",
+          "at": 1,
+          "text": "「予算編成の基本方針」を閣議決定",
+          "updateId": "curated:fy27",
+          "links": [
+            {
+              "name": "首相官邸 閣議案件",
+              "url": "https://www.kantei.go.jp/jp/kakugi/2026/kakugi-2026120401.html#:~:text=%E4%BB%A4%E5%92%8C%EF%BC%99%E5%B9%B4%E5%BA%A6%E4%BA%88%E7%AE%97%E7%B7%A8%E6%88%90%E3%81%AE%E5%9F%BA%E6%9C%AC%E6%96%B9%E9%87%9D%E3%81%AB%E3%81%A4%E3%81%84%E3%81%A6"
+            }
+          ]
+        }
+      ],
+      "open": [
+        {
+          "q": "予算の総額（どこまでの規模にするか）",
+          "s": "総額",
+          "at": 1,
+          "basis": "said",
+          "quote": "可能となる財政規模を精査し、適切にコントロールする",
+          "due": "政府案の閣議決定のとき",
+          "by": "curated"
+        },
+        {
+          "q": "介護報酬・障害福祉報酬の改定",
+          "s": "報酬改定",
+          "at": 1,
+          "basis": "said",
+          "quote": "令和９年度介護報酬・障害福祉報酬改定の検討を進めてください",
+          "by": "curated"
+        },
+        {
+          "q": "就業者負担軽減支援金の対象となる年収の上限",
+          "s": "支援金",
+          "at": 1,
+          "basis": "said",
+          "quote": "予算編成過程で確定させていただきたい",
+          "due": "予算編成の過程（12月1日の財務相の会見）",
+          "by": "curated"
+        }
+      ],
+      "next": {
+        "at": 1,
+        "when": "例年は12月下旬（令和8年度予算は令和7年12月26日）",
+        "s": "政府案",
+        "what": "政府案の閣議決定"
+      },
+      "links": [
+        {
+          "name": "首相官邸 閣議案件（12月4日）",
+          "url": "https://www.kantei.go.jp/jp/kakugi/2026/kakugi-2026120401.html#:~:text=%E4%BB%A4%E5%92%8C%EF%BC%99%E5%B9%B4%E5%BA%A6%E4%BA%88%E7%AE%97%E7%B7%A8%E6%88%90%E3%81%AE%E5%9F%BA%E6%9C%AC%E6%96%B9%E9%87%9D%E3%81%AB%E3%81%A4%E3%81%84%E3%81%A6"
+        },
+        {
+          "name": "首相官邸 経済財政諮問会議（12月3日）",
+          "url": "https://www.kantei.go.jp/jp/105/actions/202612/03keizai.html"
+        },
+        {
+          "name": "経済財政諮問会議 第18回 会議資料",
+          "url": "https://www5.cao.go.jp/keizai-shimon/kaigi/minutes/2026/1203agenda.html"
+        },
+        {
+          "name": "首相官邸 経済財政諮問会議（11月24日）",
+          "url": "https://www.kantei.go.jp/jp/105/actions/202611/24keizai.html"
+        },
+        {
+          "name": "経済財政諮問会議 第17回 会議資料",
+          "url": "https://www5.cao.go.jp/keizai-shimon/kaigi/minutes/2026/1124agenda.html"
+        },
+        {
+          "name": "財務省 令和9年度予算",
+          "url": "https://www.mof.go.jp/policy/budget/budger_workflow/budget/fy2027/index.html"
+        },
+        {
+          "name": "財務省 概算要求",
+          "url": "https://www.mof.go.jp/policy/budget/budger_workflow/budget/fy2027/sy20260904.pdf"
+        },
+        {
+          "name": "財務大臣 記者会見（12月4日）",
+          "url": "https://www.mof.go.jp/public_relations/conference/my20261204.html"
+        },
+        {
+          "name": "財務大臣 記者会見（12月1日）",
+          "url": "https://www.mof.go.jp/public_relations/conference/my20261201.html"
+        },
+        {
+          "name": "財務省 令和8年度予算（前年の日程）",
+          "url": "https://www.mof.go.jp/policy/budget/budger_workflow/budget/fy2026/index.html"
+        }
+      ],
+      "updateIds": [
+        "curated:fy27"
+      ],
+      "origin": "curated",
       "top": true,
       "updatedAt": "2026-12-04"
     },

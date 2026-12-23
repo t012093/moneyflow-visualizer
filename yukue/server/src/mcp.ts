@@ -1,4 +1,5 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
+import { SITE_NAME, SITE_TITLE } from '../../shared/site.ts';
 import type { DataStore } from './data.ts';
 import { todayJst } from './text.ts';
 import { MCP_TOOLS } from './tools.ts';
@@ -8,7 +9,7 @@ import { MCP_TOOLS } from './tools.ts';
  * 標準入出力（mcp-stdio.ts）と HTTP（http.ts の POST /mcp）の両方で使う。
  */
 
-export const MCP_INSTRUCTIONS = `ゆくえ（仮称）のデータを調べる道具です。日本の国の一般会計予算（財源と使いみち）、各府省・国会・首相官邸の発表から集めた政策の動き、主な制度とJグランツに載っている補助金（締切を過ぎたものは除く）、法案や予算編成などの案件の経過、行政事業レビューの事業ごとの予算・執行・支出先、e-Govデータポータルのデータの目録、これからの予定を返します。
+export const MCP_INSTRUCTIONS = `${SITE_TITLE}のデータを調べる道具です。日本の国の一般会計予算（財源と使いみち）、各府省・国会・首相官邸の発表から集めた政策の動き、主な制度とJグランツに載っている補助金（締切を過ぎたものは除く）、法案や予算編成などの案件の経過、行政事業レビューの事業ごとの予算・執行・支出先、e-Govデータポータルのデータの目録、これからの予定を返します。
 - どの道具を使えばよいか分からないときは、まず search を使ってください。
 - 予算の金額は兆円、行政事業レビューの金額は円です。結果の text は表示用に丸めた値です。
 - 結果の sources は、もとにした公式のページです。答えには出典として添えてください。dataNote や caveats や notes に注意が書かれていたら、それも伝えてください。
@@ -20,7 +21,7 @@ export const MCP_INSTRUCTIONS = `ゆくえ（仮称）のデータを調べる�
 export const MCP_SERVER_NAME = 'yukue';
 
 export function buildMcpServer(data: DataStore, now: () => Date = () => new Date()): McpServer {
-  const server = new McpServer({ name: MCP_SERVER_NAME, title: 'ゆくえ（国のお金と政策の動き）', version: '0.1.0' }, { instructions: MCP_INSTRUCTIONS });
+  const server = new McpServer({ name: MCP_SERVER_NAME, title: `${SITE_NAME}（国のお金と政策の動き）`, version: '0.1.0' }, { instructions: MCP_INSTRUCTIONS });
   for (const t of MCP_TOOLS) {
     server.registerTool(
       t.name,

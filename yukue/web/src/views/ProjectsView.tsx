@@ -13,7 +13,7 @@ import { LongWaitNote, bigDataWait } from '../components/LongWait.tsx';
 import { ACCOUNT_COLOR, Bar, LazyFailure, RsCredit, SecHead, TERMS, Term, Yen, corpsOf, rowsOf, useLazyHeld } from '../components/RsBits.tsx';
 import { NoResults } from '../components/States.tsx';
 import { focusAdded, say } from '../components/viewFocus.ts';
-import { PAGE_SIZE } from '../content.ts';
+import { PAGE_SIZE, SITE_NAME } from '../content.ts';
 import { loadRsIndex, loadRsPayees, useLazy } from '../data/lazy.ts';
 import {
   SORTS,
@@ -839,7 +839,7 @@ function AboutData({ index }: { index: RsIndexFile }) {
           )}
           {date ? `。元のファイルは${date}の版です。` : '。'}
           {index.source.license && `利用の条件：${index.source.license}。`}
-          ゆくえで、事業ごと・府省ごと・主要経費ごと・法人ごとに集計し、文を切り詰めるなど、表示のために加工しています。
+          {`${SITE_NAME}で、事業ごと・府省ごと・主要経費ごと・法人ごとに集計し、文を切り詰めるなど、表示のために加工しています。`}
         </li>
       </ul>
     </details>

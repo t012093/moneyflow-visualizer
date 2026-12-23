@@ -776,8 +776,8 @@ describe('流れ図の部品', () => {
   });
 });
 
-describe('実際のデータ（yukue/data/budget/fy2026.json）', () => {
-  const file = fileURLToPath(new URL('../../../data/budget/fy2026.json', import.meta.url));
+describe('実際のデータ（yukue/data/budget/current.json）', () => {
+  const file = fileURLToPath(new URL('../../../data/budget/current.json', import.meta.url));
   const real = existsSync(file) ? (JSON.parse(readFileSync(file, 'utf8')) as BudgetFile) : null;
 
   it.skipIf(!real)('全体の図：幅 1000px と 300px でラベルが重ならず、金額と形が合う', () => {

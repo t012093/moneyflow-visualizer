@@ -7,6 +7,7 @@
  * 手元で動かす手順は yukue/docs/server.md の「Claude から使う」と同じ。
  */
 import file from '../../../server/connector-tools.json';
+import { connectorOf } from './siteSettings.ts';
 
 export interface ConnectorTool {
   /** 道具の名前（AIのアプリに出る英語の名前） */
@@ -23,24 +24,8 @@ export const CONNECTOR_NAME: string = file.server;
 /** コネクターの道具（サーバーの定義の順） */
 export const CONNECTOR_TOOLS: readonly ConnectorTool[] = file.tools;
 
-/**
- * 公開しているコネクターの場所。https の URL だけを受け付ける（手元で試すときの localhost だけは http でもよい）。
- * 入れていない・URL として読めないときは null。
- */
-export function mcpUrl(raw: string | undefined = import.meta.env.VITE_YUKUE_MCP_URL as string | undefined): string | null {
-  const text = (raw ?? '').trim();
-  if (!text) return null;
-  let url: URL;
-  try {
-    url = new URL(text);
-  } catch {
-    return null;
-  }
-  const local = url.hostname === 'localhost' || url.hostname === '127.0.0.1' || url.hostname === '[::1]';
-  if (url.protocol !== 'https:' && !(url.protocol === 'http:' && local)) return null;
-  if (url.username || url.password || url.hash) return null;
-  return url.href;
-}
+/** 公開しているコネクターの場所（決まりは lib/siteSettings.ts の connectorOf）。入れていない・使えないときは null */
+export const mcpUrl = (raw: string | undefined = import.meta.env.VITE_YUKUE_MCP_URL as string | undefined): string | null => connectorOf(raw);
 
 /** リポジトリの場所がまだ入っていないときに、パスの中に出す言い方 */
 export const REPO_PLACEHOLDER = '/（リポジトリを置いた場所）';

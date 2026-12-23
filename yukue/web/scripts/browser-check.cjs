@@ -21,7 +21,8 @@
  *     文字のナビが出る幅（920〜1920px）では、ウォッチの数字を画面のふだんの道すじで「99+」にして（その日のデータにかかわらず）、
  *     どの項目が太字でも、ナビと右側のあいだに、すき間のほか 16px 以上の余裕がある（ヘッダーの余裕）
  *   ・画面が壊れたときの表示（ほかの画面へ移れる）、キーボードで進んだ欄が下のタブにも上のヘッダーにも隠れない
- *   ・このサイトについて：情報源の数と記録（ホームと同じ文）、出典と利用の条件、たたんだ長い文、節へのリンク（#about/<節>。たたんだ本文を開く）、
+ *   ・このサイトについて：国や府省の公式のサイトではないこと、情報源の数と記録（ホームと同じ文）、出典と利用の条件（府省などのサイトごとの条件のページは、
+ *     たたんだ中に、見出しの数だけ。加工していること）、たたんだ長い文、節へのリンク（#about/<節>。たたんだ本文を開く）、
  *     ファイルの名前・応答の番号・英語の略語を見せない。読めなかったデータは、ふつうの名前で
  *   ・さがす：「もっと見る」のあとで1件を開き、「戻る」で戻ると、広げた行と位置のまま
  *   ・流れ図：2段の内訳（分野と内訳）に進める／説明の欄の順と出典のリンク／事業の一覧（主要経費のある内訳だけ）／えらんだ項目とアドレス・戻る／単位と表の切り替え／強調
@@ -67,6 +68,7 @@ const faces = require('./lib/faces.cjs');
 const cases = require('./lib/cases.cjs');
 /** 日付の書き方の決まり（docs/dates.md）を、このスクリプトの側で別に書いたもの */
 const forms = require('./date-forms.cjs');
+const { SITE_NAME, SITE_TITLE } = require('./lib/site.cjs');
 
 const BASE = process.env.YUKUE_URL || 'http://127.0.0.1:4173/';
 const SHOTS = process.env.YUKUE_SHOTS || '';
@@ -77,7 +79,7 @@ const SHOTS = process.env.YUKUE_SHOTS || '';
 const CHROMIUM_ARGS = (process.env.YUKUE_CHROMIUM_ARGS || '').split(/\s+/).filter(Boolean);
 const VIEWS = ['home', 'flow', 'projects', 'search', 'updates', 'find', 'watch', 'me', 'apply', 'connect', 'about'];
 /** ページの題（lib/nav.ts の docTitle と同じ形） */
-const SITE = 'ゆくえ（仮称）';
+const SITE = SITE_TITLE;
 const VIEW_TITLES = {
   home: SITE,
   flow: 'お金の流れ ・ ' + SITE,
@@ -580,7 +582,7 @@ async function getJson(file) {
 
 async function run() {
   const data = {
-    budget: await getJson('budget/fy2026.json'),
+    budget: await getJson('budget/current.json'),
     updates: await getJson('updates/latest.json'),
     programs: await getJson('programs/curated.json'),
     briefing: await getJson('briefing.json').catch(() => null),
@@ -981,8 +983,8 @@ async function run() {
       // 出典は1回で：お金の帯は財務省の資料、事業と支出先は行政事業レビュー、補助金はJグランツ
       const moneySrc = await page.locator('#v-home .hm-src a').evaluateAll(as => as.map(a => [a.getAttribute('href'), a.target]));
       const srcUrl = id => ((data.budget.sources || []).find(x => x.id === id) || {}).url;
-      const wantMoney = [srcUrl('mof-fy2026')];
-      if (ex && ex.src && ex.src !== 'mof-fy2026' && srcUrl(ex.src)) wantMoney.push(srcUrl(ex.src));
+      const wantMoney = [srcUrl('mof-budget-page')];
+      if (ex && ex.src && ex.src !== 'mof-budget-page' && srcUrl(ex.src)) wantMoney.push(srcUrl(ex.src));
       check(where, 'ホーム：お金の帯の出典（財務省の資料、新しいタブで）', JSON.stringify(moneySrc.map(x => x[0])) === JSON.stringify(wantMoney) && moneySrc.every(x => x[1] === '_blank'), { moneySrc, wantMoney });
       const figSrc = await page.locator('#v-home .fig-card .fig-acts a[target="_blank"]').evaluateAll(as => as.map(a => a.getAttribute('href')));
       check(where, 'ホーム：事業の数と補助金の数の出典', JSON.stringify(figSrc) === JSON.stringify(['https://rssystem.go.jp', 'https://www.jgrants-portal.go.jp/']), figSrc);
@@ -2353,7 +2355,7 @@ async function run() {
       check(where, 'すべて消したあとは、設定もウォッチもない', wiped.profile === null && wiped.watch === null, wiped);
       await page.setInputFiles('#v-me .fd-store input[type="file"]', { name: 'other.json', mimeType: 'application/json', buffer: Buffer.from('{"hello":1}') });
       await page.waitForSelector('#v-me .fd-load.bad');
-      check(where, 'ちがうファイルは断り、何も変えない', (await text('#v-me .fd-load.bad')).includes('ゆくえで保存した設定のファイルではありません') && (await stored()).profile === null, await text('#v-me .fd-load.bad'));
+      check(where, 'ちがうファイルは断り、何も変えない', (await text('#v-me .fd-load.bad')).includes(`${SITE_NAME}で保存した設定のファイルではありません`) && (await stored()).profile === null, await text('#v-me .fd-load.bad'));
       await page.setInputFiles('#v-me .fd-store input[type="file"]', backupPath);
       await page.waitForSelector('#v-me .fd-load:not(.bad)');
       check(where, '読み込む前に、ファイルの中身を見せる', (await text('#v-me .fd-load')).includes('設定：事業者') && (await stored()).profile === null, await text('#v-me .fd-load'));
@@ -2849,6 +2851,34 @@ async function run() {
       for (const file of [data.rs]) {
         if (!file || !file.source) continue;
         check(where, `このサイトについて：出典（${file.source.name}）`, aboutSeen.includes(`出典：${file.source.name}（${file.source.url}）`) && aboutSeen.includes(file.source.license), undefined);
+      }
+      // 国の公式のサイトと取り違えられないように、はじめの文で言う。政策の動きの集め先は、どのサイトの決まりで使い、どう加工しているかを、たたんだ中に
+      check(where, 'このサイトについて：国や府省の公式のサイトではないと、はじめに言う', (await text('#v-about .about-head')).includes('国や府省の公式のサイトではありません'), undefined);
+      const siteFold = page.locator('#about-credits .credit-docs', { has: page.locator('summary', { hasText: /（\d+のサイト）/ }) });
+      check(where, 'このサイトについて：政策の動きの集め先の、使う条件の欄がある（たたんである）', (await siteFold.count()) === 1 && !(await siteFold.first().evaluate(d => d.open)), await siteFold.count());
+      if (await siteFold.count()) {
+        await siteFold.locator('summary').click();
+        const sites = await siteFold.locator('.credit-sites a').evaluateAll(as => {
+          const box = document.querySelector('#about-credits').getBoundingClientRect();
+          return as.map(a => { const b = a.getBoundingClientRect(); return { name: a.childNodes[0].textContent, href: a.getAttribute('href'), in: b.left >= box.left - 1 && b.right <= box.right + 1, h: Math.round(b.height) }; });
+        });
+        const said = Number(((await siteFold.locator('summary').innerText()).match(/（(\d+)のサイト）/) || [])[1]);
+        check(where, 'このサイトについて：集め先のサイトごとに、利用の条件のページへのリンク（見出しの数と同じ・https・欄からはみ出さない）', sites.length > 5 && sites.length === said && new Set(sites.map(s => s.href)).size === sites.length && sites.every(s => s.href.startsWith('https://') && s.in && s.h <= 60), { said, n: sites.length, bad: sites.filter(s => !s.href.startsWith('https://') || !s.in || s.h > 60) });
+        const siteText = await siteFold.innerText();
+        check(where, 'このサイトについて：集めた発表を加工していることを書く', siteText.includes(`${SITE_NAME}では、`) && siteText.includes('加工しています') && !JARGON.test(siteText), siteText.slice(0, 160));
+        await noOverflow('about（使う条件を開く）');
+        await siteFold.locator('summary').click();
+      }
+      check(where, 'このサイトについて：国会の議案は、どこから集め、何を読み取って加工しているかを書く', aboutText.includes('衆議院ホームページから集めています') && aboutText.includes('説明の文は、このサイトで書いています'), undefined);
+      // 受付中の補助金：集め先はいつも出し、使う条件と加工は、政策の動きと同じく、たたんだ中に
+      const grantFold = page.locator('#about-credits dl > div', { has: page.locator('dt', { hasText: /^受付中の補助金$/ }) }).locator('.credit-docs');
+      check(where, 'このサイトについて：受付中の補助金の集め先を書く。使う条件と加工の欄は、たたんである', aboutText.includes('Jグランツ（補助金の一覧）から集めています') && (await grantFold.count()) === 1 && !(await grantFold.first().evaluate(d => d.open)), await grantFold.count());
+      if (await grantFold.count()) {
+        await grantFold.locator('summary').click();
+        const grantText = await grantFold.innerText();
+        check(where, 'このサイトについて：受付中の補助金も、使う条件と、何を取り込んで加工しているかを書く', grantText.includes('Jグランツのサイトで確かめてください') && grantText.includes('補助金の名前・上限額・締切などを取り込み') && !JARGON.test(grantText), grantText.slice(0, 160));
+        await noOverflow('about（補助金の使う条件を開く）');
+        await grantFold.locator('summary').click();
       }
       const creditUrls = await page.locator('#about-credits a.credit-url').evaluateAll(as => as.map(a => ({ href: a.getAttribute('href'), lines: a.getClientRects().length, ws: getComputedStyle(a).whiteSpace })));
       check(where, 'このサイトについて：出典の URL は、折り返さないリンク', creditUrls.length === 2 && creditUrls.every(c => c.href.startsWith('https://') && c.lines === 1 && c.ws === 'nowrap'), creditUrls);
@@ -8185,7 +8215,7 @@ async function run() {
       check(
         where,
         `${at}：サイトの名前と、「ページを表示できませんでした」と1文、読み込み直す・保存した設定を使わずに始める`,
-        (await page.locator('.hdr .brand-name').innerText()) === 'ゆくえ' &&
+        (await page.locator('.hdr .brand-name').innerText()) === SITE_NAME &&
           (await page.locator('.hdr .brand-name').isVisible()) &&
           (await box.getAttribute('role')) === 'alert' &&
           (await box.locator('h1').innerText()) === 'ページを表示できませんでした' &&
@@ -8357,12 +8387,12 @@ async function run() {
         return { inner: inner.scrollWidth - inner.clientWidth, doc: document.documentElement.scrollWidth - innerWidth };
       });
       check(where, `${view}：44px 四方以上で、重ならず、はみ出さない`, h.n >= 6 && h.bad.length === 0 && over.inner <= 1 && over.doc <= 0, { ...h, over });
-      // よく使われるスマホの幅（360px 以上）では、サイトの名前「ゆくえ」を出す（入らない幅では印だけ）
+      // よく使われるスマホの幅（360px 以上）では、サイトの名前を出す（入らない幅では印だけ）
       const brand = await page.evaluate(() => {
         const shown = el => !!el && el.getClientRects().length > 0;
         return { name: shown(document.querySelector('.hdr .brand-name')) ? document.querySelector('.hdr .brand-name').textContent : null, seal: shown(document.querySelector('.hdr .brand-seal')) };
       });
-      check(where, `${view}：${width >= 360 ? 'サイトの名前「ゆくえ」が見える' : 'ロゴの印が見える'}`, width >= 360 ? brand.name === 'ゆくえ' : brand.seal, brand);
+      check(where, `${view}：${width >= 360 ? `サイトの名前「${SITE_NAME}」が見える` : 'ロゴの印が見える'}`, width >= 360 ? brand.name === SITE_NAME : brand.seal, brand);
     }
     await context.close();
   }
@@ -8819,7 +8849,7 @@ async function run() {
     await page.goto(BASE + '#flow');
     const t0 = Date.now();
     const first = (await page.locator('#root').innerText()).trim();
-    check(where, 'すぐに：サイトの名前と「読み込んでいます…」', first.startsWith('ゆくえ（仮称）') && first.includes('読み込んでいます…') && !first.includes('読み込めていません'), first);
+    check(where, 'すぐに：サイトの名前と「読み込んでいます…」', first.startsWith(SITE_TITLE) && first.includes('読み込んでいます…') && !first.includes('読み込めていません'), first);
     // 遅い回線でスクリプトが届くまでの数秒は、読み込めないとは言わない（index.html：10秒）
     await page.waitForTimeout(5000);
     const mid = (await page.locator('#root').innerText()).trim();
@@ -8870,7 +8900,7 @@ async function run() {
       await p5.goto(BASE + '#flow');
       await p5.waitForTimeout(1000);
       const text = (await p5.locator('body').innerText()).replace(/\s+/g, ' ').trim();
-      check(where, 'スクリプトを止めたとき：サイトの名前と JavaScript の1行だけ（「読み込んでいます」「読み込めていません」を出さない）', text === 'ゆくえ（仮称） このページを表示するには、JavaScript を有効にしてください。', text);
+      check(where, 'スクリプトを止めたとき：サイトの名前と JavaScript の1行だけ（「読み込んでいます」「読み込めていません」を出さない）', text === `${SITE_TITLE} このページを表示するには、JavaScript を有効にしてください。`, text);
       if (SHOTS) await p5.screenshot({ path: `${SHOTS}/boot-noscript-320-light.png` });
       await c5.close();
     }
@@ -8976,6 +9006,40 @@ async function run() {
     check(where, '読めなかったデータを「このサイトについて」に、ふつうの名前で出す（無いファイルも「読み込めませんでした」とし、読み直せる）', missText.includes('読み込めなかったデータ：受付中の補助金（読み込めませんでした）') && !missText.includes('jgrants.json') && !missText.includes('まだありません') && (await page.locator('#v-about .about-miss button').count()) === 1, missText.slice(0, 400));
     const jgCard = (await page.locator('#v-about .src-card').nth(1).innerText()).replace(/\s+/g, ' ');
     check(where, '受付中の補助金の札：数の代わりに、読み込めなかったと書く（0 とも「—」とも書かない）', jgCard.includes('読み込めませんでした') && !jgCard.includes('まだ集めていません') && !/—|\b0件/.test(jgCard), jgCard);
+    await context.close();
+  }
+
+  /* ---------- 開いた画面が前の版で、もう無いファイルを読みに行くとき：2回続けて読めなければ、ページごと読み込み直す ---------- */
+  {
+    const where = '前の版の画面';
+    console.log(`\n== ${where} ==`);
+    const context = await browser.newContext({ viewport: { width: 390, height: 844 } });
+    let old = true;
+    await context.route('**/*', route => {
+      const url = route.request().url();
+      if (!url.startsWith(BASE)) return route.abort();
+      if (old && url.includes('/data/budget/')) return route.fulfill({ status: 404, body: '' });
+      return route.continue();
+    });
+    const page = await context.newPage();
+    await page.goto(BASE + '#updates');
+    await page.waitForSelector('.state[role="alert"]');
+    // ページごと読み込み直すと、この印は消える
+    await page.evaluate(() => (window.__same = true));
+    const again = page.waitForResponse(r => r.url().includes('/data/budget/'));
+    await page.click('.state button');
+    await again;
+    await page.waitForSelector('.state[role="alert"]');
+    check(where, '1回めの「もう一度読み込む」は、データだけを読み直す', (await page.evaluate(() => window.__same === true)), undefined);
+    await context.setOffline(true);
+    await page.click('.state button');
+    await page.waitForSelector('.state[role="alert"]');
+    check(where, '電波が無いときは、ページごとは読み込み直さない（ブラウザーの知らせに変わらず、この画面のまま）', (await page.evaluate(() => window.__same === true)) && (await page.locator('.state').innerText()).includes('データを読み込めませんでした'), undefined);
+    await context.setOffline(false);
+    old = false;
+    await page.click('.state button');
+    await page.waitForSelector('section.view[data-view="updates"]');
+    check(where, '2回続けて読めなかったあとの「もう一度読み込む」は、ページごと読み込み直し、同じ画面を出す', (await page.evaluate(() => window.__same === undefined && location.hash === '#updates')), undefined);
     await context.close();
   }
 

@@ -7,6 +7,7 @@ import react from '@vitejs/plugin-react';
 import { defineConfig, loadEnv, type Plugin } from 'vite';
 import { apiOrigin, bundlesCsp, contentSecurityPolicy, REFERRER_POLICY } from './src/lib/csp.ts';
 import { bundlesFonts, interleaveFontFaces, isFontFile, isFontsourceCss, slimFontCss } from './src/lib/fontCss.ts';
+import { settingProblems, unusableSettings } from './src/lib/siteSettings.ts';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const dataDir = resolve(here, '../data');
@@ -131,6 +132,20 @@ function securityMeta(opt: { csp: boolean; api: string | null }): Plugin {
   };
 }
 
+/**
+ * 入れてあるのに使えない設定（運営の名前・連絡先・AIのサーバーの場所）を、ビルドのときに知らせる（src/lib/siteSettings.ts）。
+ * GitHub の上では、実行のまとめのページに出る警告にする。ビルドは止めない（その設定だけ、入れていないのと同じになる）
+ */
+function settingsNotice(problems: string[]): Plugin {
+  return {
+    name: 'yukue-settings-notice',
+    apply: 'build',
+    buildStart() {
+      for (const p of problems) console.log(process.env.GITHUB_ACTIONS === 'true' ? `::warning title=サイトの設定を使えません::${p}` : `設定を使えません。${p}`);
+    }
+  };
+}
+
 export default defineConfig(({ mode }) => {
   // VITE_YUKUE_FONTS=none のときは、書体を配らない（main.tsx が src/fonts.ts を読まないので、書体のファイルも CSS も出ない）
   const env = loadEnv(mode, here, 'VITE_');
@@ -140,8 +155,9 @@ export default defineConfig(({ mode }) => {
   return {
     // どのパスに置いても動くように、資産とデータは相対パスで参照する
     base: './',
-    define: { __YUKUE_FONTS__: JSON.stringify(fonts) },
-    plugins: [slimFonts(), react(), liveData(), interleaveFonts(), securityMeta(security)],
+    // 使えない設定の値（連絡先に入れたメールアドレスなど）は、画面に出ないだけでなく、配る JavaScript にも残さない
+    define: { __YUKUE_FONTS__: JSON.stringify(fonts), ...Object.fromEntries(unusableSettings(env).map(name => [`import.meta.env.${name}`, '""'])) },
+    plugins: [slimFonts(), react(), liveData(), interleaveFonts(), securityMeta(security), settingsNotice(settingProblems(env))],
     build: {
       target: 'es2022',
       sourcemap: false,
@@ -150,8 +166,8 @@ export default defineConfig(({ mode }) => {
     },
     server: {
       host: '127.0.0.1',
-      // 画面のフォルダーの外では、コネクターの道具の一覧（サーバーが書き出した JSON）だけを読ませる
-      fs: { allow: [here, resolve(here, '../server/connector-tools.json')] }
+      // 画面のフォルダーの外では、コネクターの道具の一覧（サーバーが書き出した JSON）と、サイトの名前だけを読ませる
+      fs: { allow: [here, resolve(here, '../server/connector-tools.json'), resolve(here, '../shared/site.ts')] }
     },
     preview: { host: '127.0.0.1' },
     test: {

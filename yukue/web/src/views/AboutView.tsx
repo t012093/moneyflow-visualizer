@@ -12,8 +12,9 @@ import { type MouseEvent, type ReactNode } from 'react';
 import { NewTab, SrcLink, SrcLinks } from '../components/Bits.tsx';
 import { showAboutSection } from '../components/aboutSection.ts';
 import { Ic } from '../components/Icons.tsx';
+import { SiteOperator } from '../components/SiteOperator.tsx';
 import { AiTag, KeepDates } from '../components/UpdateBits.tsx';
-import { AI_PROFILE_LOCAL, AI_PROFILE_NONE, AI_PROFILE_RULE, FETCH_KIND, LAW_LINKS, LAW_NOTE, PRIVACY_LINKS } from '../content.ts';
+import { AI_PROFILE_LOCAL, AI_PROFILE_NONE, AI_PROFILE_RULE, FETCH_KIND, LAW_LINKS, LAW_NOTE, PRIVACY_LINKS, SITE_NAME, SITE_TAG, SITE_TITLE } from '../content.ts';
 import { FileNote, fileNames, fileUnsure, fileWaits } from '../components/FileNote.tsx';
 import { DATA_FILES, fileStatus, OPTIONAL_KEYS } from '../data/load.ts';
 import { CATALOG_SOURCE_ID, heldCount, listedCount, RS_SOURCE_ID, useRunRecords, type RunRecords } from '../data/runs.ts';
@@ -21,8 +22,11 @@ import {
   ABOUT_SECTIONS,
   DATA_CREDIT_RULE,
   DATA_CREDITS,
+  DIET_PROCESSED,
+  DIET_TERMS,
   FONT_CREDITS,
   FONT_LICENSE,
+  GRANTS_PROCESSED,
   JGRANTS_PORTAL,
   collectionStatus,
   failStreak,
@@ -32,6 +36,9 @@ import {
   latestIso,
   manualText,
   missingText,
+  NEWS_PROCESSED,
+  NEWS_TERMS,
+  PUBLIC_DATA_LICENSE,
   ROUTINE_ONLY_DAYS,
   routineNote,
   routineOnlyIds,
@@ -340,7 +347,7 @@ function SourcesSection({ records, today }: { records: RunRecords; today: string
 
   const programDay = jstDayOf(latestIso(model.programs.map(p => (p.checkedAt ? `${p.checkedAt}T00:00:00+09:00` : null))));
   const programChecked = programDay ? dayText(programDay, today) : null;
-  const budgetHome = budget.sources?.find(s => s.id === 'mof-fy2026') ?? null;
+  const budgetHome = budget.sources?.find(s => s.id === 'mof-budget-page') ?? null;
   const kinds = (Object.keys(FETCH_KIND) as SourceStatus['kind'][]).filter(k => status.kinds[k] > 0).map(k => `${FETCH_KIND[k]} ${status.kinds[k]}`);
   const unreadNote = status.unread.length ? '（読めなかった記録の分は、入っていません）' : '';
   // 収集の記録のほかに、読めなかったデータ・まだ届いていないデータ（収集の記録は、上の「直近の収集」で読み直せる）。
@@ -561,13 +568,15 @@ export function AboutView() {
   return (
     <section className="view about" id="v-about" data-view="about">
       <header className="vh about-head">
-        <p className="eyebrow">ゆくえ（仮称）</p>
+        <p className="eyebrow">{SITE_TITLE}</p>
         <h1 className="vt">このサイトについて</h1>
         <ul className="about-lines">
           <li>国のお金（予算）のゆくえと政策の動きを、府省などが公表した資料から集めて、ひと目で分かる形にしています。</li>
           <li>予算や政策の動きを知りたい人と、使える制度や補助金をさがす人のためのサイトです。</li>
-          <li>登録もログインもいりません。「ゆくえ」は仮の名前です。</li>
+          <li>{`登録もログインもいりません。${SITE_TAG ? `「${SITE_NAME}」は仮の名前です。` : ''}`}</li>
+          <li>国や府省の公式のサイトではありません。大事なことは、リンク先の公式の資料で確かめてください。</li>
         </ul>
+        <SiteOperator />
       </header>
 
       <nav className="about-toc" aria-label="このページの中">
@@ -586,7 +595,14 @@ export function AboutView() {
         <SourcesSection records={records} today={today} />
 
         <Sec id="about-credits">
-          <p>{`行政事業レビューと国のデータの目録は、${DATA_CREDITS[0]?.license ?? ''}にしたがって使っています。${DATA_CREDIT_RULE}`}</p>
+          <p>{`府省などの発表と、事業・目録のデータは、${PUBLIC_DATA_LICENSE.name}で使っています。`}</p>
+          <p className="credit-lic">
+            <SrcLink link={PUBLIC_DATA_LICENSE} />
+          </p>
+          <details className="more credit-docs">
+            <summary>このサイトの画面やデータを使うとき</summary>
+            <p className="credit-sub">{DATA_CREDIT_RULE}</p>
+          </details>
           <dl className="kv">
             {DATA_CREDITS.map(c => (
               <div key={c.url}>
@@ -596,7 +612,7 @@ export function AboutView() {
                   <details className="more credit-docs">
                     <summary>使う条件と、加工</summary>
                     <p className="credit-sub">{`使う条件：${c.license}`}</p>
-                    <p className="credit-sub">{`ゆくえでは、${c.processed}。`}</p>
+                    <p className="credit-sub">{`${SITE_NAME}では、${c.processed}。`}</p>
                   </details>
                 </dd>
               </div>
@@ -621,13 +637,40 @@ export function AboutView() {
             </div>
             <div>
               <dt>政策の動き</dt>
-              <dd>府省・機関などが公開している新着の発表です。動きごとに、発表元のページへのリンクを付けています。</dd>
+              <dd>
+                <span>府省・機関などが公開している新着の発表です。動きごとに、発表元のページへのリンクを付けています。</span>
+                <details className="more credit-docs">
+                  <summary>{`使う条件と、加工（${count(NEWS_TERMS.length)}のサイト）`}</summary>
+                  <p className="credit-sub">{`${SITE_NAME}では、${NEWS_PROCESSED}。`}</p>
+                  <p className="credit-sub">{`次のサイトは、どれも${PUBLIC_DATA_LICENSE.name}を使っています（それぞれの、利用の条件のページを開きます）。`}</p>
+                  <ul className="credit-sites">
+                    {NEWS_TERMS.map(t => (
+                      <li key={t.url}>
+                        <SrcLink link={t} />
+                      </li>
+                    ))}
+                  </ul>
+                  <p className="credit-sub">府省の別のサイト（食品安全委員会・林野庁など）の発表も入ります。使う条件は、それぞれのサイトにあります。</p>
+                </details>
+              </dd>
+            </div>
+            <div>
+              <dt>国会の議案</dt>
+              <dd>
+                <span>{`${DIET_TERMS.name}から集めています。${DIET_PROCESSED}。`}</span>
+                <SrcLink link={{ name: `${DIET_TERMS.name}の決まり`, url: DIET_TERMS.url }} />
+              </dd>
             </div>
             <div>
               <dt>受付中の補助金</dt>
               <dd>
                 <span>Jグランツ（補助金の一覧）から集めています。</span>
                 <SrcLink link={{ name: 'Jグランツ', url: JGRANTS_PORTAL }} />
+                <details className="more credit-docs">
+                  <summary>使う条件と、加工</summary>
+                  <p className="credit-sub">使う条件は、Jグランツのサイトで確かめてください。</p>
+                  <p className="credit-sub">{`${SITE_NAME}では、${GRANTS_PROCESSED}。`}</p>
+                </details>
               </dd>
             </div>
             <div>

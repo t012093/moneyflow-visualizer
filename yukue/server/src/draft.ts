@@ -2,6 +2,7 @@ import { betaZodOutputFormat } from '@anthropic-ai/sdk/helpers/beta/zod';
 import type { BetaMessage } from '@anthropic-ai/sdk/resources/beta/messages/messages';
 import { z } from 'zod';
 import type { ChatErrorBody, ChatUsage, DraftRequest, DraftResponse, DraftSection } from '../../shared/chat.ts';
+import { SITE_NAME } from '../../shared/site.ts';
 import { fallbackParams, isApiError, readUsage, type ModelClient } from './anthropic.ts';
 import { callReserveUsd, charTokens, type Checked, type InputLimits } from './chat.ts';
 import type { Config } from './config.ts';
@@ -53,7 +54,7 @@ export function readJson(msg: BetaMessage): unknown {
 }
 
 export const DRAFT_NOTE =
-  'これは、ご自身の申請書を書くための下書きです。内容を確かめて直し、【要記入：…】の部分を埋めてから、ご自身で提出してください。ゆくえが提出することはありません。';
+  `これは、ご自身の申請書を書くための下書きです。内容を確かめて直し、【要記入：…】の部分を埋めてから、ご自身で提出してください。${SITE_NAME}が提出することはありません。`;
 
 const MSG = {
   refusal: 'この内容では下書きを作れませんでした。答えの書き方を変えて、もう一度お試しください。',

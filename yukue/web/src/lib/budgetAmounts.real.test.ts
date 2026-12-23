@@ -19,13 +19,13 @@ import { budgetCorpus } from './search/corpora.ts';
 import { rowAmount } from './search/view.ts';
 
 /**
- * 画面に出す予算の金額が、公表の金額（yukue/data/budget/fy2026.json の exact.oku。出どころは yukue/docs/budget-sources.md）と同じか。
+ * 画面に出す予算の金額が、公表の金額（yukue/data/budget/current.json の exact.oku。出どころは yukue/docs/budget-sources.md）と同じか。
  * 決まり：億円で出す金額は、公表の金額を億円に四捨五入したもの。1兆円からは兆円の小数1桁（これも公表の金額から）。
  * 0.01兆円に丸めた v から億円を出すと、公表とずれる（雇用・労災 0.05兆円 → 500億円。公表は456億円）。
  * お金の流れの図・説明の欄・表、ホームのお金の帯、事業の一覧のくらべの文、かんたん応答、さがす画面の予算の項目、サーバーの道具（server/src/text.ts）が、
  * どれも同じ文字を出すことを確かめる
  */
-const file = fileURLToPath(new URL('../../../data/budget/fy2026.json', import.meta.url));
+const file = fileURLToPath(new URL('../../../data/budget/current.json', import.meta.url));
 const budget = JSON.parse(readFileSync(file, 'utf8')) as BudgetFile;
 
 /** 公表の金額（億円）を、決まりどおりに書いたもの（このテストだけの、別の書き方で出す） */

@@ -7,6 +7,7 @@
  * 読み込み中・読み込めないとき（ファイルが無いときも同じ）も、この部品の中で小さく知らせる（幅 320〜560px ほどの枠に入る大きさ。
  * 読めなかったときは、どの画面とも同じ1行：components/FileNote.tsx の LoadFailed の line）。
  */
+import { SITE_NAME } from '../content.ts';
 import { loadRsIndex, useLazy } from '../data/lazy.ts';
 import { accountKind, barPct, catsLine, catsNote, count, ministryNames, projectsArg, projectsOfCats, specialNote } from '../lib/projects.ts';
 import { fmtYen } from '../lib/yen.ts';
@@ -94,7 +95,7 @@ function Skeleton({ limit, names }: { limit: number; names: readonly string[] })
           ))}
         </ul>
         <p className="pjc-sk-credit">
-          <T>出典：行政事業レビュー見える化サイト（https://rssystem.go.jp）。ゆくえで集計し、表示のために加工しています。</T>
+          <T>{`出典：行政事業レビュー見える化サイト（https://rssystem.go.jp）。${SITE_NAME}で集計し、表示のために加工しています。`}</T>
         </p>
       </div>
     </div>
