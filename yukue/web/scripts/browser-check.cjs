@@ -8427,6 +8427,114 @@ async function run() {
     await context.close();
   }
 
+  /* ---------- キーボード：上の帯・下のタブ・横の「AIに聞く」にフォーカスが来ても、読んでいたページは動かない（どれも、いつも見えているので） ---------- */
+  for (const [width, height, unsaved] of [[320, 568, false], [390, 844, false], [1000, 800, false], [1440, 900, false], [1440, 900, true]]) {
+    const where = `貼りついた帯とフォーカス/${width}${unsaved ? '/保存できないとき' : ''}`;
+    console.log(`\n== ${where} ==`);
+    const context = await browser.newContext({ viewport: { width, height }, locale: 'ja-JP' });
+    await context.route('**/*', route => (route.request().url().startsWith(BASE) ? route.continue() : route.abort()));
+    // 保存できないときは、左下に「保存できていません」の印が出て、ページの下にその分のあき（scroll-padding-bottom）が付く
+    if (unsaved)
+      await context.addInitScript(() => {
+        Storage.prototype.setItem = () => {
+          throw new DOMException('Quota exceeded', 'QuotaExceededError');
+        };
+      });
+    const page = await context.newPage();
+    if (unsaved) {
+      await page.goto(BASE + '#me');
+      await page.click('#v-me button:has-text("例でためす：創業2年の個人事業主")');
+      await page.waitForSelector('.keep');
+      await page.evaluate(() => {
+        window.location.hash = 'home';
+      });
+    } else await page.goto(BASE + '#home');
+    await page.waitForSelector('section.view[data-view="home"]');
+    await fontsSettled(page);
+    await page.waitForFunction(() => document.documentElement.scrollHeight > window.innerHeight + 350);
+    // 画面を移ったときは、ページが止まると、画面がフォーカスを本文の始まりへ移す（App.tsx の useViewArrival）。それが済んでから始める
+    if (unsaved) await page.waitForFunction(() => !!document.activeElement && !!document.activeElement.closest('section.view[data-view="home"]'));
+    // 1つずつフォーカスを置く。動くなら、置いたその場で動く（なめらかには動かない）ので、待たずに測る。
+    // はじめから全部は見えていないもの（ページの終わりで、横の欄の上の端が上の帯の下に入ったときの「閉じる」など）は、数えない
+    const bars = await page.evaluate(() => {
+      const moved = [];
+      const seen = { hdr: 0, tabbar: 0, dock: 0 };
+      const end = document.documentElement.scrollHeight - window.innerHeight;
+      const hdr = document.querySelector('.hdr');
+      for (const bar of Object.keys(seen))
+        for (const el of document.querySelectorAll(`.${bar} :is(a[href], button:not([disabled]), input, textarea, summary)`)) {
+          for (const y of [260, Math.round(end / 2), end]) {
+            if (document.activeElement) document.activeElement.blur();
+            window.scrollTo(0, y);
+            const r = el.getBoundingClientRect();
+            const top = bar === 'dock' ? hdr.getBoundingClientRect().bottom : 0;
+            if (!r.width || r.top < top || r.bottom > window.innerHeight) continue;
+            const from = window.scrollY;
+            el.focus();
+            if (document.activeElement !== el) continue;
+            seen[bar]++;
+            if (Math.abs(window.scrollY - from) > 0.5) moved.push({ bar, what: (el.getAttribute('aria-label') || el.textContent || el.id).trim().slice(0, 16), from, by: window.scrollY - from });
+          }
+        }
+      return { seen, moved, dockOpen: !!document.querySelector('#shell.dock-open') };
+    });
+    const enough = bars.seen.hdr >= 9 && (width >= 760 || bars.seen.tabbar >= 9) && (width < 1180 || (bars.dockOpen && bars.seen.dock >= 9));
+    check(where, '見えている帯の中のどれにフォーカスを置いても、ページは動かない', enough && bars.moved.length === 0, { seen: bars.seen, count: bars.moved.length, moved: bars.moved.slice(0, 3) });
+
+    // Tab と Shift+Tab で：上の帯のいちばん後ろから前へ、前から後ろへ。帯の中にいるあいだ、ページは動かない。
+    // 帯を出て本文に入ったら、その所は、上の帯の下に隠れない
+    const now = () =>
+      page.evaluate(() => {
+        const a = document.activeElement;
+        const r = a.getBoundingClientRect();
+        return { bar: !!a.closest('.hdr'), main: !!a.closest('#main'), what: (a.getAttribute('aria-label') || a.textContent || a.id).trim().slice(0, 16), y: window.scrollY, top: Math.round(r.top), hdr: Math.round(document.querySelector('.hdr').getBoundingClientRect().bottom) };
+      });
+    const start = await page.evaluate(() => {
+      const all = [...document.querySelectorAll('.hdr :is(a[href], button:not([disabled]), input)')].filter(e => e.getClientRects().length > 0);
+      window.scrollTo(0, 300);
+      all[all.length - 1].focus({ preventScroll: true });
+      return window.scrollY;
+    });
+    const off = [];
+    let back = 0;
+    for (; back < 40; back++) {
+      await page.keyboard.press('Shift+Tab');
+      const n = await now();
+      if (!n.bar) break;
+      if (Math.abs(n.y - start) > 0.5) off.push({ key: 'Shift+Tab', ...n });
+      // いちばん前（「本文へ」）まで来たら、そこから先はブラウザーの外
+      if (await page.evaluate(() => document.activeElement === [...document.querySelectorAll('.hdr :is(a[href], button, input)')].find(e => e.getClientRects().length > 0))) break;
+    }
+    let forth = 0;
+    let into = null;
+    for (; forth < 60; forth++) {
+      await page.keyboard.press('Tab');
+      const n = await now();
+      if (!n.bar) {
+        into = n;
+        break;
+      }
+      if (Math.abs(n.y - start) > 0.5) off.push({ key: 'Tab', ...n });
+    }
+    check(where, 'Tab と Shift+Tab で上の帯の中を行き来しても、ページは動かない', back >= 2 && forth >= 2 && off.length === 0, { back, forth, count: off.length, off: off.slice(0, 2) });
+    check(where, '上の帯から本文に入ると、フォーカスした所は、上の帯の下に隠れない', !!into && into.main && into.top >= into.hdr - 1, into);
+    // 本文のものは、下から上へ順に置いても、上の帯の下に隠れない（帯の中だけの決まりが、本文にまで効いていない）
+    const page2 = await page.evaluate(() => {
+      const hdr = document.querySelector('.hdr').getBoundingClientRect().bottom;
+      const all = [...document.querySelectorAll('#main :is(a[href], button:not([disabled]), summary)')].filter(e => !e.closest('.dock') && e.getClientRects().length > 0);
+      window.scrollTo(0, document.documentElement.scrollHeight);
+      const under = [];
+      for (const el of all.reverse()) {
+        el.focus();
+        const r = el.getBoundingClientRect();
+        if (document.activeElement === el && r.top < hdr - 1) under.push({ what: (el.textContent || '').trim().slice(0, 16), top: Math.round(r.top), hdr: Math.round(hdr) });
+      }
+      return { n: all.length, under };
+    });
+    check(where, '本文のものは、下から順にフォーカスを置いても、上の帯の下に隠れない', page2.n >= 10 && page2.under.length === 0, { n: page2.n, count: page2.under.length, under: page2.under.slice(0, 3) });
+    await context.close();
+  }
+
   /* ---------- 電話の幅：ヘッダーの押せる範囲（ロゴの印・名前を出す・しまう境目のまわり）と、サイトの名前 ---------- */
   for (const width of [320, 359, 360, 375, 389, 390, 399, 400, 414, 420, 439, 440, 480]) {
     const where = `ヘッダーの押せる範囲/${width}`;

@@ -81,6 +81,8 @@ img{max-width:100%}
    ページ全体の scroll-padding-top にすると、節や1件へ動かすときの scroll-margin-top（各画面の CSS）と足し合わさって二重にずれるため、
    押せるものの側に、いちばん弱い指定（:where）で付ける。各画面に指定があれば、そちらが勝つ */
 :where(a[href],button,input,select,textarea,summary,[tabindex]){scroll-margin-top:calc(var(--header-h) + env(safe-area-inset-top,0px) + 8px)}
+/* ヘッダーそのものの中のものは、いつも見えている。上をあけると、フォーカスが来るたびに、読んでいたページがその分だけ上へ動いてしまう */
+:where(.hdr *){scroll-margin-top:0}
 body{background:var(--plane);color:var(--ink);font-family:var(--font-ui);font-size:14px;line-height:1.65;-webkit-font-smoothing:antialiased}
 body::before{content:"";position:fixed;inset:0 0 auto;height:env(safe-area-inset-top,0px);z-index:60;background:var(--surface)}
 a{color:inherit;text-decoration:none}
@@ -629,7 +631,9 @@ span.wc,span.wc:hover{border-color:var(--line-2)}
 .dock-t .ic{color:var(--accent)}
 .ctx{display:flex;flex-wrap:wrap;align-items:center;gap:4px 6px;padding:8px 16px;font-size:12px;color:var(--ink-2);background:var(--surface-2);border-bottom:1px solid var(--line)}
 .ctx b{color:var(--ink);font-weight:600}
-.msgs{flex:1;min-height:0;overflow-y:auto;padding:16px;display:flex;flex-direction:column;gap:16px;overscroll-behavior:contain}
+/* 会話の欄。止める所は components/Dock.tsx が決める（決まりは dockScroll.ts）ので、ブラウザーの、位置を保つしくみ（overflow-anchor）は使わない。
+   （上の答えの高さが変わったときに、両方が動かして二重にずれることがないように。このしくみが無いブラウザーでも、同じ動きになる） */
+.msgs{flex:1;min-height:0;overflow-y:auto;padding:16px;display:flex;flex-direction:column;gap:16px;overscroll-behavior:contain;overflow-anchor:none}
 .msg{display:grid;gap:8px;min-width:0}
 .msg.user{align-self:flex-end;max-width:88%}
 .bub{white-space:pre-wrap;overflow-wrap:anywhere;font-size:13.5px;line-height:1.75}

@@ -7,6 +7,15 @@
 .ch-state{display:inline-flex;align-items:center;gap:5px;font-size:11px;font-weight:600;color:var(--warn-ink);white-space:nowrap}
 .ch-state::before{content:"";width:7px;height:7px;border-radius:50%;background:var(--warn);flex:none}
 
+/* 会話の欄の下に、まだ見えていない続きがあるとき（data-more：components/Dock.tsx）：下の端をうすく影にする。長い答えは、最初の行から見せて
+   下が隠れるが、ちょうど行と行の間で切れると、そこで終わりに見えてしまうため。影は字のうしろに付くので、最後の行も読める。
+   色を固定する表示（forced-colors）では影が出ないので、線にする */
+.msgs[data-more]{box-shadow:inset 0 -16px 14px -14px var(--line-ctl)}
+@media (forced-colors:active){.msgs[data-more]{border-bottom:1px solid}}
+/* 欄の中には上の帯が無いので、キーボードで移ったときに、上の帯の分（styles.css の scroll-margin-top）まであけない：見えているボタンに
+   移っただけで、読んでいた所が動かないように。輪が端で切れない分だけあける */
+.msgs :where(a[href],button){scroll-margin-block:8px}
+
 /* 答えのいちばん上の印：だれが答えたか（AIにつながらず代わりに答えたときは、そのことも） */
 .ch-by{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 8px;font-size:11px;line-height:1.5;color:var(--ink-3);min-width:0}
 .ch-by-l{font-family:var(--font-mono);letter-spacing:.04em;padding:1px 6px;border-radius:5px;background:var(--surface-2);color:var(--ink-2);white-space:nowrap}

@@ -51,6 +51,11 @@ html:has(.keep),html:has(.keep-float > .keep-stale:not(:empty)){scroll-padding-b
   body:has(.keep) .shell,body:has(.keep-float > .keep-stale:not(:empty)) .shell{padding-bottom:calc(var(--tab-h) + 88px)}
   html:has(.keep),html:has(.keep-float > .keep-stale:not(:empty)){scroll-padding-bottom:calc(var(--tab-h) + env(safe-area-inset-bottom,0px) + 60px)}
 }
+/* 横に並べて開いた「AIに聞く」の下の端は、この「あける分」の中にあるが、いつも見えていて、ページを動かしても上がってこない（貼りついている）。
+   そのままだと、フォーカスが来るたびに、ページがどこまでも下へ動く。あける分を、ここだけ打ち消す */
+@media (min-width:1180px){
+  html:has(.keep) .dock :where(.composer *,.dock-foot *),html:has(.keep-float > .keep-stale:not(:empty)) .dock :where(.composer *,.dock-foot *){scroll-margin-bottom:-64px}
+}
 
 /* ほかのタブで内容が変わっていたので、押した操作をしなかったときの1行（components/Unsaved.tsx の StaleLine）。出すときだけ中身が入る */
 .keep-stale:empty{display:none}

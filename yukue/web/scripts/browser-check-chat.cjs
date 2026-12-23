@@ -22,6 +22,8 @@
  * Tab・Shift+Tab は窓の中をめぐる、Esc で閉じて開いたボタンへフォーカスを戻す。1440px（横に並べて開く）では窓にしない。
  * 測るのは、サイトの書体が入った状態（scripts/lib/faces.cjs）。代わりの書体（書体のスタイルシートを空で答える）でも、
  * 320px と 1440px で、はみ出しをもう一度見る（サーバーなしの画面：答えを1つ出した「AIに聞く」と「AIとつなぐ」）。
+ * 会話の欄が止まる所（長い答えは、質問と最初の行から見せる。答えが伸びても、読む人が動かしても）と、閉じたあとのフォーカスは、
+ * 320px・390px・1440px で、サーバーなしの画面と、答えを1切れずつ手で渡す画面で見る（placePass）。
  *
  * 使い方（yukue/web で。先に yukue/web と yukue/server で npm ci）：node scripts/browser-check-chat.cjs（npm run browser-check-chat）
  *   このスクリプトが、public/data が無ければ写し（sync-data）、3つの画面をビルドし（vite build）、
@@ -36,7 +38,7 @@
  *   YUKUE_CHAT_OUT …… ビルドを置くフォルダー（既定は OS の一時フォルダーの中。ポートごとに別なので、同じ機械で同時に2つ走らせても互いのビルドを上書きしない）
  *   YUKUE_SHOTS …… スクリーンショットの保存先（無ければ撮らない）
  *   YUKUE_CHAT_SKIP_BUILD=1 …… ビルドがあれば、ビルドし直さない
- *   YUKUE_CHAT_ONLY=local,ai,nokey …… 確かめる作り方をしぼる（直すあいだだけ）
+ *   YUKUE_CHAT_ONLY=local,ai,nokey …… 確かめる作り方をしぼる（直すあいだだけ）。place なら、会話の欄の位置と、閉じたあとのフォーカスだけ
  * Playwright はこのパッケージの依存には入れていない（browser-check.cjs と同じ）。
  */
 const { chromium } = require('playwright');
@@ -254,6 +256,7 @@ async function run() {
       }
     }
     if (!only.length || only.includes('local')) await fallbackPass(browser, F);
+    await placePass(browser, only);
   } finally {
     await browser.close();
   }
@@ -334,6 +337,659 @@ async function fallbackPass(browser, F) {
     check(where, 'コンソールのエラー・警告がない', errors.length === 0, errors.slice(0, 5));
     await context.close();
   }
+}
+
+/**
+ * 「AIに聞く」の会話の欄が止まる所と、閉じたあとのフォーカス（src/components/dockScroll.ts・Dock.tsx）。
+ *   ・やりとり（質問と答えの全部）が欄に入るあいだは終わり、入らなければ質問の吹き出しを上の端に。貼り付けた長い質問なら、答えの最初の行
+ *   ・答えが伸びても・ボタンや出典や知らせがあとから付いても・欄の高さが変わっても、動かない。読む人が動かしたら、次の質問まで、そこ
+ *   ・答えの下のボタンを押しただけでは、動かしたことにしない（届いている途中で押しても、同じ決まり）。押した結果が1行で出るボタン
+ *     （読み直し・ファイルに保存）なら、その1行が見えるところまでだけ動く
+ *   ・閉じて開いても、同じ決まり。下に続きがあるときは、下の端に影
+ *   ・閉じたら、どの幅でも、フォーカスは開いた所へ。マウスで閉じて、フォーカスが本文にあったなら、そのまま。どれでもページは動かない
+ * サーバーのAIの答えは、確かめる側が1切れずつ渡す（ページの fetch を差しかえ、/api/chat だけを、手で流す本文で答える。読み方は本物の画面のまま）。
+ * 1切れごとに、画面に出たのを見て、描き終わってから（painted）測るので、答えの速さにも待ち時間にも左右されない
+ */
+const PLACE_SIZES = [
+  { width: 320, height: 568, scheme: 'dark' },
+  { width: 390, height: 844, scheme: 'light' },
+  { width: 1440, height: 900, scheme: 'light' }
+];
+/** 欄の3分の1をこえる、貼り付けた長い質問（どの幅でも） */
+const PASTED = '次の文について教えてください。\n' + '国の当初予算の、社会保障・地方交付税・国債の費用・防衛・公共事業・教育と科学に、それぞれどれだけのお金が使われることになっているのかを知りたいです。'.repeat(6) + '\n防衛費は何に使われているの？';
+
+async function placePass(browser, only) {
+  for (const size of PLACE_SIZES)
+    for (const name of ['local', 'ai'].filter(n => !only.length || only.includes('place') || only.includes(n))) {
+      const where = `会話の欄の位置/${name}/${size.width}/${size.scheme}`;
+      console.log(`\n== ${where} ==`);
+      await placeOne(browser, name, size, where);
+    }
+}
+
+async function placeOne(browser, name, size, where) {
+  const BASE = site(name) + '/';
+  const context = await browser.newContext({ viewport: { width: size.width, height: size.height }, colorScheme: size.scheme, deviceScaleFactor: 1, locale: 'ja-JP' });
+  const blocked = new Set();
+  await context.route('**/*', route => {
+    const url = route.request().url();
+    if (url.startsWith(BASE) || url.startsWith(FAKE + '/')) return route.continue();
+    blocked.add(url);
+    return route.abort();
+  });
+  await context.addInitScript(() => {
+    const plain = window.fetch.bind(window);
+    window.fetch = (input, init) => {
+      const url = String(input && input.url ? input.url : input);
+      if (!url.endsWith('/api/chat')) return plain(input, init);
+      const enc = new TextEncoder();
+      let out;
+      const body = new ReadableStream({ start: c => (out = c) });
+      window.__push = ev => out.enqueue(enc.encode(`event: ${ev.type}\ndata: ${JSON.stringify(ev)}\n\n`));
+      window.__end = () => out.close();
+      return Promise.resolve(new Response(body, { status: 200, headers: { 'Content-Type': 'text/event-stream; charset=utf-8' } }));
+    };
+    // 画面が本当に1回描かれるまで（配置が決まり、大きさの見張りが呼ばれるところまで）。確かめの時計（run の clock.install）は
+    // requestAnimationFrame も、描くことと関わりのないにせものにかえるので使わない。大きさの見張り（ResizeObserver）はかえられない。
+    // 見張りは作られた順に呼ばれるので、これが呼ばれたときには、画面の見張り（Dock.tsx）は、もう欄を置き直している
+    window.__frame = () =>
+      new Promise(r => {
+        const ro = new ResizeObserver(() => {
+          ro.disconnect();
+          r();
+        });
+        ro.observe(document.documentElement);
+      });
+    // うしろのページが動いているところか（なめらかに動いているあいだ）
+    window.__moving = false;
+    document.addEventListener('scroll', () => (window.__moving = true));
+    document.addEventListener('scrollend', () => (window.__moving = false));
+    // スマホで画面のキーボードが開くと、見えている範囲（visualViewport）が下へずれる。この機械のブラウザーではキーボードが出ないので、ずれをまねる
+    window.__vvTop = 0;
+    Object.defineProperty(window.visualViewport, 'offsetTop', { get: () => window.__vvTop });
+  });
+  const page = await context.newPage();
+  const errors = [];
+  page.on('console', m => {
+    if (m.type() !== 'error' && m.type() !== 'warning') return;
+    const url = m.location().url || '';
+    if (m.type() === 'error' && blocked.has(url)) return;
+    errors.push(`${m.type()}: ${m.text()} ${url}`);
+  });
+  page.on('pageerror', e => errors.push('pageerror: ' + String(e)));
+  const shot = async label => {
+    if (!SHOTS) return;
+    fs.mkdirSync(SHOTS, { recursive: true });
+    await page.screenshot({ path: path.join(SHOTS, `place-${name}-${label}-${size.width}-${size.scheme}.png`) });
+  };
+  const wide = size.width >= 1180;
+  const opener = size.width < 760 ? '.tabbar button' : '.hdr .btn-ai';
+  const isOpen = () => page.locator('#shell.dock-open').count();
+  const open = async () => {
+    if (await isOpen()) return;
+    await page.click(opener);
+    await page.waitForSelector('#shell.dock-open');
+  };
+  const close = async () => {
+    await page.click('.dock .dock-h .icon-btn');
+    await page.waitForSelector('#shell:not(.dock-open)');
+  };
+  const idle = () => page.waitForSelector('.dock .send[aria-label="送信"]', { timeout: 20000 });
+  /** 画面が2回描かれるまで（欄や答えの高さが変わったあと、欄を置き直すのは描くときなので。2回目で、置き直した位置が描かれる） */
+  const painted = () =>
+    page.evaluate(async () => {
+      await window.__frame();
+      await window.__frame();
+    });
+  /** うしろのページの動きが止まるまで：動き終わっていて（scrollend）、続けて5回描いても同じ位置 */
+  const still = () =>
+    page.evaluate(async () => {
+      let last = NaN;
+      for (let same = 0, n = 0; same < 5; n++) {
+        if (n > 3000) throw new Error('うしろのページの動きが止まらない');
+        await window.__frame();
+        same = scrollY === last && !window.__moving ? same + 1 : 0;
+        last = scrollY;
+      }
+    });
+  /** 欄の中の、いちばん新しいやりとり。どれも欄の上の端からの高さ */
+  const look = () =>
+    page.evaluate(() => {
+      const box = document.querySelector('.dock .msgs');
+      const r = box.getBoundingClientRect();
+      const top = r.top + box.clientTop;
+      const ask = [...box.querySelectorAll('.msg.user')].pop();
+      const ans = ask.nextElementSibling;
+      const text = ans.querySelector('.bub') || ans;
+      const line = parseFloat(getComputedStyle(text).lineHeight) || 20;
+      const gap = parseFloat(getComputedStyle(box).paddingTop);
+      const at = el => el.getBoundingClientRect().top - top;
+      const need = gap + (ans.getBoundingClientRect().bottom - ask.getBoundingClientRect().top) + parseFloat(getComputedStyle(box).paddingBottom);
+      return {
+        view: box.clientHeight,
+        top: Math.round(box.scrollTop),
+        below: Math.round(box.scrollHeight - box.clientHeight - box.scrollTop),
+        gap,
+        ask: Math.round(at(ask)),
+        askEnd: Math.round(ask.getBoundingClientRect().bottom - top),
+        text: Math.round(at(text)),
+        firstLine: at(text) >= -1 && at(text) + line <= box.clientHeight + 1,
+        fits: need <= box.clientHeight,
+        shade: getComputedStyle(box).boxShadow !== 'none'
+      };
+    });
+  /** 決まりの位置か：入るなら終わりと質問が見え、入らないなら質問の吹き出しが上の端。どちらでも、答えの最初の行が見えている */
+  const atRule = g => g.firstLine && (g.fits ? g.below <= 1 && g.ask >= 0 : Math.abs(g.ask - g.gap) <= 2);
+  /** 影は、下に続きがあるときだけ（下の余白だけが隠れているときは、無い） */
+  const shadeOk = g => g.shade === g.below > g.gap + 1 || Math.abs(g.below - g.gap) <= 1;
+  const ask = async q => {
+    const n = await page.locator('.dock .msg.user').count();
+    await page.fill('#q', q);
+    await page.press('#q', 'Enter');
+    await page.waitForFunction(k => document.querySelectorAll('.dock .msg.user').length > k, n);
+  };
+  /** 欄の中で、マウスのホイールを回す。位置が変わって、動き終わる（scrollend）まで待って、止まった位置を返す（変わらなければ null） */
+  const wheel = async dy => {
+    const box = await page.locator('.dock .msgs').boundingBox();
+    // 前の動きの終わりの知らせが残っていれば、先に済ませる
+    await painted();
+    const from = await page.evaluate(() => {
+      const el = document.querySelector('.dock .msgs');
+      window.__ended = false;
+      el.addEventListener('scrollend', () => (window.__ended = true), { once: true });
+      return el.scrollTop;
+    });
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await page.mouse.wheel(0, dy);
+    const moved = await page
+      .waitForFunction(y => window.__ended && Math.abs(document.querySelector('.dock .msgs').scrollTop - y) >= 0.9, from, { timeout: 10000 })
+      .then(() => true, () => false);
+    if (!moved) return null;
+    await painted();
+    return topNow();
+  };
+  const topNow = () => page.evaluate(() => Math.round(document.querySelector('.dock .msgs').scrollTop));
+  const near = (a, b) => a != null && b != null && Math.abs(a - b) <= 2;
+
+  await page.goto(BASE + '#home');
+  await page.waitForSelector('section.view[data-view="home"]');
+  await open();
+
+  if (name === 'local') {
+    /* ---------- かんたん応答：短い答え・長い答え・貼り付けた長い質問 ---------- */
+    const seen = [];
+    for (const q of ['の', '予算は成立した？', '防衛予算は成立した？', '成立した法律は？', '防衛費は何に使われているの？', '子育て世帯が使える制度は？']) {
+      await ask(q);
+      await idle();
+      const g = await look();
+      seen.push(g.fits);
+      check(where, `「${q}」：答えの最初の行が見えている。${g.fits ? '全部入るので、終わりまで見せる' : '入りきらないので、質問の吹き出しが欄の上の端'}`, atRule(g), g);
+      check(where, `「${q}」：下に続きがあるときだけ、欄の下の端に影がある`, shadeOk(g), g);
+      await shot(`q${seen.length}`);
+    }
+    // 320px と 390px では、欄に入る答えも、入らない答えもある（どちらの決まりも見た）
+    check(where, '欄に入る答えと、入りきらない答えの、どちらも確かめた', wide ? seen.some(Boolean) : seen.some(Boolean) && seen.some(x => !x), seen);
+    await ask(PASTED);
+    await idle();
+    let g = await look();
+    check(
+      where,
+      '欄の3分の1をこえる長い質問：答えの最初の行が、欄の上のほうに見えている。その上に、質問の終わりが少し残る',
+      g.firstLine && g.askEnd > 8 && (g.fits ? g.below <= 1 : g.below <= 1 || (g.text <= g.view * 0.45 && g.askEnd <= 60)),
+      g
+    );
+    await shot('pasted');
+
+    /* ---------- 閉じて、開く：動かしていなければ同じ決まり、動かしていればその所 ---------- */
+    await ask('防衛費は何に使われているの？');
+    await idle();
+    await close();
+    await open();
+    await painted();
+    g = await look();
+    check(where, '閉じて開いても、いちばん新しいやりとりが同じ決まりの位置', atRule(g), g);
+    const read = await wheel(-140);
+    await close();
+    await open();
+    await painted();
+    check(where, '読む人が上へ動かしてから、閉じて開くと、その所にもどる', near(await topNow(), read), { read, now: await topNow() });
+    await ask('予算は成立した？');
+    await idle();
+    g = await look();
+    check(where, '読む人がどこを読んでいても、新しい質問を送れば、そのやりとりを見せる', atRule(g), g);
+    await focusBack();
+    await results();
+  } else {
+    /* ---------- サーバーのAI：答えが少しずつ伸びる ---------- */
+    const push = ev => page.evaluate(e => window.__push(e), ev);
+    let said = '';
+    /** 1切れ渡して、画面に出るまで待つ */
+    const say = async t => {
+      said += t;
+      await push({ type: 'text', text: t });
+      await page.waitForFunction(s => {
+        const b = [...document.querySelectorAll('.dock .msg.ai .bub:not(.thinking)')].pop();
+        return !!b && b.textContent === s;
+      }, said);
+    };
+    const begin = async q => {
+      said = '';
+      await ask(q);
+      await page.waitForFunction(() => typeof window.__push === 'function' && !!document.querySelector('.dock .msgs[aria-busy="true"]'));
+    };
+    const finish = async (sources, stop = 'end', message) => {
+      await push({ type: 'sources', sources });
+      await push({ type: 'done', stop, usage: { input: 1, output: 1, cacheRead: 0, cacheWrite: 0, turns: 1 }, ...(message ? { message } : {}) });
+      await page.evaluate(() => {
+        try {
+          window.__end();
+        } catch {
+          // 画面が、終わり（done）を読んで、先に閉じていた
+        }
+        window.__push = undefined;
+      });
+      await idle();
+      await painted();
+    };
+    const LINE = i => `${i}行目：欄に入りきらない長さの答えが、少しずつ届くところです。\n`;
+    // 出典は、データの出典のページ（財務省の予算のページ）をかりる
+    const SRC = Array.from({ length: 6 }, (_, i) => ({ name: `財務省の予算のページ（${i + 1}）`, url: `https://www.mof.go.jp/policy/budget/?n=${i + 1}` }));
+
+    await begin('短い答えの質問');
+    await say('短い答えです。');
+    await finish([]);
+    let g = await look();
+    check(where, '短い答え：終わりまで見えていて、質問も見えている', g.fits && atRule(g), g);
+
+    await begin('長い答えの質問');
+    await page.evaluate(() => ([...document.querySelectorAll('.dock .msg.ai')].pop().__same = 1));
+    let off = null;
+    let start = null;
+    let steps = 0;
+    for (let i = 1; i <= 34; i++) {
+      await say(LINE(i));
+      g = await look();
+      if (!g.fits) {
+        steps++;
+        if (start === null) start = g.top;
+        else if (!near(g.top, start) && !off) off = { i, start, g };
+      }
+      if (!atRule(g) && !off) off = { i, g };
+    }
+    check(where, '答えが1行ずつ伸びるあいだ：入るうちは終わり、入りきらなくなったら質問の吹き出しが上の端に止まり、そこから動かない', off === null && steps >= 3, off || { steps });
+    await shot('grow');
+    g = await look();
+    check(where, '下に続きがあるので、欄の下の端に影がある', g.shade && g.below > 40, g);
+    // 入力欄に次の質問を書きはじめる（欄が低くなる）・消す（もどる）・画面が低くなる・もどる
+    await page.fill('#q', '次の質問\nを\n何行も\n書きはじめた\nところ');
+    await painted();
+    const shorter = await look();
+    check(where, '答えが届いているあいだに入力欄が伸びても（欄が低くなっても）、止まった所のまま', shorter.view < g.view - 20 && near(shorter.top, start), { was: g, shorter });
+    await page.fill('#q', '');
+    await painted();
+    await page.setViewportSize({ width: size.width, height: size.height - 160 });
+    await painted();
+    const low = await look();
+    await page.setViewportSize({ width: size.width, height: size.height });
+    await painted();
+    check(where, '画面が低くなって、もどっても、止まった所のまま', low.view < g.view && near(low.top, start) && near(await topNow(), start), { low, now: await topNow(), start });
+    // 画面のキーボードで、見えている範囲が下へずれる（欄の上のほうが見えない）：質問は、見えている所の上の端に。もどれば、もとの所
+    const slid = await page.evaluate(() => {
+      const r = document.querySelector('.dock .msgs').getBoundingClientRect();
+      window.__vvTop = Math.round(r.top + 120);
+      window.visualViewport.dispatchEvent(new Event('scroll'));
+      return window.__vvTop - r.top;
+    });
+    await painted();
+    const slidAt = await look();
+    await page.evaluate(() => {
+      window.__vvTop = 0;
+      window.visualViewport.dispatchEvent(new Event('scroll'));
+    });
+    await painted();
+    check(where, '画面のキーボードで見えている範囲が下へずれると、質問は見えている所の上の端に。もどると、もとの所', near(slidAt.ask, slidAt.gap + slid) && near(await topNow(), start), { slid, slidAt, now: await topNow(), start });
+    await push({ type: 'action', label: 'お金の流れ › 防衛 を表示', action: { kind: 'flow', id: 'defense', drill: true } });
+    await page.waitForFunction(() => !!([...document.querySelectorAll('.dock .msg.ai')].pop().querySelector('.ch-acts .act')));
+    await finish(SRC, 'limit', '答えが長くなりすぎたため、途中で止まりました。質問をしぼって、もう一度お試しください。');
+    g = await look();
+    const parts = await page.evaluate(() => {
+      const m = [...document.querySelectorAll('.dock .msg.ai')].pop();
+      return { same: m.__same === 1, acts: m.querySelectorAll('.ch-acts .act').length, chips: m.querySelectorAll('.ch-chip').length, note: !!m.querySelector('.ch-note'), sugg: !!document.querySelector('.dock .sugg'), at: document.activeElement && document.activeElement.id };
+    });
+    check(where, 'ボタン・出典・知らせがあとから付き、質問の例の列がもどっても、止まった所のまま。答えの要素は作り直さず、フォーカスも入力欄のまま', near(g.top, start) && parts.same && parts.acts === 1 && parts.chips === 3 && parts.note && parts.at === 'q', { start, g, parts });
+    // 届いた操作でうしろの画面がなめらかに動いているあいだに撮ると、欄がずれて写るので、止まってから
+    await still();
+    await shot('grown');
+
+    // 「ほか3件」を押す：押したボタンの所は動かない
+    const more = page.locator('.dock .msg.ai').last().locator('.ch-more');
+    await more.scrollIntoViewIfNeeded();
+    await painted();
+    const y0 = (await more.boundingBox()).y;
+    const t0 = await topNow();
+    await more.click();
+    await page.waitForFunction(() => [...document.querySelectorAll('.dock .msg.ai')].pop().querySelectorAll('.ch-chip').length === 6);
+    await painted();
+    check(where, '「ほか3件」を押して出典が増えても、欄は動かない（押したものが、押した所に残る）', near(await topNow(), t0) && y0 > 0, { t0, now: await topNow() });
+
+    // 読む人が動かす：答えが届いているあいだに、下へも、上へも。次の質問まで、そこ
+    await begin('読んでいるあいだに伸びる答えの質問');
+    for (let i = 1; i <= 40; i++) await say(LINE(i));
+    const down = await wheel(180);
+    for (let i = 41; i <= 46; i++) await say(LINE(i));
+    check(where, '答えが届いているあいだに読む人が下へ動かすと、答えが伸びても、そこのまま（終わりへ流されない・始まりへもどされない）', down != null && near(await topNow(), down), { down, now: await topNow() });
+    const up = await wheel(-420);
+    for (let i = 47; i <= 52; i++) await say(LINE(i));
+    check(where, '答えが届いているあいだに読む人が上へ動かすと、答えが伸びても、そこのまま', up != null && up < down && near(await topNow(), up), { up, now: await topNow() });
+    // 上にある前の答えの高さが変わっても（読み直しの1行が付くなど）、見ている行は動かない
+    const line = await page.evaluate(async () => {
+      const box = document.querySelector('.dock .msgs');
+      const r = box.getBoundingClientRect();
+      const now = [...box.querySelectorAll('.msg')].filter(m => m.getBoundingClientRect().bottom > r.top + 1)[0];
+      const y = now.getBoundingClientRect().top;
+      const first = box.firstElementChild;
+      first.style.minHeight = first.getBoundingClientRect().height + 90 + 'px';
+      await window.__frame();
+      await window.__frame();
+      const y2 = now.getBoundingClientRect().top;
+      first.style.minHeight = '';
+      await window.__frame();
+      await window.__frame();
+      return { above: now !== first, grown: Math.round(y2 - y), back: Math.round(now.getBoundingClientRect().top - y) };
+    });
+    check(where, '上にある前の答えの高さが変わっても、見ている行は動かない', line.above && Math.abs(line.grown) <= 2 && Math.abs(line.back) <= 2, line);
+    // いちばん下まで動かしても、そこから先は流されない
+    const end = await wheel(20000);
+    for (let i = 53; i <= 56; i++) await say(LINE(i));
+    check(where, 'いちばん下まで動かしたあとも、伸びた分だけ下へ流されることはない', end != null && near(await topNow(), end), { end, now: await topNow() });
+    await finish(SRC);
+    check(where, '答え終わって、出典と質問の例が出ても、読む人の所のまま', near(await topNow(), end), { end, now: await topNow() });
+    await begin('その次の質問');
+    await say('次の答えです。');
+    g = await look();
+    check(where, '次の質問を送れば、新しいやりとりを見せる', atRule(g), g);
+    await finish([]);
+
+    // とてもゆっくり動かす：1px ずつ。1歩ごとに届いても、3歩に1度届いても、動かした分だけ動く（届くたびに、もとの所へもどされない）
+    await begin('ゆっくり読んでいるあいだに伸びる答えの質問');
+    for (let i = 1; i <= 40; i++) await say(LINE(i));
+    await painted();
+    for (const [dy, every, name] of [[1, 1, '1歩ごとに届くあいだに、下'], [-1, 3, '3歩に1度届くあいだに、上']]) {
+      const from = await topNow();
+      let lost = 0;
+      for (let i = 1; i <= 9; i++) {
+        if ((await wheel(dy)) === null) lost++;
+        if (i % every) continue;
+        await say('あ');
+        await painted();
+      }
+      const to = await topNow();
+      check(where, `答えが${name}へ 1px ずつ9回動かすと、9px 動く`, lost === 0 && Math.abs(to - from - 9 * dy) <= 1, { from, to, lost });
+    }
+    await finish([]);
+
+    // 答えの途中で届いたボタンを押す：押しただけでは、動かしたことにしない。狭い画面では「AIに聞く」が閉じるので、続きが届いてから開く
+    await begin('途中でボタンを押す質問');
+    await say(LINE(1));
+    await push({ type: 'action', label: 'お金の流れ › 防衛 を表示', action: { kind: 'flow', id: 'defense', drill: true } });
+    const act = page.locator('.dock .msg.ai').last().locator('.ch-acts .act');
+    await act.waitFor();
+    await painted();
+    g = await look();
+    check(where, '答えの途中で届いたボタンを押す前：1行の答えとボタンが、終わりまで見えている', g.fits && atRule(g), g);
+    await act.click();
+    if (!wide) await page.waitForSelector('#shell:not(.dock-open)');
+    /** 押したあと、答えが1行ずつ伸びるあいだの、決まりから外れた所（無ければ null）と、入る・入らないの、どちらを何回見たか */
+    const after = { off: null, fits: 0, over: 0 };
+    for (let i = 2; i <= 36 && after.over < 6; i++) {
+      await say(LINE(i));
+      if (!wide) {
+        // 閉じているあいだに届いた分も、開けば、同じ決まりの所。1行ずつ開いて見るのは、入るうちと、入りきらなくなってから、少しだけ
+        if (i > 3 && i % 4) continue;
+        await page.click(opener);
+        await page.waitForSelector('#shell.dock-open');
+      }
+      await painted();
+      g = await look();
+      after[g.fits ? 'fits' : 'over']++;
+      if (!atRule(g) && !after.off) after.off = { i, g };
+      if (!wide) await close();
+    }
+    check(where, `答えの途中で届いたボタンを押したあとも、答えを追う：入るうちは終わりまで、入りきらなくなったら質問の吹き出しが上の端${wide ? '' : '（閉じて、続きが届いてから開いたとき）'}`, after.off === null && after.fits >= 1 && after.over >= 1, after);
+    await open();
+    await finish(SRC);
+    g = await look();
+    check(where, '答えの途中でボタンを押しても、答え終わったとき、質問と答えの最初の行から見えている', atRule(g), g);
+    await shot('pressed');
+  }
+
+  /* ---------- 閉じたあとのフォーカス（キーボードだけで。マウスで閉じたときは最後に） ---------- */
+  async function focusBack() {
+    const at = () =>
+      page.evaluate(() => {
+        const a = document.activeElement;
+        return { what: !a || a === document.body ? 'body' : a.closest('.dock') ? 'dock' : a.closest('.hdr') ? 'hdr' : a.closest('.tabbar') ? 'tabbar' : 'page', text: (a.textContent || '').trim().slice(0, 20), y: Math.round(scrollY) };
+      });
+    const bar = wide ? 'hdr' : 'tabbar';
+    const onButton = f => f.what === bar && f.text === 'AIに聞く';
+    /** 「AIに聞く」の中のフォーカスを、閉じるボタンまで Tab で動かして、Enter で閉じる */
+    const closeByKey = async () => {
+      await page.locator('#q').focus();
+      for (let i = 0; i < 60; i++) {
+        if (await page.evaluate(() => document.activeElement.matches('.dock .dock-h .icon-btn'))) break;
+        await page.keyboard.press('Shift+Tab');
+      }
+      await page.keyboard.press('Enter');
+      await page.waitForSelector('#shell:not(.dock-open)');
+      await painted();
+    };
+    for (const addr of ['home', 'project/' + PROJECT.id]) {
+      // 前の画面から開いたままにせず、開き直してから（広い画面では、はじめから開いている：開いたボタンが無い）
+      await page.goto(BASE + '#' + addr);
+      await page.reload();
+      await page.waitForSelector(`section.view[data-view="${addr.split('/')[0]}"]`);
+      await page.waitForFunction(() => document.documentElement.scrollHeight > innerHeight + 400);
+      if (await isOpen()) {
+        await closeByKey();
+        const f = await at();
+        check(where, `#${addr}：はじめから開いていた「AIに聞く」を、キーボードで閉じると、フォーカスは「AIに聞く」のボタンへ`, onButton(f), f);
+      }
+      await page.evaluate(() => scrollTo({ top: 260, behavior: 'instant' }));
+      await page.locator(opener).focus();
+      const y = (await at()).y;
+      await page.keyboard.press('Enter');
+      await page.waitForSelector('#shell.dock-open');
+      await closeByKey();
+      const f = await at();
+      check(where, `#${addr}：キーボードで開いて閉じると、フォーカスは開いたボタンへ。ページは動かない`, onButton(f) && f.y === y, { y, f });
+    }
+    // 本文のボタンから聞いて開いたとき：閉じると、そのボタンへ（制度をさがすの「条件をAIに確認」。答えたあとも、同じ画面のまま）。
+    // 答えで画面が移って、そのボタンが無くなっていれば（申請の準備の「条件をAIに確認」は、制度をさがすへ移る）、「AIに聞く」のボタンへ
+    const prog = dataJson('programs/curated.json').find(x => x.status !== 'closed');
+    for (const [addr, stays] of [['find', true], ['apply/' + encodeURIComponent(prog.id), false]]) {
+      if (await isOpen()) await closeByKey();
+      await page.goto(BASE + '#' + addr);
+      const view = addr.split('/')[0];
+      const button = page.locator(`section.view[data-view="${view}"] button`, { hasText: '条件をAIに確認' }).first();
+      const has = await button.waitFor({ timeout: 15000 }).then(() => true, () => false);
+      check(where, `#${view}：「条件をAIに確認」のボタンが見つかる`, has, addr);
+      if (!has) continue;
+      const handle = await button.elementHandle();
+      await button.focus();
+      const n = await page.locator('.dock .msg.ai').count();
+      await page.keyboard.press('Enter');
+      await page.waitForFunction(k => document.querySelectorAll('.dock .msg.ai').length > k, n);
+      await idle();
+      const left = await handle.evaluate(e => e.isConnected && e.getClientRects().length > 0);
+      // 答えの操作で本文がなめらかに動いているあいだは、位置をくらべられないので、止まってから
+      await still();
+      const y = (await at()).y;
+      await closeByKey();
+      const f = await at();
+      const same = left && (await handle.evaluate(e => e === document.activeElement));
+      if (stays) check(where, `#${view}：本文のボタンから聞いて、キーボードで閉じると、フォーカスはそのボタンへ。ページは動かない`, left && same && f.y === y, { left, y, f });
+      else check(where, `#${view}：開いたボタンが無くなっていれば、フォーカスは「AIに聞く」のボタンへ。ページは動かない`, !left && onButton(f) && f.y === y, { left, y, f });
+    }
+    if (wide) {
+      // 横に並べて開いているとき：本文にフォーカスを置いたまま、マウスで閉じると、フォーカスは本文のまま
+      await page.click(opener);
+      await page.waitForSelector('#shell.dock-open');
+      const link = page.locator('section.view a[href]').first();
+      await link.focus();
+      const before = await at();
+      await close();
+      await painted();
+      const f = await at();
+      check(where, '本文にフォーカスを置いたまま、マウスで閉じると、フォーカスは本文のまま。ページは動かない', before.what === 'page' && f.what === 'page' && f.text === before.text && f.y === before.y, { before, f });
+    }
+  }
+
+  /* ---------- 押した結果が1行で出るボタン（読み直し・ファイルに保存）：押したら、その1行が見える ---------- */
+  async function results() {
+    // 動きのまとめ（briefing.json）が読めなかったことにして、「…をもう一度読み込む」の付いた答えを出す。
+    // 読み直しの返事は、手で返す（返すまでは「読み込んでいます…」のまま）
+    const file = { hold: false, waiting: [] };
+    await context.route('**/briefing.json*', route => {
+      blocked.add(route.request().url());
+      if (file.hold) file.waiting.push(route);
+      else return route.abort();
+    });
+    /** 待たせている読み直しに返事をする（届くまで待つ）。ok なら中身を返し、でなければ失敗にする */
+    const reply = async ok => {
+      for (let i = 0; !file.waiting.length; i++) {
+        if (i > 3000) throw new Error('読み直しの通信が来ない');
+        await page.evaluate(() => window.__frame());
+      }
+      for (const route of file.waiting.splice(0)) await (ok ? route.continue() : route.abort());
+    };
+    await page.goto(BASE + '#home');
+    await page.reload();
+    await page.waitForSelector('section.view[data-view="home"]');
+    await open();
+    await idle();
+    /** いちばん新しい答えの、文字に name のあるボタンと、その結果の1行（line）が、欄の見えている所に入っているか。どれも欄の上の端からの高さ */
+    const see = (name, line) =>
+      page.evaluate(
+        ([name, line]) => {
+          const box = document.querySelector('.dock .msgs');
+          const top = box.getBoundingClientRect().top + box.clientTop;
+          const m = [...box.querySelectorAll('.msg.ai')].pop();
+          const at = el => {
+            const r = el && el.getClientRects().length ? el.getBoundingClientRect() : null;
+            return r && [Math.round((r.top - top) * 10) / 10, Math.round((r.bottom - top) * 10) / 10];
+          };
+          const inView = r => !!r && r[0] >= -0.5 && r[1] <= box.clientHeight + 0.5;
+          const b = at([...m.querySelectorAll('.act')].find(a => a.textContent.includes(name)));
+          const l = at(m.querySelector(line));
+          return { view: box.clientHeight, gap: parseFloat(getComputedStyle(box).paddingBottom), button: b, line: l, buttonSeen: inView(b), lineSeen: inView(l), text: l ? m.querySelector(line).textContent : '' };
+        },
+        [name, line]
+      );
+    /** 1行の文が words になるまで待ち、描き終わってから測る */
+    const said = async (name, line, words) => {
+      await page.waitForFunction(([sel, t]) => {
+        const el = [...document.querySelectorAll('.dock .msg.ai')].pop().querySelector(sel);
+        return !!el && el.textContent.includes(t);
+      }, [line, words], { timeout: 20000 });
+      await painted();
+      return see(name, line);
+    };
+    /**
+     * 画面の高さをかえて、いまのやりとりに対する欄の高さを決める：room は、全部入れてあまる高さ（負なら、足りない高さ）。
+     * データの中身や幅で答えの長さが変わっても、同じ場面（入るか・入らないか）を見るため
+     */
+    const fitTo = async room => {
+      const need = await page.evaluate(() => {
+        const box = document.querySelector('.dock .msgs');
+        const ask = [...box.querySelectorAll('.msg.user')].pop();
+        const cs = getComputedStyle(box);
+        return ask.nextElementSibling.getBoundingClientRect().bottom - ask.getBoundingClientRect().top + parseFloat(cs.paddingTop) + parseFloat(cs.paddingBottom) - box.clientHeight;
+      });
+      await page.setViewportSize({ width: size.width, height: Math.ceil(page.viewportSize().height + need + room) });
+      await painted();
+      return look();
+    };
+    const RETRY = ['もう一度読み込む', '.ch-note[data-kind="file"]'];
+    /** いちばん新しい答えの、文字に name のあるボタン */
+    const act = name => page.locator('.dock .msg.ai').last().locator('.act', { hasText: name });
+    // room が無いものは、質問を上の端に置くと、ボタンが欄の下の端より下に隠れる高さ
+    const cases = [
+      { name: '全部入っているとき（1行増えると、入りきらない）', room: 8, how: 'マウス' },
+      { name: 'わずかに入りきらないとき', room: -12, how: 'キー' },
+      { name: '入りきらず、読む人がボタンの所まで動かしたとき', how: 'マウス' },
+      // 読み上げの操作などでは、離れた所のボタンへ移るのと押すのが、描き直すひまもなく続く
+      { name: '入りきらず、離れた所のボタンへ移って、すぐに押したとき', how: '続けて' }
+    ];
+    for (const [k, c] of cases.entries()) {
+      file.hold = false;
+      await ask('最近の大きな動きをまとめて教えて');
+      await idle();
+      const label = `読み直しのボタン：${c.name}`;
+      const button = act(RETRY[0]);
+      const room =
+        c.room ??
+        -10 -
+          (await button.evaluate(el => {
+            const box = el.closest('.msgs');
+            return Math.ceil(box.lastElementChild.getBoundingClientRect().bottom - el.getBoundingClientRect().top + parseFloat(getComputedStyle(box).paddingBottom));
+          }));
+      const g = await fitTo(room);
+      const far = await see(...RETRY);
+      check(where, `${label}：押す前は、いつもの決まりの所（${room > 0 ? '終わりまで見えている' : '質問の吹き出しが上の端'}）。結果の1行はまだ無い`, g.fits === room > 0 && atRule(g) && far.buttonSeen === (c.room !== undefined) && far.line === null, { g, far });
+      if (c.how === 'マウス') {
+        await button.scrollIntoViewIfNeeded();
+        await painted();
+      }
+      const before = await see(...RETRY);
+      file.hold = true;
+      if (c.how === '続けて')
+        await button.evaluate(el => {
+          el.focus();
+          el.click();
+        });
+      else if (c.how === 'キー') {
+        await button.focus();
+        await page.keyboard.press('Enter');
+      } else await button.click();
+      const loading = await said(...RETRY, 'を読み込んでいます…');
+      await reply(false);
+      const failed = await said(...RETRY, 'を読み込めませんでした。');
+      await shot(`retry${k + 1}`);
+      // 動かすのは要る分だけ：動いたなら、1行の下の端は、欄の下の余白のすぐ上
+      const least = v => v.lineSeen && v.buttonSeen && (v.button[0] === before.button[0] || v.view - v.line[1] <= v.gap + 1.5);
+      check(where, `${label}：押すと「読み込んでいます…」の1行が全部見える。押したボタンも見えたまま。動くのは要る分だけ`, least(loading), { before, loading });
+      check(where, `${label}：「読み込めませんでした。」にかわっても、全部見えている`, least(failed), { before, failed });
+    }
+    // もう一度押すと、こんどは読める：ボタンが無くなり、結果の1行は見えたまま
+    await act(RETRY[0]).click();
+    await reply(true);
+    const loaded = await said(...RETRY, 'を読み込めました。もう一度聞いてください。');
+    check(where, '読み直しのボタン：読めたときも、ボタンが無くなって、「読み込めました。もう一度聞いてください。」の1行が見えている', loaded.lineSeen && loaded.button === null, loaded);
+
+    // 「ファイルに保存」：ウォッチに足したのに、このブラウザーに保存できなかった答えの下。結果の1行は、答えの中のボタンのすぐ下
+    const matter = (dataJson('matters.json') || { items: [] }).items.find(m => m.title);
+    if (!matter) skip(where, '「ファイルに保存」の結果の1行', 'データに案件が無い');
+    else {
+      await page.evaluate(() => {
+        Storage.prototype.setItem = () => {
+          throw new DOMException('Quota exceeded', 'QuotaExceededError');
+        };
+      });
+      const SAVE = ['ファイルに保存', '.keep-chat .keep-msg'];
+      await ask(`「${matter.title}」が決まったら教えて`);
+      await idle();
+      const g = await fitTo(8);
+      check(where, '「ファイルに保存」：押す前は、答えが終わりまで見えている', g.fits && atRule(g) && (await see(...SAVE)).buttonSeen, g);
+      const [download] = await Promise.all([page.waitForEvent('download'), act(SAVE[0]).click()]);
+      const saved = await said(...SAVE, 'ファイルに保存しました');
+      await download.delete();
+      check(where, '「ファイルに保存」：押すと、「ファイルに保存しました」の1行が全部見える。押したボタンも見えたまま', saved.lineSeen && saved.buttonSeen, saved);
+      await shot('saved');
+    }
+  }
+
+  check(where, 'コンソールのエラー・警告がない', errors.length === 0, errors.slice(0, 5));
+  await context.close();
 }
 
 async function runOne(browser, c, size, scheme, where) {
