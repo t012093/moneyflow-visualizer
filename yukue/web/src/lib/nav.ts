@@ -9,13 +9,13 @@ import { tidyText } from './text.ts';
 
 /**
  * 画面の親。事業（1件）と支出先（1つ）は「事業と支出先」の下、「事業と支出先」は「お金の流れ」の下、
- * 申請の準備は「制度をさがす」の下。さがす画面は、どのナビの下でもない（ナビのどれにも印を付けない）。
+ * 申請の準備は「マイページ」の下（準備している申請の一覧が、そこにある）。さがす画面は、どのナビの下でもない（ナビのどれにも印を付けない）。
  */
 const PARENT: Partial<Record<ViewId, ViewId>> = {
   projects: 'flow',
   project: 'projects',
   payee: 'projects',
-  apply: 'find'
+  apply: 'me'
 };
 
 /** その画面と、その親たち（近い順） */

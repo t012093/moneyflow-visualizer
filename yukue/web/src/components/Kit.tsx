@@ -185,9 +185,11 @@ interface BandProps {
   /** 支える文の下に置くもの（さがす欄など） */
   children?: ReactNode;
   className?: string;
+  /** 答えと支える文の入れ物に付けるもの（id・tabIndex・aria-live・aria-label など） */
+  block?: HTMLAttributes<HTMLDivElement> & Partial<Record<`data-${string}`, string>>;
 }
 
-export function Band({ title, local, top, answer, support, action, children, className }: BandProps) {
+export function Band({ title, local, top, answer, support, action, children, className, block }: BandProps) {
   return (
     <header className={className ? `k-band ${className}` : 'k-band'}>
       <div className="k-g">
@@ -196,7 +198,7 @@ export function Band({ title, local, top, answer, support, action, children, cla
           {local}
         </div>
         <div className={action ? 'k-band-a' : 'k-band-a is-wide'}>
-          <div>
+          <div {...block}>
             {typeof top === 'string' ? <P className="k-top">{top}</P> : top}
             {answer && <P className="k-ans">{answer}</P>}
             {support}
@@ -275,9 +277,10 @@ export function Rows({ children, ordered = false, label, className }: { children
 }
 
 interface WhenProps {
-  /** ことばで言うとき（「成立」「受付終了」「きょう」）。無ければ、数（n） */
+  /** ことばで言うとき（「成立」「受付終了」「きょう」）。無ければ、数（n）か、日付そのもの（day。ずっと先の締切・日ごとの節の日） */
   word?: ReactNode;
-  n?: number | undefined;
+  n?: number | string | undefined;
+  day?: string | undefined;
   before?: string;
   after?: string;
   /** 日付（太い字）と、そのあとのことば（「15時まで」） */
@@ -305,14 +308,18 @@ export function DayInColumn({ text }: { text: string }) {
   );
 }
 
-/** 行のいちばん左：いつまで。大きな数（「あと2日」。3けたからは、列に入る大きさに）か、ことば。その下に日付 */
-export function When({ word, n, before = 'あと', after = '日', date, rest, children, className }: WhenProps) {
+/** 行のいちばん左：いつまで。大きな数（「あと2日」。3けたからは、列に入る大きさに）か、ことばか、日付そのもの。その下に日付 */
+export function When({ word, n, day, before = 'あと', after = '日', date, rest, children, className }: WhenProps) {
   return (
     <div className={className ? `k-when ${className}` : 'k-when'}>
       {word !== undefined ? (
         <p className="k-days is-word">{typeof word === 'string' ? <Ja text={word} /> : word}</p>
+      ) : day !== undefined ? (
+        <p className="k-days is-word is-day">
+          <DayInColumn text={day} />
+        </p>
       ) : (
-        <p className={n !== undefined && n >= 100 ? 'k-days is-long' : 'k-days'}>{n !== undefined && <Num n={n} before={before} after={after} />}</p>
+        <p className={String(n ?? '').length > 2 ? 'k-days is-long' : 'k-days'}>{n !== undefined && <Num n={n} before={before} after={after} />}</p>
       )}
       {(date || rest) && (
         <p className="k-date">
@@ -327,7 +334,7 @@ export function When({ word, n, before = 'あと', after = '日', date, rest, ch
 
 /** 締切の見せ方（lib/due.ts）を、行の「いつまで」・朱・残りの日数の線に：<Row {...dueRow(programDue(p, today))} name=… /> */
 export const dueRow = (d: DueView): Pick<RowProps, 'when' | 'soon' | 'line'> => ({
-  when: <When word={d.word} n={d.n} date={d.date} rest={d.rest} />,
+  when: <When word={d.word} n={d.n} day={d.day} date={d.date} rest={d.rest} />,
   soon: d.soon,
   line: d.line
 });

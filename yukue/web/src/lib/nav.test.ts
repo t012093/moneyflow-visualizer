@@ -20,8 +20,9 @@ describe('navCurrent', () => {
     expect(navChain('search')).toEqual(['search']);
   });
 
-  it('申請の準備は「制度をさがす」の下。ほかの画面は自分だけ', () => {
-    expect(navCurrent('apply', 'find')).toBe('true');
+  it('申請の準備は「マイページ」の下（準備している申請の一覧がある）。ほかの画面は自分だけ', () => {
+    expect(navCurrent('apply', 'me')).toBe('true');
+    expect(navCurrent('apply', 'find')).toBeUndefined();
     expect(navCurrent('watch', 'watch')).toBe('page');
     expect(navCurrent('watch', 'home')).toBeUndefined();
     expect(navChain('project')).toEqual(['project', 'projects', 'flow']);

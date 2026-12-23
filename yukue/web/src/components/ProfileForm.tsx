@@ -185,7 +185,7 @@ export function ProfileForm({ onChange }: { onChange?: () => void }) {
         </span>
         <div className="k-opts" role="group" aria-labelledby={`l-${field}`} id={`pf-${field}`}>
           {keysOf<T>(map).map(v => (
-            <Chip key={v} pressed={on(v)} onClick={() => press(v)}>
+            <Chip key={v} value={v} pressed={on(v)} onClick={() => press(v)}>
               {map[v]}
             </Chip>
           ))}

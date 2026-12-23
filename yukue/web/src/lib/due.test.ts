@@ -27,7 +27,13 @@ describe('いつまで（dueView）', () => {
     expect(dueLine(30)).toBe(1);
     expect(dueLine(200)).toBe(1);
     expect(dueLine(0)).toBe(0.015);
-    expect(dueView('2027-07-01', TODAY)).toMatchObject({ n: 190, line: 1 });
+  });
+
+  it('99日までは数、100日からは日付そのもの（「あと35,526日」とは言わない）', () => {
+    expect(dueView('2027-04-01', TODAY)).toMatchObject({ n: 99, date: '2027年4月1日（木）' });
+    expect(dueView('2027-04-02', TODAY, '17時')).toEqual({ day: '2027年4月2日（金）', rest: '17時まで', soon: false, line: 1, over: false });
+    const far = dueView('2124-03-31', TODAY)!;
+    expect(far).toEqual({ day: '2124年3月31日（金）', rest: 'まで', soon: false, line: 1, over: false });
   });
 
   it('締切を過ぎたら、過ぎたと言う。日数も線も出さない。読めない日付は null', () => {

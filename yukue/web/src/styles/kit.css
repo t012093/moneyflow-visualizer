@@ -92,6 +92,8 @@
 /* 3けたの日数（100日より先）：列に入る大きさに */
 .k-days.is-long .n{font-size:44px}
 .k-days.is-word{font-size:28px;line-height:1.3;white-space:normal;word-break:keep-all;overflow-wrap:anywhere}
+/* 日付そのもの（ずっと先の締切）：「2027年」のあとで折れる */
+.k-days.is-day{font-size:24px}
 .is-soon .k-days,.is-moved{color:var(--soon)}
 .k-date{margin-top:10px;font-size:17px;line-height:1.5}
 .is-word+.k-date{margin-top:4px}
@@ -401,6 +403,7 @@
   .k-days .n{margin:0 3px;font-size:48px}
   .k-days.is-long .n{font-size:42px}
   .k-days.is-word{font-size:24px}
+  .k-days.is-day{font-size:22px}
   .k-date,.is-word+.k-date{margin:0}
   .k-row h3{order:1;margin-top:10px;font-size:20px}
   .k-row.no-when h3{margin-top:0}

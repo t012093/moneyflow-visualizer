@@ -1,6 +1,7 @@
 /**
  * 行のいちばん左（いつまで）に出すもの。制度をさがす・マイページ・ウォッチ・申請の準備・ホームで、締切を同じ形で言う：
  *   大きな数（「あと2日」）か、ことば（「きょう」「あした」「受付終了」「通年」）。その下に、日付（「12月25日（金）」）と、そのあとのことば（「15時まで」）。
+ *   100日より先は、日付そのものを大きく（「2027年4月2日（金）」）、その下に「まで」。
  * 形は components/Kit.tsx の When と Row。日付の書き方は dates.ts（docs/dates.md）。どれも純粋な関数（「きょう」は引数で受け取る）
  */
 import type { JGrant, Program } from '../types.ts';
@@ -10,12 +11,16 @@ import { NEAR_DAYS } from './watch.ts';
 
 /** 行の下の線の右はしが表す日数（残りの日数の線） */
 export const LINE_DAYS = 30;
+/** 「あと何日」と言うのは、この日数まで。それより先は、日付そのもののほうが分かりやすい（「あと1,193日」とは言わない） */
+export const COUNT_DAYS = 99;
 
 export interface DueView {
   /** 数で言わないときの、大きなことば */
   word?: string;
-  /** あと何日か（2日から） */
+  /** あと何日か（2日から99日まで） */
   n?: number;
+  /** 100日より先：数の代わりに大きく出す、日付そのもの */
+  day?: string;
   /** 日付（太い字）と、そのあとに続くことば */
   date?: string;
   rest?: string;
@@ -40,8 +45,9 @@ export function dueView(date: string | null | undefined, today: string, time = '
   if (n === null) return null;
   const day = dayText(date, today);
   if (n < 0) return { word: '締切を過ぎました', date: day, rest: `${time}まで`, soon: false, over: true };
-  const at = { date: day, rest: `${time}まで`, soon: n <= NEAR_DAYS, line: dueLine(n), over: false };
-  return n < 2 ? { word: n ? 'あした' : 'きょう', ...at } : { n, ...at };
+  const at = { rest: `${time}まで`, soon: n <= NEAR_DAYS, line: dueLine(n), over: false };
+  if (n > COUNT_DAYS) return { day, ...at };
+  return { ...(n < 2 ? { word: n ? 'あした' : 'きょう' } : { n }), date: day, ...at };
 }
 
 /** 文の中の、はじめの日付（「2026年12月15日」）を YYYY-MM-DD で。年の無い日付・実在しない日付は null */

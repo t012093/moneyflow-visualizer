@@ -47,12 +47,20 @@ describe('いつまで（When・dueRow）', () => {
     expect(text(near)).toBe('あと2日12月25日（金）15時まで');
     expect(html(createElement(When, { n: 99 }))).toContain('class="k-days"');
     expect(html(createElement(When, { n: 100 }))).toContain('class="k-days is-long"');
+    // 数のほかの字（まだ数えている途中の「＋」など）があるときも、字の数で決める
+    expect(html(createElement(When, { n: '94＋', before: '', after: '件' }))).toBe('<div class="k-when"><p class="k-days is-long"><span class="nb"><span class="n">94＋</span>件</span></p></div>');
   });
 
   it('年の付いた日付は、「2027年」のあとでだけ折れる。月・日・曜日は、1つのまとまり', () => {
     const next = html(createElement(When, { n: 15, date: '2027年1月7日（木）', rest: '17時まで' }));
     expect(next).toContain('<b><span class="nb">2027年</span><wbr/><span class="nb">1月7日（木）</span></b><span class="nb">17時まで</span>');
     expect(html(createElement(When, { n: 2, date: '12月25日（金）' }))).toContain('<b><span class="nb">12月25日（金）</span></b>');
+  });
+
+  it('ずっと先の締切は、日付そのものを大きく', () => {
+    const far = html(createElement(Row, { ...dueRow(dueView('2027-04-02', '2026-12-23', '17時')!), name: 'A' }));
+    expect(far).toContain('<p class="k-days is-word is-day"><span class="nb">2027年</span><wbr/><span class="nb">4月2日（金）</span></p><p class="k-date">17時まで</p>');
+    expect(far).toContain('--l:100%');
   });
 
   it('日付が無ければ、下の行を出さない', () => {
@@ -152,6 +160,10 @@ describe('帯（Band）・メニュー（Local）・節（Section）', () => {
     expect(out).toContain('<div class="seg-in" role="group" aria-label="表示する制度"><ul class="k-local">');
     expect(out).toContain('<button id="m-b" type="button" aria-pressed="false">B</button>');
     expect(out).not.toContain('<nav');
+  });
+
+  it('答えの入れ物に、id や、変わったら読み上げる印を付けられる', () => {
+    expect(html(createElement(Band, { title: 'A', answer: 'B', block: { id: 'w-digest', tabIndex: -1, 'aria-live': 'polite' } }))).toContain('<div id="w-digest" tabindex="-1" aria-live="polite"><p class="k-ans">B</p></div>');
   });
 
   it('答えの上の題は、文字なら p に、見出しなら、そのまま置く', () => {

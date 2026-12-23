@@ -60,10 +60,10 @@ export function SrcLinks({ links }: { links: readonly SourceLink[] }) {
   );
 }
 
-/** 押すと切り替わる丸い札（絞り込み・選択肢）。えらんだものは塗り */
-export function Chip(props: { pressed?: boolean; onClick: () => void; children: ReactNode }) {
+/** 押すと切り替わる丸い札（絞り込み・選択肢）。えらんだものは塗り。value は、選択肢の値（data-v。画面の確かめが、ことばではなく値で押せるように） */
+export function Chip(props: { pressed?: boolean; onClick: () => void; children: ReactNode; value?: string }) {
   return (
-    <button className="chip" type="button" aria-pressed={props.pressed} onClick={props.onClick}>
+    <button className="chip" type="button" data-v={props.value} aria-pressed={props.pressed} onClick={props.onClick}>
       {props.children}
     </button>
   );
