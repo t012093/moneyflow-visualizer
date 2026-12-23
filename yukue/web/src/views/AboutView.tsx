@@ -8,7 +8,7 @@
  * 情報源の数と収集の日時は、ホームの「データの新しさ」と同じまとめ（lib/about.ts の collectionStatus と groupLine）から書く。
  * 出典と利用の条件の文は、リポジトリの文書とデータの source から写したもの（lib/about.ts）。
  */
-import { type MouseEvent, type ReactNode } from 'react';
+import { createContext, useContext, useEffect, useRef, useState, type MouseEvent, type ReactNode } from 'react';
 import { NewTab, SrcLink, SrcLinks } from '../components/Bits.tsx';
 import { showAboutSection } from '../components/aboutSection.ts';
 import { Ic } from '../components/Icons.tsx';
@@ -20,6 +20,7 @@ import { DATA_FILES, fileStatus, OPTIONAL_KEYS } from '../data/load.ts';
 import { CATALOG_SOURCE_ID, heldCount, listedCount, RS_SOURCE_ID, useRunRecords, type RunRecords } from '../data/runs.ts';
 import {
   ABOUT_SECTIONS,
+  aboutSectionOf,
   DATA_CREDIT_RULE,
   DATA_CREDITS,
   DIET_PROCESSED,
@@ -36,6 +37,7 @@ import {
   latestIso,
   manualText,
   missingText,
+  openFoldsOf,
   NEWS_PROCESSED,
   NEWS_TERMS,
   PUBLIC_DATA_LICENSE,
@@ -49,15 +51,17 @@ import {
   sourceState,
   type AboutSectionId,
   type CollectionKey,
-  type DataCredit
+  type DataCredit,
+  withOpenFolds
 } from '../lib/about.ts';
 import { AI_MARK, AI_MARKS_HEAD } from '../lib/aiMark.ts';
 import { APPLY_HELPS } from '../lib/apply.ts';
 import { collectedParts, collectedText, dayText, jstDayOf } from '../lib/dates.ts';
+import { currentEntry, updateEntry } from '../lib/entryState.ts';
 import { prefersReducedMotion } from '../lib/hooks.ts';
 import { filterJGrants } from '../lib/jgrants.ts';
 import { useApp, useUi } from '../state/context.ts';
-import { routeHref } from '../state/route.ts';
+import { argText, routeHref } from '../state/route.ts';
 import type { SourceStatus } from '../types.ts';
 import '../styles/about.css';
 import '../styles/updates.css';
@@ -101,14 +105,61 @@ function PrivacyLinks() {
   );
 }
 
-/** 一行の見出しと、その下にたたんだ本文の並び。本文のないものは、一行だけ出す。節へのリンクで来たときは開く（data-deep） */
-function FoldList({ items }: { items: readonly FoldItem[] }) {
+/** たたんだ本文の、はじめの開き方と、開いた・たたんだことの覚え方（AboutView の useFolds） */
+interface Folds {
+  startsOpen: (name: string, deep: boolean) => boolean;
+  note: (name: string, open: boolean) => void;
+}
+const FoldsContext = createContext<Folds>({ startsOpen: () => false, note: () => undefined });
+
+/**
+ * たたんだ本文1つ。name は、画面の中でひとつだけの名前（節の id から始める）。
+ * deep：節へのリンク（#about/節）で来たときに開くもの（components/aboutSection.ts も data-deep を見る）
+ */
+function Fold({ name, deep = false, className, children }: { name: string; deep?: boolean; className: string; children: ReactNode }) {
+  const folds = useContext(FoldsContext);
+  const [open] = useState(() => folds.startsOpen(name, deep));
+  return (
+    <details className={className} data-deep={deep ? 'true' : undefined} open={open} onToggle={e => folds.note(name, e.currentTarget.open)}>
+      {children}
+    </details>
+  );
+}
+
+/**
+ * どの本文が開いているかを、履歴の項目に覚える（lib/about.ts の openFoldsOf）。「戻る」・読み込み直しで来たときは、離れたときに開いていた本文を、
+ * はじめから開いて描く：同じ文が、同じ高さに見えるように（あとから開くと、読んでいた文が無くなり、下の節がそこへ来る）。
+ * はじめて来たときは、アドレスが指す節（#about/節）の本文を開いて描く
+ */
+function useFolds(arg: string): Folds {
+  const [first] = useState(() => ({ kept: openFoldsOf(currentEntry()), section: aboutSectionOf(argText(arg)) }));
+  const open = useRef(new Set(first.kept ?? []));
+  const write = (): void => {
+    const names = [...open.current];
+    const was = openFoldsOf(currentEntry()) ?? [];
+    if (names.length !== was.length || names.some(n => !was.includes(n))) updateEntry(state => withOpenFolds(state, names));
+  };
+  // 画面の中で節から節へ移ると、履歴の項目が変わる。新しい項目にも、いま開いている本文を書く
+  useEffect(write, [arg]);
+  const [folds] = useState<Folds>(() => ({
+    startsOpen: (name, deep) => open.current.has(name) || (!first.kept && deep && !!first.section && name.startsWith(`${first.section}/`)),
+    note: (name, isOpen) => {
+      if (isOpen) open.current.add(name);
+      else open.current.delete(name);
+      write();
+    }
+  }));
+  return folds;
+}
+
+/** 一行の見出しと、その下にたたんだ本文の並び（section は節の id）。本文のないものは、一行だけ出す。節へのリンクで来たときは開く */
+function FoldList({ section, items }: { section: AboutSectionId; items: readonly FoldItem[] }) {
   return (
     <ul className="about-folds">
       {items.map(it => (
         <li key={it.head}>
           {it.body ? (
-            <details className="about-fd" data-deep="true">
+            <Fold name={`${section}/${it.head}`} deep className="about-fd">
               <summary>
                 {it.by && (
                   <span className="about-by">
@@ -123,7 +174,7 @@ function FoldList({ items }: { items: readonly FoldItem[] }) {
                 {it.head}
               </summary>
               <div className="about-fd-b">{it.body}</div>
-            </details>
+            </Fold>
           ) : (
             <p className="about-fd-one">{it.head}</p>
           )}
@@ -485,7 +536,7 @@ function SourcesSection({ records, today }: { records: RunRecords; today: string
       </div>
 
       {(run || big) && status.sources > 0 && (
-        <details className="more about-fold">
+        <Fold name="about-sources/records" className="more about-fold">
           <summary>{`情報源ごとの記録を見る（${count(status.sources)}）`}</summary>
           <div className="tbl-wrap about-tbl">
             <table className="tbl wrap">
@@ -522,7 +573,7 @@ function SourcesSection({ records, today }: { records: RunRecords; today: string
             </table>
           </div>
           <p className="cap">表は、情報源ごとの、いちばん新しい記録です。前回から中身が変わっていないときは「変化なし」と表示します。</p>
-        </details>
+        </Fold>
       )}
       {missing.length > 0 && (
         <p className="cap about-miss" role="status" tabIndex={-1}>
@@ -548,6 +599,15 @@ function SourcesSection({ records, today }: { records: RunRecords; today: string
 }
 
 export function AboutView() {
+  const folds = useFolds(useUi().arg);
+  return (
+    <FoldsContext.Provider value={folds}>
+      <AboutPage />
+    </FoldsContext.Provider>
+  );
+}
+
+function AboutPage() {
   const { store, model, chat } = useApp();
   const { fy, data, budget } = model;
   const records = useRunRecords(data, () => store.retryFile('run'));
@@ -599,21 +659,21 @@ export function AboutView() {
           <p className="credit-lic">
             <SrcLink link={PUBLIC_DATA_LICENSE} />
           </p>
-          <details className="more credit-docs">
+          <Fold name="about-credits/site" className="more credit-docs">
             <summary>このサイトの画面やデータを使うとき</summary>
             <p className="credit-sub">{DATA_CREDIT_RULE}</p>
-          </details>
+          </Fold>
           <dl className="kv">
             {DATA_CREDITS.map(c => (
               <div key={c.url}>
                 <dt>{c.name}</dt>
                 <dd>
                   <CreditLine c={c} />
-                  <details className="more credit-docs">
+                  <Fold name={`about-credits/${c.url}`} className="more credit-docs">
                     <summary>使う条件と、加工</summary>
                     <p className="credit-sub">{`使う条件：${c.license}`}</p>
                     <p className="credit-sub">{`${SITE_NAME}では、${c.processed}。`}</p>
-                  </details>
+                  </Fold>
                 </dd>
               </div>
             ))}
@@ -621,7 +681,7 @@ export function AboutView() {
               <dt>お金の流れ（予算の数字）</dt>
               <dd>
                 <span>財務省などが公表した資料から、人が写しています。</span>
-                <details className="more credit-docs">
+                <Fold name="about-credits/budget" className="more credit-docs">
                   <summary>{budget.sources?.length ? `くわしく・使った資料（${count(budget.sources.length)}）` : 'くわしく'}</summary>
                   <p className="credit-sub">{fy.dataNote}</p>
                   {!!budget.sources?.length && (
@@ -632,14 +692,14 @@ export function AboutView() {
                       })}
                     </ul>
                   )}
-                </details>
+                </Fold>
               </dd>
             </div>
             <div>
               <dt>政策の動き</dt>
               <dd>
                 <span>府省・機関などが公開している新着の発表です。動きごとに、発表元のページへのリンクを付けています。</span>
-                <details className="more credit-docs">
+                <Fold name="about-credits/news" className="more credit-docs">
                   <summary>{`使う条件と、加工（${count(NEWS_TERMS.length)}のサイト）`}</summary>
                   <p className="credit-sub">{`${SITE_NAME}では、${NEWS_PROCESSED}。`}</p>
                   <p className="credit-sub">{`次のサイトは、どれも${PUBLIC_DATA_LICENSE.name}を使っています（それぞれの、利用の条件のページを開きます）。`}</p>
@@ -651,7 +711,7 @@ export function AboutView() {
                     ))}
                   </ul>
                   <p className="credit-sub">府省の別のサイト（食品安全委員会・林野庁など）の発表も入ります。使う条件は、それぞれのサイトにあります。</p>
-                </details>
+                </Fold>
               </dd>
             </div>
             <div>
@@ -666,11 +726,11 @@ export function AboutView() {
               <dd>
                 <span>Jグランツ（補助金の一覧）から集めています。</span>
                 <SrcLink link={{ name: 'Jグランツ', url: JGRANTS_PORTAL }} />
-                <details className="more credit-docs">
+                <Fold name="about-credits/jgrants" className="more credit-docs">
                   <summary>使う条件と、加工</summary>
                   <p className="credit-sub">使う条件は、Jグランツのサイトで確かめてください。</p>
                   <p className="credit-sub">{`${SITE_NAME}では、${GRANTS_PROCESSED}。`}</p>
-                </details>
+                </Fold>
               </dd>
             </div>
             <div>
@@ -683,14 +743,14 @@ export function AboutView() {
                 {FONTS_SERVED ? (
                   <>
                     <span>{`${FONT_CREDITS.map(f => f.name).join('・')}。どれも ${FONT_LICENSE.name} の書体で、このサイトから配っています。`}</span>
-                    <details className="more credit-docs">
+                    <Fold name="about-credits/fonts" className="more credit-docs">
                       <summary>著作権の表示</summary>
                       <ul>
                         {FONT_CREDITS.map(f => (
                           <li key={f.name} className="credit-sub">{`${f.name}：${f.copyright}`}</li>
                         ))}
                       </ul>
-                    </details>
+                    </Fold>
                     <SrcLink link={FONT_LICENSE} />
                   </>
                 ) : (
@@ -704,6 +764,7 @@ export function AboutView() {
         <Sec id="about-rules">
           {/* 1つ1行（だれが作るかの印と、何か）。くわしい1文は、たたんでおく */}
           <FoldList
+            section="about-rules"
             items={[
               { head: '種類・分野・段階・重要度', by: ['rule'], body: '発表の題と発表元から、決まった規則で付けています（段階・金額・重要度は、集めたときの説明の文も読みます）。段階は、題か説明に段階を言うことばがあるときと、閣議で決めた・了解した案件にだけ付け、分からないときは付けません。規則なので、取りこぼしや誤りがあります。' },
               {
@@ -751,6 +812,7 @@ export function AboutView() {
 
         <Sec id="about-limits">
           <FoldList
+            section="about-limits"
             items={[
               { head: '集めていない府省があります', body: '経済産業省・外務省・公正取引委員会は、自動での取得を断っているため、集めていません。経済産業省の補助金は、Jグランツから一部が入ります。' },
               { head: '動きが載るまで、半日ほどかかることがあります', body: '動きは毎日2回（6:17と18:17）集める決まりですが、止まることがあります。発表から載るまで、半日ほどかかることもあります。' },
@@ -763,6 +825,7 @@ export function AboutView() {
 
         <Sec id="about-privacy">
           <FoldList
+            section="about-privacy"
             items={[
               {
                 head: 'アカウントはありません',
@@ -806,7 +869,7 @@ export function AboutView() {
             <li>{`「申請の準備」は、${APPLY_HELPS}マイページの設定と、準備で入れた答えは、このブラウザーの中に保存します。`}</li>
             <li>このサイトから申請を送ることはしません。提出は、本人が公式の窓口で行います。</li>
           </ul>
-          <FoldList items={[{ head: '提出は本人が行う：そのわけ', body: LAW_NOTE }]} />
+          <FoldList section="about-apply" items={[{ head: '提出は本人が行う：そのわけ', body: LAW_NOTE }]} />
           <p className="note-links">
             <span className="src note-links-l">参照した資料</span>
             <SrcLinks links={LAW_LINKS} />

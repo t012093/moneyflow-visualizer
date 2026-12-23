@@ -1665,7 +1665,9 @@ async function run() {
           return { top: Math.round(r.top), h: innerHeight, focus: document.activeElement === el };
         }, `wm-${mid}`);
         check(where, 'ウォッチ：候補を押すと、足した案件まで動いて、フォーカスを移す', pos.top >= 0 && pos.top < pos.h * 0.7 && pos.focus, pos);
-        check(where, 'ウォッチ：足すと「はじめに」は消え、前回からの変化の欄になる', (await count(`${W} .w-start`)) === 0 && (await count('#w-digest[aria-live="polite"]')) === 1, undefined);
+        check(where, 'ウォッチ：足すと「はじめに」は消え、前回からの変化の欄になる', (await count(`${W} .w-start`)) === 0 && (await count('#w-digest')) === 1, undefined);
+        // 変わったことは、ページにひとつの読み上げの場所（#ykSay）で、1文だけ言う。欄そのものは読み上げの場所にしない（2度読ませない）
+        check(where, 'ウォッチ：前回からの変化の欄そのものは、読み上げの場所ではない', (await count('#w-digest[aria-live]')) === 0 && (await count('#w-digest [aria-live]')) === 0, undefined);
         const trackSteps = await count(`${card} ol.life > li`);
         check(where, 'ウォッチ：案件の段階の線と「いま」', (mfile ? trackSteps === mfile.steps.length : trackSteps >= 1) && (await count(`${card} ol.life > li[aria-current="step"]`)) === 1, trackSteps);
         if (mfile && mfile.open && mfile.open.length) {
@@ -4853,15 +4855,69 @@ async function run() {
         });
       const p0 = await place();
       await page.clock.pauseAt(jstAt(D, '23:59:50'));
+      await spyLive(page);
       await page.clock.fastForward('00:15');
       await page.waitForTimeout(400);
       const p1 = await place();
+      const grown = await liveLog(page);
       const nearRows = (await page.locator('#w-digest .row').allInnerTexts()).filter(t => t.includes('締切が近づいています（あと14日）')).length;
       // 下にスクロールできる余地が無ければ、ブラウザーは読んでいる所を保てない（ページの長さの話で、ここで見たいことではない）
       check(where, '（確かめの前提）0時を過ぎて、前回からの変化に「締切が近づいています（あと14日）」の行が3つふえた。欄の下に、スクロールの余地がある', p0.rows === 0 && p1.rows === 3 && nearRows === 3 && p0.below >= 200, { p0, p1, nearRows });
       check(where, '打っている欄は、画面の同じ高さのまま。フォーカスと打った文字もそのまま', Math.abs(p1.top - p0.top) <= 1 && p1.focus === 'standInput' && p1.typed === '日付テストの補助金', { p0, p1 });
+      check(where, '変化がふえたことを、お知らせの欄で1文だけ言う（ふえた行をどれも読み上げない）', grown.length === 1 && grown[0].at === 'ykSay' && /^前回.+に見たときから、3件の変化があります$/.test(grown[0].text), grown);
       check(where, 'ページは止まらない', errors.length === 0, errors);
       await context.close();
+    }
+
+    // 0時を過ぎて、「前回からの変化」の数が変わらないとき：行の文が変わった（「あと1日」が「きょうが締切です」に）・1つ消えて別の1つがふえた
+    // なら、ふえたときと同じ1文を言う。行が減っただけ・何も変わらないときは言わない
+    {
+      const where = '日付が変わる/ウォッチを開いたまま（変化の数は同じ・減る）';
+      console.log(`\n== ${where} ==`);
+      const dayAt = n => new Date(Date.parse(D + 'T00:00:00Z') + n * DAY_MS).toISOString().slice(0, 10);
+      const call = (id, n) => ({ ...base, id: `syn:${id}`, type: 'grant', title: `日付テスト：${id}の公募`, stage: { steps: ['公募中', '採択'], index: 0, label: '公募中' }, deadline: dayAt(n) });
+      for (const [what, calls, n0, n1, speaks] of [
+        ['同じ行の文が変わる（あと1日 → きょうが締切です）', [call('あすまで', 1)], 1, 1, true],
+        ['1つ消えて、別の1つがふえる', [call('きょうまで', 0), call('15日あと', 15)], 1, 1, true],
+        ['行が減るだけ', [call('きょうまで', 0)], 1, 0, false],
+        ['行は変わらない', [call('30日あと', 30)], 0, 0, false]
+      ]) {
+        const context = await browser.newContext({ viewport: { width: 390, height: 844 }, locale: 'ja-JP' });
+        await context.route('**/*', async route => {
+          const url = route.request().url();
+          if (!url.startsWith(BASE)) return route.abort();
+          if (url.endsWith('/data/updates/latest.json')) {
+            const res = await route.fetch();
+            const j = await res.json();
+            j.items = [...calls, ...j.items];
+            return route.fulfill({ response: res, json: j });
+          }
+          return route.continue();
+        });
+        const page = await context.newPage();
+        await page.clock.install({ time: jstAt(D, '23:59:00') });
+        await page.goto(BASE + '#home');
+        await page.waitForSelector('section.view[data-view="home"]');
+        await page.evaluate(w => localStorage.setItem('yukue.watch', JSON.stringify(w)), { matters: [], conds: [], deadlines: calls.map(u => ({ key: 'up:' + u.id, title: u.title, date: u.deadline })), follow: [], seen: jstAt(dayAt(-20), '12:00:00').toISOString() });
+        await page.evaluate(() => {
+          window.location.hash = 'watch';
+        });
+        await page.reload();
+        await page.waitForSelector('#w-dl .wd');
+        await page.waitForLoadState('networkidle');
+        await page.waitForTimeout(300);
+        const rows = () => page.locator('#w-digest .rows .row').allInnerTexts();
+        await page.clock.pauseAt(jstAt(D, '23:59:50'));
+        const r0 = await rows();
+        await spyLive(page);
+        await page.clock.fastForward('00:15');
+        await page.waitForTimeout(400);
+        const r1 = await rows();
+        const spoken = await liveLog(page);
+        check(where, `（確かめの前提）${what}：0時の前は ${n0} 行、過ぎたら ${n1} 行`, r0.length === n0 && r1.length === n1 && (JSON.stringify(r0) !== JSON.stringify(r1)) === (n0 > 0), { r0, r1 });
+        check(where, `${what}：${speaks ? 'お知らせの欄で、いくつあるかの1文だけを1回言う' : '何も言わない'}`, speaks ? spoken.length === 1 && spoken[0].at === 'ykSay' && /^前回.+に見たときから、1件の変化があります$/.test(spoken[0].text) : spoken.length === 0, spoken);
+        await context.close();
+      }
     }
   }
 
@@ -9015,9 +9071,21 @@ async function run() {
     console.log(`\n== ${where} ==`);
     const context = await browser.newContext({ viewport: { width: 390, height: 844 } });
     let old = true;
+    let dead = false;
+    let stuck = false;
+    let stuckNav = 0;
+    const asked = [];
     await context.route('**/*', route => {
       const url = route.request().url();
       if (!url.startsWith(BASE)) return route.abort();
+      if (dead) {
+        asked.push(url.slice(BASE.length));
+        return route.abort('internetdisconnected');
+      }
+      if (stuck && route.request().isNavigationRequest()) {
+        stuckNav++;
+        return route.fulfill({ status: 204, body: '' });
+      }
       if (old && url.includes('/data/budget/')) return route.fulfill({ status: 404, body: '' });
       return route.continue();
     });
@@ -9036,8 +9104,40 @@ async function run() {
     await page.waitForSelector('.state[role="alert"]');
     check(where, '電波が無いときは、ページごとは読み込み直さない（ブラウザーの知らせに変わらず、この画面のまま）', (await page.evaluate(() => window.__same === true)) && (await page.locator('.state').innerText()).includes('データを読み込めませんでした'), undefined);
     await context.setOffline(false);
-    old = false;
+    // つながっているように見えて（navigator.onLine は true）、何も答えないとき（電波が弱い・Wi-Fi の先へ出られない）も、同じ。続けて押しても
+    dead = true;
+    for (let i = 0; i < 2; i++) {
+      asked.length = 0;
+      await page.click('.state button');
+      await page.waitForFunction(() => !document.querySelector('.state[role="alert"]'), null, { timeout: 5000 }).catch(() => undefined);
+      await page.waitForSelector('.state[role="alert"]', { timeout: 20000 }).catch(() => undefined);
+      const kept = await page.evaluate(() => ({ same: window.__same === true, onLine: navigator.onLine, at: location.href, text: (document.querySelector('.state') || {}).innerText || '', button: document.querySelectorAll('.state button').length }));
+      check(where, `つながっているのに何も答えないとき（${i + 1}回め）は、ページごとは読み込み直さず、この画面とボタンを残して、データを読み直す`, kept.same && kept.onLine && kept.at === BASE + '#updates' && kept.text.includes('データを読み込めませんでした') && kept.button === 1 && asked.some(u => u.includes('data/budget/')), { ...kept, asked });
+      if (!kept.button) break;
+    }
+    dead = false;
+    // ブラウザーの知らせに変わってしまっていたら（上の確かめの失敗）、開き直して、1回めを押したところからつづける
+    if (!(await page.locator('.state button').count())) {
+      await page.goto(BASE + '#updates');
+      await page.waitForSelector('.state[role="alert"]');
+      await page.evaluate(() => (window.__same = true));
+      const more = page.waitForResponse(r => r.url().includes('/data/budget/'));
+      await page.click('.state button');
+      await more;
+      await page.waitForSelector('.state[role="alert"]');
+    }
+    // サイトは答えたのに、ページごとの読み込み直しが起きないとき（中身の無い答え 204 では、開いているページのまま）：「読み込んでいます」の
+    // ままにせず、データを読み直して、ボタンをまた出す
+    stuck = true;
     await page.click('.state button');
+    await page.waitForFunction(() => !document.querySelector('.state[role="alert"]'), null, { timeout: 5000 }).catch(() => undefined);
+    await page.waitForSelector('.state[role="alert"]', { timeout: 20000 }).catch(() => undefined);
+    const held = await page.evaluate(() => ({ same: window.__same === true, button: document.querySelectorAll('.state button').length, text: (document.querySelector('.state') || {}).innerText || '' }));
+    check(where, 'ページごとの読み込み直しが起きなくても、「読み込んでいます」のままにせず、ボタンをまた出す', stuckNav > 0 && held.same && held.button === 1 && held.text.includes('データを読み込めませんでした'), { stuckNav, ...held });
+    stuck = false;
+    old = false;
+    if (held.button) await page.click('.state button');
+    else await page.reload();
     await page.waitForSelector('section.view[data-view="updates"]');
     check(where, '2回続けて読めなかったあとの「もう一度読み込む」は、ページごと読み込み直し、同じ画面を出す', (await page.evaluate(() => window.__same === undefined && location.hash === '#updates')), undefined);
     await context.close();
@@ -9139,6 +9239,9 @@ async function run() {
       await inp.scrollIntoViewIfNeeded();
       await inp.fill('GXの補助金');
       const top0 = await inp.evaluate(el => el.getBoundingClientRect().top);
+      // ここから、読み上げの欄に書かれた文を控える（届く前に控えはじめる）
+      const waited = await page.locator(`${card}.wm-wait`).count();
+      await spyLive(page);
       await page.waitForFunction(sel => !document.querySelector(sel + '.wm-wait'), card, { timeout: 10000 }).catch(() => undefined);
       const after = await page.locator(card).innerText();
       const top1 = await inp.evaluate(el => el.getBoundingClientRect().top);
@@ -9148,6 +9251,16 @@ async function run() {
         `届いても、打った文字・フォーカス・見ている所はそのまま（${scheme}）`,
         (await inp.inputValue()) === 'GXの補助金' && (await inp.evaluate(el => el === document.activeElement)) && Math.abs(top1 - top0) <= 2,
         { value: await inp.inputValue(), top0, top1 }
+      );
+      // 届くまでは言い切れなかった「前回からの変化」を、届いたところで1文だけ、お知らせの欄で言う（欄の行をどれも読み上げない）
+      await page.waitForTimeout(300);
+      const lateSaid = await liveLog(page);
+      const lateRows = await page.locator('#w-digest .rows .row').count();
+      check(
+        where,
+        `届いて、前回からの変化が言い切れるようになったら、お知らせの欄で1文だけ言う（${scheme}）`,
+        waited === 1 && lateSaid.length === 1 && lateSaid[0].at === 'ykSay' && (lateRows ? new RegExp(`^前回.+に見たときから、${lateRows}件の変化があります$`).test(lateSaid[0].text) : lateSaid[0].text === '前回見たときから、変化はありません'),
+        { waited, lateRows, lateSaid }
       );
       const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('yukue.watch') || 'null'));
       check(where, `届いても、ウォッチの中身（保存したもの）は変えない（${scheme}）`, !!saved && saved.matters.map(m => m.id).join() === lateMatter.id, saved);
@@ -10889,6 +11002,639 @@ async function run() {
     check(where, '動きを減らす設定では、答えを一度に出す', texts.length === 1 && texts[0] === final, { texts: texts.length, first: (texts[0] || '').slice(0, 30), final: (final || '').slice(0, 30) });
     const dur = await page.evaluate(() => getComputedStyle(document.querySelector('.fl .rib')).transitionDuration);
     check(where, '動きを減らす設定では、図の変化を待たせない', dur === '0s', dur);
+    await context.close();
+  }
+
+  /* ---------- 行を取り除いたとき・「戻る」で来たとき・いま出しているアドレスへのリンクを押したときの、場所とフォーカス ---------- */
+  // 幅（320・390・1440）ごとに、動きを減らす設定のあり・なし（ページを動かすので）。色は場所とフォーカスに関わらないので、配色は1つずつ交互に。
+  // どれも「見えている高さ」は、上の帯の下から下のタブの上まで（components/viewFocus.ts の readingBand と同じ）
+  {
+    const flowItem = data.budget.use.flatMap(u => (u.drill ? u.drill.items : [])).find(d => d.cats && d.cats.length) || null;
+    const watched = data.matters ? data.matters.items.filter(m => m.title && m.steps && m.steps.length).slice(0, 3) : [];
+    for (const [width, height, scheme, motion] of [
+      [320, 640, 'light', 'no-preference'],
+      [320, 640, 'dark', 'reduce'],
+      [390, 844, 'dark', 'no-preference'],
+      [390, 844, 'light', 'reduce'],
+      [1440, 900, 'light', 'no-preference'],
+      [1440, 900, 'dark', 'reduce']
+    ]) {
+      const where = `場所とフォーカス ${width}/${scheme}/${motion === 'reduce' ? '動きを減らす' : '動きあり'}`;
+      console.log(`\n== ${where} ==`);
+      const context = await browser.newContext({ viewport: { width, height }, colorScheme: scheme, reducedMotion: motion, deviceScaleFactor: 1, locale: 'ja-JP' });
+      await context.route('**/*', route => (route.request().url().startsWith(BASE) ? route.continue() : route.abort()));
+      const page = await context.newPage();
+      const errors = [];
+      page.on('console', m => {
+        if ((m.type() === 'error' || m.type() === 'warning') && (m.location().url || BASE).startsWith(BASE)) errors.push(`${m.type()}: ${m.text()}`);
+      });
+      page.on('pageerror', e => errors.push('pageerror: ' + String(e)));
+      // 押し方：動きのあるほうは指・マウス、動きを減らすほうはキーボード（フォーカスして Enter）。どちらも同じ所に置く
+      const byKey = motion === 'reduce';
+      const press = async loc => {
+        if (byKey) {
+          await loc.focus();
+          await page.keyboard.press('Enter');
+        } else await loc.click();
+      };
+      const open = async route => {
+        await page.goto('about:blank');
+        await page.goto(BASE + '#' + route);
+        await page.waitForSelector(`section.view[data-view="${route.split('/')[0]}"]`);
+        if (width < 1180 && (await page.locator('#shell.dock-open').count())) await page.click('.dock .icon-btn');
+        await fontsSettled(page);
+      };
+      // ページが止まるまで（なめらかに動かしている途中なら、着くまで）：続けて8コマ、位置が変わらない
+      const still = () => page.evaluate(() => new Promise(r => { let last = scrollY; let n = 0; const t = () => { if (scrollY === last) { if (++n >= 8) return r(); } else { n = 0; last = scrollY; } requestAnimationFrame(t); }; requestAnimationFrame(t); }));
+      // 見えている高さと、要素の上の端・下の端（sel を省くと、フォーカスしている要素）
+      const boxOf = sel =>
+        page.evaluate(s => {
+          const el = s ? document.querySelector(s) : document.activeElement;
+          const hdr = document.querySelector('.hdr').getBoundingClientRect();
+          const tab = document.querySelector('.tabbar');
+          const tr = tab ? tab.getBoundingClientRect() : null;
+          const band = { top: Math.round(hdr.height ? Math.max(0, hdr.bottom) : 0), bottom: Math.round(tr && tr.height ? Math.min(innerHeight, tr.top) : innerHeight) };
+          if (!el) return { el: null, band, y: Math.round(scrollY) };
+          const r = el.getBoundingClientRect();
+          return {
+            el: `${el.tagName}${el.id ? '#' + el.id : ''}.${String(el.className).slice(0, 24)}`,
+            text: (el.getAttribute('aria-label') || el.textContent || '').trim().slice(0, 30),
+            top: Math.round(r.top),
+            bottom: Math.round(r.bottom),
+            band,
+            y: Math.round(scrollY),
+            inBand: r.height > 0 && r.top >= band.top - 1 && r.top < band.bottom,
+            end: Math.ceil(scrollY + innerHeight) >= document.documentElement.scrollHeight - 1
+          };
+        }, sel || null);
+      // 要素を、見えている高さの中ほど（frac）に置く
+      const placeAt = async (sel, frac) => {
+        await page.evaluate(
+          ([s, f]) => {
+            const el = document.querySelector(s);
+            const hdr = document.querySelector('.hdr').getBoundingClientRect().bottom;
+            const tab = document.querySelector('.tabbar');
+            const bottom = tab && tab.getBoundingClientRect().height ? tab.getBoundingClientRect().top : innerHeight;
+            window.scrollBy({ top: el.getBoundingClientRect().top - (hdr + (bottom - hdr) * f), behavior: 'instant' });
+          },
+          [sel, frac]
+        );
+        await still();
+      };
+      // 見えない「お知らせ」の欄（#ykSay）に書いた文を、ここから控える
+      const spySay = () =>
+        page.evaluate(() => {
+          window.__sayLog = [];
+          if (window.__sayObs) window.__sayObs.disconnect();
+          const el = document.getElementById('ykSay');
+          window.__sayObs = new MutationObserver(() => window.__sayLog.push(el.textContent.trim()));
+          window.__sayObs.observe(el, { childList: true, characterData: true, subtree: true });
+        });
+      const said = () => page.evaluate(() => (window.__sayLog || []).filter(Boolean));
+      const focusOn = sel => page.waitForFunction(s => !!document.activeElement && document.activeElement.matches(s), sel, { timeout: 5000 }).catch(() => undefined);
+      // 読み上げの欄（#ykSay・aria-live・role="status" など）に書いた文を、どの欄のものか付けて、ここから控える（1つの欄の、続けての書きかえは1つ）
+      const spyLive = () =>
+        page.evaluate(() => {
+          window.__liveLog = [];
+          if (window.__liveObs) window.__liveObs.disconnect();
+          const LIVE = '[aria-live]:not([aria-live="off"]), [role="status"], [role="alert"], [role="log"]';
+          window.__liveObs = new MutationObserver(list => {
+            const hit = new Set();
+            for (const m of list) {
+              const at = m.target instanceof Element ? m.target : m.target.parentElement;
+              const region = at && at.closest(LIVE);
+              if (region && (m.type === 'characterData' || m.addedNodes.length)) hit.add(region);
+              for (const n of m.addedNodes) if (n instanceof Element) for (const r of [n, ...n.querySelectorAll('*')]) if (r.matches(LIVE) && r.textContent.trim()) hit.add(r);
+            }
+            for (const r of hit) window.__liveLog.push(`${r.id || r.className || r.tagName}: ${r.textContent.trim()}`);
+          });
+          window.__liveObs.observe(document.body, { childList: true, characterData: true, subtree: true });
+        });
+      const lived = () => page.evaluate(() => (window.__liveLog || []).filter(t => !/: $/.test(t)));
+      // 取り除いたあと、残った所の入れ物（上の端から題の下の端までの高さ h）の上の端を置く高さ：前に見ていた高さ was（見えている高さの中に
+      // 収まるなら、そのまま。上へ外れていたら上の帯の16px下。下へはみ出すなら、題の下の端が見えている高さの下の端に来る所）
+      const keptAt = (was, h, band) => (was >= band.top && was + h <= band.bottom ? was : was < band.top ? band.top + 16 : Math.max(band.top + 16, band.bottom - h));
+      // 要素（boxOf の形）が、置く高さ want にあるか。ページの端では、それより先へは動かせないので、端で止まって見えている所にあればよい
+      // （ページのいちばん下なら want より下、いちばん上なら want より上）
+      const keptOk = (box, want) => want != null && box.top != null && (Math.abs(box.top - want) <= 2 || (box.inBand && ((box.end && box.top > want) || (box.y === 0 && box.top < want))));
+
+      // 1. ウォッチをやめる：ページを跳ばさず、フォーカスは、カードのあった所の近く（次のカードの題。最後のカードなら前のカードの題。
+      //    1つも残らなければ「追っている案件」の見出し）。やめたことを、お知らせの欄で1回だけ言う
+      if (watched.length === 3) {
+        await open('home');
+        await page.evaluate(([ms, seen]) => localStorage.setItem('yukue.watch', JSON.stringify({ matters: ms, conds: [], deadlines: [], follow: [], seen })), [watched.map(m => ({ id: m.id, cur: m.cur, title: m.title })), new Date(NOW_MS).toISOString()]);
+        await open('watch');
+        await page.waitForFunction(() => document.querySelectorAll('#v-watch .w-list > .wm').length === 3);
+        const order = await page.locator('#v-watch .w-list > .wm').evaluateAll(cs => cs.map(c => c.id.slice(3)));
+        const titleOf = id => watched.find(m => m.id === id).title;
+        const saidRight = (list, id) => list.length === 1 && new RegExp(`^(［AI要約］)?「${titleOf(id).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}」のウォッチをやめました$`).test(list[0]);
+        // 開いたカードの「ウォッチをやめる」を、見えている高さの6割の所に置いて押す
+        const stopIn = async id => {
+          const card = `[id="wm-${id}"]`;
+          await page.locator(`${card} .wm-open`).click();
+          await page.waitForSelector(`${card} button:has-text("ウォッチをやめる")`);
+          await placeAt(`${card} .up-acts button.qbtn`, 0.6);
+          return card;
+        };
+
+        // 1a. まん中のカード：次のカードの題へ。次のカードは、やめたカードの上の端があった所（上へ外れるなら、カードの上の端が上の帯の16px下）
+        const [a, b, c] = order;
+        const cardB = await stopIn(b);
+        const wasB = await boxOf(cardB);
+        await spySay();
+        await press(page.locator(`${cardB} .up-acts button.qbtn`));
+        await focusOn(`[id="wmt-${c}"]`);
+        await still();
+        const fa = await boxOf();
+        const cBox = await boxOf(`[id="wm-${c}"]`);
+        const cWant = cBox.top == null || fa.top == null ? null : keptAt(wasB.top, fa.bottom - cBox.top, wasB.band);
+        check(where, 'ウォッチをやめる（まん中のカード）：フォーカスは次のカードの題で、見えている所', fa.el === `H3#wmt-${c}.wm-title` && fa.inBand, { fa, wasB });
+        check(where, 'ウォッチをやめる（まん中のカード）：ページを跳ばさない（次のカードが、やめたカードのあった所に来る）', keptOk(cBox, cWant) && fa.y > 0, { wasB, cBox, fa, cWant });
+        check(where, 'ウォッチをやめる（まん中のカード）：次のカードは、上の端から見えている（題の上の札とボタンが、上の帯に隠れない）', cBox.top != null && cBox.top >= cBox.band.top, { cBox, fa });
+        const s1 = await said();
+        check(where, 'ウォッチをやめる：「（案件の題）のウォッチをやめました」と1回だけ言う', saidRight(s1, b), s1);
+        check(where, 'ウォッチをやめる：ほかの案件が残っているあいだは、「はじめに」を出さない', (await page.locator('#v-watch .w-start').count()) === 0 && (await page.locator('#v-watch .w-list > .wm').count()) === 2, undefined);
+
+        // 1b. 最後のカード：前のカードの題へ（いまの高さのまま。見えている所の外なら、中へ）
+        const cardC = await stopIn(c);
+        const wasA = await boxOf(`[id="wm-${a}"]`);
+        await spySay();
+        await press(page.locator(`${cardC} .up-acts button.qbtn`));
+        await focusOn(`[id="wmt-${a}"]`);
+        await still();
+        const fb = await boxOf();
+        const aBox = await boxOf(`[id="wm-${a}"]`);
+        check(where, 'ウォッチをやめる（最後のカード）：フォーカスは前のカードの題で、見えている所', fb.el === `H3#wmt-${a}.wm-title` && fb.inBand, { fb, wasA });
+        check(where, 'ウォッチをやめる（最後のカード）：前のカードは、いまの高さのまま（上の端が見えている所の外だったら、その中へ）', keptOk(aBox, keptAt(wasA.top, fb.bottom - aBox.top, wasA.band)) && aBox.top >= aBox.band.top, { fb, aBox, wasA });
+        const s2 = await said();
+        check(where, 'ウォッチをやめる（最後のカード）：1回だけ言う', saidRight(s2, c), s2);
+
+        // 1c. 残った1つ：「はじめに」がもどっても、ページを跳ばさない。フォーカスは「追っている案件」の見出し（いまの高さのまま）
+        const cardA = await stopIn(a);
+        const wasH = await boxOf('#w-mh');
+        await spySay();
+        await press(page.locator(`${cardA} .up-acts button.qbtn`));
+        await focusOn('#w-mh');
+        await still();
+        const fc = await boxOf();
+        check(where, 'ウォッチをやめる（残った1つ）：フォーカスは「追っている案件」の見出しで、見えている所', fc.el.startsWith('H2#w-mh') && fc.inBand, { fc, wasH });
+        check(where, 'ウォッチをやめる（残った1つ）：上に「はじめに」がもどっても、見出しはいまの高さのまま（見えている所の外だったら、その中へ）', keptOk(fc, keptAt(wasH.top, wasH.bottom - wasH.top, wasH.band)) && (await page.locator('#v-watch .w-start').count()) === 1, { fc, wasH });
+        const s3 = await said();
+        check(where, 'ウォッチをやめる（残った1つ）：1回だけ言う', saidRight(s3, a), s3);
+
+        // 1d. 前回からの変化があるとき：やめた案件の分だけ「前回からの変化」の数と行が減っても、読み上げは「…のウォッチをやめました」の1つだけ。
+        //     「確認しました」を押すと、変化が無くなったことを1回だけ言う（欄の行をどれも読み上げない）
+        await page.evaluate(ms => localStorage.setItem('yukue.watch', JSON.stringify({ matters: ms, conds: [], deadlines: [], follow: [], seen: '2020-01-01T00:00:00.000Z' })), watched.map(m => ({ id: m.id, cur: m.cur, title: m.title })));
+        await open('watch');
+        await page.waitForFunction(() => document.querySelectorAll('#v-watch .w-list > .wm').length === 3);
+        const changes = () => page.evaluate(() => document.querySelectorAll('#w-digest .rows .row').length);
+        const n0 = await changes();
+        const first = (await page.locator('#v-watch .w-list > .wm').evaluateAll(cs => cs.map(x => x.id.slice(3))))[0];
+        const card1 = await stopIn(first);
+        await spyLive();
+        await press(page.locator(`${card1} .up-acts button.qbtn`));
+        await page.waitForFunction(() => document.querySelectorAll('#v-watch .w-list > .wm').length === 2);
+        await still();
+        await page.waitForTimeout(300);
+        const n1 = await changes();
+        const l1 = await lived();
+        check(where, `変化があるときにウォッチをやめる：読み上げは「…のウォッチをやめました」の1つだけ（変化は ${n0} 件から ${n1} 件に減る）`, n0 > n1 && n1 > 0 && l1.length === 1 && l1[0].startsWith('ykSay: ') && saidRight([l1[0].slice(7)], first), { n0, n1, l1 });
+        await spyLive();
+        await press(page.locator('#w-digest .d-act button'));
+        await page.waitForSelector('#w-digest .wg-calm');
+        await still();
+        await page.waitForTimeout(300);
+        const l2 = await lived();
+        check(where, '「確認しました」：変化が無くなったことを、1回だけ言う', l2.length === 1 && l2[0] === 'ykSay: 前回見たときから、変化はありません', l2);
+
+        // 1e. いちばん上で離れて「戻る」で来たあと：来たときは動かさない（いちばん上のまま）が、同じ画面の中で押したもの（「前回からの変化」の行、
+        //     「ウォッチに足す」）は、いつもどおり見せて、そのカードにフォーカスを移す
+        await page.evaluate(ms => localStorage.setItem('yukue.watch', JSON.stringify({ matters: ms, conds: [], deadlines: [], follow: [], seen: '2020-01-01T00:00:00.000Z' })), watched.slice(0, 2).map(m => ({ id: m.id, cur: m.cur, title: m.title })));
+        await open('watch');
+        await page.waitForSelector('#w-digest .rows .row');
+        const leaveAndBack = async () => {
+          await page.evaluate(() => window.scrollTo({ top: 0, behavior: 'instant' }));
+          await still();
+          await page.locator('.hdr a[href="#updates"]:visible, .tabbar a[href="#updates"]:visible').first().dispatchEvent('click');
+          await page.waitForSelector('#v-updates');
+          await still();
+          await page.goBack();
+          await page.waitForSelector('#v-watch .w-list > .wm');
+          await still();
+          await page.waitForTimeout(300);
+          return page.evaluate(() => Math.round(scrollY));
+        };
+        const cardNow = async () => {
+          await page.waitForFunction(() => !!document.activeElement && document.activeElement.matches('#v-watch .w-list > .wm'), null, { timeout: 5000 }).catch(() => undefined);
+          await still();
+          return boxOf();
+        };
+        const yRow = await leaveAndBack();
+        await press(page.locator('#w-digest .rows .row').last());
+        const byRow = await cardNow();
+        check(where, 'いちばん上で離れて「戻る」で来たあと、「前回からの変化」の行を押すと、そのカードを見せてフォーカスを移す', yRow === 0 && !!byRow.el && byRow.el.startsWith('ARTICLE#wm-') && byRow.inBand, { yRow, byRow });
+        const yAdd = await leaveAndBack();
+        const chip = page.locator('#v-watch .w-more-list button.w-addm').first();
+        const addId = (await chip.getAttribute('id')).slice(3);
+        await press(chip);
+        await page.waitForSelector(`[id="wm-${addId}"]`);
+        const byAdd = await cardNow();
+        check(where, 'いちばん上で離れて「戻る」で来たあと、「ウォッチに足す」を押すと、足したカードを見せてフォーカスを移す', yAdd === 0 && !!byAdd.el && byAdd.el.startsWith(`ARTICLE#wm-${addId}`) && byAdd.inBand, { yAdd, addId, byAdd });
+      } else skip(where, 'ウォッチをやめたあとの場所とフォーカス', '案件のファイルに、題と段階のある案件が3つない');
+
+      // 1f. 待ち受けと締切の「やめる」（×のボタン）：押したボタンのことばで、やめたことを1回だけ言う（「前回からの変化」の行がいっしょに減っても、
+      //     そちらは言わない）。フォーカスは、待ち受けは書く欄、締切は節へ
+      {
+        const soon = data.jgrants.items.filter(g => g.title && g.end && g.end.slice(0, 10) > today).sort((x, y) => (x.end < y.end ? -1 : x.end > y.end ? 1 : 0))[0];
+        const cond = { id: 'bc-say', q: '研究の補助金', kind: ['補助金・助成金'], words: ['研究'], aud: [], theme: [], area: [] };
+        await open('home');
+        await page.evaluate(w => localStorage.setItem('yukue.watch', JSON.stringify(w)), { matters: [], conds: [cond], deadlines: soon ? [{ key: 'jg:' + soon.id, title: soon.title, date: soon.end.slice(0, 10) }] : [], follow: [], seen: '2020-01-01T00:00:00.000Z' });
+        await open('watch');
+        for (const [what, box, focus] of [
+          ['待ち受け', '#w-stand article.ws', '#standInput'],
+          ['締切のウォッチ', '#w-dl .wd', '#w-dl']
+        ]) {
+          if (what === '締切のウォッチ' && !soon) {
+            skip(where, '締切のウォッチをやめたときの読み上げ', 'きょうより後に締め切られる補助金が無い');
+            continue;
+          }
+          await page.waitForSelector(`${box} button.w-x`);
+          const btn = page.locator(`${box} button.w-x`).first();
+          const label = await btn.getAttribute('aria-label');
+          const rows = () => page.evaluate(() => document.querySelectorAll('#w-digest .rows .row').length);
+          const r0 = await rows();
+          await placeAt(`${box} button.w-x`, 0.5);
+          await spyLive();
+          await press(btn);
+          await page.waitForFunction(b => !document.querySelector(b), box, { timeout: 5000 }).catch(() => undefined);
+          await focusOn(focus);
+          await still();
+          await page.waitForTimeout(300);
+          const spoken = await lived();
+          const at = await boxOf();
+          check(where, `${what}をやめる：押したボタンのことばで「…をやめました」と1回だけ言う（前回からの変化の行は ${r0} から ${await rows()} に）`, /をやめる$/.test(label) && spoken.length === 1 && spoken[0] === `ykSay: ${label.replace(/をやめる$/, 'をやめました')}`, { label, spoken });
+          check(where, `${what}をやめる：フォーカスは、${what === '待ち受け' ? '待ち受けを書く欄' : '締切の節'}`, !!at.el && at.el.includes(focus), at);
+        }
+      }
+
+      // 2. ホームの「きょうの動き」の行から政策の動きを開いて「戻る」：フォーカスは開いた行（見えている所）
+      await open('home');
+      if (await page.locator('#v-home .brief-item').count()) {
+        const row = page.locator('#v-home .brief-item').first();
+        await placeAt('#v-home .brief-item', 0.5);
+        const rowAt = await boxOf('#v-home .brief-item');
+        await press(row);
+        await page.waitForFunction(() => location.hash.startsWith('#updates/'));
+        await page.waitForSelector('#v-updates');
+        await still();
+        await page.goBack();
+        await page.waitForSelector('#v-home .brief-item');
+        await page.waitForFunction(() => document.activeElement === document.querySelector('#v-home .brief-item'), null, { timeout: 5000 }).catch(() => undefined);
+        await still();
+        const back = await boxOf();
+        const first = await page.evaluate(() => document.activeElement === document.querySelector('#v-home .brief-item'));
+        check(where, 'ホームの「きょうの動き」の行から開いて「戻る」：フォーカスは開いた行で、見えている所', first && back.inBand, { rowAt, back });
+      } else skip(where, 'ホームの「きょうの動き」から戻ったときのフォーカス', 'ホームの「きょうの動き」に行が無い');
+
+      // 3. 政策の動きでカードを開き、ウォッチして、上の帯でウォッチへ移ってから「戻る」：フォーカスは開いていたカード（の見出しか中身。見えている所）
+      await open('updates');
+      {
+        const card = page.locator('#v-updates article[id^="up-"]').first();
+        const cardId = await card.getAttribute('id');
+        await placeAt(`[id="${cardId}"]`, 0.3);
+        await press(card.locator('.up-h'));
+        await page.waitForFunction(id => document.querySelector(`[id="${id}"] .up-h`).getAttribute('aria-expanded') === 'true', cardId);
+        await still();
+        const watchBtn = card.locator('button:has-text("ウォッチする")');
+        if (await watchBtn.count()) {
+          await press(watchBtn.first());
+          await still();
+        }
+        await page.locator('.hdr a[href="#watch"]:visible, .tabbar a[href="#watch"]:visible').first().dispatchEvent('click');
+        await page.waitForSelector('#v-watch');
+        await still();
+        await page.goBack();
+        await page.waitForSelector(`[id="${cardId}"]`);
+        await page.waitForFunction(id => { const a = document.activeElement; return !!a && !!a.closest(`[id="${id}"]`); }, cardId, { timeout: 5000 }).catch(() => undefined);
+        await still();
+        const back = await boxOf();
+        const inCard = await page.evaluate(id => { const a = document.activeElement; return !!a && !!a.closest(`[id="${id}"]`); }, cardId);
+        check(where, '政策の動きでカードを開いて、ウォッチへ移ってから「戻る」：フォーカスは開いていたカードの中で、見えている所', inCard && back.inBand, back);
+      }
+
+      // 4. お金の流れの1項目：リンクで来たら図を見せる。事業の一覧から事業を開いて「戻る」と、一覧の、開いた行の所（図へは動かさない）
+      if (flowItem) {
+        await open('home');
+        await page.evaluate(h => { window.location.hash = h; }, 'flow/' + flowItem.id);
+        await page.waitForSelector('#v-flow .detail a.pjc-row');
+        await fontsSettled(page);
+        await still();
+        // 図が見えているとは、画面が動かさなくてよいとする形（lib/flowNav.ts の needsReveal）：図の上端が見えていて、図の大部分
+        // （見えている高さの6割。図がそれより低ければ図の全部）が見えていて、えらんだ項目も見えている
+        const fig = await page.evaluate(() => {
+          const c = document.querySelector('#v-flow .flow-card').getBoundingClientRect();
+          const r = document.querySelector('#v-flow .flow-card g.nd.sel').getBoundingClientRect();
+          const top = document.querySelector('.hdr').getBoundingClientRect().bottom;
+          const tab = document.querySelector('.tabbar');
+          const bottom = tab && tab.getBoundingClientRect().height ? tab.getBoundingClientRect().top : innerHeight;
+          const shown = Math.min(c.bottom, bottom) - c.top;
+          const want = Math.min(c.bottom - c.top, (bottom - top) * 0.6);
+          const seen = c.top >= top - 1 && c.top < bottom && shown + 0.5 >= want && r.top >= top - 1 && r.bottom <= bottom + 1;
+          return { seen, card: [Math.round(c.top), Math.round(c.bottom)], sel: [Math.round(r.top), Math.round(r.bottom)], band: [Math.round(top), Math.round(bottom)], y: Math.round(scrollY) };
+        });
+        check(where, `お金の流れの1項目へリンクで来ると、図とえらんだ項目が見えている所（#flow/${flowItem.id}）`, fig.seen, fig);
+        await placeAt('#v-flow .detail a.pjc-row', 0.5);
+        const href = await page.locator('#v-flow .detail a.pjc-row').first().getAttribute('href');
+        const left = await boxOf('#v-flow .detail a.pjc-row');
+        await press(page.locator('#v-flow .detail a.pjc-row').first());
+        await page.waitForSelector('#v-project .pj-title');
+        await still();
+        await page.goBack();
+        await page.waitForSelector('#v-flow .detail a.pjc-row');
+        await focusOn(`#v-flow a.pjc-row[href="${href}"]`);
+        await still();
+        const back = await boxOf();
+        check(where, 'お金の流れの事業の一覧から事業を開いて「戻る」：フォーカスは開いた行で、見えている所', back.el && back.el.startsWith('A.pjc-row') && back.inBand && (await page.evaluate(h => document.activeElement.getAttribute('href') === h, href)), { left, back });
+        check(where, 'お金の流れの事業の一覧から事業を開いて「戻る」：離れたときの位置のまま（図へは動かさない）', Math.abs(back.y - left.y) <= 24, { left, back });
+
+        // 図の下の説明まで読んで、少し置いてから離れ、「戻る」を2回・「進む」を2回・読み込み直しを2回：どれも離れたときの位置のまま
+        // （図は、入れ物の幅を測ってから描くので、描いた直後はまだ低い。図の高さの分だけ下へずれず、くり返しても、ずれが積もらない）
+        {
+          await placeAt('#v-flow .detail a.pjc-row', 0.7);
+          await page.waitForTimeout(600);
+          const yNow = () => page.evaluate(() => Math.round(scrollY));
+          const leftAt = await yNow();
+          const ys = [];
+          const arrived = async how => {
+            await page.waitForSelector('#v-flow .detail a.pjc-row');
+            await fontsSettled(page);
+            await still();
+            await page.waitForTimeout(300);
+            ys.push(`${how} ${await yNow()}`);
+          };
+          for (let i = 0; i < 2; i++) {
+            await page.locator('.hdr a[href="#updates"]:visible, .tabbar a[href="#updates"]:visible').first().dispatchEvent('click');
+            await page.waitForSelector('#v-updates');
+            await still();
+            await page.goBack();
+            await arrived('戻る');
+          }
+          for (let i = 0; i < 2; i++) {
+            await page.goBack();
+            await page.waitForSelector('#v-home');
+            await still();
+            await page.goForward();
+            await arrived('進む');
+          }
+          for (let i = 0; i < 2; i++) {
+            await page.reload();
+            await arrived('読み込み直し');
+          }
+          check(where, 'お金の流れの1項目を下まで読んでから、「戻る」「進む」・読み込み直しを2回ずつ：どれも離れたときの位置のまま', leftAt > 0 && ys.every(t => Math.abs(Number(t.split(' ')[1]) - leftAt) <= 1), { leftAt, ys });
+        }
+
+        // いちばん上まで読み返してからほかの画面へ行って「戻る」：いた所（いちばん上）のまま。図へは動かさない
+        await page.evaluate(() => window.scrollTo({ top: 0, behavior: 'instant' }));
+        await still();
+        await page.locator('.hdr a[href="#updates"]:visible, .tabbar a[href="#updates"]:visible').first().dispatchEvent('click');
+        await page.waitForSelector('#v-updates');
+        await still();
+        await page.goBack();
+        await page.waitForSelector('#v-flow .detail a.pjc-row');
+        await still();
+        await page.waitForTimeout(300);
+        const top = await boxOf();
+        check(where, 'お金の流れの1項目を、いちばん上まで読み返してから離れて「戻る」：いちばん上のまま（図へは動かさない）', top.y === 0 && page.url().endsWith(`#flow/${flowItem.id}`), top);
+      } else skip(where, 'お金の流れの事業の一覧から戻ったときの場所', '事業の一覧のある内訳が無い');
+
+      // 5. いま出しているアドレスそのものへのリンク（上の帯の「事業と支出先」）を、深くして下へ読んだ一覧で押す：その画面のいちばん上へ戻り、
+      //    フォーカスは見出し。画面の名前は読み上げない。履歴の項目はそのまま（離れてから「戻る」と、同じ範囲で戻る）
+      await open('projects');
+      await page.waitForSelector('#v-projects .pj-list > li');
+      {
+        const CAP = '#v-projects .pj-res > .feed-more:not(#pjEarlier) .cap';
+        for (let i = 0; i < 2; i++) {
+          const before = await page.locator(CAP).innerText();
+          await page.locator('#v-projects .pj-res > .feed-more:not(#pjEarlier) .btn').click();
+          await page.waitForFunction(([s, b0]) => { const c0 = document.querySelector(s); return !!c0 && c0.textContent !== b0; }, [CAP, before]);
+        }
+        await placeAt('#v-projects .pj-list > li:nth-child(100)', 0.5);
+        const was = { label: await page.locator(CAP).innerText(), y: await page.evaluate(() => Math.round(scrollY)), key: await page.evaluate(() => (history.state && history.state.ykPos) || null), len: await page.evaluate(() => history.length) };
+        await spySay();
+        const nav = page.locator('.hdr a[href="#projects"]:visible, .tabbar a[href="#projects"]:visible').first();
+        await nav.focus();
+        await page.keyboard.press('Enter');
+        await page.waitForFunction(() => scrollY === 0, null, { timeout: 5000 }).catch(() => undefined);
+        await focusOn('#v-projects h1');
+        await still();
+        const now = { f: await boxOf(), label: await page.locator(CAP).innerText(), key: await page.evaluate(() => (history.state && history.state.ykPos) || null), len: await page.evaluate(() => history.length), hash: await page.evaluate(() => location.hash) };
+        check(where, 'いまのアドレスへのリンク（上の帯の「事業と支出先」）：いちばん上へ戻り、フォーカスは見出し', now.f.y === 0 && now.f.el.startsWith('H1') && now.f.inBand && was.y > 0, { was, now });
+        check(where, 'いまのアドレスへのリンク：アドレスも履歴の項目もそのまま（一覧の範囲も）', !!was.key && now.key === was.key && now.len === was.len && now.hash === '#projects' && now.label === was.label, { was, now });
+        check(where, 'いまのアドレスへのリンク：画面の名前は読み上げない', (await said()).length === 0, await said());
+        await page.locator('.hdr a[href="#flow"]:visible, .tabbar a[href="#flow"]:visible').first().dispatchEvent('click');
+        await page.waitForSelector('#v-flow');
+        await page.goBack();
+        await page.waitForSelector('#v-projects .pj-list > li');
+        await page.waitForFunction(([s, w]) => { const c0 = document.querySelector(s); return !!c0 && c0.textContent === w; }, [CAP, was.label], { timeout: 10000 }).catch(() => undefined);
+        const backLabel = await page.locator(CAP).innerText();
+        check(where, 'いまのアドレスへのリンクを押したあと、離れてから「戻る」：同じ範囲で戻る', backLabel === was.label, { was: was.label, backLabel });
+      }
+
+      // 6. 1件や節を指すアドレスで開き、いちばん上まで読み返してから離れて「戻る」：いちばん上のまま。その1件・節を、もう一度見せには行かない
+      {
+        const q = s => s.replace(/["\\]/g, '\\$&');
+        const upItem = visible[Math.min(60, visible.length - 1)];
+        const prog = data.programs[Math.min(9, data.programs.length - 1)];
+        const target = watched[watched.length - 1];
+        for (const [name, route, sel, moves] of [
+          target ? ['ウォッチの1件', 'watch/' + encodeURIComponent(target.id), `[id="wm-${q(target.id)}"]`, true] : null,
+          // 広い画面では、「この動き」の節がはじめから見えているので、開いても動かない
+          upItem ? ['政策の動きの1件', 'updates/' + encodeURIComponent(upItem.id), `[id="up-${q(upItem.id)}"]`, false] : null,
+          prog ? ['制度をさがすの1件', 'find/' + encodeURIComponent(prog.id), `[id="prog-${q(prog.id)}"]`, true] : null,
+          ['「このサイトについて」の節', 'about/about-rules', '#about-rules', true]
+        ].filter(Boolean)) {
+          await open('home');
+          if (route.startsWith('watch/')) await page.evaluate(ms => localStorage.setItem('yukue.watch', JSON.stringify({ matters: ms, conds: [], deadlines: [], follow: [], seen: new Date().toISOString() })), watched.map(m => ({ id: m.id, cur: m.cur, title: m.title })));
+          if (route.startsWith('watch/')) await open('home');
+          await page.evaluate(r => { window.location.hash = r; }, route);
+          await page.waitForSelector(sel);
+          await still();
+          await page.waitForTimeout(400);
+          await still();
+          const arr = await page.evaluate(() => Math.round(scrollY));
+          await page.evaluate(() => window.scrollTo({ top: 0, behavior: 'instant' }));
+          await still();
+          await page.evaluate(() => { window.location.hash = 'connect'; });
+          await page.waitForSelector('#v-connect h1');
+          await still();
+          await page.goBack();
+          await page.waitForSelector(sel);
+          await still();
+          await page.waitForTimeout(600);
+          await still();
+          const back = await boxOf();
+          check(where, `${name}を開いて、いちばん上まで読み返してから離れて「戻る」：いちばん上のまま（もう一度見せには行かない）`, back.y === 0 && (!moves || arr > 0) && !!back.el && !back.el.startsWith('BODY') && back.inBand, { route, arr, back });
+        }
+      }
+
+      // 7. 「このサイトについて」の節から、さがすへ行って「戻る」（さがすは、描いたとたんに自分の欄へフォーカスを置く）：位置は離れたときのまま。
+      //    フォーカスは見えている所（動かずに離れたなら、その節）。たたんだ所の中のリンクは、フォーカスを受けないので選ばない。
+      //    次の Tab で、ページがいちばん上へ跳ばない。節を指さずに開いて読み進めたとき（section が空）も、同じ
+      for (const [section, by] of [['about-rules', 0], ['about-rules', 500], ['about-sources', 500], ['', 0], ['', 500]]) {
+        await open('home');
+        await page.evaluate(s => { window.location.hash = s ? 'about/' + s : 'about'; }, section);
+        if (section) await focusOn('#' + section);
+        else await page.waitForSelector('#about-rules');
+        await still();
+        if (!section) await placeAt('#about-rules', 0);
+        if (by) await page.evaluate(d => window.scrollBy({ top: d, behavior: 'instant' }), by);
+        await still();
+        await page.waitForTimeout(600);
+        const left = await page.evaluate(() => Math.round(scrollY));
+        // 次の節の見出しの高さ：開いていた本文が「戻る」でたたまれると、同じ位置でも、読んでいた文とちがう所が見える
+        const below = () => page.evaluate(() => Math.round(document.getElementById('about-limits').getBoundingClientRect().top));
+        const limits = await below();
+        await page.evaluate(() => { window.location.hash = 'search'; });
+        await focusOn('#sxQ');
+        await still();
+        await page.goBack();
+        await page.waitForSelector('#v-about h1');
+        await page.waitForFunction(() => !!document.activeElement && document.activeElement !== document.body, null, { timeout: 5000 }).catch(() => undefined);
+        await still();
+        await page.waitForTimeout(300);
+        const back = await boxOf();
+        const limitsBack = await below();
+        await page.keyboard.press('Tab');
+        await still();
+        const next = await boxOf();
+        const tag = `「このサイトについて」（${section || '節を指さずに開いて、about-rules まで'}${by ? `。${by}px 読み進めた` : ''}）から、さがすへ行って「戻る」`;
+        const toSection = !!section && !by;
+        check(where, `${tag}：離れたときの位置で、フォーカスは${toSection ? 'その節' : '見えている所'}`, Math.abs(back.y - left) <= 1 && left > 0 && !!back.el && !back.el.startsWith('BODY') && back.inBand && (!toSection || back.el.includes('#' + section)), { left, back });
+        check(where, `${tag}：離れたときと同じ文が、同じ高さに見える`, Math.abs(limitsBack - limits) <= 2, { limits, limitsBack });
+        check(where, `${tag}：次の Tab で、ページがいちばん上へ跳ばない`, !!next.el && !next.el.startsWith('BODY') && next.inBand && Math.abs(next.y - left) < height, { left, back, next });
+      }
+
+      // 7-2. 節から節へ移り（about-rules → about-limits）、本文を1つたたみ、1つ開いて、読み進めてから離れる：「戻る」でも読み込み直しでも、
+      //      開いている本文は離れたときのままで、同じ文が同じ高さに見える（はじめの節の本文がたたまれると、読んでいた文が上へ消える）
+      for (const how of ['戻る', '読み込み直し']) {
+        await open('home');
+        await page.evaluate(() => { window.location.hash = 'about/about-rules'; });
+        await focusOn('#about-rules');
+        await still();
+        await page.evaluate(() => { window.location.hash = 'about/about-limits'; });
+        await focusOn('#about-limits');
+        await still();
+        await page.evaluate(() => {
+          document.querySelectorAll('#about-rules .about-fd > summary')[1].click();
+          document.querySelector('#about-credits .credit-docs > summary').click();
+        });
+        await still();
+        await placeAt('#about-limits', 0);
+        await page.evaluate(() => window.scrollBy({ top: 120, behavior: 'instant' }));
+        await still();
+        await page.waitForTimeout(600);
+        const seen = () => page.evaluate(() => ({
+          open: [...document.querySelectorAll('#v-about details')].flatMap((d, i) => (d.open ? [i] : [])),
+          tops: ['about-rules', 'about-limits', 'about-privacy'].map(id => Math.round(document.getElementById(id).getBoundingClientRect().top)),
+          y: Math.round(scrollY)
+        }));
+        const was = await seen();
+        if (how === '戻る') {
+          await page.evaluate(() => { window.location.hash = 'updates'; });
+          await page.waitForSelector('#v-updates h1');
+          await still();
+          await page.goBack();
+        } else await page.reload();
+        await page.waitForSelector('#v-about h1');
+        await fontsSettled(page);
+        await still();
+        await page.waitForTimeout(600);
+        const now = await seen();
+        const folds = await page.evaluate(() => document.querySelectorAll('#about-rules .about-fd, #about-limits .about-fd').length);
+        check(
+          where,
+          `「このサイトについて」の中で節から節へ移り、本文を1つたたみ、1つ開いてから${how === '戻る' ? '離れて「戻る」' : '読み込み直し'}：開いている本文は、離れたときのまま`,
+          was.open.length >= folds - 1 && folds > 4 && JSON.stringify(now.open) === JSON.stringify(was.open),
+          { was: was.open, now: now.open, folds }
+        );
+        check(where, `同じく${how}：同じ文が、同じ高さに見える`, was.y > 0 && now.tops.every((t, i) => Math.abs(t - was.tops[i]) <= 2), { was, now });
+      }
+
+      // 8. 「このサイトについて」を読んでいて、続けて3回読み込み直す：離れたときの位置のまま（書体が届いて高さが変わるたびに、
+      //    ブラウザーが 1px 単位で直した位置を覚え直すと、読み込み直すたびにずれが積もる）
+      for (const by of [0, 503]) {
+        await open('home');
+        await page.evaluate(() => { window.location.hash = 'about/about-rules'; });
+        await focusOn('#about-rules');
+        await still();
+        if (by) await page.evaluate(d => window.scrollBy({ top: d, behavior: 'instant' }), by);
+        await still();
+        await page.waitForTimeout(600);
+        const ys = [];
+        for (let i = 0; i < 4; i++) {
+          if (i) {
+            await page.reload();
+            await page.waitForSelector('#v-about h1');
+            await fontsSettled(page);
+            await still();
+            await page.waitForTimeout(600);
+          }
+          ys.push(await page.evaluate(() => Math.round(scrollY)));
+        }
+        check(where, `「このサイトについて」の節（about-rules${by ? `。${by}px 読み進めた` : ''}）で、続けて3回読み込み直す：離れたときの位置のまま（ずれが積もらない）`, ys[0] > 0 && ys.every(y => Math.abs(y - ys[0]) <= 1), { ys });
+      }
+
+      check(where, 'コンソールにエラーがない（場所とフォーカス）', errors.length === 0, errors.slice(0, 5));
+      await context.close();
+    }
+  }
+
+  /* ---------- 「このサイトについて」の「出典と利用の条件」：見えている文は、項目ごとに合わせて3行まで（320・390px）。長い文は、たたんでおく ---------- */
+  for (const [width, height, scheme] of [[320, 640, 'light'], [390, 844, 'dark']]) {
+    const where = `出典と利用の条件 ${width}/${scheme}`;
+    console.log(`\n== ${where} ==`);
+    const context = await browser.newContext({ viewport: { width, height }, colorScheme: scheme, deviceScaleFactor: 1, locale: 'ja-JP' });
+    await context.route('**/*', route => (route.request().url().startsWith(BASE) ? route.continue() : route.abort()));
+    const page = await context.newPage();
+    await page.goto(BASE + '#about');
+    await page.waitForSelector('#about-credits dl > div');
+    await fontsSettled(page);
+    // 文の行数：文字を、いちばん近い、行の中に置かれていない入れ物（段落・欄・見出し）ごとにまとめ、文字の四角の高さが重ならないものを数える
+    const texts = await page.evaluate(() => {
+      const sec = document.getElementById('about-credits');
+      const walk = document.createTreeWalker(sec, NodeFilter.SHOW_TEXT);
+      const groups = new Map();
+      for (let n = walk.nextNode(); n; n = walk.nextNode()) {
+        if (!n.data.trim()) continue;
+        const fold = n.parentElement.closest('details:not([open])');
+        if (fold && !(fold.querySelector(':scope > summary') || sec).contains(n)) continue;
+        const range = document.createRange();
+        range.selectNodeContents(n);
+        const rects = [...range.getClientRects()].filter(r => r.width > 1 && r.height > 1);
+        if (!rects.length) continue;
+        let box = n.parentElement;
+        while (box !== sec && /^inline/.test(getComputedStyle(box).display)) box = box.parentElement;
+        // 項目（見出しと中身の1組）の中の、リンクとボタンと見出しのほかの文
+        const item = n.parentElement.closest('a, summary, dt') ? null : n.parentElement.closest('dl > div');
+        const g = groups.get(box) || { text: '', rects: [], item: null };
+        g.item = g.item || item;
+        g.text += n.data;
+        g.rects.push(...rects);
+        groups.set(box, g);
+      }
+      const items = [...sec.querySelectorAll('dl > div')];
+      return [...groups.values()].map(g => {
+        let lines = 0;
+        let end = -Infinity;
+        for (const r of g.rects.sort((a, b) => a.top - b.top)) {
+          if (r.top >= end - r.height / 2) lines++;
+          end = Math.max(end, r.bottom);
+        }
+        return { lines, item: items.indexOf(g.item), text: g.text.trim().slice(0, 60) };
+      });
+    });
+    const perItem = [...new Set(texts.map(t => t.item))].filter(i => i >= 0).map(i => ({ lines: texts.filter(t => t.item === i).reduce((n, t) => n + t.lines, 0), text: texts.filter(t => t.item === i).map(t => t.text).join(' / ') }));
+    check(where, 'このサイトについて：「出典と利用の条件」の、見えている文は、どれも3行まで（1つの項目の中の文は、合わせて）', perItem.length >= 5 && texts.every(t => t.lines <= 3) && perItem.every(t => t.lines <= 3), { long: [...texts, ...perItem].filter(t => t.lines > 3), n: texts.length, items: perItem.map(t => t.lines) });
     await context.close();
   }
 

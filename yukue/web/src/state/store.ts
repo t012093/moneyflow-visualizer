@@ -72,6 +72,11 @@ export interface Reveal {
   id: string;
   /** 同じ相手をもう一度指したときにも動くように、毎回ふやす */
   n: number;
+  /**
+   * 読む人が押して（「AIに聞く」に頼んで）見せるもの（go）。アドレスで来たとき（show）と、あとから届いたファイルで見せるとき（replaceModel）には付かない。
+   * 「戻る」「進む」で来た画面では、アドレスが指す1件へは動かさない（読んでいた所を見せる）が、来てから押したものは、いつも見せる（App.tsx）
+   */
+  asked?: true;
 }
 
 export interface UiState {
@@ -466,7 +471,7 @@ export class AppStore {
     const arg = patch.arg ?? '';
     // 政策の動きは、アドレスが絞り込みを持つ。画面だけのアドレス（#updates）で開くときは、前の絞り込みを残さない（読み直しても同じ一覧）
     const plain = view === 'updates' && !arg ? UPDATES_PLAIN : {};
-    this.set({ ...plain, ...patch, view, arg });
+    this.set({ ...plain, ...patch, ...(patch.reveal ? { reveal: { ...patch.reveal, asked: true } } : {}), view, arg });
     const path = routePath(view, arg);
     if (this.env.readHash() !== path) this.env.writeHash(path);
   };

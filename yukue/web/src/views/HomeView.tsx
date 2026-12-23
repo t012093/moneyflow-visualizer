@@ -235,7 +235,7 @@ function BriefBlock() {
             段階は、政策の動きの行と同じ印（StageMark）。公募・意見募集は、きょうの状態の札と締切の日付
             （lib/updates.ts の callState・callDetail。同じ公募の制度の、締切より前の手順の期限も：lib/callProgram.ts）。日付は途中で折らない */}
         {tops.map(({ update: u, text, ai }) => (
-          <button className="brief-item" type="button" key={u.id} onClick={() => store.openUpdate(u.id)}>
+          <button className="brief-item" type="button" key={u.id} id={`brief-${u.id}`} onClick={() => store.openUpdate(u.id)}>
             <Dot color={model.themeVar(u.theme)} />
             <span className="brief-t">{text}</span>
             <span className="brief-m">

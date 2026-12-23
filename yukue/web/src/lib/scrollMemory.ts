@@ -12,6 +12,9 @@
  * 戻すときは、まず位置へ動かし、目印の要素があれば、それが同じずれに来るように合わせる（書体が届く前と後のように、
  * ページの中の高さが離れたときとちがっても、同じ行を上に見せる。そのあと書体が届いて高さが変わっても、ブラウザーが
  * 上に見えている行を保つ）。
+ * 来たとき（arrive）はすぐ動かすが、戻し終えたとはしない。画面を描いた直後は、まだ高さがそろっていない所がある（お金の流れの図は、
+ * 入れ物の幅を測ってからもう一度描く。もう読んであるファイルの一覧も、次の描き直しで入る）。はじめのコマ（画面に出る前）に、
+ * もう一度合わせて（step）、そこで決める。
  * 覚えた位置と目印は、その項目の state にも書いておく（ykAt。押したとき・スクロールが止まったとき・ページを離れるとき・見えなくなったとき）。
  * ブラウザーがふつうのページの位置を履歴の項目に覚えるのと同じで、読み込み直したとき・ほかの項目から「戻る」で来たときも、
  * その項目の state から読む。localStorage・sessionStorage には書かない（マイページの「すべて消す」の説明のとおり、このサイトが
@@ -99,10 +102,23 @@ export class ScrollMemory {
   private target: number | null = null;
   /** 戻している途中の項目の目印（位置に着いたら、これに合わせる。合わせたら null） */
   private targetAnchor: Anchor | null = null;
-  /** いちばん新しい画面の切り替えで、覚えた位置（0より下）へ戻したか（そのときは、画面の「見せたい所へ動かす」をしない） */
+  /** いまの項目で、最後に合わせた・覚えた目印。読む人が動かすまで、覚え直さずに使い続ける（pin） */
+  private held: Anchor | null = null;
+  /** いちばん新しい画面の切り替えで、覚えた位置（0より下）へ戻したか */
   restored = false;
   /** いちばん新しい画面の切り替えが、「戻る」「進む」で、前に来たことのある別の項目に来たものか */
   traversed = false;
+  /**
+   * いちばん新しい画面の切り替えが、読む人のいた所へ戻るものか（そのときは、画面の「見せたい所へ動かす」をしない）：
+   * 覚えた位置（0より下）へ戻したか、このページの中の「戻る」「進む」で、前に来た項目へ来た（いちばん上で離れたなら、いちばん上が、いた所）。
+   * 読み込み直しで来た項目は、覚えた位置が 0 なら入れない（データが届かず、まだ何も見せていないうちに読み込み直したのかもしれない）
+   */
+  returned = false;
+  /**
+   * いちばん新しい画面の切り替えで来た項目を、前に離れたときの位置（px。「戻る」「進む」・読み込み直しで来たのでなければ null）。
+   * 項目の state に書いてあるものは、スクロールが止まってから書くので、動かしてすぐ離れたときは、その前の位置のことがある。こちらを使う
+   */
+  leftAt: number | null = null;
 
   constructor(private readonly env: ScrollEnv) {}
 
@@ -184,21 +200,39 @@ export class ScrollMemory {
    */
   pin(): void {
     if (!this.current || this.target != null) return;
+    const y = Math.max(0, this.env.scrollY());
     let anchor: Anchor | null = null;
     try {
-      anchor = this.env.anchor?.() ?? null;
+      // 前に合わせた目印と 1px しかちがわない所にいるなら、読む人は動かしていないので、前の目印のまま。書体が届いて高さが変わったとき、
+      // ブラウザーは 1px 単位で位置を直すので、覚え直すと、読み込み直すたびに同じ向きへずれていく（0.01 は、ずれを小数第2位までで覚える分）
+      const to = this.held ? (this.env.toAnchor?.(this.held, y) ?? null) : null;
+      anchor = to != null && Math.abs(to - y) <= 1.01 ? this.held : (this.env.anchor?.() ?? null);
     } catch {
       anchor = null;
     }
-    this.remember(this.current, Math.max(0, this.env.scrollY()), anchor);
+    this.held = anchor;
+    this.remember(this.current, y, anchor);
     this.write();
   }
 
-  /** 本文の中でフォーカスした（開いた）要素の目印を、いまの項目に覚える（null は、目印にできない要素） */
+  /**
+   * 本文の中でフォーカスした（開いた）要素の目印を、いまの項目に覚える（null は、目印にできない要素）。
+   * 履歴がもう別の項目に移っているとき（来た画面が、描いたとたんに自分の欄へフォーカスを置いた。さがすの箱など。arrive はそのあと）は、
+   * 覚えない：前の項目の、開いた行や節の目印を消してしまい、「戻る」で来たとき、そこへ戻れなくなる
+   */
   noteFocus(mark: string | null): void {
-    if (!this.current) return;
+    if (!this.current || !this.onCurrent()) return;
     if (mark) this.focus.set(this.current, mark);
     else this.focus.delete(this.current);
+  }
+
+  /** 履歴の項目が、いま覚えている項目（current）のままか */
+  private onCurrent(): boolean {
+    try {
+      return entryKeyOf(this.env.readState()) === this.current;
+    } catch {
+      return false;
+    }
   }
 
   /** いまの項目で、最後にフォーカスした要素の目印 */
@@ -209,6 +243,7 @@ export class ScrollMemory {
   /**
    * アドレスが変わったあと（画面を描いた直後）に呼ぶ。
    * pageChanged（別のページになった）なら、覚えた位置があればそこへ、なければいちばん上へ。
+   * 覚えた位置へは、届くところまで動かすだけで、まだ戻している途中のまま（restoring）。はじめのコマで step を呼ぶと、決まる。
    * 同じページの中で条件が変わったときは、「戻る」「進む」で前に来たことのある別の項目に来たときだけ、その位置へ。
    * それ以外（打っている・新しく選んだ）は動かさない（覚える先の項目だけを切り替え、いまの位置をその項目の位置にする）。
    */
@@ -217,9 +252,12 @@ export class ScrollMemory {
     const { key, fresh } = this.entry();
     this.current = key;
     this.restored = false;
+    this.returned = false;
     this.target = null;
     this.targetAnchor = null;
+    this.held = null;
     const place = key != null && !fresh ? this.placeFor(key) : undefined;
+    this.leftAt = place?.y ?? null;
     this.traversed = !fresh && key !== was && !!place;
     if (!pageChanged && !this.traversed) {
       this.record();
@@ -227,6 +265,7 @@ export class ScrollMemory {
     }
     const y = place?.y ?? 0;
     this.restored = y > 0;
+    this.returned = this.restored || (this.traversed && was != null);
     if (y <= 0) {
       this.env.scrollTo(0);
       this.record();
@@ -234,34 +273,40 @@ export class ScrollMemory {
     }
     this.target = y;
     this.targetAnchor = place?.anchor ?? null;
-    this.step();
+    this.toTarget(y);
   }
 
   /**
-   * 戻している途中：届くところまで動かす。届いたら（または戻していなければ）true。
+   * 覚えた位置 y へ、届くところまで動かす。届いたら true。
    * 位置に着いたとき、目印の要素があれば、それが離れたときと同じずれに来るように、もう一度合わせる
    */
-  step(): boolean {
-    const y = this.target;
-    if (y == null) return true;
+  private toTarget(y: number): boolean {
     const max = Math.max(0, this.env.maxScroll());
     this.env.scrollTo(Math.min(y, max));
     if (max + 1 < y) return false;
-    const anchor = this.targetAnchor;
-    this.targetAnchor = null;
     let to: number | null = null;
-    if (anchor) {
+    if (this.targetAnchor) {
       try {
-        to = this.env.toAnchor?.(anchor, y) ?? null;
+        to = this.env.toAnchor?.(this.targetAnchor, y) ?? null;
       } catch {
         to = null;
       }
     }
-    if (to != null && Number.isFinite(to) && Math.abs(to - y) > 1) {
-      this.target = Math.max(0, to);
-      return this.step();
-    }
+    // 1px に足りないちがいも合わせる（合わせずにおくと、読み込み直すたびに、書体が届いたときの 1px のずれに足されて、積もっていく）
+    if (to == null || !Number.isFinite(to) || to === y) return true;
+    const at = Math.max(0, to);
+    this.env.scrollTo(Math.min(at, max));
+    return max + 1 >= at;
+  }
+
+  /** 戻している途中（はじめのコマから、コマごと）：もう一度、届くところまで動かす。届いたら（または戻していなければ）、そこで決めて true */
+  step(): boolean {
+    const y = this.target;
+    if (y == null) return true;
+    if (!this.toTarget(y)) return false;
+    this.held = this.targetAnchor;
     this.target = null;
+    this.targetAnchor = null;
     return true;
   }
 

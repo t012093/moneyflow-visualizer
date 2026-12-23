@@ -14,6 +14,7 @@ import { Ic } from '../components/Icons.tsx';
 import { ProjectsOfCats } from '../components/ProjectsOfCats.tsx';
 import { NotHereLine } from '../components/States.tsx';
 import { AiTag, KeepDates, StageMark } from '../components/UpdateBits.tsx';
+import { placeRestored } from '../components/viewFocus.ts';
 import { StandThemeButton } from '../components/WatchBits.tsx';
 import { typeInfo } from '../content.ts';
 import { callProgram } from '../lib/callProgram.ts';
@@ -168,15 +169,18 @@ export function FlowView() {
     store.setArg(ownArg.current);
   }, [store, st.view, st.arg, selId, unknownArg]);
 
-  // 項目を指すアドレスで来たとき（直接のアドレス・リンク・戻る・チャット）は、えらんだ項目のある図が見えるところまで動かす
+  // 項目を指すアドレスで来たとき（直接のアドレス・リンク・チャット）は、えらんだ項目のある図が見えるところまで動かす
   // （スマホでは、図が画面の下にあるため。広い画面でも、下のほうの細い内訳は画面の下に切れることがある）。この画面の中でえらんだときは動かさない。
-  // 図に無い項目を指しているときは動かさない（いちばん上の「図にありません」の1行を見せる）
+  // 図に無い項目を指しているときは動かさない（いちばん上の「図にありません」の1行を見せる）。
+  // 「戻る」「進む」・読み込み直しで、覚えた位置へ戻したとき（App.tsx）も動かさない（事業の一覧から事業を開いて戻ったときは、一覧の、開いた行の所）。
+  // 来たアドレスを覚えるのは、動かすコマで（開発用の StrictMode は effect を2回動かし、あいだで片づけて1回目のコマを止める。
+  // 先に覚えると、2回目はもう来たものとして何もしない）
   const arg = st.arg;
   useEffect(() => {
     if (!arg || arg === ownArg.current || unknownArg) return;
-    ownArg.current = arg;
     const frame = requestAnimationFrame(() => {
-      if (cardRef.current) revealFigure(cardRef.current);
+      ownArg.current = arg;
+      if (cardRef.current && !placeRestored()) revealFigure(cardRef.current);
     });
     return () => cancelAnimationFrame(frame);
   }, [arg, unknownArg]);

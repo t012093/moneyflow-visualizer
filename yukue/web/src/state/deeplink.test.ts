@@ -193,6 +193,30 @@ describe('1件を指すアドレス', () => {
       expect(store.getState()).toMatchObject({ view: 'watch', reveal: null });
     });
 
+    it('押して見せるもの（asked）だけに印を付ける：「戻る」で来たあとでも、押したものは見せる。アドレスで来たものには付けない（App.tsx）', () => {
+      const { store, env } = setup('watch/' + encodeURIComponent('m:budget'));
+      expect(store.getState().reveal).not.toHaveProperty('asked');
+      store.show('#updates/u2');
+      expect(store.getState().reveal).not.toHaveProperty('asked');
+      // 同じ画面の中で押したもの（アドレスは変わらない）
+      store.show('#watch');
+      env.hash = 'watch';
+      for (const [press, id] of [
+        [() => store.showWatch('wm-m:budget'), 'wm-m:budget'],
+        [() => store.showMatter('m:budget'), 'wa-m:budget'],
+        [() => store.openUpdate('u2'), 'u2'],
+        [() => store.showProgram('gyomu'), 'gyomu'],
+        [() => store.showJGrant('a0W2'), 'a0W2']
+      ] as const) {
+        press();
+        expect(store.getState().reveal).toMatchObject({ id, asked: true });
+      }
+      // 押して開いたあとに「戻る」で来たアドレスのものには、付いていない
+      store.show('#watch/' + encodeURIComponent('m:budget'));
+      expect(store.getState().reveal).toMatchObject({ kind: 'watch', id: 'wa-m:budget' });
+      expect(store.getState().reveal).not.toHaveProperty('asked');
+    });
+
     it('画面の中から開くと、アドレスが #watch/案件 になる', () => {
       const { store, env } = setup('home');
       store.showMatter('m:budget');

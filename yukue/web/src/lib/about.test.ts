@@ -31,6 +31,8 @@ import {
   NEWS_TERMS,
   PUBLIC_DATA_LICENSE,
   aboutSectionOf,
+  openFoldsOf,
+  withOpenFolds,
   failStreak,
   isManual,
   latestIso,
@@ -61,6 +63,15 @@ describe('節の id', () => {
     expect(aboutSectionOf('')).toBeNull();
     expect(aboutSectionOf('main')).toBeNull();
     expect(aboutSectionOf('about-')).toBeNull();
+  });
+
+  it('開いている本文の名前は、履歴の項目に書き、ほかの値は消さない。書いていない・形がちがうときは null', () => {
+    const state = withOpenFolds({ ykPos: 'a' }, ['about-rules/段階', 'about-credits/news']);
+    expect(state).toEqual({ ykPos: 'a', abOpen: ['about-rules/段階', 'about-credits/news'] });
+    expect(openFoldsOf(state)).toEqual(['about-rules/段階', 'about-credits/news']);
+    // どれもたたんで離れたときは、空の並び（はじめて来たときの null とは、ちがう）
+    expect(openFoldsOf(withOpenFolds(null, []))).toEqual([]);
+    for (const odd of [null, undefined, 'x', [], {}, { abOpen: 'about-rules' }, { abOpen: [1] }]) expect(openFoldsOf(odd)).toBeNull();
   });
 });
 

@@ -8,6 +8,7 @@ import files from '../data/files.json';
 import type { MissingFile } from '../data/load.ts';
 import type { RunReport, SourceStatus, UpdateItem } from '../types.ts';
 import { collectedText, daysBetween, jstDayOf } from './dates.ts';
+import { entryValueOf, withEntryValue } from './entryState.ts';
 
 /* ---------- 節 ---------- */
 
@@ -29,6 +30,21 @@ export const LAW_SECTION_ID: AboutSectionId = 'about-apply';
 export function aboutSectionOf(arg: string): AboutSectionId | null {
   const id = arg.trim();
   return ABOUT_SECTIONS.find(s => s.id === id)?.id ?? null;
+}
+
+/**
+ * 開いている本文（たたんだ説明）の名前を、履歴の項目（history.state）に書いておく名前。
+ * 「戻る」・読み込み直しで、離れたときと同じ文が同じ高さに見えるように（AboutView の useFolds）。state のほかの値は消さない
+ */
+const OPEN_FOLDS = 'abOpen';
+
+/** 履歴の項目の state に、開いている本文の名前を書き足したもの */
+export const withOpenFolds = (state: unknown, names: readonly string[]): Record<string, unknown> => withEntryValue(state, OPEN_FOLDS, [...names]);
+
+/** 書いてある本文の名前。書いていない（はじめて来た）・形がちがうときは null */
+export function openFoldsOf(state: unknown): string[] | null {
+  const names = entryValueOf(state, OPEN_FOLDS);
+  return Array.isArray(names) && names.every((n): n is string => typeof n === 'string') ? names : null;
 }
 
 /* ---------- 情報源の記録 ---------- */

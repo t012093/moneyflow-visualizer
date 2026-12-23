@@ -627,6 +627,8 @@ describe('起動のあとに届いたファイル（replaceModel）', () => {
     store.replaceModel(next, { reveal: true });
     expect(store.model).toBe(next);
     expect(store.getState().reveal).toMatchObject({ kind: 'watch', id: 'wa-m:hosei2' });
+    // 読む人が押したものではないので、「戻る」で来た画面では動かさない（Reveal の asked が付かない：App.tsx）
+    expect(store.getState().reveal).not.toHaveProperty('asked');
   });
 
   it('読む人が先に操作していたら（打った文字・押したもの）、届いても動かさず、打った文字もそのまま', () => {

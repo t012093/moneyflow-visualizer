@@ -1718,6 +1718,25 @@ async function run() {
     await still();
     const fl2 = await focusBox();
     check(where, 'その次の Tab で、ページが動かない（いちばん上へ戻らない）', Math.abs(fl2.y - fl1.y) <= 4 && fl2.inView, { fl1, fl2 });
+    // 7b. 同じリンクで、Enter のすぐあと（画面が出て、まだ図まで動いているあいだ）に Tab：フォーカスは、そのとき置いた所から先へ進むが、
+    //     画面が図まで動いて止まったとき、見えている所の外に出ていれば、見せている所（図の枠）へ移す。次の Tab で、ページは動かない。
+    //     Ctrl だけ（修飾キー）を押したときは、何もせず、止まるまで待って置く
+    for (const key of ['Tab', 'Control']) {
+      await page.goto(BASE + '#home');
+      await page.waitForSelector('#v-home a[href^="#flow/"]');
+      await closeDock();
+      await page.locator('#v-home a[href^="#flow/"]').first().focus();
+      await page.keyboard.press('Enter');
+      await page.waitForFunction(h => location.hash === h && !!document.querySelector('#v-flow .flow-card'), flowHref);
+      await page.keyboard.press(key);
+      await still();
+      const fe1 = await focusBox();
+      check(where, `Enter のすぐあとに ${key}（${flowHref}）：画面が止まったとき、フォーカスは見えている所`, fe1.inView && fe1.el !== 'BODY.', fe1);
+      await page.keyboard.press('Tab');
+      await still();
+      const fe2 = await focusBox();
+      check(where, `Enter のすぐあとに ${key}：その次の Tab で、ページが動かない`, Math.abs(fe2.y - fe1.y) <= 4 && fe2.inView, { fe1, fe2 });
+    }
 
     // 8. 政策の動きの「もっと見る」（どの一覧とも同じ決まり）：キーボードで押すと、フォーカスは足した最初の1件（見える所）、
     //    次の Tab は足した1件の中かその先、足した件数を1回だけ読み上げる。指やマウスで押したときは、スクロールを動かさない
@@ -2243,6 +2262,26 @@ async function run() {
       await devStill();
       const devNow = { label: await page.locator(DCAP).innerText().catch(() => ''), y: await page.evaluate(() => Math.round(scrollY)), seen: await page.evaluate(h => { const a = document.querySelector(`#v-projects a.pj-row[href="${h}"]`); if (!a) return false; const r = a.getBoundingClientRect(); return r.bottom > 0 && r.top < innerHeight; }, devLeft.href) };
       check(where, '読み込み直す（深い一覧）：同じ範囲、同じ所（開発サーバーでも戻すのをやめない）', devNow.label === devLeft.label && devNow.seen && Math.abs(devNow.y - devLeft.y) <= 30, { devLeft, devNow });
+      // お金の流れの1項目を、直接のアドレスで開く：図が見えている所まで動かす（2回目の effect で動かすのをやめない）。
+      // 見えているとは、画面が動かさなくてよいとする形（lib/flowNav.ts の needsReveal）：図の上端が見えていて、図の大部分（見えている高さの6割。
+      // 図がそれより低ければ図の全部）が見えていて、えらんだ項目も見えている
+      const devItem = budget.use.flatMap(u => (u.drill ? u.drill.items : []))[0] || budget.use[0];
+      await page.goto('about:blank');
+      await page.goto(DEV + '#flow/' + devItem.id);
+      await page.waitForSelector('#v-flow .flow-card g.nd.sel', { timeout: 60000 });
+      await devStill();
+      const devFig = await page.evaluate(() => {
+        const c = document.querySelector('#v-flow .flow-card').getBoundingClientRect();
+        const r = document.querySelector('#v-flow .flow-card g.nd.sel').getBoundingClientRect();
+        const top = document.querySelector('.hdr').getBoundingClientRect().bottom;
+        const tab = document.querySelector('.tabbar');
+        const bottom = tab && tab.getBoundingClientRect().height ? tab.getBoundingClientRect().top : innerHeight;
+        const shown = Math.min(c.bottom, bottom) - c.top;
+        const want = Math.min(c.bottom - c.top, (bottom - top) * 0.6);
+        const seen = c.top >= top - 1 && c.top < bottom && shown + 0.5 >= want && r.top >= top - 1 && r.bottom <= bottom + 1;
+        return { seen, card: [Math.round(c.top), Math.round(c.bottom)], sel: [Math.round(r.top), Math.round(r.bottom)], band: [Math.round(top), Math.round(bottom)], y: Math.round(scrollY) };
+      });
+      check(where, `直接のアドレスで開いたお金の流れの1項目（#flow/${devItem.id}）：図とえらんだ項目が見えている所まで動く（開発サーバーでも）`, devFig.seen, devFig);
       await context.close();
     }
 

@@ -18,6 +18,7 @@ import { revealElement } from '../components/reveal.ts';
 import { NotHereLine } from '../components/States.tsx';
 import { SaveNote } from '../components/Unsaved.tsx';
 import { AiAfter, AiTag, CallChip, CallCut, KeepDates, LINE_CLASS, phraseParts, Phrases, StageMark, stepForm, stoppedStep, UNDATED_MARK, UNRECORDED_MARK } from '../components/UpdateBits.tsx';
+import { focusKept, say } from '../components/viewFocus.ts';
 import { DeadlineButton, OpenPoints, THEME_SCOPE_NOTE } from '../components/WatchBits.tsx';
 import { isThemeId, typeInfo } from '../content.ts';
 import { fileStatus, type OptionalKey } from '../data/load.ts';
@@ -55,6 +56,7 @@ import {
   type DeadlineTile,
   type Hit,
   type WatchChange,
+  type WatchState,
   type WatchSummary,
   type WordGroupFact,
   type WordsOff,
@@ -68,6 +70,7 @@ import {
 import { aiWritten, callDetail, matterAi, matterCall, matterStage, noStageText, safeLinks, stepLabel } from '../lib/updates.ts';
 import { useApp, useUi } from '../state/context.ts';
 import { argText } from '../state/route.ts';
+import type { AppStore } from '../state/store.ts';
 import { watchTarget } from '../state/target.ts';
 import type { Matter, MatterNext, ThemeId } from '../types.ts';
 // 締切の札で、制度のカードと同じ手順の期限の札（.fd-cut・.fd-cutpast）を使う
@@ -349,6 +352,55 @@ export function WatchView() {
 
 /* ---------- 前回からの動き ---------- */
 
+/** 「前回からの変化」の欄に、いま出しているもの（前に描いたときと、くらべる） */
+export interface DigestShown {
+  /** 変化の行 */
+  rows: readonly Pick<WatchChange, 'key' | 'text' | 'of'>[];
+  /** 要るファイルが届いていない・読めなかったので、言い切れない */
+  unsure: boolean;
+  /** 読む人が置いたもの */
+  w: Pick<WatchState, 'matters' | 'conds' | 'deadlines'>;
+}
+
+/**
+ * 「前回からの変化」に、読み上げることが起きたか：要るファイルが届いて言い切れるようになった・新しい行がふえた・同じ行の文が変わった
+ * （日付が変わって「あと1日」が「きょうが締切です」になった、など。1つ消えて1つふえ、数が同じときも）。行が減っただけなら false。
+ * 読む人が置いたもの（案件・待ち受け・締切）が変わっていれば、行が変わったのは、そのせいなので false（ほかのタブで変えたときも）
+ */
+export function digestNews(was: DigestShown, now: DigestShown): boolean {
+  if (now.unsure || was.w.matters !== now.w.matters || was.w.conds !== now.w.conds || was.w.deadlines !== now.w.deadlines) return false;
+  if (was.unsure) return true;
+  const before = new Map(was.rows.map(r => [r.key, r]));
+  return now.rows.some(r => {
+    const b = before.get(r.key);
+    return !b || b.text !== r.text || b.of !== r.of;
+  });
+}
+
+/**
+ * 「前回からの変化」の欄の読み上げ：いくつあるかの1文（sentence）だけを、お知らせの欄（components/viewFocus.ts の say）で言う。言うのは、
+ * 要るファイルが届いて言い切れるようになったとき・行がふえたか文が変わったとき（digestNews）・「確認しました」を押したとき
+ * （返す関数で知らせる）。読む人がウォッチを足した・やめたときは、件数や行が変わっても言わない：押したことの知らせ（「…のウォッチを
+ * やめました」「待ち受け「…」をやめました」）が、同じ欄で言う（stopHere・stopAndSay）。欄そのものは読み上げの欄にしない
+ * （行が1つ変わるだけで、欄の行をどれも読み上げてしまう）
+ */
+function useDigestSay(rows: readonly WatchChange[], unsure: boolean, sentence: string): () => void {
+  const { watch: w } = useUi();
+  const before = useRef<DigestShown>({ rows, unsure, w });
+  const asked = useRef(false);
+  useEffect(() => {
+    const was = before.current;
+    const now = { rows, unsure, w };
+    before.current = now;
+    if (unsure) return;
+    if (asked.current || digestNews(was, now)) say(sentence);
+    asked.current = false;
+  }, [rows, unsure, sentence, w]);
+  return () => {
+    asked.current = true;
+  };
+}
+
 /**
  * unsure：変化を言い切るのに要るファイルが、まだ届いていない・読めなかった（「変化はありません」とも、「確認しました」とも言わない）。
  * notes：そのうち、ここで「読み込んでいます」「読み込めませんでした」を言うファイル（上の節がもう言っているものは除いてある）。
@@ -363,6 +415,9 @@ function Digest({ sum, unsure, notes, said }: { sum: WatchSummary; unsure: boole
   const md = dayText(sum.seenDay, today);
   const own = fileWaits(model.data, notes);
   const saidFailed = fileWaits(model.data, said).failed;
+  const some = `前回${md}に見たときから、${n}件の変化があります`;
+  const none = '前回見たときから、変化はありません';
+  const sayNext = useDigestSay(sum.changes, unsure, n ? some : none);
   // 言い切れないわけ（ひとまとまりにして、数の横か「確認しました」の所に置く）
   const why =
     own.waiting.length + own.failed.length + saidFailed.length > 0 ? (
@@ -376,7 +431,7 @@ function Digest({ sum, unsure, notes, said }: { sum: WatchSummary; unsure: boole
       </div>
     ) : null;
   return (
-    <section className="panel w-digest" id="w-digest" ref={ref} tabIndex={-1} aria-live="polite" aria-label="前回からの変化">
+    <section className="panel w-digest" id="w-digest" ref={ref} tabIndex={-1} aria-label="前回からの変化">
       <div className={n ? 'wg-n' : 'wg-n z'} aria-hidden="true">
         {/* 要るファイルが届くまでは、0件とは言い切らない（読み込み中の数と同じく「—」） */}
         <b>{unsure && !n ? '—' : n}</b>
@@ -385,7 +440,7 @@ function Digest({ sum, unsure, notes, said }: { sum: WatchSummary; unsure: boole
       </div>
       {n > 0 ? (
         <>
-          <p className="sr">{`前回${md}に見たときから、${n}件の変化があります`}</p>
+          <p className="sr">{some}</p>
           <div className="rows">
             {sum.changes.map(c => (
               <ChangeRow key={c.key} c={c} />
@@ -400,6 +455,7 @@ function Digest({ sum, unsure, notes, said }: { sum: WatchSummary; unsure: boole
                 className="btn btn-solid"
                 type="button"
                 onClick={() => {
+                  sayNext();
                   store.markSeen();
                   ref.current?.focus();
                 }}
@@ -414,7 +470,7 @@ function Digest({ sum, unsure, notes, said }: { sum: WatchSummary; unsure: boole
       ) : (
         <p className="wg-calm">
           <Ic name="check" />
-          前回見たときから、変化はありません
+          {none}
         </p>
       )}
     </section>
@@ -521,12 +577,47 @@ function GoneMatter({ id, title }: { id: string; title: string }) {
       </h3>
       <p className="d-empty">いまのデータには見当たりません。一覧から外れたか、名前が変わったのかもしれません。</p>
       <div className="up-acts">
-        <button className="qbtn" type="button" onClick={() => store.unwatchMatter(id)}>
+        <button className="qbtn" type="button" onClick={e => stopHere(e.currentTarget, store, id, `${ai ? AI_MARK_TEXT : ''}「${title || id}」`)}>
           ウォッチをやめる
         </button>
       </div>
     </div>
   );
+}
+
+/**
+ * 「ウォッチをやめる」（案件のカード）：やめたあとも、ページは跳ばさない。フォーカスは、カードのあった所の近くへ
+ * （次のカードの題。最後のカードなら、前のカードの題。1つも残らなければ「追っている案件」の見出し）。次のカードは、やめたカードの
+ * 上の端があった高さに、前のカードと見出しは、いまの高さのまま置く（上に「はじめに」がもどって、下へずれたときも。
+ * カードの上の端が上の帯に隠れるなら、帯の下へ、下へ外れるなら、題までが見える所へ：components/viewFocus.ts の focusKept）。
+ * やめたことは、お知らせの欄で1回だけ言う（「前回からの変化」の数が変わっても、そちらは言わない：useDigestSay）。
+ * ほかのタブで中身が変わっていて、やめなかったとき（押した所に、そう1行出る）は、何も動かさない
+ */
+function stopHere(btn: HTMLElement, store: AppStore, id: string, name: string): void {
+  const card = btn.closest('.wm');
+  const near = (el: Element | null | undefined): HTMLElement | null => (el instanceof HTMLElement && el.matches('.wm[id]') ? el : null);
+  const next = near(card?.nextElementSibling);
+  const prev = next ? null : near(card?.previousElementSibling);
+  const to = (next ?? prev)?.id ?? 'w-mh';
+  const was = (next ? card : (prev ?? document.getElementById('w-mh')))?.getBoundingClientRect().top ?? 0;
+  const stale = store.getState().stale;
+  store.unwatchMatter(id);
+  if (store.getState().stale > stale || store.isWatching(id)) return;
+  say(`${name}のウォッチをやめました`);
+  requestAnimationFrame(() => {
+    const box = document.getElementById(to);
+    if (box) focusKept(box, was, box.querySelector<HTMLElement>('.wm-title') ?? box);
+  });
+}
+
+/**
+ * 待ち受け・締切の「やめる」：やめたことを、お知らせの欄で1回だけ言う（案件のカードの stopHere と同じ欄・同じことば）。
+ * ほかのタブで中身が変わっていて、やめなかったときは言わない（そのことは、押した所に1行出る）
+ */
+function stopAndSay(store: AppStore, stop: () => void, text: string): void {
+  const stale = store.getState().stale;
+  stop();
+  if (store.getState().stale <= stale) say(text);
 }
 
 /**
@@ -755,14 +846,7 @@ function MatterCard(props: {
               </button>
             </>
           ) : (
-            <button
-              className="qbtn"
-              type="button"
-              onClick={() => {
-                store.unwatchMatter(m.id);
-                document.getElementById('w-mh')?.focus();
-              }}
-            >
+            <button className="qbtn" type="button" onClick={e => stopHere(e.currentTarget, store, m.id, `${ai ? AI_MARK_TEXT : ''}「${m.title}」`)}>
               ウォッチをやめる
             </button>
           )}
@@ -1298,7 +1382,7 @@ function StandCard(props: { cv: CondView; checked: string | null; grants: 'waiti
           aria-label={`待ち受け「${cond.q}」をやめる`}
           title="やめる"
           onClick={() => {
-            store.removeCondition(cond.id);
+            stopAndSay(store, () => store.removeCondition(cond.id), `待ち受け「${cond.q}」をやめました`);
             onRemoved();
           }}
         >
@@ -1547,7 +1631,7 @@ function DeadlineRow({ d, today }: { d: DeadlineTile; today: string }) {
         aria-label={`${d.ai ? AI_MARK_TEXT : ''}「${d.title}」の締切のウォッチをやめる`}
         title="やめる"
         onClick={() => {
-          store.toggleDeadline(d.key);
+          stopAndSay(store, () => store.toggleDeadline(d.key), `${d.ai ? AI_MARK_TEXT : ''}「${d.title}」の締切のウォッチをやめました`);
           document.getElementById('w-dl')?.focus();
         }}
       >

@@ -142,6 +142,63 @@ describe('ScrollMemory', () => {
     expect(m.restoring).toBe(false);
   });
 
+  it('描いたあと、はじめのコマまでに位置がずれても（上で図が伸びて、ブラウザーがページを動かした）、はじめのコマで覚えた位置に決める。くり返しても、ずれが積もらない', () => {
+    const b = fakeBrowser();
+    const m = new ScrollMemory(b.env);
+    m.arrive(true);
+    b.scroll(838);
+    m.record();
+    for (let i = 0; i < 3; i++) {
+      b.go();
+      m.arrive(true);
+      b.back();
+      m.arrive(true);
+      expect(b.y()).toBe(838);
+      b.scroll(1238); // 図の高さ（400px）が、描いたあとで入った
+      m.record(); // スクロールの知らせ：戻している途中なので、覚えない
+      expect(m.step()).toBe(true);
+      expect(b.y()).toBe(838);
+      expect(m.restoring).toBe(false);
+    }
+  });
+
+  it('はじめのコマまでに読む人が動かしたら（stop）、その位置のまま', () => {
+    const b = fakeBrowser();
+    const m = new ScrollMemory(b.env);
+    m.arrive(true);
+    b.scroll(838);
+    m.record();
+    b.go();
+    m.arrive(true);
+    b.back();
+    m.arrive(true);
+    b.scroll(300);
+    m.stop();
+    expect(m.step()).toBe(true);
+    expect(b.y()).toBe(300);
+  });
+
+  it('前に離れたときの位置（leftAt）は、項目の state に書いたあとで動かしてすぐ離れても、離れたときのもの。新しく来た画面では null', () => {
+    const b = fakeBrowser();
+    const m = new ScrollMemory(b.env);
+    m.arrive(true);
+    expect(m.leftAt).toBeNull();
+    b.scroll(980);
+    m.record();
+    m.pin(); // 止まったので、state に書いた
+    b.scroll(0); // いちばん上まで読み返して、止まったことにする前に離れた
+    m.record();
+    b.go();
+    m.pin();
+    m.arrive(true);
+    expect(m.leftAt).toBeNull();
+    b.back();
+    m.arrive(true);
+    expect(placeOf(b.state())?.y).toBe(980);
+    expect(m.leftAt).toBe(0);
+    expect(b.y()).toBe(0);
+  });
+
   it('やめたら、そのときの位置を覚える', () => {
     const b = fakeBrowser();
     const m = new ScrollMemory(b.env);
@@ -274,6 +331,46 @@ describe('ScrollMemory：同じページの中の「戻る」「進む」', () =
     m.arrive(false);
     expect(m.traversed).toBe(true);
     expect(b.y()).toBe(0);
+  });
+
+  it('読む人のいた所へ戻ったか（returned）：いちばん上で離れた項目へ「戻る」ときも。新しく来た画面・同じ項目の中の変化では、ちがう', () => {
+    const b = fakeBrowser();
+    const m = new ScrollMemory(b.env);
+    m.arrive(true); // お金の流れの項目へ、リンクで来た（画面が、図へ動かす）
+    expect(m.returned).toBe(false);
+    b.scroll(340);
+    m.record();
+    b.scroll(0); // いちばん上まで読み返した
+    m.record();
+    b.go(); // ほかの画面へ
+    m.arrive(true);
+    expect(m.returned).toBe(false);
+    b.scroll(700);
+    m.record();
+    b.back();
+    m.arrive(true);
+    expect([b.y(), m.restored, m.returned]).toEqual([0, false, true]);
+    m.arrive(false); // 来てから、同じ項目の中で条件だけが変わった
+    expect(m.returned).toBe(false);
+    b.forward();
+    m.arrive(true);
+    expect([b.y(), m.restored, m.returned]).toEqual([700, true, true]);
+  });
+
+  it('読み込み直しで来た項目は、いちばん上なら「戻った」とは数えない（まだ何も見せていないうちに、読み込み直したのかもしれない）', () => {
+    const b = fakeBrowser();
+    const m = new ScrollMemory(b.env);
+    m.arrive(true);
+    m.pin(); // いちばん上のまま、読み込み直す
+    const again = new ScrollMemory(b.env);
+    again.arrive(true);
+    expect([again.traversed, again.restored, again.returned]).toEqual([true, false, false]);
+    b.scroll(900);
+    again.record();
+    again.pin();
+    const third = new ScrollMemory(b.env);
+    third.arrive(true);
+    expect([b.y(), third.restored, third.returned]).toEqual([900, true, true]);
   });
 
   it('はじめての名前を付けた項目（state が空）は、「戻る」で来たものとは扱わない', () => {
@@ -458,6 +555,25 @@ describe('ScrollMemory：項目ごとのフォーカスの目印', () => {
     m.arrive(true);
     expect(m.focusOf()).toBe('a[href="#project/000025"]');
   });
+
+  it('来た画面が、描いたとたんに自分の欄へフォーカスを置いても（さがすの箱。arrive より先）、前の項目の目印は消えない', () => {
+    const b = fakeBrowser();
+    const m = new ScrollMemory(b.env);
+    m.arrive(true);
+    m.noteFocus('#about-rules'); // 「このサイトについて」の節
+    b.go(); // さがすへ：履歴はもう新しい項目
+    m.noteFocus('#sxQ');
+    m.arrive(true);
+    m.noteFocus('#sxQ');
+    expect(m.focusOf()).toBe('#sxQ');
+    b.back();
+    m.noteFocus(null); // 「戻る」でも、描いたとたんのフォーカスは、まだ別の項目（さがす）のものにしない
+    m.arrive(true);
+    expect(m.focusOf()).toBe('#about-rules');
+    b.forward();
+    m.arrive(true);
+    expect(m.focusOf()).toBe('#sxQ');
+  });
 });
 
 describe('ScrollMemory：離れたときに上に見えていた要素（目印）', () => {
@@ -472,7 +588,7 @@ describe('ScrollMemory：離れたときに上に見えていた要素（目印�
       },
       toAnchor: (a, near) => {
         const top = tops.get(a.mark);
-        return top == null ? null : Math.round(top - a.off) || near;
+        return top == null ? null : top - a.off || near;
       }
     };
     return env;
@@ -497,7 +613,105 @@ describe('ScrollMemory：離れたときに上に見えていた要素（目印�
     b.back();
     m.arrive(true);
     expect(b.y()).toBe(15724 + 15);
+    // 動かしたが、はじめのコマで合わせ直すまでは、まだ戻している途中
+    expect(m.restoring).toBe(true);
+    expect(m.step()).toBe(true);
+    expect(b.y()).toBe(15724 + 15);
     expect(m.restoring).toBe(false);
+  });
+
+  it('描いた直後とはじめのコマで、目印の要素の高さが変わっても（図の幅を測ってから描き直した、など）、はじめのコマで合わせ直す', () => {
+    const b = fakeBrowser(30000);
+    const tops = new Map([['r1', 990]]);
+    const m = new ScrollMemory(withAnchors(b, tops));
+    m.arrive(true);
+    b.scroll(1000);
+    m.pin();
+    b.go();
+    m.arrive(true);
+    tops.set('r1', 590); // 描いた直後：上の図がまだ描かれていない
+    b.back();
+    m.arrive(true);
+    expect(b.y()).toBe(600);
+    tops.set('r1', 990); // 図が入って、離れたときと同じ高さになった
+    expect(m.step()).toBe(true);
+    expect(b.y()).toBe(1000);
+    b.go();
+    m.arrive(true);
+    b.back();
+    m.arrive(true);
+    expect(m.step()).toBe(true);
+    expect(b.y()).toBe(1000); // もう一度行き来しても、同じ位置
+  });
+
+  it('読み込み直すたびに、書体が届いてブラウザーが位置を 1px ずらしても、ずれは積もらない（1px のちがいでは、目印を覚え直さない）', () => {
+    const b = fakeBrowser(30000);
+    const tops = new Map([['r1', 990]]);
+    let m = new ScrollMemory(withAnchors(b, tops));
+    m.arrive(true);
+    b.scroll(1000);
+    m.pin();
+    for (let i = 0; i < 4; i++) {
+      tops.set('r1', 926.6); // 書体が届く前：63.4px 低い
+      m = new ScrollMemory(withAnchors(b, tops));
+      m.arrive(true);
+      expect(m.step()).toBe(true);
+      tops.set('r1', 990); // 書体が届いて伸びた。ブラウザーは、見えている行を保つように動かす（64px。1px 多い）
+      b.scroll(Math.round(b.y()) + 64);
+      m.record();
+      m.pin();
+      expect(Math.abs(b.y() - 1000)).toBeLessThanOrEqual(1);
+    }
+    // 読む人が動かしたときは、覚え直す
+    b.scroll(b.y() + 3);
+    const y = b.y();
+    m.record();
+    m.pin();
+    m = new ScrollMemory(withAnchors(b, tops));
+    m.arrive(true);
+    m.step();
+    expect(b.y()).toBe(y);
+  });
+
+  it('読み込み直すたびに 1px ずれて、上の帯のすぐ下の要素が別のものに替わっても、前に合わせた目印のまま（ずれは積もらない）', () => {
+    const b = fakeBrowser(30000);
+    // r2 は、1000 では目印にならず、1px 下へずれると、いちばん近い目印になる
+    const tops = new Map([
+      ['r1', 990],
+      ['r2', 1040.5]
+    ]);
+    let m = new ScrollMemory(withAnchors(b, tops));
+    m.arrive(true);
+    b.scroll(1000);
+    m.pin();
+    for (let i = 0; i < 4; i++) {
+      tops.set('r1', 926.6).set('r2', 977.1);
+      m = new ScrollMemory(withAnchors(b, tops));
+      m.arrive(true);
+      expect(m.step()).toBe(true);
+      m.record();
+      tops.set('r1', 990).set('r2', 1040.5);
+      b.scroll(Math.round(b.y()) + 64);
+      m.record();
+      m.pin();
+      expect(Math.abs(b.y() - 1000)).toBeLessThanOrEqual(1);
+    }
+  });
+
+  it('覚えた位置とのちがいが 1px に足りなくても、目印に合わせる（合わせずにおくと、読み込み直すたびのずれに足されて、積もっていく）', () => {
+    const b = fakeBrowser(30000);
+    const tops = new Map([['r1', 990]]);
+    const m = new ScrollMemory(withAnchors(b, tops));
+    m.arrive(true);
+    b.scroll(1000);
+    m.pin();
+    b.go();
+    m.arrive(true);
+    tops.set('r1', 990.6);
+    b.back();
+    m.arrive(true);
+    expect(m.step()).toBe(true);
+    expect(b.y()).toBeCloseTo(1000.6, 5);
   });
 
   it('目印の要素が無いとき・合わせる必要がないときは、覚えた位置のまま', () => {
