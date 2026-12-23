@@ -1,6 +1,6 @@
 /** 画面にそのまま出す決まった文言と選択肢。データ（yukue/data）に入っていないものをここに置く。 */
 import type { Audience, SourceLink, SourceStatus, ThemeId, UpdateType } from './types.ts';
-import type { IconName } from './components/Icons.tsx';
+import type { IconName, TabIconName } from './components/Icons.tsx';
 
 export type ViewId =
   | 'home'
@@ -52,29 +52,37 @@ export const VIEW_NAMES: Record<ViewId, string> = {
 /** サイトの名前（ページの題の最後に付ける） */
 export const SITE_TITLE = 'ゆくえ（仮称）';
 
-/** ナビの行き先。label は上のナビとヘッダーの名前、tab は下のタブ（スマホ）の短い名前、icon はアイコン */
+/**
+ * メニューの行き先。label は上のメニューの名前。
+ *   long … 上のメニューのせまい幅で隠す部分（前と後ろ）。隠しても、読み上げの名前は label のまま
+ *   tab  … 下のメニュー（電話の幅）の短い名前。無いものは、下のメニューに出さない（ウォッチとマイページは、電話の幅では上に出す）
+ */
 export interface NavItem {
   view: ViewId;
   label: string;
-  icon: IconName;
-  tab?: string;
+  /** せまい幅で隠す、label のはじめの部分・終わりの部分（「お金の」「をさがす」） */
+  long?: { before?: string; after?: string };
+  tab?: { name: string; icon: TabIconName };
 }
 
-/** 上の文字のナビ（920px 以上）。この順に並べる。tab があるものは、下のタブにも出す（ウォッチと「AIとつなぐ」は、狭い幅ではヘッダーのアイコン） */
+/** 上のことばのメニュー（この順）。ホームは、上ではロゴ、下のメニューではいちばん左 */
+export const NAV_HOME: NavItem = { view: 'home', label: 'ホーム', tab: { name: 'ホーム', icon: 'home' } };
 export const NAV_MAIN: readonly NavItem[] = [
-  { view: 'home', label: 'ホーム', icon: 'home', tab: 'ホーム' },
-  { view: 'flow', label: 'お金の流れ', icon: 'flow', tab: '流れ' },
-  { view: 'updates', label: '政策の動き', icon: 'pulse', tab: '動き' },
-  { view: 'find', label: '制度をさがす', icon: 'gift', tab: '制度' },
-  { view: 'watch', label: 'ウォッチ', icon: 'eye' },
-  { view: 'connect', label: 'AIとつなぐ', icon: 'plug' }
+  { view: 'flow', label: 'お金の流れ', long: { before: 'お金の' }, tab: { name: '流れ', icon: 'flow' } },
+  { view: 'updates', label: '政策の動き', long: { before: '政策の' }, tab: { name: '動き', icon: 'updates' } },
+  { view: 'find', label: '制度をさがす', long: { after: 'をさがす' }, tab: { name: '制度', icon: 'find' } },
+  { view: 'watch', label: 'ウォッチ' },
+  { view: 'me', label: 'マイページ' }
 ];
-
-/** ヘッダーの右側。さがす（広い幅では入力欄）、事業と支出先、このサイトについて、マイページ */
-export const NAV_SEARCH: NavItem = { view: 'search', label: 'さがす', icon: 'search' };
-export const NAV_PROJECTS: NavItem = { view: 'projects', label: '事業と支出先', icon: 'layers' };
-export const NAV_ABOUT: NavItem = { view: 'about', label: 'このサイトについて', icon: 'note' };
-export const NAV_ME: NavItem = { view: 'me', label: 'マイページ', icon: 'user' };
+/** 虫めがね（どの幅でも、上のメニューに） */
+export const NAV_SEARCH: NavItem = { view: 'search', label: 'さがす' };
+/** ページの終わりのメニュー（どの画面にも） */
+export const NAV_FOOT: readonly NavItem[] = [
+  { view: 'projects', label: '事業と支出先' },
+  { view: 'search', label: 'さがす' },
+  { view: 'connect', label: 'AIとつなぐ' },
+  { view: 'about', label: 'このサイトについて' }
+];
 
 /** 動きの種類。'news' は、どれにも当てはまらない発表 */
 export const TYPES: Record<UpdateType, { n: string; i: IconName }> = {
@@ -156,6 +164,15 @@ export const LV = {
   no: { n: '対象外の見込み', o: 4 }
 } as const;
 export type MatchLevel = keyof typeof LV;
+
+/** 設定とくらべた制度の、5つの組（分け方は lib/find.ts の groupPrograms）。d は見出しの下の文 */
+export const GROUPS = {
+  now: { n: 'いま申請できそう', d: '締切が近い順です。' },
+  cond: { n: '条件を確かめれば使える', d: '設定だけでは決まらない条件が、残っている制度です。' },
+  when: { n: '必要なとき・これから', d: '必要になったときに使える制度と、これから受付や対象になる制度です。' },
+  over: { n: '受付が終わった', d: 'いまの回の受付が、終わった制度です。' },
+  no: { n: '対象外の見込み', d: '対象がちがう制度です。設定を変えると、合うことがあります。' }
+} as const;
 
 export const ASTEPS = ['対象の確認', 'そろえるもの', '下書き', '提出'] as const;
 

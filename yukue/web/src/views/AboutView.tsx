@@ -53,7 +53,6 @@ import { useApp, useUi } from '../state/context.ts';
 import { routeHref } from '../state/route.ts';
 import type { SourceStatus } from '../types.ts';
 import '../styles/about.css';
-import '../styles/updates.css';
 
 const count = (n: number): string => n.toLocaleString('ja-JP');
 /** Jグランツの情報源のID（収集システムの登録名）。受付中の補助金の数も添える */

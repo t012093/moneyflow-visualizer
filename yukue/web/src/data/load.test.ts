@@ -385,6 +385,16 @@ describe('発表に付いていた資料と、資料のポイント', () => {
     expect(list?.[1]).toMatchObject({ rules: undefined, criteria: undefined, confirm: undefined, sources: undefined, checkedAt: undefined, whenNote: undefined });
   });
 
+  it('一覧の行に出す短い言い方（short）は、文字のものだけを通す。空・ほかの形は、無いことにする（元の文を出す）', () => {
+    const list = cleanPrograms([
+      { id: 'a', name: '制度', short: { name: ' 短い名前 ', amt: '上限50万円', who: '', when: '通年', whenText: 15, other: 'x' } },
+      { id: 'b', name: '制度', short: { who: ' ' } },
+      { id: 'c', name: '制度', short: '短い' },
+      { id: 'd', name: '制度' }
+    ]);
+    expect(list?.map(p => p.short)).toEqual([{ name: '短い名前', amt: '上限50万円', when: '通年' }, undefined, undefined, undefined]);
+  });
+
   it('条件を1つでも読めない制度は、出さない（条件を落としたまま判定しない）', () => {
     const ok = { field: 'kids', anyOf: ['pre'], yes: 'y', no: 'n', ask: 'a' };
     const bad: unknown[] = [

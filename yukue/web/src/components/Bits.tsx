@@ -2,9 +2,9 @@
 import type { ReactNode } from 'react';
 import { isHttps } from '../lib/updates.ts';
 import type { SourceLink } from '../types.ts';
-import { Ic } from './Icons.tsx';
+import { Ext } from './Icons.tsx';
 
-/** 分野の色の丸 */
+/** 分野の色の丸（前の形の画面だけが使う。新しい形では、分野はことばで言う） */
 export function Dot({ color }: { color: string }) {
   return <span className="dot" style={{ background: color }} />;
 }
@@ -27,7 +27,21 @@ export function SrcLink({ link }: { link: { name: string; url: string | null | u
   return (
     <a className="srcl" href={link.url} target="_blank" rel="noopener">
       {link.name}
-      <Ic name="ext" />
+      <Ext />
+      <NewTab />
+    </a>
+  );
+}
+
+/**
+ * 公式のページへのリンク。形は SrcLink と同じ。name は、行の名前の要素のID（読み上げで、どの補助金・制度のリンクかが分かるように、説明に添える）
+ */
+export function OfficialLink({ link, name }: { link: SourceLink; name?: string }) {
+  if (!isHttps(link.url)) return null;
+  return (
+    <a className="srcl" href={link.url} target="_blank" rel="noopener" aria-describedby={name}>
+      {link.name}
+      <Ext />
       <NewTab />
     </a>
   );
@@ -46,7 +60,7 @@ export function SrcLinks({ links }: { links: readonly SourceLink[] }) {
   );
 }
 
-/** 押すと切り替わる丸いボタン（絞り込み・選択肢） */
+/** 押すと切り替わる丸い札（絞り込み・選択肢）。えらんだものは塗り */
 export function Chip(props: { pressed?: boolean; onClick: () => void; children: ReactNode }) {
   return (
     <button className="chip" type="button" aria-pressed={props.pressed} onClick={props.onClick}>
@@ -55,7 +69,7 @@ export function Chip(props: { pressed?: boolean; onClick: () => void; children: 
   );
 }
 
-/** 横に並んだ切り替え（単位、表示、制度の一覧） */
+/** 横に並んだ切り替え（単位、表示、制度の一覧）。どれか1つをえらぶ */
 export function Seg<T extends string>(props: {
   value: T;
   options: readonly (readonly [T, string])[];

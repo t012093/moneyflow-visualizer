@@ -4,13 +4,14 @@
  *   ?items=s-medical,f-gsdf   出す内訳（予算のデータ budget/fy2026.json の内訳の id。主要経費 cats を持つもの）
  *   ?w=320,440,560            枠の幅（px）
  */
+import '../styles.css';
+import '../styles/kit.css';
 import { StrictMode, useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { ProjectsOfCats } from '../components/ProjectsOfCats.tsx';
 import { IconSprite } from '../components/Icons.tsx';
 import { choOf } from '../lib/format.ts';
 import type { BudgetFile, DrillItem } from '../types.ts';
-import '../styles.css';
 
 const params = new URLSearchParams(location.search);
 const wanted = (params.get('items') ?? 's-medical,s-pension,f-gsdf,e-science').split(',').filter(Boolean);

@@ -183,9 +183,9 @@ describe('審議が止まった案件の、止まった段階より先の段階�
     expect(dotsOf(goingRecorded)).toEqual({ cls: ['on', 'go', '', ''], sr: '（4段階のうち2段階めへ進めているところ）' });
   });
 
-  it('止まった形の決まりは、styles.css の .life の決まりに1つ（段階の線と行の点で同じ。前の線を引かない）。点を点線の輪にする決まりは、どこにも無い', () => {
+  it('止まった形の決まりは、styles/kit.css の .life の決まりに1つ（段階の線と行の点で同じ。前の線を引かない）。点を点線の輪にする決まりは、どこにも無い', () => {
     const src = (rel: string): string => readFileSync(fileURLToPath(new URL(rel, import.meta.url)), 'utf8');
-    expect(src('../styles.css')).toContain('.life li.stp::before,.sg-d i.stp::before{display:none}');
+    expect(src('../styles/kit.css')).toContain('.life li.stp::before,.sg-d i.stp::before{display:none}');
     const sheets = ['../styles.css', ...readdirSync(fileURLToPath(new URL('../styles/', import.meta.url))).filter(f => f.endsWith('.css')).map(f => `../styles/${f}`)];
     for (const f of sheets) {
       const rules = src(f).split('}').filter(r => /\.stp\b/.test(r));
@@ -228,11 +228,11 @@ describe('記録の無い前の段階（stepForm の nr）：済みの形は、�
     expect(UNRECORDED_MARK).toBe('記録なし');
   });
 
-  it('記録なしの形の決まり（styles/updates.css）：点線の輪で、済みの塗りの点とは別の形。ハイコントラスト表示でも枠の色を CanvasText に', () => {
-    const css = readFileSync(fileURLToPath(new URL('../styles/updates.css', import.meta.url)), 'utf8');
+  it('記録なしの形の決まり（styles/kit.css）：点線の輪で、済みの塗りの点とは別の形。ハイコントラスト表示でも枠の色を CanvasText に', () => {
+    const css = readFileSync(fileURLToPath(new URL('../styles/kit.css', import.meta.url)), 'utf8');
     expect(css).toMatch(/\.sg-d i\.unrec\{[^}]*border-style:dashed/);
     expect(css).toMatch(/\.life li\.unrec::after\{[^}]*border-style:dashed/);
-    const forced = css.slice(css.indexOf('@media (forced-colors: active)'));
+    const forced = css.slice(css.indexOf('@media (forced-colors:active)'));
     expect(forced).toMatch(/\.sg-d i\.unrec,\.life li\.unrec::after\{border-color:CanvasText\}/);
   });
 

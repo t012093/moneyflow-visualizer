@@ -3,7 +3,8 @@ import { program } from '../test/fixtures.ts';
 import { newAppRecord } from '../lib/apply.ts';
 import { readCount } from '../lib/ime.ts';
 import { applyStepOf, applyTarget } from './ApplyView.tsx';
-import { countNote, digitsOnly, meApplyStep } from './MeView.tsx';
+import { countNote, digitsOnly } from '../components/ProfileForm.tsx';
+import { meApplyStep } from './MeView.tsx';
 
 const APPLY = { where: '窓口', whereNote: '', url: 'https://example.go.jp/', needs: [], draft: null };
 const programs = [program({ id: 'jidou' }), program({ id: 'jizoku-p', apply: APPLY }), program({ id: 'gyomu', apply: APPLY })];

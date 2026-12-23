@@ -1,7 +1,7 @@
 /*
  * 画面の確かめ（scripts/browser-check*.cjs）を、いつも「サイトの書体が入った状態」で測るための、共通の準備。
  *
- * 画面は、書体（IBM Plex Sans JP・IBM Plex Mono・Zen Old Mincho）を、最初の画面が出てデータの読み込みが落ち着いてから
+ * 画面は、書体（Zen Kaku Gothic New・Outfit）を、最初の画面が出てデータの読み込みが落ち着いてから
  * 0.5秒あとに読みはじめる（src/main.tsx・App.tsx の onReady、src/data/load.ts の QUIET_MS）。書体は、文字の範囲ごとの
  * 小さなファイルで、届いたものから順に入り、そのたびに字の幅と行の高さが変わる。何もしないで測ると、測った値が
  * 「代わりの書体」「書体が半分届いたところ」「サイトの書体」のどれになるかが、機械の速さしだいになる。

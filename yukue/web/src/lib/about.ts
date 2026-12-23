@@ -332,9 +332,8 @@ export interface FontCredit {
  * （表は、各パッケージの LICENSE の1行目と package-lock.json から写したもの。テストで、表と package-lock.json の両方と照らし合わせる）。
  */
 export const FONT_CREDITS: readonly FontCredit[] = [
-  { name: 'IBM Plex Sans JP', copyright: 'Copyright 2018 IBM Corp.', pkg: '@fontsource/ibm-plex-sans-jp' },
-  { name: 'IBM Plex Mono', copyright: 'Copyright 2017 IBM Corp.', pkg: '@fontsource/ibm-plex-mono' },
-  { name: 'Zen Old Mincho', copyright: 'Copyright 2021 The Zen Old Mincho Project Authors', pkg: '@fontsource/zen-old-mincho' }
+  { name: 'Zen Kaku Gothic New', copyright: 'Copyright 2022 The Zen Project Authors', pkg: '@fontsource/zen-kaku-gothic-new' },
+  { name: 'Outfit', copyright: 'Copyright 2021 The Outfit Project Authors', pkg: '@fontsource/outfit' }
 ];
 
 /** 使う条件。リンク先は、各 LICENSE に書かれた案内の場所（http://scripts.sil.org/OFL）の https（README の「書体」） */

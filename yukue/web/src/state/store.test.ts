@@ -370,6 +370,23 @@ describe('制度をさがす・申請の準備', () => {
     expect(store.makeDraft('jidou')).toBe('none');
   });
 
+  it('申請の準備をやめる・もどす：答えも印も下書きも、やめる前のまま。やめたあとで新しく始めていたら、新しいほうを残す', () => {
+    const { store } = setup();
+    store.startApply('it-dx');
+    store.setAnswer('it-dx', 'q1', '答え');
+    store.setCheck('it-dx', 'n1', true);
+    const before = store.getState().apps['it-dx'];
+    const r = store.takeOut('app', 'it-dx')!;
+    expect(store.getState().apps).toEqual({});
+    expect(store.putBack(r)).toBe(true);
+    expect(store.getState().apps['it-dx']).toEqual(before);
+    const again = store.takeOut('app', 'it-dx')!;
+    expect(store.takeOut('app', 'it-dx')).toBeNull();
+    store.startApply('it-dx');
+    expect(store.putBack(again)).toBe(false);
+    expect(store.getState().apps['it-dx']?.q1).toBe('');
+  });
+
   it('設定を消すと、申請の記録も消える', () => {
     const { store } = setup();
     store.usePreset('biz');
@@ -395,9 +412,19 @@ describe('制度をさがす・申請の準備', () => {
 });
 
 describe('AIに聞く の開閉', () => {
-  it('広い画面では最初から開く。狭い画面では閉じておく', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('最初は、どの幅でも閉じておく。前に開いたままにしていれば、広い画面では開いて始める（狭い画面では本文にかぶさるので、閉じて始める）', () => {
+    expect(setup({ overlay: false }).store.getState().dock).toBe(false);
+    expect(setup({ overlay: true }).store.getState().dock).toBe(false);
+    vi.stubGlobal('localStorage', fakeStorage());
+    setup({ overlay: false }).store.setDock(true);
     expect(setup({ overlay: false }).store.getState().dock).toBe(true);
     expect(setup({ overlay: true }).store.getState().dock).toBe(false);
+    setup({ overlay: false }).store.setDock(false);
+    expect(setup({ overlay: false }).store.getState().dock).toBe(false);
   });
 
   it('ボタンで開いたときだけ、入力欄にフォーカスを移す', () => {
@@ -526,6 +553,60 @@ describe('ウォッチ', () => {
     ls.data.set('yukue.watch', JSON.stringify({ ...JSON.parse(ls.data.get('yukue.watch')!), deadlines: saved.deadlines }));
     const tiles = make().store.watchSummary().deadlines;
     expect(tiles.map(t => [t.title, t.c, t.ai])).toEqual([[AI.title, null, true]]);
+  });
+
+  it('外す・もどす：控え（前回見たときの段階）も場所も、外す前とまったく同じにもどる。同じものがまた足されていたら、それを残す', () => {
+    clock = new Date('2026-12-02T03:00:00.000Z');
+    const { store } = make();
+    store.watchMatter('gian:a');
+    store.watchMatter('mof:1');
+    store.addCondition(readCond('GX'));
+    store.addCondition(readCond('住宅の補助金'));
+    store.toggleDeadline('jg:j1');
+    store.toggleDeadline('up:mof:1');
+    // 前に見たときは、まだ閣議決定だった（いまの段階で足し直すと、「動きました」が消えてしまう）
+    const watch = store.getState().watch;
+    store.restore({ pf: store.getState().pf, apps: {}, watch: { ...watch, matters: watch.matters.map(m => (m.id === 'gian:a' ? { ...m, cur: 1, step: '閣議決定' } : m)) } });
+    const before = store.getState().watch;
+    const saved = ls.data.get('yukue.watch');
+    const moved = store.watchSummary().changes.length;
+    for (const [kind, id] of [['matter', 'gian:a'], ['cond', before.conds[1]!.id], ['deadline', 'jg:j1']] as const) {
+      const r = store.takeOut(kind, id)!;
+      expect(store.isIn(r)).toBe(false);
+      expect(store.getState().watch).not.toEqual(before);
+      expect(store.putBack(r)).toBe(true);
+      expect(store.isIn(r)).toBe(true);
+      expect(store.getState().watch).toEqual(before);
+      expect(ls.data.get('yukue.watch')).toBe(saved);
+      // すでにあるものは、もう一度もどせない（2つにならない）
+      expect(store.putBack(r)).toBe(false);
+    }
+    expect(store.watchSummary().changes.length).toBe(moved);
+    // 外したあとで、また足した：いまの控えを残す
+    const old = store.takeOut('matter', 'gian:a')!;
+    store.watchMatter('gian:a');
+    expect(store.putBack(old)).toBe(false);
+    expect(store.getState().watch.matters.find(m => m.id === 'gian:a')?.step).toBe('国会審議');
+    // 無いものは外せない（保存もしない）
+    const raw = ls.data.get('yukue.watch');
+    expect([store.takeOut('matter', 'どこにもない'), store.takeOut('cond', 'x'), store.takeOut('deadline', 'jg:j2')]).toEqual([null, null, null]);
+    expect(ls.data.get('yukue.watch')).toBe(raw);
+  });
+
+  it('外す：ほかのタブが変えていたら、画面をそれにするだけで外さない。もどす：いまの中身に足す', () => {
+    const { store } = make();
+    store.watchMatter('gian:a');
+    store.watchMatter('mof:1');
+    const other = JSON.parse(ls.data.get('yukue.watch')!) as { matters: { id: string }[] };
+    ls.data.set('yukue.watch', JSON.stringify({ ...other, matters: other.matters.filter(m => m.id !== 'mof:1') }));
+    expect(store.takeOut('matter', 'gian:a')).toBeNull();
+    expect(store.getState().stale).toBeGreaterThan(0);
+    expect(store.getState().watch.matters.map(m => m.id)).toEqual(['gian:a']);
+    const r = store.takeOut('matter', 'gian:a')!;
+    // ほかのタブで、分野を足した
+    ls.data.set('yukue.watch', JSON.stringify({ ...store.getState().watch, follow: ['edu'] }));
+    expect(store.putBack(r)).toBe(true);
+    expect(store.getState().watch).toMatchObject({ follow: ['edu'], matters: [{ id: 'gian:a' }] });
   });
 
   it('案件の一覧ができる前に動きのIDでウォッチしたものは、読み込むときに、その動きを含む案件にそろえる', () => {

@@ -15,6 +15,7 @@ import { IconSprite } from './components/Icons.tsx';
 import { BOOT_WAIT, LongWaitNote } from './components/LongWait.tsx';
 import { revealElement } from './components/reveal.ts';
 import { ShellBoundary } from './components/ShellBoundary.tsx';
+import { SiteFoot } from './components/SiteFoot.tsx';
 import { NotHereLine } from './components/States.tsx';
 import { FOCUSABLE, firstFocusable, focusQuietly, inBand, mainTarget, readingBand, say, SAY_ID } from './components/viewFocus.ts';
 import { TipLayer } from './components/Tip.tsx';
@@ -634,7 +635,7 @@ function useDocTitle(view: ViewId, arg: string): void {
 }
 
 function Shell() {
-  const { store } = useApp();
+  const { store, model } = useApp();
   const st = useUi();
   const View = VIEW[st.view];
   // ナビの数字・ホーム・ウォッチの画面は、どれも同じまとめ（store.watchSummary）から数える
@@ -706,12 +707,15 @@ function Shell() {
     <>
       <Header view={st.view} dock={st.dock} changes={changes} onToggleDock={() => store.setDock(!st.dock, true)} />
       <div className={st.dock ? 'shell dock-open' : 'shell'} id="shell">
-        <main className="main" id="main">
-          {st.view === 'home' && <NotHereLine target={unknownViewTarget(unknown)} />}
-          <ViewBoundary resetKey={route} atHome={st.view === 'home'}>
-            <View />
-          </ViewBoundary>
-        </main>
+        <div className="col">
+          <main className="main" id="main">
+            {st.view === 'home' && <NotHereLine target={unknownViewTarget(unknown)} />}
+            <ViewBoundary resetKey={route} atHome={st.view === 'home'}>
+              <View />
+            </ViewBoundary>
+          </main>
+          <SiteFoot view={st.view} collectedAt={model.data.updates.generatedAt} today={st.today} />
+        </div>
         <Dock />
       </div>
       <Scrim />
@@ -734,29 +738,32 @@ function BootScreen({ boot, onRetry }: { boot: Exclude<Boot, { status: 'ready' }
     <>
       <Header view={view} dock={false} />
       <div className="shell" id="shell">
-        <main className="main" id="main">
-          {boot.status === 'loading' ? (
-            <div className="state" role="status">
-              <p>データを読み込んでいます…</p>
-              <LongWaitNote text={BOOT_WAIT} />
-            </div>
-          ) : (
-            <div className="state" role="alert">
-              <h1>データを読み込めませんでした</h1>
-              <p>通信の状態を確かめて、もう一度お試しください。しばらくしても直らないときは、データの更新中かもしれません。</p>
-              {boot.failures.length > 0 && (
-                <ul className="state-list">
-                  {boot.failures.map(f => (
-                    <li key={f.path}>{missingText(f)}</li>
-                  ))}
-                </ul>
-              )}
-              <button className="btn btn-solid" type="button" onClick={onRetry}>
-                もう一度読み込む
-              </button>
-            </div>
-          )}
-        </main>
+        <div className="col">
+          <main className="main" id="main">
+            {boot.status === 'loading' ? (
+              <div className="state" role="status">
+                <p>データを読み込んでいます…</p>
+                <LongWaitNote text={BOOT_WAIT} />
+              </div>
+            ) : (
+              <div className="state" role="alert">
+                <h1>データを読み込めませんでした</h1>
+                <p>通信の状態を確かめて、もう一度お試しください。しばらくしても直らないときは、データの更新中かもしれません。</p>
+                {boot.failures.length > 0 && (
+                  <ul className="state-list">
+                    {boot.failures.map(f => (
+                      <li key={f.path}>{missingText(f)}</li>
+                    ))}
+                  </ul>
+                )}
+                <button className="btn btn-solid" type="button" onClick={onRetry}>
+                  もう一度読み込む
+                </button>
+              </div>
+            )}
+          </main>
+          <SiteFoot view={view} />
+        </div>
       </div>
       <TabBar view={view} dock={false} />
     </>

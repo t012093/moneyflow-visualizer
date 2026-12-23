@@ -6,7 +6,7 @@ import { cleanCatalog, cleanRsIndex, cleanRsPayees } from '../data/lazy.ts';
 import { cleanJGrants, cleanMatters, cleanPrograms, cleanUpdates, isBudget, type AppData } from '../data/load.ts';
 import { buildModel, type Model } from '../data/model.ts';
 import { applySteps, DRAFT_HELP } from '../lib/apply.ts';
-import { isOver, orderMatches, programsFor, statusWord } from '../lib/find.ts';
+import { fitList, groupPrograms, isOver, orderMatches, programsFor, statusWord } from '../lib/find.ts';
 import { filterJGrants } from '../lib/jgrants.ts';
 import { matchPrograms, type Match } from '../lib/match.ts';
 import { type Profile } from '../lib/profile.ts';
@@ -70,8 +70,8 @@ describe('かんたん応答：制度の受付（実際のデータ。「制度�
   /** 答えの「・名前：…」の行の名前 */
   const listed = (text: string): string[] => text.split('\n').filter(l => l.startsWith('・')).map(l => l.slice(1, l.indexOf('：')));
   const byName = (name: string) => model.programs.find(p => p.name === name);
-  /** 「制度をさがす」の「あなたに合う制度」の並び（対象外の見込みを除く） */
-  const findList = (pf: Profile) => orderMatches(matchPrograms(model.programs, pf), today).filter(x => x.m.lv !== 'no');
+  /** 「制度をさがす」の「あなたに合う制度」に並ぶ順（組ごと。対象外の見込みを除く） */
+  const findList = (pf: Profile) => fitList(groupPrograms(matchPrograms(model.programs, pf), today));
   const jgN = filterJGrants(model.data.jgrants.items, { query: '', area: '' }, today).length;
 
   it('「いま受付中の補助金は？」：受付中の制度を、すべて「制度をさがす」と同じ決まりで締切の近い順に。ほかの状態は、カードと同じ状態のことばで名前を。Jグランツは一覧と同じ数', () => {

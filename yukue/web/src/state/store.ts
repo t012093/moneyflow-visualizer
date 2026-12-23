@@ -41,6 +41,7 @@ import { currentEntry } from '../lib/entryState.ts';
 import { arrivalLimit } from '../lib/projects.ts';
 import { storage } from '../lib/storage.ts';
 import { filterUpdates } from '../lib/updates.ts';
+import { putInto, type Removed } from '../lib/removed.ts';
 import {
   canonicalKey,
   cleanCondition,
@@ -322,7 +323,8 @@ export class AppStore {
       jgArea: '',
       jgLimit: PAGE_SIZE,
       applyId: null,
-      dock: !env.isOverlay() && storage.getRaw('dock') !== '0',
+      // 「AIに聞く」は、はじめは閉じておく（本文を広く使う）。前に開いたままにした人には、広い画面なら開いて出す
+      dock: !env.isOverlay() && storage.getRaw('dock') === '1',
       focusAsk: 0,
       pf: cleanProfile(null),
       apps: {},
@@ -1035,6 +1037,68 @@ export class AppStore {
     const w = this.state.watch;
     const follow = w.follow.includes(theme) ? w.follow.filter(t => t !== theme) : [...w.follow, theme];
     this.saveWatch({ ...w, follow });
+  };
+
+  /**
+   * 1つを外して、もどすための控え（lib/removed.ts。putBack に渡す）を返す。id は、案件・待ち受けの ID、締切のキー（同じ補助金の、ほかの入口のキーでもよい）、制度の ID。
+   * 無いもの・ほかのタブが変えていたとき（画面をそれにするだけ）は null
+   */
+  takeOut = (kind: Removed['kind'], id: string): Removed | null => {
+    if (kind === 'app') {
+      if (this.fresh('apps')) return this.refuse() || null;
+      const item = this.state.apps[id];
+      if (!item) return null;
+      const { [id]: _, ...apps } = this.state.apps;
+      this.set({ apps, ...this.write('apps', apps) });
+      return { kind, id, item };
+    }
+    if (this.fresh('watch')) return this.refuse() || null;
+    const w = this.state.watch;
+    if (kind === 'matter') {
+      const at = w.matters.findIndex(m => m.id === id);
+      if (at < 0) return null;
+      this.saveWatch({ ...w, matters: w.matters.filter((_, i) => i !== at) });
+      return { kind, item: w.matters[at]!, at };
+    }
+    if (kind === 'cond') {
+      const at = w.conds.findIndex(c => c.id === id);
+      if (at < 0) return null;
+      this.saveWatch({ ...w, conds: w.conds.filter((_, i) => i !== at) });
+      return { kind, item: w.conds[at]!, at };
+    }
+    const index = this.model.watchIndex;
+    const k = canonicalKey(index, id);
+    const at = w.deadlines.findIndex(d => canonicalKey(index, d.key) === k);
+    if (at < 0) return null;
+    this.saveWatch({ ...w, deadlines: w.deadlines.filter((_, i) => i !== at) });
+    return { kind, item: w.deadlines[at]!, at };
+  };
+
+  /** 外したものと同じものが、いま入っているか（外したあとで、また足した・もどした） */
+  isIn = (r: Removed): boolean => {
+    if (r.kind === 'app') return !!this.state.apps[r.id];
+    if (r.kind === 'matter') return this.isWatching(r.item.id);
+    if (r.kind === 'cond') return this.state.watch.conds.some(c => c.id === r.item.id);
+    return this.isDeadlineWatched(r.item.key);
+  };
+
+  /**
+   * 外したものを、外す前の中身のまま、同じ場所へもどす。もどしたら true。
+   * 足すだけなので、ほかのタブが変えていても、いまの中身に足す。外したあとに同じものがまた足されていたら、それを残して、もどさない
+   * （false。新しく始めた申請の記録や、新しい控えを、前のもので上書きしない）
+   */
+  putBack = (r: Removed): boolean => {
+    if (r.kind === 'app') {
+      this.fresh('apps');
+      if (this.isIn(r)) return false;
+      const apps = { ...this.state.apps, [r.id]: r.item };
+      this.set({ apps, ...this.write('apps', apps) });
+      return true;
+    }
+    this.fresh('watch');
+    if (this.isIn(r)) return false;
+    this.saveWatch(putInto(this.state.watch, r));
+    return true;
   };
 
   /** 「確認しました」：前回見た日時をいまにし、案件の段階の控えも、いまの段階にそろえる */

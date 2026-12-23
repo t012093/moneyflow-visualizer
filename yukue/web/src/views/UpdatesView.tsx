@@ -27,7 +27,7 @@ import { useApp, useUi } from '../state/context.ts';
 import { routeHref, textArg, updatesArg, updatesCondsOf } from '../state/route.ts';
 import { pointedUpdateId, updatesListKey } from '../state/store.ts';
 import { updatesTarget } from '../state/target.ts';
-import '../styles/find.css';
+import '../styles/updates.css';
 import type { DocKind, DocLink, DocPoint, ThemeId, UpdateItem } from '../types.ts';
 
 /** 件数の書き方（「1,234件」の数字の部分） */

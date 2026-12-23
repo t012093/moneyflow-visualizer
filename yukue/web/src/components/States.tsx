@@ -15,7 +15,6 @@
  */
 import { useEffect, useRef, type ReactNode } from 'react';
 import type { AddressTarget, Way } from '../state/target.ts';
-import '../styles/states.css';
 import { say } from './viewFocus.ts';
 
 export type { Way } from '../state/target.ts';

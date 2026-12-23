@@ -7,10 +7,8 @@ import { LV, type MatchLevel } from '../content.ts';
 import {
   CARD_TICKS,
   CHECK_WORD,
-  CUT_PAST_NOTE,
   cardChecks,
   cutoffOf,
-  cutPastText,
   deadlineTime,
   dueOf,
   isOver,
@@ -22,17 +20,22 @@ import {
   type CardCheck
 } from '../lib/find.ts';
 import { confirmFor, type Match } from '../lib/match.ts';
-import type { PresetId } from '../lib/profile.ts';
 import { dayText } from '../lib/dates.ts';
 import { NEAR_DAYS, programKey } from '../lib/watch.ts';
 import { isHttps } from '../lib/updates.ts';
 import { useApp, useUi } from '../state/context.ts';
 import { routeHref } from '../state/route.ts';
 import type { Program, SourceLink } from '../types.ts';
-import { Dot } from './Bits.tsx';
+import { Dot, OfficialLink } from './Bits.tsx';
+import { CutChip, CutPast } from './CutLine.tsx';
 import { Ic, type IconName } from './Icons.tsx';
-import { KeepDates } from './KeepDates.tsx';
 import { DeadlineButton } from './WatchBits.tsx';
+
+// ほかの画面と共通の部品は、それぞれのファイルにある（前の形の画面が、ここから読み込めるように、しばらく通しておく）
+export { OfficialLink } from './Bits.tsx';
+export { CutChip, CutPast } from './CutLine.tsx';
+export { Fold } from './Kit.tsx';
+export { PresetButtons } from './PresetButtons.tsx';
 
 /** 段階の印の形 */
 export const LEVEL_ICON: Record<MatchLevel, IconName> = { high: 'check', when: 'clock', later: 'arrow', maybe: 'flag', no: 'x' };
@@ -60,25 +63,6 @@ export function LevelMark({ lv, small }: { lv: MatchLevel; small?: boolean }) {
     <span className={`fd-mk ${lv}${small ? ' sm' : ''}`} aria-hidden="true">
       <LevelIcon lv={lv} />
     </span>
-  );
-}
-
-/** 「例でためす」のボタン（設定がまだのときに出す） */
-export function PresetButtons({ onUse }: { onUse?: () => void }) {
-  const { store } = useApp();
-  const use = (id: PresetId): void => {
-    store.usePreset(id);
-    onUse?.();
-  };
-  return (
-    <>
-      <button className="btn btn-ghost" type="button" onClick={() => use('person')}>
-        例でためす：子育て中の会社員
-      </button>
-      <button className="btn btn-ghost" type="button" onClick={() => use('biz')}>
-        例でためす：創業2年の個人事業主
-      </button>
-    </>
   );
 }
 
@@ -190,22 +174,6 @@ const uniqLinks = (list: readonly SourceLink[]): SourceLink[] => {
   return list.filter(l => isHttps(l.url) && !seen.has(l.url) && seen.add(l.url));
 };
 
-/**
- * 公式のページへのリンク（新しいタブで開く）。形は components/Bits.tsx の SrcLink と同じで、新しいタブで開くことを
- * お金の流れ・さがす・AIとつなぐと同じことば（.sr の「（新しいタブで開きます）」）で読み上げる。name は、カードの名前の要素のID
- * （読み上げで、どの補助金・制度のリンクかが分かるように、説明に添える）。https でなければ出さない
- */
-export function OfficialLink({ link, name }: { link: SourceLink; name?: string }) {
-  if (!isHttps(link.url)) return null;
-  return (
-    <a className="srcl" href={link.url} target="_blank" rel="noopener" aria-describedby={name}>
-      {link.name}
-      <Ic name="ext" />
-      <span className="sr">（新しいタブで開きます）</span>
-    </a>
-  );
-}
-
 /** 締切の札：「あと12日 12月15日 17時まで」。過ぎていれば「締切を過ぎました」。締切がなければ受付の状態 */
 export function DueChip({ p, today }: { p: Program; today: string }) {
   const due = dueOf(p, today);
@@ -229,46 +197,6 @@ export function DueChip({ p, today }: { p: Program; today: string }) {
       </span>
     );
   return <span className={`st ${p.status}`}>{statusWord(p, today)}</span>;
-}
-
-/**
- * 締切より前に済ませる手順の期限。
- * 期限の前：締切の札のとなりに、色のついた札（「事業支援計画書（様式4）の発行依頼 あと1日・12月4日（金）まで」。日付は lib/dates.ts の dayText）。
- * 期限を過ぎて締切の前：ふつうの注意の文（「…は12月4日（金）で締め切られました」）と、すでに依頼した人だけが申請できること
- */
-export function CutChip({ p, today }: { p: Program; today: string }) {
-  const { next } = cutoffOf(p, today);
-  if (!next) return null;
-  return (
-    <span className={`fd-cut${next.left <= NEAR_DAYS ? ' near' : ''}`}>
-      <Ic name="clock" />
-      <span>
-        {`${next.what} `}
-        <b>{next.left === 0 ? 'きょうまで' : `あと${next.left}日`}</b>
-        {`・${dayText(next.date, today)}まで`}
-      </span>
-    </span>
-  );
-}
-
-/**
- * ウォッチの締切の札でも使う（その札の締切で読むので、受付の事実だけを受け取る）。
- * 狭い画面でも、日付と短いかっこ書き（「12月4日」「（様式4）」）は途中で折らない（KeepDates）
- */
-export function CutPast({ p, today }: { p: Pick<Program, 'status' | 'deadline' | 'cutoffs'>; today: string }) {
-  const { passed } = cutoffOf(p, today);
-  if (!passed) return null;
-  return (
-    <p className="fd-cutpast">
-      <Ic name="clock" />
-      <span>
-        <b>
-          <KeepDates text={`${cutPastText(passed, today)}。`} />
-        </b>
-        {CUT_PAST_NOTE}
-      </span>
-    </p>
-  );
 }
 
 /**
@@ -470,23 +398,6 @@ export function ProgramCard({ p, m, today }: { p: Program; m: Match | null; toda
         </div>
       )}
     </article>
-  );
-}
-
-/** 長い説明を1行にして、残りをたたむ */
-export function Fold({ label, children }: { label: string; children: ReactNode }) {
-  const [open, setOpen] = useState(false);
-  const id = useId();
-  return (
-    <>
-      <button className="mini fd-fold" type="button" aria-expanded={open} aria-controls={id} onClick={() => setOpen(!open)}>
-        {label}
-        <Ic name="chev" />
-      </button>
-      <div className="fd-pane" id={id} hidden={!open}>
-        {children}
-      </div>
-    </>
   );
 }
 

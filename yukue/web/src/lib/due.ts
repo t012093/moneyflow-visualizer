@@ -1,0 +1,83 @@
+/**
+ * 行のいちばん左（いつまで）に出すもの。制度をさがす・マイページ・ウォッチ・申請の準備・ホームで、締切を同じ形で言う：
+ *   大きな数（「あと2日」）か、ことば（「きょう」「あした」「受付終了」「通年」）。その下に、日付（「12月25日（金）」）と、そのあとのことば（「15時まで」）。
+ * 形は components/Kit.tsx の When と Row。日付の書き方は dates.ts（docs/dates.md）。どれも純粋な関数（「きょう」は引数で受け取る）
+ */
+import type { JGrant, Program } from '../types.ts';
+import { dayText, daysBetween } from './dates.ts';
+import { deadlineTime, statusWord } from './find.ts';
+import { NEAR_DAYS } from './watch.ts';
+
+/** 行の下の線の右はしが表す日数（残りの日数の線） */
+export const LINE_DAYS = 30;
+
+export interface DueView {
+  /** 数で言わないときの、大きなことば */
+  word?: string;
+  /** あと何日か（2日から） */
+  n?: number;
+  /** 日付（太い字）と、そのあとに続くことば */
+  date?: string;
+  rest?: string;
+  /** もうすぐ（朱）：14日まで。ウォッチの「締切が近い」（lib/watch.ts の NEAR_DAYS）と同じ */
+  soon: boolean;
+  /** 残りの日数の線の長さ（0〜1。30日で1）。締切の日が無いもの・終わったものには無い */
+  line?: number;
+  /** 締切を過ぎた・受付が終わった */
+  over: boolean;
+}
+
+/** 残りの日数の線の長さ。きょうが締切でも、線が見えるだけの長さは残す */
+export const dueLine = (days: number): number => Math.min(1, Math.max(0.015, days / LINE_DAYS));
+
+/**
+ * 締切の日付から、いつまで。time は締切の時刻（「17時」。無ければ ''）。読めない日付は null。
+ * きょうとあしたは、ことばで言う（「あと0日」「あと1日」とは言わない）
+ */
+export function dueView(date: string | null | undefined, today: string, time = ''): DueView | null {
+  if (!date) return null;
+  const n = daysBetween(today, date);
+  if (n === null) return null;
+  const day = dayText(date, today);
+  if (n < 0) return { word: '締切を過ぎました', date: day, rest: `${time}まで`, soon: false, over: true };
+  const at = { date: day, rest: `${time}まで`, soon: n <= NEAR_DAYS, line: dueLine(n), over: false };
+  return n < 2 ? { word: n ? 'あした' : 'きょう', ...at } : { n, ...at };
+}
+
+/** 文の中の、はじめの日付（「2026年12月15日」）を YYYY-MM-DD で。年の無い日付・実在しない日付は null */
+export function firstDay(text: string): string | null {
+  const m = /(\d{4})年(\d{1,2})月(\d{1,2})日/.exec(text.normalize('NFKC'));
+  if (!m) return null;
+  const ymd = `${m[1]}-${m[2]!.padStart(2, '0')}-${m[3]!.padStart(2, '0')}`;
+  const d = new Date(`${ymd}T00:00:00Z`);
+  return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === ymd ? ymd : null;
+}
+
+/** 受付の文のかっこの中（「通年（審査あり）」の「審査あり」）。行に入る長さのものだけ */
+const inParens = (text: string): string => /（([^（）]{1,18})）/.exec(text)?.[1] ?? '';
+
+/**
+ * 制度のいつまで。
+ *   受付が終わった … 「受付終了」と、終わった日（受付の文に日付があるとき）
+ *   締切がある     … dueView（過ぎていれば「締切を過ぎました」）
+ *   締切が無い     … データの短いことば（short.when。「通年」「春と秋」）と、その説明。無ければ、受付の状態（「通年」「これから」）と、受付の文のかっこの中
+ * 先に済ませる手順の期限を過ぎたもの（依頼済みの人だけが申請できる）も、締切の数で言う（そのことは、行の中の1文で言う：FindBits.tsx の CutPast）
+ */
+export function programDue(p: Pick<Program, 'status' | 'statusText' | 'deadline' | 'cutoffs' | 'short'>, today: string): DueView {
+  if (p.status === 'closed') {
+    const end = firstDay(p.statusText);
+    return { word: '受付終了', ...(end && end <= today ? { date: dayText(end, today) } : {}), soon: false, over: true };
+  }
+  const due = dueView(p.deadline, today, deadlineTime(p));
+  if (due) return due;
+  const text = p.short?.when ? (p.short.whenText ?? '') : inParens(p.statusText);
+  return { word: p.short?.when ?? statusWord(p, today), ...(text ? { rest: text } : {}), soon: false, over: false };
+}
+
+/** Jグランツの補助金のいつまで（締切の時刻は、データに無い） */
+export const grantDue = (g: Pick<JGrant, 'end'>, today: string): DueView | null => dueView(g.end, today);
+
+/** 行に出す金額・だれのため・名前：短い言い方があればそれ、無ければ元の文 */
+export const rowAmt = (p: Pick<Program, 'amt' | 'short'>): string => p.short?.amt ?? p.amt;
+export const rowWho = (p: Pick<Program, 'who' | 'short'>): string => p.short?.who ?? p.who;
+export const shortName = (p: Pick<Program, 'name' | 'short'>): string => p.short?.name ?? p.name;

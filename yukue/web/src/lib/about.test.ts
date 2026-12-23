@@ -319,7 +319,7 @@ describe('出典と利用の条件は、リポジトリにある文とデータ�
     const readme = readFileSync(web('README.md'), 'utf8');
     const part = readme.slice(readme.indexOf('### 書体'));
     expect(part.indexOf('### 書体')).toBe(0);
-    expect(FONT_CREDITS).toHaveLength(3);
+    expect(FONT_CREDITS).toHaveLength(2);
     for (const f of FONT_CREDITS) {
       const pkg = lock.packages[`node_modules/${f.pkg}`];
       expect(pkg?.license).toBe('OFL-1.1');

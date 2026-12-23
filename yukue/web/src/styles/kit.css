@@ -1,0 +1,476 @@
+/* 画面の骨組み（components/Kit.tsx）。どの画面も、上から
+     1. 帯（.k-band）    … その画面の答えを、大きな数の入った1文で。左に画面の名前と中のメニュー、右にいちばんの操作
+     2. 節（.k-sec）     … 左の列に見出しと数、右の列に行
+     3. 行（.k-row）     … どの画面も同じ並び：いつまで ／ 名前とだれのため ／ 金額 ／ ボタン（いつも右はしの同じ列）
+   の順に置く。線を引くのは、残りの日数・進みぐあい・行の区切りだけ（帯の下のふちだけが飾り）。
+   形は、窓の幅ではなく本文の幅（@container main）で変わる：
+     1440px から    … いちばん広い形（.k-g の列のあいだ 52px）
+     1241〜1439px   … 列のあいだだけ 36px に
+     1024〜1240px   … 左の列を 200px に。金額は名前の下へ
+     720〜1023px    … 見出しを行の上に。行の形は同じ
+     719px まで     … 1列。ボタンは左から大きく、ことばのボタンはその右どなり */
+
+/* ---------- 2列の入れ物 ---------- */
+.k-g{--b:208px;display:grid;grid-template-columns:248px minmax(0,1fr);column-gap:52px;max-width:1440px;margin:0 auto;padding:0 var(--m)}
+/* 文節の切れ目（<wbr>）でだけ折る所（components/Kit.tsx の Ja）。1つの文節が幅より長いときだけ、途中で折る */
+.ja,.k-ans,.k-sup,.k-sec h2,.k-note,.k-row h3,.k-sub,.k-amt,.k-state,.k-empty,.k-band h1,.k-top{word-break:keep-all;overflow-wrap:anywhere}
+
+/* ---------- 帯 ---------- */
+.k-band{position:relative;background:var(--deep);color:var(--on-deep);padding:36px 0 88px}
+.k-band :focus-visible{outline-color:var(--on-deep)}
+.k-band h1{font-size:28px;font-weight:700;line-height:1.3}
+.k-band h1:focus{outline:0}
+/* 中のメニュー：この画面の節へのリンク（数つき）か、画面の切りかえ */
+.k-local{margin-top:10px}
+.k-local a,.k-local button{display:inline-flex;align-items:baseline;gap:8px;padding:7px 0;color:var(--on-deep-3);font-size:17px;font-weight:500;line-height:1.4;text-align:start;text-decoration:none}
+.k-local .n{color:var(--on-deep);font-size:21px;line-height:1}
+.k-local a:hover,.k-local button:hover{color:var(--on-deep);text-decoration:underline;text-decoration-thickness:1.5px}
+.k-local [aria-pressed="true"],.k-local [aria-current]{color:var(--on-deep);font-weight:700;box-shadow:inset 0 -2px 0 var(--on-deep);text-decoration:none}
+.k-local-s{display:none}
+/* まん中：答えの1文と、支える1〜2行。右：いちばんの操作 */
+.k-band-a{display:grid;grid-template-columns:minmax(0,1fr) var(--b);column-gap:24px;align-items:start}
+.k-band-a.is-wide{grid-template-columns:minmax(0,1fr)}
+.k-top{margin-bottom:10px;font-size:24px;font-weight:700;line-height:1.5}
+.k-ans{font-size:46px;line-height:1.35;font-feature-settings:"palt";letter-spacing:.01em}
+.k-ans .n{margin:0 .06em 0 .04em;font-size:2.26em;font-weight:200;line-height:.78}
+.k-sup{margin-top:10px;color:var(--on-deep-2);font-size:19px;line-height:1.7}
+.k-sup+.k-sup{margin-top:0}
+.k-sup b{color:var(--on-deep)}
+.k-sup.is-s{font-size:17px}
+.k-band .lnk{text-decoration-color:var(--deep-line)}
+.k-band-b{display:flex;flex-direction:column;align-items:center;gap:8px;padding-top:26px}
+.k-band-b .btn{width:var(--b);padding-left:12px;padding-right:12px}
+.k-band .btn{background:var(--on-deep);border-color:var(--on-deep);color:var(--deep)}
+.k-band .btn:hover{background:var(--on-deep-2);border-color:var(--on-deep-2)}
+.k-band .btn-ghost{background:none;color:var(--on-deep)}
+.k-band .btn-ghost:hover{background:rgba(255,255,255,.12);border-color:var(--on-deep)}
+/* 帯の中の欄（さがすことば）：白い欄に、白いボタン */
+.k-ask{display:flex;gap:12px;margin-top:22px}
+.k-ask .inp{flex:0 1 560px;height:54px;border-color:#fff;background:#fff;color:#0e2a47}
+.k-ask .inp::placeholder{color:#4d6880}
+.k-ask .btn{flex:none;min-width:130px;min-height:54px;border-radius:27px}
+/* 下のふち：8本の細い弧 */
+.k-rim{position:absolute;left:0;bottom:-1px;width:100%;height:82px;pointer-events:none}
+.k-rim path{fill:none;vector-effect:non-scaling-stroke}
+.k-rim .is-ground{fill:var(--ground)}
+/* 流れの線の色 */
+.k0{stroke:var(--k0)}.k1{stroke:var(--k1)}.k2{stroke:var(--k2)}.k3{stroke:var(--k3)}.k4{stroke:var(--k4)}.k5{stroke:var(--k5)}
+.is-on .k0,.k0.is-on{stroke:var(--r0)}.is-on .k1,.k1.is-on{stroke:var(--r1)}.is-on .k2,.k2.is-on{stroke:var(--r2)}.is-on .k3,.k3.is-on{stroke:var(--r3)}.is-on .k4,.k4.is-on{stroke:var(--r4)}.is-on .k5,.k5.is-on{stroke:var(--r5)}
+/* 帯のすぐ下に置く、その画面だけの1行（ここには無いこと・保存できていないこと） */
+.k-strip{display:grid;gap:14px;max-width:1440px;margin:0 auto;padding:36px var(--m) 0}
+
+/* ---------- 節 ---------- */
+.k-sec{padding-top:72px;scroll-margin-top:calc(var(--header-h) + env(safe-area-inset-top,0px) - 24px)}
+.k-band+.k-sec,.k-band+.k-strip+.k-sec{padding-top:56px}
+.k-sec h2{font-size:26px;font-weight:700;line-height:1.4}
+.k-sec h2:focus{outline:0}
+.k-cnt{margin-top:8px;font-size:19px;font-weight:700;line-height:1}
+.k-cnt .n{margin-right:5px;font-size:72px;font-weight:200;line-height:.9}
+.k-cnt.is-xl .n{font-size:60px}
+.k-note{margin-top:12px;color:var(--quiet);font-size:16px;line-height:1.7}
+.k-b{min-width:0}
+/* 左の見出しの無い、幅いっぱいの節 */
+.k-g.is-full{display:block}
+/* 行の多い節（日ごとの節など）で、読んでいるあいだ、見出しを左に残す */
+@container main (min-width:1024px){.k-sec.is-stick .k-side{position:sticky;top:calc(var(--header-h) + env(safe-area-inset-top,0px) + 24px);align-self:start}}
+
+/* ---------- 行 ----------
+   いつまで ／ 名前 ／ 金額（--ca） ／ ボタン。いつまでの無い行（.no-when）と、ボタンの無い行（.no-act）は、その列ごと無い。
+   --nc は、名前の列が何番めか */
+.k-row{--nc:2;--ca:164px;position:relative;display:grid;grid-template-columns:174px minmax(0,1fr) var(--ca) var(--b);column-gap:22px;padding:28px 0 30px;border-bottom:1px solid var(--rule)}
+.k-row.no-act{grid-template-columns:174px minmax(0,1fr) var(--ca)}
+.k-row.no-when{--nc:1;grid-template-columns:minmax(0,1fr) var(--ca) var(--b)}
+.k-row.no-when.no-act{grid-template-columns:minmax(0,1fr) var(--ca)}
+.k-rows>.k-row:first-child{padding-top:4px}
+/* 下の区切りの上に引く、測る線（--l が、右はしを100%とした長さ） */
+.k-line{position:absolute;left:0;bottom:-2px;width:var(--l,0%);height:4px;background:var(--bar)}
+.is-soon>.k-line{background:var(--soon-line)}
+/* いつまで：大きな数か、ことば */
+.k-days{font-size:19px;font-weight:700;line-height:1;white-space:nowrap}
+.k-days .n{margin:0 4px;font-size:56px;font-weight:300;line-height:.9}
+.k-days .n:first-child{margin-left:0}
+/* 3けたの日数（100日より先）：列に入る大きさに */
+.k-days.is-long .n{font-size:44px}
+.k-days.is-word{font-size:28px;line-height:1.3;white-space:normal;word-break:keep-all;overflow-wrap:anywhere}
+.is-soon .k-days,.is-moved{color:var(--soon)}
+.k-date{margin-top:10px;font-size:17px;line-height:1.5}
+.is-word+.k-date{margin-top:4px}
+/* 名前・だれのため・金額 */
+.k-row h3{font-size:21px;font-weight:700;line-height:1.5}
+.k-sub{margin-top:3px;color:var(--quiet);font-size:17px;line-height:1.7}
+.k-amt{font-size:20px;font-weight:700;line-height:1.55}
+.k-amt.is-none{color:var(--quiet);font-size:16px;font-weight:500;line-height:1.95}
+/* ボタンの列：塗りか、ふちのボタンを1つ。その下に、ことばのボタンを1つ */
+.k-act{display:flex;flex-direction:column;align-items:center;gap:7px}
+.k-act .btn{width:var(--b);padding-left:12px;padding-right:12px}
+.k-more-b{margin-top:6px}
+/* 行のつづき（くわしく・経過）：名前の列から右はしまで */
+.k-more{grid-column:var(--nc)/-1;min-width:0}
+/* 行のどこを押しても、名前のリンクかボタン（.k-go）が動く。ほかの押せるものと、開いた中身は、その上に重ねる */
+.k-go{display:inline;color:inherit;font:inherit;text-align:start;text-decoration:none}
+.is-go .k-go::after{content:"";position:absolute;inset:0;z-index:1}
+.is-go:hover .k-go,.k-go:hover{text-decoration:underline;text-decoration-thickness:2px;text-underline-offset:.22em}
+.is-go .k-go:focus-visible{outline:0}
+.is-go .k-go:focus-visible::after{outline:3px solid var(--ink);outline-offset:-3px}
+.is-go .k-act>*,.is-go .k-more,.is-go .lnk,.is-go .tog,.is-go .srcl,.is-go .up-ai-l{position:relative;z-index:2}
+/* 外したあとの、もとにもどす1行 */
+.k-undo{grid-column:1/-1;color:var(--quiet);font-size:17px}
+.k-undo b{font-weight:500}
+.k-undo .lnk{margin-left:1em;color:var(--ink)}
+/* 何も無いとき */
+.k-empty{font-size:19px;font-weight:700;line-height:1.7}
+.k-empty .lnk{margin-left:1em;font-size:inherit}
+.k-after{padding-top:26px}
+
+/* 名前の下の、太い字の1行（合うかどうかの段階・依頼済みの人だけ、など） */
+.k-state{margin-top:6px;font-size:17px;font-weight:700;line-height:1.6}
+
+/* 進みぐあい（いくつのうち、いくつ） */
+.k-prog{display:flex;align-items:center;gap:14px;margin-top:8px;font-size:17px;font-weight:700}
+.k-seg{display:flex;gap:4px}
+.k-seg i{width:30px;height:6px;border-radius:3px;background:var(--track)}
+.k-seg .is-on{background:var(--bar)}
+
+/* 締切より前に済ませる手順の期限（components/CutLine.tsx）：まだなら期限とあと何日、過ぎたら締め切られたこと */
+.fd-cut,.fd-cutpast{margin-top:6px;font-size:17px;line-height:1.7;text-wrap:pretty}
+.fd-cut.near b{color:var(--soon)}
+.fd-cutpast b{display:block}
+/* 同じ公募の制度の手順の期限と、制度をさがすへのリンク（components/UpdateBits.tsx の CallCut） */
+.up-cut{display:flex;flex-wrap:wrap;align-items:baseline;gap:0 22px}
+.up-sts{display:inline-flex;flex-wrap:wrap;gap:0 14px}
+
+/* 押すと開く、くわしい中身（components/Kit.tsx の Fold） */
+.k-fold-t{display:inline-flex;align-items:center;gap:9px;padding:8px 0;font-size:17px;font-weight:700;line-height:1.5;text-align:start;text-decoration:underline;text-decoration-thickness:1.5px;text-underline-offset:.28em}
+.k-fold-t:hover{text-decoration-thickness:3px}
+.k-fold-t .ic{width:13px;height:13px;stroke-width:3;transform:rotate(90deg);transition:transform .15s}
+.k-fold-t[aria-expanded="true"] .ic{transform:rotate(-90deg)}
+.k-fold-b{display:grid;gap:10px;padding:8px 0 4px;font-size:17px;line-height:1.75}
+
+/* まだ決まっていないこと（components/WatchBits.tsx の OpenPoints）：点の名前、根拠と発表のことば、分かる時期 */
+.wo li{padding:12px 0;border-bottom:1px solid var(--rule-3)}
+.wo li:first-child{padding-top:0}
+.wo-q{display:block;font-size:17px;line-height:1.6}
+.wo-b{display:flex;flex-wrap:wrap;gap:0 12px;font-size:17px;line-height:1.7}
+.wo-d{display:block;color:var(--quiet);font-size:16px;line-height:1.7}
+
+/* 見出しと中身の表（くわしく・経過・設定） */
+.k-dl{margin-top:16px;border-top:1px solid var(--rule-2)}
+.k-dl>div{display:grid;grid-template-columns:176px minmax(0,1fr);column-gap:20px;padding:11px 0;border-bottom:1px solid var(--rule-3)}
+.k-dl dt{font-size:16px;font-weight:700;line-height:1.75}
+.k-dl dd{min-width:0;font-size:17px;line-height:1.7}
+.k-dl li+li{margin-top:4px}
+.k-dl+p{margin-top:14px;font-size:17px;font-weight:700}
+/* 2列にならべる、短い組（いまの設定など） */
+.k-dl2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:36px}
+.k-dl2>div{display:grid;grid-template-columns:150px minmax(0,1fr);padding:12px 0;border-bottom:1px solid var(--rule-2);font-size:17px}
+.k-dl2>div:nth-child(-n+2){padding-top:4px}
+.k-dl2 dt{color:var(--quiet)}
+.k-dl2 dd{font-weight:700}
+.k-dl2 dd.is-none{color:var(--quiet);font-weight:500}
+
+/* 数の表。数は右にそろえる */
+.tbl-wrap{max-width:100%;overflow-x:auto}
+.tbl{width:100%;border-collapse:collapse;font-size:17px}
+.tbl th,.tbl td{padding:11px 0 11px 20px;border-bottom:1px solid var(--rule-3);text-align:right;vertical-align:baseline;white-space:nowrap}
+.tbl th:first-child,.tbl td:first-child{padding-left:0;text-align:left;white-space:normal}
+.tbl thead th{border-bottom-color:var(--rule);color:var(--quiet);font-size:16px;font-weight:500}
+.tbl tbody th{font-weight:500}
+.tbl td{font-variant-numeric:tabular-nums}
+.tbl tr.grp td,.tbl tr.grp th{padding-top:22px;font-weight:700}
+
+/* ---------- 段階の線（法案・予算が、どこまで進んだか） ----------
+   丸から次の丸まで線を引く。着いた所は太い青、いまは二重の丸、まだの所は白い丸。
+   --n は段階の数、--n1 はそれより1つ少ない数（終わりの列は、ことばの幅だけ） */
+.life{display:grid;grid-template-columns:repeat(var(--n1,5),minmax(0,1fr)) auto;margin-top:20px}
+.life li{position:relative;min-width:0;padding:22px 12px 0 0;color:var(--quiet);font-size:16px;line-height:1.5;word-break:keep-all;overflow-wrap:anywhere}
+.life li:last-child{padding-right:0}
+.life li::before{content:"";position:absolute;left:0;right:0;top:6px;height:2px;background:var(--track)}
+.life li:last-child::before{display:none}
+.life li::after{content:"";position:absolute;left:0;top:0;width:14px;height:14px;border:2px solid var(--dot-line);border-radius:50%;background:var(--ground)}
+.life li.done,.life li.unrec,.life li.now{color:var(--ink)}
+.life li.done .tk-l,.life li.now .tk-l{font-weight:700}
+.life li.done::before,.life li.unrec::before{top:5px;height:4px;background:var(--bar)}
+.life li.done::after{border-color:var(--bar);background:var(--bar)}
+.life li.now::after{border-color:var(--ink);background:var(--ink);box-shadow:0 0 0 3px var(--ground),0 0 0 5px var(--ink)}
+/* 記録の無い段階（通ったはずで、日付の記録が無い）：点線の丸 */
+.life li.unrec::after{border-style:dashed;border-color:var(--bar)}
+/* 進めている段階（まだ着いていない）：そこまでの線は点線、丸は半分の塗り */
+.life li:has(+ .go)::before{top:5px;height:4px;background:repeating-linear-gradient(90deg,var(--bar) 0 6px,transparent 6px 11px)}
+.life li.now.go::after{background:linear-gradient(90deg,var(--ink) 50%,var(--ground) 50%)}
+/* 審議が止まった案件の、止まった段階より先：線を引かない（これから進む道としては描かない） */
+.life li:has(+ .stp)::before,.life li.stp::before,.sg-d i.stp::before{display:none}
+.tk-l{display:block}
+.tk-nb{white-space:nowrap}
+.tk-d{display:block}
+.life .tk-unrec{color:var(--quiet);font-size:15px;font-weight:500}
+/* 行の中の小さな段階の印（いくつめまで進んだか） */
+.sg{display:inline-flex;flex-wrap:wrap;align-items:center;gap:2px 10px;min-width:0}
+.sg-d{display:inline-flex;align-items:center;flex:none}
+.sg-d i{position:relative;width:9px;height:9px;border:1.5px solid var(--dot-line);border-radius:50%;background:var(--ground)}
+.sg-d i+i{margin-left:9px}
+.sg-d i+i::before{content:"";position:absolute;top:50%;right:100%;width:10.5px;height:1.5px;margin:-.75px 0 0;background:var(--track)}
+.sg-d i.on{border-color:var(--bar);background:var(--bar)}
+.sg-d i.unrec{border-style:dashed;border-color:var(--bar)}
+.sg-d i.cur{border-color:var(--ink);background:var(--ink)}
+.sg-d i.go{border-color:var(--ink);background:linear-gradient(90deg,var(--ink) 50%,transparent 50%)}
+.sg-d i.on::before,.sg-d i.unrec::before,.sg-d i.cur::before{background:var(--bar)}
+.sg-d i.go::before{background:repeating-linear-gradient(90deg,var(--bar) 0 3px,transparent 3px 5px)}
+.sg-u{color:var(--quiet);font-size:15px;font-weight:500}
+
+/* ---------- 入力の行（設定・条件） ---------- */
+.k-field{display:grid;grid-template-columns:172px minmax(0,1fr);column-gap:22px;padding:18px 0;border-bottom:1px solid var(--rule-2)}
+.k-field:first-child{padding-top:0}
+.k-label{padding-top:10px;font-size:17px;font-weight:700;line-height:1.55;word-break:keep-all;overflow-wrap:anywhere}
+.k-label small{display:block;color:var(--quiet);font-size:16px;font-weight:500;line-height:1.5}
+.k-opts{display:flex;flex-wrap:wrap;align-items:center;gap:10px;min-width:0;font-size:17px}
+.k-opts .inp,.k-opts .sel{height:46px}
+.k-opts .inp.is-num{width:96px}
+.k-opts .sel{width:auto;max-width:100%}
+.k-hint{color:var(--quiet);font-size:16px;line-height:1.7}
+.k-fields-n{padding:18px 0}
+/* ほかの画面から、この項目を開いたとき（2.4秒だけ） */
+.k-field.k-flash{outline:3px solid var(--deep-line);outline-offset:6px;border-radius:4px}
+/* ことばの欄とボタン（ボタンは右はしの列） */
+.k-form{padding-top:26px}
+.k-form>label{display:block;font-size:17px;font-weight:700}
+.k-form-r{display:grid;grid-template-columns:minmax(0,1fr) var(--b);column-gap:22px;align-items:start;margin-top:8px}
+.k-form-r .inp{max-width:560px}
+.k-form-r .btn{width:var(--b)}
+
+/* 左に文や表、右はしにボタンの列 */
+.k-two{display:grid;grid-template-columns:minmax(0,1fr) var(--b);column-gap:36px;align-items:start}
+.k-two+.k-two{margin-top:34px}
+.k-two-b{display:flex;flex-direction:column;align-items:center;gap:10px}
+.k-two-b .btn{width:var(--b);padding-left:12px;padding-right:12px}
+.k-text{max-width:44em;font-size:17px}
+.k-text+.k-text{margin-top:14px}
+.k-h3{font-size:19px;font-weight:700;line-height:1.5}
+/* ならんだ大きな数（くらべた結果など。components/Kit.tsx の Nums） */
+.k-nums{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,max-content));justify-content:start;gap:14px 34px;margin-top:8px;word-break:keep-all;overflow-wrap:anywhere}
+.k-nums li{font-size:17px;font-weight:500;line-height:1.4}
+.k-nums .nb{display:block;font-size:17px;font-weight:700}
+.k-nums .n{margin-right:4px;font-size:56px;font-weight:200;line-height:1.05}
+/* 名前だけの一覧（対象外など） */
+.k-names{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:36px;margin-top:18px}
+.k-names li{padding:12px 0;border-bottom:1px solid var(--rule-2);font-size:17px;line-height:1.55}
+.k-names b{display:block}
+.k-names span{color:var(--quiet);font-size:16px}
+/* 並んだボタン・文のあとのひとこと */
+.k-acts{display:flex;flex-wrap:wrap;align-items:center;gap:12px 22px;margin-top:18px}
+.k-msg{margin-top:14px;font-size:17px;font-weight:700}
+/* えらぶ札の列と、下の区切り（一覧の絞りこみ） */
+.k-filter{display:flex;flex-wrap:wrap;align-items:center;gap:10px 28px;padding-bottom:26px;border-bottom:1px solid var(--rule)}
+.k-filter+.k-rows>.k-row:first-child{padding-top:28px}
+.k-filter+.k-empty{padding-top:26px}
+/* 開いてから出す所（details） */
+.k-det>summary{display:inline-flex;align-items:center;gap:8px;padding:8px 0;font-size:17px;font-weight:700;line-height:1.5;list-style:none;cursor:pointer;text-decoration:underline;text-decoration-thickness:1.5px;text-underline-offset:.28em}
+.k-det>summary::-webkit-details-marker{display:none}
+.k-det>summary::after{content:"";width:8px;height:8px;margin:-4px 3px 0;border:solid currentColor;border-width:0 2.2px 2.2px 0;transform:rotate(45deg);transition:transform .15s}
+.k-det[open]>summary::after{margin-top:4px;transform:rotate(-135deg)}
+.k-det>summary:hover{text-decoration-thickness:3px}
+
+/* ---------- 順に進める表（申請の準備） ----------
+   縦の線が、節の上はしから次の印まで通る。長めに引いて、節の外は切り落とす。
+   済んだ印は青い線でつなぎ、次にすることの印だけ、もう1つ輪を付ける */
+.k-step{--g:400px;--c:19px;overflow:clip}
+.k-steps{margin-top:-15px}
+.k-steps .k-step:first-child{padding-top:100px}
+.k-step .k-side{margin-top:-16px}
+.k-step h2{display:flex;align-items:baseline;gap:12px}
+.k-step h2 .n{font-size:56px;font-weight:200;line-height:1}
+.k-cn{color:var(--quiet);font-size:17px}
+.k-ck li,.k-end{position:relative}
+.k-ck button,.k-ck label,.k-end{display:grid;grid-template-columns:38px minmax(0,1fr);column-gap:26px;width:100%;align-items:start;cursor:pointer}
+.k-end{cursor:auto}
+.k-ck button,.k-ck label{padding:15px 0}
+.k-ck li:first-child button,.k-ck li:first-child label{padding-top:0}
+.k-o{position:relative;z-index:1;display:grid;place-items:center;width:38px;height:38px;border:2px solid var(--ink);border-radius:50%;background:var(--ground);color:var(--ground)}
+.k-o .ic{width:20px;height:20px;stroke-width:3;opacity:0}
+.k-ck button:hover .k-o,.k-ck label:hover .k-o{background:var(--hover)}
+.is-done .k-o,.k-ck .is-done button:hover .k-o,.k-ck .is-done label:hover .k-o{background:var(--ink)}
+.is-done .k-o .ic{opacity:1}
+.is-next .k-o{box-shadow:0 0 0 4px var(--ground),0 0 0 7px var(--k4)}
+.k-t{padding-top:3px;min-width:0}
+.k-t b{display:block;font-size:20px;line-height:1.6}
+.k-t span{display:block;color:var(--quiet);font-size:17px;line-height:1.65}
+.k-ck li::before,.k-ck li:first-child::after,.k-end::before{content:"";position:absolute;left:calc(var(--c) - 1px);width:2px;background:var(--track)}
+.k-ck li::before{top:34px;bottom:-34px}
+.k-ck li:first-child::before{top:19px}
+.k-ck li:last-child::before{bottom:-9000px}
+.k-ck li:first-child::after,.k-end::before{top:calc(-1*var(--g));height:calc(var(--g) + 19px)}
+.k-ck .is-line::before,.is-passed .k-ck li:first-child::after,.is-passed .k-end::before{left:calc(var(--c) - 2px);width:4px;background:var(--bar)}
+
+/* ==================== 幅で変わる形 ==================== */
+@container main (max-width:1439.98px){.k-g{column-gap:36px}}
+
+/* 金額を名前の下へ（1024〜1240px と、720〜1023px） */
+@container main (min-width:719.99px) and (max-width:1240px){
+  .k-row{grid-template-columns:158px minmax(0,1fr) var(--b)}
+  .k-row.no-act{grid-template-columns:158px minmax(0,1fr) var(--ca)}
+  .k-row.no-when{grid-template-columns:minmax(0,1fr) var(--b)}
+  .k-row.no-when.no-act{grid-template-columns:minmax(0,1fr) var(--ca)}
+  .k-row:not(.is-law,.no-act) .k-name{display:contents}
+  .k-row:not(.no-act) :is(h3,.k-sub,.k-prog,.k-amt,.k-more-b,.k-state){grid-column:var(--nc)}
+  .k-row:not(.is-law,.no-act) .k-when{grid-row:1/span 7}
+  .k-row .k-act{grid-column:calc(var(--nc) + 1)}
+  .k-row:not(.is-law) .k-act{grid-row:1/span 7}
+  .k-row h3{order:1}
+  .k-row .k-sub{order:2}
+  .k-row .k-prog,.k-row .k-state{order:3}
+  .k-row:not(.no-act) .k-amt{order:4;margin-top:6px}
+  .k-row .k-amt:empty{display:none}
+  .k-row .k-more-b{order:5;justify-self:start}
+  .k-row .k-more{order:8}
+  .k-field{grid-template-columns:150px minmax(0,1fr)}
+  .k-dl2{grid-template-columns:minmax(0,1fr)}
+  .k-dl2>div:nth-child(2){padding-top:12px}
+}
+.k-row.is-law .k-name{grid-column:var(--nc)/span 2}
+@container main (max-width:1240px){
+  .k-row.is-law .k-name{grid-column:var(--nc)}
+  .k-cnt.is-l .n{font-size:56px}
+  .k-cnt.is-xl .n{font-size:46px}
+  .k-g{--b:196px;grid-template-columns:200px minmax(0,1fr)}
+  .k-ans{font-size:38px}
+  .k-sec h2{font-size:24px}
+  .k-step h2{font-size:22px}
+}
+
+/* 見出しを行の上へ */
+@container main (max-width:1023.98px){
+  .k-g{--b:200px;display:block}
+  .k-band{padding:20px 0 70px}
+  .k-band+.k-sec,.k-band+.k-strip+.k-sec{padding-top:44px}
+  .k-strip{padding-top:28px}
+  .k-band h1{font-size:20px}
+  .k-local{display:flex;gap:20px;margin:0 calc(-1*var(--m));padding:0 var(--m);overflow-x:auto;scrollbar-width:none}
+  .k-local::-webkit-scrollbar{display:none}
+  .k-local a,.k-local button{gap:5px;min-width:44px;padding:11px 0;font-size:16px;white-space:nowrap}
+  .k-local .n{font-size:18px}
+  .k-local :focus-visible{outline-offset:-3px}
+  .k-band-a{margin-top:14px}
+  .k-ans{font-size:36px}
+  .k-top{margin-bottom:6px;font-size:20px}
+  .k-sup{font-size:17px;line-height:1.65}
+  .k-sup.is-s{font-size:16px}
+  .k-band-b{padding-top:14px}
+  .k-rim{height:60px}
+  .k-sec{padding-top:48px;scroll-margin-top:calc(var(--header-h) + env(safe-area-inset-top,0px) - 16px)}
+  .k-side{display:flex;flex-wrap:wrap;align-items:baseline;column-gap:14px;margin-bottom:16px}
+  .k-cnt{margin:0;font-size:17px}
+  .k-cnt .n,.k-cnt.is-l .n{font-size:48px}
+  .k-note{width:100%;margin-top:2px;line-height:1.6}
+  .k-step{--c:18px;padding-top:36px}
+  .k-steps{margin-top:-21px}
+  .k-steps .k-step:first-child{padding-top:80px}
+  .k-step .k-side{margin:0 0 12px 58px}
+  .k-step h2 .n{font-size:44px}
+  .k-cn{width:100%;font-size:16px}
+  .k-ck button,.k-ck label,.k-end{grid-template-columns:36px minmax(0,1fr);column-gap:22px}
+  .k-ck button,.k-ck label{padding:13px 0}
+  .k-o{width:36px;height:36px}
+  .k-t b{font-size:18.5px}
+  .k-t span{font-size:16px}
+}
+
+/* 1列にする（電話の幅）。帯は低めにして、最初の画面に一覧の1件目まで入れる */
+@container main (max-width:719.98px){
+  .k-long{display:none}
+  .k-local-s{display:inline}
+  .k-band{padding:16px 0 58px}
+  .k-band+.k-sec,.k-band+.k-strip+.k-sec{padding-top:30px}
+  .k-strip{padding-top:20px}
+  .k-rim{height:52px}
+  .k-steps{margin-top:-19px}
+  .k-steps .k-step:first-child{padding-top:62px}
+  .k-band-a{display:block;margin-top:10px}
+  .k-top{margin-top:18px}
+  .k-ans{font-size:29px;line-height:1.4}
+  .k-ans .n{font-size:2.3em}
+  .k-band-b{flex-direction:row;gap:20px;padding-top:14px}
+  .k-band-b .btn{flex:1;width:auto;max-width:320px}
+  .k-ask{gap:8px;margin-top:16px}
+  .k-ask .inp{flex:1 1 0;padding:0 14px}
+  .k-ask .btn{min-width:96px;padding:6px 14px}
+  .k-row,.k-row.no-when,.k-row.no-act,.k-row.no-when.no-act{grid-template-columns:minmax(0,1fr) auto;column-gap:0;padding:22px 0 24px}
+  .k-rows>.k-row:first-child{padding-top:0}
+  .k-row .k-name,.k-row .k-act{display:contents}
+  .k-row .k-when,.k-row h3,.k-row .k-sub,.k-row .k-prog,.k-row .k-state,.k-row .k-more,.k-undo{grid-column:1/-1}
+  .k-when{display:flex;flex-wrap:wrap;align-items:baseline;column-gap:14px}
+  .k-days{font-size:17px}
+  .k-days .n{margin:0 3px;font-size:48px}
+  .k-days.is-long .n{font-size:42px}
+  .k-days.is-word{font-size:24px}
+  .k-date,.is-word+.k-date{margin:0}
+  .k-row h3{order:1;margin-top:10px;font-size:20px}
+  .k-row.no-when h3{margin-top:0}
+  .k-row .k-sub{order:2;font-size:16px;line-height:1.65}
+  .k-row .k-prog,.k-row .k-state{order:3;font-size:16px}
+  .k-seg i{width:26px}
+  .k-row .life{order:3;grid-column:1/-1;margin:14px 0 6px}
+  .k-row .k-amt{order:4;grid-column:1;margin-top:6px;font-size:19px}
+  .k-row .k-amt:empty{display:none}
+  .k-row .tog{order:5;grid-column:2;justify-self:end}
+  .k-row .btn{order:6;grid-column:1;width:100%;max-width:320px;margin-top:10px}
+  .k-row .k-act>.lnk,.k-row .k-more-b{order:7;grid-column:2;align-self:center;justify-self:end;min-width:44px;margin:10px 0 0 18px;text-align:right}
+  .k-row .k-more{order:8}
+  .k-undo .lnk{margin:0 0 0 1em}
+  .k-dl{margin-top:14px}
+  .k-dl>div{display:block;padding:12px 0}
+  .k-dl2{display:block}
+  .k-dl2>div,.k-dl2>div:nth-child(-n+2){grid-template-columns:148px minmax(0,1fr);padding:11px 0}
+  .life li{padding-right:4px;font-size:15px;line-height:1.45}
+  /* 段階が5つから：横に並べると字が入らないので、縦にならべる */
+  .life.is-many{display:block}
+  .life.is-many li,.life.is-many li:last-child{padding:0 0 14px 28px;font-size:16px}
+  .life.is-many li:last-child{padding-bottom:0}
+  .life.is-many li::before{left:6px;right:auto;top:8px;bottom:-8px;width:2px;height:auto}
+  .life.is-many li:has(~ .now)::before{left:5px;width:4px}
+  .life.is-many li:has(+ .go)::before{background:repeating-linear-gradient(180deg,var(--bar) 0 6px,transparent 6px 11px)}
+  .life.is-many li::after{top:5px}
+  .life.is-many .tk-l,.life.is-many .tk-d{display:inline}
+  .life.is-many .tk-d{margin-left:12px}
+  .k-form-r{display:block}
+  .k-form-r .inp{max-width:none}
+  .k-form-r .btn{width:100%;max-width:320px;margin-top:12px}
+  .k-opts{gap:8px}
+  .k-two{display:block}
+  .k-two-b{align-items:stretch;margin-top:20px}
+  .k-two-b .btn{width:100%;max-width:320px}
+  .k-two-b .lnk{align-self:flex-start}
+  .k-field{display:block;padding:14px 0}
+  .k-label{margin-bottom:8px;padding-top:0}
+  .k-label small{display:inline;margin:0 0 0 10px}
+  .k-nums{grid-template-columns:1fr 1fr;justify-content:stretch;gap:12px 16px}
+  .k-nums .n{font-size:48px}
+  .k-nums li{font-size:16px}
+  .k-acts .btn{width:100%;max-width:320px}
+  .k-filter{padding-bottom:20px}
+  .k-names{display:block}
+  .tbl{font-size:16px}
+}
+
+/* ---------- ハイコントラスト：塗りだけで描いた線と丸を、文字の色の線で囲む ---------- */
+@media (forced-colors:active){
+  .k-line,.k-seg i,.life li::before,.sg-d i{forced-color-adjust:none;outline:1px solid CanvasText}
+  .life li::after,.k-o{forced-color-adjust:none}
+  .sg-d i.unrec,.life li.unrec::after{border-color:CanvasText}
+  .k-band{border-bottom:1px solid CanvasText}
+  .k-rim{display:none}
+  .k-local [aria-pressed="true"],.k-local [aria-current]{text-decoration:underline;text-decoration-thickness:3px}
+}
+
+/* ---------- 印刷：帯は塗らずに、文字だけ。行は紙の境目で切らない ---------- */
+@media print{
+  .k-band{background:none;color:var(--ink);padding:0 0 10px}
+  .k-ans,.k-sup,.k-sup b,.k-local a,.k-local button,.k-local .n{color:var(--ink)}
+  .k-rim,.k-local,.k-band-b,.k-ask{display:none}
+  .k-ans{font-size:26px}
+  .k-ans .n{font-size:1.6em}
+  .k-g{display:block}
+  .k-sec{padding-top:24px}
+  .k-cnt .n{font-size:32px}
+  .k-sec.is-stick .k-side{position:static}
+  .k-row,.life,.k-dl>div,.tbl tr{break-inside:avoid}
+  .tbl-wrap{overflow:visible}
+}

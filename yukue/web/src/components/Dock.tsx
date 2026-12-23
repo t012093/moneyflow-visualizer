@@ -1,7 +1,10 @@
 /**
- * 「AIに聞く」。広い画面では右の列に常設し、狭い画面では上にかぶせて開く。
- * かぶせて開いているあいだは、対話の窓（dialog）としてふるまう：うしろの画面（ナビ・本文・下のタブ・左下の印）には、
- * キーボードでも読み上げでも触れない。フォーカスは中にとどまり、Esc で閉じると、開いた所へもどる。
+ * 「AIに聞く」。はじめは閉じていて、上のメニューか下のメニューの「AIに聞く」で開く。広い画面では右はしの列（本文の幅がその分せまくなる）、
+ * 狭い画面では上にかぶせて開く。閉じたら、どちらでも、開いた所へフォーカスがもどる。
+ * かぶせて開いているあいだは、対話の窓（dialog）としてふるまう：うしろの画面（メニュー・本文・ページの終わり・左下の印）には、
+ * キーボードでも読み上げでも触れない。フォーカスは中にとどまる。
+ * Esc で閉じる。本文のとなりに開いているときは、フォーカスが中にあるときだけ（本文を読んでいる人の Esc では閉じない）。
+ * 窓の幅が変わって、となり⇔かぶせる に変わっても、書きかけの欄のフォーカスはそのまま。
  * 答えるのは chat（ChatController）で、ここは表示と入力だけを受け持つ。
  * だれが答えるか（AI か、決まった規則の「かんたん応答」か）は、見出しの札・入力欄の下の1行・答えのいちばん上の印で、いつも本当のことを言う。
  * 答えの下には、画面を動かすボタン、出典のリンク（新しいタブで開く）、控えめな知らせ（上限・止めた・待ち時間 など）を出す。
@@ -27,7 +30,6 @@ import { SaveFileAct, StaleLine, useStale } from './Unsaved.tsx';
 import { AiTag } from './UpdateBits.tsx';
 
 function Figure({ figure }: { figure: NonNullable<ChatMessage['figure']> }) {
-  const { model } = useApp();
   const max = Math.max(...figure.items.map(i => i.v), 0) || 1;
   return (
     <div className="fig">
@@ -36,10 +38,7 @@ function Figure({ figure }: { figure: NonNullable<ChatMessage['figure']> }) {
         <div className="hb" key={k}>
           <span className="hb-n">{i.name}</span>
           <span className="hb-t">
-            <span
-              className="hb-b"
-              style={{ width: ((i.v / max) * 100).toFixed(1) + '%', background: i.theme ? model.themeVar(i.theme) : 'var(--flow-neutral)' }}
-            />
+            <span className="hb-b" style={{ width: ((i.v / max) * 100).toFixed(1) + '%' }} />
           </span>
           <span className="hb-v">{fmtCho(i.v)}</span>
         </div>
@@ -159,9 +158,9 @@ export function Dock() {
   /** 本文にかぶさって開いている（対話の窓としてふるまう） */
   const modal = st.dock && overlay;
   const dockRef = useRef<HTMLElement>(null);
-  /** かぶせて開いたときにフォーカスのあった所（閉じたら、そこへもどす） */
+  /** 開いたときにフォーカスのあった所（閉じたら、そこへもどす） */
   const opener = useRef<HTMLElement | null>(null);
-  const wasModal = useRef(false);
+  const wasOpen = useRef(st.dock);
   const msgsRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   /** 入力欄の上の「設定の要約をAIに送る」：ほかのタブで設定が変わっていて、切りかえなかったときの1行 */
@@ -190,31 +189,38 @@ export function Dock() {
   // かぶせて開いているあいだは、うしろの画面に触れないようにする（左下の印は、印の側で：components/Unsaved.tsx）。
   // 開いたときにフォーカスのあった所を覚えておく（入力欄へ移す前に。layout effect は、ふつうの effect より先に動く）
   useLayoutEffect(() => {
-    if (!modal) return;
+    if (!st.dock) return;
     const from = document.activeElement;
     if (from instanceof HTMLElement && from !== document.body && !dockRef.current?.contains(from)) opener.current = from;
-    const behind = [...document.querySelectorAll<HTMLElement>('.hdr, #main, .tabbar')];
+  }, [st.dock]);
+  useLayoutEffect(() => {
+    if (!modal) return;
+    const behind = [...document.querySelectorAll<HTMLElement>('.hdr, #main, .foot, .tabbar')];
     for (const el of behind) el.inert = true;
     return () => {
       for (const el of behind) el.inert = false;
     };
   }, [modal]);
 
-  // 開いたのに、フォーカスが外にあれば（本文のボタンから質問したときなど）、窓へ移す。
-  // 閉じたら、開いた所へもどす（フォーカスが窓の中か、どこにもないときだけ。閉じた窓の中にフォーカスを残さない）
+  // かぶせて開いたのに、フォーカスが外にあれば（本文のボタンから質問したときなど）、窓へ移す。
+  // 閉じたら、開いた所へもどす（フォーカスが窓の中か、どこにもないときだけ。閉じた窓の中にフォーカスを残さない）。
+  // 開いた所がもう無い・見えないときは、開くボタン（上のメニューか、下のメニュー）へ
   useEffect(() => {
-    if (modal) {
-      wasModal.current = true;
+    if (st.dock) {
+      wasOpen.current = true;
       const dock = dockRef.current;
-      if (dock && !dock.contains(document.activeElement)) dock.focus({ preventScroll: true });
+      if (modal && dock && !dock.contains(document.activeElement)) dock.focus({ preventScroll: true });
       return;
     }
-    if (!wasModal.current || st.dock) return;
-    wasModal.current = false;
-    const to = opener.current;
-    opener.current = null;
+    if (!wasOpen.current) return;
+    wasOpen.current = false;
     const at = document.activeElement;
-    if (to && to.isConnected && (!at || at === document.body || !!dockRef.current?.contains(at))) to.focus({ preventScroll: true });
+    const from = opener.current;
+    opener.current = null;
+    if (at && at !== document.body && !dockRef.current?.contains(at)) return;
+    const shown = (el: HTMLElement | null): el is HTMLElement => !!el && el.isConnected && el.getClientRects().length > 0;
+    const to = shown(from) ? from : [...document.querySelectorAll<HTMLElement>('.btn-ai, .tabbar button')].find(shown);
+    to?.focus({ preventScroll: true });
   }, [modal, st.dock]);
 
   /** かぶせて開いているあいだ、Tab は窓の中をめぐる（最後の次は最初、最初の前は最後）。「/」で、うしろの画面の検索へ行かない */
@@ -255,7 +261,9 @@ export function Dock() {
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent): void => {
-      if (e.key === 'Escape' && store.getState().dock && store.isOverlay()) store.setDock(false);
+      // 変換中の Esc は、変換をやめるためのもの
+      if (e.key !== 'Escape' || e.isComposing || !store.getState().dock) return;
+      if (store.isOverlay() || dockRef.current?.contains(document.activeElement)) store.setDock(false);
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
@@ -308,14 +316,14 @@ export function Dock() {
       ref={dockRef}
       role={modal ? 'dialog' : undefined}
       aria-modal={modal ? true : undefined}
-      tabIndex={modal ? -1 : undefined}
+      // いつも同じ値にする（となり⇔かぶせる が変わったときに外すと、窓そのものにあるフォーカスが body へ落ちる）
+      tabIndex={-1}
       onKeyDown={onKeyDown}
     >
       <header className="dock-h">
         <div className="dock-t">
-          <Ic name="spark" />
           <strong>AIに聞く</strong>
-          <span className="tag ch-who" data-state={ai ? cs.ai : 'local'} title={who.title}>
+          <span className="ch-who" data-state={ai ? cs.ai : 'local'} title={who.title}>
             {who.tag}
             <span className="sr">（{who.title}）</span>
           </span>

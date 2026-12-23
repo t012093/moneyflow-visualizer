@@ -29,6 +29,7 @@ import type {
   ProgramApply,
   ProgramCutoff,
   ProgramRule,
+  ProgramShort,
   RunReport,
   SourceLink,
   SourceStatus,
@@ -542,6 +543,17 @@ function cleanCutoffs(v: unknown, deadline: string | undefined): ProgramCutoff[]
   return out;
 }
 
+/** 一覧の行に出す短い言い方。文字でないもの・空のものは無いことにする（元の文を出す） */
+function cleanShort(v: unknown): ProgramShort | undefined {
+  if (!isObj(v)) return undefined;
+  const out: ProgramShort = {};
+  for (const k of ['name', 'amt', 'who', 'when', 'whenText'] as const) {
+    const s = v[k];
+    if (isStr(s) && s.trim()) out[k] = s.trim();
+  }
+  return Object.keys(out).length ? out : undefined;
+}
+
 function cleanProgram(v: unknown): Program | null {
   if (!isObj(v) || !isStr(v.id) || !v.id || !isStr(v.name)) return null;
   const aud: Audience[] = [];
@@ -571,6 +583,7 @@ function cleanProgram(v: unknown): Program | null {
     amt: strOr(v.amt, ''),
     amtNote: strOr(v.amtNote, ''),
     who: strOr(v.who, ''),
+    short: cleanShort(v.short),
     by: strOr(v.by, ''),
     status: v.status === 'open' || v.status === 'soon' || v.status === 'closed' ? v.status : 'always',
     statusText: strOr(v.statusText, ''),

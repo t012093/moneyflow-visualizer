@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { program, programs } from '../test/fixtures.ts';
 import type { Program } from '../types.ts';
-import { askFields, cardChecks, CARD_TICKS, cutNextText, cutoffOf, deadlineTime, dueOf, fieldLabel, isCutPast, isOpenNow, isOver, LEVELS, levelCounts, namesDate, orderMatches, programsFor, statusLine, statusWord } from './find.ts';
+import { askFields, cardChecks, CARD_TICKS, cutNextText, cutoffOf, deadlineTime, dueOf, fieldLabel, fitList, groupPrograms, isCutPast, isOpenNow, isOver, LEVELS, levelCounts, namesDate, orderMatches, programsFor, statusLine, statusWord } from './find.ts';
 import { matchPrograms, type Match, type ProgramMatch } from './match.ts';
 import { PF0, type Profile } from './profile.ts';
 import { dayText } from './dates.ts';
@@ -88,6 +88,55 @@ describe('合う制度の並べ方', () => {
     const all = matchPrograms(programs, pf({ kind: 'person' }));
     const n = levelCounts(all);
     expect(Object.values(n).reduce((a, b) => a + b, 0)).toBe(programs.length);
+  });
+});
+
+describe('することで5つに分ける（groupPrograms）', () => {
+  const g = (list: readonly ProgramMatch[], today = TODAY): Record<string, string[]> => Object.fromEntries(Object.entries(groupPrograms(list, today)).map(([k, v]) => [k, ids(v as ProgramMatch[])]));
+
+  it('いま申請できそう：対象の可能性が高く、受付中か通年。締切の近い順、締切の無いものはそのあと', () => {
+    const list = [pm('always', 'high'), pm('late', 'high', { status: 'open', deadline: '2027-01-07' }), pm('near', 'high', { status: 'open', deadline: '2026-12-14' })];
+    expect(g(list)).toEqual({ now: ['near', 'late', 'always'], cond: [], when: [], over: [], no: [] });
+  });
+
+  it('条件しだいの制度は「条件を確かめれば使える」。必要なときに使えるもの・受付を待つもの・これから対象になるものは「必要なとき・これから」', () => {
+    const list = [
+      pm('later', 'later'),
+      pm('maybe', 'maybe'),
+      pm('maybeNear', 'maybe', { status: 'open', deadline: '2026-12-14' }),
+      pm('maybeSoon', 'maybe', { status: 'soon' }),
+      pm('soon', 'high', { status: 'soon' }),
+      pm('when', 'when')
+    ];
+    // 組のなかは、段階の順。同じ段階では、締切の近い順
+    expect(g(list)).toEqual({ now: [], cond: ['maybeNear', 'maybe'], when: ['when', 'soon', 'maybeSoon', 'later'], over: [], no: [] });
+  });
+
+  it('先に済ませる手順の期限を過ぎたものは、いま申請できそうに入れない（すでに依頼した人だけが申請できる）', () => {
+    const list = [pm('cut', 'high', { status: 'open', deadline: '2026-12-15', cutoffs: [{ what: '発行依頼', date: '2026-12-02' }] })];
+    expect(g(list)).toMatchObject({ now: [], cond: ['cut'] });
+    expect(g(list, '2026-12-02')).toMatchObject({ now: ['cut'], cond: [] });
+  });
+
+  it('受付が終わったもの・締切を過ぎたものは「受付が終わった」。対象外の見込みなら、終わっていても対象外', () => {
+    const list = [
+      pm('closed', 'high', { status: 'closed' }),
+      pm('past', 'maybe', { status: 'open', deadline: '2026-12-01' }),
+      pm('noClosed', 'no', { status: 'closed' }),
+      pm('no', 'no')
+    ];
+    expect(g(list)).toEqual({ now: [], cond: [], when: [], over: ['closed', 'past'], no: ['no', 'noClosed'] });
+  });
+
+  it('どの制度も、どれか1つに入る。もとの並びは変えない', () => {
+    const all = matchPrograms(programs, pf({ kind: 'biz', bform: 'sole', staff: '3' }));
+    const before = ids(all);
+    const r = groupPrograms(all, TODAY);
+    expect(Object.values(r).flat().map(x => x.p.id).sort()).toEqual([...before].sort());
+    expect(ids(all)).toEqual(before);
+    // 対象外の見込みを除いた、画面に並ぶ順
+    expect(ids(fitList(r))).toEqual([...r.now, ...r.cond, ...r.when, ...r.over].map(x => x.p.id));
+    expect(fitList(r).some(x => x.m.lv === 'no')).toBe(false);
   });
 });
 

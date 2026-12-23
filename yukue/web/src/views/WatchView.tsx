@@ -9,7 +9,7 @@
  * 案件のファイル（data/matters.json）は、起動のあとに届くことがある。届くまで・読めなかったときは、追っている案件を
  * 「見当たりません」とは言わず、読み込んでいる・読めなかったと書く（「見当たりません」は、読めたファイルに無いときと、ファイルがまだ無いときだけ）。
  */
-import { Fragment, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Chip, Dot, SrcLink, SrcLinks } from '../components/Bits.tsx';
 import { FileNote, fileNames, fileUnsure, fileWaits, LoadFailed, watchNeeds } from '../components/FileNote.tsx';
 import { CutPast } from '../components/FindBits.tsx';
@@ -17,7 +17,7 @@ import { Ic, type IconName } from '../components/Icons.tsx';
 import { revealElement } from '../components/reveal.ts';
 import { NotHereLine } from '../components/States.tsx';
 import { SaveNote } from '../components/Unsaved.tsx';
-import { AiAfter, AiTag, CallChip, CallCut, KeepDates, LINE_CLASS, phraseParts, Phrases, StageMark, stepForm, stoppedStep, UNRECORDED_MARK } from '../components/UpdateBits.tsx';
+import { AiAfter, AiTag, CallChip, CallCut, KeepDates, LINE_CLASS, lineClass, lineVars, phraseParts, Phrases, StageMark, stepForm, stoppedStep, UNRECORDED_MARK } from '../components/UpdateBits.tsx';
 import { DeadlineButton, OpenPoints, THEME_SCOPE_NOTE } from '../components/WatchBits.tsx';
 import { isThemeId, typeInfo } from '../content.ts';
 import { fileStatus, type OptionalKey } from '../data/load.ts';
@@ -70,7 +70,6 @@ import { argText } from '../state/route.ts';
 import { watchTarget } from '../state/target.ts';
 import type { Matter, MatterNext, ThemeId } from '../types.ts';
 // 締切の札で、制度のカードと同じ手順の期限の札（.fd-cut・.fd-cutpast）を使う
-import '../styles/find.css';
 import '../styles/watch.css';
 
 const KICON: Record<ChangeKind, IconName> = { matter: 'eye', cond: 'bell', deadline: 'clock' };
@@ -816,7 +815,7 @@ function StageTrack(props: { m: Matter; seen: string; today: string; onEvent: (i
     );
   };
   return (
-    <ol className="life wn" style={{ '--n': st.n } as CSSProperties} aria-label="この案件の段階">
+    <ol className={lineClass(st.n, 'wn')} style={lineVars(st.n)} aria-label="この案件の段階">
       {m.steps.map((x, i) => {
         const qs = open.filter(o => o.at === i);
         const here = i === st.at;

@@ -10,7 +10,7 @@ import { backupFromSaved, type BackupData } from '../lib/backup.ts';
 import { storage } from '../lib/storage.ts';
 import { wipeSiteKeys } from '../lib/wipe.ts';
 import '../styles/keep.css';
-import { Seal } from './Icons.tsx';
+import { Mark } from './Icons.tsx';
 import { saveBackupFile } from './saveFile.ts';
 
 interface Props {
@@ -96,11 +96,10 @@ function ShellFailed() {
     <>
       <header className="hdr">
         <div className="hdr-in">
-          {/* サイトの名前は、どの幅でも出す（keep.css。ふだんのナビは、狭い幅で名前をしまう） */}
+          {/* サイトの名前は、どの幅でも出す（keep.css。ふだんの上のメニューは、狭い幅で印か名前のどちらかをしまう） */}
           <span className="brand shell-failed-brand">
-            <Seal />
+            <Mark />
             <span className="brand-name">ゆくえ</span>
-            <span className="brand-tag">仮称</span>
           </span>
         </div>
       </header>

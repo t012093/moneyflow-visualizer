@@ -31,7 +31,6 @@ import { findModeOf, type FindMode, type UiState } from '../state/store.ts';
 import { findTarget } from '../state/target.ts';
 import type { JGrant, Program } from '../types.ts';
 import '../styles/find.css';
-import '../styles/updates.css';
 
 const AUD_IDS = Object.keys(AUD) as AudId[];
 /** 設定の要約（lib/profile.ts の profileSummary）の、項目のあいだの区切り */

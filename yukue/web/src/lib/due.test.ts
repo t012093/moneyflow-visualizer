@@ -1,0 +1,81 @@
+import { describe, expect, it } from 'vitest';
+import { program } from '../test/fixtures.ts';
+import { dueLine, dueView, firstDay, grantDue, programDue, rowAmt, rowWho, shortName } from './due.ts';
+
+const TODAY = '2026-12-23';
+
+describe('いつまで（dueView）', () => {
+  it('2日から先は数、きょうとあしたはことば。日付は曜日つきで、時刻は日付のすぐあと', () => {
+    expect(dueView('2026-12-25', TODAY, '15時')).toEqual({ n: 2, date: '12月25日（金）', rest: '15時まで', soon: true, line: 2 / 30, over: false });
+    expect(dueView('2026-12-24', TODAY)).toMatchObject({ word: 'あした', date: '12月24日（木）', rest: 'まで', soon: true, over: false });
+    expect(dueView(TODAY, TODAY, '17時')).toMatchObject({ word: 'きょう', date: '12月23日（水）', rest: '17時まで', soon: true, over: false });
+    expect(dueView('2026-12-24', TODAY)?.n).toBeUndefined();
+    expect(dueView(TODAY, TODAY)?.n).toBeUndefined();
+  });
+
+  it('年がちがえば、日付に年を書く（docs/dates.md）', () => {
+    expect(dueView('2027-01-07', TODAY, '17時')).toMatchObject({ n: 15, date: '2027年1月7日（木）', rest: '17時まで' });
+  });
+
+  it('もうすぐ（朱）は14日まで。15日からは、ふつうの色', () => {
+    expect(dueView('2027-01-06', TODAY)?.soon).toBe(true);
+    expect(dueView('2027-01-07', TODAY)?.soon).toBe(false);
+  });
+
+  it('線は30日で右はしまで。それより先も、右はしより長くしない。きょうでも、見えるだけの長さは残す', () => {
+    expect(dueLine(15)).toBe(0.5);
+    expect(dueLine(30)).toBe(1);
+    expect(dueLine(200)).toBe(1);
+    expect(dueLine(0)).toBe(0.015);
+    expect(dueView('2027-07-01', TODAY)).toMatchObject({ n: 190, line: 1 });
+  });
+
+  it('締切を過ぎたら、過ぎたと言う。日数も線も出さない。読めない日付は null', () => {
+    expect(dueView('2026-12-15', TODAY, '17時')).toEqual({ word: '締切を過ぎました', date: '12月15日（火）', rest: '17時まで', soon: false, over: true });
+    for (const d of [null, undefined, '', '12月中']) expect(dueView(d, TODAY)).toBeNull();
+  });
+});
+
+describe('制度のいつまで（programDue）', () => {
+  it('締切があれば、締切と時刻', () => {
+    const p = program({ id: 'a', status: 'open', deadline: '2026-12-25', statusText: '受付中 ・ 2026年12月25日 15時まで' });
+    expect(programDue(p, TODAY)).toMatchObject({ n: 2, date: '12月25日（金）', rest: '15時まで', soon: true });
+    expect(programDue(p, '2026-12-26')).toMatchObject({ word: '締切を過ぎました', over: true });
+  });
+
+  it('受付が終わったものは「受付終了」。終わった日は、受付の文にあるときだけ', () => {
+    expect(programDue(program({ id: 'a', status: 'closed', statusText: '第20回の受付は2026年12月15日 17時に終わりました（次の回は未発表）' }), TODAY)).toEqual({ word: '受付終了', date: '12月15日（火）', soon: false, over: true });
+    expect(programDue(program({ id: 'a', status: 'closed', statusText: '2026年度の受付は終わりました' }), TODAY)).toEqual({ word: '受付終了', soon: false, over: true });
+    // 先の日付（次の回など）は、終わった日と取りちがえない
+    expect(programDue(program({ id: 'a', status: 'closed', statusText: '受付は終わりました。次の回は2027年4月1日からです' }), TODAY).date).toBeUndefined();
+  });
+
+  it('締切の無い制度は、データの短いことば。無ければ、受付の状態と、受付の文のかっこの中', () => {
+    const text = '通年（生まれた日・転入した日の翌日から15日以内に申請）';
+    expect(programDue(program({ id: 'a', status: 'always', statusText: text, short: { when: '通年', whenText: '生まれて15日以内' } }), TODAY)).toEqual({ word: '通年', rest: '生まれて15日以内', soon: false, over: false });
+    // 長いかっこの中は、行に出さない（「くわしく」に元の文がある）
+    expect(programDue(program({ id: 'a', status: 'always', statusText: text }), TODAY)).toEqual({ word: '通年', soon: false, over: false });
+    expect(programDue(program({ id: 'a', status: 'always', statusText: '通年（審査あり）' }), TODAY)).toEqual({ word: '通年', rest: '審査あり', soon: false, over: false });
+    expect(programDue(program({ id: 'a', status: 'soon', statusText: '日程は未発表' }), TODAY)).toEqual({ word: 'これから', soon: false, over: false });
+  });
+});
+
+describe('行に出す短い言い方', () => {
+  it('補助金の締切は、日付だけ。締切の無いものは null', () => {
+    expect(grantDue({ end: '2026-12-28' }, TODAY)).toMatchObject({ n: 5, date: '12月28日（月）', rest: 'まで' });
+    expect(grantDue({ end: null }, TODAY)).toBeNull();
+  });
+
+  it('短い言い方があればそれ、無ければ元の文', () => {
+    const p = program({ id: 'a', name: '高等学校等就学支援金', amt: '公立 年11万8,800円・私立 年45万7,200円まで', who: '高校などに通う日本人などの生徒' });
+    expect([shortName(p), rowAmt(p), rowWho(p)]).toEqual([p.name, p.amt, p.who]);
+    const q = { ...p, short: { name: '高校の就学支援金', amt: '年45万7,200円まで' } };
+    expect([shortName(q), rowAmt(q), rowWho(q)]).toEqual(['高校の就学支援金', '年45万7,200円まで', p.who]);
+  });
+
+  it('文の中のはじめの日付。年の無い日付と、実在しない日付は読まない', () => {
+    expect(firstDay('2026年度の受付は2026年11月30日までに終わりました')).toBe('2026-11-30');
+    expect(firstDay('２０２６年１２月５日に終了')).toBe('2026-12-05');
+    for (const t of ['12月15日に終わりました', '2026年2月30日', '']) expect(firstDay(t), t).toBeNull();
+  });
+});

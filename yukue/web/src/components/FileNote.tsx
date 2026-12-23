@@ -18,7 +18,6 @@ import { useLayoutEffect, useRef, type MouseEvent, type ReactNode, type RefObjec
 import { fileNames, fileWaits } from '../data/fileState.ts';
 import type { OptionalKey } from '../data/load.ts';
 import { useApp } from '../state/context.ts';
-import '../styles/states.css';
 import { focusQuietly, inBand, readingBand } from './viewFocus.ts';
 
 // 待っている・読めなかったの決まりは data/fileState.ts（チャットの答えも、同じものを読む）。画面の部品は、これまでどおりここから読める

@@ -100,6 +100,7 @@ describe('実際の制度データ（programs/curated.json）', () => {
       expect(p.confirm, p.id).toEqual(src?.confirm);
       expect(p.sources, p.id).toEqual(src?.sources);
       expect(p.whenNote, p.id).toBe(src?.whenNote);
+      expect(p.short, p.id).toEqual(src?.short);
       expect(p.deadline, p.id).toBe(src?.deadline);
       expect(p.cutoffs, p.id).toEqual(src?.cutoffs);
       expect(p.checkedAt, p.id).toBe(src?.checkedAt);
@@ -119,6 +120,30 @@ describe('実際の制度データ（programs/curated.json）', () => {
       if (p.apply) expect(p.apply.url, p.id).toMatch(/^https:\/\//);
     }
     expect(text).not.toContain('サンプル');
+  });
+
+  it('一覧の行に出す短い言い方は、どの制度にもあり、元の文に無い数を書かない。行に入る長さ', () => {
+    // 数（けたの「,」は外して見る）。「20〜80%」は 20 と 80
+    const nums = (s: string): string[] => (s.normalize('NFKC').match(/\d[\d,]*(?:\.\d+)?/g) ?? []).map(x => x.replace(/,/g, ''));
+    for (const p of programs) {
+      const s = p.short;
+      expect(s?.name && s.amt && s.who, p.id).toBeTruthy();
+      const full = new Set(nums([p.name, p.amt, p.amtNote, p.who, p.statusText, ...(p.criteria ?? [])].join(' ')));
+      for (const [k, v] of Object.entries(s ?? {})) for (const n of nums(v)) expect(full.has(n), `${p.id}：${k}「${v}」の ${n} が、元の文に無い`).toBe(true);
+      // 金額は、額の文（amt・amtNote）にある数だけ
+      const amt = new Set(nums(`${p.amt} ${p.amtNote}`));
+      for (const n of nums(s?.amt ?? '')) expect(amt.has(n), `${p.id}：金額「${s?.amt}」の ${n}`).toBe(true);
+      expect(s!.amt!.length, `${p.id}：${s?.amt}`).toBeLessThanOrEqual(14);
+      expect(s!.who!.length, `${p.id}：${s?.who}`).toBeLessThanOrEqual(30);
+      // 締切の日が無い制度には、「いつ」の短いことば。受付の状態と食いちがわない
+      if (p.status === 'always' || p.status === 'soon') {
+        expect(s?.when && s.whenText, p.id).toBeTruthy();
+        expect(s!.when!.length, `${p.id}：${s?.when}`).toBeLessThanOrEqual(5);
+        expect(s!.whenText!.length, `${p.id}：${s?.whenText}`).toBeLessThanOrEqual(10);
+        expect(s?.when === '通年', `${p.id}：${s?.when}`).toBe(p.statusText.startsWith('通年'));
+        expect(s?.when === 'これから', `${p.id}：${s?.when}`).toBe(p.status === 'soon');
+      }
+    }
   });
 
   it('条件は、対象の立場の設定にある項目と、画面の選択肢の値で書かれている', () => {

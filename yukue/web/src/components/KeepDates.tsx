@@ -1,11 +1,9 @@
 /**
  * 1行の文の中で、途中で折らないことば（日付・短いかっこ書き・年度・残りの日数）。
- * 政策の動きの小さな印（components/UpdateBits.tsx）と、制度の手順の期限を過ぎたことの1文（components/FindBits.tsx の CutPast）の
- * 両方で使うので、どちらからも読み込める、この小さなファイルに置く（UpdateBits.tsx は FindBits.tsx を読み込むので、逆向きには読み込まない）。
- * 形（.up-nw）は styles/updates.css。
+ * 政策の動きの小さな印（components/UpdateBits.tsx）と、制度の手順の期限の1文（components/CutLine.tsx）の両方で使うので、
+ * どちらからも読み込める、この小さなファイルに置く。形（.up-nw）は styles.css。
  */
 import type { ReactNode } from 'react';
-import '../styles/updates.css';
 
 /**
  * 途中で折らないことば：短いかっこ書き（「（様式4）」「（あと12日）」。中が10字まで）と、

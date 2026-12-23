@@ -416,9 +416,8 @@ VITE_YUKUE_FONTS=none npm run build
 
 | 書体 | 著作権の表示（パッケージの LICENSE の1行目） | 使う条件 | パッケージ |
 |---|---|---|---|
-| IBM Plex Sans JP | Copyright 2018 IBM Corp. | OFL-1.1 | `@fontsource/ibm-plex-sans-jp` 5.3.1 |
-| IBM Plex Mono | Copyright 2017 IBM Corp. | OFL-1.1 | `@fontsource/ibm-plex-mono` 5.3.0 |
-| Zen Old Mincho | Copyright 2021 The Zen Old Mincho Project Authors | OFL-1.1 | `@fontsource/zen-old-mincho` 5.3.1 |
+| Zen Kaku Gothic New | Copyright 2022 The Zen Project Authors | OFL-1.1 | `@fontsource/zen-kaku-gothic-new` 5.3.2 |
+| Outfit | Copyright 2021 The Outfit Project Authors | OFL-1.1 | `@fontsource/outfit` 5.3.1 |
 
 - 使う条件は SIL Open Font License, Version 1.1 です。どのパッケージの LICENSE も、3行目が「This Font Software is licensed under the SIL Open Font License, Version 1.1.」で、そのあとに全文があります。`package-lock.json` の `license` も `OFL-1.1` です
 - LICENSE に書かれた条件の案内の場所は `http://scripts.sil.org/OFL` です。「このサイトについて」からは、同じ場所の https（https://scripts.sil.org/OFL）にリンクします（2026年12月3日に確かめたところ、https://openfontlicense.org/ へ転送されます）

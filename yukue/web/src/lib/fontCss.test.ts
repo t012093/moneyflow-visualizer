@@ -6,7 +6,7 @@ import { bundlesFonts, interleaveFontFaces, isFontFile, isFontsourceCss, slimFon
 
 const face = (name: string, weight = 400): string => `/* ${name}-${weight}-normal */
 @font-face {
-  font-family: 'IBM Plex Mono';
+  font-family: 'Outfit';
   font-style: normal;
   font-display: swap;
   font-weight: ${weight};
@@ -18,9 +18,9 @@ const face = (name: string, weight = 400): string => `/* ${name}-${weight}-norma
 
 describe('isFontsourceCss', () => {
   it('@fontsource の太さごとの CSS だけを対象にする', () => {
-    expect(isFontsourceCss('/w/node_modules/@fontsource/ibm-plex-sans-jp/400.css')).toBe(true);
-    expect(isFontsourceCss('C:\\w\\node_modules\\@fontsource\\zen-old-mincho\\900.css?direct')).toBe(true);
-    expect(isFontsourceCss('/w/node_modules/@fontsource/ibm-plex-mono/files/x.woff2')).toBe(false);
+    expect(isFontsourceCss('/w/node_modules/@fontsource/zen-kaku-gothic-new/500.css')).toBe(true);
+    expect(isFontsourceCss('C:\\w\\node_modules\\@fontsource\\outfit\\300.css?direct')).toBe(true);
+    expect(isFontsourceCss('/w/node_modules/@fontsource/outfit/files/x.woff2')).toBe(false);
     expect(isFontsourceCss('/w/src/styles.css')).toBe(false);
     expect(isFontsourceCss('/w/node_modules/other/400.css')).toBe(false);
   });
@@ -28,13 +28,13 @@ describe('isFontsourceCss', () => {
 
 describe('slimFontCss', () => {
   const css =
-    face('ibm-plex-mono-cyrillic-ext') +
-    face('ibm-plex-mono-cyrillic') +
-    face('ibm-plex-mono-vietnamese') +
-    face('zen-old-mincho-greek', 700) +
-    face('ibm-plex-mono-latin-ext') +
-    face('ibm-plex-mono-latin') +
-    face('ibm-plex-sans-jp-119', 600);
+    face('zen-kaku-gothic-new-cyrillic-ext') +
+    face('zen-kaku-gothic-new-cyrillic') +
+    face('outfit-vietnamese') +
+    face('zen-kaku-gothic-new-greek', 700) +
+    face('outfit-latin-ext') +
+    face('outfit-latin') +
+    face('zen-kaku-gothic-new-119', 700);
   const out = slimFontCss(css);
 
   it('キリル・ギリシャ・ベトナム語の範囲を、注記ごと外す', () => {
@@ -46,7 +46,7 @@ describe('slimFontCss', () => {
     expect(out).not.toMatch(/\.woff\)/);
     expect(out.match(/\.woff2\) format\('woff2'\);/g)).toHaveLength(3);
     expect(out.match(/font-display: swap;/g)).toHaveLength(3);
-    expect(out).toContain('/* ibm-plex-sans-jp-119-600-normal */');
+    expect(out).toContain('/* zen-kaku-gothic-new-119-700-normal */');
     expect(out).toContain('unicode-range: U+0000-00FF;');
   });
 
@@ -76,7 +76,7 @@ describe('bundlesFonts（VITE_YUKUE_FONTS）', () => {
 
 describe('isFontFile（書体のファイルは CSS に埋めこまない）', () => {
   it('書体のファイルだけ', () => {
-    expect(isFontFile('/w/node_modules/@fontsource/ibm-plex-mono/files/ibm-plex-mono-latin-400-normal.woff2')).toBe(true);
+    expect(isFontFile('/w/node_modules/@fontsource/outfit/files/outfit-latin-300-normal.woff2')).toBe(true);
     expect(isFontFile('/w/x.woff?v=1')).toBe(true);
     expect(isFontFile('/w/src/icon.svg')).toBe(false);
     expect(isFontFile('/w/src/styles.css')).toBe(false);
@@ -101,7 +101,7 @@ describe('interleaveFontFaces', () => {
 
   it('実際の書体の CSS（日本語の書体2つの太さ）で、gzip が小さくなる', () => {
     const read = (p: string): string => slimFontCss(readFileSync(fileURLToPath(new URL(`../../node_modules/@fontsource/${p}`, import.meta.url)), 'utf8'));
-    const joined = read('ibm-plex-sans-jp/400.css') + read('ibm-plex-sans-jp/700.css');
+    const joined = read('zen-kaku-gothic-new/500.css') + read('zen-kaku-gothic-new/700.css');
     const out = interleaveFontFaces(joined);
     expect(out.match(/@font-face/g)?.length).toBe(joined.match(/@font-face/g)?.length);
     expect(gzipSync(out).length).toBeLessThan(gzipSync(joined).length * 0.7);

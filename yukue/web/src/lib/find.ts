@@ -2,7 +2,7 @@
  * 制度をさがす：合う制度とすべての制度の並べ方、段階ごとの数、「答えると分かること」、カードに出す条件の並べ方、締切。
  * どれも純粋な関数（「きょう」は引数で受け取る）。判定そのものは match.ts（制度のデータの rules）が行う。
  */
-import { LV, type AudId, type MatchLevel } from '../content.ts';
+import { LV, type AudId, type GROUPS, type MatchLevel } from '../content.ts';
 import type { Program } from '../types.ts';
 import { dayText, daysBetween } from './dates.ts';
 import type { Match, ProgramMatch, RuleCheck } from './match.ts';
@@ -198,6 +198,42 @@ export function programsFor<P extends Program>(programs: readonly P[], aud: AudI
     () => 0
   );
 }
+
+/** 設定とくらべた制度の、5つの組（名前と見出しの下の文は content.ts の GROUPS） */
+export type GroupId = keyof typeof GROUPS;
+export type ProgramGroups = Record<GroupId, ProgramMatch[]>;
+
+/** 組のなかの段階の順：条件しだいより先に、対象の可能性が高いもの。必要なときに使えるもの → 受付を待つもの → これから対象になるもの */
+const IN_GROUP: Record<MatchLevel, number> = { when: 0, high: 1, maybe: 2, later: 3, no: 4 };
+
+/**
+ * どの組か：
+ *   対象外の見込み（no）→ 受付が終わった（over）→ 必要なとき・これから（when：必要になったときに使える・これから対象になる・受付がこれから）
+ *   → いま申請できそう（now：対象の可能性が高く、受付中か通年）→ 条件を確かめれば使える（cond：条件しだいと、依頼済みの人だけが申請できるもの）
+ */
+function groupOf(x: ProgramMatch, today: string): GroupId {
+  const { lv } = x.m;
+  if (lv === 'no') return 'no';
+  if (isOver(x.p, today)) return 'over';
+  if (lv === 'when' || lv === 'later' || x.p.status === 'soon') return 'when';
+  return lv === 'high' && !isCutPast(x.p, today) ? 'now' : 'cond';
+}
+
+/**
+ * 設定とくらべた制度を、することで5つに分ける。どの制度も、どれか1つに入る（数の合計は、制度の数）。
+ * 組のなかは、段階の順（条件を確かめれば使える・必要なとき／これから、の2つだけ：IN_GROUP）→ 締切の近い順 → データの順（byDue）。
+ * 制度をさがす・マイページ・チャットの「私に合う制度は？」は、どれもこれを使う（同じ数になるように）
+ */
+export function groupPrograms(list: readonly ProgramMatch[], today: string): ProgramGroups {
+  const out: ProgramGroups = { now: [], cond: [], when: [], over: [], no: [] };
+  for (const x of list) out[groupOf(x, today)].push(x);
+  const sort = (xs: readonly ProgramMatch[], by: (x: ProgramMatch) => number = () => 0): ProgramMatch[] => byDue(xs, today, x => x.p, by);
+  const lv = (x: ProgramMatch): number => IN_GROUP[x.m.lv];
+  return { now: sort(out.now), cond: sort(out.cond, lv), when: sort(out.when, lv), over: sort(out.over), no: sort(out.no) };
+}
+
+/** 対象外の見込みを除いた制度を、画面に並ぶ順で */
+export const fitList = (g: ProgramGroups): ProgramMatch[] => [...g.now, ...g.cond, ...g.when, ...g.over];
 
 /** いま受付中として数えるもの（受付が終わった・締切を過ぎた・先の手順の期限を過ぎた、のどれでもない） */
 export const isOpenNow = (p: Program, today: string): boolean => !isOver(p, today) && !isCutPast(p, today);

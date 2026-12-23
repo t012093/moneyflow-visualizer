@@ -4,7 +4,7 @@
  * ウォッチに関わる聞き方（chat/watch.ts）は、ほかより先に見る。
  * 答えの根拠は、画面に出しているデータだけ。お金の流れの数字には、予算データ（yukue/data/budget）の出典のリンクを付ける。
  */
-import { AI_PROFILE_NONE, AUD, CHAT_FOOTNOTE, CHAT_MODE_LABEL, KIND, LV, typeInfo, type AudId } from '../content.ts';
+import { AI_PROFILE_NONE, AUD, CHAT_FOOTNOTE, CHAT_MODE_LABEL, GROUPS, KIND, LV, typeInfo, type AudId } from '../content.ts';
 import { fileUnsure } from '../data/fileState.ts';
 import { loadCatalog, loadRsIndex, loadRsPayees } from '../data/lazy.ts';
 import { apiBase } from '../lib/api.ts';
@@ -12,13 +12,13 @@ import { applySteps, DRAFT_HELP } from '../lib/apply.ts';
 import { AI_MARK_TEXT } from '../lib/aiMark.ts';
 import { callProgram } from '../lib/callProgram.ts';
 import { dayText, daysBetween, fyLabel, jstDayOf, parseYmd } from '../lib/dates.ts';
-import { cutNextText, cutoffOf, isOpenNow, isOver, namesDate, orderMatches, programsFor, statusLine, statusWord } from '../lib/find.ts';
+import { cutNextText, cutoffOf, fitList, groupPrograms, isOpenNow, isOver, namesDate, programsFor, statusLine, statusWord, type ProgramGroups } from '../lib/find.ts';
 import { changeOf, changeSentence, type Change } from '../lib/flowDetail.ts';
 import { sharePct } from '../lib/flowLayout.ts';
 import { amountText, choOf, fmtCho, totalOf } from '../lib/format.ts';
 import { filterJGrants } from '../lib/jgrants.ts';
 import { matchPrograms, type ProgramMatch } from '../lib/match.ts';
-import { profileSummary, type KindId, type Profile } from '../lib/profile.ts';
+import { profileSummary, type KindId } from '../lib/profile.ts';
 import { datasetsCorpus, modelCorpora, payeesCorpus, projectsCorpus } from '../lib/search/corpora.ts';
 import { anyMatch, hasQuery, parseQuery } from '../lib/search/engine.ts';
 import type { Corpus } from '../lib/search/types.ts';
@@ -887,8 +887,12 @@ function jgrantsPart(ctx: ChatContext): { line: string; act: ReplyAction } | nul
   return n ? { line: `受付中の補助金（Jグランツ）は${n}件です。`, act: { label: '受付中の補助金（Jグランツ）を表示', run: { kind: 'programs', aud: 'jgrants' } } } : null;
 }
 
-/** 照合の結果を「制度をさがす」の「あなたに合う制度」と同じに：対象外の見込みを除き、同じ並び（orderMatches） */
-const findOrder = (programs: readonly Program[], pf: Profile, today: string): ProgramMatch[] => orderMatches(matchPrograms(programs, pf), today).filter(x => x.m.lv !== 'no');
+/** 組ごとの数（「いま申請できそう 3件、条件を確かめれば使える 3件」）。「制度をさがす」の見出しの数と同じ。0件の組と、対象外の見込みは言わない */
+const groupCounts = (g: ProgramGroups): string =>
+  (['now', 'cond', 'when', 'over'] as const)
+    .filter(k => g[k].length)
+    .map(k => `${GROUPS[k].n} ${g[k].length}件`)
+    .join('、');
 
 /**
  * 「制度をさがす」の「すべての制度」で立場を押したときの一覧：対象（aud）にその立場がある制度を、締切の近い順に
@@ -1049,7 +1053,9 @@ function ansMatched(ctx: ChatContext, aud: AudId = 'all'): ChatReply {
       action: { label: 'マイページを開く', run: { kind: 'view', view: 'me' } }
     };
   }
-  const ms = findOrder(model.programs, pf, ctx.today);
+  // 分け方も並びも、「制度をさがす」の「あなたに合う制度」と同じ（lib/find.ts の groupPrograms）
+  const groups = groupPrograms(matchPrograms(model.programs, pf), ctx.today);
+  const ms = fitList(groups);
   const summary = profileSummary(pf);
   if (!ms.length) {
     return {
@@ -1061,7 +1067,7 @@ function ansMatched(ctx: ChatContext, aud: AudId = 'all'): ChatReply {
   const jg = jgrantsFor(aud, ctx);
   return {
     text: [
-      `いまの設定（${summary}）に合いそうな制度は${ms.length}件です（${stateCounts(ms.map(x => x.p), ctx.today)}）。`,
+      `いまの設定（${summary}）に合いそうな制度は${ms.length}件です（${groupCounts(groups)}）。`,
       ...shown.map(x => matchLine(x, ctx)),
       '判定はめやすです。正式な条件は、それぞれの募集要領で確認してください。',
       ...(jg ? [jg.line] : [])
