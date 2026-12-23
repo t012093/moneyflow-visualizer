@@ -46,7 +46,7 @@ import {
 import type { Matter, OpenPoint, SourceLink } from '../types.ts';
 // AIが整理した点に添える「（AIが整理）」（画面の札・段階の線の札と同じ定数から作ったもの）
 import { AI_ARRANGED_TEXT, AI_MARK_TEXT } from '../lib/aiMark.ts';
-import { aiWritten, matterAi, matterCall, matterStageWord, noStageText, safeLinks, stepLabel, type CallState } from '../lib/updates.ts';
+import { aiWritten, matterAi, matterCall, matterStageWord, noStageText, safeLinks, stepLabel, twinOf, type CallState } from '../lib/updates.ts';
 import { argText } from '../state/route.ts';
 import { retryAct } from './actions.ts';
 import type { ChatContext, ChatReply } from './types.ts';
@@ -358,13 +358,24 @@ function twinsOf(m: Matter, ctx: ChatContext): Matter[] {
 }
 
 /**
+ * 同じ件の知らせ（lib/updates.ts の twinOf。e-Gov の意見募集と、省庁の発表）を、1つに数える：並びの前にある案件と同じ件の知らせを除く。
+ * 題も、いまの状態の文も同じなので、2つとして「どれのことか」と聞いても、読む人には見分けられない
+ */
+const oneCase = (ms: Matter[], { model }: ChatContext): Matter[] =>
+  ms.filter((x, i) => {
+    const u = model.upById.get(x.id);
+    const twin = u && twinOf(u, model.upById);
+    return !twin || !ms.slice(0, i).some(y => y.id === twin.item.id);
+  });
+
+/**
  * 名前から決めた案件 m と、題が同じ案件（twinsOf）から、聞かれた1つを決める。同じ法案を、衆議院と参議院の議員が、同じ題で出すことがある（衆法と参法）。順に、
  * 1. 題のすぐ前に出し手のことば（submitWords）を付けて言った法案（「参議院議員提出の「…」をウォッチして」）。ほかの院は、いまある院・通った院（PLACE）と
  *    してだけなら、言っていてもよい（「参議院で審議中の、衆議院議員提出の「…」」）。題から頼みごと（ask）までが、その法案だけのことを言うことば（TAIL_FILL）でないとき
  *    （「…「題」は否決されたので、この法案を」「…「題」は不要です」）と、出し手のことばの前で、もう頼み終えているとき（「この法案をウォッチして。…」）は、2 へ
  * 2. 開いている項目・アドレスの案件（ctxMatter）がそのどれかなら、それ
  * 3. 聞いた文が院か内閣を1つだけ言っていて、それが出し手のことばなら、その法案（発表は、発表元が内閣府・内閣官房のものを、「内閣」だけで決める）
- * 題の中のことばは数えない。決まらなければ、同じ題の案件のすべて（m が先）
+ * 題の中のことばは数えない。決まらなければ、同じ題の案件のすべて（m が先）。同じ件の知らせどうしなら（oneCase）、どちらでも同じ件なので、開いているもの、なければ m
  */
 function pickTwin(m: Matter, q: string, ctx: ChatContext, ask = ASK_WATCH): Matter | Matter[] {
   const twins = twinsOf(m, ctx);
@@ -389,11 +400,13 @@ function pickTwin(m: Matter, q: string, ctx: ChatContext, ask = ASK_WATCH): Matt
   if (near && hit && !new RegExp(`${ask}[^。?!]*[。?!]`).test(hit[1]!) && plain(hit[2]!)) return near;
   const here = twins.find(t => t.id === ctxMatter(ctx)?.id);
   if (here) return here;
+  const cases = oneCase(twins, ctx);
+  if (cases.length < 2) return m;
   const one = only(rest);
   if (one && (!isBill(one, ctx) || new RegExp(by(one)).test(rest))) return one;
   // 「「…」の参議院議員のほうをウォッチして」「「…」の内閣案は、その後どうなった？」（「参議院議員のほうは不要です」は、ちがう）
   const his = one && new RegExp(`${submitter(houseOf(one, ctx)!)}の?(?:ほう|方|法律?案|案)\\)?(.*)$`).exec(rest);
-  return one && his && plain(his[1]!) ? one : twins;
+  return one && his && plain(his[1]!) ? one : cases;
 }
 
 /**
@@ -528,16 +541,19 @@ const nameKey = (s: string): string => s.normalize('NFKC').toUpperCase().replace
  * 名前から決めた案件 m と、かっこ書きを除いた題が同じ、ほかの案件・段階の付いた動き（pickMatter がさがす先と同じ：ウォッチ中の案件、
  * 案件の一覧、まだどの案件にも入っていない段階の付いた動き）。言い方のかっこ書きを、除いた形と、そのままの形の両方でくらべる：
  * 言い方にかっこ書きがあり、それを題に持つものが1つだけなら、それ。無ければ（かっこ書きを言わなかった・どれの題にも無い）、
- * かっこ書きを除いた題が同じものが2つ以上あるとき、どれとも決めない（null と、その題の並び）
+ * かっこ書きを除いた題が同じものが2つ以上あるとき、どれとも決めない（null と、その題の並び）。同じ件の知らせどうしは、1つに数える（oneCase）
  */
 function bracketTwins(m: Matter, typed: string, ctx: ChatContext): { pick: Matter | null; twins: Matter[] } {
   const stem = nameKey(m.title).replace(BRACKET, '');
   if (stem === nameKey(m.title)) return { pick: m, twins: [] };
   const { model, state } = ctx;
   const seen = new Set<string>();
-  const all = [...state.watch.matters.map(w => model.matterOf(w.id)), ...model.matters, ...model.updates.filter(u => u.stage && !u.noise).map(u => model.matterOf(model.matterIdOf(u.id)))]
-    .filter((x): x is Matter => !!x && !seen.has(x.id) && !!seen.add(x.id))
-    .filter(x => nameKey(x.title).replace(BRACKET, '') === stem);
+  const all = oneCase(
+    [...state.watch.matters.map(w => model.matterOf(w.id)), ...model.matters, ...model.updates.filter(u => u.stage && !u.noise).map(u => model.matterOf(model.matterIdOf(u.id)))]
+      .filter((x): x is Matter => !!x && !seen.has(x.id) && !!seen.add(x.id))
+      .filter(x => nameKey(x.title).replace(BRACKET, '') === stem),
+    ctx
+  );
   if (all.length < 2) return { pick: m, twins: [] };
   const said = nameKey(typed).match(BRACKET) ?? [];
   const withSaid = said.length ? all.filter(x => said.every(b => nameKey(x.title).includes(b))) : [];

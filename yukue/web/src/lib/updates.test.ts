@@ -771,6 +771,36 @@ describe('案件のいまの段階（matterStage）：どの画面・答えも�
     expect(matterStop({ origin: 'bill', events: [{ date: '2026-10-09', at: 0, text: '提出' }] })).toBeNull();
   });
 
+  it('一覧で成立した法案は、いちばん新しい出来事が「参議院で否決」でも、止まったとは読まない（衆議院の再可決で成立し、その日がまだ記録に無い）', () => {
+    const LAW = ['検討', '閣議決定', '国会審議', '成立', '公布', '施行'];
+    const own = update({ id: 'gian:kaku-222-37', date: '2026-12-03', type: 'law', stage: { steps: LAW, index: 3, label: '成立' } });
+    const m = matter({
+      id: own.id, type: 'law', steps: LAW, cur: 3, origin: 'bill', updateIds: [own.id],
+      events: [{ date: '2026-10-23', at: 2, text: '提出' }, { date: '2026-11-17', at: 2, text: '衆議院で可決' }, { date: '2026-12-03', at: 2, text: '参議院で否決' }]
+    });
+    expect(matterStop(m)).toBeNull();
+    expect(matterStage(m, new Map([[own.id, own]]))).toMatchObject({ reached: 3, at: 3, word: '成立', stopped: false, undated: true });
+    expect(updateStage(own, m)).toEqual({ n: 6, reached: 3, at: 3, word: '成立', undated: true, recorded: [false, false, true, false, false, false] });
+    // まだ成立していない（一覧も国会審議のまま）なら、否決で止まったと読む。止まった印は、どの段階でも読む
+    expect(matterStop({ ...m, cur: 2 })).toEqual({ label: '否決', idx: 2 });
+    expect(matterStop({ ...m, stop: '撤回' })?.label).toBe('撤回');
+  });
+
+  it('税の法案（段階に「公布」が無い）：成立の段階に置いた公布の記録は、成立した日ではない。成立させた議決の日が記録に無ければ、成立に進んだ日は出さない', () => {
+    const own = update({ id: 'gian:shu-222-32', date: '2026-12-11', type: 'tax', stage: { steps: MEMBER_TAX, index: 1, label: '公布' } });
+    const submitted = { date: '2026-10-20', at: 0, text: '提出' };
+    const promulgated = { date: '2026-12-11', at: 1, text: '公布（法律第97号）' };
+    const m = matter({ id: own.id, type: 'tax', steps: MEMBER_TAX, cur: 1, origin: 'bill', updateIds: [own.id], events: [submitted, promulgated] });
+    const st = matterStage(m, new Map([[own.id, own]]));
+    expect(st?.reachedOn).toEqual([{ date: '2026-10-20', idx: 0 }, null, null]);
+    expect(st).toMatchObject({ word: '公布', latest: { date: '2026-12-11', idx: 1 }, undated: false });
+    // 成立させた議決の日が記録にあれば、それが成立に進んだ日。公布の日は、いちばん新しい動き
+    const passed = { date: '2026-12-04', at: 1, text: '参議院で可決し、成立' };
+    const both = matterStage({ ...m, events: [submitted, passed, promulgated] }, new Map([[own.id, own]]));
+    expect(both?.reachedOn[1]).toEqual({ date: '2026-12-04', idx: 1 });
+    expect(both?.latest).toEqual({ date: '2026-12-11', idx: 2 });
+  });
+
   it('審議が止まった案件の段階：止まった段階のことばは、止まったことを記録した出来事（「衆議院で否決」。「本院議了」ではない）。先の段階へ進めているところとしては描かない', () => {
     const st = matterStage(rejected, new Map([[rejectedItem.id, rejectedItem]]));
     expect(st).toMatchObject({ n: 3, reached: 0, toward: null, at: 0, word: '衆議院で否決', step: '国会審議', apart: true, stopped: true, latest: { date: '2026-11-06', idx: 1 } });

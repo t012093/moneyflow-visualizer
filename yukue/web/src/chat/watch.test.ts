@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { DATA_FILES, LOAD_TEXT, type AppData } from '../data/load.ts';
 import { buildModel } from '../data/model.ts';
+import { TWIN_MARK } from '../lib/updates.ts';
 import { hitsOf, readCond, wordGroupFacts, wordMissesOf, wordMissText, wordSets } from '../lib/watch.ts';
 import { textArg } from '../state/route.ts';
 import { AppStore, type Env } from '../state/store.ts';
@@ -960,6 +961,31 @@ describe('AIに聞く：ウォッチの聞き方', () => {
         ]);
         expect(store.getState().watch.matters, p).toEqual([]);
       }
+    });
+
+    it('同じ件の知らせ（e-Gov の意見募集と、省庁の発表。題も同じ）は、2つの案件と数えない：聞き返さずに、1つを足す。開いているものがあれば、それ', () => {
+      const TITLE = '住民基本台帳法施行令等の一部を改正する政令（案）に対する意見募集';
+      const EGOV = 'https://public-comment.e-gov.go.jp/servlet/Public?id=145210811';
+      const SOUMU = 'https://www.soumu.go.jp/menu_news/s-news/01gyosei02.html';
+      const notice = (id: string, own: { name: string; url: string }, other: { name: string; url: string }) =>
+        update({ id, date: '2026-11-30', deadline: '2027-01-18', type: 'system', title: TITLE, stage: { steps: ['検討', '意見募集', '決定', '開始'], index: 1, label: '意見募集' }, links: [own, { ...other, name: `${other.name}${TWIN_MARK}` }] });
+      const egov = { name: 'e-Gov パブリック・コメント', url: EGOV };
+      const soumu = { name: '総務省', url: SOUMU };
+      const two = [notice('pubcomment:145210811', egov, soumu), notice('soumu:357aa0d723b0', soumu, egov)];
+      const { ctx, store } = setup([hosei], two);
+      for (const q of [`「${TITLE}」をウォッチして`, `${TITLE}が決まったら教えて`, `${TITLE.replace(/（案）/, '')}が決まったら教えて`]) {
+        const a = watchAnswer(q, ctx());
+        expect(a?.text, q).not.toContain('2件あります');
+        expect(a?.effects, q).toEqual([{ kind: 'watch-matter', id: two[0]!.id }]);
+      }
+      // 開いている知らせがあれば、そちら
+      store.openUpdate(two[1]!.id);
+      expect(watchAnswer(`「${TITLE}」をウォッチして`, ctx())?.effects).toEqual([{ kind: 'watch-matter', id: two[1]!.id }]);
+      // たがいのリンクの無い、題だけが同じ2つの発表は、これまでどおり、どれのことかを聞く
+      const apart = setup([hosei], two.map(u => ({ ...u, links: u.links!.slice(0, 1) })));
+      const b = watchAnswer(`「${TITLE}」をウォッチして`, apart.ctx());
+      expect(b?.text).toContain('2件あります');
+      expect(b?.effects).toBeUndefined();
     });
 
     it('かっこ書きを除いた題が、ほかのどの題とも同じでなければ、かっこ書きを言っても言わなくても、その案件', () => {

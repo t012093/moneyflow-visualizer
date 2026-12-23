@@ -479,6 +479,7 @@ type MatterStopNow = { label: string; event: Matter['events'][number] | null };
  * 一覧の審議状況）。それも無い前のファイルでは、いちばん新しい出来事の文の中のことば（画面の matterStop と同じ）。
  * 人が定義した案件（curated）の出来事の文には、集めた発表の題（「参院予算委、野党の組み替え動議を否決」は、案件の審議が止まったことではない）も入り、
  * 収集システムも止まった印を付けないので、文に「否決」「未了」などがあっても止まったとは読まない（読むと、答えから次の節目が消える）。
+ * 成立の段階に着いた法案の文も、止まったとは読まない（参議院で否決されたあと、衆議院の再可決で成立した法案。画面の matterStop と同じ）。
  * 動いている案件は null
  */
 function matterStop(data: DataStore, m: Matter): MatterStopNow | null {
@@ -487,6 +488,8 @@ function matterStop(data: DataStore, m: Matter): MatterStopNow | null {
   const mark = m.stop?.trim();
   if (mark) return { label: mark, event: recorded };
   if (m.origin !== 'bill') return null;
+  const enacted = m.steps.indexOf('成立');
+  if (enacted >= 0 && m.cur >= enacted) return null;
   const own = data.updates()?.byId.get(m.id)?.stage?.label.trim();
   if (own && STOPPED.test(own)) return { label: own, event: recorded };
   const top = byNewest[0];

@@ -111,13 +111,17 @@ export interface MatterStop {
  * 止まった印（Matter.stop）は、どの案件でも読む。印が無いとき、いちばん新しい出来事の文から読むのは、国会の議案の案件（origin が bill）だけ。
  * 人が定義した案件（curated）の出来事の文には、集めた発表の題（「参院予算委、野党の組み替え動議を否決」は、案件の審議が止まったことではない）も入り、
  * 収集システムも止まった印を付けないので、文に「否決」「未了」などがあっても、止まったとは読まない
- * （読むと、ウォッチのカードの「次の節目」の欄が「審議の状況」に変わり、次の節目の印と予定の行が消える）
+ * （読むと、ウォッチのカードの「次の節目」の欄が「審議の状況」に変わり、次の節目の印と予定の行が消える）。
+ * 成立の段階に着いた法案（steps と cur から）の文も、止まったとは読まない：参議院で否決されたあと、衆議院の再可決で成立した法案は、
+ * その議決の日が議案経過のページに載るまで、いちばん新しい出来事が「参議院で否決」のまま
  */
-export function matterStop(m: Pick<Matter, 'stop' | 'events' | 'origin'>): MatterStop | null {
+export function matterStop(m: Pick<Matter, 'stop' | 'events' | 'origin'> & Partial<Pick<Matter, 'steps' | 'cur'>>): MatterStop | null {
   const byNewest = m.events.map((e, idx) => ({ e, idx })).sort((a, b) => (a.e.date < b.e.date ? 1 : a.e.date > b.e.date ? -1 : b.idx - a.idx));
   const label = m.stop?.trim();
   if (label) return { label, idx: byNewest.find(({ e }) => STOPPED.test(e.text))?.idx ?? null };
   if (m.origin !== 'bill') return null;
+  const enacted = m.steps?.indexOf('成立') ?? -1;
+  if (enacted >= 0 && (m.cur ?? -1) >= enacted) return null;
   // 印の無い前のファイルの議案：いちばん新しい出来事だけを見る（前の院で否決されても、あとで成立した法案を、止まったとは読まない）
   const top = byNewest[0];
   const hit = top ? STOPPED.exec(top.e.text) : null;
@@ -235,9 +239,11 @@ export function matterStage(m: Pick<Matter, 'id' | 'steps' | 'cur' | 'events' | 
   const stopEvent = stop?.idx != null ? m.events[stop.idx] : null;
   const label = stopEvent && stopEvent.at === at ? stopEvent.text : own?.stage ? stepLabel(own.stage.label.trim() || step) : step;
   const word = toward != null && label === step ? `${step}に向けて進行中` : label;
-  const reachedOn = m.steps.map((_, i) => {
+  const reachedOn = m.steps.map((name, i) => {
     if (i > reached) return null;
-    const first = m.events.map((e, idx) => ({ e, idx })).filter(({ e }) => e.at === i && marksStep(e)).sort((a, b) => (a.e.date < b.e.date ? -1 : a.e.date > b.e.date ? 1 : a.idx - b.idx))[0];
+    // 税の法案の段階には「公布」が無く、公布の記録は成立の段階に置く。公布の日は成立した日ではないので、成立した日が記録に無ければ、日付は出さない
+    const other = (text: string): boolean => name === '成立' && text.startsWith('公布');
+    const first = m.events.map((e, idx) => ({ e, idx })).filter(({ e }) => e.at === i && marksStep(e) && !other(e.text)).sort((a, b) => (a.e.date < b.e.date ? -1 : a.e.date > b.e.date ? 1 : a.idx - b.idx))[0];
     return first ? { date: first.e.date, idx: first.idx } : null;
   });
   const last = m.events
@@ -290,7 +296,7 @@ export function updateStage(
   const step = stepLabel(s.steps[at] ?? '');
   const word = stepLabel(stageName(u) ?? s.steps[at] ?? '');
   // 種類の分からない案件は、国会の議案の案件としては読まない（人が定義した案件と同じく、止まった印だけを見る）
-  const stop = owner?.events ? matterStop({ stop: owner.stop, events: owner.events, origin: owner.origin ?? 'curated' }) : null;
+  const stop = owner?.events ? matterStop({ stop: owner.stop, events: owner.events, origin: owner.origin ?? 'curated', steps: owner.steps, cur: owner.cur }) : null;
   const stopEvent = stop?.idx != null ? owner?.events?.[stop.idx] : null;
   // 審議が止まった案件の、止まった審議状況の動き：その先の段階は、案件の段階の線と同じ止まった形にする
   const stopped = !!stop && STOPPED.test(s.label);
