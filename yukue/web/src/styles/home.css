@@ -289,4 +289,6 @@
   .hm-ask,.hm-drop,.hm-tabs,:is(.hm-gr,.hm-ag) .tog{display:none}
   .hm-pg:not(.is-now){display:block}
   .hm-pl li,.hm-gr li{break-inside:avoid}
+  /* 紙には、えらぶボタンが無く、3つの組をみな刷る。狭い画面でかくしている組の名前を、紙では出す */
+  .hm-pl h3{position:static;width:auto;height:auto;overflow:visible;clip-path:none;break-after:avoid}
 }

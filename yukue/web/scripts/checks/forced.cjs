@@ -193,7 +193,12 @@ function paintsOf({ quiet, pale }) {
     }
     return parse(getComputedStyle(document.body).backgroundColor).slice(0, 3);
   };
+  // 狭い画面で全面に開いた「AIに聞く」や、下のメニューの下になって、見えていないものは見ない
+  const lids = [...document.querySelectorAll('.dock,.scrim,.tabbar,.keep-float')].filter(e => e.getClientRects().length && getComputedStyle(e).position === 'fixed');
+  const covered = (el, r) => lids.some(e => !e.contains(el) && ((o => r.left < o.right && r.right > o.left && r.top < o.bottom && r.bottom > o.top)(e.getBoundingClientRect())));
   const marks = [];
+  window.__marks = [];
+  window.__covered = covered;
   const red = [];
   for (const el of document.body.querySelectorAll('*')) {
     if (!shown(el)) continue;
@@ -202,6 +207,7 @@ function paintsOf({ quiet, pale }) {
     const own = [...el.childNodes].some(n => n.nodeType === 3 && n.textContent.trim());
     const r = el.getBoundingClientRect();
     const box = [r.left + scrollX, r.top + scrollY, r.right + scrollX, r.bottom + scrollY];
+    if (covered(el, r)) continue;
     for (const ps of svg ? [null] : [null, '::before', '::after']) {
       const cs = getComputedStyle(el, ps);
       if (ps && (cs.content === 'none' || cs.content === 'normal' || cs.display === 'none')) continue;
@@ -222,6 +228,7 @@ function paintsOf({ quiet, pale }) {
         const key = c.slice(0, 3).join();
         const isMark = svg || part === '地' ? svg || lone || (ps && /^""$/.test(cs.content)) : (lone || ps || boxed) && part !== '字';
         if (!isMark || part === '字' || Q.has(key) || ((svg || el.closest('.mn-col')) && P.has(key)) || el.closest('.k-rim,.brand,.fl-pour,.fl-edge')) continue;
+        window.__marks.push(el);
         marks.push({ el: `${el.parentElement ? kind(el.parentElement) + ' > ' : ''}${kind(el)}${ps || ''} ${part}`, color: [c[0], c[1], c[2], c[3] * parseFloat(cs.opacity) * (svg ? parseFloat(part === 'fill' ? cs.fillOpacity : cs.strokeOpacity) : 1)], box, svg, ps: !!ps, ground: svg ? under(el) : null });
       }
     }
@@ -247,7 +254,7 @@ function whyRed(x, view) {
 function onlyColour(forced) {
   const shown = el => el.getClientRects().length > 0 && getComputedStyle(el).visibility !== 'hidden';
   const ON = '[aria-pressed="true"],[aria-selected="true"],[aria-current]:not([aria-current="false"])';
-  const parts = el => [el, ...el.querySelectorAll('*')].filter(e => !e.closest('.sr'));
+  const parts = el => [el, ...el.querySelectorAll('*')].filter(e => !e.closest('.sr') && !(e instanceof SVGElement));
   const look = el =>
     parts(el).map(e => {
       const cs = getComputedStyle(e);
@@ -273,7 +280,7 @@ function onlyColour(forced) {
       if (!heavy) bad.push(`${name}（形が、ふつうの字のまま）`);
       continue;
     }
-    if (look(other)[0] === mine[0] && JSON.stringify(look(other).slice(0, 3)) === JSON.stringify(mine.slice(0, 3)) && mine.length === look(other).length) bad.push(`${name}（となりと、色だけがちがう）`);
+    if (look(other)[0] === mine[0] && JSON.stringify(look(other).slice(0, 6)) === JSON.stringify(mine.slice(0, 6)) && mine.length === look(other).length) bad.push(`${name}（となりと、色だけがちがう）`);
   }
   return { n, bad: [...new Set(bad)] };
 }
@@ -391,8 +398,12 @@ async function forced(R) {
     await page.emulateMedia({ forcedColors: 'active' });
     try {
       await page.evaluate(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))));
+      // ふちが付いて行が増えることがあるので、窓の高さも、もう一度合わせる
+      await stretch(page);
       const img = await groundOf(page);
-      const lost = lostMarks(marks, img);
+      // 枠が太くなって、場所が少し動くことがあるので、場所はこの表示で測りなおす
+      const boxes = await page.evaluate(() => window.__marks.map(e => (r => (window.__covered(e, r) ? null : [r.left + scrollX, r.top + scrollY, r.right + scrollX, r.bottom + scrollY]))(e.getBoundingClientRect())));
+      const lost = lostMarks(marks.map((m, i) => ({ ...m, box: boxes[i] })).filter(m => m.box), img);
       check(at, '印・棒・線・札のふちは消えない（塗りだけで描いたものも）', lost.length === 0, { n: marks.length, lost: lost.slice(0, 8) });
       const { canvas, lines } = await page.evaluate(forcedMarks);
       const faint = once(lines.filter(x => contrast(x.color, canvas) < 3), x => x.el);

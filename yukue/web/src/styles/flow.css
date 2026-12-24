@@ -147,6 +147,7 @@
 .mn-oa small{margin-left:3px;font-size:15px}
 .mn-fan a:hover b,.mn-springs a:hover b{text-decoration:underline;text-decoration-thickness:3px;text-underline-offset:.3em}
 .mn-fan .is-now,.mn-springs .is-now{color:var(--soon)}
+.mn-fan .is-now b,.mn-springs .is-now b{text-decoration:underline;text-decoration-thickness:3px;text-underline-offset:.3em}
 
 /* ---------- お金の出どころ ---------- */
 .mn-springs{display:grid;grid-template-columns:66% minmax(0,1fr);max-width:1440px;margin:28px auto 0}
@@ -276,7 +277,7 @@
 /* 色を強制する表示：太さと下線で分ける。紙：行の途中でページを変えない */
 @media (forced-colors:active){
   .mn-bar{background:CanvasText}
-  .mn-units [aria-pressed="true"],.mn-fan .is-now b,.mn-springs .is-now b{text-decoration:underline;text-decoration-thickness:3px}
+  .mn-units [aria-pressed="true"]{text-decoration:underline;text-decoration-thickness:3px}
 }
 @media print{
   .mn-units,.mn-acts,.mn-rows .mn-w,.mn-pl .btn{display:none}

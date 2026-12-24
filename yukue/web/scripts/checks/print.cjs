@@ -35,6 +35,8 @@ function dye() {
     n++;
     return [(n & 63) * 4 + 1, ((n >> 6) & 63) * 4 + 2, ((n >> 12) & 63) * 4 + 3].join();
   };
+  // 切り取って見えなくした見出し（読み上げだけのもの）。紙で読めないので、色は付けない
+  const clipped = e => !!e.closest('.sr') || [e, e.parentElement, e.closest('thead,h1,h2,h3')].some(x => x && getComputedStyle(x).clipPath === 'inset(50%)');
   const shown = e => e.getClientRects().length > 0 && getComputedStyle(e).visibility !== 'hidden' && parseFloat(getComputedStyle(e).opacity) > 0;
   const undo = [];
   const set = (el, prop, v) => {
@@ -44,7 +46,7 @@ function dye() {
   const order = [];
   const colorOf = new Map();
   for (const el of document.body.querySelectorAll('*')) {
-    if (!shown(el) || el.closest('.sr') || el.matches('option')) continue;
+    if (!shown(el) || clipped(el) || el.matches('option')) continue;
     const svg = el instanceof SVGElement;
     const own = [...el.childNodes].some(x => x.nodeType === 3 && x.textContent.trim());
     if (svg ? !el.closest('svg.ic,.brand') && el.matches('path,line,circle') && getComputedStyle(el).stroke !== 'none' : own) {
@@ -63,11 +65,13 @@ function dye() {
   const rows = [...document.querySelectorAll('main :is(li,tr,dl > div,.life,figure)')].filter(e => shown(e) && (e.matches(rowsIn) || !e.querySelector('li,tr,article'))).map(e => ({ name: `${kind(e)}「${say(e)}」`, ink: [e, ...e.querySelectorAll('*')].filter(x => !(x instanceof SVGElement)).map(x => colorOf.get(x)).filter(Boolean) })).filter(r => r.ink.length);
   // 行のうしろを、上から下まで流れつづける線（使いみちへ曲がる線・池のふち・法案の段・締切の列）は、紙より長いので、次の紙へつづいてよい
   const drawings = [...document.querySelectorAll('main svg:not(.ic)')].filter(e => shown(e) && !e.matches('.fl-bend') && !e.closest('.fl-pond,.f2-n,.f2-fall')).map(e => ({ name: kind(e), ink: inside(e) })).filter(d => d.ink.length > 1);
-  const heads = [...document.querySelectorAll('main :is(h1,h2,h3)')].filter(e => shown(e) && !e.closest('.sr') && inside(e).length).map(e => {
+  const heads = [...document.querySelectorAll('main :is(h1,h2,h3)')].filter(e => shown(e) && inside(e).length).map(e => {
     const mine = inside(e);
     return { name: `${kind(e)}「${say(e)}」`, ink: mine, after: order.slice(order.indexOf(mine.at(-1)) + 1, order.indexOf(mine.at(-1)) + 4) };
   });
-  return { rows, drawings, heads, words: [...colorOf].filter(([e]) => !(e instanceof SVGElement)).map(([, c]) => c) };
+  // 画面では、えらぶボタンの名前が代わりになる見出しは、狭い幅でかくしてある。紙にはボタンが無いので、見出しが要る
+  const unnamed = [...document.querySelectorAll('main :is(h1,h2,h3)')].filter(e => shown(e) && clipped(e) && !e.closest('.sr')).map(e => `${kind(e)}「${say(e)}」`);
+  return { rows, drawings, heads, unnamed, words: [...colorOf].filter(([e]) => !(e instanceof SVGElement)).map(([, c]) => c) };
 }
 
 /** 紙の形にした画面で（page.evaluate に渡す）：刷らないもの・留めたもの・番地の無いリンク */
@@ -150,9 +154,15 @@ async function onSheets(page, at) {
     window.dispatchEvent(new Event('beforeprint'));
     requestAnimationFrame(() => requestAnimationFrame(r));
   }));
-  const { rows, drawings, heads, words } = await page.evaluate(dye);
+  // 紙の幅で出ない所（広い窓だけの図）に色を付けないように、窓を紙の幅にしてから。ページのプログラムには知らせない（holdStill）
+  const size = page.viewportSize();
+  await page.evaluate(() => (window.__paper = true));
+  await page.setViewportSize(PAPER);
+  const { rows, drawings, heads, unnamed, words } = await page.evaluate(dye);
   const sheets = inkOf(await page.pdf({ format: 'A4', preferCSSPageSize: false, margin: { top: '12mm', right: '12mm', bottom: '12mm', left: '12mm' } }));
   await page.evaluate(() => window.__undye());
+  await page.setViewportSize(size);
+  await page.evaluate(() => (window.__paper = false));
   await page.emulateMedia({ media: null });
   await page.evaluate(() => window.dispatchEvent(new Event('afterprint')));
   const where = ink => [...new Set(ink.flatMap(c => sheets.flatMap((s, i) => (s.text.has(c) || s.line.has(c) ? [i] : []))))].sort((a, b) => a - b);
@@ -161,7 +171,12 @@ async function onSheets(page, at) {
   check(at, '印刷：A4 に刷れて、1枚目から中身があり、白いままの紙が出ない', sheets.length >= 1 && full.every(n => n > 0), { pages: sheets.length, words: full });
   const gone = words.filter(c => !sheets.some(s => s.text.has(c))).length;
   check(at, '印刷：本文の字は、どれかの紙に出ている', words.length > 3 && gone <= words.length * 0.02, { words: words.length, gone });
-  const cut = rows.filter(r => where(r.ink).length > 1).map(r => `${r.name} ${where(r.ink).map(i => i + 1).join('と')}枚目`);
+  // 紙1枚より長い行は、紙のいちばん上から始めて、つづきを次の紙へ送るほかない
+  const above = r => {
+    const [first] = where(r.ink);
+    return words.slice(0, words.indexOf(r.ink[0])).some(c => sheets[first].text.has(c));
+  };
+  const cut = rows.filter(r => where(r.ink).length > 1 && above(r)).map(r => `${r.name} ${where(r.ink).map(i => i + 1).join('と')}枚目`);
   check(at, '印刷：行・表の行は、紙の境目で切れない', cut.length === 0, { rows: rows.length, n: cut.length, cut: cut.slice(0, 6) });
   const torn = drawings.filter(d => where(d.ink).length > 1).map(d => `${d.name} ${where(d.ink).map(i => i + 1).join('と')}枚目`);
   check(at, '印刷：図は、紙の境目で切れない', torn.length === 0, { drawings: drawings.length, torn });
@@ -169,6 +184,7 @@ async function onSheets(page, at) {
     const next = where(h.after);
     return next.length && !next.includes(where(h.ink).at(-1));
   }).map(h => h.name);
+  check(at, '印刷：まとまりの名前（見出し）が、紙でも読める', unnamed.length === 0, unnamed);
   check(at, '印刷：見出しだけが、紙の下に残らない', alone.length === 0, { heads: heads.length, alone });
 }
 
