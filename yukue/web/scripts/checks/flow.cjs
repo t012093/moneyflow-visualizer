@@ -192,7 +192,7 @@ async function walk(v) {
     await pressUnit(page, unit);
     const got = await everyAmount(unit);
     check(where, `金額の見かた：「${word}」で、図の財源・使いみち・真ん中の合計と、表の金額が、どれも変わる`, got.river && got.table && strip(await text(`#v-flow .mn-units [data-v="${unit}"]`)) === word, got);
-    check(where, `金額の見かた：「${word}」の数え方の説明${unit === 'cho' ? 'は出さない' : 'が、図のそばに出る'}`, unit === 'cho' ? !/総人口|割った|1万円のうち/.test(await text('#v-flow .mn-cap')) : (await text('#v-flow .mn-cap')).includes(unit === 'pc' ? '1人あたり' : '1万円'), await text('#v-flow .mn-cap'));
+    check(where, `金額の見かた：「${word}」の数え方の説明（兆円は、数字だけの出どころの単位）が、図のそばに出る`, unit === 'cho' ? (await text('#v-flow .mn-cap')).includes('単位は兆円です。') && !/総人口|割った|1万円のうち/.test(await text('#v-flow .mn-cap')) : (await text('#v-flow .mn-cap')).includes(unit === 'pc' ? '1人あたり' : '1万円'), await text('#v-flow .mn-cap'));
     // 真ん中の合計は、池の中におさまり、となりの文字に重ならない
     const total = await page.evaluate(() => {
       const box = el => el.getBoundingClientRect();

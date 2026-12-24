@@ -63,7 +63,7 @@ export function Caption({ lines, whole = false, children }: { lines: LineCount; 
         <Ja text={`${fy.label}（${fy.west}）${fy.kind}　`} />
         {children}
       </p>
-      {unit !== 'cho' && (
+      {(unit !== 'cho' || whole) && (
         <p>
           <UnitNote unit={unit} />
         </p>
