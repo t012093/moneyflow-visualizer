@@ -447,10 +447,47 @@ describe('かんたん応答（手元の規則で答える）', () => {
     expect(ask('NPOが使える助成は？').action?.run).toEqual({ kind: 'programs', aud: 'npo' });
     const one = ask('「児童手当」の対象になる条件を教えて');
     expect(one.text).toContain('児童手当は、');
-    expect(one.action?.run).toEqual({ kind: 'programs', aud: 'family' });
+    expect(one.action).toEqual({ label: 'この制度を開く', run: { kind: 'program', id: 'jidou' } });
     const apply = ask('「児童手当」の申請で気をつけることは？');
     expect(apply.text).toContain('児童手当の提出先は、市区町村です。');
     expect(apply.action).toEqual({ label: '申請の準備を開く', run: { kind: 'apply', id: 'jidou' } });
+  });
+
+  it('制度の答え：だれが対象の何か・金額・担当・状態を1行ずつ。条件を聞かれたら、開いた中と同じ条件の行も。読んでいる制度や申請の準備の画面からは、動かさない', () => {
+    const p = program({
+      id: 'hojo', name: 'テスト用の補助金', kind: '補助金', aud: ['biz'], who: '設備を入れる会社（NPO法人なども対象）', amt: '上限50万円', amtNote: '補助率は2分の1', by: '中小企業庁',
+      criteria: ['中小企業であること', '計画を作ること'], confirm: ['計画を出せるか', 'NPO法人なら、収益事業をしているか']
+    });
+    const two = [program({ id: 'a1', name: '持続化補助金（一般型）', criteria: ['A'] }), program({ id: 'a2', name: '持続化補助金（創業型）', criteria: ['B'] })];
+    const model = makeModel({ programs: [p, ...two] });
+    let hash = 'home';
+    const store = new AppStore(model, { readHash: () => hash, writeHash: v => void (hash = v), isOverlay: () => false, now: () => new Date('2026-12-03T03:00:00Z') });
+    const ask = (q: string): ChatReply => localAnswer(q, { model, state: store.getState(), screen: '', today: '2026-12-03' });
+    const head = `テスト用の補助金は、設備を入れる会社が対象の補助金です（NPO法人なども対象）。\n・金額：上限50万円。補助率は2分の1。\n・担当：中小企業庁\n・いまの状態：${p.statusText}。\n`;
+    const conds = '公式ページに書かれている条件：\n・中小企業であること\n・計画を作ること\n自分で確かめること：\n・計画を出せるか\n';
+    const note = '金額と条件は、公式ページで確かめた日の内容です。申請の前に、公式ページで最新の条件を確かめてください。';
+    const open = { label: 'この制度を開く', run: { kind: 'program', id: 'hojo' } };
+    expect(ask('テスト用の補助金について教えて').text).toBe(head + note);
+    // 条件・対象（行の「条件をAIに確認」の聞き方も）
+    for (const q of ['「テスト用の補助金」の対象になる条件を教えて', 'テスト用の補助金の条件は？', '「テスト用の補助金」の申請の条件は？']) {
+      expect(ask(q).text, q).toBe(`${head}${conds}・NPO法人なら、収益事業をしているか\n${note}`);
+      expect(ask(q).action, q).toEqual(open);
+    }
+    // 設定があれば、その人に出すものだけ（制度を開いた中と同じ）
+    store.setProfileField('kind', 'biz');
+    expect(ask('テスト用の補助金の条件は？').text).toBe(head + conds + note);
+    // その制度を開いているとき・申請の準備の画面にいるときは、ボタンだけ（画面は動かさない）
+    runViewAction(store, { kind: 'program', id: 'hojo' });
+    expect(hash).toBe('find/hojo');
+    expect(ask('テスト用の補助金の条件は？')).toMatchObject({ actions: [open] });
+    expect(ask('テスト用の補助金の条件は？').action).toBeUndefined();
+    store.go('apply', { applyId: 'hojo', arg: 'hojo' });
+    expect(ask('テスト用の補助金の条件は？').action).toBeUndefined();
+    // いくつかの制度に当たって条件を聞かれたら、それぞれの制度を開くボタン
+    const both = ask('持続化補助金の条件は？');
+    expect(both.text).toContain('条件は制度ごとにちがいます。下のボタンで開く制度の「公式ページに書かれている条件」で見られます。');
+    expect(both.action).toBeUndefined();
+    expect(both.actions).toEqual(two.map(x => ({ label: `${x.name}を開く`, run: { kind: 'program', id: x.id } })));
   });
 
   it('制度の答え：締切や、先に済ませる手順の期限を過ぎたら「受付中」と言わない（「制度をさがす」の行と同じことば）', () => {
@@ -475,22 +512,22 @@ describe('かんたん応答（手元の規則で答える）', () => {
     // 一覧の行：画面と同じ状態のことばと、ウォッチの締切の札と同じ言い方の期限（手順の期限がまだなら、それを先に）
     expect(ask('中小企業が申請できる補助金は？', '2026-12-03').text).toContain('・テスト用の補助金：上限50万円（受付中・書類の発行依頼は12月4日（金）まで（あと1日）。申請の締切は12月15日（火）17時です）\n');
     expect(ask('中小企業が申請できる補助金は？', '2026-12-04').text).toContain('・テスト用の補助金：上限50万円（受付中・書類の発行依頼は、きょう12月4日（金）まで。申請の締切は12月15日（火）17時です）\n');
-    expect(ask('「テスト用の補助金」について教えて', '2026-12-03').text).toContain('担当は中小企業庁、いまの状態は「受付中 ・ 2026年12月15日 17時まで」です。書類の発行依頼は12月4日（金）まで（あと1日）です。\n');
-    expect(ask('「テスト用の補助金」について教えて', '2026-12-04').text).toContain('担当は中小企業庁、いまの状態は「受付中 ・ 2026年12月15日 17時まで」です。書類の発行依頼は、きょう12月4日（金）までです。\n');
+    expect(ask('「テスト用の補助金」について教えて', '2026-12-03').text).toContain('・担当：中小企業庁\n・いまの状態：受付中 ・ 2026年12月15日 17時まで。書類の発行依頼は12月4日（金）まで（あと1日）です。\n');
+    expect(ask('「テスト用の補助金」について教えて', '2026-12-04').text).toContain('・担当：中小企業庁\n・いまの状態：受付中 ・ 2026年12月15日 17時まで。書類の発行依頼は、きょう12月4日（金）までです。\n');
     expect(ask('「テスト用の補助金」の申請で気をつけることは？', '2026-12-04').text).toMatch(/^書類の発行依頼は、きょう12月4日（金）までです。\nテスト用の補助金の提出先は、電子申請です。/);
     // 手順の期限を過ぎた：済ませた人だけ
     const cut = ask('中小企業が申請できる補助金は？', '2026-12-05').text;
     expect(cut).toContain('・テスト用の補助金：上限50万円（依頼済みの人だけ）');
     expect(cut).not.toContain('受付中');
     const one = ask('「テスト用の補助金」について教えて', '2026-12-05').text;
-    expect(one).toContain('担当は中小企業庁です。書類の発行依頼は12月4日（金）で締め切られました。すでに依頼した人だけが、12月15日（火）17時まで申請できます。');
+    expect(one).toContain('・担当：中小企業庁\n・いまの状態：書類の発行依頼は12月4日（金）で締め切られました。すでに依頼した人だけが、12月15日（火）17時まで申請できます。');
     expect(one).not.toContain('受付中');
     expect(ask('「テスト用の補助金」の申請で気をつけることは？', '2026-12-05').text).toMatch(/^書類の発行依頼は12月4日（金）で締め切られました。すでに依頼した人だけが、12月15日（火）17時まで申請できます。\nテスト用の補助金の提出先は、電子申請です。/);
     // 締切を過ぎた
     const past = ask('中小企業が申請できる補助金は？', '2026-12-16').text;
     expect(past).toContain('・テスト用の補助金：上限50万円（締切を過ぎました）');
     expect(past).not.toContain('受付中');
-    expect(ask('「テスト用の補助金」について教えて', '2026-12-16').text).toContain('担当は中小企業庁です。締切の12月15日（火）17時を過ぎました。次の受付は、公式ページで確かめてください。');
+    expect(ask('「テスト用の補助金」について教えて', '2026-12-16').text).toContain('・担当：中小企業庁\n・いまの状態：締切の12月15日（火）17時を過ぎました。次の受付は、公式ページで確かめてください。');
     expect(ask('「テスト用の補助金」の申請で気をつけることは？', '2026-12-16').text).toMatch(/^締切の12月15日（火）17時を過ぎました。次の受付は、公式ページで確かめてください。\nテスト用の補助金の提出先/);
   });
 
@@ -515,7 +552,7 @@ describe('かんたん応答（手元の規則で答える）', () => {
     };
     // 受付中・先の手順の期限を過ぎた（依頼済みの人は申請できる。画面のボタンも「申請の準備をする（依頼済みの人）」）：申請の準備を開く
     for (const today of ['2026-12-03', '2026-12-05', '2026-12-15']) expect(ask(base, today).action, today).toEqual({ label: '申請の準備を開く', run: { kind: 'apply', id: 'hojo' } });
-    // 締切を過ぎた・データの状態が「受付終了」：申請の準備を開かず、制度の一覧と、次の回を確かめる公式ページ
+    // 締切を過ぎた・データの状態が「受付終了」：申請の準備を開かず、その制度と、次の回を確かめる公式ページ
     const cases: [typeof base, string][] = [
       [base, '2026-12-16'],
       [ended, '2026-12-17']
@@ -523,7 +560,7 @@ describe('かんたん応答（手元の規則で答える）', () => {
     for (const [p, today] of cases) {
       const a = ask(p, today);
       expect(a.text, today).toMatch(/^(締切の12月15日（火）17時を過ぎました。|第1回の受付は2026年12月15日 17時に終わりました)/);
-      expect(a.action, today).toEqual({ label: '制度をさがす を表示', run: { kind: 'programs', aud: 'biz' } });
+      expect(a.action, today).toEqual({ label: 'この制度を開く', run: { kind: 'program', id: 'hojo' } });
       expect(a.actions, today).toBeUndefined();
       expect(a.sources, today).toEqual([{ name: 'テスト用の補助金', url: 'https://example.go.jp/hojo/' }]);
     }
@@ -556,7 +593,7 @@ describe('かんたん応答（手元の規則で答える）', () => {
       );
       expect(days(list)).toBe(1);
       const one = ask('「小規模事業者持続化補助金（一般型 通常枠）第20回」について教えて', today);
-      expect(one).toContain(`いまの状態は「${jizoku.statusText}」です。\n`);
+      expect(one).toContain(`・いまの状態：${jizoku.statusText}。\n`);
       expect(days(one)).toBe(1);
     }
     // 申請の答えは受付の文を出さないので、手順の期限を先に言う
@@ -1391,7 +1428,7 @@ describe('かんたん応答：制度の受付（「制度をさがす」と同�
     });
   });
 
-  it('制度に使っている国のお金を聞かれたら（「児童手当の予算は？」）、制度の説明で答えず、制度の名前でさがすボタンを先に、制度の一覧を2つめに', () => {
+  it('制度に使っている国のお金を聞かれたら（「児童手当の予算は？」）、制度の説明で答えず、制度の名前でさがすボタンを先に、その制度を開くボタンを2つめに', () => {
     const { ask } = setup();
     for (const q of ['児童手当の予算は？', '児童手当にいくら使っている？', '児童手当への支出は？', '児童手当にどれくらいかけている？', '児童手当に使われているお金は？']) {
       const a = ask(q);
@@ -1399,7 +1436,7 @@ describe('かんたん応答：制度の受付（「制度をさがす」と同�
       expect(a.action, q).toBeUndefined();
       expect(a.actions?.map(x => x.run), q).toEqual([
         { kind: 'search', query: '児童手当' },
-        { kind: 'programs', aud: 'family' }
+        { kind: 'program', id: 'jidou' }
       ]);
     }
     // もらえる額・使い方・対象を聞くのは、制度の答え（前の回と同じ）
@@ -1407,7 +1444,7 @@ describe('かんたん応答：制度の受付（「制度をさがす」と同�
     for (const q of ['児童手当はいくら？', '児童手当はいくら出る？', '児童手当はいくら出ますか？', '児童手当はいくら払われる？', '児童手当はいくら払ってもらえる？', '児童手当は何に使う？', '児童手当の対象になる費用は？', '児童手当は何に使われている？', '児童手当はなにに使われている？']) {
       const a = ask(q);
       expect(a.text, q).toMatch(/^児童手当は、/);
-      expect(a.action?.run, q).toEqual({ kind: 'programs', aud: 'family' });
+      expect(a.action?.run, q).toEqual({ kind: 'program', id: 'jidou' });
     }
   });
 
@@ -1416,7 +1453,7 @@ describe('かんたん応答：制度の受付（「制度をさがす」と同�
     const model = makeModel({ programs: [...ps, program({ id: 'shussan', name: '出産育児一時金', kind: '給付', aud: ['family'], amt: '1児につき50万円' })] });
     const st = new AppStore(model, env).getState();
     const ask = (q: string) => localAnswer(q, { model, state: st, screen: screenLabel(model, st), today: TODAY }, () => true);
-    expect(ask('出産育児一時金はいくら出ますか？').text).toMatch(/^出産育児一時金は、.*1児につき50万円/);
+    expect(ask('出産育児一時金はいくら出ますか？').text).toMatch(/^出産育児一時金は、[^]*・金額：1児につき50万円/);
     for (const q of ['持続化補助金を使って広告を出したい', '持続化補助金を使ったことがない', '持続化補助金を使った会社は？', '持続化補助金の対象になる費用は？']) {
       const a = ask(q);
       expect(a.text, q).toMatch(/^持続化補助金（テスト）は、/);

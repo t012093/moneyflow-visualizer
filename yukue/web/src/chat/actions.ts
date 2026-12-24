@@ -38,6 +38,9 @@ export function runViewAction(store: AppStore, action: ViewAction): void {
       if (action.aud === 'jgrants') store.showJGrantList();
       else store.showPrograms(action.aud, !!action.matched);
       break;
+    case 'program':
+      store.showProgram(action.id);
+      break;
     case 'view':
       store.go(action.view);
       break;
@@ -184,6 +187,7 @@ const DEFAULT_LABEL: Record<ViewAction['kind'], string> = {
   updates: '政策の動きを開く',
   update: 'この動きを開く',
   programs: '制度をさがす を開く',
+  program: 'この制度を開く',
   view: '画面を開く',
   apply: '申請の準備を開く',
   watch: 'ウォッチを開く',

@@ -464,7 +464,7 @@ describe('かんたん応答：規則の知らない話題のことば（実際�
    * 申請で気をつけることの答え（ボタンが申請の準備）は、あとの回で、申請の準備の画面の段階にそろえた（lib/apply.ts の applySteps：
    * そろえるものの一覧がない制度に「次のとおりです」と言わず、下書きのひな形がある制度だけ、申請の準備で下書きまで手伝うと言う。
    * 受付が終わった回には、下書きを言わない）。前の回の答えの、そろえるものの行だけを、その決まりで書きかえたもの（ほかの文・ボタンは前の回のまま）。
-   * 受付が終わった回のボタンも、あとの回で制度の行のボタンにそろえた（申請の準備をすすめず、制度をさがす と公式ページ。制度について聞かれたときの答えと同じ）
+   * 受付が終わった回のボタンも、あとの回で制度の行のボタンにそろえた（申請の準備をすすめず、その制度を開くボタンと公式ページ。制度について聞かれたときの答えと同じ）
    */
   const applyNow = (b: ChatReply): ChatReply => {
     const run = b.action?.run;
@@ -480,7 +480,7 @@ describe('かんたん応答：規則の知らない話題のことば（実際�
     const text = b.text.replace(`${list}${end}`, `${lines}${end}`);
     if (!over) return { ...b, text };
     expect(b.action, p.id).toEqual({ label: '申請の準備を開く', run: { kind: 'apply', id: p.id } });
-    return { text, action: { label: '制度をさがす を表示', run: { kind: 'programs', aud: p.aud[0] ?? 'all' } }, sources: isHttps(p.link.url) ? [{ name: p.name, url: p.link.url }] : undefined };
+    return { text, action: { label: 'この制度を開く', run: { kind: 'program', id: p.id } }, sources: isHttps(p.link.url) ? [{ name: p.name, url: p.link.url }] : undefined };
   };
 
   /**
@@ -502,6 +502,47 @@ describe('かんたん応答：規則の知らない話題のことば（実際�
     const at = (url: string): number => tops.findIndex(t => t.update.links.some(l => l.url === url));
     const links = b.sources;
     return { ...b, sources: links.map(l => ({ ...l, name: links.some(o => o.name === l.name && at(o.url) !== at(l.url)) ? `${l.name}（${at(l.url) + 1}件目）` : l.name })) };
+  };
+
+  /**
+   * 制度の答えは、あとの回で、1つの文につめずに「だれが対象の何か」と金額・担当・いまの状態の行に分けた（中身は前の回の文と同じ）。
+   * 条件や対象を聞いていれば、制度を開いた中と同じ条件の行も並べる。ボタンは、立場で絞った一覧ではなく、その制度を開く
+   */
+  const programNow = (q: string, b: ChatReply): ChatReply => {
+    const END = '\n金額と条件は、公式ページで確かめた日の内容です。';
+    const NOTE_NOW = `${END}申請の前に、公式ページで最新の条件を確かめてください。`;
+    const open = (p: { id: string }) => ({ action: { label: 'この制度を開く', run: { kind: 'program' as const, id: p.id } } });
+    const states = `${END}申請の前に、担当省庁のページで最新の条件を確認してください。`;
+    if (b.text.endsWith(states)) {
+      const lines = b.text.slice(0, -states.length).split('\n');
+      const only = lines.length === 1 ? model.programs.find(p => lines[0]!.startsWith(`・${p.name}：`)) : undefined;
+      if (only || !/条件|対象|要件/.test(q)) return { ...b, text: `${lines.join('\n')}${NOTE_NOW}`, ...(only ? open(only) : {}) };
+      // いくつかの制度の条件を聞いているときは、それぞれの制度を開くボタン
+      const ps = lines.map(l => model.programs.find(p => l.startsWith(`・${p.name}：`))!);
+      return {
+        text: `${lines.join('\n')}\n条件は制度ごとにちがいます。下のボタンで開く制度の「公式ページに書かれている条件」で見られます。${NOTE_NOW}`,
+        actions: ps.map(p => ({ label: `${p.name}を開く`, run: { kind: 'program', id: p.id } })),
+        sources: b.sources
+      };
+    }
+    const p = model.programs.find(x => b.text.startsWith(`${x.name}は、${x.who}が対象の${x.kind}です。金額の目安は${x.amt}（${x.amtNote}）、担当は${x.by}`));
+    const one = `${END}くわしい条件は担当省庁のページで確認してください。`;
+    if (!p || !b.text.endsWith(one)) return b;
+    const state = b.text.slice(b.text.indexOf(`、担当は${p.by}`) + `、担当は${p.by}`.length, -one.length);
+    const quoted = `、いまの状態は「${p.statusText}」です。`;
+    const now = state.startsWith(quoted) ? `${p.statusText}。${state.slice(quoted.length)}` : state.replace(/^です。/, '');
+    const cond = /条件|対象|要件|資格[はがに]/.test(q);
+    const list = (head: string, items: readonly string[] = []) => (cond && items.length ? `\n${head}：${items.map(x => `\n・${x}`).join('')}` : '');
+    const tail = p.who.endsWith('）') ? p.who.lastIndexOf('（') : p.who.length;
+    return {
+      ...b,
+      text:
+        `${p.name}は、${p.who.slice(0, tail)}が対象の${p.kind}です${p.who.slice(tail)}。\n・金額：${p.amt}。${p.amtNote.replace(/。$/, '')}。\n・担当：${p.by}\n・いまの状態：${now}` +
+        list('公式ページに書かれている条件', p.criteria) +
+        list('自分で確かめること', p.confirm) +
+        NOTE_NOW,
+      ...open(p)
+    };
   };
 
   const TAX_ONLY = new Map([
@@ -532,7 +573,7 @@ describe('かんたん応答：規則の知らない話題のことば（実際�
       const b = before(q);
       const ok = /^[^\n]+が使えそうな制度は\d+件です/.test(b.text)
         ? /^[^\n]+が対象の制度は\d+件です/.test(a.text) && same({ text: '', action: a.action, actions: a.actions }, { text: '', action: b.action, actions: b.actions })
-        : same(a, lawsNow(pageNow(applyNow(b))));
+        : same(a, programNow(q, lawsNow(pageNow(applyNow(b)))));
       if (!ok) differ.push(`${q} → ${a.text.split('\n')[0]}（前の回：${b.text.split('\n')[0]}）`);
     }
     expect(differ).toEqual([]);

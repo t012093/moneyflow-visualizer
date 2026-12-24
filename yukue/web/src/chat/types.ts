@@ -25,6 +25,8 @@ export type ViewAction =
   | { kind: 'update'; id: string }
   /** 制度をさがす を、立場で絞り込む。matched なら「あなたに合う制度」 */
   | { kind: 'programs'; aud: string; matched?: boolean }
+  /** 制度を1つ、「制度をさがす」の一覧の中で開く（#find/制度）。手元の答えだけが使う（サーバーからは届かない） */
+  | { kind: 'program'; id: string }
   /** 画面を切り替えるだけ */
   | { kind: 'view'; view: ViewId }
   /** 申請の準備の画面を開く（申請の記録は作らない） */
