@@ -47,13 +47,13 @@ async function walk(v) {
   check(where, 'すべての制度：受付のようす（締切がある・通年・依頼済みの人だけ・終わった）で分け、組の中は締切の近い順', rows.every(r => r.group === allOf(progOf(r.id))) && inOrder(rows, data.programs), rows.map(r => `${r.group}:${r.id}`));
   check(where, '設定がないときは「あなたに合う制度」を出さない', (await mode('合う制度').count()) === 0 && (await count('#v-find .fd-modes button')) === 2, undefined);
   check(where, '設定がないときは、段階の印を出さない', (await count('#v-find .fd-lv')) === 0, undefined);
-  await page.click('#v-find .chips[aria-label="立場"] button:has-text("NPO・団体")');
+  await page.click('#v-find .fd-aud button:has-text("NPO・団体")');
   await openAllRows(page);
   rows = await readRows(page);
   const npo = data.programs.filter(p => p.aud.includes('npo')).map(p => p.id);
   check(where, '立場で絞る', JSON.stringify(rows.map(r => r.id).sort()) === JSON.stringify([...npo].sort()) && sum(await sectionCounts(page)) === npo.length, rows.map(r => r.id));
   check(where, '立場で絞ると、いまの件数を読み上げる', (await text('#v-find .k-band [role="status"]')) === `NPO・団体の制度は、${npo.length}件。`, await text('#v-find .k-band [role="status"]'));
-  await page.click('#v-find .chips[aria-label="立場"] button:has-text("すべて")');
+  await page.click('#v-find .fd-aud button:has-text("すべて")');
   check(where, '制度をさがす：「サンプル」「見本」と書かない', !/サンプル|見本/.test(await text('#v-find')), undefined);
 
   /* ---- 例でためす：子育て中の会社員 ---- */

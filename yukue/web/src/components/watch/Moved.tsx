@@ -3,6 +3,7 @@
  * はじめは3件。残りは「ほかのN件も見る」で（紙には全部）。並びは lib/watch.ts の orderChanges
  */
 import { useRef } from 'react';
+import { aiMarked } from '../../lib/aiMark.ts';
 import { eventDateLabel } from '../../lib/dates.ts';
 import { CHANGE_LABEL, type WatchChange } from '../../lib/watch.ts';
 import { useApp, useUi } from '../../state/context.ts';
@@ -40,6 +41,8 @@ function ChangeRow({ c, rest }: { c: WatchChange; rest: boolean }) {
         <button className="k-go" type="button" onClick={() => store.showWatch(c.target)}>
           <span className="sr">{`${CHANGE_LABEL[c.kind]}：`}</span>
           {c.ai?.first ? <AiAfter text={c.text} ai={c.ai.first} /> : <Ja text={c.text} title />}
+          {/* 同じ日に同じことが起きた案件が2つあっても、ボタンの名前だけで分かるように */}
+          <span className="sr">{`、${aiMarked(c.of, c.ai?.second)}`}</span>
           <Ic name="chev" />
         </button>
       }

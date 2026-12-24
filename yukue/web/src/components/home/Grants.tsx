@@ -128,6 +128,8 @@ function Column({ g, byId }: { g: FallGroup; byId: ReadonlyMap<string, JGrant> }
   // 1件だけをたたまない
   const shown = open || all.length <= 3 ? all : all.slice(0, 2);
   const rest = all.length - shown.length;
+  // どの日の補助金かを、読み上げの名前で言う（法案の「ほかN件を見る」や、ほかの日の列と、数が同じことがある）
+  const which = <span className="sr">{`：締切が${g.dates.join(g.joint)}の補助金`}</span>;
   const showAll = (): void => {
     setHome({ columns: [...opened, g.key] });
     requestAnimationFrame(() => focusAdded(list.current?.children[shown.length], rest, false));
@@ -143,10 +145,12 @@ function Column({ g, byId }: { g: FallGroup; byId: ReadonlyMap<string, JGrant> }
         (all.length > OPEN_MAX ? (
           <button className="lnk" type="button" onClick={() => store.setFindMode('jgrants')}>
             {`ほか${rest}件は一覧で見る`}
+            {which}
           </button>
         ) : (
           <button className="lnk" type="button" onClick={showAll}>
             {`ほか${rest}件を見る`}
+            {which}
           </button>
         ))}
     </>

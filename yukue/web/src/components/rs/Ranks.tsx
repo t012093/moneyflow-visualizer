@@ -36,6 +36,7 @@ export function Ranks(props: { index: RsIndexFile; names: Map<string, string>; o
       <Rank
         id="pjRankM"
         title="府省ごと"
+        what="府省ごとの一覧"
         note="当初予算（一般会計と特別会計）です。府省の名前を押すと、その府省の事業を並べます。"
         side={
           <dl className="pj-figs pj-legend">
@@ -72,6 +73,7 @@ export function Ranks(props: { index: RsIndexFile; names: Map<string, string>; o
             ごと
           </>
         }
+        what="主要経費ごとの一覧"
         note="一般会計の当初予算です。線は、府省ごとと同じ目盛りです。区分の名前を押すと、その区分の事業を並べます。"
         items={cats}
         max={max}
@@ -81,7 +83,8 @@ export function Ranks(props: { index: RsIndexFile; names: Map<string, string>; o
   );
 }
 
-function Rank(props: { id: string; title: ReactNode; note: string; side?: ReactNode; items: readonly RankItem[]; max: number; onPick: (key: string) => void; className?: string }) {
+/** what は、読み上げの名前で、どちらの一覧のボタンかを言うことば */
+function Rank(props: { id: string; title: ReactNode; what: string; note: string; side?: ReactNode; items: readonly RankItem[]; max: number; onPick: (key: string) => void; className?: string }) {
   const [all, setAll] = useState(false);
   const { id, items, max } = props;
   const shown = all ? items : items.slice(0, RANK_TOP);
@@ -119,6 +122,7 @@ function Rank(props: { id: string; title: ReactNode; note: string; side?: ReactN
       {items.length > RANK_TOP && (
         <button className="lnk pj-all" type="button" aria-expanded={all} aria-controls={id} onClick={() => setAll(!all)}>
           {all ? '上位だけにする' : `すべて見る（${count(items.length)}）`}
+          <span className="sr">：{props.what}</span>
         </button>
       )}
     </Section>

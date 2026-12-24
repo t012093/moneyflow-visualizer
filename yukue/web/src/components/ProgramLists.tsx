@@ -137,7 +137,7 @@ export function AudPick() {
       <p className="fd-pick-l" aria-hidden="true">
         だれのための制度か
       </p>
-      <div className="chips fd-aud" role="group" aria-label="立場">
+      <div className="chips fd-aud" role="group" aria-label="だれのための制度か">
         {AUD_IDS.map(k => (
           <Chip key={k} value={k} pressed={st.aud === k} onClick={() => store.setAud(k)}>
             {AUD[k]}

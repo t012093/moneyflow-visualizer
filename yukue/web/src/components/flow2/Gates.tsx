@@ -179,6 +179,7 @@ export function Gates({ layout, chosen, onChoose, idOf, open, onOpen, children }
                   <div className="f2-row">
                     <button type="button" className="f2-restb" onClick={() => onOpen(g.gate, rest.map(b => b.bill.id))}>
                       <span className="lnk">ほか{rest.length}件を見る</span>
+                      <span className="sr">：{g.name}まで進んだ法案</span>
                       {stopped > 0 && <span>{stopped}件は、否決などで止まりました</span>}
                     </button>
                     <Branch bills={rest} pitch={narrow.pitch} chosen={chosen} />

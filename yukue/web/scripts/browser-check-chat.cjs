@@ -1025,7 +1025,7 @@ async function runOne(browser, c, size, scheme, where) {
        * 「あなたに合う制度」では null）が、そのボタンの指すものになるまで待ってから、見えているカードを読む（前の一覧のカードで決めない）。
        * 答えのはじめの行の数がカードの数と、答えの5件がはじめの5行と、同じ並び・同じ状態（設定で照合したカードは段階も）
        */
-      const pressedAud = () => page.locator('#v-find .chips[aria-label="立場"] button[aria-pressed="true"]').innerText().catch(() => '');
+      const pressedAud = () => page.locator('#v-find .fd-aud button[aria-pressed="true"]').innerText().catch(() => '');
       /** 開いている「あなたに合う制度」の、組の見出しの名前と数（対象外の見込みを除く） */
       const headCounts = async () => {
         const n = await sectionCounts(page);
@@ -1041,7 +1041,7 @@ async function runOne(browser, c, size, scheme, where) {
           .waitForFunction(
             ([m, au]) => {
               const pm = document.querySelector('#v-find .fd-modes button[aria-pressed="true"]');
-              const pa = document.querySelector('#v-find .chips[aria-label="立場"] button[aria-pressed="true"]');
+              const pa = document.querySelector('#v-find .fd-aud button[aria-pressed="true"]');
               return !!pm && pm.textContent.startsWith(m) && (au === null ? !pa : !!pa && pa.textContent.trim() === au) && !!document.querySelector('#v-find .fd-row');
             },
             [mode, aud],

@@ -122,13 +122,13 @@ async function openCalls(R, size) {
     await page.waitForTimeout(150);
   };
   const inner = async sel => (await page.locator(sel).first().innerText()).replace(/\s+/g, ' ').trim();
-  // 行の名前（h3。.row-t は前の形）と、その下の1行（行の部品 Row は .k-sub、ホームの池は h3 の次の p）の文（札の文字は除く）と、札ごとに、その行の始めから札までの文（札が、どの文字のすぐあとにあるか）
+  // 行の名前（h3。.row-t は前の形）と、その下の1行（行の部品 Row は .k-sub、ホームの池は h3 の次の p）の文（札の文字と、読み上げだけの字は除く）と、札ごとに、その行の始めから札までの文（札が、どの文字のすぐあとにあるか）
   const tagRows = sel =>
     page.locator(sel).evaluateAll(rs =>
       rs.map(r => {
         const plain = el => {
           const c = el.cloneNode(true);
-          for (const t of c.querySelectorAll('.up-ai')) t.remove();
+          for (const t of c.querySelectorAll('.up-ai, .sr')) t.remove();
           return c.textContent;
         };
         const before = [...r.querySelectorAll('.up-ai')].map(tag => {

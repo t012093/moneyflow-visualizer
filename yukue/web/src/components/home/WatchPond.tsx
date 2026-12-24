@@ -3,6 +3,7 @@
  * 何も置いていない人には、何ができるかと、始め方を
  */
 import { useMemo, type ReactNode } from 'react';
+import { aiMarked } from '../../lib/aiMark.ts';
 import { dayText } from '../../lib/dates.ts';
 import { rowAmt, watchedDue } from '../../lib/due.ts';
 import { homeWatch, pondDeadlines } from '../../lib/homeWatch.ts';
@@ -52,17 +53,18 @@ export function WatchPond() {
       key: `c:${c.key}`,
       soon: false,
       body: (
-        <PondGo when={c.undated ? '日付は未記録' : dayText(c.date, today)} onGo={() => store.showWatch(c.target)} sub={<AiAfter text={changeMeta(c.kind, c.of)} ai={c.ai?.second} />}>
+        <PondGo when={c.undated ? '日付は未記録' : dayText(c.date, today)} onGo={() => store.showWatch(c.target)} of={aiMarked(c.of, c.ai?.second)} sub={<AiAfter text={changeMeta(c.kind, c.of)} ai={c.ai?.second} />}>
           <AiAfter text={c.text} ai={c.ai?.first} />
         </PondGo>
       )
     })),
     ...due,
+    // of は「題 ・ 時期」。時期は、下の行が言う
     ...w.next.map(r => ({
       key: `n:${r.target}:${r.text}`,
       soon: false,
       body: (
-        <PondGo when="これから" onGo={() => store.showWatch(r.target)} sub={<AiAfter text={changeMeta(r.kind, r.of)} ai={r.ai?.second} />}>
+        <PondGo when="これから" onGo={() => store.showWatch(r.target)} of={aiMarked(r.of.split(' ・ ')[0]!, r.ai?.second)} sub={<AiAfter text={changeMeta(r.kind, r.of)} ai={r.ai?.second} />}>
           <AiAfter text={r.text} ai={r.ai?.first} />
         </PondGo>
       )
@@ -120,8 +122,8 @@ function lead(any: boolean, kind: 'changes' | 'deadlines' | null, rows: number, 
   return rows ? '次の節目です。前回から、変化はありません。' : '前回から、変化はありません。これからの締切や節目も、いまはありません。';
 }
 
-/** 押すとウォッチの画面の、その行へ行く行 */
-function PondGo({ when, onGo, sub, children }: { when: string; onGo: () => void; sub: ReactNode; children: ReactNode }) {
+/** 押すとウォッチの画面の、その行へ行く行。of は、どの案件・待ち受けのことか（同じ日に同じことが起きた案件が2つあっても、ボタンの名前だけで分かるように、読み上げ用に足す） */
+function PondGo({ when, onGo, of, sub, children }: { when: string; onGo: () => void; of: string; sub: ReactNode; children: ReactNode }) {
   return (
     <div className="hm-pr is-go">
       <p className="hm-pd is-day">{when}</p>
@@ -129,6 +131,7 @@ function PondGo({ when, onGo, sub, children }: { when: string; onGo: () => void;
         <h3>
           <button type="button" onClick={onGo}>
             <span className="hm-cl">{children}</span>
+            <span className="sr">：{of}</span>
           </button>
         </h3>
         <p>{sub}</p>

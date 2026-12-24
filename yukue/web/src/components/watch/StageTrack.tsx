@@ -3,10 +3,10 @@
  * 形の決まり（済み・記録なし・いま・進めている・止まった先・まだ）は、政策の動きの段階の線と同じ：components/UpdateBits.tsx の stepForm
  */
 import { Fragment } from 'react';
-import { AI_ARRANGED_TEXT, AI_MARK_TEXT } from '../../lib/aiMark.ts';
+import { AI_ARRANGED_TEXT, AI_MARK_TEXT, aiMarked } from '../../lib/aiMark.ts';
 import { eventDateLabel, trackDate } from '../../lib/dates.ts';
 import { NEXT_PAST, NEXT_UNDATED_SHORT, nextPassed } from '../../lib/matters.ts';
-import { eventAi, matterStage, stepLabel } from '../../lib/updates.ts';
+import { eventAi, matterAiTitle, matterStage, stepLabel } from '../../lib/updates.ts';
 import { BASIS } from '../../lib/watch.ts';
 import { useApp } from '../../state/context.ts';
 import type { Matter, MatterNext } from '../../types.ts';
@@ -26,7 +26,7 @@ function nextMark(next: MatterNext, step: string, late: boolean): string {
 }
 
 /**
- * 段階の線の、段階に進んだ日のボタンの、見えている日付（6.03）のうしろの読み上げ（「、「国会に提出」の段階に進んだ日（6月3日（水））の内容を見る」）。
+ * 段階の線の、段階に進んだ日のボタンの、見えている日付（6.03）のうしろの読み上げ（「、「国会に提出」の段階に進んだ日（6月3日（水））の内容を見る：〈案件の題〉」）。
  * 見えている字も名前に残す（声で操作する人は、見えている字で呼ぶ）。
  * 段階の名前は、かぎかっこに入れて「…の段階」と言う（名前が「国会に提出」のような句でも、「概算要求」のような名詞でも、同じ形で読める）
  */
@@ -55,6 +55,8 @@ export function StageTrack(props: { m: Matter; fresh: ReadonlySet<number>; today
   const nextAt = m.next && !st.stopped ? m.next.at : -1;
   const late = nextPassed(m, today);
   const open = m.open ?? [];
+  // ボタンの名前の終わりに、どの案件かを言う（ボタンからボタンへ移って聞く人には、一覧の名前は読まれない。同じ日に動いた案件が2つあると、同じ名前になる）
+  const title = aiMarked(m.title, matterAiTitle(m, model.upById));
   /** 出来事の日付のボタン（押す前に出る文は出来事の文。AIが書いた動きから作った文なら、これまでの経過の行の札と同じく、前に［AI要約］） */
   const dateButton = (idx: number, name: string, latest: boolean) => {
     const e = m.events[idx];
@@ -69,7 +71,7 @@ export function StageTrack(props: { m: Matter; fresh: ReadonlySet<number>; today
         {latest && <span className="tk-lt">最新 </span>}
         <time dateTime={e.date}>{trackDate(e.date, today)}</time>
         {fresh.has(idx) && <NewMark />}
-        <span className="sr">、{latest ? `いちばん新しい動き（${eventDateLabel(e.date, today)}）の内容を見る` : reachLabel(name, eventDateLabel(e.date, today))}</span>
+        <span className="sr">、{latest ? `いちばん新しい動き（${eventDateLabel(e.date, today)}）の内容を見る` : reachLabel(name, eventDateLabel(e.date, today))}：{title}</span>
       </button>
     );
   };
@@ -132,7 +134,7 @@ export function StageTrack(props: { m: Matter; fresh: ReadonlySet<number>; today
                       className={`qchip ${o.basis}`}
                       type="button"
                       title={`${o.q}：${BASIS[o.basis]}${ai ? AI_ARRANGED_TEXT : ''}`}
-                      aria-label={`まだ決まっていないこと：${o.q}（${BASIS[o.basis]}）${ai ? AI_ARRANGED_TEXT : ''}`}
+                      aria-label={`まだ決まっていないこと：${o.q}（${BASIS[o.basis]}）${ai ? AI_ARRANGED_TEXT : ''}：${title}`}
                       onClick={props.onOpen}
                     >
                       {o.s || o.q}

@@ -16,9 +16,18 @@ interface Props {
   onToggle: (u: UpdateItem, el: HTMLElement | null) => void;
 }
 
+/** 一覧の中に2つ以上ある題（同じ題の意見募集を、府省と e-Gov が別の日に出したとき、毎月同じ題で出る発表） */
+function sameTitles(days: Props['days']): ReadonlySet<string> {
+  const seen = new Set<string>();
+  const out = new Set<string>();
+  for (const g of days) for (const u of g.items) (seen.has(u.title) ? out : seen).add(u.title);
+  return out;
+}
+
 export function UpdateDays({ days, today, openId, pointedId, isWatched, onToggle }: Props) {
   /** 段階の点の読み方は、点のある最初の日に1回だけ */
   const first = days.findIndex(g => g.items.some(u => u.stage?.steps.length));
+  const same = sameTitles(days);
   // 節に id を付けない（「戻る」で同じ所を見せるための目印は、行に付ける：App.tsx の topAnchor）
   return days.map((g, i) => (
     <section className="k-sec is-stick up-day" key={g.date}>
@@ -34,7 +43,7 @@ export function UpdateDays({ days, today, openId, pointedId, isWatched, onToggle
         </div>
         <div className="k-b">
           {g.items.map(u => (
-            <UpdateRow key={u.id} u={u} open={openId === u.id} anchor={u.id !== pointedId} today={today} watched={isWatched(u.id)} onToggle={el => onToggle(u, el)} />
+            <UpdateRow key={u.id} u={u} open={openId === u.id} anchor={u.id !== pointedId} today={today} watched={isWatched(u.id)} same={same.has(u.title)} onToggle={el => onToggle(u, el)} />
           ))}
         </div>
       </div>
