@@ -824,11 +824,17 @@ async function track(R) {
         const noStart = c => '、。，．）」』】〕ー・…ぁぃぅぇぉっゃゅょゎァィゥェォッャュョヮヵヶ'.includes(c);
         /** 2つの四角のいちばん近いところの距離（重なっていれば0） */
         const gap = (a, b) => Math.hypot(Math.max(0, b.left - a.right, a.left - b.right), Math.max(0, b.top - a.bottom, a.top - b.bottom));
-        /** 文字の行ごとの四角 */
+        /** 文字の行ごとの四角（読み上げだけの字 .sr は、見えないので測らない） */
         const textRects = el => {
-          const g = document.createRange();
-          g.selectNodeContents(el);
-          return [...g.getClientRects()].filter(r => r.width > 0.5 && r.height > 0.5);
+          const out = [];
+          const tw = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+          for (let n = tw.nextNode(); n; n = tw.nextNode()) {
+            if (n.parentElement.closest('.sr')) continue;
+            const g = document.createRange();
+            g.selectNodeContents(n);
+            out.push(...g.getClientRects());
+          }
+          return out.filter(r => r.width > 0.5 && r.height > 0.5);
         };
         /** 句を折らずに並べた幅（同じ列の中に、同じ札の形で、折り返さずに置いて測る） */
         const phraseWidth = (el, li, phrase) => {
@@ -2526,8 +2532,9 @@ async function stages(R) {
           const wantR = w.reachedOn[i] ? [w.reachedOn[i]] : [];
           if (reached.join() !== wantR.join()) out.bad.push(`${at}：着いた日 ${reached.join() || 'なし'}（${wantR.join() || 'なし'}のはず）`);
           for (const b of li.querySelectorAll('.tk-b:not(.tk-new)')) {
-            const name = b.getAttribute('aria-label') || '';
-            if (!name.startsWith(`「${w.steps[i]}」の段階に進んだ日（`)) out.bad.push(`${at}：進んだ日の読み上げ「${name}」（「「${w.steps[i]}」の段階に進んだ日（…」のはず）`);
+            // 名前は、見えている日付から始まり、そのうしろに、段階の名前と日付のことば
+            const name = b.textContent.trim();
+            if (b.hasAttribute('aria-label') || !/^\d/.test(name) || !name.includes(`、「${w.steps[i]}」の段階に進んだ日（`)) out.bad.push(`${at}：進んだ日の読み上げ「${name}」（「日付、「${w.steps[i]}」の段階に進んだ日（…」のはず）`);
           }
           const latest = [...li.querySelectorAll('.tk-new')].map(b => ({ d: b.querySelector('time').getAttribute('datetime'), lt: (b.querySelector('.tk-lt') || {}).textContent || '' }));
           const wantL = i === w.at && w.latest ? [w.latest] : [];
@@ -2572,7 +2579,7 @@ async function stages(R) {
         return {
           label: textOf(li.querySelector('.tk-l')),
           date: b && b.querySelector('time').getAttribute('datetime'),
-          name: b && b.getAttribute('aria-label'),
+          name: b && b.textContent.trim(),
           word: textOf(w),
           // 縦にならべた線（電話の幅）では、日付のとなりに、8px 以上あけて
           below: !!(b && w) && (w.getBoundingClientRect().top >= b.getBoundingClientRect().bottom - 0.5 || (getComputedStyle(li.parentElement).display === 'block' && w.getBoundingClientRect().left >= b.getBoundingClientRect().right + 8)),
@@ -2582,7 +2589,7 @@ async function stages(R) {
       check(
         where,
         `衆議院から参議院へ進んだ法案（${moved.title}）：「${moved.word}」の上に提出の日を置かず、「${moved.step}」と、その段階に進んだ日の下に分けて出す。最新の動きの日はそのあと`,
-        g.label === moved.step && g.date === moved.reachedOn[moved.at] && (g.name || '').startsWith(`「${moved.step}」の段階に進んだ日（`) && g.word === moved.word && g.below && g.latest === moved.latest,
+        g.label === moved.step && g.date === moved.reachedOn[moved.at] && /^\d/.test(g.name || '') && g.name.includes(`、「${moved.step}」の段階に進んだ日（`) && g.word === moved.word && g.below && g.latest === moved.latest,
         { id: moved.id, ...g }
       );
     }
@@ -2867,7 +2874,7 @@ async function stopped(R) {
         return {
           n: lis.length,
           track: lis.map(li => li.textContent).join('｜'),
-          first: (lis[0] && lis[0].querySelector('.tk-b:not(.tk-new)') && lis[0].querySelector('.tk-b:not(.tk-new)').getAttribute('aria-label')) || null,
+          first: (lis[0] && lis[0].querySelector('.tk-b:not(.tk-new)') && lis[0].querySelector('.tk-b:not(.tk-new)').textContent.trim()) || null,
           stp: a.querySelectorAll('ol.life > li.stp').length,
           // 2つめから先の段階の、前の段階とつなぐ線（前の段階が描く）
           lines: lis.slice(1).map(li => getComputedStyle(li.previousElementSibling, '::before').display)
@@ -2876,7 +2883,7 @@ async function stopped(R) {
       check(
         where,
         `議員が提出した法案（#watch/${member.id}）：段階の線に「閣議決定」が無く、はじめの段階は「国会審議」（進んだ日の読み上げ）`,
-        t.n === member.steps.length && !t.track.includes('閣議決定') && (t.first || '').startsWith('「国会審議」の段階に進んだ日（'),
+        t.n === member.steps.length && !t.track.includes('閣議決定') && /^\d[^、]*、「国会審議」の段階に進んだ日（/.test(t.first || ''),
         t
       );
       // 動いている法案は、先の段階も、これまでどおり線でつなぐ（止まった形 .stp は、止まった法案だけ）
@@ -2892,10 +2899,10 @@ async function stopped(R) {
     }
 
     if (rw) {
-      // 進んだ日の読み上げの全文：「「国会に提出」の段階に進んだ日（6月3日（水））の内容を見る」
+      // 進んだ日の読み上げの全文：見えている日付のうしろに「、「国会に提出」の段階に進んだ日（6月3日（水））の内容を見る」
       const card = await openPreview(rw.id);
-      const names = await page.locator(`${card} ol.life .tk-b:not(.tk-new)`).evaluateAll(bs => bs.map(b => b.getAttribute('aria-label')));
-      const wantNames = rw.reachedOn.map((d, i) => (d ? `「${rw.steps[i]}」の段階に進んだ日（${eventDay(d)}）の内容を見る` : null)).filter(Boolean);
+      const names = await page.locator(`${card} ol.life .tk-b:not(.tk-new)`).evaluateAll(bs => bs.map(b => b.textContent.trim().replace(b.querySelector('time').textContent, '').replace((b.querySelector('.w-new') || {}).textContent || '', '')));
+      const wantNames = rw.reachedOn.map((d, i) => (d ? `、「${rw.steps[i]}」の段階に進んだ日（${eventDay(d)}）の内容を見る` : null)).filter(Boolean);
       check(where, `進んだ日の読み上げの全文（#watch/${rw.id}）：「「段階の名前」の段階に進んだ日（日付）の内容を見る」`, wantNames.length > 0 && JSON.stringify(names) === JSON.stringify(wantNames), { names, wantNames });
     }
     await done();
