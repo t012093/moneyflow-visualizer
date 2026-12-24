@@ -15,7 +15,7 @@
  *   YUKUE_ONLY        確かめる部分の名前（「,」で並べる。下の PARTS。例 sheets,counts）。無ければ全部
  *   YUKUE_LABELS      確かめの名前と結果を書き出すファイル（scripts/lib/kit.cjs）
  *
- * データのファイルとくらべる確かめ（数・合計・線の長さ・こまった形のシート・こわれたファイル）は、scripts/checks/projects-data.cjs にまとめてある。
+ * データのファイルとくらべる確かめ（数・合計・線の長さ・こまった形のシート・こわれたファイル）は、scripts/checks/shared/projects-data.cjs にまとめてある。
  *
  * 見るところ：1440px と 390px、ライトとダークで、
  *   ・コンソールのエラーがない（外へのリクエストはすべて止める）、ページが横にはみ出さない
@@ -360,6 +360,8 @@ const still = page =>
         step();
       })
   );
+/** いま見えている文。無ければ空（あるものとして innerText を呼ぶと、無い画面では、時間切れになるまで待ってしまう） */
+const textNow = async loc => (await loc.allInnerTexts())[0] ?? '';
 /** 一覧の見出しの数が n になるまで待つ（ならなければ、そのあとの確かめで失敗に数える） */
 const listed = (page, n) =>
   page.waitForFunction(t => (document.querySelector('#pjList .k-cnt .n')?.textContent ?? '') === t, n ? num(n) : '', { timeout: 10000 }).catch(() => undefined);
@@ -1333,7 +1335,7 @@ async function windowed() {
     check(where, '4回目：置く行は240件のまま、件数の行は「61〜300件目」', (await rowsNow()) === WINDOW && (await label()) === `${num(total)}件のうち、61〜300件目を表示しています`, { rows: await rowsNow(), label: await label() });
     check(where, '上の行を外しても、押す前にいちばん下にあった行は、画面の同じ高さ', lastTop != null && lastTop2 != null && Math.abs(lastTop2 - lastTop) <= 2, { lastTop, lastTop2 });
     check(where, '一覧の番号は61から（読み上げで、何件目かが分かる）', (await page.locator('#v-projects .pj-list').getAttribute('start')) === '61');
-    const earlier = await page.locator('#pjEarlier').innerText().catch(() => '');
+    const earlier = await textNow(page.locator('#pjEarlier'));
     check(where, '一覧の上に「前の60件を見る」「1件目から見る」と、件数の行', earlier.includes('前の60件を見る') && earlier.includes('1件目から見る') && earlier.includes('61〜300件目'), earlier);
     const m0 = await page.evaluate(() => ({ doc: document.documentElement.scrollWidth, win: innerWidth }));
     check(where, '一覧の上のボタンがあっても、横にはみ出さない', m0.doc <= m0.win, m0);
@@ -1489,7 +1491,7 @@ async function entries() {
     console.log(`\n== ${where} ==`);
     const { context, page, errors } = await newPage(size, scheme);
     const CAP = '#pjList .feed-more:not(#pjEarlier) .cap';
-    const label = () => page.locator(CAP).innerText().catch(() => '');
+    const label = () => textNow(page.locator(CAP));
     const pressMore = async () => {
       const before = await label();
       await page.locator('#pjList .feed-more:not(#pjEarlier) .btn').click();
@@ -1626,7 +1628,7 @@ async function entries() {
       });
       await nb.context.addInitScript(`window.__topSig = ${await page.evaluate(() => window.__topSig.toString())};`);
       const p = nb.page;
-      const nbPlace = async () => ({ label: await p.locator(CAP).innerText().catch(() => ''), top: await p.evaluate(() => window.__topSig()) });
+      const nbPlace = async () => ({ label: await textNow(p.locator(CAP)), top: await p.evaluate(() => window.__topSig()) });
       await p.goto(BASE + '#projects/sort=rate');
       await p.waitForSelector('#v-projects .pj-list > li');
       if (size.width < STEP.dock && (await p.locator('#shell.dock-open').count())) await p.click('.dock .icon-btn');
@@ -1659,7 +1661,7 @@ async function entries() {
       const p = fv.page;
       const fontsIn = () =>
         p.waitForFunction(() => !!document.querySelector('link[href*="fonts-"]') && document.fonts.status === 'loaded' && [...document.fonts].some(f => f.status === 'loaded'), null, { timeout: 30000 });
-      const fvPlace = async () => ({ label: await p.locator(CAP).innerText().catch(() => ''), top: await p.evaluate(() => window.__topSig()) });
+      const fvPlace = async () => ({ label: await textNow(p.locator(CAP)), top: await p.evaluate(() => window.__topSig()) });
       await p.goto(BASE + '#projects/sort=rate');
       await p.waitForSelector('#v-projects .pj-list > li');
       if (size.width < STEP.dock && (await p.locator('#shell.dock-open').count())) await p.click('.dock .icon-btn');
@@ -2340,7 +2342,7 @@ async function component() {
       await page.waitForSelector('#v-projects .pj-list > li', { timeout: 60000 });
       await page.waitForFunction(([cap, w]) => { const c = document.querySelector(cap); return !!c && c.textContent === w.label && Math.abs(scrollY - w.y) <= 30; }, [DCAP, devLeft], { timeout: 20000 }).catch(() => undefined);
       await devStill();
-      const devNow = { label: await page.locator(DCAP).innerText().catch(() => ''), y: await page.evaluate(() => Math.round(scrollY)), seen: await page.evaluate(h => { const a = document.querySelector(`#v-projects a.pj-row[href="${h}"]`); if (!a) return false; const r = a.getBoundingClientRect(); return r.bottom > 0 && r.top < innerHeight; }, devLeft.href) };
+      const devNow = { label: await textNow(page.locator(DCAP)), y: await page.evaluate(() => Math.round(scrollY)), seen: await page.evaluate(h => { const a = document.querySelector(`#v-projects a.pj-row[href="${h}"]`); if (!a) return false; const r = a.getBoundingClientRect(); return r.bottom > 0 && r.top < innerHeight; }, devLeft.href) };
       check(where, '読み込み直す（深い一覧）：同じ範囲、同じ所（開発サーバーでも戻すのをやめない）', devNow.label === devLeft.label && devNow.seen && Math.abs(devNow.y - devLeft.y) <= 30, { devLeft, devNow });
       await context.close();
     }
@@ -2502,8 +2504,8 @@ const eachPair = fn => async () => {
   for (const size of SIZES) for (const scheme of SCHEMES) await fn(size, scheme);
 };
 /** 部分の名前（YUKUE_ONLY）→ 行うこと */
-// データとくらべる確かめ（scripts/checks/projects-data.cjs）。データは run() で入るので、使うときに受け取る
-const dataChecks = require('./checks/projects-data.cjs')({ BASE, check, getJson, newPage, fontsSettled, tidy, fold, terms, num, fmtRate, yenText, paramsArg, data: () => ({ index, lite, rows, ministryRank, corps }) });
+// データとくらべる確かめ（scripts/checks/shared/projects-data.cjs）。データは run() で入るので、使うときに受け取る
+const dataChecks = require('./checks/shared/projects-data.cjs')({ BASE, check, getJson, newPage, fontsSettled, tidy, fold, terms, num, fmtRate, yenText, paramsArg, data: () => ({ index, lite, rows, ministryRank, corps }) });
 
 const PARTS = {
   overview: walk(overview),
