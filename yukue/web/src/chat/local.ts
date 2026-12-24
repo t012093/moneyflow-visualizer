@@ -1263,7 +1263,7 @@ function ansUpdates(theme: ThemeId | undefined, lawsOnly: boolean, ctx: ChatCont
       })
       .join('\n')}`,
     action: { label: '政策の動きを表示', run: { kind: 'updates', type, theme: theme ?? 'all' } },
-    source: 'それぞれの一次情報は、一覧の各項目から開けます。'
+    source: 'それぞれの公式ページは、一覧の各項目から開けます。'
   };
 }
 
@@ -1612,7 +1612,7 @@ function ansApply(p: Program, ctx: ChatContext): ChatReply {
   const steps = applySteps(ap, over);
   const needs = steps.includes(1) ? `\nそろえるものは次のとおりです。\n${ap.needs.map(n => `・${n.name}`).join('\n')}` : '';
   const draft = steps.includes(2) ? `\n申請の準備では、${DRAFT_HELP}` : '';
-  const text = `${first}${p.name}の提出先は、${ap.where}です。${ap.whereNote}${needs}${draft}\n提出はご本人が行います。正式に必要なものは、公式の案内か窓口で確かめてください。`;
+  const text = `${first}${p.name}の提出先は、${ap.where}です。${ap.whereNote}${needs}${draft}\n提出はご本人が行います。正式に必要なものは、公式ページか窓口で確かめてください。`;
   // 受付が終わった回には、申請の準備をすすめない（制度の行も、その回には「申請の準備をする」を出さない：lib/prep.ts の progAct）。
   // かわりに、その制度と、次の回を確かめる公式ページ（制度について聞かれたときの答えと同じ：ansProgram）
   if (over) return { text, ...programAct(p, ctx), sources: programLinks([p]) };

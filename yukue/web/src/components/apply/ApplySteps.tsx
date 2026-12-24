@@ -272,7 +272,9 @@ export function Law({ children }: { children?: string }) {
       これは、ご自身の申請書を書くための手助けです。提出は、ご本人が行います。
       <Gap />
       <a className="lnk" href={routeHref('about', LAW_SECTION_ID)}>
-        代わりに出さない理由（「このサイトについて」へ）
+        代わりに出さない理由
+        {/* 電話の幅では、1行に収める */}
+        <span className="k-long">（「このサイトについて」へ）</span>
       </a>
     </P>
   );

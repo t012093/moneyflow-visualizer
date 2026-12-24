@@ -110,7 +110,7 @@ export function flowTarget(model: Pick<Model, 'useById' | 'srcById' | 'budget'>,
   return {
     kind: 'missing',
     title: 'この項目は、お金の流れの図にありません。',
-    text: '下の図から、えらび直せます。',
+    text: '下の図から、えらびなおせます。',
     ways: [{ href: routeHref('flow'), label: 'お金の流れの全体へ' }, SEARCH_WAY]
   };
 }

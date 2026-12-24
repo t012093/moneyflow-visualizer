@@ -26,7 +26,8 @@ function Collected({ today }: { today: string }) {
         <span className="up-nw">各府省・</span>
         <span className="up-nw">国会・</span>
         <span className="up-nw">補助金の</span>
-        <span className="up-nw">申請システム</span>
+        {/* 電話の幅では、1行に収める（「補助金の「Jグランツ」から」） */}
+        <span className="up-nw k-long">申請システム</span>
         <span className="up-nw">「Jグランツ」から</span>
       </span>
     </p>

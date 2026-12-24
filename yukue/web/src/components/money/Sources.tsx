@@ -45,7 +45,8 @@ export function UnitNote({ unit }: { unit: Unit }) {
   const pop = popSource(model.budget);
   return (
     <span className="mn-unit">
-      「1人あたり」は、金額を      {pop ? <Doc url={pop.url} note={`（出典：${shortSourceName(pop.name)}。新しいタブで開きます）`}>{model.fy.popNote}</Doc> : model.fy.popNote}
+      「1人あたり」は、金額を
+      {pop ? <Doc url={pop.url} note={`（出典：${shortSourceName(pop.name)}。新しいタブで開きます）`}>{model.fy.popNote}</Doc> : model.fy.popNote}
       で割った値です。
     </span>
   );

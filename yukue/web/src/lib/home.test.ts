@@ -254,9 +254,21 @@ describe('homeAgenda', () => {
     const input = base({ updates, programs, matters, calendar: [cal('2026-12-10', '検討会')], hasUpdate: () => true });
     const { rows, hidden } = homeAgenda(input, TODAY, { max: 1, maxAuto: 1 });
     expect(rows.map(r => r.key)).toEqual(['up:pc:1', 'matter:m:a']);
-    const r = agendaRest(hidden);
-    expect([r.updates, r.find, r.rest.map(x => [x.title, x.href])]).toEqual([2, 1, [['検討会', null], ['m:bの節目', '#watch/m%3Ab']]]);
-    expect(agendaRest([])).toEqual({ updates: 0, find: 0, rest: [] });
+    const byId = new Map(updates.map(u => [u.id, u]));
+    const r = agendaRest(hidden, byId);
+    // 政策の動きの一覧には、締切の順も、締切だけに絞る所も無い：どれも意見募集なら、そのことばで絞った一覧へ
+    expect([r.updates, r.query, r.rest.map(x => [x.title, x.href])]).toEqual([
+      2,
+      '',
+      [
+        ['検討会', null],
+        ['ある補助金の締切', '#find/p1'],
+        ['m:bの節目', '#watch/m%3Ab']
+      ]
+    ]);
+    const calls = new Map(updates.map(u => [u.id, { ...u, summary: '意見募集（パブリック・コメント）の案件です。' }]));
+    expect(agendaRest(hidden, calls)).toEqual({ ...r, query: '意見募集' });
+    expect(agendaRest([], byId)).toEqual({ updates: 0, query: '', rest: [] });
   });
 
   it('制度は、いま受付中のものだけ。先に済ませる手順の期限があれば、その日（動くべき日）を出し、過ぎたら出さない', () => {

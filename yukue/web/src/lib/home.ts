@@ -8,7 +8,7 @@
  * データの新しさの一行は、「このサイトについて」と同じまとめ（lib/about.ts の collectionStatus・groupLine）から書く。
  */
 import type { CalendarEntry, JGrant, Matter, Program, SourceStatus, UpdateItem } from '../types.ts';
-import { textArg, routeHref } from '../state/route.ts';
+import { argText, textArg, routeHref } from '../state/route.ts';
 import { heldCount, RS_SOURCE_ID } from '../data/runs.ts';
 import type { RecordState } from './about.ts';
 import { calendarEnd, calendarWhen, dayText, daysBetween, parseYmd } from './dates.ts';
@@ -17,7 +17,7 @@ import { cutoffOf, deadlineTime, isOpenNow, isTimeUp } from './find.ts';
 import { isListedGrant, jgrantPhase } from './jgrants.ts';
 import { nextPassed } from './matters.ts';
 import { tidyText } from './text.ts';
-import { aiTitle, callCut, cutText, deadlineAhead, matterAiTitle, roundTime, sameRound, type AiSpot } from './updates.ts';
+import { aiTitle, callCut, cutText, deadlineAhead, matchesQuery, matterAiTitle, roundTime, sameRound, type AiSpot } from './updates.ts';
 import { canonicalKey, jgrantKey, NEAR_DAYS, programKey, updateKey, type WatchIndex } from './watch.ts';
 
 /* ---------- 割合の書き方 ---------- */
@@ -261,13 +261,23 @@ export function homeAgenda(input: AgendaInput, today: string, opt: AgendaOptions
   return { rows: [...rows, ...u], hidden };
 }
 
+/** 自動で集めた締切のほとんどは、意見募集。政策の動きの一覧を、このことばで絞る */
+const CALLS = '意見募集';
+
 /**
- * 出さなかった行を、見られる所で分けたもの：政策の動き・制度をさがすの一覧にある締切の数（updates・find）と、そのほかの行（rest。
- * ウォッチの画面は、動いている案件を全部は並べないので、案件の行は1つずつ、その案件へ案内する。行き先の無い予定は、名前と時期だけを言う）
+ * 出さなかった行を、見られる所で分けたもの：政策の動きの一覧にある締切の数（updates）と、そのほかの行（rest）。
+ * 政策の動きの一覧は新しい順で、締切だけに絞る所が無いので、どれも意見募集なら、一覧を絞ることば（query）を添える。
+ * 制度と案件の行は、1つずつ、その制度・案件へ案内する（制度をさがすは、設定のある人には合う制度だけを、ウォッチは、動いている案件の一部だけを
+ * 並べるので、一覧へ案内しても見つからないことがある）。行き先の無い予定は、名前と時期だけを言う
  */
-export function agendaRest(hidden: readonly HomeAgendaRow[]): { updates: number; find: number; rest: HomeAgendaRow[] } {
-  const at = (r: HomeAgendaRow, view: 'updates' | 'find'): boolean => !!r.href?.startsWith(`#${view}/`);
-  return { updates: hidden.filter(r => at(r, 'updates')).length, find: hidden.filter(r => at(r, 'find')).length, rest: hidden.filter(r => !at(r, 'updates') && !at(r, 'find')) };
+export function agendaRest(hidden: readonly HomeAgendaRow[], upById: ReadonlyMap<string, UpdateItem>): { updates: number; query: string; rest: HomeAgendaRow[] } {
+  const VIEW = routeHref('updates') + '/';
+  const [ups, rest] = [hidden.filter(r => r.href?.startsWith(VIEW)), hidden.filter(r => !r.href?.startsWith(VIEW))];
+  const calls = ups.every(r => {
+    const u = upById.get(argText(r.href?.slice(VIEW.length) ?? ''));
+    return !!u && matchesQuery(u, CALLS);
+  });
+  return { updates: ups.length, query: ups.length && calls ? CALLS : '', rest };
 }
 
 /* ---------- 制度・補助金の数 ---------- */

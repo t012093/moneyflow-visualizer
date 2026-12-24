@@ -15,7 +15,7 @@ import { revealElement } from '../reveal.ts';
 import { focusQuietly } from '../viewFocus.ts';
 
 const FORM_ID = 'me-form';
-const NOTE = ['合う制度をさがすときと、申請の準備の書類、ウォッチの待ち受けに使います。', 'アカウントはありません。', 'どの項目も、入れなくてかまいません。'].map(t => (
+const NOTE = ['合う制度の判定、そろえる書類の一覧、補助金の地域の絞り込み、ウォッチの待ち受けに使います。', 'アカウントはありません。', 'どの項目も、入れなくてかまいません。'].map(t => (
   <span className="sn" key={t}>
     <Ja text={t} />
   </span>
