@@ -546,6 +546,15 @@ async function acts(R) {
       check(where, `マイページの「${word}」（${p.id}）で、その制度の準備が開く`, (await page.locator('#ap-name').innerText()) === p.name, await page.locator('#ap-name').innerText());
       await go('me');
     }
+    // 1件を指すアドレスで来ると、その制度の行が開いて見え、フォーカスはその行の中（読みはじめの所）
+    if (who.begun) {
+      const row = `[id="prog-${who.begun.id}"]`;
+      await page.evaluate(h => (location.hash = h), `find/${encodeURIComponent(who.begun.id)}`);
+      await page.waitForSelector(`${row} .fd-dl`);
+      const inRow = await page.waitForFunction(s => !!document.activeElement && !!document.activeElement.closest(s), row, { timeout: 5000 }).then(() => true).catch(() => false);
+      const top = await page.locator(row).evaluate(e => ({ top: e.getBoundingClientRect().top, band: document.querySelector('.hdr').getBoundingClientRect().bottom, h: innerHeight }));
+      check(where, `アドレスで指された制度（${who.begun.id}）は、くわしくが開いて見え、フォーカスはその行の中`, inRow && top.top >= top.band - 1 && top.top < top.h / 2, top);
+    }
     // 次の回を待つ：押すとウォッチの待ち受けに入り、もう一度押すと外れる
     const wait = data.programs.find(p => isOverP(p) && !who.apps[p.id]);
     if (wait) {

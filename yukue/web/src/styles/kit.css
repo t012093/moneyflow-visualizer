@@ -86,10 +86,11 @@
 .k-row.is-law.no-act{grid-template-columns:174px minmax(0,1fr)}
 .k-row.is-law.no-when.no-act{grid-template-columns:minmax(0,1fr)}
 .k-rows>.k-row:first-child{padding-top:4px}
-/* ほかの画面やボタンから動いてきた行・節（components/reveal.ts）：フォーカスの輪は、キーボードのときだけ。.w-hi は、しばらくだけの枠 */
+/* ほかの画面やボタンから動いてきた行・節（components/reveal.ts）：フォーカスの輪は、キーボードのときだけ。
+   .w-hi は、しばらくだけの枠（マウスで来て、フォーカスだけがそこにあるときも出す） */
 .k-row:focus,.k-sec:focus{outline:0}
 .k-row:focus-visible{outline:3px solid var(--ink);outline-offset:6px;border-radius:2px}
-.w-hi{outline:3px solid var(--deep-line);outline-offset:6px;border-radius:4px}
+.w-hi,.w-hi:focus:not(:focus-visible){outline:3px solid var(--deep-line);outline-offset:6px;border-radius:4px}
 /* 下の区切りの上に引く、測る線（--l が、右はしを100%とした長さ） */
 .k-line{position:absolute;left:0;bottom:-2px;width:var(--l,0%);height:4px;background:var(--bar)}
 .is-soon>.k-line{background:var(--soon-line)}
