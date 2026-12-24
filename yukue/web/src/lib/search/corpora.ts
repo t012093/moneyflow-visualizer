@@ -247,12 +247,16 @@ export function mattersCorpus(
 const PROGRAM_FIELDS: readonly FieldSpec[] = [
   { key: 'name', w: W.title, name: true },
   { key: 'alias', w: W.name, name: true, ex: true, label: 'Jグランツでの名前' },
+  { key: 'nameNote', w: W.text, ex: true, label: '名前について' },
   { key: 'kind', w: W.meta, ex: true, label: '種類' },
   { key: 'by', w: W.meta, org: true, ex: true, label: '担当' },
   { key: 'area', w: W.meta },
   { key: 'who', w: W.text, ex: true, label: '対象' },
+  { key: 'scene', w: W.text, ex: true, label: 'こんなとき' },
   { key: 'amount', w: W.text, ex: true, label: '金額' },
-  { key: 'note', w: W.text, ex: true, label: '金額の説明' }
+  { key: 'note', w: W.text, ex: true, label: '金額の説明' },
+  // 最後に：「ひとり親」とさがした人には、呼び方（「ひとり親手当」）より、だれが対象かを抜き出す
+  { key: 'aka', w: W.name, name: true, ex: true, label: 'ほかの呼び方' }
 ];
 
 /** 人が整えた制度の受付の状態（yukue/shared/types.ts の Program.status の説明のとおり） */
@@ -315,8 +319,8 @@ export function programsCorpus(programs: readonly Program[], grants: readonly JG
     items,
     x =>
       'p' in x
-        ? [x.p.name, x.g && x.g.title !== x.p.name ? x.g.title : null, x.p.kind, x.p.by, '', x.p.who, x.p.amt, x.p.amtNote]
-        : [x.g.title, null, '補助金', '', x.g.area, x.g.employees, x.g.maxAmount != null ? `上限 ${fmtYen(x.g.maxAmount)}` : '', ''],
+        ? [x.p.name, x.g && x.g.title !== x.p.name ? x.g.title : null, x.p.nameNote, x.p.kind, x.p.by, '', x.p.who, x.p.scene, x.p.amt, x.p.amtNote, x.p.aka]
+        : [x.g.title, null, null, '補助金', '', x.g.area, x.g.employees, null, x.g.maxAmount != null ? `上限 ${fmtYen(x.g.maxAmount)}` : '', ''],
     (x, v) => makeDoc(v, 'p' in x ? PROGRAM_RANK : x.g.end ? PROGRAM_RANK / 2 - ymdNumber(x.g.end) : 0),
     x => {
       if ('p' in x) {

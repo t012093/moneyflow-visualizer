@@ -380,12 +380,17 @@ describe('発表に付いていた資料と、資料のポイント', () => {
         criteria: ['対象の文', '', 3],
         confirm: ['たしかめること'],
         whenNote: '必要なとき',
+        aka: ['呼び方', ' ', 4],
+        nameNote: '「前の名前」から、名前が変わりました。',
+        scene: '困ったとき',
         checkedAt: '2026-12-02',
         sources: [{ name: '省', url: 'https://example.go.jp/a' }, { name: 'ちがう形', url: 'javascript:alert(1)' }, { name: 'http', url: 'http://example.go.jp/' }, { name: 'URLなし' }],
         rules
       },
-      { id: 'b', name: '条件の書かれていない制度', checkedAt: '12月2日', whenNote: ' ' }
+      { id: 'b', name: '条件の書かれていない制度', checkedAt: '12月2日', whenNote: ' ', aka: '呼び方', nameNote: '', scene: 3 }
     ]);
+    expect(list?.[0]).toMatchObject({ aka: ['呼び方'], nameNote: '「前の名前」から、名前が変わりました。', scene: '困ったとき' });
+    expect([list?.[1]?.aka, list?.[1]?.nameNote, list?.[1]?.scene]).toEqual([undefined, undefined, undefined]);
     expect(list?.[0]).toMatchObject({
       status: 'closed',
       criteria: ['対象の文'],

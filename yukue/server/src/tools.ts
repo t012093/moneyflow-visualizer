@@ -765,9 +765,13 @@ function programLite(p: Prog, clock: Clock) {
   return {
     id: p.id,
     name: p.name,
+    // ほかの呼び方（「失業保険」「IT導入補助金」）で聞かれたとき、この制度のことだと分かるように。似た名前のちがう制度は nameNote に
+    ...(p.aka?.length ? { aka: p.aka } : {}),
+    ...(p.nameNote ? { nameNote: p.nameNote } : {}),
     kind: p.kind,
     audience: p.aud.map(a => AUD_NAMES[a] ?? a),
     who: p.who,
+    ...(p.scene ? { scene: p.scene } : {}),
     amount: p.amt,
     amountNote: p.amtNote,
     by: p.by,

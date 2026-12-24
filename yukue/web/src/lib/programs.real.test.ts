@@ -105,7 +105,36 @@ describe('実際の制度データ（programs/curated.json）', () => {
       expect(p.checkedAt, p.id).toBe(src?.checkedAt);
       expect(p.status, p.id).toBe(src?.status);
       expect(p.apply, p.id).toEqual(src?.apply);
+      expect(p.aka, p.id).toEqual(src?.aka);
+      expect(p.nameNote, p.id).toBe(src?.nameNote);
+      expect(p.scene, p.id).toBe(src?.scene);
     }
+  });
+
+  it('どんなときに使う制度か（scene）は、どの制度にもあり、「〜とき」で終わる短いことば', () => {
+    for (const p of programs) {
+      expect(p.scene, p.id).toMatch(/とき(?:（[^（）]+）)?$/);
+      expect(p.scene!.length, `${p.id}：${p.scene}`).toBeLessThanOrEqual(45);
+      // 金額や期限は、ここには書かない（見直すときに、直し忘れないように）
+      expect(p.scene, p.id).not.toMatch(/円|万|％|%|\d+月/);
+    }
+  });
+
+  it('ほかの呼び方（aka）は、1つの制度だけを指す。似た名前の、ちがう制度は入れずに、名前の説明（nameNote）に書く', () => {
+    const key = (s: string): string => s.normalize('NFKC').replace(/\s/g, '').toLowerCase();
+    const owner = new Map<string, string>();
+    for (const p of programs) {
+      for (const a of p.aka ?? []) {
+        expect(owner.get(key(a)), `「${a}」が、2つの制度にある`).toBeUndefined();
+        owner.set(key(a), p.id);
+        // ほかの制度の名前に入っていることばは、この制度の呼び方にしない
+        for (const q of programs) expect(key(q.name).includes(key(a)), `「${a}」は ${q.id} の名前に入っている`).toBe(false);
+      }
+      if (p.nameNote) expect(p.nameNote, p.id).toMatch(/^「[^」]+」.+。$/);
+    }
+    // 公式ページに「異なる補助金です」とある（yukue/docs/programs-sources.md）。前の名前や呼び方のように書かない
+    expect(byId.get('shinmono')?.nameNote).toContain('とは、別の補助金です。');
+    expect(byId.get('shinmono')?.aka ?? []).toEqual([]);
   });
 
   it('どの制度にも、条件・公式の文・出典・確かめた日がある。案内するページは https', () => {

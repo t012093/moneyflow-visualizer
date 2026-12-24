@@ -163,12 +163,15 @@ const CutoffS = z.object({ date: Day, what: z.string().trim().min(1) });
 const ProgramS = z.object({
   id: z.string().min(1),
   name: z.string().min(1),
+  aka: z.array(z.string()).optional().catch(undefined),
+  nameNote: optStr,
   kind: z.string().catch(''),
   aud: z.array(z.enum(AUDIENCES)).catch([]),
   theme: ThemeS,
   amt: z.string().catch(''),
   amtNote: z.string().catch(''),
   who: z.string().catch(''),
+  scene: optStr,
   by: z.string().catch(''),
   status: z.enum(['open', 'soon', 'always', 'closed']).catch('always'),
   statusText: z.string().catch(''),
@@ -466,7 +469,7 @@ const parseCurated: Parser<Indexed<Prog>[]> = (raw, log) => {
   if (!Array.isArray(arr)) return null;
   return each(arr, ProgramS, 'programs/curated.json', log).map(p => ({
     item: p,
-    fields: [field(p.name, 3), field(p.kind, 1.5), field(p.who, 1.5), field(p.by, 1.2), field(p.amt + ' ' + p.amtNote, 1), field((p.criteria ?? []).join('\n'), 1), field(p.statusText, 0.5)]
+    fields: [field(p.name, 3), field((p.aka ?? []).join(' '), 2.5), field(p.nameNote, 1.5), field(p.kind, 1.5), field(p.who, 1.5), field(p.scene, 1.5), field(p.by, 1.2), field(p.amt + ' ' + p.amtNote, 1), field((p.criteria ?? []).join('\n'), 1), field(p.statusText, 0.5)]
   }));
 };
 

@@ -376,6 +376,24 @@ describe('find_programs', () => {
     assert.equal(call('find_programs', { query: '存在しないことば' }).curated.total, 0);
   });
 
+  test('ことば：ふだんの呼び方・前の名前・「こんなとき」でも、その制度に当たる。似た名前の、ちがう補助金は、ちがうと伝える（実際のデータ yukue/data/programs/curated.json）', () => {
+    const { dir, cleanup } = tempData();
+    try {
+      copyFileSync(fileURLToPath(new URL('../../data/programs/curated.json', import.meta.url)), join(dir, 'programs/curated.json'));
+      const d = store(dir);
+      const find = (query: string) => call('find_programs', { source: 'curated', query }, d).curated.items as { id: string; aka?: string[]; nameNote?: string; scene?: string }[];
+      for (const [query, id] of [['IT導入補助金', 'it-dx'], ['失業保険', 'kihon'], ['高校無償化', 'shugaku'], ['大学無償化', 'koutou-shugaku'], ['母子手当', 'jifu'], ['子ども手当', 'jidou'], ['入院', 'kougaku']]) {
+        assert.equal(find(query!)[0]?.id, id, query);
+      }
+      assert.deepEqual(find('IT導入補助金')[0]?.aka, ['IT導入補助金']);
+      assert.match(find('IT導入補助金')[0]?.nameNote ?? '', /名前が変わりました/);
+      assert.match(find('ものづくり補助金')[0]?.nameNote ?? '', /別の補助金です/);
+      assert.match(find('失業保険')[0]?.scene ?? '', /とき$/);
+    } finally {
+      cleanup();
+    }
+  });
+
   test('Jグランツのファイルがないとき', () => {
     const { dir, cleanup } = tempData(['programs/jgrants.json']);
     try {

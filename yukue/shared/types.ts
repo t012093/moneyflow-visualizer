@@ -270,12 +270,21 @@ export interface ProgramCutoff {
 export interface Program {
   id: string;
   name: string;
+  /**
+   * この制度の、ほかの呼び方（前の名前、ふだんの呼び方、略した名前）。さがすときと、AIに聞くの答えで、この制度のことだと読んでよいものだけ。
+   * 似た名前の、ちがう制度は入れない（nameNote に書く）
+   */
+  aka?: string[];
+  /** 名前についての説明の1文：前の名前、よく使われる呼び方、似た名前のちがう制度。公式ページで確かめたことだけ */
+  nameNote?: string;
   kind: string;
   aud: Audience[];
   theme: ThemeId;
   amt: string;
   amtNote: string;
   who: string;
+  /** どんなときに使う制度か。ふだんのことばで、「〜とき」で終わる（「仕事以外の病気やけがで、仕事を休んだとき」）。だれが使えるかは who と criteria に */
+  scene?: string;
   /** 一覧の行に出す短い言い方。無ければ、元の文（name・amt・who・statusText）をそのまま出す */
   short?: ProgramShort;
   by: string;
