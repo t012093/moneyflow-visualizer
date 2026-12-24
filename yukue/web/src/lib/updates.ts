@@ -95,7 +95,7 @@ export function stageName(u: Pick<UpdateItem, 'stage'>): string | null {
 /** 締切まで受け付ける段階の種類。call：補助金などの公募／comment：意見募集（パブリック・コメント） */
 export type CallKind = 'call' | 'comment';
 
-/** 締切まで受け付ける段階の名前（収集システムの段階の名前：collector/src/classify.ts の STEPS） */
+/** 締切まで受け付ける段階の名前（収集システムの段階の名前：collector/src/classify.ts の STAGES） */
 const CALL_STEP: Readonly<Record<string, CallKind>> = { 公募中: 'call', 公募: 'call', 意見募集: 'comment' };
 
 /** 段階の名前としての呼び名（いまの状態は言わない） */

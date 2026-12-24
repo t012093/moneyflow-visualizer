@@ -214,7 +214,7 @@ export const CHAT_FOOTNOTE = 'AIではなく、決まった規則で答えます
 
 /**
  * 設定の要約をAIに送るかどうかの切りかえ（components/AiSwitch.tsx。マイページ・申請の準備・「AIに聞く」の3か所に出す）と、その約束。
- * 「このサイトについて」の「設定とプライバシー」も、この文をそのまま出す。yukue/docs/server.md と web/README.md も同じ文で書く（aiSwitch.test.ts で確かめる）。
+ * 「このサイトについて」の「設定とプライバシー」も、この文をそのまま出す。yukue/docs/server.md と web/README.md も同じ文で書く（components/AiSwitch.test.ts で確かめる）。
  */
 export const AI_PROFILE_SWITCH = '設定の要約をAIに送る';
 /** 約束：はじめはオフ。オンにしたときだけ、AIが答えるときに送る */
