@@ -4,12 +4,12 @@
  * 種類は8つあるので、左の列に縦に並べず、どの幅でも、答えの下に横に並べる（帯が高くならず、最初の結果がすぐ見えるように）。
  * 答えの1文は読み上げの領域にしない（件数は、画面の読み上げの文が、打ち終わってから1回だけ言う）
  */
-import { useEffect, useMemo, type FormEvent } from 'react';
+import { useEffect, useMemo, type FormEvent, type ReactNode } from 'react';
 import { candidateWords, exampleWords } from '../../lib/search/examples.ts';
 import { plainSearchArg } from '../../lib/search/arg.ts';
 import type { SearchResults } from '../../lib/search/engine.ts';
 import { KIND_NAMES, SEARCH_KINDS, type SearchKind } from '../../lib/search/types.ts';
-import { bandSay, tallyMark, totalOf, unsureOf, type KindTally } from '../../lib/search/view.ts';
+import { bandSay, SO_FAR, tallyMark, totalOf, unsureOf, type KindTally } from '../../lib/search/view.ts';
 import { useApp } from '../../state/context.ts';
 import { routeHref } from '../../state/route.ts';
 import { Band, Local, Num, P, type LocalItem } from '../Kit.tsx';
@@ -39,7 +39,7 @@ export function SearchBand({ words, data, found, counts, hidden, note, onSubmit,
       answer={
         say ? (
           <>
-            {say.lead}
+            {leadOf(say.lead)}
             {say.n !== undefined && <Num n={say.n} after="件。" />}
           </>
         ) : (
@@ -54,7 +54,7 @@ export function SearchBand({ words, data, found, counts, hidden, note, onSubmit,
         say ? (
           <>
             {say.sup.map(t => (
-              <P className="k-sup" key={t}>
+              <P className={t.startsWith('「') ? 'k-sup sx-quote' : 'k-sup'} key={t}>
                 {t}
               </P>
             ))}
@@ -78,6 +78,21 @@ export function SearchBand({ words, data, found, counts, hidden, note, onSubmit,
     >
       {found && <Kinds counts={counts} kind={words.arg.kind} onKind={words.setKind} />}
     </Band>
+  );
+}
+
+/** 答えの1文のはじめ。「いまのところ」は、途中で折らない */
+function leadOf(text: string): ReactNode {
+  const [before = '', after] = text.split(SO_FAR);
+  if (after === undefined) return text;
+  return (
+    <>
+      {before}
+      <wbr />
+      <span className="nb">{SO_FAR}</span>
+      <wbr />
+      {after}
+    </>
   );
 }
 

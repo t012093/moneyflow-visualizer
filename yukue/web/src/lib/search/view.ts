@@ -233,13 +233,16 @@ export function bandSay(text: string, list: readonly KindTally[], filter: Search
   if (rest) sup.push(rest);
   const topic = `${about}合う${filter ? (part ? PART_DONE : KIND_NAMES[filter]) : 'もの'}は、`;
   const total = totalOf(counted);
-  if (total) return { lead: `${topic}${waits.length ? 'いまのところ' : fails.length && !filter ? '読み込めた種類に' : ''}`, n: total, sup };
+  if (total) return { lead: `${topic}${waits.length ? SO_FAR : fails.length && !filter ? '読み込めた種類に' : ''}`, n: total, sup };
   if (hidden && (!filter || filter === 'updates')) return { lead: `${about}合うものは、定例の発表だけです。`, sup };
   const others = filter ? totalOf(list) : 0;
   if (others) sup.push(`ほかの種類には、${n(others)}件あります。`);
-  if (waits.length) return { lead: `${topic}いまのところ見つかっていません。`, sup };
+  if (waits.length) return { lead: `${topic}${SO_FAR}見つかっていません。`, sup };
   return { lead: `${topic}${fails.length && !filter ? '読み込めた種類には、' : ''}ありませんでした。`, sup };
 }
+
+/** 読み込み中の種類があるあいだの、数の前のことば */
+export const SO_FAR = 'いまのところ';
 
 /** 「事業と支出先」の一覧を、同じことばで開くリンク（#projects/q=… と #projects/tab=payees&q=…） */
 export function listHref(kind: 'projects' | 'payees', q: string): string {

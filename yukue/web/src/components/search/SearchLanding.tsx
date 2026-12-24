@@ -72,7 +72,7 @@ export function SearchLanding({ data, today }: { data: SearchData; today: string
 
 /**
  * 種類の1行。行のどこを押しても、その種類の一覧が開く。id は「もう一度読み込む」のあとにフォーカスを戻す先。
- * 制度と補助金で、受付中の補助金がまだ読めていないときは、件数の所を「—」にし、わけは説明に書く。
+ * 件数がまだ分からないときは、件数の所を空ける（制度と補助金で、受付中の補助金がまだ読めていないときは、わけを説明に書く）。
  * 「もう一度読み込む」があるときは、行をリンクにしない（ボタンをリンクに重ねない）
  */
 function KindRow({ kind, n, state, what, href, retry }: { kind: SearchKind; n: number | null; state: SourceState; what: string; href: string | null; retry: (() => void) | null }) {
@@ -109,7 +109,7 @@ function KindRow({ kind, n, state, what, href, retry }: { kind: SearchKind; n: n
 
 function CountWhen({ n, state }: { n: number | null; state: SourceState }) {
   if (state !== 'ready') return <When className="sx-n is-wait" word={stateWord(state)} />;
-  if (n === null) return <When className="sx-n" word={<span aria-hidden="true">—</span>} />;
+  if (n === null) return <When className="sx-n is-none" />;
   return <When className="sx-n" n={n} before="" after="件" />;
 }
 

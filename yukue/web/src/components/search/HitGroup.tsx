@@ -1,7 +1,6 @@
 /** 1つの種類の結果の節：左に種類の名前・件数・ひとこと、右に行、その下に「もっと見る」と、くわしい数え方・出典 */
-import { quoteText } from '../../lib/search/engine.ts';
 import { KIND_NAMES, type SearchKind } from '../../lib/search/types.ts';
-import { groupNote, groupSources, listHref, NOISE_NAME, PART_DONE, rowsMaxYen } from '../../lib/search/view.ts';
+import { groupNote, groupSources, listHref, NOISE_NAME, rowsMaxYen, totalOf } from '../../lib/search/view.ts';
 import { useApp } from '../../state/context.ts';
 import { SrcLink } from '../Bits.tsx';
 import { FileNote } from '../FileNote.tsx';
@@ -27,7 +26,7 @@ export function HitGroup(props: Props) {
   if (r.total === 0) {
     return (
       <Section {...head}>
-        <NoneHere {...props} part={part} />
+        <NoneHere {...props} />
         <NoiseNote {...props} />
       </Section>
     );
@@ -86,18 +85,18 @@ function NoteLines({ note, line }: { note: string; line: string }) {
 }
 
 /** この種類には当たりが無いとき（出していない定例の発表だけが当たったときは、NoiseNote が言う） */
-function NoneHere({ kind, results, arg, onKind, part }: Props & { part: boolean }) {
+function NoneHere({ kind, results, arg, counts, onKind }: Props) {
   if ((results.kinds[kind]?.hidden ?? 0) > 0 && !arg.noise) return null;
+  const others = totalOf(counts);
   return (
     <>
-      <P className="k-empty sx-none">{`「${quoteText(results.query.text)}」は、${part ? PART_DONE : KIND_NAMES[kind]}には見つかりませんでした。`}</P>
-      {arg.kind && (
-        <div className="k-acts">
-          <button className="btn btn-ghost" type="button" onClick={() => onKind(null)}>
-            すべての種類で見る
-          </button>
-        </div>
-      )}
+      <P className="k-empty sx-none">見つかりませんでした。</P>
+      <div className="k-acts">
+        <button className="btn btn-ghost" type="button" onClick={() => onKind(null)}>
+          すべての種類で見る
+          {others > 0 && <span className="sx-rest">{`${num(others)}件`}</span>}
+        </button>
+      </div>
     </>
   );
 }
@@ -109,7 +108,7 @@ function NoiseNote({ kind, results, arg, onNoise }: Props) {
   const said = arg.noise
     ? '人事・入札・会見などの定例の発表も出しています。'
     : r.total === 0
-      ? `当たったのは、${NOISE_NAME} ${num(r.hidden)}件だけです。いまは出していません。`
+      ? `当たったのは、${NOISE_NAME}${num(r.hidden)}件だけです。いまは出していません。`
       : `人事・入札・会見などの定例の発表 ${num(r.hidden)}件は出していません。`;
   return (
     <div className="sx-note">

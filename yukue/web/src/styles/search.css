@@ -11,11 +11,15 @@
 /* 種類：答えの下に横に並べる（1023px までは、横に流れる1列：kit.css） */
 .sx-kinds{margin-top:14px}
 @container main (min-width:1024px){
-  .sx-kinds .k-local{display:flex;flex-wrap:wrap;gap:2px 26px;margin-top:0}
+  /* 答えの列だけでは8つが入らないので、右の操作の列の下まで使う */
+  .sx-kinds{width:calc(100% + 24px + var(--b))}
+  .sx-kinds .k-local{display:flex;flex-wrap:wrap;gap:2px 20px;margin-top:0}
   .sx-kinds .k-local button{padding:5px 0}
 }
 /* 読み上げだけの単位が、横に流れる列の外へはみ出さないように、位置の基準を列に置く */
 .sx-kinds .k-local{position:relative}
+/* さがしたことばをそのまま引く文：長いことばを途中で折っても、かっこだけを行の頭に残さない */
+.k-sup.sx-quote{word-break:normal;line-break:strict;overflow-wrap:break-word}
 /* ことばの例 */
 .sx-ex{display:flex;flex-wrap:wrap;align-items:baseline;gap:0 20px}
 .sx-ex ul{display:flex;flex-wrap:wrap;gap:0 20px}
@@ -34,8 +38,8 @@
 .sx-stage .st{font-size:17px}
 .sx-when .k-days+.k-date+.sx-stage,.sx-when .k-days+.sx-stage{margin-top:6px}
 .sx-stage+.k-date{margin-top:2px}
-.k-when .sx-date .nb{color:var(--quiet)}
-@container main (min-width:720px){.k-when .sx-date .nb{display:block}}
+.k-when .sx-date time+.nb{color:var(--quiet)}
+@container main (min-width:720px){.k-when .sx-date time+.nb{display:block}}
 .sx-c{display:flex;flex-wrap:wrap;gap:0 16px}
 .sx-c>*{min-width:0}
 .sx-c b{color:var(--ink)}
@@ -45,6 +49,7 @@
 .sx-more .sx-rest{font-weight:500}
 .sx-gf{margin-top:0}
 .sx-note{display:flex;flex-wrap:wrap;align-items:baseline;gap:0 20px;margin-top:20px;font-size:17px}
+.sx-note:first-child{margin-top:4px}
 .sx-gn{margin-top:18px}
 .sx-gn .srcs{color:var(--quiet)}
 /* ひとことを、文ごとに */
@@ -66,7 +71,7 @@
 /* ---------- 見つからなかったとき ---------- */
 .sx-nohit .k-dl{margin-top:0;border-top:0}
 .sx-nohit .k-dl>div:first-child{padding-top:4px}
-.sx-skip .lnk{margin-left:14px}
+.sx-skip{display:flex;flex-wrap:wrap;gap:0 16px;word-break:keep-all}
 
 @container main (max-width:1240px){
   .sx-n .k-days .n{font-size:38px}
@@ -79,7 +84,9 @@
 @container main (max-width:719.98px){
   /* 「ことばを消す」は、画面の名前と同じ段の右はしに（欄の下に、1段使わない） */
   .sx-band .k-band-b{position:absolute;top:9px;right:var(--m);padding:0}
-  .k-when .sx-date .nb{margin-left:.6em}
+  .k-when .sx-date time+.nb{margin-left:.6em}
+  .sx-n.is-none{display:none}
+  .sx-row .k-amt.is-none{font-size:16px}
   .sx-row .sx-c,.sx-row .sx-x{order:3;grid-column:1/-1}
   .sx-when{gap:0 14px}
   .sx-when .k-days+.k-date+.sx-stage,.sx-when .k-days+.sx-stage,.sx-stage+.k-date,.sx-when>.k-date:first-child{margin-top:0}

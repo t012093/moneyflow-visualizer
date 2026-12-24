@@ -47,7 +47,7 @@ export function NoHits({ results, data, onClear }: ResultsProps) {
           <Line name="さがせなかった種類">
             {skipped.map(s => (
               <p className="sx-skip" key={s.name}>
-                {`${s.name}（${s.word}）`}
+                <span>{`${s.name}（${s.word}）`}</span>
                 {s.again && (
                   <button className="lnk" type="button" onClick={s.again}>
                     {LOAD_FAILED.retry}
