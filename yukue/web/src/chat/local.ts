@@ -83,6 +83,13 @@ export function budgetNamesIn(q: string, budget: BudgetFile): BudgetName[] {
 /** 「いちばん大きい」「多い順」などのことば */
 const BIGGEST_RE = /一番|いちばん|最大|大きい|多い|順/;
 
+/**
+ * これまでに借りた合計（残高）を聞くことば。「国の借金はいくら？」も、残高を聞いている（「国債はいくら？」は、財源の国債のこと）。
+ * 「発行」「今年度」のように、新しく借りる分を聞いているとき（NEW_DEBT_RE）は、残高のことを言わない
+ */
+const WHOLE_DEBT_RE = /残高|総額|合計|全部|ぜんぶ|累積|累計|これまで|たまっ|借金(?:は|って)?(?:いま|今)?(?:いくら|どれくらい|どのくらい|どれだけ|何兆)/;
+const NEW_DEBT_RE = /発行|新し|今年|令和|年度/;
+
 const matchAud = (q: string): AudId =>
   /子育て|こども|子ども|家庭|出産/.test(q)
     ? 'family'
@@ -238,7 +245,7 @@ export function localAnswer(question: string, ctx: ChatContext, hits: SiteHits =
   // ただし「国の借金の返済」「国債の利払い」は、財源の国債ではなく、使いみちの国債費
   const debtSpend = /返済|利払|償還/.test(rest) && model.useById.has('debt');
   const src = srcName && !debtSpend && (!useName || srcName.at < useName.at) ? model.srcById.get(srcName.id) : undefined;
-  if (src) return ansRevenue(src, false, ctx);
+  if (src) return ansRevenue(src, false, ctx, src.id === 'bond' && WHOLE_DEBT_RE.test(q) && !NEW_DEBT_RE.test(q));
   if (useName) {
     const u = model.useById.get(useName.id);
     const it = useName.item ? u?.drill?.items.find(x => x.id === useName.item) : undefined;
@@ -692,16 +699,17 @@ function ansItem(u: FlowUse, it: DrillItem, ctx: ChatContext): ChatReply {
 
 /**
  * 財源の答え。one があればその財源を、なければ財源をすべて大きい順に並べる。
- * topTax（「一番多い税は？」）のときは、税でいちばん大きいものを先に言い、そのページを開く
+ * topTax（「一番多い税は？」）のときは、税でいちばん大きいものを先に言い、そのページを開く。
+ * wholeDebt（「国の借金の総額は？」）のときは、このデータの国債がこの年度に新しく借りる分だけで、残高ではないことを、先に言う
  */
-function ansRevenue(one: FlowSource | undefined, topTax: boolean, ctx: ChatContext): ChatReply {
+function ansRevenue(one: FlowSource | undefined, topTax: boolean, ctx: ChatContext, wholeDebt = false): ChatReply {
   const { model } = ctx;
   const { fmt, fy } = model;
   const src = model.budget.src;
   if (one) {
     const change = changeOf(model.budget, { id: one.id, kind: 'src' });
     return {
-      text: `${one.name}は${amountText(one)}で、一般会計の財源の${fmt.pct(choOf(one))}です。${changeLine(change)}${one.desc}`,
+      text: `${wholeDebt ? `国の借金の総額（国債の残高）は、このサイトのデータにはありません。下の額は、${fy.label}の予算で新しく借りる分です。\n` : ''}${one.name}は${amountText(one)}で、一般会計の財源の${fmt.pct(choOf(one))}です。${changeLine(change)}${one.desc}`,
       action: { label: `お金の流れ › ${one.name} を表示`, run: { kind: 'flow', id: one.id, drill: false } },
       source: `出典：${fy.srcChip}`,
       // 税目ごとの金額は「予算のポイント」、国債とその他収入は「歳入歳出概算」。前年度との比較は、正確な金額の資料

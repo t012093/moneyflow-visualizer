@@ -136,6 +136,16 @@ describe('かんたん応答（手元の規則で答える）', () => {
     expect(ask('公債の発行はどれくらい？').action?.run).toEqual({ kind: 'flow', id: 'bond', drill: false });
   });
 
+  it('国の借金の総額・残高を聞かれたら、データに無いことを先に言い、下の額が新しく借りる分だと言う。新しく借りる分を聞かれたら言わない', () => {
+    const { ask } = setup();
+    const lead = '国の借金の総額（国債の残高）は、このサイトのデータにはありません。下の額は、令和8年度の予算で新しく借りる分です。\n国債（借金）は29.6兆円で、';
+    for (const q of ['国の借金の総額は？', '国債残高は？', '借金は全部でいくら？', 'これまでの国債の合計は？', '国の借金はいくら？']) {
+      expect(ask(q).text.startsWith(lead), q).toBe(true);
+      expect(ask(q).action?.run, q).toEqual({ kind: 'flow', id: 'bond', drill: false });
+    }
+    for (const q of ['国債はいくら？', '国債の発行の総額は？', '今年度の国債の合計は？', '国債費の総額は？', '消費税の総額は？']) expect(ask(q).text, q).not.toContain('残高');
+  });
+
   it('まとめの答えの出典：ちがう動きのリンクが同じ名前なら、何件目のものかを添える', () => {
     const { store } = setup();
     const item = (n: number) => update({ id: `mhlw:${n}`, date: '2026-11-24', importance: 90, title: `発表${n}`, links: [{ name: '厚生労働省', url: `https://example.go.jp/${n}` }] });
