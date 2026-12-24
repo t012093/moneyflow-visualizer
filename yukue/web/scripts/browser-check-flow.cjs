@@ -254,6 +254,14 @@ async function run() {
         check(w, `どのリンクとボタンも、真ん中を押すとそれに当たる：${what}`, p.n > 0 && p.miss.length === 0, p.miss);
       };
 
+      /* 名前の中の、折れないまとまり（かっこ書き）がいちばん長いページ */
+      const word = x => Math.max(0, ...(x.name.match(/（[^（）]+）/g) || []).map(w => w.length));
+      const long = F.items.map(i => i.x).reduce((a, b) => (word(b) > word(a) ? b : a));
+      if (word(long)) {
+        await arrive(page, ...at(long));
+        await fits(where, `${long.name}（かっこ書きのいちばん長い名前）`);
+      }
+
       /* 全体 */
       await arrive(page, ...WHOLE);
       await fits(where, '国の予算の全体');
