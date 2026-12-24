@@ -12,32 +12,10 @@ const { SHOTS, SIZES, DAY_MS, check, skip, LIVE, spyLive, liveLog, settleSay, li
 const { openCalls } = require('./shared/calls.cjs');
 const { openNoGrants } = require('./shared/late.cjs');
 const { openMade } = require('./shared/made.cjs');
-const { FIT, ALL, groupRules, openAllRows, readRows, sectionCounts } = require('./shared/programs.cjs');
+const { FIT, ALL, dueWords, groupRules, openAllRows, readRows, sectionCounts } = require('./shared/programs.cjs');
 const { FRAMES, openNotHere } = require('./shared/nothere.cjs');
 const { openSaved, people, shortOf } = require('./shared/records.cjs');
 const { revealStops } = require('./shared/reveal.cjs');
-/**
- * 制度の行のいちばん左（いつまで）の文を、確かめの側で別に作る（日付は docs/dates.md の決まり：date-forms.cjs）。
- * きょう・あしたはことば、2〜99日は「あとN日」と日付、その先は日付そのもの。過ぎたら「締切を過ぎました」、受付が終わったら「受付終了」
- */
-function dueWords(p, today) {
-  if (p.status === 'closed') {
-    const m = /(\d{4})年(\d{1,2})月(\d{1,2})日/.exec(p.statusText.normalize('NFKC'));
-    const end = m ? `${m[1]}-${m[2].padStart(2, '0')}-${m[3].padStart(2, '0')}` : '';
-    return '受付終了' + (end && end <= today ? forms.dayText(end, today) : '');
-  }
-  if (p.deadline) {
-    const t = /(\d{1,2})時(?:(\d{1,2})分)?\s*まで/.exec(p.statusText);
-    const until = `${t ? `${Number(t[1])}時${Number(t[2]) ? `${Number(t[2])}分` : ''}` : ''}まで`;
-    const n = forms.daysBetween(today, p.deadline);
-    const day = forms.dayText(p.deadline, today);
-    if (n < 0) return `締切を過ぎました${day}${until}`;
-    return n > 99 ? `${day}${until}` : `${n === 0 ? 'きょう' : n === 1 ? 'あした' : `あと${n}日`}${day}${until}`;
-  }
-  const word = p.short && p.short.when;
-  const rest = word ? p.short.whenText || '' : (/（([^（）]{1,18})）/.exec(p.statusText) || [])[1] || '';
-  return `${word || { open: '受付中', soon: 'これから' }[p.status] || '通年'}${rest}`;
-}
 /** 要素の id（React の useId は「:r1:」の形もある）を、セレクターで使える形に */
 const CSS_ID = id => id.replace(/[^\w-]/g, c => `\\${c}`);
 /**

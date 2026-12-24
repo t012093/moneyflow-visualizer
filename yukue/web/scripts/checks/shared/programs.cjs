@@ -3,6 +3,8 @@
  * （src/lib/find.ts）を使わずに、確かめの側で別に書く（同じまちがいを、2つとも持たないように）。
  */
 const { progRules } = require('../../lib/kit.cjs');
+/** 日付の書き方の決まり（docs/dates.md）を、確かめの側で別に書いたもの */
+const forms = require('../../date-forms.cjs');
 
 /** 設定とくらべた段階の、画面のことば（src/content.ts の LV） */
 const LV_WORD = { high: '対象の可能性が高い', when: '必要なときに使える', later: 'これから対象になる', maybe: '条件しだい', no: '対象外の見込み' };
@@ -32,6 +34,29 @@ function groupRules(today) {
       return programs.indexOf(pa) < programs.indexOf(pb);
     });
   return { fitOf, allOf, inOrder };
+}
+
+/**
+ * 制度の行のいちばん左（いつまで）の文を、確かめの側で別に作る（日付は docs/dates.md の決まり：date-forms.cjs）。
+ * きょう・あしたはことば、2〜99日は「あとN日」と日付、その先は日付そのもの。過ぎたら「締切を過ぎました」、受付が終わったら「受付終了」
+ */
+function dueWords(p, today) {
+  if (p.status === 'closed') {
+    const m = /(\d{4})年(\d{1,2})月(\d{1,2})日/.exec(p.statusText.normalize('NFKC'));
+    const end = m ? `${m[1]}-${m[2].padStart(2, '0')}-${m[3].padStart(2, '0')}` : '';
+    return '受付終了' + (end && end <= today ? forms.dayText(end, today) : '');
+  }
+  if (p.deadline) {
+    const t = /(\d{1,2})時(?:(\d{1,2})分)?\s*まで/.exec(p.statusText);
+    const until = `${t ? `${Number(t[1])}時${Number(t[2]) ? `${Number(t[2])}分` : ''}` : ''}まで`;
+    const n = forms.daysBetween(today, p.deadline);
+    const day = forms.dayText(p.deadline, today);
+    if (n < 0) return `締切を過ぎました${day}${until}`;
+    return n > 99 ? `${day}${until}` : `${n === 0 ? 'きょう' : n === 1 ? 'あした' : `あと${n}日`}${day}${until}`;
+  }
+  const word = p.short && p.short.when;
+  const rest = word ? p.short.whenText || '' : (/（([^（）]{1,18})）/.exec(p.statusText) || [])[1] || '';
+  return `${word || { open: '受付中', soon: 'これから' }[p.status] || '通年'}${rest}`;
 }
 
 /** 「ほかN件を見る」と、たたんである対象外の見込みを、みな開く（一覧の制度を、ぜんぶ画面に出す） */
@@ -70,4 +95,4 @@ const readRows = page =>
 const sectionCounts = page =>
   page.evaluate(() => Object.fromEntries([...document.querySelectorAll('#v-find .k-sec[id^="fd-"]')].filter(s => s.querySelector('.k-cnt')).map(s => [s.id.replace(/^fd-(all-)?/, ''), parseInt(s.querySelector('.k-cnt').textContent.replace(/[^\d]/g, ''), 10)])));
 
-module.exports = { LV_WORD, FIT, ALL, groupRules, openAllRows, readRows, sectionCounts };
+module.exports = { LV_WORD, FIT, ALL, dueWords, groupRules, openAllRows, readRows, sectionCounts };
