@@ -94,7 +94,8 @@ src/
                            ウォッチ中の締切のえらび方と数の上限、fan.ts がほかの使いみちの並び、words.ts が数字から作る文
     home.ts, home*.ts      ホームに出すもののえらび方と並べ方：締切と予定（home.ts。すぐ上の補助金の帯に入っているものは出さない）、予算（homeMoney.ts）、
                            補助金の帯（homeGrants.ts）、ウォッチの池（homeWatch.ts）、使える制度（homePrograms.ts）、新しい動き（homeNews.ts）
-    format.ts, yen.ts      金額の書き方。format.ts は兆円・億円の予算、yen.ts は円で1件ごとに出る金額（事業・支出先）
+    format.ts, yen.ts      金額の書き方。format.ts は兆円・億円の予算、yen.ts は円で1件ごとに出る金額（事業・支出先）。
+                           ものの数え方（「7つ」「10個」：pieces）も format.ts
     dates.ts               日付の書き方（日本時間。決まりは yukue/docs/dates.md）
     updates.ts, jgrants.ts 動きと補助金の並べ方・絞り込みと、種類ごとの数（typeCounts）。公募・意見募集が、きょう受付中か終わったか（updates.ts の callState）と、
                            補助金が、きょう受付中か（jgrants.ts の jgrantPhase。採択のあとの手続き・練習用の窓口は数えない）と、「受付中の補助金」として

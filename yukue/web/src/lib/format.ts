@@ -7,6 +7,9 @@ export const n1 = (v: number): string => (Math.round(v * 10) / 10).toFixed(1);
 
 const group = (n: number): string => n.toLocaleString('ja-JP');
 
+/** 「7つ」「12個」：ものの数え方（9つまでは「つ」）。内訳・使いみち・書類の数は、どれもこれで書く */
+export const pieces = (n: number): string => (n < 10 ? `${n}つ` : `${n}個`);
+
 /** 金額を、数字と単位に分けたもの（数字を大きく、単位を小さく見せるとき） */
 export interface AmountParts {
   /** 数字の部分（「456」「13.9」） */

@@ -83,6 +83,9 @@ describe('detailOf（えらんだ使いみち）', () => {
     expect(splitHeading({ name: '防衛', amount: '9.0兆円', parts: [] })).toBe('防衛は、9.0兆円です。');
     const parts = ['a', 'b'].map(id => ({ id, name: id, oku: 1 }));
     expect(splitHeading({ name: '防衛', amount: '9.0兆円', parts })).toBe('防衛の9.0兆円は、2つに分かれます。');
+    // 10からは「個」（「10つ」とは言わない）
+    const ten = Array.from({ length: 10 }, (_, i) => ({ id: `p${i}`, name: '', oku: 1 }));
+    expect(splitHeading({ name: '防衛', amount: '9.0兆円', parts: ten })).toBe('防衛の9.0兆円は、10個に分かれます。');
   });
 });
 

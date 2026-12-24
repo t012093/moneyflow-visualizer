@@ -11,7 +11,7 @@ import { changeOf, changeText, citedSources, popSource } from '../../lib/flowDet
 import type { FlowItem } from '../../lib/flow/lines.ts';
 import { CHO, lineUnit, unitText } from '../../lib/flow/lines.ts';
 import { POOL_ID } from '../../lib/flowModel.ts';
-import { amountText, totalOf } from '../../lib/format.ts';
+import { amountText, pieces, totalOf } from '../../lib/format.ts';
 import { projectsFigure } from '../../lib/home.ts';
 import { detailOf, moneyModel, splitHeading, type UseDetail } from '../../lib/homeMoney.ts';
 import { useApp, useUi } from '../../state/context.ts';
@@ -102,7 +102,7 @@ export function Money() {
           </h1>
           <p className="hm-lead">
             <Line text={`国の予算は${amountText({ v: fy.total, exact: fy.exact })}。`} />
-            <Line text={`${m.from}を集め、${m.uses.length}つに分けて使います。`} />
+            <Line text={`${m.from}を集め、${pieces(m.uses.length)}に分けて使います。`} />
             <Line text={`線1本が、約${unitText(lineUnit(m.total))}です。`} />
           </p>
           <Collected />

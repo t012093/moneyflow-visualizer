@@ -86,8 +86,10 @@ const readUse = page =>
     };
   });
 
+/** ものの数え方：9つまでは「つ」、10からは「個」 */
+const countWord = n => (n < 10 ? `${n}つ` : `${n}個`);
 /** 使いみちの内訳の見出し（「社会保障の39.1兆円は、7つに分かれます。」） */
-const headOf = (u, parts) => (parts.length > 1 ? `${u.name}の${officialText(okuOfItem(u))}は、${parts.length}つに分かれます。` : `${u.name}は、${officialText(okuOfItem(u))}です。`);
+const headOf = (u, parts) => (parts.length > 1 ? `${u.name}の${officialText(okuOfItem(u))}は、${countWord(parts.length)}に分かれます。` : `${u.name}は、${officialText(okuOfItem(u))}です。`);
 
 /* ---------- 「新しい動き」に並ぶはずのもの ---------- */
 
@@ -149,7 +151,7 @@ async function walk(v) {
   // 最初の画面：何のサイトかの一行と、国の予算の大きな数。文の段落より先に、形と数を出す
   check(where, 'ホーム：何のサイトかの一行', flat(await text('#v-home h1')) === '国のお金の、ゆくえ。' && (await count('h1')) === 1, await text('#v-home h1'));
   const lead = flat(await text('#v-home .hm-lead'));
-  check(where, 'ホーム：はじめの文は、国の予算の総額と、いくつに分けて使うか（予算のファイルから）', lead.startsWith(`国の予算は${officialText(totalOku(budget))}。`) && lead.includes(`${shown(budget.use).length}つに分けて使います。`), lead);
+  check(where, 'ホーム：はじめの文は、国の予算の総額と、いくつに分けて使うか（予算のファイルから）', lead.startsWith(`国の予算は${officialText(totalOku(budget))}。`) && lead.includes(`${countWord(shown(budget.use).length)}に分けて使います。`), lead);
   const firstView = await page.evaluate(() => {
     const box = el => (el && el.getClientRects().length ? el.getBoundingClientRect() : null);
     const vis = sel => [...document.querySelectorAll(sel)].map(box).find(Boolean) || null;

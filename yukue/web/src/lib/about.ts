@@ -8,6 +8,7 @@ import files from '../data/files.json';
 import type { MissingFile } from '../data/load.ts';
 import type { RunReport, SourceStatus, UpdateItem } from '../types.ts';
 import { collectedText, daysBetween, jstDayOf } from './dates.ts';
+import { pieces } from './format.ts';
 
 /* ---------- 節 ---------- */
 
@@ -78,7 +79,7 @@ export function routineOnlyIds(
 }
 
 /** まとめの一言：「1つは、定例の発表しか届いていません」。なければ null */
-export const routineNote = (n: number): string | null => (n > 0 ? `${n.toLocaleString('ja-JP')}つは、定例の発表しか届いていません` : null);
+export const routineNote = (n: number): string | null => (n > 0 ? `${pieces(n)}は、定例の発表しか届いていません` : null);
 
 /**
  * 手で取り込む情報源の一言：「手で更新 ・ 最後に取り込んだのは 12月3日（木）5:33（15日前）」（日時は、集めた日時と同じ形：lib/dates.ts の collectedText）。
@@ -203,7 +204,7 @@ export function groupLine(g: CollectionGroup, today: string): string {
   if (g.state === 'failed') return '収集の記録を読み込めませんでした';
   if (!g.sources) return '収集の記録は、まだありません';
   const at = collectedText(g.lastOk, today);
-  const fail = g.failing ? `（${g.failing}つは取れませんでした）` : '';
+  const fail = g.failing ? `（${pieces(g.failing)}は取れませんでした）` : '';
   return at ? `${at} ・ ${g.sources}の情報源${fail}` : `${g.sources}の情報源から、まだ取れていません`;
 }
 

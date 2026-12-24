@@ -1,6 +1,7 @@
 /** お金の流れの、数字から作る文。どれも純粋な関数（どの項目・どの年の予算でも、同じ決まりで書く） */
 import { unitText } from '../flow/lines.ts';
 import { changeSentence, type Change } from '../flowDetail.ts';
+import { pieces } from '../format.ts';
 
 /** 前年度の当初予算からの増減の1文。くらべる相手は、いつも「前年度の当初予算」と言う（補正予算とまぎれないように） */
 export const changeWords = (c: Pick<Change, 'sen' | 'rate'>): string =>
@@ -20,8 +21,7 @@ export interface ShareWords {
 /** 大きな数字のそばの1文：「国の予算の31.9%、1人あたり約31.9万円です。」 */
 export const shareWords = (w: ShareWords): string => [w.amount, w.inUse, `国の予算の${w.whole}`, `1人あたり${w.perHead}`].filter(Boolean).join('、') + 'です。';
 
-/** 「7つ」「12個」：ものの数え方（9つまでは「つ」） */
-export const pieces = (n: number): string => (n < 10 ? `${n}つ` : `${n}個`);
+export { pieces };
 
 export interface LineCount {
   /** 線1本の金額（億円） */

@@ -9,6 +9,7 @@ import type { Program, ProgramApply } from '../types.ts';
 import { hasDraft, type AppRecord } from './apply.ts';
 import { shortName } from './due.ts';
 import { isCutPast, isOver } from './find.ts';
+import { pieces } from './format.ts';
 import { confirmFor } from './match.ts';
 import type { Profile } from './profile.ts';
 
@@ -99,7 +100,7 @@ export function prepOf(p: Pick<Program, 'apply' | 'confirm' | 'status' | 'deadli
 }
 
 /** ものの数え方：9つまでは「つ」、10からは「個」 */
-export const tsu = (n: number): string => (n < 10 ? `${n}つ` : `${n}個`);
+export const tsu = pieces;
 
 /** 節の見出しの下の1行：「3つとも、すみました」「すみました」「4つのうち2つ」「4つあります」 */
 export const prepCount = (done: number, all: number): string =>

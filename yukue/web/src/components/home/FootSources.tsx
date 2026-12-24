@@ -5,6 +5,7 @@
 import { useRunRecords } from '../../data/runs.ts';
 import { collectionStatus, groupLine, JGRANTS_PORTAL } from '../../lib/about.ts';
 import { citedSources, shortSourceName } from '../../lib/flowDetail.ts';
+import { pieces } from '../../lib/format.ts';
 import { useApp, useUi } from '../../state/context.ts';
 import { routeHref } from '../../state/route.ts';
 import { SrcLinks } from '../Bits.tsx';
@@ -70,7 +71,7 @@ export function HomeFootBefore() {
             </li>
           ))}
         </ul>
-        {lines.length > 0 && <P className="hm-q">{`下の波は、動きと補助金の情報源です。線1本が1つ${failed ? `で、取れなかった${failed}つは点線です` : 'です'}。`}</P>}
+        {lines.length > 0 && <P className="hm-q">{`下の波は、動きと補助金の情報源です。線1本が1つ${failed ? `で、取れなかった${pieces(failed)}は点線です` : 'です'}。`}</P>}
         <a className="lnk" href={routeHref('about', 'about-sources')}>
           集め方と出どころ
         </a>
