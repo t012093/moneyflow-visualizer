@@ -66,13 +66,27 @@ export function isOver(p: Pick<Program, 'status' | 'deadline' | 'timeUp'>, today
   return !!d && d.past;
 }
 
-/** 締切の時刻（受付の文の「12月15日 17時まで」から「17時」）。書かれていなければ ''。日付のすぐあとに、間をあけずに置く（「12月15日（火）17時まで」） */
+/**
+ * 受付の文の中の、締切の時刻（全角は半角にそろえてから読む）。「17時まで」「17時30分まで」のほか、「17:00まで」「17時必着」「正午まで」「午後5時まで」も読む。
+ * 「夕方5時まで」「PM5:00まで」のように、何時か決められない書き方は読まない（早く閉じてしまわないように、その日の終わりまで受付中とする）。
+ * データに書くときの形は docs/programs-sources.md の1つだけ。AIのサーバー（server/src/tools.ts の DEADLINE_TIME）と同じ形
+ */
+const DEADLINE_TIME = /(?:(?<![\d:])(?<!(?:午[前後]|夕方?|[夜朝晩]|[AP]\.?M\.?)\s*)|(午[前後])\s*)(?:(\d{1,2})(?:時(?:(\d{1,2})分|(半))?|:(\d{2}))|正午)\s*\(?(?:まで|必着)/giu;
+
+/**
+ * 締切の時刻（受付の文の「12月15日 17時まで」から「17時」）。書かれていない・読めなければ ''。日付のすぐあとに、間をあけずに置く（「12月15日（火）17時まで」）。
+ * いくつもあれば、いちばん遅い時刻（ことばより早く閉じない）
+ */
 export function deadlineTime(p: Partial<Pick<Program, 'statusText'>>): string {
-  const m = /(\d{1,2})時(?:(\d{1,2})分)?\s*まで/.exec(p.statusText ?? '');
-  if (!m) return '';
-  const h = Number(m[1]);
-  if (h > 24) return '';
-  return m[2] && Number(m[2]) ? `${h}時${Number(m[2])}分` : `${h}時`;
+  const times = [...(p.statusText ?? '').normalize('NFKC').matchAll(DEADLINE_TIME)].map(([, half, hh, mm, thirty, colon]) => {
+    const n = hh == null ? 12 : Number(hh);
+    // 「午後12時」は、昼とも夜とも読めるので、遅いほうの24時
+    const h = half === '午後' && hh != null && n < 12 ? n + 12 : half === '午後' && n === 12 ? 24 : n;
+    const min = thirty ? 30 : Number(mm ?? colon ?? 0);
+    return min > 59 || (half === '午前' && n > 12) ? NaN : h * 60 + min;
+  });
+  const t = Math.max(...times);
+  return t >= 0 && t <= 1440 ? `${Math.floor(t / 60)}時${t % 60 ? `${t % 60}分` : ''}` : '';
 }
 
 export interface CutoffState {

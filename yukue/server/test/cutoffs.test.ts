@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { after, describe, test } from 'node:test';
-import { TOOL_BY_NAME } from '../src/tools.ts';
+import { deadlineHour, TOOL_BY_NAME } from '../src/tools.ts';
 import { ctx, quietLog, store, tempData } from './helpers.ts';
 
 /**
@@ -192,5 +192,119 @@ describe('締切の時刻（「15時まで」）', () => {
     assert.equal(one({ ...timed, statusText: '受付中 ・ 2026年12月25日 15時30分まで' }, at('15:29')).openNow, true);
     assert.equal(one({ ...timed, statusText: '受付中 ・ 2026年12月25日 15時30分まで' }, at('15:30')).openNow, false);
     assert.equal(one({ ...timed, statusText: '受付中 ・ 2026年12月25日 24時まで' }, at('23:59')).openNow, true);
+  });
+});
+
+describe('同じ公募の制度の締切の時刻と手順の期限を、動き・補助金・案件・さがす・予定も読む（画面と同じ決まり。web/src/lib/callProgram.ts）', () => {
+  // 2026-12-15 の収集データの形（持続化補助金 創業型 第4回）：制度の公式のページは事務局で、Jグランツのページは、もとにしたページに1つだけ出てくる
+  const DAY = '2026-12-15';
+  const GRANT = 'a0WfQ000003kEuHUAU';
+  const GRANT_URL = `https://www.jgrants-portal.go.jp/subsidy/${GRANT}`;
+  const round = {
+    ...jizoku,
+    deadline: DAY,
+    statusText: '受付中 ・ 2026年12月15日 17時まで（商工会・商工会議所の書類の依頼は2026年12月4日まで）',
+    link: { name: '商工会議所地区 事務局', url: 'https://r6.jizokukahojokin.info/sogyo/' },
+    sources: [{ name: '公募要領', url: 'https://r6.jizokukahojokin.info/sogyo/doc/r6_koubover9_sogyo4.pdf' }, { name: 'Jグランツ', url: GRANT_URL }]
+  };
+  const grant = { id: GRANT, title: '小規模事業者持続化補助金＜創業型＞ 第4回受付締切', area: '全国', maxAmount: 2000000, start: '2026-11-05', end: DAY, employees: '20名以下', url: GRANT_URL };
+  const ms = (day: string, hms: string): number => Date.parse(`${day}T${hms}+09:00`);
+  type Item = Record<string, unknown> & { id: string };
+
+  /** その時刻の、どの道具の答えにもある同じ公募の状態 */
+  function all(prog: unknown, now: number | undefined, today = DAY) {
+    const { dir: d, cleanup: done } = tempData();
+    try {
+      const edit = (rel: string, f: (o: any) => void) => {
+        const o = JSON.parse(readFileSync(join(d, rel), 'utf8'));
+        f(o);
+        writeFileSync(join(d, rel), JSON.stringify(o));
+      };
+      writeFileSync(join(d, 'programs/curated.json'), JSON.stringify(progs.map(p => (p.id === 'jizoku-p' ? prog : p))));
+      edit('programs/jgrants.json', o => o.items.push(grant));
+      edit('matters.json', o => o.items.push({ ...o.items[0], id: 'm:jizoku', title: '小規模事業者持続化補助金の案件', type: 'grant', steps: ['予告', '公募中', '審査', '採択'], cur: 1, events: [], updateIds: ['curated:jizoku'] }));
+      const c = { ...ctx(store(d), today), ...(now == null ? {} : { now }) };
+      const call = (name: string, input: unknown): any => {
+        const r = TOOL_BY_NAME.get(name)?.run(input, c);
+        assert.ok(r?.ok, name);
+        return r.result;
+      };
+      const pick = (x: any) => ({ status: x.status, openNow: x.openNow, daysLeft: x.daysLeft, ...(x.deadlineTime ? { deadlineTime: x.deadlineTime } : {}) });
+      const at = (list: Item[], id: string) => list.find(x => x.id === id);
+      const s = call('search', { query: '持続化', limit: 10 }).groups;
+      const ups = [call('get_update', { id: 'curated:jizoku' }), at(call('list_updates', { query: '持続化' }).items, 'curated:jizoku'), at(s.updates.items, 'curated:jizoku')].map(pick);
+      const ms2 = [call('get_matter', { id: 'm:jizoku' }), at(call('list_matters', {}).items, 'm:jizoku'), at(s.matters.items, 'm:jizoku')].map(pick);
+      for (const x of [...ups, ...ms2]) assert.deepEqual(x, ups[0]);
+      const grants = [at(call('find_programs', { source: 'jgrants' }).jgrants.items, GRANT), at(s.programs.items, GRANT)] as any[];
+      assert.deepEqual([grants[0].status, grants[0].openNow], [grants[1].status, grants[1].openNow]);
+      return {
+        update: ups[0]!,
+        grant: { status: grants[0].status, openNow: grants[0].openNow, endTime: grants[0].endTime },
+        program: (at(s.programs.items, 'jizoku-p') as any).openNow,
+        openList: call('find_programs', { source: 'jgrants', openNow: true }).jgrants.items.some((x: Item) => x.id === GRANT),
+        soonList: call('find_programs', { source: 'jgrants', deadlineWithinDays: 3 }).jgrants.items.some((x: Item) => x.id === GRANT),
+        calendar: call('get_calendar', { days: 5 }).items.some((x: any) => x.update?.id === 'curated:jizoku')
+      };
+    } finally {
+      done();
+    }
+  }
+
+  test('時刻の1秒前は受付中、時刻からは終了（残りの日数は言わない）', () => {
+    const before = all(round, ms(DAY, '16:59:59'));
+    assert.deepEqual(before.update, { status: '公募中', openNow: true, daysLeft: 0, deadlineTime: '17時' });
+    assert.deepEqual(before.grant, { status: '受付中', openNow: true, endTime: '17時' });
+    assert.deepEqual([before.program, before.openList, before.soonList, before.calendar], [true, true, true, true]);
+    for (const hms of ['17:00:00', '23:59:59']) {
+      const after = all(round, ms(DAY, hms));
+      assert.deepEqual(after.update, { status: '公募は終了', openNow: false, daysLeft: undefined, deadlineTime: '17時' }, hms);
+      assert.deepEqual(after.grant, { status: '締切済み', openNow: false, endTime: '17時' }, hms);
+      assert.deepEqual([after.program, after.openList, after.soonList, after.calendar], [false, false, false, false], hms);
+    }
+  });
+
+  test('前の日は、同じ時刻を過ぎていても受付中', () => {
+    const r = all(round, ms('2026-12-14', '23:59:59'), '2026-12-14');
+    assert.deepEqual(r.update, { status: '公募中', openNow: true, daysLeft: 1, deadlineTime: '17時' });
+    assert.deepEqual([r.grant.openNow, r.program, r.openList, r.soonList, r.calendar], [true, true, true, true, true]);
+  });
+
+  test('先に済ませる手順の期限を過ぎたら、どの答えも、制度と同じことばで、すでに依頼した人だけと言う', () => {
+    const held = '事業支援計画書（様式4）の発行依頼は12月4日（金）で締め切られました。すでに依頼した人だけが、12月15日（火）17時までに申請できます。';
+    const r = all({ ...round, cutoffs: [CUT] }, ms(DAY, '14:00:00'));
+    assert.deepEqual(r.update, { status: held, openNow: false, daysLeft: 0, deadlineTime: '17時' });
+    assert.deepEqual([r.grant.status, r.grant.openNow, r.program, r.openList, r.soonList, r.calendar], [held, false, false, false, true, true]);
+    // 期限の当日は、まだ間に合う
+    assert.equal(all({ ...round, cutoffs: [CUT] }, ms('2026-12-04', '20:00:00'), '2026-12-04').update.openNow, true);
+  });
+
+  test('締切の日がちがう回の制度・時刻を渡さないとき・時刻の無い制度は、日付だけで決める', () => {
+    for (const [prog, now] of [[{ ...round, deadline: '2026-12-16' }, ms(DAY, '18:00:00')], [round, undefined], [{ ...round, statusText: '受付中 ・ 2026年12月15日まで' }, ms(DAY, '18:00:00')]] as const) {
+      const r = all(prog, now);
+      assert.deepEqual([r.update.status, r.update.openNow, r.grant.openNow, r.openList, r.calendar], ['公募中', true, true, true, true]);
+    }
+  });
+});
+
+describe('締切の時刻の読み方', () => {
+  const CASES: readonly (readonly [string, string])[] = [
+    ['17時まで', '17時'], ['17時00分まで', '17時'], ['17時30分まで', '17時30分'], ['24時まで', '24時'], ['0時まで', '0時'], ['１７時まで', '17時'],
+    ['17:00まで', '17時'], ['17：30まで', '17時30分'], ['17時必着', '17時'], ['17時（必着）', '17時'], ['17時半まで', '17時30分'],
+    ['正午まで', '12時'], ['午後5時まで', '17時'], ['午後 5時30分まで', '17時30分'], ['午前10時まで', '10時'], ['午後17時まで', '17時'],
+    // 昼の12時か夜の12時か決められない書き方は、遅いほうに読む（早く閉じない）
+    ['午後12時まで', '24時'],
+    ['10時から17時まで', '17時'], ['12時までに登録、17時まで', '17時'],
+    // 読めない・決められない書き方は、時刻なし（その日の終わりまで受付中）
+    ['夕方5時まで', ''], ['PM5:00まで', ''], ['25時まで', ''], ['17時から', ''], ['午前15時まで', ''], ['まで', '']
+  ];
+  test('ことばより早く閉じない。画面（web/src/lib/find.ts の deadlineTime）と同じに読む', async () => {
+    const { deadlineTime } = (await import(['../../web/src/lib', 'find.ts'].join('/'))) as { deadlineTime: (p: { statusText: string }) => string };
+    for (const [words, want] of CASES) {
+      const statusText = `受付中 ・ 2026年12月25日 ${words}`;
+      const got = deadlineHour({ deadline: '2026-12-25', statusText });
+      assert.equal(got?.text ?? '', want, words);
+      assert.equal(deadlineTime({ statusText }), want, `画面：${words}`);
+    }
+    assert.equal(deadlineHour({ deadline: '2026-12-25', statusText: '2026年12月25日 午後5時まで' })?.at, Date.parse('2026-12-25T17:00:00+09:00'));
   });
 });
