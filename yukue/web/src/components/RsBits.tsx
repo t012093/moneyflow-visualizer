@@ -295,18 +295,6 @@ export function Term({ term, values, children }: { term: TermKey; values?: reado
   );
 }
 
-/* ---------- 節の見出し（さがすの画面だけが使う） ---------- */
-
-/** 節の見出し。見出し（h2）の名前は題だけにし、補いの一言は見出しの横に置く（読み上げソフトの見出しの一覧に、題だけが並ぶ） */
-export function SecHead({ id, title, note }: { id?: string; title: ReactNode; note?: ReactNode }) {
-  return (
-    <div className="pj-sh">
-      <h2 id={id}>{title}</h2>
-      {note ? <p className="k-note">{note}</p> : null}
-    </div>
-  );
-}
-
 /* ---------- 出典 ---------- */
 
 /**

@@ -118,7 +118,7 @@
 .k-more{grid-column:var(--nc)/-1;min-width:0}
 /* 行のどこを押しても、名前のリンクかボタン（.k-go）が動く。ほかの押せるものと、開いた中身は、その上に重ねる */
 .k-go{display:inline;color:inherit;font:inherit;text-align:start;text-decoration:none}
-.is-go .k-go::after{content:"";position:absolute;inset:0;z-index:1}
+.is-go .k-go::after{content:"";position:absolute;inset:0 -8px;z-index:1}
 .is-go:hover .k-go,.k-go:hover{text-decoration:underline;text-decoration-thickness:2px;text-underline-offset:.22em}
 .is-go .k-go:focus-visible{outline:0}
 .is-go .k-go:focus-visible::after{outline:3px solid var(--ink);outline-offset:-3px}
@@ -423,6 +423,7 @@
   .k-seg i{width:26px}
   .k-row .life{order:3;grid-column:1/-1;margin:14px 0 6px}
   .k-row .k-amt{order:4;grid-column:1;margin-top:6px;font-size:19px}
+  .k-row .k-amt.is-none{font-size:16px}
   .k-row .k-amt:empty{display:none}
   .k-row .tog{order:5;grid-column:2;justify-self:end}
   .k-row .btn{order:6;grid-column:1;width:100%;max-width:420px;margin-top:10px}

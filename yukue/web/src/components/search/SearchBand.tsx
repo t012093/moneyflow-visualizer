@@ -4,7 +4,7 @@
  * 種類は8つあるので、左の列に縦に並べず、どの幅でも、答えの下に横に並べる（帯が高くならず、最初の結果がすぐ見えるように）。
  * 答えの1文は読み上げの領域にしない（件数は、画面の読み上げの文が、打ち終わってから1回だけ言う）
  */
-import { useEffect, useMemo, type FormEvent, type ReactNode } from 'react';
+import { useMemo, type FormEvent, type ReactNode } from 'react';
 import { candidateWords, exampleWords } from '../../lib/search/examples.ts';
 import { plainSearchArg } from '../../lib/search/arg.ts';
 import type { SearchResults } from '../../lib/search/engine.ts';
@@ -154,20 +154,6 @@ function Examples({ data }: { data: SearchData }) {
 
 /** 種類の切りかえ：1つ押すとその種類だけ、もう一度押すか「すべて」で全部にもどる。0件の種類も、件数つきで並べる */
 function Kinds({ counts, kind, onKind }: { counts: KindTally[]; kind: SearchKind | null; onKind: (kind: SearchKind | null) => void }) {
-  // 種類が横に流れる幅で、えらんだ種類が見えない所にあれば、見える所まで送る（リンクや「戻る」で来たとき。件数が出て、ならびの長さが変わったときも）
-  const wide = counts.map(t => String(tallyMark(t).n)).join('');
-  useEffect(() => {
-    const reveal = (): void => {
-      const on = document.querySelector<HTMLElement>('.sx-kinds [aria-pressed="true"]');
-      const list = on?.closest('ul');
-      if (!on || !list || list.scrollWidth <= list.clientWidth) return;
-      const [a, b] = [on.getBoundingClientRect(), list.getBoundingClientRect()];
-      if (a.left < b.left || a.right > b.right) list.scrollLeft += a.left - b.left - (b.width - a.width) / 2;
-    };
-    reveal();
-    // 書体が届くと、字の幅が変わる
-    void document.fonts?.ready.then(reveal);
-  }, [kind, wide]);
   const all: LocalItem = { id: 'sx-k-all', label: 'すべて', n: `${totalOf(counts).toLocaleString('ja-JP')}${unsureOf(counts) ? '+' : ''}`, on: !kind, go: () => onKind(null) };
   return (
     <Local

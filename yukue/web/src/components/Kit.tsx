@@ -149,15 +149,23 @@ const LOCAL_EDGE = 40;
 export function Local({ items, label, className }: { items: readonly LocalItem[]; label: string; className?: string }) {
   const row = useRef<HTMLUListElement>(null);
   const on = items.findIndex(x => x.on);
-  // 横に流れる幅で、いまえらんでいるものが列の外に隠れないようにする（列の中だけを動かす）
+  // 横に流れる幅で、いまえらんでいるものが列の外に隠れないようにする（列の中だけを動かす）。
+  // 件数や書体があとから届いて、項目の幅が変わったときも
   useLayoutEffect(() => {
     const ul = row.current;
     const li = ul?.children[on];
-    if (!ul || !li || ul.scrollWidth <= ul.clientWidth) return;
-    const [b, r] = [li.getBoundingClientRect(), ul.getBoundingClientRect()];
-    const by = b.right > r.right - LOCAL_EDGE ? b.right - r.right + LOCAL_EDGE : b.left < r.left + LOCAL_EDGE ? b.left - r.left - LOCAL_EDGE : 0;
-    if (by) ul.scrollTo({ left: ul.scrollLeft + by, behavior: 'instant' });
-  }, [on]);
+    if (!ul || !li) return;
+    const show = (): void => {
+      if (ul.scrollWidth <= ul.clientWidth) return;
+      const [b, r] = [li.getBoundingClientRect(), ul.getBoundingClientRect()];
+      const by = b.right > r.right - LOCAL_EDGE ? b.right - r.right + LOCAL_EDGE : b.left < r.left + LOCAL_EDGE ? b.left - r.left - LOCAL_EDGE : 0;
+      if (by) ul.scrollTo({ left: ul.scrollLeft + by, behavior: 'instant' });
+    };
+    show();
+    const sizes = new ResizeObserver(show);
+    for (const el of [ul, ...ul.children]) sizes.observe(el);
+    return () => sizes.disconnect();
+  }, [on, items.length]);
   const inner = (x: LocalItem): ReactNode => (
     <>
       {x.short ? (

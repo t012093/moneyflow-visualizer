@@ -18,8 +18,6 @@
   .sx-kinds .k-local{display:flex;flex-wrap:wrap;gap:2px 20px;margin:0;padding:0;overflow:visible}
   .sx-kinds .k-local button{padding:5px 0}
 }
-/* 読み上げだけの単位が、横に流れる列の外へはみ出さないように、位置の基準を列に置く */
-.sx-kinds .k-local{position:relative}
 /* さがしたことばをそのまま引く文：長いことばを途中で折っても、かっこだけを行の頭に残さない */
 .k-sup.sx-quote{word-break:normal;line-break:strict;overflow-wrap:break-word}
 /* ことばの例 */
@@ -88,7 +86,6 @@
   .sx-band .k-band-b{position:absolute;top:9px;right:var(--m);padding:0}
   .k-when .sx-date time+.nb{margin-left:.6em}
   .sx-n.is-none{display:none}
-  .sx-row .k-amt.is-none{font-size:16px}
   .sx-row .sx-c,.sx-row .sx-x{order:3;grid-column:1/-1}
   .sx-when{gap:0 14px}
   .sx-when .k-days+.k-date+.sx-stage,.sx-when .k-days+.sx-stage,.sx-stage+.k-date,.sx-when>.k-date:first-child{margin-top:0}
