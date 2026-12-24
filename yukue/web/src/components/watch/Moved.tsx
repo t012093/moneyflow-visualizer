@@ -26,9 +26,13 @@ function ChangeRow({ c, rest }: { c: WatchChange; rest: boolean }) {
       when={
         <div className="k-when">
           <p className="k-date">
-            <time dateTime={c.date}>
-              <DayInColumn text={eventDateLabel(c.date, today)} />
-            </time>
+            {c.undated ? (
+              <Ja text="日付は未記録" />
+            ) : (
+              <time dateTime={c.date}>
+                <DayInColumn text={eventDateLabel(c.date, today)} />
+              </time>
+            )}
           </p>
         </div>
       }

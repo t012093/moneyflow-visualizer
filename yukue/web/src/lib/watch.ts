@@ -11,7 +11,7 @@ import { cutNextText, cutoffOf, cutPastText, deadlineTime } from './find.ts';
 import { fmtYen } from './format.ts';
 import { areaParts } from './jgrants.ts';
 import { nextWord } from './matters.ts';
-import { aiWritten, isHttps, matterStageWord, matterStepName, matterStop, type AiSpot } from './updates.ts';
+import { aiWritten, isHttps, matterStage, matterStepName, matterStop, type AiSpot } from './updates.ts';
 
 /* ---------- 保存する形 ---------- */
 
@@ -1568,6 +1568,8 @@ export interface WatchChange {
   kind: ChangeKind;
   /** いつのことか（YYYY-MM-DD、日が分からない出来事は YYYY-MM） */
   date: string;
+  /** その日が、データの記録に無い（段階が進んだのに、進んだ日の記録が無い案件）。date は並べるためだけのもので、画面には出さない */
+  undated?: true;
   /** 何が起きたか */
   text: string;
   /** どの案件・待ち受け・締切のことか */
@@ -1720,14 +1722,17 @@ export function summarizeWatch(w: WatchState, index: WatchIndex, deps: WatchDeps
     // 控えの段階は、いまの段階の並びの番号に読みかえてからくらべる（watchedAt。段階の並びが変わった議員の法案でも、同じ段階どうしをくらべる）
     const was = watchedAt(wm, m);
     if (!fresh && was >= 0 && m.cur > was) {
-      const last = m.events[m.events.length - 1]?.date;
+      // 日付は、その段階に進んだ日（段階の線の点の下と同じ日）。記録に無ければ、無いとだけ言う（きょう進んだようには言わない）
+      const st = matterStage(m, index.upById ?? new Map());
+      const day = st?.reachedOn[st.reached]?.date;
       push({
         key: 'stage:' + m.id,
         kind: 'matter',
-        date: last && last > seenDay ? last : today,
+        date: day ?? today,
+        ...(day ? {} : { undated: true as const }),
         // いまの段階のことば（画面の段階の線・行の印と同じ：lib/updates.ts の matterStage。「公募中」は「公募」。
         // 公募・意見募集の、きょうの状態は、案件の札が締切の日付で言う）
-        text: `段階が「${matterStageWord(m, index.upById ?? new Map()) ?? matterStepName(m)}」に進みました`,
+        text: `段階が「${st?.word ?? matterStepName(m)}」に進みました`,
         of: m.title,
         target: 'wm-' + m.id,
         ...aiOf(false, mAi && m.title)

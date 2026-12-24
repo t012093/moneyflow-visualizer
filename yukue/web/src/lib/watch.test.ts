@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { jgrant, matter, program, programs, update } from '../test/fixtures.ts';
 import { WATCH_PHRASES } from '../test/watchPhrases.ts';
 import type { Matter, ThemeId } from '../types.ts';
+import { matterStage } from './updates.ts';
 import { statusLine } from './find.ts';
 import {
   matterMoved,
@@ -1033,6 +1034,28 @@ describe('前回見たときからの変化', () => {
     const w: WatchState = { ...base, matters: [{ id: 'm:quiet', cur: 1, title: '' }], conds: [], deadlines: [] };
     const sum = summarizeWatch(w, index, deps, TODAY);
     expect(sum.changes.map(c => [c.kind, c.key, c.text])).toEqual([['matter', 'stage:m:quiet', '段階が「国会に提出」に進みました']]);
+  });
+
+  it('段階が進んだことの日付は、その段階に進んだ日（段階の線と同じ日）。記録に無ければ、無いと言う（きょう進んだようには言わない）', () => {
+    // 前回見たのは 11月25日。執行に進んだ記録は 11月10日のもので、控えはまだ「成立」のまま（あとから段階の読み方が変わった・控えが古い）
+    const budget = matter({
+      id: 'm:hosei',
+      title: '補正予算',
+      steps: ['編成', '国会審議', '成立', '執行'],
+      cur: 3,
+      events: [
+        { date: '2026-11-01', at: 2, text: '成立' },
+        { date: '2026-11-10', at: 3, text: '執行を開始' },
+        { date: '2026-11-20', at: 3, text: '第1次の配分' }
+      ],
+      updatedAt: '2026-11-20'
+    });
+    const w: WatchState = { ...base, seen: '2026-11-25T03:00:00.000Z', matters: [{ id: budget.id, cur: 2, step: '成立', title: '' }], conds: [], deadlines: [] };
+    const of = (m: Matter) => summarizeWatch(w, index, { matterOf: id => (id === m.id ? m : null), themeName }, TODAY).changes;
+    expect(of(budget).map(c => [c.date, c.undated, c.text])).toEqual([['2026-11-10', undefined, '段階が「執行」に進みました']]);
+    expect(matterStage(budget, new Map())?.reachedOn[3]?.date).toBe('2026-11-10');
+    const silent = { ...budget, events: budget.events.slice(0, 1) };
+    expect(of(silent).map(c => [c.undated, c.text])).toEqual([[true, '段階が「執行」に進みました']]);
   });
 
   it('出来事の新しさは、もとの動きを見つけた日時で見る（前回見た日より前の日付でも、前回より後に集まったものは新しい）', () => {
