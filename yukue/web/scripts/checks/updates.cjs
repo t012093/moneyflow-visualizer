@@ -411,7 +411,10 @@ async function made(R) {
     const pts = await aiBody.locator('ul.pts li').evaluateAll(lis =>
       lis.map(li => {
         const a = li.querySelector('.pt-p');
-        return [li.querySelector('.pt-t').firstChild.textContent.trim(), a && a.textContent.trim(), a && a.getAttribute('href'), a && a.target, li.querySelector('.pt-q').textContent];
+        // 点の文（折れる切れ目が入っているので、リンクを除いた残りの字の全部）
+        const own = li.querySelector('.pt-t').cloneNode(true);
+        for (const x of own.querySelectorAll('.pt-p')) x.remove();
+        return [own.textContent.trim(), a && a.textContent.trim(), a && a.getAttribute('href'), a && a.target, li.querySelector('.pt-q').textContent];
       })
     );
     const ptWant = [
