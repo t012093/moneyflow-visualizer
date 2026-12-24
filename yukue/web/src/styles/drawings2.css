@@ -3,16 +3,16 @@
    絵は横にだけ伸び縮みし、高さは px で決まっている（720〜1023pxでは、細い画面の絵を縦も --z 倍）。だから、読み込みの前後で下がずれない。
    広い画面の絵（.f2-w）は本文の幅1024pxから、それより細いときは .f2-n */
 
-.f2{--z:1;--hot:1.5px;position:relative;width:100%;overflow-x:clip}
+.f2{--z:1;--hot:calc(1.5px*var(--hotk));position:relative;width:100%;overflow-x:clip}
 .f2-in{position:relative;max-width:1440px;margin:0 auto}
-.f2-art{display:block;width:100%;height:calc(var(--h)*var(--z));max-width:none;overflow:visible;fill:none;stroke-width:var(--sw,1.5px)}
+.f2-art{display:block;width:100%;height:calc(var(--h)*var(--z));max-width:none;overflow:visible;fill:none;stroke-width:calc(var(--sw,1.5px)*var(--z))}
 .f2-art path{vector-effect:non-scaling-stroke}
 .f2 .k0{stroke:var(--k0)}.f2 .k1{stroke:var(--k1)}.f2 .k2{stroke:var(--k2)}.f2 .k3{stroke:var(--k3)}.f2 .k4{stroke:var(--k4)}.f2 .k5{stroke:var(--k5)}
 .f2-hot .k0{stroke:var(--r0)}.f2-hot .k1{stroke:var(--r1)}.f2-hot .k2{stroke:var(--r2)}.f2-hot .k3{stroke:var(--r3)}.f2-hot .k4{stroke:var(--r4)}.f2-hot .k5{stroke:var(--r5)}
 .f2 .is-on{stroke:var(--soon-line);stroke-width:max(3px,calc(var(--sw,1.5px)*1.9))}
 .f2-n{display:none}
 @container main (max-width:1023.98px){.f2-w{display:none!important}.f2-n{display:block}}
-@container main (min-width:719.99px) and (max-width:1023.98px){.f2{--z:1.5;--hot:min(.25cqw,2px)}}
+@container main (min-width:719.99px) and (max-width:1023.98px){.f2{--z:1.5;--hot:calc(min(.25cqw,2px)*var(--hotk))}}
 
 /* 一度だけ、上から流す */
 @media (prefers-reduced-motion:no-preference){
@@ -56,7 +56,7 @@
   .f2-n .f2-far{top:-34px;display:flex;align-items:baseline}
   .f2-n .f2-far b{order:-1;margin-right:12px}
   /* 右の幹は、上の絵からここの終わりまで1本につながっている（それぞれの線を上へ長くのばし、この枠で切る） */
-  .f2-near{display:block;margin-top:-1px;padding:1px 0 0;overflow:clip}
+  .f2-near{display:block;padding:0;overflow:clip}
   .f2-col{position:relative}
   .f2-colh,.f2-colb{padding:0 var(--pad) 0 var(--m)}
   .f2-colh{display:flex;flex-wrap:wrap;align-items:baseline;gap:0 14px;padding-top:12px}
@@ -68,4 +68,98 @@
   .f2-more{position:relative;padding-top:4px}
   .f2-more .lnk{margin:0 var(--pad) 8px var(--m);padding:10px 0;text-align:start}
   .f2-fall:not(.is-open) .is-rest,.f2-fall.is-open .f2-more{display:none}
+}
+
+/* ---------- 法案の節目 ---------- */
+.f2-gates{--sw:clamp(1.4px,.146cqw,2.1px)}
+.f2-gates .is-on{stroke-width:4px}
+.f2-gate{stroke:var(--ink);stroke-width:1.2px}
+.f2 .f2-stop path{stroke:var(--ink);stroke-width:3.4px}
+.f2 .f2-stop .is-on{stroke:var(--soon)}
+.f2-will{min-height:var(--hh)}
+.f2-draw{position:absolute;left:0;top:0}
+.f2-gl{position:absolute;left:var(--m);transform:translateY(-100%);padding-bottom:5px;line-height:1.2}
+.f2-gl b{display:block;font-size:17px}
+.f2-gl .n,.f2-gh .n{font-size:42px;line-height:1}
+.f2-gl small,.f2-gh small{margin-left:2px;font-size:16px}
+.f2-bill{position:absolute;transform:translateX(-50%);padding:0 4px;font-size:17px;font-weight:500;line-height:1.3;letter-spacing:.02em;white-space:nowrap;writing-mode:vertical-rl}
+.f2-bill i{font-style:normal}
+.f2-tcy{text-combine-upright:all}
+.f2-up{text-orientation:upright}
+.f2-at{margin-top:12px;color:var(--quiet);font-size:15px;letter-spacing:0}
+.f2-one,.f2-two>span{display:block}
+.f2-one.is-small{font-size:15px}
+.f2-two{display:none;font-size:15px;line-height:1.16}
+.f2-bill:hover{text-decoration:underline;text-decoration-thickness:2px;text-underline-offset:.3em}
+.f2-bill[aria-pressed="true"],.f2-bill[aria-pressed="true"] .f2-at{color:var(--soon)}
+.f2-bill[aria-pressed="true"]{font-weight:700}
+.f2-will .f2-story{width:calc(20.833% - var(--m) - 32px);margin-left:var(--m);padding-top:calc(var(--from) + 26px)}
+.f2-story h3{color:var(--soon);font-size:20px;font-weight:700;line-height:1.45}
+.f2-ev{margin-top:8px;font-size:16px;line-height:1.45}
+.f2-ev li{margin-top:5px}
+.f2-ev li>span:first-child{display:block;color:var(--quiet);font-size:15px}
+@container main (min-width:1241px){.f2-will[data-two="1241"] .f2-two{display:block}.f2-will[data-two="1241"] .f2-one:not(.is-only){display:none}}
+@container main (min-width:1440px){.f2-will[data-two="1440"] .f2-two{display:block}.f2-will[data-two="1440"] .f2-one:not(.is-only){display:none}}
+@container main (max-width:1240.98px){
+  .f2-will .f2-story{width:auto;margin:0;padding:calc(var(--hh) + 32px) var(--m) 0}
+  .f2-will .f2-ev{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px 26px}
+}
+@container main (max-width:1023.98px){
+  .f2-gates{--sw:1.47px}
+  .f2-gates .is-on{stroke-width:calc(2.8px*var(--z))}
+  .f2-trunk{overflow:clip}
+  .f2-gh{position:relative;z-index:1;display:flex;align-items:baseline;padding:14px var(--m) 4px 23.6%;border-bottom:1.5px solid var(--ink);line-height:38px}
+  .f2-gh b{font-size:18px}
+  .f2-gh .n{margin-left:10px;font-size:38px;line-height:38px}
+  .f2-row{position:relative;padding-top:1px}
+  .f2-row>button{display:block;width:100%;padding:12px var(--m) 5px 23.6%;font-size:16px;font-weight:500;line-height:24px}
+  .f2-row>button>span:last-child:not(.lnk){display:block;color:var(--quiet);font-size:15px;font-weight:500;line-height:22px}
+  .f2-row>button[aria-pressed="true"],.f2-row>button[aria-pressed="true"]>span:last-child{color:var(--soon)}
+  .f2-row>button[aria-pressed="true"]{font-weight:700}
+  .f2-row .f2-story{padding:0 var(--m) 0 23.6%}
+  .f2-ev{margin:2px 0 6px;font-size:15px;line-height:23px}
+  .f2-ev li{display:grid;grid-template-columns:auto minmax(0,1fr);column-gap:14px;margin:0;padding:3px 0}
+  .f2-ev li>span:first-child{min-width:7.2em}
+}
+@container main (max-width:374.98px){.f2-ev li{display:block}}
+@container main (min-width:719.99px) and (max-width:1023.98px){.f2-row>button{font-size:18px;line-height:26px}}
+
+/* ---------- 新しい動き ---------- */
+.f2-turn{--sw:clamp(1.4px,.146cqw,2.1px);overflow:clip}
+.f2-turn .f2-rule{position:absolute;left:0;bottom:0;pointer-events:none}
+.f2-turn li{min-height:82px;display:grid;grid-template-columns:20.833% minmax(0,1fr);align-items:end;padding:8px var(--padw) 12px 0}
+.f2-turn li>div{min-width:0}
+.f2-turn time{padding-left:var(--m);font-size:16px;line-height:1.2;white-space:nowrap}
+.f2-turn time .n{margin-right:2px;font-size:42px;line-height:1}
+.f2-year{display:block}
+.f2-turn h3{font-size:21px;line-height:1.4}
+.f2-turn li p{color:var(--quiet);font-size:16px;line-height:1.6}
+@container main (max-width:1240px){.f2-turn time .n{font-size:36px}.f2-turn h3{font-size:19px}}
+@container main (max-width:1023.98px){
+  .f2-turn{--sw:calc(1.7px*var(--z)*.93)}
+  .f2-turn li{display:block;min-height:0;padding:10px var(--padn) 12px var(--m)}
+  .f2-turn time{display:block;padding:0;font-size:15px;line-height:34px}
+  .f2-turn time .n{font-size:30px;line-height:34px}
+  .f2-year{display:inline;margin-right:2px}
+  .f2-turn h3{font-size:17px;line-height:25px}
+  .f2-turn li p{display:none}
+}
+
+/* ---------- 情報源の波 ---------- */
+.f2-waves{--s:1;--sw:clamp(1.4px,.146cqw,2.1px)}
+.f2-waves .f2-art{overflow:hidden}
+.f2 .is-off{stroke-dasharray:6 5}
+@container main (max-width:719.98px){.f2-waves{--s:.746;--sw:1.55px}}
+@container main (min-width:719.99px) and (max-width:1023.98px){.f2-waves{--z:1;--sw:1.8px}}
+
+/* ---------- 色を強制する表示・印刷 ---------- */
+@media (forced-colors:active){
+  .f2 path{stroke:CanvasText!important}
+  .f2 .is-on{stroke:Highlight!important}
+}
+@media print{
+  .f2 .f2-art{animation:none!important;stroke-width:.7px}
+  .f2-gates .is-on{stroke-width:2px}
+  .f2-col,.f2-row,.f2-turn li{break-inside:avoid}
+  .f2-more,.f2-restb{display:none!important}
 }

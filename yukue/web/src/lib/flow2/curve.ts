@@ -91,6 +91,21 @@ export function besidePath(P: Cubic, o0: number, o1: number, seg = 6): string {
   return d;
 }
 
+/** 芯の、いちばんきつい曲がりの半径。束の幅の半分がこれをこえると、内がわの線が折れる */
+export function minRadius(P: Cubic): number {
+  let m = Infinity;
+  const h = 1e-3;
+  const g = (t: number): Pt => [dcub(P[0][0], P[1][0], P[2][0], P[3][0], t), dcub(P[0][1], P[1][1], P[2][1], P[3][1], t)];
+  for (let i = 1; i < 60; i++) {
+    const a = g(i / 60 - h);
+    const b = g(i / 60 + h);
+    const c = g(i / 60);
+    const turn = Math.abs(Math.atan2(a[0] * b[1] - a[1] * b[0], a[0] * b[0] + a[1] * b[1]));
+    if (turn > 0) m = Math.min(m, (2 * h * Math.hypot(c[0], c[1])) / turn);
+  }
+  return m;
+}
+
 /** 芯から離れて走る線の上の点を、n 個に分けて返す（すき間を確かめるとき） */
 export const besidePoints = (P: Cubic, o0: number, o1: number, n = 24): Pt[] => Array.from({ length: n + 1 }, (_, i) => besideAt(P, o0, o1, i / n));
 

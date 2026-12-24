@@ -87,8 +87,9 @@ export function Fall({ layout, children, chosen, open, onOpen }: FallProps) {
   const keep = near.length > KEEP + 1 ? KEEP : near.length;
   const rest = near.slice(keep);
   const restCount = rest.reduce((s, g) => s + g.ids.length, 0);
+  if (!wide && !near.length) return null;
   return (
-    <div className={`f2 f2-fall${open ? ' is-open' : ''}`}>
+    <div className={`f2 f2-fall${open ? ' is-open' : ''}`} style={{ '--hotk': narrow?.hot ?? 1 } as CSSProperties}>
       {wide && narrow && (
         <div ref={ref} className={`f2-in f2-box${pour}`}>
           <Art w={wide.w} h={wide.h} className="f2-w" style={{ '--sw': `${wide.sw}px` } as CSSProperties}>

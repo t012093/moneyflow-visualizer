@@ -4,7 +4,7 @@
  * 補助金の日付だけから、広い画面と細い画面の線・数の札・月の目盛り・列の組を決める（画面は測らない）。
  */
 import { dayCompact, dayText, daysBetween, monthText } from '../dates.ts';
-import { besidePath, besidePoints, clamp, lineGap, placeApart, r1, shades, type Cubic, type Pt, type Stroke } from './curve.ts';
+import { besidePath, besidePoints, clamp, lineGap, minRadius, placeApart, r1, shades, type Cubic, type Pt, type Stroke } from './curve.ts';
 
 /** 帯が描く日数。これより先の締切と、締切の日が無いものは「それ以降」 */
 export const FALL_DAYS = 100;
@@ -76,6 +76,8 @@ export interface FallNarrow extends FallArt {
   trunk: { id: string; k: number; x: number }[];
   /** 幹の線の間 */
   pitch: number;
+  /** もうすぐの線の太さの割合（線が多いほど細い。ふつうは1） */
+  hot: number;
   /** 名前の並びの、右のあき（%） */
   pad: number;
 }
@@ -208,7 +210,7 @@ const bendAt = (i: number, n: number): readonly [number, number] => {
   return [a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f];
 };
 
-interface Bundle {
+export interface Bundle {
   /** 上の線の場所・下の線の場所（左から） */
   xs: number[];
   xe: number[];
@@ -227,10 +229,14 @@ const edges = (b: Bundle, P: Cubic): [Pt[], Pt[]] => {
   return [besidePoints(P, (b.xs[0] ?? 0) - a, (b.xe[0] ?? 0) - c), besidePoints(P, (b.xs.at(-1) ?? 0) - a, (b.xe.at(-1) ?? 0) - c)];
 };
 
-/** 束どうしの間がいちばん広くなる曲がりを、もとの曲がりの近くからさがす。もとのままで間が足りていれば、もとのまま */
-export function bendBundles(bs: readonly Bundle[], y1: number, y2: number, enough = 6): Cubic[] {
-  const k = bs.map((_, i) => bendAt(i, bs.length));
-  const core = bs.map((b, i) => coreOf(b, y1, y2, k[i] ?? [0.6, 0.6]));
+/**
+ * 束ごとに1本の芯に沿わせたときの、芯の曲がり。束どうしの間がいちばん広くなるものを、もとの曲がりの近くからさがす
+ * （もとのままで間が足りていれば、もとのまま）。束が太すぎて内がわの線が折れるとき、どうしても重なるときは null
+ */
+function bendBundles(bs: readonly Bundle[], y1: number, y2: number, enough = 6): Cubic[] | null {
+  // ほとんど真下へ下りる束は、なだらかな曲がりにする（ほかの束の曲がりでは、ふくらんで見える）
+  const home = (b: Bundle, i: number): readonly [number, number] => (Math.abs(mid(b.xe) - mid(b.xs)) < (y2 - y1) * 0.6 ? [0.5, 0.5] : bendAt(i, bs.length));
+  const core = bs.map((b, i) => coreOf(b, y1, y2, home(b, i)));
   const side = bs.map((b, i) => edges(b, core[i] as Cubic));
   /** i 番の束の両どなりとの間（上のそろった所は、もともとの間なので、そこまでは求めない） */
   const gap = (i: number, me: [Pt[], Pt[]]): number => {
@@ -251,13 +257,13 @@ export function bendBundles(bs: readonly Bundle[], y1: number, y2: number, enoug
     bs.forEach((b, i) => {
       const now = side[i];
       if (!now || (gap(i, now) >= enough && !crossed(i, now))) return;
-      const home = bendAt(i, bs.length);
+      const at = home(b, i);
       let best = -Infinity;
       for (const k0 of [0.35, 0.44, 0.54, 0.65, 0.77, 0.89])
         for (const k1 of [0.35, 0.46, 0.58, 0.7, 0.82, 0.92]) {
           const P = coreOf(b, y1, y2, [k0, k1]);
           const e = edges(b, P);
-          const s = Math.min(gap(i, e), enough + 2) - (crossed(i, e) ? 50 : 0) - (Math.abs(k0 - home[0]) + Math.abs(k1 - home[1])) * 1.5;
+          const s = Math.min(gap(i, e), enough + 2) - (crossed(i, e) ? 50 : 0) - (Math.abs(k0 - at[0]) + Math.abs(k1 - at[1])) * 1.5;
           if (s > best) {
             best = s;
             core[i] = P;
@@ -268,8 +274,55 @@ export function bendBundles(bs: readonly Bundle[], y1: number, y2: number, enoug
     });
     if (!moved) break;
   }
-  return core;
+  const half = (v: readonly number[]): number => ((v.at(-1) ?? 0) - (v[0] ?? 0)) / 2;
+  const fine = bs.every((b, i) => {
+    const me = side[i];
+    return !!me && gap(i, me) >= 2.5 && !crossed(i, me) && minRadius(core[i] as Cubic) > Math.max(half(b.xs), half(b.xe)) * 1.05;
+  });
+  return fine ? core : null;
 }
+
+export interface NearLines {
+  /** 線ごとの path（M のあとの、C のつづき）。左の線から順に */
+  paths: string[];
+  /** 線ごとの、通る点（重なりを確かめるとき） */
+  points: Pt[][];
+}
+/**
+ * そろった高さ y1 から、列の頭 y2 へ下りる線。ふつうは束ごとに1本の芯に沿わせる。
+ * 束が太いとき・多いときは、1本ずつを、右の線ほど早く横へ曲がり、おそく下へ曲がる曲線にする。
+ * どの線も、となりの線より、いつも右で、いつも上にあるので、何本でも交わらず、折れない
+ */
+export function nearLines(bs: readonly Bundle[], y1: number, y2: number): NearLines {
+  const core = bendBundles(bs, y1, y2);
+  if (core) {
+    const all = bs.flatMap((b, i) => b.xs.map((x, q) => ({ P: core[i] as Cubic, a: x - mid(b.xs), b: (b.xe[q] ?? 0) - mid(b.xe) })));
+    return { paths: all.map(l => besidePath(l.P, l.a, l.b)), points: all.map(l => besidePoints(l.P, l.a, l.b, 32)) };
+  }
+  const D = y2 - y1;
+  const rank: number[] = [];
+  let u = 0;
+  bs.forEach((b, i) => {
+    if (i) u += 5;
+    b.xs.forEach(() => rank.push(u++));
+  });
+  const last = Math.max(1, rank.at(-1) ?? 1);
+  const all = bs
+    .flatMap(b => b.xs.map((x, q): [number, number] => [x, b.xe[q] ?? 0]))
+    .map(([x0, x1], j): Cubic => {
+      const t = (rank[j] ?? 0) / last;
+      // 左へ寄せて下りるだけの線は、ほかの線と競わないので、なだらかに
+      if (x1 <= x0) return [[x0, y1], [x0, y1 + D * 0.5], [x1, y2 - D * 0.5], [x1, y2]];
+      return [
+        [x0, y1],
+        [x0, y1 + D * (0.98 - 0.64 * t)],
+        [x1, y2 - D * (0.3 + 0.66 * t)],
+        [x1, y2]
+      ];
+    });
+  return { paths: all.map(P => `C${P.slice(1).map(p => `${r1(p[0])} ${r1(p[1])}`).join(' ')}`), points: all.map(P => besidePoints(P, 0, 0, 32)) };
+}
+
 
 interface Row {
   day: FallDay;
@@ -318,7 +371,8 @@ function wideArt(rows: readonly Row[], near: readonly FallGroup[], laterIds: rea
   let top: Pt[][] = [];
   if (near.length) {
     const y1 = ground + 40;
-    const y2 = (h = y1 + 200);
+    // 線が多いときは、曲がるところを高くして、つまらないようにする
+    const y2 = (h = y1 + 200 + Math.round(clamp((soon.length - 60) * 0.8, 0, 120) / 2) * 2);
     const cols = Math.max(near.length, 3);
     const colW = (W - 80 + 26) / cols;
     const bundles = near.map((g, c): Bundle => {
@@ -339,16 +393,12 @@ function wideArt(rows: readonly Row[], near: readonly FallGroup[], laterIds: rea
       }
       return { xs, xe };
     });
-    const cores = bendBundles(bundles, y1, y2);
-    let j = 0;
-    bundles.forEach((b, i) => {
-      const P = cores[i] as Cubic;
-      for (let q = 0; q < b.xs.length; q++, j++) {
-        const s = soon[j];
-        if (s) s.d += besidePath(P, (b.xs[q] ?? 0) - mid(b.xs), (b.xe[q] ?? 0) - mid(b.xe));
-      }
+    const bent = nearLines(bundles, y1, y2);
+    bent.paths.forEach((d, j) => {
+      const l = soon[j];
+      if (l) l.d += d;
     });
-    top = bundles.map((b, i) => edges(b, cores[i] as Cubic)[1]);
+    top = bent.points;
   }
   const labels = pickLabels(
     falls.filter(f => !f.row.soon).map(f => ({ day: f.row.day, x: f.x + w(f.row) / 2 })),
@@ -399,7 +449,7 @@ function narrowArt(rows: readonly Row[], laterIds: readonly string[], lines: num
       const xm = r1((14 + m * p0 + Q1 + (trunkX(0) + trunkX(s - 1)) / 2 - Q2) / 2);
       const id = r.day.ids[q] ?? '';
       const k = sh[l] ?? 0;
-      soon.push({ id, k, d: `M-10 ${r1(y(l))}H${r1(x - rx)}a${r1(rx)} ${r1(ry)} 0 0 1 ${r1(rx)} ${r1(ry)}V${ground + Q0}a${a} ${a} 0 0 0 ${a} ${a}H${r1(x1)}C${xm} ${r1(base - o)} ${xm} ${r1(base - e)} ${r1(x2)} ${r1(base - e)}a${b} ${b} 0 0 1 ${b} ${b}V${h + 2}` });
+      soon.push({ id, k, d: `M-10 ${r1(y(l))}H${r1(x - rx)}a${r1(rx)} ${r1(ry)} 0 0 1 ${r1(rx)} ${r1(ry)}V${ground + Q0}a${a} ${a} 0 0 0 ${a} ${a}H${r1(x1)}C${xm} ${r1(base - o)} ${xm} ${r1(base - e)} ${r1(x2)} ${r1(base - e)}a${b} ${b} 0 0 1 ${b} ${b}V${h + 0.5}` });
       trunk.push({ id, k, x: Math.round(trunkX(l) * 100) / 100 });
     }
   const far = rows.filter(r => !r.soon);
@@ -432,7 +482,7 @@ function narrowArt(rows: readonly Row[], laterIds: readonly string[], lines: num
     false,
     (a, _b, v) => a > (edge / N) * v + 8
   );
-  return { w: N, h, ground, under: r1(NY + laterIds.length * pitch), rest, soon, labels, ticks: monthTicks(today, xOf, N, NARROW_STEPS[0]), sw: r1(clamp(pitch * 6.8, 5, 14)) / 10, trunk, pitch: p1, pad: s ? r1(((N - trunkX(0) + 15) / N) * 100) : 0 };
+  return { w: N, h, ground, under: r1(NY + laterIds.length * pitch), rest, soon, labels, ticks: monthTicks(today, xOf, N, NARROW_STEPS[0]), sw: r1(clamp(pitch * 6.8, 5, 14)) / 10, trunk, pitch: p1, hot: r1(clamp(p1 / 1.9, 0.35, 1) * 100) / 100, pad: s ? r1(((N - trunkX(0) + 15) / N) * 100) : 0 };
 }
 
 /**
