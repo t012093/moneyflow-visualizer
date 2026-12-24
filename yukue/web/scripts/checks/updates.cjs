@@ -340,7 +340,7 @@ async function walk(v) {
     await upFill(page, '');
     if (want) await aiC.done();
   }
-  // ほかの画面から1件を開く（ホームの「きょうの動き」）
+  // ほかの画面から1件を開く（ホームの「新しい動き」）
   await go('home');
   if (await count('.brief-item')) {
     await page.locator('.brief-item').first().click();
@@ -364,7 +364,7 @@ async function walk(v) {
       last = open ? open.y : null;
     }
     check(where, 'ホームから1件を開くと、その件を開いて見える位置まで動く', inView(open), open);
-  } else skip(where, 'ホームから1件を開くと、その件を開いて見える位置まで動く', 'ホームの「きょうの動き」に行が無い');
+  } else skip(where, 'ホームから1件を開くと、その件を開いて見える位置まで動く', 'ホームの「新しい動き」に行が無い');
 }
 
 /** 作ったデータ（checks/shared/made.cjs）で：こわれた項目、AIが整えた項目、資料、締切、絞り込み */
