@@ -25,6 +25,7 @@ import { KeepDates } from '../KeepDates.tsx';
 import { Ja, Num } from '../Kit.tsx';
 import { AskForm } from './AskForm.tsx';
 import { setHome, useHome } from './homeState.ts';
+import { keepAt } from './keepAt.ts';
 
 export function Money() {
   const { model } = useApp();
@@ -84,7 +85,7 @@ export function Money() {
       <River
         {...flow}
         chosen={chosen}
-        onPick={use => setHome({ use })}
+        onPick={use => keepAt(`hu-${use}`, () => setHome({ use }))}
         idOf={id => `hu-${id}`}
         note={note}
         totalNote={poolText && `前年度から${poolText.amount}${poolText.rate ? `（${poolText.rate}）` : ''}`}
@@ -131,15 +132,22 @@ const Line = ({ text }: { text: string }) => (
 /** 「財務省「令和8年度予算」」から、出したところの名前だけ */
 const ministry = (chip: string): string => /^[^「」（(]+/.exec(chip)?.[0].trim() ?? chip;
 
+/** 前に測った高さ。「戻る」で来たとき、はじめから同じ形で描かないと、もとの位置に戻せない */
+let lastAside = 440;
+
 /** 見出しと文の高さを測って、図がその下を通るようにする（欄の下の1行は、つながり方で行数が変わる） */
 function useAsideHeight(): [(el: HTMLDivElement | null) => void, number] {
-  const [h, setH] = useState(440);
+  const [h, setH] = useState(lastAside);
   const ro = useRef<ResizeObserver | null>(null);
   useEffect(() => () => ro.current?.disconnect(), []);
   const [ref] = useState(() => (el: HTMLDivElement | null): void => {
     ro.current?.disconnect();
     if (!el || typeof ResizeObserver === 'undefined') return;
-    const read = (): void => setH(old => (Math.abs(old - el.offsetHeight) > 1 && el.offsetHeight ? el.offsetHeight : old));
+    const read = (): void => {
+      if (!el.offsetHeight || Math.abs(lastAside - el.offsetHeight) <= 1) return;
+      lastAside = el.offsetHeight;
+      setH(lastAside);
+    };
     ro.current = new ResizeObserver(read);
     ro.current.observe(el);
     read();

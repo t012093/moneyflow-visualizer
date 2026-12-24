@@ -191,6 +191,6 @@ button.fl-use:hover b,a.fl-use:hover b{text-decoration:underline;text-decoration
   .fl svg path.fl-deep{fill:var(--ground)}
   .fl-total{color:var(--ink)}
   .fl-pond{--on-deep:var(--ink);--on-deep-2:var(--quiet);--on-deep-soon:var(--soon)}
-  .fl-pond::before,.fl-edge{display:none}
+  .fl-pond::before,.fl-pond .fl-edge{display:none}
   .fl-pond-in{padding:0}
 }

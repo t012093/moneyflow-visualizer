@@ -20,7 +20,8 @@ export interface GatesProps {
   idOf?: (id: string, wide: boolean) => string;
   /** 細い画面で、残りの行を開いている節目 */
   open: ReadonlySet<Gate>;
-  onOpen: (gate: Gate) => void;
+  /** 残りの行を開くとき。added は、足す行の法案の id（上から順） */
+  onOpen: (gate: Gate, added: readonly string[]) => void;
   /** 経過のおわりに置くもの（公式のページへのリンク、くわしく見る）。広い画面と細い画面の2か所に出るので、id を付けない */
   children?: (bill: BillLine) => ReactNode;
 }
@@ -176,7 +177,7 @@ export function Gates({ layout, chosen, onChoose, idOf, open, onOpen, children }
                 {list.slice(0, keep).map(row)}
                 {rest.length > 0 && (
                   <div className="f2-row">
-                    <button type="button" className="f2-restb" onClick={() => onOpen(g.gate)}>
+                    <button type="button" className="f2-restb" onClick={() => onOpen(g.gate, rest.map(b => b.bill.id))}>
                       <span className="lnk">ほか{rest.length}件を見る</span>
                       {stopped > 0 && <span>{stopped}件は、否決などで止まりました</span>}
                     </button>

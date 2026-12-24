@@ -1,16 +1,24 @@
 /** 国会に出た法案。線1本が1件で、いまの段階まで延びる（components/flow2/Gates.tsx）。はじめは、いちばん新しく動いた法案を選んでおく */
 import { useMemo } from 'react';
 import { fileStatus } from '../../data/load.ts';
-import { billLines, type BillLine } from '../../lib/flow2/bills.ts';
+import { billLines, type BillLine, type Gate } from '../../lib/flow2/bills.ts';
 import { gatesLayout, latestBill } from '../../lib/flow2/gates.ts';
 import { useApp, useUi } from '../../state/context.ts';
 import { routeHref, textArg } from '../../state/route.ts';
 import { SrcLink } from '../Bits.tsx';
 import { FileNote } from '../FileNote.tsx';
 import { Gates } from '../flow2/Gates.tsx';
+import { focusAdded } from '../viewFocus.ts';
 import { WatchButton } from '../WatchBits.tsx';
 import { Big, HomeHead, HomeText } from './HomeHead.tsx';
-import { setHome, useHome } from './homeState.ts';
+import { readHome, setHome, useHome } from './homeState.ts';
+import { keepAt } from './keepAt.ts';
+
+/** 細い画面で、残りの法案を開く。フォーカスは、足した1つめの行へ（1行は、はじめから出ている） */
+function openGate(g: Gate, added: readonly string[]): void {
+  setHome({ gates: new Set([...readHome().gates, g]) });
+  requestAnimationFrame(() => focusAdded(document.getElementById(`hbn-${added[0]}`), added.length, false));
+}
 
 export function Bills() {
   const { model } = useApp();
@@ -58,10 +66,10 @@ export function Bills() {
       <Gates
         layout={layout}
         chosen={chosen}
-        onChoose={bill => setHome({ bill })}
+        onChoose={bill => keepAt(`hbn-${bill}`, () => setHome({ bill }))}
         idOf={(id, wide) => `${wide ? 'hb' : 'hbn'}-${id}`}
         open={home.gates}
-        onOpen={g => setHome({ gates: new Set([...home.gates, g]) })}
+        onOpen={openGate}
       >
         {bill => <BillEnd bill={bill} />}
       </Gates>

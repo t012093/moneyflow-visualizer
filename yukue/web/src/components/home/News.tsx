@@ -102,11 +102,14 @@ function Meta({ u, today }: { u: UpdateItem; today: string }) {
   return (
     <span className="hm-meta">
       {st && <StageMark st={st} call={call} />}
-      {call &&
-        callDetail(call, today)
-          .split(' ・ ')
-          .map(t => <KeepDates key={t} text={t} />)}
-      <KeepDates text={[typeInfo(u.type).n, u.ministry].filter(Boolean).join('・')} />
+      {call && (
+        <span>
+          <KeepDates text={callDetail(call, today)} />
+        </span>
+      )}
+      <span>
+        <KeepDates text={[typeInfo(u.type).n, u.ministry].filter(Boolean).join('・')} />
+      </span>
     </span>
   );
 }
@@ -130,10 +133,12 @@ function Followed({ follow, today, onPick }: { follow: readonly ThemeId[]; today
                 {update ? (
                   <>
                     <a href={routeHref('updates', textArg(update.id))}>
-                      <AiAfter text={update.title} ai={aiWritten(update) ? update.title : null} />
+                      <span className="hm-cl">
+                        <AiAfter text={update.title} ai={aiWritten(update) ? update.title : null} />
+                      </span>
                     </a>
                     <span className="hm-meta">
-                      <KeepDates text={dayText(update.date, today)} />
+                      <span>{dayText(update.date, today)}</span>
                       <Meta u={update} today={today} />
                     </span>
                   </>

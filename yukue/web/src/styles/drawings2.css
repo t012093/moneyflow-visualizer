@@ -6,6 +6,7 @@
 .f2{--z:1;--hot:calc(1.5px*var(--hotk));position:relative;width:100%;overflow-x:clip}
 .f2-in{position:relative;max-width:1440px;margin:0 auto}
 .f2-art{display:block;width:100%;height:calc(var(--h)*var(--z));max-width:none;overflow:visible;fill:none;stroke-width:calc(var(--sw,1.5px)*var(--z))}
+.f2-art{pointer-events:none} /* 絵は、上に重なる名前・経過・ボタンの邪魔をしない */
 .f2-art path{vector-effect:non-scaling-stroke}
 .f2 .k0{stroke:var(--k0)}.f2 .k1{stroke:var(--k1)}.f2 .k2{stroke:var(--k2)}.f2 .k3{stroke:var(--k3)}.f2 .k4{stroke:var(--k4)}.f2 .k5{stroke:var(--k5)}
 .f2-hot .k0{stroke:var(--r0)}.f2-hot .k1{stroke:var(--r1)}.f2-hot .k2{stroke:var(--r2)}.f2-hot .k3{stroke:var(--r3)}.f2-hot .k4{stroke:var(--r4)}.f2-hot .k5{stroke:var(--r5)}

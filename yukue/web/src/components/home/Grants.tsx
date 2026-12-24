@@ -78,11 +78,20 @@ export function Grants() {
         <GrantLinks />
       </HomeHead>
       <FarDays layout={layout} today={today} />
-      <Fall layout={layout} open={later} onOpen={() => setHome({ later: true })}>
+      <Fall layout={layout} open={later} onOpen={openLater}>
         {g => <Column g={g} byId={byId} />}
       </Fall>
     </section>
   );
+}
+
+/** 細い画面で、先の締切の列を開く。フォーカスは、足した1つめの補助金へ */
+function openLater(): void {
+  setHome({ later: true });
+  requestAnimationFrame(() => {
+    const added = document.querySelectorAll('.hm-due .is-rest .hm-gr > li');
+    focusAdded(added[0], added.length, false);
+  });
 }
 
 function GrantLinks() {

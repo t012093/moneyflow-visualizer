@@ -85,7 +85,9 @@ function AgendaRow({ r, today }: { r: HomeAgendaRow; today: string }) {
       nameId={nameId}
       name={
         r.href ? (
-          <a href={r.href}>{name}</a>
+          <a href={r.href}>
+            <span className="hm-cl">{name}</span>
+          </a>
         ) : (
           name
         )

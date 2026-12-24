@@ -25,11 +25,11 @@ const subscribe = (fn: () => void): (() => void) => {
   listeners.add(fn);
   return () => listeners.delete(fn);
 };
-const read = (): HomeState => state;
+export const readHome = (): HomeState => state;
 
 export function setHome(patch: Partial<HomeState>): void {
   state = { ...state, ...patch };
   for (const fn of listeners) fn();
 }
 
-export const useHome = (): HomeState => useSyncExternalStore(subscribe, read);
+export const useHome = (): HomeState => useSyncExternalStore(subscribe, readHome);
