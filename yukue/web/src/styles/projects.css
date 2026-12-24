@@ -41,6 +41,7 @@ div.k-sup>.srcl{margin-left:12px}
 .pj-sort{display:flex;align-items:center;gap:10px 18px}
 .pj-sort .pj-f-l{flex:none;margin:0}
 .pj-tolist{flex:none;margin-left:auto}
+.pj-tolist:disabled{color:var(--quiet);text-decoration:none}
 
 /* 公式のことば（押すと短い説明。components/RsBits.tsx の Term）：点線の下線で、押せることを示す */
 .pj-term{position:relative;font-weight:inherit;cursor:help;text-decoration:underline dotted;text-decoration-thickness:2px;text-underline-offset:.3em}

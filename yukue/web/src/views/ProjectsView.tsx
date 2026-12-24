@@ -71,7 +71,7 @@ export function ProjectsView() {
   return (
     <section className="view pj" id="v-projects" data-view="projects">
       <ProjectsBand query={query} index={index} failed={ix.status === 'error'} setTab={setTab} />
-      {!payees && <Conditions index={index} failed={ix.status === 'error'} names={names} query={query} set={set} onList={overview && index ? toListHead : null} />}
+      {!payees && <Conditions index={index} failed={ix.status === 'error'} names={names} query={query} set={set} onList={overview ? toListHead : null} />}
       {payees ? (
         <CorpsTab query={query} />
       ) : ix.status === 'error' ? (

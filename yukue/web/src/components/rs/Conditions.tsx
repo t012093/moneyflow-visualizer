@@ -13,7 +13,7 @@ interface ConditionsProps {
   names: Map<string, string>;
   query: ProjectsQuery;
   set: (patch: Partial<ProjectsQuery>) => void;
-  /** 一覧へ移る（全体の姿の下に一覧があるときだけ） */
+  /** 一覧へ移る（全体の姿の下に一覧があるときだけ）。読めるまでは押せない形で場所をとっておき、読めたときに下の中身を動かさない */
   onList: (() => void) | null;
 }
 
@@ -40,7 +40,7 @@ export function Conditions({ index, failed, names, query, set, onList }: Conditi
           </span>
           <Seg value={query.sort} options={SORTS} onChange={sort => set({ sort })} labelledBy={`${id}-s`} wrap />
           {onList && (
-            <button className="lnk pj-tolist" type="button" onClick={onList}>
+            <button className="lnk pj-tolist" type="button" disabled={!index} onClick={onList}>
               一覧へ
             </button>
           )}
