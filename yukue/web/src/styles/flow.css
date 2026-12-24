@@ -211,6 +211,8 @@
   .mn-tbl{margin-top:18px}
   .mn-tbl,.mn-tbl tbody{display:block}
   .mn-tbl thead{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+  /* 見えない見出しの中の番号には、Tab で止まらない（同じ資料は、下の出典の一覧にある） */
+  .mn-tbl thead .mn-refs{visibility:hidden}
   .mn-tbl tbody tr{display:flex;flex-wrap:wrap;align-items:baseline;padding:14px 0 15px;border-bottom:1px solid var(--rule)}
   .mn-tbl tbody tr:first-child{border-top:2px solid var(--ink)}
   .mn-tbl tbody :is(th,td),.mn-tbl .mn-grp th{width:auto;padding:0!important;border:0}
@@ -233,7 +235,14 @@
   :is(.mn-notes,.mn-srcs) .srcl{display:inline-block;min-height:44px;padding-top:6px;padding-bottom:6px}
   :is(.mn-tbl tbody th>a,.mn-refs a,#v-flow .fl-text h3 a,.mn-rows h4 a,.mn-spr .fl-total a){position:relative;display:inline-block}
   :is(.mn-tbl tbody th>a,.mn-refs a,#v-flow .fl-text h3 a,.mn-rows h4 a,.mn-spr .fl-total a)::after{content:"";position:absolute;left:min(0px,(100% - 44px)/2);right:min(0px,(100% - 44px)/2);top:min(0px,(100% - 44px)/2);bottom:min(0px,(100% - 44px)/2)}
-  .mn-refs a::after{left:0;right:0}
+  /* 番号の押すところは、となりの番号にかぶせない（上の決まりの :is は #v-flow の強さになるので、ここにも書く） */
+  #v-flow .mn-refs a{min-width:24px}
+  /* 2字の名前（年金・防衛）も幅44px に。右どなりの番号とは重ねない */
+  .mn-tbl tbody th>a{min-width:44px}
+  /* 題の押すところの端が、次の行（だれのため・段階）の下にかくれず、となりの「締切をウォッチ」にもかぶらないように */
+  .mn-rows h4{z-index:1}
+  .mn-rows li>.mn-w{z-index:2}
+  #v-flow .mn-refs a::after{left:0;right:0}
 }
 /* ---------- 599px まで ---------- */
 @container main (max-width:599.98px){

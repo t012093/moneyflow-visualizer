@@ -36,7 +36,7 @@ export function Springs({ now, name }: { now: string; name: string }) {
         <div className="mn-spr">
           {l && (
             <svg aria-hidden="true" viewBox={`0 0 ${W * 0.66} ${h}`} preserveAspectRatio="none">
-              {l.up.map(s => <Strokes key={s.item.id} of={s.strokes} on={s.item.id === now} />)}
+              {l.up.map(s => <Strokes key={s.item.id} id={s.item.id} of={s.strokes} on={s.item.id === now} />)}
               <Pool cx={POOL.cx} cy={l.cy} rx={POOL.rx} ry={POOL.ry} />
             </svg>
           )}

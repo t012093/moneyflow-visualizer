@@ -40,9 +40,9 @@ export function Trunk({ parts, total, unit, index, chosen, chosenNote, head, des
   };
   const row = (b: (typeof l.rows)[number], i: number): ReactNode => {
     const p = b.item, a = amount(p), href = partHref?.(p.id), on = !chosen || chosen === p.id;
-    if (p.id === NO_PARTS) return <BranchRow key="all" vb={l.vb} h={b.h} bend={b.bend} on={!chosen}>{null}</BranchRow>;
+    if (p.id === NO_PARTS) return <BranchRow key="all" id={NO_PARTS} vb={l.vb} h={b.h} bend={b.bend} on={!chosen}>{null}</BranchRow>;
     return (
-      <BranchRow key={p.id} vb={l.vb} h={b.h} bend={b.bend} lead={b.lead} on={on} up={wide ? b.r - 20 : 0} className={`fl-branch${i ? '' : ' is-first'}`} style={{ '--pad': pc(b.pad) } as CSSProperties}>
+      <BranchRow key={p.id} id={p.id} vb={l.vb} h={b.h} bend={b.bend} lead={b.lead} on={on} up={wide ? b.r - 20 : 0} className={`fl-branch${i ? '' : ' is-first'}`} style={{ '--pad': pc(b.pad) } as CSSProperties}>
         <p className={`fl-amt${chosen && on ? ' is-on' : ''}`} style={{ '--fs': `${size(p, b.fs)}px` } as CSSProperties}><Figure a={a} /></p>
         <div>
           <h3>{href ? <a href={href}>{p.name}</a> : p.name}</h3>

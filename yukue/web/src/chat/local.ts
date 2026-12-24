@@ -235,6 +235,9 @@ export function localAnswer(question: string, ctx: ChatContext, hits: SiteHits =
     const u = model.useById.get(useName.id);
     const it = useName.item ? u?.drill?.items.find(x => x.id === useName.item) : undefined;
     if (u && it) return ansItem(u, it, ctx);
+    // 使いみちと同じ名前の内訳（地方交付税）のページの「AIに聞く」は、その内訳のこと（使いみちで答えると、金額もページも、見ていたものと別になる）
+    const here = state.view === 'flow' && /について/.test(rest) ? u?.drill?.items.find(x => x.id === state.arg && x.name === u.name) : undefined;
+    if (u && here) return ansItem(u, here, ctx);
     return ansTheme(useName.id, ctx);
   }
   if (debtSpend) return ansTheme('debt', ctx);
