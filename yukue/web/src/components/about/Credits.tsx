@@ -91,7 +91,7 @@ export function Credits() {
           <P>Jグランツ（補助金の一覧）から集めています。</P>
           <SrcLink link={{ name: 'Jグランツ', url: JGRANTS_PORTAL }} />
         </Credit>
-        <Credit name="制度の一覧">
+        <Credit name="制度">
           <P>担当の府省などの公式ページです。制度ごとに、確かめたページへのリンクを付けています。</P>
         </Credit>
         <Credit name="書体">

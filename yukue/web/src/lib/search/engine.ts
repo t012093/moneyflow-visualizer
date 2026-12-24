@@ -169,6 +169,15 @@ export function parseQuery(input: string): Query {
   };
 }
 
+/**
+ * さがすことばの決まり。そろえた文 all が、ことばを全部含むか（ことばが無ければ true）。
+ * 「さがす」と、事業・支出先の一覧（lib/projects.ts）が、どちらもこれで決めるので、同じことばなら同じものが見つかる
+ */
+export const hasAllWords = (all: string, q: MarkQuery): boolean => q.terms.every(t => hasTerm(all, t, q.cut.has(t)));
+
+/** ことば全体が番号（13桁の法人番号・6桁の予算事業ID）で、その番号とぴったり同じか。番号の途中には当てない */
+export const isCodeOf = (code: string | undefined, q: Query): boolean => !!code && (code === q.corp || code === q.projectId);
+
 /** 何かをさがせることばか（空白だけではないか） */
 export const hasQuery = (q: Query): boolean => q.terms.length > 0;
 
@@ -202,10 +211,10 @@ function nameMatch(value: string, whole: string, cutEnd: boolean): 0 | 1 | 2 {
 
 /** 当たらなければ null */
 export function scoreDoc(doc: Doc, fields: readonly FieldSpec[], q: Query): Scored | null {
-  if (doc.code && (doc.code === q.corp || doc.code === q.projectId)) return { score: BONUS.exact * 2, exact: true, org: false, titled: true };
+  if (isCodeOf(doc.code, q)) return { score: BONUS.exact * 2, exact: true, org: false, titled: true };
   if (!q.terms.length) return null;
   const { cut } = q;
-  for (const t of q.terms) if (!hasTerm(doc.all, t, cut.has(t))) return null;
+  if (!hasAllWords(doc.all, q)) return null;
   let score = 0;
   const title = doc.f[0] ?? '';
   let titled = true;

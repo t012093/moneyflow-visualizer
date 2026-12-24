@@ -8,6 +8,8 @@
 .sx-band .k-band-b{padding-top:12px}
 /* 答えがかぎかっこで始まるとき：かっこの左のあきの分だけ、左にそろえる */
 .sx-band.is-quoted .k-ans{text-indent:-.36em}
+/* 狭い画面で欄に入りきらない見本の文は、字の途中で切らずに「…」 */
+#sxQ:placeholder-shown{text-overflow:ellipsis}
 /* ひとまとまりで次の行へ送る所（入りきらないときだけ、中で折る） */
 .sx-unit{display:inline-block}
 /* 種類：答えの下に横に並べる（719px までは、横に流れる1列：kit.css） */

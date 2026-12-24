@@ -7,6 +7,7 @@ import lazyFiles from '../../data/lazy-files.json';
 import { cleanJGrants, cleanMatters, cleanPrograms, cleanUpdates, isBudget, type AppData } from '../../data/load.ts';
 import { buildModel, type Model } from '../../data/model.ts';
 import { filterJGrants } from '../jgrants.ts';
+import { corpRows, filterCorps, filterProjects, ministryNames, projectRows } from '../projects.ts';
 import { foldText } from '../text.ts';
 import type { JGrant } from '../../types.ts';
 import { canonicalKey, jgrantIdOfUrl, programKey } from '../watch.ts';
@@ -326,6 +327,20 @@ describe('実際のデータ：並び', () => {
     expect(SEARCH_KINDS.reduce((n, k) => n + (a.kinds[k]?.total ?? 0), 0)).toBeGreaterThan(6);
   });
 
+  it('「さがす」と、そこから開く一覧（事業・支出先）は、同じことばで同じ数だけ当たる', () => {
+    const words = ['厚生労働省', '科学技術振興費', '厚生労働省 女性', 'モニター', 'データー', '3 介護', '2 農業', '3', '003649', '2026', '1 総合病院', '7010-0050-13337', '７０１０００５０１３３３７', '7010', 'ＩＴ 人材', 'エコカー'];
+    const rows = projectRows(index.projects, ministryNames(index));
+    const corps = corpRows(payees.items);
+    for (const w of words) {
+      const q = parseQuery(w);
+      expect(filterProjects(rows, { q, m: '', c: '' }).length, `事業：${w}`).toBe(searchCorpus(corpora.projects!, q, 0).total);
+      expect(filterCorps(corps, q).length, `支出先：${w}`).toBe(searchCorpus(corpora.payees!, q, 0).total);
+    }
+    // 府省の名前で、名前にその府省が入らない事業も出る。番号の一部では、番号に当たらない
+    expect(filterProjects(rows, { q: parseQuery('厚生労働省'), m: '', c: '' }).length).toBeGreaterThan(500);
+    expect(filterCorps(corps, parseQuery('7010-0050-13337')).map(r => r.c.id)).toEqual(['7010005013337']);
+  });
+
   it('長音：「カー」「ゴー」「ツアー」は打ったとおりにさがす（そのことばを含むものだけが当たる）', () => {
     for (const w of ['カー', 'ゴー', 'ツアー']) {
       const t = foldText(w);
@@ -435,7 +450,7 @@ describe('実際のデータ：結果の形', () => {
   });
 });
 
-describe('実際のデータ：追える案件の行き先', () => {
+describe('実際のデータ：法案と予算の案件の行き先', () => {
   it('どの案件も、ウォッチの画面のその案件（#watch/<ID>）へ行く', () => {
     const r = searchCorpus(corpora.matters!, parseQuery('の'), 100);
     for (const m of model.matters) {

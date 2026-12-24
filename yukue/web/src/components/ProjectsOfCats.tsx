@@ -76,7 +76,7 @@ function Skeleton({ limit, names }: { limit: number; names: readonly string[] })
       </ul>
       <div className="cats-sk-foot" aria-hidden="true">
         <p className="cats-sk-line">
-          <T>一般会計の分は、予算の資料と合いません。</T>
+          <T>足しても、上の予算額とは合いません。</T>
         </p>
         <p className="cats-sk-fold">
           <T>数え方のちがい</T>
@@ -155,7 +155,7 @@ export function ProjectsOfCats({ cats, limit = 5, amount }: ProjectsOfCatsProps)
         )}
         {sum.top.length > 0 ? (
           <>
-            <P className="cats-top">{`予算（一般会計と特別会計）の大きい順に${sum.top.length}つ`}</P>
+            <P className="cats-top">{`予算（一般会計と特別会計）${sum.top.length > 1 ? `の大きい順に${sum.top.length}つ` : ''}`}</P>
             {/* 線の色の説明。一覧があればいつも出す（読み込み中の形と同じ高さにして、届いたときに下が動かないように）。使っている色だけを並べる */}
             <p className="cats-key" aria-hidden="true">
               {sum.top.some(r => r.p.g > 0) && <span>一般会計</span>}

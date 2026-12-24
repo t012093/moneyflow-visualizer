@@ -85,7 +85,7 @@ function Clamp({ title, text }: { title: string; text: string }) {
       </p>
       {(over || open) && (
         <button className="lnk" type="button" aria-expanded={open} aria-controls={id} onClick={() => setOpen(!open)}>
-          {open ? 'たたむ' : '続きを読む'}
+          {open ? 'とじる' : '続きを読む'}
           <span className="sr">：{title}</span>
         </button>
       )}

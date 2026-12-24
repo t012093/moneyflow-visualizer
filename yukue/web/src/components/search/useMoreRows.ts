@@ -22,7 +22,7 @@ const readMark = (key: string): MoreMark => ({ key, rows: arrivalMore(currentEnt
 const keyOf = (q: string, a: SearchArg): string => moreKeyOf(tidyText(q), a.kind, !!a.noise);
 
 export function useMoreRows(words: SearchWords): { limits: Partial<Record<SearchKind, number>>; widen: (kind: SearchKind, rows: number) => void } {
-  const { text, setText, arg, ownArg } = words;
+  const { text, type, arg, ownArg } = words;
   const st = useUi();
   const typedKey = keyOf(text, arg);
   const [more, setMore] = useState<MoreMark>(() => readMark(typedKey));
@@ -32,7 +32,7 @@ export function useMoreRows(words: SearchWords): { limits: Partial<Record<Search
     setSeenArg(st.arg);
     if (st.arg !== ownArg.current) {
       // 外から来た：ことばも、この描画からアドレスのものにする（行数を、そのことばの条件で読むため）
-      if (text !== arg.q) setText(arg.q);
+      if (text !== arg.q) type(arg.q, false);
       shown = readMark(keyOf(arg.q, arg));
       setMore(shown);
     }

@@ -212,7 +212,7 @@ describe('読み上げる文', () => {
   it('何種類で何件か。読み込み中の種類も言う', () => {
     const r = searchAll(corpora, '医療');
     expect(announce(r.query, tallies(r, ALL_READY))).toBe('医療：6種類で 15件見つかりました。');
-    expect(announce(r.query, tallies(r, LOADING))).toBe('医療：3種類で 7件見つかりました。事業、支出先、国のデータ・資料は読み込み中です。');
+    expect(announce(r.query, tallies(r, LOADING))).toBe('医療：3種類で 7件見つかりました。事業、支出先、国のデータの目録は読み込み中です。');
   });
 
   it('見つからないとき、絞り込み中のとき、何も打っていないとき', () => {
@@ -232,13 +232,13 @@ describe('読み上げる文', () => {
 
   it('何も当たらず、まだ読み込み中の種類があれば、画面の見出しと同じ「いまのところ見つかっていません」', () => {
     const none = searchAll(corpora, 'あいうえお');
-    expect(announce(none.query, tallies(none, LOADING))).toBe('あいうえお：いまのところ見つかっていません。事業、支出先、国のデータ・資料は読み込み中です。');
+    expect(announce(none.query, tallies(none, LOADING))).toBe('あいうえお：いまのところ見つかっていません。事業、支出先、国のデータの目録は読み込み中です。');
   });
 
   it('出していない定例の発表があれば、その件数も言う。当たったのがそれだけなら「見つからない」とは言わない', () => {
     const only = searchAll(corpora, '人事');
-    expect(announce(only.query, tallies(only, ALL_READY), null, hiddenOf(only))).toBe('人事：当たったのは、定例の発表（人事・入札・会見など） 1件だけです。いまは出していません。');
-    expect(announce(only.query, tallies(only, ALL_READY), 'updates', 1)).toBe('人事：当たったのは、定例の発表（人事・入札・会見など） 1件だけです。いまは出していません。');
+    expect(announce(only.query, tallies(only, ALL_READY), null, hiddenOf(only))).toBe('人事：見つかったのは、定例の発表（人事・入札・会見など）1件だけです。いまは出していません。');
+    expect(announce(only.query, tallies(only, ALL_READY), 'updates', 1)).toBe('人事：見つかったのは、定例の発表（人事・入札・会見など）1件だけです。いまは出していません。');
     const r = searchAll(corpora, '医療');
     expect(announce(r.query, tallies(r, ALL_READY), null, hiddenOf(r))).toBe('医療：6種類で 15件見つかりました。ほかに、定例の発表（人事・入札・会見など）が 1件あります。');
     // ほかの種類に絞っているときは言わない
@@ -382,7 +382,7 @@ describe('件数・リンク・日付・棒', () => {
   });
 });
 
-describe('起動のあとに届くファイル（追える案件・受付中の補助金）：届くまで・読めなかったときに、0件とも「見つからない」とも言わない', () => {
+describe('起動のあとに届くファイル（法案と予算の案件・受付中の補助金）：届くまで・読めなかったときに、0件とも「見つからない」とも言わない', () => {
   const LATE: KindStates = { ...ALL_READY, matters: 'loading' };
   const LOST: KindStates = { ...ALL_READY, matters: 'failed' };
 
@@ -391,7 +391,7 @@ describe('起動のあとに届くファイル（追える案件・受付中の�
     expect([latePart('waiting'), latePart('failed'), latePart(null)]).toEqual(['loading', 'failed', null]);
   });
 
-  it('追える案件：件数を数えず（0と言わない）、まとまりは読めていない種類に入る。「すべて」の件数は言い切らない', () => {
+  it('法案と予算の案件：件数を数えず（0と言わない）、まとまりは読めていない種類に入る。「すべて」の件数は言い切らない', () => {
     const r = searchAll(corpora, '医療');
     expect(tallies(r, LATE).find(x => x.kind === 'matters')).toEqual({ kind: 'matters', state: 'loading', total: null, strength: 0 });
     expect(tallies(r, LOST).find(x => x.kind === 'matters')).toEqual({ kind: 'matters', state: 'failed', total: null, strength: 0 });
@@ -402,13 +402,13 @@ describe('起動のあとに届くファイル（追える案件・受付中の�
 
   it('読み上げ：読み込み中・読み込めなかった種類の名前を言う。絞り込んだ種類が読めなかったら、それだけを言う', () => {
     const r = searchAll(corpora, '医療');
-    expect(announce(r.query, tallies(r, LATE))).toBe('医療：5種類で 14件見つかりました。追える案件は読み込み中です。');
-    expect(announce(r.query, tallies(r, LOST))).toBe('医療：5種類で 14件見つかりました。追える案件は読み込めませんでした。');
-    expect(announce(r.query, tallies(r, LOST), 'matters')).toBe('医療：追える案件は読み込めませんでした。');
-    expect(announce(r.query, tallies(r, LATE), 'matters')).toBe('医療：追える案件は読み込み中です。');
+    expect(announce(r.query, tallies(r, LATE))).toBe('医療：5種類で 14件見つかりました。法案と予算の案件は読み込み中です。');
+    expect(announce(r.query, tallies(r, LOST))).toBe('医療：5種類で 14件見つかりました。法案と予算の案件は読み込めませんでした。');
+    expect(announce(r.query, tallies(r, LOST), 'matters')).toBe('医療：法案と予算の案件は読み込めませんでした。');
+    expect(announce(r.query, tallies(r, LATE), 'matters')).toBe('医療：法案と予算の案件は読み込み中です。');
     const none = searchAll(corpora, 'あいうえお');
-    expect(announce(none.query, tallies(none, LATE))).toBe('あいうえお：いまのところ見つかっていません。追える案件は読み込み中です。');
-    expect(announce(none.query, tallies(none, LOST))).toBe('あいうえお：読み込めた種類には見つかりませんでした。追える案件は読み込めませんでした。');
+    expect(announce(none.query, tallies(none, LATE))).toBe('あいうえお：いまのところ見つかっていません。法案と予算の案件は読み込み中です。');
+    expect(announce(none.query, tallies(none, LOST))).toBe('あいうえお：読み込めた種類には見つかりませんでした。法案と予算の案件は読み込めませんでした。');
     expect(announce(none.query, tallies(none, ALL_READY))).toBe('あいうえお：見つかりませんでした。');
   });
 
@@ -437,7 +437,7 @@ describe('起動のあとに届くファイル（追える案件・受付中の�
     expect(announce(none.query, tallies(none, ALL_READY, 'loading'), 'programs')).toBe('あいうえお：いまのところ見つかっていません。受付中の補助金は読み込み中です。');
     const r = searchAll(corpora, '医療');
     expect(announce(r.query, tallies(r, ALL_READY, 'loading'), 'programs')).toBe('医療：制度・補助金で 4件見つかりました。受付中の補助金は読み込み中です。');
-    expect(announce(r.query, tallies(r, LATE, 'failed'))).toBe('医療：5種類で 14件見つかりました。追える案件は読み込み中です。受付中の補助金は読み込めませんでした。');
+    expect(announce(r.query, tallies(r, LATE, 'failed'))).toBe('医療：5種類で 14件見つかりました。法案と予算の案件は読み込み中です。受付中の補助金は読み込めませんでした。');
   });
 
   it('見つからなかったとき：受付中の補助金の状態も、次の手に', () => {
@@ -445,6 +445,17 @@ describe('起動のあとに届くファイル（追える案件・受付中の�
     expect(noHitHelp(q, ALL_READY, 'failed')).toEqual({ words: [], skipped: [], loading: [], part: 'failed' });
     expect(noHitHelp(q, ALL_READY)).toEqual({ words: [], skipped: [], loading: [] });
     expect(noHitHelp(q, LOST)).toEqual({ words: [], skipped: ['matters'], loading: [] });
+  });
+
+  it('見つからなかったとき：ためすことばは、さがすときに同じ字になるものを1つにまとめてから、4つまで', () => {
+    const words = (text: string): string[] => noHitHelp(parseQuery(text), ALL_READY).words;
+    expect(words('介護 ぬぬぬ')).toEqual(['介護', 'ぬぬぬ']);
+    // 終わりの長音、カタカナとひらがな、全角と半角のちがいだけなら、同じことば（はじめに打った形を残す）
+    expect(words('モニター ぬぬぬ モニタ')).toEqual(['モニター', 'ぬぬぬ']);
+    expect(words('データー データ でーた')).toEqual([]);
+    expect(words('介護 介護')).toEqual([]);
+    // 同じことばが先に4つを使いきって、5つめのちがうことばが消えることはない
+    expect(words('モニター モニタ もにた 介護 保育 防衛 年金')).toEqual(['モニター', '介護', '保育', '防衛']);
   });
 
   it('制度・補助金のタイル：受付中の補助金の件数を 0 と言わず、読み込み中・読み込めなかったと言う', () => {
@@ -492,8 +503,8 @@ describe('帯の答えの1文', () => {
 
   it('受付中の補助金をまださがせていなければ、人が確かめた制度だけの数だと言う', () => {
     const part = (p: 'loading' | 'failed', total: number) => list({ programs: { total, part: p } });
-    expect(said(bandSay('省エネ', part('failed', 3), 'programs'))).toBe('「省エネ」に合う人が確かめた制度は、<3>件。');
-    expect(bandSay('省エネ', part('failed', 0), 'programs')).toEqual({ lead: '「省エネ」に合う人が確かめた制度は、ありませんでした。', sup: ['受付中の補助金は、読み込めませんでした。'] });
+    expect(said(bandSay('省エネ', part('failed', 3), 'programs'))).toBe('人が確かめた制度のうち、「省エネ」に合うものは、<3>件。');
+    expect(bandSay('省エネ', part('failed', 0), 'programs')).toEqual({ lead: '人が確かめた制度のうち、「省エネ」に合うものは、ありませんでした。', sup: ['受付中の補助金は、読み込めませんでした。'] });
     expect(said(bandSay('省エネ', part('loading', 3)))).toBe('「省エネ」に合うものは、いまのところ<3>件。');
     expect(bandSay('省エネ', part('failed', 0)).lead).toBe('「省エネ」に合うものは、読み込めた種類には、ありませんでした。');
   });
@@ -526,6 +537,9 @@ describe('種類の切りかえの数・まとまりのひとこと・題の折�
     expect(groupNote('budget', '令和8年度の当初予算', false)).toMatchObject({ note: '令和8年度の当初予算の金額です。', line: '下の線は、いちばん多い行とくらべた長さです。' });
     expect(groupNote('programs', '', true)?.line).toBe('下の線は、締切までの日数です（右はしで30日）。');
     expect(groupNote('programs', '', false)).toMatchObject({ note: '', line: '' });
+    // 出ている行が1つだけなら、くらべる相手が無いので、線のことは言わない
+    expect(groupNote('payees', '', false, 1)?.line).toBe('');
+    expect(groupNote('payees', '', false, 2)?.line).toBe('下の線は、いちばん多い行とくらべた長さです。');
     expect(groupNote('updates', '', false)).toBeNull();
     expect(groupNote('matters', '', false)).toBeNull();
   });

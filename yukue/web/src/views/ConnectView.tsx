@@ -1,10 +1,10 @@
 /**
  * AIとつなぐ：Claude などのAIのアプリに、ゆくえを「コネクター」（MCP サーバー）としてつなぐ手順。
- * 帯で、何ができるかと、いまの状態（公開の場所があるか・道具の数・つなぎ方の数）を言う。
+ * 帯で、何ができるかと、いまの状態（公開のURLがあるか・道具の数・つなぎ方の数）を言う。
  * アプリごとの手順は、アプリの名前の行を押すと開く（開くと、コピーできるコマンドや設定が出る）。
  * 道具の一覧は、サーバーの道具の定義から書き出したもの（lib/connector.ts）をそのまま出す（説明は、道具ごとにたたむ）。
  * 公開しているコネクターの手順は、その場所（VITE_YUKUE_MCP_URL）を入れてビルドしたときだけ出す。
- * 使える方法を先に置く：公開の場所があれば、公開の場所 → 手元。無ければ、手元 → 公開の場所。
+ * 使える方法を先に置く：公開のURLがあれば、公開のURL → 手元。無ければ、手元 → 公開のURL。
  * ほかの製品のメニューやコマンドの名前は、CONNECT_DOCS の公式の説明で確かめたものだけを書く。
  */
 import { useEffect, useId, useRef, useState } from 'react';
@@ -59,16 +59,16 @@ function Snippet({ text, label }: { text: string; label: string }) {
         {done === 'copied' ? 'コピー済み' : 'コピー'}
       </button>
       <p className={done === 'selected' ? 'k-hint cn-by-hand' : 'sr'} role="status">
-        {done === 'copied' ? 'コピーしました' : done === 'selected' ? 'コピーできませんでした。文字を選んであるので、手でコピーしてください。' : ''}
+        {done === 'copied' ? 'コピーしました' : done === 'selected' ? 'コピーできませんでした。文字をえらんであるので、手でコピーしてください。' : ''}
       </p>
     </div>
   );
 }
 
-/** いまの状態：公開の場所があるか、道具の数、つなぎ方の数 */
+/** いまの状態：公開のURLがあるか、道具の数、つなぎ方の数 */
 function Now({ hosted }: { hosted: boolean }) {
   const items: [string, string, string][] = [
-    ['公開の場所', hosted ? 'あり' : 'なし', hosted ? 'URLで足す' : '手元でだけ'],
+    ['公開のURL', hosted ? 'あり' : 'なし', hosted ? 'URLで足す' : '手元でだけ'],
     ['道具', `${CONNECTOR_TOOLS.length}種類`, '読むだけ'],
     ['つなぎ方', `${hosted ? 2 : 1}通り`, hosted ? 'URL・手元' : '手元']
   ];
@@ -87,27 +87,27 @@ function Now({ hosted }: { hosted: boolean }) {
 
 function Hosted({ url }: { url: string | null }) {
   return (
-    <Section id="cn-hosted" title="公開の場所でつなぐ">
+    <Section id="cn-hosted" title="公開のURLでつなぐ">
       {url ? (
         <>
-          <P className="k-text ja">この場所を、AIのアプリに「カスタムコネクター」として足します。</P>
-          <Snippet text={url} label="コネクターの場所" />
+          <P className="k-text ja">このURLを、AIのアプリに「カスタムコネクター」として足します。</P>
+          <Snippet text={url} label="コネクターのURL" />
           <Folds>
             <FoldRow head="Claude（ウェブ・デスクトップ）の Pro・Max">
               <P>
-                「Customize」→「Connectors」を開き、「+ Add」→「Add custom connector」を選びます。名前（例：{CONNECTOR_NAME}）と上の場所を入れて「Continue」を押し、次の画面も「Continue」で進みます。「Authentication」では「No sign in」を選び、「Add」を押します。
+                「Customize」→「Connectors」を開き、「+ Add」→「Add custom connector」をえらびます。名前（例：{CONNECTOR_NAME}）と上のURLを入れて「Continue」を押し、次の画面も「Continue」で進みます。「Authentication」では「No sign in」をえらび、「Add」を押します。
               </P>
             </FoldRow>
             <FoldRow head="Claude の Team・Enterprise">
               <P>
-                組織の管理者が「Organization settings」→「Connectors」で「Add」を押し、「Custom」→「Web」を選んで同じように足します。メンバーは「Customize」→「Connectors」で、そのコネクターの「Connect」を押します。
+                組織の管理者が「Organization settings」→「Connectors」で「Add」を押し、「Custom」→「Web」をえらんで同じように足します。メンバーは「Customize」→「Connectors」で、そのコネクターの「Connect」を押します。
               </P>
             </FoldRow>
             <FoldRow head="Claude Code">
               <Snippet text={codeHttpCommand(url)} label="Claude Code に足すコマンド" />
             </FoldRow>
             <FoldRow head="そのほかのアプリ">
-              <P>MCP のサーバーを URL で足せるアプリなら、同じ場所でつなげます。手順は、それぞれのアプリの説明を見てください。</P>
+              <P>MCP のサーバーを URL で足せるアプリなら、同じURLでつなげます。手順は、それぞれのアプリの説明を見てください。</P>
             </FoldRow>
           </Folds>
         </>
@@ -125,7 +125,7 @@ function Home() {
   const repoId = useId();
   return (
     <Section id="cn-local" title="手元のパソコンで動かす">
-      <P className="k-text ja">ゆくえのソースコード（リポジトリ）を手元に置き、AIのアプリから起動します。Node.js 22.18 以上が要ります。AIの鍵は要りません。</P>
+      <P className="k-text ja">ゆくえのソースコード（リポジトリ）を手元に置き、AIのアプリから起動します。Node.js 22.18 以上が要ります。AIのAPIキーは要りません。</P>
       <div className="cn-repo">
         <label htmlFor={repoId}>リポジトリを置いた場所（省略しない形のパス）</label>
         <input
@@ -183,7 +183,7 @@ export function ConnectView() {
   const hosted = mcpUrl();
   const tools = CONNECTOR_TOOLS.length;
   const ways = [
-    { label: '公開の場所でつなぐ', short: '公開', to: 'cn-hosted' },
+    { label: '公開のURLでつなぐ', short: '公開', to: 'cn-hosted' },
     { label: '手元のパソコンで動かす', short: '手元', to: 'cn-local' }
   ];
   if (!hosted) ways.reverse();

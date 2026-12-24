@@ -31,7 +31,7 @@ function setup(overlay = false) {
   return { store, chat, retried, land, last };
 }
 
-const RETRY = { label: '動きのまとめをもう一度読み込む', run: { kind: 'retry', file: 'briefing' } } as const;
+const RETRY = { label: '新しい動きをもう一度読み込む', run: { kind: 'retry', file: 'briefing' } } as const;
 
 describe('答えの下の「もう一度読み込む」（読めなかったファイルを読み直す）', () => {
   it('押すと、そのファイルだけを読み直し、狭い画面でも「AIに聞く」を閉じない', async () => {
@@ -57,11 +57,11 @@ describe('答えの下の「もう一度読み込む」（読めなかったフ�
     const labels = replyButtons(before).map(b => b.label);
     expect(labels).toEqual(['政策の動きを表示', RETRY.label]);
     s.land('waiting');
-    expect(s.last().fileNote).toBe('動きのまとめを読み込んでいます…');
+    expect(s.last().fileNote).toBe('新しい動きを読み込んでいます…');
     // ボタンは消さない（キーボードで押した人のフォーカスを残す）。並びも同じ。押せないことは busy で伝える
     expect(replyButtons(s.last())).toEqual([replyButtons(before)[0], { ...RETRY, busy: true }]);
     s.land('ready');
-    expect(s.last().fileNote).toBe('動きのまとめを読み込めました。もう一度聞いてください。');
+    expect(s.last().fileNote).toBe('新しい動きを読み込めました。もう一度聞いてください。');
     expect(replyButtons(s.last()).map(b => b.label)).toEqual(['政策の動きを表示']);
     // 答えの文は、聞いたときのまま（書きかえない）
     expect(s.last().text).toBe(before.text);
@@ -73,14 +73,14 @@ describe('答えの下の「もう一度読み込む」（読めなかったフ�
     const first = replyButtons(s.last());
     s.land('waiting');
     s.land('failed');
-    expect(s.last().fileNote).toBe('動きのまとめを読み込めませんでした。');
+    expect(s.last().fileNote).toBe('新しい動きを読み込めませんでした。');
     // また押せる（busy を外す）。並びは、はじめと同じ
     expect(replyButtons(s.last())).toEqual(first);
     expect(replyButtons(s.last())).toContainEqual(RETRY);
     s.land('waiting');
     expect(replyButtons(s.last())).toContainEqual({ ...RETRY, busy: true });
     s.land('ready');
-    expect(s.last().fileNote).toBe('動きのまとめを読み込めました。もう一度聞いてください。');
+    expect(s.last().fileNote).toBe('新しい動きを読み込めました。もう一度聞いてください。');
     expect(replyButtons(s.last())).not.toContainEqual(RETRY);
   });
 
@@ -93,7 +93,7 @@ describe('答えの下の「もう一度読み込む」（読めなかったフ�
     s.land('waiting');
     s.land('ready');
     for (const m of s.chat.getState().messages.filter(x => x.files?.length)) {
-      expect(m.fileNote).toBe('動きのまとめを読み込めました。もう一度聞いてください。');
+      expect(m.fileNote).toBe('新しい動きを読み込めました。もう一度聞いてください。');
       expect(replyButtons(m)).not.toContainEqual(RETRY);
     }
   });

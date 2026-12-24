@@ -1,6 +1,6 @@
 /**
  * さがす（#search、#search/ことば、#search/q=ことば&k=種類）：
- * 各府省の動き・追える案件・制度と補助金・予算の項目・事業・支出先・国のデータを、1つの欄でまとめてさがす。
+ * 各府省の動き・法案と予算の案件・制度と補助金・予算の項目・事業・支出先・国のデータを、1つの欄でまとめてさがす。
  * さがす中身は lib/search（React に依らない）、アドレスとのやりとりは components/search/useSearchWords.ts、読み込みは useSearchData.ts。
  * 画面は、帯（欄・答え・種類の切りかえ）と、その下の節：何も打っていないときは さがせるものの一覧（SearchLanding）、ことばがあれば結果（SearchResults）。
  * 「もっと見る」を押したあとは、足した行の最初へフォーカスを移し、足した件数を読み上げる（components/viewFocus.ts の focusAdded）

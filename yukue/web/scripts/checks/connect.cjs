@@ -44,7 +44,7 @@ async function walk(v) {
   await toolsAreServers(where, page);
   check(where, 'AIとつなぐ：アプリごとの手順は、はじめはたたんである', (await count('#v-connect details[open]')) === 0, undefined);
 
-  // 公開の場所が無いとき：無いと言い、場所らしいものを1つも出さない。使える方法（手元）を先に置く
+  // 公開のURLが無いとき：無いと言い、場所らしいものを1つも出さない。使える方法（手元）を先に置く
   const none = await page.evaluate(() => {
     const v = document.getElementById('v-connect');
     const c = v.cloneNode(true);
@@ -58,8 +58,8 @@ async function walk(v) {
       order: [...v.querySelectorAll('.k-sec')].map(s => s.id)
     };
   });
-  check(where, 'AIとつなぐ：公開の場所が無ければ、いまは公開していないと言い、場所（URL）や場所でつなぐ手順を1つも出さない', none.hosted.startsWith('いまは公開していません。') && none.snips === 0 && none.urls.length === 0 && !none.http && none.now[0].startsWith('公開の場所なし'), none);
-  check(where, 'AIとつなぐ：公開の場所が無ければ、使える方法（手元のパソコンで動かす）を先に置き、「つなぎ方を見る」もそこへ', none.order.indexOf('cn-local') < none.order.indexOf('cn-hosted'), none.order);
+  check(where, 'AIとつなぐ：公開のURLが無ければ、いまは公開していないと言い、場所（URL）や場所でつなぐ手順を1つも出さない', none.hosted.startsWith('いまは公開していません。') && none.snips === 0 && none.urls.length === 0 && !none.http && none.now[0].startsWith('公開のURLなし'), none);
+  check(where, 'AIとつなぐ：公開のURLが無ければ、使える方法（手元のパソコンで動かす）を先に置き、「つなぎ方を見る」もそこへ', none.order.indexOf('cn-local') < none.order.indexOf('cn-hosted'), none.order);
   await page.locator('#v-connect .k-band .btn', { hasText: 'つなぎ方を見る' }).click();
   await page.waitForFunction(() => document.activeElement && document.activeElement.closest('#cn-local'), undefined, { timeout: 4000 }).catch(() => undefined);
   check(where, 'AIとつなぐ：「つなぎ方を見る」で、手元の節へ（フォーカスもそこへ）', await page.evaluate(() => !!document.activeElement.closest('#cn-local')), undefined);
@@ -99,14 +99,14 @@ async function walk(v) {
 
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.woff2': 'font/woff2', '.svg': 'image/svg+xml', '.json': 'application/json; charset=utf-8', '.png': 'image/png', '.txt': 'text/plain; charset=utf-8' };
 
-/** 公開の場所を入れてビルドした画面：その場所だけを出し、コピーでき、その場所でつなぐ手順を先に置く */
+/** 公開のURLを入れてビルドした画面：その場所だけを出し、コピーでき、その場所でつなぐ手順を先に置く */
 async function hosted(R) {
   const { browser } = R;
   const out = fs.mkdtempSync(path.join(os.tmpdir(), 'yukue-connect-'));
   try {
     execFileSync(process.execPath, [path.join(WEB, 'node_modules/vite/bin/vite.js'), 'build', '--outDir', out, '--emptyOutDir', '--logLevel', 'error'], { cwd: WEB, env: { ...process.env, VITE_YUKUE_MCP_URL: PLACE }, stdio: 'pipe' });
     for (const size of SIZES) {
-      const where = `公開の場所を入れたビルド/${size.name}`;
+      const where = `公開のURLを入れたビルド/${size.name}`;
       console.log(`\n== ${where} ==`);
       const context = await browser.newContext({ viewport: { width: size.width, height: size.height }, locale: 'ja-JP', permissions: ['clipboard-read', 'clipboard-write'] });
       // 画面のファイルは、いまビルドしたものを答える。データは、いつもの画面から
@@ -136,8 +136,8 @@ async function hosted(R) {
           order: [...v.querySelectorAll('.k-sec')].map(s => s.id)
         };
       });
-      check(where, 'AIとつなぐ：入れた場所を、そのまま出す。ほかの場所は出さず、「公開していません」とも言わない', seen.place === PLACE && seen.urls.length === 1 && seen.urls[0] === PLACE && !seen.none && seen.now[0].startsWith('公開の場所あり'), seen);
-      check(where, 'AIとつなぐ：公開の場所があれば、その場所でつなぐ手順を先に置く', seen.order.indexOf('cn-hosted') < seen.order.indexOf('cn-local'), seen.order);
+      check(where, 'AIとつなぐ：入れた場所を、そのまま出す。ほかの場所は出さず、「公開していません」とも言わない', seen.place === PLACE && seen.urls.length === 1 && seen.urls[0] === PLACE && !seen.none && seen.now[0].startsWith('公開のURLあり'), seen);
+      check(where, 'AIとつなぐ：公開のURLがあれば、その場所でつなぐ手順を先に置く', seen.order.indexOf('cn-hosted') < seen.order.indexOf('cn-local'), seen.order);
       const first = page.locator('#cn-hosted .cn-snip').first();
       await first.locator('.btn').click();
       await page.waitForFunction(() => document.querySelector('#cn-hosted .cn-snip [role="status"]').textContent, undefined, { timeout: 4000 }).catch(() => undefined);

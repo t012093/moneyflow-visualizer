@@ -8,7 +8,7 @@
  * 金額はどれも円。
  */
 import type { RsPayee, RsProject, RsProjectLite, RsYear } from '../types.ts';
-import { tidyText } from './text.ts';
+import { foldText, tidyText } from './text.ts';
 
 /* ---------- 年度ごとの予算と執行 ---------- */
 
@@ -22,7 +22,7 @@ export interface YearRow {
   carried: number;
   /** 予備費など */
   reserve: number;
-  /** 使えたお金（歳出予算現額）。シートに無いときは、当初＋補正＋繰越し＋予備費（どれも0なら null） */
+  /** 使えたお金（歳出予算現額）。シートに無いときは、当初＋補正＋繰越し＋予備費（どれも0なら null）。0と書かれていても、使ったお金があれば null */
   available: number | null;
   /** 執行額（まだ無ければ null） */
   spent: number | null;
@@ -35,7 +35,8 @@ export interface YearRow {
 export function yearRow(y: RsYear): YearRow {
   const [year, initial, supplementary, carried, reserve, avail, spent, rate, request] = y;
   const sum = initial + supplementary + carried + reserve;
-  const available = avail ?? (sum > 0 ? sum : null);
+  // 使えたお金が0なのに使ったお金がある年度は、シートの2つの数字が合わないので、「0円」ではなく、記載なしとして出す
+  const available = avail === 0 && (spent ?? 0) > 0 ? null : (avail ?? (sum > 0 ? sum : null));
   const computed = available != null && available > 0 && spent != null ? Math.round((spent / available) * 1000) / 10 : null;
   return { year, initial, supplementary, carried, reserve, available, spent, rate: rate ?? computed, request };
 }
@@ -122,6 +123,24 @@ export function groupPayees(payees: readonly RsPayee[]): { direct: PayeeGroup[];
   const order = (a: PayeeGroup, b: PayeeGroup): number => b.amount - a.amount || (a.name < b.name ? -1 : 1);
   return { direct: all.filter(g => g.direct).sort(order), further: all.filter(g => !g.direct).sort(order) };
 }
+
+/** くらべるための名前（全角・半角、大文字・小文字と、空白のちがいは気にしない） */
+const nameKey = (name: string): string => foldText(name).replace(/ /g, '');
+
+/** この記載の名前が、まとめた行の名前 shown とちがうとき、シートの名前。同じなら null */
+export function otherName(r: Pick<RsPayee, 'name'>, shown: string): string | null {
+  const name = tidyText(r.name);
+  return name && nameKey(name) !== nameKey(shown) ? name : null;
+}
+
+/**
+ * まとめた行に、行の名前とちがう名前の記載があるか。元のシートで、同じ法人番号に別の名前（別の市、支社、1つの府省の中の局など）が
+ * 書かれていることがある。まとめても、その名前を消さないために、行と契約の中身で言う
+ */
+export const mixedNames = (g: Pick<PayeeGroup, 'name' | 'rows'>): boolean => g.rows.some(r => otherName(r, g.name) != null);
+
+/** シートに「その他」という名前でまとめて書かれた支出先に付ける説明。画面のほかの「そのほか」「一覧に載っていない分」と取りちがえないように */
+export const payeeLabel = (name: string): string => (name === 'その他' ? 'その他（シートに、この名前でまとめて書かれた分）' : name);
 
 /** 方式がいくつもあるときの、ちがう方式の一覧（記載の順） */
 export function methodsOf(g: Pick<PayeeGroup, 'rows'>): string[] {
@@ -244,7 +263,7 @@ export function flowBars(p: Pick<RsProject, 'years' | 'payees'>, payeeYear: numb
   else if (exceedsSpent(listed, spent)) payees = { kind: 'exceed', listed };
   else {
     const shown = direct.slice(0, top).filter(g => g.amount > 0);
-    const segments: FlowSegment[] = shown.map((g, i) => ({ key: g.key, name: g.name, amount: g.amount, color: i + 1 }));
+    const segments: FlowSegment[] = shown.map((g, i) => ({ key: g.key, name: payeeLabel(g.name) + (mixedNames(g) ? '（ほかの名前の記載を含む）' : ''), amount: g.amount, color: i + 1 }));
     const rest = listed - shown.reduce((s, g) => s + g.amount, 0);
     if (rest > 0) segments.push({ key: 'rest', name: 'そのほか', amount: rest, color: 0 });
     // 丸めのちがい（執行額の 1% 未満）は「一覧に載っていない分」にしない
@@ -421,6 +440,23 @@ export function payeeProjects(corp: string, ids: readonly string[], projects: re
   }
   const known = out.filter(x => x.amount != null).sort((a, b) => (b.amount ?? 0) - (a.amount ?? 0) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
   return [...known, ...out.filter(x => x.amount == null)];
+}
+
+/**
+ * 1つの法人への記載が、法人の名前 corpName とちがう名前で書かれているときの、シートの名前（どれも同じ名前なら null）。
+ * 2つ以上の名前があれば、名前ごとの金額（大きい順）も添える：別の相手への支払いが、この法人への支払いに見えないように
+ */
+export function sheetNames(rows: readonly RsPayee[], corpName: string): { name: string; amount: number | null }[] | null {
+  const by = new Map<string, { name: string; amount: number }>();
+  for (const r of rows) {
+    const key = nameKey(r.name);
+    const hit = by.get(key);
+    if (hit) hit.amount += r.amount;
+    else by.set(key, { name: tidyText(r.name), amount: r.amount });
+  }
+  if (!rows.some(r => otherName(r, corpName) != null)) return null;
+  const list = [...by.values()].sort((a, b) => b.amount - a.amount);
+  return list.map(x => ({ name: x.name, amount: list.length > 1 && x.amount > 0 ? x.amount : null }));
 }
 
 /**

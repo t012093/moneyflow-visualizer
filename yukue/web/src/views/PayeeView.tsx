@@ -11,9 +11,10 @@ import { NotHere } from '../components/States.tsx';
 import { loadRsIndex, loadRsPayees, loadRsProjects, useLazy } from '../data/lazy.ts';
 import { fyLabel } from '../lib/dates.ts';
 import { pieces } from '../lib/format.ts';
-import { allUnlisted, ntaUrl, paidShow, payeeProjects, payeeTotalYear, payeeYearOf, sheetSearchUrl, type PaidShow, type PayeeProject } from '../lib/project.ts';
+import { allUnlisted, ntaUrl, paidShow, payeeProjects, payeeTotalYear, payeeYearOf, sheetNames, sheetSearchUrl, type PaidShow, type PayeeProject } from '../lib/project.ts';
 import { barPct, corpIdOf, count, ministryNames, projectsArg } from '../lib/projects.ts';
 import { tidyText } from '../lib/text.ts';
+import { fmtYen } from '../lib/yen.ts';
 import { useUi } from '../state/context.ts';
 import { routeHref } from '../state/route.ts';
 import type { RsCorp, RsIndexFile, RsProject } from '../types.ts';
@@ -26,10 +27,11 @@ interface PayeePage {
 }
 
 async function loadPage(corp: string | null): Promise<PayeePage> {
-  const [index, payees] = await Promise.all([loadRsIndex(), loadRsPayees()]);
+  const [payees] = await Promise.all([loadRsPayees(), loadRsIndex()]);
   const hit = corp ? (payees.items.find(c => c.id === corp) ?? null) : null;
   const projects = hit ? await loadRsProjects(hit.p) : [];
-  return { index, corp: hit, projects };
+  // 事業のファイルと版が合わなければ、一覧も読み直される（loadRsProject）ので、一覧は最後に受け取る
+  return { index: await loadRsIndex(), corp: hit, projects };
 }
 
 const payeesHref = routeHref('projects', projectsArg({ tab: 'payees' }));
@@ -107,11 +109,11 @@ function PayeeHead({ corp, year, source, search }: { corp: RsCorp; year: number 
             <dd>{corp.a > 0 ? <Yen yen={corp.a} /> : <span className="pj-none">金額の記載なし</span>}</dd>
           </div>
           <div>
-            <dt>記載の数</dt>
+            <dt>シートに載った回数</dt>
             <dd>
               <span className="pj-yen">
                 <span className="n">{count(corp.k)}</span>
-                <small>件</small>
+                <small>回</small>
               </span>
             </dd>
           </div>
@@ -148,30 +150,33 @@ function Payee({ data, corp }: { data: PayeePage; corp: RsCorp }) {
       <Section
         id="pyProj"
         headId="pyProjH"
-        title="支払った事業"
+        title="この支出先に支払った事業"
         note={
-          // 金額が無いと、索引の事業の並びは「支出額の大きい順」ではない
-          <>
-            {items.length > 0 && (hasTotal ? `支出額の大きい順に${pieces(items.length)}${left ? 'まで' : ''}。` : `${pieces(items.length)}・金額の記載なし`)}
-            {max > 0 && '線は、いちばん大きい支払いとくらべた長さです。'}
-          </>
+          // 金額が無いと、索引の事業の並びは「支出額の大きい順」ではない。1つだけなら、順番も線の長さも言わない
+          !items.length
+            ? null
+            : !hasTotal
+              ? `${pieces(items.length)}・金額の記載なし`
+              : items.length === 1
+                ? '1つの事業から支払いを受けています。'
+                : `支出額の大きい順に${pieces(items.length)}${left ? 'まで' : ''}です。${max > 0 ? '線は、いちばん大きい支払いとくらべた長さです。' : ''}`
         }
       >
         {once != null && <P className="k-text pj-lead">{`どの事業のシートでも、支出額の大きい${count(once)}件に入っていないため、金額はここには出せません。`}</P>}
         {items.length ? (
           <Rows className="pj-pps">
             {items.map(it => (
-              <PaidProject key={it.id} item={it} show={paidShow(it, corp.a)} max={max} ministry={ministryOf(it.project)} told={once != null} />
+              <PaidProject key={it.id} item={it} corpName={corp.n} show={paidShow(it, corp.a)} max={max} ministry={ministryOf(it.project)} told={once != null} />
             ))}
           </Rows>
         ) : (
-          <P className="k-text">支払った事業の記載がありません。</P>
+          <P className="k-text">この支出先に支払った事業の記載がありません。</P>
         )}
         {left && (
           <p className="pj-more-note">
             <span>
               <Ja
-                text={`この法人の記載は全部で${count(corp.k)}件あります。ここには、${hasTotal ? '支出額の大きい事業を' : '事業を'}${pieces(items.length)}まで出しています。${search ? '残りは、公式のサイトの「シート検索」で、支出先名からさがせます。' : ''}`}
+                text={`この法人は、シートに全部で${count(corp.k)}回載っています。ここには、${hasTotal ? '支出額の大きい事業を' : '事業を'}${pieces(items.length)}まで出しています。${search ? '残りは、公式のサイトの「シート検索」で、支出先名からさがせます。' : ''}`}
               />
             </span>
             {search && (
@@ -195,15 +200,17 @@ const whyNone = (show: PaidShow, listed: number): string =>
 
 /**
  * 支払った事業の1行。金額の出し方は paidShow（事業の画面と同じく、0 は「0円」ではなく「金額の記載なし」、線も引かない）。
- * 行のどこを押しても事業の画面へ（公式のシートへのリンクは別）。told：金額が無いわけを、一覧の上でもう言った
+ * 行のどこを押しても事業の画面へ（公式のシートへのリンクは別）。told：金額が無いわけを、一覧の上でもう言った。
+ * シートに、法人の名前 corpName とちがう名前で書かれていれば、その名前も出す（同じ法人番号の別の市・支社への分が、混ざって見えないように）
  */
-function PaidProject({ item, show, max, ministry, told }: { item: PayeeProject; show: PaidShow; max: number; ministry: string; told: boolean }) {
+function PaidProject({ item, corpName, show, max, ministry, told }: { item: PayeeProject; corpName: string; show: PaidShow; max: number; ministry: string; told: boolean }) {
   const p = item.project;
-  if (!p) return <Row className="pj-pp" name={`予算事業ID ${item.id}`} sub="この事業は、いまのデータにはありません。" />;
+  if (!p) return <Row className="pj-pp" name={`予算事業ID ${item.id}`} sub="この事業のくわしい記録は、読み込めませんでした。" />;
   const name = tidyText(p.name);
   const [first] = item.rows;
   const what = first ? tidyText(first.what ?? first.role ?? '') : '';
   const listed = show === 'amount' || show === 'no-amount';
+  const names = sheetNames(item.rows, corpName);
   return (
     <Row
       go
@@ -216,6 +223,7 @@ function PaidProject({ item, show, max, ministry, told }: { item: PayeeProject; 
       sub={[ministry, item.rows.length > 0 ? (item.direct ? '府省から直接' : 'その先（再委託など）') : ''].filter(Boolean).join(' ・ ')}
       mid={
         <>
+          {names && <P className="pj-pp-w">{`シートの名前：${names.map(x => x.name + (x.amount != null ? ` ${fmtYen(x.amount)}` : '')).join('、')}`}</P>}
           {what && <P className="pj-pp-w">{`${what}${item.rows.length > 1 ? ` ほか${count(item.rows.length - 1)}件` : ''}`}</P>}
           {!listed && !told && <P className="pj-pp-w">{whyNone(show, p.payees.length)}</P>}
           {isHttps(p.sheet) && (

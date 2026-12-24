@@ -36,7 +36,7 @@ export function Ranks(props: { index: RsIndexFile; names: Map<string, string>; o
       <Rank
         id="pjRankM"
         title="府省ごと"
-        note="当初予算（一般会計と特別会計）。押すと、その府省の事業を並べます"
+        note="当初予算（一般会計と特別会計）です。府省の名前を押すと、その府省の事業を並べます。"
         side={
           <dl className="pj-figs pj-legend">
             <div>
@@ -72,7 +72,7 @@ export function Ranks(props: { index: RsIndexFile; names: Map<string, string>; o
             ごと
           </>
         }
-        note="一般会計の当初予算。線は、府省ごとと同じ目盛りです。押すと、その区分の事業を並べます"
+        note="一般会計の当初予算です。線は、府省ごとと同じ目盛りです。区分の名前を押すと、その区分の事業を並べます。"
         items={cats}
         max={max}
         onPick={props.onCategory}

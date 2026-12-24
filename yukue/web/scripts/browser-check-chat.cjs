@@ -593,8 +593,8 @@ async function runOne(browser, c, size, scheme, where) {
     await go('connect');
     await page.evaluate(() => window.scrollTo(0, 0));
     const tiles = (await text('#v-connect .cn-now')).replace(/\s+/g, '');
-    check(where, 'AIとつなぐ：はじめに数で見せる', tiles.includes(`公開の場所${hosted ? 'あり' : 'なし'}`) && tiles.includes(`道具${tools.length}種類`) && tiles.includes(`つなぎ方${hosted ? 2 : 1}通り`), tiles);
-    check(where, 'AIとつなぐ：公開していないと言うのは、公開の場所がないときだけ', (await notHosted()) === !hosted, await text('#cn-hosted'));
+    check(where, 'AIとつなぐ：はじめに数で見せる', tiles.includes(`公開のURL${hosted ? 'あり' : 'なし'}`) && tiles.includes(`道具${tools.length}種類`) && tiles.includes(`つなぎ方${hosted ? 2 : 1}通り`), tiles);
+    check(where, 'AIとつなぐ：公開していないと言うのは、公開のURLがないときだけ', (await notHosted()) === !hosted, await text('#cn-hosted'));
     check(where, 'AIとつなぐ：道具はサーバーの定義と同じ', JSON.stringify(await page.locator('#cn-tools .cn-code').allInnerTexts()) === JSON.stringify(tools), undefined);
     check(where, 'AIとつなぐ：開閉は、はじめはどれも閉じている', (await count('#v-connect details[open]')) === 0, undefined);
     // 最初の画面の文（見えている文だけ）の字数

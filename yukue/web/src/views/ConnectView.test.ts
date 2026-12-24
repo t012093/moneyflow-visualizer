@@ -37,7 +37,7 @@ describe('AIとつなぐ：はじめに見せるもの', () => {
     expect(text).toContain(`${serverFile.tools.length}の道具で、ほかのAIからゆくえのデータを調べられます。`);
   });
 
-  it('使える方法を先に置く（公開の場所が無ければ、手元 → 公開の場所）', () => {
+  it('使える方法を先に置く（公開のURLが無ければ、手元 → 公開のURL）', () => {
     const order = (): string[] => [...render().matchAll(/<section class="k-sec" id="(cn-[a-z]+)"/g)].map(m => m[1]!);
     vi.stubEnv('VITE_YUKUE_MCP_URL', '');
     expect(order()).toEqual(['cn-can', 'cn-local', 'cn-hosted', 'cn-tools']);
@@ -80,7 +80,7 @@ describe('AIとつなぐ：公開しているコネクター', () => {
     expect(t).toContain('いまは公開していません。');
     // 手元の方法には、ソースコードが要ることも言う（「いまでも使えます」とだけは言わない）
     expect(t).toContain('ゆくえのソースコードがあれば使えます');
-    expect(t).toMatch(/公開の場所なし/);
+    expect(t).toMatch(/公開のURLなし/);
     expect(t).toMatch(/つなぎ方1通り/);
     expect(t).not.toContain('Add custom connector');
     expect(t).not.toContain('--transport http');
@@ -92,11 +92,11 @@ describe('AIとつなぐ：公開しているコネクター', () => {
     vi.stubEnv('VITE_YUKUE_MCP_URL', 'https://yukue-connector.invalid/mcp');
     const t = textOf(render());
     expect(t).not.toContain('いまは公開していません');
-    expect(t).toMatch(/公開の場所あり/);
+    expect(t).toMatch(/公開のURLあり/);
     expect(t).toMatch(/つなぎ方2通り/);
     expect(t).toContain('https://yukue-connector.invalid/mcp');
     expect(t).toContain('「Customize」→「Connectors」を開き、「+ Add」→「Add custom connector」');
-    expect(t).toContain('「Authentication」では「No sign in」を選び、「Add」を押します。');
+    expect(t).toContain('「Authentication」では「No sign in」をえらび、「Add」を押します。');
     expect(t).toContain('claude mcp add --transport http yukue https://yukue-connector.invalid/mcp');
   });
 

@@ -105,11 +105,11 @@ async function back(R) {
 async function calls(R) {
   for (const size of SIZES) {
     const { where, page, go, dayAt, dl, AI_T, CLOSED_T, COMMENT_T, tour, done } = await openCalls(R, size);
-    // 行き先で見分ける：政策の動きは #updates/…、追える案件は #watch/…
+    // 行き先で見分ける：政策の動きは #updates/…、法案と予算の案件は #watch/…
     const rowOf = async (word, t, kind = 'updates') => {
       await go('search/' + encodeURIComponent(word));
       await page.waitForSelector('#v-search a.k-go', { timeout: 8000 }).catch(() => undefined);
-      // 追える案件のファイルは、最初の画面のあとに届くことがある
+      // 法案と予算の案件のファイルは、最初の画面のあとに届くことがある
       if (kind === 'watch') await page.waitForSelector('#v-search a.k-go[href^="#watch/"]', { timeout: 8000 }).catch(() => undefined);
       // left：行の左（いつまで・段階・日付）、st：段階の印のことば（公募・意見募集のきょうの状態か、いまの段階）、dots：段階の点の数、c：題の下の1行
       const rows = await page.locator('#v-search .sx-rows > li').evaluateAll(ls =>
@@ -140,7 +140,7 @@ async function calls(R) {
     // 公募・意見募集の状態は、政策の動きのカードと同じ札（「意見募集中」「公募は終了」）と、締切の日付の1行。段階の点も並べる
     check(where, 'さがす：AIが書いた題の行に「AI要約」、受付中なら状態の札と締切の日', !!rAi && rAi.ai && rAi.st === '意見募集中' && rAi.dots >= 2 && rAi.due === 'あと3日' && rAi.left.includes(`${dl(dayAt(3))}まで`), rAi);
     check(where, 'さがす：締切を過ぎた公募の行は「公募は終了」の札と締め切られた日（受付中とは言わない）', !!rClosed && !rClosed.ai && rClosed.st === '公募は終了' && rClosed.c.includes(`${dl(dayAt(-3))}で締め切られました`) && rClosed.due === '' && !NOW_WORDS.test(rClosed.left + rClosed.c), rClosed);
-    // 追える案件の行：題を写した動きがAIの題なら札。いまの段階が意見募集なら、ウォッチの案件の札と同じく、きょうの状態と日付（「いま：意見募集」と言わない）
+    // 法案と予算の案件の行：題を写した動きがAIの題なら札。いまの段階が意見募集なら、ウォッチの案件の札と同じく、きょうの状態と日付（「いま：意見募集」と言わない）
     const mAi = await rowOf('AI題テスト', AI_T, 'watch');
     const mClosed = await rowOf('テストの告示案', COMMENT_T, 'watch');
     check(where, 'さがす：AIが書いた動きから題を写した案件の行に「AI要約」と、意見募集中の札・締切の日', !!mAi && mAi.ai && mAi.st === '意見募集中' && mAi.due === 'あと3日' && mAi.left.includes(`${dl(dayAt(3))}まで`) && !(mAi.left + mAi.c).includes('いま：'), mAi);
@@ -230,4 +230,87 @@ async function marks(R) {
   }
 }
 
-module.exports = { back, calls, stages, marks };
+/**
+ * ことばの欄と日本語入力（Chromium の IME の命令 Input.imeSetComposition・insertText で、入力方法を動かす）：
+ * 変換しているあいだは、欄に字を出すだけ（さがさない・アドレスを書かない・「ありませんでした」と言わない・読み上げない）。
+ * 確定したら、1回でさがし、件数を1回だけ読み上げる
+ */
+async function ime(R) {
+  const { browser } = R;
+  for (const [width, height] of [
+    [1440, 900],
+    [390, 844]
+  ]) {
+    const where = `さがすの日本語入力/${width}`;
+    console.log(`\n== ${where} ==`);
+    const context = await browser.newContext({ viewport: { width, height }, locale: 'ja-JP' });
+    await context.route('**/*', route => (route.request().url().startsWith(BASE) ? route.continue() : route.abort()));
+    const page = await context.newPage();
+    await page.goto(BASE + '#search');
+    await page.waitForSelector('#sx-land');
+    await page.locator('#sxQ').focus();
+    await page.evaluate(() => {
+      window.__said = [];
+      const el = document.querySelector('#v-search > [role="status"]');
+      new MutationObserver(() => el.textContent.trim() && window.__said.push(el.textContent.trim())).observe(el, { childList: true, characterData: true, subtree: true });
+    });
+    const now = () =>
+      page.evaluate(() => ({
+        shown: document.getElementById('sxQ').value,
+        hash: location.hash,
+        band: document.querySelector('.sx-band .k-ans').textContent.replace(/[\s\u200b]+/g, ''),
+        land: !!document.getElementById('sx-land'),
+        said: window.__said.length
+      }));
+    const first = await now();
+    const cdp = await context.newCDPSession(page);
+    const seen = [];
+    for (const t of ['こ', 'こそ', 'こそだて', '子育て']) {
+      await cdp.send('Input.imeSetComposition', { text: t, selectionStart: t.length, selectionEnd: t.length });
+      await page.waitForFunction(v => document.getElementById('sxQ').value === v, t);
+      // アドレスを書くまで（0.4秒）と、読み上げるまで（0.9秒）より長く待つ
+      if (t === 'こそだて') await page.waitForTimeout(1300);
+      seen.push(await now());
+    }
+    check(
+      where,
+      '変換しているあいだは、欄に字を出すだけで、さがさない・アドレスを書かない・「ありませんでした」と言わない・読み上げない',
+      seen.map(x => x.shown).join() === 'こ,こそ,こそだて,子育て' && seen.every(x => x.hash === first.hash && x.band === first.band && x.land && x.said === 0),
+      { first, seen }
+    );
+    await cdp.send('Input.insertText', { text: '子育て' });
+    await page.waitForFunction(() => location.hash === '#search/' + encodeURIComponent('子育て'), null, { timeout: 8000 }).catch(() => undefined);
+    await page.waitForFunction(() => window.__said.some(t => t.includes('件見つかりました')), null, { timeout: 15000 }).catch(() => undefined);
+    const done = await now();
+    const said = await page.evaluate(() => window.__said);
+    check(where, '確定したら、そのことばでさがす（アドレスと帯の1文も）', done.shown === '子育て' && done.hash === '#search/' + encodeURIComponent('子育て') && done.band.startsWith('「子育て」に合うものは、') && !done.land, done);
+    check(where, '読み上げるのは、確定したことばだけ', said.length > 0 && said.every(t => t.startsWith('子育て：')), said);
+    await context.close();
+  }
+}
+
+/** 受付中の補助金をまださがせていないとき、「制度・補助金」の1文は、人が確かめた制度のうちの数だと、はじめに言う */
+async function held(R) {
+  const { browser } = R;
+  for (const width of [1440, 390]) {
+    const where = `さがす：補助金を読み込めない/${width}`;
+    console.log(`\n== ${where} ==`);
+    const context = await browser.newContext({ viewport: { width, height: 844 }, locale: 'ja-JP' });
+    await context.route('**/*', route => (route.request().url().startsWith(BASE) && !/jgrants[^/]*\.json/.test(route.request().url()) ? route.continue() : route.abort()));
+    const page = await context.newPage();
+    for (const [word, end] of [
+      ['介護', '件。'],
+      ['防衛', 'ありませんでした。']
+    ]) {
+      await page.goto(BASE + '#search/q=' + encodeURIComponent(word) + '&k=programs');
+      const want = `人が確かめた制度のうち、「${word}」に合うものは、`;
+      const read = () => page.evaluate(() => (document.querySelector('.sx-band .k-ans')?.textContent ?? '').replace(/[\s\u200b]+/g, ''));
+      await page.waitForFunction(w => (document.querySelector('.sx-band .k-ans')?.textContent ?? '').replace(/[\s\u200b]+/g, '').startsWith(w), want, { timeout: 15000 }).catch(() => undefined);
+      const got = await read();
+      check(where, `「${word}」：人が確かめた制度のうち、と言う（「${word}に合う人」とは読ませない）`, got.startsWith(want) && got.endsWith(end), got);
+    }
+    await context.close();
+  }
+}
+
+module.exports = { back, calls, stages, marks, ime, held };

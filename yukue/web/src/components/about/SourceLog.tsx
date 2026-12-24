@@ -10,6 +10,7 @@ import { useUi } from '../../state/context.ts';
 import type { SourceStatus } from '../../types.ts';
 import { NewTab } from '../Bits.tsx';
 import { KeepDates } from '../KeepDates.tsx';
+import { LOG_LABEL } from './words.ts';
 
 export const LOG_ID = 'about-log';
 const count = (n: number): string => n.toLocaleString('ja-JP');
@@ -84,7 +85,7 @@ function SourceRow({ s, listed, more, routine }: LogRow) {
           sourceName(s)
         )}
       </th>
-      {cell('取り方', FETCH_KIND[s.kind])}
+      {cell('集め方', FETCH_KIND[s.kind])}
       {cell('結果', <Result s={s} state={state} />)}
       {cell(
         '掲載中',
@@ -112,11 +113,11 @@ function SourceRow({ s, listed, more, routine }: LogRow) {
 export function SourceLog({ rows, n }: { rows: readonly LogRow[]; n: number }) {
   return (
     <details className="k-det ab-log" id={LOG_ID}>
-      <summary>{`情報源ごとの記録を見る（${count(n)}）`}</summary>
+      <summary>{`${LOG_LABEL}（${count(n)}）`}</summary>
       <table className="ab-tbl">
         <thead>
           <tr>
-            {['情報源', '取り方', '結果', '掲載中', '直近の確認'].map(h => (
+            {['情報源', '集め方', '結果', '掲載中', '直近の確認'].map(h => (
               <th key={h} scope="col">
                 {h}
               </th>

@@ -10,9 +10,10 @@ import { paramsArg, routeHref } from '../../state/route.ts';
 import { dayText, parseYmd } from '../dates.ts';
 import { dueView, type DueView } from '../due.ts';
 import { phrases } from '../phrase.ts';
+import { foldText } from '../text.ts';
 import { cutText, callState, type CallState } from '../updates.ts';
 import { yenParts, type YenParts } from '../yen.ts';
-import { markQuery, orderKinds, quoteText, type MarkQuery, type Query, type SearchResults } from './engine.ts';
+import { markQuery, orderKinds, quoteText, trimLongVowel, type MarkQuery, type Query, type SearchResults } from './engine.ts';
 import { KIND_NAMES, SEARCH_KINDS, type SearchHit, type SearchKind, type Strength } from './types.ts';
 
 /** 種類ごとのデータの状態。ready：さがせる／loading：読み込み中／failed：読み込めなかった */
@@ -135,9 +136,12 @@ const n = (x: number): string => x.toLocaleString('ja-JP');
 /** 定例の発表の呼び名 */
 export const NOISE_NAME = '定例の発表（人事・入札・会見など）';
 
+/** 見つかったのが、出していない定例の発表だけのときの文（画面にも、読み上げにも） */
+export const onlyNoiseSay = (hidden: number): string => `見つかったのは、${NOISE_NAME}${n(hidden)}件だけです。いまは出していません。`;
+
 /**
  * 打ち終わったあとに読み上げる文（まわりに知らせる領域に入れる）。画面の見出しと同じことを言う。
- * 例：「医療：6種類で 893件見つかりました。国のデータ・資料は読み込み中です。」
+ * 例：「医療：6種類で 893件見つかりました。国のデータの目録は読み込み中です。」
  *   ・絞り込んだ種類が読み込み中・読み込めなかったなら、それだけを言う（さがしていないので「見つからない」とは言わない）
  *   ・何も当たらず、まだ読み込み中の種類（受付中の補助金も）があれば「いまのところ見つかっていません」
  *   ・何も当たらず、読み込めなかった種類があれば「読み込めた種類には見つかりませんでした」（読めなかったものを「無い」とは言わない）
@@ -160,7 +164,7 @@ export function announce(q: Query, list: readonly KindTally[], filter: SearchKin
     head = filter ? `${q.text}：${KIND_NAMES[filter]}で ${n(total)}件見つかりました。` : `${q.text}：${hitKinds}種類で ${n(total)}件見つかりました。`;
     if (noise) head += `ほかに、${NOISE_NAME}が ${n(noise)}件あります。`;
   } else if (noise) {
-    head = `${q.text}：当たったのは、${NOISE_NAME} ${n(noise)}件だけです。いまは出していません。`;
+    head = `${q.text}：${onlyNoiseSay(noise)}`;
   } else if (loading.length || part === 'loading') {
     head = `${q.text}：いまのところ見つかっていません。`;
   } else if (failed.length || part === 'failed') {
@@ -174,8 +178,24 @@ export function announce(q: Query, list: readonly KindTally[], filter: SearchKin
   return `${head}${waits.length ? `${waits.join('、')}は読み込み中です。` : ''}${fails.length ? `${fails.join('、')}は読み込めませんでした。` : ''}`;
 }
 
+/** ためすことばの数の上限 */
+const HELP_WORDS = 4;
+
+/**
+ * ことばを減らしてためすときの、1語ずつのことば。同じことばは1つに（「モニター モニタ」「介護 カイゴ」のように、
+ * さがすときに同じ字になるもの。押しても同じ結果になる札を、2つ並べない）。1つしか残らなければ、減らしようがないので空
+ */
+function helpWords(text: string): string[] {
+  const byTerm = new Map<string, string>();
+  for (const w of text.split(/[\s　]+/).filter(Boolean)) {
+    const key = trimLongVowel(foldText(w));
+    if (key && !byTerm.has(key)) byTerm.set(key, w);
+  }
+  return byTerm.size > 1 ? [...byTerm.values()].slice(0, HELP_WORDS) : [];
+}
+
 export interface NoHitHelp {
-  /** ことばを減らしてためすときの、1語ずつのことば（2語以上のときだけ） */
+  /** ことばを減らしてためすときの、1語ずつのことば（ちがうことばが2語以上のときだけ） */
   words: string[];
   /** 読めなかったので、さがせなかった種類 */
   skipped: SearchKind[];
@@ -189,7 +209,7 @@ export interface NoHitHelp {
 export function noHitHelp(q: Query, states: KindStates, grants: PartState = null): NoHitHelp {
   const part = grants && states.programs === 'ready' ? { part: grants } : {};
   return {
-    words: q.terms.length > 1 ? q.text.split(/[\s　]+/).filter(Boolean).slice(0, 4) : [],
+    words: helpWords(q.text),
     skipped: SEARCH_KINDS.filter(k => states[k] === 'failed'),
     loading: SEARCH_KINDS.filter(k => states[k] === 'loading'),
     ...part
@@ -212,6 +232,8 @@ export const BAND_QUOTE_MAX = 12;
  *   ・大きな数にするのは、1件からの件数だけ（0は、ことばで言う）
  *   ・読み込み中・読み込めなかったものがあるあいだは、その数を「すべて」とも、0を「無い」とも言わない。何がまだかは、支える文で言う
  *   ・見ている種類が0件でも、ほかの種類に当たりがあれば、その数を添える。どの種類にも無ければ、そう言う
+ *   ・受付中の補助金をまださがせていない「制度・補助金」は、人が確かめた制度のうちの数だと、はじめに言う
+ *     （「「介護」に合う人が確かめた制度」とは書かない。「介護に合う人」が確かめた、と読めてしまう）
  */
 export function bandSay(text: string, list: readonly KindTally[], filter: SearchKind | null = null, hidden = 0): BandSay {
   const long = [...text].length > BAND_QUOTE_MAX;
@@ -227,7 +249,7 @@ export function bandSay(text: string, list: readonly KindTally[], filter: Search
   const fails = [...failed.map(k => KIND_NAMES[k]), ...(part === 'failed' ? [PART_NAME] : [])];
   const rest = `${waits.length ? `${waits.join('、')}は、読み込み中です。` : ''}${fails.length ? `${fails.join('、')}は、読み込めませんでした。` : ''}`;
   if (rest) sup.push(rest);
-  const topic = `${about}合う${filter ? (part ? PART_DONE : KIND_NAMES[filter]) : 'もの'}は、`;
+  const topic = filter && part ? `${PART_DONE}のうち、${about}合うものは、` : `${about}合う${filter ? KIND_NAMES[filter] : 'もの'}は、`;
   const total = totalOf(counted);
   if (total) return { lead: `${topic}${waits.length ? SO_FAR : fails.length && !filter ? '読み込めた種類に' : ''}`, n: total, sup };
   if (hidden && (!filter || filter === 'updates')) return { lead: `${about}合うものは、定例の発表だけです。`, sup };
@@ -396,11 +418,12 @@ export interface GroupNote {
 const YEN_LINE = '下の線は、いちばん多い行とくらべた長さです。';
 const DAY_LINE = '下の線は、締切までの日数です（右はしで30日）。';
 
-/** 種類ごとのひとこと。budget は「令和8年度の当初予算」。lined は、締切までの日数の線がある行が出ているか */
-export function groupNote(kind: SearchKind, budget: string, lined: boolean): GroupNote | null {
+/** 種類ごとのひとこと。budget は「令和8年度の当初予算」。lined は、締切までの日数の線がある行が出ているか。rows は出ている行の数（1行だけなら、「いちばん多い行とくらべた」とは言わない） */
+export function groupNote(kind: SearchKind, budget: string, lined: boolean, rows = 2): GroupNote | null {
+  const yenSay = rows > 1 ? YEN_LINE : '';
   switch (kind) {
     case 'budget':
-      return { note: `${budget}の金額です。`, line: YEN_LINE, more: '' };
+      return { note: `${budget}の金額です。`, line: yenSay, more: '' };
     case 'programs':
       return {
         note: '',
@@ -410,15 +433,15 @@ export function groupNote(kind: SearchKind, budget: string, lined: boolean): Gro
     case 'projects':
       return {
         note: '金額は、今年度の当初予算（一般会計と特別会計の合計）です。',
-        line: YEN_LINE,
+        line: yenSay,
         more:
           '当初予算の無い事業（補正予算などで手当てされる事業など）は「当初予算なし」と出します。予算の項目（財務省の資料。一般会計だけ）とは数え方がちがい、事業の金額を足しても、予算の項目の金額と一致するとは限りません。'
       };
     case 'payees':
       return {
         note: '支出額は、レビューシートに書かれた額の合計です。',
-        line: YEN_LINE,
-        more: '事業の中で支出が何段階にもなるとき、同じお金を二重に数えていることがあります。「支出の記載」は、シートの支出先の表に出てくる回数です。'
+        line: yenSay,
+        more: '事業の中で支出が何段階にもなるとき、同じお金を二重に数えていることがあります。「シートに ○回」は、シートの支出先の表に名前が出てくる回数です。'
       };
     case 'datasets':
       return { note: '目録の題・機関・形式からさがします。中身は、開いた先のページで見られます。', line: '', more: '' };

@@ -1,6 +1,6 @@
 /**
  * 1つの事業（#project/予算事業ID）：行政事業レビューシートの中身を、数字と線で先に見せる。
- * 上から：帯（いまいる場所・名前・いちばん大事な数）、お金のゆくえ（予算 → 使ったお金 → 支払った先）、
+ * 上から：帯（いまいる場所・名前・いちばん大事な数）、お金のゆくえ（予算 → 使ったお金 → 支出先）、
  * 支出先（法人ごとにまとめ、府省から直接とその先を分ける）、予算と執行の推移、目的と概要、公式のシートへのリンク。
  * シートの数字が合わない年度（使ったお金が使えたお金より多く書かれている。執行率100%超）は、執行率を事実として出さず、
  * 「合わない」と書いて公式のシートへのリンクを添える。その年度の使ったお金からは、割合を出さない。
@@ -32,9 +32,9 @@ interface PageData {
 }
 
 async function loadPage(id: string | null): Promise<PageData> {
+  // 事業を先に読む：くわしいファイルと版が合わなければ、一覧も読み直される（loadRsProject）ので、そのあとの一覧を使う
+  const project = id ? await loadRsProject(id) : null;
   const index = await loadRsIndex();
-  if (!id) return { index, project: null, lite: null };
-  const project = await loadRsProject(id);
   return { index, project, lite: index.projects.find(p => p.id === id) ?? null };
 }
 
@@ -110,7 +110,7 @@ function ProjectPage({ data, project: p }: { data: PageData; project: RsProject 
         <div className="k-acts pj-links">
           {sheet && (
             <Out className="btn btn-ghost" href={sheet}>
-              公式のレビューシート
+              公式のシート
             </Out>
           )}
           {isHttps(p.url) && (

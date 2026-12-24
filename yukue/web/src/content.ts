@@ -184,8 +184,8 @@ export const PREFS: readonly string[] =
 /** 一覧を少しずつ出すときの1回ぶんの件数 */
 export const PAGE_SIZE = 60;
 
-/** 収集の取り方の呼び名（ふつうのことばで。rss は新着の配信、api は府省などが用意した、機械が読むための窓口） */
-export const FETCH_KIND: Record<SourceStatus['kind'], string> = { rss: '新着の配信', api: 'データの窓口', html: 'ページの巡回', file: 'ファイルの取り込み' };
+/** 集め方の呼び名（ふつうのことばで。rss は新着の配信、api は府省などが用意した、機械が読むための口。「窓口」は相談の窓口とまぎれるので使わない） */
+export const FETCH_KIND: Record<SourceStatus['kind'], string> = { rss: '新着の配信', api: 'データの提供口', html: 'ページを見に行く', file: 'ファイルの取り込み' };
 
 /** 「このサイトについて」：提出は本人が行う理由 */
 export const LAW_NOTE =
@@ -198,7 +198,7 @@ export const LAW_LINKS: readonly SourceLink[] = [
 ];
 
 /**
- * 「AIに聞く」の質問などを、AIの提供元（Anthropic 社）に送ることについて参照した資料。
+ * 「AIに聞く」の質問などを、AIの会社（Anthropic）に送ることについて参照した資料。
  * 「このサイトについて」の「設定とプライバシー」の、AIに送ることの項目の下に出す（申請を本人が行う理由の資料とは分ける）
  */
 export const PRIVACY_LINKS: readonly SourceLink[] = [

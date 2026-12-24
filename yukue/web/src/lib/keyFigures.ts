@@ -14,7 +14,7 @@ export interface KeyFigure {
   /** 数字の名前（「令和8年度の当初予算」） */
   label: string;
   yen: number;
-  /** 数字に添えることば（「執行率 92.3%」「今年度より +5.6%」） */
+  /** 数字に添えることば（「使えたお金の92.3%（執行率）」「今年度より +5.6%」） */
   notes: string[];
   /** シートの数字が合わない（執行率は数で出さず、notes でそう言う） */
   doubt: boolean;
@@ -45,7 +45,7 @@ export function keyFigures(rows: readonly YearRow[], sheetYear: number, lite: Pi
   const spent = latestSpent(rows);
   if (spent?.spent != null) {
     const doubt = rateOver(spent.rate);
-    const note = doubt ? 'シートの数字が合いません' : spent.rate != null ? `執行率 ${fmtRate(spent.rate)}` : '執行率の記載なし';
+    const note = doubt ? 'シートの数字が合いません' : spent.rate != null ? `使えたお金の${fmtRate(spent.rate)}（執行率）` : '執行率の記載なし';
     out.push({ key: 'spent', label: `${fyLabel(spent.year)}に使ったお金`, yen: spent.spent, notes: [note], doubt });
   }
   const request = requestFigure(rows, sheetYear);

@@ -27,7 +27,7 @@ export function Years({ rows, sheetYear, sheet }: { rows: YearRow[]; sheetYear: 
       id="pjYear"
       headId="pjYearH"
       title="予算と執行の推移"
-      note={max > 0 && `線の右はしは ${fmtYen(max)}`}
+      note={max > 0 && `線の右はしは ${fmtYen(max)}です。`}
       side={
         doubt.length > 0 && (
           <ul className="pj-legend">

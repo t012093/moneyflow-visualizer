@@ -3,7 +3,7 @@
  *
  * 道具の一覧は、サーバーの道具の定義から書き出した yukue/server/connector-tools.json をそのまま読む
  * （サーバーのテストが、定義と食いちがっていないかを確かめている）。
- * 公開しているコネクターの場所は、ビルドのときの VITE_YUKUE_MCP_URL。入れていなければ、公開していないものとして扱う。
+ * 公開しているコネクターのURLは、ビルドのときの VITE_YUKUE_MCP_URL。入れていなければ、公開していないものとして扱う。
  * 手元で動かす手順は yukue/docs/server.md の「Claude から使う」と同じ。
  */
 import file from '../../../server/connector-tools.json';
@@ -24,7 +24,7 @@ export const CONNECTOR_NAME: string = file.server;
 export const CONNECTOR_TOOLS: readonly ConnectorTool[] = file.tools;
 
 /**
- * 公開しているコネクターの場所。https の URL だけを受け付ける（手元で試すときの localhost だけは http でもよい）。
+ * 公開しているコネクターのURL。https の URL だけを受け付ける（手元で試すときの localhost だけは http でもよい）。
  * 入れていない・URL として読めないときは null。
  */
 export function mcpUrl(raw: string | undefined = import.meta.env.VITE_YUKUE_MCP_URL as string | undefined): string | null {

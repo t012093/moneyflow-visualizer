@@ -59,7 +59,7 @@ export function useSearchData(hasWords: boolean): SearchData {
     }),
     [small, files.index, files.payees, files.catalog]
   );
-  // 追える案件と、制度と補助金のうちの受付中の補助金は、起動のあとに届くファイル（data/load.ts）。届くまで・読めなかったときは、
+  // 法案と予算の案件と、制度と補助金のうちの受付中の補助金は、起動のあとに届くファイル（data/load.ts）。届くまで・読めなかったときは、
   // 0件とも「見つからない」とも言わず、読み込み中・読み込めなかったと言う（届けば、model が変わって中身が入る）
   const states: KindStates = {
     ...ALL_READY,

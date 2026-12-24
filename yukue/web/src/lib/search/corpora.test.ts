@@ -114,7 +114,7 @@ describe('結果の形（種類ごと）', () => {
     expect(hit.dateRole).toBeUndefined();
   });
 
-  it('追える案件：金額を説明に、いまの段階を段階の印（stage）に、種類の印。行き先は #watch/<ID>', () => {
+  it('法案と予算の案件：金額を説明に、いまの段階を段階の印（stage）に、種類の印。行き先は #watch/<ID>', () => {
     const hit = first(mattersCorpus(matters), '令和9年度予算');
     expectUniform(hit);
     expect(hit).toMatchObject({
@@ -130,7 +130,7 @@ describe('結果の形（種類ごと）', () => {
     expect(first(mattersCorpus(matters), '医療法').href).toBe('#watch/gian%3A217%3A1');
   });
 
-  it('追える案件：いまの段階が意見募集・公募なら、段階の名前を「いま：」と書かず、その段階の動きの締切で、きょうの状態を言う', () => {
+  it('法案と予算の案件：いまの段階が意見募集・公募なら、段階の名前を「いま：」と書かず、その段階の動きの締切で、きょうの状態を言う', () => {
     const stage = { steps: ['検討', '意見募集', '決定', '開始'], index: 1, label: '意見募集' };
     const u = update({ id: 'pc:9', title: '省令の改正案への意見募集', type: 'system', stage, deadline: '2026-12-19' });
     const m = matter({ id: 'pc:9', title: '省令の改正', steps: ['検討', '意見募集', '決定', '開始'], cur: 1, updateIds: ['pc:9'] });
@@ -155,7 +155,7 @@ describe('結果の形（種類ごと）', () => {
     expect([h.context, h.stage]).toEqual(['', { n: 5, reached: 2, at: 2, word: '審議' }]);
   });
 
-  it('追える案件：公募の段階の動きと同じ公募の、人が確かめた制度（lib/callProgram.ts）も call に持つ。政策の動きの行・ウォッチの案件の札と同じことば', () => {
+  it('法案と予算の案件：公募の段階の動きと同じ公募の、人が確かめた制度（lib/callProgram.ts）も call に持つ。政策の動きの行・ウォッチの案件の札と同じことば', () => {
     const stage = { steps: ['予告', '公募中', '審査', '採択'], index: 1, label: '公募中' };
     const prog = program({ id: 'jizoku-p', status: 'open', deadline: '2026-12-15', cutoffs: [{ date: '2026-12-04', what: '事業支援計画書（様式4）の発行依頼' }] });
     const u = update({ id: 'curated:jizoku', title: '持続化補助金（創業型）第4回の公募', type: 'grant', stage, deadline: '2026-12-15' });
@@ -195,7 +195,7 @@ describe('結果の形（種類ごと）', () => {
     expect(first(c, '300万円').excerpt).toBe('金額：上限 300万円');
   });
 
-  it('追える案件：題と文を、AIが書いた動き（同じID）から写した案件には ai の印', () => {
+  it('法案と予算の案件：題と文を、AIが書いた動き（同じID）から写した案件には ai の印', () => {
     const u = update({ id: 'gian:1', title: 'AIの題', enriched: 'ai' });
     const hit = first(mattersCorpus([matter({ id: 'gian:1', title: 'AIの題' })], new Map([[u.id, u]])), 'AIの題');
     expectUniform(hit);
@@ -203,7 +203,7 @@ describe('結果の形（種類ごと）', () => {
     expect(first(mattersCorpus([matter({ id: 'gian:2', title: '人の題' })], new Map([[u.id, u]])), '人の題').ai).toBeUndefined();
   });
 
-  it('追える案件：いまの段階の番号がはみ出していても、段階の中に収める。段階が無ければ段階の印を出さない', () => {
+  it('法案と予算の案件：いまの段階の番号がはみ出していても、段階の中に収める。段階が無ければ段階の印を出さない', () => {
     expect(first(mattersCorpus([matter({ id: 'a', title: '医療A', cur: 9 })]), '医療A').stage).toEqual({ n: 5, reached: 4, at: 4, word: '施行' });
     expect(first(mattersCorpus([matter({ id: 'b', title: '医療B', cur: -3 })]), '医療B').stage).toEqual({ n: 5, reached: 0, at: 0, word: '閣議決定' });
     const none = first(mattersCorpus([matter({ id: 'c', title: '医療C', steps: [] })]), '医療C');
@@ -212,7 +212,7 @@ describe('結果の形（種類ごと）', () => {
     expect(none.context).toBe('');
   });
 
-  it('追える案件：着いた段階より先の段階に出来事があれば、そこを進めている段階として印に出す（ウォッチの段階の線と同じことば）', () => {
+  it('法案と予算の案件：着いた段階より先の段階に出来事があれば、そこを進めている段階として印に出す（ウォッチの段階の線と同じことば）', () => {
     const u = update({ id: 'r9', title: '令和9年度予算', type: 'budget', stage: { steps: ['概算要求', '政府案', '国会審議', '成立'], index: 1, label: '政府案を編成中' } });
     const ev = [
       { date: '2026-08-29', at: 0, text: '概算要求' },
@@ -230,7 +230,7 @@ describe('結果の形（種類ごと）', () => {
     expect(first(updatesCorpus([u]), '令和9年度').stage).toEqual({ n: 4, reached: 1, at: 1, word: '政府案を編成中' });
   });
 
-  it('追える案件：審議が止まった案件の段階の印は、止まった形（stopped）。同じ法案の政策の動きの行と同じ形とことば', () => {
+  it('法案と予算の案件：審議が止まった案件の段階の印は、止まった形（stopped）。同じ法案の政策の動きの行と同じ形とことば', () => {
     const MEMBER_TAX = ['国会審議', '成立', '施行'];
     const u = update({ id: 'gian:san-222-2', title: '消費税の税率の法律案', type: 'tax', date: '2026-12-14', stage: { steps: MEMBER_TAX, index: 0, label: '議決不要' } });
     const events = [
@@ -299,7 +299,7 @@ describe('結果の形（種類ごと）', () => {
     expect(words).toEqual(['政令を決定', '政令を決定']);
   });
 
-  it('成立のあとに閣議で公布を決めた法律：追える案件の行の日付は、成立の日（閣議の日ではない）。政策の動きの行と同じ日で、並びもその日', () => {
+  it('成立のあとに閣議で公布を決めた法律：法案と予算の案件の行の日付は、成立の日（閣議の日ではない）。政策の動きの行と同じ日で、並びもその日', () => {
     // 閣法 第222回国会 11 の形（2026-12-17 の保存データ）：12月2日に成立、12月4日の閣議で公布を決定。案件の updatedAt は閣議の日
     const LAW = ['検討', '閣議決定', '国会審議', '成立', '公布', '施行'];
     const u = update({ id: 'gian:kaku-222-11', title: '指定水路の利用の合理化に関する法律', type: 'law', date: '2026-12-02', stage: { steps: LAW, index: 3, label: '成立' } });
@@ -320,7 +320,7 @@ describe('結果の形（種類ごと）', () => {
     expect(searchCorpus(mattersCorpus([m, other], new Map([[u.id, u]])), parseQuery('指定水路'), 5).hits.map(h => h.id)).toEqual(['gian:x', u.id]);
   });
 
-  it('追える案件の行き先：どの案件も、ウォッチの画面（#watch/<ID>）。公式のページは出典になる', () => {
+  it('法案と予算の案件の行き先：どの案件も、ウォッチの画面（#watch/<ID>）。公式のページは出典になる', () => {
     const top = matter({ id: 'm:top', title: '医療T', top: true, updateIds: ['u1'] });
     expect(matterHref(top)).toEqual({ href: '#watch/m%3Atop', external: false });
     // 最後の段階まで進んだ案件も、ウォッチしていない案件も、同じ所で開く
@@ -539,10 +539,10 @@ describe('結果の形（種類ごと）', () => {
     expect(first(c, '002306')).toMatchObject({ title: '医療提供体制推進事業費補助金', exact: true });
   });
 
-  it('支出先：法人番号と支出の記載の件数を説明に、支出額を右に。行き先は #payee/<法人番号>', () => {
+  it('支出先：法人番号と、シートに載った回数を説明に、支出額を右に。行き先は #payee/<法人番号>', () => {
     const hit = first(payeesCorpus(rsPayees), '全国健康保険協会');
     expectUniform(hit);
-    expect(hit).toMatchObject({ kind: 'payees', id: '7010005013337', context: '法人番号 7010005013337 ・ 支出の記載 13件', yen: 13_503_774_906_169, href: '#payee/7010005013337' });
+    expect(hit).toMatchObject({ kind: 'payees', id: '7010005013337', context: '法人番号 7010005013337 ・ シートに 13回', yen: 13_503_774_906_169, href: '#payee/7010005013337' });
     expect(hit.noYen).toBeUndefined();
   });
 

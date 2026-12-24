@@ -183,7 +183,7 @@ describe('収集の記録のまとめ（ホームの一行と、このサイト�
       ['datasets', 2, 0, '2026-12-02T20:33:08.090Z']
     ]);
     // 8日前に集めた動きと、きょう集めた事業を、それぞれの日で書く（どちらかの日で全体を言わない）
-    expect(c.groups.map(g => groupLine(g, TODAY))).toEqual(['11月25日（水）7:38（8日前） ・ 3の情報源（1つは取れませんでした）', '12月3日（木）5:33（きょう） ・ 2の情報源']);
+    expect(c.groups.map(g => groupLine(g, TODAY))).toEqual(['11月25日（水）7:38（8日前） ・ 3の情報源（1つは集められませんでした）', '12月3日（木）5:33（きょう） ・ 2の情報源']);
   });
 
   it('読めない記録は数に入れず、読めなかったと言う（0とは言わない）。読み込み中は数を決めない', () => {
@@ -284,7 +284,7 @@ describe('読めなかったデータの、ふつうの名前', () => {
 
   it('読めなかったことを、ファイルの名前も応答の番号も出さずに言う', () => {
     expect(missingText({ path: files.run ?? '' })).toBe('収集の記録（読み込めませんでした）');
-    expect(missingText({ path: files.briefing ?? '' })).toBe('動きのまとめ（読み込めませんでした）');
+    expect(missingText({ path: files.briefing ?? '' })).toBe('新しい動き（読み込めませんでした）');
     for (const path of Object.values(files)) expect(missingText({ path })).not.toMatch(/\d{3}|\.json/);
   });
 });

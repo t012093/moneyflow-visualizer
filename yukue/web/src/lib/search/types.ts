@@ -15,12 +15,12 @@ export const isSearchKind = (v: string | null | undefined): v is SearchKind => !
 /** 種類の呼び名（まとまりの見出し・絞り込みの丸いボタン） */
 export const KIND_NAMES: Record<SearchKind, string> = {
   updates: '政策の動き',
-  matters: '追える案件',
+  matters: '法案と予算の案件',
   programs: '制度・補助金',
   budget: '予算の項目',
   projects: '事業',
   payees: '支出先',
-  datasets: '国のデータ・資料'
+  datasets: '国のデータの目録'
 };
 
 /** 題の下の、はじめのことば（動きの種類、制度の受付の状態など） */
@@ -63,18 +63,18 @@ export interface SearchHit {
   /** 行の印（なければ出さない） */
   badge?: HitBadge;
   /**
-   * 段階（追える案件と、段階のある政策の動き）：段階の数、着いた段階、いま立っているところ、いまの段階のことば
+   * 段階（法案と予算の案件と、段階のある政策の動き）：段階の数、着いた段階、いま立っているところ、いまの段階のことば
    * （lib/updates.ts の matterStage・updateStage。行の印は components/UpdateBits.tsx の StageMark）。段階の無いものには無い
    */
   stage?: RowStage;
   /**
-   * 政策の動きのうち、公募・意見募集の段階にあるものの、段階と締切（追える案件は、いまの段階が公募・意見募集のとき、その段階の動きのもの）。
+   * 政策の動きのうち、公募・意見募集の段階にあるものの、段階と締切（法案と予算の案件は、いまの段階が公募・意見募集のとき、その段階の動きのもの）。
    * きょう受け付けているか・終わったかは、画面が描くときに、きょうの日付で決める
    * （lib/search/view.ts の hitContext。結果の形はデータを読んだときに1回だけ作るので）。
    * prog は、政策の動きの公募と同じ公募の、人が確かめた制度（lib/callProgram.ts。締切より前の手順の期限を、日付で言い足す）
    */
   call?: { stage: Stage; deadline?: string; prog?: CallProgram };
-  /** 題をAIが書いた政策の動き、またはその動きから題を写した追える案件（題に「AI要約」の札を付ける） */
+  /** 題をAIが書いた政策の動き、またはその動きから題を写した法案と予算の案件（題に「AI要約」の札を付ける） */
   ai?: boolean;
   /** 題は発表元のままで、要約と「何が変わる」などだけをAIが書いたもの（題には付けず、その文を抜き出したときに、文のあとに札：view.ts の aiExcerpt） */
   aiText?: boolean;

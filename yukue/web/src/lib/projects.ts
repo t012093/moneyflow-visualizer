@@ -13,7 +13,8 @@ import { entryValueOf, withEntryValue } from './entryState.ts';
 import { fmtCho } from './format.ts';
 import { rateOver } from './project.ts';
 import { placeOf } from './scrollMemory.ts';
-import { foldText, hasAllTerms, tidyText } from './text.ts';
+import { foldField, hasAllWords, isCodeOf, type Query } from './search/engine.ts';
+import { tidyText } from './text.ts';
 import { fmtRate, fmtYen } from './yen.ts';
 
 /* ---------- さがす条件 ⇔ URL ---------- */
@@ -35,7 +36,7 @@ export interface ProjectsQuery {
 export const SORTS: readonly (readonly [ProjectsSort, string])[] = [
   ['budget', '予算の大きい順'],
   ['rate', '前年度の執行率が低い順'],
-  ['request', '来年度の要求の増える額が大きい順']
+  ['request', '来年度の要求が多く増えた順']
 ];
 
 const isSort = (v: string): v is ProjectsSort => SORTS.some(([k]) => k === v);
@@ -70,31 +71,37 @@ export interface ProjectRow {
   p: RsProjectLite;
   /** 画面に出す名前（改行や全角の空白を1つの空白にしたもの） */
   name: string;
-  /** さがすための、そろえた文字列（ID と名前） */
+  /** さがすための、そろえた文字列（名前・府省・主要経費。「さがす」の事業と同じ欄：lib/search/corpora.ts の PROJECT_FIELDS） */
   folded: string;
 }
 
-/** 索引の事業を、さがしやすい形にする（1回だけ作って使い回す）。場所を空けるための空の項目は除く */
-export function projectRows(projects: readonly RsProjectLite[]): ProjectRow[] {
+/**
+ * 索引の事業を、さがしやすい形にする（1回だけ作って使い回す）。場所を空けるための空の項目は除く。
+ * ministries は、府省の id → 名前（ministryNames）
+ */
+export function projectRows(projects: readonly RsProjectLite[], ministries: ReadonlyMap<string, string> = new Map()): ProjectRow[] {
   const out: ProjectRow[] = [];
   for (const p of projects) {
     if (!p.id) continue;
     const name = tidyText(p.n);
-    out.push({ p, name, folded: `${p.id} ${foldText(name)}` });
+    out.push({ p, name, folded: foldField([name, ministries.get(p.m) ?? '', p.c]) });
   }
   return out;
 }
 
 export interface ProjectFilter {
-  /** queryTerms で分けた、さがすことば */
-  terms: readonly string[];
+  /** さがすことば（lib/search/engine.ts の parseQuery） */
+  q: Query;
   m: string;
   c: string;
 }
 
-/** 条件に合う事業。並びはそのまま */
+/**
+ * 条件に合う事業。並びはそのまま。ことばの決まりは「さがす」と同じ（engine.ts の hasAllWords と isCodeOf。予算事業IDは、
+ * ことばが6桁の数字1つのときだけくらべる）なので、「さがす」の件数と、そこから開いた一覧の件数は、いつも同じ
+ */
 export function filterProjects(rows: readonly ProjectRow[], f: ProjectFilter): ProjectRow[] {
-  return rows.filter(r => (!f.m || r.p.m === f.m) && (!f.c || r.p.c === f.c) && hasAllTerms(r.folded, f.terms));
+  return rows.filter(r => (!f.m || r.p.m === f.m) && (!f.c || r.p.c === f.c) && (hasAllWords(r.folded, f.q) || isCodeOf(r.p.id, f.q)));
 }
 
 /** 来年度の要求が、今年度の当初予算からどれだけ変わるか。要求の記載がなければ null。当初予算が0なら割合は null */
@@ -175,8 +182,8 @@ export interface ProjectMarks {
   lowRate: number | null;
   /** 要求の増え方（％）。大きく増えていなければ null */
   growth: number | null;
-  /** 今年度の当初予算は0で、来年度の要求がある */
-  newRequest: boolean;
+  /** 今年度の当初予算は0で、来年度の要求がある。前から続く事業（補正予算でまかなう事業など）も多いので、「新しく要求」とは言わない */
+  requestOnly: boolean;
 }
 
 export function projectMarks(p: RsProjectLite): ProjectMarks {
@@ -185,7 +192,7 @@ export function projectMarks(p: RsProjectLite): ProjectMarks {
     specialOnly: p.g === 0 && p.b > 0,
     lowRate: p.r != null && p.r < LOW_RATE ? p.r : null,
     growth: ch?.pct != null && ch.pct >= GROWTH ? ch.pct : null,
-    newRequest: p.b === 0 && (p.q ?? 0) > 0
+    requestOnly: p.b === 0 && (p.q ?? 0) > 0
   };
 }
 
@@ -195,8 +202,8 @@ export function projectWords(p: RsProjectLite, sort: ProjectsSort): string[] {
   const out: string[] = [];
   if (m.specialOnly) out.push('特別会計のみ');
   if (sort !== 'rate' && m.lowRate != null) out.push(`執行率 ${fmtRate(m.lowRate)}`);
-  if (sort !== 'request' && m.growth != null) out.push(`要求 ${fmtChange(m.growth)}`);
-  if (sort !== 'request' && m.newRequest) out.push('来年度に新しく要求');
+  if (sort !== 'request' && m.growth != null) out.push(`来年度の要求 ${fmtChange(m.growth)}`);
+  if (sort !== 'request' && m.requestOnly) out.push('来年度に要求あり');
   return out;
 }
 
@@ -362,11 +369,12 @@ export function catsNote(names: readonly string[], sum: Pick<CatsSummary, 'gener
  * くらべられないとき（予算の資料の金額がない・事業がない）は、数え方がちがうことだけを言う。
  * 説明の欄のいちばんせまい枠（幅 320px の画面で約256px、11.5px の字）でも1行に入るように、21字まで
  */
-export function catsLine(sum: Pick<CatsSummary, 'general' | 'count'>, amount?: number | null): string {
+export function catsLine(sum: Pick<CatsSummary, 'general' | 'count' | 'budget'>, amount?: number | null): string {
   const yen = amount != null && Number.isFinite(amount) ? amount * 1e12 : null;
   const cmp = sum.count > 0 ? compareWithBudget(sum.general, yen) : null;
-  if (cmp === 'close') return '一般会計の分は、予算の資料とほぼ同じです。';
-  if (cmp === 'apart') return '一般会計の分は、予算の資料と合いません。';
+  // 特別会計の分もある区分では、全部を足すと合わないので、合うのは一般会計の分だと言う
+  if (cmp === 'close') return compareWithBudget(sum.budget, yen) === 'close' ? '足すと、上の予算額とほぼ同じです。' : '一般会計の分は、上の予算額とほぼ同じです。';
+  if (cmp === 'apart') return '足しても、上の予算額とは合いません。';
   return '予算の資料とは、数え方がちがいます。';
 }
 
@@ -384,6 +392,7 @@ export function specialNote(sum: Pick<CatsSummary, 'specialOnly' | 'partSpecial'
 export interface CorpRow {
   c: RsCorp;
   name: string;
+  /** さがすための、そろえた名前 */
   folded: string;
 }
 
@@ -392,18 +401,21 @@ export function corpRows(items: readonly RsCorp[]): CorpRow[] {
   return items
     .map(c => {
       const name = tidyText(c.n);
-      return { c, name, folded: `${c.id} ${foldText(name)}` };
+      return { c, name, folded: foldField(name) };
     })
     .sort((a, b) => b.c.a - a.c.a || (a.c.id < b.c.id ? -1 : 1));
 }
 
-/** 法人名か法人番号でさがす。ことばが無ければ、そのまま（金額の大きい順）。法人番号の途中のハイフンや空白は無視する */
-export function filterCorps(rows: readonly CorpRow[], terms: readonly string[]): CorpRow[] {
-  if (!terms.length) return [...rows];
-  const digits = terms.join('').replace(/[-‐－ー]/g, '');
-  const asNumber = /^\d{4,13}$/.test(digits) && terms.every(t => /^[\d‐－ー-]+$/.test(t));
-  return rows.filter(r => (asNumber && r.c.id.includes(digits)) || hasAllTerms(r.folded, terms));
+/**
+ * 法人名か法人番号でさがす。ことばが無ければ、そのまま（金額の大きい順）。決まりは「さがす」と同じ（engine.ts の hasAllWords と isCodeOf）：
+ * 法人番号は13桁の全部でくらべ（途中のハイフンや空白は無視する）、番号の一部には当てない
+ */
+export function filterCorps(rows: readonly CorpRow[], q: Query): CorpRow[] {
+  return rows.filter(r => hasAllWords(r.folded, q) || isCodeOf(r.c.id, q));
 }
+
+/** 法人番号の途中までに見える数字か（4〜12桁）。1件も無いときに、13桁すべてが要ることを言うため */
+export const partOfCorpNumber = (q: Query): boolean => /^\d{4,12}$/.test(q.whole.replace(/[\s\-ー]/g, ''));
 
 /* ---------- 年度の書き方 ---------- */
 

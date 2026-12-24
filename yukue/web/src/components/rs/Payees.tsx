@@ -1,7 +1,7 @@
 /** 1つの事業の支出先：府省から直接と、その先（再委託など）に分けて、法人ごとの行に。行のつづきに、契約の中身 */
 import { useId, useState } from 'react';
 import { fyLabel } from '../../lib/dates.ts';
-import { colorByKey, directTotal, exceedsSpent, groupPayees, methodsOf, payeeListKind, payeeScale, rateOver, type FlowBars, type PayeeGroup, type YearRow } from '../../lib/project.ts';
+import { colorByKey, directTotal, exceedsSpent, groupPayees, methodsOf, mixedNames, otherName, payeeLabel, payeeListKind, payeeScale, rateOver, type FlowBars, type PayeeGroup, type YearRow } from '../../lib/project.ts';
 import { barPct, count } from '../../lib/projects.ts';
 import { tidyText } from '../../lib/text.ts';
 import { fmtShare, fmtYen } from '../../lib/yen.ts';
@@ -33,10 +33,12 @@ export function Payees({ project: p, rows, bars, payeeYear, sheet }: PayeesProps
   const entries = p.payees.length;
   const n = direct.length + further.length;
   // 線の意味：その年度に使ったお金の全部とくらべるか、いちばん大きい支払いとくらべるか（目盛りは payeeScale と同じ）
-  const line = kind === 'names-only' || !(max > 0) ? '' : spent != null && spent >= max ? `線の右はしは、使ったお金の全部（${fmtYen(spent)}）です。` : '線は、いちばん大きい支払いとくらべた長さです。';
-  const head = kind === 'year' ? `${fyLabel(payeeYear)}・支出額の大きい順` : kind === 'no-exec' ? '支出額の大きい順' : '金額の記載なし';
+  const line = kind === 'names-only' || !(max > 0) ? '' : spent != null && spent >= max ? `線の右はしは、使ったお金の全部（${fmtYen(spent)}）です。` : n > 1 ? '線は、いちばん大きい支払いとくらべた長さです。' : '';
+  // 1つだけなら、順番は言わない
+  const order = n > 1 ? '支出額の大きい順' : '';
+  const head = kind === 'names-only' ? '金額の記載なし' : kind === 'year' ? `${fyLabel(payeeYear)}${order ? `・${order}` : 'の支出'}` : order;
   const joined = n < entries ? `シートの${entries}件の記載を、支出先ごとに1行にまとめています。` : '';
-  const note = !n ? null : joined || line ? `${head}。${joined}${line}` : head;
+  const note = !n ? null : joined || line ? `${head && `${head}。`}${joined}${line}` : head || null;
   const list = { colors: colorByKey(bars), spent, base, max, amounts: kind !== 'names-only' };
   return (
     <Section id="pjPay" headId="pjPayH" title="支出先" n={n || undefined} note={note}>
@@ -47,7 +49,7 @@ export function Payees({ project: p, rows, bars, payeeYear, sheet }: PayeesProps
         <P className="k-text pj-lead">{`この事業には${fyLabel(payeeYear)}の使ったお金（執行額）の記録がないため、支出先の年度は書いていません。金額はシートの記載のままです。`}</P>
       )}
       {direct.length > 0 && <PayeeList title="府省から直接" groups={direct} {...list} />}
-      {further.length > 0 && <PayeeList title="その先（再委託など）" note="府省から受け取った先が、さらに支払った先です。府省から直接の金額と重なります。" groups={further} {...list} />}
+      {further.length > 0 && <PayeeList title="その先（再委託など）" note="府省から受け取った先が、さらに支払った相手です。府省から直接の金額と重なります。" groups={further} {...list} />}
       {more > 0 && (
         <p className="pj-more-note">
           <span>{`シートには、このほかに${count(more)}件の記載があります。`}</span>
@@ -114,11 +116,11 @@ function PayeeRow({ g, no, spent, base, max, amounts }: Omit<ListProps, 'colors'
               {g.name}
             </Go>
           ) : (
-            g.name
+            payeeLabel(g.name)
           )}
         </>
       }
-      sub={methodsOf(g).join(' ・ ')}
+      sub={[...methodsOf(g), mixedNames(g) ? 'ほかの名前の記載を含む' : ''].filter(Boolean).join(' ・ ')}
       mid={
         <>
           {over && <P className="k-state">この年度に使ったお金より大きい</P>}
@@ -140,7 +142,7 @@ function PayeeRow({ g, no, spent, base, max, amounts }: Omit<ListProps, 'colors'
       more={
         <>
           <MoreArea id={id} open={open}>
-            <Contracts rows={g.rows} amounts={amounts} />
+            <Contracts rows={g.rows} name={g.name} amounts={amounts} />
           </MoreArea>
           {has && <Bar className="pj-line" parts={[{ pct: barPct(g.amount, max), color: no != null ? payeeColor(no) : 'var(--bar)' }]} />}
         </>
@@ -149,17 +151,19 @@ function PayeeRow({ g, no, spent, base, max, amounts }: Omit<ListProps, 'colors'
   );
 }
 
-/** 契約の中身：何のために（無ければ役割）、契約の方式、金額 */
-function Contracts({ rows, amounts }: { rows: readonly RsPayee[]; amounts: boolean }) {
+/** 契約の中身：何のために（無ければ役割）、契約の方式、金額。シートの名前が、行の名前（name）とちがう記載には、その名前を頭に */
+function Contracts({ rows, name, amounts }: { rows: readonly RsPayee[]; name: string; amounts: boolean }) {
   return (
     <ul className="pj-ct">
       {rows.map((r, i) => {
         const what = tidyText(r.what ?? '');
         const role = tidyText(r.role ?? '');
         // 役割は、概要と同じ文なら、くり返さない
+        const other = otherName(r, name);
         const facts = [r.method, r.n > 1 ? `${count(r.n)}件の契約をまとめた記載` : '', what && role && role !== what ? `役割：${role}` : ''].filter(Boolean);
         return (
           <li key={i}>
+            {other && <P className="pj-ct-o">{`シートの名前：${other}`}</P>}
             <P className="pj-ct-w">{what || role || '契約の概要の記載なし'}</P>
             {facts.length > 0 && <P className="pj-ct-m">{facts.join(' ・ ')}</P>}
             <p className="pj-ct-v">{amounts && r.amount > 0 ? <Yen yen={r.amount} /> : '金額の記載なし'}</p>
