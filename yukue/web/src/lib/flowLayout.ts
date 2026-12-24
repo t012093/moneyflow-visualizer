@@ -25,7 +25,7 @@
  * 列のはしの項目は、外側があいていれば 44px になるまで広げる。44px に足りない項目は、すきまの向こうのとなりが 44px 以上を保てるぶんだけ、
  * すきまを多くもらう（44px まで）
  */
-import { textWidth } from './format.ts';
+import { sharePct, textWidth } from './format.ts';
 import type { FlowLink, FlowModel, FlowNode } from './flowModel.ts';
 
 export interface LayoutOptions {
@@ -203,8 +203,7 @@ export function ribbonPath(xa: number, ya: number, xb: number, yb: number, th: n
   return `M${f(xa)},${f(y0)}C${f(mx)},${f(y0)} ${f(mx)},${f(y1)} ${f(xb)},${f(y1)}L${f(xb)},${f(y1 + t)}C${f(mx)},${f(y1 + t)} ${f(mx)},${f(y0 + t)} ${f(xa)},${f(y0 + t)}Z`;
 }
 
-/** 割合（0〜1）を「35.6%」の形に */
-export const sharePct = (share: number): string => (Number.isFinite(share) ? (share * 100).toFixed(1) : '0.0') + '%';
+export { sharePct };
 
 /** 行のはじめに来てはいけない文字（閉じかっこ・句読点・のばす音・小さい仮名） */
 const NO_START = new Set([...'）)」』】〕、。，．,.・ー〜：:%ぁぃぅぇぉっゃゅょゎァィゥェォッャュョヮヵヶ']);

@@ -4,7 +4,7 @@
  */
 import { clamp, countLines, f2, guessWidth, lineUnit, minRadius, offsets, sCurve, shades, shortAmount, strand, strokes, sum } from './lines.ts';
 import type { AmountOf, Counted, Cubic, FlowItem, Measure, Stroke } from './lines.ts';
-import { bendHeight, bendPaths, peel, useShades } from './peel.ts';
+import { bendHeight, bendPaths, peel, shadesOfUse } from './peel.ts';
 import type { Branch } from './peel.ts';
 
 /** 図の横の大きさ */
@@ -100,7 +100,7 @@ export function riverNarrow(src: readonly FlowItem[], use: readonly FlowItem[], 
   const c = (M + right) / 2, c0 = Math.max(c + 56, 120), hb = BEND + HID, poolEnd = cy + POOL_N.ry + 2, by = poolEnd - HID;
   const P: Cubic = [[c0, by], [c0, by + hb * 0.2], [c, by + hb * 0.42], [c, by + hb]], lean = clamp((((right - M) / 2 + 3) / minRadius(P) - 0.6) / 0.35, 0, 1);
   const down = U.map((u, i): NarrowUse => {
-    const own = u.n ? (xs[i] ?? []) : [], sh = useShades(u.n, i), off = own.map(v => v - c);
+    const own = u.n ? (xs[i] ?? []) : [], sh = shadesOfUse(u.n, i), off = own.map(v => v - c);
     const ls = strand(P, { o0: off, lean, seg: 6, fine: true });
     // 曲がりの終わりを、下の幹の線とぴったり同じ位置にする
     const ds = ls.map((l, j) => l.d.replace(/ [\d.-]+ [\d.-]+$/, ` ${f2(own[j] ?? 0)} ${f2(by + hb)}v2`));
@@ -115,5 +115,5 @@ export function partsNarrow(l: NarrowLayout, index: number, parts: readonly Flow
   const xs = l.xs[index] ?? [], n = l.down[index]?.n ?? 0;
   if (!n) return [];
   const step = xs.length > 1 ? (xs[1] ?? 0) - (xs[0] ?? 0) : 1.13;
-  return peel(countLines(parts, l.unit, n), { xs, sh: useShades(n, index), pitch: step, radius: () => 11, end: WN + 10, outside: (q, of) => (xs[0] ?? 0) + 4 * (of - 1 - q) });
+  return peel(countLines(parts, l.unit, n), { xs, sh: shadesOfUse(n, index), pitch: step, radius: () => 11, end: WN + 10, outside: (q, of) => (xs[0] ?? 0) + 4 * (of - 1 - q) });
 }

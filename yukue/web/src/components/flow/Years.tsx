@@ -41,28 +41,29 @@ export function Years(p: YearsProps) {
     return {
       pitch, mine, rest, unit, axis, y,
       h: all ? y + (max - 1) * pitch + rise : y + 2,
-      own: layers(mine, { pitch, dir: all ? 1 : -1, y, curves: wide, seed: all ? 11 : 41 }),
-      other: all ? layers(rest, { pitch, dir: -1, y: axis - 2, curves: wide, seed: 41 }) : null,
+      own: layers(mine, { pitch, dir: all ? 1 : -1, y, curves: wide, apart: !all && p.now !== 'ink', seed: all ? 11 : 41 }),
+      other: all ? layers(rest, { pitch, dir: -1, y: axis - 2, curves: wide, apart: false, seed: 41 }) : null,
     };
-  }, [p.values, p.whole, p.unit, p.lines, count, wide, width >= 600]);
+  }, [p.values, p.whole, p.unit, p.lines, p.now, count, wide, width >= 600]);
   if (count < 2) return <div ref={ref} />;
   const years = p.years.slice(-count), vals = p.values.slice(-count), all = p.whole?.slice(-count) ?? null;
   const col = (Math.min(1440, width) - (width >= 1024 ? 80 : width * 0.082)) / count, size = wide ? 27 : width >= 600 ? 21 : 15.5;
-  const seen = labelledYears(count, col, Math.max(...[...vals, ...(all ?? [])].map(v => guessWidth(n1(v), size, 'num'))) * 0.92);
+  const label = Math.max(...[...vals, ...(all ?? [])].map(v => guessWidth(n1(v), size, 'num'))) * 0.92, seen = labelledYears(count, col, label);
+  // 数字が、となりの年まではみ出すときは、そこの線の外に置く（はみ出した先の線が高いと、数字に線がかかる）
+  const reach = Math.max(1, Math.ceil((label + 3) / Math.max(1, col))), edge = (n: readonly number[], i: number): number => Math.max(0, Math.max(...n.slice(i, i + reach)) - 1) * l.pitch;
   const text = (i: number): string => (seen[i] ? 'n' : 'sr');
   return (
     <div ref={ref} className={`fl fl-years${two ? ' is-two' : ''}${wide ? '' : ' is-slim'}`} style={{ '--h': `${l.h}px`, '--fl-sw': `${layerWidth(l.pitch)}px`, '--axis': `${l.axis}px` } as CSSProperties}>
       <div className="fl-years-in">
         <svg className="fl-flowin" aria-hidden="true" viewBox={`0 0 ${YW} ${l.h}`} preserveAspectRatio="none">
-          {l.other && <Strokes of={[...l.other.flow]} />}
-          {l.other && <Strokes of={[...l.other.now]} />}
+          {l.other && <Strokes of={l.other.flow} />}
           <Strokes of={l.own.flow} on={two} />
-          <Strokes of={l.own.now} on={two || p.now !== 'ink'} />
+          <Strokes of={l.own.now} on />
         </svg>
         <ol style={{ gridTemplateColumns: `repeat(${count},minmax(0,1fr))` }}>
           {years.map((year, i) => {
-            const top = l.y - Math.max(0, (l.mine[i] ?? 0) - 1) * l.pitch, on = i === count - 1 && p.now !== 'ink';
-            const outer = two ? l.axis - 2 - Math.max(0, (l.rest[i] ?? 0) - 1) * l.pitch : top;
+            const top = l.y - edge(l.mine, i), on = i === count - 1 && p.now !== 'ink';
+            const outer = two ? l.axis - 2 - edge(l.rest, i) : top;
             return (
               <li key={year} className={!two && on ? 'is-on' : undefined}>
                 <span className={`fl-yv ${text(i)}`} style={{ '--at': `${outer}px` } as CSSProperties}>
@@ -71,7 +72,7 @@ export function Years(p: YearsProps) {
                   <span className="sr">兆円</span>
                 </span>
                 {two && (
-                  <span className={`fl-yo ${text(i)}`} style={{ '--at': `${l.y + Math.max(0, (l.mine[i] ?? 0) - 1) * l.pitch}px` } as CSSProperties}>
+                  <span className={`fl-yo ${text(i)}`} style={{ '--at': `${l.y + edge(l.mine, i)}px` } as CSSProperties}>
                     <span className="sr">{p.name} </span>
                     {n1(vals[i] ?? 0)}
                     <span className="sr">兆円</span>

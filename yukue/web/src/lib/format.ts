@@ -93,6 +93,9 @@ export function makeFormatters(total: number, pop: number): Formatters {
   return { cho: fmtCho, pc, man, pct, by: unit => (unit === 'pc' ? pc : unit === 'man' ? man : fmtCho) };
 }
 
+/** 割合（0〜1）を「35.6%」の形に */
+export const sharePct = (share: number): string => (Number.isFinite(share) ? (share * 100).toFixed(1) : '0.0') + '%';
+
 /** 前年度からの増減（最後の2つの値から）。値が足りなければ null */
 export function yoyOf(trend: readonly number[] | null | undefined): string | null {
   if (!trend || trend.length < 2) return null;

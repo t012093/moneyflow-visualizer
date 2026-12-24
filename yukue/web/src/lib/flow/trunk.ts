@@ -3,7 +3,7 @@
  */
 import { clamp, countLines, lineUnit, sum } from './lines.ts';
 import type { FlowItem } from './lines.ts';
-import { peel, useShades } from './peel.ts';
+import { peel, shadesOfUse } from './peel.ts';
 import type { Branch } from './peel.ts';
 import { WN } from './riverNarrow.ts';
 import { W } from './river.ts';
@@ -38,7 +38,7 @@ export function trunk(parts: readonly FlowItem[], o: TrunkOptions): TrunkLayout 
   const x0 = wide ? 43.5 : 17.5, p = Math.min(wide ? 6.4 : 3, (wide ? 250 : 114) / Math.max(1, n - 1)), xs = Array.from({ length: n }, (_, j) => x0 + j * p);
   const list = parts.length ? parts : [{ id: NO_PARTS, name: '', oku: total }];
   const got = peel(countLines(list, unit, n), {
-    xs, sh: useShades(n, o.index ?? 0), pitch: p, end: wide ? W * 2 : WN + 10,
+    xs, sh: shadesOfUse(n, o.index ?? 0), pitch: p, end: wide ? W * 2 : WN + 10,
     // 線が多い束ほど、ゆるく曲げる
     radius: k => (wide ? Math.round(clamp(40 + 1.8 * (k - 1), 40, 64)) : k >= 13 ? 16 : 14),
     outside: (q, of) => x0 - (q + 1) * Math.min(wide ? 8 : 3.75, (wide ? 38 : 14) / of),

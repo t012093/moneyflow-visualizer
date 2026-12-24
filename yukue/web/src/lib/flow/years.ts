@@ -39,6 +39,8 @@ interface LayerOptions {
   y: number;
   /** 合流と離れの曲がりを描くか（せまい画面では描かず、さかいで始まり、さかいの手前で終わる） */
   curves: boolean;
+  /** いちばん新しい年を、別の色にするか（しないときは now を空にして、つぎ目を作らない） */
+  apart: boolean;
   seed: number;
 }
 
@@ -57,6 +59,11 @@ export function layers(n: readonly number[], o: LayerOptions): Layers {
       const a = X(y), z = X(e + 1) - run;
       const join = y && o.curves ? `M${f1(a - run)} ${out}C${f1(a - run * 0.45)} ${out} ${f1(a - run * 0.55)} ${yy} ${f1(a)} ${yy}` : `M${y ? f1(a) : -OUT} ${yy}`;
       const leave = o.curves ? `H${f1(z)}C${f1(z + run * 0.55)} ${yy} ${f1(z + run * 0.45)} ${out} ${f1(z + run - 5)} ${out}` : `H${f1(X(e + 1) - w * 0.13)}`;
+      if (last && !o.apart) {
+        flow.push(`${join}H${YW + OUT}`);
+        fk.push(k);
+        break;
+      }
       if (last && y === years - 1) now.push(`${join}H${YW + OUT}`);
       else {
         flow.push(join + (last ? `H${f1(X(years - 1))}` : leave));

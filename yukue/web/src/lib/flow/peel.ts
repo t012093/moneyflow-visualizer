@@ -71,4 +71,4 @@ export function peel(parts: readonly Counted<FlowItem>[], o: PeelOptions): Branc
 }
 
 /** 使いみち1つの線の濃さ（川・内訳・幹で同じ並びにして、同じ線がつづいて見えるようにする） */
-export const useShades = (n: number, index: number): number[] => shades(n, index + 11);
+export const shadesOfUse = (n: number, index: number): number[] => shades(n, index + 11);

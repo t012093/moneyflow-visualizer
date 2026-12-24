@@ -103,9 +103,9 @@ button.fl-use:hover b,a.fl-use:hover b{text-decoration:underline;text-decoration
 
 /* ---------- 年ごとの重なり ---------- */
 .fl-years{overflow:hidden;overflow:clip}
-.fl-years-in{position:relative;max-width:1440px;margin:0 auto;padding:22px var(--m) 0}
+.fl-years-in{position:relative;max-width:1440px;margin:0 auto;padding:30px var(--m) 0}
 .fl-years-in>svg{width:100%;height:var(--h);overflow:visible;stroke-width:var(--fl-sw)}
-.fl-years ol{position:absolute;inset:22px var(--m) 0;display:grid}
+.fl-years ol{position:absolute;inset:30px var(--m) 0;display:grid}
 .fl-years li{position:relative}
 .fl-yv,.fl-yo,.fl-yn{position:absolute;left:0;line-height:1;white-space:nowrap}
 .fl-yv.n,.fl-yo.n{font-size:27px;font-weight:400}
@@ -116,6 +116,7 @@ button.fl-use:hover b,a.fl-use:hover b{text-decoration:underline;text-decoration
 .fl-years:not(.is-two) .fl-years-in{padding-bottom:36px}
 .fl-years.is-two .fl-yn{top:calc(var(--axis) + 9px)}
 .fl-years.is-two .fl-years-in{padding-bottom:14px}
+.fl-years.is-slim.is-two .fl-years-in{padding-bottom:30px}
 .fl-years.is-slim li:last-child .fl-yn{left:auto;right:0}
 .fl-years.is-slim .n{letter-spacing:-.03em}
 @container main (max-width:1240px){.fl-yv.n,.fl-yo.n{font-size:22px}.fl-yv.n{top:calc(var(--at) - 27px)}}
@@ -144,7 +145,7 @@ button.fl-use:hover b,a.fl-use:hover b{text-decoration:underline;text-decoration
 @container main (min-width:600px) and (max-width:1023.98px){.fl-branch h3{font-size:24px;line-height:34px}.fl-branch h3~p{line-height:27px}}
 
 /* ---------- 池の帯 ---------- */
-.fl-pond{position:relative;isolation:isolate;overflow:hidden;overflow:clip;color:var(--on-deep)}
+.fl-pond{--on-deep-soon:color-mix(in srgb,var(--soon-line) 42%,var(--on-deep));position:relative;isolation:isolate;overflow:hidden;overflow:clip;color:var(--on-deep)}
 .fl-pond::before{content:"";position:absolute;z-index:-1;inset:2px 0;background:var(--deep)}
 .fl-edge{position:absolute;z-index:2;left:0;top:0;width:100%;height:96px}
 .fl-edge.is-down{top:auto;bottom:0;transform:scaleY(-1)}
@@ -158,6 +159,7 @@ button.fl-use:hover b,a.fl-use:hover b{text-decoration:underline;text-decoration
 .fl-pond-row.is-soon::before{border-color:var(--on-deep-soon)}
 @container main (max-width:1023.98px){
   .fl-edge{height:52px}.fl-pond-in{padding:46px var(--m) 56px}
+  .fl-pond-head{padding-left:34px}
   .fl-pond-row{padding-left:34px;--x:calc(2px + var(--at) * var(--slim))}
 }
 
@@ -170,16 +172,20 @@ button.fl-use:hover b,a.fl-use:hover b{text-decoration:underline;text-decoration
   .fl path{transition:stroke .4s}
 }
 
-/* 色を強制する表示：線は文字の色、えらんだ流れは太く。面には、ふちの線がある */
+/* 色を強制する表示：線は文字の色、えらんだ流れは選択の色。面はぬらず、ふちの線だけにする */
 @media (forced-colors:active){
-  .fl svg path{stroke:CanvasText;stroke-opacity:1}
-  .fl .is-on path{stroke:Highlight}
-  .fl svg .fl-deep{fill:Canvas}
-  .fl svg .fl-ground{fill:Canvas;stroke:none}
+  .fl svg path[class]{stroke:CanvasText;stroke-opacity:1}
+  .fl .is-on path[class]{stroke:Highlight}
+  .fl svg path.fl-deep,.fl svg path.fl-ground{fill:Canvas;stroke:none}
+  .fl-total,.fl-pond{color:CanvasText}
   .fl-use[aria-pressed="true"] b,.fl-use.is-on b{text-decoration:underline;text-decoration-thickness:3px}
 }
+/* 紙：動かさない。濃い面は紙の色にして（池のうらの線の端をかくす）、数字は墨で（インクを使いすぎない） */
 @media print{
   .fl .fl-pour,.fl .fl-flowin{animation:none}
   .fl-row,.fl-split-rows li{break-inside:avoid}
-  .fl-pond{color:var(--ink)}.fl-pond::before,.fl-edge{display:none}.fl-pond-in{padding:0}
+  .fl svg path.fl-deep{fill:var(--ground)}
+  .fl-total,.fl-pond{color:var(--ink)}
+  .fl-pond::before,.fl-edge{display:none}
+  .fl-pond-in{padding:0}
 }
