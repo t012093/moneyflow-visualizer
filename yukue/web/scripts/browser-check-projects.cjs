@@ -726,13 +726,13 @@ async function sorting(v) {
     await go('projects/' + paramsArg({ m: m0.id, sort: 'rate' }));
     await page.waitForSelector('.pj-list > li');
   } else check(where, 'データに、前年度の執行率が100%を超える事業がある', false);
-  await sortBy('増える額');
+  await sortBy('多く増えた順');
   await page.waitForFunction(() => /sort=request/.test(location.hash));
   const req = lite
     .filter(p => p.m === m0.id && p.q != null)
     .sort((a, b) => b.q - b.b - (a.q - a.b) || (a.id < b.id ? -1 : 1));
   check(where, '要求の増える額が大きい順', (await page.locator('.pj-list a.pj-row').first().getAttribute('href')) === '#project/' + req[0].id);
-  check(where, '並べ方の名前は「増える額」', (await flat(page.locator('#pjList .pj-note-b .k-note').first())).includes('増える額が大きい順'));
+  check(where, '並べ方の名前は「来年度の要求が多く増えた順」', (await flat(page.locator('#pjList .pj-note-b .k-note').first())).includes('来年度の要求が多く増えた順'));
   const reqX = await page.locator('.pj-list .pj-row-x').first().innerText();
   check(where, '行には、今年度からの増える額（と割合）', /^今年度より [+−±]/.test(reqX) && /（.+）$/.test(reqX), reqX);
   const shown0 = await page.locator('.pj-list > li').count();
@@ -746,7 +746,7 @@ async function sorting(v) {
   check(where, '支出先：法人の数', (await sumCount()) === payees.items.length);
   check(where, '支出先：はじめは支出額の大きい順', (await page.locator('.pj-list .pj-row-n').first().innerText()) === tidy(corps[0].n));
   const tabHeads = await titleOnly(page, '#v-projects', ['支出額の大きい支出先']);
-  check(where, '支出先のタブ：見出しの名前は題だけ（並べ方の一言は見出しの横に）', tabHeads.ok && (await flat(page.locator('#pjList .k-side > .k-note'))).startsWith('記載された支出額の合計の大きい順。'), tabHeads);
+  check(where, '支出先のタブ：見出しの名前は題だけ（並べ方の一言は見出しの横に）', tabHeads.ok && (await flat(page.locator('#pjList .k-side > .k-note'))).startsWith('記載された支出額の合計の大きい順です。'), tabHeads);
   await page.locator('#pjQ').fill('三菱重工');
   await listed(page, corps.filter(c => fold(tidy(c.n)).includes(fold('三菱重工'))).length);
   const corpNames = await page.locator('.pj-list .pj-row-n').allInnerTexts();
@@ -1034,7 +1034,7 @@ async function payee(v) {
   check(where, '支出先：事業ごとに公式のシートへ（新しいタブ）', (await page.locator('.pj-pp a.pj-pp-s[target="_blank"]').count()) === (await page.locator('.pj-pp').count()));
   check(where, '支出先：数字の近くに出典', (await page.locator('#v-payee .pj-keys a.srcl[target="_blank"]').count()) === 1);
   const pyTabs = await newTabSaid(page, '#v-payee');
-  const pyHeads = await titleOnly(page, '#v-payee', ['支払った事業']);
+  const pyHeads = await titleOnly(page, '#v-payee', ['この支出先に支払った事業']);
   check(where, '支出先：見出しの名前は題だけ（並べ方の一言は見出しの横に）', pyHeads.ok && (await page.locator('#pyProj .k-side > .k-note').innerText()).length > 0, pyHeads);
   check(where, '支出先：新しいタブで開くリンクは、どれもそう伝える', pyTabs.n >= 3 && pyTabs.said === pyTabs.n, pyTabs);
   await noOverflow('#payee');
@@ -1051,7 +1051,7 @@ async function payee(v) {
     check(
       where,
       '支出先：出しきれない記載は、数と、公式の「シート検索」への道（新しいタブ）',
-      noteText.includes(`全部で${num(many.k)}件`) &&
+      noteText.includes(`全部で${num(many.k)}回`) &&
         noteText.includes('「シート検索」で、支出先名からさがせます') &&
         (await next.count()) === 1 &&
         (await next.getAttribute('target')) === '_blank' &&
@@ -1091,13 +1091,13 @@ async function payee(v) {
     const main = await page.locator('#v-payee').innerText();
     check(where, '支出先：合計が0の法人の画面に「0円」が無い', !/(^|[^\d,.])0円/.test(main), c.id);
     const pyHead = await page.locator('#pyProj .k-side').innerText();
-    check(where, '支出先：合計が0の法人では「支出額の大きい順」と書かない', pyHead.startsWith('支払った事業') && !pyHead.includes('大きい順'), pyHead);
+    check(where, '支出先：合計が0の法人では「支出額の大きい順」と書かない', pyHead.startsWith('この支出先に支払った事業') && !pyHead.includes('大きい順'), pyHead);
     if (p && !p.payees.some(x => x.amount > 0) && !p.payees.some(x => x.corp === c.id)) {
       const na = await ppOf(p.id).innerText();
       check(where, '支出先がどれも0の事業では「上位10件に入っていない」と言わない', !na.includes('大きい') && na.includes('金額の記載はありません'), { corp: c.id, project: p.id, na });
     }
     const moreNote = await page.locator('#v-payee .pj-more-note').count();
-    check(where, '支出先：「全部で…件」は、出していない記載があるときだけ', moreNote === (c.k > payPicks.zeroTotal.covered ? 1 : 0), { corp: c.id, k: c.k, covered: payPicks.zeroTotal.covered, moreNote });
+    check(where, '支出先：「全部で…回」は、出していない記載があるときだけ', moreNote === (c.k > payPicks.zeroTotal.covered ? 1 : 0), { corp: c.id, k: c.k, covered: payPicks.zeroTotal.covered, moreNote });
     await noOverflow('#payee（合計が0）');
     await shot('payee-zero-total');
     // 支出先のタブでも、同じ法人を「0円」と出さない
@@ -2553,7 +2553,9 @@ async function run() {
   picks = await pickProjects(index);
   payPicks = await pickPayees(index, payees);
   lite = index.projects.filter(p => p.id);
-  rows = lite.map(p => ({ p, name: tidy(p.n), folded: `${p.id} ${fold(tidy(p.n))}` }));
+  // さがす欄は、名前・府省・主要経費（「さがす」と同じ）
+  const minName = new Map(index.ministries.map(m => [m.id, m.name]));
+  rows = lite.map(p => ({ p, name: tidy(p.n), folded: [p.n, minName.get(p.m) || '', p.c].map(x => fold(tidy(x))).join('\n') }));
   ministryRank = [...index.ministries].sort((a, b) => b.general + b.special - (a.general + a.special) || (a.id < b.id ? -1 : 1));
   corps = [...payees.items].sort((a, b) => b.a - a.a || (a.id < b.id ? -1 : 1));
   console.log(

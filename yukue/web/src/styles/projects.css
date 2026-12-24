@@ -151,6 +151,8 @@ div.k-sup>.srcl{margin-left:12px}
 .pj-ct-m{grid-column:1;color:var(--quiet);font-size:16px}
 .pj-ct-v{grid-column:2;grid-row:1;text-align:right;white-space:nowrap}
 .pj-ct-v .n{font-size:22px}
+/* シートの名前が行の名前とちがう記載は、頭にその名前。金額は、その行の右 */
+.pj-ct-o{grid-column:1;font-weight:700}
 .pj-more-note{margin-top:26px;max-width:44em;font-size:17px;word-break:keep-all;overflow-wrap:anywhere}
 .pj-more-note .lnk{margin-left:14px;white-space:nowrap}
 

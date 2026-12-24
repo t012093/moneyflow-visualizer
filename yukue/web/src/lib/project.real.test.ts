@@ -3,7 +3,8 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { cleanRsDetail, cleanRsIndex } from '../data/lazy.ts';
 import type { RsProject } from '../types.ts';
-import { directTotal, flowBars, groupPayees, latestSpent, payeeScale, payeeYearOf, rateOver, yearBars, yearRows } from './project.ts';
+import { directTotal, flowBars, groupPayees, latestSpent, mixedNames, otherName, payeeScale, payeeYearOf, rateOver, yearBars, yearRows } from './project.ts';
+import { tidyText } from './text.ts';
 import { projectRows, rateGroup, sortProjects } from './projects.ts';
 
 /**
@@ -107,5 +108,22 @@ describe('シートの数字が合わない年度（実際のデータ）', () =
     // 今日のデータには、止めた年度のある事業も、合わない年度を実際の高さで描く事業もある
     expect(capped).toBeGreaterThan(0);
     expect(shown).toBeGreaterThan(0);
+  });
+});
+
+describe('支出先の名前（実際のデータ）', () => {
+  it('どの記載の名前も、まとめた行の名前か、「シートの名前」として画面に残る', () => {
+    let places = 0;
+    for (const p of projects) {
+      const { direct, further } = groupPayees(p.payees);
+      const seen = new Set<string>();
+      for (const g of [...direct, ...further]) {
+        if (mixedNames(g)) places++;
+        for (const r of g.rows) seen.add(otherName(r, g.name) ?? tidyText(r.name));
+      }
+      for (const r of p.payees) expect(seen.has(tidyText(r.name)), `${p.id} ${r.name}`).toBe(true);
+    }
+    // 同じ法人番号に別の名前がある所が、いまのデータにはある（2026-10-24 の版で33か所）
+    expect(places).toBeGreaterThan(0);
   });
 });

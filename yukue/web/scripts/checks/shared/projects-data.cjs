@@ -48,7 +48,7 @@ module.exports = ctx => {
   const find = o => {
     const { rows } = ctx.data();
     const ts = terms(o.q || '');
-    return rows.filter(r => (!o.m || r.p.m === o.m) && (!o.c || r.p.c === o.c) && ts.every(t => r.folded.includes(t))).map(r => r.p);
+    return rows.filter(r => (!o.m || r.p.m === o.m) && (!o.c || r.p.c === o.c) && (ts.every(t => r.folded.includes(t)) || r.p.id === o.q)).map(r => r.p);
   };
 
   /** 「もっと見る」を、無くなるまで押す。出てきた行の行き先を、出た順に（上から外した行も数える） */
@@ -121,6 +121,10 @@ module.exports = ctx => {
       { q: 'ﾃﾞｼﾞﾀﾙ', sort: 'request' },
       { q: '事業', m: big.id, c: catIn(big.id), sort: 'rate' },
       { q: lite[0].id },
+      // 府省と主要経費の名前でも（名前にそのことばが無い事業も）。IDの一部では当たらない
+      { q: tidy(index.ministries.find(m => m.id === mid.id).name) },
+      { q: byCount[2].name, m: big.id },
+      { q: '3 介護' },
       { q: 'この名前の事業は無い' },
       ...(lone ? [{ m: mid.id, c: lone.name }] : [])
     ];
@@ -168,11 +172,11 @@ module.exports = ctx => {
       check(where, '見出しの数は、「もっと見る」で届く行の数。行は、データのとおりの順', said.join() === num(want.length) && got.hrefs.length === want.length && at < 0, { said, reached: got.hrefs.length, want: want.length, firstWrong: at, label: got.label });
     }
 
-    // 支出先（法人）：法人名と法人番号でさがす。全部の法人（2万件ほど）は、押す回数が多すぎるので、さがした分で
-    const corpTerms = ['大学', '三菱', corps[0].id.slice(0, 5)];
-    for (const q of [...corpTerms, 'この名前の法人は無い']) {
-      const digits = /^\d+$/.test(q);
-      const want = corps.filter(c => (digits && c.id.includes(q)) || fold(tidy(c.n)).includes(fold(q)));
+    // 支出先（法人）：法人名と法人番号（13桁の全部。区切ってもよい）でさがす。全部の法人（2万件ほど）は、押す回数が多すぎるので、さがした分で
+    const cid = corps[0].id;
+    const corpTerms = ['大学', '三菱', `${cid.slice(0, 4)}-${cid.slice(4)}`];
+    for (const q of [...corpTerms, 'この名前の法人は無い', cid.slice(0, 5)]) {
+      const want = corps.filter(c => c.id === q.replace(/-/g, '') || fold(tidy(c.n)).includes(fold(q)));
       const where = `件数 支出先「${q}」`;
       await goTo(page, 'projects/' + paramsArg({ tab: 'payees', q }));
       await page
@@ -185,6 +189,8 @@ module.exports = ctx => {
       const said = await page.locator('#pjList .k-cnt .n').allInnerTexts();
       if (!want.length) {
         check(where, '1つも無いことば：数も一覧も出さず、無いことと、ことばを消すボタンを出す', said.length === 0 && (await page.locator('#pjList .pj-list').count()) === 0 && (await page.locator('#pjList .nr button').count()) >= 1, said);
+        const note = tight((await page.locator('#pjList .nr-note').allInnerTexts()).join());
+        check(where, '法人番号の途中までの数字なら、13けたすべてが要ることを言う', note.includes('13けたすべて') === /^\d+$/.test(q), note);
         continue;
       }
       const seen = await lines(page, '#pjList .pj-list > li');
@@ -250,7 +256,8 @@ module.exports = ctx => {
       .sort((a, b) => a[0] - b[0])
       .map(([year, initial, extra, carried, reserve, avail, spent, rate, request]) => {
         const all = initial + extra + carried + reserve;
-        const available = avail ?? (all > 0 ? all : null);
+        // 使えたお金が0なのに使ったお金がある年度は、使えたお金を「—」にする
+        const available = avail === 0 && spent > 0 ? null : (avail ?? (all > 0 ? all : null));
         return { year, initial, extra, carried, reserve, available, spent, request, rate: rate ?? (available > 0 && spent != null ? Math.round((spent / available) * 1000) / 10 : null) };
       });
   const doubt = r => r.rate != null && r.rate > 100;
@@ -266,7 +273,7 @@ module.exports = ctx => {
       const notes = g == null ? [] : g > 0 && g < lite.b ? [`一般会計 ${yenText(g)}`, `特別会計 ${yenText(lite.b - g)}`] : g === 0 ? [`特別会計${p.accounts.some(a => a !== '一般会計') ? `（${p.accounts.filter(a => a !== '一般会計').join('・')}）` : ''}だけでまかなう`] : [];
       out.push([`${fy(sheetYear)}の当初予算`, yenText(now.initial), notes.join('')]);
     } else if (now && now.available > 0) out.push([`${fy(sheetYear)}に使えるお金（補正・繰越しなど）`, yenText(now.available), '当初予算はありません']);
-    if (last) out.push([`${fy(last.year)}に使ったお金`, yenText(last.spent), doubt(last) ? 'シートの数字が合いません' : last.rate != null ? `執行率 ${fmtRate(last.rate)}` : '執行率の記載なし']);
+    if (last) out.push([`${fy(last.year)}に使ったお金`, yenText(last.spent), doubt(last) ? 'シートの数字が合いません' : last.rate != null ? `使えたお金の${fmtRate(last.rate)}（執行率）` : '執行率の記載なし']);
     if (now && now.request != null) out.push([`${fy(sheetYear + 1)}の要求`, yenText(now.request), null]);
     return out.map(f => f.map(x => (x == null ? null : tight(x))));
   }
@@ -276,9 +283,10 @@ module.exports = ctx => {
     const map = new Map();
     for (const x of p.payees) {
       const key = `${x.direct ? 'd' : 'f'}:${x.corp ?? tidy(x.name)}`;
-      const g = map.get(key) ?? { direct: x.direct, name: tidy(x.name), amount: 0, rows: 0 };
+      const g = map.get(key) ?? { direct: x.direct, name: tidy(x.name), amount: 0, rows: 0, others: [] };
       g.amount += x.amount;
       g.rows++;
+      if (fold(x.name).replace(/ /g, '') !== fold(g.name).replace(/ /g, '')) g.others.push(tidy(x.name));
       map.set(key, g);
     }
     const order = (a, b) => b.amount - a.amount || (a.name < b.name ? -1 : 1);
@@ -314,6 +322,9 @@ module.exports = ctx => {
       '支出先は、その先（再委託など）だけ': find(p => p.payees.length > 0 && p.payees.every(x => !x.direct)),
       '支出先は、名前だけ': find(p => p.payees.length > 0 && !paid(p)),
       '同じ支出先への記載が、いくつもある': find(p => groupsOf(p).length < p.payees.length),
+      '同じ法人番号に、別の名前の記載がある': all.get('018657') ?? find(p => groupsOf(p).some(g => g.others.length)),
+      'シートに「その他」とまとめて書かれた支出先がある': find(p => p.payees.some(x => x.name === 'その他' && x.direct) && spentIn(p)),
+      '使えたお金が0なのに、使ったお金がある年度がある': find(p => p.years.some(y => y[5] === 0 && y[6] > 0)),
       'マイナスの補正予算がある': find(p => p.years.some(y => y[2] < 0)),
       'いちばん長い名前': longest(list, p => tidy(p.name).length),
       '支出先の名前がいちばん長い': longest(list, p => Math.max(0, ...p.payees.map(x => tidy(x.name).length))),
@@ -387,8 +398,8 @@ module.exports = ctx => {
       // 一覧に載っていない分（使ったお金の1%をこえるとき）までで1本
       const third = split ? (last.spent - listed > last.spent * 0.01 ? last.spent : listed) : 0;
       const scale = Math.max(avail ?? 0, last.spent, third);
-      const want = [...(avail ? [['使えたお金', avail, avail]] : []), ['使ったお金', last.spent, Math.max(last.spent, avail ?? 0)], ...(split ? [['支払った先', listed, third]] : [])];
-      check(where, 'お金のゆくえ：使えたお金・使ったお金・支払った先の金額', JSON.stringify(got.flow.map(f => [f.name, f.yen])) === JSON.stringify(want.map(([n, v]) => [n, yenText(v)])), { got: got.flow, want });
+      const want = [...(avail ? [['使えたお金', avail, avail]] : []), ['使ったお金', last.spent, Math.max(last.spent, avail ?? 0)], ...(split ? [['支出先', listed, third]] : [])];
+      check(where, 'お金のゆくえ：使えたお金・使ったお金・支出先の金額', JSON.stringify(got.flow.map(f => [f.name, f.yen])) === JSON.stringify(want.map(([n, v]) => [n, yenText(v)])), { got: got.flow, want });
       check(where, 'お金のゆくえ：線の長さは、同じ目盛りで金額のとおり（1px まで）', got.flow.length === want.length && got.flow.every((f, i) => Math.abs(f.w - (scale > 0 ? (want[i][2] / scale) * f.box : 0)) <= 1), { got: got.flow, want, scale });
     } else {
       const fresh = p.start != null && p.start >= y0 && !ys.some(r => r.year < y0 && r.available > 0);
@@ -398,7 +409,13 @@ module.exports = ctx => {
     // 支出先
     check(where, '支出先の数は、並ぶ行の数（無ければ、数を出さずに、記載が無いことを言う）', p.payees.length ? got.payN === num(groups.length) && got.payLists.join() === [groups.filter(g => g.direct), groups.filter(g => !g.direct)].filter(l => l.length).map(l => `${num(l.length)}件`).join() : got.payN === null && got.payText === 'このシートには、支出先の記載がありません。', { n: got.payN, lists: got.payLists, text: got.payText, want: groups.length });
     if (p.payees.length) check(where, 'シートの記載の数が、行の数とちがうときだけ、1行にまとめていると言う', groups.length < p.payees.length ? got.payNote.includes(`シートの${num(p.payees.length)}件の記載を、支出先ごとに1行にまとめています。`) : !got.payNote.includes('まとめています'), { note: got.payNote, rows: groups.length, entries: p.payees.length });
-    const names = JSON.stringify(got.payees.map(x => x.name)) === JSON.stringify(groups.map(g => g.name));
+    const names = JSON.stringify(got.payees.map(x => tight(x.name))) === JSON.stringify(groups.map(g => tight(g.name === 'その他' ? 'その他（シートに、この名前でまとめて書かれた分）' : g.name)));
+    check(
+      where,
+      '行の名前とちがう名前の記載は、行でそう言い、契約の中身に、シートの名前を出す',
+      groups.every((g, i) => got.payees[i] && got.payees[i].sub.includes('ほかの名前の記載を含む') === g.others.length > 0 && JSON.stringify([...got.payees[i].others].sort()) === JSON.stringify(g.others.map(n => tight('シートの名前：' + n)).sort())),
+      { want: groups.filter(g => g.others.length), got: got.payees.map(x => [x.sub, x.others]).slice(0, 6) }
+    );
     check(where, '支出先の並びと、支払われた金額（同じ支出先への契約は足す。金額が無ければ「0円」とは言わない）', names && groups.every((g, i) => (g.amount > 0 ? got.payees[i].yen === yenText(g.amount) : got.payees[i].yen === null) && (g.amount > 0 || !paid || got.payees[i].none === '金額の記載なし')), { got: got.payees.map(x => [x.name, x.yen, x.none]).slice(0, 4), want: groups.slice(0, 4) });
     const pr = ys.find(r => r.year === y0 - 1);
     const spent = pr && pr.spent != null && !doubt(pr) ? pr.spent : null;
@@ -513,6 +530,7 @@ module.exports = ctx => {
       '同じ事業に2つの段階で': corps.find(c => c.p.some(id => rowsIn(id, c).some(x => x.direct) && rowsIn(id, c).some(x => !x.direct))),
       '上位の支出先に入っていない事業がある': corps.find(c => c.a > 0 && c.p.some(id => all.has(id) && !rowsIn(id, c).length)),
       'いちばん長い名前': corps.reduce((a, b) => (tidy(b.n).length > tidy(a.n).length ? b : a)),
+      'シートの名前がちがう': corps.find(c => c.id === '9000020072044') ?? corps.find(c => c.p.some(id => rowsIn(id, c).some(x => fold(x.name) !== fold(c.n)))),
       '一覧のまん中': corps[Math.floor(corps.length / 2)],
       '一覧のいちばん下': corps[corps.length - 1]
     };
@@ -546,6 +564,7 @@ module.exports = ctx => {
               to: li.querySelector('a.pj-pp-n')?.getAttribute('href') ?? '',
               yen: t(li.querySelector('.k-amt .pj-yen')),
               none: t(li.querySelector('.k-amt.is-none')),
+              text: t(li),
               box: li.querySelector('.pj-bar')?.getBoundingClientRect().width ?? 0,
               bar: li.querySelector('.pj-bar i')?.getBoundingClientRect().width ?? 0
             })),
@@ -558,11 +577,19 @@ module.exports = ctx => {
         // 支出先の年度の執行の記録が無いのに金額のある事業があるときは、合計に年度を付けない
         const loose = known.some(id => all.get(id).payees.some(x => x.amount > 0) && !yearsOf(all.get(id)).some(r => r.year === y0 - 1 && r.spent != null));
         const label = '記載された支出額の合計' + (c.a > 0 && !loose ? `（${fy(y0 - 1)}）` : '');
-        check(where, '合計と、記載の数は、データのとおり', JSON.stringify(got.figs) === JSON.stringify([[label, c.a > 0 ? yenText(c.a) : '金額の記載なし'], ['記載の数', `${num(c.k)}件`]]), { got: got.figs, want: [c.a, c.k] });
+        check(where, '合計と、シートに載った回数は、データのとおり', JSON.stringify(got.figs) === JSON.stringify([[label, c.a > 0 ? yenText(c.a) : '金額の記載なし'], ['シートに載った回数', `${num(c.k)}回`]]), { got: got.figs, want: [c.a, c.k] });
         check(where, '同じお金を二重に数えていることがある、という断りが、合計のすぐ下に、たたまずに出ている', !!got.said && got.said.includes('同じお金') && got.said.includes('二重') && got.seen && !got.fold && got.gap >= 0 && got.gap < 200, { said: got.said, gap: got.gap });
         const items = c.p.map(id => ({ id, rows: rowsIn(id, c) })).map(x => ({ ...x, amount: x.rows.length ? sumOf(x.rows, r => r.amount) : null }));
         const want = [...items.filter(x => x.amount != null).sort((a, b) => b.amount - a.amount || byIdOf(a, b)), ...items.filter(x => x.amount == null)];
         check(where, '事業ごとの金額は、その事業のシートに書かれたこの支出先の分。大きい順に', JSON.stringify(got.rows.map(r => [r.to, r.yen])) === JSON.stringify(want.map(x => ['#project/' + x.id, x.amount > 0 ? yenText(x.amount) : null])), { got: got.rows, want: want.map(x => [x.id, x.amount]) });
+        // 法人の名前とちがう名前で書かれた記載は、そのシートの名前を、どれも行に出す
+        const plain = n => fold(n).replace(/ /g, '');
+        check(
+          where,
+          'シートの名前が法人の名前とちがうときだけ、シートの名前を行に出す',
+          want.every((x, i) => (x.rows.some(r => plain(r.name) !== plain(c.n)) ? x.rows.every(r => got.rows[i].text.includes(tight(tidy(r.name)))) && got.rows[i].text.includes('シートの名前：') : !got.rows[i].text.includes('シートの名前：'))),
+          got.rows.map(r => r.text)
+        );
         const max = Math.max(0, ...want.map(x => x.amount ?? 0));
         const off = got.rows.filter((r, i) => want[i] && Math.abs(r.bar - (want[i].amount > 0 ? Math.max(1, (want[i].amount / max) * r.box) : 0)) > 1);
         check(where, '事業の下の線の長さは、金額 ÷ いちばん大きい支払い（1px まで）', off.length === 0, { max, off });
@@ -570,7 +597,7 @@ module.exports = ctx => {
         const rest = await page.locator('#v-payee .pj-more-note').count();
         // 数え方：9つまでは「つ」、10からは「個」（src/lib/format.ts の pieces）
         const things = want.length < 10 ? `${want.length}つ` : `${want.length}個`;
-        const head = !want.length ? '' : c.a > 0 ? `支出額の大きい順に${things}${c.k > shown ? 'まで' : ''}。` : `${things}・金額の記載なし`;
+        const head = !want.length ? '' : c.a > 0 ? (want.length === 1 ? '1つの事業から支払いを受けています。' : `支出額の大きい順に${things}${c.k > shown ? 'まで' : ''}です。`) : `${things}・金額の記載なし`;
         check(where, 'ここに出しきれない記載があるときだけ、そのことと、のこりのさがし方を言う（見出しの横に、何の順か・いくつか）', rest === (c.k > shown ? 1 : 0) && (got.note ?? '').startsWith(head), { k: c.k, shown, rest, note: got.note, head });
         check(where, '画面の形がくずれない（機械のことば・横のはみ出し）', got.odd === '' && got.over <= 0, { odd: got.odd, over: got.over });
       }
@@ -585,7 +612,7 @@ module.exports = ctx => {
     const { ministryRank } = ctx.data();
     const m = ministryRank[0].id;
     const cases = [
-      { tab: '事業', q: '支援', m, chip: '増える額', sort: 'request', view: '#v-project' },
+      { tab: '事業', q: '支援', m, chip: '増えた順', sort: 'request', view: '#v-project' },
       { tab: '支出先', q: '大学', view: '#v-payee' }
     ];
     for (const width of [1440, 390])

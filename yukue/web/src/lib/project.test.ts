@@ -14,11 +14,14 @@ import {
   hasAnyAmount,
   latestSpent,
   methodsOf,
+  mixedNames,
   noSpentWord,
   notYetSpent,
+  otherName,
   ntaUrl,
   sheetSearchUrl,
   paidShow,
+  payeeLabel,
   payeeListKind,
   payeeProjects,
   payeeScale,
@@ -27,6 +30,7 @@ import {
   rateOver,
   requestFigure,
   shareBase,
+  sheetNames,
   yearBars,
   yearRow,
   yearRows
@@ -82,6 +86,14 @@ describe('年度ごとの予算と執行', () => {
   it('現額が空なら、当初＋補正＋繰越し＋予備費で補う。どれも0なら null。執行率も補う', () => {
     expect(yearRow([2025, 100, 0, 50, 0, null, 75, null, null])).toMatchObject({ available: 150, rate: 50 });
     expect(yearRow([2025, 0, 0, 0, 0, null, 246, null, null])).toMatchObject({ available: null, spent: 246, rate: null });
+  });
+
+  it('使えたお金が0と書かれているのに使ったお金がある年度は、使えたお金を「0円」とせず、執行率も出さない', () => {
+    // 000011 の令和4年度の形
+    expect(yearRow([2022, 0, 0, 0, 0, 0, 15_800_000_000, null, null])).toMatchObject({ available: null, spent: 15_800_000_000, rate: null });
+    // 使ったお金も0・記載なしなら、書かれたとおりの0
+    expect(yearRow([2022, 0, 0, 0, 0, 0, 0, null, null]).available).toBe(0);
+    expect(yearRow([2022, 0, 0, 0, 0, 0, null, null, null]).available).toBe(0);
   });
 
   it('古い順に並べ、執行のある最新の年度をえらぶ（最新の年度にまだ執行が無いときは、その前）', () => {
@@ -144,6 +156,37 @@ describe('支出先のまとめ', () => {
 
   it('空なら空', () => {
     expect(groupPayees([])).toEqual({ direct: [], further: [] });
+  });
+
+  // 018657 のシートの形：郡山市といわき市に、同じ法人番号が書かれている
+  const mixed = [payee('郡山市', 138_909_000, { corp: '9000020072044', direct: false }), payee('いわき市', 50_507_000, { corp: '9000020072044', direct: false }), payee('郡山市　', 1_000, { corp: '9000020072044', direct: false })];
+
+  it('同じ法人番号に別の名前の記載があれば、行と契約の中身で、その名前を言える', () => {
+    const { further } = groupPayees(mixed);
+    expect(further).toHaveLength(1);
+    const g = further[0]!;
+    expect(g.name).toBe('郡山市');
+    expect(mixedNames(g)).toBe(true);
+    // 空白や全角・半角だけのちがいは、別の名前にしない
+    expect(g.rows.map(r => otherName(r, g.name))).toEqual([null, 'いわき市', null]);
+    expect(mixedNames(groupPayees(list).direct[0]!)).toBe(false);
+  });
+
+  it('支出先の画面：法人の名前とちがう名前で書かれていれば、シートの名前（2つ以上なら、名前ごとの金額も）', () => {
+    expect(sheetNames(mixed, 'いわき市')).toEqual([
+      { name: '郡山市', amount: 138_910_000 },
+      { name: 'いわき市', amount: 50_507_000 }
+    ]);
+    expect(sheetNames([payee('沖縄総合事務局', 5)], '内閣府')).toEqual([{ name: '沖縄総合事務局', amount: null }]);
+    expect(sheetNames([payee('内閣府', 5), payee('内閣府　', 5)], '内閣府')).toBeNull();
+    expect(sheetNames([], '内閣府')).toBeNull();
+  });
+
+  it('シートに「その他」とだけ書かれた支出先は、画面の「そのほか」と取りちがえない言い方にする', () => {
+    expect(payeeLabel('その他')).toBe('その他（シートに、この名前でまとめて書かれた分）');
+    expect(payeeLabel('その他の支出先')).toBe('その他の支出先');
+    const b = flowBars(project([[2025, 100, 0, 0, 0, 100, 100, 100, null]], [payee('その他', 60), ...mixed.map(m => ({ ...m, amount: 10, direct: true }))]), 2025);
+    expect(b?.payees.kind === 'split' && b.payees.segments.map(s => s.name)).toEqual(['その他（シートに、この名前でまとめて書かれた分）', '郡山市（ほかの名前の記載を含む）', '一覧に載っていない分']);
   });
 });
 

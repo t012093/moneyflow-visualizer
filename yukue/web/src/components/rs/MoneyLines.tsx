@@ -1,5 +1,5 @@
 /**
- * お金のゆくえ：使えたお金・使ったお金・支払った先を、1つの目盛りの3本の線で。支払った先は、大きい5つを番号で分ける。
+ * お金のゆくえ：使えたお金・使ったお金・支出先を、1つの目盛りの3本の線で。支出先は、大きい5つを番号で分ける。
  * 線の印は、どの画面でも同じ：塗り＝お金、しま＝使わなかった分、ふちだけ＝一覧に載っていない分、濃いしまとことば＝シートの数字が合わない
  */
 import type { PointerEvent, ReactNode } from 'react';
@@ -32,16 +32,16 @@ const segName = (s: FlowSegment, beyond: boolean): string =>
         : '支出先の一覧に載っていない分'
       : s.name;
 
-/** 支払った先の線を引けないとき・割合の分母がちがうときの、わけ */
+/** 支出先の線を引けないとき・割合の分母がちがうときの、わけ */
 function payeesNote(bars: FlowBars, project: RsProject, payeeYear: number): string | null {
   const { payees, spent } = bars;
   if (payees.kind === 'exceed')
     return `このシートには、この年度に使ったお金（${fmtYen(spent)}）より大きい支払い（府省から直接の計 ${fmtYen(payees.listed)}）が載っています。何年分かの契約や、元の記載の誤りなどが考えられます。割合は描いていません。`;
-  if (payees.kind === 'split') return payees.listed > spent ? `支払った先の計（${fmtYen(payees.listed)}）が使ったお金をわずかに上回るため、割合はその計に対して出しています。` : null;
+  if (payees.kind === 'split') return payees.listed > spent ? `支出先の計（${fmtYen(payees.listed)}）が使ったお金をわずかに上回るため、割合はその計に対して出しています。` : null;
   if (payees.kind === 'other-year') return `支出先の記載は${fyLabel(payeeYear)}のもので、この年度とはちがうため、重ねていません。`;
   if (payees.kind !== 'none') return null;
   if (!project.payees.length) return 'このシートには、支出先の記載がありません。';
-  return groupPayees(project.payees).direct.length ? 'この年度に使ったお金が0円のため、支払った先の割合は描いていません。' : '府省から直接の支出先の記載がないため、支払った先の内訳は描いていません。';
+  return groupPayees(project.payees).direct.length ? 'この年度に使ったお金が0円のため、支出先ごとの割合は描いていません。' : '府省から直接の支出先の記載がないため、内訳は描いていません。';
 }
 
 /** 1本の線：名前と添えることば、金額、その下に線 */
@@ -90,7 +90,7 @@ export function MoneyLines({ bars, project, payeeYear, sheet }: { bars: FlowBars
           {unspent > 0 && <i className="pj-unspent" style={{ flexGrow: unspent }} {...tip('使わなかったお金', unspent, available)} />}
         </Line>
         {split && segs.length > 0 && (
-          <Line name="支払った先" sub={`府省から直接・使ったお金の${fmtShare(split.listed, spent)}`} yen={split.listed} width={w(segs.reduce((s, g) => s + g.amount, 0))}>
+          <Line name="支出先" sub={`府省から直接・使ったお金の${fmtShare(split.listed, spent)}`} yen={split.listed} width={w(segs.reduce((s, g) => s + g.amount, 0))}>
             {segs.map(s => (
               <i
                 key={s.key}
@@ -126,7 +126,7 @@ export function MoneyLines({ bars, project, payeeYear, sheet }: { bars: FlowBars
       {unreconciled && (
         <div className="pj-note is-doubt">
           <b>シートの数字が合いません</b>
-          <P>{`使ったお金が、使えたお金より多く書かれています。記入のまちがいかもしれません。${payees.kind === 'unreconciled' ? '支払った先の割合は出していません。' : ''}`}</P>
+          <P>{`使ったお金が、使えたお金より多く書かれています。記入のまちがいかもしれません。${payees.kind === 'unreconciled' ? '支出先ごとの割合は出していません。' : ''}`}</P>
           {sheet && (
             <Out className="lnk" href={sheet}>
               公式のシートで確かめる
@@ -144,14 +144,14 @@ export function MoneyLines({ bars, project, payeeYear, sheet }: { bars: FlowBars
 function MoneyTable({ bars, beyond }: { bars: FlowBars; beyond: boolean }) {
   const { available, spent, unspent, rate, unreconciled, payees } = bars;
   const split = payees.kind === 'split' ? payees : null;
-  // 割合の分母の名前。支払った先の計が使ったお金をわずかに上回るときは、その計に対して出す
-  const ofBase = split && split.base > spent ? '支払った先の計の' : '使ったお金の';
+  // 割合の分母の名前。支出先の計が使ったお金をわずかに上回るときは、その計に対して出す
+  const ofBase = split && split.base > spent ? '支出先の計の' : '使ったお金の';
   const rows: [string, string][] = [];
   if (available != null) rows.push(['使えたお金（歳出予算現額）', fmtYen(available)]);
   rows.push(['使ったお金（執行額）', `${fmtYen(spent)}${unreconciled ? '（使えたお金より多い記載で、シートの数字が合いません）' : rate != null ? `（執行率 ${fmtRate(rate)}）` : ''}`]);
   if (unspent > 0) rows.push(['使わなかったお金', fmtYen(unspent)]);
-  if (split) rows.push(['支払った先（府省から直接、一覧の計）', `${fmtYen(split.listed)}（使ったお金の${fmtShare(split.listed, spent)}）`]);
-  for (const s of split?.segments ?? []) rows.push([`支払った先：${segName(s, beyond)}`, `${fmtYen(s.amount)}（${ofBase}${fmtShare(s.amount, split?.base)}）`]);
+  if (split) rows.push(['支出先（府省から直接、一覧の計）', `${fmtYen(split.listed)}（使ったお金の${fmtShare(split.listed, spent)}）`]);
+  for (const s of split?.segments ?? []) rows.push([`支出先：${segName(s, beyond)}`, `${fmtYen(s.amount)}（${ofBase}${fmtShare(s.amount, split?.base)}）`]);
   return (
     <div className="sr">
       <table>
