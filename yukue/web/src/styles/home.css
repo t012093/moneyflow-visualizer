@@ -14,8 +14,9 @@
 .hm-q{color:var(--quiet)}
 
 /* ---------- 川の横の見出しと文 ---------- */
-.hm-say{padding-bottom:8px}
-.hm h1{font-size:clamp(38px,4.3cqw,62px);font-weight:500;line-height:1.28;letter-spacing:0}
+.hm-say{display:flex;flex-direction:column;padding-bottom:8px}
+.hm-from{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+.hm h1{white-space:nowrap;font-size:clamp(38px,4.3cqw,62px);font-weight:500;line-height:1.28;letter-spacing:0}
 .hm-lead{max-width:25em;margin-top:14px;word-break:keep-all;overflow-wrap:anywhere}
 .hm-ask{margin-top:18px}
 .hm-ask label{display:block;font-size:17px;font-weight:700}
@@ -28,7 +29,7 @@
 .hm-ask-l button:hover{background:var(--fill-hover)}
 .hm-ask-n{margin-top:8px;color:var(--quiet);line-height:1.62}
 .hm-ask-n.is-note{color:var(--soon);font-weight:700}
-.hm-got{margin-top:6px;color:var(--quiet);font-size:15px;line-height:1.6}
+.hm-got{order:1;margin-top:6px;color:var(--quiet);font-size:15px;line-height:1.6}
 /* 年度・単位・出典：広い画面では池の右、細い画面では文の中 */
 .hm-cap{display:none}
 .hm-cap .srcl,.fl-cap .srcl{padding:0;font-size:15px;font-weight:500}
@@ -53,7 +54,6 @@
 .hm-pj h2{font-size:18px;font-weight:700}
 .hm-pj .n{margin-right:2px;font-size:32px;line-height:1.1}
 .hm-pj-a{display:flex;flex-wrap:wrap;align-items:baseline;gap:0 26px;margin-left:auto}
-.hm-more{max-width:1440px;margin:0 auto;padding:6px var(--m) 0;text-align:right}
 
 /* ---------- 受付中の補助金 ---------- */
 .hm-due .hm-p{max-width:36em}
@@ -64,19 +64,27 @@
 .hm-gm{margin-top:3px;color:var(--quiet);font-size:15px;line-height:1.55}
 .hm-cut{margin-top:4px;font-size:15px;line-height:1.55}
 /* 締切をウォッチ・外す・（開いた法案の）ウォッチする：ここでは、ふちのある丸いボタン */
-.hm-gr .tog,.hm-drop{margin-top:6px;min-height:36px;padding:5px 15px 5px 12px;border:1.5px solid var(--ink);border-radius:18px;font-size:15px;line-height:1.4}
-.hm-gr .tog[aria-pressed="true"]{border-color:var(--fill);background:var(--fill);color:var(--on-fill)}
-.hm-gr .tog:hover{background:var(--hover);text-decoration:none}
-.hm-gr .tog[aria-pressed="true"]:hover{background:var(--fill-hover)}
+:is(.hm-gr,.hm-ag) .tog,.hm-drop{margin-top:6px;min-height:36px;padding:5px 15px 5px 12px;border:1.5px solid var(--ink);border-radius:18px;font-size:15px;line-height:1.4}
+:is(.hm-gr,.hm-ag) .tog[aria-pressed="true"]{border-color:var(--fill);background:var(--fill);color:var(--on-fill)}
+:is(.hm-gr,.hm-ag) .tog:hover{background:var(--hover);text-decoration:none}
+:is(.hm-gr,.hm-ag) .tog[aria-pressed="true"]:hover{background:var(--fill-hover)}
 .hm-gr+.lnk{margin-top:18px}
 
 /* ---------- 締切と予定 ---------- */
 .hm-ag.k-sec{padding-top:64px}
 .hm-ag.k-sec h2{font-size:26px;font-weight:500}
+.hm-ag .k-row{padding:20px 0 22px}
+.hm-ag .k-row h3{font-size:19px}
+.hm-ag .k-days.is-word{font-size:22px}
+.hm-ag .k-days .n{font-size:46px}
+.hm-ag .k-amt{font-size:18px}
+.hm-ag .tog{margin-top:0}
+/* 公式の長い題は2行まで（全部は、開いた先に） */
+.hm-ag h3>a,.hm-fol li a,.hm-pr h3+p{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
 
 /* ---------- 池：ウォッチ中の動き ---------- */
 .hm-pond{padding-top:72px}
-.hm-pond-g{display:grid;grid-template-columns:39.4% minmax(0,1fr);align-items:center}
+.hm-pond-g{display:grid;grid-template-columns:39.4% minmax(0,1fr);align-items:start}
 .hm-pond-g h2{font-size:34px;line-height:1.2}
 .hm-pond-g .hm-p{max-width:22em;margin-top:14px;font-size:16px;color:var(--on-deep-2)}
 .hm-pond .file-note{color:var(--on-deep-2)}
@@ -86,7 +94,7 @@
 .hm-pr{display:grid;grid-template-columns:132px minmax(0,1fr) auto;column-gap:22px;align-items:center;min-height:96px;padding:12px 0 14px}
 .hm-pd{font-size:19px;font-weight:700;line-height:1;white-space:nowrap}
 .hm-pd .n{margin:0 4px;font-size:58px;line-height:.9}
-.hm-pd.is-day{font-size:20px;line-height:1.4;white-space:normal}
+.hm-pd.is-day{font-size:19px;line-height:1.4;white-space:normal}
 .is-near .hm-pd{color:var(--on-deep-soon)}
 .hm-pr h3{font-size:19px;line-height:1.45;word-break:keep-all;overflow-wrap:anywhere}
 .hm-pr h3 button{display:inline;font:inherit;text-align:start;text-decoration:underline;text-decoration-thickness:1.5px;text-decoration-color:var(--deep-line);text-underline-offset:.28em}
@@ -101,18 +109,19 @@
 
 /* ---------- 法案 ---------- */
 .hm-bills.is-wait{min-height:900px}
-@container main (min-width:1024px){.hm-bills .f2-gates{margin-top:-68px}.hm-bills .hm-hd-p{padding-right:4%}}
+@container main (min-width:1024px){.hm-bills .f2-gates{margin-top:-68px}.hm-bills .hm-hd{align-items:start}.hm-bills .hm-hd-p{padding-bottom:78px}}
+.hm-bill-a .srcl{font-size:15px}
 .hm-bill-a{display:flex;flex-direction:column;align-items:flex-start;gap:2px;margin-top:8px}
 
 /* ---------- 使える制度 ---------- */
 .hm-tabs{display:none}
-.hm-n{display:none}
 .hm-pg-w{overflow-x:clip}
 .hm-pgs{display:grid;grid-template-columns:repeat(var(--cols),minmax(0,1fr));max-width:1440px;margin:32px auto 0;padding:0 var(--m);--w:clamp(1.4px,.146cqw,2.1px)}
 .hm-pg{min-width:0}
 .hm-pgs svg{fill:none;stroke-width:var(--w);max-width:none;overflow:visible;pointer-events:none}
 .hm-pgs path{vector-effect:non-scaling-stroke}
 .hm-pband{display:block;width:100%}
+.hm-pband.hm-n{display:none}
 .hm-pband.hm-w{clip-path:inset(-9px 0 0 -9999px)}
 .hm-pl{overflow:visible clip}
 .hm-prule{position:absolute;left:0;bottom:0;width:100%;height:14px}
@@ -129,10 +138,12 @@
 /* ---------- 新しい動き ---------- */
 .hm-news-l{margin-top:44px}
 .hm-news-l.is-wait{min-height:414px}
-.hm-news .f2-turn .hm-sum{display:block}
+.hm-news .f2-turn li p{display:flex;flex-wrap:wrap;gap:0 18px}
 .hm-meta{display:flex;flex-wrap:wrap;align-items:baseline;gap:0 14px;color:var(--quiet);font-size:15px;line-height:1.6}
 .hm-meta .hm-meta{display:contents}
 .hm-meta .st,.hm-meta .sg{font-size:15px}
+/* 段階は、ことばで言う（点の並びは、読み上げにだけ残す） */
+.hm-meta .sg-d{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
 .hm-news-b,.hm-fol{max-width:1440px;margin:0 auto;padding:20px var(--m) 0 20.833%}
 .hm-fol{padding-top:44px}
 .hm-fol h3{font-size:19px}
@@ -170,14 +181,16 @@
 }
 
 /* 押せるものの高さ：せまい画面と、指で操作する端末では 44px */
-@media (pointer:coarse){.hm-gr .tog,.hm-drop,.hm-ask-l button{min-height:44px;border-radius:22px}}
+@media (pointer:coarse){:is(.hm-gr,.hm-ag) .tog,.hm-drop,.hm-ask-l button{min-height:44px;border-radius:22px}}
 @container main (max-width:1023.98px){
-  .hm-gr .tog,.hm-drop,.hm-ask-l button{min-height:44px;border-radius:22px}
+  :is(.hm-gr,.hm-ag) .tog,.hm-drop,.hm-ask-l button{min-height:44px;border-radius:22px}
   .hm-w{display:none!important}
-  .hm-n{display:block}
+  .hm-pband.hm-n{display:block}
+  .hm-from{position:static;width:auto;height:auto;clip-path:none}
+  .hm-got{order:0;margin-top:8px}
   .hm-cap{display:block;margin-top:8px;color:var(--quiet);font-size:15px;line-height:22px}
   .hm-ask{margin-top:18px}
-  .hm h1{font-size:clamp(28px,8.205cqw,46px);line-height:1.3125}
+  .hm h1{font-size:clamp(24px,8.205cqw,46px);line-height:1.3125}
   .hm-ten{padding-top:44px}
   .hm-hd{display:block}
   .hm-hd-p{margin-top:10px}
@@ -205,9 +218,9 @@
   .hm-cut{font-size:15px}
   .hm-gm{margin:0}
   .hm-gr .tog{margin-top:0}
+  .hm-ask-l button{padding:0 16px;margin-left:4px}
   .hm-gr+.lnk{margin-top:6px}
   .hm-news-l{margin-top:-18px}
-  .hm-news .f2-turn li p{display:block}
   .hm-news .f2-turn .hm-sum{display:none}
   .hm-news-b,.hm-fol{padding-left:var(--m)}
   .hm-src{display:block;padding-top:60px}
@@ -224,15 +237,18 @@
   .hm-ten-y{display:none}
   .hm-pj{display:block}
   .hm-pj-a{margin-top:2px}
-  .hm-more{text-align:left}
   .hm-pond{padding-top:40px}
   .hm-pond-g h2{font-size:24px;line-height:60px}
   .hm-pond-g .hm-big{font-size:60px;line-height:60px}
-  .hm-pr{grid-template-columns:minmax(0,1fr) auto;column-gap:12px;align-items:end;min-height:0;padding:10px 0 12px}
-  .hm-pr>div{grid-column:1/-1;grid-row:1}
+  .hm-pr{grid-template-columns:auto minmax(0,1fr) auto;column-gap:12px;align-items:center;min-height:0;padding:10px 0 12px}
+  .hm-pr>div{display:contents}
+  .hm-pr h3{grid-column:1/-1;grid-row:1}
+  .hm-pr h3+p{grid-row:2;align-self:center}
+  .hm-pm{margin-left:0}
   .hm-pr h3{font-size:17px}
   .hm-pd .n{font-size:42px}
   .hm-pd,.hm-pd.is-day{grid-row:2;font-size:17px}
+  .hm-drop{grid-row:2}
   .hm-tabs{justify-content:space-between;gap:12px;margin-top:6px}
   .hm-fol li{display:block}
   .hm-src{padding-top:50px}

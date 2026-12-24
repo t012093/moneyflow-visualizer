@@ -3,7 +3,7 @@
  * 何も置いていない人には、何ができるかと、始め方を
  */
 import { useMemo, type ReactNode } from 'react';
-import { dayCompact } from '../../lib/dates.ts';
+import { dayText } from '../../lib/dates.ts';
 import { dueView, rowAmt } from '../../lib/due.ts';
 import { cutNextText, cutPastText } from '../../lib/find.ts';
 import { homeWatch } from '../../lib/homeWatch.ts';
@@ -46,7 +46,7 @@ export function WatchPond() {
       key: `c:${c.key}`,
       soon: false,
       body: (
-        <PondGo when={dayCompact(c.date, today)} onGo={() => store.showWatch(c.target)} sub={<AiAfter text={changeMeta(c.kind, c.of)} ai={c.ai?.second} />}>
+        <PondGo when={dayText(c.date, today)} onGo={() => store.showWatch(c.target)} sub={<AiAfter text={changeMeta(c.kind, c.of)} ai={c.ai?.second} />}>
           <AiAfter text={c.text} ai={c.ai?.first} />
         </PondGo>
       )
@@ -71,6 +71,7 @@ export function WatchPond() {
               {w.count ? (
                 <>
                   {w.count.kind === 'changes' ? 'ウォッチ中の変化は ' : 'ウォッチ中の締切は '}
+                  <br className="hm-w" />
                   <span className="nb">
                     <Big n={w.count.n} />
                     件。

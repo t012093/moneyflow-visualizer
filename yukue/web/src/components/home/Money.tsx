@@ -9,11 +9,11 @@ import { collectedText, dateTimeText } from '../../lib/dates.ts';
 import { fileStatus } from '../../data/load.ts';
 import { changeOf, changeText, citedSources, popSource } from '../../lib/flowDetail.ts';
 import type { FlowItem } from '../../lib/flow/lines.ts';
-import { unitText } from '../../lib/flow/lines.ts';
+import { CHO, lineUnit, unitText } from '../../lib/flow/lines.ts';
 import { POOL_ID } from '../../lib/flowModel.ts';
-import { amountText } from '../../lib/format.ts';
+import { amountText, totalOf } from '../../lib/format.ts';
 import { projectsFigure } from '../../lib/home.ts';
-import { moneyModel, splitHeading, useDetail, type UseDetail } from '../../lib/homeMoney.ts';
+import { detailOf, moneyModel, splitHeading, type UseDetail } from '../../lib/homeMoney.ts';
 import { useApp, useUi } from '../../state/context.ts';
 import { routeHref, textArg } from '../../state/route.ts';
 import { SrcLink } from '../Bits.tsx';
@@ -22,7 +22,7 @@ import { River } from '../flow/River.tsx';
 import { Split } from '../flow/Split.tsx';
 import { Years, yearsUnit } from '../flow/Years.tsx';
 import { KeepDates } from '../KeepDates.tsx';
-import { Num, P } from '../Kit.tsx';
+import { Ja, Num } from '../Kit.tsx';
 import { AskForm } from './AskForm.tsx';
 import { setHome, useHome } from './homeState.ts';
 
@@ -32,7 +32,7 @@ export function Money() {
   const m = useMemo(() => moneyModel(budget), [budget]);
   const picked = useHome().use;
   const chosen = picked && m.uses.some(u => u.id === picked) ? picked : m.largest;
-  const detail = useMemo(() => useDetail(budget, chosen), [budget, chosen]);
+  const detail = useMemo(() => detailOf(budget, chosen), [budget, chosen]);
   const changes = useMemo(
     () =>
       new Map(
@@ -96,17 +96,17 @@ export function Money() {
             <br />
             ゆくえ。
           </h1>
-          <P className="hm-lead">
-            {`国の予算は${amountText({ v: fy.total, exact: fy.exact })}。`}
-            {`${m.from}で集めて、${m.uses.length}つの使いみちに分けます。`}
-            {`線1本が、およそ1兆円です。`}
-          </P>
+          <p className="hm-lead">
+            <Line text={`国の予算は${amountText({ v: fy.total, exact: fy.exact })}。`} />
+            <Line text={`${m.from}を集め、${m.uses.length}つに分けて使います。`} />
+            <Line text={`線1本が、約${unitText(lineUnit(m.total))}です。`} />
+          </p>
+          <Collected />
           <div className="hm-cap">
             {poolText && <p>{`前年度から${poolText.amount}`}</p>}
             {caption}
           </div>
           <AskForm />
-          <Collected />
         </div>
       </River>
       {detail && (
@@ -118,6 +118,13 @@ export function Money() {
     </>
   );
 }
+
+/** 1つの文。行が足りないときは、文の切れ目で折る */
+const Line = ({ text }: { text: string }) => (
+  <span className="sn">
+    <Ja text={text} />
+  </span>
+);
 
 /** 「財務省「令和8年度予算」」から、出したところの名前だけ */
 const ministry = (chip: string): string => /^[^「」（(]+/.exec(chip)?.[0].trim() ?? chip;
@@ -149,7 +156,7 @@ function Collected() {
   const both = grants === dateTimeText(updates.generatedAt, today);
   return (
     <p className="hm-got">
-      <KeepDates text={`政策の動き${both ? 'と補助金' : ''}は、${at}に集めました。`} />
+      <KeepDates text={`動き${both ? 'と補助金' : ''}は、${at}に集めました。`} />
     </p>
   );
 }
@@ -163,11 +170,13 @@ const DetailLink = ({ d }: { d: UseDetail }) => (
 );
 
 function SplitHead({ d }: { d: UseDetail }) {
-  const small = d.parts.some(p => p.oku < 1e4);
+  const { fy } = useApp().model;
+  const unit = lineUnit(totalOf(fy) * CHO);
+  const small = d.parts.some(p => p.oku < unit);
   return (
     <>
       <h2>{splitHeading(d)}</h2>
-      <p>{`線1本が、およそ1兆円。${small ? '1兆円に満たないものは点線1本です。' : ''}`}</p>
+      <p>{`線1本が、およそ${unitText(unit)}。${small ? `${unitText(unit)}に満たないものは点線1本です。` : ''}`}</p>
     </>
   );
 }
@@ -237,11 +246,6 @@ function Ten({ d }: { d: UseDetail | null }) {
         </div>
       )}
       <Projects />
-      <p className="hm-more">
-        <a className="lnk" href={routeHref('flow')}>
-          お金の流れをくわしく見る
-        </a>
-      </p>
     </section>
   );
 }
@@ -277,11 +281,14 @@ function Projects() {
           )}
         </p>
       )}
+      {RS && <SrcLink link={{ name: '出典：行政事業レビュー', url: RS.url }} />}
       <p className="hm-pj-a">
         <a className="lnk" href={routeHref('projects')}>
           事業と支出先を見る
         </a>
-        {RS && <SrcLink link={{ name: '出典：行政事業レビュー', url: RS.url }} />}
+        <a className="lnk" href={routeHref('flow')}>
+          お金の流れをくわしく見る
+        </a>
       </p>
     </div>
   );

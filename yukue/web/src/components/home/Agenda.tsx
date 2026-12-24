@@ -29,7 +29,6 @@ export function Agenda() {
         matters: model.matters,
         programs: model.programs,
         updates: model.updates,
-        jgrants: [],
         index: model.watchIndex,
         hasUpdate: id => model.upById.has(id)
       },

@@ -21,8 +21,12 @@ const isDeadline = (kind: ChangeKind): boolean => kind === 'deadline';
 export function homeWatch(sum: Pick<WatchSummary, 'changes' | 'upcoming' | 'deadlines'>): HomeWatch {
   const live = sum.deadlines.filter(d => d.left >= 0);
   const next = sum.upcoming.filter(u => !isDeadline(u.kind) && !u.date);
-  const out = { changes: sum.changes.slice(0, POND_CHANGES), deadlines: live.slice(0, POND_DEADLINES), next: next.slice(0, POND_NEXT) };
-  const more = sum.changes.length - out.changes.length + (live.length - out.deadlines.length) + (next.length - out.next.length);
+  const deadlines = live.slice(0, POND_DEADLINES);
+  // 締切が近づいたという知らせは、下の締切の行がそのまま言うので、行を分けない
+  const shown = new Set(deadlines.map(d => 'wd-' + d.key));
+  const news = sum.changes.filter(c => !(c.kind === 'deadline' && shown.has(c.target)));
+  const out = { changes: news.slice(0, POND_CHANGES), deadlines, next: next.slice(0, POND_NEXT) };
+  const more = news.length - out.changes.length + (live.length - out.deadlines.length) + (next.length - out.next.length);
   const count = sum.changes.length ? ({ kind: 'changes', n: sum.changes.length } as const) : live.length ? ({ kind: 'deadlines', n: live.length } as const) : null;
   return { count, ...out, more };
 }

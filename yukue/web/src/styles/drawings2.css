@@ -139,7 +139,7 @@
 .f2-turn .f2-enter.f2-w .f2-art{position:absolute;bottom:0}
 .f2-turn ol{overflow:clip}
 .f2-turn .f2-rule{position:absolute;left:0;bottom:0;pointer-events:none}
-.f2-turn li{min-height:82px;display:grid;grid-template-columns:20.833% minmax(0,1fr);align-items:end;padding:8px var(--padw) 12px 0}
+.f2-turn li{min-height:82px;display:grid;grid-template-columns:min(300px,20.833cqw) minmax(0,1fr);align-items:end;padding:8px var(--padw) 12px 0}
 .f2-turn li>div{min-width:0}
 .f2-turn time{padding-left:var(--m);font-size:16px;line-height:1.2;white-space:nowrap}
 .f2-turn time .n{margin-right:2px;font-size:42px;line-height:1}

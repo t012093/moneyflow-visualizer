@@ -6,7 +6,7 @@ import { useMemo, useRef } from 'react';
 import { fileStatus } from '../../data/load.ts';
 import { JGRANTS_PORTAL } from '../../lib/about.ts';
 import { keyProgram } from '../../lib/callProgram.ts';
-import { dateTimeText, dayText } from '../../lib/dates.ts';
+import { collectedText, dayText } from '../../lib/dates.ts';
 import { fallLayout, fallList, type FallGroup, type FallLayout } from '../../lib/flow2/fall.ts';
 import { grantCounts } from '../../lib/home.ts';
 import { grantMeta, nearGrants, OPEN_MAX } from '../../lib/homeGrants.ts';
@@ -36,7 +36,7 @@ export function Grants() {
   const soon = useMemo(() => grantCounts(listed, today).soon, [listed, today]);
   const byId = useMemo(() => new Map(listed.map(g => [g.id, g])), [listed]);
   const { later } = useHome();
-  const at = dateTimeText(jgrants.generatedAt, today);
+  const at = collectedText(jgrants.generatedAt, today);
   if (state === 'waiting' || state === 'missing')
     return (
       <section className={`hm-due hm-sec${state === 'waiting' ? ' is-wait' : ''}`} aria-labelledby="homeGrantsH" aria-busy={state === 'waiting'}>
@@ -138,7 +138,7 @@ function Column({ g, byId }: { g: FallGroup; byId: ReadonlyMap<string, JGrant> }
 
 function Grant({ g, withDay, today }: { g: JGrant; withDay: boolean; today: string }) {
   const { model } = useApp();
-  const id = `hg-${g.id}`;
+  const id = `hj-${g.id}`;
   const cut = callCut(keyProgram(canonicalKey(model.watchIndex, jgrantKey(g.id)), model), g.end ?? '', today);
   const cutLine = cut && cutText(cut, today);
   return (

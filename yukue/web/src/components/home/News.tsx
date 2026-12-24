@@ -6,8 +6,9 @@ import { useMemo, useRef } from 'react';
 import { typeInfo } from '../../content.ts';
 import { fileStatus } from '../../data/load.ts';
 import { callProgram } from '../../lib/callProgram.ts';
-import { dateTimeText, dayText } from '../../lib/dates.ts';
-import { briefQuestion } from '../../lib/home.ts';
+import { collectedText, dayText } from '../../lib/dates.ts';
+import { sentences } from '../../lib/flowDetail.ts';
+import { briefHeading, briefQuestion } from '../../lib/home.ts';
 import { homeNews, type NewsRow } from '../../lib/homeNews.ts';
 import { aiWritten, callDetail, callState, pickByTheme, twinSeen, updateStage } from '../../lib/updates.ts';
 import { useApp, useUi } from '../../state/context.ts';
@@ -34,7 +35,7 @@ export function News() {
   const shown = open || rows.length <= first + 1 ? rows : rows.slice(0, first);
   const rest = rows.length - shown.length;
   const all = model.updates.filter(u => !u.noise).length;
-  const at = dateTimeText(data.updates.generatedAt, today);
+  const at = collectedText(data.updates.generatedAt, today);
   const items = shown.map((r): TurnItem => ({ id: r.update.id, date: r.update.date, name: <NewsName r={r} />, sub: <NewsSub u={r.update} today={today} /> }));
   const showAll = (): void => {
     setHome({ news: true });
@@ -64,7 +65,7 @@ export function News() {
             政策の動きをすべて見る
           </a>
           {rows.length > 0 && (
-            <button className="lnk" type="button" onClick={() => void chat.ask(briefQuestion('新しい動き'))}>
+            <button className="lnk" type="button" onClick={() => void chat.ask(briefQuestion(briefHeading(data.briefing?.date, today)))}>
               このまとめについて聞く
             </button>
           )}
@@ -85,7 +86,7 @@ const NewsName = ({ r }: { r: NewsRow }) => (
 function NewsSub({ u, today }: { u: UpdateItem; today: string }) {
   return (
     <>
-      {u.summary && <span className="hm-sum">{u.summary}</span>}
+      {u.summary && <span className="hm-sum">{sentences(u.summary)[0]}</span>}
       <Meta u={u} today={today} />
     </>
   );

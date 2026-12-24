@@ -89,7 +89,7 @@ export interface UseDetail {
   years: { names: string[]; values: number[] } | null;
 }
 
-export function useDetail(budget: BudgetFile, id: string | null): UseDetail | null {
+export function detailOf(budget: BudgetFile, id: string | null): UseDetail | null {
   const u = budget.use.find(x => x.id === id);
   if (!u) return null;
   const cho = choOf(u);

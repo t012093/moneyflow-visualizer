@@ -55,6 +55,13 @@ describe('ホームの線の絵', () => {
     expect(gates(bills, null)).not.toContain('経過を見る');
   });
 
+  it('法案：ボタンの id は、広い画面の名前と細い画面の行で別（どちらも、もどったときにフォーカスを返せる）', () => {
+    const s = html(h(Gates, { layout: gatesLayout(bills, null), chosen: null, onChoose: none, idOf: (id, wide) => `${wide ? 'w' : 'n'}-${id}`, open: new Set<Gate>([0, 1, 2, 3]), onOpen: none }));
+    const ids = [...s.matchAll(/<button[^>]* id="([^"]+)"/g)].map(x => x[1]);
+    expect(new Set(ids).size).toBe(ids.length);
+    for (const b of bills) expect(ids).toEqual(expect.arrayContaining([`w-${b.id}`, `n-${b.id}`]));
+  });
+
   it('色を強制する表示では、縦書きの名前の色を自動で置きかえさせない（Chromium が落ちるため）', () => {
     const css = readFileSync(new URL('../../styles/drawings2.css', import.meta.url), 'utf8');
     const forced = css.slice(css.indexOf('@media (forced-colors:active)'));
