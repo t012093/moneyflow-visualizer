@@ -753,11 +753,15 @@ async function again(R) {
   const where = 'もう一度保存する';
   console.log(`\n== ${where} ==`);
   const { isOverP } = progRules(today);
-  const target = data.programs.find(p => p.apply && p.apply.draft && p.apply.needs.length > 1 && !isOverP(p));
+  // 受付中で下書きのある制度。データの日に無ければ、作った制度を、この文脈の制度のファイルに足して答える（scripts/lib/cases.cjs）
+  const real = cases.real(data.programs.find(p => p.apply && p.apply.draft && p.apply.needs.length && !isOverP(p)));
+  const own = real ? null : cases.openDraftProgram(data, today);
+  const target = real || (own && own.item);
+  if (target) cases.ran(where, '申請の準備の記録', target, `${today} に受付中で下書きのある制度が、データに無い`, own && own.from);
   // 前に見たときから段階が進んだ案件（「確認ずみにする」が出る）と、まだウォッチしていない案件
   const moved = data.matters && data.matters.items.find(m => m.cur > 0);
   const fresh = data.matters && data.matters.items.find(m => m !== moved);
-  if (!target || !moved || !fresh) return skip(where, 'もう一度保存する', `${today} に受付中の、下書きのひな形がある制度か、段階の進んだ案件が、データに無い`);
+  if (!target || !moved || !fresh) return skip(where, 'もう一度保存する', '段階の進んだ案件か、下書きのひな形がある制度が、データに無い');
   const seed = { matters: [{ id: moved.id, cur: moved.cur - 1, title: moved.title }], conds: [], deadlines: [], follow: [], seen: new Date(NOW_MS - 400 * 86400000).toISOString() };
   /** 保存を止める・もとにもどす（window.__keepOff）。full：書くと断られる、blocked：ふれるだけで断られる、lost：書けたように見えて、残っていない */
   const breaker = how => {
@@ -788,7 +792,7 @@ async function again(R) {
       viewport: { width: size.width, height: size.height }, colorScheme: scheme, locale: 'ja-JP', reducedMotion: 'reduce', acceptDownloads: true,
       storageState: { cookies: [], origins: [{ origin: new URL(BASE).origin, localStorage: [{ name: 'yukue.watch', value: JSON.stringify(seed) }] }] }
     });
-    await context.route('**/*', route => (route.request().url().startsWith(BASE) ? route.continue() : route.abort()));
+    await context.route('**/*', cases.serve(BASE, own ? own.files : {}));
     await context.addInitScript(breaker, how);
     const page = await context.newPage();
     const errors = [];
@@ -820,7 +824,7 @@ async function again(R) {
     await page.waitForFunction(() => ![...document.querySelectorAll('#v-watch button')].some(b => b.textContent.includes('確認ずみにする')));
     await page.fill('#standInput', '補助金 研究');
     await page.click('#v-watch .w-form button[type="submit"]');
-    await page.click('#v-watch button:has-text("待ち受ける")');
+    await page.getByRole('button', { name: '保存する', exact: true }).click();
     await page.waitForSelector('#v-watch li[id^="ws-"]');
     await page.locator('#w-follow .chips button').first().click();
     await go(`watch/${encodeURIComponent(fresh.id)}`);
@@ -923,6 +927,69 @@ async function setKept(page, field) {
   return readField(page, field);
 }
 
+/* ---------- 2つのタブ：ほかのタブで変えたことが出ても、こちらで打っているところは、消えず、動かない ---------- */
+async function typing(R) {
+  const { browser, data, today } = R;
+  const where = 'ほかのタブと、打ちかけのことば';
+  console.log(`\n== ${where} ==`);
+  const { isOverP } = progRules(today);
+  const real = cases.real(data.programs.find(p => p.apply && p.apply.draft && !isOverP(p)));
+  const own = real ? null : cases.openDraftProgram(data, today);
+  const target = real || (own && own.item);
+  if (!target) return skip(where, 'ほかのタブと、打ちかけのことば', '下書きのひな形がある制度が、データに無い');
+  cases.ran(where, '申請の準備の答え', target, `${today} に受付中で下書きのある制度が、データに無い`, own && own.from);
+  const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, locale: 'ja-JP', reducedMotion: 'reduce', storageState: { cookies: [], origins: [{ origin: new URL(BASE).origin, localStorage: [{ name: 'yukue.dock', value: '1' }] }] } });
+  await context.route('**/*', cases.serve(BASE, own ? own.files : {}));
+  const errors = [];
+  const openTab = async hash => {
+    const p = await context.newPage();
+    p.on('pageerror', e => errors.push(String(e)));
+    await p.goto(BASE + '#' + hash);
+    await p.waitForSelector(`section.view[data-view="${hash.split('/')[0]}"]`);
+    await p.waitForLoadState('networkidle');
+    return p;
+  };
+  const other = await openTab('me');
+  await openSettings(other);
+  const WORDS = '新しいオーブンを、来年の春に';
+  const PREFS = data.jgrants.items.length ? ['東京都', '大阪府', '北海道', '福岡県'] : [];
+  let turn = 0;
+  for (const [name, hash, sel, wide] of [
+    ['「AIに聞く」の欄', 'flow', '#q'],
+    ['ホームの欄', 'home', '#homeAsk'],
+    ['待ち受けの条件の欄', 'watch', '#standInput'],
+    ['さがすの欄', 'search', '#sxQ'],
+    ['申請の準備の答え', `apply/${encodeURIComponent(target.id)}`, '#aq1', true]
+  ]) {
+    const page = await openTab(hash);
+    await page.locator(sel).click();
+    await page.keyboard.type(WORDS);
+    await page.evaluate(s => document.querySelector(s).setSelectionRange(5, 5), sel);
+    const at = () => page.evaluate(s => ({ v: document.querySelector(s).value, on: document.activeElement === document.querySelector(s), caret: document.querySelector(s).selectionStart, y: Math.round(document.querySelector(s).getBoundingClientRect().top) }), sel);
+    const before = await at();
+    // ほかのタブで、設定を変える（1回めは立場から）
+    await setField(other, 'kind', turn % 2 ? 'person' : 'biz');
+    await setField(other, 'pref', PREFS[turn % 4] || '東京都');
+    turn++;
+    // こちらの画面に届くまで：届いたことは、設定を読む中身（このタブの保存の写し）で分かる
+    await page.waitForFunction(() => JSON.parse(localStorage.getItem('yukue.profile') || '{}').pref, null, { timeout: 5000 });
+    await page.evaluate(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))));
+    const after = await at();
+    await page.keyboard.type('か');
+    const typedOn = await at();
+    check(where, `${name}：打っているあいだに、ほかのタブで設定を変えても、ことば・フォーカス・カーソルは、そのまま。つづけて打てる`, before.v === WORDS && JSON.stringify([after.v, after.on, after.caret]) === JSON.stringify([WORDS, true, 5]) && typedOn.v === WORDS.slice(0, 5) + 'か' + WORDS.slice(5), { before, after, typedOn });
+    if (wide) {
+      // ほかのタブで変えた設定は、こちらのほかの画面にも出ている
+      await page.evaluate(() => (location.hash = 'me'));
+      await page.waitForSelector('section.view[data-view="me"]');
+      check(where, 'ほかのタブで変えた設定は、こちらのタブにも出る。打った答えは、残っている', (await setKept(page, 'pref')) === (await readField(other, 'pref')) && (await setKept(page, 'kind')) === (await readField(other, 'kind')) && JSON.stringify(await page.evaluate(() => JSON.parse(localStorage.getItem('yukue.apps')))).includes(WORDS.slice(0, 5) + 'か'), undefined);
+    }
+    await page.close();
+  }
+  check(where, 'どのタブも止まらない', errors.length === 0, errors);
+  await context.close();
+}
+
 /* ---------- 日付の関数で扱えない日時（とても遠い年）：保存されていても画面は出る。ファイルからは、どこが読めないかを言って断る ---------- */
 async function farDates(R) {
   const { browser } = R;
@@ -962,4 +1029,4 @@ async function farDates(R) {
   await context.close();
 }
 
-module.exports = { saving, again, tabs, farDates };
+module.exports = { saving, again, tabs, typing, farDates };

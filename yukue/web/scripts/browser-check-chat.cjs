@@ -1864,6 +1864,25 @@ async function runOne(browser, c, size, scheme, where) {
       await idle();
       const noPf = (await fakeRequests()).pop();
       check(where, '設定を使わない：何も送らない', !('profile' in noPf) && !JSON.stringify(noPf).includes('立場'), Object.keys(noPf));
+      // 切りかえも、保存できないときはそう言い、保存できるようになったら「もう一度保存する」で残る（ほかの保存するものは checks/keep.cjs の again）
+      if (overlay) await closeDock();
+      await go('me');
+      await page.evaluate(() => {
+        window.__put = Storage.prototype.setItem;
+        Storage.prototype.setItem = () => {
+          throw new DOMException('Quota exceeded', 'QuotaExceededError');
+        };
+      });
+      await page.check('#pf-ai');
+      const stored = () => page.evaluate(() => JSON.parse(localStorage.getItem('yukue.profile')).sendToAi === true);
+      const lost = { on: await page.locator('#pf-ai').isChecked(), mark: await count('.keep-mark'), note: await count('#v-me .keep-note'), stored: await stored() };
+      await page.evaluate(() => (Storage.prototype.setItem = window.__put));
+      await page.click('.keep-mark');
+      await page.click('.keep-pane button:has-text("もう一度保存する")');
+      await page.waitForSelector('.keep-mark', { state: 'detached' });
+      check(where, '切りかえを保存できないと、そう言う（画面ではオンのまま）。「もう一度保存する」で残る', lost.on && lost.mark === 1 && lost.note === 1 && !lost.stored && (await stored()) && (await page.locator('#pf-ai').isChecked()), lost);
+      await page.uncheck('#pf-ai');
+      await openDock();
     } else {
       check(where, '例でためすのボタンで設定を入れられる', false, undefined);
     }
