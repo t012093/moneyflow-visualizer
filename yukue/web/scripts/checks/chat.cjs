@@ -286,7 +286,7 @@ async function calls(R) {
       const a7 = await ask('いま何をウォッチしている？');
       check(where, 'かんたん応答（案件のファイルが読めない）：ウォッチの一覧の、控えの題の行も［AI要約］から（人の題には付けない）', a7.includes(`・［AI要約］${AI_T}（中身を読み込めませんでした）`) && !a7.includes(`［AI要約］${CLOSED_T}`), a7);
       const a8 = await ask(`「${AI_T}」は、その後どうなった？`);
-      check(where, 'かんたん応答（案件のファイルが読めない）：「その後どうなった？」の答えの、控えの題も［AI要約］から', a8.includes(`［AI要約］「${AI_T}」の中身（ウォッチの案件）を読み込めませんでした。`), a8);
+      check(where, 'かんたん応答（案件のファイルが読めない）：「その後どうなった？」の答えの、控えの題も［AI要約］から', a8.includes(`［AI要約］「${AI_T}」の中身（法案と予算の案件）を読み込めませんでした。`), a8);
     }
     await done();
   }
@@ -382,7 +382,7 @@ if (lateMatter) {
       sum.text.includes('いまウォッチしているのは、案件1件、') &&
         sum.text.includes(`・${lateMatter.title}（${mode === 'waiting' ? '中身を読み込んでいます…' : '中身を読み込めませんでした'}）`) &&
         !sum.text.includes('変化はありません') &&
-        (mode === 'waiting' ? !sum.buttons.some(b => b.includes('もう一度読み込む')) : sum.buttons.includes('ウォッチの案件をもう一度読み込む')) &&
+        (mode === 'waiting' ? !sum.buttons.some(b => b.includes('もう一度読み込む')) : sum.buttons.includes('法案と予算の案件をもう一度読み込む')) &&
         !JARGON.test(sum.text),
       sum
     );
@@ -390,7 +390,7 @@ if (lateMatter) {
     check(
       where,
       `チャット：ウォッチしている案件は、動き1件だけの代わりでは答えず、「まだウォッチしていません」とも言わない（${mode}）`,
-      one.text.startsWith(`「${lateMatter.title}」の中身（ウォッチの案件）を${mode === 'waiting' ? '読み込んでいます…' : '読み込めませんでした'}`) && !one.text.includes('まだウォッチしていません') && !one.text.includes('段階です'),
+      one.text.startsWith(`「${lateMatter.title}」の中身（法案と予算の案件）を${mode === 'waiting' ? '読み込んでいます…' : '読み込めませんでした'}`) && !one.text.includes('まだウォッチしていません') && !one.text.includes('段階です'),
       one
     );
     const brief = await askChat(page, briefQ);
@@ -410,7 +410,7 @@ if (lateMatter) {
     if (SHOTS) await page.screenshot({ path: path.join(SHOTS, `late-chat-${mode}-1440-light.png`) });
       land();
       // 読めなかったときは、答えの下のボタンで、案件のファイルだけを読み直す
-      if (mode === 'failed') await page.locator('.dock .act', { hasText: 'ウォッチの案件をもう一度読み込む' }).first().click();
+      if (mode === 'failed') await page.locator('.dock .act', { hasText: '法案と予算の案件をもう一度読み込む' }).first().click();
     await page.evaluate(() => (location.hash = '#watch'));
     await page.waitForSelector(`[id="wm-${lateMatter.id}"] ol.life`, { timeout: 10000 }).catch(() => undefined);
     const again = await askChat(page, watchQ);
@@ -424,7 +424,7 @@ if (lateMatter) {
     await context.close();
   }
 
-  // 答えの下の「ウォッチの案件をもう一度読み込む」を押す：「AIに聞く」は閉じず（狭い画面でも）、
+  // 答えの下の「法案と予算の案件をもう一度読み込む」を押す：「AIに聞く」は閉じず（狭い画面でも）、
   // その答えの下に、読み直しの今を出す（読み込んでいます… → 読み込めました／読み込めませんでした）。読めたら、読み直しのボタンは消える。
   // 読み直しているあいだも、ボタンは同じ場所に置いたまま（押せないと伝えるだけ）。フォーカスは押したボタンに残り、また読めなければ、
   // そのまま押し直せる（広い画面ではキーボードで、狭い画面では押して確かめる）
@@ -456,15 +456,15 @@ if (lateMatter) {
       page.on('pageerror', e => errors.push('pageerror: ' + String(e)));
       await page.goto(BASE + '#home');
       await page.waitForSelector('section.view[data-view="home"]');
-      await page.waitForFunction(() => /ウォッチの案件を読み込めませんでした/.test(document.getElementById('main').textContent || ''), null, { timeout: 8000 }).catch(() => undefined);
+      await page.waitForFunction(() => /法案と予算の案件を読み込めませんでした/.test(document.getElementById('main').textContent || ''), null, { timeout: 8000 }).catch(() => undefined);
       if (!(await page.locator('#q').isVisible().catch(() => false))) {
         await page.locator('.tabbar button:visible, .tabbar a:visible, .hdr .btn-ai:visible', { hasText: /AIに聞く/ }).first().click();
         await page.waitForSelector('#q', { state: 'visible' });
       }
       const first = await askChat(page, watchQ);
       const answer = page.locator('.dock .msg.ai').last();
-      const button = answer.locator('.act', { hasText: 'ウォッチの案件をもう一度読み込む' });
-      check(where, `チャットの読み直し（${label}）：答えの下に「ウォッチの案件をもう一度読み込む」がある`, (await button.count()) === 1, first);
+      const button = answer.locator('.act', { hasText: '法案と予算の案件をもう一度読み込む' });
+      check(where, `チャットの読み直し（${label}）：答えの下に「法案と予算の案件をもう一度読み込む」がある`, (await button.count()) === 1, first);
       // 読み直しの答えを止めておき、読んでいるあいだの答えの下を見る
       let release;
       gate = new Promise(r => (release = r));
@@ -487,12 +487,12 @@ if (lateMatter) {
           if (!a || a === document.body) return { tag: 'BODY', text: '', dock: false };
           return { tag: a.tagName, text: a.tagName === 'BUTTON' ? (a.textContent || '').trim() : '', dock: !!a.closest('.dock') };
         });
-      const RETRY_LABEL = 'ウォッチの案件をもう一度読み込む';
+      const RETRY_LABEL = '法案と予算の案件をもう一度読み込む';
       await press();
       await page.waitForFunction(() => {
         const ms = document.querySelectorAll('.dock .msg.ai');
         const n = ms[ms.length - 1] && ms[ms.length - 1].querySelector('.ch-note[data-kind="file"]');
-        return !!n && n.textContent === 'ウォッチの案件を読み込んでいます…';
+        return !!n && n.textContent === '法案と予算の案件を読み込んでいます…';
       }, null, { timeout: 5000 }).catch(() => undefined);
       const during = {
         note: await answer.locator('.ch-note[data-kind="file"]').innerText().catch(() => ''),
@@ -504,7 +504,7 @@ if (lateMatter) {
       check(
         where,
         `チャットの読み直し（${label}）：押しても「AIに聞く」を閉じず、答えの下に「読み込んでいます…」。ボタンは同じ場所に置いたまま、押せないと伝え、フォーカスはそのボタンに残る`,
-        during.open && during.note === 'ウォッチの案件を読み込んでいます…' && during.buttons.join('|') === first.buttons.join('|') && during.off === 'true' && during.focus.text === RETRY_LABEL && during.focus.dock && requests === n0 + 1,
+        during.open && during.note === '法案と予算の案件を読み込んでいます…' && during.buttons.join('|') === first.buttons.join('|') && during.off === 'true' && during.focus.text === RETRY_LABEL && during.focus.dock && requests === n0 + 1,
         { ...during, was: first.buttons, requests, n0 }
       );
       // 読み直しているあいだに、もう一度押しても、何も起きない（同じファイルを2回たのまない）
@@ -514,7 +514,7 @@ if (lateMatter) {
       if (SHOTS) await page.screenshot({ path: path.join(SHOTS, `late-chat-retry-${size.width}-${outcome}-waiting.png`) });
       release();
       gate = null;
-      const final = outcome === 'ok' ? 'ウォッチの案件を読み込めました。もう一度聞いてください。' : 'ウォッチの案件を読み込めませんでした。';
+      const final = outcome === 'ok' ? '法案と予算の案件を読み込めました。もう一度聞いてください。' : '法案と予算の案件を読み込めませんでした。';
       await page.waitForFunction(t => {
         const ms = document.querySelectorAll('.dock .msg.ai');
         const n = ms[ms.length - 1] && ms[ms.length - 1].querySelector('.ch-note[data-kind="file"]');
@@ -539,7 +539,7 @@ if (lateMatter) {
         // フォーカスを動かさずに、そのまま押し直せる。こんどは読める
         fail = false;
         await press();
-        const ok = 'ウォッチの案件を読み込めました。もう一度聞いてください。';
+        const ok = '法案と予算の案件を読み込めました。もう一度聞いてください。';
         await page.waitForFunction(t => {
           const ms = document.querySelectorAll('.dock .msg.ai');
           const n = ms[ms.length - 1] && ms[ms.length - 1].querySelector('.ch-note[data-kind="file"]');

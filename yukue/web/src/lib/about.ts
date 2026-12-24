@@ -256,7 +256,7 @@ export const DATA_NAMES: Readonly<Record<DataKey, string>> = {
   calendar: '締切と予定',
   jgrants: '受付中の補助金',
   run: '収集の記録',
-  matters: 'ウォッチの案件'
+  matters: '法案と予算の案件'
 };
 
 /** ファイルの置き場所（data/ の下の path）から、画面での呼び名 */

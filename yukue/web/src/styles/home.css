@@ -45,7 +45,9 @@
 .hm-facts dd{line-height:1.3}
 .hm-facts .n{font-size:32px}
 .hm-facts small{font-size:16px;white-space:nowrap}
-.hm-facts .srcl{margin-left:10px;padding:0;font-size:15px;font-weight:500}
+/* 数と出典のあいだは空き1つ（出典が次の行に折れたとき、行のはじめに字下げを残さない） */
+.hm-facts dd{word-spacing:5px}
+.hm-facts .srcl{padding:0;font-size:15px;font-weight:500;word-spacing:0}
 
 /* ---------- 10年と、事業・支出先 ---------- */
 .hm-ten{padding-top:60px}
