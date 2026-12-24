@@ -49,11 +49,49 @@ function derivedTopIds(items) {
   return out.slice(0, 6).map(u => u.id);
 }
 
+/** 目に見える文（読み上げだけの文 .sr を除く） */
+const SEEN = `el => { const c = el.cloneNode(true); c.querySelectorAll('.sr').forEach(x => x.remove()); return c.textContent.trim(); }`;
+
+/**
+ * 締切の行のいちばん左の、大きなことば（docs/dates.md）：きょう・あした・あと2〜99日、100日より先は日付そのもの（折れるのは「2027年」のあとだけ）
+ */
+const bigLeft = (today, date) => {
+  const n = daysUntil(today, date);
+  return n === 0 ? 'きょう' : n === 1 ? 'あした' : n > 99 ? forms.dayText(date, today) : `あと${n}日`;
+};
+
+/**
+ * 「前回からの動き」の数が、出ているところのどれでも同じか：上のメニューの数、帯の1文の数（動きが無いときは「動きはありません」で、数を書かない）、
+ * 読み上げの文、行の数（はじめは3件まで見せて、残りは「ほかのN件も見る」）。帯のメニューの数（締切・案件・待ち受け・分野）も、
+ * 節の数と、外した行を除いた行の数と同じ。返すのは、読んだもの全部（ok のほかは、失敗したときに見る）
+ */
+async function sameCount(page) {
+  return page.evaluate(() => {
+    const vis = el => !!el && el.getClientRects().length > 0 && getComputedStyle(el).visibility !== 'hidden';
+    const num = el => (el ? Number(el.textContent.replace(/[^0-9]/g, '')) : 0);
+    const heads = [...document.querySelectorAll('.hdr a[href="#watch"] .nav-n')].filter(vis);
+    const band = num(document.querySelector('#w-digest .k-ans .n'));
+    const said = document.querySelector('#w-digest p.sr');
+    const rows = [...document.querySelectorAll('#w-moved .w-mv')];
+    const shown = rows.filter(vis).length;
+    const more = [...document.querySelectorAll('#w-moved .k-after button')].filter(vis).map(b => b.textContent)[0] ?? '';
+    const parts = ['w-dl', 'w-m', 'w-stand', 'w-follow'].map((id, i) => {
+      const item = document.querySelectorAll('#v-watch .k-local li')[i];
+      return { id, menu: num([...(item?.querySelectorAll('.n') ?? [])].filter(vis)[0]), side: num(document.querySelector(`#${id} .k-cnt .n`)), rows: id === 'w-follow' ? document.querySelectorAll('#w-follow [aria-pressed="true"]').length : document.querySelectorAll(`#${id} .wd, #${id} .wm, #${id} .ws`).length };
+    });
+    const out = { header: heads.length > 1 ? -1 : num(heads[0]), band, said: said ? num({ textContent: (/、(\d+)件/.exec(said.textContent) ?? ['', '0'])[1] }) : 0, rows: rows.length, shown, more, parts, answer: document.querySelector('#v-watch .k-ans')?.textContent ?? '' };
+    const rest = Number((/^ほかの(\d+)件も見る$/.exec(more) ?? [0, 0])[1]);
+    out.ok = out.header === band && band === rows.length && out.said === band && shown + rest === rows.length &&
+      (band > 0 || !document.querySelector('#w-moved')) && parts.every(p => p.menu === p.side && p.side === p.rows);
+    return out;
+  });
+}
+
 const sameSet = (a, b) => a.length === b.length && [...a].sort().join('\n') === [...b].sort().join('\n');
 
 /**
  * ウォッチを、はじめから終わりまで続けて使う：はじめに → 案件を足す → 中身を開く → 待ち受けを保存する → 制度をさがすで締切をウォッチする →
- * 分野を追う（ホームにその分野の動き）→ 前回からの変化（ナビ・ホームと同じ数）→ 確認しました → 読み込み直しても残る →
+ * 分野を追う（ホームにその分野の動き）→ 前回からの動き（ナビ・ホームと同じ数）→ 確認ずみにする → 読み込み直しても残る →
  * 政策の動きの「ウォッチ中」の印 → マイページで、ウォッチをすべて消す → まだウォッチしていない案件を、アドレスで指して開く
  */
 async function walk(v) {
@@ -63,9 +101,10 @@ async function walk(v) {
   if (isOverlay) await closeDock();
   await go('watch');
   const W = '#v-watch';
+  const GRANT_MODE = '#v-find .fd-modes button:has-text("受付中の補助金")';
   const firstText = await text(W);
-  check(where, 'ウォッチ：はじめては「はじめに」を出し、変化の欄と数は出さない', (await count(`${W} .w-start`)) === 1 && (await count(`${W} .w-digest`)) === 0 && (await headerCount()) === 0, await headerCount());
-  check(where, 'ウォッチ：何のための画面かを1文で', (await text(`${W} .w-start-p`)).includes('前回から動いたことを上にまとめて出します'), await text(`${W} .w-start-p`));
+  check(where, 'ウォッチ：はじめては「はじめに」を出し、変化の欄と数は出さない', (await count(`${W} #w-start`)) === 1 && (await count(`${W} #w-digest, ${W} #w-moved`)) === 0 && (await headerCount()) === 0, await headerCount());
+  check(where, 'ウォッチ：何のための画面かを1文で', (await text(`${W} .k-band .k-sup`)).includes('前回から動いたことを上にまとめて出します'), await text(`${W} .k-band .k-sup`));
   check(where, 'ウォッチ：「サンプル」と書かない', !firstText.includes('サンプル'), undefined);
   check(
     where,
@@ -74,12 +113,12 @@ async function walk(v) {
     undefined
   );
   // 候補の案件：matters.json の top（無ければ、動きから組み立てた案件の top）
-  const suggIds = await page.locator(`${W} .w-start button[id^="wa-"]`).evaluateAll(bs => bs.map(b => b.id.slice(3)));
+  const suggIds = await page.locator(`${W} #w-start button[id^="wa-"]`).evaluateAll(bs => bs.map(b => b.id.slice(3)));
   const topWant = data.matters ? fileTopIds(data.matters) : derivedTopIds(data.updates.items);
   check(where, 'ウォッチ：候補は、top の付いた動いている案件', suggIds.length > 0 && sameSet(suggIds, topWant), { suggIds, topWant });
   // 待ち受けの例：いまのデータで合うものがある2〜3件。合う数の多い順
-  const examples = await page.locator(`${W} .w-start button.w-addc:not([id^="wa-"])`).evaluateAll(bs =>
-    bs.map(b => [b.querySelector('span').textContent, Number((/^いま(\d+)件$/.exec(b.querySelector('small').textContent) || [0, 0])[1])])
+  const examples = await page.locator(`${W} #w-start .w-ex button`).evaluateAll(bs =>
+    bs.map(b => [b.firstChild.textContent, Number((/^いま(\d+)件$/.exec(b.querySelector('small').textContent) || [0, 0])[1])])
   );
   check(
     where,
@@ -103,7 +142,7 @@ async function walk(v) {
     return { top: Math.round(r.top), h: innerHeight, focus: document.activeElement === el };
   }, `wm-${mid}`);
   check(where, 'ウォッチ：候補を押すと、足した案件まで動いて、フォーカスを移す', pos.top >= 0 && pos.top < pos.h * 0.7 && pos.focus, pos);
-  check(where, 'ウォッチ：足すと「はじめに」は消え、前回からの変化の欄になる', (await count(`${W} .w-start`)) === 0 && (await count('#w-digest[aria-live="polite"]')) === 1, undefined);
+  check(where, 'ウォッチ：足すと「はじめに」は消え、前回からの変化の欄になる', (await count(`${W} #w-start`)) === 0 && (await count('#w-digest[aria-live="polite"]')) === 1, undefined);
   const trackSteps = await count(`${card} ol.life > li`);
   check(where, 'ウォッチ：案件の段階の線と「いま」', (mfile ? trackSteps === mfile.steps.length : trackSteps >= 1) && (await count(`${card} ol.life > li[aria-current="step"]`)) === 1, trackSteps);
   if (mfile && mfile.open && mfile.open.length) {
@@ -115,7 +154,7 @@ async function walk(v) {
     const omC = await caseOf('ウォッチ：まだ決まっていないことを、段階の下に札で', null, () => cases.openMatter(data), `候補の1つめの案件（${mid}）に、まだ決まっていないことが無い`, '#watch', async () => {
       await page.evaluate(() => localStorage.removeItem('yukue.watch'));
       await page.reload();
-      await page.waitForSelector(`${W} .w-start`);
+      await page.waitForSelector(`${W} #w-start`);
       if (isOverlay) await closeDock();
     });
     const om = omC.item;
@@ -128,17 +167,19 @@ async function walk(v) {
     await omC.done();
   }
   // 2. 中身を開く
-  const openBtn = page.locator(`${card} .wm-open`);
+  const openBtn = page.locator(`${card} .k-act button[aria-expanded]`);
   check(where, 'ウォッチ：中身は、はじめは閉じている', (await openBtn.getAttribute('aria-expanded')) === 'false' && !(await page.locator(`[id="wlog-${mid}"]`).isVisible()), undefined);
   await openBtn.click();
   const more = await page.locator(`[id="wlog-${mid}"]`).innerText();
   check(
     where,
-    'ウォッチ：開くと、内容・まだ決まっていないこと・次の節目・これまでの経過・ウォッチをやめる',
-    (await openBtn.getAttribute('aria-expanded')) === 'true' && ['内容', 'まだ決まっていないこと', '次の節目', 'これまでの経過', 'ウォッチをやめる'].every(w => more.includes(w)),
+    'ウォッチ：開くと、内容・まだ決まっていないこと・次の節目・これまでの経過・一次情報、「その後は？」',
+    (await openBtn.getAttribute('aria-expanded')) === 'true' && ['内容', 'まだ決まっていないこと', '次の節目', 'これまでの経過', 'その後は？'].every(w => more.includes(w)) && (!mfile || !(mfile.links || []).length || more.includes('一次情報')),
     more.slice(0, 200)
   );
-  if (mfile) check(where, 'ウォッチ：これまでの経過は、出来事の数だけ', (await count(`${card} .wm-ev > li`)) === mfile.events.length, await count(`${card} .wm-ev > li`));
+  const dropName = await page.locator(`[data-drop="matter:${mid}"]`).evaluate(b => b.textContent);
+  check(where, 'ウォッチ：行の「外す」は、何のウォッチをやめるのかも、読み上げで言う', /^外す：.*「.+」のウォッチをやめる$/.test(dropName) && (!mfile || dropName.includes(mfile.title)), dropName);
+  if (mfile) check(where, 'ウォッチ：これまでの経過は、出来事の数だけ', (await count(`${card} .w-ev > li`)) === mfile.events.length, await count(`${card} .w-ev > li`));
   await noOverflow('watch（案件を開く）');
 
   // 3. 書いた言葉から、待ち受けを保存する（下書きの札を1つはずしてから）
@@ -149,7 +190,7 @@ async function walk(v) {
   const draftChips = page.locator(`${W} .w-draft .chips button`);
   const nChips = await draftChips.count();
   check(where, '待ち受け：書いた言葉を、条件の札にする', nChips >= 2, await page.locator(`${W} .w-draft`).innerText());
-  check(where, '待ち受け：いま合うものの数（例の数と同じ）', (await text(`${W} .w-draft .cap`)) === `いまのデータで、この条件に合うものは${exHits}件です。`, await text(`${W} .w-draft .cap`));
+  check(where, '待ち受け：いま合うものの数（例の数と同じ）', (await text(`${W} .w-draft-n`)) === `いまのデータで、この条件に合うものは${exHits}件です。`, await text(`${W} .w-draft-n`));
   check(where, '待ち受け：下書きができたら「保存する」にフォーカス', (await page.evaluate(() => document.activeElement && document.activeElement.textContent.trim())) === '保存する', undefined);
   const lastChip = await draftChips.last().getAttribute('aria-label');
   await draftChips.last().click();
@@ -168,27 +209,36 @@ async function walk(v) {
     return { id: el.id, top: Math.round(r.top), h: innerHeight, focus: document.activeElement === el, text: el.innerText };
   });
   check(where, '待ち受け：保存すると、その待ち受けまで動いて、フォーカスを移す', ws.focus && ws.top >= 0 && ws.top < ws.h * 0.7, { top: ws.top, h: ws.h, focus: ws.focus });
-  const whys = await page.locator(`[id="${ws.id}"] .whit .w-why`).allInnerTexts();
-  check(where, '待ち受け：いま合うものと、合った理由', /いま合うもの \d+件/.test(ws.text) && whys.length >= 1 && whys.every(w => w.trim().length > 0), whys.slice(0, 2));
+  // 左の数・開くボタンの数・開いた一覧の数は同じ（21件からは20件ずつ：watch.hits）。どの行にも、合った理由
+  const wsN = Number(await page.locator(`[id="${ws.id}"] .k-when .n`).innerText());
+  await page.click(`[id="${ws.id}"] .k-act button[aria-expanded]`);
+  const whys = await page.locator(`[id="${ws.id}"] .w-hit > .k-hint`).allInnerTexts();
+  check(where, '待ち受け：いま合うものと、合った理由', /いま合うもの/.test(ws.text) && ws.text.includes(`${wsN}件を見る`) && whys.length === Math.min(20, wsN) && whys.length >= 1 && whys.every(w => w.trim().length > 0), { wsN, whys: whys.slice(0, 2) });
+  await page.click(`[id="${ws.id}"] .k-act button[aria-expanded]`);
   const savedW = await page.evaluate(() => JSON.parse(localStorage.getItem('yukue.watch')));
   check(where, '待ち受け：この端末に保存する（yukue.watch）', !!savedW && savedW.conds.length === 1 && savedW.matters.length === 1 && savedW.matters[0].id === mid, savedW && savedW.conds);
 
   // 4. 制度をさがす（Jグランツ）で、締切をウォッチする
-  // 締切をウォッチしたものの、ウォッチの締切の札（jgTile）と、チャットの「締切が近いものは？」の答え（jgChat）。実データでも作った場合でも同じ確かめ
-  const jgTile = async (jg, jgLeft) => {
-    const tile = await page.evaluate(() => {
+  // 締切をウォッチしたものの、ウォッチの締切の行（jgTile）と、チャットの「締切が近いものは？」の答え（jgChat）。実データでも作った場合でも同じ確かめ
+  const jgTile = async (jg, jgEnd) => {
+    const tile = await page.evaluate(seen => {
       const t = document.querySelector('#v-watch .wd');
-      const shown = el => [...el.childNodes].filter(n => !(n.classList && n.classList.contains('sr'))).map(n => n.textContent).join('');
-      return t && { title: t.querySelector('.w-row-t').textContent, left: shown(t.querySelector('.wd-left')), bar: !!t.querySelector('.wd-bar i'), links: [...t.querySelectorAll('a')].map(a => a.getAttribute('href')) };
-    });
+      const shown = new Function('el', `return (${seen})(el)`);
+      return t && { title: shown(t.querySelector('h3')), left: shown(t.querySelector('.k-when .k-days')), bar: t.style.getPropertyValue('--l'), line: !!t.querySelector('.k-line'), links: [...t.querySelectorAll('a')].map(a => a.getAttribute('href')) };
+    }, SEEN);
     // 締切より前に済ませる手順の期限のある制度と同じ補助金なら、大きな数はその期限まで。期限を過ぎていれば「依頼済みの人だけ」
     const same = data.programs.find(p => (p.cutoffs || []).length && p.status !== 'closed' && [p.link, ...(p.sources || [])].some(l => l && (l.url || '').includes('/subsidy/' + jg.id.slice(3))));
     const cuts = same ? [...same.cutoffs].sort((a, b) => (a.date < b.date ? -1 : 1)) : [];
     const nextCut = cuts.find(c => c.date >= today);
     const passedCut = cuts.filter(c => c.date < today).pop();
-    const cutLeft = nextCut ? daysUntil(today, nextCut.date) : null;
-    const leftWant = nextCut ? (cutLeft > 0 ? `あと${cutLeft}日` : 'きょうまで') : passedCut ? '依頼済みの人だけ' : jgLeft > 0 ? `あと${jgLeft}日` : 'きょうまで';
-    check(where, '締切：残りの日数を大きく、棒と、リンク', !!tile && tile.title === jg.title && tile.left === leftWant && tile.bar && tile.links.every(h => h.startsWith('https://')), { tile, leftWant });
+    // 期限を過ぎて「依頼済みの人だけ」のものには、残りの日数の線を引かない（ほかの人は、もう申請できない）
+    const act = nextCut ? nextCut.date : jgEnd;
+    const passed = !nextCut && !!passedCut;
+    const leftWant = passed ? '依頼済みの人だけ' : bigLeft(today, act);
+    const lineWant = Math.min(1, Math.max(0.015, daysUntil(today, act) / 30)) * 100;
+    // 人が確かめた制度と同じ補助金なら、行の名前は、どの画面とも同じその制度の短い名前
+    const titleWant = same ? (same.short && same.short.name) || same.name : jg.title;
+    check(where, '締切：残りの日数を大きく、線（右はしで30日）と、リンク', !!tile && tile.title === titleWant && tile.left === leftWant && tile.line === !passed && (passed || Math.abs(parseFloat(tile.bar) - lineWant) < 0.6) && tile.links.every(h => h.startsWith('https://') || h.startsWith('#')), { tile, leftWant, lineWant, titleWant });
   };
   const jgChat = async jg => {
     await openDock();
@@ -201,28 +251,28 @@ async function walk(v) {
     check(where, 'チャット：ウォッチしている締切を、近い順に答える', ans.includes('ウォッチしている締切は1件です') && ans.includes(jg.title), ans.slice(0, 120));
     if (isOverlay) await closeDock();
   };
-  /** 受付中の補助金（Jグランツ）の一覧で、締切をウォッチできるカードの1つめ（{ id: 'jg-…', title }） */
+  /** 受付中の補助金（Jグランツ）の一覧で、締切をウォッチできる行の1つめ（{ id: 'jg-…', title }） */
   const jgFirst = () =>
     page.evaluate(() => {
-      const b = [...document.querySelectorAll('#v-find .prog .prog-act button')].find(x => x.textContent.includes('締切をウォッチ'));
-      const art = b && b.closest('.prog');
-      return art ? { id: art.id, title: art.querySelector('.prog-name').textContent } : null;
+      const b = document.querySelector('#v-find .fd-jg .tog[aria-pressed="false"]');
+      const row = b && b.closest('.fd-jg');
+      return row ? { id: row.id, title: row.querySelector('h3').textContent.trim() } : null;
     });
-  /** そのカードの「締切をウォッチ」を押して、押した状態を伝えるかを見る。返すのは、締切まであと何日か */
+  /** その行の「ウォッチする」を押して、押した状態を伝えるかを見る。返すのは、締切の日 */
   const jgWatch = async (jg, items) => {
     const g = items.find(x => 'jg-' + x.id === jg.id);
-    const btn = page.locator(`[id="${jg.id}"] .prog-act button`);
+    const btn = page.locator(`[id="${jg.id}"] .tog`);
     await btn.click();
     check(where, '制度をさがす：締切をウォッチ（押した状態を伝える）', (await btn.getAttribute('aria-pressed')) === 'true' && (await btn.innerText()).trim() === 'ウォッチ中', await btn.innerText());
-    return g ? daysUntil(today, g.end) : null;
+    return g ? g.end : null;
   };
   await go('find');
-  await page.click('#v-find .seg button:has-text("受付中の補助金（Jグランツ）")');
+  await page.click(GRANT_MODE);
   const jg = cases.real(await jgFirst());
-  let jgLeft = null;
+  let jgEnd = null;
   if (jg) {
     cases.ran(where, '制度をさがす：Jグランツの締切をウォッチ（と、ウォッチの締切の札・チャットの締切の答え）', { id: jg.id.slice(3) });
-    jgLeft = await jgWatch(jg, data.jgrants.items);
+    jgEnd = await jgWatch(jg, data.jgrants.items);
   } else {
     // データの日に受付中の補助金が無ければ、作った補助金（cases.cjs の openGrant）を答える文脈で、締切をウォッチし、
     // ウォッチの締切の札とチャットの答えまでを、続けて見る（この文脈のウォッチには、締切を足さない）
@@ -232,30 +282,30 @@ async function walk(v) {
       () => cases.openGrant(data, today),
       `${today} に受付中で締切のある補助金が、データに無い`,
       '#find',
-      () => page.click('#v-find .seg button:has-text("受付中の補助金（Jグランツ）")')
+      () => page.click(GRANT_MODE)
     );
     if (jgC.files) {
       const jgB = { id: 'jg-' + jgC.item.id, title: jgC.item.title };
       await page.fill('#jgQ', jgC.item.title);
-      await page.waitForSelector(`[id="${jgB.id}"] .prog-act button`, { timeout: 8000 }).catch(() => undefined);
-      const left = await jgWatch(jgB, jgC.files['programs/jgrants.json'].items);
+      await page.waitForSelector(`[id="${jgB.id}"] .tog`, { timeout: 8000 }).catch(() => undefined);
+      const end = await jgWatch(jgB, jgC.files['programs/jgrants.json'].items);
       await page.fill('#jgQ', '');
       await go('watch');
       if (isOverlay) await closeDock();
-      await jgTile(jgB, left);
+      await jgTile(jgB, end);
       await jgChat(jgB);
     }
     await jgC.done();
   }
-  await page.click('#v-find .seg button:has-text("すべての制度")');
+  await page.click('#v-find .fd-modes button:has-text("すべての制度")');
   await go('watch');
-  if (jg) await jgTile(jg, jgLeft);
+  if (jg) await jgTile(jg, jgEnd);
 
   // 5. 分野をまとめて追う → ホームにその分野の動き
   for (const name of ['社会保障', '産業・エネルギー']) await page.click(`#w-follow .chips[aria-label="追う分野"] button:has-text("${name}")`);
   check(where, '分野をまとめて追う：押した状態を伝える', (await count('#w-follow .chips[aria-label="追う分野"] button[aria-pressed="true"]')) === 2, undefined);
   // メールやアプリへのお知らせはない（押せないボタンは置かず、1行で言う）
-  const notify = await text('#w-follow .w-notify-t');
+  const notify = await text('#w-follow .w-notify');
   check(where, 'お知らせは、サイトを開いたときだけ（メール・アプリは無いと言う）', notify.includes('このサイトを開いたときに出します') && notify.includes('メールやアプリへのお知らせはありません') && (await count('#w-follow button:disabled')) === 0, notify);
   await go('home');
   const followTitles = (await page.locator('.home-follow .rows .row .row-t').allInnerTexts()).map(t => t.trim());
@@ -275,14 +325,16 @@ async function walk(v) {
   await page.reload();
   await page.waitForSelector('section.view[data-view="watch"]');
   if (isOverlay) await closeDock();
-  const n = Number(await text('#w-digest .wg-n b'));
+  const same = await sameCount(page);
+  const n = same.band;
   check(where, 'ウォッチ：前回見たときからの変化を数える', n >= 1, n);
-  const parts = await page.evaluate(() => [...document.querySelectorAll('#w-digest .wg-n, #w-digest .rows, #w-digest .d-act')].map(e => e.className));
-  check(where, 'ウォッチ：数 → 変化の一覧 → 「確認しました」の順', JSON.stringify(parts) === JSON.stringify(['wg-n', 'rows', 'd-act']) && (await count('#w-digest .rows .row')) === n, parts);
+  check(where, 'ウォッチ：帯の数・上のメニューの数・「前回からの動き」の行の数・読み上げの数・節ごとの数が、みな同じ', same.ok, same);
+  const parts = await page.evaluate(() => [...document.querySelectorAll('#w-digest .k-ans, #v-watch .k-band-b .btn, #v-watch .k-band-b .lnk, #w-moved .k-rows')].map(e => (e.matches('.k-rows') ? '一覧' : e.matches('.k-ans') ? '数' : e.textContent)));
+  check(where, 'ウォッチ：数 → 動いたものを見る・確認ずみにする → 動きの一覧の順', JSON.stringify(parts) === JSON.stringify(['数', '動いたものを見る', '確認ずみにする', '一覧']) && (await count('#w-moved .w-mv')) === n, parts);
   check(where, 'ウォッチ：数は読み上げでも伝わる', (await text('#w-digest p.sr')).includes(`${n}件の変化があります`), undefined);
-  check(where, 'ウォッチ：変化の数は、ナビ（狭い画面は目のアイコンの点）と同じ', (await headerCount()) === n, { header: await headerCount(), n });
+  check(where, 'ウォッチ：変化の数は、ナビ（電話の幅では、メニューの外の「ウォッチ」）と同じ', (await headerCount()) === n, { header: await headerCount(), n });
   const seenDay = jst(back).ymd;
-  if (mfile && mfile.events.some(e => e.date > seenDay)) check(where, 'ウォッチ：前回からの出来事に「新」の印', (await count(`${card} .pill-n`)) >= 1, undefined);
+  if (mfile && mfile.events.some(e => e.date > seenDay)) check(where, 'ウォッチ：前回からの出来事に「新」の印', (await page.locator(`${card} .w-new:visible`).count()) >= 1, undefined);
   await noOverflow('watch（変化あり）');
   await shot('watch-changes');
   await go('home');
@@ -291,13 +343,13 @@ async function walk(v) {
   // チャット：「締切が近いものは？」（作った場合は、上で見た）
   if (jg) await jgChat(jg);
 
-  // 7. 「確認しました」で0件に。読み込み直しても残る
+  // 7. 「確認ずみにする」で0件に。読み込み直しても残る
   await go('watch');
-  await page.click('#w-digest button:has-text("確認しました")');
+  await page.click('#v-watch .k-band-b button:has-text("確認ずみにする")');
   check(
     where,
-    'ウォッチ：「確認しました」で、変化の数を0にする',
-    (await text('#w-digest .wg-n b')) === '0' && (await count('#w-digest .wg-calm')) === 1 && (await headerCount()) === 0 && (await page.evaluate(() => document.activeElement && document.activeElement.id)) === 'w-digest',
+    'ウォッチ：「確認ずみにする」で、動きはありませんと言い、数を消す（大きな0は出さない）',
+    (await text('#w-digest .k-ans')) === '前回から、動きはありません。' && (await count('#w-digest .n, #w-moved')) === 0 && (await sameCount(page)).ok && (await headerCount()) === 0 && (await page.evaluate(() => document.activeElement && document.activeElement.id)) === 'w-digest',
     await text('#w-digest')
   );
   const seenNow = await page.evaluate(() => JSON.parse(localStorage.getItem('yukue.watch')).seen);
@@ -308,7 +360,7 @@ async function walk(v) {
   check(
     where,
     'ウォッチ：読み込み直しても残る（案件・待ち受け・締切・0件）',
-    (await count(card)) === 1 && (await count(`[id="${ws.id}"]`)) === 1 && (await count('#v-watch .wd')) === (jg ? 1 : 0) && (await text('#w-digest .wg-n b')) === '0' && (await headerCount()) === 0,
+    (await count(card)) === 1 && (await count(`[id="${ws.id}"]`)) === 1 && (await count('#v-watch .wd')) === (jg ? 1 : 0) && (await text('#w-digest .k-ans')) === '前回から、動きはありません。' && (await headerCount()) === 0,
     undefined
   );
   // 政策の動きにも「ウォッチ中」の印
@@ -316,7 +368,7 @@ async function walk(v) {
   if (watchedUp) {
     await go('updates');
     await upFill(page, data.updates.items.find(u => u.id === watchedUp).title);
-    check(where, '政策の動き：ウォッチしている案件に「ウォッチ中」の印', (await page.locator(`[id="up-${watchedUp}"] .up-meta .w-on`).count()) === 1, watchedUp);
+    check(where, '政策の動き：ウォッチしている案件に「ウォッチ中」の印', (await page.locator(`[id="up-${watchedUp}"] .w-on`).count()) === 1, watchedUp);
     await upFill(page, '');
   } else skip(where, '政策の動き：ウォッチしている案件に「ウォッチ中」の印', `ウォッチした案件（${mid}）の動きが、政策の動きに無い`);
 
@@ -328,11 +380,11 @@ async function walk(v) {
   check(
     where,
     'ウォッチをすべて消す',
-    (await page.evaluate(() => localStorage.getItem('yukue.watch'))) === null && (await text('#v-me .f-save:has-text("ウォッチ")')) === 'ウォッチを、すべて消しました' && (await count('#v-me button:has-text("ウォッチをすべて消す"):disabled')) === 1,
+    (await page.evaluate(() => localStorage.getItem('yukue.watch'))) === null && (await text('#v-me #me-keep [role="status"]')) === 'ウォッチを、すべて消しました。' && (await count('#v-me button:has-text("ウォッチをすべて消す")')) === 0,
     undefined
   );
   await go('watch');
-  check(where, 'ウォッチ：消したあとは「はじめに」に戻る', (await count(`${W} .w-start`)) === 1 && (await headerCount()) === 0, undefined);
+  check(where, 'ウォッチ：消したあとは「はじめに」に戻る', (await count(`${W} #w-start`)) === 1 && (await headerCount()) === 0, undefined);
 
   // 9. まだウォッチしていない案件を、アドレスで指して開く（さがした結果などから来たとき）
   if (data.matters && data.matters.items.length) {
@@ -342,49 +394,50 @@ async function walk(v) {
       await page.evaluate(h => {
         window.location.hash = h;
       }, 'watch/' + encodeURIComponent(id));
-      await page.waitForSelector(`article[id="wa-${id}"]`);
+      await page.waitForSelector(`li[id="wa-${id}"]`);
       await page.waitForTimeout(150);
     };
     await openAt(pm.id);
-    const pv = `article[id="wa-${pm.id}"]`;
+    const pv = `li[id="wa-${pm.id}"]`;
     check(
       where,
-      'ウォッチ：まだウォッチしていない案件をアドレスで開くと、その中身をいちばん上に出す',
+      'ウォッチ：まだウォッチしていない案件をアドレスで開くと、その中身を、帯のすぐ下に出す',
       (await count(`[id="wa-${pm.id}"]`)) === 1 &&
-        (await text(`${pv} .wm-title`)) === pm.title &&
+        (await text(`${pv} h3`)) === pm.title &&
         (await count(`${pv} ol.life > li`)) === pm.steps.length &&
-        (await count(`${pv} .wm-more:not([hidden])`)) === 1 &&
+        (await page.locator(`${pv} [id="wlog-${pm.id}"]`).isVisible()) &&
         (await count(`${pv} button:has-text("ウォッチする")`)) >= 1 &&
+        (await page.evaluate(() => document.querySelector('#v-watch .k-sec').id)) === 'w-this' &&
         (await page.evaluate(id => document.activeElement && document.activeElement.id === 'wa-' + id, pm.id)) &&
         (await page.evaluate(() => localStorage.getItem('yukue.watch'))) === null,
-      { title: await text(`${pv} .wm-title`), focus: await page.evaluate(() => document.activeElement && document.activeElement.id) }
+      { title: await text(`${pv} h3`), focus: await page.evaluate(() => document.activeElement && document.activeElement.id) }
     );
     await noOverflow('watch（まだウォッチしていない案件）');
     await shot('watch-preview');
-    await page.click(`${pv} .up-acts button:has-text("閉じる")`);
+    await page.click(`${pv} .k-acts button:has-text("閉じる")`);
     await page.waitForSelector(pv, { state: 'detached' });
-    check(where, 'ウォッチ：「閉じる」で、いつものウォッチに戻る', (await page.evaluate(() => location.hash)) === '#watch' && (await count(`${W} .w-start`)) === 1, await page.evaluate(() => location.hash));
+    check(where, 'ウォッチ：「閉じる」で、いつものウォッチに戻る', (await page.evaluate(() => location.hash)) === '#watch' && (await count(`${W} #w-start`)) === 1, await page.evaluate(() => location.hash));
     await openAt(pm.id);
-    await page.click(`${pv} .wm-acts button:has-text("ウォッチする")`);
-    await page.waitForSelector(`article[id="wm-${pm.id}"]`);
+    await page.click(`${pv} .k-act button:has-text("ウォッチする")`);
+    await page.waitForSelector(`li[id="wm-${pm.id}"]`);
     check(
       where,
-      'ウォッチ：そのカードの「ウォッチする」で、追っている案件に入る',
+      'ウォッチ：その行の「ウォッチする」で、追っている案件に入る',
       (await count(pv)) === 0 &&
         (await page.evaluate(() => location.hash)) === '#watch' &&
         (await page.evaluate(id => JSON.parse(localStorage.getItem('yukue.watch')).matters.some(m => m.id === id), pm.id)),
       await page.evaluate(() => location.hash)
     );
-    // ウォッチしている案件を指したときは、追っている案件のカードまで動かす（上には出さない）
+    // ウォッチしている案件を指したときは、追っている案件の行まで動かす（上には出さない）
     await go('home');
     await page.evaluate(h => {
       window.location.hash = h;
     }, 'watch/' + encodeURIComponent(pm.id));
-    await page.waitForSelector(`article[id="wm-${pm.id}"]`);
+    await page.waitForSelector(`li[id="wm-${pm.id}"]`);
     await page.waitForTimeout(150);
     check(
       where,
-      'ウォッチ：ウォッチしている案件をアドレスで開くと、そのカードまで動かす',
+      'ウォッチ：ウォッチしている案件をアドレスで開くと、その行まで動かす',
       (await count(`[id="wa-${pm.id}"]`)) === 0 && (await page.evaluate(id => document.activeElement && document.activeElement.id === 'wm-' + id, pm.id)),
       await page.evaluate(() => document.activeElement && document.activeElement.id)
     );
