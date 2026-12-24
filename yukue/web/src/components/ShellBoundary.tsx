@@ -60,7 +60,7 @@ function savedBackup(): BackupData | null {
 
 function ShellFailed() {
   const saved = useMemo(hasSaved, []);
-  /** 消す前の控え。「使わずに始める」を押したときに作る（そのときに読めるなら、ファイルに保存できる） */
+  /** 消す前の控え。「保存したものを消して始める」を押したときに作る（そのときに読めるなら、ファイルに保存できる） */
   const [backup, setBackup] = useState<BackupData | null>(null);
   const [arm, setArm] = useState(false);
   const [msg, setMsg] = useState('');
@@ -69,7 +69,7 @@ function ShellFailed() {
   /** 「やめる」で閉じたか（閉じたら、フォーカスを「保存したものを消して始める」に戻す） */
   const back = useRef(false);
 
-  // 「使わずに始める」を開いたら、その中の最初のボタンにフォーカスを移す。「やめる」で閉じたら、開いたボタンに戻す
+  // 「保存したものを消して始める」を開いたら、その中の最初のボタンにフォーカスを移す。「やめる」で閉じたら、開いたボタンに戻す
   useEffect(() => {
     if (arm) firstRef.current?.focus();
     else if (back.current) {

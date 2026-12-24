@@ -105,14 +105,14 @@ async function shell(R) {
     check(
       where,
       `${at}：「やめる」で閉じ、フォーカスは「保存したものを消して始める」へ戻る`,
-      (await box.locator('button:has-text("消して始める")').count()) === 0 && (await page.evaluate(() => document.activeElement && document.activeElement.textContent.trim())) === '保存したものを消して始める',
+      (await box.locator('.shell-failed-go').count()) === 0 && (await page.evaluate(() => document.activeElement && document.activeElement.textContent.trim())) === '保存したものを消して始める',
       await page.evaluate(() => document.activeElement && document.activeElement.outerHTML.slice(0, 80))
     );
     await page.click('#v-broken button:has-text("保存したものを消して始める")');
     const [dl] = await Promise.all([page.waitForEvent('download'), page.click('#v-broken button:has-text("ファイルに保存")')]);
     const file = JSON.parse(fs.readFileSync(await dl.path(), 'utf8'));
     check(where, `${at}：保存したファイルに、設定が入る`, file.app === 'yukue' && file.profile.kind === 'biz' && (await page.locator('.shell-failed-msg').innerText()).startsWith('ファイルに保存しました'), file.profile && file.profile.kind);
-    await Promise.all([page.waitForEvent('load'), page.click('#v-broken button:has-text("消して始める")')]);
+    await Promise.all([page.waitForEvent('load'), page.click('#v-broken .shell-failed-go')]);
     await page.waitForSelector('section.view[data-view="home"]');
     const keys = await page.evaluate(() => Object.keys(localStorage).filter(k => k.startsWith('yukue.')));
     check(where, `${at}：消して始めると、ホームが出て、このサイトが保存したものは残らない`, keys.length === 0 && (await page.locator('#v-broken').count()) === 0, keys);
