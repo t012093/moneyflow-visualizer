@@ -43,6 +43,17 @@ export function filterUpdates(items: readonly UpdateItem[], f: UpdateFilter): Up
   );
 }
 
+/**
+ * 種類ごとに、その種類をえらんだら一覧に何件出るか（ほかの条件はそのまま）。all は「すべて」。
+ * 出てこない種類は 0（種類の切りかえは、0件でも並べる）
+ */
+export function typeCounts(items: readonly UpdateItem[], f: UpdateFilter): Map<UpdateType | 'all', number> {
+  const hits = filterUpdates(items, { ...f, type: 'all' });
+  const n = new Map<UpdateType | 'all', number>([['all', hits.length]]);
+  for (const u of hits) n.set(u.type, (n.get(u.type) ?? 0) + 1);
+  return n;
+}
+
 export interface DayGroup {
   date: string;
   items: UpdateItem[];
@@ -57,6 +68,13 @@ export function groupByDay(items: readonly UpdateItem[]): DayGroup[] {
     else groups.push({ date: u.date, items: [u] });
   }
   return groups;
+}
+
+/** 一覧のはじめから limit 件を、日ごとに。of は、その日の件数（まだ出していない分も入れた、絞り込んだ一覧の全部から） */
+export function pageByDay(list: readonly UpdateItem[], limit: number): (DayGroup & { of: number })[] {
+  const of = new Map<string, number>();
+  for (const u of list) of.set(u.date, (of.get(u.date) ?? 0) + 1);
+  return groupByDay(list.slice(0, limit)).map(g => ({ ...g, of: of.get(g.date) ?? g.items.length }));
 }
 
 /** 収集したときの段階の呼び名（データのまま）。画面と答えに出すときは stageText（受付の段階は、きょうの日付で言い方を決める） */
@@ -265,9 +283,11 @@ export function matterStage(m: Pick<Matter, 'id' | 'steps' | 'cur' | 'events' | 
  * 審議が止まった案件の段階なら stopped（止まった段階より先の段階は、どの段階の線と点も同じ止まった形：components/UpdateBits.tsx の stoppedStep）。
  * いまの段階の日付が記録に無ければ undated（MatterStage の undated。行の日付を、この段階の日として出さない）。
  * 段階ごとの記録の有無（recorded）が無ければ、どの段階にも日付のある記録が無いものとして描く（前の段階は「記録なし」の形：components/UpdateBits.tsx の stepForm）。
+ * unsure は、案件のファイルがまだ届いていないか、読めなかったとき（記録が無いのか、まだ分からないだけなのかを言えないので、
+ * 「記録なし」とは言わない：components/UpdateBits.tsx の unrecordedNote・StageLine）。
  * 案件は matterStage のまま。政策の動きは updateStage
  */
-export type RowStage = Pick<MatterStage, 'n' | 'reached' | 'at' | 'word'> & Partial<Pick<MatterStage, 'stopped' | 'undated'>> & { recorded?: readonly boolean[] };
+export type RowStage = Pick<MatterStage, 'n' | 'reached' | 'at' | 'word'> & Partial<Pick<MatterStage, 'stopped' | 'undated'>> & { recorded?: readonly boolean[]; unsure?: boolean };
 
 /**
  * 政策の動きの段階（行の印と、開いた中の段階の線）。いまの段階のことばは、データの呼び名（stageName。「閣議決定」「政府案を編成中」。
@@ -283,11 +303,13 @@ export type RowStage = Pick<MatterStage, 'n' | 'reached' | 'at' | 'word'> & Part
  * 案件が、この動きそのものの記録（同じ id。国会の議案の動きと、その案件）で、記録に出来事があるのに、この動きの段階（名前で引く）に置いた出来事が
  * 無ければ undated（案件の matterStage と同じ。動きの日付は、この段階の日ではない）。ほかの案件にひも付いた発表の日付は、その発表の日なので付けない。
  * 段階ごとの記録の有無（recorded）は、属する案件の出来事から（段階は名前で引く）。発表そのものには出来事（日付のある段階の記録）が無いので、
- * 属する案件が無いか、案件のどの出来事もこの動きの段階の名前に無ければ、付けない（前の段階は、どれも「記録なし」の形）
+ * 属する案件が無いか、案件のどの出来事もこの動きの段階の名前に無ければ、付けない（前の段階は、どれも「記録なし」の形）。
+ * unsure は、案件のファイルがまだ届いていないか、読めなかったこと。記録の有無が分からないまま描く段階に付ける（RowStage の unsure）
  */
 export function updateStage(
   u: Pick<UpdateItem, 'stage'> & Partial<Pick<UpdateItem, 'id'>>,
-  owner?: (Pick<Matter, 'steps' | 'cur'> & Partial<Pick<Matter, 'id' | 'events' | 'stop' | 'origin'>>) | null
+  owner?: (Pick<Matter, 'steps' | 'cur'> & Partial<Pick<Matter, 'id' | 'events' | 'stop' | 'origin'>>) | null,
+  unsure = false
 ): RowStage | null {
   const s = u.stage;
   if (!s?.steps.length) return null;
@@ -302,7 +324,7 @@ export function updateStage(
   const stopped = !!stop && STOPPED.test(s.label);
   // 段階ごとの記録の有無（属する案件の出来事。段階は名前で引く）
   const recorded = owner?.events?.length ? s.steps.map(name => owner.events!.some(e => owner.steps[e.at] === name)) : [];
-  const rec = recorded.some(Boolean) ? { recorded } : {};
+  const rec = recorded.some(Boolean) ? { recorded } : unsure ? { unsure } : {};
   if (stopped && stopEvent && owner?.steps[stopEvent.at] === s.steps[at]) return { n, reached: at, at, word: stopEvent.text, stopped, ...rec };
   const same = !stop && !!owner && owner.origin !== 'bill' && owner.steps.length === n && owner.steps.every((x, i) => x === s.steps[i]);
   const reached = same ? Math.min(at, Math.max(0, Math.round(Number.isFinite(owner.cur) ? owner.cur : 0))) : at;

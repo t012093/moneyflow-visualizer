@@ -1,0 +1,87 @@
+/**
+ * 政策の動きの1行。左に、締切・段階・種類（UpdateWhen）、まん中に題と要約、右はしに開く印。行のどこを押しても開く・たたむ。
+ * 押せるのは題（見出し h3 の中のボタン。名前は題だけ）で、押せる所を行の全体に広げる（styles/kit.css の .is-go）。
+ * onToggle には、押した行の要素を渡す。anchor が false なら、id（up-動き）を付けない（「この動き」の節の中と、一覧の中の同じ動き。id は節に付ける）
+ */
+import { useRef } from 'react';
+import { typeInfo } from '../../content.ts';
+import { fileUnsure } from '../../data/fileState.ts';
+import { callProgram } from '../../lib/callProgram.ts';
+import { aiWritten, callState, twinSeen, updateStage } from '../../lib/updates.ts';
+import { rowDue } from '../../lib/updateRow.ts';
+import { useApp } from '../../state/context.ts';
+import type { UpdateItem } from '../../types.ts';
+import { Ic } from '../Icons.tsx';
+import { Ja, P } from '../Kit.tsx';
+import { AiTag, CallCut } from '../UpdateBits.tsx';
+import { useWatchKept, watchingLabel } from '../WatchBits.tsx';
+import { UpdateOpen } from './UpdateOpen.tsx';
+import { UpdateWhen } from './UpdateWhen.tsx';
+
+/** 題と要約の下の1行：分野、発表元、金額、ウォッチ中 */
+function Meta({ u, watched }: { u: UpdateItem; watched: boolean }) {
+  const { model } = useApp();
+  // ウォッチが保存できていないあいだ、このタブの中だけのことか（開いた中のボタンと同じ言い方にする）
+  const kept = useWatchKept().matter(model.matterIdOf(u.id));
+  return (
+    <p className="up-meta">
+      <span>{model.themeName(u.theme)}</span>
+      {u.ministry && <span>{u.ministry}</span>}
+      {u.amount && <b>{u.amount}</b>}
+      {watched && (
+        <span className="w-on">
+          {kept ? <i className="keep-dot" aria-hidden="true" /> : <Ic name="check" />}
+          {watchingLabel(kept)}
+        </span>
+      )}
+    </p>
+  );
+}
+
+interface Props {
+  u: UpdateItem;
+  open: boolean;
+  today: string;
+  watched: boolean;
+  anchor?: boolean;
+  onToggle: (el: HTMLElement | null) => void;
+}
+
+export function UpdateRow({ u, open, today, watched, anchor = true, onToggle }: Props) {
+  const { model } = useApp();
+  const row = useRef<HTMLElement>(null);
+  // 同じ公募の、人が確かめた制度に、締切より前の手順の期限があれば、状態の横と題の下でそのことも言う（lib/callProgram.ts）
+  const prog = callProgram(u, model);
+  // 同じ件の知らせ（別の情報源が出した、同じ件の動き）が、締切や段階のことばをくわしく記録していれば、それで言う（lib/updates.ts の twinSeen）
+  const { item: seen, twin, borrowed } = twinSeen(u, model.upById);
+  const call = callState(seen, today, prog);
+  // 行の印と、開いた中の段階の線は、同じことば。属する案件がその段階にまだ着いていなければ、進めているところの形
+  const st = updateStage(seen, model.matterOf(u.id), fileUnsure(model.data, 'matters') !== null);
+  const due = rowDue(call, borrowed ?? u.deadline, today);
+  const bodyId = `upb-${u.id}`;
+  return (
+    <article className="up" id={anchor ? `up-${u.id}` : undefined} ref={row}>
+      <div className={due.due?.soon ? 'up-hw is-go is-soon' : 'up-hw is-go'}>
+        <div className="up-n">
+          <h3>
+            <button className="up-h k-go" type="button" aria-expanded={open} aria-controls={open ? bodyId : undefined} onClick={() => onToggle(row.current)}>
+              {/* 行全体が押せるので、AIの札はリンクにしない（札の説明は、開いた中の1行：AiHelp） */}
+              <span className="up-title">
+                <Ja text={u.title} title />
+                {aiWritten(u) && <AiTag />}
+              </span>
+            </button>
+          </h3>
+          {u.summary && <P className="up-sum">{u.summary}</P>}
+          <Meta u={u} watched={watched} />
+        </div>
+        <UpdateWhen due={due} stage={u.stage} st={st} call={call} type={typeInfo(u.type).n} />
+        <span className="up-sign" aria-hidden="true">
+          <Ic name="chev" />
+        </span>
+      </div>
+      {call?.cut && prog && <CallCut p={prog} today={today} />}
+      {open && <UpdateOpen id={bodyId} u={u} st={st} twin={twin} borrowed={!!borrowed} today={today} />}
+    </article>
+  );
+}
