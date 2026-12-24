@@ -139,7 +139,7 @@ export function Deadlines({ tiles, n, undo }: { tiles: readonly DeadlineTile[]; 
           <P className="k-text">
             「制度をさがす」や「政策の動き」で「締切をウォッチ」を押すと、ここに並びます。
           </P>
-          <a className="lnk" href="#find">
+          <a className="lnk w-find" href="#find">
             制度をさがす
           </a>
         </>

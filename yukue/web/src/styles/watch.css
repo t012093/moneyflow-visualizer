@@ -44,8 +44,7 @@
 }
 .wm>.k-more{margin-top:26px}
 /* 段階の線の中：進んだ日と、いちばん新しい動き（押すと、その出来事を開く） */
-.life button{color:inherit;font:inherit;text-align:start}
-.tk-b{font-weight:500;text-decoration:underline;text-decoration-color:var(--rule);text-decoration-thickness:1px;text-underline-offset:.28em}
+.tk-b{font-size:15px;font-weight:500;text-decoration:underline;text-decoration-color:var(--rule);text-decoration-thickness:1px;text-underline-offset:.28em}
 .tk-b:hover{text-decoration-color:currentColor;text-decoration-thickness:2px}
 .tk-b .w-new{margin-left:4px}
 .tk-lt{font-weight:500}
@@ -128,7 +127,12 @@ button.qchip:hover{text-decoration-thickness:3px}
 }
 
 /* 指で押すもの：せまい画面と、指で操作する端末では、44px の高さに */
-@media (max-width:719.98px),(pointer:coarse){
+@container main (max-width:719.98px){
+  .w-find{display:inline-flex;align-items:center;min-height:44px}
+  .tk-b,.tk-q .qchip{display:inline-flex;flex-wrap:wrap;column-gap:.3em;white-space:nowrap;align-items:center;min-height:44px}
+}
+@media (pointer:coarse){
+  .w-find{display:inline-flex;align-items:center;min-height:44px}
   .tk-b,.tk-q .qchip{display:inline-flex;flex-wrap:wrap;column-gap:.3em;white-space:nowrap;align-items:center;min-height:44px}
 }
 

@@ -63,7 +63,7 @@ describe('締切の行', () => {
     expect(due.soon).toBe(false);
   });
   it('並び：終わったもの（受付終了・過ぎた締切）は、まだ動けるもののあと', () => {
-    const closed = tile({ key: 'prog:p1', c: cand({ src: 'program', prog: program({ id: 'p1', status: 'closed', deadline: null }) }), date: '2026-12-30', end: '2026-12-30', left: 6 });
+    const closed = tile({ key: 'prog:p1', c: cand({ src: 'program', prog: program({ id: 'p1', status: 'closed' }) }), date: '2026-12-30', end: '2026-12-30', left: 6 });
     const past = tile({ key: 'jg:past', date: '2026-12-20', end: '2026-12-20', left: -4 });
     expect(orderTiles([closed, tile({ key: 'jg:a' }), past], TODAY).map(d => d.key)).toEqual(['jg:a', 'prog:p1', 'jg:past']);
   });

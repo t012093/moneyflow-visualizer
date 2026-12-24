@@ -85,7 +85,7 @@ export function Examples({ items, onAdd }: { items: readonly Example[]; onAdd: (
 
 export function Start(props: { suggested: readonly Matter[]; examples: readonly Example[]; notes: OptionalKey[]; onMatter: (id: string) => void; onExample: (c: Condition) => void }) {
   return (
-    <Section id="w-start" className="w-start" title="はじめに" note="いま動いている案件から選ぶと、ウォッチに足せます。">
+    <Section id="w-start" className="w-start" title="はじめに" note={props.suggested.length > 0 && 'いま動いている案件から選ぶと、ウォッチに足せます。'}>
       {/* 案件のファイルが届くまで・読めなかったときは、候補を動きから作らず、そう書く（届けば、ここに候補が入る） */}
       <FileNote keys={props.notes} what="いま動いている案件" />
       {props.suggested.length > 0 && (
