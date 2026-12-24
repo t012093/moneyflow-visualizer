@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { createElement as h, type ReactNode } from 'react';
 import { renderToStaticMarkup as html } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
-import type { MattersFile } from '../../types.ts';
+import { BILLS } from '../../test/bills.ts';
 import { addDays } from '../../test/days.ts';
 import { billLines, type Gate } from '../../lib/flow2/bills.ts';
 import { fallLayout } from '../../lib/flow2/fall.ts';
@@ -13,8 +13,7 @@ import { Turn } from './Turn.tsx';
 import { Waves } from './Waves.tsx';
 
 const T = '2026-12-23';
-const file = JSON.parse(readFileSync(new URL('../../../../data/matters.json', import.meta.url), 'utf8')) as MattersFile;
-const bills = billLines(file.items, T);
+const bills = billLines(BILLS, T);
 const none = (): void => undefined;
 const count = (s: string, re: RegExp): number => (s.match(re) ?? []).length;
 const grants = (n: number): { id: string; end: string }[] => Array.from({ length: n }, (_, i) => ({ id: `g${i}`, end: addDays(T, i % 90) }));
