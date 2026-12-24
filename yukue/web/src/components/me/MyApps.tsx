@@ -106,7 +106,7 @@ export function LiveApps() {
         <>
           <P className="k-empty">まだありません。</P>
           <P className="k-text">
-            「制度をさがす」で制度をえらび、「申請の準備をする」か「条件を確かめる」を押すと、ここに残ります。
+            「制度をさがす」で「申請の準備をする」を押すか、条件や書類に印を付けると、ここに残ります。
             <a className="lnk me-in" href={routeHref('find')}>
               制度をさがす
             </a>

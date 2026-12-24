@@ -49,6 +49,26 @@ async function walk(v) {
   }
   await page.evaluate(v => localStorage.setItem('yukue.profile', v), pfWas);
   await page.reload();
+  // 「条件を確かめる」で見ただけ・段階を見ただけでは、準備している申請に数えない。はじめの印で数える
+  await go('find');
+  await page.click('#v-find .fd-modes button:has-text("合う制度")');
+  await page.locator('#v-find button[data-act]:has-text("条件を確かめる")').first().click();
+  await page.waitForSelector('section.view[data-view="apply"] #ap-check');
+  const appsNow = () => page.evaluate(() => localStorage.getItem('yukue.apps'));
+  const looked = [await appsNow()];
+  await page.click('#ap-submit-b');
+  await page.click('#ap-check-b');
+  looked.push(await appsNow());
+  const at = await page.evaluate(() => location.hash);
+  await go('me');
+  looked.push(await appsNow(), await count('#me-apps [data-app]'));
+  check(where, '「条件を確かめる」で見ただけでは、記録を作らず、マイページの「準備している申請」に出さない', looked.slice(0, 3).every(x => !x || x === '{}') && looked[3] === 0, looked);
+  await page.evaluate(h => (location.hash = h), at);
+  await page.locator('#ap-check input[type="checkbox"]').first().check({ force: true });
+  await go('me');
+  check(where, 'はじめの印を付けると、「準備している申請」に出る', (await count('#me-apps [data-app]')) === 1, await appsNow());
+  await page.evaluate(() => localStorage.removeItem('yukue.apps'));
+  await page.reload();
   await go('me');
   await page.click('#v-me .k-band button:has-text("合う制度を見る")');
   await page.waitForSelector('#v-find .fd-modes button[aria-pressed="true"]:has-text("合う制度")');

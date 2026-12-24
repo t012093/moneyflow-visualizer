@@ -322,6 +322,25 @@ describe('制度をさがす・申請の準備', () => {
     expect(store.makeDraft('jidou')).toBe('none');
   });
 
+  it('申請の準備を開いただけ（条件を確かめる）・段階を見ただけでは、記録を作らない。はじめの印か答えで作る', () => {
+    const { store, env } = setup();
+    store.openApply('jidou');
+    expect(store.getState()).toMatchObject({ view: 'apply', applyId: 'jidou', apps: {}, unsaved: [] });
+    expect(env.hash).toBe('apply/jidou');
+    // 段階を見るのは、しなかったことにしない（true）。記録が無いので、何も書かない
+    expect(store.setStep('jidou', 1)).toBe(true);
+    expect(store.getState().apps).toEqual({});
+    store.setCheck('jidou', 'id', true);
+    store.setStep('jidou', 1);
+    expect(store.getState().apps.jidou).toMatchObject({ step: 1, checks: { id: true } });
+    store.openApply('it-dx');
+    store.setAnswer('it-dx', 'q1', '答');
+    expect(store.getState().apps['it-dx']?.q1).toBe('答');
+    // もう記録のある制度は、そのまま
+    store.openApply('jidou');
+    expect(store.getState().apps.jidou).toMatchObject({ step: 1, checks: { id: true } });
+  });
+
   it('申請の準備をやめる・もどす：答えも印も下書きも、やめる前のまま。やめたあとで新しく始めていたら、新しいほうを残す', () => {
     const { store } = setup();
     store.startApply('it-dx');

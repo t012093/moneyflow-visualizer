@@ -1212,7 +1212,14 @@ export class AppStore {
     this.go('apply', { applyId: id, apps, arg: textArg(id), ...saved });
   };
 
-  setStep = (id: string, step: number): boolean => this.updateApp(id, rec => ({ ...rec, step: Math.min(3, Math.max(0, step)) }));
+  /** 申請の準備を開くだけ（「条件を確かめる」・「AIに聞く」の答え）。見ただけで、準備している申請に数えないように、記録は作らない */
+  openApply = (id: string): void => this.go('apply', { applyId: id, arg: textArg(id) });
+
+  /** 最後にえらんだ段階を残す。記録がまだなら、段階を見ただけでは作らない（いまの段階は、アドレスが持つ） */
+  setStep = (id: string, step: number): boolean => {
+    if (this.fresh('apps')) return this.refuse();
+    return !this.state.apps[id] || this.putApp(id, rec => ({ ...rec, step: Math.min(3, Math.max(0, step)) }));
+  };
 
   setCheck = (id: string, needId: string, on: boolean): boolean =>
     this.updateApp(id, rec => ({ ...rec, checks: { ...rec.checks, [needId]: on } }));

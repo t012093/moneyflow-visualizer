@@ -17,7 +17,7 @@ import { asViewAction, type ChatEffect, type ReplyAction, type ViewAction } from
 function openApply(store: AppStore, id: string): void {
   const st = store.getState();
   if (st.view === 'apply' && st.applyId === id) return;
-  store.go('apply', { applyId: id, arg: textArg(id) });
+  store.openApply(id);
 }
 
 export function runViewAction(store: AppStore, action: ViewAction): void {
