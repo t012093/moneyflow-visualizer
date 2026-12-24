@@ -1,340 +1,149 @@
 /**
  * マイページ：アカウントはない。設定・ウォッチ・申請の準備の記録は、このブラウザーの中（localStorage）にだけある。
- * 上に、保存する場所と3つの操作（ファイルに保存・ファイルから読み込む・すべて消す）。
- * その下に、立場ごとの設定の項目と、段階ごとの合う制度の数（設定を変えると、すぐ変わる）、情報の扱い、申請の記録。
- * #me/<項目>（「答えると分かること」から来たとき）は、その項目まで動かしてフォーカスを移す。
+ * 上から：帯（いまの答えと、つぎにすること。lib/me.ts の meHead）、準備している申請、提出した申請、あなたの設定、記録の保存、情報の扱い。
+ * まだ何も無い人には、設定を先に出す（立場をえらぶことが、つぎにすることなので）。
+ * #me/<項目>（「設定で答える」から来たとき）は、その項目まで動かしてフォーカスを移す。#me/settings は、設定の欄を開く。
  */
-import { useEffect, useMemo, useRef, useState, type ChangeEvent } from 'react';
-import { AiSwitch } from '../components/AiSwitch.tsx';
-import { Fold, LevelTally } from '../components/FindBits.tsx';
-import { Ic } from '../components/Icons.tsx';
-import { focusSetting, ProfileForm } from '../components/ProfileForm.tsx';
-import { saveBackupFile } from '../components/saveFile.ts';
-import { StaleLine, unsavedNames, useStale } from '../components/Unsaved.tsx';
-import { AI_PROFILE_LOCAL, AI_PROFILE_NONE, AI_PROFILE_SWITCH, ASTEPS, KIND } from '../content.ts';
-import { apiBase } from '../lib/api.ts';
-import { applySteps, doneText, stepIn, type AppRecord } from '../lib/apply.ts';
-import { BACKUP_MAX_BYTES, backupSummary, readBackup, type BackupData } from '../lib/backup.ts';
-import { dateTimeText } from '../lib/dates.ts';
-import { AI_SEND_AFTER, aiSendNotes, profileForAi } from '../lib/aiProfile.ts';
-import { isOver, levelCounts } from '../lib/find.ts';
+import { Fragment, useMemo, useState, type ReactNode } from 'react';
+import { Band, Local, Num, P, type LocalItem } from '../components/Kit.tsx';
+import { InfoSection } from '../components/me/InfoSection.tsx';
+import { DoneApps, LiveApps } from '../components/me/MyApps.tsx';
+import { goKind, MySettings } from '../components/me/MySettings.tsx';
+import { SaveSection } from '../components/me/SaveSection.tsx';
+import { unsavedNames, useSaveFile } from '../components/Unsaved.tsx';
+import { fitList, groupPrograms } from '../lib/find.ts';
+import { shortName } from '../lib/due.ts';
 import { matchPrograms } from '../lib/match.ts';
-import { PROFILE_FIELDS, type ProfileField } from '../lib/profile.ts';
-import { WIPE_NOTE, wipeSiteKeys } from '../lib/wipe.ts';
-import { hasWatches } from '../lib/watch.ts';
+import { aheadOf, meHead, myApps, type HeadAct, type Line } from '../lib/me.ts';
+import { deadlineTiles } from '../lib/watch.ts';
 import { useApp, useUi } from '../state/context.ts';
-import type { Program } from '../types.ts';
-import '../styles/find.css';
+import { routeHref } from '../state/route.ts';
+import '../styles/me.css';
 
-/**
- * マイページの「申請の準備と記録」の行に出す段階（content.ts の ASTEPS の番号）。押して開く段階と同じ
- * （views/ApplyView.tsx の applyStepOf で、アドレスに段階がないとき）：記録の段階が、その制度に無い段階なら、その前の段階（lib/apply.ts の stepIn）。
- * 受付が終わった回（lib/find.ts の isOver）には、下書きの段階が無い（lib/apply.ts の applySteps）
- */
-export function meApplyStep(p: Pick<Program, 'status' | 'deadline' | 'apply'>, rec: Pick<AppRecord, 'step'>, today: string): number {
-  return p.apply ? stepIn(applySteps(p.apply, isOver(p, today)), rec.step) : 0;
+function SupLine({ line }: { line: Line }) {
+  const strong = line.strong && <b className="nb">{line.strong}</b>;
+  if (!line.short)
+    return (
+      <P className="k-sup">
+        {line.before}
+        {strong}
+        {line.after}
+      </P>
+    );
+  return (
+    <>
+      <P className="k-sup k-long">
+        {line.before}
+        {strong}
+        {line.after}
+      </P>
+      <P className="k-sup me-short">
+        {line.short.before}
+        {strong}
+        {line.short.after}
+      </P>
+    </>
+  );
 }
 
-type Loaded = { ok: true; data: BackupData; summary: string; savedAt: string } | { ok: false; message: string };
-
-/** ファイルに保存・ファイルから読み込む・すべて消す */
-function StoreCard() {
-  const { store, model } = useApp();
-  const st = useUi();
-  const fileRef = useRef<HTMLInputElement>(null);
-  const statusRef = useRef<HTMLParagraphElement>(null);
-  const [msg, setMsg] = useState('');
-  const [loaded, setLoaded] = useState<Loaded | null>(null);
-  const [arm, setArm] = useState(false);
-  /** このブラウザーに保存できていないものがあるか（あれば、ファイルに保存をすすめる） */
-  const unsaved = st.unsaved.length > 0;
-  /** 読み込むと「設定の要約をAIに送る」がオフになるか（この端末でオンにしていて、切りかえを出す作りのときだけ言う） */
-  const aiGoesOff = !!apiBase() && st.pf.sendToAi;
-
-  const say = (text: string): void => {
-    setMsg(text);
-    requestAnimationFrame(() => statusRef.current?.focus());
-  };
-
-  const save = (): void => {
-    setArm(false);
-    const name = saveBackupFile({ profile: st.pf, apps: st.apps, watch: st.watch }, store.now());
-    setMsg(name ? `ファイルに保存しました（${name}）。` : 'ファイルに保存できませんでした。');
-  };
-
-  const pick = async (e: ChangeEvent<HTMLInputElement>): Promise<void> => {
-    setArm(false);
-    const f = e.target.files?.[0];
-    e.target.value = '';
-    if (!f) return;
-    if (f.size > BACKUP_MAX_BYTES) {
-      setLoaded({ ok: false, message: 'ファイルが大きすぎます。ゆくえで保存したファイルをえらんでください。' });
-      setMsg('');
-      return;
-    }
-    let text = '';
-    try {
-      text = await f.text();
-    } catch {
-      setLoaded({ ok: false, message: 'ファイルを読めませんでした。' });
-      return;
-    }
-    const r = readBackup(text, store.now(), { applyIds: new Set(model.programs.filter(p => p.apply).map(p => p.id)) });
-    setMsg('');
-    setLoaded(r.ok ? { ok: true, data: r.data, savedAt: r.savedAt, summary: backupSummary(r.data, k => KIND[k]) } : r);
-  };
-
-  const apply = (): void => {
-    if (!loaded?.ok) return;
-    // 保存して、読み込み直さずに、画面の設定・ウォッチ・申請の記録を置きかえる。保存に届かなければ、何も変えない
-    if (!store.restore({ pf: loaded.data.profile, apps: loaded.data.apps, watch: loaded.data.watch })) {
-      setLoaded({ ok: false, message: 'このブラウザーに保存できませんでした（保存を止める設定か、空きがないのかもしれません）。何も変えていません。' });
-      return;
-    }
-    setLoaded(null);
-    // ファイルは「設定の要約をAIに送る」をオンにしない（lib/backup.ts）。この端末でオンにしていたら、オフになったことを言う
-    say(`ファイルから読み込みました。設定・ウォッチ・申請の記録を置きかえました。${aiGoesOff ? `「${AI_PROFILE_SWITCH}」は、オフになりました。` : ''}`);
-  };
-
-  const wipeAll = (): void => {
-    if (!arm) {
-      setArm(true);
-      return;
-    }
-    setArm(false);
-    setLoaded(null);
-    store.wipe();
-    store.clearWatch();
-    // このサイトが保存したものを、残さず消す（「AIに聞く」を開いていたか、前の版が残したものも）
-    wipeSiteKeys();
-    say('すべて消しました。このサイトがこのブラウザーに保存したものは、もうありません。');
-  };
-
+/** 帯の、いちばんのボタン */
+function HeadButton({ act }: { act: HeadAct }) {
+  const { store } = useApp();
+  if (act.do === 'find')
+    return (
+      <a className="btn" href={routeHref('find')}>
+        {act.label}
+      </a>
+    );
+  const go = act.do === 'apply' ? () => store.startApply(act.entry.p.id) : act.do === 'match' ? () => store.setFindMode('match') : goKind;
   return (
-    <section className="panel fd-store" aria-labelledby="fd-store-h">
-      <h2 className="sec-h" id="fd-store-h">
-        保存する場所
-      </h2>
-      {unsaved ? (
-        <p className="fd-store-p fd-store-off">
-          <i className="keep-dot" aria-hidden="true" />
-          <span>{`いまは、このブラウザーに保存できていません（${unsavedNames(st.unsaved)}）。このタブを閉じると消えるので、ファイルに保存してください。`}</span>
-        </p>
-      ) : (
-        <p className="fd-store-p">
-          <Ic name="layers" />
-          <span>設定・ウォッチ・申請の準備の記録は、このブラウザーの中にだけあります。ほかの端末へ移すときは、ファイルに保存して、移した先で読み込みます。</span>
-        </p>
-      )}
-      <div className="d-act">
-        <button className={unsaved ? 'btn btn-solid' : 'btn btn-ghost'} type="button" onClick={save}>
-          <Ic name="note" />
-          ファイルに保存
-        </button>
-        <button className="btn btn-ghost" type="button" onClick={() => fileRef.current?.click()}>
-          <Ic name="layers" />
-          ファイルから読み込む
-        </button>
-        <input className="fd-file" type="file" accept="application/json,.json" ref={fileRef} tabIndex={-1} aria-hidden="true" onChange={e => void pick(e)} />
-        <button className={`btn btn-ghost${arm ? ' fd-danger' : ''}`} type="button" aria-describedby="fd-wipe-what" onClick={wipeAll}>
-          <Ic name="x" />
-          {arm ? 'もう一度押すと、すべて消えます' : 'すべて消す'}
-        </button>
-      </div>
-      <p className="f-h fd-wipe-what" id="fd-wipe-what">{`すべて消すと消えるもの：${WIPE_NOTE}`}</p>
-      {loaded &&
-        (loaded.ok ? (
-          <div className="fd-load" role="group" aria-label="読み込むファイルの中身">
-            <p>
-              <b>このファイルの中身：</b>
-              {loaded.summary}
-              {/* 保存した日時は、ほかの日時と同じ形（lib/dates.ts の dateTimeText。曜日のかっこの外に、かっこを重ねない） */}
-              {loaded.savedAt && dateTimeText(loaded.savedAt, st.today) && ` ・ ${dateTimeText(loaded.savedAt, st.today)}に保存`}
-            </p>
-            <p className="f-h">{`置きかえると、いまの設定・ウォッチ・申請の記録は、このファイルの内容になります。${aiGoesOff ? `「${AI_PROFILE_SWITCH}」は、オフになります（この端末で、またオンにできます）。` : ''}`}</p>
-            <div className="fd-acts">
-              <button className="btn btn-solid" type="button" onClick={apply}>
-                この内容で置きかえる
-              </button>
-              <button className="btn btn-ghost" type="button" onClick={() => setLoaded(null)}>
-                やめる
-              </button>
-            </div>
-          </div>
-        ) : (
-          <div className="fd-load bad" role="alert">
-            <p className="fd-why">
-              <Ic name="x" />
-              <span>{loaded.message}</span>
-            </p>
-          </div>
-        ))}
-      <p className={`f-save${msg ? '' : ' fd-quiet'}`} role="status" ref={statusRef} tabIndex={-1}>
-        {msg}
-      </p>
-    </section>
+    <button className="btn" type="button" onClick={go}>
+      {act.label}
+      {act.do === 'apply' && <span className="sr">：{shortName(act.entry.p)}</span>}
+    </button>
   );
 }
 
 export function MeView() {
-  const { store, model } = useApp();
+  const { model } = useApp();
   const st = useUi();
-  const { pf } = st;
-  const k = pf.kind;
-  /** ウォッチを消す前に、もう一度押してもらう */
-  const [watchArm, setWatchArm] = useState(false);
-  /** ウォッチを消したことを伝える */
-  const [watchCleared, setWatchCleared] = useState(false);
-  const watchStatusRef = useRef<HTMLParagraphElement>(null);
-  /** 情報の扱いの欄で、ほかのタブで設定が変わっていて、切りかえをしなかったとき：切りかえのすぐ下に1行 */
-  const aiStale = useStale();
-  const watching = hasWatches(st.watch) || st.watch.follow.length > 0;
-  const server = apiBase();
-  // AIに送る設定の要約（送らないときは undefined）と、AIに送るもの。送るのと同じ関数で作り、そのまま見せる
-  const aiSummary = profileForAi(pf);
-  const sends = aiSendNotes(aiSummary !== undefined);
+  const { today, pf } = st;
+  const { save, msg } = useSaveFile();
+  /** 記録を丸ごと入れかえた・消した回数（「やめる」のあとの「もどす」を片づけるため、一覧を作り直す） */
+  const [reset, setReset] = useState(0);
+  const apps = useMemo(() => myApps(model.programs, st.apps, today), [model.programs, st.apps, today]);
+  const groups = useMemo(() => groupPrograms(matchPrograms(model.programs, pf), today), [model.programs, pf, today]);
+  const tiles = useMemo(() => deadlineTiles(st.watch, model.watchIndex, today), [st.watch, model.watchIndex, today]);
+  const head = meHead({ apps, tiles, kind: pf.kind, now: groups.now.length, fit: fitList(groups).length, programs: model.programs.length, today });
+  // 並びは、開いたときに決める（立場をえらんだとたんに、節が入れかわらないように）
+  const [settingsFirst] = useState(!pf.kind && !apps.live.length && !apps.done.length);
 
-  const matches = useMemo(() => matchPrograms(model.programs, pf), [model.programs, pf]);
-  const counts = useMemo(() => levelCounts(matches), [matches]);
-  const apps = Object.entries(st.apps).flatMap(([id, rec]) => {
-    const p = model.programs.find(x => x.id === id && x.apply);
-    return p ? [{ p, rec }] : [];
-  });
+  const local: LocalItem[] = [
+    { label: '準備している申請', short: '準備中', to: 'me-apps', ...(apps.live.length ? { n: apps.live.length } : {}) },
+    ...(apps.done.length ? [{ label: '提出した申請', short: '提出ずみ', to: 'me-done', n: apps.done.length }] : []),
+    { label: 'あなたの設定', short: '設定', to: 'me-settings' },
+    { label: '記録の保存', short: '保存', to: 'me-keep' }
+  ];
+  const parts: [string, ReactNode][] = [
+    ['apps', <LiveApps key={reset} />],
+    ['done', <DoneApps list={apps.done} />],
+    ['settings', <MySettings groups={groups} />]
+  ];
+  if (settingsFirst) parts.unshift(parts.pop()!);
 
-  // #me/<項目>：その項目まで動かして、フォーカスを移す（その立場の画面にある項目だけ）
-  const target = k && (PROFILE_FIELDS[k] as readonly string[]).includes(st.arg) ? (st.arg as ProfileField) : null;
-  useEffect(() => {
-    if (!target) return;
-    const id = requestAnimationFrame(() => focusSetting(target));
-    return () => cancelAnimationFrame(id);
-  }, [target]);
-
+  const off = st.unsaved.length > 0;
   return (
-    <section className="view fd fd-me" id="v-me" data-view="me">
-      <header className="vh">
-        <p className="eyebrow">マイページ</p>
-        <h1 className="vt">あなたの設定</h1>
-        <p className="lead">合いそうな制度をさがすための設定です。アカウントはありません。どの項目も、入れなくてかまいません。</p>
-      </header>
-
-      <StoreCard />
-
-      <div className="me-grid">
-        <div className="me-col">
-          <section className="panel me-card" aria-labelledby="fd-pf-h">
-            <h2 className="sec-h" id="fd-pf-h">
-              プロフィール<small>どの項目も任意です</small>
-            </h2>
-            <ProfileForm onChange={() => setWatchArm(false)} />
-          </section>
-        </div>
-
-        <div className="me-col">
-          <section className="panel me-card" aria-labelledby="fd-cnt-h">
-            <h2 className="sec-h" id="fd-cnt-h">
-              いまの設定で合う制度<small>{`${model.programs.length}制度のうち`}</small>
-            </h2>
-            {k ? (
-              <>
-                <div aria-live="polite">
-                  <LevelTally counts={counts} />
-                </div>
-                <div className="d-act">
-                  <button className="btn btn-solid" type="button" onClick={() => store.setFindMode('match')}>
-                    合う制度を見る
-                    <Ic name="chev" />
-                  </button>
-                </div>
-              </>
-            ) : (
-              <p>立場をえらぶと、段階ごとの制度の数がここに出ます。</p>
-            )}
-          </section>
-
-          <section className="panel me-card" aria-labelledby="fd-ai-h" {...aiStale.area}>
-            <h2 className="sec-h" id="fd-ai-h">
-              情報の扱い
-            </h2>
-            {/* AIのサーバーにつないでいないときは、送る先がないので、切りかえは出さない */}
-            {server && <AiSwitch id="pf-ai" />}
-            {/* 切りかえをしなかった（ほかのタブで設定が変わっていた）ときの1行は、切りかえのすぐ下 */}
-            {server && <StaleLine on={aiStale.line} n={aiStale.n} />}
-            <ul className="chk">
-              <li className="ok">
-                <Ic name="check" />
-                設定は、このブラウザーの中にだけ保存します。サーバーには保存しません。
-              </li>
-              <li className="ok">
-                <Ic name="check" />
-                合う制度の判定は、このブラウザーの中で行います。
-              </li>
-              {!server ? (
-                <li className="ok">
-                  <Ic name="check" />
-                  {AI_PROFILE_NONE}
-                </li>
-              ) : (
-                // 送るものの一覧は1つ。スイッチを切りかえても開いたままで、中身だけが変わる
-                <li className={aiSummary ? undefined : 'ok'}>
-                  <Ic name={aiSummary ? 'send' : 'check'} />
-                  <div>
-                    {aiSummary ? 'AIに聞くときと、AIに下書きを頼むときに、設定の要約を送ります。' : pf.sendToAi ? '立場をえらぶまでは、AIに設定を渡しません。' : 'AIには設定を渡しません。'}
-                    <Fold label="AIに送るものと、送ったあと">
-                      {aiSummary && <p>{`送る設定の要約：「${aiSummary}」`}</p>}
-                      <p>{sends.chat}</p>
-                      <p>{sends.draft}</p>
-                      <p>{AI_SEND_AFTER}</p>
-                      <p>{`この切りかえは、はじめはオフです。設定のファイルから読み込んだときも、オフになります。${AI_PROFILE_LOCAL}`}</p>
-                    </Fold>
-                  </div>
-                </li>
-              )}
-            </ul>
-            <div className="d-act">
-              <button
-                className="btn btn-ghost"
-                type="button"
-                disabled={!watching}
-                onClick={() => {
-                  if (!watchArm) {
-                    setWatchArm(true);
-                    setWatchCleared(false);
-                    return;
-                  }
-                  setWatchArm(false);
-                  setWatchCleared(true);
-                  store.clearWatch();
-                  // ボタンは押せなくなるので、フォーカスを知らせの文に移す（ページの先頭に飛ばないように）
-                  requestAnimationFrame(() => watchStatusRef.current?.focus());
-                }}
-              >
-                {watchArm ? 'もう一度押すと、ウォッチが消えます' : 'ウォッチをすべて消す'}
-              </button>
-            </div>
-            <p className="f-save" role="status" ref={watchStatusRef} tabIndex={-1}>
-              {watchCleared ? 'ウォッチを、すべて消しました' : ''}
+    <>
+      <Band
+        title="マイページ"
+        local={<Local items={local} label="このページの中" />}
+        answer={
+          head.answer.n === undefined ? (
+            head.answer.before
+          ) : (
+            <>
+              {head.answer.before}
+              <Num n={head.answer.n} after={head.answer.after ?? ''} />
+            </>
+          )
+        }
+        support={
+          <>
+            {off && <P className="k-sup">{`いまは、このブラウザーに保存できていません（${unsavedNames(st.unsaved)}）。`}</P>}
+            {head.lines.slice(0, off ? 1 : 2).map(l => (
+              <SupLine key={l.before} line={l} />
+            ))}
+            <p className="k-sup me-saved" role="status">
+              {msg}
             </p>
-          </section>
-
-          <section className="panel me-card" aria-labelledby="fd-apps-h" id="me-apps">
-            <h2 className="sec-h" id="fd-apps-h">
-              申請の準備と記録
-            </h2>
-            {apps.length ? (
-              apps.map(({ p, rec }) => (
-                <button className="d-link" type="button" key={p.id} onClick={() => store.startApply(p.id)}>
-                  <span className="d-link-t">{p.name}</span>
-                  {/* 段階の名前は、押して開く段階と同じ（meApplyStep：その制度に無い段階・受付が終わった回の下書きなら、その前の段階） */}
-                  <span className="d-link-m">{rec.done ? `${doneText(rec.done, st.today)}に提出ずみ` : `準備中（${ASTEPS[meApplyStep(p, rec, st.today)]}）`}</span>
-                  <Ic name="chev" />
-                </button>
-              ))
+          </>
+        }
+        action={
+          <>
+            <HeadButton act={head.act} />
+            {off ? (
+              <button className="lnk" type="button" onClick={save}>
+                ファイルに保存
+              </button>
+            ) : aheadOf(tiles).length > 0 ? (
+              <a className="lnk" href={routeHref('watch')}>
+                ウォッチを見る
+              </a>
             ) : (
-              <p>まだありません。「制度をさがす」で制度をえらび、「申請の準備をする」を押すと、ここに残ります。</p>
+              head.act.do === 'kind' && (
+                <a className="lnk" href={routeHref('find')}>
+                  制度をさがす
+                </a>
+              )
             )}
-          </section>
-        </div>
-      </div>
-    </section>
+          </>
+        }
+      />
+      {parts.map(([k, part]) => (
+        <Fragment key={k}>{part}</Fragment>
+      ))}
+      <SaveSection onReset={() => setReset(n => n + 1)} />
+      <InfoSection />
+    </>
   );
 }
