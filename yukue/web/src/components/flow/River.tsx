@@ -45,7 +45,7 @@ export interface RiverProps {
   partsTitle?: string;
   /** 内訳の行き先（無ければ、ただの文字） */
   partHref?: (id: string) => string | undefined;
-  /** 内訳の終わりに置くもの（「社会保障をくわしく見る」のリンクなど。細い画面だけ） */
+  /** 内訳の終わりに置くもの（「社会保障をくわしく見る」のリンクなど。細い画面だけ）。内訳が無くても、えらんだ使いみちの下に出す */
   partsEnd?: ReactNode;
 }
 
@@ -221,6 +221,7 @@ function Narrow(props: RiverProps & { amount: AmountOf; l: NarrowLayout }) {
             return (
               <li key={d.item.id} style={pad}>
                 <BranchRow id={d.item.id} vb={WN} h={d.h} bend={d.bend} on={on} className={cls}>{use}</BranchRow>
+                {on && partsEnd && <div className="fl-pend">{partsEnd}</div>}
               </li>
             );
           const part = (b: (typeof split)[number]) => {

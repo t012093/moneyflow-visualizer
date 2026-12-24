@@ -48,6 +48,10 @@
 /* 数と出典のあいだは空き1つ（出典が次の行に折れたとき、行のはじめに字下げを残さない） */
 .hm-facts dd{word-spacing:5px}
 .hm-facts .srcl{padding:0;font-size:15px;font-weight:500;word-spacing:0}
+/* 細い画面で、内訳のデータが無い使いみちを押したとき：行の下に、見出しと3つの数を縦に */
+.hm-solo{margin-top:4px;font-size:20px;line-height:1.5}
+.fl-pend .hm-facts{display:block;margin:10px 0 8px}
+.fl-pend .hm-facts div+div{margin-top:10px}
 
 /* ---------- 10年と、事業・支出先 ---------- */
 .hm-ten{padding-top:60px}

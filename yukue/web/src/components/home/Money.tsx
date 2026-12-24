@@ -92,7 +92,20 @@ export function Money() {
         caption={caption}
         parts={detail?.parts}
         partsTitle={detail ? splitHeading(detail) : undefined}
-        partsEnd={detail && <DetailLink d={detail} />}
+        partsEnd={
+          detail && (
+            <>
+              {/* 内訳のデータが無い使いみち：線と行の代わりに、見出しと3つの数 */}
+              {!detail.parts.length && (
+                <>
+                  <h2 className="hm-solo">{splitHeading(detail)}</h2>
+                  <Facts d={detail} />
+                </>
+              )}
+              <DetailLink d={detail} />
+            </>
+          )
+        }
       >
         <div className="hm-say" ref={say}>
           <h1>
@@ -116,6 +129,8 @@ export function Money() {
       {detail && (
         <Split {...flow} chosen={detail.id} parts={detail.parts} desc={i => detail.desc.get(i.id)} head={<SplitHead d={detail} />}>
           <Facts d={detail} />
+          {/* ふだんは10年の図のそばにある */}
+          {!detail.years && <DetailLink d={detail} />}
         </Split>
       )}
       <Ten d={detail} />
@@ -187,7 +202,7 @@ function SplitHead({ d }: { d: UseDetail }) {
   return (
     <>
       <h2>{splitHeading(d)}</h2>
-      <p>{`線1本が、およそ${unitText(unit)}。${small ? `${unitText(unit)}に満たないものは点線1本です。` : ''}`}</p>
+      {d.parts.length > 0 && <p>{`線1本が、およそ${unitText(unit)}。${small ? `${unitText(unit)}に満たないものは点線1本です。` : ''}`}</p>}
     </>
   );
 }

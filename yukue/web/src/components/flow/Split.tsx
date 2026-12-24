@@ -27,13 +27,13 @@ const same = (a: readonly number[], b: readonly number[]): boolean => a.length =
 
 /**
  * えらんだ使いみちの線が、川の自分の列の下からつづいて、内訳の行に分かれる。川のすぐ下に、すき間なしで置く。
- * 広い画面だけ（細い画面では、川の中の行として出る。そのときは何も描かない）。
+ * 広い画面だけ（細い画面では、川の中の行として出る。そのときは何も描かない）。内訳のデータが無い使いみちは、線と行だけを出さない。
  */
 export function Split(props: SplitProps) {
   const { sources, uses, total, asideH, amount = defaultAmount } = props;
   const [ref, width] = useColumn<HTMLDivElement>(), index = uses.findIndex(u => u.id === props.chosen);
   const l = width >= 1024 ? riverOf(sources, uses, { width: stepOf(width), total, asideH, amount }) : null, me = l?.down[index];
-  return <div ref={ref} className="fl fl-split-box">{l && me && me.n > 0 && props.parts.length > 0 && <Wide key={props.chosen} {...props} x={me.x} n={me.n} s={l.s} unit={l.unit} index={index} sw={Math.max(1.35, (l.sw * Math.min(W, width)) / W)} />}</div>;
+  return <div ref={ref} className="fl fl-split-box">{l && me && me.n > 0 && <Wide key={props.chosen} {...props} x={me.x} n={me.n} s={l.s} unit={l.unit} index={index} sw={Math.max(1.35, (l.sw * Math.min(W, width)) / W)} />}</div>;
 }
 
 function Wide({ parts, amount = defaultAmount, partHref, desc, head, children, x, n, s, unit, index, sw }: SplitProps & { x: number; n: number; s: number; unit: number; index: number; sw: number }) {
@@ -54,14 +54,17 @@ function Wide({ parts, amount = defaultAmount, partHref, desc, head, children, x
     return () => ro.disconnect();
   }, [parts, base]);
   const l = useMemo(() => split(parts, { index, n, s, unit, x, top: at.top, rows: at.rows }), [parts, index, n, s, unit, x, at]);
+  const any = parts.length > 0;
   return (
     <div className="fl-split" style={{ '--fl-sw': `${sw}px` } as CSSProperties}>
-      <svg className="fl-pour" aria-hidden="true" viewBox={`0 0 ${W} ${l.h}`} preserveAspectRatio="none" style={{ height: l.h }}>
-        <Strokes of={l.solid} on />
-        <Strokes of={l.dashed} on />
-      </svg>
-      <div className="fl-split-head" style={{ minHeight: top0.rows, paddingTop: top0.head }}>{head}</div>
-      <ol className="fl-split-rows" ref={list}>
+      {any && (
+        <svg className="fl-pour" aria-hidden="true" viewBox={`0 0 ${W} ${l.h}`} preserveAspectRatio="none" style={{ height: l.h }}>
+          <Strokes of={l.solid} on />
+          <Strokes of={l.dashed} on />
+        </svg>
+      )}
+      <div className="fl-split-head" style={any ? { minHeight: top0.rows, paddingTop: top0.head } : { paddingTop: top0.head }}>{head}</div>
+      {any && <ol className="fl-split-rows" ref={list}>
         {parts.map((p, i) => {
           const a = amount(p), href = partHref?.(p.id);
           return (
@@ -74,7 +77,7 @@ function Wide({ parts, amount = defaultAmount, partHref, desc, head, children, x
             </li>
           );
         })}
-      </ol>
+      </ol>}
       {children && <div className="fl-split-foot">{children}</div>}
     </div>
   );

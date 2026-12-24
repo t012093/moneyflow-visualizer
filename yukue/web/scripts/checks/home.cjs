@@ -1363,6 +1363,42 @@ async function duePonds(R) {
   }
 }
 
+/* ---------- 使いみち：内訳のデータが無くても、押すと、見出しと3つの数と、くわしく見るリンクが出る。内訳が10からは「10個」 ---------- */
+async function oddUses(R) {
+  const { browser, data } = R;
+  const { budget } = data;
+  const [bare, ten] = [...shown(budget.use)].sort((a, b) => okuOfItem(b) - okuOfItem(a)).slice(1, 3);
+  const part = bare.drill.items[0];
+  const use = budget.use.map(u => {
+    if (u.id === bare.id) return { ...u, drill: undefined };
+    if (u.id === ten.id) return { ...u, drill: { ...u.drill, items: Array.from({ length: 10 }, (_, i) => ({ ...part, id: `syn-part-${i}`, name: `費目${i + 1}` })) } };
+    return u;
+  });
+  for (const size of SIZES) {
+    const where = `内訳の数がいつもとちがう使いみち/${size.name}`;
+    const { context, page } = await cases.open(browser, BASE, { options: { viewport: { width: size.width, height: size.height }, locale: 'ja-JP' }, files: { 'budget/fy2026.json': { ...budget, use } } });
+    const errors = [];
+    page.on('pageerror', e => errors.push(String(e)));
+    await page.goto(BASE + '#home');
+    await page.locator(`#hu-${bare.id}`).click();
+    await page.waitForSelector(`#hu-${bare.id}[aria-pressed="true"]`);
+    const got = await readUse(page);
+    const c = changeOfItem(bare);
+    const seen = await page.evaluate(id => {
+      const box = document.querySelector('#v-home .fl-split') || document.querySelector(`#hu-${id}`).closest('li');
+      const h = box.querySelector('h2').getBoundingClientRect();
+      return { h: h.width > 40 && h.height > 20, right: Math.max(...[...box.querySelectorAll('h2, .hm-facts dd')].map(e => e.getBoundingClientRect().right)) <= innerWidth };
+    }, bare.id);
+    check(where, '内訳のデータが無い使いみちを押すと、見出しと、1万円のうち・1人あたり・前年度からの3つの数が見える', got.head === flat(headOf(bare, [])) && got.parts.length === 0 && got.facts.length === (c ? 3 : 2) && seen.h && seen.right, { head: got.head, facts: got.facts, seen });
+    check(where, '内訳のデータが無い使いみちにも、くわしく見るリンクがある', got.links.some(l => l.href === `#flow/${bare.id}` && l.text.includes(flat(bare.name))), got.links);
+    await page.locator(`#hu-${ten.id}`).click();
+    await page.waitForSelector(`#hu-${ten.id}[aria-pressed="true"]`);
+    check(where, '内訳が10なら「10個に分かれます」', (await readUse(page)).head.endsWith('は、10個に分かれます。'), (await readUse(page)).head);
+    check(where, 'ページのエラーがない', errors.length === 0, errors);
+    await context.close();
+  }
+}
+
 /* ---------- ホーム：中身の無い節は、出さないか、本当のことを言う（予定が無い・補助金が無い・法案が無い・まとめが無い） ---------- */
 async function empty(R) {
   const { browser, data } = R;
@@ -1424,4 +1460,4 @@ async function waves(R) {
   }
 }
 
-module.exports = { walk, walkUses, walkGrants, walkBills, walkPrograms, walkAsk, pond, duePonds, empty, waves, grantsSoon, figures, askBrief, made, calls, callsAgenda, midnight, stopped, failed, hold };
+module.exports = { walk, walkUses, walkGrants, walkBills, walkPrograms, walkAsk, pond, duePonds, oddUses, empty, waves, grantsSoon, figures, askBrief, made, calls, callsAgenda, midnight, stopped, failed, hold };
