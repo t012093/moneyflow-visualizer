@@ -254,6 +254,7 @@
   .hm-pr>div{display:contents}
   .hm-pr h3{grid-column:1/-1;grid-row:1}
   .hm-pr h3+p{grid-row:2;align-self:center}
+  .hm-pr:not(.is-go) h3+p{display:block} /* いつまでかは、切らない */
   .hm-pr h3+p .nb{white-space:normal}
   .hm-pm{display:none}
   .hm-pr h3{font-size:17px}
