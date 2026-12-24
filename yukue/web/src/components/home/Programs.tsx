@@ -5,6 +5,7 @@
 import { useMemo, type CSSProperties } from 'react';
 import { dayText } from '../../lib/dates.ts';
 import { rowAmt, rowWho, shortName } from '../../lib/due.ts';
+import { deadlineTime } from '../../lib/find.ts';
 import { amountPieces, checkedUntil, homePrograms, programLines, type HomeGroup, type ProgramLine } from '../../lib/homePrograms.ts';
 import { useApp, useUi } from '../../state/context.ts';
 import { routeHref, textArg } from '../../state/route.ts';
@@ -141,7 +142,7 @@ function Item({ p, line, last }: { p: Program; line: ProgramLine | undefined; la
       </h4>
       <p className="hm-who">
         <Ja text={rowWho(p)} />
-        {p.status === 'open' && p.deadline && <span className="hm-until">{`${dayText(p.deadline, today)}まで`}</span>}
+        {p.status === 'open' && p.deadline && <span className="hm-until">{`${dayText(p.deadline, today)}${deadlineTime(p)}まで`}</span>}
       </p>
     </li>
   );

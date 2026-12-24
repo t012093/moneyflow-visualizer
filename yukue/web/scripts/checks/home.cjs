@@ -1141,8 +1141,8 @@ async function walkPrograms(v) {
     return ps.every(p => p && p.home && p.home.g === key) && order.every((o, i) => !i || o >= order[i - 1]) ? [] : [g];
   });
   check(where, '使える制度：組ごとの制度は、確かめた制度のファイルの組と順のとおり', groups.length > 0 && odd.length === 0 && new Set(groups.map(g => g.name)).size === groups.length, odd);
-  const until = groups.flatMap(g => g.items).filter(x => { const p = byId.get(x.id); return x.until !== (p.status === 'open' && p.deadline ? `${forms.dayText(p.deadline, today)}まで` : ''); });
-  check(where, '使える制度：締切のある制度には、その日を添える（通年の制度には、書かない）', until.length === 0, until);
+  const until = groups.flatMap(g => g.items).filter(x => { const p = byId.get(x.id); return x.until !== (p.status === 'open' && p.deadline ? `${forms.dayText(p.deadline, today)}${forms.timeOf(p.statusText)}まで` : ''); });
+  check(where, '使える制度：締切のある制度には、その日（と、分かれば時刻）を添える（通年の制度には、書かない）', until.length === 0, until);
   // 金額：ファイルに無い数を書かない
   const amounts = groups.flatMap(g => g.items).filter(x => { const from = flat(JSON.stringify(byId.get(x.id))); return (x.amt.match(/\d[\d,.]*/g) || []).some(n => !from.includes(n)); });
   check(where, '使える制度：金額の数は、その制度のファイルにある数', amounts.length === 0, amounts);

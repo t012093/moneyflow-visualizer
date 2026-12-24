@@ -4,7 +4,7 @@ import type { OptionalKey } from '../../data/load.ts';
 import { dayText, daysBetween } from '../../lib/dates.ts';
 import { dueView, programDue, rowAmt, rowWho } from '../../lib/due.ts';
 import { homeAgenda, type HomeAgendaRow } from '../../lib/home.ts';
-import { cutoffOf } from '../../lib/find.ts';
+import { cutoffOf, deadlineTime } from '../../lib/find.ts';
 import { isListedGrant } from '../../lib/jgrants.ts';
 import { jgrantKey } from '../../lib/watch.ts';
 import { useApp, useUi } from '../../state/context.ts';
@@ -66,7 +66,7 @@ function whenOf(r: HomeAgendaRow, today: string): Pick<Parameters<typeof Row>[0]
     const at = r.when.indexOf('（');
     return { when: at > 0 ? <When word={r.when.slice(0, at)} rest={<Ja text={r.when.slice(at)} />} /> : <When word={r.when} /> };
   }
-  const due = dueView(r.date, today);
+  const due = dueView(r.date, today, r.time);
   if (!due) return { when: <When word={r.when} /> };
   if (r.kind !== 'calendar') return dueRow(due);
   return { when: <When word={due.word} n={due.n} day={due.day} date={due.date} /> };
@@ -95,7 +95,7 @@ function AgendaRow({ r, today }: { r: HomeAgendaRow; today: string }) {
       sub={
         <>
           {p ? rowWho(p) : <AiAfter text={r.note} ai={r.ai?.second} />}
-          {step && p?.deadline && <KeepDates text={`。申請の締切は${dayText(p.deadline, today)}`} />}
+          {step && p?.deadline && <KeepDates text={`。申請の締切は${dayText(p.deadline, today)}${deadlineTime(p)}`} />}
         </>
       }
       amount={p ? rowAmt(p) : null}

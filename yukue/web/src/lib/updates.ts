@@ -1,7 +1,7 @@
 /** 「政策の動き」の並べ方・絞り込み・ホームに出す分の取り出し。どれも純粋な関数。 */
 import type { Briefing, Matter, MatterEvent, Program, ThemeId, UpdateItem, UpdateType } from '../types.ts';
 import { dayText, daysBetween, deadlineLabel, eventDateLabel, parseYmd } from './dates.ts';
-import { CUT_PAST_NOTE, cutNextText, cutoffOf, cutPastText, isTimeUp, statusWord, type Dated } from './find.ts';
+import { CUT_PAST_NOTE, cutNextText, cutoffOf, cutPastText, deadlineTime, isTimeUp, statusWord, type Dated } from './find.ts';
 
 /** 新しい日付が先。同じ日のなかでは、重要度の高い順（同じなら元の順） */
 export function sortUpdates(items: readonly UpdateItem[]): UpdateItem[] {
@@ -371,11 +371,13 @@ export interface CallState {
   phase: 'open' | 'closed';
   /** 締切（YYYY-MM-DD） */
   deadline: string;
+  /** 締切の時刻（「17時」）。動きのデータには日付しか無いので、同じ公募の、人が確かめた制度に書いてあるときだけ。無ければ '' */
+  time: string;
   /** 締切まで、あと何日か（きょうが締切なら 0。過ぎていれば負） */
   left: number;
   /** 丸い印のことば（「公募中」「意見募集中」「公募は終了」「意見募集は終了」） */
   word: string;
-  /** 印の横の、日付の1行（「締切 12月15日（火）・あと11日」「12月15日（火）で締め切られました」） */
+  /** 印の横の、日付の1行（「締切 12月15日（火）・あと11日」「締切 12月15日（火）17時・あと11日」「12月15日（火）で締め切られました」） */
   line: string;
   /** 短い1行の中で言うとき（「意見募集中・12月18日（金）まで」「意見募集は12月18日（金）で終了」） */
   short: string;
@@ -390,8 +392,8 @@ export interface CallState {
   cut?: CallCut;
 }
 
-/** 公募と同じ公募の、人が確かめた制度のうち、締切より前の手順の期限を読むところ（結び方は lib/callProgram.ts の callProgram） */
-export type CallProgram = Dated & Pick<Program, 'id'>;
+/** 公募と同じ公募の、人が確かめた制度のうち、締切の時刻と、締切より前の手順の期限を読むところ（結び方は lib/callProgram.ts の callProgram） */
+export type CallProgram = Dated & Pick<Program, 'id'> & Partial<Pick<Program, 'statusText'>>;
 
 /** 公募の、締切より前に済ませる手順の期限（持続化補助金の「事業支援計画書（様式4）の発行依頼」など）。決めるのは lib/find.ts の cutoffOf */
 export interface CallCut {
@@ -426,6 +428,9 @@ export function callCut(prog: CallProgram | null | undefined, deadline: string, 
 /** 締切 deadline の公募と同じ回の制度で、締切の時刻をもう過ぎたか（動きの締切は日付だけなので、その日のうちは、これだけが分かる） */
 const roundTimeUp = (prog: CallProgram | null | undefined, deadline: string, today: string): boolean => !!prog && sameRound(prog, deadline) && isTimeUp(prog, today);
 
+/** 締切 deadline の公募と同じ回の制度に書いてある、締切の時刻（「17時」。無ければ ''） */
+export const roundTime = (prog: CallProgram | null | undefined, deadline: string): string => (prog && sameRound(prog, deadline) ? deadlineTime(prog) : '');
+
 /** この動きの締切が、まだ来ていないか（締切をウォッチするボタンを出すか）。prog は同じ公募の制度（callState と同じ） */
 export const deadlineAhead = (u: Pick<UpdateItem, 'deadline'>, today: string, prog?: CallProgram | null): boolean =>
   !!u.deadline && !!deadlineLabel(u.deadline, today) && !roundTimeUp(prog, u.deadline, today);
@@ -437,7 +442,8 @@ export const cutText = (cut: CallCut, today: string): string | null => (cut.pass
  * 公募・意見募集が、きょう（日本時間）どうなっているか。締切（deadline）をきょうとくらべて決める。どの画面・答えも、これを使う
  * （収集したときの段階の名前「公募中」「意見募集」を、締切を過ぎてからも、いまの状態として出さないように）。
  * 受付の段階でないもの、締切の日付がない・読めないものは null（分からない状態は言わない）。
- * prog は、同じ公募の、人が確かめた制度（lib/callProgram.ts の callProgram）。公募中で、その制度が同じ回（sameRound）で、締切より前の手順の期限があれば、
+ * prog は、同じ公募の、人が確かめた制度（lib/callProgram.ts の callProgram）。その制度が同じ回（sameRound）で、締切の時刻が書いてあれば、日付のすぐあとに
+ * 時刻も言う（「12月15日（火）17時まで」。その時刻を過ぎれば、終わり）。公募中で、締切より前の手順の期限があれば、
  * 印のことば（word）と日付の1行（line）は公式の状態のまま、短い1行・かっこ・文に、その期限のこと（まで／過ぎて、依頼済みの人だけ）を足す。
  * 動きの題や要約には書き足さない
  */
@@ -450,14 +456,15 @@ export function callState(u: Pick<UpdateItem, 'stage' | 'deadline'>, today: stri
   const left = kind === 'call' && roundTimeUp(prog, deadline, today) ? -1 : days;
   const name = CALL_NAME[kind];
   const day = dayText(deadline, today);
+  const time = kind === 'call' ? roundTime(prog, deadline) : '';
   if (left < 0) {
     const short = `${name}は${day}で終了`;
-    return { kind, phase: 'closed', deadline, left, word: `${name}は終了`, line: `${day}で締め切られました`, short, note: short, sentence: `${name}は${day}で締め切られました。` };
+    return { kind, phase: 'closed', deadline, time, left, word: `${name}は終了`, line: `${day}で締め切られました`, short, note: short, sentence: `${name}は${day}で締め切られました。` };
   }
   // 日付は「12月18日（金）」の形（lib/dates.ts の dayText）。かっこを重ねないよう、短い1行も「・」でつなぐ（かっこの中で言うときと同じ形）
-  const note = `${name}中・${left === 0 ? 'きょう' : day}まで`;
+  const note = `${name}中・${left === 0 ? 'きょう' : day}${time}まで`;
   const short = note;
-  const sentence = left === 0 ? `${name}は、きょう${day}までです。` : `${name}は${day}まで（あと${left}日）です。`;
+  const sentence = left === 0 ? `${name}は、きょう${day}${time}までです。` : `${name}は${day}${time}まで（あと${left}日）です。`;
   const cut = kind === 'call' ? callCut(prog, deadline, today) : null;
   // 期限を過ぎたら「依頼済みの人だけ」と、過ぎたこと。まだなら、その期限まで（「…の発行依頼は12月4日（金）まで（あと1日）」）
   const add = cut ? cutText(cut, today) : null;
@@ -465,9 +472,10 @@ export function callState(u: Pick<UpdateItem, 'stage' | 'deadline'>, today: stri
     kind,
     phase: 'open',
     deadline,
+    time,
     left,
     word: `${name}中`,
-    line: deadlineLabel(deadline, today) ?? '',
+    line: deadlineLabel(deadline, today, time) ?? '',
     short: add ? `${short}・${add}` : short,
     note: add ? `${note}・${add}` : note,
     sentence: cut?.passed ? `${sentence}${cutPastText(cut.passed, today)}。${CUT_PAST_NOTE}` : cut?.next ? `${sentence}${cutNextText(cut.next, today)}です。` : sentence,

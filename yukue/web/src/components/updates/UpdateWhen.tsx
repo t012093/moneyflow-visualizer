@@ -10,7 +10,7 @@ import { DayInColumn, Num } from '../Kit.tsx';
 import { StageMark } from '../UpdateBits.tsx';
 
 /** あと何日か。きょう・あしたと、100日より先の日付は、数ではなくことばで（lib/due.ts の dueView） */
-function Due({ due }: { due: NonNullable<RowDue['due']> }) {
+function Due({ due, time }: { due: NonNullable<RowDue['due']>; time: string }) {
   const { n, word, day, date } = due;
   return (
     <>
@@ -21,7 +21,10 @@ function Due({ due }: { due: NonNullable<RowDue['due']> }) {
       ) : (
         word !== undefined && <p className="k-days is-word">{word}</p>
       )}
-      <p className="k-date">締切 {day ? <b><DayInColumn text={day} /></b> : <DayInColumn text={date ?? ''} />}</p>
+      <p className="k-date">
+        締切 {day ? <b><DayInColumn text={day} /></b> : <DayInColumn text={date ?? ''} />}
+        {time && <span className="nb">{time}</span>}
+      </p>
     </>
   );
 }
@@ -36,10 +39,10 @@ interface Props {
   type: string;
 }
 
-export function UpdateWhen({ due: { due, closed }, stage, st, call, type }: Props) {
+export function UpdateWhen({ due: { due, time, closed }, stage, st, call, type }: Props) {
   return (
     <div className="k-when up-when">
-      {due && <Due due={due} />}
+      {due && <Due due={due} time={time} />}
       {stage && st && (
         <p className="up-stage" title={stage.steps.map(stepLabel).join(' → ')}>
           <StageMark st={st} call={call} />

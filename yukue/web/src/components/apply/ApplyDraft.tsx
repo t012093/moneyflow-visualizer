@@ -3,6 +3,7 @@ import { Fragment, useEffect, useRef } from 'react';
 import { AI_PROFILE_LOCAL, AI_PROFILE_RULE } from '../../content.ts';
 import { apiBase } from '../../lib/api.ts';
 import { hasDraft } from '../../lib/apply.ts';
+import { OVER_LINE } from '../../lib/applyPage.ts';
 import { draftProfile, splitPlaceholders } from '../../lib/draft.ts';
 import { useApp, useUi } from '../../state/context.ts';
 import type { ProgramApply } from '../../types.ts';
@@ -101,6 +102,22 @@ function DraftNote({ desk }: { desk: DraftDesk }) {
   );
 }
 
+/**
+ * 開いているあいだに受付が終わったとき：打っている欄はそのまま残し（views/ApplyView.tsx）、終わったことと、書いた文がどうなるかを言う。
+ * 作るボタンと、AIに送るものは、もう出さない（終わった回の申請書を書かせない）
+ */
+function Closed({ wrote }: { wrote: boolean }) {
+  const unsaved = useUi().unsaved.includes('apps');
+  return (
+    <P>
+      <b>{OVER_LINE}</b>
+      {wrote && (unsaved ? '書いた文は、このブラウザーに保存できていません。' : '書いた文は、このブラウザーに残っています。')}
+      この欄は、この画面を離れると出なくなります。
+      {wrote && 'いるものは、写しておいてください。'}
+    </P>
+  );
+}
+
 export function DraftStep({ spec: d, desk, holes, onPut, ...s }: StepProps & { spec: Spec; desk: DraftDesk; holes: number; onPut: () => void }) {
   const { store } = useApp();
   const server = apiBase();
@@ -126,29 +143,34 @@ export function DraftStep({ spec: d, desk, holes, onPut, ...s }: StepProps & { s
     </div>
   );
   return (
-    <StepSection n={2} no={s.no} now={s.now} reached={s.line.reached(2)} side={<P className="k-cn" role="status">{count}</P>} acts={s.acts}>
+    <StepSection n={2} no={s.no} now={s.now} reached={s.line.reached(2)} side={!s.over && <P className="k-cn" role="status">{count}</P>} acts={s.acts}>
       <div className={`k-end ap-mid ${mark}`}>
         <span className="k-o" aria-hidden="true">
           <Ic name="check" />
         </span>
         <div className="ap-end">
+          {s.over && <Closed wrote={!!a.q1.trim() || !!a.q2.trim() || drafted} />}
           {ask('q1')}
           {ask('q2')}
-          <div className="k-acts">
-            <button className={drafted ? 'btn btn-ghost' : 'btn'} id="ap-make" type="button" onClick={desk.makeLocal} disabled={desk.busy}>
-              {desk.arm === 'local' ? 'もう一度押すと置きかえます' : drafted ? 'ひな形で作り直す' : 'ひな形で下書きを作る'}
-            </button>
-            {server && (
-              <button className="btn btn-ghost" id={AI_ID} type="button" onClick={() => void desk.makeAi()} disabled={desk.busy}>
-                {desk.arm === 'ai' ? 'もう一度押すと置きかえます' : 'AIに下書きを頼む'}
-              </button>
-            )}
-            {desk.busy && (
-              <button className="lnk" type="button" onClick={desk.stop}>
-                やめる
-              </button>
-            )}
-          </div>
+          {(!s.over || desk.busy) && (
+            <div className="k-acts">
+              {!s.over && (
+                <button className={drafted ? 'btn btn-ghost' : 'btn'} id="ap-make" type="button" onClick={desk.makeLocal} disabled={desk.busy}>
+                  {desk.arm === 'local' ? 'もう一度押すと置きかえます' : drafted ? 'ひな形で作り直す' : 'ひな形で下書きを作る'}
+                </button>
+              )}
+              {server && !s.over && (
+                <button className="btn btn-ghost" id={AI_ID} type="button" onClick={() => void desk.makeAi()} disabled={desk.busy}>
+                  {desk.arm === 'ai' ? 'もう一度押すと置きかえます' : 'AIに下書きを頼む'}
+                </button>
+              )}
+              {desk.busy && (
+                <button className="lnk" type="button" onClick={desk.stop}>
+                  やめる
+                </button>
+              )}
+            </div>
+          )}
           <DraftNote desk={desk} />
           <Law />
           <KeptDraft desk={desk} spec={d} onPut={onPut} />
@@ -160,7 +182,7 @@ export function DraftStep({ spec: d, desk, holes, onPut, ...s }: StepProps & { s
               {s.acts.staleHere(x.id)}
             </Fragment>
           ))}
-          {server && <SendNote desk={desk} />}
+          {server && !s.over && <SendNote desk={desk} />}
         </div>
       </div>
     </StepSection>

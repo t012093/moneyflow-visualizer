@@ -129,13 +129,20 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { part: whole app 1/4, shard: 1/4 }
-          - { part: whole app 2/4, shard: 2/4 }
-          - { part: whole app 3/4, shard: 3/4 }
-          - { part: whole app 4/4, shard: 4/4 }
-          - { part: views, views: true }
-          - { part: chat, chat: true }
-          - { part: programmes, programmes: true }
+          - part: whole app 1/4
+            shard: 1/4
+          - part: whole app 2/4
+            shard: 2/4
+          - part: whole app 3/4
+            shard: 3/4
+          - part: whole app 4/4
+            shard: 4/4
+          - part: views
+            views: true
+          - part: chat
+            chat: true
+          - part: programmes
+            programmes: true
     defaults:
       run:
         working-directory: yukue/web

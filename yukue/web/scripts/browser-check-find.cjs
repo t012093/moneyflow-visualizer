@@ -190,17 +190,12 @@ let clockDay = todayJst();
 const md = ymd => forms.dayText(ymd, clockDay);
 const fullDate = md;
 const dataDate = ymd => `${Number(ymd.slice(0, 4))}年${Number(ymd.slice(5, 7))}月${Number(ymd.slice(8, 10))}日`;
-/** 締切の時刻（受付の文の「17時まで」から） */
 /** 制度のデータが書いている、Jグランツの補助金のID（画面の lib/watch.ts の jgrantIdOfUrl と programGrantId と同じ決まり） */
 const JG_ID = /^https:\/\/(?:(?:www\.)?jgrants-portal\.go\.jp\/subsidy|api\.jgrants-portal\.go\.jp\/exp\/v\d+\/public\/subsidies\/id)\/([A-Za-z0-9]+)(?:[/?#]|$)/;
 const jgIdsOf = p => {
   const own = (JG_ID.exec((p.link && p.link.url) || '') || [])[1];
   if (own) return [own];
   return [...new Set((p.sources || []).map(s => (JG_ID.exec(s.url || '') || [])[1]).filter(Boolean))];
-};
-const timeOf = p => {
-  const m = /(\d{1,2})時(?:(\d{1,2})分)?\s*まで/.exec(p.statusText || '');
-  return m ? (m[2] && Number(m[2]) ? `${Number(m[1])}時${Number(m[2])}分` : `${Number(m[1])}時`) : '';
 };
 
 /** 横にはみ出さないか、本文の外にはみ出さないか */
@@ -1315,7 +1310,7 @@ async function run() {
       for (const p of cutProgs) {
         const card = `[id="prog-${p.id}"]`;
         const cut = [...p.cutoffs].sort((a, b) => (a.date < b.date ? -1 : 1))[0];
-        const t = timeOf(p);
+        const t = forms.timeOf(p.statusText);
         const over = isOverOn(p, day);
         const past = !over && cut.date < day;
         const cutLeft = daysBetween(day, cut.date);
@@ -1392,7 +1387,8 @@ async function run() {
         const jc = got.inList
           ? { when: await textIn(`${card} .k-when`), cut: await textIn(`${card} .fd-cut`), past: await textIn(`${card} .fd-cutpast`), all: await text(card), link: await page.locator(`${card} a.fd-same[href="#find/${encodeURIComponent(p0.id)}"]`).count() }
           : null;
-        const wantWhen = dueWords({ status: 'open', statusText: '', deadline: jgTied.end }, day);
+        // 締切の時刻は、同じ公募の制度の文から
+        const wantWhen = dueWords({ status: 'open', statusText: p0.statusText, deadline: jgTied.end }, day);
         if (over) {
           check(where, `Jグランツの同じ補助金（${jgTied.id}）：締切を過ぎたら、一覧に出さない`, got.status === `${n}件` && !jc, { got, jc });
         } else if (past) {
@@ -1436,9 +1432,9 @@ async function run() {
         // 受付の終わりの文の締切の日は、文と一覧の日の形（docs/dates.md）
         const told = top.split(`${cut.what}は${md(cut.date)}で締め切られました`).length - 1;
         if (over) {
-          check(where, '申請の準備：締切を過ぎたら、帯で受付の終わりを言う。期限と残りの日数は出さず、「受付中」と書かない', ans === 'この回の受付は、終わりました。' && head.cut + head.cutpast + head.stepCut + head.stepPast === 0 && !top.includes('受付中') && sup.startsWith(flat(`締切の${fullDate(pa.deadline)}${timeOf(pa)}を過ぎました。`)), { ...head, ans, sup });
+          check(where, '申請の準備：締切を過ぎたら、帯で受付の終わりを言う。期限と残りの日数は出さず、「受付中」と書かない', ans === 'この回の受付は、終わりました。' && head.cut + head.cutpast + head.stepCut + head.stepPast === 0 && !top.includes('受付中') && sup.startsWith(flat(`締切の${fullDate(pa.deadline)}${forms.timeOf(pa.statusText)}を過ぎました。`)), { ...head, ans, sup });
         } else if (past) check(where, '申請の準備：期限を過ぎたら、帯と、窓口を開くボタンのそばに注意の文（1回ずつ。締切は残す）。「受付中」と書かない', ans === wantAns && head.cutpast === 1 && head.atEnd === 1 && head.stepPast === 1 && head.cut + head.stepCut === 0 && told === 2 && !top.includes('受付中'), { ...head, ans, told });
-        else check(where, '申請の準備：帯に締切まで、段階の見出しの下に期限の文（もうすぐなら、帯にも）', ans === wantAns && head.stepCut === 1 && head.cut === (near ? 1 : 0) && head.cutpast + head.stepPast === 0 && (left > 99 || sup.startsWith(flat(`${md(pa.deadline)}${timeOf(pa)}まで`))), { ...head, near, ans, wantAns, sup });
+        else check(where, '申請の準備：帯に締切まで、段階の見出しの下に期限の文（もうすぐなら、帯にも）', ans === wantAns && head.stepCut === 1 && head.cut === (near ? 1 : 0) && head.cutpast + head.stepPast === 0 && (left > 99 || sup.startsWith(flat(`${md(pa.deadline)}${forms.timeOf(pa.statusText)}まで`))), { ...head, near, ans, wantAns, sup });
         if (scheme === 'light' || past) {
           if (SHOTS) await page.screenshot({ path: path.join(SHOTS, `clock-apply-${over ? 'over' : past ? 'cutpast' : 'cut'}-${size.name}-${scheme}.png`) });
         }

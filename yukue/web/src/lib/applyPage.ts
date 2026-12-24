@@ -16,6 +16,9 @@ import { NEAR_DAYS } from './watch.ts';
 
 type Shown = Dated & Pick<Program, 'statusText' | 'short' | 'amt'>;
 
+/** 受付が終わった回の答え（開いているあいだに終わったときは、読み上げと、下書きの所でも言う） */
+export const OVER_LINE = 'この回の受付は、終わりました。';
+
 /** 帯の答え：残りの日数（大きな数で出す）か、1文 */
 type ApplyAnswer = { left: number } | { text: string };
 
@@ -26,7 +29,7 @@ type ApplyAnswer = { left: number } | { text: string };
  */
 export function applyAnswer(p: Shown, rec: AppRecord | undefined, today: string): ApplyAnswer {
   if (rec?.done) return { text: `${doneText(rec.done, today)}に、提出しました。` };
-  if (isOver(p, today)) return { text: 'この回の受付は、終わりました。' };
+  if (isOver(p, today)) return { text: OVER_LINE };
   const left = dueOf(p, today)?.left;
   if (left == null) {
     const word = programDue(p, today).word ?? '通年';

@@ -13,11 +13,11 @@ import { heldCount, RS_SOURCE_ID } from '../data/runs.ts';
 import type { RecordState } from './about.ts';
 import { calendarEnd, calendarWhen, dayText, daysBetween, parseYmd } from './dates.ts';
 import { callProgram, keyProgram } from './callProgram.ts';
-import { cutoffOf, isOpenNow } from './find.ts';
+import { cutoffOf, deadlineTime, isOpenNow, isTimeUp } from './find.ts';
 import { isListedGrant, jgrantPhase } from './jgrants.ts';
 import { nextPassed } from './matters.ts';
 import { tidyText } from './text.ts';
-import { aiTitle, callCut, cutText, deadlineAhead, matterAiTitle, type AiSpot } from './updates.ts';
+import { aiTitle, callCut, cutText, deadlineAhead, matterAiTitle, roundTime, sameRound, type AiSpot } from './updates.ts';
 import { canonicalKey, jgrantKey, NEAR_DAYS, programKey, updateKey, type WatchIndex } from './watch.ts';
 
 /* ---------- 割合の書き方 ---------- */
@@ -61,8 +61,10 @@ export interface HomeAgendaRow {
   date: string | null;
   /** あと何日か。きょうなら 0。日付が目安（「12月下旬」）のときと、日程が決まっていないときは null */
   days: number | null;
-  /** 日付の書き方（締切は「締切 12月14日（月）」、予定は「12月14日（月）」「12月下旬」「日程は未公表」。lib/dates.ts の dayText・calendarWhen） */
+  /** 日付の書き方（締切は「締切 12月14日（月）」、時刻があれば「締切 12月14日（月）17時」。予定は「12月14日（月）」「12月下旬」「日程は未公表」。lib/dates.ts の dayText・calendarWhen） */
   when: string;
+  /** 締切の時刻（「17時」）。締切の行で、時刻が分かるときだけ */
+  time?: string;
   title: string;
   /** 出どころと説明（「中小企業庁」「次の節目 ・ 令和8年度 第2次補正予算」） */
   note: string;
@@ -148,20 +150,26 @@ export function homeAgenda(input: AgendaInput, today: string, opt: AgendaOptions
   // 制度は、政策の動きの行と同じ callProgram（その動きが一覧から無くなっていれば、同じ補助金としてまとめた制度：keyProgram）
   let upOf: Map<string, UpdateItem> | null = null;
   const join = { watchIndex: input.index, programs: input.programs };
-  const cutOfRow = (key: string, date: string, updateId?: string): string | null => {
+  const progOfRow = (key: string, updateId?: string): Program | null => {
     upOf ??= new Map(input.updates.map(u => [u.id, u]));
     const u = updateId ? upOf.get(updateId) : undefined;
-    const cut = callCut(u ? callProgram(u, join) : keyProgram(key, join), date, today);
+    return u ? callProgram(u, join) : keyProgram(key, join);
+  };
+  const cutOfRow = (key: string, date: string, updateId?: string): string | null => {
+    const cut = callCut(progOfRow(key, updateId), date, today);
     return cut ? cutText(cut, today) : null;
   };
   const withCut = (note: string, cut: string | null): string => (cut ? (note ? `${cut} ・ ${note}` : cut) : note);
-  // 締切の行の日付は「締切 12月14日（月）」（政策の動き・ウォッチ・制度をさがす・さがすの締切と同じ形。残りの日数は、行の左の数で出す）
-  const dueWhen = (date: string): string => `締切 ${dayText(date, today)}`;
+  // 締切の行の日付は「締切 12月14日（月）」「締切 12月14日（月）17時」（政策の動き・ウォッチ・制度をさがす・さがすの締切と同じ形。残りの日数は、行の左の数で出す）
+  const dueWhen = (date: string, time = ''): string => `締切 ${dayText(date, today)}${time}`;
 
   const coveredMatters = new Set<string>();
   for (const c of input.calendar) {
     if (!parseYmd(c.date) || calendarEnd(c) < today) continue;
     const key = c.updateId ? canonicalKey(input.index, updateKey(c.updateId)) : `cal:${c.date}:${c.title}`;
+    // 同じ公募の制度の、締切の時刻（「正午まで」）を過ぎた締切は、次の日と同じに、もう出さない（lib/timeUp.ts）
+    const prog = c.updateId ? progOfRow(key, c.updateId) : null;
+    if (prog && sameRound(prog, c.date) && isTimeUp(prog, today)) continue;
     if (!take(key)) continue;
     const cut = c.updateId ? cutOfRow(key, c.date, c.updateId) : null;
     const matter = matterOfCalendar(c, input.matters);
@@ -186,9 +194,10 @@ export function homeAgenda(input: AgendaInput, today: string, opt: AgendaOptions
       kind: 'program',
       date: act,
       days: left(act),
-      when: next ? dayText(act, today) : dueWhen(act),
+      when: next ? dayText(act, today) : dueWhen(act, deadlineTime(p)),
+      ...(!next && deadlineTime(p) ? { time: deadlineTime(p) } : {}),
       title: next ? `${p.name}：${next.what}の期限` : `${p.name}の締切`,
-      note: next ? `申請の締切は${dayText(p.deadline, today)}${by}` : (p.by ?? ''),
+      note: next ? `申請の締切は${dayText(p.deadline, today)}${deadlineTime(p)}${by}` : (p.by ?? ''),
       href: routeHref('find', textArg(p.id)),
       program: p.id,
       dkey: programKey(p.id)
@@ -196,12 +205,13 @@ export function homeAgenda(input: AgendaInput, today: string, opt: AgendaOptions
   }
 
   const withDeadline = input.updates.filter(u => !u.noise && !!u.deadline && !!parseYmd(u.deadline) && deadlineAhead(u, today, callProgram(u, join)));
-  const updateRow = (u: UpdateItem, key: string, cut: string | null): HomeAgendaRow => ({
+  const updateRow = (u: UpdateItem, key: string, cut: string | null, time = roundTime(callProgram(u, join), u.deadline ?? '')): HomeAgendaRow => ({
     key,
     kind: 'update',
     date: u.deadline ?? null,
     days: u.deadline ? left(u.deadline) : null,
-    when: dueWhen(u.deadline ?? ''),
+    when: dueWhen(u.deadline ?? '', time),
+    ...(time ? { time } : {}),
     title: u.title,
     note: withCut(u.ministry ?? '', cut),
     href: input.hasUpdate(u.id) ? routeHref('updates', textArg(u.id)) : null,

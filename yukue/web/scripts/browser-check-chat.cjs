@@ -49,7 +49,7 @@ const faces = require('./lib/faces.cjs');
 const cases = require('./lib/cases.cjs');
 const { STEP } = require('./lib/steps.cjs');
 const { setField } = require('./lib/settings.cjs');
-const { progRules } = require('./lib/kit.cjs');
+const { progRules, stopOf } = require('./lib/kit.cjs');
 const { openAllRows, readRows, sectionCounts, FIT, LV_WORD } = require('./checks/shared/programs.cjs');
 // 日付と年度の書き方の決まり（docs/dates.md）を、画面の関数とは別に書いたもの
 const forms = require('./date-forms.cjs');
@@ -1488,19 +1488,6 @@ async function runOne(browser, c, size, scheme, where) {
      * 見る法案は、決まった番号ではなく、そのときのデータから選ぶ（止まった印 stop のあるものを先に。いまの状況は、そのことばで言う）
      */
     {
-      const STOPPED = /撤回|未了|否決|廃案|本院議了|参議院議了|議決不要/;
-      /** 止まった印（stop）があればそれ。無ければ、いちばん新しい出来事の文の中のことば。idx は止まったことを記録した出来事の番号 */
-      const stopOf = m => {
-        const byNewest = m.events.map((e, idx) => ({ e, idx })).sort((a, b) => (a.e.date < b.e.date ? 1 : a.e.date > b.e.date ? -1 : b.idx - a.idx));
-        const label = (m.stop || '').trim();
-        if (label) {
-          const hit = byNewest.find(({ e }) => STOPPED.test(e.text || ''));
-          return { label, idx: hit ? hit.idx : null };
-        }
-        const top = byNewest[0];
-        const hit = top ? STOPPED.exec(top.e.text || '') : null;
-        return hit ? { label: hit[0], idx: top.idx } : null;
-      };
       const items = (dataJson('matters.json') || { items: [] }).items;
       const recorded = x => {
         const st = stopOf(x);

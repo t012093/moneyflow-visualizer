@@ -67,7 +67,7 @@ const fs = require('fs');
 const path = require('path');
 const faces = require('./lib/faces.cjs');
 const cases = require('./lib/cases.cjs');
-const { BASE, SHOTS, SIZES, SCHEMES, check, skip, inPart, tally, failures, skipped, useFaces, getJson } = require('./lib/kit.cjs');
+const { BASE, SHOTS, SIZES, SCHEMES, check, skip, inPart, tally, failures, skipped, useFaces, getJson, stopOf } = require('./lib/kit.cjs');
 const { COL, MORE_WIDTHS, STEP, widths } = require('./lib/steps.cjs');
 // 日付と年度の書き方の決まり（docs/dates.md）を、画面の関数とは別に書いたもの
 const forms = require('./date-forms.cjs');
@@ -281,11 +281,11 @@ const bandOf = page =>
 
 /**
  * 行の左に出す「いつまで」（lib/due.ts の dueView と同じ決まりを、別に書いたもの）：きょう・あした・あとN日（99日まで）・それより先は日付そのもの。
- * 下に日付と「まで」
+ * 下に日付（時刻 time が分かれば、それも）と「まで」
  */
-function dueText(deadline, day) {
+function dueText(deadline, day, time = '') {
   const n = Math.round((Date.parse(deadline + 'T00:00:00Z') - Date.parse(day + 'T00:00:00Z')) / 86400000);
-  const date = forms.dayText(deadline, day);
+  const date = forms.dayText(deadline, day) + time;
   if (n > 99) return `${date}まで`;
   return `${n === 0 ? 'きょう' : n === 1 ? 'あした' : `あと${n}日`}${date}まで`;
 }
@@ -1758,7 +1758,7 @@ async function run() {
         if (both) await page.waitForSelector(`#v-search a.k-go[href="#find/${encodeURIComponent(p.id)}"]`, { timeout: 15000 }).catch(() => {});
         const up = await rowParts(page, `#updates/${encodeURIComponent(u.id)}`);
         // 「公募中（…まで）」の言い方はしない。札のあとの読み上げの一言（「（4段階のうち2段階め）」）は、その言い方ではない
-        const due = dueText(u.deadline, day);
+        const due = dueText(u.deadline, day, forms.timeOf(p.statusText));
         const want = passed ? '' : nextText(next);
         const chips = passed ? ['公募中', '依頼済みの人だけ'] : ['公募中'];
         check(where, `さがす：公募の動きの行は、左に「${due}」と状態のことば「${chips.join('」「')}」${want ? `、題の下に「${want}」` : ''}（「公募中（…まで）」の言い方はしない）`, !!up && up.due === due && up.chips.join('|') === chips.join('|') && up.c.includes(want) && !/公募中（[^）]*まで）/.test(up.all) && (passed || !up.all.includes('依頼済みの人だけ')), up);
@@ -1847,8 +1847,8 @@ async function run() {
    * 法案の題でさがすと、同じ法案の政策の動きの行（#updates/<id>）と追える案件の行（#watch/<id>）が並ぶ。2つの行の段階の印は同じ形
    * （lib/updates.ts の updateStage・matterStage。lib/search/corpora.ts）。320px・1440px、ライト・ダーク。法案は、その日の実データから選ぶ
    * （どれも、同じ id の動きが一覧にある国会の議案）：
-   *   ・審議が止まった法案（止まったことを記録した出来事のある法案。撤回・廃案を除き、止まった印 stop のあるものを先に。scripts/browser-check.cjs の
-   *     recordedStops と同じ決まり）：2つの行の点が同じ並びで、止まった段階より先の点は .stp（前の点とつなぐ線が無く、輪は着いていない点と同じ、ふつうの輪）
+   *   ・審議が止まった法案（止まったことを記録した出来事のある法案。撤回・廃案を除き、止まった印 stop のあるものを先に。
+   *     scripts/checks/shared/stages.cjs の recordedStops と同じ決まり）：2つの行の点が同じ並びで、止まった段階より先の点は .stp（前の点とつなぐ線が無く、輪は着いていない点と同じ、ふつうの輪）
    *   ・いまの段階の日付が記録に無い法案（記録に出来事があるのに、いまの段階に進んだことの記録が無い。閣議で公布を決めたことだけでは、成立した日ではない。
    *     進めている段階も無い）：2つの行の日付は
    *     「最後の記録」といちばん新しい出来事の日で、段階の印に「日付は未記録」（行の日付を、その段階の日と読ませない）
@@ -1858,19 +1858,6 @@ async function run() {
    */
   if (want('rows')) {
     const where0 = 'さがすの法案の2つの行';
-    const STOPPED = /撤回|未了|否決|廃案|本院議了|参議院議了|議決不要/;
-    /** docs/derive.md の決まりで、止まった法案なら { label, idx：止まったことを記録した出来事の番号 }（scripts/browser-check.cjs の stopOf と同じ） */
-    const stopOf = m => {
-      const byNewest = m.events.map((e, idx) => ({ e, idx })).sort((a, b) => (a.e.date < b.e.date ? 1 : a.e.date > b.e.date ? -1 : b.idx - a.idx));
-      const label = (m.stop || '').trim();
-      if (label) {
-        const hit = byNewest.find(({ e }) => STOPPED.test(e.text || ''));
-        return { label, idx: hit ? hit.idx : null };
-      }
-      const top = byNewest[0];
-      const hit = top ? STOPPED.exec(top.e.text || '') : null;
-      return hit ? { label: hit[0], idx: top.idx } : null;
-    };
     const upById = new Map(updates.items.map(u => [u.id, u]));
     const bills = matters.items.filter(m => /^gian:/.test(m.id) && Array.isArray(m.steps) && m.steps.length && Array.isArray(m.events) && upById.has(m.id) && upById.get(m.id).stage);
     const recordedStops = bills.filter(m => {

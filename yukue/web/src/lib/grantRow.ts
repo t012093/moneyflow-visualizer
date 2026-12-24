@@ -5,18 +5,20 @@
 import type { JGrant } from '../types.ts';
 import { dayText } from './dates.ts';
 import { grantDue, type DueView } from './due.ts';
+import { deadlineTime } from './find.ts';
 import { fmtYen } from './format.ts';
 import { areaLabel, jgrantPhase, type GrantProgram } from './jgrants.ts';
 
 /**
  * いつまで。受付の始まる前なら「受付前」と始まる日、同じ公募の制度が受付を終えていれば「受付終了」。締切が載っていなければ「受付中」。
- * 先に済ませる手順の期限を過ぎたもの（依頼済みの人だけが申請できる）は、制度の行と同じく、締切の数のまま（そのことは行の中の1文で言う）
+ * 先に済ませる手順の期限を過ぎたもの（依頼済みの人だけが申請できる）は、制度の行と同じく、締切の数のまま（そのことは行の中の1文で言う）。
+ * 同じ公募の制度に締切の時刻が書いてあれば、それも（「17時まで」）
  */
 export function grantWhen(g: Pick<JGrant, 'start' | 'end' | 'procedure'>, today: string, prog: GrantProgram | null = null): DueView {
   const phase = jgrantPhase(g, today, prog);
   if (phase === 'closed' && prog) return { word: '受付終了', soon: false, over: true };
   if (phase === 'soon' && g.start) return { word: '受付前', date: dayText(g.start, today), rest: 'から', soon: false, over: false };
-  return grantDue(g, today) ?? { word: '受付中', rest: '締切の記載なし', soon: false, over: false };
+  return grantDue(g, today, prog ? deadlineTime(prog) : '') ?? { word: '受付中', rest: '締切の記載なし', soon: false, over: false };
 }
 
 /** 名前の下：対象の地域、規模、受付の始まる前なら締切（1つずつ。「規模：」のすぐあとで折らないように、画面では1つをひとまとまりに置く） */

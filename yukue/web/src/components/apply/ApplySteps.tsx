@@ -5,7 +5,7 @@ import { LAW_SECTION_ID } from '../../lib/about.ts';
 import { doneText, submitLink, type AppRecord } from '../../lib/apply.ts';
 import { otherText, type Line, type Todo } from '../../lib/applyPage.ts';
 import { dayText } from '../../lib/dates.ts';
-import { cardChecks, CHECK_WORD, isCutPast, tickLevel, type CardCheck } from '../../lib/find.ts';
+import { cardChecks, CHECK_WORD, isCutPast, isTimeUp, tickLevel, type CardCheck } from '../../lib/find.ts';
 import type { Match } from '../../lib/match.ts';
 import { prepCount, tsu, type Prep, type PrepItem } from '../../lib/prep.ts';
 import { useApp, useUi } from '../../state/context.ts';
@@ -277,7 +277,7 @@ export function Law({ children }: { children?: string }) {
   );
 }
 
-/** 提出した記録：付けた日と、消すボタン。まだなら、付けるボタン（受付が終わった回には、付けさせない） */
+/** 提出した記録：付けた日と、消すボタン */
 function Done({ s, onDone }: { s: StepProps; onDone: (on: boolean, at: string) => void }) {
   const st = useUi();
   const day = doneText(s.a.done, st.today);
@@ -302,6 +302,8 @@ export function SubmitStep({ copy, holes, onDone, ...s }: StepProps & { copy: Re
   const { today } = useUi();
   const past = isCutPast(p, today);
   const link = submitLink(ap, s.over);
+  // 締切の時刻を過ぎても、その日のうちは記録できる（締切のまぎわに出して、戻ってきた人のために）。次の日からは、出した日が分からないので、付けさせない
+  const late = s.over && isTimeUp(p, today);
   return (
     <StepSection n={3} no={s.no} now={s.now} reached={s.line.reached(3)} side={<p className="k-cn">ご本人が行います</p>} acts={s.acts}>
       <div className={cls('k-end', a.done ? 'is-done' : s.todo?.at === 'submit' && 'is-next')} id="ap-end">
@@ -333,9 +335,9 @@ export function SubmitStep({ copy, holes, onDone, ...s }: StepProps & { copy: Re
                 <NewTab />
               </a>
             )}
-            {!s.over && !a.done && (
+            {(!s.over || late) && !a.done && (
               <button className="btn btn-ghost" id="ap-done-b" type="button" onClick={() => onDone(true, 'done')}>
-                提出したら、記録する
+                {late ? '提出していたら、記録する' : '提出したら、記録する'}
               </button>
             )}
           </div>
