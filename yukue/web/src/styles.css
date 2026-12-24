@@ -148,7 +148,7 @@ input[type="checkbox"],input[type="radio"]{accent-color:var(--fill)}
 .skip:not(:focus){width:1px;height:1px;padding:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 .hdr-in{display:flex;align-items:center;gap:34px;height:var(--header-h);max-width:1440px;margin:0 auto;padding-left:max(min(40px,2.778%),env(safe-area-inset-left,0px));padding-right:max(min(40px,2.778%),env(safe-area-inset-right,0px))}
 .hdr a,.hdr button{color:var(--ink);text-decoration:none;white-space:nowrap}
-.brand{display:flex;align-items:center;gap:11px;flex:none;margin-right:auto}
+.brand{display:flex;align-items:center;gap:11px;flex:none;min-height:44px;margin-right:auto}
 .brand-mark{display:block;flex:none;width:32px;height:32px;fill:none;stroke-width:2.7}
 .brand-name{font-weight:700;font-size:25px;letter-spacing:.08em;line-height:1}
 .nav{display:flex;align-items:center;gap:34px;min-width:0}
@@ -189,6 +189,7 @@ input[type="checkbox"],input[type="radio"]{accent-color:var(--fill)}
   .brand-mark{display:none}
 }
 @media (max-width:339.98px){
+  .brand{min-width:44px}
   .brand-mark{display:block}
   .brand-name{display:none}
 }
