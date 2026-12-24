@@ -35,7 +35,7 @@
 .hm-got{order:1;margin-top:6px;color:var(--quiet);font-size:15px;line-height:1.6}
 /* 年度・単位・出典：広い画面では池の右、細い画面では文の中 */
 .hm-cap{display:none}
-.hm-cap .srcl,.fl-cap .srcl{padding:0;font-size:15px;font-weight:500}
+.hm-cap .srcl,.fl-cap .srcl{min-height:24px;padding:0;font-size:15px;font-weight:500}
 
 /* ---------- えらんだ使いみち ---------- */
 .fl-split-head h2{font-size:34px;line-height:1.35}
