@@ -1,15 +1,19 @@
 /**
  * 「さがす」の画面で使う、純粋な計算（React に依らない）。
  *   ・種類ごとの件数と、データの状態（読み込み中・まだ無い・失敗）のまとめ
+ *   ・帯の答えの1文
  *   ・まとまりを出す順（当たったもの → まだ読めていない大きなデータ）
  *   ・読み上げる文、見つからなかったときの次の手
- *   ・行の右に出す日付と金額、金額の棒の長さ、まとまりの下の出典
+ *   ・行の日付・締切と金額、金額の線の長さ、題の折れ目と印、まとまりのひとことと出典
  */
 import { paramsArg, routeHref } from '../../state/route.ts';
-import { dayCompact, dayText, parseYmd, untilLabel } from '../dates.ts';
-import { callDetail, callState, type CallState } from '../updates.ts';
+import { dayText, parseYmd } from '../dates.ts';
+import { dueView, type DueView } from '../due.ts';
+import { phrases } from '../phrase.ts';
+import { cutText, callState, type CallState } from '../updates.ts';
+import { markTerms } from '../text.ts';
 import { yenParts, type YenParts } from '../yen.ts';
-import { orderKinds, type Query, type SearchResults } from './engine.ts';
+import { orderKinds, quoteText, type Query, type SearchResults } from './engine.ts';
 import { KIND_NAMES, SEARCH_KINDS, type SearchHit, type SearchKind, type Strength } from './types.ts';
 
 /** 種類ごとのデータの状態。ready：さがせる／loading：読み込み中／absent：まだ集めていない／failed：読み込めなかった */
@@ -62,6 +66,16 @@ export function tallies(results: SearchResults | null, states: KindStates, grant
     const part = kind === 'programs' && state === 'ready' && grants ? { part: grants } : {};
     return { kind, state, total: state === 'ready' && r ? r.total : null, strength: state === 'ready' && r ? r.strength : 0, ...part };
   });
+}
+
+/** 読めていない種類の言い方（どの画面とも同じ文。置かれていないファイルも、見に来た人には同じ「読み込めませんでした」：data/load.ts） */
+export const stateWord = (state: SourceState): string => (state === 'loading' ? '読み込み中…' : state === 'ready' ? '' : '読み込めませんでした');
+
+/** 種類の切りかえの横に出す数 n と、読み上げで添えることば unit（受付中の補助金をまださがせていない数には「+」、数えられないときは「…」「—」） */
+export function tallyMark(t: KindTally): { n: number | string; unit: string } {
+  if (t.total === null) return { n: t.state === 'loading' ? '…' : '—', unit: stateWord(t.state) };
+  if (!t.part) return { n: t.total, unit: '件' };
+  return { n: `${n(t.total)}+`, unit: `件（${PART_NAME}は${t.part === 'loading' ? '読み込み中' : '読み込めませんでした'}）` };
 }
 
 /** 当たった件数の合計（数えられた種類だけ） */
@@ -186,15 +200,45 @@ export function noHitHelp(q: Query, states: KindStates, grants: PartState = null
   };
 }
 
+/** 帯の答え：1文（大きな数 n があれば、そのあとに「件。」が続く）と、支える文（2行まで） */
+export interface BandSay {
+  lead: string;
+  n?: number;
+  sup: string[];
+}
+
+/** 帯の1文の中に引くことばの長さ。これより長いことばは、支える文のほうに引く（大きな字の1文が、ことばだけで何行にもならないように） */
+export const BAND_QUOTE_MAX = 12;
+
 /**
- * 見つからなかったときの見出し（読み上げる文 announce と同じことを言う）。
- * 読み込み中のもの（受付中の補助金も）があれば「いまのところ見つかっていません」、読み込めなかったものがあれば
- * 「読み込めた種類には見つかりませんでした」（読めなかったものを「無い」とは言わない）。まだ集めていない種類は、あるものが全部
+ * 帯の答えの1文（読み上げる文 announce と同じことを、目で読む形で言う）。list は種類ごとの件数、filter は見ている種類、
+ * hidden は出していない定例の発表の件数。
+ *   ・大きな数にするのは、1件からの件数だけ（0は、ことばで言う）
+ *   ・読み込み中・読み込めなかったものがあるあいだは、その数を「すべて」とも、0を「無い」とも言わない。何がまだかは、支える文で言う
+ *   ・見ている種類が0件でも、ほかの種類に当たりがあれば、その数を添える
  */
-export function noHitHead(q: Query, help: NoHitHelp, states: KindStates): string {
-  if (help.loading.length || help.part === 'loading') return `「${q.text}」は、いまのところ見つかっていません`;
-  if (help.part === 'failed' || help.skipped.some(k => states[k] === 'failed')) return `「${q.text}」は、読み込めた種類には見つかりませんでした`;
-  return `「${q.text}」に当たるものは、見つかりませんでした`;
+export function bandSay(text: string, list: readonly KindTally[], filter: SearchKind | null = null, hidden = 0): BandSay {
+  const long = [...text].length > BAND_QUOTE_MAX;
+  const sup = long ? [`「${quoteText(text)}」でさがしました。`] : [];
+  const about = long ? '' : `「${text}」に`;
+  const counted = filter ? list.filter(t => t.kind === filter) : list;
+  const loading = counted.filter(t => t.state === 'loading').map(t => t.kind);
+  const failed = counted.filter(t => t.state === 'failed').map(t => t.kind);
+  if (filter && loading.length) return { lead: `${KIND_NAMES[filter]}は、読み込み中です。`, sup };
+  if (filter && failed.length) return { lead: `${KIND_NAMES[filter]}は、読み込めませんでした。`, sup };
+  const part = counted.find(t => t.part)?.part ?? null;
+  const waits = [...loading.map(k => KIND_NAMES[k]), ...(part === 'loading' ? [PART_NAME] : [])];
+  const fails = [...failed.map(k => KIND_NAMES[k]), ...(part === 'failed' ? [PART_NAME] : [])];
+  const rest = `${waits.length ? `${waits.join('、')}は、読み込み中です。` : ''}${fails.length ? `${fails.join('、')}は、読み込めませんでした。` : ''}`;
+  if (rest) sup.push(rest);
+  const topic = `${about}合う${filter ? (part ? PART_DONE : KIND_NAMES[filter]) : 'もの'}は、`;
+  const total = totalOf(counted);
+  if (total) return { lead: `${topic}${waits.length ? 'いまのところ' : fails.length && !filter ? '読み込めた種類に' : ''}`, n: total, sup };
+  if (hidden && (!filter || filter === 'updates')) return { lead: `${about}合うものは、定例の発表だけです。`, sup };
+  const others = filter ? totalOf(list) : 0;
+  if (others) sup.push(`ほかの種類には、${n(others)}件あります。`);
+  if (waits.length) return { lead: `${topic}いまのところ見つかっていません。`, sup };
+  return { lead: `${topic}${fails.length && !filter ? '読み込めた種類には、' : ''}ありませんでした。`, sup };
 }
 
 /** 「事業と支出先」の一覧を、同じことばで開くリンク（#projects/q=… と #projects/tab=payees&q=…） */
@@ -203,8 +247,8 @@ export function listHref(kind: 'projects' | 'payees', q: string): string {
 }
 
 /**
- * 棒の長さのもと：画面に出ている行の中で、いちばん大きい金額（「もっと見る」で行がふえれば、また求める）。
- * 当たったもの全部の中の最大にすると、画面に無い金額にくらべることになり、棒がみな短くなって何も伝えない。
+ * 金額の線の長さのもと：画面に出ている行の中で、いちばん大きい金額（「もっと見る」で行がふえれば、また求める）。
+ * 当たったもの全部の中の最大にすると、画面に無い金額にくらべることになり、線がみな短くなって何も伝えない。
  */
 export function rowsMaxYen(hits: readonly Pick<SearchHit, 'yen'>[]): number {
   let max = 0;
@@ -221,10 +265,10 @@ export function rowAmount(hit: Pick<SearchHit, 'yen' | 'amount'>): YenParts | nu
   return hit.amount ?? yenParts(hit.yen);
 }
 
-/** 金額の棒の長さ（いちばん大きい金額に対する割合、0〜100）。0より大きい金額は、見えるように最低1にする */
-export function barPercent(yen: number | undefined, max: number): number {
+/** 行の下の、金額の線の長さ（いちばん大きい金額に対する割合、0〜1）。0より大きい金額は、見えるように最低 0.01 にする */
+export function yenLine(yen: number | undefined, max: number): number {
   if (yen == null || !Number.isFinite(yen) || yen <= 0 || !Number.isFinite(max) || max <= 0) return 0;
-  return Math.max(1, Math.min(100, (yen / max) * 100));
+  return Math.max(0.01, Math.min(1, yen / max));
 }
 
 /**
@@ -236,40 +280,58 @@ export function hitCall(hit: Pick<SearchHit, 'call'>, today: string): CallState 
 }
 
 /**
- * 行の1行の説明。政策の動きの公募・意見募集は、状態の印（hitCall）の横に、締切の日付の1行を足す（lib/updates.ts の callDetail：
- * 「締切 12月18日（金）・あと13日」「12月18日（金）で締め切られました」）。同じ公募の制度に、締切より前の手順の期限がまだあれば、そのことも
- * （過ぎたら、印の「依頼済みの人だけ」で言う）
+ * 行の1行の説明。締切まであと何日か（rowWhen）は行の左に出すので、ここには、締め切られたこと（「12月18日（金）で締め切られました」）と、
+ * 同じ公募の制度に、締切より前の手順の期限がまだあれば、そのこと（過ぎたら、印の「依頼済みの人だけ」で言う）だけを足す
  */
 export function hitContext(hit: Pick<SearchHit, 'context' | 'call'>, today: string): string {
   const call = hitCall(hit, today);
-  return [hit.context, call ? callDetail(call, today) : null].filter(Boolean).join(' ・ ');
+  const step = call?.phase === 'closed' ? call.line : call?.cut?.next ? cutText(call.cut, today) : null;
+  return [hit.context, step].filter(Boolean).join(' ・ ');
 }
 
 export interface RowDate {
-  /**
-   * 画面に出す日付。出来事・更新・最後の記録の日は短い形（「11.25」、年がちがえば「2025.11.25」。lib/dates.ts の dayCompact）。
-   * 締切は、ほかの画面の締切と同じ形（呼び名「締切」のあとに「2027年1月31日（日）・あと60日」。過ぎていれば日だけ：docs/dates.md）
-   */
-  text: string;
-  /** 読み上げ用の長い言い方（「11月25日（水）」、年がちがえば「2025年11月25日（火）」。lib/dates.ts の dayText） */
-  long: string;
-  /** 前に付ける呼び名（「締切」「更新」「最後の記録」）。出来事の日には付けない */
+  /** 日付（lib/dates.ts の dayText：「11月25日（水）」、年がちがえば「2025年11月25日（火）」） */
+  day: string;
+  /** 前に付ける呼び名（「更新」「最後の記録」）。出来事の日には付けない */
   label: string;
 }
 
-/** 行の右に出す日付。日付のない結果は null */
+/** 出来事・更新・最後の記録の日。日付のない結果と、締切（rowDue で言う）は null */
 export function rowDate(hit: Pick<SearchHit, 'date' | 'dateRole'>, today: string): RowDate | null {
-  if (!parseYmd(hit.date)) return null;
   const date = hit.date ?? '';
-  if (hit.dateRole === 'deadline') {
-    const text = untilLabel(date, today) ?? dayText(date, today);
-    return { text, long: text, label: '締切' };
+  if (!parseYmd(date) || hit.dateRole === 'deadline') return null;
+  return { day: dayText(date, today), label: hit.dateRole === 'updated' ? '更新' : hit.dateRole === 'last' ? '最後の記録' : '' };
+}
+
+/** 行の左に出す、いつまで：制度と補助金（due）と、受け付けている公募・意見募集の締切。どの画面の締切とも同じ言い方（lib/due.ts） */
+export function rowDue(hit: Pick<SearchHit, 'due' | 'call'>, today: string): DueView | null {
+  if (hit.due) return hit.due;
+  const call = hitCall(hit, today);
+  return call?.phase === 'open' ? dueView(call.deadline, today) : null;
+}
+
+/** 題や文の1区切り：続けて当たっている（いない）字と、その中の折ってよい所（文節）。brk は、この区切りの前で折ってよいか */
+export interface MarkedPart {
+  hit: boolean;
+  brk: boolean;
+  pieces: string[];
+}
+
+/** さがしたことばに当たった所（lib/text.ts の markTerms）と、文節の切れ目（lib/phrase.ts）を合わせる（字はそのまま） */
+export function markedParts(text: string, terms: readonly string[], title = false): MarkedPart[] {
+  const breaks = new Set<number>();
+  let at = 0;
+  for (const p of phrases(text, title)) breaks.add((at += p.length));
+  const out: MarkedPart[] = [];
+  at = 0;
+  for (const part of markTerms(text, terms)) {
+    const end = at + part.text.length;
+    const inside = [...breaks].filter(b => b > at && b < end).sort((a, b) => a - b);
+    const cuts = [at, ...inside, end];
+    out.push({ hit: part.hit, brk: at > 0 && breaks.has(at), pieces: cuts.slice(1).map((c, i) => text.slice(cuts[i], c)) });
+    at = end;
   }
-  return {
-    text: dayCompact(date, today),
-    long: dayText(date, today),
-    label: hit.dateRole === 'updated' ? '更新' : hit.dateRole === 'last' ? '最後の記録' : ''
-  };
+  return out;
 }
 
 /** 出典の名前の長さの上限（それより長い名前は「…」で切る。行き先のページの名前は、開けば分かる） */
@@ -302,7 +364,7 @@ export function groupSources(hits: readonly SearchHit[]): { name: string; url: s
 }
 
 /**
- * 何も打っていないときの、制度・補助金のタイルの説明。
+ * 何も打っていないときの、制度・補助金の行の説明。
  * rows は「さがす」の行の数（人が確かめた制度と同じ補助金は、1行にまとめてある）。
  * 補助金の件数は、「制度をさがす」の補助金の一覧と同じ数（受付中のもの全部）を言い、まとめた数を添える。
  * 受付中の補助金がまだ読めていない（grants）ときは、その件数を 0 と言わず、読み込み中・読み込めなかったと言う。
@@ -318,4 +380,46 @@ export function stateOf(lazy: { status: 'loading' } | { status: 'ready' } | { st
   if (lazy.status === 'ready') return 'ready';
   if (lazy.status === 'loading') return 'loading';
   return lazy.kind === 'absent' ? 'absent' : 'failed';
+}
+
+/** まとまりの見出しの下のひとこと（データの範囲 note と、行の下の線が何の長さか line）と、押すと開くくわしい数え方 more */
+export interface GroupNote {
+  note: string;
+  line: string;
+  more: string;
+}
+
+/** 金額の線のことわり */
+const YEN_LINE = '下の線は、いちばん多い行とくらべた長さです。';
+const DAY_LINE = '下の線は、締切までの日数です（右はしで30日）。';
+
+/** 種類ごとのひとこと。budget は「令和8年度の当初予算」。lined は、締切までの日数の線がある行が出ているか */
+export function groupNote(kind: SearchKind, budget: string, lined: boolean): GroupNote | null {
+  switch (kind) {
+    case 'budget':
+      return { note: `${budget}の金額です。`, line: YEN_LINE, more: '' };
+    case 'programs':
+      return {
+        note: '',
+        line: lined ? DAY_LINE : '',
+        more: 'Jグランツの補助金は、締切を過ぎたものを外しています。人が確かめた制度と同じ補助金は、1行にまとめています（Jグランツでの名前でも見つかります）。'
+      };
+    case 'projects':
+      return {
+        note: '金額は、今年度の当初予算（一般会計と特別会計の合計）です。',
+        line: YEN_LINE,
+        more:
+          '当初予算の無い事業（補正予算などで手当てされる事業など）は「当初予算なし」と出します。予算の項目（財務省の資料。一般会計だけ）とは数え方がちがい、事業の金額を足しても、予算の項目の金額と一致するとは限りません。'
+      };
+    case 'payees':
+      return {
+        note: '支出額は、レビューシートに書かれた額の合計です。',
+        line: YEN_LINE,
+        more: '事業の中で支出が何段階にもなるとき、同じお金を二重に数えていることがあります。「支出の記載」は、シートの支出先の表に出てくる回数です。'
+      };
+    case 'datasets':
+      return { note: '目録の題・機関・形式からさがします。中身は、開いた先のページで見られます。', line: '', more: '' };
+    default:
+      return null;
+  }
 }

@@ -3,6 +3,7 @@
  * 画面は、この形だけを見ればよい（種類ごとの中身を知らなくてよい）。
  */
 import type { IconName } from '../../components/Icons.tsx';
+import type { DueView } from '../due.ts';
 import type { Stage } from '../../types.ts';
 import type { CallProgram, RowStage } from '../updates.ts';
 
@@ -57,6 +58,10 @@ export interface SearchHit {
    * last：記録のいちばん新しい出来事の日（いまの段階の日付が記録に無いとき。その段階の日として出さない：lib/updates.ts の undated）
    */
   dateRole?: 'event' | 'deadline' | 'updated' | 'last';
+  /** 制度と補助金の、いつまで（lib/due.ts。締切の時刻・通年・受付終了も）。締切も受付のことばも無い補助金には無い */
+  due?: DueView;
+  /** 制度と補助金の、金額の言い方（「月1万〜3万円」「上限 100万円」。くらべる金額ではないので、線は付けない）。無いものは '' */
+  amt?: string;
   /** 行の印（なければ出さない） */
   badge?: HitBadge;
   /**

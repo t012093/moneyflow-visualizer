@@ -5,7 +5,7 @@ import type { BudgetFile, RunReport, SourceStatus } from '../../types.ts';
 import { CABINET_PROMULGATION, TWIN_MARK } from '../updates.ts';
 import { budgetCorpus, datasetsCorpus, datasetUrl, heldTiles, matterHref, mattersCorpus, payeesCorpus, programsCorpus, projectsCorpus, shortWho, updatesCorpus, ymdNumber } from './corpora.ts';
 import { parseQuery, searchCorpus } from './engine.ts';
-import { hitCall, hitContext } from './view.ts';
+import { hitCall, hitContext, rowDue } from './view.ts';
 import { SEARCH_KINDS, type Corpus, type SearchHit } from './types.ts';
 
 const first = (c: Corpus, q: string): SearchHit => {
@@ -16,7 +16,7 @@ const first = (c: Corpus, q: string): SearchHit => {
 
 /** どの種類の結果も、同じ形（決まった名前の欄と、決まった型）になっているか */
 function expectUniform(hit: SearchHit): void {
-  const keys = ['kind', 'id', 'title', 'context', 'yen', 'amount', 'noYen', 'date', 'dateRole', 'badge', 'stage', 'call', 'ai', 'source', 'href', 'external', 'excerpt', 'score', 'exact'];
+  const keys = ['kind', 'id', 'title', 'context', 'yen', 'amount', 'amt', 'due', 'noYen', 'date', 'dateRole', 'badge', 'stage', 'call', 'ai', 'source', 'href', 'external', 'excerpt', 'score', 'exact'];
   expect(Object.keys(hit).filter(k => !keys.includes(k))).toEqual([]);
   expect(SEARCH_KINDS).toContain(hit.kind);
   expect(typeof hit.id).toBe('string');
@@ -90,10 +90,10 @@ describe('結果の形（種類ごと）', () => {
     const hit = first(updatesCorpus([u], x => (x.id === 'curated:jizoku' ? prog : null)), '持続化');
     expectUniform(hit);
     expect(hit.call?.prog?.id).toBe('jizoku-p');
-    // 状態は札（hitCall → CallChip。政策の動きの行と同じ）、日付は説明の1行（callDetail）
-    expect(hitContext(hit, '2026-12-03')).toBe('中小企業庁 ・ 締切 12月15日（火）・あと12日 ・ 事業支援計画書（様式4）の発行依頼は12月4日（金）まで（あと1日）');
-    expect(hitContext(hit, '2026-12-04')).toBe('中小企業庁 ・ 締切 12月15日（火）・あと11日 ・ 事業支援計画書（様式4）の発行依頼は、きょう12月4日（金）まで');
-    expect(hitContext(hit, '2026-12-05')).toBe('中小企業庁 ・ 締切 12月15日（火）・あと10日');
+    // 状態は札（hitCall → CallChip。政策の動きの行と同じ）、締切まであと何日かは行の左（rowDue）、締め切られたことと手順の期限は説明の1行
+    expect(hitContext(hit, '2026-12-03')).toBe('中小企業庁 ・ 事業支援計画書（様式4）の発行依頼は12月4日（金）まで（あと1日）');
+    expect(hitContext(hit, '2026-12-04')).toBe('中小企業庁 ・ 事業支援計画書（様式4）の発行依頼は、きょう12月4日（金）まで');
+    expect(hitContext(hit, '2026-12-05')).toBe('中小企業庁');
     expect([hitCall(hit, '2026-12-05')?.word, hitCall(hit, '2026-12-05')?.cut?.word]).toEqual(['公募中', '依頼済みの人だけ']);
     expect(hitContext(hit, '2026-12-16')).toBe('中小企業庁 ・ 12月15日（火）で締め切られました');
     expect(hitCall(hit, '2026-12-16')?.word).toBe('公募は終了');
@@ -140,9 +140,11 @@ describe('結果の形（種類ごと）', () => {
     expect(hit.call).toEqual({ stage, deadline: '2026-12-19' });
     // ウォッチの案件の札（matterCall）、政策の動きの行と同じ札とことば
     expect(hitCall(hit, '2026-12-05')?.word).toBe('意見募集中');
-    expect(hitContext(hit, '2026-12-05')).toBe('締切 12月19日（土）・あと14日');
+    expect(rowDue(hit, '2026-12-05')).toMatchObject({ n: 14, date: '12月19日（土）', soon: true });
+    expect(hitContext(hit, '2026-12-05')).toBe('');
     expect(hitCall(hit, '2026-12-20')?.word).toBe('意見募集は終了');
     expect(hitContext(hit, '2026-12-20')).toBe('12月19日（土）で締め切られました');
+    expect(rowDue(hit, '2026-12-20')).toBeNull();
     // 締切の日付が分からなければ、段階の印のことばだけ（いまの状態は言わない）。「公募中」は「公募」
     const bare = first(mattersCorpus([m], new Map()), '省令の改正');
     expect([bare.context, bare.call, bare.stage?.word]).toEqual(['', undefined, '意見募集']);
@@ -161,15 +163,16 @@ describe('結果の形（種類ごと）', () => {
     const hit = first(mattersCorpus([m], new Map([[u.id, u]]), x => (x.id === 'curated:jizoku' ? prog : null)), '持続化');
     expectUniform(hit);
     expect(hit.call?.prog?.id).toBe('jizoku-p');
-    expect(hitContext(hit, '2026-12-03')).toBe('締切 12月15日（火）・あと12日 ・ 事業支援計画書（様式4）の発行依頼は12月4日（金）まで（あと1日）');
-    expect(hitContext(hit, '2026-12-04')).toBe('締切 12月15日（火）・あと11日 ・ 事業支援計画書（様式4）の発行依頼は、きょう12月4日（金）まで');
-    expect(hitContext(hit, '2026-12-05')).toBe('締切 12月15日（火）・あと10日');
+    expect(hitContext(hit, '2026-12-03')).toBe('事業支援計画書（様式4）の発行依頼は12月4日（金）まで（あと1日）');
+    expect(hitContext(hit, '2026-12-04')).toBe('事業支援計画書（様式4）の発行依頼は、きょう12月4日（金）まで');
+    expect(hitContext(hit, '2026-12-05')).toBe('');
+    expect(rowDue(hit, '2026-12-05')).toMatchObject({ n: 10, date: '12月15日（火）', soon: true });
     expect([hitCall(hit, '2026-12-05')?.word, hitCall(hit, '2026-12-05')?.cut?.word]).toEqual(['公募中', '依頼済みの人だけ']);
     expect(hitContext(hit, '2026-12-16')).toBe('12月15日（火）で締め切られました');
     expect(hitCall(hit, '2026-12-16')?.word).toBe('公募は終了');
     // 結ぶ制度が無ければ、締切だけ
     const bare = first(mattersCorpus([m], new Map([[u.id, u]])), '持続化');
-    expect([hitCall(bare, '2026-12-05')?.word, hitCall(bare, '2026-12-05')?.cut, hitContext(bare, '2026-12-05')]).toEqual(['公募中', undefined, '締切 12月15日（火）・あと10日']);
+    expect([hitCall(bare, '2026-12-05')?.word, hitCall(bare, '2026-12-05')?.cut, hitContext(bare, '2026-12-05')]).toEqual(['公募中', undefined, '']);
   });
 
   it('追える案件：題と文を、AIが書いた動き（同じID）から写した案件には ai の印', () => {
@@ -318,10 +321,10 @@ describe('結果の形（種類ごと）', () => {
     expect(first(programsCorpus([], grants), '医療的ケア').source).toBeUndefined();
   });
 
-  it('制度：対象と金額を説明に、受付の状態を印に。行き先は #find/<ID>', () => {
+  it('制度：対象を説明に、金額を金額の列に、受付の状態を印に。行き先は #find/<ID>', () => {
     const hit = first(programsCorpus(programs, grants), '児童手当');
     expectUniform(hit);
-    expect(hit).toMatchObject({ kind: 'programs', id: 'jidou', context: '高校生年代までの子どもを育てている世帯 ・ 月1万〜3万円', badge: { text: '通年', tone: 'open' }, href: '#find/jidou', external: false });
+    expect(hit).toMatchObject({ kind: 'programs', id: 'jidou', context: '高校生年代までの子どもを育てている世帯', amt: '月1万〜3万円', badge: { text: '通年', tone: 'open' }, href: '#find/jidou', external: false });
     expect(hit.date).toBeUndefined();
   });
 
@@ -353,7 +356,7 @@ describe('結果の形（種類ごと）', () => {
   it('制度：先に済ませる手順の期限がまだなら、何がいつまでかを説明の先頭に。右の日付は締切のまま（きょうの日付を渡したとき）', () => {
     const p = { ...programs[0]!, id: 'p1', name: '医療の制度', status: 'open' as const, deadline: '2026-12-15', cutoffs: [{ date: '2026-12-04', what: '書類の発行依頼' }] };
     const hit = (today?: string) => first(programsCorpus([p], [], today ? { today } : {}), '医療の制度');
-    const rest = '高校生年代までの子どもを育てている世帯 ・ 月1万〜3万円';
+    const rest = '高校生年代までの子どもを育てている世帯';
     expect(hit('2026-12-03')).toMatchObject({ context: `書類の発行依頼は12月4日（金）まで（あと1日） ・ ${rest}`, date: '2026-12-15', dateRole: 'deadline', badge: { text: '受付中', tone: 'open' } });
     expect(hit('2026-12-04')).toMatchObject({ context: `書類の発行依頼は、きょう12月4日（金）まで ・ ${rest}`, date: '2026-12-15' });
     expectUniform(hit('2026-12-03'));
@@ -368,11 +371,30 @@ describe('結果の形（種類ごと）', () => {
     expect(first(merged, '医療の制度').context).toBe(`書類の発行依頼は12月4日（金）まで（あと1日） ・ ${rest}`);
   });
 
-  it('補助金（Jグランツ）：締切を右に、地域と上限を説明に。行き先は「制度をさがす」のその補助金（#find/<補助金のID>）', () => {
+  it('補助金（Jグランツ）：締切を左に、地域を説明に、上限を金額の列に（無ければ空）。行き先は「制度をさがす」のその補助金（#find/<補助金のID>）', () => {
     const hit = first(programsCorpus(programs, grants), '医療DX');
     expectUniform(hit);
     expect(hit).toMatchObject({ id: 'jgrants:g-soon', context: 'Jグランツ ・ 全国', badge: { text: '受付中', tone: 'open' }, date: '2026-12-10', dateRole: 'deadline', href: '#find/g-soon', external: false });
-    expect(first(programsCorpus(programs, grants), '医療機器').context).toBe('Jグランツ ・ 東京都 ・ 上限 14万円');
+    expect(hit.amt).toBe('');
+    expect(first(programsCorpus(programs, grants), '医療機器')).toMatchObject({ context: 'Jグランツ ・ 東京都', amt: '上限 14万円' });
+  });
+
+  it('制度・補助金：いつまで（due）は、「制度をさがす」と同じ言い方（lib/due.ts。締切の時刻、通年、受付終了、あす、ずっと先の日付も）', () => {
+    const p = { ...programs[0]!, id: 'p1', name: '医療の制度', status: 'open' as const, statusText: '2026年12月15日17時まで', deadline: '2026-12-15' };
+    const due = (x: Partial<(typeof programs)[number]>, today = '2026-12-05') => first(programsCorpus([{ ...p, ...x }], [], { today }), '医療の制度').due;
+    expect(due({})).toMatchObject({ n: 10, date: '12月15日（火）', rest: '17時まで', soon: true });
+    expect(due({}, '2026-12-14')).toMatchObject({ word: 'あした' });
+    expect(due({ deadline: '2030-03-29' })).toMatchObject({ day: '2030年3月29日（金）', soon: false });
+    expect(due({}, '2026-12-16')).toMatchObject({ word: '締切を過ぎました', over: true });
+    expect(due({ status: 'closed' })).toMatchObject({ word: '受付終了' });
+    // Jグランツの補助金と1行にまとめた制度は、制度に締切が無ければ、補助金の締切
+    const merged = programsCorpus([{ ...p, deadline: undefined }], grants, { today: '2026-12-05', grantOf: () => 'g-soon' });
+    expect(first(merged, '医療の制度').due).toMatchObject({ n: 5, date: '12月10日（木）' });
+    const g = programsCorpus([], grants, { today: '2026-12-05' });
+    expect(first(g, '医療DX').due).toMatchObject({ n: 5, soon: true });
+    // 締切の無い補助金と、きょうの日付が分からないときは、持たない
+    expect(first(g, '医療的ケア').due).toBeUndefined();
+    expect(first(programsCorpus([p], []), '医療の制度').due).toBeUndefined();
   });
 
   it('補助金：受付の前のものは「受付前」（きょうの日付を渡したときだけ）', () => {
@@ -385,7 +407,7 @@ describe('結果の形（種類ごと）', () => {
   it('補助金：締切の無いものは右に何も出さない。地域が多ければ短く書く', () => {
     const hit = first(programsCorpus([], grants), '医療的ケア');
     expectUniform(hit);
-    expect(hit).toMatchObject({ href: '#find/g-none', context: 'Jグランツ ・ 大阪府、京都府、ほか1地域 ・ 上限 100万円' });
+    expect(hit).toMatchObject({ href: '#find/g-none', context: 'Jグランツ ・ 大阪府、京都府、ほか1地域', amt: '上限 100万円' });
     expect(hit.date).toBeUndefined();
   });
 
