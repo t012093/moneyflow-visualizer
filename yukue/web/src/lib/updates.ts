@@ -531,6 +531,12 @@ export interface AiSpot {
 /** 題・要約・「何が変わる」などを、AIが書いた動きか */
 export const aiWritten = (u: Pick<UpdateItem, 'enriched'> | null | undefined): boolean => u?.enriched === 'ai';
 
+/**
+ * 題も、AIが書いたものか。AIが整えた動きでも、題が発表元の題（originalTitle）と同じなら、題は発表元のもの（AIが書いたのは要約と答えだけ）なので、
+ * 札は題ではなく、要約のあとに付ける。もとの題の記録が無ければ、AIが書いた題として扱う
+ */
+export const aiTitle = (u: Pick<UpdateItem, 'enriched' | 'title' | 'originalTitle'>): boolean => aiWritten(u) && u.title !== u.originalTitle;
+
 /** 案件の題・要約・「何が変わる」などが、AIが書いた動きから写したものか（案件の題と文は、同じIDの動きから写す） */
 export const matterAi = (m: Pick<Matter, 'id'>, upById: ReadonlyMap<string, UpdateItem>): boolean => aiWritten(upById.get(m.id));
 

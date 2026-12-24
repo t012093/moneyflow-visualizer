@@ -82,7 +82,7 @@ export function UpdatesBand({ n, conds, open, onOpen }: Props) {
               ))}
             </div>
           )}
-          {left > 0 && <P className="up-left">{`人事・入札・会見などの${left.toLocaleString('ja-JP')}件は、数に入れていません。`}</P>}
+          {left > 0 && <P className="k-sup up-left">{`人事・入札・会見などの${left.toLocaleString('ja-JP')}件は、数に入れていません。`}</P>}
           <Collected today={st.today} />
         </>
       }

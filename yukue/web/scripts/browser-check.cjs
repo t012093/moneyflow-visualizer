@@ -136,6 +136,7 @@ const REST = [
   'states.crash', 'keep.saving', 'keep.tabs', 'keep.farDates', 'states.shell', 'search.back', 'header.focusTop', 'header.hitAreas', 'header.focusTabs', 'watch.cutoffDays',
   'fonts.fallback', 'fonts.afterData', 'states.boot', 'states.failed', 'find.failed', 'about.failed', 'states.silent',
   'watch.late', 'home.failed', 'watch.lateStand', 'watch.hold', 'home.hold', 'chat.late', 'chat.panel', 'about.late',
+  'updates.numbers', 'updates.hidden', 'updates.sameStep', 'updates.marks', 'updates.matters', 'updates.fit',
   'updates.address', 'updates.firstScreen', 'updates.pointed', 'updates.place', 'updates.wheel', 'find.reveal', 'updates.reveal', 'watch.reveal',
   'across.newTab', 'print.paper', 'forced.colours', 'states.loading'
 ];

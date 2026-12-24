@@ -16,8 +16,8 @@
 .up-conds .chip:hover{background:rgba(255,255,255,.12)}
 .up-conds .chip .ic{width:12px;height:12px;stroke-width:2.6}
 .up-left{margin-top:14px;font-size:17px;line-height:1.7}
-.up-left+.eyebrow{margin-top:0}
 .up-band .eyebrow{display:flex;flex-wrap:wrap;gap:0 18px;margin-top:14px;color:var(--on-deep-2);font-size:17px;line-height:1.7;word-break:keep-all}
+.up-band .up-left+.eyebrow{margin-top:0}
 #upF .ic{width:13px;height:13px;stroke-width:3;transform:rotate(90deg)}
 #upF[aria-expanded="true"] .ic{transform:rotate(-90deg)}
 
@@ -51,6 +51,8 @@
 .up-hw:has([aria-expanded="true"]) .up-sign .ic{transform:rotate(-90deg)}
 .up-hw:hover .up-sign{color:var(--ink)}
 .up h3{font-size:21px;line-height:1.5;word-break:keep-all;overflow-wrap:anywhere}
+/* 札の前のあきは、空白で（札だけが次の行に来たとき、左の端がそろう） */
+:is(.up-title,.up-sum) .up-ai{margin-left:0}
 .up-sum{margin-top:4px;font-size:17px;line-height:1.7;word-break:keep-all;overflow-wrap:anywhere}
 .up-meta{display:flex;flex-wrap:wrap;align-items:baseline;gap:0 20px;margin-top:4px;color:var(--quiet);font-size:16px;line-height:1.7}
 .up-meta>*{min-width:0;overflow-wrap:anywhere}
@@ -114,7 +116,6 @@
   .up-types .k-local{display:flex}
   .up-types button{padding:11px 0}
   .up-band .eyebrow,.up-left{margin-top:10px;font-size:16px}
-  .up-left+.eyebrow{margin-top:0}
   .feed,.k-sec+.feed{padding-top:0}
   .k-sec.up-day{padding-top:44px}
   .up-day .k-side{margin-bottom:12px}
