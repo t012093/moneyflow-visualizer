@@ -11,6 +11,7 @@ const {
   BASE, SHOTS, SIZES, SCHEMES, DAY_MS, JARGON, check, skip, upFill, listedGrants, pickByTheme, STOPPED, stopOf, isMovingMatter,
   daysUntil, jst, fontsSettled
 } = require('../lib/kit.cjs');
+const { lookedAt } = require('../lib/visit.cjs');
 const { NOW_WORDS, openCalls } = require('./shared/calls.cjs');
 const { cutoffCase, cutoffOn, openCutoff } = require('./shared/cutoffs.cjs');
 const { lateMatterOf, lateWatch, holdReading, holdStill } = require('./shared/late.cjs');
@@ -385,14 +386,7 @@ async function walk(v) {
 
   // 6. 前回見たのを60日前にして読み込み直す → 変化の数が、ウォッチ・ナビ・ホームでそろう
   const back = new Date(NOW_MS - 60 * 86400000).toISOString();
-  await page.evaluate(iso => {
-    const w = JSON.parse(localStorage.getItem('yukue.watch'));
-    w.seen = iso;
-    localStorage.setItem('yukue.watch', JSON.stringify(w));
-  }, back);
-  await page.evaluate(() => {
-    window.location.hash = 'watch';
-  });
+  await lookedAt(page, back);
   await page.reload();
   await page.waitForSelector('section.view[data-view="watch"]');
   if (isOverlay) await closeDock();
@@ -632,13 +626,7 @@ async function sizes(R) {
       await noOverflow('find（Jグランツ、締切をウォッチ）');
       await page.click('#v-find .fd-modes button:has-text("すべての制度")');
       // 前回見たのを60日前にして読み込み直す（変化の数が出る）
-      await page.evaluate(iso => {
-        const w = JSON.parse(localStorage.getItem('yukue.watch'));
-        w.seen = iso;
-        w.follow = ['social', 'industry'];
-        localStorage.setItem('yukue.watch', JSON.stringify(w));
-        window.location.hash = 'watch';
-      }, new Date(NOW_MS - 60 * 86400000).toISOString());
+      await lookedAt(page, new Date(NOW_MS - 60 * 86400000).toISOString(), { follow: ['social', 'industry'] });
       await page.reload();
       await page.waitForSelector('section.view[data-view="watch"]');
       await closeDock();
@@ -647,6 +635,7 @@ async function sizes(R) {
       const more = page.locator('#v-watch .ws .k-act button[aria-expanded]').first();
       if (await more.count()) await more.click();
       await page.waitForTimeout(150);
+      check(where, 'watch（変化あり、中身を開く）：前回からの動きが出ている', (await page.locator('#w-moved .w-mv').count()) > 0, undefined);
       await noOverflow('watch（変化あり、中身を開く）');
       await header('変化あり');
       if (SHOTS) {
