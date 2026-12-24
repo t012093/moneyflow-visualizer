@@ -6,7 +6,9 @@ const status = (over: Partial<CollectionStatus> = {}): CollectionStatus => ({ gr
 
 describe('集められなかった情報源の1文', () => {
   it('1つでも集められていなければ、その数と、わけのある所', () => {
-    expect(failText(status({ failing: 1 }), null)).toBe('1件。わけは、下の表にあります。');
+    expect(failText(status({ failing: 1 }), null)).toBe('1件。わけと、発表元のページは、下の表にあります。');
+    expect(failText(status({ failing: 1 }), null, ['国税庁 新着情報'])).toBe('1件（国税庁 新着情報）。わけと、発表元のページは、下の表にあります。');
+    expect(failText(status({ failing: 4 }), null, ['あ', 'い', 'う', 'え'])).toBe('4件。わけと、発表元のページは、下の表にあります。');
     expect(failText(status({ failing: 1200 }), 'ほかの1つは、定例の発表しか届いていません')).toContain('1,200件。');
   });
   it('読めていない記録があるあいだは、「どれも集められています」と言い切らない', () => {

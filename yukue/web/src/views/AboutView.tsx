@@ -103,8 +103,8 @@ export function AboutView() {
     showAboutSection(a.hash.slice('#about/'.length), !prefersReducedMotion());
   };
 
-  // 数は、2つの収集の記録がどちらも片づいてから（読めなかった記録があるときも、読めた分の数は節の中で言う）
-  const known = !status.loading && status.sources > 0;
+  // 数は、2つの収集の記録がどちらも読めてから（読めなかった記録があるときに、読めた分だけの数を全体の数のように言わない。その数は、節の中で断って言う）
+  const known = !status.loading && !status.unread.length && status.sources > 0;
   return (
     <section className="view" id="v-about" data-view="about">
       <Band

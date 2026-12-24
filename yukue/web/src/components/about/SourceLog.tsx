@@ -4,7 +4,7 @@
  */
 import type { ReactNode } from 'react';
 import { FETCH_KIND } from '../../content.ts';
-import { failStreak, manualText, ROUTINE_ONLY_DAYS, sourceName, sourcePage, sourceState } from '../../lib/about.ts';
+import { failReason, failStreak, manualText, ROUTINE_ONLY_DAYS, sourceName, sourcePage, sourceState } from '../../lib/about.ts';
 import { collectedParts, collectedText } from '../../lib/dates.ts';
 import { useUi } from '../../state/context.ts';
 import type { SourceStatus } from '../../types.ts';
@@ -55,6 +55,7 @@ function Result({ s, state }: { s: SourceStatus; state: ReturnType<typeof source
   return (
     <>
       <b className="st fail">集められませんでした</b>
+      <span className="ab-sub">{failReason(s)}</span>
       {streak && <span className="ab-sub">{streak}</span>}
       {lastOk && <span className="ab-sub">{`最後に集められたのは ${lastOk}`}</span>}
     </>

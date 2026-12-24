@@ -16,6 +16,7 @@ import {
   missingText,
   routineNote,
   routineOnlyIds,
+  sourceName,
   sourceOverview,
   type CollectionKey,
   type CollectionStatus
@@ -142,6 +143,9 @@ export function Sources({ records, status, today }: { records: RunRecords; statu
   const missing = data.missing.filter(m => m.path !== DATA_FILES.run);
   const others = fileWaits(data, OPTIONAL_KEYS.filter(k => k !== 'run'));
 
+  /** 直近の記録で集められなかった情報源の名前（手で取り込むものは入れない） */
+  const failedNames = [...(run?.sources ?? []), ...(big?.sources ?? [])].filter(s => !s.ok && !isManual(s)).map(sourceName);
+
   const log: LogRow[] = [
     ...(run?.sources ?? []).map((s): LogRow => {
       const n = listed.get(s.id) ?? { shown: 0, routine: 0 };
@@ -172,7 +176,7 @@ export function Sources({ records, status, today }: { records: RunRecords; statu
         {status.sources > 0 && (
           <div data-failing={status.failing > 0 ? 'true' : undefined}>
             <dt>集められなかった情報源</dt>
-            <dd className={status.failing > 0 ? 'is-b' : undefined}>{failText(status, routineNote(routineIds.size))}</dd>
+            <dd className={status.failing > 0 ? 'is-b' : undefined}>{failText(status, routineNote(routineIds.size), failedNames)}</dd>
           </div>
         )}
         {status.groups.map(g => (
