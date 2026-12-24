@@ -5,7 +5,7 @@ const cases = require('../lib/cases.cjs');
 const { BASE, check, skip, listedGrants, getJson } = require('../lib/kit.cjs');
 /*
  * ---------- 受付中の補助金の数は、どの画面でも1つ（AIのサーバーの決まりと同じ） ----------
- * ホームの数・「制度をさがす」の件数・さがすの「制度・補助金」の札・「このサイトについて」の札が、同じ数で、
+ * ホームの数・「制度をさがす」の帯と一覧の件数・さがすの「制度・補助金」の行・「このサイトについて」の行が、同じ数で、
  * それが、新しく申し込む公募（採択のあとの手続き・練習用の窓口の印 procedure が無い）で締切を過ぎていないものの数
  * （yukue/server/src/tools.ts の jgrantIsCall かつ jgrantNotClosed）。除いたものは「制度をさがす」で、サーバーと同じことばで数を言う
  */
@@ -30,19 +30,21 @@ async function grantCounts(R) {
     await page.waitForSelector(`section.view[data-view="${hash.split('/')[0]}"]`);
   };
   await page.goto(BASE + '#home');
-  await page.waitForFunction(() => /\d/.test((document.querySelectorAll('#v-home .fig-card')[1] || {}).querySelector?.('.fig-n b')?.textContent || ''), null, { timeout: 8000 }).catch(() => undefined);
-  const home = num(await page.locator('#v-home .fig-card').nth(1).locator('.fig-n b').first().innerText());
+  await page.waitForFunction(() => /\d/.test((document.querySelector('#homeGrantsH .hm-big') || {}).textContent || ''), null, { timeout: 8000 }).catch(() => undefined);
+  const home = num(await page.locator('#homeGrantsH .hm-big').innerText());
   await go('find');
-  await page.click('#v-find .seg button:has-text("受付中の補助金（Jグランツ）")');
-  await page.waitForSelector('#v-find .ctrl [role="status"]');
-  const find = num(await page.locator('#v-find .ctrl [role="status"]').innerText());
+  await page.click('#v-find .fd-modes button:has-text("受付中の補助金")');
+  await page.waitForFunction(() => /補助金は、[\d,]+件/.test((document.querySelector('#v-find .k-band .k-ans') || {}).textContent?.replace(/\s+/g, '') || ''), null, { timeout: 8000 }).catch(() => undefined);
+  const find = num(await page.locator('#v-find .k-band .k-ans').innerText());
+  // 帯の答えの下の、一覧の見出しの数
+  const list = num(await page.locator('#v-find .k-sec .k-cnt').first().innerText());
   const procNote = (await page.locator('#v-find .fd-jg-proc').count()) ? (await page.locator('#v-find .fd-jg-proc').textContent()).replace(/\s+/g, '') : '';
   await go('search');
-  await page.waitForFunction(() => /受付中の補助金 [\d,]+件/.test(document.querySelector('#v-search .sx-kinds')?.textContent || ''), null, { timeout: 8000 }).catch(() => undefined);
-  const search = num((/受付中の補助金 ([\d,]+)件/.exec((await page.locator('#v-search .sx-kinds').textContent()) || '') || [])[1]);
+  await page.waitForFunction(() => /受付中の補助金 ?[\d,]+件/.test(document.querySelector('#sx-t-programs')?.textContent || ''), null, { timeout: 8000 }).catch(() => undefined);
+  const search = num((/受付中の補助金 ?([\d,]+)件/.exec((await page.locator('#sx-t-programs').textContent()) || '') || [])[1]);
   await go('about');
-  const about = num(await page.locator('#v-about .src-card').nth(1).locator('.src-n').first().textContent());
-  const got = { home, find, search, about };
+  const about = num(await page.locator('#about-sources .k-row', { has: page.locator('h3', { hasText: /^受付中の補助金$/ }) }).locator('.k-days .n').textContent());
+  const got = { home, find, list, search, about };
   check(where, `ホーム・制度をさがす・さがす・このサイトについての数が同じで、AIのサーバーの決まりの数（${want.toLocaleString('ja-JP')}件。採択のあとの手続き・練習用の窓口 ${procs}件は数えない）`, Object.values(got).every(v => v === want.toLocaleString('ja-JP')), got);
   check(
     where,
@@ -55,7 +57,7 @@ async function grantCounts(R) {
 
 /* ---------- 新しいタブで開くリンクは、どの画面でも、読み上げの名前でそう1回だけ伝える（390px） ---------- */
 async function newTab(R) {
-  const { browser, data } = R;
+  const { browser, data, today } = R;
   const where = '新しいタブのひと言/390';
   console.log(`\n== ${where} ==`);
   const HINT = '（新しいタブで開きます）';
@@ -63,15 +65,20 @@ async function newTab(R) {
   const withDocs = data.updates.items.find(u => !u.noise && (u.docs || []).some(d => /^https:\/\//.test(d.url || '')) && (u.links || []).some(l => /^https:\/\//.test(l.url || '')));
   const rsIndex = await getJson('rs/index.json').catch(() => null);
   const rsPayees = await getJson('rs/payees.json').catch(() => null);
+  const program = data.programs.find(p => p.link && /^https:/.test(p.link.url || '') && p.status !== 'closed' && !(p.deadline && p.deadline < today)) || data.programs[0];
+  const matter = ((data.matters && data.matters.items) || []).find(m => m.links.some(l => /^https:/.test(l.url || '')));
   const pj = rsIndex && rsIndex.projects && rsIndex.projects[0];
   const py = rsPayees && rsPayees.items && rsPayees.items[0];
   // [画面の番地, 出そろったと分かる要素（無ければ、画面が出たことだけを待つ）]
   const stops = [
-    ['home', '#v-home .fig-card a.fig-go'],
+    ['home', '#v-home .hm-pj a[href="#projects"]'],
     withDocs ? [`updates/${encodeURIComponent(withDocs.id)}`, '#v-updates a.srcl'] : null,
     ['find', '#v-find a[target="_blank"]'],
-    ['apply/jizoku-p', null],
+    // 申請の準備は、公式のページへのリンクのある段階で。ウォッチは、案件を1つ開いた形で（何もウォッチしていない画面には、外へのリンクが無い）
+    ...(program ? [[`apply/${program.id}/check`, '#v-apply h1'], [`apply/${program.id}/submit`, '#v-apply h1']] : []),
+    ...(matter ? [[`watch/${encodeURIComponent(matter.id)}`, '#v-watch a[target="_blank"]']] : []),
     ['watch', null],
+    ['connect', '#v-connect h1'],
     ['flow', '#v-flow a[target="_blank"]'],
     ['projects', '#v-projects .pj-over .pj-figs'],
     pj ? [`project/${pj.id}`, '#v-project .pj-title'] : null,

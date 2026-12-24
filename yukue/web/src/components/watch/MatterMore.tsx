@@ -139,7 +139,7 @@ export function MatterMore({ m, seen }: { m: Matter; seen: string }) {
     <>
       <Ways m={m} ai={ai} />
       <dl className="k-dl">
-        {(m.summary || !qa.length) && <Item title={<>内容{ai && <AiTag link />}</>}>{m.summary || 'この案件の要約は、まだありません。'}</Item>}
+        {(m.summary || !qa.length) && <Item title={<>内容{ai && <AiTag link />}</>}><KeepDates text={m.summary || 'この案件の要約は、まだありません。'} /></Item>}
         {qa.map(([k, v]) => (
           <Item key={k} title={k}>
             {v}

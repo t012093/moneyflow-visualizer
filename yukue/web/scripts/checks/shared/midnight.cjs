@@ -25,7 +25,7 @@ function midnightFacts(R) {
   const syn = [
     { ...base, id: 'syn:due-today', type: 'system', title: '日付テスト：きょうが締切の意見募集', stage: { steps: ['意見募集', '結果公示'], index: 0, label: '意見募集' }, deadline: D },
     { ...base, id: 'syn:due-tomorrow', type: 'grant', title: '日付テスト：あすが締切の公募', stage: { steps: ['公募中', '採択'], index: 0, label: '公募中' }, deadline: D1 }
-  ];
+  ].map(u => ({ ...u, links: [{ name: '発表', url: `https://www.example.go.jp/${u.id}` }] })); // 公式のページは、動きごとに別（同じページの動きは、ホームの「新しい動き」では1つに数える）
   const brief = { date: D, generatedAt: `${D}T00:00:00.000Z`, method: 'rules', items: syn.map(u => ({ id: u.id, text: '' })) };
   const freshWant = day => [['政策の動き・補助金', data.run]].filter(x => x[1]).map(([label, rec]) => `${label} ${groupAt(rec.sources, day)}`);
   return { D, D1, dl, dl0, jstAt, base, syn, brief, freshWant };

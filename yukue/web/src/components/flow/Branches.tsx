@@ -13,7 +13,9 @@ const Bend = ({ vb, h, of, on }: { vb: number; h: number; of: readonly Stroke[];
  * 1つの行と、その分の線の分かれ道。children（文字）の下に、曲がりの高さだけ場所を空ける。
  * lead があるとき（幹の中の、線1本に満たないもの）は、行の上の端までが実線、そこから点線になる。
  */
-export function BranchRow({ vb, h, bend, lead, on, up = 0, className = '', style, children }: {
+export function BranchRow({ id, vb, h, bend, lead, on, up = 0, className = '', style, children }: {
+  /** どの項目の行か（data-of） */
+  id?: string;
   vb: number;
   h: number;
   bend: readonly Stroke[];
@@ -27,7 +29,7 @@ export function BranchRow({ vb, h, bend, lead, on, up = 0, className = '', style
 }) {
   const art = h > 0 && <Bend vb={vb} h={h} of={bend} on={on} />;
   return (
-    <div className={`fl-row ${className}`} style={{ ...style, '--h': `${h}px`, '--up': `${up}px` } as CSSProperties}>
+    <div className={`fl-row ${className}`} data-of={id} style={{ ...style, '--h': `${h}px`, '--up': `${up}px` } as CSSProperties}>
       {lead?.length ? (
         <>
           <svg className="fl-lead" aria-hidden="true" viewBox={`0 0 ${vb} 1`} preserveAspectRatio="none">

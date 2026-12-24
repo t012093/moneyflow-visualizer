@@ -99,7 +99,7 @@ export interface MeHead {
 }
 
 export function meHead(x: {
-  apps: Pick<MyApps, 'live' | 'done'>;
+  apps: MyApps;
   tiles: readonly DeadlineTile[];
   kind: KindId | '';
   /** いま申請できそうな制度の数と、合う制度の数（対象外の見込みのほか） */
@@ -108,7 +108,7 @@ export function meHead(x: {
   programs: number;
   today: string;
 }): MeHead {
-  const { live, done } = x.apps;
+  const { live, done, lost } = x.apps;
   const lines: Line[] = [];
   const add = (l: Line | string | null): void => {
     if (l) lines.push(typeof l === 'string' ? { before: l } : l);
@@ -120,7 +120,8 @@ export function meHead(x: {
     add(watchLine(x.tiles, x.today));
     return { answer: { before: '準備している申請は、', n: live.length, after: '件。' }, lines, act: { do: 'apply', entry: first, label: open ? '準備を続ける' : '記録を見る' } };
   }
-  const none = done.length ? `提出した申請は、${done.length}件です。` : '準備している申請は、まだありません。';
+  // いまの一覧に無い制度の記録だけがある人に、「まだありません」とは言わない
+  const none = done.length ? `提出した申請は、${done.length}件です。` : lost.length ? `いまの一覧に無い制度の記録が、${lost.length}件あります。` : '準備している申請は、まだありません。';
   const find: HeadAct = x.kind ? { do: 'match', label: '合う制度を見る' } : { do: 'find', label: '制度をさがす' };
   const ahead = aheadOf(x.tiles);
   if (ahead[0]) {

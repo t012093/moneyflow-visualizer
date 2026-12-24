@@ -4,8 +4,9 @@
  */
 import { useRef, useState, type FormEvent } from 'react';
 import { tooLongNote, whoAnswers } from '../../chat/texts.ts';
+import { profileForAi } from '../../lib/aiProfile.ts';
 import { plainSearchArg } from '../../lib/search/arg.ts';
-import { useApp, useChatState } from '../../state/context.ts';
+import { useApp, useChatState, useUi } from '../../state/context.ts';
 
 const EMPTY = '聞きたいことを入れてください。';
 const BUSY = 'いまの質問に答えています。終わってから、もう一度押してください。';
@@ -13,6 +14,7 @@ const BUSY = 'いまの質問に答えています。終わってから、もう
 export function AskForm() {
   const { store, chat } = useApp();
   const { ai, busy } = useChatState();
+  const { pf } = useUi();
   const input = useRef<HTMLInputElement>(null);
   const [note, setNote] = useState<string | null>(null);
   const words = (): string => input.current?.value.trim() ?? '';
@@ -49,7 +51,7 @@ export function AskForm() {
         <button type="submit">聞く</button>
       </div>
       <p className={note ? 'hm-ask-n is-note' : 'hm-ask-n'} id="homeAskNote" role="status">
-        {note ?? whoAnswers(chat.provider.kind === 'ai' ? 'ai' : 'local', ai).line}
+        {note ?? whoAnswers(chat.provider.kind === 'ai' ? 'ai' : 'local', ai, profileForAi(pf) !== undefined).line}
       </p>
       <button className="lnk" type="button" onClick={() => store.go('search', { arg: plainSearchArg(words()) })}>
         ことばでさがす

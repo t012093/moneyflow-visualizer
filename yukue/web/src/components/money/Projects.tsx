@@ -9,6 +9,7 @@ import { Block } from './Block.tsx';
 /** 使いみちの事業の一覧の見出し（内訳のページから、ここへ移る） */
 const headOf = (use: string): string => `fl-pj-${use}`;
 
+/** ボタンの id は、「戻る」で来たときに、押したボタンへフォーカスを返すため（App.tsx の focusMark） */
 export function Projects({ page }: { page: FlowPage }) {
   const { store, model } = useApp();
   if (page.kind !== 'use' && page.kind !== 'item') return null;
@@ -26,7 +27,7 @@ export function Projects({ page }: { page: FlowPage }) {
     <Block id="fl-pj" className="mn-pj" title="この区分の事業">
       <div className="mn-in mn-shift">
         <P>{`${name}の内訳は、どれも同じ主要経費（${shared.join('・')}）に入るので、事業の一覧は${name}全体でまとめて出しています。`}</P>
-        <button className="btn btn-ghost" type="button" onClick={() => store.selectFlow(id, `${headOf(id)}-h`)}>
+        <button id="fl-pj-go" className="btn btn-ghost" type="button" onClick={() => store.selectFlow(id, `${headOf(id)}-h`)}>
           {`${name}の事業を見る`}
         </button>
       </div>

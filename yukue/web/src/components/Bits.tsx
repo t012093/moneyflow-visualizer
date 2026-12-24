@@ -3,6 +3,7 @@ import type { ReactNode } from 'react';
 import { isHttps } from '../lib/updates.ts';
 import type { SourceLink } from '../types.ts';
 import { Ext } from './Icons.tsx';
+import { Ja } from './Kit.tsx';
 
 /**
  * 新しいタブで開くリンクに添える一言。読み上げだけで聞こえる（見た目は、リンクの横の外向きの矢印）。
@@ -21,7 +22,10 @@ export function SrcLink({ link }: { link: { name: string; url: string | null | u
   if (!isHttps(link.url)) return null;
   return (
     <a className="srcl" href={link.url} target="_blank" rel="noopener">
-      {link.name}
+      {/* .srcl は横に並べる箱（inline-flex）なので、名前は1つにまとめる（分けたままだと、文節ごとの列になる） */}
+      <span>
+        <Ja text={link.name} title />
+      </span>
       <Ext />
       <NewTab />
     </a>

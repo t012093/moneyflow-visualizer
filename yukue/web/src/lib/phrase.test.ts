@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { phrases, tie } from './phrase.ts';
+import { heldPhrases, phrases, tie } from './phrase.ts';
 
 /** 切れ目に「｜」を入れて見せる */
 const cut = (text: string, title = false): string => phrases(text, title).join('｜');
@@ -110,6 +110,23 @@ describe('文節の切れ目（phrases）', () => {
     // 長いまとまりは、終わりのかっこと「～」のまわりだけ
     expect(held('（ウクライナ避難民採用企業コース）')).toBe('ース）');
     expect(held('「令和8年度金融庁政策評価実施計画」の')).toBe('計画」の');
+    // 日付は、曜日まで。うしろのことばが長いときは、離してよい
+    expect(held('2027年1月13日（水）です。')).toBe('2027年1月13日（水）です。');
+    expect(held('令和8年12月10日（木）に')).toBe('令和8年12月10日（木）に');
+    expect(phrases('締切は2026年12月15日（火）17時までです').map(held)).toEqual(['', '2026年12月15日（火）', '']);
+  });
+
+  it('折らないことばを決めて分ける（heldPhrases）：つなげると、もとの文にもどる。ことばの途中では分けず、うしろの助詞を離さない', () => {
+    const money = /約?(?:[\d.,]+[兆億万]?)+円|[\d.,]+%|（[^（）]{1,10}）/g;
+    const cutBits = (text: string): string => heldPhrases(text, money).map(bits => bits.map(b => (b.word === undefined ? b.text : `[${b.text}]`)).join('')).join('｜');
+    expect(cutBits('6月5日に補正予算（+3.1兆円）が成立しました。')).toBe('6月5日に｜補正予算｜[（+3.1兆円）が]｜成立しました。');
+    expect(cutBits('国の予算の31.9%、1人あたり約31.9万円です。')).toBe('国の｜予算の｜[31.9%]、｜1人あたり｜[約31.9万円です]。');
+    for (const t of ['', '（+2.0%）', '前年度の当初予算から7,621億円の増（+2.0%）です。', 'ことばだけの文です']) expect(heldPhrases(t, money).flat().map(b => b.text).join('')).toBe(t);
+  });
+
+  it('「だけ」のあとでは、折ってよい（細い列で、前の1語だけの行を作らない）', () => {
+    expect(cut('このブラウザーの中にだけ保存します。')).toBe('この｜ブラウザーの｜中にだけ｜保存します。');
+    expect(cut('対象は法人だけです')).toBe('対象は｜法人だけです');
   });
 
   it('アドレスや型番のように、日本語の字が無い文は分けない', () => {

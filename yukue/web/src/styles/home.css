@@ -189,7 +189,7 @@
 
 /* 押せるものの高さ：せまい画面と、指で操作する端末では 44px */
 @media (max-width:1023.98px),(pointer:coarse){
-  .hm-cap .srcl{display:inline-block;padding:11px 0}
+  .hm-cap .srcl{padding:11px 0}
   .hm-bill-a .srcl{padding:11px 0}
   .f2-restb{min-height:44px}
   :is(.hm-gr,.hm-ag) .tog,.hm-drop,.hm-ask-l button{min-height:44px;border-radius:22px}

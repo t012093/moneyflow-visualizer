@@ -14,6 +14,9 @@ export const AI_MODE_LABEL = 'AIが回答';
 /** 入力欄の下の1行（AIが答えるとき。設定を送るかどうかは、Dock が利用者の設定に合わせて足す） */
 export const AI_FOOTNOTE = '質問は、AIの提供元にも送ります。';
 
+/** 設定の要約もいっしょに送るときの1行（Dock は、この文の「設定」をマイページへのリンクにして出す） */
+export const AI_PROFILE_FOOTNOTE = '質問と設定の要約を、AIの提供元にも送ります。';
+
 /** AIにつながらず、かんたん応答が代わりに答えたとき（答えのいちばん上に「かんたん応答」と並べて出す） */
 export const FALLBACK_NOTE = 'AIにつながらないため、代わりに答えました。';
 
@@ -43,8 +46,11 @@ const AI_MORE =
 const DOWN_MORE =
   'いまは、このサイトのサーバーからAIにつながりません。質問とそれまでの会話は、AIにつながるか確かめるために、このサイトのサーバーへ送ります。つながらないあいだは、AIの提供元には届かず、決まった規則で答える「かんたん応答」が答えます。マイページの設定は、つながらないあいだは送りません。AIにつながれば、AIが答えます。';
 
-/** だれが答えるかの言い方。kind は provider の種類、status はサーバーのAIにつながるか（'local' のときは使わない） */
-export function whoAnswers(kind: 'ai' | 'local', status: AiStatus): WhoAnswers {
+/**
+ * だれが答えるかの言い方。kind は provider の種類、status はサーバーのAIにつながるか（'local' のときは使わない）。
+ * sendsProfile は、AIが答えるときに、設定の要約もいっしょに送るか（ホームの聞く欄は、1行だけで本当のことを言う）
+ */
+export function whoAnswers(kind: 'ai' | 'local', status: AiStatus, sendsProfile = false): WhoAnswers {
   if (kind === 'local') return { tag: CHAT_MODE_LABEL, title: 'AIではなく、決まった規則で答えます', state: '', line: CHAT_FOOTNOTE, more: LOCAL_MORE };
   if (status === 'down')
     return {
@@ -56,7 +62,7 @@ export function whoAnswers(kind: 'ai' | 'local', status: AiStatus): WhoAnswers {
     };
   // 確かめているあいだは、AIが答えるとも、提供元に送るとも言わない（設定の要約も、まだ送らない）
   if (status === 'unknown') return { tag: '確かめています', title: 'AIにつながるか確かめています', state: '', line: 'AIにつながるか、確かめています。', more: AI_MORE };
-  return { tag: AI_MODE_LABEL, title: 'このサイトのサーバーを通して、AIが答えます', state: '', line: AI_FOOTNOTE, more: AI_MORE };
+  return { tag: AI_MODE_LABEL, title: 'このサイトのサーバーを通して、AIが答えます', state: '', line: sendsProfile ? AI_PROFILE_FOOTNOTE : AI_FOOTNOTE, more: AI_MORE };
 }
 
 export const NOTE = {

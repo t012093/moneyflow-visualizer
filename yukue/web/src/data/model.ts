@@ -20,8 +20,6 @@ export interface Model {
   /** 既定の一覧に出す動き（人事・入札・会見などを外したもの） */
   visibleUpdates: readonly UpdateItem[];
   programs: readonly Program[];
-  /** 分野の色（CSS の値。例：var(--t1)） */
-  themeVar: (theme: string | null | undefined) => string;
   themeName: (theme: string) => string;
   /** 全体の図 */
   root: FlowModel;
@@ -41,8 +39,6 @@ export interface Model {
   /** 待ち受けと締切のための索引 */
   watchIndex: WatchIndex;
 }
-
-const CSS_VAR = /^--[a-zA-Z0-9-]+$/;
 
 /**
  * prev は、起動のあとに届いたファイルを入れて作り直すとき（App.tsx）の、前の model。予算と動きが同じなら、それから作った部品
@@ -79,20 +75,15 @@ export function buildModel(data: AppData, prev?: Model): Model {
 }
 
 /** 予算だけから作る部品 */
-function budgetParts(budget: BudgetFile): Pick<Model, 'fmt' | 'useById' | 'srcById' | 'themeVar' | 'themeName' | 'root' | 'drill'> {
+function budgetParts(budget: BudgetFile): Pick<Model, 'fmt' | 'useById' | 'srcById' | 'themeName' | 'root' | 'drill'> {
   const themes: Record<string, { name: string; c: string } | undefined> = budget.themes;
   const fallback = themes.other;
-  const themeVar = (theme: string | null | undefined): string => {
-    const c = (theme ? themes[theme]?.c : undefined) ?? fallback?.c ?? '--t0';
-    return `var(${CSS_VAR.test(c) ? c : '--t0'})`;
-  };
   const themeName = (theme: string): string => themes[theme]?.name ?? fallback?.name ?? 'その他';
   const drills = new Map<string, FlowModel | null>();
   return {
     fmt: makeFormatters(budget.fy.total, budget.fy.pop),
     useById: new Map(budget.use.map(u => [u.id, u])),
     srcById: new Map(budget.src.map(s => [s.id, s])),
-    themeVar,
     themeName,
     root: rootModel(budget),
     drill(id) {

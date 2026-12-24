@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { CHAT_FOOTNOTE, CHAT_MODE_LABEL } from '../content.ts';
-import { AI_MODE_LABEL, BY_LABEL, FALLBACK_NOTE, waitText, whoAnswers } from './texts.ts';
+import { AI_FOOTNOTE, AI_MODE_LABEL, AI_PROFILE_FOOTNOTE, BY_LABEL, FALLBACK_NOTE, waitText, whoAnswers } from './texts.ts';
 
 describe('だれが答えるかの言い方', () => {
   it('サーバーなし：かんたん応答。AIではなく、何も送らない', () => {
@@ -18,6 +18,13 @@ describe('だれが答えるかの言い方', () => {
     expect(w.line).toMatch(/AIの提供元にも送ります/);
     expect(w.more).toMatch(/このサイトのサーバーとAIの提供元（Anthropic）/);
     expect(w.more).toMatch(/かんたん応答/);
+  });
+
+  it('設定の要約も送るとき：AIにつながると分かっているあいだだけ、そう言う（ホームの聞く欄の1行）', () => {
+    expect(whoAnswers('ai', 'up', true).line).toBe(AI_PROFILE_FOOTNOTE);
+    expect(whoAnswers('ai', 'up').line).toBe(AI_FOOTNOTE);
+    expect(whoAnswers('local', 'up', true)).toEqual(whoAnswers('local', 'up'));
+    for (const st of ['down', 'unknown'] as const) expect(whoAnswers('ai', st, true)).toEqual(whoAnswers('ai', st));
   });
 
   it('AIにつながらない（鍵がない・届かない）：札は「かんたん応答」、横に「AIにつながりません」。AIが答えるとも、提供元に送るとも言わない', () => {
