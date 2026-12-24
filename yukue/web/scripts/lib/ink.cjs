@@ -21,6 +21,12 @@ async function stretch(page) {
   // 窓が伸びて見えてきた所の読み込みが終わり、高さが決まるまで待つ
   await page.waitForFunction(() => {
     const h = document.documentElement.scrollHeight;
+    // 開いた所へ、おくれて動く画面がある（設定を開いたとき）。いちばん上に止まってから
+    if (window.scrollY) {
+      window.scrollTo(0, 0);
+      window.__tallN = 0;
+      return false;
+    }
     const same = window.__tall === h ? (window.__tallN || 0) + 1 : 0;
     window.__tall = h;
     window.__tallN = same;

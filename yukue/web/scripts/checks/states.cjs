@@ -64,11 +64,12 @@ async function shell(R) {
     const context = await browser.newContext({ viewport: { width: size.width, height: size.height }, colorScheme: scheme, locale: 'ja-JP', acceptDownloads: true });
     await context.route('**/*', route => (route.request().url().startsWith(BASE) ? route.continue() : route.abort()));
     // 確かめるために、日時を文字にする関数を、合図のあとだけ壊す（ナビのウォッチの数を描くところでも使う。
-    // その数は、ウォッチの中身かきょうが変わったときだけ数え直すので、壊したあとにウォッチに1件足して、数え直させる）
+    // その数は、ウォッチの中身かきょうが変わったときだけ数え直すので、壊したあとにウォッチに1件足して、数え直させる）。
+    // 押したとき、いつ足したかを書く1回（state/store.ts の nowIso）は通す。止めるのは、そのあとの描きなおし
     await context.addInitScript(() => {
       const iso = Date.prototype.toISOString;
       Date.prototype.toISOString = function () {
-        if (window.__break) throw new RangeError('Invalid time value');
+        if (window.__break && window.__break++ > 1) throw new RangeError('Invalid time value');
         return iso.call(this);
       };
     });
@@ -78,7 +79,7 @@ async function shell(R) {
     await page.click('#v-me button:has-text("例でためす：創業2年の個人事業主")');
     await page.evaluate(() => (window.location.hash = 'watch'));
     await page.waitForSelector('section.view[data-view="watch"]');
-    await page.evaluate(() => (window.__break = true));
+    await page.evaluate(() => (window.__break = 1));
     await page.locator('#v-watch #w-start button[id^="wa-"]').first().click();
     await page.waitForSelector('#v-broken');
     const box = page.locator('#v-broken .shell-failed');

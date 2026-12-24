@@ -37,7 +37,7 @@ function dye() {
   };
   // 切り取って見えなくした見出し（読み上げだけのもの）。紙で読めないので、色は付けない
   const clipped = e => !!e.closest('.sr') || [e, e.parentElement, e.closest('thead,h1,h2,h3')].some(x => x && getComputedStyle(x).clipPath === 'inset(50%)');
-  const shown = e => e.getClientRects().length > 0 && getComputedStyle(e).visibility !== 'hidden' && parseFloat(getComputedStyle(e).opacity) > 0;
+  const shown = e => e.getClientRects().length > 0 && e.checkVisibility({ visibilityProperty: true, opacityProperty: true });
   const undo = [];
   const set = (el, prop, v) => {
     undo.push([el, prop, el.style.getPropertyValue(prop), el.style.getPropertyPriority(prop)]);
