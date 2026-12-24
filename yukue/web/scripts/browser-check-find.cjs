@@ -1432,9 +1432,9 @@ async function run() {
         // 受付の終わりの文の締切の日は、文と一覧の日の形（docs/dates.md）
         const told = top.split(`${cut.what}は${md(cut.date)}で締め切られました`).length - 1;
         if (over) {
-          check(where, '申請の準備：締切を過ぎたら、帯で受付の終わりを言う。期限と残りの日数は出さず、「受付中」と書かない', ans === 'この回の受付は、終わりました。' && head.cut + head.cutpast + head.stepCut + head.stepPast === 0 && !top.includes('受付中') && sup.startsWith(flat(`締切の${fullDate(pa.deadline)}${forms.timeOf(pa)}を過ぎました。`)), { ...head, ans, sup });
+          check(where, '申請の準備：締切を過ぎたら、帯で受付の終わりを言う。期限と残りの日数は出さず、「受付中」と書かない', ans === 'この回の受付は、終わりました。' && head.cut + head.cutpast + head.stepCut + head.stepPast === 0 && !top.includes('受付中') && sup.startsWith(flat(`締切の${fullDate(pa.deadline)}${forms.timeOf(pa.statusText)}を過ぎました。`)), { ...head, ans, sup });
         } else if (past) check(where, '申請の準備：期限を過ぎたら、帯と、窓口を開くボタンのそばに注意の文（1回ずつ。締切は残す）。「受付中」と書かない', ans === wantAns && head.cutpast === 1 && head.atEnd === 1 && head.stepPast === 1 && head.cut + head.stepCut === 0 && told === 2 && !top.includes('受付中'), { ...head, ans, told });
-        else check(where, '申請の準備：帯に締切まで、段階の見出しの下に期限の文（もうすぐなら、帯にも）', ans === wantAns && head.stepCut === 1 && head.cut === (near ? 1 : 0) && head.cutpast + head.stepPast === 0 && (left > 99 || sup.startsWith(flat(`${md(pa.deadline)}${forms.timeOf(pa)}まで`))), { ...head, near, ans, wantAns, sup });
+        else check(where, '申請の準備：帯に締切まで、段階の見出しの下に期限の文（もうすぐなら、帯にも）', ans === wantAns && head.stepCut === 1 && head.cut === (near ? 1 : 0) && head.cutpast + head.stepPast === 0 && (left > 99 || sup.startsWith(flat(`${md(pa.deadline)}${forms.timeOf(pa.statusText)}まで`))), { ...head, near, ans, wantAns, sup });
         if (scheme === 'light' || past) {
           if (SHOTS) await page.screenshot({ path: path.join(SHOTS, `clock-apply-${over ? 'over' : past ? 'cutpast' : 'cut'}-${size.name}-${scheme}.png`) });
         }
