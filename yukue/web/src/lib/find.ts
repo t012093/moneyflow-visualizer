@@ -144,14 +144,16 @@ export function statusWord(p: Pick<Program, 'status' | 'deadline' | 'cutoffs'>, 
 
 /* ---------- 並べ方 ---------- */
 
+type Dated = Pick<Program, 'status' | 'deadline' | 'cutoffs'>;
+
 /**
  * 同じ段階のなかの順：締切のあるもの（近い順）→ 締切のないもの → 先に済ませる手順の期限を過ぎたもの → 受付が終わったもの。
  * 期限を過ぎたものは、まだ申請できる人もいるが、受付中のものと同じ並びには入れない
  */
-const dueRank = (p: Program, today: string): number => (isOver(p, today) ? 3 : isCutPast(p, today) ? 2 : dueOf(p, today) ? 0 : 1);
+const dueRank = (p: Dated, today: string): number => (isOver(p, today) ? 3 : isCutPast(p, today) ? 2 : dueOf(p, today) ? 0 : 1);
 
 /** 近いほうの、動くべき日（まだの手順の期限か、締切） */
-const actBy = (p: Program, today: string): string => cutoffOf(p, today).next?.date ?? p.deadline ?? '';
+const actBy = (p: Dated, today: string): string => cutoffOf(p, today).next?.date ?? p.deadline ?? '';
 
 /**
  * 制度の並べ方の決まり（ここだけ）：group の順（合う制度の一覧では段階。すべての制度の一覧では、どれも同じ）、
@@ -171,6 +173,19 @@ function byDue<T>(list: readonly T[], today: string, prog: (x: T) => Program, gr
       }
       return a.i - b.i;
     })
+    .map(y => y.x);
+}
+
+/**
+ * 準備を始めた申請の並べ方（マイページの一覧と、申請の準備のメニュー）：動くべき日の近い順 → 日の決まっていないもの → 受付が終わったもの。
+ * 先に済ませる手順の期限を過ぎた制度も、うしろへ回さない：依頼を済ませた人には、その締切がつぎに来る。同じ日のものは、渡した順のまま
+ */
+export function byActDay<T>(list: readonly T[], today: string, prog: (x: T) => Dated): T[] {
+  // 日付（YYYY-MM-DD）より後ろに並ぶ印：日が無い '~'、受付が終わった '~~'
+  const key = (p: Dated): string => (isOver(p, today) ? '~~' : dueOf(p, today) || cutoffOf(p, today).next ? actBy(p, today) : '~');
+  return list
+    .map(x => ({ x, k: key(prog(x)) }))
+    .sort((a, b) => (a.k < b.k ? -1 : a.k > b.k ? 1 : 0))
     .map(y => y.x);
 }
 

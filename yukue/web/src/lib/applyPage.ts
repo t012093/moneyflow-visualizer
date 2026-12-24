@@ -5,9 +5,9 @@
 import { BFORM, KIND, OFORM } from '../content.ts';
 import type { Program } from '../types.ts';
 import { doneText, type AppRecord, type AppRecords } from './apply.ts';
-import { dayText, daysBetween } from './dates.ts';
+import { dayText } from './dates.ts';
 import { COUNT_DAYS, programDue, rowAmt } from './due.ts';
-import { cutoffOf, dueOf, isOver, statusLine } from './find.ts';
+import { byActDay, cutoffOf, dueOf, isOver, statusLine } from './find.ts';
 import { prepNextText, tsu, type Prep, type PrepItem } from './prep.ts';
 import type { Profile } from './profile.ts';
 import { NEAR_DAYS } from './watch.ts';
@@ -120,22 +120,16 @@ export function otherText(prep: Pick<Prep, 'form' | 'other'>, pf: Pick<Profile, 
 /** 帯のメニューに並べる数 */
 const MENU_MAX = 4;
 
-/** 始めた申請（申請の準備ができる制度だけ）を、締切の近い順に。締切の無いもの、受付が終わったもの、提出したものは、その順であと */
-export function startedPrograms<P extends Pick<Program, 'id' | 'apply' | 'status' | 'deadline'>>(programs: readonly P[], apps: AppRecords, today: string): P[] {
-  const rank = (p: P): number => {
-    if (apps[p.id]?.done) return 3e6;
-    if (isOver(p, today)) return 2e6;
-    return (p.deadline ? daysBetween(today, p.deadline) : null) ?? 1e6;
-  };
-  return programs
-    .filter(p => p.apply && apps[p.id])
-    .map((p, i) => ({ p, i, r: rank(p) }))
-    .sort((a, b) => a.r - b.r || a.i - b.i)
-    .map(x => x.p);
+type Started = Pick<Program, 'id' | 'apply' | 'status' | 'deadline' | 'cutoffs'>;
+
+/** 始めた申請（申請の準備ができる制度だけ）を、マイページと同じ順に（find.ts の byActDay）。提出したものは、そのあと */
+export function startedPrograms<P extends Started>(programs: readonly P[], apps: AppRecords, today: string): P[] {
+  const mine = byActDay(programs.filter(p => p.apply && apps[p.id]), today, p => p);
+  return [...mine.filter(p => !apps[p.id]?.done), ...mine.filter(p => apps[p.id]?.done)];
 }
 
 /** 帯のメニュー：始めた申請の近いものから MENU_MAX 件（いま開いている制度は、いつも入れる）と、残りの数 */
-export function applyMenu<P extends Pick<Program, 'id' | 'apply' | 'status' | 'deadline'>>(programs: readonly P[], apps: AppRecords, current: P, today: string): { items: P[]; rest: number } {
+export function applyMenu<P extends Started>(programs: readonly P[], apps: AppRecords, current: P, today: string): { items: P[]; rest: number } {
   const mine = startedPrograms(programs, apps, today);
   const all = mine.some(p => p.id === current.id) ? mine : [current, ...mine];
   const top = all.slice(0, MENU_MAX);
