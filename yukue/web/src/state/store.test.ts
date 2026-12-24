@@ -506,6 +506,38 @@ describe('ウォッチ', () => {
     expect(next.watchSummary().changes).toEqual([]);
   });
 
+  it('案件のファイルが届く前に案件を足した：届いたあとで、前からの出来事を、新しいとは言わない', () => {
+    clock = new Date('2026-12-17T00:00:00.000Z');
+    // 動きだけから組み立てる代わりの案件には、出来事が1つしか無い
+    const bill = matter({ id: 'gian:a', title: '法案', steps: ['提出', '審議', '成立'], cur: 1, events: [{ date: '2026-11-24', at: 1, text: '衆議院で可決' }, { date: '2026-12-02', at: 1, text: '参議院の委員会に付託' }, { date: '2026-12-15', at: 1, text: '閣議で公布を決定' }] });
+    const real = { matters: { generatedAt: '', items: [bill] } };
+    for (const over of [{ waiting: [DATA_FILES.matters] }, { missing: [{ path: DATA_FILES.matters, kind: 'failed' as const, reason: '' }] }]) {
+      ls.data.clear();
+      const early = make({ matters: { generatedAt: '', items: [] }, ...over }).store;
+      expect(early.watchMatter('gian:a')).toBe(true);
+      expect(early.getState().watch.matters[0]?.shown).toEqual({ at: clock.toISOString() });
+      expect(make(real).store.watchSummary().changes).toEqual([]);
+    }
+    // そろっていれば、見せた出来事を控える
+    ls.data.clear();
+    const { store } = make(real);
+    store.watchMatter('gian:a');
+    expect(store.getState().watch.matters[0]?.shown?.keys).toHaveLength(3);
+  });
+
+  it('時計が進んでいた端末で付いた、先の日時の控えは、いまのこととして読み、保存も直す', () => {
+    clock = new Date('2027-01-08T00:00:00.000Z');
+    const at = '2028-12-17T00:00:00.000Z';
+    ls.data.set('yukue.watch', JSON.stringify({ matters: [{ id: 'gian:a', cur: 1, title: '法案', shown: { at, keys: [] } }], conds: [], deadlines: [], follow: [], seen: at }));
+    const now = clock.toISOString();
+    expect(make().store.getState().watch.seen).toBe(now);
+    const saved = JSON.parse(ls.data.get('yukue.watch')!);
+    expect([saved.seen, saved.matters[0].shown.at]).toEqual([now, now]);
+    // 次に開いたとき、数えはじめは動かない
+    clock = new Date('2027-01-20T00:00:00.000Z');
+    expect(make().store.getState().watch.seen).toBe(now);
+  });
+
   it('補助金のファイルが届く前に足した・確かめた：届いても、前からあった補助金を新しいとは言わない', () => {
     clock = new Date('2026-12-02T03:00:00.000Z');
     const early = make({ jgrants: { generatedAt: '', items: [] }, waiting: [DATA_FILES.jgrants] }).store;
