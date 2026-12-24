@@ -394,6 +394,35 @@ function applyProgram(data, today, { draft = true, needs = true, tag = 'apply', 
 }
 
 /**
+ * 締切の日と時刻（D の hour 時）のある制度（item）と、その公募の動き（call）。締切の時刻をまたぐ確かめ（checks/across.cjs の hour）が使う。
+ * 制度は、下書きのある実際の補助金を写して作る（先に済ませる手順の期限・短い言い方・対象の決まりは外し、ホームの「使える制度をさがす」にも並べる）。
+ * 時刻は、実際のデータと同じく、受付のようすの文に書く。動きは、同じ公式のページで同じ締切なので、その制度の公募として結ばれる
+ */
+function timedProgram(data, D, hour) {
+  const src = data.programs.find(p => !isSyn(p) && p.kind === '補助金' && p.apply && p.apply.draft) || BARE_DRAFT_PROGRAM;
+  const url = 'https://www.example.go.jp/syn-hour';
+  const item = { ...copy(src), id: SYN + 'hour', name: `${MARK}${hour}時までの補助金`, aud: ['biz', 'npo'], status: 'open', deadline: D, statusText: `受付中 ・ ${fullJa(D)} ${hour}時まで`, link: { name: '公式ページ', url }, home: { g: 'biz', o: 0 } };
+  for (const k of ['cutoffs', 'short', 'sources', 'rules', 'whenNote']) delete item[k];
+  const call = {
+    id: SYN + 'hour-call',
+    date: addDays(D, -7),
+    type: 'grant',
+    theme: item.theme,
+    title: `${MARK}${hour}時までの公募`,
+    summary: '',
+    ministry: '経済産業省',
+    stage: { steps: ['公募中', '採択'], index: 0, label: '公募中' },
+    deadline: D,
+    links: [{ name: '公募のページ', url }],
+    sourceId: 'syn',
+    firstSeen: `${addDays(D, -7)}T00:00:00.000Z`,
+    importance: 80,
+    enriched: 'curated'
+  };
+  return { item, call, from: src.id, files: { 'programs/curated.json': [item, ...data.programs], 'updates/latest.json': { ...data.updates, items: [call, ...data.updates.items] } } };
+}
+
+/**
  * 採択のあとの手続き（交付申請・実績報告など）か練習用の窓口の印（procedure）のある補助金（制度をさがすが、除いた数を言う）。
  * 実際の補助金を写し、その印を付けて、締切をデータの日の30日あと（から、ほかの締切と重ならない日）にする。印は、収集システムが付ける形を写す
  * （印のある実際の補助金があれば、その印。無ければ「交付申請」）
@@ -660,4 +689,4 @@ function report() {
   }
 }
 
-module.exports = { FORCE, real, reals, SYN, MARK, addDays, md, isSyn, freeDay, openDraftProgram, cabinetHandout, routineSource, openGrant, tiedGrant, heldGrant, cutoffProgram, openProgramFor, applyProgram, bareSystem, decidedKakugi, quotedKakugi, callWithCutoff, deadlineUpdate, manyUpdates, procedureGrant, grantBetween, grantForProgram, titledMatter, humanQaUpdate, aiUpdate, noiseUpdate, openMatter, candidateMatter, goingMatter, goingCase, houseToCouncillors, fileOf, serve, open, ran, report };
+module.exports = { FORCE, real, reals, SYN, MARK, addDays, md, isSyn, freeDay, openDraftProgram, cabinetHandout, routineSource, openGrant, tiedGrant, heldGrant, cutoffProgram, openProgramFor, applyProgram, timedProgram, bareSystem, decidedKakugi, quotedKakugi, callWithCutoff, deadlineUpdate, manyUpdates, procedureGrant, grantBetween, grantForProgram, titledMatter, humanQaUpdate, aiUpdate, noiseUpdate, openMatter, candidateMatter, goingMatter, goingCase, houseToCouncillors, fileOf, serve, open, ran, report };
