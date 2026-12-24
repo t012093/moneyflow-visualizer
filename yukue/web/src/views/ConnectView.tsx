@@ -94,20 +94,20 @@ function Hosted({ url }: { url: string | null }) {
           <Snippet text={url} label="コネクターの場所" />
           <Folds>
             <FoldRow head="Claude（ウェブ・デスクトップ）の Pro・Max">
-              <p>
+              <P>
                 「Customize」→「Connectors」を開き、「+ Add」→「Add custom connector」を選びます。名前（例：{CONNECTOR_NAME}）と上の場所を入れて「Continue」を押し、次の画面も「Continue」で進みます。「Authentication」では「No sign in」を選び、「Add」を押します。
-              </p>
+              </P>
             </FoldRow>
             <FoldRow head="Claude の Team・Enterprise">
-              <p>
+              <P>
                 組織の管理者が「Organization settings」→「Connectors」で「Add」を押し、「Custom」→「Web」を選んで同じように足します。メンバーは「Customize」→「Connectors」で、そのコネクターの「Connect」を押します。
-              </p>
+              </P>
             </FoldRow>
             <FoldRow head="Claude Code">
               <Snippet text={codeHttpCommand(url)} label="Claude Code に足すコマンド" />
             </FoldRow>
             <FoldRow head="そのほかのアプリ">
-              <p>MCP のサーバーを URL で足せるアプリなら、同じ場所でつなげます。手順は、それぞれのアプリの説明を見てください。</p>
+              <P>MCP のサーバーを URL で足せるアプリなら、同じ場所でつなげます。手順は、それぞれのアプリの説明を見てください。</P>
             </FoldRow>
           </Folds>
         </>
@@ -140,35 +140,35 @@ function Home() {
           value={repo}
           onChange={e => setRepo(e.target.value)}
         />
-        <p className="k-hint" id={`${repoId}-h`}>
+        <P className="k-hint" id={`${repoId}-h`}>
           入れると、コマンドと設定に反映されます。どこにも送りません。
-        </p>
+        </P>
       </div>
       <Folds>
         <FoldRow head="はじめに：要るものを入れる">
-          <p>リポジトリのフォルダーで、コネクターに要るものを入れます。</p>
+          <P>リポジトリのフォルダーで、コネクターに要るものを入れます。</P>
           <Snippet text={installCommand(repo)} label="要るものを入れるコマンド" />
         </FoldRow>
         <FoldRow head="Claude Desktop">
-          <p>
+          <P>
             メニューバーの Claude のメニューから「Settings…」を開き、「Developer」の「Edit Config」を押します。開いた設定のファイル（claude_desktop_config.json）に、次のように書きます（ほかのサーバーがあるときは、mcpServers の中に足します）。
-          </p>
+          </P>
           <Snippet text={desktopConfig(repo)} label="Claude Desktop の設定" />
-          <p>
+          <P>
             保存したら、Claude Desktop をいったん完全に終了して、立ち上げ直します。入力欄の左下の「Add files, connectors, and more」から「Connectors」→「Manage connectors」を開くと、
             {CONNECTOR_NAME} と道具の一覧が見えます。
-          </p>
+          </P>
         </FoldRow>
         <FoldRow head="Claude Code">
-          <p>次のコマンドで足します。どのプロジェクトでも使うときは --scope user を付けます。つながったかは claude mcp list で確かめられます。</p>
+          <P>次のコマンドで足します。どのプロジェクトでも使うときは --scope user を付けます。つながったかは claude mcp list で確かめられます。</P>
           <Snippet text={codeStdioCommand(repo)} label="Claude Code に足すコマンド" />
         </FoldRow>
         <FoldRow head="そのほかのアプリ">
-          <p>標準入出力（stdio）の MCP サーバーとして、コマンドに node、引数に次のパスを指定します。</p>
+          <P>標準入出力（stdio）の MCP サーバーとして、コマンドに node、引数に次のパスを指定します。</P>
           <Snippet text={stdioScript(repo)} label="コネクターの入口のパス" />
         </FoldRow>
       </Folds>
-      <p className="k-hint cn-docs">手順は{dayText(CONNECT_DOCS.checked, today)}に、次の公式の説明で確かめました（画面の言い方や場所は変わることがあります）。</p>
+      <P className="k-hint cn-docs">手順は{dayText(CONNECT_DOCS.checked, today)}に、次の公式の説明で確かめました（画面の言い方や場所は変わることがあります）。</P>
       <p className="srcs">
         <SrcLink link={CONNECT_DOCS.desktopLocal} />
         <SrcLink link={CONNECT_DOCS.customConnector} />
@@ -228,9 +228,9 @@ export function ConnectView() {
           </div>
         </dl>
         <Fold label="くわしく">
-          <p>
+          <P>
             読めるのは、このサイトが公開しているデータ（予算の流れ、政策の動き、制度、案件、事業と支出先、国のデータの目録、予定）だけです。このサイトを見ている人のことや、マイページの設定は、コネクターには渡りません。申請の提出や書類の送信など、どこかへ何かを送ることはできません。つなぐ決まりごとは MCP（Model Context Protocol）です。
-          </p>
+          </P>
         </Fold>
       </Section>
       {parts}
@@ -238,7 +238,7 @@ export function ConnectView() {
         <Folds>
           {CONNECTOR_TOOLS.map(t => (
             <FoldRow key={t.name} head={t.title} end={<code className="cn-code">{t.name}</code>}>
-              <p>{t.summary}</p>
+              <P>{t.summary}</P>
             </FoldRow>
           ))}
         </Folds>

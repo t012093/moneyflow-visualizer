@@ -5,7 +5,7 @@ import phraseLicense from '../../lib/phrase/LICENSE-budoux.txt?url';
 import { useApp } from '../../state/context.ts';
 import { NewTab, SrcLink } from '../Bits.tsx';
 import { Ext } from '../Icons.tsx';
-import { P, Section } from '../Kit.tsx';
+import { Ja, P, Section } from '../Kit.tsx';
 
 /** 書体のファイルを、このサイトから配っているか（VITE_YUKUE_FONTS=none で作ったときは配らない。vite.config.ts） */
 export const FONTS_SERVED = __YUKUE_FONTS__;
@@ -13,12 +13,12 @@ export const FONTS_SERVED = __YUKUE_FONTS__;
 /** 出典の一行。文の中の URL は、折り返さないリンクにする（「data.e- / gov.go.jp」と切れないように） */
 function CreditLine({ c }: { c: DataCredit }) {
   const at = c.credit.indexOf(c.url);
-  if (at < 0) return <>{c.credit}</>;
+  if (at < 0) return <Ja text={c.credit} />;
   // かっこも、URL から離さない
   const open = c.credit[at - 1] === '（' ? at - 1 : at;
   return (
     <>
-      {c.credit.slice(0, open)}
+      <Ja text={c.credit.slice(0, open)} />
       <span className="ab-url">
         {c.credit.slice(open, at)}
         <a className="srcl" href={c.url} target="_blank" rel="noopener">
@@ -34,7 +34,9 @@ function CreditLine({ c }: { c: DataCredit }) {
 function Credit({ name, children }: { name: string; children: ReactNode }) {
   return (
     <div>
-      <dt>{name}</dt>
+      <dt>
+        <Ja text={name} />
+      </dt>
       <dd>{children}</dd>
     </div>
   );
@@ -63,15 +65,15 @@ export function Credits() {
               <CreditLine c={c} />
             </p>
             <More label="使う条件と、加工">
-              <p>{`使う条件：${c.license}`}</p>
-              <p>{`ゆくえでは、${c.processed}。`}</p>
+              <P>{`使う条件：${c.license}`}</P>
+              <P>{`ゆくえでは、${c.processed}。`}</P>
             </More>
           </Credit>
         ))}
         <Credit name="お金の流れ（予算の数字）">
-          <p>財務省などが公表した資料から、人が写しています。</p>
+          <P>財務省などが公表した資料から、人が写しています。</P>
           <More label={papers.length ? `くわしく・使った資料（${papers.length}）` : 'くわしく'}>
-            <p>{fy.dataNote}</p>
+            <P>{fy.dataNote}</P>
             {papers.length > 0 && (
               <ul>
                 {papers.map(s => {
@@ -82,31 +84,35 @@ export function Credits() {
             )}
           </More>
         </Credit>
-        <Credit name="政策の動き">府省・機関などが公開している新着の発表です。動きごとに、発表元のページへのリンクを付けています。</Credit>
+        <Credit name="政策の動き">
+          <P>府省・機関などが公開している新着の発表です。動きごとに、発表元のページへのリンクを付けています。</P>
+        </Credit>
         <Credit name="受付中の補助金">
-          <p>Jグランツ（補助金の一覧）から集めています。</p>
+          <P>Jグランツ（補助金の一覧）から集めています。</P>
           <SrcLink link={{ name: 'Jグランツ', url: JGRANTS_PORTAL }} />
         </Credit>
-        <Credit name="制度の一覧">担当の府省などの公式ページです。制度ごとに、確かめたページへのリンクを付けています。</Credit>
+        <Credit name="制度の一覧">
+          <P>担当の府省などの公式ページです。制度ごとに、確かめたページへのリンクを付けています。</P>
+        </Credit>
         <Credit name="書体">
           {FONTS_SERVED ? (
             <>
-              <p>{`${FONT_CREDITS.map(f => f.name).join('・')}。どれも ${FONT_LICENSE.name} の書体で、このサイトから配っています。`}</p>
+              <P>{`${FONT_CREDITS.map(f => f.name).join('・')}。どれも ${FONT_LICENSE.name} の書体で、このサイトから配っています。`}</P>
               <More label="著作権の表示">
                 {FONT_CREDITS.map(f => (
-                  <p key={f.name}>{`${f.name}：${f.copyright}`}</p>
+                  <P key={f.name}>{`${f.name}：${f.copyright}`}</P>
                 ))}
               </More>
               <SrcLink link={FONT_LICENSE} />
             </>
           ) : (
-            '書体のファイルは配っていません。お使いの端末にある書体で表示します。'
+            <P>書体のファイルは配っていません。お使いの端末にある書体で表示します。</P>
           )}
         </Credit>
         <Credit name="文の折り返し">
-          <p>{`ことばの切れ目で行を変えるために、${PHRASE_CREDIT.name}（${PHRASE_CREDIT.license}）の日本語の表を使っています。`}</p>
+          <P>{`ことばの切れ目で行を変えるために、${PHRASE_CREDIT.name}（${PHRASE_CREDIT.license}）の日本語の表を使っています。`}</P>
           <More label="著作権の表示と、使う条件">
-            <p>{`${PHRASE_CREDIT.name}：${PHRASE_CREDIT.copyright}`}</p>
+            <P>{`${PHRASE_CREDIT.name}：${PHRASE_CREDIT.copyright}`}</P>
             <a className="srcl" href={phraseLicense} target="_blank" rel="noopener">
               使う条件の全文（英語）
               <NewTab />

@@ -38,15 +38,16 @@ export function AboutData({ index }: { index: RsIndexFile }) {
               {'出典：'}
               {isHttps(source.url) ? (
                 <a className="lnk" href={source.url} target="_blank" rel="noopener">
-                  {`${source.name}（${source.url}）`}
+                  <Ja text={`${source.name}（`} />
+                  {`${source.url}）`}
                   <NewTab />
                 </a>
               ) : (
                 source.name
               )}
-              {date ? `。元のファイルは${date}の版です。` : '。'}
-              {source.license && `利用の条件：${source.license}。`}
-              ゆくえで、事業ごと・府省ごと・主要経費ごと・法人ごとに集計し、文を切り詰めるなど、表示のために加工しています。
+              <Ja
+                text={`${date ? `。元のファイルは${date}の版です。` : '。'}${source.license ? `利用の条件：${source.license}。` : ''}ゆくえで、事業ごと・府省ごと・主要経費ごと・法人ごとに集計し、文を切り詰めるなど、表示のために加工しています。`}
+              />
             </li>
           </ul>
         </details>

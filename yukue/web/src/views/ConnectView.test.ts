@@ -63,10 +63,10 @@ describe('AIとつなぐ：道具の一覧', () => {
   it('画面には、その道具がちょうど全部、同じ順で出る（ほかの道具は出ない）', () => {
     const html = render();
     // 1行に名前（日本語の名前と道具の名前）、説明は開閉の中
-    const names = [...html.matchAll(/<summary><span class="fold-h ja">((?:(?!<\/span>).)*)<\/span><code class="cn-code">([^<]*)<\/code><\/summary><div class="fold-b"><p>([^<]*)<\/p>/g)].map(m => ({
+    const names = [...html.matchAll(/<summary><span class="fold-h ja">((?:(?!<\/span>).)*)<\/span><code class="cn-code">([^<]*)<\/code><\/summary><div class="fold-b"><p>((?:(?!<\/p>).)*)<\/p>/g)].map(m => ({
       title: textOf(m[1]!),
       name: m[2],
-      summary: m[3]
+      summary: textOf(m[3]!)
     }));
     expect(names).toEqual(serverFile.tools.map(t => ({ title: t.title, name: t.name, summary: t.summary })));
     expect(textOf(html)).toContain(`コネクターの道具${serverFile.tools.length}種類どれも読むだけです。`);
