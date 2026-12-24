@@ -1,6 +1,6 @@
 /**
  * ウォッチ：追っている案件・待ち受け（条件）・締切・追う分野と、「前回見たとき」からの変化。
- * どれも純粋な関数（「きょう」は引数で受け取る）。保存と書きかえは state/store.ts、画面は views/WatchView.tsx。
+ * どれも純粋な関数（「きょう」は引数で受け取る）。保存と書きかえは state/store.ts、画面は views/WatchView.tsx と components/watch/。
  * ことばを条件に読みかえる規則（standPhrase・readCond）、条件に合うものをさがす規則（hitsOf）、変化の数え方（changes）は、
  * デザインのファイル（design/yukue-sample/index.html）の同じ名前の関数を、実際のデータ（Jグランツ、人が整えた制度、政策の動き）に合わせて移したもの。
  */
@@ -986,7 +986,7 @@ export interface Candidate {
 }
 
 export interface WatchIndex {
-  /** 待ち受けで照合するもの（受付の終わったJグランツは、照合のときに外す） */
+  /** 待ち受けで照合するもの（締切を過ぎたもの・受付が終わった制度は、照合のときに外す） */
   candidates: readonly Candidate[];
   /**
    * 締切や、変化の行き先を引くための索引（すべての動き・Jグランツ・制度）。
@@ -1205,10 +1205,17 @@ export interface Hit {
 }
 
 /**
+ * いま動けるものか：締切を過ぎたもの・受付が終わった制度は、待ち受けに合ったものとして数えない
+ * （「次の回を待つ」で入れた待ち受けが、終わった回にすぐ合ってしまわないように）
+ */
+const isOpenNow = (c: Pick<Candidate, 'src' | 'end' | 'prog'>, today: string): boolean => !(c.end && c.end < today) && !(c.src === 'program' && c.prog?.status === 'closed');
+
+/**
  * 条件に合うもの。種類を言っていなければ、補助金・制度・Jグランツ・人が整えた制度から（法律と税は、種類を言ったときだけ）。
  * ことばは題で（ことばの組のどれも。組の中はどれか1つ）、地域はJグランツの対象地域で（「全国」か、名前を出した都道府県）、
  * 対象は制度の対象で見る（対象を書いていないもの、たとえばJグランツや動きは、対象では外さず、noAud にする）。
  * 並びは、対象が合うもの（対象を条件にしていなければ、すべて）が先、だれ向けかが書かれていないものが後。それぞれ新しい順（制度は最後）。
+ * 締切を過ぎたもの・受付が終わった制度は除く（isOpenNow）。
  */
 export function hitsOf(cond: Condition, index: WatchIndex, today: string, themeName: (t: ThemeId) => string): Hit[] {
   const kinds = new Set(cond.kind);
@@ -1219,7 +1226,7 @@ export function hitsOf(cond: Condition, index: WatchIndex, today: string, themeN
   const wantPref = prefs.filter(p => p !== '全国');
   const out: Hit[] = [];
   for (const c of index.candidates) {
-    if (c.src === 'jgrant' && c.end && c.end < today) continue;
+    if (!isOpenNow(c, today)) continue;
     if (kinds.size ? !kinds.has(c.kind) : c.src === 'update' && c.kind !== '補助金・助成金' && c.kind !== '制度') continue;
     const title = fold(c.title);
     const hitWords = words.filter(([, w]) => title.includes(w)).map(([w]) => w);
@@ -1293,10 +1300,10 @@ export interface WordGroupFact {
  * 読みきれなかった言い方の見張り。ことばの組ごとに、いまのデータの題にあるかと、その組をはずした条件（dropWords）に合うものの数。
  * 決まりの外の言い方（「中小企業ならば使える」の「中小企業ならば」、対象と並べた「農家」）は、捨てずにことばとして残す（readCond）。
  * そのことばが、ほかの条件に合うものの題に無ければ、条件は何にも合わない。下書きとチャットで、どのことばのせいか、はずせば何件かを、数で見せるのに使う。
- * seen の題は、待ち受けが照合するものすべて（受付の終わったJグランツは除く）で見る。種類・対象・地域では外さない（「いまは、どの題にも無い」と言えるように）
+ * seen の題は、待ち受けが照合するものすべて（締切を過ぎたもの・受付が終わった制度は除く）で見る。種類・対象・地域では外さない（「いまは、どの題にも無い」と言えるように）
  */
 export function wordGroupFacts(c: Condition, index: WatchIndex, today: string, themeName: (t: ThemeId) => string): WordGroupFact[] {
-  const titles = index.candidates.filter(x => !(x.src === 'jgrant' && x.end && x.end < today)).map(x => fold(x.title));
+  const titles = index.candidates.filter(x => isOpenNow(x, today)).map(x => fold(x.title));
   return wordSets(c).map(words => {
     const seen = words.some(w => titles.some(t => t.includes(fold(w))));
     const rest = dropWords(c, words);
@@ -1576,6 +1583,20 @@ export const CHANGE_LABEL: Record<ChangeKind, string> = { matter: '追ってい�
 /** ホームの行の2行目（「締切 ・ 〜」）。of がすでに種類の名前で始まっていれば（「待ち受け「〜」」）、くり返さない */
 export const changeMeta = (kind: ChangeKind, of: string): string => (of.startsWith(CHANGE_LABEL[kind]) ? of : `${CHANGE_LABEL[kind]} ・ ${of}`);
 
+/**
+ * 変化の並べ方：もう起きたことが先（新しい順）、そのあとに、これから来る締切と手順の期限（近い順）。
+ * 日付だけで新しい順にすると、いちばん遠い締切が、いちばん上に来てしまう。きょうが締切のものは、これから来るほうの、いちばん先
+ */
+export function orderChanges(changes: readonly WatchChange[], today: string): WatchChange[] {
+  const ahead = (c: WatchChange): boolean => c.kind === 'deadline' && c.date >= today;
+  const by = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
+  return [...changes].sort((a, b) => {
+    const x = ahead(a);
+    if (x !== ahead(b)) return x ? 1 : -1;
+    return x ? by(a.date, b.date) : by(b.date, a.date);
+  });
+}
+
 /** 出来事の日付が、前回見た日より後か（日の分からない出来事は、月で比べる） */
 export function isAfterDay(date: string, seenDay: string): boolean {
   return date.length === 7 ? date > seenDay.slice(0, 7) : date > seenDay;
@@ -1585,6 +1606,17 @@ export interface MatterView {
   w: WatchedMatter;
   /** データに見つからないときは null */
   m: Matter | null;
+}
+
+/**
+ * 追っている案件が、前回見たときから動いたか：新しい出来事があるか、段階が進んだか（summarizeWatch が変化として数えるのと同じ決まり）。
+ * 同じ出来事を待ち受けのほうで数えたときも、案件の行では「前回から動きました」と言う
+ */
+export function matterMoved(v: MatterView, index: Pick<WatchIndex, 'updateSeen'>, seen: string): boolean {
+  const { w, m } = v;
+  if (!m) return false;
+  const was = watchedAt(w, m);
+  return m.events.some(e => isFreshEvent(e, index, seen)) || (was >= 0 && m.cur > was);
 }
 
 export interface CondView {
@@ -1612,6 +1644,7 @@ export interface WatchSummary {
   matters: MatterView[];
   conds: CondView[];
   deadlines: DeadlineTile[];
+  /** もう起きたことが先（新しい順）、そのあとに、近づいた締切（近い順）：orderChanges */
   changes: WatchChange[];
   /** 変化が無いときにホームに出す、これからの締切と節目 */
   upcoming: UpcomingRow[];
@@ -1702,8 +1735,7 @@ export function summarizeWatch(w: WatchState, index: WatchIndex, deps: WatchDeps
     }
   }
   // 4. 前回から、動く日（締切か、締切より前に済ませる手順の期限）まで14日以内に入ったもの。
-  //    日付は動く日（「12.03 きょうが締切です」と読めるように）。新しい順に並べると、これからの締切は、ほかの変化より上に来る。
-  //    前回見たときにはまだだった手順の期限を過ぎたものは、そのこと（「…は12月4日で締め切られました」）を1件にする
+  //    日付は動く日（「12月3日（木）　きょうが締切です」と読めるように）。前回見たときにはまだだった手順の期限を過ぎたものは、そのこと（「…は12月4日で締め切られました」）を1件にする
   for (const d of deadlines) {
     if (d.left < 0) continue;
     const key = canonicalKey(index, d.key);
@@ -1724,10 +1756,7 @@ export function summarizeWatch(w: WatchState, index: WatchIndex, deps: WatchDeps
         : `締切が近づいています（あと${d.left}日）`;
     push({ key, kind: 'deadline', date: d.date, text, of: d.title, target, ...aiOf(false, d.ai && d.title) });
   }
-  const ordered = changes
-    .map((c, i) => ({ c, i }))
-    .sort((a, b) => (a.c.date < b.c.date ? 1 : a.c.date > b.c.date ? -1 : a.i - b.i))
-    .map(x => x.c);
+  const ordered = orderChanges(changes, today);
 
   // これからの締切（締切の札と同じ順）。手順の期限を過ぎて締切の前は、締切の日とそのこと（次の手順の期限がまだあれば、そのあとに）。
   // 手順の期限の前は、その期限の日と名前

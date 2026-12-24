@@ -1,37 +1,146 @@
-/*
- * ウォッチ：締切の札と、待ち受けに合った行のうち、締切より前に済ませる手順の期限（制度の Program.cutoffs）にかかわるところ。
- * ほかのウォッチの形は styles.css にある。この画面の CSS は styles.css より前に出るので、
- * styles.css の決まりより強くしたいところは .wd・.whit から書く。
- */
+/* ウォッチ（views/WatchView.tsx と components/watch/）。帯・節・行・段階の線は styles/kit.css。ここは、この画面だけの形 */
 
-/* 手順の期限の前：何がいつまでかの札（制度のカードと同じ .fd-cut）。締切の札の大きな数は、この期限まであと何日か */
-.wd .wd-step,.whit .wd-step{display:flex;min-width:0;margin-top:2px}
-.wd .wd-step .fd-cut,.whit .wd-step .fd-cut{max-width:100%}
-.wd .wd-step .fd-cut b,.whit .wd-step .fd-cut b{font-size:12.5px}
-/* 待ち受けの行は地の色が札と同じなので、札を白地に */
-.whit .wd-step .fd-cut:not(.near){background:var(--surface)}
+/* ほかの画面やボタンから、この行へ動いてきたとき（しばらくだけ。components/reveal.ts） */
+.w-hi{outline:3px solid var(--deep-line);outline-offset:6px;border-radius:4px}
+.k-row:focus,.k-sec:focus,#w-digest:focus,.k-dl>div:focus,.w-ev li:focus{outline:0}
+.k-row:focus-visible,#w-digest:focus-visible,.k-dl>div:focus-visible,.w-ev li:focus-visible{outline:3px solid var(--ink);outline-offset:6px;border-radius:2px}
+#w-digest:focus-visible{outline-color:var(--on-deep)}
+/* 前回見たときから新しく出たもの：朱の1字 */
+.w-new{margin-left:8px;color:var(--soon);font-size:16px;font-weight:700;white-space:nowrap}
 
-/* 日付・時刻・「あと何日」は、途中で折り返さない（狭い画面で「12」と「月4日」、「17」と「時」に分かれないように） */
-.wd .w-nw,.whit .w-nw{white-space:nowrap}
+/* 帯の、数を言い切れないわけ */
+.w-why .file-note{color:var(--on-deep-2);font-size:inherit;line-height:inherit}
+.w-why:not(:has(.file-note)){display:none}
+.k-date .is-moved{font-weight:700}
 
-/* 手順の期限を過ぎて締切の前：「あと何日」ではなく、ひとこと（「依頼済みの人だけ」）。受付中の札より控えめに */
-.wd.wd-cutpast .wd-left{white-space:normal;max-width:72px}
-.wd.wd-cutpast .wd-left b.wd-t{line-height:1.35;color:var(--ink-2)}
-.wd.wd-cutpast .wd-bar i{background:var(--ink-3)}
-.wd .fd-cutpast{margin-top:2px}
+/* ---------- 前回からの動き・足せる案件：行の全体が1つのボタン。高さは低めに ---------- */
+.k-row.w-mv,.k-row.w-cand{padding:18px 0 19px}
+.k-rows>.k-row.w-mv:first-child,.k-rows>.k-row.w-cand:first-child{padding-top:2px}
+.w-mv .k-date,.w-cand .k-date{margin-top:3px}
+.w-mv h3,.w-cand h3{font-size:19px;line-height:1.6}
+.w-mv .k-name{padding-right:40px}
+.k-row.w-mv .k-name{grid-column:var(--nc)/-1}
+.w-mv .k-sub,.w-cand .k-sub{margin-top:0;font-size:16px}
+.w-mv .k-go>.ic{position:absolute;right:6px;top:50%;width:16px;height:16px;margin-top:-8px;stroke-width:2.4}
+.w-cand .tog{padding-top:4px}
+.w-cand:hover .tog{text-decoration:underline;text-underline-offset:.28em}
+@media screen{.w-mv.is-rest{display:none}}
 
-/* 締切を過ぎた札：もう動けないので、帯もいちばん控えめに（受付中の札より目立たせない） */
-.wd.past .wd-bar i{background:var(--ink-3)}
+/* ---------- 締切 ---------- */
+.w-mid .fd-cut+.k-sub{margin-top:0}
+.w-mid>.srcl{margin-top:2px;font-weight:500}
+.wd.is-over .k-days{color:var(--quiet)}
 
-/*
- * 待ち受け：何にも合わない条件の、合わないわけになっていることば（下書きの数の一言の下と、待ち受けの札）。
- * 数を太く、途中で折り返さない。ボタンは、その組のことばをはずす（狭い画面と指で押す画面では44px）
- */
-.w-miss{display:grid;gap:6px;margin:0;padding:0;list-style:none}
-.w-miss li{display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px;padding:6px 6px 6px 10px;border-radius:10px;border:1px dashed var(--line-2);background:var(--surface);font-size:12px;line-height:1.6;color:var(--ink-2)}
-.w-miss li > span{flex:1 1 14em;min-width:0;overflow-wrap:anywhere}
-.w-miss b{font-size:13px;font-weight:700;color:var(--ink);white-space:nowrap;font-variant-numeric:tabular-nums}
-.w-miss .mini{flex:none;margin-left:auto;background:var(--surface)}
-@media (max-width:759.98px),(pointer:coarse){
-  .w-miss .mini{min-height:44px;padding:0 12px}
+/* ---------- 追っている案件 ---------- */
+.w-near .k-days,.w-near .w-left{color:var(--soon)}
+.w-left{font-weight:700}
+.k-when .k-date+.k-date{margin-top:0}
+.w-amt{margin-right:14px;color:var(--ink)}
+.wm>.life{grid-column:var(--nc)/-1}
+/* 左の列が高いとき（締切・残りの日数・動いたこと）も、段階の線は題のすぐ下に */
+@container main (min-width:720px){
+  .wm{grid-template-rows:auto 1fr}
+  .wm>.k-when{grid-row:1/span 2}
+}
+.wm>.k-more{margin-top:26px}
+/* 段階の線の中：進んだ日と、いちばん新しい動き（押すと、その出来事を開く） */
+.tk-b{font-size:15px;font-weight:500;text-decoration:underline;text-decoration-color:var(--rule);text-decoration-thickness:1px;text-underline-offset:.28em}
+.tk-b:hover{text-decoration-color:currentColor;text-decoration-thickness:2px}
+.tk-b .w-new{margin-left:4px}
+.tk-lt{font-weight:500}
+.tk-w{display:block;margin-top:5px;padding-top:4px;border-top:1px solid var(--rule);font-weight:700}
+.tk-x{display:block}
+/* まだ決まっていないこと：実線の下線は発表で「未定」、点線の下線は発表に書かれていない */
+.tk-q{display:flex;flex-wrap:wrap;align-items:center;gap:0 12px;margin-top:4px}
+.qchip{display:inline;color:var(--ink);text-decoration:underline;text-decoration-thickness:1.5px;text-underline-offset:.28em}
+.qchip.silent{text-decoration-style:dotted;text-decoration-thickness:2.5px}
+button.qchip:hover{text-decoration-thickness:3px}
+.tk-qa{white-space:nowrap}
+/* 開いた中身 */
+.wm .wo>li:last-child{padding-bottom:0;border-bottom:0}
+.w-ways{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 28px}
+.wm .k-dl .srcs{gap:0 24px}
+.w-ev li{display:grid;grid-template-columns:128px minmax(0,1fr);column-gap:18px}
+.w-ev time{font-weight:700}
+.w-ev .w-new{margin:0 8px 0 0}
+.w-ev .srcs{margin-top:2px}
+
+/* ほかに動いている案件 */
+.w-others>.btn{max-width:100%}
+#w-others{margin-top:26px}
+
+/* ---------- 待ち受け ---------- */
+.w-first{margin-bottom:22px}
+.w-first+.k-empty{margin-top:0}
+.w-conds{display:flex;flex-wrap:wrap;gap:0 20px;margin-top:4px;font-size:16px;line-height:1.7}
+.w-conds small{margin-right:7px;color:var(--quiet)}
+.w-limits{display:grid;gap:4px;margin-top:6px}
+.k-more>.w-limits{margin:0 0 14px}
+.ws>.k-more{margin-top:24px}
+.w-hits{border-top:1px solid var(--rule-2)}
+.w-hit{padding:14px 0 12px;border-bottom:1px solid var(--rule-2)}
+.w-hit h4{font-size:18px;line-height:1.55;word-break:keep-all}
+.w-hit .k-go:hover{text-decoration-thickness:2px}
+.w-facts .w-new{margin:0}
+.w-hit .tog{order:0}
+.w-facts{display:flex;flex-wrap:wrap;gap:0 20px;font-size:17px;line-height:1.7}
+.w-hits+.lnk{margin-top:12px}
+/* 何にも合わないわけになっていることば */
+.w-miss{margin-top:10px}
+.w-miss li{display:flex;flex-wrap:wrap;align-items:baseline;gap:0 16px;font-size:16px;line-height:1.7}
+/* 足す欄と、下書き */
+.k-text+.w-form{padding-top:20px}
+.w-draft{margin-top:26px;padding-top:22px;border-top:1px solid var(--rule)}
+.w-draft .chips{margin:14px 0 10px}
+.chip small{color:var(--quiet)}
+.w-draft-n{margin-top:6px}
+.w-ex .chips{margin-top:12px}
+.w-notify{margin-top:18px}
+
+/* ==================== 幅で変わる形 ==================== */
+/* 金額を名前の下へ置く幅（kit.css）：手順・公式のページは、だれのためかのあとに。「出ていません」は、せまい列でも1行に */
+@container main (min-width:719.99px) and (max-width:1240px){
+  .k-row .w-mid{order:3;grid-column:var(--nc)}
+  .ws .k-days.is-word{font-size:25px}
+}
+@container main (max-width:719.98px){
+  .k-row.w-mv,.k-row.w-cand{padding:14px 0 15px}
+  .k-row.w-mv h3,.k-row.w-cand h3{margin-top:2px;font-size:18px}
+  .w-mv h3{padding-right:34px}
+  .k-row.w-mv .k-sub{padding-right:34px}
+  .w-mv .k-date,.w-cand .k-date{font-size:16px}
+  .k-row.w-cand .tog{grid-column:1/-1;justify-self:start;margin-top:4px;padding:4px 0}
+  .k-row .w-mid,.k-row .up-cut{order:3;grid-column:1/-1}
+  .k-row.wm>.life{grid-column:1/-1}
+  .wm>.k-more,.ws>.k-more{margin-top:18px}
+  /* ボタンの無い行（外すだけ）は、下のあきを詰める */
+  .k-row:not(:has(.btn)) .k-act>.lnk{margin-top:0}
+  .w-ev li{display:block}
+  .w-ev time{display:block}
+  /* 縦にならべた段階の線：名前のとなりに日付、その下に、いまのことば・時期・決まっていないこと */
+  .life.is-many .tk-w{display:inline-block;margin:0 0 0 12px;padding:0;border:0}
+  .life.is-many .tk-x{display:inline;margin-left:12px}
+  .tk-b{font-size:16px}
+  /* 押せる高さは 44px のまま、行の高さは広げない（点と名前の高さをそろえる） */
+  .life.is-many .tk-b{margin-block:-10px}
+  .w-others>.btn{width:100%}
+}
+
+/* 指で押すもの：せまい画面と、指で操作する端末では、44px の高さに */
+@container main (max-width:719.98px){
+  .w-find{display:inline-flex;align-items:center;min-height:44px}
+  .tk-b,.tk-q .qchip{display:inline-flex;flex-wrap:wrap;column-gap:.3em;white-space:nowrap;align-items:center;min-height:44px}
+}
+@media (pointer:coarse){
+  .w-find{display:inline-flex;align-items:center;min-height:44px}
+  .tk-b,.tk-q .qchip{display:inline-flex;flex-wrap:wrap;column-gap:.3em;white-space:nowrap;align-items:center;min-height:44px}
+}
+
+@media (forced-colors:active){
+  .w-hi{outline-color:Highlight}
+}
+
+/* 印刷：足すためのもの（欄・候補・例）と、行のボタンは刷らない */
+@media print{
+  .w-mv .k-go>.ic,#w-moved .k-note,.w-screen,.w-form,.w-draft,.w-ex,.w-start,.k-act,.w-ways,.w-miss .lnk,.k-undo .lnk{display:none!important}
 }

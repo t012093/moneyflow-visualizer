@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { readCond } from '../lib/watch.ts';
-import { chipName, draftCapText, wordMissDropAllName, wordMissDropName, wordRelNote } from './WatchView.tsx';
+import { readCond } from './watch.ts';
+import { chipName, condParts, draftCapText, wordMissDropAllName, wordMissDropName, wordRelNote } from './standText.ts';
 
 describe('待ち受けの下書き：いまのデータで合うものの一言（draftCapText）', () => {
   it('受付中の補助金が読めていれば、これまでどおり言い切る', () => {
@@ -92,5 +92,13 @@ describe('待ち受けの下書きと札：合わないわけになっている�
     expect(wordMissDropAllName(['高齢者', '住宅'])).toBe('ことば「高齢者」と「住宅」を、どれもはずす');
     expect(wordMissDropAllName(['高齢者', '住宅'])).toContain('どれもはずす');
     expect(wordMissDropName(['高齢者'])).toContain('はずす');
+  });
+});
+
+describe('行の、条件の書き方（condParts）', () => {
+  it('欄の名前と中身を、欄ごとに1つずつ。ことばは、組ごとに分ける', () => {
+    const parts = condParts(readCond('東京都の省エネの補助金'), t => t);
+    expect(parts).toEqual(expect.arrayContaining([['種類', '補助金・助成金'], ['地域', '東京都']]));
+    expect(parts.filter(([k]) => k === 'ことば').map(([, v]) => v)).toEqual(['省エネ']);
   });
 });

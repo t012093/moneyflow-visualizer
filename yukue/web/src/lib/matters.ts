@@ -11,7 +11,7 @@
  */
 import type { Matter, UpdateItem } from '../types.ts';
 import { dayText } from './dates.ts';
-import { CABINET_PROMULGATION, matterStop, safeLinks, stepLabel, STOPPED } from './updates.ts';
+import { CABINET_PROMULGATION, matterStop, noStageText, safeLinks, stepLabel, STOPPED } from './updates.ts';
 
 /** この重要度以上の、まだ動いている案件を「いま動いている案件」として候補に出す（収集システムと同じ決まり） */
 export const TOP_IMPORTANCE = 70;
@@ -97,6 +97,19 @@ export function nextWord(m: Matter, today: string): NextWord | null {
   if (!decided) return { kind: 'step', what, note: `${PROMULGATION_UNDATED}。`, short: PROMULGATION_UNDATED_SHORT };
   const day = dayText(decided, today);
   return { kind: 'step', what, note: `${PROMULGATION_UNDATED}。${day}の閣議で、公布が決定されました。`, short: `${PROMULGATION_UNDATED_SHORT}・${day}に閣議で公布を決定` };
+}
+
+/**
+ * ウォッチの案件の行の、題の下の1文：この先のこと（nextWord を文にしたもの）。段階の無い発表は、発表の日と、段階の情報が無いこと、
+ * 審議が止まった案件は、先の段階の記録が無いことだけを言う（この先を約束しない。成立するとも、しないとも言わない）
+ */
+export function nextSentence(m: Matter, today: string): string {
+  if (!hasStages(m)) return noStageText(m, today);
+  if (matterStop(m)) return 'この先の段階の記録はありません。';
+  const nw = nextWord(m, today);
+  if (!nw) return '最後の段階まで進んでいます。';
+  if (nw.kind === 'step') return `つぎの段階は「${nw.what}」です。${nw.note}`;
+  return `つぎの節目は「${nw.what}」です。${nw.when.replace(/。$/, '')}。`;
 }
 
 /**

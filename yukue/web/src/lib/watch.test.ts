@@ -4,6 +4,8 @@ import { WATCH_PHRASES } from '../test/watchPhrases.ts';
 import type { Matter, ThemeId } from '../types.ts';
 import { statusLine } from './find.ts';
 import {
+  matterMoved,
+  orderChanges,
   baseLabel,
   buildWatchIndex,
   cleanWatch,
@@ -989,15 +991,15 @@ describe('前回見たときからの変化', () => {
   it('案件の新しい出来事、待ち受けに新しく合ったもの、締切が近づいたもの、段階が進んだものを、1件ずつ数える', () => {
     const sum = summarizeWatch(base, index, deps, TODAY);
     expect(sum.seenDay).toBe('2026-11-25');
-    // 新しい順。東京都の補助金は、2つの待ち受けに合っても1件
+    // もう起きたことを新しい順に。東京都の補助金は、2つの待ち受けに合っても1件
     expect(sum.changes.map(c => [c.kind, c.key, c.date, c.text])).toEqual([
-      // 前回（11月25日）から、締切まで14日以内に入った（12月10日の14日前は11月26日）。日付は締切の日なので、いちばん上
-      ['deadline', 'jg:shoene', '2026-12-10', '締切が近づいています（あと8日）'],
       // 法律案の出来事（11月20日の日付）は、もとの動きを前回より後（11月30日）に見つけたので、新しい出来事。
       // 待ち受けに出てきたことと同じ1つの出来事なので、1件に数える（段階が進んだことは、出来事があるので別に数えない）
       ['cond', 'up:gian:shoene', '2026-11-30', '「省エネ法の一部を改正する法律案」が出ました'],
       ['cond', 'jg:tokyo', '2026-11-28', '「【東京都】省エネ型設備の導入支援」の受付が始まりました'],
-      ['matter', 'ev:m:hosei2:1', '2026-11-28', '政府案を閣議決定']
+      ['matter', 'ev:m:hosei2:1', '2026-11-28', '政府案を閣議決定'],
+      // 前回（11月25日）から、締切まで14日以内に入った（12月10日の14日前は11月26日）。これから来る日なので、もう起きたことのあと
+      ['deadline', 'jg:shoene', '2026-12-10', '締切が近づいています（あと8日）']
     ]);
     expect(sum.changes.find(c => c.key === 'jg:tokyo')?.target).toBe('ws-' + base.conds[0]!.id);
     expect(sum.changes.find(c => c.key === 'ev:m:hosei2:1')?.target).toBe('wm-m:hosei2');
@@ -1141,9 +1143,9 @@ describe('前回見たときからの変化', () => {
       // 締切：題がAIのもの
       const dl = summarizeWatch({ ...empty, deadlines: [{ key: 'up:' + AI, title: '', date: '2026-12-11' }, { key: 'up:pc:human', title: '', date: '2026-12-12' }] }, ix, dps, TODAY);
       expect(flag(dl.changes)).toEqual([
-        ['締切が近づいています（あと10日）', '人の題：省令の改正案への意見募集', null],
-        // 1行目はサイトの文。札は2行目の題のあと
-        ['締切が近づいています（あと9日）', T, { second: T }]
+        // 近い順。1行目はサイトの文。札は2行目の題のあと
+        ['締切が近づいています（あと9日）', T, { second: T }],
+        ['締切が近づいています（あと10日）', '人の題：省令の改正案への意見募集', null]
       ]);
       // これから：締切の行と、案件の次の節目
       const now = '2026-12-02T03:00:00.000Z';
@@ -1682,5 +1684,30 @@ describe('審議が止まった案件の説明（ウォッチのカードの「�
     expect(stoppedNote({ origin: bill, events: [ev('2026-10-09', '提出'), ev('2026-10-20', '衆議院で撤回')] }, '2026-12-09')).toBe('この案件は「撤回」となり、この先の段階には進みません');
     expect(stoppedNote({ origin: bill, stop: '廃案', events: [] }, '2026-12-09')).toBe('この案件は「廃案」となり、この先の段階には進みません');
     expect(stoppedNote({ origin: bill, events: [ev('2026-10-09', '提出')] }, '2026-12-09')).toBeNull();
+  });
+});
+
+describe('ウォッチの行のための決まり', () => {
+  it('変化の並び：もう起きたことを新しい順に、そのあとに、これから来る締切を近い順に（過ぎた締切は、起きたことの側）', () => {
+    const c = (kind: 'matter' | 'cond' | 'deadline', date: string) => ({ kind, date, key: `${kind}${date}`, text: '', of: '', target: '' });
+    const list = [c('deadline', '2026-12-20'), c('matter', '2026-11-28'), c('deadline', '2026-12-02'), c('deadline', '2026-12-01'), c('cond', '2026-11-30')];
+    expect(orderChanges(list, TODAY).map(x => x.date)).toEqual(['2026-12-01', '2026-11-30', '2026-11-28', '2026-12-02', '2026-12-20']);
+    expect(list[0]!.date).toBe('2026-12-20');
+  });
+
+  it('いま合うもの：受付が終わった制度は、締切の日が先でも数えない', () => {
+    const at = (status: 'open' | 'closed') =>
+      buildWatchIndex({ updates: [], updatesAt: '', jgrants: [], jgrantsAt: '', programs: [program({ id: 'e', name: '省エネ設備の更新補助', kind: '補助金', status, deadline: '2026-12-31' })] });
+    expect(hitsOf(readCond('省エネの補助金'), at('open'), TODAY, themeName).map(h => h.c.id)).toEqual(['e']);
+    expect(hitsOf(readCond('省エネの補助金'), at('closed'), TODAY, themeName)).toEqual([]);
+  });
+
+  it('前回から動いた案件：新しい出来事があるか、段階が進んだとき。中身が無ければ言わない', () => {
+    const m = matter({ id: 'm:x', cur: 1, events: [{ date: '2026-11-20', at: 1, text: '決定' }] });
+    const w = { id: 'm:x', cur: 1, title: '', step: m.steps[1] };
+    expect(matterMoved({ w, m }, index, SEEN)).toBe(false);
+    expect(matterMoved({ w: { ...w, cur: 0, step: m.steps[0] }, m }, index, SEEN)).toBe(true);
+    expect(matterMoved({ w, m: { ...m, events: [...m.events, { date: '2026-11-28', at: 1, text: '公表' }] } }, index, SEEN)).toBe(true);
+    expect(matterMoved({ w, m: null }, index, SEEN)).toBe(false);
   });
 });
