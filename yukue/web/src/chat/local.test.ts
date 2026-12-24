@@ -256,6 +256,12 @@ describe('かんたん応答（手元の規則で答える）', () => {
     const laws = ask('最近、成立した法律は？');
     expect(laws.text).toBe('最近、成立・公布された法律です。\n・11月20日（金） B型肝炎の給付金、請求できる期限を延ばす改正法が公布（法律・公布）');
     expect(laws.action?.run).toEqual({ kind: 'updates', type: 'law', theme: 'all' });
+    // 成立した税の法律（type が tax）も、法律として並べる。そのときは、並べたものがすべて入る一覧を開く
+    const vat = update({ id: 'curated:vat', date: '2026-11-22', type: 'tax', theme: 'whole', title: '飲食料品の消費税率を1%に下げる法律が成立', stage: { steps: ['要望', '与党大綱', '閣議決定', '国会審議', '成立', '施行'], index: 4, label: '成立' } });
+    const model = makeModel({ updates: { generatedAt: '2026-11-24T09:00:00.000Z', items: [...updates, vat] }, briefing });
+    const both = localAnswer('最近、成立した法律は？', { ...setup().ctx(), model });
+    expect(both.text.split('\n').slice(1)).toEqual(['・11月22日（日） 飲食料品の消費税率を1%に下げる法律が成立（税・成立）', '・11月20日（金） B型肝炎の給付金、請求できる期限を延ばす改正法が公布（法律・公布）']);
+    expect(both.action?.run).toEqual({ kind: 'updates', type: 'all', theme: 'all' });
     const social = ask('社会保障に関係する最近の動きは？');
     expect(social.text).toBe(
       '社会保障に関係する動きです。\n・11月21日（土） 年金の検討会を開催（発表）\n・11月20日（金） B型肝炎の給付金、請求できる期限を延ばす改正法が公布（法律・公布）'

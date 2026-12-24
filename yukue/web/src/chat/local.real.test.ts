@@ -474,6 +474,13 @@ describe('かんたん応答：規則の知らない話題のことば（実際�
     return { ...b, sources: links.map(l => ({ ...l, name: links.some(o => o.name === l.name && at(o.url) !== at(l.url)) ? `${l.name}（${at(l.url) + 1}件目）` : l.name })) };
   };
 
+  /** 成立した税の法律も並べた答えは、あとの回で、並べたものがすべて入る一覧（種類を絞らない）を開くことにした */
+  const lawsNow = (b: ChatReply): ChatReply => {
+    const run = b.action?.run;
+    if (!b.action || run?.kind !== 'updates' || run.type !== 'law' || !b.text.includes('（税・')) return b;
+    return { ...b, action: { ...b.action, run: { ...run, type: 'all' } } };
+  };
+
   it('さがすボタンを先に出さないときの答えは、前の回（c473105）の答えと、いまのデータで同じ（立場の答えは、あとの回で直した言い方と一覧。ボタンは同じ。申請で気をつけることの答えのそろえるもの・下書きは、申請の準備の段階にそろえたもの。お金の流れのボタンは、開くページの名前を言うもの）', () => {
     const differ: string[] = [];
     for (const q of all) {
@@ -482,7 +489,7 @@ describe('かんたん応答：規則の知らない話題のことば（実際�
       const b = before(q);
       const ok = /^[^\n]+が使えそうな制度は\d+件です/.test(b.text)
         ? /^[^\n]+が対象の制度は\d+件です/.test(a.text) && same({ text: '', action: a.action, actions: a.actions }, { text: '', action: b.action, actions: b.actions })
-        : same(a, pageNow(applyNow(b)));
+        : same(a, lawsNow(pageNow(applyNow(b))));
       if (!ok) differ.push(`${q} → ${a.text.split('\n')[0]}（前の回：${b.text.split('\n')[0]}）`);
     }
     expect(differ).toEqual([]);

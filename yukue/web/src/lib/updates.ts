@@ -568,11 +568,14 @@ export const eventAi = (e: Pick<MatterEvent, 'text' | 'updateId'>, upById: Reado
   return !!u && (e.text === u.title ? aiTitle(u) : aiWritten(u));
 };
 
-/** 成立・公布・施行まで進んだ法律か */
+/**
+ * 成立・公布・施行まで進んだ法律か。税の動き（type が tax）も、段階に「成立」があり、そこまで進んでいれば、法律
+ * （「飲食料品の消費税率を1%に下げる法律が成立」）
+ */
 export function isPassedLaw(u: UpdateItem): boolean {
-  if (u.type !== 'law' || !u.stage) return false;
+  if ((u.type !== 'law' && u.type !== 'tax') || !u.stage) return false;
   const passed = u.stage.steps.indexOf('成立');
-  return u.stage.index >= (passed >= 0 ? passed : 3);
+  return passed >= 0 ? u.stage.index >= passed : u.type === 'law' && u.stage.index >= 3;
 }
 
 /**

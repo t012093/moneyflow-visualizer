@@ -798,6 +798,8 @@ function ansUpdates(theme: ThemeId | undefined, lawsOnly: boolean, ctx: ChatCont
   const { model } = ctx;
   const list = model.visibleUpdates.filter(u => (!theme || u.theme === theme) && (!lawsOnly || isPassedLaw(u))).slice(0, 4);
   if (!list.length) return { text: NOT_IN_DATA };
+  // 並べた動きが、開いた一覧にすべてあるように：成立した税の法律（type が tax）も並ぶときは、種類を絞らない
+  const type = lawsOnly && list.every(u => u.type === 'law') ? 'law' : 'all';
   const head = lawsOnly ? '最近、成立・公布された法律です。' : `${theme ? model.themeName(theme) + 'に関係する' : '最近の'}動きです。`;
   return {
     text: `${head}\n${list
@@ -806,7 +808,7 @@ function ansUpdates(theme: ThemeId | undefined, lawsOnly: boolean, ctx: ChatCont
         return `・${dayText(u.date, ctx.today)} ${aiMark(aiTitle(u))}${u.title}（${typeInfo(u.type).n}${s ? '・' + s : ''}）`;
       })
       .join('\n')}`,
-    action: { label: '政策の動きを表示', run: { kind: 'updates', type: lawsOnly ? 'law' : 'all', theme: theme ?? 'all' } },
+    action: { label: '政策の動きを表示', run: { kind: 'updates', type, theme: theme ?? 'all' } },
     source: 'それぞれの一次情報は、一覧の各項目から開けます。'
   };
 }
