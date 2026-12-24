@@ -431,8 +431,11 @@ async function runOne(browser, c, size, scheme, where) {
   const text = sel => page.locator(sel).first().innerText();
   const count = sel => page.locator(sel).count();
   const hash = () => page.evaluate(() => decodeURIComponent(location.hash));
-  /** ホームの聞く欄の下の1行（だれが答えるか）。ホームを開いていなければ null */
-  const homeSays = () => page.evaluate(() => document.getElementById('homeAskNote')?.textContent.trim() ?? null);
+  /** ホームの聞く欄の下の1行（だれが答えるか）。ほかの画面にいたら、ホームへ行って読む */
+  const homeSays = async () => {
+    if (!(await count('section.view[data-view="home"]'))) await go('home');
+    return page.evaluate(() => document.getElementById('homeAskNote')?.textContent.trim() ?? null);
+  };
   const go = async view => {
     await page.evaluate(v => {
       window.location.hash = v;
@@ -706,7 +709,7 @@ async function runOne(browser, c, size, scheme, where) {
         await page.keyboard.press('Escape');
         await page.waitForSelector('#shell:not(.dock-open)');
         const back = await dlg();
-        check(where, 'Esc で閉じ、開いたボタン（下のタブの「AIに聞く」）へフォーカスを戻す。うしろにまた触れる', back.inTab && back.at.includes('AIに聞く') && back.inert.every(x => !x) && back.role === null, back);
+        check(where, 'Esc で閉じ、開いたボタン（下のタブの「AIに聞く」）へフォーカスを戻す。うしろにまた触れる', back.inTab && back.at.includes('AIに聞く') && back.inert.every(x => !x) && back.role === 'complementary', back);
         await openDock();
       } else {
         check(where, '横に並べて開いた「AIに聞く」は窓にしない（うしろの画面にも触れる）', d.role === 'complementary' && d.modal === null && d.inert.every(x => !x), d);
@@ -893,6 +896,8 @@ async function runOne(browser, c, size, scheme, where) {
         /^受付終了|^締切を過ぎました/.exec(when)?.[0] ?? (rules.isCutPastP(p) ? '依頼済みの人だけ' : p.status === 'soon' ? 'これから' : p.status === 'always' ? '通年' : '受付中');
       /** 「制度をさがす」の一覧の制度の行（対象外の見込みを除く。「ほかN件を見る」は開いてから）：名前・段階・状態のことば・残りの日数・締切の日 */
       const cards = async () => {
+        // 狭い画面では「AIに聞く」が本文にかぶさって、うしろは押せない。閉じてから読む
+        if (overlay) await closeDock();
         await openAllRows(page);
         return (await readRows(page))
           .filter(r => r.group !== 'no')
@@ -976,6 +981,7 @@ async function runOne(browser, c, size, scheme, where) {
         const calls = jgCalls;
         const jgLine = jgL;
         check(where, 'かんたん応答：受付中の補助金（Jグランツ）は、数と、その一覧を開くボタン', calls.acts.includes('受付中の補助金を表示'), calls.acts);
+        await openDock();
         await lastMsg().locator('.ch-acts .act', { hasText: '受付中の補助金を表示' }).click().catch(() => undefined);
         await modeOn('受付中の補助金');
         const jg = await jgCount();
@@ -1930,10 +1936,10 @@ async function runOne(browser, c, size, scheme, where) {
       const BIG = /\/data\/rs\/index\.json(\?|$)/;
       const held = [];
       await page.route(BIG, r => void held.push(r));
-      // 読み込んだ事業の一覧は、ページが覚えている。読み直して、まだ読んでいないところから
-      await page.reload();
-      await page.waitForSelector('section.view');
+      // 読み込んだ事業の一覧は、ページが覚えている。それを使わない画面（ホーム）で読み直して、まだ読んでいないところから
       await go('home');
+      await page.reload();
+      await page.waitForSelector('section.view[data-view="home"]');
       await openDock();
       await page.waitForSelector('.dock .ch-state', { timeout: 10000 }).catch(() => undefined);
       const n = await count('.dock .msg.ai');
