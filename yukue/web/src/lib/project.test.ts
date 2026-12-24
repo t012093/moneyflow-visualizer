@@ -4,6 +4,7 @@ import {
   EXCEED_TOLERANCE,
   RATE_LIMIT,
   accountSplit,
+  allUnlisted,
   budgetFigure,
   colorByKey,
   directTotal,
@@ -578,5 +579,21 @@ describe('支出先の残りの記載をさがす、公式の「シート検索�
     expect(sheetSearchUrl('')).toBeNull();
     expect(sheetSearchUrl(null)).toBeNull();
     expect(sheetSearchUrl(undefined)).toBeNull();
+  });
+});
+
+describe('どの行も上位に入っていないとき、わけを1回だけ言う', () => {
+  const listed = (n: number, id = '000001') => project([], Array.from({ length: n }, (_, i) => payee('社' + i, 10)), id);
+  const item = (p: RsProject | null) => ({ project: p, rows: [], amount: null });
+
+  it('2つ以上の事業が、同じ件数の一覧に入っていなければ、その件数', () => {
+    expect(allUnlisted([item(listed(10)), item(listed(10, '000002'))], 100)).toBe(10);
+  });
+
+  it('1つだけ・件数がちがう・載っている行がある・読めない事業があるときは、行ごとに言う', () => {
+    expect(allUnlisted([item(listed(10))], 100)).toBeNull();
+    expect(allUnlisted([item(listed(10)), item(listed(9, '000002'))], 100)).toBeNull();
+    expect(allUnlisted([item(listed(10)), { project: listed(10, '000002'), rows: [payee('社0', 10)], amount: 10 }], 100)).toBeNull();
+    expect(allUnlisted([item(listed(10)), item(null)], 100)).toBeNull();
   });
 });
