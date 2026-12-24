@@ -255,7 +255,7 @@ export function NeedsStep(s: StepProps) {
 /* ---------- 提出する ---------- */
 
 /** 文のあとに続けるリンクの前のすき間（行の終わりでは、無くなる） */
-export const Gap = () => <span className="ap-gap"> </span>;
+const Gap = () => <span className="ap-gap"> </span>;
 
 /** だれが書いて、だれが出すか */
 export function Law({ children }: { children?: string }) {

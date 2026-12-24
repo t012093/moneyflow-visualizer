@@ -13,9 +13,9 @@ import type { Program, ProgramApply } from '../../types.ts';
 import { claimStale, STALE_LINE, type StaleArea } from '../Unsaved.tsx';
 
 /** ボタンのあとの知らせ。stale は、ほかのタブで記録が変わっていて書かなかった（n はその操作の番号。次に何かを書いたら消す） */
-export type Note = { pid: string; text: string; kind: 'info' | 'ai' | 'fallback' | 'stale'; n?: number };
+type Note = { pid: string; text: string; kind: 'info' | 'ai' | 'fallback' | 'stale'; n?: number };
 /** 書けなかった下書き（答えを待つあいだに、ほかのタブで記録が変わった）。捨てずに画面に残す */
-export type Kept = { pid: string; parts: Record<string, string>; text: string; kind: 'ai' | 'fallback' | 'info'; note: string | null };
+type Kept = { pid: string; parts: Record<string, string>; text: string; kind: 'ai' | 'fallback' | 'info'; note: string | null };
 /** 下書きを置きかえる前に、もう一度押してもらうボタン（'kept' は、残した下書きを入れる） */
 type Arm = '' | 'local' | 'ai' | 'kept';
 

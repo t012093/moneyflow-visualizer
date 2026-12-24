@@ -21,7 +21,7 @@ export const STEP_HEADS = ['対象を確かめる', '書類をそろえる', '�
 type Dated = Pick<Program, 'status' | 'statusText' | 'deadline' | 'cutoffs' | 'short' | 'amt'>;
 
 /** 帯の答え：残りの日数（大きな数で出す）か、1文 */
-export type ApplyAnswer = { left: number } | { text: string };
+type ApplyAnswer = { left: number } | { text: string };
 
 /**
  * 帯の答え。提出した・受付が終わった・締切まであと何日・締切が無い、の順に見る。
@@ -128,7 +128,7 @@ export function otherText(prep: Pick<Prep, 'form' | 'other'>, pf: Pick<Profile, 
 /* ---------- 始めた申請 ---------- */
 
 /** 帯のメニューに並べる数 */
-export const MENU_MAX = 4;
+const MENU_MAX = 4;
 
 /** 始めた申請（申請の準備ができる制度だけ）を、締切の近い順に。締切の無いもの、受付が終わったもの、提出したものは、その順であと */
 export function startedPrograms<P extends Pick<Program, 'id' | 'apply' | 'status' | 'deadline'>>(programs: readonly P[], apps: AppRecords, today: string): P[] {
