@@ -74,8 +74,10 @@ describe('申請の準備の中身（prepOf）', () => {
     expect(names(x.needs)).toEqual(['GビズIDプライムのアカウント', '納税証明書（「その1」か「その2」）', '運転免許証・運転経歴証明書か住民票', '直近の確定申告書の控えと、青色申告決算書か収支内訳書']);
     expect(names(x.some)).toEqual(['賃金状況報告シート（補助率3分の2を受ける場合だけ）']);
     expect(names(x.other)).toEqual(['履歴事項全部証明書（法人）', '直近の貸借対照表と損益計算書（法人）']);
-    // NPO法人に向けた文は出さない
-    expect(x.checks.length).toBe(3);
+    // 買うもの（ソフトウェアやクラウドか）・登録されたツールか・期限・GビズID。NPO法人に向けた文は出さない
+    expect(x.checks.length).toBe(4);
+    expect(x.checks[0]?.name).toContain('レジやパソコンなどの機器は、この通常枠の対象の費用に入っていません');
+    expect(x.checks.some(c => c.name.includes('NPO法人'))).toBe(false);
     expect(x.checks.every(c => c.key === checkKey(c.name))).toBe(true);
     expect(x.next).toMatchObject({ at: 'check' });
   });
@@ -93,7 +95,7 @@ describe('申請の準備の中身（prepOf）', () => {
     const checks = Object.fromEntries(all.checks.map(c => [c.key, true]));
     expect(prepOf(p, sole, rec({ checks: { [all.checks[0]!.key]: true } }), TODAY).next).toEqual({ at: 'check', item: { ...all.checks[1]!, on: false } });
     const papers = prepOf(p, sole, rec({ checks: { ...checks, gbiz: true, honnin: true } }), TODAY);
-    expect(papers.checked).toBe(3);
+    expect(papers.checked).toBe(4);
     expect(papers.ready).toBe(2);
     expect(papers.next).toMatchObject({ at: 'need', item: { key: 'nouzei' } });
     expect(prepNextText(papers.next)).toBe('次の書類は、納税証明書です。');

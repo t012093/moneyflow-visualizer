@@ -73,7 +73,7 @@
       }
     ],
     "confirm": [
-      "すでに児童手当を受け取っているか（受け取っていなければ、市区町村への申請が必要です）"
+      "まだ申請していない子どもの分があるか（いま受け取っている人も、子どもが生まれたときや、ほかの市区町村から転入したときは、申請が必要です）"
     ],
     "sources": [
       {
@@ -89,7 +89,7 @@
         "url": "https://www.cfa.go.jp/assets/contents/node/basic_page/field_ref_resources/6a83b8eb-4e0e-4754-b96d-c83e66a6ac81/e935b433/20240809_policies_kokoseido_jidouteate_mottoouen_04.pdf"
       }
     ],
-    "checkedAt": "2026-12-02",
+    "checkedAt": "2026-12-24",
     "home": {
       "g": "life",
       "o": 1
@@ -2173,6 +2173,7 @@
       }
     ],
     "confirm": [
+      "買いたいものが、ソフトウェアやクラウドか（レジやパソコンなどの機器は、この通常枠の対象の費用に入っていません。機器は、インボイス枠で、ソフトウェアといっしょに申請するときに対象になります）",
       "導入したいソフトウェアが、事務局に登録されたITツールか（ITツール検索で確かめられます）",
       "2027年1月7日17時までに交付申請を出せるか",
       "GビズIDプライムを取っているか（取得には時間がかかります）",
@@ -2189,6 +2190,10 @@
         "url": "https://it-shien.smrj.go.jp/pdf/it2026_kaitei_koubo_tsujyo.pdf"
       },
       {
+        "name": "デジタル化・AI導入補助金2026 インボイス枠（インボイス対応類型）（事務局）",
+        "url": "https://it-shien.smrj.go.jp/applicant/subsidy/digitalbase/"
+      },
+      {
         "name": "デジタル化・AI導入補助金2026 事業スケジュール（事務局）",
         "url": "https://it-shien.smrj.go.jp/schedule/"
       },
@@ -2197,7 +2202,7 @@
         "url": "https://it-shien.smrj.go.jp/news/40319"
       }
     ],
-    "checkedAt": "2026-12-17",
+    "checkedAt": "2026-12-24",
     "home": {
       "g": "biz",
       "o": 1
