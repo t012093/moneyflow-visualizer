@@ -304,6 +304,13 @@ export interface Program {
   sources?: SourceLink[];
   /** 公式ページで中身を確かめた日（YYYY-MM-DD） */
   checkedAt?: string;
+  /** ホームの「使える制度をさがす」に出すとき：どの組か（g）と、組の中の順（o。小さいほど先）。組は web/src/lib/homePrograms.ts */
+  home?: ProgramHome;
+}
+
+export interface ProgramHome {
+  g: 'life' | 'work' | 'biz';
+  o: number;
 }
 
 /**

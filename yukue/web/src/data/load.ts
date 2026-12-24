@@ -28,6 +28,7 @@ import type {
   Program,
   ProgramApply,
   ProgramCutoff,
+  ProgramHome,
   ProgramRule,
   ProgramShort,
   RunReport,
@@ -598,8 +599,15 @@ function cleanProgram(v: unknown): Program | null {
     cutoffs,
     // もとにした公式ページ。https のリンクだけを残す
     sources: Array.isArray(v.sources) ? cleanLinks(v.sources).filter(l => isHttpsUrl(l.url)) : undefined,
-    checkedAt: isStr(v.checkedAt) && YMD.test(v.checkedAt) ? v.checkedAt : undefined
+    checkedAt: isStr(v.checkedAt) && YMD.test(v.checkedAt) ? v.checkedAt : undefined,
+    home: cleanProgramHome(v.home)
   };
+}
+
+/** ホームに出す組と順。読めないものは、ホームに出さないだけ（制度そのものは残す） */
+function cleanProgramHome(v: unknown): ProgramHome | undefined {
+  if (!isObj(v) || !isNum(v.o)) return undefined;
+  return v.g === 'life' || v.g === 'work' || v.g === 'biz' ? { g: v.g, o: v.o } : undefined;
 }
 
 export function cleanPrograms(v: unknown): Program[] | null {

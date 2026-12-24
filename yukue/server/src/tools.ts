@@ -729,14 +729,13 @@ const showFlow = tool({
   label: 'お金の流れを調べています',
   description:
     '国の一般会計予算のお金の流れ（財源 → 使いみち）を返し、画面に図を表示します。id を省くと全体（財源と使いみちの一覧、総額に占める割合、人口1人あたり（総人口で割った値））。' +
-    '使いみちの id（social・debt・local・defense・infra・edu・industry・other）を指定すると、その内訳。内訳や財源の id でも、その項目をえらんだ図になります。' +
+    '使いみちの id（social・debt・local・defense・infra・edu・industry・other）を指定すると、その内訳。内訳や財源の id なら、その項目のページになります。' +
     '「予算の全体像」「何にいくら使っているか」「〇〇の内訳を見せて」と聞かれたら使います。金額の単位は兆円。いまは令和8年度の当初予算だけです。' +
     '前年度からの増減は change・changeFromPreviousYear（前年度の当初予算とくらべた、資料の正確な金額の差）を使い、推移（trend。兆円に丸めた値）の差から言わないでください。',
   input: z.object({
-    id: idArg().optional().describe('使いみち・内訳・財源の id。省くと全体'),
-    drill: z.boolean().optional().describe('使いみちの内訳まで開くか（既定 true）')
+    id: idArg().optional().describe('使いみち・内訳・財源の id。省くと全体')
   }),
-  handler: ({ id, drill }, { data }) => {
+  handler: ({ id }, { data }) => {
     const b = data.budget();
     if (!b) return { ...unavailable('予算'), sources: [] };
     const base = budgetBase(b);
@@ -768,7 +767,7 @@ const showFlow = tool({
       ...result,
       screen: {
         label: `お金の流れ › ${e.kind === 'drill' ? e.parent.name + ' › ' : ''}${e.name} を表示`,
-        action: { kind: 'flow', id: e.id, drill: e.kind === 'drill' ? true : groupId ? drill !== false : false }
+        action: { kind: 'flow', id: e.id, drill: groupId !== null }
       }
     };
   }

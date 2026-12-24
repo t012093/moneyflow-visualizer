@@ -346,7 +346,7 @@ export interface YearBar {
   rate: number | null;
   /** シートの数字が合わない年度（執行率100%超。rateOver） */
   doubt: boolean;
-  /** 使ったお金が目盛りをこえるので、いちばん上で止めている（合わない年度だけに起こる。目盛りは、ほかの年度の数で決めるため） */
+  /** 使ったお金が目盛りをこえるので、右はしで止めている（合わない年度だけに起こる。目盛りは、ほかの年度の数で決めるため） */
   capped: boolean;
   /** 横棒の長さ（％、全年度に共通の目盛り） */
   availPct: number;
@@ -356,7 +356,7 @@ export interface YearBar {
 /**
  * 年度ごとの「使えたお金」と「使ったお金」を、1つの目盛りの横棒にする。古い順。数の無い年度は除く。
  * シートの数字が合わない年度（doubt）の使ったお金は、目盛りを決めない（まちがっているかもしれない1つの数のために、ほかの年度の横棒が見えなくならないように）。
- * その横棒は、目盛りをこえるときはいちばん上で止める（capped。画面では、合わない年度の印を付けて描き、止めた年度があるときだけ凡例にそう書く）。ほかに数がなければ、その数で目盛りを決める
+ * その横棒は、目盛りをこえるときは右はしで止める（capped。画面では、合わない年度の印を付けて描き、止めた年度があるときだけ凡例にそう書く）。ほかに数がなければ、その数で目盛りを決める
  */
 export function yearBars(rows: readonly YearRow[]): { bars: YearBar[]; max: number } {
   const live = rows.filter(r => (r.available ?? 0) > 0 || r.spent != null);
@@ -436,6 +436,17 @@ export function paidShow(item: Pick<PayeeProject, 'project' | 'rows' | 'amount'>
   if (!p) return 'missing';
   if (item.rows.length) return item.amount != null && item.amount > 0 ? 'amount' : 'no-amount';
   return corpTotal > 0 && p.payees.some(x => x.amount > 0) ? 'unlisted' : 'unlisted-no-amount';
+}
+
+/**
+ * 支払った事業が2つ以上あって、どの行も「支出額の大きい上位に入っていない」（unlisted）で、上位の件数も同じなら、その件数。
+ * 同じわけを行ごとにくり返さず、一覧の上で1回だけ言うため。1つでもちがう行があれば null（行ごとに書く）
+ */
+export function allUnlisted(items: readonly Pick<PayeeProject, 'project' | 'rows' | 'amount'>[], corpTotal: number): number | null {
+  if (items.length < 2 || !items.every(it => paidShow(it, corpTotal) === 'unlisted')) return null;
+  const listed = new Set(items.map(it => it.project?.payees.length ?? 0));
+  const [n] = listed;
+  return listed.size === 1 && n ? n : null;
 }
 
 /**

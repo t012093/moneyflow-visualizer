@@ -56,6 +56,12 @@ describe('文節の切れ目（phrases）', () => {
     expect(phrases('この設定でくらべた、27の制度', true)).toEqual(['この', '設定で', 'くらべた、', '27の', '制度']);
   });
 
+  it('折り返さない空き（ことばと数のあいだ）の前後では、切らない', () => {
+    const text = '新着の配信\u00a013・データの窓口\u00a02・ファイルの取り込み\u00a01';
+    for (const title of [false, true]) for (const p of phrases(text, title)) expect(p, cut(text, title)).not.toMatch(/^\u00a0|\u00a0$/);
+    for (const title of [false, true]) expect(phrases(text, title).some(p => p.includes('窓口\u00a02')), cut(text, title)).toBe(true);
+  });
+
   it('題（title）は、漢字の長い並びを、ことばの切れ目でも切れるようにする', () => {
     const t = '令和7年度補正脱炭素社会構築設備導入支援事業費補助金の公募';
     expect(phrases(t, true).length).toBeGreaterThan(phrases(t).length);

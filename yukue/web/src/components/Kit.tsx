@@ -57,14 +57,29 @@ export function P({ children, ...rest }: HTMLAttributes<HTMLParagraphElement>) {
   return <p {...rest}>{phrased(children)}</p>;
 }
 
-/** 大きな数（Outfit）と、離さない前後のことば：「あと」8「日。」。数は3けたごとに「,」を入れる */
-export function Num({ n, before, after }: { n: number | string; before?: string; after?: string }) {
+/**
+ * 大きな数（Outfit）と、離さない前後のことば：「あと」8「日。」。数は3けたごとに「,」を入れる。
+ * あとのことばが長いとき（「27の制度とくらべます。」）は、数につづく文節（「の」）だけを離さず、そのあとは文節の切れ目で折る
+ */
+export function Num({ n, before, after = '' }: { n: number | string; before?: string; after?: string }) {
+  const shown = typeof n === 'number' ? n.toLocaleString('ja-JP') : n;
+  const first = after && (phrases(shown + after)[0] ?? '').slice(shown.length);
+  const held = first || after;
+  const rest = after.slice(held.length);
   return (
-    <span className="nb">
-      {before}
-      <span className="n">{typeof n === 'number' ? n.toLocaleString('ja-JP') : n}</span>
-      {after}
-    </span>
+    <>
+      <span className="nb">
+        {before}
+        <span className="n">{shown}</span>
+        {held}
+      </span>
+      {rest && (
+        <>
+          <wbr />
+          <Ja text={rest} />
+        </>
+      )}
+    </>
   );
 }
 
@@ -134,15 +149,23 @@ const LOCAL_EDGE = 40;
 export function Local({ items, label, className }: { items: readonly LocalItem[]; label: string; className?: string }) {
   const row = useRef<HTMLUListElement>(null);
   const on = items.findIndex(x => x.on);
-  // 横に流れる幅で、いまえらんでいるものが列の外に隠れないようにする（列の中だけを動かす）
+  // 横に流れる幅で、いまえらんでいるものが列の外に隠れないようにする（列の中だけを動かす）。
+  // 件数や書体があとから届いて、項目の幅が変わったときも
   useLayoutEffect(() => {
     const ul = row.current;
     const li = ul?.children[on];
-    if (!ul || !li || ul.scrollWidth <= ul.clientWidth) return;
-    const [b, r] = [li.getBoundingClientRect(), ul.getBoundingClientRect()];
-    const by = b.right > r.right - LOCAL_EDGE ? b.right - r.right + LOCAL_EDGE : b.left < r.left + LOCAL_EDGE ? b.left - r.left - LOCAL_EDGE : 0;
-    if (by) ul.scrollTo({ left: ul.scrollLeft + by, behavior: 'instant' });
-  }, [on]);
+    if (!ul || !li) return;
+    const show = (): void => {
+      if (ul.scrollWidth <= ul.clientWidth) return;
+      const [b, r] = [li.getBoundingClientRect(), ul.getBoundingClientRect()];
+      const by = b.right > r.right - LOCAL_EDGE ? b.right - r.right + LOCAL_EDGE : b.left < r.left + LOCAL_EDGE ? b.left - r.left - LOCAL_EDGE : 0;
+      if (by) ul.scrollTo({ left: ul.scrollLeft + by, behavior: 'instant' });
+    };
+    show();
+    const sizes = new ResizeObserver(show);
+    for (const el of [ul, ...ul.children]) sizes.observe(el);
+    return () => sizes.disconnect();
+  }, [on, items.length]);
   const inner = (x: LocalItem): ReactNode => (
     <>
       {x.short ? (
@@ -363,9 +386,10 @@ interface RowProps extends Omit<HTMLAttributes<HTMLLIElement>, 'id'> {
   id?: string | undefined;
   /** いつまで（When）。渡さなければ、列ごと無い（null は、列だけ空ける） */
   when?: ReactNode;
-  /** 名前（h3 の中身）。nameId は h3 の id で、行の読み上げの名前になる */
+  /** 名前（見出しの中身）。nameId は見出しの id で、行の読み上げの名前になる。level は見出しの段（小見出し h3 の下の行は 4） */
   name: ReactNode;
   nameId?: string;
+  level?: 3 | 4;
   /** だれのため・どんなものか */
   sub?: ReactNode;
   /** 金額。公表されていないときは、noAmount にその言い方（「上限額は公募要領で」） */
@@ -387,17 +411,18 @@ interface RowProps extends Omit<HTMLAttributes<HTMLLIElement>, 'id'> {
   go?: boolean;
 }
 
-export function Row({ when, name, nameId, sub, amount, noAmount, mid, act, more, line, soon, wide, go, className, style, ...rest }: RowProps) {
+export function Row({ when, name, nameId, level = 3, sub, amount, noAmount, mid, act, more, line, soon, wide, go, className, style, ...rest }: RowProps) {
+  const H = level === 4 ? 'h4' : 'h3';
   const cls = ['k-row', soon && 'is-soon', wide && 'is-law', when === undefined && 'no-when', act === undefined && 'no-act', go && 'is-go', className].filter(Boolean).join(' ');
   return (
     <li className={cls} style={line === undefined ? style : ({ ...style, '--l': pct(line) } as CSSProperties)} aria-labelledby={nameId} {...rest}>
       {when === null ? <div className="k-when" /> : when}
       <div className="k-name">
-        <h3 id={nameId}>{phrased(name, true)}</h3>
+        <H id={nameId}>{phrased(name, true)}</H>
         {sub && <P className="k-sub">{sub}</P>}
         {mid}
       </div>
-      {!wide && <p className={amount ? 'k-amt' : 'k-amt is-none'}>{phrased(amount ?? noAmount, true)}</p>}
+      {!wide && <p className={amount ? 'k-amt' : 'k-amt is-none'}>{phrased(amount || noAmount, true)}</p>}
       {act !== undefined && <div className="k-act">{act}</div>}
       {more}
       {line !== undefined && <i className="k-line" aria-hidden="true" />}

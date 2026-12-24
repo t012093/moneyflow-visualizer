@@ -2,7 +2,7 @@
  * 「さがす」で使う型。どの種類のものも、同じ形の結果（SearchHit）にそろえて返す。
  * 画面は、この形だけを見ればよい（種類ごとの中身を知らなくてよい）。
  */
-import type { IconName } from '../../components/Icons.tsx';
+import type { DueView } from '../due.ts';
 import type { Stage } from '../../types.ts';
 import type { CallProgram, RowStage } from '../updates.ts';
 
@@ -23,11 +23,10 @@ export const KIND_NAMES: Record<SearchKind, string> = {
   datasets: '国のデータ・資料'
 };
 
-/** 行の左に出す小さな印（動きの種類、制度の受付の状態など） */
+/** 題の下の、はじめのことば（動きの種類、制度の受付の状態など） */
 export interface HitBadge {
   text: string;
-  icon?: IconName;
-  /** 受付の状態の色（open：受付中／soon：これから／closed：終わった）。なければ色を付けない */
+  /** 受付の状態（open：受付中／soon：これから／closed：終わった）。あれば太い字で出す */
   tone?: 'open' | 'soon' | 'closed';
 }
 
@@ -57,6 +56,10 @@ export interface SearchHit {
    * last：記録のいちばん新しい出来事の日（いまの段階の日付が記録に無いとき。その段階の日として出さない：lib/updates.ts の undated）
    */
   dateRole?: 'event' | 'deadline' | 'updated' | 'last';
+  /** 制度と補助金の、いつまで（lib/due.ts。締切の時刻・通年・受付終了も）。締切も受付のことばも無い補助金には無い */
+  due?: DueView;
+  /** 制度と補助金の、金額の言い方（「月1万〜3万円」「上限 100万円」。くらべる金額ではないので、線は付けない）。無いものは '' */
+  amt?: string;
   /** 行の印（なければ出さない） */
   badge?: HitBadge;
   /**

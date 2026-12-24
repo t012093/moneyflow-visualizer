@@ -59,9 +59,9 @@ const WHOLE = new RegExp(
 );
 
 /** 行のはじめに来てはいけない字 */
-const NO_START = /^[、。，．」』）〕】》・ー〜～％%ぁぃぅぇぉっゃゅょゎァィゥェォッャュョヮヵヶ！？!?)\]}]/;
+const NO_START = /^[、。，．」』）〕】》〉＞・ー〜～％%ぁぃぅぇぉっゃゅょゎァィゥェォッャュョヮヵヶ！？!?)\]}]/;
 /** 行の終わりに来てはいけない字 */
-const NO_END = /[「『（〔【《([{]$/;
+const NO_END = /[「『（〔【《〈＜([{]$/;
 /** 字と字のあいだで折らない、英数字と記号の並び */
 const ASCII_END = /[\x21-\x7e]$/;
 const ASCII_START = /^[\x21-\x7e]/;
@@ -128,6 +128,8 @@ function held(text: string): Set<number> {
   // 短いかっこ書き（「（その一）」「（大企業）」）の中では折らない
   for (const m of text.matchAll(/（[^（）]{1,6}）/g)) hold(m.index, m.index + m[0].length);
   for (const w of KEEP) for (let i = text.indexOf(w); i >= 0; i = text.indexOf(w, i + 1)) hold(i, i + w.length);
+  // 折り返さない空き（「データの窓口 2」の、ことばと数のあいだ）の前後
+  for (const m of text.matchAll(/\u00a0/g)) hold(m.index - 1, m.index + 2);
   return no;
 }
 

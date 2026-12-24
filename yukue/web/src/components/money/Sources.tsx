@@ -1,0 +1,82 @@
+/** お金の流れの、出典の書き方：文の中の資料の名前のリンク、人口の説明、資料と場所の一覧、数字の扱いの説明 */
+import { Fragment } from 'react';
+import { citeParts, groupRefs, popSource, sentences, shortSourceName, type SourceRef } from '../../lib/flowDetail.ts';
+import type { Unit } from '../../lib/format.ts';
+import { useApp } from '../../state/context.ts';
+import type { BudgetSource } from '../../types.ts';
+import { NewTab, SrcLink } from '../Bits.tsx';
+import { Fold, P } from '../Kit.tsx';
+
+/** 文の中の資料へのリンク（新しいタブで開く） */
+const Doc = ({ url, children, note }: { url: string; children: string; note?: string }) => (
+  <a className="mn-doc" href={url} target="_blank" rel="noopener">
+    {children}
+    {note ? <span className="sr">{note}</span> : <NewTab />}
+  </a>
+);
+
+/** 文の中の資料の名前（「…」）を、その資料へのリンクにする */
+export function Cite({ text }: { text: string }) {
+  const { model } = useApp();
+  return (
+    <>
+      {citeParts(text, model.budget.sources ?? []).map((p, i) => (p.source ? <Doc key={i} url={p.source.url}>{p.text}</Doc> : <Fragment key={i}>{p.text}</Fragment>))}
+    </>
+  );
+}
+
+/** 資料の名前を「・」でならべたもの */
+export const DocList = ({ sources }: { sources: readonly BudgetSource[] }) => (
+  <>
+    {sources.map((s, i) => (
+      <Fragment key={s.id}>
+        {i > 0 && '・'}
+        <Doc url={s.url}>{shortSourceName(s.name)}</Doc>
+      </Fragment>
+    ))}
+  </>
+);
+
+/** 金額の見かたの説明（兆円・億円のときは、何も言わない）。人口の数字は、統計局の資料へのリンク */
+export function UnitNote({ unit }: { unit: Unit }) {
+  const { model } = useApp();
+  if (unit === 'man') return <span className="mn-unit">1万円のうち＝一般会計の総額を1万円としたときの金額です。</span>;
+  if (unit !== 'pc') return null;
+  const pop = popSource(model.budget);
+  return (
+    <span className="mn-unit">
+      1人あたり＝
+      {pop ? <Doc url={pop.url} note={`（出典：${shortSourceName(pop.name)}。新しいタブで開きます）`}>{model.fy.popNote}</Doc> : model.fy.popNote}
+      で割った値です。
+    </span>
+  );
+}
+
+/** 出典の一覧（資料の名前と、資料の中の場所）。同じ資料は1つにまとめ、場所を並べる */
+export function SourceList({ refs }: { refs: readonly SourceRef[] }) {
+  if (!refs.length) return null;
+  return (
+    <ul className="mn-srcs">
+      {groupRefs(refs).map(r => (
+        <li key={r.source.id}>
+          <SrcLink link={r.source} />
+          {r.wheres.map(w => (
+            <p key={w}>{w}</p>
+          ))}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/** 数字がどう作られたか（四捨五入、足した数のずれ、記録に無いこと）。長いので、たたんでおく */
+export function AboutNumbers({ whole }: { whole: boolean }) {
+  const { fy } = useApp().model;
+  const text = [...(whole ? sentences(fy.capRoot).slice(1) : sentences(fy.capDrill)), ...sentences(fy.dataNote)].join('');
+  if (!text) return null;
+  return (
+    <Fold label="数字について">
+      <P>{text}</P>
+    </Fold>
+  );
+}

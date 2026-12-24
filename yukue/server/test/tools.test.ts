@@ -73,12 +73,12 @@ describe('show_flow', () => {
     assert.ok(r.dataNote, '数字の注意を渡す');
   });
 
-  test('使いみち：内訳と、内訳まで開く操作', () => {
+  test('使いみち：内訳と、使いみちのページを開く操作', () => {
     const r = call('show_flow', { id: 'defense' });
     assert.equal(r.kind, '使いみち（主要経費）');
     assert.equal(r.breakdown.length, 4);
     assert.deepEqual(r.screen.action, { kind: 'flow', id: 'defense', drill: true });
-    assert.deepEqual(call('show_flow', { id: 'defense', drill: false }).screen.action, { kind: 'flow', id: 'defense', drill: false });
+    assert.deepEqual(call('show_flow', { id: 'bond' }).screen.action, { kind: 'flow', id: 'bond', drill: false }, '財源には内訳が無い');
   });
 
   test('内訳：主要経費のひも付けから、関係する事業を返す', () => {

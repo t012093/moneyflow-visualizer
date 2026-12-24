@@ -89,7 +89,11 @@
         "url": "https://www.cfa.go.jp/assets/contents/node/basic_page/field_ref_resources/6a83b8eb-4e0e-4754-b96d-c83e66a6ac81/e935b433/20240809_policies_kokoseido_jidouteate_mottoouen_04.pdf"
       }
     ],
-    "checkedAt": "2026-12-02"
+    "checkedAt": "2026-12-02",
+    "home": {
+      "g": "life",
+      "o": 1
+    }
   },
   {
     "id": "shugaku",
@@ -180,7 +184,11 @@
         "url": "https://www.mext.go.jp/content/20260616-mxt_shuukyo03-100002595_17.pdf"
       }
     ],
-    "checkedAt": "2026-12-02"
+    "checkedAt": "2026-12-02",
+    "home": {
+      "g": "work",
+      "o": 6
+    }
   },
   {
     "id": "kunren",
@@ -314,7 +322,11 @@
         "url": "https://www.hellowork.mhlw.go.jp/doc/kyouiku_kyufu.pdf"
       }
     ],
-    "checkedAt": "2026-12-03"
+    "checkedAt": "2026-12-03",
+    "home": {
+      "g": "work",
+      "o": 3
+    }
   },
   {
     "id": "kougaku",
@@ -377,7 +389,11 @@
         "url": "https://www.mhlw.go.jp/content/001726232.pdf"
       }
     ],
-    "checkedAt": "2026-12-02"
+    "checkedAt": "2026-12-02",
+    "home": {
+      "g": "life",
+      "o": 4
+    }
   },
   {
     "id": "jizoku-p",
@@ -872,7 +888,11 @@
         "url": "https://www.mhlw.go.jp/content/11910500/001687990.pdf"
       }
     ],
-    "checkedAt": "2026-12-02"
+    "checkedAt": "2026-12-02",
+    "home": {
+      "g": "biz",
+      "o": 2
+    }
   },
   {
     "id": "kyumin",
@@ -923,7 +943,11 @@
         "url": "https://www8.cao.go.jp/kyumin_yokin/seido/seido.html"
       }
     ],
-    "checkedAt": "2026-12-02"
+    "checkedAt": "2026-12-02",
+    "home": {
+      "g": "biz",
+      "o": 4
+    }
   },
   {
     "id": "juten",
@@ -1027,7 +1051,11 @@
         "url": "https://www.mhlw.go.jp/stf/seisakunitsuite/bunya/kenkou_iryou/iryouhoken/shussan/index.html"
       }
     ],
-    "checkedAt": "2026-12-02"
+    "checkedAt": "2026-12-02",
+    "home": {
+      "g": "life",
+      "o": 2
+    }
   },
   {
     "id": "ikukyu",
@@ -1133,7 +1161,11 @@
         "url": "https://www.mhlw.go.jp/content/11600000/001461102.pdf"
       }
     ],
-    "checkedAt": "2026-12-02"
+    "checkedAt": "2026-12-02",
+    "home": {
+      "g": "work",
+      "o": 1
+    }
   },
   {
     "id": "jifu",
@@ -1211,7 +1243,11 @@
         "url": "https://www.cfa.go.jp/assets/contents/node/basic_page/field_ref_resources/71de338f-5ed2-4c95-9848-3fd387d0b4d7/a4e6f323/20260408_policies_hitori-oya_fuyou-teate_19.pdf"
       }
     ],
-    "checkedAt": "2026-12-02"
+    "checkedAt": "2026-12-02",
+    "home": {
+      "g": "life",
+      "o": 3
+    }
   },
   {
     "id": "koutou-shugaku",
@@ -1303,7 +1339,11 @@
         "url": "https://www.mext.go.jp/content/20261102-mxt_gakushi01-100001062-1-2gakusei.pdf"
       }
     ],
-    "checkedAt": "2026-12-02"
+    "checkedAt": "2026-12-02",
+    "home": {
+      "g": "work",
+      "o": 4
+    }
   },
   {
     "id": "jukyo",
@@ -1369,7 +1409,11 @@
         "url": "https://www.mhlw.go.jp/content/12600000/001436774.pdf"
       }
     ],
-    "checkedAt": "2026-12-02"
+    "checkedAt": "2026-12-02",
+    "home": {
+      "g": "life",
+      "o": 5
+    }
   },
   {
     "id": "kyushokusha",
@@ -1455,7 +1499,11 @@
         "url": "https://www.mhlw.go.jp/stf/seisakunitsuite/bunya/koyou_roudou/koyou/kyushokusha_shien/index.html"
       }
     ],
-    "checkedAt": "2026-12-02"
+    "checkedAt": "2026-12-02",
+    "home": {
+      "g": "work",
+      "o": 2
+    }
   },
   {
     "id": "kihon",
@@ -1610,7 +1658,11 @@
         "url": "https://www.mhlw.go.jp/stf/seisakunitsuite/bunya/kenkou_iryou/iryouhoken/index.html"
       }
     ],
-    "checkedAt": "2026-12-02"
+    "checkedAt": "2026-12-02",
+    "home": {
+      "g": "work",
+      "o": 5
+    }
   },
   {
     "id": "nenkin-shien",
@@ -1673,7 +1725,11 @@
         "url": "https://www.nenkin.go.jp/service/jukyu/seido/sonota-kyufu/shienkyufukin/rourei.html"
       }
     ],
-    "checkedAt": "2026-12-03"
+    "checkedAt": "2026-12-03",
+    "home": {
+      "g": "life",
+      "o": 6
+    }
   },
   {
     "id": "seiho",
@@ -1926,7 +1982,11 @@
         "url": "https://www.mhlw.go.jp/content/11800000/001687559.pdf"
       }
     ],
-    "checkedAt": "2026-12-02"
+    "checkedAt": "2026-12-02",
+    "home": {
+      "g": "biz",
+      "o": 5
+    }
   },
   {
     "id": "ryouritsu",
@@ -1998,7 +2058,11 @@
         "url": "https://www.mhlw.go.jp/content/001716053.pdf"
       }
     ],
-    "checkedAt": "2026-12-02"
+    "checkedAt": "2026-12-02",
+    "home": {
+      "g": "biz",
+      "o": 6
+    }
   },
   {
     "id": "it-dx",
@@ -2133,7 +2197,11 @@
         "url": "https://it-shien.smrj.go.jp/news/40319"
       }
     ],
-    "checkedAt": "2026-12-17"
+    "checkedAt": "2026-12-17",
+    "home": {
+      "g": "biz",
+      "o": 1
+    }
   },
   {
     "id": "shinmono",
@@ -2503,6 +2571,10 @@
         "url": "https://www.jfc.go.jp/n/finance/search/pdf/sougyou_guide.pdf"
       }
     ],
-    "checkedAt": "2026-12-02"
+    "checkedAt": "2026-12-02",
+    "home": {
+      "g": "biz",
+      "o": 3
+    }
   }
 ]

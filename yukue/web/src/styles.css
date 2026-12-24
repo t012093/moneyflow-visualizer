@@ -174,6 +174,8 @@ input[type="checkbox"],input[type="radio"]{accent-color:var(--fill)}
   .brand-mark{width:27px;height:27px}
   .brand-name{font-size:20px;letter-spacing:.06em}
   .nav a,.hdr-link,.btn-ai{padding:12px 0;font-size:15px;line-height:20px}
+  /* 短い名前の項目も、指で押せる幅に（字と線の幅は変えない） */
+  .nav a::after{content:"";position:absolute;inset:0 -7px}
   .nav-n{min-width:22px;height:22px;margin-left:5px;padding:0 6px;font-size:14px}
   .hdr-mag{width:44px;height:44px;padding:0}
 }
@@ -292,7 +294,9 @@ a.up-ai:hover{border-color:var(--ink);color:var(--ink)}
 /* ---------- 指で押すもの ----------
    せまい画面と、指で操作する端末では、ことばのボタンの押せる範囲を 44px の高さにする */
 @media (max-width:1023.98px),(pointer:coarse){
-  .lnk,.tog,.srcl{padding:10px 0}
+  button.lnk,.tog,.srcl{padding:10px 0}
+  /* 文の中のリンクは、上下のあきが行の高さを変えないので、字の高さから 44px に */
+  a.lnk{padding:12px 0}
   /* リンクになっているAIの札は、小さいまま、押せる範囲だけを広げる */
   .up-ai-l{position:relative}
   .up-ai-l::after{content:"";position:absolute;inset:-11px -4px}

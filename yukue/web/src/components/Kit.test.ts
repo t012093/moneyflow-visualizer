@@ -48,6 +48,14 @@ describe('文（Ja）と数（Num）', () => {
   it('数は3けたごとに「,」。前後のことばと離さない', () => {
     expect(html(createElement(Num, { n: 5826, before: '全部で', after: '件' }))).toBe('<span class="nb">全部で<span class="n">5,826</span>件</span>');
     expect(html(createElement(Num, { n: '0.4' }))).toBe('<span class="nb"><span class="n">0.4</span></span>');
+    expect(html(createElement(Num, { n: 3, after: '件の' }))).toBe('<span class="nb"><span class="n">3</span>件の</span>');
+  });
+
+  it('数のあとのことばが長ければ、数につづく文節だけを離さず、そのあとは折れる（せまい画面で、枠の外へ出ないように）', () => {
+    const out = html(createElement(Num, { n: 27, after: 'の制度とくらべます。' }));
+    expect(out).toMatch(/^<span class="nb"><span class="n">27<\/span>の<\/span><wbr\/>制度と/);
+    expect(text(out)).toBe('27の制度とくらべます。');
+    expect(text(html(createElement(Num, { n: 5826, after: 'の事業のうち' })))).toBe('5,826の事業のうち');
   });
 });
 
@@ -106,6 +114,13 @@ describe('行（Row）', () => {
     const law = html(createElement(Row, { when: null, name: 'A', wide: true, act: null }));
     expect(law).toContain('class="k-row is-law"');
     expect(law).not.toContain('k-amt');
+  });
+
+  it('名前の見出しの段は、小見出しの下では h4。金額が false でも、公表されていない言い方を出す', () => {
+    const row = html(createElement(Row, { name: '支出先', level: 4, nameId: 'n1', amount: false, noAmount: '金額の記録なし' }));
+    expect(row).toContain('<h4 id="n1">支出先</h4>');
+    expect(row).toMatch(/<p class="k-amt is-none">金額の(<wbr\/>)?記録なし<\/p>/);
+    expect(html(createElement(Row, { name: '支出先' }))).toContain('<h3>支出先</h3>');
   });
 
   it('いつまで・ボタンの列は、渡さなければ列ごと無い。null は、列だけ空ける', () => {
