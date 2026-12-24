@@ -35,7 +35,7 @@ export interface YearRow {
 export function yearRow(y: RsYear): YearRow {
   const [year, initial, supplementary, carried, reserve, avail, spent, rate, request] = y;
   const sum = initial + supplementary + carried + reserve;
-  // 使えたお金が0なのに使ったお金がある年度（ほかの事業や府省の予算から払う事業など）は、「0円」ではなく、分からないものとする
+  // 使えたお金が0なのに使ったお金がある年度は、シートの2つの数字が合わないので、「0円」ではなく、記載なしとして出す
   const available = avail === 0 && (spent ?? 0) > 0 ? null : (avail ?? (sum > 0 ? sum : null));
   const computed = available != null && available > 0 && spent != null ? Math.round((spent / available) * 1000) / 10 : null;
   return { year, initial, supplementary, carried, reserve, available, spent, rate: rate ?? computed, request };
