@@ -22,7 +22,7 @@ import { profileSummary, type KindId } from '../lib/profile.ts';
 import { datasetsCorpus, modelCorpora, payeesCorpus, projectsCorpus } from '../lib/search/corpora.ts';
 import { anyMatch, hasQuery, parseQuery } from '../lib/search/engine.ts';
 import type { Corpus } from '../lib/search/types.ts';
-import { aiTitle, aiWritten, callKind, callState, isHttps, isPassedLaw, safeLinks, pickByTheme, resolveBriefing, updateStage } from '../lib/updates.ts';
+import { aiTitle, aiWritten, callKind, callState, isHttps, isPassedLaw, safeLinks, pickByTheme, resolveBriefing, twinSeen, updateStage, type CallState } from '../lib/updates.ts';
 import { deadlinePhrase, deadlineTile, programKey } from '../lib/watch.ts';
 import { textArg } from '../state/route.ts';
 import { applyProgramOf } from '../state/store.ts';
@@ -191,13 +191,19 @@ const matchAud = (q: string): AudId =>
             ? 'person'
             : 'all';
 
+/** 公募・意見募集の、きょうの状態（政策の動きの行と同じ：同じ件の知らせと読み合わせ、同じ公募の制度の締切の時刻と手順の期限も読む） */
+function callNow(u: UpdateItem, ctx: ChatContext): CallState | null {
+  const seen = twinSeen(u, ctx.model.upById).item;
+  return callState(seen, ctx.today, callProgram(seen, ctx.model));
+}
+
 /**
  * かっこの中で言う段階。公募・意見募集は、きょうの状態と日付（「意見募集中・12月18日まで」「公募は12月11日で終了」。
  * 締切の日付がなければ、状態は言わず「公募」「意見募集」）。同じ公募の、人が確かめた制度に締切より前の手順の期限があれば、
  * そのことも（「公募中・12月15日まで・依頼済みの人だけ」。lib/callProgram.ts）。ほかの段階は、政策の動きの行と同じことば。
  * どれも lib/updates.ts の callState・updateStage の決まり
  */
-const stageWord = (u: UpdateItem, ctx: ChatContext): string | null => callState(u, ctx.today, callProgram(u, ctx.model))?.note ?? updateStage(u, ctx.model.matterOf(u.id))?.word ?? null;
+const stageWord = (u: UpdateItem, ctx: ChatContext): string | null => callNow(u, ctx)?.note ?? updateStage(u, ctx.model.matterOf(u.id))?.word ?? null;
 
 /** 「（国会審議）」「（意見募集中・12月18日まで）」のように段階を添える。段階のない発表には何も付けない */
 const stageNote = (u: UpdateItem, ctx: ChatContext): string => {
@@ -1137,7 +1143,7 @@ const rateLawOf = (srcId: string, ctx: ChatContext): UpdateItem | undefined => {
  * AIが書いた要約と要点（qa）は、［AI要約］の印から始める（印のあとの要点までが、AIの文）
  */
 function ansUpdate(u: UpdateItem, ctx: ChatContext): ChatReply {
-  const call = callState(u, ctx.today, callProgram(u, ctx.model));
+  const call = callNow(u, ctx);
   const lines: string[] = call ? [call.sentence] : [];
   lines.push(u.summary ? `${aiMark(aiWritten(u))}${u.summary}` : `${aiMark(aiTitle(u))}${u.title}`);
   if (u.qa) lines.push(`・何が変わる：${u.qa.what}`, `・だれに関係：${u.qa.who}`, `・いつから：${u.qa.when}`);
