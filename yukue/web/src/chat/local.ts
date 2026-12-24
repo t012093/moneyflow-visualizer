@@ -88,6 +88,36 @@ export function budgetNamesIn(q: string, budget: BudgetFile): BudgetName[] {
   return hits.filter((h, i) => !hits.some((o, j) => j !== i && inside(h, o) && (o.len > h.len || j < i))).sort((a, b) => a.at - b.at);
 }
 
+/**
+ * 質問に出てくる、予算の名前の部分（「子ども・子育て」の「子育て」、「義務教育（先生の給与）」の「義務教育」、分野「教育・科学」の「教育」）。
+ * かっこの中と、終わりの「など」「への助成」を外し、「・」で分けた2字以上のもの。同じ部分がほかの名前にもあれば（「エネルギー」）使わない。
+ * 語の一部（「子ども手当」の「子ども」）は数えない。すぐあとの「費」「予算」「支出」は、語の終わりとみる（「教育費」）。
+ * items なら、内訳の名前の部分だけ
+ */
+function budgetPartsIn(q: string, budget: BudgetFile, items = false): BudgetName[] {
+  const all: { w: string; name: Omit<BudgetName, 'at' | 'len'> }[] = [];
+  const full = new Set<string>();
+  const add = (name: string, id: Omit<BudgetName, 'at' | 'len'>): void => {
+    full.add(name);
+    const parts = name.replace(/（[^（）]*）/g, '').split('・').map(x => x.replace(/(?:など)?(?:への.+)?$/, ''));
+    for (const w of parts) if ([...w].length >= 2) all.push({ w, name: id });
+  };
+  for (const u of budget.use) {
+    add(u.name, { kind: 'use', id: u.id });
+    for (const it of u.drill?.items ?? []) add(it.name, { kind: 'item', id: u.id, item: it.id });
+  }
+  const out: BudgetName[] = [];
+  for (const { w, name } of all) {
+    if (full.has(w) || all.some(x => x.w === w && x.name !== name) || (items && name.kind !== 'item')) continue;
+    for (let at = q.indexOf(w); at >= 0; at = q.indexOf(w, at + 1)) {
+      const tail = /^(?:関係費|費(?!用)|予算|支出)/.exec(q.slice(at + w.length))?.[0].length ?? 0;
+      if (standsAlone(q, at, w.length + tail)) out.push({ ...name, at, len: w.length });
+    }
+  }
+  const inside = (h: BudgetName, o: BudgetName): boolean => o.len > h.len && o.at <= h.at && h.at + h.len <= o.at + o.len;
+  return out.filter(h => !out.some(o => inside(h, o))).sort((a, b) => a.at - b.at);
+}
+
 /** at から len 字のことばが、漢字・カタカナ・英数字の続きの一部ではないか（「厚生年金」の「年金」、「年金機構」の「年金」は、語の一部） */
 const standsAlone = (q: string, at: number, len: number): boolean => !WORD_CHAR.test(q[at - 1] ?? '') && !WORD_CHAR.test(q[at + len] ?? '');
 const WORD_CHAR = /[\p{Script=Han}\p{Script=Katakana}ーA-Za-z0-9Ａ-Ｚａ-ｚ０-９]/u;
@@ -266,6 +296,8 @@ export function localAnswer(question: string, ctx: ChatContext, hits: SiteHits =
   // 「私立」「私学」「私的」「私有」などの「私」は、自分のことではない
   if (/私(?![立学的有道鉄企費募塾設])|わたし|自分|うち/.test(rest) && /制度|補助金|助成|給付|使える|もらえる|合う/.test(rest)) return ansMatched(ctx);
   if (/情報|プライバシー|設定/.test(rest) && /使われ|扱|保存|渡/.test(rest)) return ansPrivacy(state.view === 'about');
+  // 2つ以上の名前を、ならべて・くらべて聞いているとき（「防衛費と教育費はどちらが多い？」）は、下で、どれにも答える
+  const pair = pairOf(q, names, ctx);
   const useName = names.find(n => n.kind !== 'src');
   const srcName = names.find(n => n.kind === 'src');
   // 分野：名前（「その他」も）があればその分野、なければ分野のことば（年金・自衛隊・返済など）
@@ -312,6 +344,7 @@ export function localAnswer(question: string, ctx: ChatContext, hits: SiteHits =
     // 分野のことば（社会保障・防衛・医療など）があれば、その分野の動き。ほかの話題のことば（「消費税」も）は、さがすボタンを先に
     return handOff(theme ? '' : topic, list, hits, lawsOnly ? 'laws' : 'updates');
   }
+  if (pair) return ansPair(q, pair, ctx);
   // 使いみちか財源かは、「全体のどれくらい」のような言い方ではなく、名前で決める。
   // 財源の名前が出てこなければ使いみちとして答える。両方が出てくるときは、先に出てくるほう。
   // ただし「国の借金の返済」「国債の利払い」は、財源の国債ではなく、使いみちの国債費
@@ -336,6 +369,14 @@ export function localAnswer(question: string, ctx: ChatContext, hits: SiteHits =
     return ansTheme(useName.id, ctx);
   }
   if (debtSpend) return ansTheme('debt', ctx);
+  // 内訳の名前の部分（「子育てにいくら使っている？」の「子育て」）は、分野全体の額ではなく、その内訳で答える。
+  // 分野のことばでなければ、国のお金を聞いているときだけ（「奨学金は？」は、使える制度を聞いているかもしれない）
+  const part = budgetPartsIn(q, model.budget, true)[0];
+  if (part && (theme || SPEND_ASK_RE.test(rest))) {
+    const u = model.useById.get(part.id);
+    const it = u?.drill?.items.find(x => x.id === part.item);
+    if (u && it) return ansItem(u, it, ctx);
+  }
   if (theme) return ansTheme(theme, ctx);
   // 名前の出てこない財源の質問（「税収はどこから来ている？」「税金はいくら？」「一番多い税は？」）は、財源をすべて並べて答える。
   // 「税金が一番使われているのは？」のように使いみちを聞くときは、財源では答えない
@@ -863,6 +904,74 @@ const rankedItems = (u: FlowUse, ctx: ChatContext, within = false): Ranked[] =>
   (u.drill?.items ?? []).map(i => ({ id: i.id, name: within ? i.name : `${u.name}の中の${i.name}`, page: `${u.name} › ${i.name}`, x: i, change: changeOf(ctx.model.budget, { id: i.id, kind: 'item' }) }));
 const rankedSrc = (taxOnly: boolean, ctx: ChatContext): Ranked[] =>
   ctx.model.budget.src.filter(s => !taxOnly || s.tax).map(s => ({ id: s.id, name: s.name, page: s.name, x: s, change: changeOf(ctx.model.budget, { id: s.id, kind: 'src' }) }));
+
+/** 国のお金を聞くことば（内訳の名前の部分だけが出てくるとき） */
+const SPEND_ASK_RE = /予算|支出|歳出|使|かけて|費(?!用)/;
+
+/** 2つの名前のあいだが、ならべる・くらべることばだけか（「費と」「は？」「費より」「の予算と」「はいくら？」） */
+const PAIR_JOIN = /^(?:関係費|費|の?予算|の?支出|への支出)?(?:と|や|、|，|・|と、|より|よりも|(?:は|って)(?:いくら)?[?？、]+\s*|[?？、\s]+|か、?|それとも)(?:それとも)?$/;
+const COMPARE_RE = /どちら|どっち|どれが|多い|大き|少な|小さ|くらべ|比べ|差|より/;
+/** 額ではなく、ことばの意味や関係を聞いているとき（「国債と国債費のちがいは？」）は、はじめの名前の説明で答える */
+const MEANING_RE = /ちがい|違い|関係|とは|なぜ|どうして/;
+
+/** ならべて・くらべて聞かれた予算の名前（重なりなし、出てくる順）。1つだけ・名前どうしが「の中の」「に使われる」などでつながるときは null */
+function pairOf(q: string, names: readonly BudgetName[], ctx: ChatContext): Ranked[] | null {
+  if (MEANING_RE.test(q)) return null;
+  const { budget } = ctx.model;
+  const overlaps = (a: BudgetName, b: BudgetName): boolean => a.at < b.at + b.len && b.at < a.at + a.len;
+  const all = [...names, ...budgetPartsIn(q, budget).filter(p => !names.some(n => overlaps(p, n)))].sort((a, b) => a.at - b.at);
+  const out: Ranked[] = [];
+  let end = 0;
+  for (const n of all) {
+    if (out.length && !PAIR_JOIN.test(q.slice(end, n.at))) return null;
+    end = n.at + n.len;
+    const list = n.kind === 'src' ? rankedSrc(false, ctx) : n.kind === 'use' ? rankedUses(ctx) : rankedItems(ctx.model.useById.get(n.id)!, ctx);
+    const r = list.find(x => x.id === (n.item ?? n.id));
+    if (r && !out.some(x => x.id === r.id)) out.push(r);
+  }
+  return out.length > 1 ? out : null;
+}
+
+/** くらべる2つの、多いほうと差（「社会保障のほうが、防衛より2兆9,437億円多いです。」）。差は、2つとも正確な金額があるときだけ */
+function pairDiff(a: Ranked, b: Ranked): string {
+  const [x, y] = [a.x.exact, b.x.exact];
+  const sen = x && y ? Math.round(x.oku * 1e5) - Math.round(y.oku * 1e5) : null;
+  const d = sen ?? choOf(a.x) - choOf(b.x);
+  if (d === 0) return `${a.name}と${b.name}は、同じ額です。`;
+  const [more, less] = d > 0 ? [a, b] : [b, a];
+  return `${more.name}のほうが、${less.name}より${sen === null ? '' : changeText({ sen: Math.abs(sen), rate: null }).amount.slice(1)}多いです。`;
+}
+
+/** くらべる2つの、増えた（減った）額の大きいほう。片方だけ増えたときは、行を見れば分かるので言わない */
+function pairGrew(a: Ranked, b: Ranked): string[] {
+  const [x, y] = [a.change!.sen, b.change!.sen];
+  if (x * y <= 0 || x === y) return [];
+  return [`${x > 0 ? '増えた' : '減った'}額は、${(Math.abs(x) > Math.abs(y) ? a : b).name}のほうが大きいです。`];
+}
+
+/** 2つの名前を聞かれたとき：額を1行ずつ、くらべていれば差も。画面は動かさず、ボタンを2つ。3つめからは、1つずつ聞けると言う */
+function ansPair(q: string, all: readonly Ranked[], ctx: ChatContext): ChatReply {
+  const { model } = ctx;
+  const two = all.slice(0, 2);
+  const [a, b] = [two[0]!, two[1]!];
+  // 「どちらが増えた？」：前年度の当初予算からの増減も
+  const grew = /増え|ふえ|増加|伸び|減っ|減少|へっ/.test(q) && !!a.change && !!b.change;
+  const share = (r: Ranked): string => `${model.srcById.has(r.id) ? '財源' : '国の予算'}の${model.fmt.pct(choOf(r.x))}`;
+  const line = (r: Ranked): string => `・${r.name}：${amountText(r.x)}${grew ? `。前年度の当初予算から${changeSentence(r.change!)}` : `（${share(r)}）`}`;
+  const rest = all.slice(2);
+  const text = [
+    `${model.fy.label}の当初予算の額です。`,
+    ...two.map(line),
+    ...(rest.length ? [] : grew ? pairGrew(a, b) : COMPARE_RE.test(q) ? [pairDiff(a, b)] : []),
+    ...(rest.length ? [`${rest.map(r => `「${r.name}」`).join('')}の額は、1つずつ聞くと答えます。`] : [])
+  ].join('\n');
+  return {
+    text,
+    actions: two.map(r => ({ label: `お金の流れ › ${r.page} を表示`, run: { kind: 'flow', id: r.id, drill: false } })),
+    source: `出典：${model.fy.srcChip}`,
+    sources: budgetLinks(ctx, two.map(r => r.x.exact?.src))
+  };
+}
 
 /**
  * 分野の内訳のひとつを聞かれたとき（説明の欄の「AIに聞く」の「〜について教えて」など）：金額、分野の中の割合、前年度からの増減、説明。

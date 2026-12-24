@@ -205,6 +205,55 @@ describe('かんたん応答（手元の規則で答える）', () => {
     expect(ask('一番多い税は？').text).toContain('税でいちばん大きいのは消費税');
   });
 
+  it('内訳の名前の部分（「子育て」「雇用」「義務教育」）で聞かれたら、分野全体ではなく、その内訳で答える。分野のことばでなければ、国のお金を聞いているときだけ', () => {
+    const { ctx, model } = setup();
+    const items = [
+      { id: 's-child', name: '子ども・子育て', v: 3.5 },
+      { id: 's-work', name: '雇用・労災', v: 0.05 },
+      { id: 's-loan', name: '奨学金（貸与）', v: 0.1 }
+    ];
+    const budget = { ...model.budget, use: model.budget.use.map(u => (u.id === 'social' ? { ...u, drill: { ...u.drill!, items: [...u.drill!.items.filter(i => !/子|雇用|奨学/.test(i.name)), ...items.map(i => ({ ...u.drill!.items[0]!, ...i }))] } } : u)) };
+    const m = makeModel({ budget, updates: { generatedAt: '2026-11-24T09:00:00.000Z', items: updates } });
+    const ask = (q: string): ChatReply => localAnswer(q, { ...ctx(), model: m });
+    for (const q of ['子育てにいくら使っている？', '子どもの予算は？', '子育て予算は？']) {
+      expect(ask(q).text, q).toMatch(/^子ども・子育ては3\.5兆円で、社会保障関係費の中の9\.0%にあたります。/);
+      expect(ask(q).action, q).toEqual({ label: 'お金の流れ › 社会保障 › 子ども・子育て を表示', run: { kind: 'flow', id: 's-child', drill: false } });
+    }
+    expect(ask('雇用にいくら使っている？').action?.run).toEqual({ kind: 'flow', id: 's-work', drill: false });
+    // 国のお金を聞いていないときと、語の一部は、内訳で答えない
+    for (const q of ['奨学金は？', '雇用は？', '雇用保険にいくら使っている？']) expect(ask(q).action?.run.kind, q).not.toBe('flow');
+  });
+
+  it('2つの名前をならべて・くらべて聞かれたら、両方の額と差を言い、画面は動かさずにボタンを2つ。3つめからは、1つずつ聞けると言う', () => {
+    const { ctx, model } = setup();
+    const exact = (x: { v: number }, d: number) => ({ oku: x.v * 1e4 + 7, okuPrev: x.v * 1e4 + 7 - d, src: 'mof-yosetsu', where: '' });
+    const budget: BudgetFile = { ...model.budget, use: model.budget.use.map(u => ({ ...u, exact: exact(u, u.id === 'defense' ? 300 : 200) })) };
+    const m = makeModel({ budget, updates: { generatedAt: '2026-11-24T09:00:00.000Z', items: updates } });
+    const ask = (q: string): ChatReply => localAnswer(q, { ...ctx(), model: m });
+    const [d, e] = ['defense', 'edu'].map(id => budget.use.find(u => u.id === id)!);
+    for (const q of ['防衛費と教育費はどちらが多い？', '防衛と教育の差は？', '防衛費より教育費のほうが多い？']) {
+      const a = ask(q);
+      const lines = a.text.split('\n');
+      expect(lines, q).toHaveLength(4);
+      expect(lines[0], q).toBe('令和8年度の当初予算の額です。');
+      expect(lines[1], q).toMatch(/^・防衛：9\.0兆円（国の予算の7\.3%）$/);
+      expect(lines[2], q).toMatch(/^・教育・科学：[\d.]+兆円（国の予算の[\d.]+%）$/);
+      expect(lines[3], q).toBe(`防衛のほうが、教育・科学より${Math.floor(d!.v - e!.v)}兆${(Math.round((d!.v - e!.v) * 1e4) % 1e4).toLocaleString('ja-JP')}億円多いです。`);
+      expect(a.action, q).toBeUndefined();
+      expect(a.actions?.map(x => x.run), q).toEqual([{ kind: 'flow', id: 'defense', drill: false }, { kind: 'flow', id: 'edu', drill: false }]);
+    }
+    // くらべていなければ、差は言わない
+    expect(ask('防衛費は？教育費は？').text.split('\n')).toHaveLength(3);
+    expect(ask('防衛と教育はどちらが増えた？').text).toMatch(/・防衛：9\.0兆円。前年度の当初予算から300億円の増（\+0\.3%）\n[^\n]+\n増えた額は、防衛のほうが大きいです。$/);
+    expect(ask('消費税と所得税はどちらが多い？').text).toMatch(/・消費税：26\.7兆円（財源の21\.8%）[^]*消費税のほうが、所得税より多いです。$/);
+    expect(ask('防衛、教育、公共事業はどれが多い？').text).toMatch(/\n「公共事業」の額は、1つずつ聞くと答えます。$/);
+    // 名前どうしがならんでいないとき・意味を聞いているときは、はじめの名前の答え
+    for (const q of ['消費税は社会保障に使われる？', '社会保障の中の防衛は？', '国債と国債費のちがいは？']) {
+      expect(ask(q).action?.run.kind, q).toBe('flow');
+      expect(ask(q).text, q).not.toContain('当初予算の額です。');
+    }
+  });
+
   it('まとめの答えの出典：ちがう動きのリンクが同じ名前なら、何件目のものかを添える', () => {
     const { store } = setup();
     const item = (n: number) => update({ id: `mhlw:${n}`, date: '2026-11-24', importance: 90, title: `発表${n}`, links: [{ name: '厚生労働省', url: `https://example.go.jp/${n}` }] });
