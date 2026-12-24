@@ -1,7 +1,6 @@
 /** 池の帯：この分野の、ウォッチ中の締切（近い順）。1つもウォッチしていなければ出さない */
-import type { ReactNode } from 'react';
 import { watchedDue } from '../../lib/due.ts';
-import { POND_MAX, watchedIn } from '../../lib/money/links.ts';
+import { POND_MAX, watchedIn, watchedRows } from '../../lib/money/links.ts';
 import type { DeadlineTile } from '../../lib/watch.ts';
 import { useApp, useUi } from '../../state/context.ts';
 import { routeHref, textArg } from '../../state/route.ts';
@@ -21,11 +20,9 @@ export function Watched({ theme, name }: { theme: ThemeId; name: string }) {
   const st = useUi();
   const undo = useUndo(), stale = useStale();
   const list = watchedIn(st.watch, model.watchIndex, theme, st.today);
-  const gone = undo.gone.filter(r => r.kind === 'deadline');
-  if (!list.length && !gone.length) return null;
-  const shown = list.slice(0, POND_MAX);
-  // 外したものは、外したことの1行にして、同じ順の所に残す
-  const rows = [...shown.map(d => ({ key: d.key, date: d.date, soon: watchedDue(d, st.today).soon, node: <Line d={d} today={st.today} onDrop={() => stale.act(() => undo.take('deadline', d.key))} /> as ReactNode })), ...gone.map(r => ({ key: r.item.key, date: r.item.date, soon: false, node: <UndoLine name={r.item.title} onBack={() => undo.back(r)} /> as ReactNode }))].sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
+  const gone = new Map(undo.gone.flatMap(r => (r.kind === 'deadline' ? [[r.item.key, r] as const] : [])));
+  if (!list.length && !gone.size) return null;
+  const rows = watchedRows(st.watch, undo.gone, model.watchIndex, theme, st.today);
   return (
     <section className="mn-pond" id="fl-watched" aria-labelledby="fl-watched-h">
       <Pond>
@@ -37,17 +34,21 @@ export function Watched({ theme, name }: { theme: ThemeId; name: string }) {
                 <Num n={list.length} after="件。" />
               </p>
             )}
-            <p>{list.length > shown.length ? `近い順に${shown.length}件を出しています。` : '締切の近い順に並びます。'}</p>
+            <p>{list.length > POND_MAX ? `近い順に${POND_MAX}件を出しています。` : '締切の近い順に並びます。'}</p>
             <a className="lnk" href={routeHref('watch')}>
               ウォッチを見る
             </a>
           </div>
           <ol>
-            {rows.map((r, i) => (
-              <li key={r.key} {...pondRow(i, rows.length, r.soon)}>
-                {r.node}
-              </li>
-            ))}
+            {rows.map((d, i) => {
+              // 外したものは、外したことの1行にして、もとの所に残す
+              const r = gone.get(d.key);
+              return (
+                <li key={d.key} {...pondRow(i, rows.length, !r && watchedDue(d, st.today).soon)}>
+                  {r ? <UndoLine name={r.item.title} onBack={() => undo.back(r)} /> : <Line d={d} today={st.today} onDrop={() => stale.act(() => undo.take('deadline', d.key))} />}
+                </li>
+              );
+            })}
           </ol>
         </div>
         <StaleLine on={stale.line} n={stale.n} />

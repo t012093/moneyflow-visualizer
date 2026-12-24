@@ -2,6 +2,8 @@
 import type { Program, ThemeId, UpdateItem } from '../../types.ts';
 import { daysLeft, deadlineLabel } from '../dates.ts';
 import { deadlineTime, isCutPast, isOver, programsFor, statusWord, type Dated } from '../find.ts';
+import { pondDeadlines } from '../homeWatch.ts';
+import { watchWith, type Removed } from '../removed.ts';
 import { pickByTheme } from '../updates.ts';
 import { deadlineTiles, NEAR_DAYS, type DeadlineTile, type WatchIndex, type WatchState } from '../watch.ts';
 
@@ -41,6 +43,12 @@ export function programState(p: Dated & Partial<Pick<Program, 'statusText'>>, to
   return word === '通年' ? null : { text: word, soon: false };
 }
 
-/** ウォッチ中の締切のうち、この分野の、まだ過ぎていないもの（近い順） */
+/** ウォッチ中の締切のうち、この分野の、まだ過ぎていないもの（ウォッチの画面と同じ順：近い順。先に済ませる手順の期限を過ぎたものは、そのあと） */
 export const watchedIn = (w: WatchState, index: WatchIndex, theme: ThemeId, today: string): DeadlineTile[] =>
   deadlineTiles(w, index, today).filter(d => d.left >= 0 && d.c?.theme === theme);
+
+/** 池の行：この分野の締切を POND_MAX まで。いま外した行も、もとあった所に（ホームの池と同じ並べ方：lib/homeWatch.ts） */
+export function watchedRows(w: WatchState, gone: readonly Removed[], index: WatchIndex, theme: ThemeId, today: string): DeadlineTile[] {
+  const keys = new Set(gone.flatMap(r => (r.kind === 'deadline' ? [r.item.key] : [])));
+  return pondDeadlines(watchedIn(w, index, theme, today).slice(0, POND_MAX), deadlineTiles(watchWith(w, gone), index, today), keys);
+}

@@ -12,7 +12,9 @@ import { amountText, choOf, makeFormatters } from '../format.ts';
 import { moneyModel } from '../homeMoney.ts';
 import { amountBy, amountIn, amountWords, figureWidth, flowItem, splitAmount } from './amounts.ts';
 import { FAN_W, fanOf } from './fan.ts';
-import { isOpen, movesOf, programsOf, programState } from './links.ts';
+import { isOpen, movesOf, POND_MAX, programsOf, programState, watchedIn, watchedRows } from './links.ts';
+import { buildWatchIndex, emptyWatch, type WatchState } from '../watch.ts';
+import { removedKey, type Removed } from '../removed.ts';
 import { changeWords, linesOf, lineWords, pieces, shareWords, yearWords } from './words.ts';
 
 describe('金額の見かた', () => {
@@ -164,5 +166,34 @@ describe('同じ分野の動きと制度', () => {
     expect(programState(program({ id: 'b', status: 'open', deadline: '2027-03-01' }), today)?.soon).toBe(false);
     expect(programState(program({ id: 'c', status: 'always' }), today)).toBeNull();
     expect(programState(program({ id: 'd', status: 'open', deadline: '2026-12-01' }), today)?.soon).toBe(false);
+  });
+});
+
+describe('この分野の、ウォッチ中の締切（池の行）', () => {
+  const today = '2026-12-24';
+  const cut = program({ id: 'cut', theme: 'social', status: 'open', deadline: '2026-12-26', cutoffs: [{ date: '2026-12-10', what: '様式4の発行の依頼' }] });
+  const rest = ['2026-12-28', '2026-12-30', '2027-01-04', '2027-01-05', '2027-01-06', '2027-01-07'].map((deadline, i) => program({ id: `p${i}`, theme: 'social', status: 'open', deadline }));
+  const other = program({ id: 'other', theme: 'defense', status: 'open', deadline: '2026-12-25' });
+  const index = buildWatchIndex({ updates: [], jgrants: [], jgrantsAt: '', updatesAt: '', programs: [cut, ...rest, other] });
+  const watch = (...ids: string[]): WatchState => ({ ...emptyWatch(new Date(0)), deadlines: ids.map(id => ({ key: `prog:${id}`, title: id, date: '2026-12-31' })) }) as WatchState;
+  const keys = (w: WatchState, gone: readonly Removed[] = []): string[] => watchedRows(w, gone, index, 'social', today).map(d => d.key.slice(5));
+  const take = (w: WatchState, id: string): [WatchState, Removed] => {
+    const at = w.deadlines.findIndex(d => d.key === `prog:${id}`);
+    return [{ ...w, deadlines: w.deadlines.filter((_, i) => i !== at) }, { kind: 'deadline', item: w.deadlines[at]!, at }];
+  };
+
+  it('ウォッチの画面と同じ順：近い順に並べ、先に済ませる手順の期限を過ぎたもの（もう申請できない）は、締切が近くてもあとに。ほかの分野は入れない', () => {
+    expect(keys(watch('cut', 'p1', 'other', 'p0'))).toEqual(['p0', 'p1', 'cut']);
+  });
+
+  it('外した行は、もとあった所に残る。上限から出ていたものは、くり上がって入る', () => {
+    const all = watch('cut', 'p5', 'p4', 'p3', 'p2', 'p1', 'p0');
+    expect(keys(all)).toEqual(['p0', 'p1', 'p2', 'p3', 'p4', 'p5']);
+    expect(watchedIn(all, index, 'social', today)).toHaveLength(POND_MAX + 1);
+    const [w, gone] = take(all, 'p1');
+    expect(removedKey(gone)).toBe('deadline:prog:p1');
+    expect(keys(w, [gone])).toEqual(['p0', 'p1', 'p2', 'p3', 'p4', 'p5', 'cut']);
+    const [w2, gone2] = take(w, 'cut');
+    expect(keys(w2, [gone, gone2])).toEqual(['p0', 'p1', 'p2', 'p3', 'p4', 'p5', 'cut']);
   });
 });
