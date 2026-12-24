@@ -73,6 +73,8 @@
  *   ・ウォッチの約束：帯・上のメニュー・一覧の数が、動きを押しても、外しても、もどしても、確認ずみにしても、いつも同じ。動きは、もう起きたことが
  *     新しい順、そのあとにこれからの締切が近い順。締切は99日先まで日数、その先は日付。外したものは、同じ場所から「もどす」でもどせて、
  *     フォーカスもそこへ。受付の終わった制度は「いま合うもの」に入れない。合うものは20件ずつ開き、ボタンの数はほんとうの数
+ *     足しただけでは動きは増えず、あとからデータに載った補助金・案件の出来事・また受付が始まった制度は、前回見た日より前の日付でも知らせる。
+ *     都道府県を変えて同じことばで待ち受けると、前のものと入れかわる。待ち受けは100件まで。制度の「次の回を待つ」も
  *   ・段階・公募の状態・AIの札は、どの画面も同じ形とことば：ウォッチの段階の線（着いた段階・進めている段階・いまの段階のことば・その段階に着いた日）、
  *     行の大きさの段階の印（ことばの札と段階の数だけの点）、政策の動きの開いた中の段階の線、段階の無い発表（段階の線も「次の節目」も出さない）、
  *     AIの札（AIが書いた題のすぐあと。ひとつだけの札は札の説明へのリンク）。320・360・390px の段階の線は、どの句も列に3px以上の余りを持って入る
@@ -146,7 +148,7 @@ const REST = [
   'home.midnight', 'updates.midnight', 'watch.midnight', 'watch.noFile', 'about.noFile',
   'updates.notHere', 'find.notHere', 'watch.notHere', 'flow.notHere', 'states.notHere', 'apply.notHere',
   'across.grantCounts', 'home.grantsSoon', 'watch.sizes', 'watch.track',
-  'watch.stages', 'search.stages', 'updates.stages', 'watch.stopped', 'watch.moved', 'watch.undo', 'watch.matches', 'home.stopped', 'updates.stopped',
+  'watch.stages', 'search.stages', 'updates.stages', 'watch.stopped', 'watch.moved', 'watch.undo', 'watch.matches', 'watch.news', 'watch.wait', 'home.stopped', 'updates.stopped',
   'watch.draft', 'header.sizes', 'header.room', 'home.figures', 'home.askBrief',
   'states.crash', 'keep.saving', 'keep.tabs', 'keep.farDates', 'states.shell', 'search.back', 'header.focusTop', 'header.hitAreas', 'header.focusTabs', 'watch.cutoffDays',
   'fonts.fallback', 'fonts.afterData', 'states.boot', 'states.failed', 'find.failed', 'about.failed', 'states.silent',

@@ -20,19 +20,21 @@ import {
   deadlineRank,
   deadlineTile,
   exampleConditions,
+  freshEvents,
   gapNote,
   hitsOf,
-  isFreshEvent,
   isSavable,
   jgrantKey,
   nearCondition,
   noAudNote,
   readCond,
   readsNothing,
+  STANDS_MAX,
   standPhrase,
   stoppedNote,
   stoppedRecord,
   summarizeWatch,
+  swapOf,
   type Condition,
   type DeadlineTile,
   type WatchState,
@@ -699,8 +701,8 @@ function namedMatter(q: string, ctx: ChatContext, sum: WatchSummary): Matter | M
   const cm = ctxMatter(ctx);
   if (cm) return cm;
   if (body.length >= 2) return null;
-  const watched = sum.matters.map(v => v.m).filter((m): m is Matter => !!m);
-  return watched.find(m => m.events.some(e => isFreshEvent(e, ctx.model.watchIndex, ctx.state.watch.seen))) ?? watched[0] ?? null;
+  const watched = sum.matters.filter(v => v.m);
+  return (watched.find(v => freshEvents(v, ctx.model.watchIndex, ctx.state.watch.seen).size) ?? watched[0])?.m ?? null;
 }
 
 export function watchAnswer(q: string, ctx: ChatContext): ChatReply | null {
@@ -738,6 +740,14 @@ export function watchAnswer(q: string, ctx: ChatContext): ChatReply | null {
       };
     }
     const near = nearCondition(state.watch.conds, c);
+    // マイページの設定を変えたあとで、同じことばで頼まれた：前のものと入れかわる
+    const swap = swapOf(state.watch.conds, c);
+    if (!near && !swap && state.watch.conds.length >= STANDS_MAX) {
+      return {
+        text: `待ち受けは${STANDS_MAX}件までです。ウォッチで、どれかを外してから、もう一度聞いてください。`,
+        action: { label: 'ウォッチで待ち受けを見る', run: { kind: 'watch', target: 'w-stand' } }
+      };
+    }
     // 近い条件で待ち受けていても、このタブの中だけなら（保存できていない）、出たら知らせる約束は言わない
     const kept = !!near && onlyHere(ctx, w => !!nearCondition(w.conds, c));
     const s = near ?? c;
@@ -748,7 +758,7 @@ export function watchAnswer(q: string, ctx: ChatContext): ChatReply | null {
     // 前の読み方で保存した近い条件は、入れたことばとちがうことがある。そのときは、ちがいも言う（ウォッチの札と同じ一言）
     const gap = near ? gapNote(near, x => hitsOf(x, model.watchIndex, today, model.themeName).length, state.pf) : null;
     const head = [
-      `${near ? 'すでに、近い条件で待ち受けています' : '待ち受けに足しました'}：「${s.q}」`,
+      `${near ? 'すでに、近い条件で待ち受けています' : swap ? '待ち受けの条件を入れかえました' : '待ち受けに足しました'}：「${s.q}」`,
       ...(proc ? [PROCESS_ONLY_LINE] : []),
       ...condLines(s, model.themeName),
       ...(gap ? [gap] : [])

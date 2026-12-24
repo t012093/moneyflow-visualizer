@@ -424,7 +424,7 @@
   .k-row .btn{order:6;grid-column:1;width:100%;max-width:420px;margin-top:10px}
   .k-row .k-act>.lnk,.k-row .k-more-b{order:7;grid-column:2;align-self:center;justify-self:end;min-width:44px;margin:10px 0 0 18px;text-align:right}
   /* ボタンを押したあとの知らせ（保存できていない・ほかのタブで変わった）は、ボタンの下に */
-  .k-row .keep-in{order:7;grid-column:1/-1;margin-top:12px}
+  .k-row .k-act .keep-in{order:7;grid-column:1/-1;margin-top:12px}
   .k-row .k-more{order:8}
   .k-undo .lnk{margin:0 0 0 1em}
   .k-dl{margin-top:14px}

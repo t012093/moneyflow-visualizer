@@ -48,7 +48,10 @@ import {
   emptyWatch,
   nearCondition,
   resolveMatterIds,
+  shownHits,
+  STANDS_MAX,
   summarizeWatch,
+  swapOf,
   watchedDeadline,
   watchedMatter,
   type Condition,
@@ -846,6 +849,9 @@ export class AppStore {
     this.set({ ...patch, watch, ...this.write('watch', watch) });
   }
 
+  /** いまの日時（ISO）。ウォッチの控えに書く */
+  private nowIso = (): string => this.env.now().toISOString();
+
   private storedCache: { raw: string | null; watch: WatchState } | null = null;
 
   /**
@@ -887,7 +893,7 @@ export class AppStore {
     const m = this.model.matterOf(id);
     if (!m) return false;
     const w = this.state.watch;
-    this.saveWatch({ ...w, matters: [...w.matters, watchedMatter(id, m, this.model.watchIndex)] });
+    this.saveWatch({ ...w, matters: [...w.matters, watchedMatter(id, m, this.model.watchIndex, this.nowIso())] });
     return true;
   };
 
@@ -911,19 +917,34 @@ export class AppStore {
     return this.watchMatter(id);
   };
 
+  /** いま合っているものを、見せたものとして控える（lib/watch.ts の Shown）。補助金のファイルは、起動のあとに届く */
+  private standNow = (c: Condition, at: string): Condition => ({
+    ...c,
+    shown: shownHits(c, this.model.watchIndex, this.state.today, this.model.themeName, at, fileStatus(this.model.data, 'jgrants').state === 'ready')
+  });
+
   /**
-   * 待ち受けを足す。同じ条件や、ことばの重なる条件がすでにあれば、足さずにそれを返す。
-   * 足すだけで、すでにあれば足さないので、ほかのタブが変えていても、いまの中身に足す
+   * 待ち受けを足す。同じもの（lib/watch.ts の nearCondition）がすでにあれば、足さずにそれを返す。
+   * 都道府県などを変えたあとで、同じことばを入れたときは、前のものと、その場所で入れかえる（swapOf）。
+   * 足せる数まで来ていれば、足さずに null（ウォッチの「待ち受け」の節へ動く。そこに、そう書いてある：components/watch/Stands.tsx）。
+   * 足すだけなので、ほかのタブが変えていても、いまの中身に足す
    */
-  addCondition = (c: Condition): Condition => {
+  addCondition = (c: Condition): Condition | null => {
     this.fresh('watch');
     const w = this.state.watch;
     const near = nearCondition(w.conds, c);
     if (near) return near;
     const clean = cleanCondition(c);
-    if (!clean) return c;
-    this.saveWatch({ ...w, conds: [clean, ...w.conds] });
-    return clean;
+    if (!clean) return null;
+    const old = swapOf(w.conds, clean);
+    if (!old && w.conds.length >= STANDS_MAX) {
+      this.showWatch('w-sh');
+      return null;
+    }
+    // 前のものの控えは、条件がちがうので使わない
+    const saved = this.standNow({ ...clean, shown: undefined }, this.nowIso());
+    this.saveWatch({ ...w, conds: old ? w.conds.map(x => (x === old ? saved : x)) : [saved, ...w.conds] });
+    return saved;
   };
 
   removeCondition = (id: string): void => {
@@ -954,7 +975,7 @@ export class AppStore {
       this.saveWatch({ ...w, deadlines: w.deadlines.filter(d => canonicalKey(index, d.key) !== k) });
       return false;
     }
-    const entry = watchedDeadline(index, k);
+    const entry = watchedDeadline(index, k, this.nowIso());
     if (!entry) return false;
     this.saveWatch({ ...w, deadlines: [...w.deadlines, entry] });
     return true;
@@ -1032,18 +1053,19 @@ export class AppStore {
     return true;
   };
 
-  /** 「確認ずみにする」：前回見た日時をいまにし、案件の段階の控えも、いまの段階にそろえる */
+  /** 「確認ずみにする」：前回見た日時をいまにし、案件（段階と出来事）と待ち受け（合っているもの）の、見せたものの控えも、いまにそろえる */
   markSeen = (): void => {
     if (this.fresh('watch')) {
       this.refuse();
       return;
     }
     const w = this.state.watch;
+    const at = this.nowIso();
     const matters = w.matters.map(x => {
       const m = this.model.matterOf(x.id);
-      return m ? watchedMatter(x.id, m, this.model.watchIndex) : x;
+      return m ? watchedMatter(x.id, m, this.model.watchIndex, at) : x;
     });
-    this.saveWatch({ ...w, matters, seen: this.env.now().toISOString() });
+    this.saveWatch({ ...w, matters, conds: w.conds.map(c => this.standNow(c, at)), seen: at });
   };
 
   /** 「ウォッチをすべて消す」 */

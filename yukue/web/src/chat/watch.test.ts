@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { DATA_FILES, LOAD_TEXT, type AppData } from '../data/load.ts';
 import { buildModel } from '../data/model.ts';
 import { TWIN_MARK } from '../lib/updates.ts';
-import { hitsOf, readCond, wordGroupFacts, wordMissesOf, wordMissText, wordSets } from '../lib/watch.ts';
+import { hitsOf, readCond, STANDS_MAX, wordGroupFacts, wordMissesOf, wordMissText, wordSets } from '../lib/watch.ts';
 import { textArg } from '../state/route.ts';
 import { AppStore, type Env } from '../state/store.ts';
 import { fakeStorage, jgrant, makeModel, matter, program, update } from '../test/fixtures.ts';
@@ -1031,6 +1031,32 @@ describe('AIに聞く：ウォッチの聞き方', () => {
     expect(ask('半導体の補助金が出たら知らせて').text).toContain('条件に合う補助金や制度が出たら、ウォッチとホームに出します。');
   });
 
+  it('都道府県を変えたあとで、同じことばで頼んだら、前のものと入れかえて、そう言う', () => {
+    const { ask, store } = setup();
+    store.setProfileField('pref', '東京都');
+    ask('省エネの補助金が出たら教えて');
+    ask('半導体の補助金が出たら教えて');
+    store.setProfileField('pref', '大阪府');
+    const a = ask('省エネの補助金が出たら教えて');
+    expect(a.text).toContain('待ち受けの条件を入れかえました：「省エネの補助金」');
+    expect(a.text).toContain('・地域：大阪府（マイページから）');
+    expect(store.getState().watch.conds.map(c => [c.q, c.area])).toEqual([
+      ['半導体の補助金', ['東京都（マイページから）']],
+      ['省エネの補助金', ['大阪府（マイページから）']]
+    ]);
+    expect(ask('省エネの補助金が出たら教えて').text).toContain('すでに、近い条件で待ち受けています：「省エネの補助金」');
+  });
+
+  it('待ち受けが足せる数まで来ていたら、足さずに、そう言う。すでにあるものは、いつもどおり答える', () => {
+    const { ask, store } = setup();
+    for (let i = 0; i < STANDS_MAX; i++) store.addCondition(readCond(`語${i}の補助金`));
+    const a = ask('省エネの補助金が出たら教えて');
+    expect(a).toMatchObject({ text: '待ち受けは100件までです。ウォッチで、どれかを外してから、もう一度聞いてください。', action: { run: { kind: 'watch', target: 'w-stand' } } });
+    expect(a.effects).toBeUndefined();
+    expect(store.getState().watch.conds).toHaveLength(STANDS_MAX);
+    expect(ask('語3の補助金が出たら教えて').text).toContain('すでに、近い条件で待ち受けています：「語3の補助金」');
+  });
+
   it('種類や地域のほかに残ったことばも条件に入れて、そう言う。前の読み方で保存した近い条件なら、ちがいを言う', () => {
     const { ask, store } = setup();
     const a = ask('建築の補助金が出たら教えて');
@@ -1046,7 +1072,7 @@ describe('AIに聞く：ウォッチの聞き方', () => {
     // 入れ直すと、いまのデータでは合うものが無くなる（いまの条件には合うものがある）ので、入れ直すようには言わない
     expect(b.text).toContain('「建築」は、この条件に入っていません。入れたことばのとおりの条件に合うものは、いまはありません。');
     expect(b.text).not.toContain('入れ直して');
-    expect(other.store.getState().watch.conds).toEqual([{ id: 'sold', q: '建築の補助金', kind: ['補助金・助成金'], words: [], aud: [], theme: [], area: ['全国'] }]);
+    expect(other.store.getState().watch.conds).toEqual([{ id: 'sold', q: '建築の補助金', kind: ['補助金・助成金'], words: [], aud: [], theme: [], area: ['全国'], shown: expect.anything() }]);
     // 入れ直しても合うものがあるなら、入れ直し方を言う
     const third = setup();
     third.store.addCondition({ id: 'sold2', q: '省エネの補助金', kind: ['補助金・助成金'], words: [], aud: [], theme: [], area: ['全国'] });

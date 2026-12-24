@@ -4,7 +4,7 @@
  */
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { chipName, condValue, draftCapText, orWithPrev, wordRelNote } from '../../lib/standText.ts';
-import { COND_FIELDS, COND_LABELS, dropFromCond, dropWords, hitsOf, isSavable, wordMissesOf, type CondField, type Condition } from '../../lib/watch.ts';
+import { COND_FIELDS, COND_LABELS, dropFromCond, dropWords, hitsOf, isSavable, swapOf, wordMissesOf, type CondField, type Condition } from '../../lib/watch.ts';
 import { useApp, useUi } from '../../state/context.ts';
 import { Ic } from '../Icons.tsx';
 import { P } from '../Kit.tsx';
@@ -21,7 +21,7 @@ interface Props {
 
 export function Draft({ draft, grants, onChange, onSave, onCancel }: Props) {
   const { model } = useApp();
-  const { today } = useUi();
+  const { today, watch } = useUi();
   const box = useRef<HTMLDivElement>(null);
   /** 条件をはずした回数（はずすたびに、残りの条件の札へフォーカスを移す） */
   const [drops, setDrops] = useState(0);
@@ -70,6 +70,7 @@ export function Draft({ draft, grants, onChange, onSave, onCancel }: Props) {
       {savable && <P className="k-hint">いらない条件は、押すとはずせます</P>}
       <div className="chips">{COND_FIELDS.flatMap(k => draft[k].map((v, i) => chip(k, v, i)))}</div>
       {rel && <P className="k-hint">{rel}</P>}
+      {savable && swapOf(watch.conds, draft) && <P className="k-hint">同じ名前の待ち受けを、この条件に入れかえます。</P>}
       <P className="k-text w-draft-n">{savable ? draftCapText(hits, withoutArea, grants, noAud) : '地域のほかに、種類・ことば・対象のどれか1つが要ります。上の欄に入れ直してください。'}</P>
       {miss && (miss.shown.length > 0 || miss.whole) && <WordMissRows shown={miss.shown} more={miss.more} whole={miss.whole} onDrop={w => change(dropWords(draft, w))} />}
       <div className="k-acts">

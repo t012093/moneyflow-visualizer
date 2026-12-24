@@ -1,6 +1,6 @@
 /** 待ち受け：まだ出ていないものを、ことばを条件にして待つ。待ち受けの行（StandRow）、そのあとに、足す欄と下書き（Draft） */
 import { useEffect, useRef, useState } from 'react';
-import { exampleConditions, readCond, standPhrase, type CondView, type Condition } from '../../lib/watch.ts';
+import { exampleConditions, readCond, standPhrase, STANDS_MAX, type CondView, type Condition } from '../../lib/watch.ts';
 import { useApp, useUi } from '../../state/context.ts';
 import { FileNote, fileUnsure } from '../FileNote.tsx';
 import { P, Rows, Section } from '../Kit.tsx';
@@ -46,11 +46,17 @@ export function Stands({ views, n, examples, showExamples, undo, focusLater }: P
     setDraft(readCond(q, st.pf));
     setAsked(k => k + 1);
   };
-  const add = (c: Condition): void => focusLater('ws-' + store.addCondition(c).id);
+  /** 足したら、その行へ。足せる数まで来ていれば足さない（この節の見出しへ動く。下の1文が、わけを言う） */
+  const add = (c: Condition): boolean => {
+    const saved = store.addCondition(c);
+    if (saved) focusLater('ws-' + saved.id);
+    return !!saved;
+  };
 
   return (
     <Section id="w-stand" headId="w-sh" title="待ち受け" n={n || undefined} live note="まだ出ていないものを、条件で待ちます。">
       <FileNote keys={['jgrants']} className="w-first" />
+      {n >= STANDS_MAX && <P className="k-text">{`待ち受けは${STANDS_MAX}件までです。足すときは、どれかを外してください。`}</P>}
       {views.length > 0 && (
         <Rows label="待ち受け">
           {views.map(cv => {
@@ -101,9 +107,9 @@ export function Stands({ views, n, examples, showExamples, undo, focusLater }: P
             grants={grants}
             onChange={setDraft}
             onSave={() => {
+              if (!add(draft)) return;
               setDraft(null);
               setInput('');
-              add(draft);
             }}
             onCancel={() => {
               setDraft(null);

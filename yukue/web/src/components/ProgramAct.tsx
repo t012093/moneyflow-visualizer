@@ -5,12 +5,13 @@
  */
 import type { MatchLevel } from '../content.ts';
 import { shortName } from '../lib/due.ts';
-import { progAct, waitWords } from '../lib/prep.ts';
-import { nearCondition, readCond } from '../lib/watch.ts';
+import { progAct, waitCond } from '../lib/prep.ts';
+import { namedCondition } from '../lib/watch.ts';
 import { useApp, useUi } from '../state/context.ts';
 import type { Program } from '../types.ts';
 import { NewTab } from './Bits.tsx';
 import { Ext, Ic } from './Icons.tsx';
+import { useEntry, useWatchKept, watchingLabel } from './WatchBits.tsx';
 import { isHttps } from '../lib/updates.ts';
 
 export function ProgramAct({ p, lv, chosen }: { p: Program; lv?: MatchLevel | null; chosen?: boolean }) {
@@ -37,17 +38,25 @@ export function ProgramAct({ p, lv, chosen }: { p: Program; lv?: MatchLevel | nu
   );
 }
 
-/** 「次の回を待つ／待ち受け中」：受付が終わった制度の名前を、ウォッチの待ち受けに入れる（もう一度押すと外す） */
+/**
+ * 「次の回を待つ／待ち受け中」：受付が終わった制度の名前を、ウォッチの待ち受けに入れる（条件は lib/prep.ts の waitCond。もう一度押すと外す）。
+ * 前に、ちがう設定（都道府県など）で足したものも、同じ待ち受けとみなす（namedCondition）
+ */
 export function WaitButton({ p }: { p: Program }) {
   const { store } = useApp();
   const st = useUi();
-  const cond = readCond(waitWords(p), st.pf);
-  const on = nearCondition(st.watch.conds, cond);
+  const cond = waitCond(p, st.pf.pref);
+  const on = namedCondition(st.watch.conds, cond);
+  const kept = useWatchKept().cond(cond, namedCondition);
+  const { act, describedBy, notes } = useEntry(kept);
   return (
-    <button className="btn btn-ghost" type="button" aria-pressed={!!on} onClick={() => (on ? store.removeCondition(on.id) : store.addCondition(cond))}>
-      {on && <Ic name="check" />}
-      {on ? '待ち受け中' : '次の回を待つ'}
-      <span className="sr">：{shortName(p)}</span>
-    </button>
+    <>
+      <button className="btn btn-ghost" type="button" aria-pressed={!!on} aria-describedby={describedBy} onClick={() => act(() => (on ? store.removeCondition(on.id) : store.addCondition(cond)))}>
+        {on && <Ic name="check" />}
+        {on ? watchingLabel(kept, '待ち受け中') : '次の回を待つ'}
+        <span className="sr">：{shortName(p)}</span>
+      </button>
+      {notes}
+    </>
   );
 }

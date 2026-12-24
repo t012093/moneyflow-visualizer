@@ -8,7 +8,7 @@ import { callProgram } from '../../lib/callProgram.ts';
 import { dayText, eventDateLabel, leftText } from '../../lib/dates.ts';
 import { hasStages, nextSentence } from '../../lib/matters.ts';
 import { lastRecorded, matterAiTitle, matterCall, matterStageWord, type CallState } from '../../lib/updates.ts';
-import { matterMoved, NEAR_DAYS, type MatterView } from '../../lib/watch.ts';
+import { freshEvents, matterMoved, NEAR_DAYS, type MatterView } from '../../lib/watch.ts';
 import { typeInfo } from '../../content.ts';
 import { useApp, useUi } from '../../state/context.ts';
 import type { Matter } from '../../types.ts';
@@ -69,6 +69,7 @@ export function MatterRow({ v, seen, focusLater, undo, preview }: Props) {
   const cutProg = call?.cut ? model.programs.find(p => p.id === call.cut?.prog) : undefined;
   const ai = matterAiTitle(m, model.upById);
   const moved = !preview && matterMoved(v, model.watchIndex, seen);
+  const fresh = freshEvents(v, model.watchIndex, seen);
   const logId = `wlog-${m.id}`;
   /** くわしい中身を開いて、その中の1か所まで動かす */
   const showIn = (id: string): void => {
@@ -121,9 +122,9 @@ export function MatterRow({ v, seen, focusLater, undo, preview }: Props) {
       }
       more={
         <>
-          {hasStages(m) && <StageTrack m={m} seen={seen} today={today} onEvent={i => showIn(`wev-${m.id}-${i}`)} onOpen={() => showIn(`wo-${m.id}`)} />}
+          {hasStages(m) && <StageTrack m={m} fresh={fresh} today={today} onEvent={i => showIn(`wev-${m.id}-${i}`)} onOpen={() => showIn(`wo-${m.id}`)} />}
           <MoreArea id={logId} open={open}>
-            <MatterMore m={m} seen={seen} />
+            <MatterMore m={m} fresh={fresh} />
             {watchActs && <div className="k-acts">{watchActs}</div>}
           </MoreArea>
         </>

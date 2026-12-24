@@ -10,14 +10,14 @@ import { PREFS } from '../content.ts';
 import { cleanAppRecords, type AppRecords } from './apply.ts';
 import { isUsableIso, parseYmd } from './dates.ts';
 import { cleanProfile, type Profile } from './profile.ts';
-import { cleanWatch, hasWatches, type WatchState } from './watch.ts';
+import { cleanWatch, hasWatches, WATCH_MAX, type WatchState } from './watch.ts';
 
 /** ファイルの印。ほかのファイルとまちがえないため */
 export const BACKUP_APP = 'yukue';
 export const BACKUP_KIND = 'settings';
 export const BACKUP_VERSION = 1;
-/** 読み込むファイルの大きさの上限（バイト）。ふつうは数キロバイト */
-export const BACKUP_MAX_BYTES = 1_000_000;
+/** 読み込むファイルの大きさの上限（バイト）。ふつうは数キロバイト。ブラウザーに保存できる量（5MBほど）まで書いた人のファイルも、読めるように */
+export const BACKUP_MAX_BYTES = 5_000_000;
 
 export interface BackupData {
   profile: Profile;
@@ -63,8 +63,8 @@ const KEEP = '何も変えていません。';
 /** ゆくえで保存した設定のファイルではないとき（読めない文字・ほかのファイル） */
 const NOT_BACKUP = `ゆくえで保存した設定のファイルではありません。${KEEP}ゆくえの「ファイルに保存」で作ったファイルをえらんでください。`;
 
-/** ウォッチの並びの上限（cleanWatch が残す数）。これより長いファイルは、読み直す前に断る */
-export const WATCH_CAPS = { matters: 200, conds: 50, deadlines: 200, follow: 20 } as const;
+/** ウォッチの並びの上限（cleanWatch が残す数。追っている分野は、分野の数より多い数）。これより長いファイルは、読み直す前に断る */
+const CAPS = { ...WATCH_MAX, follow: 20 } as const;
 
 /** 形を見くらべるための文字列（キーの順を問わない） */
 function canon(v: unknown): string {
@@ -121,7 +121,7 @@ function checkWatch(v: unknown, now: Date): string | null {
   ] as const) {
     if (!Array.isArray(v[k])) return `ファイルの「ウォッチ」の「${name}」を読み取れませんでした。`;
     // 読み直しは、上限より後ろを捨てる。とても長いファイルは、読み直す前に断る
-    if ((v[k] as unknown[]).length > WATCH_CAPS[k]) return `ファイルの「ウォッチ」の「${name}」が多すぎます（${WATCH_CAPS[k]}件まで）。`;
+    if ((v[k] as unknown[]).length > CAPS[k]) return `ファイルの「ウォッチ」の「${name}」が多すぎます（${CAPS[k]}件まで）。`;
   }
   // 日付は、読めても、画面の日付の関数が扱えないもの（とても遠い年など）は断る。読み込むと、画面が出なくなることがある
   if (typeof v.seen !== 'string' || !isUsableIso(v.seen)) return 'ファイルの「ウォッチ」の、確認した日時が読めませんでした。';

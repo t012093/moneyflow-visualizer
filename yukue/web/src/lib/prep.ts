@@ -11,6 +11,7 @@ import { shortName } from './due.ts';
 import { isCutPast, isOver } from './find.ts';
 import { confirmFor } from './match.ts';
 import type { Profile } from './profile.ts';
+import { readCond, type Condition } from './watch.ts';
 
 type Need = ProgramApply['needs'][number];
 
@@ -168,3 +169,9 @@ export function waitWords(p: Pick<Program, 'name' | 'short'>): string {
   const s = bareName(shortName(p));
   return p.name.normalize('NFKC').includes(s.normalize('NFKC')) ? s : bareName(p.name);
 }
+
+/**
+ * 「次の回を待つ」で足す待ち受け。地域は、マイページの都道府県。マイページの立場は入れない：制度の名前で待つので、
+ * 「事業者の設定」で見ていても、だれ向けかの書かれていない公募を、後ろに回さない
+ */
+export const waitCond = (p: Pick<Program, 'name' | 'short'>, pref: string): Condition => readCond(waitWords(p), { kind: '', pref });

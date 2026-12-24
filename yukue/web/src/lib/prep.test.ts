@@ -7,7 +7,7 @@ import { program } from '../test/fixtures.ts';
 import type { Program } from '../types.ts';
 import { cleanAppRecords, newAppRecord, type AppRecord } from './apply.ts';
 import { applyPreset, cleanProfile, type Profile } from './profile.ts';
-import { checkKey, needFor, needName, prepCount, prepForm, prepNextText, prepOf, prepProgress, progAct, tsu, waitWords } from './prep.ts';
+import { checkKey, needFor, needName, prepCount, prepForm, prepNextText, prepOf, prepProgress, progAct, tsu, waitCond, waitWords } from './prep.ts';
 import { buildWatchIndex, cleanCondition, hitsOf, isSavable, readCond } from './watch.ts';
 
 const real = cleanPrograms(JSON.parse(readFileSync(fileURLToPath(new URL(`../../../data/${files.programs}`, import.meta.url)), 'utf8'))) ?? [];
@@ -174,10 +174,13 @@ describe('「次の回を待つ」で待ち受けに入れることば', () => {
     const rounds = real.filter(p => /補助金|助成金/.test(p.name));
     expect(rounds.length).toBeGreaterThan(8);
     for (const p of rounds) {
-      for (const set of [PF0, applyPreset('biz', PF0), applyPreset('person', PF0)]) {
-        const c = readCond(waitWords(p), set);
+      for (const pref of ['', '東京都']) {
+        const c = waitCond(p, pref);
         expect(isSavable(c), p.name).toBe(true);
-        expect(cleanCondition(c), p.name).not.toBeNull();
+        expect(cleanCondition(c), p.name).toEqual(c);
+        // 待つのは名前で。マイページの立場は入れない（入れると、だれ向けかの書かれていない公募が後ろに回り、制度がかわれば外れる）
+        expect(c.aud, p.name).toEqual(readCond(c.q).aud);
+        expect(c.area, p.name).toEqual([pref ? '東京都（マイページから）' : '全国']);
       }
       expect(hitsOf(readCond(waitWords(p)), index, TODAY, () => '').some(h => h.c.id === p.id), p.name).toBe(p.status !== 'closed' && !(p.deadline && p.deadline < TODAY));
     }
