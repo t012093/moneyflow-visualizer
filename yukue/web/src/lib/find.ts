@@ -3,10 +3,11 @@
  * どれも純粋な関数（「きょう」は引数で受け取る）。判定そのものは match.ts（制度のデータの rules）が行う。
  */
 import { LV, type AudId, type GROUPS, type MatchLevel } from '../content.ts';
-import type { Program } from '../types.ts';
+import type { Program, SourceLink } from '../types.ts';
 import { dayText, daysBetween } from './dates.ts';
 import type { Match, ProgramMatch, RuleCheck } from './match.ts';
 import { PROFILE_FIELDS, type KindId, type ProfileField } from './profile.ts';
+import { isHttps } from './updates.ts';
 
 /** 段階（合いそうな順） */
 export const LEVELS: readonly MatchLevel[] = (Object.keys(LV) as MatchLevel[]).sort((a, b) => LV[a].o - LV[b].o);
@@ -232,11 +233,60 @@ export function groupPrograms(list: readonly ProgramMatch[], today: string): Pro
   return { now: sort(out.now), cond: sort(out.cond, lv), when: sort(out.when, lv), over: sort(out.over), no: sort(out.no) };
 }
 
+/** すべての制度の一覧の、4つの組（受付のようすで分ける。画面に並ぶ順） */
+export const ALL_GROUPS = [
+  { id: 'dated', name: '締切がある' },
+  { id: 'always', name: '通年・これから' },
+  { id: 'held', name: '依頼済みの人だけ' },
+  { id: 'over', name: '受付が終わった' }
+] as const;
+export type AllGroupId = (typeof ALL_GROUPS)[number]['id'];
+
+/** 立場でえらんだすべての制度を、受付のようすで分ける。つなげると programsFor と同じ並び（チャットの答えのはじめの5件が、画面と同じになるように） */
+export function groupAll<P extends Program>(programs: readonly P[], aud: AudId, today: string): Record<AllGroupId, P[]> {
+  const out: Record<AllGroupId, P[]> = { dated: [], always: [], held: [], over: [] };
+  for (const p of programsFor(programs, aud, today)) out[ALL_GROUPS[dueRank(p, today)]!.id].push(p);
+  return out;
+}
+
 /** 対象外の見込みを除いた制度を、画面に並ぶ順で */
 export const fitList = (g: ProgramGroups): ProgramMatch[] => [...g.now, ...g.cond, ...g.when, ...g.over];
 
 /** いま受付中として数えるもの（受付が終わった・締切を過ぎた・先の手順の期限を過ぎた、のどれでもない） */
 export const isOpenNow = (p: Program, today: string): boolean => !isOver(p, today) && !isCutPast(p, today);
+
+/** 設定とくらべた結果の答え：ことばと、大きな数（0のときは無い）と、支える文 */
+export interface FitAnswer {
+  /** 「いま申請できそうな制度は、」。n が無いときは、これだけで1つの文 */
+  text: string;
+  n?: number;
+  /** ほかにもあること（「条件を確かめれば使える制度は、ほかに4件です。」）と、せまい幅での短い言い方 */
+  rest?: string;
+  restShort?: string;
+}
+
+/** 「必要なとき・これから」の組の言い方：必要なときに使えるものだけか、受付や対象がこれからのものだけか、両方か */
+function whenName(list: readonly ProgramMatch[]): string {
+  const need = list.filter(x => x.m.lv === 'when' && x.p.status !== 'soon').length;
+  return need === list.length ? '必要なときに使える制度は、' : need ? '必要なときや、これから使える制度は、' : 'これから受付や対象になる制度は、';
+}
+
+/**
+ * 帯の答え。いま申請できそうな制度の数。0件なら、つぎに言えること（条件を確かめれば使える → 必要なとき・これから → 受付が終わった → 無い）。
+ * 大きな数で「0件」とは言わない
+ */
+export function fitAnswer(g: ProgramGroups): FitAnswer {
+  const more = (list: readonly ProgramMatch[], lead: string, short: string): Pick<FitAnswer, 'rest' | 'restShort'> =>
+    list.length ? { rest: `${lead}ほかに${list.length}件です。`, restShort: `${short}、ほかに${list.length}件。` } : {};
+  if (g.now.length) {
+    const rest = g.cond.length ? more(g.cond, '条件を確かめれば使える制度は、', '条件を確かめれば') : more(g.when, whenName(g.when), '必要なとき・これから');
+    return { text: 'いま申請できそうな制度は、', n: g.now.length, ...rest };
+  }
+  if (g.cond.length) return { text: '条件を確かめれば使える制度は、', n: g.cond.length, ...more(g.when, whenName(g.when), '必要なとき・これから') };
+  if (g.when.length) return { text: whenName(g.when), n: g.when.length };
+  if (g.over.length) return { text: 'いまの設定で合いそうな制度は、どれも受付が終わりました。' };
+  return { text: 'いまの設定で合いそうな制度は、ありません。' };
+}
 
 /** 段階ごとの数（どの段階も 0 から） */
 export function levelCounts(list: readonly ProgramMatch[]): Record<MatchLevel, number> {
@@ -288,9 +338,6 @@ export interface CardCheck {
   lv?: RuleCheck['lv'];
 }
 
-/** カードに最初から出す条件の数。残りは「理由をすべて見る」で開く */
-export const CARD_TICKS = 3;
-
 /**
  * カードに出す条件の並び。段階を決めた条件（合わない・設定では分からない）を先に、
  * そのあとにほかの合わない条件、設定で答える項目、合った条件。同じ組のなかはデータの順。
@@ -320,3 +367,30 @@ export const CHECK_WORD: Record<RuleCheck['state'], string> = {
   ask: '設定で答える',
   cap: '設定では分からない'
 };
+
+/** 設定とくらべた理由（行の「くわしく」）：合っている点・合わない点・条件（設定では決まらないこと）・設定に入れるとはっきりすること */
+export interface Reasons {
+  ok: string[];
+  no: string[];
+  cond: string[];
+  asks: { field: ProfileField; text: string }[];
+}
+
+export function reasonsOf(p: Pick<Program, 'whenNote'>, m: Match | null): Reasons {
+  const out: Reasons = { ok: [], no: [], cond: [], asks: [] };
+  // いつ使えるか（「出産したときに使えます」）は、設定がまだの人にも、条件として言う
+  if (p.whenNote && (!m || m.lv === 'when')) out.cond.push(p.whenNote);
+  if (!m) return out;
+  for (const c of cardChecks(m, p)) {
+    if (c.state === 'ok') out.ok.push(c.text);
+    else if (c.state === 'ask' && c.field) out.asks.push({ field: c.field, text: c.text });
+    else (c.state === 'ng' && !tickLevel(c) ? out.no : out.cond).push(c.text);
+  }
+  return out;
+}
+
+/** 公式ページのリンク：もとにしたページと、案内のページ。https だけ・同じページは1つ */
+export function sourcesOf(p: Pick<Program, 'sources' | 'link'>): SourceLink[] {
+  const seen = new Set<string>();
+  return [...(p.sources ?? []), p.link].filter(l => isHttps(l.url) && !seen.has(l.url) && !!seen.add(l.url));
+}
