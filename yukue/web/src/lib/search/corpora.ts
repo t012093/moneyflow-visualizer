@@ -252,8 +252,11 @@ const PROGRAM_FIELDS: readonly FieldSpec[] = [
   { key: 'area', w: W.meta },
   { key: 'who', w: W.text, ex: true, label: '対象' },
   { key: 'amount', w: W.text, ex: true, label: '金額' },
-  { key: 'note', w: W.text, ex: true, label: '金額の説明' }
+  { key: 'note', w: W.text, ex: true, label: '金額の説明' },
+  { key: 'confirm', w: W.text, ex: true, kana: true, label: '確かめること' }
 ];
+/** 制度の「確かめること」の欄の番号（カタカナのことばのときだけ見る：FieldSpec.kana） */
+const PROGRAM_CONFIRM = PROGRAM_FIELDS.length - 1;
 
 /** 人が整えた制度の受付の状態（yukue/shared/types.ts の Program.status の説明のとおり） */
 const PROGRAM_STATUS: Record<Program['status'], HitBadge> = {
@@ -315,9 +318,9 @@ export function programsCorpus(programs: readonly Program[], grants: readonly JG
     items,
     x =>
       'p' in x
-        ? [x.p.name, x.g && x.g.title !== x.p.name ? x.g.title : null, x.p.kind, x.p.by, '', x.p.who, x.p.amt, x.p.amtNote]
-        : [x.g.title, null, '補助金', '', x.g.area, x.g.employees, x.g.maxAmount != null ? `上限 ${fmtYen(x.g.maxAmount)}` : '', ''],
-    (x, v) => makeDoc(v, 'p' in x ? PROGRAM_RANK : x.g.end ? PROGRAM_RANK / 2 - ymdNumber(x.g.end) : 0),
+        ? [x.p.name, x.g && x.g.title !== x.p.name ? x.g.title : null, x.p.kind, x.p.by, '', x.p.who, x.p.amt, x.p.amtNote, x.p.confirm]
+        : [x.g.title, null, '補助金', '', x.g.area, x.g.employees, x.g.maxAmount != null ? `上限 ${fmtYen(x.g.maxAmount)}` : '', '', ''],
+    (x, v) => makeDoc(v, 'p' in x ? PROGRAM_RANK : x.g.end ? PROGRAM_RANK / 2 - ymdNumber(x.g.end) : 0, { kana: PROGRAM_CONFIRM }),
     x => {
       if ('p' in x) {
         // 締切より前に済ませる手順の期限がまだなら、何がいつまでかを説明の先頭に（行の左の日付は締切のまま）。

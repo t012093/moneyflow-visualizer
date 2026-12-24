@@ -3,12 +3,15 @@
  * 全角と半角、大文字と小文字、カタカナとひらがなのちがいを気にせずにさがせるようにする。
  */
 
-/** カタカナ（ァ〜ヶ）を、ひらがなにする */
-const toHiragana = (s: string): string => s.replace(/[ァ-ヶ]/g, ch => String.fromCharCode(ch.charCodeAt(0) - 0x60));
+/** カタカナ（ァ〜ヶ）を、ひらがなにする（字の数は変わらない） */
+export const toHiragana = (s: string): string => s.replace(/[ァ-ヶ]/g, ch => String.fromCharCode(ch.charCodeAt(0) - 0x60));
+
+/** 全角・半角と、大文字・小文字だけをそろえる（カタカナとひらがなは、書いてあるまま） */
+export const foldWidth = (s: string): string => s.normalize('NFKC').toLowerCase();
 
 /** 全角・半角、大文字・小文字、カタカナ・ひらがなをそろえる。空白の並びは1つの空白にし、前後の空白は取る */
 export function foldText(s: string): string {
-  return toHiragana(s.normalize('NFKC').toLowerCase()).replace(/\s+/g, ' ').trim();
+  return toHiragana(foldWidth(s)).replace(/\s+/g, ' ').trim();
 }
 
 /** さがすことばを、空白で区切る（そろえた形で返す。同じことばは1つにまとめる） */
@@ -47,7 +50,7 @@ export function markTerms(
   let folded = '';
   const owner: number[] = [];
   units.forEach((unit, i) => {
-    const f = toHiragana(unit.normalize('NFKC').toLowerCase()).replace(/\s/g, ' ');
+    const f = toHiragana(foldWidth(unit)).replace(/\s/g, ' ');
     for (let k = 0; k < f.length; k++) owner.push(i);
     folded += f;
   });

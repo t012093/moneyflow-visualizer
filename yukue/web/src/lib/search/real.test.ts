@@ -8,6 +8,7 @@ import { cleanJGrants, cleanMatters, cleanPrograms, cleanUpdates, isBudget, type
 import { buildModel, type Model } from '../../data/model.ts';
 import { filterJGrants } from '../jgrants.ts';
 import { corpRows, filterCorps, filterProjects, ministryNames, projectRows } from '../projects.ts';
+import { namesTown } from '../place.ts';
 import { foldText } from '../text.ts';
 import type { JGrant } from '../../types.ts';
 import { canonicalKey, jgrantIdOfUrl, programKey } from '../watch.ts';
@@ -15,7 +16,8 @@ import { datasetsCorpus, modelCorpora, payeesCorpus, projectsCorpus } from './co
 import { clipQuery, FIRST_LIMIT, orderKinds, parseQuery, QUERY_MAX, QUOTE_MAX, quoteText, searchAll, searchCorpus, type Corpora } from './engine.ts';
 import { candidateWords, exampleWords } from './examples.ts';
 import { SEARCH_KINDS, type Corpus, type Doc, type SearchKind } from './types.ts';
-import { ALL_READY, announce, bandSay, rowsMaxYen, tallies } from './view.ts';
+import { fewerWords } from './fewer.ts';
+import { ALL_READY, announce, bandSay, rowsMaxYen, shortSay, tallies, totalOf } from './view.ts';
 
 /**
  * 実際のデータ（yukue/data）で「さがす」を確かめる：大きなファイルを1回だけそろえること、
@@ -483,5 +485,27 @@ describe('実際のデータ：ことばの例', () => {
       const hitKinds = SEARCH_KINDS.filter(k => (r.kinds[k]?.total ?? 0) > 0);
       expect(hitKinds.length, e.word).toBeGreaterThanOrEqual(3);
     }
+  });
+});
+
+describe('実際のデータ：短いことば・何も見つからないとき', () => {
+  it('「レジ」：機器のことを書いたデジタル化・AI導入補助金が、いちばん先。その文が見える', () => {
+    const r = searchAll(corpora, 'レジ');
+    expect(orderKinds(Object.values(r.kinds))[0]).toBe('programs');
+    const first = r.kinds.programs!.hits[0]!;
+    expect(first.id).toBe('it-dx');
+    expect(first.excerpt).toContain('レジやパソコンなどの機器は、この通常枠の対象の費用に入っていません');
+    expect(shortSay(r, tallies(r, ALL_READY))).toMatch(/^「レジ」だけのことばがあるのは\d+件で、先に並べています。ほかは、「/);
+  });
+  it('「横浜市 子ども 手当」：1つ減らすと見つかるものだけ。件数は、押した先と同じ', () => {
+    const got = fewerWords('横浜市 子ども 手当', corpora)!;
+    expect(got.drop).toBe(true);
+    expect(got.tries.map(t => t.text)).toContain('子ども 手当');
+    for (const t of got.tries) expect(totalOf(tallies(searchAll(corpora, t.text), ALL_READY)), t.text).toBe(t.hits);
+  });
+  it('市・区・町・村の名前の支出先は、どれも市区町村の名前と読む', () => {
+    const towns = payees.items.map(p => p.n).filter(n => /^[^\s（]{1,8}[市区町村]$/.test(n));
+    expect(towns.length).toBeGreaterThan(300);
+    expect(towns.filter(n => !namesTown(n))).toEqual([]);
   });
 });

@@ -4,7 +4,7 @@ import { catalog, grants, matters, programs, rsIndex, rsPayees } from '../../tes
 import { argParams, parseRoute, routeHref } from '../../state/route.ts';
 import { EMPTY_ARG, parseSearchArg, plainSearchArg, searchArg } from './arg.ts';
 import { budgetCorpus, datasetsCorpus, mattersCorpus, payeesCorpus, programsCorpus, projectsCorpus, updatesCorpus } from './corpora.ts';
-import { parseQuery, searchAll, type Corpora } from './engine.ts';
+import { makeDoc, parseQuery, searchAll, type Corpora } from './engine.ts';
 import { candidateWords, exampleWords } from './examples.ts';
 import type { SearchHit } from './types.ts';
 import {
@@ -29,6 +29,7 @@ import {
   rowDate,
   rowDue,
   rowsMaxYen,
+  shortSay,
   stateOf,
   stateWord,
   tallies,
@@ -251,14 +252,42 @@ describe('読み上げる文', () => {
   });
 });
 
-describe('見つからなかったときの次の手', () => {
-  it('2語以上なら、1語ずつためせるように。さがせなかった種類と、読み込み中の種類', () => {
-    expect(noHitHelp(parseQuery('医療　ＤＸ 東京'), FAILED)).toEqual({ words: ['医療', 'ＤＸ', '東京'], skipped: ['projects', 'payees', 'datasets'], loading: [] });
-    expect(noHitHelp(parseQuery('医療'), LOADING)).toEqual({ words: [], skipped: [], loading: ['projects', 'payees', 'datasets'] });
+describe('短いカタカナのことばが、長いことばの一部に当たっただけのとき（shortSay）', () => {
+  const FIELDS = [{ key: 't', w: 30, name: true }];
+  const kana = (...titles: string[]): Corpora => ({
+    projects: { kind: 'projects', fields: FIELDS, docs: titles.map(t => makeDoc([t], 0)), raw: i => [titles[i] ?? ''], hit: i => ({ kind: 'projects', id: String(i), title: titles[i] ?? '', context: '', href: '#', external: false }) }
   });
+  const say = (cs: Corpora, q: string, states = ALL_READY, filter: 'projects' | null = null): string => {
+    const r = searchAll(cs, q);
+    return shortSay(r, tallies(r, states), filter);
+  };
+  const LONG = ['クレジット制度', 'レジリエンス強化', '北海道レジリエンス', 'レジデンス', 'サイバーレジリエンスの強化'];
 
-  it('同じことばを2回打っても、1語として数える', () => {
-    expect(noHitHelp(parseQuery('医療 医療'), ALL_READY).words).toEqual([]);
+  it('そのことばだけのものが無ければ、そう言う。例は、出ている行の、書いてあるままのことばを3つまで（ことばで始まる題が先に並ぶ。同じことばは1つに）', () => {
+    expect(say(kana(...LONG), 'レジ')).toBe('「レジ」だけのことばは、見つかりませんでした。下は、「レジリエンス」「レジデンス」「クレジット」など、長いことばの一部に入っているものです。');
+    // 半角で打っても、全角で引く
+    expect(say(kana('クレジット'), 'ﾚｼﾞ')).toContain('「レジ」だけのことばは、見つかりませんでした。下は、「クレジット」など、');
+  });
+  it('そのことばだけのものが1割に満たなければ、その件数。1割以上なら言わない', () => {
+    const many = Array.from({ length: 11 }, (_, i) => `クレジット${i}`);
+    expect(say(kana(...many, 'レジの導入'), 'レジ')).toBe('「レジ」だけのことばがあるのは1件で、先に並べています。ほかは、「クレジット」など、長いことばの一部です。');
+    expect(say(kana(...many.slice(0, 9), 'レジの導入'), 'レジ')).toBe('');
+  });
+  it('ほかのことばといっしょのとき・種類で絞っているときは、「見つからなかった」と言い切らない', () => {
+    expect(say(kana(...LONG), 'レジ 制度')).toBe('この中に、「レジ」だけのことばはありません。「クレジット」など、長いことばの一部に入っているものです。');
+    expect(say(kana(...LONG), 'レジ', ALL_READY, 'projects')).toMatch(/^この中に、/);
+  });
+  it('4文字以上・ひらがな・漢字のことば、読み込み中、何も見つからないとき、短いことばが2つのときは、何も言わない', () => {
+    expect(say(kana(...LONG), 'レジリ')).not.toBe('');
+    for (const q of ['クレジ' + 'ット', 'れじ', '制度', 'ダム', 'レジ サイ']) expect(say(kana(...LONG), q), q).toBe('');
+    expect(say(kana(...LONG), 'レジ', LOADING)).toBe('');
+  });
+});
+
+describe('見つからなかったときの次の手', () => {
+  it('さがせなかった種類と、読み込み中の種類（ことばを1つ減らすのは fewer.test.ts）', () => {
+    expect(noHitHelp(FAILED)).toEqual({ skipped: ['projects', 'payees', 'datasets'], loading: [] });
+    expect(noHitHelp(LOADING)).toEqual({ skipped: [], loading: ['projects', 'payees', 'datasets'] });
   });
 });
 
@@ -441,21 +470,86 @@ describe('起動のあとに届くファイル（法案と予算の案件・受�
   });
 
   it('見つからなかったとき：受付中の補助金の状態も、次の手に', () => {
-    const q = parseQuery('あいうえお');
-    expect(noHitHelp(q, ALL_READY, 'failed')).toEqual({ words: [], skipped: [], loading: [], part: 'failed' });
-    expect(noHitHelp(q, ALL_READY)).toEqual({ words: [], skipped: [], loading: [] });
-    expect(noHitHelp(q, LOST)).toEqual({ words: [], skipped: ['matters'], loading: [] });
+    expect(noHitHelp(ALL_READY, 'failed')).toEqual({ skipped: [], loading: [], part: 'failed' });
+    expect(noHitHelp(ALL_READY)).toEqual({ skipped: [], loading: [] });
+    expect(noHitHelp(LOST)).toEqual({ skipped: ['matters'], loading: [] });
   });
 
-  it('見つからなかったとき：ためすことばは、さがすときに同じ字になるものを1つにまとめてから、4つまで', () => {
-    const words = (text: string): string[] => noHitHelp(parseQuery(text), ALL_READY).words;
-    expect(words('介護 ぬぬぬ')).toEqual(['介護', 'ぬぬぬ']);
-    // 終わりの長音、カタカナとひらがな、全角と半角のちがいだけなら、同じことば（はじめに打った形を残す）
-    expect(words('モニター ぬぬぬ モニタ')).toEqual(['モニター', 'ぬぬぬ']);
-    expect(words('データー データ でーた')).toEqual([]);
-    expect(words('介護 介護')).toEqual([]);
-    // 同じことばが先に4つを使いきって、5つめのちがうことばが消えることはない
-    expect(words('モニター モニタ もにた 介護 保育 防衛 年金')).toEqual(['モニター', '介護', '保育', '防衛']);
+  it('制度・補助金のタイル：補助金は「制度をさがす」と同じ数（受付中のもの全部）で言い、1行にまとめた数を添える', () => {
+    expect(programsWhat(27, 239, 264)).toBe('人が確かめた制度 27件と、受付中の補助金 239件（同じもの 2件は1行に）');
+    expect(programsWhat(27, 0, 27)).toBe('人が確かめた制度 27件と、受付中の補助金 0件');
+    expect(programsWhat(1000, 2000, 3000)).toBe('人が確かめた制度 1,000件と、受付中の補助金 2,000件');
+  });
+
+  it('読み込みの結果を、種類の状態にする', () => {
+    expect(stateOf({ status: 'loading' })).toBe('loading');
+    expect(stateOf({ status: 'ready' })).toBe('ready');
+    expect(stateOf({ status: 'error' })).toBe('failed');
+  });
+});
+
+describe('起動のあとに届くファイル（法案と予算の案件・受付中の補助金）：届くまで・読めなかったときに、0件とも「見つからない」とも言わない', () => {
+  const LATE: KindStates = { ...ALL_READY, matters: 'loading' };
+  const LOST: KindStates = { ...ALL_READY, matters: 'failed' };
+
+  it('ファイルの状態（待っている・読めなかった・それ以外）を、さがすときの状態にする', () => {
+    expect([lateState('waiting'), lateState('failed'), lateState(null)]).toEqual(['loading', 'failed', 'ready']);
+    expect([latePart('waiting'), latePart('failed'), latePart(null)]).toEqual(['loading', 'failed', null]);
+  });
+
+  it('法案と予算の案件：件数を数えず（0と言わない）、まとまりは読めていない種類に入る。「すべて」の件数は言い切らない', () => {
+    const r = searchAll(corpora, '医療');
+    expect(tallies(r, LATE).find(x => x.kind === 'matters')).toEqual({ kind: 'matters', state: 'loading', total: null, strength: 0 });
+    expect(tallies(r, LOST).find(x => x.kind === 'matters')).toEqual({ kind: 'matters', state: 'failed', total: null, strength: 0 });
+    expect(groupPlan(r, LOST, null).at(-1)).toEqual({ kind: 'matters', state: 'failed' });
+    expect(groupPlan(r, LATE, 'matters')).toEqual([{ kind: 'matters', state: 'loading' }]);
+    expect([unsureOf(tallies(r, LATE)), unsureOf(tallies(r, LOST)), unsureOf(tallies(r, FAILED)), unsureOf(tallies(r, ALL_READY))]).toEqual([true, true, true, false]);
+  });
+
+  it('読み上げ：読み込み中・読み込めなかった種類の名前を言う。絞り込んだ種類が読めなかったら、それだけを言う', () => {
+    const r = searchAll(corpora, '医療');
+    expect(announce(r.query, tallies(r, LATE))).toBe('医療：5種類で 14件見つかりました。法案と予算の案件は読み込み中です。');
+    expect(announce(r.query, tallies(r, LOST))).toBe('医療：5種類で 14件見つかりました。法案と予算の案件は読み込めませんでした。');
+    expect(announce(r.query, tallies(r, LOST), 'matters')).toBe('医療：法案と予算の案件は読み込めませんでした。');
+    expect(announce(r.query, tallies(r, LATE), 'matters')).toBe('医療：法案と予算の案件は読み込み中です。');
+    const none = searchAll(corpora, 'あいうえお');
+    expect(announce(none.query, tallies(none, LATE))).toBe('あいうえお：いまのところ見つかっていません。法案と予算の案件は読み込み中です。');
+    expect(announce(none.query, tallies(none, LOST))).toBe('あいうえお：読み込めた種類には見つかりませんでした。法案と予算の案件は読み込めませんでした。');
+    expect(announce(none.query, tallies(none, ALL_READY))).toBe('あいうえお：見つかりませんでした。');
+  });
+
+  it('受付中の補助金：制度・補助金の件数に印（part）を付け（人が確かめた制度だけの数）、当たりが0件でもまとまりを出す', () => {
+    const only = { updates: corpora.updates, budget: corpora.budget, programs: programsCorpus(programs, []) };
+    const r = searchAll(only, '国債');
+    const t = tallies(r, ALL_READY, 'loading');
+    expect(t.find(x => x.kind === 'programs')).toEqual({ kind: 'programs', state: 'ready', total: 0, strength: 0, part: 'loading' });
+    expect(t.filter(x => x.part).map(x => x.kind)).toEqual(['programs']);
+    expect(unsureOf(t)).toBe(true);
+    // 当たった種類のあと、読めていない種類の前
+    expect(groupPlan(r, LOADING, null, 'failed').map(g => g.kind)).toEqual(['budget', 'updates', 'programs', 'projects', 'payees', 'datasets']);
+    expect(groupPlan(r, LOADING, null, 'failed').find(g => g.kind === 'programs')).toEqual({ kind: 'programs', state: 'ready' });
+    // 読めたなら、0件のまとまりは出さない
+    expect(groupPlan(r, ALL_READY, null).map(g => g.kind)).toEqual(['budget', 'updates']);
+    // 当たりがあれば、ふつうの順に1回だけ
+    const hit = searchAll(corpora, '医療');
+    expect(groupPlan(hit, ALL_READY, null, 'loading').filter(g => g.kind === 'programs')).toHaveLength(1);
+  });
+
+  it('読み上げ：受付中の補助金をまださがせていなければ、そう言う（人が確かめた制度に無くても「見つからない」とは言い切らない）', () => {
+    const none = searchAll(corpora, 'あいうえお');
+    expect(announce(none.query, tallies(none, ALL_READY, 'loading'))).toBe('あいうえお：いまのところ見つかっていません。受付中の補助金は読み込み中です。');
+    expect(announce(none.query, tallies(none, ALL_READY, 'failed'))).toBe('あいうえお：読み込めた種類には見つかりませんでした。受付中の補助金は読み込めませんでした。');
+    expect(announce(none.query, tallies(none, ALL_READY, 'failed'), 'programs')).toBe('あいうえお：人が確かめた制度には見つかりませんでした。受付中の補助金は読み込めませんでした。');
+    expect(announce(none.query, tallies(none, ALL_READY, 'loading'), 'programs')).toBe('あいうえお：いまのところ見つかっていません。受付中の補助金は読み込み中です。');
+    const r = searchAll(corpora, '医療');
+    expect(announce(r.query, tallies(r, ALL_READY, 'loading'), 'programs')).toBe('医療：制度・補助金で 4件見つかりました。受付中の補助金は読み込み中です。');
+    expect(announce(r.query, tallies(r, LATE, 'failed'))).toBe('医療：5種類で 14件見つかりました。法案と予算の案件は読み込み中です。受付中の補助金は読み込めませんでした。');
+  });
+
+  it('見つからなかったとき：受付中の補助金の状態も、次の手に', () => {
+    expect(noHitHelp(ALL_READY, 'failed')).toEqual({ skipped: [], loading: [], part: 'failed' });
+    expect(noHitHelp(ALL_READY)).toEqual({ skipped: [], loading: [] });
+    expect(noHitHelp(LOST)).toEqual({ skipped: ['matters'], loading: [] });
   });
 
   it('制度・補助金のタイル：受付中の補助金の件数を 0 と言わず、読み込み中・読み込めなかったと言う', () => {

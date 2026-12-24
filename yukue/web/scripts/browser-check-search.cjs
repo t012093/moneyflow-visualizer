@@ -31,7 +31,8 @@
  *     （読み込み直しても同じ。390px ライト・1440px ダーク）。結果のお金の流れの行をキーボードの Enter で開くと、画面が図まで
  *     動かすので、フォーカスは見えている所（図の枠）で、次の Tab でページが動かない
  *   ・区切りのことばから打ちかえると、戻るで前のことばに戻れる
- *   ・法人番号（全角・区切りつき）で支出先、見つからないことば（2語なら1語ずつの案内）
+ *   ・法人番号（全角・区切りつき）で支出先、見つからないことば（1つ減らすと見つかることばの案内、市の名前があれば、市区町村の制度のこと）、
+ *     短いカタカナのことば（「レジ」）は、そのことばだけのものが先で、長いことばの一部に当たったものはそう言う
  *   ・府省の名前（国土交通省）：事業が支出先より先。当初予算の無い事業は「0円」ではなく「当初予算なし」
  *   ・予算の項目の金額は、お金の流れと同じ文字（公表の金額 exact.oku を億円に四捨五入、1兆円からは兆円の小数1桁）。
  *     「雇用」の雇用・労災は 456億円（0.01兆円に丸めた値からの 500億円ではない）。1440px・ライトでは、56項目すべてを1つずつ確かめる
@@ -44,7 +45,7 @@
  *   ・字の大きさと太さ（状態のことばは太く16px から）、欄と「さがす」のボタンの高さ、押せる範囲（44px から）、「もう一度読み込む」
  * そのほか：事業・支出先・国のデータが無いとき・読み込めないとき（どちらも「読み込めませんでした」：1つのまとまりにまとめる）
  *          （もう一度読み込む。読めたら、フォーカスはその種類の見出しへ）、何万字のことば（アドレスで来ても、貼っても、
- *          はじめの500文字でさがし、そう言う。見出しと読み上げは、はじめの40文字と「…」、ことばを減らす札は16文字と「…」
+ *          はじめの500文字でさがし、そう言う。見出し・読み上げ・ことばを減らす札は、はじめの40文字と「…」
  *          だけを引く）、ほかの幅（いちばん狭い幅と、形の変わるところ：scripts/lib/steps.cjs の MORE_WIDTHS）でのはみ出し
  *          （320px・390px は、読み込めなかったとき・ファイルが無いときの最初の画面も。「もう一度読み込む」は折り返して、
  *          44px の高さで、文字がボタンの内側の余白に食いこまない）、動きを減らす設定。
@@ -88,6 +89,8 @@ const WIDTHS = widths(...MORE_WIDTHS);
 /** いくつもの種類に当たることば（下で、実際のデータで当たる種類の数を確かめる） */
 const WORD = '医療';
 const NOTHING = 'あいうえおかきくけこ';
+// 3つがそろうものは無く、1つ減らすと見つかることば（市の名前を含む）
+const TOWN = '横浜市 子ども 手当';
 const CORP = '7010005013337';
 const CORP_TYPED = '７０１０－００５０－１３３３７';
 const MINISTRY = '国土交通省';
@@ -652,8 +655,27 @@ async function run() {
       await shot('search-nothing');
       await page.fill('#sxQ', `${WORD} ${NOTHING}`);
       await page.waitForSelector('#v-search .sx-nohit .chips a.chip');
-      const fewer = await page.$$eval('#v-search .sx-nohit .chips a.chip', els => els.map(e => e.textContent));
-      check(where, '2語なら、1語ずつでためすリンク', fewer.join('|') === `${WORD}|${NOTHING}`, fewer);
+      const fewerOf = () => page.$$eval('#v-search .sx-nohit .chips a.chip', els => els.map(e => ({ text: e.childNodes[0].textContent, n: Number((e.querySelector('small') || { textContent: '' }).textContent.replace(/[^\d]/g, '')) })));
+      const fewer = await fewerOf();
+      check(where, '2語なら、残りの1語でさがすリンク。見つからないことばは出さない', fewer.map(f => f.text).join('|') === WORD && fewer[0].n > 0, fewer);
+      // 3語：1つ減らした残りのことばで、見つかるものだけ。押すと、そのことばの結果で、件数は札のとおり
+      await page.fill('#sxQ', TOWN);
+      await page.waitForFunction(t => document.querySelector('#v-search .sx-nohit') && [...document.querySelectorAll('#v-search .sx-nohit .chips a.chip')].every(a => a.childNodes[0].textContent !== t), WORD);
+      const three = await fewerOf();
+      const drops = TOWN.split(' ').map((_, i, w) => w.filter((_, k) => k !== i).join(' '));
+      const help = await page.locator('#v-search .sx-nohit').innerText();
+      check(where, `「${TOWN}」：ことばを1つ減らすと見つかるものだけを、減らした残りのことばの名前で`, help.includes('ことばを1つ減らす') && three.length > 0 && three.every(f => drops.includes(f.text) && f.n > 0), three);
+      check(where, `「${TOWN}」：市区町村の制度は、Jグランツの補助金のほかは載せていないと言う`, help.replace(/\s/g, '').includes('市区町村の制度は、Jグランツに出ている補助金のほかは、載せていません。お住まいの市区町村のページで確かめてください。'), help);
+      await shot('search-fewer');
+      await page.locator('#v-search .sx-nohit .chips a.chip').first().click();
+      await page.waitForSelector('#v-search .sx-g');
+      const went = { q: await page.inputValue('#sxQ'), n: Number((await kindsOf(page)).reduce((sum, k) => sum + Number(String(k.n).replace(/,/g, '')), 0)) };
+      check(where, '札を押すと、残りのことばで開き、件数は札のとおり', went.q === three[0].text && went.n === three[0].n, { went, three });
+      // 短いカタカナのことば：長いことばの一部に当たっただけのものは、あとに。そう言う1文
+      await page.fill('#sxQ', 'レジ');
+      await page.waitForSelector('#v-search .sx-short');
+      const till = { say: (await page.locator('#v-search .sx-short').innerText()).replace(/\s/g, ''), firsts: await page.$$eval('#v-search .sx-g', gs => gs.slice(0, 1).map(g => g.querySelector('.sx-rows > li').textContent)) };
+      check(where, '「レジ」：「クレジット」「レジリエンス」に当たっただけのものは、あとに並べ、そう言う', /^「レジ」だけのことば(?:があるのは\d+件で、先に並べています。ほか|は、見つかりませんでした。下)は、「[ァ-ヶー]+」.*など、長いことばの一部(?:に入っているもの)?です。$/.test(till.say) && till.say.includes('先に並べて') === !!till.firsts[0].match(/(^|[^ァ-ヶー])レジ($|[^ァ-ヶー])/), till);
 
       /* ---------- 府省の名前・当初予算の無い事業 ---------- */
       await page.fill('#sxQ', MINISTRY);
@@ -1607,8 +1629,6 @@ async function run() {
     // 見出しと読み上げに引くのは、はじめの40文字と「…」（lib/search/engine.ts の QUOTE_MAX・quoteText）
     const QUOTE = 40;
     const quote = (t, n = QUOTE) => { const c = [...t.trim()]; return c.length <= n ? c.join('') : c.slice(0, n).join('').trim() + '…'; };
-    // 「ことばを減らす」の札は折り返さないので、はじめの16文字と「…」（components/search/NoHits.tsx の WORD_CHIP_MAX）
-    const CHIP = 16;
     const clip = t => [...t.trim()].slice(0, CLIP).join('').trim();
     const NOTE = `ことばが長すぎるため、はじめの${CLIP}文字でさがしました。`;
     // 読み上げは、打ち終わって少し待ってから書く（views/SearchView.tsx の SAY_DELAY）。遅い機械では、読み込み中に書いた文（「…は読み込み中です」）が
@@ -1654,13 +1674,19 @@ async function run() {
       // 絞り込みを外す（絞っている間は、見つからないときのまとめを出さない）
       if (zeros.length) await page.click('#sx-k-all');
       await page.waitForFunction(() => !/&k=/.test(location.hash));
-      // ことばを減らす札：見せるのは、はじめの16文字と「…」。押すと、そのことばの全部でさがす
-      const two = 'あ'.repeat(300) + ' ' + 'い'.repeat(300);
-      await page.fill('#sxQ', two);
+      // ことばを1つ減らす札：見つからないことばでは出さない。長いことば（データにある長い題）が残るときは、見せるのは、はじめの40文字と「…」。
+      // 押すと、そのことばの全部でさがす
+      await page.fill('#sxQ', 'あ'.repeat(300) + ' ' + 'い'.repeat(300));
       await page.waitForSelector('#v-search #sx-nh');
-      const chips = await page.locator('#v-search .sx-nohit .chips a.chip').evaluateAll(as => as.map(a => ({ label: a.textContent, href: decodeURIComponent(a.getAttribute('href')) })));
-      const words = clip(two).split(' ');
-      check(where, 'ことばを減らす札は、はじめの16文字と「…」。行き先は、そのことばの全部', chips.length === 2 && chips.every((c, i) => c.label === quote(words[i], CHIP) && c.href.endsWith(words[i])), chips.map(c => ({ label: c.label.length, href: c.href.length })));
+      check(where, '減らしても見つからないことばでは、札を出さない', (await page.locator('#v-search .sx-nohit .chips a.chip').count()) === 0, undefined);
+      const title = updates.items.map(u => u.title).filter(t => t && !/\s/.test(t) && [...t].length > QUOTE).sort((x, y) => y.length - x.length)[0];
+      if (!title) skip(where, '長いことばの札', 'いまのデータに、空白の無い長い題がありません');
+      else {
+        await page.fill('#sxQ', `${title} ${'い'.repeat(100)}`);
+        await page.waitForSelector('#v-search .sx-nohit .chips a.chip');
+        const chips = await page.locator('#v-search .sx-nohit .chips a.chip').evaluateAll(as => as.map(a => ({ label: a.childNodes[0].textContent, href: decodeURIComponent(a.getAttribute('href')) })));
+        check(where, 'ことばを1つ減らす札は、はじめの40文字と「…」。行き先は、そのことばの全部', chips.length === 1 && chips[0].label === quote(title) && chips[0].href.endsWith(title), chips);
+      }
       const m2 = await page.evaluate(() => ({ doc: document.documentElement.scrollWidth, win: window.innerWidth }));
       check(where, '320px：長いことばの札があっても、横にはみ出さない', m2.doc <= m2.win, m2);
       if (SHOTS) await page.screenshot({ path: path.join(SHOTS, `search-clip-words-320-${scheme}.png`) });

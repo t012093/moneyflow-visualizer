@@ -94,6 +94,7 @@ export interface SearchHit {
  * 検索の対象にする欄。並びの先頭は、かならず題。
  *   w：重み ／ name：「名前」として、ことば全体とぴったり同じか・ことばで始まるかを見る欄
  *   org：府省・機関の名前の欄。ことば全体とぴったり同じなら、その項目はみな同じ点数（BONUS.org）にし、種類を①の段階にする
+ *   kana：カタカナだけのことば（「レジ」「パソコン」のような、物の名前）のときだけ見る欄。Doc.all には入れない
  *   ex：題や説明の行に出ない欄。ここに当たったら、当たった所を抜き出して見せる（label はその前に付ける呼び名）
  */
 export interface FieldSpec {
@@ -101,6 +102,7 @@ export interface FieldSpec {
   w: number;
   name?: boolean;
   org?: boolean;
+  kana?: boolean;
   ex?: boolean;
   label?: string;
 }
@@ -127,8 +129,10 @@ export const BONUS = { exact: 1000, prefix: 300, org: 500 } as const;
 export interface Doc {
   /** 欄ごとの、そろえた文字列（FieldSpec と同じ並び。名前の欄は、複数の名前を改行でつないだもの） */
   f: readonly string[];
-  /** 全部の欄をつないだもの（すべてのことばを含むかを、1回で見るため） */
+  /** 全部の欄（kana の欄は除く）をつないだもの（すべてのことばを含むかを、1回で見るため） */
   all: string;
+  /** kana の欄をつないだもの（無ければ入れない） */
+  kana?: string;
   /** 同じ点数のときの並び（大きいほど先。金額や日付） */
   rank: number;
   /** 直接当てる番号（法人番号・事業ID） */
@@ -169,6 +173,18 @@ export interface KindResult {
   exact: boolean;
   /** 当たり方の強さ（Strength） */
   strength: Strength;
+  /** 短いカタカナのことば（engine.ts の Query.short）でさがしたときだけ */
+  short?: ShortFound;
+}
+
+/** 短いカタカナのことばが、どう当たったか */
+export interface ShortFound {
+  /** そのことばだけで書いてあるもの（「レジ」。「クレジット」の一部ではない）の件数。total のうちの数 */
+  alone: number;
+  /** 出さなかった定例の発表のうち、そのことばだけで書いてあるものの件数 */
+  hidden: number;
+  /** ほかの行（hits の順）で、そのことばを一部に含む、長いことば（書いてあるまま。重ならないもの、SHORT_EXAMPLES 個まで） */
+  longer: string[];
 }
 
 export interface SearchOptions {

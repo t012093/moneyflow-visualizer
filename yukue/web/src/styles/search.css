@@ -73,6 +73,7 @@
 /* ---------- 見つからなかったとき ---------- */
 .sx-nohit .k-dl{margin-top:0;border-top:0}
 .sx-nohit .k-dl>div:first-child{padding-top:4px}
+.sx-nohit .chip small{flex:none;color:var(--quiet);white-space:nowrap}
 .sx-skip{display:flex;flex-wrap:wrap;gap:0 16px;word-break:keep-all}
 
 @container main (max-width:1240px){
