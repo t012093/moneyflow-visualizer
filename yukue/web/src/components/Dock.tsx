@@ -449,7 +449,7 @@ export function Dock() {
           id="q"
           ref={inputRef}
           rows={1}
-          placeholder="例：防衛費はどこへ行く？"
+          placeholder="例：防衛費は？"
           value={cs.input}
           aria-invalid={over ? true : undefined}
           aria-describedby={notice ? 'q-notice' : undefined}

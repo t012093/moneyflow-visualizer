@@ -1193,6 +1193,14 @@ async function small(R) {
         };
       });
     const fine = s => s.field && s.send && s.close && !s.clash.length && !s.cut.length && s.over <= 0 && s.foot <= s.win + 0.5 && s.font >= 15;
+    // 打つ前の欄の例（placeholder）も、1行に収まる（折れると、2行目が欄の下で切れる）
+    const hint = await page.locator('#q').evaluate(t => {
+      const c = document.createElement('canvas').getContext('2d');
+      const css = getComputedStyle(t);
+      c.font = `${css.fontWeight} ${css.fontSize} ${css.fontFamily}`;
+      return { words: Math.ceil(c.measureText(t.placeholder).width), room: t.clientWidth };
+    });
+    check(where, `${at}：欄の中の例が、1行に収まる`, hint.words > 0 && hint.words <= hint.room, hint);
     const s0 = await look();
     check(where, `${at}：開くと、欄と「送信」が見えていて押せる。重ならず、字が切れない`, fine(s0), s0);
     for (const [q, what] of [
