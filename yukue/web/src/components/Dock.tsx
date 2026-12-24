@@ -7,7 +7,7 @@
  * 窓の幅が変わって、となり⇔かぶせる に変わっても、書きかけの欄のフォーカスはそのまま。
  * 答えるのは chat（ChatController）で、ここは表示と入力だけを受け持つ。
  * だれが答えるか（AI か、決まった規則の「かんたん応答」か）は、見出しの札・入力欄の下の1行・答えのいちばん上の印で、いつも本当のことを言う。
- * 答えの下には、画面を動かすボタン、出典のリンク（新しいタブで開く）、控えめな知らせ（上限・止めた・待ち時間 など）を出す。
+ * 答えの下には、画面を動かすボタン、出典のリンク（新しいタブで開く）、知らせ（上限・止めた・待ち時間 など）を出す。
  */
 import { memo, useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent as KeyEvent, type ReactNode } from 'react';
 import { replyButtons, type ChatMessage } from '../chat/controller.ts';
@@ -16,6 +16,7 @@ import { screenAi, screenLabel, suggestions } from '../chat/screen.ts';
 import { BY_LABEL, whoAnswers } from '../chat/texts.ts';
 import { AI_PROFILE_LOCAL, AI_PROFILE_SWITCH } from '../content.ts';
 import { aiProfileSummary } from '../lib/aiProfile.ts';
+import { followAfter, followTo, type Follow, type Pane } from '../lib/follow.ts';
 import { fmtCho } from '../lib/format.ts';
 import { useMediaQuery } from '../lib/hooks.ts';
 import { imeWatch } from '../lib/ime.ts';
@@ -46,6 +47,14 @@ function Figure({ figure }: { figure: NonNullable<ChatMessage['figure']> }) {
     </div>
   );
 }
+
+/** 会話の欄のいまの形（lib/follow.ts）。いちばん新しい質問は、上に欄の内側の余白ぶんの間をあけて出す */
+const paneOf = (el: HTMLElement): Pane => {
+  const asked = el.querySelectorAll<HTMLElement>('.msg.user');
+  const q = asked[asked.length - 1];
+  const pad = parseFloat(getComputedStyle(el).paddingTop) || 0;
+  return { scrollTop: el.scrollTop, scrollHeight: el.scrollHeight, clientHeight: el.clientHeight, question: q ? q.offsetTop - el.offsetTop - pad : null };
+};
 
 /** 窓の中で、Tab で移れるもの */
 const FOCUSABLE = 'a[href],button:not([disabled]),textarea:not([disabled]),input:not([disabled]),select:not([disabled]),[tabindex]:not([tabindex="-1"])';
@@ -133,7 +142,7 @@ const AiMessage = memo(function AiMessage({ m }: { m: ChatMessage }) {
       {/* 答えでウォッチに足したのに、このブラウザーに保存できなかったとき（答えの文も、そう言う） */}
       {m.unsaved && <SaveFileAct keys={['watch']} />}
       {m.sources?.length ? <Sources links={m.sources} /> : m.source ? <p className="msrc">{m.source}</p> : null}
-      {/* 知らせの見た目は、種類（data-kind）で分ける。失敗・断り・待ち（error・refusal・wait）は注意の色、止めた（stopped）と
+      {/* 知らせの見た目は、種類（data-kind）で分ける。失敗・断り・待ち（error・refusal・wait）は太い字、止めた（stopped）と
           画面を動かさなかった（stayed）は、ほかと同じ控えめな形（styles/chat.css） */}
       {note && (
         <p className="ch-note" data-kind={note.kind}>
@@ -165,20 +174,21 @@ export function Dock() {
   const inputRef = useRef<HTMLTextAreaElement>(null);
   /** 入力欄の上の「設定の要約をAIに送る」：ほかのタブで設定が変わっていて、切りかえなかったときの1行 */
   const pfStale = useStale();
-  /** いちばん下を見ているか（上へ戻って読んでいるあいだは、届いた答えで動かさない） */
-  const stick = useRef(true);
+  /** 会話の欄の、届いた答えへのついていき方（lib/follow.ts） */
+  const follow = useRef<Follow>('bottom');
   /** 直前に見た位置（上へ戻したのが利用者かどうかを見分ける） */
   const lastTop = useRef(0);
   const count = useRef(cs.messages.length);
 
-  // 会話が進んだら、いちばん下を見せる（新しい質問を送ったときは、かならず）
+  // 会話が進んだら、新しい質問を欄のいちばん上に出すところまで送る（長い答えも、はじめの文から読めるように）
   useLayoutEffect(() => {
     const el = msgsRef.current;
     if (cs.messages.length !== count.current) {
       count.current = cs.messages.length;
-      stick.current = true;
+      follow.current = 'question';
     }
-    if (el && stick.current) el.scrollTop = el.scrollHeight;
+    const to = el && followTo(follow.current, paneOf(el));
+    if (el && to != null) el.scrollTop = to;
   }, [cs.messages, st.dock]);
 
   // ボタンで開いたときは、入力欄にフォーカスを移す
@@ -355,11 +365,8 @@ export function Dock() {
         aria-live="polite"
         aria-busy={cs.busy}
         onScroll={e => {
-          // 下まで見ていれば、届いた答えについていく。上へ戻したときだけ、ついていくのをやめる
-          // （答えがのびて下が遠くなっただけのときは、やめない）
           const el = e.currentTarget;
-          if (el.scrollHeight - el.scrollTop - el.clientHeight < 48) stick.current = true;
-          else if (el.scrollTop < lastTop.current - 2) stick.current = false;
+          follow.current = followAfter(follow.current, paneOf(el), lastTop.current);
           lastTop.current = el.scrollTop;
         }}
       >
@@ -443,11 +450,11 @@ export function Dock() {
         />
         {cs.busy ? (
           <button className="send" type="button" aria-label="止める" onClick={chat.stop}>
-            <Ic name="stop" />
+            止める
           </button>
         ) : (
           <button className="send" type="submit" aria-label="送信">
-            <Ic name="send" />
+            送信
           </button>
         )}
       </form>

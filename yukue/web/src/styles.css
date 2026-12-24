@@ -265,7 +265,6 @@ input[type="checkbox"],input[type="radio"]{accent-color:var(--fill)}
 .st{display:inline-flex;align-items:baseline;font-size:16px;font-weight:700;line-height:1.6;color:var(--ink)}
 .st.closed{color:var(--quiet);font-weight:500}
 .st.soon{color:var(--soon)}
-.st.fail{color:var(--soon)}
 /* AIが書いた文の印（components/UpdateBits.tsx の AiTag）：ほかの印とちがう、細いふちの小さな札。題や文のすぐあとに置く */
 .up-ai{display:inline-block;margin-left:8px;padding:1px 9px;border:1px solid var(--dot-line);border-radius:12px;color:var(--quiet);font-size:13px;font-weight:500;line-height:1.5;letter-spacing:.02em;white-space:nowrap;text-decoration:none;vertical-align:.12em}
 a.up-ai:hover{border-color:var(--ink);color:var(--ink)}

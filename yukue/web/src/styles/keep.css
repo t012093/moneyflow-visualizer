@@ -3,11 +3,11 @@
 /* 画面の左下の印。狭い画面では、下のメニューの上。開く中身は、文書の順では印のあと、見た目は印の上（order） */
 .keep{position:fixed;z-index:54;left:max(16px,env(safe-area-inset-left,0px));bottom:calc(16px + env(safe-area-inset-bottom,0px));display:grid;justify-items:start;gap:8px;width:max-content;max-width:min(400px,calc(100vw - 32px));pointer-events:none}
 .keep>*{pointer-events:auto}
-.keep-mark{display:inline-flex;align-items:center;gap:9px;min-height:46px;padding:0 18px;border:2px solid var(--soon-line);border-radius:23px;background:var(--ground);font-size:16px;font-weight:700;white-space:nowrap}
+.keep-mark{display:inline-flex;align-items:center;gap:9px;min-height:46px;padding:0 18px;border:2px solid var(--ink);border-radius:23px;background:var(--ground);font-size:16px;font-weight:700;white-space:nowrap}
 .keep-mark:hover{background:var(--hover)}
 .keep-mark .ic{width:14px;height:14px;stroke-width:2.6;transform:rotate(-90deg);transition:transform .15s}
 .keep-mark[aria-expanded="true"] .ic{transform:rotate(90deg)}
-.keep-dot{display:inline-block;flex:none;width:9px;height:9px;border-radius:50%;background:var(--soon-line)}
+.keep-dot{display:inline-block;flex:none;width:9px;height:9px;border-radius:50%;background:var(--ink)}
 .keep-pane{order:-1;display:grid;gap:10px;padding:18px 20px;border:2px solid var(--ink);border-radius:8px;background:var(--ground);font-size:16px;line-height:1.7}
 .keep-pane-h{font-weight:700}
 .keep-act{display:flex;flex-wrap:wrap;gap:8px}

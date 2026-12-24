@@ -23,12 +23,12 @@
 .dock-t{display:flex;flex-wrap:wrap;align-items:baseline;gap:0 12px;min-width:0;padding-top:4px}
 .dock-t strong{font-size:22px;line-height:1.5}
 .ch-who{color:var(--quiet);font-size:15px}
-.ch-state{color:var(--soon);font-size:15px;font-weight:700;white-space:nowrap}
+.ch-state{font-size:15px;font-weight:700;white-space:nowrap}
 .ctx{padding:0 24px 12px;color:var(--quiet);font-size:15px;line-height:1.6;border-bottom:1px solid var(--rule-2)}
 .ctx b{color:var(--ink)}
 
 /* 質問と答え */
-.msgs{display:flex;flex:1;flex-direction:column;gap:22px;min-height:0;padding:20px 24px;overflow-y:auto;overscroll-behavior:contain}
+.msgs{display:flex;flex:1;flex-direction:column;gap:22px;min-height:0;padding:20px 24px;border-bottom:1px solid var(--rule-2);overflow-y:auto;overscroll-behavior:contain}
 .msg{display:grid;gap:10px;min-width:0}
 .msg.user{align-self:flex-end;max-width:88%}
 .bub{font-size:16px;line-height:1.8;overflow-wrap:anywhere;white-space:pre-wrap}
@@ -38,7 +38,7 @@
 .ch-by{display:flex;flex-wrap:wrap;align-items:baseline;gap:0 10px;min-width:0;color:var(--quiet);font-size:15px;line-height:1.6}
 .ch-by-l{font-weight:700;white-space:nowrap}
 .ch-by-n{min-width:0;overflow-wrap:anywhere}
-.ch-by-n[data-kind="fallback"]{color:var(--soon)}
+.ch-by-n[data-kind="fallback"]{color:var(--ink);font-weight:700}
 /* 調べている1行（新しいものに置きかわる） */
 .ch-act{display:flex;align-items:center;gap:10px;min-width:0;color:var(--quiet);font-size:15px;line-height:1.6}
 .ch-dot{flex:none;width:8px;height:8px;border-radius:50%;background:var(--bar);animation:ch-pulse 1.2s ease-in-out infinite}
@@ -61,36 +61,34 @@
 .msrc{color:var(--quiet);font-size:15px}
 .ch-src{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 16px;min-width:0;font-size:15px}
 .ch-src-h{color:var(--quiet)}
-.dock .ch-chip{font-size:15px}
-.ch-chip-n{min-width:0;overflow-wrap:anywhere}
+.dock .ch-chip{display:inline-block;font-size:15px;overflow-wrap:anywhere}
+.ch-chip .ic{display:inline-block;margin-left:5px;vertical-align:-1px}
 .ch-more{padding:4px 0;font-size:15px;font-weight:700;text-decoration:underline;text-decoration-thickness:1.5px;text-underline-offset:.28em}
-/* 知らせ（上限・止めた・待ち時間・失敗・動かさなかった） */
+/* 知らせ（上限・止めた・待ち時間・失敗・動かさなかった）。失敗・断り・待ちは、太い字で（朱は「もうすぐ・いま動いた」だけに使う） */
 .ch-note{color:var(--quiet);font-size:15px;line-height:1.7;overflow-wrap:anywhere}
-.ch-note[data-kind="wait"],.ch-note[data-kind="error"],.ch-note[data-kind="refusal"]{color:var(--soon)}
+.ch-note[data-kind="wait"],.ch-note[data-kind="error"],.ch-note[data-kind="refusal"]{color:var(--ink);font-weight:700}
 
 /* 質問の例 */
-.sugg{display:flex;flex-wrap:wrap;gap:8px;padding:14px 24px 4px;border-top:1px solid var(--rule-2)}
+.sugg{display:flex;flex-wrap:wrap;gap:8px;padding:14px 24px 4px}
 .sugg button{min-height:44px;padding:6px 16px;border:1.5px solid var(--field);border-radius:22px;font-size:15px;line-height:1.4}
 .sugg button:hover{background:var(--hover)}
 
 /* 入力 */
-.ch-notice{margin:10px 24px 0;color:var(--soon);font-size:15px;line-height:1.6;overflow-wrap:anywhere}
+.ch-notice{margin:10px 24px 0;font-size:15px;font-weight:700;line-height:1.6;overflow-wrap:anywhere}
 .composer{display:flex;align-items:flex-end;gap:8px;margin:12px 24px 6px;padding:3px 3px 3px 16px;border:1.5px solid var(--field);border-radius:26px}
 .composer:has(textarea:focus-visible){outline:3px solid var(--ink);outline-offset:2px}
 .composer textarea{flex:1;min-width:0;max-height:120px;padding:8px 0;border:0;outline:0;background:none;color:var(--ink);font-size:17px;line-height:1.6;resize:none}
 .composer textarea::placeholder{color:var(--quiet);opacity:1}
-.send{display:grid;flex:none;place-items:center;width:44px;height:44px;border-radius:50%;background:var(--fill);color:var(--on-fill)}
+.send{flex:none;min-width:72px;height:44px;padding:0 14px;border-radius:22px;background:var(--fill);color:var(--on-fill);font-size:16px;font-weight:700;line-height:1;text-align:center;white-space:nowrap}
 .send:hover{background:var(--fill-hover)}
-.send:disabled{opacity:.5;cursor:default}
-.send .ic{width:20px;height:20px;stroke-width:2.2}
 
 /* 入力欄の下の説明：1行と「くわしく」。開くと残りが出る */
 .dock-foot{padding:0 24px 16px;color:var(--quiet);font-size:15px;line-height:1.6}
-.ch-foot{display:flex;align-items:baseline;gap:4px 14px;min-width:0}
-.ch-foot-l{flex:1;min-width:0;overflow-wrap:anywhere}
+/* 「くわしく」は、文の終わりに続ける（文と横に並べると、1行ですむ文が2行に折れて、欄が低くなる） */
+.ch-foot-l{display:inline;margin-right:14px;overflow-wrap:anywhere}
 .ch-s{display:inline-block;max-width:100%}
 .ch-foot-l a,.ch-foot-m a{color:var(--ink)}
-.ch-foot-b{display:inline-flex;flex:none;align-items:center;gap:4px;color:var(--ink);font-weight:700;white-space:nowrap}
+.ch-foot-b{display:inline-flex;align-items:center;gap:4px;color:var(--ink);font-weight:700;white-space:nowrap}
 .ch-foot-b:hover{text-decoration:underline;text-underline-offset:.28em}
 .ch-foot-b .ic{width:13px;height:13px;stroke-width:2.6;transform:rotate(90deg);transition:transform .15s}
 .ch-foot-b[aria-expanded="true"] .ic{transform:rotate(-90deg)}
@@ -117,8 +115,16 @@
   .ai-sw-c{margin:10px 16px 0}
   .dock-foot{padding:0 16px 16px}
 }
+/* 低い窓（ふつうのノートパソコンで、ブラウザーの帯を除いた高さ）：会話の欄が低くならないように、質問の例は、はじめの1問を送るまで。
+   設定の要約は、2行半の高さの中で送って読む（全部が読めて、続きがあると分かる） */
+@media (max-height:760px){
+  .dock:has(.msg.user) .sugg{display:none}
+  .ai-sw-c .ai-sw-what{max-height:3.9em;overflow-y:auto}
+}
 @media (max-height:560px){
   .dock .sugg,.dock .ctx{display:none}
+  .dock-h{padding-top:6px;padding-bottom:0}
+  .ai-sw-c .ai-sw-what{max-height:2.4em}
 }
 /* 指で押すところは、狭い画面と指で操作する端末では 44px 以上にする */
 @media (max-width:1023.98px),(pointer:coarse){
