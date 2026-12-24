@@ -1,6 +1,7 @@
 /**
  * このブラウザーに保存できていないこと（state/store.ts の unsaved：保存を止める設定・空きがない）を伝えるもの。
- * ・UnsavedMark：画面の左下の小さな印「保存できていません」。保存できていないものがあるあいだ、どの画面にも出す。押すと、何が保存できていないかと「ファイルに保存」。
+ * ・UnsavedMark：画面の左下の小さな印「保存できていません」。保存できていないものがあるあいだ、どの画面にも出す。押すと、何が保存できていないかと
+ *   「ファイルに保存」「もう一度保存する」（空きができたあと・保存を止める設定を外したあとに、このタブの中身をこのブラウザーに残す）。
  * ・SaveNote：操作したところ（設定・ウォッチ・申請の準備、「ウォッチする」などのボタンのすぐあと）に出す1行と「ファイルに保存」。
  * ・SaveFileAct：「AIに聞く」の答えの下に出す「ファイルに保存」（答えの文が、保存できなかったことを言う）。
  * どちらも「保存しました」とは言わない。作業を残す道は、ファイルに保存すること（マイページの「ファイルから読み込む」で戻せる）。
@@ -168,6 +169,27 @@ export function UnsavedMark() {
   const focusIn = useRef(false);
   const on = st.unsaved.length > 0;
   const names = unsavedNames(st.unsaved);
+  /** 「もう一度保存する」の結果。届いたら（印ごと消えるので）kept を画面の左下の1行で言い、届かなければ again を、開いた中で言う */
+  const keptRef = useRef<HTMLParagraphElement>(null);
+  const [kept, setKept] = useState('');
+  const [again, setAgain] = useState('');
+  const saveFile = (): void => {
+    setAgain('');
+    save();
+  };
+  const saveAgain = (): void => {
+    setAgain('');
+    if (!store.saveAgain()) {
+      setAgain('まだ、このブラウザーに保存できません。');
+      return;
+    }
+    setKept(`${names}を、このブラウザーに保存しました。`);
+  };
+  // 押したボタンは印といっしょに消えるので、フォーカスはその1行へ。1行は、フォーカスが離れるか、画面を切り替えるまで
+  useEffect(() => {
+    if (kept) keptRef.current?.focus({ preventScroll: true });
+  }, [kept]);
+  useEffect(() => setKept(''), [st.view]);
   /** 画面を切り替えたときの「しなかった操作」の番号（その画面の操作ではないので、もう言わない） */
   const [left, setLeft] = useState(0);
   useEffect(() => {
@@ -177,7 +199,10 @@ export function UnsavedMark() {
 
   // 保存に届いた・ほかのタブで消したなどで印が消えたら、開いていたのも閉じる
   useEffect(() => {
-    if (!on) setOpen(false);
+    if (!on) {
+      setOpen(false);
+      setAgain('');
+    } else setKept('');
   }, [on]);
 
   // 最後に押した・選んだ・打った部品（左下の1行を出すときに、それが画面から消えたかを見る）
@@ -262,6 +287,14 @@ export function UnsavedMark() {
       {/* 操作したところが言わなかった「しなかった操作」の1行（ふだんは空で、見えない） */}
       <div className="keep-float" ref={floatRef} inert={st.dock && overlay}>
         <StaleLine on={stale} n={st.stale} />
+        {kept && !stale && (
+          <p className="keep-stale" role="status" tabIndex={-1} ref={keptRef} onBlur={() => setKept('')}>
+            <span className="keep-stale-t">
+              <Ic name="check" />
+              {kept}
+            </span>
+          </p>
+        )}
       </div>
       {on && (
         <div className="keep" ref={boxRef} onKeyDown={onKey} onBlur={onBlur} inert={st.dock && overlay}>
@@ -284,12 +317,15 @@ export function UnsavedMark() {
             <p className="keep-pane-h">{`保存できていないもの：${names}`}</p>
             <p id={id + '-why'}>このブラウザーに保存できませんでした。保存を止める設定か、空きがないのかもしれません。このタブを閉じると消えます。</p>
             <div className="keep-act">
-              <button className="btn" type="button" ref={saveRef} aria-describedby={id + '-why'} onClick={save}>
+              <button className="btn" type="button" ref={saveRef} aria-describedby={id + '-why'} onClick={saveFile}>
                 ファイルに保存
+              </button>
+              <button className="btn btn-ghost" type="button" onClick={saveAgain}>
+                もう一度保存する
               </button>
             </div>
             <p className="keep-msg" role="status">
-              {msg}
+              {again || msg}
             </p>
           </div>
         </div>
