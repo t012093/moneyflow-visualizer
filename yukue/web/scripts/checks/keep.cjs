@@ -254,7 +254,7 @@ async function saving(R) {
         const last = page.locator('.dock .msg.ai').last();
         return { text: await last.locator('.bub').last().innerText(), save: await last.locator('.keep-chat button:has-text("ファイルに保存")').count() };
       };
-      const NOT_STORED = 'ただし、このブラウザーに保存できませんでした。このタブを閉じると消えます。';
+      const NOT_STORED = 'ただし、このブラウザーに保存できませんでした。このタブをとじると消えます。';
       // かぶさって開いているあいだは、左下の印にも触れない（うしろの画面と同じ）
       if (size.width < STEP.dock) {
         await dockOpen();

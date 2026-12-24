@@ -88,10 +88,19 @@ export function retryOutcome(file: OptionalKey, status: FileStatus): string {
   return `${name}を読み込めませんでした。`;
 }
 
+/**
+ * 締切を足す（足すだけ。すでにあれば外さない）。画面のボタンの toggleDeadline は、ほかのタブが変えていたら、画面をそれにするだけで足さないので、
+ * そのときは、いまの中身を見て、もう一度だけ
+ */
+function watchDeadline(store: AppStore, key: string): void {
+  for (let i = 0; i < 2 && !store.isDeadlineWatched(key); i++) store.toggleDeadline(key);
+}
+
 /** ウォッチを書きかえる。書いたあと、ウォッチがこのブラウザーに保存できているかを返す（できていなければ false） */
 export function applyChatEffects(store: AppStore, effects: readonly ChatEffect[]): boolean {
   for (const e of effects) {
     if (e.kind === 'watch-matter') store.watchMatter(e.id);
+    else if (e.kind === 'watch-deadline') watchDeadline(store, e.key);
     else store.addCondition(e.cond);
   }
   return !store.getState().unsaved.includes('watch');

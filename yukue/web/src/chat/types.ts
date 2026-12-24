@@ -69,6 +69,8 @@ export interface ReplyAction {
 export type ChatEffect =
   /** 案件をウォッチに足す */
   | { kind: 'watch-matter'; id: string }
+  /** 締切をウォッチに足す（制度の行の「ウォッチする」と同じキー。すでにあれば、そのまま） */
+  | { kind: 'watch-deadline'; key: string }
   /** 待ち受けを足す（近い条件がすでにあれば、足さない） */
   | { kind: 'add-condition'; cond: Condition };
 
