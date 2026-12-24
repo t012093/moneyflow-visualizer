@@ -106,7 +106,7 @@ function ProjectPage({ data, project: p }: { data: PageData; project: RsProject 
       <Years rows={rows} sheetYear={index.sheetYear} sheet={sheet} />
       <Texts project={p} />
 
-      <Section id="pjLink" headId="pjLinkH" title="もとの資料と、さがす">
+      <Section id="pjLink" headId="pjLinkH" title="もとの資料と検索">
         <div className="k-acts pj-links">
           {sheet && (
             <Out className="btn btn-ghost" href={sheet}>

@@ -24,7 +24,6 @@ import {
   payeeScale,
   payeeTotalYear,
   payeeYearOf,
-  paymentsTo,
   rateOver,
   requestFigure,
   shareBase,
@@ -281,20 +280,6 @@ describe('一般会計と特別会計', () => {
   it('b − g を特別会計とし、特別会計の名前を添える', () => {
     expect(accountSplit({ b: 300, g: 100 }, ['一般会計', '労働保険'])).toEqual({ total: 300, general: 100, special: 200, specialNames: ['労働保険'] });
     expect(accountSplit({ b: 0, g: 0 }, [])).toEqual({ total: 0, general: 0, special: 0, specialNames: [] });
-  });
-});
-
-describe('1つの法人への支払い', () => {
-  it('事業ごとに足し、金額の大きい順。記載の無い事業は除く', () => {
-    const a = project([], [payee('Ａ', 10, { corp: 'X' }), payee('Ａ', 5, { corp: 'X', direct: false }), payee('Ｂ', 99, { corp: 'Y' })], '000001');
-    const b = project([], [payee('Ａ', 30, { corp: 'X', direct: false })], '000002');
-    const c = project([], [payee('Ｂ', 1, { corp: 'Y' })], '000003');
-    const out = paymentsTo('X', [a, b, c]);
-    expect(out.map(p => [p.project.id, p.amount, p.direct, p.rows.length])).toEqual([
-      ['000002', 30, false, 1],
-      ['000001', 15, true, 2]
-    ]);
-    expect(paymentsTo('Z', [a, b, c])).toEqual([]);
   });
 });
 

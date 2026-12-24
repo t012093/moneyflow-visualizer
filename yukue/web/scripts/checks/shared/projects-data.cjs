@@ -313,6 +313,7 @@ module.exports = ctx => {
       '支出先が1つも無い': find(p => p.payees.length === 0 && spentIn(p)),
       '支出先は、その先（再委託など）だけ': find(p => p.payees.length > 0 && p.payees.every(x => !x.direct)),
       '支出先は、名前だけ': find(p => p.payees.length > 0 && !paid(p)),
+      '同じ支出先への記載が、いくつもある': find(p => groupsOf(p).length < p.payees.length),
       'マイナスの補正予算がある': find(p => p.years.some(y => y[2] < 0)),
       'いちばん長い名前': longest(list, p => tidy(p.name).length),
       '支出先の名前がいちばん長い': longest(list, p => Math.max(0, ...p.payees.map(x => tidy(x.name).length))),
@@ -336,6 +337,8 @@ module.exports = ctx => {
         flowText: t(v.querySelector('#pjFlow .k-text')),
         payN: t(v.querySelector('#pjPay .k-cnt .n')),
         payText: t(v.querySelector('#pjPay .k-text')),
+        payNote: t(v.querySelector('#pjPay .k-side > .k-note')) || '',
+        payLists: [...v.querySelectorAll('#pjPay .pj-pl-n')].map(t),
         payees: [...v.querySelectorAll('#pjPay .pj-pg')].map(li => ({
           name: [...li.querySelector('h4').childNodes].filter(n => !(n.nodeType === 1 && n.classList.contains('pj-no'))).map(n => n.textContent).join('').trim(),
           yen: t(li.querySelector('.k-amt .pj-yen')),
@@ -393,7 +396,8 @@ module.exports = ctx => {
     }
 
     // 支出先
-    check(where, '支出先の数（無ければ、数を出さずに、記載が無いことを言う）', p.payees.length ? got.payN === num(p.payees.length) : got.payN === null && got.payText === 'このシートには、支出先の記載がありません。', { n: got.payN, text: got.payText, want: p.payees.length });
+    check(where, '支出先の数は、並ぶ行の数（無ければ、数を出さずに、記載が無いことを言う）', p.payees.length ? got.payN === num(groups.length) && got.payLists.join() === [groups.filter(g => g.direct), groups.filter(g => !g.direct)].filter(l => l.length).map(l => `${num(l.length)}件`).join() : got.payN === null && got.payText === 'このシートには、支出先の記載がありません。', { n: got.payN, lists: got.payLists, text: got.payText, want: groups.length });
+    if (p.payees.length) check(where, 'シートの記載の数が、行の数とちがうときだけ、1行にまとめていると言う', groups.length < p.payees.length ? got.payNote.includes(`シートの${num(p.payees.length)}件の記載を、支出先ごとに1行にまとめています。`) : !got.payNote.includes('まとめています'), { note: got.payNote, rows: groups.length, entries: p.payees.length });
     const names = JSON.stringify(got.payees.map(x => x.name)) === JSON.stringify(groups.map(g => g.name));
     check(where, '支出先の並びと、支払われた金額（同じ支出先への契約は足す。金額が無ければ「0円」とは言わない）', names && groups.every((g, i) => (g.amount > 0 ? got.payees[i].yen === yenText(g.amount) : got.payees[i].yen === null) && (g.amount > 0 || !paid || got.payees[i].none === '金額の記載なし')), { got: got.payees.map(x => [x.name, x.yen, x.none]).slice(0, 4), want: groups.slice(0, 4) });
     const pr = ys.find(r => r.year === y0 - 1);
@@ -427,7 +431,7 @@ module.exports = ctx => {
     const want = [['目的', p.purpose], ['概要', p.overview]].filter(([, x]) => x).map(([k, x]) => [k, x.trim()]);
     check(where, '目的と概要は、シートの文のまま', JSON.stringify(got.texts) === JSON.stringify(want), got.texts.map(([k, x]) => [k, x.length]));
     check(where, '主要経費・事業区分・進め方は、シートのとおり', [p.cats.join(''), p.kind, p.methods.join('・')].filter(Boolean).every(x => got.tags.some(g => g.includes(tight(x)))), got.tags);
-    check(where, '画面の形がくずれない（見出し・空の所・機械のことば・横のはみ出し）', got.odd === '' && got.empty.length === 0 && got.over <= 0 && ['お金のゆくえ', '支出先', 'もとの資料と、さがす'].every(h => got.heads.includes(h)) && got.heads.includes('予算と執行の推移') === live.length > 0, { odd: got.odd, empty: got.empty.slice(0, 3), over: got.over, heads: got.heads });
+    check(where, '画面の形がくずれない（見出し・空の所・機械のことば・横のはみ出し）', got.odd === '' && got.empty.length === 0 && got.over <= 0 && ['お金のゆくえ', '支出先', 'もとの資料と検索'].every(h => got.heads.includes(h)) && got.heads.includes('予算と執行の推移') === live.length > 0, { odd: got.odd, empty: got.empty.slice(0, 3), over: got.over, heads: got.heads });
   }
 
   /** 1つの事業を開き、内訳の表と、あいた所をそろえてから読む */

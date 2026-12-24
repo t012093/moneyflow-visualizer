@@ -96,13 +96,10 @@ function Skeleton({ limit, names }: { limit: number; names: readonly string[] })
   );
 }
 
-/** 金額があれば、いちばん短い線でも見える長さ（線全体の％） */
-const LINE_MIN = 0.6;
-
 /** 事業1つ：名前、予算、府省と会計。行の下の太い線は、いちばん大きい事業とくらべた予算（濃いほうが一般会計、薄いほうが特別会計） */
 function Project({ row, max, ministry }: { row: ProjectRow; max: number; ministry: string }) {
   const { p } = row, kind = accountKind(p);
-  const line = { '--g': `${barPct(Math.max(0, p.g), max, LINE_MIN)}%`, '--s': `${barPct(Math.max(0, p.b - p.g), max, LINE_MIN)}%` } as CSSProperties;
+  const line = { '--g': `${barPct(Math.max(0, p.g), max)}%`, '--s': `${barPct(Math.max(0, p.b - p.g), max)}%` } as CSSProperties;
   const words: ReactNode[] = [kind === 'special' ? <b key="k">特別会計のみ</b> : kind === 'part' ? <b key="k">一部 特別会計</b> : null, ministry, kind === 'part' ? `うち一般会計 ${fmtYen(p.g)}` : null].filter(Boolean);
   return (
     <li>
@@ -117,8 +114,8 @@ function Project({ row, max, ministry }: { row: ProjectRow; max: number; ministr
           ))}
         </span>
         <span className="cats-bar" aria-hidden="true" style={line}>
-          <i />
-          <i className="is-sp" />
+          {p.g > 0 && <i />}
+          {p.b > p.g && <i className="is-sp" />}
         </span>
       </a>
     </li>

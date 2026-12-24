@@ -300,14 +300,11 @@ export interface DataCredit {
   license: string;
   /** 出典の書き方（yukue/docs/datasets.md の「出典と利用の条件」から写したもの） */
   credit: string;
-  /** このサイトで、どう加工しているか（同じところから写したもの。「CSV」だけは、ふつうのことば「ダウンロードした表」にしている） */
+  /** このサイトで、どう加工しているか（同じところから写したもの。「CSV」だけは、ふつうのことば「ダウンロードした表」にしている。ちがいがそれだけかは、about.test.ts が見る） */
   processed: string;
   /** 文の出どころ（報告と点検のため） */
   origin: string;
 }
-
-/** 文書の「CSV」を、画面ではふつうのことばにする（DATA_CREDITS の processed。テストで、文書の文とこの置きかえだけがちがうことを確かめる） */
-export const PLAIN_CSV: readonly [string, string] = ['CSV の数字', 'ダウンロードした表の数字'];
 
 /**
  * 公共データ利用規約で使っているデータの出典。文は yukue/docs/datasets.md の「出典と利用の条件」、

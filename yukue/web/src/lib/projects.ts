@@ -233,11 +233,10 @@ export function rankCategories(categories: readonly RsCategory[]): RsCategory[] 
 
 /**
  * 横棒の長さ（％）。全体の最大値 max に対する割合で、0〜100 に収める。
- * 金額のとおりの長さにする（見えるように 1px を残すのは、描くほう：styles/projects.css）。minPct を渡したときだけ、0 より大きい値に最低その長さを残す。
+ * 金額のとおりの長さにする（見えるように 1px を残すのは、描くほう：styles/projects.css・cats.css）
  */
-export function barPct(value: number, max: number, minPct = 0): number {
-  if (!(max > 0) || !(value > 0)) return 0;
-  return Math.min(100, Math.max(minPct, (value / max) * 100));
+export function barPct(value: number, max: number): number {
+  return max > 0 && value > 0 ? Math.min(100, (value / max) * 100) : 0;
 }
 
 /**

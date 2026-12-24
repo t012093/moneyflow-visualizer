@@ -7,7 +7,6 @@ import { collectedText } from './dates.ts';
 import {
   ABOUT_SECTIONS,
   JGRANTS_PORTAL,
-  PLAIN_CSV,
   collectionStatus,
   groupLine,
   sourceName,
@@ -318,7 +317,7 @@ describe('出典と利用の条件は、リポジトリにある文とデータ�
     expect(part.indexOf('## 出典と利用の条件')).toBe(0);
     expect(part).toContain(DATA_CREDIT_RULE);
     // 加工の説明は、文書の文の「CSV の数字」だけを、ふつうのことばにしたもの
-    const plain = part.replaceAll(PLAIN_CSV[0], PLAIN_CSV[1]);
+    const plain = part.replaceAll('CSV の数字', 'ダウンロードした表の数字');
     for (const c of DATA_CREDITS) {
       expect(part).toContain(`「${c.credit}」`);
       expect(plain).toContain(c.processed);

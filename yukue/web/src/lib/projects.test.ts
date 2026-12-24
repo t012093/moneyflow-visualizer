@@ -211,7 +211,6 @@ describe('府省・主要経費の順位と横棒', () => {
     expect(barPct(50, 100)).toBe(50);
     expect(barPct(200, 100)).toBe(100);
     expect(barPct(1, 1e6)).toBeCloseTo(0.0001, 10);
-    expect(barPct(1, 1e6, 0.6)).toBe(0.6);
     expect(barPct(0, 100)).toBe(0);
     expect(barPct(10, 0)).toBe(0);
     expect(barPct(Number.NaN, 10)).toBe(0);
