@@ -116,9 +116,9 @@ export const tsu = pieces;
 export const prepCount = (done: number, all: number): string =>
   done >= all ? (all > 1 ? `${tsu(all)}とも、すみました` : 'すみました') : done ? `${tsu(all)}のうち${tsu(done)}` : `${tsu(all)}あります`;
 
-/** 行の中の進みぐあい：書類があれば書類、無ければ対象の確認。どちらも無ければ null。end は、数のあとのことば（電話の幅では出さない） */
+/** 行の中の進みぐあい：書類があれば書類、無ければ、対象かどうか確かめること。どちらも無ければ null。end は、数のあとのことば（電話の幅では出さない） */
 export function prepProgress(x: Pick<Prep, 'checks' | 'needs' | 'checked' | 'ready'>): { done: number; all: number; text: string; end: string } | null {
-  const [what, done, all, end] = x.needs.length ? ['書類', x.ready, x.needs.length, 'そろいました'] : ['対象の確認', x.checked, x.checks.length, 'すみました'];
+  const [what, done, all, end] = x.needs.length ? ['書類', x.ready, x.needs.length, 'そろいました'] : ['確かめること', x.checked, x.checks.length, 'すみました'];
   if (!all) return null;
   if (done && done < all) return { done, all, text: `${what}は、${tsu(all)}のうち${tsu(done)}`, end: `${end}。` };
   return { done, all, text: `${what}は、${done ? end : `${tsu(all)}あります`}。`, end: '' };
@@ -127,9 +127,9 @@ export function prepProgress(x: Pick<Prep, 'checks' | 'needs' | 'checked' | 'rea
 /** 次にすることの1文。書類は、名前のかっこ書きを外して短く */
 export function prepNextText(next: PrepNext): string {
   if (!next) return '';
-  if (next.at === 'check') return 'つぎは、対象になるかを確かめます。';
-  if (next.at === 'need') return `つぎの書類は、${next.item.name.replace(/（[^（）]*）$/, '')}です。`;
-  if (next.at === 'draft') return next.holes ? `下書きに、書き足すところが${next.holes}か所あります。` : 'つぎは、下書きを作ります。';
+  if (next.at === 'check') return '次は、対象になるかを確かめます。';
+  if (next.at === 'need') return `次の書類は、${next.item.name.replace(/（[^（）]*）$/, '')}です。`;
+  if (next.at === 'draft') return next.holes ? `下書きに、書き足すところが${next.holes}か所あります。` : '次は、下書きを作ります。';
   return 'ぜんぶ終わりました。あとは、提出するだけです。';
 }
 

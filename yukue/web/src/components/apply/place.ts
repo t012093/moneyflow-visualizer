@@ -22,7 +22,7 @@ export function showStep(n: number, smooth = true): void {
   document.getElementById(stepId(n))?.scrollIntoView({ block: 'start', behavior: smooth && !prefersReducedMotion() ? 'smooth' : 'auto' });
 }
 
-/** 帯の「つぎの項目へ」：その項目を、画面の上から3分の1の所に見せて、フォーカスを移す */
+/** 帯の「次の項目へ」：その項目を、画面の上から3分の1の所に見せて、フォーカスを移す */
 export function showItem(id: string): void {
   const el = document.getElementById(id);
   if (!el) return;

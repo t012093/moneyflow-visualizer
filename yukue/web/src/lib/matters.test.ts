@@ -286,8 +286,8 @@ describe('次の節目・次の段階の言い方（nextWord）：ウォッチ�
     expect(nextWord(budget, '2026-12-31')).toEqual({ kind: 'next', what: next.what, when: next.when, note: null });
     expect(nextWord(budget, '2027-01-01')).toEqual({ kind: 'next', what: next.what, when: next.when, note: `${NEXT_PAST}。`, past: true });
     expect(nextWord({ ...budget, next: { ...next, note: '日程は未定です。' } }, '2027-01-01')).toMatchObject({ note: `日程は未定です。${NEXT_PAST}。` });
-    expect(nextSentence(budget, '2026-12-31')).toBe(`つぎの節目は「政府案の閣議決定」です。${next.when}。`);
-    expect(nextSentence(budget, '2027-01-01')).toBe(`つぎの節目は「政府案の閣議決定」です。${next.when}。${NEXT_PAST}。`);
+    expect(nextSentence(budget, '2026-12-31')).toBe(`次の節目は「政府案の閣議決定」です。${next.when}。`);
+    expect(nextSentence(budget, '2027-01-01')).toBe(`次の節目は「政府案の閣議決定」です。${next.when}。${NEXT_PAST}。`);
     // 終わりの日の無い節目（「日程は未公表」）は、いつまでも、次の節目のまま
     expect(nextPassed({ next: { at: 1, when: '日程は未公表', what: '政府案の閣議決定' } }, '2030-01-01')).toBe(false);
     // サーバーの答えにも同じ文を添える
@@ -305,14 +305,14 @@ describe('ウォッチの行の1文（この先のこと）', () => {
   const TODAY = '2026-12-02';
   const at = (index: number, label: string): Matter => matterFromUpdate(update({ id: 'gian:x', date: '2026-11-20', type: 'law', sourceId: 'shugiin', title: 'X法案', stage: { steps: LAW, index, label } }));
   it('次の節目が分かれば名前と時期、分からなければ次の段階と、時期の記録が無いこと', () => {
-    expect(nextSentence({ ...at(2, '参議院で審議中'), next: { what: '成立', when: '例年12月下旬' } } as Matter, TODAY)).toBe('つぎの節目は「成立」です。例年12月下旬。');
-    expect(nextSentence(at(2, '参議院で審議中'), TODAY)).toBe(`つぎの段階は「成立」です。${NEXT_UNDATED}。`);
+    expect(nextSentence({ ...at(2, '参議院で審議中'), next: { what: '成立', when: '例年12月下旬' } } as Matter, TODAY)).toBe('次の節目は「成立」です。例年12月下旬。');
+    expect(nextSentence(at(2, '参議院で審議中'), TODAY)).toBe(`次の段階は「成立」です。${NEXT_UNDATED}。`);
   });
   it('最後まで進んだもの、審議が止まったもの、段階の無い発表', () => {
     expect(nextSentence(at(5, '施行'), TODAY)).toBe('最後の段階まで進んでいます。');
     expect(nextSentence(at(2, '撤回'), TODAY)).toBe('この先の段階の記録はありません。');
     const plain = matterFromUpdate(update({ id: 'mhlw:2', date: '2026-11-24', type: 'system', sourceId: 'mhlw', title: '通知' }));
     expect(nextSentence(plain, TODAY)).toContain('11月24日');
-    expect(nextSentence(plain, TODAY)).not.toContain('つぎの');
+    expect(nextSentence(plain, TODAY)).not.toContain('次の');
   });
 });

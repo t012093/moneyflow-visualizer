@@ -317,7 +317,7 @@ async function states(R) {
     check(where, '提出した申請がたくさんあるとき：新しい順に5件を出し、残りは数を言ってたたむ', JSON.stringify(first) === JSON.stringify(want.slice(0, 5)) && (await page.locator('#me-done .k-cnt').innerText()) === `${can.length}件` && (await page.locator('#me-done .k-fold-t').innerText()) === `前に提出したもの（${can.length - 5}件）`, first);
     await page.click('#me-done .k-fold-t');
     check(where, '提出した申請：開くと、残りも新しい順に並ぶ', JSON.stringify(await seen()) === JSON.stringify(want), (await seen()).length);
-    // 準備している申請が無いとき、帯は、つぎに言えることと、提出した数
+    // 準備している申請が無いとき、帯は、次に言えることと、提出した数
     check(where, '提出した申請だけのとき：帯は「準備している申請は0件」と言わず、提出した数も言う', !/0件/.test(await page.locator('#v-me .k-band').innerText()) && (await page.locator('#v-me .k-band').innerText()).replace(/\s/g, '').includes(`提出した申請は、${can.length}件です。`), await page.locator('#v-me .k-band').innerText());
     await done();
   }

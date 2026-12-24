@@ -2,7 +2,7 @@
  * マイページの帯（いちばん上の答え）と、申請の記録の並べ方。どれも純粋な関数（「きょう」は引数で受け取る）。
  * 帯は、その人にいま言えることのうち、はじめに当てはまるものを1文で言う：
  *   準備している申請 → ウォッチ中の締切 → 設定に合う制度 → 立場をえらんでもらう
- * 0件を大きな数で言わない（つぎに言えることを言う）
+ * 0件を大きな数で言わない（次に言えることを言う）
  */
 import type { Program } from '../types.ts';
 import type { AppRecord, AppRecords } from './apply.ts';
@@ -54,14 +54,14 @@ const leftSentence = (n: number): string => {
   return w ? `。${w}です。` : '。';
 };
 
-/** 準備している申請のうち、つぎに来る日：締切か、締切より前に済ませる手順の期限。どれにも日が無ければ null */
+/** 準備している申請のうち、次に来る日：締切か、締切より前に済ませる手順の期限。どれにも日が無ければ null */
 export function nextDayLine(live: readonly AppEntry[], today: string): Line | null {
   for (const { p } of live) {
     if (isOver(p, today)) continue;
     const cut = cutoffOf(p, today).next;
     if (cut) return { before: `${cut.what}は、`, strong: dayText(cut.date, today), after: `まで${leftSentence(cut.left)}` };
     const left = p.deadline ? daysBetween(today, p.deadline) : null;
-    if (p.deadline && left !== null) return { before: 'つぎの締切は、', strong: `${dayText(p.deadline, today)}${deadlineTime(p)}`, after: leftSentence(left), short: { before: 'つぎの締切は、', after: '。' } };
+    if (p.deadline && left !== null) return { before: '次の締切は、', strong: `${dayText(p.deadline, today)}${deadlineTime(p)}`, after: leftSentence(left), short: { before: '次の締切は、', after: '。' } };
   }
   return null;
 }

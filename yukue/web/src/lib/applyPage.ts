@@ -48,7 +48,7 @@ export function limitText(p: Pick<Program, 'statusText'>): string {
 
 /** 答えの下の1行：日付（太い字）と、そのほか（金額か、期限の説明） */
 export function applySupport(p: Shown, rec: AppRecord | undefined, today: string): { day?: string; text: string } {
-  if (rec?.done) return { text: '結果は、申請先からの知らせを待ちます。' };
+  if (rec?.done) return { text: '結果は、申請先からの知らせを待ってください。' };
   if (isOver(p, today)) return { text: statusLine(p, today) };
   const due = programDue(p, today);
   if (dueOf(p, today) === null) return { text: limitText(p) };
@@ -80,10 +80,10 @@ export interface Todo {
 export function todoOf(prep: Prep, drafted: boolean): Todo | null {
   const next = prep.next;
   if (!next) return null;
-  if (next.at !== 'submit') return { at: next.at, ...('item' in next ? { item: next.item } : {}), text: prepNextText(next), label: 'つぎの項目へ' };
+  if (next.at !== 'submit') return { at: next.at, ...('item' in next ? { item: next.item } : {}), text: prepNextText(next), label: '次の項目へ' };
   const label = '提出へ進む';
   if (prep.some.some(x => !x.on)) return { at: 'submit', text: 'あとは、あてはまる人だけのものを確かめて、提出します。', label };
-  if (!prep.checks.length && !prep.needs.length && !drafted) return { at: 'submit', text: 'つぎは、提出です。', label };
+  if (!prep.checks.length && !prep.needs.length && !drafted) return { at: 'submit', text: '次は、提出です。', label };
   return { at: 'submit', text: prepNextText(next), label };
 }
 

@@ -14,7 +14,7 @@ const FIELD_LABEL: Record<ProfileField, string> = {
   kids: '子ども',
   work: '働き方',
   koyo: '雇用保険',
-  income: '世帯の年収のめやす',
+  income: '世帯の年収の目安',
   bform: '事業の形',
   industry: '業種',
   years: '創業からの年数',
