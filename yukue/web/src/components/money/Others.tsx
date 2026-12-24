@@ -1,8 +1,8 @@
 /** 国の予算の、すべての使いみち：線が左から入って、使いみちごとに下りる。どのページからも、ほかの使いみちへ移れる */
 import { useMemo, type CSSProperties } from 'react';
-import { okuParts, totalOf } from '../../lib/format.ts';
+import { totalOf } from '../../lib/format.ts';
 import { unitText } from '../../lib/flow/lines.ts';
-import { flowItem } from '../../lib/money/amounts.ts';
+import { flowItem, ownAmount } from '../../lib/money/amounts.ts';
 import { FAN_MAX, FAN_W, fanOf, TUFT_W, type FanItem } from '../../lib/money/fan.ts';
 import { useApp } from '../../state/context.ts';
 import { routeHref } from '../../state/route.ts';
@@ -45,7 +45,7 @@ export function Others({ now, parent = false }: { now?: string; parent?: boolean
                     <Ja text={f.item.name} title />
                   </b>
                   <span className="mn-oa">
-                    <Figure a={okuParts(f.item.oku)} />
+                    <Figure a={ownAmount(f.item)} />
                   </span>
                 </span>
               </a>

@@ -4,7 +4,7 @@
  * どちらも、財務省が公表した数字だけ（内訳より先の、お金の受け取り手ごとの公表値はないので出さない）。
  */
 import type { BudgetFile, FlowUse, ThemeId } from '../types.ts';
-import { choOf, totalOf } from './format.ts';
+import { amountParts, choOf, totalOf, type AmountParts } from './format.ts';
 
 export type NodeKind = 'src' | 'pool' | 'use' | 'item';
 
@@ -16,6 +16,8 @@ export interface FlowNode {
    * 図と表の金額・割合・1人あたりは、どれもこの値から出すので、億円の金額は公表の金額を億円に四捨五入したものになる
    */
   v: number;
+  /** 兆円・億円での金額のことば（lib/format.ts の amountParts）。公表の金額が無い項目は、v から億円を作らず、丸めた兆円のまま */
+  words: AmountParts;
   kind: NodeKind;
   theme?: ThemeId;
   /** 内訳の、分野の中に占める割合（0〜1） */
@@ -39,9 +41,9 @@ export const POOL_ID = 'pool';
 export const rootModel = (budget: BudgetFile): FlowModel => ({
   key: 'root',
   cols: [
-    { title: '財源（どこから）', nodes: budget.src.map(s => ({ id: s.id, name: s.name, v: choOf(s), kind: 'src' as const })) },
-    { title: '一般会計', nodes: [{ id: POOL_ID, name: '一般会計', v: totalOf(budget.fy), kind: 'pool' }] },
-    { title: '使いみち（どこへ）', nodes: budget.use.map(u => ({ id: u.id, name: u.name, v: choOf(u), theme: u.theme, kind: 'use' as const })) }
+    { title: '財源（どこから）', nodes: budget.src.map(s => ({ id: s.id, name: s.name, v: choOf(s), words: amountParts(s), kind: 'src' as const })) },
+    { title: '一般会計', nodes: [{ id: POOL_ID, name: '一般会計', v: totalOf(budget.fy), words: amountParts({ v: budget.fy.total, exact: budget.fy.exact }), kind: 'pool' }] },
+    { title: '使いみち（どこへ）', nodes: budget.use.map(u => ({ id: u.id, name: u.name, v: choOf(u), words: amountParts(u), theme: u.theme, kind: 'use' as const })) }
   ]
 });
 
@@ -53,8 +55,8 @@ export function drillModel(budget: BudgetFile, id: string): FlowModel | null {
   return {
     key: u.id,
     cols: [
-      { title: '分野', nodes: [{ id: u.id, name: u.name, v: uv, theme: u.theme, kind: 'use' }] },
-      { title: '内訳', nodes: u.drill.items.map(it => ({ id: it.id, name: it.name, v: choOf(it), theme: u.theme, kind: 'item' as const, share: uv > 0 ? choOf(it) / uv : 0 })) }
+      { title: '分野', nodes: [{ id: u.id, name: u.name, v: uv, words: amountParts(u), theme: u.theme, kind: 'use' }] },
+      { title: '内訳', nodes: u.drill.items.map(it => ({ id: it.id, name: it.name, v: choOf(it), words: amountParts(it), theme: u.theme, kind: 'item' as const, share: uv > 0 ? choOf(it) / uv : 0 })) }
     ]
   };
 }

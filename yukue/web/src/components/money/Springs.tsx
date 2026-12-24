@@ -6,7 +6,7 @@ import { Strokes } from '../flow/Strokes.tsx';
 import { lineUnit, unitText } from '../../lib/flow/lines.ts';
 import { POOL, riverOf, stepOf, W } from '../../lib/flow/river.ts';
 import { okuParts, totalOf } from '../../lib/format.ts';
-import { flowItem } from '../../lib/money/amounts.ts';
+import { flowItem, ownAmount } from '../../lib/money/amounts.ts';
 import { useApp } from '../../state/context.ts';
 import { routeHref } from '../../state/route.ts';
 import { Ja } from '../Kit.tsx';
@@ -18,7 +18,7 @@ export function Springs({ now, name }: { now: string; name: string }) {
   const [ref, width] = useColumn<HTMLDivElement>();
   const total = totalOf(fy) * 1e4;
   const sources = useMemo(() => budget.src.map(s => flowItem({ ...s, short: s.name })), [budget.src]);
-  const l = useMemo(() => riverOf(sources, budget.use.map(flowItem), { width: stepOf(Math.max(1024, width)), total, asideH: 0, amount: i => okuParts(i.oku) }), [sources, budget.use, total, width]);
+  const l = useMemo(() => riverOf(sources, budget.use.map(flowItem), { width: stepOf(Math.max(1024, width)), total, asideH: 0, amount: ownAmount }), [sources, budget.use, total, width]);
   const h = l ? Math.ceil(l.cy + POOL.ry + 8) : 0;
   return (
     <Block
@@ -55,7 +55,7 @@ export function Springs({ now, name }: { now: string; name: string }) {
                   <Ja text={s.name} title />
                 </b>
                 <span className="mn-oa">
-                  <Figure a={okuParts(s.oku)} />
+                  <Figure a={ownAmount(s)} />
                 </span>
               </a>
             </li>

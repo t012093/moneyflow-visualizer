@@ -2,8 +2,8 @@
 import { Fragment, type CSSProperties, type ReactNode } from 'react';
 import { changeOf, lifeLine, splitLead } from '../../lib/flowDetail.ts';
 import { pageItem, pageTerm, type FlowPage } from '../../lib/flowPage.ts';
-import { choOf, fmtCho, sharePct, totalOf } from '../../lib/format.ts';
-import { figureWidth, splitAmount, UNITS } from '../../lib/money/amounts.ts';
+import { amountText, choOf, fmtCho, sharePct, totalOf } from '../../lib/format.ts';
+import { amountBy, amountWords, figureWidth, UNITS } from '../../lib/money/amounts.ts';
 import { changeWords, lineWords, shareWords, type LineCount } from '../../lib/money/words.ts';
 import { fmtShare } from '../../lib/yen.ts';
 import { useApp, useUi } from '../../state/context.ts';
@@ -34,7 +34,7 @@ export function Units() {
 /** いまいる場所：国の予算 〜 使いみち 〜 内訳 */
 function Crumbs({ page }: { page: Exclude<FlowPage, { kind: 'whole' }> }) {
   const { fy, budget } = useApp().model;
-  const up = [{ href: routeHref('flow'), text: `国の予算 ${fmtCho(totalOf(fy))}` }, ...(page.kind === 'item' ? [{ href: itemHref(page.use.id), text: `${page.use.name} ${fmtCho(choOf(page.use))}` }] : [])];
+  const up = [{ href: routeHref('flow'), text: `国の予算 ${fmtCho(totalOf(fy))}` }, ...(page.kind === 'item' ? [{ href: itemHref(page.use.id), text: `${page.use.name} ${amountText(page.use)}` }] : [])];
   return (
     <nav className="mn-crumbs" aria-label="いまいる場所">
       {up.map(x => (
@@ -79,10 +79,10 @@ export function ItemHead({ page, lines }: { page: Exclude<FlowPage, { kind: 'who
   const { unit } = useUi();
   const { budget, fmt, fy } = model;
   const item = pageItem(budget, page), term = pageTerm(budget, page), change = changeOf(budget, item), total = totalOf(fy);
-  const big = splitAmount(fmt.by(unit)(item.cho));
+  const big = amountBy(fmt, unit, item);
   const desc = page.kind === 'use' ? splitLead(page.use.desc).lead : page.kind === 'item' ? page.item.desc : page.source.desc;
   const words = shareWords({
-    ...(unit === 'cho' ? {} : { amount: `金額は${fmtCho(item.cho)}` }),
+    ...(unit === 'cho' ? {} : { amount: `金額は${amountWords(item.words)}` }),
     ...(page.kind === 'item' && choOf(page.use) > 0 ? { inUse: `${page.use.name}の中の${sharePct(item.cho / choOf(page.use))}` } : {}),
     whole: fmtShare(item.cho, total),
     perHead: fmt.pc(item.cho)

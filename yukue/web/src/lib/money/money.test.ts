@@ -1,8 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { budget, program, update } from '../../test/fixtures.ts';
-import type { FlowItem } from '../flow/lines.ts';
-import { makeFormatters } from '../format.ts';
-import { amountIn, figureWidth, flowItem, splitAmount } from './amounts.ts';
+import type { BudgetFile } from '../../types.ts';
+import { type FlowItem } from '../flow/lines.ts';
+import { drillModel } from '../flowModel.ts';
+import { flowPageOf, pageItem } from '../flowPage.ts';
+import { amountText, choOf, makeFormatters } from '../format.ts';
+import { moneyModel } from '../homeMoney.ts';
+import { amountBy, amountIn, amountWords, figureWidth, flowItem, splitAmount } from './amounts.ts';
 import { FAN_W, fanOf } from './fan.ts';
 import { isOpen, movesOf, programsOf, programState } from './links.ts';
 import { changeWords, lineWords, pieces, shareWords, yearWords } from './words.ts';
@@ -22,7 +26,8 @@ describe('金額の見かた', () => {
       const amount = amountIn(fmt, unit);
       for (const u of budget.use) {
         const a = amount(flowItem(u));
-        expect((a.pre ?? '') + a.num + a.unit, `${unit} ${u.id}`).toBe(fmt.by(unit)(u.v));
+        // 兆円・億円は、公表の金額が無ければ、丸めた兆円のまま（下のテスト）
+        expect(amountWords(a), `${unit} ${u.id}`).toBe(unit === 'cho' ? amountText(u) : fmt.by(unit)(u.v));
       }
     }
   });
@@ -30,6 +35,28 @@ describe('金額の見かた', () => {
   it('けたの多い数字ほど、幅が大きい', () => {
     expect(figureWidth('100,000')).toBeGreaterThan(figureWidth('3,778'));
     expect(figureWidth('3,778')).toBeGreaterThan(figureWidth('39.1'));
+  });
+});
+
+describe('公表の金額が無い項目（丸めた兆円しか分からない）', () => {
+  const social = budget.use[0]!;
+  const b: BudgetFile = { ...budget, use: [{ ...social, drill: { items: [{ ...social.drill!.items[0]!, id: 'x-new', v: 0.3 }, { ...social.drill!.items[0]!, id: 'x-exact', v: 0.05, exact: { oku: 456.46, okuPrev: 400, src: 'x', where: '' } }] } }, ...budget.use.slice(1)] };
+  const fmt = makeFormatters(b.fy.total, b.fy.pop);
+
+  it('ホーム・大きな数字・図・表のどれも、億円を作らず「0.30兆円」と書く', () => {
+    const said = (id: string): string[] => {
+      const x = b.use[0]!.drill!.items.find(i => i.id === id)!;
+      const item = pageItem(b, flowPageOf(b, id)!);
+      const node = drillModel(b, 'social')!.cols[1]!.nodes.find(n => n.id === id)!;
+      return [moneyModel(b).amount({ id, name: '', oku: 0 }), amountBy(fmt, 'cho', item), amountIn(fmt, 'cho')(flowItem(x)), amountBy(fmt, 'cho', { words: node.words, cho: node.v })].map(amountWords);
+    };
+    expect(said('x-new')).toEqual(Array(4).fill('0.30兆円'));
+    expect(said('x-exact')).toEqual(Array(4).fill('456億円'));
+  });
+
+  it('1人あたりと1万円のうちは、分かっている金額から', () => {
+    expect(amountWords(amountBy(fmt, 'pc', pageItem(b, flowPageOf(b, 'x-new')!)))).toBe(fmt.pc(0.3));
+    expect(amountWords(amountBy(fmt, 'man', pageItem(b, flowPageOf(b, 'x-new')!)))).toBe(fmt.man(0.3));
   });
 });
 
