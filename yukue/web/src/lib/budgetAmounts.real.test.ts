@@ -189,7 +189,7 @@ describe('お金の流れの「数字について」の文（たたんだ中の�
     .map(u => ({ id: u.id, gap: Math.abs(u.drill!.items.reduce((s, it) => s + cho(okuOf(it.id)), 0) - cho(okuOf(u.id))) }));
   /** 全体の図の、使いみち・財源の画面の金額を足した額と、総額の画面の金額とのずれ（兆円） */
   const rootGaps = [budget.use, budget.src].map(xs => Math.abs(xs.reduce((s, x) => s + cho(okuOf(x.id)), 0) - cho(okuOf('pool'))));
-  /** たたんだ「数字について」の中の文（views/FlowView.tsx の FlowCaption と同じ組み立て）：全体の図と、内訳の図 */
+  /** たたんだ「数字について」の中の文（components/money/Sources.tsx の AboutNumbers と同じ組み立て）：全体の図と、内訳の図 */
   const folds = {
     root: [...sentences(budget.fy.capRoot).slice(1), ...sentences(budget.fy.dataNote)].join(''),
     drill: [...sentences(budget.fy.capDrill), ...sentences(budget.fy.dataNote)].join('')

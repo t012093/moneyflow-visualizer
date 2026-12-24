@@ -9,7 +9,7 @@ import { callProgram } from '../../lib/callProgram.ts';
 import { dayText, deadlineLabel } from '../../lib/dates.ts';
 import { rowAmt, rowWho, shortName } from '../../lib/due.ts';
 import { isOpen, movesOf, programsOf, programState } from '../../lib/money/links.ts';
-import { aiWritten, callDetail, callState, twinSeen, updateStage } from '../../lib/updates.ts';
+import { aiTitle, callDetail, callState, twinSeen, updateStage } from '../../lib/updates.ts';
 import { NEAR_DAYS, programKey, updateKey } from '../../lib/watch.ts';
 import { useApp, useUi } from '../../state/context.ts';
 import { routeHref, textArg, updatesArg } from '../../state/route.ts';
@@ -66,10 +66,10 @@ function Column({ title, rows, over = 0, alone = false, className }: { title: st
 function Move({ u }: { u: UpdateItem }) {
   const { model } = useApp();
   const { today } = useUi();
-  // 同じ件の知らせと読み合わせた状態と締切（政策の動きのカードと同じ）
+  // 同じ件の知らせと読み合わせた状態と締切（政策の動きの行と同じ）
   const seen = twinSeen(u, model.upById).item;
   const st = updateStage(seen, model.matterOf(u.id), fileUnsure(model.data, 'matters') !== null), call = st && callState(seen, today, callProgram(u, model));
-  // 締切をウォッチできるのは、この動きが自分で記録している締切だけ（政策の動きのカードと同じ）
+  // 締切をウォッチできるのは、この動きが自分で記録している締切だけ（政策の動きの行と同じ）
   const open = !!deadlineLabel(u.deadline, today), key = updateKey(u.id), nameId = `fm-${u.id}`;
   return (
     <>
@@ -80,7 +80,7 @@ function Move({ u }: { u: UpdateItem }) {
       <h4 id={nameId}>
         <a href={routeHref('updates', textArg(u.id))}>
           <Ja text={u.title} title />
-          {aiWritten(u) && <AiTag />}
+          {aiTitle(u) && <AiTag />}
         </a>
       </h4>
       {call ? (

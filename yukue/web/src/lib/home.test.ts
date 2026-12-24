@@ -158,7 +158,7 @@ describe('homeAgenda', () => {
       expect(row?.note).toBe('');
     });
 
-    it('ほかの回の公募（締切がちがう）は、制度のページにリンクしていても添えない（政策の動きのカードと同じ決まり：lib/updates.ts の sameRound）', () => {
+    it('ほかの回の公募（締切がちがう）は、制度のページにリンクしていても添えない（政策の動きの行と同じ決まり：lib/updates.ts の sameRound）', () => {
       // 次の回の公募の動き（締切は2027年2月27日）。制度の公式のページ（創業型のページ）にリンクしている
       const next = update({ id: 'curated:jizoku5', type: 'grant', sourceId: 'curated', title: '小規模事業者持続化補助金（創業型）第5回、公募中', deadline: '2027-02-27', stage: u.stage, links: [{ name: '公式', url: 'https://r6.jizokukahojokin.info/sogyo/' }] });
       const two = {

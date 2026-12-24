@@ -6,7 +6,7 @@
  */
 import type { AboutSectionId } from './about.ts';
 
-/** AIが書いた題・要約・説明の札（政策の動きのカード、さがすの行、ウォッチ、ホーム） */
+/** AIが書いた題・要約・説明の札（政策の動きの行、さがすの行、ウォッチ、ホーム） */
 export const AI_MARK = 'AI要約';
 /** 文の中で、AIが書いた文の前に付ける形（チャットの答え、押す前に出る文、読み上げの名前） */
 export const AI_MARK_TEXT = `［${AI_MARK}］`;

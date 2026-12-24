@@ -46,7 +46,7 @@ import {
 import type { Matter, OpenPoint, SourceLink } from '../types.ts';
 // AIが整理した点に添える「（AIが整理）」（画面の札・段階の線の札と同じ定数から作ったもの）
 import { AI_ARRANGED_TEXT, AI_MARK_TEXT } from '../lib/aiMark.ts';
-import { aiWritten, matterAi, matterCall, matterStageWord, noStageText, safeLinks, stepLabel, twinOf, type CallState } from '../lib/updates.ts';
+import { eventAi, matterAiTitle, matterCall, matterStageWord, noStageText, safeLinks, stepLabel, twinOf, type CallState } from '../lib/updates.ts';
 import { argText } from '../state/route.ts';
 import { retryAct } from './actions.ts';
 import type { ChatContext, ChatReply } from './types.ts';
@@ -277,7 +277,7 @@ const linksOf = (m: Matter): SourceLink[] | undefined => {
 };
 
 /** 案件の題（題をAIが書いた動きから写した案件には、ウォッチの案件のカードと同じ［AI要約］の印を前に） */
-const titleOf = (m: Matter, ctx: ChatContext): string => `${matterAi(m, ctx.model.upById) ? AI_MARK_TEXT : ''}「${m.title}」`;
+const titleOf = (m: Matter, ctx: ChatContext): string => `${matterAiTitle(m, ctx.model.upById) ? AI_MARK_TEXT : ''}「${m.title}」`;
 /** 締切の札の1行（「・題：12月15日まで（あと11日）」）。題が、AIが書いた動きの題なら、札（［AI要約］）を前に */
 const deadlineLine = (d: DeadlineTile, today: string): string => `・${d.ai ? AI_MARK_TEXT : ''}${d.title}：${deadlinePhrase(d, today)}`;
 
@@ -802,7 +802,7 @@ export function watchAnswer(q: string, ctx: ChatContext): ChatReply | null {
     const ms = sum.matters.map(v => v.m).filter((m): m is Matter => !!m);
     const rows = late
       ? sum.matters.map(v => `・${savedAi(v.w) ? AI_MARK_TEXT : ''}${v.w.title || v.w.id}（${late === 'waiting' ? '中身を読み込んでいます…' : '中身を読み込めませんでした'}）`)
-      : ms.map(m => `・${matterAi(m, model.upById) ? AI_MARK_TEXT : ''}${m.title}（${stepNote(m, ctx)}）`);
+      : ms.map(m => `・${matterAiTitle(m, model.upById) ? AI_MARK_TEXT : ''}${m.title}（${stepNote(m, ctx)}）`);
     // 前回からの変化を言い切るのに要るファイル（案件・受付中の補助金）が、まだ届いていない・読めなかったら、「変化はありません」とは言わない
     const unsure = fileWaits(model.data, watchNeeds(state.watch));
     const changes = [
@@ -905,7 +905,7 @@ export function watchAnswer(q: string, ctx: ChatContext): ChatReply | null {
       .reverse()
       .slice(0, 3)
       // 出来事の文は、もとになった動きの題。AIが書いた題なら、札を前に（ウォッチの案件の「これまでの動き」と同じ）
-      .map(e => `・${eventDateLabel(e.date, today)} ${aiWritten(e.updateId ? model.upById.get(e.updateId) : null) ? AI_MARK_TEXT : ''}${e.text}`)
+      .map(e => `・${eventDateLabel(e.date, today)} ${eventAi(e, model.upById) ? AI_MARK_TEXT : ''}${e.text}`)
   ];
   // 案件のファイルを待っている・読めなかったときの m は、動き1件だけの代わり。未定の点・次の節目は「無い」とは言わず、まだ分からないと言う
   if (late) lines.push(LATER_CONTENT[late]);

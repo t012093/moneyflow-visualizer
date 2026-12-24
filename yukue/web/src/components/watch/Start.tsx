@@ -4,7 +4,7 @@
  */
 import type { OptionalKey } from '../../data/load.ts';
 import { callProgram } from '../../lib/callProgram.ts';
-import { callDetail, matterAi, matterCall, matterStage } from '../../lib/updates.ts';
+import { callDetail, matterAiTitle, matterCall, matterStage } from '../../lib/updates.ts';
 import type { Condition } from '../../lib/watch.ts';
 import { useApp, useUi } from '../../state/context.ts';
 import type { Matter } from '../../types.ts';
@@ -47,7 +47,7 @@ export function CandidateRow({ m, onAdd }: { m: Matter; onAdd: (id: string) => v
         <button className="k-go" type="button" id={`wa-${m.id}`} onClick={() => onAdd(m.id)}>
           <span className="sr">ウォッチに足す：</span>
           <Ja text={m.title} title />
-          {matterAi(m, model.upById) && <AiTag />}
+          {matterAiTitle(m, model.upById) && <AiTag />}
         </button>
       }
       sub={call && <KeepDates text={callDetail(call, today)} />}

@@ -228,12 +228,13 @@ const DAY_ROOM = 13;
  * ブラウザーは、文節の切れ目でなくても、記号や空きのところで折る：
  *   ・記号のある短いまとまり（「「GX」の」「（原本）など。」「開催～」）は、ぜんぶ離さない
  *   ・長いまとまりは、終わりの、とじるかっこ・「～」と、その前後の字だけ（「）」や「の」だけの行を作らない）
+ *   ・ならべたことばの区切り（「厚生労働省 ・ 」）は、前のことばから（行が「・」で始まらない）
  *   ・日付は、曜日まで（「2027年1月13日（水）です。」）
  */
 export function tie(p: string): number {
   if (!/[^ぁ-んァ-ヶー一-龥々0-9０-９A-Za-z、。]/.test(p.replace(/^[「『（【〔［《＜(]+/, ''))) return p.length;
   if (wide(p) <= SHORT) return 0;
-  const end = /.{1,2}[）」』】〕］》＞)～〜][ぁ-ん、。）」』】]*$/.exec(p)?.index ?? p.length;
+  const end = /.{1,2}(?:[）」』】〕］》＞)～〜][ぁ-ん、。）」』】]*|\s[・／]\s*)$/.exec(p)?.index ?? p.length;
   const day = DAY.exec(p)?.index ?? end;
   return day < end && wide(p.slice(day)) <= DAY_ROOM ? day : end;
 }

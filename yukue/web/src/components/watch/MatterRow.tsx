@@ -7,7 +7,7 @@ import { AI_MARK_TEXT } from '../../lib/aiMark.ts';
 import { callProgram } from '../../lib/callProgram.ts';
 import { dayText, eventDateLabel, leftText } from '../../lib/dates.ts';
 import { hasStages, nextSentence } from '../../lib/matters.ts';
-import { lastRecorded, matterAi, matterCall, matterStageWord, type CallState } from '../../lib/updates.ts';
+import { lastRecorded, matterAiTitle, matterCall, matterStageWord, type CallState } from '../../lib/updates.ts';
 import { matterMoved, NEAR_DAYS, type MatterView } from '../../lib/watch.ts';
 import { typeInfo } from '../../content.ts';
 import { useApp, useUi } from '../../state/context.ts';
@@ -67,7 +67,7 @@ export function MatterRow({ v, seen, focusLater, undo, preview }: Props) {
   // 政策の動きの行と同じく、そのことも言う（lib/callProgram.ts）
   const call = matterCall(m, model.upById, today, x => callProgram(x, model));
   const cutProg = call?.cut ? model.programs.find(p => p.id === call.cut?.prog) : undefined;
-  const ai = matterAi(m, model.upById);
+  const ai = matterAiTitle(m, model.upById);
   const moved = !preview && matterMoved(v, model.watchIndex, seen);
   const logId = `wlog-${m.id}`;
   /** くわしい中身を開いて、その中の1か所まで動かす */

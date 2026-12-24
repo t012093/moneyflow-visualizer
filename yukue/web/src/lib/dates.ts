@@ -148,9 +148,6 @@ export function monthCompact(ym: string): string {
   return p ? `${p.y}.${pad2(p.m)}` : ym;
 }
 
-/** 年の短い形：「2027年」 */
-export const yearCompact = (y: number): string => `${y}年`;
-
 /**
  * 出来事の日付を文で（'YYYY-MM-DD' は dayText、日の分からない 'YYYY-MM' は monthText）。
  * どちらでもない書き方（「12月下旬」など）は、そのまま

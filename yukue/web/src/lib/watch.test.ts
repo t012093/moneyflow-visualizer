@@ -1130,7 +1130,7 @@ describe('前回見たときからの変化', () => {
     it('索引：動きの候補と、AIが書いた動きのID。Jグランツの補助金にまとめたものは、補助金の題（札なし）と、知らせる題（札あり）', () => {
       expect(ix.byKey.get('up:' + AI)?.ai).toBe(true);
       expect(ix.byKey.get('up:pc:human')?.ai).toBe(false);
-      expect([...ix.aiIds]).toEqual([AI, 'up:jg-ai']);
+      expect([...ix.aiTitles]).toEqual([AI, 'up:jg-ai']);
       const jg = ix.byKey.get('jg:shoene');
       expect([jg?.title, jg?.ai, jg?.news]).toEqual([grants[0]!.title, false, { title: 'AIの題：省エネ補助金の公募', firstSeen: '2026-11-30T00:00:00.000Z', ai: true }]);
     });
@@ -1646,7 +1646,7 @@ describe('控えの題を、AIが書いたか（データから消えたあと�
   });
 });
 
-describe('審議が止まった案件の説明（ウォッチのカードの「審議の状況」の欄・かんたん応答）', () => {
+describe('審議が止まった案件の説明（ウォッチの案件の「審議の状況」の欄・かんたん応答）', () => {
   const ev = (date: string, text: string) => ({ date, at: 0, text });
   // ここの案件は、どれも国会の議案の案件（origin が bill）。止まった印の無い前のファイルで、いちばん新しい出来事の文から止まったと読むのは、
   // 議案の案件だけ（人が定義した案件の出来事の文には、集めた発表の題も入るので読まない：lib/updates.ts の matterStop）
@@ -1687,7 +1687,7 @@ describe('審議が止まった案件の説明（ウォッチのカードの「�
     for (const closed of ['衆議院で閉会中審査', '参議院で閉会中審査']) expect(stoppedNote({ origin: bill, events: [ev('2026-12-14', closed)] }, '2026-12-17'), closed).toBeNull();
   });
 
-  it('ウォッチのカードの「審議の状況」の欄は、文にせず形で：止まったことを記録した日、一覧の審議状況のことば、その出来事（要約の文はくり返さない）', () => {
+  it('ウォッチの案件の「審議の状況」の欄は、文にせず形で：止まったことを記録した日、一覧の審議状況のことば、その出来事（要約の文はくり返さない）', () => {
     const rejected = { origin: bill, stop: '参議院議了', events: [ev('2026-11-11', '提出'), ev('2026-12-03', '参議院の特別委員会に付託'), ev('2026-12-14', '参議院で否決')] };
     expect(stoppedState(rejected, '2026-12-17')).toEqual({ date: '2026-12-14', day: '12月14日（月）', label: '参議院議了', event: '参議院で否決' });
     // 年がちがえば年も

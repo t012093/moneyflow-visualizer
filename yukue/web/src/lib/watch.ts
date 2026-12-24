@@ -11,7 +11,7 @@ import { cutNextText, cutoffOf, cutPastText, deadlineTime } from './find.ts';
 import { fmtYen } from './format.ts';
 import { areaParts } from './jgrants.ts';
 import { NEXT_PAST_SHORT, nextWord } from './matters.ts';
-import { aiWritten, isHttps, matterStage, matterStepName, matterStop, type AiSpot } from './updates.ts';
+import { aiTitle, eventAi, isHttps, matterStage, matterStepName, matterStop, type AiSpot } from './updates.ts';
 
 /* ---------- 保存する形 ---------- */
 
@@ -279,11 +279,11 @@ export function resolveMatterIds(w: WatchState, matterIdOf: (id: string) => stri
 
 /**
  * 追っている案件の控えを書く（足したとき・「確認ずみにする」のとき。state/store.ts）。いまの段階（番号と、段階の名前）と題を写し、
- * 題が、AIが書いた動きから写したものなら ai: true（lib/updates.ts の matterAi と同じ決まり：案件と同じIDの動きをAIが書いたか）。
+ * 題が、AIが書いた題なら ai: true（lib/updates.ts の matterAiTitle と同じ決まり：案件と同じIDの動きの題をAIが書いたか）。
  * 段階の名前は、読み直しで残る名前（stepField）のときだけ書く（段階の無い案件には無い）
  */
-export function watchedMatter(id: string, m: Pick<Matter, 'id' | 'cur' | 'title' | 'steps'>, index: Pick<WatchIndex, 'aiIds'>): WatchedMatter {
-  return { id, cur: m.cur, ...stepField(m.steps[m.cur]), title: m.title, ...(index.aiIds.has(m.id) ? { ai: true } : {}) };
+export function watchedMatter(id: string, m: Pick<Matter, 'id' | 'cur' | 'title' | 'steps'>, index: Pick<WatchIndex, 'aiTitles'>): WatchedMatter {
+  return { id, cur: m.cur, ...stepField(m.steps[m.cur]), title: m.title, ...(index.aiTitles.has(m.id) ? { ai: true } : {}) };
 }
 
 /** 議員が提出した法案（衆法・参法）の案件のID（collector/src/sources/shugiin.ts の kindCodeOf の shu・san） */
@@ -981,7 +981,7 @@ export interface Candidate {
    * 受付の状態と、締切より前に済ませる手順の期限（cutoffs）を、締切の札で読むために持つ
    */
   prog: Program | null;
-  /** 題が、AIが書いた動きの題か（動きの候補だけ。行と答えに「AI要約」の札を付ける。lib/updates.ts の aiWritten） */
+  /** 題が、AIが書いた動きの題か（動きの候補だけ。行と答えに「AI要約」の札を付ける。lib/updates.ts の aiTitle） */
   ai: boolean;
 }
 
@@ -996,10 +996,10 @@ export interface WatchIndex {
   /** 動きのIDから、その動きを最初に見つけた日時（ISO）。案件の出来事が新しいかを見るのに使う */
   updateSeen: ReadonlyMap<string, string>;
   /**
-   * 題・要約をAIが書いた動きのID（定型の発表も含むすべての動き）。案件の題（同じIDの動きから写す）と、
-   * 案件の出来事の文（もとになった動きの題）に札を付けるかを見る（lib/updates.ts の matterAi と同じ決まり）
+   * 題をAIが書いた動きのID（定型の発表も含むすべての動き）。案件の題（同じIDの動きから写す）と、
+   * 案件の出来事の文（もとになった動きの題）に札を付けるかを見る（lib/updates.ts の aiTitle・matterAiTitle と同じ決まり）
    */
-  aiIds: ReadonlySet<string>;
+  aiTitles: ReadonlySet<string>;
   /** 動きのIDから動き（案件のいまの段階のことばを、画面と同じ決まりで引く：lib/updates.ts の matterStage）。無ければ段階の名前で言う */
   upById?: ReadonlyMap<string, UpdateItem>;
   /** データの新しさ（「最後に確かめた」） */
@@ -1133,11 +1133,11 @@ export function buildWatchIndex(src: {
     byKey.set(programKey(p.id), c);
   }
   const updateSeen = new Map<string, string>();
-  const aiIds = new Set<string>();
+  const aiTitles = new Set<string>();
   for (const u of src.updates) {
     if (u.firstSeen) updateSeen.set(u.id, u.firstSeen);
-    const ai = aiWritten(u);
-    if (ai) aiIds.add(u.id);
+    const ai = aiTitle(u);
+    if (ai) aiTitles.add(u.id);
     if (u.noise) continue;
     const own = updateKey(u.id);
     // Jグランツの補助金のページへのリンクを持つ動き（「〜、受付中」）は、その補助金と同じもの
@@ -1179,7 +1179,7 @@ export function buildWatchIndex(src: {
     if (UPDATE_KIND[u.type]) candidates.push(c);
   }
   const checkedAt = [src.updatesAt, src.jgrantsAt].filter(Boolean).sort().pop() ?? '';
-  return { candidates, byKey, updateSeen, aiIds, upById: new Map(src.updates.map(u => [u.id, u])), checkedAt };
+  return { candidates, byKey, updateSeen, aiTitles, upById: new Map(src.updates.map(u => [u.id, u])), checkedAt };
 }
 
 /** 条件の「対象」を、制度の対象（Audience）に読みかえる */
@@ -1684,7 +1684,7 @@ export function summarizeWatch(w: WatchState, index: WatchIndex, deps: WatchDeps
   // text：1行目（text）の中の、of：2行目（of）の中の、AIが書いた題（札は、その題のすぐあと）
   const aiOf = (text?: string | false, of?: string | false): { ai?: AiSpot } =>
     text || of ? { ai: { ...(text ? { first: text } : {}), ...(of ? { second: of } : {}) } } : {};
-  const matterAiOf = (m: Matter): boolean => index.aiIds.has(m.id);
+  const matterAiOf = (m: Matter): boolean => index.aiTitles.has(m.id);
   const push = (c: WatchChange): void => {
     if (counted.has(c.key)) return;
     counted.add(c.key);
@@ -1716,7 +1716,7 @@ export function summarizeWatch(w: WatchState, index: WatchIndex, deps: WatchDeps
       if (!isFreshEvent(e, index, w.seen)) return;
       fresh = true;
       // 出来事の文は、もとになった動きの題（collector の derive/matters.ts）
-      const eAi = !!e.updateId && index.aiIds.has(e.updateId);
+      const eAi = !!index.upById && eventAi(e, index.upById);
       push({ key: e.updateId ? canonicalKey(index, updateKey(e.updateId)) : `ev:${m.id}:${i}`, kind: 'matter', date: e.date, text: e.text, of: m.title, target: 'wm-' + m.id, ...aiOf(eAi && e.text, mAi && m.title) });
     });
     // 控えの段階は、いまの段階の並びの番号に読みかえてからくらべる（watchedAt。段階の並びが変わった議員の法案でも、同じ段階どうしをくらべる）

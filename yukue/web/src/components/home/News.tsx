@@ -11,7 +11,7 @@ import { collectedText, dayText } from '../../lib/dates.ts';
 import { sentences } from '../../lib/flowDetail.ts';
 import { briefHeading, briefQuestion } from '../../lib/home.ts';
 import { homeNews, type NewsRow } from '../../lib/homeNews.ts';
-import { aiWritten, callDetail, callState, pickByTheme, twinSeen, updateStage } from '../../lib/updates.ts';
+import { aiTitle, callDetail, callState, pickByTheme, twinSeen, updateStage } from '../../lib/updates.ts';
 import { useApp, useUi } from '../../state/context.ts';
 import { routeHref, textArg } from '../../state/route.ts';
 import type { ThemeId, UpdateItem } from '../../types.ts';
@@ -101,7 +101,7 @@ function NewsSub({ u, today }: { u: UpdateItem; today: string }) {
 /** 段階（公募・意見募集は、きょうの状態と締切）と、種類・出したところ */
 function Meta({ u, today }: { u: UpdateItem; today: string }) {
   const { model } = useApp();
-  // 同じ件の知らせと読み合わせた状態（政策の動きのカードと同じ：lib/updates.ts の twinSeen）
+  // 同じ件の知らせと読み合わせた状態（政策の動きの行と同じ：lib/updates.ts の twinSeen）
   const seen = twinSeen(u, model.upById).item;
   const st = updateStage(seen, model.matterOf(u.id), fileUnsure(model.data, 'matters') !== null);
   const call = st && callState(seen, today, callProgram(u, model));
@@ -140,7 +140,7 @@ function Followed({ follow, today, onPick }: { follow: readonly ThemeId[]; today
                   <>
                     <a href={routeHref('updates', textArg(update.id))}>
                       <span className="hm-cl">
-                        <AiAfter text={update.title} ai={aiWritten(update) ? update.title : null} />
+                        <AiAfter text={update.title} ai={aiTitle(update) ? update.title : null} />
                       </span>
                     </a>
                     <span className="hm-meta">

@@ -101,7 +101,7 @@ function inject(entries) {
   st.raf = window.requestAnimationFrame.bind(window);
   Object.defineProperty(window, '__ykFaces', { value: st, enumerable: false });
   // 書体が届いたら、画面がそれに合わせて描き直すまで待つ。ResizeObserver は次のコマのレイアウトのあとに知らせ、
-  // そこで次のコマに測り直しを頼む部品もある（FlowDiagram）。React の描き直しは、そのあとの仕事（MessageChannel）。
+  // そこで次のコマに測り直しを頼む部品もある（お金の流れの図：components/flow/useColumn.ts）。React の描き直しは、そのあとの仕事（MessageChannel）。
   // そこで、2コマ待ってから、仕事を2つ待つ（1つ目は、そのコマで頼まれた描き直しより先に並ぶので、2つ目で追い越されないようにする）。
   // 届いたときから数えはじめるので、測る前にもう済んでいれば、そろえるときには待たない（calm は、待ち終えた届いた回数）
   const hop = () =>

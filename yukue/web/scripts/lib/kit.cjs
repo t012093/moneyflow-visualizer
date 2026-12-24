@@ -185,7 +185,7 @@ const heldOf = datasets => {
   return rs.ok ? { projects: rs.fetched, payees: null } : null;
 };
 /**
- * 収集の記録ごとの「最後に取れた日時」の書き方（ホームの「データの新しさ」と「このサイトについて」の直近の収集。lib/about.ts の agoText と同じ）。
+ * 収集の記録ごとの「最後に取れた日時」の書き方（ホームの「出どころ」と「このサイトについて」の直近の収集。lib/dates.ts の collectedText と同じ）。
  * 取れた情報源は確認した日時、取れなかった情報源は最後に取れた日時の、いちばん新しいもの。「12月3日 5:33（きょう）」
  */
 const groupAt = (sources, today) => {

@@ -3,8 +3,11 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { matter, update } from '../test/fixtures.ts';
 import type { Matter } from '../types.ts';
-import { buildMatterIndex, CABINET_PROMULGATION, deriveMatters, hasStages, isDeciding, isMoving, matterFromUpdate, NEXT_PAST, NEXT_UNDATED, NEXT_UNDATED_SHORT, nextPassed, nextSentence, nextStepName, nextWord, PROMULGATION_UNDATED, PROMULGATION_UNDATED_SHORT, stoppedWord } from './matters.ts';
+import { buildMatterIndex, CABINET_PROMULGATION, deriveMatters, hasStages, isDeciding, isMoving, matterFromUpdate, NEXT_PAST, NEXT_UNDATED, NEXT_UNDATED_SHORT, nextPassed, nextSentence, nextStepName, nextWord, PROMULGATION_UNDATED, PROMULGATION_UNDATED_SHORT } from './matters.ts';
+import { matterStop } from './updates.ts';
 
+/** 審議が止まった案件の、その状態のことば。動いている案件は null */
+const stoppedWord = (m: Pick<Matter, 'stop' | 'events' | 'origin'>): string | null => matterStop(m)?.label ?? null;
 const LAW = ['検討', '閣議決定', '国会審議', '成立', '公布', '施行'];
 const BUDGET = ['概算要求', '政府案', '国会審議', '成立', '執行', '決算'];
 
@@ -211,7 +214,7 @@ describe('案件の索引', () => {
   });
 });
 
-describe('次の節目・次の段階の言い方（nextWord）：ウォッチのカード・かんたん応答・「これからのこと」の行で同じ', () => {
+describe('次の節目・次の段階の言い方（nextWord）：ウォッチの案件・かんたん応答・「これからのこと」の行で同じ', () => {
   const TODAY = '2026-12-17';
   // 成立して、公布を待つ法律（gian:kaku-222-11 と同じ形）
   const enacted = matter({
@@ -232,7 +235,7 @@ describe('次の節目・次の段階の言い方（nextWord）：ウォッチ�
     expect(nextWord(enacted, TODAY)).toEqual({ kind: 'step', what: '公布', note: `${PROMULGATION_UNDATED}。`, short: PROMULGATION_UNDATED_SHORT });
   });
 
-  it('閣議で公布を決めた記録があれば、その日（いちばん新しいもの）を言う。公布の日とは言わない。カードは2つの文（どちらも「。」で終わる）、行とかっこの中は1つの句', () => {
+  it('閣議で公布を決めた記録があれば、その日（いちばん新しいもの）を言う。公布の日とは言わない。開いた中は2つの文（どちらも「。」で終わる）、行とかっこの中は1つの句', () => {
     const decided = matter({ ...enacted, events: [...enacted.events, { date: '2026-12-04', at: 3, text: CABINET_PROMULGATION }] });
     expect(CABINET_PROMULGATION).toBe('閣議で公布を決定');
     expect(nextWord(decided, TODAY)).toEqual({
@@ -248,7 +251,7 @@ describe('次の節目・次の段階の言い方（nextWord）：ウォッチ�
     expect(nextWord(decided, '2027-01-05')).toMatchObject({ short: '日付は未記録・2026年12月4日（金）に閣議で公布を決定' });
   });
 
-  it('行とかっこの中の短い言い方（short）は、文にしない：「。」もかっこも無い。カードの文（note）は、どの文も「。」で終わる', () => {
+  it('行とかっこの中の短い言い方（short）は、文にしない：「。」もかっこも無い。開いた中の文（note）は、どの文も「。」で終わる', () => {
     const decided = matter({ ...enacted, events: [...enacted.events, { date: '2026-12-04', at: 3, text: CABINET_PROMULGATION }] });
     const moving = matter({ ...enacted, cur: 2, events: enacted.events.slice(0, 1) });
     for (const m of [enacted, decided, moving]) {

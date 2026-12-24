@@ -24,9 +24,6 @@ const keysOf = <T extends string>(map: Record<T, string>): T[] => Object.keys(ma
 /** 1つだけえらぶ項目 */
 type PickField = 'work' | 'koyo' | 'income' | 'bform' | 'industry' | 'oform';
 
-/** 数の入力：全角の数字も受け取り、はじめの数字のまとまりだけを残す（6けたまで。マイナスの数は ''。lib/ime.ts の readCount の数字のところ） */
-export const digitsOnly = (v: string): string => readCount(v).digits;
-
 /**
  * 数の欄で、読めなかった字を言う1行（読めた字だけなら ''。けた区切りのカンマも言わない）。読めない字が長いとき（文をはりつけたときなど）は、はじめの10字だけを見せる。
  *   ・マイナスの数（「-3」）：何も保存しないので、そう言う

@@ -186,7 +186,7 @@ describe('政策の動き', () => {
     expect(env.hash).toBe('updates/type=law&theme=social');
   });
 
-  it('打ったことばと、一覧のカードの開け閉めは、履歴を積まずに書きかえる。ことばの「×」は、えらんで外すので積む', () => {
+  it('打ったことばと、一覧の行の開け閉めは、履歴を積まずに書きかえる。ことばの「×」は、えらんで外すので積む', () => {
     const { store, env, pushed, replaced } = track();
     const q = 'q=' + encodeURIComponent('子育て');
     store.setUpQuery('子育て');
@@ -232,16 +232,16 @@ describe('政策の動き', () => {
     expect(store.getState()).toMatchObject({ upType: 'all', upTheme: 'all', upQuery: '', upAll: false, openUp: null, upLimit: PAGE_SIZE });
   });
 
-  it('1件を指す形から、一覧のカードを開いたり条件を変えたりすると、条件の形になる（「この動き」の節は消える）', () => {
+  it('1件を指す形から、一覧の行を開いたり条件を変えたりすると、条件の形になる（「この動き」の節は消える）', () => {
     const { store, env, model, pushed, replaced } = track('updates/u130');
     expect(pointedUpdateId(model, store.getState())).toBe('u130');
-    // 節のカードの開け閉めは、アドレスを変えない
+    // 節の行の開け閉めは、アドレスを変えない
     store.toggleHere('u130');
     expect(store.getState().openUp).toBeNull();
     store.toggleHere('u130');
     expect(store.getState().openUp).toBe('u130');
     expect(env.hash).toBe('updates/u130');
-    // 一覧のカードを押すと、そのカードを開く（節で開いていた動きでも、一覧のほうで開く）
+    // 一覧の行を押すと、その行を開く（節で開いていた動きでも、一覧のほうで開く）
     store.toggleUp('u2');
     expect(env.hash).toBe('updates/open=u2');
     expect(store.getState().openUp).toBe('u2');
@@ -261,7 +261,7 @@ describe('政策の動き', () => {
     store.setUpAll(true);
     expect(env.hash).toBe('updates/all=1');
     expect(store.getState().openUp).toBeNull();
-    // 条件の形では、開いているカードは、条件を足しても開いたまま（一覧に残れば）
+    // 条件の形では、開いている行は、条件を足しても開いたまま（一覧に残れば）
     store.toggleUp('u2');
     store.setUpAll(false);
     expect(env.hash).toBe('updates/open=u2');

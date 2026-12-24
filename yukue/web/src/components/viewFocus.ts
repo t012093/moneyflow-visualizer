@@ -25,7 +25,7 @@ export function say(text: string): void {
   el.textContent = flip ? text : `${text} `;
 }
 
-/** 本文のうち、いま見えている高さの範囲（上の帯の下から、下のタブの上まで） */
+/** 本文のうち、いま見えている高さの範囲（上のメニューの下から、下のメニューの上まで） */
 export function readingBand(): { top: number; bottom: number } {
   const hdr = document.querySelector('.hdr')?.getBoundingClientRect();
   const tab = document.querySelector('.tabbar')?.getBoundingClientRect();

@@ -158,23 +158,6 @@ export function readBackup(text: string, now: Date, opts: ReadOptions = {}): Rea
   };
 }
 
-/** 保存する場所（lib/storage.ts の storage と同じ形） */
-export interface KeyStore {
-  get(key: string): unknown;
-  set(key: string, value: unknown): void;
-}
-
-/**
- * 読んだ中身を、起動のときに読む場所（profile・apps・watch）へ書く。書けたか読み返して確かめる。
- * 書けなければ false（保存できないブラウザーの設定など）。画面は、このあと読み込み直して、起動のときと同じ道で読む
- */
-export function writeBackup(d: BackupData, st: KeyStore): boolean {
-  st.set('profile', d.profile);
-  st.set('apps', d.apps);
-  st.set('watch', d.watch);
-  return JSON.stringify(st.get('profile')) === JSON.stringify(d.profile) && JSON.stringify(st.get('watch')) === JSON.stringify(d.watch) && JSON.stringify(st.get('apps')) === JSON.stringify(d.apps);
-}
-
 /**
  * 保存されていたウォッチの日付を、画面で扱える形にする（起動のとき・ほかのタブの知らせで読むとき。ファイルは直さずに断る：checkWatch）。
  * 画面の日付の関数が扱えない「確認した日時」（とても遠い年など）はいまにし、読めない日付の締切は捨てる。

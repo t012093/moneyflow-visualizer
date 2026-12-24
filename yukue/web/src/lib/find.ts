@@ -177,6 +177,8 @@ function byDue<T>(list: readonly T[], today: string, prog: (x: T) => Program, gr
 /**
  * 合う制度の並べ方：段階の順（対象の可能性が高い → … → 対象外の見込み）、
  * 同じ段階のなかでは締切の近い順（受付が終わったもの・締切を過ぎたものは、その段階のいちばん後ろ）、そのあとはデータの順。
+ * 画面とかんたん応答は、組に分けてから並べる（groupPrograms・fitList）。これは、その前の並べ方：同じ決まり byDue のテストと、
+ * 前の答えとくらべるテスト（chat/local.round1.ts）が使う
  */
 export function orderMatches(list: readonly ProgramMatch[], today: string): ProgramMatch[] {
   return byDue(list, today, x => x.p, x => LV[x.m.lv].o);
