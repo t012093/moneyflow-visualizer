@@ -11,7 +11,7 @@ const { STEP } = require('../lib/steps.cjs');
 const { BASE, SHOTS, SIZES, check, pickByTheme } = require('../lib/kit.cjs');
 const { NOW_WORDS, openCalls } = require('./shared/calls.cjs');
 const { cutoffCase, openCutoff } = require('./shared/cutoffs.cjs');
-const { factsOf, headOf, lineProblems, linesOf, riverOf, strip, tableOf, trunkOf, yearsOf } = require('./shared/flow.cjs');
+const { drawnProblems, drawnYears, factsOf, headOf, lineProblems, linesOf, riverOf, strip, tableOf, trunkOf, yearsOf } = require('./shared/flow.cjs');
 const { FRAMES, openNotHere } = require('./shared/nothere.cjs');
 
 /** 金額の見かた（ボタンの印 → 画面のことば） */
@@ -192,6 +192,19 @@ async function walk(v) {
     await pressUnit(page, unit);
     const got = await everyAmount(unit);
     check(where, `金額の見かた：「${word}」で、図の財源・使いみち・真ん中の合計と、表の金額が、どれも変わる`, got.river && got.table && strip(await text(`#v-flow .mn-units [data-v="${unit}"]`)) === word, got);
+    // 表のほかの列（増減・割合・1人あたりか金額）と、太い線の長さ
+    const sheet = await tableOf(page);
+    const lines = [...src, data.budget.fy, ...use];
+    const off = sheet.rows.filter((r, i) => {
+      const x = lines[i];
+      const c = x && F.changeOf(x);
+      return !x || r.change !== (c ? c.table : '—') || r.cells['国の予算の'] !== F.shareOfAll(x) || r.cells[unit === 'pc' ? '金額' : '1人あたり'] !== (unit === 'pc' ? F.official(x) : F.perHead(x));
+    });
+    check(where, `全体の表：「${word}」でも、増減・割合・1人あたり（1人あたりを見ているときは金額）は、予算のファイルのとおり`, sheet.rows.length === lines.length && !off.length, off);
+    const bars = sheet.rows.map((r, i) => ({ name: r.name, bar: r.bar, x: lines[i] })).filter(r => r.x !== data.budget.fy);
+    const bent = bars.filter(r => !r.bar || Math.abs(r.bar / bars[0].bar - F.okuOf(r.x) / F.okuOf(src[0])) >= 0.02).map(r => [r.name, r.bar]);
+    check(where, `全体の表：「${word}」でも、太い線の長さは、金額に比例する`, bars.length === src.length + use.length && !bent.length, bent);
+    check(where, `金額の見かた：「${word}」でも、使いみちの名前の下の増減が何とのちがいかを、図の説明が1回だけ言う`, strip(await text('#v-flow .mn-cap')).split('名前の下の+と−は、前年度の当初予算とのちがいです。').length === 2, await text('#v-flow .mn-cap'));
     check(where, `金額の見かた：「${word}」の数え方の説明（兆円は、数字だけの出どころの単位）が、図のそばに出る`, unit === 'cho' ? (await text('#v-flow .mn-cap')).includes('単位は兆円です。') && !/総人口|割った|1万円のうち/.test(await text('#v-flow .mn-cap')) : (await text('#v-flow .mn-cap')).includes(unit === 'pc' ? '1人あたり' : '1万円'), await text('#v-flow .mn-cap'));
     // 真ん中の合計は、池の中におさまり、となりの文字に重ならない
     const total = await page.evaluate(() => {
@@ -272,7 +285,7 @@ async function everyItem(R) {
     const { page, done } = await openPlain(R, where, width);
     await page.goto(BASE + '#flow');
     await shown(page, '#flow', 'お金の流れ');
-    const bad = { head: [], amount: [], facts: [], unit: [], source: [], ways: [], parts: [], lines: [], words: [], table: [], sums: [], bars: [], years: [], yearTable: [], projects: [], wide: [] };
+    const bad = { head: [], amount: [], facts: [], unit: [], source: [], ways: [], parts: [], lines: [], words: [], table: [], sums: [], bars: [], years: [], drawn: [], later: [], yearTable: [], projects: [], wide: [] };
     const put = (k, id, got) => bad[k].push({ id, got });
 
     // 全体の図の線の数：1つの項目の線は、財源の側と使いみちの側で1回ずつ。細い画面では、使いみちの行の先の線も同じ数
@@ -330,6 +343,10 @@ async function everyItem(R) {
       const h = await headOf(page);
       if (h.up[0][0] !== '#flow' || h.here !== strip(x.name) || (kind === 'item' && h.up[1][0] !== `#flow/${it.use.id}`)) put('ways', id, h.up);
 
+      // そのあとに成立した補正予算：国の予算全体の額で、この項目の金額には入っていないと言う
+      const later = strip((fy.lifeNote || '').split('。')[0] + '。');
+      if (/補正予算（[^）]*円/.test(later) && !h.cap.endsWith(`${later}これは国の予算全体の額で、このページの金額（当初予算）には入っていません。`)) put('later', id, h.cap);
+
       // 図の線の数と、その数え方の文
       if (kind !== 'src') {
         const u = kind === 'item' ? it.use : x;
@@ -372,6 +389,8 @@ async function everyItem(R) {
           years.every((y, i) => y.outer.n === f1(fy.trend[i]) && y.inner.n === f1(x.trend[i]) && y.inner.shown === y.outer.shown && y.said.includes(forms.fyLabel(fy.years[i])) && y.said.includes(`${strip(x.name)}${f1(x.trend[i])}兆円`)) &&
           years[max].inner.shown && years[years.length - 1].inner.shown;
         if (!ok) put('years', id, years.map(y => [y.outer.n, y.inner.n, y.inner.shown]));
+        const drawn = drawnProblems(await drawnYears(page), x.trend, fy.trend, riverUnit);
+        if (drawn.length) put('drawn', id, drawn);
         await page.locator('#fl-years .k-fold-t', { hasText: '年度ごとの金額' }).click();
         await page.waitForSelector('#fl-years .mn-years');
         const cells = await page.locator('#fl-years .mn-years tbody tr').evaluateAll(rs => rs.map(r => [...r.children].map(c => c.textContent.replace(/\s+/g, '')).join()));
@@ -399,6 +418,8 @@ async function everyItem(R) {
     say('内訳を足すと、使いみちの金額（四捨五入の分だけちがってよい）。そのことを、表の説明が言う', 'sums');
     say('表の太い線の長さは、合計の中の割合', 'bars');
     say('年ごとの図：書いてある数はデータの数。いちばん大きい年と、いちばん新しい年には、いつも数がある', 'years');
+    say('年ごとの図：線の数は、どの年も、その年の金額を線1本の金額で割った数（0から数える）', 'drawn');
+    say('金額の下で、補正予算の額は国の予算全体のもので、このページの金額には入っていないと言う', 'later');
     say('年ごとの図：数を書いていない年も、たたんだ「年度ごとの金額」の表にある', 'yearTable');
     say('事業の一覧は、主要経費のある内訳だけ（どの内訳も同じ主要経費の使いみちは、使いみちのページにまとめる）', 'projects');
     say('横にはみ出さない', 'wide');
@@ -408,6 +429,8 @@ async function everyItem(R) {
     await shown(page, '#flow', 'お金の流れ');
     const years = await yearsOf(page);
     const max = fy.trend.indexOf(Math.max(...fy.trend));
+    const drawn = drawnProblems(await drawnYears(page), fy.trend, null, riverUnit);
+    check(where, '国の予算の年ごとの図も：線の数は、どの年も、その年の金額を線1本の金額で割った数（0から数える）', drawn.length === 0, drawn);
     check(where, '国の予算の年ごとの図も：数はデータのとおりで、いちばん大きい年に数がある', years.length === fy.trend.length && years.every((y, i) => y.outer.n === fy.trend[i].toFixed(1)) && years[max].outer.shown && years[years.length - 1].outer.shown, years.map(y => [y.outer.n, y.outer.shown]));
     await done();
   }

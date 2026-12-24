@@ -10,6 +10,7 @@ import { amountIn, flowItem } from '../../lib/money/amounts.ts';
 import { fmtShare } from '../../lib/yen.ts';
 import { useApp, useUi } from '../../state/context.ts';
 import { routeHref } from '../../state/route.ts';
+import { asideHeight } from '../flow/asideHeight.ts';
 import { River } from '../flow/River.tsx';
 import { P } from '../Kit.tsx';
 import { AskButton } from './Ask.tsx';
@@ -21,17 +22,22 @@ import { MoneyTable } from './MoneyTable.tsx';
 import { Cite, SourceList } from './Sources.tsx';
 import { TenYears } from './TenYears.tsx';
 
+/** 見出しと文のために、図がいつも空けておく高さ（lib/flow/river.ts）。これより長いとき（せまい幅）だけ、図を長くする */
+const ASIDE_MIN = 440;
+const useAsideHeight = asideHeight(ASIDE_MIN);
+
 export function WholePage() {
   const { model } = useApp();
   const { unit } = useUi();
   const { budget, fy, fmt } = model;
+  const [head, asideH] = useAsideHeight();
   const total = totalOf(fy);
   const sources = useMemo(() => budget.src.map(flowItem), [budget.src]);
   const uses = useMemo(() => budget.use.map(u => flowItem({ ...u, short: u.name })), [budget.use]);
   const amount = useMemo(() => amountIn(fmt, unit), [fmt, unit]);
   const change = changeOf(budget, { id: POOL_ID, kind: 'pool' }), all = change && changeText(change);
   const dash = [...sources, ...uses].some(i => i.oku > 0 && i.oku < lineUnit(total * 1e4));
-  /** 名前の下の1行：前年度からの増減（金額だけ）。割合は、読み上げで言う */
+  /** 名前の下の1行：前年度からの増減（金額だけ。何とのちがいかは、図の説明が1回だけ言う）。割合は、読み上げで言う */
   const note = (i: FlowItem) => {
     const c = changeOf(budget, { id: i.id, kind: 'use' });
     return (
@@ -51,10 +57,11 @@ export function WholePage() {
         hrefOf={itemHref}
         amount={amount}
         note={note}
+        asideH={Math.max(ASIDE_MIN, asideH)}
         caption={<P>財源と使いみちの、それぞれの合計です。</P>}
         {...(all ? { totalNote: `前年度から${all.amount}${all.rate ? `（${all.rate}）` : ''}` } : {})}
       >
-        <div className="mn-whole">
+        <div className="mn-whole" ref={head}>
           <h1>お金の流れ</h1>
           <P>国に入るお金と、その使いみちです。使いみちの名前を押すと、説明と内訳が開きます。</P>
           <Units />

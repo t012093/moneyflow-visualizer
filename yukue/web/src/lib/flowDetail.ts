@@ -69,6 +69,15 @@ export function lifeLine(note: string | undefined): { lead: string; rest: string
   return splitLead(note ?? '', 0);
 }
 
+/**
+ * 項目のページの金額の下に出す、そのあとに決まったこと（lifeLine の1文）。金額つきの補正予算の文には、その金額が
+ * 国の予算全体のものだと添える（「防衛 9.0兆円」の下の「+3.1兆円」が、防衛の分だと読めないように）
+ */
+export function laterOnItem(note: string | undefined): string {
+  const { lead } = lifeLine(note);
+  return /補正予算（[^）]*円[^）]*）/.test(lead) ? `${lead}これは国の予算全体の額で、このページの金額（当初予算）には入っていません。` : lead;
+}
+
 /* ---------- 正式な名前 ---------- */
 
 /**
