@@ -117,7 +117,7 @@ describe('保存に届いたかを知っている', () => {
     // 保存できていないあいだも、このタブの中身をもとに変える（保存の古い中身にもどさない）
     store.setProfileField('pref', '大阪府');
     expect(st().pf).toMatchObject({ kind: 'biz', pref: '大阪府' });
-    expect(store.hasUnsaved()).toBe(true);
+    expect(store.getState().unsaved).not.toEqual([]);
   });
 
   it('保存を止める設定（読むことも書くこともできない）でも、止まらずに unsaved に入る', () => {

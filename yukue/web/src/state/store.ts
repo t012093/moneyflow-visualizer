@@ -807,9 +807,6 @@ export class AppStore {
     if (Object.keys(patch).length || kept) this.set(patch);
   };
 
-  /** このブラウザーに保存できていないものがあるか */
-  hasUnsaved = (): boolean => this.state.unsaved.length > 0;
-
   /* ---------- 設定 ---------- */
 
   /**
@@ -1159,14 +1156,6 @@ export class AppStore {
     const apps = this.state.apps[id] ? this.state.apps : { ...this.state.apps, [id]: newAppRecord() };
     const saved = this.write('apps', apps);
     this.go('apply', { applyId: id, apps, arg: textArg(id), ...saved });
-  };
-
-  /** 「申請の準備」を直接開いたときも、記録を作っておく（無いときだけ） */
-  ensureApp = (id: string): void => {
-    this.fresh('apps');
-    if (this.state.applyId === id && this.state.apps[id]) return;
-    if (this.state.apps[id]) this.set({ applyId: id });
-    else this.updateApp(id, rec => rec, { applyId: id });
   };
 
   setStep = (id: string, step: number): boolean => this.updateApp(id, rec => ({ ...rec, step: Math.min(3, Math.max(0, step)) }));
