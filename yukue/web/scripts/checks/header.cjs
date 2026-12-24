@@ -277,7 +277,9 @@ async function room(R) {
           const ends = [...brand.children].filter(shown).map(e => e.getBoundingClientRect().right);
           const next = [...(shown(nav) ? nav : act).children].filter(shown).map(e => e.getBoundingClientRect().left);
           const gap = parseFloat(getComputedStyle(document.querySelector('.hdr .hdr-in')).columnGap) || 0;
-          return { words: shown(nav), label, free: Math.round((Math.min(...next) - Math.max(...ends) - gap) * 10) / 10, gap, over: nav.scrollWidth - nav.clientWidth, doc: document.documentElement.scrollWidth - innerWidth };
+          // リンクの箱で測る（押せる所を広げた分は、枠の外へ少し出ていてよい）
+          const right = els => Math.max(...[...els].filter(shown).map(e => e.getBoundingClientRect().right), 0);
+          return { words: shown(nav), label, free: Math.round((Math.min(...next) - Math.max(...ends) - gap) * 10) / 10, gap, over: Math.round((right(nav.children) - nav.getBoundingClientRect().right) * 10) / 10, doc: document.documentElement.scrollWidth - innerWidth };
         });
         const at = `${where}/${width}/${view}`;
         check(at, 'ヘッダーの余裕：測る前提（ウォッチの数字は「99+」。ことばのメニューは680pxから）', h.label === '99+' && h.words === width >= STEP.words, h);
