@@ -23,6 +23,12 @@ function nextMark(next: MatterNext, step: string): string {
 }
 
 /**
+ * 段階の線の、段階に進んだ日のボタンの読み上げ（「「国会に提出」の段階に進んだ日（6月3日（水））の内容を見る」）。
+ * 段階の名前は、かぎかっこに入れて「…の段階」と言う（名前が「国会に提出」のような句でも、「概算要求」のような名詞でも、同じ形で読める）
+ */
+const reachLabel = (step: string, day: string): string => `「${step}」の段階に進んだ日（${day}）の内容を見る`;
+
+/**
  * 段階の線。着いた段階（lib/updates.ts の matterStage の reached まで）のうち、日付のある記録（その段階に置いた出来事）のある段階は塗りの点で、
  * その段階に進んだ日（その段階に置いた出来事のうち、いちばん古いものの日。押すと、その出来事を開く）。記録の無い段階は、済みの形にせず、
  * 点線の輪と「記録なし」（components/UpdateBits.tsx の stepForm）。進んだ日のほかの日付は、段階の下に出さない。進んだ日の上の名前は、いつも段階そのものの名前。
@@ -36,12 +42,6 @@ function nextMark(next: MatterNext, step: string): string {
  * （前の段階とつなぐ線を引かず、点は着いていない段階と同じ、ふつうの輪。読み上げでは、その段階に進んでいないことを言う。
  * 政策の動きの段階の線・行の段階の点と同じ形：components/UpdateBits.tsx の stoppedStep）。
  */
-/**
- * 段階の線の、段階に進んだ日のボタンの読み上げ（「「国会に提出」の段階に進んだ日（6月3日（水））の内容を見る」）。
- * 段階の名前は、かぎかっこに入れて「…の段階」と言う（名前が「国会に提出」のような句でも、「概算要求」のような名詞でも、同じ形で読める）
- */
-const reachLabel = (step: string, day: string): string => `「${step}」の段階に進んだ日（${day}）の内容を見る`;
-
 export function StageTrack(props: { m: Matter; seen: string; today: string; onEvent: (i: number) => void; onOpen: () => void }) {
   const { m, seen, today } = props;
   const { model } = useApp();

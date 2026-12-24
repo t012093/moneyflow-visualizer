@@ -12,7 +12,7 @@ import { AiAfter } from '../UpdateBits.tsx';
 import { focusAdded } from '../viewFocus.ts';
 
 /** はじめに出す動きの数 */
-export const MOVED_FIRST = 3;
+const MOVED_FIRST = 3;
 export const MOVED_ID = 'w-moved';
 
 function ChangeRow({ c, rest }: { c: WatchChange; rest: boolean }) {
