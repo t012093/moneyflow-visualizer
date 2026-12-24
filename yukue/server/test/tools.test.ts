@@ -324,6 +324,10 @@ describe('find_programs', () => {
     assert.ok(r.notes.some((n: string) => n.includes('立場')));
   });
 
+  test('ふだんの呼び名（aka）でも、その制度が見つかる', () => {
+    for (const query of ['子ども手当', '子どもの手当']) assert.equal(call('find_programs', { query, source: 'curated' }).curated.items[0]?.id, 'jidou', query);
+  });
+
   test('Jグランツ：締切を過ぎたものは既定で外し、項目ごとに受付の状態を付ける', () => {
     const r = call('find_programs', { source: 'jgrants' });
     assert.equal(r.jgrants.total, 3);

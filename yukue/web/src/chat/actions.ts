@@ -42,7 +42,7 @@ export function runViewAction(store: AppStore, action: ViewAction): void {
       store.showProgram(action.id);
       break;
     case 'view':
-      store.go(action.view);
+      store.go(action.view, action.arg ? { arg: textArg(action.arg) } : undefined);
       break;
     case 'apply':
       openApply(store, action.id);

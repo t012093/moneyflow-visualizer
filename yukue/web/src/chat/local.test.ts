@@ -165,7 +165,8 @@ describe('かんたん応答（手元の規則で答える）', () => {
     expect(rate.action?.run).toEqual({ kind: 'flow', id: 'consumption', drill: false });
     expect(rate.actions).toEqual([{ label: 'この動きを開く', run: { kind: 'update', id: 'curated:vat' } }]);
     for (const q of ['消費税はいくら？', '消費税が下がると税収はいくら減る？', '所得税はいつ下がる？', '消費税は何に使われる？']) {
-      expect(ask(q).action?.run.kind, q).toBe('flow');
+      // 使いみちを聞いていれば、お金の流れの画面（使いみちの一覧）へ
+      expect(ask(q).action?.run, q).toMatchObject(q.includes('何に使われる') ? { kind: 'view', view: 'flow' } : { kind: 'flow' });
       expect(ask(q).text, q).not.toContain('関連する動き');
     }
     // 成立した法律の動きが無ければ、財源の答え
@@ -250,7 +251,7 @@ describe('かんたん応答（手元の規則で答える）', () => {
     expect(ask('防衛、教育、公共事業はどれが多い？').text).toMatch(/\n「公共事業」の額は、1つずつ聞くと答えます。$/);
     // 名前どうしがならんでいないとき・意味を聞いているときは、はじめの名前の答え
     for (const q of ['消費税は社会保障に使われる？', '社会保障の中の防衛は？', '国債と国債費のちがいは？']) {
-      expect(ask(q).action?.run.kind, q).toBe('flow');
+      expect(ask(q).action?.run, q).toMatchObject(q.includes('に使われる') ? { kind: 'view', view: 'flow' } : { kind: 'flow' });
       expect(ask(q).text, q).not.toContain('当初予算の額です。');
     }
   });
@@ -985,7 +986,7 @@ describe('かんたん応答：制度の受付（「制度をさがす」と同�
     const { ask } = setupCalls();
     for (const q of ['の', 'は？', '？']) {
       const a = ask(q);
-      expect(a.text, q).toBe('この質問には、決まった規則では答えられません。');
+      expect(a.text, q).toBe('この質問には、決まった規則では答えられません。答えられるのは、国の予算と税金、政策の動き、制度と補助金のことです。');
       expect(a.actions, q).toBeUndefined();
       expect(a.action, q).toBeUndefined();
     }

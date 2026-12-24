@@ -916,11 +916,11 @@ const progPart = (s: string): string | null => /^([^のはがをにと、]{2,8}[
 /** 回・年度・かっこ書き（「第4回」「2026」「（創業型）」）。言われたら、その回・年度・型の制度だけ */
 const PROG_TURN = /第\d+回|20\d\d(?:年度?)?|[（(][^（）()]*[）)]/g;
 
-/** 制度の、呼ばれる名前：名前と短い名前、それぞれの、回・年度・かっこ書きを外したもの、かっこの中の名前（「…（失業給付）」） */
+/** 制度の、呼ばれる名前：名前と短い名前、それぞれの、回・年度・かっこ書きを外したもの、かっこの中の名前（「…（失業給付）」）、ふだんの呼び名（aka） */
 function progNames(p: Program): Set<string> {
   const full = [p.name, shortName(p)].map(progKey);
   const inside = [...progKey(p.name).matchAll(/\(([^()]*)\)/g)].map(m => m[1]!).filter(x => PROG_KIND.test(x));
-  return new Set([...full, ...full.map(x => x.replace(PROG_TURN, '')), ...inside]);
+  return new Set([...full, ...full.map(x => x.replace(PROG_TURN, '')), ...inside, ...(p.aka ?? []).map(progKey)]);
 }
 
 /** ことば（body）が、制度の名前に何かを付けたもの（「児童手当の改正」）なら、その制度の名前（progKey の形。いちばん長いもの）。ちがえば '' */
