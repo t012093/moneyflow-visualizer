@@ -76,7 +76,9 @@
 .mn-notes>li{display:grid;grid-template-columns:26px minmax(0,1fr)}
 .mn-notes .n{font-size:20px;line-height:32px}
 .mn-notes .srcl,.mn-srcs .srcl{display:inline}
-:is(.mn-notes,.mn-srcs) .srcl .ic{display:inline-block;vertical-align:-.1em}
+/* 外へ出る印は、名前の終わりの字につけたままにする（印だけが次の行に落ちないように） */
+:is(.mn-notes,.mn-srcs) .srcl{padding-right:24px}
+:is(.mn-notes,.mn-srcs) .srcl .ic{position:absolute;margin:.3em 0 0 8px}
 .mn-srcs{display:grid;gap:16px;font-size:16px;line-height:1.65}
 .mn-srcs p{color:var(--quiet);font-size:15px}
 .mn-notes+.k-fold,.mn-srcs+.k-fold{margin-top:16px}
@@ -223,6 +225,11 @@
   .mn-tbl .mn-grp:first-child{padding-top:0;border-top:0}
   .mn-refs a{padding:7px 8px}
   .mn-rate{display:inline}
+  /* 指で押すところの高さを44pxに（見た目の行の高さは変えない） */
+  #v-flow .k-fold-t{min-height:44px}
+  :is(.mn-notes,.mn-srcs) .srcl{display:inline-block;min-height:44px;padding-top:6px;padding-bottom:6px}
+  :is(.mn-tbl tbody th>a,.mn-refs a,#v-flow .fl-trunk .fl-text a){position:relative;display:inline-block}
+  :is(.mn-tbl tbody th>a,.mn-refs a,#v-flow .fl-trunk .fl-text a)::after{content:"";position:absolute;inset:50% 0 auto;height:44px;transform:translateY(-50%)}
 }
 /* ---------- 599px まで ---------- */
 @container main (max-width:599.98px){
@@ -237,7 +244,7 @@
   .mn-whole h1{font-size:34px}
   .mn-cols{--pt:3.6px;--x0:14px;--sw:1.7px;--r:10px}
   .mn-rows .sr+ol{padding-top:4px}
-.mn-rows{--tx:46px}
+  .mn-rows{--tx:46px}
   .mn-rows h3{font-size:21px;line-height:30px}
   .mn-rows li{min-height:0;padding-top:12px;padding-bottom:16px}
   .mn-rows li::before{border-bottom-left-radius:14px}
@@ -262,4 +269,6 @@
   .mn-units,.mn-acts,.mn-rows .mn-w,.mn-pl .btn{display:none}
   .mn-b{padding-top:28px}
   .mn-tbl tr,.mn-rows li,.mn-fan li{break-inside:avoid}
+  /* 資料のアドレスは、下の出典の一覧に1度だけ刷る（行の番号のうしろにはくり返さない） */
+  .mn-tbl .mn-refs a::after,.mn-cite a::after{content:none!important}
 }
