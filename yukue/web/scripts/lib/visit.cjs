@@ -48,7 +48,7 @@ function visit(R, size, scheme) {
 
   /**
    * この大きさ・色の、新しい文脈を作ってホームを開き、起動のあとに届くファイルを待つ。saved は、はじめから保存しておくもの
-   * （localStorage の名前 → 中身）。「AIに聞く」がかぶさる幅では、閉じておく。返すのはページ。もう一度呼ぶと、前の文脈を閉じて、
+   * （localStorage の名前 → 中身）。「AIに聞く」は、はじめは閉じている。返すのはページ。もう一度呼ぶと、前の文脈を閉じて、
    * 新しくはじめる
    */
   const open = async (saved = {}) => {
@@ -75,7 +75,7 @@ function visit(R, size, scheme) {
     await page.waitForSelector('section.view[data-view="home"]');
     // 起動のあとに読むファイル（案件・補助金・収集の記録など）と書体が、みな届いてから始める（どの部分も、同じ所から始まるように）
     await page.waitForLoadState('networkidle');
-    if (isOverlay) await closeDock();
+    await closeDock();
     return page;
   };
 
@@ -130,16 +130,11 @@ function visit(R, size, scheme) {
     await page.click('.dock .icon-btn');
     await page.waitForSelector('#shell:not(.dock-open)');
   };
-  /** ヘッダーが伝える、ウォッチの変化の数（920px からはナビの数字、狭い画面は目のアイコンの点と読み上げの名前）。食い違えば -1 */
+  /** ヘッダーの「ウォッチ」の右の、変化の数（電話の幅では、メニューの外に置いたほうの「ウォッチ」）。数が出ていなければ 0、2つ見えていれば -1 */
   const headerCount = async () => {
-    if (size.width >= STEP.words) {
-      const pill = page.locator('.hdr .nav a[href="#watch"] .nav-n');
-      return (await pill.count()) ? parseInt(await pill.innerText(), 10) : 0;
-    }
-    const eye = page.locator('.hdr a.hdr-link[href="#watch"]');
-    const m = /（(\d+)件の変化）/.exec((await eye.getAttribute('aria-label')) || '');
-    const dot = await eye.locator('.nav-dot').count();
-    return m && dot ? Number(m[1]) : m || dot ? -1 : 0;
+    const n = page.locator('.hdr a[href="#watch"] .nav-n:visible');
+    const shown = await n.count();
+    return shown === 0 ? 0 : shown > 1 ? -1 : parseInt(await n.textContent(), 10);
   };
   /**
    * label の確かめに要る項目。データにあれば、それ（item）。無ければ、作った項目（build()。scripts/lib/cases.cjs）：
@@ -182,7 +177,7 @@ function visit(R, size, scheme) {
 
   /** 終わり：コンソールの確かめをして、文脈を閉じる。返すのは、まとめに書くこと */
   const close = async () => {
-  check(where, 'コンソールにエラーや警告がない', errors.length === 0, errors.slice(0, 5));
+    check(where, 'コンソールにエラーや警告がない', errors.length === 0, errors.slice(0, 5));
     if (context) await context.close();
     return { where, errors: errors.length, blockedExternal: [...new Set(blockedErrors.map(u => new URL(u).host))] };
   };

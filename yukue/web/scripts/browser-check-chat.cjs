@@ -47,6 +47,7 @@ const os = require('os');
 const path = require('path');
 const faces = require('./lib/faces.cjs');
 const cases = require('./lib/cases.cjs');
+const { STEP } = require('./lib/steps.cjs');
 // 日付と年度の書き方の決まり（docs/dates.md）を、画面の関数とは別に書いたもの
 const forms = require('./date-forms.cjs');
 
@@ -311,17 +312,14 @@ async function fallbackPass(browser, F) {
     };
     await page.goto(BASE + '#home');
     await page.waitForSelector('section.view[data-view="home"]');
-    // 広い画面では、はじめから開いている
-    if (!(await page.locator('#shell.dock-open').count())) {
-      await page.click(width < 760 ? '.tabbar button:has-text("AIに聞く")' : '.hdr .btn-ai');
-      await page.waitForSelector('#shell.dock-open');
-    }
+    await page.click(width < STEP.words ? '.tabbar button:has-text("AIに聞く")' : '.hdr .btn-ai');
+    await page.waitForSelector('#shell.dock-open');
     await page.fill('#q', '防衛費は何に使われているの？');
     await page.keyboard.press('Enter');
     await page.waitForSelector('.dock .msg.ai');
     await page.waitForSelector('.dock .send[aria-label="送信"]', { timeout: 20000 });
     await sweep('かんたん応答');
-    if (width < 920) {
+    if (width < STEP.dock) {
       await page.click('.dock .dock-h .icon-btn');
       await page.waitForSelector('#shell:not(.dock-open)');
     }
@@ -423,7 +421,7 @@ async function runOne(browser, c, size, scheme, where) {
     };
   };
 
-  const overlay = size.width < 920;
+  const overlay = size.width < STEP.dock;
   const shot = async (name, full = false) => {
     if (!SHOTS) return;
     fs.mkdirSync(SHOTS, { recursive: true });
@@ -451,7 +449,7 @@ async function runOne(browser, c, size, scheme, where) {
   };
   const openDock = async () => {
     if (await count('#shell.dock-open')) return;
-    if (size.width < 760) await page.click('.tabbar button:has-text("AIに聞く")');
+    if (size.width < STEP.words) await page.click('.tabbar button:has-text("AIに聞く")');
     else await page.click('.hdr .btn-ai');
     await page.waitForSelector('#shell.dock-open');
   };

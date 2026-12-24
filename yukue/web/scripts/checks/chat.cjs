@@ -5,8 +5,8 @@ const path = require('path');
 /** 日付の書き方の決まり（docs/dates.md）を、確かめの側で別に書いたもの */
 const forms = require('../date-forms.cjs');
 const cases = require('../lib/cases.cjs');
-const { STEP } = require('../lib/steps.cjs');
-const { BASE, SHOTS, SIZES, JARGON, check, skip, daysUntil } = require('../lib/kit.cjs');
+const { STEP, under } = require('../lib/steps.cjs');
+const { BASE, SHOTS, SIZES, SCHEMES, JARGON, check, skip, daysUntil, fontsSettled } = require('../lib/kit.cjs');
 const { SAVED } = require('../lib/visit.cjs');
 const { NOW_WORDS, openCalls } = require('./shared/calls.cjs');
 const { cutoffCase, openCutoff } = require('./shared/cutoffs.cjs');
@@ -21,8 +21,8 @@ async function walk(v) {
   await go('home');
   await openDock();
   // サーバーの場所を入れずにビルドした画面：決まった規則で答える「かんたん応答」が答え、AIではないと名乗る
-  // 札の文字（読み上げ用の説明は除く）
-  const tagText = await page.locator('.dock .dock-t .tag').first().evaluate(el => el.firstChild.textContent);
+  // だれが答えるか（見出しの右。読み上げ用の説明は除く）
+  const tagText = await page.locator('.dock .dock-t .ch-who').evaluate(el => el.firstChild.textContent);
   check(where, 'AIに聞く：答え方の表示', tagText === 'かんたん応答', tagText);
   check(where, 'AIに聞く：AIではなく決まった規則で答え、何も送らないと説明する', /AIではなく/.test(await text('.dock .dock-foot')) && /何も送りません/.test(await text('.dock .dock-foot')), await text('.dock .dock-foot'));
   const ctxLine = (await text('.dock .ctx')).replace(/\s+/g, '');
@@ -569,4 +569,172 @@ if (lateMatter) {
 } else skip('データが届かない', '「AIに聞く」と「このサイトについて」は、ファイルの今を読んでから答える', 'データに、手で書いた案件（m:）が無い');
 }
 
-module.exports = { walk, walkNames, made, calls, cutoffs, late };
+/**
+ * 「AIに聞く」の開き方：はじめは閉じている。横に並べて開く幅（1180px から）、右から重ねる幅、画面いっぱいの幅（719px まで）と、低い窓。
+ * 開いたら入力欄へ、閉じたら開いたボタンへフォーカスを移す。Esc は、重ねて開いているときは閉じ、横に並べているときは、
+ * フォーカスが中にあるときだけ閉じる（画面のほうで押した Esc では閉じない）。
+ * 質問すると、その質問が会話の欄のいちばん上に来て、答えをはじめの文から読める。続けて、読む人が動かした所を動かさない
+ */
+async function panel(R) {
+  const { browser } = R;
+  const shape = page =>
+    page.evaluate(() => {
+      const dock = document.getElementById('dock');
+      const d = dock.getBoundingClientRect();
+      const main = document.getElementById('main').getBoundingClientRect();
+      const hdr = document.querySelector('.hdr').getBoundingClientRect();
+      const scrim = document.querySelector('.scrim');
+      const at = document.activeElement;
+      return {
+        open: !!document.querySelector('#shell.dock-open') && d.width > 0,
+        l: Math.round(d.left), r: Math.round(d.right), t: Math.round(d.top), b: Math.round(d.bottom), w: Math.round(d.width),
+        mainR: Math.round(main.right), hdrB: Math.round(hdr.bottom), win: innerWidth, winH: innerHeight, over: document.documentElement.scrollWidth - innerWidth,
+        role: dock.getAttribute('role'), modal: dock.getAttribute('aria-modal'),
+        inert: ['.hdr', '#main', '.foot', '.tabbar'].map(s => document.querySelector(s).inert),
+        lock: document.body.style.overflow, scrim: scrim.getClientRects().length > 0,
+        at: at === document.body ? 'body' : at.id || at.className || at.tagName, inDock: dock.contains(at)
+      };
+    });
+  for (const [width, height, kind] of [
+    [1440, 900, 'side'],
+    [STEP.dock, 800, 'side'],
+    [under(STEP.dock), 800, 'over'],
+    [STEP.sheet, 900, 'over'],
+    [under(STEP.sheet), 900, 'full'],
+    [390, 844, 'full'],
+    [320, 640, 'full']
+  ]) {
+    for (const scheme of SCHEMES) {
+      const where = `AIに聞くの開き方/${width}/${scheme}`;
+      const context = await browser.newContext({ viewport: { width, height }, colorScheme: scheme, locale: 'ja-JP' });
+      await context.route('**/*', route => (route.request().url().startsWith(BASE) ? route.continue() : route.abort()));
+      const page = await context.newPage();
+      const errors = [];
+      page.on('console', m => {
+        if (m.type() === 'error' || m.type() === 'warning') errors.push(m.text());
+      });
+      page.on('pageerror', e => errors.push('pageerror: ' + String(e)));
+      await page.goto(BASE + '#about');
+      await page.waitForSelector('section.view[data-view="about"]');
+      await fontsSettled(page);
+      const button = page.locator(width < STEP.words ? '.tabbar button' : '.hdr .btn-ai');
+      const settled = open => page.waitForSelector(open ? '#shell.dock-open' : '#shell:not(.dock-open)');
+      const s0 = await shape(page);
+      check(where, 'はじめは閉じている（本文は窓の幅いっぱい）', !s0.open && s0.mainR === s0.win && !s0.scrim && s0.inert.every(x => !x), s0);
+      await button.click();
+      await settled(true);
+      await page.waitForFunction(() => document.activeElement && document.activeElement.id === 'q', null, { timeout: 4000 }).catch(() => undefined);
+      const s1 = await shape(page);
+      check(where, '開くと、すぐ打てる（入力欄にフォーカス）。横にはみ出さない', s1.open && s1.at === 'q' && s1.over <= 0, s1);
+      if (kind === 'side')
+        check(where, '横に並べて開く：本文は左に残り、重ならず、触れる。窓の右はしに、上のメニューの下から窓の下まで', s1.r === s1.win && s1.l >= s1.mainR - 1 && s1.w >= 380 && s1.t === s1.hdrB && Math.abs(s1.b - s1.winH) <= 1 && s1.role === null && s1.modal === null && s1.inert.every(x => !x) && s1.lock === '' && !s1.scrim, s1);
+      else
+        check(
+          where,
+          kind === 'over' ? '右から重ねて開く：対話の窓。うしろは触れず、動かず、幕がかかる' : '画面いっぱいに開く：対話の窓。うしろは触れず、動かない',
+          s1.r === s1.win && s1.t === 0 && Math.abs(s1.b - s1.winH) <= 1 && (kind === 'over' ? s1.w <= 440 && s1.l > 0 && s1.scrim : s1.l === 0) && s1.role === 'dialog' && s1.modal === 'true' && s1.inert.every(x => x) && s1.lock === 'hidden',
+          s1
+        );
+      if (SHOTS) await page.screenshot({ path: path.join(SHOTS, `panel-${width}-${scheme}.png`) });
+      // Esc：中で押せば閉じて、開いたボタンへもどる
+      await page.keyboard.press('Escape');
+      await settled(false);
+      const s2 = await shape(page);
+      const back = await button.evaluate(b => b === document.activeElement);
+      check(where, '中で Esc を押すと閉じ、開いたボタンへフォーカスがもどる', !s2.open && back && s2.inert.every(x => !x) && s2.lock === '', s2);
+      if (kind === 'side') {
+        await button.click();
+        await settled(true);
+        await page.locator('#main a[href]:visible, #main button:visible').first().focus();
+        await page.keyboard.press('Escape');
+        await page.waitForTimeout(150);
+        const s3 = await shape(page);
+        check(where, '横に並べているあいだ、画面のほうで Esc を押しても閉じない（フォーカスもそのまま）', s3.open && !s3.inDock && s3.at !== 'body', s3);
+        await button.click();
+        await settled(false);
+      }
+      check(where, 'コンソールにエラーや警告がない', errors.length === 0, errors.slice(0, 5));
+      await context.close();
+    }
+  }
+
+  // 窓の幅を変えて、横に並べる形と重ねる形を行き来しても、打っている所を落とさない。うしろの触れない印も残さない
+  {
+    const where = 'AIに聞くの開き方/幅を変える';
+    const context = await browser.newContext({ viewport: { width: 1280, height: 800 }, locale: 'ja-JP' });
+    await context.route('**/*', route => (route.request().url().startsWith(BASE) ? route.continue() : route.abort()));
+    const page = await context.newPage();
+    await page.goto(BASE + '#about');
+    await page.waitForSelector('section.view[data-view="about"]');
+    await page.click('.hdr .btn-ai');
+    await page.waitForFunction(() => document.activeElement && document.activeElement.id === 'q');
+    await page.keyboard.type('国の借金');
+    await page.setViewportSize({ width: 1000, height: 800 });
+    await page.waitForFunction(() => document.getElementById('dock').getAttribute('role') === 'dialog');
+    const narrow = await shape(page);
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.waitForFunction(() => document.getElementById('dock').getAttribute('role') === null);
+    const wide = await shape(page);
+    check(where, 'せまくして重ねる形になっても、入力欄にフォーカスが残り、うしろは触れない', narrow.at === 'q' && narrow.inert.every(x => x) && (await page.inputValue('#q')) === '国の借金', narrow);
+    check(where, 'ひろげて横に並べる形にもどると、うしろにまた触れ、フォーカスは入力欄のまま', wide.at === 'q' && wide.inert.every(x => !x) && wide.lock === '', wide);
+    await context.close();
+  }
+
+  // 答えの出し方：質問が会話の欄のいちばん上に来て、答えははじめの文から見える。低い窓でも、読む所が残る
+  for (const [width, height, room] of [
+    [1440, 900, 300],
+    [1280, 620, 160],
+    [390, 844, 260],
+    [844, 390, 80]
+  ]) {
+    const where = `AIに聞く：答えの出し方/${width}×${height}`;
+    const context = await browser.newContext({ viewport: { width, height }, locale: 'ja-JP', reducedMotion: 'reduce' });
+    await context.route('**/*', route => (route.request().url().startsWith(BASE) ? route.continue() : route.abort()));
+    const page = await context.newPage();
+    await page.goto(BASE + '#about');
+    await page.waitForSelector('section.view[data-view="about"]');
+    await fontsSettled(page);
+    await page.click(width < STEP.words ? '.tabbar button' : '.hdr .btn-ai');
+    await page.waitForSelector('#shell.dock-open');
+    const pane = () =>
+      page.evaluate(() => {
+        const m = document.querySelector('.dock .msgs');
+        const box = m.getBoundingClientRect();
+        const pad = parseFloat(getComputedStyle(m).paddingTop);
+        const q = [...m.querySelectorAll('.msg.user')].pop();
+        const a = [...m.querySelectorAll('.msg.ai')].pop();
+        const g = document.createRange();
+        const b = a.querySelector('.bub');
+        g.selectNodeContents(b);
+        const first = g.getClientRects()[0];
+        return {
+          h: Math.round(box.height), top: Math.round(m.scrollTop), max: Math.round(m.scrollHeight - m.clientHeight),
+          q: q ? Math.round(q.getBoundingClientRect().top - box.top - pad) : null,
+          first: { t: Math.round(first.top - box.top), b: Math.round(first.bottom - box.bottom) }
+        };
+      });
+    const ask = async q => {
+      const n = await page.locator('.dock .msg.ai').count();
+      await page.fill('#q', q);
+      await page.keyboard.press('Enter');
+      await page.waitForFunction(k => document.querySelectorAll('.dock .msg.ai').length > k && !!document.querySelector('.dock .msgs[aria-busy="false"]'), n, { timeout: 15000 });
+      await page.waitForTimeout(150);
+      return pane();
+    };
+    const one = await ask('このサイトで何ができる？');
+    check(where, `会話の欄に、読む所が ${room}px 以上ある`, one.h >= room, one);
+    const two = await ask('きょうの動きをまとめて教えて');
+    // 質問がいちばん上（欄に収まる短い答えなら、いちばん下まで）。答えのはじめの行が、欄の中に見える
+    check(where, '質問が欄のいちばん上に来て（収まれば、いちばん下まで）、答えのはじめの行が見える', (Math.abs(two.q) <= 24 || two.top >= two.max - 1) && two.first.t >= -1 && (two.first.b <= 1 || two.h < 120), two);
+    // 上へ戻して読んでいるあいだは、つぎの答えを待つまで動かさない
+    if (two.max > 200) {
+      await page.evaluate(() => (document.querySelector('.dock .msgs').scrollTop = 0));
+      await page.waitForTimeout(200);
+      check(where, '上へ戻して読んでいるあいだは、動かさない', (await pane()).top === 0, await pane());
+    }
+    if (SHOTS) await page.screenshot({ path: path.join(SHOTS, `panel-answer-${width}x${height}.png`) });
+    await context.close();
+  }
+}
+
+module.exports = { walk, walkNames, made, calls, cutoffs, late, panel };
