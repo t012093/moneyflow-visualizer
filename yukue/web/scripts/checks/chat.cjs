@@ -14,7 +14,7 @@ const { lateMatterOf, lateWatch, openLate } = require('./shared/late.cjs');
 const { openMade } = require('./shared/made.cjs');
 const { answersOf, NOTHING, flat } = require('./shared/asks.cjs');
 const { factsOf } = require('./shared/flow.cjs');
-const { sectionCounts } = require('./shared/programs.cjs');
+const { FIT, sectionCounts } = require('./shared/programs.cjs');
 /** AIに聞く：答え方の表示 → 質問の例 → 画面を動かす・戻る → 入力して聞く → 設定を使った答え */
 async function walk(v) {
   const { where, data, today, isOverlay, go, noOverflow, text, count, shot, openDock, closeDock } = v;
@@ -951,8 +951,8 @@ async function examples(R) {
       check(where, `${at}：答えたものの画面を開く`, right && now.views === 1 && !!now.h1 && !now.lost, { ...now, want: to });
       if (want.fit) {
         const counts = await sectionCounts(page);
-        const n = Number((/制度は(\d+)件/.exec(got.text) || [])[1]);
-        check(where, `${at}：答えの数は、開いた一覧の数と同じ`, ['now', 'cond', 'when', 'over'].reduce((s, k) => s + (counts[k] || 0), 0) === n, { counts, n });
+        const said = ['now', 'cond', 'when', 'over'].filter(k => counts[k]).map(k => `${FIT[k]} ${counts[k]}件`).join('、');
+        check(where, `${at}：答えの組ごとの数は、開いた一覧の見出しの数と同じ`, !!said && got.text.split('\n')[0].endsWith(`とくらべた結果は、${said}です。`), { counts, text: got.text.split('\n')[0] });
       }
       if (want.waits) {
         const n = Number((/いま(\d+)件/.exec(got.text) || [])[1] || 0);

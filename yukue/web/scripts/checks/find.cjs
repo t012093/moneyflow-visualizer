@@ -80,7 +80,7 @@ async function walk(v) {
     check(where, `${who}：節の中の並べ方（段階 → 締切の近い順 → データの順）`, inOrder(list, data.programs), list.map(r => `${r.group}/${r.lv}:${r.id}`));
     // 帯の答え：いちばん上の節の数（受付中のものが無いときは、次の節の数。大きな0は言わない）
     const lead = ['now', 'cond', 'when'].find(g => counts[g]);
-    const LEAD = { now: /^いま申請できそうな制度は、/, cond: /^条件を確かめれば使える制度は、/, when: /使える制度は、|対象になる制度は、/ };
+    const LEAD = { now: /^いま申請できそうな制度は、/, cond: /^条件を確かめれば使える制度は、/, when: /使える制度は、|対象になる制度は、|の制度は、/ };
     check(where, `${who}：帯の答えの数は、いちばん上の節の行の数`, lead ? LEAD[lead].test(said) && numIn(said) === list.filter(r => r.group === lead).length && Object.keys(counts)[0] === lead : !/\d+件/.test(said), { said, counts });
     const others = [...support.matchAll(/ほかに(\d+)件/g)].map(m => Number(m[1]));
     const next = lead === 'now' ? counts.cond || counts.when : lead === 'cond' ? counts.when : undefined;
@@ -88,10 +88,24 @@ async function walk(v) {
     check(where, `${who}：帯の「Nの制度とくらべました」は、くらべた制度の数`, support.replace(/\s/g, '').includes(`この設定で、${total}の制度とくらべました。`), support);
     return list;
   };
+  /** 設定で見られる条件が1つも合わず、答えていない項目も無い制度（確かめの側で、データの条件から別に決める） */
+  const misfits = (list, ps) =>
+    list
+      .filter(r => r.lv !== 'no' && !isOverP(progOf(r.id)) && !progOf(r.id).whenNote)
+      .filter(r => {
+        const mine = (progOf(r.id).rules || []).filter(x => x.anyOf && x.anyOf.length && x.field in ps);
+        return mine.length > 0 && mine.every(x => ![].concat(ps[x.field]).some(v => x.anyOf.includes(v)) && x.otherwise === 'maybe');
+      })
+      .map(r => r.id);
   const audOf = r => progOf(r.id).aud;
   const highOf = list => list.filter(r => r.lv === 'high');
   const noSec = await page.evaluate(() => ({ t: document.querySelector('#fd-no button').textContent, open: document.querySelector('#fd-no button').getAttribute('aria-expanded'), rows: document.querySelectorAll('#fd-no .fd-row').length, n: document.querySelector('#fd-no .k-cnt').textContent }));
   const person = await fits('例（会社員）');
+  const off = misfits(person, { kids: ['school'], work: 'emp', koyo: 'yes', income: 'b' });
+  const offRows = person.filter(r => r.lv === 'misfit');
+  check(where, '例（会社員）：設定で見られる条件が1つも合わない制度は、「いまの設定では、合わない見込み」と理由を行に出し、「条件を確かめれば使える」に入れない', off.includes('kyushokusha') && JSON.stringify(offRows.map(r => r.id).sort()) === JSON.stringify([...off].sort()) && offRows.every(r => r.group === 'when'), { off, offRows });
+  const offWhy = await page.locator('#v-find #fd-when .fd-row:has(.fd-why)').evaluateAll(ls => ls.map(li => ({ id: li.id.slice(5), why: li.querySelector('.fd-why').textContent })));
+  check(where, '例（会社員）：その理由は、データの条件の文', offWhy.length === off.length && offWhy.every(x => progOf(x.id).rules.some(r => r.no === x.why)), offWhy);
   const personNo = person.filter(r => r.group === 'no').length;
   check(where, '例（会社員）：対象外は折りたたむ', personNo >= 1 && noSec.open === 'false' && noSec.rows === 0 && noSec.t.startsWith(`${personNo}件を見る`) && noSec.n === `${personNo}件`, noSec);
   check(where, '例（会社員）：あなたに合う制度が上に並ぶ', person[0].group === 'now' && person[0].lv === 'high', person.slice(0, 4));

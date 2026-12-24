@@ -103,6 +103,27 @@ describe('することで5つに分ける（groupPrograms）', () => {
     expect(g(list)).toEqual({ now: [], cond: ['maybeNear', 'maybe'], when: ['when', 'soon', 'maybeSoon', 'later'], over: [], no: [] });
   });
 
+  it('いつ使うかの書かれた制度は、条件しだいでも「必要なとき・これから」。見られる条件が1つも合わない制度も、そのいちばん後ろに', () => {
+    const ng = { field: 'work', state: 'ng', text: '学生が対象', lv: 'maybe' } as const;
+    const ask = { field: 'income', state: 'ask', text: '世帯の年収' } as const;
+    const cap = { field: 'income', state: 'cap', text: '年金収入が一定以下', lv: 'maybe' } as const;
+    const whenNote = '家賃に困ったときに使えます。';
+    const list = [
+      pm('misfit', 'maybe', {}, { checks: [cap, ng] }),
+      pm('later', 'later'),
+      pm('need', 'maybe', { whenNote }, { checks: [ng] }),
+      pm('needAsk', 'maybe', { whenNote }, { checks: [ask] }),
+      // 答えていない項目がある・合う条件がある・設定では分からない条件だけ、の制度は、条件を確かめれば使える
+      pm('ask', 'maybe', {}, { checks: [ng, ask] }),
+      pm('ok', 'maybe', {}, { checks: [ng, { field: 'koyo', state: 'ok', text: '入っている' }] }),
+      pm('cap', 'maybe', {}, { checks: [cap] }),
+      // 対象外・受付が終わったは、そのまま
+      pm('no', 'no', { whenNote }),
+      pm('over', 'maybe', { whenNote, status: 'closed' })
+    ];
+    expect(g(list)).toEqual({ now: [], cond: ['ask', 'ok', 'cap'], when: ['need', 'needAsk', 'later', 'misfit'], over: ['over'], no: ['no'] });
+  });
+
   it('先に済ませる手順の期限を過ぎたものは、いま申請できそうに入れない（すでに依頼した人だけが申請できる）', () => {
     const list = [pm('cut', 'high', { status: 'open', deadline: '2026-12-15', cutoffs: [{ what: '発行依頼', date: '2026-12-02' }] })];
     expect(g(list)).toMatchObject({ now: [], cond: ['cut'] });
@@ -356,6 +377,9 @@ describe('帯の答え（fitAnswer）', () => {
     expect(answer(pm('w', 'when'), pm('n', 'no'))).toEqual({ text: '必要なときに使える制度は、', n: 1 });
     expect(answer(pm('w', 'when'), pm('l', 'later'))).toEqual({ text: '必要なときや、これから使える制度は、', n: 2 });
     expect(answer(pm('s', 'high', { status: 'soon' }))).toEqual({ text: 'これから受付や対象になる制度は、', n: 1 });
+    // いまの設定では合わない見込みのものがあれば、使えるとは言わない
+    const misfit = pm('x', 'maybe', {}, { checks: [{ field: 'work', state: 'ng', text: '学生が対象', lv: 'maybe' }] });
+    expect(answer(pm('m', 'maybe'), pm('w', 'when'), misfit)).toMatchObject({ n: 1, rest: '「必要なとき・これから」の制度は、ほかに2件です。', restShort: '必要なとき・これから、ほかに2件。' });
     expect(answer(pm('c', 'high', { status: 'closed' }))).toEqual({ text: 'いまの設定で合いそうな制度は、どれも受付が終わりました。' });
     expect(answer(pm('n', 'no'))).toEqual({ text: 'いまの設定で合いそうな制度は、ありません。' });
     expect(answer()).toEqual({ text: 'いまの設定で合いそうな制度は、ありません。' });
@@ -410,8 +434,14 @@ describe('設定とくらべた理由（reasonsOf）と、公式ページ（sour
     const whenNote = '出産したときに使えます。';
     expect(reasonsOf({ whenNote }, null)).toEqual({ ok: [], no: [], cond: [whenNote], asks: [] });
     expect(reasonsOf({ whenNote }, mt('when', { why: [whenNote] })).cond).toEqual([whenNote]);
+    expect(reasonsOf({ whenNote }, mt('maybe', { checks: [{ field: 'work', state: 'ng', text: '求職中の人が対象', lv: 'maybe' }] })).cond).toEqual([whenNote, '求職中の人が対象']);
     expect(reasonsOf({ whenNote }, mt('no', { why: ['個人が対象'] }))).toEqual({ ok: [], no: ['個人が対象'], cond: [], asks: [] });
     expect(reasonsOf({}, null)).toEqual({ ok: [], no: [], cond: [], asks: [] });
+  });
+
+  it('いまの設定では合わない見込みの制度では、合わない条件を「合わない点」に', () => {
+    const m = mt('maybe', { checks: [{ field: 'work', state: 'ng', text: '学生が対象', lv: 'maybe' }, { field: 'income', state: 'cap', text: '年金収入が一定以下', lv: 'maybe' }] });
+    expect(reasonsOf({}, m)).toEqual({ ok: [], no: ['学生が対象'], cond: ['年金収入が一定以下'], asks: [] });
   });
 
   it('公式ページは、https のものだけ・同じページは1つ', () => {

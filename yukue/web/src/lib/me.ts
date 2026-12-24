@@ -8,7 +8,7 @@ import type { Program } from '../types.ts';
 import type { AppRecord, AppRecords } from './apply.ts';
 import { dayText, daysBetween } from './dates.ts';
 import { COUNT_DAYS } from './due.ts';
-import { byActDay, cutoffOf, deadlineTime, isOver } from './find.ts';
+import { byActDay, cutoffOf, deadlineTime, isOver, type FitAnswer } from './find.ts';
 import type { KindId } from './profile.ts';
 import type { DeadlineTile } from './watch.ts';
 
@@ -98,9 +98,9 @@ export function meHead(x: {
   apps: MyApps;
   tiles: readonly DeadlineTile[];
   kind: KindId | '';
-  /** いま申請できそうな制度の数と、合う制度の数（対象外の見込みのほか） */
-  now: number;
-  fit: number;
+  /** 設定とくらべた答え（制度をさがすの帯と同じ：find.ts の fitAnswer）と、合う制度の一覧に、並ぶものがあるか（対象外の見込みのほか） */
+  fit: FitAnswer;
+  listed: boolean;
   programs: number;
   today: string;
 }): MeHead {
@@ -128,13 +128,11 @@ export function meHead(x: {
     return { answer: { before: 'ウォッチ中の締切は、', n: ahead.length, after: '件。' }, lines, act: find };
   }
   if (x.kind) {
+    const { text, n, rest, restShort } = x.fit;
+    if (rest) add({ before: rest, ...(restShort ? { short: { before: restShort, after: '' } } : {}) });
     add(none);
-    const answer = x.now
-      ? { before: 'いま申請できそうな制度は、', n: x.now, after: '件。' }
-      : x.fit
-        ? { before: '合いそうな制度は、', n: x.fit, after: '件。' }
-        : { before: 'いまの設定に合う制度は、見つかりませんでした。' };
-    return { answer, lines, act: x.fit ? find : { do: 'find', label: '制度をさがす' } };
+    const answer = n === undefined ? { before: text } : { before: text, n, after: '件。' };
+    return { answer, lines, act: x.listed ? find : { do: 'find', label: '制度をさがす' } };
   }
   add(done.length ? none : '合いそうな制度をさがすための設定です。');
   return { answer: { before: '立場をえらぶと、', n: x.programs, after: 'の制度とくらべます。' }, lines, act: { do: 'kind', label: '立場をえらぶ' } };

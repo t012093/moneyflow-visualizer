@@ -15,8 +15,10 @@ const closed = prog('closed', { status: 'closed', statusText: '受付終了' });
 const programs = [closed, always, near, prog('sent')];
 const rec = (done = '') => ({ ...newAppRecord(), done });
 const tile = (left: number, date: string, over: Partial<DeadlineTile> = {}): DeadlineTile => ({ key: `k${date}`, title: '題', date, left, end: date, time: '', step: null, stepPast: null, c: null, ai: false, ...over });
+/** 制度をさがすの帯の答えの例（find.ts の fitAnswer） */
+const FIT = { fit: { text: '条件を確かめれば使える制度は、', n: 6, rest: '必要なときに使える制度は、ほかに1件です。', restShort: '必要なとき・これから、ほかに1件。' }, listed: true };
 const said = (l: Line | null | undefined): string => (l ? `${l.before}${l.strong ?? ''}${l.after ?? ''}` : '');
-const head = (apps: AppRecords, x: Partial<Parameters<typeof meHead>[0]> = {}) => meHead({ apps: myApps(programs, apps, TODAY), tiles: [], kind: '', now: 0, fit: 0, programs: 27, today: TODAY, ...x });
+const head = (apps: AppRecords, x: Partial<Parameters<typeof meHead>[0]> = {}) => meHead({ apps: myApps(programs, apps, TODAY), tiles: [], kind: '', fit: { text: 'いまの設定で合いそうな制度は、ありません。' }, listed: false, programs: 27, today: TODAY, ...x });
 const answer = (h: ReturnType<typeof meHead>): string => `${h.answer.before}${h.answer.n ?? ''}${h.answer.after ?? ''}`;
 
 describe('申請の記録を分ける', () => {
@@ -91,8 +93,8 @@ describe('帯の答えと、いちばんのボタン', () => {
     expect(h.act).toMatchObject({ do: 'apply', label: '記録を見る' });
   });
   it('いまの一覧に無い制度の記録だけがあれば、「まだありません」と言わず、その数を言う', () => {
-    expect(head({ gone1: rec(), gone2: rec() }, { kind: 'person', now: 2, fit: 3 }).lines.map(said)).toEqual(['いまの一覧に無い制度の記録が、2件あります。']);
-    expect(head({ gone1: rec(), done: rec('2026-12-01') }, { kind: 'person', now: 2, fit: 3 }).lines.map(said)).not.toContain('準備している申請は、まだありません。');
+    expect(head({ gone1: rec(), gone2: rec() }, { kind: 'person', fit: { text: 'いま申請できそうな制度は、', n: 2 }, listed: true }).lines.map(said)).toEqual(['いまの一覧に無い制度の記録が、2件あります。']);
+    expect(head({ gone1: rec(), done: rec('2026-12-01') }, { kind: 'person', ...FIT }).lines.map(said)).not.toContain('準備している申請は、まだありません。');
   });
   it('申請が無ければ、ウォッチ中の締切', () => {
     const h = head({}, { kind: 'person', tiles: [tile(2, '2026-12-26', { time: '17時' }), tile(20, '2027-01-13')] });
@@ -102,10 +104,16 @@ describe('帯の答えと、いちばんのボタン', () => {
     expect(said(head({}, { tiles: [tile(300, '2027-10-20')] }).lines[0])).toBe('2027年10月20日（水）です。');
   });
   it('ウォッチも無ければ、設定に合う制度。0件を大きな数で言わない', () => {
-    expect(answer(head({}, { kind: 'biz', now: 3, fit: 9 }))).toBe('いま申請できそうな制度は、3件。');
-    expect(answer(head({}, { kind: 'biz', now: 0, fit: 9 }))).toBe('合いそうな制度は、9件。');
-    const none = head({}, { kind: 'local', now: 0, fit: 0 });
-    expect(none.answer.n).toBeUndefined();
+    // ことばも数も、制度をさがすの帯と同じ（find.ts の fitAnswer をそのまま言う）
+    const h = head({}, { kind: 'biz', ...FIT });
+    expect(answer(h)).toBe('条件を確かめれば使える制度は、6件。');
+    expect(h.lines.map(said)).toEqual(['必要なときに使える制度は、ほかに1件です。', '準備している申請は、まだありません。']);
+    expect(h.lines[0]!.short).toEqual({ before: '必要なとき・これから、ほかに1件。', after: '' });
+    expect(h.act).toEqual({ do: 'match', label: '合う制度を見る' });
+    const ended = head({}, { kind: 'biz', fit: { text: 'いまの設定で合いそうな制度は、どれも受付が終わりました。' }, listed: true });
+    expect([answer(ended), ended.answer.n, ended.act.do]).toEqual(['いまの設定で合いそうな制度は、どれも受付が終わりました。', undefined, 'match']);
+    const none = head({}, { kind: 'local' });
+    expect([answer(none), none.answer.n]).toEqual(['いまの設定で合いそうな制度は、ありません。', undefined]);
     expect(none.act).toEqual({ do: 'find', label: '制度をさがす' });
   });
   it('何も無ければ、立場をえらんでもらう。提出した申請があれば、その数も言う', () => {
@@ -115,6 +123,6 @@ describe('帯の答えと、いちばんのボタン', () => {
   });
   it('支える文は、いつも2行まで', () => {
     for (const apps of [{}, { near: rec() }, { sent: rec('2026-12-10') }] as AppRecords[])
-      for (const kind of ['', 'biz'] as const) for (const tiles of [[], [tile(1, '2026-12-25')]]) expect(head(apps, { kind, tiles, now: 1, fit: 1 }).lines.length).toBeLessThanOrEqual(2);
+      for (const kind of ['', 'biz'] as const) for (const tiles of [[], [tile(1, '2026-12-25')]]) expect(head(apps, { kind, tiles, ...FIT }).lines.length).toBeLessThanOrEqual(2);
   });
 });

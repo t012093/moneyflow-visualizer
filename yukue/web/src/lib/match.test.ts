@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { PREFS } from '../content.ts';
 import { program, programs } from '../test/fixtures.ts';
-import { confirmFor, matchProgram, matchPrograms, type Match } from './match.ts';
+import { confirmFor, levelText, matchProgram, matchPrograms, type Match } from './match.ts';
 import { applyPreset, cleanProfile, PF0, profileSummary, toggleAim, toggleKid, type Profile } from './profile.ts';
 
 const pf = (over: Partial<Profile>): Profile => ({ ...PF0, kids: [], aims: [], ...over });
@@ -64,6 +64,20 @@ describe('設定と制度の照合（制度のデータに付いている条件�
     expect(matchProgram(sick, pf({ kind: 'person', work: 'emp' }))).toMatchObject({ lv: 'when', why: ['仕事を休んだときに使えます。', '勤めている'] });
     expect(matchProgram(sick, pf({ kind: 'person', work: 'part' }))?.lv).toBe('maybe');
     expect(matchProgram(sick, pf({ kind: 'person' }))).toMatchObject({ lv: 'maybe', ask: ['働き方'] });
+  });
+
+  it('設定で見られる条件が1つも合わない「条件しだい」は、「いまの設定では、合わない見込み」と言う。いつ使うかの書かれた制度では言わない', () => {
+    const rules = [
+      { field: 'work' as const, anyOf: ['seek'], yes: '求職中', no: '仕事を探している人が対象', ask: '働き方', otherwise: 'maybe' as const },
+      { field: 'income' as const, anyOf: ['a'], yes: '300万円未満', no: '世帯の収入が低い人が対象', ask: '世帯の年収', otherwise: 'maybe' as const }
+    ];
+    const p = program({ id: 'x', aud: ['person'], rules });
+    const said = (over: Partial<Profile>, q = p): string => levelText(q, matchProgram(q, pf({ kind: 'person', ...over }))!);
+    expect(said({ work: 'emp', income: 'b' })).toBe('いまの設定では、合わない見込み');
+    expect(said({ work: 'emp' })).toBe('条件しだい');
+    expect(said({ work: 'emp', income: 'a' })).toBe('条件しだい');
+    expect(said({ work: 'seek', income: 'a' })).toBe('対象の可能性が高い');
+    expect(said({ work: 'emp', income: 'b' }, { ...p, whenNote: '仕事を辞めたときに使えます。' })).toBe('条件しだい');
   });
 
   it('数の条件：上限と下限。数として読めない入力は、未入力として扱う', () => {

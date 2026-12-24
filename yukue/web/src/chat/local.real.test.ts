@@ -111,8 +111,12 @@ describe('かんたん応答：制度の受付（実際のデータ。「制度�
     expect(a.action?.run).toEqual({ kind: 'programs', aud: 'all' });
   });
 
-  /** 答えのはじめの行の数（「…は11件です」） */
-  const said = (text: string): number => Number((/は(\d+)件です/.exec(text.split('\n')[0] ?? '') ?? [])[1] ?? NaN);
+  /** 答えのはじめの行の数（「…は11件です」。設定とくらべた答えは、組ごとの数「…の結果は、いま申請できそう 1件、…です」の合計） */
+  const said = (text: string): number => {
+    const [, sum] = /とくらべた結果は、(.+)です。$/.exec(text.split('\n')[0] ?? '') ?? [];
+    if (sum) return [...sum.matchAll(/ (\d+)件/g)].reduce((n, m) => n + Number(m[1]), 0);
+    return Number((/は(\d+)件です/.exec(text.split('\n')[0] ?? '') ?? [])[1] ?? NaN);
+  };
   /**
    * 答えのボタンで開く「制度をさがす」の一覧（views/FindView.tsx と同じ決まり：「あなたに合う制度」なら照合の一覧、ほかは立場を押した
    * 一覧を締切の近い順に。どちらも lib/find.ts の並べ方）

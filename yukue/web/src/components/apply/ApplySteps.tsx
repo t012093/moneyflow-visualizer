@@ -7,7 +7,7 @@ import { doneText, submitLink, type AppRecord } from '../../lib/apply.ts';
 import { otherText, type Line, type Todo } from '../../lib/applyPage.ts';
 import { dayText } from '../../lib/dates.ts';
 import { cardChecks, CHECK_WORD, isCutPast, isTimeUp, tickLevel, type CardCheck } from '../../lib/find.ts';
-import type { Match } from '../../lib/match.ts';
+import { levelText, type Match } from '../../lib/match.ts';
 import { prepCount, tsu, type Prep, type PrepItem } from '../../lib/prep.ts';
 import { useApp, useUi } from '../../state/context.ts';
 import { routeHref } from '../../state/route.ts';
@@ -131,7 +131,7 @@ function Why({ p, m, today }: { p: Program; m: Match | null; today: string }) {
   const reasons = m ? cardChecks(m, p) : [];
   return (
     <Fold label={reasons.length ? '理由と、くわしい条件' : 'くわしい条件'} className="ap-why">
-      {m?.lv === 'when' && p.whenNote && <P>{p.whenNote}</P>}
+      {m && m.lv !== 'no' && p.whenNote && <P>{p.whenNote}</P>}
       {reasons.length > 0 && (
         <ul className="ap-reasons" aria-label="合うかどうかの理由">
           {reasons.map((c, i) => (
@@ -186,7 +186,7 @@ export function CheckStep({ m, ...s }: StepProps & { m: Match | null }) {
   const side = (
     <>
       <Count done={prep.checked} all={prep.checks.length} />
-      {m && <P className="k-state">{LV[m.lv].n}</P>}
+      {m && <P className="k-state">{levelText(s.p, m)}</P>}
       {!s.ap.needs.length && <CutChip p={s.p} today={today} />}
     </>
   );

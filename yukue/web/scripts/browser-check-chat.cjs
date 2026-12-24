@@ -1034,7 +1034,11 @@ async function runOne(browser, c, size, scheme, where) {
           .map(k => `${FIT[k]} ${n[k]}件`)
           .join('、');
       };
-      const saidN = t => Number((/は(\d+)件です/.exec(t.split('\n')[0]) || [])[1] || NaN);
+      /** 答えのはじめの行の数。設定とくらべた答えは、組ごとの数の合計 */
+      const saidN = t => {
+        const sum = /とくらべた結果は、(.+)です。$/.exec(t.split('\n')[0]);
+        return sum ? [...sum[1].matchAll(/ (\d+)件/g)].reduce((n, m) => n + Number(m[1]), 0) : Number((/は(\d+)件です/.exec(t.split('\n')[0]) || [])[1] || NaN);
+      };
       const sameAsPage = async (q, mode, aud) => {
         const a = await asked(q);
         await page
@@ -1059,7 +1063,7 @@ async function runOne(browser, c, size, scheme, where) {
           JSON.stringify(listed(a.t)) === JSON.stringify(first.map(x => x.name)) &&
           first.every(x => likeCard(a.t, mode === 'あなたに合う制度' ? x : { ...x, lv: '' })) &&
           // 組ごとの数（いま申請できそう 3件、…）は、開いた画面の見出しの数と同じ
-          (mode !== 'あなたに合う制度' || a.t.split('\n')[0].endsWith(`（${await headCounts()}）。`));
+          (mode !== 'あなたに合う制度' || a.t.split('\n')[0].endsWith(`とくらべた結果は、${await headCounts()}です。`));
         return { ...a, all, first, ok };
       };
 

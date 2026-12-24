@@ -657,7 +657,7 @@ describe('かんたん応答（手元の規則で答える）', () => {
     expect(ask('私に合う制度は？').action).toEqual({ label: 'マイページを開く', run: { kind: 'view', view: 'me' } });
     store.usePreset('person');
     const a = ask('私に合う制度は？');
-    expect(a.text).toContain('いまの設定（東京都 ・ 個人 ・ 子ども：小・中学生 ・ 会社員・公務員）に合いそうな制度は4件です（いま申請できそう 2件、必要なとき・これから 2件）。');
+    expect(a.text).toContain('いまの設定（東京都 ・ 個人 ・ 子ども：小・中学生 ・ 会社員・公務員）とくらべた結果は、いま申請できそう 2件、必要なとき・これから 2件です。');
     expect(a.text).toContain('・児童手当：対象の可能性が高い（高校生年代までの子どもがいる）。通年');
     expect(a.action).toEqual({ label: 'あなたに合う制度を表示', run: { kind: 'programs', aud: 'all', matched: true } });
   });
@@ -905,7 +905,7 @@ describe('かんたん応答：制度の受付（「制度をさがす」と同�
     const groups = groupPrograms(matchPrograms(model.programs, st.pf), '2026-11-24');
     const mine = fitList(groups);
     expect(mine.length).toBeGreaterThan(3);
-    expect(a.text.split('\n')[0]).toBe(`いまの設定（${profileSummary(st.pf)}）に合いそうな制度は${mine.length}件です（いま申請できそう ${groups.now.length}件、必要なとき・これから ${groups.when.length}件）。`);
+    expect(a.text.split('\n')[0]).toBe(`いまの設定（${profileSummary(st.pf)}）とくらべた結果は、いま申請できそう ${groups.now.length}件、必要なとき・これから ${groups.when.length}件です。`);
     expect(a.text.split('\n').filter(l => l.startsWith('・')).map(l => l.slice(1, l.indexOf('：')))).toEqual(mine.slice(0, 5).map(x => x.p.name));
     expect(a.action).toEqual({ label: 'あなたに合う制度を表示', run: { kind: 'programs', aud: 'family', matched: true } });
     runViewAction(store, a.action!.run);

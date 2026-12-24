@@ -4,7 +4,7 @@
  * 設定の項目で見られる範囲に簡単にしたもの（もとの文は criteria と sources。読み方は yukue/docs/programs-sources.md）。
  * 設定では分からない決め手の条件がある制度は「条件しだい」までにとどめる。正式な条件は、公式の案内で確かめてもらう。
  */
-import { AUD, LV, type MatchLevel } from '../content.ts';
+import { AUD, LV, MISFIT, type MatchLevel } from '../content.ts';
 import type { Program, ProgramRule } from '../types.ts';
 import { PROFILE_FIELDS, type Profile } from './profile.ts';
 
@@ -167,6 +167,20 @@ export function matchProgram(p: Program, pf: Profile): Match | null {
     checks
   };
 }
+
+/**
+ * 条件しだいの制度のうち、設定で見られる条件が1つも合わず、答えていない項目も無いもの（会社員にとっての、求職者支援制度）の、はじめの理由。ほかは null。
+ * 設定では分からない条件（cap）は、数えない。いつ使うかの書かれた制度（whenNote）も null：起きてみないと分からないことなので、いまの設定から
+ * 「合わない見込み」とは言わない
+ */
+export function misfitOf(p: Pick<Program, 'whenNote'>, m: Match): string | null {
+  if (m.lv !== 'maybe' || p.whenNote) return null;
+  const seen = m.checks.filter(c => c.state !== 'cap');
+  return seen[0] && seen.every(c => c.state === 'ng') ? seen[0].text : null;
+}
+
+/** 合うかどうかの段階の、画面とかんたん応答のことば */
+export const levelText = (p: Pick<Program, 'whenNote'>, m: Match): string => (misfitOf(p, m) ? MISFIT : LV[m.lv].n);
 
 /** すべての制度を照合して、合いそうな順に並べる（同じ段階のなかでは、もとの並び）。設定がまだなら空 */
 export function matchPrograms(programs: readonly Program[], pf: Profile): ProgramMatch[] {

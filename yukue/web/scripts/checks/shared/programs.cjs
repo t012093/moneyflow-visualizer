@@ -7,7 +7,7 @@ const { progRules } = require('../../lib/kit.cjs');
 const forms = require('../../date-forms.cjs');
 
 /** 設定とくらべた段階の、画面のことば（src/content.ts の LV） */
-const LV_WORD = { high: '対象の可能性が高い', when: '必要なときに使える', later: 'これから対象になる', maybe: '条件しだい', no: '対象外の見込み' };
+const LV_WORD = { high: '対象の可能性が高い', when: '必要なときに使える', later: 'これから対象になる', maybe: '条件しだい', no: '対象外の見込み', misfit: 'いまの設定では、合わない見込み' };
 /** あなたに合う制度の5つの組と、すべての制度の4つの組（画面に並ぶ順。節の id は fd-<組>・fd-all-<組>） */
 const FIT = { now: 'いま申請できそう', cond: '条件を確かめれば使える', when: '必要なとき・これから', over: '受付が終わった', no: '対象外の見込み' };
 const ALL = { dated: '締切がある', always: '通年・これから', held: '依頼済みの人だけ', over: '受付が終わった' };
@@ -16,11 +16,11 @@ const ALL = { dated: '締切がある', always: '通年・これから', held: '
 function groupRules(today) {
   const { isOverP, isCutPastP, actByP, dueRank } = progRules(today);
   const fitOf = (p, lv) =>
-    lv === 'no' ? 'no' : isOverP(p) ? 'over' : lv === 'when' || lv === 'later' || p.status === 'soon' ? 'when' : lv === 'high' && !isCutPastP(p) ? 'now' : 'cond';
+    lv === 'no' ? 'no' : isOverP(p) ? 'over' : p.whenNote || lv === 'when' || lv === 'later' || lv === 'misfit' || p.status === 'soon' ? 'when' : lv === 'high' && !isCutPastP(p) ? 'now' : 'cond';
   const allOf = p => ['dated', 'always', 'held', 'over'][dueRank(p)];
   // 組の中の段階の順：条件を確かめれば使える・必要なとき／これから。受付が終わった組は、合いそうな順（対象の可能性が高いものから）
-  const LV_ORDER = { when: 0, high: 1, maybe: 2, later: 3, no: 4 };
-  const OVER_ORDER = { high: 0, when: 1, later: 2, maybe: 3 };
+  const LV_ORDER = { when: 0, high: 1, maybe: 2, later: 3, no: 4, misfit: 5 };
+  const OVER_ORDER = { high: 0, when: 1, later: 2, maybe: 3, misfit: 3 };
   /** 段階（条件しだい・これから・終わった の組だけ）→ 動くべき日の近い順（先に済ませる手順の期限がまだなら、その日。なければ締切）→ 締切のないもの → 先の手順の期限を過ぎたもの → 終わったもの → データの順 */
   const inOrder = (rows, programs) =>
     rows.every((x, i) => {

@@ -33,6 +33,23 @@ async function walk(v) {
   check(where, 'マイページ：設定とくらべた5つの組の名前と数が、制度をさがすと同じ', JSON.stringify(tally) === JSON.stringify(Object.keys(FIT).map(g => [FIT[g], counts[g] || 0])), { tally, counts });
   check(where, 'マイページ：くらべた数の合計は、載せている制度の数（見出しの数とも同じ）', tally.reduce((n, [, k]) => n + k, 0) === data.programs.length && (await text('#v-me .me-cmp h3')).replace(/\s/g, '') === `この設定でくらべた、${data.programs.length}の制度`, await text('#v-me .me-cmp h3'));
   check(where, 'マイページ：準備している申請もウォッチも無いときの帯の数は、「いま申請できそう」の数', !counts.now || (await text('#v-me .k-band .k-ans')) === `いま申請できそうな制度は、${counts.now}件。`, await text('#v-me .k-band .k-ans'));
+  // 帯の答えは、制度をさがすと同じ文と数（2つの例・NPO法人・合う制度の無い自治体）
+  const pfWas = await page.evaluate(() => localStorage.getItem('yukue.profile'));
+  const WHO = { 会社員: SAVED.person, 事業主: SAVED.biz, NPO法人: { kind: 'npo', oform: 'npo', staff: '4' }, 自治体: { kind: 'local' } };
+  for (const [name, pf] of Object.entries(WHO)) {
+    await page.evaluate(v => localStorage.setItem('yukue.profile', JSON.stringify(v)), pf);
+    await page.reload();
+    const bands = {};
+    for (const view of ['find', 'me']) {
+      await go(view);
+      if (view === 'find') await page.click('#v-find .fd-modes button:has-text("合う制度")');
+      bands[view] = [await text(`#v-${view} .k-band .k-ans`), (await page.locator(`#v-${view} .k-band`).innerText()).replace(/\s+/g, '').match(/[^。]*ほかに\d+件(?:です)?。/)?.[0].replace(/^この設定で、\d+の制度とくらべました。/, '') ?? ''];
+    }
+    check(where, `マイページ：帯の答えは、制度をさがすと同じ文と数（${name}）`, !!bands.me[0] && JSON.stringify(bands.me) === JSON.stringify(bands.find), bands);
+  }
+  await page.evaluate(v => localStorage.setItem('yukue.profile', v), pfWas);
+  await page.reload();
+  await go('me');
   await page.click('#v-me .k-band button:has-text("合う制度を見る")');
   await page.waitForSelector('#v-find .fd-modes button[aria-pressed="true"]:has-text("合う制度")');
   check(where, 'マイページ：帯の「合う制度を見る」で、合う制度の一覧へ', (await count('#fd-now, #fd-cond, #fd-when')) > 0, undefined);

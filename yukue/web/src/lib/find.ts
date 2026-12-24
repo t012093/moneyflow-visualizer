@@ -2,10 +2,10 @@
  * 制度をさがす：合う制度とすべての制度の並べ方、段階ごとの数、「答えると分かること」、開いた行に出す条件の並べ方、締切。
  * どれも純粋な関数（「きょう」は引数で受け取る）。判定そのものは match.ts（制度のデータの rules）が行う。
  */
-import { LV, type AudId, type GROUPS, type MatchLevel } from '../content.ts';
+import { GROUPS, LV, type AudId, type MatchLevel } from '../content.ts';
 import type { Program, SourceLink } from '../types.ts';
 import { dayText, daysBetween } from './dates.ts';
-import type { Match, ProgramMatch, RuleCheck } from './match.ts';
+import { misfitOf, type Match, type ProgramMatch, type RuleCheck } from './match.ts';
 import { PROFILE_FIELDS, type KindId, type ProfileField } from './profile.ts';
 import { isHttps } from './updates.ts';
 
@@ -246,25 +246,30 @@ export function programsFor<P extends Program>(programs: readonly P[], aud: AudI
 export type GroupId = keyof typeof GROUPS;
 export type ProgramGroups = Record<GroupId, ProgramMatch[]>;
 
-/** 組のなかの段階の順：条件しだいより先に、対象の可能性が高いもの。必要なときに使えるもの → 受付を待つもの → これから対象になるもの */
+/**
+ * 組のなかの段階の順：条件しだいより先に、対象の可能性が高いもの。必要なときに使えるもの → 受付を待つもの → 条件しだい → これから対象になるもの。
+ * いまの設定では合わない見込みのもの（misfitOf）は、そのあと
+ */
 const IN_GROUP: Record<MatchLevel, number> = { when: 0, high: 1, maybe: 2, later: 3, no: 4 };
+const rankIn = (x: ProgramMatch): number => (misfitOf(x.p, x.m) ? 5 : IN_GROUP[x.m.lv]);
 
 /**
  * どの組か：
- *   対象外の見込み（no）→ 受付が終わった（over）→ 必要なとき・これから（when：必要になったときに使える・これから対象になる・受付がこれから）
+ *   対象外の見込み（no）→ 受付が終わった（over）→ 必要なとき・これから（when：必要になったときに使う制度（whenNote があるもの。条件しだいでも）・
+ *   これから対象になる・受付がこれから・いまの設定では合わない見込み（misfitOf））
  *   → いま申請できそう（now：対象の可能性が高く、受付中か通年）→ 条件を確かめれば使える（cond：条件しだいと、依頼済みの人だけが申請できるもの）
  */
 function groupOf(x: ProgramMatch, today: string): GroupId {
   const { lv } = x.m;
   if (lv === 'no') return 'no';
   if (isOver(x.p, today)) return 'over';
-  if (lv === 'when' || lv === 'later' || x.p.status === 'soon') return 'when';
+  if (x.p.whenNote || lv === 'when' || lv === 'later' || x.p.status === 'soon' || misfitOf(x.p, x.m)) return 'when';
   return lv === 'high' && !isCutPast(x.p, today) ? 'now' : 'cond';
 }
 
 /**
  * 設定とくらべた制度を、することで5つに分ける。どの制度も、どれか1つに入る（数の合計は、制度の数）。
- * 組のなかは、段階の順（条件を確かめれば使える・必要なとき／これから、の2つだけ：IN_GROUP）→ 締切の近い順 → データの順（byDue）。
+ * 組のなかは、段階の順（条件を確かめれば使える・必要なとき／これから、の2つだけ：rankIn）→ 締切の近い順 → データの順（byDue）。
  * 受付が終わった組は、渡した順のまま（matchPrograms の、合いそうな順）。
  * 制度をさがす・マイページ・チャットの「私に合う制度は？」は、どれもこれを使う（同じ数になるように）
  */
@@ -272,8 +277,7 @@ export function groupPrograms(list: readonly ProgramMatch[], today: string): Pro
   const out: ProgramGroups = { now: [], cond: [], when: [], over: [], no: [] };
   for (const x of list) out[groupOf(x, today)].push(x);
   const sort = (xs: readonly ProgramMatch[], by: (x: ProgramMatch) => number = () => 0): ProgramMatch[] => byDue(xs, today, x => x.p, by);
-  const lv = (x: ProgramMatch): number => IN_GROUP[x.m.lv];
-  return { now: sort(out.now), cond: sort(out.cond, lv), when: sort(out.when, lv), over: sort(out.over), no: sort(out.no) };
+  return { now: sort(out.now), cond: sort(out.cond, rankIn), when: sort(out.when, rankIn), over: sort(out.over), no: sort(out.no) };
 }
 
 /** すべての制度の一覧の、4つの組（受付のようすで分ける。画面に並ぶ順） */
@@ -292,7 +296,7 @@ export function groupAll<P extends Program>(programs: readonly P[], aud: AudId, 
   return out;
 }
 
-/** 対象外の見込みを除いた制度を、画面に並ぶ順で */
+/** 対象外の見込みを除いた制度を、画面に並ぶ順で。受付が終わったものと、いまの設定では合わない見込みのものも入るので、この数を「合いそう」とは言わない（言うのは fitAnswer） */
 export const fitList = (g: ProgramGroups): ProgramMatch[] => [...g.now, ...g.cond, ...g.when, ...g.over];
 
 /** いま受付中として数えるもの（受付が終わった・締切を過ぎた・先の手順の期限を過ぎた、のどれでもない） */
@@ -308,14 +312,18 @@ export interface FitAnswer {
   restShort?: string;
 }
 
-/** 「必要なとき・これから」の組の言い方：必要なときに使えるものだけか、受付や対象がこれからのものだけか、両方か */
+/**
+ * 「必要なとき・これから」の組の言い方：必要なときに使えるものだけか、受付や対象がこれからのものだけか、両方か。
+ * いまの設定では合わない見込みのものがあれば、使えるとは言わず、組の名前で言う
+ */
 function whenName(list: readonly ProgramMatch[]): string {
-  const need = list.filter(x => x.m.lv === 'when' && x.p.status !== 'soon').length;
+  if (list.some(x => misfitOf(x.p, x.m))) return `「${GROUPS.when.n}」の制度は、`;
+  const need = list.filter(x => (x.p.whenNote || x.m.lv === 'when') && x.p.status !== 'soon').length;
   return need === list.length ? '必要なときに使える制度は、' : need ? '必要なときや、これから使える制度は、' : 'これから受付や対象になる制度は、';
 }
 
 /**
- * 帯の答え。いま申請できそうな制度の数。0件なら、次に言えること（条件を確かめれば使える → 必要なとき・これから → 受付が終わった → 無い）。
+ * 帯の答え（制度をさがす・マイページ）。いま申請できそうな制度の数。0件なら、次に言えること（条件を確かめれば使える → 必要なとき・これから → 受付が終わった → 無い）。
  * 大きな数で「0件」とは言わない
  */
 export function fitAnswer(g: ProgramGroups): FitAnswer {
@@ -378,11 +386,13 @@ export interface CardCheck {
  * 開いた行に出す条件の並び。段階を決めた条件（合わない・設定では分からない）を先に、
  * そのあとにほかの合わない条件、設定で答える項目、合った条件。同じ組のなかはデータの順。
  * 条件の無い制度（立場だけで決まったもの）は、判定の理由（why）を出す。「必要なときに使える」の説明（whenNote）は別に出すので入れない。
+ * いまの設定では合わない見込みの制度（misfitOf）では、合わない条件を「条件しだい」とは言わず、合わないと言う（lv を付けない）。
  */
 export function cardChecks(m: Match, p: Pick<Program, 'whenNote'>): CardCheck[] {
   if (!m.checks.length) {
     return m.why.filter(w => w !== p.whenNote).map(text => ({ state: m.lv === 'no' ? 'ng' : 'ok', text }));
   }
+  const misfit = !!misfitOf(p, m);
   const group = (c: RuleCheck): number => {
     if (c.state === 'ng' || c.state === 'cap') return c.lv === m.lv ? 0 : 1;
     return c.state === 'ask' ? 2 : 3;
@@ -390,7 +400,7 @@ export function cardChecks(m: Match, p: Pick<Program, 'whenNote'>): CardCheck[] 
   return m.checks
     .map((c, i) => ({ c, i, g: group(c) }))
     .sort((a, b) => a.g - b.g || a.i - b.i)
-    .map(({ c }) => ({ state: c.state, text: c.text, field: c.field, ...(c.state === 'ng' && c.lv ? { lv: c.lv } : {}) }));
+    .map(({ c }) => ({ state: c.state, text: c.text, field: c.field, ...(c.state === 'ng' && c.lv && !misfit ? { lv: c.lv } : {}) }));
 }
 
 /** 条件の印の段階：合わなかった条件のうち「対象外の見込み」でないものは、その段階（条件しだい・これから）。ほかは null */
@@ -415,7 +425,7 @@ export interface Reasons {
 export function reasonsOf(p: Pick<Program, 'whenNote'>, m: Match | null): Reasons {
   const out: Reasons = { ok: [], no: [], cond: [], asks: [] };
   // いつ使えるか（「出産したときに使えます」）は、設定がまだの人にも、条件として言う
-  if (p.whenNote && (!m || m.lv === 'when')) out.cond.push(p.whenNote);
+  if (p.whenNote && m?.lv !== 'no') out.cond.push(p.whenNote);
   if (!m) return out;
   for (const c of cardChecks(m, p)) {
     if (c.state === 'ok') out.ok.push(c.text);
