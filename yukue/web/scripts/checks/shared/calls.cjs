@@ -187,6 +187,7 @@ async function openCalls(R, size) {
     return rows.map((r, i) => ({ ...r, name: names[i] }));
   };
   // 作ったAIの文（題・要約・要点・AIが整理した未定の点）。名前や説明がこれを引くなら、AIの印（「AI要約」「［AI要約］」「AIが整理」）が要る
+  const flat = s => s.replace(/\s+/g, '');
   const AI_TEXTS = [AI_T, syn[0].summary.replace(/。$/, ''), ...Object.values(syn[0].qa), OPEN_AI];
   /**
    * いまの画面の読み上げの木の、名前と説明（文字だけの節は除く。リンク・ボタン・見出し・名前の付いた欄など）のうち、作ったAIの文を引くものの数と、
@@ -198,7 +199,8 @@ async function openCalls(R, size) {
     for (const x of nodes) {
       if (x.ignored || !x.role || ['StaticText', 'InlineTextBox', 'LineBreak'].includes(x.role.value)) continue;
       for (const [k, v] of [['名前', x.name && x.name.value], ['説明', x.description && x.description.value]]) {
-        if (!v || !AI_TEXTS.some(s => v.includes(s))) continue;
+        // 題は句の切れ目ごとに分けて描くので、Chromium の名前には句のあいだに空白が入る。空白を除いてくらべる
+        if (!v || !AI_TEXTS.some(s => flat(v).includes(flat(s)))) continue;
         out.n++;
         if (!/AI要約|AIが整理/.test(v)) out.bad.push(`${x.role.value}の${k}「${v.replace(/\s+/g, ' ')}」`);
       }

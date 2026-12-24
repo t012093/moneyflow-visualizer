@@ -5,12 +5,12 @@ import type { Unit } from '../../lib/format.ts';
 import { useApp } from '../../state/context.ts';
 import type { BudgetSource } from '../../types.ts';
 import { NewTab, SrcLink } from '../Bits.tsx';
-import { Fold, P } from '../Kit.tsx';
+import { Fold, Ja, P } from '../Kit.tsx';
 
 /** 文の中の資料へのリンク（新しいタブで開く） */
 const Doc = ({ url, children, note }: { url: string; children: string; note?: string }) => (
   <a className="mn-doc" href={url} target="_blank" rel="noopener">
-    {children}
+    <Ja text={children} title />
     {note ? <span className="sr">{note}</span> : <NewTab />}
   </a>
 );

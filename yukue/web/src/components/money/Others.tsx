@@ -31,14 +31,14 @@ export function Others({ now, parent = false }: { now?: string; parent?: boolean
     >
       <div className={`fl mn-fan${fan.items.length > FAN_MAX ? ' is-list' : ''}`} style={{ '--cols': fan.items.length } as CSSProperties}>
         <svg className="mn-fall" aria-hidden="true" viewBox={`0 0 ${FAN_W} ${fan.h}`} preserveAspectRatio="none" style={{ height: `${fan.h}px` }}>
-          {fan.items.map(f => <Strokes key={f.item.id} of={f.fall} on={on(f)} />)}
+          {fan.items.map(f => <Strokes key={f.item.id} id={f.item.id} of={f.fall} on={on(f)} />)}
         </svg>
         <ul aria-label="使いみち">
           {fan.items.map(f => (
             <li key={f.item.id} className={on(f) ? 'is-now' : undefined}>
               <a href={itemHref(f.item.id)} aria-current={on(f) ? (parent ? 'true' : 'page') : undefined}>
                 <svg className="mn-tuft" aria-hidden="true" viewBox={`0 0 ${TUFT_W} ${f.tuftH}`} preserveAspectRatio="none" style={{ height: `${f.tuftH}px` }}>
-                  <Strokes of={f.tuft} on={on(f)} />
+                  <Strokes id={f.item.id} of={f.tuft} on={on(f)} />
                 </svg>
                 <span>
                   <b>

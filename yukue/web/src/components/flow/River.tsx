@@ -52,6 +52,8 @@ export interface RiverProps {
 const pc = (v: number): string => `${Math.round((v / W) * 1e4) / 100}%`;
 const narrowStep = (w: number): number => Math.max(300, Math.floor(w / 30) * 30);
 export const defaultAmount: AmountOf = i => okuParts(i.oku);
+/** 池の中の合計（金額の見かたは、ほかの金額と同じ） */
+const totalItem = ({ total, uses }: RiverProps): FlowItem => ({ id: 'total', name: '', oku: total ?? uses.reduce((s, u) => s + u.oku, 0) });
 
 /** 国の予算の川。出どころの束が池に集まり、使いみちの束に分かれる */
 export function River(props: RiverProps) {
@@ -132,8 +134,8 @@ export function Pool({ cx, cy, rx, ry, thin }: { cx: number; cy: number; rx: num
 }
 
 function Wide(props: RiverProps & { amount: AmountOf; l: RiverLayout; width: number }) {
-  const { l, amount, total, uses, chosen, totalNote, caption, children, width } = props;
-  const all = okuParts(total ?? uses.reduce((s, u) => s + u.oku, 0));
+  const { l, amount, chosen, totalNote, caption, children, width } = props;
+  const all = amount(totalItem(props));
   const vars = { '--fl-h': `${l.h}px`, '--fl-sw': `${Math.max(1.35, (l.sw * width) / W)}px`, '--fl-num': `${l.numPx}px`, '--fl-cy': `${l.cy}px`, '--fl-y0': `${l.y0}px` } as CSSProperties;
   return (
     <div className="fl-wide" style={vars}>
@@ -141,8 +143,8 @@ function Wide(props: RiverProps & { amount: AmountOf; l: RiverLayout; width: num
         {/* 見出しと文は、読む順でいちばん先に（場所は CSS で決まる） */}
         <div className="fl-aside" style={{ left: pc(ASIDE) }}>{children}</div>
         <svg className="fl-pour" aria-hidden="true" viewBox={`0 0 ${W} ${l.h}`} preserveAspectRatio="none">
-          {l.up.map(s => <Strokes key={s.item.id} of={s.strokes} />)}
-          {l.down.map(s => <Strokes key={s.item.id} of={s.strokes} on={s.item.id === chosen} />)}
+          {l.up.map(s => <Strokes key={s.item.id} id={s.item.id} of={s.strokes} />)}
+          {l.down.map(s => <Strokes key={s.item.id} id={s.item.id} of={s.strokes} on={s.item.id === chosen} />)}
           <Pool cx={POOL.cx} cy={l.cy} rx={POOL.rx} ry={POOL.ry} />
         </svg>
         <ul className={`fl-src is-${l.labels}${l.fold ? ' is-fold' : ''}`} aria-label="お金の出どころ">
@@ -153,8 +155,7 @@ function Wide(props: RiverProps & { amount: AmountOf; l: RiverLayout; width: num
           ))}
         </ul>
         <p className="fl-total">
-          <span className="n">{all.num}</span>
-          <small>{all.unit}</small>
+          <Figure a={all} />
           {totalNote && <span className="fl-total-note">{totalNote}</span>}
         </p>
         {caption && <div className="fl-cap">{caption}</div>}
@@ -174,8 +175,8 @@ const pn = (v: number): string => `${Math.round((v / WN) * 1e4) / 100}%`;
 
 /** 細い画面：池から出た線が左の幹になり、使いみちの行のたびに右へ分かれる */
 function Narrow(props: RiverProps & { amount: AmountOf; l: NarrowLayout }) {
-  const { l, amount, total, uses, chosen, children, parts, partsTitle, partHref, partsEnd } = props;
-  const all = okuParts(total ?? uses.reduce((s, u) => s + u.oku, 0));
+  const { l, amount, chosen, children, parts, partsTitle, partHref, partsEnd } = props;
+  const all = amount(totalItem(props));
   const vars = { '--z': l.z, '--fl-sw': `${l.sw}px`, '--fl-head': `${l.h}px`, '--fl-pool': `${l.poolEnd}px`, '--fl-cy': `${l.cy}px`, '--fl-txt': pn(l.text), '--fl-slim': pn(74) } as CSSProperties;
   const row = (id: string): number => l.down.findIndex(d => d.item.id === id), open = chosen ? row(chosen) : -1;
   const split = open >= 0 && parts?.length ? partsNarrow(l, open, parts) : [];
@@ -195,8 +196,8 @@ function Narrow(props: RiverProps & { amount: AmountOf; l: NarrowLayout }) {
         <svg className="fl-ntop" aria-hidden="true" viewBox={`0 0 ${WN} ${l.h}`} preserveAspectRatio="none">
           <path className="fl-ground" d={`M0 -9H${WN}V${l.h + 9}H0z`} />
           <g className="fl-pour">
-            {l.up.map(s => <Strokes key={s.item.id} of={s.strokes} />)}
-            {l.down.map(s => <Strokes key={s.item.id} of={s.strokes} on={s.item.id === chosen} />)}
+            {l.up.map(s => <Strokes key={s.item.id} id={s.item.id} of={s.strokes} />)}
+            {l.down.map(s => <Strokes key={s.item.id} id={s.item.id} of={s.strokes} on={s.item.id === chosen} />)}
             <Pool cx={POOL_N.cx} cy={l.cy} rx={POOL_N.rx} ry={POOL_N.ry} thin />
           </g>
         </svg>
@@ -210,8 +211,7 @@ function Narrow(props: RiverProps & { amount: AmountOf; l: NarrowLayout }) {
           </ul>
         )}
         <p className="fl-total">
-          <span className="n">{all.num}</span>
-          <small>{all.unit}</small>
+          <Figure a={all} />
         </p>
       </div>
       <ul className="fl-nuses" aria-label="お金の使いみち">
@@ -220,13 +220,13 @@ function Narrow(props: RiverProps & { amount: AmountOf; l: NarrowLayout }) {
           if (!on || !split.length)
             return (
               <li key={d.item.id} style={pad}>
-                <BranchRow vb={WN} h={d.h} bend={d.bend} on={on} className={cls}>{use}</BranchRow>
+                <BranchRow id={d.item.id} vb={WN} h={d.h} bend={d.bend} on={on} className={cls}>{use}</BranchRow>
               </li>
             );
           const part = (b: (typeof split)[number]) => {
             const a = amount(b.item), href = partHref?.(b.item.id);
             return (
-              <BranchRow key={b.item.id} vb={WN} h={b.h} bend={b.bend} lead={b.lead} on className={`fl-part ${cls}`}>
+              <BranchRow key={b.item.id} id={b.item.id} vb={WN} h={b.h} bend={b.bend} lead={b.lead} on className={`fl-part ${cls}`}>
                 <h3>{href ? <a href={href}>{b.item.name}</a> : b.item.name}</h3>
                 <p className="fl-amt"><Figure a={a} /></p>
               </BranchRow>

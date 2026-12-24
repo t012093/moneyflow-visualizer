@@ -207,6 +207,10 @@ describe('かんたん応答：実際の予算データのとおりに答える'
         if (it.name === u.name) {
           // 分野と同じ名前の内訳（地方交付税）は、分野で答える。開く内訳の図では、いちばん大きいその内訳をえらぶ
           expect(a.action?.run, it.id).toEqual({ kind: 'flow', id: u.id, drill: true });
+          // その内訳のページで聞いたときは、その内訳で答える（使いみちの金額と取りちがえず、ページも動かない）
+          const on = localAnswer(`${it.name}について教えて`, { ...c, state: { ...c.state, view: 'flow', arg: it.id } });
+          expect(on.text, it.id).toContain(`${u.long}の中の`);
+          expect(on.action?.run, it.id).toEqual({ kind: 'flow', id: it.id, drill: false });
           continue;
         }
         expect(a.text.startsWith(`${it.name}は`), it.id).toBe(true);
