@@ -122,6 +122,13 @@ describe('読み込んだデータの形を確かめる', () => {
     expect(isBudget({ ...budget, use: [{ ...budget.use[0], drill: { items: [{ id: 'i', name: '内訳', v: '1', desc: '' }] } }] })).toBe(false);
     expect(isBudget({ ...budget, use: [{ ...budget.use[0], drill: { items: [{ id: 'i', name: '内訳', v: 1, desc: '', cats: '年金給付費' }] } }] })).toBe(false);
     expect(isBudget(null)).toBe(false);
+    // 使いみちの決まり（rule）は、文と、出典の一覧にある資料の両方があるときだけ
+    const law = { id: 'law', name: '「消費税法」', url: 'https://laws.e-gov.go.jp/law/363AC0000000108' };
+    const ruled = (rule: unknown, sources = [...(budget.sources ?? []), law]) => ({ ...budget, sources, src: [{ ...budget.src[0], rule }, ...budget.src.slice(1)] });
+    expect(isBudget(ruled({ text: '年金に使うと、法律で決まっています。', src: 'law' }))).toBe(true);
+    expect(isBudget(ruled({ text: '年金に使うと、法律で決まっています。', src: 'law' }, budget.sources ?? []))).toBe(false);
+    expect(isBudget(ruled({ text: '', src: 'law' }))).toBe(false);
+    expect(isBudget(ruled('年金'))).toBe(false);
   });
 
   describe('予算：2段（分野と内訳）のファイルと、出典', () => {

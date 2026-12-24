@@ -163,6 +163,8 @@ export interface FlowSource {
   alias?: string[];
   trend?: number[];
   desc: string;
+  /** 使いみちが法律で決まっている財源だけ：その決まりを言う文と、出典（BudgetFile.sources の id） */
+  rule?: { text: string; src: string };
   /** 正確な金額と前年度の当初予算 */
   exact?: ExactAmount;
 }

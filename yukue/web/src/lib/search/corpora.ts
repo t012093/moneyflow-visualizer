@@ -384,7 +384,7 @@ function budgetRows(budget: BudgetFile): BudgetRow[] {
   const rows: BudgetRow[] = [];
   for (const s of budget.src) {
     const names = [s.short ?? '', ...(s.alias ?? [])].filter(n => n && n !== s.name);
-    rows.push({ id: s.id, name: s.name, names, group: s.tax ? '財源 税' : '財源', context: s.tax ? '財源（税）' : '財源', desc: s.desc, v: s.v, exact: s.exact });
+    rows.push({ id: s.id, name: s.name, names, group: s.tax ? '財源 税' : '財源', context: s.tax ? '財源（税）' : '財源', desc: s.desc + (s.rule?.text ?? ''), v: s.v, exact: s.exact });
   }
   for (const u of budget.use) {
     const names = [u.short ?? '', u.long].filter(n => n && n !== u.name);

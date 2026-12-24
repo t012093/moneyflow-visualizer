@@ -303,12 +303,15 @@ const isUse = (v: unknown): boolean =>
   (v.trend === undefined || isNumList(v.trend)) &&
   (v.drill === undefined || (isObj(v.drill) && Array.isArray(v.drill.items) && v.drill.items.every(isDrillItem)));
 const isSrc = (v: unknown): boolean =>
-  isNode(v) && (v.trend === undefined || isNumList(v.trend)) && (v.alias === undefined || (Array.isArray(v.alias) && v.alias.every(isStr)));
+  isNode(v) &&
+  (v.trend === undefined || isNumList(v.trend)) &&
+  (v.alias === undefined || (Array.isArray(v.alias) && v.alias.every(isStr))) &&
+  (v.rule === undefined || (isObj(v.rule) && isStr(v.rule.text) && v.rule.text !== '' && isStr(v.rule.src) && v.rule.src !== ''));
 const isBudgetSource = (v: unknown): boolean => isObj(v) && isStr(v.id) && v.id !== '' && isStr(v.name) && isHttpsUrl(v.url) && (v.where === undefined || isStr(v.where));
 
 /**
  * 予算のファイルは人が整えるものなので、形がちがえば全体を読み込みの失敗として扱う。
- * 使いみちと内訳が指す出典（src）、正確な金額の出典（exact.src）、予算のいまの出典（fy.lifeSrc）は、すべて sources にあること
+ * 使いみちと内訳が指す出典（src）、正確な金額の出典（exact.src）、使いみちの決まりの出典（rule.src）、予算のいまの出典（fy.lifeSrc）は、すべて sources にあること
  * （画面は、そこから資料の名前・場所・リンクを出す）。正確な金額は、丸めるとファイルの兆円の値になること
  */
 export function isBudget(v: unknown): v is BudgetFile {
@@ -328,7 +331,7 @@ export function isBudget(v: unknown): v is BudgetFile {
   const refs = [
     exactSrc(fy),
     ...(Array.isArray(fy.lifeSrc) ? fy.lifeSrc : []),
-    ...v.src.map(s => exactSrc(s as Json)),
+    ...v.src.flatMap(s => [exactSrc(s as Json), isObj((s as Json).rule) ? ((s as Json).rule as Json).src : undefined]),
     ...v.use.flatMap(u => {
       const use = u as Json;
       const items = isObj(use.drill) && Array.isArray(use.drill.items) ? (use.drill.items as Json[]) : [];

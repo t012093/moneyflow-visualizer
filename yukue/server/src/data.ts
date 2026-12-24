@@ -212,6 +212,7 @@ const FlowSourceS = z.object({
   alias: z.array(z.string()).optional().catch(undefined),
   trend: z.array(z.number()).optional().catch(undefined),
   desc: z.string().catch(''),
+  rule: z.object({ text: z.string().min(1), src: z.string().min(1) }).optional().catch(undefined),
   exact: ExactS
 });
 const DrillItemS = z.object({
@@ -418,7 +419,7 @@ const parseBudget: Parser<Budget> = (raw, log) => {
     if (t && typeof t.name === 'string') themes[id] = { name: t.name, c: str(t.c) };
   }
   const entries: Indexed<BudgetEntry>[] = [];
-  for (const s of src) entries.push({ item: { kind: 'src', id: s.id, name: s.name, v: s.v, src: s }, fields: [field(s.name, 3), field((s.alias ?? []).join(' '), 2.5), field(s.short, 2), field(s.desc, 1)] });
+  for (const s of src) entries.push({ item: { kind: 'src', id: s.id, name: s.name, v: s.v, src: s }, fields: [field(s.name, 3), field((s.alias ?? []).join(' '), 2.5), field(s.short, 2), field(s.desc + (s.rule?.text ?? ''), 1)] });
   for (const u of use) {
     entries.push({ item: { kind: 'use', id: u.id, name: u.name, v: u.v, use: u }, fields: [field(u.name, 3), field(u.long, 2.5), field(u.short, 2), field(u.desc, 1)] });
     for (const d of u.drill?.items ?? []) {

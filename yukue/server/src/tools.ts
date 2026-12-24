@@ -318,10 +318,10 @@ function budgetEntryResult(data: DataStore, b: Budget, e: BudgetEntry): ToolResu
       name: s.name,
       amount: { v: s.v, text: amountText(s), shareOfRevenue: pct(choOf(s), totalOf(b)) },
       tax: !!s.tax,
-      desc: s.desc,
+      desc: s.desc + (s.rule?.text ?? ''),
       ...(s.exact ? { changeFromPreviousYear: changeOf(b, s.exact) } : {}),
       ...(trendOf(b, s.trend) ? { trend: trendOf(b, s.trend) } : {}),
-      sources: budgetSources(b, [s.exact?.src])
+      sources: budgetSources(b, [s.exact?.src, s.rule?.src])
     };
   }
   if (e.kind === 'use') {

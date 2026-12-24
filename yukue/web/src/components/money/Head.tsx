@@ -12,7 +12,7 @@ import { routeHref, textArg } from '../../state/route.ts';
 import { Figure } from '../flow/River.tsx';
 import { Ja } from '../Kit.tsx';
 import { Say } from './Block.tsx';
-import { Cite, UnitNote } from './Sources.tsx';
+import { Cite, DocList, UnitNote } from './Sources.tsx';
 
 /** 項目のページのアドレス */
 export const itemHref = (id: string): string => routeHref('flow', textArg(id));
@@ -81,7 +81,10 @@ export function ItemHead({ page, lines }: { page: Exclude<FlowPage, { kind: 'who
   const { budget, fmt, fy } = model;
   const item = pageItem(budget, page), term = pageTerm(budget, page), change = changeOf(budget, item), total = totalOf(fy);
   const big = amountBy(fmt, unit, item);
-  const desc = page.kind === 'use' ? splitLead(page.use.desc).lead : page.kind === 'item' ? page.item.desc : page.source.desc;
+  // 使いみちが法律で決まっている財源（消費税）は、その決まりも言い、法律へのリンクを出典の行に付ける
+  const rule = page.kind === 'src' ? page.source.rule : undefined;
+  const law = budget.sources?.filter(s => s.id === rule?.src) ?? [];
+  const desc = page.kind === 'use' ? splitLead(page.use.desc).lead : page.kind === 'item' ? page.item.desc : page.source.desc + (rule?.text ?? '');
   const words = shareWords({
     ...(unit === 'cho' ? {} : { amount: `金額は${amountWords(item.words)}` }),
     ...(page.kind === 'item' && choOf(page.use) > 0 ? { inUse: `${page.use.name}の中の${sharePct(item.cho / choOf(page.use))}` } : {}),
@@ -104,6 +107,12 @@ export function ItemHead({ page, lines }: { page: Exclude<FlowPage, { kind: 'who
         <Units />
         <Caption lines={lines}>
           <Cite text={fy.srcDrill} />
+          {law.length > 0 && (
+            <>
+              <Ja text="　使いみちの決まり：" />
+              <DocList sources={law} />
+            </>
+          )}
         </Caption>
       </div>
     </div>

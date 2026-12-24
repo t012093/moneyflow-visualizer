@@ -187,6 +187,10 @@ describe('前年度の当初予算からの増減（実際の予算のファイ�
       for (const [id, previous, current, change, rate] of published) assert.deepEqual([id, item(id).previous, item(id).current, item(id).change, item(id).rate], [id, previous, current, change, rate]);
       // 1億円に満たない率は 0 と書かない
       assert.deepEqual([item('f-gsdf').change, item('f-gsdf').rate], ['−8億円', '0.1%未満']);
+      // 使いみちが法律で決まっている財源：決まりの文は説明に続け、その法律を出典に挙げる
+      const vat = call('get_budget_item', { id: 'consumption' }, d);
+      assert.match(vat.desc, /国の分は、地方交付税にまわすお金のほかは、年金・医療・介護と、子ども・子育て（少子化対策）に使うと、法律で決まっています。$/);
+      assert.ok(vat.sources.some((x: { name: string; url: string }) => x.name.startsWith('「消費税法」') && x.url === 'https://laws.e-gov.go.jp/law/363AC0000000108'));
       // 全体と一覧の行
       const whole = call('show_flow', {}, d);
       assert.equal(whole.total.changeFromPreviousYear.change, '+7兆1,114億円');
