@@ -13,19 +13,21 @@ const Bend = ({ vb, h, of, on }: { vb: number; h: number; of: readonly Stroke[];
  * 1つの行と、その分の線の分かれ道。children（文字）の下に、曲がりの高さだけ場所を空ける。
  * lead があるとき（幹の中の、線1本に満たないもの）は、行の上の端までが実線、そこから点線になる。
  */
-export function BranchRow({ vb, h, bend, lead, on, className = '', style, children }: {
+export function BranchRow({ vb, h, bend, lead, on, up = 0, className = '', style, children }: {
   vb: number;
   h: number;
   bend: readonly Stroke[];
   lead?: readonly Stroke[];
   on?: boolean;
+  /** 文字を、曲がりの高さに重ねる分（曲がりの内側があいているとき） */
+  up?: number;
   className?: string;
   style?: CSSProperties;
   children: ReactNode;
 }) {
   const art = h > 0 && <Bend vb={vb} h={h} of={bend} on={on} />;
   return (
-    <div className={`fl-row ${className}`} style={{ ...style, '--h': `${h}px` } as CSSProperties}>
+    <div className={`fl-row ${className}`} style={{ ...style, '--h': `${h}px`, '--up': `${up}px` } as CSSProperties}>
       {lead?.length ? (
         <>
           <svg className="fl-lead" aria-hidden="true" viewBox={`0 0 ${vb} 1`} preserveAspectRatio="none">

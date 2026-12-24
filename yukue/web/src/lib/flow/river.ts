@@ -37,7 +37,8 @@ export interface RiverLayout {
   cy: number;
   /** 線1本の金額（億円） */
   unit: number;
-  /** 線の太さ（1440 のとき） */
+  /** 線の間と太さ（1440 のとき） */
+  s: number;
   sw: number;
   up: RiverStream[];
   down: RiverStream[];
@@ -286,13 +287,32 @@ export function riverWide(src: readonly FlowItem[], use: readonly FlowItem[], o:
       return { item: c.item, n: c.n, dash: c.dash, x: box.x, w: box.w, strokes: strokes(ds, shades(c.n, seed), c.dash), edge: [sh?.L ?? [], sh?.R ?? []] };
     };
     return {
-      h: best.h, cy, unit, sw: s * THICK, labels: fit.labels, fold: fit.fold, y0, labelW: top.labelW, cols, numPx: fit.numPx,
+      h: best.h, cy, unit, s, sw: s * THICK, labels: fit.labels, fold: fit.fold, y0, labelW: top.labelW, cols, numPx: fit.numPx,
       up: S.map((c, i) => make(c, upGot.shapes[i], i + 1, { x: top.x[i] ?? 0, w: w1(c, s) }, true)),
       down: U.map((c, i) => make(c, best.got.shapes[i], i + 11, { x: colX[i] ?? 0, w: w1(c, s) }, false)),
     };
   }
   return null;
 }
+
+/** 同じ川は1度だけ計算する（川と、その下の内訳が同じ形を使う。画面を行き来しても計算しなおさない） */
+const kept = new Map<string, RiverLayout | null>();
+export function riverOf(src: readonly FlowItem[], use: readonly FlowItem[], o: RiverOptions): RiverLayout | null {
+  const say = (i: FlowItem): string => {
+    const a = o.amount(i);
+    return [i.id, i.name, i.oku, a.num, a.unit].join(':');
+  };
+  const key = [o.width, o.total, o.asideH, src.map(say).join(), use.map(say).join()].join('|'), hit = kept.get(key);
+  if (hit !== undefined) return hit;
+  const l = riverWide(src, use, o);
+  if (kept.size > 20) kept.clear();
+  kept.set(key, l);
+  return l;
+}
+
+/** 計算する幅のきざみ（いつもせまいほうに合わせる）。幅が1px変わるたびに、線を計算しなおさない */
+const STEPS = [1440, 1360, 1240, 1130, 1024];
+export const stepOf = (w: number): number => STEPS.find(s => s <= w) ?? 1024;
 
 /** 楕円を、短い曲線をつないで描く（長くて平らな曲線のままだと、描く区画の境目で線がずれて見えることがある） */
 export function oval(cx: number, cy: number, rx: number, ry: number, n = 56): string {

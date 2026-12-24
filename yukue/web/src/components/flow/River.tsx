@@ -3,7 +3,7 @@ import type { CSSProperties, ReactNode } from 'react';
 import { okuParts } from '../../lib/format.ts';
 import { shortAmount } from '../../lib/flow/lines.ts';
 import type { AmountOf, FlowItem } from '../../lib/flow/lines.ts';
-import { ASIDE, oval, POOL, RINGS, riverWide, W } from '../../lib/flow/river.ts';
+import { ASIDE, oval, POOL, RINGS, riverOf, stepOf, W } from '../../lib/flow/river.ts';
 import type { RiverLayout } from '../../lib/flow/river.ts';
 import { partsNarrow, POOL_N, riverNarrow, WN } from '../../lib/flow/riverNarrow.ts';
 import type { NarrowLayout } from '../../lib/flow/riverNarrow.ts';
@@ -46,17 +46,14 @@ export interface RiverProps {
 }
 
 const pc = (v: number): string => `${Math.round((v / W) * 1e4) / 100}%`;
-/** 計算する幅のきざみ（いつもせまいほうに合わせる）。幅が1px変わるたびに、線を計算しなおさない */
-const STEPS = [1440, 1360, 1240, 1130, 1024];
 const narrowStep = (w: number): number => Math.max(300, Math.floor(w / 30) * 30);
-const defaultAmount: AmountOf = i => okuParts(i.oku);
-const stepOf = (w: number): number => STEPS.find(s => s <= w) ?? 1024;
+export const defaultAmount: AmountOf = i => okuParts(i.oku);
 
 /** 国の予算の川。出どころの束が池に集まり、使いみちの束に分かれる */
 export function River(props: RiverProps) {
   const { sources, uses, total, asideH, amount = defaultAmount } = props;
   const [ref, width] = useColumn<HTMLDivElement>(), big = width >= 1024, step = big ? stepOf(width) : width >= 600 ? 600 : narrowStep(width);
-  const wide = useMemo(() => (big ? riverWide(sources, uses, { width: step, total, asideH, amount }) : null), [sources, uses, total, asideH, amount, step, big]);
+  const wide = useMemo(() => (big ? riverOf(sources, uses, { width: step, total, asideH, amount }) : null), [sources, uses, total, asideH, amount, step, big]);
   const slim = useMemo(() => (wide ? null : riverNarrow(sources, uses, { width: step, total, amount })), [sources, uses, total, amount, step, wide]);
   return (
     <div ref={ref} className="fl fl-river">
