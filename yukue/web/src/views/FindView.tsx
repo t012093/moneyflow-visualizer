@@ -1,100 +1,38 @@
 /**
- * 制度をさがす：設定に合う制度（制度のデータの条件で判定）、すべての制度、Jグランツで受付中の補助金。
- * 前の2つは人が整えた制度（programs/curated.json）、3つめは Jグランツの公開APIから集めたもの。
- * 合う制度は、段階 → 締切の近い順（受付が終わったもの・締切を過ぎたものは、その段階の後ろ） → データの順に並べる（lib/find.ts）。
+ * 制度をさがす：あなたに合う制度（設定と、制度の条件をくらべたもの）、すべての制度、Jグランツで受付中の補助金。
+ * 帯で答え（いま申請できそうな制度の数）を言い、その下に、することで分けた一覧を並べる。「設定を変える」で、設定の欄が帯のすぐ下に開く。
+ * はじめの2つは人が整えた制度（programs/curated.json。components/ProgramLists.tsx）、3つめは Jグランツの公開APIから集めたもの
+ * （components/GrantList.tsx）。どの組に入るか・どの順に並ぶか・帯の答えは lib/find.ts が決める。
  */
-import { Fragment, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { Chip, Seg } from '../components/Bits.tsx';
-import { FileNote, fileUnsure, LoadFailed } from '../components/FileNote.tsx';
-import { AskLinks, CheckLegend, CutChip, CutPast, LevelFilter, OfficialLink, PresetButtons, ProgramCard } from '../components/FindBits.tsx';
-import { Ic } from '../components/Icons.tsx';
-import { NoResults, NotHereLine } from '../components/States.tsx';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { Either } from '../components/FindBits.tsx';
+import { FileNote, fileUnsure } from '../components/FileNote.tsx';
+import { FindSettings, SETTINGS_ID } from '../components/FindSettings.tsx';
+import { GrantList, GrantSearch, useGrants, type Grants } from '../components/GrantList.tsx';
+import { Band, Ja, jumpTo, Local, Num, P } from '../components/Kit.tsx';
+import { AllList, AudPick, FitList } from '../components/ProgramLists.tsx';
+import { focusSetting } from '../components/ProfileForm.tsx';
+import { NotHereLine } from '../components/States.tsx';
 import { SaveNote } from '../components/Unsaved.tsx';
-import { DeadlineButton } from '../components/WatchBits.tsx';
-import { AUD, LV, PAGE_SIZE, type AudId } from '../content.ts';
-import { dataName } from '../lib/about.ts';
-import { grantProgram } from '../lib/callProgram.ts';
-import { collectedText, untilLabel } from '../lib/dates.ts';
-import { askFields, levelCounts, orderMatches, programsFor } from '../lib/find.ts';
-import { fmtYen } from '../lib/format.ts';
-import { useMediaQuery } from '../lib/hooks.ts';
-import { areaLabel, filterJGrants, isListedGrant, jgrantAreas, jgrantProcedureCount, jgrantStatus } from '../lib/jgrants.ts';
-import { matchPrograms, type ProgramMatch } from '../lib/match.ts';
-import { profileSummary } from '../lib/profile.ts';
-import { jgrantsState } from '../lib/jgrantsFile.ts';
-import { jgrantKey } from '../lib/watch.ts';
-import { BOOT_WAIT, LongWaitNote } from '../components/LongWait.tsx';
-import { DATA_FILES, fileStatus } from '../data/load.ts';
+import { AUD } from '../content.ts';
+import { fitAnswer, groupPrograms, programsFor, type FitAnswer } from '../lib/find.ts';
+import { isListedGrant } from '../lib/jgrants.ts';
+import { matchPrograms } from '../lib/match.ts';
+import type { PresetId, ProfileField } from '../lib/profile.ts';
+import { settingWords } from '../lib/settings.ts';
 import { useApp, useUi } from '../state/context.ts';
-import { argText, routeHref, textArg } from '../state/route.ts';
-import { findModeOf, type FindMode, type UiState } from '../state/store.ts';
+import { argText, routeHref } from '../state/route.ts';
+import { findModeOf, type FindMode } from '../state/store.ts';
 import { findTarget } from '../state/target.ts';
-import type { JGrant, Program } from '../types.ts';
+import type { JGrant } from '../types.ts';
 import '../styles/find.css';
 
-const AUD_IDS = Object.keys(AUD) as AudId[];
-/** 設定の要約（lib/profile.ts の profileSummary）の、項目のあいだの区切り */
-const PF_SEP = ' ・ ';
-
-/** 一覧の上に1回だけ出す、めやすであることの1行 */
-const MATCH_NOTE = 'くらべた結果は、公式の条件を設定で分かる範囲に簡単にした、めやすです。対象かどうかは、担当の窓口が決めます。';
-const ALL_NOTE = '金額と条件は、公式ページで確かめた日の内容です。申請の前に、公式ページで最新の条件を確かめてください。';
-
-/** たたむのは、狭い画面（760px 未満。find.css の、指で押す画面の形と同じ境目）だけ */
-const WIDE = '(min-width:760px)';
+/** 帯の「設定を変える」のボタン（設定の欄をとじたあと・例を使ったあとに、フォーカスを置く所） */
+const settingsButton = (): HTMLElement | null => document.querySelector<HTMLElement>('[data-open="settings"]');
 
 /**
- * 1行にたたむ案内の、開いているか。狭い画面でははじめはたたみ、広い画面でははじめから開いておく（押せば閉じる。
- * 押したあとは、その形のまま）。設定の案内（Invite）と、狭い画面の、めやすの1行と印の見かた（MatchNote）
- */
-function useFold(): [boolean, () => void] {
-  const wide = useMediaQuery(WIDE);
-  const [chosen, setChosen] = useState<boolean | null>(null);
-  const open = chosen ?? wide;
-  return [open, () => setChosen(!open)];
-}
-
-/**
- * 設定があるときの、めやすであることの1行と、理由の印の見かた。狭い画面では、最初の画面に制度のカードが見えるように、
- * 何を開くかを言う1行にたたむ（設定の案内と同じ形。押すと開く）。広い画面では、たたまずにそのまま出す
- * （開け閉めのボタンを置くと、同じ印の付いた、めやすの1行とまぎれるので）
- */
-function MatchNote() {
-  const wide = useMediaQuery(WIDE);
-  const [open, toggle] = useFold();
-  const id = useId();
-  const note = (
-    <>
-      <p className="fd-note">
-        <Ic name="law" />
-        <span>{MATCH_NOTE}</span>
-      </p>
-      <CheckLegend />
-    </>
-  );
-  if (wide)
-    return (
-      <div className="fd-notef">
-        <div className="fd-notef-b">{note}</div>
-      </div>
-    );
-  return (
-    <div className="fd-notef">
-      <button className="fd-notef-t" type="button" aria-expanded={open} aria-controls={id} onClick={toggle}>
-        <Ic name="law" />
-        <span>判定のめやすと、印の見かた</span>
-        <Ic name="chev" />
-      </button>
-      <div className="fd-notef-b" id={id} hidden={!open}>
-        {note}
-      </div>
-    </div>
-  );
-}
-
-/**
- * 横に送る行（表示の切りかえ・立場の札）の、押してある札が、行の端で切れていたら、行の中だけを送って見せる
- * （アドレスや読み込み直しで、その札を押した状態で来たとき。ページは動かさない。なめらかに動かさない）
+ * 横に送る列（帯のメニュー・立場の札）の、押してあるものが、列の端で切れていたら、列の中だけを送って見せる
+ * （アドレスや読み込み直しで、それを押した状態で来たとき。ページは動かさない。なめらかに動かさない）
  */
 function keepPressedInRow(row: HTMLElement): void {
   const on = row.querySelector<HTMLElement>('[aria-pressed="true"]');
@@ -105,447 +43,72 @@ function keepPressedInRow(row: HTMLElement): void {
   if (by) row.scrollTo({ left: row.scrollLeft + by, behavior: 'instant' });
 }
 
-function Cards({ list, today }: { list: readonly ProgramMatch[]; today: string }) {
-  return (
-    <div className="progs">
-      {list.map(x => (
-        <ProgramCard key={x.p.id} p={x.p} m={x.m} today={today} />
-      ))}
-    </div>
-  );
-}
-
-/**
- * アドレスの補助金（#find/補助金）を見せるために、ストアが一覧を深くした分（store の jgrantPatch が、その補助金まで jgLimit をふやす）。
- * その補助金は一覧の上の「この補助金」に出すので、一覧はいつもどおり上から並べる（何百枚も並べて、そこまで動かさない）。
- * 「もっと見る」で足した分だけ深くする。絞り込みを変えて浅くなったら（setJgQuery・setJgArea）、ストアの数のまま。
- * ほかの画面へ行って戻っても、同じ「指した」あいだは覚えておく
- */
-let deepened: { n: number; at: number } | null = null;
-function jgLimitOf(st: UiState): number {
-  const r = st.reveal?.kind === 'jg' ? st.reveal : null;
-  if (r && deepened?.n !== r.n) deepened = { n: r.n, at: st.jgLimit };
-  if (deepened && (!r || r.n !== deepened.n || st.jgLimit < deepened.at)) deepened = null;
-  return deepened ? PAGE_SIZE + st.jgLimit - deepened.at : st.jgLimit;
-}
-
-/** Jグランツの案内のページ（出典） */
-const JG_SOURCE = { name: 'Jグランツ（補助金の電子申請システム）', url: 'https://www.jgrants-portal.go.jp/' };
-
-/** あなたに合う制度：段階ごとの数（絞りこみ）、答えると分かること、カード。対象外の見込みは、たたむ */
-function MatchList({ matches, today }: { matches: readonly ProgramMatch[]; today: string }) {
-  const { store } = useApp();
-  const st = useUi();
-  // 段階の絞りこみは、ストアに置く（state.findLevel）。ほかの画面へ行って戻っても（戻るボタンでも）、このタブを開いているあいだは覚えておき、
-  // チャットの答えのボタンで開いたときは、すべてにもどす（store の showPrograms）
-  const lv = st.findLevel;
-  const ordered = useMemo(() => orderMatches(matches, today), [matches, today]);
-  const counts = useMemo(() => levelCounts(matches), [matches]);
-  const asks = useMemo(() => askFields(matches, st.pf.kind), [matches, st.pf.kind]);
-  // 絞った段階が、設定を変えて 0 件になったら、すべてにもどす
-  const level = lv && counts[lv] ? lv : '';
-  const shown = level ? ordered.filter(x => x.m.lv === level) : ordered.filter(x => x.m.lv !== 'no');
-  const no = level ? [] : ordered.filter(x => x.m.lv === 'no');
-
-  return (
-    <>
-      <LevelFilter counts={counts} value={level} onChange={store.setFindLevel} />
-      <p className="sr" role="status">
-        {level ? `${LV[level].n}の制度、${shown.length}件` : `合いそうな制度 ${shown.length}件、対象外の見込み ${no.length}件`}
-      </p>
-      <AskLinks asks={asks} />
-      <MatchNote />
-      {shown.length ? (
-        <Cards list={shown} today={today} />
-      ) : (
-        <div className="fd-empty">
-          <p>いまの設定で合いそうな制度は、この一覧にはありません。</p>
-          <a className="btn btn-ghost" href="#me">
-            設定を見直す
-          </a>
-        </div>
-      )}
-      {no.length > 0 && (
-        <details className="more">
-          <summary>{`対象外の見込みの制度（${no.length}件）`}</summary>
-          <Cards list={no} today={today} />
-        </details>
-      )}
-    </>
-  );
-}
-
-/**
- * Jグランツの補助金のカード。prog は同じ公募の、人が確かめた制度（lib/callProgram.ts の grantProgram。無ければ null）。
- * あれば、受付の状態は制度のカードと同じ決まりとことば（締切より前の手順の期限：まだならその札、過ぎたら「依頼済みの人だけ」と
- * 締め切られたことの文。lib/jgrants.ts の jgrantStatus と、制度のカードの CutChip・CutPast）で言い、その制度のカードへのリンクを添える。
- * anchor が false なら、アドレスで指す id（jg-ID）を付けない（同じ補助金を「この補助金」に出しているとき、一覧の側のカード）。
- * here は「この補助金」のカード：印を付け、App.tsx が見せたとき（しばらく付ける枠 w-hi。「戻る」「進む」で前の位置へ戻したときは
- * 付かない）に、このカードへフォーカスを移す（スクロールは動かさない）
- */
-function JGrantCard({ g, today, prog, anchor = true, here = false }: { g: JGrant; today: string; prog: Program | null; anchor?: boolean; here?: boolean }) {
-  const status = jgrantStatus(g, today, prog);
-  const amount = fmtYen(g.maxAmount);
-  const until = untilLabel(g.end, today);
-  const area = areaLabel(g.area);
-  // 読み上げで、どの補助金のカード・ボタン・リンクかが分かるように、補助金の名前を添える（制度のカードと同じ）
-  const uid = useId();
-  const nameId = `${uid}-n`;
-  const ref = useRef<HTMLElement>(null);
-  useEffect(() => {
-    const el = ref.current;
-    if (!here || !el) return;
-    const mo = new MutationObserver(() => {
-      if (el.classList.contains('w-hi') && !el.contains(document.activeElement)) el.focus({ preventScroll: true });
-    });
-    mo.observe(el, { attributes: true, attributeFilter: ['class'] });
-    return () => mo.disconnect();
-  }, [here]);
-  const cls = ['panel', 'prog', 'fd-jg', status.cls === 'held' ? 'held' : '', here ? 'here' : ''].filter(Boolean).join(' ');
-  return (
-    <article className={cls} id={anchor ? `jg-${g.id}` : undefined} ref={ref} tabIndex={-1} aria-labelledby={nameId}>
-      <div className="prog-top">
-        <span className="prog-kind wrap">補助金{area ? ` ・ ${area}` : ''}</span>
-        <span className={`st ${status.cls}`}>{status.text}</span>
-      </div>
-      {prog && (
-        <div className="fd-jg-prog">
-          <CutChip p={prog} today={today} />
-          <CutPast p={prog} today={today} />
-          <a className="lnk" href={routeHref('find', textArg(prog.id))} aria-describedby={nameId}>
-            制度のくわしい内容を見る
-          </a>
-        </div>
-      )}
-      <h2 className="prog-name" id={nameId}>
-        {g.title}
-      </h2>
-      <p className="prog-amt">
-        {amount ? `上限 ${amount}` : '上限額の記載なし'}
-        <small>補助率や対象の経費は、Jグランツで確認</small>
-      </p>
-      <dl className="prog-dl">
-        <div>
-          <dt>地域</dt>
-          <dd>{areaLabel(g.area, 8) || '記載なし'}</dd>
-        </div>
-        <div>
-          <dt>締切</dt>
-          <dd>{until ?? '記載なし'}</dd>
-        </div>
-        {g.employees && (
-          <div>
-            <dt>規模</dt>
-            <dd>{g.employees}</dd>
-          </div>
-        )}
-      </dl>
-      <div className="prog-act">
-        {g.end && g.end >= today && <DeadlineButton dkey={jgrantKey(g.id)} name={nameId} />}
-        <OfficialLink link={{ name: 'Jグランツ', url: g.url }} name={nameId} />
-      </div>
-    </article>
-  );
-}
-
-function JGrantList() {
-  const { store, model } = useApp();
-  const st = useUi();
-  const today = st.today;
-  // 一覧は、起動のあとに届いたり、読み直したりすると、ここに入る（App.tsx が model を作り直す）
-  const file = model.data.jgrants;
-  const areas = useMemo(() => jgrantAreas(file.items), [file.items]);
-  // 同じ公募の、人が確かめた制度（lib/callProgram.ts の grantProgram）。カードの札と文を、制度のカードと同じにする。
-  // 並べて数えるものは、ホーム・さがす・このサイトについて・AIのサーバーと同じ（lib/jgrants.ts の isListedGrant。手順の期限を過ぎたものも、
-  // Jグランツでは受付中なので並べて数え、札が「依頼済みの人だけ」と言う）
-  const progOf = useMemo(() => (g: JGrant): Program | null => grantProgram(g, model), [model]);
-  const open = useMemo(() => filterJGrants(file.items, { query: '', area: '' }, today), [file.items, today]);
-  const list = useMemo(() => filterJGrants(file.items, { query: st.jgQuery, area: st.jgArea }, today), [file.items, st.jgQuery, st.jgArea, today]);
-  const shown = list.slice(0, jgLimitOf(st));
-  // アドレスが指している補助金（#find/補助金。一覧に並ぶもの）。一覧の上の「この補助金」に、それだけを出す
-  const argId = st.arg ? argText(st.arg) : '';
-  const pointed = argId ? (file.items.find(g => g.id === argId && isListedGrant(g, today)) ?? null) : null;
-  // Jグランツに受付中として載っている、採択のあとの手続き・練習用の窓口（締切を過ぎていないもの）。一覧には並べず、除いたことを数で言う
-  const procedures = useMemo(() => jgrantProcedureCount(file.items, today), [file.items, today]);
-  // 集めた日時と、その古さ（どの画面でも同じ形：lib/dates.ts の collectedText）
-  const asOf = collectedText(file.generatedAt, today);
-  const state = jgrantsState(file, fileStatus(model.data, 'jgrants'), open.length);
-
-  if (state.kind === 'missing' || state.kind === 'waiting') {
-    // まだ届いていない・読めなかった、を同じ箱の中で言いかえる（「もう一度読み込む」を押すと、フォーカスは箱に残る）。
-    // 読めなかったときは、どの画面とも同じ形（components/FileNote.tsx の LoadFailed）。置かれていない（404・ページが返った）ときも同じ。
-    // 画面には、ファイルの名前も応答の番号も出さない（「このサイトについて」と同じ、ふつうの名前：lib/about.ts の dataName）
-    const name = dataName(DATA_FILES.jgrants);
-    return (
-      <LoadFailed
-        what="Jグランツの補助金"
-        size="section"
-        className="fd-jg-state"
-        note="受付中の補助金は、Jグランツで直接さがせます。"
-        onRetry={() => store.retryFile('jgrants')}
-        waiting={
-          state.kind === 'waiting' ? (
-            <>
-              <p>{`${name}の一覧を読み込んでいます…`}</p>
-              <LongWaitNote text={BOOT_WAIT} />
-            </>
-          ) : null
-        }
-      >
-        <OfficialLink link={JG_SOURCE} />
-      </LoadFailed>
-    );
-  }
-  if (state.kind !== 'ok') {
-    return (
-      <div className="fd-jg-none">
-        <p className="empty">
-          {state.kind === 'empty'
-            ? `Jグランツから集めた補助金は、0件でした。${asOf ? `集めた日時は${asOf}です。` : ''}`
-            : `Jグランツから集めた補助金${state.total.toLocaleString('ja-JP')}件のうち、いま受付中のものはありません。${asOf ? `集めた日時は${asOf}です。` : ''}`}
-        </p>
-        <OfficialLink link={JG_SOURCE} />
-      </div>
-    );
-  }
-  return (
-    <>
-      {pointed && (
-        // ほかの画面・検索から、この補助金を指して来たとき（ウォッチの「この案件」と同じ形）。一覧は、この下に、いつもどおり上から
-        <section className="w-sec fd-jg-here" aria-labelledby="fd-jg-here-h">
-          <h2 className="sec-h w-h" id="fd-jg-here-h">
-            <Ic name="eye" />
-            この補助金
-          </h2>
-          <div className="progs">
-            <JGrantCard g={pointed} today={today} prog={progOf(pointed)} here />
-          </div>
-        </section>
-      )}
-      <div className="ctrl">
-        <div className="kw">
-          <label className="sr" htmlFor="jgQ">
-            キーワードでさがす
-          </label>
-          <input
-            className="inp"
-            id="jgQ"
-            type="search"
-            placeholder="キーワードでさがす（補助金の名前・地域）"
-            autoComplete="off"
-            value={st.jgQuery}
-            onChange={e => store.setJgQuery(e.target.value)}
-          />
-        </div>
-        <div className="ctrl-g">
-          <label className="ctrl-l" htmlFor="jgArea">
-            地域
-          </label>
-          <select className="sel" id="jgArea" value={st.jgArea} onChange={e => store.setJgArea(e.target.value)}>
-            <option value="">すべての地域</option>
-            {areas.map(a => (
-              <option key={a} value={a}>
-                {a}
-              </option>
-            ))}
-          </select>
-        </div>
-        <span className="ctrl-l" role="status">
-          {list.length.toLocaleString('ja-JP')}件
-        </span>
-      </div>
-      <p className="cap find-note">
-        {`デジタル庁の補助金の申請システム「Jグランツ」から集めた、受付中の補助金です${asOf ? `（${asOf} 時点）` : ''}。申請の前に、Jグランツで最新の条件を確認してください。`}
-      </p>
-      {procedures > 0 && (
-        // AIのサーバーの答え（server/src/tools.ts）と同じことば。数を先に、文はたたむ
-        <details className="more fd-jg-proc">
-          <summary>{`除いたもの：採択のあとの手続き・練習用の窓口 ${procedures.toLocaleString('ja-JP')}件`}</summary>
-          <p className="cap">{`Jグランツには、このほかに、採択されたあとの手続き（交付申請・実績報告など）や練習用の窓口が${procedures.toLocaleString('ja-JP')}件載っています。新しい申請の受付ではないので、除いています。`}</p>
-        </details>
-      )}
-      {shown.length ? (
-        <div className="progs">
-          {shown.map(g => (
-            <JGrantCard key={g.id} g={g} today={today} prog={progOf(g)} anchor={g !== pointed} />
-          ))}
-        </div>
-      ) : (
-        <NoResults
-          conds={[st.jgQuery.trim(), st.jgArea]}
-          typed={st.jgQuery.trim()}
-          what="受付中の補助金"
-          onClear={() => {
-            // はずすと、この知らせ（とボタン）は消えるので、フォーカスは、ことばの欄へ
-            document.getElementById('jgQ')?.focus();
-            store.setJgQuery('');
-            store.setJgArea('');
-          }}
-        />
-      )}
-      {list.length > shown.length && (
-        <div className="feed-more more">
-          <button className="btn btn-ghost" type="button" onClick={store.moreJGrants}>
-            もっと見る
-          </button>
-          <span className="cap">
-            {list.length.toLocaleString('ja-JP')}件のうち、{shown.length.toLocaleString('ja-JP')}件を表示しています
-          </span>
-        </div>
-      )}
-    </>
-  );
-}
-
-/**
- * 設定がまだの人への案内。狭い画面では、最初の画面に制度のカードが見えるように、1行にたたむ（押すと開く：説明と、設定を入れる・例でためす）。
- * 広い画面では、はじめから開いておく（useFold）。
- * 例でためすを押すと、この案内は消えて設定の行になるので、フォーカスはその行の「変更する」へ移す（ページの本体に落とさない）
- */
-function Invite() {
-  const [open, toggle] = useFold();
-  const id = useId();
-  const used = (): void => {
-    requestAnimationFrame(() => document.querySelector<HTMLElement>('#v-find .pf-bar .lnk')?.focus());
-  };
-  return (
-    <div className="pf-invite fd-invite">
-      <button className="fd-invite-t" type="button" aria-expanded={open} aria-controls={id} onClick={toggle}>
-        <Ic name="user" />
-        <b>設定を入れると、合う制度が分かります</b>
-        <Ic name="chev" />
-      </button>
-      <div className="fd-invite-b" id={id} hidden={!open}>
-        <p>入力は任意で、このブラウザーの中にだけ保存します。</p>
-        <div className="pf-act">
-          <a className="btn btn-solid" href="#me">
-            自分の設定を入れる
-          </a>
-          <PresetButtons onUse={used} />
-        </div>
-      </div>
-    </div>
-  );
-}
-
-export function FindView() {
-  const { store, model } = useApp();
-  const st = useUi();
-  const pf = st.pf;
-  const has = !!pf.kind;
-  const mode = findModeOf(st);
-  const today = st.today;
-  const matches = useMemo(() => matchPrograms(model.programs, pf), [model.programs, pf]);
-  const byId = useMemo(() => new Map(matches.map(x => [x.p.id, x.m])), [matches]);
-
-  // アドレスが1件を指している（#find/…）のに、制度にも、読めた補助金にも無いとき。受付中の補助金の一覧が、まだ届いていない・
-  // 読めなかったなら、そう上に出す（「すべての制度」だけを黙って出さない。読めなかったら、その一覧だけを読み直せる）。
-  // 届いたときに、読む人がもう何かしていて、その補助金を開かなかったら（store の pendingArg）、同じ所に、その補助金を開くボタンを出す。
-  // 同じ描画で入れかわるので、届いたときに読んでいる所は動かない（App.tsx の holdPlace）
-  const argId = st.arg ? argText(st.arg) : '';
-  const isProgram = !!argId && model.programs.some(p => p.id === argId);
-  const argGrant = argId && !isProgram ? model.data.jgrants.items.find(g => g.id === argId) : undefined;
-  const argWaits = !!argId && !isProgram && !argGrant && mode !== 'jgrants' && !!fileUnsure(model.data, 'jgrants');
-  const waitedFor = useRef<string | null>(null);
-  if (argWaits) waitedFor.current = argId;
-  else if (mode === 'jgrants' || waitedFor.current !== argId) waitedFor.current = null;
-  // 届いた補助金が、受付中として並ぶものでなければ（締切を過ぎた・手続き用）、開くボタンではなく「ここには無い」の1行（findTarget）
-  const landed = !argWaits && mode !== 'jgrants' && waitedFor.current === argId && argGrant && isListedGrant(argGrant, today) ? argGrant : undefined;
-  // アドレスが指している制度・補助金が、いまの一覧に無いとき（受付中の補助金のファイルが届いていない・読めなかったときは言い切らない）
-  const target = findTarget(model, st.view === 'find' ? st.arg : '', today);
-
-  // 表示の切りかえ・立場の行（狭い画面では横に送る行）。押してある札を、行の中で見える所へ（来たとき・切りかえたとき。書体が届いたあとも）
-  const ctrl = useRef<HTMLDivElement>(null);
+/** 押してあるものを、列の中で見える所へ（来たとき・切りかえたとき。書体が届いたあとも） */
+function usePressedInRows(...on: readonly unknown[]): void {
   useLayoutEffect(() => {
     let live = true;
     const fix = (): void => {
-      if (!live || !ctrl.current) return;
-      for (const row of ctrl.current.querySelectorAll<HTMLElement>(':scope > .seg, :scope > .chips')) keepPressedInRow(row);
+      if (live) for (const row of document.querySelectorAll<HTMLElement>('.fd-modes .k-local, .fd-aud')) keepPressedInRow(row);
     };
     fix();
     void document.fonts?.ready.then(fix);
     return () => {
       live = false;
     };
-  }, [mode, st.aud, has]);
+    // on の中身（いまの一覧・立場など）が変わったとき
+  }, on);
+}
 
-  // この画面の中でアドレスが変わった（「この補助金」のカードの「制度のくわしい内容を見る」、そのあとの「戻る」「進む」）とき、押したリンクが
-  // 一覧ごと消えて、フォーカスが行き場を失ったら（ページの本体に落ちた）：戻ってきたのなら、そこから行ったリンク（同じ画面にあれば）、
-  // 来たのなら、アドレスが指す1件（制度のカード・「この補助金」のカード）へ移す。スクロールは動かさない（位置は App.tsx が決める）。
-  // 画面が変わったときは App.tsx（useViewArrival）が決める。フォーカスがほかにあれば（打っている欄など）、動かさない
-  const lastArg = useRef(st.arg);
+/**
+ * この画面の中でアドレスが変わった（「制度のくわしい内容を見る」、そのあとの「戻る」「進む」）とき、押したリンクが一覧ごと消えて、
+ * フォーカスが行き場を失ったら（ページの本体に落ちた）：戻ってきたのなら、そこから行ったリンク（同じ画面にあれば）、来たのなら、
+ * アドレスが指す1件（制度の行・「この補助金」の行）へ移す。スクロールは動かさない（位置は App.tsx が決める）。
+ * 画面が変わったときは App.tsx（useViewArrival）が決める。フォーカスがほかにあれば（打っている欄など）、動かさない
+ */
+function useFocusOnArg(arg: string): void {
+  const last = useRef(arg);
   useEffect(() => {
-    const from = lastArg.current;
-    lastArg.current = st.arg;
-    if (from === st.arg) return;
+    const from = last.current;
+    last.current = arg;
+    if (from === arg) return;
     const at = document.activeElement;
     if (at && at !== document.body && at.isConnected && at.id !== 'main') return;
-    const view = document.getElementById('v-find');
-    if (!view) return;
-    const back = from ? view.querySelector<HTMLElement>(`a[href="${CSS.escape(routeHref('find', from))}"]`) : null;
-    const id = st.arg ? argText(st.arg) : '';
+    const back = from ? document.getElementById('main')?.querySelector<HTMLElement>(`a[href="${CSS.escape(routeHref('find', from))}"]`) : null;
+    const id = arg ? argText(arg) : '';
     const to = back ?? (id ? (document.getElementById(`prog-${id}`) ?? document.getElementById(`jg-${id}`)) : null);
     to?.focus({ preventScroll: true });
-  }, [st.arg]);
+  }, [arg]);
+}
 
-  const modes: (readonly [FindMode, string])[] = [
-    ...(has ? [['match', 'あなたに合う制度'] as const] : []),
-    ['all', 'すべての制度'],
-    ['jgrants', '受付中の補助金（Jグランツ）']
-  ];
+/**
+ * アドレスが補助金を指している（#find/…）のに、受付中の補助金の一覧が、まだ届いていない・読めなかったとき（waits）。
+ * 届いたときに、読む人がもう何かしていて、その補助金を開かなかったら（store の pendingArg）、開くボタンを出す（landed）。
+ * 届いた補助金が、受付中として並ぶものでなければ（締切を過ぎた・手続き用）、ボタンではなく「ここには無い」の1行（findTarget）
+ */
+function useAskedGrant(mode: FindMode): { waits: boolean; landed: JGrant | undefined } {
+  const { model } = useApp();
+  const st = useUi();
+  const id = st.arg ? argText(st.arg) : '';
+  const isProgram = !!id && model.programs.some(p => p.id === id);
+  const grant = id && !isProgram ? model.data.jgrants.items.find(g => g.id === id) : undefined;
+  const waits = !!id && !isProgram && !grant && mode !== 'jgrants' && !!fileUnsure(model.data, 'jgrants');
+  const waitedFor = useRef<string | null>(null);
+  if (waits) waitedFor.current = id;
+  else if (mode === 'jgrants' || waitedFor.current !== id) waitedFor.current = null;
+  const landed = !waits && mode !== 'jgrants' && waitedFor.current === id && grant && isListedGrant(grant, st.today) ? grant : undefined;
+  return { waits, landed };
+}
 
-  let body;
-  if (mode === 'jgrants') {
-    body = <JGrantList />;
-  } else if (!model.programs.length) {
-    body = <p className="empty">制度の一覧が、まだありません。</p>;
-  } else if (mode === 'match') {
-    body = <MatchList matches={matches} today={today} />;
-  } else {
-    // 並べ方は、合う制度の一覧の1つの段階のなかと同じ（締切の近い順から。チャットの答えも同じもの：lib/find.ts の programsFor）
-    const list = programsFor(model.programs, st.aud, today);
-    body = (
-      <>
-        {has ? (
-          <MatchNote />
-        ) : (
-          <p className="fd-note">
-            <Ic name="law" />
-            <span>{ALL_NOTE}</span>
-          </p>
-        )}
-        {list.length ? (
-          <div className="progs">
-            {list.map(p => (
-              <ProgramCard key={p.id} p={p} m={byId.get(p.id) ?? null} today={today} />
-            ))}
-          </div>
-        ) : (
-          <NoResults
-            conds={[st.aud !== 'all' ? AUD[st.aud] : '']}
-            what="制度"
-            onClear={() => {
-              // はずすと、この知らせ（とボタン）は消えるので、フォーカスは、立場の「すべて」へ
-              document.querySelector<HTMLElement>('#v-find .chips[aria-label="立場"] button')?.focus();
-              store.setAud('all');
-            }}
-          />
-        )}
-      </>
-    );
-  }
-
+/** 帯のすぐ下の知らせ：保存できていないこと・読み込んでいること・アドレスのものが無いこと。無ければ、場所も取らない */
+function Notes({ mode }: { mode: FindMode }) {
+  const { store, model } = useApp();
+  const st = useUi();
+  const { waits, landed } = useAskedGrant(mode);
   return (
-    <section className="view fd" id="v-find" data-view="find">
-      <header className="vh">
-        <p className="eyebrow">給付 ・ 補助金 ・ 助成金 ・ 減税</p>
-        <h1 className="vt">制度をさがす</h1>
-        <p className="lead">合いそうな制度をさがして、申請の準備まで進められます。</p>
-      </header>
-      {/* 「例でためす」の設定と「締切をウォッチ」が、このブラウザーに保存できていないときだけ出る */}
+    <div className="k-strip fd-strip">
       <SaveNote keys={['profile', 'watch']} />
-      {argWaits && <FileNote keys={['jgrants']} className="fd-arg" />}
-      <NotHereLine target={target} />
+      {waits && <FileNote keys={['jgrants']} className="fd-arg" />}
+      <NotHereLine target={findTarget(model, st.view === 'find' ? st.arg : '', st.today)} />
       {landed && (
         <p className="file-note fd-arg" role="status" data-state="ready">
           <span>{`開いたリンクの補助金：${landed.title}`}</span>
@@ -554,45 +117,160 @@ export function FindView() {
           </button>
         </p>
       )}
+    </div>
+  );
+}
 
-      {has ? (
-        <p className="pf-bar">
-          <span className="pf-sum">
-            <Ic name="user" />
-            <b>あなたの設定</b>
-            {/* 項目（「創業2年」など）の途中では折り返さない。折り返すのは、項目のあいだの「・」のあとだけ */}
-            <span className="fd-pf-items">
-              {profileSummary(pf)
-                .split(PF_SEP)
-                .map((x, i, all) => (
-                  <Fragment key={i}>
-                    {i > 0 && ' '}
-                    <span className="fd-pf-i">{i < all.length - 1 ? `${x} ・` : x}</span>
-                  </Fragment>
-                ))}
-            </span>
+/** 「例でためす」：設定がまだのときに、決まった例を入れて、合う制度を見てもらう。フォーカスは「設定を変える」へ */
+function TryExamples() {
+  const { store } = useApp();
+  const use = (id: PresetId): void => {
+    store.usePreset(id);
+    requestAnimationFrame(() => settingsButton()?.focus());
+  };
+  return (
+    <p className="k-sup is-s fd-try">
+      <span aria-hidden="true">
+        <Either long="例でためす" short="例：" />
+      </span>
+      {(
+        [
+          ['person', '子育て中の会社員'],
+          ['biz', '創業2年の個人事業主']
+        ] as const
+      ).map(([id, text]) => (
+        <button key={id} className="lnk" type="button" onClick={() => use(id)}>
+          <span className="sr">例でためす：</span>
+          {text}
+        </button>
+      ))}
+    </p>
+  );
+}
+
+/** いまの設定（答えた項目だけ。項目の途中では折らない） */
+const Facts = ({ words }: { words: readonly string[] }) => (
+  <p className="k-sup fd-facts">
+    <span className="sr">あなたの設定：</span>
+    {words.map(w => (
+      <b key={w}>{w}</b>
+    ))}
+  </p>
+);
+
+const answerOf = (a: FitAnswer): ReactNode => (a.n === undefined ? a.text : <>{a.text}<Num n={a.n} after="件。" /></>);
+
+/** 受付中の補助金の答え。数が分からないあいだ・無いときは、数を出さない */
+function grantsAnswer({ state, open }: Grants): ReactNode {
+  if (state.kind === 'waiting') return '受付中の補助金を、読み込んでいます…';
+  if (state.kind === 'missing') return '受付中の補助金は、いま表示できません。';
+  if (state.kind !== 'ok') return '受付中の補助金は、いまはありません。';
+  return <>受付中の補助金は、<Num n={open.length} after="件。" /></>;
+}
+
+export function FindView() {
+  const { store, model } = useApp();
+  const st = useUi();
+  const { pf, today } = st;
+  const has = !!pf.kind;
+  const mode = findModeOf(st);
+  const grants = useGrants();
+  const matches = useMemo(() => matchPrograms(model.programs, pf), [model.programs, pf]);
+  const byId = useMemo(() => new Map(matches.map(x => [x.p.id, x.m])), [matches]);
+  const groups = useMemo(() => groupPrograms(matches, today), [matches, today]);
+  const total = model.programs.length;
+
+  // 設定の欄。開いたら見出しへ（1つの項目を答えるために開いたら、その項目へ）、とじたら帯のボタンへ、フォーカスを移す
+  const [edit, setEdit] = useState<{ field: ProfileField | null } | null>(null);
+  useEffect(() => {
+    if (!edit) return;
+    if (!edit.field || !focusSetting(edit.field)) jumpTo(SETTINGS_ID);
+  }, [edit]);
+  const close = (): void => {
+    setEdit(null);
+    const b = settingsButton();
+    b?.focus({ preventScroll: true });
+    b?.scrollIntoView({ block: 'nearest' });
+  };
+  const onSetting = (field: ProfileField): void => setEdit({ field });
+
+  usePressedInRows(mode, st.aud, has);
+  useFocusOnArg(st.arg);
+
+  const go = (m: FindMode) => ({ on: mode === m, go: () => store.setFindMode(m) });
+  const local = (
+    <Local
+      className="fd-modes"
+      label="表示する制度"
+      items={[
+        ...(has ? [{ label: 'あなたに合う制度', short: '合う制度', ...go('match') }] : []),
+        { label: 'すべての制度', ...go('all') },
+        { label: '受付中の補助金', ...go('jgrants') }
+      ]}
+    />
+  );
+
+  const answer = fitAnswer(groups);
+  const allCount: ReactNode = total ? <>載せている制度は、<Num n={total} after="件。" /></> : '制度の一覧が、まだありません。';
+  /** 操作で変わった数を、読み上げる（一覧ごと入れかわるので、帯の答えを1つの文で） */
+  const said =
+    mode === 'match'
+      ? `${answer.text}${answer.n === undefined ? '' : `${answer.n}件。`}`
+      : mode === 'all' && st.aud !== 'all'
+        ? `${AUD[st.aud]}の制度は、${programsFor(model.programs, st.aud, today).length}件。`
+        : '';
+
+  let support: ReactNode = null;
+  if (mode === 'match')
+    support = (
+      <>
+        <Facts words={settingWords(pf)} />
+        <p className="k-sup is-s">
+          <span className="k-long">
+            <Ja text={`この設定で、${total}の制度とくらべました。`} />
           </span>
-          <a className="lnk" href="#me">
-            変更する
-          </a>
+          {answer.rest && <Either long={answer.rest} short={answer.restShort ?? answer.rest} />}
         </p>
-      ) : (
-        <Invite />
-      )}
+      </>
+    );
+  else if (mode === 'all' && has)
+    support = answer.n !== undefined && <P className="k-sup">{`いまの設定で、${answer.text.replace(/^いま/, '')}${answer.n}件です。`}</P>;
+  else if (mode === 'all' && total)
+    support = (
+      <>
+        <P className="k-sup">設定を入れると、合う制度が分かります。</P>
+        <P className="k-sup is-s fd-wide">入力は任意で、このブラウザーの中にだけ保存します。</P>
+        <TryExamples />
+      </>
+    );
 
-      <div className="ctrl" ref={ctrl}>
-        <Seg value={mode} options={modes} onChange={store.setFindMode} label="表示する制度" wrap />
-        {mode === 'all' && (
-          <div className="chips" role="group" aria-label="立場">
-            {AUD_IDS.map(k => (
-              <Chip key={k} pressed={st.aud === k} onClick={() => store.setAud(k)}>
-                {AUD[k]}
-              </Chip>
-            ))}
-          </div>
-        )}
-      </div>
-      {body}
+  return (
+    <section className="view" id="v-find" data-view="find">
+      <Band
+        className="fd-band"
+        title="制度をさがす"
+        local={local}
+        answer={mode === 'jgrants' ? grantsAnswer(grants) : mode === 'all' ? allCount : answerOf(answer)}
+        support={support}
+        action={
+          mode !== 'jgrants' && (
+            <button className="btn" type="button" data-open="settings" aria-expanded={!!edit} aria-controls={SETTINGS_ID} onClick={() => (edit ? close() : setEdit({ field: null }))}>
+              {edit ? '設定をとじる' : has ? '設定を変える' : '自分の設定を入れる'}
+            </button>
+          )
+        }
+      >
+        {mode === 'jgrants' && grants.state.kind === 'ok' && <GrantSearch />}
+        <p className="sr" role="status">
+          {said}
+        </p>
+      </Band>
+      <Notes mode={mode} />
+      {edit && mode !== 'jgrants' && <FindSettings groups={has ? groups : null} total={total} onClose={close} />}
+      {mode === 'jgrants' && <GrantList state={grants.state} />}
+      {mode === 'all' && total > 0 && <AudPick />}
+      {mode === 'all' && total > 0 && <AllList byId={byId} today={today} onSetting={onSetting} />}
+      {mode === 'match' && <FitList groups={groups} matches={matches} today={today} onSetting={onSetting} />}
     </section>
   );
 }
