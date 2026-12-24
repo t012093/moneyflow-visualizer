@@ -78,8 +78,8 @@ function cutoffOn(R, { day, size, scheme }) {
   const dlOn = (ymd, day) => forms.dayText(ymd, day);
   const flat = t => t.replace(/\s+/g, '');
   const nextText = c => (c.left === 0 ? `${c.what}は、きょう${md(c.date)}まで` : `${c.what}は${md(c.date)}まで（あと${c.left}日）`);
-  /** 手順の期限の札：「…の発行依頼 あと1日・12月31日（木）まで」 */
-  const nextChip = c => `${c.what} ${forms.leftText(c.left)}・${md(c.date)}まで`;
+  /** 手順の期限の1文：「…の発行依頼は、12月31日（木）まで。あと1日です。」 */
+  const nextChip = c => `${c.what}は、${md(c.date)}まで。${c.left === 0 ? 'きょうが最後の日です。' : `あと${c.left}日です。`}`;
   // その日の期限（制度をさがすの cutoffOf と同じ：期限の日までは「まだ」、次の日から「過ぎた」）
   const cuts = [...p.cutoffs].sort((a, b) => (a.date < b.date ? -1 : 1));
   const nx = cuts.find(c => c.date >= day);
@@ -139,7 +139,7 @@ async function openCutoff(R, run) {
     const want = p0 ? [md(passed.date), ...(p0.text.split(md(passed.date)).join('').match(/（[^（）]{1,10}）/g) || [])] : [];
     return { ok: ps.length === 1 && want.every(w => p0.kept.includes(w)) && p0.broken.length === 0, want, ps };
   };
-  // 同じ動きを、カードの「ウォッチする」でウォッチの案件にする：ウォッチの案件のカードも、動きのカードと同じ印と、題の下の期限の1行
+  // 同じ動きを、カードの「ウォッチする」でウォッチの案件にする：ウォッチの案件の行も、動きの行と同じことばと、題の下の期限の1行
   const watchIt = async () => {
     await page.goto(BASE + '#updates/' + encodeURIComponent(u.id));
     await page.waitForSelector(`${card} .up-acts`);
@@ -149,8 +149,8 @@ async function openCutoff(R, run) {
     }
     await page.locator(`${card} .up-acts button:has-text("ウォッチする")`).first().click();
     await page.evaluate(() => (window.location.hash = 'watch'));
-    const wcard = `article[id="wm-${u.id}"]`;
-    await page.waitForSelector(`${wcard} .wm-call`, { timeout: 8000 }).catch(() => undefined);
+    const wcard = `li[id="wm-${u.id}"]`;
+    await page.waitForSelector(`${wcard} .k-when`, { timeout: 8000 }).catch(() => undefined);
     return wcard;
   };
   const done = async () => {

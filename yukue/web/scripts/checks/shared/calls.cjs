@@ -37,7 +37,7 @@ function callFacts(R) {
     { ...base, id: 'syn:closed-comment', type: 'system', importance: 40, title: 'テストの告示案への意見募集', stage: { steps: ['意見募集', '結果公示'], index: 0, label: '意見募集' }, deadline: dayAt(-1) },
     // 締切の日付の無い公募（状態は言わない）
     { ...base, id: 'syn:nodate-call', type: 'grant', importance: 30, title: 'テストの締切の書かれていない公募', stage: { steps: ['公募中', '採択'], index: 0, label: '公募中' } }
-  ];
+  ].map(u => ({ ...u, links: [{ name: '発表', url: `https://www.example.go.jp/${u.id}` }] })); // 公式のページは、動きごとに別（同じページの動きは、ホームの「新しい動き」では1つに数える）
   const brief = { date: today, generatedAt: `${today}T00:00:00.000Z`, method: 'rules', items: [{ id: 'syn:ai-call', text: '' }, { id: 'syn:closed-call', text: '' }] };
   // 動きから題と段階を写した案件（国会の議案と同じく、動きと同じID）。いまの段階は「意見募集」
   const matterOf = u => ({ id: u.id, title: u.title, type: u.type, theme: u.theme, steps: u.stage.steps, cur: u.stage.index, ...(u.summary ? { summary: u.summary } : {}), events: [{ date: today, at: 0, text: u.title, updateId: u.id, links: u.links }], links: u.links, updateIds: [u.id], origin: 'bill', updatedAt: today });
@@ -121,7 +121,7 @@ async function openCalls(R, size) {
     await page.waitForTimeout(150);
   };
   const inner = async sel => (await page.locator(sel).first().innerText()).replace(/\s+/g, ' ').trim();
-  // 行の1行目（.row-t）・2行目（.row-s）の文（札の文字は除く）と、札ごとに、その行の始めから札までの文（札が、どの文字のすぐあとにあるか）
+  // 行の名前（h3。.row-t は前の形）と、その下の1行（行の部品 Row は .k-sub、ホームの池は h3 の次の p）の文（札の文字は除く）と、札ごとに、その行の始めから札までの文（札が、どの文字のすぐあとにあるか）
   const tagRows = sel =>
     page.locator(sel).evaluateAll(rs =>
       rs.map(r => {
@@ -132,11 +132,11 @@ async function openCalls(R, size) {
         };
         const before = [...r.querySelectorAll('.up-ai')].map(tag => {
           const g = document.createRange();
-          g.setStart(tag.closest('.row-t, .row-s') || r, 0);
+          g.setStart(tag.closest('.row-t, .row-s, h3, .k-sub, .hm-pr h3+p') || r, 0);
           g.setEndBefore(tag);
           return g.toString();
         });
-        return { t: plain(r.querySelector('.row-t')), s: plain(r.querySelector('.row-s')), ai: before.length > 0, before };
+        return { t: plain(r.querySelector('.row-t, h3')), s: plain(r.querySelector('.row-s, .k-sub, .hm-pr h3+p')), ai: before.length > 0, before };
       })
     );
   /**
@@ -187,6 +187,7 @@ async function openCalls(R, size) {
     return rows.map((r, i) => ({ ...r, name: names[i] }));
   };
   // 作ったAIの文（題・要約・要点・AIが整理した未定の点）。名前や説明がこれを引くなら、AIの印（「AI要約」「［AI要約］」「AIが整理」）が要る
+  const flat = s => s.replace(/\s+/g, '');
   const AI_TEXTS = [AI_T, syn[0].summary.replace(/。$/, ''), ...Object.values(syn[0].qa), OPEN_AI];
   /**
    * いまの画面の読み上げの木の、名前と説明（文字だけの節は除く。リンク・ボタン・見出し・名前の付いた欄など）のうち、作ったAIの文を引くものの数と、
@@ -198,7 +199,8 @@ async function openCalls(R, size) {
     for (const x of nodes) {
       if (x.ignored || !x.role || ['StaticText', 'InlineTextBox', 'LineBreak'].includes(x.role.value)) continue;
       for (const [k, v] of [['名前', x.name && x.name.value], ['説明', x.description && x.description.value]]) {
-        if (!v || !AI_TEXTS.some(s => v.includes(s))) continue;
+        // 題は句の切れ目ごとに分けて描くので、Chromium の名前には句のあいだに空白が入る。空白を除いてくらべる
+        if (!v || !AI_TEXTS.some(s => flat(v).includes(flat(s)))) continue;
         out.n++;
         if (!/AI要約|AIが整理/.test(v)) out.bad.push(`${x.role.value}の${k}「${v.replace(/\s+/g, ' ')}」`);
       }
@@ -269,7 +271,7 @@ async function openCalls(R, size) {
     check(where, `読み上げの名前（Chromium）：#${decodeURIComponent(hash)} の、AIが書いた文を引く名前と説明に、AIの印`, (hash === 'find' || a.n > 0) && a.bad.length === 0, a);
   };
 
-  /** 作った動きをウォッチに足す（政策の動きのカードのボタンで。控えの題の印も、ボタンを押したときに残る）。AIが書いた動きは、締切もウォッチする（締切の札を見る） */
+  /** 作った動きをウォッチに足す（政策の動きのカードのボタンで。控えの題の印も、ボタンを押したときに残る）。AIが書いた動きは、締切もウォッチする（締切の行を見る） */
   const watchCall = async id => {
     await go('updates');
     await upFill(page, 'テスト');
@@ -285,7 +287,7 @@ async function openCalls(R, size) {
     await page.fill('#standInput', word);
     await page.press('#standInput', 'Enter');
     await page.click('#v-watch .w-draft button:has-text("保存する")');
-    await page.waitForSelector('#w-stand .whit', { timeout: 8000 }).catch(() => undefined);
+    await page.waitForSelector('#w-stand .ws .k-when', { timeout: 8000 }).catch(() => undefined);
   };
   /** 前回見たのを20日前にして読み込み直す：前回からの変化（ウォッチ・ホーム）に、行が出る */
   const seenBack = async () => {
@@ -297,16 +299,16 @@ async function openCalls(R, size) {
     }, new Date(Date.parse(today + 'T03:00:00Z') - 20 * DAY_MS).toISOString());
     await page.reload();
     await page.waitForSelector('section.view[data-view="watch"]');
-    await page.waitForSelector('#w-digest .row', { timeout: 8000 }).catch(() => undefined);
+    await page.waitForSelector('#w-moved .w-mv', { timeout: 8000 }).catch(() => undefined);
   };
   // ウォッチしたあと、AIが書いた動き（と、その題を写した案件）がデータから消えたとき：ウォッチの控えの題だけが残る。
-  // 控えた題がAIの題なら（控えの印 ai）、締切の札・「いまのデータには見当たりません」の案件・ホームの行・チャットの締切の行にも札
+  // 控えた題がAIの題なら（控えの印 ai）、締切の行・「いまのデータには見当たりません」の案件・ホームの行・チャットの締切の行にも札
   const vanish = async () => {
     gone = true;
     await page.evaluate(() => (window.location.hash = 'watch'));
     await page.reload();
     await page.waitForSelector('section.view[data-view="watch"]');
-    await page.waitForSelector('[id="wm-syn:ai-call"] .d-empty', { timeout: 8000 }).catch(() => undefined);
+    await page.waitForSelector('[id="wm-syn:ai-call"] .k-sub:has-text("いまのデータには見当たりません")', { timeout: 8000 }).catch(() => undefined);
   };
   // さらに、案件のファイルが読めないとき：ウォッチの案件は、控えの題だけで「この案件の中身を読み込めませんでした」。
   // 控えた題がAIの題なら（控えの印 ai）、その題にも、かんたん応答のウォッチの一覧と「その後どうなった？」の答えにも札
@@ -315,7 +317,7 @@ async function openCalls(R, size) {
     await page.evaluate(() => (window.location.hash = 'watch'));
     await page.reload();
     await page.waitForSelector('section.view[data-view="watch"]');
-    await page.waitForSelector('[id="wm-syn:ai-call"].wm-wait[aria-busy="false"]', { timeout: 15000 }).catch(() => undefined);
+    await page.waitForSelector('[id="wm-syn:ai-call"][aria-busy="false"]', { timeout: 15000 }).catch(() => undefined);
   };
   const done = async () => {
     check(where, 'コンソールにエラーや警告がない', errors.length === 0, errors.slice(0, 5));

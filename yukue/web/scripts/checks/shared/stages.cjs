@@ -244,13 +244,13 @@ async function openStopped(R, where, [width, scheme]) {
     }
   };
   const wide = () => page.evaluate(() => ({ doc: document.documentElement.scrollWidth, win: document.documentElement.clientWidth }));
-  /** #watch/<id> の、まだウォッチしていない案件のカード（開いた形） */
+  /** #watch/<id> の、まだウォッチしていない案件の行（開いた形） */
   const openPreview = async id => {
     await page.goto(BASE + '#watch/' + encodeURIComponent(id));
-    await page.waitForSelector(`article[id="wa-${id}"] ol.life`, { timeout: 15000 });
+    await page.waitForSelector(`li[id="wa-${id}"] ol.life`, { timeout: 15000 });
     await closeDock();
     await fontsSettled(page);
-    return `article[id="wa-${id}"]`;
+    return `li[id="wa-${id}"]`;
   };
   const done = async () => {
     check(where, 'コンソールにエラーや警告がない', errors.length === 0, errors.slice(0, 5));
