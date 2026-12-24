@@ -88,7 +88,8 @@ async function toPage(page, p) {
   }, p.hash);
   await page.waitForSelector(`section.view[data-view="${p.view}"]`);
   if (p.grants) await page.locator('#v-find .fd-modes button', { hasText: '受付中の補助金' }).click();
-  await page.waitForFunction(() => !document.querySelector('main [aria-busy="true"], main .file-note[data-state="waiting"]'), null, { timeout: 15000 }).catch(() => undefined);
+  // 事業1件・支出先1つは、大きなファイルが届いてから名前（h1）が出る
+  await page.waitForFunction(() => document.querySelector('main h1') && !document.querySelector('main [aria-busy="true"], main .file-note[data-state="waiting"]'), null, { timeout: 15000 }).catch(() => undefined);
 }
 
 /**
@@ -113,8 +114,10 @@ const measure = (page, rootSel) =>
       const sr = el.classList.contains('sr');
       const x = s.overflowX;
       const me = {
-        vis: up.vis && !sr && s.display !== 'none' && s.visibility === 'visible' && Number(s.opacity) > 0.02 && s.clipPath === 'none',
-        // <details> を閉じたときや、hidden の中は、描かれない（getClientRects が空）
+        // 閉じた <details> の中は、場所は測れても描かれない（checkVisibility が知っている）
+        vis: up.vis && !sr && el.checkVisibility() && s.visibility === 'visible' && Number(s.opacity) > 0.02 && s.clipPath === 'none',
+        font: parseFloat(s.fontSize),
+        tate: s.writingMode !== 'horizontal-tb',
         clip: x === 'hidden' || x === 'clip' ? el : up.clip,
         scroll: up.scroll || x === 'auto' || x === 'scroll',
         layer: s.position === 'fixed' || s.position === 'sticky' ? el : up.layer,
@@ -138,8 +141,15 @@ const measure = (page, rootSel) =>
       const box = i.clip ? i.clip.getBoundingClientRect() : null;
       for (const r of rects) {
         if (!i.scroll && (r.right > win + 1 || r.left < -1)) out.cut.push({ t: say(n), why: '窓の外', at: [Math.round(r.left), Math.round(r.right)] });
-        else if (box && !i.scroll && (r.right > box.right + 1.5 || r.left < box.left - 1.5 || r.top > box.bottom || r.bottom < box.top)) out.cut.push({ t: say(n), why: '箱に切られた', in: i.clip.className && i.clip.className.baseVal === undefined ? i.clip.className : i.clip.tagName });
-        if (!i.scroll) lines.push({ n, r, layer: i.layer });
+        // たてに切られるのは、行の途中でだけ数える（行の切れ目でたたんだ長い文は、「…」や「続きを読む」がある）
+        else if (box && !i.scroll && (r.right > box.right + 1.5 || r.left < box.left - 1.5 || (r.top + r.height * 0.3 < box.bottom && r.bottom - r.height * 0.3 > box.bottom))) out.cut.push({ t: say(n), why: '箱に切られた', at: [r.left, r.right, box.left, box.right, r.top - box.top, r.bottom - box.bottom].map(Math.round), in: i.clip.className && i.clip.className.baseVal === undefined ? i.clip.className : i.clip.tagName });
+        // 行の箱は字より高い。字そのものの高さ（数とローマ字は大文字の高さ、ほかは1字の9割）にして、行の箱のまん中に置く。縦書きでは、横はばを
+        const em = i.font * (/[^\x00-\xff−〜]/.test(n.data) ? 0.88 : 0.72);
+        const x = i.tate ? [(r.left + r.right) / 2 - em / 2, (r.left + r.right) / 2 + em / 2] : [r.left, r.right];
+        const y = i.tate ? [r.top, r.bottom] : [(r.top + r.bottom) / 2 - em / 2, (r.top + r.bottom) / 2 + em / 2];
+        // たたんだ文の、箱の下にかくれた行は、見えない
+        if (box && (y[1] > box.bottom + 2 || y[0] < box.top - 2)) continue;
+        if (!i.scroll) lines.push({ n, r: { left: x[0], right: x[1], top: y[0], bottom: y[1] }, layer: i.layer });
       }
       if (/\d/.test(n.data)) blocks.set(i.block, true);
     }
@@ -167,13 +177,12 @@ const measure = (page, rootSel) =>
     lines.sort((a, b) => a.r.top - b.r.top);
     for (let i = 0; i < lines.length; i++) {
       const a = lines[i];
-      for (let j = i + 1; j < lines.length && lines[j].r.top < a.r.bottom - 3; j++) {
+      for (let j = i + 1; j < lines.length && lines[j].r.top < a.r.bottom - 2; j++) {
         const b = lines[j];
         if (a.n === b.n || a.layer !== b.layer) continue;
         const x = Math.min(a.r.right, b.r.right) - Math.max(a.r.left, b.r.left);
         const y = Math.min(a.r.bottom, b.r.bottom) - b.r.top;
-        // 行の箱は字より高いので、低いほうの字の3分の1より深く重なるときだけ
-        if (x > 2 && y > Math.min(a.r.height, b.r.height) * 0.34) out.over.push([say(a.n), say(b.n), Math.round(x), Math.round(y)]);
+        if (x > 2 && y > 2) out.over.push([say(a.n), say(b.n), Math.round(x), Math.round(y)]);
       }
     }
     for (const h of document.querySelectorAll('main h1, main h2, main h3, main h4, main h5, main h6, .foot h1, .foot h2, .foot h3, .foot h4')) if (h.getClientRects().length && getComputedStyle(h).visibility === 'visible' && !h.closest('[aria-hidden="true"]')) out.heads.push({ l: Number(h.tagName[1]), t: h.textContent.trim().slice(0, 24) });
@@ -282,7 +291,7 @@ async function missing(R) {
       const m = await page.evaluate(() => ({ views: [...document.querySelectorAll('section.view')].map(s => s.getAttribute('data-view')), h1: [...document.querySelectorAll('h1')].filter(h => h.getClientRects().length).map(h => h.textContent.trim()), len: (document.querySelector('section.view') || { innerText: '' }).innerText.trim().length, wide: document.documentElement.scrollWidth - document.documentElement.clientWidth }));
       if (m.views.length !== 1 || m.views[0] !== p.view || m.h1.length !== 1 || !m.h1[0] || m.len < 20 || m.wide > 0) lost.push({ at: p.name, ...m });
     }
-    check(where, 'どの画面も、画面の箱（section.view）と h1 が1つ残り、何が無いかの文がある', lost.length === 0, lost.slice(0, 5));
+    check(where, 'どの画面も、画面の箱（section.view）と h1 が1つ残り、中身が空にならない', lost.length === 0, lost.slice(0, 5));
     check(where, 'ページのエラーがない', errors.length === 0, errors.slice(0, 3));
     await context.close();
   }
