@@ -224,13 +224,16 @@
   .mn-tbl .is-sum{border-bottom-color:var(--ink)}
   .mn-tbl .mn-grp{padding:26px 0 6px;border-bottom:1px solid var(--ink)}
   .mn-tbl .mn-grp:first-child{padding-top:0;border-top:0}
-  .mn-refs a{padding:7px 8px}
   .mn-rate{display:inline}
-  /* 指で押すところの高さを44pxに（見た目の行の高さは変えない） */
+}
+/* 指で押すところを44px四方から（見た目の大きさと行の高さは変えない）。注の番号だけは、となりとの間をとって、幅24pxから */
+@media (max-width:1023.98px),(pointer:coarse){
+  .mn-refs a{padding:7px 8px}
   #v-flow .k-fold-t{min-height:44px}
   :is(.mn-notes,.mn-srcs) .srcl{display:inline-block;min-height:44px;padding-top:6px;padding-bottom:6px}
-  :is(.mn-tbl tbody th>a,.mn-refs a,#v-flow .fl-trunk .fl-text a){position:relative;display:inline-block}
-  :is(.mn-tbl tbody th>a,.mn-refs a,#v-flow .fl-trunk .fl-text a)::after{content:"";position:absolute;inset:50% 0 auto;height:44px;transform:translateY(-50%)}
+  :is(.mn-tbl tbody th>a,.mn-refs a,#v-flow .fl-text h3 a,.mn-rows h4 a,.mn-spr .fl-total a){position:relative;display:inline-block}
+  :is(.mn-tbl tbody th>a,.mn-refs a,#v-flow .fl-text h3 a,.mn-rows h4 a,.mn-spr .fl-total a)::after{content:"";position:absolute;left:min(0px,(100% - 44px)/2);right:min(0px,(100% - 44px)/2);top:min(0px,(100% - 44px)/2);bottom:min(0px,(100% - 44px)/2)}
+  .mn-refs a::after{left:0;right:0}
 }
 /* ---------- 599px まで ---------- */
 @container main (max-width:599.98px){
@@ -250,7 +253,6 @@
   .mn-rows li{min-height:0;padding-top:12px;padding-bottom:16px}
   .mn-rows li::before{border-bottom-left-radius:14px}
   .mn-rows h4{font-size:17px}
-  .mn-rows h4 a{display:inline-block;padding:9px 0;margin:-9px 0}
   .mn-st>.up-st,.mn-st>.up-sts{display:block}
   .mn-rows li>.mn-w{grid-area:auto;grid-column:1/-1;justify-self:start;margin-top:8px;max-width:none}
   .mn-rows li:has(>.mn-w)>:first-child{grid-column:1/-1}

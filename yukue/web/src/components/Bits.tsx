@@ -4,11 +4,6 @@ import { isHttps } from '../lib/updates.ts';
 import type { SourceLink } from '../types.ts';
 import { Ext } from './Icons.tsx';
 
-/** 分野の色の丸（前の形の画面だけが使う。新しい形では、分野はことばで言う） */
-export function Dot({ color }: { color: string }) {
-  return <span className="dot" style={{ background: color }} />;
-}
-
 /**
  * 新しいタブで開くリンクに添える一言。読み上げだけで聞こえる（見た目は、リンクの横の外向きの矢印）。
  * 出典のリンク（SrcLink）が自分で言うので、ほかの所で同じ形のリンクを作るときも、これを使う（お金の流れ・さがす・つなぐの画面と同じことば）

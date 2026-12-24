@@ -48,7 +48,7 @@ export function Years(p: YearsProps) {
   if (count < 2) return <div ref={ref} />;
   const years = p.years.slice(-count), vals = p.values.slice(-count), all = p.whole?.slice(-count) ?? null;
   const col = (Math.min(1440, width) - (width >= 1024 ? 80 : width * 0.082)) / count, size = wide ? 27 : width >= 600 ? 21 : 15.5;
-  const label = Math.max(...[...vals, ...(all ?? [])].map(v => guessWidth(n1(v), size, 'num'))) * 0.92, seen = labelledYears(count, col, label);
+  const label = Math.max(...[...vals, ...(all ?? [])].map(v => guessWidth(n1(v), size, 'num'))) * 0.92, seen = labelledYears(count, col, label, vals.indexOf(Math.max(...vals)));
   // 数字が、となりの年まではみ出すときは、そこの線の外に置く（はみ出した先の線が高いと、数字に線がかかる）
   const reach = Math.max(1, Math.ceil((label + 3) / Math.max(1, col))), edge = (n: readonly number[], i: number): number => Math.max(0, Math.max(...n.slice(i, i + reach)) - 1) * l.pitch;
   const text = (i: number): string => (seen[i] ? 'n' : 'sr');

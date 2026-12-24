@@ -79,10 +79,14 @@ export function layers(n: readonly number[], o: LayerOptions): Layers {
 /** 線の間から決める、線の太さ */
 export const layerWidth = (pitch: number): number => Math.round(Math.min(2.1, 0.25 + 0.47 * pitch) * 100) / 100;
 
-/** 数字を書く年。どの年も入ればすべて、入らなければ、いちばん新しい年から同じ間でとばす。はじめの年は、となりに重ならなければ書く */
-export function labelledYears(count: number, colPx: number, labelPx: number): boolean[] {
+/**
+ * 数字を書く年。どの年も入ればすべて、入らなければ、いちばん新しい年から同じ間でとばす。はじめの年は、となりに重ならなければ書く。
+ * peak は、いちばん多い年の番め。とばす年に当たっても書く（重なるとなりの年の数字を外す。いちばん新しい年と重なるときは、新しい年だけ）
+ */
+export function labelledYears(count: number, colPx: number, labelPx: number, peak = -1): boolean[] {
   const step = Math.max(1, Math.ceil((labelPx + 5) / Math.max(1, colPx)));
   const on = Array.from({ length: count }, (_, i) => (count - 1 - i) % step === 0), first = on.indexOf(true);
   if (first >= step) on[0] = true;
+  if (peak >= 0 && !on[peak] && count - 1 - peak >= step) return on.map((x, i) => (Math.abs(i - peak) < step ? i === peak : x));
   return on;
 }

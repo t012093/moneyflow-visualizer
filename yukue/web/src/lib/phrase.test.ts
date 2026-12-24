@@ -62,6 +62,19 @@ describe('文節の切れ目（phrases）', () => {
     for (const title of [false, true]) expect(phrases(text, title).some(p => p.includes('窓口\u00a02')), cut(text, title)).toBe(true);
   });
 
+  it('元号と年のあいだでは切らない（数字が全角でも）', () => {
+    for (const title of [false, true])
+      for (const text of ['財務省「令和８年度予算及び財政投融資計画の説明」', '平成元年度の一般会計', '財務省「令和8年度一般会計歳入歳出概算」'])
+        expect(phrases(text, title).some(p => /(?:令和|平成)(?:[8８]|元)年度/.test(p)), cut(text, title)).toBe(true);
+  });
+
+  it('ことばをつなぐハイフンの前後では切らない', () => {
+    for (const title of [false, true]) {
+      const text = 'J－クレジット制度文書の改定案に対する意見の募集';
+      expect(phrases(text, title)[0], cut(text, title)).toMatch(/^J－クレジット/);
+    }
+  });
+
   it('題（title）は、漢字の長い並びを、ことばの切れ目でも切れるようにする', () => {
     const t = '令和7年度補正脱炭素社会構築設備導入支援事業費補助金の公募';
     expect(phrases(t, true).length).toBeGreaterThan(phrases(t).length);

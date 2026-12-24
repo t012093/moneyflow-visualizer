@@ -79,7 +79,12 @@
 @container main (max-width:1023.98px){
   .sx-kinds{margin-top:8px}
   .sx-band .k-ask{margin-top:4px}
-  .sx-srcs .srcl{padding:6px 0}
+}
+/* 指で押すところは、高さも幅も44pxから */
+@media (max-width:1023.98px),(pointer:coarse){
+  .sx-ex .lnk{min-width:44px;padding:10px 0}
+  .sx-srcs .srcl{display:inline-block;padding:10px 0}
+  .sx-kinds .k-local button{padding:9px 0;min-height:44px}
 }
 @container main (max-width:719.98px){
   /* 「ことばを消す」は、画面の名前と同じ段の右はしに（欄の下に、1段使わない） */

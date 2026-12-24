@@ -25,7 +25,7 @@ const pct = (share: number): string => `${Math.round(Math.min(1, Math.max(0, Num
  * （Safari と Firefox には、文節で折る CSS が無い）。ブラウザーが自分で折る記号の所は、離さない（<ja-t>。lib/phrase.ts の tie）。
  * <span> にしないのは、それぞれの部品の span への決まり（字の大きさ・行を分ける）に当たらないように。
  * 字はそのまま（読み上げ・コピー・検索も同じ）。
- * 置く先は、字のあいだで折らない所（styles/kit.css の .ja など、word-break:keep-all）。title は、制度や発表の題（漢字の長い並びがあるもの）
+ * 置いた先は、字のあいだで折らない所になる（styles/kit.css の :has(>wbr) の決まり）。title は、制度や発表の題（漢字の長い並びがあるもの）
  */
 export function Ja({ text, title = false }: { text: string; title?: boolean }) {
   return (

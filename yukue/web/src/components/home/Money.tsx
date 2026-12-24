@@ -91,6 +91,7 @@ export function Money() {
         totalNote={poolText && `前年度から${poolText.amount}${poolText.rate ? `（${poolText.rate}）` : ''}`}
         caption={caption}
         parts={detail?.parts}
+        partsTitle={detail ? splitHeading(detail) : undefined}
         partsEnd={detail && <DetailLink d={detail} />}
       >
         <div className="hm-say" ref={say}>

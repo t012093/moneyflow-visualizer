@@ -134,6 +134,15 @@ describe('年ごとの重なり', () => {
     expect([few[9], few[8], few[7]]).toEqual([true, false, true]);
     expect(labelledYears(0, 28, 38)).toEqual([]);
   });
+  it('いちばん多い年は、とばす年に当たっても書く。重なるとなりの数字は外す。いちばん新しい年と重なるなら、新しい年だけ', () => {
+    const at = (peak: number): number[] => labelledYears(10, 28, 38, peak).flatMap((x, i) => (x ? [i] : []));
+    expect(at(-1)).toEqual([1, 3, 5, 7, 9]);
+    expect(at(5)).toEqual([1, 3, 5, 7, 9]);
+    expect(at(4)).toEqual([1, 4, 7, 9]);
+    expect(at(0)).toEqual([0, 3, 5, 7, 9]);
+    expect(at(8)).toEqual([1, 3, 5, 7, 9]);
+    expect(labelledYears(10, 100, 40, 4).every(Boolean)).toBe(true);
+  });
 });
 
 describe('幹', () => {

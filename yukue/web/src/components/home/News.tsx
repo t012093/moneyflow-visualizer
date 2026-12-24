@@ -4,6 +4,7 @@
  */
 import { useMemo, useRef } from 'react';
 import { typeInfo } from '../../content.ts';
+import { fileUnsure } from '../../data/fileState.ts';
 import { fileStatus } from '../../data/load.ts';
 import { callProgram } from '../../lib/callProgram.ts';
 import { collectedText, dayText } from '../../lib/dates.ts';
@@ -97,7 +98,7 @@ function Meta({ u, today }: { u: UpdateItem; today: string }) {
   const { model } = useApp();
   // 同じ件の知らせと読み合わせた状態（政策の動きのカードと同じ：lib/updates.ts の twinSeen）
   const seen = twinSeen(u, model.upById).item;
-  const st = updateStage(seen, model.matterOf(u.id));
+  const st = updateStage(seen, model.matterOf(u.id), fileUnsure(model.data, 'matters') !== null);
   const call = st && callState(seen, today, callProgram(u, model));
   return (
     <span className="hm-meta">
