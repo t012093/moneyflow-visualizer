@@ -71,7 +71,8 @@ function factsOf(budget) {
   const unitWord = oku => (oku >= 1e4 ? '1兆円' : '1,000億円');
   const largest = u => partsOf(u).reduce((a, b) => (okuOf(b) > okuOf(a) ? b : a));
   const yearFull = i => forms.fyFull(fy.years[i]);
-  return { budget, fy, sourceById, okuOf, totalOku, official, perHead, perMan, inUnit, shareOfAll, shareInUse, changeOf, partsOf, catsOf, sameCats, items, projectsKind, partUnit, unitWord, largest, yearFull };
+  const fyShort = i => forms.fyLabel(fy.years[i]);
+  return { budget, fy, sourceById, okuOf, totalOku, official, perHead, perMan, inUnit, shareOfAll, shareInUse, changeOf, partsOf, catsOf, sameCats, items, projectsKind, partUnit, unitWord, largest, yearFull, fyShort };
 }
 
 /**
