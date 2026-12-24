@@ -785,6 +785,7 @@ describe('かんたん応答（実際のデータ）：聞かれたことに答�
 
   it('2つをならべて聞く言い方（「あと」「それと」「〜は〜より」「何倍」）は、どちらにも答える', () => {
     for (const q of ['防衛費いくら？あと教育費も', '防衛費あと教育費', '防衛費それと教育費']) expect(ask(q).actions?.map(a => a.run), q).toMatchObject([{ id: 'defense' }, { id: 'edu' }]);
+    expect(ask('こども予算と防衛費どっちが多い？').actions?.map(a => a.run)).toMatchObject([{ id: 's-child' }, { id: 'defense' }]);
     const more = ask('防衛費は教育費より多い？');
     expect(more.text).toMatch(/\n防衛のほうが、教育・科学より.+多いです。$/);
     const x = use('defense').exact!.oku / use('edu').exact!.oku;
@@ -809,7 +810,7 @@ describe('かんたん応答（実際のデータ）：聞かれたことに答�
       check(q, text, null, at(hash));
       expect(ask(q, at(hash)).actions?.[0]?.run, q).toMatchObject(run);
     };
-    for (const q of ['条件は？', '締切は？', 'いくら？', '対象は？']) open(q, `${p.name}は、`, { kind: 'program', id: p.id }, `find/${p.id}`);
+    for (const q of ['条件は？', '締切は？', '締め切りいつ？', 'いくら？', '対象は？', '自分は対象？']) open(q, `${p.name}は、`, { kind: 'program', id: p.id }, `find/${p.id}`);
     expect(ask('条件は？', at(`find/${p.id}`)).text).toContain('公式ページに書かれている条件');
     check('必要な書類は？', `${p.name}の提出先は`, { kind: 'apply', id: p.id }, at(`find/${p.id}`));
     check('内訳は？', '防衛関係費は', { kind: 'flow', id: 'defense' }, at('flow/defense'));

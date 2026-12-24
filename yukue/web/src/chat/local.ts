@@ -99,7 +99,9 @@ export function budgetNamesIn(q: string, budget: BudgetFile): BudgetName[] {
  * 語の一部（「子ども手当」の「子ども」）は数えない。すぐあとの「費」「予算」「支出」は、語の終わりとみる（「教育費」）。
  * items なら、内訳の名前の部分だけ
  */
-function budgetPartsIn(q: string, budget: BudgetFile, items = false): BudgetName[] {
+function budgetPartsIn(question: string, budget: BudgetFile, items = false): BudgetName[] {
+  // 「こども予算」の「こども」は、内訳「子ども・子育て」の「子ども」（字の数は同じ）
+  const q = question.replaceAll('こども', '子ども');
   const all: { w: string; name: Omit<BudgetName, 'at' | 'len'> }[] = [];
   const full = new Set<string>();
   const add = (name: string, id: Omit<BudgetName, 'at' | 'len'>): void => {
@@ -293,7 +295,7 @@ function otherYear(q: string, ctx: ChatContext): string {
 }
 
 /** 開いている画面のことを、名前を言わずに聞いているか（「条件は？」「内訳は？」。前の答えで開いた制度・予算の項目の、続きの質問） */
-const BARE_PROGRAM_RE = /^(?:じゃあ|では|それで|あと)?、?(?:(?:この制度|これ|それ|その)の?)?(?:対象になる|受けられる|申請できる)?(?:条件|要件|対象|締切|しめきり|期限|金額|担当|窓口|(?:必要な?|そろえる)書類|必要なもの|いくら(?:もらえる)?|いつまで|どうやって申請する|申請(?:の)?(?:方法|しかた|仕方))(?:の|は|って|を?教えて|を?知りたい|です|か|いつ|何|なに)*[?？。]*$/;
+const BARE_PROGRAM_RE = /^(?:じゃあ|では|それで|あと)?、?(?:(?:自分|私|わたし|うち)[はも])?(?:(?:この制度|これ|それ|その)の?)?(?:対象になる|受けられる|申請できる)?(?:条件|要件|対象|締切|締め切り|しめきり|期限|金額|担当|窓口|(?:必要な?|そろえる)書類|必要なもの|いくら(?:もらえる)?|いつまで|どうやって申請する|申請(?:の)?(?:方法|しかた|仕方))(?:の|は|って|を?教えて|を?知りたい|です|か|いつ|何|なに)*[?？。]*$/;
 const BARE_FLOW_RE = /^(?:じゃあ|では|それで|あと)?、?(?:(?:この|これ|それ|その)の?)?(?:税率|内訳|割合|推移|金額|いくら|(?:去年|昨年|前年度?)(?:より|から|と比べて)(?:増え|減っ)た|何に使われている|もっと(?:詳し|くわし)く|くわしく|詳しく)(?:の|は|って|を?教えて|を?見せて|です|か)*[?？。]*$/;
 
 /** 開いている画面のことを聞いた質問（上の2つ）の答え。どれでもなければ null */
@@ -314,7 +316,7 @@ function ansHere(q: string, ctx: ChatContext, hits: SiteHits): ChatReply | null 
 
 /** 名前だけ（か「〜を見せて」「〜を開いて」）で開く画面。「政策の動き」「制度をさがす」は一覧の答えがあるので、入れない */
 const NAMED_VIEWS: readonly ViewId[] = ['home', 'flow', 'watch', 'me', 'apply', 'connect', 'about', 'projects'];
-const VIEW_TAIL = /^(?:の?(?:画面|ページ))?(?:を|に|へ)?(?:見せて|みせて|見たい|みたい|開いて|ひらいて|開きたい|表示して|戻りたい|戻して|行きたい)?(?:ください)?[?？!！。\s]*$/;
+const VIEW_TAIL = /^(?:の?(?:画面|ページ))?(?:を|に|へ|は)?(?:見せて|みせて|見たい|みたい|開いて|ひらいて|開きたい|表示して|戻りたい|戻して|行きたい)?(?:ください)?[?？!！。\s]*$/;
 
 /** このサイトの使い方・データの出どころ・保存したものの消し方を聞かれたとき（政策や予算のことではない質問）。そうでなければ null */
 function ansSite(q: string): ChatReply | null {
@@ -371,8 +373,7 @@ function answerOf(q: string, ctx: ChatContext, hits: SiteHits): ChatReply {
   // 分野：名前（「その他」も）があればその分野、なければ分野のことば（年金・自衛隊・返済など）
   const theme = (useName && model.useById.get(useName.id)?.theme) || matchTheme(q, ctx);
   // 制度の名前（「持続化補助金はまだ申し込める？」の「持続化補助金」）。予算の名前が出てくる質問は、予算として答える
-  // 「こども予算」の「こども」は、内訳「子ども・子育て」の「子ども」（字の数は同じ）
-  const part = budgetPartsIn(q.replaceAll('こども', '子ども'), model.budget, true)[0];
+  const part = budgetPartsIn(q, model.budget, true)[0];
   // 「教育の予算は？」「奨学金の予算は？」は、名前に「教育」のある制度のことではなく、その分野・内訳の予算（制度の名前をそのまま言っていれば、制度のこと）
   const word = themeWord(q);
   // 「生活保護の予算は？」：制度の名前が、そのまま内訳の名前の部分（「生活保護・福祉」）でもあるとき、国のお金を聞いていれば、その内訳
