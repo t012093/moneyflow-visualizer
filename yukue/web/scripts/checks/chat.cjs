@@ -95,9 +95,9 @@ async function walk(v) {
   if (isOverlay) await closeDock();
 }
 
-/** チャットでウォッチに足すとき、名前が似ているだけの案件を足さない（実データの題で。案件を1つウォッチしている所から聞く） */
+/** チャットでウォッチに足すとき、名前が似ているだけの案件を足さず、制度の名前なら、その締切を足す（実データの題で。案件を1つウォッチしている所から聞く） */
 async function walkNames(v) {
-  const { where, data, isOverlay, go, count, openDock, closeDock, caseOf } = v;
+  const { where, data, today, isOverlay, go, count, openDock, closeDock, caseOf } = v;
   let page = await v.open();
   v.onPage(p => (page = p));
   await go('watch');
@@ -165,6 +165,54 @@ async function walkNames(v) {
       if (isOverlay) await closeDock();
     }
     await wordC.done();
+  }
+  // チャット（実データ）：制度を名前で言って「ウォッチして」と頼むと、制度の行の「ウォッチする」と同じ締切が入る（名前の似た案件も、待ち受けも足さない）。
+  // 決まった締切の無い制度なら、何も足さず、そう言って、その制度を開く。受付中で締切のある制度が無ければ、作る（cases.cjs の openProgramFor）
+  {
+    const what = 'チャット（実データ）：「（締切のある制度の名前）をウォッチして」は、その制度の締切をウォッチに足し、ウォッチの締切の行を見せる';
+    const openOne = data.programs.find(p => p.status === 'open' && p.deadline && p.deadline >= today);
+    const progC = await caseOf(what, openOne || null, () => cases.openProgramFor(data, today, 'all'), '受付中で締切のある制度が、データに無い', '#watch');
+    const kept = () => page.evaluate(() => JSON.parse(localStorage.getItem('yukue.watch')));
+    const ask = async q => {
+      await openDock();
+      const before = await count('.dock .msg.ai');
+      await page.fill('#q', q);
+      await page.keyboard.press('Enter');
+      await page.waitForFunction(k => document.querySelectorAll('.dock .msg.ai').length > k && document.querySelector('.dock .msgs[aria-busy="false"]'), before, { timeout: 15000 });
+      const text = await page.locator('.dock .msg.ai .bub').last().innerText();
+      if (isOverlay) await closeDock();
+      return text;
+    };
+    if (progC.item) {
+      const p = progC.item;
+      const was = await kept();
+      const ans = await ask(`${p.name}をウォッチして`);
+      const now = await kept();
+      const row = await page.evaluate(id => !!document.getElementById(id), `wd-prog:${p.id}`);
+      check(
+        where,
+        what,
+        ans.startsWith(`ウォッチに足しました：「${p.name}」の締切\n締切：${forms.dayText(p.deadline, today)}`) &&
+          now.deadlines.length === was.deadlines.length + 1 &&
+          now.deadlines.some(d => d.key === `prog:${p.id}`) &&
+          JSON.stringify([now.matters, now.conds]) === JSON.stringify([was.matters, was.conds]) &&
+          row,
+        { answer: ans, deadlines: now.deadlines.map(d => d.key), row }
+      );
+    }
+    await progC.done();
+    const always = data.programs.find(p => !p.deadline && p.status === 'always');
+    const none = 'チャット（実データ）：決まった締切の無い制度は、何も足さず、そう言って、制度をさがすのその制度を開く';
+    if (always) {
+      const was = await kept();
+      const ans = await ask(`「${always.name}」をウォッチして`);
+      check(
+        where,
+        none,
+        ans.startsWith(`「${always.name}」には、決まった締切がありません。`) && JSON.stringify(await kept()) === JSON.stringify(was) && (await page.evaluate(() => location.hash)) === `#find/${always.id}`,
+        { answer: ans, hash: await page.evaluate(() => location.hash) }
+      );
+    } else skip(where, none, '決まった締切の無い、通年の制度が、データに無い');
   }
 }
 
