@@ -584,12 +584,26 @@ module.exports = ctx => {
         const items = c.p.map(id => ({ id, rows: rowsIn(id, c) })).map(x => ({ ...x, amount: x.rows.length ? sumOf(x.rows, r => r.amount) : null }));
         const want = [...items.filter(x => x.amount != null).sort((a, b) => b.amount - a.amount || byIdOf(a, b)), ...items.filter(x => x.amount == null)];
         check(where, '事業ごとの金額は、その事業のシートに書かれたこの支出先の分。大きい順に', JSON.stringify(got.rows.map(r => [r.to, r.yen])) === JSON.stringify(want.map(x => ['#project/' + x.id, x.amount > 0 ? yenText(x.amount) : null])), { got: got.rows, want: want.map(x => [x.id, x.amount]) });
-        // 法人の名前とちがう名前で書かれた記載は、そのシートの名前を、どれも行に出す
+        // 法人の名前とちがう名前で書かれた記載は、そのシートの名前を行に出す。名前が6つ以上なら、金額の大きい5つと、残りの数
         const plain = n => fold(n).replace(/ /g, '');
+        const sheetNamesIn = rows => {
+          const by = new Map();
+          for (const r of rows) {
+            const g = by.get(plain(r.name)) ?? { name: tight(tidy(r.name)), amount: 0 };
+            g.amount += r.amount;
+            by.set(plain(r.name), g);
+          }
+          return [...by.values()].sort((a, b) => b.amount - a.amount);
+        };
+        const named = (text, names) =>
+          text.includes('シートの名前：') &&
+          names.filter(n => n.amount > (names[5]?.amount ?? -1)).every(n => text.includes(n.name)) &&
+          text.includes('、ほか') === names.length > 5 &&
+          (names.length <= 5 || text.includes(`、ほか${names.length - 5 < 10 ? `${names.length - 5}つ` : `${names.length - 5}個`}`));
         check(
           where,
           'シートの名前が法人の名前とちがうときだけ、シートの名前を行に出す',
-          want.every((x, i) => (x.rows.some(r => plain(r.name) !== plain(c.n)) ? x.rows.every(r => got.rows[i].text.includes(tight(tidy(r.name)))) && got.rows[i].text.includes('シートの名前：') : !got.rows[i].text.includes('シートの名前：'))),
+          want.every((x, i) => (x.rows.some(r => plain(r.name) !== plain(c.n)) ? named(got.rows[i].text, sheetNamesIn(x.rows)) : !got.rows[i].text.includes('シートの名前：'))),
           got.rows.map(r => r.text)
         );
         const max = Math.max(0, ...want.map(x => x.amount ?? 0));

@@ -350,7 +350,7 @@ export function buildRs(raw: RsInput): RsOutput {
   const details: RsProject[] = [];
   const categories = new Map<string, { budget: number; projects: number; by: Map<string, number> }>();
   const ministryTotals = new Map<string, { projects: number; general: number; special: number; exec: number }>();
-  const corps = new Map<string, { id: string; n: string; a: number; k: number; uses: { amount: number; project: string }[] }>();
+  const corps = new Map<string, { id: string; n: string; a: number; k: number; uses: Map<string, number> }>();
   for (const x of projects) {
     const r = x.row;
     const id = x.id;
@@ -382,10 +382,10 @@ export function buildRs(raw: RsInput): RsOutput {
     const top = new Set([...sums].sort((a, b) => b[1] - a[1]).slice(0, TOP_PAYEES).map(([key]) => key));
     for (const e of payees) {
       if (!e.corp) continue;
-      const c = getOrCreate(corps, e.corp, () => ({ id: e.corp!, n: e.name, a: 0, k: 0, uses: [] }));
+      const c = getOrCreate(corps, e.corp, () => ({ id: e.corp!, n: e.name, a: 0, k: 0, uses: new Map() }));
       c.a += e.amount;
       c.k += 1;
-      c.uses.push({ amount: e.amount, project: id });
+      c.uses.set(id, (c.uses.get(id) ?? 0) + e.amount);
     }
     const accounts = cur?.accounts.size ? cur.accounts : (prev?.accounts ?? new Set<string>());
     const myBlocks = blocks.get(id);
@@ -444,7 +444,8 @@ export function buildRs(raw: RsInput): RsOutput {
       n: c.n,
       a: c.a,
       k: c.k,
-      p: [...new Set(c.uses.sort((a, b) => b.amount - a.amount || compareText(a.project, b.project)).map(u => u.project))].slice(0, 5)
+      // 事業ごとに、その法人への記載をすべて足した額の大きい順
+      p: [...c.uses].sort((a, b) => b[1] - a[1] || compareText(a[0], b[0])).slice(0, 5).map(([project]) => project)
     }));
 
   return { index, details: shards, payees: { generatedAt: input.generatedAt, items } };

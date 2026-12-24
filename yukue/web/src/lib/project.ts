@@ -429,7 +429,6 @@ export interface PayeeProject {
 /**
  * 支出先の索引（payees.json）が挙げる事業 ids について、その法人への支払いを並べる。
  * 並びは、画面に出す金額（その事業の中の、この法人の記載をすべて足したもの）の大きい順。同じ額なら ID の順。
- * 索引は1つの記載の金額で事業を選んでいるので、足した額では順が入れかわることがある（同じ法人に2つの段階で支払った事業など）。
  * 事業のくわしい記録には上位10件の支出先しかないので、この法人が入っていない事業は、金額なし（null）で、索引の順のままうしろに残す。
  */
 export function payeeProjects(corp: string, ids: readonly string[], projects: readonly RsProject[]): PayeeProject[] {
