@@ -10,6 +10,7 @@ import {
   directTotal,
   exceedsSpent,
   flowBars,
+  endsAtDirect,
   groupPayees,
   hasAnyAmount,
   latestSpent,
@@ -157,6 +158,14 @@ describe('支出先のまとめ', () => {
 
   it('空なら空', () => {
     expect(groupPayees([])).toEqual({ direct: [], further: [] });
+  });
+
+  it('直接の相手だけで終わるシート（endsAtDirect）：その先の相手がいる・載せきれていない・支出先が無い事業は、ちがう', () => {
+    const [a, b] = [payee('機構', 100), payee('会社', 5, { direct: false })];
+    expect(endsAtDirect({ payees: [a], payeeCount: 1 })).toBe(true);
+    expect(endsAtDirect({ payees: [a, b], payeeCount: 2 })).toBe(false);
+    expect(endsAtDirect({ payees: [a], payeeCount: 11 })).toBe(false);
+    expect(endsAtDirect({ payees: [], payeeCount: 0 })).toBe(false);
   });
 
   // 018657 のシートの形：郡山市といわき市に、同じ法人番号が書かれている

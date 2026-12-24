@@ -240,7 +240,7 @@ async function newTabSaid(page, root) {
  * シートの数字が合わない（支出先の年度の執行率が100%を超える。006511 があればそれ）・合わない年度があるが推移の目盛りの中に収まる
  */
 async function pickProjects(index) {
-  const out = { exceed: null, band: null, specialOnly: null, noExec: null, namesOnly: null, noExecPaid: null, multiCat: null, longName: null, unreconciled: null, doubtShown: null };
+  const out = { exceed: null, band: null, specialOnly: null, noExec: null, namesOnly: null, noExecPaid: null, multiCat: null, longName: null, unreconciled: null, doubtShown: null, ends: null, goesOn: null, cutOff: null };
   const py = index.sheetYear - 1;
   const shards = Math.ceil(index.projects.length / index.shardSize);
   for (let n = 0; n < shards && Object.values(out).some(v => !v); n++) {
@@ -259,6 +259,11 @@ async function pickProjects(index) {
       if (!out.noExec && !l && p.years.length) out.noExec = p;
       if (!out.namesOnly && p.payees.length && p.payees.every(x => x.amount === 0)) out.namesOnly = p;
       if (!out.noExecPaid && p.payees.some(x => x.amount > 0) && (!pyRow || pyRow[6] == null)) out.noExecPaid = p;
+      // 支出先が、府省から直接の相手だけで終わる・その先の相手もいる・シートの記載が多く、データに全部は無い事業
+      const only = p.payees.length > 0 && p.payees.every(x => x.direct);
+      if (!out.ends && only && p.payeeCount === p.payees.length) out.ends = p;
+      if (!out.goesOn && p.payees.some(x => !x.direct) && p.payeeCount === p.payees.length) out.goesOn = p;
+      if (!out.cutOff && only && p.payeeCount > p.payees.length) out.cutOff = p;
       if (!out.multiCat && p.cats.length > 1) out.multiCat = p;
       if (!out.longName && tidy(p.name).length > 150) out.longName = p;
       // 合わない年度があるが、その使ったお金が目盛りの中に収まる（止めずに実際の高さで描く）事業
@@ -957,6 +962,20 @@ async function project(v) {
     const keySum = (await page.locator('.pj-flow-key .pj-flow-kv').allInnerTexts()).reduce((a, s) => a + pct(s), 0);
     const rowSum = (await page.locator('.pj-pl').first().locator('.pj-pg .pj-share').allInnerTexts()).reduce((a, s) => a + pct(s), 0);
     check(where, '支出先が少し（1%以内）超える事業：割合を足しても100%を超えない', keySum <= 100.3 && rowSum <= 100.3, { id: picks.band.id, keySum, rowSum });
+  }
+  // 支出先が直接の相手だけで終わるシート：この先の支払いはシートに書かれていないと言い、公式のシートへ。ほかの事業では言わない
+  for (const [kind, says] of [['ends', true], ['goesOn', false], ['cutOff', false]]) {
+    const p = picks[kind];
+    if (!p) {
+      check(where, `データに、支出先の終わり方が「${kind}」の事業がある`, false);
+      continue;
+    }
+    await go('project/' + p.id);
+    await page.waitForSelector('#v-project #pjPay .pj-pl');
+    const pay = (await page.locator('#pjPay').innerText()).replace(/\s+/g, '');
+    const said = pay.includes('このシートに載っている支出先は、ここまでです。この先に支払い（再委託など）があっても、このシートには書かれていません。');
+    const link = await page.locator('#pjPay .pj-more-note a').evaluateAll(as => as.map(a => a.getAttribute('href')));
+    check(where, says ? '支出先が直接の相手だけのシート：この先の支払いは、このシートに書かれていないと言い、公式のシートへのリンク' : `支出先の一覧がここで終わりとは言えない事業（${kind}）では、「ここまで」と言わない`, said === says && (!says || !p.sheet || link.includes(p.sheet)), { id: p.id, said, link });
   }
   if (picks.namesOnly) {
     await go('project/' + picks.namesOnly.id);
