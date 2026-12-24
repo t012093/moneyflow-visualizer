@@ -12,7 +12,7 @@ import type { BudgetFile, DrillItem, ExactAmount, FlowSource, FlowUse } from '..
 import { changeOf, changeText, flowRows, sentences } from './flowDetail.ts';
 import { drillModel, rootModel, type FlowModel } from './flowModel.ts';
 import { amountText, fmtCho, fmtOku, makeFormatters } from './format.ts';
-import { amountLabel, spendingBar } from './home.ts';
+import { moneyModel } from './homeMoney.ts';
 import { amountIn } from './money/amounts.ts';
 import { catsNote } from './projects.ts';
 import { budgetCorpus } from './search/corpora.ts';
@@ -96,22 +96,21 @@ describe('予算の金額は、公表の金額を億円に四捨五入したも�
       }
   });
 
-  it('ホームのお金の帯：総額と使いみちの金額は、お金の流れの画面と同じ文字。帯の長さと順は公表の金額の割合', () => {
-    const bar = spendingBar(budget);
-    const root = rootModel(budget);
-    const flowText = new Map(root.cols.flatMap(c => c.nodes).map(n => [n.id, fmtCho(n.v)]));
-    expect(amountLabel(bar.totalAmount)).toBe(official(budget.fy.exact!.oku));
-    expect(amountLabel(bar.totalAmount)).toBe(flowText.get('pool'));
-    expect(bar.segments).toHaveLength(budget.use.length);
-    const sum = budget.use.reduce((t, u) => t + u.exact!.oku, 0);
-    for (const s of bar.segments) {
-      expect(amountLabel(s.amount), s.id).toBe(official(okuOf(s.id)));
-      expect(amountLabel(s.amount), s.id).toBe(flowText.get(s.id));
-      expect(s.share, s.id).toBeCloseTo(okuOf(s.id) / sum, 12);
+  it('ホームのお金の流れ：使いみちの金額は、お金の流れの画面と同じ文字。束の太さのもとは、公表の金額', () => {
+    const m = moneyModel(budget);
+    const flowText = new Map(rootModel(budget).cols.flatMap(c => c.nodes).map(n => [n.id, fmtCho(n.v)]));
+    const text = (id: string): string => {
+      const a = m.amount({ id, name: '', oku: 0 });
+      return a.num + a.unit;
+    };
+    expect(m.total).toBeCloseTo(budget.fy.exact!.oku, 6);
+    expect(m.uses.map(u => u.id)).toEqual(budget.use.map(u => u.id));
+    for (const u of m.uses) {
+      expect(u.oku, u.id).toBeCloseTo(okuOf(u.id), 6);
+      expect(text(u.id), u.id).toBe(official(okuOf(u.id)));
+      expect(text(u.id), u.id).toBe(flowText.get(u.id));
     }
-    const order = [...budget.use].sort((a, b) => b.exact!.oku - a.exact!.oku).map(u => u.id);
-    expect(bar.segments.map(s => s.id)).toEqual(order);
-    expect(bar.largest?.id).toBe(order[0]);
+    expect(m.largest).toBe([...budget.use].sort((a, b) => b.exact!.oku - a.exact!.oku)[0]!.id);
   });
 
   it('事業の一覧のくらべの文：予算の資料の金額は、お金の流れの画面と同じ文字', () => {
