@@ -1,7 +1,9 @@
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { matter, update } from '../test/fixtures.ts';
 import type { Matter } from '../types.ts';
-import { buildMatterIndex, CABINET_PROMULGATION, deriveMatters, hasStages, isDeciding, isMoving, matterFromUpdate, NEXT_UNDATED, NEXT_UNDATED_SHORT, nextSentence, nextStepName, nextWord, PROMULGATION_UNDATED, PROMULGATION_UNDATED_SHORT, stoppedWord } from './matters.ts';
+import { buildMatterIndex, CABINET_PROMULGATION, deriveMatters, hasStages, isDeciding, isMoving, matterFromUpdate, NEXT_PAST, NEXT_UNDATED, NEXT_UNDATED_SHORT, nextPassed, nextSentence, nextStepName, nextWord, PROMULGATION_UNDATED, PROMULGATION_UNDATED_SHORT, stoppedWord } from './matters.ts';
 
 const LAW = ['検討', '閣議決定', '国会審議', '成立', '公布', '施行'];
 const BUDGET = ['概算要求', '政府案', '国会審議', '成立', '執行', '決算'];
@@ -275,6 +277,20 @@ describe('次の節目・次の段階の言い方（nextWord）：ウォッチ�
     });
     expect(nextWord(running, TODAY)).toEqual({ kind: 'next', what: '決算', when: '年度の終了後', note: '決算は、会計検査院の検査を経て、翌年度の常会（通常国会）に出すのが常例です（財政法）。' });
     expect(nextWord(matter({ ...running, next: { at: 5, when: '未定', what: '決算' } }), TODAY)).toEqual({ kind: 'next', what: '決算', when: '未定', note: null });
+  });
+
+  it('目安の時期（until）を過ぎた次の節目は、過ぎたことと、その後の記録が無いことを言う（起きたとも、まだとも言わない）', () => {
+    const next = { at: 1, when: '例年は12月下旬（令和8年度予算は令和7年12月26日）', until: '2026-12-31', what: '政府案の閣議決定' };
+    const budget = matter({ id: 'm:r9', type: 'budget', steps: ['概算要求', '政府案', '国会審議', '成立', '執行', '決算'], cur: 0, next });
+    expect(nextWord(budget, '2026-12-31')).toEqual({ kind: 'next', what: next.what, when: next.when, note: null });
+    expect(nextWord(budget, '2027-01-01')).toEqual({ kind: 'next', what: next.what, when: next.when, note: `${NEXT_PAST}。`, past: true });
+    expect(nextWord({ ...budget, next: { ...next, note: '日程は未定です。' } }, '2027-01-01')).toMatchObject({ note: `日程は未定です。${NEXT_PAST}。` });
+    expect(nextSentence(budget, '2026-12-31')).toBe(`つぎの節目は「政府案の閣議決定」です。${next.when}。`);
+    expect(nextSentence(budget, '2027-01-01')).toBe(`つぎの節目は「政府案の閣議決定」です。${next.when}。${NEXT_PAST}。`);
+    // 終わりの日の無い節目（「日程は未公表」）は、いつまでも、次の節目のまま
+    expect(nextPassed({ next: { at: 1, when: '日程は未公表', what: '政府案の閣議決定' } }, '2030-01-01')).toBe(false);
+    // サーバーの答えにも同じ文を添える
+    expect(readFileSync(fileURLToPath(new URL('../../../server/src/tools.ts', import.meta.url)), 'utf8')).toContain(`export const NEXT_PAST = '${NEXT_PAST}';`);
   });
 
   it('止まった案件・最後の段階まで進んだ案件・段階の無い案件は null（言い方は呼ぶ側）', () => {

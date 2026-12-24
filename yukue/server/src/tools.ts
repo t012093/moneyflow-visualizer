@@ -591,6 +591,16 @@ function updateLite(data: DataStore, u: UpdateItem, today: string) {
   };
 }
 
+/** 目安の時期を過ぎた次の節目に添える一文（画面の web/src/lib/matters.ts の NEXT_PAST と同じ文。そろっていることはテストで確かめる） */
+export const NEXT_PAST = 'この時期は過ぎましたが、その後の記録は、まだありません';
+
+/** 次の節目：何が・いつ（目安）と、添える一文。目安の時期（until）を過ぎていれば、過ぎたことと、記録が無いことを言う */
+function nextOut(n: NonNullable<Matter['next']>, today: string): { what: string; when: string; note?: string } {
+  const past = !!n.until && today > n.until;
+  const note = `${n.note?.trim() ?? ''}${past ? `${NEXT_PAST}。` : ''}`;
+  return { what: n.what, when: n.when, ...(note ? { note } : {}) };
+}
+
 function matterLite(data: DataStore, m: Matter, today: string) {
   // いまの段階のことばは、画面と同じ（matterNow）。進めている段階（まだ着いていない）があれば、着いた段階も添える
   const now = matterNow(data, m);
@@ -606,7 +616,7 @@ function matterLite(data: DataStore, m: Matter, today: string) {
     updatedAt: m.updatedAt,
     ...stageDateFields(m, now),
     // 審議が止まった案件は、止まった記録だけ（次の節目は言わない）
-    ...(now.stop ? { stopped: stoppedOut(now.stop) } : m.next ? { next: { what: m.next.what, when: m.next.when } } : {}),
+    ...(now.stop ? { stopped: stoppedOut(now.stop) } : m.next ? { next: nextOut(m.next, today) } : {}),
     openPoints: m.open?.length ?? 0,
     ...(m.top ? { active: true } : {})
   };
@@ -1148,7 +1158,7 @@ const getMatter = tool({
       ...(now.stop
         ? { stopped: stoppedOut(now.stop) }
         : m.next
-          ? { next: { what: m.next.what, when: m.next.when, stage: stepName(m.steps[m.next.at]), ...(m.next.note ? { note: m.next.note } : {}) } }
+          ? { next: { ...nextOut(m.next, today), stage: stepName(m.steps[m.next.at]) } }
           : {}),
       updatedAt: m.updatedAt,
       ...stageDateFields(m, now),

@@ -146,7 +146,7 @@ export function StandThemeButton({ theme }: { theme: ThemeId }) {
   if (saved) {
     return (
       <>
-        {/* 保存できていなければ、確かめた印のかわりに朱の点。このタブの中だけのことだと言う */}
+        {/* 保存できていなければ、確かめた印のかわりに点（「保存できていません」の印と同じ）。このタブの中だけのことだと言う */}
         <p className="w-stand">
           {off ? <i className="keep-dot" aria-hidden="true" /> : <Ic name="check" />}
           <span>

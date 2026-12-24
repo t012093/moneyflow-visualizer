@@ -10,6 +10,7 @@
  * 環境変数：
  *   YUKUE_URL（既定 http://127.0.0.1:4173/）
  *   YUKUE_ONLY（確かめる部分。コンマで区切る。無ければ全部。下の「部分」）
+ *   YUKUE_SHARD（「2/4」なら、確かめることを4つに分けた2つ目だけ。下の「分けて動かす」）
  *   YUKUE_SHOTS（スクリーンショットの保存先。無ければ撮らない）
  *   YUKUE_LABELS（確かめの1件ずつを書き出すファイル。無ければ書かない。直す前と後をくらべるとき用。scripts/lib/kit.cjs）
  *   YUKUE_CHROMIUM_ARGS・YUKUE_CASES（下と、scripts/lib/cases.cjs）
@@ -26,6 +27,8 @@
  *   ・確かめを足すとき：その部分のファイルに async の関数を書いて module.exports に足す。名前が walk で始まる関数は、大きさ・色の組ごとに
  *     1回、v（scripts/lib/visit.cjs）を受けとる。ほかの名前の関数は1回だけ、R（下の run）を受けとる。WALK・REST に書いていない関数は、
  *     終わりに動くので、このファイルを直さなくてもよい
+ *   ・分けて動かす：YUKUE_SHARD=1/4 〜 4/4 を別々に（別の機械か、別の端末で同時に）動かすと、合わせて全部になる。かたまりを順番に配るので、
+ *     足したかたまりも、どれかが受け持つ（配るときに名前を書かないので、書き忘れは起きない）。GitHub の CI はこれで動かす
  *   ・どの部分でも使う道具は scripts/lib/kit.cjs、幅の段（760px・920px など。CSS と同じ数）は scripts/lib/steps.cjs、いくつかの部分で
  *     使う作ったデータと画面の開き方は scripts/checks/shared/
  *
@@ -178,6 +181,24 @@ function chosen() {
 const ONLY = chosen();
 const isOn = id => !ONLY || ONLY.includes(id) || ONLY.includes(id.split('.')[0]);
 
+/** YUKUE_SHARD=2/4 → { n: 2, of: 4 }。無ければ null（分けない）。形がちがえば止まる（黙って全部や0件にしない） */
+function shardOf() {
+  const text = (process.env.YUKUE_SHARD || '').trim();
+  if (!text) return null;
+  const [, n, of] = (/^(\d+)\/(\d+)$/.exec(text) || []).map(Number);
+  if (!(n >= 1 && n <= of)) {
+    console.error(`YUKUE_SHARD は「1/4」のように書きます（1つ目から4つ目まで）。いまは「${text}」です`);
+    process.exit(1);
+  }
+  return { n, of };
+}
+const SHARD = shardOf();
+
+/** 動かすことの並び：大きさ・色の組ごとに WALK を順に、そのあと REST。分けて動かすときは、並びの順に1つずつ配る */
+const STEPS = [...SIZES.flatMap(size => SCHEMES.flatMap(scheme => WALK.map(id => ({ id, size, scheme })))), ...REST.map(id => ({ id }))]
+  .filter(s => isOn(s.id))
+  .filter((_, i) => !SHARD || i % SHARD.of === SHARD.n - 1);
+
 /**
  * 確かめの「いま」（ミリ秒）：集めたデータのいちばん新しい日時（政策の動き・補助金・収集の記録・まとめ・案件）の1分あと。
  * 日本時間の23時をすぎるときは、次の日の9時（ひとつの文脈を使うあいだに、日付が変わらないように）。
@@ -228,6 +249,7 @@ async function run() {
   else console.log(`！！ データに日時が無いので、画面の時計は、始めたときの時計から進めます：${new Date(NOW_MS).toISOString()}（締切に頼る確かめは、実際の日付で決まります）`);
 
   if (ONLY) console.log(`確かめる部分：${ONLY.join('、')}（YUKUE_ONLY）`);
+  if (SHARD) console.log(`${SHARD.of}つに分けた${SHARD.n}つ目：かたまり ${STEPS.length} 個（YUKUE_SHARD）`);
 
   const browser = await chromium.launch({ args: CHROMIUM_ARGS });
   if (CHROMIUM_ARGS.length) console.log(`Chromium に足した引数：${CHROMIUM_ARGS.join(' ')}`);
@@ -247,39 +269,39 @@ async function run() {
 
   /** どの部分も使う：ブラウザー・データ・きょう（確かめの「いま」の日）など */
   const R = { browser, F, data, today, NOW_MS, pinned, visible, noise, deepViews };
+  /** かたまりの名前 → かかった時間（ミリ秒）。長いものを、終わりに言う */
+  const took = new Map();
   /** 1つのかたまりを行う。途中で止まったら（待っていたものが出ない、など）、失敗に数えて、次のかたまりへ進む */
   const doBlock = (id, fn) =>
     inPart(id.split('.')[0], async () => {
+      const from = Date.now();
       try {
         await fn();
       } catch (e) {
         check(id, '途中で止まらずに、終わりまで確かめる', false, String((e && e.stack) || e));
         for (const c of browser.contexts()) await c.close().catch(() => undefined);
       }
+      took.set(id, (took.get(id) || 0) + Date.now() - from);
     });
 
-  // 大きさ・色の組ごとに、画面を順に
+  // 大きさ・色の組ごとに画面を順に、そのあと、1回だけ見るもの（STEPS の並び）
   const summary = new Map();
-  for (const size of SIZES) {
-    for (const scheme of SCHEMES) {
-      for (const id of WALK.filter(isOn)) {
-        const v = visit(R, size, scheme);
-        console.log(`\n== ${v.where}　${id} ==`);
-        await doBlock(id, async () => {
-          await blocks.get(id)(v);
-          const { where, errors, blockedExternal } = await v.close();
-          const sum = summary.get(where) || { errors: 0, blockedExternal: new Set() };
-          sum.errors += errors;
-          for (const host of blockedExternal) sum.blockedExternal.add(host);
-          summary.set(where, sum);
-        });
-      }
+  for (const { id, size, scheme } of STEPS) {
+    if (!size) {
+      console.log(`\n〔${id}〕`);
+      await doBlock(id, () => blocks.get(id)(R));
+      continue;
     }
-  }
-  // 1回だけ見るもの
-  for (const id of REST.filter(isOn)) {
-    console.log(`\n〔${id}〕`);
-    await doBlock(id, () => blocks.get(id)(R));
+    const v = visit(R, size, scheme);
+    console.log(`\n== ${v.where}　${id} ==`);
+    await doBlock(id, async () => {
+      await blocks.get(id)(v);
+      const { where, errors, blockedExternal } = await v.close();
+      const sum = summary.get(where) || { errors: 0, blockedExternal: new Set() };
+      sum.errors += errors;
+      for (const host of blockedExternal) sum.blockedExternal.add(host);
+      summary.set(where, sum);
+    });
   }
 
   await browser.close();
@@ -295,10 +317,13 @@ async function run() {
     for (const s of skipped) console.log('  - ' + s);
   }
   const done = [...tally.parts].filter(([name]) => Object.hasOwn(PARTS, name));
-  console.log(`\n動かした部分 ${done.length}${ONLY ? `（YUKUE_ONLY=${ONLY.join(',')}）` : '（全部）'}：`);
+  const scope = [ONLY && `YUKUE_ONLY=${ONLY.join(',')}`, SHARD && `YUKUE_SHARD=${SHARD.n}/${SHARD.of}`].filter(Boolean).join('・') || '全部';
+  console.log(`\n動かした部分 ${done.length}（${scope}）：`);
   for (const [name, t] of [...done, ...[...tally.parts].filter(([name]) => !Object.hasOwn(PARTS, name))]) {
     console.log(`  ${name.padEnd(Object.hasOwn(PARTS, name) ? 8 : 6)} 確認 ${String(t.checks).padStart(4)} 件、うち失敗 ${t.failed} 件${t.ms ? `　${Math.round(t.ms / 1000)} 秒` : ''}`);
   }
+  const long = [...took].sort((a, b) => b[1] - a[1]).slice(0, 8);
+  console.log(`時間のかかったかたまり：${long.map(([id, ms]) => `${id} ${Math.round(ms / 1000)}秒`).join('、')}`);
   console.log(`確認 ${tally.checks} 件、うち失敗 ${failures.length} 件${skipped.length ? `、見られなかった確かめ ${skipped.length} 件` : ''}`);
   if (failures.length) {
     for (const f of failures) console.log('  - ' + f);

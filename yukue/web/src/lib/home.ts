@@ -15,6 +15,7 @@ import { calendarWhen, dayText, daysBetween, parseYmd } from './dates.ts';
 import { callProgram, keyProgram } from './callProgram.ts';
 import { cutoffOf, isOpenNow } from './find.ts';
 import { isListedGrant, jgrantPhase } from './jgrants.ts';
+import { nextPassed } from './matters.ts';
 import { tidyText } from './text.ts';
 import { aiWritten, callCut, cutText, matterAi, type AiSpot } from './updates.ts';
 import { canonicalKey, jgrantKey, NEAR_DAYS, programKey, updateKey, type WatchIndex } from './watch.ts';
@@ -120,7 +121,7 @@ const matterOfCalendar = (c: CalendarEntry, matters: readonly Matter[]): Matter 
  * 同じものを指す行（予定・制度・動き）は1行にまとめ、人が書いた予定、制度、人が書いた動き、自動で集めた動きの順に、先にあるものの書き方を使う。
  * 行が多いときは、人が書いたもの（予定・制度・動き）と案件を先に残し、自動で集めた締切は maxAuto 行まで（どれも近い順）。
  * 公募の締切の行（予定・動き）と同じ公募の、同じ回の制度に、締切より前に済ませる手順の期限があるときは（結び方は lib/callProgram.ts、
- * 同じ回か・期限のことばは lib/updates.ts の callCut・cutText。政策の動きのカードと同じ決まり）、締切の行はそのままに、説明の前に、期限がまだならその期限
+ * 同じ回か・期限のことばは lib/updates.ts の callCut・cutText。政策の動きの行と同じ決まり）、締切の行はそのままに、説明の前に、期限がまだならその期限
  * （「事業支援計画書（様式4）の発行依頼は12月4日（金）まで（あと1日）」）、期限を過ぎたら「依頼済みの人だけ」（制度をさがすと同じことば）と添える。
  * more は、出さなかった行があるか。
  */
@@ -144,7 +145,7 @@ export function homeAgenda(input: AgendaInput, today: string, opt: AgendaOptions
 
   // 公募の締切の行と同じ公募の制度（その制度の締切の日の行だけ。lib/updates.ts の callCut）に、手順の期限があれば、行に添えることば：
   // 期限まではその期限（「…は12月4日まで（あと1日）」）、過ぎたら「依頼済みの人だけ」（cutText）。どちらでもなければ null。
-  // 制度は、政策の動きのカードと同じ callProgram（その動きが一覧から無くなっていれば、同じ補助金としてまとめた制度：keyProgram）
+  // 制度は、政策の動きの行と同じ callProgram（その動きが一覧から無くなっていれば、同じ補助金としてまとめた制度：keyProgram）
   let upOf: Map<string, UpdateItem> | null = null;
   const join = { watchIndex: input.index, programs: input.programs };
   const cutOfRow = (key: string, date: string, updateId?: string): string | null => {
@@ -224,7 +225,8 @@ export function homeAgenda(input: AgendaInput, today: string, opt: AgendaOptions
   // 案件の名前は、同じIDの動きから写す（その動きをAIが書いていれば、札を付ける）
   let upById: Map<string, UpdateItem> | null = null;
   for (const m of input.matters) {
-    if (!m.top || !m.next || coveredMatters.has(m.id)) continue;
+    // 目安の時期（「例年は12月下旬」）を過ぎた節目は、これからの予定ではない（ウォッチでは、過ぎたことと、記録が無いことを言う）
+    if (!m.top || !m.next || nextPassed(m, today) || coveredMatters.has(m.id)) continue;
     const key = `matter:${m.id}`;
     if (!take(key)) continue;
     upById ??= new Map(input.updates.map(u => [u.id, u]));

@@ -18,6 +18,7 @@ import type { ThemeId, UpdateItem } from '../../types.ts';
 import { FileNote } from '../FileNote.tsx';
 import { useColumn } from '../flow/useColumn.ts';
 import { Turn, type TurnItem } from '../flow2/Turn.tsx';
+import { Ja } from '../Kit.tsx';
 import { AiAfter, KeepDates, StageMark } from '../UpdateBits.tsx';
 import { focusAdded } from '../viewFocus.ts';
 import { HomeHead, HomeText } from './HomeHead.tsx';
@@ -87,7 +88,11 @@ const NewsName = ({ r }: { r: NewsRow }) => (
 function NewsSub({ u, today }: { u: UpdateItem; today: string }) {
   return (
     <>
-      {u.summary && <span className="hm-sum">{sentences(u.summary)[0]}</span>}
+      {u.summary && (
+        <span className="hm-sum">
+          <Ja text={sentences(u.summary)[0] ?? ''} />
+        </span>
+      )}
       <Meta u={u} today={today} />
     </>
   );

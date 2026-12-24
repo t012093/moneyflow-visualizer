@@ -3,7 +3,7 @@
  * 一覧（filterJGrants）・受付の札（jgrantStatus）・「受付中の補助金 N件」の数（どれも isListedGrant。lib/home.ts の grantCounts、
  * このサイトについて・さがすの数は filterJGrants の件数）は、どれもこれを使う。
  * 同じ公募の、人が確かめた制度（lib/callProgram.ts の grantProgram で引く。prog）を渡すと、受付の札（jgrantStatus）は、その制度の、
- * 締切より前に済ませる手順の期限（持続化補助金の「事業支援計画書（様式4）の発行依頼」など）も、制度のカードと同じ決まり（lib/find.ts）で読む。
+ * 締切より前に済ませる手順の期限（持続化補助金の「事業支援計画書（様式4）の発行依頼」など）も、制度の行と同じ決まり（lib/find.ts）で読む。
  * 並べて数えるもの（isListedGrant）は、制度を見ずに、Jグランツの受付の日付だけで決める（AIのサーバーと、どの画面の数もそろう）。
  */
 import { PREFS } from '../content.ts';
@@ -54,7 +54,7 @@ export function jgrantAreas(items: readonly JGrant[]): string[] {
  *              補助金として数えない・並べない（AIのサーバーの jgrantIsCall と同じ決まり）
  *   closed：締切を過ぎた（締切の日の終わりまでは受付中）。同じ公募の、人が確かめた制度が受付を終えていれば、それも
  *   held：同じ公募の、人が確かめた制度（prog）の、締切より前に済ませる手順の期限を過ぎた。すでに済ませた人だけが申請できる
- *         （制度のカードの「依頼済みの人だけ」。lib/find.ts の isCutPast）。札は制度と同じことばにする（jgrantStatus）
+ *         （制度の行の「依頼済みの人だけ」。lib/find.ts の isCutPast）。札は制度と同じことばにする（jgrantStatus）
  *   soon：受付の始まる前／open：受付中
  */
 export type JGrantPhase = 'procedure' | 'closed' | 'held' | 'soon' | 'open';
@@ -133,8 +133,8 @@ export function filterJGrants(items: readonly JGrant[], f: JGrantFilter, today: 
 
 /**
  * 受付の状態（右上の丸い印に出す。一覧に並ぶ、受付中と受付前のもの。prog は同じ公募の、人が確かめた制度）。
- * 制度の手順の期限を過ぎたもの（held）は、制度のカードと同じことば（lib/find.ts の statusWord：「依頼済みの人だけ」）。
- * 制度のデータが受付を終えたと言うもの（Jグランツの締切はまだ先で、一覧には並ぶ）も、制度のカードと同じことば（「受付終了」）
+ * 制度の手順の期限を過ぎたもの（held）は、制度の行と同じことば（lib/find.ts の statusWord：「依頼済みの人だけ」）。
+ * 制度のデータが受付を終えたと言うもの（Jグランツの締切はまだ先で、一覧には並ぶ）も、制度の行と同じことば（「受付終了」）
  */
 export function jgrantStatus(g: JGrant, today: string, prog?: GrantProgram | null): { cls: 'open' | 'soon' | 'held'; text: string } {
   const phase = jgrantPhase(g, today, prog);

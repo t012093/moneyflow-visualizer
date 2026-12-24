@@ -9,7 +9,7 @@ export type AimId = keyof typeof AIMS;
 export type ProfileField = 'kids' | 'work' | 'koyo' | 'income' | 'bform' | 'industry' | 'years' | 'staff' | 'aims' | 'oform';
 
 /**
- * 立場ごとに、設定の画面（views/MeView.tsx）に出る項目。
+ * 立場ごとに、設定の欄（components/ProfileForm.tsx。マイページと制度をさがす）に出る項目。
  * 制度の条件のうち、その立場の画面にない項目のものは、その人には使わない（たずねもしない）。
  */
 export const PROFILE_FIELDS: Record<KindId, readonly ProfileField[]> = {
