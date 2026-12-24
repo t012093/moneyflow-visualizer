@@ -136,11 +136,19 @@ function budgetLinks(ctx: ChatContext, ids: readonly (string | undefined)[]): So
 const changeLine = (c: Pick<Change, 'sen' | 'rate'> | null): string =>
   !c ? '' : c.sen === 0 ? '前年度の当初予算と同じ額です。' : `前年度の当初予算と比べると、${changeSentence(c)}です。`;
 
-/** 動きの一次情報のリンク（https だけ。4件まで） */
+/**
+ * 動きの一次情報のリンク（https だけ。4件まで）。ちがう動きのリンクが同じ名前（「厚生労働省」が3つ など）のときは、どれのものかが
+ * 分かるように、答えに並べた順を添える（「厚生労働省（2件目）」）
+ */
 const updateLinks = (us: readonly UpdateItem[]): SourceLink[] | undefined => {
-  const out: SourceLink[] = [];
-  for (const l of us.flatMap(u => safeLinks(u.links))) if (!out.some(o => o.url === l.url)) out.push({ name: l.name, url: l.url });
-  return out.length ? out.slice(0, 4) : undefined;
+  const out: (SourceLink & { at: number })[] = [];
+  us.forEach((u, at) => {
+    for (const l of safeLinks(u.links)) if (!out.some(o => o.url === l.url)) out.push({ name: l.name, url: l.url, at });
+  });
+  const shown = out.slice(0, 4);
+  return shown.length
+    ? shown.map(l => ({ name: shown.some(o => o.name === l.name && o.at !== l.at) ? `${l.name}（${l.at + 1}件目）` : l.name, url: l.url }))
+    : undefined;
 };
 
 /**
@@ -657,7 +665,7 @@ function ansBiggest(ctx: ChatContext): ChatReply {
   }
   return {
     text,
-    action: { label: 'お金の流れを表示', run: { kind: 'flow', id: a.id, drill: false } },
+    action: { label: `お金の流れ › ${a.name} を表示`, run: { kind: 'flow', id: a.id, drill: false } },
     figure: { title: '使いみち（大きい順）', items: items.map(i => ({ name: i.name, v: choOf(i), theme: i.theme })) },
     source: `出典：${model.fy.srcChip}`,
     sources: budgetLinks(ctx, items.map(i => i.src))
@@ -684,7 +692,7 @@ function ansItem(u: FlowUse, it: DrillItem, ctx: ChatContext): ChatReply {
 
 /**
  * 財源の答え。one があればその財源を、なければ財源をすべて大きい順に並べる。
- * topTax（「一番多い税は？」）のときは、税でいちばん大きいものを先に言い、図ではそれをえらぶ
+ * topTax（「一番多い税は？」）のときは、税でいちばん大きいものを先に言い、そのページを開く
  */
 function ansRevenue(one: FlowSource | undefined, topTax: boolean, ctx: ChatContext): ChatReply {
   const { model } = ctx;
@@ -701,8 +709,7 @@ function ansRevenue(one: FlowSource | undefined, topTax: boolean, ctx: ChatConte
     };
   }
   const items = [...src].sort((a, b) => choOf(b) - choOf(a));
-  const first = items[0];
-  if (!first) return { text: NOT_IN_DATA };
+  if (!items.length) return { text: NOT_IN_DATA };
   // 税収は、総額から税でない財源（国債・その他収入）を引いて求める（どれも正確な金額。正確な金額がなければ、0.01兆円単位の値。
   // 税目ごとの丸めた値を足すと、四捨五入の重なりで公表の税収（83.7兆円）とずれることがあるため）
   const total = totalOf(fy);
@@ -718,7 +725,9 @@ function ansRevenue(one: FlowSource | undefined, topTax: boolean, ctx: ChatConte
       `財源${amountText({ v: fy.total, exact: fy.exact })}のうち、税収は${fmtCho(tax)}（${fmt.pct(tax)}）${taxTail}。` +
       `\n財源をすべて大きい順に並べると、${items.map(s => `${s.short ?? s.name}（${amountText(s)}）`).join('、')}です。` +
       `税収とその他収入で足りない分を、国債の発行（借金）でまかなっています。`,
-    action: { label: 'お金の流れを表示', run: { kind: 'flow', id: (top ?? first).id, drill: false } },
+    // 税をならべた答えは、財源がぜんぶ並ぶ全体のページへ（1つの項目に1つのページなので、いちばん大きい財源のページを開くと、
+    // 税を聞いた人に国債のページを見せることになる）。1つの税を答えたときは、その税のページへ
+    action: top ? { label: `お金の流れ › ${top.name} を表示`, run: { kind: 'flow', id: top.id, drill: false } } : { label: 'お金の流れを表示', run: { kind: 'view', view: 'flow' } },
     figure: { title: '財源（大きい順）', items: items.map(s => ({ name: s.name, v: choOf(s) })) },
     source: `出典：${fy.srcChip}`,
     sources: budgetLinks(ctx, ['mof-gaisan', 'mof-point', taxChange ? src.find(s => s.tax)?.exact?.src : undefined])

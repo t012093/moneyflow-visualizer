@@ -9,6 +9,7 @@ import { briefHeading, briefQuestion } from '../lib/home.ts';
 import { applyPreset, PF0, profileSummary } from '../lib/profile.ts';
 import { plainSearchArg } from '../lib/search/arg.ts';
 import { modelCorpora } from '../lib/search/corpora.ts';
+import { resolveBriefing } from '../lib/updates.ts';
 import { DATA_FILES, LOAD_TEXT } from '../data/load.ts';
 import { AppStore, findModeOf, type Env } from '../state/store.ts';
 import { jgrant, makeModel, program, update } from '../test/fixtures.ts';
@@ -122,13 +123,28 @@ describe('かんたん応答（手元の規則で答える）', () => {
     expect(rev.text).toContain('財源122.3兆円のうち、税収は83.7兆円（68.5%）です。');
     // 財源はすべて並べる（その他収入も）
     expect(rev.text).toContain('その他収入（');
-    expect(rev.action?.run).toEqual({ kind: 'flow', id: 'bond', drill: false });
+    // 財源をぜんぶ並べた答えは、全体のページを開く（いちばん大きい財源＝国債のページではなく）。1つの項目のページを開くボタンは、その名前を言う
+    expect(rev.action).toEqual({ label: 'お金の流れを表示', run: { kind: 'view', view: 'flow' } });
+    expect(big.action?.label).toBe('お金の流れ › 社会保障 を表示');
+    expect(ask('一番多い税は？').action).toEqual({ label: 'お金の流れ › 消費税 を表示', run: { kind: 'flow', id: 'consumption', drill: false } });
     const one = ask('消費税は全体のどれくらい？');
     expect(one.text).toContain('消費税は26.7兆円で、一般会計の財源の21.8%です。');
     expect(one.action?.run).toEqual({ kind: 'flow', id: 'consumption', drill: false });
     expect(ask('国の借金の返済にいくら使っている？').action?.run).toEqual({ kind: 'flow', id: 'debt', drill: true });
     // 別名でも見つかる
     expect(ask('公債の発行はどれくらい？').action?.run).toEqual({ kind: 'flow', id: 'bond', drill: false });
+  });
+
+  it('まとめの答えの出典：ちがう動きのリンクが同じ名前なら、何件目のものかを添える', () => {
+    const { store } = setup();
+    const item = (n: number) => update({ id: `mhlw:${n}`, date: '2026-11-24', importance: 90, title: `発表${n}`, links: [{ name: '厚生労働省', url: `https://example.go.jp/${n}` }] });
+    const other = update({ id: 'mof:1', date: '2026-11-24', importance: 90, title: '発表3', links: [{ name: '財務省', url: 'https://example.go.jp/mof' }] });
+    const model = makeModel({ briefing: null, updates: { generatedAt: '', items: [item(1), item(2), other] } });
+    const tops = resolveBriefing(null, model.updates).map(t => t.update);
+    expect(tops).toHaveLength(3);
+    const a = localAnswer('きょうの動きをまとめて教えて', { model, state: store.getState(), screen: '', today: '2026-11-24' });
+    // 1つしかない名前（財務省）は、そのまま
+    expect(a.sources).toEqual(tops.map((u, i) => ({ name: u === other ? '財務省' : `厚生労働省（${i + 1}件目）`, url: u.links[0]?.url })));
   });
 
   it('きょうの動き：briefing.json のまとめを使い、いつ集めたかをデータの日付で言う', () => {
