@@ -492,9 +492,34 @@ function pressSizes({ PRESS, need }) {
 }
 
 /** 押せるものは、電話の幅では 44px 四方から。マウスで使う広い画面でも 24px 四方から（docs/design.md） */
+/** 見えなくなった字：はみ出しをかくす箱の、右か左の端で切れている字。題を2行までにする箱（「…」が付く）は、下で切るので当たらない。page.evaluate に渡す */
+function cutWords() {
+  const bad = [];
+  const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+  let n = 0;
+  for (let t = walker.nextNode(); t; t = walker.nextNode()) {
+    const el = t.parentElement;
+    if (!t.nodeValue.trim() || el.closest('.sr,svg,option,script') || !el.checkVisibility({ visibilityProperty: true })) continue;
+    n++;
+    const range = document.createRange();
+    range.selectNodeContents(t);
+    for (let box = el; box && box !== document.body; box = box.parentElement) {
+      const cs = getComputedStyle(box);
+      if (cs.clipPath !== 'none') break;
+      if (!/hidden|clip/.test(cs.overflowX) || cs.textOverflow === 'ellipsis') continue;
+      const b = box.getBoundingClientRect();
+      const out = Math.max(0, ...[...range.getClientRects()].filter(r => r.width && r.top < b.bottom && r.bottom > b.top).map(r => Math.max(r.right - b.right, b.left - r.left)));
+      if (out > 2) bad.push(`${box.tagName.toLowerCase()}.${String(box.className)}「${t.nodeValue.trim().slice(0, 20)}」${Math.round(out)}px`);
+    }
+  }
+  return { n, bad: [...new Set(bad)] };
+}
+
 async function press(R) {
   const phones = [{ width: 320, height: 700 }, PHONE].map(s => ({ ...s, touch: true, scheme: 'light', name: `${s.width}px`, need: 44 }));
   const see = async (page, p, at, run) => {
+    const cut = await page.evaluate(cutWords);
+    check(at, '字が、箱の端で切れて見えなくならない', cut.n > 20 && cut.bad.length === 0, cut.bad.slice(0, 8));
     const got = await page.evaluate(pressSizes, { PRESS, need: run.need });
     check(at, `押せるものは、押せる範囲が高さ・幅とも ${run.need}px 以上で、ほかのものがかぶさらない`, got.n > 5 && got.bad.length === 0, { n: got.n, bad: got.bad.length, first: got.bad.slice(0, 10) });
   };

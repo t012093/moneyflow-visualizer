@@ -263,13 +263,14 @@
   .hm-pr>div{display:contents}
   .hm-pr h3{grid-column:1/-1;grid-row:1}
   .hm-pr h3+p{grid-row:2;align-self:center}
-  .hm-pr:not(.is-go) h3+p{display:block} /* いつまでかは、切らない */
+  /* いつまでかは、切らない：「あとN日」と「外す」の下の行に、まるごと置く */
+  .hm-pr:not(.is-go) h3+p{display:block;grid-column:1/-1;grid-row:3;overflow:visible}
   .hm-pr h3+p .nb{white-space:normal}
   .hm-pm{display:none}
   .hm-pr h3{font-size:17px}
   .hm-pd .n{font-size:42px}
   .hm-pd,.hm-pd.is-day{grid-row:2;font-size:17px}
-  .hm-drop{grid-row:2}
+  .hm-drop{grid-column:3;grid-row:2}
   /* 変わったこと・次の節目の行は、日付 → 題 → 何のことか、の順に縦に */
   .hm-pr.is-go{display:block}
   .hm-pr.is-go>div{display:block}
