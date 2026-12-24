@@ -442,8 +442,19 @@ const HOW = {
   broken: { name: '中身がこわれている', width: 390, height: 844 }
 };
 
-/** 本文の、見えている文字（空白は取る）。「きょう」の時刻のような、時計で変わるものは無い（時計は止めてある） */
-const mainText = page => page.evaluate(() => document.querySelector('main').innerText.replace(/[\s\u200b]+/g, ''));
+/**
+ * 本文の文字（空白は取る）。「きょう」の時刻のような、時計で変わるものは無い（時計は止めてある）。
+ * 読み上げだけの「お知らせ」の欄（.sr の aria-live）は入れない：落ち着いてから言うので、届いた順と速さで、くらべるときの中身がちがう
+ */
+const mainText = page =>
+  page.evaluate(() => {
+    const main = document.querySelector('main');
+    const said = [...main.querySelectorAll('.sr[aria-live]')];
+    said.forEach(e => (e.hidden = true));
+    const text = main.innerText.replace(/[\s\u200b]+/g, '');
+    said.forEach(e => (e.hidden = false));
+    return text;
+  });
 /** 待っている・読めなかったと言っている文と、もう一度読み込むボタン（見えているもの） */
 const told = page =>
   page.evaluate(() => {
