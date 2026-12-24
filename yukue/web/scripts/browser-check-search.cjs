@@ -192,15 +192,14 @@ const retryLook = page =>
     bs.map(b => {
       const s = getComputedStyle(b);
       const r = b.getBoundingClientRect();
-      const range = document.createRange();
-      range.selectNodeContents(b);
-      const t = range.getBoundingClientRect();
+      // 読み上げだけの文（.sr：何を読み直すか）は、画面に描かれないので測らない
+      const texts = [...b.childNodes].filter(n => n.nodeType === 3 && n.textContent.trim());
+      const rects = texts.flatMap(n => { const range = document.createRange(); range.selectNodeContents(n); return [...range.getClientRects()]; });
       return {
         t: b.textContent.trim(),
-        minH: s.minHeight,
         ws: s.whiteSpace,
         h: Math.round(r.height),
-        inside: t.left >= r.left + parseFloat(s.paddingLeft) - 1 && t.right <= r.right - parseFloat(s.paddingRight) + 1 && b.scrollWidth <= b.clientWidth
+        inside: rects.length > 0 && rects.every(t => t.left >= r.left + parseFloat(s.paddingLeft) - 1 && t.right <= r.right - parseFloat(s.paddingRight) + 1)
       };
     })
   );
@@ -1049,6 +1048,228 @@ async function run() {
 
     check(where, 'コンソールにエラー・警告がない', errors.length === 0, errors.slice(0, 5));
     await context.close();
+  }
+
+  /*
+   * ---------- いろいろなことば：帯の数・種類の数・さわれる行の数、印、アドレス ----------
+   * 帯の数は、種類の数の合計で、行を全部広げたときの数。種類の数は、その種類だけにしたときの節の数と、広げた行の数。
+   * 印（mark）は、打ったことばに当たる所の全部で、それだけ（下の expectedMarks：画面の関数とは別に書いたもの）。
+   * どの行にも、打ったことばの全部が見えている（題に無ければ、題の下に、当たった所の前後が出る）。
+   * データの題に打ったことばの全部がある1件は、1つも落ちない
+   */
+  if (want('words')) {
+    const orgs = new Map(catalog.orgs.map(o => [o.id, o.name]));
+    const ministries = new Map(index.ministries.map(m => [m.id, m.name]));
+    /** そろえたことばの、もとの文の中の場所（[始まり, 終わり) の並び。となり合うもの・重なるものはつなぐ） */
+    const expectedMarks = (text, terms) => {
+      const units = text.match(/[\s\S][\u3099\u309a\uff9e\uff9f]?/gu) || [];
+      let folded = '';
+      const from = [];
+      let at = 0;
+      for (const u of units) {
+        const f = fold(u);
+        for (let i = 0; i < f.length; i++) from.push([at, at + u.length]);
+        folded += f;
+        at += u.length;
+      }
+      const spans = [];
+      for (const t of terms) for (let i = folded.indexOf(t); i >= 0; i = folded.indexOf(t, i + 1)) spans.push([from[i][0], from[i + t.length - 1][1]]);
+      spans.sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+      const out = [];
+      for (const [a, b] of spans) {
+        const last = out[out.length - 1];
+        if (last && a <= last[1]) last[1] = Math.max(last[1], b);
+        else out.push([a, b]);
+      }
+      return out.map(([a, b]) => text.slice(a, b));
+    };
+    /** いま出ている行：行き先・題・題の印・抜き出しの印・見えている文 */
+    const readRows = page =>
+      page.$$eval('#v-search .sx-rows > li', ls =>
+        ls.map(li => {
+          // 続いている印は、1つの印として読む（文節の切れ目で分けて描くことがある）
+          const marked = el => {
+            if (!el) return null;
+            const out = [];
+            let open = false;
+            const w = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+            while (w.nextNode()) {
+              const hit = !!w.currentNode.parentElement.closest('mark');
+              if (hit && open) out[out.length - 1] += w.currentNode.data;
+              else if (hit) out.push(w.currentNode.data);
+              open = hit;
+            }
+            return { t: el.textContent, m: out };
+          };
+          const all = li.cloneNode(true);
+          for (const e of all.querySelectorAll('.sr')) e.remove();
+          return { href: li.querySelector('a.k-go').getAttribute('href'), title: marked(li.querySelector('.sx-t')), ex: marked(li.querySelector('.sx-x')), all: all.textContent };
+        })
+      );
+    /** 1つの種類を、最後まで広げる */
+    const openAll = async (page, id) => {
+      const rows = () => page.locator(`#sx-s-${id} .sx-rows > li`).count();
+      for (;;) {
+        const more = page.locator(`#sx-s-${id} .sx-more`);
+        if (!(await more.count())) return rows();
+        const n = await rows();
+        const rest = numOf(await more.locator('.sx-rest').innerText());
+        await more.click();
+        await page.waitForFunction(([i, k]) => document.querySelectorAll(`#sx-s-${i} .sx-rows > li`).length > k, [id, n]);
+        const now = await rows();
+        if (now - n !== Math.min(30, rest)) return `「あと${rest}件」を押したら ${now - n}件`;
+      }
+    };
+    /** データのほうで、題にことばの全部がある1件の行き先（種類ごと。受付の終わる補助金のある「制度・補助金」は、まとめた行があるので見ない） */
+    const inData = terms => {
+      const has = t => terms.every(x => fold(t).includes(x));
+      return {
+        updates: updates.items.filter(u => !u.noise && has(u.title)).map(u => `#updates/${encodeURIComponent(u.id)}`),
+        matters: matters.items.filter(m => has(m.title)).map(m => `#watch/${encodeURIComponent(m.id)}`),
+        budget: budgetItems.filter(b => has(b.name)).map(b => `#flow/${encodeURIComponent(b.id)}`),
+        projects: index.projects.filter(p => p.id && p.n && has([p.n, ministries.get(p.m) || '', p.c].join('\n'))).map(p => `#project/${p.id}`),
+        payees: payees.items.filter(c => has(c.n)).map(c => `#payee/${c.id}`),
+        datasets: catalog.items.filter(d => has([d.t, orgs.get(d.o) || '', ...d.f].join('\n'))).map(d => `https://data.e-gov.go.jp/data/dataset/${encodeURIComponent(d.id)}`)
+      };
+    };
+    /** 府省の名前と分類にも当たる種類は、件数までデータと同じ（題のほかの欄も、上で見ている） */
+    const EXACT = ['budget', 'projects', 'payees', 'datasets'];
+    const someProject = index.projects.find(p => p.id && p.n);
+    const WORDS = [
+      { q: WORD },
+      { q: '子ども　教育', note: '2つのことば（全角の空白）' },
+      { q: '年金 介護 医療', note: '3つのことば' },
+      { q: 'ＤＸ', note: '全角', same: 'dx' },
+      { q: 'デジタル', note: 'カタカナ' },
+      { q: 'ﾃﾞｼﾞﾀﾙ', note: '半角のカタカナ', same: 'デジタル' },
+      { q: 'でじたる', note: 'ひらがな', same: 'デジタル' },
+      { q: 'コンピューター', note: '終わりの長音', same: 'コンピュータ' },
+      { q: '補助金', note: '多くの動きに当たる' },
+      { q: '（株）', note: 'かっこ' },
+      { q: '2026', note: '数字' },
+      { q: someProject.id, note: '事業ID', code: `#project/${someProject.id}` },
+      ...(corp ? [{ q: CORP_TYPED, note: '法人番号', code: `#payee/${CORP}` }] : []),
+      { q: matterPick ? matterPick.title : '税制', note: '長い題' },
+      { q: 'A/B&C=50%+#?', note: '記号', none: true },
+      { q: NOTHING, note: '見つからない', none: true }
+    ];
+    let hundreds = 0;
+    let nothing = 0;
+    for (const [size, scheme, list] of [
+      [SIZES[0], 'light', WORDS],
+      [SIZES[1], 'dark', WORDS.filter(w => ['子ども　教育', 'ﾃﾞｼﾞﾀﾙ', 'A/B&C=50%+#?', NOTHING].includes(w.q))]
+    ]) {
+      const { context, page, errors } = await newPage(browser, { viewport: { width: size.width, height: size.height }, colorScheme: scheme });
+      await page.goto(BASE + '#search');
+      await page.waitForSelector('#sx-land');
+      /** 打って送り、結果がそろうまで待つ */
+      const ask = async q => {
+        // えらんだ種類は、ことばを打ちかえてもそのまま。ここでは、いつも「すべて」から始める
+        if (await page.locator('#sx-k-all[aria-pressed="false"]').count()) {
+          await page.click('#sx-k-all');
+          await page.waitForFunction(() => document.getElementById('sx-k-all').getAttribute('aria-pressed') === 'true' && !/[/&]k=/.test(location.hash));
+        }
+        await page.fill('#sxQ', q);
+        await page.press('#sxQ', 'Enter');
+        await page.waitForFunction(w => document.querySelector('#v-search .sx-kinds') && decodeURIComponent(location.hash).length > 8 && document.getElementById('sxQ').value === w, q);
+        await waitLoaded(page);
+      };
+      const countsNow = async () => (await kindsOf(page)).map(k => `${k.id}:${k.n}`).join(' ');
+      for (const w of list) {
+        const where = `いろいろなことば/${size.name}/${scheme}「${[...w.q].slice(0, 16).join('')}」`;
+        console.log(`\n== ${where} ${w.note || ''} ==`);
+        await ask(w.q);
+        const kinds = await kindsOf(page);
+        const band = await bandOf(page);
+        const all = numOf(kinds[0].n);
+        const sum = kinds.slice(1).reduce((a, k) => a + numOf(k.n), 0);
+        // 打ったままの空白（全角）は、アドレスでは1つの半角の空白になる
+        const tidy = w.q.replace(/\s+/g, ' ').trim();
+        const bandN = band.n ? numOf(band.n) : 0;
+        check(where, '帯の数は、種類の数の合計（0件のときは、数を出さずに「ありませんでした」）', bandN === sum && all === sum && (sum > 0 || band.ans.includes('ありませんでした')) && (sum === 0 || band.ans.endsWith('件。')), { band, kinds: kinds.map(k => k.n) });
+        const quoted = [...tidy].length <= 12 ? [tidy, w.q].some(t => band.ans.startsWith(`「${t}」に合うものは、`)) : band.sup.some(t => t === `「${[...tidy].length > 40 ? [...tidy].slice(0, 40).join('').trim() + '…' : tidy}」でさがしました。`);
+        check(where, '帯は、打ったことばをそのまま引く（長いことばは、下の行に）', quoted, band);
+        if (sum >= 100) hundreds++;
+        // アドレス：打ったことばが入り、その場で読み込み直しても、同じことば・同じ件数
+        const hash = await page.evaluate(() => location.hash);
+        check(where, '打ったことばは、アドレスに残る', hash === '#search/' + encodeURIComponent(tidy).replace(/[!'()*]/g, c => c) || decodeURIComponent(hash.slice('#search/'.length)) === tidy, hash);
+        const seen = await countsNow();
+        await page.reload();
+        await page.waitForSelector('#v-search .sx-kinds');
+        await waitLoaded(page);
+        check(where, '読み込み直しても、同じことばと同じ件数', (await page.inputValue('#sxQ')) === tidy && (await countsNow()) === seen, { now: await countsNow(), seen, input: await page.inputValue('#sxQ') });
+        if (w.same) {
+          await ask(w.same);
+          check(where, `「${w.same}」と打っても、同じ件数（全角と半角・カタカナとひらがなを区別しない）`, (await countsNow()) === seen, { now: await countsNow(), seen });
+          await ask(w.q);
+        }
+        if (sum === 0) {
+          nothing++;
+          check(where, '見つからないとき：つぎにできること（書き方・さがしたもの・ことばを消す）を出す', w.none === true && (await page.locator('#v-search .sx-nohit').count()) === 1 && (await page.locator('#v-search .sx-rows').count()) === 0, seen);
+          // 種類をえらんでいても、どの種類にも無いなら、同じように次の手を出し、ほかの種類にも無いと言う
+          await page.click('#sx-k-payees');
+          await page.waitForFunction(() => /[/&]k=payees/.test(location.hash));
+          const nowhere = await bandOf(page);
+          check(where, 'どの種類にも無いことばで種類をえらんでも、次の手を出し、ほかの種類にも無いと言う', nowhere.ans.endsWith('合う支出先は、ありませんでした。') && nowhere.sup.includes('ほかの種類にも、ありませんでした。') && (await page.locator('#v-search .sx-nohit').count()) === 1, nowhere);
+          await page.locator('#v-search .sx-nohit .k-acts button', { hasText: 'ことばを消す' }).click();
+          await page.waitForSelector('#sx-land');
+          check(where, '「ことばを消す」：欄が空になり、すぐ打てる（フォーカスは欄）', (await page.inputValue('#sxQ')) === '' && (await page.evaluate(() => document.activeElement.id)) === 'sxQ' && (await page.evaluate(() => location.hash)) === '#search', undefined);
+          continue;
+        }
+        check(where, '見つかるはずのことばで、見つかる', !w.none, seen);
+        // 種類ごとに：その種類だけになり、件数・節の件数・広げた行の数が同じ。ほかの種類の件数は、そのまま見える
+        const terms = w.code ? [] : [...new Set(fold(tidy).split(' ').filter(Boolean).map(t => (/[ぁ-ゖ]ー+$/.test(t) && t.replace(/ー+$/, '').replace(/[ぁぃぅぇぉゃゅょゎ]/g, '').length >= 3 ? t.replace(/ー+$/, '') : t)))];
+        const typed = w.code ? [] : fold(tidy).split(' ').filter(Boolean);
+        const data = inData(terms);
+        let reached = 0;
+        const bad = { kind: [], rows: [], mark: [], ex: [], why: [], lost: [], twice: [] };
+        for (const k of kinds.slice(1)) {
+          await page.click(`#sx-k-${k.id}`);
+          await page.waitForFunction(id => document.querySelector(`#sx-k-${id}`).getAttribute('aria-pressed') === 'true' && new URLSearchParams(location.hash.slice('#search/'.length)).get('k') === id, k.id);
+          const secs = await page.$$eval('#v-search .k-sec', els => els.map(e => ({ id: e.id, n: (e.querySelector('.k-cnt') || { textContent: '' }).textContent })));
+          const b = await bandOf(page);
+          const n = numOf(k.n);
+          const name = KINDS.find(x => x[0] === k.id)[1];
+          const say = n ? b.ans.endsWith(`合う${name}は、${k.n}件。`) : b.ans.endsWith(`合う${name}は、ありませんでした。`) && b.sup.includes(`ほかの種類には、${yen(sum)}件あります。`) && b.n === '';
+          const alone = secs.length === 1 && secs[0].id === `sx-s-${k.id}` && secs[0].n === (n ? `${k.n}件` : '');
+          if (!say || !alone || (await countsNow()) !== seen) bad.kind.push({ k: k.id, b, secs, counts: await countsNow() });
+          if (!n) {
+            // 0件の種類からは、すべての種類へ戻れる（件数つき）
+            const back = page.locator('#v-search .sx-g .k-acts button', { hasText: 'すべての種類で見る' });
+            if ((await back.count()) !== 1 || numOf(await back.innerText()) !== sum) bad.kind.push({ k: k.id, back: await back.allInnerTexts() });
+            continue;
+          }
+          const got = await openAll(page, k.id);
+          if (got !== n) bad.rows.push({ k: k.id, n, got });
+          reached += Number(got) || 0;
+          const rows = await readRows(page);
+          if (new Set(rows.map(r => r.href)).size !== rows.length) bad.twice.push(k.id);
+          for (const r of rows) {
+            const wantM = expectedMarks(r.title.t, [...typed, ...terms]);
+            if (JSON.stringify(wantM) !== JSON.stringify(r.title.m)) bad.mark.push({ k: k.id, t: r.title.t.slice(0, 60), got: r.title.m, want: wantM });
+            if (r.ex && !r.ex.m.length) bad.ex.push({ k: k.id, ex: r.ex.t });
+            const missing = terms.filter(t => !fold(r.all).includes(t));
+            if (missing.length) bad.why.push({ k: k.id, t: r.title.t.slice(0, 40), missing });
+          }
+          if (w.code) {
+            if (rows[0].href !== w.code) bad.lost.push({ k: k.id, first: rows[0].href });
+          } else if (data[k.id]) {
+            const have = new Set(rows.map(r => r.href));
+            const lost = data[k.id].filter(h => !have.has(h));
+            if (lost.length || (EXACT.includes(k.id) && k.id !== 'budget' && data[k.id].length !== rows.length)) bad.lost.push({ k: k.id, lost: lost.slice(0, 3), data: data[k.id].length, rows: rows.length });
+          }
+        }
+        check(where, '種類を1つえらぶと、その種類だけになり、帯の答えと節の件数がその数になる。ほかの種類の件数は、そのまま見え、0件の種類では「ほかの種類には、N件」と言う', bad.kind.length === 0, bad.kind.slice(0, 3));
+        check(where, '件数は、最後まで広げた行の数と同じ（帯の数は、さわれる行の数）', bad.rows.length === 0 && reached === bandN && bad.twice.length === 0, { ...bad, reached, bandN, mark: undefined, why: undefined });
+        check(where, '印は、打ったことばに当たる所の全部で、それだけ（題）', bad.mark.length === 0, { n: bad.mark.length, some: bad.mark.slice(0, 4) });
+        check(where, '題の下に抜き出した文には、当たった所の印がある', bad.ex.length === 0, bad.ex.slice(0, 4));
+        check(where, 'どの行にも、打ったことばの全部が見えている（題か、題の下に、当たった所）', bad.why.length === 0, { n: bad.why.length, some: bad.why.slice(0, 6) });
+        check(where, w.code ? '番号でさがすと、その1件が出る' : 'データの題に、打ったことばの全部がある1件が、1つも落ちない（事業・支出先・国のデータは、件数もデータと同じ）', bad.lost.length === 0, bad.lost);
+      }
+      check(`いろいろなことば/${size.name}/${scheme}`, 'コンソールにエラー・警告がない', errors.length === 0, errors.slice(0, 5));
+      await context.close();
+    }
+    check('いろいろなことば', '12より多いことばで見た。100件をこえるものと、見つからないものを、どちらも含む', WORDS.length >= 12 && hundreds >= 1 && nothing >= 1, { words: WORDS.length, hundreds, nothing });
   }
 
   /* ---------- ほかの幅 ---------- */

@@ -471,6 +471,11 @@ describe('帯の答えの1文', () => {
     expect(bandSay('ぬぬぬ', list())).toEqual({ lead: '「ぬぬぬ」に合うものは、ありませんでした。', sup: [] });
     const s = bandSay('省エネ', list({ projects: { total: 1200 } }), 'budget');
     expect(s).toEqual({ lead: '「省エネ」に合う予算の項目は、ありませんでした。', sup: ['ほかの種類には、1,200件あります。'] });
+    // どの種類にも無ければ、そう言う。まだ読めていない種類や、出していない定例の発表があるときは、言い切らない
+    expect(bandSay('ぬぬぬ', list(), 'budget').sup).toEqual(['ほかの種類にも、ありませんでした。']);
+    expect(bandSay('ぬぬぬ', list({ payees: { state: 'loading', total: null } }), 'budget').sup).toEqual([]);
+    expect(bandSay('ぬぬぬ', list({ payees: { state: 'failed', total: null } }), 'budget').sup).toEqual([]);
+    expect(bandSay('ぬぬぬ', list(), 'budget', 3).sup).toEqual([]);
   });
 
   it('読み込み中・読み込めなかった種類があれば、数を「すべて」とも、0を「無い」とも言わない。何がまだかを支える文で言う', () => {
@@ -529,12 +534,12 @@ describe('種類の切りかえの数・まとまりのひとこと・題の折�
 
   it('題：当たった所と、文節の切れ目を合わせる。つなげると、もとの字のまま', () => {
     const text = '中小企業の省エネルギー設備の導入を支援する事業';
-    const parts = markedParts(text, ['省えね'], true);
+    const parts = markedParts(text, parseQuery('省エネ'), true);
     expect(parts.map(p => p.pieces.join('')).join('')).toBe(text);
     expect(parts.filter(p => p.hit).map(p => p.pieces.join(''))).toEqual(['省エネ']);
     expect(parts.flatMap(p => p.pieces).length).toBeGreaterThan(3);
     expect(parts[0]!.brk).toBe(false);
-    expect(markedParts('', ['省エネ'])).toEqual([]);
-    expect(markedParts('abc', [])).toEqual([{ hit: false, brk: false, pieces: ['abc'] }]);
+    expect(markedParts('', parseQuery('省エネ'))).toEqual([]);
+    expect(markedParts('abc', parseQuery(''))).toEqual([{ hit: false, brk: false, pieces: ['abc'] }]);
   });
 });

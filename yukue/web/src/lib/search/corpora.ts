@@ -247,11 +247,11 @@ export function mattersCorpus(
 const PROGRAM_FIELDS: readonly FieldSpec[] = [
   { key: 'name', w: W.title, name: true },
   { key: 'alias', w: W.name, name: true, ex: true, label: 'Jグランツでの名前' },
-  { key: 'kind', w: W.meta },
+  { key: 'kind', w: W.meta, ex: true, label: '種類' },
   { key: 'by', w: W.meta, org: true, ex: true, label: '担当' },
   { key: 'area', w: W.meta },
-  { key: 'who', w: W.text },
-  { key: 'amount', w: W.text },
+  { key: 'who', w: W.text, ex: true, label: '対象' },
+  { key: 'amount', w: W.text, ex: true, label: '金額' },
   { key: 'note', w: W.text, ex: true, label: '金額の説明' }
 ];
 

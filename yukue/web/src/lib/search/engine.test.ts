@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { budget, update } from '../../test/fixtures.ts';
 import { catalog, grants, matters, programs, rsIndex, rsPayees } from '../../test/searchFixtures.ts';
 import { budgetCorpus, datasetsCorpus, mattersCorpus, payeesCorpus, programsCorpus, projectsCorpus, updatesCorpus } from './corpora.ts';
-import { anyMatch, excerptOf, hasTerm, makeDoc, orderKinds, parseQuery, scoreDoc, searchAll, searchCorpus, trimLongVowel, type Corpora } from './engine.ts';
+import { anyMatch, excerptOf, hasTerm, makeDoc, markQuery, orderKinds, parseQuery, scoreDoc, searchAll, searchCorpus, trimLongVowel, type Corpora } from './engine.ts';
 import { BONUS, W, type Corpus, type FieldSpec, type SearchKind } from './types.ts';
 import { rowsMaxYen } from './view.ts';
 import type { RsIndexFile } from '../../types.ts';
@@ -375,6 +375,26 @@ describe('当たった所の抜き出し', () => {
   it('抜き出してよくない欄（府省など、説明の行に出るもの）だけに当たったときは、抜き出さない', () => {
     expect(excerptOf(c.docs[0]!, c.fields, c.raw(0), parseQuery('財務省').terms)).toBeUndefined();
   });
+
+  it('題に無いことばが2つ以上あれば、そのどれもが見えるまで、同じ欄の離れた所・ほかの欄からも抜き出す', () => {
+    const fields = [
+      { key: 'title', w: 10, name: true },
+      { key: 'names', w: 8, ex: true, label: '別名' },
+      { key: 'desc', w: 3, ex: true, label: '説明' }
+    ];
+    const at = (title: string, names: string, desc: string, words: string): string | undefined => {
+      const raw = [title, names, desc];
+      const q = parseQuery(words);
+      return excerptOf(makeDoc(raw, 0), fields, raw, q.terms, q.cut);
+    };
+    // 題にある「年金」ではなく、題に無い「介護」の前後を出す
+    expect(at('年金の話', '', `年金の${'あ'.repeat(50)}介護のこと`, '年金 介護')).toBe(`説明：…${'あ'.repeat(14)}介護のこと`);
+    // 離れた2か所
+    const far = at('予算', '', `医療のこと。${'い'.repeat(60)}介護のこと。`, '医療 介護');
+    expect(far).toBe(`説明：医療のこと。${'い'.repeat(30)}…${'い'.repeat(14)}介護のこと。`);
+    // 2つの欄
+    expect(at('予算', '医療給付費', '年金・介護など', '介護 医療')).toBe('別名：医療給付費 ／ 説明：年金・介護など');
+  });
 });
 
 describe('すべての種類をさがす', () => {
@@ -544,5 +564,25 @@ describe('府省・機関の名前でさがしたとき', () => {
     expect(orgKeys(payeesCorpus(rsPayees))).toEqual([]);
     expect(orgKeys(budgetCorpus(budget))).toEqual([]);
     expect(orgKeys(mattersCorpus(matters))).toEqual([]);
+  });
+});
+
+describe('markQuery（当たった所の印）', () => {
+  const marks = (text: string, words: string): string[] =>
+    markQuery(text, parseQuery(words))
+      .filter(p => p.hit)
+      .map(p => p.text);
+
+  it('終わりの長音は、あれば印に入れる（「ー」だけを残さない）。無ければ、そこまで', () => {
+    expect(marks('スーパーコンピューターの整備', 'コンピューター')).toEqual(['コンピューター']);
+    expect(marks('スーパーコンピュータの整備', 'コンピューター')).toEqual(['コンピュータ']);
+    expect(marks('スーパーコンピューターの整備', 'コンピュータ')).toEqual(['コンピュータ']);
+  });
+  it('長音を外したことばは、別のことばの途中で切れている所には付けない', () => {
+    expect(marks('エコカンパニーとエコカー', 'エコカー')).toEqual(['エコカー']);
+  });
+  it('全角・半角、いくつかのことば', () => {
+    expect(marks('ＤＸの推進とdx人材のﾃﾞｼﾞﾀﾙ教育', 'dx デジタル')).toEqual(['ＤＸ', 'dx', 'ﾃﾞｼﾞﾀﾙ']);
+    expect(marks('医療', '')).toEqual([]);
   });
 });

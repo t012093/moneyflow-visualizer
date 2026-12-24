@@ -35,9 +35,14 @@ export interface TextPart {
 /**
  * 文字列を、さがしたことばに当たる部分と、そうでない部分に分ける（当たった所に印を付けて見せるため）。
  * もとの文字列は書きかえない。全角・半角などをそろえてくらべ、当たった範囲をもとの文字に戻して返す。
- * terms は queryTerms の結果（そろえた形）。
+ * terms は queryTerms の結果（そろえた形）。endOf は、そろえた文 folded の at で始まるところの、当たった範囲の終わり
+ * （当たりとしないなら -1。ふつうは、ことばの長さだけ）。
  */
-export function markTerms(text: string, terms: readonly string[]): TextPart[] {
+export function markTerms(
+  text: string,
+  terms: readonly string[],
+  endOf: (folded: string, at: number, term: string) => number = (_, at, term) => at + term.length
+): TextPart[] {
   if (!text) return [];
   const live = terms.filter(Boolean);
   if (!live.length) return [{ text, hit: false }];
@@ -58,7 +63,8 @@ export function markTerms(text: string, terms: readonly string[]): TextPart[] {
     for (;;) {
       const at = folded.indexOf(term, from);
       if (at < 0) break;
-      for (let k = at; k < at + term.length; k++) {
+      const end = endOf(folded, at, term);
+      for (let k = at; k < end; k++) {
         const o = owner[k];
         if (o !== undefined) hit[o] = true;
       }
