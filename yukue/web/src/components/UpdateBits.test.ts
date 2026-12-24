@@ -221,6 +221,13 @@ describe('記録の無い前の段階（stepForm の nr）：済みの形は、�
     expect(unrecordedNote({ reached: 0, at: 0 })).toBe('');
   });
 
+  it('記録の有無がまだ分からないあいだ（unsure）は、点線の輪のまま、「記録なし」とも「前の段階の記録はありません」とも言わない', () => {
+    const st: RowStage = { n: 6, reached: 2, at: 2, word: '国会審議', unsure: true };
+    expect(unrecordedNote(st)).toBe('');
+    expect(renderToStaticMarkup(createElement(StageDots, { st }))).toContain('（6段階のうち3段階め）');
+    expect(renderToStaticMarkup(createElement(StageLine, { steps: LAW, st }))).not.toContain(UNRECORDED_MARK);
+  });
+
   it('段階の線の記録なしの段階には、見える「記録なし」のことば。済みの段階には出さない', () => {
     const html = renderToStaticMarkup(createElement(StageLine, { steps: LAW, st: { n: 6, reached: 2, at: 2, word: '国会審議', recorded: [true, false, true, false, false, false] } }));
     const lis = [...html.matchAll(/<li[^>]*>(.*?)<\/li>/g)].map(m => m[1]!.replace(/<[^>]+>/g, ''));

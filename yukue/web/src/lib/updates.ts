@@ -304,7 +304,7 @@ export type RowStage = Pick<MatterStage, 'n' | 'reached' | 'at' | 'word'> & Part
  * 無ければ undated（案件の matterStage と同じ。動きの日付は、この段階の日ではない）。ほかの案件にひも付いた発表の日付は、その発表の日なので付けない。
  * 段階ごとの記録の有無（recorded）は、属する案件の出来事から（段階は名前で引く）。発表そのものには出来事（日付のある段階の記録）が無いので、
  * 属する案件が無いか、案件のどの出来事もこの動きの段階の名前に無ければ、付けない（前の段階は、どれも「記録なし」の形）。
- * unsure は、案件のファイルがまだ届いていないか、読めなかったこと。記録の有無が分からないまま描く段階に付ける（RowStage の unsure）
+ * unsure は、案件のファイルがまだ届いていないか、読めなかったこと。そのあいだの owner は、この動き1件だけの案件なので、前の段階の記録の有無は分からない（RowStage の unsure）
  */
 export function updateStage(
   u: Pick<UpdateItem, 'stage'> & Partial<Pick<UpdateItem, 'id'>>,
@@ -324,7 +324,7 @@ export function updateStage(
   const stopped = !!stop && STOPPED.test(s.label);
   // 段階ごとの記録の有無（属する案件の出来事。段階は名前で引く）
   const recorded = owner?.events?.length ? s.steps.map(name => owner.events!.some(e => owner.steps[e.at] === name)) : [];
-  const rec = recorded.some(Boolean) ? { recorded } : unsure ? { unsure } : {};
+  const rec = { ...(recorded.some(Boolean) ? { recorded } : {}), ...(unsure ? { unsure } : {}) };
   if (stopped && stopEvent && owner?.steps[stopEvent.at] === s.steps[at]) return { n, reached: at, at, word: stopEvent.text, stopped, ...rec };
   const same = !stop && !!owner && owner.origin !== 'bill' && owner.steps.length === n && owner.steps.every((x, i) => x === s.steps[i]);
   const reached = same ? Math.min(at, Math.max(0, Math.round(Number.isFinite(owner.cur) ? owner.cur : 0))) : at;

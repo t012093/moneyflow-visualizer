@@ -6,7 +6,7 @@ import type { CallState, RowStage } from '../../lib/updates.ts';
 import { stepLabel } from '../../lib/updates.ts';
 import type { RowDue } from '../../lib/updateRow.ts';
 import type { UpdateItem } from '../../types.ts';
-import { DayInColumn, Ja, Num } from '../Kit.tsx';
+import { DayInColumn, Num } from '../Kit.tsx';
 import { StageMark } from '../UpdateBits.tsx';
 
 /** あと何日か。きょう・あしたと、100日より先の日付は、数ではなくことばで（lib/due.ts の dueView） */
@@ -21,9 +21,7 @@ function Due({ due }: { due: NonNullable<RowDue['due']> }) {
       ) : (
         word !== undefined && <p className="k-days is-word">{word}</p>
       )}
-      <p className="k-date">
-        締切 <DayInColumn text={date ?? day ?? ''} />
-      </p>
+      <p className="k-date">締切 {day ? <b><DayInColumn text={day} /></b> : <DayInColumn text={date ?? ''} />}</p>
     </>
   );
 }
@@ -50,7 +48,8 @@ export function UpdateWhen({ due: { due, closed }, stage, st, call, type }: Prop
       {closed && (
         <p className="up-closed">
           <DayInColumn text={`${closed}で`} />
-          <Ja text="締め切られました" />
+          <wbr />
+          <span className="nb">締め切られました</span>
         </p>
       )}
       <p className="up-type">{type}</p>

@@ -15,28 +15,25 @@ import { DeadlineButton, OpenPoints, WatchActs, WatchButton } from '../WatchBits
 import { OpenPart } from './OpenPart.tsx';
 import { DocList, DocPoints } from './UpdateDocs.tsx';
 
-/** 3つの答え。人かAIが書いたときだけある */
+/** 3つの答え。人かAIが書いたときだけある。中身の無い答えは、見出しも出さない */
 function Answers({ qa }: { qa: NonNullable<UpdateItem['qa']> }) {
+  const rows = [
+    ['何が変わる', qa.what],
+    ['だれに関係', qa.who],
+    ['いつから', qa.when]
+  ] as const;
   return (
     <dl className="qa">
-      <div>
-        <dt>何が変わる</dt>
-        <dd>
-          <Ja text={qa.what} />
-        </dd>
-      </div>
-      <div>
-        <dt>だれに関係</dt>
-        <dd>
-          <Ja text={qa.who} />
-        </dd>
-      </div>
-      <div>
-        <dt>いつから</dt>
-        <dd>
-          <Ja text={qa.when} />
-        </dd>
-      </div>
+      {rows
+        .filter(([, text]) => text.trim())
+        .map(([label, text]) => (
+          <div key={label}>
+            <dt>{label}</dt>
+            <dd>
+              <Ja text={text} />
+            </dd>
+          </div>
+        ))}
     </dl>
   );
 }

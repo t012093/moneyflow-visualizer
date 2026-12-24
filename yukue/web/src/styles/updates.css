@@ -21,6 +21,8 @@
 #upF[aria-expanded="true"] .ic{transform:rotate(-90deg)}
 
 /* ---------- 絞り込みの欄 ---------- */
+/* えらんだ札は、さわっているあいだも、塗りのまま（字が読めるように） */
+#upFP .chip[aria-pressed="true"]:hover{background:var(--fill)}
 #upFP .inp{max-width:560px}
 .up-all{display:inline-flex;align-items:center;gap:12px;min-height:46px;margin-right:12px;font-weight:700;cursor:pointer}
 .up-all input{flex:none;width:22px;height:22px;margin:0}
@@ -75,10 +77,10 @@
 /* ---------- 開いた中 ----------
    題の列から右はしまで。左に見出し、右に中身 */
 .up-body{padding:0 0 30px calc(var(--w) + 22px);font-size:17px;line-height:1.7}
-.up-body>:not(.up-acts,.ai-help){border-bottom:1px solid var(--rule-3)}
-.up-body>:not(.up-acts,.ai-help):first-child,.up-body>.ai-help+*{border-top:1px solid var(--rule-2)}
-.up-body>.ai-help{padding-bottom:14px}
-.up-body>:last-child:not(.up-acts){border-bottom:0}
+.up-body>*{border-bottom:1px solid var(--rule-3)}
+.up-body>:first-child{border-top:1px solid var(--rule-2)}
+.up-body>:last-child{border-bottom:0}
+.up-body>.ai-help{padding:12px 0}
 .up-part,.qa>div{display:grid;grid-template-columns:176px minmax(0,1fr);column-gap:20px;padding:12px 0}
 .qa>div+div{border-top:1px solid var(--rule-3)}
 .up-body :is(.qa dt,.d-sub){font-size:16px;font-weight:700;line-height:1.8;word-break:keep-all}
@@ -87,8 +89,10 @@
 .up-part .wo li:last-child{padding-bottom:0;border-bottom:0}
 .up-body .src{padding:12px 0}
 .up-twin .lnk{margin-left:.4em}
-.up-acts{display:flex;flex-wrap:wrap;align-items:center;gap:6px 28px;padding:16px 0}
+.up-acts{display:flex;flex-wrap:wrap;align-items:center;gap:6px 28px;padding:12px 0}
 .up-acts :is(.tog,.lnk){font-size:17px}
+.d-sub .up-ai{margin-left:0}
+.up-part-b>.srcs{margin-top:-2px}
 .up-lifew .life{margin-top:8px}
 .up-lifew .file-note{margin-top:10px}
 .docs,.pts{display:grid;gap:8px}
@@ -117,8 +121,11 @@
   .up-today{display:inline;margin-right:.3em}
   .up-day .k-cnt .n{font-size:40px}
   .up-end{padding-left:var(--m)}
+  .up-part-b>.srcs{margin-top:-7px}
 }
 @container main (max-width:719.98px){
+  /* 一覧に無いことの1文は、太い文のつぎの行から */
+  #v-updates .nh-line b+span{display:block;margin:0}
   .k-sec.up-day{padding-top:36px}
   .up-day:first-child{padding-top:26px}
   .up-day .k-cnt .n{font-size:36px}
@@ -141,7 +148,9 @@
   .up-cut .fd-cut,.up-cut .fd-cutpast{font-size:16px}
   .up-body{padding:0 0 24px;font-size:16px}
   .up-part,.qa>div{display:block}
-  .up-acts{gap:0 24px}
+  .up-acts{gap:0 18px}
+  .up-acts :is(.tog,.lnk){font-size:16px}
+  .up-part-b>.srcs{margin-top:0}
   .up-lifew .life{margin:10px 0 2px}
   .feed-more .btn{width:100%;max-width:320px}
   #upFP .inp{max-width:none}

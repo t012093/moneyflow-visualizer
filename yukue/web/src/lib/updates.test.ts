@@ -29,6 +29,7 @@ import {
   matterStepName,
   matterStop,
   noStageText,
+  pageByDay,
   pickByTheme,
   resolveBriefing,
   safeLinks,
@@ -43,6 +44,7 @@ import {
   twinOf,
   twinSeen,
   twinStaged,
+  typeCounts,
   upcoming,
   updateStage,
   type UpdateFilter
@@ -62,6 +64,24 @@ const items = [
 ];
 
 describe('政策の動き：並べ方と絞り込み', () => {
+  it('種類ごとの件数は、その種類をえらんだときの一覧の件数（ほかの条件はそのまま）。いまえらんでいる種類では変わらない', () => {
+    for (const f of [ALL, { ...ALL, type: 'law' as const }, { ...ALL, theme: 'social' as const }, { ...ALL, query: '財務' }, { ...ALL, showAll: true }]) {
+      const n = typeCounts(items, f);
+      for (const type of ['all', 'law', 'budget', 'tax', 'system', 'grant', 'news'] as const) expect(n.get(type) ?? 0, type).toBe(filterUpdates(items, { ...f, type }).length);
+    }
+    expect([...typeCounts([], ALL)]).toEqual([['all', 0]]);
+  });
+
+  it('日ごとの件数は、まだ出していない分も入れた、その日の全部。出すのは、はじめから limit 件', () => {
+    const list = filterUpdates(sortUpdates(items), { ...ALL, showAll: true });
+    expect(pageByDay(list, 3).map(g => [g.date, ids(g.items), g.of])).toEqual([
+      ['2026-11-25', ['f'], 1],
+      ['2026-11-24', ['c', 'e'], 4]
+    ]);
+    expect(pageByDay(list, 60).map(g => [g.items.length, g.of])).toEqual([[1, 1], [4, 4], [1, 1]]);
+    expect(pageByDay([], 60)).toEqual([]);
+  });
+
   it('新しい日付が先。同じ日のなかでは重要度の高い順（同じなら元の順）', () => {
     expect(ids(sortUpdates(items))).toEqual(['f', 'c', 'e', 'b', 'd', 'a']);
     // 元の配列は並べ替えない
@@ -711,6 +731,11 @@ describe('案件のいまの段階（matterStage）：どの画面・答えも�
     expect(matterStage(matter({ id: 'mof:1', steps: [], events: [{ date: '2026-12-04', at: 0, text: '発表' }] }), new Map())).toBeNull();
     expect(matterStageWord(matter({ id: 'mof:1', steps: [] }), new Map())).toBeNull();
     expect(noStageText({ updatedAt: '2026-12-04' }, '2026-12-09')).toBe('12月4日（金）の発表です。段階の情報はありません。');
+  });
+
+  it('案件のファイルが届いていない・読めなかったあいだ（unsure）は、記録の有無が分からないことを付ける。ことばと位置は変えない', () => {
+    expect(updateStage(u, null, true)).toEqual({ n: 4, reached: 1, at: 1, word: '政府案を編成中', unsure: true });
+    expect(updateStage(u, null, false)).toEqual({ n: 4, reached: 1, at: 1, word: '政府案を編成中' });
   });
 
   it('政策の動きの段階（updateStage）：行の印と開いた中の段階の線のことばは、データの呼び名。公募は「公募」。段階の無い動きは null', () => {

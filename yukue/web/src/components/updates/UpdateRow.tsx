@@ -67,7 +67,7 @@ export function UpdateRow({ u, open, today, watched, anchor = true, onToggle }: 
             <button className="up-h k-go" type="button" aria-expanded={open} aria-controls={open ? bodyId : undefined} onClick={() => onToggle(row.current)}>
               {/* 行全体が押せるので、AIの札はリンクにしない（札の説明は、開いた中の1行：AiHelp） */}
               <span className="up-title">
-                <Ja text={u.title} title />
+                <Ja text={u.title || '題の記録が無い発表'} title />
                 {aiWritten(u) && <AiTag />}
               </span>
             </button>
