@@ -15,7 +15,7 @@ import { aiWritten, isHttps, matterStage, matterStepName, matterStop, type AiSpo
 
 /* ---------- 保存する形 ---------- */
 
-/** 追っている案件。cur・step と title は、前回「確認しました」を押したとき（または足したとき）の段階と、案件の名前 */
+/** 追っている案件。cur・step と title は、前回「確認ずみにする」を押したとき（または足したとき）の段階と、案件の名前 */
 export interface WatchedMatter {
   id: string;
   /**
@@ -74,7 +74,7 @@ export interface WatchState {
   conds: Condition[];
   deadlines: WatchedDeadline[];
   follow: ThemeId[];
-  /** 前回「確認しました」を押した日時（ISO 8601）。はじめての人は、はじめて開いた日時 */
+  /** 前回「確認ずみにする」を押した日時（ISO 8601）。はじめての人は、はじめて開いた日時 */
   seen: string;
 }
 
@@ -278,7 +278,7 @@ export function resolveMatterIds(w: WatchState, matterIdOf: (id: string) => stri
 }
 
 /**
- * 追っている案件の控えを書く（足したとき・「確認しました」のとき。state/store.ts）。いまの段階（番号と、段階の名前）と題を写し、
+ * 追っている案件の控えを書く（足したとき・「確認ずみにする」のとき。state/store.ts）。いまの段階（番号と、段階の名前）と題を写し、
  * 題が、AIが書いた動きから写したものなら ai: true（lib/updates.ts の matterAi と同じ決まり：案件と同じIDの動きをAIが書いたか）。
  * 段階の名前は、読み直しで残る名前（stepField）のときだけ書く（段階の無い案件には無い）
  */
@@ -329,7 +329,7 @@ function stepsWhenSaved(m: Pick<Matter, 'id' | 'type' | 'origin' | 'steps'>, wm:
 }
 
 /**
- * 控えの段階（前回「確認しました」を押したとき、または足したときの段階）が、案件のいまの段階の並びの何番目か。分からなければ -1。
+ * 控えの段階（前回「確認ずみにする」を押したとき、または足したときの段階）が、案件のいまの段階の並びの何番目か。分からなければ -1。
  * 控えの段階の名前は、段階の名前の控え（step）。名前の無い、前に保存した控えは、番号を、控えを書いたときの並び（stepsWhenSaved）で名前に読みかえる
  * （議員の法律の法案の番号2は、前の並びの「国会審議」。控えの題が、成立したあとの法律の名前なら、いまの並びの「公布」。税の法案の番号3は、前の並びの
  * 「国会審議」。それより小さい番号は、いまの並びで読む）。いまの並びの同じ番号が同じ名前なら、その番号（段階の並びの変わっていない案件は、前と同じに番号でくらべる）。
@@ -1781,11 +1781,11 @@ export function summarizeWatch(w: WatchState, index: WatchIndex, deps: WatchDeps
       // 審議が止まった案件には、次の節目も次の段階も無い（stoppedNote）
       if (!m || matterStop(m)) return [];
       const ai = aiOf(false, matterAiOf(m) && m.title);
-      // 次の節目・次の段階の言い方は、ウォッチの案件のカードの「次の節目」の欄・かんたん応答と同じ（lib/matters.ts の nextWord）
+      // 次の節目・次の段階の言い方は、ウォッチの案件を開いた中の「次の節目」の欄・かんたん応答と同じ（lib/matters.ts の nextWord）
       const nw = nextWord(m, today);
       if (!nw) return [];
       if (nw.kind === 'next') return [{ date: null, text: nw.what, of: `${m.title} ・ ${nw.when}${nw.past ? ` ・ ${NEXT_PAST_SHORT}` : ''}`, kind: 'matter', target: 'wm-' + m.id, ...ai }];
-      // 次の段階の時期は、行の短い言い方（文にしない。くわしい文は、案件のカードの「次の節目」の欄：lib/matters.ts の nextWord）
+      // 次の段階の時期は、行の短い言い方（文にしない。くわしい文は、案件を開いた中の「次の節目」の欄：lib/matters.ts の nextWord）
       return [{ date: null, text: `次は「${nw.what}」`, of: `${m.title} ・ ${nw.short}`, kind: 'matter', target: 'wm-' + m.id, ...ai }];
     })
   ];
@@ -1831,7 +1831,7 @@ export const stoppedNote = (m: Pick<Matter, 'stop' | 'events' | 'origin'>, today
 };
 
 /**
- * 審議が止まった案件の、ウォッチのカードの「審議の状況」の欄（次の節目の欄の代わり）に、文にせず形で出すもの：
+ * 審議が止まった案件の、ウォッチの案件を開いた中の「審議の状況」の欄（次の節目の欄の代わり）に、文にせず形で出すもの：
  * 止まったことを記録した出来事の日（date：「2026-12-14」、day：「12月14日」。記録が無ければ null）、一覧の審議状況のことば（label：止まった印「参議院議了」。
  * 印の無い前のファイルの国会の議案の案件では、出来事の文の中のことば「否決」）、その出来事の文（event：「参議院で否決」。審議状況のことばと同じ・記録が無ければ null）。
  * 要約（内容の欄）が同じことを文で言うので、文はくり返さない。この先のことは言わない（記録だけ）。動いている案件は null。
