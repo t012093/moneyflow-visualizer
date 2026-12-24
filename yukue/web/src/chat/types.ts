@@ -25,6 +25,8 @@ export type ViewAction =
   | { kind: 'update'; id: string }
   /** 制度をさがす を、立場で絞り込む。matched なら「あなたに合う制度」 */
   | { kind: 'programs'; aud: string; matched?: boolean }
+  /** 1つの制度を、制度をさがすの一覧の中で開く（手元の答えだけが使う。サーバーからは届かない） */
+  | { kind: 'program'; id: string }
   /** 画面を切り替えるだけ */
   | { kind: 'view'; view: ViewId }
   /** 申請の準備を始める */
@@ -67,6 +69,8 @@ export interface ReplyAction {
 export type ChatEffect =
   /** 案件をウォッチに足す */
   | { kind: 'watch-matter'; id: string }
+  /** 締切をウォッチに足す（制度の行の「ウォッチする」と同じキー。すでにあれば、そのまま） */
+  | { kind: 'watch-deadline'; key: string }
   /** 待ち受けを足す（近い条件がすでにあれば、足さない） */
   | { kind: 'add-condition'; cond: Condition };
 

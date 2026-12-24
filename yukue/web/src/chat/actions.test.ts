@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { AppStore, type Env } from '../state/store.ts';
-import { makeModel, matter, update } from '../test/fixtures.ts';
-import { ACTION_LABEL_RULE, CHAT_ACTION_KINDS, CHAT_VIEW_IDS, readChatAction, readReplyAction, runViewAction, searchLabel } from './actions.ts';
+import { jgrant, makeModel, matter, update } from '../test/fixtures.ts';
+import { ACTION_LABEL_RULE, applyChatEffects, CHAT_ACTION_KINDS, CHAT_VIEW_IDS, readChatAction, readReplyAction, runViewAction, searchLabel } from './actions.ts';
 import type { ViewAction } from './types.ts';
 
 function setup() {
@@ -9,7 +9,8 @@ function setup() {
   const env: Env = { readHash: () => hash, writeHash: v => void (hash = v), isOverlay: () => false, now: () => new Date('2026-11-24T03:00:00Z') };
   const model = makeModel({
     updates: { generatedAt: '2026-11-24T09:00:00.000Z', items: [update({ id: 'curated:a', date: '2026-11-20', type: 'law', theme: 'social', title: '改正法が公布' })] },
-    matters: { generatedAt: '2026-11-24T09:00:00.000Z', items: [matter({ id: 'm:a', title: '案件A' })] }
+    matters: { generatedAt: '2026-11-24T09:00:00.000Z', items: [matter({ id: 'm:a', title: '案件A' })] },
+    jgrants: { generatedAt: '2026-11-24T09:00:00.000Z', items: [jgrant({ id: 'j1', title: '省エネの補助金', start: '2026-11-20', end: '2026-12-10' })] }
   });
   const store = new AppStore(model, env);
   return { store, hash: () => hash };
@@ -42,6 +43,24 @@ describe('答えに付いた操作で、画面を動かす（すべての種類�
 
   it('すべての種類を試している', () => {
     expect(new Set(cases.map(c => c[0].kind))).toEqual(new Set(CHAT_ACTION_KINDS));
+  });
+
+  it('手元の答えだけが使う「この制度を開く」は、制度をさがすの「すべての制度」で、その制度を開く。サーバーから届いたものは読まない', () => {
+    const { store, hash } = setup();
+    runViewAction(store, { kind: 'program', id: 'jidou' });
+    expect(hash()).toBe('find/jidou');
+    expect(store.getState()).toMatchObject({ view: 'find', findMode: 'all', arg: 'jidou' });
+    expect(CHAT_ACTION_KINDS).not.toContain('program');
+    expect(readChatAction({ kind: 'program', id: 'jidou' })).toBeNull();
+  });
+
+  it('締切をウォッチに足す：「ウォッチする」のボタンと同じキーで1つ。もう一度頼まれても外さない', () => {
+    const { store } = setup();
+    for (let i = 0; i < 2; i++) {
+      applyChatEffects(store, [{ kind: 'watch-deadline', key: 'jg:j1' }]);
+      expect(store.getState().watch.deadlines.map(d => d.key)).toEqual(['jg:j1']);
+    }
+    expect(store.isDeadlineWatched('jg:j1')).toBe(true);
   });
 
   it('制度の一覧を開く操作は、読む人が前に入れた一覧の絞りこみ（Jグランツのことばと地域）を外して開く（答えの数と、開いた一覧の数が同じになるように）', () => {

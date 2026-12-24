@@ -2,6 +2,7 @@
  * 「AIに聞く」のうち、ウォッチに関わる聞き方。ほかの聞き方より先に、手元の規則で答える（デザインのファイル design/yukue-sample/index.html の watchAnswer にあたる）。
  *   ・「〜は、その後どうなった？」……案件の進み具合と、まだ決まっていないこと（「この件」なら、政策の動きで開いている項目）
  *   ・「〜が決まったら教えて」……その案件をウォッチに足す（決まっていない点の名前が入っていれば、その点を答える）
+ *   ・「（制度の名前）をウォッチして」「…の締切が近づいたら教えて」……その制度の締切をウォッチに足す（受付が終わっていれば、次の回を待ち受ける）
  *   ・「〜が出たら教えて」「〜を待ち受けたい」……条件にして待ち受ける（近い条件がすでにあれば、それを使う）
  *   ・「締切が近いものは？」「いま何をウォッチしている？」「待ち受けって何？」
  * 「出たら」を含むだけの質問（「補助金が出たらどうなる？」）は、頼みごととしては受け取らない。
@@ -9,13 +10,18 @@
 import { fileNames, fileUnsure, fileWaits, watchNeeds } from '../data/fileState.ts';
 import { callProgram } from '../lib/callProgram.ts';
 import { eventDateLabel } from '../lib/dates.ts';
+import { shortName } from '../lib/due.ts';
+import { isOver, statusLine } from '../lib/find.ts';
 import { filterJGrants } from '../lib/jgrants.ts';
 import { hasStages, nextWord } from '../lib/matters.ts';
+import { waitCond, waitWords } from '../lib/prep.ts';
 import {
   BASIS,
   byDeadline,
+  canonicalKey,
   COND_FIELDS,
   COND_LABELS,
+  deadlineInfo,
   deadlinePhrase,
   deadlineRank,
   deadlineTile,
@@ -25,8 +31,10 @@ import {
   hitsOf,
   isSavable,
   jgrantKey,
+  namedCondition,
   nearCondition,
   noAudNote,
+  programKey,
   readCond,
   readsNothing,
   STANDS_MAX,
@@ -47,7 +55,7 @@ import {
 } from '../lib/watch.ts';
 import { wordMissDropAllName, wordMissDropName } from '../lib/standText.ts';
 import { BAND_ANSWER } from '../lib/watchRow.ts';
-import type { Matter, OpenPoint, SourceLink } from '../types.ts';
+import type { Matter, OpenPoint, Program, SourceLink } from '../types.ts';
 // AIが整理した点に添える「（AIが整理）」（画面の札・段階の線の札と同じ定数から作ったもの）
 import { AI_ARRANGED_TEXT, AI_MARK_TEXT } from '../lib/aiMark.ts';
 import { eventAi, matterAiTitle, matterCall, matterStageWord, matterStop, noStageText, safeLinks, stepLabel, twinOf, type CallState } from '../lib/updates.ts';
@@ -804,6 +812,122 @@ function namedMatter(q: string, ctx: ChatContext, sum: WatchSummary): Matter | M
   return (watched.find(v => freshEvents(v, ctx.model.watchIndex, ctx.state.watch.seen).size) ?? watched[0])?.m ?? null;
 }
 
+/* ---------- 制度を名前でウォッチする ---------- */
+
+/** 制度の名前の終わりの、種類のことば（「新事業進出補助金」の「補助金」） */
+const PROG_KIND = /(?:補助金|助成金|給付金?|手当金?|支援金|一時金|交付金|資金)$/;
+/** 締切や受付のことば（「…の締切」「…の次の回」「…の受付」） */
+const PROG_DUE = /次の回|次回|締め?切り?日?|しめきり|受付|受け付け|申し?込み?|申請|募集|公募|期限|期間|開始/;
+/** 制度の名前のあとに付く、締切や受付のことばと「動き」 */
+const PROG_TAIL = new RegExp(`[のはがをにも、]*(?:(?:${PROG_DUE.source}|動き)[のはがをにも、]*)+$`);
+/** 締切が近づいたら知らせてほしい頼み（「…の締切が近づいたら教えて」） */
+const NEAR_ASK = /[のはがをにも、]*(?:近づいたら|近付いたら|近くなったら|迫ったら|せまったら|(?:に|が)?(?:なる|来る|くる|過ぎる|すぎる)?前に).*$/;
+/** 名前をくらべる形（nameKey。かぎかっこと区切りの字も除く） */
+const progKey = (s: string): string => nameKey(s).replace(/[「」『』、。]/g, '');
+/** 回・年度・かっこ書き（「第4回」「2026」「（創業型）」）。言われたら、その回・年度・型の制度だけ */
+const PROG_TURN = /第\d+回|20\d\d(?:年度?)?|[（(][^（）()]*[）)]/g;
+
+/** 制度の、呼ばれる名前：名前と短い名前、それぞれの、回・年度・かっこ書きを外したもの、かっこの中の名前（「…（失業給付）」） */
+function progNames(p: Program): Set<string> {
+  const full = [p.name, shortName(p)].map(progKey);
+  const inside = [...progKey(p.name).matchAll(/\(([^()]*)\)/g)].map(m => m[1]!).filter(x => PROG_KIND.test(x));
+  return new Set([...full, ...full.map(x => x.replace(PROG_TURN, '')), ...inside]);
+}
+
+/**
+ * ことば（body）が、制度の名前だけでできていれば、その制度（「持続化補助金」のように2つ以上に当たれば、すべて）。
+ * 呼ばれる名前そのもの（progNames）か、名前の中のことば（3字以上。「就学支援金」のように名前にそのままあれば2字以上）に、種類のことばをじかに付けたもの
+ * （「新事業進出補助金」「デジタル化補助金」）。「デジタル化の補助金」（話題と種類）や「デジタル化」（話題）は、制度の名前とは読まない（待ち受けの条件）
+ */
+function progsNamed(body: string, ctx: ChatContext): Program[] {
+  const b = progKey(body);
+  const exact = ctx.model.programs.filter(p => progNames(p).has(b));
+  if (exact.length) return exact;
+  const turns = b.match(PROG_TURN) ?? [];
+  const plain = b.replace(PROG_TURN, '');
+  const kind = PROG_KIND.exec(plain)?.[0];
+  const stem = kind ? plain.slice(0, -kind.length) : '';
+  if (!kind || stem.length < 2 || stem === '支援' || stem.endsWith('の')) return [];
+  return ctx.model.programs.filter(p => {
+    const n = progKey(p.name);
+    return turns.every(t => n.includes(t)) && (n.includes(plain) || (stem.length > 2 && n.includes(stem) && n.includes(kind)));
+  });
+}
+
+/**
+ * 制度を名前で言って、ウォッチする・知らせてほしいと頼んだとき（「児童手当をウォッチして」「新事業進出補助金の締切が近づいたら教えて」
+ * 「持続化補助金の次の受付が始まったら教えて」）の、その制度。案件の題を言っていれば、案件のこと。
+ * 制度の名前だけの「〜が出たら教えて」「〜を待ち受けたい」は、名前の待ち受け（これまでどおり）
+ */
+function progsAsked(q: string, ctx: ChatContext, ask: { follow: boolean; set: boolean; stand: boolean; tell: boolean }): Program[] {
+  const due = /締め?切|しめきり|期限/.test(q);
+  const near = ask.tell && due && NEAR_ASK.test(q);
+  if (!near && !ask.follow && !ask.stand && !(ask.set && !/(?:成立|施行)したら/.test(q))) return [];
+  const p = standPhrase(q)
+    .replace(near ? NEAR_ASK : /$^/, '')
+    .replace(/[をも、]*(?:ウォッチ(?:したい|に|へ)|入れて|入れたい|足したい|追加したい).*$/, '');
+  const body = p.replace(PROG_TAIL, '');
+  if (!body || (ask.stand && !ask.follow && body === p)) return [];
+  const said = nameKey(q);
+  if (matterPool(ctx).some(m => titlesOf(m, ctx).some(t => said.includes(nameKey(t))))) return [];
+  const one = progsNamed(body, ctx);
+  if (one.length) return one;
+  // 「児童手当と生活保護」：区切ったどれもが制度の名前なら、そのすべて
+  const parts = body.split(/と|や|、|及び|および/).map(x => progsNamed(x.replace(PROG_TAIL, ''), ctx));
+  return parts.length > 1 && parts.every(x => x.length) ? [...new Set(parts.flat())] : [];
+}
+
+/** 制度の名前を題に持つ、まだ止まっていない法案・法律（「児童扶養手当」と「児童扶養手当法の一部を改正する等の法律案」）。ほかの名前の途中（「特別児童扶養手当…」）は、ちがう */
+const billOf = (p: Program, ctx: ChatContext): Matter | undefined =>
+  ctx.model.matters.find(m => {
+    const at = nameKey(m.title).indexOf(progKey(shortName(p)));
+    return billLike(m, ctx) && !matterStop(m) && (at === 0 || (at > 0 && !/[\p{L}\p{N}]/u.test(nameKey(m.title)[at - 1]!)));
+  });
+
+/**
+ * 制度を名前で頼まれたときの答え：制度の行の「ウォッチする」と同じ締切を足す。決まった締切が無ければ、そう言って、その制度を開く。
+ * 2つ以上なら、どれも足さずに並べる。受付が終わった制度は、ここではなく、次の回の待ち受け（watchAnswer）
+ */
+function programAnswer(ps: readonly Program[], ctx: ChatContext): ChatReply {
+  const { model, state, today } = ctx;
+  const [p, ...others] = ps as [Program, ...Program[]];
+  if (others.length) {
+    return {
+      text: [
+        `名前に当たる制度が、${ps.length}件あります。ウォッチには1件ずつ足せます（まだ、どれも足していません）。`,
+        ...ps.map(x => `・${x.name}：${statusLine(x, today)}`),
+        `制度の名前を1つだけ入れて（「${shortName(p)}をウォッチして」のように）、もう一度聞いてください。`
+      ].join('\n')
+    };
+  }
+  const key = canonicalKey(model.watchIndex, programKey(p.id));
+  const info = p.deadline ? deadlineInfo(model.watchIndex, key) : null;
+  if (!info) {
+    const bill = billOf(p, ctx);
+    return {
+      text: [
+        `「${p.name}」には、決まった締切がありません。申し込みの時期は、「制度をさがす」のこの制度の行で見られます。`,
+        ...(bill ? [similarLine(bill, ctx)] : [])
+      ].join('\n'),
+      action: { label: 'この制度を開く', run: { kind: 'program', id: p.id } }
+    };
+  }
+  const watched = (w: WatchState): boolean => w.deadlines.some(d => canonicalKey(model.watchIndex, d.key) === key);
+  const was = watched(state.watch);
+  const kept = was && onlyHere(ctx, watched);
+  const lines = [
+    was ? `「${p.name}」の締切は、すでにウォッチしています。` : `ウォッチに足しました：「${p.name}」の締切`,
+    `締切：${deadlinePhrase(deadlineTile(model.watchIndex, { key, ...info }, today), today)}`
+  ];
+  return {
+    text: [...lines, kept ? NOT_STORED : '締切が近づいたら、ウォッチとホームに出します。'].join('\n'),
+    unstored: was ? undefined : [...lines, NOT_STORED].join('\n'),
+    unsaved: kept || undefined,
+    effects: was ? undefined : [{ kind: 'watch-deadline', key }],
+    action: { label: 'ウォッチで締切を見る', run: { kind: 'watch', target: 'wd-' + key } }
+  };
+}
+
 export function watchAnswer(q: string, ctx: ChatContext): ChatReply | null {
   const { model, state, today } = ctx;
   const tell = /教えて|知らせて|しらせて|通知/.test(q);
@@ -812,7 +936,17 @@ export function watchAnswer(q: string, ctx: ChatContext): ChatReply | null {
   const follow = /ウォッチ(して(?![いる])|したい)/.test(q) || (/ウォッチ(に|へ)/.test(q) && add);
   const stand = (WHEN_NEW.test(q) && tell) || /待ち受け(て(?![いる])|たい)/.test(q) || (/待ち受け(に|へ)/.test(q) && add);
 
-  if (set || follow) {
+  // 制度を名前で言った頼みは、案件にも、「締切」ということばの待ち受けにもしない。受付が終わった制度なら、制度の行の「次の回を待つ」と同じ待ち受け
+  // （「持続化補助金」のように2つの制度に当たっても、待つ名前が同じなら1つ）
+  const progs = progsAsked(q, ctx, { follow, set, stand, tell });
+  const [prog] = progs;
+  const over = !!prog && progs.every(p => isOver(p, today) && waitWords(p) === waitWords(prog));
+  // 「〜に動きがあったら教えて」「〜が決まったら教えて」と、決まった締切の無い制度の名前だけを言ったら、その名前の待ち受け
+  const news = !!prog && !over && progs.length === 1 && set && !follow && !prog.deadline && !PROG_DUE.test(q);
+  if (prog && !over && !news) return programAnswer(progs, ctx);
+  const next = prog ? (over ? waitCond(prog, state.pf.pref) : readCond(standPhrase(q), state.pf)) : null;
+
+  if ((set || follow) && !next) {
     // 案件のファイルを待っている・読めなかったときは、ウォッチしている案件を、動き1件だけの代わりとして足し直さない（中身がまだ無いと言う）
     const late = mattersLate(ctx);
     const saved = late ? laterWatched(q, ctx) : null;
@@ -820,17 +954,17 @@ export function watchAnswer(q: string, ctx: ChatContext): ChatReply | null {
     const a = matterAnswer(q, ctx);
     if (a) return a;
   }
-  if (set || follow || stand) {
-    const p = standPhrase(q);
-    const c = p ? readCond(p, state.pf) : null;
+  if (set || follow || stand || next) {
+    const p = next ? next.q : standPhrase(q);
+    const c = next ?? (p ? readCond(p, state.pf) : null);
     // ことばから種類も対象も地域も読めず、言い方をつなぎのことばで分けただけのことばしか無ければ（どのつなぎのことばでも同じ：readsNothing）、
     // 案件の名前として聞かれたとみなす。話題の「子育て」が言う対象（子育て世帯）と、マイページの対象は、言い方から読んだものとは数えない
     // ただし、手続きのことばだけのとき（「見直し」「閣議決定」：processOnly）は、どの案件の名前でもないので、そのことばで待ち受ける（そう言う）
-    const proc = (set || follow) && processOnly(p, ctx);
+    const proc = (set || follow) && !next && processOnly(p, ctx);
     // 似た名前の案件が、審議の止まったものしか無ければ、足さずに、あることだけを言う
-    const dead = set || follow ? stoppedLike(q, ctx) : null;
+    const dead = (set || follow) && !next ? stoppedLike(q, ctx) : null;
     const also = dead ? [similarLine(dead, ctx)] : [];
-    if ((set || follow) && !proc && (!c || readsNothing(c, p))) {
+    if ((set || follow) && !next && !proc && (!c || readsNothing(c, p))) {
       return { text: ['どの案件のことか、分かりませんでした。案件の名前を入れるか、「政策の動き」で項目を開いてから、もう一度聞いてください。', ...also].join('\n') };
     }
     if (!c) return { text: standHelp(ctx), action: { label: 'ウォッチを開く', run: { kind: 'watch', target: 'w-stand' } } };
@@ -841,7 +975,8 @@ export function watchAnswer(q: string, ctx: ChatContext): ChatReply | null {
         action: { label: 'ウォッチを開く', run: { kind: 'watch', target: 'w-stand' } }
       };
     }
-    const near = nearCondition(state.watch.conds, c);
+    const same = over ? namedCondition : nearCondition;
+    const near = same(state.watch.conds, c);
     // マイページの設定を変えたあとで、同じことばで頼まれた：前のものと入れかわる
     const swap = swapOf(state.watch.conds, c);
     if (!near && !swap && state.watch.conds.length >= STANDS_MAX) {
@@ -851,7 +986,7 @@ export function watchAnswer(q: string, ctx: ChatContext): ChatReply | null {
       };
     }
     // 近い条件で待ち受けていても、このタブの中だけなら（保存できていない）、出たら知らせる約束は言わない
-    const kept = !!near && onlyHere(ctx, w => !!nearCondition(w.conds, c));
+    const kept = !!near && onlyHere(ctx, w => !!same(w.conds, c));
     const s = near ?? c;
     const hits = hitsOf(s, model.watchIndex, today, model.themeName);
     // 合うものの名前は1行に1つ（題の中にも「、」があるので、つなげると区切りが分からない）。
@@ -860,6 +995,7 @@ export function watchAnswer(q: string, ctx: ChatContext): ChatReply | null {
     // 前の読み方で保存した近い条件は、入れたことばとちがうことがある。そのときは、ちがいも言う（ウォッチの札と同じ一言）
     const gap = near ? gapNote(near, x => hitsOf(x, model.watchIndex, today, model.themeName).length, state.pf) : null;
     const head = [
+      ...(over ? [`${progs.map(x => `「${x.name}」`).join('と')}の受付は、終わっています。`] : []),
       `${near ? 'すでに、近い条件で待ち受けています' : swap ? '待ち受けの条件を入れかえました' : '待ち受けに足しました'}：「${s.q}」`,
       ...(proc ? [PROCESS_ONLY_LINE] : []),
       ...condLines(s, model.themeName),

@@ -2,12 +2,13 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { DATA_FILES, LOAD_TEXT, type AppData } from '../data/load.ts';
 import { buildModel } from '../data/model.ts';
 import { TWIN_MARK } from '../lib/updates.ts';
+import { waitCond } from '../lib/prep.ts';
 import { wordMissDropAllName, wordMissDropName } from '../lib/standText.ts';
 import { hitsOf, readCond, STANDS_MAX, wordGroupFacts, wordMissesOf, wordMissText, wordSets } from '../lib/watch.ts';
-import { textArg } from '../state/route.ts';
+import { argText, textArg } from '../state/route.ts';
 import { AppStore, type Env } from '../state/store.ts';
 import { fakeStorage, jgrant, makeModel, matter, program, update } from '../test/fixtures.ts';
-import type { Matter } from '../types.ts';
+import type { Matter, Program } from '../types.ts';
 import { applyChatEffects, runViewAction } from './actions.ts';
 import { ChatController } from './controller.ts';
 import { createLocalProvider, localAnswer } from './local.ts';
@@ -251,6 +252,129 @@ describe('AIに聞く：ウォッチの聞き方', () => {
     expect(store.getState().watch.matters.map(m => m.id)).toEqual(['gian:kaku-222-21', comment.id]);
     // 「その後どうなった？」も同じ
     expect(ask('医療の確保の法案は、その後どうなった？').text).not.toContain('省令');
+  });
+
+  describe('制度を名前で言って、ウォッチする・締切が近づいたら教えてほしいと頼む', () => {
+    const IT = 'デジタル化・AI導入補助金2026（通常枠）';
+    const NEWBIZ = '新事業進出・ものづくり商業サービス補助金（第2回）';
+    const progs: Program[] = [
+      program({ id: 'it-dx', name: IT, kind: '補助金', status: 'open', deadline: '2027-01-07', statusText: '受付中 ・ 2027年1月7日 17時まで（交付申請の最終締切）', short: { name: 'デジタル化・AI導入' } as Program['short'] }),
+      program({ id: 'shinmono', name: NEWBIZ, kind: '補助金', status: 'open', deadline: '2026-12-25', statusText: '受付中 ・ 2026年12月25日 15時まで' }),
+      program({ id: 'jidou', name: '児童手当', kind: '手当' }),
+      program({ id: 'jifu', name: '児童扶養手当', kind: '手当' }),
+      program({ id: 'seiho', name: '生活保護' }),
+      program({ id: 'p4', name: '小規模事業者持続化補助金（創業型）第4回', kind: '補助金', status: 'closed', statusText: '第4回の受付は2026年11月15日 17時に終わりました', short: { name: '持続化補助金（創業型）' } as Program['short'] }),
+      program({ id: 'p20', name: '小規模事業者持続化補助金（一般型 通常枠）第20回', kind: '補助金', status: 'closed', statusText: '第20回の受付は2026年11月15日 17時に終わりました', short: { name: '持続化補助金（一般型）' } as Program['short'] })
+    ];
+    // 制度の名前と、少しだけ重なる、関係の無い動きと法案
+    const near = [
+      update({ id: 'pubcomment:1', date: '2026-11-28', type: 'system', ministry: '経済産業省', title: 'デジタルガバナンス・コード（案）に対する意見公募要領について', stage: { steps: ['意見募集', '決定'], index: 0, label: '意見募集中' } }),
+      update({ id: 'pubcomment:2', date: '2026-11-28', type: 'system', ministry: 'こども家庭庁', title: '児童手当システムに関する標準の意見募集について', stage: { steps: ['意見募集', '決定'], index: 0, label: '意見募集中' } })
+    ];
+    const allowance = matter({ id: 'gian:san-222-11', title: '児童扶養手当法の一部を改正する等の法律案', origin: 'bill', type: 'law', steps: LAW, cur: 2, summary: '参議院議員提出の法案です。', events: [{ date: '2026-11-20', at: 2, text: '提出' }], updatedAt: '2026-11-20' });
+    const make = () => {
+      const s = setup([hosei, allowance], near);
+      const model = buildModel({ ...s.model.data, programs: progs });
+      const env: Env = { readHash: () => 'home', writeHash: () => undefined, isOverlay: () => false, now: () => new Date('2026-12-02T03:00:00Z') };
+      const store = new AppStore(model, env);
+      const answer = (q: string, storedWatch?: ChatContext['storedWatch']) => watchAnswer(q, { model, state: store.getState(), screen: '', today: TODAY, storedWatch });
+      const ask = (q: string) => {
+        const a = answer(q)!;
+        if (a.effects) applyChatEffects(store, a.effects);
+        if (a.action) runViewAction(store, a.action.run);
+        return a;
+      };
+      return { store, ask, answer, w: () => store.getState().watch };
+    };
+
+    it('締切のある制度：制度の行の「ウォッチする」と同じ締切を足す。案件も、「締切」ということばの待ち受けも足さない', () => {
+      for (const [q, name, key, line] of [
+        [`${IT}をウォッチして`, IT, 'prog:it-dx', '締切：2027年1月7日（木）17時まで（あと36日）'],
+        ['デジタル化補助金の締切をウォッチして', IT, 'prog:it-dx', '締切：2027年1月7日（木）17時まで（あと36日）'],
+        ['新事業進出補助金の締切をウォッチして', NEWBIZ, 'prog:shinmono', '締切：12月25日（金）15時まで（あと23日）'],
+        ['ものづくり補助金の締切が近づいたら教えて', NEWBIZ, 'prog:shinmono', '締切：12月25日（金）15時まで（あと23日）'],
+        ['ウォッチに、新事業進出補助金を入れて', NEWBIZ, 'prog:shinmono', '締切：12月25日（金）15時まで（あと23日）'],
+        ['「新事業進出補助金」をウォッチしたい', NEWBIZ, 'prog:shinmono', '締切：12月25日（金）15時まで（あと23日）']
+      ] as const) {
+        const { ask, w, store } = make();
+        const a = ask(q);
+        expect(a.text.split('\n'), q).toEqual([`ウォッチに足しました：「${name}」の締切`, line, '締切が近づいたら、ウォッチとホームに出します。']);
+        expect(a.unstored?.split('\n'), q).toEqual([`ウォッチに足しました：「${name}」の締切`, line, NOT_STORED]);
+        expect(w().deadlines.map(d => d.key), q).toEqual([key]);
+        expect([w().matters, w().conds], q).toEqual([[], []]);
+        expect(store.isDeadlineWatched(key)).toBe(true);
+        expect(a.action).toEqual({ label: 'ウォッチで締切を見る', run: { kind: 'watch', target: `wd-${key}` } });
+      }
+    });
+
+    it('もうウォッチしていれば、そう言って、外さない。このタブの中だけなら、保存できていないことを言う', () => {
+      const { ask, answer, w } = make();
+      ask('新事業進出補助金をウォッチして');
+      const a = ask('新事業進出補助金をウォッチして');
+      expect(a.text.split('\n')[0]).toBe(`「${NEWBIZ}」の締切は、すでにウォッチしています。`);
+      expect([a.effects, a.unstored, a.unsaved]).toEqual([undefined, undefined, undefined]);
+      expect(w().deadlines).toHaveLength(1);
+      const here = answer('新事業進出補助金をウォッチして', { ...w(), deadlines: [] })!;
+      expect(here.unsaved).toBe(true);
+      expect(here.text.endsWith(NOT_STORED)).toBe(true);
+    });
+
+    it('決まった締切の無い制度：何も足さず、そう言って、その制度を開く。名前の法案があれば添える', () => {
+      const { ask, w, store } = make();
+      for (const q of ['児童手当をウォッチして', '児童手当の締切をウォッチして', '児童手当の締切が近づいたら教えて', '児童手当の受付が始まったら教えて']) {
+        const a = ask(q);
+        expect(a.text, q).toBe('「児童手当」には、決まった締切がありません。申し込みの時期は、「制度をさがす」のこの制度の行で見られます。');
+        expect(a.action, q).toEqual({ label: 'この制度を開く', run: { kind: 'program', id: 'jidou' } });
+        expect(store.getState(), q).toMatchObject({ view: 'find', findMode: 'all' });
+        expect(argText(store.getState().arg!), q).toBe('jidou');
+      }
+      expect([w().matters, w().conds, w().deadlines]).toEqual([[], [], []]);
+      expect(ask('児童扶養手当をウォッチして').text).toContain('似た名前の案件に、「児童扶養手当法の一部を改正する等の法律案」（国会審議）があります。');
+      // 締切ではなく動きを待つ頼みは、名前の待ち受け（関係の無い案件は足さない）
+      expect(ask('児童手当に動きがあったら教えて').text).toMatch(/^待ち受けに足しました：「児童手当」\n/);
+      expect(w().matters).toEqual([]);
+    });
+
+    it('受付が終わった制度：制度の行の「次の回を待つ」と同じ待ち受け。2つに当たっても、待つ名前が同じなら1つ', () => {
+      const cond = waitCond(progs.find(p => p.id === 'p4')!, '');
+      for (const [q, first] of [
+        ['持続化補助金（創業型）をウォッチして', '「小規模事業者持続化補助金（創業型）第4回」の受付は、終わっています。'],
+        ['持続化補助金の次の回の受付が始まったら教えて', '「小規模事業者持続化補助金（創業型）第4回」と「小規模事業者持続化補助金（一般型 通常枠）第20回」の受付は、終わっています。']
+      ] as const) {
+        const { ask, w } = make();
+        const a = ask(q);
+        expect(a.text.split('\n').slice(0, 2), q).toEqual([first, '待ち受けに足しました：「持続化補助金」']);
+        expect(w().conds.map(c => [c.q, c.words, c.kind]), q).toEqual([[cond.q, cond.words, cond.kind]]);
+        expect([w().matters, w().deadlines], q).toEqual([[], []]);
+        expect(ask(q).text.split('\n')[1], q).toBe('すでに、近い条件で待ち受けています：「持続化補助金」');
+        expect(w().conds, q).toHaveLength(1);
+      }
+    });
+
+    it('2つ以上の制度を言ったら、どれも足さずに並べる', () => {
+      const { ask, w } = make();
+      const a = ask('児童手当と新事業進出補助金をウォッチして');
+      expect(a.text.split('\n')).toEqual([
+        '名前に当たる制度が、2件あります。ウォッチには1件ずつ足せます（まだ、どれも足していません）。',
+        '・児童手当：通年',
+        `・${NEWBIZ}：受付中 ・ 2026年12月25日 15時まで`,
+        '制度の名前を1つだけ入れて（「児童手当をウォッチして」のように）、もう一度聞いてください。'
+      ]);
+      expect(a.effects).toBeUndefined();
+      expect([w().matters, w().conds, w().deadlines]).toEqual([[], [], []]);
+    });
+
+    it('制度の名前だけでないもの（話題・法案・案件の題）と、制度の名前だけの「〜が出たら教えて」は、これまでどおり', () => {
+      const { ask, w } = make();
+      // 話題に「の補助金」を付けて言ったら、題の似た意見募集を足さず、待ち受けにする
+      ask('デジタル化の補助金をウォッチして');
+      ask('持続化補助金が出たら教えて');
+      expect(w().conds.map(c => c.q).sort()).toEqual(['デジタル化の補助金', '持続化補助金']);
+      ask('児童扶養手当の法案をウォッチして');
+      ask('「児童手当システムに関する標準の意見募集について」をウォッチして');
+      expect(w().matters.map(m => m.id)).toEqual(['gian:san-222-11', 'pubcomment:2']);
+      expect(w().deadlines).toEqual([]);
+    });
   });
 
   it('参議院で否決（「参議院議了」）・「議決不要」の法案も、記録だけを言う（「議決不要されました」とは言わない）。ウォッチに足したときの1文も同じ', () => {
