@@ -270,6 +270,12 @@ export interface ProgramCutoff {
 export interface Program {
   id: string;
   name: string;
+  /**
+   * ふだんの呼び名（「子ども手当」「失業保険」）。「AIに聞く」・さがす・AIのサーバーの道具が、そのことばでもこの制度を見つけるのに使う
+   * （制度の行には出さない。さがすでは、このことばで当たったときに「ふだんの呼び名」として出る）。
+   * その名前で、この国の制度を指すと言えるものだけ（ほかの制度も指すことばは入れない）
+   */
+  aka?: string[];
   kind: string;
   aud: Audience[];
   theme: ThemeId;

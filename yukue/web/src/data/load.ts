@@ -580,6 +580,7 @@ function cleanProgram(v: unknown): Program | null {
   return {
     id: v.id,
     name: v.name,
+    aka: cleanTexts(v.aka),
     kind: strOr(v.kind, ''),
     aud,
     theme: isStr(v.theme) && isThemeId(v.theme) ? v.theme : 'other',
