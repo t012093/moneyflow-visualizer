@@ -129,6 +129,24 @@ const tornWords = (page, sel) =>
     return out;
   }, sel);
 
+/** 「その後は？」の位置（開いた中身の左上から）。追っている案件の行を、どれも開いて測り、また閉じる */
+const askPlaces = page =>
+  page.evaluate(async () => {
+    const drawn = () => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)));
+    const rows = [...document.querySelectorAll('#v-watch li.wm')].filter(a => a.querySelector('.k-act button[aria-expanded]'));
+    for (const a of rows) a.querySelector('.k-act button[aria-expanded="false"]')?.click();
+    await drawn();
+    const out = rows.map(a => {
+      const box = a.querySelector('[id^="wlog-"]').getBoundingClientRect();
+      const r = [...a.querySelectorAll('[id^="wlog-"] button')].find(x => x.textContent.includes('その後は'))?.getBoundingClientRect();
+      const px = v => Math.round(v * 10) / 10;
+      return { id: a.id, left: r ? px(r.left - box.left) : null, top: r ? px(r.top - box.top) : null, seen: !!r && r.height > 0 };
+    });
+    for (const a of rows) a.querySelector('.k-act button[aria-expanded="true"]')?.click();
+    await drawn();
+    return out;
+  });
+
 const sameSet = (a, b) => a.length === b.length && [...a].sort().join('\n') === [...b].sort().join('\n');
 
 /**
@@ -988,24 +1006,7 @@ async function track(R) {
         await page.locator(`li[id="wm-${PHRASE_M}"]`).screenshot({ path: path.join(SHOTS, `watch-phrases-${width}-${scheme}.png`) });
       }
       // 「その後は？」は、どの案件でも、開いた中身のはじめの同じ所（ひとつだけ、次の行に落ちたり、ほかのボタンのあとになったりしない）
-      const asks = await page.evaluate(() => {
-        const rows = [...document.querySelectorAll('#v-watch li.wm')];
-        for (const b of rows.map(a => a.querySelector('.k-act button[aria-expanded="false"]'))) b?.click();
-        return new Promise(done =>
-          requestAnimationFrame(() =>
-            requestAnimationFrame(() =>
-              done(
-                rows.map(a => {
-                  const box = a.querySelector('[id^="wlog-"]').getBoundingClientRect();
-                  const b = [...a.querySelectorAll('[id^="wlog-"] button')].find(x => x.textContent.includes('その後は'));
-                  const r = b?.getBoundingClientRect();
-                  return { id: a.id, left: r ? Math.round((r.left - box.left) * 10) / 10 : null, top: r ? Math.round((r.top - box.top) * 10) / 10 : null, seen: !!r && r.height > 0 };
-                })
-              )
-            )
-          )
-        );
-      });
+      const asks = await askPlaces(page);
       check(
         where,
         'ウォッチ：「その後は？」は、どの案件でも、開いた中身のはじめの同じ所',
@@ -2385,17 +2386,17 @@ async function notHere(R) {
   }
 }
 
-/** 段階の線・候補の札・「その後は？」・段階の無い発表（checks/shared/stages.cjs）。実データのどの案件もウォッチして、データの読み方と比べる */
+/** 段階の線・候補の行・「その後は？」・段階の無い発表（checks/shared/stages.cjs）。実データのどの案件もウォッチして、データの読み方と比べる */
 async function stages(R) {
   const { data, today, NOW_MS } = R;
-  const { staged, want, stageOf, dotsOf, going, goingC, goingW, BARE0, BARE, bare, bareC } = stageFacts(R);
+  const { staged, want, stageOf, going, goingC, goingW, BARE0, BARE, bare, bareC } = stageFacts(R);
   for (const frame of STAGE_FRAMES) {
     const s = await openStages(R, frame);
     if (!s) continue;
-    const { where, useCase, closeDock, markOf, done } = s;
+    const { where, useCase, closeDock, done } = s;
     let page = s.page;
     s.onPage(p => (page = p));
-    // ウォッチに足す候補の札（まだ何もウォッチしていないとき）：進めている段階のある案件は、そのことばと点
+    // ウォッチに足す候補の行（まだ何もウォッチしていないとき）：進めている段階のある案件は、そのことば
     await page.goto(BASE + '#watch');
     await page.waitForSelector('section.view[data-view="watch"]');
     await closeDock();
@@ -2405,10 +2406,11 @@ async function stages(R) {
       const onChip = cases.real(going && (await page.locator(`button[id="wa-${going.id}"]`).count()) ? going : null);
       const c = onChip ? null : cases.candidateMatter(data, going ? staged.find(x => x.id === going.id) : cases.goingMatter(data, today));
       const w = onChip || (c && { id: c.item.id, title: c.item.title, ...stageOf(c.item) });
-      cases.ran(where, 'ウォッチに足す候補の札の、進めている段階', w, going ? `「${going.title}」が候補に並んでいない` : '実データに、着いた段階より先に出来事のある案件が無い', c && c.from);
+      cases.ran(where, 'ウォッチに足す候補の行の、進めている段階', w, going ? `「${going.title}」が候補に並んでいない` : '実データに、着いた段階より先に出来事のある案件が無い', c && c.from);
       const back = c ? await useCase(c.files) : null;
-      const [mk] = await markOf(`button[id="wa-${w.id}"] .sg`);
-      check(where, `ウォッチに足す候補の札：「${w.title}」は、いまの段階のことば（${w.word}）と、進めている段階の点`, w.toward != null && !!mk && mk.word === w.word && mk.dots.join() === dotsOf(w).join(), mk);
+      // 候補の行の左は、いまの段階のことばだけ（段階の点は無い）。まだ着いていない段階を、着いたようには言わない（「政府案を編成中」。「政府案」とは言わない）
+      const word = (await page.locator(`#w-start li:has(button[id="wa-${w.id}"]) .k-when`).innerText().catch(() => '')).trim();
+      check(where, `ウォッチに足す候補の行：「${w.title}」は、いまの段階のことば（${w.word}）`, w.toward != null && word === w.word, word);
       if (back) await back();
     }
 
@@ -2423,7 +2425,7 @@ async function stages(R) {
     await page.waitForFunction(n => document.querySelectorAll('#v-watch li.wm ol.life').length >= n, want.length, { timeout: 15000 }).catch(() => undefined);
     await fontsSettled(page);
     const t = await page.evaluate(want => {
-      const out = { cards: 0, bad: [], asks: [] };
+      const out = { cards: 0, bad: [] };
       /** 読み上げだけの文（.sr）を除いた文字 */
       const textOf = el => {
         const c = el.cloneNode(true);
@@ -2433,7 +2435,7 @@ async function stages(R) {
       for (const w of want) {
         const a = document.getElementById('wm-' + w.id);
         if (!a) {
-          out.bad.push(`${w.id}：カードが無い`);
+          out.bad.push(`${w.id}：行が無い`);
           continue;
         }
         out.cards++;
@@ -2470,9 +2472,12 @@ async function stages(R) {
             const plainB = li.querySelector('.tk-b:not(.tk-new)');
             const newB = li.querySelector('.tk-new');
             // いまの段階のことばは、進んだ日の下に分けて（区切りの線の下に）出し、「最新」の日はそのあと
-            const below = !!sep && !!plainB && sep.getBoundingClientRect().top >= plainB.getBoundingClientRect().bottom - 0.5 && !!(plainB.compareDocumentPosition(sep) & Node.DOCUMENT_POSITION_FOLLOWING);
+            // （線を縦にならべた電話の幅では、日付のとなりに、8px 以上あけて）
+            const tall = getComputedStyle(li.parentElement).display === 'block';
+            const [rs, rp] = [sep, plainB].map(x => x && x.getBoundingClientRect());
+            const below = !!sep && !!plainB && (tall ? rs.left >= rp.right + 8 || rs.top >= rp.bottom - 0.5 : rs.top >= rp.bottom - 0.5) && !!(plainB.compareDocumentPosition(sep) & Node.DOCUMENT_POSITION_FOLLOWING);
             const beforeNew = !newB || (!!sep && !!(sep.compareDocumentPosition(newB) & Node.DOCUMENT_POSITION_FOLLOWING));
-            const rule = sep ? getComputedStyle(sep).borderTopStyle : '';
+            const rule = !sep ? '' : tall ? '横' : getComputedStyle(sep).borderTopStyle;
             if (!sep || textOf(sep) !== w.word || !below || !beforeNew || rule === 'none') out.bad.push(`${at}：いまの段階のことば「${sep ? textOf(sep) : 'なし'}」が、進んだ日の下に分けて出ていない（「${w.word}」のはず。下 ${below}・最新の前 ${beforeNew}・線 ${rule}）`);
             // 読み上げの前置き：動いている案件は「いまは」、審議が止まった案件は、止まったことを記録した出来事なので「この段階で」
             const lead = sep && sep.previousElementSibling && sep.previousElementSibling.matches('.sr') ? sep.previousElementSibling.textContent : null;
@@ -2489,16 +2494,8 @@ async function stages(R) {
           }
           const latest = [...li.querySelectorAll('.tk-new')].map(b => ({ d: b.querySelector('time').getAttribute('datetime'), lt: (b.querySelector('.tk-lt') || {}).textContent || '' }));
           const wantL = i === w.at && w.latest ? [w.latest] : [];
-          if (latest.map(x => x.d).join() !== wantL.join() || latest.some(x => x.lt !== '最新')) out.bad.push(`${at}：最新の動きの日 ${JSON.stringify(latest)}（${wantL.join() || 'なし'}のはず）`);
+          if (latest.map(x => x.d).join() !== wantL.join() || latest.some(x => x.lt.trim() !== '最新')) out.bad.push(`${at}：最新の動きの日 ${JSON.stringify(latest)}（${wantL.join() || 'なし'}のはず）`);
         });
-      }
-      // 「その後は？」の位置（カードの右上からの距離）。どのカードでも同じ所
-      for (const a of document.querySelectorAll('#v-watch article.wm')) {
-        const b = [...a.querySelectorAll('.wm-top button')].find(x => x.textContent.includes('その後は'));
-        if (!b) continue;
-        const ra = a.getBoundingClientRect();
-        const rb = b.getBoundingClientRect();
-        out.asks.push({ id: a.id, right: Math.round((ra.right - rb.right) * 10) / 10, top: Math.round((rb.top - ra.top) * 10) / 10 });
       }
       return out;
     }, want);
@@ -2525,7 +2522,7 @@ async function stages(R) {
     else check(where, '衆議院から参議院へ進んだ法案の段階の線（作った場合）：データから、作るもとの法案が見つかる', false, '衆議院で議決し、いまの段階のことばが「参議院…」の、審議中の法案が無い');
     const movedBack = movedC ? await useCase(movedC.files, [movedC.item]) : null;
     if (moved) {
-      const g = await page.locator(`article[id="wm-${moved.id}"] ol.life > li`).nth(moved.at).evaluate(li => {
+      const g = await page.locator(`li[id="wm-${moved.id}"] ol.life > li`).nth(moved.at).evaluate(li => {
         const textOf = el => {
           if (!el) return null;
           const c = el.cloneNode(true);
@@ -2540,7 +2537,8 @@ async function stages(R) {
           date: b && b.querySelector('time').getAttribute('datetime'),
           name: b && b.getAttribute('aria-label'),
           word: textOf(w),
-          below: !!(b && w) && w.getBoundingClientRect().top >= b.getBoundingClientRect().bottom - 0.5,
+          // 縦にならべた線（電話の幅）では、日付のとなりに、8px 以上あけて
+          below: !!(b && w) && (w.getBoundingClientRect().top >= b.getBoundingClientRect().bottom - 0.5 || (getComputedStyle(li.parentElement).display === 'block' && w.getBoundingClientRect().left >= b.getBoundingClientRect().right + 8)),
           latest: n && n.getAttribute('datetime')
         };
       });
@@ -2552,8 +2550,9 @@ async function stages(R) {
       );
     }
     if (movedBack) await movedBack();
-    const ask0 = t.asks[0];
-    check(where, '「その後は？」は、どのカードでも右上の同じ所', t.asks.length >= want.length && t.asks.every(x => Math.abs(x.right - ask0.right) <= 0.5 && Math.abs(x.top - ask0.top) <= 0.5), t.asks.filter(x => !ask0 || x.right !== ask0.right || x.top !== ask0.top).slice(0, 5));
+    // 「その後は？」は、開いた中身のはじめ。どの案件でも同じ所（どの行も開いて測り、また閉じる）
+    const asks = await askPlaces(page);
+    check(where, '「その後は？」は、どの案件でも、開いた中身のはじめの同じ所', asks.length >= want.length && asks.every(x => x.seen && Math.abs(x.left - asks[0].left) <= 0.5 && Math.abs(x.top - asks[0].top) <= 0.5), asks.filter(x => !x.seen || Math.abs(x.left - asks[0].left) > 0.5 || Math.abs(x.top - asks[0].top) > 0.5).slice(0, 5));
 
     ranOnce(where, '進めている段階の案件の段階の線・かんたん応答・さがすの行・政策の動きの行', goingW, '実データに、着いた段階より先に出来事のある案件が無い', goingC && goingC.from);
     if (!goingW) check(where, '進めている段階の案件（作った場合）：データから、作るもとの案件と動きが見つかる', false, undefined);
@@ -2561,11 +2560,12 @@ async function stages(R) {
     if (goingW) {
       const going = goingW;
       // 進めている段階の案件：その段階の下に着いた日は無く、「最新」の日だけ。かんたん応答の答えも同じことば
-      const card = `article[id="wm-${going.id}"]`;
+      const card = `li[id="wm-${going.id}"]`;
       const g = await page.locator(`${card} ol.life > li`).nth(going.at).evaluate(li => ({ cls: li.className, plain: li.querySelectorAll('.tk-b:not(.tk-new)').length, latest: li.querySelectorAll('.tk-new').length }));
       check(where, `「${going.title}」：「${going.word}」の段階は進めているところの形で、その下に着いた日の日付を出さない`, g.cls === 'now go' && g.plain === 0, g);
       const before = await page.locator('.dock .msg.ai').count();
-      await page.locator(`${card} .wm-top button:has-text("その後は")`).click();
+      await page.locator(`${card} .k-act button[aria-expanded="false"]`).click();
+      await page.locator(`[id="wlog-${going.id}"] button:has-text("その後は")`).click();
       await page.waitForFunction(k => document.querySelectorAll('.dock .msg.ai').length > k, before, { timeout: 15000 });
       await page.waitForSelector('.dock .msgs[aria-busy="false"]', { timeout: 15000 });
       const ans = await page.locator('.dock .msg.ai .bub').last().innerText();
@@ -2579,15 +2579,15 @@ async function stages(R) {
     const bareBack = bareC ? await useCase(bareC.files) : null;
     if (bare && !bare.stage) {
       await page.goto(BASE + '#watch/' + encodeURIComponent(BARE));
-      await page.waitForSelector(`article[id="wa-${BARE}"]`, { timeout: 15000 });
+      await page.waitForSelector(`li[id="wa-${BARE}"]`, { timeout: 15000 });
       await closeDock();
-      const card = `article[id="wa-${BARE}"]`;
-      await page.locator(`${card} .wm-open`).click();
+      const card = `li[id="wa-${BARE}"]`;
+      // まだウォッチしていない案件の中身は、はじめから開いている
       const ymd = bare.date;
       const b = {
         track: await page.locator(`${card} ol.life`).count(),
-        ann: (await page.locator(`${card} .wm-ann`).allInnerTexts()).join(''),
-        next: await page.locator(`${card} .d-sub:text-is("次の節目")`).count(),
+        ann: (await page.locator(`${card} .k-name .k-sub`).allInnerTexts()).join(''),
+        next: await page.locator(`${card} .k-dl dt:text-is("次の節目")`).count(),
         all: await page.locator(card).innerText()
       };
       const day = forms.dayText(ymd, today);
