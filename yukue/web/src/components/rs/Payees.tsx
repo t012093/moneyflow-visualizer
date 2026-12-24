@@ -4,7 +4,7 @@ import { fyLabel } from '../../lib/dates.ts';
 import { colorByKey, directTotal, exceedsSpent, groupPayees, methodsOf, payeeListKind, payeeScale, rateOver, type FlowBars, type PayeeGroup, type YearRow } from '../../lib/project.ts';
 import { barPct, count } from '../../lib/projects.ts';
 import { tidyText } from '../../lib/text.ts';
-import { fmtShare } from '../../lib/yen.ts';
+import { fmtShare, fmtYen } from '../../lib/yen.ts';
 import { routeHref } from '../../state/route.ts';
 import type { RsPayee, RsProject } from '../../types.ts';
 import { Go, MoreArea, MoreButton, P, Row, Rows, Section } from '../Kit.tsx';
@@ -30,10 +30,12 @@ export function Payees({ project: p, rows, bars, payeeYear, sheet }: PayeesProps
   const { base, max } = payeeScale(p.payees.map(x => x.amount), directTotal(direct), row?.spent ?? null, unreconciled);
   const more = Math.max(0, p.payeeCount - p.payees.length);
   const n = p.payees.length;
+  // 線の意味：その年度に使ったお金の全部とくらべるか、いちばん大きい支払いとくらべるか（目盛りは payeeScale と同じ）
+  const line = kind === 'names-only' || !(max > 0) ? '' : spent != null && spent >= max ? `線の右はしは、使ったお金の全部（${fmtYen(spent)}）です。` : '線は、いちばん大きい支払いとくらべた長さです。';
   const note = !n ? null : kind === 'year' ? `${fyLabel(payeeYear)}・支出額の大きい順に${n}件` : kind === 'no-exec' ? `支出額の大きい順に${n}件` : `${n}件・金額の記載なし`;
   const list = { colors: colorByKey(bars), spent, base, max, amounts: kind !== 'names-only' };
   return (
-    <Section id="pjPay" headId="pjPayH" title="支出先" n={n || undefined} note={note}>
+    <Section id="pjPay" headId="pjPayH" title="支出先" n={n || undefined} note={note && `${note}${line && `。${line}`}`}>
       {!n && <P className="k-text">このシートには、支出先の記載がありません。</P>}
       {n > 0 && kind === 'names-only' && <P className="k-text pj-lead">このシートには、支出先の名前だけが載っています（金額の記載なし）。</P>}
       {unreconciled && <P className="k-text pj-lead">{`${fyLabel(payeeYear)}のシートの数字が合わないため、使ったお金に対する割合は出していません。`}</P>}
@@ -93,6 +95,7 @@ function PayeeRow({ g, no, spent, base, max, amounts }: Omit<ListProps, 'colors'
   const share = has && base != null && !over ? fmtShare(g.amount, base) : null;
   return (
     <Row
+      level={4}
       go={!!g.corp}
       className="pj-pg"
       name={

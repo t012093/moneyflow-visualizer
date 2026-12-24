@@ -17,7 +17,7 @@ import { NotHere } from '../components/States.tsx';
 import { loadRsIndex, loadRsProject, useLazy } from '../data/lazy.ts';
 import { fyLabel } from '../lib/dates.ts';
 import { keyFigures } from '../lib/keyFigures.ts';
-import { flowBars, payeeYearOf, yearRows } from '../lib/project.ts';
+import { flowBars, hasAnyAmount, notYetSpent, payeeYearOf, yearRows } from '../lib/project.ts';
 import { ministryNames, projectIdOf } from '../lib/projects.ts';
 import { tidyText } from '../lib/text.ts';
 import { useUi } from '../state/context.ts';
@@ -88,20 +88,22 @@ function ProjectPage({ data, project: p }: { data: PageData; project: RsProject 
   const sheet = isHttps(p.sheet) ? p.sheet : null;
   return (
     <>
-      <ProjectHead project={p} name={name} ministry={ministry} figures={keyFigures(rows, index.sheetYear, lite, p.accounts)} sheet={sheet} />
+      <ProjectHead project={p} name={name} ministry={ministry} figures={keyFigures(rows, index.sheetYear, lite, p.accounts)} other={hasAnyAmount(rows, p.payees)} sheet={sheet} />
 
       <Section id="pjFlow" headId="pjFlowH" title="お金のゆくえ" note={bars && `${fyLabel(bars.year)}（使ったお金の記録がある、いちばん新しい年度）`}>
         {bars ? (
           <MoneyLines bars={bars} project={p} payeeYear={payeeYear} sheet={sheet} />
         ) : (
           <P className="k-text">
-            {`この事業には、まだ使ったお金（執行額）の記録がありません。${p.start != null && p.start >= index.sheetYear ? `${fyLabel(p.start)}からの事業です。` : ''}`}
+            {notYetSpent(rows, p.start, index.sheetYear) && p.start != null
+              ? `この事業には、まだ使ったお金（執行額）の記録がありません。${fyLabel(p.start)}からの事業です。`
+              : 'このシートには、使ったお金（執行額）の記録がありません。'}
           </P>
         )}
       </Section>
 
       <Payees project={p} rows={rows} bars={bars} payeeYear={payeeYear} sheet={sheet} />
-      <Years rows={rows} sheet={sheet} />
+      <Years rows={rows} sheetYear={index.sheetYear} sheet={sheet} />
       <Texts project={p} />
 
       <Section id="pjLink" headId="pjLinkH" title="もとの資料と、さがす">

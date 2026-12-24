@@ -235,7 +235,7 @@ export function rankCategories(categories: readonly RsCategory[]): RsCategory[] 
  * 横棒の長さ（％）。全体の最大値 max に対する割合で、0〜100 に収める。
  * 0 より大きい値は、見えるように最低 minPct を残す。
  */
-export function barPct(value: number, max: number, minPct = 0.6): number {
+export function barPct(value: number, max: number, minPct = 0): number {
   if (!(max > 0) || !(value > 0)) return 0;
   return Math.min(100, Math.max(minPct, (value / max) * 100));
 }

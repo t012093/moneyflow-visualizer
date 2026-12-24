@@ -411,7 +411,7 @@
   .k-days.is-day{font-size:22px}
   .k-date,.is-word+.k-date{margin:0}
   .k-row :is(h3,h4){order:1;margin-top:10px;font-size:20px}
-  .k-row.no-when h3{margin-top:0}
+  .k-row.no-when :is(h3,h4){margin-top:0}
   .k-row .k-sub{order:2;font-size:16px;line-height:1.65}
   .k-row .k-prog,.k-row .k-state{order:3;font-size:16px}
   .k-row :is(.fd-cut,.fd-cutpast){grid-column:1/-1;font-size:16px}

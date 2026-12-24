@@ -207,10 +207,11 @@ describe('府省・主要経費の順位と横棒', () => {
     expect(rankCategories(cats).map(c => c.name)).toEqual(['b', 'a']);
   });
 
-  it('横棒の長さ：0〜100 に収め、小さくても見えるように残す。0 と最大0は描かない', () => {
+  it('線の長さ：0〜100 に収め、金額のとおり（いちばん短い長さを決めたときだけ、残す）。0 と最大0は描かない', () => {
     expect(barPct(50, 100)).toBe(50);
     expect(barPct(200, 100)).toBe(100);
-    expect(barPct(1, 1e6)).toBe(0.6);
+    expect(barPct(1, 1e6)).toBeCloseTo(0.0001, 10);
+    expect(barPct(1, 1e6, 0.6)).toBe(0.6);
     expect(barPct(0, 100)).toBe(0);
     expect(barPct(10, 0)).toBe(0);
     expect(barPct(Number.NaN, 10)).toBe(0);
