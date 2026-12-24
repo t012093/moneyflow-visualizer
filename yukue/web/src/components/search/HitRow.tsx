@@ -11,7 +11,7 @@ import type { SearchHit } from '../../lib/search/types.ts';
 import { NewTab } from '../Bits.tsx';
 import { Ext } from '../Icons.tsx';
 import { DayInColumn, Ja, Num, Row } from '../Kit.tsx';
-import { AiTag, KeepDates, StageMark } from '../UpdateBits.tsx';
+import { AiTag, StageMark } from '../UpdateBits.tsx';
 
 /** くらべる金額のある種類（日付は無い） */
 const YEN_KINDS: ReadonlySet<SearchHit['kind']> = new Set(['budget', 'projects', 'payees']);
@@ -128,14 +128,14 @@ function HitText({ hit, due, terms, today }: { hit: SearchHit; due: DueView | nu
           {state && (hit.badge?.tone ? <b>{state}</b> : <span>{state}</span>)}
           {context && (
             <span>
-              <KeepDates text={context} />
+              <Ja text={context} />
             </span>
           )}
           {/* 左に締切を出した公募は、発表の日をここに */}
           {date && (
             <span className="sx-date">
               <time dateTime={hit.date}>
-                <KeepDates text={date.day} />
+                <Ja text={date.day} />
               </time>
               {date.label ? ` ${date.label}` : 'に発表'}
             </span>
