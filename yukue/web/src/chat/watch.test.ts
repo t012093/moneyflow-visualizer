@@ -169,6 +169,90 @@ describe('AIに聞く：ウォッチの聞き方', () => {
     expect(setup([hosei, noted]).ask('「消費税の税率を引き下げる法律案」は、その後どうなった？').text).toContain('まだ決まっていないこと');
   });
 
+  describe('名前が似ているだけの、審議が止まった法案', () => {
+    // 2026-12-17 のデータの形：飲食料品の税率を下げる法律が成立し、似た題の参法は、議決不要・否決で止まった
+    const LAW_T = '租税及び社会保険料による負担の軽減のための飲食料品に係る消費税率の臨時的な引下げ及び就業者負担軽減支援金の支給に関する法律';
+    const DEAD_T = '消費税の税率を当分の間の措置として引き下げる等のために講ずべき措置に関する法律案';
+    const ALONE_T = '生活負担軽減給付等の実施等のために講ずべき措置に関する法律案';
+    const bill = (id: string, title: string, over: Partial<Matter>) =>
+      matter({ id, title, type: 'tax', origin: 'bill', steps: LAW, cur: 2, updatedAt: '2026-11-30', events: [{ date: '2026-11-30', at: 2, text: '参議院で議決不要' }], ...over });
+    const enacted = bill('gian:kaku-222-1', LAW_T, { cur: 3, summary: '内閣提出の法案です。', events: [{ date: '2026-11-30', at: 3, text: '参議院で可決し、成立' }] });
+    const dead = bill('gian:san-222-2', DEAD_T, { stop: '議決不要', summary: '参議院議員提出の法案です。' });
+    const alone = bill('gian:san-222-8', ALONE_T, { stop: '参議院議了', summary: '参議院議員提出の法案です。', events: [{ date: '2026-11-30', at: 2, text: '参議院で否決' }] });
+    const all = [hosei, dead, alone, enacted];
+    const LIKE = (t: string, state: string) => `似た名前の案件に、「${t}」（${state}）があります。`;
+
+    it('「消費税の法案は、その後どうなった？」：成立した法律で答え、止まった法案は、似た名前の案件として添える', () => {
+      for (const q of ['消費税の法案は、その後どうなった？', '消費税の引き下げの法案はどうなった？', '消費税の減税は、その後どうなった？']) {
+        const a = setup(all).ask(q).text.split('\n');
+        expect(a[0], q).toBe(`「${LAW_T}」は、いま「成立」の段階です。`);
+        expect(a[1], q).toBe(LIKE(DEAD_T, '参議院で議決不要'));
+      }
+      // ほかに似た名前の案件が無ければ、止まった法案で答える
+      const b = setup([hosei, dead]).ask('消費税の法案は、その後どうなった？').text;
+      expect(b.split('\n')[0]).toBe(`「${DEAD_T}」は、11月30日（月）に参議院で議決不要となりました。いまの状況は「議決不要」です。`);
+      expect(b).not.toContain('似た名前');
+    });
+
+    it('題を引いた・題のほとんどを言った・開いている・ウォッチ中なら、止まった法案で答え、似た名前の法律を添える', () => {
+      const first = `「${DEAD_T}」は、11月30日（月）に参議院で議決不要となりました。いまの状況は「議決不要」です。`;
+      for (const q of [`「${DEAD_T}」は、その後どうなった？`, `${DEAD_T}は、その後どうなった？`, `${DEAD_T.replace('法律案', '法案')}は、その後どうなった？`, '消費税の税率を当分の間の措置として引き下げる等のために講ずべき措置の法案は、その後どうなった？']) {
+        const a = setup(all).ask(q).text.split('\n');
+        expect(a.slice(0, 2), q).toEqual([first, LIKE(LAW_T, '成立')]);
+      }
+      const open = setup(all);
+      open.store.showMatter(dead.id);
+      expect(open.ask('消費税の法案は、その後どうなった？').text.split('\n').slice(0, 2)).toEqual([first, LIKE(LAW_T, '成立')]);
+      const kept = setup(all);
+      kept.store.watchMatter(dead.id);
+      expect(kept.ask('消費税の法案は、その後どうなった？').text.split('\n').slice(0, 2)).toEqual([first, LIKE(LAW_T, '成立')]);
+    });
+
+    it('ウォッチの頼み：似た名前だけでは、止まった法案を足さない。成立した法律を足すか、待ち受けにして、似た名前の案件として言う', () => {
+      for (const q of ['消費税の法案をウォッチして', '消費税の減税が決まったら教えて', 'ウォッチに、消費税の引き下げの法案を足して']) {
+        const { ask, store } = setup(all);
+        const a = ask(q).text;
+        expect(store.getState().watch.matters.map(m => m.id), q).toEqual([enacted.id]);
+        expect(a, q).toContain(LIKE(DEAD_T, '参議院で議決不要'));
+      }
+      const { ask, store } = setup(all);
+      const b = ask('生活負担軽減給付をウォッチして').text;
+      expect(store.getState().watch.matters).toEqual([]);
+      expect(b).toMatch(/^待ち受けに足しました：「生活負担軽減給付」/);
+      expect(b).toContain(LIKE(ALONE_T, '参議院で否決'));
+      // 題を引けば足す。段階が進むとは言わない
+      const c = ask(`「${ALONE_T}」をウォッチして`).text;
+      expect(store.getState().watch.matters.map(m => m.id)).toEqual([alone.id]);
+      expect(c).toContain('\n新しい出来事があったときに、ウォッチとホームに出します。');
+      expect(c).not.toContain('段階が進んだとき');
+    });
+  });
+
+  it('「医療の法案をウォッチして」：法案と言われたら、似た名前からえらぶのは法案だけ。省令の意見募集や会議は足さず、待ち受けにする', () => {
+    const comment = update({
+      id: 'pubcomment:495260301',
+      date: '2026-11-28',
+      type: 'system',
+      sourceId: 'egov',
+      ministry: '厚生労働省',
+      title: '高齢者の医療の確保に関する法律による保険者の前期高齢者交付金等の額の算定等に関する省令の一部を改正する省令案に関する意見募集について',
+      stage: { steps: ['意見募集', '決定'], index: 0, label: '意見募集中' }
+    });
+    const { ask, store } = setup([hosei], [comment]);
+    for (const q of ['医療の法案をウォッチして', '医療の法律案が成立したら教えて']) {
+      const a = ask(q).text;
+      expect(a, q).toMatch(/医療の法律?案」\n・種類：法律\n・ことば：医療/);
+    }
+    expect(store.getState().watch.matters).toEqual([]);
+    expect(store.getState().watch.conds[0]).toMatchObject({ kind: ['法律'], words: ['医療'] });
+    // 法案の名前なら、これまでどおり。法案と言わなければ、動きもえらぶ
+    ask('国際海上物品運送法の法案をウォッチして');
+    ask('高齢者の医療をウォッチして');
+    expect(store.getState().watch.matters.map(m => m.id)).toEqual(['gian:kaku-222-21', comment.id]);
+    // 「その後どうなった？」も同じ
+    expect(ask('医療の確保の法案は、その後どうなった？').text).not.toContain('省令');
+  });
+
   it('参議院で否決（「参議院議了」）・「議決不要」の法案も、記録だけを言う（「議決不要されました」とは言わない）。ウォッチに足したときの1文も同じ', () => {
     const bill = (id: string, title: string, stop: string | undefined, last: string) =>
       matter({
