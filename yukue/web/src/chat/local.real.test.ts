@@ -19,7 +19,7 @@ import { runViewAction, searchLabel } from './actions.ts';
 import { budgetNamesIn, localAnswer, wholeRuns } from './local.ts';
 import { localAnswer as round1Answer } from './local.round1.ts';
 import { screenLabel } from './screen.ts';
-import type { ChatContext, ChatReply } from './types.ts';
+import type { ChatContext, ChatReply, ReplyAction } from './types.ts';
 import type { JGrant, Program } from '../types.ts';
 
 /**
@@ -197,8 +197,13 @@ describe('かんたん応答：規則の知らない話題のことば（実際�
   const ctx = (): ChatContext => ctxOf(new AppStore(model, env));
   /** いまの答え（provider と同じく、7種類でさがして当たるときだけ、さがすボタンを先に） */
   const now = (q: string) => localAnswer(q, ctx(), hits);
+  /** ボタンの名前だけ、いまの「制度をさがす」のメニューの名前（「受付中の補助金」）にそろえる。開くものは同じ */
+  const grantsLabel = (x: ReplyAction): ReplyAction => (x.label === '受付中の補助金（Jグランツ）を表示' ? { ...x, label: '受付中の補助金を表示' } : x);
   /** 前の回の答え（local.round1.ts：コミット c473105 の src/chat/local.ts をそのまま写したもの）を、いまのデータで */
-  const before = (q: string): ChatReply => round1Answer(q, ctx());
+  const before = (q: string): ChatReply => {
+    const a = round1Answer(q, ctx());
+    return { ...a, ...(a.action ? { action: grantsLabel(a.action) } : {}), ...(a.actions ? { actions: a.actions.map(grantsLabel) } : {}) };
+  };
   /** 前の回と同じ答え：さがすボタンを先に出さないとき（どのことばも当たらないとしたとき）の答え */
   const plain = (q: string) => localAnswer(q, ctx(), () => false);
   /** 話題のことば：どのことばも当たるとしたときに、さがすボタンに出ることば（データの中身によらない）。前の回と同じ答えになる質問は '' */

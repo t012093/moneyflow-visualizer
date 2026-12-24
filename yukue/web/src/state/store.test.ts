@@ -316,22 +316,6 @@ describe('制度をさがす・申請の準備', () => {
     expect(store.getState()).toMatchObject({ aud: 'all', findMode: 'match' });
   });
 
-  it('合う制度の段階の絞りこみ：ほかの画面へ行って戻っても残る。チャットの答えのボタンで「あなたに合う制度」を開くと（showPrograms の matched）、すべてにもどる', () => {
-    const { store } = setup();
-    store.usePreset('person');
-    expect(store.getState().findLevel).toBe('');
-    store.setFindLevel('when');
-    store.go('home');
-    store.go('find');
-    expect(store.getState()).toMatchObject({ findMode: 'match', findLevel: 'when' });
-    // 「すべての制度」を開くボタンは、段階にさわらない（段階は「あなたに合う制度」の中だけの絞りこみ）
-    store.showPrograms('biz');
-    expect(store.getState()).toMatchObject({ findMode: 'all', findLevel: 'when' });
-    store.go('home');
-    store.showPrograms('person', true);
-    expect(store.getState()).toMatchObject({ view: 'find', findMode: 'match', findLevel: '' });
-  });
-
   it('受付中の補助金（Jグランツ）：読む人が入れたことばと地域は、画面の切りかえでは残る。チャットの答えのボタン（showJGrantList）で開くと外れる', () => {
     const { store, env } = setup();
     store.setFindMode('jgrants');
@@ -528,6 +512,14 @@ describe('ウォッチ', () => {
     // 別の入口から押すと、やめる
     expect(store.toggleDeadline('prog:p1')).toBe(false);
     expect(store.getState().watch.deadlines).toEqual([]);
+    // 前に、ちがう入口から二度置いていたもの：画面では1行なので、外すと両方なくなり、もどすと両方もどる
+    const twice = [{ key: 'prog:p1', title: '省エネ補助金', date: '2026-12-10' }, { key: 'up:mof:1', title: '発表', date: '2026-12-20' }, { key: 'jg:j1', title: '省エネ補助金', date: '2026-12-10' }];
+    store.restore({ pf: store.getState().pf, apps: {}, watch: { ...store.getState().watch, deadlines: twice } });
+    const r = store.takeOut('deadline', 'jg:j1')!;
+    expect(store.getState().watch.deadlines.map(d => d.key)).toEqual(['up:mof:1']);
+    expect(store.isIn(r)).toBe(false);
+    expect(store.putBack(r)).toBe(true);
+    expect(store.getState().watch.deadlines).toEqual(twice);
   });
 
   it('控えの題がAIの題なら、足したとき・「確認しました」のときに印（ai）も書く。データから消えても、締切の札と案件の札がその印を使う', () => {

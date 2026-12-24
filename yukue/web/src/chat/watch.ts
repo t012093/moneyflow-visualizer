@@ -856,13 +856,13 @@ export function watchAnswer(q: string, ctx: ChatContext): ChatReply | null {
       : [];
     return {
       text: [
-        'いま、締切をウォッチしているものはありません。「制度をさがす」で「締切をウォッチ」を押すと、ウォッチに並びます。',
+        'いま、締切をウォッチしているものはありません。「制度をさがす」で「ウォッチする」を押すと、ウォッチに並びます。',
         ...(soon.length ? ['受付中の補助金（Jグランツ）で、締切の近いものは次のとおりです。', ...soon.map(d => deadlineLine(d, today))] : []),
         ...late
       ].join('\n'),
       action:
         soon.length || grants
-          ? { label: '受付中の補助金を表示', run: { kind: 'programs', aud: 'all' } }
+          ? { label: '受付中の補助金を表示', run: { kind: 'programs', aud: 'jgrants' } }
           : { label: 'ウォッチを開く', run: { kind: 'watch', target: 'w-dl' } },
       actions: retry
     };

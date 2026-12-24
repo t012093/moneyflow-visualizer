@@ -678,7 +678,7 @@ describe('かんたん応答：制度の受付（「制度をさがす」と同�
       '受付中の補助金（Jグランツ）は1件です。'
     ]);
     expect(a.action?.run).toEqual({ kind: 'programs', aud: 'all' });
-    expect(a.actions).toEqual([{ label: '受付中の補助金（Jグランツ）を表示', run: { kind: 'programs', aud: 'jgrants' } }]);
+    expect(a.actions).toEqual([{ label: '受付中の補助金を表示', run: { kind: 'programs', aud: 'jgrants' } }]);
     // 出典は、受付中の制度の公式のページ
     expect(a.sources?.map(s => s.url)).toEqual(['https://example.go.jp/hayai', 'https://example.go.jp/osoi']);
   });
@@ -1307,7 +1307,7 @@ describe('答えに付いた操作で、画面を動かす', () => {
     store.showPrograms('biz');
     expect(label()).toBe('制度をさがす › 事業者・中小企業');
     store.setFindMode('jgrants');
-    expect(label()).toBe('制度をさがす › 受付中の補助金（Jグランツ）');
+    expect(label()).toBe('制度をさがす › 受付中の補助金');
     store.usePreset('person');
     expect(label()).toBe('制度をさがす › あなたに合う制度');
     store.startApply('jidou');

@@ -78,4 +78,40 @@ describe('外したものを、もとの場所にもどす', () => {
     expect(appsWith({ a: newAppRecord() }, [{ kind: 'app', id: 'b', item: rec }, { kind: 'cond', item: readCond('GX'), at: 0 }])).toEqual({ a: newAppRecord(), b: rec });
     expect(watchWith(w('A'), [{ kind: 'app', id: 'b', item: rec }])).toEqual(w('A'));
   });
+
+  it('同じ補助金を二度置いていた締切は、いっしょに外れて、どの順にもどしても、もとの並びにもどる', () => {
+    const d = (key: string) => ({ key, title: key, date: '2027-01-07' });
+    // j1 と p1 が同じ補助金、j2 と u2 も同じ補助金
+    const list = [d('jg:j1'), d('up:x'), d('jg:j2'), d('prog:p1'), d('up:u2')];
+    const start: WatchState = { ...w(), deadlines: list };
+    const twin = (now: WatchState, a: string, b?: string): { w: WatchState; r: Removed } => {
+      const [one, ...twins] = now.deadlines.flatMap((item, at) => (item.key === a || item.key === b ? [{ item, at }] : []));
+      return { w: { ...now, deadlines: now.deadlines.filter(x => x.key !== a && x.key !== b) }, r: { kind: 'deadline', ...one!, ...(twins.length ? { twins } : {}) } };
+    };
+    const picks: Record<'one' | 'two' | 'x', [string, string?]> = { one: ['jg:j1', 'prog:p1'], two: ['jg:j2', 'up:u2'], x: ['up:x'] };
+    const names = Object.keys(picks) as (keyof typeof picks)[];
+    const perms = <T,>(xs: readonly T[]): T[][] => (xs.length ? xs.flatMap(x => perms(xs.filter(y => y !== x)).map(p => [x, ...p])) : [[]]);
+    for (const off of perms(names)) {
+      for (const on of perms(names)) {
+        let now = start;
+        let gone: Removed[] = [];
+        const by = new Map<string, string>();
+        for (const n of off) {
+          const t = twin(now, ...picks[n]);
+          now = t.w;
+          gone.push(t.r);
+          by.set(n, removedKey(t.r));
+          expect(watchWith(now, gone)).toEqual(start);
+        }
+        expect(now.deadlines).toEqual([]);
+        for (const n of on) {
+          const plan = planBack(now, gone, gone.find(r => removedKey(r) === by.get(n))!);
+          now = putInto(now, plan.back);
+          gone = plan.rest;
+          expect(watchWith(now, gone)).toEqual(start);
+        }
+        expect(now).toEqual(start);
+      }
+    }
+  });
 });

@@ -76,7 +76,7 @@ export const PROMULGATION_UNDATED_SHORT = '日付は未記録';
 export type NextWord = { kind: 'next'; what: string; when: string; note: string | null } | { kind: 'step'; what: string; note: string; short: string };
 
 /**
- * 案件の次の節目・次の段階の言い方。ウォッチの案件のカードの「次の節目」の欄（views/WatchView.tsx。note）、かんたん応答の答え（chat/watch.ts。short）、
+ * 案件の次の節目・次の段階の言い方。ウォッチの案件の「次の節目」の欄（components/watch/MatterMore.tsx。note）、かんたん応答の答え（chat/watch.ts。short）、
  * ウォッチの「これからのこと」の行とホームの「ウォッチ中の動き」の行（lib/watch.ts。short）は、どれもこれで言う。
  * 審議が止まった案件・最後の段階まで進んだ案件・段階の無い案件は null（それぞれの言い方は、呼ぶ側）。
  * 次の節目（Matter.next）が無く、次の段階の時期が記録に無いときは、記録に無いとだけ言う（「示されていない」とは言わない：

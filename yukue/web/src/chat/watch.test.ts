@@ -1715,7 +1715,8 @@ describe('AIに聞く：起動のあとに届くファイル（ウォッチの�
     const none = lateSetup('failed', ['jgrants'], false).ask('締切が近いものは？');
     expect(none.text).toContain('いま、締切をウォッチしているものはありません。');
     expect(none.text).toContain('受付中の補助金（Jグランツ）を読み込めませんでした。下のボタンで、もう一度読み込めます。');
-    expect(none.action?.run).toEqual({ kind: 'programs', aud: 'all' });
+    // ボタンのことばどおり、受付中の補助金の一覧を開く
+    expect(none.action).toEqual({ label: '受付中の補助金を表示', run: { kind: 'programs', aud: 'jgrants' } });
     expect(none.actions).toEqual([{ label: '受付中の補助金をもう一度読み込む', run: { kind: 'retry', file: 'jgrants' } }]);
     const stale = lateSetup('failed', ['jgrants']).ask('締切が近いものは？');
     expect(stale.text).toContain('受付中の補助金（Jグランツ）を読み込めなかったので、補助金の締切は、ウォッチに置いたときの日付です。下のボタンで、もう一度読み込めます。');

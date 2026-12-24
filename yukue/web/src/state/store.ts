@@ -16,7 +16,7 @@
  *   こうすると、ほかのタブが足したものを消さず、「すべて消す」のあとで、ほかのタブが前の中身を書き戻すこともない。
  * ・保存されていた値がこわれていても止まらない。扱えない日付は直すか捨てる（画面が出なくなるので）。
  */
-import { PAGE_SIZE, isAudId, isThemeId, isUpdateType, type AudId, type MatchLevel, type ViewId } from '../content.ts';
+import { PAGE_SIZE, isAudId, isThemeId, isUpdateType, type AudId, type ViewId } from '../content.ts';
 import { fileStatus, type OptionalKey } from '../data/load.ts';
 import type { Model } from '../data/model.ts';
 import { cleanAppRecords, localDraft, newAppRecord, type AppRecord, type AppRecords } from '../lib/apply.ts';
@@ -102,11 +102,6 @@ export interface UiState {
   /* 制度をさがす */
   aud: AudId;
   findMode: FindMode;
-  /**
-   * 「あなたに合う制度」の段階の絞りこみ（'' はすべて）。ほかの画面へ行って戻っても（戻るボタンでも）、このタブを開いているあいだは覚えておく。
-   * チャットの答えのボタンで「あなたに合う制度」を開いたときは、すべてにもどす（showPrograms。答えの数とはじめの5件が、開いた一覧と同じになるように）
-   */
-  findLevel: MatchLevel | '';
   jgQuery: string;
   jgArea: string;
   jgLimit: number;
@@ -318,7 +313,6 @@ export class AppStore {
       openUp: null,
       aud: 'all',
       findMode: 'match',
-      findLevel: '',
       jgQuery: '',
       jgArea: '',
       jgLimit: PAGE_SIZE,
@@ -666,15 +660,9 @@ export class AppStore {
     else this.go('find', { findMode });
   };
 
-  /** 「あなたに合う制度」で、段階を絞る（'' はすべて） */
-  setFindLevel = (findLevel: MatchLevel | ''): void => this.set({ findLevel });
-
-  /**
-   * 立場で絞って「制度をさがす」を開く（チャットの答えのボタン）。matched なら「あなたに合う制度」を、段階で絞らずに開く
-   * （前に押した段階が残っていると、答えの数とはじめの5件が、開いた一覧とちがってしまう）
-   */
+  /** 立場で絞って「制度をさがす」を開く（チャットの答えのボタン）。matched なら「あなたに合う制度」を開く */
   showPrograms = (aud: string, matched = false): void => {
-    this.go('find', { aud: isAudId(aud) ? aud : 'all', findMode: matched ? 'match' : 'all', ...(matched ? { findLevel: '' as const } : {}) });
+    this.go('find', { aud: isAudId(aud) ? aud : 'all', findMode: matched ? 'match' : 'all' });
   };
 
   private programPatch(id: string): Partial<UiState> {
@@ -1068,10 +1056,10 @@ export class AppStore {
     }
     const index = this.model.watchIndex;
     const k = canonicalKey(index, id);
-    const at = w.deadlines.findIndex(d => canonicalKey(index, d.key) === k);
-    if (at < 0) return null;
-    this.saveWatch({ ...w, deadlines: w.deadlines.filter((_, i) => i !== at) });
-    return { kind, item: w.deadlines[at]!, at };
+    const [one, ...twins] = w.deadlines.flatMap((item, at) => (canonicalKey(index, item.key) === k ? [{ item, at }] : []));
+    if (!one) return null;
+    this.saveWatch({ ...w, deadlines: w.deadlines.filter(d => canonicalKey(index, d.key) !== k) });
+    return { kind, ...one, ...(twins.length ? { twins } : {}) };
   };
 
   /** 外したものと同じものが、いま入っているか（外したあとで、また足した・もどした） */

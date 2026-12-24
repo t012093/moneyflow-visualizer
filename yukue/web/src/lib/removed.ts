@@ -7,12 +7,13 @@ import type { Condition, WatchedDeadline, WatchedMatter, WatchState } from './wa
 
 /**
  * 外したもの：外す前とまったく同じ中身（前回見たときの段階の控え・申請の答えと下書きも）を、同じ場所へもどすための控え。
- * at は、外したときに、並びの何番目だったか
+ * at は、外したときに、並びの何番目だったか。
+ * 締切の twins は、同じ補助金を、ちがう入口（Jグランツ・制度・動き）から二度置いていたときの、残りの控え（画面では1行なので、いっしょに外して、いっしょにもどす。前から順）
  */
 export type Removed =
   | { kind: 'matter'; item: WatchedMatter; at: number }
   | { kind: 'cond'; item: Condition; at: number }
-  | { kind: 'deadline'; item: WatchedDeadline; at: number }
+  | { kind: 'deadline'; item: WatchedDeadline; at: number; twins?: readonly { item: WatchedDeadline; at: number }[] }
   | { kind: 'app'; id: string; item: AppRecord };
 
 /** 外したものの名前（画面の中で、1つに決まる） */
@@ -24,7 +25,7 @@ const into = <T>(list: readonly T[], item: T, at: number): T[] => [...list.slice
 export function putInto(w: WatchState, r: Removed): WatchState {
   if (r.kind === 'matter') return { ...w, matters: into(w.matters, r.item, r.at) };
   if (r.kind === 'cond') return { ...w, conds: into(w.conds, r.item, r.at) };
-  if (r.kind === 'deadline') return { ...w, deadlines: into(w.deadlines, r.item, r.at) };
+  if (r.kind === 'deadline') return { ...w, deadlines: [r, ...(r.twins ?? [])].reduce((list, x) => into(list, x.item, x.at), w.deadlines) };
   return w;
 }
 
@@ -39,6 +40,11 @@ export const appsWith = (apps: AppRecords, gone: readonly Removed[]): AppRecords
 
 type InWatch = Exclude<Removed, { kind: 'app' }>;
 const listOf = (w: WatchState, kind: InWatch['kind']): readonly InWatch['item'][] => (kind === 'matter' ? w.matters : kind === 'cond' ? w.conds : w.deadlines);
+/** 控えの場所を、並び list での場所に付け直す */
+function reseat(r: InWatch, list: readonly InWatch['item'][]): InWatch {
+  const at = list.indexOf(r.item);
+  return r.kind === 'deadline' && r.twins ? { ...r, at, twins: r.twins.map(t => ({ ...t, at: list.indexOf(t.item) })) } : { ...r, at };
+}
 
 /**
  * back をもどすときの、いまの並びでの場所と、残りの外したものの新しい場所。控えの at は、外したときの並びでの番号なので、
@@ -48,11 +54,12 @@ export function planBack(w: WatchState, gone: readonly Removed[], back: Removed)
   const rest = gone.filter(r => r !== back);
   if (back.kind === 'app') return { back, rest };
   let list = listOf(watchWith(w, gone), back.kind);
-  const drop = (item: InWatch['item']): number => {
-    const at = list.indexOf(item);
-    list = list.filter((_, i) => i !== at);
-    return at;
-  };
-  const moved = rest.map(r => (r.kind === back.kind ? { ...r, at: drop(r.item) } : r));
-  return { back: { ...back, at: list.indexOf(back.item) }, rest: moved };
+  const moved = rest.map(r => {
+    if (r.kind !== back.kind) return r;
+    const seat = reseat(r as InWatch, list);
+    const off: readonly InWatch['item'][] = [r.item, ...(r.kind === 'deadline' ? (r.twins ?? []).map(t => t.item) : [])];
+    list = list.filter(x => !off.includes(x));
+    return seat;
+  });
+  return { back: reseat(back, list), rest: moved };
 }

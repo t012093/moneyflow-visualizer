@@ -27,7 +27,7 @@ export function screenLabel(model: Model, st: UiState): string {
   if (m) t += ' › ' + m.title;
   if (st.view === 'find') {
     const mode = findModeOf(st);
-    if (mode === 'jgrants') t += ' › 受付中の補助金（Jグランツ）';
+    if (mode === 'jgrants') t += ' › 受付中の補助金';
     else if (mode === 'match') t += ' › あなたに合う制度';
     else if (st.aud !== 'all') t += ' › ' + AUD[st.aud];
   }

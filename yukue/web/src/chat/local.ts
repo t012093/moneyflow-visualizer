@@ -883,8 +883,8 @@ function jgrantsPart(ctx: ChatContext): { line: string; act: ReplyAction } | nul
   if (late === 'waiting') return null;
   if (late === 'failed') return { line: '受付中の補助金（Jグランツ）を読み込めませんでした。下のボタンで、もう一度読み込めます。', act: retryAct('jgrants') };
   const n = filterJGrants(ctx.model.data.jgrants.items, { query: '', area: '' }, ctx.today).length;
-  // 一覧の札は、立場ではなく「受付中の補助金（Jグランツ）」に切りかえる（chat/actions.ts の runViewAction）
-  return n ? { line: `受付中の補助金（Jグランツ）は${n}件です。`, act: { label: '受付中の補助金（Jグランツ）を表示', run: { kind: 'programs', aud: 'jgrants' } } } : null;
+  // 一覧は、立場ではなく「受付中の補助金」に切りかえる（chat/actions.ts の runViewAction）
+  return n ? { line: `受付中の補助金（Jグランツ）は${n}件です。`, act: { label: '受付中の補助金を表示', run: { kind: 'programs', aud: 'jgrants' } } } : null;
 }
 
 /** 組ごとの数（「いま申請できそう 3件、条件を確かめれば使える 3件」）。「制度をさがす」の見出しの数と同じ。0件の組と、対象外の見込みは言わない */
@@ -1094,7 +1094,7 @@ function ansApply(p: Program, today: string): ChatReply {
   const needs = steps.includes(1) ? `\nそろえるものは次のとおりです。\n${ap.needs.map(n => `・${n.name}`).join('\n')}` : '';
   const draft = steps.includes(2) ? `\n申請の準備では、${DRAFT_HELP}` : '';
   const text = `${first}${p.name}の提出先は、${ap.where}です。${ap.whereNote}${needs}${draft}\n提出はご本人が行います。正式に必要なものは、公募要領や窓口で確認してください。`;
-  // 受付が終わった回には、申請の準備をすすめない（制度のカードも、その回には「申請の準備をする」を出さない：components/FindBits.tsx）。
+  // 受付が終わった回には、申請の準備をすすめない（制度の行も、その回には「申請の準備をする」を出さない：lib/prep.ts の progAct）。
   // かわりに、その制度の並ぶ一覧と、次の回を確かめる公式ページ（制度について聞かれたときの答えと同じ：ansProgram）
   if (over) return { text, action: { label: '制度をさがす を表示', run: { kind: 'programs', aud: p.aud[0] ?? 'all' } }, sources: programLinks([p]) };
   return { text, action: { label: '申請の準備を開く', run: { kind: 'apply', id: p.id } } };

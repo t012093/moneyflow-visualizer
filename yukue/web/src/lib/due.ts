@@ -67,7 +67,7 @@ const inParens = (text: string): string => /（([^（）]{1,18})）/.exec(text)?
  *   受付が終わった … 「受付終了」と、終わった日（受付の文に日付があるとき）
  *   締切がある     … dueView（過ぎていれば「締切を過ぎました」）
  *   締切が無い     … データの短いことば（short.when。「通年」「春と秋」）と、その説明。無ければ、受付の状態（「通年」「これから」）と、受付の文のかっこの中
- * 先に済ませる手順の期限を過ぎたもの（依頼済みの人だけが申請できる）も、締切の数で言う（そのことは、行の中の1文で言う：FindBits.tsx の CutPast）
+ * 先に済ませる手順の期限を過ぎたもの（依頼済みの人だけが申請できる）も、締切の数で言う（そのことは、行の中の1文で言う：components/CutLine.tsx の CutPast）
  */
 export function programDue(p: Pick<Program, 'status' | 'statusText' | 'deadline' | 'cutoffs' | 'short'>, today: string): DueView {
   if (p.status === 'closed') {
