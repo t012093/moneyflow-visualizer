@@ -6,7 +6,7 @@ const path = require('path');
 const zlib = require('zlib');
 const { STEP } = require('../lib/steps.cjs');
 const { BASE, VIEWS, SITE, VIEW_TITLES, check, skip } = require('../lib/kit.cjs');
-const { pagesOf, openAs, toPage, openFolds } = require('./shared/pages.cjs');
+const { pagesOf, openAs, toPage, openFolds, arrived } = require('./shared/pages.cjs');
 /** このサイトが配る書体と太さ（「Zen Kaku Gothic New 500」）。読む所は src/fonts.ts の1か所だけなので、そこから読む */
 const SHIPPED = [...fs.readFileSync(path.join(__dirname, '../../src/fonts.ts'), 'utf8').matchAll(/^import '@fontsource\/([a-z-]+)\/(\d+)\.css';/gm)]
   .map(([, name, weight]) => `${name.replace(/(^|-)([a-z])/g, (_, dash, c) => (dash ? ' ' : '') + c.toUpperCase())} ${weight}`)
@@ -250,7 +250,7 @@ async function firstVisit(R) {
         if (p.mode) await page.locator('#v-find .fd-modes button', { hasText: p.mode }).click();
         if (p.ready) await page.waitForSelector(p.ready, { timeout: 30000 });
         for (let i = 0; i < 100 && !log.some(x => x.face); i++) await page.waitForTimeout(100);
-        await page.waitForFunction(() => !/読み込んでいます/.test(document.querySelector('main').innerText));
+        await arrived(page);
         const first = log.findIndex(x => x.face);
         if (spot === 'まん中') await page.evaluate(() => window.scrollTo(0, (document.documentElement.scrollHeight - innerHeight) / 2));
         await page.evaluate(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))));

@@ -33,7 +33,7 @@ const forms = require('./date-forms.cjs');
 const { BASE, SHOTS, check, skip, tally, failures, useFaces, fontsSettled } = require('./lib/kit.cjs');
 const { pinOf } = require('./lib/pin.cjs');
 const { STEP } = require('./lib/steps.cjs');
-const { pagesOf, openAs, toPage, openFolds, openDock } = require('./checks/shared/pages.cjs');
+const { pagesOf, openAs, toPage, openFolds, openDock, arrived } = require('./checks/shared/pages.cjs');
 
 const WIDTHS = [390, 1440];
 const HOUR_MS = 3600 * 1000;
@@ -203,7 +203,7 @@ async function walk(R, where, at, options) {
     const { context, page, errors, corpus } = await visit(R, who, at, options);
     for (const p of [...pagesOf(R), ...morePages(R)].filter(x => x.who === who)) {
       await toPage(page, p);
-      await page.waitForFunction(() => !/読み込んでいます/.test(document.querySelector('main').innerText), null, { timeout: 30000 });
+      await arrived(page);
       await openFolds(page);
       // たたんだ説明は、どれも開いて見る（見えないままの文字も、読み上げでは読まれる）
       await page.evaluate(() => document.querySelectorAll('#main details:not([open])').forEach(d => d.setAttribute('open', '')));

@@ -8,7 +8,7 @@ const { STEP } = require('../lib/steps.cjs');
 const { BASE, SHOTS, SIZES, JARGON, check } = require('../lib/kit.cjs');
 const { riverOf } = require('./shared/flow.cjs');
 const { FRAMES, openNotHere } = require('./shared/nothere.cjs');
-const { pagesOf, openAs, toPage } = require('./shared/pages.cjs');
+const { pagesOf, openAs, toPage, arrived } = require('./shared/pages.cjs');
 /** お金の流れが、データの使いみちをみな出しているか（空の画面や、途中で止まった画面でない） */
 const flowWhole = async (page, data) => {
   const uses = (await riverOf(page)).use.map(u => u.href);
@@ -521,11 +521,13 @@ async function everyMain(R) {
         }
         check(at, '待つあいだも、メニューでほかの画面へ移れて、もどれる', true, undefined);
         await toPage(page, p);
+        await arrived(page);
         await page.evaluate(() => window.scrollTo(0, 0));
         const [here, same] = [await mainText(page), await page.evaluate(() => window.__same === true)];
         // くらべる相手：はじめから届いたときの、同じ画面
         const plain = await openAs(R, 'used', { viewport: { width, height } });
         await toPage(plain.page, p);
+        await arrived(plain.page);
         const want = await mainText(plain.page);
         await plain.context.close();
         const i = [...want].findIndex((c, k) => c !== here[k]);

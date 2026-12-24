@@ -101,6 +101,8 @@ async function openAs(R, who, options = {}, route = null) {
 
 /** 待っているもの（「読み込んでいます」の箱・1行）が無くなるまで */
 const calm = page => page.waitForFunction(() => document.querySelector('main h1') && !document.querySelector('main [aria-busy="true"], main .file-note[data-state="waiting"], main .state[role="status"] .wait-note'), null, { timeout: 30000 });
+/** 本文のどこにも「読み込んでいます」「読み込み中です」が無くなるまで（さがすの数は、届いた種類から順に増える） */
+const arrived = page => page.waitForFunction(() => !/読み込(?:んでいます|み中)/.test(document.querySelector('main').innerText), null, { timeout: 30000 });
 /** 動き（色の変わり・はじめに流れて見せる線）が終わるまで。終わりの無い動き（待っている印）は数えない */
 const still = page => page.waitForFunction(() => document.getAnimations().every(a => a.playState !== 'running' || a.effect.getComputedTiming().iterations === Infinity), null, { timeout: 15000 });
 
@@ -167,4 +169,4 @@ async function openFolds(page) {
   await still(page);
 }
 
-module.exports = { pagesOf, savedOf, storageOf, openAs, toPage, openFolds, openDock, closeDock, calm, still };
+module.exports = { pagesOf, savedOf, storageOf, openAs, toPage, openFolds, openDock, closeDock, calm, arrived, still };
