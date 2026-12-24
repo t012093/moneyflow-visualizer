@@ -1,5 +1,7 @@
 /**
  * さがすことばと、アドレス（#search/ことば、#search/q=ことば&k=種類）のやりとり。
+ *   ・日本語の変換中（まだ決まっていない文字）は、欄にだけ出す。さがすことば・アドレス・読み上げには、決まってから使う
+ *     （変換の途中の「こそだて」で「ありませんでした」と言わない。ほかの一覧の欄と同じ決まり：components/listWords.ts）
  *   ・打っている間は、少し間をおいてアドレスを書きかえる（履歴は積まない）。読み込み直しても、送っても、同じ結果になる
  *   ・Enter で送ると、そのことばを「区切り」にする。区切りのことば（何も打っていない最初の画面も区切り）から打ちかえたときだけ、
  *     履歴を1つ積む（戻るで前のことば、または最初の画面に戻れる）
@@ -16,9 +18,12 @@ import { useApp, useUi } from '../../state/context.ts';
 const WRITE_DELAY = 400;
 
 export interface SearchWords {
-  /** 欄のことば（打っている途中のものも） */
+  /** 欄に見える文字（変換中の文字も） */
+  field: string;
+  /** さがすことば（決まった文字だけ。変換中は、その前のまま） */
   text: string;
-  setText: (text: string) => void;
+  /** 欄に打たれた文字。composing：日本語の変換中 */
+  type: (text: string, composing: boolean) => void;
   /** アドレスの条件 */
   arg: SearchArg;
   /** この画面が最後にアドレスに書いた（または、最後に見た）「そのさき」。ちがうアドレスになったら、外から来た（戻る・進む・リンク） */
@@ -33,7 +38,12 @@ export function useSearchWords(): SearchWords {
   const { store } = useApp();
   const st = useUi();
   const arg = useMemo(() => parseSearchArg(st.arg), [st.arg]);
-  const [text, setText] = useState(arg.q);
+  const [text, setWords] = useState(arg.q);
+  const [field, setField] = useState(arg.q);
+  const type = (v: string, composing: boolean): void => {
+    setField(v);
+    if (!composing) setWords(v);
+  };
   /** アドレスに書いた（または、アドレスから読んだ）ことば */
   const written = useRef(arg.q);
   // 外から来たアドレスも、描いたあとでここに覚える。覚えないと、戻ってから進んだとき、前に自分が書いたアドレスを
@@ -55,7 +65,7 @@ export function useSearchWords(): SearchWords {
     if (arg.q === written.current) return;
     written.current = arg.q;
     committed.current = true;
-    setText(arg.q);
+    type(arg.q, false);
   }, [arg.q]);
 
   // ことばが空なのに絞り込みなどが付いたアドレス（#search/q=&k=projects）は、何も付かない形に書きかえる
@@ -99,8 +109,9 @@ export function useSearchWords(): SearchWords {
     store.go('search', { arg: ownArg.current });
   };
   return {
+    field,
     text,
-    setText,
+    type,
     arg,
     ownArg,
     write,
@@ -112,7 +123,7 @@ export function useSearchWords(): SearchWords {
       store.setArg(ownArg.current);
     },
     clear: () => {
-      setText('');
+      type('', false);
       step({ q: '' });
     }
   };

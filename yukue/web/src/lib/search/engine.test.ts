@@ -261,7 +261,7 @@ describe('同じ点数のときの並び（種類ごと）', () => {
     expect(titles(c, '医療')).toEqual(['医療C', '医療B', '医療A']);
   });
 
-  it('追える案件：いちばん新しい出来事の日付が新しい順', () => {
+  it('法案と予算の案件：いちばん新しい出来事の日付が新しい順', () => {
     const c = mattersCorpus([...matters, { ...matters[0]!, id: 'gian:old', title: '医療の古い法案', updatedAt: '2025-01-01' }]);
     expect(titles(c, '法')).toEqual(['医療法等の一部を改正する法律案', '医療の古い法案']);
   });

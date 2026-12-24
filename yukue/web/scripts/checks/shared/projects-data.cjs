@@ -354,6 +354,8 @@ module.exports = ctx => {
           name: [...li.querySelector('h4').childNodes].filter(n => !(n.nodeType === 1 && n.classList.contains('pj-no'))).map(n => n.textContent).join('').trim(),
           yen: t(li.querySelector('.k-amt .pj-yen')),
           none: t(li.querySelector('.k-amt.is-none')),
+          sub: t(li.querySelector('.k-sub')) ?? '',
+          others: [...li.querySelectorAll('.pj-ct-o')].map(t),
           share: t(li.querySelector('.pj-share')),
           box: li.querySelector('.pj-bar') ? w(li.querySelector('.pj-bar')) : null,
           bar: li.querySelector('.pj-bar i') ? w(li.querySelector('.pj-bar i')) : null

@@ -36,7 +36,7 @@
  *   ・予算の項目の金額は、お金の流れと同じ文字（公表の金額 exact.oku を億円に四捨五入、1兆円からは兆円の小数1桁）。
  *     「雇用」の雇用・労災は 456億円（0.01兆円に丸めた値からの 500億円ではない）。1440px・ライトでは、56項目すべてを1つずつ確かめる
  *   ・当たったのが定例の発表だけのことば：「見つからない」と言わず、「定例の発表も出す」を押せる
- *   ・追える案件の結果を開くと、その案件（またはその案件のいちばん新しい動き）が開いた画面に行く
+ *   ・法案と予算の案件の結果を開くと、その案件（またはその案件のいちばん新しい動き）が開いた画面に行く
  *   ・ことばが空で絞り込みだけのアドレスは、何も付かない形に直る
  *   ・キーボード：箱から Tab で絞り込みへ、フォーカスの枠が見える。390px では、フォーカスした所が下のタブの帯に隠れない
  *   ・390px：注意書きの開閉・一覧へのリンクは、指で押せる高さ（44px）
@@ -54,7 +54,7 @@
  *          政策の動きの行の段階：段階の無い制度の発表は発表元だけ（段階の印も無い）、閣議で決めた制度の案件は段階の印のことばが
  *          データの段階の呼び名（決める前の段階は言わない）、
  *          閣議で配っただけの資料は発表元だけ（定例の発表も出す、で見る）。
- *          法案の2つの行（政策の動きの行と追える案件の行。320px・1440px、ライト・ダーク）：止まった法案は、どちらの行の点も同じ止まった形、
+ *          法案の2つの行（政策の動きの行と法案と予算の案件の行。320px・1440px、ライト・ダーク）：止まった法案は、どちらの行の点も同じ止まった形、
  *          成立の日が記録に無い法案は、どちらの行の日付も「最後の記録」の日で、段階の印に「日付は未記録」。成立の日のある法案は、
  *          どちらの行も成立の日（成立のあとに閣議で公布を決めた法律でも、閣議の日ではない）。
  *          同じ件の2つの知らせ（別の情報源が出した同じ件の動き。320px・1440px、ライト・ダーク）：締切を記録しているのが片方だけでも、
@@ -95,12 +95,12 @@ const NOISE_CANDIDATES = ['大臣記者会見', '答弁書', '表敬', '採用�
 /** どの種類を並べるか（lib/search/types.ts の SEARCH_KINDS と KIND_NAMES） */
 const KINDS = [
   ['updates', '政策の動き'],
-  ['matters', '追える案件'],
+  ['matters', '法案と予算の案件'],
   ['programs', '制度・補助金'],
   ['budget', '予算の項目'],
   ['projects', '事業'],
   ['payees', '支出先'],
-  ['datasets', '国のデータ・資料']
+  ['datasets', '国のデータの目録']
 ];
 /** 画面の時計の「いま」（集めたデータの、いちばん新しい日時の1分あと。run で決める） */
 let NOW = null;
@@ -445,7 +445,7 @@ async function run() {
       check(where, '帯の答え：さがせる種類の数は、下の行の数', numOf(land.n) === tiles.length && land.ans.startsWith('国の情報を'), land);
       check(where, '事業の件数が、データと同じ', nOf('事業') === index.projects.filter(p => p.id && p.n).length, nOf('事業'));
       check(where, '支出先の件数が、データと同じ', nOf('支出先') === payees.items.length, nOf('支出先'));
-      check(where, '国のデータの件数が、データと同じ', nOf('国のデータ・資料') === catalog.items.length, nOf('国のデータ・資料'));
+      check(where, '国のデータの件数が、データと同じ', nOf('国のデータの目録') === catalog.items.length, nOf('国のデータの目録'));
       check(where, '政策の動きの件数は、定例の発表を除いた数', nOf('政策の動き') === updates.items.filter(u => !u.noise).length, nOf('政策の動き'));
       const examples = await page.$$eval('#v-search .sx-ex a.lnk', els => els.map(e => ({ t: e.textContent, h: e.getAttribute('href') })));
       check(where, 'ことばの例が3つ以上、どれも #search/ことば', examples.length >= 3 && examples.every(e => e.h === '#search/' + encodeURIComponent(e.t)), examples);
@@ -733,14 +733,14 @@ async function run() {
         await c.context.close();
       } else check(where, '定例の発表だけに当たることば（作った場合）：データから、作るもとの動きと、定例でない動きに当たらないことばが見つかる', false, undefined);
 
-      /* ---------- 追える案件の結果を開く ---------- */
+      /* ---------- 法案と予算の案件の結果を開く ---------- */
       if (matterPick) {
         await page.goto(BASE + '#search/' + encodeURIComponent(matterPick.title));
         await page.waitForSelector('#v-search .sx-g:has(#sx-g-matters) .sx-row a.k-go');
         // どの案件も、ウォッチの画面で開く（ウォッチ中なら wm-<ID>、まだなら wa-<ID> のカード）。同じ名前の案件が2つあっても、IDで行き先が決まる
         const mh = '#watch/' + encodeURIComponent(matterPick.id);
         const hrefs = await page.locator('#v-search .sx-g:has(#sx-g-matters) .sx-row a.k-go').evaluateAll(els => els.map(e => e.getAttribute('href')));
-        check(where, `追える案件の結果は、どれもウォッチの画面のその案件へ行く（${matterPick.title}）`, hrefs.includes(mh) && hrefs.every(h => /^#watch\/./.test(h || '')), hrefs.slice(0, 5));
+        check(where, `法案と予算の案件の結果は、どれもウォッチの画面のその案件へ行く（${matterPick.title}）`, hrefs.includes(mh) && hrefs.every(h => /^#watch\/./.test(h || '')), hrefs.slice(0, 5));
         const row = page.locator(`#v-search .sx-g:has(#sx-g-matters) a.k-go[href="${mh}"]`).first();
         await row.click();
         await page.waitForFunction(h => location.hash === h, mh);
@@ -754,10 +754,10 @@ async function run() {
           },
           [mid, matterPick.title]
         );
-        check(where, `追える案件の結果（${matterPick.title}）を開くと、その案件のカードが見える`, seen, mh);
+        check(where, `法案と予算の案件の結果（${matterPick.title}）を開くと、その案件のカードが見える`, seen, mh);
         await page.goBack();
         await page.waitForSelector('#v-search');
-      } else skip(where, '追える案件の結果は、どれもウォッチの画面のその案件へ行く', 'データに、ウォッチの候補に出ない、題の短い案件が無い');
+      } else skip(where, '法案と予算の案件の結果は、どれもウォッチの画面のその案件へ行く', 'データに、ウォッチの候補に出ない、題の短い案件が無い');
 
       /* ---------- ことばが空で、絞り込みだけのアドレス ---------- */
       await page.goto(BASE + '#search/q=&k=projects');
@@ -1160,7 +1160,7 @@ async function run() {
       { q: '補助金', note: '多くの動きに当たる' },
       { q: '（株）', note: 'かっこ' },
       { q: '2026', note: '数字' },
-      { q: someProject.id, note: '事業ID', code: `#project/${someProject.id}` },
+      { q: someProject.id, note: '予算事業ID', code: `#project/${someProject.id}` },
       ...(corp ? [{ q: CORP_TYPED, note: '法人番号', code: `#payee/${CORP}` }] : []),
       { q: matterPick ? matterPick.title : '税制', note: '長い題' },
       { q: 'A/B&C=50%+#?', note: '記号', none: true },
@@ -1365,12 +1365,12 @@ async function run() {
     await page.fill('#sxQ', WORD);
     await page.waitForSelector('#v-search .sx-g');
     const waits = await page.$$eval('#v-search .sx-wait', els => els.map(e => e.innerText));
-    check(where, '結果：読めなかった3種類は、1つのまとまりで「読み込めませんでした」と1回だけ言う', waits.length === 1 && ['事業', '支出先', '国のデータ・資料'].every(k => waits[0].includes(k)) && waits[0].split('これらのデータを読み込めませんでした').length === 2, waits);
+    check(where, '結果：読めなかった3種類は、1つのまとまりで「読み込めませんでした」と1回だけ言う', waits.length === 1 && ['事業', '支出先', '国のデータの目録'].every(k => waits[0].includes(k)) && waits[0].split('これらのデータを読み込めませんでした').length === 2, waits);
     check(where, '結果：ほかの種類は出る', (await page.locator('#v-search .sx-g:not(.sx-wait)').count()) >= 2, undefined);
     const ks = await kindsOf(page);
     check(where, '帯の種類も、読み込めなかったと伝える（数の代わりに「—」）。「すべて」には「+」', ks.filter(k => k.n === '—' && k.sr === '読み込めませんでした').map(k => k.id).join() === 'projects,payees,datasets' && ks[0].n.endsWith('+'), ks);
     const absBand = await bandOf(page);
-    check(where, '帯の答え：読み込めた種類の件数だと言い、何が読めなかったかを言う', absBand.ans.includes('読み込めた種類に') && numOf(absBand.n) === numOf(ks[0].n) && absBand.sup.join('').includes('事業、支出先、国のデータ・資料は、読み込めませんでした。'), absBand);
+    check(where, '帯の答え：読み込めた種類の件数だと言い、何が読めなかったかを言う', absBand.ans.includes('読み込めた種類に') && numOf(absBand.n) === numOf(ks[0].n) && absBand.sup.join('').includes('事業、支出先、国のデータの目録は、読み込めませんでした。'), absBand);
     await page.fill('#sxQ', NOTHING);
     await page.waitForSelector('#v-search .sx-nohit');
     const nh = await page.locator('#v-search .sx-nohit').innerText();
@@ -1444,7 +1444,7 @@ async function run() {
       check(where, '例を押すと読みはじめ、待っているあいだは「読み込み中」のまとまり', waitText.includes('事業') && waitText.includes('読み込み中です'), waitText);
       // 待つのが長くなると、止まったのではなく大きいデータを待っていると言う（LongWaitNote。出るまで待つ）
       const note = await page.waitForSelector('#v-search .sx-wait.is-loading .wait-note', { timeout: 15000 }).then(h => h.innerText()).catch(() => '');
-      check(where, '待つのが長くなると、大きいデータを待っていると1行で言う', note.startsWith('まだ読み込んでいます。') && note.includes('事業') && !note.includes('追える案件'), note);
+      check(where, '待つのが長くなると、大きいデータを待っていると1行で言う', note.startsWith('まだ読み込んでいます。') && note.includes('事業') && !note.includes('法案と予算の案件'), note);
       release();
       // もう一度押さなくても、届いたところで結果が出る
       await waitLoaded(page);
@@ -1498,10 +1498,10 @@ async function run() {
     }
   }
 
-  /* ---------- 起動のあとに届くファイル（追える案件・受付中の補助金）：届くまで・読めなかったときに、0件とも「見つからない」とも言わない ---------- */
+  /* ---------- 起動のあとに届くファイル（法案と予算の案件・受付中の補助金）：届くまで・読めなかったときに、0件とも「見つからない」とも言わない ---------- */
   if (want('late')) {
     const LATE = /\/data\/(matters\.json|programs\/jgrants\.json)$/;
-    /** 大きなデータ（事業・支出先・国のデータ）だけを読み終わるまで待つ（追える案件は、わざと待たせている） */
+    /** 大きなデータ（事業・支出先・国のデータ）だけを読み終わるまで待つ（法案と予算の案件は、わざと待たせている） */
     const bigLoaded = page => page.waitForFunction(() => ['projects', 'payees', 'datasets'].every(k => { const t = document.getElementById('sx-t-' + k); return !t || !t.classList.contains('is-loading'); }), null, { timeout: 15000 }).catch(() => {});
     /** 読み上げの文（そのことばについての文になるまで待つ） */
     const said = (page, q) => page.waitForFunction(w => { const t = (document.querySelector('#v-search p.sr[role="status"]') || {}).textContent || ''; return t.startsWith(w + '：') && t; }, q, { timeout: 5000 }).then(h => h.jsonValue()).catch(() => '');
@@ -1527,44 +1527,44 @@ async function run() {
         await page.waitForSelector('#v-search .sx-list > li');
         if (mode === 'failed') await page.waitForSelector('#sx-t-matters.is-failed');
         await bigLoaded(page);
-        // 最初の画面：追える案件は「読み込み中…」「読み込めませんでした」。制度・補助金は件数を「—」にし、受付中の補助金を 0件と言わない
+        // 最初の画面：法案と予算の案件は「読み込み中…」「読み込めませんでした」。制度・補助金は件数を「—」にし、受付中の補助金を 0件と言わない
         const mt = await page.locator('#sx-t-matters').innerText();
-        check(where, `最初の画面：追える案件は「${mode === 'waiting' ? '読み込み中…' : '読み込めませんでした'}」（0件と言わない）`, mt.includes(mode === 'waiting' ? '読み込み中' : '読み込めませんでした') && !/\b0\s*件/.test(mt), mt);
+        check(where, `最初の画面：法案と予算の案件は「${mode === 'waiting' ? '読み込み中…' : '読み込めませんでした'}」（0件と言わない）`, mt.includes(mode === 'waiting' ? '読み込み中' : '読み込めませんでした') && !/\b0\s*件/.test(mt), mt);
         const pt = await page.locator('#sx-t-programs').innerText();
         check(where, '最初の画面：制度・補助金は、人が確かめた制度の件数と、受付中の補助金の状態を言う（「受付中の補助金 0件」と言わない）', pt.includes(mode === 'waiting' ? '受付中の補助金（読み込んでいます…）' : '受付中の補助金（読み込めませんでした）') && !pt.includes('受付中の補助金 0件') && /人が確かめた制度 \d+件/.test(pt), pt);
         const retries = await page.locator('#v-search .sx-list .sx-retry').count();
         check(where, mode === 'waiting' ? '待っているあいだは、読み直すボタンを出さない' : '読めなかった2つの行に「もう一度読み込む」', retries === (mode === 'waiting' ? 0 : 2), retries);
         if (mode === 'failed') check(where, '「もう一度読み込む」のある行は、リンクにしない（ボタンをリンクに重ねない）', (await page.locator('#v-search .sx-list > li:has(.sx-retry) a, #v-search .sx-list > li.is-go .sx-retry').count()) === 0, undefined);
 
-        // ふつうなら追える案件にも当たることば
+        // ふつうなら法案と予算の案件にも当たることば
         await page.fill('#sxQ', WORD);
         await page.waitForSelector('#v-search .sx-g');
         const mc = await kindOf(page, 'matters');
-        check(where, '結果：追える案件の件数は 0 ではなく、読み込み中・読み込めなかったと伝える', mc.n === (mode === 'waiting' ? '…' : '—') && mc.sr === (mode === 'waiting' ? '読み込み中…' : '読み込めませんでした'), mc);
+        check(where, '結果：法案と予算の案件の件数は 0 ではなく、読み込み中・読み込めなかったと伝える', mc.n === (mode === 'waiting' ? '…' : '—') && mc.sr === (mode === 'waiting' ? '読み込み中…' : '読み込めませんでした'), mc);
         const pc = await kindOf(page, 'programs');
         check(where, '結果：制度・補助金の件数は「+」を付け、受付中の補助金のことを読み上げで言う', /^[\d,]+\+$/.test(pc.n) && pc.sr.includes('受付中の補助金'), pc);
         const ac = await kindOf(page, 'all');
         check(where, '結果：「すべて」の件数にも「+」', /^[\d,]+\+$/.test(ac.n), ac);
         const lateBand = await bandOf(page);
-        check(where, `結果：帯の答えも、${mode === 'waiting' ? '「いまのところ」の件数' : '読み込めた種類の件数'}だと言い、何がまだかを言う`, lateBand.ans.includes(mode === 'waiting' ? 'いまのところ' : '読み込めた種類に') && numOf(lateBand.n) === numOf(ac.n) && lateBand.sup.join('').includes('追える案件、受付中の補助金は、読み込'), lateBand);
+        check(where, `結果：帯の答えも、${mode === 'waiting' ? '「いまのところ」の件数' : '読み込めた種類の件数'}だと言い、何がまだかを言う`, lateBand.ans.includes(mode === 'waiting' ? 'いまのところ' : '読み込めた種類に') && numOf(lateBand.n) === numOf(ac.n) && lateBand.sup.join('').includes('法案と予算の案件、受付中の補助金は、読み込'), lateBand);
         const wait = await page.locator(`#v-search .sx-wait.is-${mode === 'waiting' ? 'loading' : 'failed'}`).innerText().catch(() => '');
-        check(where, '結果：追える案件は、読めていない種類のまとまりに入る', wait.includes('追える案件'), wait);
+        check(where, '結果：法案と予算の案件は、読めていない種類のまとまりに入る', wait.includes('法案と予算の案件'), wait);
         const pg = await page.locator('#v-search .sx-g:has(#sx-g-programs)').innerText().catch(() => '');
         check(where, '結果：制度・補助金のまとまりに、受付中の補助金の1行', pg.includes(mode === 'waiting' ? '受付中の補助金を読み込んでいます…' : '受付中の補助金を読み込めませんでした。'), pg.slice(0, 200));
         // まとまりの見出しの数も、帯の件数と同じく「+」を付ける（「0件」と言い切らない。わけは、すぐ下の1行が言う）
         const ph = await page.locator('#sx-s-programs .k-side').innerText().catch(() => '');
         check(where, '結果：制度・補助金の見出しの数にも「+」、そのすぐ下に受付中の補助金の1行', ph.replace(/\s/g, '').includes(`${pc.n}件`) && ph.includes('受付中の補助金を読み込'), ph);
         const s1 = await said(page, WORD);
-        check(where, '読み上げ：追える案件と受付中の補助金の状態を言う', s1.endsWith(mode === 'waiting' ? '追える案件、受付中の補助金は読み込み中です。' : '追える案件、受付中の補助金は読み込めませんでした。'), s1);
+        check(where, '読み上げ：法案と予算の案件と受付中の補助金の状態を言う', s1.endsWith(mode === 'waiting' ? '法案と予算の案件、受付中の補助金は読み込み中です。' : '法案と予算の案件、受付中の補助金は読み込めませんでした。'), s1);
 
-        // 追える案件だけに絞る
+        // 法案と予算の案件だけに絞る
         await page.click('#sx-k-matters');
         await page.waitForFunction(() => /k=matters/.test(location.hash));
         const fm = (await page.locator('#v-search .k-ans').innerText()) + (await page.locator('#v-search .k-sec').allInnerTexts()).join('\n');
-        check(where, '追える案件に絞っても「見つかりませんでした」とは言わない', !fm.includes('見つかりませんでした') && fm.includes(mode === 'waiting' ? '読み込み中' : '読み込めませんでした'), fm.slice(0, 200));
+        check(where, '法案と予算の案件に絞っても「見つかりませんでした」とは言わない', !fm.includes('見つかりませんでした') && fm.includes(mode === 'waiting' ? '読み込み中' : '読み込めませんでした'), fm.slice(0, 200));
         await page.waitForTimeout(1000);
         const s2 = await page.locator('#v-search p.sr[role="status"]').innerText();
-        check(where, '読み上げ（絞り込み）：追える案件の状態だけを言う', s2 === `${WORD}：追える案件は${mode === 'waiting' ? '読み込み中です。' : '読み込めませんでした。'}`, s2);
+        check(where, '読み上げ（絞り込み）：法案と予算の案件の状態だけを言う', s2 === `${WORD}：法案と予算の案件は${mode === 'waiting' ? '読み込み中です。' : '読み込めませんでした。'}`, s2);
         await page.click('#sx-k-all');
 
         // どこにも当たらないことば
@@ -1573,14 +1573,14 @@ async function run() {
         const nh = await page.locator('#v-search .sx-nohit').innerText();
         const nb = await bandOf(page);
         check(where, '見つからないとき：答えは言い切らない', nb.n === '' && nb.ans === (mode === 'waiting' ? `「${NOTHING}」に合うものは、いまのところ見つかっていません。` : `「${NOTHING}」に合うものは、読み込めた種類には、ありませんでした。`), nb);
-        check(where, '見つからないとき：追える案件と受付中の補助金を、さがせなかった・読み込み中として言う', nh.includes('追える案件') && nh.includes('受付中の補助金') && nh.includes('人が確かめた制度だけ'), nh);
+        check(where, '見つからないとき：法案と予算の案件と受付中の補助金を、さがせなかった・読み込み中として言う', nh.includes('法案と予算の案件') && nh.includes('受付中の補助金') && nh.includes('人が確かめた制度だけ'), nh);
         if (mode === 'failed') check(where, '見つからないとき：その2つに「もう一度読み込む」', (await page.locator('#v-search .sx-nohit button', { hasText: 'もう一度読み込む' }).count()) === 2, undefined);
         const s3 = await said(page, NOTHING);
         check(where, '読み上げ（見つからないとき）：言い切らない', s3.includes(mode === 'waiting' ? 'いまのところ見つかっていません' : '読み込めた種類には見つかりませんでした') && !s3.includes(`${NOTHING}：見つかりませんでした`), s3);
         await noOverflowSimple(page, where, check);
         if (SHOTS) await page.screenshot({ path: path.join(SHOTS, `search-late-${mode}-nohit-390.png`), fullPage: true });
 
-        // 届く・読み直す：追える案件のまとまりが出て、制度・補助金の「+」が消える（追える案件に当たることばで見る）
+        // 届く・読み直す：法案と予算の案件のまとまりが出て、制度・補助金の「+」が消える（法案と予算の案件に当たることばで見る）
         const mword = matterPick ? matterPick.title : WORD;
         await page.fill('#sxQ', mword);
         await page.waitForSelector('#v-search .sx-g');
@@ -1592,7 +1592,7 @@ async function run() {
           await page.locator('#v-search .sx-g:has(#sx-g-programs) .file-note button', { hasText: 'もう一度読み込む' }).click();
         }
         const came = await page.waitForSelector('#v-search .sx-g:has(#sx-g-matters):not(.sx-wait) .sx-row a.k-go', { timeout: 15000 }).then(() => true).catch(() => false);
-        check(where, mode === 'waiting' ? '届いたら、追える案件の結果が出る' : '「もう一度読み込む」で、追える案件の結果が出る', came, undefined);
+        check(where, mode === 'waiting' ? '届いたら、法案と予算の案件の結果が出る' : '「もう一度読み込む」で、法案と予算の案件の結果が出る', came, undefined);
         const plain = await page.waitForFunction(() => !document.querySelector('#v-search .file-note') && !/[+…—]/.test((document.querySelector('#v-search .sx-kinds') || { textContent: '+' }).textContent), null, { timeout: 15000 }).then(() => true).catch(() => false);
         check(where, '受付中の補助金が入ると、制度・補助金の「+」と1行が消える', plain, await kindsOf(page));
         check(where, '打った文字はそのまま', (await page.inputValue('#sxQ')) === mword, await page.inputValue('#sxQ'));
@@ -1843,8 +1843,8 @@ async function run() {
   }
 
   /*
-   * ---------- 法案の2つの行（政策の動きの行と追える案件の行）：止まった法案の点と、成立の日が記録に無い法案の日付 ----------
-   * 法案の題でさがすと、同じ法案の政策の動きの行（#updates/<id>）と追える案件の行（#watch/<id>）が並ぶ。2つの行の段階の印は同じ形
+   * ---------- 法案の2つの行（政策の動きの行と法案と予算の案件の行）：止まった法案の点と、成立の日が記録に無い法案の日付 ----------
+   * 法案の題でさがすと、同じ法案の政策の動きの行（#updates/<id>）と法案と予算の案件の行（#watch/<id>）が並ぶ。2つの行の段階の印は同じ形
    * （lib/updates.ts の updateStage・matterStage。lib/search/corpora.ts）。320px・1440px、ライト・ダーク。法案は、その日の実データから選ぶ
    * （どれも、同じ id の動きが一覧にある国会の議案）：
    *   ・審議が止まった法案（止まったことを記録した出来事のある法案。撤回・廃案を除き、止まった印 stop のあるものを先に。
@@ -1935,13 +1935,13 @@ async function run() {
         const later = row ? row.dots.slice(at + 1) : [];
         check(
           where,
-          `止まった法案の追える案件の行（#watch/${stopped.id}）：止まった段階（${stopped.steps[at]}）の点がいまの点で、その先の点（${stopped.steps.slice(at + 1).join('・') || 'なし'}）は止まった形（.stp：前の点とつなぐ線が無く、輪は着いていない点と同じ）`,
+          `止まった法案の法案と予算の案件の行（#watch/${stopped.id}）：止まった段階（${stopped.steps[at]}）の点がいまの点で、その先の点（${stopped.steps.slice(at + 1).join('・') || 'なし'}）は止まった形（.stp：前の点とつなぐ線が無く、輪は着いていない点と同じ）`,
           !!row && row.dots.length === stopped.steps.length && row.dots[at].cls === 'cur' && later.every(d => d.cls === 'stp' && d.line === 'none' && d.ring === d.plain),
           row && row.dots
         );
         check(
           where,
-          `止まった法案の2つの行（#updates/${stopped.id} と #watch/${stopped.id}）：点の並びと形が同じ（政策の動きの行と追える案件の行で、同じ止まった形）`,
+          `止まった法案の2つの行（#updates/${stopped.id} と #watch/${stopped.id}）：点の並びと形が同じ（政策の動きの行と法案と予算の案件の行で、同じ止まった形）`,
           !!up && !!row && JSON.stringify(up.dots) === JSON.stringify(row.dots),
           { up: up && up.dots.map(d => `${d.cls}:${d.line}`), row: row && row.dots.map(d => `${d.cls}:${d.line}`) }
         );
@@ -1949,7 +1949,7 @@ async function run() {
       if (undated) {
         const last = lastOf(undated);
         const rows = await rowsOf(undated);
-        ['政策の動きの行', '追える案件の行'].forEach((name, i) => {
+        ['政策の動きの行', '法案と予算の案件の行'].forEach((name, i) => {
           const r = rows[i];
           check(
             where,

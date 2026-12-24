@@ -153,7 +153,7 @@ export function updatesCorpus(
   );
 }
 
-/* ---------- 追える案件 ---------- */
+/* ---------- 法案と予算の案件 ---------- */
 
 const MATTER_FIELDS: readonly FieldSpec[] = [
   { key: 'title', w: W.title, name: true },
@@ -178,7 +178,7 @@ function matterRowStage(m: Matter, upById: ReadonlyMap<string, UpdateItem>): Row
 }
 
 /**
- * 追える案件の行の日付と、その意味。いまの段階の日付が記録に無い案件（stage の undated）は、いちばん新しい出来事の日を「最後の記録」（last）。
+ * 法案と予算の案件の行の日付と、その意味。いまの段階の日付が記録に無い案件（stage の undated）は、いちばん新しい出来事の日を「最後の記録」（last）。
  * ほかは、段階に進んだことの記録（lib/updates.ts の lastMarked）のうち、いちばん新しい出来事の日（出来事の日：event）。
  * 閣議で公布を決めた日は、印の「成立」の横に置くと成立した日に読めるので、使わない（政策の動きの行の、同じ法律の成立の日と同じ日になる）。
  * 出来事が無ければ updatedAt
@@ -197,7 +197,7 @@ export function matterHref(m: Matter): { href: string; external: boolean } {
 }
 
 /**
- * 追える案件。同じ点数なら、行の日付（matterDate）が新しい順。行き先は matterHref。
+ * 法案と予算の案件。同じ点数なら、行の日付（matterDate）が新しい順。行き先は matterHref。
  * いまの段階は、説明の文には書かず stage に入れる（行の印。ことばは画面のどこでも同じ matterStage の word）。
  * いまの段階が公募・意見募集なら、その段階の動きの段階と締切を call に入れる
  * （ウォッチの案件の行と同じ lib/updates.ts の matterCall の決まり。きょうの状態は、画面が日付で決める）。
@@ -485,7 +485,7 @@ export const payeesCorpus = cached((file: RsPayeesFile): Corpus =>
           id: c.id,
           title: c.n,
           // k は、レビューシートの支出先の表に出てくる回数（同じ事業の中で何度も出ることがある）
-          context: join([`法人番号 ${c.id}`, c.k > 0 ? `支出の記載 ${c.k.toLocaleString('ja-JP')}件` : '']),
+          context: join([`法人番号 ${c.id}`, c.k > 0 ? `シートに ${c.k.toLocaleString('ja-JP')}回` : '']),
           href: routeHref('payee', textArg(c.id)),
           external: false
         },
@@ -495,7 +495,7 @@ export const payeesCorpus = cached((file: RsPayeesFile): Corpus =>
   )
 );
 
-/* ---------- 国のデータ・資料（e-Govデータポータル） ---------- */
+/* ---------- 国のデータの目録（e-Govデータポータル） ---------- */
 
 const DATASET_FIELDS: readonly FieldSpec[] = [
   { key: 'title', w: W.title, name: true },
@@ -534,7 +534,7 @@ export const datasetsCorpus = cached((file: CatalogFile): Corpus => {
 /* ---------- 画面のデータから、すぐにさがせる4種類を作る ---------- */
 
 /**
- * 画面を開いたときに手元にある4種類（政策の動き・追える案件・制度と補助金・予算の項目）。
+ * 画面を開いたときに手元にある4種類（政策の動き・法案と予算の案件・制度と補助金・予算の項目）。
  * 補助金は、受付の終わったものを外す。人が整えた制度と同じ補助金は、ウォッチと同じ決まり（lib/watch.ts の索引）で1行にまとめる。
  */
 export function modelCorpora(

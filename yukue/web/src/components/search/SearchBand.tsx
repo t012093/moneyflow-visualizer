@@ -114,11 +114,12 @@ function Ask({ words, onSubmit }: { words: SearchWords; onSubmit: Props['onSubmi
         enterKeyHint="search"
         autoComplete="off"
         spellCheck={false}
-        placeholder="ことば、法人番号、事業ID"
+        placeholder="ことば、法人番号、予算事業ID"
         // ことばが空で来たときだけ、欄にすぐ打てるようにする
         autoFocus={!words.arg.q}
-        value={words.text}
-        onChange={e => words.setText(e.target.value)}
+        value={words.field}
+        onChange={e => words.type(e.target.value, (e.nativeEvent as InputEvent).isComposing)}
+        onCompositionEnd={e => words.type(e.currentTarget.value, false)}
       />
       <button className="btn" type="submit">
         さがす

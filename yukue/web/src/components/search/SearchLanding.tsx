@@ -45,7 +45,7 @@ export function SearchLanding({ data, today }: { data: SearchData; today: string
     // シートの年度は、事業と支出先の画面と同じ形（「令和8年度（2026年度）のシート」：lib/dates.ts の fyFull）
     projects: files.index ? `行政事業レビューの${fyFull(files.index.sheetYear)}のシート` : '行政事業レビューの事業',
     payees: '事業のお金を受け取った法人',
-    datasets: 'e-Govデータポータルの目録'
+    datasets: 'e-Govデータポータルに載っている、府省などのデータ'
   };
   const href: Record<SearchKind, string | null> = {
     updates: routeHref('updates'),
@@ -129,11 +129,11 @@ function Sources({ files }: { files: SearchData['files'] }) {
   const budget = model.budget.sources?.find(s => isHttps(s.url));
   const collected = model.data.run?.sources.length ?? 0;
   const rows: [string, ReactNode][] = [
-    ['政策の動き・追える案件・補助金', <a className="srcl" href={routeHref('about', 'about-sources')}>{collected ? `各府省・国会・Jグランツなど ${collected.toLocaleString('ja-JP')}か所の一覧` : '各府省・国会・Jグランツなど（一覧）'}</a>],
+    ['政策の動き・法案と予算の案件・補助金', <a className="srcl" href={routeHref('about', 'about-sources')}>{collected ? `各府省・国会・Jグランツなど ${collected.toLocaleString('ja-JP')}か所の一覧` : '各府省・国会・Jグランツなど（一覧）'}</a>],
     ['制度', '各府省などの公式ページ（「制度をさがす」で1件ずつ開けます）'],
     ['予算の項目', <SrcOr link={budget && { name: '財務省', url: budget.url }} text="財務省" />],
     ['事業・支出先', <SrcOr link={files.index?.source ?? RS_CREDIT} text="行政事業レビュー" />],
-    ['国のデータ・資料', <SrcOr link={files.catalog?.source ?? CATALOG_CREDIT} text="e-Govデータポータル" />]
+    ['国のデータの目録', <SrcOr link={files.catalog?.source ?? CATALOG_CREDIT} text="e-Govデータポータル" />]
   ];
   return (
     <Section id="sx-src" title="出典">

@@ -450,7 +450,7 @@ describe('実際のデータ：結果の形', () => {
   });
 });
 
-describe('実際のデータ：追える案件の行き先', () => {
+describe('実際のデータ：法案と予算の案件の行き先', () => {
   it('どの案件も、ウォッチの画面のその案件（#watch/<ID>）へ行く', () => {
     const r = searchCorpus(corpora.matters!, parseQuery('の'), 100);
     for (const m of model.matters) {
