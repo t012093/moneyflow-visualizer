@@ -32,9 +32,9 @@ interface PageData {
 }
 
 async function loadPage(id: string | null): Promise<PageData> {
+  // 事業を先に読む：くわしいファイルと版が合わなければ、一覧も読み直される（loadRsProject）ので、そのあとの一覧を使う
+  const project = id ? await loadRsProject(id) : null;
   const index = await loadRsIndex();
-  if (!id) return { index, project: null, lite: null };
-  const project = await loadRsProject(id);
   return { index, project, lite: index.projects.find(p => p.id === id) ?? null };
 }
 

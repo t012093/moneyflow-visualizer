@@ -102,6 +102,30 @@ describe('くわしい中身・支出先・目録の形の確認', () => {
     ]);
   });
 
+  it('金額の欄が数として読めない項目は、0 や「記載なし」にせず、読めないものにする', () => {
+    const text = (o: Record<string, unknown>, key: string) => ({ ...o, [key]: '1,000' });
+    // 一覧：金額の読めない事業は、場所だけ空ける。どれも読めなければ、ファイルを読めないものにする
+    for (const key of ['b', 'g', 'e', 'r', 'q']) {
+      expect(cleanRsIndex(ix([lite('000001'), text(lite('000002'), key)]))?.projects.map(p => p.id), key).toEqual(['000001', '']);
+      expect(cleanRsIndex(ix([text(lite('000001'), key)])), key).toBeNull();
+    }
+    // 記載の無い金額（null）は、そのまま
+    expect(cleanRsIndex(ix([{ ...lite('000001'), e: null, r: null, q: null }]))?.projects[0]).toMatchObject({ e: null, r: null, q: null });
+    // 支出先：全部が読めなければ「金額の記載なし」の一覧にせず、読めないものにする
+    const corp = { id: '7010005013337', n: '全国健康保険協会', a: 5, k: 2, p: [] };
+    expect(cleanRsPayees({ items: [corp, text(corp, 'a'), text(corp, 'k')] })?.items).toHaveLength(1);
+    expect(cleanRsPayees({ items: [text(corp, 'a')] })).toBeNull();
+    expect(cleanRsPayees({ items: [] })?.items).toEqual([]);
+    // くわしい中身：年度の行・支出先が書いてあるのに読めなければ、その事業を読めないものにする
+    const read = (more: Record<string, unknown>) => cleanRsDetail({ items: [project('000001'), { ...project('000002'), ...more }] })?.items.map(p => p.id);
+    expect(read({ years: [[2025, 1, 0, 0, 0, null, null, null, null]] })).toEqual(['000001', '000002']);
+    expect(read({ years: [[2025, '1', 0, 0, 0, null, null, null, null]] })).toEqual(['000001']);
+    expect(read({ years: [[2025, 1, 0, 0, 0, 1, '1', 100, null], [2026, 1, 0, 0, 0, null, null, null, 2]] })).toEqual(['000001']);
+    expect(read({ years: [{ year: 2025, initial: 1 }] })).toEqual(['000001']);
+    expect(read({ payees: [{ name: 'A', amount: '10' }] })).toEqual(['000001']);
+    expect(cleanRsDetail({ items: [{ ...project('000001'), years: ['x'] }] })).toBeNull();
+  });
+
   it('支出先と目録', () => {
     expect(cleanRsPayees({ items: [{ id: '7010005013337', n: '全国健康保険協会', a: 5, k: 2, p: ['002304', 7] }, { n: 'IDなし' }] })?.items).toEqual([
       { id: '7010005013337', n: '全国健康保険協会', a: 5, k: 2, p: ['002304'] }
@@ -135,6 +159,33 @@ describe('読み込み', () => {
     expect(many.map(p => p.id)).toEqual(['000001', '000002']);
     expect(calls).toEqual(['rs/index.json', 'rs/detail/001.json', 'rs/detail/000.json']);
     expect(shardName(7)).toBe('007');
+  });
+
+  it('一覧にあるのに、くわしいファイルに無い事業は「無い」と言わない：1回だけ読み直し、それでも無ければ「読めなかった」', async () => {
+    // 一覧は古い版（2件）で、くわしいファイルは1件ふえた新しい版
+    const old = { 'rs/index.json': ix([lite('000002'), lite('000003')], { shardSize: 1 }), 'rs/detail/000.json': { items: [project('000001')] }, 'rs/detail/001.json': { items: [project('000002')] } };
+    const calls = serve(old);
+    await expect(loadRsProject('000002')).rejects.toMatchObject({ kind: 'shape' });
+    expect(calls).toEqual(['rs/index.json', 'rs/detail/000.json', 'rs/index.json', 'rs/detail/000.json']);
+    // 覚えたままにしないので、「もう一度読み込む」で、そろった版を読める
+    serve({ ...old, 'rs/index.json': ix([lite('000001'), lite('000002'), lite('000003')], { shardSize: 1 }) });
+    expect((await loadRsProject('000002'))?.id).toBe('000002');
+  });
+
+  it('読み直しで版がそろえば、そのまま出す。いっしょに読んだほかの事業も、読み直しは1回', async () => {
+    const files: Record<string, unknown> = { 'rs/index.json': ix([lite('000002'), lite('000003')], { shardSize: 1 }) };
+    const calls = serve(files);
+    await loadRsIndex();
+    // 一覧を読んだあとで、データが新しくなった
+    files['rs/index.json'] = ix([lite('000001'), lite('000002'), lite('000003')], { shardSize: 1 });
+    ['000001', '000002', '000003'].forEach((id, i) => (files[`rs/detail/${shardName(i)}.json`] = { items: [project(id)] }));
+    expect((await loadRsProjects(['000002', '000003'])).map(p => p.id)).toEqual(['000002', '000003']);
+    expect(calls.filter(c => c === 'rs/index.json')).toHaveLength(2);
+  });
+
+  it('一覧に ID の読めない項目があるときも、「無い」と言い切らない', async () => {
+    serve({ 'rs/index.json': ix([lite('000001'), { ...lite('000002'), b: '100' }]), 'rs/detail/000.json': { items: [project('000001')] } });
+    await expect(loadRsProject('000002')).rejects.toMatchObject({ kind: 'shape' });
   });
 
   it('ファイルがないときも、読めなかった（failed。もう一度読み込める）として返す', async () => {

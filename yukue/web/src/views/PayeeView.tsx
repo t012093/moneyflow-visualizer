@@ -26,10 +26,11 @@ interface PayeePage {
 }
 
 async function loadPage(corp: string | null): Promise<PayeePage> {
-  const [index, payees] = await Promise.all([loadRsIndex(), loadRsPayees()]);
+  const [payees] = await Promise.all([loadRsPayees(), loadRsIndex()]);
   const hit = corp ? (payees.items.find(c => c.id === corp) ?? null) : null;
   const projects = hit ? await loadRsProjects(hit.p) : [];
-  return { index, corp: hit, projects };
+  // 事業のファイルと版が合わなければ、一覧も読み直される（loadRsProject）ので、一覧は最後に受け取る
+  return { index: await loadRsIndex(), corp: hit, projects };
 }
 
 const payeesHref = routeHref('projects', projectsArg({ tab: 'payees' }));
@@ -199,7 +200,7 @@ const whyNone = (show: PaidShow, listed: number): string =>
  */
 function PaidProject({ item, show, max, ministry, told }: { item: PayeeProject; show: PaidShow; max: number; ministry: string; told: boolean }) {
   const p = item.project;
-  if (!p) return <Row className="pj-pp" name={`予算事業ID ${item.id}`} sub="この事業は、いまのデータにはありません。" />;
+  if (!p) return <Row className="pj-pp" name={`予算事業ID ${item.id}`} sub="この事業のくわしい記録は、読み込めませんでした。" />;
   const name = tidyText(p.name);
   const [first] = item.rows;
   const what = first ? tidyText(first.what ?? first.role ?? '') : '';
