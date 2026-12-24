@@ -26,7 +26,7 @@ function DraftField({ id, label, value, onChange }: { id: string; label: string;
     <div className="ap-q">
       <p className="ap-part">
         <label htmlFor={id}>{label}</label>
-        <span id={`${id}-n`}>{n > 0 ? `書き足すところ ${n}` : '書き足すところはありません'}</span>
+        <span id={`${id}-n`}>{!value.trim() ? 'まだ書いていません' : n > 0 ? `書き足すところ ${n}` : '書き足すところはありません'}</span>
       </p>
       <div className="ap-hl">
         <div className="ta ap-hl-b" aria-hidden="true">

@@ -25,17 +25,20 @@ import {
 import { dayText, todayJst } from '../lib/dates.ts';
 import '../styles/connect.css';
 
-/** コピーできる文字（コマンドや設定）。コピーできないときは、選んだ状態にして手でコピーできるようにする */
+/** コピーできる文字（コマンドや設定）。コピーできないときは、選んだ状態にして手でコピーできるようにし、そう書く（「コピー済み」とは言わない） */
 function Snippet({ text, label }: { text: string; label: string }) {
   const ref = useRef<HTMLElement>(null);
   const timer = useRef(0);
-  const [done, setDone] = useState('');
+  const [done, setDone] = useState<'' | 'copied' | 'selected'>('');
   useEffect(() => () => window.clearTimeout(timer.current), []);
   const copy = async (): Promise<void> => {
     try {
       await navigator.clipboard.writeText(text);
-      setDone('コピーしました');
+      setDone('copied');
+      window.clearTimeout(timer.current);
+      timer.current = window.setTimeout(() => setDone(''), 2400);
     } catch {
+      window.clearTimeout(timer.current);
       const code = ref.current;
       const sel = window.getSelection();
       if (code && sel) {
@@ -44,10 +47,8 @@ function Snippet({ text, label }: { text: string; label: string }) {
         sel.removeAllRanges();
         sel.addRange(range);
       }
-      setDone('選択しました。手でコピーしてください');
+      setDone('selected');
     }
-    window.clearTimeout(timer.current);
-    timer.current = window.setTimeout(() => setDone(''), 2400);
   };
   return (
     <div className="cn-snip">
@@ -55,11 +56,11 @@ function Snippet({ text, label }: { text: string; label: string }) {
         <code ref={ref}>{text}</code>
       </pre>
       <button className="btn btn-ghost" type="button" onClick={() => void copy()} aria-label={`${label}をコピー`}>
-        {done ? 'コピー済み' : 'コピー'}
+        {done === 'copied' ? 'コピー済み' : 'コピー'}
       </button>
-      <span className="sr" role="status">
-        {done}
-      </span>
+      <p className={done === 'selected' ? 'k-hint cn-by-hand' : 'sr'} role="status">
+        {done === 'copied' ? 'コピーしました' : done === 'selected' ? 'コピーできませんでした。文字を選んであるので、手でコピーしてください。' : ''}
+      </p>
     </div>
   );
 }

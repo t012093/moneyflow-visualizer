@@ -7,7 +7,7 @@ import { AI_ARRANGED_TEXT, AI_MARK_TEXT } from '../../lib/aiMark.ts';
 import { eventDateLabel, trackDate } from '../../lib/dates.ts';
 import { NEXT_PAST, NEXT_UNDATED_SHORT, nextPassed } from '../../lib/matters.ts';
 import { eventAi, matterStage, stepLabel } from '../../lib/updates.ts';
-import { BASIS, isFreshEvent } from '../../lib/watch.ts';
+import { BASIS } from '../../lib/watch.ts';
 import { useApp } from '../../state/context.ts';
 import type { Matter, MatterNext } from '../../types.ts';
 import { AiTag, LINE_CLASS, lineClass, lineVars, Phrases, stepForm, stoppedStep, UNRECORDED_MARK } from '../UpdateBits.tsx';
@@ -46,8 +46,8 @@ const reachLabel = (step: string, day: string): string => `「${step}」の段�
  * （前の段階とつなぐ線を引かず、点は着いていない段階と同じ、ふつうの輪。読み上げでは、その段階に進んでいないことを言う。
  * 政策の動きの段階の線・行の段階の点と同じ形：components/UpdateBits.tsx の stoppedStep）。
  */
-export function StageTrack(props: { m: Matter; seen: string; today: string; onEvent: (i: number) => void; onOpen: () => void }) {
-  const { m, seen, today } = props;
+export function StageTrack(props: { m: Matter; fresh: ReadonlySet<number>; today: string; onEvent: (i: number) => void; onOpen: () => void }) {
+  const { m, fresh, today } = props;
   const { model } = useApp();
   const st = matterStage(m, model.upById);
   if (!st) return null;
@@ -68,7 +68,7 @@ export function StageTrack(props: { m: Matter; seen: string; today: string; onEv
       >
         {latest && <span className="tk-lt">最新 </span>}
         <time dateTime={e.date}>{trackDate(e.date, today)}</time>
-        {isFreshEvent(e, model.watchIndex, seen) && <NewMark />}
+        {fresh.has(idx) && <NewMark />}
         <span className="sr">、{latest ? `いちばん新しい動き（${eventDateLabel(e.date, today)}）の内容を見る` : reachLabel(name, eventDateLabel(e.date, today))}</span>
       </button>
     );

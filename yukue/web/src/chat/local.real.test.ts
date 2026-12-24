@@ -13,7 +13,7 @@ import { type Profile } from '../lib/profile.ts';
 import { datasetsCorpus, modelCorpora, payeesCorpus, projectsCorpus } from '../lib/search/corpora.ts';
 import { anyMatch, parseQuery } from '../lib/search/engine.ts';
 import type { Corpus } from '../lib/search/types.ts';
-import { isHttps } from '../lib/updates.ts';
+import { isHttps, resolveBriefing } from '../lib/updates.ts';
 import { AppStore, findModeOf, type Env } from '../state/store.ts';
 import { runViewAction, searchLabel } from './actions.ts';
 import { budgetNamesIn, localAnswer, wholeRuns } from './local.ts';
@@ -67,14 +67,16 @@ describe('かんたん応答（実際のデータ）', () => {
 });
 
 describe('かんたん応答：制度の受付（実際のデータ。「制度をさがす」と同じ照合・並べ方・受付の状態）', () => {
+  /** データの日に受付中のものが無いときに足すものの、名前のはじめ */
+  const MARK = '確かめ用：';
   /** 答えの「・名前：…」の行の名前 */
-  const listed = (text: string): string[] => text.split('\n').filter(l => l.startsWith('・')).map(l => l.slice(1, l.indexOf('：')));
+  const listed = (text: string): string[] => text.split('\n').filter(l => l.startsWith('・')).map(l => l.slice(1, l.indexOf('：', l.startsWith(`・${MARK}`) ? 1 + MARK.length : 0)));
   const byName = (name: string) => model.programs.find(p => p.name === name);
   /** 「制度をさがす」の「あなたに合う制度」に並ぶ順（組ごと。対象外の見込みを除く） */
   const findList = (pf: Profile) => fitList(groupPrograms(matchPrograms(model.programs, pf), today));
   const jgN = filterJGrants(model.data.jgrants.items, { query: '', area: '' }, today).length;
 
-  it('「いま受付中の補助金は？」：受付中の制度を、すべて「制度をさがす」と同じ決まりで締切の近い順に。ほかの状態は、カードと同じ状態のことばで名前を。Jグランツは一覧と同じ数', () => {
+  it('「いま受付中の補助金は？」：受付中の制度を、すべて「制度をさがす」と同じ決まりで締切の近い順に。ほかの状態は、制度の行と同じ状態のことばで名前を。Jグランツは一覧と同じ数', () => {
     const same: Match = { lv: 'maybe', why: [], ask: [], confirm: [], checks: [] };
     const openIn = (ps: readonly Program[]) => orderMatches(ps.filter(p => p.status !== 'always').map(p => ({ p, m: same })), today).map(x => x.p).filter(p => statusWord(p, today) === '受付中');
     // データの日に、受付中の制度か受付中の補助金（Jグランツ）が無ければ、実際のものを写して受付中にしたものを足したデータで確かめる
@@ -83,14 +85,14 @@ describe('かんたん応答：制度の受付（実際のデータ。「制度�
     if (!openIn(model.programs).length || !jgN) {
       const src = model.programs.find(p => p.status !== 'always');
       if (!src) throw new Error('期間を決めて受け付ける制度が、データに1つもありません');
-      const prog: Program = { ...src, id: `syn:${src.id}`, name: `確かめ用：${src.name}`, status: 'open', deadline: addDays(today, 30) };
+      const prog: Program = { ...src, id: `syn:${src.id}`, name: `${MARK}${src.name}`, status: 'open', deadline: addDays(today, 30) };
       delete prog.cutoffs;
-      const g0 = data.jgrants.items.find(g => !g.procedure);
-      const grant: JGrant | null = g0 ? { ...g0, id: `syn${g0.id}`, title: `確かめ用：${g0.title}`, start: addDays(today, -20), end: addDays(today, 30) } : null;
+      const g0: JGrant = data.jgrants.items.find(g => !g.procedure) ?? { id: '', title: '補助金', area: '全国', maxAmount: null, url: 'https://www.jgrants-portal.go.jp/subsidy/syn', start: null, end: null, employees: null };
+      const grant: JGrant = { ...g0, id: `syn${g0.id}`, title: `${MARK}${g0.title}`, start: addDays(today, -20), end: addDays(today, 30) };
       m = buildModel({
         ...data,
         programs: openIn(model.programs).length ? data.programs : [...data.programs, prog],
-        jgrants: jgN || !grant ? data.jgrants : { ...data.jgrants, items: [...data.jgrants.items, grant] }
+        jgrants: jgN ? data.jgrants : { ...data.jgrants, items: [...data.jgrants.items, grant] }
       });
     }
     const jgOpen = filterJGrants(m.data.jgrants.items, { query: '', area: '' }, today).length;
@@ -128,7 +130,7 @@ describe('かんたん応答：制度の受付（実際のデータ。「制度�
     ['自治体が使える制度は？', 'local']
   ] as const;
 
-  it('立場で聞くと、答えの数とはじめの5件は、ボタンで開く「制度をさがす」の一覧と同じ（設定がまだ・例でためすの個人・事業者のどれでも）。どの行もカードと同じ状態のことば', () => {
+  it('立場で聞くと、答えの数とはじめの5件は、ボタンで開く「制度をさがす」の一覧と同じ（設定がまだ・例でためすの個人・事業者のどれでも）。どの行も画面の行と同じ状態のことば', () => {
     for (const preset of [null, 'person', 'biz'] as const) {
       for (const [q, aud] of QS) {
         const store = new AppStore(model, env);
@@ -143,7 +145,7 @@ describe('かんたん応答：制度の受付（実際のデータ。「制度�
         // 設定の立場が同じなら「あなたに合う制度」、ちがえば（まだなら）立場を押した一覧
         const same = !!preset && (preset === aud || (preset === 'person' && aud === 'family'));
         expect(findModeOf(store.getState()), where).toBe(same ? 'match' : 'all');
-        // 設定があるのに「立場だけで見ています」とは言わない。立場がちがえば、カードに「対象外の見込み」と出る数を言う
+        // 設定があるのに「立場だけで見ています」とは言わない。立場がちがえば、画面の行に「対象外の見込み」と出る数を言う
         expect(a.text.includes('立場だけで見ています'), where).toBe(!preset);
         if (preset && !same) {
           const no = matchPrograms(model.programs.filter(p => p.aud.includes(aud)), store.getState().pf).filter(x => x.m.lv === 'no').length;
@@ -432,7 +434,7 @@ describe('かんたん応答：規則の知らない話題のことば（実際�
    * 申請で気をつけることの答え（ボタンが申請の準備）は、あとの回で、申請の準備の画面の段階にそろえた（lib/apply.ts の applySteps：
    * そろえるものの一覧がない制度に「次のとおりです」と言わず、下書きのひな形がある制度だけ、申請の準備で下書きまで手伝うと言う。
    * 受付が終わった回には、下書きを言わない）。前の回の答えの、そろえるものの行だけを、その決まりで書きかえたもの（ほかの文・ボタンは前の回のまま）。
-   * 受付が終わった回のボタンも、あとの回で制度のカードにそろえた（申請の準備をすすめず、制度をさがす と公式ページ。制度について聞かれたときの答えと同じ）
+   * 受付が終わった回のボタンも、あとの回で制度の行のボタンにそろえた（申請の準備をすすめず、制度をさがす と公式ページ。制度について聞かれたときの答えと同じ）
    */
   const applyNow = (b: ChatReply): ChatReply => {
     const run = b.action?.run;
@@ -451,7 +453,28 @@ describe('かんたん応答：規則の知らない話題のことば（実際�
     return { text, action: { label: '制度をさがす を表示', run: { kind: 'programs', aud: p.aud[0] ?? 'all' } }, sources: isHttps(p.link.url) ? [{ name: p.name, url: p.link.url }] : undefined };
   };
 
-  it('さがすボタンを先に出さないときの答えは、前の回（c473105）の答えと、いまのデータで同じ（立場の答えは、あとの回で直した言い方と一覧。ボタンは同じ。申請で気をつけることの答えのそろえるもの・下書きは、申請の準備の段階にそろえたもの）', () => {
+  /**
+   * お金の流れは、あとの回で1つの項目に1つのページになった。項目の名前を言わないボタン「お金の流れを表示」は、開くページの名前を言う
+   * （財源をぜんぶ並べた答えは、いちばん大きい財源ではなく、全体のページ）。
+   * まとめの答えの出典は、ちがう動きのリンクが同じ名前なら、何件目のものかを添える（リンクの先と並びは、前の回のまま）
+   */
+  const pageNow = (b: ChatReply): ChatReply => {
+    const run = b.action?.run;
+    if (b.action?.label === 'お金の流れを表示' && run?.kind === 'flow') {
+      const use = model.budget.use.find(u => u.id === run.id);
+      const src = model.budget.src.find(s => s.id === run.id);
+      if (use) return { ...b, action: { label: `お金の流れ › ${use.name} を表示`, run } };
+      if (src && b.text.startsWith('税でいちばん大きいのは')) return { ...b, action: { label: `お金の流れ › ${src.name} を表示`, run } };
+      return { ...b, action: { label: 'お金の流れを表示', run: { kind: 'view', view: 'flow' } } };
+    }
+    if (run?.kind !== 'updates' || !b.sources) return b;
+    const tops = resolveBriefing(model.data.briefing, model.updates).slice(0, 3);
+    const at = (url: string): number => tops.findIndex(t => t.update.links.some(l => l.url === url));
+    const links = b.sources;
+    return { ...b, sources: links.map(l => ({ ...l, name: links.some(o => o.name === l.name && at(o.url) !== at(l.url)) ? `${l.name}（${at(l.url) + 1}件目）` : l.name })) };
+  };
+
+  it('さがすボタンを先に出さないときの答えは、前の回（c473105）の答えと、いまのデータで同じ（立場の答えは、あとの回で直した言い方と一覧。ボタンは同じ。申請で気をつけることの答えのそろえるもの・下書きは、申請の準備の段階にそろえたもの。お金の流れのボタンは、開くページの名前を言うもの）', () => {
     const differ: string[] = [];
     for (const q of all) {
       if (FALLBACK.has(q)) continue;
@@ -459,7 +482,7 @@ describe('かんたん応答：規則の知らない話題のことば（実際�
       const b = before(q);
       const ok = /^[^\n]+が使えそうな制度は\d+件です/.test(b.text)
         ? /^[^\n]+が対象の制度は\d+件です/.test(a.text) && same({ text: '', action: a.action, actions: a.actions }, { text: '', action: b.action, actions: b.actions })
-        : same(a, applyNow(b));
+        : same(a, pageNow(applyNow(b)));
       if (!ok) differ.push(`${q} → ${a.text.split('\n')[0]}（前の回：${b.text.split('\n')[0]}）`);
     }
     expect(differ).toEqual([]);

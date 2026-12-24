@@ -68,14 +68,6 @@ export function daysBetween(from: string, to: string): number | null {
   return Math.round((utcOf(b) - utcOf(a)) / DAY_MS);
 }
 
-/** 'YYYY-MM-DD' の n 日あと（n が負なら前）。読めない日付と、扱える範囲の外に出るときは、そのまま返す */
-export function addDays(ymd: string, n: number): string {
-  const p = parseYmd(ymd);
-  if (!p) return ymd;
-  const t = utcOf(p) + n * DAY_MS;
-  return isUsableTime(t - JST_OFFSET_MS) ? new Date(t).toISOString().slice(0, 10) : ymd;
-}
-
 /** ISO 8601 の日時が、日本時間で何日か（'YYYY-MM-DD'）。読めないとき・扱える範囲の外（isUsableTime）のときは null */
 export function jstDayOf(iso: string | null | undefined): string | null {
   if (!iso) return null;
@@ -179,6 +171,28 @@ export function calendarWhen(c: { date: string; when?: string | null }, today: s
   const when = c.when?.trim() ?? '';
   if (!when || sameDayWhen(when, c.date)) return { text: parseYmd(c.date) ? dayText(c.date, today) : when, exact: !!parseYmd(c.date) };
   return { text: when, exact: false };
+}
+
+/** 予定のことばの中の、月と、その中の時期か日（「12月下旬」「2027年1月」「12月20日」「12月20日ごろ」） */
+const WHEN_MONTH = /(?:(\d{4})年)?(\d{1,2})月(?:(上旬|初旬|中旬)|(\d{1,2})日(?!ごろ|頃|前後))?/g;
+
+/**
+ * 予定が、いつまで「これから」か（YYYY-MM-DD。この日を過ぎたら、一覧から外す）。日の決まった予定は、その日。
+ * 日の決まっていない予定の date は並べ替えのための日なので、ことばの時期の終わりまで：上旬は10日、中旬は20日、下旬と月だけのものは月の終わり。
+ * 時期が2つあれば（「12月下旬〜1月上旬」）あとのほう。読めないことば（「春ごろ」）は、date の月の終わりまで。date より前にはならない
+ */
+export function calendarEnd(c: { date: string; when?: string | null }): string {
+  const p = parseYmd(c.date);
+  const when = c.when?.trim() ?? '';
+  if (!p || !when || sameDayWhen(when, c.date)) return c.date;
+  const last = [...when.normalize('NFKC').matchAll(WHEN_MONTH)].at(-1);
+  const m = last ? Number(last[2]) : p.m;
+  // 年を書いていない月は、date にいちばん近い年の月（date が12月で、ことばが「1月上旬」なら、次の年）
+  const y = last?.[1] ? Number(last[1]) : p.y + (m - p.m > 6 ? -1 : p.m - m > 6 ? 1 : 0);
+  const part = last?.[3];
+  const day = part ? (part === '中旬' ? 20 : 10) : last?.[4] ? Number(last[4]) : new Date(Date.UTC(y, m, 0)).getUTCDate();
+  const end = `${y}-${pad2(m)}-${pad2(day)}`;
+  return parseYmd(end) && end > c.date ? end : c.date;
 }
 
 /* ---------- 時刻・日時・集めた日時 ---------- */

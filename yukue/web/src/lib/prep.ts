@@ -7,10 +7,13 @@
 import type { MatchLevel } from '../content.ts';
 import type { Program, ProgramApply } from '../types.ts';
 import { hasDraft, type AppRecord } from './apply.ts';
+import { countPlaceholders, type DraftSpec } from './draft.ts';
 import { shortName } from './due.ts';
-import { isCutPast, isOver } from './find.ts';
+import { isCutPast, isOver, type Dated } from './find.ts';
+import { pieces } from './format.ts';
 import { confirmFor } from './match.ts';
 import type { Profile } from './profile.ts';
+import { readCond, type Condition } from './watch.ts';
 
 type Need = ProgramApply['needs'][number];
 
@@ -56,8 +59,11 @@ export interface PrepItem {
   on: boolean;
 }
 
-/** 次にすること：対象の確認の1つ・書類の1つ・下書き・提出。提出した・受付が終わったときは null */
-export type PrepNext = { at: 'check' | 'need'; item: PrepItem } | { at: 'draft' | 'submit' } | null;
+/**
+ * 次にすること：対象の確認の1つ・書類の1つ・下書き・提出。提出した・受付が終わったときは null。
+ * holes は、作った下書きに、まだ書き足すところの数（まだ作っていなければ 0）
+ */
+export type PrepNext = { at: 'check' | 'need'; item: PrepItem } | { at: 'draft'; holes: number } | { at: 'submit' } | null;
 
 export interface Prep {
   form: 'corp' | 'sole' | null;
@@ -75,10 +81,14 @@ export interface Prep {
   next: PrepNext;
 }
 
+/** 作った下書きの、まだ書き足していない所の数：【要記入】と、空の欄（1つの欄で1か所）。下書きがまだなら 0 */
+export const holesOf = (spec: DraftSpec | null | undefined, rec: AppRecord | undefined): number =>
+  spec && rec && hasDraft(spec, rec) ? spec.parts.reduce((n, x) => n + (rec.draft[x.id]?.trim() ? countPlaceholders([rec.draft[x.id] ?? '']) : 1), 0) : 0;
+
 /** 対象の確認の印の名前 */
 export const checkKey = (text: string): string => `c:${text}`;
 
-export function prepOf(p: Pick<Program, 'apply' | 'confirm' | 'status' | 'deadline'>, pf: Profile, rec: AppRecord | undefined, today: string): Prep {
+export function prepOf(p: Pick<Program, 'apply' | 'confirm' | 'status' | 'deadline' | 'timeUp'>, pf: Profile, rec: AppRecord | undefined, today: string): Prep {
   const on = (key: string): boolean => rec?.checks[key] === true;
   const form = prepForm(pf);
   const checks = confirmFor(p, pf).map(name => ({ key: checkKey(name), name, note: '', on: on(checkKey(name)) }));
@@ -93,13 +103,14 @@ export function prepOf(p: Pick<Program, 'apply' | 'confirm' | 'status' | 'deadli
   const c = checks.find(x => !x.on);
   const n = out.needs.find(x => !x.on);
   const draft = p.apply?.draft;
-  const next: PrepNext =
-    over || rec?.done ? null : c ? { at: 'check', item: c } : n ? { at: 'need', item: n } : draft && !(rec && hasDraft(draft, rec)) ? { at: 'draft' } : { at: 'submit' };
+  const holes = holesOf(draft, rec);
+  const toDraft = !!draft && (holes > 0 || !(rec && hasDraft(draft, rec)));
+  const next: PrepNext = over || rec?.done ? null : c ? { at: 'check', item: c } : n ? { at: 'need', item: n } : toDraft ? { at: 'draft', holes } : { at: 'submit' };
   return { form, checks, ...out, checked: checks.filter(x => x.on).length, ready: out.needs.filter(x => x.on).length, next };
 }
 
 /** ものの数え方：9つまでは「つ」、10からは「個」 */
-export const tsu = (n: number): string => (n < 10 ? `${n}つ` : `${n}個`);
+export const tsu = pieces;
 
 /** 節の見出しの下の1行：「3つとも、すみました」「すみました」「4つのうち2つ」「4つあります」 */
 export const prepCount = (done: number, all: number): string =>
@@ -118,7 +129,7 @@ export function prepNextText(next: PrepNext): string {
   if (!next) return '';
   if (next.at === 'check') return 'つぎは、対象になるかを確かめます。';
   if (next.at === 'need') return `つぎの書類は、${next.item.name.replace(/（[^（）]*）$/, '')}です。`;
-  if (next.at === 'draft') return 'つぎは、下書きを作ります。';
+  if (next.at === 'draft') return next.holes ? `下書きに、書き足すところが${next.holes}か所あります。` : 'つぎは、下書きを作ります。';
   return 'ぜんぶ終わりました。あとは、提出するだけです。';
 }
 
@@ -139,7 +150,7 @@ export interface ProgAct {
  * 制度の行の、いちばん右のボタン（1つの行に1つ）。rec は申請の準備の記録。lv は設定とくらべた段階（設定がまだなら無し）。
  * chosen は、読む人がもう選んだもの（締切をウォッチしている・準備している）の一覧で、段階を見ずに申請へ進めるとき
  */
-export function progAct(p: Pick<Program, 'apply' | 'status' | 'deadline' | 'cutoffs'>, rec: AppRecord | undefined, today: string, opt: { lv?: MatchLevel | null; chosen?: boolean } = {}): ProgAct {
+export function progAct(p: Dated & Pick<Program, 'apply'>, rec: AppRecord | undefined, today: string, opt: { lv?: MatchLevel | null; chosen?: boolean } = {}): ProgAct {
   const over = isOver(p, today);
   if (rec && (rec.done || over)) return { do: 'open', label: '記録を見る', fill: false };
   if (over) return { do: 'wait', label: '次の回を待つ', fill: false };
@@ -168,3 +179,9 @@ export function waitWords(p: Pick<Program, 'name' | 'short'>): string {
   const s = bareName(shortName(p));
   return p.name.normalize('NFKC').includes(s.normalize('NFKC')) ? s : bareName(p.name);
 }
+
+/**
+ * 「次の回を待つ」で足す待ち受け。地域は、マイページの都道府県。マイページの立場は入れない：制度の名前で待つので、
+ * 「事業者の設定」で見ていても、だれ向けかの書かれていない公募を、後ろに回さない
+ */
+export const waitCond = (p: Pick<Program, 'name' | 'short'>, pref: string): Condition => readCond(waitWords(p), { kind: '', pref });

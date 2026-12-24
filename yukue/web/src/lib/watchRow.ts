@@ -5,7 +5,7 @@
 import type { Program } from '../types.ts';
 import { dayText } from './dates.ts';
 import { dueView, programDue, rowAmt, rowWho, shortName, type DueView } from './due.ts';
-import { statusWord } from './find.ts';
+import { statusWord, withDeadline } from './find.ts';
 import type { ChangeKind, DeadlineTile, WatchChange, WatchSummary } from './watch.ts';
 
 /* ---------- 帯 ---------- */
@@ -68,9 +68,9 @@ export function tileDue(d: DeadlineTile, today: string): DueView {
   const p = d.c?.prog;
   if (p && d.c?.src === 'program' && p.status === 'closed' && d.left >= 0) return programDue(p, today);
   if (p && d.stepPast && d.left >= 0) {
-    return { word: statusWord({ status: p.status, deadline: d.end, cutoffs: p.cutoffs }, today), date: dayText(d.end, today), rest: `${d.time}まで`, soon: false, over: false };
+    return { word: statusWord(withDeadline(p, d.end), today), date: dayText(d.end, today), rest: `${d.time}まで`, soon: false, over: false };
   }
-  return dueView(d.date, today, d.step ? '' : d.time) ?? { word: '締切', date: d.end, soon: false, over: false };
+  return dueView(d.date, today, d.step ? '' : d.time, d.left < 0) ?? { word: '締切', date: d.end, soon: false, over: false };
 }
 
 /** 締切の並び：近い順（lib/watch.ts の deadlineTiles）のうち、終わったもの（締切を過ぎた・受付が終わった）は、まだ動けるもののあとに */

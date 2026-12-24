@@ -86,7 +86,8 @@ export function StandRow({ cv, grants, undo, focusLater }: { cv: CondView; grant
     const next = dropWords(cond, words);
     if (!isSavable(next) || !store.isCurrent('watch')) return;
     store.removeCondition(cond.id);
-    focusLater('ws-' + store.addCondition(next).id);
+    const saved = store.addCondition(next);
+    if (saved) focusLater('ws-' + saved.id);
   };
   // 条件の限り：ことばのつながり、分野で待つときにさがす所、対象の分からないもの。
   // 前の読み方で保存した条件は、入れたことばより広い（せまい）ことがある。書きかえずに、ちがいを言う（gapNote）

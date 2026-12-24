@@ -24,7 +24,7 @@
 .cats-row:hover .cats-n{text-decoration:underline;text-decoration-thickness:3px;text-underline-offset:.24em}
 .cats-row:focus-visible{outline-offset:-3px}
 .cats-bar{position:absolute;left:0;right:0;bottom:-3px;display:flex;height:5px}
-.cats-bar i{width:var(--g);background:var(--bar)}
+.cats-bar i{flex:none;width:var(--g);min-width:1px;background:var(--bar)}
 .cats-bar .is-sp{width:var(--s);background:var(--k4)}
 
 /* 断り書き、数え方の説明（たたむ）、すべての一覧へ、出典 */

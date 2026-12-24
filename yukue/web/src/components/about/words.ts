@@ -35,8 +35,10 @@ export function heldFigure(record: RunRecords['datasets'], n: number | null): Fi
 }
 
 /** 集められなかった情報源があるか、の1文 */
-export function failText(status: CollectionStatus, routineSay: string | null): string {
-  if (status.failing > 0) return `${count(status.failing)}件。わけは、下の表にあります。${routineSay ? `ほかに${routineSay}。` : ''}`;
+export function failText(status: CollectionStatus, routineSay: string | null, names: readonly string[] = []): string {
+  // 3つまでは、名前を言う
+  const who = names.length > 0 && names.length <= 3 ? `（${names.join('、')}）` : '';
+  if (status.failing > 0) return `${count(status.failing)}件${who}。わけと、発表元のページは、下の表にあります。${routineSay ? `ほかに${routineSay}。` : ''}`;
   if (status.loading) return 'もう1つの記録を読み込んでいます…';
   if (routineSay) return `${routineSay}（下の表）。`;
   return status.unread.length ? '読めた記録の中では、どれも集められています。' : 'どれも集められています。';

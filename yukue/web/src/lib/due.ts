@@ -6,8 +6,8 @@
  */
 import type { JGrant, Program } from '../types.ts';
 import { dayText, daysBetween } from './dates.ts';
-import { deadlineTime, statusWord } from './find.ts';
-import { NEAR_DAYS } from './watch.ts';
+import { cutNextText, cutPastText, deadlineTime, isTimeUp, statusWord, type Dated } from './find.ts';
+import { endLabel, NEAR_DAYS, type DeadlineTile } from './watch.ts';
 
 /** 行の下の線の右はしが表す日数（残りの日数の線） */
 export const LINE_DAYS = 30;
@@ -36,15 +36,15 @@ export interface DueView {
 export const dueLine = (days: number): number => Math.min(1, Math.max(0.015, days / LINE_DAYS));
 
 /**
- * 締切の日付から、いつまで。time は締切の時刻（「17時」。無ければ ''）。読めない日付は null。
+ * 締切の日付から、いつまで。time は締切の時刻（「17時」。無ければ ''）。up は、きょうが締切で、その時刻をもう過ぎたとき。読めない日付は null。
  * きょうとあしたは、ことばで言う（「あと0日」「あと1日」とは言わない）
  */
-export function dueView(date: string | null | undefined, today: string, time = ''): DueView | null {
+export function dueView(date: string | null | undefined, today: string, time = '', up = false): DueView | null {
   if (!date) return null;
   const n = daysBetween(today, date);
   if (n === null) return null;
   const day = dayText(date, today);
-  if (n < 0) return { word: '締切を過ぎました', date: day, rest: `${time}まで`, soon: false, over: true };
+  if (n < 0 || (up && n === 0)) return { word: '締切を過ぎました', date: day, rest: `${time}まで`, soon: false, over: true };
   const at = { rest: `${time}まで`, soon: n <= NEAR_DAYS, line: dueLine(n), over: false };
   if (n > COUNT_DAYS) return { day, ...at };
   return { ...(n < 2 ? { word: n ? 'あした' : 'きょう' } : { n }), date: day, ...at };
@@ -69,15 +69,41 @@ const inParens = (text: string): string => /（([^（）]{1,18})）/.exec(text)?
  *   締切が無い     … データの短いことば（short.when。「通年」「春と秋」）と、その説明。無ければ、受付の状態（「通年」「これから」）と、受付の文のかっこの中
  * 先に済ませる手順の期限を過ぎたもの（依頼済みの人だけが申請できる）も、締切の数で言う（そのことは、行の中の1文で言う：components/CutLine.tsx の CutPast）
  */
-export function programDue(p: Pick<Program, 'status' | 'statusText' | 'deadline' | 'cutoffs' | 'short'>, today: string): DueView {
+export function programDue(p: Dated & Pick<Program, 'statusText' | 'short'>, today: string): DueView {
   if (p.status === 'closed') {
     const end = firstDay(p.statusText);
     return { word: '受付終了', ...(end && end <= today ? { date: dayText(end, today) } : {}), soon: false, over: true };
   }
-  const due = dueView(p.deadline, today, deadlineTime(p));
+  const due = dueView(p.deadline, today, deadlineTime(p), isTimeUp(p, today));
   if (due) return due;
   const text = p.short?.when ? (p.short.whenText ?? '') : inParens(p.statusText);
   return { word: p.short?.when ?? statusWord(p, today), ...(text ? { rest: text } : {}), soon: false, over: false };
+}
+
+export interface WatchedDue {
+  /** 行のいちばん左：残りの日数か、ことば（「きょう」「依頼済みの人だけ」）か、100日より先の日付 */
+  n?: number;
+  word: string;
+  /** もうすぐ（朱）。いまから申請できないものは、知らせない */
+  soon: boolean;
+  /** 締切より前に済ませる手順のこと（過ぎた期限、まだの期限の順）。1つが1つの文 */
+  steps: string[];
+  /** 締切（「2027年1月7日（木）17時まで」。まだの手順の期限があれば「申請は…まで」） */
+  until: string;
+}
+
+/**
+ * ウォッチ中の締切（lib/watch.ts の deadlineTiles）の行に出すことば。ホームの池（components/home/WatchPond.tsx）と、
+ * お金の流れの池（components/money/Watched.tsx）が、同じことを言う。手順の期限を過ぎたら、残りの日数は言わず「依頼済みの人だけ」。
+ * 手順の期限がまだなら、数はその期限までで、期限と締切の両方を言う（文の中で言うときは、lib/watch.ts の deadlinePhrase）
+ */
+export function watchedDue(d: Pick<DeadlineTile, 'date' | 'left' | 'end' | 'time' | 'step' | 'stepPast'>, today: string): WatchedDue {
+  // 締切の時刻を過ぎたもの（left が負）は、その日のうちから「締切を過ぎました」
+  const v = dueView(d.date, today, '', d.left < 0);
+  const steps = [...(d.stepPast ? [`${cutPastText(d.stepPast, today)}。`] : []), ...(d.step ? [`${cutNextText(d.step, today)}。`] : [])];
+  const until = `${d.step ? '申請は' : ''}${endLabel(d, today)}まで`;
+  if (d.stepPast) return { word: '依頼済みの人だけ', soon: false, steps, until };
+  return { ...(v?.n === undefined ? {} : { n: v.n }), word: v?.word ?? v?.day ?? '', soon: d.left >= 0 && d.left <= NEAR_DAYS, steps, until };
 }
 
 /** Jグランツの補助金のいつまで（締切の時刻は、データに無い） */

@@ -8,6 +8,7 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { LV } from '../content.ts';
 import { programDue, rowAmt, rowWho } from '../lib/due.ts';
+import { isOver } from '../lib/find.ts';
 import type { Match } from '../lib/match.ts';
 import type { ProfileField } from '../lib/profile.ts';
 import { programKey } from '../lib/watch.ts';
@@ -96,7 +97,7 @@ export function ProgramRow({ p, m, today, why, onSetting }: { p: Program; m: Mat
       act={
         <>
           <ProgramAct p={p} lv={m?.lv ?? null} />
-          {p.deadline && p.deadline >= today && <DeadlineButton dkey={programKey(p.id)} name={nameId} word="ウォッチする" />}
+          {p.deadline && !isOver(p, today) && <DeadlineButton dkey={programKey(p.id)} name={nameId} word="ウォッチする" />}
         </>
       }
       more={

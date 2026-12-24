@@ -48,9 +48,15 @@
  *     文字のナビが出る幅（920〜1920px）では、ウォッチの数字を画面のふだんの道すじで「99+」にして（その日のデータにかかわらず）、
  *     どの項目が太字でも、ナビと右側のあいだに、すき間のほか 16px 以上の余裕がある（ヘッダーの余裕）
  *   ・画面が壊れたときの表示（ほかの画面へ移れる）、キーボードで進んだ欄が下のタブにも上のヘッダーにも隠れない
- *   ・このサイトについて：情報源の数と記録（ホームと同じ文）、出典と利用の条件、たたんだ長い文、節へのリンク（#about/<節>。たたんだ本文を開く）、
- *     ファイルの名前・応答の番号・英語の略語を見せない。読めなかったデータは、ふつうの名前で
- *   ・さがす：「もっと見る」のあとで1件を開き、「戻る」で戻ると、広げた行と位置のまま
+ *   ・このサイトについて：どの数（情報源・載せているもの・掲載中の件数）も日時も、データのファイルを数えたもの（ホームと同じ文）。集められなかった
+ *     情報源は、名前とわけをふつうのことばで言い、発表元のページへ行ける。データに書いてある出典と条件、書体と文節の表の著作権の表示が、
+ *     みなページにある（BudouX の条件の全文も開く）。収集の記録が遅い・無い・こわれているときは、そう言い、分からない数を言わない。
+ *     たたんだ長い文、節へのリンク（#about/<節>。たたんだ本文を開く）、ファイルの名前・応答の番号・英語の略語を見せない。読めなかったデータは、ふつうの名前で
+ *   ・さがす：「もっと見る」のあとで1件を開き、「戻る」で戻ると、ことば・種類・広げた行・位置・フォーカスのまま。「AI要約」の札は、AIが書いた題か、
+ *     抜き出したAIの要約のあとだけ
+ *   ・AIとつなぐ：道具の一覧と数は、サーバーの道具と同じ（yukue/server/connector-tools.json）。公開の場所を入れていないビルドでは、公開していないと
+ *     言い、場所を1つも出さない。入れたビルド（確かめの中で、一時のフォルダーに作る）では、その場所をそのまま出し、コピーできる。
+ *     コピーできないときは、できなかったと言う
  *   ・お金の流れ：どの使いみち・内訳・財源にも、自分のページ（名前・3つの単位の金額・増減・出典）があり、数字が予算のファイルのとおり／図と表の
  *     数字が同じで、線の数が金額どおり、内訳を足すと元の額（丸めのちがいの中）／年ごとの図の数字／どのアドレスも、その項目か「見つかりません」を開き、
  *     「戻る」で元の場所とフォーカスへ／関連する動きと事業の数と行き先／「AIに聞く」の質問と答えが、その項目のもの（形は browser-check-flow.cjs）
@@ -59,7 +65,12 @@
  *   ・申請の準備：1枚に並ぶ4つの段階と、押すとその段階へ動くこと、印を付けて数が進むこと（マイページの行の数とも同じ）、
  *     「提出した」と、その取り消し
  *   ・マイページ：準備している申請・提出した申請（一覧から無くなった制度の記録も、数を言う）、「やめる」と「もどす」、保存・読み込みと「すべて消す」
- *   ・チャットが質問の例に答え、画面を動かす
+ *   ・「AIに聞く」が質問の例に答え、画面を動かす。どの画面の、どの例も、その画面の名前について、データどおりの数で答え、
+ *     ボタンと出典は、あるものを開く（chat.examples）
+ *   ・「AIに聞く」は、どこから開いて、どう閉じても、開いた所へフォーカスがもどり、ページは動いていない。かぶさっているあいだは、うしろに
+ *     Tab でもポインターでも読み上げでも届かない。ブラウザーの「戻る」では、閉じて、もどった画面を見せる（chat.inPlace）。
+ *     小さい電話・キーボードの出た電話・200%の拡大でも、欄と「送信」が見えていて、答えを送って読める（chat.small）。
+ *     打ちかけのことばは、閉じても、画面が変わっても、データが遅れて届いても、質問の例を押しても残る（chat.typed）
  *   ・政策の動き（キーワード、すべての発表、もっと見る、締切、正式な名前、リンク、資料と資料のポイント）と、Jグランツの一覧。
  *     段階はデータにあるときだけ（段階の無い制度の発表には札も並びも出さない。閣議で決めた制度の案件は、決める前の段階を言わない。
  *     閣議で配っただけの資料は、段階も「決定」も言わない）
@@ -73,6 +84,8 @@
  *   ・ウォッチの約束：帯・上のメニュー・一覧の数が、動きを押しても、外しても、もどしても、確認ずみにしても、いつも同じ。動きは、もう起きたことが
  *     新しい順、そのあとにこれからの締切が近い順。締切は99日先まで日数、その先は日付。外したものは、同じ場所から「もどす」でもどせて、
  *     フォーカスもそこへ。受付の終わった制度は「いま合うもの」に入れない。合うものは20件ずつ開き、ボタンの数はほんとうの数
+ *     足しただけでは動きは増えず、あとからデータに載った補助金・案件の出来事・また受付が始まった制度は、前回見た日より前の日付でも知らせる。
+ *     都道府県を変えて同じことばで待ち受けると、前のものと入れかわる。待ち受けは100件まで。制度の「次の回を待つ」も
  *   ・段階・公募の状態・AIの札は、どの画面も同じ形とことば：ウォッチの段階の線（着いた段階・進めている段階・いまの段階のことば・その段階に着いた日）、
  *     行の大きさの段階の印（ことばの札と段階の数だけの点）、政策の動きの開いた中の段階の線、段階の無い発表（段階の線も「次の節目」も出さない）、
  *     AIの札（AIが書いた題のすぐあと。ひとつだけの札は札の説明へのリンク）。320・360・390px の段階の線は、どの句も列に3px以上の余りを持って入る
@@ -84,11 +97,14 @@
  *     保存できなかったと言う（もう一度頼んだとき：すでにウォッチしている・近い条件で待ち受けている、も）。どれも、すぐあとに1行と「ファイルに保存」。
  *     同じ並びの2つのボタンを押しても、1行は1つ。「（このタブだけ）」は、項目を開き直しても、画面を離れてもどっても同じ。
  *     左下の印「保存できていません」から、何が残っていないかと「ファイルに保存」（開くとフォーカスは中へ。キーボードでも）。Esc で閉じる。
+ *     保存できるようになったら、印の中の「もう一度保存する」1回で、設定・ウォッチ・申請の準備の記録がぜんぶ残る（keep.again。
+ *     書けたように見えて残らない環境でも）
  *     キーボードで進んだ先が、印に隠れない
  *   ・同じブラウザーのタブ：書きかえはほかのタブにも出る。知らせが届いていないタブで押すと、保存されている中身が見ていたものとちがえば、
  *     まず画面をそれにして、押した操作はしない（それを見てから押すと書く）。しなかったときは、押したところに1行
  *     （「ほかのタブで内容が変わったので…」。「保存しました」とは言わない。その場所に1行がない操作は、画面の左下に）。
- *     打った文字・貼りつけた文は落とさない（保存されている記録に、その欄だけ重ねる）。ひな形の下書きは、全部の欄を1回で書く。
+ *     打った文字・貼りつけた文は落とさない（保存されている記録に、その欄だけ重ねる。ほかのタブの変更が届いても、打っている欄の
+ *     ことば・フォーカス・カーソルは動かない：keep.typing）。ひな形の下書きは、全部の欄を1回で書く。
  *     「すべて消す」はほかのタブに届き、知らせが届いていないタブで
  *     えらんである立場・「ウォッチ中」・答えの書き足しを押しても、何も書き戻さない。サーバーなしでは、AIに送る切りかえを出さず、その名前も言わない
  *   ・日付の関数で扱えない日時（とても遠い年）：保存されていても画面は出る。そのファイルは、どこが読めないかを言って断る
@@ -157,13 +173,13 @@ const REST = [
   'home.midnight', 'updates.midnight', 'watch.midnight', 'watch.noFile', 'about.noFile',
   'updates.notHere', 'find.notHere', 'watch.notHere', 'flow.notHere', 'states.notHere', 'apply.notHere',
   'across.grantCounts', 'home.grantsSoon', 'watch.sizes', 'watch.track',
-  'watch.stages', 'search.stages', 'updates.stages', 'watch.stopped', 'watch.moved', 'watch.undo', 'watch.matches', 'home.stopped', 'updates.stopped',
+  'watch.stages', 'search.stages', 'updates.stages', 'watch.stopped', 'watch.moved', 'watch.undo', 'watch.matches', 'watch.news', 'watch.wait', 'home.stopped', 'updates.stopped',
   'watch.draft', 'header.sizes', 'header.room', 'home.figures', 'home.askBrief',
-  'states.crash', 'keep.saving', 'keep.tabs', 'keep.farDates', 'states.shell', 'search.back', 'header.focusTop', 'header.hitAreas', 'header.focusTabs', 'watch.cutoffDays',
+  'states.crash', 'keep.saving', 'keep.again', 'keep.tabs', 'keep.typing', 'keep.farDates', 'states.shell', 'search.back', 'header.focusTop', 'header.hitAreas', 'header.focusTabs', 'watch.cutoffDays',
   'fonts.fallback', 'fonts.afterData', 'fonts.weights', 'fonts.firstVisit', 'states.boot', 'states.failed', 'states.everyMain', 'find.failed', 'about.failed', 'states.silent',
-  'watch.late', 'home.failed', 'watch.lateStand', 'watch.hold', 'home.hold', 'chat.late', 'chat.panel', 'about.late',
+  'watch.late', 'home.failed', 'watch.lateStand', 'watch.hold', 'home.hold', 'chat.late', 'chat.panel', 'chat.examples', 'chat.inPlace', 'chat.small', 'chat.typed', 'about.late',
   'updates.numbers', 'updates.hidden', 'updates.sameStep', 'updates.marks', 'updates.matters', 'updates.fit',
-  'updates.address', 'updates.firstScreen', 'updates.pointed', 'updates.place', 'updates.wheel', 'find.reveal', 'updates.reveal', 'watch.reveal',
+  'updates.address', 'updates.firstScreen', 'updates.pointed', 'updates.place', 'updates.wheel', 'find.reveal', 'find.lists', 'updates.reveal', 'watch.reveal',
   'find.acts', 'find.facts', 'find.sizes', 'me.undo', 'me.states', 'apply.order',
   'across.newTab', 'print.paper', 'forced.words', 'forced.colours', 'forced.notRed', 'forced.forced', 'forced.press', 'states.loading'
 ];

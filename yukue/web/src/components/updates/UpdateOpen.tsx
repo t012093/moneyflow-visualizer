@@ -2,8 +2,8 @@
  * 動きを開いた中。上から、AIの札の説明、3つの答え（何が変わる・だれに関係・いつから）、まだ決まっていないこと、段階、
  * できること（ウォッチ・お金の流れ・AIに聞く）、資料、正式な名前、同じ件の知らせ、一次情報。どれも、記録があるものだけを出す
  */
-import { deadlineLabel } from '../../lib/dates.ts';
-import { aiWritten, safeLinks, type RowStage, type Twin } from '../../lib/updates.ts';
+import { callProgram } from '../../lib/callProgram.ts';
+import { aiWritten, deadlineAhead, safeLinks, type RowStage, type Twin } from '../../lib/updates.ts';
 import { updateKey } from '../../lib/watch.ts';
 import { useApp } from '../../state/context.ts';
 import type { UpdateItem } from '../../types.ts';
@@ -41,7 +41,7 @@ function Answers({ qa }: { qa: NonNullable<UpdateItem['qa']> }) {
 /** できること。締切を追うボタンは、締切を自分で記録している動きだけ（同じ件の知らせから借りた締切は、相手の動きで追う） */
 function Acts({ u, matterId, today }: { u: UpdateItem; matterId: string; today: string }) {
   const { store, chat, model } = useApp();
-  const dkey = deadlineLabel(u.deadline, today) ? updateKey(u.id) : undefined;
+  const dkey = deadlineAhead(u, today, callProgram(u, model)) ? updateKey(u.id) : undefined;
   // AIが書いた題は、聞いた文（自分の吹き出し）に引かない（札を付けられない）。開いているこの動きを「この件」で聞く
   // （かんたん応答は、開いている動きとして答える。AIのサーバーには、画面の1行で、この動きの題が届く）
   const ask = aiWritten(u) ? 'この件をわかりやすく説明して' : `「${u.title}」をわかりやすく説明して`;

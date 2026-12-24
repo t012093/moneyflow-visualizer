@@ -1,12 +1,18 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
+import { BILLS } from '../../test/bills.ts';
 import type { MatterEvent, MattersFile } from '../../types.ts';
+import { jstDayOf } from '../dates.ts';
 import { billEvents, billGate, billLines, billShort, foldName, upright, uprightLength, type BillLine, type BillMatter } from './bills.ts';
 import { GATES_MAX, gatesLayout, latestBill } from './gates.ts';
 
 const T = '2026-12-23';
+/** 2026年12月17日の法案（控え） */
+const held = billLines(BILLS, T);
+/** いま手元にあるデータ（毎日変わる。どんなデータでも成り立つことだけを見る） */
 const file = JSON.parse(readFileSync(new URL('../../../../data/matters.json', import.meta.url), 'utf8')) as MattersFile;
-const real = billLines(file.items, T);
+const today = jstDayOf(file.generatedAt) ?? T;
+const real = billLines(file.items, today);
 const ev = (...v: [string, string][]): MatterEvent[] => v.map(([date, text]) => ({ date, at: 0, text }));
 const bill = (id: string, events: MatterEvent[], more: Partial<BillMatter> = {}): BillMatter => ({ id: `gian:${id}`, title: '国籍法の一部を改正する法律案', steps: ['国会審議', '成立', '公布', '施行'], cur: 0, events, links: [], origin: 'bill', updatedAt: events.at(-1)?.date ?? T, ...more });
 const one = (m: BillMatter): BillLine => {
@@ -14,8 +20,8 @@ const one = (m: BillMatter): BillLine => {
   if (!l) throw new Error('法案として読めない');
   return l;
 };
-/** 実際の法案をくり返して n 件にしたもの */
-const many = (n: number): BillLine[] => Array.from({ length: n }, (_, i) => ({ ...(real[(i * 7) % real.length] as BillLine), id: `x${String(i).padStart(3, '0')}` }));
+/** 控えの法案をくり返して n 件にしたもの */
+const many = (n: number): BillLine[] => Array.from({ length: n }, (_, i) => ({ ...(held[(i * 7) % held.length] as BillLine), id: `x${String(i).padStart(3, '0')}` }));
 
 describe('法案のいまの節目', () => {
   it('記録と段階の、どちらからでも読む', () => {
@@ -38,7 +44,7 @@ describe('法案のいまの節目', () => {
     const l = one(bill('san-3', ev(['2026-12-01', '提出'], ['2026-12-04', '参議院で可決'])));
     expect([l.gate, l.house, l.first, l.when]).toEqual([1, '参議院', '参議院', '12月4日（金）参議院で可決']);
     expect(gatesLayout([l]).gates[1]?.name).toBe('一方の院で可決');
-    expect(gatesLayout(real).gates[1]?.name).toBe('衆議院で可決');
+    expect(gatesLayout(held).gates[1]?.name).toBe('衆議院で可決');
   });
 
   it('止まった法案は、節目はそのままで、止まったことを言う', () => {
@@ -54,6 +60,7 @@ describe('法案のいまの節目', () => {
 
   it('予算などの案件は入れない', () => {
     expect(billLines([{ ...bill('x', []), id: 'm:r9-budget', origin: 'curated' }], T)).toEqual([]);
+    expect([held.length, BILLS.length]).toEqual([27, 27]);
     expect(real.length).toBe(file.items.filter(m => m.id.startsWith('gian:')).length);
   });
 
@@ -91,32 +98,34 @@ describe('法案の短い名前', () => {
   });
 });
 
-describe('節目の絵', () => {
-  it.each([0, 1, 2, 5, 27, 60, 150])('%i件：数が合い、線は右から順に短くなり、交わらない', n => {
-    const all = many(n);
-    const lead = latestBill(all)?.id ?? null;
-    const L = gatesLayout(all, lead);
-    expect(L.total).toBe(n);
-    expect(L.bills.length + L.rest.length).toBe(n);
-    expect(L.bills.length).toBeLessThanOrEqual(GATES_MAX);
-    expect(L.gates.map(g => g.n)).toEqual([0, 1, 2, 3].map(g => all.filter(b => b.gate >= g).length));
-    L.bills.forEach((b, i) => {
-      const next = L.bills[i + 1];
-      if (next) {
-        expect(next.x).toBeGreaterThan(b.x);
-        expect(next.end).toBeLessThanOrEqual(b.end);
-      }
-      // 名前は、絵の高さの中におさまる
-      expect(uprightLength(b.one) * (b.small ? 15 : 17)).toBeLessThan(L.wide.h - b.end);
-      expect(b.x).toBeLessThan(97.3);
-    });
-    const order = L.narrow.lists.flat();
-    expect(order.length).toBe(L.bills.length);
-    order.forEach((b, i) => expect(b.trunk).toBeLessThan(order[i - 1]?.trunk ?? 80.01));
-    expect(order.at(-1)?.trunk ?? 16).toBeCloseTo(16, 0);
-    expect(JSON.stringify(L)).not.toMatch(/NaN|Infinity/);
-    if (lead) expect(L.narrow.lists.some(l => l[0]?.bill.id === lead)).toBe(true);
+/** どの件数でも：数が合い、線は右から順に短くなり、交わらず、名前は絵の中におさまる */
+function sound(all: readonly BillLine[]): void {
+  const lead = latestBill(all)?.id ?? null;
+  const L = gatesLayout(all, lead);
+  expect(L.total).toBe(all.length);
+  expect(L.bills.length + L.rest.length).toBe(all.length);
+  expect(L.bills.length).toBeLessThanOrEqual(GATES_MAX);
+  expect(L.gates.map(g => g.n)).toEqual([0, 1, 2, 3].map(g => all.filter(b => b.gate >= g).length));
+  L.bills.forEach((b, i) => {
+    const next = L.bills[i + 1];
+    if (next) {
+      expect(next.x).toBeGreaterThan(b.x);
+      expect(next.end).toBeLessThanOrEqual(b.end);
+    }
+    // 名前は、絵の高さの中におさまる
+    expect(uprightLength(b.one) * (b.small ? 15 : 17)).toBeLessThan(L.wide.h - b.end);
+    expect(b.x).toBeLessThan(97.3);
   });
+  const order = L.narrow.lists.flat();
+  expect(order.length).toBe(L.bills.length);
+  order.forEach((b, i) => expect(b.trunk).toBeLessThan(order[i - 1]?.trunk ?? 80.01));
+  expect(order.at(-1)?.trunk ?? 16).toBeCloseTo(16, 0);
+  expect(JSON.stringify(L)).not.toMatch(/NaN|Infinity/);
+  if (lead) expect(L.narrow.lists.some(l => l[0]?.bill.id === lead)).toBe(true);
+}
+
+describe('節目の絵', () => {
+  it.each([0, 1, 2, 5, 27, 60, 150])('%i件：数が合い、線は右から順に短くなり、交わらない', n => sound(many(n)));
 
   it('描く数が限られるときも、えらんだ法案は入れる', () => {
     const all = many(80);
@@ -127,8 +136,12 @@ describe('節目の絵', () => {
     expect(L.narrow.lists.map(l => l.length > 0)).toEqual([0, 1, 2, 3].map(g => all.some(b => b.gate === g)));
   });
 
-  it('実際のデータ：いまのファイルの数', () => {
+  it('控えの法案：節目ごとの数', () => {
+    expect(gatesLayout(held).gates.map(g => g.n)).toEqual([27, 18, 16, 4]);
+  });
+
+  it('いま手元にあるデータ：どの法案にも名前と着いた日のことばがあり、絵にできる（法案が無い日も）', () => {
     expect(real.every(b => b.name && b.when)).toBe(true);
-    if (file.generatedAt === '2026-12-16T19:30:13.035Z') expect(gatesLayout(real).gates.map(g => g.n)).toEqual([27, 18, 16, 4]);
+    sound(real);
   });
 });

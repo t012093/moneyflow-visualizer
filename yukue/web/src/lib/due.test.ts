@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { program } from '../test/fixtures.ts';
-import { dueLine, dueView, firstDay, grantDue, programDue, rowAmt, rowWho, shortName } from './due.ts';
+import { dueLine, dueView, firstDay, grantDue, programDue, rowAmt, rowWho, shortName, watchedDue } from './due.ts';
 
 const TODAY = '2026-12-23';
 
@@ -83,5 +83,39 @@ describe('行に出す短い言い方', () => {
     expect(firstDay('2026年度の受付は2026年11月30日までに終わりました')).toBe('2026-11-30');
     expect(firstDay('２０２６年１２月５日に終了')).toBe('2026-12-05');
     for (const t of ['12月15日に終わりました', '2026年2月30日', '']) expect(firstDay(t), t).toBeNull();
+  });
+});
+
+describe('ウォッチ中の締切の行のことば（ホームとお金の流れの池で同じ）', () => {
+  const day = '2026-12-25';
+  const tile = (o: Partial<Parameters<typeof watchedDue>[0]> = {}): Parameters<typeof watchedDue>[0] => ({ date: '2027-01-07', left: 13, end: '2027-01-07', time: '17時', step: null, stepPast: null, ...o });
+  const past = { what: '事業支援計画書の発行依頼', date: '2026-12-18' };
+  const step = { what: '事業支援計画書の発行依頼', date: '2026-12-30', left: 5 };
+
+  it('手順の期限が無ければ、残りの日数と、時刻までの締切', () => {
+    expect(watchedDue(tile(), day)).toEqual({ n: 13, word: '', soon: true, steps: [], until: '2027年1月7日（木）17時まで' });
+    expect(watchedDue(tile({ date: day, end: day, left: 0 }), day)).toMatchObject({ word: 'きょう', soon: true, until: '12月25日（金）17時まで' });
+    expect(watchedDue(tile({ date: day, end: day, left: 0 }), day).n).toBeUndefined();
+    expect(watchedDue(tile({ date: '2027-01-09', end: '2027-01-09', left: 15 }), day).soon).toBe(false);
+    expect(watchedDue(tile({ date: '2027-06-01', end: '2027-06-01', left: 158, time: '' }), day)).toEqual({ word: '2027年6月1日（火）', soon: false, steps: [], until: '2027年6月1日（火）まで' });
+  });
+
+  it('締切を過ぎたら、過ぎたと言う。締切の日のうちに時刻を過ぎたとき（left は負、日付はきょう）も', () => {
+    expect(watchedDue(tile({ date: day, end: day, left: -1, time: '15時' }), day)).toEqual({ word: '締切を過ぎました', soon: false, steps: [], until: '12月25日（金）15時まで' });
+    expect(watchedDue(tile({ date: '2026-12-24', end: '2026-12-24', left: -1 }), day)).toMatchObject({ word: '締切を過ぎました', soon: false });
+  });
+
+  it('手順の期限を過ぎたら、残りの日数も「もうすぐ」も言わず、依頼済みの人だけ、と言う', () => {
+    expect(watchedDue(tile({ stepPast: past }), day)).toEqual({ word: '依頼済みの人だけ', soon: false, steps: ['事業支援計画書の発行依頼は12月18日（金）で締め切られました。'], until: '2027年1月7日（木）17時まで' });
+  });
+
+  it('手順の期限がまだなら、数はその期限まで。そのあとの締切も言う', () => {
+    expect(watchedDue(tile({ step, date: step.date, left: 5 }), day)).toEqual({ n: 5, word: '', soon: true, steps: ['事業支援計画書の発行依頼は12月30日（水）まで（あと5日）。'], until: '申請は2027年1月7日（木）17時まで' });
+  });
+
+  it('過ぎた期限と、まだの期限があれば、両方を言う', () => {
+    const v = watchedDue(tile({ stepPast: { ...past, what: '申し込み' }, step, date: step.date, left: 5 }), day);
+    expect(v).toMatchObject({ word: '依頼済みの人だけ', soon: false, until: '申請は2027年1月7日（木）17時まで' });
+    expect(v.steps).toEqual(['申し込みは12月18日（金）で締め切られました。', '事業支援計画書の発行依頼は12月30日（水）まで（あと5日）。']);
   });
 });

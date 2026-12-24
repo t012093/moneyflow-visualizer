@@ -11,13 +11,13 @@ import type { CalendarEntry, JGrant, Matter, Program, SourceStatus, UpdateItem }
 import { textArg, routeHref } from '../state/route.ts';
 import { heldCount, RS_SOURCE_ID } from '../data/runs.ts';
 import type { RecordState } from './about.ts';
-import { calendarWhen, dayText, daysBetween, parseYmd } from './dates.ts';
+import { calendarEnd, calendarWhen, dayText, daysBetween, parseYmd } from './dates.ts';
 import { callProgram, keyProgram } from './callProgram.ts';
 import { cutoffOf, isOpenNow } from './find.ts';
 import { isListedGrant, jgrantPhase } from './jgrants.ts';
 import { nextPassed } from './matters.ts';
 import { tidyText } from './text.ts';
-import { aiTitle, callCut, cutText, matterAiTitle, type AiSpot } from './updates.ts';
+import { aiTitle, callCut, cutText, deadlineAhead, matterAiTitle, type AiSpot } from './updates.ts';
 import { canonicalKey, jgrantKey, NEAR_DAYS, programKey, updateKey, type WatchIndex } from './watch.ts';
 
 /* ---------- 割合の書き方 ---------- */
@@ -113,7 +113,7 @@ const matterOfCalendar = (c: CalendarEntry, matters: readonly Matter[]): Matter 
 
 /**
  * 締切と予定の一覧。近い順。きょうより前のものは外す。
- *   ・人が書いた予定（calendar.json）。日付が目安のもの（「12月下旬」）は、残りの日数を出さない
+ *   ・人が書いた予定（calendar.json）。日付が目安のもの（「12月下旬」）は、残りの日数を出さず、その時期が終わるまで置く（lib/dates.ts の calendarEnd）
  *   ・人が整えた制度のうち、受付中で締切のあるもの
  *   ・締切のある動き（人が書いた動きと、意見募集などの自動で集めた動き。ふだん外す発表は除く）
  *     Jグランツの補助金は、すぐ上の帯（components/home/Grants.tsx）が全部を出すので、その動きも、ここには出さない
@@ -160,7 +160,7 @@ export function homeAgenda(input: AgendaInput, today: string, opt: AgendaOptions
 
   const coveredMatters = new Set<string>();
   for (const c of input.calendar) {
-    if (!parseYmd(c.date) || c.date < today) continue;
+    if (!parseYmd(c.date) || calendarEnd(c) < today) continue;
     const key = c.updateId ? canonicalKey(input.index, updateKey(c.updateId)) : `cal:${c.date}:${c.title}`;
     if (!take(key)) continue;
     const cut = c.updateId ? cutOfRow(key, c.date, c.updateId) : null;
@@ -195,7 +195,7 @@ export function homeAgenda(input: AgendaInput, today: string, opt: AgendaOptions
     });
   }
 
-  const withDeadline = input.updates.filter(u => !u.noise && !!u.deadline && !!parseYmd(u.deadline) && u.deadline >= today);
+  const withDeadline = input.updates.filter(u => !u.noise && !!u.deadline && !!parseYmd(u.deadline) && deadlineAhead(u, today, callProgram(u, join)));
   const updateRow = (u: UpdateItem, key: string, cut: string | null): HomeAgendaRow => ({
     key,
     kind: 'update',

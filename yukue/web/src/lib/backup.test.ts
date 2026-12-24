@@ -1,9 +1,9 @@
 import { describe, expect, it, vi } from 'vitest';
 import { KIND } from '../content.ts';
 import { newAppRecord } from './apply.ts';
-import { BACKUP_MAX_BYTES, backupFileName, backupFromSaved, backupSummary, fileProfile, makeBackup, readBackup, repairWatchDates, type BackupData } from './backup.ts';
+import { APPS_CAP, BACKUP_MAX_BYTES, backupFileName, backupFromSaved, backupSummary, fileProfile, makeBackup, readBackup, repairWatchDates, type BackupData } from './backup.ts';
 import { cleanProfile, PRESETS } from './profile.ts';
-import { emptyWatch, type WatchState } from './watch.ts';
+import { emptyWatch, WATCH_MAX, type WatchState } from './watch.ts';
 
 const NOW = new Date('2026-12-03T01:00:00.000Z');
 const watch: WatchState = {
@@ -45,6 +45,22 @@ describe('ファイルに保存', () => {
       }
     };
     expect(readBackup(JSON.stringify(makeBackup(withAi, NOW)), NOW)).toEqual({ ok: true, savedAt: '2026-12-03T01:00:00.000Z', data: withAi });
+  });
+
+  it('見せたものの控え（shown）も、そのまま往復する。形のちがう控えのあるファイルは断る', () => {
+    const at = '2026-12-01T03:00:00.000Z';
+    const noted: BackupData = {
+      ...data,
+      watch: {
+        ...watch,
+        matters: watch.matters.map(m => ({ ...m, shown: { at, keys: ['2026-11-28:1a2b3c'] } })),
+        conds: [{ id: 's1', q: '省エネの補助金', kind: ['補助金・助成金'], words: ['省エネ'], group: [0], aud: [], theme: [], area: ['全国'], shown: { at, keys: ['jg:a0W', 'prog:p~soon'] } }],
+        deadlines: watch.deadlines.map(d => ({ ...d, shown: { at } }))
+      }
+    };
+    expect(readBackup(JSON.stringify(makeBackup(noted, NOW)), NOW)).toEqual({ ok: true, savedAt: '2026-12-03T01:00:00.000Z', data: noted });
+    const bad = { ...noted, watch: { ...noted.watch, conds: noted.watch.conds.map(c => ({ ...c, shown: { at, keys: [3] } })) } };
+    expect(readBackup(JSON.stringify(makeBackup(bad as unknown as BackupData, NOW)), NOW)).toMatchObject({ ok: false });
   });
 
   it('何も入れていなくても保存・読み込みできる', () => {
@@ -90,8 +106,8 @@ describe('ファイルから読み込む：ちがうファイルは断る', () =
 
 describe('ファイルから読み込む：中身を1つずつ確かめる', () => {
   const file = (patch: Partial<Record<'profile' | 'apps' | 'watch', unknown>>) => JSON.stringify({ ...makeBackup(data, NOW), ...patch });
-  const why = (text: string, ids?: ReadonlySet<string>): string => {
-    const r = readBackup(text, NOW, ids ? { applyIds: ids } : {});
+  const why = (text: string): string => {
+    const r = readBackup(text, NOW);
     return r.ok ? '' : r.message;
   };
 
@@ -132,23 +148,25 @@ describe('ファイルから読み込む：中身を1つずつ確かめる', () 
     expect(r.ok && r.data.profile.sendToAi).toBe(false);
   });
 
-  it('申請の準備の記録：準備できない制度のIDや、読めない値は断る', () => {
-    const ids = new Set(['jizoku-p', 'jizoku-tsujo']);
-    expect(why(file({}), ids)).toBe('');
-    expect(why(file({ apps: { ...data.apps, '__proto__x': newAppRecord() } }), ids)).toBe('ファイルの「申請の準備の記録」に、このサイトで準備できない制度（__proto__x）があります。何も変えていません。');
-    expect(why(file({ apps: { 'jizoku-p': { ...newAppRecord(), step: 9 } } }), ids)).toContain('「申請の準備の記録」に、このサイトで読めない値があります');
-    expect(why(file({ apps: { 'jizoku-p': { ...newAppRecord(), draft: { gaiyo: 3 } } } }), ids)).toContain('「申請の準備の記録」に、このサイトで読めない値があります');
+  it('申請の準備の記録：いまの一覧に無い制度の記録も、そのまま読む。読めない値・多すぎる記録は断る', () => {
+    const apps = { ...data.apps, 'old-hojokin': { ...newAppRecord(), q1: '前に書いた答え' } };
+    expect(readBackup(file({ apps }), NOW)).toMatchObject({ ok: true, data: { apps } });
+    const many = (n: number) => Object.fromEntries(Array.from({ length: n }, (_, i) => [`p${i}`, newAppRecord()]));
+    expect(why(file({ apps: many(APPS_CAP) }))).toBe('');
+    expect(why(file({ apps: many(APPS_CAP + 1) }))).toBe('ファイルの「申請の準備の記録」が多すぎます（200件まで）。何も変えていません。');
+    expect(why(file({ apps: { 'jizoku-p': { ...newAppRecord(), step: 9 } } }))).toContain('「申請の準備の記録」に、このサイトで読めない値があります');
+    expect(why(file({ apps: { 'jizoku-p': { ...newAppRecord(), draft: { gaiyo: 3 } } } }))).toContain('「申請の準備の記録」に、このサイトで読めない値があります');
   });
 
   it('ウォッチ：上限より長い並びは、読み直す前に断る。読めない項目も断る', () => {
-    const many = Array.from({ length: 201 }, (_, i) => ({ id: `m-${i}`, cur: 0, title: '' }));
-    expect(why(file({ watch: { ...watch, matters: many } }))).toBe('ファイルの「ウォッチ」の「追っている案件」が多すぎます（200件まで）。何も変えていません。');
-    const conds = Array.from({ length: 51 }, (_, i) => ({ id: `c${i}`, q: `語${i}`, kind: [], words: [`語${i}`], aud: [], theme: [], area: [] }));
-    expect(why(file({ watch: { ...watch, conds } }))).toContain('「待ち受けの条件」が多すぎます（50件まで）');
+    const many = Array.from({ length: WATCH_MAX.matters + 1 }, (_, i) => ({ id: `m-${i}`, cur: 0, title: '' }));
+    expect(why(file({ watch: { ...watch, matters: many } }))).toBe('ファイルの「ウォッチ」の「追っている案件」が多すぎます（1000件まで）。何も変えていません。');
+    const conds = Array.from({ length: WATCH_MAX.conds + 1 }, (_, i) => ({ id: `c${i}`, q: `語${i}`, kind: [], words: [`語${i}`], aud: [], theme: [], area: [] }));
+    expect(why(file({ watch: { ...watch, conds } }))).toContain('「待ち受けの条件」が多すぎます（200件まで）');
     expect(why(file({ watch: { ...watch, deadlines: [{ key: 'bad', title: '', date: '2026-12-15' }] } }))).toContain('「ウォッチ」に、このサイトで読めない値があります');
     expect(why(file({ watch: { ...watch, follow: ['social', 'nope'] } }))).toContain('「ウォッチ」に、このサイトで読めない値があります');
     // 上限ちょうどは読める
-    const ok = Array.from({ length: 200 }, (_, i) => ({ id: `m-${i}`, cur: 0, title: '' }));
+    const ok = Array.from({ length: WATCH_MAX.matters }, (_, i) => ({ id: `m-${i}`, cur: 0, title: '' }));
     expect(why(file({ watch: { ...watch, matters: ok } }))).toBe('');
   });
 
@@ -182,7 +200,7 @@ describe('ファイルから読み込む：中身を1つずつ確かめる', () 
       return v;
     });
     try {
-      const huge = `{"app":"yukue","kind":"settings","version":1,"profile":${JSON.stringify(data.profile)},"apps":{},"watch":{"matters":[${'0,'.repeat(600000)}0],"conds":[],"deadlines":[],"follow":[],"seen":"2026-12-01T00:00:00.000Z"}}`;
+      const huge = `{"app":"yukue","kind":"settings","version":1,"profile":${JSON.stringify(data.profile)},"apps":{},"watch":{"matters":[${'0,'.repeat(BACKUP_MAX_BYTES / 2)}0],"conds":[],"deadlines":[],"follow":[],"seen":"2026-12-01T00:00:00.000Z"}}`;
       expect(huge.length).toBeGreaterThan(BACKUP_MAX_BYTES);
       expect(why(huge)).toContain('大きすぎます');
       expect(parse).not.toHaveBeenCalled();

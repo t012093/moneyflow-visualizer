@@ -8,6 +8,7 @@ import files from '../data/files.json';
 import type { MissingFile } from '../data/load.ts';
 import type { RunReport, SourceStatus, UpdateItem } from '../types.ts';
 import { collectedText, daysBetween, jstDayOf } from './dates.ts';
+import { pieces } from './format.ts';
 
 /* ---------- 節 ---------- */
 
@@ -36,6 +37,22 @@ export function aboutSectionOf(arg: string): AboutSectionId | null {
 /** 続けて失敗している回数の書き方。2回以上のときだけ（1回だけの失敗には、回数を出さない） */
 export const failStreak = (s: Pick<SourceStatus, 'failures'>): string | null =>
   s.failures != null && s.failures > 1 ? `${s.failures.toLocaleString('ja-JP')}回つづけて失敗` : null;
+
+/**
+ * 集められなかったわけを、ふつうのことばで。記録の error（応答の番号、英語のエラー、住所の入った文）は、そのまま見せない。
+ * 分からないものは、分からないと言う
+ */
+export function failReason(s: Pick<SourceStatus, 'error'>): string {
+  const e = s.error ?? '';
+  const code = Number(/^HTTP (\d{3})/.exec(e)?.[1] ?? 0);
+  if ([401, 403, 429].includes(code)) return '相手のサイトが、自動での取得を受け付けませんでした';
+  if (code === 404 || code === 410) return 'いつものページが見つかりませんでした';
+  if (code >= 500) return '相手のサイトが、応えられない状態でした';
+  if (/作りが変わった|形が変わった|読み取れませんでした|として読めま/.test(e)) return '相手のページの作りが変わったらしく、読み取れませんでした';
+  if (/時間切れ|timeout|timed out/i.test(e)) return '時間までに、返事がありませんでした';
+  if (e.startsWith('取得できませんでした')) return '相手のサイトにつながりませんでした';
+  return 'わけは、収集の記録からは分かりません';
+}
 
 /** 人が手で取り込む情報源か（収集の記録の refresh が manual。毎週の自動実行では取りに行かない） */
 export const isManual = (s: Pick<SourceStatus, 'refresh'>): boolean => s.refresh === 'manual';
@@ -78,7 +95,7 @@ export function routineOnlyIds(
 }
 
 /** まとめの一言：「1つは、定例の発表しか届いていません」。なければ null */
-export const routineNote = (n: number): string | null => (n > 0 ? `${n.toLocaleString('ja-JP')}つは、定例の発表しか届いていません` : null);
+export const routineNote = (n: number): string | null => (n > 0 ? `${pieces(n)}は、定例の発表しか届いていません` : null);
 
 /**
  * 手で取り込む情報源の一言：「手で更新 ・ 最後に取り込んだのは 12月3日（木）5:33（15日前）」（日時は、集めた日時と同じ形：lib/dates.ts の collectedText）。
@@ -131,7 +148,7 @@ export function sourceOverview(lists: readonly (readonly SourceStatus[] | null |
 
 /* ---------- 収集の記録：情報源の数と、いつ集めたか（ホームの一行と、このページで同じものを使う） ---------- */
 
-/** 記録の読み込みの状態。absent：まだ置かれていない／failed：読めなかった */
+/** 記録の読み込みの状態。absent：ファイルは読めたが、記録がまだ無い／failed：読めなかった */
 export type RecordState = 'loading' | 'ready' | 'absent' | 'failed';
 
 export interface RunRecord {
@@ -203,7 +220,7 @@ export function groupLine(g: CollectionGroup, today: string): string {
   if (g.state === 'failed') return '収集の記録を読み込めませんでした';
   if (!g.sources) return '収集の記録は、まだありません';
   const at = collectedText(g.lastOk, today);
-  const fail = g.failing ? `（${g.failing}つは取れませんでした）` : '';
+  const fail = g.failing ? `（${pieces(g.failing)}は取れませんでした）` : '';
   return at ? `${at} ・ ${g.sources}の情報源${fail}` : `${g.sources}の情報源から、まだ取れていません`;
 }
 
@@ -266,11 +283,10 @@ export function dataName(path: string): string {
 }
 
 /**
- * 読めなかったデータの一言：「受付中の補助金（まだありません）」「収集の記録（読み込めませんでした）」。
- * まだないのか、読めなかったのかは、読み込みが付けた kind で分ける（わけの文の言い回しでは分けない）
+ * 読めなかったデータの一言：「収集の記録（読み込めませんでした）」。置かれていないものも、見に来た人には同じ
  */
-export function missingText(m: Pick<MissingFile, 'path' | 'kind'>): string {
-  return `${dataName(m.path)}（${m.kind === 'absent' ? 'まだありません' : '読み込めませんでした'}）`;
+export function missingText(m: Pick<MissingFile, 'path'>): string {
+  return `${dataName(m.path)}（読み込めませんでした）`;
 }
 
 /* ---------- 出典と利用の条件 ---------- */
@@ -284,14 +300,11 @@ export interface DataCredit {
   license: string;
   /** 出典の書き方（yukue/docs/datasets.md の「出典と利用の条件」から写したもの） */
   credit: string;
-  /** このサイトで、どう加工しているか（同じところから写したもの。「CSV」だけは、ふつうのことば「ダウンロードした表」にしている） */
+  /** このサイトで、どう加工しているか（同じところから写したもの。「CSV」だけは、ふつうのことば「ダウンロードした表」にしている。ちがいがそれだけかは、about.test.ts が見る） */
   processed: string;
   /** 文の出どころ（報告と点検のため） */
   origin: string;
 }
-
-/** 文書の「CSV」を、画面ではふつうのことばにする（DATA_CREDITS の processed。テストで、文書の文とこの置きかえだけがちがうことを確かめる） */
-export const PLAIN_CSV: readonly [string, string] = ['CSV の数字', 'ダウンロードした表の数字'];
 
 /**
  * 公共データ利用規約で使っているデータの出典。文は yukue/docs/datasets.md の「出典と利用の条件」、

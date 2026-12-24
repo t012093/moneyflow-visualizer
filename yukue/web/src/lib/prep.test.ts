@@ -7,7 +7,7 @@ import { program } from '../test/fixtures.ts';
 import type { Program } from '../types.ts';
 import { cleanAppRecords, newAppRecord, type AppRecord } from './apply.ts';
 import { applyPreset, cleanProfile, type Profile } from './profile.ts';
-import { checkKey, needFor, needName, prepCount, prepForm, prepNextText, prepOf, prepProgress, progAct, tsu, waitWords } from './prep.ts';
+import { checkKey, needFor, needName, prepCount, prepForm, prepNextText, prepOf, prepProgress, progAct, tsu, waitCond, waitWords } from './prep.ts';
 import { buildWatchIndex, cleanCondition, hitsOf, isSavable, readCond } from './watch.ts';
 
 const real = cleanPrograms(JSON.parse(readFileSync(fileURLToPath(new URL(`../../../data/${files.programs}`, import.meta.url)), 'utf8'))) ?? [];
@@ -107,10 +107,16 @@ describe('申請の準備の中身（prepOf）', () => {
     expect(prepNextText(null)).toBe('');
   });
 
-  it('下書きのひな形がある制度は、書類のあとに下書き。1つでも書けば、次は提出', () => {
-    const p = program({ id: 'd', confirm: [], apply: { where: '', whereNote: '', url: '', needs: [], draft: { q1: '', q1ph: '', q2: '', q2ph: '', parts: [{ id: 'a', name: 'A' }] } } });
-    expect(prepOf(p, PF0, undefined, TODAY).next).toEqual({ at: 'draft' });
-    expect(prepOf(p, PF0, rec({ draft: { a: '文' } }), TODAY).next).toEqual({ at: 'submit' });
+  it('下書きのひな形がある制度は、書類のあとに下書き。どの欄も書き終えたら、次は提出', () => {
+    const p = program({ id: 'd', confirm: [], apply: { where: '', whereNote: '', url: '', needs: [], draft: { q1: '', q1ph: '', q2: '', q2ph: '', parts: [{ id: 'a', name: 'A' }, { id: 'b', name: 'B' }] } } });
+    expect(prepOf(p, PF0, undefined, TODAY).next).toEqual({ at: 'draft', holes: 0 });
+    expect(prepOf(p, PF0, rec({ draft: { a: '文', b: '文' } }), TODAY).next).toEqual({ at: 'submit' });
+    // 書き足すところ：【要記入】と、空の欄。マイページの行の文も、「ぜんぶ終わりました」とは言わない
+    const next = (draft: Record<string, string>) => prepNextText(prepOf(p, PF0, rec({ draft }), TODAY).next);
+    expect(next({ a: '文' })).toBe('下書きに、書き足すところが1か所あります。');
+    expect(next({ a: '【要記入：あ】と【要記入：い】', b: '\n ' })).toBe('下書きに、書き足すところが3か所あります。');
+    expect(next({ a: '', b: '' })).toBe('下書きに、書き足すところが2か所あります。');
+    expect(next({})).toBe('つぎは、下書きを作ります。');
   });
 
   it('対象の確認の印は、文で覚える。読み込み直しても残り、文が変われば外れる。前からの記録（書類の印だけ）も、そのまま使える', () => {
@@ -174,10 +180,13 @@ describe('「次の回を待つ」で待ち受けに入れることば', () => {
     const rounds = real.filter(p => /補助金|助成金/.test(p.name));
     expect(rounds.length).toBeGreaterThan(8);
     for (const p of rounds) {
-      for (const set of [PF0, applyPreset('biz', PF0), applyPreset('person', PF0)]) {
-        const c = readCond(waitWords(p), set);
+      for (const pref of ['', '東京都']) {
+        const c = waitCond(p, pref);
         expect(isSavable(c), p.name).toBe(true);
-        expect(cleanCondition(c), p.name).not.toBeNull();
+        expect(cleanCondition(c), p.name).toEqual(c);
+        // 待つのは名前で。マイページの立場は入れない（入れると、だれ向けかの書かれていない公募が後ろに回り、制度がかわれば外れる）
+        expect(c.aud, p.name).toEqual(readCond(c.q).aud);
+        expect(c.area, p.name).toEqual([pref ? '東京都（マイページから）' : '全国']);
       }
       expect(hitsOf(readCond(waitWords(p)), index, TODAY, () => '').some(h => h.c.id === p.id), p.name).toBe(p.status !== 'closed' && !(p.deadline && p.deadline < TODAY));
     }

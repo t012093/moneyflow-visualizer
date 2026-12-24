@@ -5,7 +5,7 @@ import type { BudgetFile, RunReport, SourceStatus } from '../../types.ts';
 import { CABINET_PROMULGATION, TWIN_MARK } from '../updates.ts';
 import { budgetCorpus, datasetsCorpus, datasetUrl, heldTiles, matterHref, mattersCorpus, payeesCorpus, programsCorpus, projectsCorpus, shortWho, updatesCorpus, ymdNumber } from './corpora.ts';
 import { parseQuery, searchCorpus } from './engine.ts';
-import { hitCall, hitContext, rowDue } from './view.ts';
+import { aiExcerpt, hitCall, hitContext, rowDue } from './view.ts';
 import { SEARCH_KINDS, type Corpus, type SearchHit } from './types.ts';
 
 const first = (c: Corpus, q: string): SearchHit => {
@@ -16,7 +16,7 @@ const first = (c: Corpus, q: string): SearchHit => {
 
 /** どの種類の結果も、同じ形（決まった名前の欄と、決まった型）になっているか */
 function expectUniform(hit: SearchHit): void {
-  const keys = ['kind', 'id', 'title', 'context', 'yen', 'amount', 'amt', 'due', 'noYen', 'date', 'dateRole', 'badge', 'stage', 'call', 'ai', 'source', 'href', 'external', 'excerpt', 'score', 'exact'];
+  const keys = ['kind', 'id', 'title', 'context', 'yen', 'amount', 'amt', 'due', 'noYen', 'date', 'dateRole', 'badge', 'stage', 'call', 'ai', 'aiText', 'source', 'href', 'external', 'excerpt', 'score', 'exact'];
   expect(Object.keys(hit).filter(k => !keys.includes(k))).toEqual([]);
   expect(SEARCH_KINDS).toContain(hit.kind);
   expect(typeof hit.id).toBe('string');
@@ -175,6 +175,26 @@ describe('結果の形（種類ごと）', () => {
     expect([hitCall(bare, '2026-12-05')?.word, hitCall(bare, '2026-12-05')?.cut, hitContext(bare, '2026-12-05')]).toEqual(['公募中', undefined, '']);
   });
 
+  it('題が発表元のままで、要約だけをAIが書いたものは、題に ai の印を付けず、抜き出した要約のほうに印（aiText）', () => {
+    const own = update({ id: 'pc:2', title: '発表元の題', originalTitle: '発表元の題', summary: 'AIの要約', enriched: 'ai' });
+    const inTitle = first(updatesCorpus([own]), '発表元');
+    expectUniform(inTitle);
+    expect([inTitle.ai, aiExcerpt(inTitle)]).toEqual([undefined, false]);
+    const inSummary = first(updatesCorpus([own]), '要約');
+    expect([inSummary.ai, inSummary.excerpt, aiExcerpt(inSummary)]).toEqual([undefined, '要約：AIの要約', true]);
+    const m = first(mattersCorpus([matter({ id: 'pc:2', title: '発表元の題', summary: 'AIの要約' })], new Map([[own.id, own]])), '要約');
+    expect([m.ai, aiExcerpt(m)]).toEqual([undefined, true]);
+    // 題にも札があるもの、人・規則が書いたものには、文のほうの札は付けない
+    expect(aiExcerpt(first(updatesCorpus([update({ id: 'pc:3', title: 'AIの題', summary: 'AIの要約', enriched: 'ai' })]), '要約'))).toBe(false);
+    expect(aiExcerpt(first(updatesCorpus([update({ id: 'pc:4', title: '人の題', summary: '人の要約' })]), '要約'))).toBe(false);
+  });
+
+  it('制度：種類・対象・金額にだけ当たったときも、どこに当たったかを抜き出す', () => {
+    const c = programsCorpus([], [{ ...grants[0]!, id: 'g1', title: '在宅医療の設備の支援', maxAmount: 3e6 }]);
+    expect(first(c, '補助金').excerpt).toBe('種類：補助金');
+    expect(first(c, '300万円').excerpt).toBe('金額：上限 300万円');
+  });
+
   it('追える案件：題と文を、AIが書いた動き（同じID）から写した案件には ai の印', () => {
     const u = update({ id: 'gian:1', title: 'AIの題', enriched: 'ai' });
     const hit = first(mattersCorpus([matter({ id: 'gian:1', title: 'AIの題' })], new Map([[u.id, u]])), 'AIの題');
@@ -253,7 +273,7 @@ describe('結果の形（種類ごと）', () => {
     expect(first(updatesCorpus([u]), '豪雪')).toMatchObject({ date: '2026-12-01', dateRole: 'event' });
   });
 
-  it('同じ件の2つの知らせ（別の情報源が出した同じ件の動き）：政策の動きの行は、どちらも同じ状態・締切・段階のことば（政策の動きのカードと同じ twinSeen）', () => {
+  it('同じ件の2つの知らせ（別の情報源が出した同じ件の動き）：政策の動きの行は、どちらも同じ状態・締切・段階のことば（行に出すときと同じ twinSeen）', () => {
     // 2026-12-17 の保存データと同じ形：e-Gov の意見募集（締切あり）と、同じ件の総務省の報道資料（締切なし）。収集システムが、たがいのリンクを印付きで加えたもの
     const SYSTEM = ['検討', '意見募集', '決定', '開始'];
     const EGOV = 'https://public-comment.e-gov.go.jp/servlet/Public?CLASSNAME=PCMMSTDETAIL&id=145210813&Mode=0';

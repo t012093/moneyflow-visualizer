@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { program } from '../test/fixtures.ts';
 import type { Program } from '../types.ts';
 import { newAppRecord, type AppRecords } from './apply.ts';
+import { startedPrograms } from './applyPage.ts';
 import { aheadOf, meHead, myApps, nextDayLine, watchLine, type Line } from './me.ts';
 import type { DeadlineTile } from './watch.ts';
 
@@ -24,6 +25,19 @@ describe('申請の記録を分ける', () => {
     expect(m.live.map(x => x.p.id)).toEqual(['near', 'always', 'closed']);
     expect(m.done.map(x => x.p.id)).toEqual(['sent2', 'sent']);
     expect(m.lost).toEqual([]);
+  });
+
+  it('先に済ませる手順の期限を過ぎた制度も、締切の日の順に入る（依頼を済ませた人には、その締切がつぎに来る）。期限がまだなら、その日の順', () => {
+    const cut = (id: string, deadline: string, date: string): Program => prog(id, { deadline, cutoffs: [{ what: '計画書の発行依頼', date }] as Program['cutoffs'] });
+    const list = [prog('late', { deadline: '2027-01-29' }), cut('cutPast', '2027-01-06', '2026-12-20'), always, closed, near, cut('cutNext', '2027-02-26', '2026-12-28')];
+    const all: AppRecords = Object.fromEntries(list.map(p => [p.id, rec()]));
+    const { live } = myApps(list, all, TODAY);
+    expect(live.map(x => x.p.id)).toEqual(['cutNext', 'cutPast', 'near', 'late', 'always', 'closed']);
+    // 申請の準備の画面のメニューも、同じ並び
+    expect(startedPrograms(list, all, TODAY)).toEqual(live.map(x => x.p));
+    // 帯が言う「つぎの締切」は、いちばん近いもの
+    delete all.cutNext;
+    expect(said(nextDayLine(myApps(list, all, TODAY).live, TODAY))).toBe('つぎの締切は、2027年1月6日（水）。あと13日です。');
   });
 
   it('いまの一覧に無い制度の記録は、数えずに分ける。記録が無ければ、どれも空', () => {

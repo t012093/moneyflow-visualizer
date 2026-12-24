@@ -74,8 +74,10 @@ export interface SearchHit {
    * prog は、政策の動きの公募と同じ公募の、人が確かめた制度（lib/callProgram.ts。締切より前の手順の期限を、日付で言い足す）
    */
   call?: { stage: Stage; deadline?: string; prog?: CallProgram };
-  /** 題・要約をAIが書いた政策の動き、またはその動きから題と文を写した追える案件（行に「AI要約」の札を付ける） */
+  /** 題をAIが書いた政策の動き、またはその動きから題を写した追える案件（題に「AI要約」の札を付ける） */
   ai?: boolean;
+  /** 題は発表元のままで、要約と「何が変わる」などだけをAIが書いたもの（題には付けず、その文を抜き出したときに、文のあとに札：view.ts の aiExcerpt） */
+  aiText?: boolean;
   /** 金額・日付・発表などのもとにした公式のページ（https のものだけ）。まとまりの下の「出典」に出す */
   source?: { name: string; url: string };
   href: string;

@@ -4,7 +4,7 @@
  * 期限の前は何がいつまでか、過ぎたら「依頼済みの人だけ」と制度の行と同じ注意の文（受付中のようには見せない）
  */
 import { dayText } from '../../lib/dates.ts';
-import { cutoffOf, statusWord } from '../../lib/find.ts';
+import { cutoffOf, statusWord, withDeadline } from '../../lib/find.ts';
 import { isHttps } from '../../lib/updates.ts';
 import type { Hit } from '../../lib/watch.ts';
 import { useApp, useUi } from '../../state/context.ts';
@@ -19,7 +19,7 @@ export function HitRow({ h, fresh, of }: { h: Hit; fresh: boolean; of: string })
   const { store } = useApp();
   const { today } = useUi();
   const c = h.c;
-  const facts = c.prog && c.end ? { ...c.prog, deadline: c.end } : null;
+  const facts = c.prog && c.end ? withDeadline(c.prog, c.end) : null;
   const passed = !!facts && !!cutoffOf(facts, today).passed;
   const nameId = `wh-${of}-${c.key}`;
   return (

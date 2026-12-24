@@ -1,11 +1,19 @@
 import { describe, expect, it } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import files from '../../data/files.json';
 import { budget, program, update } from '../../test/fixtures.ts';
-import type { FlowItem } from '../flow/lines.ts';
-import { makeFormatters } from '../format.ts';
-import { amountIn, figureWidth, flowItem, splitAmount } from './amounts.ts';
+import type { BudgetFile } from '../../types.ts';
+import { CHO, SENOKU, type FlowItem } from '../flow/lines.ts';
+import { trunk } from '../flow/trunk.ts';
+import { drillModel } from '../flowModel.ts';
+import { flowPageOf, pageItem } from '../flowPage.ts';
+import { amountText, choOf, makeFormatters } from '../format.ts';
+import { moneyModel } from '../homeMoney.ts';
+import { amountBy, amountIn, amountWords, figureWidth, flowItem, splitAmount } from './amounts.ts';
 import { FAN_W, fanOf } from './fan.ts';
 import { isOpen, movesOf, programsOf, programState } from './links.ts';
-import { changeWords, lineWords, pieces, shareWords, yearWords } from './words.ts';
+import { changeWords, linesOf, lineWords, pieces, shareWords, yearWords } from './words.ts';
 
 describe('金額の見かた', () => {
   it('数字と、その前後の小さなことばに分ける。足すと、もとの文字', () => {
@@ -22,7 +30,8 @@ describe('金額の見かた', () => {
       const amount = amountIn(fmt, unit);
       for (const u of budget.use) {
         const a = amount(flowItem(u));
-        expect((a.pre ?? '') + a.num + a.unit, `${unit} ${u.id}`).toBe(fmt.by(unit)(u.v));
+        // 兆円・億円は、公表の金額が無ければ、丸めた兆円のまま（下のテスト）
+        expect(amountWords(a), `${unit} ${u.id}`).toBe(unit === 'cho' ? amountText(u) : fmt.by(unit)(u.v));
       }
     }
   });
@@ -30,6 +39,28 @@ describe('金額の見かた', () => {
   it('けたの多い数字ほど、幅が大きい', () => {
     expect(figureWidth('100,000')).toBeGreaterThan(figureWidth('3,778'));
     expect(figureWidth('3,778')).toBeGreaterThan(figureWidth('39.1'));
+  });
+});
+
+describe('公表の金額が無い項目（丸めた兆円しか分からない）', () => {
+  const social = budget.use[0]!;
+  const b: BudgetFile = { ...budget, use: [{ ...social, drill: { items: [{ ...social.drill!.items[0]!, id: 'x-new', v: 0.3 }, { ...social.drill!.items[0]!, id: 'x-exact', v: 0.05, exact: { oku: 456.46, okuPrev: 400, src: 'x', where: '' } }] } }, ...budget.use.slice(1)] };
+  const fmt = makeFormatters(b.fy.total, b.fy.pop);
+
+  it('ホーム・大きな数字・図・表のどれも、億円を作らず「0.30兆円」と書く', () => {
+    const said = (id: string): string[] => {
+      const x = b.use[0]!.drill!.items.find(i => i.id === id)!;
+      const item = pageItem(b, flowPageOf(b, id)!);
+      const node = drillModel(b, 'social')!.cols[1]!.nodes.find(n => n.id === id)!;
+      return [moneyModel(b).amount({ id, name: '', oku: 0 }), amountBy(fmt, 'cho', item), amountIn(fmt, 'cho')(flowItem(x)), amountBy(fmt, 'cho', { words: node.words, cho: node.v })].map(amountWords);
+    };
+    expect(said('x-new')).toEqual(Array(4).fill('0.30兆円'));
+    expect(said('x-exact')).toEqual(Array(4).fill('456億円'));
+  });
+
+  it('1人あたりと1万円のうちは、分かっている金額から', () => {
+    expect(amountWords(amountBy(fmt, 'pc', pageItem(b, flowPageOf(b, 'x-new')!)))).toBe(fmt.pc(0.3));
+    expect(amountWords(amountBy(fmt, 'man', pageItem(b, flowPageOf(b, 'x-new')!)))).toBe(fmt.man(0.3));
   });
 });
 
@@ -46,6 +77,8 @@ describe('数字から作る文', () => {
 
   it('線の数え方。点線は、線1本に満たないものがあるときだけ言う', () => {
     expect(lineWords({ unit: 1e4, lines: 39, parts: 7, dash: true })).toEqual(['線1本が、およそ1兆円です。', '39本が7つに分かれます。', '1兆円に満たないものは、点線1本です。']);
+    // 幹のとなりに点線が立つときは、その数も言う
+    expect(lineWords({ unit: 1e4, lines: 39, parts: 7, beside: 2, dash: true })).toEqual(['線1本が、およそ1兆円です。', '線39本と点線2本が、7つに分かれます。', '点線は、1兆円に満たないものです。']);
     expect(lineWords({ unit: 1e3, dash: false })).toEqual(['線1本が、およそ1,000億円です。']);
     expect(pieces(9)).toBe('9つ');
     expect(pieces(12)).toBe('12個');
@@ -54,6 +87,26 @@ describe('数字から作る文', () => {
   it('年ごとの図の説明は、全体も描くときだけ、2つの色を言う', () => {
     expect(yearWords({ name: '社会保障', unit: 1e4, whole: true, others: 'そのほかの使いみち' })).toContain('赤が社会保障、青がそのほかの使いみちです。');
     expect(yearWords({ name: '国の予算', unit: 1e4, whole: false, others: '' })).not.toContain('赤');
+  });
+});
+
+describe('図の線の数の文（実際の予算のどの使いみちでも、描いた線の数と同じ）', () => {
+  const real = JSON.parse(readFileSync(fileURLToPath(new URL(`../../../../data/${files.budget}`, import.meta.url)), 'utf8')) as BudgetFile;
+  const drawn = (list: readonly { d: string }[]): number => list.reduce((s, x) => s + (x.d.match(/M/g)?.length ?? 0), 0);
+
+  it('「線39本と点線2本が、7つに分かれます」の39は幹の線、2はそのとなりの点線。広い画面でもせまい画面でも', () => {
+    for (const u of real.use)
+      for (const unit of [undefined, CHO, SENOKU])
+        for (const wide of [true, false]) {
+          const parts = (u.drill?.items ?? []).map(flowItem), l = trunk(parts, { wide, total: choOf(u) * 1e4, ...(unit ? { unit } : {}) });
+          const n = linesOf(l, parts.length), where = `${u.id} ${unit} ${wide}`;
+          expect(n.lines! + n.beside!, where).toBe(l.rows.reduce((s, r) => s + drawn(r.bend), 0));
+          expect(n.beside, where).toBe(l.rows.filter(r => !r.inTrunk).reduce((s, r) => s + drawn(r.bend.filter(b => b.dash)), 0));
+          const say = lineWords(n).join('');
+          if (parts.length > 1) expect(say, where).toContain(n.beside ? `線${n.lines}本と点線${n.beside}本が、${pieces(parts.length)}に分かれます。` : n.lines! > 1 ? `${n.lines}本が${pieces(parts.length)}に分かれます。` : '。');
+          // 点線があれば、かならず点線のことを言う
+          expect(say.includes('点線'), where).toBe(l.rows.some(r => r.bend.some(b => b.dash)));
+        }
   });
 });
 

@@ -1,9 +1,10 @@
 import { readFileSync } from 'node:fs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { calendarWhenText as serverCalendarWhen, dayText as serverDayText } from '../../../server/src/text.ts';
+import { calendarEndDate as serverCalendarEnd, calendarWhenText as serverCalendarWhen, dayText as serverDayText } from '../../../server/src/text.ts';
+import { addDays } from '../test/days.ts';
 import {
-  addDays,
   ageText,
+  calendarEnd,
   calendarWhen,
   collectedParts,
   collectedText,
@@ -173,6 +174,31 @@ describe('月と出来事の日付（文で）', () => {
     expect(calendarWhen({ date: '2026-12-25', when: '12月下旬' }, '2026-12-05')).toEqual({ text: '12月下旬', exact: false });
     // 短い形でも、date とちがう日なら、その日とは言わない（データのことばのまま）
     expect(calendarWhen({ date: '2026-12-14', when: '12.15 火' }, '2026-12-05')).toEqual({ text: '12.15 火', exact: false });
+  });
+
+  it('予定がいつまで「これから」か：日の決まった予定はその日、決まっていない予定は、ことばの時期の終わり', () => {
+    for (const [date, when, end] of [
+      ['2026-12-14', '12.14 月', '2026-12-14'],
+      ['2026-12-14', '', '2026-12-14'],
+      ['2026-12-25', '12月下旬', '2026-12-31'],
+      ['2026-12-05', '12月上旬', '2026-12-10'],
+      ['2026-12-15', '12月中旬', '2026-12-20'],
+      ['2027-02-15', '2月', '2027-02-28'],
+      ['2027-02-15', '例年は2月ごろ', '2027-02-28'],
+      ['2026-12-28', '12月下旬〜1月上旬', '2027-01-10'],
+      ['2027-01-03', '12月下旬', '2027-01-03'],
+      ['2026-12-10', '2027年1月', '2027-01-31'],
+      ['2026-12-15', '12月20日まで', '2026-12-20'],
+      ['2026-12-15', '12月20日ごろ', '2026-12-31'],
+      ['2027-04-10', '春', '2027-04-30'],
+      ['2026-12-05', '日程は未公表', '2026-12-31'],
+      // 並べ替えのための日より前にはならない
+      ['2026-12-25', '12月中旬', '2026-12-25'],
+      ['読めない', '12月下旬', '読めない']
+    ] as const) {
+      expect(calendarEnd({ date, when }), `${date} ${when}`).toBe(end);
+      expect(serverCalendarEnd(date, when), `サーバー ${date} ${when}`).toBe(end);
+    }
   });
 });
 

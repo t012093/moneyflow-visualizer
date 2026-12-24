@@ -76,6 +76,16 @@ describe('homeAgenda', () => {
     expect(rows[0]?.when).toBe('12月下旬');
   });
 
+  it('日付が目安の予定は、その時期が終わるまで、先の日付の前に置く（並べ替えのための日を過ぎても、過ぎたことにしない）', () => {
+    const calendar = [cal('2026-12-25', '政府案', { when: '12月下旬' }), cal('2026-12-25', '決まった日の会議', { when: '12.25 金' }), cal('2026-12-30', '年末の締切')];
+    const on = (day: string): string[] => homeAgenda(base({ calendar }), day).rows.map(r => r.title);
+    expect(on('2026-12-25')).toEqual(['政府案', '決まった日の会議', '年末の締切']);
+    for (const day of ['2026-12-26', '2026-12-30']) expect(on(day), day).toEqual(['政府案', '年末の締切']);
+    expect(homeAgenda(base({ calendar }), '2026-12-28').rows[0]).toMatchObject({ when: '12月下旬', days: null });
+    expect(on('2026-12-31')).toEqual(['政府案']);
+    expect(on('2027-01-01')).toEqual([]);
+  });
+
   it('制度の締切（受付中だけ）を入れ、金額と対象を引くための制度の id と、「締切をウォッチ」のキーを渡す', () => {
     const programs = [
       program({ id: 'p-open', name: '開いている制度', status: 'open', deadline: '2026-12-25', by: '中小企業庁' }),
@@ -347,9 +357,15 @@ describe('実際のデータ（yukue/data）で、締切と予定', () => {
   const index = buildWatchIndex({ updates, jgrants: jg?.items ?? [], jgrantsAt: '', updatesAt: '', programs });
   const ids = new Set(updates.map(u => u.id));
   const input: AgendaInput = { calendar, matters, programs, updates, index, hasUpdate: id => ids.has(id) };
+  /** 自動で集めた動きの行か（人が書いた動きと、人が手を入れた動きは、先に残すほう） */
+  const byHand = new Set(updates.filter(u => u.sourceId === 'curated' || u.enriched === 'curated').map(u => `up:${u.id}`));
+  const isAuto = (key: string): boolean => key.startsWith('up:') && !byHand.has(key);
 
   it('受付中の補助金の数は、AIのサーバーの決まり（新しく申し込む公募で、締切を過ぎていないもの）と同じ。採択のあとの手続き・練習用の窓口は、読み込んでも印が残り、数えない', () => {
-    const raw = read(files.jgrants) as { items: { procedure?: unknown; end?: string | null }[] };
+    const file = read(files.jgrants) as { items: { procedure?: unknown; end?: string | null }[] };
+    // 手続きの窓口が1つも無い日のデータでも確かめられるように、1件足す（id は「syn」で、名前は「確かめ用：」で始める）
+    const raw = { ...file, items: [...file.items, { id: 'syn-procedure', title: '確かめ用：交付申請', area: '全国', url: 'https://www.jgrants-portal.go.jp/subsidy/syn', start: null, end: null, procedure: true }] };
+    const jg = cleanJGrants(raw);
     const procs = raw.items.filter(g => g.procedure === true).length;
     expect(procs).toBeGreaterThan(0);
     expect(jg?.items.filter(g => g.procedure).length).toBe(procs);
@@ -368,7 +384,7 @@ describe('実際のデータ（yukue/data）で、締切と予定', () => {
       expect(dated.every(r => (r.date ?? '') >= today)).toBe(true);
       expect(dated.map(r => r.date)).toEqual([...dated.map(r => r.date)].sort());
       expect(new Set(rows.map(r => r.key)).size).toBe(rows.length);
-      expect(rows.filter(r => r.kind === 'update' && !r.key.startsWith('up:curated:')).length).toBeLessThanOrEqual(2);
+      expect(rows.filter(r => r.kind === 'update' && isAuto(r.key)).length).toBeLessThanOrEqual(2);
       expect(rows.length).toBeLessThanOrEqual(7);
       expect(rows.every(r => r.href === null || r.href.startsWith('#'))).toBe(true);
       // 日付のない行は、日付のある行のあと

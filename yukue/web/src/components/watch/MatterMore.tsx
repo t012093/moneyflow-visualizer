@@ -7,7 +7,7 @@ import { typeInfo } from '../../content.ts';
 import { eventDateLabel } from '../../lib/dates.ts';
 import { hasStages, nextWord } from '../../lib/matters.ts';
 import { eventAi, matterAi, safeLinks } from '../../lib/updates.ts';
-import { isFreshEvent, stoppedState } from '../../lib/watch.ts';
+import { stoppedState } from '../../lib/watch.ts';
 import { useApp, useUi } from '../../state/context.ts';
 import type { Matter } from '../../types.ts';
 import { SrcLinks } from '../Bits.tsx';
@@ -94,8 +94,8 @@ function NextItem({ m, stopped }: { m: Matter; stopped: ReturnType<typeof stoppe
   );
 }
 
-/** これまでの経過（新しい順）。それぞれの出来事の出典は、文のすぐあと */
-function Events({ m, seen }: { m: Matter; seen: string }) {
+/** これまでの経過（新しい順）。それぞれの出来事の出典は、文のすぐあと。fresh は、まだ見せていなかった出来事（lib/watch.ts の freshEvents） */
+function Events({ m, fresh }: { m: Matter; fresh: ReadonlySet<number> }) {
   const { model } = useApp();
   const { today } = useUi();
   return (
@@ -104,13 +104,13 @@ function Events({ m, seen }: { m: Matter; seen: string }) {
         .map((e, i) => ({ e, i, links: safeLinks(e.links) }))
         .reverse()
         .map(({ e, i, links }) => {
-          const fresh = isFreshEvent(e, model.watchIndex, seen);
+          const isNew = fresh.has(i);
           return (
             <li key={i} id={`wev-${m.id}-${i}`} tabIndex={-1}>
               <time dateTime={e.date}>{eventDateLabel(e.date, today)}</time>
               <span>
-                {fresh && <NewMark />}
-                {fresh ? <b>{e.text}</b> : e.text}
+                {isNew && <NewMark />}
+                {isNew ? <b>{e.text}</b> : e.text}
                 {/* 出来事の文は、もとになった動きの題。その題をAIが書いたなら、文のすぐあとに札（札の説明へのリンク） */}
                 {eventAi(e, model.upById) && <AiTag link />}
                 {links.length > 0 && (
@@ -126,7 +126,7 @@ function Events({ m, seen }: { m: Matter; seen: string }) {
   );
 }
 
-export function MatterMore({ m, seen }: { m: Matter; seen: string }) {
+export function MatterMore({ m, fresh }: { m: Matter; fresh: ReadonlySet<number> }) {
   const { model } = useApp();
   const { today } = useUi();
   // 題・要約・「何が変わる」などを、AIが書いた動きから写した案件には、政策の動きと同じ札
@@ -155,7 +155,7 @@ export function MatterMore({ m, seen }: { m: Matter; seen: string }) {
         {/* 段階の無い案件には、次の節目も最後の段階も言わない（行の1文で、段階の情報が無いと言う） */}
         {hasStages(m) && <NextItem m={m} stopped={stopped} />}
         <Item title="これまでの経過">
-          <Events m={m} seen={seen} />
+          <Events m={m} fresh={fresh} />
         </Item>
         {links.length > 0 && (
           <Item title="一次情報">

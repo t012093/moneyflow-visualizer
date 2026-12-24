@@ -124,6 +124,7 @@
 .fl-pond-head>.lnk{display:inline-block;padding:9px 0}
 .mn-pl{display:grid;grid-template-columns:132px minmax(0,1fr) auto;column-gap:20px;align-items:center;padding:14px 0 16px}
 .mn-left{font-size:17px;font-weight:700;white-space:nowrap}
+.mn-left b{white-space:normal}
 .mn-left .n{margin:0 3px;font-size:46px;font-weight:300;line-height:1}
 .is-soon .mn-left{color:var(--on-deep-soon)}
 .mn-pl h3{font-size:18px;font-weight:700;line-height:1.5}
@@ -252,7 +253,8 @@
   .mn-note,.mn-text,.mn-shift{font-size:16px}
   .mn-crumbs{gap:0 10px}
   .mn-head{--us:20px}
-  .mn-head h1{font-size:clamp(26px,calc(57.4cqw/min(var(--len),7)),36px);line-height:1.33}
+  /* 折れないまとまり（--word：いちばん長いもの。「（統合幕僚監部）」）が、欄の幅に入る大きさ */
+  .mn-head h1{font-size:clamp(20px,calc(57.4cqw/max(min(var(--len),7),var(--word))),36px);line-height:1.33}
   .mn-head h1 small{font-size:16px;line-height:25px}
   .mn-big{--fs:min(92px,calc((57.4cqw - var(--uw)*var(--us) - 6px)/var(--fw)))}
   .mn-units{display:block}.mn-units button{display:block}

@@ -10,6 +10,7 @@ import { CRUMBS, Out, RsWait, SubjectBand, isHttps } from '../components/rs/part
 import { NotHere } from '../components/States.tsx';
 import { loadRsIndex, loadRsPayees, loadRsProjects, useLazy } from '../data/lazy.ts';
 import { fyLabel } from '../lib/dates.ts';
+import { pieces } from '../lib/format.ts';
 import { allUnlisted, ntaUrl, paidShow, payeeProjects, payeeTotalYear, payeeYearOf, sheetSearchUrl, type PaidShow, type PayeeProject } from '../lib/project.ts';
 import { barPct, corpIdOf, count, ministryNames, projectsArg } from '../lib/projects.ts';
 import { tidyText } from '../lib/text.ts';
@@ -151,7 +152,7 @@ function Payee({ data, corp }: { data: PayeePage; corp: RsCorp }) {
         note={
           // 金額が無いと、索引の事業の並びは「支出額の大きい順」ではない
           <>
-            {items.length > 0 && (hasTotal ? `支出額の大きい順に${count(items.length)}つまで。` : `${count(items.length)}つ・金額の記載なし`)}
+            {items.length > 0 && (hasTotal ? `支出額の大きい順に${pieces(items.length)}${left ? 'まで' : ''}。` : `${pieces(items.length)}・金額の記載なし`)}
             {max > 0 && '線は、いちばん大きい支払いとくらべた長さです。'}
           </>
         }
@@ -170,7 +171,7 @@ function Payee({ data, corp }: { data: PayeePage; corp: RsCorp }) {
           <p className="pj-more-note">
             <span>
               <Ja
-                text={`この法人の記載は全部で${count(corp.k)}件あります。ここには、${hasTotal ? '支出額の大きい事業を' : '事業を'}${count(items.length)}つまで出しています。${search ? '残りは、公式のサイトの「シート検索」で、支出先名からさがせます。' : ''}`}
+                text={`この法人の記載は全部で${count(corp.k)}件あります。ここには、${hasTotal ? '支出額の大きい事業を' : '事業を'}${pieces(items.length)}まで出しています。${search ? '残りは、公式のサイトの「シート検索」で、支出先名からさがせます。' : ''}`}
               />
             </span>
             {search && (

@@ -4,6 +4,7 @@
  */
 import { useMemo } from 'react';
 import { AI_MARK_TEXT } from '../../lib/aiMark.ts';
+import { withDeadline } from '../../lib/find.ts';
 import { endLabel, type DeadlineTile } from '../../lib/watch.ts';
 import { progAct } from '../../lib/prep.ts';
 import { isHttps } from '../../lib/updates.ts';
@@ -38,7 +39,7 @@ function DeadlineRow({ d, undo }: { d: DeadlineTile; undo: Undo }) {
   const c = d.c;
   const p = c?.prog ?? null;
   // 手順の期限は、この行の締切で読む
-  const facts = p && { ...p, deadline: d.end };
+  const facts = p && withDeadline(p, d.end);
   const t = tileText(d, c?.src === 'update' ? model.upById.get(c.id)?.ministry : undefined);
   const due = tileDue(d, today);
   // 人が整えた制度があれば、その行（手順の期限の説明がある）を開く。

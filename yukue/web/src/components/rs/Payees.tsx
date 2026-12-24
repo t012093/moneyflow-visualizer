@@ -4,7 +4,7 @@ import { fyLabel } from '../../lib/dates.ts';
 import { colorByKey, directTotal, exceedsSpent, groupPayees, methodsOf, payeeListKind, payeeScale, rateOver, type FlowBars, type PayeeGroup, type YearRow } from '../../lib/project.ts';
 import { barPct, count } from '../../lib/projects.ts';
 import { tidyText } from '../../lib/text.ts';
-import { fmtShare } from '../../lib/yen.ts';
+import { fmtShare, fmtYen } from '../../lib/yen.ts';
 import { routeHref } from '../../state/route.ts';
 import type { RsPayee, RsProject } from '../../types.ts';
 import { Go, MoreArea, MoreButton, P, Row, Rows, Section } from '../Kit.tsx';
@@ -29,8 +29,14 @@ export function Payees({ project: p, rows, bars, payeeYear, sheet }: PayeesProps
   const spent = row && !unreconciled ? row.spent : null;
   const { base, max } = payeeScale(p.payees.map(x => x.amount), directTotal(direct), row?.spent ?? null, unreconciled);
   const more = Math.max(0, p.payeeCount - p.payees.length);
-  const n = p.payees.length;
-  const note = !n ? null : kind === 'year' ? `${fyLabel(payeeYear)}・支出額の大きい順に${n}件` : kind === 'no-exec' ? `支出額の大きい順に${n}件` : `${n}件・金額の記載なし`;
+  // 数は、下に並ぶ行の数（同じ支出先への分は1行）。シートの記載の数とちがうときは、そう言う
+  const entries = p.payees.length;
+  const n = direct.length + further.length;
+  // 線の意味：その年度に使ったお金の全部とくらべるか、いちばん大きい支払いとくらべるか（目盛りは payeeScale と同じ）
+  const line = kind === 'names-only' || !(max > 0) ? '' : spent != null && spent >= max ? `線の右はしは、使ったお金の全部（${fmtYen(spent)}）です。` : '線は、いちばん大きい支払いとくらべた長さです。';
+  const head = kind === 'year' ? `${fyLabel(payeeYear)}・支出額の大きい順` : kind === 'no-exec' ? '支出額の大きい順' : '金額の記載なし';
+  const joined = n < entries ? `シートの${entries}件の記載を、支出先ごとに1行にまとめています。` : '';
+  const note = !n ? null : joined || line ? `${head}。${joined}${line}` : head;
   const list = { colors: colorByKey(bars), spent, base, max, amounts: kind !== 'names-only' };
   return (
     <Section id="pjPay" headId="pjPayH" title="支出先" n={n || undefined} note={note}>
@@ -44,7 +50,7 @@ export function Payees({ project: p, rows, bars, payeeYear, sheet }: PayeesProps
       {further.length > 0 && <PayeeList title="その先（再委託など）" note="府省から受け取った先が、さらに支払った先です。府省から直接の金額と重なります。" groups={further} {...list} />}
       {more > 0 && (
         <p className="pj-more-note">
-          <span>{`このほかに${count(more)}件の支出先があります。`}</span>
+          <span>{`シートには、このほかに${count(more)}件の記載があります。`}</span>
           {sheet && (
             <Out className="lnk" href={sheet}>
               公式のシートで見る
@@ -73,7 +79,7 @@ function PayeeList({ title, note, groups, colors, ...list }: ListProps & { title
   return (
     <div className="pj-pl">
       <h3 className="k-h3">{title}</h3>
-      <p className="pj-pl-n">{`${count(groups.length)}先`}</p>
+      <p className="pj-pl-n">{`${count(groups.length)}件`}</p>
       {note && <P className="k-note">{note}</P>}
       <Rows label={title} className={numbered ? 'pj-pgs is-no' : 'pj-pgs'}>
         {groups.map(g => (
@@ -93,6 +99,7 @@ function PayeeRow({ g, no, spent, base, max, amounts }: Omit<ListProps, 'colors'
   const share = has && base != null && !over ? fmtShare(g.amount, base) : null;
   return (
     <Row
+      level={4}
       go={!!g.corp}
       className="pj-pg"
       name={

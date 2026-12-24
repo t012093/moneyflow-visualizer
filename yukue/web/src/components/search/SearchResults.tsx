@@ -3,7 +3,7 @@ import type { MouseEvent } from 'react';
 import type { SearchArg } from '../../lib/search/arg.ts';
 import type { SearchResults as Results } from '../../lib/search/engine.ts';
 import { KIND_NAMES, type SearchKind } from '../../lib/search/types.ts';
-import { groupPlan, totalOf, waitBlocks, type KindTally, type WaitBlock } from '../../lib/search/view.ts';
+import { groupPlan, totalOf, unsureOf, waitBlocks, type KindTally, type WaitBlock } from '../../lib/search/view.ts';
 import { LOAD_FAILED } from '../FileNote.tsx';
 import { P, Section } from '../Kit.tsx';
 import { LongWaitNote, bigDataWait } from '../LongWait.tsx';
@@ -28,7 +28,8 @@ export interface ResultsProps {
 export function SearchResults(props: ResultsProps) {
   const { results, counts, hidden, data, arg } = props;
   // 当たったのが出していない定例の発表だけなら、「見つからなかった」とは言わず、政策の動きの節で「出す」を押せるようにする
-  if (totalOf(counts) === 0 && hidden === 0 && !arg.kind) return <NoHits {...props} />;
+  // 種類をえらんでいても、どの種類にも無いと分かっているなら、同じ次の手を出す（「すべての種類で見る」を押しても、何も出ないため）
+  if (totalOf(counts) === 0 && hidden === 0 && (!arg.kind || !unsureOf(counts))) return <NoHits {...props} />;
   const plan = groupPlan(results, data.states, arg.kind, data.grants);
   return (
     <>

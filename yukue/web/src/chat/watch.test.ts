@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { DATA_FILES, LOAD_TEXT, type AppData } from '../data/load.ts';
 import { buildModel } from '../data/model.ts';
 import { TWIN_MARK } from '../lib/updates.ts';
-import { hitsOf, readCond, wordGroupFacts, wordMissesOf, wordMissText, wordSets } from '../lib/watch.ts';
+import { hitsOf, readCond, STANDS_MAX, wordGroupFacts, wordMissesOf, wordMissText, wordSets } from '../lib/watch.ts';
 import { textArg } from '../state/route.ts';
 import { AppStore, type Env } from '../state/store.ts';
 import { fakeStorage, jgrant, makeModel, matter, program, update } from '../test/fixtures.ts';
@@ -122,7 +122,7 @@ describe('AIに聞く：ウォッチの聞き方', () => {
     expect(a.text).toContain('「令和8年度 第2次補正予算」は、いま');
     // 動きのIDから、その動きが属する案件を引く
     store.openUpdate('mof:1');
-    // 段階の情報の無い発表は、段階を言わず、発表であることと、その日を言う（ウォッチの案件のカードと同じ文）
+    // 段階の情報の無い発表は、段階を言わず、発表であることと、その日を言う（ウォッチの行と同じ文）
     const one = ask('この件は、その後どうなった？').text;
     expect(one).toContain('「年金の検討会を開催」は、11月21日（土）の発表です。段階の情報はありません。');
     expect(one).not.toMatch(/いま「|次の段階|最後の段階/);
@@ -148,7 +148,7 @@ describe('AIに聞く：ウォッチの聞き方', () => {
     expect(a).toContain('「消費税の税率を引き下げる法律案」は、11月6日（金）に衆議院で否決されました。いまの状況は「本院議了」です。');
     expect(a).toContain('・11月6日（金） 衆議院で否決');
     expect(a).not.toMatch(/次の段階|次の節目|この先|見込み|いま「/);
-    // 未定の点が1つも無ければ、未定の点のことも言わない（ウォッチのカードと同じく、これから決まることとしては読ませない）
+    // 未定の点が1つも無ければ、未定の点のことも言わない（ウォッチの行と同じく、これから決まることとしては読ませない）
     expect(a).not.toMatch(/未定/);
     // 印の無い前の matters.json でも、同じく次の段階を言わない
     const old = { ...rejected };
@@ -659,7 +659,8 @@ describe('AIに聞く：ウォッチの聞き方', () => {
     let hash = 'home';
     const env: Env = { readHash: () => hash, writeHash: v => void (hash = v), isOverlay: () => false, now: () => new Date('2026-12-02T03:00:00Z') };
     const model = makeModel({ updates: { generatedAt: '2026-12-01T21:00:00.000Z', items: updates } });
-    expect(model.mattersFromFile).toBe(false);
+    expect(model.data.matters.items).toEqual([]);
+    expect(model.matters.length).toBeGreaterThan(0);
     const store = new AppStore(model, env);
     const ctx = (): ChatContext => ({ model, state: store.getState(), screen: screenLabel(model, store.getState()), today: TODAY });
     const a = watchAnswer('商法の改正案は、その後どうなった？', ctx());
@@ -1031,6 +1032,32 @@ describe('AIに聞く：ウォッチの聞き方', () => {
     expect(ask('半導体の補助金が出たら知らせて').text).toContain('条件に合う補助金や制度が出たら、ウォッチとホームに出します。');
   });
 
+  it('都道府県を変えたあとで、同じことばで頼んだら、前のものと入れかえて、そう言う', () => {
+    const { ask, store } = setup();
+    store.setProfileField('pref', '東京都');
+    ask('省エネの補助金が出たら教えて');
+    ask('半導体の補助金が出たら教えて');
+    store.setProfileField('pref', '大阪府');
+    const a = ask('省エネの補助金が出たら教えて');
+    expect(a.text).toContain('待ち受けの条件を入れかえました：「省エネの補助金」');
+    expect(a.text).toContain('・地域：大阪府（マイページから）');
+    expect(store.getState().watch.conds.map(c => [c.q, c.area])).toEqual([
+      ['半導体の補助金', ['東京都（マイページから）']],
+      ['省エネの補助金', ['大阪府（マイページから）']]
+    ]);
+    expect(ask('省エネの補助金が出たら教えて').text).toContain('すでに、近い条件で待ち受けています：「省エネの補助金」');
+  });
+
+  it('待ち受けが足せる数まで来ていたら、足さずに、そう言う。すでにあるものは、いつもどおり答える', () => {
+    const { ask, store } = setup();
+    for (let i = 0; i < STANDS_MAX; i++) store.addCondition(readCond(`語${i}の補助金`));
+    const a = ask('省エネの補助金が出たら教えて');
+    expect(a).toMatchObject({ text: '待ち受けは100件までです。ウォッチで、どれかを外してから、もう一度聞いてください。', action: { run: { kind: 'watch', target: 'w-stand' } } });
+    expect(a.effects).toBeUndefined();
+    expect(store.getState().watch.conds).toHaveLength(STANDS_MAX);
+    expect(ask('語3の補助金が出たら教えて').text).toContain('すでに、近い条件で待ち受けています：「語3の補助金」');
+  });
+
   it('種類や地域のほかに残ったことばも条件に入れて、そう言う。前の読み方で保存した近い条件なら、ちがいを言う', () => {
     const { ask, store } = setup();
     const a = ask('建築の補助金が出たら教えて');
@@ -1046,7 +1073,7 @@ describe('AIに聞く：ウォッチの聞き方', () => {
     // 入れ直すと、いまのデータでは合うものが無くなる（いまの条件には合うものがある）ので、入れ直すようには言わない
     expect(b.text).toContain('「建築」は、この条件に入っていません。入れたことばのとおりの条件に合うものは、いまはありません。');
     expect(b.text).not.toContain('入れ直して');
-    expect(other.store.getState().watch.conds).toEqual([{ id: 'sold', q: '建築の補助金', kind: ['補助金・助成金'], words: [], aud: [], theme: [], area: ['全国'] }]);
+    expect(other.store.getState().watch.conds).toEqual([{ id: 'sold', q: '建築の補助金', kind: ['補助金・助成金'], words: [], aud: [], theme: [], area: ['全国'], shown: expect.anything() }]);
     // 入れ直しても合うものがあるなら、入れ直し方を言う
     const third = setup();
     third.store.addCondition({ id: 'sold2', q: '省エネの補助金', kind: ['補助金・助成金'], words: [], aud: [], theme: [], area: ['全国'] });
@@ -1758,13 +1785,13 @@ describe('AIに聞く：AIが書いた題の案件を、題を引かずに聞く
     return { store, model, ask, late };
   }
 
-  it('ウォッチの案件のカードの「その後は？」：その案件を指してウォッチの画面を開き（store.showMatter。#watch/案件）「この件」で聞くと、その案件に答える。画面の1行に題と札', () => {
+  it('ウォッチの案件の「その後は？」：その案件を指してウォッチの画面を開き（store.showMatter。#watch/案件）「この件」で聞くと、その案件に答える。画面の1行に題と札', () => {
     const { store, model, ask } = setupAiMatter();
     store.watchMatter(AI);
     store.go('watch');
     // アドレスが案件を指していなければ、「この件」はどれか決めない
     expect(ask('この件は、その後どうなった？').text).not.toContain(AI_T);
-    // カードのボタンと同じ動かし方（人が書いた題の答えが動かすのと同じ）
+    // ウォッチの行のボタンと同じ動かし方（人が書いた題の答えが動かすのと同じ）
     store.showMatter(AI);
     expect(store.getState().arg).toBe(textArg(AI));
     const a = ask('この件は、その後どうなった？');
@@ -1778,7 +1805,7 @@ describe('AIに聞く：AIが書いた題の案件を、題を引かずに聞く
     expect(screenAi(model, store.getState())).toBe(false);
   });
 
-  it('政策の動きのカードの「AIに聞く」：AIが書いた題は引かず「この件を説明して」。開いている項目として答える（要約には［AI要約］）', () => {
+  it('政策の動きで開いた動きの「AIに聞く」：AIが書いた題は引かず「この件を説明して」。開いている項目として答える（要約には［AI要約］）', () => {
     const { store, ask } = setupAiMatter();
     store.openUpdate(AI);
     const a = ask('この件をわかりやすく説明して');
@@ -1807,7 +1834,7 @@ describe('AIに聞く：AIが書いた題の案件を、題を引かずに聞く
   });
 });
 
-describe('AIに聞く：ウォッチの案件として見た公募も、同じ公募の制度の、締切より前の手順の期限を言う（政策の動きのカードと同じ）', () => {
+describe('AIに聞く：ウォッチの案件として見た公募も、同じ公募の制度の、締切より前の手順の期限を言う（政策の動きの行と同じ）', () => {
   const JG = 'https://www.jgrants-portal.go.jp/subsidy/a0WfQ000003kEuHUAU';
   const GRANT = { steps: ['予告', '公募中', '審査', '採択'], index: 1, label: '公募中' };
   const T = '持続化補助金（創業型）第4回の公募';

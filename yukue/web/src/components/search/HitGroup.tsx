@@ -40,7 +40,7 @@ export function HitGroup(props: Props) {
     <Section {...head} n={part ? `${num(r.total)}+` : r.total} note={about && (about.note || about.line) ? <NoteLines note={about.note} line={about.line} /> : null}>
       <Rows ordered className="sx-rows">
         {r.hits.map(h => (
-          <HitRow key={`${h.kind}:${h.id}`} hit={h} terms={results.query.terms} today={today} maxYen={maxYen} />
+          <HitRow key={`${h.kind}:${h.id}`} hit={h} query={results.query} today={today} maxYen={maxYen} />
         ))}
       </Rows>
       {(shown < r.total || list) && (

@@ -1006,6 +1006,11 @@ describe('get_calendar', () => {
     assert.equal(call('get_calendar', { limit: 1 }).items.length, 1);
   });
 
+  test('日の決まっていない予定（「12月下旬」）は、その時期が終わるまで、これからの予定', () => {
+    for (const day of ['2026-12-26', '2026-12-31']) assert.deepEqual(call('get_calendar', {}, data, day).items.map((c: { when: string }) => c.when), ['12月下旬'], day);
+    assert.equal(call('get_calendar', {}, data, '2027-01-01').total, 0);
+  });
+
   test('先に予定がないとき・予定のファイルがないとき', () => {
     const none = call('get_calendar', { days: 0 });
     assert.equal(none.total, 0);

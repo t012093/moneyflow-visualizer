@@ -48,7 +48,10 @@ import {
   emptyWatch,
   nearCondition,
   resolveMatterIds,
+  shownHits,
+  STANDS_MAX,
   summarizeWatch,
+  swapOf,
   watchedDeadline,
   watchedMatter,
   type Condition,
@@ -69,9 +72,17 @@ export interface Reveal {
   /** up：政策の動き／prog：制度／jg：Jグランツの補助金／watch：ウォッチの画面の中の要素（id そのもの） */
   kind: 'up' | 'prog' | 'jg' | 'watch';
   id: string;
-  /** 同じ相手をもう一度指したときにも動くように、毎回ふやす */
+  /** 何回めに指したか。同じ相手をもう一度指したときにも動くように、毎回ふやす（あいだに null になっても、もどさない） */
   n: number;
+  /**
+   * アドレスで来た（リンク・「戻る」「進む」・読み直し・起動）ときの1件か。離れたときの位置へ戻したときは、これには動かさない（App.tsx）。
+   * 画面の中で押したもの（「前回からの動き」の行など）には付かない：位置を戻したあとに押しても、動く
+   */
+  arrived?: true;
 }
+
+/** 「制度をさがす」の、どの一覧を、どう絞って出しているか */
+export type FindList = Pick<UiState, 'aud' | 'findMode' | 'jgQuery' | 'jgArea' | 'jgLimit'>;
 
 export interface UiState {
   view: ViewId;
@@ -93,12 +104,22 @@ export interface UiState {
   upAll: boolean;
   upLimit: number;
   openUp: string | null;
-  /* 制度をさがす */
+  /* 制度をさがす（いま見せている一覧） */
   aud: AudId;
   findMode: FindMode;
   jgQuery: string;
   jgArea: string;
   jgLimit: number;
+  /**
+   * 1件を指すアドレス（#find/制度か補助金）が一覧を替えているあいだ、読む人が自分でえらんでいた一覧。#find に戻ったら、これを出す。
+   * null は、いま見せている一覧が、読む人のもの
+   */
+  findOwn: FindList | null;
+  /**
+   * 1件を指すアドレスから、メニュー・リンク・「戻る」で #find に来た回数。一覧が替わるので、App.tsx は別のページとして扱う
+   * （新しく来たら上から、「戻る」なら離れたときの位置から）。画面の中で一覧をえらんで1件を外したときは、ふやさない（ページもフォーカスも動かさない）
+   */
+  findN: number;
   /* 申請の準備 */
   applyId: string | null;
   /* AIに聞く */
@@ -266,6 +287,8 @@ export class AppStore {
   private readonly lastRaw: Record<SaveKey, string | null> = { profile: null, apps: null, watch: null };
   private readonly stopSync: () => void;
   private readonly stopDay: () => void;
+  /** 1件を指した数（reveal の n） */
+  private revealN = 0;
   /** しなかった操作の数（stale の番号。0 にもどしても、番号はふやしつづける） */
   private staleN = 0;
   /** ほかのタブが書きかえた・消したのを読んだ回数（保存ごと）。頼んでから答えが届くまでに変わったかを見る（setDraftSince） */
@@ -297,6 +320,8 @@ export class AppStore {
       jgQuery: '',
       jgArea: '',
       jgLimit: PAGE_SIZE,
+      findOwn: null,
+      findN: 0,
       applyId: null,
       // 「AIに聞く」は、はじめは閉じておく（本文を広く使う）。前に開いたままにした人には、広い画面なら開いて出す
       dock: !env.isOverlay() && storage.getRaw('dock') === '1',
@@ -312,7 +337,7 @@ export class AppStore {
       reveal: null
     };
     // 1件を指すアドレスで開いたとき（#updates/…　など）は、その1件が見える状態から始める
-    this.state = { ...this.state, ...this.patchForArg(route.view, route.arg) };
+    this.state = { ...this.state, ...this.arrivalPatch(route.view, route.arg) };
     this.pendingArg = this.waitsForArg(route.view, route.arg) ? { view: route.view, arg: route.arg } : null;
     // 前の版が残した「ログインの再現」の記録は、もう使わないので消す
     storage.del('login');
@@ -390,7 +415,7 @@ export class AppStore {
     if (pending && (pending.view !== this.state.view || pending.arg !== this.state.arg || !opt.reveal)) this.pendingArg = null;
     else if (pending && !this.waitsForArg(pending.view, pending.arg)) {
       this.pendingArg = null;
-      Object.assign(patch, this.patchForArg(pending.view, pending.arg));
+      Object.assign(patch, this.arrivalPatch(pending.view, pending.arg));
     }
     this.landing = true;
     try {
@@ -401,17 +426,25 @@ export class AppStore {
   };
 
   private nextReveal(kind: Reveal['kind'], id: string): Reveal {
-    return { kind, id, n: (this.state.reveal?.n ?? 0) + 1 };
+    return { kind, id, n: ++this.revealN };
   }
 
   /* ---------- 画面の切り替え ---------- */
 
-  /** URL の # が変わったとき。1件を指すアドレスなら、その1件が見える状態にする */
+  /** URL の # が変わったとき。1件を指すアドレスなら、その1件が見える状態にする。指していなければ、前に指した1件（reveal）は残さない */
   show = (hash: string): void => {
     const { view, arg } = parseRoute(hash);
     if (view === this.state.view && arg === this.state.arg) return;
-    this.set({ view, arg, ...this.patchForArg(view, arg) });
+    // 同じ「制度をさがす」の中で、1件を指すアドレスから #find へ
+    const findN = this.state.findN + (view === 'find' && !arg && this.state.view === 'find' ? 1 : 0);
+    this.set({ view, arg, findN, ...this.arrivalPatch(view, arg) });
   };
+
+  /** アドレスで来たときの書きかえ。見せる1件（reveal）には、アドレスで来た印を付ける。1件を指していなければ、前の1件は残さない */
+  private arrivalPatch(view: ViewId, arg: string): Partial<UiState> {
+    const patch = this.patchForArg(view, arg);
+    return { ...patch, reveal: patch.reveal ? { ...patch.reveal, arrived: true } : null };
+  }
 
   /**
    * 1件を指すアドレス（#updates/動き、#find/制度か補助金、#watch/案件、#apply/制度）で来たときに、
@@ -421,15 +454,13 @@ export class AppStore {
   private patchForArg(view: ViewId, arg: string): Partial<UiState> {
     // 政策の動きは、アドレスが絞り込みと開いている動きを持つ（#updates・#updates/条件）。1件を指す形（#updates/動き）は、その1件
     if (view === 'updates') return this.updatesArrival(arg);
-    // お金の流れは、アドレスがページそのもの。前に「…の事業を見る」で指した所は、もう見せない
-    if (view === 'flow') return { reveal: null };
-    if (!arg) return {};
     const id = argText(arg);
     if (view === 'find') {
       if (this.model.programs.some(p => p.id === id)) return this.programPatch(id);
       if (this.model.data.jgrants.items.some(g => g.id === id)) return this.jgrantPatch(id);
-      return {};
+      return this.ownList();
     }
+    if (!arg) return {};
     if (view === 'watch') return this.model.matterOf(id) ? { reveal: this.nextReveal('watch', this.watchTarget(id)) } : {};
     if (view === 'apply') {
       // 段階つきのアドレス（#apply/制度/段階）も、制度のIDだけで見る（applyArgOf）。知らない制度なら何もしない（画面が「見つからない」を出す）
@@ -439,12 +470,16 @@ export class AppStore {
     return {};
   }
 
-  /** 画面を変える。そのさき（arg）は、patch に入れたときだけ付く。入れなければ、画面だけの URL になる */
+  /**
+   * 画面を変える。そのさき（arg）は、patch に入れたときだけ付く。入れなければ、画面だけの URL になる。
+   * 見せる1件（reveal）も、patch に入れたときだけ。前の画面で指した1件を残すと、フォーカスがそこへ行く（App.tsx の useViewArrival）
+   */
   go = (view: ViewId, patch: Partial<UiState> = {}): void => {
     const arg = patch.arg ?? '';
     // 政策の動きは、アドレスが絞り込みを持つ。画面だけのアドレス（#updates）で開くときは、前の絞り込みを残さない（読み直しても同じ一覧）
-    const plain = view === 'updates' && !arg ? UPDATES_PLAIN : {};
-    this.set({ ...plain, ...patch, view, arg });
+    // 制度をさがすも、1件を指していなければ、読む人がえらんだ一覧（patch がえらぶ所だけを変える）
+    const plain = arg ? {} : view === 'updates' ? UPDATES_PLAIN : view === 'find' ? this.ownList() : {};
+    this.set({ reveal: null, ...plain, ...patch, view, arg });
     const path = routePath(view, arg);
     if (this.env.readHash() !== path) this.env.writeHash(path);
   };
@@ -469,7 +504,7 @@ export class AppStore {
    */
   selectFlow = (id: string, jump?: string): void => {
     const known = flowPageOf(this.model.budget, id) !== null;
-    this.go('flow', { arg: known ? textArg(id) : '', reveal: known && jump ? this.nextReveal('watch', jump) : null });
+    this.go('flow', { arg: known ? textArg(id) : '', ...(known && jump ? { reveal: this.nextReveal('watch', jump) } : {}) });
   };
 
   setUnit = (unit: Unit): void => this.set({ unit });
@@ -596,12 +631,33 @@ export class AppStore {
 
   /* ---------- 制度をさがす ---------- */
 
-  setAud = (aud: AudId): void => this.set({ aud });
+  /*
+   * どのアドレスが、どの一覧を見せるか：
+   *   #find                   読む人が最後にえらんだ一覧（どの一覧か・立場・補助金のことばと地域・どこまで出したか）
+   *   #find/制度か補助金       その1件がある一覧。読む人がえらんだ一覧は findOwn に取っておき、#find に戻ったら出す
+   * 1件を指すアドレスで、ほかの一覧や立場をえらんだら、アドレスから1件を外す（履歴に積むので、「戻る」で1件へもどる）
+   */
 
-  setFindMode = (findMode: FindMode): void => {
-    if (this.state.view === 'find') this.set({ findMode });
-    else this.go('find', { findMode });
-  };
+  /** 読む人がえらんだ一覧を、見せている一覧にもどす */
+  private ownList(): Partial<UiState> {
+    return this.state.findOwn ? { ...this.state.findOwn, findOwn: null } : {};
+  }
+
+  /** 1件を指すアドレスが一覧を替える前に、読む人がえらんだ一覧を取っておく（1件から別の1件へ移ったときは、はじめのもの） */
+  private keepList(): FindList {
+    const { aud, findMode, jgQuery, jgArea, jgLimit, findOwn } = this.state;
+    return findOwn ?? { aud, findMode, jgQuery, jgArea, jgLimit };
+  }
+
+  // 立場は、すべての制度の一覧を絞る
+  setAud = (aud: AudId): void => this.chooseList(this.state.arg ? { aud, findMode: 'all' } : { aud });
+  setFindMode = (findMode: FindMode): void => this.chooseList({ findMode });
+
+  /** 読む人が一覧をえらんだ。ほかの画面からなら「制度をさがす」を開く */
+  private chooseList(patch: Partial<FindList>): void {
+    if (this.state.view === 'find' && !this.state.arg) this.set(patch);
+    else this.go('find', patch);
+  }
 
   /** 立場で絞って「制度をさがす」を開く（チャットの答えのボタン）。matched なら「あなたに合う制度」を開く */
   showPrograms = (aud: string, matched = false): void => {
@@ -609,7 +665,7 @@ export class AppStore {
   };
 
   private programPatch(id: string): Partial<UiState> {
-    return { aud: 'all', findMode: 'all', reveal: this.nextReveal('prog', id) };
+    return { aud: 'all', findMode: 'all', findOwn: this.keepList(), reveal: this.nextReveal('prog', id) };
   }
 
   /** 1つの制度を、すべての制度の一覧の中で見せる。アドレスは #find/制度 になる */
@@ -621,7 +677,7 @@ export class AppStore {
     const list = filterJGrants(this.model.data.jgrants.items, { query: '', area: '' }, this.state.today);
     const at = list.findIndex(g => g.id === id);
     const jgLimit = Math.max(PAGE_SIZE, Math.ceil((at + 1) / PAGE_SIZE) * PAGE_SIZE);
-    return { findMode: 'jgrants', jgQuery: '', jgArea: '', jgLimit, reveal: this.nextReveal('jg', id) };
+    return { findMode: 'jgrants', jgQuery: '', jgArea: '', jgLimit, findOwn: this.keepList(), reveal: this.nextReveal('jg', id) };
   }
 
   /** Jグランツの補助金を1件、受付中の一覧の中で見せる（絞り込みは外し、その件まで表示をふやす）。アドレスは #find/補助金 になる */
@@ -637,8 +693,9 @@ export class AppStore {
     this.go('find', { findMode: 'jgrants', jgQuery: '', jgArea: '', jgLimit: PAGE_SIZE });
   };
 
-  setJgQuery = (jgQuery: string): void => this.set({ jgQuery, jgLimit: PAGE_SIZE });
-  setJgArea = (jgArea: string): void => this.set({ jgArea, jgLimit: PAGE_SIZE });
+  // 補助金を指すアドレス（#find/補助金）の画面で絞ったら、その一覧が、読む人のえらんだ一覧になる（その1件は、上に出たまま）
+  setJgQuery = (jgQuery: string): void => this.set({ jgQuery, jgLimit: PAGE_SIZE, findOwn: null });
+  setJgArea = (jgArea: string): void => this.set({ jgArea, jgLimit: PAGE_SIZE, findOwn: null });
   moreJGrants = (): void => this.set({ jgLimit: this.state.jgLimit + PAGE_SIZE });
 
   /* ---------- 設定 ---------- */
@@ -753,8 +810,16 @@ export class AppStore {
     if (Object.keys(patch).length || kept) this.set(patch);
   };
 
-  /** このブラウザーに保存できていないものがあるか */
-  hasUnsaved = (): boolean => this.state.unsaved.length > 0;
+  /**
+   * 保存できていないもの（unsaved）を、もう一度書く（空きができた・保存を止める設定を外した など）。ぜんぶ届いたら true。
+   * このタブの中身がいちばん新しいので、そのまま書く（次の操作で書くときと同じ）。届かなかったものは、unsaved のまま
+   */
+  saveAgain = (): boolean => {
+    const { pf, apps, watch, unsaved } = this.state;
+    const value: Record<SaveKey, unknown> = { profile: pf, apps, watch };
+    for (const k of unsaved) this.set(this.write(k, value[k]));
+    return this.state.unsaved.length === 0;
+  };
 
   /* ---------- 設定 ---------- */
 
@@ -794,8 +859,12 @@ export class AppStore {
   toggleKid = (v: KidsId): boolean => this.savePf(pf => ({ ...pf, kids: toggleKid(pf.kids, v) }));
   toggleAim = (v: AimId): boolean => this.savePf(pf => ({ ...pf, aims: toggleAim(pf.aims, v) }));
 
-  /** 「例でためす」 */
-  usePreset = (id: PresetId): boolean => this.savePf(pf => applyPreset(id, pf), { findMode: 'match' });
+  /** 「例でためす」。制度をさがすでは、合う制度の一覧をえらんだことになる */
+  usePreset = (id: PresetId): boolean => {
+    if (!this.savePf(pf => applyPreset(id, pf), { ...this.ownList(), findMode: 'match' })) return false;
+    if (this.state.view === 'find') this.setFindMode('match');
+    return true;
+  };
 
   setSendToAi = (sendToAi: boolean): boolean => this.savePf(pf => ({ ...pf, sendToAi }));
 
@@ -846,6 +915,9 @@ export class AppStore {
     this.set({ ...patch, watch, ...this.write('watch', watch) });
   }
 
+  /** いまの日時（ISO）。ウォッチの控えに書く */
+  private nowIso = (): string => this.env.now().toISOString();
+
   private storedCache: { raw: string | null; watch: WatchState } | null = null;
 
   /**
@@ -887,7 +959,7 @@ export class AppStore {
     const m = this.model.matterOf(id);
     if (!m) return false;
     const w = this.state.watch;
-    this.saveWatch({ ...w, matters: [...w.matters, watchedMatter(id, m, this.model.watchIndex)] });
+    this.saveWatch({ ...w, matters: [...w.matters, watchedMatter(id, m, this.model.watchIndex, this.nowIso())] });
     return true;
   };
 
@@ -911,19 +983,34 @@ export class AppStore {
     return this.watchMatter(id);
   };
 
+  /** いま合っているものを、見せたものとして控える（lib/watch.ts の Shown）。補助金のファイルは、起動のあとに届く */
+  private standNow = (c: Condition, at: string): Condition => ({
+    ...c,
+    shown: shownHits(c, this.model.watchIndex, this.state.today, this.model.themeName, at, fileStatus(this.model.data, 'jgrants').state === 'ready')
+  });
+
   /**
-   * 待ち受けを足す。同じ条件や、ことばの重なる条件がすでにあれば、足さずにそれを返す。
-   * 足すだけで、すでにあれば足さないので、ほかのタブが変えていても、いまの中身に足す
+   * 待ち受けを足す。同じもの（lib/watch.ts の nearCondition）がすでにあれば、足さずにそれを返す。
+   * 都道府県などを変えたあとで、同じことばを入れたときは、前のものと、その場所で入れかえる（swapOf）。
+   * 足せる数まで来ていれば、足さずに null（ウォッチの「待ち受け」の節へ動く。そこに、そう書いてある：components/watch/Stands.tsx）。
+   * 足すだけなので、ほかのタブが変えていても、いまの中身に足す
    */
-  addCondition = (c: Condition): Condition => {
+  addCondition = (c: Condition): Condition | null => {
     this.fresh('watch');
     const w = this.state.watch;
     const near = nearCondition(w.conds, c);
     if (near) return near;
     const clean = cleanCondition(c);
-    if (!clean) return c;
-    this.saveWatch({ ...w, conds: [clean, ...w.conds] });
-    return clean;
+    if (!clean) return null;
+    const old = swapOf(w.conds, clean);
+    if (!old && w.conds.length >= STANDS_MAX) {
+      this.showWatch('w-sh');
+      return null;
+    }
+    // 前のものの控えは、条件がちがうので使わない
+    const saved = this.standNow({ ...clean, shown: undefined }, this.nowIso());
+    this.saveWatch({ ...w, conds: old ? w.conds.map(x => (x === old ? saved : x)) : [saved, ...w.conds] });
+    return saved;
   };
 
   removeCondition = (id: string): void => {
@@ -954,7 +1041,7 @@ export class AppStore {
       this.saveWatch({ ...w, deadlines: w.deadlines.filter(d => canonicalKey(index, d.key) !== k) });
       return false;
     }
-    const entry = watchedDeadline(index, k);
+    const entry = watchedDeadline(index, k, this.nowIso());
     if (!entry) return false;
     this.saveWatch({ ...w, deadlines: [...w.deadlines, entry] });
     return true;
@@ -1032,18 +1119,19 @@ export class AppStore {
     return true;
   };
 
-  /** 「確認ずみにする」：前回見た日時をいまにし、案件の段階の控えも、いまの段階にそろえる */
+  /** 「確認ずみにする」：前回見た日時をいまにし、案件（段階と出来事）と待ち受け（合っているもの）の、見せたものの控えも、いまにそろえる */
   markSeen = (): void => {
     if (this.fresh('watch')) {
       this.refuse();
       return;
     }
     const w = this.state.watch;
+    const at = this.nowIso();
     const matters = w.matters.map(x => {
       const m = this.model.matterOf(x.id);
-      return m ? watchedMatter(x.id, m, this.model.watchIndex) : x;
+      return m ? watchedMatter(x.id, m, this.model.watchIndex, at) : x;
     });
-    this.saveWatch({ ...w, matters, seen: this.env.now().toISOString() });
+    this.saveWatch({ ...w, matters, conds: w.conds.map(c => this.standNow(c, at)), seen: at });
   };
 
   /** 「ウォッチをすべて消す」 */
@@ -1101,14 +1189,6 @@ export class AppStore {
     const apps = this.state.apps[id] ? this.state.apps : { ...this.state.apps, [id]: newAppRecord() };
     const saved = this.write('apps', apps);
     this.go('apply', { applyId: id, apps, arg: textArg(id), ...saved });
-  };
-
-  /** 「申請の準備」を直接開いたときも、記録を作っておく（無いときだけ） */
-  ensureApp = (id: string): void => {
-    this.fresh('apps');
-    if (this.state.applyId === id && this.state.apps[id]) return;
-    if (this.state.apps[id]) this.set({ applyId: id });
-    else this.updateApp(id, rec => rec, { applyId: id });
   };
 
   setStep = (id: string, step: number): boolean => this.updateApp(id, rec => ({ ...rec, step: Math.min(3, Math.max(0, step)) }));

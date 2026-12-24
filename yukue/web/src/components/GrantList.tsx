@@ -9,7 +9,7 @@ import { dataName } from '../lib/about.ts';
 import { grantProgram } from '../lib/callProgram.ts';
 import { collectedText } from '../lib/dates.ts';
 import { grantAmt, grantSub, grantWhen } from '../lib/grantRow.ts';
-import { areaName, areaNow, filterJGrants, isListedGrant, jgrantAreas, jgrantProcedureCount, nearArea } from '../lib/jgrants.ts';
+import { areaName, areaNow, filterJGrants, isListedGrant, jgrantAreas, jgrantPhase, jgrantProcedureCount, nearArea } from '../lib/jgrants.ts';
 import { jgrantsState, type JGrantsState } from '../lib/jgrantsFile.ts';
 import { isHttps } from '../lib/updates.ts';
 import { jgrantKey } from '../lib/watch.ts';
@@ -132,7 +132,7 @@ function GrantRow({ g, anchor = true }: { g: JGrant; anchor?: boolean }) {
               <NewTab />
             </a>
           )}
-          {g.end && g.end >= today && <DeadlineButton dkey={jgrantKey(g.id)} name={nameId} word="ウォッチする" />}
+          {g.end && jgrantPhase(g, today, prog) !== 'closed' && <DeadlineButton dkey={jgrantKey(g.id)} name={nameId} word="ウォッチする" />}
         </>
       }
     />

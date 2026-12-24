@@ -738,4 +738,101 @@ async function sizes(R) {
   await ph.done();
 }
 
-module.exports = { walk, made, calls, notHere, failed, reveal, acts, facts, sizes };
+/**
+ * どのアドレスが、どの一覧を見せるか：#find は、読む人が最後にえらんだ一覧、#find/制度 は、その制度がある一覧。
+ * 「戻る」なら、離れたときの位置から。メニューで来たら、上から（見出しにフォーカス）。1件を指すアドレスで、ほかの一覧を押したら、
+ * アドレスから1件が外れ（履歴に積む）、ページもフォーカスも動かない
+ */
+async function lists(R) {
+  const { data } = R;
+  const prog = data.programs[data.programs.length - 1];
+  for (const [width, phone] of [[390, true], [1440, false]]) {
+    const where = `制度をさがす：アドレスと一覧/${width}`;
+    console.log(`\n== ${where} ==`);
+    const { page, go, done } = await openSaved(R, where, { width, height: phone ? 844 : 900, phone, saved: { 'yukue.profile': SAVED.biz } });
+    /** ページが止まってからの、いまのようす */
+    const now = async () => {
+      await page.waitForFunction(() => {
+        const w = window;
+        w.ykSame = w.ykLast === scrollY ? (w.ykSame || 0) + 1 : 0;
+        w.ykLast = scrollY;
+        return w.ykSame > 20;
+      });
+      return page.evaluate(() => {
+        const at = document.activeElement;
+        const on = document.querySelector('#v-find .fd-modes button[aria-pressed="true"]');
+        const top = [...document.querySelectorAll('#v-find .fd-row')].find(r => r.getBoundingClientRect().bottom > 120);
+        return { hash: decodeURIComponent(location.hash), y: Math.round(scrollY), mode: on ? on.textContent.replace(/\s+/g, '') : '', top: top ? top.id : '', focus: at ? at.id || at.tagName : '', focusText: at ? at.textContent.replace(/\s+/g, '').slice(0, 30) : '', n: history.length };
+      });
+    };
+    const mode = name => page.locator('#v-find .fd-modes button', { hasText: name });
+    const menu = view => page.locator(`:is(.hdr, .tabbar) a[href="#${view}"]:visible`).first();
+    const FIT_MODE = '合う制度';
+    const same = (a, b) => a.mode === b.mode && a.top === b.top && Math.abs(a.y - b.y) <= 2;
+
+    // 合う制度の一覧の途中 → ホーム → その制度 → 2回もどる
+    await go('find');
+    await page.evaluate(() => window.scrollTo({ top: 900, behavior: 'instant' }));
+    const left = await now();
+    check(where, '確かめの前：合う制度の一覧の途中にいる', left.mode.includes(FIT_MODE) && left.y > 500 && !!left.top, left);
+    await page.waitForTimeout(400);
+    await go('home');
+    await go('find/' + encodeURIComponent(prog.id));
+    const item = await now();
+    check(where, '#find/制度：すべての制度の一覧で、その制度が見える', item.mode.includes('すべての制度') && item.y > 0, item);
+    await page.goBack();
+    await page.waitForSelector('section.view[data-view="home"]');
+    await page.goBack();
+    await page.waitForSelector('#v-find');
+    const back = await now();
+    check(where, '2回もどると、離れたときの一覧の、離れたときの所', back.hash === '#find' && same(back, left), { left, back });
+    await page.reload();
+    await page.waitForSelector('#v-find .fd-row');
+    await page.waitForLoadState('networkidle');
+    const again = await now();
+    check(where, '読み込み直しても、同じ一覧の同じ所', same(again, left), { left, again });
+
+    // 制度を指したまま、メニューの「制度をさがす」
+    await go('find/' + encodeURIComponent(prog.id));
+    await now();
+    await menu('find').click();
+    const byMenu = await now();
+    check(where, '#find/制度 で、メニューの「制度をさがす」：自分の一覧の、いちばん上から。フォーカスは見出し', byMenu.hash === '#find' && byMenu.mode.includes(FIT_MODE) && byMenu.y === 0 && byMenu.focus === 'H1', byMenu);
+    await page.goBack();
+    const toItem = await now();
+    check(where, 'そこで「戻る」と、その制度', toItem.hash === '#find/' + prog.id && toItem.mode.includes('すべての制度') && Math.abs(toItem.y - item.y) <= 200 && toItem.y > 0, { item, toItem });
+
+    // 制度を指したまま、ほかの一覧を押す
+    await mode('受付中の補助金').scrollIntoViewIfNeeded();
+    await page.evaluate(() => window.scrollBy({ top: 40, behavior: 'instant' }));
+    const before = await now();
+    // Playwright の click は、押す前にページを数px動かすことがあるので、ページの中で押す
+    await mode('受付中の補助金').evaluate(b => {
+      b.focus({ preventScroll: true });
+      b.click();
+    });
+    const press = await now();
+    check(where, '#find/制度 で「受付中の補助金」を押す：アドレスから制度が外れ、ページもフォーカスも動かない', press.hash === '#find' && press.mode.includes('受付中の補助金') && press.focusText === '受付中の補助金' && Math.abs(press.y - before.y) <= 1 && press.n >= before.n, { before, press });
+    await page.goBack();
+    const undo = await now();
+    check(where, 'そこで「戻る」と、その制度', undo.hash === '#find/' + prog.id && undo.mode.includes('すべての制度'), undo);
+    await page.goForward();
+    const redo = await now();
+    check(where, '「進む」と、えらんだ一覧', redo.hash === '#find' && redo.mode.includes('受付中の補助金'), redo);
+
+    // 前に指した1件は、指していないアドレスには残らない：見出しから始まり、Tab でうしろへ飛ばない
+    await go('find/' + encodeURIComponent(prog.id));
+    await now();
+    await menu('home').click();
+    await page.waitForSelector('section.view[data-view="home"]');
+    await menu('find').click();
+    await page.waitForSelector('#v-find');
+    const fresh = await now();
+    await page.keyboard.press('Tab');
+    const tab = await now();
+    check(where, '1件を開いたあと、メニューで来ると、見出しから始まる（Tab で、前の1件の所へ飛ばない）', fresh.y === 0 && fresh.focus === 'H1' && tab.y < 300, { fresh, tab });
+    await done();
+  }
+}
+
+module.exports = { walk, made, calls, notHere, failed, reveal, lists, acts, facts, sizes };

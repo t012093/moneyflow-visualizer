@@ -20,19 +20,21 @@ import {
   deadlineRank,
   deadlineTile,
   exampleConditions,
+  freshEvents,
   gapNote,
   hitsOf,
-  isFreshEvent,
   isSavable,
   jgrantKey,
   nearCondition,
   noAudNote,
   readCond,
   readsNothing,
+  STANDS_MAX,
   standPhrase,
   stoppedNote,
   stoppedRecord,
   summarizeWatch,
+  swapOf,
   type Condition,
   type DeadlineTile,
   type WatchState,
@@ -220,7 +222,7 @@ const onlyHere = (ctx: ChatContext, has: (w: WatchState) => boolean): boolean =>
 
 /**
  * 「この件」と聞かれたときの相手：「政策の動き」で開いている項目の案件、ウォッチの画面でアドレスが指している案件（#watch/案件。
- * ウォッチの案件のカードの「その後は？」は、AIが書いた題を聞いた文に引かないので、その案件を指してウォッチの画面を開いてから（store.showMatter）「この件」で聞く）
+ * ウォッチの案件の「その後は？」は、AIが書いた題を聞いた文に引かないので、その案件を指してウォッチの画面を開いてから（store.showMatter）「この件」で聞く）
  */
 function ctxMatter(ctx: ChatContext): Matter | null {
   const { state, model } = ctx;
@@ -276,20 +278,20 @@ const linksOf = (m: Matter): SourceLink[] | undefined => {
   return ls.length ? ls : undefined;
 };
 
-/** 案件の題（題をAIが書いた動きから写した案件には、ウォッチの案件のカードと同じ［AI要約］の印を前に） */
+/** 案件の題（題をAIが書いた動きから写した案件には、ウォッチの行の札と同じ［AI要約］の印を前に） */
 const titleOf = (m: Matter, ctx: ChatContext): string => `${matterAiTitle(m, ctx.model.upById) ? AI_MARK_TEXT : ''}「${m.title}」`;
 /** 締切の札の1行（「・題：12月15日まで（あと11日）」）。題が、AIが書いた動きの題なら、札（［AI要約］）を前に */
 const deadlineLine = (d: DeadlineTile, today: string): string => `・${d.ai ? AI_MARK_TEXT : ''}${d.title}：${deadlinePhrase(d, today)}`;
 
 /**
  * 案件のいまの段階が公募・意見募集なら、きょうの状態（lib/updates.ts の matterCall）。同じ公募の、人が確かめた制度に
- * 締切より前の手順の期限があれば、そのことも（政策の動きのカード・ウォッチの案件のカードと同じ。lib/callProgram.ts）
+ * 締切より前の手順の期限があれば、そのことも（政策の動き・ウォッチの行と同じ。lib/callProgram.ts）
  */
 const callOf = (m: Matter, ctx: ChatContext): CallState | null => matterCall(m, ctx.model.upById, ctx.today, u => callProgram(u, ctx.model));
 
 /**
  * 段階の無い案件（段階の情報の無い発表1件。lib/matters.ts の matterFromUpdate）について言う文：発表であることと、その日。
- * 段階は言わない（ウォッチの案件のカードの1行と同じことば）
+ * 段階は言わない（ウォッチの行の1文と同じことば）
  */
 const noStageSentence = (m: Matter, ctx: ChatContext): string => noStageText(m, ctx.today);
 
@@ -301,7 +303,7 @@ const noStageSentence = (m: Matter, ctx: ChatContext): string => noStageText(m, 
 const stepSentence = (m: Matter, ctx: ChatContext): string => {
   const call = callOf(m, ctx);
   if (call) return call.sentence;
-  // 審議が止まった案件は、ウォッチのカードの「審議の状況」の欄と同じく、記録だけ（「12月14日に参議院で否決されました。いまの状況は「参議院議了」です。」：lib/watch.ts の stoppedNote）
+  // 審議が止まった案件は、ウォッチの案件の「審議の状況」の欄と同じく、記録だけ（「12月14日に参議院で否決されました。いまの状況は「参議院議了」です。」：lib/watch.ts の stoppedNote）
   const stop = hasStages(m) ? stoppedNote(m, ctx.today) : null;
   if (stop) return `${stop}。`;
   const word = matterStageWord(m, ctx.model.upById);
@@ -699,8 +701,8 @@ function namedMatter(q: string, ctx: ChatContext, sum: WatchSummary): Matter | M
   const cm = ctxMatter(ctx);
   if (cm) return cm;
   if (body.length >= 2) return null;
-  const watched = sum.matters.map(v => v.m).filter((m): m is Matter => !!m);
-  return watched.find(m => m.events.some(e => isFreshEvent(e, ctx.model.watchIndex, ctx.state.watch.seen))) ?? watched[0] ?? null;
+  const watched = sum.matters.filter(v => v.m);
+  return (watched.find(v => freshEvents(v, ctx.model.watchIndex, ctx.state.watch.seen).size) ?? watched[0])?.m ?? null;
 }
 
 export function watchAnswer(q: string, ctx: ChatContext): ChatReply | null {
@@ -738,6 +740,14 @@ export function watchAnswer(q: string, ctx: ChatContext): ChatReply | null {
       };
     }
     const near = nearCondition(state.watch.conds, c);
+    // マイページの設定を変えたあとで、同じことばで頼まれた：前のものと入れかわる
+    const swap = swapOf(state.watch.conds, c);
+    if (!near && !swap && state.watch.conds.length >= STANDS_MAX) {
+      return {
+        text: `待ち受けは${STANDS_MAX}件までです。ウォッチで、どれかを外してから、もう一度聞いてください。`,
+        action: { label: 'ウォッチで待ち受けを見る', run: { kind: 'watch', target: 'w-stand' } }
+      };
+    }
     // 近い条件で待ち受けていても、このタブの中だけなら（保存できていない）、出たら知らせる約束は言わない
     const kept = !!near && onlyHere(ctx, w => !!nearCondition(w.conds, c));
     const s = near ?? c;
@@ -748,7 +758,7 @@ export function watchAnswer(q: string, ctx: ChatContext): ChatReply | null {
     // 前の読み方で保存した近い条件は、入れたことばとちがうことがある。そのときは、ちがいも言う（ウォッチの札と同じ一言）
     const gap = near ? gapNote(near, x => hitsOf(x, model.watchIndex, today, model.themeName).length, state.pf) : null;
     const head = [
-      `${near ? 'すでに、近い条件で待ち受けています' : '待ち受けに足しました'}：「${s.q}」`,
+      `${near ? 'すでに、近い条件で待ち受けています' : swap ? '待ち受けの条件を入れかえました' : '待ち受けに足しました'}：「${s.q}」`,
       ...(proc ? [PROCESS_ONLY_LINE] : []),
       ...condLines(s, model.themeName),
       ...(gap ? [gap] : [])
@@ -882,11 +892,11 @@ export function watchAnswer(q: string, ctx: ChatContext): ChatReply | null {
     };
   }
   const m = named;
-  // 次の節目・次の段階の言い方は、ウォッチの案件のカードの「次の節目」の欄と同じ（lib/matters.ts の nextWord）
+  // 次の節目・次の段階の言い方は、ウォッチの案件の「次の節目」の欄と同じ（lib/matters.ts の nextWord）
   const nw = nextWord(m, today);
   // 公募・意見募集は「「題」の意見募集は12月18日で締め切られました。」のように、きょうの状態と日付（同じ公募の制度の手順の期限も：callOf）
   const call = callOf(m, ctx);
-  // 審議が止まった案件（撤回・廃案でないもの）は、ウォッチのカードの「審議の状況」の欄と同じく、記録だけを言う
+  // 審議が止まった案件（撤回・廃案でないもの）は、ウォッチの案件の「審議の状況」の欄と同じく、記録だけを言う
   // （「…は、11月6日に衆議院で否決されました。いまの状況は「本院議了」です。」。この先のことも、次の段階も言わない：lib/watch.ts の stoppedRecord）
   const stop = hasStages(m) ? stoppedRecord(m, today) : null;
   const record = stop && !('end' in stop) ? stop : null;
@@ -910,7 +920,7 @@ export function watchAnswer(q: string, ctx: ChatContext): ChatReply | null {
   // 案件のファイルを待っている・読めなかったときの m は、動き1件だけの代わり。未定の点・次の節目は「無い」とは言わず、まだ分からないと言う
   if (late) lines.push(LATER_CONTENT[late]);
   else if (!m.open?.length) {
-    // 審議が止まった案件は、未定の点が1つも無ければ、未定の点のことは言わない（ウォッチのカードと同じく、これから決まることとしては読ませない）
+    // 審議が止まった案件は、未定の点が1つも無ければ、未定の点のことは言わない（ウォッチの行と同じく、これから決まることとしては読ませない）
     if (!stop) lines.push(m.open ? 'この案件で、未定とされている点はありません。' : 'この案件の未定の点は、まだ整理されていません。');
   }
   // AIが整理した点は、ウォッチの案件の札と同じことばを添える（pointLine）

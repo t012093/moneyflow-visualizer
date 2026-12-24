@@ -157,7 +157,7 @@ export function FoldTitle({ name }: { name: string }) {
 
 /**
  * 読み込みに失敗したとき（通信の失敗／置かれていない／形がちがう）の知らせ。どの画面でも同じ形（components/FileNote.tsx の LoadFailed）。
- * size は、画面がまるごと（view。既定）・画面の中の節（section）・カードの中の1行（line）。children は、ボタンの横に並べる行き先
+ * size は、画面がまるごと（view。既定）・画面の中の節（section）・行の中の1行（line）。children は、ボタンの横に並べる行き先
  */
 export function LazyFailure({ state, what, size = 'view', children }: { state: LazyFailed; what: string; size?: LoadFailedSize; children?: ReactNode }) {
   // 読み直しているあいだは、同じ箱のまま「〜を読み込んでいます…」（押したボタンは消えるが、フォーカスは箱に残る）

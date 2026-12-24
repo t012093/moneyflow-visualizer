@@ -13,6 +13,7 @@
 const forms = require('../../date-forms.cjs');
 const cases = require('../../lib/cases.cjs');
 const { STEP } = require('../../lib/steps.cjs');
+const { lookedAt } = require('../../lib/visit.cjs');
 const { BASE, HOUR_MS, DAY_MS, check, upFill } = require('../../lib/kit.cjs');
 /** 受付中と読めることば */
 const NOW_WORDS = /受付中|公募中|意見募集中/;
@@ -291,12 +292,7 @@ async function openCalls(R, size) {
   };
   /** 前回見たのを20日前にして読み込み直す：前回からの変化（ウォッチ・ホーム）に、行が出る */
   const seenBack = async () => {
-    await page.evaluate(iso => {
-      const w = JSON.parse(localStorage.getItem('yukue.watch'));
-      w.seen = iso;
-      localStorage.setItem('yukue.watch', JSON.stringify(w));
-      window.location.hash = 'watch';
-    }, new Date(Date.parse(today + 'T03:00:00Z') - 20 * DAY_MS).toISOString());
+    await lookedAt(page, new Date(Date.parse(today + 'T03:00:00Z') - 20 * DAY_MS).toISOString());
     await page.reload();
     await page.waitForSelector('section.view[data-view="watch"]');
     await page.waitForSelector('#w-moved .w-mv', { timeout: 8000 }).catch(() => undefined);

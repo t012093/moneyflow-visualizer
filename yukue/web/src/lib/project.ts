@@ -67,6 +67,20 @@ export function latestSpent(rows: readonly YearRow[]): YearRow | null {
   return null;
 }
 
+/**
+ * 使ったお金の書かれていない年度に書くことば。シートの年度（いまの年度）からは、まだ終わっていないので「まだなし」。
+ * それより前の年度は、もう終わっていて、シートに書かれていないだけなので「記録なし」（「まだ」とは言わない）
+ */
+export const noSpentWord = (year: number, sheetYear: number): string => (year >= sheetYear ? 'まだなし' : '記録なし');
+
+/** 使ったお金の記録が無いのは、まだ始まったばかりだからか（シートの年度からの事業で、前の年度の行も無い）。始まりが書かれていなければ、そうは言わない */
+export const notYetSpent = (rows: readonly YearRow[], start: number | null, sheetYear: number): boolean =>
+  start != null && start >= sheetYear && !rows.some(r => r.year < sheetYear && (r.available ?? 0) > 0);
+
+/** シートのどこかに、0でない金額があるか（年度ごとの予算・使ったお金・要求か、支出先） */
+export const hasAnyAmount = (rows: readonly YearRow[], payees: readonly Pick<RsPayee, 'amount'>[]): boolean =>
+  payees.some(p => p.amount > 0) || rows.some(r => (r.available ?? 0) > 0 || (r.spent ?? 0) > 0 || (r.request ?? 0) > 0);
+
 /* ---------- 支出先のまとめ ---------- */
 
 export interface PayeeGroup {
@@ -362,7 +376,7 @@ export function yearBars(rows: readonly YearRow[]): { bars: YearBar[]; max: numb
   const live = rows.filter(r => (r.available ?? 0) > 0 || r.spent != null);
   const top = (sure: boolean): number => Math.max(0, ...live.map(r => Math.max(r.available ?? 0, sure && rateOver(r.rate) ? 0 : (r.spent ?? 0))));
   const max = top(true) || top(false);
-  const pct = (v: number | null): number => (v != null && v > 0 && max > 0 ? Math.min(100, Math.max(0.6, (v / max) * 100)) : 0);
+  const pct = (v: number | null): number => (v != null && v > 0 && max > 0 ? Math.min(100, (v / max) * 100) : 0);
   return {
     bars: live.map(r => ({
       year: r.year,
@@ -379,16 +393,6 @@ export function yearBars(rows: readonly YearRow[]): { bars: YearBar[]; max: numb
 }
 
 /* ---------- 1つの法人に支払った事業 ---------- */
-
-export interface Payment {
-  project: RsProject;
-  /** この法人への支出額の合計（その事業の中の記載をすべて足したもの） */
-  amount: number;
-  /** その事業の中の記載（支出額の大きい順） */
-  rows: RsPayee[];
-  /** 府省から直接の記載があるか */
-  direct: boolean;
-}
 
 export interface PayeeProject {
   id: string;
@@ -471,15 +475,4 @@ export function ntaUrl(corp: string | null | undefined): string | null {
 export const RS_SHEET_SEARCH = 'https://rssystem.go.jp/project';
 export function sheetSearchUrl(sourceUrl: string | null | undefined): string | null {
   return typeof sourceUrl === 'string' && /^https:\/\/rssystem\.go\.jp(\/|$)/.test(sourceUrl) ? RS_SHEET_SEARCH : null;
-}
-
-/** 法人番号 corp への支払いを、事業ごとにまとめる。支出額の大きい順。記載の無い事業は除く */
-export function paymentsTo(corp: string, projects: readonly RsProject[]): Payment[] {
-  const out: Payment[] = [];
-  for (const project of projects) {
-    const rows = project.payees.filter(p => p.corp === corp).sort((a, b) => b.amount - a.amount);
-    if (!rows.length) continue;
-    out.push({ project, amount: rows.reduce((s, r) => s + r.amount, 0), rows, direct: rows.some(r => r.direct) });
-  }
-  return out.sort((a, b) => b.amount - a.amount || (a.project.id < b.project.id ? -1 : 1));
 }

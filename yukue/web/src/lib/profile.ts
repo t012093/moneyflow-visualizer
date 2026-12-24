@@ -1,5 +1,6 @@
 /** プロフィール（自分の設定）。この端末にだけ保存する。 */
-import { AIMS, BFORM, INCOME, INDUSTRY, KIDS, KIND, KOYO, OFORM, WORK } from '../content.ts';
+import { AIMS, BFORM, INCOME, INDUSTRY, KIDS, KIND, KOYO, OFORM, PREFS, WORK } from '../content.ts';
+import { plainCount } from './ime.ts';
 
 export type KindId = keyof typeof KIND;
 export type KidsId = keyof typeof KIDS;
@@ -63,21 +64,25 @@ const pick = <T extends string>(map: Record<T, string>, v: unknown): T | '' =>
   typeof v === 'string' && Object.hasOwn(map, v) ? (v as T) : '';
 const pickMany = <T extends string>(map: Record<T, string>, v: unknown): T[] =>
   Array.isArray(v) ? [...new Set(v.filter((x): x is T => typeof x === 'string' && Object.hasOwn(map, x)))] : [];
-const text = (v: unknown): string => (typeof v === 'string' ? v : typeof v === 'number' && Number.isFinite(v) ? String(v) : '');
+/** 数の欄の値：欄が書くもの（6けたまでの数字）だけ。ほかの字があれば、当て推量で読まずに捨てる */
+const count = (v: unknown): string => {
+  const s = typeof v === 'string' || typeof v === 'number' ? plainCount(String(v)) : '';
+  return /^\d{1,6}$/.test(s) ? s : '';
+};
 
-/** 保存されていた値を、いまの型に合わせて読み直す（知らない値は捨てる） */
+/** 保存されていた値を、いまの型に合わせて読み直す（知らない値・設定の欄が書かない値は捨てる） */
 export function cleanProfile(saved: unknown): Profile {
   if (!isObj(saved)) return { ...PF0, kids: [], aims: [] };
   return {
     kind: pick(KIND, saved.kind),
-    pref: text(saved.pref),
+    pref: typeof saved.pref === 'string' && PREFS.includes(saved.pref) ? saved.pref : '',
     kids: pickMany(KIDS, saved.kids),
     work: pick(WORK, saved.work),
     koyo: pick(KOYO, saved.koyo),
     income: pick(INCOME, saved.income),
     bform: pick(BFORM, saved.bform),
-    staff: text(saved.staff),
-    years: text(saved.years),
+    staff: count(saved.staff),
+    years: count(saved.years),
     industry: pick(INDUSTRY, saved.industry),
     aims: pickMany(AIMS, saved.aims),
     oform: pick(OFORM, saved.oform),
@@ -101,25 +106,64 @@ export const PRESET_NAMES: readonly (readonly [PresetId, string])[] = [
 
 export const applyPreset = (id: PresetId, current: Profile): Profile => cleanProfile({ ...PRESETS[id], sendToAi: current.sendToAi });
 
-/** 設定をひとことで（「個人 ・ 東京都 ・ 子ども：小・中学生 ・ 会社員・公務員」） */
-export function profileSummary(pf: Profile): string {
-  if (!pf.kind) return '';
-  const a: string[] = [KIND[pf.kind]];
-  if (pf.pref) a.push(pf.pref);
-  if (pf.kind === 'person') {
-    if (pf.kids.length) a.push('子ども：' + pf.kids.map(k => KIDS[k]).join('・'));
-    if (pf.work) a.push(WORK[pf.work]);
-  } else if (pf.kind === 'biz') {
-    if (pf.bform) a.push(BFORM[pf.bform]);
-    if (pf.industry) a.push(INDUSTRY[pf.industry]);
-    if (pf.staff !== '') a.push(`従業員${pf.staff}名`);
-    if (pf.years !== '') a.push(`創業${pf.years}年`);
-  } else if (pf.kind === 'npo') {
-    if (pf.oform) a.push(OFORM[pf.oform]);
-    if (pf.staff !== '') a.push(`職員${pf.staff}名`);
+/** 1つの項目の答えのことば。数の項目は単位つき（「3人」「2年」） */
+export function settingValue(pf: Profile, field: ProfileField): string {
+  switch (field) {
+    case 'kids':
+      return pf.kids.map(k => KIDS[k]).join('、');
+    case 'work':
+      return pf.work ? WORK[pf.work] : '';
+    case 'koyo':
+      return pf.koyo ? KOYO[pf.koyo] : '';
+    case 'income':
+      return pf.income ? INCOME[pf.income] : '';
+    case 'bform':
+      return pf.bform ? BFORM[pf.bform] : '';
+    case 'industry':
+      return pf.industry ? INDUSTRY[pf.industry] : '';
+    case 'years':
+      return pf.years === '' ? '' : `${pf.years}年`;
+    case 'staff':
+      return pf.staff === '' ? '' : `${pf.staff}人`;
+    case 'aims':
+      return pf.aims.map(a => AIMS[a]).join('、');
+    case 'oform':
+      return pf.oform ? OFORM[pf.oform] : '';
   }
-  return a.join(' ・ ');
 }
+
+/**
+ * 答えた項目だけを、短いことばで。立場をえらぶ前は空。立場のことばは、立場か、立場がはっきり分かる答え（「個人事業主」）。
+ * 雇用保険と世帯の年収は、わざと入れない：いつも画面に出る行なので、人に見られたくないかもしれない答えは、マイページの一覧にだけ出す。
+ * 取り組みたいことも、長くなるので入れない
+ */
+export function settingWords(pf: Profile): string[] {
+  const words: string[] = [];
+  const add = (w: string): void => {
+    if (w) words.push(w);
+  };
+  if (!pf.kind) return words;
+  add(pf.pref);
+  if (pf.kind === 'biz') {
+    add(settingValue(pf, 'bform') || KIND.biz);
+    add(settingValue(pf, 'industry'));
+    if (pf.years !== '') add(`創業${pf.years}年`);
+    if (pf.staff !== '') add(`従業員${pf.staff}人`);
+  } else if (pf.kind === 'npo') {
+    add(settingValue(pf, 'oform') || KIND.npo);
+    if (pf.staff !== '') add(`職員${pf.staff}人`);
+  } else if (pf.kind === 'person') {
+    add(KIND.person);
+    if (pf.kids.length) add(pf.kids.includes('none') ? '子どもはいない' : `子ども：${pf.kids.map(k => KIDS[k]).join('・')}`);
+    add(settingValue(pf, 'work'));
+  } else {
+    add(KIND.local);
+  }
+  return words;
+}
+
+/** 設定をひとことで（チャットの答え：「大阪府 ・ 個人事業主 ・ 小売・飲食 ・ 創業2年 ・ 従業員3人」）。ことばは、制度をさがすの帯と同じ */
+export const profileSummary = (pf: Profile): string => settingWords(pf).join(' ・ ');
 
 /** 子どもの選択：「いない」と年齢は、どちらかだけ */
 export function toggleKid(kids: readonly KidsId[], v: KidsId): KidsId[] {

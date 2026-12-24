@@ -28,7 +28,10 @@ export interface YearsProps {
 /** 使う線の単位（呼ぶ側の説明の文が、同じ単位を書けるように） */
 export const yearsUnit = (values: readonly number[], whole?: readonly number[] | null): number => lineUnit(((whole ?? values).at(-1) ?? 0) * CHO);
 
-/** 年ごとの金額を、幅いっぱいに流れる線の重なりで。2年ぶんより少ないときは、何も出さない */
+/**
+ * 年ごとの金額を、幅いっぱいに流れる線の重なりで。2年ぶんより少ないときは、何も出さない。
+ * せまい画面の年の名前は、書いてあるはじめの数字と、いちばん新しい年だけ（名前は、いつも、すぐそばの数字の年）
+ */
 export function Years(p: YearsProps) {
   const [ref, width] = useColumn<HTMLDivElement>(), wide = width >= 1024;
   const count = Math.min(p.years.length, p.values.length, p.whole?.length ?? Infinity), two = !!p.whole;
@@ -78,7 +81,7 @@ export function Years(p: YearsProps) {
                     <span className="sr">兆円</span>
                   </span>
                 )}
-                {(wide || i === 0 || i === count - 1) && <span className="fl-yn" aria-hidden="true">{year}</span>}
+                {(wide || i === seen.indexOf(true) || i === count - 1) && <span className="fl-yn" aria-hidden="true">{year}</span>}
               </li>
             );
           })}

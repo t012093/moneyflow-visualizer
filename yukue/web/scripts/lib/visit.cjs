@@ -188,4 +188,20 @@ function visit(R, size, scheme) {
   };
 }
 
-module.exports = { visit, SAVED };
+/**
+ * ウォッチを最後に見たのが iso だったことにして、ウォッチのアドレスにする（このあと読み込み直すと、そのあとの動きが「前回からの動き」に出る）。
+ * いま足したばかりのものを、まだ見せていなかったことにするので、見せたものの控え（shown）も外す（控えそのものは watch.news で確かめる）。
+ * more は、いっしょに書きかえる欄
+ */
+const lookedAt = (page, iso, more = {}) =>
+  page.evaluate(
+    ([seen, more]) => {
+      const w = { ...JSON.parse(localStorage.getItem('yukue.watch')), ...more, seen };
+      for (const x of [...w.matters, ...w.conds, ...w.deadlines]) delete x.shown;
+      localStorage.setItem('yukue.watch', JSON.stringify(w));
+      window.location.hash = 'watch';
+    },
+    [iso, more]
+  );
+
+module.exports = { visit, SAVED, lookedAt };

@@ -5,8 +5,8 @@
 import { Fragment, type CSSProperties } from 'react';
 import { changeText, flowRows, groupRefs, popSource, sourceNotes, type Change, type FlowRow } from '../../lib/flowDetail.ts';
 import type { FlowModel } from '../../lib/flowModel.ts';
-import { sharePct, totalOf, type Formatters, type Unit } from '../../lib/format.ts';
-import { splitAmount, UNIT_HEAD } from '../../lib/money/amounts.ts';
+import { sharePct, totalOf, type Unit } from '../../lib/format.ts';
+import { amountBy, amountWords, UNIT_HEAD } from '../../lib/money/amounts.ts';
 import { fmtShare } from '../../lib/yen.ts';
 import { useApp, useUi } from '../../state/context.ts';
 import type { BudgetSource, FlowUse } from '../../types.ts';
@@ -33,8 +33,6 @@ function ChangeMark({ c }: { c: Change }) {
     </>
   );
 }
-
-const Amount = ({ fmt, unit, cho }: { fmt: Formatters; unit: Unit; cho: number }) => <Figure a={splitAmount(fmt.by(unit)(cho))} />;
 
 /** 出典の番号（その資料を、新しいタブで開く） */
 const Refs = ({ docs, numberOf }: { docs: readonly BudgetSource[]; numberOf: (id: string) => number }) => (
@@ -69,6 +67,7 @@ export function MoneyTable({ fm, use }: { fm: FlowModel; use: FlowUse | null }) 
   const cols = 4 + (hasChange ? 1 : 0) + (use ? 1 : 0);
   const refs = rows.flatMap(r => r.sources);
 
+  const amount = (by: Unit, { node }: FlowRow) => amountBy(fmt, by, { words: node.words, cho: node.v });
   const row = (r: FlowRow, sum: boolean) => {
     const pool = r.node.kind === 'pool';
     return (
@@ -79,7 +78,7 @@ export function MoneyTable({ fm, use }: { fm: FlowModel; use: FlowUse | null }) 
           {!sum && !pool && <i className="mn-bar" aria-hidden="true" />}
         </th>
         <td role="cell" className="mn-v">
-          <Amount fmt={fmt} unit={unit} cho={r.node.v} />
+          <Figure a={amount(unit, r)} />
         </td>
         {hasChange && (
           <td role="cell" className="mn-dc" data-l="前年度の当初予算から">
@@ -88,7 +87,7 @@ export function MoneyTable({ fm, use }: { fm: FlowModel; use: FlowUse | null }) 
         )}
         <td role="cell" data-l="国の予算の中">{fmtShare(r.node.v, total)}</td>
         {use && <td role="cell" data-l={inUse}>{r.inGroup != null ? sharePct(r.inGroup) : '—'}</td>}
-        <td role="cell" data-l={UNIT_HEAD[last]}>{fmt.by(last)(r.node.v)}</td>
+        <td role="cell" data-l={UNIT_HEAD[last]}>{amountWords(amount(last, r))}</td>
       </tr>
     );
   };

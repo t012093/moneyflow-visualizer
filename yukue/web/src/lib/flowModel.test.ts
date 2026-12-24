@@ -16,7 +16,7 @@ describe('お金の流れの内容（モデル）', () => {
     expect(root.cols).toHaveLength(3);
     expect(sum(src!.nodes.map(n => n.v))).toBeCloseTo(budget.fy.total, 1);
     expect(sum(use!.nodes.map(n => n.v))).toBeCloseTo(budget.fy.total, 1);
-    expect(pool!.nodes).toEqual([{ id: POOL_ID, name: '一般会計', v: budget.fy.total, kind: 'pool' }]);
+    expect(pool!.nodes).toEqual([{ id: POOL_ID, name: '一般会計', v: budget.fy.total, kind: 'pool', words: { num: '122.3', unit: '兆円' } }]);
   });
 
   it('内訳：分野 → 内訳の2段だけ。内訳の合計は分野の金額で、どの内訳も分野の中の割合を持つ', () => {

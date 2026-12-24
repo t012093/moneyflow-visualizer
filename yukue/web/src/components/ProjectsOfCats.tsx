@@ -114,8 +114,8 @@ function Project({ row, max, ministry }: { row: ProjectRow; max: number; ministr
           ))}
         </span>
         <span className="cats-bar" aria-hidden="true" style={line}>
-          <i />
-          <i className="is-sp" />
+          {p.g > 0 && <i />}
+          {p.b > p.g && <i className="is-sp" />}
         </span>
       </a>
     </li>

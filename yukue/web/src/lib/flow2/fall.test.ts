@@ -1,14 +1,18 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import type { JGrantsFile } from '../../types.ts';
-import { addDays } from '../dates.ts';
+import { addDays } from '../../test/days.ts';
+import { GRANT_ENDS } from '../../test/grantEnds.ts';
+import { jstDayOf } from '../dates.ts';
 import { filterJGrants } from '../jgrants.ts';
 import type { Pt } from './curve.ts';
 import { FALL_DAYS, FALL_MAX, NARROW_STEPS, WIDE_STEPS, fallLayout, fallList, nearGroups, nearLines, type FallArt, type FallDay, type FallGrant } from './fall.ts';
 
 const T = '2026-12-23';
+/** いま手元にあるデータ（毎日変わる。どんなデータでも成り立つことだけを見る） */
 const file = JSON.parse(readFileSync(new URL('../../../../data/programs/jgrants.json', import.meta.url), 'utf8')) as JGrantsFile;
-const real = filterJGrants(file.items, { query: '', area: '' }, T);
+const today = jstDayOf(file.generatedAt) ?? T;
+const real = filterJGrants(file.items, { query: '', area: '' }, today);
 const rnd = (i: number): number => {
   const x = Math.sin(i * 91.7 + 3.1) * 43758.5;
   return x - Math.floor(x);
@@ -17,7 +21,7 @@ const rnd = (i: number): number => {
 const of = (left: readonly (number | null)[]): FallGrant[] => left.map((n, i) => ({ id: `g${i}`, end: n === null ? null : addDays(T, n) }));
 const spread = (n: number, to: number): FallGrant[] => of(Array.from({ length: n }, (_, i) => Math.floor(rnd(i) * to)));
 const cases: [string, FallGrant[]][] = [
-  ['実際のデータ', real],
+  ['12月23日の231件', [...GRANT_ENDS]],
   ['10件', spread(10, 130)],
   ['60件', spread(60, 130)],
   ['231件が2週間以内', spread(231, 15)],
@@ -132,8 +136,17 @@ describe('補助金の帯', () => {
     expect(nearGroups([8, 9].map(day), T, 1)[0]).toMatchObject({ dates: ['12月31日（木）', '2027年1月1日（金）'], joint: '・' });
   });
 
+  it('いま手元にあるデータ：件数が合い、10件からは線を描く（受付中のものが無い日も）', () => {
+    const f = fallLayout(real, today);
+    expect(f.total).toBe(real.length);
+    expect(f.days.reduce((n, d) => n + d.ids.length, 0) + f.later).toBe(f.total);
+    expect(fallList(f).reduce((n, d) => n + d.count, 0)).toBe(f.total);
+    expect([!!f.wide, !!f.narrow]).toEqual([real.length >= 10, real.length >= 10]);
+    expect(JSON.stringify(f)).not.toMatch(/NaN|Infinity/);
+  });
+
   it('年は、はじめの目盛りと、年が変わる所にだけ付ける', () => {
-    expect(fallLayout(real, T).wide?.ticks.map(t => t.text)).toEqual(['2027年1月', '2月', '3月', '4月']);
+    expect(fallLayout(GRANT_ENDS, T).wide?.ticks.map(t => t.text)).toEqual(['2027年1月', '2月', '3月', '4月']);
     expect(fallLayout(spread(20, 90), '2026-10-05').wide?.ticks.map(t => t.text)).toEqual(['11月', '12月', '2027年1月']);
   });
 });

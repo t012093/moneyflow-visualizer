@@ -7,6 +7,7 @@
  */
 import { useDeferredValue, useMemo } from 'react';
 import { SrcLink } from '../components/Bits.tsx';
+import { KeepDates } from '../components/KeepDates.tsx';
 import { Band, Ja, Local, Num, P, Section } from '../components/Kit.tsx';
 import { useSayCount, useTypedWords } from '../components/listWords.ts';
 import { ACCOUNT_COLOR, LazyFailure, corpsOf, rowsOf, useLazyHeld } from '../components/RsBits.tsx';
@@ -71,7 +72,7 @@ export function ProjectsView() {
   return (
     <section className="view pj" id="v-projects" data-view="projects">
       <ProjectsBand query={query} index={index} failed={ix.status === 'error'} setTab={setTab} />
-      {!payees && <Conditions index={index} failed={ix.status === 'error'} names={names} query={query} set={set} onList={overview && index ? toListHead : null} />}
+      {!payees && <Conditions index={index} failed={ix.status === 'error'} names={names} query={query} set={set} onList={overview ? toListHead : null} />}
       {payees ? (
         <CorpsTab query={query} />
       ) : ix.status === 'error' ? (
@@ -183,7 +184,7 @@ function SheetVersion({ index }: { index: RsIndexFile | null }) {
   if (!index)
     return (
       <p className="k-sup is-s pj-ver pj-hold" aria-hidden="true">
-        令和0年度（2000年度）のシート ・ 00月00日（土）の版
+        <KeepDates text="令和0年度（2000年度）のシート ・ 00月00日（土）の版" />
       </p>
     );
   const date = index.asOf && parseYmd(index.asOf) ? dayText(index.asOf, today) : null;
@@ -192,10 +193,10 @@ function SheetVersion({ index }: { index: RsIndexFile | null }) {
     <p className="k-sup is-s pj-ver">
       {isHttps(index.source.url) ? (
         <Out href={index.source.url} title={`出典：${index.source.name}`}>
-          {text}
+          <KeepDates text={text} />
         </Out>
       ) : (
-        text
+        <KeepDates text={text} />
       )}
     </p>
   );

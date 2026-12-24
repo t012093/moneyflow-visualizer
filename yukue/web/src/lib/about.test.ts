@@ -1,13 +1,11 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import type { MissingFile } from '../data/load.ts';
 import type { RunReport, SourceStatus } from '../types.ts';
 import { collectedText } from './dates.ts';
 import {
   ABOUT_SECTIONS,
   JGRANTS_PORTAL,
-  PLAIN_CSV,
   collectionStatus,
   groupLine,
   sourceName,
@@ -24,6 +22,7 @@ import {
   FONT_LICENSE,
   LAW_SECTION_ID,
   aboutSectionOf,
+  failReason,
   failStreak,
   isManual,
   latestIso,
@@ -63,6 +62,18 @@ describe('情報源の記録', () => {
     expect(failStreak({ failures: 1 })).toBeNull();
     expect(failStreak({ failures: 3 })).toBe('3回つづけて失敗');
     expect(failStreak({ failures: 1200 })).toBe('1,200回つづけて失敗');
+  });
+
+  it('集められなかったわけは、ふつうのことばで（応答の番号・英語・住所は見せない）。分からないものは、分からないと言う', () => {
+    const say = (error?: string): string => failReason({ error });
+    expect(say('HTTP 403 https://www.example.go.jp/')).toBe('相手のサイトが、自動での取得を受け付けませんでした');
+    expect(say('HTTP 404 https://www.example.go.jp/')).toBe('いつものページが見つかりませんでした');
+    expect(say('HTTP 503 https://www.example.go.jp/')).toBe('相手のサイトが、応えられない状態でした');
+    expect(say('新着の並びを読み取れませんでした（ページの作りが変わった可能性があります）')).toBe('相手のページの作りが変わったらしく、読み取れませんでした');
+    expect(say('フィードとして読めませんでした（RSS・RDF・Atom のいずれでもない）')).toBe('相手のページの作りが変わったらしく、読み取れませんでした');
+    expect(say('取得できませんでした: https://www.example.go.jp/（The operation was aborted due to timeout）')).toBe('時間までに、返事がありませんでした');
+    expect(say('取得できませんでした: https://www.example.go.jp/（fetch failed）')).toBe('相手のサイトにつながりませんでした');
+    for (const e of [undefined, '', 'TypeError: x is not a function', 'HTTP 418 https://www.example.go.jp/']) expect(say(e)).toBe('わけは、収集の記録からは分かりません');
   });
 
   it('いまの状態：取れた・1回だけ失敗・続けて失敗', () => {
@@ -112,6 +123,7 @@ describe('情報源の記録', () => {
     expect(sourceState({ ok: false, failures: 3 }, true)).toBe('failing');
     expect(sourceState({ ok: true, refresh: 'manual' }, true)).toBe('manual');
     expect(routineNote(1)).toBe('1つは、定例の発表しか届いていません');
+    expect(routineNote(10)).toBe('10個は、定例の発表しか届いていません');
     expect(routineNote(0)).toBeNull();
   });
 
@@ -270,22 +282,10 @@ describe('読めなかったデータの、ふつうの名前', () => {
     expect(dataName('nope.json')).toBe('データの一部');
   });
 
-  it('まだないときと、読めなかったときを分けて言い、ファイルの名前も応答の番号も出さない', () => {
-    expect(missingText({ path: files.jgrants ?? '', kind: 'absent' })).toBe('受付中の補助金（まだありません）');
-    expect(missingText({ path: files.run ?? '', kind: 'failed' })).toBe('収集の記録（読み込めませんでした）');
-    expect(missingText({ path: files.briefing ?? '', kind: 'shape' })).toBe('動きのまとめ（読み込めませんでした）');
-    for (const kind of ['absent', 'failed', 'shape'] as const) {
-      for (const path of Object.values(files)) expect(missingText({ path, kind })).not.toMatch(/\d{3}|\.json/);
-    }
-  });
-
-  it('まだないか、読めなかったかは、わけの文ではなく kind で決める（文の言い回しが変わっても、出し方は変わらない）', () => {
-    const path = files.jgrants ?? '';
-    // 「見つかりませんでした」と書いてあっても、通信の失敗なら「読み込めませんでした」
-    const failed: MissingFile = { path, kind: 'failed', reason: 'データが見つかりませんでした' };
-    const absent: MissingFile = { path, kind: 'absent', reason: 'なにか別の言い方' };
-    expect(missingText(failed)).toBe('受付中の補助金（読み込めませんでした）');
-    expect(missingText(absent)).toBe('受付中の補助金（まだありません）');
+  it('読めなかったことを、ファイルの名前も応答の番号も出さずに言う', () => {
+    expect(missingText({ path: files.run ?? '' })).toBe('収集の記録（読み込めませんでした）');
+    expect(missingText({ path: files.briefing ?? '' })).toBe('動きのまとめ（読み込めませんでした）');
+    for (const path of Object.values(files)) expect(missingText({ path })).not.toMatch(/\d{3}|\.json/);
   });
 });
 
@@ -305,7 +305,7 @@ describe('出典と利用の条件は、リポジトリにある文とデータ�
     expect(part.indexOf('## 出典と利用の条件')).toBe(0);
     expect(part).toContain(DATA_CREDIT_RULE);
     // 加工の説明は、文書の文の「CSV の数字」だけを、ふつうのことばにしたもの
-    const plain = part.replaceAll(PLAIN_CSV[0], PLAIN_CSV[1]);
+    const plain = part.replaceAll('CSV の数字', 'ダウンロードした表の数字');
     for (const c of DATA_CREDITS) {
       expect(part).toContain(`「${c.credit}」`);
       expect(plain).toContain(c.processed);

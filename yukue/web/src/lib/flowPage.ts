@@ -8,7 +8,7 @@
 import type { BudgetFile, DrillItem, FlowSource, FlowUse } from '../types.ts';
 import { amountAndChangeSources, officialTerm, popSource, type SourceRef } from './flowDetail.ts';
 import { parentUseOf, POOL_ID, type NodeKind } from './flowModel.ts';
-import { choOf, totalOf } from './format.ts';
+import { amountParts, choOf, totalOf, type AmountParts } from './format.ts';
 
 export type FlowPage =
   | { kind: 'whole' }
@@ -28,24 +28,26 @@ export function flowPageOf(budget: BudgetFile, id: string): FlowPage | null {
   return parent && item ? { kind: 'item', use: parent, item } : null;
 }
 
-/** ページの項目：IDと種類（出典・増減・推移を引くとき）、名前、金額（兆円。正確な金額） */
+/** ページの項目：IDと種類（出典・増減・推移を引くとき）、名前、金額（兆円。正確な金額）と、そのことば */
 export interface PageItem {
   id: string;
   kind: NodeKind;
   name: string;
   cho: number;
+  /** 兆円・億円での金額のことば（公表の金額が無ければ、丸めた兆円のまま） */
+  words: AmountParts;
 }
 
 export function pageItem(budget: BudgetFile, page: FlowPage): PageItem {
   switch (page.kind) {
     case 'whole':
-      return { id: POOL_ID, kind: 'pool', name: '一般会計', cho: totalOf(budget.fy) };
+      return { id: POOL_ID, kind: 'pool', name: '一般会計', cho: totalOf(budget.fy), words: amountParts({ v: budget.fy.total, exact: budget.fy.exact }) };
     case 'use':
-      return { id: page.use.id, kind: 'use', name: page.use.name, cho: choOf(page.use) };
+      return { id: page.use.id, kind: 'use', name: page.use.name, cho: choOf(page.use), words: amountParts(page.use) };
     case 'item':
-      return { id: page.item.id, kind: 'item', name: page.item.name, cho: choOf(page.item) };
+      return { id: page.item.id, kind: 'item', name: page.item.name, cho: choOf(page.item), words: amountParts(page.item) };
     case 'src':
-      return { id: page.source.id, kind: 'src', name: page.source.name, cho: choOf(page.source) };
+      return { id: page.source.id, kind: 'src', name: page.source.name, cho: choOf(page.source), words: amountParts(page.source) };
   }
 }
 

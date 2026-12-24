@@ -46,7 +46,7 @@ describe('締切より前の手順の期限（cutoffs）', () => {
     assert.equal(p.openNow, false);
     assert.doesNotMatch(String(p.status), /受付中/);
     // 文の中の日付は「12月4日（金）」の形（docs/dates.md）
-    assert.equal(p.status, '事業支援計画書（様式4）の発行依頼は12月4日（金）で締め切られました。すでに依頼した人だけが、12月15日（火）までに申請できます。');
+    assert.equal(p.status, '事業支援計画書（様式4）の発行依頼は12月4日（金）で締め切られました。すでに依頼した人だけが、12月15日（火）17時までに申請できます。');
     assert.deepEqual(p.cutoffs, [{ ...CUT, passed: true }]);
     // 「いま受付中」の絞り込みには入れない
     assert.ok(!find('2026-12-05', { source: 'curated', openNow: true }).curated.items.some(x => x.id === 'jizoku-p'));
@@ -59,7 +59,7 @@ describe('締切より前の手順の期限（cutoffs）', () => {
       assert.equal(p.openNow, false);
       assert.doesNotMatch(String(p.status), /受付中/);
       // 年が変われば、年から書く
-      assert.equal(p.status, `締切の${today.startsWith('2026') ? '' : '2026年'}12月15日（火）を過ぎました。次の受付は公式ページで確かめてください。`);
+      assert.equal(p.status, `締切の${today.startsWith('2026') ? '' : '2026年'}12月15日（火）17時を過ぎました。次の受付は公式ページで確かめてください。`);
       assert.equal(p.daysLeft, undefined);
     }
     // 締切の当日：締切はまだでも、期限を過ぎているので「いま受付中」とはしない
@@ -141,5 +141,56 @@ describe('締切より前の手順の期限（cutoffs）', () => {
       assert.ok(ids.includes('jidou'));
       assert.ok(log.lines.some(l => l.includes('とばしました')));
     }
+  });
+});
+
+describe('締切の時刻（「15時まで」）', () => {
+  const DAY = '2026-12-25';
+  const timed = { ...jizoku, deadline: DAY, statusText: '受付中 ・ 2026年12月25日 15時まで' };
+  const at = (hm: string): number => Date.parse(`${DAY}T${hm}:00+09:00`);
+  const ask = (name: string, input: unknown, prog: unknown, now?: number) => {
+    write(progs.map(p => (p.id === 'jizoku-p' ? prog : p)));
+    const t = TOOL_BY_NAME.get(name);
+    assert.ok(t);
+    return t.run(input, { ...ctx(store(dir), DAY), ...(now == null ? {} : { now }) });
+  };
+  const one = (prog: unknown, now?: number) => {
+    const r = ask('find_programs', { source: 'curated' }, prog, now);
+    assert.ok(r.ok);
+    return (r.result as unknown as { curated: { items: Record<string, unknown>[] } }).curated.items.find(p => p.id === 'jizoku-p') as Record<string, unknown>;
+  };
+
+  test('時刻の前は受付中で、過ぎたら、その日のうちから、受付中とも、あと何日とも言わない', () => {
+    const before = one(timed, at('14:59'));
+    assert.deepEqual([before.openNow, before.daysLeft, before.status, before.draftHelp], [true, 0, timed.statusText, true]);
+    const after = one(timed, at('15:00'));
+    assert.deepEqual([after.openNow, after.daysLeft, after.draftHelp], [false, undefined, undefined]);
+    assert.equal(after.status, '締切の12月25日（金）15時を過ぎました。次の受付は公式ページで確かめてください。');
+    assert.equal(after.deadline, DAY);
+  });
+
+  test('過ぎたら「いま受付中」「締切が何日以内」の絞り込みに入れず、申請の準備も開かない', () => {
+    for (const q of [{ source: 'curated', openNow: true }, { source: 'curated', deadlineWithinDays: 3 }]) {
+      const has = (now: number) => {
+        const r = ask('find_programs', q, timed, now);
+        assert.ok(r.ok);
+        return (r.result as unknown as { curated: { items: Record<string, unknown>[] } }).curated.items.some(p => p.id === 'jizoku-p');
+      };
+      assert.deepEqual([has(at('14:59')), has(at('15:00'))], [true, false], JSON.stringify(q));
+    }
+    const screen = (now: number) => {
+      const r = ask('show_on_screen', { kind: 'apply', id: 'jizoku-p' }, timed, now);
+      return r.ok && r.result.ok;
+    };
+    assert.deepEqual([screen(at('14:59')), screen(at('15:00'))], [true, false]);
+  });
+
+  test('時刻の書かれていない締切・時刻を渡さないときは、その日の終わりまで', () => {
+    assert.equal(one({ ...timed, statusText: '受付中 ・ 2026年12月25日まで' }, at('23:59')).openNow, true);
+    assert.equal(one(timed).openNow, true);
+    // 30分・24時
+    assert.equal(one({ ...timed, statusText: '受付中 ・ 2026年12月25日 15時30分まで' }, at('15:29')).openNow, true);
+    assert.equal(one({ ...timed, statusText: '受付中 ・ 2026年12月25日 15時30分まで' }, at('15:30')).openNow, false);
+    assert.equal(one({ ...timed, statusText: '受付中 ・ 2026年12月25日 24時まで' }, at('23:59')).openNow, true);
   });
 });

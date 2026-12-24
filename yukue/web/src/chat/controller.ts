@@ -124,10 +124,7 @@ export function conversation(messages: readonly ChatMessage[]): ChatTurn[] {
  */
 export function withFileState(m: ChatMessage, data: Pick<Model['data'], 'missing' | 'waiting'>): ChatMessage {
   if (!m.files?.length) return m;
-  const failed = (k: OptionalKey): boolean => {
-    const s = fileStatus(data, k);
-    return s.state === 'missing' && s.file.kind !== 'absent';
-  };
+  const failed = (k: OptionalKey): boolean => fileStatus(data, k).state === 'missing';
   const loading = (k: OptionalKey): boolean => fileStatus(data, k).state === 'waiting';
   // 答えが出たときは読めなかったファイルなので、読めない、のほかになっていれば、読み直した（読み直している）
   const files = m.files.map(f => (f.tried || failed(f.key) ? f : { ...f, tried: true }));
@@ -261,7 +258,12 @@ export class ChatController {
 
   ask = async (question: string): Promise<void> => {
     const q = String(question ?? '').trim();
-    if (!q || this.state.busy) return;
+    if (!q) return;
+    // 答えているあいだに、画面の中の「AIに聞く」を押したとき：閉じていれば開いて、いまの答えを見せる（押しても何も起きない、にしない）
+    if (this.state.busy) {
+      if (!this.store.getState().dock) this.store.setDock(true);
+      return;
+    }
     // 長すぎる質問は、削らずに、送らないでそう知らせる（入力は残す）
     const over = this.overLimit(q);
     if (over) {
@@ -275,7 +277,8 @@ export class ChatController {
     const userId = this.nextId++;
     const aiId = this.nextId++;
     this.set({
-      input: '',
+      // 欄に打ったことばを送ったときだけ、欄を空にする（質問の例や、画面の中の「AIに聞く」を押したときは、打ちかけのことばを残す）
+      input: this.state.input.trim() === q ? '' : this.state.input,
       notice: null,
       busy: true,
       messages: [...this.state.messages, { id: userId, role: 'user', text: q }, { id: aiId, role: 'ai', text: '', thinking: true }]
