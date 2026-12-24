@@ -34,19 +34,28 @@ async function walk(v) {
   check(where, 'チャット：質問の例に答える', debt ? answer.includes(`${debt.long || debt.name}は`) && answer.includes('兆円') : answer.length > 20, answer.slice(0, 80));
   const srcHrefs = await page.locator('.dock .msg.ai .ch-src a.srcl').evaluateAll(as => as.map(a => [a.getAttribute('href'), a.getAttribute('target')]));
   check(where, 'チャット：答えに図と出典（公式のページへのリンク、新しいタブ）が付く', (await count('.dock .msg.ai .fig .hb')) >= 2 && srcHrefs.length >= 1 && srcHrefs.every(([h, t]) => h.startsWith('https://') && t === '_blank'), srcHrefs);
-  // 内訳を開く答えは、図の上で内訳を開いたときと同じ：いちばん大きい内訳をえらび、アドレスはその内訳（src/lib/flowNav.ts の breakdownPatch）
-  const debtTop = debt && debt.drill ? debt.drill.items.reduce((a, b) => (b.v > a.v ? b : a)) : null;
-  const debtHash = debtTop ? `#flow/${debtTop.id}` : '#flow/debt';
-  check(where, 'チャット：画面を動かす（アドレスは、内訳の図でえらんだ内訳）', (await page.evaluate(() => location.hash)) === debtHash && (await count('section.view[data-view="flow"]')) === 1, await page.evaluate(() => location.hash));
-  if (debt) check(where, 'チャット：流れ図でその分野の内訳を開く', (await text('.crumb .cur')) === debt.name && (!debtTop || (await text('.sel-bar b')) === debtTop.name), [await text('.crumb .cur'), await text('.sel-bar b')]);
-  // 「戻る」で、もとの画面（ホーム）へ。「進む」で、同じ内訳の図へ
+  // 使いみちの答えは、その使いみちのページを開く（1つの項目に1つのページ：src/lib/flowPage.ts）
+  const debtHash = '#flow/debt';
+  /** 開いているページの、いまいる場所の終わりと、見出しのすぐ下の大きな金額 */
+  const pageOf = async () => ({
+    cur: await text('#v-flow nav[aria-label="いまいる場所"] [aria-current="page"]'),
+    h1: (await text('#v-flow h1')).replace(/\s+/g, ''),
+    big: (await text('#v-flow .mn-big')).replace(/\s+/g, '')
+  });
+  check(where, 'チャット：画面を動かす（アドレスは、答えた使いみち）', (await page.evaluate(() => location.hash)) === debtHash && (await count('section.view[data-view="flow"]')) === 1, await page.evaluate(() => location.hash));
+  if (debt) {
+    const at = await pageOf();
+    const cho = /約?([\d.,]+兆円)/.exec(answer);
+    check(where, 'チャット：その使いみちのページを開く（いまいる場所・見出しが、その名前。大きな金額は、答えの金額と同じ）', at.cur === debt.name && at.h1.includes(debt.name) && !!cho && at.big.includes(cho[1]), { ...at, answer: cho && cho[1] });
+  }
+  // 「戻る」で、もとの画面（ホーム）へ。「進む」で、同じ使いみちのページへ
   await page.goBack();
   await page.waitForSelector('section.view[data-view="home"]', { state: 'attached' });
   check(where, 'チャット：「戻る」で、もとの画面へ', (await page.evaluate(() => location.hash)) === '#home', await page.evaluate(() => location.hash));
   await page.goForward();
   await page.waitForSelector('section.view[data-view="flow"]', { state: 'attached' });
-  check(where, 'チャット：「進む」で、同じ内訳の図へ', (await page.evaluate(() => location.hash)) === debtHash && (!debt || (await text('.crumb .cur')) === debt.name), await page.evaluate(() => location.hash));
-  // 内訳の図で内訳をえらんでいるときの質問の例は、開いている分野について（ホームの例とは変わる）
+  check(where, 'チャット：「進む」で、同じ使いみちのページへ', (await page.evaluate(() => location.hash)) === debtHash && (!debt || (await pageOf()).cur === debt.name), await page.evaluate(() => location.hash));
+  // 使いみちのページの質問の例は、開いている使いみちについて（ホームの例とは変わる）
   {
     const sugg = await page.locator('.dock .sugg button').allInnerTexts();
     const want = debt ? [`${debt.name}は何に使われているの？`, `${debt.name}に関係する最近の動きは？`] : ['いちばん大きい支出は？'];
@@ -88,8 +97,8 @@ async function walkNames(v) {
   let page = await v.open();
   v.onPage(p => (page = p));
   await go('watch');
-  await page.locator('#v-watch .w-start button[id^="wa-"]').first().click();
-  await page.waitForSelector('#v-watch .wm');
+  await page.locator('#w-start .w-cand button[id^="wa-"]').first().click();
+  await page.waitForSelector('#v-watch li.wm');
   await go('updates');
   // チャット（実データ）：種類だけが題と重なる「AIの補助金が決まったら教えて」は、題に「補助金」がある案件を足さず、待ち受けに足す。
   // 名前として似ているかは、種類・ありふれたことばでない字（AI）が題に重なるときだけ数える（chat/watch.ts の nameScorer）。
@@ -231,8 +240,8 @@ async function calls(R) {
     }));
     check(
       where,
-      `AIに聞く：画面の1行の札をキーボードで押すと、札の説明の節へ移り、フォーカスもそこ${size.width < STEP.words ? '（かぶせて開いていた「AIに聞く」は閉じる）' : ''}`,
-      fromDock.hash === '#about/about-rules' && fromDock.inSection && (size.width >= STEP.words || !fromDock.dock),
+      `AIに聞く：画面の1行の札をキーボードで押すと、札の説明の節へ移り、フォーカスもそこ${size.width < STEP.dock ? '（かぶせて開いていた「AIに聞く」は閉じる）' : ''}`,
+      fromDock.hash === '#about/about-rules' && fromDock.inSection && fromDock.dock === size.width >= STEP.dock,
       fromDock
     );
     const dHuman = await dockLine('syn:closed-call');
@@ -247,10 +256,12 @@ async function calls(R) {
     for (const id of ['syn:ai-call', 'syn:closed-call']) {
       await setDock(false);
       await go('watch');
-      await page.waitForSelector(`article[id="wm-${id}"]`);
-      await pressAsk(`article[id="wm-${id}"] button:has-text("その後は")`);
+      // 「その後は？」は、行を開いた中にある
+      await page.waitForSelector(`li[id="wm-${id}"]`);
+      await page.locator(`li[id="wm-${id}"] .k-act button[aria-expanded="false"]`).click();
+      await pressAsk(`li[id="wm-${id}"] button:has-text("その後は")`);
     }
-    await visit('watch/' + encodeURIComponent('syn:ai-call'), 'article[id="wm-syn:ai-call"]');
+    await visit('watch/' + encodeURIComponent('syn:ai-call'), 'li[id="wm-syn:ai-call"]');
     await setDock(true);
     await ask('いま何をウォッチしている？');
     await ask('この件は、その後どうなった？');
@@ -627,7 +638,7 @@ async function panel(R) {
       const s1 = await shape(page);
       check(where, '開くと、すぐ打てる（入力欄にフォーカス）。横にはみ出さない', s1.open && s1.at === 'q' && s1.over <= 0, s1);
       if (kind === 'side')
-        check(where, '横に並べて開く：本文は左に残り、重ならず、触れる。窓の右はしに、上のメニューの下から窓の下まで', s1.r === s1.win && s1.l >= s1.mainR - 1 && s1.w >= 380 && s1.t === s1.hdrB && Math.abs(s1.b - s1.winH) <= 1 && s1.role === null && s1.modal === null && s1.inert.every(x => !x) && s1.lock === '' && !s1.scrim, s1);
+        check(where, '横に並べて開く：本文は左に残り、重ならず、触れる。窓の右はしに、上のメニューの下から窓の下まで', s1.r === s1.win && s1.l >= s1.mainR - 1 && s1.w >= 380 && s1.t === s1.hdrB && Math.abs(s1.b - s1.winH) <= 1 && s1.role === 'complementary' && s1.modal === null && s1.inert.every(x => !x) && s1.lock === '' && !s1.scrim, s1);
       else
         check(
           where,
@@ -673,7 +684,7 @@ async function panel(R) {
     await page.waitForFunction(() => document.getElementById('dock').getAttribute('role') === 'dialog');
     const narrow = await shape(page);
     await page.setViewportSize({ width: 1280, height: 800 });
-    await page.waitForFunction(() => document.getElementById('dock').getAttribute('role') === null);
+    await page.waitForFunction(() => document.getElementById('dock').getAttribute('role') === 'complementary');
     const wide = await shape(page);
     check(where, 'せまくして重ねる形になっても、入力欄にフォーカスが残り、うしろは触れない', narrow.at === 'q' && narrow.inert.every(x => x) && (await page.inputValue('#q')) === '国の借金', narrow);
     check(where, 'ひろげて横に並べる形にもどると、うしろにまた触れ、フォーカスは入力欄のまま', wide.at === 'q' && wide.inert.every(x => !x) && wide.lock === '', wide);
