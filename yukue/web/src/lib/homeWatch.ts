@@ -1,4 +1,4 @@
-/** ホームの「ウォッチ」の池に並べるもの：前回見たときからの変化、近い締切、日の決まっていない節目 */
+/** ホームの「ウォッチ」の池に並べるもの：前回からの変化、近い締切、日の決まっていない節目 */
 import type { ChangeKind, DeadlineTile, WatchSummary } from './watch.ts';
 
 export const POND_CHANGES = 3;
