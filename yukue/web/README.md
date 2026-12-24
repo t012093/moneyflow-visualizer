@@ -91,7 +91,8 @@ src/
     flow2/                 ホームのほかの図の線。fall.ts が補助金の帯（1件が1本で、締切の日に落ちる）、gates.ts と bills.ts が法案の節目（提出・一方の院で可決・
                            成立・公布）、turn.ts が新しい動きの行へ入る線、waves.ts が情報源の波（1つが1本）、curve.ts が曲がり方
     money/                 お金の流れのページ。amounts.ts が金額の3つの見かた（兆円・億円、国民1人あたり、予算1万円のうち）、links.ts が同じ分野の動き・制度・
-                           ウォッチ中の締切のえらび方と数の上限、fan.ts がほかの使いみちの並び、words.ts が数字から作る文
+                           ウォッチ中の締切のえらび方と数の上限、fan.ts がほかの使いみちの並び、words.ts が数字から作る文（線の数は、
+                           図を描く trunk.ts が描いた数から）。公表の金額（exact）が無い項目は、図・見出し・表のどれも、丸めた兆円のまま（「0.30兆円」）
     home.ts, home*.ts      ホームに出すもののえらび方と並べ方：締切と予定（home.ts。すぐ上の補助金の帯に入っているものは出さない）、予算（homeMoney.ts）、
                            補助金の帯（homeGrants.ts）、ウォッチの池（homeWatch.ts）、使える制度（homePrograms.ts）、新しい動き（homeNews.ts）
     format.ts, yen.ts      金額の書き方。format.ts は兆円・億円の予算、yen.ts は円で1件ごとに出る金額（事業・支出先）。

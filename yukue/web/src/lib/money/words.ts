@@ -1,5 +1,6 @@
 /** お金の流れの、数字から作る文。どれも純粋な関数（どの項目・どの年の予算でも、同じ決まりで書く） */
 import { unitText } from '../flow/lines.ts';
+import type { TrunkLayout } from '../flow/trunk.ts';
 import { changeSentence, type Change } from '../flowDetail.ts';
 import { pieces } from '../format.ts';
 
@@ -26,17 +27,29 @@ export { pieces };
 export interface LineCount {
   /** 線1本の金額（億円） */
   unit: number;
-  /** 線の数と、内訳の数 */
+  /** 幹の線の数と、内訳の数 */
   lines?: number;
   parts?: number;
+  /** 幹のとなりに立つ点線の数（内訳の金額が線1本に満たず、幹の線の数に入らなかったもの） */
+  beside?: number;
   /** 線1本に満たない、点線のものがあるか */
   dash: boolean;
 }
 
-/** 図の線の数え方：線1本がいくらか、いくつに分かれるか、点線は何か */
-export function lineWords({ unit, lines = 0, parts = 0, dash }: LineCount): string[] {
-  const u = unitText(unit);
-  return [`線1本が、およそ${u}です。`, ...(parts > 1 && lines > 1 ? [`${lines}本が${pieces(parts)}に分かれます。`] : []), ...(dash ? [`${u}に満たないものは、点線1本です。`] : [])];
+/** 幹の図（lib/flow/trunk.ts）に描いた線の数 */
+export const linesOf = (l: TrunkLayout, parts: number): LineCount => ({
+  unit: l.unit,
+  lines: l.n,
+  parts,
+  beside: l.rows.filter(r => r.n > 0 && !r.inTrunk).length,
+  dash: l.rows.some(r => r.dash && r.n > 0)
+});
+
+/** 図の線の数え方：線1本がいくらか、いくつに分かれるか（描いた線を、ぜんぶ数える）、点線は何か */
+export function lineWords({ unit, lines = 0, parts = 0, beside = 0, dash }: LineCount): string[] {
+  const u = unitText(unit), one = `線1本が、およそ${u}です。`;
+  if (parts > 1 && beside > 0) return [one, `線${lines}本と点線${beside}本が、${pieces(parts)}に分かれます。`, `点線は、${u}に満たないものです。`];
+  return [one, ...(parts > 1 && lines > 1 ? [`${lines}本が${pieces(parts)}に分かれます。`] : []), ...(dash ? [`${u}に満たないものは、点線1本です。`] : [])];
 }
 
 /** 年ごとの図の説明。whole：全体も描くとき（上の青が全体の残り、下の赤がこの項目） */
