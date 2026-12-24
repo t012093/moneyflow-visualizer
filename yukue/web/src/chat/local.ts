@@ -234,6 +234,9 @@ export function localAnswer(question: string, ctx: ChatContext, hits: SiteHits =
     const list = callQ && aud === 'all' ? ansCalls(ctx) : ansPrograms(aud, ctx);
     return handOff(topicWords(q, model.programs), list, hits);
   }
+  // 税率が変わる時期を聞かれたとき（「食料品の消費税はいつから1%になる？」「消費税減税の法律はいつから？」）は、その成立した法律の動きで答える
+  const rateLaw = srcName ? rateLawOf(srcName.id, ctx) : undefined;
+  if (rateLaw && RATE_CHANGE_RE.test(rest) && !/動き|ニュース|税収|いくら/.test(rest)) return ansUpdate(rateLaw, ctx);
   if (/きょう|今日|けさ|今朝|まとめ/.test(rest)) return ansBrief(ctx);
   if (/最近|動き|ニュース|法律|法案|成立|決定/.test(rest)) {
     const list = ansUpdates(theme, /成立|公布|法律/.test(rest), ctx);
@@ -245,7 +248,12 @@ export function localAnswer(question: string, ctx: ChatContext, hits: SiteHits =
   // ただし「国の借金の返済」「国債の利払い」は、財源の国債ではなく、使いみちの国債費
   const debtSpend = /返済|利払|償還/.test(rest) && model.useById.has('debt');
   const src = srcName && !debtSpend && (!useName || srcName.at < useName.at) ? model.srcById.get(srcName.id) : undefined;
-  if (src) return ansRevenue(src, false, ctx, src.id === 'bond' && WHOLE_DEBT_RE.test(q) && !NEW_DEBT_RE.test(q));
+  if (src) {
+    const a = ansRevenue(src, false, ctx, src.id === 'bond' && WHOLE_DEBT_RE.test(q) && !NEW_DEBT_RE.test(q));
+    // 「消費税は何%？」：いまの税率の答えに、成立した法律で変わることを添える
+    if (!rateLaw || src.id !== srcName?.id || !/何[%％パ]|税率/.test(rest)) return a;
+    return { ...a, text: `${a.text}\n関連する動きは${aiMark(aiTitle(rateLaw))}「${rateLaw.title}」${stageNote(rateLaw, ctx)}です。${aiMark(aiWritten(rateLaw))}${rateLaw.qa!.when}`, actions: [openUpdate(rateLaw)] };
+  }
   if (useName) {
     const u = model.useById.get(useName.id);
     const it = useName.item ? u?.drill?.items.find(x => x.id === useName.item) : undefined;
@@ -821,6 +829,17 @@ function ansUpdates(theme: ThemeId | undefined, lawsOnly: boolean, ctx: ChatCont
   };
 }
 
+const openUpdate = (u: UpdateItem): ReplyAction => ({ label: 'この動きを開く', run: { kind: 'update', id: u.id } });
+
+/** 税率がどう変わるか・いつ変わるかを聞くことば */
+const RATE_CHANGE_RE = /下が|下げ|上が|上げ|減税|増税|変わ|[0-9０-９]+[%％]に|税率.*いつ|いつ.*税率/;
+
+/** その税の率を変える、成立した法律の動き（題にその税の名前と「税率」「減税」などがあり、「いつから」が書いてあるもの。いちばん新しいもの） */
+const rateLawOf = (srcId: string, ctx: ChatContext): UpdateItem | undefined => {
+  const s = ctx.model.srcById.get(srcId);
+  return s?.tax ? ctx.model.visibleUpdates.find(u => isPassedLaw(u) && !!u.qa?.when && u.title.includes(s.name) && /税率|減税|増税|[上下]げ/.test(u.title)) : undefined;
+};
+
 /**
  * 「題」で聞かれた動きの説明。公募・意見募集は、きょうの状態を先に言う（締切を過ぎたら、終わったことと、その日。
  * 締切の日付がなければ、状態は言わない。同じ公募の制度に締切より前の手順の期限があれば、その期限まで／過ぎて依頼した人だけ）。
@@ -836,7 +855,7 @@ function ansUpdate(u: UpdateItem, ctx: ChatContext): ChatReply {
   if (s) lines.push(`いまの段階は「${s}」です。`);
   return {
     text: lines.join('\n'),
-    action: { label: 'この動きを開く', run: { kind: 'update', id: u.id } },
+    action: openUpdate(u),
     source: u.links.length ? `出典：${u.links.map(l => l.name).join('、')}` : undefined,
     sources: updateLinks([u])
   };

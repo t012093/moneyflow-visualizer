@@ -146,6 +146,31 @@ describe('かんたん応答（手元の規則で答える）', () => {
     for (const q of ['国債はいくら？', '国債の発行の総額は？', '今年度の国債の合計は？', '国債費の総額は？', '消費税の総額は？']) expect(ask(q).text, q).not.toContain('残高');
   });
 
+  it('税率がいつ・どう変わるかを聞かれたら、成立した法律の動きで答える。いまの税率・税収を聞かれたら、これまでどおり財源の答え', () => {
+    const vat = update({
+      id: 'curated:vat', date: '2026-11-22', type: 'tax', theme: 'whole', title: '飲食料品の消費税率を1%に下げる法律が成立',
+      stage: { steps: ['要望', '与党大綱', '閣議決定', '国会審議', '成立', '施行'], index: 4, label: '成立' },
+      qa: { what: '税率が下がる。', who: '買い物をする人。', when: '2027年4月1日から2年間です。' }
+    });
+    const model = makeModel({ updates: { generatedAt: '2026-11-24T09:00:00.000Z', items: [...updates, vat] }, briefing });
+    const ask = (q: string, m = model): ChatReply => localAnswer(q, { ...setup().ctx(), model: m });
+    for (const q of ['食料品の消費税はいつから1%になる？', '消費税はいつ下がる？', '消費税減税の法律はいつから？', '消費税の引き下げは決まった？']) {
+      expect(ask(q).action?.run, q).toEqual({ kind: 'update', id: 'curated:vat' });
+      expect(ask(q).text, q).toContain('・いつから：2027年4月1日から2年間です。');
+    }
+    const rate = ask('消費税は何%？');
+    expect(rate.text).toContain('消費税は26.7兆円で、');
+    expect(rate.text.split('\n').at(-1)).toBe('関連する動きは「飲食料品の消費税率を1%に下げる法律が成立」（成立）です。2027年4月1日から2年間です。');
+    expect(rate.action?.run).toEqual({ kind: 'flow', id: 'consumption', drill: false });
+    expect(rate.actions).toEqual([{ label: 'この動きを開く', run: { kind: 'update', id: 'curated:vat' } }]);
+    for (const q of ['消費税はいくら？', '消費税が下がると税収はいくら減る？', '所得税はいつ下がる？', '消費税は何に使われる？']) {
+      expect(ask(q).action?.run.kind, q).toBe('flow');
+      expect(ask(q).text, q).not.toContain('関連する動き');
+    }
+    // 成立した法律の動きが無ければ、財源の答え
+    expect(setup().ask('消費税はいつ下がる？').action?.run).toEqual({ kind: 'flow', id: 'consumption', drill: false });
+  });
+
   it('まとめの答えの出典：ちがう動きのリンクが同じ名前なら、何件目のものかを添える', () => {
     const { store } = setup();
     const item = (n: number) => update({ id: `mhlw:${n}`, date: '2026-11-24', importance: 90, title: `発表${n}`, links: [{ name: '厚生労働省', url: `https://example.go.jp/${n}` }] });
