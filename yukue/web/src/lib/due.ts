@@ -6,8 +6,8 @@
  */
 import type { JGrant, Program } from '../types.ts';
 import { dayText, daysBetween } from './dates.ts';
-import { deadlineTime, isTimeUp, statusWord, type Dated } from './find.ts';
-import { NEAR_DAYS } from './watch.ts';
+import { cutNextText, cutPastText, deadlineTime, isTimeUp, statusWord, type Dated } from './find.ts';
+import { endLabel, NEAR_DAYS, type DeadlineTile } from './watch.ts';
 
 /** 行の下の線の右はしが表す日数（残りの日数の線） */
 export const LINE_DAYS = 30;
@@ -78,6 +78,32 @@ export function programDue(p: Dated & Pick<Program, 'statusText' | 'short'>, tod
   if (due) return due;
   const text = p.short?.when ? (p.short.whenText ?? '') : inParens(p.statusText);
   return { word: p.short?.when ?? statusWord(p, today), ...(text ? { rest: text } : {}), soon: false, over: false };
+}
+
+export interface WatchedDue {
+  /** 行のいちばん左：残りの日数か、ことば（「きょう」「依頼済みの人だけ」）か、100日より先の日付 */
+  n?: number;
+  word: string;
+  /** もうすぐ（朱）。いまから申請できないものは、知らせない */
+  soon: boolean;
+  /** 締切より前に済ませる手順のこと（過ぎた期限、まだの期限の順）。1つが1つの文 */
+  steps: string[];
+  /** 締切（「2027年1月7日（木）17時まで」。まだの手順の期限があれば「申請は…まで」） */
+  until: string;
+}
+
+/**
+ * ウォッチ中の締切（lib/watch.ts の deadlineTiles）の行に出すことば。ホームの池（components/home/WatchPond.tsx）と、
+ * お金の流れの池（components/money/Watched.tsx）が、同じことを言う。手順の期限を過ぎたら、残りの日数は言わず「依頼済みの人だけ」。
+ * 手順の期限がまだなら、数はその期限までで、期限と締切の両方を言う（文の中で言うときは、lib/watch.ts の deadlinePhrase）
+ */
+export function watchedDue(d: Pick<DeadlineTile, 'date' | 'left' | 'end' | 'time' | 'step' | 'stepPast'>, today: string): WatchedDue {
+  // 締切の時刻を過ぎたもの（left が負）は、その日のうちから「締切を過ぎました」
+  const v = dueView(d.date, today, '', d.left < 0);
+  const steps = [...(d.stepPast ? [`${cutPastText(d.stepPast, today)}。`] : []), ...(d.step ? [`${cutNextText(d.step, today)}。`] : [])];
+  const until = `${d.step ? '申請は' : ''}${endLabel(d, today)}まで`;
+  if (d.stepPast) return { word: '依頼済みの人だけ', soon: false, steps, until };
+  return { ...(v?.n === undefined ? {} : { n: v.n }), word: v?.word ?? v?.day ?? '', soon: d.left >= 0 && d.left <= NEAR_DAYS, steps, until };
 }
 
 /** Jグランツの補助金のいつまで（締切の時刻は、データに無い） */

@@ -3,7 +3,7 @@
  * 10年、3つの数（1万円のうち・1人あたり・前年度から）を作る。金額は、公表の正確な金額があればそれから（lib/format.ts）
  */
 import type { BudgetFile } from '../types.ts';
-import { amountParts, amountText, choOf, makeFormatters, totalOf, type AmountParts } from './format.ts';
+import { amountParts, amountText, choOf, makeFormatters, pieces, totalOf, type AmountParts } from './format.ts';
 import { changeOf, changeText, trendOf, type ChangeText } from './flowDetail.ts';
 import type { AmountOf, FlowItem } from './flow/lines.ts';
 import { fyLabel } from './dates.ts';
@@ -116,4 +116,4 @@ export function detailOf(budget: BudgetFile, id: string | null): UseDetail | nul
 
 /** 内訳の見出し：「社会保障の39.1兆円は、7つに分かれます。」 */
 export const splitHeading = (d: Pick<UseDetail, 'name' | 'amount' | 'parts'>): string =>
-  d.parts.length > 1 ? `${d.name}の${d.amount}は、${d.parts.length}つに分かれます。` : `${d.name}は、${d.amount}です。`;
+  d.parts.length > 1 ? `${d.name}の${d.amount}は、${pieces(d.parts.length)}に分かれます。` : `${d.name}は、${d.amount}です。`;

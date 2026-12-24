@@ -6,7 +6,7 @@ import { originOf, pageItem, type FlowPage } from '../../lib/flowPage.ts';
 import { choOf, sharePct } from '../../lib/format.ts';
 import { amountIn, flowItem } from '../../lib/money/amounts.ts';
 import { COLUMN_MAX } from '../../lib/money/links.ts';
-import type { LineCount } from '../../lib/money/words.ts';
+import { linesOf, type LineCount } from '../../lib/money/words.ts';
 import type { FlowItem } from '../../lib/flow/lines.ts';
 import { useApp, useUi } from '../../state/context.ts';
 import type { FlowUse } from '../../types.ts';
@@ -30,8 +30,7 @@ const NONE: readonly FlowItem[] = [];
 function useParts(use: FlowUse): { parts: readonly FlowItem[]; total: number; lines: LineCount } {
   return useMemo(() => {
     const parts = (use.drill?.items ?? []).map(flowItem), total = choOf(use) * 1e4;
-    const l = trunk(parts, { wide: true, total });
-    return { parts, total, lines: { unit: l.unit, lines: l.n, parts: parts.length, dash: l.rows.some(r => r.dash && r.n > 0) } };
+    return { parts, total, lines: linesOf(trunk(parts, { wide: true, total }), parts.length) };
   }, [use]);
 }
 

@@ -281,11 +281,12 @@ export interface TrendPoint {
 
 /**
  * 推移の年度と金額の書き方。図にポインターを合わせたときの数字・図の名前（読み上げ）・図の下の表は、どれもこれで書く
- * （同じ数字が、出るところで食いちがわないように）。金額は小数第1位まで（データの推移は 0.1兆円 の単位）
+ * （同じ数字が、出るところで食いちがわないように）。金額は小数第1位まで（データの推移は 0.1兆円 の単位）。
+ * 数が年度の数と合わない推移は、図（components/flow/Years.tsx）と同じく、いちばん新しい年度からそろえる
  */
 export function trendPoints(values: readonly number[], years: readonly number[], unit: string): TrendPoint[] {
   return values.map((v, i) => {
-    const y = years[i];
+    const y = years[years.length - values.length + i];
     return { year: y != null ? fyLabel(y) : '', full: y != null ? fyFull(y) : '', value: n1(v) + unit };
   });
 }

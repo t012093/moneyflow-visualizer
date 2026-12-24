@@ -76,6 +76,16 @@ describe('homeAgenda', () => {
     expect(rows[0]?.when).toBe('12月下旬');
   });
 
+  it('日付が目安の予定は、その時期が終わるまで、先の日付の前に置く（並べ替えのための日を過ぎても、過ぎたことにしない）', () => {
+    const calendar = [cal('2026-12-25', '政府案', { when: '12月下旬' }), cal('2026-12-25', '決まった日の会議', { when: '12.25 金' }), cal('2026-12-30', '年末の締切')];
+    const on = (day: string): string[] => homeAgenda(base({ calendar }), day).rows.map(r => r.title);
+    expect(on('2026-12-25')).toEqual(['政府案', '決まった日の会議', '年末の締切']);
+    for (const day of ['2026-12-26', '2026-12-30']) expect(on(day), day).toEqual(['政府案', '年末の締切']);
+    expect(homeAgenda(base({ calendar }), '2026-12-28').rows[0]).toMatchObject({ when: '12月下旬', days: null });
+    expect(on('2026-12-31')).toEqual(['政府案']);
+    expect(on('2027-01-01')).toEqual([]);
+  });
+
   it('制度の締切（受付中だけ）を入れ、金額と対象を引くための制度の id と、「締切をウォッチ」のキーを渡す', () => {
     const programs = [
       program({ id: 'p-open', name: '開いている制度', status: 'open', deadline: '2026-12-25', by: '中小企業庁' }),

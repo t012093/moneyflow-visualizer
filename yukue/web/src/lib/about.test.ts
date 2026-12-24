@@ -124,6 +124,7 @@ describe('情報源の記録', () => {
     expect(sourceState({ ok: false, failures: 3 }, true)).toBe('failing');
     expect(sourceState({ ok: true, refresh: 'manual' }, true)).toBe('manual');
     expect(routineNote(1)).toBe('1つは、定例の発表しか届いていません');
+    expect(routineNote(10)).toBe('10個は、定例の発表しか届いていません');
     expect(routineNote(0)).toBeNull();
   });
 

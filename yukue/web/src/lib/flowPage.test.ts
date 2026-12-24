@@ -12,7 +12,7 @@ describe('お金の流れの、どのページか', () => {
   it('項目が無い・一般会計（pool）は、全体', () => {
     expect(flowPageOf(budget, '')).toEqual({ kind: 'whole' });
     expect(flowPageOf(budget, 'pool')).toEqual({ kind: 'whole' });
-    expect(pageItem(budget, { kind: 'whole' })).toEqual({ id: 'pool', kind: 'pool', name: '一般会計', cho: 122.31 });
+    expect(pageItem(budget, { kind: 'whole' })).toEqual({ id: 'pool', kind: 'pool', name: '一般会計', cho: 122.31, words: { num: '122.3', unit: '兆円' } });
   });
 
   it('使いみち・内訳・財源。内訳は、親の使いみちも', () => {

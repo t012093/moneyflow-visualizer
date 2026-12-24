@@ -254,6 +254,25 @@ async function run() {
         check(w, `どのリンクとボタンも、真ん中を押すとそれに当たる：${what}`, p.n > 0 && p.miss.length === 0, p.miss);
       };
 
+      /* どの項目のページも、見出しの名前（折れないまとまりのいちばん長いもの）が、スマホの画面の中におさまる */
+      if (width <= 430 && scheme === SCHEMES[0]) {
+        const over = [];
+        for (const w of width === WIDTHS[0] ? [width, 360, 430] : [width]) {
+          await page.setViewportSize({ width: w, height: heightOf(w) });
+          for (const { x } of F.items) {
+            await arrive(page, ...at(x));
+            const right = await page.evaluate(() => {
+              const r = document.createRange();
+              r.selectNodeContents(document.querySelector('#v-flow .mn-head h1'));
+              return Math.max(...[...r.getClientRects()].map(b => b.right)) - innerWidth;
+            });
+            if (right > -4) over.push({ w, id: x.id, right });
+          }
+        }
+        await page.setViewportSize({ width, height: heightOf(width) });
+        check(where, `どの項目のページ（${F.items.length}）でも、名前がスマホの画面の幅におさまる`, F.items.length > 0 && over.length === 0, over);
+      }
+
       /* 全体 */
       await arrive(page, ...WHOLE);
       await fits(where, '国の予算の全体');
@@ -324,9 +343,10 @@ async function run() {
             const cite = document.querySelector('#fl-years .mn-cite');
             const fold = document.querySelector('#fl-years .k-fold-t');
             const after = (a, b) => !!(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
-            return { px: Math.min(...nums.map(e => parseFloat(getComputedStyle(e).fontSize))), order: after(art, cite) && after(cite, fold), links: cite.querySelectorAll('a[href^="https://"]').length, names: [...document.querySelectorAll('#fl-years .fl-yn')].filter(e => e.getClientRects().length).map(e => e.textContent) };
+            return { px: Math.min(...nums.map(e => parseFloat(getComputedStyle(e).fontSize))), order: after(art, cite) && after(cite, fold), links: cite.querySelectorAll('a[href^="https://"]').length, cols: [...document.querySelectorAll('#fl-years .fl-years ol > li')].map(li => ({ name: li.querySelector('.fl-yn')?.textContent ?? null, n: !!li.querySelector('.fl-yv.n') })) };
           });
-          check(w2, '年ごとの図：数字は 14px 以上。はじめとおわりの年度の名前がある', y.px >= 14 && y.names[0] === F.fyShort(0) && y.names[y.names.length - 1] === F.fyShort(fy.years.length - 1), y);
+          const seen = y.cols.flatMap((c, i) => (c.n ? [i] : []));
+          check(w2, '年ごとの図：数字は 14px 以上。書いてあるはじめの数字と、おわりの数字に、その年度の名前がある（数字の無い年に、名前だけを書かない）', y.px >= 14 && y.cols.every((c, i) => c.name === null || (c.n && c.name === F.fyShort(i))) && y.cols[seen[0]].name !== null && y.cols[y.cols.length - 1].name !== null, y);
           check(w2, '年ごとの図：図のあとに、出典の行と、たたんだ表', y.order && y.links > 0, y);
         }
         const list = `#fl-pj-${x.id}`;

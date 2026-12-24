@@ -9,6 +9,8 @@ export interface FlowItem {
   name: string;
   /** 金額（億円） */
   oku: number;
+  /** 兆円・億円での金額のことば（lib/format.ts の amountParts）。無ければ、oku から */
+  words?: AmountParts;
 }
 
 /** 点（図の座標） */

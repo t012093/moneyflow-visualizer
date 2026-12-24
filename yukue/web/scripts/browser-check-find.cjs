@@ -629,7 +629,7 @@ async function run() {
       check(where, 'マイページ：事業者の項目（事業の形・業種・従業員の数・年数・取り組みたいこと）', ['pf-bform', 'pf-industry', 'pf-staff', 'pf-years', 'pf-aims'].every(id => bizIds.includes(id)) && !bizIds.includes('pf-kids'), bizIds);
       await setField(page, 'staff', '');
       await go(page, 'find');
-      const asks = await page.locator('#fd-asks .k-row').evaluateAll(ls => ls.map(l => ({ field: l.querySelector('h3').id.replace('fd-ask-', ''), n: (l.querySelector('.k-sub').textContent.match(/^(\d+)つの制度に関係します/) || [])[1], said: l.querySelector('button').textContent })));
+      const asks = await page.locator('#fd-asks .k-row').evaluateAll(ls => ls.map(l => ({ field: l.querySelector('h3').id.replace('fd-ask-', ''), n: (l.querySelector('.k-sub').textContent.match(/^(\d+)[つ個]の制度に関係します/) || [])[1], said: l.querySelector('button').textContent })));
       const pf = (await stored(page)).profile;
       const empty = f => (Array.isArray(pf[f]) ? pf[f].length === 0 : !pf[f]);
       check(where, '設定を足すと、分かること：まだの項目だけを、関係する制度の数といっしょに', asks.some(a => a.field === 'staff') && asks.every(a => FIELDS.biz.includes(a.field) && empty(a.field) && Number(a.n) > 0 && a.said.startsWith('設定で答える：')), { asks, pf });

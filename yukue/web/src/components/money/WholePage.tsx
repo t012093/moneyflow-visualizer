@@ -3,8 +3,8 @@ import { useMemo } from 'react';
 import { changeOf, changeText, sentences, splitLead } from '../../lib/flowDetail.ts';
 import { originOf } from '../../lib/flowPage.ts';
 import { POOL_ID } from '../../lib/flowModel.ts';
-import { okuParts, totalOf } from '../../lib/format.ts';
-import type { AmountOf, FlowItem } from '../../lib/flow/lines.ts';
+import { totalOf } from '../../lib/format.ts';
+import type { FlowItem } from '../../lib/flow/lines.ts';
 import { lineUnit } from '../../lib/flow/lines.ts';
 import { amountIn, flowItem } from '../../lib/money/amounts.ts';
 import { fmtShare } from '../../lib/yen.ts';
@@ -28,7 +28,7 @@ export function WholePage() {
   const total = totalOf(fy);
   const sources = useMemo(() => budget.src.map(flowItem), [budget.src]);
   const uses = useMemo(() => budget.use.map(u => flowItem({ ...u, short: u.name })), [budget.use]);
-  const amount: AmountOf = useMemo(() => (unit === 'cho' ? i => okuParts(i.oku) : amountIn(fmt, unit)), [fmt, unit]);
+  const amount = useMemo(() => amountIn(fmt, unit), [fmt, unit]);
   const change = changeOf(budget, { id: POOL_ID, kind: 'pool' }), all = change && changeText(change);
   const dash = [...sources, ...uses].some(i => i.oku > 0 && i.oku < lineUnit(total * 1e4));
   /** 名前の下の1行：前年度からの増減（金額だけ）。割合は、読み上げで言う */

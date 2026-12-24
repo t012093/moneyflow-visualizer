@@ -7,6 +7,7 @@ import type { ReactNode } from 'react';
 import { AUD, GROUPS, type AudId } from '../content.ts';
 import { shortName } from '../lib/due.ts';
 import { ALL_GROUPS, askFields, groupAll, type AllGroupId, type GroupId, type ProgramGroups } from '../lib/find.ts';
+import { pieces } from '../lib/format.ts';
 import type { Match, ProgramMatch } from '../lib/match.ts';
 import type { ProfileField } from '../lib/profile.ts';
 import { useApp, useUi } from '../state/context.ts';
@@ -103,7 +104,7 @@ function Asks({ matches, onSetting }: { matches: readonly ProgramMatch[]; onSett
             key={a.field}
             name={a.label}
             nameId={`fd-ask-${a.field}`}
-            sub={`${a.programs.length}つの制度に関係します（${someOf(a.programs.map(short))}）。`}
+            sub={`${pieces(a.programs.length)}の制度に関係します（${someOf(a.programs.map(short))}）。`}
             wide
             act={
               <button className="btn btn-ghost" type="button" onClick={() => onSetting(a.field)}>

@@ -48,6 +48,10 @@
 /* 数と出典のあいだは空き1つ（出典が次の行に折れたとき、行のはじめに字下げを残さない） */
 .hm-facts dd{word-spacing:5px}
 .hm-facts .srcl{padding:0;font-size:15px;font-weight:500;word-spacing:0}
+/* 細い画面で、内訳のデータが無い使いみちを押したとき：行の下に、見出しと3つの数を縦に */
+.hm-solo{margin-top:4px;font-size:20px;line-height:1.5}
+.fl-pend .hm-facts{display:block;margin:10px 0 8px}
+.fl-pend .hm-facts div+div{margin-top:10px}
 
 /* ---------- 10年と、事業・支出先 ---------- */
 .hm-ten{padding-top:60px}
@@ -106,6 +110,7 @@
 .hm-pr h3 button{display:block;font:inherit;text-align:start;text-decoration:underline;text-decoration-thickness:1.5px;text-decoration-color:var(--deep-line);text-underline-offset:.28em}
 .hm-cl{padding-bottom:.18em} /* 2行で切るときに、下線まで切らない */
 .hm-pr h3 :is(a,button):hover{text-decoration-thickness:3px}
+.hm-pr:not(.is-go) h3+p{display:block;overflow:visible} /* いつまでかは、行数で切らない */
 .hm-pr h3+p{margin-top:2px;color:var(--on-deep-2);font-size:16px;line-height:1.6}
 .hm-pm{display:inline-block;margin-left:1em}
 .hm-pond .up-ai{border-color:var(--deep-line);color:var(--on-deep-2)}
@@ -258,14 +263,14 @@
   .hm-pr{grid-template-columns:auto minmax(0,1fr) auto;column-gap:12px;align-items:center;min-height:0;padding:10px 0 12px}
   .hm-pr>div{display:contents}
   .hm-pr h3{grid-column:1/-1;grid-row:1}
-  .hm-pr h3+p{grid-row:2;align-self:center}
-  .hm-pr:not(.is-go) h3+p{display:block} /* いつまでかは、切らない */
+  /* 日付と時刻（「2027年1月7日（木）17時まで」）は、数と「外す」の間には入らないので、その下に、行の幅いっぱいで */
+  .hm-pr:not(.is-go) h3+p{grid-column:1/-1;grid-row:3}
   .hm-pr h3+p .nb{white-space:normal}
   .hm-pm{display:none}
   .hm-pr h3{font-size:17px}
   .hm-pd .n{font-size:42px}
   .hm-pd,.hm-pd.is-day{grid-row:2;font-size:17px}
-  .hm-drop{grid-row:2}
+  .hm-drop{grid-area:2/3}
   /* 変わったこと・次の節目の行は、日付 → 題 → 何のことか、の順に縦に */
   .hm-pr.is-go{display:block}
   .hm-pr.is-go>div{display:block}
@@ -277,6 +282,8 @@
   .hm-src h2{font-size:24px;line-height:34px}
   .hm-src h3{margin:0;font-size:16px;line-height:26px}
 }
+/* 年のついた日付（「2026年12月17日（木）4:30」）が、いちばん狭い画面の、図の右の欄に入るように */
+@container main (max-width:339.98px){.hm-got{font-size:14px}}
 @media (forced-colors:active){
   .hm-pgs path{stroke:CanvasText}
   .hm-tabs button[aria-pressed="true"]{text-decoration:underline;text-decoration-thickness:3px}

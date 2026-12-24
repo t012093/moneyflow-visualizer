@@ -1,6 +1,6 @@
 import { useMemo } from 'react';
 import type { CSSProperties, ReactNode } from 'react';
-import { okuParts } from '../../lib/format.ts';
+import { ownAmount } from '../../lib/money/amounts.ts';
 import { shortAmount } from '../../lib/flow/lines.ts';
 import type { AmountOf, AmountParts, FlowItem } from '../../lib/flow/lines.ts';
 import { ASIDE, oval, POOL, RINGS, riverOf, stepOf, W } from '../../lib/flow/river.ts';
@@ -27,7 +27,7 @@ export interface RiverProps {
   idOf?: (id: string) => string;
   /** 使いみちの行き先（リンクになる。onPick があるときは使わない） */
   hrefOf?: (id: string) => string;
-  /** 金額の書き方。無ければ「39.1」「兆円」「3,778」「億円」 */
+  /** 金額の書き方。無ければ、項目の金額のことば（「39.1」「兆円」、「3,778」「億円」） */
   amount?: AmountOf;
   /** 使いみちの金額の下の1行（前の年度からの増減など） */
   note?: (item: FlowItem) => ReactNode;
@@ -45,13 +45,13 @@ export interface RiverProps {
   partsTitle?: string;
   /** 内訳の行き先（無ければ、ただの文字） */
   partHref?: (id: string) => string | undefined;
-  /** 内訳の終わりに置くもの（「社会保障をくわしく見る」のリンクなど。細い画面だけ） */
+  /** 内訳の終わりに置くもの（「社会保障をくわしく見る」のリンクなど。細い画面だけ）。内訳が無くても、えらんだ使いみちの下に出す */
   partsEnd?: ReactNode;
 }
 
 const pc = (v: number): string => `${Math.round((v / W) * 1e4) / 100}%`;
 const narrowStep = (w: number): number => Math.max(300, Math.floor(w / 30) * 30);
-export const defaultAmount: AmountOf = i => okuParts(i.oku);
+export const defaultAmount: AmountOf = ownAmount;
 /** 池の中の合計（金額の見かたは、ほかの金額と同じ） */
 const totalItem = ({ total, uses }: RiverProps): FlowItem => ({ id: 'total', name: '', oku: total ?? uses.reduce((s, u) => s + u.oku, 0) });
 
@@ -221,6 +221,7 @@ function Narrow(props: RiverProps & { amount: AmountOf; l: NarrowLayout }) {
             return (
               <li key={d.item.id} style={pad}>
                 <BranchRow id={d.item.id} vb={WN} h={d.h} bend={d.bend} on={on} className={cls}>{use}</BranchRow>
+                {on && partsEnd && <div className="fl-pend">{partsEnd}</div>}
               </li>
             );
           const part = (b: (typeof split)[number]) => {

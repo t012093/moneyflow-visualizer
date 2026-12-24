@@ -192,7 +192,7 @@ async function walk(v) {
     await pressUnit(page, unit);
     const got = await everyAmount(unit);
     check(where, `金額の見かた：「${word}」で、図の財源・使いみち・真ん中の合計と、表の金額が、どれも変わる`, got.river && got.table && strip(await text(`#v-flow .mn-units [data-v="${unit}"]`)) === word, got);
-    check(where, `金額の見かた：「${word}」の数え方の説明${unit === 'cho' ? 'は出さない' : 'が、図のそばに出る'}`, unit === 'cho' ? !/総人口|割った|1万円のうち/.test(await text('#v-flow .mn-cap')) : (await text('#v-flow .mn-cap')).includes(unit === 'pc' ? '1人あたり' : '1万円'), await text('#v-flow .mn-cap'));
+    check(where, `金額の見かた：「${word}」の数え方の説明（兆円は、数字だけの出どころの単位）が、図のそばに出る`, unit === 'cho' ? (await text('#v-flow .mn-cap')).includes('単位は兆円です。') && !/総人口|割った|1万円のうち/.test(await text('#v-flow .mn-cap')) : (await text('#v-flow .mn-cap')).includes(unit === 'pc' ? '1人あたり' : '1万円'), await text('#v-flow .mn-cap'));
     // 真ん中の合計は、池の中におさまり、となりの文字に重ならない
     const total = await page.evaluate(() => {
       const box = el => el.getBoundingClientRect();
@@ -341,9 +341,14 @@ async function everyItem(R) {
         const solid = trunk.reduce((s, r) => s + r.lines, 0);
         const dots = trunk.some(r => r.dashed);
         const n = parts.length < 10 ? `${parts.length}つ` : `${parts.length}個`;
-        // 点線のものがあるときの本数は、実線の数か、束の中の点線を足した数（全体を四捨五入した数）
-        const say = [solid, Math.round(F.okuOf(u) / size)].map(k => `線1本が、およそ${F.unitWord(size)}です。${parts.length > 1 && k > 1 ? `${k}本が${n}に分かれます。` : ''}${dots ? `${F.unitWord(size)}に満たないものは、点線1本です。` : ''}`);
-        if (!say.some(s => h.cap.startsWith(s))) put('words', id, h.cap);
+        // 幹の線の数は、全体を四捨五入した数。描いてあるのがそれより多ければ、残りは幹のとなりに立つ点線で、その数も言う
+        const k = Math.round(F.okuOf(u) / size);
+        const beside = solid + trunk.reduce((s, r) => s + r.dashed, 0) - k;
+        const one = `線1本が、およそ${F.unitWord(size)}です。`;
+        const say = parts.length > 1 && beside > 0
+          ? `${one}線${k}本と点線${beside}本が、${n}に分かれます。点線は、${F.unitWord(size)}に満たないものです。`
+          : `${one}${parts.length > 1 && k > 1 ? `${k}本が${n}に分かれます。` : ''}${dots ? `${F.unitWord(size)}に満たないものは、点線1本です。` : ''}`;
+        if (!h.cap.startsWith(say)) put('words', id, { cap: h.cap, say });
         if (kind === 'use') {
           // 内訳の金額を足すと、使いみちの金額（四捨五入の分だけちがってよい：1つの内訳につき、ファイルの桁の半分まで）
           const sum = parts.reduce((s, p2) => s + F.okuOf(p2), 0);
