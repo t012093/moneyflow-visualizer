@@ -126,7 +126,7 @@ export function StandRow({ cv, grants, undo, focusLater }: { cv: CondView; grant
             {hits.length > 1 && <span className="nb">{`　ほか${hits.length - 1}件`}</span>}
           </>
         ) : grants ? (
-          `読み込めたデータには、合うものはありません。${GRANTS_UNSURE[grants]}`
+          `読み込めたデータには、合うものはありません。${GRANTS_UNSURE[grants].replace(/[^…]$/, '$&。')}`
         ) : (
           checked && `最後に確かめた：${checked}`
         )

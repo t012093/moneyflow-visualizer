@@ -3,15 +3,14 @@
  * ボタンは、確かめた制度なら申請の準備（ProgramAct。どの画面でも同じ）、ほかは公式のページ。規則は lib/watch.ts の deadlineTiles、ことばは lib/watchRow.ts
  */
 import { useMemo } from 'react';
-import { eventDateLabel } from '../../lib/dates.ts';
 import { AI_MARK_TEXT } from '../../lib/aiMark.ts';
-import { endLabel, NEAR_DAYS, type DeadlineTile } from '../../lib/watch.ts';
+import { endLabel, type DeadlineTile } from '../../lib/watch.ts';
 import { progAct } from '../../lib/prep.ts';
 import { isHttps } from '../../lib/updates.ts';
 import { orderTiles, tileDue, tileText } from '../../lib/watchRow.ts';
 import { useApp, useUi } from '../../state/context.ts';
 import { NewTab } from '../Bits.tsx';
-import { CutPast } from '../CutLine.tsx';
+import { CutChip, CutPast } from '../CutLine.tsx';
 import { Ext } from '../Icons.tsx';
 import { dueRow, Ja, P, Row, Rows, Section, When } from '../Kit.tsx';
 import { ProgramAct } from '../ProgramAct.tsx';
@@ -19,25 +18,6 @@ import type { Undo } from '../Undo.tsx';
 import { AiTag } from '../UpdateBits.tsx';
 import { DropButton, goneOf, GoneRow, openCandidate } from './bits.tsx';
 import type { WatchPart } from './types.ts';
-
-/** 締切より前に済ませる手順と、その期限（左の数は、この期限まで）。つづけて、締切の日 */
-function StepLine({ d, today }: { d: DeadlineTile; today: string }) {
-  if (!d.step) return null;
-  return (
-    <>
-      <p className={d.step.left <= NEAR_DAYS ? 'fd-cut near' : 'fd-cut'}>
-        {`${d.step.what} `}
-        <span className="nb">
-          <b>{eventDateLabel(d.step.date, today)}</b>まで
-        </span>
-      </p>
-      <p className="k-sub">
-        {'締切 '}
-        <span className="nb">{endLabel(d, today)}</span>
-      </p>
-    </>
-  );
-}
 
 function OfficialButton({ url, name, of }: { url: string; name: string; of: string }) {
   return (
@@ -56,6 +36,8 @@ function DeadlineRow({ d, undo }: { d: DeadlineTile; undo: Undo }) {
   const { today } = st;
   const c = d.c;
   const p = c?.prog ?? null;
+  // 手順の期限は、この行の締切で読む
+  const facts = p && { ...p, deadline: d.end };
   const t = tileText(d, c?.src === 'update' ? model.upById.get(c.id)?.ministry : undefined);
   const due = tileDue(d, today);
   // 人が整えた制度があれば、その行（手順の期限の説明がある）を開く。
@@ -93,8 +75,16 @@ function DeadlineRow({ d, undo }: { d: DeadlineTile; undo: Undo }) {
       mid={
         <div className="w-mid">
           {/* 過ぎた手順の期限を先に、まだの手順の期限はそのあとに（制度の受付の文、チャットのことばと同じ順） */}
-          {d.stepPast && p && <CutPast p={{ status: p.status, deadline: d.end, cutoffs: p.cutoffs }} today={today} />}
-          <StepLine d={d} today={today} />
+          {d.stepPast && facts && <CutPast p={facts} today={today} />}
+          {d.step && facts && (
+            <>
+              <CutChip p={facts} today={today} />
+              <p className="k-sub">
+                {'締切 '}
+                <span className="nb">{endLabel(d, today)}</span>
+              </p>
+            </>
+          )}
           {small && (
             <a className="srcl" href={small.url} target="_blank" rel="noopener" aria-describedby={nameId}>
               公式のページ

@@ -44,12 +44,13 @@ function Why({ notes, saidBelow }: { notes: OptionalKey[]; saidBelow: OptionalKe
 }
 
 function Support({ sum, state, unsure, notes, saidBelow }: Pick<Props, 'sum' | 'state' | 'unsure' | 'notes' | 'saidBelow'>) {
-  const day = dayText(sum.seenDay, useUi().today);
+  const { today } = useUi();
+  const day = dayText(sum.seenDay, today);
   if (state === 'empty')
     return <P className="k-sup">追いかけたい案件、待っている補助金や制度、申し込みの締切をここに置くと、次に開いたとき、前回から動いたことを上にまとめて出します。</P>;
   const seen = (
     <P className="k-sup is-s">
-      前回は、<span className="nb">{day}に</span>見ました。
+      前回は、<span className="nb">{sum.seenDay === today ? 'きょう' : `${day}に`}</span>見ました。
     </P>
   );
   return (
