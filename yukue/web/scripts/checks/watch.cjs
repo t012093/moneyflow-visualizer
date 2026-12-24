@@ -147,6 +147,14 @@ const askPlaces = page =>
     return out;
   });
 
+/** ことばだけ：読み上げだけの文（.sr）と札「AI要約」、空白を除いた文字（evaluateAll に渡す） */
+const readPlain = els =>
+  els.map(a => {
+    const c = a.cloneNode(true);
+    for (const x of c.querySelectorAll('.up-ai, .sr')) x.remove();
+    return c.textContent.replace(/\s+/g, '');
+  });
+
 const sameSet = (a, b) => a.length === b.length && [...a].sort().join('\n') === [...b].sort().join('\n');
 
 /**
@@ -368,8 +376,10 @@ async function walk(v) {
   const notify = await text('#w-follow .w-notify');
   check(where, 'お知らせは、サイトを開いたときだけ（メール・アプリは無いと言う）', notify.includes('このサイトを開いたときに出します') && notify.includes('メールやアプリへのお知らせはありません') && (await count('#w-follow button:disabled')) === 0, notify);
   await go('home');
-  const followTitles = (await page.locator('.home-follow .rows .row .row-t').allInnerTexts()).map(t => t.trim());
-  const followWant = ['social', 'industry'].flatMap(t => pickByTheme(data.updates.items, t, 1, today)).map(u => u.title.trim());
+  await page.waitForSelector('.home-follow li');
+  // 題は、札「AI要約」と読み上げだけの文を除いて読む
+  const followTitles = await page.locator('.home-follow li .hm-cl').evaluateAll(readPlain);
+  const followWant = ['social', 'industry'].flatMap(t => pickByTheme(data.updates.items, t, 1, today)).map(u => u.title.replace(/\s+/g, ''));
   check(where, 'ホーム：追っている分野の、直近14日で重要度の高い動き', JSON.stringify(followTitles) === JSON.stringify(followWant), { followTitles, followWant });
 
   // 6. 前回見たのを60日前にして読み込み直す → 変化の数が、ウォッチ・ナビ・ホームでそろう
@@ -397,9 +407,19 @@ async function walk(v) {
   if (mfile && mfile.events.some(e => e.date > seenDay)) check(where, 'ウォッチ：前回からの出来事に「新」の印', (await page.locator(`${card} .w-new:visible`).count()) >= 1, undefined);
   await noOverflow('watch（変化あり）');
   await shot('watch-changes');
+  const movedTexts = await page.locator('#w-moved .w-mv h3 .k-go').evaluateAll(readPlain);
   await go('home');
-  const homeSmall = await page.locator('.home-low section').nth(0).locator('.home-sh-n').innerText();
-  check(where, 'ホーム：ウォッチ中の動きの数も同じ', homeSmall === `前回見たときからの変化 ・ ${n}件` && (await page.locator('#homeWatchRows .row').count()) === Math.min(3, n), homeSmall);
+  const homeSmall = (await page.locator('#homeWatchH').innerText()).replace(/\s+/g, '');
+  const pond = await page.locator('#homeWatchRows .hm-pr.is-go').evaluateAll(rs => rs.filter(r => r.querySelector('.hm-pd').textContent !== 'これから').map(r => ({ text: r.querySelector('h3').textContent.replace(/\s+/g, ''), near: false })));
+  // 近い締切の知らせは、すぐ下の締切の行（.hm-pr。押すところが無い）が言うので、変化の行にはしない
+  const dueRows = await page.locator('#homeWatchRows .hm-pr:not(.is-go)').count();
+  const at = pond.map(p => movedTexts.indexOf(p.text));
+  check(
+    where,
+    'ホーム：ウォッチ中の動きの数も同じ',
+    homeSmall === `ウォッチ中の変化は${n}件。` && pond.length <= 3 && pond.length + dueRows >= Math.min(3, n) && at.every((x, i) => x >= 0 && (i === 0 || at[i - 1] < x)),
+    { homeSmall, pond, dueRows, movedTexts }
+  );
   // チャット：「締切が近いものは？」（作った場合は、上で見た）
   if (jg) await jgChat(jg);
 
@@ -1603,18 +1623,21 @@ async function cutoffDays(R) {
             );
           else if (w.passed) check(where, `チャット：${w.p.id} は、期限を過ぎたことを言い、「あと何日」と言わない`, line.includes(`${w.passed.what}は${md(w.passed.date)}で締め切られました。すでに依頼した人だけが、${md(w.p.deadline)}`) && !line.includes('あと'), line);
         }
-        // 「確認ずみにする」のあと、ホームの「これからの節目と締切」も同じ日とことば（ホームに出る3行の中のもの）
+        // 「確認ずみにする」のあと、ホームの「ウォッチ中の締切」も同じ日とことば（ホームに出る、まだの締切の5行の中のもの）
         if (await count('#v-watch .k-band-b button:has-text("確認ずみにする")')) await page.click('#v-watch .k-band-b button:has-text("確認ずみにする")');
         await page.evaluate(() => {
           window.location.hash = 'home';
         });
         await page.waitForSelector('section.view[data-view="home"]');
-        const rows = await page.$$eval('#homeWatchRows .row', rs => rs.map(r => ({ d: r.querySelector('.row-d').textContent, t: r.querySelector('.row-t').textContent, s: r.querySelector('.row-s').textContent })));
+        const rows = await page.$$eval('#homeWatchRows .hm-pr:not(.is-go)', rs => rs.map(r => ({ d: r.querySelector('.hm-pd').textContent.replace(/\s+/g, ''), t: r.querySelector('h3').textContent, s: r.querySelector('h3 + p').textContent.replace(/\s+/g, '') })));
+        const live = tiles.filter(t => !t.cls.includes('is-over'));
         for (const w of wants) {
-          if (!w.tile || w.over || tiles.indexOf(w.tile) >= 3) continue;
-          const dot = ymd => forms.dayCompact(ymd, day);
-          if (w.next) check(where, `ホーム：${w.p.id} の行は、期限の日と名前`, rows.some(r => r.d === dot(w.next.date) && r.t === `${w.next.what}の期限` && r.s.includes(w.p.name)), rows);
-          else if (w.passed) check(where, `ホーム：${w.p.id} の行は、締切の日と、期限を過ぎたこと`, rows.some(r => r.d === dot(w.p.deadline) && r.t === `${w.p.name}の締切` && r.s.includes(`${w.passed.what}は${md(w.passed.date)}で締め切られました`)), rows);
+          if (!w.tile || w.over || live.indexOf(w.tile) >= 5) continue;
+          const named = r => r.t === w.p.name || r.t === hitTitle(w.p);
+          // 締切の日のあとに、時刻が付くことがある（「2月2日（火）17時まで」）
+          const endAt = (r, lead, p) => new RegExp(`${lead}${flat(md(p.deadline)).replace(/[（）]/g, '\\$&')}(\\d{1,2}(:\\d{2}|時(\\d{1,2}分)?))?まで`).test(r.s);
+          if (w.next) check(where, `ホーム：${w.p.id} の行は、期限まであと何日かと、期限・締切の日`, rows.some(r => named(r) && r.d === flat(bigLeft(day, w.next.date)) && r.s.includes(flat(w.next.what)) && endAt(r, '申請は', w.p)), rows);
+          else if (w.passed) check(where, `ホーム：${w.p.id} の行は、締切の日と、期限を過ぎたこと`, rows.some(r => named(r) && r.d === '依頼済みの人だけ' && r.s.includes(flat(`${w.passed.what}は${md(w.passed.date)}で締め切られました`)) && endAt(r, '', w.p)), rows);
         }
         // 行の名前から、制度をさがすの行（手順の期限の1文がある）を開く
         await page.evaluate(() => {
