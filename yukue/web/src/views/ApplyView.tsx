@@ -68,6 +68,7 @@ function Support({ p, a, todo }: { p: Program; a: AppRecord; todo: Todo | null }
       {(s.day || s.text) && (
         <p className="k-sup">
           {s.day && <b className="ap-day">{s.day.split(/(?<=年)/).map(x => <span className="nb" key={x}>{x}</span>)}</b>}
+          <wbr />
           <span>
             <Ja text={s.text} title={!!s.day} />
           </span>

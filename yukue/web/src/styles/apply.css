@@ -92,14 +92,16 @@
   .ap-words{gap:2px 24px}
 }
 @media (forced-colors:active){
-  .ap .k-ck li::before,.ap .k-ck li::after,.ap .k-end::before,.ap-mid::after,.ap-thru .k-b::before{forced-color-adjust:none;background:CanvasText}
+  .ap{--bar:CanvasText;--track:CanvasText}
+  .ap .k-ck li::before,.ap .k-ck li::after,.ap .k-end::before,.ap-mid::after,.ap-thru .k-b::before{forced-color-adjust:none}
   .ap .k-o{border-color:CanvasText;background:Canvas}
   .ap .is-done .k-o{background:CanvasText;color:Canvas}
   .ap .is-next .k-o{outline:2px solid CanvasText;outline-offset:4px}
   .ap-hl-b mark{forced-color-adjust:none;background:none;outline:1px solid CanvasText}
 }
-/* 紙には、たたんだ中身も刷る。押すところは刷らない */
+/* 紙には、たたんだ中身も刷る。押すところは刷らない。縦の線は、ページをまたぐと段階の外まで伸びるので、刷らない */
 @media print{
+  .ap .k-ck li::before,.ap .k-ck li:first-child::after,.ap .k-end::before,.ap-mid::after,.ap-thru .k-b::before{display:none}
   .ap .k-fold-b[hidden]{display:grid!important}
   .ap :is(.k-acts,.ap-words button,.ap-quiet button,.ap-send,.k-fold-t .ic){display:none}
   .ap .k-ck li,.ap .ap-q{break-inside:avoid}
