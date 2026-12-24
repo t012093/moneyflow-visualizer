@@ -10,6 +10,7 @@ import { CATALOG_SOURCE_ID, heldCount, RS_SOURCE_ID, type HeldKey } from '../../
 import { routeHref, textArg } from '../../state/route.ts';
 import type { BudgetFile, CatalogFile, JGrant, Matter, Program, RsIndexFile, RsPayeesFile, RunReport, UpdateItem } from '../../types.ts';
 import { callProgram } from '../callProgram.ts';
+import { grantDue, programDue, rowAmt } from '../due.ts';
 import { cutNextText, cutoffOf, statusWord } from '../find.ts';
 import { amountParts, choOf } from '../format.ts';
 import { areaLabel, filterJGrants } from '../jgrants.ts';
@@ -136,7 +137,7 @@ export function updatesCorpus(
         id: u.id,
         title: u.title,
         context: join([u.ministry]),
-        badge: { text: t.n, icon: t.i },
+        badge: { text: t.n },
         href: routeHref('updates', textArg(u.id)),
         external: false,
         ...(stage ? { stage } : {}),
@@ -226,7 +227,7 @@ export function mattersCorpus(
         id: m.id,
         title: m.title,
         context: join([m.amount]),
-        badge: { text: t.n, icon: t.i },
+        badge: { text: t.n },
         ...matterHref(m),
         ...(u?.stage ? { call: { stage: u.stage, ...(u.deadline ? { deadline: u.deadline } : {}), ...(prog ? { prog } : {}) } } : {}),
         ...(matterAi(m, upById) ? { ai: true } : {})
@@ -316,30 +317,36 @@ export function programsCorpus(programs: readonly Program[], grants: readonly JG
     (x, v) => makeDoc(v, 'p' in x ? PROGRAM_RANK : x.g.end ? PROGRAM_RANK / 2 - ymdNumber(x.g.end) : 0),
     x => {
       if ('p' in x) {
-        // 締切より前に済ませる手順の期限がまだなら、何がいつまでかを説明の先頭に（右の日付は締切のまま）。
+        // 締切より前に済ませる手順の期限がまだなら、何がいつまでかを説明の先頭に（行の左の日付は締切のまま）。
         // 「制度をさがす」のカードの札と同じことば（lib/find.ts の cutNextText）
         const next = today ? cutoffOf(x.p, today).next : null;
         const out: HitBase = {
           kind: 'programs',
           id: x.p.id,
           title: x.p.name,
-          context: join([next ? cutNextText(next, today) : '', shortWho(x.p.who), x.p.amt]),
+          context: join([next ? cutNextText(next, today) : '', x.p.short?.who ?? shortWho(x.p.who)]),
+          amt: rowAmt(x.p),
           badge: programBadge(x.p, today),
           href: routeHref('find', textArg(x.p.id)),
           external: false
         };
-        return withSource(withDate(out, x.p.deadline ?? x.g?.end, 'deadline'), x.p.link);
+        const end = x.p.deadline ?? x.g?.end;
+        if (today) out.due = programDue({ ...x.p, ...(end ? { deadline: end } : {}) }, today);
+        return withSource(withDate(out, end, 'deadline'), x.p.link);
       }
       const g = x.g;
       const out: HitBase = {
         kind: 'programs',
         id: `jgrants:${g.id}`,
         title: g.title,
-        context: join(['Jグランツ', areaLabel(g.area), g.maxAmount != null ? `上限 ${fmtYen(g.maxAmount)}` : '']),
+        context: join(['Jグランツ', areaLabel(g.area)]),
+        amt: g.maxAmount != null ? `上限 ${fmtYen(g.maxAmount)}` : '',
         badge: today && g.start && g.start > today ? { text: '受付前', tone: 'soon' } : { text: '受付中', tone: 'open' },
         href: routeHref('find', textArg(g.id)),
         external: false
       };
+      const due = today ? grantDue(g, today) : null;
+      if (due) out.due = due;
       return withSource(withDate(out, g.end, 'deadline'), { name: 'Jグランツ', url: g.url });
     }
   );

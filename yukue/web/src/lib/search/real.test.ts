@@ -14,7 +14,7 @@ import { datasetsCorpus, modelCorpora, payeesCorpus, projectsCorpus } from './co
 import { clipQuery, FIRST_LIMIT, orderKinds, parseQuery, QUERY_MAX, QUOTE_MAX, quoteText, searchAll, searchCorpus, type Corpora } from './engine.ts';
 import { candidateWords, exampleWords } from './examples.ts';
 import { SEARCH_KINDS, type Corpus, type Doc, type SearchKind } from './types.ts';
-import { ALL_READY, announce, noHitHead, noHitHelp, rowsMaxYen, tallies } from './view.ts';
+import { ALL_READY, announce, bandSay, rowsMaxYen, tallies } from './view.ts';
 
 /**
  * 実際のデータ（yukue/data）で「さがす」を確かめる：大きなファイルを1回だけそろえること、
@@ -213,7 +213,7 @@ describe('実際のデータ：長すぎることば', () => {
     const quoted = { ...r.query, text: quoteText(r.query.text) };
     const short = 'あ'.repeat(QUOTE_MAX) + '…';
     expect(announce(quoted, tallies(r, ALL_READY))).toBe(`${short}：見つかりませんでした。`);
-    expect(noHitHead(quoted, noHitHelp(r.query, ALL_READY), ALL_READY)).toBe(`「${short}」に当たるものは、見つかりませんでした`);
+    expect(bandSay(r.query.text, tallies(r, ALL_READY))).toEqual({ lead: '合うものは、ありませんでした。', sup: [`「${short}」でさがしました。`] });
   });
 });
 
