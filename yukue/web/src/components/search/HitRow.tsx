@@ -5,7 +5,8 @@
  *   右     … 金額。下の区切りの上の線は、締切までの日数か、出ている行の中での額の長さ
  */
 import type { ReactNode } from 'react';
-import { hitCall, hitContext, markedParts, rowAmount, rowDate, rowDue, yenLine } from '../../lib/search/view.ts';
+import type { MarkQuery } from '../../lib/search/engine.ts';
+import { aiExcerpt, hitCall, hitContext, markedParts, rowAmount, rowDate, rowDue, yenLine } from '../../lib/search/view.ts';
 import type { DueView } from '../../lib/due.ts';
 import type { SearchHit } from '../../lib/search/types.ts';
 import { NewTab } from '../Bits.tsx';
@@ -16,7 +17,7 @@ import { AiTag, StageMark } from '../UpdateBits.tsx';
 /** くらべる金額のある種類（日付は無い） */
 const YEN_KINDS: ReadonlySet<SearchHit['kind']> = new Set(['budget', 'projects', 'payees']);
 
-export function HitRow({ hit, terms, today, maxYen }: { hit: SearchHit; terms: readonly string[]; today: string; maxYen: number }) {
+export function HitRow({ hit, query, today, maxYen }: { hit: SearchHit; query: MarkQuery; today: string; maxYen: number }) {
   const yen = rowAmount(hit);
   const due = rowDue(hit, today);
   const money = YEN_KINDS.has(hit.kind);
@@ -30,15 +31,14 @@ export function HitRow({ hit, terms, today, maxYen }: { hit: SearchHit; terms: r
       line={yen ? yenLine(hit.yen, maxYen) : hit.kind === 'programs' ? due?.line : undefined}
       when={money ? undefined : <HitWhen hit={hit} due={due} today={today} />}
       name={
-        <>
-          <a className="k-go" href={hit.href} {...ext}>
-            <span className="sx-t">
-              <Marked text={hit.title} terms={terms} title tail={hit.external && <Ext />} />
-            </span>
-            {hit.external && <NewTab />}
-          </a>
+        // 札はリンクの中に：リンクの名前を聞くだけでも、AIが書いた題だと分かる
+        <a className="k-go" href={hit.href} {...ext}>
+          <span className="sx-t">
+            <Marked text={hit.title} query={query} title tail={hit.external && <Ext />} />
+          </span>
+          {hit.external && <NewTab />}
           {hit.ai && <AiTag />}
-        </>
+        </a>
       }
       amount={
         yen ? (
@@ -51,7 +51,7 @@ export function HitRow({ hit, terms, today, maxYen }: { hit: SearchHit; terms: r
         )
       }
       noAmount={hit.noYen ?? (hit.amt === '' ? '上限額の記載なし' : null)}
-      mid={<HitText hit={hit} due={due} terms={terms} today={today} />}
+      mid={<HitText hit={hit} due={due} query={query} today={today} />}
     />
   );
 }
@@ -116,7 +116,7 @@ function Until({ date, rest }: { date?: string | undefined; rest?: string | unde
 }
 
 /** 題の下：制度の状態や動きの種類・府省・地域など（1行）と、題に無いことばが当たった所の前後 */
-function HitText({ hit, due, terms, today }: { hit: SearchHit; due: DueView | null; terms: readonly string[]; today: string }) {
+function HitText({ hit, due, query, today }: { hit: SearchHit; due: DueView | null; query: MarkQuery; today: string }) {
   const context = hitContext(hit, today);
   // 左に大きく出したことば（「通年」「受付終了」）は、くり返さない
   const date = due && hit.kind !== 'programs' ? rowDate(hit, today) : null;
@@ -144,7 +144,8 @@ function HitText({ hit, due, terms, today }: { hit: SearchHit; due: DueView | nu
       )}
       {hit.excerpt && (
         <p className="sx-x">
-          <Marked text={hit.excerpt} terms={terms} />
+          <Marked text={hit.excerpt} query={query} />
+          {aiExcerpt(hit) && <AiTag link />}
         </p>
       )}
     </>
@@ -152,8 +153,8 @@ function HitText({ hit, due, terms, today }: { hit: SearchHit; due: DueView | nu
 }
 
 /** さがしたことばに当たった所に印（<mark>）を付け、文節の切れ目に折れ目を置いた文。tail は、終わりの字と離さずに続けるもの（外のサイトの矢印） */
-function Marked({ text, terms, title = false, tail }: { text: string; terms: readonly string[]; title?: boolean; tail?: ReactNode }) {
-  const parts = markedParts(text, terms, title);
+function Marked({ text, query, title = false, tail }: { text: string; query: MarkQuery; title?: boolean; tail?: ReactNode }) {
+  const parts = markedParts(text, query, title);
   return parts.map((p, i) => {
     const last = i === parts.length - 1;
     const inner = p.pieces.map((t, k) => [k > 0 && <wbr key={k} />, last && k === p.pieces.length - 1 ? <Tail key="t" text={t} tail={tail} /> : t]);

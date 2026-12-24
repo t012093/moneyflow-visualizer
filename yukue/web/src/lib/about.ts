@@ -37,6 +37,22 @@ export function aboutSectionOf(arg: string): AboutSectionId | null {
 export const failStreak = (s: Pick<SourceStatus, 'failures'>): string | null =>
   s.failures != null && s.failures > 1 ? `${s.failures.toLocaleString('ja-JP')}回つづけて失敗` : null;
 
+/**
+ * 集められなかったわけを、ふつうのことばで。記録の error（応答の番号、英語のエラー、住所の入った文）は、そのまま見せない。
+ * 分からないものは、分からないと言う
+ */
+export function failReason(s: Pick<SourceStatus, 'error'>): string {
+  const e = s.error ?? '';
+  const code = Number(/^HTTP (\d{3})/.exec(e)?.[1] ?? 0);
+  if ([401, 403, 429].includes(code)) return '相手のサイトが、自動での取得を受け付けませんでした';
+  if (code === 404 || code === 410) return 'いつものページが見つかりませんでした';
+  if (code >= 500) return '相手のサイトが、応えられない状態でした';
+  if (/作りが変わった|形が変わった|読み取れませんでした|として読めま/.test(e)) return '相手のページの作りが変わったらしく、読み取れませんでした';
+  if (/時間切れ|timeout|timed out/i.test(e)) return '時間までに、返事がありませんでした';
+  if (e.startsWith('取得できませんでした')) return '相手のサイトにつながりませんでした';
+  return 'わけは、収集の記録からは分かりません';
+}
+
 /** 人が手で取り込む情報源か（収集の記録の refresh が manual。毎週の自動実行では取りに行かない） */
 export const isManual = (s: Pick<SourceStatus, 'refresh'>): boolean => s.refresh === 'manual';
 

@@ -11,9 +11,8 @@ import { dayText, parseYmd } from '../dates.ts';
 import { dueView, type DueView } from '../due.ts';
 import { phrases } from '../phrase.ts';
 import { cutText, callState, type CallState } from '../updates.ts';
-import { markTerms } from '../text.ts';
 import { yenParts, type YenParts } from '../yen.ts';
-import { orderKinds, quoteText, type Query, type SearchResults } from './engine.ts';
+import { markQuery, orderKinds, quoteText, type MarkQuery, type Query, type SearchResults } from './engine.ts';
 import { KIND_NAMES, SEARCH_KINDS, type SearchHit, type SearchKind, type Strength } from './types.ts';
 
 /** 種類ごとのデータの状態。ready：さがせる／loading：読み込み中／absent：まだ集めていない／failed：読み込めなかった */
@@ -212,7 +211,7 @@ export const BAND_QUOTE_MAX = 12;
  * hidden は出していない定例の発表の件数。
  *   ・大きな数にするのは、1件からの件数だけ（0は、ことばで言う）
  *   ・読み込み中・読み込めなかったものがあるあいだは、その数を「すべて」とも、0を「無い」とも言わない。何がまだかは、支える文で言う
- *   ・見ている種類が0件でも、ほかの種類に当たりがあれば、その数を添える
+ *   ・見ている種類が0件でも、ほかの種類に当たりがあれば、その数を添える。どの種類にも無ければ、そう言う
  */
 export function bandSay(text: string, list: readonly KindTally[], filter: SearchKind | null = null, hidden = 0): BandSay {
   const long = [...text].length > BAND_QUOTE_MAX;
@@ -234,6 +233,7 @@ export function bandSay(text: string, list: readonly KindTally[], filter: Search
   if (hidden && (!filter || filter === 'updates')) return { lead: `${about}合うものは、定例の発表だけです。`, sup };
   const others = filter ? totalOf(list) : 0;
   if (others) sup.push(`ほかの種類には、${n(others)}件あります。`);
+  else if (filter && !hidden && !unsureOf(list)) sup.push('ほかの種類にも、ありませんでした。');
   if (waits.length) return { lead: `${topic}${SO_FAR}見つかっていません。`, sup };
   return { lead: `${topic}${fails.length && !filter ? '読み込めた種類には、' : ''}ありませんでした。`, sup };
 }
@@ -289,6 +289,9 @@ export function hitContext(hit: Pick<SearchHit, 'context' | 'call'>, today: stri
   return [hit.context, step].filter(Boolean).join(' ・ ');
 }
 
+/** 題の下に抜き出した文に、AIが書いた文（要約・「何が変わる」など）が入っているか。題にもう札があるときは、くり返さない */
+export const aiExcerpt = (hit: Pick<SearchHit, 'aiText' | 'excerpt'>): boolean => !!hit.aiText && /(?:^| ／ )(?:要約|説明)：/.test(hit.excerpt ?? '');
+
 export interface RowDate {
   /** 日付（lib/dates.ts の dayText：「11月25日（水）」、年がちがえば「2025年11月25日（火）」） */
   day: string;
@@ -317,14 +320,14 @@ export interface MarkedPart {
   pieces: string[];
 }
 
-/** さがしたことばに当たった所（lib/text.ts の markTerms）と、文節の切れ目（lib/phrase.ts）を合わせる（字はそのまま） */
-export function markedParts(text: string, terms: readonly string[], title = false): MarkedPart[] {
+/** さがしたことばに当たった所（engine.ts の markQuery）と、文節の切れ目（lib/phrase.ts）を合わせる（字はそのまま） */
+export function markedParts(text: string, query: MarkQuery, title = false): MarkedPart[] {
   const breaks = new Set<number>();
   let at = 0;
   for (const p of phrases(text, title)) breaks.add((at += p.length));
   const out: MarkedPart[] = [];
   at = 0;
-  for (const part of markTerms(text, terms)) {
+  for (const part of markQuery(text, query)) {
     const end = at + part.text.length;
     const inside = [...breaks].filter(b => b > at && b < end).sort((a, b) => a - b);
     const cuts = [at, ...inside, end];

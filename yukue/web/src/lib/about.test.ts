@@ -24,6 +24,7 @@ import {
   FONT_LICENSE,
   LAW_SECTION_ID,
   aboutSectionOf,
+  failReason,
   failStreak,
   isManual,
   latestIso,
@@ -63,6 +64,18 @@ describe('情報源の記録', () => {
     expect(failStreak({ failures: 1 })).toBeNull();
     expect(failStreak({ failures: 3 })).toBe('3回つづけて失敗');
     expect(failStreak({ failures: 1200 })).toBe('1,200回つづけて失敗');
+  });
+
+  it('集められなかったわけは、ふつうのことばで（応答の番号・英語・住所は見せない）。分からないものは、分からないと言う', () => {
+    const say = (error?: string): string => failReason({ error });
+    expect(say('HTTP 403 https://www.example.go.jp/')).toBe('相手のサイトが、自動での取得を受け付けませんでした');
+    expect(say('HTTP 404 https://www.example.go.jp/')).toBe('いつものページが見つかりませんでした');
+    expect(say('HTTP 503 https://www.example.go.jp/')).toBe('相手のサイトが、応えられない状態でした');
+    expect(say('新着の並びを読み取れませんでした（ページの作りが変わった可能性があります）')).toBe('相手のページの作りが変わったらしく、読み取れませんでした');
+    expect(say('フィードとして読めませんでした（RSS・RDF・Atom のいずれでもない）')).toBe('相手のページの作りが変わったらしく、読み取れませんでした');
+    expect(say('取得できませんでした: https://www.example.go.jp/（The operation was aborted due to timeout）')).toBe('時間までに、返事がありませんでした');
+    expect(say('取得できませんでした: https://www.example.go.jp/（fetch failed）')).toBe('相手のサイトにつながりませんでした');
+    for (const e of [undefined, '', 'TypeError: x is not a function', 'HTTP 418 https://www.example.go.jp/']) expect(say(e)).toBe('わけは、収集の記録からは分かりません');
   });
 
   it('いまの状態：取れた・1回だけ失敗・続けて失敗', () => {
