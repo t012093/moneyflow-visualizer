@@ -232,6 +232,23 @@ describe('保存されていた中身を読む（起動のとき・画面が出�
     expect(repairWatchDates(bad, NOW)).toEqual({ ...watch, seen: NOW.toISOString() });
   });
 
+  it('いまより先の日時（時計が進んでいた端末）は、いまにする。見せたものの控えの中身は残す。数分の先は、そのまま', () => {
+    const [later, now] = ['2028-12-17T00:00:00.000Z', NOW.toISOString()];
+    const w = (at: string): WatchState => ({
+      ...watch,
+      seen: at,
+      matters: [{ id: 'm-1', cur: 0, title: '', shown: { at, keys: ['2026-12-01:a'] } }, { id: 'm-2', cur: 0, title: '' }],
+      conds: watch.conds.map(c => ({ ...c, shown: { at } })),
+      deadlines: [{ key: 'prog:x', title: 'X', date: '2027-01-12', shown: { at } }]
+    });
+    expect(repairWatchDates(w(later), NOW)).toEqual(w(now));
+    const soon = w(new Date(NOW.getTime() + 60_000).toISOString());
+    expect(repairWatchDates(soon, NOW)).toBe(soon);
+    // ファイルから読むときも
+    const r = readBackup(JSON.stringify({ ...makeBackup(data, NOW), watch: w(later) }), NOW);
+    expect(r.ok && r.data.watch).toEqual(w(now));
+  });
+
   it('保存されている文字から、ファイルに保存する形を作る。こわれた部分は捨て、日付は直す。何も無ければ null', () => {
     expect(backupFromSaved({ profile: null, apps: null, watch: null }, NOW)).toBeNull();
     const d = backupFromSaved({ profile: JSON.stringify(data.profile), apps: '{こわれた', watch: JSON.stringify({ ...watch, seen: '+275760-09-13T00:00:00.000Z' }) }, NOW);

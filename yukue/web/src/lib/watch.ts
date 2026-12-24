@@ -11,7 +11,7 @@ import { cutNextText, cutoffOf, cutPastText, deadlineTime, isTimeUp, withDeadlin
 import { fmtYen, pieces } from './format.ts';
 import { areaParts } from './jgrants.ts';
 import { NEXT_PAST_SHORT, nextWord } from './matters.ts';
-import { aiTitle, eventAi, isHttps, matterStage, matterStepName, matterStop, pageProgram, type AiSpot } from './updates.ts';
+import { aiTitle, callKind, eventAi, isHttps, matterStage, matterStepName, matterStop, pageProgram, twinOf, type AiSpot } from './updates.ts';
 
 /* ---------- 保存する形 ---------- */
 
@@ -139,7 +139,7 @@ export const condIdOf = (q: string): string => 's' + hashOf(q);
 /** 案件の出来事を、見せたものとして控えるときの形（「2026-12-14:1x2y3z」。日付と、文の印） */
 const eventNote = (e: Pick<Matter['events'][number], 'date' | 'text'>): string => `${e.date}:${hashOf(e.text)}`;
 const EVENT_NOTE_RE = /^\d{4}-\d{2}(?:-\d{2})?:[0-9a-z]{1,8}$/;
-/** 1つの控えに書くものの数の上限。これより多ければ、日時だけを控える */
+/** 1つの控えに書くものの数の上限。いまあるものだけでこれより多ければ、日時だけを控える（前に見せたものは、古いものから落とす：shownHits） */
 const SHOWN_MAX = 1000;
 
 /** 見せたものの控えを読み直す。日時が扱えなければ、控えごと捨てる。中身の形がちがえば、日時だけを残す */
@@ -1054,6 +1054,8 @@ export interface Candidate {
    * 締切の時刻（動きには日付しか無い）は、これで読む
    */
   round?: Program | null;
+  /** 意見募集の動きの候補だけ：同じ件の知らせ（府省のページと e-Gov。lib/updates.ts の twinOf）の候補のキー。1つの意見募集を2回知らせないため */
+  twin?: string;
   /** 題が、AIが書いた動きの題か（動きの候補だけ。行と答えに「AI要約」の札を付ける。lib/updates.ts の aiTitle） */
   ai: boolean;
 }
@@ -1189,7 +1191,7 @@ export function buildWatchIndex(src: {
       firstSeen: null,
       end: p.deadline ?? null,
       url: isHttps(p.link.url) ? p.link.url : null,
-      urlName: p.link.name || '公式のページ',
+      urlName: p.link.name || '公式ページ',
       amount: p.amt || null,
       news: null,
       prog: p,
@@ -1207,6 +1209,7 @@ export function buildWatchIndex(src: {
   }
   const updateSeen = new Map<string, string>();
   const aiTitles = new Set<string>();
+  const upById = new Map(src.updates.map(u => [u.id, u]));
   for (const u of src.updates) {
     if (u.firstSeen) updateSeen.set(u.id, u.firstSeen);
     const ai = aiTitle(u);
@@ -1217,6 +1220,7 @@ export function buildWatchIndex(src: {
     const jg = own.startsWith('up:') ? (u.links.map(l => jgrantIdOfUrl(l.url)).find(Boolean) ?? null) : null;
     const key = jg ? jgrantKey(jg) : own;
     const first = u.links.find(l => isHttps(l.url));
+    const twin = callKind(u) === 'comment' ? twinOf(u, upById) : null;
     const c: Candidate = {
       key,
       src: 'update',
@@ -1237,6 +1241,7 @@ export function buildWatchIndex(src: {
       news: null,
       prog: null,
       round: pageProgram(u, src.programs),
+      ...(twin ? { twin: updateKey(twin.item.id) } : {}),
       ai
     };
     // Jグランツの補助金（や、同じ補助金の制度）と同じものは、そちらを使う。
@@ -1253,7 +1258,7 @@ export function buildWatchIndex(src: {
     if (UPDATE_KIND[u.type]) candidates.push(c);
   }
   const checkedAt = [src.updatesAt, src.jgrantsAt].filter(Boolean).sort().pop() ?? '';
-  return { candidates, byKey, updateSeen, aiTitles, upById: new Map(src.updates.map(u => [u.id, u])), checkedAt };
+  return { candidates, byKey, updateSeen, aiTitles, upById, checkedAt };
 }
 
 /** 条件の「対象」を、制度の対象（Audience）に読みかえる */
@@ -1523,13 +1528,21 @@ const noteKeys = (c: Candidate, today: string): string[] => [
 
 /**
  * 待ち受けに合っているものを、見せたものとして控える（足したときと「確認ずみにする」のとき。state/store.ts）。まだ受付の始まっていない補助金は入れない
- * （始まった日に知らせる）。whole は、データのファイルがそろっているか。そろっていなければ、前の控えに、いま見えているものを足す
- * （前の控えが無ければ、日時だけ。見えていないものを、見せたことにしない）
+ * （始まった日に知らせる）。前の控えに、いま合っているものを足す：集めた回にたまたま無かった補助金が、次の回にもどっても、また「始まりました」と
+ * 言わないように（多すぎれば、古いものから落とす）。受付が終わった制度だけは、控えから外す（次に受付が始まったら、また知らせる）。
+ * whole は、データのファイルがそろっているか。そろっていなくて、前の控えも無ければ、日時だけ（見えていないものを、見せたことにしない）
  */
 export function shownHits(cond: Condition, index: WatchIndex, today: string, themeName: (t: ThemeId) => string, at: string, whole: boolean): Shown {
-  const before = whole ? [] : cond.shown?.keys;
+  const before = cond.shown?.keys ?? (whole ? [] : null);
   if (!before) return { at };
-  return shownNow(at, [...new Set([...before, ...hitsOf(cond, index, today, themeName).flatMap(h => noteKeys(h.c, today))])]);
+  const now = new Set(hitsOf(cond, index, today, themeName).flatMap(h => noteKeys(h.c, today)));
+  const ended = (key: string): boolean => {
+    const id = /^prog:([^~]+)/.exec(key)?.[1];
+    const prog = id && index.byKey.get(programKey(id))?.prog;
+    return !!prog && prog.id === id && prog.status === 'closed';
+  };
+  const old = before.filter(k => !now.has(k) && !ended(k));
+  return shownNow(at, [...old.slice(Math.max(0, old.length + now.size - SHOWN_MAX)), ...now]);
 }
 
 /** 待ち受けに合ったもののうち、まだ見せていなかったもの（キーと、どう新しいか）。控え（cond.shown の keys）があれば、控えに無いもの */
@@ -1548,6 +1561,13 @@ export function freshHits(cond: Condition, hits: readonly Hit[], seen: string, t
   for (const { c } of hits) {
     const f = how(c);
     if (f) out.set(c.key, f);
+  }
+  // 同じ件の意見募集（府省のページと、あとから載る e-Gov）は、1回だけ：相手も合っていて、もう見せたなら言わない。どちらもまだなら、締切の書いてあるほう
+  const pairs = hits.flatMap(({ c }) => (c.twin && out.has(c.key) ? [{ c, twin: hits.find(h => h.c.key === c.twin)?.c }] : []));
+  for (const { c, twin } of pairs) {
+    if (!twin) continue;
+    const both = pairs.some(p => p.c === twin);
+    if (!both || (c.end ? !!twin.end && c.key > twin.key : !!twin.end || c.key > twin.key)) out.delete(c.key);
   }
   return out;
 }
@@ -1714,7 +1734,7 @@ export function deadlinePhrase(d: DeadlineTile, today: string): string {
 export type ChangeKind = 'matter' | 'cond' | 'deadline';
 
 export interface WatchChange {
-  /** 現実の1つの出来事を表すキー（同じものを2回数えない） */
+  /** 現実の1つの出来事を表すキー（同じものを2回数えない）。締切が近づいたことは dl:…（同じ補助金の受付が始まったこととは、別の出来事） */
   key: string;
   kind: ChangeKind;
   /** いつのことか（YYYY-MM-DD、日が分からない出来事は YYYY-MM） */
@@ -1926,10 +1946,11 @@ export function summarizeWatch(w: WatchState, index: WatchIndex, deps: WatchDeps
   }
   // 4. 前回から、動く日（締切か、締切より前に済ませる手順の期限）まで14日以内に入ったもの。
   //    日付は動く日（「12月3日（木）　きょうが締切です」と読めるように）。前回見たときにはまだだった手順の期限を過ぎたものは、そのこと（「…は12月4日で締め切られました」）を1件にする
+  //    待ち受けや案件のほうで、同じ補助金の受付が始まったことを言っていても、締切が近いことは別のことなので、別のキーにして、どちらも言う
   const added = new Map(w.deadlines.map(d => [d.key, jstDayOf(sinceOf(w.seen, d)) ?? seenDay]));
   for (const d of deadlines) {
     if (d.left < 0) continue;
-    const key = canonicalKey(index, d.key);
+    const key = 'dl:' + canonicalKey(index, d.key);
     const target = 'wd-' + d.key;
     // 前回見た日と、足した日の、あとのほうから数える（足したときにもう近かったものは、変化ではない）
     const from = added.get(d.key) ?? seenDay;

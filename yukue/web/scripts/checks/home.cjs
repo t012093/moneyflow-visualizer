@@ -1279,6 +1279,7 @@ async function pond(R) {
       });
       if (c.want.kind === 'changes') {
         check(where, 'ウォッチ中の変化の数は、ホームの池・上のナビ・ウォッチの画面で同じ', p0.h.startsWith('ウォッチ中の変化は') && p0.n > 0 && p0.nav.length > 0 && p0.nav.every(n => n === p0.n) && w.band === p0.n, { p0, w });
+        check(where, 'ホーム：池のはじめの1文は、締切の行があるときだけ、締切のことを言う', p0.lead === ((c.watch.deadlines || []).length ? '前回から変わったことと、近い締切です。' : '前回から変わったことです。'), p0.lead);
         const changes = p0.rows.filter(t => /追っている案件/.test(t) && !/これから/.test(t)).length;
         check(where, 'ホーム：池の変化の行は3件までで、残りの数を言う', changes === Math.min(3, p0.n) && (p0.n > 3 ? new RegExp(`^ほか\\d+件も、ウォッチで見る$`).test(p0.link[0][1]) : true), p0);
       } else if (c.want.kind === 'deadlines') {
@@ -1288,7 +1289,7 @@ async function pond(R) {
         check(where, 'ホーム：池に出していない締切の数を言う', same(p0.link, [['#watch', c.want.link]]), p0.link);
       } else {
         check(where, 'ホーム：数えるものが無い池は、数も行も出さない（0件と大きく言わない）', p0.h === 'ウォッチ中の動き' && p0.n === 0 && p0.rows.length === 0 && p0.nav.length === 0 && same(p0.link, [['#watch', c.want.link]]), p0);
-        check(where, 'ホーム：何も置いていない人には何ができるかを、置いてある人には変化がないことを言う', c.watch ? p0.lead === '前回見たときから、変化はありません。これからの締切や節目も、いまはありません。' && !w.start : p0.lead.startsWith('気になる法案や補助金を置いておくと') && w.start, { p0, w });
+        check(where, 'ホーム：何も置いていない人には何ができるかを、置いてある人には変化がないことを言う', c.watch ? p0.lead === '前回から、変化はありません。これからの締切や節目も、いまはありません。' && !w.start : p0.lead.startsWith('気になる法案や補助金をウォッチに入れておくと') && w.start, { p0, w });
       }
       check(where, 'ページのエラーがない', errors.length === 0, errors);
       await context.close();

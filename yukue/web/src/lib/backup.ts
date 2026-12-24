@@ -10,7 +10,7 @@ import { PREFS } from '../content.ts';
 import { cleanAppRecords, type AppRecords } from './apply.ts';
 import { isUsableIso, parseYmd } from './dates.ts';
 import { cleanProfile, type Profile } from './profile.ts';
-import { cleanWatch, hasWatches, WATCH_MAX, type WatchState } from './watch.ts';
+import { cleanWatch, hasWatches, WATCH_MAX, type Shown, type WatchState } from './watch.ts';
 
 /** ファイルの印。ほかのファイルとまちがえないため */
 export const BACKUP_APP = 'yukue';
@@ -150,20 +150,32 @@ export function readBackup(text: string, now: Date): ReadBackup {
     ok: true,
     savedAt: Number.isNaN(t) ? '' : new Date(t).toISOString(),
     // 「設定の要約をAIに送る」は、ファイルに何と書いてあっても、オフで読む
-    data: { profile: { ...cleanProfile(raw.profile), sendToAi: false }, apps: cleanAppRecords(raw.apps), watch: cleanWatch(raw.watch, now) }
+    data: { profile: { ...cleanProfile(raw.profile), sendToAi: false }, apps: cleanAppRecords(raw.apps), watch: repairWatchDates(cleanWatch(raw.watch, now), now) }
   };
 }
+
+/** 端末の時計のずれとして見のがす幅（これより先の日時は、直す） */
+const CLOCK_SLACK_MS = 5 * 60_000;
 
 /**
  * 保存されていたウォッチの日付を、画面で扱える形にする（起動のとき・ほかのタブの知らせで読むとき。ファイルは直さずに断る：checkWatch）。
  * 画面の日付の関数が扱えない「確認した日時」（とても遠い年など）はいまにし、読めない日付の締切は捨てる。
- * そのままだと、画面が出なくなることがある。直すところがなければ、同じものを返す
+ * そのままだと、画面が出なくなることがある。
+ * いまより先の日時（時計が進んでいた端末で「確認ずみにする」を押した）も、いまにする。そのままだと、その日が来るまで、何が起きても「動きはありません」と言う。
+ * 直すところがなければ、同じものを返す
  */
 export function repairWatchDates(w: WatchState, now: Date): WatchState {
   const deadlines = w.deadlines.filter(d => parseYmd(d.date) != null);
-  const seenOk = isUsableIso(w.seen);
-  if (seenOk && deadlines.length === w.deadlines.length) return w;
-  return { ...w, deadlines, seen: seenOk ? w.seen : now.toISOString() };
+  const at = now.toISOString();
+  let fixed = deadlines.length !== w.deadlines.length;
+  const past = (iso: string): string => {
+    if (isUsableIso(iso) && Date.parse(iso) <= now.getTime() + CLOCK_SLACK_MS) return iso;
+    fixed = true;
+    return at;
+  };
+  const noted = <T extends { shown?: Shown }>(x: T): T => (x.shown ? { ...x, shown: { ...x.shown, at: past(x.shown.at) } } : x);
+  const made = { ...w, matters: w.matters.map(noted), conds: w.conds.map(noted), deadlines: deadlines.map(noted), seen: past(w.seen) };
+  return fixed ? made : w;
 }
 
 /**

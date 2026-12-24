@@ -83,7 +83,7 @@ export function MatterRow({ v, seen, focusLater, undo, preview }: Props) {
         ウォッチする
       </button>
       <button className="lnk" type="button" onClick={preview.onClose}>
-        閉じる
+        とじる
       </button>
     </>
   );

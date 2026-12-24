@@ -458,8 +458,8 @@ export function callState(u: Pick<UpdateItem, 'stage' | 'deadline'>, today: stri
   const day = dayText(deadline, today);
   const time = kind === 'call' ? roundTime(prog, deadline) : '';
   if (left < 0) {
-    const short = `${name}は${day}で終了`;
-    return { kind, phase: 'closed', deadline, time, left, word: `${name}は終了`, line: `${day}で締め切られました`, short, note: short, sentence: `${name}は${day}で締め切られました。` };
+    const short = `${name}は${day}${time}で終了`;
+    return { kind, phase: 'closed', deadline, time, left, word: `${name}は終了`, line: `${day}${time}で締め切られました`, short, note: short, sentence: `${name}は${day}${time}で締め切られました。` };
   }
   // 日付は「12月18日（金）」の形（lib/dates.ts の dayText）。かっこを重ねないよう、短い1行も「・」でつなぐ（かっこの中で言うときと同じ形）
   const note = `${name}中・${left === 0 ? 'きょう' : day}${time}まで`;

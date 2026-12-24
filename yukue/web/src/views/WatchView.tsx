@@ -132,7 +132,7 @@ export function WatchView() {
           setAllMoved(true);
           jumpTo(MOVED_ID);
         }}
-        startLabel={canPick ? '案件から選ぶ' : '待ち受けを足す'}
+        startLabel={canPick ? '案件からえらぶ' : '待ち受けを足す'}
         onStart={() => (canPick ? jumpTo('w-start') : focusLater('standInput'))}
       />
       {/* このブラウザーに保存できていないとき（「ウォッチ中」は、このタブの中だけのことになる）と、アドレスの指す案件が無いとき */}

@@ -1,6 +1,6 @@
 /**
- * ウォッチの帯：前回見たときから、いくつ動いたか。動いていなければそのこと、まだ数えきれなければそのわけ、
- * 何も置いていなければ、ここに何を置くと何が起きるか。右のボタンは、その答えのつぎに見る所へ（lib/watchRow.ts）
+ * ウォッチの帯：前回（「確認ずみにする」を押した時。まだなら、はじめに何かを置いた日）から、いくつ動いたか。動いていなければそのこと、まだ数えきれなければそのわけ、
+ * 何も置いていなければ、ここに何を置くと何が起きるか。右のボタンは、その答えの次に見る所へ（lib/watchRow.ts）
  */
 import { fileNames } from '../../data/fileState.ts';
 import type { OptionalKey } from '../../data/load.ts';
@@ -36,7 +36,7 @@ function Why({ notes, saidBelow }: { notes: OptionalKey[]; saidBelow: OptionalKe
       <FileNote keys={notes} />
       {said.length > 0 && (
         <p className="file-note" data-state="failed">
-          {`${fileNames(said)}を読み込めなかったので、前回見たときからの変化を言い切れません。下の「もう一度読み込む」で、読み直せます。`}
+          {`${fileNames(said)}を読み込めなかったので、前回からの変化を言い切れません。下の「もう一度読み込む」で、読み直せます。`}
         </p>
       )}
     </div>
@@ -45,17 +45,18 @@ function Why({ notes, saidBelow }: { notes: OptionalKey[]; saidBelow: OptionalKe
 
 function Support({ sum, state, unsure, notes, saidBelow }: Pick<Props, 'sum' | 'state' | 'unsure' | 'notes' | 'saidBelow'>) {
   const { today } = useUi();
-  const day = dayText(sum.seenDay, today);
+  // 数えはじめる日。最後にこの画面を見た日ではない（見ただけでは動かず、「確認ずみにする」を押すと動く）
+  const from = sum.seenDay === today ? 'きょう' : dayText(sum.seenDay, today);
   if (state === 'empty')
-    return <P className="k-sup">追いかけたい案件、待っている補助金や制度、申し込みの締切をここに置くと、次に開いたとき、前回から動いたことを上にまとめて出します。</P>;
+    return <P className="k-sup">追いかけたい案件、待っている補助金や制度、申し込みの締切をウォッチに入れておくと、次に開いたとき、動いたことをここにまとめて出します。</P>;
   const seen = (
     <P className="k-sup is-s">
-      前回は、<span className="nb">{sum.seenDay === today ? 'きょう' : `${day}に`}</span>見ました。
+      <span className="nb">{from}</span>からあとの動きを、数えています。
     </P>
   );
   return (
     <>
-      {state === 'moved' && <p className="sr">{`前回${day}に見たときから、${sum.changes.length}件の変化があります`}</p>}
+      {state === 'moved' && <p className="sr">{`${from}からあとに、${sum.changes.length}件の変化があります`}</p>}
       {unsure ? <Why notes={notes} saidBelow={saidBelow} /> : state === 'moved' && <P className="k-sup">{changesByKind(sum.changes)}</P>}
       {seen}
     </>

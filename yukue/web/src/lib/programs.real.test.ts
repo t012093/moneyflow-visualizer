@@ -6,7 +6,7 @@ import { cleanJGrants, cleanPrograms } from '../data/load.ts';
 import files from '../data/files.json';
 import type { JGrant, Program, ProgramRule } from '../types.ts';
 import { grantProgram } from './callProgram.ts';
-import { cutoffOf, isOver, programsFor, statusWord } from './find.ts';
+import { cutoffOf, deadlineTime, isOver, programsFor, statusWord } from './find.ts';
 import { filterJGrants, jgrantPhase } from './jgrants.ts';
 import { buildWatchIndex } from './watch.ts';
 import { confirmFor, matchProgram } from './match.ts';
@@ -437,6 +437,11 @@ describe('実際の制度データ（programs/curated.json）', () => {
       ['career', NPO_EMPTY, 'maybe']
     ];
     for (const [id, profile, lv] of cases) expect(level(id, profile), `${id} ${JSON.stringify(profile)}`).toBe(lv);
+  });
+
+  it('受付中で締切のある制度は、受付の文に時刻があれば、その時刻を読める（読めない書き方では、その時刻に受付を終えられない。書き方は yukue/docs/programs-sources.md の「毎年の見直しのしかた」）', () => {
+    const named = programs.filter(p => p.status === 'open' && p.deadline && /正午|午[前後]|時|\d:\d|必着/.test(p.statusText.normalize('NFKC')));
+    for (const p of named) expect(deadlineTime(p), `${p.id}：${p.statusText}`).not.toBe('');
   });
 
   it('締切より前の手順の期限（cutoffs）は、公式の日付で、締切より後にならない。受付が終わった制度には、締切も期限も書かない', () => {

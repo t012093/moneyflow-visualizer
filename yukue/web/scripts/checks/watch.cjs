@@ -174,7 +174,7 @@ async function walk(v) {
   const GRANT_MODE = '#v-find .fd-modes button:has-text("受付中の補助金")';
   const firstText = await text(W);
   check(where, 'ウォッチ：はじめては「はじめに」を出し、変化の欄と数は出さない', (await count(`${W} #w-start`)) === 1 && (await count(`${W} #w-digest, ${W} #w-moved`)) === 0 && (await headerCount()) === 0, await headerCount());
-  check(where, 'ウォッチ：何のための画面かを1文で', (await text(`${W} .k-band .k-sup`)).includes('前回から動いたことを上にまとめて出します'), await text(`${W} .k-band .k-sup`));
+  check(where, 'ウォッチ：何のための画面かを1文で', (await text(`${W} .k-band .k-sup`)).includes('動いたことをここにまとめて出します'), await text(`${W} .k-band .k-sup`));
   check(where, 'ウォッチ：「サンプル」と書かない', !firstText.includes('サンプル'), undefined);
   check(
     where,
@@ -252,7 +252,7 @@ async function walk(v) {
   if (mfile) check(where, 'ウォッチ：これまでの経過は、出来事の数だけ', (await count(`${card} .w-ev > li`)) === mfile.events.length, await count(`${card} .w-ev > li`));
   await noOverflow('watch（案件を開く）');
 
-  // 3. 書いた言葉から、待ち受けを保存する（下書きの条件の札を1つはずしてから）
+  // 3. 書いた言葉から、待ち受けを保存する（下書きの条件の札を1つ外してから）
   const [exPhrase, exHits] = examples[0] || ['GXの補助金が出たら', 0];
   await page.fill('#standInput', exPhrase);
   await page.press('#standInput', 'Enter');
@@ -266,8 +266,8 @@ async function walk(v) {
   await draftChips.last().click();
   check(
     where,
-    '待ち受け：札を押すと、その条件をはずす',
-    (await draftChips.count()) === nChips - 1 && /をはずす$/.test(lastChip) && (await page.evaluate(() => !!document.activeElement.closest('.w-draft'))),
+    '待ち受け：札を押すと、その条件を外す',
+    (await draftChips.count()) === nChips - 1 && /を外す$/.test(lastChip) && (await page.evaluate(() => !!document.activeElement.closest('.w-draft'))),
     lastChip
   );
   await page.click(`${W} .w-draft button:has-text("保存する")`);
@@ -392,11 +392,15 @@ async function walk(v) {
   if (isOverlay) await closeDock();
   const same = await sameCount(page);
   const n = same.band;
-  check(where, 'ウォッチ：前回見たときからの変化を数える', n >= 1, n);
+  check(where, 'ウォッチ：前回からの変化を数える', n >= 1, n);
   check(where, 'ウォッチ：帯の数・上のメニューの数・「前回からの動き」の行の数・読み上げの数・節ごとの数が、みな同じ', same.ok, same);
   const parts = await page.evaluate(() => [...document.querySelectorAll('#w-digest .k-ans, #v-watch .k-band-b .btn, #v-watch .k-band-b .lnk, #w-moved .k-rows')].map(e => (e.matches('.k-rows') ? '一覧' : e.matches('.k-ans') ? '数' : e.textContent)));
   check(where, 'ウォッチ：数 → 動いたものを見る・確認ずみにする → 動きの一覧の順', JSON.stringify(parts) === JSON.stringify(['数', '動いたものを見る', '確認ずみにする', '一覧']) && (await count('#w-moved .w-mv')) === n, parts);
   check(where, 'ウォッチ：数は読み上げでも伝わる', (await text('#w-digest p.sr')).includes(`${n}件の変化があります`), undefined);
+  // 数えはじめる日は「確認ずみにする」を押した日。この画面を見た日ではないので、「見ました」とは言わない
+  const [, fromM, fromD] = jst(back).ymd.split('-').map(Number);
+  const fromText = await text('#w-digest');
+  check(where, 'ウォッチ：いつからあとの動きを数えているかを、日付で言う（見た日とは言わない）', fromText.includes(`${fromM}月${fromD}日`) && fromText.includes('からあとの動きを、数えています。') && !fromText.includes('見ました'), fromText);
   check(where, 'ウォッチ：変化の数は、ナビ（電話の幅では、メニューの外の「ウォッチ」）と同じ', (await headerCount()) === n, { header: await headerCount(), n });
   const seenDay = jst(back).ymd;
   if (mfile && mfile.events.some(e => e.date > seenDay)) check(where, 'ウォッチ：前回からの出来事に「新」の印', (await page.locator(`${card} .w-new:visible`).count()) >= 1, undefined);
@@ -427,6 +431,7 @@ async function walk(v) {
     (await text('#w-digest .k-ans')) === '前回から、動きはありません。' && (await count('#w-digest .n, #w-moved')) === 0 && (await sameCount(page)).ok && (await headerCount()) === 0 && (await page.evaluate(() => document.activeElement && document.activeElement.id)) === 'w-digest',
     await text('#w-digest')
   );
+  check(where, 'ウォッチ：確認ずみにした日は「きょうから」と言う', (await text('#w-digest')).includes('きょうからあとの動きを、数えています。'), await text('#w-digest'));
   const seenNow = await page.evaluate(() => JSON.parse(localStorage.getItem('yukue.watch')).seen);
   check(where, 'ウォッチ：見た時刻を保存する', seenNow > back, seenNow);
   await page.reload();
@@ -489,9 +494,9 @@ async function walk(v) {
     );
     await noOverflow('watch（まだウォッチしていない案件）');
     await shot('watch-preview');
-    await page.click(`${pv} .k-acts button:has-text("閉じる")`);
+    await page.click(`${pv} .k-acts button:has-text("とじる")`);
     await page.waitForSelector(pv, { state: 'detached' });
-    check(where, 'ウォッチ：「閉じる」で、いつものウォッチに戻る', (await page.evaluate(() => location.hash)) === '#watch' && (await count(`${W} #w-start`)) === 1, await page.evaluate(() => location.hash));
+    check(where, 'ウォッチ：「とじる」で、いつものウォッチに戻る', (await page.evaluate(() => location.hash)) === '#watch' && (await count(`${W} #w-start`)) === 1, await page.evaluate(() => location.hash));
     await openAt(pm.id);
     await page.click(`${pv} .k-act button:has-text("ウォッチする")`);
     await page.waitForSelector(`li[id="wm-${pm.id}"]`);
@@ -1128,10 +1133,10 @@ async function draft(R) {
   const { browser, data, NOW_MS, today } = R;
   /** 題にはあるが、補助金の題には無いことば2つと、補助金の数（いまのデータから、はじめの幅で1回だけさがす。null は、まださがしていない） */
   let away = null;
-  // 下の3つの確かめ（中小企業向け・ことばをどれもはずした数・個人向け）は、受付中の補助金に合う数を見る。データの日に受付中の補助金
+  // 下の3つの確かめ（中小企業向け・ことばをどれも外した数・個人向け）は、受付中の補助金に合う数を見る。データの日に受付中の補助金
   // （Jグランツ）が無ければ、実際の補助金を写して受付中にしたもの（cases.cjs の openGrant）を、どの幅の文脈でも、Jグランツのファイルに足して答える
   const draftGrantC = cases.reals(listedGrants(data, today)).length ? null : cases.openGrant(data, today);
-  for (const label of ['待ち受けの下書き：決まりの外のことばの行（と、保存した待ち受けの行）', '待ち受けの下書きと行：ことばをどれもはずした数の行', '前の読み方の待ち受け「法人や個人の補助金」：対象だけなら合うものがあるときの一言'])
+  for (const label of ['待ち受けの下書き：決まりの外のことばの行（と、保存した待ち受けの行）', '待ち受けの下書きと行：ことばをどれも外した数の行', '前の読み方の待ち受け「法人や個人の補助金」：対象だけなら合うものがあるときの一言'])
     cases.ran('待ち受けの下書き', label, draftGrantC ? draftGrantC.item : { id: `受付中の補助金 ${listedGrants(data, today).length}件` }, `${today} のデータに、受付中の補助金が無い`, draftGrantC && draftGrantC.from);
   for (const width of widths(320, 390, STEP.words, 1440)) {
     for (const scheme of SCHEMES) {
@@ -1193,7 +1198,7 @@ async function draft(R) {
         await page.waitForSelector('#shell:not(.dock-open)');
       }
 
-      // 1. 合うもののある下書き：見張りの行は出さない。その数を、決まりの外のことばをはずした数としてくらべる
+      // 1. 合うもののある下書き：見張りの行は出さない。その数を、決まりの外のことばを外した数としてくらべる
       await draftOf('中小企業向けの補助金');
       // 対象を条件にしているので、数のあとに、だれ向けかが書かれていないものの数の一言が続くことがある。一言ごとくらべる
       const cap0 = await capOf();
@@ -1206,7 +1211,7 @@ async function draft(R) {
         check(where, '待ち受けの下書き：中小企業向けの補助金の数の一言が読める', cap0.startsWith('いまのデータには、この条件に合うものはありません'), cap0);
         check(where, '待ち受けの下書き：決まりの外のことばの行（と、保存した待ち受けの行）：中小企業向けの補助金がある（受付中の補助金が無ければ作っている）', false, cap0);
       } else {
-        // 2. 決まりの外の言い方（「ならば」）：残ったことばと、それをはずした数を、数の一言の下に。ボタンは札の「×」と同じ
+        // 2. 決まりの外の言い方（「ならば」）：残ったことばと、それを外した数を、数の一言の下に。ボタンは札の「×」と同じ
         const phrase = '中小企業ならば使える補助金';
         const want = `題に「中小企業ならば」があるものは、いまはありません（ほかの条件に合うものは${n0}件）`;
         await draftOf(phrase);
@@ -1217,11 +1222,11 @@ async function draft(R) {
         check(where, '待ち受けの下書き：見張りの行の数は折り返さず、行からはみ出さない', row.numLines === 1 && row.inside, row);
         check(
           where,
-          '待ち受けの下書き：行のボタンは、はずすことばを名前で言う（狭い画面では高さ44px以上）',
-          !!row.btn && row.btn.text === 'ことば「中小企業ならば」をはずす' && row.btn.label === null && (width >= COL.rows || row.btn.h >= 44),
+          '待ち受けの下書き：行のボタンは、外すことばを名前で言う（狭い画面では高さ44px以上）',
+          !!row.btn && row.btn.text === 'ことば「中小企業ならば」を外す' && row.btn.label === null && (width >= COL.rows || row.btn.h >= 44),
           row.btn
         );
-        check(where, '待ち受けの下書き：ことばの札も、これまでどおり押してはずせる', (await chipNames()).includes('ことば「中小企業ならば」をはずす'), await chipNames());
+        check(where, '待ち受けの下書き：ことばの札も、これまでどおり押して外せる', (await chipNames()).includes('ことば「中小企業ならば」を外す'), await chipNames());
         await noOverflow('待ち受けの下書き（見張りの行）');
         if (SHOTS) {
           fs.mkdirSync(SHOTS, { recursive: true });
@@ -1231,7 +1236,7 @@ async function draft(R) {
         await page.waitForSelector(`${W} .w-draft .w-miss`, { state: 'detached' });
         check(
           where,
-          '待ち受けの下書き：行のボタンでことばをはずすと、数がその行の数になり、フォーカスは下書きの中',
+          '待ち受けの下書き：行のボタンでことばを外すと、数がその行の数になり、フォーカスは下書きの中',
           (await capOf()) === cap0 &&
             !(await chipNames()).some(n => n.startsWith('ことば')) &&
             (await page.evaluate(() => !!document.activeElement && !!document.activeElement.closest('.w-draft'))),
@@ -1239,12 +1244,12 @@ async function draft(R) {
         );
         await cancel();
 
-        // 3. 保存した待ち受けにも同じ行。ボタンで、そのことばをはずした待ち受けに置きかえる（チャットで足した待ち受けを直すところ）
+        // 3. 保存した待ち受けにも同じ行。ボタンで、そのことばを外した待ち受けに置きかえる（チャットで足した待ち受けを直すところ）
         await draftOf(phrase);
         await page.click(`${W} .w-draft button:has-text("保存する")`);
         await page.waitForSelector(`${W} .ws .w-miss li`);
         const cardRows = await missRows(`${W} .ws`);
-        check(where, '待ち受けの行：何にも合わなければ、下書きと同じ行とボタン', cardRows.length === 1 && cardRows[0].text === want && !!cardRows[0].btn && cardRows[0].btn.text === 'ことば「中小企業ならば」をはずす' && (width >= COL.rows || cardRows[0].btn.h >= 44), cardRows);
+        check(where, '待ち受けの行：何にも合わなければ、下書きと同じ行とボタン', cardRows.length === 1 && cardRows[0].text === want && !!cardRows[0].btn && cardRows[0].btn.text === 'ことば「中小企業ならば」を外す' && (width >= COL.rows || cardRows[0].btn.h >= 44), cardRows);
         if (SHOTS) await page.locator(`${W} .ws`).first().screenshot({ path: path.join(SHOTS, `watch-card-miss-${width}-${scheme}.png`) });
         const oldId = await page.locator(`${W} .ws`).first().getAttribute('id');
         await page.click(`${W} .ws .w-miss button`);
@@ -1260,7 +1265,7 @@ async function draft(R) {
         const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('yukue.watch')).conds);
         check(
           where,
-          '待ち受けの行：行のボタンで、そのことばをはずした待ち受けに置きかえ、合う数はその行の数',
+          '待ち受けの行：行のボタンで、そのことばを外した待ち受けに置きかえ、合う数はその行の数',
           card.text.includes(`${n0}件を見る`) && card.n === n0 && !card.miss && card.focus && saved.length === 1 && saved[0].words.length === 0,
           { card: card.text.slice(0, 160), saved }
         );
@@ -1270,8 +1275,8 @@ async function draft(R) {
         await page.waitForSelector('section.view[data-view="watch"]');
       }
 
-      // 3b. どのことばも題にはあるのに、1つずつはずしても合うものが出ない条件（「高齢者向けの住宅の補助金」）：
-      //     組ごとの行は出せないので、ことばをどれもはずした数を1行で。ボタンは、ことばを全部はずす（下書きも、保存した待ち受けも）
+      // 3b. どのことばも題にはあるのに、1つずつ外しても合うものが出ない条件（「高齢者向けの住宅の補助金」）：
+      //     組ごとの行は出せないので、ことばをどれも外した数を1行で。ボタンは、ことばを全部外す（下書きも、保存した待ち受けも）
       if (away === null) {
         away = { words: [], n: 0 };
         for (const w of ['住宅', '高齢者', '学生', '介護', '教育', '観光', '医療', '防災']) {
@@ -1287,12 +1292,12 @@ async function draft(R) {
         }
       }
       if (away.words.length < 2) {
-        check(where, '待ち受けの下書きと行：ことばをどれもはずした数の行：題にはあるが補助金の題には無いことばが2つある', false, away);
+        check(where, '待ち受けの下書きと行：ことばをどれも外した数の行：題にはあるが補助金の題には無いことばが2つある', false, away);
       } else {
         const [a, b] = away.words;
         const phrase = `${a}の${b}の補助金`;
         const wantAll = `ことばのほかの条件に合う${away.n}件に、ことばがどれも題にあるものはありません`;
-        const nameAll = `ことば「${a}」と「${b}」を、どれもはずす`;
+        const nameAll = `ことば「${a}」と「${b}」を、どれも外す`;
         const focusInDraft = () => page.evaluate(() => !!document.activeElement && !!document.activeElement.closest('.w-draft'));
         await draftOf(phrase);
         const rows = await missRows(`${W} .w-draft`);
@@ -1300,18 +1305,18 @@ async function draft(R) {
         const names = await chipNames();
         check(
           where,
-          '待ち受けの下書き：どのことばも題にはあるのに何にも合わないときは、ことばをどれもはずした数を、数の一言の下に1行で',
+          '待ち受けの下書き：どのことばも題にはあるのに何にも合わないときは、ことばをどれも外した数を、数の一言の下に1行で',
           (await capOf()).startsWith('いまのデータには、この条件に合うものはありません') && names.filter(n => n.startsWith('ことば')).length === 2 && rows.length === 1 && row.text === wantAll && row.num === `${away.n}件`,
           { cap: await capOf(), names, rows, wantAll }
         );
         check(where, '待ち受けの下書き：その行の数は折り返さず、行からはみ出さない', row.numLines === 1 && row.inside, row);
         check(
           where,
-          '待ち受けの下書き：その行のボタンは、はずすことばを全部、名前で言う（狭い画面では高さ44px以上）',
+          '待ち受けの下書き：その行のボタンは、外すことばを全部、名前で言う（狭い画面では高さ44px以上）',
           !!row.btn && row.btn.text === nameAll && row.btn.label === null && (width >= COL.rows || row.btn.h >= 44),
           row.btn
         );
-        await noOverflow('待ち受けの下書き（ことばをどれもはずした数の行）');
+        await noOverflow('待ち受けの下書き（ことばをどれも外した数の行）');
         if (SHOTS) {
           fs.mkdirSync(SHOTS, { recursive: true });
           await page.locator('#w-stand').screenshot({ path: path.join(SHOTS, `watch-draft-miss-all-${width}-${scheme}.png`) });
@@ -1320,7 +1325,7 @@ async function draft(R) {
         await page.waitForSelector(`${W} .w-draft .w-miss`, { state: 'detached' });
         check(
           where,
-          '待ち受けの下書き：そのボタンでことばを全部はずすと、数がその行の数になり、フォーカスは下書きの中',
+          '待ち受けの下書き：そのボタンでことばを全部外すと、数がその行の数になり、フォーカスは下書きの中',
           (await capOf()).startsWith(`いまのデータで、この条件に合うものは${away.n}件です。`) && !(await chipNames()).some(n => n.startsWith('ことば')) && (await focusInDraft()),
           { cap: await capOf(), chips: await chipNames() }
         );
@@ -1332,7 +1337,7 @@ async function draft(R) {
         const cardRows = await missRows(`${W} .ws`);
         check(
           where,
-          '待ち受けの行：下書きと同じ行とボタン（ことばをどれもはずした数）',
+          '待ち受けの行：下書きと同じ行とボタン（ことばをどれも外した数）',
           cardRows.length === 1 && cardRows[0].text === wantAll && !!cardRows[0].btn && cardRows[0].btn.text === nameAll && cardRows[0].numLines === 1 && cardRows[0].inside && (width >= COL.rows || cardRows[0].btn.h >= 44),
           cardRows
         );
@@ -1351,11 +1356,11 @@ async function draft(R) {
         const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('yukue.watch')).conds);
         check(
           where,
-          '待ち受けの行：そのボタンで、ことばを全部はずした待ち受けに置きかえ、合う数はその行の数',
+          '待ち受けの行：そのボタンで、ことばを全部外した待ち受けに置きかえ、合う数はその行の数',
           card.text.includes(`${away.n}件を見る`) && card.n === away.n && !card.miss && card.focus && saved.length === 1 && saved[0].words.length === 0,
           { card: card.text.slice(0, 160), saved }
         );
-        await noOverflow('待ち受けの札（ことばを全部はずしたあと）');
+        await noOverflow('待ち受けの札（ことばを全部外したあと）');
         await page.evaluate(() => localStorage.removeItem('yukue.watch'));
         await page.reload();
         await page.waitForSelector('section.view[data-view="watch"]');
@@ -1368,7 +1373,7 @@ async function draft(R) {
       check(
         where,
         '待ち受けの下書き：ことばの組が2つなら「ことばは、どれも題にあるものだけ」。札の名前も、そう言う',
-        rel.includes('ことばは、どれも題にあるものだけ') && names.includes('ことば「建築」（題に「DX」もあるものだけ）をはずす') && names.includes('ことば「DX」（題に「建築」もあるものだけ）をはずす'),
+        rel.includes('ことばは、どれも題にあるものだけ') && names.includes('ことば「建築」（題に「DX」もあるものだけ）を外す') && names.includes('ことば「DX」（題に「建築」もあるものだけ）を外す'),
         { rel, names }
       );
       await cancel();
@@ -1378,7 +1383,7 @@ async function draft(R) {
       check(
         where,
         '待ち受けの下書き：「か」でつないだことばは、どれか1つ（一言と札の名前）',
-        rel2.includes('ことばは、どれも題にあるものだけ（「か」でつないだものは、どれか1つ）') && names2.includes('ことば「建築」か「省エネ」のうち、「省エネ」（題に「DX」もあるものだけ）をはずす'),
+        rel2.includes('ことばは、どれも題にあるものだけ（「か」でつないだものは、どれか1つ）') && names2.includes('ことば「建築」か「省エネ」のうち、「省エネ」（題に「DX」もあるものだけ）を外す'),
         { rel2, names2 }
       );
       await cancel();
@@ -1891,7 +1896,7 @@ async function calls(R) {
       hitLk.some(r => r.t === AI_T) && hitLk.some(r => humanTitles.includes(r.t)) && lkOk(hitLk),
       hitLk
     );
-    const testDrop = '#w-stand [data-drop]:has-text("待ち受け「テスト」をやめる")';
+    const testDrop = '#w-stand [data-drop]:has-text("待ち受けを外す：「テスト」")';
     await page.click(testDrop);
     await page.waitForSelector(testDrop, { state: 'detached' });
 
@@ -2381,7 +2386,7 @@ async function noFile(R) {
             where,
             '案件を追っているとき：帯は「数えきれません」と言って数を出さず、言い切れないわけの1行がある（「確認ずみにする」は出さず、「もう一度読み込む」は重ねない。画面全体のボタンは1つ）',
             !!dig &&
-              dig.notes.some(x => x.state === 'failed' && x.text.startsWith('法案と予算の案件を読み込めなかったので、前回見たときからの変化を言い切れません。')) &&
+              dig.notes.some(x => x.state === 'failed' && x.text.startsWith('法案と予算の案件を読み込めなかったので、前回からの変化を言い切れません。')) &&
               dig.answer === '前回からの動きを、数えきれません。' &&
               dig.n === 0 &&
               !dig.seen &&
@@ -3505,7 +3510,7 @@ async function undo(R) {
 
 /**
  * 待ち受けに「いま合うもの」：受付が終わった制度・締切を過ぎた制度や補助金は、数にも一覧にも、下書きの数にも入れない。
- * 合うものは20件ずつ開き、ボタンの数（つぎの20件・のこり・ほかの）は、ほんとうに出る数
+ * 合うものは20件ずつ開き、ボタンの数（次の20件・のこり・ほかの）は、ほんとうに出る数
  */
 async function matches(R) {
   const { data, today, NOW_MS } = R;
@@ -3564,7 +3569,7 @@ async function matches(R) {
       const more = page.locator('[id="wsl-yk-many"] > .lnk, [id="wsl-yk-many"] .w-hits + .lnk');
       const word = (await more.count()) ? (await more.innerText()).trim() : '';
       const rest = first.n - shown;
-      const want = rest <= 0 ? '' : rest > 20 ? `つぎの20件も見る（のこり${rest}件）` : `ほかの${rest}件も見る`;
+      const want = rest <= 0 ? '' : rest > 20 ? `次の20件も見る（のこり${rest}件）` : `ほかの${rest}件も見る`;
       if (n !== shown || word !== want) bad.push({ n, shown, word, want });
       if (rest <= 0 || bad.length) break;
       // 1回めはマウスか指、2回めからはキーボード（はじめの新しい行にフォーカスが移る）
@@ -3580,13 +3585,74 @@ async function matches(R) {
       shown = Math.min(first.n, shown + 20);
       steps++;
     }
-    check(where, '合うものは20件ずつ開き、ボタンの「つぎの20件」「のこりN件」「ほかのN件」は、ほんとうの数。フォーカスは、出てきたはじめの1件へ', bad.length === 0 && steps >= 2, { steps, bad });
+    check(where, '合うものは20件ずつ開き、ボタンの「次の20件」「のこりN件」「ほかのN件」は、ほんとうの数。フォーカスは、出てきたはじめの1件へ', bad.length === 0 && steps >= 2, { steps, bad });
     const allIds = await page.locator(`${list} h4`).evaluateAll(readPlain);
     const closed = [...data.programs.filter(x => x.status === 'closed' || (x.deadline && x.deadline < today)).map(x => x.name), ...data.jgrants.items.filter(x => x.end && x.end.slice(0, 10) < today).map(x => x.title)].map(t => t.replace(/\s+/g, ''));
     const openNow = new Set([...data.programs.filter(x => x.status !== 'closed' && !(x.deadline && x.deadline < today)).map(x => x.name), ...data.jgrants.items.filter(x => !(x.end && x.end.slice(0, 10) < today)).map(x => x.title)].map(t => t.replace(/\s+/g, '')));
     const wrong = allIds.filter(t => closed.includes(t) && !openNow.has(t));
     check(where, `全部開いた数は、「いま合うもの」の数と同じで、その中に、受付の終わったものは無い`, allIds.length === first.n && wrong.length === 0, { n: first.n, opened: allIds.length, wrong });
     await fits('合うものを全部開いたとき');
+    await done();
+  }
+}
+
+/**
+ * ほかに動いている案件：ボタンの数は、開いて全部たどったときの数と同じ（8件で行き止まりにしない）。8件ずつ足し、足した行のはじめへフォーカス。
+ * 待ち受けの行の「待ち受けを外す」は、どの幅でも1行で、行の中におさまる
+ */
+async function others(R) {
+  const { data, NOW_MS } = R;
+  const items = data.matters ? data.matters.items : [];
+  if (!items.length) return skip('ウォッチの約束：ほかに動いている案件', 'ほかに動いている案件の数', '案件のファイルが無い');
+  const cond = { id: 'yk-name', q: '子育ての補助金', kind: ['補助金・助成金'], words: ['子育て'], aud: [], theme: [], area: [] };
+  const own = items[0].id;
+  for (const frame of PROMISE_FRAMES) {
+    const { where, page, fits, done } = await openPromise(R, 'ほかに動いている案件', frame, { conds: [cond], matters: [{ id: own, cur: items[0].cur, title: items[0].title }], seen: new Date(NOW_MS).toISOString() });
+    const btn = page.locator('.w-others > .btn');
+    const n = Number((/^ほかに動いている案件を見る（(\d+)件）$/.exec((await btn.innerText()).trim()) || [0, 0])[1]);
+    await btn.click();
+    const rows = '#w-others .w-cand';
+    const bad = [];
+    let shown = Math.min(8, n);
+    let steps = 0;
+    for (;;) {
+      const at = await page.locator(rows).count();
+      const more = page.locator('#w-others > .lnk');
+      const word = (await more.count()) ? (await more.innerText()).trim() : '';
+      const rest = n - shown;
+      const want = rest <= 0 ? '' : rest > 8 ? `次の8件も見る（のこり${rest}件）` : `ほかの${rest}件も見る`;
+      if (at !== shown || word !== want) bad.push({ at, shown, word, want });
+      if (rest <= 0 || bad.length) break;
+      if (steps) {
+        await more.focus();
+        await page.keyboard.press('Enter');
+      } else await more.click();
+      await page.waitForFunction(([sel, k]) => document.querySelectorAll(sel).length > k, [rows, at]);
+      await drawn(page);
+      const focus = await page.evaluate(sel => [...document.querySelectorAll(sel)].findIndex(li => li.contains(document.activeElement)), rows);
+      if (focus !== shown) bad.push({ focus, want: shown });
+      shown = Math.min(n, shown + 8);
+      steps++;
+    }
+    const ids = await page.locator(`${rows} button[id^="wa-"]`).evaluateAll(bs => bs.map(b => b.id.slice(3)));
+    check(where, 'ほかに動いている案件：ボタンの数は、たどれる数と同じ。8件ずつ足し、フォーカスは出てきたはじめの1件へ', n > 0 && bad.length === 0, { n, steps, bad });
+    check(where, 'ほかに動いている案件：どれも1回ずつで、案件のファイルにあり、もう追っている案件は無い', new Set(ids).size === n && ids.every(id => id !== own && items.some(m => m.id === id)), { n, ids: ids.length });
+    await fits('ほかに動いている案件を全部開いたとき');
+    if (SHOTS) await page.locator('#w-m').screenshot({ path: path.join(SHOTS, `watch-others-${frame.width}.png`) });
+    for (const width of frame.width === 390 ? [320, 390, 820] : [1024, 1440]) {
+      await page.setViewportSize({ width, height: 900 });
+      await drawn(page);
+      const r = await page.locator('[data-drop="cond:yk-name"]').evaluate(b => {
+        const c = b.cloneNode(true);
+        c.querySelectorAll('.sr').forEach(x => x.remove());
+        const range = document.createRange();
+        range.selectNodeContents(b.firstChild);
+        const box = b.getBoundingClientRect();
+        const row = b.closest('li').getBoundingClientRect();
+        return { t: b.textContent, seen: c.textContent.trim(), lines: range.getClientRects().length, left: box.left - row.left, right: row.right - box.right, over: document.documentElement.scrollWidth - document.documentElement.clientWidth };
+      });
+      check(where, `待ち受けの行のボタンは「待ち受けを外す」と言い、1行で、行の中におさまる（${width}px）`, r.seen === '待ち受けを外す' && r.t === '待ち受けを外す：「子育ての補助金」' && r.lines === 1 && r.left >= -1 && r.right >= -1 && r.over <= 0, r);
+    }
     await done();
   }
 }
@@ -3787,4 +3853,4 @@ async function wait(R) {
   }
 }
 
-module.exports = { walk, sizes, track, draft, cutoffDays, calls, cutoffs, cutoffChips, midnight, noFile, notHere, stages, stopped, late, lateStand, hold, reveal, moved, undo, matches, news, wait };
+module.exports = { walk, sizes, track, draft, cutoffDays, calls, cutoffs, cutoffChips, midnight, noFile, notHere, stages, stopped, late, lateStand, hold, reveal, moved, undo, matches, others, news, wait };

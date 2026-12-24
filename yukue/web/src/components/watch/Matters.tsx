@@ -1,34 +1,51 @@
-/** 追っている案件：1行に1件（MatterRow）。そのあとに、ほかに動いている案件（たたんでおき、押すと足せる行が出る） */
-import { useState } from 'react';
+/** 追っている案件：1行に1件（MatterRow）。そのあとに、ほかに動いている案件（とじておき、押すと足せる行が8件ずつ出る） */
+import { useRef, useState } from 'react';
 import type { OptionalKey } from '../../data/load.ts';
 import type { MatterView } from '../../lib/watch.ts';
 import type { Matter } from '../../types.ts';
 import { FileNote } from '../FileNote.tsx';
 import { P, Rows, Section } from '../Kit.tsx';
+import { focusAdded } from '../viewFocus.ts';
 import { goneOf, GoneRow } from './bits.tsx';
 import { LaterMatter, LostMatter, MatterRow } from './MatterRow.tsx';
 import { CandidateRow } from './Start.tsx';
 import type { WatchPart } from './types.ts';
 
-/** 「ほかに動いている案件」に出す数 */
+/** 「ほかに動いている案件」に、1度に足す数 */
 const MORE_LIMIT = 8;
 
-/** ほかに動いている案件。数とボタンの1行。押すと、1回押すだけで足せる行が出る */
+/** ほかに動いている案件。ボタンは、ほんとうの数を言う。押すと、1回押すだけで足せる行が8件ずつ出る */
 function Others({ list, onAdd }: { list: readonly Matter[]; onAdd: (id: string) => void }) {
   const [open, setOpen] = useState(false);
+  const [page, setPage] = useState(MORE_LIMIT);
+  const box = useRef<HTMLDivElement>(null);
+  const rest = list.length - page;
   if (!list.length) return null;
   return (
     <div className="k-after w-others w-screen">
       <button className="btn btn-ghost" type="button" aria-expanded={open} aria-controls="w-others" onClick={() => setOpen(!open)}>
         {open ? 'ほかに動いている案件をとじる' : `ほかに動いている案件を見る（${list.length}件）`}
       </button>
-      <div id="w-others" hidden={!open}>
+      <div id="w-others" hidden={!open} ref={box}>
         {open && (
           <Rows label="ほかに動いている案件">
-            {list.map(m => (
+            {list.slice(0, page).map(m => (
               <CandidateRow key={m.id} m={m} onAdd={onAdd} />
             ))}
           </Rows>
+        )}
+        {open && rest > 0 && (
+          <button
+            className="lnk"
+            type="button"
+            onClick={e => {
+              const byKey = e.detail === 0;
+              setPage(page + MORE_LIMIT);
+              requestAnimationFrame(() => focusAdded(box.current?.querySelectorAll('.k-row')[page], Math.min(rest, MORE_LIMIT), byKey));
+            }}
+          >
+            {rest > MORE_LIMIT ? `次の${MORE_LIMIT}件も見る（のこり${rest}件）` : `ほかの${rest}件も見る`}
+          </button>
         )}
       </div>
     </div>
@@ -87,12 +104,12 @@ export function Matters({ views, n, seen, file, notes, others, onAdd, undo, focu
         <>
           <P className="k-empty">いま追っている案件はありません。</P>
           <P className="k-text">
-            {others ? '「政策の動き」で項目を開き、「ウォッチする」を押すと、ここに並びます。' : '上の候補から選ぶか、「政策の動き」で「ウォッチする」を押してください。'}
+            {others ? '「政策の動き」で項目を開き、「ウォッチする」を押すと、ここに並びます。' : '上の候補からえらぶか、「政策の動き」で「ウォッチする」を押してください。'}
           </P>
         </>
       )}
       <FileNote keys={notes} what="ほかに動いている案件" className="k-after" />
-      {others && <Others list={others.slice(0, MORE_LIMIT)} onAdd={onAdd} />}
+      {others && <Others list={others} onAdd={onAdd} />}
     </Section>
   );
 }

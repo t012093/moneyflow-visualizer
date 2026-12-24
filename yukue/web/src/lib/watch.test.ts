@@ -894,7 +894,7 @@ describe('締切より前に済ませる手順の期限（持続化補助金の�
   it('前回からの変化：手順の期限まで14日以内に入ったら、その期限のこととして知らせる', () => {
     const sum = summarizeWatch(watching('2026-11-15T00:00:00.000Z', ['prog:jizoku-tsujo']), ix, deps, '2026-12-03');
     expect(sum.changes.map(c => [c.kind, c.key, c.date, c.text, c.of, c.target])).toEqual([
-      ['deadline', 'prog:jizoku-tsujo', '2026-12-04', `${WHAT}の期限が近づいています（あと1日）`, '小規模事業者持続化補助金（一般型 通常枠）第20回', 'wd-prog:jizoku-tsujo']
+      ['deadline', 'dl:prog:jizoku-tsujo', '2026-12-04', `${WHAT}の期限が近づいています（あと1日）`, '小規模事業者持続化補助金（一般型 通常枠）第20回', 'wd-prog:jizoku-tsujo']
     ]);
     expect(summarizeWatch(watching('2026-11-15T00:00:00.000Z', ['prog:jizoku-tsujo']), ix, deps, '2026-12-04').changes.map(c => c.text)).toEqual([`${WHAT}は、きょうが期限です`]);
     // 前回見たとき（11月25日）に、手順の期限はもう14日以内だった。締切（12月15日）が14日以内に入ったことは、別には知らせない
@@ -902,7 +902,7 @@ describe('締切より前に済ませる手順の期限（持続化補助金の�
   });
 
   it('前回からの変化：前回見たときにはまだだった手順の期限を過ぎたら、そのことを1件。過ぎてから見ていれば数えない', () => {
-    const closed = [['deadline', 'prog:jizoku-tsujo', '2026-12-04', `${WHAT}は12月4日（金）で締め切られました`]];
+    const closed = [['deadline', 'dl:prog:jizoku-tsujo', '2026-12-04', `${WHAT}は12月4日（金）で締め切られました`]];
     const at = (seen: string, today: string) =>
       summarizeWatch(watching(seen, ['prog:jizoku-tsujo']), ix, deps, today).changes.map(c => [c.kind, c.key, c.date, c.text]);
     expect(at('2026-12-02T03:00:00.000Z', '2026-12-05')).toEqual(closed);
@@ -967,7 +967,7 @@ describe('締切より前に済ませる手順の期限（持続化補助金の�
       ['2026-12-25', '二段の制度の締切', '事前の届け出は12月4日（金）で締め切られました ・ 書類の発行依頼は12月10日（木）まで（あと5日）']
     ]);
     // 前回見たのが1つ目の期限より前なら、変化は「締め切られました」の1件（2つ目の期限が近いことは、別には数えない）
-    expect(summarizeWatch(w('2026-12-02T03:00:00.000Z'), ix2, deps, today).changes.filter(c => c.key === 'prog:two').map(c => [c.date, c.text])).toEqual([
+    expect(summarizeWatch(w('2026-12-02T03:00:00.000Z'), ix2, deps, today).changes.filter(c => c.key === 'dl:prog:two').map(c => [c.date, c.text])).toEqual([
       ['2026-12-04', '事前の届け出は12月4日（金）で締め切られました']
     ]);
     // 1つ目の期限の前は、近いほうの期限だけを言う（ふつうの手順の期限と同じ）
@@ -1024,7 +1024,7 @@ describe('前回見たときからの変化', () => {
       ['cond', 'jg:tokyo', '2026-11-28', '「【東京都】省エネ型設備の導入支援」の受付が始まりました'],
       ['matter', 'ev:m:hosei2:1', '2026-11-28', '政府案を閣議決定'],
       // 前回（11月25日）から、締切まで14日以内に入った（12月10日の14日前は11月26日）。これから来る日なので、もう起きたことのあと
-      ['deadline', 'jg:shoene', '2026-12-10', '締切が近づいています（あと8日）']
+      ['deadline', 'dl:jg:shoene', '2026-12-10', '締切が近づいています（あと8日）']
     ]);
     expect(sum.changes.find(c => c.key === 'jg:tokyo')?.target).toBe('ws-' + base.conds[0]!.id);
     expect(sum.changes.find(c => c.key === 'ev:m:hosei2:1')?.target).toBe('wm-m:hosei2');
@@ -1403,7 +1403,7 @@ describe('同じ補助金を1つに数える', () => {
     expect(hitsOf(readCond('GXの補助金'), only, TODAY, themeName)).toHaveLength(1);
   });
 
-  it('締切は、どの入口からウォッチしても1枚。変化も1件', () => {
+  it('締切は、どの入口からウォッチしても1枚。始まったことと、締切が近づいたことが、それぞれ1件', () => {
     const w: WatchState = {
       ...emptyWatch(new Date('2026-11-01T00:00:00.000Z')),
       conds: [readCond('GXの補助金')],
@@ -1415,8 +1415,11 @@ describe('同じ補助金を1つに数える', () => {
     };
     const sum = summarizeWatch(w, ix, { matterOf: () => null, themeName }, TODAY);
     expect(sum.deadlines.map(d => d.key)).toEqual([key]);
-    // 受付開始（11月9日）は前回（11月1日）より後。2次公募の知らせも、締切が近づいたことも、同じ補助金のことなので、合わせて1件
-    expect(sum.changes.map(c => [c.kind, c.key, c.text])).toEqual([['cond', key, '「GX地域共創補助金2026」の受付が始まりました']]);
+    // 受付開始（11月9日）は前回（11月1日）より後。2次公募の知らせは同じことなので、合わせて1件。締切が近づいたことは、別のこと（3つの入口で1件）
+    expect(sum.changes.map(c => [c.kind, c.key, c.text])).toEqual([
+      ['cond', key, '「GX地域共創補助金2026」の受付が始まりました'],
+      ['deadline', 'dl:' + key, '締切が近づいています（あと12日）']
+    ]);
   });
 
   it('受付が前から始まっていた補助金でも、同じ補助金の新しい知らせを前回より後に見つけたら、1件として知らせる', () => {
@@ -1484,7 +1487,7 @@ describe('制度の公式ページが事務局のページで、Jグランツの
     expect(ix.byKey.get(key)).toMatchObject({ src: 'jgrant', theme: 'industry', aud: ['biz', 'npo'], who: '創業した小規模事業者', end: '2026-12-15' });
   });
 
-  it('どちらの入口から締切をウォッチしても1枚、前回からの変化も1件', () => {
+  it('どちらの入口から締切をウォッチしても1枚。前回からの変化は、受付が始まったことと、締切が近づいたことが1件ずつ', () => {
     const w: WatchState = {
       ...emptyWatch(new Date('2026-11-02T00:00:00.000Z')),
       conds: [readCond('創業の補助金')],
@@ -1495,7 +1498,7 @@ describe('制度の公式ページが事務局のページで、Jグランツの
     };
     const sum = summarizeWatch(w, ix, { matterOf: () => null, themeName }, TODAY);
     expect(sum.deadlines.map(d => d.key)).toEqual([key]);
-    expect(sum.changes.map(c => c.key)).toEqual([key]);
+    expect(sum.changes.map(c => c.key)).toEqual([key, 'dl:' + key]);
   });
 
   it('もとにしたページにJグランツの補助金がいくつもあれば、データにあるものが1つのときだけ同じものにする', () => {

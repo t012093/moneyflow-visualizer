@@ -1,5 +1,5 @@
 /**
- * 藍の池：ウォッチ中の動き。変化があればまずそれを（数は、上のメニューの「ウォッチ」の数と同じ）、つぎに近い締切、日の決まっていない節目。
+ * 藍の池：ウォッチ中の動き。変化があればまずそれを（数は、上のメニューの「ウォッチ」の数と同じ）、次に近い締切、日の決まっていない節目。
  * 何も置いていない人には、何ができるかと、始め方を
  */
 import { useMemo, type ReactNode } from 'react';
@@ -87,7 +87,7 @@ export function WatchPond() {
                 'ウォッチ中の動き'
               )}
             </h2>
-            {!unsure && <HomeText>{lead(hasWatches(watch), w.count?.kind ?? null, lines.length)}</HomeText>}
+            {!unsure && <HomeText>{lead(hasWatches(watch), w.count?.kind ?? null, lines.length, w.deadlines.length > 0)}</HomeText>}
             <FileNote keys={needs} />
             <StaleLine on={stale.line} n={stale.n} />
             <p className="hm-links">
@@ -112,11 +112,12 @@ export function WatchPond() {
   );
 }
 
-function lead(any: boolean, kind: 'changes' | 'deadlines' | null, rows: number): string {
-  if (!any) return '気になる法案や補助金を置いておくと、動きがあったときと、締切が近づいたときに、ここに出ます。';
-  if (kind === 'changes') return '前回見たときから変わったことと、近い締切です。';
-  if (kind === 'deadlines') return '選んだ締切が、近い順に並びます。';
-  return rows ? '次の節目です。前回見たときから、変化はありません。' : '前回見たときから、変化はありません。これからの締切や節目も、いまはありません。';
+/** due は、下に締切の行が並ぶか（無ければ、締切のことは言わない） */
+function lead(any: boolean, kind: 'changes' | 'deadlines' | null, rows: number, due: boolean): string {
+  if (!any) return '気になる法案や補助金をウォッチに入れておくと、動きがあったときと、締切が近づいたときに、ここに出ます。';
+  if (kind === 'changes') return due ? '前回から変わったことと、近い締切です。' : '前回から変わったことです。';
+  if (kind === 'deadlines') return 'えらんだ締切が、近い順に並びます。';
+  return rows ? '次の節目です。前回から、変化はありません。' : '前回から、変化はありません。これからの締切や節目も、いまはありません。';
 }
 
 /** 押すとウォッチの画面の、その行へ行く行 */

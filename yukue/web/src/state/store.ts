@@ -55,12 +55,13 @@ import {
   watchedDeadline,
   watchedMatter,
   type Condition,
+  type WatchedMatter,
   type WatchState,
   type WatchSummary
 } from '../lib/watch.ts';
 import { watchDayInBrowser } from './day.ts';
 import { applyArgOf, argText, parseRoute, routePath, textArg, updatesArg, updatesCondsOf } from './route.ts';
-import type { Program, ThemeId, UpdateType } from '../types.ts';
+import type { Matter, Program, ThemeId, UpdateType } from '../types.ts';
 
 export type FindMode = 'match' | 'all' | 'jgrants';
 
@@ -336,6 +337,11 @@ export class AppStore {
       stale: 0,
       reveal: null
     };
+    // 直した日時は、保存にも書く（そのままだと、開くたびに「いま」が動き、近づいた締切などを、いつまでも知らせられない）
+    if (this.watchFixed) {
+      const raw = JSON.stringify(this.state.watch);
+      if (storage.setRaw('watch', raw)) this.lastRaw.watch = raw;
+    }
     // 1件を指すアドレスで開いたとき（#updates/…　など）は、その1件が見える状態から始める
     this.state = { ...this.state, ...this.arrivalPatch(route.view, route.arg) };
     this.pendingArg = this.waitsForArg(route.view, route.arg) ? { view: route.view, arg: route.arg } : null;
@@ -722,14 +728,20 @@ export class AppStore {
     }
   }
 
+  /** readWatch が、いちばんあとに読んだ中身の日時を直したか */
+  private watchFixed = false;
+
   /**
    * 保存されていたウォッチを読む。画面の日付の関数が扱えない「確認した日時」（とても遠い年など）はいまにし、
-   * 読めない日付の締切は捨てる（そのままだと、画面が出なくなることがある）。
+   * 読めない日付の締切は捨てる（そのままだと、画面が出なくなることがある）。いまより先の日時の控えも、いまにする（直したら watchFixed）。
    * 追っている案件のIDは、いまの案件のIDにそろえる
    */
   private readWatch(v: unknown): WatchState {
     const now = this.env.now();
-    return resolveMatterIds(repairWatchDates(cleanWatch(v, now), now), this.model.matterIdOf);
+    const saved = cleanWatch(v, now);
+    const watch = repairWatchDates(saved, now);
+    this.watchFixed = watch !== saved;
+    return resolveMatterIds(watch, this.model.matterIdOf);
   }
 
   /**
@@ -959,7 +971,7 @@ export class AppStore {
     const m = this.model.matterOf(id);
     if (!m) return false;
     const w = this.state.watch;
-    this.saveWatch({ ...w, matters: [...w.matters, watchedMatter(id, m, this.model.watchIndex, this.nowIso())] });
+    this.saveWatch({ ...w, matters: [...w.matters, this.noteMatter(id, m, this.nowIso())] });
     return true;
   };
 
@@ -981,6 +993,15 @@ export class AppStore {
       return false;
     }
     return this.watchMatter(id);
+  };
+
+  /**
+   * 案件の、いまの段階と出来事を控える（lib/watch.ts の watchedMatter）。案件のファイルがそろっていなければ、見せたものは日時だけ
+   * （動きだけから組み立てた代わりの案件には、前からの出来事が無い。届いたあとで、それを新しいと言わないように）
+   */
+  private noteMatter = (id: string, m: Matter, at: string): WatchedMatter => {
+    const noted = watchedMatter(id, m, this.model.watchIndex, at);
+    return fileStatus(this.model.data, 'matters').state === 'ready' ? noted : { ...noted, shown: { at } };
   };
 
   /** いま合っているものを、見せたものとして控える（lib/watch.ts の Shown）。補助金のファイルは、起動のあとに届く */
@@ -1129,7 +1150,7 @@ export class AppStore {
     const at = this.nowIso();
     const matters = w.matters.map(x => {
       const m = this.model.matterOf(x.id);
-      return m ? watchedMatter(x.id, m, this.model.watchIndex, at) : x;
+      return m ? this.noteMatter(x.id, m, at) : x;
     });
     this.saveWatch({ ...w, matters, conds: w.conds.map(c => this.standNow(c, at)), seen: at });
   };
