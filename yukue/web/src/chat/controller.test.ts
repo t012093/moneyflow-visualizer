@@ -7,7 +7,7 @@ import { ChatController, conversation, replyButtons, type ChatMessage, type Fram
 import { createLocalProvider, LATER_NOTE, LATER_NOTE_MS, LATER_WAIT_MS } from './local.ts';
 import { createRemoteProvider } from './remote.ts';
 import { FALLBACK_NOTE, NOTE, whoAnswers } from './texts.ts';
-import type { ChatProvider } from './types.ts';
+import type { ChatProvider, ChatReply, ReplyAction } from './types.ts';
 
 /** 1こまを待たずに、すぐ書きかえる（届くたびの表示を確かめるため） */
 const now: FrameScheduler = fn => {
@@ -540,7 +540,7 @@ describe('会話の進行（かんたん応答）', () => {
           expect(m.note).toBeUndefined();
         }
       }
-      expect(NOTE.stayed).toBe('ほかの画面をご覧になっていたので、画面は動かしていません。下のボタンで開けます。');
+      expect(NOTE.stayed).toBe('ほかの画面をご覧になっていたので、画面は動かしていません。上のボタンで開けます。');
     });
 
     it('かんたん応答：待つ長さのうちに読めずに終わった答えも、画面は動かさず、一覧はボタンで開く（動かさなかったという1行は要らない）。AIにつながらず代わりに答えたときは、その知らせに続ける', async () => {
@@ -657,6 +657,44 @@ describe('会話の進行（かんたん応答）', () => {
       expect(replyButtons(m).map(b => b.run)).toEqual([act.run]);
       expect(m.note).toEqual({ kind: 'stopped', text: `${NOTE.stopped}${NOTE.stayed}` });
     });
+  });
+
+  it('やりとりを消す（reset）：あいさつだけに戻る。待っていた答えがおくれて届いても、出さず、画面もウォッチも動かさない。すぐ次を聞ける', async () => {
+    let hash = 'home';
+    const env: Env = { readHash: () => hash, writeHash: v => void (hash = v), isOverlay: () => false, now: () => new Date('2026-12-03T03:00:00Z') };
+    const store = new AppStore(makeModel(), env);
+    const waits: ((r: ChatReply) => void)[] = [];
+    let send: ((a: ReplyAction) => void) | undefined;
+    // 止めても返事をする provider（止まらない通信）
+    const p: ChatProvider = {
+      kind: 'ai', modeLabel: '', footnote: '',
+      ask: (_q, _c, o) => {
+        send ??= o?.onAction;
+        return new Promise(r => waits.push(r));
+      }
+    };
+    const chat = new ChatController(store, p, () => true, now);
+    const first = chat.getState().messages;
+    const flow = { label: 'お金の流れを表示', run: { kind: 'view', view: 'flow' } } as const;
+    const late = chat.ask('いまの設定に合う制度は？');
+    chat.setInput('打ちかけ');
+    chat.reset();
+    expect(chat.getState()).toMatchObject({ messages: first, busy: false, input: '', notice: null });
+    // つぎの質問を待っているあいだに、前の答えが届く
+    const next = chat.ask('防衛費は？');
+    send!(flow);
+    waits[0]!({ text: '設定に合う制度は…', by: 'ai', action: flow, effects: [{ kind: 'watch-matter', id: 'shuseian' }] });
+    await late;
+    expect(chat.getState().busy).toBe(true);
+    expect(store.getState().view).toBe('home');
+    expect(store.getState().watch.matters).toEqual([]);
+    expect(chat.getState().messages.map(m => m.text)).toEqual([first[0]!.text, '防衛費は？', '']);
+    waits[1]!({ text: '9.0兆円です。', by: 'ai' });
+    await next;
+    expect(chat.getState().busy).toBe(false);
+    expect(chat.getState().messages.at(-1)!.text).toBe('9.0兆円です。');
+    chat.reset();
+    expect(chat.getState().messages).toEqual(first);
   });
 
   it('provider が kind を持たないときは、かんたん応答として扱う', async () => {

@@ -6,6 +6,7 @@
  * サーバーのAIを使う作りでは、AIにつながるか（AiStatus）で言い分ける（whoAnswers）。
  */
 import { CHAT_FOOTNOTE, CHAT_MODE_LABEL } from '../content.ts';
+import { apiBase } from '../lib/api.ts';
 import type { AiStatus } from './types.ts';
 
 /** 見出しの横の呼び名（AIが答えるとき） */
@@ -22,6 +23,9 @@ export const FALLBACK_NOTE = 'AIにつながらないため、代わりに答え
 
 /** 答えのいちばん上の印 */
 export const BY_LABEL = { ai: 'AIの回答', local: CHAT_MODE_LABEL } as const;
+
+/** 制度の行と申請の準備の、条件を聞くボタン。サーバーが無い作りでは、答えるのはAIではないので、AIに確認するとは言わない */
+export const condAskLabel = (server: string | null = apiBase()): string => (server ? '条件をAIに確認' : '条件を「AIに聞く」で見る');
 
 /** 見出しの札と、入力欄の下の説明（1行と、「くわしく」で開く残り） */
 export interface WhoAnswers {
@@ -74,7 +78,7 @@ export const NOTE = {
    * 答え（の操作）が届いたとき、読む人が聞いたときとちがう画面にいたので、画面を動かさなかったとき（答えの文が「画面に開きました」と言っていても）。
    * 操作は答えの下のボタンに残る。ほかの知らせがあれば、その文のあとに続ける（chat/controller.ts）
    */
-  stayed: 'ほかの画面をご覧になっていたので、画面は動かしていません。下のボタンで開けます。',
+  stayed: 'ほかの画面をご覧になっていたので、画面は動かしていません。上のボタンで開けます。',
   limit: '上限に達したため、ここまでで止まりました。',
   refusal: 'この質問には、お答えできませんでした。聞き方を変えて、もう一度お試しください。',
   error: 'うまく答えを作れませんでした。もう一度お試しください。',

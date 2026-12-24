@@ -4,6 +4,7 @@
  * 行に出す短い言い方ではなく、いつも元の文を出す
  */
 import type { ReactNode } from 'react';
+import { condAskLabel } from '../chat/texts.ts';
 import { dayText } from '../lib/dates.ts';
 import { fieldLabel, reasonsOf, sourcesOf, statusLine } from '../lib/find.ts';
 import { confirmFor, type Match } from '../lib/match.ts';
@@ -133,7 +134,7 @@ export function ProgramDetail({ p, m, today, nameId, onSetting }: { p: Program; 
       </dl>
       <p className="fd-ai">
         <button className="lnk" type="button" aria-describedby={nameId} onClick={() => void chat.ask(`「${p.name}」の対象になる条件を教えて`)}>
-          条件をAIに確認
+          {condAskLabel()}
         </button>
       </p>
     </>

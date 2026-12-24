@@ -1,6 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { CHAT_FOOTNOTE, CHAT_MODE_LABEL } from '../content.ts';
-import { AI_FOOTNOTE, AI_MODE_LABEL, AI_PROFILE_FOOTNOTE, BY_LABEL, FALLBACK_NOTE, waitText, whoAnswers } from './texts.ts';
+import { AI_FOOTNOTE, AI_MODE_LABEL, AI_PROFILE_FOOTNOTE, BY_LABEL, condAskLabel, FALLBACK_NOTE, waitText, whoAnswers } from './texts.ts';
+
+describe('条件を聞くボタン', () => {
+  it('サーバーがあれば「条件をAIに確認」。無い作りでは、AIに確認するとは言わない', () => {
+    expect(condAskLabel('https://api.example.org')).toBe('条件をAIに確認');
+    expect(condAskLabel(null)).toBe('条件を「AIに聞く」で見る');
+  });
+});
 
 describe('だれが答えるかの言い方', () => {
   it('サーバーなし：かんたん応答。AIではなく、何も送らない', () => {

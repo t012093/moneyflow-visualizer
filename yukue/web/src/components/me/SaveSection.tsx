@@ -68,7 +68,7 @@ function TwicePress({ armed, label, sure, what, onClick }: { armed: boolean; lab
 
 /** onReset：記録を丸ごと入れかえた・消したとき（「やめる」のあとの「もどす」を、片づける） */
 export function SaveSection({ onReset }: { onReset: () => void }) {
-  const { store } = useApp();
+  const { store, chat } = useApp();
   const st = useUi();
   const stale = useStale();
   const fileRef = useRef<HTMLInputElement>(null);
@@ -126,12 +126,14 @@ export function SaveSection({ onReset }: { onReset: () => void }) {
     }
     setArm(null);
     setLoaded(null);
+    // 「AIに聞く」のやりとりを先に（答えの文に設定が残っている。待っている答えが、消したあとのウォッチを書きかえることもない）
+    chat.reset();
     store.wipe();
     store.clearWatch();
     // このサイトが保存したものを、残さず消す（「AIに聞く」を開いていたか、前の版が残したものも）
     wipeSiteKeys();
     onReset();
-    tell('すべて消しました。このサイトがこのブラウザーに保存したものは、もうありません。');
+    tell('すべて消しました。「AIに聞く」のやりとりも消しました。このサイトがこのブラウザーに保存したものは、もうありません。');
   };
 
   const wipeWatch = (): void => {
