@@ -1,5 +1,5 @@
 /** 「政策の動き」の並べ方・絞り込み・ホームに出す分の取り出し。どれも純粋な関数。 */
-import type { Briefing, CalendarEntry, Matter, Program, ThemeId, UpdateItem, UpdateType } from '../types.ts';
+import type { Briefing, CalendarEntry, Matter, MatterEvent, Program, ThemeId, UpdateItem, UpdateType } from '../types.ts';
 import { calendarWhen, dayText, daysBetween, deadlineLabel, eventDateLabel, parseYmd } from './dates.ts';
 import { CUT_PAST_NOTE, cutNextText, cutoffOf, cutPastText, statusWord } from './find.ts';
 
@@ -537,8 +537,20 @@ export const aiWritten = (u: Pick<UpdateItem, 'enriched'> | null | undefined): b
  */
 export const aiTitle = (u: Pick<UpdateItem, 'enriched' | 'title' | 'originalTitle'>): boolean => aiWritten(u) && u.title !== u.originalTitle;
 
-/** 案件の題・要約・「何が変わる」などが、AIが書いた動きから写したものか（案件の題と文は、同じIDの動きから写す） */
+/** 案件の要約・「何が変わる」などが、AIが書いた動きから写したものか（案件の題と文は、同じIDの動きから写す）。題は matterAiTitle */
 export const matterAi = (m: Pick<Matter, 'id'>, upById: ReadonlyMap<string, UpdateItem>): boolean => aiWritten(upById.get(m.id));
+
+/** 案件の題が、AIが書いた題か（同じIDの動きの題。題が発表元のままの動きなら、発表元の題：aiTitle） */
+export const matterAiTitle = (m: Pick<Matter, 'id'>, upById: ReadonlyMap<string, UpdateItem>): boolean => {
+  const u = upById.get(m.id);
+  return !!u && aiTitle(u);
+};
+
+/** 案件の出来事の文が、AIが書いた文か。文は、もとになった動きの題（collector の derive/matters.ts）で、題でないときは、その動きの中の文 */
+export const eventAi = (e: Pick<MatterEvent, 'text' | 'updateId'>, upById: ReadonlyMap<string, UpdateItem>): boolean => {
+  const u = e.updateId ? upById.get(e.updateId) : undefined;
+  return !!u && (e.text === u.title ? aiTitle(u) : aiWritten(u));
+};
 
 /** 成立・公布・施行まで進んだ法律か */
 export function isPassedLaw(u: UpdateItem): boolean {
@@ -671,8 +683,7 @@ export function resolveBriefing(briefing: Briefing | null, updates: readonly Upd
     const update = byId.get(it.id);
     if (!update || out.some(x => x.update.id === update.id)) continue;
     const text = it.text || update.title;
-    const own = text === update.title || text === update.summary;
-    out.push({ update, text, ai: own ? aiWritten(update) : briefing?.method === 'ai' });
+    out.push({ update, text, ai: text === update.title ? aiTitle(update) : text === update.summary ? aiWritten(update) : briefing?.method === 'ai' });
   }
   if (out.length) return out.slice(0, max);
   const visible = sortUpdates(withoutNoise(updates));
@@ -685,7 +696,7 @@ export function resolveBriefing(briefing: Briefing | null, updates: readonly Upd
     })
     .sort((a, b) => b.importance - a.importance)
     .slice(0, 3)
-    .map(update => ({ update, text: update.title, ai: aiWritten(update) }));
+    .map(update => ({ update, text: update.title, ai: aiTitle(update) }));
 }
 
 export interface AgendaRow {

@@ -15,7 +15,7 @@ import { grantDue, programDue, rowAmt } from '../due.ts';
 import { cutNextText, cutoffOf, statusWord } from '../find.ts';
 import { amountParts, choOf } from '../format.ts';
 import { areaLabel, filterJGrants } from '../jgrants.ts';
-import { aiWritten, callKind, isCallStep, isHttps, lastMarked, lastRecorded, matterAi, matterCallUpdate, matterStage, safeLinks, twinSeen, updateStage, type RowStage } from '../updates.ts';
+import { aiTitle, callKind, isCallStep, isHttps, lastMarked, lastRecorded, matterAiTitle, matterCallUpdate, matterStage, safeLinks, twinSeen, updateStage, type RowStage } from '../updates.ts';
 import { canonicalKey, programKey } from '../watch.ts';
 import { fmtYen } from '../yen.ts';
 import { makeDoc, rawField, type Corpora } from './engine.ts';
@@ -145,7 +145,7 @@ export function updatesCorpus(
         external: false,
         ...(stage ? { stage } : {}),
         ...(call ? { call } : {}),
-        ...(aiWritten(u) ? { ai: true } : {})
+        ...(aiTitle(u) ? { ai: true } : {})
       };
       const last = stage?.undated && owner ? lastRecorded(owner.events) : null;
       return withSource(last ? withDate(out, last, 'last') : withDate(out, u.date, 'event'), safeLinks(u.links)[0]);
@@ -204,7 +204,7 @@ export function matterHref(m: Matter): { href: string; external: boolean } {
  * その動きと同じ公募の、人が確かめた制度（progOf。lib/callProgram.ts の callProgram）も call に入れる
  * （政策の動きの行と同じく、締切より前の手順の期限を言うため）。
  * 締切の日付が分からなければ、段階の名前だけ（「意見募集」。いまの状態は言わない）。
- * 題・要約が、AIが書いた動きから写したものなら ai の印（lib/updates.ts の matterAi）。
+ * 題が、AIが書いた動きの題なら ai の印（lib/updates.ts の matterAiTitle）。
  * いまの段階の日付が記録に無い案件（stage の undated）の日付は、いちばん新しい出来事の日を「最後の記録」（dateRole の last）として出す。
  * ほかの案件の日付は、段階に進んだことの記録のうち、いちばん新しい出来事の日（閣議で公布を決めた日ではない：matterDate）
  */
@@ -233,7 +233,7 @@ export function mattersCorpus(
         badge: { text: t.n },
         ...matterHref(m),
         ...(u?.stage ? { call: { stage: u.stage, ...(u.deadline ? { deadline: u.deadline } : {}), ...(prog ? { prog } : {}) } } : {}),
-        ...(matterAi(m, upById) ? { ai: true } : {})
+        ...(matterAiTitle(m, upById) ? { ai: true } : {})
       };
       if (stage) out.stage = stage;
       const day = matterDate(m, stage);

@@ -1130,7 +1130,7 @@ describe('前回見たときからの変化', () => {
     it('索引：動きの候補と、AIが書いた動きのID。Jグランツの補助金にまとめたものは、補助金の題（札なし）と、知らせる題（札あり）', () => {
       expect(ix.byKey.get('up:' + AI)?.ai).toBe(true);
       expect(ix.byKey.get('up:pc:human')?.ai).toBe(false);
-      expect([...ix.aiIds]).toEqual([AI, 'up:jg-ai']);
+      expect([...ix.aiTitles]).toEqual([AI, 'up:jg-ai']);
       const jg = ix.byKey.get('jg:shoene');
       expect([jg?.title, jg?.ai, jg?.news]).toEqual([grants[0]!.title, false, { title: 'AIの題：省エネ補助金の公募', firstSeen: '2026-11-30T00:00:00.000Z', ai: true }]);
     });

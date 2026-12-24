@@ -3,7 +3,7 @@ import { AUD, VIEW_NAMES } from '../content.ts';
 import type { Model } from '../data/model.ts';
 import { exampleConditions } from '../lib/watch.ts';
 import { todayJst } from '../lib/dates.ts';
-import { aiWritten, matterAi } from '../lib/updates.ts';
+import { aiTitle, matterAiTitle } from '../lib/updates.ts';
 import { argText } from '../state/route.ts';
 import { applyProgramOf, currentFlow, findModeOf, type UiState } from '../state/store.ts';
 import type { Matter } from '../types.ts';
@@ -45,13 +45,16 @@ function watchMatterOf(model: Model, st: UiState): Matter | null {
 
 /**
  * いま見ている画面の言い方（screenLabel）の終わりが、AIが書いた題か（政策の動きで開いている項目の題、
- * ウォッチの画面でアドレスが指している案件の、AIが書いた動きから写した題）。
+ * ウォッチの画面でアドレスが指している案件の題）。
  * そうなら、画面の1行（components/Dock.tsx）で、その題のすぐあとに「AI要約」の札を付ける
  */
 export function screenAi(model: Model, st: UiState): boolean {
-  if (st.view === 'updates') return !!st.openUp && aiWritten(model.upById.get(st.openUp));
+  if (st.view === 'updates') {
+    const u = st.openUp ? model.upById.get(st.openUp) : undefined;
+    return !!u && aiTitle(u);
+  }
   const m = watchMatterOf(model, st);
-  return !!m && matterAi(m, model.upById);
+  return !!m && matterAiTitle(m, model.upById);
 }
 
 /** ウォッチの画面の質問の例：追っている案件（なければ候補）の進み具合、データにある話題の待ち受け、締切 */
@@ -65,7 +68,7 @@ function watchSuggestions(model: Model, st: UiState, today: string): string[] {
   // 質問の例には札を付けられない（押すと、そのまま聞いた文になる）ので、AIが書いた題（AIが書いた動きから写した案件の名前）は引かない。
   // そのときは、ウォッチの一覧を聞く（答えでは、その題に［AI要約］が付く）
   return [
-    m && !matterAi(m, model.upById) ? `「${m.title}」は、その後どうなった？` : 'いま何をウォッチしている？',
+    m && !matterAiTitle(m, model.upById) ? `「${m.title}」は、その後どうなった？` : 'いま何をウォッチしている？',
     ex ? `${ex.phrase}が出たら教えて` : '待ち受けって何？',
     '締切が近いものは？'
   ];

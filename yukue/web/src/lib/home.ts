@@ -17,7 +17,7 @@ import { cutoffOf, isOpenNow } from './find.ts';
 import { isListedGrant, jgrantPhase } from './jgrants.ts';
 import { nextPassed } from './matters.ts';
 import { tidyText } from './text.ts';
-import { aiWritten, callCut, cutText, matterAi, type AiSpot } from './updates.ts';
+import { aiTitle, callCut, cutText, matterAiTitle, type AiSpot } from './updates.ts';
 import { canonicalKey, jgrantKey, NEAR_DAYS, programKey, updateKey, type WatchIndex } from './watch.ts';
 
 /* ---------- 割合の書き方 ---------- */
@@ -70,7 +70,7 @@ export interface HomeAgendaRow {
   href: string | null;
   /**
    * AIが書いた文（lib/updates.ts の AiSpot）。first：題（title）の中の、AIが書いた動きの題／second：説明（note）の中の、
-   * AIが書いた動きから名前を写した案件の名前。札は、その題のすぐあと（lib/updates.ts の aiWritten・matterAi）
+   * AIが書いた動きから名前を写した案件の名前。札は、その題のすぐあと（lib/updates.ts の aiTitle・matterAiTitle）
    */
   ai?: AiSpot;
   /** 制度の行：その制度の id（金額と対象を添えるため） */
@@ -206,7 +206,7 @@ export function homeAgenda(input: AgendaInput, today: string, opt: AgendaOptions
     note: withCut(u.ministry ?? '', cut),
     href: input.hasUpdate(u.id) ? routeHref('updates', textArg(u.id)) : null,
     dkey: updateKey(u.id),
-    ...(aiWritten(u) ? { ai: { first: u.title } } : {})
+    ...(aiTitle(u) ? { ai: { first: u.title } } : {})
   });
   for (const u of withDeadline) {
     if (!isCuratedUpdate(u)) continue;
@@ -222,7 +222,7 @@ export function homeAgenda(input: AgendaInput, today: string, opt: AgendaOptions
     auto.push(updateRow(u, key, cutOfRow(key, u.deadline ?? '', u.id)));
   }
 
-  // 案件の名前は、同じIDの動きから写す（その動きをAIが書いていれば、札を付ける）
+  // 案件の名前は、同じIDの動きから写す（その題をAIが書いていれば、札を付ける）
   let upById: Map<string, UpdateItem> | null = null;
   for (const m of input.matters) {
     // 目安の時期（「例年は12月下旬」）を過ぎた節目は、これからの予定ではない（ウォッチでは、過ぎたことと、記録が無いことを言う）
@@ -230,7 +230,7 @@ export function homeAgenda(input: AgendaInput, today: string, opt: AgendaOptions
     const key = `matter:${m.id}`;
     if (!take(key)) continue;
     upById ??= new Map(input.updates.map(u => [u.id, u]));
-    const ai = matterAi(m, upById);
+    const ai = matterAiTitle(m, upById);
     undated.push({ key, kind: 'matter', date: null, days: null, when: m.next.when, title: m.next.what, note: `次の節目 ・ ${m.title}`, href: routeHref('watch', textArg(m.id)), ...(ai ? { ai: { second: m.title } } : {}) });
   }
 

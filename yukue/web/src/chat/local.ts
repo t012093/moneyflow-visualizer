@@ -21,7 +21,7 @@ import { profileSummary, type KindId } from '../lib/profile.ts';
 import { datasetsCorpus, modelCorpora, payeesCorpus, projectsCorpus } from '../lib/search/corpora.ts';
 import { anyMatch, hasQuery, parseQuery } from '../lib/search/engine.ts';
 import type { Corpus } from '../lib/search/types.ts';
-import { aiWritten, callKind, callState, isHttps, isPassedLaw, safeLinks, pickByTheme, resolveBriefing, updateStage } from '../lib/updates.ts';
+import { aiTitle, aiWritten, callKind, callState, isHttps, isPassedLaw, safeLinks, pickByTheme, resolveBriefing, updateStage } from '../lib/updates.ts';
 import { deadlinePhrase, deadlineTile, programKey } from '../lib/watch.ts';
 import { applyProgramOf } from '../state/store.ts';
 import type { Briefing, BudgetFile, DrillItem, FlowSource, FlowUse, Program, SourceLink, ThemeId, UpdateItem } from '../types.ts';
@@ -634,7 +634,7 @@ function ansTheme(id: string, ctx: ChatContext): ChatReply {
   if (trend.length > 1 && years.length === trend.length && a != null && b != null && y0 != null && y1 != null) {
     text += `\n当初予算の推移では、${fyLabel(y0)}が${amountText({ v: a })}、${fyLabel(y1)}が${amountText({ v: b })}です。`;
   }
-  if (rel) text += `\n関連する最近の動きは${aiMark(aiWritten(rel))}「${rel.title}」${stageNote(rel, ctx)}です。`;
+  if (rel) text += `\n関連する最近の動きは${aiMark(aiTitle(rel))}「${rel.title}」${stageNote(rel, ctx)}です。`;
   return {
     text,
     action: { label: `お金の流れ › ${u.name} を表示`, run: { kind: 'flow', id, drill: true } },
@@ -794,7 +794,7 @@ function ansUpdates(theme: ThemeId | undefined, lawsOnly: boolean, ctx: ChatCont
     text: `${head}\n${list
       .map(u => {
         const s = stageWord(u, ctx);
-        return `・${dayText(u.date, ctx.today)} ${aiMark(aiWritten(u))}${u.title}（${typeInfo(u.type).n}${s ? '・' + s : ''}）`;
+        return `・${dayText(u.date, ctx.today)} ${aiMark(aiTitle(u))}${u.title}（${typeInfo(u.type).n}${s ? '・' + s : ''}）`;
       })
       .join('\n')}`,
     action: { label: '政策の動きを表示', run: { kind: 'updates', type: lawsOnly ? 'law' : 'all', theme: theme ?? 'all' } },
@@ -810,7 +810,7 @@ function ansUpdates(theme: ThemeId | undefined, lawsOnly: boolean, ctx: ChatCont
 function ansUpdate(u: UpdateItem, ctx: ChatContext): ChatReply {
   const call = callState(u, ctx.today, callProgram(u, ctx.model));
   const lines: string[] = call ? [call.sentence] : [];
-  lines.push(`${aiMark(aiWritten(u))}${u.summary || u.title}`);
+  lines.push(u.summary ? `${aiMark(aiWritten(u))}${u.summary}` : `${aiMark(aiTitle(u))}${u.title}`);
   if (u.qa) lines.push(`・何が変わる：${u.qa.what}`, `・だれに関係：${u.qa.who}`, `・いつから：${u.qa.when}`);
   // 段階のことばは、政策の動きの行と開いた中の段階の線と同じ（lib/updates.ts の updateStage）
   const s = callKind(u) ? null : (updateStage(u, ctx.model.matterOf(u.id))?.word ?? null);

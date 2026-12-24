@@ -22,7 +22,9 @@ import {
   lastRecorded,
   marksStep,
   matchesQuery,
+  eventAi,
   matterAi,
+  matterAiTitle,
   matterCall,
   matterCallUpdate,
   matterStage,
@@ -1046,6 +1048,19 @@ describe('AIが書いた文の印', () => {
     const upById = new Map([[ai.id, ai]]);
     expect(matterAi(matter({ id: 'gian:1' }), upById)).toBe(true);
     expect(matterAi(matter({ id: 'm:r9', updateIds: ['gian:1'] }), upById)).toBe(false);
+  });
+
+  it('題が発表元のままなら、案件の題にも、動きの題から作った出来事の文にも、印は付けない（要約には付ける）', () => {
+    const own = update({ id: 'gian:1', title: '予算関連法案', originalTitle: '予算関連法案', enriched: 'ai' });
+    const said = update({ id: 'mof:2', title: 'やさしく書いた題', originalTitle: '予算の概要', enriched: 'ai' });
+    const upById = new Map([own, said].map(u => [u.id, u]));
+    expect([matterAi(matter({ id: 'gian:1' }), upById), matterAiTitle(matter({ id: 'gian:1' }), upById)]).toEqual([true, false]);
+    expect(matterAiTitle(matter({ id: 'mof:2' }), upById)).toBe(true);
+    expect(matterAiTitle(matter({ id: 'm:none' }), upById)).toBe(false);
+    expect(eventAi({ text: own.title, updateId: own.id }, upById)).toBe(false);
+    expect(eventAi({ text: said.title, updateId: said.id }, upById)).toBe(true);
+    expect(eventAi({ text: '衆議院で可決', updateId: own.id }, upById)).toBe(true);
+    expect(eventAi({ text: '衆議院で可決' }, upById)).toBe(false);
   });
 
   it('まとめ：AIがまとめた文、またはAIが書いた題・要約をそのまま使った行に印', () => {

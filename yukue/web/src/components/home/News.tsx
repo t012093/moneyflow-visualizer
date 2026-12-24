@@ -11,7 +11,7 @@ import { collectedText, dayText } from '../../lib/dates.ts';
 import { sentences } from '../../lib/flowDetail.ts';
 import { briefHeading, briefQuestion } from '../../lib/home.ts';
 import { homeNews, type NewsRow } from '../../lib/homeNews.ts';
-import { aiWritten, callDetail, callState, pickByTheme, twinSeen, updateStage } from '../../lib/updates.ts';
+import { aiTitle, callDetail, callState, pickByTheme, twinSeen, updateStage } from '../../lib/updates.ts';
 import { useApp, useUi } from '../../state/context.ts';
 import { routeHref, textArg } from '../../state/route.ts';
 import type { ThemeId, UpdateItem } from '../../types.ts';
@@ -140,7 +140,7 @@ function Followed({ follow, today, onPick }: { follow: readonly ThemeId[]; today
                   <>
                     <a href={routeHref('updates', textArg(update.id))}>
                       <span className="hm-cl">
-                        <AiAfter text={update.title} ai={aiWritten(update) ? update.title : null} />
+                        <AiAfter text={update.title} ai={aiTitle(update) ? update.title : null} />
                       </span>
                     </a>
                     <span className="hm-meta">

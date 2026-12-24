@@ -9,7 +9,7 @@ import { callProgram } from '../../lib/callProgram.ts';
 import { dayText, deadlineLabel } from '../../lib/dates.ts';
 import { rowAmt, rowWho, shortName } from '../../lib/due.ts';
 import { isOpen, movesOf, programsOf, programState } from '../../lib/money/links.ts';
-import { aiWritten, callDetail, callState, twinSeen, updateStage } from '../../lib/updates.ts';
+import { aiTitle, callDetail, callState, twinSeen, updateStage } from '../../lib/updates.ts';
 import { NEAR_DAYS, programKey, updateKey } from '../../lib/watch.ts';
 import { useApp, useUi } from '../../state/context.ts';
 import { routeHref, textArg, updatesArg } from '../../state/route.ts';
@@ -80,7 +80,7 @@ function Move({ u }: { u: UpdateItem }) {
       <h4 id={nameId}>
         <a href={routeHref('updates', textArg(u.id))}>
           <Ja text={u.title} title />
-          {aiWritten(u) && <AiTag />}
+          {aiTitle(u) && <AiTag />}
         </a>
       </h4>
       {call ? (

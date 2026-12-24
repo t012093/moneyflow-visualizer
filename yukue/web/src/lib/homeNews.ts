@@ -4,7 +4,7 @@
  */
 import type { Briefing, UpdateItem } from '../types.ts';
 import { daysBetween } from './dates.ts';
-import { resolveBriefing, safeLinks, aiWritten } from './updates.ts';
+import { resolveBriefing, safeLinks, aiTitle } from './updates.ts';
 
 /** 人が書いた動きを「新しい」と言う日数 */
 export const NEWS_DAYS = 60;
@@ -41,7 +41,7 @@ export function homeNews(briefing: Briefing | null, updates: readonly UpdateItem
   const listed = new Set(updates.map(u => u.id));
   // まとめに、いまの一覧にある動きが1つも無ければ、代わりの3件（resolveBriefing）は使わず、次の組から始める
   if (briefing?.items.some(i => listed.has(i.id))) for (const b of resolveBriefing(briefing, updates).slice(0, 3)) add(b);
-  const row = (u: UpdateItem): NewsRow => ({ update: u, text: u.title, ai: aiWritten(u) });
+  const row = (u: UpdateItem): NewsRow => ({ update: u, text: u.title, ai: aiTitle(u) });
   const newer = (a: UpdateItem, b: UpdateItem): number => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0);
   const visible = updates.filter(u => !u.noise);
   for (const u of visible.filter(u => byHand(u) && !u.deadline && age(u, today) <= NEWS_DAYS).sort(newer)) add(row(u));

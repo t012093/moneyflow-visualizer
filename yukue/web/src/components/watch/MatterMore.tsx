@@ -6,7 +6,7 @@ import type { ReactNode } from 'react';
 import { typeInfo } from '../../content.ts';
 import { eventDateLabel } from '../../lib/dates.ts';
 import { hasStages, nextWord } from '../../lib/matters.ts';
-import { aiWritten, matterAi, safeLinks } from '../../lib/updates.ts';
+import { eventAi, matterAi, safeLinks } from '../../lib/updates.ts';
 import { isFreshEvent, stoppedState } from '../../lib/watch.ts';
 import { useApp, useUi } from '../../state/context.ts';
 import type { Matter } from '../../types.ts';
@@ -111,8 +111,8 @@ function Events({ m, seen }: { m: Matter; seen: string }) {
               <span>
                 {fresh && <NewMark />}
                 {fresh ? <b>{e.text}</b> : e.text}
-                {/* 動きの要約から作った出来事の文は、その動きをAIが書いたなら、文のすぐあとに札（札の説明へのリンク） */}
-                {aiWritten(e.updateId ? model.upById.get(e.updateId) : null) && <AiTag link />}
+                {/* 出来事の文は、もとになった動きの題。その題をAIが書いたなら、文のすぐあとに札（札の説明へのリンク） */}
+                {eventAi(e, model.upById) && <AiTag link />}
                 {links.length > 0 && (
                   <span className="srcs">
                     <SrcLinks links={links} />
