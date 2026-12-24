@@ -1696,7 +1696,7 @@ async function sameStep(R) {
 
 /**
  * AIの札：AIが書いた題・要約・ポイントには「AI要約」「AIが作成」が付き、発表元の題と正式な名前には付かない。
- * 作った動き：題も要約もAIが書いたもの、題は発表元のままで要約だけAIが書いたもの、AIが書いた動きと同じ件の知らせ
+ * 作った動き：題も要約もAIが書いたもの、題は発表元のままで要約だけAIが書いたもの、その2つと同じ件の知らせ
  */
 async function marks(R) {
   const { data, visible, today } = R;
@@ -1709,7 +1709,8 @@ async function marks(R) {
   const synAi = { ...base, id: 'syn:m-ai', type: 'system', title: AI_T, originalTitle: '確認のための正式な名前', summary: 'AIが書いた要約の文。', enriched: 'ai', qa, docs: doc, points: [{ text: 'AIが作ったポイント。', doc: 0, page: 2, quote: '元の文' }], links: [{ name: '発表', url: 'https://www.example.go.jp/m-ai' }] };
   const synOwn = { ...base, id: 'syn:m-own', type: 'system', title: OFFICIAL, originalTitle: OFFICIAL, summary: '題は発表元のまま、要約だけAIが書いた文。', enriched: 'ai', qa, links: [{ name: '発表', url: 'https://www.example.go.jp/m-own' }] };
   const synTwin = { ...base, id: 'syn:m-twin', type: 'system', title: '同じ件を知らせる発表元の題', summary: '発表元の文。', enriched: 'rules', links: [{ name: '発表', url: 'https://www.example.go.jp/m-twin' }, { name: '確認省（同じ件の知らせ）', url: 'https://www.example.go.jp/m-ai' }] };
-  const items = [synAi, synOwn, synTwin, ...data.updates.items];
+  const synTwin2 = { ...synTwin, id: 'syn:m-twin2', title: '同じ件を知らせる発表元の題2', links: [{ name: '発表', url: 'https://www.example.go.jp/m-twin2' }, { name: '確認省（同じ件の知らせ）', url: 'https://www.example.go.jp/m-own' }] };
+  const items = [synAi, synOwn, synTwin, synTwin2, ...data.updates.items];
   for (const frame of NEW_FRAMES) {
     const where = `政策の動きのAIの札/${frame[0]}/${frame[2]}`;
     console.log(`\n== ${where} ==`);
@@ -1755,6 +1756,8 @@ async function marks(R) {
     check(where, '題が発表元のままの動きを開いても、札の説明がある。同じ題を「正式な名前」としてくり返さない', own.help.startsWith('「AI要約」の札：') && own.tags.length === 0 && own.formal.length === 0, own);
     const twin = await open('syn:m-twin');
     check(where, '発表元の文だけの動きを開くと、札も札の説明も無い。同じ件の知らせの題をAIが書いていれば、その題のあとにだけ札', twin.help === '' && twin.tags.join() === 'AI要約' && JSON.stringify(twin.twin) === JSON.stringify([[AI_T, 'AI要約']]), twin);
+    const twin2 = await open('syn:m-twin2');
+    check(where, '同じ件の知らせの題が発表元のままなら、その題のあとに札を付けない', twin2.tags.length === 0 && JSON.stringify(twin2.twin) === JSON.stringify([[OFFICIAL, '']]), twin2);
     await done();
   }
 }
