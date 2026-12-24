@@ -19,7 +19,7 @@ import { StaleLine, useStale } from '../Unsaved.tsx';
 /** 提出した申請を、はじめから出す数。これより古いものは、たたむ */
 const DONE_SHOWN = 5;
 
-/** 進みぐあいの1行：書類（無ければ対象の確認）の数。そろったあとや、書類の前にすることが残っているときは、つぎにすることも */
+/** 進みぐあいの1行：書類（無ければ対象の確認）の数。そろったあとや、書類の前にすることが残っているときは、次にすることも */
 function Progress({ p, rec }: AppEntry) {
   const { pf, today } = useUi();
   const prep = prepOf(p, pf, rec, today);
@@ -106,7 +106,7 @@ export function LiveApps() {
         <>
           <P className="k-empty">まだありません。</P>
           <P className="k-text">
-            「制度をさがす」で制度をえらび、「申請の準備をする」を押すと、ここに残ります。
+            「制度をさがす」で制度をえらび、「申請の準備をする」か「条件を確かめる」を押すと、ここに残ります。
             <a className="lnk me-in" href={routeHref('find')}>
               制度をさがす
             </a>

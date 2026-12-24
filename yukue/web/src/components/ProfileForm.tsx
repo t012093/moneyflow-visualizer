@@ -232,7 +232,7 @@ export function ProfileForm({ onChange }: { onChange?: () => void }) {
                 ))}
               </select>
               <span className="k-hint" id="h-pref">
-                補助金の地域をしぼるときと、ウォッチの待ち受け、AIに聞くときに使います。合う制度の判定には使いません。
+                補助金の地域を絞るときと、ウォッチの待ち受け、AIに聞くときに使います。合う制度の判定には使いません。
               </span>
             </div>
           </div>
@@ -252,14 +252,14 @@ export function ProfileForm({ onChange }: { onChange?: () => void }) {
           {pick('bform', BFORM)}
           {pick('industry', INDUSTRY)}
           {number('years', '年', '開業・設立からの年数です。')}
-          {number('staff', '人', '常時使用する従業員の数です。')}
+          {number('staff', '人', 'ふだん続けて雇っている人の数です（法律のことばでは「常時使用する従業員」）。')}
           {aims}
         </>
       )}
       {k === 'npo' && (
         <>
           {pick('oform', OFORM)}
-          {number('staff', '人', '常時使用する職員の数です。')}
+          {number('staff', '人', 'ふだん続けて雇っている職員の数です（法律のことばでは「常時使用する職員」）。')}
           {aims}
         </>
       )}

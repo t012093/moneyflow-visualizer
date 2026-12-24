@@ -522,7 +522,7 @@ async function run() {
       check(where, '会社員：組の名前と数（合計と、組ごとの行の数）', Object.keys(FIT).every(g => (counts[g] || 0) === order.filter(x => x.group === g).length && (!counts[g] || titles[g] === FIT[g])) && Object.values(counts).reduce((a, n) => a + n, 0) === total, { counts, titles });
       check(where, '会社員：0件の組は出さない（大きな0を出さない）', Object.values(counts).every(n => n > 0), counts);
       const fitEnds = (await page.locator('#v-find .fd-end').allInnerTexts()).filter(t => t.includes('担当の窓口が決めます'));
-      check(where, 'めやすの1行は、一覧の終わりに1回だけ（たたまずに出す）', fitEnds.length === 1 && (await page.locator('#v-find .fd-end').first().isVisible()), fitEnds);
+      check(where, '目安の1行は、一覧の終わりに1回だけ（たたまずに出す）', fitEnds.length === 1 && (await page.locator('#v-find .fd-end').first().isVisible()), fitEnds);
       // いつまで（対象外の見込みの制度も見るので、たたんだ一覧も開いてある）
       const soon = await page.locator('#v-find .fd-row').evaluateAll(ls => Object.fromEntries(ls.map(l => [l.id.slice(5), l.classList.contains('is-soon')])));
       const dueBad = order.filter(x => {
@@ -574,7 +574,7 @@ async function run() {
           };
           const textOf = sel => [...document.querySelectorAll(sel)].filter(inView).map(e => e.innerText.replace(/\s+/g, '')).join('');
           const all = [...document.querySelectorAll('#main *')].filter(e => e.children.length === 0 && inView(e) && !e.closest('.sr')).map(e => e.textContent.replace(/\s+/g, '')).join('');
-          // 説明の文：帯の答えの下の行、節の説明、めやすの1行
+          // 説明の文：帯の答えの下の行、節の説明、目安の1行
           const running = textOf('#v-find .k-sup, #v-find .k-note, #v-find .fd-end');
           return { all: all.length, running: running.length, height: document.documentElement.scrollHeight, vh, cards: [...document.querySelectorAll('#v-find .fd-row')].filter(inView).length };
         });
@@ -688,7 +688,7 @@ async function run() {
         '読み込むと、設定・申請の記録・ウォッチがもどる（ページは読み直さない）',
         JSON.stringify(back.profile) === JSON.stringify(before.profile) &&
           appsOf(back.apps) === appsOf(before.apps) &&
-          (await text(MSG)) === 'ファイルから読み込みました。設定・ウォッチ・申請の記録を置きかえました。' &&
+          (await text(MSG)) === 'ファイルから読み込みました。設定・ウォッチ・申請の準備の記録を置きかえました。' &&
           (await page.evaluate(() => window.__noReload === true)) &&
           (await openSettings(page), (await readField(page, 'staff')) === String(before.profile.staff)),
         { back, before }
@@ -1051,14 +1051,14 @@ async function run() {
         await page.setInputFiles('#me-keep input[type="file"]', { name: 'on.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify({ ...saved, profile: { ...saved.profile, sendToAi: true } })) });
         await page.waitForSelector('#me-keep div.me-load');
         const pre = await text('#me-keep div.me-load');
-        check(where, 'ファイル：オンと書いてあるファイルも受け取り、置きかえる前に、オフになると言う', pre.includes('「設定の要約をAIに送る」は、オフになります（この端末で、またオンにできます）。'), pre);
+        check(where, 'ファイル：オンと書いてあるファイルも受け取り、置きかえる前に、オフになると言う', pre.includes('「設定の要約をAIに送る」は、オフになります（このブラウザーで、またオンにできます）。'), pre);
         await page.click('#v-me button:has-text("この内容で置きかえる")');
         await page.waitForFunction(s => (document.querySelector(s) || {}).textContent?.startsWith('ファイルから読み込みました'), MSG, { timeout: 5000 }).catch(() => {});
         const res = await text(MSG);
         check(
           where,
           'ファイル：読み込むと、オフ（保存もオフ）。結果の1行も、オフになったと言う',
-          !(await page.locator('#pf-ai').isChecked()) && (await stored(page)).profile.sendToAi === false && res === 'ファイルから読み込みました。設定・ウォッチ・申請の記録を置きかえました。「設定の要約をAIに送る」は、オフになりました。',
+          !(await page.locator('#pf-ai').isChecked()) && (await stored(page)).profile.sendToAi === false && res === 'ファイルから読み込みました。設定・ウォッチ・申請の準備の記録を置きかえました。「設定の要約をAIに送る」は、オフになりました。',
           res
         );
         // オフのときに読み込んでも、切りかえのことは言わない（変わらないので）
@@ -2247,7 +2247,7 @@ async function run() {
       check(where, 'コンソールのエラー・警告がない（段階の名前）', errors.length === 0, errors);
     }
 
-    // マイページの「準備している申請」の行：進みぐあい（書類か、対象の確認の数）は、押して開く画面の、見出しの下の数と同じ。前の版の記録が、
+    // マイページの「準備している申請」の行：進みぐあい（書類か、確かめることの数）は、押して開く画面の、見出しの下の数と同じ。前の版の記録が、
     // その制度に無い段階（下書きのひな形がない制度の「下書き」、書類のない制度の「書類をそろえる」）を指していても、行は出て、ある段階が開く
     {
       const where = '申請の準備/マイページの行/390';
@@ -2293,7 +2293,7 @@ async function run() {
         await page.waitForSelector('#v-apply .ap-h[aria-current="step"]', { timeout: 8000 }).catch(() => {});
         const cur = await stepOn(page);
         const counted = await page.evaluate(() => (['ap-needs', 'ap-check'].map(id => [id, document.querySelector(`#${id} .k-cn`)]).find(([, e]) => e) || ['', { textContent: '' }]).map(x => x.textContent ?? x));
-        const say = counted[1] ? `${counted[0] === 'ap-needs' ? '書類' : '対象の確認'}は、${counted[1]}` : '';
+        const say = counted[1] ? `${counted[0] === 'ap-needs' ? '書類' : '確かめること'}は、${counted[1]}` : '';
         check(where, `${p.id}（前の版の記録の段階 ${STEP_KEYS[n]}）：マイページの行が出て、押すと「${want}」の段階が開く。行の進みぐあいは、開いた画面の数と同じ`, named && shown.startsWith(say) && !!shown === !!say && cur === want, { named, shown, say, cur, want });
       }
       await context.close();

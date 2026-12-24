@@ -377,6 +377,8 @@ describe('すべての制度を、受付のようすで分ける（groupAll）',
       const g = groupAll(programs, aud, TODAY);
       expect([...g.dated, ...g.always, ...g.held, ...g.over]).toEqual(programsFor(programs, aud, TODAY));
     }
+    // 「通年・これから」の説明（ProgramLists.tsx の ALL_NOTES）は「決まった締切日が無い制度と、これから受付が始まる制度」
+    expect(groupAll(programs, 'all', TODAY).always.filter(p => p.deadline && p.status !== 'soon').map(p => p.id)).toEqual([]);
     expect(groupAll([], 'all', TODAY)).toEqual({ dated: [], always: [], held: [], over: [] });
   });
 });

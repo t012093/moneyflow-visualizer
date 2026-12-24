@@ -179,7 +179,7 @@ export function CallCut({ p, today }: { p: Program; today: string }) {
       <CutChip p={p} today={today} />
       <CutPast p={p} today={today} />
       <a className="lnk" href={routeHref('find', textArg(p.id))}>
-        制度をさがすで見る
+        「制度をさがす」で見る
       </a>
     </div>
   );

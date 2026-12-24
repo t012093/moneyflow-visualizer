@@ -43,7 +43,7 @@ function Preview({ loaded, aiGoesOff, onApply, onCancel }: { loaded: Extract<Loa
           {loaded.summary}
           {at && ` ・ ${at}に保存`}
         </p>
-        <p className="k-text">{`置きかえると、いまの設定・ウォッチ・申請の記録は、このファイルの内容になります。${aiGoesOff ? `「${AI_PROFILE_SWITCH}」は、オフになります（この端末で、またオンにできます）。` : ''}`}</p>
+        <p className="k-text">{`置きかえると、いまの設定・ウォッチ・申請の準備の記録は、このファイルの内容になります。${aiGoesOff ? `「${AI_PROFILE_SWITCH}」は、オフになります（このブラウザーで、またオンにできます）。` : ''}`}</p>
       </div>
       <div className="k-two-b">
         <button className="btn" type="button" onClick={onApply}>
@@ -79,7 +79,7 @@ export function SaveSection({ onReset }: { onReset: () => void }) {
   const [arm, setArm] = useState<Arm>(null);
   /** このブラウザーに保存できていないものがあるか（あれば、ファイルに保存をすすめる） */
   const unsaved = st.unsaved.length > 0;
-  /** 読み込むと「設定の要約をAIに送る」がオフになるか（この端末でオンにしていて、切りかえを出す作りのときだけ言う） */
+  /** 読み込むと「設定の要約をAIに送る」がオフになるか（このブラウザーでオンにしていて、切りかえを出す作りのときだけ言う） */
   const aiGoesOff = !!apiBase() && st.pf.sendToAi;
   const watching = hasWatches(st.watch) || st.watch.follow.length > 0;
 
@@ -107,15 +107,15 @@ export function SaveSection({ onReset }: { onReset: () => void }) {
 
   const apply = (): void => {
     if (!loaded?.ok) return;
-    // 保存して、読み込み直さずに、画面の設定・ウォッチ・申請の記録を置きかえる。保存に届かなければ、何も変えない
+    // 保存して、読み込み直さずに、画面の設定・ウォッチ・申請の準備の記録を置きかえる。保存に届かなければ、何も変えない
     if (!store.restore({ pf: loaded.data.profile, apps: loaded.data.apps, watch: loaded.data.watch })) {
       setLoaded({ ok: false, message: 'このブラウザーに保存できませんでした（保存を止める設定か、空きがないのかもしれません）。何も変えていません。' });
       return;
     }
     setLoaded(null);
     onReset();
-    // ファイルは「設定の要約をAIに送る」をオンにしない（lib/backup.ts）。この端末でオンにしていたら、オフになったことを言う
-    tell(`ファイルから読み込みました。設定・ウォッチ・申請の記録を置きかえました。${aiGoesOff ? `「${AI_PROFILE_SWITCH}」は、オフになりました。` : ''}`);
+    // ファイルは「設定の要約をAIに送る」をオンにしない（lib/backup.ts）。このブラウザーでオンにしていたら、オフになったことを言う
+    tell(`ファイルから読み込みました。設定・ウォッチ・申請の準備の記録を置きかえました。${aiGoesOff ? `「${AI_PROFILE_SWITCH}」は、オフになりました。` : ''}`);
   };
 
   const wipeAll = (): void => {

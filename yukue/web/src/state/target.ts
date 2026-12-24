@@ -75,7 +75,7 @@ export function findTarget(model: Pick<Model, 'programs' | 'data'>, arg: string,
   if (wait) return wait;
   const g = model.data.jgrants.items.find(x => x.id === id);
   if (g && isListedGrant(g, today)) return FOUND;
-  const ways = [{ href: routeHref('find'), label: '制度をさがすへ' }, SEARCH_WAY];
+  const ways = [{ href: routeHref('find'), label: '「制度をさがす」へ' }, SEARCH_WAY];
   if (g && jgrantPhase(g, today) === 'closed' && g.end) {
     return { kind: 'missing', title: 'この補助金は、もう一覧に並べていません。', text: `受付は${dayText(g.end, today)}で終わりました。`, ways };
   }
