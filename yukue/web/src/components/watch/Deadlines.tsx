@@ -19,6 +19,7 @@ import { AiTag } from '../UpdateBits.tsx';
 import { DropButton, goneOf, GoneRow, openCandidate } from './bits.tsx';
 import type { WatchPart } from './types.ts';
 
+/** 公式のページへのボタン。of は、読み上げで添える行の名前（AIが書いた題なら、［AI要約］「題」） */
 function OfficialButton({ url, name, of }: { url: string; name: string; of: string }) {
   return (
     <a className="btn btn-ghost" href={url} target="_blank" rel="noopener">
@@ -96,7 +97,7 @@ function DeadlineRow({ d, undo }: { d: DeadlineTile; undo: Undo }) {
       }
       act={
         <>
-          {p ? <ProgramAct p={p} chosen /> : official && <OfficialButton url={official.url} name={official.name} of={t.name} />}
+          {p ? <ProgramAct p={p} chosen /> : official && <OfficialButton url={official.url} name={official.name} of={d.ai ? marked : t.name} />}
           <DropButton undo={undo} kind="deadline" id={d.key} what={`${marked}の締切のウォッチをやめる`} />
         </>
       }

@@ -319,12 +319,13 @@ export function Dock() {
   );
 
   return (
-    <aside
+    // section なのは、aside には dialog の役割を付けられないから（ARIA in HTML）。となりに並ぶときの役割は、aside と同じ complementary
+    <section
       className="dock"
       id="dock"
       aria-label="AIに聞く"
       ref={dockRef}
-      role={modal ? 'dialog' : undefined}
+      role={modal ? 'dialog' : 'complementary'}
       aria-modal={modal ? true : undefined}
       // いつも同じ値にする（となり⇔かぶせる が変わったときに外すと、窓そのものにあるフォーカスが body へ落ちる）
       tabIndex={-1}
@@ -496,7 +497,7 @@ export function Dock() {
           </>
         }
       />
-    </aside>
+    </section>
   );
 }
 
