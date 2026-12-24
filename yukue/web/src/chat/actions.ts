@@ -10,6 +10,16 @@ import { textArg } from '../state/route.ts';
 import type { AppStore } from '../state/store.ts';
 import { asViewAction, type ChatEffect, type ReplyAction, type ViewAction } from './types.ts';
 
+/**
+ * 申請の準備の画面を開く。聞いただけで申請を始めたことにはしない（記録は、読む人が画面で「申請の準備をする」を押すか、何かを書きかえたときに作る）。
+ * もうその制度の申請の準備にいれば（どの段階でも）、動かさない
+ */
+function openApply(store: AppStore, id: string): void {
+  const st = store.getState();
+  if (st.view === 'apply' && st.applyId === id) return;
+  store.go('apply', { applyId: id, arg: textArg(id) });
+}
+
 export function runViewAction(store: AppStore, action: ViewAction): void {
   switch (action.kind) {
     case 'flow':
@@ -32,7 +42,7 @@ export function runViewAction(store: AppStore, action: ViewAction): void {
       store.go(action.view);
       break;
     case 'apply':
-      store.startApply(action.id);
+      openApply(store, action.id);
       break;
     case 'watch':
       // 案件のIDだけなら、#watch/案件 で開く（ウォッチ中ならその行、まだなら上に出る中身まで動かす）

@@ -64,7 +64,7 @@ export type ChatAction =
   | { kind: 'programs'; aud: string; matched?: boolean }
   /** 画面を切り替えるだけ */
   | { kind: 'view'; view: ChatViewId }
-  /** 申請の準備を始める（制度のID） */
+  /** 申請の準備の画面を開く（制度のID。申請の記録は作らない） */
   | { kind: 'apply'; id: string }
   /** ウォッチの画面を開く。id は案件（Matter）のID、target は画面の中の要素のID（サーバーは id だけを送る） */
   | { kind: 'watch'; id?: string; target?: string }

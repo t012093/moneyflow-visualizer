@@ -27,7 +27,7 @@ export type ViewAction =
   | { kind: 'programs'; aud: string; matched?: boolean }
   /** 画面を切り替えるだけ */
   | { kind: 'view'; view: ViewId }
-  /** 申請の準備を始める */
+  /** 申請の準備の画面を開く（申請の記録は作らない） */
   | { kind: 'apply'; id: string }
   /**
    * ウォッチの画面を開く。id は案件のID（その案件の行まで動かす）。

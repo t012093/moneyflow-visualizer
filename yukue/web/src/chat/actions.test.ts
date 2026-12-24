@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { applyArg } from '../state/route.ts';
 import { AppStore, type Env } from '../state/store.ts';
 import { makeModel, matter, update } from '../test/fixtures.ts';
 import { ACTION_LABEL_RULE, CHAT_ACTION_KINDS, CHAT_VIEW_IDS, readChatAction, readReplyAction, runViewAction, searchLabel } from './actions.ts';
@@ -42,6 +43,23 @@ describe('答えに付いた操作で、画面を動かす（すべての種類�
 
   it('すべての種類を試している', () => {
     expect(new Set(cases.map(c => c[0].kind))).toEqual(new Set(CHAT_ACTION_KINDS));
+  });
+
+  it('申請の準備を開く操作：聞いただけでは申請を始めない（記録を作らない）。もうその制度の申請の準備にいれば、段階も動かさない', () => {
+    const { store, hash } = setup();
+    runViewAction(store, { kind: 'apply', id: 'jidou' });
+    expect(store.getState().apps).toEqual({});
+    store.go('apply', { applyId: 'jidou', arg: applyArg('jidou', 3) });
+    const at = hash();
+    expect(at).toBe('apply/jidou/submit');
+    const before = store.getState();
+    runViewAction(store, { kind: 'apply', id: 'jidou' });
+    expect(hash()).toBe(at);
+    expect(store.getState()).toBe(before);
+    // ほかの制度の申請の準備にいれば、その制度のページを開く
+    runViewAction(store, { kind: 'apply', id: 'it-dx' });
+    expect(hash()).toBe('apply/it-dx');
+    expect(store.getState().apps).toEqual({});
   });
 
   it('制度の一覧を開く操作は、読む人が前に入れた一覧の絞りこみ（Jグランツのことばと地域）を外して開く（答えの数と、開いた一覧の数が同じになるように）', () => {
