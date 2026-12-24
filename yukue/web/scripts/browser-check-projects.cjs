@@ -1902,7 +1902,7 @@ async function bars() {
           check(where, `${name}：執行率の横棒は端まで描き、使った部分の長さは執行率のとおり`, bars.length > 0 && off.length === 0, off);
           check(where, `${name}：執行率の横棒は、予算の横棒と見分けられる（使わなかったお金のしま）`, bars.filter(b => !b.over && b.said < 100).every(b => /pj-unspent/.test(b.cls)), bars.slice(0, 2));
           const keyText = (await key.count()) ? (await key.innerText()).replace(/[\s\u200b]+/g, '') : '';
-          check(where, `${name}：横棒の見方を一覧の上に（横棒の名前と、使った・使わなかったお金）`, /線は前年度の執行率（0〜100%）/.test(keyText) && keyText.includes('使ったお金') && keyText.includes('使わなかったお金'), keyText);
+          check(where, `${name}：横棒の見方を一覧の上に（横棒の名前と、使った・使わなかったお金）`, /線は前年度の執行率（使えたお金のうち、使った割合。0〜100%）/.test(keyText) && keyText.includes('使ったお金') && keyText.includes('使わなかったお金'), keyText);
           // 執行率で絞ると、長さはいろいろ（どれも同じ長さではない）
           if (arg.includes('q=')) check(where, `${name}：使った部分の長さは、行によってちがう`, new Set(bars.map(b => Math.round(b.used))).size >= 5, [...new Set(bars.map(b => Math.round(b.used)))].slice(0, 8));
         } else {

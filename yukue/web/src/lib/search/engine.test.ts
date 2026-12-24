@@ -2,10 +2,11 @@ import { describe, expect, it } from 'vitest';
 import { budget, update } from '../../test/fixtures.ts';
 import { catalog, grants, matters, programs, rsIndex, rsPayees } from '../../test/searchFixtures.ts';
 import { budgetCorpus, datasetsCorpus, mattersCorpus, payeesCorpus, programsCorpus, projectsCorpus, updatesCorpus } from './corpora.ts';
-import { anyMatch, excerptOf, hasTerm, makeDoc, markQuery, orderKinds, parseQuery, scoreDoc, searchAll, searchCorpus, trimLongVowel, type Corpora } from './engine.ts';
+import { anyMatch, excerptOf, hasAllWords, hasTerm, makeDoc, markQuery, orderKinds, parseQuery, scoreDoc, searchAll, searchCorpus, trimLongVowel, type Corpora } from './engine.ts';
 import { BONUS, W, type Corpus, type FieldSpec, type SearchKind } from './types.ts';
 import { rowsMaxYen } from './view.ts';
 import type { RsIndexFile } from '../../types.ts';
+import { foldText } from '../text.ts';
 
 const FIELDS: readonly FieldSpec[] = [
   { key: 'title', w: W.title, name: true },
@@ -181,6 +182,11 @@ describe('文字のそろえ方（さがす側）', () => {
 });
 
 describe('すべてのことばを含むものだけ（AND）', () => {
+  it('そろえた文が、ことばを全部含むか（事業・支出先の一覧も、これで決める）', () => {
+    const has = (words: string): boolean => hasAllWords(foldText('中小企業省エネルギー設備導入補助金'), parseQuery(words));
+    expect(['省エネ 補助金', 'ショウエネ', '省エネ 給付', ''].map(has)).toEqual([true, false, false, true]);
+  });
+
   const c = plain([
     { t: '医療保険の給付', meta: '厚生労働省' },
     { t: '介護保険の給付', meta: '厚生労働省' },

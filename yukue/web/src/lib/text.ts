@@ -16,11 +16,6 @@ export function queryTerms(query: string): string[] {
   return [...new Set(foldText(query).split(' ').filter(Boolean))];
 }
 
-/** そろえた文字列 folded が、ことばをすべて含むか。ことばが1つもなければ true */
-export function hasAllTerms(folded: string, terms: readonly string[]): boolean {
-  return terms.every(t => folded.includes(t));
-}
-
 /** 題などの文字列を、画面に出すために整える（改行や全角の空白の並びを、1つの空白にする） */
 export function tidyText(s: string): string {
   return s.replace(/[\s　]+/g, ' ').trim();
