@@ -4601,7 +4601,7 @@ async function run() {
     check(
       where,
       '制度をさがす：除いたものの数を、AIのサーバーと同じことばで言う',
-      procs > 0 && procNote.includes(`Jグランツには、このほかに、採択されたあとの手続き（交付申請・実績報告など）や練習用の窓口が${procs.toLocaleString('ja-JP')}件載っています。新しい申請の受付ではないので、除いています。`),
+      procs > 0 && procNote.includes(`Jグランツには、このほかに、新しい申請を受け付けていない窓口（採択されたあとの手続き・公募が終わった補助金・練習用など）が${procs.toLocaleString('ja-JP')}件載っています。受付中の補助金ではないので、除いています。`),
       procNote
     );
     await context.close();

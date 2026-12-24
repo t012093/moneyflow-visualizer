@@ -320,7 +320,8 @@
       "start": "2025-10-27",
       "end": "2026-12-28",
       "employees": "従業員数の制約なし",
-      "url": "https://www.jgrants-portal.go.jp/subsidy/a0WJ200000CDVkeMAH"
+      "url": "https://www.jgrants-portal.go.jp/subsidy/a0WJ200000CDVkeMAH",
+      "procedure": true
     },
     {
       "id": "a0WJ200000CDY6KMAX",
@@ -451,7 +452,8 @@
       "start": "2026-08-14",
       "end": "2026-12-31",
       "employees": "100名以下",
-      "url": "https://www.jgrants-portal.go.jp/subsidy/a0WJ200000CDbYxMAL"
+      "url": "https://www.jgrants-portal.go.jp/subsidy/a0WJ200000CDbYxMAL",
+      "procedure": true
     },
     {
       "id": "a0WJ200000CDbYuMAL",
@@ -664,7 +666,8 @@
       "start": "2026-12-11",
       "end": "2027-01-29",
       "employees": "従業員数の制約なし",
-      "url": "https://www.jgrants-portal.go.jp/subsidy/a0WfQ000004MkbNUAS"
+      "url": "https://www.jgrants-portal.go.jp/subsidy/a0WfQ000004MkbNUAS",
+      "procedure": true
     },
     {
       "id": "a0WJ200000CDVn4MAH",
@@ -1244,7 +1247,8 @@
       "start": "2025-03-31",
       "end": "2027-02-28",
       "employees": "従業員数の制約なし",
-      "url": "https://www.jgrants-portal.go.jp/subsidy/a0WJ200000CDL8JMAX"
+      "url": "https://www.jgrants-portal.go.jp/subsidy/a0WJ200000CDL8JMAX",
+      "procedure": true
     },
     {
       "id": "a0WJ200000CDYUVMA5",
@@ -1404,7 +1408,8 @@
       "start": "2026-01-23",
       "end": "2027-03-23",
       "employees": "従業員数の制約なし",
-      "url": "https://www.jgrants-portal.go.jp/subsidy/a0WJ200000CDX4vMAH"
+      "url": "https://www.jgrants-portal.go.jp/subsidy/a0WJ200000CDX4vMAH",
+      "procedure": true
     },
     {
       "id": "a0WJ200000CDZz6MAH",
@@ -1574,7 +1579,8 @@
       "start": "2026-08-17",
       "end": "2027-03-31",
       "employees": "900名以下",
-      "url": "https://www.jgrants-portal.go.jp/subsidy/a0WJ200000CDdtHMAT"
+      "url": "https://www.jgrants-portal.go.jp/subsidy/a0WJ200000CDdtHMAT",
+      "procedure": true
     },
     {
       "id": "a0WJ200000CDYW4MAP",
@@ -2085,7 +2091,8 @@
       "start": "2024-09-27",
       "end": "2027-03-31",
       "employees": "従業員数の制約なし",
-      "url": "https://www.jgrants-portal.go.jp/subsidy/a0WJ20000087jeOMAQ"
+      "url": "https://www.jgrants-portal.go.jp/subsidy/a0WJ20000087jeOMAQ",
+      "procedure": true
     },
     {
       "id": "a0WJ200000CDRArMAP",
@@ -2095,7 +2102,8 @@
       "start": "2025-07-25",
       "end": "2027-03-31",
       "employees": "従業員数の制約なし",
-      "url": "https://www.jgrants-portal.go.jp/subsidy/a0WJ200000CDRArMAP"
+      "url": "https://www.jgrants-portal.go.jp/subsidy/a0WJ200000CDRArMAP",
+      "procedure": true
     },
     {
       "id": "a0WJ200000CDVm7MAH",
@@ -2266,7 +2274,8 @@
       "start": "2026-04-30",
       "end": "2027-06-30",
       "employees": "従業員数の制約なし",
-      "url": "https://www.jgrants-portal.go.jp/subsidy/a0WJ200000CDYimMAH"
+      "url": "https://www.jgrants-portal.go.jp/subsidy/a0WJ200000CDYimMAH",
+      "procedure": true
     },
     {
       "id": "a0WfQ000003n4bqUAA",
@@ -2286,7 +2295,8 @@
       "start": "2024-06-10",
       "end": "2028-01-01",
       "employees": "300名以下",
-      "url": "https://www.jgrants-portal.go.jp/subsidy/a0WJ2000000pSPQMA2"
+      "url": "https://www.jgrants-portal.go.jp/subsidy/a0WJ2000000pSPQMA2",
+      "procedure": true
     },
     {
       "id": "a0WJ200000CDdtMMAT",
@@ -2296,7 +2306,8 @@
       "start": "2026-04-03",
       "end": "2028-03-31",
       "employees": "従業員数の制約なし",
-      "url": "https://www.jgrants-portal.go.jp/subsidy/a0WJ200000CDdtMMAT"
+      "url": "https://www.jgrants-portal.go.jp/subsidy/a0WJ200000CDdtMMAT",
+      "procedure": true
     },
     {
       "id": "a0WJ200000CDeYjMAL",
@@ -2381,7 +2392,8 @@
       "start": "2022-09-01",
       "end": "2028-05-07",
       "employees": "従業員数の制約なし",
-      "url": "https://www.jgrants-portal.go.jp/subsidy/a0W5h00000UaiqSEAR"
+      "url": "https://www.jgrants-portal.go.jp/subsidy/a0W5h00000UaiqSEAR",
+      "procedure": true
     },
     {
       "id": "a0WJ20000088TQ4MAM",
@@ -2391,7 +2403,8 @@
       "start": "2024-09-13",
       "end": "2028-09-01",
       "employees": "300名以下",
-      "url": "https://www.jgrants-portal.go.jp/subsidy/a0WJ20000088TQ4MAM"
+      "url": "https://www.jgrants-portal.go.jp/subsidy/a0WJ20000088TQ4MAM",
+      "procedure": true
     },
     {
       "id": "a0WJ2000008Av8bMAC",
@@ -2442,7 +2455,8 @@
       "start": "2025-09-11",
       "end": "2029-03-31",
       "employees": "300名以下",
-      "url": "https://www.jgrants-portal.go.jp/subsidy/a0WJ200000CDUvzMAH"
+      "url": "https://www.jgrants-portal.go.jp/subsidy/a0WJ200000CDUvzMAH",
+      "procedure": true
     },
     {
       "id": "a0WJ200000CDVxKMAX",
@@ -2452,7 +2466,8 @@
       "start": "2025-11-20",
       "end": "2029-03-31",
       "employees": "300名以下",
-      "url": "https://www.jgrants-portal.go.jp/subsidy/a0WJ200000CDVxKMAX"
+      "url": "https://www.jgrants-portal.go.jp/subsidy/a0WJ200000CDVxKMAX",
+      "procedure": true
     },
     {
       "id": "a0WJ200000CDYkBMAX",
@@ -2462,7 +2477,8 @@
       "start": "2026-05-12",
       "end": "2029-03-31",
       "employees": "300名以下",
-      "url": "https://www.jgrants-portal.go.jp/subsidy/a0WJ200000CDYkBMAX"
+      "url": "https://www.jgrants-portal.go.jp/subsidy/a0WJ200000CDYkBMAX",
+      "procedure": true
     },
     {
       "id": "a0WJ200000CDYk9MAH",
@@ -2472,7 +2488,8 @@
       "start": "2026-05-12",
       "end": "2029-03-31",
       "employees": "300名以下",
-      "url": "https://www.jgrants-portal.go.jp/subsidy/a0WJ200000CDYk9MAH"
+      "url": "https://www.jgrants-portal.go.jp/subsidy/a0WJ200000CDYk9MAH",
+      "procedure": true
     },
     {
       "id": "a0WJ200000CDRafMAH",
@@ -2534,7 +2551,8 @@
       "start": "2025-05-12",
       "end": "2030-11-15",
       "employees": "300名以下",
-      "url": "https://www.jgrants-portal.go.jp/subsidy/a0WJ200000CDNiaMAH"
+      "url": "https://www.jgrants-portal.go.jp/subsidy/a0WJ200000CDNiaMAH",
+      "procedure": true
     },
     {
       "id": "a0WJ200000CDYkAMAX",
@@ -2544,7 +2562,8 @@
       "start": "2026-05-12",
       "end": "2030-11-15",
       "employees": "300名以下",
-      "url": "https://www.jgrants-portal.go.jp/subsidy/a0WJ200000CDYkAMAX"
+      "url": "https://www.jgrants-portal.go.jp/subsidy/a0WJ200000CDYkAMAX",
+      "procedure": true
     },
     {
       "id": "a0W5h00000GMgXBEA1",
@@ -2598,7 +2617,8 @@
       "start": "2022-09-15",
       "end": "2032-12-31",
       "employees": "従業員数の制約なし",
-      "url": "https://www.jgrants-portal.go.jp/subsidy/a0W2x000007Cos5EAC"
+      "url": "https://www.jgrants-portal.go.jp/subsidy/a0W2x000007Cos5EAC",
+      "procedure": true
     },
     {
       "id": "a0WfQ000003kp5pUAA",

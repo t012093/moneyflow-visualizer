@@ -49,8 +49,8 @@ export function jgrantAreas(items: readonly JGrant[]): string[] {
 
 /**
  * 補助金の、きょうの状態。
- *   procedure：新しく申し込む公募ではない。採択のあとの手続き（交付申請・実績報告など）と練習用の窓口（JGrant.procedure。
- *              収集システムが題の言葉で付ける）。Jグランツには受付中として載っているが、新しい申請の受付ではないので、
+ *   procedure：新しい申請を受け付けていない窓口。採択のあとの手続き（交付申請・実績報告など）、公募が終わった補助金の窓口、
+ *              練習用など（JGrant.procedure。収集システムが付ける）。Jグランツには受付中の日付で載っているが、
  *              補助金として数えない・並べない（AIのサーバーの jgrantIsCall と同じ決まり）
  *   closed：締切を過ぎた（締切の日の終わりまでは受付中）。同じ公募の、人が確かめた制度が受付を終えていれば、それも
  *   held：同じ公募の、人が確かめた制度（prog）の、締切より前に済ませる手順の期限を過ぎた。すでに済ませた人だけが申請できる
@@ -79,7 +79,7 @@ export const isListedGrant = (g: Pick<JGrant, 'start' | 'end' | 'procedure'>, to
   return phase === 'open' || phase === 'soon';
 };
 
-/** 締切を過ぎていない、採択のあとの手続き・練習用の窓口の数（一覧の下で、このほかに載っていて、除いたことを言う） */
+/** 締切を過ぎていない、新しい申請を受け付けていない窓口の数（一覧の下で、このほかに載っていて、除いたことを言う） */
 export function jgrantProcedureCount(items: readonly Pick<JGrant, 'end' | 'procedure'>[], today: string): number {
   return items.filter(g => g.procedure && !(g.end && g.end < today)).length;
 }
@@ -90,7 +90,7 @@ export interface JGrantFilter {
   area: string;
 }
 
-/** 受付中と受付前の公募だけを残し（締切を過ぎたもの、採択のあとの手続き・練習用の窓口は外す）、キーワード（題・地域）と地域で絞る。締切の近い順 */
+/** 受付中と受付前の公募だけを残し（締切を過ぎたもの、新しい申請を受け付けていない窓口は外す）、キーワード（題・地域）と地域で絞る。締切の近い順 */
 export function filterJGrants(items: readonly JGrant[], f: JGrantFilter, today: string): JGrant[] {
   const terms = normalizeText(f.query).split(/\s+/).filter(Boolean);
   return items

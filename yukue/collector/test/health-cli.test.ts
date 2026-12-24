@@ -357,14 +357,16 @@ const oldCase = item({
   links: [{ name: 'e-Gov パブリック・コメント', url: 'https://public-comment.e-gov.go.jp/pcm/detail?CLASSNAME=PCMMSTDETAIL&id=145210800&Mode=0' }], sourceId: 'pubcomment'
 });
 
-test('分類の当て直し：Jグランツとパブリック・コメントの項目も、残っている値から作り直し、採択のあとの手続きは外す', () => {
+test('分類の当て直し：Jグランツとパブリック・コメントの項目も、残っている値から作り直し、新しい申請を受け付けていない窓口は外す', () => {
   const procedure = oldGrant('a0W5h00000GMgXBEA1', '［第十回］事業再構築補助金（交付申請等）', '2031-01-21');
-  const call = oldGrant('a0WJ200000CDL8JMAX', '令和6年度補正予算 商用車等の電動化促進事業', '2027-02-28');
-  const r = reclassify([procedure, call, oldCase], classifyDefs());
-  assert.deepEqual(r.removed.map(i => i.id), [procedure.id]);
+  // 題は公募と変わらず、受付の期間（説明に書いてある）が終わったとIDで決めてある窓口
+  const over = oldGrant('a0WJ200000CDL8JMAX', '令和6年度補正予算 商用車等の電動化促進事業', '2027-02-28');
+  const call = oldGrant('a0WJ200000CDWZ9MAP', '令和7年度補正予算 商用車等の電動化促進事業', '2027-01-15');
+  const r = reclassify([procedure, over, call, oldCase], classifyDefs());
+  assert.deepEqual(r.removed.map(i => i.id), [procedure.id, over.id]);
   assert.deepEqual(r.items.map(i => i.id), [call.id, oldCase.id]);
   const [g, c] = r.items;
-  assert.deepEqual([g.title, g.summary, g.deadline, g.amount, g.stage?.label, g.firstSeen, g.date], ['令和6年度補正予算 商用車等の電動化促進事業', 'Jグランツに掲載された補助金です。締切は2027年2月28日（日）です。対象地域は全国です。', '2027-02-28', '上限 5億円', '公募中', call.firstSeen, call.date]);
+  assert.deepEqual([g.title, g.summary, g.deadline, g.amount, g.stage?.label, g.firstSeen, g.date], ['令和7年度補正予算 商用車等の電動化促進事業', 'Jグランツに掲載された補助金です。締切は2027年1月15日（金）です。対象地域は全国です。', '2027-01-15', '上限 5億円', '公募中', call.firstSeen, call.date]);
   assert.equal('originalTitle' in g, false);
   assert.equal(c.summary, '意見募集（パブリック・コメント）の案件です。締切は2026年12月21日（月）です。分野は電気通信です。');
   assert.equal(c.title, oldCase.title);
@@ -384,7 +386,7 @@ test('reclassify --check：保存した一覧と補助金の印が、いまの�
   assert.equal(check.code, 1, check.out);
   assert.match(check.out, /1件の分類が変わりました（全2件）/);
   assert.match(check.out, /1件は、いまの規則では一覧に載せないので外します/);
-  assert.match(check.out, /採択のあとの手続きの印が1件変わります/);
+  assert.match(check.out, /新しい申請を受け付けていない窓口の印が1件変わります/);
   assert.deepEqual(JSON.parse(readFileSync(join(check.dir, 'updates/latest.json'), 'utf8')), stale, '--check では書き出さない');
   // 当て直したあとは、--check が通る
   const real = runCli(['reclassify'], undefined, {}, stale, grants);

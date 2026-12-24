@@ -967,7 +967,7 @@ const findPrograms = tool({
         if (q.audience) notes.push('Jグランツの補助金には立場の情報がないため、立場では絞り込んでいません。');
         if (!q.includeClosed) notes.push('Jグランツの補助金は、締切を過ぎたものを除いています。');
         const procedures = jg.list.filter(x => !jgrantIsCall(x.item) && jgrantNotClosed(x.item, today)).length;
-        if (procedures) notes.push(`Jグランツには、このほかに、採択されたあとの手続き（交付申請・実績報告など）や練習用の窓口が${procedures}件載っています。新しい申請の受付ではないので、除いています。`);
+        if (procedures) notes.push(`Jグランツには、このほかに、新しい申請を受け付けていない窓口（採択されたあとの手続き・公募が終わった補助金・練習用など）が${procedures}件載っています。受付中の補助金ではないので、除いています。`);
       }
     }
     if (notes.length) out.notes = notes;

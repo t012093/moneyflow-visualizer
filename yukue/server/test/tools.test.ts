@@ -336,7 +336,7 @@ describe('find_programs', () => {
     const PROC = 'a0WJ200000CDprocMAD';
     for (const x of [r, all]) {
       assert.ok(!x.jgrants.items.some((g: { id: string }) => g.id === PROC));
-      assert.ok(x.notes.includes('Jグランツには、このほかに、採択されたあとの手続き（交付申請・実績報告など）や練習用の窓口が1件載っています。新しい申請の受付ではないので、除いています。'));
+      assert.ok(x.notes.includes('Jグランツには、このほかに、新しい申請を受け付けていない窓口（採択されたあとの手続き・公募が終わった補助金・練習用など）が1件載っています。受付中の補助金ではないので、除いています。'));
     }
     assert.ok(!JSON.stringify(call('find_programs', { query: '交付申請' }).jgrants.items).includes(PROC), 'ことばで探しても出さない');
     assert.ok(!JSON.stringify(call('search', { query: 'ゼロエミッション船 交付申請' })).includes(PROC), '横断の検索でも出さない');

@@ -3,12 +3,14 @@ import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { CLOSED_WINDOWS } from '../src/sources/jgrants.ts';
 import { allSources } from '../src/sources/registry.ts';
 
 // 文書（README.md・docs・web/README.md）が、いまのコードと設定に合っているか：
 //   ・文書どうしのリンクと、節へのリンクが、どれも開ける
 //   ・集め先の利用の条件（docs/data-terms.md）に、登録してあるどの情報源も書いてある
 //   ・ワークフローの名前と、ワークフローが読む設定の名前が、どれも公開の手順（docs/publish.md）に書いてある
+//   ・受付が終わったと確かめたJグランツの窓口に、どれも公式の文の引用がある（docs/programs-sources.md）
 //   ・画面のどのファイルも web/README.md の「中身」に、プログラムが読むどの設定も、どれかの文書に書いてある
 const YUKUE = fileURLToPath(new URL('../../', import.meta.url));
 const WORKFLOWS = fileURLToPath(new URL('../../../.github/workflows/', import.meta.url));
@@ -114,4 +116,13 @@ test('設定の名前：プログラムとワークフローが読む設定（YU
   const names = new Set(files.flatMap(f => [...read(f).matchAll(/\b(?:VITE_)?YUKUE_[A-Z0-9_]*[A-Z0-9]\b/g)].map(m => m[0])));
   assert.ok(names.size > 40, `${names.size}件`);
   assert.deepEqual([...names].filter(n => !new RegExp(`\\b${n}\\b`).test(docs)), []);
+});
+
+test('文書：受付が終わったと確かめたJグランツの窓口は、どれも docs/programs-sources.md の表に、公式の文といっしょに書いてある', () => {
+  const doc = read(`${YUKUE}docs/programs-sources.md`);
+  const at = doc.indexOf('<a id="ended"></a>');
+  assert.ok(at >= 0);
+  const part = doc.slice(at, doc.indexOf('<a id="', at + 5));
+  const rows = [...part.matchAll(/^\| `([A-Za-z0-9]+)` \| [^|]+ \| 「[^|]+」[^|]*\| [^|]+ \|$/gm)].map(m => m[1]);
+  assert.deepEqual(rows.sort(), [...CLOSED_WINDOWS].sort());
 });

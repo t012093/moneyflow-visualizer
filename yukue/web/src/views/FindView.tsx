@@ -270,7 +270,7 @@ function JGrantList() {
   // アドレスが指している補助金（#find/補助金。一覧に並ぶもの）。一覧の上の「この補助金」に、それだけを出す
   const argId = st.arg ? argText(st.arg) : '';
   const pointed = argId ? (file.items.find(g => g.id === argId && isListedGrant(g, today)) ?? null) : null;
-  // Jグランツに受付中として載っている、採択のあとの手続き・練習用の窓口（締切を過ぎていないもの）。一覧には並べず、除いたことを数で言う
+  // Jグランツに受付中の日付で載っている、新しい申請を受け付けていない窓口（締切を過ぎていないもの）。一覧には並べず、除いたことを数で言う
   const procedures = useMemo(() => jgrantProcedureCount(file.items, today), [file.items, today]);
   // 集めた日時と、その古さ（どの画面でも同じ形：lib/dates.ts の collectedText）
   const asOf = collectedText(file.generatedAt, today);
@@ -365,8 +365,8 @@ function JGrantList() {
       {procedures > 0 && (
         // AIのサーバーの答え（server/src/tools.ts）と同じことば。数を先に、文はたたむ
         <details className="more fd-jg-proc">
-          <summary>{`除いたもの：採択のあとの手続き・練習用の窓口 ${procedures.toLocaleString('ja-JP')}件`}</summary>
-          <p className="cap">{`Jグランツには、このほかに、採択されたあとの手続き（交付申請・実績報告など）や練習用の窓口が${procedures.toLocaleString('ja-JP')}件載っています。新しい申請の受付ではないので、除いています。`}</p>
+          <summary>{`除いたもの：新しい申請を受け付けていない窓口 ${procedures.toLocaleString('ja-JP')}件`}</summary>
+          <p className="cap">{`Jグランツには、このほかに、新しい申請を受け付けていない窓口（採択されたあとの手続き・公募が終わった補助金・練習用など）が${procedures.toLocaleString('ja-JP')}件載っています。受付中の補助金ではないので、除いています。`}</p>
         </details>
       )}
       {shown.length ? (

@@ -393,7 +393,7 @@ function reclassifyLatest(dryRun: boolean, check: boolean): number {
   const lifted = hand.items.filter((i, n) => n > 0 && byNewest(hand.items[n - 1]!, i) > 0);
   for (const i of lifted.slice(0, 40)) console.log(`  並びを、すぐ上の項目より前に（${i.date}・重要度${i.importance}）   ${i.title.slice(0, 44)}`);
   if (lifted.length) console.log(`  一覧の並びを、collect と同じ並べ方（日付の新しい順、同じ日は重要度の高い順）にそろえます（ずれは${lifted.length}か所）。`);
-  // 補助金の一覧の「採択のあとの手続き」の印も、題から付け直す
+  // 補助金の一覧の「新しい申請を受け付けていない窓口」の印も、付け直す
   const grantsFile = join(DATA_DIR, 'programs/jgrants.json');
   const grants = readJson<JGrantsFile | null>(grantsFile, null);
   const marked = grants?.items.map(markProcedure) ?? [];
@@ -401,7 +401,7 @@ function reclassifyLatest(dryRun: boolean, check: boolean): number {
 
   console.log(`\n  ${r.changed.length}件の分類が変わりました（全${latest.items.length}件）。`);
   if (r.removed.length) console.log(`  ${r.removed.length}件は、いまの規則では一覧に載せないので外します。`);
-  if (remarked) console.log(`  補助金の一覧（programs/jgrants.json）で、採択のあとの手続きの印が${remarked}件変わります。`);
+  if (remarked) console.log(`  補助金の一覧（programs/jgrants.json）で、新しい申請を受け付けていない窓口の印が${remarked}件変わります。`);
   const handN = hand.changed.length + hand.removed.length;
   if (handN) console.log(`  人が書いた動き（updates/curated.json）の写しが${handN}件変わります。`);
   // 月ごとの保管用ファイル（一覧から外れた項目も残る）にも、同じ規則を当てる
@@ -465,8 +465,8 @@ function reclassifyLatest(dryRun: boolean, check: boolean): number {
       return 1;
     }
     if (curated) warnHandsBehind(curated.items, bills);
-    if (differs) console.error('  上に挙げたもの（保存した一覧とその並び・保管用ファイル・議案の記録・案件の一覧・補助金の一覧の「採択のあとの手続き」の印・きょうの3件のどれか）が、いまの分類の規則か、人が書いたもの（updates/curated.json・matters/curated.json）と合っていません（人が定義した案件は、いまの定義 matters/curated.json から組み立て直したものと、案件の止まった印は、議案の記録 state/gian.json の審議状況と比べます）。`node src/cli.ts reclassify` を実行して、結果をコミットしてください。');
-    else console.log(`  保存した一覧と保管用ファイルは、いまの分類の規則と合っています。${curated ? '人が書いた動きの写しも、updates/curated.json と同じです。' : ''}${prevBriefing ? 'きょうの3件も、いまの決まりで選んだものと同じです。' : ''}${!matters || defined.errors.length ? '' : synced ? '案件の一覧も、いまの決まりと matters/curated.json のとおりです。' : '案件の一覧も、いまの決まりのとおりです。'}${grants ? '補助金の一覧の「採択のあとの手続き」の印も、いまの決まりのとおりです。' : ''}`);
+    if (differs) console.error('  上に挙げたもの（保存した一覧とその並び・保管用ファイル・議案の記録・案件の一覧・補助金の一覧の「新しい申請を受け付けていない窓口」の印・きょうの3件のどれか）が、いまの分類の規則か、人が書いたもの（updates/curated.json・matters/curated.json）と合っていません（人が定義した案件は、いまの定義 matters/curated.json から組み立て直したものと、案件の止まった印は、議案の記録 state/gian.json の審議状況と比べます）。`node src/cli.ts reclassify` を実行して、結果をコミットしてください。');
+    else console.log(`  保存した一覧と保管用ファイルは、いまの分類の規則と合っています。${curated ? '人が書いた動きの写しも、updates/curated.json と同じです。' : ''}${prevBriefing ? 'きょうの3件も、いまの決まりで選んだものと同じです。' : ''}${!matters || defined.errors.length ? '' : synced ? '案件の一覧も、いまの決まりと matters/curated.json のとおりです。' : '案件の一覧も、いまの決まりのとおりです。'}${grants ? '補助金の一覧の「新しい申請を受け付けていない窓口」の印も、いまの決まりのとおりです。' : ''}`);
     return differs || defined.errors.length ? 1 : 0;
   }
   if (dryRun) { console.log('  --dry-run のため、書き出していません。'); return defined.errors.length ? 1 : 0; }
