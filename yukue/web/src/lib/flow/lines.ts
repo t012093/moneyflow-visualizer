@@ -76,7 +76,7 @@ export function countLines<T extends { oku: number }>(items: readonly T[], unit:
   let left = lines - sum(n);
   for (const i of order) if (left > 0 && (v[i] ?? 0) > 0) { n[i] = (n[i] ?? 0) + 1; left--; }
   // 内訳の合計が全体より大きいときは、余りの小さい順に減らす
-  for (const i of [...order].reverse()) if (left < 0 && (n[i] ?? 0) > 1) { n[i] = (n[i] ?? 0) - 1; left++; }
+  while (left < 0 && n.some(x => x > 1)) for (const i of [...order].reverse()) if (left < 0 && (n[i] ?? 0) > 1) { n[i] = (n[i] ?? 0) - 1; left++; }
   return items.map((item, i) => {
     const x = v[i] ?? 0, got = n[i] ?? 0;
     return { item, n: x > 0 ? Math.max(1, got) : 0, inTrunk: got > 0, dash: x > 0 && x < 0.9999 };
@@ -206,14 +206,20 @@ export function lineGap(A: readonly Pt[], B: readonly Pt[]): number {
   return m;
 }
 
-/* ---------- 文字の幅のめやす ---------- */
+/* ---------- 金額の文字と、幅のめやす ---------- */
+
+/** 金額の書き方（数字と単位） */
+export type AmountOf = (item: FlowItem) => { num: string; unit: string };
+
+/** 出どころの金額：兆円は数字だけ（図の説明に「単位は兆円」とある）。ほかの単位は、読みちがえないように単位も書く */
+export const shortAmount = (a: { num: string; unit: string }): { num: string; unit: string } => (a.unit === '兆円' ? { num: a.num, unit: '' } : a);
 
 /** 文字の幅を返す関数（kind：name＝日本語の書体の太字、num＝大きな数の書体） */
 export type Measure = (text: string, size: number, kind: 'name' | 'num') => number;
 
 /** 書体を読み込む前でも同じ答えになる、文字の幅のめやす（少し広め） */
-export const guessWidth: Measure = (text, size, kind) => {
+export const guessWidth: Measure = (text, size) => {
   let w = 0;
-  for (const c of text) w += c.charCodeAt(0) > 255 ? 1.02 : /[.,:]/.test(c) ? 0.28 : kind === 'num' ? 0.57 : 0.6;
+  for (const c of text) w += c.charCodeAt(0) > 255 ? 1.02 : /[.,:]/.test(c) ? 0.28 : 0.6;
   return w * size;
 };

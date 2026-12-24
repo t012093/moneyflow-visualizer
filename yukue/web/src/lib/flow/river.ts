@@ -2,8 +2,8 @@
  * 国の予算の川（広い画面）。出どころの束が上から池に入り、使いみちの束が池から出て、下の列に着く。
  * 横は 1440 を幅いっぱいに伸ばして使う（高さは px のまま）。文字が入る間は、画面の幅から計算して空ける。
  */
-import { clamp, countLines, f2, guessWidth, lineUnit, minRadius, offsets, pointAt, sCurve, shades, strand, strokes, sum } from './lines.ts';
-import type { Counted, Cubic, FlowItem, Measure, Pt, Stroke } from './lines.ts';
+import { clamp, countLines, f2, guessWidth, lineUnit, minRadius, offsets, pointAt, sCurve, shades, shortAmount, strand, strokes, sum } from './lines.ts';
+import type { AmountOf, Counted, Cubic, FlowItem, Measure, Pt, Stroke } from './lines.ts';
 
 /** 図の横の大きさ（左右の余白 40 を含む） */
 export const W = 1440;
@@ -15,9 +15,6 @@ export const ASIDE = 1016;
 export const POOL = { cx: 466, cy: 262, rx: 350, ry: 82 } as const;
 /** 線の間（中心から中心）に対する、線の太さの割合。間 3.7・太さ 2.1 が、いちばん落ちついて見える */
 const THICK = 2.1 / 3.7;
-
-/** 金額の書き方（数字と単位） */
-export type AmountOf = (item: FlowItem) => { num: string; unit: string };
 
 export interface RiverStream {
   item: FlowItem;
@@ -45,6 +42,8 @@ export interface RiverLayout {
   up: RiverStream[];
   down: RiverStream[];
   labels: SourceLabels;
+  /** 出どころの名前を2行に折る（金額を上に書いて、数字の高さをそろえる） */
+  fold: boolean;
   /** 出どころの線がはじまる高さ */
   y0: number;
   /** 出どころの文字に使ってよい幅（図の座標） */
@@ -161,6 +160,16 @@ function settle(runs: readonly Run[], keep: readonly { x0: number; x1: number; y
   return { shapes, gap };
 }
 
+/** 束の中の線の間が、いちばんつまる所の割合（1＝つまらない）。真横に離した束は、寝るほど線がつまる */
+const tightest = (g: Shape): number => {
+  let m = 1;
+  g.L.forEach((p, i) => {
+    const b = g.L[i + 1];
+    if (b) m = Math.min(m, 1 - g.lean * (1 - (b[1] - p[1]) / (Math.hypot(b[0] - p[0], b[1] - p[1]) || 1)));
+  });
+  return m;
+};
+
 /** 池のふちでの、束の置き場所。合わせた幅を T に近づけ、間は 14〜110 */
 function slots(ns: readonly number[], s: number, T: number): Box[] {
   const total = sum(ns) * s, gaps = Math.max(1, ns.length - 1);
@@ -203,29 +212,34 @@ export function riverWide(src: readonly FlowItem[], use: readonly FlowItem[], o:
   const big = clamp(0.032 * width, 34, 46), srcNum = clamp(0.018 * width, 21, 26);
   const w1 = (c: Counted<FlowItem> | undefined, s: number): number => Math.max(1, c?.n ?? 1) * s;
 
+  /** 出どころの金額の幅（兆円でないときは、小さな単位も） */
+  const numW = (item: FlowItem): number => {
+    const a = shortAmount(o.amount(item));
+    return m(a.num, srcNum, 'num') + m(a.unit, 15, 'name');
+  };
   const topOf = (fit: Fit): { x: number[]; labelW: number[] } | null => {
     if (!S.length) return { x: [], labelW: [] };
     const lab = S.map(({ item }) => {
-      const num = m(o.amount(item).num, srcNum, 'num');
+      const num = numW(item);
       if (fit.labels === 'list') return 0;
-      if (fit.labels === 'stand') return Math.max(22, num - 6) / q;
+      if (fit.labels === 'stand') return 0;
       return Math.max(num, fit.fold ? foldedWidth(item.name, 15, m) : m(item.name, 15, 'name')) / q;
     });
-    const lead = fit.labels === 'list' ? 0 : 8;
-    const need = S.map((c, i) => (fit.labels === 'stand' ? Math.max(w1(c, fit.s) + 8 + 22 / q, m(o.amount(c.item).num, srcNum, 'num') / q) : w1(c, fit.s) + lead + (lab[i] ?? 0)));
+    const lead = fit.labels === 'side' ? 8 : 0;
+    const need = S.map((c, i) => (fit.labels === 'stand' ? Math.max(w1(c, fit.s) + 24 / q, (numW(c.item) + 4) / q) : w1(c, fit.s) + lead + (lab[i] ?? 0)));
     const room = SRC_R - M, pad0 = S.length > 1 ? (room - sum(need)) / (S.length - 1) : room - sum(need);
     if (pad0 < (S.length > 1 ? (fit.labels === 'list' ? 26 : 8) : 0)) return null;
     const pad = S.length > 1 ? Math.min(pad0, 84) : 0, last = S.length - 1;
     // 束の群れ（最後の文字はのぞく）のまんなかを、池のまんなかに。左の余白と、右の文字の端は出ない
-    const body = sum(need) + pad * last - (lab[last] ?? 0) - lead;
+    const body = sum(need) + pad * last - (lab[last] ?? 0) - lead - (fit.labels === 'stand' ? 24 / q : 0);
     let x = clamp(POOL.cx - body / 2, M, Math.max(M, SRC_R - (body + (lab[last] ?? 0) + lead)));
     const xs = need.map(n => { const at = x; x += n + pad; return at; });
-    return { x: xs, labelW: lab.map((v, i) => (i === last ? SRC_R - (xs[i] ?? 0) - w1(S[i], fit.s) - lead : v + Math.min(pad * 0.4, 8))) };
+    return { x: xs, labelW: lab };
   };
   const colsOf = (fit: Fit): number[] | null =>
     columnsOf(U.map(c => {
       const a = o.amount(c.item);
-      return Math.max(w1(c, fit.s) + 14, (Math.max(foldedWidth(c.item.name, 17, m), m(a.num, fit.numPx, 'num') + 3 + m(a.unit, 15, 'name')) + 10) / q);
+      return Math.max(w1(c, fit.s) + 14, (Math.max(foldedWidth(c.item.name, 17, m), m(a.num, fit.numPx, 'num') + 3 + m(a.unit, 15, 'name')) + 12) / q);
     }), W - 2 * M);
 
   const tries: Omit<Fit, 'numPx'>[] = [
@@ -242,7 +256,7 @@ export function riverWide(src: readonly FlowItem[], use: readonly FlowItem[], o:
     if (!top || !cols) continue;
 
     const { s } = fit, longest = Math.max(0, ...S.map(c => [...c.item.name].length));
-    const y0 = fit.labels === 'stand' ? 34 : 0, straight = fit.labels === 'stand' ? Math.max(50, y0 + longest * 15.5 - 40) : 50, down = straight - 50;
+    const y0 = fit.labels === 'stand' ? 34 : 0, straight = fit.labels === 'stand' ? Math.max(50, y0 + longest * 15.5 - 8) : 50, down = straight - 50;
     const cy = POOL.cy + down, topW = Math.min(650, Math.max(612, sum(S.map(c => w1(c, s))) + (S.length - 1) * 14)), botW = Math.min(650, Math.max(556, sum(U.map(c => w1(c, s))) + (U.length - 1) * 14));
     const rt = slots(S.map(c => Math.max(1, c.n)), s, topW), rb = slots(U.map(c => Math.max(1, c.n)), s, botW);
     const runsT = S.map((c, i): Run => {
@@ -251,18 +265,18 @@ export function riverWide(src: readonly FlowItem[], use: readonly FlowItem[], o:
     });
     let x = M;
     const colX = cols.map(c => { const at = x; x += c; return at; });
-    let best: { h: number; got: ReturnType<typeof settle> } | null = null;
-    // 横に長く流れる束が多いと、低いままでは束どうしが近づく。足りなければ、川を長くする
-    for (const extra of [0, 70, 150, 250, 370]) {
+    let best: { h: number; mark: number; got: ReturnType<typeof settle> } | null = null;
+    // 横に長く流れる束が多いと、低いままでは束どうしが近づき、太い束は寝た所で線がつまる。足りなければ、川を長くする
+    for (const extra of [0, 70, 150, 250, 370, 500]) {
       const h = 612 + down + Math.max(0, (o.asideH ?? 440) - 440) + extra;
       const runsB = U.map((c, i): Run => {
         const r = rb[i] ?? { x: 0, w: 0 };
         return { n: c.n, dash: c.dash, a: [r.x + r.w / 2, cy + rim(farEdge(r)) - 5], b: [(colX[i] ?? 0) + w1(c, s) / 2, h], hw: ((Math.max(1, c.n) - 1) * s) / 2 };
       });
       const got = settle(runsB, [{ x0: ASIDE - 16, x1: W + 9, y1: (o.asideH ?? 440) + 14 }, { x0: 824, x1: 1000, y1: cy + 84 }]);
-      const steep = Math.min(1, ...got.shapes.map((g, i) => (runsB[i]?.hw ?? 0) > 60 && g.lean > 0.5 ? Math.min(...g.L.map((p, j) => { const p2 = g.L[j + 1]; return p2 ? Math.abs(p2[1] - p[1]) / (Math.hypot(p2[0] - p[0], p2[1] - p[1]) || 1) : 1; })) : 1));
-      if (!best || got.gap > best.got.gap + 1) best = { h, got };
-      if (got.gap >= 11 && steep > 0.5) { best = { h, got }; break; }
+      const steep = Math.min(1, ...got.shapes.map(tightest)), mark = Math.min(11, got.gap) / 11 + Math.min(0.62, steep);
+      if (!best || mark > best.mark + 0.02) best = { h, mark, got };
+      if (got.gap >= 11 && steep >= 0.62) break;
     }
     const upGot = settle(runsT, []);
     if (!best) continue;
@@ -272,7 +286,7 @@ export function riverWide(src: readonly FlowItem[], use: readonly FlowItem[], o:
       return { item: c.item, n: c.n, dash: c.dash, x: box.x, w: box.w, strokes: strokes(ds, shades(c.n, seed), c.dash), edge: [sh?.L ?? [], sh?.R ?? []] };
     };
     return {
-      h: best.h, cy, unit, sw: s * THICK, labels: fit.labels, y0, labelW: top.labelW, cols, numPx: fit.numPx,
+      h: best.h, cy, unit, sw: s * THICK, labels: fit.labels, fold: fit.fold, y0, labelW: top.labelW, cols, numPx: fit.numPx,
       up: S.map((c, i) => make(c, upGot.shapes[i], i + 1, { x: top.x[i] ?? 0, w: w1(c, s) }, true)),
       down: U.map((c, i) => make(c, best.got.shapes[i], i + 11, { x: colX[i] ?? 0, w: w1(c, s) }, false)),
     };

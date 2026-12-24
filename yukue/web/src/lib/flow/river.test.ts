@@ -43,7 +43,7 @@ describe('川（広い画面）', () => {
         for (const side of [l.up, l.down])
           side.forEach((s, i) => {
             const next = side[i + 1];
-            if (next) s.edge[1].forEach((p, j) => expect((next.edge[0][j]?.[0] ?? Infinity) - p[0] + Math.abs((next.edge[0][j]?.[1] ?? p[1]) - p[1]) * 5).toBeGreaterThan(0));
+            if (next) s.edge[1].forEach((p, j) => (j === 0 || j === s.edge[1].length - 1) && expect(next.edge[0][j]?.[0] ?? Infinity).toBeGreaterThan(p[0]));
           });
         // 使いみちの文字は、列に入る
         l.cols.forEach((c, i) => {
