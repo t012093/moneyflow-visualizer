@@ -61,7 +61,7 @@ function Words({ item }: { item: NavItem }) {
   );
 }
 
-/** メニューの1つ。ウォッチには、前回見たときからの変化の数を付ける（無ければ付けない） */
+/** メニューの1つ。ウォッチには、前回（確認ずみにしたとき）からの変化の数を付ける（無ければ付けない） */
 function NavLink({ item, view, changes, className }: { item: NavItem; view: ViewId; changes: number; className?: string }) {
   return (
     <a className={className} href={routeHref(item.view)} aria-current={navCurrent(view, item.view)}>
@@ -128,7 +128,7 @@ export function Header({ view, dock, changes = 0, onToggleDock }: NavProps) {
           <Mark />
           <span className="brand-name">ゆくえ</span>
         </a>
-        <nav className="nav" aria-label="メイン">
+        <nav className="nav" aria-label="メニュー">
           {NAV_MAIN.map(n => (
             <NavLink key={n.view} item={n} view={view} changes={changes} />
           ))}
@@ -150,7 +150,7 @@ export function Header({ view, dock, changes = 0, onToggleDock }: NavProps) {
 
 export function TabBar({ view, onOpenDock }: NavProps) {
   return (
-    <nav className="tabbar" aria-label="メイン（下部）">
+    <nav className="tabbar" aria-label="下のメニュー">
       {[NAV_HOME, ...NAV_MAIN].map(
         n =>
           n.tab && (
