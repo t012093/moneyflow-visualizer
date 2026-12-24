@@ -8,7 +8,7 @@ import { cutoffOf, deadlineTime } from '../../lib/find.ts';
 import { isListedGrant } from '../../lib/jgrants.ts';
 import { jgrantKey } from '../../lib/watch.ts';
 import { useApp, useUi } from '../../state/context.ts';
-import { routeHref } from '../../state/route.ts';
+import { routeHref, updatesArg } from '../../state/route.ts';
 import { FileNote, fileWaits } from '../FileNote.tsx';
 import { KeepDates } from '../KeepDates.tsx';
 import { dueRow, Ja, Row, Rows, Section, When } from '../Kit.tsx';
@@ -53,29 +53,28 @@ export function Agenda() {
   );
 }
 
+/** 出さなかった行の名前と時期。「…の締切」の時期に「締切」をくり返さない */
+const restText = (r: HomeAgendaRow): string => `${r.title}（${r.when.replace(/^締切 /, '')}）`;
+
 /** 出さなかった締切と予定：いくつあって、どこで見られるか */
 function Elsewhere({ hidden }: { hidden: readonly HomeAgendaRow[] }) {
-  const { updates, find, rest } = agendaRest(hidden);
+  const { model } = useApp();
   if (!hidden.length) return null;
+  const { updates, query, rest } = agendaRest(hidden, model.upById);
   return (
     <p className="k-after hm-links">
       {updates > 0 && (
-        <a className="lnk" href={routeHref('updates')}>
-          {`「政策の動き」にある、ほかの締切${updates}件`}
-        </a>
-      )}
-      {find > 0 && (
-        <a className="lnk" href={routeHref('find')}>
-          {`「制度をさがす」にある、ほかの締切${find}件`}
+        <a className="lnk" href={routeHref('updates', updatesArg({ q: query }))}>
+          {`「政策の動き」にある、ほかの${query && `${query}の`}締切${updates}件`}
         </a>
       )}
       {rest.map(r =>
         r.href ? (
           <a key={r.key} className="lnk" href={r.href}>
-            {`${r.title}（${r.when}）`}
+            {restText(r)}
           </a>
         ) : (
-          <span key={r.key}>{`${r.title}（${r.when}）`}</span>
+          <span key={r.key}>{restText(r)}</span>
         )
       )}
     </p>

@@ -267,9 +267,9 @@ async function walk(v) {
   const dayNums = lefts.filter(d => d != null);
   check(where, '締切と予定：近い順', dayNums.every((d, i) => i === 0 || d >= dayNums[i - 1]), dayNums);
   check(where, '締切と予定：日数の下に、その日付（日数と合う）', ag.slice(0, lastDated + 1).every((r, i) => lefts[i] == null || r.at.includes(forms.dayText(addDays(today, lefts[i]), today))), ag.map(r => r.at));
-  // 出さなかった締切：数と、見られる所（画面の名前は「」の中）。そのほかの行は、その案件へ
+  // 出さなかった締切：数と、見られる所（画面の名前は「」の中。どれも意見募集なら、絞った一覧へ）。そのほかの行は、その制度・案件へ
   const more = await page.locator('#homeAgenda .k-after a').evaluateAll(as => as.map(a => [a.getAttribute('href'), a.textContent]));
-  check(where, '締切と予定：出さなかったものは、数と、見られる所を言う', more.every(([href, t]) => (href === '#updates' ? /^「政策の動き」にある、ほかの締切[1-9]\d*件$/ : href === '#find' ? /^「制度をさがす」にある、ほかの締切[1-9]\d*件$/ : /^.+（.+）$/).test(t) && /^#(updates$|find$|watch\/)/.test(href)), more);
+  check(where, '締切と予定：出さなかったものは、数と、見られる所を言う', more.every(([href, t]) => (/^#updates(\/q=.+)?$/.test(href) ? /^「政策の動き」にある、ほかの(意見募集の)?締切[1-9]\d*件$/ : /^.+（.+）$/).test(t) && (t.includes('意見募集の') ? href === '#updates/q=%E6%84%8F%E8%A6%8B%E5%8B%9F%E9%9B%86' : /^#(updates$|find\/|watch\/)/.test(href))), more);
   const band = new Set(listedGrants(data, today).map(g => g.title).map(flat));
   check(where, '締切と予定：上の補助金の帯に出ているものを、くり返さない', ag.every(r => !band.has(r.t)), ag.map(r => r.t));
   // 事業と支出先の数（収集の記録の held から）と、受付中の補助金の数

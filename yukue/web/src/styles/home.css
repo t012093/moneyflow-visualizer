@@ -198,10 +198,7 @@
 /* 押せるものの高さ：せまい画面と、指で操作する端末では 44px */
 @media (max-width:1023.98px),(pointer:coarse){
   .hm-cap .srcl{padding:11px 0}
-  .hm-b-rest{margin-top:6px}
-.hm-b-rest ul{list-style:none;margin:0;padding:0}
-.hm-b-rest li{display:flex;flex-direction:column;align-items:flex-start;padding:4px 0}
-.hm-bill-a .srcl{padding:11px 0}
+  .hm-bill-a .srcl{padding:11px 0}
   .f2-restb{min-height:44px}
   :is(.hm-gr,.hm-ag) .tog,.hm-drop,.hm-ask-l button{min-height:44px;border-radius:22px}
   /* 見た目の大きさのまま、押せる範囲だけを上下に広げる */
