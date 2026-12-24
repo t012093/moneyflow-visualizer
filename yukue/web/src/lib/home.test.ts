@@ -5,7 +5,7 @@ import files from '../data/files.json';
 import { cleanCalendar, cleanJGrants, cleanPrograms, cleanUpdates } from '../data/load.ts';
 import { jgrant, matter, program, update } from '../test/fixtures.ts';
 import type { CalendarEntry, Matter, MattersFile, SourceStatus } from '../types.ts';
-import { briefHeading, briefQuestion, grantCounts, homeAgenda, projectsFigure, shareText, type AgendaInput } from './home.ts';
+import { briefHeading, briefQuestion, agendaRest, grantCounts, homeAgenda, projectsFigure, shareText, type AgendaInput } from './home.ts';
 import { buildWatchIndex, NEAR_DAYS } from './watch.ts';
 import { filterJGrants } from './jgrants.ts';
 
@@ -158,7 +158,7 @@ describe('homeAgenda', () => {
       const band = { skip: (key: string) => key === `jg:${g.id}` };
       const noCal = { ...input(), calendar: [] };
       expect(homeAgenda(noCal, '2026-12-03', band).rows.map(r => [r.kind, r.date])).toEqual([['program', '2026-12-04']]);
-      expect(homeAgenda(noCal, '2026-12-05', band)).toEqual({ rows: [], more: false });
+      expect(homeAgenda(noCal, '2026-12-05', band)).toEqual({ rows: [], hidden: [] });
       expect(homeAgenda(input(), '2026-12-05', band).rows).toEqual([]);
     });
 
@@ -207,7 +207,7 @@ describe('homeAgenda', () => {
   it('目安の時期（「例年は12月下旬」）を過ぎた節目は、これからの予定として出さない', () => {
     const matters: Matter[] = [matter({ id: 'm:r9', title: '令和9年度予算', top: true, next: { at: 1, when: '例年は12月下旬', until: '2026-12-31', what: '政府案の閣議決定' } })];
     expect(homeAgenda(base({ matters }), '2026-12-31').rows.map(r => r.title)).toEqual(['政府案の閣議決定']);
-    expect(homeAgenda(base({ matters }), '2027-01-01')).toEqual({ rows: [], more: false });
+    expect(homeAgenda(base({ matters }), '2027-01-01')).toEqual({ rows: [], hidden: [] });
   });
 
   it('AIが書いた動きの題（と、その動きから名前を写した案件）の行には、AIの札の印（ai）。人が書いた行・発表元の文の行には付けない', () => {
@@ -230,17 +230,33 @@ describe('homeAgenda', () => {
     ]);
   });
 
-  it('行が多いときは、自動で集めた動きは maxAuto 行まで。残りは人が書いた予定と制度で埋め、出さなかった分があれば more', () => {
+  it('行が多いときは、自動で集めた動きは maxAuto 行まで。残りは人が書いた予定と制度で埋め、出さなかった分は hidden に', () => {
     const updates = ['05', '06', '07', '08'].map(d => update({ id: 'pc:' + d, sourceId: 'pubcomment', deadline: `2026-12-${d}` }));
     const calendar = ['10', '11', '12', '13', '14', '15'].map(d => cal(`2026-12-${d}`, 'C' + d));
-    const { rows, more } = homeAgenda(base({ updates, calendar }), TODAY, { max: 5, maxAuto: 2 });
+    const { rows, hidden } = homeAgenda(base({ updates, calendar }), TODAY, { max: 5, maxAuto: 2 });
     expect(rows.map(r => r.kind)).toEqual(['update', 'update', 'calendar', 'calendar', 'calendar']);
     expect(rows.map(r => r.date)).toEqual(['2026-12-05', '2026-12-06', '2026-12-10', '2026-12-11', '2026-12-12']);
-    expect(more).toBe(true);
+    expect(hidden.map(r => r.date)).toEqual(['2026-12-07', '2026-12-08', '2026-12-13', '2026-12-14', '2026-12-15']);
     const few = homeAgenda(base({ calendar: calendar.slice(0, 2) }), TODAY);
-    expect(few.more).toBe(false);
+    expect(few.hidden).toEqual([]);
     expect(few.rows).toHaveLength(2);
-    expect(homeAgenda(base({ calendar }), TODAY, { max: 3 }).more).toBe(true);
+    expect(homeAgenda(base({ calendar }), TODAY, { max: 3 }).hidden).toHaveLength(3);
+  });
+
+  it('出さなかった行は、見られる所ごとに数える。案件の節目は、その案件へ。行き先の無い予定も、なかったことにしない', () => {
+    const updates = [
+      update({ id: 'pc:1', sourceId: 'pubcomment', deadline: '2026-12-05' }),
+      update({ id: 'pc:2', sourceId: 'pubcomment', deadline: '2026-12-06' }),
+      update({ id: 'pc:3', sourceId: 'pubcomment', deadline: '2026-12-07' })
+    ];
+    const programs = [program({ id: 'p1', name: 'ある補助金', status: 'open', deadline: '2026-12-20' })];
+    const matters: Matter[] = ['m:a', 'm:b'].map(id => matter({ id, title: `${id}の案件`, top: true, next: { at: 1, when: '日程は未公表', what: `${id}の節目` } }));
+    const input = base({ updates, programs, matters, calendar: [cal('2026-12-10', '検討会')], hasUpdate: () => true });
+    const { rows, hidden } = homeAgenda(input, TODAY, { max: 1, maxAuto: 1 });
+    expect(rows.map(r => r.key)).toEqual(['up:pc:1', 'matter:m:a']);
+    const r = agendaRest(hidden);
+    expect([r.updates, r.find, r.rest.map(x => [x.title, x.href])]).toEqual([2, 1, [['検討会', null], ['m:bの節目', '#watch/m%3Ab']]]);
+    expect(agendaRest([])).toEqual({ updates: 0, find: 0, rest: [] });
   });
 
   it('制度は、いま受付中のものだけ。先に済ませる手順の期限があれば、その日（動くべき日）を出し、過ぎたら出さない', () => {
@@ -283,14 +299,14 @@ describe('homeAgenda', () => {
     const jgrants = [jgrant({ id: 'local', title: '県の補助金', area: '東京都', end: '2026-12-09' })];
     const index = buildWatchIndex({ updates, jgrants, jgrantsAt: '', updatesAt: '', programs: [] });
     const ids = new Set(updates.map(u => u.id));
-    const { rows, more } = homeAgenda({ calendar: [], matters: [], programs: [], updates, index, hasUpdate: id => ids.has(id) }, TODAY, { max: 5, maxAuto: 2 });
+    const { rows, hidden } = homeAgenda({ calendar: [], matters: [], programs: [], updates, index, hasUpdate: id => ids.has(id) }, TODAY, { max: 5, maxAuto: 2 });
     expect(rows.map(r => [r.kind, r.title])).toEqual([
       ['update', '省令案への意見募集'],
       ['update', '母子健康手帳の様式改正、意見を募集中'],
       ['update', 'もう1つの意見募集']
     ]);
     expect(rows[1]).toMatchObject({ note: 'こども家庭庁', href: '#updates/curated%3Aboshi', days: 15, when: '締切 12月18日（金）' });
-    expect(more).toBe(false);
+    expect(hidden).toEqual([]);
   });
 });
 
@@ -339,7 +355,7 @@ describe('briefHeading', () => {
 });
 
 describe('briefQuestion', () => {
-  it('「このまとめについて聞く」は、見出しと同じ日の言い方で聞く（古いまとめを「きょう」と呼ばない）', () => {
+  it('「新しい動きについてAIに聞く」は、見出しと同じ日の言い方で聞く（古いまとめを「きょう」と呼ばない）', () => {
     expect(briefQuestion(briefHeading('2026-12-03', TODAY))).toBe('きょうの動きをまとめて教えて');
     expect(briefQuestion(briefHeading('2026-11-25', TODAY))).toBe('11月25日（水）の動きをまとめて教えて');
     expect(briefQuestion(briefHeading(null, TODAY))).toBe('最新の動きをまとめて教えて');

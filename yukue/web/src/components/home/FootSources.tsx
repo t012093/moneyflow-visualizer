@@ -47,7 +47,7 @@ export function HomeFootBefore() {
       </div>
       <div>
         <h3>政策の動き・法案・補助金</h3>
-        <P>府省や国会などの発表と、つぎの2つの一覧から、自動で集めています。</P>
+        <P>府省や国会などの発表と、次の2つの一覧から、自動で集めています。</P>
         <p className="hm-src-l">
           <SrcLinks
             links={[
@@ -71,7 +71,7 @@ export function HomeFootBefore() {
             </li>
           ))}
         </ul>
-        {lines.length > 0 && <P className="hm-q">{`下の波は、動きと補助金の情報源です。線1本が1つ${failed ? `で、取れなかった${pieces(failed)}は点線です` : 'です'}。`}</P>}
+        {lines.length > 0 && <P className="hm-q">{`下の波は、動きと補助金の情報源です。線1本が1つ${failed ? `で、集められなかった${pieces(failed)}は点線です` : 'です'}。`}</P>}
         <a className="lnk" href={routeHref('about', 'about-sources')}>
           集め方と出どころ
         </a>

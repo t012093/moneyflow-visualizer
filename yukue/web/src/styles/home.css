@@ -122,6 +122,9 @@
 /* ---------- 法案 ---------- */
 .hm-bills.is-wait{min-height:900px}
 @container main (min-width:1024px){.hm-bills .f2-gates{margin-top:-68px}.hm-bills .hm-hd{align-items:start}.hm-bills .hm-hd-p{padding-bottom:78px}}
+.hm-b-rest{margin-top:6px}
+.hm-b-rest ul{list-style:none;margin:0;padding:0}
+.hm-b-rest li{display:flex;flex-direction:column;align-items:flex-start;padding:4px 0}
 .hm-bill-a .srcl{font-size:15px}
 .hm-bill-a{display:flex;flex-direction:column;align-items:flex-start;gap:2px;margin-top:8px}
 
@@ -195,7 +198,10 @@
 /* 押せるものの高さ：せまい画面と、指で操作する端末では 44px */
 @media (max-width:1023.98px),(pointer:coarse){
   .hm-cap .srcl{padding:11px 0}
-  .hm-bill-a .srcl{padding:11px 0}
+  .hm-b-rest{margin-top:6px}
+.hm-b-rest ul{list-style:none;margin:0;padding:0}
+.hm-b-rest li{display:flex;flex-direction:column;align-items:flex-start;padding:4px 0}
+.hm-bill-a .srcl{padding:11px 0}
   .f2-restb{min-height:44px}
   :is(.hm-gr,.hm-ag) .tog,.hm-drop,.hm-ask-l button{min-height:44px;border-radius:22px}
   /* 見た目の大きさのまま、押せる範囲だけを上下に広げる */

@@ -28,7 +28,7 @@ export function Programs() {
     <section className="hm-prg hm-sec" aria-labelledby="homeProgramsH">
       <HomeHead id="homeProgramsH" title="使える制度をさがす" className="is-top">
         <HomeText>
-          {count ? `確かめた${model.programs.length}の制度から、${count}を選びました。` : `確かめた${model.programs.length}の制度を、あなたの設定とくらべられます。`}
+          {count ? `確かめた${model.programs.length}の制度から、${count}件をえらびました。` : `確かめた${model.programs.length}の制度を、あなたの設定とくらべられます。`}
           {checked && `金額と条件は、${dayText(checked, today)}までに確かめたものです。`}
           対象かどうかは、担当の窓口が決めます。
         </HomeText>

@@ -125,9 +125,9 @@ const matterOfCalendar = (c: CalendarEntry, matters: readonly Matter[]): Matter 
  * 公募の締切の行（予定・動き）と同じ公募の、同じ回の制度に、締切より前に済ませる手順の期限があるときは（結び方は lib/callProgram.ts、
  * 同じ回か・期限のことばは lib/updates.ts の callCut・cutText。政策の動きの行と同じ決まり）、締切の行はそのままに、説明の前に、期限がまだならその期限
  * （「事業支援計画書（様式4）の発行依頼は12月4日（金）まで（あと1日）」）、期限を過ぎたら「依頼済みの人だけ」（制度をさがすと同じことば）と添える。
- * more は、出さなかった行があるか。
+ * hidden は、出さなかった行（日付のあるもの、日程の決まっていないものの順）。どこで見られるかは agendaRest。
  */
-export function homeAgenda(input: AgendaInput, today: string, opt: AgendaOptions = {}): { rows: HomeAgendaRow[]; more: boolean } {
+export function homeAgenda(input: AgendaInput, today: string, opt: AgendaOptions = {}): { rows: HomeAgendaRow[]; hidden: HomeAgendaRow[] } {
   const max = opt.max ?? 6;
   const maxAuto = opt.maxAuto ?? 2;
   const maxUndated = opt.maxUndated ?? 1;
@@ -257,8 +257,17 @@ export function homeAgenda(input: AgendaInput, today: string, opt: AgendaOptions
   const d = datedSorted.slice(0, max - a.length);
   const rows = sortStable([...d, ...a]);
   const u = undated.slice(0, maxUndated);
-  const hidden = datedSorted.length - d.length + autoSorted.length - a.length + undated.length - u.length;
-  return { rows: [...rows, ...u], more: hidden > 0 };
+  const hidden = [...sortStable([...datedSorted.slice(d.length), ...autoSorted.slice(a.length)]), ...undated.slice(u.length)];
+  return { rows: [...rows, ...u], hidden };
+}
+
+/**
+ * 出さなかった行を、見られる所で分けたもの：政策の動き・制度をさがすの一覧にある締切の数（updates・find）と、そのほかの行（rest。
+ * ウォッチの画面は、動いている案件を全部は並べないので、案件の行は1つずつ、その案件へ案内する。行き先の無い予定は、名前と時期だけを言う）
+ */
+export function agendaRest(hidden: readonly HomeAgendaRow[]): { updates: number; find: number; rest: HomeAgendaRow[] } {
+  const at = (r: HomeAgendaRow, view: 'updates' | 'find'): boolean => !!r.href?.startsWith(`#${view}/`);
+  return { updates: hidden.filter(r => at(r, 'updates')).length, find: hidden.filter(r => at(r, 'find')).length, rest: hidden.filter(r => !at(r, 'updates') && !at(r, 'find')) };
 }
 
 /* ---------- 制度・補助金の数 ---------- */
@@ -297,7 +306,7 @@ export function briefHeading(date: string | null | undefined, today: string): st
 }
 
 /**
- * ホームの「このまとめについて聞く」で、AIに聞くへ送る質問。まとめの日の言い方（briefHeading）で聞く
+ * ホームの「新しい動きについてAIに聞く」で、AIに聞くへ送る質問。まとめの日の言い方（briefHeading）で聞く
  * （何日も前のまとめを「きょうの動き」と呼ばない）
  */
 export const briefQuestion = (heading: string): string => `${heading}をまとめて教えて`;

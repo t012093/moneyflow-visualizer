@@ -2,12 +2,14 @@
 import { useMemo } from 'react';
 import { fileStatus } from '../../data/load.ts';
 import { billLines, type BillLine, type Gate } from '../../lib/flow2/bills.ts';
-import { gatesLayout, latestBill } from '../../lib/flow2/gates.ts';
+import { drawnText, gatesLayout, latestBill } from '../../lib/flow2/gates.ts';
+import type { Model } from '../../data/model.ts';
 import { useApp, useUi } from '../../state/context.ts';
 import { routeHref, textArg } from '../../state/route.ts';
 import { SrcLink } from '../Bits.tsx';
 import { FileNote } from '../FileNote.tsx';
 import { Gates } from '../flow2/Gates.tsx';
+import { Fold, Ja } from '../Kit.tsx';
 import { focusAdded } from '../viewFocus.ts';
 import { WatchButton } from '../WatchBits.tsx';
 import { Big, HomeHead, HomeText } from './HomeHead.tsx';
@@ -51,16 +53,23 @@ export function Bills() {
         }
       >
         <HomeText>
-          {`国会に出た法案のうち、この${layout.total}件を載せています。線1本が1件で、いまの段階まで延びています。`}
+          {drawnText(layout)}
           {layout.stopped > 0 && `太い棒で終わる${layout.stopped}件は、否決などで止まった法案です。`}
           名前を押すと、その法案の経過が出ます。
         </HomeText>
         {layout.rest.length > 0 && (
-          <p className="hm-links">
-            <a className="lnk" href={routeHref('updates')}>
-              {`ほか${layout.rest.length}件は、政策の動きで見る`}
-            </a>
-          </p>
+          <Fold label={`図にしていない${layout.rest.length}件`} className="hm-b-rest">
+            <ul>
+              {layout.rest.map(b => (
+                <li key={b.id}>
+                  <a className="lnk" href={billHref(model, b.id)}>
+                    <Ja text={b.name} title />
+                  </a>
+                  <span className="hm-q">{b.when}</span>
+                </li>
+              ))}
+            </ul>
+          </Fold>
         )}
       </HomeHead>
       <Gates
@@ -77,12 +86,15 @@ export function Bills() {
   );
 }
 
+/** 法案のページ：政策の動きの一覧にあればそこ、無ければウォッチの案件（ウォッチの画面の一覧は、法案を全部は並べない） */
+const billHref = (model: Model, id: string): string => routeHref(model.upById.has(id) ? 'updates' : 'watch', textArg(id));
+
 function BillEnd({ bill }: { bill: BillLine }) {
   const { model } = useApp();
   return (
     <div className="hm-bill-a">
       <WatchButton id={bill.id} />
-      <a className="lnk" href={routeHref(model.upById.has(bill.id) ? 'updates' : 'watch', textArg(bill.id))}>
+      <a className="lnk" href={billHref(model, bill.id)}>
         くわしく見る
       </a>
       {bill.link && <SrcLink link={{ name: bill.link.url.includes('shugiin') ? '衆議院のページで経過を見る' : bill.link.name, url: bill.link.url }} />}

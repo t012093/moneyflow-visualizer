@@ -19,7 +19,7 @@ export interface NewsRow {
 
 export interface HomeNews {
   rows: NewsRow[];
-  /** この並びがもとにした一次情報（公式のページ）の数 */
+  /** この並びがもとにした公式ページ（それぞれの動きに付いたリンク）の数 */
   sources: number;
 }
 

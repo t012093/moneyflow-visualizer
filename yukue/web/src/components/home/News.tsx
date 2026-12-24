@@ -48,7 +48,7 @@ export function News() {
       <HomeHead id="homeBriefH" title="新しい動き" className="is-top">
         <HomeText>
           {at && `府省や国会などの発表を、${at}に集めました。`}
-          {rows.length > 0 && `載せている${all.toLocaleString('ja-JP')}件から、${rows.length}件を選びました。`}
+          {rows.length > 0 && `載せている${all.toLocaleString('ja-JP')}件から、${rows.length}件をえらびました。`}
         </HomeText>
       </HomeHead>
       <div ref={list} className={waiting ? 'hm-news-l is-wait' : 'hm-news-l'}>
@@ -68,10 +68,10 @@ export function News() {
           </a>
           {rows.length > 0 && (
             <button className="lnk" type="button" onClick={() => void chat.ask(briefQuestion(briefHeading(data.briefing?.date, today)))}>
-              このまとめについて聞く
+              新しい動きについてAIに聞く
             </button>
           )}
-          {rows.length > 0 && <span className="hm-q">{`一次情報 ${sources}件にもとづく`}</span>}
+          {sources > 0 && <span className="hm-q">{`府省などの公式ページ${sources}件をもとにしています。`}</span>}
         </p>
       </div>
       <Followed follow={watch.follow} today={today} onPick={() => store.showWatch('w-follow')} />
@@ -156,10 +156,10 @@ function Followed({ follow, today, onPick }: { follow: readonly ThemeId[]; today
           ))}
         </ul>
       ) : (
-        <p>分野を選ぶと、その分野の新しい動きを、ここに1件ずつ出します。</p>
+        <p>分野をえらぶと、その分野の新しい動きを、ここに1件ずつ出します。</p>
       )}
       <button className="lnk" type="button" onClick={onPick}>
-        {rows.length ? '分野を選びなおす' : '分野を選ぶ'}
+        {rows.length ? '分野をえらびなおす' : '分野をえらぶ'}
       </button>
     </div>
   );

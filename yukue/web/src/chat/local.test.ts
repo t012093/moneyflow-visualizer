@@ -173,7 +173,7 @@ describe('かんたん応答（手元の規則で答える）', () => {
     expect(a.action?.run).toEqual({ kind: 'updates', type: 'all', theme: 'all' });
   });
 
-  it('ホームの「このまとめについて聞く」の質問（briefQuestion：見出しと同じ日の言い方）は、どの形でも日付つきのまとめで答える', () => {
+  it('ホームの「新しい動きについてAIに聞く」の質問（briefQuestion：見出しと同じ日の言い方）は、どの形でも日付つきのまとめで答える', () => {
     const { model, store } = setup();
     const askOn = (m: typeof model, q: string, today: string) => localAnswer(q, { model: m, state: store.getState(), screen: screenLabel(m, store.getState()), today });
     const item = '\n・首相が、第2次補正予算を編成するよう指示した。（編成を指示）';
