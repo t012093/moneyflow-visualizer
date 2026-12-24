@@ -8,18 +8,22 @@
 
 /* 帯のすぐ下の知らせ。言うことが無ければ、場所を取らない */
 .fd-strip:empty{display:none}
-.main>.fd-jg-state.lf[data-lf="section"]{padding:36px var(--m) 0}
+.view>.fd-jg-state.lf[data-lf="section"]{padding:36px var(--m) 0}
 
 /* 行の中の1行：対象外と見た理由、締切より前の手順の期限、同じ公募の制度へのリンク */
 .fd-why{margin-top:2px;font-size:17px;line-height:1.7;word-break:keep-all;overflow-wrap:anywhere}
+.fd-part{display:inline-block;margin-right:1em}
 .fd-same{display:inline-block;margin-top:6px}
 .fd-row:focus{outline:0}
 .fd-row:focus-visible,.fd-row.w-hi{outline:3px solid var(--deep-line);outline-offset:6px;border-radius:4px}
 
 /* 立場の札は、その下の一覧と、ひとつながりに */
-.fd-pick+.k-sec{padding-top:48px}
+.fd-pick{align-items:center;padding-top:50px}
+.fd-pick-l{font-size:17px;font-weight:700}
+.fd-pick+.k-sec{padding-top:52px}
 
 /* くわしく */
+.fd-dl{word-break:keep-all;overflow-wrap:anywhere}
 .fd-dl dd p+p,.fd-dl dd p+.srcl{margin-top:4px}
 .fd-list{display:grid;gap:4px}
 .fd-list li{position:relative;padding-left:1em}
@@ -34,6 +38,7 @@
 .fd-no-list:not([hidden]){margin-top:26px;border-top:1px solid var(--rule)}
 .fd-no-list .k-row:first-child{padding-top:28px}
 .fd-result{margin-top:26px}
+.fd-result .k-nums{column-gap:20px}
 .fd-more{display:flex;flex-wrap:wrap;align-items:center;gap:10px 22px;font-size:16px}
 
 /* 地域：札と、ほかの地域をえらぶ欄 */
@@ -48,13 +53,20 @@
   .fd-row .fd-same{order:5;justify-self:start}
 }
 @container main (max-width:1023.98px){
-  .main>.fd-jg-state.lf[data-lf="section"]{padding-top:28px}
+  .view>.fd-jg-state.lf[data-lf="section"]{padding-top:28px}
+  .fd-pick{padding-top:28px}
+  .fd-pick-l{display:none}
+  .fd-pick+.k-sec{padding-top:40px}
 }
 @container main (max-width:719.98px){
   .fd-facts{column-gap:16px}
   .fd-try{column-gap:14px}
+  .fd-wide{display:none}
+  .fd-pick{padding-top:18px}
   .fd-pick+.k-sec{padding-top:26px}
   .fd-row :is(.fd-why,.fd-cut,.fd-cutpast,.fd-same){grid-column:1/-1;font-size:16px}
+  /* 補助金の行には「くわしく」が無いので、ボタンを幅いっぱいまで */
+  .fd-jg .btn{grid-column:1/-1}
   .fd-other .sel{flex:1;min-width:0;max-width:none}
   .fd-other{width:100%}
   /* 立場の札は、横に流れる1列に（最初の画面に、一覧の1件目まで入れる） */

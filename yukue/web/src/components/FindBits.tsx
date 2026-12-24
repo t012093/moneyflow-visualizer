@@ -14,11 +14,23 @@ import { programKey } from '../lib/watch.ts';
 import { useUi } from '../state/context.ts';
 import type { Program } from '../types.ts';
 import { CutChip, CutPast } from './CutLine.tsx';
-import { dueRow, MoreArea, MoreButton, P, Row, Rows } from './Kit.tsx';
+import { dueRow, Ja, MoreArea, MoreButton, P, Row, Rows } from './Kit.tsx';
 import { ProgramAct } from './ProgramAct.tsx';
 import { ProgramDetail } from './ProgramDetail.tsx';
 import { focusAdded } from './viewFocus.ts';
 import { DeadlineButton } from './WatchBits.tsx';
+
+/** 広い幅のことばと、電話の幅の短いことば（どちらか1つだけを見せ、読み上げる） */
+export const Either = ({ long, short }: { long: string; short: string }) => (
+  <>
+    <span className="k-long">
+      <Ja text={long} />
+    </span>
+    <span className="k-local-s">
+      <Ja text={short} />
+    </span>
+  </>
+);
 
 /** 開いているもの（「くわしく」・「ほかN件」・対象外の一覧）の名前。ほかの画面へ行って戻っても、同じ高さ・同じ所で読めるように */
 const kept = new Map<string, boolean>();

@@ -12,7 +12,7 @@ import type { ProfileField } from '../lib/profile.ts';
 import { useApp, useUi } from '../state/context.ts';
 import type { Program } from '../types.ts';
 import { Chip } from './Bits.tsx';
-import { PagedRows, ProgramRow, useKept } from './FindBits.tsx';
+import { Either, PagedRows, ProgramRow, useKept } from './FindBits.tsx';
 import { P, Row, Rows, Section } from './Kit.tsx';
 import { NoResults } from './States.tsx';
 
@@ -20,7 +20,7 @@ import { NoResults } from './States.tsx';
 const MATCH_NOTE = 'くらべた結果は、公式の条件を設定で分かる範囲に簡単にした、めやすです。対象かどうかは、担当の窓口が決めます。';
 const ALL_NOTE = '金額と条件は、公式ページで確かめた日の内容です。申請の前に、公式ページで最新の条件を確かめてください。';
 /** 締切の線の読み方（右はしは lib/due.ts の LINE_DAYS） */
-export const LINE_NOTE = '締切が近い順。下の線は、残りの日数です（右はしで30日）。';
+export const LINE_NOTE = <Either long="締切が近い順。下の線は、残りの日数です（右はしで30日）。" short="近い順。線は残りの日数（右はしで30日）。" />;
 const OVER_NOTE = '「次の回を待つ」を押すと、次の回をウォッチに出します。';
 
 /** はじめに出す行の数 */
@@ -28,7 +28,7 @@ const FIRST: Record<GroupId, number> = { now: 6, cond: 5, when: 5, over: 6, no: 
 const FIRST_ALL = 8;
 
 /** 節の説明：締切のある行（線のある行）があれば、線の読み方。無ければ、その組の説明 */
-const noteOf = (id: GroupId, list: readonly ProgramMatch[]): string => (id === 'over' ? OVER_NOTE : id === 'now' && list.some(x => x.p.deadline) ? LINE_NOTE : id === 'now' ? '' : GROUPS[id].d);
+const noteOf = (id: GroupId, list: readonly ProgramMatch[]): ReactNode => (id === 'over' ? OVER_NOTE : id === 'now' && list.some(x => x.p.deadline) ? LINE_NOTE : id === 'now' ? '' : GROUPS[id].d);
 
 interface ListProps {
   today: string;
@@ -120,24 +120,29 @@ function Asks({ matches, onSetting }: { matches: readonly ProgramMatch[]; onSett
 
 const AUD_IDS = Object.keys(AUD) as AudId[];
 
-const ALL_NOTES: Record<AllGroupId, string> = {
+const ALL_NOTES: Record<AllGroupId, ReactNode> = {
   dated: LINE_NOTE,
   always: '締切が決まっていない制度です。',
   held: '先に済ませる手順の期限を過ぎました。その手順を済ませた人だけが申請できます。',
   over: OVER_NOTE
 };
 
-/** 立場の札（1列。電話の幅では、横に送る） */
-export function AudChips() {
+/** すべての制度を、立場でえらぶ札（電話の幅では、横に送る1列） */
+export function AudPick() {
   const { store } = useApp();
   const st = useUi();
   return (
-    <div className="chips fd-aud" role="group" aria-label="立場">
-      {AUD_IDS.map(k => (
-        <Chip key={k} value={k} pressed={st.aud === k} onClick={() => store.setAud(k)}>
-          {AUD[k]}
-        </Chip>
-      ))}
+    <div className="k-g fd-pick">
+      <p className="fd-pick-l" aria-hidden="true">
+        だれのための制度か
+      </p>
+      <div className="chips fd-aud" role="group" aria-label="立場">
+        {AUD_IDS.map(k => (
+          <Chip key={k} value={k} pressed={st.aud === k} onClick={() => store.setAud(k)}>
+            {AUD[k]}
+          </Chip>
+        ))}
+      </div>
     </div>
   );
 }

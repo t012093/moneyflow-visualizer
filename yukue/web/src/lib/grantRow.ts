@@ -19,12 +19,12 @@ export function grantWhen(g: Pick<JGrant, 'start' | 'end' | 'procedure'>, today:
   return grantDue(g, today) ?? { word: '受付中', rest: '締切の記載なし', soon: false, over: false };
 }
 
-/** 名前の下の1行：対象の地域、規模、受付の始まる前なら締切 */
-export function grantSub(g: Pick<JGrant, 'area' | 'employees' | 'start' | 'end' | 'procedure'>, today: string): string {
+/** 名前の下：対象の地域、規模、受付の始まる前なら締切（1つずつ。「規模：」のすぐあとで折らないように、画面では1つをひとまとまりに置く） */
+export function grantSub(g: Pick<JGrant, 'area' | 'employees' | 'start' | 'end' | 'procedure'>, today: string): string[] {
   const parts = [`対象の地域：${areaLabel(g.area, 8) || '記載なし'}`];
   if (g.employees) parts.push(`規模：${g.employees}`);
   if (g.end && jgrantPhase(g, today) === 'soon') parts.push(`締切：${dayText(g.end, today)}`);
-  return parts.join('　');
+  return parts;
 }
 
 /** 金額：「上限200万円」。載っていなければ null（行には「上限額の記載なし」と出す） */

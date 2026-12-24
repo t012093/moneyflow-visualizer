@@ -21,7 +21,7 @@ import { Chip, NewTab, OfficialLink } from './Bits.tsx';
 import { CutChip, CutPast } from './CutLine.tsx';
 import { LoadFailed } from './FileNote.tsx';
 import { Ext } from './Icons.tsx';
-import { dueRow, Fold, jumpTo, P, Row, Rows, Section } from './Kit.tsx';
+import { dueRow, Fold, Ja, jumpTo, P, Row, Rows, Section } from './Kit.tsx';
 import { BOOT_WAIT, LongWaitNote } from './LongWait.tsx';
 import { LINE_NOTE } from './ProgramLists.tsx';
 import { NoResults } from './States.tsx';
@@ -104,7 +104,11 @@ function GrantRow({ g, anchor = true }: { g: JGrant; anchor?: boolean }) {
       tabIndex={-1}
       nameId={nameId}
       name={g.title}
-      sub={grantSub(g, today)}
+      sub={grantSub(g, today).map(t => (
+        <span key={t} className="fd-part">
+          <Ja text={t} />
+        </span>
+      ))}
       amount={grantAmt(g)}
       noAmount="上限額の記載なし"
       mid={

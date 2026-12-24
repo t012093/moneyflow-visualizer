@@ -11,13 +11,27 @@ import type { ProfileField } from '../lib/profile.ts';
 import { useApp, useUi } from '../state/context.ts';
 import type { Program } from '../types.ts';
 import { OfficialLink } from './Bits.tsx';
+import { Ja, P } from './Kit.tsx';
 
-const List = ({ items }: { items: readonly string[] }) => (items.length === 1 ? <p>{items[0]}</p> : <ul className="fd-list">{items.map(x => <li key={x}>{x}</li>)}</ul>);
+const List = ({ items }: { items: readonly string[] }) =>
+  items.length === 1 ? (
+    <P>{items[0]}</P>
+  ) : (
+    <ul className="fd-list">
+      {items.map(x => (
+        <li key={x}>
+          <Ja text={x} />
+        </li>
+      ))}
+    </ul>
+  );
 
 function Item({ term, children }: { term: string; children: ReactNode }) {
   return (
     <div>
-      <dt>{term}</dt>
+      <dt>
+        <Ja text={term} />
+      </dt>
       <dd>{children}</dd>
     </div>
   );
@@ -32,7 +46,7 @@ function How({ p, nameId }: { p: Program; nameId: string }) {
       <p>
         <b>{`提出先：${ap.where}`}</b>
       </p>
-      {ap.whereNote && <p>{ap.whereNote}</p>}
+      {ap.whereNote && <P>{ap.whereNote}</P>}
       {ap.url !== p.link.url && <OfficialLink link={{ name: ap.urlName || ap.where, url: ap.url }} name={nameId} />}
     </>
   );
@@ -47,13 +61,19 @@ export function ProgramDetail({ p, m, today, nameId, onSetting }: { p: Program; 
   return (
     <>
       <dl className="k-dl fd-dl">
-        <Item term="対象">{p.who}</Item>
-        <Item term="金額">
-          <p>{p.amt}</p>
-          {p.amtNote && <p>{p.amtNote}</p>}
+        <Item term="対象">
+          <P>{p.who}</P>
         </Item>
-        <Item term="受付">{statusLine(p, today)}</Item>
-        <Item term="担当">{p.by}</Item>
+        <Item term="金額">
+          <P>{p.amt}</P>
+          {p.amtNote && <P>{p.amtNote}</P>}
+        </Item>
+        <Item term="受付">
+          <P>{statusLine(p, today)}</P>
+        </Item>
+        <Item term="担当">
+          <P>{p.by}</P>
+        </Item>
         <Item term="種類と分野">{`${p.kind}・${model.themeName(p.theme)}`}</Item>
         {why.ok.length > 0 && (
           <Item term="合っている点">
@@ -75,7 +95,7 @@ export function ProgramDetail({ p, m, today, nameId, onSetting }: { p: Program; 
             <ul className="fd-list">
               {why.asks.map(a => (
                 <li key={a.text}>
-                  {`${a.text} `}
+                  <Ja text={`${a.text} `} />
                   <button className="lnk fd-ask" type="button" onClick={() => onSetting(a.field)}>
                     設定で答える
                     <span className="sr">：{fieldLabel(a.field, pf.kind)}</span>

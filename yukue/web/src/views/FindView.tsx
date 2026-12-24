@@ -5,11 +5,12 @@
  * （components/GrantList.tsx）。どの組に入るか・どの順に並ぶか・帯の答えは lib/find.ts が決める。
  */
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { Either } from '../components/FindBits.tsx';
 import { FileNote, fileUnsure } from '../components/FileNote.tsx';
 import { FindSettings, SETTINGS_ID } from '../components/FindSettings.tsx';
 import { GrantList, GrantSearch, useGrants, type Grants } from '../components/GrantList.tsx';
 import { Band, Ja, jumpTo, Local, Num, P } from '../components/Kit.tsx';
-import { AllList, AudChips, FitList } from '../components/ProgramLists.tsx';
+import { AllList, AudPick, FitList } from '../components/ProgramLists.tsx';
 import { focusSetting } from '../components/ProfileForm.tsx';
 import { NotHereLine } from '../components/States.tsx';
 import { SaveNote } from '../components/Unsaved.tsx';
@@ -119,18 +120,6 @@ function Notes({ mode }: { mode: FindMode }) {
     </div>
   );
 }
-
-/** 広い幅のことばと、電話の幅の短いことば */
-const Either = ({ long, short }: { long: string; short: string }) => (
-  <>
-    <span className="k-long">
-      <Ja text={long} />
-    </span>
-    <span className="k-local-s">
-      <Ja text={short} />
-    </span>
-  </>
-);
 
 /** 「例でためす」：設定がまだのときに、決まった例を入れて、合う制度を見てもらう。フォーカスは「設定を変える」へ */
 function TryExamples() {
@@ -246,21 +235,17 @@ export function FindView() {
     );
   else if (mode === 'all' && has)
     support = answer.n !== undefined && <P className="k-sup">{`いまの設定で、${answer.text.replace(/^いま/, '')}${answer.n}件です。`}</P>;
-  else if (mode === 'all')
+  else if (mode === 'all' && total)
     support = (
       <>
-        <p className="k-sup">
-          <Ja text="設定を入れると、合う制度が分かります。" />
-          <span className="k-long">
-            <Ja text="入力は任意で、このブラウザーの中にだけ保存します。" />
-          </span>
-        </p>
+        <P className="k-sup">設定を入れると、合う制度が分かります。</P>
+        <P className="k-sup is-s fd-wide">入力は任意で、このブラウザーの中にだけ保存します。</P>
         <TryExamples />
       </>
     );
 
   return (
-    <>
+    <section className="view" id="v-find" data-view="find">
       <Band
         className="fd-band"
         title="制度をさがす"
@@ -283,13 +268,9 @@ export function FindView() {
       <Notes mode={mode} />
       {edit && mode !== 'jgrants' && <FindSettings groups={has ? groups : null} total={total} onClose={close} />}
       {mode === 'jgrants' && <GrantList state={grants.state} />}
-      {mode === 'all' && total > 0 && (
-        <div className="k-strip fd-pick">
-          <AudChips />
-        </div>
-      )}
+      {mode === 'all' && total > 0 && <AudPick />}
       {mode === 'all' && total > 0 && <AllList byId={byId} today={today} onSetting={onSetting} />}
       {mode === 'match' && <FitList groups={groups} matches={matches} today={today} onSetting={onSetting} />}
-    </>
+    </section>
   );
 }

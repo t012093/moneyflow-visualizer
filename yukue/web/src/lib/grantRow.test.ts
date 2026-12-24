@@ -28,9 +28,9 @@ describe('補助金の行：いつまで', () => {
 
 describe('補助金の行：対象の地域・規模・金額', () => {
   it('地域（無ければ「記載なし」）と、あれば規模。受付の始まる前なら、締切も', () => {
-    expect(grantSub(grant({ area: '東京都 / 神奈川県', employees: '20名以下' }), TODAY)).toBe('対象の地域：東京都、神奈川県　規模：20名以下');
-    expect(grantSub(grant({ area: '' }), TODAY)).toBe('対象の地域：記載なし');
-    expect(grantSub(grant({ start: '2027-01-08', end: '2027-02-01' }), TODAY)).toBe('対象の地域：全国　締切：2027年2月1日（月）');
+    expect(grantSub(grant({ area: '東京都 / 神奈川県', employees: '20名以下' }), TODAY)).toEqual(['対象の地域：東京都、神奈川県', '規模：20名以下']);
+    expect(grantSub(grant({ area: '' }), TODAY)).toEqual(['対象の地域：記載なし']);
+    expect(grantSub(grant({ start: '2027-01-08', end: '2027-02-01' }), TODAY)).toEqual(['対象の地域：全国', '締切：2027年2月1日（月）']);
   });
 
   it('金額が載っていなければ null', () => {
