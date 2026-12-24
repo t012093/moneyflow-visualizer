@@ -66,7 +66,18 @@ describe('行の中の、AIが書いた題の札（AiAfter）', () => {
 });
 
 describe('行の中の短いかっこ書きと日付と年度と残りの日数は、途中で折らない（KeepDates）', () => {
-  const html = (text: string): string => renderToStaticMarkup(createElement(KeepDates, { text }));
+  const raw = (text: string): string => renderToStaticMarkup(createElement(KeepDates, { text }));
+  /** 折ってよい所（<wbr>）と、うしろの助詞ごと離さない囲み（<ja-t>）は、別に確かめる */
+  const html = (text: string): string => raw(text).replace(/<wbr\/>|<\/?ja-t>/g, '');
+  /** 折ってよい所を「｜」、離さないひとつづきを「[ ]」で見せる */
+  const cut = (text: string): string => raw(text).replace(/<wbr\/>/g, '｜').replace(/<ja-t><span class="up-nw">([^<]*)<\/span>([^<]*)<\/ja-t>/g, '[$1$2]').replace(/<span class="up-nw">([^<]*)<\/span>/g, '[$1]').replace(/<\/?ja-t>/g, '');
+
+  it('折ってよいのは、文節の切れ目だけ。日付やかっこ書きのうしろの助詞は離さない（行が「に」や「の」で始まらない）', () => {
+    expect(cut('動きと補助金は、12月17日（木）4:30（7日前）に集めました。')).toBe('動きと｜補助金は、｜[12月17日（木）4:30]｜[（7日前）に]｜集めました。');
+    expect(cut('事業支援計画書（様式4）の発行依頼は、12月4日（金）まで・あと3日')).toBe('事業支援計画書｜[（様式4）の]｜発行依頼は、｜[12月4日（金）まで]・｜[あと3日]');
+    // 長くなりすぎるときは、「まで」を離してよい（細い列からはみ出さない）
+    expect(cut('2026年12月15日（火）17時までです')).toBe('[2026年12月15日（火）17時]｜までです');
+  });
 
   it('短いかっこ書き・日付（年のあるものも）・和暦の年度・「あとN日」だけを、折らない囲みに入れる。文の字は変えない', () => {
     const t = '公募中・12月15日（火）まで・事業支援計画書（様式4）の発行依頼は12月4日（金）まで（あと1日）';
@@ -101,7 +112,7 @@ describe('手順の期限を過ぎたことの1文（CutLine.tsx の CutPast。�
   const p = { status: 'open' as const, deadline: '2026-12-15', cutoffs: [{ what: '事業支援計画書（様式4）の発行依頼', date: '2026-12-04' }] };
 
   it('日付と短いかっこ書きは、狭い画面でも途中で折らない（KeepDates と同じ囲み）。文の字は変えない', () => {
-    const html = renderToStaticMarkup(createElement(CutPast, { p, today: '2026-12-05' }));
+    const html = renderToStaticMarkup(createElement(CutPast, { p, today: '2026-12-05' })).replace(/<wbr\/>|<\/?ja-t>/g, '');
     expect(html).toContain('<b>事業支援計画書<span class="up-nw">（様式4）</span>の発行依頼は<span class="up-nw">12月4日（金）</span>で締め切られました。</b>');
     expect(html.replace(/<[^>]+>/g, '')).toBe('事業支援計画書（様式4）の発行依頼は12月4日（金）で締め切られました。すでに依頼した人だけが申請できます。');
   });

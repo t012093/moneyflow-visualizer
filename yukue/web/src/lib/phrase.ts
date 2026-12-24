@@ -72,7 +72,8 @@ const AFTER = new RegExp(
     '(?:(?<![こそあど])の|(?<!ひ)と|(?<!ど)も|[にはがへ]|(?<=[ぁ-ん])[でて]|(?<=[一-龥])で|から|まで|より|など|する|した|った|れた|[うくすむぶぐ]|る|(?<![0-9一二三四五六七八九])つ|[しなたまよき]い)(?=[一-龥々ァ-ヴA-Za-z0-9])',
     'を(?=[^、。）」])',
     '(?<=[一-龥々ァ-ー0-9])(?:が(?=[あ-こさ-のは-もやゆよ])|は(?=[ぁ-ん])|に(?=な|いく)|で(?=くら))',
-    '[うるいただ](?=こと|もの|とき|ため)'
+    '[うるいただ](?=こと|もの|とき|ため)',
+    'だけ(?=[一-龥])'
   ].join('|'),
   'g'
 );
@@ -217,16 +218,24 @@ function split(text: string, title: boolean): string[] {
 /** 中で折らない、短いまとまり（字の数）。これより長いものまで折らないと、細い列からはみ出す */
 const SHORT = 9;
 
+/** 曜日のある日付（「2027年1月13日（水）」）。かっこの前で折れると、曜日だけが次の行に残る */
+const DAY = /(?:(?:(?:令和|平成)?[0-9０-９元]+年)?[0-9０-９]+月)?[0-9０-９]+日（[日月火水木金土]）/;
+/** 日付のあるまとまりを、中で折らない長さ（字の数） */
+const DAY_ROOM = 13;
+
 /**
  * まとまりの中で、どこからうしろを離さないか（その位置）。どこで折れてもよければ、終わりの位置。
  * ブラウザーは、文節の切れ目でなくても、記号や空きのところで折る：
  *   ・記号のある短いまとまり（「「GX」の」「（原本）など。」「開催～」）は、ぜんぶ離さない
  *   ・長いまとまりは、終わりの、とじるかっこ・「～」と、その前後の字だけ（「）」や「の」だけの行を作らない）
+ *   ・日付は、曜日まで（「2027年1月13日（水）です。」）
  */
 export function tie(p: string): number {
   if (!/[^ぁ-んァ-ヶー一-龥々0-9０-９A-Za-z、。]/.test(p.replace(/^[「『（【〔［《＜(]+/, ''))) return p.length;
   if (wide(p) <= SHORT) return 0;
-  return /.{1,2}[）」』】〕］》＞)～〜][ぁ-ん、。）」』】]*$/.exec(p)?.index ?? p.length;
+  const end = /.{1,2}[）」』】〕］》＞)～〜][ぁ-ん、。）」』】]*$/.exec(p)?.index ?? p.length;
+  const day = DAY.exec(p)?.index ?? end;
+  return day < end && wide(p.slice(day)) <= DAY_ROOM ? day : end;
 }
 
 const cache = new Map<string, string[]>();
@@ -244,4 +253,45 @@ export function phrases(text: string, title = false): string[] {
   if (cache.size >= CACHE_MAX) cache.clear();
   cache.set(key, out);
   return out;
+}
+
+/** まとまりの中の、ひとつづきの字。word があれば、はじめの word 字が、途中で折らないことば（日付など）で、残りは、それから離さない助詞 */
+export interface Bit {
+  text: string;
+  word?: number;
+}
+
+/**
+ * 文節で分けた並び（phrases と同じ）を、途中で折らないことば（whole に合うもの。日付・金額・短いかっこ書き）のところで、さらに分けたもの。
+ * ことばのうしろの助詞は離さない（「（7日前）に」「2兆円が」。離すと、行が「に」や「が」で始まる）
+ */
+export function heldPhrases(text: string, whole: RegExp): Bit[][] {
+  const cuts = new Set<number>();
+  let n = 0;
+  for (const p of phrases(text)) cuts.add((n += p.length));
+  const words = [...text.matchAll(whole)].map(m => {
+    const [from, to] = [m.index, m.index + m[0].length];
+    let next = to;
+    while (next < text.length && !cuts.has(next)) next++;
+    const rest = text.slice(to, next);
+    // うしろがひらがなだけのまとまりなら、その終わりまで。漢字が続くときは、助詞の1字だけ
+    const after = /^[ぁ-ん]{1,4}(?=[、。・]*$)/.exec(rest)?.[0] ?? /^(?:を|[にはがのとでへも](?![ぁ-ん]))/.exec(rest)?.[0] ?? '';
+    return { from, to, end: to + (after.length < 2 || wide(m[0] + after) <= DAY_ROOM ? after.length : 0) };
+  });
+  for (const w of words) cuts.add(w.from).add(w.end);
+  const at = [...cuts]
+    .filter(p => p > 0 && p < text.length && !words.some(w => p > w.from && p < w.end) && !joined(text.slice(0, p), text.slice(p)))
+    .sort((a, b) => a - b);
+  return [...at, text.length].map((end, i) => {
+    const out: Bit[] = [];
+    let from = at[i - 1] ?? 0;
+    for (const w of words) {
+      if (w.from < from || w.end > end) continue;
+      if (w.from > from) out.push({ text: text.slice(from, w.from) });
+      out.push({ text: text.slice(w.from, w.end), word: w.to - w.from });
+      from = w.end;
+    }
+    if (from < end) out.push({ text: text.slice(from, end) });
+    return out;
+  });
 }
