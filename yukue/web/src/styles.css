@@ -119,8 +119,10 @@ button.lnk{padding:5px 0}
 .chips{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
 .chip,.seg button{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:46px;max-width:100%;padding:6px 19px;border:1.5px solid var(--field);border-radius:23px;background:var(--ground);color:var(--ink);font-size:17px;font-weight:500;line-height:1.3;text-align:center;text-decoration:none}
 .chip .ic{width:14px;height:14px}
-a.chip:hover,button.chip:hover,.seg button:hover{background:var(--hover)}
+:where(a,button).chip:hover,.seg button:hover{background:var(--hover)}
+/* えらんだものは塗り。指で押したあとも、指の下のもの（:hover）のままなので、そのときも塗りのまま（うすい地に白い字にしない） */
 .chip[aria-pressed="true"],.seg button[aria-pressed="true"]{background:var(--fill);border-color:var(--fill);color:var(--on-fill);font-weight:700}
+.chip[aria-pressed="true"]:hover,.seg button[aria-pressed="true"]:hover{background:var(--fill-hover);border-color:var(--fill-hover)}
 .seg{display:inline-flex;flex-wrap:wrap;gap:10px;max-width:100%}
 
 /* ---------- 入力 ---------- */

@@ -809,7 +809,7 @@ async function runOne(browser, c, size, scheme, where) {
       await cdp.detach();
     }
     /*
-     * 入力欄のフォーカスの輪：ほかの入力の部品（.inp・.sel・.ta）と同じ 2px の輪（サイトの色）を、入力欄の箱に付ける。
+     * 入力欄のフォーカスの輪：ほかの入力の部品（.inp・.sel・.ta）と同じ輪（字と同じ色の 3px）を、入力欄の箱に付ける。
      * 輪は「AIに聞く」の中に収まって、切れずに見える。送信のボタンにフォーカスを移すと、箱の輪は消える（ボタンの輪だけ）
      */
     {
@@ -831,7 +831,7 @@ async function runOne(browser, c, size, scheme, where) {
         const out = parseFloat(s.outlineOffset) + parseFloat(s.outlineWidth);
         return { ring: `${s.outlineStyle} ${s.outlineWidth} ${s.outlineColor}`, site, inside: r.left - out >= d.left && r.right + out <= d.right && r.top - out >= d.top && r.bottom + out <= d.bottom };
       });
-      check(where, '入力欄にフォーカスがあると、入力欄の箱に、ほかの入力の部品と同じ 2px の輪。「AIに聞く」の中で切れない', ring.ring === ring.site && ring.site.startsWith('solid 2px') && ring.inside, ring);
+      check(where, '入力欄にフォーカスがあると、入力欄の箱に、ほかの入力の部品と同じ 3px の輪。「AIに聞く」の中で切れない', ring.ring === ring.site && ring.site.startsWith('solid 3px') && ring.inside, ring);
       await shot('chat-composer-focus');
       await page.locator('.dock .send').focus();
       const off = await page.evaluate(() => getComputedStyle(document.querySelector('.dock .composer')).outlineStyle);
