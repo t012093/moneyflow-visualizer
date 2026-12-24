@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { PAGE_SIZE } from '../content.ts';
 import { fakeStorage, jgrant, makeModel, matter, update } from '../test/fixtures.ts';
-import type { AppData } from '../data/load.ts';
+import { DATA_FILES, type AppData } from '../data/load.ts';
 import { AppStore, type Env, currentFlow } from './store.ts';
 
 /** 1件を指すアドレス（#flow/…、#updates/…、#find/…、#watch/…、#apply/…）で開いたときと、画面の中から開いたとき */
@@ -141,6 +141,54 @@ describe('1件を指すアドレス', () => {
     });
   });
 
+  describe('前に指した1件は、指していないアドレスには残らない（画面の見出しから始まる）', () => {
+    it.each([
+      ['updates/u3', 'updates'],
+      ['find/gyomu', 'find'],
+      ['find/a0W1', 'find'],
+      ['watch/' + encodeURIComponent('m:hosei'), 'watch']
+    ])('#%s のあと、メニューのリンクで #%s', (item, plain) => {
+      const { store } = setup(item);
+      const n = store.getState().reveal!.n;
+      store.show('#me');
+      expect(store.getState().reveal).toBeNull();
+      store.show('#' + plain);
+      expect(store.getState().reveal).toBeNull();
+      // 同じ1件をもう一度指せば、また動く（番号は、もどらない）
+      store.show('#' + item);
+      expect(store.getState().reveal!.n).toBe(n + 1);
+    });
+
+    it('画面の中のボタンで画面を変えたとき（go）も', () => {
+      const { store } = setup('home');
+      store.showProgram('kunren');
+      store.go('me');
+      expect(store.getState().reveal).toBeNull();
+      store.showWatch('w-dl');
+      expect(store.getState().reveal).toMatchObject({ kind: 'watch', id: 'w-dl' });
+      store.showWatch();
+      expect(store.getState().reveal).toBeNull();
+    });
+
+    it('アドレスで来たときの1件には印が付き、画面の中で押したものには付かない（位置を戻した画面でも、押せば動く：App.tsx）', () => {
+      const { store } = setup('watch/' + encodeURIComponent('m:hosei'));
+      expect(store.getState().reveal).toMatchObject({ arrived: true });
+      store.show('#updates/u3');
+      expect(store.getState().reveal).toMatchObject({ arrived: true });
+      store.show('#watch');
+      store.showWatch('wm-m:hosei');
+      expect(store.getState().reveal!.arrived).toBeUndefined();
+      store.openUpdate('u3');
+      expect(store.getState().reveal!.arrived).toBeUndefined();
+    });
+
+    it('知らない1件のアドレスでも', () => {
+      const { store } = setup('updates/u3');
+      store.show('#updates/none');
+      expect(store.getState().reveal).toBeNull();
+    });
+  });
+
   describe('制度をさがす（#find/制度、#find/補助金）', () => {
     it('制度を指して開くと、すべての制度の一覧で、そこまで動かす', () => {
       const { store } = setup('find/gyomu');
@@ -166,6 +214,143 @@ describe('1件を指すアドレス', () => {
       store.showJGrant('a0W1');
       expect(env.hash).toBe('find/a0W1');
       expect(store.getState().findMode).toBe('jgrants');
+    });
+  });
+
+  describe('制度をさがす：どのアドレスが、どの一覧を見せるか', () => {
+    /** 読む人がえらんだ一覧（受付中の補助金を、ことばと地域で絞り、もっと見た）から始める */
+    const chosen = () => {
+      const x = setup('find');
+      x.store.setAud('biz');
+      x.store.setFindMode('jgrants');
+      x.store.setJgQuery('省エネ');
+      x.store.setJgArea('東京都');
+      x.store.moreJGrants();
+      return x;
+    };
+    const OWN = { findMode: 'jgrants', aud: 'biz', jgQuery: '省エネ', jgArea: '東京都', jgLimit: PAGE_SIZE * 2 };
+
+    it.each(['find/kunren', 'find/a0W1'])('ほかの画面から #%s を開き、2回もどると、前にえらんだ一覧', item => {
+      const { store } = chosen();
+      store.show('#home');
+      store.show('#' + item);
+      expect(store.getState()).not.toMatchObject(OWN);
+      store.show('#home');
+      store.show('#find');
+      expect(store.getState()).toMatchObject({ ...OWN, findOwn: null, reveal: null });
+    });
+
+    it('1件から別の1件へ移っても、もどるのは前にえらんだ一覧', () => {
+      const { store } = chosen();
+      store.showProgram('kunren');
+      store.show('#find/a0W1');
+      store.show('#find/gyomu');
+      store.show('#find');
+      expect(store.getState()).toMatchObject(OWN);
+    });
+
+    it('#find/制度 のまま、メニューで #find：前にえらんだ一覧を、別のページとして出す（位置は App.tsx が決める）', () => {
+      const { store } = chosen();
+      store.show('#find/kunren');
+      const n = store.getState().findN;
+      store.show('#find');
+      expect(store.getState()).toMatchObject({ ...OWN, arg: '', findN: n + 1 });
+    });
+
+    it('ほかの画面を経たとき・画面の中のボタンで来たときは、数えない', () => {
+      const { store } = chosen();
+      store.show('#home');
+      store.show('#find');
+      store.showProgram('kunren');
+      store.setFindMode('match');
+      expect(store.getState().findN).toBe(0);
+    });
+
+    it.each(['match', 'jgrants', 'all'] as const)('#find/制度 で一覧（%s）を押すと、アドレスから制度を外し、履歴に積む。「戻る」で制度へもどる', mode => {
+      const { store, env } = setup('find/kunren');
+      store.setFindMode(mode);
+      expect(env.writes).toEqual(['find']);
+      expect(store.getState()).toMatchObject({ view: 'find', arg: '', findMode: mode, findOwn: null, reveal: null });
+      store.show('#find/kunren');
+      expect(store.getState()).toMatchObject({ aud: 'all', findMode: 'all', reveal: { kind: 'prog', id: 'kunren' } });
+      store.show('#find');
+      expect(store.getState().findMode).toBe(mode);
+    });
+
+    it('#find/制度 で立場をえらんでも、アドレスから制度を外す（その立場に無い制度を、指したままにしない）', () => {
+      const { store, env } = setup('find/kunren');
+      store.setAud('biz');
+      expect(env.hash).toBe('find');
+      expect(store.getState()).toMatchObject({ arg: '', findMode: 'all', aud: 'biz' });
+    });
+
+    it('#find/補助金 で一覧を絞ると、それが読む人の一覧になる。その補助金は、上に出たまま', () => {
+      const { store, env } = setup('find/a0W1');
+      store.setJgQuery('蓄電池');
+      expect(env.hash).toBe('find/a0W1');
+      expect(store.getState().reveal).toMatchObject({ kind: 'jg', id: 'a0W1' });
+      store.show('#me');
+      store.show('#find');
+      expect(store.getState()).toMatchObject({ findMode: 'jgrants', jgQuery: '蓄電池' });
+    });
+
+    it('#find で一覧を替えただけなら、履歴は積まない', () => {
+      const { store, env } = setup('find');
+      store.setFindMode('jgrants');
+      store.setAud('biz');
+      expect(env.writes).toEqual([]);
+    });
+
+    it('知らない1件のアドレスでは、読む人の一覧。押せば、アドレスから外れる', () => {
+      const { store, env } = chosen();
+      store.show('#find/kunren');
+      store.show('#find/none');
+      expect(store.getState()).toMatchObject({ ...OWN, arg: 'none' });
+      store.setFindMode('all');
+      expect(env.hash).toBe('find');
+    });
+
+    it('チャットの答えのボタン（showPrograms・showJGrantList）は、読む人のえらんだ一覧になる', () => {
+      const { store } = chosen();
+      store.show('#find/kunren');
+      store.showPrograms('person');
+      expect(store.getState()).toMatchObject({ aud: 'person', findMode: 'all', findOwn: null });
+      store.show('#find/a0W1');
+      store.showJGrantList();
+      expect(store.getState()).toMatchObject({ aud: 'person', findMode: 'jgrants', jgQuery: '', findOwn: null });
+    });
+
+    it('例でためす：#find/制度 でも、ほかの画面でも、合う制度の一覧をえらんだことになる', () => {
+      const { store, env } = setup('find/kunren');
+      store.usePreset('person');
+      expect(env.hash).toBe('find');
+      expect(store.getState()).toMatchObject({ findMode: 'match', arg: '' });
+      store.setFindMode('jgrants');
+      store.show('#find/kunren');
+      store.show('#me');
+      store.usePreset('person');
+      expect(store.getState().view).toBe('me');
+      store.show('#find');
+      expect(store.getState().findMode).toBe('match');
+    });
+
+    it('読み込み直しても、アドレスが言う一覧は同じ', () => {
+      for (const [item, mode] of [['find/kunren', 'all'], ['find/a0W1', 'jgrants']] as const) {
+        const { store } = chosen();
+        store.show('#' + item);
+        expect(store.getState()).toMatchObject({ findMode: mode, jgQuery: item === 'find/a0W1' ? '' : '省エネ' });
+        expect(setup(item).store.getState()).toMatchObject({ findMode: mode, aud: 'all' });
+      }
+    });
+
+    it('あとから届いた補助金（#find/補助金）でも、読む人の一覧を忘れない', () => {
+      const env: Env = { readHash: () => 'find/a0W1', writeHash: () => undefined, isOverlay: () => false, now: () => new Date('2026-12-02T03:00:00Z') };
+      const store = new AppStore(makeModel({ ...DATA, jgrants: { generatedAt: '', items: [] }, waiting: [DATA_FILES.jgrants] }), env);
+      expect(store.getState().findMode).toBe('match');
+      store.replaceModel(makeModel(DATA), { reveal: true });
+      expect(store.getState()).toMatchObject({ findMode: 'jgrants', reveal: { kind: 'jg', id: 'a0W1' } });
+      store.show('#find');
+      expect(store.getState().findMode).toBe('match');
     });
   });
 

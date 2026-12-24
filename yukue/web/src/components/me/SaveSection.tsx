@@ -19,7 +19,7 @@ type Loaded = { ok: true; data: BackupData; summary: string; savedAt: string } |
 type Arm = 'all' | 'watch' | null;
 
 /** 選んだファイルを読む。読めなければ、そのわけ */
-async function readFile(f: File, now: Date, applyIds: ReadonlySet<string>): Promise<Loaded> {
+async function readFile(f: File, now: Date): Promise<Loaded> {
   if (f.size > BACKUP_MAX_BYTES) return { ok: false, message: 'ファイルが大きすぎます。ゆくえで保存したファイルをえらんでください。' };
   let text = '';
   try {
@@ -27,7 +27,7 @@ async function readFile(f: File, now: Date, applyIds: ReadonlySet<string>): Prom
   } catch {
     return { ok: false, message: 'ファイルを読めませんでした。' };
   }
-  const r = readBackup(text, now, { applyIds: new Set(applyIds) });
+  const r = readBackup(text, now);
   return r.ok ? { ok: true, data: r.data, savedAt: r.savedAt, summary: backupSummary(r.data, k => KIND[k]) } : r;
 }
 
@@ -68,7 +68,7 @@ function TwicePress({ armed, label, sure, what, onClick }: { armed: boolean; lab
 
 /** onReset：記録を丸ごと入れかえた・消したとき（「やめる」のあとの「もどす」を、片づける） */
 export function SaveSection({ onReset }: { onReset: () => void }) {
-  const { store, model } = useApp();
+  const { store } = useApp();
   const st = useUi();
   const stale = useStale();
   const fileRef = useRef<HTMLInputElement>(null);
@@ -100,7 +100,7 @@ export function SaveSection({ onReset }: { onReset: () => void }) {
     const f = e.target.files?.[0];
     e.target.value = '';
     if (!f) return;
-    const r = await readFile(f, store.now(), new Set(model.programs.filter(p => p.apply).map(p => p.id)));
+    const r = await readFile(f, store.now());
     setMsg('');
     setLoaded(r);
   };

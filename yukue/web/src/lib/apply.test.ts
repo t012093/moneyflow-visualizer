@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { ASTEPS } from '../content.ts';
-import { APPLY_HELPS, applyLead, applySteps, doneText, DRAFT_HELP, stepIn, submitLink } from './apply.ts';
+import { APPLY_HELPS, applyLead, applySteps, doneText, DRAFT_HELP, hasDraft, hasDraftText, newAppRecord, stepIn, submitLink } from './apply.ts';
 
 const NEED = { id: 'n', name: '書類', note: '' };
 const DRAFT = { q1: 'Q1', q1ph: '', q2: 'Q2', q2ph: '', parts: [{ id: 'gaiyo', name: '企業概要' }] };
@@ -80,5 +80,22 @@ describe('提出した日（docs/dates.md の文と一覧の日の形）', () =>
 
   it('前からの記録（年の無い「11月24日」）は、年も曜日も足さず、保存されたまま', () => {
     expect(doneText('11月24日', '2026-12-17')).toBe('11月24日');
+  });
+});
+
+describe('下書きがあるか', () => {
+  const spec = { ...DRAFT, parts: [{ id: 'a', name: 'A' }, { id: 'b', name: 'B' }] };
+  const rec = (draft: Record<string, string>) => ({ ...newAppRecord(), draft });
+  const both = (draft: Record<string, string>) => [hasDraft(spec, rec(draft)), hasDraftText(spec, rec(draft))];
+
+  it('作ってあるか（欄を出すか）は、文があるかとは別。どの欄を消しても、欄は残る', () => {
+    expect(both({})).toEqual([false, false]);
+    expect(both({ a: '', b: ' ' })).toEqual([true, false]);
+    expect(both({ a: '文' })).toEqual([true, true]);
+  });
+
+  it('ひな形の欄に無いもの（前のひな形の欄）は、数えない。ひな形が無ければ、下書きも無い', () => {
+    expect(both({ z: '文' })).toEqual([false, false]);
+    expect(hasDraft(null, rec({ a: '文' }))).toBe(false);
   });
 });

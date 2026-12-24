@@ -107,10 +107,16 @@ describe('申請の準備の中身（prepOf）', () => {
     expect(prepNextText(null)).toBe('');
   });
 
-  it('下書きのひな形がある制度は、書類のあとに下書き。1つでも書けば、次は提出', () => {
-    const p = program({ id: 'd', confirm: [], apply: { where: '', whereNote: '', url: '', needs: [], draft: { q1: '', q1ph: '', q2: '', q2ph: '', parts: [{ id: 'a', name: 'A' }] } } });
-    expect(prepOf(p, PF0, undefined, TODAY).next).toEqual({ at: 'draft' });
-    expect(prepOf(p, PF0, rec({ draft: { a: '文' } }), TODAY).next).toEqual({ at: 'submit' });
+  it('下書きのひな形がある制度は、書類のあとに下書き。どの欄も書き終えたら、次は提出', () => {
+    const p = program({ id: 'd', confirm: [], apply: { where: '', whereNote: '', url: '', needs: [], draft: { q1: '', q1ph: '', q2: '', q2ph: '', parts: [{ id: 'a', name: 'A' }, { id: 'b', name: 'B' }] } } });
+    expect(prepOf(p, PF0, undefined, TODAY).next).toEqual({ at: 'draft', holes: 0 });
+    expect(prepOf(p, PF0, rec({ draft: { a: '文', b: '文' } }), TODAY).next).toEqual({ at: 'submit' });
+    // 書き足すところ：【要記入】と、空の欄。マイページの行の文も、「ぜんぶ終わりました」とは言わない
+    const next = (draft: Record<string, string>) => prepNextText(prepOf(p, PF0, rec({ draft }), TODAY).next);
+    expect(next({ a: '文' })).toBe('下書きに、書き足すところが1か所あります。');
+    expect(next({ a: '【要記入：あ】と【要記入：い】', b: '\n ' })).toBe('下書きに、書き足すところが3か所あります。');
+    expect(next({ a: '', b: '' })).toBe('下書きに、書き足すところが2か所あります。');
+    expect(next({})).toBe('つぎは、下書きを作ります。');
   });
 
   it('対象の確認の印は、文で覚える。読み込み直しても残り、文が変われば外れる。前からの記録（書類の印だけ）も、そのまま使える', () => {

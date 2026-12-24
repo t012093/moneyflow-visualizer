@@ -3,12 +3,11 @@
  * 項目そのもの（対象を確かめる・書類をそろえる）と、次にすることは prep.ts。段階の並びと記録の形は apply.ts
  */
 import { BFORM, KIND, OFORM } from '../content.ts';
-import type { Program, ProgramApply } from '../types.ts';
+import type { Program } from '../types.ts';
 import { doneText, type AppRecord, type AppRecords } from './apply.ts';
-import { dayText, daysBetween } from './dates.ts';
-import { countPlaceholders } from './draft.ts';
+import { dayText } from './dates.ts';
 import { COUNT_DAYS, programDue, rowAmt } from './due.ts';
-import { cutoffOf, dueOf, isOver, statusLine } from './find.ts';
+import { byActDay, cutoffOf, dueOf, isOver, statusLine } from './find.ts';
 import { prepNextText, tsu, type Prep, type PrepItem } from './prep.ts';
 import type { Profile } from './profile.ts';
 import { NEAR_DAYS } from './watch.ts';
@@ -63,11 +62,6 @@ export function cutInBand(p: Pick<Program, 'status' | 'deadline' | 'cutoffs'>, t
 
 /* ---------- 次にすること ---------- */
 
-type DraftSpec = NonNullable<ProgramApply['draft']>;
-
-/** 下書きの、まだ書き足していない所（【要記入】）の数 */
-export const holesOf = (spec: DraftSpec | null | undefined, rec: AppRecord): number => (spec ? countPlaceholders(spec.parts.map(x => rec.draft[x.id] ?? '')) : 0);
-
 export interface Todo {
   at: 'check' | 'need' | 'draft' | 'submit';
   item?: PrepItem;
@@ -77,13 +71,12 @@ export interface Todo {
 }
 
 /**
- * 次にすることの1文と、帯のボタン。下書きに【要記入】が残っているあいだは、「ぜんぶ終わりました」と言わない。
+ * 次にすることの1文と、帯のボタン。下書きに書き足すところが残っているあいだは、「ぜんぶ終わりました」と言わない（prep.ts の prepOf）。
  * 提出した・受付が終わったときは null
  */
-export function todoOf(prep: Prep, holes: number, drafted: boolean): Todo | null {
+export function todoOf(prep: Prep, drafted: boolean): Todo | null {
   const next = prep.next;
   if (!next) return null;
-  if (next.at === 'submit' && holes) return { at: 'draft', text: `下書きに、書き足すところが${holes}か所あります。`, label: 'つぎの項目へ' };
   if (next.at !== 'submit') return { at: next.at, ...('item' in next ? { item: next.item } : {}), text: prepNextText(next), label: 'つぎの項目へ' };
   const label = '提出へ進む';
   if (prep.some.some(x => !x.on)) return { at: 'submit', text: 'あとは、あてはまる人だけのものを確かめて、提出します。', label };
@@ -127,22 +120,16 @@ export function otherText(prep: Pick<Prep, 'form' | 'other'>, pf: Pick<Profile, 
 /** 帯のメニューに並べる数 */
 const MENU_MAX = 4;
 
-/** 始めた申請（申請の準備ができる制度だけ）を、締切の近い順に。締切の無いもの、受付が終わったもの、提出したものは、その順であと */
-export function startedPrograms<P extends Pick<Program, 'id' | 'apply' | 'status' | 'deadline'>>(programs: readonly P[], apps: AppRecords, today: string): P[] {
-  const rank = (p: P): number => {
-    if (apps[p.id]?.done) return 3e6;
-    if (isOver(p, today)) return 2e6;
-    return (p.deadline ? daysBetween(today, p.deadline) : null) ?? 1e6;
-  };
-  return programs
-    .filter(p => p.apply && apps[p.id])
-    .map((p, i) => ({ p, i, r: rank(p) }))
-    .sort((a, b) => a.r - b.r || a.i - b.i)
-    .map(x => x.p);
+type Started = Pick<Program, 'id' | 'apply' | 'status' | 'deadline' | 'cutoffs'>;
+
+/** 始めた申請（申請の準備ができる制度だけ）を、マイページと同じ順に（find.ts の byActDay）。提出したものは、そのあと */
+export function startedPrograms<P extends Started>(programs: readonly P[], apps: AppRecords, today: string): P[] {
+  const mine = byActDay(programs.filter(p => p.apply && apps[p.id]), today, p => p);
+  return [...mine.filter(p => !apps[p.id]?.done), ...mine.filter(p => apps[p.id]?.done)];
 }
 
 /** 帯のメニュー：始めた申請の近いものから MENU_MAX 件（いま開いている制度は、いつも入れる）と、残りの数 */
-export function applyMenu<P extends Pick<Program, 'id' | 'apply' | 'status' | 'deadline'>>(programs: readonly P[], apps: AppRecords, current: P, today: string): { items: P[]; rest: number } {
+export function applyMenu<P extends Started>(programs: readonly P[], apps: AppRecords, current: P, today: string): { items: P[]; rest: number } {
   const mine = startedPrograms(programs, apps, today);
   const all = mine.some(p => p.id === current.id) ? mine : [current, ...mine];
   const top = all.slice(0, MENU_MAX);

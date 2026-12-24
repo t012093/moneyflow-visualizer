@@ -748,7 +748,8 @@ describe('起動のあとに届いたファイル（replaceModel）', () => {
     const next = makeModel(landed);
     store.replaceModel(next, { reveal: true });
     expect(store.model).toBe(next);
-    expect(store.getState().reveal).toMatchObject({ kind: 'watch', id: 'wa-m:hosei2' });
+    // アドレスで来たときの1件のまま（読み直して位置を戻した画面を、届いたあとで動かさない）
+    expect(store.getState().reveal).toMatchObject({ kind: 'watch', id: 'wa-m:hosei2', arrived: true });
   });
 
   it('読む人が先に操作していたら（打った文字・押したもの）、届いても動かさず、打った文字もそのまま', () => {

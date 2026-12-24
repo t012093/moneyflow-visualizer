@@ -8,7 +8,7 @@ import type { Program } from '../types.ts';
 import type { AppRecord, AppRecords } from './apply.ts';
 import { dayText, daysBetween } from './dates.ts';
 import { COUNT_DAYS } from './due.ts';
-import { cutoffOf, deadlineTime, isOver, programsFor } from './find.ts';
+import { byActDay, cutoffOf, deadlineTime, isOver } from './find.ts';
 import type { KindId } from './profile.ts';
 import type { DeadlineTile } from './watch.ts';
 
@@ -18,7 +18,7 @@ export interface AppEntry {
 }
 
 export interface MyApps {
-  /** 準備している申請：締切の近い順（締切の無いもの、受付が終わったものは、そのあと） */
+  /** 準備している申請：動くべき日の近い順（日の無いもの、受付が終わったものは、そのあと。find.ts の byActDay） */
   live: AppEntry[];
   /** 提出した申請：提出した日の新しい順 */
   done: AppEntry[];
@@ -29,14 +29,10 @@ export interface MyApps {
 /** 申請の記録を、準備している・提出した・いまの一覧に無い、に分ける */
 export function myApps(programs: readonly Program[], apps: AppRecords, today: string): MyApps {
   const has = (id: string): boolean => Object.prototype.hasOwnProperty.call(apps, id);
-  const all = programsFor(
-    programs.filter(p => has(p.id)),
-    'all',
-    today
-  ).map(p => ({ p, rec: apps[p.id]! }));
+  const all = programs.filter(p => has(p.id)).map(p => ({ p, rec: apps[p.id]! }));
   const ids = new Set(programs.map(p => p.id));
   return {
-    live: all.filter(x => !x.rec.done),
+    live: byActDay(all.filter(x => !x.rec.done), today, x => x.p),
     done: all.filter(x => x.rec.done).sort((a, b) => (a.rec.done < b.rec.done ? 1 : a.rec.done > b.rec.done ? -1 : 0)),
     lost: Object.keys(apps).filter(id => !ids.has(id))
   };

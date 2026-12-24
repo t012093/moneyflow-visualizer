@@ -659,7 +659,8 @@ function Shell() {
 
   // 画面を切り替えたら、いちばん上から（「戻る」「進む」では、離れたときの位置から）見せる
   const route = `${st.view}/${st.arg}`;
-  const page = PAGE_PER_ARG.has(st.view) ? route : st.view;
+  // 制度をさがすは、1件を指すアドレスから #find に来たら（store の findN）、別の一覧なので、別のページとして扱う
+  const page = PAGE_PER_ARG.has(st.view) ? route : st.view === 'find' ? `find:${st.findN}` : st.view;
   useScrollPlace(route, page);
   // お金の流れの項目のページは、項目の名前を題にし、着いたことを読み上げる
   const item = st.view === 'flow' ? flowTitle(model.budget, argText(st.arg)) : null;
@@ -679,12 +680,13 @@ function Shell() {
 
   // 1件の動き・1つの制度・ウォッチの1件を指して開いたときは、画面を描いたあとで、それが見える位置まで動かす。
   // ウォッチの1件にはフォーカスも移し、しばらく枠を付けて、どれのことか分かるようにする
-  // 「戻る」「進む」で離れたときの位置へ戻したときは、動かさない（読んでいた所を見せる）。
+  // 「戻る」「進む」・読み直しで離れたときの位置へ戻したときは、そのアドレスの1件には動かさない（読んでいた所を見せる）。
+  // そのあとに画面の中で押したもの（「前回からの動き」の行など。reveal.arrived が付かない）には、動かす。
   // 動かしはじめたあとも、ページが落ち着くまで、その1件の位置を追う（足した行の書体があとから届いて、上の行の高さが変わるなど：
   // components/reveal.ts）。読む人が操作したら、そこでやめる。ほかの1件を見せるとき・画面を離れるときも、やめる
   const reveal = st.reveal;
   useEffect(() => {
-    if (!reveal || scrollMemory.restored) return;
+    if (!reveal || (reveal.arrived && scrollMemory.restored)) return;
     let stop: (() => void) | null = null;
     const frame = requestAnimationFrame(() => {
       const el = document.getElementById(revealTarget(reveal));

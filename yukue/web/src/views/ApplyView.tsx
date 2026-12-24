@@ -19,11 +19,11 @@ import { NotHereLine } from '../components/States.tsx';
 import { SaveNote } from '../components/Unsaved.tsx';
 import { say } from '../components/viewFocus.ts';
 import type { Model } from '../data/model.ts';
-import { applyLead, applySteps, draftText, hasDraft, newAppRecord, stepIn, type AppRecord } from '../lib/apply.ts';
-import { applyAnswer, applySupport, cutInBand, holesOf, lineOf, todoOf, type Todo } from '../lib/applyPage.ts';
+import { applyLead, applySteps, draftText, hasDraft, hasDraftText, newAppRecord, stepIn, type AppRecord } from '../lib/apply.ts';
+import { applyAnswer, applySupport, cutInBand, lineOf, todoOf, type Todo } from '../lib/applyPage.ts';
 import { isOver, statusLine } from '../lib/find.ts';
 import { matchProgram } from '../lib/match.ts';
-import { prepOf, type Prep } from '../lib/prep.ts';
+import { holesOf, prepOf, type Prep } from '../lib/prep.ts';
 import { useApp, useUi } from '../state/context.ts';
 import { applyArgOf, routeHref, textArg } from '../state/route.ts';
 import { applyStepTarget } from '../state/target.ts';
@@ -50,7 +50,7 @@ export function applyStepOf(ap: Pick<ProgramApply, 'needs' | 'draft'>, arg: stri
   return stepIn(applySteps(ap, over), (arg ? applyArgOf(arg).step : null) ?? rec?.step ?? 0);
 }
 
-/** 「つぎの項目へ」の行き先：印を付ける項目、下書きの空いている欄（答え → 作るボタン → 【要記入】の残る欄）、提出の印 */
+/** 「つぎの項目へ」の行き先：印を付ける項目、下書きの空いている欄（答え → 作るボタン → 【要記入】の残る欄か、空の欄）、提出の印 */
 function todoId(todo: Todo, prep: Prep, ap: ProgramApply, a: AppRecord): string {
   if (todo.item) return itemId(prep, todo.item);
   if (todo.at !== 'draft' || !ap.draft) return 'ap-end';
@@ -159,7 +159,7 @@ function Prepare({ p, ap, arg }: { p: Program; ap: ProgramApply; arg: string }) 
   const spec = over ? null : ap.draft;
   const drafted = hasDraft(ap.draft, a);
   const holes = holesOf(ap.draft, a);
-  const todo = todoOf(prep, holes, drafted);
+  const todo = todoOf(prep, drafted);
   const line = lineOf(prep, spec ? drafted && !holes : null);
   const answer = applyAnswer(p, a, today);
   const onDone = (on: boolean, at: string): void => acts.act(() => store.setDone(p.id, on), at, on ? 'ap-done-t' : at ? 'ap-done-b' : NAME_ID);
@@ -204,7 +204,7 @@ function Prepare({ p, ap, arg }: { p: Program; ap: ProgramApply; arg: string }) 
         <CheckStep {...props(0)} m={matchProgram(p, st.pf)} />
         {steps.includes(1) && <NeedsStep {...props(1)} />}
         {spec && <DraftStep {...props(2)} spec={spec} desk={desk} holes={holes} onPut={onPut} />}
-        <SubmitStep {...props(3)} holes={holes} onDone={onDone} copy={drafted && ap.draft && <CopyDraft text={draftText(ap.draft, a)} />} />
+        <SubmitStep {...props(3)} holes={holes} onDone={onDone} copy={hasDraftText(ap.draft, a) && ap.draft && <CopyDraft text={draftText(ap.draft, a)} />} />
       </div>
       <AboutProgram p={p} ap={ap} />
     </section>
