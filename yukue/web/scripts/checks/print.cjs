@@ -99,6 +99,17 @@ function onPaper() {
   return { extra: [...new Set(extra)], buttons: [...new Set(buttons)], pinned: [...new Set(pinned)], links: links.length, noAddress: [...new Set(noAddress)], main: [main.left, main.right], bg: getComputedStyle(document.body).backgroundColor, scheme: getComputedStyle(document.documentElement).colorScheme };
 }
 
+/** 紙の形にした画面で（page.evaluate に渡す）：たたんだ説明（Fold の中身と details）の数と、そのうち、紙に中身が出ないもの */
+function closedOnPaper() {
+  const say = e => e.textContent.trim().replace(/\s+/g, ' ').slice(0, 30);
+  const folds = [...document.querySelectorAll('main .k-fold-b')];
+  const details = [...document.querySelectorAll('main details:not([open])')];
+  const tall = d => d.getBoundingClientRect().height - d.querySelector('summary').getBoundingClientRect().height;
+  // 中にまた閉じたものがあるときは、外側の1つだけを言う。中身の無いもの（0字）は数えない
+  const closed = [...folds.filter(f => !f.checkVisibility()), ...details.filter(d => tall(d) <= 5)].filter(e => e.textContent.trim());
+  return { all: folds.length + details.length, closed: closed.map(say) };
+}
+
 /** 字の1行の、字のある所だけの四角（行のあきを除く）が、2px より多く重なる組。前後に足した字（番地）は、場所を1行ずつ読めないので見ない */
 function piled(words) {
   const boxes = words.filter(w => !/::(?:before|after|placeholder)$/.test(w.el)).map(w => {
@@ -200,6 +211,10 @@ async function onForm(page, at, size) {
     const m = await page.evaluate(onPaper);
     check(at, '印刷：メニュー・AIに聞く・下のメニュー・保存の知らせ・入力の欄は刷らない', m.extra.length === 0, m.extra);
     check(at, '印刷：サイトの中のボタンは刷らない', m.buttons.length === 0, m.buttons.slice(0, 6));
+    if (/^(?:about|connect|apply)$/.test(await page.evaluate(() => document.querySelector('section.view').dataset.view))) {
+      const shut = await page.evaluate(closedOnPaper);
+      check(at, '印刷：申請の準備・このサイトについて・AIとつなぐの、たたんだ説明は、開いて刷る', shut.all > 0 && shut.closed.length === 0, shut);
+    }
     check(at, '印刷：紙ごとにくり返す、留めた要素がない', m.pinned.length === 0, m.pinned);
     check(at, '印刷：本文は、紙の幅いっぱい（AIに聞くの欄を空けない）', m.main[0] <= 1 && m.main[1] >= PAPER.width - 2, m.main);
     if (m.links) check(at, '印刷：外へのリンクは、紙でも行き先の番地が読める（同じ番地は、紙の中に1度あればよい）', m.noAddress.length === 0, { links: m.links, noAddress: m.noAddress.slice(0, 6) });
