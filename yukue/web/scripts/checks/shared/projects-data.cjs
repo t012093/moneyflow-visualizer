@@ -467,7 +467,7 @@ module.exports = ctx => {
     const fold = page.locator('#v-project .pj-tbl .k-fold-t[aria-expanded="false"]');
     if (await fold.count()) await fold.click();
     // ほかの名前の記載がある行は、契約の中身を開いてから読む（閉じているあいだは、中身を文書に置かない）
-    for (const b of await page.locator('#pjPay .pj-pg', { has: page.locator('.k-sub', { hasText: 'ほかの名前' }) }).locator('button[aria-expanded="false"]').all().then(l => l.reverse())) await b.click();
+    for (const b of await page.locator('#pjPay .pj-pg', { has: page.locator('.k-sub', { hasText: '名前の記載を含む' }) }).locator('button[aria-expanded="false"]').all().then(l => l.reverse())) await b.click();
     await fontsSettled(page);
     return readSheet(page);
   }
