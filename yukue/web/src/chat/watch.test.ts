@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { DATA_FILES, LOAD_TEXT, type AppData } from '../data/load.ts';
 import { buildModel } from '../data/model.ts';
 import { TWIN_MARK } from '../lib/updates.ts';
+import { wordMissDropAllName, wordMissDropName } from '../lib/standText.ts';
 import { hitsOf, readCond, STANDS_MAX, wordGroupFacts, wordMissesOf, wordMissText, wordSets } from '../lib/watch.ts';
 import { textArg } from '../state/route.ts';
 import { AppStore, type Env } from '../state/store.ts';
@@ -156,10 +157,11 @@ describe('AIに聞く：ウォッチの聞き方', () => {
     const b = setup([hosei, old]).ask('「消費税の税率を引き下げる法律案」は、その後どうなった？').text;
     expect(b).toContain('は、11月6日（金）に衆議院で否決されました。いまの状況は「否決」です。');
     expect(b).not.toMatch(/次の段階|この先|見込み/);
-    // 撤回は、いままでどおり
+    // 撤回は、先へ進まないことを、記録として1回だけ
     const withdrawn = matter({ ...rejected, id: 'gian:shu-221-28', title: '撤回した法律案', stop: '撤回', events: [{ date: '2026-10-09', at: 0, text: '提出' }] });
     const c = setup([hosei, withdrawn]).ask('「撤回した法律案」は、その後どうなった？').text;
-    expect(c).toContain('この先の段階には進まない見込みです。');
+    expect(c.split('この先の段階には進みません').length).toBe(2);
+    expect(c).not.toContain('見込み');
     expect(c).not.toContain('次の段階');
     for (const x of [b, c]) expect(x).not.toMatch(/未定/);
     // 人が書いた未定の点があれば、止まった案件でも、そのまま言う
@@ -1128,22 +1130,26 @@ describe('AIに聞く：ウォッチの聞き方', () => {
     expect(line).toBe(`題に「蓄電池」があるものは、いまはありません（ほかの条件に合うものは${n('補助金')}件）`);
     expect(n('補助金')).toBeGreaterThan(0);
     expect(a.split('\n')).toContain(`${line}。`);
-    expect(a).toContain('ウォッチのこの待ち受けで「はずす」を押すと、このことばをはずせます。');
+    // ボタンは、ウォッチの行にある名前で言う（その行には、待ち受けごと外す「外す」もある）
+    expect(a).toContain(`ウォッチのこの待ち受けの「${wordMissDropName(['蓄電池'])}」を押すと、このことばを外せます。`);
     // はずすようにすすめはしない。出たら知らせる約束は、これまでどおり
     expect(a).not.toMatch(/はずしてください|入れ直/);
     expect(a).toContain('条件に合う補助金や制度が出たら、ウォッチとホームに出します。');
     // 題にはあることば（法律案の題の「商法」）でも、ほかの条件に合うものの題に無ければ、そう言う
     const law = ask('商法の補助金が出たら教えて').text;
     expect(law.split('\n')).toContain(`ほかの条件に合う${n('補助金')}件の題には、「商法」がありません。`);
-    expect(law).toContain('「はずす」を押すと');
+    expect(law).toContain(`「${wordMissDropName(['商法'])}」を押すと`);
+    // 合わないわけになっていることばが2つなら、1つずつのボタンがあることを言う
+    const two = ask('省エネの補助金の受付が始まったら教えて').text;
+    expect(two).toContain(`ウォッチのこの待ち受けの「${wordMissDropName(['…'])}」のボタンで、ことばを1つずつ外せます。`);
     // ことばのほかに条件が無ければ、数もはずし方も言わない
     const b = ask('コーヒー豆が出たら教えて').text;
     expect(b).toContain('題に「コーヒー豆」があるものは、いまはありません。');
-    expect(b).not.toContain('はずせます');
+    expect(b).not.toContain('外せます');
     // 合うものがあれば、何も足さない
     const ok = ask('省エネの補助金が出たら教えて').text;
     expect(ok).not.toContain('いまはありません');
-    expect(ok).not.toContain('はずせます');
+    expect(ok).not.toContain('外せます');
   });
 
   it('どのことばも題にはあるのに、1つずつはずしても合うものが出ないときは、ことばをどれもはずした数と、まとめてはずすボタンのことを言う', () => {
@@ -1160,9 +1166,9 @@ describe('AIに聞く：ウォッチの聞き方', () => {
     const saved = store.getState().watch.conds[0]!;
     expect(wordMissesOf(saved, model.watchIndex, TODAY, model.themeName)).toEqual({ shown: [], more: 0, whole: { words: [a, b], rest: n('補助金') } });
     expect(text.split('\n')).toContain(`ことばのほかの条件に合う${n('補助金')}件に、ことばがどれも題にあるものはありません。`);
-    expect(text).toContain('ウォッチのこの待ち受けで「どれもはずす」を押すと、ことばをまとめてはずせます。');
+    expect(text).toContain(`ウォッチのこの待ち受けの「${wordMissDropAllName([a, b])}」を押すと、ことばをまとめて外せます。`);
     // 1つずつはずすボタンのことは言わない（どの行も無い）。はずすようにすすめはしない。出たら知らせる約束は、これまでどおり
-    expect(text).not.toContain('このことばをはずせます');
+    expect(text).not.toMatch(/このことばを外せます|1つずつ外せます/);
     expect(text).not.toMatch(/はずしてください|入れ直/);
     expect(text).toContain('条件に合う補助金や制度が出たら、ウォッチとホームに出します。');
   });
@@ -1278,7 +1284,14 @@ describe('AIに聞く：ウォッチの聞き方', () => {
     expect(a.text).toContain('いまウォッチしているのは、案件1件、待ち受け1件、締切0件です。');
     expect(a.text).toContain('・令和8年度 第2次補正予算（政府案を決定）');
     expect(a.text).toContain('・「省エネの補助金」');
+    // 「前回」は、確かめた日（はじめて置いた日）のことで、最後に見た日ではない
+    expect(a.text).toContain('前回から、動きはありません。');
+    expect(a.text).not.toMatch(/見たとき|変化/);
     expect(a.action?.run).toEqual({ kind: 'watch' });
+    // 何も置いていない人には、0件を並べず、置けるものを言う（ウォッチの画面と同じ文）
+    const none = setup().ask('いま何をウォッチしている？');
+    expect(none.text).toBe('まだ、何もウォッチしていません。\n追いかけたい案件、待っている補助金や制度、申し込みの締切を、ウォッチに置けます。');
+    expect(none.action).toEqual({ label: 'ウォッチを開く', run: { kind: 'watch' } });
     const h = ask('待ち受けって何？');
     // 例は、いまのデータで合うものがある話題から作る
     expect(h.text).toContain('「省エネの補助金が出たら教えて」');
@@ -1702,17 +1715,18 @@ describe('AIに聞く：起動のあとに届くファイル（法案と予算�
     }
   });
 
-  it('「いま何をウォッチしている？」：案件を0件と言わず、保存してある題で並べる。「変化はありません」とは言わない', () => {
+  it('「いま何をウォッチしている？」：案件を0件と言わず、保存してある題で並べる。「動きはありません」とは言わない', () => {
     const w = lateSetup('waiting', ['matters', 'jgrants']).ask('いま何をウォッチしている？');
     expect(w.text).toContain('いまウォッチしているのは、案件1件、待ち受け1件、締切1件です。');
     expect(w.text).toContain('・令和8年度 第2次補正予算（中身を読み込んでいます…）');
     expect(w.text).toContain('法案と予算の案件・受付中の補助金を読み込んでいます…。');
-    expect(w.text).not.toContain('変化はありません');
+    expect(w.text).toContain('前回からの動きは、読み込めてから分かります。');
+    expect(w.text).not.toContain('動きはありません');
     const f = lateSetup('failed', ['matters']).ask('いま何をウォッチしている？');
     expect(f.text).toContain('いまウォッチしているのは、案件1件、');
     expect(f.text).toContain('・令和8年度 第2次補正予算（中身を読み込めませんでした）');
-    expect(f.text).toContain('法案と予算の案件を読み込めなかったので、前回見たときからの変化を言い切れません。下のボタンで、もう一度読み込めます。');
-    expect(f.text).not.toContain('変化はありません');
+    expect(f.text).toContain('法案と予算の案件を読み込めなかったので、前回からの動きを言い切れません。下のボタンで、もう一度読み込めます。');
+    expect(f.text).not.toContain('動きはありません');
     expect(f.action?.run).toEqual({ kind: 'watch' });
     expect(f.actions).toEqual([{ label: '法案と予算の案件をもう一度読み込む', run: { kind: 'retry', file: 'matters' } }]);
     // 2つとも読めなかったら、ファイルごとにボタン

@@ -45,6 +45,8 @@ import {
   wordMissWholeText,
   wordLines
 } from '../lib/watch.ts';
+import { wordMissDropAllName, wordMissDropName } from '../lib/standText.ts';
+import { BAND_ANSWER } from '../lib/watchRow.ts';
 import type { Matter, OpenPoint, SourceLink } from '../types.ts';
 // AIが整理した点に添える「（AIが整理）」（画面の札・段階の線の札と同じ定数から作ったもの）
 import { AI_ARRANGED_TEXT, AI_MARK_TEXT } from '../lib/aiMark.ts';
@@ -269,7 +271,7 @@ function pickMatter(body: string, quoted: string | undefined, min: number, ctx: 
  * ウォッチに足したのに、このブラウザーに保存できなかったとき（答えの unstored）に、知らせる約束のかわりに言う文。
  * 答えの下には「ファイルに保存」が出る（components/Dock.tsx）
  */
-export const NOT_STORED = 'ただし、このブラウザーに保存できませんでした。このタブを閉じると消えます。';
+export const NOT_STORED = 'ただし、このブラウザーに保存できませんでした。このタブをとじると消えます。';
 
 const sourceOf = (m: Matter): string | undefined => (m.links.length ? `出典：${m.links.map(l => l.name).join('、')}` : undefined);
 /** 案件の一次情報のリンク（https だけ。4件まで） */
@@ -767,19 +769,23 @@ export function watchAnswer(q: string, ctx: ChatContext): ChatReply | null {
     const grants = grantsLate(ctx);
     // 対象を条件にしていて、だれ向けかがデータに書かれていないものも合っていれば、その数も言う（ウォッチの札と同じ一言）
     const noAud = noAudNote(hits.filter(h => h.noAud).length, hits.length, false);
-    // 何にも合わないときは、合わないわけになっていることば（題に無いことば）と、はずしたときの数（ウォッチの下書き・札の行と同じことば）と、はずし方。
+    // 何にも合わないときは、合わないわけになっていることば（題に無いことば）と、外したときの数（ウォッチの下書き・札の行と同じことば）と、外し方。
     // 受付中の補助金が届いていない・読めなかったときは、「題に無い」と言い切れないので言わない
-    // どの組を1つはずしても合うものが出ないとき（whole）は、ことばをどれもはずした条件に合う数と、まとめてはずすボタンのことを言う
+    // どの組を1つ外しても合うものが出ないとき（whole）は、ことばをどれも外した条件に合う数と、まとめて外すボタンのことを言う
     const miss = !hits.length && !grants && s.words.length ? wordMissesOf(s, model.watchIndex, today, model.themeName) : null;
+    // ウォッチの行に、そのことばだけを外すボタンがあるもの（外すと、ほかの条件が残るもの）
+    const off = miss?.shown.filter(f => f.rest !== null) ?? [];
     const missLines = miss
       ? [
           ...miss.shown.map(f => `${wordMissText(f)}。`),
           ...(miss.more ? [`${wordMissMoreText(miss.more)}。`] : []),
           ...(miss.whole
-            ? [`${wordMissWholeText(miss.whole.rest)}。`, 'ウォッチのこの待ち受けで「どれもはずす」を押すと、ことばをまとめてはずせます。']
-            : miss.shown.some(f => f.rest !== null)
-              ? ['ウォッチのこの待ち受けで「はずす」を押すと、このことばをはずせます。']
-              : [])
+            ? [`${wordMissWholeText(miss.whole.rest)}。`, `ウォッチのこの待ち受けの「${wordMissDropAllName(miss.whole.words)}」を押すと、ことばをまとめて外せます。`]
+            : off.length > 1
+              ? [`ウォッチのこの待ち受けの「${wordMissDropName(['…'])}」のボタンで、ことばを1つずつ外せます。`]
+              : off[0]
+                ? [`ウォッチのこの待ち受けの「${wordMissDropName(off[0].words)}」を押すと、このことばを外せます。`]
+                : [])
         ]
       : [];
     const now = [
@@ -813,12 +819,19 @@ export function watchAnswer(q: string, ctx: ChatContext): ChatReply | null {
     const rows = late
       ? sum.matters.map(v => `・${savedAi(v.w) ? AI_MARK_TEXT : ''}${v.w.title || v.w.id}（${late === 'waiting' ? '中身を読み込んでいます…' : '中身を読み込めませんでした'}）`)
       : ms.map(m => `・${matterAiTitle(m, model.upById) ? AI_MARK_TEXT : ''}${m.title}（${stepNote(m, ctx)}）`);
-    // 前回からの変化を言い切るのに要るファイル（案件・受付中の補助金）が、まだ届いていない・読めなかったら、「変化はありません」とは言わない
+    // 前回からの動きを言い切るのに要るファイル（案件・受付中の補助金）が、まだ届いていない・読めなかったら、「動きはありません」とは言わない
     const unsure = fileWaits(model.data, watchNeeds(state.watch));
+    // 何も置いていなければ、0件を並べず、ウォッチの画面と同じ文と、置けるもの（「前回」も、まだ無い）
+    if (!rows.length && !sum.conds.length && !sum.deadlines.length) {
+      return {
+        text: [BAND_ANSWER.empty, '追いかけたい案件、待っている補助金や制度、申し込みの締切を、ウォッチに置けます。'].join('\n'),
+        action: { label: 'ウォッチを開く', run: { kind: 'watch' } }
+      };
+    }
     const changes = [
-      ...(n ? [`前回見たときから、${n}件の変化があります。`] : unsure.waiting.length || unsure.failed.length ? [] : ['前回見たときから、変化はありません。']),
-      ...(unsure.waiting.length ? [`${fileNames(unsure.waiting)}を読み込んでいます…。${n ? '読み込めたら、ほかにも変化があるかもしれません。' : '前回見たときからの変化は、読み込めてから分かります。'}`] : []),
-      ...(unsure.failed.length ? [`${fileNames(unsure.failed)}を読み込めなかったので、前回見たときからの変化を言い切れません。${RETRY_LINE}`] : [])
+      ...(n ? [`前回から、${n}件の動きがあります。`] : unsure.waiting.length || unsure.failed.length ? [] : [BAND_ANSWER.calm]),
+      ...(unsure.waiting.length ? [`${fileNames(unsure.waiting)}を読み込んでいます…。${n ? '読み込めたら、ほかにも動きがあるかもしれません。' : '前回からの動きは、読み込めてから分かります。'}`] : []),
+      ...(unsure.failed.length ? [`${fileNames(unsure.failed)}を読み込めなかったので、前回からの動きを言い切れません。${RETRY_LINE}`] : [])
     ];
     return {
       text: [
@@ -930,7 +943,7 @@ export function watchAnswer(q: string, ctx: ChatContext): ChatReply | null {
     // 段階の無い案件は、次の段階も最後の段階も言わない（段階の情報が無い）
     // 審議が止まった案件は、次の節目も次の段階も言わない（撤回・廃案は、いままでどおり、先へ進まないことを言う）
     if (stop) {
-      if ('end' in stop) lines.push('この先の段階には進まない見込みです。');
+      if ('end' in stop) lines.push('この先の段階には進みません。');
     } else if (nw?.kind === 'next') lines.push(`次の節目：${nw.what}`, `時期の目安：${nw.when}`, ...(nw.note ? [nw.note] : []));
     // 次の段階の時期は、かっこの中の短い言い方（文にしない：lib/matters.ts の nextWord の short）
     else if (nw) lines.push(`次の段階：${nw.what}（${nw.short}）`);
@@ -938,7 +951,7 @@ export function watchAnswer(q: string, ctx: ChatContext): ChatReply | null {
   }
   const watched = isWatched(ctx, m.id);
   // 案件のファイルを待っている・読めなかったときは、ウォッチしている案件と同じものかを確かめられないので、「まだウォッチしていません」とは言わない
-  if (!watched && !late) lines.push('この案件は、まだウォッチしていません。ウォッチすると、動きがあったときに知らせます。');
+  if (!watched && !late) lines.push('この案件は、まだウォッチしていません。ウォッチすると、動きがあったときに、ウォッチとホームに出します。');
   const up = m.updateIds.find(id => model.upById.has(id));
   return {
     text: lines.join('\n'),

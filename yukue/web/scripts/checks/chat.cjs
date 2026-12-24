@@ -361,7 +361,7 @@ async function cutoffs(R) {
 
 // 「AIに聞く」（かんたん応答）と「このサイトについて」も、ファイルの今を読んでから答える。
 // 案件・まとめ・受付中の補助金を待っているあいだは「読み込んでいます」、読めなければ「読み込めませんでした」と、答えの下に、そのファイルだけを読み直すボタン。
-// 0件・「変化はありません」・「まだウォッチしていません」・規則で作ったまとめ、とは言わない
+// 0件・「動きはありません」・「まだウォッチしていません」・規則で作ったまとめ、とは言わない
 async function late(R) {
   const { browser, data } = R;
   const lateMatter = lateMatterOf(data);
@@ -395,10 +395,10 @@ if (lateMatter) {
     const sum = await askChat(page, watchQ);
     check(
       where,
-      `チャット「${watchQ}」：案件を0件と言わず、保存した題で並べ、「変化はありません」とは言わない（${mode}）`,
+      `チャット「${watchQ}」：案件を0件と言わず、保存した題で並べ、「動きはありません」とは言わない（${mode}）`,
       sum.text.includes('いまウォッチしているのは、案件1件、') &&
         sum.text.includes(`・${lateMatter.title}（${mode === 'waiting' ? '中身を読み込んでいます…' : '中身を読み込めませんでした'}）`) &&
-        !sum.text.includes('変化はありません') &&
+        !sum.text.includes('動きはありません') &&
         (mode === 'waiting' ? !sum.buttons.some(b => b.includes('もう一度読み込む')) : sum.buttons.includes('法案と予算の案件をもう一度読み込む')) &&
         !JARGON.test(sum.text),
       sum
