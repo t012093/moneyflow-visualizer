@@ -67,8 +67,10 @@ describe('かんたん応答（実際のデータ）', () => {
 });
 
 describe('かんたん応答：制度の受付（実際のデータ。「制度をさがす」と同じ照合・並べ方・受付の状態）', () => {
+  /** データの日に受付中のものが無いときに足すものの、名前のはじめ */
+  const MARK = '確かめ用：';
   /** 答えの「・名前：…」の行の名前 */
-  const listed = (text: string): string[] => text.split('\n').filter(l => l.startsWith('・')).map(l => l.slice(1, l.indexOf('：')));
+  const listed = (text: string): string[] => text.split('\n').filter(l => l.startsWith('・')).map(l => l.slice(1, l.indexOf('：', l.startsWith(`・${MARK}`) ? 1 + MARK.length : 0)));
   const byName = (name: string) => model.programs.find(p => p.name === name);
   /** 「制度をさがす」の「あなたに合う制度」に並ぶ順（組ごと。対象外の見込みを除く） */
   const findList = (pf: Profile) => fitList(groupPrograms(matchPrograms(model.programs, pf), today));
@@ -83,14 +85,14 @@ describe('かんたん応答：制度の受付（実際のデータ。「制度�
     if (!openIn(model.programs).length || !jgN) {
       const src = model.programs.find(p => p.status !== 'always');
       if (!src) throw new Error('期間を決めて受け付ける制度が、データに1つもありません');
-      const prog: Program = { ...src, id: `syn:${src.id}`, name: `確かめ用：${src.name}`, status: 'open', deadline: addDays(today, 30) };
+      const prog: Program = { ...src, id: `syn:${src.id}`, name: `${MARK}${src.name}`, status: 'open', deadline: addDays(today, 30) };
       delete prog.cutoffs;
-      const g0 = data.jgrants.items.find(g => !g.procedure);
-      const grant: JGrant | null = g0 ? { ...g0, id: `syn${g0.id}`, title: `確かめ用：${g0.title}`, start: addDays(today, -20), end: addDays(today, 30) } : null;
+      const g0: JGrant = data.jgrants.items.find(g => !g.procedure) ?? { id: '', title: '補助金', area: '全国', maxAmount: null, url: 'https://www.jgrants-portal.go.jp/subsidy/syn', start: null, end: null, employees: null };
+      const grant: JGrant = { ...g0, id: `syn${g0.id}`, title: `${MARK}${g0.title}`, start: addDays(today, -20), end: addDays(today, 30) };
       m = buildModel({
         ...data,
         programs: openIn(model.programs).length ? data.programs : [...data.programs, prog],
-        jgrants: jgN || !grant ? data.jgrants : { ...data.jgrants, items: [...data.jgrants.items, grant] }
+        jgrants: jgN ? data.jgrants : { ...data.jgrants, items: [...data.jgrants.items, grant] }
       });
     }
     const jgOpen = filterJGrants(m.data.jgrants.items, { query: '', area: '' }, today).length;
