@@ -1,0 +1,134 @@
+import { readFileSync } from 'node:fs';
+import { describe, expect, it } from 'vitest';
+import type { MatterEvent, MattersFile } from '../../types.ts';
+import { billEvents, billGate, billLines, billShort, foldName, upright, uprightLength, type BillLine, type BillMatter } from './bills.ts';
+import { GATES_MAX, gatesLayout, latestBill } from './gates.ts';
+
+const T = '2026-12-23';
+const file = JSON.parse(readFileSync(new URL('../../../../data/matters.json', import.meta.url), 'utf8')) as MattersFile;
+const real = billLines(file.items, T);
+const ev = (...v: [string, string][]): MatterEvent[] => v.map(([date, text]) => ({ date, at: 0, text }));
+const bill = (id: string, events: MatterEvent[], more: Partial<BillMatter> = {}): BillMatter => ({ id: `gian:${id}`, title: '国籍法の一部を改正する法律案', steps: ['国会審議', '成立', '公布', '施行'], cur: 0, events, links: [], origin: 'bill', updatedAt: events.at(-1)?.date ?? T, ...more });
+const one = (m: BillMatter): BillLine => {
+  const [l] = billLines([m], T);
+  if (!l) throw new Error('法案として読めない');
+  return l;
+};
+/** 実際の法案をくり返して n 件にしたもの */
+const many = (n: number): BillLine[] => Array.from({ length: n }, (_, i) => ({ ...(real[(i * 7) % real.length] as BillLine), id: `x${String(i).padStart(3, '0')}` }));
+
+describe('法案のいまの節目', () => {
+  it('記録と段階の、どちらからでも読む', () => {
+    expect(billGate(bill('shu-1', [])).gate).toBe(0);
+    expect(billGate(bill('shu-1', ev(['2026-12-01', '提出'], ['2026-12-02', '衆議院で可決']))).gate).toBe(1);
+    expect(billGate(bill('shu-1', ev(['2026-12-02', '衆議院で可決'], ['2026-12-05', '参議院で可決し、成立']))).gate).toBe(2);
+    expect(billGate(bill('shu-1', ev(['2026-12-05', '公布（法律第9号）']))).gate).toBe(3);
+    // 出来事の記録が無くても、段階が着いていれば、そこまで
+    expect(billGate(bill('shu-1', [], { cur: 1 }))).toEqual({ gate: 2, event: null });
+    expect(billGate(bill('shu-1', [], { cur: 3 })).gate).toBe(3);
+    // 公布の段階が無い税の法律は、施行の前なら成立まで
+    expect(billGate(bill('kaku-1', [], { steps: ['国会審議', '成立', '施行'], cur: 1 })).gate).toBe(2);
+  });
+
+  it('「閣議で公布を決定」は、まだ公布ではない', () => {
+    expect(billGate(bill('kaku-1', ev(['2026-12-11', '参議院で可決し、成立'], ['2026-12-15', '閣議で公布を決定']), { cur: 1 })).gate).toBe(2);
+  });
+
+  it('参議院が先に可決した法案は、2つめの節目に立ち、節目の名前も変わる', () => {
+    const l = one(bill('san-3', ev(['2026-12-01', '提出'], ['2026-12-04', '参議院で可決'])));
+    expect([l.gate, l.house, l.first, l.when]).toEqual([1, '参議院', '参議院', '12月4日（金）参議院で可決']);
+    expect(gatesLayout([l]).gates[1]?.name).toBe('一方の院で可決');
+    expect(gatesLayout(real).gates[1]?.name).toBe('衆議院で可決');
+  });
+
+  it('止まった法案は、節目はそのままで、止まったことを言う', () => {
+    const l = one(bill('san-3', ev(['2026-12-01', '提出'], ['2026-12-14', '参議院で否決']), { stop: '参議院議了' }));
+    expect([l.gate, l.stop, l.when]).toEqual([0, '否決', '12月14日（月）参議院で否決']);
+    expect(one(bill('shu-3', ev(['2026-12-01', '提出']), { stop: '撤回' }))).toMatchObject({ stop: '撤回', when: '衆議院に提出、12月1日（火）　撤回' });
+  });
+
+  it('日の記録が無いときは、そう言う', () => {
+    expect(one(bill('shu-6', ev(['2026-12-01', '衆議院で可決']), { cur: 1 })).when).toBe('成立（日付は未記録）');
+    expect(one(bill('kaku-6', [])).when).toBe('国会に提出');
+  });
+
+  it('予算などの案件は入れない', () => {
+    expect(billLines([{ ...bill('x', []), id: 'm:r9-budget', origin: 'curated' }], T)).toEqual([]);
+    expect(real.length).toBe(file.items.filter(m => m.id.startsWith('gian:')).length);
+  });
+
+  it('同じ日の閣議と提出は、1つの出来事にする', () => {
+    expect(billEvents(bill('kaku-1', ev(['2026-10-23', '閣議で法律案を決定'], ['2026-10-23', '提出'], ['2026-11-10', '衆議院で可決'])), T).map(e => e.text)).toEqual(['閣議で決め、国会に提出', '衆議院で可決']);
+    expect(billEvents(bill('san-1', ev(['2025-12-04', '提出'])), T)).toEqual([{ when: '2025年12月4日（木）', text: '参議院に提出' }]);
+  });
+});
+
+describe('法案の短い名前', () => {
+  it.each([
+    ['国籍法の一部を改正する法律案', '国籍法の改正'],
+    ['児童扶養手当法の一部を改正する等の法律案', '児童扶養手当法の改正'],
+    ['フュージョンエネルギーの研究開発及び利用の推進に関する法律', 'フュージョンエネルギーの研究開発及び利用の推進'],
+    ['生活負担軽減給付等の実施等のために講ずべき措置に関する法律案', '生活負担軽減給付等の実施等のための措置'],
+    ['特定貨物保険契約及び特定船舶保険契約の履行の確保に関する特別措置法', '特定貨物保険契約及び特定船舶保険契約の履行の確保に関する特別措置法'],
+    ['独立行政法人エネルギー・金属鉱物資源機構法の一部を改正する法律', 'エネルギー・金属鉱物資源機構法の改正'],
+    ['民法', '民法']
+  ])('%s', (title, short) => expect(billShort(title)).toBe(short));
+
+  it('縦書きでは、2けたの数と英字1字だけを立てる', () => {
+    expect(upright('B型肝炎 12月8日 2027年 GX').filter(p => p.kind).map(p => p.t)).toEqual(['B', '12', '8']);
+    expect(uprightLength('12月8日')).toBe(4);
+  });
+
+  it('入らない名前は、行を分け、それでも入らなければ「…」で終わる', () => {
+    const name = '国による全ての水俣病の被害者の救済の実現に向けた給付金等の支給に係る制度の創設';
+    expect(foldName(name, [60])).toEqual([name]);
+    const two = foldName(name, [22, 22]);
+    expect(two.join('')).toBe(name);
+    const cut = foldName(name, [12, 10]);
+    expect(cut[1]?.endsWith('…')).toBe(true);
+    cut.forEach((l, i) => expect(uprightLength(l)).toBeLessThanOrEqual([12, 10][i] ?? 0));
+    expect(foldName('長'.repeat(120), [20])[0]).toBe(`${'長'.repeat(19)}…`);
+  });
+});
+
+describe('節目の絵', () => {
+  it.each([0, 1, 2, 5, 27, 60, 150])('%i件：数が合い、線は右から順に短くなり、交わらない', n => {
+    const all = many(n);
+    const lead = latestBill(all)?.id ?? null;
+    const L = gatesLayout(all, lead);
+    expect(L.total).toBe(n);
+    expect(L.bills.length + L.rest.length).toBe(n);
+    expect(L.bills.length).toBeLessThanOrEqual(GATES_MAX);
+    expect(L.gates.map(g => g.n)).toEqual([0, 1, 2, 3].map(g => all.filter(b => b.gate >= g).length));
+    L.bills.forEach((b, i) => {
+      const next = L.bills[i + 1];
+      if (next) {
+        expect(next.x).toBeGreaterThan(b.x);
+        expect(next.end).toBeLessThanOrEqual(b.end);
+      }
+      // 名前は、絵の高さの中におさまる
+      expect(uprightLength(b.one) * (b.small ? 15 : 17)).toBeLessThan(L.wide.h - b.end);
+      expect(b.x).toBeLessThan(97.3);
+    });
+    const order = L.narrow.lists.flat();
+    expect(order.length).toBe(L.bills.length);
+    order.forEach((b, i) => expect(b.trunk).toBeLessThan(order[i - 1]?.trunk ?? 80.01));
+    expect(order.at(-1)?.trunk ?? 16).toBeCloseTo(16, 0);
+    expect(JSON.stringify(L)).not.toMatch(/NaN|Infinity/);
+    if (lead) expect(L.narrow.lists.some(l => l[0]?.bill.id === lead)).toBe(true);
+  });
+
+  it('描く数が限られるときも、えらんだ法案は入れる', () => {
+    const all = many(80);
+    const old = [...all].sort((a, b) => (a.movedAt < b.movedAt ? -1 : 1))[0]?.id ?? '';
+    const L = gatesLayout(all, old);
+    expect(L.bills.some(b => b.bill.id === old)).toBe(true);
+    // 着いた法案のある節目には、どれも線がある
+    expect(L.narrow.lists.map(l => l.length > 0)).toEqual([0, 1, 2, 3].map(g => all.some(b => b.gate === g)));
+  });
+
+  it('実際のデータ：いまのファイルの数', () => {
+    expect(real.every(b => b.name && b.when)).toBe(true);
+    if (file.generatedAt === '2026-12-16T19:30:13.035Z') expect(gatesLayout(real).gates.map(g => g.n)).toEqual([27, 18, 16, 4]);
+  });
+});
