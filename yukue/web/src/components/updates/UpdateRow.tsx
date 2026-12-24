@@ -7,7 +7,7 @@ import { useRef } from 'react';
 import { typeInfo } from '../../content.ts';
 import { fileUnsure } from '../../data/fileState.ts';
 import { callProgram } from '../../lib/callProgram.ts';
-import { aiWritten, callState, twinSeen, updateStage } from '../../lib/updates.ts';
+import { aiTitle, aiWritten, callState, twinSeen, updateStage } from '../../lib/updates.ts';
 import { rowDue } from '../../lib/updateRow.ts';
 import { useApp } from '../../state/context.ts';
 import type { UpdateItem } from '../../types.ts';
@@ -68,11 +68,27 @@ export function UpdateRow({ u, open, today, watched, anchor = true, onToggle }: 
               {/* 行全体が押せるので、AIの札はリンクにしない（札の説明は、開いた中の1行：AiHelp） */}
               <span className="up-title">
                 <Ja text={u.title || '題の記録が無い発表'} title />
-                {aiWritten(u) && <AiTag />}
+                {aiTitle(u) && (
+                  <>
+                    {' '}
+                    <AiTag />
+                  </>
+                )}
               </span>
             </button>
           </h3>
-          {u.summary && <P className="up-sum">{u.summary}</P>}
+          {u.summary && (
+            <P className="up-sum">
+              {u.summary}
+              {/* 題が発表元のもので、要約だけをAIが書いた動き：札は、AIが書いた文のあとに */}
+              {aiWritten(u) && !aiTitle(u) && (
+                <>
+                  {' '}
+                  <AiTag />
+                </>
+              )}
+            </P>
+          )}
           <Meta u={u} watched={watched} />
         </div>
         <UpdateWhen due={due} stage={u.stage} st={st} call={call} type={typeInfo(u.type).n} />

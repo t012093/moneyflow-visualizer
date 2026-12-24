@@ -1,14 +1,14 @@
 /**
- * 政策の動きの帯。答え（何件あるか）、えらんでいる条件の札（押すと外す）、集めた日時。左に種類の切りかえ、右に絞り込みを開くボタン。
+ * 政策の動きの帯。答え（何件あるか）、えらんでいる条件の札（押すと外す）、数に入れていない発表の件数、集めた日時。左に種類の切りかえ、右に絞り込みを開くボタン。
  * 種類の数は、その種類をえらんだら何件出るか（ほかの条件はそのまま）
  */
 import { TYPES, TYPE_IDS } from '../../content.ts';
-import { typeCounts } from '../../lib/updates.ts';
+import { routineLeft, typeCounts } from '../../lib/updates.ts';
 import { collectedText } from '../../lib/dates.ts';
 import { useApp, useUi } from '../../state/context.ts';
 import { Ic } from '../Icons.tsx';
 import { KeepDates } from '../KeepDates.tsx';
-import { Band, Local } from '../Kit.tsx';
+import { Band, Local, P } from '../Kit.tsx';
 import type { UpdateCond } from './conds.ts';
 
 /** 集めた日時と、その古さ、集めている所。ことばのまとまりの途中では折らない。日時が読めなければ、集めている所だけ */
@@ -45,6 +45,8 @@ export function UpdatesBand({ n, conds, open, onOpen }: Props) {
   const { store, model } = useApp();
   const st = useUi();
   const counts = typeCounts(model.updates, { type: 'all', theme: st.upTheme, query: st.upQuery, showAll: st.upAll });
+  /** 出していない、人事・入札・会見など（帯の件数にも、種類の数にも入れていない） */
+  const left = routineLeft(model.updates, { type: st.upType, theme: st.upTheme, query: st.upQuery, showAll: st.upAll });
   const kinds = [{ k: 'all' as const, label: 'すべて' }, ...TYPE_IDS.map(k => ({ k, label: TYPES[k].n }))];
   /** 一覧を減らす条件があるか（「すべての発表」は、増やす条件） */
   const narrowed = conds.some(c => c.key !== 'all');
@@ -80,6 +82,7 @@ export function UpdatesBand({ n, conds, open, onOpen }: Props) {
               ))}
             </div>
           )}
+          {left > 0 && <P className="k-sup up-left">{`人事・入札・会見などの${left.toLocaleString('ja-JP')}件は、数に入れていません。`}</P>}
           <Collected today={st.today} />
         </>
       }

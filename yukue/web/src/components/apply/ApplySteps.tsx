@@ -143,7 +143,9 @@ function Why({ p, m, today }: { p: Program; m: Match | null; today: string }) {
           <h3 className="k-h3">公式ページに書かれている条件</h3>
           <ul className="ap-list">
             {p.criteria.map(c => (
-              <li key={c}>{c}</li>
+              <li key={c}>
+                <Ja text={c} />
+              </li>
             ))}
           </ul>
         </>
@@ -168,7 +170,11 @@ export function Checked({ p, today }: { p: Program; today: string }) {
   return (
     <p className="ap-words">
       <OfficialLink link={p.link} />
-      {p.checkedAt && <span className="ap-quiet">{`公式ページで確かめた日：${dayText(p.checkedAt, today)}`}</span>}
+      {p.checkedAt && (
+        <span className="ap-quiet">
+          <Ja text={`公式ページで確かめた日：${dayText(p.checkedAt, today)}`} />
+        </span>
+      )}
     </p>
   );
 }
@@ -307,7 +313,8 @@ export function SubmitStep({ copy, holes, onDone, ...s }: StepProps & { copy: Re
             <span className="sr">提出先：</span>
             <Ja text={ap.where} title />
           </h3>
-          {ap.whereNote && <P>{ap.whereNote}</P>}
+          {/* 出し方の案内（「余裕をもって申請してください」など）は、受付中の回だけに */}
+          {ap.whereNote && !s.over && <P>{ap.whereNote}</P>}
           <CutPast p={p} today={today} />
           {holes > 0 && !s.over && !a.done && (
             <P className="ap-msg">

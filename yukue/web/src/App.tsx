@@ -12,6 +12,7 @@ import { showAboutSection } from './components/aboutSection.ts';
 import { Dock, Scrim } from './components/Dock.tsx';
 import { Header, TabBar } from './components/Header.tsx';
 import { IconSprite } from './components/Icons.tsx';
+import { Ja, P } from './components/Kit.tsx';
 import { BOOT_WAIT, LongWaitNote } from './components/LongWait.tsx';
 import { revealElement } from './components/reveal.ts';
 import { ShellBoundary } from './components/ShellBoundary.tsx';
@@ -239,7 +240,7 @@ function columnOf(el: HTMLElement, all: readonly HTMLElement[]): { left: number;
  *   　　　　　　無ければ、いちばん近い、残っている入れ物へ移す（スクロールは動かさない）。読む人がほかへ動かしていたら、何もしない
  *   見ている所：目印の要素が、画面の同じ高さに残るように、スクロールを足し引きする
  *   　　　　　　（上で中身が伸び縮みしても、打っている欄や読んでいる所が動かないように。ブラウザーのスクロールの固定は、伸びた所が画面に入っていると効かない）。
- *   　　　　　　目印は、フォーカスしている要素が本文の見えている所にあれば、それ（打っている欄など）。上の帯・下のタブ・「AIに聞く」の欄にあるときや、
+ *   　　　　　　目印は、フォーカスしている要素が本文の見えている所にあれば、それ（打っている欄など）。上のメニュー・下のメニュー・「AIに聞く」の欄にあるときや、
  *   　　　　　　スクロールして見えなくなっているときは、読む位置の左・まんなか・右にある本文の要素（readingAnchors）。
  *   　　　　　　ふだんフォーカスを受けない見出しや入れ物（画面が変わったときや「本文へ」で置いた所）は、本文の始まりの印で、打っている所ではないので、
  *   　　　　　　見えていても目印にせず、読む位置で測る（見出しを止めると、その下で伸びた分だけ、読み進めた所が下へずれる）。
@@ -511,7 +512,7 @@ let activated: { el: Element; inDock: boolean } | null = null;
  *     　「戻る」「進む」で来た画面：前にその画面で開いた・フォーカスしていた要素（見えている所にあれば）、
  *     　　なければ、戻した位置で見えている最初の要素。位置がいちばん上なら見出し
  *   画面が自分でフォーカスを置いたとき（入力欄・節・ウォッチの1件など）や、「AIに聞く」の欄で押したとき・打っているときは、動かさない。
- *   動かすのは、フォーカスが行き場を失った（消えた要素にあった）とき、上の帯・下のタブのリンクで来たとき、押したリンクが新しい画面にも残ったとき。
+ *   動かすのは、フォーカスが行き場を失った（消えた要素にあった）とき、上のメニュー・下のメニューのリンクで来たとき、押したリンクが新しい画面にも残ったとき。
  *   位置を戻しているあいだは待ち、戻し終えて、ページが止まってから置く（見出しや「1件を見せる」の動きのあと：この effect は、それらのあとに置く）。
  *   見出しや開いた行がまだ描かれていない（データを読んでいる）ときは、いったん本文の入れ物などに置き、データが届いて落ち着いたら、
  *   フォーカスがそのままならそこへ移す
@@ -763,11 +764,13 @@ function BootScreen({ boot, onRetry }: { boot: Exclude<Boot, { status: 'ready' }
             ) : (
               <div className="state" role="alert">
                 <h1>データを読み込めませんでした</h1>
-                <p>通信の状態を確かめて、もう一度お試しください。しばらくしても直らないときは、データの更新中かもしれません。</p>
+                <P>通信の状態を確かめて、もう一度お試しください。しばらくしても直らないときは、データの更新中かもしれません。</P>
                 {boot.failures.length > 0 && (
                   <ul className="state-list">
                     {boot.failures.map(f => (
-                      <li key={f.path}>{missingText(f)}</li>
+                      <li key={f.path}>
+                        <Ja text={missingText(f)} />
+                      </li>
                     ))}
                   </ul>
                 )}

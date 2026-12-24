@@ -237,6 +237,8 @@ test('data/matters/curated.json：書きまちがいがなく、人が書いた�
       assert.ok([...o.s].length <= 6, `${d.id}: s は6字まで: ${o.s}`);
     }
     if (d.next) assert.ok(/未公表|例年は|日に|月に/.test(d.next.when), `${d.id}: next.when はページの言葉か、例年の時期と分かる書き方: ${d.next.when}`);
+    // 目安の時期（「例年は12月下旬」）には、その時期の終わりの日も書く（過ぎたあとに、これからの予定として出さないため）
+    if (d.next && /例年は|月に|日に/.test(d.next.when)) assert.match(d.next.until ?? '', /^\d{4}-\d{2}-\d{2}$/, `${d.id}: 目安の時期には、その終わりの日（next.until）を書く`);
   }
 });
 

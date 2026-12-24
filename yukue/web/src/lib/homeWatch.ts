@@ -18,6 +18,16 @@ export interface HomeWatch {
 /** 締切の節目は、締切の行に出すので、節目からは外す */
 const isDeadline = (kind: ChangeKind): boolean => kind === 'deadline';
 
+/**
+ * 池の締切の行の並び：出している締切（homeWatch の deadlines）に、いま外した行を、もとあった所へ入れたもの。
+ * whole は、外したものも入れたウォッチのまとめ（lib/removed.ts の watchWith。ウォッチの画面と同じ並べ方。同じ日の締切どうしでも、
+ * 外した行がほかの行の前後へ動かないように、日付だけでは並べない）
+ */
+export function pondDeadlines(shown: readonly DeadlineTile[], whole: readonly DeadlineTile[], gone: ReadonlySet<string>): DeadlineTile[] {
+  const keys = new Set(shown.map(d => d.key));
+  return whole.filter(d => keys.has(d.key) || gone.has(d.key));
+}
+
 export function homeWatch(sum: Pick<WatchSummary, 'changes' | 'upcoming' | 'deadlines'>): HomeWatch {
   const live = sum.deadlines.filter(d => d.left >= 0);
   const next = sum.upcoming.filter(u => !isDeadline(u.kind) && !u.date);

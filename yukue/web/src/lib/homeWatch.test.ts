@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { DeadlineTile, UpcomingRow, WatchChange } from './watch.ts';
-import { homeWatch, POND_CHANGES, POND_DEADLINES, POND_NEXT } from './homeWatch.ts';
+import { homeWatch, POND_CHANGES, POND_DEADLINES, POND_NEXT, pondDeadlines } from './homeWatch.ts';
 
 const change = (i: number, over: Partial<WatchChange> = {}): WatchChange => ({ key: `ev:${i}`, kind: 'matter', date: '2026-12-15', text: `変化${i}`, of: '案件', target: `wm-${i}`, ...over });
 const tile = (i: number, left: number): DeadlineTile => ({ key: `prog:${i}`, title: `締切${i}`, date: '2026-12-25', left, end: '2026-12-25', time: '', step: null, stepPast: null, c: null, ai: false });
@@ -30,5 +30,12 @@ describe('homeWatch（ホームの池）', () => {
     const w = homeWatch({ changes: [near(1), near(8), change(3)], upcoming: [], deadlines: [tile(1, 1)] });
     expect(w.changes.map(c => c.target)).toEqual(['wd-prog:8', 'wm-3']);
     expect([w.count?.n, w.more]).toEqual([3, 0]);
+  });
+
+  it('外した締切は、同じ日の締切が並んでいても、もとあった所に残る。出していない締切は増やさない', () => {
+    const all = many(8, i => tile(i, 0));
+    const keys = (gone: number[], shown: number[]): string[] => pondDeadlines(shown.map(i => tile(i, 0)), all, new Set(gone.map(i => `prog:${i}`))).map(d => d.key.slice(5));
+    expect(keys([0], [1, 2, 3, 4, 5])).toEqual(['0', '1', '2', '3', '4', '5']);
+    expect(keys([2, 1], [0, 3, 4, 5, 6])).toEqual(['0', '1', '2', '3', '4', '5', '6']);
   });
 });

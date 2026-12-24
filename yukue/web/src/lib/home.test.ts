@@ -194,6 +194,12 @@ describe('homeAgenda', () => {
     expect(rows[1]).toMatchObject({ date: null, days: null, when: '日程は未公表', note: '次の節目 ・ 令和8年度 第2次補正予算', href: '#watch/m%3Ahosei2' });
   });
 
+  it('目安の時期（「例年は12月下旬」）を過ぎた節目は、これからの予定として出さない', () => {
+    const matters: Matter[] = [matter({ id: 'm:r9', title: '令和9年度予算', top: true, next: { at: 1, when: '例年は12月下旬', until: '2026-12-31', what: '政府案の閣議決定' } })];
+    expect(homeAgenda(base({ matters }), '2026-12-31').rows.map(r => r.title)).toEqual(['政府案の閣議決定']);
+    expect(homeAgenda(base({ matters }), '2027-01-01')).toEqual({ rows: [], more: false });
+  });
+
   it('AIが書いた動きの題（と、その動きから名前を写した案件）の行には、AIの札の印（ai）。人が書いた行・発表元の文の行には付けない', () => {
     const ups = [
       update({ id: 'mhlw:ai', type: 'system', title: 'AIが書いた題', deadline: '2026-12-10', enriched: 'ai' }),

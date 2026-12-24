@@ -5,7 +5,7 @@
  */
 import { Fragment, type CSSProperties } from 'react';
 import { AI_HELP_LINK, AI_SECTION_ID, AI_TITLE, AI_WORD, aiHelpLine, aiMarkName, type AiKind } from '../lib/aiMark.ts';
-import { aiWritten, stepLabel, type CallState, type RowStage, type Twin } from '../lib/updates.ts';
+import { aiTitle, stepLabel, type CallState, type RowStage, type Twin } from '../lib/updates.ts';
 import { routeHref, textArg } from '../state/route.ts';
 import type { Program } from '../types.ts';
 import { CutChip, CutPast } from './CutLine.tsx';
@@ -326,7 +326,7 @@ export function Phrases({ text }: { text: string }) {
 /**
  * 同じ件の知らせ（別の情報源が、同じ件を別の動きとして出したもの：lib/updates.ts の twinOf）への1行。動きのカードの開いた中に出す。
  * 相手が記録している締切を借りたとき（lib/updates.ts の twinDeadline）は、その締切が相手の記録であることを言う。
- * 相手の題は、相手の動きの番地（#updates/動き）へのリンク。相手の題をAIが書いていれば、題のあとに札
+ * 相手の題は、相手の動きの番地（#updates/動き）へのリンク。相手の題をAIが書いていれば、題のあとに札（発表元の題のままなら付けない）
  */
 export function TwinLine({ twin, borrowed }: { twin: Twin; borrowed: boolean }) {
   return (
@@ -335,7 +335,7 @@ export function TwinLine({ twin, borrowed }: { twin: Twin; borrowed: boolean }) 
       <a className="lnk" href={routeHref('updates', textArg(twin.item.id))}>
         {twin.item.title}
       </a>
-      {aiWritten(twin.item) && <AiTag link />}
+      {aiTitle(twin.item) && <AiTag link />}
     </p>
   );
 }

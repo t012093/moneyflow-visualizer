@@ -6,14 +6,15 @@ import { useMemo, type ReactNode } from 'react';
 import { dayText } from '../../lib/dates.ts';
 import { dueView, rowAmt } from '../../lib/due.ts';
 import { cutNextText, cutPastText } from '../../lib/find.ts';
-import { homeWatch } from '../../lib/homeWatch.ts';
-import { removedKey } from '../../lib/removed.ts';
+import { homeWatch, pondDeadlines } from '../../lib/homeWatch.ts';
+import { removedKey, watchWith } from '../../lib/removed.ts';
 import { grantMeta } from '../../lib/homeGrants.ts';
-import { changeMeta, endLabel, hasWatches, NEAR_DAYS, type DeadlineTile } from '../../lib/watch.ts';
+import { changeMeta, endLabel, hasWatches, NEAR_DAYS, summarizeWatch, type DeadlineTile } from '../../lib/watch.ts';
 import { useApp, useUi } from '../../state/context.ts';
 import { routeHref, textArg } from '../../state/route.ts';
 import { FileNote, fileWaits, watchNeeds } from '../FileNote.tsx';
 import { Pond, pondRow } from '../flow/Pond.tsx';
+import { KeepDates } from '../KeepDates.tsx';
 import { Num } from '../Kit.tsx';
 import { UndoLine, useUndo } from '../Undo.tsx';
 import { StaleLine, useStale } from '../Unsaved.tsx';
@@ -36,11 +37,17 @@ export function WatchPond() {
   const unsure = waits.waiting.length > 0 || waits.failed.length > 0;
   const stale = useStale();
   const drop = (d: DeadlineTile): void => stale.act(() => undo.take('deadline', d.key));
-  // 外した行は、もとあった所（日付の順）に、もどすための1行として残す
-  const due = [
-    ...w.deadlines.map(d => ({ at: d.date, key: d.key, soon: !d.stepPast && d.left <= NEAR_DAYS, body: <Deadline d={d} today={today} onDrop={() => drop(d)} /> })),
-    ...undo.gone.flatMap(r => (r.kind === 'deadline' ? [{ at: r.item.date, key: removedKey(r), soon: false, body: <UndoLine name={r.item.title} onBack={() => undo.back(r)} /> }] : []))
-  ].sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : 0));
+  // 外した行は、もとあった所に、もどすための1行として残す
+  const gone = new Map(undo.gone.flatMap(r => (r.kind === 'deadline' ? [[r.item.key, r] as const] : [])));
+  const whole = useMemo(
+    () => (undo.gone.length ? summarizeWatch(watchWith(watch, undo.gone), model.watchIndex, { matterOf: model.matterOf, themeName: model.themeName }, today).deadlines : null),
+    [undo.gone, watch, model, today]
+  );
+  const due = (whole ? pondDeadlines(w.deadlines, whole, new Set(gone.keys())) : w.deadlines).map((d): Line => {
+    const r = gone.get(d.key);
+    if (r) return { key: removedKey(r), soon: false, body: <UndoLine name={r.item.title} onBack={() => undo.back(r)} /> };
+    return { key: d.key, soon: !d.stepPast && d.left <= NEAR_DAYS, body: <Deadline d={d} today={today} onDrop={() => drop(d)} /> };
+  });
   const lines: Line[] = [
     ...w.changes.map(c => ({
       key: `c:${c.key}`,
@@ -144,8 +151,14 @@ function Deadline({ d, today, onDrop }: { d: DeadlineTile; today: string; onDrop
       <div>
         <h3 id={nameId}>{c ? <a href={routeHref(c.src === 'update' ? 'updates' : 'find', textArg(c.id))}>{name}</a> : name}</h3>
         <p>
-          {(d.stepPast || d.step) && <span className="sn">{d.stepPast ? `${cutPastText(d.stepPast, today)}。` : d.step && `${cutNextText(d.step, today)}。`}</span>}
-          <span className="nb">{`${d.step ? '申請は' : ''}${endLabel(d, today)}まで`}</span>
+          {(d.stepPast || d.step) && (
+            <span className="sn">
+              <KeepDates text={d.stepPast ? `${cutPastText(d.stepPast, today)}。` : d.step ? `${cutNextText(d.step, today)}。` : ''} />
+            </span>
+          )}
+          <span className="nb">
+            <KeepDates text={`${d.step ? '申請は' : ''}${endLabel(d, today)}まで`} />
+          </span>
           {meta && <span className="hm-pm">{meta}</span>}
         </p>
       </div>
