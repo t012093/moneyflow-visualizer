@@ -17,12 +17,12 @@ import { Either, PagedRows, ProgramRow, useKept } from './FindBits.tsx';
 import { P, Row, Rows, Section } from './Kit.tsx';
 import { NoResults } from './States.tsx';
 
-/** めやすであることと、だれが決めるか（設定とくらべた一覧の終わりに、1回だけ） */
-const MATCH_NOTE = 'くらべた結果は、公式の条件を設定で分かる範囲に簡単にした、めやすです。対象かどうかは、担当の窓口が決めます。';
+/** 目安であることと、だれが決めるか（設定とくらべた一覧の終わりに、1回だけ） */
+const MATCH_NOTE = '公式の条件のうち、設定で分かることだけをくらべた、目安です。対象かどうかは、担当の窓口が決めます。';
 const ALL_NOTE = '金額と条件は、公式ページで確かめた日の内容です。申請の前に、公式ページで最新の条件を確かめてください。';
 /** 締切の線の読み方（右はしは lib/due.ts の LINE_DAYS） */
 export const LINE_NOTE = <Either long="締切が近い順。下の線は、残りの日数です（右はしで30日）。" short="近い順。線は残りの日数（右はしで30日）。" />;
-const OVER_NOTE = '「次の回を待つ」を押すと、次の回をウォッチに出します。';
+const OVER_NOTE = '「次の回を待つ」を押すと、次の回が出たときに、ウォッチに出します。';
 
 /** はじめに出す行の数 */
 const FIRST: Record<GroupId, number> = { now: 6, cond: 5, when: 5, over: 6, no: 0 };
@@ -123,7 +123,7 @@ const AUD_IDS = Object.keys(AUD) as AudId[];
 
 const ALL_NOTES: Record<AllGroupId, ReactNode> = {
   dated: LINE_NOTE,
-  always: '締切が決まっていない制度です。',
+  always: '決まった締切日が無い制度と、これから受付が始まる制度です。生まれた日などから数える期限や、学校・団体ごとの締切があることもあります。',
   held: '先に済ませる手順の期限を過ぎました。その手順を済ませた人だけが申請できます。',
   over: OVER_NOTE
 };

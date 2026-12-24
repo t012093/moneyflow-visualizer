@@ -62,7 +62,8 @@ export function MoneyTable({ fm, use }: { fm: FlowModel; use: FlowUse | null }) 
   const hasChange = rows.some(r => r.change);
   // 1人あたりの金額を大きく出しているときは、終わりの列は兆円・億円
   const last: Unit = unit === 'pc' ? 'cho' : 'pc';
-  const inUse = use ? `${use.name}の中` : '';
+  // 電話の幅の見出しは、数の前に続けて読む（「国の予算の 31.9%」）。広い幅の列の見出しは、何の割合かまで言う
+  const ofUse = use ? `${use.name}の` : '';
   const popRef = pop && <Refs docs={[pop]} numberOf={numberOf} />;
   const cols = 4 + (hasChange ? 1 : 0) + (use ? 1 : 0);
   const refs = rows.flatMap(r => r.sources);
@@ -85,8 +86,8 @@ export function MoneyTable({ fm, use }: { fm: FlowModel; use: FlowUse | null }) 
             <span>{r.change ? <ChangeMark c={r.change} /> : '—'}</span>
           </td>
         )}
-        <td role="cell" data-l="国の予算の中">{fmtShare(r.node.v, total)}</td>
-        {use && <td role="cell" data-l={inUse}>{r.inGroup != null ? sharePct(r.inGroup) : '—'}</td>}
+        <td role="cell" data-l="国の予算の">{fmtShare(r.node.v, total)}</td>
+        {use && <td role="cell" data-l={ofUse}>{r.inGroup != null ? sharePct(r.inGroup) : '—'}</td>}
         <td role="cell" data-l={UNIT_HEAD[last]}>{amountWords(amount(last, r))}</td>
       </tr>
     );
@@ -97,12 +98,12 @@ export function MoneyTable({ fm, use }: { fm: FlowModel; use: FlowUse | null }) 
       id="fl-table"
       title={use ? '内訳の表' : '財源と使いみちの表'}
       note={
-        <Say>{`行の下の太い線の長さは、${use ? '合計' : '一般会計'}とくらべた金額です。${hasChange ? '前年度からの増減は、当初予算どうしでくらべています。' : ''}四捨五入しているので、足した数が合計と少しちがうことがあります。`}</Say>
+        <Say>{`行の下の太い線の長さは、${use ? `${use.name}の合計` : '国の予算'}とくらべた金額です。${hasChange ? '前年度からの増減は、当初予算どうしでくらべています。' : ''}四捨五入しているので、足した数が合計と少しちがうことがあります。`}</Say>
       }
     >
       <div className="mn-in">
         <table className="mn-tbl" role="table">
-          <caption className="sr">{use ? `${use.name}の内訳の表` : `${model.fy.label}一般会計の財源と使いみちの表`}</caption>
+          <caption className="sr">{use ? `${use.name}の内訳の表` : `${model.fy.label}の国の予算の財源と使いみちの表`}</caption>
           <thead role="rowgroup">
             <tr role="row">
               <th scope="col" role="columnheader">
@@ -118,11 +119,11 @@ export function MoneyTable({ fm, use }: { fm: FlowModel; use: FlowUse | null }) 
                 </th>
               )}
               <th scope="col" role="columnheader">
-                <Ja text="国の予算の中" />
+                <Ja text="国の予算に占める割合" />
               </th>
               {use && (
                 <th scope="col" role="columnheader">
-                  <Ja text={inUse} title />
+                  <Ja text={`${use.name}に占める割合`} title />
                 </th>
               )}
               <th scope="col" role="columnheader">

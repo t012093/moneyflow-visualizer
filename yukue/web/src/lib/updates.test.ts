@@ -91,18 +91,18 @@ describe('政策の動き：並べ方と絞り込み', () => {
     expect(ids(items)).toEqual(['a', 'b', 'c', 'd', 'e', 'f']);
   });
 
-  it('人事・入札・会見など（noise）は、「すべての発表を表示」のときだけ出す', () => {
+  it('人事・入札・会見など（noise）は、「定例の発表も出す」のときだけ出す', () => {
     expect(ids(filterUpdates(sortUpdates(items), ALL))).toEqual(['f', 'c', 'e', 'b', 'a']);
     expect(ids(filterUpdates(sortUpdates(items), { ...ALL, showAll: true }))).toEqual(['f', 'c', 'e', 'b', 'd', 'a']);
   });
 
-  it('出していない人事などの件数は、ほかの条件に合うものだけ。すべての発表を表示していれば0', () => {
+  it('出していない人事などの件数は、ほかの条件に合うものだけ。定例の発表も出していれば0', () => {
     expect(routineLeft(items, ALL)).toBe(1);
     expect(routineLeft(items, { ...ALL, type: 'news', query: '財務' })).toBe(1);
     expect(routineLeft(items, { ...ALL, type: 'law' })).toBe(0);
     expect(routineLeft(items, { ...ALL, showAll: true })).toBe(0);
     expect(routineLeft([], ALL)).toBe(0);
-    // 一覧の件数と足すと、すべての発表を表示したときの件数
+    // 一覧の件数と足すと、定例の発表も出したときの件数
     for (const f of [ALL, { ...ALL, theme: 'other' as const }, { ...ALL, query: '財務' }]) expect(filterUpdates(items, f).length + routineLeft(items, f)).toBe(filterUpdates(items, { ...f, showAll: true }).length);
   });
 

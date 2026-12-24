@@ -78,13 +78,13 @@ async function walk(v) {
     check(where, `${who}：節の名前と順（することで分ける）`, Object.keys(counts).every(g => titles[g] === FIT[g]), titles);
     check(where, `${who}：どの行にも判定の段階がことばで付き、段階と受付のようすで決まる節に入る`, list.every(r => r.lv && r.group === fitOf(progOf(r.id), r.lv)), list.filter(r => r.group !== fitOf(progOf(r.id), r.lv)));
     check(where, `${who}：節の中の並べ方（段階 → 締切の近い順 → データの順）`, inOrder(list, data.programs), list.map(r => `${r.group}/${r.lv}:${r.id}`));
-    // 帯の答え：いちばん上の節の数（受付中のものが無いときは、つぎの節の数。大きな0は言わない）
+    // 帯の答え：いちばん上の節の数（受付中のものが無いときは、次の節の数。大きな0は言わない）
     const lead = ['now', 'cond', 'when'].find(g => counts[g]);
     const LEAD = { now: /^いま申請できそうな制度は、/, cond: /^条件を確かめれば使える制度は、/, when: /使える制度は、|対象になる制度は、/ };
     check(where, `${who}：帯の答えの数は、いちばん上の節の行の数`, lead ? LEAD[lead].test(said) && numIn(said) === list.filter(r => r.group === lead).length && Object.keys(counts)[0] === lead : !/\d+件/.test(said), { said, counts });
     const others = [...support.matchAll(/ほかに(\d+)件/g)].map(m => Number(m[1]));
     const next = lead === 'now' ? counts.cond || counts.when : lead === 'cond' ? counts.when : undefined;
-    check(where, `${who}：帯の「ほかにN件」は、つぎの節の数（広い幅のことばも、短いことばも）`, next ? others.length === 2 && others.every(n => n === next) : others.length === 0, { others, next });
+    check(where, `${who}：帯の「ほかにN件」は、次の節の数（広い幅のことばも、短いことばも）`, next ? others.length === 2 && others.every(n => n === next) : others.length === 0, { others, next });
     check(where, `${who}：帯の「Nの制度とくらべました」は、くらべた制度の数`, support.replace(/\s/g, '').includes(`この設定で、${total}の制度とくらべました。`), support);
     return list;
   };
@@ -95,7 +95,7 @@ async function walk(v) {
   const personNo = person.filter(r => r.group === 'no').length;
   check(where, '例（会社員）：対象外は折りたたむ', personNo >= 1 && noSec.open === 'false' && noSec.rows === 0 && noSec.t.startsWith(`${personNo}件を見る`) && noSec.n === `${personNo}件`, noSec);
   check(where, '例（会社員）：あなたに合う制度が上に並ぶ', person[0].group === 'now' && person[0].lv === 'high', person.slice(0, 4));
-  check(where, 'めやすであることを、一覧の終わりに1回だけ', (await page.locator('#v-find .fd-end').allInnerTexts()).filter(t => t.includes('対象かどうかは、担当の窓口が決めます。')).length === 1, await page.locator('#v-find .fd-end').allInnerTexts());
+  check(where, '目安であることを、一覧の終わりに1回だけ', (await page.locator('#v-find .fd-end').allInnerTexts()).filter(t => t.includes('対象かどうかは、担当の窓口が決めます。')).length === 1, await page.locator('#v-find .fd-end').allInnerTexts());
   check(where, '例（会社員）：対象の可能性が高いのは、個人・子育て世帯向けの制度だけ', highOf(person).length >= 1 && highOf(person).every(r => audOf(r).some(a => a === 'person' || a === 'family')), highOf(person).map(r => r.id));
   const facts = async () => page.locator('#v-find .fd-facts b').allInnerTexts();
   check(where, '設定の要約', (await facts()).join(' ・ ') === '東京都 ・ 個人 ・ 子ども：小・中学生 ・ 会社員・公務員', await facts());
@@ -432,7 +432,7 @@ async function notHere(R) {
     const title = 'この制度・補助金は、いまの一覧にありません。';
     const r = await arrive('find/zz-もう無い補助金', 'find');
     check(where, '制度をさがす：無いものを指すと、一覧の上に1行', r.lines === 1 && r.line.startsWith(title) && r.line.includes('受付中の補助金の一覧は、集めるたびに入れかわります。') && !r.line.includes('終わりました'), r);
-    check(where, '制度をさがす：行き先は制度をさがすとサイト内をさがす', JSON.stringify(r.ways) === JSON.stringify([['#find', '制度をさがすへ'], ['#search', 'サイト内をさがす']]), r.ways);
+    check(where, '制度をさがす：行き先は制度をさがすとサイト内をさがす', JSON.stringify(r.ways) === JSON.stringify([['#find', '「制度をさがす」へ'], ['#search', 'サイト内をさがす']]), r.ways);
     check(where, '制度をさがす：制度の一覧は、いつもどおり下に出る', (await count('#v-find .k-sec .fd-row')) > 0, undefined);
     check(where, '制度をさがす：アドレスは書きかえず、1回だけ読み上げる', r.hash === '#find/zz-もう無い補助金' && once(r.said, sayOf(title, '受付中の補助金の一覧は、集めるたびに入れかわります。')), r);
     cases.ran(where, '制度をさがす：受付を終えた補助金は、集めた記録の締切の日を言う', ended, '受付中の補助金が、データに無い', endedC && endedC.from);
@@ -617,7 +617,7 @@ async function facts(R) {
     return n < 1e4 ? `${n}万円` : `${Math.floor(n / 1e4)}億${n % 1e4 ? `${n % 1e4}万` : ''}円`;
   };
   for (const g of data.jgrants.items) if (g.maxAmount) YENS.add(man(g.maxAmount));
-  // 設定の項目のことば（世帯の年収のめやす「370万〜910万円」）は、データではなく、えらぶ札
+  // 設定の項目のことば（世帯の年収の目安「370万〜910万円」）は、データではなく、えらぶ札
   const NAMES = new Set([...data.programs.flatMap(p => [p.name, shortOf(p)]), ...data.jgrants.items.map(g => g.title)]);
   const { page, go, done } = await openSaved(R, where, { width: 1440, saved: { 'yukue.profile': SAVED.person, 'yukue.apps': who.apps, 'yukue.watch': { deadlines: data.programs.filter(p => p.deadline && p.deadline >= today).map(p => ({ key: `p:${p.id}` })) } } });
   /** いまの画面の、開けるものをみな開いてから、文と行の名前を読む */

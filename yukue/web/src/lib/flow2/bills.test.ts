@@ -4,7 +4,7 @@ import { BILLS } from '../../test/bills.ts';
 import type { MatterEvent, MattersFile } from '../../types.ts';
 import { jstDayOf } from '../dates.ts';
 import { billEvents, billGate, billLines, billShort, foldName, upright, uprightLength, type BillLine, type BillMatter } from './bills.ts';
-import { GATES_MAX, gatesLayout, latestBill } from './gates.ts';
+import { drawnText, GATES_MAX, gatesLayout, latestBill } from './gates.ts';
 
 const T = '2026-12-23';
 /** 2026年12月17日の法案（控え） */
@@ -134,6 +134,13 @@ describe('節目の絵', () => {
     expect(L.bills.some(b => b.bill.id === old)).toBe(true);
     // 着いた法案のある節目には、どれも線がある
     expect(L.narrow.lists.map(l => l.length > 0)).toEqual([0, 1, 2, 3].map(g => all.some(b => b.gate === g)));
+  });
+
+  it('描ききれないとき（34件）は、載せている数と、線にした数を分けて言う。全部描けるときは、1つの数で言う', () => {
+    const L = gatesLayout(many(34));
+    expect([L.bills.length, L.rest.length]).toEqual([30, 4]);
+    expect(drawnText(L)).toBe('国会に出た法案のうち、34件を載せています。図にしたのは30件です。線1本が1件で、いまの段階まで延びています。');
+    expect(drawnText(gatesLayout(many(30)))).toBe('国会に出た法案のうち、この30件を載せています。線1本が1件で、いまの段階まで延びています。');
   });
 
   it('控えの法案：節目ごとの数', () => {

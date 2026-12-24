@@ -14,7 +14,7 @@ export const FIELD_LABEL: Record<ProfileField, string> = {
   kids: '子ども',
   work: '働き方',
   koyo: '雇用保険',
-  income: '世帯の年収のめやす',
+  income: '世帯の年収の目安',
   bform: '事業の形',
   industry: '業種',
   staff: '従業員の数',
@@ -192,7 +192,7 @@ function byDue<T>(list: readonly T[], today: string, prog: (x: T) => Program, gr
 
 /**
  * 準備を始めた申請の並べ方（マイページの一覧と、申請の準備のメニュー）：動くべき日の近い順 → 日の決まっていないもの → 受付が終わったもの。
- * 先に済ませる手順の期限を過ぎた制度も、うしろへ回さない：依頼を済ませた人には、その締切がつぎに来る。同じ日のものは、渡した順のまま
+ * 先に済ませる手順の期限を過ぎた制度も、うしろへ回さない：依頼を済ませた人には、その締切が次に来る。同じ日のものは、渡した順のまま
  */
 export function byActDay<T>(list: readonly T[], today: string, prog: (x: T) => Dated): T[] {
   // 日付（YYYY-MM-DD）より後ろに並ぶ印：日が無い '~'、受付が終わった '~~'
@@ -301,7 +301,7 @@ function whenName(list: readonly ProgramMatch[]): string {
 }
 
 /**
- * 帯の答え。いま申請できそうな制度の数。0件なら、つぎに言えること（条件を確かめれば使える → 必要なとき・これから → 受付が終わった → 無い）。
+ * 帯の答え。いま申請できそうな制度の数。0件なら、次に言えること（条件を確かめれば使える → 必要なとき・これから → 受付が終わった → 無い）。
  * 大きな数で「0件」とは言わない
  */
 export function fitAnswer(g: ProgramGroups): FitAnswer {

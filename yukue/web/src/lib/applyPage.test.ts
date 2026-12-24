@@ -36,7 +36,7 @@ describe('帯の答え', () => {
     expect(applySupport(open('2026-12-01'), undefined, TODAY).text).toContain('12月1日（火）17時を過ぎました');
     const done = rec({ done: '2026-12-14' });
     expect(applyAnswer(open('2026-12-01'), done, TODAY)).toEqual({ text: '12月14日（月）に、提出しました。' });
-    expect(applySupport(open('2026-12-01'), done, TODAY)).toEqual({ text: '結果は、申請先からの知らせを待ちます。' });
+    expect(applySupport(open('2026-12-01'), done, TODAY)).toEqual({ text: '結果は、申請先からの知らせを待ってください。' });
   });
 
   it('下の1行：日付と金額。ずっと先なら、時刻だけ', () => {
@@ -67,11 +67,11 @@ describe('次にすること', () => {
 
   it('対象の確認 → 書類 → 下書き → 書き足し → 提出', () => {
     expect(todo(rec())?.at).toBe('check');
-    expect(todo(rec({ checks: { [checkKey('対象か')]: true } }))).toMatchObject({ at: 'need', text: 'つぎの書類は、納税証明書です。', label: 'つぎの項目へ' });
+    expect(todo(rec({ checks: { [checkKey('対象か')]: true } }))).toMatchObject({ at: 'need', text: '次の書類は、納税証明書です。', label: '次の項目へ' });
     expect(todo(rec({ checks }))?.at).toBe('draft');
     expect(todo(rec({ checks, draft: { gaiyo: '【要記入：a】と【要記入：b】', x: '済み' } }))).toMatchObject({ at: 'draft', text: '下書きに、書き足すところが2か所あります。' });
     // 空の欄は、まだ書くところ。「ぜんぶ終わりました」と言わない
-    expect(todo(rec({ checks, draft: { gaiyo: '済み', x: ' ' } }))).toMatchObject({ at: 'draft', text: '下書きに、書き足すところが1か所あります。', label: 'つぎの項目へ' });
+    expect(todo(rec({ checks, draft: { gaiyo: '済み', x: ' ' } }))).toMatchObject({ at: 'draft', text: '下書きに、書き足すところが1か所あります。', label: '次の項目へ' });
     expect(todo(rec({ checks, draft: { gaiyo: '済み' } }))?.at).toBe('draft');
     expect(todo(rec({ checks, draft: { gaiyo: '済み', x: '済み' } }))).toMatchObject({ at: 'submit', text: 'あとは、あてはまる人だけのものを確かめて、提出します。', label: '提出へ進む' });
     expect(todo(rec({ checks: { ...checks, b: true }, draft: { gaiyo: '済み', x: '済み' } }))?.text).toBe('ぜんぶ終わりました。あとは、提出するだけです。');
@@ -79,7 +79,7 @@ describe('次にすること', () => {
 
   it('確かめることも書類も無い制度で「ぜんぶ終わりました」と言わない。提出したら、次は無い', () => {
     const bare = program({ id: 'b', apply: applyOf() });
-    expect(todoOf(prepOf(bare, PF0, undefined, TODAY), false)?.text).toBe('つぎは、提出です。');
+    expect(todoOf(prepOf(bare, PF0, undefined, TODAY), false)?.text).toBe('次は、提出です。');
     expect(todoOf(prepOf(bare, PF0, rec({ done: TODAY }), TODAY), false)).toBeNull();
   });
 });

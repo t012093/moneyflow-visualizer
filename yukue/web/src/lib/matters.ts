@@ -113,8 +113,8 @@ export function nextSentence(m: Matter, today: string): string {
   if (matterStop(m)) return 'この先の段階の記録はありません。';
   const nw = nextWord(m, today);
   if (!nw) return '最後の段階まで進んでいます。';
-  if (nw.kind === 'step') return `つぎの段階は「${nw.what}」です。${nw.note}`;
-  return `つぎの節目は「${nw.what}」です。${nw.when.replace(/。$/, '')}。${nw.past ? `${NEXT_PAST}。` : ''}`;
+  if (nw.kind === 'step') return `次の段階は「${nw.what}」です。${nw.note}`;
+  return `次の節目は「${nw.what}」です。${nw.when.replace(/。$/, '')}。${nw.past ? `${NEXT_PAST}。` : ''}`;
 }
 
 /**

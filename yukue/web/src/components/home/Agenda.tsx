@@ -3,7 +3,7 @@ import { useMemo } from 'react';
 import type { OptionalKey } from '../../data/load.ts';
 import { dayText, daysBetween } from '../../lib/dates.ts';
 import { dueView, programDue, rowAmt, rowWho } from '../../lib/due.ts';
-import { homeAgenda, type HomeAgendaRow } from '../../lib/home.ts';
+import { agendaRest, homeAgenda, type HomeAgendaRow } from '../../lib/home.ts';
 import { cutoffOf, deadlineTime } from '../../lib/find.ts';
 import { isListedGrant } from '../../lib/jgrants.ts';
 import { jgrantKey } from '../../lib/watch.ts';
@@ -21,7 +21,7 @@ export function Agenda() {
   const { model } = useApp();
   const { today } = useUi();
   const { data } = model;
-  const { rows, more } = useMemo(() => {
+  const { rows, hidden } = useMemo(() => {
     const band = new Set(data.jgrants.items.filter(g => isListedGrant(g, today)).map(g => jgrantKey(g.id)));
     return homeAgenda(
       {
@@ -39,7 +39,7 @@ export function Agenda() {
   const unsure = fileWaits(data, FILES);
   if (!rows.length && !unsure.waiting.length && !unsure.failed.length) return null;
   return (
-    <Section id="homeAgenda" headId="homeAgendaH" title="締切と予定" note={rows.length > 0 && 'Jグランツの補助金のほかで、近い順です。'} className="hm-ag">
+    <Section id="homeAgenda" headId="homeAgendaH" title="締切と予定" note={rows.length > 0 && '近い順です。Jグランツの補助金は入れていません。'} className="hm-ag">
       {rows.length > 0 && (
         <Rows ordered>
           {rows.map(r => (
@@ -48,14 +48,37 @@ export function Agenda() {
         </Rows>
       )}
       <FileNote keys={FILES} what="締切と予定" />
-      {more && (
-        <p className="k-after">
-          <a className="lnk" href={routeHref('updates')}>
-            ほかの締切は、政策の動きで見る
-          </a>
-        </p>
-      )}
+      <Elsewhere hidden={hidden} />
     </Section>
+  );
+}
+
+/** 出さなかった締切と予定：いくつあって、どこで見られるか */
+function Elsewhere({ hidden }: { hidden: readonly HomeAgendaRow[] }) {
+  const { updates, find, rest } = agendaRest(hidden);
+  if (!hidden.length) return null;
+  return (
+    <p className="k-after hm-links">
+      {updates > 0 && (
+        <a className="lnk" href={routeHref('updates')}>
+          {`「政策の動き」にある、ほかの締切${updates}件`}
+        </a>
+      )}
+      {find > 0 && (
+        <a className="lnk" href={routeHref('find')}>
+          {`「制度をさがす」にある、ほかの締切${find}件`}
+        </a>
+      )}
+      {rest.map(r =>
+        r.href ? (
+          <a key={r.key} className="lnk" href={r.href}>
+            {`${r.title}（${r.when}）`}
+          </a>
+        ) : (
+          <span key={r.key}>{`${r.title}（${r.when}）`}</span>
+        )
+      )}
+    </p>
   );
 }
 

@@ -147,7 +147,7 @@ export function Links({ theme, name, max, withAid, children }: { theme: ThemeId;
   const moves = movesOf(model.updates, theme, max, today), aids = withAid ? programsOf(model.programs, theme, today) : [];
   const aidWord = aids.some(p => isOpen(p, today)) ? '使える制度' : '関連する制度';
   const link = theme === 'whole' ? '政策の動きを見る' : `${name}の動きをすべて見る`;
-  const counts = [moves.length ? `動き${moves.length}件` : '', aids.length ? `制度${aids.length}件` : ''].filter(Boolean).join('と、');
+  const counts = [moves.length ? `動きを${moves.length}件` : '', aids.length ? `制度を${aids.length}件` : ''].filter(Boolean).join('と、');
   if (!counts) return children ? <div className="mn-in mn-foot">{children}</div> : null;
   return (
     <Block
@@ -155,7 +155,7 @@ export function Links({ theme, name, max, withAid, children }: { theme: ThemeId;
       title={!aids.length ? '関連する動き' : moves.length ? `動きと、${aidWord}` : aidWord}
       note={
         <p>
-          <Ja text={`${name}に関係する${counts}です。線1本が1件です。名前を押すと、くわしい中身が開きます。`} />
+          <Ja text={`${name}に関係する${counts}、載せています。線1本が1件です。名前を押すと、くわしい中身が開きます。`} />
           <wbr />
           <a href={routeHref('updates', theme === 'whole' ? '' : updatesArg({ theme }))}>{link}</a>
         </p>

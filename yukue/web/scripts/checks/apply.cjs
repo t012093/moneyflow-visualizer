@@ -244,7 +244,7 @@ async function notHere(R) {
 }
 
 /**
- * 順に進める：帯のボタン「つぎの項目へ」は、まだ済んでいないはじめの項目へフォーカスを移す。印を付けるたびに、見出しの下の数が合う。
+ * 順に進める：帯のボタン「次の項目へ」は、まだ済んでいないはじめの項目へフォーカスを移す。印を付けるたびに、見出しの下の数が合う。
  * ぜんぶ済むと「提出へ進む」になり、提出する所へ移る。申請の準備のあるどの制度でも（下書きの段階のある制度は、下書きの欄まで）
  */
 async function order(R) {
@@ -272,7 +272,7 @@ async function order(R) {
       const nCheck = list.filter(id => id.startsWith('check-')).length;
       const bad = [];
       for (let i = 0; i < list.length; i++) {
-        if ((await next.innerText()) !== 'つぎの項目へ') bad.push(`${i}：${await next.innerText()}`);
+        if ((await next.innerText()) !== '次の項目へ') bad.push(`${i}：${await next.innerText()}`);
         await next.click();
         if (!(await focusOn(`[id="${list[i]}"]`))) bad.push(`${i}：フォーカスが ${list[i]} でなく ${await page.evaluate(() => document.activeElement.id)}`);
         await page.keyboard.press('Space');
@@ -282,7 +282,7 @@ async function order(R) {
         const say = i < nCheck ? headCount(i + 1, nCheck) : headCount(i + 1 - nCheck, list.length - nCheck);
         if (said !== say) bad.push(`${i}：「${said}」≠「${say}」`);
       }
-      check(where, `${p.id}：「つぎの項目へ」は、まだ済んでいないはじめの項目へ。印を付けるたびに、数が合う（${list.length}項目）`, bad.length === 0, bad.slice(0, 4));
+      check(where, `${p.id}：「次の項目へ」は、まだ済んでいないはじめの項目へ。印を付けるたびに、数が合う（${list.length}項目）`, bad.length === 0, bad.slice(0, 4));
       if (p.apply.draft) {
         await next.click();
         const q1 = await focusOn('#aq1');
@@ -305,7 +305,7 @@ async function order(R) {
         await page.locator(`[id="${list.at(-1)}"]`).focus();
         await page.keyboard.press('Space');
         const n = list.length - nCheck;
-        check(where, `${p.id}：印を外すと、数と「つぎの項目へ」ももどる`, (await page.locator('#ap-needs .k-cn').innerText()) === headCount(n - 1, n) && (await next.innerText()) === 'つぎの項目へ', await page.locator('#ap-needs .k-cn').innerText());
+        check(where, `${p.id}：印を外すと、数と「次の項目へ」ももどる`, (await page.locator('#ap-needs .k-cn').innerText()) === headCount(n - 1, n) && (await next.innerText()) === '次の項目へ', await page.locator('#ap-needs .k-cn').innerText());
       }
     }
     await agree(R, { page, go, apps, kind, where: `${where}・数が合う/${kind}`, mine: mine.filter(p => !isOverP(p)) });
@@ -329,7 +329,7 @@ async function agree(R, { page, go, apps, kind, where, mine }) {
       await all.nth(i).focus();
       await page.keyboard.press('Space');
     }
-    if (n) want[p.id] = { what: at === '#ap-needs' ? '書類' : '対象の確認', done: k % (n + 1), all: n, said: await page.locator(`${at} .k-cn`).innerText() };
+    if (n) want[p.id] = { what: at === '#ap-needs' ? '書類' : '確かめること', done: k % (n + 1), all: n, said: await page.locator(`${at} .k-cn`).innerText() };
   }
   const bad = Object.entries(want).filter(([, w]) => w.said !== headCount(w.done, w.all));
   check(where, '申請の準備：見出しの下の数は、付けた印の数', Object.keys(want).length > 0 && bad.length === 0, bad);
@@ -354,6 +354,8 @@ async function agree(R, { page, go, apps, kind, where, mine }) {
   await go('apply/zz-no-such');
   await page.waitForSelector('#ap-mine');
   compare('準備する制度をえらぶ画面', await rowsOf('#ap-mine .k-row'));
+  const head = { name: await page.locator('#ap-mine h2').innerText(), n: await page.locator('#ap-mine .k-cnt').innerText(), rows: await page.locator('#ap-mine .k-row').count() };
+  check(where, '準備する制度をえらぶ画面：提出したものも入るので「申請の準備の記録」と呼び、数は行の数（「準備している申請」の数はマイページだけ）', head.name.startsWith('申請の準備の記録') && head.n === `${head.rows}件`, head);
   await go('find');
   await page.click('#v-find .fd-modes button:has-text("すべての制度")');
   await openAllRows(page);

@@ -317,7 +317,7 @@ async function everyItem(R) {
         if (kind === 'use') {
           const t = await tableOf(page);
           const line = (r, p, sum) =>
-            r && r.amount === F.inUnit[u](p) && r.cells['国の予算の中'] === F.shareOfAll(p) && r.cells[`${x.name}の中`] === (sum ? '100.0%' : F.shareInUse(p, x)) &&
+            r && r.amount === F.inUnit[u](p) && r.cells['国の予算の'] === F.shareOfAll(p) && r.cells[`${x.name}の`] === (sum ? '100.0%' : F.shareInUse(p, x)) &&
             r.cells[u === 'pc' ? '金額' : '1人あたり'] === (u === 'pc' ? F.official(p) : F.perHead(p)) && r.change === (F.changeOf(p) ? F.changeOf(p).table : '—') && r.href === (sum ? null : `#flow/${p.id}`);
           if (t.rows.length !== parts.length + 1 || !parts.every((p, i) => t.rows[i].name === strip(p.name) && line(t.rows[i], p, false)) || !line(t.rows[parts.length], x, true) || !t.rows[parts.length].sum) put('table', id, [u, t.rows]);
         }
@@ -483,8 +483,8 @@ async function related(R) {
       // 目立つものを max 件（いまの動きを先に、重要度の順）えらび、新しい順に並べる
       const want = [...pickByTheme(data.updates.items, theme, max, today)].sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0)).map(x => x.id);
       if (!same(got.moves.map(m => m.id), want)) bad.pick.push([it.id, got.moves.map(m => m.id), want]);
-      const n = [got.moves.length && `動き${got.moves.length}件`, got.aids.length && `制度${got.aids.length}件`].filter(Boolean).join('と、');
-      if (n ? !got.note.startsWith(`${about}に関係する${n}です。線1本が1件です。`) || got.lines !== got.moves.length + got.aids.length : got.note) bad.count.push([it.id, got.note, n, got.lines]);
+      const n = [got.moves.length && `動きを${got.moves.length}件`, got.aids.length && `制度を${got.aids.length}件`].filter(Boolean).join('と、');
+      if (n ? !got.note.startsWith(`${about}に関係する${n}、載せています。線1本が1件です。`) || got.lines !== got.moves.length + got.aids.length : got.note) bad.count.push([it.id, got.note, n, got.lines]);
       // 制度：使いみちのページだけ。同じ分野の制度で、データにあるもの。「使える制度」と言うのは、受付の終わったものが無いときだけ
       const pool = data.programs.filter(p => p.theme === theme);
       const over = p => p.status === 'closed' || (p.deadline && p.deadline < today);

@@ -250,7 +250,7 @@ export function pointedUpdateId(model: Model, st: Pick<UiState, 'view' | 'arg'>)
 }
 
 /**
- * 政策の動きの一覧を決める条件（種類・分野・ことば・すべての発表）を、アドレスの形にしたもの。開いている動きは入れない。
+ * 政策の動きの一覧を決める条件（種類・分野・ことば・定例の発表）を、アドレスの形にしたもの。開いている動きは入れない。
  * 履歴の項目が覚える一覧の深さ（lib/projects.ts の ListMark）の、どの一覧かの名前に使う
  */
 export function updatesListKey(st: Pick<UiState, 'upType' | 'upTheme' | 'upQuery' | 'upAll'>): string {
@@ -513,9 +513,9 @@ export class AppStore {
   /*
    * アドレスの形（state/route.ts の updatesArg・updatesCondsOf）：
    *   #updates                        絞り込みなし
-   *   #updates/type=law&q=…&open=…    絞り込み（種類・分野・ことば・すべての発表）と、一覧の中で開いている動き
+   *   #updates/type=law&q=…&open=…    絞り込み（種類・分野・ことば・定例の発表）と、一覧の中で開いている動き
    *   #updates/動き                   1件を指す形。一覧の上の「この動き」の節に、その動きを開いて出す。一覧は上から（絞り込みなし）
-   * 押してえらぶ条件（種類・分野・すべての発表・条件を外す）は履歴に積み（「戻る」で前の条件へ）、打ったことばと、行を開く・たたむのは
+   * 押してえらぶ条件（種類・分野・定例の発表・条件を外す）は履歴に積み（「戻る」で前の条件へ）、打ったことばと、行を開く・たたむのは
    * 積まずに書きかえる。1件を指す形から条件を変えたり、一覧の行を開いたりすると、条件の形になる（「この動き」の節は消える）。
    * 「もっと見る」の深さは、履歴の項目が覚える（views/UpdatesView.tsx が書く。来たときに読む：updatesArrival）
    */

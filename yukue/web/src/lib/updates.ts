@@ -55,7 +55,7 @@ export function typeCounts(items: readonly UpdateItem[], f: UpdateFilter): Map<U
 }
 
 /**
- * 人事・入札・会見などのうち、「すべての発表を表示」にしていないので一覧に出していない件数（ほかの条件には合うものだけ）。
+ * 人事・入札・会見などのうち、「定例の発表も出す」にしていないので一覧に出していない件数（ほかの条件には合うものだけ）。
  * 表示にしていれば 0
  */
 export const routineLeft = (items: readonly UpdateItem[], f: UpdateFilter): number =>

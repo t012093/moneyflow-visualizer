@@ -13,7 +13,8 @@ import { notHereSaid } from '../States.tsx';
 import { say } from '../viewFocus.ts';
 
 const FIND: LocalItem = { label: '制度をさがす', href: routeHref('find') };
-const MENU_NAME = '準備している申請';
+/** 提出したものも入る（マイページは、準備している申請と、提出した申請を分けて並べる） */
+const MENU_NAME = '申請の準備の記録';
 
 /** 帯のメニュー：始めた申請（締切の近いものから）と、制度をさがす。横に流れる幅では、いま開いているものが見える所まで流す */
 export function ApplyMenu({ current }: { current: Program }) {
@@ -70,10 +71,10 @@ export function ApplyNone({ asked }: { asked: string }) {
   const st = useUi();
   const known = asked ? model.programs.find(x => x.id === asked) : undefined;
   const how = model.programs.some(x => x.apply)
-    ? '「制度をさがす」で制度をえらび、「申請の準備をする」を押すと、ここで準備できます。'
+    ? '「制度をさがす」で制度をえらび、「申請の準備をする」か「条件を確かめる」を押すと、ここで準備できます。'
     : '申請の準備ができる制度は、いまのところありません。';
   const missing = known
-    ? { title: `「${known.name}」は、ここでは申請の準備ができません`, text: '申請のしかたは、制度をさがすにある公式ページで確かめてください。' }
+    ? { title: `「${known.name}」は、ここでは申請の準備ができません`, text: '申請のしかたは、「制度をさがす」にある公式ページで確かめてください。' }
     : asked
       ? { title: '指定された制度が見つかりませんでした', text: how }
       : null;

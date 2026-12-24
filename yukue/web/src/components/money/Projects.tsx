@@ -1,4 +1,4 @@
-/** この区分の事業：主要経費に入れられている、大きな事業（行政事業レビュー）。使いみちの内訳がどれも同じ主要経費（防衛）なら、使いみちのページにまとめる */
+/** 分野の事業（「防衛の事業」）：主要経費に入れられている、大きな事業（行政事業レビュー）。使いみちの内訳がどれも同じ主要経費（防衛）なら、使いみちのページにまとめる */
 import { projectCatsOf, sharedCats } from '../../lib/flowModel.ts';
 import { pageItem, type FlowPage } from '../../lib/flowPage.ts';
 import { useApp } from '../../state/context.ts';
@@ -16,7 +16,7 @@ export function Projects({ page }: { page: FlowPage }) {
   const item = pageItem(model.budget, page), cats = projectCatsOf(model.budget, item);
   if (cats)
     return (
-      <Block id={headOf(item.id)} className="mn-pj" title="この区分の事業" note={`${item.name}にあたる事業と、その予算です。名前を押すと、使いみちや支出先まで見られます。`}>
+      <Block id={headOf(item.id)} className="mn-pj" title={`${item.name}の事業`} note={`${item.name}にあたる事業と、その予算です。名前を押すと、使いみちや支出先まで見られます。`}>
         <ProjectsOfCats cats={cats} amount={item.cho} />
       </Block>
     );
@@ -24,7 +24,7 @@ export function Projects({ page }: { page: FlowPage }) {
   if (!shared) return null;
   const { name, id } = page.use;
   return (
-    <Block id="fl-pj" className="mn-pj" title="この区分の事業">
+    <Block id="fl-pj" className="mn-pj" title={`${name}の事業`}>
       <div className="mn-in mn-shift">
         <P>{`${name}の内訳は、どれも同じ主要経費（${shared.join('・')}）に入るので、事業の一覧は${name}全体でまとめて出しています。`}</P>
         <button id="fl-pj-go" className="btn btn-ghost" type="button" onClick={() => store.selectFlow(id, `${headOf(id)}-h`)}>

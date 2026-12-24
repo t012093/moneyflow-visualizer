@@ -71,7 +71,7 @@
  *     Tab でもポインターでも読み上げでも届かない。ブラウザーの「戻る」では、閉じて、もどった画面を見せる（chat.inPlace）。
  *     小さい電話・キーボードの出た電話・200%の拡大でも、欄と「送信」が見えていて、答えを送って読める（chat.small）。
  *     打ちかけのことばは、閉じても、画面が変わっても、データが遅れて届いても、質問の例を押しても残る（chat.typed）
- *   ・政策の動き（キーワード、すべての発表、もっと見る、締切、正式な名前、リンク、資料と資料のポイント）と、Jグランツの一覧。
+ *   ・政策の動き（キーワード、定例の発表も出す、もっと見る、締切、正式な名前、リンク、資料と資料のポイント）と、Jグランツの一覧。
  *     段階はデータにあるときだけ（段階の無い制度の発表には札も並びも出さない。閣議で決めた制度の案件は、決める前の段階を言わない。
  *     閣議で配っただけの資料は、段階も「決定」も言わない）
  *   ・政策の動きの約束：種類の数・帯の1文の数・「もっと見る」でたどれる行の数・日ごとの節の数が同じ。数に入れていない発表の件数と、えらんでいる条件を帯で言う。
@@ -175,7 +175,7 @@ const REST = [
   'updates.notHere', 'find.notHere', 'watch.notHere', 'flow.notHere', 'states.notHere', 'apply.notHere',
   'across.grantCounts', 'home.grantsSoon', 'watch.sizes', 'watch.track',
   'watch.stages', 'search.stages', 'updates.stages', 'watch.stopped', 'watch.moved', 'watch.undo', 'watch.matches', 'watch.news', 'watch.wait', 'home.stopped', 'updates.stopped',
-  'watch.draft', 'header.sizes', 'header.room', 'home.figures', 'home.askBrief',
+  'watch.draft', 'header.sizes', 'header.room', 'home.figures', 'home.askBrief', 'home.manyBills',
   'states.crash', 'keep.saving', 'keep.again', 'keep.tabs', 'keep.typing', 'keep.farDates', 'states.shell', 'search.back', 'header.focusTop', 'header.hitAreas', 'header.focusTabs', 'watch.cutoffDays',
   'fonts.fallback', 'fonts.afterData', 'fonts.weights', 'fonts.firstVisit', 'states.boot', 'states.failed', 'states.everyMain', 'find.failed', 'about.failed', 'states.silent',
   'watch.late', 'home.failed', 'watch.lateStand', 'watch.hold', 'home.hold', 'chat.late', 'chat.panel', 'chat.examples', 'chat.inPlace', 'chat.small', 'chat.typed', 'about.late',

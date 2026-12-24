@@ -62,6 +62,7 @@ describe('アドレスが指す1件が、いまのデータにあるか（「こ
       if (t.kind === 'missing') {
         expect(t.text, id).not.toContain('終わりました');
         expect(t.ways.map(w => w.href), id).toEqual(['#find', '#search']);
+        expect(t.ways[0]?.label, id).toBe('「制度をさがす」へ');
       }
     }
   });

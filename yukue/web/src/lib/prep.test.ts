@@ -87,7 +87,7 @@ describe('申請の準備の中身（prepOf）', () => {
     expect(x.other).toEqual([]);
   });
 
-  it('次にすること：対象の確認 → 書類 → 提出。はじめから見て、まだのもの', () => {
+  it('次にすること：確かめること → 書類 → 提出。はじめから見て、まだのもの', () => {
     const p = byId('it-dx');
     const all = prepOf(p, sole, undefined, TODAY);
     const checks = Object.fromEntries(all.checks.map(c => [c.key, true]));
@@ -96,7 +96,7 @@ describe('申請の準備の中身（prepOf）', () => {
     expect(papers.checked).toBe(3);
     expect(papers.ready).toBe(2);
     expect(papers.next).toMatchObject({ at: 'need', item: { key: 'nouzei' } });
-    expect(prepNextText(papers.next)).toBe('つぎの書類は、納税証明書です。');
+    expect(prepNextText(papers.next)).toBe('次の書類は、納税証明書です。');
     const done = Object.fromEntries(all.needs.map(n => [n.key, true]));
     expect(prepOf(p, sole, rec({ checks: { ...checks, ...done } }), TODAY).next).toEqual({ at: 'submit' });
     // あてはまる人だけの書類は、終わったかどうかに数えない
@@ -116,10 +116,10 @@ describe('申請の準備の中身（prepOf）', () => {
     expect(next({ a: '文' })).toBe('下書きに、書き足すところが1か所あります。');
     expect(next({ a: '【要記入：あ】と【要記入：い】', b: '\n ' })).toBe('下書きに、書き足すところが3か所あります。');
     expect(next({ a: '', b: '' })).toBe('下書きに、書き足すところが2か所あります。');
-    expect(next({})).toBe('つぎは、下書きを作ります。');
+    expect(next({})).toBe('次は、下書きを作ります。');
   });
 
-  it('対象の確認の印は、文で覚える。読み込み直しても残り、文が変われば外れる。前からの記録（書類の印だけ）も、そのまま使える', () => {
+  it('確かめることの印は、文で覚える。読み込み直しても残り、文が変われば外れる。前からの記録（書類の印だけ）も、そのまま使える', () => {
     const p = byId('it-dx');
     const c = prepOf(p, sole, undefined, TODAY).checks[0]!;
     const saved = JSON.parse(JSON.stringify({ 'it-dx': rec({ step: 1, checks: { gbiz: true, [c.key]: true } }) })) as unknown;
@@ -141,12 +141,12 @@ describe('進みぐあいのことば', () => {
     expect([prepCount(0, 4), prepCount(2, 4), prepCount(4, 4), prepCount(1, 1), prepCount(0, 1)]).toEqual(['4つあります', '4つのうち2つ', '4つとも、すみました', 'すみました', '1つあります']);
   });
 
-  it('行の中：書類があれば書類、無ければ対象の確認。どちらも無ければ出さない', () => {
+  it('行の中：書類があれば書類、無ければ確かめること。どちらも無ければ出さない', () => {
     const list = (n: number): never[] => Array.from({ length: n }) as never[];
     expect(prepProgress({ checks: list(3), needs: list(4), checked: 3, ready: 2 })).toEqual({ done: 2, all: 4, text: '書類は、4つのうち2つ', end: 'そろいました。' });
     expect(prepProgress({ checks: [], needs: list(7), checked: 0, ready: 0 })?.text).toBe('書類は、7つあります。');
     expect(prepProgress({ checks: [], needs: list(7), checked: 0, ready: 7 })?.text).toBe('書類は、そろいました。');
-    expect(prepProgress({ checks: list(3), needs: [], checked: 1, ready: 0 })).toEqual({ done: 1, all: 3, text: '対象の確認は、3つのうち1つ', end: 'すみました。' });
+    expect(prepProgress({ checks: list(3), needs: [], checked: 1, ready: 0 })).toEqual({ done: 1, all: 3, text: '確かめることは、3つのうち1つ', end: 'すみました。' });
     expect(prepProgress({ checks: [], needs: [], checked: 0, ready: 0 })).toBeNull();
   });
 });

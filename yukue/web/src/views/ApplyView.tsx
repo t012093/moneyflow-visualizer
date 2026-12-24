@@ -50,7 +50,7 @@ export function applyStepOf(ap: Pick<ProgramApply, 'needs' | 'draft'>, arg: stri
   return stepIn(applySteps(ap, over), (arg ? applyArgOf(arg).step : null) ?? rec?.step ?? 0);
 }
 
-/** 「つぎの項目へ」の行き先：印を付ける項目、下書きの空いている欄（答え → 作るボタン → 【要記入】の残る欄か、空の欄）、提出の印 */
+/** 「次の項目へ」の行き先：印を付ける項目、下書きの空いている欄（答え → 作るボタン → 【要記入】の残る欄か、空の欄）、提出の印 */
 function todoId(todo: Todo, prep: Prep, ap: ProgramApply, a: AppRecord): string {
   if (todo.item) return itemId(prep, todo.item);
   if (todo.at !== 'draft' || !ap.draft) return 'ap-end';

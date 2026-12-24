@@ -27,7 +27,7 @@ describe('申請の記録を分ける', () => {
     expect(m.lost).toEqual([]);
   });
 
-  it('先に済ませる手順の期限を過ぎた制度も、締切の日の順に入る（依頼を済ませた人には、その締切がつぎに来る）。期限がまだなら、その日の順', () => {
+  it('先に済ませる手順の期限を過ぎた制度も、締切の日の順に入る（依頼を済ませた人には、その締切が次に来る）。期限がまだなら、その日の順', () => {
     const cut = (id: string, deadline: string, date: string): Program => prog(id, { deadline, cutoffs: [{ what: '計画書の発行依頼', date }] as Program['cutoffs'] });
     const list = [prog('late', { deadline: '2027-01-29' }), cut('cutPast', '2027-01-06', '2026-12-20'), always, closed, near, cut('cutNext', '2027-02-26', '2026-12-28')];
     const all: AppRecords = Object.fromEntries(list.map(p => [p.id, rec()]));
@@ -35,9 +35,9 @@ describe('申請の記録を分ける', () => {
     expect(live.map(x => x.p.id)).toEqual(['cutNext', 'cutPast', 'near', 'late', 'always', 'closed']);
     // 申請の準備の画面のメニューも、同じ並び
     expect(startedPrograms(list, all, TODAY)).toEqual(live.map(x => x.p));
-    // 帯が言う「つぎの締切」は、いちばん近いもの
+    // 帯が言う「次の締切」は、いちばん近いもの
     delete all.cutNext;
-    expect(said(nextDayLine(myApps(list, all, TODAY).live, TODAY))).toBe('つぎの締切は、2027年1月6日（水）。あと13日です。');
+    expect(said(nextDayLine(myApps(list, all, TODAY).live, TODAY))).toBe('次の締切は、2027年1月6日（水）。あと13日です。');
   });
 
   it('いまの一覧に無い制度の記録は、数えずに分ける。記録が無ければ、どれも空', () => {
@@ -48,15 +48,15 @@ describe('申請の記録を分ける', () => {
   });
 });
 
-describe('つぎに来る日', () => {
+describe('次に来る日', () => {
   const live = (...ps: Program[]) => ps.map(p => ({ p, rec: rec() }));
   it('締切の日と時刻と、あと何日か。きょう・あしたは、ことばで', () => {
-    expect(said(nextDayLine(live(near), TODAY))).toBe('つぎの締切は、2027年1月7日（木）17時。あと14日です。');
-    expect(said(nextDayLine(live(prog('a', { deadline: TODAY })), TODAY))).toBe('つぎの締切は、12月24日（木）。きょうです。');
-    expect(said(nextDayLine(live(prog('a', { deadline: '2026-12-25' })), TODAY))).toBe('つぎの締切は、12月25日（金）。あしたです。');
+    expect(said(nextDayLine(live(near), TODAY))).toBe('次の締切は、2027年1月7日（木）17時。あと14日です。');
+    expect(said(nextDayLine(live(prog('a', { deadline: TODAY })), TODAY))).toBe('次の締切は、12月24日（木）。きょうです。');
+    expect(said(nextDayLine(live(prog('a', { deadline: '2026-12-25' })), TODAY))).toBe('次の締切は、12月25日（金）。あしたです。');
   });
   it('100日から先は、日付だけ。終わったもの・締切の無いものは、とばす', () => {
-    expect(said(nextDayLine(live(prog('a', { deadline: '2029-09-19' })), TODAY))).toBe('つぎの締切は、2029年9月19日（水）。');
+    expect(said(nextDayLine(live(prog('a', { deadline: '2029-09-19' })), TODAY))).toBe('次の締切は、2029年9月19日（水）。');
     expect(said(nextDayLine(live(closed, always, prog('p', { deadline: '2026-12-01' }), near), TODAY))).toContain('2027年1月7日');
     expect(nextDayLine(live(always, closed), TODAY)).toBeNull();
     expect(nextDayLine([], TODAY)).toBeNull();
@@ -82,7 +82,7 @@ describe('帯の答えと、いちばんのボタン', () => {
   it('準備している申請があれば、その数。ボタンは、いちばん近いものの準備を続ける', () => {
     const h = head({ always: rec(), near: rec(), sent: rec('2026-12-10') }, { kind: 'biz', tiles: [tile(1, '2026-12-25')] });
     expect(answer(h)).toBe('準備している申請は、2件。');
-    expect(h.lines.map(said)).toEqual(['つぎの締切は、2027年1月7日（木）17時。あと14日です。', 'ウォッチ中の締切は1件で、あしたです。']);
+    expect(h.lines.map(said)).toEqual(['次の締切は、2027年1月7日（木）17時。あと14日です。', 'ウォッチ中の締切は1件で、あしたです。']);
     expect(h.act).toMatchObject({ do: 'apply', label: '準備を続ける', entry: { p: { id: 'near' } } });
   });
   it('準備している申請の受付が、どれも終わっていたら、そう言って、記録を見せる', () => {

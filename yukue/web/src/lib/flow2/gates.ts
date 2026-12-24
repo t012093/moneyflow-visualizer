@@ -83,6 +83,12 @@ function twoLines(name: string, room: number, date: number): string[] {
   return foldName(name, caps);
 }
 
+/** 図の説明：載せている法案の数と、線にした数（描ききれないときは、2つの数を分けて言う） */
+export const drawnText = (l: Pick<GatesLayout, 'total' | 'bills' | 'rest'>): string =>
+  l.rest.length
+    ? `国会に出た法案のうち、${l.total}件を載せています。図にしたのは${l.bills.length}件です。線1本が1件で、いまの段階まで延びています。`
+    : `国会に出た法案のうち、この${l.total}件を載せています。線1本が1件で、いまの段階まで延びています。`;
+
 /**
  * lead は、細い画面で節目のはじめの1件として出す法案（はじめにえらんでいるもの）。描く数が限られるときも、必ず入れる。
  */

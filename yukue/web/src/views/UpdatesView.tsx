@@ -3,7 +3,7 @@
  * 上から、帯（何件あるか・種類の切りかえ・集めた日時）、絞り込みの欄（開いたとき）、「この動き」（1件を指すアドレスで来たとき）、日ごとの一覧。
  * 公募・意見募集は、きょうの日付で状態を決める（締切を過ぎたら「…は終了」と、その日。lib/updates.ts の callState）。
  * 題は発表元の言葉のまま。AIが書いた題・要約には「AI要約」の札。
- * 絞り込み（種類・分野・ことば・すべての発表）と、一覧の中で開いている動きは、アドレスに残る（state/route.ts の updatesArg。
+ * 絞り込み（種類・分野・ことば・定例の発表）と、一覧の中で開いている動きは、アドレスに残る（state/route.ts の updatesArg。
  * 読み直し・共有・「戻る」「進む」で、同じ条件と同じ動きに戻る）。1件を指すアドレス（#updates/動き）では、その動きだけを
  * 「この動き」の節に開いて出し、一覧は上から、いつもの条件で出す（一覧のうしろのほうまで描かない）
  */
@@ -155,7 +155,7 @@ export function UpdatesView() {
         {!list.length && (
           <div className="up-end">
             <NoResults conds={conds.filter(c => c.key !== 'all').map(c => c.word)} typed={st.upQuery.trim()} what="動き" onClear={clear}>
-              {!st.upAll && <p className="nr-note">人事・入札・会見などは、「すべての発表を表示」で並べます。</p>}
+              {!st.upAll && <p className="nr-note">定例の発表（人事・入札・会見など）は、「定例の発表も出す」で並べます。</p>}
             </NoResults>
           </div>
         )}

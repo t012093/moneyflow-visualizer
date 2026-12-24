@@ -11,14 +11,14 @@ describe('えらんでいる条件の札', () => {
     expect(chosenConds({ ...NONE, upQuery: ' 　' }, model, store())).toEqual([]);
   });
 
-  it('並びは、種類・分野・ことば・すべての発表。押すと、その条件だけを外す', () => {
+  it('並びは、種類・分野・ことば・定例の発表。押すと、その条件だけを外す', () => {
     const s = store();
     const c = chosenConds({ upType: 'grant', upTheme: 'social', upQuery: ' 補助金 ', upAll: true }, model, s);
     expect(c.map(x => [x.text, x.label])).toEqual([
       ['補助金', '種類「補助金」の条件を外す'],
       ['社会保障', '分野「社会保障」の条件を外す'],
       ['「補助金」', 'ことば「補助金」の条件を外す'],
-      ['すべての発表', '「すべての発表を表示」を外す']
+      ['定例の発表も', '「定例の発表も出す」を外す']
     ]);
     c[2]!.clear();
     expect(s.clearUpQuery).toHaveBeenCalledOnce();

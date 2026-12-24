@@ -237,7 +237,7 @@ async function walk(v) {
   // 「AI要約」の札は、AIが書いた行ごとに（題のすぐあと）。人が書いた行と、公式の題のままの行には付けない
   check(where, '「AI要約」の札は、AIが書いた行にだけ', same(rows.map(r => r.ai), wantRows.map(r => r.ai)) && (await count('.brief-foot .up-ai')) === 0, rows.map(r => r.ai));
   const said = flat(await text('#v-home .hm-news .hm-hd-p'));
-  check(where, '新しい動き：載せている数と、えらんだ数を言う', !news.length || said.includes(`載せている${ja(visible.length)}件から、${news.length}件を選びました。`), said);
+  check(where, '新しい動き：載せている数と、えらんだ数を言う', !news.length || said.includes(`載せている${ja(visible.length)}件から、${news.length}件をえらびました。`), said);
   // 見出しは日を言わない（きょうのものでないまとめを「きょうの動き」とは呼ばない）
   check(where, 'ホーム：動きのまとめの見出しは、きょうとは言わない（いつの動きかは、行ごとの日付で）', (await text('#homeBriefH')) === '新しい動き', await text('#homeBriefH'));
   // はじめての人は、何もウォッチしていない（あらかじめ置いたものはない）
@@ -257,7 +257,7 @@ async function walk(v) {
     homeH2
   );
   check(where, 'ホーム：はじめての人には、ウォッチの始め方を出す（変化の数や行は出さない）', (await count('#homeWatchRows li')) === 0 && flat(await pond.locator('.hm-p').innerText()).startsWith('気になる法案や補助金を置いておくと、') && same(await pond.locator('a').evaluateAll(as => as.map(a => [a.getAttribute('href'), a.textContent])), [['#watch', 'ウォッチを始める']]) && (await v.headerCount()) === 0, await pond.innerText());
-  check(where, 'ホーム：追っている分野は、まだない（選び方を言う）', (await count('#v-home .home-follow li')) === 0 && (await page.locator('#v-home .home-follow > button').innerText()) === '分野を選ぶ', undefined);
+  check(where, 'ホーム：追っている分野は、まだない（えらび方を言う）', (await count('#v-home .home-follow li')) === 0 && (await page.locator('#v-home .home-follow > button').innerText()) === '分野をえらぶ', undefined);
   // 締切と予定：近い順。残りの日数を大きく（日付の決まっていないものは、データのことばのまま）
   const ag = await readAgenda(page);
   const lefts = ag.map(r => leftOf(r.when));
@@ -267,6 +267,9 @@ async function walk(v) {
   const dayNums = lefts.filter(d => d != null);
   check(where, '締切と予定：近い順', dayNums.every((d, i) => i === 0 || d >= dayNums[i - 1]), dayNums);
   check(where, '締切と予定：日数の下に、その日付（日数と合う）', ag.slice(0, lastDated + 1).every((r, i) => lefts[i] == null || r.at.includes(forms.dayText(addDays(today, lefts[i]), today))), ag.map(r => r.at));
+  // 出さなかった締切：数と、見られる所（画面の名前は「」の中）。そのほかの行は、その案件へ
+  const more = await page.locator('#homeAgenda .k-after a').evaluateAll(as => as.map(a => [a.getAttribute('href'), a.textContent]));
+  check(where, '締切と予定：出さなかったものは、数と、見られる所を言う', more.every(([href, t]) => (href === '#updates' ? /^「政策の動き」にある、ほかの締切[1-9]\d*件$/ : href === '#find' ? /^「制度をさがす」にある、ほかの締切[1-9]\d*件$/ : /^.+（.+）$/).test(t) && /^#(updates$|find$|watch\/)/.test(href)), more);
   const band = new Set(listedGrants(data, today).map(g => g.title).map(flat));
   check(where, '締切と予定：上の補助金の帯に出ているものを、くり返さない', ag.every(r => !band.has(r.t)), ag.map(r => r.t));
   // 事業と支出先の数（収集の記録の held から）と、受付中の補助金の数
@@ -288,7 +291,7 @@ async function walk(v) {
   // 使える制度：数は、確かめた制度の数と、いま並べている数
   const prg = flat(await page.locator('#v-home .hm-prg .hm-hd-p').innerText());
   const items = await page.locator('#v-home .hm-prg .hm-pl li h4 a').evaluateAll(as => as.map(a => decodeURIComponent(a.getAttribute('href').replace('#find/', ''))));
-  check(where, '使える制度：確かめた制度の数と、えらんだ数を言い、並ぶ制度の数と同じ', prg.includes(`確かめた${data.programs.length}の制度から、${items.length}を選びました。`), { prg, n: items.length });
+  check(where, '使える制度：確かめた制度の数と、えらんだ数を言い、並ぶ制度の数と同じ', prg.includes(`確かめた${data.programs.length}の制度から、${items.length}件をえらびました。`), { prg, n: items.length });
   const notOpen = items.map(id => data.programs.find(p => p.id === id)).filter(p => !p || p.status === 'closed' || (p.deadline && p.deadline < today));
   check(where, '使える制度：受付が終わった制度は並べない。同じ制度を2回出さない', notOpen.length === 0 && new Set(items).size === items.length, notOpen);
   // データの新しさ：収集の記録ごとに、最後に取れた日時と情報源の数（大きなデータの記録は、あとから読む）
@@ -471,7 +474,7 @@ async function figures(R) {
   }
 }
 
-/* ---------- ホーム：「このまとめについて聞く」は、まとめの日の言い方で聞く（何日も前のまとめを「きょう」と呼ばない）。見出しは日を言わない ---------- */
+/* ---------- ホーム：「新しい動きについてAIに聞く」は、まとめの日の言い方で聞く（何日も前のまとめを「きょう」と呼ばない）。見出しは日を言わない ---------- */
 async function askBrief(R) {
   const { browser, data, NOW_MS } = R;
   for (const [label, ago] of [
@@ -497,10 +500,10 @@ async function askBrief(R) {
     const want = ago === 0 ? 'きょうの動き' : `${forms.dayText(date, jst(new Date(NOW_MS).toISOString()).ymd)}の動き`;
     const heading = await page.locator('#homeBriefH').innerText();
     check(where, '見出しは、いつのまとめでも、日を言わない（行ごとに日付がある）', heading === '新しい動き' && (await page.locator('#v-home .hm-news .f2-turn ol > li').count()) > 0, heading);
-    await page.click('#v-home .brief-foot button:has-text("このまとめについて聞く")');
+    await page.click('#v-home .brief-foot button:has-text("新しい動きについてAIに聞く")');
     await page.waitForSelector('.dock .msg.user .bub');
     const asked = (await page.locator('.dock .msg.user .bub').last().innerText()).trim();
-    check(where, '「このまとめについて聞く」の質問は、まとめの日の言い方', asked === `${want}をまとめて教えて` && (ago === 0 || !asked.includes('きょう')), asked);
+    check(where, '「新しい動きについてAIに聞く」の質問は、まとめの日の言い方', asked === `${want}をまとめて教えて` && (ago === 0 || !asked.includes('きょう')), asked);
     check(where, 'ページのエラーがない', errors.length === 0, errors);
     await context.close();
   }
@@ -517,7 +520,7 @@ async function made(R) {
     const nrows = await page.locator('#v-home .hm-news .f2-turn ol > li').evaluateAll(ls => ls.map(li => ({ t: li.querySelector('a.brief-item').textContent, ai: li.querySelectorAll('.up-ai').length })));
     check(where, '新しい動き：見つからない id は飛ばす（まとめの文は、1つの動きに1回）', nrows.filter(r => flat(r.t).includes('AIがまとめた、きょうの動き。')).length === 1 && !nrows.some(r => r.t.includes('消えた動き')) && new Set(nrows.map(r => r.t)).size === nrows.length, nrows);
     check(where, '新しい動き：AIがまとめた行に「AI要約」（題のすぐあと。まとめの下には出さない）', nrows.every(r => r.ai === (flat(r.t).includes('AIがまとめた') ? 1 : 0)) && (await page.locator('.brief-foot .up-ai').count()) === 0, nrows);
-    check(where, '新しい動き：一次情報は https のリンクだけを数える', flat(await page.locator('.brief-foot').innerText()).includes('一次情報2件にもとづく'), await page.locator('.brief-foot').innerText());
+    check(where, '新しい動き：もとにした公式ページは、https のリンクだけを数える', flat(await page.locator('.brief-foot').innerText()).includes('府省などの公式ページ2件をもとにしています。'), await page.locator('.brief-foot').innerText());
     // 締切と予定：過ぎた締切・日付の無い予定は出さず、同じ動き（予定と動きの締切）は1行に
     const agRows = await readAgenda(page);
     const agT = agRows.map(r => r.t);
@@ -1013,10 +1016,10 @@ async function walkBills(v) {
   const sec = page.locator('#v-home .hm-bills');
   await sec.scrollIntoViewIfNeeded();
   const say = flat(await sec.locator('.hm-hd').innerText());
-  check(where, '法案：数は、案件のファイルの国会の法案の数', flat(await page.locator('#homeBillsH').innerText()) === `${bills.length}の法案の、ゆくえ。` && say.includes(`この${bills.length}件を載せています。`), say);
+  check(where, '法案：数は、案件のファイルの国会の法案の数', flat(await page.locator('#homeBillsH').innerText()) === `${bills.length}の法案の、ゆくえ。` && new RegExp(`${bills.length > 30 ? '、' : 'この'}${bills.length}件を載せています。`).test(say), say);
   check(where, '法案：止まった法案の数を言う（無ければ言わない）', stops.length ? say.includes(`太い棒で終わる${stops.length}件は、否決などで止まった法案です。`) : !say.includes('太い棒'), say);
   const drawn = Math.min(30, bills.length);
-  check(where, '法案：全部を描けないときだけ、残りの数と行き先を言う', bills.length > drawn ? say.includes(`ほか${bills.length - drawn}件は、政策の動きで見る`) : !say.includes('政策の動きで見る'), say);
+  check(where, '法案：全部を描けないときだけ、図にした数と、残りの数を言う', bills.length > drawn ? say.includes(`図にしたのは${drawn}件です。`) && say.includes(`図にしていない${bills.length - drawn}件`) : !say.includes('図にし'), say);
   const isWide = await sec.locator('.f2-gates > .f2-w').isVisible();
   // 節目ごとの数は、そこまで着いた法案の数（先へ進んだものも入る）
   const gates = await sec.locator(isWide ? '.f2-gl' : '.f2-gh').evaluateAll(ps => ps.map(p => ({ name: p.querySelector('b').textContent.replace(/\s+/g, ''), n: Number(p.querySelector('.n').textContent.replace(/,/g, '')), y: parseFloat(p.style.top) })));
@@ -1417,10 +1420,37 @@ async function empty(R) {
     check(where, '法案が無ければ、節ごと出さない', (await page.locator('.hm-bills').count()) === 0 && !t.includes('の法案の、'), undefined);
     const due = flat(await page.locator('#v-home .hm-due').innerText());
     check(where, '受付中の補助金が無ければ、図も数も出さず、無いと言う（一覧と出典への道は残す）', flat(await page.locator('#homeGrantsH').innerText()) === '受付中の補助金' && due.includes('いま受付中のものは、ありません。') && (await page.locator('.hm-due svg.f2-art').count()) === 0 && !/\d件/.test(due) && due.includes('受付中の補助金を見る'), due);
-    check(where, '使える制度が無ければ、0の制度と言わない', !/確かめた0|0を選びました|0件/.test(t), t.match(/.{12}(確かめた0|0を選びました|0件).{12}/) || undefined);
+    check(where, '使える制度が無ければ、0の制度と言わない', !/確かめた0|0件/.test(t), t.match(/.{12}(確かめた0|0件).{12}/) || undefined);
     const heads = await page.locator('#v-home h2').evaluateAll(hs => hs.filter(h => h.getClientRects().length).map(h => ({ t: h.textContent, body: (h.closest('section') || h.parentElement).innerText.replace(h.innerText, '').trim().length })));
     check(where, '見出しだけの節がない（どの節にも、文か中身がある）', heads.every(h => h.body > 5), heads.filter(h => h.body <= 5));
     check(where, 'ページのエラーがない', errors.length === 0, errors);
+    await context.close();
+  }
+}
+
+/* ---------- 法案が30件より多い日（作った34件）：図にした数と載せている数を分けて言い、図にしていない法案は、1件ずつ、その法案のページへ ---------- */
+async function manyBills(R) {
+  const { browser, data } = R;
+  const real = billsOf(data);
+  if (!real.length) return skip('法案が多い日', '法案：図にしていない法案', 'データの日に、国会の法案が無い');
+  const rest = data.matters.items.filter(m => !real.includes(m));
+  const made = Array.from({ length: 34 }, (_, i) => ({ ...real[i % real.length], id: `gian:shu-900-${i + 1}` }));
+  for (const size of SIZES) {
+    const where = `法案が多い日/${size.name}`;
+    const { context, page } = await cases.open(browser, BASE, { options: { viewport: { width: size.width, height: size.height }, locale: 'ja-JP' }, files: { 'matters.json': { ...data.matters, items: [...rest, ...made] } } });
+    await page.goto(BASE + '#home');
+    await page.waitForSelector('#v-home .hm-bills .f2-gates');
+    const head = page.locator('#v-home .hm-bills .hm-hd');
+    const say = flat(await head.innerText());
+    check(where, '法案：載せている34件と、図にした30件を分けて言う', say.includes('34の法案の、ゆくえ。') && say.includes('34件を載せています。図にしたのは30件です。') && say.includes('図にしていない4件'), say);
+    await head.locator('.k-fold-t').click();
+    const links = await head.locator('.k-fold-b li a:visible').evaluateAll(as => as.map(a => ({ href: decodeURIComponent(a.getAttribute('href')), t: a.textContent, right: a.getBoundingClientRect().right <= innerWidth })));
+    const drawn = await page.locator('#v-home .hm-bills button[id]').evaluateAll(bs => bs.map(b => b.id.replace(/^hbn?-/, '')));
+    check(where, '法案：図にしていない4件は、開くと名前があり、図の法案とは別のもの', links.length === 4 && links.every(l => l.t && l.right && /^#watch\/gian:/.test(l.href) && !drawn.includes(l.href.slice(7))), links);
+    const first = links[0] || { href: '', t: '' };
+    await head.locator('.k-fold-b li a').first().click();
+    await page.waitForSelector('section.view[data-view="watch"]');
+    check(where, '法案：その名前を押すと、その法案のページが開く', decodeURIComponent(await page.evaluate(() => location.hash)) === first.href && flat(await page.locator('#v-watch').innerText()).includes('をウォッチ'), first);
     await context.close();
   }
 }
@@ -1454,10 +1484,10 @@ async function waves(R) {
       });
       const ng = c.run.sources.filter(s => !s.ok).length;
       check(where, `波の線は、情報源の数だけあり、取れなかった数だけ点線（${view}）`, got.n === c.run.sources.length && got.off === ng && got.marked === ng && got.hidden, { got, want: [c.run.sources.length, ng] });
-      check(where, `すぐ上の文も、同じ数を言う（${view}）`, ng ? got.say.includes(`取れなかった${ng}つは点線です`) : got.say.startsWith('下の波は') && !got.say.includes('点線'), got.say);
+      check(where, `すぐ上の文も、同じ数を言う（${view}）`, ng ? got.say.includes(`集められなかった${ng}つは点線です`) : got.say.startsWith('下の波は') && !got.say.includes('点線'), got.say);
     }
     await context.close();
   }
 }
 
-module.exports = { walk, walkUses, walkGrants, walkBills, walkPrograms, walkAsk, pond, duePonds, oddUses, empty, waves, grantsSoon, figures, askBrief, made, calls, callsAgenda, midnight, stopped, failed, hold };
+module.exports = { walk, walkUses, walkGrants, walkBills, walkPrograms, walkAsk, pond, duePonds, oddUses, empty, manyBills, waves, grantsSoon, figures, askBrief, made, calls, callsAgenda, midnight, stopped, failed, hold };

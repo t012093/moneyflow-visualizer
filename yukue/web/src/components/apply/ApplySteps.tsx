@@ -53,7 +53,7 @@ export function StepSection({ n, no, now, reached, thru, side, children, acts }:
   );
 }
 
-/** 印を付ける項目の id（「つぎの項目へ」の行き先にもなる） */
+/** 印を付ける項目の id（「次の項目へ」の行き先にもなる） */
 export const itemId = (prep: Prep, x: PrepItem): string => {
   const i = prep.checks.indexOf(x);
   return i < 0 ? `need-${x.key}` : `check-${i}`;
@@ -202,7 +202,7 @@ export function CheckStep({ m, ...s }: StepProps & { m: Match | null }) {
             </a>
           </P>
         )}
-        <P className="ap-quiet">くらべた結果は、公式の条件を設定で分かる範囲に簡単にした、めやすです。対象かどうかは、担当の窓口が決めます。</P>
+        <P className="ap-quiet">公式の条件のうち、設定で分かることだけをくらべた、目安です。対象かどうかは、担当の窓口が決めます。</P>
         <Why p={s.p} m={m} today={today} />
       </div>
     </StepSection>
@@ -252,7 +252,7 @@ export function NeedsStep(s: StepProps) {
       )}
       <OtherNeeds {...s} />
       <div className="ap-b">
-        <P className="ap-quiet">公式の案内をもとにした一覧です。人によって変わるので、正式に必要なものは、公募要領や窓口で確かめてください。</P>
+        <P className="ap-quiet">公式の案内をもとにした一覧です。人によって変わるので、正式に必要なものは、公式ページか窓口で確かめてください。</P>
       </div>
     </StepSection>
   );
@@ -271,7 +271,7 @@ export function Law({ children }: { children?: string }) {
       これは、ご自身の申請書を書くための手助けです。提出は、ご本人が行います。
       <Gap />
       <a className="lnk" href={routeHref('about', LAW_SECTION_ID)}>
-        わけ（このサイトについて）
+        代わりに出さない理由（「このサイトについて」へ）
       </a>
     </P>
   );

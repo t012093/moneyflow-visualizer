@@ -115,7 +115,7 @@ const liveLog = page => page.evaluate(() => window.__live.map(x => ({ at: x.host
 const settleSay = page => page.clock.runFor(2000);
 
 /**
- * 政策の動きの絞り込みの欄（種類・分野の札、ことばの欄、「すべての発表を表示」）は、絞り込みのボタン #upF で開く（views/UpdatesView.tsx）。
+ * 政策の動きの絞り込みの欄（種類・分野の札、ことばの欄、「定例の発表も出す」）は、絞り込みのボタン #upF で開く（views/UpdatesView.tsx）。
  * 閉じていれば開く（開いたかどうかは、その画面にいるあいだ覚えている。読み直す・ほかの画面から来ると、閉じた形から）
  */
 async function upOpen(page) {
