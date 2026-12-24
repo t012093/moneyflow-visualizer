@@ -12,6 +12,7 @@ import { showAboutSection } from './components/aboutSection.ts';
 import { Dock, Scrim } from './components/Dock.tsx';
 import { Header, TabBar } from './components/Header.tsx';
 import { IconSprite } from './components/Icons.tsx';
+import { Ja, P } from './components/Kit.tsx';
 import { BOOT_WAIT, LongWaitNote } from './components/LongWait.tsx';
 import { revealElement } from './components/reveal.ts';
 import { ShellBoundary } from './components/ShellBoundary.tsx';
@@ -763,11 +764,13 @@ function BootScreen({ boot, onRetry }: { boot: Exclude<Boot, { status: 'ready' }
             ) : (
               <div className="state" role="alert">
                 <h1>データを読み込めませんでした</h1>
-                <p>通信の状態を確かめて、もう一度お試しください。しばらくしても直らないときは、データの更新中かもしれません。</p>
+                <P>通信の状態を確かめて、もう一度お試しください。しばらくしても直らないときは、データの更新中かもしれません。</P>
                 {boot.failures.length > 0 && (
                   <ul className="state-list">
                     {boot.failures.map(f => (
-                      <li key={f.path}>{missingText(f)}</li>
+                      <li key={f.path}>
+                        <Ja text={missingText(f)} />
+                      </li>
                     ))}
                   </ul>
                 )}

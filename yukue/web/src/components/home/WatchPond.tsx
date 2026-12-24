@@ -14,6 +14,7 @@ import { useApp, useUi } from '../../state/context.ts';
 import { routeHref, textArg } from '../../state/route.ts';
 import { FileNote, fileWaits, watchNeeds } from '../FileNote.tsx';
 import { Pond, pondRow } from '../flow/Pond.tsx';
+import { KeepDates } from '../KeepDates.tsx';
 import { Num } from '../Kit.tsx';
 import { UndoLine, useUndo } from '../Undo.tsx';
 import { StaleLine, useStale } from '../Unsaved.tsx';
@@ -144,8 +145,14 @@ function Deadline({ d, today, onDrop }: { d: DeadlineTile; today: string; onDrop
       <div>
         <h3 id={nameId}>{c ? <a href={routeHref(c.src === 'update' ? 'updates' : 'find', textArg(c.id))}>{name}</a> : name}</h3>
         <p>
-          {(d.stepPast || d.step) && <span className="sn">{d.stepPast ? `${cutPastText(d.stepPast, today)}。` : d.step && `${cutNextText(d.step, today)}。`}</span>}
-          <span className="nb">{`${d.step ? '申請は' : ''}${endLabel(d, today)}まで`}</span>
+          {(d.stepPast || d.step) && (
+            <span className="sn">
+              <KeepDates text={d.stepPast ? `${cutPastText(d.stepPast, today)}。` : d.step ? `${cutNextText(d.step, today)}。` : ''} />
+            </span>
+          )}
+          <span className="nb">
+            <KeepDates text={`${d.step ? '申請は' : ''}${endLabel(d, today)}まで`} />
+          </span>
           {meta && <span className="hm-pm">{meta}</span>}
         </p>
       </div>

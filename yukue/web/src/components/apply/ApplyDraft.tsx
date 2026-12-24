@@ -81,10 +81,10 @@ function SendNote({ desk }: { desk: DraftDesk }) {
       </P>
       <AiSwitch id="ad-ai" />
       <Fold label="送るものと送り先を見る">
-        {profile && <p>{`設定の要約：「${profile}」`}</p>}
-        <p>送り先は、このサイトのサーバーと、AIの会社（Anthropic）です。サーバーは答えたあとに捨て、保存しません。記録（ログ）にも中身は残しません。</p>
-        <p>{AI_PROFILE_RULE}</p>
-        <p>{AI_PROFILE_LOCAL}</p>
+        {profile && <P>{`設定の要約：「${profile}」`}</P>}
+        <P>送り先は、このサイトのサーバーと、AIの会社（Anthropic）です。サーバーは答えたあとに捨て、保存しません。記録（ログ）にも中身は残しません。</P>
+        <P>{AI_PROFILE_RULE}</P>
+        <P>{AI_PROFILE_LOCAL}</P>
       </Fold>
     </div>
   );
@@ -152,7 +152,7 @@ export function DraftStep({ spec: d, desk, holes, onPut, ...s }: StepProps & { s
           <DraftNote desk={desk} />
           <Law />
           <KeptDraft desk={desk} spec={d} onPut={onPut} />
-          {desk.aiNote && <p className="ap-quiet">{desk.aiNote}</p>}
+          {desk.aiNote && <P className="ap-quiet">{desk.aiNote}</P>}
           {/* 欄が消えても（ほかのタブで記録が消された）、書けなかったことの1行は、欄のあった所に出す */}
           {d.parts.map(x => (
             <Fragment key={x.id}>

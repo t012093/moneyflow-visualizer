@@ -8,7 +8,7 @@ import { apiBase } from '../../lib/api.ts';
 import { useUi } from '../../state/context.ts';
 import { routeHref } from '../../state/route.ts';
 import { AiSwitch } from '../AiSwitch.tsx';
-import { Fold, Ja, Section } from '../Kit.tsx';
+import { Fold, Ja, P, Section } from '../Kit.tsx';
 import { StaleLine, useStale } from '../Unsaved.tsx';
 
 /** AIに設定を渡すかどうかの1文（サーバーにつないだ作り） */
@@ -41,11 +41,11 @@ export function InfoSection() {
       {server && (
         // スイッチを切りかえても開いたままで、中身だけが変わる
         <Fold label="AIに送るものと、送ったあと">
-          {summary && <p>{`送る設定の要約：「${summary}」`}</p>}
-          <p>{sends.chat}</p>
-          <p>{sends.draft}</p>
-          <p>{AI_SEND_AFTER}</p>
-          <p>{`この切りかえは、はじめはオフです。設定のファイルから読み込んだときも、オフになります。${AI_PROFILE_LOCAL}`}</p>
+          {summary && <P>{`送る設定の要約：「${summary}」`}</P>}
+          <P>{sends.chat}</P>
+          <P>{sends.draft}</P>
+          <P>{AI_SEND_AFTER}</P>
+          <P>{`この切りかえは、はじめはオフです。設定のファイルから読み込んだときも、オフになります。${AI_PROFILE_LOCAL}`}</P>
         </Fold>
       )}
       <p className="k-text me-to">
