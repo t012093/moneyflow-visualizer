@@ -290,6 +290,12 @@ describe('結果の形（種類ごと）', () => {
     expect(hitCall(of(soumu.id), '2026-12-17')?.word).toBe('意見募集中');
     // 一覧を渡さなければ（相手を引けなければ）、これまでどおり、締切の分からない意見募集
     expect(first(updatesCorpus([soumu]), '運用ガイドライン').call?.deadline).toBeUndefined();
+    // 公募の知らせが借りた締切でも、同じ回の制度を引く（締切の時刻と手順の期限を、締切を記録している項目と同じに言う）
+    const CALL = { steps: ['予告', '公募中', '審査', '採択'], index: 1, label: '公募中' };
+    const pair = new Map([{ ...egov, stage: CALL }, { ...soumu, stage: CALL }].map(u => [u.id, u] as const));
+    const prog = program({ id: 'p', status: 'open', deadline: '2027-01-19', statusText: '受付中 ・ 2027年1月19日 17時まで', timeUp: true });
+    const calls = searchCorpus(updatesCorpus([...pair.values()], u => (u.deadline === prog.deadline ? prog : null), () => null, pair), parseQuery('運用ガイドライン'), 5).hits;
+    expect(calls.map(h => hitCall(h, '2027-01-19')?.line)).toEqual(['1月19日（火）17時で締め切られました', '1月19日（火）17時で締め切られました']);
     // 閣議の案件と同じ政令の府省の発表：段階のことばを、くわしいほうにそろえる
     const KANTEI = 'https://www.kantei.go.jp/jp/kakugi/2026/kakugi-2026112701.html';
     const MAFF = 'https://www.maff.go.jp/j/press/kanbo/bunsyo/saigai/261127.html';

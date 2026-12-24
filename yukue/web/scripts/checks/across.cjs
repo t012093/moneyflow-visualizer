@@ -153,6 +153,12 @@ async function hour(R) {
   // 締切は、データの日（データが午後に集めたものなら、次の日）の15時
   const D = NOW_MS < jst(today, `${HOUR - 1}:50:00`).getTime() ? today : cases.addDays(today, 1);
   const { item, call, from, files } = cases.timedProgram(data, D, HOUR);
+  // ホームの列のための、別の制度と、同じ公募のJグランツの補助金（全国のもの。一覧の先頭に置いて、ホームの列に見えるようにする）
+  const grant = { ...data.jgrants.items[0], id: 'synhourgrant', title: `${cases.MARK}列に出る補助金`, area: '全国', start: cases.addDays(D, -7), end: D, url: `https://www.jgrants-portal.go.jp/subsidy/synhourgrant` };
+  delete grant.procedure;
+  const joined = { ...item, id: `${cases.SYN}hour-joined`, name: `${cases.MARK}列に出る補助金の制度`, link: { name: 'Jグランツ', url: grant.url } };
+  files['programs/curated.json'] = [...files['programs/curated.json'], joined];
+  files['programs/jgrants.json'] = { ...data.jgrants, items: [grant, ...data.jgrants.items] };
   cases.ran(where, '締切の日に時刻のある制度と、その公募', item, 'データの日が締切で、時刻のある制度が無い', from);
   const day = forms.dayText(D, D);
   const until = `${day}${HOUR}時まで`;
@@ -160,7 +166,7 @@ async function hour(R) {
   const saved = {
     'yukue.profile': SAVED.biz,
     'yukue.apps': { [item.id]: { step: 0, checks: {}, q1: '', q2: '', draft: {}, done: '' } },
-    'yukue.watch': { v: 1, matters: [], conds: [], deadlines: [{ key: `prog:${item.id}`, title: item.name, date: D }, { key: `up:${call.id}`, title: call.title, date: D }], seen: `${cases.addDays(D, -1)}T00:00:00.000Z` }
+    'yukue.watch': { v: 1, matters: [], conds: [{ id: 'syn', q: `${HOUR}時までの補助金`, words: [`${HOUR}時までの`], kind: ['補助金・助成金'], aud: [], theme: [], area: [] }], deadlines: [{ key: `prog:${item.id}`, title: item.name, date: D }, { key: `up:${call.id}`, title: call.title, date: D }], seen: `${cases.addDays(D, -1)}T00:00:00.000Z` }
   };
   const context = await browser.newContext({
     viewport: { width: 1440, height: 900 },
@@ -208,10 +214,17 @@ async function hour(R) {
     out.updates.call = [{ at: '', t: await flat(pages.updates, card) }];
     out.band = await flat(pages.apply, '#v-apply .k-band');
     out.pond = await flat(pages.home, '#homeWatch, .hm-pond');
+    out.column = await pages.home.evaluate(n => ([...document.querySelectorAll('.hm-gr li')].find(li => li.textContent.includes(n))?.innerText || '').replace(/\s+/g, ''), grant.title);
     out.group = await pages.find.evaluate(id => ((document.getElementById(id) || document.body).closest('.k-sec') || { querySelector: () => null }).querySelector('h2')?.textContent || '', `prog-${item.id}`);
     return out;
   };
   const texts = o => ['home', 'find', 'watch', 'me', 'updates', 'search', 'flow'].flatMap(k => [...o[k].prog, ...o[k].call].map(r => ({ view: k, ...r })));
+
+  // ウォッチの行：締切の札と、待ち受けの行・合ったもの（開いておく）
+  const inStand = r => /^ws/.test(r.at);
+  const tiles = o => [...o.watch.prog, ...o.watch.call].filter(r => !inStand(r));
+  const hits = o => [...o.watch.prog, ...o.watch.call].filter(inStand);
+  await at.watch.locator('[id="ws-syn"] .k-act button[aria-expanded]').first().click();
 
   /* ---- 読む人が、打っている・開いている ---- */
   const typed = '書きかけの文';
@@ -228,6 +241,7 @@ async function hour(R) {
 
   await context.clock.pauseAt(jst(D, `${HOUR - 1}:59:50`));
   const before = await readAll(at);
+  const standBefore = await flat(at.watch, '[id="ws-syn"] .k-txt, [id="ws-syn"]');
   const top = await placeOf(at.apply);
   const b = texts(before);
   check(where, `${HOUR}時の前：制度も公募も、どの画面にもある（ホーム・制度をさがす・ウォッチ・マイページ・政策の動き・さがす・お金の流れ）`, ['home', 'find', 'watch', 'me', 'updates', 'search', 'flow'].every(k => before[k].prog.length + before[k].call.length > 0) && before.home.prog.length >= 3 && before.home.call.length >= 2 && before.watch.prog.length && before.watch.call.length && before.search.prog.length && before.search.call.length, Object.fromEntries(Object.entries(before).map(([k, v]) => [k, v.prog ? [v.prog.length, v.call.length] : v])));
@@ -242,11 +256,13 @@ async function hour(R) {
   const said = k => [...after[k].prog, ...after[k].call].map(r => r.t);
   check(where, `${HOUR}時を過ぎると、読み込み直さなくても、「きょう」「${HOUR}時まで（あと…）」と言う行が、どの画面にも無い`, a.every(r => !/きょうまで|^きょう|あと\d+日/.test(r.t) && !r.t.includes('公募中')), a.filter(r => /きょうまで|^きょう|あと\d+日|公募中/.test(r.t)));
   check(where, 'ホーム：これからの締切・使える制度・ウォッチ中の締切から、無くなる', after.home.prog.length === 0 && after.home.call.length === 0 && names.every(n => !after.pond.includes(n)), { rows: after.home, pond: after.pond });
+  check(where, `ホームの、締切の日の列：その回の「締切は、きょう${HOUR}時まで」。過ぎると、過ぎたことを言い、ウォッチのボタンは出さない`, before.column.includes(`締切は、きょう${HOUR}時まで`) && before.column.includes('締切をウォッチ') && after.column.includes(`締切の${HOUR}時を過ぎました`) && !after.column.includes('ウォッチ'), { before: before.column, after: after.column });
   check(where, '制度をさがす：受付が終わった節へ移り、「締切を過ぎました」と言う', after.group === '受付が終わった' && said('find').length === 1 && said('find')[0].startsWith('締切を過ぎました'), { group: after.group, rows: said('find') });
-  check(where, 'ウォッチ：制度も公募も「締切を過ぎました」', said('watch').length === before.watch.prog.length + before.watch.call.length && said('watch').every(t => t.includes('締切を過ぎました')), said('watch'));
+  check(where, 'ウォッチ：制度も公募も「締切を過ぎました」', [after, before].every(o => tiles(o).length === 2) && tiles(after).every(r => r.t.includes('締切を過ぎました')), { after: after.watch, before: before.watch });
+  check(where, `ウォッチ：待ち受けに合う制度と公募も、${HOUR}時まで（時刻も言う）。過ぎると、もう合わない`, hits(before).length === 2 && standBefore.includes(`${until}ほか1件`) && hits(before).every(r => r.t.includes(`${day}${HOUR}時`)) && hits(after).length === 0, { row: standBefore, before: hits(before), after: hits(after) });
   check(where, `申請の準備の帯は、受付が終わったことと「締切の${day}${HOUR}時を過ぎました。」、「次の回を待つ」`, after.band.includes('この回の受付は、終わりました。') && after.band.includes(`締切の${day}${HOUR}時を過ぎました。`) && after.band.includes('次の回を待つ'), after.band);
   check(where, 'マイページ：準備している申請に「受付が終わっています」と「記録を見る」', (await flat(at.me, 'main')).includes('受付が終わっています') && said('me').some(t => t.includes('記録を見る')), said('me'));
-  check(where, '政策の動き・さがす・お金の流れ：公募は「公募は終了」と、締め切られた日', ['updates', 'search', 'flow'].every(k => after[k].call.length > 0 && after[k].call.every(r => r.t.includes('公募は終了') && r.t.includes(`${day}で締め切られました`))), { updates: after.updates.call, search: after.search.call, flow: after.flow.call });
+  check(where, '政策の動き・さがす・お金の流れ：公募は「公募は終了」と、締め切られた日と時刻', ['updates', 'search', 'flow'].every(k => after[k].call.length > 0 && after[k].call.every(r => r.t.includes('公募は終了') && r.t.includes(`${day}${HOUR}時で締め切られました`))), { updates: after.updates.call, search: after.search.call, flow: after.flow.call });
   check(where, '政策の動き：締切をウォッチするボタンは、もう出さない', (await at.updates.locator(`${card} .up-watch, ${card} button[aria-pressed]`).filter({ hasText: '締切' }).count()) === 0, await flat(at.updates, card));
 
   /* ---- 読む人の場所・フォーカス・打った文・開いたもの ---- */

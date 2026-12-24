@@ -131,7 +131,7 @@ export function updatesCorpus(
     u => {
       const t = typeInfo(u.type);
       const seen = twinSeen(u, upById).item;
-      const prog = seen.stage && callKind(seen) ? progOf(u) : null;
+      const prog = seen.stage && callKind(seen) ? progOf(seen) : null;
       const call = seen.stage && callKind(seen) ? { stage: seen.stage, ...(seen.deadline ? { deadline: seen.deadline } : {}), ...(prog ? { prog } : {}) } : null;
       const owner = ownerOf(u);
       const stage = updateStage(seen, owner, unsure);

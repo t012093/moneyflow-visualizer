@@ -104,7 +104,7 @@ function Meta({ u, today }: { u: UpdateItem; today: string }) {
   // 同じ件の知らせと読み合わせた状態（政策の動きの行と同じ：lib/updates.ts の twinSeen）
   const seen = twinSeen(u, model.upById).item;
   const st = updateStage(seen, model.matterOf(u.id), fileUnsure(model.data, 'matters') !== null);
-  const call = st && callState(seen, today, callProgram(u, model));
+  const call = st && callState(seen, today, callProgram(seen, model));
   return (
     <span className="hm-meta">
       {st && <StageMark st={st} call={call} />}

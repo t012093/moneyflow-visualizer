@@ -5,7 +5,7 @@
 import { useMemo, useRef, useState } from 'react';
 import { collectedText, dayText } from '../../lib/dates.ts';
 import { condParts, GRANTS_UNSURE, wordRelNote } from '../../lib/standText.ts';
-import { dropWords, gapNote, hitsOf, isSavable, noAudNote, wordMissesOf, type CondView } from '../../lib/watch.ts';
+import { dropWords, endTime, gapNote, hitsOf, isSavable, noAudNote, wordMissesOf, type CondView } from '../../lib/watch.ts';
 import { useApp, useUi } from '../../state/context.ts';
 import { KeepDates } from '../KeepDates.tsx';
 import { MoreArea, P, Row, When } from '../Kit.tsx';
@@ -123,7 +123,7 @@ export function StandRow({ cv, grants, undo, focusLater }: { cv: CondView; grant
         top ? (
           <>
             {top.title}
-            {top.end && <KeepDates text={`　${dayText(top.end, today)}まで`} />}
+            {top.end && <KeepDates text={`　${dayText(top.end, today)}${endTime(top, top.end)}まで`} />}
             {hits.length > 1 && <span className="nb">{`　ほか${hits.length - 1}件`}</span>}
           </>
         ) : grants ? (
