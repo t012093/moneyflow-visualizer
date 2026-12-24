@@ -664,7 +664,7 @@ async function run() {
       await page.setInputFiles('#me-keep input[type="file"]', file);
       await page.waitForSelector(LOADED);
       const preview = await text(LOADED);
-      check(where, '読み込む前に、中身を見せる（設定・申請の準備）', preview.includes('設定：事業者') && (!draftTarget || preview.includes('申請の準備 1件')), preview);
+      check(where, '読み込む前に、中身を見せる（設定・申請の準備）', preview.includes('設定：事業者') && (!draftTarget || preview.includes('申請の準備の記録 1件')), preview);
       // 読み込みは、ページを読み直さずに画面へ反映する（読み直すと、この目印が消える）
       await page.evaluate(() => {
         window.__noReload = true;
