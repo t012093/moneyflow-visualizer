@@ -3,7 +3,7 @@ import { program } from '../test/fixtures.ts';
 import { newAppRecord } from '../lib/apply.ts';
 import { readCount } from '../lib/ime.ts';
 import { applyStepOf, applyTarget } from './ApplyView.tsx';
-import { countNote, digitsOnly } from '../components/ProfileForm.tsx';
+import { countNote } from '../components/ProfileForm.tsx';
 
 const APPLY = { where: '窓口', whereNote: '', url: 'https://example.go.jp/', needs: [], draft: null };
 const programs = [program({ id: 'jidou' }), program({ id: 'jizoku-p', apply: APPLY }), program({ id: 'gyomu', apply: APPLY })];
@@ -65,15 +65,15 @@ describe('申請の準備：どの段階を出すか', () => {
 
 describe('マイページ：数の入力', () => {
   it('全角の数字も受け取り、はじめの数字のまとまりだけを6けたまで残す（マイナスの数は残さない）', () => {
-    expect(digitsOnly('１２')).toBe('12');
-    expect(digitsOnly('3人')).toBe('3');
+    expect(readCount('１２').digits).toBe('12');
+    expect(readCount('3人').digits).toBe('3');
     // 前は数字を全部つないで、-1 を 1、1e3 を 13、1.5 を 15 にしていた
-    expect(digitsOnly('-1')).toBe('');
-    expect(digitsOnly('1e3')).toBe('1');
-    expect(digitsOnly('1.5')).toBe('1');
-    expect(digitsOnly('1,200')).toBe('1200');
-    expect(digitsOnly('1234567')).toBe('123456');
-    expect(digitsOnly('')).toBe('');
+    expect(readCount('-1').digits).toBe('');
+    expect(readCount('1e3').digits).toBe('1');
+    expect(readCount('1.5').digits).toBe('1');
+    expect(readCount('1,200').digits).toBe('1200');
+    expect(readCount('1234567').digits).toBe('123456');
+    expect(readCount('').digits).toBe('');
   });
 
   it('読めなかった字は、黙って落とさず1行で言う（読めた字だけなら何も言わない）', () => {

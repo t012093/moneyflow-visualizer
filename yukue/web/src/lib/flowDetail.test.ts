@@ -16,7 +16,6 @@ import {
   firstParenTerm,
   flowRows,
   groupRefs,
-  groupScale,
   itemOf,
   lifeLine,
   lifeSources,
@@ -290,8 +289,7 @@ describe('表', () => {
     expect(numberOf('none')).toBe(0);
   });
 
-  it('分野の大きさと、内訳のデータ', () => {
-    expect(groupScale(budget, { v: budget.fy.total / 4 })).toEqual({ share: 0.25, total: budget.fy.total });
+  it('内訳のデータ', () => {
     expect(itemOf(budget, 'f-equip')?.name).toBe('装備品の購入・開発');
     expect(itemOf(budget, 'social')).toBeNull();
   });

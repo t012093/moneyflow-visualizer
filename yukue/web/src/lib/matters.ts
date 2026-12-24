@@ -21,12 +21,6 @@ const clamp = (n: number, lo: number, hi: number): number => Math.min(hi, Math.m
 /** 国会の議案（衆議院の議案情報から集めたもの）か */
 export const isBill = (u: Pick<UpdateItem, 'id' | 'sourceId'>): boolean => u.sourceId === 'shugiin' || u.id.startsWith('gian:');
 
-/**
- * 審議が止まった案件なら、その状態のことば（止まった印の「本院議了」「撤回」。印の無い前のファイルの国会の議案の案件では、いちばん新しい出来事の文の中の
- * 「否決」「撤回」など。人が定義した案件の出来事の文には、集めた発表の題も入るので、そこからは読まない：lib/updates.ts の matterStop）。動いている案件は null
- */
-export const stoppedWord = (m: Pick<Matter, 'stop' | 'events' | 'origin'>): string | null => matterStop(m)?.label ?? null;
-
 /** 段階を持つ案件か（段階の情報の無い発表1件から作った案件は、段階を持たない：matterFromUpdate） */
 export const hasStages = (m: Pick<Matter, 'steps'>): boolean => m.steps.length > 0;
 
@@ -42,9 +36,6 @@ export function isDeciding(m: Matter): boolean {
   const promulgated = m.steps.indexOf('公布');
   return promulgated < 0 || m.cur < promulgated;
 }
-
-/** いまの段階の呼び名 */
-export const stepName = (m: Pick<Matter, 'steps' | 'cur'>): string => m.steps[m.cur] ?? '';
 
 /** 次の段階の呼び名。最後まで進んでいれば null */
 export const nextStepName = (m: Pick<Matter, 'steps' | 'cur'>): string | null => m.steps[m.cur + 1] ?? null;

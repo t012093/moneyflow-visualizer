@@ -84,7 +84,7 @@ export function pageByDay(list: readonly UpdateItem[], limit: number): (DayGroup
   return groupByDay(list.slice(0, limit)).map(g => ({ ...g, of: of.get(g.date) ?? g.items.length }));
 }
 
-/** 収集したときの段階の呼び名（データのまま）。画面と答えに出すときは stageText（受付の段階は、きょうの日付で言い方を決める） */
+/** 収集したときの段階の呼び名（データのまま）。画面と答えに出すときは updateStage・callState（受付の段階は、きょうの日付で言い方を決める） */
 export function stageName(u: Pick<UpdateItem, 'stage'>): string | null {
   if (!u.stage) return null;
   return u.stage.label || u.stage.steps[u.stage.index] || null;
@@ -468,7 +468,7 @@ export function callState(u: Pick<UpdateItem, 'stage' | 'deadline'>, today: stri
 }
 
 /**
- * 1行の中に出す段階の言い方（お金の流れの関連する動き・さがすの行・ホームの行）。公募・意見募集は、きょうの状態と日付
+ * 1つの句で言う段階（いまの画面と答えは、updateStage・callState で読む。前の答えとくらべるテスト：chat/local.round1.ts が使う）。公募・意見募集は、きょうの状態と日付
  * （callState の short：「意見募集中（12月18日まで）」「意見募集は12月18日で終了」。prog は callState と同じ）。
  * 締切の日付がなくて状態が分からないときは、段階の名前だけ（「公募」「意見募集」）。ほかの段階は、データの呼び名のまま
  */
