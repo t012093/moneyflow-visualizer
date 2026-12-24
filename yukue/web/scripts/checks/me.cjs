@@ -6,7 +6,7 @@ const cases = require('../lib/cases.cjs');
 const { check, skip, progRules } = require('../lib/kit.cjs');
 const { SAVED } = require('../lib/visit.cjs');
 const { FIT, openAllRows, sectionCounts } = require('./shared/programs.cjs');
-const { RECORD, openSaved, people, shortOf } = require('./shared/records.cjs');
+const { RECORD, focusIs, openSaved, people, shortOf } = require('./shared/records.cjs');
 /** 「記録の保存」の節の、したことを言う1行 */
 const MSG = '#me-keep .me-msg';
 /** マイページ：設定とくらべた数 → 設定の一覧と欄 → すべて消す → もう1つの例 → 数の欄と日本語入力 → ファイルに保存・読み込み */
@@ -55,8 +55,8 @@ async function walk(v) {
   check(
     where,
     'すべて消す（このサイトが保存したもの：設定・申請の記録・ウォッチ・パネルの開け閉めなど）',
-    (await page.evaluate(() => Object.keys(localStorage).every(k => !k.startsWith('yukue.')))) && (await text(MSG)).startsWith('すべて消しました。') && (await page.evaluate(() => document.activeElement.matches('#me-keep .me-msg'))),
-    await text(MSG)
+    (await page.evaluate(() => Object.keys(localStorage).every(k => !k.startsWith('yukue.')))) && (await text(MSG)).startsWith('すべて消しました。') && (await focusIs(page, '#me-keep .me-msg')),
+    { said: await text(MSG), kept: await page.evaluate(() => Object.keys(localStorage).filter(k => k.startsWith('yukue.'))), focus: await page.evaluate(() => document.activeElement.outerHTML.slice(0, 100)) }
   );
   check(where, 'マイページ：立場をえらぶ前は、帯のボタンが「立場をえらぶ」で、立場の項目にフォーカスを移す', (await text('#v-me .k-band .btn')) === '立場をえらぶ' && (await page.click('#v-me .k-band .btn'), await page.waitForFunction(() => document.activeElement && !!document.activeElement.closest('#pf-kind'), null, { timeout: 3000 }).then(() => true).catch(() => false)), await text('#v-me .k-band .btn'));
   await page.click('#me-form button:has-text("創業2年の個人事業主")');

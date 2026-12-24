@@ -8,7 +8,7 @@ const { check, skip, progRules } = require('../lib/kit.cjs');
 const { SAVED } = require('../lib/visit.cjs');
 const { FRAMES, openNotHere } = require('./shared/nothere.cjs');
 const { LV_WORD, openAllRows, readRows } = require('./shared/programs.cjs');
-const { headCount, openSaved, tsu } = require('./shared/records.cjs');
+const { focusIs, headCount, openSaved, tsu } = require('./shared/records.cjs');
 /** 申請の準備の4つの段階（対象を確かめる → 書類をそろえる → 下書きをつくる → 提出する）と、マイページに残る記録 */
 async function walk(v) {
   const { where, data, today, go, noOverflow, text, count, shot, caseOf, hashNow } = v;
@@ -57,7 +57,7 @@ async function walk(v) {
         .catch(() => false);
     };
     await page.waitForFunction(() => document.activeElement.id === 'ap-name', null, { timeout: 5000 }).catch(() => undefined);
-    check(where, '申請の準備：画面の名前と、制度の名前（読みはじめは、制度の名前）', (await text('#v-apply h1')) === '申請の準備' && (await text('#ap-name')) === target.name && (await page.evaluate(() => document.activeElement.id)) === 'ap-name', await page.evaluate(() => document.activeElement.outerHTML.slice(0, 100)));
+    check(where, '申請の準備：画面の名前と、制度の名前（読みはじめは、制度の名前）', (await text('#v-apply h1')) === '申請の準備' && (await text('#ap-name')) === target.name && (await focusIs(page, '#ap-name')), await page.evaluate(() => document.activeElement.outerHTML.slice(0, 100)));
     const heads = await page.locator('#v-apply .k-steps > section h2').evaluateAll(hs => hs.map(h => h.textContent));
     check(where, '申請の準備：4つの段階が、はじめからみな1枚に並ぶ', JSON.stringify(heads) === JSON.stringify(['1対象を確かめる', '2書類をそろえる', '3下書きをつくる', '4提出する']) && (await stepNow()) === '対象を確かめる', heads);
     check(where, '制度の行の「申請の準備をする」を押すと、記録ができる（マイページの「準備している申請」に出る）', !!(await page.evaluate(id => (JSON.parse(localStorage.getItem('yukue.apps') || '{}') || {})[id], target.id)), undefined);
@@ -169,7 +169,7 @@ async function walk(v) {
     // 提出した日は、文と一覧の日の形（「12月17日（木）」。docs/dates.md）。画面の時計はデータの日
     const doneDay = forms.dayText(today, today);
     check(where, '提出：記録する（その日を、日付の決まりの形で。帯の答えも、同じ日）', (await text('#ap-done-t')) === `${doneDay}に提出ずみとして記録しました。` && (await text('#v-apply .k-band .k-ans')) === `${doneDay}に、提出しました。`, { line: await text('#ap-done-t'), band: await text('#v-apply .k-band .k-ans') });
-    check(where, '提出：記録したあと、押したボタンが消えても、フォーカスは記録の1行へ', await page.evaluate(() => document.activeElement.id === 'ap-done-t'), await page.evaluate(() => document.activeElement.outerHTML.slice(0, 100)));
+    check(where, '提出：記録したあと、押したボタンが消えても、フォーカスは記録の1行へ', await focusIs(page, '#ap-done-t'), await page.evaluate(() => document.activeElement.outerHTML.slice(0, 100)));
     const saved = () => page.evaluate(id => (JSON.parse(localStorage.getItem('yukue.apps') || '{}') || {})[id], target.id);
     const rec = await saved();
     check(where, '申請の記録はこのブラウザーに保存する（yukue.apps）', rec && rec.step === 3 && !!rec.done, rec);
@@ -180,7 +180,7 @@ async function walk(v) {
       check(
         where,
         `提出の記録は、取り消せる（${name}）：提出の前にもどり、印と下書きは残り、フォーカスも失わない`,
-        undone && !undone.done && JSON.stringify(undone.checks) === JSON.stringify(rec.checks) && JSON.stringify(undone.draft) === JSON.stringify(rec.draft) && (await count('#ap-done-b')) === 1 && !(await text('#v-apply .k-band .k-ans')).includes('提出しました') && (await page.evaluate(() => document.activeElement.id)) === back,
+        undone && !undone.done && JSON.stringify(undone.checks) === JSON.stringify(rec.checks) && JSON.stringify(undone.draft) === JSON.stringify(rec.draft) && (await count('#ap-done-b')) === 1 && !(await text('#v-apply .k-band .k-ans')).includes('提出しました') && (await focusIs(page, `#${back}`)),
         { undone: undone && undone.done, focus: await page.evaluate(() => document.activeElement.id || document.activeElement.tagName) }
       );
       await page.click('#ap-done-b');

@@ -1,11 +1,14 @@
 /*
  * 設定・申請の記録・ウォッチを保存した人の画面（制度をさがす・マイページ・申請の準備の3つを、つづけて使う人）。
- * find.acts・find.facts・find.sizes・me.undo・apply.order・apply.agree が使う。
+ * find.acts・find.facts・find.sizes・me.undo・me.states・apply.order が使う。
  */
 const { BASE, check, progRules } = require('../../lib/kit.cjs');
 
 /** 申請の記録（src/lib/apply.ts の AppRecord）の、空のもの */
 const RECORD = { step: 0, checks: {}, q1: '', q2: '', draft: {}, done: '' };
+
+/** フォーカスがそこへ来るまで待つ（来たら true）。押したボタンが消える操作では、画面は、描いたあとの次の描画でフォーカスを移す */
+const focusIs = (page, sel) => page.waitForFunction(s => !!document.activeElement && document.activeElement.matches(s), sel, { timeout: 5000 }).then(() => true).catch(() => false);
 
 /** 保存したものがある、新しい文脈とページ。終わりは done()（コンソールの確かめをして、文脈を閉じる）。files は、差しかえるデータ（名前 → 中身） */
 async function openSaved(R, where, { width, height = 900, scheme = 'light', saved = {}, files = {}, reducedMotion = 'reduce', phone = false }) {
@@ -41,7 +44,7 @@ async function openSaved(R, where, { width, height = 900, scheme = 'light', save
   await page.waitForSelector('section.view[data-view="me"]');
   await page.waitForLoadState('networkidle');
   const apps = () => page.evaluate(() => JSON.parse(localStorage.getItem('yukue.apps') || '{}') || {});
-  const focusOn = (sel, arg) => page.waitForFunction(s => document.activeElement && document.activeElement.matches(s), sel, { timeout: 5000 }).then(() => true).catch(() => false);
+  const focusOn = sel => focusIs(page, sel);
   const done = async () => {
     check(where, 'コンソールにエラーや警告がない', errors.length === 0, errors.slice(0, 5));
     await context.close();
@@ -75,4 +78,4 @@ const headCount = (done, all) => (done >= all ? (all > 1 ? `${tsu(all)}とも、
 /** 短い名前（行・ボタン・メニューのことば） */
 const shortOf = p => (p.short && p.short.name) || p.name;
 
-module.exports = { RECORD, openSaved, people, tsu, headCount, shortOf };
+module.exports = { focusIs, RECORD, openSaved, people, tsu, headCount, shortOf };

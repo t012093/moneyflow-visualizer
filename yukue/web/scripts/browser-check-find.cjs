@@ -73,7 +73,7 @@ const forms = require('./date-forms.cjs');
 const { MORE_WIDTHS } = require('./lib/steps.cjs');
 const { openSettings, readField, setField } = require('./lib/settings.cjs');
 const { ALL, LV_WORD: LV_NAME, FIT, dueWords, groupRules, openAllRows, readRows, sectionCounts } = require('./checks/shared/programs.cjs');
-const { headCount, shortOf, tsu } = require('./checks/shared/records.cjs');
+const { focusIs, headCount, shortOf, tsu } = require('./checks/shared/records.cjs');
 
 const WEB = path.join(__dirname, '..');
 /** YUKUE_URL が無ければ、ビルドして出すところから自分でする */
@@ -302,8 +302,6 @@ const presetOnFind = (page, label) => page.click(`#v-find .fd-try button:has-tex
 /** マイページの「記録の保存」の、結果の1行 */
 const MSG = '#me-keep .me-msg';
 
-/** フォーカスが sel に合う要素に来るまで待つ（来なければ false） */
-const focusIs = (page, sel) => page.waitForFunction(s => !!document.activeElement && document.activeElement.matches(s), sel, { timeout: 4000 }).then(() => true).catch(() => false);
 /** フォーカスが sel の中（それ自身もふくむ）に来るまで待つ */
 const focusWithin = (page, sel) => page.waitForFunction(s => !!document.activeElement && !!document.activeElement.closest(s), sel, { timeout: 4000 }).then(() => true).catch(() => false);
 /** いまフォーカスのある要素（落ちたときの知らせ用） */
@@ -676,7 +674,7 @@ async function run() {
       await page.setInputFiles('#me-keep input[type="file"]', file);
       await page.waitForSelector(LOADED);
       await page.click(`${LOADED} button:has-text("やめる")`);
-      check(where, '読み込みを「やめる」と、何も変わらない（フォーカスは「ファイルから読み込む」へ）', (await count('#me-keep .me-load')) === 0 && Object.values(await stored(page)).every(v => v === null) && (await page.evaluate(() => document.activeElement.textContent)) === 'ファイルから読み込む', await focusAt(page));
+      check(where, '読み込みを「やめる」と、何も変わらない（フォーカスは「ファイルから読み込む」へ）', (await count('#me-keep .me-load')) === 0 && Object.values(await stored(page)).every(v => v === null) && (await focusIs(page, '#me-keep button:not(.lnk)')) && (await page.evaluate(() => document.activeElement.textContent)) === 'ファイルから読み込む', await focusAt(page));
       await page.setInputFiles('#me-keep input[type="file"]', file);
       await page.waitForSelector(LOADED);
       const preview = await text(LOADED);
@@ -718,7 +716,7 @@ async function run() {
         await page.waitForSelector('section.view[data-view="apply"]');
         check(where, '記録から、続きの段階を開く', (await text('#ap-name')) === draftTarget.name && (await stepNow()) === '書類をそろえる', await stepNow());
         await pressStep(page, 'check');
-        check(where, '段階の見出しで移り、フォーカスがいまの段階に', (await stepNow()) === '対象を確かめる' && (await page.evaluate(() => document.activeElement.getAttribute('aria-current'))) === 'step', await focusAt(page));
+        check(where, '段階の見出しで移り、フォーカスがいまの段階に', (await stepNow()) === '対象を確かめる' && (await focusIs(page, '#v-apply .ap-h[aria-current="step"]')), await focusAt(page));
         const why = page.locator('#ap-check .ap-why .k-fold-t');
         await why.click();
         const whyBody = page.locator(`[id="${await why.getAttribute('aria-controls')}"]`);
@@ -1222,6 +1220,7 @@ async function run() {
         // いまの下書きがあるので、もう一度押す（ボタンは同じ所のまま）
         if (await count('#v-apply .fd-kept button:has-text("もう一度押すと置きかえます")')) await page.keyboard.press('Enter');
         await page.waitForSelector('#v-apply .fd-kept', { state: 'detached' });
+        await page.waitForFunction(() => document.activeElement && document.activeElement !== document.body, null, { timeout: 4000 }).catch(() => {});
         const put = await page.evaluate(() => ({ focus: document.activeElement ? document.activeElement.id : '', body: document.activeElement === document.body }));
         const rec = ((await stored(page)).apps || {})[draftTarget.id] || {};
         check(
@@ -1567,7 +1566,7 @@ async function run() {
       check(
         where,
         '読み直しているあいだは「読み込んでいます」（フォーカスは箱に残る）',
-        busy.includes('受付中の補助金の一覧を読み込んでいます…') && (await page.evaluate(() => !!document.activeElement && document.activeElement.classList.contains('fd-jg-state'))),
+        busy.includes('受付中の補助金の一覧を読み込んでいます…') && (await focusIs(page, '#v-find .fd-jg-state')),
         busy
       );
       await page.clock.fastForward('00:16');

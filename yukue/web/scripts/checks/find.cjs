@@ -14,7 +14,7 @@ const { openNoGrants } = require('./shared/late.cjs');
 const { openMade } = require('./shared/made.cjs');
 const { FIT, ALL, dueWords, groupRules, openAllRows, readRows, sectionCounts } = require('./shared/programs.cjs');
 const { FRAMES, openNotHere } = require('./shared/nothere.cjs');
-const { openSaved, people, shortOf } = require('./shared/records.cjs');
+const { focusIs, openSaved, people, shortOf } = require('./shared/records.cjs');
 const { revealStops } = require('./shared/reveal.cjs');
 /** 要素の id（React の useId は「:r1:」の形もある）を、セレクターで使える形に */
 const CSS_ID = id => id.replace(/[^\w-]/g, c => `\\${c}`);
@@ -62,7 +62,7 @@ async function walk(v) {
   await page.click('#v-find .fd-try button:has-text("子育て中の会社員")');
   await page.waitForSelector('#v-find .fd-modes button[aria-pressed="true"]:has-text("合う制度")');
   await page.waitForFunction(() => document.activeElement && document.activeElement.matches('[data-open="settings"]'), null, { timeout: 3000 }).catch(() => undefined);
-  check(where, '例でためす：押したボタンが消えても、フォーカスは「設定を変える」へ', await page.evaluate(() => document.activeElement.matches('#v-find .k-band [data-open="settings"]') && document.activeElement.textContent === '設定を変える'), await page.evaluate(() => document.activeElement.outerHTML.slice(0, 120)));
+  check(where, '例でためす：押したボタンが消えても、フォーカスは「設定を変える」へ', (await focusIs(page, '#v-find .k-band [data-open="settings"]')) && (await page.evaluate(() => document.activeElement.textContent)) === '設定を変える', await page.evaluate(() => document.activeElement.outerHTML.slice(0, 120)));
 
   /** 設定とくらべた一覧の決まり。読んだ行を返す */
   const fits = async who => {
@@ -188,13 +188,13 @@ async function walk(v) {
   await setField(page, 'staff', '');
   await setField(page, 'aims', []);
   await page.click('#fd-settings button:has-text("設定をとじる")');
-  check(where, '設定をとじると、欄が消え、フォーカスは帯の「設定を変える」へ', (await count('#fd-settings')) === 0 && (await page.evaluate(() => document.activeElement.matches('#v-find .k-band [data-open="settings"]'))), undefined);
+  check(where, '設定をとじると、欄が消え、フォーカスは帯の「設定を変える」へ', (await count('#fd-settings')) === 0 && (await focusIs(page, '#v-find .k-band [data-open="settings"]')), undefined);
   const asks = await page.locator('#fd-asks .k-row').evaluateAll(ls => ls.map(li => ({ name: li.querySelector('h3').textContent, field: li.querySelector('h3').id.replace('fd-ask-', ''), said: li.querySelector('button').textContent })));
   check(where, '設定を足すと、分かること：まだ答えていない項目だけが、1つずつ並ぶ', asks.some(a => a.field === 'staff') && asks.some(a => a.field === 'aims') && asks.every(a => /^(industry|years|staff|aims)$/.test(a.field)) && new Set(asks.map(a => a.field)).size === asks.length && asks.every(a => a.said === `設定で答える：${a.name}`), asks);
   for (const a of asks) {
     await page.click(`#fd-asks .k-row:has(#fd-ask-${a.field}) button`);
     await page.waitForFunction(f => document.activeElement && !!document.activeElement.closest(`#pf-${f}`), a.field, { timeout: 3000 }).catch(() => undefined);
-    check(where, `設定で答える：押すと、この画面の設定の欄が開き、その項目（${a.field}）にフォーカスを移す`, await page.evaluate(f => !!document.activeElement.closest(`#fd-settings #pf-${f}`) && location.hash.startsWith('#find'), a.field), await page.evaluate(() => document.activeElement.outerHTML.slice(0, 160)));
+    check(where, `設定で答える：押すと、この画面の設定の欄が開き、その項目（${a.field}）にフォーカスを移す`, (await focusIs(page, `#fd-settings #pf-${a.field}, #fd-settings #pf-${a.field} *`)) && (await page.evaluate(() => location.hash.startsWith('#find'))), await page.evaluate(() => document.activeElement.outerHTML.slice(0, 160)));
   }
   await setField(page, 'aims', SAVED.biz.aims);
   await setField(page, 'staff', '3');
@@ -317,7 +317,7 @@ async function walk(v) {
     }
     await page.click('#v-find .nr .nr-clear:has-text("条件をはずす")');
     await page.waitForSelector('#v-find .nr', { state: 'detached' });
-    check(where, 'Jグランツ：「条件をはずす」で一覧に戻り、フォーカスはことばの欄へ', (await page.inputValue('#jgQ')) === '' && (await count(LISTED)) === Math.min(60, open.length) && (await page.evaluate(() => document.activeElement && document.activeElement.id)) === 'jgQ', await count(LISTED));
+    check(where, 'Jグランツ：「条件をはずす」で一覧に戻り、フォーカスはことばの欄へ', (await page.inputValue('#jgQ')) === '' && (await count(LISTED)) === Math.min(60, open.length) && (await focusIs(page, '#jgQ')), await count(LISTED));
     await page.fill('#jgQ', '');
     if (open.length > 60) {
       await page.click('#v-find .fd-more button');
