@@ -9,6 +9,9 @@ import type { RunReport, SourceStatus, UpdateItem } from '../types.ts';
 import { collectedText, daysBetween, jstDayOf } from './dates.ts';
 import { pieces } from './format.ts';
 
+/** 市区町村の制度を断るときの、うしろの文（このサイトについて・制度をさがす・見つからなかったとき） */
+export const ASK_CITY = 'お住まいの市区町村のページで確かめてください。';
+
 /* ---------- 節 ---------- */
 
 export const ABOUT_SECTIONS = [
