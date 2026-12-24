@@ -130,15 +130,20 @@ button.qchip:hover{text-decoration-thickness:3px}
   .w-others>.btn{width:100%}
 }
 
-/* 指で押すもの：せまい画面と、指で操作する端末では、44px の高さに */
+/* 指で押すもの：せまい画面と、指で操作する端末では、44px 四方に。短い名前の札（「規模」）は、見えない余白を左右に重ねて広げる
+   （箱を広げると、となりの「AIが整理」が札から離れて、次の札のものに見える） */
 @container main (max-width:719.98px){
-  .tk-b,.tk-q .qchip{display:inline-flex;flex-wrap:wrap;column-gap:.3em;align-items:center;min-width:44px;min-height:44px}
-  .tk-b{white-space:nowrap}
+  .tk-b,.tk-q .qchip{display:inline-flex;flex-wrap:wrap;column-gap:.3em;align-items:center;min-height:44px}
+  .tk-b{min-width:44px;white-space:nowrap}
+  .tk-q .qchip{position:relative}
+  .tk-q .qchip::after{content:"";position:absolute;inset:0 auto 0 50%;width:max(100%,44px);transform:translateX(-50%)}
   .w-miss .lnk,.w-hits+.lnk{min-height:44px}
 }
 @media (pointer:coarse){
-  .tk-b,.tk-q .qchip{display:inline-flex;flex-wrap:wrap;column-gap:.3em;align-items:center;min-width:44px;min-height:44px}
-  .tk-b{white-space:nowrap}
+  .tk-b,.tk-q .qchip{display:inline-flex;flex-wrap:wrap;column-gap:.3em;align-items:center;min-height:44px}
+  .tk-b{min-width:44px;white-space:nowrap}
+  .tk-q .qchip{position:relative}
+  .tk-q .qchip::after{content:"";position:absolute;inset:0 auto 0 50%;width:max(100%,44px);transform:translateX(-50%)}
   .w-miss .lnk,.w-hits+.lnk{min-height:44px}
 }
 
