@@ -24,3 +24,18 @@ test('CI：画面の確かめのファイルは、どれも npm のスクリプ�
     assert.ok(runs.includes(`npm run ${name}`), `CI の browser のジョブに「npm run ${name}」の段がある`);
   }
 });
+
+test('CI：同時に走らせる組は、全体の確かめを分けた 1/N 〜 N/N がそろっていて、どの確かめの段も、どれかの組が走らせる', () => {
+  const job = asMap(asMap(parseWorkflow(readFileSync(CI, 'utf8')).jobs, 'jobs').browser, 'jobs.browser');
+  const matrix = asMap(asMap(job.strategy, 'jobs.browser.strategy').matrix, 'jobs.browser.strategy.matrix');
+  const parts = asList(matrix.include, 'jobs.browser.strategy.matrix.include').map((p, i) => asMap(p, `include[${i}]`));
+  const shards = parts.map(p => p.shard).filter((s): s is string => typeof s === 'string').sort();
+  assert.ok(shards.length >= 2, `全体の確かめを分けている（${shards.join(', ')}）`);
+  assert.deepEqual(shards, shards.map((_, i) => `${i + 1}/${shards.length}`), '1/N から N/N まで、1つずつ');
+  const steps = asList(job.steps, 'jobs.browser.steps').map((s, i) => asMap(s, `jobs.browser.steps[${i}]`));
+  for (const s of steps.filter(s => typeof s.run === 'string' && /browser-check/.test(s.run))) {
+    const key = /^matrix\.(\w+)/.exec(typeof s.if === 'string' ? s.if : '')?.[1];
+    assert.ok(key, `「${String(s.name)}」は、組の印（matrix.…）で走る`);
+    assert.ok(parts.some(p => p[key]), `「${String(s.name)}」を走らせる組（${key}）がある`);
+  }
+});
