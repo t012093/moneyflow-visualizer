@@ -67,13 +67,23 @@ export const NEXT_UNDATED_SHORT = '時期は未記録';
 /** 公布の日の記録が無い法律の、短い言い方（行とかっこの中。次の段階の名前「公布」のあとに置くので、何の日かは言わない） */
 export const PROMULGATION_UNDATED_SHORT = '日付は未記録';
 
+/** 目安の時期（「例年は12月下旬」）を過ぎた次の節目に添える一文。起きたとも、まだとも言わない（集めた記録が古いだけのことがある） */
+export const NEXT_PAST = 'この時期は過ぎましたが、その後の記録は、まだありません';
+
+/** 上の、短い言い方（行の中） */
+export const NEXT_PAST_SHORT = 'この時期は過ぎました';
+
+/** 次の節目の、目安の時期の終わり（until）を過ぎたか。過ぎたら、これからの予定としては出さない（ホームの「締切と予定」） */
+export const nextPassed = (m: Pick<Matter, 'next'>, today: string): boolean => !!m.next?.until && today > m.next.until;
+
 /**
  * 次の節目・次の段階の言い方。kind が next なら、人や収集システムが書いた次の節目（Matter.next：名前・時期の目安・添える一文）。
+ * 目安の時期を過ぎていれば、過ぎたことと、記録が無いことを、添える一文に足す（past）。
  * step なら、段階の並びから言う次の段階（名前と、時期について記録から言えること）。note は、ウォッチの案件のカードに出す文
  * （どの文も「。」で終わる）。short は、行（ウォッチの「これからのこと」・ホームの「ウォッチ中の動き」）とかんたん応答のかっこの中に出す、
  * 文にしない短い言い方（「。」もかっこも入れない）
  */
-export type NextWord = { kind: 'next'; what: string; when: string; note: string | null } | { kind: 'step'; what: string; note: string; short: string };
+export type NextWord = { kind: 'next'; what: string; when: string; note: string | null; past?: true } | { kind: 'step'; what: string; note: string; short: string };
 
 /**
  * 案件の次の節目・次の段階の言い方。ウォッチの案件の「次の節目」の欄（components/watch/MatterMore.tsx。note）、かんたん応答の答え（chat/watch.ts。short）、
@@ -86,7 +96,11 @@ export type NextWord = { kind: 'next'; what: string; when: string; note: string 
  */
 export function nextWord(m: Matter, today: string): NextWord | null {
   if (!hasStages(m) || matterStop(m)) return null;
-  if (m.next) return { kind: 'next', what: m.next.what, when: m.next.when, note: m.next.note?.trim() || null };
+  if (m.next) {
+    const past = nextPassed(m, today);
+    const note = `${m.next.note?.trim() ?? ''}${past ? `${NEXT_PAST}。` : ''}`;
+    return { kind: 'next', what: m.next.what, when: m.next.when, note: note || null, ...(past ? { past } : {}) };
+  }
   const nx = nextStepName(m);
   if (!nx || !isMoving(m)) return null;
   const what = stepLabel(nx);
@@ -109,7 +123,7 @@ export function nextSentence(m: Matter, today: string): string {
   const nw = nextWord(m, today);
   if (!nw) return '最後の段階まで進んでいます。';
   if (nw.kind === 'step') return `つぎの段階は「${nw.what}」です。${nw.note}`;
-  return `つぎの節目は「${nw.what}」です。${nw.when.replace(/。$/, '')}。`;
+  return `つぎの節目は「${nw.what}」です。${nw.when.replace(/。$/, '')}。${nw.past ? `${NEXT_PAST}。` : ''}`;
 }
 
 /**

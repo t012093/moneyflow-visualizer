@@ -5,6 +5,7 @@
 import { Fragment } from 'react';
 import { AI_ARRANGED_TEXT, AI_MARK_TEXT } from '../../lib/aiMark.ts';
 import { eventDateLabel, trackDate } from '../../lib/dates.ts';
+import { NEXT_PAST, NEXT_UNDATED_SHORT, nextPassed } from '../../lib/matters.ts';
 import { aiWritten, matterStage, stepLabel } from '../../lib/updates.ts';
 import { BASIS, isFreshEvent } from '../../lib/watch.ts';
 import { useApp } from '../../state/context.ts';
@@ -14,9 +15,11 @@ import { NewMark } from './bits.tsx';
 
 /**
  * 次の節目の段階に載せる、分かる時期の短い言い方。
- * 短い名前（s）が段階の名前と同じこと（「政府案」）しか言っていなければ、時期（「例年は12月下旬」）を、かっこの前まで出す
+ * 短い名前（s）が段階の名前と同じこと（「政府案」）しか言っていなければ、時期（「例年は12月下旬」）を、かっこの前まで出す。
+ * その時期を過ぎていれば（late）、時期の記録が無いことを言う
  */
-function nextMark(next: MatterNext, step: string): string {
+function nextMark(next: MatterNext, step: string, late: boolean): string {
+  if (late) return NEXT_UNDATED_SHORT;
   const s = next.s?.trim();
   if (s && !step.includes(s) && !s.includes(step)) return s;
   return next.when.replace(/[（(].*$/, '').trim() || next.when;
@@ -50,6 +53,7 @@ export function StageTrack(props: { m: Matter; seen: string; today: string; onEv
   if (!st) return null;
   // 審議が止まった案件には、次の節目の印を付けない（次の節目の欄の代わりの「審議の状況」の欄も、止まった記録だけを言う）
   const nextAt = m.next && !st.stopped ? m.next.at : -1;
+  const late = nextPassed(m, today);
   const open = m.open ?? [];
   /** 出来事の日付のボタン（押す前に出る文は出来事の文。AIが書いた動きから作った文なら、これまでの経過の行の札と同じく、前に［AI要約］） */
   const dateButton = (idx: number, name: string, latest: boolean) => {
@@ -110,8 +114,8 @@ export function StageTrack(props: { m: Matter; seen: string; today: string; onEv
             {here && st.latest && dateButton(st.latest.idx, step, true)}
             {here && !reached && !st.latest && <span className="tk-d">いまここ</span>}
             {i === nextAt && m.next && (
-              <span className="tk-x" title={m.next.when}>
-                <Phrases text={nextMark(m.next, x)} />
+              <span className="tk-x" title={late ? `${m.next.when}。${NEXT_PAST}。` : m.next.when}>
+                <Phrases text={nextMark(m.next, x, late)} />
               </span>
             )}
             {qs.length > 0 && (

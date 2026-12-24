@@ -759,7 +759,8 @@ function cleanMatter(v: unknown): Matter | null {
     : undefined;
   let next: MatterNext | undefined;
   if (isObj(v.next) && isStr(v.next.what) && v.next.what.trim() && isStr(v.next.when)) {
-    next = { at: clampStep(v.next.at, n, Math.min(n - 1, cur + 1)), when: v.next.when, s: optStr(v.next.s), what: v.next.what.trim(), note: optStr(v.next.note) };
+    const until = isStr(v.next.until) && YMD.test(v.next.until) ? v.next.until : undefined;
+    next = { at: clampStep(v.next.at, n, Math.min(n - 1, cur + 1)), when: v.next.when, until, s: optStr(v.next.s), what: v.next.what.trim(), note: optStr(v.next.note) };
   }
   const latest = sorted[sorted.length - 1]?.e.date ?? '';
   return {

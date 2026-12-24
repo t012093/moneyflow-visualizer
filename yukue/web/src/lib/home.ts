@@ -15,6 +15,7 @@ import { calendarWhen, dayText, daysBetween, parseYmd } from './dates.ts';
 import { callProgram, keyProgram } from './callProgram.ts';
 import { cutoffOf, isOpenNow } from './find.ts';
 import { isListedGrant, jgrantPhase } from './jgrants.ts';
+import { nextPassed } from './matters.ts';
 import { tidyText } from './text.ts';
 import { aiWritten, callCut, cutText, matterAi, type AiSpot } from './updates.ts';
 import { canonicalKey, jgrantKey, NEAR_DAYS, programKey, updateKey, type WatchIndex } from './watch.ts';
@@ -224,7 +225,8 @@ export function homeAgenda(input: AgendaInput, today: string, opt: AgendaOptions
   // 案件の名前は、同じIDの動きから写す（その動きをAIが書いていれば、札を付ける）
   let upById: Map<string, UpdateItem> | null = null;
   for (const m of input.matters) {
-    if (!m.top || !m.next || coveredMatters.has(m.id)) continue;
+    // 目安の時期（「例年は12月下旬」）を過ぎた節目は、これからの予定ではない（ウォッチでは、過ぎたことと、記録が無いことを言う）
+    if (!m.top || !m.next || nextPassed(m, today) || coveredMatters.has(m.id)) continue;
     const key = `matter:${m.id}`;
     if (!take(key)) continue;
     upById ??= new Map(input.updates.map(u => [u.id, u]));
