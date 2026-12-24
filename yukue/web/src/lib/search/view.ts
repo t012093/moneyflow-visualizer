@@ -289,6 +289,9 @@ export function hitContext(hit: Pick<SearchHit, 'context' | 'call'>, today: stri
   return [hit.context, step].filter(Boolean).join(' ・ ');
 }
 
+/** 題の下に抜き出した文に、AIが書いた文（要約・「何が変わる」など）が入っているか。題にもう札があるときは、くり返さない */
+export const aiExcerpt = (hit: Pick<SearchHit, 'aiText' | 'excerpt'>): boolean => !!hit.aiText && /(?:^| ／ )(?:要約|説明)：/.test(hit.excerpt ?? '');
+
 export interface RowDate {
   /** 日付（lib/dates.ts の dayText：「11月25日（水）」、年がちがえば「2025年11月25日（火）」） */
   day: string;

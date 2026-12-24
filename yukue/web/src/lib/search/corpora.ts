@@ -15,7 +15,7 @@ import { grantDue, programDue, rowAmt } from '../due.ts';
 import { cutNextText, cutoffOf, statusWord } from '../find.ts';
 import { amountParts, choOf } from '../format.ts';
 import { areaLabel, filterJGrants } from '../jgrants.ts';
-import { aiTitle, callKind, isCallStep, isHttps, lastMarked, lastRecorded, matterAiTitle, matterCallUpdate, matterStage, safeLinks, twinSeen, updateStage, type RowStage } from '../updates.ts';
+import { aiTitle, aiWritten, callKind, isCallStep, isHttps, lastMarked, lastRecorded, matterAi, matterAiTitle, matterCallUpdate, matterStage, safeLinks, twinSeen, updateStage, type RowStage } from '../updates.ts';
 import { canonicalKey, programKey } from '../watch.ts';
 import { fmtYen } from '../yen.ts';
 import { makeDoc, rawField, type Corpora } from './engine.ts';
@@ -109,7 +109,7 @@ const UPDATE_FIELDS: readonly FieldSpec[] = [
  * 段階は、説明の文には書かず stage に入れる（行の印。ことばは政策の動きの行と同じ updateStage の word）。
  * 公募・意見募集の段階にあるものは、段階と締切を call に入れる（きょうの状態は、画面が日付で決める）。
  * 公募と同じ公募の、人が確かめた制度（progOf。lib/callProgram.ts の callProgram）も call に入れる（締切より前の手順の期限を言うため）。
- * AIが書いた題・要約には ai の印。ownerOf は、動きが属する案件（段階の印を、案件の段階の線と同じ形にする：lib/updates.ts の updateStage）。
+ * AIが書いた題には ai、要約だけをAIが書いたものには aiText の印。ownerOf は、動きが属する案件（段階の印を、案件の段階の線と同じ形にする：lib/updates.ts の updateStage）。
  * いまの段階の日付が記録に無い動き（stage の undated。一覧では「成立」なのに、成立させた議決の日が記録に無い法案）の日付は、その段階の日ではないので、
  * 記録のいちばん新しい出来事の日を「最後の記録」（dateRole の last）として出す。
  * 段階と締切は、同じ件の知らせと読み合わせたもの（lib/updates.ts の twinSeen。upById は動きの一覧：政策の動きのカードと同じ状態・締切・ことば）。
@@ -145,7 +145,7 @@ export function updatesCorpus(
         external: false,
         ...(stage ? { stage } : {}),
         ...(call ? { call } : {}),
-        ...(aiTitle(u) ? { ai: true } : {})
+        ...(aiTitle(u) ? { ai: true } : aiWritten(u) ? { aiText: true } : {})
       };
       const last = stage?.undated && owner ? lastRecorded(owner.events) : null;
       return withSource(last ? withDate(out, last, 'last') : withDate(out, u.date, 'event'), safeLinks(u.links)[0]);
@@ -233,7 +233,7 @@ export function mattersCorpus(
         badge: { text: t.n },
         ...matterHref(m),
         ...(u?.stage ? { call: { stage: u.stage, ...(u.deadline ? { deadline: u.deadline } : {}), ...(prog ? { prog } : {}) } } : {}),
-        ...(matterAiTitle(m, upById) ? { ai: true } : {})
+        ...(matterAiTitle(m, upById) ? { ai: true } : matterAi(m, upById) ? { aiText: true } : {})
       };
       if (stage) out.stage = stage;
       const day = matterDate(m, stage);

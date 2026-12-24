@@ -6,7 +6,7 @@
  */
 import type { ReactNode } from 'react';
 import type { MarkQuery } from '../../lib/search/engine.ts';
-import { hitCall, hitContext, markedParts, rowAmount, rowDate, rowDue, yenLine } from '../../lib/search/view.ts';
+import { aiExcerpt, hitCall, hitContext, markedParts, rowAmount, rowDate, rowDue, yenLine } from '../../lib/search/view.ts';
 import type { DueView } from '../../lib/due.ts';
 import type { SearchHit } from '../../lib/search/types.ts';
 import { NewTab } from '../Bits.tsx';
@@ -31,15 +31,14 @@ export function HitRow({ hit, query, today, maxYen }: { hit: SearchHit; query: M
       line={yen ? yenLine(hit.yen, maxYen) : hit.kind === 'programs' ? due?.line : undefined}
       when={money ? undefined : <HitWhen hit={hit} due={due} today={today} />}
       name={
-        <>
-          <a className="k-go" href={hit.href} {...ext}>
-            <span className="sx-t">
-              <Marked text={hit.title} query={query} title tail={hit.external && <Ext />} />
-            </span>
-            {hit.external && <NewTab />}
-          </a>
+        // 札はリンクの中に：リンクの名前を聞くだけでも、AIが書いた題だと分かる
+        <a className="k-go" href={hit.href} {...ext}>
+          <span className="sx-t">
+            <Marked text={hit.title} query={query} title tail={hit.external && <Ext />} />
+          </span>
+          {hit.external && <NewTab />}
           {hit.ai && <AiTag />}
-        </>
+        </a>
       }
       amount={
         yen ? (
@@ -146,6 +145,7 @@ function HitText({ hit, due, query, today }: { hit: SearchHit; due: DueView | nu
       {hit.excerpt && (
         <p className="sx-x">
           <Marked text={hit.excerpt} query={query} />
+          {aiExcerpt(hit) && <AiTag link />}
         </p>
       )}
     </>
