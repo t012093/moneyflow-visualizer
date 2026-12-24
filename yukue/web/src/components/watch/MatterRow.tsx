@@ -113,7 +113,7 @@ export function MatterRow({ v, seen, focusLater, undo, preview }: Props) {
           <>
             <button className="btn btn-ghost" type="button" aria-expanded={open} aria-controls={logId} onClick={() => setOpen(!open)}>
               {open ? 'とじる' : '内容と経過を見る'}
-              <span className="sr">：{m.title}</span>
+              <span className="sr">：{ai ? quoted : m.title}</span>
             </button>
             <DropButton undo={undo} kind="matter" id={v.w.id} what={`${quoted}のウォッチをやめる`} />
           </>

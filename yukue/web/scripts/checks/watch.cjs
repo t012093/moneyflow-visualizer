@@ -1703,18 +1703,21 @@ async function calls(R) {
     // ウォッチの案件：題の札と、公募・意見募集の、きょうの状態
     await go('watch');
     const wm = async id => ({
-      title: await inner(`article[id="wm-${id}"] .wm-title`),
-      ai: await page.locator(`article[id="wm-${id}"] .wm-title .up-ai`).count(),
-      call: (await page.locator(`article[id="wm-${id}"] .wm-call`).count()) ? await inner(`article[id="wm-${id}"] .wm-call`) : ''
+      title: await inner(`li[id="wm-${id}"] h3`),
+      ai: await page.locator(`li[id="wm-${id}"] h3 .up-ai`).count(),
+      call: await inner(`li[id="wm-${id}"] .k-when`)
     });
     const wAi = await wm('syn:ai-call');
     const wClosed = await wm('syn:closed-call');
-    check(where, 'ウォッチ：AIが書いた動きの案件の題に「AI要約」、意見募集中と締切', wAi.ai === 1 && wAi.call.includes('意見募集中') && wAi.call.includes(`締切 ${dl(dayAt(3))}・あと3日`), wAi);
+    check(where, 'ウォッチ：AIが書いた動きの案件の題に「AI要約」、意見募集中と締切', wAi.ai === 1 && wAi.call.includes('意見募集中') && wAi.call.replace(/\s/g, '').includes(`${dl(dayAt(3))}まであと3日`), wAi);
     // 押せる行の外の札は、それ自体が「このサイトについて」の札の説明へのリンク（題のすぐあと。読み上げの名前は、何の札かと、説明を開くこと）。
     // キーボードで札まで進んで Enter を押すと、その節が開く
-    const wLink = await page.locator('article[id="wm-syn:ai-call"] .wm-title').evaluate(h => {
-      const a = h.lastElementChild;
-      return { tag: a && a.tagName, href: a && a.getAttribute('href'), name: a && a.getAttribute('aria-label'), before: a && a.previousSibling ? a.previousSibling.textContent : '' };
+    const wLink = await page.locator('li[id="wm-syn:ai-call"] h3').evaluate(h => {
+      const a = h.querySelector('.up-ai');
+      const g = document.createRange();
+      g.setStart(h, 0);
+      if (a) g.setEndBefore(a);
+      return { tag: a && a.tagName, href: a && a.getAttribute('href'), name: a && a.getAttribute('aria-label'), before: a ? g.toString() : '' };
     });
     check(
       where,
@@ -1725,7 +1728,7 @@ async function calls(R) {
     const loneW = await loneMarks();
     check(where, '札：リンクやボタンの外にある札は、どれも札の説明（#about/about-rules）へのリンク（ウォッチの画面）', loneW.length === 0, loneW);
     // 札がリンクでなければ押さない（そのときは、下の確かめが失敗する）
-    const markLink = page.locator('article[id="wm-syn:ai-call"] .wm-title a.up-ai');
+    const markLink = page.locator('li[id="wm-syn:ai-call"] h3 a.up-ai');
     if (await markLink.count()) {
       await markLink.focus();
       await page.keyboard.press('Enter');
@@ -1734,14 +1737,14 @@ async function calls(R) {
     const helpAt = await page.evaluate(() => ({ hash: location.hash, text: (document.getElementById('about-rules') || {}).innerText || '' }));
     check(where, 'ウォッチ：札のリンクをキーボードで押すと、「このサイトについて」の札の説明の節が開く', helpAt.hash === '#about/about-rules' && helpAt.text.includes('の札が付いた文'), { hash: helpAt.hash, text: helpAt.text.slice(0, 120) });
     await go('watch');
-    check(where, 'ウォッチ：締切を過ぎた公募の案件は「公募は終了」とその日', wClosed.ai === 0 && wClosed.call.includes('公募は終了') && wClosed.call.includes(`${dl(dayAt(-3))}で締め切られました`) && !NOW_WORDS.test(wClosed.call), wClosed);
+    check(where, 'ウォッチ：締切を過ぎた公募の案件は「公募は終了」とその日', wClosed.ai === 0 && wClosed.call.includes('公募は終了') && wClosed.call.replace(/\s/g, '').includes(`${dl(dayAt(-3))}に終了`) && !NOW_WORDS.test(wClosed.call), wClosed);
     // 開いた中身の「内容」にも札。段階の線は、状態を言わない名前
-    await page.locator(`article[id="wm-syn:ai-call"] .wm-open`).click();
-    check(where, 'ウォッチ：AIが書いた「内容」に「AI要約」', (await page.locator('article[id="wm-syn:ai-call"] .wm-body .d-sub .up-ai').count()) === 1, undefined);
-    const track = await page.locator('article[id="wm-syn:closed-call"] .tk-l').allInnerTexts();
+    await page.locator(`li[id="wm-syn:ai-call"] .k-act button[aria-expanded]`).click();
+    check(where, 'ウォッチ：AIが書いた「内容」に「AI要約」', (await page.locator('[id="wlog-syn:ai-call"] .k-dl dt:has-text("内容") .up-ai').count()) === 1, undefined);
+    const track = await page.locator('li[id="wm-syn:closed-call"] .tk-l').allInnerTexts();
     check(where, 'ウォッチ：段階の線は、状態を言わない名前（「公募中」→「公募」）', JSON.stringify(track) === JSON.stringify(['公募', '採択']), track);
     // 段階の線の日付のボタンの、押す前に出る文（title）は出来事の文。AIが書いた動きから作った文なら、前に［AI要約］（人が書いた文には付けない）
-    const tkTitles = id => page.locator(`article[id="wm-${id}"] .tk-b`).evaluateAll(bs => bs.map(b => b.getAttribute('title')));
+    const tkTitles = id => page.locator(`li[id="wm-${id}"] .tk-b`).evaluateAll(bs => bs.map(b => b.getAttribute('title')));
     const tkAi = await tkTitles('syn:ai-call');
     const tkHuman = await tkTitles('syn:closed-call');
     check(
@@ -1752,14 +1755,22 @@ async function calls(R) {
     );
     // ウォッチの案件の「その後は？」：AIが書いた題は、聞いた文に引かず、その案件を指してウォッチの画面を開き（#watch/案件）「この件」で聞く。
     // 答えはその案件のことで、画面の1行に、その題と札。人が書いた題なら、これまでどおり題で聞く
-    const mAsk = await pressAsk('article[id="wm-syn:ai-call"] button:has-text("その後は")');
+    // ボタンは、行を開いた中にある
+    const openRow = async id => {
+      await setDock(false);
+      const b = page.locator(`li[id="wm-${id}"] .k-act button[aria-expanded="false"]`);
+      if (await b.count()) await b.click();
+    };
+    await openRow('syn:ai-call');
+    const mAsk = await pressAsk('li[id="wm-syn:ai-call"] button:has-text("その後は")');
     check(
       where,
       'ウォッチの案件の「その後は？」：AIが書いた題を聞いた文に引かず「この件」で聞く。答えはその案件のこと、画面の1行に題と札',
       mAsk.q === 'この件は、その後どうなった？' && mAsk.hash === '#watch/syn:ai-call' && mAsk.a.includes(`［AI要約］「${AI_T}」の意見募集は${dl(dayAt(3))}まで（あと3日）です。`) && mAsk.tags === 1 && mAsk.before.endsWith(` › ${AI_T}`),
       mAsk
     );
-    const mHuman = await pressAsk('article[id="wm-syn:closed-call"] button:has-text("その後は")');
+    await openRow('syn:closed-call');
+    const mHuman = await pressAsk('li[id="wm-syn:closed-call"] button:has-text("その後は")');
     check(where, 'ウォッチの案件の「その後は？」：人が書いた題は、題で聞く', mHuman.q === `「${CLOSED_T}」は、その後どうなった？` && mHuman.a.includes(CLOSED_T), mHuman);
     // 押したあと「戻る」で、押す前の場所に戻る（AIが書いた題も、人が書いた題と同じ。押したときに、いまの履歴を書きかえない）。
     // まだウォッチしていない案件の中身を上に出していたとき（#watch/案件）は、その中身も戻る
@@ -1767,12 +1778,13 @@ async function calls(R) {
       for (const [id, kind] of [['syn:ai-call', 'AIが書いた題'], ['syn:closed-call', '人が書いた題']]) {
         await setDock(false);
         await go(from);
-        await page.waitForSelector(`article[id="wm-${id}"]`);
-        const pressed = await pressAsk(`article[id="wm-${id}"] button:has-text("その後は")`);
+        await page.waitForSelector(`li[id="wm-${id}"]`);
+        await openRow(id);
+        const pressed = await pressAsk(`li[id="wm-${id}"] button:has-text("その後は")`);
         await page.goBack();
         const want = '#' + decodeURIComponent(from);
         await page.waitForFunction(h => decodeURIComponent(location.hash) === h, want, { timeout: 5000 }).catch(() => undefined);
-        const preview = from.includes('/') ? 'article[id="wa-syn:closed-comment"]' : null;
+        const preview = from.includes('/') ? 'li[id="wa-syn:closed-comment"]' : null;
         if (preview) await page.waitForSelector(preview, { timeout: 5000 }).catch(() => undefined);
         const back = { pressed: pressed.hash, back: await page.evaluate(() => decodeURIComponent(location.hash)), preview: preview ? await page.locator(preview).count() : null };
         check(
@@ -1785,68 +1797,76 @@ async function calls(R) {
     }
     await setDock(false);
     await go('watch');
-    // 締切の札：題がAIの題なら、その題のすぐあとに札
+    // 締切の行：題がAIの題なら、その題のすぐあとに札
     const tileRows = () =>
       page.locator('#w-dl .wd').evaluateAll(ds =>
         ds.map(d => {
-          const t = d.querySelector('.w-row-t');
+          const t = d.querySelector('h3');
           const tag = t.querySelector('.up-ai');
           const g = document.createRange();
           g.setStart(t, 0);
           if (tag) g.setEndBefore(tag);
-          return { t: t.textContent, ai: !!tag, before: tag ? g.toString() : null, x: d.querySelector('button.w-x').getAttribute('aria-label') };
+          return { t: t.textContent, ai: !!tag, before: tag ? g.toString() : null, x: d.querySelector('[data-drop]').textContent.replace(/^外す：/, '') };
         })
       );
     const tiles = await tileRows();
     const tAi = tiles.find(d => d.t.startsWith(AI_T));
-    check(where, 'ウォッチ：締切の札の、AIが書いた題に「AI要約」（題のすぐあと）', !!tAi && tAi.ai && tAi.before.endsWith(AI_T) && tiles.filter(d => d.ai).length === 1, tiles);
-    // 「やめる」ボタンの読み上げの名前も題を引くので、AIが書いた題なら［AI要約］を前に（札の無い題の札には付けない）
+    check(where, 'ウォッチ：締切の行の、AIが書いた題に「AI要約」（題のすぐあと）', !!tAi && tAi.ai && tAi.before.endsWith(AI_T) && tiles.filter(d => d.ai).length === 1, tiles);
+    // 「外す」ボタンの読み上げの名前も題を引くので、AIが書いた題なら［AI要約］を前に（印の無い題の行には付けない）
     check(
       where,
-      'ウォッチ：締切の札の「やめる」の読み上げの名前は、AIが書いた題なら［AI要約］から（人が書いた題には付けない）',
+      'ウォッチ：締切の行の「外す」の読み上げの名前は、AIが書いた題なら［AI要約］から（人が書いた題には付けない）',
       !!tAi && tAi.x === `［AI要約］「${AI_T}」の締切のウォッチをやめる` && tiles.every(d => d.x.startsWith('［AI要約］') === d.ai),
       tiles.map(d => d.x)
     );
+    /** 待ち受けに合ったものの一覧は、押すと開く。まだ開いていないものを、どれも開く */
+    const openHits = async () => {
+      await page.waitForSelector('#w-stand .ws .k-act button[aria-expanded="false"]', { timeout: 8000 }).catch(() => undefined);
+      for (const b of await page.locator('#w-stand .ws .k-act button[aria-expanded="false"]').all()) await b.click();
+    };
     // 待ち受けに合った行：AIが書いた題なら札
     await page.fill('#standInput', 'AI題テスト');
     await page.press('#standInput', 'Enter');
     await page.click('#v-watch .w-draft button:has-text("保存する")');
-    await page.waitForSelector('#w-stand .whit', { timeout: 8000 }).catch(() => undefined);
-    const hitRows = await page.locator('#w-stand .whit').evaluateAll(hs =>
+    await openHits();
+    const hitRows = await page.locator('#w-stand .w-hit').evaluateAll(hs =>
       hs.map(h => {
         // 題のボタンの文（札はボタンの中にあるので、札の文字は除く）
-        const b = h.querySelector('.w-row-t button').cloneNode(true);
+        const b = h.querySelector('h4 button').cloneNode(true);
         for (const t of b.querySelectorAll('.up-ai')) t.remove();
-        return { t: b.textContent, ai: !!h.querySelector('.w-row-t .up-ai') };
+        return { t: b.textContent, ai: !!h.querySelector('h4 .up-ai') };
       })
     );
     check(where, 'ウォッチ：待ち受けに合った行の、AIが書いた題に「AI要約」', hitRows.some(h => h.t === AI_T && h.ai) && hitRows.every(h => h.ai === (h.t === AI_T)), hitRows);
-    // 締切の札と待ち受けに合った行の、題のボタン（.w-lk）：AIが書いた題なら、札はボタンの中で、Chromium の読み上げの名前にも「AI要約」が入る。
+    // 締切の行と待ち受けに合った行の、題のボタン（.k-go）：AIが書いた題なら、札はボタンの中で、Chromium の読み上げの名前にも「AI要約」が入る。
     // 人が書いた題のボタンの名前には入らない（人が書いた題の行も並べるため、「テスト」の待ち受けを足して見る。見たら外す）
-    const lkOk = rows => rows.every(r => r.tag === (r.t === AI_T) && r.name.startsWith(r.t) && r.name.includes('AI要約') === (r.t === AI_T));
-    const dlLk = await lkRows('#w-dl .wd button.w-lk');
-    check(where, 'ウォッチ：締切の札の題のボタンは、AIが書いた題なら札がボタンの中で、読み上げの名前（Chromium）にも「AI要約」', dlLk.some(r => r.t === AI_T) && lkOk(dlLk), dlLk);
+    // 題は句の切れ目ごとに分けて描くので、Chromium の名前には句のあいだに空白が入る（空白を除いてくらべる）
+    const lkOk = rows => rows.every(r => r.tag === (r.t === AI_T) && r.name.replace(/\s+/g, '').startsWith(r.t.replace(/\s+/g, '')) && r.name.includes('AI要約') === (r.t === AI_T));
+    const dlLk = await lkRows('#w-dl .wd h3 button');
+    check(where, 'ウォッチ：締切の行の題のボタンは、AIが書いた題なら札がボタンの中で、読み上げの名前（Chromium）にも「AI要約」', dlLk.some(r => r.t === AI_T) && lkOk(dlLk), dlLk);
     const humanTitles = syn.slice(1).map(u => u.title);
     await page.fill('#standInput', 'テスト');
     await page.press('#standInput', 'Enter');
     await page.click('#v-watch .w-draft button:has-text("保存する")');
+    await openHits();
     await page
-      .waitForFunction(ts => [...document.querySelectorAll('#w-stand .whit button.w-lk')].some(b => ts.includes(b.textContent)), humanTitles, { timeout: 8000 })
+      .waitForFunction(ts => [...document.querySelectorAll('#w-stand .w-hit h4 button')].some(b => ts.includes(b.textContent)), humanTitles, { timeout: 8000 })
       .catch(() => undefined);
-    const hitLk = await lkRows('#w-stand .whit button.w-lk');
+    const hitLk = await lkRows('#w-stand .w-hit h4 button');
     check(
       where,
       'ウォッチ：待ち受けに合った行の題のボタンは、AIが書いた題なら札がボタンの中で、読み上げの名前（Chromium）にも「AI要約」。人が書いた題の名前には入らない',
       hitLk.some(r => r.t === AI_T) && hitLk.some(r => humanTitles.includes(r.t)) && lkOk(hitLk),
       hitLk
     );
-    await page.click('#w-stand button[aria-label="待ち受け「テスト」をやめる"]');
-    await page.waitForSelector('#w-stand button[aria-label="待ち受け「テスト」をやめる"]', { state: 'detached' });
+    const testDrop = '#w-stand [data-drop]:has-text("待ち受け「テスト」をやめる")';
+    await page.click(testDrop);
+    await page.waitForSelector(testDrop, { state: 'detached' });
 
     // 段階の線の、まだ決まっていないことの札：AIが整理した点（by: 'ai'）は、札のすぐあとに「AIが整理」の札。押す前に出る文（title）と
     // 読み上げの名前（aria-label。Chromium の名前でも見る）の終わりに「（AIが整理）」。人が整理した点には、どれも付けない
     await setDock(false);
-    const chipSel = `article[id="wa-${OPEN_M}"] .tk-q .qchip`;
+    const chipSel = `li[id="wa-${OPEN_M}"] .tk-q .qchip`;
     await visit('watch/' + encodeURIComponent(OPEN_M), chipSel);
     const chipNames = await axNames(chipSel);
     const chips = (
@@ -1876,7 +1896,7 @@ async function calls(R) {
     );
     // 札と「AIが整理」の札は、ひとまとまり：AIが整理した点の札から「AIが整理」の札までの間は、「AIが整理」の札から次の札までの間より狭い
     // （広い画面の、札が横に並ぶ形でも、狭い画面の、札を縦に積む形でも）。間は、2つの四角のいちばん近いところの距離
-    const tagGaps = await page.locator(`article[id="wa-${OPEN_M}"] .tk-q .tk-qa`).evaluateAll(qs =>
+    const tagGaps = await page.locator(`li[id="wa-${OPEN_M}"] .tk-q .tk-qa`).evaluateAll(qs =>
       qs.map(qa => {
         const gap = (a, b) => Math.hypot(Math.max(0, b.left - a.right, a.left - b.right), Math.max(0, b.top - a.bottom, a.top - b.bottom));
         const chip = qa.querySelector('.qchip');
@@ -1895,7 +1915,7 @@ async function calls(R) {
     );
     // 札を押すと開く、まだ決まっていないことの一覧（OpenPoints）：AIが整理した点の札は、段階の線と同じ共通の札（.up-ai。ことばも、押す前に出る文も同じ）。
     // 人が整理した点には付けない
-    const chipTag = await page.locator(`article[id="wa-${OPEN_M}"] .tk-q .up-ai`).evaluateAll(ts => ts.map(t => ({ cls: t.className, text: t.textContent, title: t.getAttribute('title') })));
+    const chipTag = await page.locator(`li[id="wa-${OPEN_M}"] .tk-q .up-ai`).evaluateAll(ts => ts.map(t => ({ cls: t.className, text: t.textContent, title: t.getAttribute('title') })));
     await page.locator(chipSel).first().click();
     await page.waitForSelector(`[id="wo-${OPEN_M}"] .wo li`, { timeout: 8000 }).catch(() => undefined);
     const listTags = await page.locator(`[id="wo-${OPEN_M}"] .wo li`).evaluateAll(ls =>
@@ -1920,11 +1940,11 @@ async function calls(R) {
 
     // 読み上げの名前（Chromium）の見回り：一覧、ウォッチ中の案件、上に出した案件
     await tour('watch', '#w-dl .wd');
-    await tour('watch/' + encodeURIComponent('syn:ai-call'), 'article[id="wm-syn:ai-call"]');
+    await tour('watch/' + encodeURIComponent('syn:ai-call'), 'li[id="wm-syn:ai-call"]');
     await tour('watch/' + encodeURIComponent(OPEN_M), chipSel);
 
     await seenBack();
-    const digest = await tagRows('#w-digest .row');
+    const digest = await tagRows('#w-moved .w-mv');
     check(
       where,
       'ウォッチ：前回からの変化の、AIの題が入る行に「AI要約」（人の題の行には付けない）',
@@ -1941,8 +1961,8 @@ async function calls(R) {
 
     await vanish();
     const gm = '[id="wm-syn:ai-call"]';
-    const goneCard = (await page.locator(`${gm} .d-empty`).count())
-      ? { title: await inner(`${gm} .wm-title`), tags: await page.locator(`${gm} .wm-title .up-ai`).count(), note: await inner(`${gm} .d-empty`) }
+    const goneCard = (await page.locator(`${gm} .k-sub`).count())
+      ? { title: await inner(`${gm} h3`), tags: await page.locator(`${gm} h3 .up-ai`).count(), note: await inner(`${gm} .k-sub`) }
       : null;
     check(
       where,
@@ -1952,9 +1972,9 @@ async function calls(R) {
     );
     const goneTiles = await tileRows();
     const gtAi = goneTiles.find(d => d.t.startsWith(AI_T));
-    check(where, 'ウォッチ（データから消えた）：控えの題で出る締切の札にも「AI要約」（題のすぐあと）', !!gtAi && gtAi.ai && gtAi.before.endsWith(AI_T) && goneTiles.filter(d => d.ai).length === 1, goneTiles);
+    check(where, 'ウォッチ（データから消えた）：控えの題で出る締切の行にも「AI要約」（題のすぐあと）', !!gtAi && gtAi.ai && gtAi.before.endsWith(AI_T) && goneTiles.filter(d => d.ai).length === 1, goneTiles);
     await failMatters();
-    const waits = await page.locator('#v-watch .wm-wait').evaluateAll(ws => ws.map(w => ({ id: w.id, t: w.querySelector('.wm-title').textContent, tags: w.querySelectorAll('.wm-title .up-ai').length, note: w.querySelector('.file-note[data-lf="line"]').textContent })));
+    const waits = await page.locator('#v-watch .wm[aria-busy]').evaluateAll(ws => ws.map(w => ({ id: w.id, t: w.querySelector('h3').textContent, tags: w.querySelectorAll('h3 .up-ai').length, note: w.querySelector('.file-note[data-lf="line"]').textContent })));
     const wf = waits.find(w => w.id === 'wm-syn:ai-call') || null;
     check(
       where,
@@ -1966,24 +1986,25 @@ async function calls(R) {
   }
 }
 
-/** 公募の動きと、同じ公募の制度の、締切より前に済ませる手順の期限（checks/shared/cutoffs.cjs）：ウォッチの案件のカードと、そこから制度へ */
+/** 公募の動きと、同じ公募の制度の、締切より前に済ませる手順の期限（checks/shared/cutoffs.cjs）：ウォッチの案件の行と、そこから制度へ */
 async function cutoffs(R) {
   const { p, runs } = cutoffCase(R);
   for (const run of runs) {
     const { where, page, next, passed, md, flat, nextChip, wide, pastWhole, watchIt, done } = await openCutoff(R, run);
     const wcard = await watchIt();
-    const wChips = await page.locator(`${wcard} .wm-call .up-st`).allTextContents();
+    // 行のいちばん左：大きなことばと、その下の「依頼済みの人だけ」
+    const wChips = (await page.locator(`${wcard} .k-when .k-days, ${wcard} .k-when .k-date`).allTextContents()).filter(t => /^(公募|意見募集|依頼)/.test(t));
     const wCut = (await page.locator(`${wcard} .up-cut`).count()) ? flat(await page.locator(`${wcard} .up-cut`).textContent()) : '';
     const wHref = (await page.locator(`${wcard} .up-cut a`).count()) ? await page.locator(`${wcard} .up-cut a`).getAttribute('href') : null;
     check(
       where,
-      passed ? 'ウォッチの案件（同じ動き）：印は「公募中」のまま、となりに「依頼済みの人だけ」' : 'ウォッチの案件（同じ動き）：期限まえは、印は「公募中」だけ',
+      passed ? 'ウォッチの案件（同じ動き）：左のことばは「公募中」のまま、その下に「依頼済みの人だけ」' : 'ウォッチの案件（同じ動き）：期限まえは、左のことばは「公募中」だけ',
       JSON.stringify(wChips) === JSON.stringify(passed ? ['公募中', '依頼済みの人だけ'] : ['公募中']),
       wChips
     );
     check(
       where,
-      passed ? 'ウォッチの案件（同じ動き）：題の下に、期限を過ぎたことと、すでに依頼した人だけが申請できること' : `ウォッチの案件（同じ動き）：題の下に、期限の札（${next && next.left === 0 ? 'きょうまで' : `あと${next ? next.left : '-'}日`}）`,
+      passed ? 'ウォッチの案件（同じ動き）：題の下に、期限を過ぎたことと、すでに依頼した人だけが申請できること' : `ウォッチの案件（同じ動き）：題の下に、期限の1文（${next && next.left === 0 ? 'きょうが最後の日' : `あと${next ? next.left : '-'}日`}）`,
       passed
         ? wCut.includes(flat(`${passed.what}は${md(passed.date)}で締め切られました。すでに依頼した人だけが申請できます。`))
         : !!next && wCut.includes(flat(nextChip(next))),
@@ -1998,23 +2019,23 @@ async function cutoffs(R) {
     if (wHref) await page.click(`${wcard} .up-cut a`);
     await page.waitForSelector(`[id="prog-${p.id}"]`, { timeout: 8000 }).catch(() => undefined);
     const wHash = await page.evaluate(() => decodeURIComponent(location.hash));
-    check(where, `ウォッチの案件の期限の1行から1回押すと、制度のカード（#find/${p.id}）`, decodeURIComponent(wHref || '') === `#find/${p.id}` && wHash === `#find/${p.id}`, { wHref, wHash });
+    check(where, `ウォッチの案件の期限の1行から1回押すと、制度をさがすの行（#find/${p.id}）`, decodeURIComponent(wHref || '') === `#find/${p.id}` && wHash === `#find/${p.id}`, { wHref, wHash });
     await done();
   }
 }
 
-// ウォッチに足す候補の札（この動きから作った案件。公募の状態に手順の期限を言い足した札 .w-addc-cut）：目の印は題の横にあり
-// （題の上の行に1つだけ残らない。となりの札と同じ形）、状態の行の日付と短いかっこ書きは折れず、横にはみ出さない。
+// ウォッチに足す候補の行（この動きから作った案件。公募の状態に、手順の期限を言い足したもの）：「＋ ウォッチする」の印とことばは1行で、題と重ならず
+// （印だけが上の行に残らない）、状態の行の日付と短いかっこ書きは折れず、横にはみ出さない。
 // 実データの案件のファイルに、この動きを段階に持つ案件を1つ足し（はじめの一歩の候補の先頭）、何もウォッチしていない画面で見る。
-// となりに、AIが書いた題の意見募集の案件も1つ足す（手順の期限は無く、状態「意見募集中（…まで）」は折らない）：
-// 状態が題を押しつぶさず（入らなければ状態を題の下の行に送り）、題が1文字ずつの縦の列にならず、札「AI要約」も1行のまま
+// となりに、AIが書いた題の意見募集の案件も1つ足す（手順の期限は無く、締切の日付は折らない）：
+// 状態が題を押しつぶさず、題が1文字ずつの縦の列にならず、札「AI要約」も1行のまま
 async function cutoffChips(R) {
   const { browser } = R;
   const { u, runs, callServe, callItems } = cutoffCase(R);
   for (const run of runs) {
     const { day, size, scheme } = run;
     const { where, next, passed } = cutoffOn(R, run);
-    console.log(`\n== ${where}（ウォッチに足す候補の札） ==`);
+    console.log(`\n== ${where}（ウォッチに足す候補の行） ==`);
     const cctx = await browser.newContext({ viewport: { width: size.width, height: size.height }, colorScheme: scheme, locale: 'ja-JP' });
     const CM = 'syn:cut-matter';
     const AM = 'syn:ai-addc';
@@ -2050,19 +2071,23 @@ async function cutoffChips(R) {
     cpage.on('pageerror', e => cerrors.push('pageerror: ' + String(e)));
     await cpage.clock.setFixedTime(new Date(`${day}T03:00:00Z`));
     await cpage.goto(BASE + '#watch');
-    const chipSel = `#v-watch .w-start button[id="wa-${CM}"]`;
+    const chipSel = `#v-watch #w-start li:has(button[id="wa-${CM}"])`;
     await cpage.waitForSelector(chipSel, { timeout: 8000 }).catch(() => undefined);
     if (size.width < STEP.dock && (await cpage.locator('#shell.dock-open').count())) {
       await cpage.click('.dock .icon-btn');
       await cpage.waitForSelector('#shell:not(.dock-open)');
     }
-    /** 札の形：目の印が題の横か、題の幅（1行にしたときの幅と、札の中の幅の半分の、小さいほう以上か）、札「AI要約」が1行か、はみ出さないか */
+    /** 行の形：「＋ ウォッチする」が1行で題と重ならないか、題の幅（1行にしたときの幅と、行の中の幅の半分の、小さいほう以上か）、札「AI要約」が1行か、はみ出さないか */
     const chipOf = sel =>
       cpage
         .locator(sel)
         .evaluate(c => {
-          const ic = c.querySelector('svg.ic').getBoundingClientRect();
-          const tEl = c.querySelector('.w-addc-h > span:not(.sr)') || c.querySelector('span:not(.sr)');
+          const tog = c.querySelector('.tog');
+          const ic = tog.querySelector('svg.ic').getBoundingClientRect();
+          const word = document.createRange();
+          word.selectNodeContents(tog.lastChild);
+          const wr = [...word.getClientRects()];
+          const tEl = c.querySelector('h3 button');
           const t = tEl.getBoundingClientRect();
           const one = tEl.cloneNode(true);
           one.style.cssText = 'position:absolute;visibility:hidden;white-space:nowrap';
@@ -2073,10 +2098,11 @@ async function cutoffChips(R) {
           const room = c.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
           const tag = c.querySelector('.up-ai');
           const cr = c.getBoundingClientRect();
-          const nws = [...c.querySelectorAll('small .up-nw')];
+          const nws = [...c.querySelectorAll('.k-sub .up-nw')];
+          const b = tog.getBoundingClientRect();
           return {
             cls: c.className,
-            beside: ic.right <= t.left + 1 && ic.bottom > t.top && ic.top < t.bottom,
+            beside: wr.length === 1 && ic.right <= wr[0].left + 1 && ic.bottom > wr[0].top && ic.top < wr[0].bottom && (b.left >= t.right - 1 || b.top >= t.bottom - 1 || b.bottom <= t.top + 1),
             icon: [Math.round(ic.top), Math.round(ic.bottom)],
             title: [Math.round(t.top), Math.round(t.bottom)],
             titleW: [Math.round(t.width), Math.round(full), Math.round(room)],
@@ -2084,41 +2110,41 @@ async function cutoffChips(R) {
             // 札は1行で、幅も縮んでいない（文字が切れたり、はみ出したりしない）
             tagOne: !tag || (tag.getBoundingClientRect().height < parseFloat(getComputedStyle(tag).fontSize) * 2.2 && tag.scrollWidth <= tag.clientWidth + 1),
             inside: cr.left >= 0 && cr.right <= document.documentElement.clientWidth,
-            small: (c.querySelector('small') || { textContent: '' }).textContent,
-            // 状態の札（段階の印 .sg の中の .up-st：「意見募集中」「公募中」「依頼済みの人だけ」）
-            chips: [...c.querySelectorAll('.sg .up-st')].map(x => x.textContent.trim()),
+            small: (c.querySelector('.k-sub') || { textContent: '' }).textContent,
+            // 左の状態のことば（「意見募集中」「公募中・依頼済みの人だけ」）
+            chips: ((c.querySelector('.k-when') || {}).textContent || '').trim().split('・'),
             broken: nws.filter(s => s.getClientRects().length !== 1).map(s => s.textContent)
           };
         })
         .catch(e => ({ error: String(e) }));
     const chip = await chipOf(chipSel);
-    const aiChip = await chipOf(`#v-watch .w-start button[id="wa-${AM}"]`);
+    const aiChip = await chipOf(`#v-watch #w-start li:has(button[id="wa-${AM}"])`);
     const cw = await cpage.evaluate(() => ({ doc: document.documentElement.scrollWidth, win: document.documentElement.clientWidth }));
     check(
       where,
-      'ウォッチに足す候補の札（手順の期限を言い足した札）：目の印は題の横、状態の行の日付と短いかっこ書きは折れず、横にはみ出さない',
-      // 期限を過ぎたら、状態の札の横に「依頼済みの人だけ」の札（components/UpdateBits.tsx の CallChip）。まだなら、日付の1行に、その期限
-      !!chip.cls && chip.cls.split(/\s+/).includes('w-addc-cut') && chip.beside && chip.roomy && chip.inside && chip.broken.length === 0 && (passed ? (chip.chips || []).includes('依頼済みの人だけ') : chip.small.includes(next.what)) && cw.doc <= cw.win,
+      'ウォッチに足す候補の行（手順の期限を言い足したもの）：「＋ ウォッチする」は1行で題と重ならず、状態の行の日付と短いかっこ書きは折れず、横にはみ出さない',
+      // 期限を過ぎたら、状態のことばに「依頼済みの人だけ」。まだなら、日付の1行に、その期限
+      !!chip.cls && chip.chips[0] === '公募中' && chip.beside && chip.roomy && chip.inside && chip.broken.length === 0 && (passed ? (chip.chips || []).includes('依頼済みの人だけ') : chip.small.includes(next.what)) && cw.doc <= cw.win,
       { chip, cw }
     );
     check(
       where,
-      'ウォッチに足す候補の札（AIが書いた題・長い状態）：目の印は題の横、題は状態に押しつぶされず（入らなければ状態は題の下の行）、札「AI要約」は1行、横にはみ出さない',
-      // 状態は札（「意見募集中」）で、日付は札の横の1行（「締切 …」）
+      'ウォッチに足す候補の行（AIが書いた題・長い状態）：「＋ ウォッチする」は1行で題と重ならず、題は状態に押しつぶされず、札「AI要約」は1行、横にはみ出さない',
+      // 状態はことば（「意見募集中」）で、日付は題の下の1行（「締切 …」）
       !!aiChip.cls && aiChip.beside && aiChip.roomy && aiChip.tagOne && aiChip.inside && aiChip.broken.length === 0 && (aiChip.chips || [])[0] === '意見募集中' && aiChip.small.startsWith('締切 '),
       aiChip
     );
     if (SHOTS && size.width <= 390) {
       fs.mkdirSync(SHOTS, { recursive: true });
       await cpage.locator(chipSel).screenshot({ path: path.join(SHOTS, `addchip-${day}-${size.name}-${scheme}.png`) });
-      await cpage.locator(`#v-watch .w-start button[id="wa-${AM}"]`).screenshot({ path: path.join(SHOTS, `addchip-ai-${day}-${size.name}-${scheme}.png`) });
+      await cpage.locator(`#v-watch #w-start li:has(button[id="wa-${AM}"])`).screenshot({ path: path.join(SHOTS, `addchip-ai-${day}-${size.name}-${scheme}.png`) });
     }
-    check(where, 'ウォッチに足す候補の札：コンソールにエラーや警告がない', cerrors.length === 0, cerrors.slice(0, 5));
+    check(where, 'ウォッチに足す候補の行：コンソールにエラーや警告がない', cerrors.length === 0, cerrors.slice(0, 5));
     await cctx.close();
   }
 }
 
-// ウォッチの待ち受けの欄に打っているときに0時をまたぎ、上の「前回からの変化」に行がふえる（締切まで15日の3件が、14日以内に入る）。
+// ウォッチの待ち受けの欄に打っているときに0時をまたぎ、上の「前回からの動き」に行がふえる（締切まで15日の3件が、14日以内に入る）。
 // 届いたファイルと同じく、打っている欄は画面の同じ高さのまま（広い画面では、ブラウザーのスクロールの固定が効かないことがある）
 async function midnight(R) {
   const { browser } = R;
@@ -2172,7 +2198,7 @@ async function midnight(R) {
           top: Math.round(el.getBoundingClientRect().top),
           focus: document.activeElement && document.activeElement.id,
           typed: el.value,
-          rows: document.querySelectorAll('#w-digest .row').length,
+          rows: document.querySelectorAll('#w-moved .w-mv').length,
           below: Math.round(document.documentElement.scrollHeight - window.innerHeight - window.scrollY)
         };
       });
@@ -2181,7 +2207,7 @@ async function midnight(R) {
     await page.clock.fastForward('00:15');
     await page.waitForTimeout(400);
     const p1 = await place();
-    const nearRows = (await page.locator('#w-digest .row').allInnerTexts()).filter(t => t.includes('締切が近づいています（あと14日）')).length;
+    const nearRows = (await page.locator('#w-moved .w-mv').allInnerTexts()).filter(t => t.includes('締切が近づいています（あと14日）')).length;
     // 下にスクロールできる余地が無ければ、ブラウザーは読んでいる所を保てない（ページの長さの話で、ここで見たいことではない）
     check(where, '（確かめの前提）0時を過ぎて、前回からの変化に「締切が近づいています（あと14日）」の行が3つふえた。欄の下に、スクロールの余地がある', p0.rows === 0 && p1.rows === 3 && nearRows === 3 && p0.below >= 200, { p0, p1, nearRows });
     check(where, '打っている欄は、画面の同じ高さのまま。フォーカスと打った文字もそのまま', Math.abs(p1.top - p0.top) <= 1 && p1.focus === 'standInput' && p1.typed === '日付テストの補助金', { p0, p1 });
@@ -2195,10 +2221,10 @@ async function noFile(R) {
   const { data, today } = R;
   for (const reply of REPLIES) {
     const { where, label, empty, page, file, done } = await openNoFile(R, reply);
-    const sugg = await page.locator('#v-watch .w-start button[id^="wa-"]').evaluateAll(bs => bs.map(b => b.id.slice(3)));
+    const sugg = await page.locator('#v-watch #w-start button[id^="wa-"]').evaluateAll(bs => bs.map(b => b.id.slice(3)));
     const want = derivedTopIds(data.updates.items);
     if (!empty) {
-      const note = page.locator('#v-watch .w-start .file-note');
+      const note = page.locator('#v-watch #w-start .file-note');
       check(
         where,
         '読めないときは（ファイルが無いときも）、動きから案件を作らず、読めなかったと書いて、読み直せる',
@@ -2207,12 +2233,12 @@ async function noFile(R) {
       );
       // アドレスが、動きではない案件を指している：ファイルが読めないあいだは「ここにはありません」と言わず、読めなかったと書いて読み直せる
       await page.evaluate(() => (window.location.hash = 'watch/' + encodeURIComponent('zz-ここにない案件')));
-      await page.waitForSelector('#v-watch .wm-wait .file-note[data-state="failed"]');
-      const box = await page.locator('#v-watch .wm-wait').first().innerText();
+      await page.waitForSelector('#v-watch #w-this .file-note[data-state="failed"]');
+      const box = await page.locator('#v-watch #w-this').first().innerText();
       check(
         where,
         'アドレスの案件：ファイルが読めないときは「ありません」と言わず、読めなかったと書き、読み直せる',
-        box.includes('読み込めませんでした。') && (await page.locator('#v-watch .wm-wait button:has-text("もう一度読み込む")').count()) === 1 && (await page.locator('#v-watch .nh').count()) === 0 && !box.includes('ありません'),
+        box.includes('読み込めませんでした。') && (await page.locator('#v-watch #w-this button:has-text("もう一度読み込む")').count()) === 1 && (await page.locator('#v-watch .nh').count()) === 0 && !box.includes('ありません'),
         box
       );
       // 読めなかった1行は、画面に1つ：「この案件」の節が言っているので、「はじめに」には同じ1行と「もう一度読み込む」を重ねない
@@ -2222,25 +2248,25 @@ async function noFile(R) {
       check(where, 'アドレスの案件：読めなかった1行と「もう一度読み込む」は、画面に1つだけ（「はじめに」に重ねない）', oneLine.length === 1 && oneLine[0].text.startsWith('ウォッチの案件を読み込めませんでした。') && (await retries()) === 1, { oneLine, retries: await retries() });
       // 読み直して読めたら：その案件は、本当にいまのデータに無いので、一覧の上に1行（アドレスは変えない）
       file.broken = false;
-      await page.locator('#v-watch .wm-wait button:has-text("もう一度読み込む")').click();
+      await page.locator('#v-watch #w-this button:has-text("もう一度読み込む")').click();
       await page.waitForSelector('#v-watch .nh-line', { timeout: 10000 }).catch(() => undefined);
       const line = await page.locator('#v-watch .nh-line').innerText().catch(() => '');
       check(
         where,
         '読み直して読めたら、無い案件は「いまのデータにありません」の1行に変わり、ウォッチの一覧への道を出す（アドレスはそのまま）',
-        line.startsWith('この案件は、いまのデータにありません。') && (await page.locator('#v-watch .nh-line a[href="#watch"]').count()) === 1 && (await page.locator('#v-watch .wm-wait').count()) === 0 && (await page.evaluate(() => decodeURIComponent(location.hash))) === '#watch/zz-ここにない案件',
+        line.startsWith('この案件は、いまのデータにありません。') && (await page.locator('#v-watch .nh-line a[href="#watch"]').count()) === 1 && (await page.locator('#v-watch #w-this, #v-watch [aria-busy="true"]').count()) === 0 && (await page.evaluate(() => decodeURIComponent(location.hash))) === '#watch/zz-ここにない案件',
         line
       );
       file.broken = true;
-      // 待ち受けだけを置いているとき（「ほかに動いている案件」の1行）と、案件を追っているとき（「前回からの変化」の1行と、案件のカード）も、
-      // 画面全体の「ウォッチの案件を読み込めませんでした」は1つ。追っている案件のカードには、そのカードの中身のことを言う1行が残る
+      // 待ち受けだけを置いているとき（「ほかに動いている案件」の1行）と、案件を追っているとき（帯の1行と、案件の行）も、
+      // 画面全体の「ウォッチの案件を読み込めませんでした」は1つ。追っている案件の行には、その行の中身のことを言う1行が残る
       if (label === 'HTMLが返る') {
         const pointAt = async () => {
           await page.goto('about:blank');
           await page.goto(BASE + '#watch/' + encodeURIComponent('zz-ここにない案件'));
-          await page.waitForSelector('#v-watch .wm-wait .file-note[data-state="failed"]');
+          await page.waitForSelector('#v-watch #w-this .file-note[data-state="failed"]');
         };
-        const example = page.locator('#v-watch .w-start .w-addc:not(.w-addm)').first();
+        const example = page.locator('#v-watch #w-start .w-ex button').first();
         await page.goto('about:blank');
         await page.goto(BASE + '#watch');
         await page.waitForSelector('section.view[data-view="watch"]');
@@ -2273,10 +2299,10 @@ async function noFile(R) {
         file.broken = false;
         await page.goto('about:blank');
         await page.goto(BASE + '#watch');
-        await page.waitForSelector('#v-watch .w-start button[id^="wa-"]');
+        await page.waitForSelector('#v-watch #w-start button[id^="wa-"]');
         const upIds = new Set(data.updates.items.map(u => u.id));
-        let fileOnly = cases.real((await page.locator('#v-watch .w-start button[id^="wa-"]').evaluateAll(bs => bs.map(b => b.id))).find(id => !upIds.has(id.slice(3))));
-        const foLabel = '案件を追っているとき：画面全体の1行は1つ、追っている案件のカードには、その中身の1行';
+        let fileOnly = cases.real((await page.locator('#v-watch #w-start button[id^="wa-"]').evaluateAll(bs => bs.map(b => b.id))).find(id => !upIds.has(id.slice(3))));
+        const foLabel = '案件を追っているとき：画面全体の1行は1つ、追っている案件の行には、その中身の1行';
         if (!fileOnly && data.matters && data.matters.items.length) {
           // 候補に、案件のファイルにしか無い案件が無ければ、実際の案件を写し（id は「syn:」で、動きの id ではない）、候補のいちばん前に置いて開き直す
           const c = cases.candidateMatter(data, data.matters.items.find(m => !upIds.has(m.id)) || data.matters.items[0]);
@@ -2295,35 +2321,37 @@ async function noFile(R) {
         check(where, '案件を追っているとき：候補に、案件のファイルにしか無い案件がある（無ければ作る）', !!fileOnly, undefined);
         if (fileOnly) {
           await pointAt();
-          await page.waitForSelector('#v-watch [id^="wm-"].wm-wait .file-note[data-state="failed"]');
+          await page.waitForSelector('#v-watch li.wm[aria-busy="false"] .file-note[data-state="failed"]');
           const lines = await failedLines();
           const whole = lines.filter(l => !l.card);
           check(
             where,
-            '案件を追っているとき：画面全体の1行は1つ（「前回からの変化」に重ねない）、追っている案件のカードには、その中身の1行',
+            '案件を追っているとき：画面全体の1行は1つ（帯に重ねない）、追っている案件の行には、その中身の1行',
             whole.length === 1 && whole[0].text.startsWith('ウォッチの案件を読み込めませんでした。') && lines.filter(l => l.card).every(l => l.text.startsWith('この案件の中身を読み込めませんでした。')) && lines.length === 2,
             lines
           );
-          // 「前回からの変化」は、数を言い切れない（「—」）わけを、欄の中でも言う（上の節の1行は「この案件」のこととして読めるので）。
+          // 帯は、数を言い切れないこととそのわけを、自分でも言う（上の節の1行は「この案件」のこととして読めるので）。
           // その1行は、読めなかったので変化を言い切れないと言うだけで、「もう一度読み込む」のボタンは重ねない（画面全体のボタンは1つ）
           const dig = await page.evaluate(() => {
             const d = document.querySelector('#w-digest');
             if (!d) return null;
-            const buttons = [...d.querySelectorAll('button')].map(b => b.textContent.trim());
+            const buttons = [...document.querySelectorAll('#v-watch .k-band button')].map(b => b.textContent.trim());
             return {
-              n: ((d.querySelector('.wg-n b') || {}).textContent || '').trim(),
+              answer: d.querySelector('.k-ans').textContent,
+              n: d.querySelectorAll('.k-ans .n').length,
               notes: [...d.querySelectorAll('.file-note')].map(x => ({ state: x.getAttribute('data-state'), text: x.textContent.trim() })),
               retry: buttons.filter(t => t.includes('もう一度読み込む')).length,
-              seen: buttons.some(t => t.includes('確認しました'))
+              seen: buttons.some(t => t.includes('確認ずみにする'))
             };
           });
           const wholeRetries = await page.locator('#v-watch button', { hasText: 'もう一度読み込む' }).evaluateAll(bs => bs.filter(b => !b.closest('[id^="wm-"]')).length);
           check(
             where,
-            '案件を追っているとき：「前回からの変化」が「—」でも、欄の中に、言い切れないわけの1行がある（「確認しました」は出さず、「もう一度読み込む」は重ねない。画面全体のボタンは1つ）',
+            '案件を追っているとき：帯は「数えきれません」と言って数を出さず、言い切れないわけの1行がある（「確認ずみにする」は出さず、「もう一度読み込む」は重ねない。画面全体のボタンは1つ）',
             !!dig &&
               dig.notes.some(x => x.state === 'failed' && x.text.startsWith('ウォッチの案件を読み込めなかったので、前回見たときからの変化を言い切れません。')) &&
-              (dig.n !== '—' || dig.notes.some(x => x.state === 'failed' || x.state === 'waiting')) &&
+              dig.answer === '前回からの動きを、数えきれません。' &&
+              dig.n === 0 &&
               !dig.seen &&
               dig.retry === 0 &&
               wholeRetries === 1,
@@ -2350,7 +2378,7 @@ async function notHere(R) {
     await fromHome();
     const title = 'この案件は、いまのデータにありません。';
     const r = await arrive('watch/zz-もう無い案件', 'watch');
-    check(where, 'ウォッチ：無い案件を指すと、いちばん上に1行（「読み込んでいます」とは言わない）', r.lines === 1 && r.line.startsWith(title) && (await page.locator('#v-watch .wm-wait').count()) === 0, r);
+    check(where, 'ウォッチ：無い案件を指すと、いちばん上に1行（「読み込んでいます」とは言わない）', r.lines === 1 && r.line.startsWith(title) && (await page.locator('#v-watch #w-this, #v-watch [aria-busy="true"]').count()) === 0, r);
     check(where, 'ウォッチ：行き先はウォッチの一覧と政策の動き', JSON.stringify(r.ways) === JSON.stringify([['#watch', 'ウォッチの一覧へ'], ['#updates', '政策の動きの一覧へ']]), r.ways);
     check(where, 'ウォッチ：アドレスは書きかえず、1回だけ読み上げる', r.hash === '#watch/zz-もう無い案件' && once(r.said, sayOf(title, 'ウォッチの一覧か、政策の動きから、いま動いている案件をさがせます。')), r);
     await done();
