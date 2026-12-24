@@ -11,6 +11,7 @@ import { BASIS, canonicalKey, nearCondition, type Condition } from '../lib/watch
 import { useApp, useUi } from '../state/context.ts';
 import type { Matter, ThemeId } from '../types.ts';
 import { Ic } from './Icons.tsx';
+import { Ja } from './Kit.tsx';
 import { SaveNote, StaleLine, useStale } from './Unsaved.tsx';
 import { AiTag } from './UpdateBits.tsx';
 
@@ -205,14 +206,22 @@ export function OpenPoints({ m }: { m: Matter }) {
       {m.open.map((o, i) => (
         <li key={i}>
           <span className="wo-q">
-            <b>{o.q}</b>
+            <b>
+              <Ja text={o.q} />
+            </b>
             {o.by === 'ai' && <AiTag arranged link />}
           </span>
           <span className="wo-b">
             <span className={`basis ${o.basis}`}>{BASIS[o.basis]}</span>
-            {o.quote && <span>{`「${o.quote}」`}</span>}
+            {o.quote && (
+              <span>
+                <Ja text={`「${o.quote}」`} />
+              </span>
+            )}
           </span>
-          <span className="wo-d">{`分かる時期の目安：${o.due || 'まだ示されていません'}`}</span>
+          <span className="wo-d">
+            <Ja text={`分かる時期の目安：${o.due || 'まだ示されていません'}`} />
+          </span>
         </li>
       ))}
     </ul>

@@ -100,7 +100,11 @@ export function UpdateOpen({ id, u, st, twin, borrowed, today }: Props) {
       <Acts u={u} matterId={matterId} today={today} />
       <DocList docs={docs} />
       <DocPoints docs={docs} points={u.points ?? []} />
-      {formal && <p className="src">{`正式な名前：${formal}`}</p>}
+      {formal && (
+        <p className="src">
+          <Ja text={`正式な名前：${formal}`} title />
+        </p>
+      )}
       {twin && <TwinLine twin={twin} borrowed={borrowed} />}
       {links.length > 0 && (
         <OpenPart label="一次情報">

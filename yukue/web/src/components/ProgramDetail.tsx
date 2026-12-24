@@ -44,7 +44,9 @@ function How({ p, nameId }: { p: Program; nameId: string }) {
   return (
     <>
       <p>
-        <b>{`提出先：${ap.where}`}</b>
+        <b>
+          <Ja text={`提出先：${ap.where}`} title />
+        </b>
       </p>
       {ap.whereNote && <P>{ap.whereNote}</P>}
       {ap.url !== p.link.url && <OfficialLink link={{ name: ap.urlName || ap.where, url: ap.url }} name={nameId} />}

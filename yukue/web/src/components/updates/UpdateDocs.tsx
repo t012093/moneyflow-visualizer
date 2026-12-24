@@ -2,6 +2,7 @@
 import type { DocKind, DocLink, DocPoint } from '../../types.ts';
 import { NewTab } from '../Bits.tsx';
 import { Ext } from '../Icons.tsx';
+import { Ja, P } from '../Kit.tsx';
 import { AiTag } from '../UpdateBits.tsx';
 import { OpenPart } from './OpenPart.tsx';
 
@@ -52,7 +53,7 @@ export function DocPoints({ docs, points }: { docs: readonly DocLink[]; points: 
           return (
             <li key={i}>
               <p className="pt-t">
-                {p.text}
+                <Ja text={p.text} />
                 {d && (
                   <>
                     {' '}
@@ -64,7 +65,7 @@ export function DocPoints({ docs, points }: { docs: readonly DocLink[]; points: 
                   </>
                 )}
               </p>
-              <p className="pt-q">{`「${p.quote}」`}</p>
+              <P className="pt-q">{`「${p.quote}」`}</P>
             </li>
           );
         })}
