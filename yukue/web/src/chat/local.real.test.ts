@@ -13,7 +13,7 @@ import { type Profile } from '../lib/profile.ts';
 import { datasetsCorpus, modelCorpora, payeesCorpus, projectsCorpus } from '../lib/search/corpora.ts';
 import { anyMatch, parseQuery } from '../lib/search/engine.ts';
 import type { Corpus } from '../lib/search/types.ts';
-import { isHttps } from '../lib/updates.ts';
+import { isHttps, resolveBriefing } from '../lib/updates.ts';
 import { AppStore, findModeOf, type Env } from '../state/store.ts';
 import { runViewAction, searchLabel } from './actions.ts';
 import { budgetNamesIn, localAnswer, wholeRuns } from './local.ts';
@@ -451,7 +451,28 @@ describe('かんたん応答：規則の知らない話題のことば（実際�
     return { text, action: { label: '制度をさがす を表示', run: { kind: 'programs', aud: p.aud[0] ?? 'all' } }, sources: isHttps(p.link.url) ? [{ name: p.name, url: p.link.url }] : undefined };
   };
 
-  it('さがすボタンを先に出さないときの答えは、前の回（c473105）の答えと、いまのデータで同じ（立場の答えは、あとの回で直した言い方と一覧。ボタンは同じ。申請で気をつけることの答えのそろえるもの・下書きは、申請の準備の段階にそろえたもの）', () => {
+  /**
+   * お金の流れは、あとの回で1つの項目に1つのページになった。項目の名前を言わないボタン「お金の流れを表示」は、開くページの名前を言う
+   * （財源をぜんぶ並べた答えは、いちばん大きい財源ではなく、全体のページ）。
+   * まとめの答えの出典は、ちがう動きのリンクが同じ名前なら、何件目のものかを添える（リンクの先と並びは、前の回のまま）
+   */
+  const pageNow = (b: ChatReply): ChatReply => {
+    const run = b.action?.run;
+    if (b.action?.label === 'お金の流れを表示' && run?.kind === 'flow') {
+      const use = model.budget.use.find(u => u.id === run.id);
+      const src = model.budget.src.find(s => s.id === run.id);
+      if (use) return { ...b, action: { label: `お金の流れ › ${use.name} を表示`, run } };
+      if (src && b.text.startsWith('税でいちばん大きいのは')) return { ...b, action: { label: `お金の流れ › ${src.name} を表示`, run } };
+      return { ...b, action: { label: 'お金の流れを表示', run: { kind: 'view', view: 'flow' } } };
+    }
+    if (run?.kind !== 'updates' || !b.sources) return b;
+    const tops = resolveBriefing(model.data.briefing, model.updates).slice(0, 3);
+    const at = (url: string): number => tops.findIndex(t => t.update.links.some(l => l.url === url));
+    const links = b.sources;
+    return { ...b, sources: links.map(l => ({ ...l, name: links.some(o => o.name === l.name && at(o.url) !== at(l.url)) ? `${l.name}（${at(l.url) + 1}件目）` : l.name })) };
+  };
+
+  it('さがすボタンを先に出さないときの答えは、前の回（c473105）の答えと、いまのデータで同じ（立場の答えは、あとの回で直した言い方と一覧。ボタンは同じ。申請で気をつけることの答えのそろえるもの・下書きは、申請の準備の段階にそろえたもの。お金の流れのボタンは、開くページの名前を言うもの）', () => {
     const differ: string[] = [];
     for (const q of all) {
       if (FALLBACK.has(q)) continue;
@@ -459,7 +480,7 @@ describe('かんたん応答：規則の知らない話題のことば（実際�
       const b = before(q);
       const ok = /^[^\n]+が使えそうな制度は\d+件です/.test(b.text)
         ? /^[^\n]+が対象の制度は\d+件です/.test(a.text) && same({ text: '', action: a.action, actions: a.actions }, { text: '', action: b.action, actions: b.actions })
-        : same(a, applyNow(b));
+        : same(a, pageNow(applyNow(b)));
       if (!ok) differ.push(`${q} → ${a.text.split('\n')[0]}（前の回：${b.text.split('\n')[0]}）`);
     }
     expect(differ).toEqual([]);

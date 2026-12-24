@@ -810,6 +810,17 @@ export class AppStore {
     if (Object.keys(patch).length || kept) this.set(patch);
   };
 
+  /**
+   * 保存できていないもの（unsaved）を、もう一度書く（空きができた・保存を止める設定を外した など）。ぜんぶ届いたら true。
+   * このタブの中身がいちばん新しいので、そのまま書く（次の操作で書くときと同じ）。届かなかったものは、unsaved のまま
+   */
+  saveAgain = (): boolean => {
+    const { pf, apps, watch, unsaved } = this.state;
+    const value: Record<SaveKey, unknown> = { profile: pf, apps, watch };
+    for (const k of unsaved) this.set(this.write(k, value[k]));
+    return this.state.unsaved.length === 0;
+  };
+
   /* ---------- 設定 ---------- */
 
   /**
