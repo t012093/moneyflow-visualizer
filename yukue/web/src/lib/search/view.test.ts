@@ -142,7 +142,8 @@ const corpora: Corpora = {
 };
 
 const LOADING: KindStates = { ...ALL_READY, projects: 'loading', payees: 'loading', datasets: 'loading' };
-const ABSENT: KindStates = { ...ALL_READY, projects: 'absent', payees: 'absent', datasets: 'failed' };
+const SOME: KindStates = { ...ALL_READY, projects: 'loading', payees: 'loading', datasets: 'failed' };
+const FAILED: KindStates = { ...ALL_READY, projects: 'failed', payees: 'failed', datasets: 'failed' };
 
 describe('種類ごとの件数と状態', () => {
   it('数えられた種類だけ件数を持つ。並びは決まった順', () => {
@@ -158,7 +159,7 @@ describe('種類ごとの件数と状態', () => {
   });
 
   it('まだ1回もさがしていなくても、状態だけは出せる', () => {
-    expect(tallies(null, ABSENT).map(x => x.total)).toEqual([null, null, null, null, null, null, null]);
+    expect(tallies(null, FAILED).map(x => x.total)).toEqual([null, null, null, null, null, null, null]);
   });
 });
 
@@ -177,7 +178,7 @@ describe('まとまりを出す順', () => {
   it('絞り込んでいれば、その種類だけ（0件でも、読めていなくても）', () => {
     const r = searchAll(corpora, '国債');
     expect(groupPlan(r, ALL_READY, 'payees')).toEqual([{ kind: 'payees', state: 'ready' }]);
-    expect(groupPlan(r, ABSENT, 'datasets')).toEqual([{ kind: 'datasets', state: 'failed' }]);
+    expect(groupPlan(r, FAILED, 'datasets')).toEqual([{ kind: 'datasets', state: 'failed' }]);
   });
 
   it('何も当たらず、すべて読めていれば、まとまりは無い', () => {
@@ -197,10 +198,10 @@ describe('まとまりを出す順', () => {
     expect(hiddenOf(null)).toBe(0);
   });
 
-  it('読めていない種類は、状態ごとに1つにまとめる（まだ集めていない3種類を3回言わない）', () => {
+  it('読めていない種類は、状態ごとに1つにまとめる（読み込み中の3種類を3回言わない）', () => {
     expect(waitBlocks(groupPlan(searchAll(corpora, '国債'), LOADING, null))).toEqual([{ state: 'loading', kinds: ['projects', 'payees', 'datasets'] }]);
-    expect(waitBlocks(groupPlan(searchAll(corpora, '国債'), ABSENT, null))).toEqual([
-      { state: 'absent', kinds: ['projects', 'payees'] },
+    expect(waitBlocks(groupPlan(searchAll(corpora, '国債'), SOME, null))).toEqual([
+      { state: 'loading', kinds: ['projects', 'payees'] },
       { state: 'failed', kinds: ['datasets'] }
     ]);
     expect(waitBlocks(groupPlan(searchAll(corpora, '国債'), ALL_READY, null))).toEqual([]);
@@ -252,7 +253,7 @@ describe('読み上げる文', () => {
 
 describe('見つからなかったときの次の手', () => {
   it('2語以上なら、1語ずつためせるように。さがせなかった種類と、読み込み中の種類', () => {
-    expect(noHitHelp(parseQuery('医療　ＤＸ 東京'), ABSENT)).toEqual({ words: ['医療', 'ＤＸ', '東京'], skipped: ['projects', 'payees', 'datasets'], loading: [] });
+    expect(noHitHelp(parseQuery('医療　ＤＸ 東京'), FAILED)).toEqual({ words: ['医療', 'ＤＸ', '東京'], skipped: ['projects', 'payees', 'datasets'], loading: [] });
     expect(noHitHelp(parseQuery('医療'), LOADING)).toEqual({ words: [], skipped: [], loading: ['projects', 'payees', 'datasets'] });
   });
 
@@ -377,9 +378,7 @@ describe('件数・リンク・日付・棒', () => {
   it('読み込みの結果を、種類の状態にする', () => {
     expect(stateOf({ status: 'loading' })).toBe('loading');
     expect(stateOf({ status: 'ready' })).toBe('ready');
-    expect(stateOf({ status: 'error', kind: 'absent' })).toBe('absent');
-    expect(stateOf({ status: 'error', kind: 'failed' })).toBe('failed');
-    expect(stateOf({ status: 'error', kind: 'shape' })).toBe('failed');
+    expect(stateOf({ status: 'error' })).toBe('failed');
   });
 });
 
@@ -398,7 +397,7 @@ describe('起動のあとに届くファイル（追える案件・受付中の�
     expect(tallies(r, LOST).find(x => x.kind === 'matters')).toEqual({ kind: 'matters', state: 'failed', total: null, strength: 0 });
     expect(groupPlan(r, LOST, null).at(-1)).toEqual({ kind: 'matters', state: 'failed' });
     expect(groupPlan(r, LATE, 'matters')).toEqual([{ kind: 'matters', state: 'loading' }]);
-    expect([unsureOf(tallies(r, LATE)), unsureOf(tallies(r, LOST)), unsureOf(tallies(r, ABSENT)), unsureOf(tallies(r, ALL_READY))]).toEqual([true, true, true, false]);
+    expect([unsureOf(tallies(r, LATE)), unsureOf(tallies(r, LOST)), unsureOf(tallies(r, FAILED)), unsureOf(tallies(r, ALL_READY))]).toEqual([true, true, true, false]);
   });
 
   it('読み上げ：読み込み中・読み込めなかった種類の名前を言う。絞り込んだ種類が読めなかったら、それだけを言う', () => {
@@ -410,8 +409,7 @@ describe('起動のあとに届くファイル（追える案件・受付中の�
     const none = searchAll(corpora, 'あいうえお');
     expect(announce(none.query, tallies(none, LATE))).toBe('あいうえお：いまのところ見つかっていません。追える案件は読み込み中です。');
     expect(announce(none.query, tallies(none, LOST))).toBe('あいうえお：読み込めた種類には見つかりませんでした。追える案件は読み込めませんでした。');
-    // まだ集めていない種類は言わない（あるものが全部）
-    expect(announce(none.query, tallies(none, { ...ALL_READY, projects: 'absent' }))).toBe('あいうえお：見つかりませんでした。');
+    expect(announce(none.query, tallies(none, ALL_READY))).toBe('あいうえお：見つかりませんでした。');
   });
 
   it('受付中の補助金：制度・補助金の件数に印（part）を付け（人が確かめた制度だけの数）、当たりが0件でもまとまりを出す', () => {
@@ -424,7 +422,7 @@ describe('起動のあとに届くファイル（追える案件・受付中の�
     // 当たった種類のあと、読めていない種類の前
     expect(groupPlan(r, LOADING, null, 'failed').map(g => g.kind)).toEqual(['budget', 'updates', 'programs', 'projects', 'payees', 'datasets']);
     expect(groupPlan(r, LOADING, null, 'failed').find(g => g.kind === 'programs')).toEqual({ kind: 'programs', state: 'ready' });
-    // 読めた（または、まだ集めていない）なら、0件のまとまりは出さない
+    // 読めたなら、0件のまとまりは出さない
     expect(groupPlan(r, ALL_READY, null).map(g => g.kind)).toEqual(['budget', 'updates']);
     // 当たりがあれば、ふつうの順に1回だけ
     const hit = searchAll(corpora, '医療');
@@ -520,7 +518,7 @@ describe('種類の切りかえの数・まとまりのひとこと・題の折�
     expect(tallyMark({ ...t, total: 0 })).toEqual({ n: 0, unit: '件' });
     expect(tallyMark({ ...t, total: 1234, part: 'failed' })).toEqual({ n: '1,234+', unit: '件（受付中の補助金は読み込めませんでした）' });
     expect(tallyMark({ ...t, state: 'loading', total: null })).toEqual({ n: '…', unit: '読み込み中…' });
-    expect(tallyMark({ ...t, state: 'absent', total: null })).toEqual({ n: '—', unit: '読み込めませんでした' });
+    expect(tallyMark({ ...t, state: 'failed', total: null })).toEqual({ n: '—', unit: '読み込めませんでした' });
     expect(stateWord('ready')).toBe('');
   });
 

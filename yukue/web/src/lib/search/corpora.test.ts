@@ -273,7 +273,7 @@ describe('結果の形（種類ごと）', () => {
     expect(first(updatesCorpus([u]), '豪雪')).toMatchObject({ date: '2026-12-01', dateRole: 'event' });
   });
 
-  it('同じ件の2つの知らせ（別の情報源が出した同じ件の動き）：政策の動きの行は、どちらも同じ状態・締切・段階のことば（政策の動きのカードと同じ twinSeen）', () => {
+  it('同じ件の2つの知らせ（別の情報源が出した同じ件の動き）：政策の動きの行は、どちらも同じ状態・締切・段階のことば（行に出すときと同じ twinSeen）', () => {
     // 2026-12-17 の保存データと同じ形：e-Gov の意見募集（締切あり）と、同じ件の総務省の報道資料（締切なし）。収集システムが、たがいのリンクを印付きで加えたもの
     const SYSTEM = ['検討', '意見募集', '決定', '開始'];
     const EGOV = 'https://public-comment.e-gov.go.jp/servlet/Public?CLASSNAME=PCMMSTDETAIL&id=145210813&Mode=0';

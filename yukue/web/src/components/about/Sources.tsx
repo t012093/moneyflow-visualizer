@@ -22,6 +22,7 @@ import {
   type CollectionStatus
 } from '../../lib/about.ts';
 import { collectedText, dayText, jstDayOf } from '../../lib/dates.ts';
+import { pieces } from '../../lib/format.ts';
 import { filterJGrants } from '../../lib/jgrants.ts';
 import { useApp } from '../../state/context.ts';
 import { routeHref } from '../../state/route.ts';
@@ -112,7 +113,7 @@ export function Sources({ records, status, today }: { records: RunRecords; statu
     jgFile.state === 'waiting'
       ? { n: null, none: { text: '数を読み込んでいます…' } }
       : jgFile.state === 'missing'
-        ? { n: null, none: { text: jgFile.file.kind === 'absent' ? 'まだ集めていません。' : '数を読み込めませんでした。' } }
+        ? { n: null, none: { text: '数を読み込めませんでした。' } }
         : { n: openGrants, none: null };
   /**
    * いま画面に載せている動きの数（情報源ごと）。政策の動き・さがすと同じく、定例の発表（人事・入札・会見など。
@@ -139,7 +140,7 @@ export function Sources({ records, status, today }: { records: RunRecords; statu
   const programDay = jstDayOf(latestIso(model.programs.map(p => (p.checkedAt ? `${p.checkedAt}T00:00:00+09:00` : null))));
   const budgetHome = budget.sources?.find(s => s.id === 'mof-fy2026') ?? null;
   // 収集の記録のほかに、読めなかったデータ・まだ届いていないデータ（収集の記録は、上の行で読み直せる）。
-  // 読めなかったものは、そのファイルだけを読み直せる（まだ集めていないものには、読み直しは出さない）
+  // 読めなかったものは、そのファイルだけを読み直せる
   const missing = data.missing.filter(m => m.path !== DATA_FILES.run);
   const others = fileWaits(data, OPTIONAL_KEYS.filter(k => k !== 'run'));
 
@@ -226,7 +227,7 @@ export function Sources({ records, status, today }: { records: RunRecords; statu
             routine > 0 && `ほかに${count(routine)}件の定例の発表（人事・入札・会見など）は、ふだんは出しません`
           ]}
           go={{ label: '政策の動きを見る', href: routeHref('updates') }}
-          failed={upd.failing > 0 && `${count(upd.failing)}つの情報源は、集められませんでした。`}
+          failed={upd.failing > 0 && `${pieces(upd.failing)}の情報源は、集められませんでした。`}
         />
         <Subject
           name="受付中の補助金"

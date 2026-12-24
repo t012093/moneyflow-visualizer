@@ -22,7 +22,7 @@ export function screenLabel(model: Model, st: UiState): string {
     const u = model.upById.get(st.openUp);
     if (u) t += ' › ' + u.title;
   }
-  // ウォッチの画面でアドレスが指している案件（#watch/案件。案件のカードの「その後は？」が「この件」で聞く相手）
+  // ウォッチの画面でアドレスが指している案件（#watch/案件。案件の「その後は？」が「この件」で聞く相手）
   const m = watchMatterOf(model, st);
   if (m) t += ' › ' + m.title;
   if (st.view === 'find') {

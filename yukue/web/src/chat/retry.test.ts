@@ -12,10 +12,10 @@ const updates = [
 ];
 
 /** 読み込みの今（file の state）だけを変えたデータ */
-const withState = (data: AppData, file: OptionalKey, state: 'waiting' | 'failed' | 'absent' | 'ready'): AppData => ({
+const withState = (data: AppData, file: OptionalKey, state: 'waiting' | 'failed' | 'ready'): AppData => ({
   ...data,
   waiting: state === 'waiting' ? [DATA_FILES[file]] : [],
-  missing: state === 'failed' ? [{ path: DATA_FILES[file], kind: 'failed', reason: LOAD_TEXT.slow }] : state === 'absent' ? [{ path: DATA_FILES[file], kind: 'absent', reason: '' }] : []
+  missing: state === 'failed' ? [{ path: DATA_FILES[file], kind: 'failed', reason: LOAD_TEXT.slow }] : []
 });
 
 /** まとめのファイルが読めなかった画面で、かんたん応答に聞く（狭い画面かどうかは overlay） */
@@ -26,7 +26,7 @@ function setup(overlay = false) {
   const store = new AppStore(buildModel(withState(base.data, 'briefing', 'failed')), env, { retryFile: k => retried.push(k) });
   const chat = new ChatController(store, createLocalProvider(), () => true);
   /** 起動のあとに届いたファイルで、画面のデータが入れかわる（App.tsx の show と同じ） */
-  const land = (state: 'waiting' | 'failed' | 'absent' | 'ready'): void => store.replaceModel(buildModel(withState(base.data, 'briefing', state)));
+  const land = (state: 'waiting' | 'failed' | 'ready'): void => store.replaceModel(buildModel(withState(base.data, 'briefing', state)));
   const last = (): ChatMessage => chat.getState().messages.at(-1)!;
   return { store, chat, retried, land, last };
 }
@@ -98,16 +98,15 @@ describe('答えの下の「もう一度読み込む」（読めなかったフ�
     }
   });
 
-  it('ほかのファイルが届いただけでは、何も足さない。読み直したら置かれていなかったときは「まだありません」', async () => {
+  it('ほかのファイルが届いただけでは、何も足さない', async () => {
     const s = setup();
     await s.chat.ask('きょうの動きをまとめて教えて');
     const before = s.last();
     // 画面のデータは入れかわったが、まとめのファイルは読めないまま
     s.land('failed');
     expect(s.last()).toBe(before);
-    s.land('absent');
-    expect(s.last().fileNote).toBe('動きのまとめは、まだありません。');
-    expect(replyButtons(s.last())).not.toContainEqual(RETRY);
+    expect(s.last().fileNote).toBeUndefined();
+    expect(replyButtons(s.last())).toContainEqual(RETRY);
   });
 });
 

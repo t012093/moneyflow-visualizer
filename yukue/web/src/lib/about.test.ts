@@ -1,7 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import type { MissingFile } from '../data/load.ts';
 import type { RunReport, SourceStatus } from '../types.ts';
 import { collectedText } from './dates.ts';
 import {
@@ -283,22 +282,10 @@ describe('読めなかったデータの、ふつうの名前', () => {
     expect(dataName('nope.json')).toBe('データの一部');
   });
 
-  it('まだないときと、読めなかったときを分けて言い、ファイルの名前も応答の番号も出さない', () => {
-    expect(missingText({ path: files.jgrants ?? '', kind: 'absent' })).toBe('受付中の補助金（まだありません）');
-    expect(missingText({ path: files.run ?? '', kind: 'failed' })).toBe('収集の記録（読み込めませんでした）');
-    expect(missingText({ path: files.briefing ?? '', kind: 'shape' })).toBe('動きのまとめ（読み込めませんでした）');
-    for (const kind of ['absent', 'failed', 'shape'] as const) {
-      for (const path of Object.values(files)) expect(missingText({ path, kind })).not.toMatch(/\d{3}|\.json/);
-    }
-  });
-
-  it('まだないか、読めなかったかは、わけの文ではなく kind で決める（文の言い回しが変わっても、出し方は変わらない）', () => {
-    const path = files.jgrants ?? '';
-    // 「見つかりませんでした」と書いてあっても、通信の失敗なら「読み込めませんでした」
-    const failed: MissingFile = { path, kind: 'failed', reason: 'データが見つかりませんでした' };
-    const absent: MissingFile = { path, kind: 'absent', reason: 'なにか別の言い方' };
-    expect(missingText(failed)).toBe('受付中の補助金（読み込めませんでした）');
-    expect(missingText(absent)).toBe('受付中の補助金（まだありません）');
+  it('読めなかったことを、ファイルの名前も応答の番号も出さずに言う', () => {
+    expect(missingText({ path: files.run ?? '' })).toBe('収集の記録（読み込めませんでした）');
+    expect(missingText({ path: files.briefing ?? '' })).toBe('動きのまとめ（読み込めませんでした）');
+    for (const path of Object.values(files)) expect(missingText({ path })).not.toMatch(/\d{3}|\.json/);
   });
 });
 

@@ -516,8 +516,8 @@ export function Nums({ items, label }: { items: readonly { label: string; n: num
   );
 }
 
-/** いくつのうち、いくつ（横にならんだ短い線）と、その読み（「4つのうち2つ」） */
-export function Prog({ done, all, children }: { done: number; all: number; children?: ReactNode }) {
+/** いくつのうち、いくつ（横にならんだ短い線）と、その読み（「書類は、4つのうち2つ」） */
+export function Prog({ done, all, children }: { done: number; all: number; children: ReactNode }) {
   return (
     <p className="k-prog">
       <span className="k-seg" aria-hidden="true">
@@ -525,7 +525,7 @@ export function Prog({ done, all, children }: { done: number; all: number; child
           <i key={i} className={i < done ? 'is-on' : undefined} />
         ))}
       </span>
-      <span>{children ?? `${all}つのうち${done}つ`}</span>
+      <span>{children}</span>
     </p>
   );
 }

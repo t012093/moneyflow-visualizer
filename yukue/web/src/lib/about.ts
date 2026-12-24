@@ -148,7 +148,7 @@ export function sourceOverview(lists: readonly (readonly SourceStatus[] | null |
 
 /* ---------- 収集の記録：情報源の数と、いつ集めたか（ホームの一行と、このページで同じものを使う） ---------- */
 
-/** 記録の読み込みの状態。absent：まだ置かれていない／failed：読めなかった */
+/** 記録の読み込みの状態。absent：ファイルは読めたが、記録がまだ無い／failed：読めなかった */
 export type RecordState = 'loading' | 'ready' | 'absent' | 'failed';
 
 export interface RunRecord {
@@ -283,11 +283,10 @@ export function dataName(path: string): string {
 }
 
 /**
- * 読めなかったデータの一言：「受付中の補助金（まだありません）」「収集の記録（読み込めませんでした）」。
- * まだないのか、読めなかったのかは、読み込みが付けた kind で分ける（わけの文の言い回しでは分けない）
+ * 読めなかったデータの一言：「収集の記録（読み込めませんでした）」。置かれていないものも、見に来た人には同じ
  */
-export function missingText(m: Pick<MissingFile, 'path' | 'kind'>): string {
-  return `${dataName(m.path)}（${m.kind === 'absent' ? 'まだありません' : '読み込めませんでした'}）`;
+export function missingText(m: Pick<MissingFile, 'path'>): string {
+  return `${dataName(m.path)}（読み込めませんでした）`;
 }
 
 /* ---------- 出典と利用の条件 ---------- */

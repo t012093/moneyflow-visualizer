@@ -15,14 +15,14 @@ import { yenParts, type YenParts } from '../yen.ts';
 import { markQuery, orderKinds, quoteText, type MarkQuery, type Query, type SearchResults } from './engine.ts';
 import { KIND_NAMES, SEARCH_KINDS, type SearchHit, type SearchKind, type Strength } from './types.ts';
 
-/** 種類ごとのデータの状態。ready：さがせる／loading：読み込み中／absent：まだ集めていない／failed：読み込めなかった */
-export type SourceState = 'ready' | 'loading' | 'absent' | 'failed';
+/** 種類ごとのデータの状態。ready：さがせる／loading：読み込み中／failed：読み込めなかった */
+export type SourceState = 'ready' | 'loading' | 'failed';
 export type KindStates = Readonly<Record<SearchKind, SourceState>>;
 
 /**
  * 制度と補助金のうち、受付中の補助金（Jグランツの一覧。起動のあとに届く：data/load.ts）の状態。
  *   loading：読み込み中／failed：読み込めなかった。どちらのときも、さがしたのは人が確かめた制度だけ（0件でも「無い」とは言い切らない）
- *   null　 ：読めた、または、まだ集めていない（あるものが全部なので、何も言わない）
+ *   null　 ：読めた（あるものが全部なので、何も言わない）
  */
 export type PartState = 'loading' | 'failed' | null;
 /** 制度と補助金の、まださがせていない部分と、さがせた部分の名前 */
@@ -81,7 +81,7 @@ export function tallyMark(t: KindTally): { n: number | string; unit: string } {
 export const totalOf = (list: readonly KindTally[]): number => list.reduce((n, t) => n + (t.total ?? 0), 0);
 
 /** まだ言い切れない件数か（読み込み中・読み込めなかった種類、さがせていない部分がある）。「すべて」の件数に「+」を付ける */
-export const unsureOf = (list: readonly KindTally[]): boolean => list.some(t => t.state === 'loading' || t.state === 'failed' || !!t.part);
+export const unsureOf = (list: readonly KindTally[]): boolean => list.some(t => t.state !== 'ready' || !!t.part);
 
 export interface GroupPlan {
   kind: SearchKind;
@@ -93,7 +93,7 @@ export interface GroupPlan {
  *   ・当たったものがある種類を、当たり方の強い順（engine.ts の orderKinds）に
  *   ・当たったのが定例の発表（出していないもの）だけの種類（政策の動き）。「出す」を押せるように、まとまりは出す
  *   ・受付中の補助金をまださがせていない制度と補助金（grants）。0件でも出す（人が確かめた制度だけをさがしたと言うため）
- *   ・そのあとに、まだ読めていない種類（読み込み中・まだ無い・失敗）を、決まった順に（「何をさがせなかったか」を見せるため）
+ *   ・そのあとに、まだ読めていない種類（読み込み中・読み込めなかった）を、決まった順に（「何をさがせなかったか」を見せるため）
  *   ・当たりが0件の種類は、まとまりにしない（丸いボタンで0と分かる）
  * filter があれば、その種類だけ（0件でも、まだ読めていなくても出す）。
  */
@@ -116,7 +116,7 @@ export interface WaitBlock {
 }
 
 /**
- * まだ読めていない種類を、状態ごとに1つのまとまりにする（「まだ集めていません」を3回くり返さないため）。
+ * まだ読めていない種類を、状態ごとに1つのまとまりにする（「読み込んでいます」を3回くり返さないため）。
  * 並びは、その状態の種類がはじめて出てくる順。読み込めなかった種類も1つにまとめ、種類ごとに「もう一度読み込む」を付ける。
  */
 export function waitBlocks(plan: readonly GroupPlan[]): WaitBlock[] {
@@ -141,7 +141,7 @@ export const NOISE_NAME = '定例の発表（人事・入札・会見など）';
  *   ・絞り込んだ種類が読み込み中・読み込めなかったなら、それだけを言う（さがしていないので「見つからない」とは言わない）
  *   ・何も当たらず、まだ読み込み中の種類（受付中の補助金も）があれば「いまのところ見つかっていません」
  *   ・何も当たらず、読み込めなかった種類があれば「読み込めた種類には見つかりませんでした」（読めなかったものを「無い」とは言わない）
- *   ・読み込み中の種類と、読み込めなかった種類は、名前を言う。まだ集めていない種類は言わない（あるものが全部）
+ *   ・読み込み中の種類と、読み込めなかった種類は、名前を言う
  *   ・出していない定例の発表（hidden）があれば、その件数も言う
  */
 export function announce(q: Query, list: readonly KindTally[], filter: SearchKind | null = null, hidden = 0): string {
@@ -177,7 +177,7 @@ export function announce(q: Query, list: readonly KindTally[], filter: SearchKin
 export interface NoHitHelp {
   /** ことばを減らしてためすときの、1語ずつのことば（2語以上のときだけ） */
   words: string[];
-  /** データが無い・読めなかったので、さがせなかった種類 */
+  /** 読めなかったので、さがせなかった種類 */
   skipped: SearchKind[];
   /** まだ読み込み中の種類（これから当たるかもしれない） */
   loading: SearchKind[];
@@ -190,7 +190,7 @@ export function noHitHelp(q: Query, states: KindStates, grants: PartState = null
   const part = grants && states.programs === 'ready' ? { part: grants } : {};
   return {
     words: q.terms.length > 1 ? q.text.split(/[\s　]+/).filter(Boolean).slice(0, 4) : [],
-    skipped: SEARCH_KINDS.filter(k => states[k] === 'absent' || states[k] === 'failed'),
+    skipped: SEARCH_KINDS.filter(k => states[k] === 'failed'),
     loading: SEARCH_KINDS.filter(k => states[k] === 'loading'),
     ...part
   };
@@ -378,11 +378,11 @@ export function programsWhat(programs: number, openGrants: number, rows: number,
   return `人が確かめた制度 ${n(programs)}件と、受付中の補助金 ${n(openGrants)}件${merged ? `（同じもの ${n(merged)}件は1行に）` : ''}`;
 }
 
-/** 種類ごとのデータの状態を、読み込みの結果から決める（失敗の理由 shape は「読めなかった」として扱う） */
-export function stateOf(lazy: { status: 'loading' } | { status: 'ready' } | { status: 'error'; kind: 'absent' | 'failed' | 'shape' }): SourceState {
+/** 種類ごとのデータの状態を、読み込みの結果から決める（どのわけでも「読めなかった」） */
+export function stateOf(lazy: { status: 'loading' | 'ready' | 'error' }): SourceState {
   if (lazy.status === 'ready') return 'ready';
   if (lazy.status === 'loading') return 'loading';
-  return lazy.kind === 'absent' ? 'absent' : 'failed';
+  return 'failed';
 }
 
 /** まとまりの見出しの下のひとこと（データの範囲 note と、行の下の線が何の長さか line）と、押すと開くくわしい数え方 more */

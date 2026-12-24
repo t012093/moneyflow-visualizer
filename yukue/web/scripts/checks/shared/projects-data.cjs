@@ -568,7 +568,10 @@ module.exports = ctx => {
         check(where, '事業の下の線の長さは、金額 ÷ いちばん大きい支払い（1px まで）', off.length === 0, { max, off });
         const shown = sumOf(want, x => Math.max(1, x.rows.length));
         const rest = await page.locator('#v-payee .pj-more-note').count();
-        check(where, 'ここに出しきれない記載があるときだけ、そのことと、のこりのさがし方を言う', rest === (c.k > shown ? 1 : 0) && (got.note ?? '').includes('つまで') === (c.a > 0 && c.k > shown), { k: c.k, shown, rest, note: got.note });
+        // 数え方：9つまでは「つ」、10からは「個」（src/lib/format.ts の pieces）
+        const things = want.length < 10 ? `${want.length}つ` : `${want.length}個`;
+        const head = !want.length ? '' : c.a > 0 ? `支出額の大きい順に${things}${c.k > shown ? 'まで' : ''}。` : `${things}・金額の記載なし`;
+        check(where, 'ここに出しきれない記載があるときだけ、そのことと、のこりのさがし方を言う（見出しの横に、何の順か・いくつか）', rest === (c.k > shown ? 1 : 0) && (got.note ?? '').startsWith(head), { k: c.k, shown, rest, note: got.note, head });
         check(where, '画面の形がくずれない（機械のことば・横のはみ出し）', got.odd === '' && got.over <= 0, { odd: got.odd, over: got.over });
       }
       check(`1つの支出先（幅${width}）`, 'コンソールのエラーがない', errors.length === 0, errors.slice(0, 5));

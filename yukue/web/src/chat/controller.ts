@@ -124,10 +124,7 @@ export function conversation(messages: readonly ChatMessage[]): ChatTurn[] {
  */
 export function withFileState(m: ChatMessage, data: Pick<Model['data'], 'missing' | 'waiting'>): ChatMessage {
   if (!m.files?.length) return m;
-  const failed = (k: OptionalKey): boolean => {
-    const s = fileStatus(data, k);
-    return s.state === 'missing' && s.file.kind !== 'absent';
-  };
+  const failed = (k: OptionalKey): boolean => fileStatus(data, k).state === 'missing';
   const loading = (k: OptionalKey): boolean => fileStatus(data, k).state === 'waiting';
   // 答えが出たときは読めなかったファイルなので、読めない、のほかになっていれば、読み直した（読み直している）
   const files = m.files.map(f => (f.tried || failed(f.key) ? f : { ...f, tried: true }));

@@ -57,11 +57,10 @@ export interface AppData {
 /**
  * 読めなかったわけ。画面は、文ではなく、この値で分ける（文の言い回しが変わっても、出し方が変わらないように）。
  *   failed：通信の失敗、サーバーの断り、時間内に届かなかった。置かれていない（404、またはデータの代わりにページが返ってきた）ときも、これ
+ *           （見に来た人には、置かれていないファイルも「読み込めなかった」と同じなので、分けない）
  *   shape ：届いたが、こわれているか、中身の形がちがう
- *   absent：読み込みはもう付けない（見に来た人には、置かれていないファイルも「読み込めなかった」と同じなので）。
- *           画面の一部が、まだこの値で分けているので、型には残している
  */
-export type LoadFailure = 'absent' | 'failed' | 'shape';
+export type LoadFailure = 'failed' | 'shape';
 
 /** 読めなかったファイル。kind で分け、reason は、そのわけの一言（見に来た人にも読める、ふつうの言葉） */
 export interface MissingFile {
@@ -882,9 +881,9 @@ export function waitFile(data: AppData, key: OptionalKey): AppData {
 
 /**
  * 必須でないファイル1つの、いま。
- *   ready  ：読めた（案件のファイルは、置かれていないときも。そのときは動きから組み立てる）
+ *   ready  ：読めた
  *   waiting：まだ届いていない（読み込みを続けている）
- *   missing：読めなかった（file.kind が、わけ）
+ *   missing：読めなかった（file.kind が、わけ）。置かれていない（404）ときも、これ（動きから代わりを組み立てない）
  */
 export type FileStatus = { state: 'ready' } | { state: 'waiting' } | { state: 'missing'; file: MissingFile };
 

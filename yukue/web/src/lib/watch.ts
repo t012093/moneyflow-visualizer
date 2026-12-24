@@ -8,7 +8,7 @@ import { AUD, KIND, PREFS, isThemeId } from '../content.ts';
 import type { Audience, JGrant, Matter, Program, ThemeId, UpdateItem } from '../types.ts';
 import { dayText, daysBetween, eventDateLabel, isUsableIso, jstDayOf, leftText, parseYmd } from './dates.ts';
 import { cutNextText, cutoffOf, cutPastText, deadlineTime, isTimeUp, withDeadline } from './find.ts';
-import { fmtYen } from './format.ts';
+import { fmtYen, pieces } from './format.ts';
 import { areaParts } from './jgrants.ts';
 import { NEXT_PAST_SHORT, nextWord } from './matters.ts';
 import { aiTitle, eventAi, isHttps, matterStage, matterStepName, matterStop, pageProgram, type AiSpot } from './updates.ts';
@@ -1453,7 +1453,7 @@ export function wordMissText(f: WordGroupFact): string {
 export const wordMissWholeText = (rest: number): string => `ことばのほかの条件に合う${rest}件に、ことばがどれも題にあるものはありません`;
 
 /** 見せきれなかった、合わないわけになっていることばの組の数の一言 */
-export const wordMissMoreText = (more: number): string => `ほかに${more}つ、同じようなことばがあります`;
+export const wordMissMoreText = (more: number): string => `ほかに${pieces(more)}、同じようなことばがあります`;
 
 /**
  * ことばの欄を、組ごとに見せる形にする：組どうしは別の札（どれも題に要る）、組の中は「か」でつなぐ（どれか1つ）。

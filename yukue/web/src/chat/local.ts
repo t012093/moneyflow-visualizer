@@ -110,7 +110,7 @@ const stageNote = (u: UpdateItem, ctx: ChatContext): string => {
   return s ? `（${s}）` : '';
 };
 
-/** AIが書いた文の前に付ける印（政策の動きのカードの「AI要約」の札と同じ） */
+/** AIが書いた文の前に付ける印（政策の動きの行の「AI要約」の札と同じ） */
 const aiMark = (ai: boolean): string => (ai ? AI_MARK_TEXT : '');
 
 const NOT_IN_DATA = 'その条件に合う動きは、このサイトのデータにはありません。';
@@ -185,7 +185,7 @@ export function localAnswer(question: string, ctx: ChatContext, hits: SiteHits =
     const p = model.programs.find(x => x.name === quoted);
     if (p) return p.apply && /申請|書類|提出/.test(q) ? ansApply(p, ctx.today) : ansProgram(p, ctx.today);
   }
-  // 「この件を説明して」は、政策の動きで開いている項目（カードの「AIに聞く」は、AIが書いた題を聞いた文に引かず、「この件」で聞く）
+  // 「この件を説明して」は、政策の動きで開いている項目（開いた動きの「AIに聞く」は、AIが書いた題を聞いた文に引かず、「この件」で聞く）
   const here = !quoted && /^(この件|この動き)/.test(q) && state.view === 'updates' && state.openUp ? model.upById.get(state.openUp) : undefined;
   if (here) return ansUpdate(here, ctx);
   if (state.view === 'apply' && /申請|書類|そろえ|提出/.test(q)) {
@@ -837,7 +837,7 @@ const PROGRAM_RE = /補助金|助成|給付|制度|支援|もらえる|使える
 /** いま受け付けているか・いつまでかを聞いていることば */
 const OPEN_RE = /受付中|募集中|受け付けて|申し?込め|応募でき|締切|しめきり|いつまで|まだ/;
 
-/** 一覧の行に出す数（「制度をさがす」のはじめのカードと同じ並びで、ここまで） */
+/** 一覧の行に出す数（「制度をさがす」のはじめの行と同じ並びで、ここまで） */
 const LIST_MAX = 5;
 
 /** 質問の立場から、マイページの立場へ（子育て世帯は「個人」）。同じなら「あなたに合う制度」で答える（ansMatched。その一覧は、立場で絞らない） */
@@ -857,7 +857,7 @@ function stateCounts(ps: readonly Program[], today: string): string {
 }
 
 /**
- * 一覧の行に添える、制度のきょうの状態（「制度をさがす」のカードの札と同じ statusWord のことば）。
+ * 一覧の行に添える、制度のきょうの状態（「制度をさがす」の行の右のボタンと同じ決まりの、statusWord のことば）。
  * いま受け付けていて締切があれば、ウォッチの締切の札と同じ言い方で締切まで（deadlinePhrase。先に済ませる手順の期限がまだなら、それを先に）
  */
 function programState(p: Program, ctx: ChatContext): string {
@@ -918,7 +918,7 @@ const jgrantsFor = (aud: AudId, ctx: ChatContext): ReturnType<typeof jgrantsPart
  * 立場を言って制度を聞かれたとき（「中小企業が申請できる補助金は？」）。答えの数と、並べる5件は、ボタンで開く画面の一覧とそろえる：
  *   ・マイページの立場が、聞かれた立場と同じ（子育て世帯は「個人」）：「あなたに合う制度」（ansMatched。開くのもその画面）
  *   ・設定がまだ、または立場がちがう：「すべての制度」でその立場を押した一覧（stanceList）。状態ごとの数を先に言い、
- *     はじめの5件を、きょうの受付の状態といっしょに。立場がちがうときは、画面のカードに「対象外の見込み」と出る数を言う
+ *     はじめの5件を、きょうの受付の状態といっしょに。立場がちがうときは、画面の行に「対象外の見込み」と出る数を言う
  * 立場を言わなければ、設定があれば「あなたに合う制度」、なければ、いま受け付けている制度（ansCalls）
  */
 function ansPrograms(aud: AudId, ctx: ChatContext): ChatReply {
@@ -931,7 +931,7 @@ function ansPrograms(aud: AudId, ctx: ChatContext): ChatReply {
   if (!list.length) return { text: 'その立場に合う制度は、いまの一覧にはありません。', action };
   const shown = list.slice(0, LIST_MAX);
   const jg = jgrantsFor(aud, ctx);
-  // 設定がほかの立場なら、画面のカードには、その設定でくらべた段階が出る（lib/match.ts。立場の合わない制度は「対象外の見込み」）
+  // 設定がほかの立場なら、画面の行には、その設定でくらべた段階が出る（lib/match.ts。立場の合わない制度は「対象外の見込み」）
   const lv = new Map(matchPrograms(list, pf).map(x => [x.p.id, x.m.lv]));
   const no = pf.kind ? list.filter(p => lv.get(p.id) === 'no').length : 0;
   const other = !pf.kind
@@ -1009,7 +1009,7 @@ function namedPrograms(q: string, ctx: ChatContext): Program[] {
   return out;
 }
 
-/** 名前で聞かれた制度の、きょうの受付の状態（「制度をさがす」のカードの「受付」と同じ statusLine の文）。公式のページを出典に */
+/** 名前で聞かれた制度の、きょうの受付の状態（「制度をさがす」で開いた中の「受付」と同じ statusLine の文）。公式のページを出典に */
 function ansProgramStates(ps: readonly Program[], ctx: ChatContext): ChatReply {
   const { today } = ctx;
   const [one] = ps;
@@ -1034,7 +1034,7 @@ function programStateSentence(p: Program, today: string): string {
 }
 
 /**
- * まだ来ていない、締切より前に済ませる手順の期限（「書類の発行依頼は12月4日まで（あと1日）」。カードの札と同じことば）。
+ * まだ来ていない、締切より前に済ませる手順の期限（「書類の発行依頼は12月4日まで（あと1日）」。制度の行と同じことば）。
  * 答えに出す受付の文（shown）がその日をすでに言っていれば（持続化補助金の「書類の依頼は2026年12月4日まで」）、くり返さないので ''
  */
 function cutAhead(p: Program, today: string, shown: string): string {

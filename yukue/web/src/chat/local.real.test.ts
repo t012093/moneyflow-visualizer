@@ -74,7 +74,7 @@ describe('かんたん応答：制度の受付（実際のデータ。「制度�
   const findList = (pf: Profile) => fitList(groupPrograms(matchPrograms(model.programs, pf), today));
   const jgN = filterJGrants(model.data.jgrants.items, { query: '', area: '' }, today).length;
 
-  it('「いま受付中の補助金は？」：受付中の制度を、すべて「制度をさがす」と同じ決まりで締切の近い順に。ほかの状態は、カードと同じ状態のことばで名前を。Jグランツは一覧と同じ数', () => {
+  it('「いま受付中の補助金は？」：受付中の制度を、すべて「制度をさがす」と同じ決まりで締切の近い順に。ほかの状態は、制度の行と同じ状態のことばで名前を。Jグランツは一覧と同じ数', () => {
     const same: Match = { lv: 'maybe', why: [], ask: [], confirm: [], checks: [] };
     const openIn = (ps: readonly Program[]) => orderMatches(ps.filter(p => p.status !== 'always').map(p => ({ p, m: same })), today).map(x => x.p).filter(p => statusWord(p, today) === '受付中');
     // データの日に、受付中の制度か受付中の補助金（Jグランツ）が無ければ、実際のものを写して受付中にしたものを足したデータで確かめる
@@ -128,7 +128,7 @@ describe('かんたん応答：制度の受付（実際のデータ。「制度�
     ['自治体が使える制度は？', 'local']
   ] as const;
 
-  it('立場で聞くと、答えの数とはじめの5件は、ボタンで開く「制度をさがす」の一覧と同じ（設定がまだ・例でためすの個人・事業者のどれでも）。どの行もカードと同じ状態のことば', () => {
+  it('立場で聞くと、答えの数とはじめの5件は、ボタンで開く「制度をさがす」の一覧と同じ（設定がまだ・例でためすの個人・事業者のどれでも）。どの行も画面の行と同じ状態のことば', () => {
     for (const preset of [null, 'person', 'biz'] as const) {
       for (const [q, aud] of QS) {
         const store = new AppStore(model, env);
@@ -143,7 +143,7 @@ describe('かんたん応答：制度の受付（実際のデータ。「制度�
         // 設定の立場が同じなら「あなたに合う制度」、ちがえば（まだなら）立場を押した一覧
         const same = !!preset && (preset === aud || (preset === 'person' && aud === 'family'));
         expect(findModeOf(store.getState()), where).toBe(same ? 'match' : 'all');
-        // 設定があるのに「立場だけで見ています」とは言わない。立場がちがえば、カードに「対象外の見込み」と出る数を言う
+        // 設定があるのに「立場だけで見ています」とは言わない。立場がちがえば、画面の行に「対象外の見込み」と出る数を言う
         expect(a.text.includes('立場だけで見ています'), where).toBe(!preset);
         if (preset && !same) {
           const no = matchPrograms(model.programs.filter(p => p.aud.includes(aud)), store.getState().pf).filter(x => x.m.lv === 'no').length;
@@ -432,7 +432,7 @@ describe('かんたん応答：規則の知らない話題のことば（実際�
    * 申請で気をつけることの答え（ボタンが申請の準備）は、あとの回で、申請の準備の画面の段階にそろえた（lib/apply.ts の applySteps：
    * そろえるものの一覧がない制度に「次のとおりです」と言わず、下書きのひな形がある制度だけ、申請の準備で下書きまで手伝うと言う。
    * 受付が終わった回には、下書きを言わない）。前の回の答えの、そろえるものの行だけを、その決まりで書きかえたもの（ほかの文・ボタンは前の回のまま）。
-   * 受付が終わった回のボタンも、あとの回で制度のカードにそろえた（申請の準備をすすめず、制度をさがす と公式ページ。制度について聞かれたときの答えと同じ）
+   * 受付が終わった回のボタンも、あとの回で制度の行のボタンにそろえた（申請の準備をすすめず、制度をさがす と公式ページ。制度について聞かれたときの答えと同じ）
    */
   const applyNow = (b: ChatReply): ChatReply => {
     const run = b.action?.run;

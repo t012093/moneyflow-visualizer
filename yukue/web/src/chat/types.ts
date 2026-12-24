@@ -30,7 +30,7 @@ export type ViewAction =
   /** 申請の準備を始める */
   | { kind: 'apply'; id: string }
   /**
-   * ウォッチの画面を開く。id は案件のID（その案件のカードまで動かす）。
+   * ウォッチの画面を開く。id は案件のID（その案件の行まで動かす）。
    * target はウォッチの画面の中の要素の id（待ち受け「ws-…」、締切「wd-…」、欄「w-stand」など）。
    */
   | { kind: 'watch'; id?: string; target?: string }

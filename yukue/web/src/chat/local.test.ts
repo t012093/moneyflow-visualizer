@@ -233,10 +233,10 @@ describe('かんたん応答（手元の規則で答える）', () => {
       expect(a.action?.run, late).toEqual({ kind: 'updates', type: 'all', theme: 'all' });
       expect(a.actions, late).toEqual(late === 'failed' ? [{ label: '動きのまとめをもう一度読み込む', run: { kind: 'retry', file: 'briefing' } }] : undefined);
     }
-    // まだ集めていない（置かれていない）ときは、ふだんどおり何も言わない
-    const absent = makeModel({ updates: { generatedAt: '2026-11-24T09:00:00.000Z', items: updates }, briefing: null, missing: [{ path: DATA_FILES.briefing, kind: 'absent', reason: '' }] });
-    const st = new AppStore(absent, { readHash: () => 'home', writeHash: () => {}, isOverlay: () => false, now: () => new Date('2026-11-24T03:00:00Z') });
-    expect(localAnswer('きょうの動きをまとめて教えて', { model: absent, state: st.getState(), screen: '', today: '2026-11-24' }).text).toMatch(/^11月24日（火）までの1週間に/);
+    // ファイルは読めて、まとめがまだ無い（briefing が null）ときは、ふだんどおり何も言わない
+    const none = makeModel({ updates: { generatedAt: '2026-11-24T09:00:00.000Z', items: updates }, briefing: null });
+    const st = new AppStore(none, { readHash: () => 'home', writeHash: () => {}, isOverlay: () => false, now: () => new Date('2026-11-24T03:00:00Z') });
+    expect(localAnswer('きょうの動きをまとめて教えて', { model: none, state: st.getState(), screen: '', today: '2026-11-24' }).text).toMatch(/^11月24日（火）までの1週間に/);
   });
 
   it('まとめのはじめの文（briefLead）：まとめの日付・日付がないとき・まとめが使えず直近1週間から選んだとき', () => {
@@ -329,7 +329,7 @@ describe('かんたん応答（手元の規則で答える）', () => {
     expect(apply.action).toEqual({ label: '申請の準備を開く', run: { kind: 'apply', id: 'jidou' } });
   });
 
-  it('制度の答え：締切や、先に済ませる手順の期限を過ぎたら「受付中」と言わない（「制度をさがす」のカードと同じことば）', () => {
+  it('制度の答え：締切や、先に済ませる手順の期限を過ぎたら「受付中」と言わない（「制度をさがす」の行と同じことば）', () => {
     const hojo = program({
       id: 'hojo',
       name: 'テスト用の補助金',
@@ -347,8 +347,8 @@ describe('かんたん応答（手元の規則で答える）', () => {
     const env: Env = { readHash: () => 'home', writeHash: () => {}, isOverlay: () => false, now: () => new Date('2026-12-03T03:00:00Z') };
     const store = new AppStore(model, env);
     const ask = (q: string, today: string) => localAnswer(q, { model, state: store.getState(), screen: '', today });
-    // 期限の前：データの文のまま。データの文が手順の期限を言っていないので、何がいつまでかを足す（カードの札と同じことば）
-    // 一覧の行：カードの札と同じ状態のことばと、ウォッチの締切の札と同じ言い方の期限（手順の期限がまだなら、それを先に）
+    // 期限の前：データの文のまま。データの文が手順の期限を言っていないので、何がいつまでかを足す（制度の行と同じことば）
+    // 一覧の行：画面と同じ状態のことばと、ウォッチの締切の札と同じ言い方の期限（手順の期限がまだなら、それを先に）
     expect(ask('中小企業が申請できる補助金は？', '2026-12-03').text).toContain('・テスト用の補助金：上限50万円（受付中・書類の発行依頼は12月4日（金）まで（あと1日）。申請の締切は12月15日（火）17時です）\n');
     expect(ask('中小企業が申請できる補助金は？', '2026-12-04').text).toContain('・テスト用の補助金：上限50万円（受付中・書類の発行依頼は、きょう12月4日（金）まで。申請の締切は12月15日（火）17時です）\n');
     expect(ask('「テスト用の補助金」について教えて', '2026-12-03').text).toContain('担当は中小企業庁、いまの状態は「受付中 ・ 2026年12月15日 17時まで」です。書類の発行依頼は12月4日（金）まで（あと1日）です。\n');
@@ -370,7 +370,7 @@ describe('かんたん応答（手元の規則で答える）', () => {
     expect(ask('「テスト用の補助金」の申請で気をつけることは？', '2026-12-16').text).toMatch(/^締切の12月15日（火）17時を過ぎました。次の受付は、公式ページで確かめてください。\nテスト用の補助金の提出先/);
   });
 
-  it('申請で気をつけることの答え：受付が終わった回には「申請の準備を開く」を出さない（制度のカードと同じ。終わった回の申請の準備をすすめない）。かわりに公式ページ', () => {
+  it('申請で気をつけることの答え：受付が終わった回には「申請の準備を開く」を出さない（制度の行のボタンと同じ。終わった回の申請の準備をすすめない）。かわりに公式ページ', () => {
     const base = program({
       id: 'hojo',
       name: 'テスト用の補助金',
@@ -389,7 +389,7 @@ describe('かんたん応答（手元の規則で答える）', () => {
       const env: Env = { readHash: () => 'home', writeHash: () => {}, isOverlay: () => false, now: () => new Date(`${today}T03:00:00Z`) };
       return localAnswer('「テスト用の補助金」の申請で気をつけることは？', { model, state: new AppStore(model, env).getState(), screen: '', today });
     };
-    // 受付中・先の手順の期限を過ぎた（依頼済みの人は申請できる。カードも「申請の準備をする（依頼済みの人）」）：申請の準備を開く
+    // 受付中・先の手順の期限を過ぎた（依頼済みの人は申請できる。画面のボタンも「申請の準備をする（依頼済みの人）」）：申請の準備を開く
     for (const today of ['2026-12-03', '2026-12-05', '2026-12-15']) expect(ask(base, today).action, today).toEqual({ label: '申請の準備を開く', run: { kind: 'apply', id: 'hojo' } });
     // 締切を過ぎた・データの状態が「受付終了」：申請の準備を開かず、制度の一覧と、次の回を確かめる公式ページ
     const cases: [typeof base, string][] = [
@@ -439,7 +439,7 @@ describe('かんたん応答（手元の規則で答える）', () => {
     expect(ask('「小規模事業者持続化補助金（一般型 通常枠）第20回」の申請で気をつけることは？', '2026-12-03')).toMatch(
       /^事業支援計画書（様式4）の発行依頼は12月4日（金）まで（あと1日）です。\n小規模事業者持続化補助金（一般型 通常枠）第20回の提出先は、/
     );
-    // 期限を過ぎたら、カードと同じことば（あと何日、は言わない）
+    // 期限を過ぎたら、制度の行と同じことば（あと何日、は言わない）
     const cut = ask('中小企業が申請できる補助金は？', '2026-12-05');
     expect(cut).toContain('・小規模事業者持続化補助金（一般型 通常枠）第20回：上限 50万円（依頼済みの人だけ）\n');
     expect(cut).not.toContain('あと');
@@ -700,7 +700,7 @@ describe('かんたん応答：制度の受付（「制度をさがす」と同�
     expect(a.sources?.map(s => s.url)).toEqual(['https://example.go.jp/hayai', 'https://example.go.jp/osoi']);
   });
 
-  it('「中小企業が申請できる補助金は？」（設定がまだ）：開く画面（「すべての制度」で事業者を押した一覧）と同じ数・同じ並びで、どの行もカードと同じ状態', () => {
+  it('「中小企業が申請できる補助金は？」（設定がまだ）：開く画面（「すべての制度」で事業者を押した一覧）と同じ数・同じ並びで、どの行も画面の行と同じ状態', () => {
     const { ask, model, store } = setupCalls();
     const a = ask('中小企業が申請できる補助金は？');
     expect(a.text.split('\n')).toEqual([
@@ -750,14 +750,14 @@ describe('かんたん応答：制度の受付（「制度をさがす」と同�
     expect(findModeOf(store.getState())).toBe('match');
   });
 
-  it('マイページの立場が、聞かれた立場とちがうなら、立場を押した一覧と同じ数・並びで、画面のカードに「対象外の見込み」と出る数を言う（「立場だけで見ています」とは言わない）', () => {
+  it('マイページの立場が、聞かれた立場とちがうなら、立場を押した一覧と同じ数・並びで、画面の行に「対象外の見込み」と出る数を言う（「立場だけで見ています」とは言わない）', () => {
     const { ask, store, model } = setup();
     store.usePreset('person');
     const npo = ask('NPOが使える助成は？');
     expect(npo.text.split('\n').slice(0, 2)).toEqual(['NPO・団体が対象の制度は4件です（通年 4件）。', 'マイページの立場は「個人」なので、画面では、どれも「対象外の見込み」と出ます。']);
     expect(npo.text).not.toContain('立場だけで見ています');
     expect(npo.action?.run).toEqual({ kind: 'programs', aud: 'npo' });
-    // 一部だけ対象外：事業者の設定で、NPO・団体の一覧（数は、画面のカードと同じ照合：lib/match.ts）
+    // 一部だけ対象外：事業者の設定で、NPO・団体の一覧（数は、画面の行と同じ照合：lib/match.ts）
     store.usePreset('biz');
     const part = ask('NPOが使える助成は？');
     const npoList = model.programs.filter(p => p.aud.includes('npo'));
@@ -777,7 +777,7 @@ describe('かんたん応答：制度の受付（「制度をさがす」と同�
     expect(a.action?.run).toEqual({ kind: 'programs', aud: 'biz', matched: true });
   });
 
-  it('制度の名前で「まだ申し込める？」と聞かれたら、その制度の受付の文（カードの「受付」と同じ）。公式のページを出典に', () => {
+  it('制度の名前で「まだ申し込める？」と聞かれたら、その制度の受付の文（開いた中の「受付」と同じ）。公式のページを出典に', () => {
     const { ask } = setupCalls();
     const a = ask('持続化補助金はまだ申し込める？');
     expect(a.text.split('\n')[0]).toBe('・持続化補助金（テスト）：事業支援計画書の発行依頼は12月4日（金）で締め切られました。すでに依頼した人だけが、12月15日（火）17時まで申請できます。');

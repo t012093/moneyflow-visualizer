@@ -35,7 +35,7 @@ export function runViewAction(store: AppStore, action: ViewAction): void {
       store.startApply(action.id);
       break;
     case 'watch':
-      // 案件のIDだけなら、#watch/案件 で開く（ウォッチ中ならそのカード、まだなら上の中身のカードまで動かす）
+      // 案件のIDだけなら、#watch/案件 で開く（ウォッチ中ならその行、まだなら上に出る中身まで動かす）
       if (action.id && !action.target) store.showMatter(action.id);
       else store.showWatch(action.target ?? (action.id ? 'wm-' + action.id : undefined));
       break;
@@ -72,7 +72,7 @@ export function retryOutcome(file: OptionalKey, status: FileStatus): string {
   const name = DATA_NAMES[file];
   if (status.state === 'waiting') return `${name}を読み込んでいます…`;
   if (status.state === 'ready') return `${name}を読み込めました。もう一度聞いてください。`;
-  return status.file.kind === 'absent' ? `${name}は、まだありません。` : `${name}を読み込めませんでした。`;
+  return `${name}を読み込めませんでした。`;
 }
 
 /** ウォッチを書きかえる。書いたあと、ウォッチがこのブラウザーに保存できているかを返す（できていなければ false） */

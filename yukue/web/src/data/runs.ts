@@ -55,7 +55,7 @@ export function resetDatasetsRun(): void {
 function recordOf(lazy: Lazy<RunReport>): RunRecord & { retry?: () => void } {
   if (lazy.status === 'loading') return { state: 'loading', report: null };
   if (lazy.status === 'ready') return { state: 'ready', report: lazy.value };
-  return { state: lazy.kind === 'absent' ? 'absent' : 'failed', report: null, retry: lazy.retry };
+  return { state: 'failed', report: null, retry: lazy.retry };
 }
 
 export interface RunRecords {
@@ -67,17 +67,17 @@ export interface RunRecords {
 
 /**
  * 政策の動きと補助金を集めた記録の、いまの状態。起動のときに読んだもの（data/load.ts の data.run）と、
- * その読み込みの状態（まだ届いていない：waiting、読めなかった・まだない：missing の kind）から決める。
- * 読めなかった（まだない）ときは、そのファイルだけを読み直す retry を付ける（store.retryFile。読めれば data.run に入る）
+ * その読み込みの状態（まだ届いていない：waiting、読めなかった：missing）から決める。読めたのに記録が無ければ、absent。
+ * 読めなかった・記録が無いときは、そのファイルだけを読み直す retry を付ける（store.retryFile。読めれば data.run に入る）
  */
 export function latestRecord(data: Pick<AppData, 'run' | 'missing' | 'waiting'>, retry: () => void): RunRecords['updates'] {
   const s = fileStatus(data, 'run');
   if (s.state === 'waiting') return { state: 'loading', report: null };
-  if (s.state === 'missing') return { state: s.file.kind === 'absent' ? 'absent' : 'failed', report: null, retry };
+  if (s.state === 'missing') return { state: 'failed', report: null, retry };
   return data.run ? { state: 'ready', report: data.run } : { state: 'absent', report: null, retry };
 }
 
-/** 2つの収集の記録の、いまの状態。読めなかった（まだない）記録には、もう一度読む retry を付ける */
+/** 2つの収集の記録の、いまの状態。読めなかった記録には、もう一度読む retry を付ける */
 export function useRunRecords(data: Pick<AppData, 'run' | 'missing' | 'waiting'>, retry: () => void): RunRecords {
   const datasets = useLazy(loadDatasetsRun, 'runs/datasets');
   return { updates: latestRecord(data, retry), datasets: recordOf(datasets) };

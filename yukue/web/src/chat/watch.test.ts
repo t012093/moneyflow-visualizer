@@ -122,7 +122,7 @@ describe('AIに聞く：ウォッチの聞き方', () => {
     expect(a.text).toContain('「令和8年度 第2次補正予算」は、いま');
     // 動きのIDから、その動きが属する案件を引く
     store.openUpdate('mof:1');
-    // 段階の情報の無い発表は、段階を言わず、発表であることと、その日を言う（ウォッチの案件のカードと同じ文）
+    // 段階の情報の無い発表は、段階を言わず、発表であることと、その日を言う（ウォッチの行と同じ文）
     const one = ask('この件は、その後どうなった？').text;
     expect(one).toContain('「年金の検討会を開催」は、11月21日（土）の発表です。段階の情報はありません。');
     expect(one).not.toMatch(/いま「|次の段階|最後の段階/);
@@ -148,7 +148,7 @@ describe('AIに聞く：ウォッチの聞き方', () => {
     expect(a).toContain('「消費税の税率を引き下げる法律案」は、11月6日（金）に衆議院で否決されました。いまの状況は「本院議了」です。');
     expect(a).toContain('・11月6日（金） 衆議院で否決');
     expect(a).not.toMatch(/次の段階|次の節目|この先|見込み|いま「/);
-    // 未定の点が1つも無ければ、未定の点のことも言わない（ウォッチのカードと同じく、これから決まることとしては読ませない）
+    // 未定の点が1つも無ければ、未定の点のことも言わない（ウォッチの行と同じく、これから決まることとしては読ませない）
     expect(a).not.toMatch(/未定/);
     // 印の無い前の matters.json でも、同じく次の段階を言わない
     const old = { ...rejected };
@@ -1785,13 +1785,13 @@ describe('AIに聞く：AIが書いた題の案件を、題を引かずに聞く
     return { store, model, ask, late };
   }
 
-  it('ウォッチの案件のカードの「その後は？」：その案件を指してウォッチの画面を開き（store.showMatter。#watch/案件）「この件」で聞くと、その案件に答える。画面の1行に題と札', () => {
+  it('ウォッチの案件の「その後は？」：その案件を指してウォッチの画面を開き（store.showMatter。#watch/案件）「この件」で聞くと、その案件に答える。画面の1行に題と札', () => {
     const { store, model, ask } = setupAiMatter();
     store.watchMatter(AI);
     store.go('watch');
     // アドレスが案件を指していなければ、「この件」はどれか決めない
     expect(ask('この件は、その後どうなった？').text).not.toContain(AI_T);
-    // カードのボタンと同じ動かし方（人が書いた題の答えが動かすのと同じ）
+    // ウォッチの行のボタンと同じ動かし方（人が書いた題の答えが動かすのと同じ）
     store.showMatter(AI);
     expect(store.getState().arg).toBe(textArg(AI));
     const a = ask('この件は、その後どうなった？');
@@ -1805,7 +1805,7 @@ describe('AIに聞く：AIが書いた題の案件を、題を引かずに聞く
     expect(screenAi(model, store.getState())).toBe(false);
   });
 
-  it('政策の動きのカードの「AIに聞く」：AIが書いた題は引かず「この件を説明して」。開いている項目として答える（要約には［AI要約］）', () => {
+  it('政策の動きで開いた動きの「AIに聞く」：AIが書いた題は引かず「この件を説明して」。開いている項目として答える（要約には［AI要約］）', () => {
     const { store, ask } = setupAiMatter();
     store.openUpdate(AI);
     const a = ask('この件をわかりやすく説明して');
@@ -1834,7 +1834,7 @@ describe('AIに聞く：AIが書いた題の案件を、題を引かずに聞く
   });
 });
 
-describe('AIに聞く：ウォッチの案件として見た公募も、同じ公募の制度の、締切より前の手順の期限を言う（政策の動きのカードと同じ）', () => {
+describe('AIに聞く：ウォッチの案件として見た公募も、同じ公募の制度の、締切より前の手順の期限を言う（政策の動きの行と同じ）', () => {
   const JG = 'https://www.jgrants-portal.go.jp/subsidy/a0WfQ000003kEuHUAU';
   const GRANT = { steps: ['予告', '公募中', '審査', '採択'], index: 1, label: '公募中' };
   const T = '持続化補助金（創業型）第4回の公募';
