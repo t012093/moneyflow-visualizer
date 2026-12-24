@@ -45,7 +45,7 @@
 @keyframes ch-pulse{0%,100%{opacity:.25}50%{opacity:1}}
 /* 画面を動かすボタン（いくつでも。折り返す） */
 .ch-acts{display:flex;flex-wrap:wrap;gap:8px;min-width:0}
-.act{display:inline-flex;align-items:center;gap:8px;max-width:100%;min-height:44px;padding:6px 18px;border:2px solid var(--ink);border-radius:22px;background:var(--ground);font-size:15px;font-weight:700;line-height:1.4;text-align:start}
+.act{display:inline-flex;align-items:center;gap:8px;max-width:100%;min-height:44px;padding:6px 18px;border:2px solid var(--ink);border-radius:22px;background:var(--ground);font-size:16px;font-weight:700;line-height:1.4;text-align:start}
 .act:hover{background:var(--hover)}
 .act .ic{width:14px;height:14px;stroke-width:2.4}
 .act[aria-disabled="true"]{opacity:.5;cursor:default}
@@ -61,16 +61,16 @@
 .msrc{color:var(--quiet);font-size:15px}
 .ch-src{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 16px;min-width:0;font-size:15px}
 .ch-src-h{color:var(--quiet)}
-.dock .ch-chip{display:inline-block;font-size:15px;overflow-wrap:anywhere}
+.dock .ch-chip{display:inline-block;font-size:16px;overflow-wrap:anywhere}
 .ch-chip .ic{display:inline-block;margin-left:5px;vertical-align:-1px}
-.ch-more{padding:4px 0;font-size:15px;font-weight:700;text-decoration:underline;text-decoration-thickness:1.5px;text-underline-offset:.28em}
+.ch-more{padding:4px 0;font-size:16px;font-weight:700;text-decoration:underline;text-decoration-thickness:1.5px;text-underline-offset:.28em}
 /* 知らせ（上限・止めた・待ち時間・失敗・動かさなかった）。失敗・断り・待ちは、太い字で（朱は「もうすぐ・いま動いた」だけに使う） */
 .ch-note{color:var(--quiet);font-size:15px;line-height:1.7;overflow-wrap:anywhere}
 .ch-note[data-kind="wait"],.ch-note[data-kind="error"],.ch-note[data-kind="refusal"]{color:var(--ink);font-weight:700}
 
 /* 質問の例 */
 .sugg{display:flex;flex-wrap:wrap;gap:8px;padding:14px 24px 4px}
-.sugg button{min-height:44px;padding:6px 16px;border:1.5px solid var(--field);border-radius:22px;font-size:15px;line-height:1.4}
+.sugg button{min-height:44px;padding:6px 16px;border:1.5px solid var(--field);border-radius:22px;font-size:16px;line-height:1.4}
 .sugg button:hover{background:var(--hover)}
 
 /* 入力 */
@@ -88,7 +88,7 @@
 .ch-foot-l{display:inline;margin-right:14px;overflow-wrap:anywhere}
 .ch-s{display:inline-block;max-width:100%}
 .ch-foot-l a,.ch-foot-m a{color:var(--ink)}
-.ch-foot-b{display:inline-flex;align-items:center;gap:4px;color:var(--ink);font-weight:700;white-space:nowrap}
+.ch-foot-b{display:inline-flex;align-items:center;gap:4px;color:var(--ink);font-size:16px;font-weight:700;white-space:nowrap}
 .ch-foot-b:hover{text-decoration:underline;text-underline-offset:.28em}
 .ch-foot-b .ic{width:13px;height:13px;stroke-width:2.6;transform:rotate(90deg);transition:transform .15s}
 .ch-foot-b[aria-expanded="true"] .ic{transform:rotate(-90deg)}

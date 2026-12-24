@@ -6,10 +6,17 @@ const fs = require('fs');
 const path = require('path');
 const { STEP } = require('../lib/steps.cjs');
 const { BASE, SHOTS, SIZES, JARGON, check } = require('../lib/kit.cjs');
+const { riverOf } = require('./shared/flow.cjs');
 const { FRAMES, openNotHere } = require('./shared/nothere.cjs');
+const { pagesOf, openAs, toPage } = require('./shared/pages.cjs');
+/** お金の流れが、データの使いみちをみな出しているか（空の画面や、途中で止まった画面でない） */
+const flowWhole = async (page, data) => {
+  const uses = (await riverOf(page)).use.map(u => u.href);
+  return uses.length > 0 && data.budget.use.every(u => uses.includes(`#flow/${u.id}`));
+};
 /* ---------- 画面が壊れたとき：本文の場所に知らせを出し、ナビはそのまま使える ---------- */
 async function crash(R) {
-  const { browser } = R;
+  const { browser, data } = R;
   const where = '画面が壊れたとき';
   console.log(`\n== ${where} ==`);
   for (const size of SIZES) {
@@ -35,7 +42,7 @@ async function crash(R) {
     if (size.width >= STEP.words) await page.click('.hdr .nav a[href="#flow"]');
     else await page.click('.tabbar a[href="#flow"]');
     await page.waitForSelector('section.view[data-view="flow"]');
-    check(where, `${size.name}：ナビで、ほかの画面へ移れる`, (await page.locator('#v-failed').count()) === 0 && (await page.locator('svg.fl g.nd').count()) > 5, undefined);
+    check(where, `${size.name}：ナビで、ほかの画面へ移れる`, (await page.locator('#v-failed').count()) === 0 && (await flowWhole(page, data)), undefined);
     check(where, `${size.name}：ページ全体は止まらない`, pageErrors.length === 0, pageErrors);
     await context.close();
   }
@@ -49,18 +56,20 @@ async function shell(R) {
   for (const [size, scheme] of [
     [SIZES[0], 'light'],
     [SIZES[1], 'dark'],
-    // ふだんのヘッダーが印だけになる幅（360px 未満）でも、サイトの名前を出す
-    [{ name: '320', width: 320, height: 640 }, 'light']
+    // ふだんのヘッダーが印だけになる幅（STEP.brandName より狭い）でも、サイトの名前を出す
+    [{ name: '320', width: 320, height: 640 }, 'light'],
+    [{ name: '320', width: 320, height: 640 }, 'dark']
   ]) {
     const at = `${size.name}・${scheme}`;
     const context = await browser.newContext({ viewport: { width: size.width, height: size.height }, colorScheme: scheme, locale: 'ja-JP', acceptDownloads: true });
     await context.route('**/*', route => (route.request().url().startsWith(BASE) ? route.continue() : route.abort()));
     // 確かめるために、日時を文字にする関数を、合図のあとだけ壊す（ナビのウォッチの数を描くところでも使う。
-    // その数は、ウォッチの中身かきょうが変わったときだけ数え直すので、壊したあとにウォッチに1件足して、数え直させる）
+    // その数は、ウォッチの中身かきょうが変わったときだけ数え直すので、壊したあとにウォッチに1件足して、数え直させる）。
+    // 押したとき、いつ足したかを書く1回（state/store.ts の nowIso）は通す。止めるのは、そのあとの描きなおし
     await context.addInitScript(() => {
       const iso = Date.prototype.toISOString;
       Date.prototype.toISOString = function () {
-        if (window.__break) throw new RangeError('Invalid time value');
+        if (window.__break && window.__break++ > 1) throw new RangeError('Invalid time value');
         return iso.call(this);
       };
     });
@@ -70,8 +79,8 @@ async function shell(R) {
     await page.click('#v-me button:has-text("例でためす：創業2年の個人事業主")');
     await page.evaluate(() => (window.location.hash = 'watch'));
     await page.waitForSelector('section.view[data-view="watch"]');
-    await page.evaluate(() => (window.__break = true));
-    await page.locator('#v-watch .w-start button[id^="wa-"]').first().click();
+    await page.evaluate(() => (window.__break = 1));
+    await page.locator('#v-watch #w-start button[id^="wa-"]').first().click();
     await page.waitForSelector('#v-broken');
     const box = page.locator('#v-broken .shell-failed');
     check(
@@ -161,8 +170,9 @@ async function boot(R) {
   const late = (await page.locator('#root').innerText()).trim();
   const link = await page.locator('.boot-late a').getAttribute('href');
   check(where, 'しばらくしても画面ができなければ：読み込めていないと伝え、読み込み直すリンク（置き場所から取り直す「?」）', late.includes('ページを読み込めていません。') && link === '?' && !late.includes('読み込んでいます…') && Date.now() - t0 >= 9000, { late, link, after: Date.now() - t0 });
-  const look = await page.locator('.boot-late a').evaluate(a => ({ line: getComputedStyle(a).textDecorationLine, color: getComputedStyle(a).color, text: getComputedStyle(a.parentElement).color }));
-  check(where, '読み込み直すリンクは、リンクと分かる形（下線と色）', look.line.includes('underline') && look.color !== look.text, look);
+  // このサイトのリンクは、色ではなく下線と太さで分かる（docs/design.md。朱は「もうすぐ・いま動いた」だけに使う）
+  const look = await page.locator('.boot-late a').evaluate(a => ({ line: getComputedStyle(a).textDecorationLine, weight: Number(getComputedStyle(a).fontWeight), text: Number(getComputedStyle(a.parentElement).fontWeight) }));
+  check(where, '読み込み直すリンクは、リンクと分かる形（下線と太さ）', look.line.includes('underline') && look.weight >= 700 && look.weight > look.text, look);
   if (SHOTS) await page.screenshot({ path: `${SHOTS}/boot-nojs-320-light.png` });
   const m = await page.evaluate(() => ({ doc: document.documentElement.scrollWidth, win: innerWidth }));
   check(where, '320px でも、はみ出さない', m.doc <= m.win, m);
@@ -251,15 +261,15 @@ async function boot(R) {
     await p2.waitForSelector(`section.view[data-view="${v.split('/')[0]}"]`);
     await p2.waitForTimeout(400);
   }
-  // ホームの帯（色と長さを React の style で付ける）が、決まりの下でも出ている
+  // お金の流れの表の、金額の棒（長さを React の style の変数で付ける）が、決まりの下でも出ている
   await p2.evaluate(() => {
-    window.location.hash = 'home';
+    window.location.hash = 'flow';
   });
-  await p2.waitForSelector('#v-home .hm-seg');
-  const seg = await p2.locator('#v-home .hm-seg').first().evaluate(a => ({ grow: getComputedStyle(a).flexGrow, bg: getComputedStyle(a).backgroundColor, w: a.getBoundingClientRect().width }));
+  await p2.waitForSelector('#v-flow .mn-tbl .mn-bar', { state: 'attached' });
+  const bars = await p2.evaluate(() => [...document.querySelectorAll('#v-flow .mn-tbl .mn-bar')].filter(b => b.getClientRects().length).map(b => ({ w: b.getBoundingClientRect().width, bg: getComputedStyle(b).backgroundColor })));
   const hits = await p2.evaluate(() => window.__cspHits);
   check(where, `安全の決まりの下で、${cspViews.length}の画面に止められたものがない`, hits.length === 0, hits.slice(0, 5));
-  check(where, '安全の決まりの下でも、ホームの帯の色と長さが付く', Number(seg.grow) > 0 && seg.bg !== 'rgba(0, 0, 0, 0)' && seg.w > 20, seg);
+  check(where, '安全の決まりの下でも、お金の流れの表の棒の色と長さが付く', bars.length > 2 && bars.every(b => b.w > 0 && b.bg !== 'rgba(0, 0, 0, 0)') && new Set(bars.map(b => Math.round(b.w))).size > 2, bars.slice(0, 5));
   await c2.close();
 }
 
@@ -341,13 +351,18 @@ async function loading(R) {
       }
     }).observe(document.body, { subtree: true, childList: true, characterData: true });
   }, before);
+  // 「AIに聞く」は、はじめは閉じている
+  await page.click('.hdr .btn-ai');
+  await page.waitForSelector('#shell.dock-open');
   await page.click('.dock .sugg button >> nth=1');
   await page.waitForSelector('.dock .msg.ai .act');
   const texts = await page.evaluate(() => window.__bubbleTexts);
   const final = await page.locator('.dock .msg.ai').last().locator('.bub:not(.thinking)').textContent();
   check(where, '動きを減らす設定では、答えを一度に出す', texts.length === 1 && texts[0] === final, { texts: texts.length, first: (texts[0] || '').slice(0, 30), final: (final || '').slice(0, 30) });
-  const dur = await page.evaluate(() => getComputedStyle(document.querySelector('.fl .rib')).transitionDuration);
-  check(where, '動きを減らす設定では、図の変化を待たせない', dur === '0s', dur);
+  // 図の線（えらんだときに色を変え、はじめに流れて見せる）は、変わりも動きも持たない
+  const moves = await page.evaluate(() => [...document.querySelectorAll('.fl path, .fl, .f2 path, .f2')].map(e => getComputedStyle(e)).filter(cs => cs.transitionDuration !== '0s' || cs.animationName !== 'none').length);
+  const paths = await page.locator('.fl path').count();
+  check(where, '動きを減らす設定では、図の変化を待たせない', paths > 0 && moves === 0, { paths, moves });
   await context.close();
 }
 
@@ -371,7 +386,7 @@ async function notHere(R) {
 
 /** データが読めないとき（必須のファイル。無くてもよいファイルが無いときは、find.failed・about.failed） */
 async function failed(R) {
-  const { browser } = R;
+  const { browser, data } = R;
   const where = '読み込みの失敗';
   console.log(`\n== ${where} ==`);
   const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
@@ -389,12 +404,142 @@ async function failed(R) {
   await page.waitForSelector('.state[role="alert"]');
   const msg = await page.locator('.state').innerText();
   check(where, '読めなかったことと、どのデータかを、ふつうの名前で伝える（ファイルの名前と応答の番号は出さない）', msg.includes('データを読み込めませんでした') && msg.includes('予算の数字（読み込めませんでした）') && msg.includes('政策の動き（読み込めませんでした）') && !msg.includes('.json') && !msg.includes('503'), msg);
-  check(where, '上のナビは出ている', (await page.locator('.hdr .nav a[aria-current="page"]').innerText()) === 'お金の流れ', undefined);
+  check(where, '上のナビは出ている', (await page.locator('.hdr .nav a[aria-current="page"]').textContent()) === 'お金の流れ', undefined);
   fail = false;
   await page.click('.state button');
   await page.waitForSelector('section.view[data-view="flow"]');
-  check(where, '「もう一度読み込む」で読み直せる', (await page.locator('svg.fl g.nd').count()) > 5, undefined);
+  check(where, '「もう一度読み込む」で読み直せる', await flowWhole(page, data), await riverOf(page).then(r => r.use.length));
   await context.close();
 }
 
-module.exports = { crash, shell, boot, silent, loading, notHere, failed };
+/* ---------- どの画面も：いちばん大事なファイルが、おそい・答えない・こわれているとき ---------- */
+
+/**
+ * 画面ごとの、いちばん大事なファイル（data/ の下）。それが無いと、その画面の中身が書けないもの。
+ * 予算・政策の動き・制度の3つは、起動に要るファイルなので、届くまで、どの画面でも同じ1文を出す（src/data/load.ts）
+ */
+const MAIN_FILE = {
+  ホーム: 'updates/latest.json',
+  お金の流れ: 'budget/fy2026.json',
+  使いみち1つ: 'budget/fy2026.json',
+  政策の動き: 'updates/latest.json',
+  制度をさがす: 'programs/curated.json',
+  すべての制度: 'programs/curated.json',
+  受付中の補助金: 'programs/jgrants.json',
+  ウォッチ: 'matters.json',
+  マイページ: 'programs/curated.json',
+  申請の準備: 'programs/curated.json',
+  事業と支出先: 'rs/index.json',
+  事業1件: 'rs/index.json',
+  支出先1件: 'rs/payees.json',
+  'さがす（結果）': 'rs/index.json',
+  このサイトについて: 'runs/latest.json',
+  AIとつなぐ: 'budget/fy2026.json'
+};
+const HOW = {
+  late: { name: '4秒おくれて届く', width: 390, height: 844 },
+  failing: { name: '答えない（503）', width: 1440, height: 900 },
+  broken: { name: '中身がこわれている', width: 390, height: 844 }
+};
+
+/** 本文の、見えている文字（空白は取る）。「きょう」の時刻のような、時計で変わるものは無い（時計は止めてある） */
+const mainText = page => page.evaluate(() => document.querySelector('main').innerText.replace(/[\s\u200b]+/g, ''));
+/** 待っている・読めなかったと言っている文と、もう一度読み込むボタン（見えているもの） */
+const told = page =>
+  page.evaluate(() => {
+    const seen = e => e.getClientRects().length > 0 && getComputedStyle(e).visibility !== 'hidden' && !e.closest('.sr');
+    const main = document.querySelector('main');
+    return {
+      waits: /読み込んでいます/.test(main.innerText),
+      fails: (main.innerText.match(/[^。\n]*読み込めませんでした[^。\n]*/g) || []).map(t => t.trim()),
+      // ウォッチの、追っている案件の行（wm-）は、1件ずつ「この案件の中身を…」と言い、その行にもボタンを1つ持つ（watch.late で見る）
+      retry: [...main.querySelectorAll('button')].filter(b => seen(b) && b.textContent.trim() === 'もう一度読み込む' && !b.closest('[id^="wm-"]')).length
+    };
+  });
+
+/** 制度をさがすの中の、別の一覧（受付中の補助金）へ。起動に要るファイル（制度）が届いていないあいだは、えらぶボタンがまだ無い（届いたあとで toPage がえらぶ） */
+async function pickMode(page, p) {
+  if (!p.mode || MAIN_FILE[p.name] === 'programs/curated.json') return;
+  await page.locator('#v-find .fd-modes button', { hasText: p.mode }).click();
+}
+
+/** 上（せまい幅は下）のメニューで、ほかの画面へ移れて、もどれる */
+async function menusWork(page, p) {
+  const narrow = page.viewportSize().width < STEP.words;
+  const to = p.view === 'flow' ? 'updates' : 'flow';
+  await page.locator(narrow ? `.tabbar a[href="#${to}"]` : `.hdr .nav a[href="#${to}"]`).click();
+  await page.waitForFunction(to => location.hash.startsWith('#' + to) && document.querySelector('main') && [...document.querySelectorAll('.nav a, .tabbar a')].some(a => a.getClientRects().length && a.getAttribute('href') === '#' + to && a.getAttribute('aria-current') === 'page'), to, { timeout: 15000 });
+  await page.evaluate(h => (window.location.hash = h), p.hash);
+  await pickMode(page, p);
+}
+
+/**
+ * どの画面でも：ほんとうのことを1文で言い、もう一度読み込むボタンが1つだけあり、メニューは使え、
+ * ファイルが届けば、読み直さなくても、はじめから届いたときと同じ中身になる
+ */
+async function everyMain(R) {
+  const pages = pagesOf(R).filter(p => p.who === 'used' && !p.ask);
+  const queue = Object.keys(HOW).flatMap(how => pages.map(p => ({ p, how })));
+  await Promise.all([0, 1].map(async () => {
+    while (queue.length) {
+      const { p, how } = queue.shift();
+      const file = MAIN_FILE[p.name];
+      const at = `届かないとき ${p.name}（${file}）：${HOW[how].name}`;
+      const { width, height } = HOW[how];
+      let good = false;
+      let open;
+      const gate = new Promise(r => (open = r));
+      const { context, page, errors } = await openAs(R, 'used', { viewport: { width, height } }, async route => {
+        if (good || new URL(route.request().url()).pathname !== new URL('data/' + file, BASE).pathname) return false;
+        if (how === 'late') {
+          await gate;
+          return false;
+        }
+        await route.fulfill(how === 'failing' ? { status: 503, body: 'busy' } : { status: 200, contentType: 'application/json', body: '{"generatedAt": "2026' });
+        return true;
+      });
+      try {
+        await page.goto(BASE + '#' + p.hash);
+        await page.evaluate(() => (window.__same = true));
+        await pickMode(page, p);
+        if (how === 'late') {
+          await page.waitForFunction(() => document.querySelector('main') && /読み込んでいます/.test(document.querySelector('main').innerText));
+          await page.clock.runFor(4000);
+          const t = await told(page);
+          check(at, '待っているあいだ：「読み込んでいます」と言い、読めなかったとは言わない', t.waits && t.fails.length === 0 && t.retry === 0, t);
+          await menusWork(page, p);
+          good = true;
+          open();
+        } else {
+          await page.waitForFunction(() => document.querySelector('main') && /読み込めませんでした/.test(document.querySelector('main').innerText), null, { timeout: 30000 });
+          const t = await told(page);
+          check(at, '読めなかったとき：何が読めなかったかを、ふつうの名前の1文で言い、「もう一度読み込む」が1つだけある', t.fails.length > 0 && t.fails.every(x => !/\.json|\d{3}|undefined|null|Error/.test(x)) && t.retry === 1, t);
+          await menusWork(page, p);
+          await page.waitForFunction(() => /読み込めませんでした/.test(document.querySelector('main').innerText), null, { timeout: 30000 });
+          good = true;
+          await page.locator('main button', { hasText: 'もう一度読み込む' }).first().click();
+        }
+        check(at, '待つあいだも、メニューでほかの画面へ移れて、もどれる', true, undefined);
+        await toPage(page, p);
+        await page.evaluate(() => window.scrollTo(0, 0));
+        const [here, same] = [await mainText(page), await page.evaluate(() => window.__same === true)];
+        // くらべる相手：はじめから届いたときの、同じ画面
+        const plain = await openAs(R, 'used', { viewport: { width, height } });
+        await toPage(plain.page, p);
+        const want = await mainText(plain.page);
+        await plain.context.close();
+        const i = [...want].findIndex((c, k) => c !== here[k]);
+        check(at, '届いたら、ページを読み直さなくても、はじめから届いたときと同じ中身になる', same && here === want, { same, n: [here.length, want.length], here: here.slice(Math.max(0, i - 10), i + 40), want: want.slice(Math.max(0, i - 10), i + 40) });
+        // わざと答えなかったファイルの分は、ブラウザーがコンソールに書く
+        const other = errors.filter(e => !e.includes(file));
+        check(at, 'ページとコンソールのエラーがない', other.length === 0, other.slice(0, 3));
+      } catch (e) {
+        check(at, '途中で止まらずに、終わりまで確かめる', false, String((e && e.stack) || e).slice(0, 400));
+      }
+      open();
+      await context.close();
+    }
+  }));
+}
+
+module.exports = { crash, shell, boot, silent, loading, notHere, failed, everyMain };

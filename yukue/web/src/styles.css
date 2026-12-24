@@ -18,7 +18,7 @@
   /* 行の区切り（濃い・うすい・いちばんうすい） */
   --rule:#a9c3d2; --rule-2:#c9dae4; --rule-3:#dce7ed;
   /* 測る線：空いている分・たまった分、段階の線のまだの丸 */
-  --track:#b7ccd8; --bar:#2b86ae; --dot-line:#7e9baf;
+  --track:#b7ccd8; --bar:#2b86ae; --dot-line:#7996ab;
   /* 入力と札のふち、おもなボタン、さわったときの地 */
   --field:#56758b; --fill:#0e2a47; --on-fill:#fff; --fill-hover:#1b5e8c; --hover:#e3eff4;
   /* 流れの線：濃いほうから6つ。えらんだ流れは朱の6つ */
@@ -100,7 +100,8 @@ input,select,textarea{font:inherit;color:inherit;letter-spacing:inherit}
 .btn .ic{width:16px;height:16px;stroke-width:2.2}
 .btn-ghost{background:var(--ground);color:var(--ink);border-color:var(--ink)}
 .btn-ghost:hover{background:var(--hover);border-color:var(--ink)}
-.btn:disabled,.btn[aria-disabled="true"],.chip:disabled{opacity:.5;cursor:default}
+/* 押せないあいだ：塗らずに、とぎれた線のふち。ことばは読める濃さのまま（うすく透かすと、読めない） */
+:is(.btn,.chip):is(:disabled,[aria-disabled="true"]){background:var(--ground);border-color:var(--field);border-style:dashed;color:var(--quiet);cursor:default}
 .lnk{font-size:16px;font-weight:700;line-height:1.5;text-decoration:underline;text-decoration-thickness:1.5px;text-underline-offset:.28em}
 button.lnk{padding:5px 0}
 .lnk:hover{text-decoration-thickness:3px}
@@ -151,6 +152,7 @@ input[type="checkbox"],input[type="radio"]{accent-color:var(--fill)}
 .skip:not(:focus){width:1px;height:1px;padding:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 .hdr-in{display:flex;align-items:center;gap:34px;height:var(--header-h);max-width:1440px;margin:0 auto;padding-left:max(min(40px,2.778%),env(safe-area-inset-left,0px));padding-right:max(min(40px,2.778%),env(safe-area-inset-right,0px))}
 .hdr a,.hdr button{color:var(--ink);text-decoration:none;white-space:nowrap}
+.hdr .skip{color:var(--on-fill)}
 .brand{display:flex;align-items:center;gap:11px;flex:none;min-height:44px;margin-right:auto}
 .brand-mark{display:block;flex:none;width:32px;height:32px;fill:none;stroke-width:2.7}
 .brand-name{font-weight:700;font-size:25px;letter-spacing:.08em;line-height:1}
@@ -174,7 +176,7 @@ input[type="checkbox"],input[type="radio"]{accent-color:var(--fill)}
   .brand{gap:8px}
   .brand-mark{width:27px;height:27px}
   .brand-name{font-size:20px;letter-spacing:.06em}
-  .nav a,.hdr-link,.btn-ai{padding:12px 0;font-size:15px;line-height:20px}
+  .nav a,.hdr-link,.btn-ai{padding:12px 0;font-size:16px;line-height:20px}
   /* 短い名前の項目も、指で押せる幅に（字と線の幅は変えない） */
   .nav a::after{content:"";position:absolute;inset:0 -7px}
   .nav-n{min-width:22px;height:22px;margin-left:5px;padding:0 6px;font-size:14px}
@@ -296,6 +298,7 @@ a.up-ai:hover{border-color:var(--ink);color:var(--ink)}
    せまい画面と、指で操作する端末では、ことばのボタンの押せる範囲を 44px の高さにする */
 @media (max-width:1023.98px),(pointer:coarse){
   button.lnk,.tog,.srcl{padding:10px 0}
+  button.lnk{min-width:44px;text-align:start}
   /* 文の中のリンクは、上下のあきが行の高さを変えないので、字の高さから 44px に */
   a.lnk{padding:12px 0}
   /* リンクになっているAIの札は、小さいまま、押せる範囲だけを広げる */
@@ -341,6 +344,7 @@ a.up-ai:hover{border-color:var(--ink);color:var(--ink)}
   /* 紙では押せないもの（サイトの中のボタン・えらんでいない札）は、刷らない。外のページへのボタンは、番地のついたリンクにして残す */
   .btn:not([target]),button.lnk,.tog,.chip:not([aria-pressed="true"]){display:none}
   .btn[target]{display:inline;width:auto;min-height:0;padding:0;border:0;background:none;color:var(--ink);text-align:start;text-decoration:underline;text-underline-offset:.28em}
+  .srcl{display:inline}
   h1,h2,h3{break-after:avoid}
   article,figure{break-inside:avoid}
   /* 外へのリンクは、番地も刷る。行の全体を押せるように広げた形（::after を重ねる）のリンクも、番地は字のうしろに置く */

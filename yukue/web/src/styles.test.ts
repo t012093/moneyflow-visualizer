@@ -61,7 +61,7 @@ describe('色', () => {
     ] as const;
     for (const [name, theme] of [['明るい色', light], ['暗い色', byDevice]] as const) {
       for (const [a, b] of text) expect(contrast(theme[a]!, theme[b]!), `${name}：${a} と ${b}`).toBeGreaterThanOrEqual(4.5);
-      for (const [a, b] of marks) expect(contrast(theme[a]!, theme[b]!), `${name}：${a} と ${b}`).toBeGreaterThanOrEqual(2.9);
+      for (const [a, b] of marks) expect(contrast(theme[a]!, theme[b]!), `${name}：${a} と ${b}`).toBeGreaterThanOrEqual(3);
     }
   });
 

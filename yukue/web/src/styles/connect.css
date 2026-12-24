@@ -15,7 +15,7 @@
 .cn-snip code{font-size:15px;line-height:1.65}
 .cn-snip .btn{min-width:124px}
 .cn-by-hand{grid-column:1/-1;margin:0}
-.cn-code{color:var(--quiet);font-size:15px}
+.cn-code{color:var(--quiet);font-size:16px}
 .cn-docs{margin:26px 0 6px}
 @container main (max-width:719.98px){
   .k-sup+.cn-now{display:block}

@@ -51,6 +51,7 @@
 .mn-life+.k-fold{margin-top:18px}
 .mn-after{padding-top:16px}
 .mn-cite{color:var(--quiet);font-size:15px;line-height:24px}
+:is(.mn-cap,.mn-cite) a{font-size:16px}
 .mn-cite+.mn-text{margin-top:14px}
 .mn-years{width:auto;min-width:min(420px,100%)}
 
@@ -71,7 +72,7 @@
 .mn-tbl .is-sum :is(th,td){border-bottom-color:var(--ink)}
 .mn-grp th{padding-top:30px!important;border-bottom-color:var(--ink)!important;color:var(--quiet);font-size:16px!important}
 .mn-refs{margin-left:6px;white-space:nowrap}
-.mn-refs a{position:relative;display:inline-block;min-width:24px;padding:4px 5px;color:var(--quiet);font:400 15px/1.2 var(--font-num);text-align:center;text-decoration-thickness:1px}
+.mn-refs a{position:relative;display:inline-block;min-width:24px;padding:4px 5px;color:var(--quiet);font:400 16px/1.2 var(--font-num);text-align:center;text-decoration-thickness:1px}
 .mn-notes{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px 40px;margin-top:26px;font-size:16px;line-height:1.65}
 .mn-notes>li{display:grid;grid-template-columns:26px minmax(0,1fr)}
 .mn-notes .n{font-size:20px;line-height:32px}
@@ -147,6 +148,7 @@
 .mn-oa small{margin-left:3px;font-size:15px}
 .mn-fan a:hover b,.mn-springs a:hover b{text-decoration:underline;text-decoration-thickness:3px;text-underline-offset:.3em}
 .mn-fan .is-now,.mn-springs .is-now{color:var(--soon)}
+.mn-fan .is-now b,.mn-springs .is-now b{text-decoration:underline;text-decoration-thickness:3px;text-underline-offset:.3em}
 
 /* ---------- お金の出どころ ---------- */
 .mn-springs{display:grid;grid-template-columns:66% minmax(0,1fr);max-width:1440px;margin:28px auto 0}
@@ -243,7 +245,7 @@
   /* 題の押すところの端が、次の行（だれのため・段階）の下にかくれず、となりの「締切をウォッチ」にもかぶらないように */
   .mn-rows h4{z-index:1}
   .mn-rows li>.mn-w{z-index:2}
-  #v-flow .mn-refs a::after{left:0;right:0}
+  #v-flow .mn-refs[class] a::after{left:0;right:0}
 }
 /* ---------- 599px まで ---------- */
 @container main (max-width:599.98px){
@@ -277,12 +279,12 @@
 /* 色を強制する表示：太さと下線で分ける。紙：行の途中でページを変えない */
 @media (forced-colors:active){
   .mn-bar{background:CanvasText}
-  .mn-units [aria-pressed="true"],.mn-fan .is-now b,.mn-springs .is-now b{text-decoration:underline;text-decoration-thickness:3px}
+  .mn-units [aria-pressed="true"]{text-decoration:underline;text-decoration-thickness:3px}
 }
 @media print{
   .mn-units,.mn-acts,.mn-rows .mn-w,.mn-pl .btn{display:none}
   .mn-b{padding-top:28px}
   .mn-tbl tr,.mn-rows li,.mn-fan li{break-inside:avoid}
-  /* 資料のアドレスは、下の出典の一覧に1度だけ刷る（行の番号のうしろにはくり返さない） */
-  .mn-tbl .mn-refs a::after,.mn-cite a::after{content:none!important}
+  /* 表の行の番号の資料のアドレスは、下の出典の一覧に1度だけ刷る（番号のうしろにはくり返さない） */
+  .mn-tbl .mn-refs a::after{content:none!important}
 }

@@ -110,6 +110,17 @@
  *   ・日付の関数で扱えない日時（とても遠い年）：保存されていても画面は出る。そのファイルは、どこが読めないかを言って断る
  *   ・画面全体が出せないとき：サイトの名前と1文（320px でも名前）、読み込み直す・保存した設定を使わずに始める（消す前にファイルに保存。
  *     「やめる」でフォーカスを戻す）。起動のときに止まったときも
+ *   ・どの画面でも（checks/shared/pages.cjs の一覧。使っている人の設定と記録を置いた形と、開いた「AIに聞く」も）：
+ *     - いちばん大事なファイルが、4秒おくれる・答えない・こわれているとき：ほんとうのことを1文で言い、読めなかったら「もう一度読み込む」が1つ。
+ *       そのあいだもメニューは使え、届けば、読み直さなくても、はじめから届いたときと同じ中身になる
+ *     - 書体：見えている字の太さは配っている太さだけ。はじめて開いたときの書体は 1MB 未満で、データのあと。おくれて届いても、読んでいる所は1行より動かない
+ *     - 印刷：1440px（「AIに聞く」を開いたまま）と 390px から、ライトとダークから。白い紙に濃い字で、メニュー・ボタンは刷らず、重ならず、はみ出さず、
+ *       行・図・表の行は紙の境目で切れず、見出しだけが下に残らず、まとまりの名前と、外へのリンクの番地が読める
+ *     - 字は、どの状態（そのまま・指した・フォーカス・えらんだ・押せない）でも地と 4.5 倍（ごく大きい字は 3 倍）以上ちがい、15px より小さくない
+ *     - 朱は、もうすぐ・いま動いた・えらんだ流れだけ。失敗や「保存できていません」には使わない。えらんだものは、色のほかにも（線・太さ・ことば）分かる。
+ *       意味のある線と印は 3 倍以上。ハイコントラストでも、印・線・えらんだ形・フォーカスの枠が残る
+ *     - 押すところは、320px と 390px で 44px 四方、マウスの広い幅で 24px 四方より小さくない
+ *   ・日付の書き方（決まりの形・曜日・「あとN日」）は、別のスクリプト：npm run browser-check-dates
  * 測るのは、サイトの書体が入った状態（scripts/lib/faces.cjs）。代わりの書体（書体のスタイルシートを空で答える）でも、
  * 320px と 1440px で、どの画面もはみ出しとヘッダーの重なりをもう一度見回す。
  */
@@ -143,10 +154,10 @@ const PARTS = {
   search: 'さがす',
   across: 'どの画面でも同じこと（受付中の補助金の数・新しいタブのひと言）',
   keep: '保存できないとき、ほかのタブ、扱えない日時',
-  states: 'スクリプトやデータが届かない・読めないとき、画面が壊れたとき、知らない画面の名前',
-  fonts: '書体（代わりの書体でのはみ出し、読みに行く時期と大きさ）',
-  print: '印刷',
-  forced: '色の意味、境界線と印の見やすさ、ハイコントラスト、指で押す範囲'
+  states: 'スクリプトやデータが届かない・読めないとき（どの画面でも、おそい・答えない・こわれている）、画面が壊れたとき、知らない画面の名前',
+  fonts: '書体（配っている太さだけか、代わりの書体でのはみ出し、読みに行く時期と量、おくれて届いたときの動き）',
+  print: '印刷（どの画面も、A4 の紙で）',
+  forced: '字の濃さと大きさ（どの状態でも）、色の意味、線と印の見やすさ、ハイコントラスト、押す範囲（指でもマウスでも）'
 };
 
 /** 大きさ・色の組ごとに見るかたまり（部分.関数の名前）。この順に */
@@ -165,12 +176,12 @@ const REST = [
   'watch.stages', 'search.stages', 'updates.stages', 'watch.stopped', 'watch.moved', 'watch.undo', 'watch.matches', 'watch.news', 'watch.wait', 'home.stopped', 'updates.stopped',
   'watch.draft', 'header.sizes', 'header.room', 'home.figures', 'home.askBrief',
   'states.crash', 'keep.saving', 'keep.again', 'keep.tabs', 'keep.typing', 'keep.farDates', 'states.shell', 'search.back', 'header.focusTop', 'header.hitAreas', 'header.focusTabs', 'watch.cutoffDays',
-  'fonts.fallback', 'fonts.afterData', 'states.boot', 'states.failed', 'find.failed', 'about.failed', 'states.silent',
+  'fonts.fallback', 'fonts.afterData', 'fonts.weights', 'fonts.firstVisit', 'states.boot', 'states.failed', 'states.everyMain', 'find.failed', 'about.failed', 'states.silent',
   'watch.late', 'home.failed', 'watch.lateStand', 'watch.hold', 'home.hold', 'chat.late', 'chat.panel', 'chat.examples', 'chat.inPlace', 'chat.small', 'chat.typed', 'about.late',
   'updates.numbers', 'updates.hidden', 'updates.sameStep', 'updates.marks', 'updates.matters', 'updates.fit',
   'updates.address', 'updates.firstScreen', 'updates.pointed', 'updates.place', 'updates.wheel', 'find.reveal', 'find.lists', 'updates.reveal', 'watch.reveal',
   'find.acts', 'find.facts', 'find.sizes', 'me.undo', 'me.states', 'apply.order',
-  'across.newTab', 'print.paper', 'forced.colours', 'states.loading'
+  'across.newTab', 'print.paper', 'forced.words', 'forced.colours', 'forced.notRed', 'forced.forced', 'forced.press', 'states.loading'
 ];
 
 /** 'watch.draft' → その関数 */

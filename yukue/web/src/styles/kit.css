@@ -492,8 +492,12 @@
   .k-sec{padding-top:24px}
   .k-cnt .n{font-size:32px}
   .k-sec.is-stick .k-side{position:static}
-  .k-row,.life,.k-dl>div,.tbl tr{break-inside:avoid}
+  .k-row,.life,dl>div,tr{break-inside:avoid}
+  /* 行は中で切れないので、名前の「つぎと離さない」は要らない（あると、一覧の全体が離れなくなり、次の紙へ送られて、あきが残る） */
+  .k-row h3{break-after:auto}
   /* 行・節のボタンの列の、サイトの中へのリンク（ボタンそのものは styles.css が消す） */
   .k-act a:not([target]),.k-two-b a:not([target]),.k-more-b{display:none}
+  /* 閉じたままの「くわしく」の名前だけを刷っても、紙では開けない（申請の準備は、開いて刷る。apply.css） */
+  .k-fold:not(.ap *)>[aria-expanded="false"],.k-det:not([open],.ab-log,.ab-more)>summary{display:none}
   .tbl-wrap{overflow:visible}
 }

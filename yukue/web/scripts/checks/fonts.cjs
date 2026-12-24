@@ -1,8 +1,16 @@
 /*
  * 部分「fonts」：書体。（ほかの部分は、サイトの書体が入った状態で測る：scripts/lib/faces.cjs）
  */
+const fs = require('fs');
+const path = require('path');
+const zlib = require('zlib');
 const { STEP } = require('../lib/steps.cjs');
 const { BASE, VIEWS, SITE, VIEW_TITLES, check, skip } = require('../lib/kit.cjs');
+const { pagesOf, openAs, toPage, openFolds } = require('./shared/pages.cjs');
+/** このサイトが配る書体と太さ（「Zen Kaku Gothic New 500」）。読む所は src/fonts.ts の1か所だけなので、そこから読む */
+const SHIPPED = [...fs.readFileSync(path.join(__dirname, '../../src/fonts.ts'), 'utf8').matchAll(/^import '@fontsource\/([a-z-]+)\/(\d+)\.css';/gm)]
+  .map(([, name, weight]) => `${name.replace(/(^|-)([a-z])/g, (_, dash, c) => (dash ? ' ' : '') + c.toUpperCase())} ${weight}`)
+  .sort();
 /* ---------- 代わりの書体：書体のスタイルシートを空で答え（書体は1つも届かない）、320px と 1440px で、どの画面もはみ出しの見回りをもう一度 ---------- */
 // 書体が届く前の画面と、書体を読めない人の画面も、はみ出さず、ヘッダーが重ならない
 async function fallback(R) {
@@ -122,13 +130,161 @@ async function afterData(R) {
     const faces = css.match(/@font-face\s*\{[^}]*\}/g) || [];
     const kinds = [...new Set(faces.map(f => `${(/font-family:\s*["']?([^;"'}]+)/.exec(f) || [])[1]} ${(/font-weight:\s*(\d+)/.exec(f) || [])[1]}`))].sort();
     check(where, '書体の CSS に、書体のファイルを埋めこまない（使う文字の範囲の分だけ、あとから取りに行く）', faces.length > 0 && !/url\(\s*["']?data:/.test(css), css.slice(0, 200));
-    check(where, '書体の CSS は、使う書体と太さだけ', JSON.stringify(kinds) === JSON.stringify(['IBM Plex Mono 400', 'IBM Plex Sans JP 400', 'IBM Plex Sans JP 600', 'Zen Old Mincho 700']), kinds);
-    const gz = require('zlib').gzipSync(Buffer.from(css)).length;
+    check(where, '書体の CSS は、使う書体と太さだけ', JSON.stringify(kinds) === JSON.stringify(SHIPPED), kinds);
+    const gz = zlib.gzipSync(Buffer.from(css)).length;
     check(where, '書体の CSS は、gzip で 64KB より小さい', gz < 64 * 1024, gz);
   }
   const shown = await page.evaluate(() => getComputedStyle(document.querySelector('#v-projects h1')).fontFamily);
-  check(where, '画面の書体の指定はそのまま（書体が届くまでは代わりの書体）', /IBM Plex Sans JP|Zen Old Mincho/.test(shown), shown);
+  check(where, '画面の書体の指定はそのまま（書体が届くまでは代わりの書体）', /^"?Zen Kaku Gothic New/.test(shown), shown);
   await context.close();
 }
 
-module.exports = { fallback, afterData };
+/* ---------- どの画面も：見えている字の太さは、配っている太さだけ ---------- */
+
+/**
+ * 見えている字のうち、書体の太さが、配っていない太さになっているもの（配っていない太さは、ブラウザーが近い太さで代わりに出すので、
+ * 決めた形とちがって見え、強めたつもりの所が強くならない）。page.evaluate に渡す。
+ * このサイトの書体の名前で出す字だけを見る（端末の等幅の書体で出す所は見ない）。数字の書体に無い字（日本語）は、並びの次の、文の書体の太さで出る
+ */
+function oddWeights(shipped) {
+  const names = [...new Set(shipped.map(s => s.replace(/ \d+$/, '')))];
+  const latin = /[\u0020-\u024f\u2013\u2014\u2018-\u201d\u2212]/;
+  const bad = {};
+  let n = 0;
+  const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+  for (let t = walker.nextNode(); t; t = walker.nextNode()) {
+    const text = t.nodeValue.replace(/\s+/g, '');
+    const el = t.parentElement;
+    if (!text || !el.checkVisibility({ visibilityProperty: true }) || el.closest('script,style,.sr')) continue;
+    const cs = getComputedStyle(el);
+    const stack = cs.fontFamily.split(',').map(f => f.trim().replace(/^["']|["']$/g, ''));
+    if (!names.includes(stack[0])) continue;
+    n++;
+    const mine = stack.filter(f => names.includes(f));
+    for (const c of new Set(text)) {
+      const f = mine.find(f => f !== 'Outfit' || latin.test(c));
+      if (f && !shipped.includes(`${f} ${cs.fontWeight}`)) {
+        bad[`${f} ${cs.fontWeight} ${el.tagName.toLowerCase()}.${String(el.getAttribute('class') || '')}`] ??= text.slice(0, 20);
+        break;
+      }
+    }
+  }
+  return { n, bad: Object.entries(bad).map(([k, v]) => `${k}「${v}」`) };
+}
+
+async function weights(R) {
+  console.log('\n== 書体の太さ ==');
+  await Promise.all([1440, 390].map(async width => {
+    for (const who of ['used', 'new']) {
+      const { context, page } = await openAs(R, who, { viewport: { width, height: 900 } });
+      for (const p of pagesOf(R).filter(x => x.who === who)) {
+        await toPage(page, p);
+        await openFolds(page);
+        const r = await page.evaluate(oddWeights, SHIPPED);
+        check(`書体の太さ ${width} ${p.name}`, '見えている字の太さは、配っている太さだけ', r.n > 20 && r.bad.length === 0, { n: r.n, bad: r.bad.slice(0, 8) });
+      }
+      await context.close();
+    }
+  }));
+}
+
+/* ---------- どの画面も：はじめて開いたときに取りに行く書体は 1MB 未満で、データのあと。書体がおくれて届いても、読んでいる所が動かない ---------- */
+
+/** 画面の上から3分の1の高さにいちばん近い、字のある行。見ている人が読んでいる所のかわり */
+function readingLine() {
+  const at = innerHeight / 3;
+  let best = null;
+  const walker = document.createTreeWalker(document.querySelector('main'), NodeFilter.SHOW_TEXT);
+  for (let t = walker.nextNode(); t; t = walker.nextNode()) {
+    if (!t.nodeValue.trim() || !t.parentElement.checkVisibility({ visibilityProperty: true }) || t.parentElement.closest('svg,.sr')) continue;
+    const range = document.createRange();
+    range.selectNodeContents(t);
+    const [r] = range.getClientRects();
+    if (!r || r.width < 8) continue;
+    const far = Math.abs(r.top + r.height / 2 - at);
+    if (!best || far < best.far) best = { far, node: t };
+  }
+  window.__reading = best && best.node;
+  return !!best;
+}
+const readingAt = () => {
+  const range = document.createRange();
+  range.selectNodeContents(window.__reading);
+  const [r] = range.getClientRects();
+  // 1行の高さ：書体が替わると、上の文が1行ふえたり減ったりする。その行の高さは、この画面の文と行の名前（20px まで）の、いちばん高い行まで
+  const line = Math.max(...[...document.querySelectorAll('main :is(p,h3)')].filter(e => e.getClientRects().length && !e.closest('.sr')).map(e => getComputedStyle(e)).filter(cs => parseFloat(cs.fontSize) <= 20).map(cs => parseFloat(cs.lineHeight) || 0));
+  // 字の四角の高さは書体ごとにちがうので、まん中でくらべる
+  return { top: (r.top + r.bottom) / 2, line, text: window.__reading.nodeValue.trim().slice(0, 24), h: document.documentElement.scrollHeight };
+};
+
+async function firstVisit(R) {
+  if (!R.F.served(BASE)) return skip('はじめて開いたとき', '書体の量・時期・動き', '書体を配らないビルド（VITE_YUKUE_FONTS=none）なので、読む書体が無い');
+  console.log('\n== はじめて開いたときの書体 ==');
+  const pages = pagesOf(R).filter(p => !p.ask);
+  // はじめ（いちばん上）と、下まで読みすすんだ所（まん中）で
+  const queue = [1440, 390].flatMap(width => ['上', 'まん中'].flatMap(spot => pages.map(p => ({ width, spot, p }))));
+  await Promise.all([0, 1].map(async () => {
+    while (queue.length) {
+      const { width, spot, p } = queue.shift();
+      const at = `はじめて開いたとき ${width} ${p.name}`;
+      let open;
+      const gate = new Promise(r => (open = r));
+      const log = [];
+      // 書体の量と時期と、届いたときの動きを見るので、書体は入れておかない（first-visit）。書体は、合図をするまで届かない
+      const { context, page } = await openAs(R, p.who, { viewport: { width, height: width <= 600 ? 844 : 900 }, faces: 'first-visit' }, async route => {
+        const path = route.request().url().slice(BASE.length);
+        const face = /fonts-[^/]*\.css$|\.woff2$/.test(path);
+        if (face || path.startsWith('data/')) log.push({ path, face });
+        if (face) await gate;
+        return false;
+      });
+      const bodies = [];
+      // 量は「上」のときだけ数える。閉じたあとに読めなかったものは null（数えた形の中に null があれば、量の確かめは落ちる）
+      if (spot === '上') page.on('response', res => {
+        const path = res.url().slice(BASE.length);
+        if (/fonts-[^/]*\.css$|\.woff2$/.test(path)) bodies.push(res.body().then(b => ({ path, n: /\.css$/.test(path) ? zlib.gzipSync(b).length : b.length }), () => null));
+      });
+      try {
+        await page.goto(BASE + '#' + p.hash);
+        await page.waitForSelector(`section.view[data-view="${p.view}"]`);
+        if (p.mode) await page.locator('#v-find .fd-modes button', { hasText: p.mode }).click();
+        if (p.ready) await page.waitForSelector(p.ready, { timeout: 30000 });
+        for (let i = 0; i < 100 && !log.some(x => x.face); i++) await page.waitForTimeout(100);
+        await page.waitForFunction(() => !/読み込んでいます/.test(document.querySelector('main').innerText));
+        const first = log.findIndex(x => x.face);
+        if (spot === 'まん中') await page.evaluate(() => window.scrollTo(0, (document.documentElement.scrollHeight - innerHeight) / 2));
+        await page.evaluate(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))));
+        const found = await page.evaluate(readingLine);
+        const before = await page.evaluate(readingAt);
+        open();
+        await page.waitForFunction(() => document.fonts.size > 0 && document.fonts.status === 'loaded' && [...document.fonts].some(f => f.status === 'loaded'), null, { timeout: 30000 });
+        // 書体が届いたあとの描き直しで、足りない書体がまた読まれる。続けて10コマ、読み込み中でなくなるまで
+        await page.evaluate(() => new Promise(done => {
+          let calm = 0;
+          const tick = () => {
+            calm = document.fonts.status === 'loaded' ? calm + 1 : 0;
+            if (calm >= 10) done();
+            else requestAnimationFrame(tick);
+          };
+          tick();
+        }));
+        const after = await page.evaluate(readingAt);
+        const moved = Math.abs(after.top - before.top);
+        check(at, `書体がおくれて届いても、読んでいる所は1行より動かない（${spot}）`, found && moved <= before.line + 1, { text: before.text, moved: Math.round(moved * 10) / 10, line: before.line, page: [before.h, after.h] });
+        if (spot === '上') {
+          const got = await Promise.all(bodies);
+          const size = got.reduce((a, b) => a + (b ? b.n : NaN), 0);
+          check(at, '取りに行く書体は、合わせて 1MB 未満（CSS は gzip の量）', size > 100000 && size < 1000000, { KB: Math.round(size / 1000), files: bodies.length });
+          const late = log.slice(first).filter(x => x.path.startsWith('data/')).map(x => x.path);
+          check(at, '書体は、画面に要るデータをみな取りに行ったあとで読む', first >= 0 && late.length === 0, late);
+        }
+      } catch (e) {
+        check(at, '途中で止まらずに、終わりまで確かめる', false, String((e && e.stack) || e).slice(0, 400));
+      }
+      open();
+      await context.close();
+    }
+  }));
+}
+
+module.exports = { fallback, afterData, weights, firstVisit };

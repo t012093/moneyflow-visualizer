@@ -1,407 +1,539 @@
 /*
- * 部分「forced」：色の意味（分野の色）、境界線と印の見やすさ、ハイコントラスト（forced-colors）、指で押す範囲。
+ * 部分「forced」：字と地の濃さ（ふだん・さわったとき・フォーカスしたとき）、字の大きさ、色の意味、えらんだもの・印の見え方、
+ * ハイコントラスト（forced-colors）、押せる範囲。どれも、すべての画面（checks/shared/pages.cjs の pagesOf）で、たたんだ中身も開いて見る。
  */
 const { STEP } = require('../lib/steps.cjs');
-const { BASE, SCHEMES, check, skip, upOpen, fontsSettled } = require('../lib/kit.cjs');
+const { SCHEMES, check } = require('../lib/kit.cjs');
+const { contrast, over, coloursIn } = require('../lib/pixels.cjs');
+const { PRESS, stretch, wordsOf, groundOf, weakWords, weakRings, asIf } = require('../lib/ink.cjs');
+const { pagesOf, openAs, toPage, openFolds } = require('./shared/pages.cjs');
+
+/** 同じ形の要素の、同じわけのものは1つに（一覧の行が、みな並ばないように） */
+const once = (list, key) => [...new Map(list.map(x => [key(x), x])).values()];
+
 /**
- * 色を測る（page.evaluate に渡す）。sels：名前 → セレクター。見えている要素ごとに、塗り（SVG は fill）・枠・外の線（outline）・影（box-shadow。
- * 内側の輪やカードの上の線も）の色と、うしろの色（祖先の背景を、不透明なものまで重ねた色）との差（WCAG のコントラスト比）を返す。
- * vars：分野の色の CSS の変数の名前（データの budget.themes の c）。field：それを、いまの配色で rgb にしたもの。
- * hued：そのうち、色味のあるもの（灰色の「その他」「予算全体・税」は、ほかの所でも使う中立の色なので除く。分野のほかの意味に、
- * 色味のある分野の色を使っていないかを見る）。要素ごとの nearFill・nearShadow：塗り・影の色と、いちばん近い hued の色との差（CIEDE2000。
- * 0 は同じ色、10 より小さいと、ならべたときに同じ色の仲間に見える）。hued が無い・その色が無いときは null
+ * runs（窓の大きさ・色など）ごとに、すべての画面をまわって see(page, p, at, run) を呼ぶ。2つずつ並べて開く（待つだけの時間を重ねる）。
+ * 1つの画面で止まっても（待っていたものが出ない、など）、失敗に数えて、次の画面へ進む
  */
-function paintOf({ sels, vars }) {
+async function everyPage(R, title, runs, optionsOf, see, fold = true) {
+  const queue = runs.flatMap(run => ['used', 'new'].map(who => ({ run, who })));
+  await Promise.all(
+    [0, 1].map(async () => {
+      while (queue.length) {
+        const { run, who } = queue.shift();
+        const { context, page, errors } = await openAs(R, who, optionsOf(run));
+        for (const p of pagesOf(R).filter(x => x.who === who)) {
+          const at = `${title} ${run.name} ${p.name}`;
+          try {
+            await toPage(page, p);
+            if (fold) await openFolds(page);
+            await see(page, p, at, run);
+          } catch (e) {
+            check(at, '途中で止まらずに、終わりまで確かめる', false, String((e && e.stack) || e).slice(0, 400));
+          }
+        }
+        check(`${title} ${run.name}${who === 'new' ? '（はじめて）' : ''}`, 'ページとコンソールのエラーがない', errors.length === 0, errors.slice(0, 3));
+        await context.close();
+      }
+    })
+  );
+}
+
+const WIDE = { width: 1440, height: 900 };
+const PHONE = { width: 390, height: 844 };
+const tones = size => SCHEMES.map(scheme => ({ ...size, scheme, name: `${size.width}/${scheme}` }));
+const screen = run => ({ viewport: { width: run.width, height: run.height }, colorScheme: run.scheme, ...(run.touch || run.width < STEP.words ? { hasTouch: true } : {}) });
+
+/* ---------- 字と地の濃さ・字の大きさ・フォーカスの枠 ---------- */
+
+/**
+ * 15px より小さくてよい字（docs/design.md の「文字」）：上のメニューの変化の数と、下のメニューの名前。[セレクター, その大きさ, 幅の上限]
+ * 押すものの、名前の字は 16px から（中の小さな単位・前年度との差は 15px でよいので、押すものごとに、いちばん大きい字で見る）
+ */
+const SMALL_OK = [
+  { el: /\.nav-n(?:$|[ .>])/, size: 14, under: STEP.tall },
+  { el: /nav\.tabbar >/, size: 14, under: STEP.words },
+  { el: /nav\.tabbar >/, size: 13, under: STEP.brandName }
+];
+
+/** 法案の図の、段の線の上に並べた名前（せまい所に2行で入れる。押すと下に開く文は、17px から）。15px のままでよい */
+const DRAWN = /\.f2-(?:two|one|at|up|tcy)/;
+
+function tooSmall(words, width) {
+  const top = new Map();
+  for (const w of words) if (w.press) top.set(w.press, Math.max(top.get(w.press) || 0, w.size));
+  return once(
+    words.filter(w => w.size < 14.95 || (w.press && top.get(w.press) < 15.95 && !DRAWN.test(w.el))).filter(w => !SMALL_OK.some(s => s.el.test(w.el) && w.size >= s.size && width < s.under)),
+    w => w.el + w.size
+  ).map(w => `${w.el} ${w.size}px「${w.t}」`);
+}
+
+/** 押せないボタンの形も見る：どの画面にも押せないボタンがいつもあるとは限らないので、形ごとに1つを、押せない形にする */
+const SOME_OFF = ['main .btn:not(.btn-ghost)', 'main .btn-ghost', 'main button.chip'];
+
+/**
+ * 字は、どの画面のどの字も、うしろの地（帯・池・図の線も）から読める濃さ。押せるものにさわったとき（囲む行も）・フォーカスしたとき・押せないときも。
+ * 色の変わりが終わってから測る。フォーカスの枠は、地と 3 倍以上ちがう。字は 15px から（電話で押すものは 16px から）
+ */
+async function words(R) {
+  await everyPage(R, '字の濃さ', [...tones(WIDE), ...tones(PHONE)], screen, async (page, p, at, run) => {
+    const back = await stretch(page);
+    const all = await wordsOf(page);
+    const weak = async (list, ground) => once(weakWords(list || (await wordsOf(page)), ground || (await groundOf(page))), w => w.el + w.color + w.ground);
+    const plain = await weak(all);
+    check(at, '字は、地から読める濃さ（4.5倍。とても大きい字は3倍）', all.length > 20 && plain.length === 0, { n: all.length, weak: plain.slice(0, 6) });
+    const small = tooSmall(all, run.width);
+    check(at, '字は 15px より小さくしない。押すものの名前は 16px から', small.length === 0, small.slice(0, 8));
+    if (run.width >= STEP.words) {
+      // 押せない形
+      const off = await page.evaluate(sels => {
+        const list = sels.map(s => [...document.querySelectorAll(s)].find(e => e.getClientRects().length && 'disabled' in e && !e.disabled)).filter(Boolean);
+        for (const e of list) e.disabled = true;
+        window.__off = list;
+        return list.length;
+      }, SOME_OFF);
+      const dim = (await weak()).filter(w => w.off);
+      check(at, '押せないボタンのことばも、読める濃さ', dim.length === 0, { n: off, weak: dim.slice(0, 6) });
+      await page.evaluate(() => window.__off.forEach(e => (e.disabled = false)));
+      const leave = await asIf(page, ['hover']);
+      const hot = await weak();
+      check(at, '押せるものにさわっているあいだも、字は読める濃さ', hot.length === 0, hot.slice(0, 6));
+      await leave();
+      // 「本文へ」は、フォーカスしたときだけ左上に重なって出る。みな一度にフォーカスした形では、ほかの字を隠すので、別に見る
+      const press = `:is(${PRESS}):not(.skip)`;
+      const blur = await asIf(page, ['focus', 'focus-visible'], press);
+      const ground = await groundOf(page);
+      const lit = await weak(null, ground);
+      check(at, 'フォーカスしているあいだも、字は読める濃さ', lit.length === 0, lit.slice(0, 6));
+      const rings = await weakRings(page, ground, press);
+      await blur();
+      // 枠を、囲む箱に付けるもの（さがす欄・「AIに聞く」の欄）：ほんとうにフォーカスして、囲む箱の形が変わるか
+      const none = rings.bad.filter(b => b.none);
+      const lost = none.length ? await page.evaluate(ringless, { ats: none.map(b => b.at), press }) : [];
+      const bad = once([...rings.bad.filter(b => !b.none), ...lost], b => b.name + b.why);
+      check(at, 'フォーカスの枠があり、地と 3 倍以上ちがう', rings.n > 5 && bad.length === 0, { n: rings.n, bad: bad.slice(0, 6) });
+    }
+    await back();
+  });
+  // 「本文へ」：Tab で最初に出たとき
+  for (const scheme of SCHEMES) {
+    const { context, page } = await openAs(R, 'new', { viewport: WIDE, colorScheme: scheme });
+    await toPage(page, pagesOf(R)[0]);
+    await page.keyboard.press('Tab');
+    const skip = (await wordsOf(page)).filter(w => w.t === '本文へ');
+    const weak = weakWords(skip, await groundOf(page));
+    check(`字の濃さ 1440/${scheme}`, 'Tab で出る「本文へ」も、読める濃さ', skip.length === 1 && weak.length === 0, { skip, weak });
+    await context.close();
+  }
+}
+
+/** フォーカスしたとき、自分にも、囲む箱（3つ上まで）にも、枠も線も増えないもの（page.evaluate に渡す。ats は press の中の番号） */
+function ringless({ ats, press }) {
+  const look = el => {
+    const out = [];
+    for (let e = el, i = 0; e && i < 4; e = e.parentElement, i++) {
+      const cs = getComputedStyle(e);
+      out.push(cs.outlineStyle === 'none' ? '' : cs.outlineWidth + cs.outlineColor, cs.boxShadow, cs.borderBottomWidth, cs.borderBottomColor);
+    }
+    return out.join('|');
+  };
+  const bad = [];
+  for (const el of ats.map(i => document.querySelectorAll(press)[i])) {
+    document.activeElement.blur();
+    const before = look(el);
+    el.focus();
+    if (look(el) === before) bad.push({ name: `${el.tagName.toLowerCase()}.${el.className}`, why: 'フォーカスしても、形が変わらない' });
+  }
+  document.activeElement.blur();
+  return bad;
+}
+
+/* ---------- 色の意味 ---------- */
+
+/** 測る線の、空いている分の色・行の区切りの色（docs/design.md の「色」）。字でも印でもないので、うすくてよい */
+const QUIET = ['--track', '--rule', '--rule-2', '--rule-3', '--hover', '--ground', '--deep', '--field', '--veil'];
+/**
+ * 線の束のいちばんうすい色。束は、濃さではなく、太さ（線の数）と場所と、そばの名前・金額で分かる（字は words が、線と数の合いは flow が見る）ので、
+ * 束のうすい線の1本ずつは、3倍でなくてよい（お金の流れの関連する動きの束は、CSS の線で描いている：.mn-col）。池へ落ちる流れと池のふちの波（.fl-pour・.fl-edge）、帯の下の線（.k-rim）は、飾り
+ */
+const PALE = ['--k4', '--k5', '--r4', '--r5'];
+
+/**
+ * 字でない印と、朱の字・印を集める（page.evaluate に渡す）。
+ *   marks：線・棒・点・ふち（色、場所、線の図か）。red：朱のもの（まわりのことばと、えらんだもの（is-on）の中か）
+ */
+function paintsOf({ quiet, pale }) {
   const parse = c => {
-    const m = /rgba?\(([^)]+)\)/.exec(c || '');
-    if (!m) return null;
-    const p = m[1].split(/[\s,/]+/).filter(Boolean).map(Number);
-    return [p[0], p[1], p[2], p[3] === undefined ? 1 : p[3]];
+    const m = /(rgba?|color)\((?:srgb )?([^)]+)\)/.exec(c || '');
+    const p = m ? m[2].split(/[\s,/]+/).filter(Boolean).map(Number) : [0, 0, 0, 0];
+    const k = m && m[1] === 'color' ? 255 : 1;
+    return [p[0] * k, p[1] * k, p[2] * k, p[3] === undefined ? 1 : p[3]];
   };
-  const over = (f, b) => [0, 1, 2].map(i => f[i] * f[3] + b[i] * (1 - f[3])).concat(1);
-  const lum = c => {
-    const f = v => ((v /= 255) <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4));
-    return 0.2126 * f(c[0]) + 0.7152 * f(c[1]) + 0.0722 * f(c[2]);
+  const probe = document.createElement('i');
+  document.body.append(probe);
+  const valueOf = v => {
+    probe.style.color = `var(${v})`;
+    return parse(getComputedStyle(probe).color).slice(0, 3).join();
   };
-  const ratio = (a, b) => {
-    const x = lum(a);
-    const y = lum(b);
-    return Math.round(((Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05)) * 100) / 100;
+  const [Q, P] = [new Set(quiet.map(valueOf)), new Set(pale.map(valueOf))];
+  probe.remove();
+  const isRed = c => c[3] > 0.05 && c[0] - c[2] > 70 && c[0] - c[1] > 40;
+  const kind = el => `${el.tagName.toLowerCase()}${String(el.getAttribute('class') || '').split(/\s+/).filter(Boolean).map(c => '.' + c).join('')}`;
+  const shown = el => el.checkVisibility() && el.getClientRects().length > 0 && getComputedStyle(el).visibility !== 'hidden' && !el.closest('.sr') && !clipped(el);
+  // 読み上げのためだけに、1px に切ってあるもの
+  const clipped = el => {
+    for (let e = el; e && e !== document.body; e = e.parentElement) if (getComputedStyle(e).clipPath.startsWith('inset(50%')) return true;
+    return false;
   };
-  const rgb = c => (c ? `rgb(${c.slice(0, 3).map(Math.round).join(', ')})` : null);
-  const behind = el => {
-    const layers = [];
-    for (let e = el; e && e.nodeType === 1; e = e.parentElement) {
+  // その要素の、うしろの地：塗ってある、いちばん近い入れ物の色
+  const under = el => {
+    for (let e = el; e; e = e.parentElement) {
       const c = parse(getComputedStyle(e).backgroundColor);
-      if (c && c[3] > 0) {
-        layers.push(c);
-        if (c[3] >= 1) break;
+      if (!(e instanceof SVGElement) && c[3] > 0.95) return c.slice(0, 3);
+    }
+    return parse(getComputedStyle(document.body).backgroundColor).slice(0, 3);
+  };
+  // 狭い画面で全面に開いた「AIに聞く」や、下のメニューの下になって、見えていないものは見ない
+  const lids = [...document.querySelectorAll('.dock,.scrim,.tabbar,.keep-float')].filter(e => e.getClientRects().length && getComputedStyle(e).position === 'fixed');
+  const covered = (el, r) => lids.some(e => !e.contains(el) && ((o => r.left < o.right && r.right > o.left && r.top < o.bottom && r.bottom > o.top)(e.getBoundingClientRect())));
+  const marks = [];
+  window.__marks = [];
+  window.__covered = covered;
+  const red = [];
+  for (const el of document.body.querySelectorAll('*')) {
+    if (!shown(el)) continue;
+    const svg = el instanceof SVGElement;
+    if (svg && !['path', 'circle', 'rect', 'line', 'ellipse', 'polyline', 'polygon', 'text'].includes(el.tagName)) continue;
+    const own = [...el.childNodes].some(n => n.nodeType === 3 && n.textContent.trim());
+    const r = el.getBoundingClientRect();
+    const box = [r.left + scrollX, r.top + scrollY, r.right + scrollX, r.bottom + scrollY];
+    if (covered(el, r)) continue;
+    for (const ps of svg ? [null] : [null, '::before', '::after']) {
+      const cs = getComputedStyle(el, ps);
+      if (ps && (cs.content === 'none' || cs.content === 'normal' || cs.display === 'none')) continue;
+      const lone = !ps && !el.textContent.trim() && !el.querySelector('svg,img,input');
+      const w = side => parseFloat(cs[`border${side}Width`]) || 0;
+      const boxed = w('Top') && w('Left') && w('Bottom') && w('Right');
+      const use = svg
+        ? { fill: cs.fill === 'none' ? '' : cs.fill, stroke: cs.stroke === 'none' ? '' : cs.stroke }
+        : { 字: own || (ps && !/^"[\s\u200b]*"$/.test(cs.content) && cs.content.startsWith('"')) ? cs.color : '', 地: cs.backgroundColor, 上の線: w('Top') ? cs.borderTopColor : '', 下の線: w('Bottom') ? cs.borderBottomColor : '', 左の線: w('Left') ? cs.borderLeftColor : '' };
+      for (const [part, value] of Object.entries(use)) {
+        const c = parse(value);
+        if (!value || c[3] <= 0.05) continue;
+        if (isRed(c)) {
+          // まわりのことば：その行・節目・列（is-soon などの付いた、いちばん近いまとまり）。図の線は、図の要素の印
+          const near = el.closest('li,p,h3,h4,button,a,figure,section') || el;
+          red.push({ el: `${el.parentElement ? kind(el.parentElement) + ' > ' : ''}${kind(el)}${ps || ''} ${part}`, near: near.textContent.replace(/[\s\u200b]+/g, '').slice(0, 120), row: (el.closest('li.k-row,li.fl-pond-row,.f2-col') || near).textContent.replace(/[\s\u200b]+/g, '').slice(0, 200), on: !!el.closest('.is-on,[aria-pressed="true"],[aria-current],.f2-story,.fl-yo'), svg, brand: !!el.closest('.brand,.brand-mark'), bad: !!el.closest('.state,.file-note,.keep,.keep-float,.keep-stale,.nh-line,[role="alert"]') });
+        }
+        const key = c.slice(0, 3).join();
+        const isMark = svg || part === '地' ? svg || lone || (ps && /^""$/.test(cs.content)) : (lone || ps || boxed) && part !== '字';
+        if (!isMark || part === '字' || Q.has(key) || ((svg || el.closest('.mn-col')) && P.has(key)) || el.closest('.k-rim,.brand,.fl-pour,.fl-edge')) continue;
+        window.__marks.push(el);
+        marks.push({ el: `${el.parentElement ? kind(el.parentElement) + ' > ' : ''}${kind(el)}${ps || ''} ${part}`, color: [c[0], c[1], c[2], c[3] * parseFloat(cs.opacity) * (svg ? parseFloat(part === 'fill' ? cs.fillOpacity : cs.strokeOpacity) : 1)], box, svg, ps: !!ps, ground: svg ? under(el) : null });
       }
     }
-    let bg = [255, 255, 255, 1];
-    for (let i = layers.length - 1; i >= 0; i--) bg = over(layers[i], bg);
-    return bg;
-  };
-  const shown = e => {
-    const r = e.getBoundingClientRect();
-    return r.width > 0 && r.height > 0 && getComputedStyle(e).visibility !== 'hidden';
-  };
-  const name = e => `${e.tagName.toLowerCase()}${String(e.getAttribute('class') || '').split(/\s+/).filter(Boolean).map(c => '.' + c).join('')}`;
-  const probe = document.createElement('i');
-  document.body.appendChild(probe);
-  const field = vars.map(k => {
-    probe.style.background = `var(${k})`;
-    return getComputedStyle(probe).backgroundColor;
-  });
-  probe.remove();
-  // 色味：いちばん強い成分と弱い成分の差が 40 より小さいものは灰色
-  const hued = field.filter(c => {
-    const p = parse(c);
-    return !!p && Math.max(p[0], p[1], p[2]) - Math.min(p[0], p[1], p[2]) >= 40;
-  });
-  // 色の差（CIEDE2000）。sRGB → XYZ（D65）→ Lab
-  const lab = c => {
-    const f = v => ((v /= 255) <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4));
-    const [r, g, b] = [f(c[0]), f(c[1]), f(c[2])];
-    const t = v => (v > 216 / 24389 ? Math.cbrt(v) : (24389 / 27 * v + 16) / 116);
-    const x = t((0.4124 * r + 0.3576 * g + 0.1805 * b) / 0.95047);
-    const y = t(0.2126 * r + 0.7152 * g + 0.0722 * b);
-    const z = t((0.0193 * r + 0.1192 * g + 0.9505 * b) / 1.08883);
-    return [116 * y - 16, 500 * (x - y), 200 * (y - z)];
-  };
-  const de00 = (c1, c2) => {
-    const [L1, a1, b1] = lab(c1);
-    const [L2, a2, b2] = lab(c2);
-    const rad = Math.PI / 180;
-    const cb = (Math.hypot(a1, b1) + Math.hypot(a2, b2)) / 2;
-    const g = 0.5 * (1 - Math.sqrt(cb ** 7 / (cb ** 7 + 25 ** 7)));
-    const [p1, p2] = [(1 + g) * a1, (1 + g) * a2];
-    const [C1, C2] = [Math.hypot(p1, b1), Math.hypot(p2, b2)];
-    const hOf = (b, a) => (Math.atan2(b, a) / rad + 360) % 360;
-    const [h1, h2] = [hOf(b1, p1), hOf(b2, p2)];
-    let dh = C1 * C2 === 0 ? 0 : h2 - h1;
-    if (dh > 180) dh -= 360;
-    else if (dh < -180) dh += 360;
-    const dH = 2 * Math.sqrt(C1 * C2) * Math.sin((dh / 2) * rad);
-    const Lm = (L1 + L2) / 2;
-    const Cm = (C1 + C2) / 2;
-    const hm = C1 * C2 === 0 ? h1 + h2 : Math.abs(h1 - h2) <= 180 ? (h1 + h2) / 2 : h1 + h2 < 360 ? (h1 + h2 + 360) / 2 : (h1 + h2 - 360) / 2;
-    const T = 1 - 0.17 * Math.cos((hm - 30) * rad) + 0.24 * Math.cos(2 * hm * rad) + 0.32 * Math.cos((3 * hm + 6) * rad) - 0.2 * Math.cos((4 * hm - 63) * rad);
-    const sL = 1 + (0.015 * (Lm - 50) ** 2) / Math.sqrt(20 + (Lm - 50) ** 2);
-    const sC = 1 + 0.045 * Cm;
-    const sH = 1 + 0.015 * Cm * T;
-    const rT = -Math.sin(2 * 30 * Math.exp(-(((hm - 275) / 25) ** 2)) * rad) * 2 * Math.sqrt(Cm ** 7 / (Cm ** 7 + 25 ** 7));
-    const [l, c, h] = [(L2 - L1) / sL, (C2 - C1) / sC, dH / sH];
-    return Math.sqrt(l * l + c * c + h * h + rT * c * h);
-  };
-  const huedRgb = hued.map(parse);
-  const nearField = c => (c && huedRgb.length ? Math.round(Math.min(...huedRgb.map(f => de00(c, f))) * 10) / 10 : null);
-  const groups = {};
-  for (const [g, sel] of Object.entries(sels)) {
-    groups[g] = [...document.querySelectorAll(sel)].filter(shown).map(e => {
+  }
+  return { marks, red };
+}
+
+/** 朱でよいわけ。もうすぐ：14日以内の「あとN日」・きょう・あした。いま動いた：新しい・前回から・動きました・合ったものの件数。えらんだ流れ：ホームとお金の流れの、えらんだ使いみち・法案と、その中身（.f2-story）・その分（.fl-yo） */
+function whyRed(x, view) {
+  const text = x.row + ' ' + x.near;
+  const left = [...text.matchAll(/あと(\d+)日/g)].map(m => Number(m[1]));
+  if (x.brand) return '名前の印';
+  if (/きょう|あした/.test(text) || left.some(n => n <= 14)) return 'もうすぐ';
+  if (/新しい|新$|前回から|動きました|新/.test(x.near) || /前回から/.test(text)) return 'いま動いた';
+  if ((view === 'home' || view === 'flow') && (x.on || x.svg)) return 'えらんだ流れ';
+  return null;
+}
+
+/**
+ * えらんであるもの（aria-pressed・aria-current・aria-selected）が、となりのえらんでいないものと、色のほかでもちがうか（太さ・下線・線・字）。
+ * page.evaluate に渡す。返すのは、色だけがちがうもの・何もちがわないもの
+ */
+function onlyColour(forced) {
+  const shown = el => el.getClientRects().length > 0 && getComputedStyle(el).visibility !== 'hidden';
+  const ON = '[aria-pressed="true"],[aria-selected="true"],[aria-current]:not([aria-current="false"])';
+  const parts = el => [el, ...el.querySelectorAll('*')].filter(e => !e.closest('.sr') && !(e instanceof SVGElement));
+  const look = el =>
+    parts(el).map(e => {
       const cs = getComputedStyle(e);
-      const svg = e instanceof SVGElement;
-      const back = behind(svg ? e.ownerSVGElement.parentElement : e.parentElement);
-      const fill = parse(svg ? cs.fill : cs.backgroundColor);
-      if (fill && svg) fill[3] *= parseFloat(cs.fillOpacity) * parseFloat(cs.opacity);
-      const bw = parseFloat(cs.borderTopWidth) || 0;
-      const bc = parse(cs.borderTopColor);
-      const ow = cs.outlineStyle === 'none' ? 0 : parseFloat(cs.outlineWidth) || 0;
-      const oc = parse(cs.outlineColor);
-      const sh = cs.boxShadow && cs.boxShadow !== 'none' ? parse(cs.boxShadow) : null;
-      const vs = c => (c && c[3] > 0 ? ratio(over(c, back), back) : 1);
-      return {
-        el: name(e),
-        fill: fill && fill[3] > 0 ? rgb(fill) : null,
-        fillRatio: vs(fill),
-        nearFill: fill && fill[3] > 0 ? nearField(fill) : null,
-        border: bw,
-        borderRatio: bw > 0 ? vs(bc) : 1,
-        outline: ow,
-        outlineRatio: ow > 0 ? vs(oc) : 1,
-        shadow: sh && sh[3] > 0 ? rgb(sh) : null,
-        shadowRatio: vs(sh),
-        nearShadow: sh && sh[3] > 0 ? nearField(sh) : null,
-        fca: cs.forcedColorAdjust,
-        underline: /underline/.test(cs.textDecorationLine),
-        back: rgb(back)
+      const line = cs.textDecorationLine.includes('underline') ? cs.textDecorationThickness : '0';
+      const inset = forced ? '' : cs.boxShadow === 'none' ? '' : 'inset';
+      return [cs.fontWeight, line, cs.borderTopWidth, cs.borderBottomWidth, inset].join('/');
+    });
+  const bad = [];
+  let n = 0;
+  for (const el of document.querySelectorAll(ON)) {
+    if (!shown(el)) continue;
+    n++;
+    // 「ウォッチ中」のように、ことばで言うもの
+    if (el.matches('.tog') && /中$/.test(el.textContent.trim())) continue;
+    const name = `${el.tagName.toLowerCase()}.${String(el.getAttribute('class') || '')} ${el.textContent.trim().slice(0, 14)}`;
+    const mine = look(el);
+    // くらべる相手：同じ並びの、えらんでいないもの。無ければ（1つだけの付ける・外す）、「中」「確かめた」の字で分かる
+    let group = el.parentElement;
+    let other = null;
+    for (let i = 0; i < 3 && group && !other; i++, group = group.parentElement) other = [...group.querySelectorAll(el.tagName)].find(e => e !== el && !e.contains(el) && !el.contains(e) && !e.matches(ON) && e.className === el.className && shown(e));
+    if (!other) {
+      const heavy = mine.some(m => /^(?:700|[4-9]00)\//.test(m)) || mine.some(m => !/\/0\/0px\/0px\/$/.test(m));
+      if (!heavy) bad.push(`${name}（形が、ふつうの字のまま）`);
+      continue;
+    }
+    if (look(other)[0] === mine[0] && JSON.stringify(look(other).slice(0, 6)) === JSON.stringify(mine.slice(0, 6)) && mine.length === look(other).length) bad.push(`${name}（となりと、色だけがちがう）`);
+  }
+  return { n, bad: [...new Set(bad)] };
+}
+
+/** その印のすぐ外の色（いちばん多いもの）。字を透明にした絵から */
+function aroundOf(img, [l, t, r, b]) {
+  const o = 3;
+  const seen = new Map();
+  for (const s of [[l, t - o, r, t - 1], [l, b + 1, r, b + o], [l - o, t, l - 1, b], [r + 1, t, r + o, b]]) for (const [c, n] of coloursIn(img, s)) seen.set(c.join(), (seen.get(c.join()) || 0) + n);
+  const top = [...seen].sort((a, b) => b[1] - a[1])[0];
+  return top ? top[0].split(',').map(Number) : null;
+}
+
+/** 朱は、もうすぐ・いま動いた・えらんだ流れにだけ。えらんだものは、色のほかでも分かる。意味のある線と印・欄と札のふちは、地と 3 倍以上ちがう */
+async function colours(R) {
+  let n = 0;
+  await everyPage(R, '色の意味', [...tones(WIDE), ...tones(PHONE)], screen, async (page, p, at) => {
+    const back = await stretch(page);
+    const got = await page.evaluate(paintsOf, { quiet: QUIET, pale: PALE });
+    const wrong = got.red.filter(x => x.bad || !whyRed(x, p.view));
+    check(at, '朱は、もうすぐ・いま動いた・えらんだ流れにだけ使う', wrong.length === 0, once(wrong, x => x.el).slice(0, 5).map(x => `${x.el}「${x.near.slice(0, 40)}」`));
+    const chosen = await page.evaluate(onlyColour, false);
+    check(at, 'えらんであるものは、色のほかに、太さか線でも分かる', chosen.n > 0 && chosen.bad.length === 0, chosen);
+    n += got.marks.length;
+    const img = await groundOf(page);
+    const weak = [];
+    for (const m of got.marks) {
+      const [l, t, r, b] = m.box;
+      if (b > img.h - 4 || r - l < 1 || b - t < 1) continue;
+      // 図の線は、束のとなりの線とではなく、うしろの地とくらべる。ほかは、すぐ外の色と
+      const ground = m.ground || aroundOf(img, m.box);
+      if (!ground) continue;
+      const ratio = contrast(over(m.color, ground), ground);
+      if (ratio > 1.02 && ratio < 3) weak.push({ el: m.el, color: over(m.color, ground).join(), ground: ground.join(), ratio: Math.round(ratio * 100) / 100 });
+    }
+    check(at, '意味のある線・印と、欄・札のふちは、地と 3 倍以上ちがう', weak.length === 0, { n: got.marks.length, weak: once(weak, w => w.el).slice(0, 8) });
+    await back();
+  });
+  check('色の意味', '線・印を、ほんとうに集めて測っている', n > 1000, { n });
+}
+
+/** 読めない・保存できないことは、朱で言わない（太い藍のことばで言う） */
+async function notRed(R) {
+  const where = '色の意味 読めない・保存できないとき';
+  for (const scheme of SCHEMES) {
+    const FAIL = /\/data\/(?!budget\/|updates\/latest\.json|programs\/curated\.json)/;
+    const { context, page } = await openAs(R, 'used', { viewport: WIDE, colorScheme: scheme }, async r => (FAIL.test(r.request().url()) ? (await r.fulfill({ status: 503, body: 'busy' }), true) : false));
+    // 保存がいっぱい：書きこむと失敗する
+    await context.addInitScript(() => {
+      Storage.prototype.setItem = () => {
+        throw new DOMException('いっぱい', 'QuotaExceededError');
       };
     });
+    const seen = [];
+    const said = new Set();
+    for (const p of pagesOf(R).filter(x => x.who === 'used' && !x.ask)) {
+      await toPage(page, { ...p, ready: undefined });
+      if (p.view === 'watch') {
+        await page.locator('#w-follow button.chip').first().click();
+        await page.waitForSelector('.keep');
+      }
+      const got = await page.evaluate(paintsOf, { quiet: QUIET, pale: PALE });
+      seen.push(...got.red.filter(x => x.bad).map(x => `${p.name}：${x.el}`));
+      for (const t of await page.locator('.file-note[data-state="failed"], .state.lf, .keep').allInnerTexts()) said.add(t.slice(0, 20));
+    }
+    check(`${where}/${scheme}`, '読み込めなかったこと・保存できていないことは、朱で言わない', said.size > 2 && seen.length === 0, { said: said.size, seen: seen.slice(0, 5) });
+    await context.close();
   }
-  return { field, hued, groups };
+}
+
+/* ---------- ハイコントラスト（色を強制する表示） ---------- */
+
+/** いまの Canvas の色と、図の線・塗りの色（page.evaluate に渡す） */
+function forcedMarks() {
+  const parse = c => ((/(?:rgba?|color)\((?:srgb )?([^)]+)\)/.exec(c || '') || [])[1] || '0 0 0 0').split(/[\s,/]+/).filter(Boolean).map(Number);
+  const probe = document.createElement('i');
+  document.body.append(probe);
+  probe.style.color = 'Canvas';
+  const canvas = parse(getComputedStyle(probe).color).slice(0, 3);
+  probe.remove();
+  const kind = el => `${el.tagName.toLowerCase()}${String(el.getAttribute('class') || '').split(/\s+/).filter(Boolean).map(c => '.' + c).join('')}`;
+  const lines = [];
+  for (const el of document.querySelectorAll('svg :is(path,circle,rect,line,ellipse,polyline,polygon)')) {
+    const svg = el.ownerSVGElement;
+    if (!el.getClientRects().length || el.closest('.k-rim,defs,clipPath') || getComputedStyle(el).visibility === 'hidden') continue;
+    const cs = getComputedStyle(el);
+    if (cs.stroke !== 'none') lines.push({ el: `${kind(svg)} ${kind(el)} stroke`, color: parse(cs.stroke).slice(0, 3) });
+  }
+  return { canvas, lines };
 }
 
 /**
- * 指で押す範囲（page.evaluate に渡す）。sel の要素ごとに、押せる範囲（枠の箱と、position:absolute の ::after の箱を合わせたもの）を測り、
- * 1つずつ画面のまん中に出して、その範囲の上の端・下の端（1px 内側）と、要素のまん中を押したとき、その要素に届くかを見る（はみ出しが切られて
- * いる・ほかのものが上にかぶさるときは届かない）。高さか幅が 44px に足りないもの、届かない所、ほかの押せるもの（a・button・input など）の範囲と重なるものを返す
+ * 塗りだけで描いたもの（棒・点・印）が、色を強制する表示でも見えるか。ふつうの表示で印だったもの（paintsOf の marks）の番号を控えておき、
+ * 同じ要素が、色を強制した絵の中で、1色のまま（何も描かれていない）になっていないかを見る
  */
-function hitAreasOf(sel) {
-  const ANY = 'a[href],button,input:not([type="hidden"]),select,textarea,summary,[role="button"]';
-  const vis = el => el.getClientRects().length > 0 && getComputedStyle(el).visibility !== 'hidden' && !el.closest('[inert],[aria-hidden="true"]');
-  // 押せる範囲（文書の座標）
-  const areaOf = el => {
-    const r = el.getBoundingClientRect();
-    const cs = getComputedStyle(el);
-    const a = getComputedStyle(el, '::after');
-    const box = { l: r.left, r: r.right, t: r.top, b: r.bottom };
-    if (a.content && a.content !== 'none' && a.position === 'absolute') {
-      const pl = r.left + parseFloat(cs.borderLeftWidth);
-      const pr = r.right - parseFloat(cs.borderRightWidth);
-      const pt = r.top + parseFloat(cs.borderTopWidth);
-      const pb = r.bottom - parseFloat(cs.borderBottomWidth);
-      box.l = Math.min(box.l, pl + parseFloat(a.left));
-      box.r = Math.max(box.r, pr - parseFloat(a.right));
-      box.t = Math.min(box.t, pt + parseFloat(a.top));
-      box.b = Math.max(box.b, pb - parseFloat(a.bottom));
-    }
-    return { l: box.l + scrollX, r: box.r + scrollX, t: box.t + scrollY, b: box.b + scrollY };
-  };
-  const nameOf = el => (el.getAttribute('aria-label') || el.textContent || '').trim().replace(/\s+/g, ' ').slice(0, 16);
-  const els = [...document.querySelectorAll(sel)].filter(vis).filter(el => !el.disabled);
-  // ほかの押せるもの：本文の中だけ（固定のヘッダー・下のタブは、文書の座標が読み進めた位置で変わるので、比べない）
-  const others = [...document.querySelectorAll('#main :is(' + ANY + ')')].filter(vis).filter(el => !els.includes(el) && !els.some(e => e.contains(el) || el.contains(e)));
-  const areas = new Map([...els, ...others].map(el => [el, areaOf(el)]));
+function lostMarks(normal, img) {
   const bad = [];
-  let minH = Infinity;
-  for (const el of els) {
-    const a = areas.get(el);
-    const h = Math.round((a.b - a.t) * 10) / 10;
-    const w = Math.round((a.r - a.l) * 10) / 10;
-    minH = Math.min(minH, h);
-    if (h < 43.5) bad.push(`低い：${nameOf(el)} ${h}px`);
-    if (w < 43.5) bad.push(`狭い：${nameOf(el)} ${w}px`);
-    for (const [o, b] of areas) {
-      if (o === el || (els.includes(o) && els.indexOf(o) < els.indexOf(el))) continue;
-      if (a.l < b.r - 0.5 && b.l < a.r - 0.5 && a.t < b.b - 0.5 && b.t < a.b - 0.5) bad.push(`重なり：${nameOf(el)}／${nameOf(o)}`);
-    }
+  for (const m of normal) {
+    if (m.svg) continue;
+    const [l, t, r, b] = m.box;
+    if (b > img.h - 4 || r > img.w || l < 0 || r - l < 1 || b - t < 1) continue;
+    const cols = coloursIn(img, [l - 2, t - 2, r + 2, b + 2]);
+    if (cols.length < 2) bad.push(m.el);
   }
-  // 押して届くか（1つずつ画面のまん中に出して）
-  const own = (hit, el) => !!hit && (hit === el || el.contains(hit));
-  for (const el of els) {
-    el.scrollIntoView({ block: 'center', inline: 'nearest' });
-    const a = areaOf(el);
-    const r = el.getBoundingClientRect();
-    const x = (r.left + r.right) / 2;
-    const pts = [
-      ['上の端', a.t - scrollY + 1],
-      ['まん中', (r.top + r.bottom) / 2],
-      ['下の端', a.b - scrollY - 1]
-    ];
-    for (const [k, y] of pts) if (!own(document.elementFromPoint(x, y), el)) bad.push(`届かない（${k}）：${nameOf(el)}`);
-  }
-  return { n: els.length, minH: els.length ? minH : null, bad: [...new Set(bad)] };
+  return [...new Set(bad)];
 }
 
-/* ---------- 色の意味・境界線と印の見やすさ・ハイコントラスト・指で押す範囲 ---------- */
-async function colours(R) {
-  const { browser, data } = R;
-  const projectId = data.rs && data.rs.projects && data.rs.projects[0] ? data.rs.projects[0].id : null;
-  if (!projectId) skip('色の意味', '支出先の色・会計の色', '事業のデータがない');
-  // 分野の色：データの分野（budget.themes）ごとの CSS の変数
-  const THEME_VARS = Object.values(data.budget.themes || {}).map(t => t.c).filter(Boolean);
-  const paint = (page, sels) => page.evaluate(paintOf, { sels, vars: THEME_VARS });
-  // 画面を開いて、書体がそろうまで待つ（制度をさがすは「例でためす」で、合う度合いの印を出す。設定がまだの人への案内が
-  // 1行にたたんであれば（760px 未満）、開いてから押す）
-  const openView = async (page, route) => {
-    await page.goto('about:blank');
-    await page.goto(BASE + '#' + route);
-    await page.waitForSelector(route.startsWith('project/') ? '.pj-pgs' : `#main section.view[data-view="${route.split('/')[0]}"]`);
-    await fontsSettled(page);
-    // 事業の一覧の印は、画面のあとに届く事業のファイルから描く。届く前に測らないように待つ
-    if (route === 'projects') await page.waitForSelector('#main .pj-bar i', { timeout: 15000 }).catch(() => undefined);
-    if (route === 'find') {
-      const folded = page.locator('#v-find .fd-invite-t[aria-expanded="false"]');
-      if (await folded.count()) await folded.click();
-      await page.locator('#v-find button:has-text("例でためす：子育て中の会社員")').first().click();
-      await page.waitForSelector('#v-find .fd-card .fd-mk');
-    }
-  };
-  const outside = list => list.map(x => `${x.el} ${x.fill || x.shadow}（分野の色との差 ${x.nearFill == null ? x.nearShadow : x.nearFill}） on ${x.back}`);
-  // 分野の色と同じ・似た色：いちばん近い色味のある分野の色との差（CIEDE2000）が 10 より小さい
-  const like = v => v != null && v < 10;
-
-  // 1. 分野の色（データの分野ごとの色）は、分野の印だけに使う。制度の段階（必要なときに使える・これから対象になる）、支出先の色、
-  //    特別会計の色は、色味のある分野の色（社会保障の青・防衛の黄など）のどれとも同じにせず、似た色にもしない（色の差 CIEDE2000 で 10 以上。
-  //    同じ・似た色だと、分野の印と読める。灰色の「その他」「予算全体・税」は中立の色で、「そのほか」の支出先にも使う）。
-  //    分野の印（ホームの帯・分野の札の点）は分野の色のまま
-  for (const scheme of SCHEMES) {
-    const where = `色の意味 1440/${scheme}`;
-    console.log(`\n== ${where} ==`);
-    const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, colorScheme: scheme, locale: 'ja-JP' });
-    await context.route('**/*', route => (route.request().url().startsWith(BASE) ? route.continue() : route.abort()));
-    const page = await context.newPage();
-    await openView(page, 'home');
-    const home = await paint(page, { seg: '#v-home .hm-seg' });
-    check(where, 'ホームの使いみちの帯は、分野の色のまま', home.groups.seg.length >= 2 && home.groups.seg.every(x => home.field.includes(x.fill)), home.groups.seg.map(x => x.fill));
-    await openView(page, 'updates');
-    // 分野の札は、絞り込みの欄の中（ボタン #upF で開く）
-    await upOpen(page);
-    const up = await paint(page, { dot: '#v-updates .chips .chip .dot' });
-    check(where, '政策の動きの分野の札の点は、分野の色のまま', up.groups.dot.length >= 2 && up.groups.dot.every(x => up.field.includes(x.fill)), up.groups.dot.map(x => x.fill));
-    await openView(page, 'find');
-    const fd = await paint(page, {
-      marks: '#v-find .fd-mk.when, #v-find .fd-mk.later, #v-find .fd-bar i.when, #v-find .fd-bar i.later, #v-find .fd-tally .fd-tb i.when, #v-find .fd-tally .fd-tb i.later',
-      stripes: '#v-find .fd-card.when, #v-find .fd-card.later'
-    });
-    const fdSame = [...fd.groups.marks.filter(x => like(x.nearFill)), ...fd.groups.stripes.filter(x => like(x.nearShadow))];
-    check(where, '制度の段階（必要なときに使える・これから対象になる）の印と帯は、分野の色を使わず、似た色にもしない', fd.hued.length >= 2 && fd.groups.marks.length >= 2 && fdSame.length === 0, { n: fd.groups.marks.length + fd.groups.stripes.length, same: outside(fdSame) });
-    if (projectId) {
-      await openView(page, `project/${projectId}`);
-      const pj = await paint(page, {
-        payee: '#main .pj-pg-h > .pj-key:not(.none), #main .pj-pg .pj-bar i, #main .pj-fb-s i[style*="--pr"], #main .pj-flow-key .pj-key[style*="--pr"]',
-        account: '#main .pj-key[style*="--acct-sp"]'
+/** 色を強制する表示（Windows のコントラストテーマなど）で、印・線・えらんだ形・フォーカスの枠が、どの画面でも消えない */
+async function forced(R) {
+  let n = 0;
+  await everyPage(R, 'ハイコントラスト', [...tones(WIDE), ...tones(PHONE)], screen, async (page, p, at) => {
+    const back = await stretch(page);
+    const { marks } = await page.evaluate(paintsOf, { quiet: QUIET.filter(q => q !== '--field'), pale: [] });
+    n += marks.length;
+    await page.emulateMedia({ forcedColors: 'active' });
+    try {
+      await page.evaluate(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))));
+      // ふちが付いて行が増えることがあるので、窓の高さも、もう一度合わせる
+      await stretch(page);
+      const img = await groundOf(page);
+      // 枠が太くなって、場所が少し動くことがあるので、場所はこの表示で測りなおす
+      const boxes = await page.evaluate(() => window.__marks.map(e => (r => (window.__covered(e, r) ? null : [r.left + scrollX, r.top + scrollY, r.right + scrollX, r.bottom + scrollY]))(e.getBoundingClientRect())));
+      const lost = lostMarks(marks.map((m, i) => ({ ...m, box: boxes[i] })).filter(m => m.box), img);
+      check(at, '印・棒・線・札のふちは消えない（塗りだけで描いたものも）', lost.length === 0, { n: marks.length, lost: lost.slice(0, 8) });
+      const { canvas, lines } = await page.evaluate(forcedMarks);
+      const faint = once(lines.filter(x => contrast(x.color, canvas) < 3), x => x.el);
+      check(at, '図の線と印は、地（Canvas）と 3 倍以上ちがう', lines.length > 3 && faint.length === 0, { n: lines.length, faint: faint.slice(0, 6).map(x => `${x.el} ${x.color.join()} on ${canvas.join()}`) });
+      const chosen = await page.evaluate(onlyColour, true);
+      check(at, 'えらんであるもの・いまの画面は、太い枠か下線か太さでも分かる', chosen.n > 0 && chosen.bad.length === 0, chosen);
+      const all = await wordsOf(page);
+      // この表示では、字も地も、ブラウザーが決めた色になる（字を透明にもできない）。字の1行の四角の、いちばん多い色が地
+      const weak = once(all.filter(w => w.box[3] < img.h && w.box[2] <= img.w).map(w => ({ ...w, ground: (coloursIn(img, w.box)[0] || [[]])[0] })).filter(w => w.ground.length && contrast(w.color, w.ground) < 4.5), w => w.el).map(w => `${w.el}「${w.t}」${w.color.join()} on ${w.ground.join()}`);
+      check(at, '字は、地から読める濃さ', all.length > 20 && weak.length === 0, weak.slice(0, 6));
+      const press = `:is(${PRESS}):not(.skip)`;
+      const blur = await asIf(page, ['focus', 'focus-visible'], press);
+      const rings = await weakRings(page, img, press);
+      await blur();
+      const none = rings.bad.filter(b => b.none);
+      const plain = none.length ? await page.evaluate(ringless, { ats: none.map(b => b.at), press }) : [];
+      check(at, 'フォーカスの枠は消えない', rings.n > 5 && plain.length === 0 && rings.bad.every(b => b.none), { n: rings.n, plain: plain.slice(0, 5), weak: rings.bad.filter(b => !b.none).slice(0, 5) });
+      // いまの画面の下線は、いまの画面のことばにだけ。メニューのことばは、上の帯の下の線に重ならない
+      const nav = await page.evaluate(() => {
+        const floor = document.querySelector('.hdr').getBoundingClientRect().bottom;
+        return [...document.querySelectorAll('.nav a, .hdr-link, .tabbar :is(a,button)')].filter(a => a.getClientRects().length && a.textContent.trim()).map(a => ({ name: a.textContent.trim(), cur: a.matches('[aria-current]:not([aria-current="false"])'), line: getComputedStyle(a).textDecorationLine.includes('underline'), over: !!a.closest('.hdr') && a.getBoundingClientRect().bottom > floor + 0.01 }));
       });
-      const pjSame = [...pj.groups.payee, ...pj.groups.account].filter(x => like(x.nearFill));
-      check(where, '支出先の色と特別会計の色は、分野の色を使わず、似た色にもしない（事業の詳細）', pj.hued.length >= 2 && pj.groups.payee.length >= 2 && pjSame.length === 0, { n: pj.groups.payee.length + pj.groups.account.length, same: outside(pjSame) });
-      await openView(page, 'projects');
-      const pjs = await paint(page, { account: '#main .pj-bar i, #main .pj-key' });
-      const pjsSame = pjs.groups.account.filter(x => like(x.nearFill));
-      check(where, '一般会計・特別会計の色は、分野の色を使わず、似た色にもしない（事業と支出先）', pjs.hued.length >= 2 && pjs.groups.account.length >= 2 && pjsSame.length === 0, { n: pjs.groups.account.length, same: outside(pjsSame) });
-    } else skip(where, '事業の画面の色', '事業と支出先のデータに、事業が無い');
-    await context.close();
-  }
+      check(at, 'メニューの下線は、いまの画面のことばにだけ付き、上の帯の下の線に重ならない', nav.length > 2 && nav.every(x => x.line === x.cur && !x.over), nav.filter(x => x.line !== x.cur || x.over));
+    } finally {
+      await page.emulateMedia({ forcedColors: null });
+      await back();
+    }
+  });
+  check('ハイコントラスト', '線・印を、ほんとうに集めて測っている', n > 1000, { n });
+}
 
-  // 2. 境界線と印の見やすさ：入力欄・えらぶ札・切りかえの枠は、うしろとの差 3:1 以上。点・帯・柱・図の棒も、うしろとの差 3:1 以上
-  //    （色そのもので。押した札の中の分野の点は、まわりの輪で）。明るい配色でも暗い配色でも。
-  //    ヘッダーの虫めがねのボタン（.hdr-sx-to）は、ほかのヘッダーのアイコンと同じ枠のないボタンなので、入力欄の枠には数えない。
-  //    事業の「使わなかったお金」（斜線の .pj-unspent）は、使ったお金の帯の残りの部分（帯の目盛りの地と同じ。数は、帯の下に字で出る）なので、印に数えない
-  const CONTROLS = '#main button.chip, #main a.chip, #main .seg, #main .inp, #main .sel, #main .ta, #main .sx-box, #main .home-sx-box, .hdr-sx:not(.hdr-sx-to), .dock .composer, .dock .sugg button';
-  const MARKS =
-    '#main .dot, #main .hm-seg, #main .pj-key:not(.none):not(.pj-unlisted):not(.pj-unspent), #main .pj-bar i:not(.pj-unspent), #main .pj-fb-s i:not(.pj-unlisted):not(.pj-unspent), #main .pj-yr-b i:not(.pj-unspent), #main .wd-bar i, #main .sx-bar i, #main .fd-meter i, ' +
-    '#main .fd-mk.high, #main .fd-mk.when, #main .fd-mk.later, #main .fd-bar i.high, #main .fd-bar i.when, #main .fd-bar i.later, #main .fd-tally .fd-tb i.high, #main .fd-tally .fd-tb i.when, #main .fd-tally .fd-tb i.later, #main svg rect.bar';
-  for (const [width, height] of [[1440, 900], [390, 844]]) {
-    for (const scheme of SCHEMES) {
-      const where = `境界線と印 ${width}/${scheme}`;
-      console.log(`\n== ${where} ==`);
-      const context = await browser.newContext({ viewport: { width, height }, colorScheme: scheme, locale: 'ja-JP' });
-      await context.route('**/*', route => (route.request().url().startsWith(BASE) ? route.continue() : route.abort()));
-      const page = await context.newPage();
-      for (const route of ['home', 'flow', 'updates', 'watch', 'search/' + encodeURIComponent('子育て'), 'projects', ...(projectId ? [`project/${projectId}`] : []), 'me', 'find']) {
-        const at = `${where} #${decodeURIComponent(route)}`;
-        await openView(page, route);
-        // 政策の動きの札と ことばの欄は、絞り込みの欄の中。開いて測る
-        if (route === 'updates') await upOpen(page);
-        const m = await paint(page, { controls: CONTROLS, marks: MARKS });
-        const weakCtl = m.groups.controls.filter(x => Math.max(x.borderRatio, x.fillRatio) < 3);
-        const weakMark = m.groups.marks.filter(x => Math.max(x.fillRatio, x.outlineRatio, x.shadowRatio) < 3);
-        check(at, '入力欄・えらぶ札・切りかえの枠は、うしろとの差 3:1 以上', m.groups.controls.length > 0 && weakCtl.length === 0, { n: m.groups.controls.length, weak: [...new Set(weakCtl.map(x => `${x.el} 枠${x.borderRatio} 地${x.fillRatio} on ${x.back}`))].slice(0, 8) });
-        // マイページとウォッチ（何も追っていないとき）には、印がない
-        check(at, '点・帯・柱・図の棒は、うしろとの差 3:1 以上', (m.groups.marks.length > 0 || ['me', 'watch'].includes(route)) && weakMark.length === 0, { n: m.groups.marks.length, weak: [...new Set(weakMark.map(x => `${x.el} ${x.fill} on ${x.back} ${x.fillRatio}`))].slice(0, 8) });
-      }
-      // 押した札の中の分野の点（札の地が文字の色になる）：分野を1つずつ押して測る
-      await openView(page, 'updates');
-      await upOpen(page);
-      const themeChips = page.locator('#v-updates .chips[aria-label="分野"] button.chip:has(.dot)');
-      const weakPressed = [];
-      const nThemes = await themeChips.count();
-      for (let i = 0; i < nThemes; i++) {
-        await themeChips.nth(i).click();
-        await page.waitForSelector(`#v-updates .chips[aria-label="分野"] button.chip:nth-child(${i + 2})[aria-pressed="true"]`);
-        const p = await paint(page, { dot: '#v-updates .chips button.chip[aria-pressed="true"] .dot' });
-        for (const x of p.groups.dot) if (Math.max(x.fillRatio, x.shadowRatio) < 3) weakPressed.push(`${x.fill} on ${x.back} ${x.fillRatio}`);
-      }
-      check(`${where} #updates`, '押した分野の札の中の点は、札の地との差 3:1 以上（まわりの輪で）', nThemes >= 2 && weakPressed.length === 0, { n: nThemes, weak: weakPressed });
-      await context.close();
+/* ---------- 押せる範囲 ---------- */
+
+/**
+ * 押せる大きさ（page.evaluate に渡す）：押せるものを1つずつ画面のまん中に出し、まん中から上下左右へ、そのものに届くところまでを測る
+ * （::after で広げた範囲も、切られた所・ほかのものがかぶさる所も、押したとおりに出る）。need より低い・狭いものを返す。
+ * 文の中のリンクは数えない。表の中の出典の番号（.mn-refs）は、幅 24px でよい
+ */
+function pressSizes({ PRESS, need }) {
+  const shown = el => el.checkVisibility() && el.getClientRects().length > 0 && getComputedStyle(el).visibility !== 'hidden' && !el.disabled && !el.closest('[inert],[aria-hidden="true"]') && !el.matches('.skip') && !(el.matches('input') && el.closest('label')) && !(el.matches('a,button') && el.closest('.sr'));
+  // 文の中：折り返せる形（inline）で、同じ段落に、リンクの外の字がある
+  const inWords = el => {
+    if (!/^inline$/.test(getComputedStyle(el).display)) return false;
+    let box = el.parentElement;
+    while (box && /^inline/.test(getComputedStyle(box).display)) box = box.parentElement;
+    const rest = box.cloneNode(true);
+    for (const x of rest.querySelectorAll('a,button,.sr')) x.remove();
+    return rest.textContent.replace(/[\s\u200b、。・（）]/g, '').length > 1;
+  };
+  const own = (el, x, y) => {
+    const hit = document.elementFromPoint(x, y);
+    return !!hit && (hit === el || el.contains(hit) || (el.matches('label') && hit.closest('label') === el));
+  };
+  const bad = [];
+  let n = 0;
+  for (const el of document.querySelectorAll(PRESS)) {
+    if (!shown(el) || inWords(el)) continue;
+    n++;
+    el.scrollIntoView({ block: 'center', inline: 'nearest', behavior: 'instant' });
+    // 行をまたぐリンクは、いちばん広い行で
+    const r = [...el.getClientRects()].sort((a, b) => b.width * b.height - a.width * a.height)[0];
+    const [cx, cy] = [(r.left + r.right) / 2, (r.top + r.bottom) / 2];
+    const name = `${el.tagName.toLowerCase()}.${String(el.getAttribute('class') || '')}「${(el.getAttribute('aria-label') || el.textContent).trim().replace(/\s+/g, ' ').slice(0, 14)}」`;
+    if (!own(el, cx, cy)) {
+      bad.push(`${name} まん中を押しても届かない`);
+      continue;
+    }
+    // 0.5px きざみで need まで
+    const stop = [];
+    const reach = (dx, dy) => {
+      let k = 0;
+      while (k < need && own(el, cx + dx * (k + 0.5), cy + dy * (k + 0.5))) k += 0.5;
+      const hit = document.elementFromPoint(cx + dx * (k + 0.5), cy + dy * (k + 0.5));
+      if (k < need && hit && !hit.contains(el)) stop.push(`${hit.tagName.toLowerCase()}.${hit.getAttribute('class') || ''}`);
+      return k;
+    };
+    // 2行に分かれた名前は、どちらの行を押しても届く
+    const lines = [...el.getClientRects()].filter(x => x.width > 1).reduce((s, x) => s + x.height, 0);
+    const h = Math.max(reach(0, -1) + reach(0, 1), el.getClientRects().length > 1 ? lines : 0);
+    const w = reach(-1, 0) + reach(1, 0);
+    const wide = el.closest('.mn-refs') ? 24 : need;
+    if (h < need - 0.6) bad.push(`${name} 高さ ${h}px（${stop.join('・')}）`);
+    if (w < wide - 0.6) bad.push(`${name} 幅 ${w}px（${stop.join('・')}）`);
+  }
+  return { n, bad: [...new Set(bad)] };
+}
+
+/** 押せるものは、電話の幅では 44px 四方から。マウスで使う広い画面でも 24px 四方から（docs/design.md） */
+/** 見えなくなった字：はみ出しをかくす箱の、右か左の端で切れている字。題を2行までにする箱（「…」が付く）は、下で切るので当たらない。page.evaluate に渡す */
+function cutWords() {
+  const bad = [];
+  const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+  let n = 0;
+  for (let t = walker.nextNode(); t; t = walker.nextNode()) {
+    const el = t.parentElement;
+    if (!t.nodeValue.trim() || el.closest('.sr,svg,option,script') || !el.checkVisibility({ visibilityProperty: true })) continue;
+    n++;
+    const range = document.createRange();
+    range.selectNodeContents(t);
+    for (let box = el; box && box !== document.body; box = box.parentElement) {
+      const cs = getComputedStyle(box);
+      if (cs.clipPath !== 'none') break;
+      if (!/hidden|clip/.test(cs.overflowX) || cs.textOverflow === 'ellipsis') continue;
+      const b = box.getBoundingClientRect();
+      const out = Math.max(0, ...[...range.getClientRects()].filter(r => r.width && r.top < b.bottom && r.bottom > b.top).map(r => Math.max(r.right - b.right, b.left - r.left)));
+      if (out > 2) bad.push(`${box.tagName.toLowerCase()}.${String(box.className)}「${t.nodeValue.trim().slice(0, 20)}」${Math.round(out)}px`);
     }
   }
+  return { n, bad: [...new Set(bad)] };
+}
 
-  // 3. ハイコントラスト（色を強制する表示）：印（点・帯・柱・チャットの図の棒・段階の印）が消えない。押した札・選んだ切りかえ・いまの画面は、
-  //    色のほかに、太い枠か下線でも分かる
-  const FORCED_MARKS =
-    '#main .dot, #main .hm-seg, #main .pj-key:not(.none):not(.pj-unlisted), #main .pj-bar i, #main .pj-fb-s i:not(.pj-unlisted), #main .pj-yr-b i, #main .wd-bar i, #main .sx-bar i, #main .fd-meter i, ' +
-    '#main .fd-mk, #main .fd-bar i, #main .fd-tally .fd-tb i, .dock .hb-b';
-  for (const [width, height] of [[1440, 900], [390, 844]]) {
-    for (const scheme of SCHEMES) {
-      const where = `ハイコントラスト ${width}/${scheme}`;
-      console.log(`\n== ${where} ==`);
-      const context = await browser.newContext({ viewport: { width, height }, colorScheme: scheme, forcedColors: 'active', locale: 'ja-JP' });
-      await context.route('**/*', route => (route.request().url().startsWith(BASE) ? route.continue() : route.abort()));
-      const page = await context.newPage();
-      const errors = [];
-      page.on('pageerror', e => errors.push(String(e)));
-      for (const route of ['home', 'updates', 'projects', ...(projectId ? [`project/${projectId}`] : []), 'find']) {
-        const at = `${where} #${route}`;
-        await openView(page, route);
-        // 政策の動きの札（押した「すべて」を含む）は、絞り込みの欄の中。開いて測る
-        if (route === 'updates') await upOpen(page);
-        if (route === 'home' && width >= STEP.words) {
-          // チャットの図（広い幅では「AIに聞く」が開いている）
-          await page.click('.dock .sugg button:has-text("国の借金の返済にいくら使っている？")');
-          await page.waitForSelector('.dock .msg.ai .fig .hb-b');
-        }
-        const m = await paint(page, {
-          marks: FORCED_MARKS,
-          pressed: '#main .chip[aria-pressed="true"], #main .seg button[aria-pressed="true"]',
-          current: '.nav a[aria-current="page"], .nav a[aria-current="true"], .tabbar [aria-current="page"], .tabbar [aria-current="true"], .hdr-link[aria-current="page"], .hdr-link[aria-current="true"]'
-        });
-        const lost = m.groups.marks.filter(x => !(x.fca === 'none' && x.outline >= 1 && x.outlineRatio >= 3));
-        check(at, '印は、作った色のまま塗り、まわりを文字の色の線で囲む（消えない）', m.groups.marks.length > 0 && lost.length === 0, { n: m.groups.marks.length, lost: [...new Set(lost.map(x => `${x.el} fca=${x.fca} 線${x.outline}px ${x.outlineRatio} 地${x.fill}`))].slice(0, 8) });
-        if (route === 'home' && width >= STEP.words) check(at, 'チャットの図の棒も消えない', m.groups.marks.some(x => x.el.startsWith('span.hb-b')), m.groups.marks.map(x => x.el).filter(x => x.includes('hb-b')).length);
-        const plain = m.groups.pressed.filter(x => !(x.border >= 2 || x.underline));
-        if (m.groups.pressed.length) check(at, '押した札・選んだ切りかえは、太い枠か下線でも分かる', plain.length === 0, { n: m.groups.pressed.length, plain: plain.map(x => `${x.el} 枠${x.border}px`) });
-        // ナビ（広い幅）か下のタブ（狭い幅）にある画面は、そこに印がある。事業と支出先は、ヘッダーのリンクに出ているときだけ
-        const inNav = ['home', 'updates', 'find'].includes(route);
-        if (inNav || m.groups.current.length) check(at, 'いまの画面（ナビ・下のタブ・ヘッダーのリンク）は、下線でも分かる', m.groups.current.length >= 1 && m.groups.current.every(x => x.underline), m.groups.current.map(x => `${x.el} 下線${x.underline}`));
-        // ナビのリンクの下の線（ふだんは透明）は、色を強制する表示でも、いまの画面のリンクにだけ見える（地の色 Canvas と同じなら見えない）
-        const navLines = await page.evaluate(() => {
-          const probe = document.createElement('i');
-          probe.style.color = 'Canvas';
-          document.body.appendChild(probe);
-          const canvas = getComputedStyle(probe).color;
-          probe.remove();
-          return [...document.querySelectorAll('.nav a')]
-            .filter(a => a.getClientRects().length > 0)
-            .map(a => {
-              const cs = getComputedStyle(a);
-              return { name: a.textContent.trim(), cur: ['page', 'true'].includes(a.getAttribute('aria-current')), line: parseFloat(cs.borderBottomWidth) > 0 && cs.borderBottomColor !== canvas };
-            });
-        });
-        if (navLines.length) check(at, 'ナビの下の線は、いまの画面のリンクにだけ見える', navLines.filter(x => x.line).every(x => x.cur) && (!inNav || navLines.some(x => x.cur && x.line)), navLines.filter(x => x.line).map(x => `${x.name}${x.cur ? '（いま）' : ''}`));
-        // その線は、ヘッダーの下の線に重ならない（重なると、ほかのリンクの Canvas の線がヘッダーの線を消し、ナビの下だけ境目が切れる）
-        const navOver = await page.evaluate(() => {
-          const hdr = document.querySelector('.hdr');
-          if (!hdr) return [];
-          const ruleTop = hdr.getBoundingClientRect().bottom - parseFloat(getComputedStyle(hdr).borderBottomWidth);
-          return [...document.querySelectorAll('.nav a')]
-            .filter(a => a.getClientRects().length > 0)
-            .map(a => ({ name: a.textContent.trim(), over: +(a.getBoundingClientRect().bottom - ruleTop).toFixed(2) }))
-            .filter(x => x.over > 0.01);
-        });
-        if (navLines.length) check(at, 'ナビのリンクは、ヘッダーの下の線に重ならない（線が途中で切れない）', navOver.length === 0, navOver);
-      }
-      check(where, 'コンソールにエラーがない（ハイコントラスト）', errors.length === 0, errors.slice(0, 5));
-      await context.close();
-    }
-  }
-
-  // 4. 指で押す範囲（430px 以下）：丸い札（ウォッチに足す札・待ち受けの例・さがすの種類の札も）と切りかえのボタンは、押せる範囲が高さ・幅とも 44px 以上。
-  //    広げた範囲は、となりの札・上と下の行の札・ほかの押せるものにかからない。範囲の上の端・下の端を押しても、その札に届く
-  const TOUCH = '#main button.chip, #main a.chip, #main .seg button';
-  for (const width of [320, 390]) {
-    const where = `指で押す範囲 ${width}`;
-    console.log(`\n== ${where} ==`);
-    const context = await browser.newContext({ viewport: { width, height: 800 }, locale: 'ja-JP', hasTouch: true });
-    await context.route('**/*', route => (route.request().url().startsWith(BASE) ? route.continue() : route.abort()));
-    const page = await context.newPage();
-    for (const route of ['updates', 'watch', 'search', 'search/' + encodeURIComponent('子育て'), 'flow']) {
-      const at = `${where} #${decodeURIComponent(route)}`;
-      await openView(page, route);
-      // 政策の動きの札は、絞り込みの欄の中。開いて測る
-      if (route === 'updates') await upOpen(page);
-      const h = await page.evaluate(hitAreasOf, TOUCH);
-      check(at, '札と切りかえの押せる範囲は高さ・幅とも 44px 以上で、ほかの押せるものにかからない', h.n > 0 && h.bad.length === 0, { n: h.n, minH: h.minH, bad: h.bad.slice(0, 8) });
-      if (route === 'watch') {
-        // 待ち受けの下書き：条件の札（高さ 28px の .wc）が並ぶ行
-        await page.fill('#standInput', '子育て 補助金 東京都');
-        await page.press('#standInput', 'Enter');
-        await page.waitForSelector('#main .w-draft .chips button.chip.wc');
-        const d = await page.evaluate(hitAreasOf, '#main .w-draft .chips button.chip.wc, #main .w-start-g .chips button.chip.wc');
-        check(at, '下書きの条件の札・ウォッチに足す札・待ち受けの例も、押せる範囲は高さ・幅とも 44px 以上で、重ならない', d.n >= 3 && d.bad.length === 0, { n: d.n, minH: d.minH, bad: d.bad.slice(0, 8) });
-      }
-    }
+async function press(R) {
+  const phones = [{ width: 320, height: 700 }, PHONE].map(s => ({ ...s, touch: true, scheme: 'light', name: `${s.width}px`, need: 44 }));
+  const see = async (page, p, at, run) => {
+    const cut = await page.evaluate(cutWords);
+    check(at, '字が、箱の端で切れて見えなくならない', cut.n > 20 && cut.bad.length === 0, cut.bad.slice(0, 8));
+    const got = await page.evaluate(pressSizes, { PRESS, need: run.need });
+    check(at, `押せるものは、押せる範囲が高さ・幅とも ${run.need}px 以上で、ほかのものがかぶさらない`, got.n > 5 && got.bad.length === 0, { n: got.n, bad: got.bad.length, first: got.bad.slice(0, 10) });
+  };
+  await everyPage(R, '押せる範囲', [...phones, { ...WIDE, scheme: 'light', name: '1440px', need: 24 }], screen, see);
+  // 待ち受けの下書き（ことばを入れると出る、条件の札）も
+  for (const run of phones) {
+    const { context, page } = await openAs(R, 'new', screen(run));
+    await toPage(page, pagesOf(R).find(p => p.view === 'watch'));
+    await page.fill('#standInput', '子育て 補助金 東京都');
+    await page.press('#standInput', 'Enter');
+    await page.waitForSelector('#main .w-draft .chips button');
+    await see(page, null, `押せる範囲 ${run.name} 待ち受けの下書き`, run);
     await context.close();
   }
 }
 
-module.exports = { colours };
+module.exports = { words, colours, notRed, forced, press };
