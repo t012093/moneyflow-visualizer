@@ -29,6 +29,7 @@ import '../styles/chat.css';
 import type { SourceLink } from '../types.ts';
 import { AiSwitch } from './AiSwitch.tsx';
 import { Ic } from './Icons.tsx';
+import { Ja } from './Kit.tsx';
 import { SaveFileAct, StaleLine, useStale } from './Unsaved.tsx';
 import { AiTag } from './UpdateBits.tsx';
 
@@ -76,8 +77,9 @@ function Sources({ links }: { links: readonly SourceLink[] }) {
       <span className="ch-src-h">出典</span>
       {shown.map((l, i) => (
         <a key={`${i}:${l.url}`} className="srcl ch-chip" href={l.url} target="_blank" rel="noopener">
-          <span className="ch-chip-n">{l.name}</span>
-          <Ic name="ext" />
+          <span className="ch-chip-n">
+            <Ja text={l.name} title tail={<Ic name="ext" />} />
+          </span>
           <span className="sr">（新しいタブで開きます）</span>
         </a>
       ))}

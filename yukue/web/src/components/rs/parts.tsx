@@ -2,20 +2,31 @@
 import { Fragment, type ReactNode } from 'react';
 import { routeHref } from '../../state/route.ts';
 import { Ext } from '../Icons.tsx';
-import { Rim } from '../Kit.tsx';
+import { Ja, Rim } from '../Kit.tsx';
 import { LongWaitNote, bigDataWait } from '../LongWait.tsx';
 import { NewTab } from '../RsBits.tsx';
 
 /** 新しいタブで開いてよいアドレスか（https だけ） */
 export const isHttps = (url: string | null | undefined): url is string => !!url && /^https:\/\//.test(url);
 
-/** 外のページを新しいタブで開くリンク。形はクラスで決める（はじめは出典のリンクの形） */
-export function Out({ href, children, className = 'srcl', name, title }: { href: string; children: ReactNode; className?: string; name?: string | undefined; title?: string }) {
+/**
+ * 外のページを新しいタブで開くリンク。形はクラスで決める（はじめは出典のリンクの形）。
+ * 矢印は、終わりの字と離さない（文字だけのとき。ほかの部品で書くときは、矢印を受け取る関数で渡す）。ボタン（.btn）は横に並べる箱なので、そのまま
+ */
+export function Out({ href, children, className = 'srcl', name, title }: { href: string; children: ReactNode | ((arrow: ReactNode) => ReactNode); className?: string; name?: string | undefined; title?: string }) {
   return (
     <a className={className} href={href} target="_blank" rel="noopener" title={title}>
-      {children}
+      {typeof children === 'function' ? (
+        children(<Ext />)
+      ) : typeof children === 'string' && !/\bbtn\b/.test(className) ? (
+        <Ja text={children} title tail={<Ext />} />
+      ) : (
+        <>
+          {children}
+          <Ext />
+        </>
+      )}
       {name && <span className="sr">：{name}</span>}
-      <Ext />
       <NewTab />
     </a>
   );

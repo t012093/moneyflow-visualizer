@@ -3,7 +3,7 @@
  * 政策の動きの小さな印（components/UpdateBits.tsx）と、制度の手順の期限の1文（components/CutLine.tsx）の両方で使うので、
  * どちらからも読み込める、この小さなファイルに置く。形（.up-nw と ja-t）は styles.css。
  */
-import { createElement, Fragment } from 'react';
+import { createElement, Fragment, type ReactNode } from 'react';
 import { heldPhrases, tie } from '../lib/phrase.ts';
 
 /**
@@ -17,23 +17,26 @@ const WHOLE =
 /**
  * 文節で折る文（Kit.tsx の Ja と同じ切れ目）。whole に合うことばは、className の囲みに入れて途中で折らず、うしろの助詞も離さない
  * （「（7日前）に」。離すと、行が「に」で始まる）。文の字はそのまま（読み上げ・コピーも同じ）
+ * tail は、終わりの字と離さずに続けるもの（外のサイトの矢印。Ja と同じ）
  */
-export function HeldText({ text, whole, className }: { text: string; whole: RegExp; className: string }) {
+export function HeldText({ text, whole, className, tail }: { text: string; whole: RegExp; className: string; tail?: ReactNode }) {
+  const all = heldPhrases(text, whole);
   return (
     <>
-      {heldPhrases(text, whole).map((bits, i) => (
+      {all.map((bits, i) => (
         <Fragment key={i}>
           {i > 0 && <wbr />}
           {bits.map((b, k) => {
+            const end = i === all.length - 1 && k === bits.length - 1 ? tail : undefined;
             if (b.word !== undefined) {
               const word = <span className={className}>{b.text.slice(0, b.word)}</span>;
-              return b.word < b.text.length ? createElement('ja-t', { key: k }, word, b.text.slice(b.word)) : <Fragment key={k}>{word}</Fragment>;
+              return b.word < b.text.length || end ? createElement('ja-t', { key: k }, word, b.text.slice(b.word), end) : <Fragment key={k}>{word}</Fragment>;
             }
-            const at = tie(b.text);
+            const at = end ? Math.min(tie(b.text), Math.max(0, b.text.length - 2)) : tie(b.text);
             return (
               <Fragment key={k}>
                 {at > 0 && b.text.slice(0, at)}
-                {at < b.text.length && createElement('ja-t', null, b.text.slice(at))}
+                {(at < b.text.length || end) && createElement('ja-t', null, b.text.slice(at), end)}
               </Fragment>
             );
           })}
@@ -44,6 +47,6 @@ export function HeldText({ text, whole, className }: { text: string; whole: RegE
 }
 
 /** 1行の文を文節で折り、その中の短いかっこ書きと日付と年度と残りの日数は途中で折らない（狭い画面で「12月 / 15日」「（様式 / 4）」「令和 / 8年度」と分けない） */
-export function KeepDates({ text }: { text: string }) {
-  return <HeldText text={text} whole={WHOLE} className="up-nw" />;
+export function KeepDates({ text, tail }: { text: string; tail?: ReactNode }) {
+  return <HeldText text={text} whole={WHOLE} className="up-nw" tail={tail} />;
 }

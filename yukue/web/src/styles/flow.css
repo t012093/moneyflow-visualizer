@@ -77,9 +77,6 @@
 .mn-notes>li{display:grid;grid-template-columns:26px minmax(0,1fr)}
 .mn-notes .n{font-size:20px;line-height:32px}
 .mn-notes .srcl,.mn-srcs .srcl{display:inline}
-/* 外へ出る印は、名前の終わりの字につけたままにする（印だけが次の行に落ちないように） */
-:is(.mn-notes,.mn-srcs) .srcl{padding-right:24px}
-:is(.mn-notes,.mn-srcs) .srcl .ic{position:absolute;margin:.3em 0 0 8px}
 .mn-srcs{display:grid;gap:16px;font-size:16px;line-height:1.65}
 .mn-srcs p{color:var(--quiet);font-size:15px}
 .mn-notes+.k-fold,.mn-srcs+.k-fold{margin-top:16px}

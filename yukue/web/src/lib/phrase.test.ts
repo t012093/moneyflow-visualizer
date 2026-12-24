@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { heldPhrases, phrases, tie } from './phrase.ts';
+import { folds, heldPhrases, phrases, tie } from './phrase.ts';
 
 /** 切れ目に「｜」を入れて見せる */
 const cut = (text: string, title = false): string => phrases(text, title).join('｜');
@@ -56,6 +56,37 @@ describe('文節の切れ目（phrases）', () => {
     expect(phrases('この設定でくらべた、27の制度', true)).toEqual(['この', '設定で', 'くらべた、', '27の', '制度']);
   });
 
+  it('12字までのかっこ書きは、前で切り、途中では切らない。長いものは、途中で切れる', () => {
+    expect(cut('小規模事業者持続化補助金（一般型 通常枠）第20回', true)).toBe('小規模事業者持続化｜補助金｜（一般型 通常枠）｜第20回');
+    expect(cut('両立支援等助成金（出生時両立支援コースほか）', true)).toBe('両立支援等｜助成金｜（出生時両立支援コースほか）');
+    expect(cut('人材開発支援助成金（人材育成支援コース）', true)).toMatch(/助成金｜（人材育成支援コース）$/);
+    expect(cut('GビズIDプライム（またはメンバー）のアカウント')).toBe('GビズIDプライム｜（またはメンバー）の｜アカウント');
+    expect(phrases('中小企業の研修支援助成金（ウクライナ避難民採用企業コース）', true).at(-1)).not.toMatch(/^（ウクライナ/);
+  });
+
+  it('かっこ書きのまとまりが列より長いときに折る所（folds）。ほかのまとまりは、分けない', () => {
+    expect(folds('（出生時両立支援コースほか）')).toEqual(['（出生時両立支援', 'コースほか）']);
+    expect(folds('（またはメンバー）の').join('')).toBe('（またはメンバー）の');
+    expect(folds('（またはメンバー）の').length).toBeGreaterThan(1);
+    for (const p of ['（大企業）', '（正社員化）の', 'ものづくり', '国際海上物品運送法の']) expect(folds(p)).toEqual([p]);
+  });
+
+  it('「に」と、ひとつのことばになるもの（関する・よる・おける など）は、離さない', () => {
+    expect(cut('負担軽減支援金の支給に関する法律', true)).toMatch(/支給に関する｜法律$/);
+    expect(cut('制度におけるコンビナート等の再生')).toMatch(/^制度における｜コンビナート/);
+    expect(cut('人によって変わるので、確かめてください。')).toMatch(/^人によって｜変わるので、/);
+    expect(cut('整備に関する経費を、目的としている。')).toMatch(/^整備に関する｜経費を、｜目的としている。$/);
+    for (const w of ['について', 'に対して', 'に係る', 'に伴う', 'による', 'に向けた']) expect(cut(`事業の改善${w}検討会`), w).toContain(`${w}`);
+  });
+
+  it('読み手が見つけた、途中で切れていたことば', () => {
+    expect(cut('令和8年4月7日に政府案どおり成立')).toBe('令和8年4月7日に｜政府案どおり｜成立');
+    expect(cut('線90本と点線1本が、9つに分かれます。')).toContain('点線1本が、');
+    expect(cut('全部で半日ほどかかることがあります。')).toContain('半日ほど');
+    expect(cut('R8年度第2回 インキュベーション施設支援機能強化事業助成金', true)).toMatch(/インキュベーション｜施設/);
+    for (const w of ['集められませんでした', '下書き', '切り詰める', 'エネルギー']) expect(phrases(`この動きは${w}と書いてあります`).some(p => p.includes(w)), cut(`この動きは${w}と書いてあります`)).toBe(true);
+  });
+
   it('折り返さない空き（ことばと数のあいだ）の前後では、切らない', () => {
     const text = '新着の配信\u00a013・データの窓口\u00a02・ファイルの取り込み\u00a01';
     for (const title of [false, true]) for (const p of phrases(text, title)) expect(p, cut(text, title)).not.toMatch(/^\u00a0|\u00a0$/);
@@ -85,9 +116,9 @@ describe('文節の切れ目（phrases）', () => {
   it('長いまとまりは、記号・ことばの切れ目・漢字の並びの切れやすい所で、もう一段分ける', () => {
     for (const [text, want] of [
       ['独立行政法人農業者年金基金法施行令の一部を改正する政令', '独立行政法人｜農業者年金｜基金法施行令の｜一部を｜改正する｜政令'],
-      ['第280回社会保障審議会介護給付費分科会', '第280回社会保障審議会｜介護給付費分科会'],
+      ['第280回社会保障審議会介護給付費分科会', '第280回｜社会保障審議会｜介護給付費分科会'],
       ['令和8年度再生材供給サプライチェーン構築実証事業', '令和8年度｜再生材供給｜サプライチェーン｜構築実証｜事業'],
-      ['株式会社WinGrow及び株式会社ConnectEarthに対する行政処分', '株式会社WinGrow及び｜株式会社｜ConnectEarthに｜対する｜行政処分']
+      ['株式会社WinGrow及び株式会社ConnectEarthに対する行政処分', '株式会社WinGrow及び｜株式会社｜ConnectEarthに対する｜行政処分']
     ] as const) {
       expect(cut(text, true)).toBe(want);
     }
@@ -141,7 +172,9 @@ describe('文節の切れ目（phrases）', () => {
     const file = JSON.parse(readFileSync(new URL('../../../data/programs/curated.json', import.meta.url), 'utf8')) as { name: string; who: string; short?: { who?: string } }[];
     for (const p of file) {
       for (const [text, title] of [[p.name, true], [p.short?.who ?? p.who, false]] as const) {
-        const longest = phrases(text, title).reduce((a, b) => (b.length > a.length ? b : a), '');
+        // 12字までのかっこ書きは、前後のかっこを入れて14字まで。それより細い所では、中（folds）で折れる
+        for (const p of phrases(text, title)) expect(p.length, p).toBeLessThanOrEqual(14);
+        const longest = phrases(text, title).flatMap(folds).reduce((a, b) => (b.length > a.length ? b : a), '');
         expect(longest.length, `${longest} ← ${cut(text, title)}`).toBeLessThanOrEqual(13);
       }
     }

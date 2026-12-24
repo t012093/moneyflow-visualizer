@@ -84,6 +84,10 @@ input,select,textarea{font:inherit;color:inherit;letter-spacing:inherit}
 :where(a[href],button,input,select,textarea,summary,[tabindex]){scroll-margin-top:calc(var(--header-h) + env(safe-area-inset-top,0px) + 8px)}
 /* 大きな数（Outfit） */
 .n{font-family:var(--font-num);font-weight:300;letter-spacing:-.005em}
+/* 長めのかっこ書き（components/Kit.tsx の Ja）：箱ごと次の行へ送る。列がこの箱より細いときだけ、中の切れ目で折れる。
+   リンクの下線は、箱の中へは引かれないので、囲みから写す（間に入れものがあれば、そこを通して） */
+ja-b{display:inline-block;max-width:100%}
+ja-b,:where(a,button) :has(>ja-b){text-decoration:inherit}
 /* 途中で折らないことば（数と単位・日付。.up-nw は、文の中の日付と短いかっこ書き：components/KeepDates.tsx） */
 .nb,.up-nw,ja-t{white-space:nowrap}
 /* 1つの文。行が足りないときは、文の切れ目で折る */
@@ -283,7 +287,7 @@ a.up-ai:hover{border-color:var(--ink);color:var(--ink)}
 .ai-help .lnk{margin-left:.6em}
 /* 出典・公式のページへのリンク（components/Bits.tsx の SrcLink・OfficialLink） */
 .srcs{display:flex;flex-wrap:wrap;gap:4px 24px;align-items:baseline;font-size:16px;color:var(--quiet)}
-.srcl{display:inline-flex;align-items:baseline;max-width:100%;padding:4px 0;color:var(--ink);font-size:16px;font-weight:700;line-height:1.55;text-decoration:underline;text-decoration-thickness:1px;text-underline-offset:.28em}
+.srcl{display:inline-block;max-width:100%;padding:4px 0;color:var(--ink);font-size:16px;font-weight:700;line-height:1.55;text-decoration:underline;text-decoration-thickness:1px;text-underline-offset:.28em}
 .srcl:hover{text-decoration-thickness:3px}
 /* 待ち受けていることの1行（components/WatchBits.tsx の StandThemeButton） */
 .w-stand{display:grid;grid-template-columns:14px minmax(0,1fr);gap:9px;align-items:baseline;font-size:17px;line-height:1.7}

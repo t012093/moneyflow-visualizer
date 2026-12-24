@@ -14,13 +14,6 @@ export function NewTab() {
   return <span className="sr">{NEW_TAB}</span>;
 }
 
-/** リンクの名前。文節で折る。.srcl は横に並べる箱（inline-flex）なので、1つにまとめる（分けたままだと、文節ごとの列になる） */
-const Name = ({ text }: { text: string }) => (
-  <span>
-    <Ja text={text} title />
-  </span>
-);
-
 /**
  * 外のページへのリンク（新しいタブで開く。読み上げでは、名前のあとに「（新しいタブで開きます）」）。
  * https:// で始まるものだけを出す（#:~:text= の付いたURLも、そのまま使う）。どの画面の出典のリンクも、これを使う
@@ -29,8 +22,7 @@ export function SrcLink({ link }: { link: { name: string; url: string | null | u
   if (!isHttps(link.url)) return null;
   return (
     <a className="srcl" href={link.url} target="_blank" rel="noopener">
-      <Name text={link.name} />
-      <Ext />
+      <Ja text={link.name} title tail={<Ext />} />
       <NewTab />
     </a>
   );
@@ -43,8 +35,7 @@ export function OfficialLink({ link, name }: { link: SourceLink; name?: string }
   if (!isHttps(link.url)) return null;
   return (
     <a className="srcl" href={link.url} target="_blank" rel="noopener" aria-describedby={name}>
-      <Name text={link.name} />
-      <Ext />
+      <Ja text={link.name} title tail={<Ext />} />
       <NewTab />
     </a>
   );

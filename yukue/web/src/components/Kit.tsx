@@ -13,7 +13,7 @@
 import { Children, createElement, Fragment, isValidElement, useId, useLayoutEffect, useRef, useState, type CSSProperties, type HTMLAttributes, type ReactNode } from 'react';
 import type { DueView } from '../lib/due.ts';
 import { prefersReducedMotion } from '../lib/hooks.ts';
-import { phrases, tie } from '../lib/phrase.ts';
+import { folds, phrases, tie } from '../lib/phrase.ts';
 import { Ic } from './Icons.tsx';
 import { focusQuietly } from './viewFocus.ts';
 
@@ -25,21 +25,37 @@ const pct = (share: number): string => `${Math.round(Math.min(1, Math.max(0, Num
  * （Safari と Firefox には、文節で折る CSS が無い）。ブラウザーが自分で折る記号の所は、離さない（<ja-t>。lib/phrase.ts の tie）。
  * <span> にしないのは、それぞれの部品の span への決まり（字の大きさ・行を分ける）に当たらないように。
  * 字はそのまま（読み上げ・コピー・検索も同じ）。
- * 置いた先は、字のあいだで折らない所になる（styles/kit.css の :has(>wbr) の決まり）。title は、制度や発表の題（漢字の長い並びがあるもの）
+ * 置いた先は、字のあいだで折らない所になる（styles/kit.css の :has(>wbr) の決まり）。title は、制度や発表の題（漢字の長い並びがあるもの）。
+ * 長めのかっこ書き（「（出生時両立支援コースほか）」）は、ひとまとまりの箱（<ja-b>）に入れる：箱ごと次の行へ送り、列がその箱より細いときだけ、中の切れ目で折れる。
+ * tail は、終わりの字と離さずに続けるもの（外のサイトの矢印。離れると、矢印だけの行ができる）
  */
-export function Ja({ text, title = false }: { text: string; title?: boolean }) {
+export function Ja({ text, title = false, tail }: { text: string; title?: boolean; tail?: ReactNode }) {
+  const ps = phrases(text, title);
   return (
     <>
-      {phrases(text, title).map((p, i) => {
-        const at = tie(p);
+      {ps.map((p, i) => {
+        const end = i === ps.length - 1 ? tail : undefined;
+        const parts = folds(p);
         return (
           <Fragment key={i}>
             {i > 0 && <wbr />}
-            {at > 0 && p.slice(0, at)}
-            {at < p.length && createElement('ja-t', null, p.slice(at))}
+            {parts.length > 1
+              ? createElement('ja-b', null, ...parts.flatMap((q, k) => [k > 0 && <wbr key={k} />, <Piece key={`p${k}`} text={q} tail={k === parts.length - 1 ? end : undefined} />]))
+              : <Piece text={p} tail={end} />}
           </Fragment>
         );
       })}
+    </>
+  );
+}
+
+/** 1つのまとまり：ブラウザーが自分で折る記号の所と、tail の前の2字は、離さない */
+function Piece({ text, tail }: { text: string; tail: ReactNode }) {
+  const at = tail ? Math.min(tie(text), Math.max(0, text.length - 2)) : tie(text);
+  return (
+    <>
+      {at > 0 && text.slice(0, at)}
+      {(at < text.length || tail) && createElement('ja-t', null, text.slice(at), tail)}
     </>
   );
 }

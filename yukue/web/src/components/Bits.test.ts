@@ -10,7 +10,7 @@ const spoken = (html: string): string => html.replace(/<[^>]+>/g, '');
 describe('出典のリンク（SrcLink）は、新しいタブで開くことを自分で言う', () => {
   it('名前のあとに、外向きの矢印と、読み上げだけの「（新しいタブで開きます）」。新しいタブで開き、開いた先に元のページを渡さない', () => {
     const html = renderToStaticMarkup(createElement(SrcLink, { link: { name: '財務省', url: 'https://www.mof.go.jp/a.pdf' } }));
-    expect(html).toMatch(/^<a class="srcl" href="https:\/\/www\.mof\.go\.jp\/a\.pdf" target="_blank" rel="noopener"><span>財務省<\/span><svg[^>]*>.*<\/svg><span class="sr">（新しいタブで開きます）<\/span><\/a>$/);
+    expect(html).toMatch(/^<a class="srcl" href="https:\/\/www\.mof\.go\.jp\/a\.pdf" target="_blank" rel="noopener">財<ja-t>務省<svg[^>]*>.*<\/svg><\/ja-t><span class="sr">（新しいタブで開きます）<\/span><\/a>$/);
     expect(spoken(html)).toBe(`財務省${NEW_TAB}`);
   });
 

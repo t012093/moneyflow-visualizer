@@ -197,7 +197,7 @@ function SheetVersion({ index }: { index: RsIndexFile | null }) {
     <p className="k-sup is-s pj-ver">
       {isHttps(index.source.url) ? (
         <Out href={index.source.url} title={`出典：${index.source.name}`}>
-          <KeepDates text={text} />
+          {arrow => <KeepDates text={text} tail={arrow} />}
         </Out>
       ) : (
         <KeepDates text={text} />

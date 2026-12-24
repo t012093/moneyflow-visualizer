@@ -11,7 +11,7 @@ import { BASIS, canonicalKey, nearCondition, type Condition } from '../lib/watch
 import { useApp, useUi } from '../state/context.ts';
 import type { Matter, ThemeId } from '../types.ts';
 import { Ic } from './Icons.tsx';
-import { Ja } from './Kit.tsx';
+import { Ja, P } from './Kit.tsx';
 import { SaveNote, StaleLine, useStale } from './Unsaved.tsx';
 import { AiTag } from './UpdateBits.tsx';
 
@@ -185,9 +185,9 @@ export function StandThemeButton({ theme }: { theme: ThemeId }) {
         <Ic name="plus" />
         この分野の補助金を待ち受ける
       </button>
-      <p className="k-hint" id={`thn-${theme}`}>
+      <P className="k-hint" id={`thn-${theme}`}>
         {THEME_SCOPE_NOTE}
-      </p>
+      </P>
       {/* ほかの画面で外したのに、保存できていない（タブを閉じると、待ち受けにもどる） */}
       {off && <SaveNote keys={['watch']} what="この待ち受けの変更" id={noteId} />}
     </div>
