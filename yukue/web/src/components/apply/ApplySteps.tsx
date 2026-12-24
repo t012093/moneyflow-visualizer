@@ -1,5 +1,6 @@
 /** 申請の準備の段階（形は styles/kit.css の .k-steps）：対象を確かめる・書類をそろえる・提出する。下書きは ApplyDraft.tsx */
 import { useState, type ReactNode } from 'react';
+import { condAskLabel } from '../../chat/texts.ts';
 import { ASTEPS, LV } from '../../content.ts';
 import { LAW_SECTION_ID } from '../../lib/about.ts';
 import { doneText, submitLink, type AppRecord } from '../../lib/apply.ts';
@@ -158,7 +159,7 @@ function Why({ p, m, today }: { p: Program; m: Match | null; today: string }) {
           </a>
         )}
         <button className="lnk" type="button" onClick={() => void chat.ask(`「${p.name}」の対象になる条件を教えて`)}>
-          条件をAIに確認
+          {condAskLabel()}
         </button>
       </p>
     </Fold>

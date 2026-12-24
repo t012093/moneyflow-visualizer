@@ -23,7 +23,7 @@ const REFUSALS = recorded.refusals as Record<'not_configured' | 'rate_limited' |
  */
 const EXTRA_ACTIONS =
   'event: action\ndata: {"type":"action","label":"この事業を開く","action":{"kind":"project","id":"002304"}}\n\n' +
-  'event: action\ndata: {"type":"action","label":"「全国健康保険協会」で探す","action":{"kind":"search","query":"全国健康保険協会"}}\n\n';
+  'event: action\ndata: {"type":"action","label":"「全国健康保険協会」でさがす","action":{"kind":"search","query":"全国健康保険協会"}}\n\n';
 const MANY_ACTIONS = (() => {
   const b = STREAMS.actions.body;
   const end = b.indexOf('\n\n', b.indexOf('event: action')) + 2;
@@ -145,7 +145,7 @@ describe('サーバーのAIが答える：記録した答えを読む', () => {
     expect(p.reply.actions).toEqual(p.actions);
     expect(p.reply.text).toContain('令和8年度の予算は13.1兆円です。');
     const q = await run(STREAMS.actionSearch);
-    expect(q.actions).toEqual([{ label: '「全国健康保険協会」で探す', run: { kind: 'search', query: '全国健康保険協会' } }]);
+    expect(q.actions).toEqual([{ label: '「全国健康保険協会」でさがす', run: { kind: 'search', query: '全国健康保険協会' } }]);
     expect(q.reply.actions).toEqual(q.actions);
     expect(q.reply.sources).toEqual([]);
   });
@@ -155,7 +155,7 @@ describe('サーバーのAIが答える：記録した答えを読む', () => {
     expect(r.reply.actions).toEqual([
       { label: 'この支出先を開く', run: { kind: 'payee', id: '7010005013337' } },
       { label: 'この事業を開く', run: { kind: 'project', id: '002304' } },
-      { label: '「全国健康保険協会」で探す', run: { kind: 'search', query: '全国健康保険協会' } }
+      { label: '「全国健康保険協会」でさがす', run: { kind: 'search', query: '全国健康保険協会' } }
     ]);
     expect(r.actions).toEqual(r.reply.actions);
     expect(r.reply.text).toBe((await run(STREAMS.actions)).reply.text);
@@ -172,7 +172,7 @@ describe('サーバーのAIが答える：記録した答えを読む', () => {
   it('上限で止まった（limit）：届いた文は残し、サーバーの知らせを添える', async () => {
     const r = await run(STREAMS.limit);
     expect(r.reply.text).toBe('令和8年度の当初予算で、防衛関係費は9.0兆円です。内訳で大きいのは');
-    expect(r.reply.note).toEqual({ kind: 'limit', text: '答えが長くなりすぎたため、途中で止まりました。質問をしぼって、もう一度お試しください。' });
+    expect(r.reply.note).toEqual({ kind: 'limit', text: '答えが長くなりすぎたため、途中で止まりました。質問を絞って、もう一度お試しください。' });
   });
 
   it('答えを控えた（refusal）：届いた文と出典は捨てて知らせを出す。画面はもう動いているので、動かした操作はボタンとして残す', async () => {
@@ -476,7 +476,7 @@ describe('サーバーのAIが答える：送るもの', () => {
     const p = createRemoteProvider({ base: BASE, fallback: stubFallback().p });
     expect(p.kind).toBe('ai');
     expect(p.maxQuestionChars).toBe(2000);
-    expect(p.footnote).toContain('AIの提供元');
+    expect(p.footnote).toContain('AIの会社（Anthropic）');
   });
 
   it('AIにつながるか（probe）：GET /healthz の chat を読む。読めない・形がちがう・時間切れは down', async () => {

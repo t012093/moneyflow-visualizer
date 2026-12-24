@@ -35,7 +35,7 @@ function answersOf({ data, today, visible }) {
     const [a, b] = bySize(F.partsOf(u));
     const change = F.changeOf(u);
     return {
-      has: [`${u.long || u.name}は${F.official(u)}で、一般会計の${share(F.okuOf(u))}`, `人口1人あたりにすると${F.perHead(u)}`, ...(change ? [change.amount.replace(/^[+−]/, '')] : []), ...(a && b ? [`${a.name}（${F.official(a)}）と${b.name}（${F.official(b)}）`] : [])],
+      has: [`${u.long || u.name}は${F.official(u)}で、国の予算の${share(F.okuOf(u))}`, `人口1人あたりにすると${F.perHead(u)}`, ...(change ? [change.amount.replace(/^[+−]/, '')] : []), ...(a && b ? [`${a.name}（${F.official(a)}）と${b.name}（${F.official(b)}）`] : [])],
       fig: bySize(F.partsOf(u)).map(i => i.name + F.official(i)),
       to: `#flow/${enc(u.id)}`
     };
@@ -67,13 +67,17 @@ function answersOf({ data, today, visible }) {
     if ((m = /^(.+?)費?(?:は何に使われているの？|の内訳を見せて)$/.exec(q)) && useNamed(m[1])) return fromUse(useNamed(m[1]));
     if ((m = /^(.+)は全体のどれくらい？$/.exec(q)) && src.some(x => x.name === m[1])) {
       const s = src.find(x => x.name === m[1]);
-      return { has: [`${s.name}は${F.official(s)}で、一般会計の財源の${share(F.okuOf(s))}`, F.changeOf(s) ? F.changeOf(s).amount.replace(/^[+−]/, '') : ''], to: `#flow/${enc(s.id)}` };
+      return { has: [`${s.name}は${F.official(s)}で、国の予算の財源の${share(F.okuOf(s))}`, F.changeOf(s) ? F.changeOf(s).amount.replace(/^[+−]/, '') : ''], to: `#flow/${enc(s.id)}` };
     }
     if ((m = /^(.+)に関係する(?:最近の)?動きは？$/.exec(q))) {
       const u = useNamed(m[1]);
       return { has: [`${m[1]}に関係する動きです`], more: t => newsRows(t, visible.filter(x => x.theme === u.theme)), to: `#updates/theme=${u.theme}` };
     }
-    if (/成立した法律は？$/.test(q)) return { has: ['成立・公布された法律'], more: t => newsRows(t, visible.filter(x => x.type === 'law' && /成立|公布|施行/.test(`${x.stage ? x.stage.label + x.stage.steps[x.stage.index] : ''}`))), to: '#updates/type=law' };
+    if (/成立した法律は？$/.test(q)) {
+      // 税の法律（種類は「税」）も、成立まで進んでいれば並ぶ。はじめの4件に税の法律があれば、開く一覧は種類を絞らない
+      const passed = visible.filter(x => (x.type === 'law' || x.type === 'tax') && x.stage && /成立|公布|施行/.test(`${x.stage.label}${x.stage.steps[x.stage.index]}`));
+      return { has: ['成立・公布された法律'], more: t => newsRows(t, passed), to: passed.slice(0, 4).some(x => x.type === 'tax') ? '#updates' : '#updates/type=law' };
+    }
     if (/大きな動きをまとめて教えて$/.test(q)) {
       const items = data.briefing ? data.briefing.items.filter(i => visible.some(u => u.id === i.id)) : [];
       return { has: items.slice(0, 3).map(i => i.text), more: t => (rows(t).length >= 1 && rows(t).length <= 3 && (!items.length || rows(t).length === Math.min(3, items.length)) ? '' : `行は ${rows(t).length}`), to: '#updates' };
@@ -97,7 +101,7 @@ function answersOf({ data, today, visible }) {
       if (!place.kind) return { has: ['まだ設定がありません', 'マイページ'], to: '#me' };
       return { has: ['いまの設定', '合いそうな制度は'], fit: true, to: '#find' };
     }
-    if (q === '入れた情報は何に使われるの？') return { has: ['この端末に保存', '合う制度の判定', '申請の下書き'], to: place.about ? '#about' : '#me' };
+    if (q === '入れた情報は何に使われるの？') return { has: ['このブラウザーの中にだけ保存', '合う制度の判定', 'そろえる書類の一覧', '補助金の地域の絞り込み', 'ウォッチの待ち受け'], to: place.about ? '#about' : '#me' };
     if ((m = /^「(.+)」は、その後どうなった？$/.exec(q)) || q === 'この件は、その後どうなった？') {
       const x = m ? matters.find(y => y.title === m[1]) : place.matter;
       const last = [...x.events].filter(e => e.date <= today).sort((a, b) => (a.date < b.date ? 1 : -1))[0];
@@ -123,7 +127,12 @@ function answersOf({ data, today, visible }) {
     }
     if ((m = /^「(.+)」の申請で気をつけることは？$/.exec(q)) && place.program) {
       const p = place.program;
-      return { has: [`${p.name}の提出先は、${p.apply.where}です`, ...p.apply.needs.map(n => n.name)], to: isOverP(p) ? '#find' : `#apply/${enc(p.id)}` };
+      return {
+        has: [`${p.name}の提出先は、${p.apply.where}です`, ...p.apply.needs.map(n => n.name)],
+        // 受付が終わった回：申請の準備をすすめず、「この制度を開く」はボタンだけ（いま開いている申請の準備の画面を、動かさない）
+        to: `#apply/${enc(p.id)}`,
+        stays: isOverP(p)
+      };
     }
     return null;
   };

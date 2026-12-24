@@ -10,6 +10,16 @@ import { textArg } from '../state/route.ts';
 import type { AppStore } from '../state/store.ts';
 import { asViewAction, type ChatEffect, type ReplyAction, type ViewAction } from './types.ts';
 
+/**
+ * 申請の準備の画面を開く。聞いただけで申請を始めたことにはしない（記録は、読む人が画面で「申請の準備をする」を押すか、何かを書きかえたときに作る）。
+ * もうその制度の申請の準備にいれば（どの段階でも）、動かさない
+ */
+function openApply(store: AppStore, id: string): void {
+  const st = store.getState();
+  if (st.view === 'apply' && st.applyId === id) return;
+  store.go('apply', { applyId: id, arg: textArg(id) });
+}
+
 export function runViewAction(store: AppStore, action: ViewAction): void {
   switch (action.kind) {
     case 'flow':
@@ -28,11 +38,14 @@ export function runViewAction(store: AppStore, action: ViewAction): void {
       if (action.aud === 'jgrants') store.showJGrantList();
       else store.showPrograms(action.aud, !!action.matched);
       break;
+    case 'program':
+      store.showProgram(action.id);
+      break;
     case 'view':
       store.go(action.view);
       break;
     case 'apply':
-      store.startApply(action.id);
+      openApply(store, action.id);
       break;
     case 'watch':
       // 案件のIDだけなら、#watch/案件 で開く（ウォッチ中ならその行、まだなら上に出る中身まで動かす）
@@ -90,17 +103,17 @@ export function applyChatEffects(store: AppStore, effects: readonly ChatEffect[]
 export const ACTION_LABEL_RULE: ActionLabelRule = { labelMax: 60, searchQueryMax: 100, searchLabelQueryMax: 40 };
 
 /**
- * 横断検索のボタンの文字（「「ことば」で探す」）。ことばが長いときは、かぎかっこの中のことばだけを縮める
+ * 横断検索のボタンの文字（「「ことば」でさがす」）。ことばが長いときは、かぎかっこの中のことばだけを縮める
  * （できあがった文字は切らない。サーバーの tools.ts の searchLabel と同じ）
  */
 export function searchLabel(query: string): string {
   const max = ACTION_LABEL_RULE.searchLabelQueryMax;
-  if (query.length <= max) return `「${query}」で探す`;
+  if (query.length <= max) return `「${query}」でさがす`;
   // 「…」の分を1字あけ、サロゲートペアの途中では切らない
   let end = max - 1;
   const c = query.charCodeAt(end - 1);
   if (c >= 0xd800 && c <= 0xdbff) end--;
-  return `「${query.slice(0, end)}…」で探す`;
+  return `「${query.slice(0, end)}…」でさがす`;
 }
 
 type Obj = Record<string, unknown>;
@@ -173,13 +186,14 @@ const DEFAULT_LABEL: Record<ViewAction['kind'], string> = {
   flow: 'お金の流れを開く',
   updates: '政策の動きを開く',
   update: 'この動きを開く',
-  programs: '制度をさがす を開く',
+  programs: '「制度をさがす」を開く',
+  program: 'この制度を開く',
   view: '画面を開く',
   apply: '申請の準備を開く',
   watch: 'ウォッチを開く',
   project: 'この事業を開く',
   payee: 'この支出先を開く',
-  search: 'さがす で開く',
+  search: '「さがす」で開く',
   retry: 'もう一度読み込む'
 };
 

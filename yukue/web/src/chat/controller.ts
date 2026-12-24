@@ -160,6 +160,9 @@ export function replyButtons(m: Pick<ChatMessage, 'action' | 'actions'>): ReplyA
   return out;
 }
 
+/** はじめのあいさつ */
+const GREETING: ChatMessage = { id: 0, role: 'ai', text: CHAT_GREETING };
+
 export class ChatController {
   readonly provider: ChatProvider;
   private readonly store: AppStore;
@@ -181,7 +184,7 @@ export class ChatController {
     this.provider = provider;
     this.reducedMotion = reducedMotion;
     this.frame = frame;
-    this.state = { messages: [{ id: 0, role: 'ai', text: CHAT_GREETING }], busy: false, input: '', notice: null, ai: 'unknown' };
+    this.state = { messages: [GREETING], busy: false, input: '', notice: null, ai: 'unknown' };
     this.seenModel = store.model;
     store.subscribe(() => {
       if (store.model === this.seenModel) return;
@@ -237,6 +240,17 @@ export class ChatController {
   /** 答えを待つのをやめる（表示の途中なら、そこで終える） */
   stop = (): void => {
     this.ctl?.abort();
+  };
+
+  /**
+   * やりとりをすべて消して、はじめのあいさつだけに戻す（マイページの「すべて消す」。「この設定（…）に合う制度は」のように、設定や聞いたことが
+   * 答えの文に残っているため）。答えを待っていれば止め、おくれて届いた答えは、出さず、何もしない（ask の、this.ctl をくらべる所）
+   */
+  reset = (): void => {
+    const ctl = this.ctl;
+    this.ctl = null;
+    ctl?.abort();
+    this.set({ messages: [GREETING], busy: false, input: '', notice: null });
   };
 
   /**
@@ -309,7 +323,7 @@ export class ChatController {
     // 聞いたときの画面のアドレス。答え（や操作）が届いたとき、読む人がほかの画面へ行っていれば、画面を動かさない（操作はボタンとして残る）
     const askedAt = addressOf(store);
     const runOnce = (a: ReplyAction | undefined): void => {
-      if (!a || ran) return;
+      if (!a || ran || this.ctl !== ctl) return;
       ran = true;
       if (addressOf(store) !== askedAt) {
         // 読み直し（retry）は画面を動かさないので、動かさなかったとは言わない
@@ -363,6 +377,8 @@ export class ChatController {
         }
       );
       dropFrame();
+      // 待っているあいだに、やりとりを消した（reset）
+      if (this.ctl !== ctl) return;
       const by = reply.by ?? this.provider.kind ?? 'local';
       // この答えで分かった、AIにつながるか
       if (reply.reach) {
@@ -373,7 +389,7 @@ export class ChatController {
       // 書きかえがこのブラウザーに保存できなかったら、そう言う文（unstored）にかえ、答えの下に「ファイルに保存」を出す
       const stored = reply.effects?.length ? applyChatEffects(store, reply.effects) : true;
       const text = !stored && reply.unstored ? reply.unstored : reply.text;
-      // かんたん応答は、action だけを届いたときに実行する。actions は押されたときだけ（答えられない質問の「〜で探す」は、画面を動かさない）
+      // かんたん応答は、action だけを届いたときに実行する。actions は押されたときだけ（答えられない質問の「〜でさがす」は、画面を動かさない）
       runOnce(reply.action ?? (by === 'ai' ? reply.actions?.[0] : undefined));
       const note = stayed ? withStayed(reply.note) : reply.note;
       if (!streamed && text && !this.reducedMotion()) {
@@ -420,8 +436,11 @@ export class ChatController {
         by: this.provider.kind ?? 'local'
       });
     } finally {
-      if (this.ctl === ctl) this.ctl = null;
-      this.set({ busy: false });
+      // やりとりを消したあと（reset）に始まった、つぎの答えのじゃまをしない
+      if (this.ctl === ctl) {
+        this.ctl = null;
+        this.set({ busy: false });
+      }
     }
   };
 }

@@ -49,7 +49,7 @@
         "cache-control": "no-store",
         "access-control-expose-headers": "Retry-After"
       },
-      "body": "event: tool\ndata: {\"type\":\"tool\",\"name\":\"show_on_screen\",\"label\":\"画面を切り替えています\"}\n\nevent: action\ndata: {\"type\":\"action\",\"label\":\"「全国健康保険協会」で探す\",\"action\":{\"kind\":\"search\",\"query\":\"全国健康保険協会\"}}\n\nevent: text\ndata: {\"type\":\"text\",\"text\":\"「全国健康保\"}\n\nevent: text\ndata: {\"type\":\"text\",\"text\":\"険協会」でさ\"}\n\nevent: text\ndata: {\"type\":\"text\",\"text\":\"がした結果を\"}\n\nevent: text\ndata: {\"type\":\"text\",\"text\":\"、画面に開き\"}\n\nevent: text\ndata: {\"type\":\"text\",\"text\":\"ました。\"}\n\nevent: sources\ndata: {\"type\":\"sources\",\"sources\":[]}\n\nevent: done\ndata: {\"type\":\"done\",\"stop\":\"end\",\"usage\":{\"input\":200,\"output\":40,\"cacheRead\":100,\"cacheWrite\":20,\"turns\":2}}\n\n"
+      "body": "event: tool\ndata: {\"type\":\"tool\",\"name\":\"show_on_screen\",\"label\":\"画面を切り替えています\"}\n\nevent: action\ndata: {\"type\":\"action\",\"label\":\"「全国健康保険協会」でさがす\",\"action\":{\"kind\":\"search\",\"query\":\"全国健康保険協会\"}}\n\nevent: text\ndata: {\"type\":\"text\",\"text\":\"「全国健康保\"}\n\nevent: text\ndata: {\"type\":\"text\",\"text\":\"険協会」でさ\"}\n\nevent: text\ndata: {\"type\":\"text\",\"text\":\"がした結果を\"}\n\nevent: text\ndata: {\"type\":\"text\",\"text\":\"、画面に開き\"}\n\nevent: text\ndata: {\"type\":\"text\",\"text\":\"ました。\"}\n\nevent: sources\ndata: {\"type\":\"sources\",\"sources\":[]}\n\nevent: done\ndata: {\"type\":\"done\",\"stop\":\"end\",\"usage\":{\"input\":200,\"output\":40,\"cacheRead\":100,\"cacheWrite\":20,\"turns\":2}}\n\n"
     },
     "mixed": {
       "question": "社会保障の内訳を見せて",
@@ -79,7 +79,7 @@
         "cache-control": "no-store",
         "access-control-expose-headers": "Retry-After"
       },
-      "body": "event: text\ndata: {\"type\":\"text\",\"text\":\"令和8年度の\"}\n\nevent: text\ndata: {\"type\":\"text\",\"text\":\"当初予算で、\"}\n\nevent: text\ndata: {\"type\":\"text\",\"text\":\"防衛関係費は\"}\n\nevent: text\ndata: {\"type\":\"text\",\"text\":\"9.0兆円で\"}\n\nevent: text\ndata: {\"type\":\"text\",\"text\":\"す。内訳で大\"}\n\nevent: text\ndata: {\"type\":\"text\",\"text\":\"きいのは\"}\n\nevent: sources\ndata: {\"type\":\"sources\",\"sources\":[]}\n\nevent: done\ndata: {\"type\":\"done\",\"stop\":\"limit\",\"usage\":{\"input\":100,\"output\":20,\"cacheRead\":50,\"cacheWrite\":10,\"turns\":1},\"message\":\"答えが長くなりすぎたため、途中で止まりました。質問をしぼって、もう一度お試しください。\"}\n\n"
+      "body": "event: text\ndata: {\"type\":\"text\",\"text\":\"令和8年度の\"}\n\nevent: text\ndata: {\"type\":\"text\",\"text\":\"当初予算で、\"}\n\nevent: text\ndata: {\"type\":\"text\",\"text\":\"防衛関係費は\"}\n\nevent: text\ndata: {\"type\":\"text\",\"text\":\"9.0兆円で\"}\n\nevent: text\ndata: {\"type\":\"text\",\"text\":\"す。内訳で大\"}\n\nevent: text\ndata: {\"type\":\"text\",\"text\":\"きいのは\"}\n\nevent: sources\ndata: {\"type\":\"sources\",\"sources\":[]}\n\nevent: done\ndata: {\"type\":\"done\",\"stop\":\"limit\",\"usage\":{\"input\":100,\"output\":20,\"cacheRead\":50,\"cacheWrite\":10,\"turns\":1},\"message\":\"答えが長くなりすぎたため、途中で止まりました。質問を絞って、もう一度お試しください。\"}\n\n"
     },
     "refusal": {
       "question": "この答えは控えられる",

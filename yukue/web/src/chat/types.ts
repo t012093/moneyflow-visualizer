@@ -23,11 +23,13 @@ export type ViewAction =
   | { kind: 'updates'; type: string; theme: string }
   /** 1件の動きを開く */
   | { kind: 'update'; id: string }
-  /** 制度をさがす を、立場で絞り込む。matched なら「あなたに合う制度」 */
+  /** 「制度をさがす」を、立場で絞り込む。matched なら「あなたに合う制度」 */
   | { kind: 'programs'; aud: string; matched?: boolean }
+  /** 制度を1つ、「制度をさがす」の一覧の中で開く（#find/制度）。手元の答えだけが使う（サーバーからは届かない） */
+  | { kind: 'program'; id: string }
   /** 画面を切り替えるだけ */
   | { kind: 'view'; view: ViewId }
-  /** 申請の準備を始める */
+  /** 申請の準備の画面を開く（申請の記録は作らない） */
   | { kind: 'apply'; id: string }
   /**
    * ウォッチの画面を開く。id は案件のID（その案件の行まで動かす）。
@@ -61,7 +63,7 @@ export interface ReplyAction {
 }
 
 /**
- * 答えと一緒に、この端末のウォッチを書きかえる操作。答えが届いたときに1回だけ行う
+ * 答えと一緒に、このブラウザーのウォッチを書きかえる操作。答えが届いたときに1回だけ行う
  * （あとから押し直せるボタンは、画面を動かすだけ）。
  */
 export type ChatEffect =
@@ -98,7 +100,7 @@ export interface ChatReply {
   action?: ReplyAction;
   /** 画面を動かす操作がいくつもあるとき（サーバーのAI。届いた順）。最初の1つだけを実行し、どれもボタンとして残す。action があれば、その後ろに並ぶ */
   actions?: ReplyAction[];
-  /** この端末のウォッチを書きかえる操作（届いたときに1回だけ） */
+  /** このブラウザーのウォッチを書きかえる操作（届いたときに1回だけ） */
   effects?: ChatEffect[];
   /**
    * effects の書きかえが、このブラウザーに保存できなかったとき（state/store.ts の unsaved）に、text のかわりに出す文。
@@ -112,7 +114,7 @@ export interface ChatReply {
   unsaved?: boolean;
   /** 横棒の小さな図 */
   figure?: { title: string; items: FigureItem[] };
-  /** 答えのもとにした公式のページ。答えの下に、小さなリンクで出す */
+  /** 答えのもとにした公式ページ。答えの下に、小さなリンクで出す */
   sources?: SourceLink[];
   /** 出典の一行（リンクにできないとき） */
   source?: string;
@@ -129,7 +131,7 @@ export interface ChatContext {
   /** 読み込んだデータと索引 */
   model: Model;
   /**
-   * 画面の状態（見ている画面、えらんでいる項目、この端末の設定など）。
+   * 画面の状態（見ている画面、えらんでいる項目、このブラウザーの設定など）。
    * 端末の外に出す provider は、state.pf.sendToAi が false のとき、設定（state.pf）を送ってはいけない。
    */
   state: UiState;

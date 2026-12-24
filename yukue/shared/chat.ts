@@ -64,7 +64,7 @@ export type ChatAction =
   | { kind: 'programs'; aud: string; matched?: boolean }
   /** 画面を切り替えるだけ */
   | { kind: 'view'; view: ChatViewId }
-  /** 申請の準備を始める（制度のID） */
+  /** 申請の準備の画面を開く（制度のID。申請の記録は作らない） */
   | { kind: 'apply'; id: string }
   /** ウォッチの画面を開く。id は案件（Matter）のID、target は画面の中の要素のID（サーバーは id だけを送る） */
   | { kind: 'watch'; id?: string; target?: string }
@@ -83,7 +83,7 @@ export type ChatActionKind = ChatAction['kind'];
  * このファイルには型だけを置くので、数は型で決めておき、両方がこの型の値を書く（数がずれると、型の検査で止まる）。
  * - labelMax：ボタンの文字の長さの上限
  * - searchQueryMax：横断検索（kind: 'search'）の query の長さの上限
- * - searchLabelQueryMax：横断検索のボタンは「「ことば」で探す」の形。ことばがこれより長いときは、
+ * - searchLabelQueryMax：横断検索のボタンは「「ことば」でさがす」の形。ことばがこれより長いときは、
  *   かぎかっこの中のことばだけを縮めて「…」を付ける（できあがったボタンの文字は切らない）。
  *   40字のことばでも、ボタンは45字で labelMax におさまる
  */

@@ -5,8 +5,8 @@
  */
 const PREFIX = 'yukue.';
 
-/** 消すものの説明（画面に出す。lib/storage.ts のキーと合わせる） */
-export const WIPE_NOTE = '設定・ウォッチ・申請の準備の記録と、「AIに聞く」を開いていたかどうか。このサイトがこのブラウザーに保存したものは、ほかにありません。';
+/** 消すものの説明（画面に出す。lib/storage.ts のキーと合わせる。やりとりは保存していないが、開いているあいだは画面に残るので、いっしょに消す：chat/controller.ts の reset） */
+export const WIPE_NOTE = '設定・ウォッチ・申請の準備の記録・「AIに聞く」のやりとりと、「AIに聞く」を開いていたかどうか。このサイトがこのブラウザーに保存したものは、ほかにありません。';
 
 /** 「yukue.」で始まるキーをすべて消し、消したキー（「yukue.」を除いた名前）を返す。保存を使えないブラウザーでは何もしない */
 export function wipeSiteKeys(ls?: Storage): string[] {

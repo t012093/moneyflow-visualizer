@@ -79,7 +79,7 @@ describe('会話の進行（にせのクライアント）', () => {
       { content: [toolUse('tu1', 'search', { query: '消費税' })], stop_reason: 'tool_use' },
       { content: [text('消費税の法案は国会で審議中です。')], stop_reason: 'end_turn' }
     ]);
-    assert.deepEqual(r.of('tool'), [{ type: 'tool', name: 'search', label: 'データ全体から探しています' }]);
+    assert.deepEqual(r.of('tool'), [{ type: 'tool', name: 'search', label: 'データ全体からさがしています' }]);
     assert.equal(r.done.stop, 'end');
     assert.equal(r.done.usage.turns, 2);
     assert.equal(r.client.calls.length, 2);
@@ -268,12 +268,12 @@ describe('1回の答えの中の守り', () => {
       { content: [toolUse('f', 'show_on_screen', { kind: 'view', view: 'about' })], stop_reason: 'tool_use' },
       { content: [text('答え')], stop_reason: 'end_turn' }
     ]);
-    assert.deepEqual(r.of('action'), [{ type: 'action', label: '「消費税」で探す', action: { kind: 'search', query: '消費税' } }]);
+    assert.deepEqual(r.of('action'), [{ type: 'action', label: '「消費税」でさがす', action: { kind: 'search', query: '消費税' } }]);
     const [a, b, c, d, e] = toolResults(r.client.calls[1]!.messages);
-    assert.equal(JSON.parse(String(a!.content)).screen, '画面に「「消費税」で探す」を表示しました。');
+    assert.equal(JSON.parse(String(a!.content)).screen, '画面に「「消費税」でさがす」を表示しました。');
     for (const x of [b!, c!]) {
       assert.equal(x.is_error, true);
-      assert.match(String(x.content), /1回の答えで1回までです。すでに「「消費税」で探す」を表示した/);
+      assert.match(String(x.content), /1回の答えで1回までです。すでに「「消費税」でさがす」を表示した/);
     }
     // 同じ操作は、すでに出ているとだけ返す
     assert.match(JSON.parse(String(d!.content)).screen, /すでに/);

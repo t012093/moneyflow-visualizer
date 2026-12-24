@@ -606,7 +606,7 @@ async function run() {
       check(
         where,
         'すべて消す：yukue. で始まるキーは1つも残らない（ほかのサイトのキーは残る）・何を消したか書く',
-        left.every(k => !k.startsWith('yukue.')) && left.includes('other.keep') && (await text(MSG)) === 'すべて消しました。このサイトがこのブラウザーに保存したものは、もうありません。',
+        left.every(k => !k.startsWith('yukue.')) && left.includes('other.keep') && (await text(MSG)) === 'すべて消しました。「AIに聞く」のやりとりも消しました。このサイトがこのブラウザーに保存したものは、もうありません。',
         { left, say: await text(MSG) }
       );
       await page.evaluate(() => localStorage.removeItem('other.keep'));

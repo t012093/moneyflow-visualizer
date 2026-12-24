@@ -7,7 +7,7 @@ import { ChatController, conversation, replyButtons, type ChatMessage, type Fram
 import { createLocalProvider, LATER_NOTE, LATER_NOTE_MS, LATER_WAIT_MS } from './local.ts';
 import { createRemoteProvider } from './remote.ts';
 import { FALLBACK_NOTE, NOTE, whoAnswers } from './texts.ts';
-import type { ChatProvider } from './types.ts';
+import type { ChatProvider, ChatReply, ReplyAction } from './types.ts';
 
 /** 1こまを待たずに、すぐ書きかえる（届くたびの表示を確かめるため） */
 const now: FrameScheduler = fn => {
@@ -99,7 +99,7 @@ describe('会話の進行（サーバーのAI）', () => {
     const end = b.indexOf('\n\n', b.indexOf('event: action')) + 2;
     const extra =
       'event: action\ndata: {"type":"action","label":"この事業を開く","action":{"kind":"project","id":"002304"}}\n\n' +
-      'event: action\ndata: {"type":"action","label":"「全国健康保険協会」で探す","action":{"kind":"search","query":"全国健康保険協会"}}\n\n';
+      'event: action\ndata: {"type":"action","label":"「全国健康保険協会」でさがす","action":{"kind":"search","query":"全国健康保険協会"}}\n\n';
     const { store, chat, hash } = setup([sse(b.slice(0, end) + extra + b.slice(end))]);
     const go = vi.spyOn(store, 'go');
     await chat.ask('全国健康保険協会には、いくら出ている？');
@@ -373,14 +373,14 @@ describe('会話の進行（かんたん応答）', () => {
     const env: Env = { readHash: () => hash, writeHash: v => void (hash = v), isOverlay: () => false, now: () => new Date('2026-12-03T03:00:00Z') };
     const store = new AppStore(makeModel(), env);
     const go = vi.spyOn(store, 'go');
-    const p: ChatProvider = { kind: 'local', modeLabel: '', footnote: '', ask: async () => ({ text: 'さがせます。', actions: [{ label: '「物価高」で探す', run: { kind: 'search', query: '物価高' } }] }) };
+    const p: ChatProvider = { kind: 'local', modeLabel: '', footnote: '', ask: async () => ({ text: 'さがせます。', actions: [{ label: '「物価高」でさがす', run: { kind: 'search', query: '物価高' } }] }) };
     const chat = new ChatController(store, p, () => true);
     await chat.ask('物価高');
     const m = chat.getState().messages[2]!;
     expect(m.by).toBe('local');
     expect(go).not.toHaveBeenCalled();
     expect(store.getState().view).toBe('home');
-    expect(replyButtons(m).map(b => b.label)).toEqual(['「物価高」で探す']);
+    expect(replyButtons(m).map(b => b.label)).toEqual(['「物価高」でさがす']);
     chat.runAction(m.actions![0]!.run);
     expect(store.getState().view).toBe('search');
     expect(hash).toBe('search/' + encodeURIComponent('物価高'));
@@ -425,6 +425,8 @@ describe('会話の進行（かんたん応答）', () => {
       return { store, chat, hash: () => hash };
     };
     const LIST = { kind: 'programs', aud: 'all' } as const;
+    /** 調べきれなかった話題は、さがすボタンも出す（chat/local.ts の handOff） */
+    const FIND = { kind: 'search', query: '半導体' } as const;
 
     it('かんたん応答：大きなファイルが届かないまま、読む人がほかの画面へ行った。待つ長さを過ぎても画面は動かず、答えの下に一覧のボタン', async () => {
       vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
@@ -441,7 +443,8 @@ describe('会話の進行（かんたん応答）', () => {
         expect(hash()).toBe('updates');
         const m = chat.getState().messages[2]!;
         expect(m.action).toBeUndefined();
-        expect(replyButtons(m).map(b => b.run)).toEqual([LIST]);
+        expect(m.text).toContain('いま調べきれませんでした');
+        expect(replyButtons(m).map(b => b.run)).toEqual([FIND, LIST]);
         expect(m.text).not.toContain('決まった規則では答えられません');
         expect(chat.getState().busy).toBe(false);
       } finally {
@@ -464,8 +467,9 @@ describe('会話の進行（かんたん応答）', () => {
         const m = chat.getState().messages[2]!;
         expect(m.activity).toBeNull();
         expect(m.action).toBeUndefined();
-        expect(replyButtons(m).map(b => b.run)).toEqual([LIST]);
-        chat.runAction(replyButtons(m)[0]!.run);
+        expect(m.text).toContain('いま調べきれませんでした');
+        expect(replyButtons(m).map(b => b.run)).toEqual([FIND, LIST]);
+        chat.runAction(replyButtons(m)[1]!.run);
         expect(store.getState().view).toBe('find');
       } finally {
         vi.useRealTimers();
@@ -536,25 +540,26 @@ describe('会話の進行（かんたん応答）', () => {
           expect(m.note).toBeUndefined();
         }
       }
-      expect(NOTE.stayed).toBe('ほかの画面をご覧になっていたので、画面は動かしていません。下のボタンで開けます。');
+      expect(NOTE.stayed).toBe('ほかの画面をご覧になっていたので、画面は動かしていません。上のボタンで開けます。');
     });
 
-    it('かんたん応答：待つ長さのうちに出た答えでも、ほかの画面へ行っていて動かさなかったなら、そう1行で言う。AIにつながらず代わりに答えたときは、その知らせに続ける', async () => {
+    it('かんたん応答：待つ長さのうちに読めずに終わった答えも、画面は動かさず、一覧はボタンで開く（動かさなかったという1行は要らない）。AIにつながらず代わりに答えたときは、その知らせに続ける', async () => {
       vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
       try {
         for (const moved of [true, false]) {
           let release = (): void => {};
           const gate = new Promise<void>(r => (release = r));
-          // 大きなファイルは、release のあとに読めずに終わる（当たらないので、一覧の答え。待つ長さは過ぎていない）
+          // 大きなファイルは、release のあとに読めずに終わる（調べきれないので、一覧はボタンだけ。待つ長さは過ぎていない）
           const { store, chat, hash } = make(createLocalProvider([() => gate.then(() => Promise.reject(new Error('読めません')))]));
           const done = chat.ask(Q);
           if (moved) store.go('updates');
           release();
           await done;
           const m = chat.getState().messages[2]!;
-          expect(m.action?.run, String(moved)).toEqual(LIST);
-          expect(hash(), String(moved)).toBe(moved ? 'updates' : 'find');
-          expect(m.note, String(moved)).toEqual(moved ? { kind: 'stayed', text: NOTE.stayed } : undefined);
+          expect(m.action, String(moved)).toBeUndefined();
+          expect(replyButtons(m).map(b => b.run), String(moved)).toEqual([FIND, LIST]);
+          expect(hash(), String(moved)).toBe(moved ? 'updates' : 'home');
+          expect(m.note, String(moved)).toBeUndefined();
         }
         // AIにつながらず、かんたん応答が代わりに答えた（知らせの欄は1つなので、AIにつながらなかった知らせに続ける）
         let release = (): void => {};
@@ -624,7 +629,7 @@ describe('会話の進行（かんたん応答）', () => {
     });
 
     it('サーバーのAI：ほかの画面へ行ったあとに操作が届き（画面は動かさない）、そのあと止めたら、止めた知らせに、画面を動かしていないことを続ける', async () => {
-      const act = { label: '「防衛」で探す', run: { kind: 'search', query: '防衛' } } as const;
+      const act = { label: '「防衛」でさがす', run: { kind: 'search', query: '防衛' } } as const;
       let send = (): void => {};
       const p: ChatProvider = {
         kind: 'ai',
@@ -652,6 +657,44 @@ describe('会話の進行（かんたん応答）', () => {
       expect(replyButtons(m).map(b => b.run)).toEqual([act.run]);
       expect(m.note).toEqual({ kind: 'stopped', text: `${NOTE.stopped}${NOTE.stayed}` });
     });
+  });
+
+  it('やりとりを消す（reset）：あいさつだけに戻る。待っていた答えがおくれて届いても、出さず、画面もウォッチも動かさない。すぐ次を聞ける', async () => {
+    let hash = 'home';
+    const env: Env = { readHash: () => hash, writeHash: v => void (hash = v), isOverlay: () => false, now: () => new Date('2026-12-03T03:00:00Z') };
+    const store = new AppStore(makeModel(), env);
+    const waits: ((r: ChatReply) => void)[] = [];
+    let send: ((a: ReplyAction) => void) | undefined;
+    // 止めても返事をする provider（止まらない通信）
+    const p: ChatProvider = {
+      kind: 'ai', modeLabel: '', footnote: '',
+      ask: (_q, _c, o) => {
+        send ??= o?.onAction;
+        return new Promise(r => waits.push(r));
+      }
+    };
+    const chat = new ChatController(store, p, () => true, now);
+    const first = chat.getState().messages;
+    const flow = { label: 'お金の流れを表示', run: { kind: 'view', view: 'flow' } } as const;
+    const late = chat.ask('いまの設定に合う制度は？');
+    chat.setInput('打ちかけ');
+    chat.reset();
+    expect(chat.getState()).toMatchObject({ messages: first, busy: false, input: '', notice: null });
+    // つぎの質問を待っているあいだに、前の答えが届く
+    const next = chat.ask('防衛費は？');
+    send!(flow);
+    waits[0]!({ text: '設定に合う制度は…', by: 'ai', action: flow, effects: [{ kind: 'watch-matter', id: 'shuseian' }] });
+    await late;
+    expect(chat.getState().busy).toBe(true);
+    expect(store.getState().view).toBe('home');
+    expect(store.getState().watch.matters).toEqual([]);
+    expect(chat.getState().messages.map(m => m.text)).toEqual([first[0]!.text, '防衛費は？', '']);
+    waits[1]!({ text: '9.0兆円です。', by: 'ai' });
+    await next;
+    expect(chat.getState().busy).toBe(false);
+    expect(chat.getState().messages.at(-1)!.text).toBe('9.0兆円です。');
+    chat.reset();
+    expect(chat.getState().messages).toEqual(first);
   });
 
   it('provider が kind を持たないときは、かんたん応答として扱う', async () => {

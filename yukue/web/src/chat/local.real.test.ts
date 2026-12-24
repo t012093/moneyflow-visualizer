@@ -203,11 +203,41 @@ describe('かんたん応答：規則の知らない話題のことば（実際�
   const grantsLabel = (x: ReplyAction): ReplyAction => (x.label === '受付中の補助金（Jグランツ）を表示' ? { ...x, label: '受付中の補助金を表示' } : x);
   /** 前の回の答え（local.round1.ts：コミット c473105 の src/chat/local.ts をそのまま写したもの）を、いまのデータで */
   const before = (q: string): ChatReply => {
-    const a = round1Answer(q, ctx());
+    // 制度の名前の中の予算の名前（「年金生活者支援給付金（老齢）」の「年金」）は、あとの回から、予算の名前と数えない：
+    // 前の回の答えも、その内訳が無い予算で（そのほかの制度の名前と同じ答えになる）
+    const inside = model.programs.filter(p => [p.name, p.name.replace(/（[^（）]*）$/, '')].some(n => q.includes(n))).flatMap(p => budgetNamesIn(p.name, model.budget).map(n => n.item ?? n.id));
+    const c = ctx();
+    const budget = { ...model.budget, use: model.budget.use.map(u => (u.drill ? { ...u, drill: { ...u.drill, items: u.drill.items.filter(i => !inside.includes(i.id)) } } : u)) };
+    const a = round1Answer(q, inside.length ? { ...c, model: { ...c.model, budget } } : c);
     return { ...a, ...(a.action ? { action: grantsLabel(a.action) } : {}), ...(a.actions ? { actions: a.actions.map(grantsLabel) } : {}) };
   };
-  /** 前の回と同じ答え：さがすボタンを先に出さないとき（どのことばも当たらないとしたとき）の答え */
-  const plain = (q: string) => localAnswer(q, ctx(), () => false);
+  /** さがすボタンを先に出さないとき（どのことばも当たらないとしたとき）の答え */
+  const missed = (q: string) => localAnswer(q, ctx(), () => false);
+  /** 話題が見つからないことを先に言う1文と、かわりに並べる一覧の言い方（右は、一覧の答えの見出しの行。制度の一覧は、答えのまま） */
+  const MISSED_RE = /^(?:「([^」]+)」のことは、|((?:「[^」]+」)+)の(?:両方|すべて)に当てはまるものは、)このサイトのデータには見つかりませんでした。かわりに、([^\n]+)\n/;
+  const INSTEAD = new Map([
+    ['制度の一覧から答えます。', ''],
+    ['最近の動きを並べます。', '最近の動きです。\n'],
+    ['最近、成立・公布された法律を並べます。', '最近、成立・公布された法律です。\n']
+  ]);
+  /** 見つからなかった話題のことば（言っていなければ ''） */
+  const missedTopic = (a: ChatReply): string => {
+    const m = MISSED_RE.exec(a.text);
+    return m ? (m[1] ?? m[2]!.slice(1, -1).replaceAll('」「', ' ')) : '';
+  };
+  /**
+   * 前の回と同じ答え：さがすボタンを先に出さないときの答えから、あとの回で足した「見つかりませんでした。かわりに…」の1文を外し、
+   * はじめのボタンを、画面を動かす操作に戻したもの（あとの回から、聞かれたことの答えでない一覧は、画面を動かさない）
+   */
+  const plain = (q: string): ChatReply => {
+    const a = missed(q);
+    const m = MISSED_RE.exec(a.text);
+    if (!m) return a;
+    expect(INSTEAD.has(m[3]!), q).toBe(true);
+    expect(a.action, q).toBeUndefined();
+    const [action, ...more] = a.actions ?? [];
+    return { ...a, text: `${INSTEAD.get(m[3]!)}${a.text.slice(m[0].length)}`, action, actions: more.length ? more : undefined };
+  };
   /** 話題のことば：どのことばも当たるとしたときに、さがすボタンに出ることば（データの中身によらない）。前の回と同じ答えになる質問は '' */
   const topicOf = (q: string): string => {
     const a = localAnswer(q, ctx(), () => true);
@@ -434,7 +464,7 @@ describe('かんたん応答：規則の知らない話題のことば（実際�
    * 申請で気をつけることの答え（ボタンが申請の準備）は、あとの回で、申請の準備の画面の段階にそろえた（lib/apply.ts の applySteps：
    * そろえるものの一覧がない制度に「次のとおりです」と言わず、下書きのひな形がある制度だけ、申請の準備で下書きまで手伝うと言う。
    * 受付が終わった回には、下書きを言わない）。前の回の答えの、そろえるものの行だけを、その決まりで書きかえたもの（ほかの文・ボタンは前の回のまま）。
-   * 受付が終わった回のボタンも、あとの回で制度の行のボタンにそろえた（申請の準備をすすめず、制度をさがす と公式ページ。制度について聞かれたときの答えと同じ）
+   * 受付が終わった回のボタンも、あとの回で制度の行のボタンにそろえた（申請の準備をすすめず、その制度を開くボタンと公式ページ。制度について聞かれたときの答えと同じ）
    */
   const applyNow = (b: ChatReply): ChatReply => {
     const run = b.action?.run;
@@ -450,7 +480,7 @@ describe('かんたん応答：規則の知らない話題のことば（実際�
     const text = b.text.replace(`${list}${end}`, `${lines}${end}`);
     if (!over) return { ...b, text };
     expect(b.action, p.id).toEqual({ label: '申請の準備を開く', run: { kind: 'apply', id: p.id } });
-    return { text, action: { label: '制度をさがす を表示', run: { kind: 'programs', aud: p.aud[0] ?? 'all' } }, sources: isHttps(p.link.url) ? [{ name: p.name, url: p.link.url }] : undefined };
+    return { text, action: { label: 'この制度を開く', run: { kind: 'program', id: p.id } }, sources: isHttps(p.link.url) ? [{ name: p.name, url: p.link.url }] : undefined };
   };
 
   /**
@@ -474,15 +504,96 @@ describe('かんたん応答：規則の知らない話題のことば（実際�
     return { ...b, sources: links.map(l => ({ ...l, name: links.some(o => o.name === l.name && at(o.url) !== at(l.url)) ? `${l.name}（${at(l.url) + 1}件目）` : l.name })) };
   };
 
+  /**
+   * 制度の答えは、あとの回で、1つの文につめずに「だれが対象の何か」と金額・担当・いまの状態の行に分けた（中身は前の回の文と同じ）。
+   * 条件や対象を聞いていれば、制度を開いた中と同じ条件の行も並べる。ボタンは、立場で絞った一覧ではなく、その制度を開く
+   */
+  const programNow = (q: string, b: ChatReply): ChatReply => {
+    const END = '\n金額と条件は、公式ページで確かめた日の内容です。';
+    const NOTE_NOW = `${END}申請の前に、公式ページで最新の条件を確かめてください。`;
+    const open = (p: { id: string }) => ({ action: { label: 'この制度を開く', run: { kind: 'program' as const, id: p.id } } });
+    const states = `${END}申請の前に、担当省庁のページで最新の条件を確認してください。`;
+    if (b.text.endsWith(states)) {
+      const lines = b.text.slice(0, -states.length).split('\n');
+      const only = lines.length === 1 ? model.programs.find(p => lines[0]!.startsWith(`・${p.name}：`)) : undefined;
+      if (only || !/条件|対象|要件/.test(q)) return { ...b, text: `${lines.join('\n')}${NOTE_NOW}`, ...(only ? open(only) : {}) };
+      // いくつかの制度の条件を聞いているときは、それぞれの制度を開くボタン
+      const ps = lines.map(l => model.programs.find(p => l.startsWith(`・${p.name}：`))!);
+      return {
+        text: `${lines.join('\n')}\n条件は制度ごとにちがいます。下のボタンで開く制度の「公式ページに書かれている条件」で見られます。${NOTE_NOW}`,
+        actions: ps.map(p => ({ label: `${p.name}を開く`, run: { kind: 'program', id: p.id } })),
+        sources: b.sources
+      };
+    }
+    const p = model.programs.find(x => b.text.startsWith(`${x.name}は、${x.who}が対象の${x.kind}です。金額の目安は${x.amt}（${x.amtNote}）、担当は${x.by}`));
+    const one = `${END}くわしい条件は担当省庁のページで確認してください。`;
+    if (!p || !b.text.endsWith(one)) return b;
+    const state = b.text.slice(b.text.indexOf(`、担当は${p.by}`) + `、担当は${p.by}`.length, -one.length);
+    const quoted = `、いまの状態は「${p.statusText}」です。`;
+    const now = state.startsWith(quoted) ? `${p.statusText}。${state.slice(quoted.length)}` : state.replace(/^です。/, '');
+    const cond = /条件|対象|要件|資格[はがに]/.test(q);
+    const list = (head: string, items: readonly string[] = []) => (cond && items.length ? `\n${head}：${items.map(x => `\n・${x}`).join('')}` : '');
+    const tail = p.who.endsWith('）') ? p.who.lastIndexOf('（') : p.who.length;
+    return {
+      ...b,
+      text:
+        `${p.name}は、${p.who.slice(0, tail)}が対象の${p.kind}です${p.who.slice(tail)}。\n・金額：${p.amt}。${p.amtNote.replace(/。$/, '')}。\n・担当：${p.by}\n・いまの状態：${now}` +
+        list('公式ページに書かれている条件', p.criteria) +
+        list('自分で確かめること', p.confirm) +
+        NOTE_NOW,
+      ...open(p)
+    };
+  };
+
+  /**
+   * ことばは、あとの回で、1つのことに1つにそろえた（国の予算・目安・公式ページ・このブラウザー。「制度をさがす」はかぎかっこの中）。
+   * 書きかえるのは、この文とボタンの文字だけ。文が見つからなければ、前の回の答えのまま（＝ちがいとして出る）
+   */
+  const WORDS: readonly (readonly [RegExp, string])[] = [
+    [/で、一般会計の([\d.]+%)にあたります。/g, 'で、国の予算の$1にあたります。'],
+    [/で、一般会計の財源の([\d.]+%)です。/g, 'で、国の予算の財源の$1です。'],
+    [/入力は任意で、この端末に保存されます。$/, '入力は任意で、このブラウザーの中にだけ保存します。'],
+    [/\n判定はめやすです。正式な条件は、それぞれの募集要領で確認してください。/, '\n判定は目安です。正式な条件は、それぞれの公式ページで確かめてください。'],
+    [/提出はご本人が行います。正式に必要なものは、公募要領や窓口で確認してください。$/, '提出はご本人が行います。正式に必要なものは、公式の案内か窓口で確かめてください。'],
+    [
+      /^入れた設定は、この端末に保存されます。合う制度の判定と、申請の下書きに使います。/,
+      '入れた設定は、このブラウザーの中にだけ保存します。合う制度の判定、そろえる書類の一覧、補助金の地域の絞り込み、ウォッチの待ち受けに使います。'
+    ]
+  ];
+  const wordsNow = (b: ChatReply): ChatReply => {
+    const act = <A extends ReplyAction | undefined>(a: A): A => (a && a.label === '制度をさがす を表示' ? { ...a, label: '「制度をさがす」を表示' } : a);
+    return { ...b, text: WORDS.reduce((t, [re, to]) => t.replace(re, to), b.text), ...(b.action ? { action: act(b.action) } : {}), ...(b.actions ? { actions: b.actions.map(act) } : {}) };
+  };
+
+  const TAX_ONLY = new Map([
+    ['税の動きは？', '税の動きです。'],
+    ['税の法律は？', '最近、成立・公布された、税の法律です。']
+  ]);
+
+  /** 成立した税の法律も並べた答えは、あとの回で、並べたものがすべて入る一覧（種類を絞らない）を開くことにした */
+  const lawsNow = (b: ChatReply): ChatReply => {
+    const run = b.action?.run;
+    if (!b.action || run?.kind !== 'updates' || run.type !== 'law' || !b.text.includes('（税・')) return b;
+    return { ...b, action: { ...b.action, run: { ...run, type: 'all' } } };
+  };
+
   it('さがすボタンを先に出さないときの答えは、前の回（c473105）の答えと、いまのデータで同じ（立場の答えは、あとの回で直した言い方と一覧。ボタンは同じ。申請で気をつけることの答えのそろえるもの・下書きは、申請の準備の段階にそろえたもの。お金の流れのボタンは、開くページの名前を言うもの）', () => {
     const differ: string[] = [];
     for (const q of all) {
       if (FALLBACK.has(q)) continue;
+      // 「税」だけの動きは、あとの回から、種類が「税」の動きだけを並べる
+      const tax = TAX_ONLY.get(q);
+      if (tax) {
+        expect(plain(q).text.split('\n')[0], q).toBe(tax);
+        expect(plain(q).action?.run, q).toEqual({ kind: 'updates', type: 'tax', theme: 'all' });
+        expect(plain(q).text.split('\n').slice(1).every(l => l.includes('（税')), q).toBe(true);
+        continue;
+      }
       const a = plain(q);
-      const b = before(q);
+      const b = wordsNow(programNow(q, lawsNow(pageNow(applyNow(before(q))))));
       const ok = /^[^\n]+が使えそうな制度は\d+件です/.test(b.text)
         ? /^[^\n]+が対象の制度は\d+件です/.test(a.text) && same({ text: '', action: a.action, actions: a.actions }, { text: '', action: b.action, actions: b.actions })
-        : same(a, pageNow(applyNow(b)));
+        : same(a, b);
       if (!ok) differ.push(`${q} → ${a.text.split('\n')[0]}（前の回：${b.text.split('\n')[0]}）`);
     }
     expect(differ).toEqual([]);
@@ -494,12 +605,14 @@ describe('かんたん応答：規則の知らない話題のことば（実際�
     }
   });
 
-  it('さがすボタンを先に出すのは、話題のことばがあって、さがして当たるときだけ。そのほかは、前の回と同じ答え（同じ文・同じボタン・画面の動き）', () => {
+  it('さがすボタンを先に出すのは、話題のことばがあって、さがして当たるときだけ。そのほかは、前の回と同じ答え（同じ文・同じボタン・画面の動き。話題のことばが当たらないときは、見つからなかったことを先に言い、画面は動かさない）', () => {
     for (const q of all) {
       const t = topicOf(q);
       if (NEVER.includes(q)) expect(t, q).toBe('');
       if (topicQs.has(q)) expect(t, q).toBe(topicQs.get(q));
-      expect(now(q), q).toEqual(t && hits(t) ? handOff(t, q) : plain(q));
+      expect(now(q), q).toEqual(t && hits(t) ? handOff(t, q) : missed(q));
+      // 見つからなかったことを先に言うのは、話題のことばがあるときだけ（どの話題かも言う）
+      expect(missedTopic(missed(q)), q).toBe(spendQs.has(q) ? '' : t);
     }
   });
 
@@ -507,7 +620,7 @@ describe('かんたん応答：規則の知らない話題のことば（実際�
     expect(all.filter(q => !spendQs.has(q) && !topicQs.has(q) && topicOf(q))).toEqual([]);
   });
 
-  it('どの制度の名前でも：もらえる額・対象・受付・使い方の聞き方は、前の回と同じ答えで、「いくら出る？」には答える。予算・支出の質問は、名前のまま（予算の名前が入った名前は、前の回と同じ答え）', () => {
+  it('どの制度の名前でも：もらえる額・対象・受付・使い方の聞き方は、前の回と同じ答えで、「いくら出る？」には答える。予算・支出の質問は、名前のまま（予算の名前が入った名前も）', () => {
     for (const p of model.programs) {
       for (const q of QUESTIONS.forms.filter(f => !SPEND_FORMS.includes(f)).map(f => f.replace('{N}', p.name))) {
         expect(topicOf(q), q).toBe('');
@@ -516,7 +629,7 @@ describe('かんたん応答：規則の知らない話題のことば（実際�
       expect(now(`${p.name}はいくら出る？`).text, p.name).not.toContain('決まった規則では答えられません');
       for (const f of SPEND_FORMS) {
         const q = f.replace('{N}', p.name);
-        expect(topicOf(q), q).toBe(budgetNamesIn(p.name, model.budget).length ? '' : p.name);
+        expect(topicOf(q), q).toBe(p.name);
       }
     }
   });
