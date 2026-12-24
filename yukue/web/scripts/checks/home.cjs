@@ -256,7 +256,7 @@ async function walk(v) {
       flat(await pond.locator('.hm-p').innerText()).length > 0,
     homeH2
   );
-  check(where, 'ホーム：はじめての人には、ウォッチの始め方を出す（変化の数や行は出さない）', (await count('#homeWatchRows li')) === 0 && flat(await pond.locator('.hm-p').innerText()).startsWith('気になる法案や補助金を置いておくと、') && same(await pond.locator('a').evaluateAll(as => as.map(a => [a.getAttribute('href'), a.textContent])), [['#watch', 'ウォッチを始める']]) && (await v.headerCount()) === 0, await pond.innerText());
+  check(where, 'ホーム：はじめての人には、ウォッチの始め方を出す（変化の数や行は出さない）', (await count('#homeWatchRows li')) === 0 && flat(await pond.locator('.hm-p').innerText()).startsWith('気になる法案や補助金をウォッチに入れておくと、') && same(await pond.locator('a').evaluateAll(as => as.map(a => [a.getAttribute('href'), a.textContent])), [['#watch', 'ウォッチを始める']]) && (await v.headerCount()) === 0, await pond.innerText());
   check(where, 'ホーム：追っている分野は、まだない（えらび方を言う）', (await count('#v-home .home-follow li')) === 0 && (await page.locator('#v-home .home-follow > button').innerText()) === '分野をえらぶ', undefined);
   // 締切と予定：近い順。残りの日数を大きく（日付の決まっていないものは、データのことばのまま）
   const ag = await readAgenda(page);
