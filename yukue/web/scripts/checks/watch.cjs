@@ -251,7 +251,7 @@ async function walk(v) {
   if (mfile) check(where, 'ウォッチ：これまでの経過は、出来事の数だけ', (await count(`${card} .w-ev > li`)) === mfile.events.length, await count(`${card} .w-ev > li`));
   await noOverflow('watch（案件を開く）');
 
-  // 3. 書いた言葉から、待ち受けを保存する（下書きの札を1つはずしてから）
+  // 3. 書いた言葉から、待ち受けを保存する（下書きの条件の札を1つはずしてから）
   const [exPhrase, exHits] = examples[0] || ['GXの補助金が出たら', 0];
   await page.fill('#standInput', exPhrase);
   await page.press('#standInput', 'Enter');
@@ -340,13 +340,13 @@ async function walk(v) {
   const jg = cases.real(await jgFirst());
   let jgEnd = null;
   if (jg) {
-    cases.ran(where, '制度をさがす：Jグランツの締切をウォッチ（と、ウォッチの締切の札・チャットの締切の答え）', { id: jg.id.slice(3) });
+    cases.ran(where, '制度をさがす：Jグランツの締切をウォッチ（と、ウォッチの締切の行・チャットの締切の答え）', { id: jg.id.slice(3) });
     jgEnd = await jgWatch(jg, data.jgrants.items);
   } else {
     // データの日に受付中の補助金が無ければ、作った補助金（cases.cjs の openGrant）を答える文脈で、締切をウォッチし、
-    // ウォッチの締切の札とチャットの答えまでを、続けて見る（この文脈のウォッチには、締切を足さない）
+    // ウォッチの締切の行とチャットの答えまでを、続けて見る（この文脈のウォッチには、締切を足さない）
     const jgC = await caseOf(
-      '制度をさがす：Jグランツの締切をウォッチ（と、ウォッチの締切の札・チャットの締切の答え）',
+      '制度をさがす：Jグランツの締切をウォッチ（と、ウォッチの締切の行・チャットの締切の答え）',
       null,
       () => cases.openGrant(data, today),
       `${today} に受付中で締切のある補助金が、データに無い`,
@@ -1729,7 +1729,7 @@ async function cutoffDays(R) {
   } else check('ウォッチ/時計', 'ウォッチの締切で時計を動かす確かめ（作った場合）：データから、作るもとの制度が見つかる', false, undefined);
 }
 
-/** 公募・意見募集の、きょうの状態と、AIが書いた文の札（checks/shared/calls.cjs）：案件、締切の札、待ち受け、段階の線の札、前回からの変化 */
+/** 公募・意見募集の、きょうの状態と、AIが書いた文の札（checks/shared/calls.cjs）：案件、締切の行、待ち受け、段階の線の札、前回からの動き */
 async function calls(R) {
   for (const size of SIZES) {
     const {
@@ -2329,8 +2329,8 @@ async function noFile(R) {
           check(where, '待ち受けだけのとき：読めなかった1行と「もう一度読み込む」は、画面に1つだけ', lines.length === 1 && lines[0].text.startsWith('法案と予算の案件を読み込めませんでした。') && (await retries()) === 1, { lines, retries: await retries() });
         }
         // 案件を追う（案件のファイルを読めるあいだに、候補から1つ）。追うのは、案件のファイルにしか無い案件（id が動きの id でないもの。
-        // 「令和9年度予算」など）。動きと同じ id の案件（法案）は、ファイルが読めないあいだも、その動きだけの案件としてカードが出る
-        // （lib/matters.ts の matterOf）ので、「この案件の中身を読み込めませんでした」のカードにならず、下の確かめは待ったまま止まる。
+        // 「令和9年度予算」など）。動きと同じ id の案件（法案）は、ファイルが読めないあいだも、その動きだけの案件として行が出る
+        // （lib/matters.ts の matterOf）ので、「この案件の中身を読み込めませんでした」の行にならず、下の確かめは待ったまま止まる。
         // 候補の1つめがどちらになるかは、その日のデータで決まる（2026-12-11 は、成立した法案が1つめだった）
         await page.evaluate(() => localStorage.removeItem('yukue.watch'));
         file.broken = false;
