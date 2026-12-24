@@ -220,6 +220,7 @@ function groupOf(x: ProgramMatch, today: string): GroupId {
 /**
  * 設定とくらべた制度を、することで5つに分ける。どの制度も、どれか1つに入る（数の合計は、制度の数）。
  * 組のなかは、段階の順（条件を確かめれば使える・必要なとき／これから、の2つだけ：IN_GROUP）→ 締切の近い順 → データの順（byDue）。
+ * 受付が終わった組は、渡した順のまま（matchPrograms の、合いそうな順）。
  * 制度をさがす・マイページ・チャットの「私に合う制度は？」は、どれもこれを使う（同じ数になるように）
  */
 export function groupPrograms(list: readonly ProgramMatch[], today: string): ProgramGroups {
