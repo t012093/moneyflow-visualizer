@@ -69,7 +69,7 @@ export interface Reveal {
   /** up：政策の動き／prog：制度／jg：Jグランツの補助金／watch：ウォッチの画面の中の要素（id そのもの） */
   kind: 'up' | 'prog' | 'jg' | 'watch';
   id: string;
-  /** 同じ相手をもう一度指したときにも動くように、毎回ふやす */
+  /** 何回めに指したか。同じ相手をもう一度指したときにも動くように、毎回ふやす（あいだに null になっても、もどさない） */
   n: number;
 }
 
@@ -266,6 +266,8 @@ export class AppStore {
   private readonly lastRaw: Record<SaveKey, string | null> = { profile: null, apps: null, watch: null };
   private readonly stopSync: () => void;
   private readonly stopDay: () => void;
+  /** 1件を指した数（reveal の n） */
+  private revealN = 0;
   /** しなかった操作の数（stale の番号。0 にもどしても、番号はふやしつづける） */
   private staleN = 0;
   /** ほかのタブが書きかえた・消したのを読んだ回数（保存ごと）。頼んでから答えが届くまでに変わったかを見る（setDraftSince） */
@@ -401,16 +403,16 @@ export class AppStore {
   };
 
   private nextReveal(kind: Reveal['kind'], id: string): Reveal {
-    return { kind, id, n: (this.state.reveal?.n ?? 0) + 1 };
+    return { kind, id, n: ++this.revealN };
   }
 
   /* ---------- 画面の切り替え ---------- */
 
-  /** URL の # が変わったとき。1件を指すアドレスなら、その1件が見える状態にする */
+  /** URL の # が変わったとき。1件を指すアドレスなら、その1件が見える状態にする。指していなければ、前に指した1件（reveal）は残さない */
   show = (hash: string): void => {
     const { view, arg } = parseRoute(hash);
     if (view === this.state.view && arg === this.state.arg) return;
-    this.set({ view, arg, ...this.patchForArg(view, arg) });
+    this.set({ view, arg, reveal: null, ...this.patchForArg(view, arg) });
   };
 
   /**
@@ -421,8 +423,6 @@ export class AppStore {
   private patchForArg(view: ViewId, arg: string): Partial<UiState> {
     // 政策の動きは、アドレスが絞り込みと開いている動きを持つ（#updates・#updates/条件）。1件を指す形（#updates/動き）は、その1件
     if (view === 'updates') return this.updatesArrival(arg);
-    // お金の流れは、アドレスがページそのもの。前に「…の事業を見る」で指した所は、もう見せない
-    if (view === 'flow') return { reveal: null };
     if (!arg) return {};
     const id = argText(arg);
     if (view === 'find') {
@@ -439,12 +439,15 @@ export class AppStore {
     return {};
   }
 
-  /** 画面を変える。そのさき（arg）は、patch に入れたときだけ付く。入れなければ、画面だけの URL になる */
+  /**
+   * 画面を変える。そのさき（arg）は、patch に入れたときだけ付く。入れなければ、画面だけの URL になる。
+   * 見せる1件（reveal）も、patch に入れたときだけ。前の画面で指した1件を残すと、フォーカスがそこへ行く（App.tsx の useViewArrival）
+   */
   go = (view: ViewId, patch: Partial<UiState> = {}): void => {
     const arg = patch.arg ?? '';
     // 政策の動きは、アドレスが絞り込みを持つ。画面だけのアドレス（#updates）で開くときは、前の絞り込みを残さない（読み直しても同じ一覧）
     const plain = view === 'updates' && !arg ? UPDATES_PLAIN : {};
-    this.set({ ...plain, ...patch, view, arg });
+    this.set({ reveal: null, ...plain, ...patch, view, arg });
     const path = routePath(view, arg);
     if (this.env.readHash() !== path) this.env.writeHash(path);
   };
@@ -469,7 +472,7 @@ export class AppStore {
    */
   selectFlow = (id: string, jump?: string): void => {
     const known = flowPageOf(this.model.budget, id) !== null;
-    this.go('flow', { arg: known ? textArg(id) : '', reveal: known && jump ? this.nextReveal('watch', jump) : null });
+    this.go('flow', { arg: known ? textArg(id) : '', ...(known && jump ? { reveal: this.nextReveal('watch', jump) } : {}) });
   };
 
   setUnit = (unit: Unit): void => this.set({ unit });

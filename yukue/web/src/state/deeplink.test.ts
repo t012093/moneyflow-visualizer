@@ -141,6 +141,42 @@ describe('1件を指すアドレス', () => {
     });
   });
 
+  describe('前に指した1件は、指していないアドレスには残らない（画面の見出しから始まる）', () => {
+    it.each([
+      ['updates/u3', 'updates'],
+      ['find/gyomu', 'find'],
+      ['find/a0W1', 'find'],
+      ['watch/' + encodeURIComponent('m:hosei'), 'watch']
+    ])('#%s のあと、メニューのリンクで #%s', (item, plain) => {
+      const { store } = setup(item);
+      const n = store.getState().reveal!.n;
+      store.show('#me');
+      expect(store.getState().reveal).toBeNull();
+      store.show('#' + plain);
+      expect(store.getState().reveal).toBeNull();
+      // 同じ1件をもう一度指せば、また動く（番号は、もどらない）
+      store.show('#' + item);
+      expect(store.getState().reveal!.n).toBe(n + 1);
+    });
+
+    it('画面の中のボタンで画面を変えたとき（go）も', () => {
+      const { store } = setup('home');
+      store.showProgram('kunren');
+      store.go('me');
+      expect(store.getState().reveal).toBeNull();
+      store.showWatch('w-dl');
+      expect(store.getState().reveal).toMatchObject({ kind: 'watch', id: 'w-dl' });
+      store.showWatch();
+      expect(store.getState().reveal).toBeNull();
+    });
+
+    it('知らない1件のアドレスでも', () => {
+      const { store } = setup('updates/u3');
+      store.show('#updates/none');
+      expect(store.getState().reveal).toBeNull();
+    });
+  });
+
   describe('制度をさがす（#find/制度、#find/補助金）', () => {
     it('制度を指して開くと、すべての制度の一覧で、そこまで動かす', () => {
       const { store } = setup('find/gyomu');
