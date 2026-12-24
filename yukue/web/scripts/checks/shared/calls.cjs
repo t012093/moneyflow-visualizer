@@ -37,7 +37,7 @@ function callFacts(R) {
     { ...base, id: 'syn:closed-comment', type: 'system', importance: 40, title: 'テストの告示案への意見募集', stage: { steps: ['意見募集', '結果公示'], index: 0, label: '意見募集' }, deadline: dayAt(-1) },
     // 締切の日付の無い公募（状態は言わない）
     { ...base, id: 'syn:nodate-call', type: 'grant', importance: 30, title: 'テストの締切の書かれていない公募', stage: { steps: ['公募中', '採択'], index: 0, label: '公募中' } }
-  ];
+  ].map(u => ({ ...u, links: [{ name: '発表', url: `https://www.example.go.jp/${u.id}` }] })); // 公式のページは、動きごとに別（同じページの動きは、ホームの「新しい動き」では1つに数える）
   const brief = { date: today, generatedAt: `${today}T00:00:00.000Z`, method: 'rules', items: [{ id: 'syn:ai-call', text: '' }, { id: 'syn:closed-call', text: '' }] };
   // 動きから題と段階を写した案件（国会の議案と同じく、動きと同じID）。いまの段階は「意見募集」
   const matterOf = u => ({ id: u.id, title: u.title, type: u.type, theme: u.theme, steps: u.stage.steps, cur: u.stage.index, ...(u.summary ? { summary: u.summary } : {}), events: [{ date: today, at: 0, text: u.title, updateId: u.id, links: u.links }], links: u.links, updateIds: [u.id], origin: 'bill', updatedAt: today });
@@ -121,7 +121,7 @@ async function openCalls(R, size) {
     await page.waitForTimeout(150);
   };
   const inner = async sel => (await page.locator(sel).first().innerText()).replace(/\s+/g, ' ').trim();
-  // 行の名前（ホームは .row-t、行の部品 Row は h3）と、その下の1行（.row-s・.k-sub）の文（札の文字は除く）と、札ごとに、その行の始めから札までの文（札が、どの文字のすぐあとにあるか）
+  // 行の名前（h3。.row-t は前の形）と、その下の1行（行の部品 Row は .k-sub、ホームの池は h3 の次の p）の文（札の文字は除く）と、札ごとに、その行の始めから札までの文（札が、どの文字のすぐあとにあるか）
   const tagRows = sel =>
     page.locator(sel).evaluateAll(rs =>
       rs.map(r => {
@@ -132,11 +132,11 @@ async function openCalls(R, size) {
         };
         const before = [...r.querySelectorAll('.up-ai')].map(tag => {
           const g = document.createRange();
-          g.setStart(tag.closest('.row-t, .row-s, h3, .k-sub') || r, 0);
+          g.setStart(tag.closest('.row-t, .row-s, h3, .k-sub, .hm-pr h3+p') || r, 0);
           g.setEndBefore(tag);
           return g.toString();
         });
-        return { t: plain(r.querySelector('.row-t, h3')), s: plain(r.querySelector('.row-s, .k-sub')), ai: before.length > 0, before };
+        return { t: plain(r.querySelector('.row-t, h3')), s: plain(r.querySelector('.row-s, .k-sub, .hm-pr h3+p')), ai: before.length > 0, before };
       })
     );
   /**

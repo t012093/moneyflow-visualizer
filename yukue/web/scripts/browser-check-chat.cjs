@@ -70,6 +70,8 @@ const LOCAL_LINE = 'AIではなく、決まった規則で答えます。何も�
 const DOWN_LINE = 'AIにつながらないため、決まった規則で答えます。';
 const UP_LINE = '質問は、AIの提供元にも送ります。設定は送りません。';
 const UP_PROFILE_LINE = '質問と設定の要約を、AIの提供元にも送ります。';
+/** ホームの聞く欄の下の1行（AIにつながり、設定を送らないとき。設定のことは、送るときだけ言う） */
+const HOME_UP_LINE = '質問は、AIの提供元にも送ります。';
 const FALLBACK_NOTE = 'AIにつながらないため、代わりに答えました。';
 /** 答え（の操作）が届いたとき、ほかの画面にいたので画面を動かさなかった答えの知らせ（texts.ts の NOTE.stayed） */
 const STAYED_NOTE = 'ほかの画面をご覧になっていたので、画面は動かしていません。下のボタンで開けます。';
@@ -430,6 +432,8 @@ async function runOne(browser, c, size, scheme, where) {
   const text = sel => page.locator(sel).first().innerText();
   const count = sel => page.locator(sel).count();
   const hash = () => page.evaluate(() => decodeURIComponent(location.hash));
+  /** ホームの聞く欄の下の1行（だれが答えるか）。ホームを開いていなければ null */
+  const homeSays = () => page.evaluate(() => document.getElementById('homeAskNote')?.textContent.trim() ?? null);
   const go = async view => {
     await page.evaluate(v => {
       window.location.hash = v;
@@ -710,6 +714,7 @@ async function runOne(browser, c, size, scheme, where) {
     let w = await who();
     check(where, '見出しの札：かんたん応答', w.tag === 'かんたん応答' && w.state === 'local' && w.side === '', w);
     check(where, '入力欄の下の1行：AIではなく、決まった規則で答える。何も送らない', w.line === LOCAL_LINE, w.line);
+    check(where, 'ホームの聞く欄の下の1行も、同じことを言う（決まった規則で答える。何も送らない）', (await homeSays()) === LOCAL_LINE, await homeSays());
     const more = await footMore();
     check(where, '「くわしく」：答えられること、この端末の外へは送らない', more.includes('この端末の外へは送りません') && !/提供元|Anthropic/.test(more), more);
     check(where, '「試作」「公開版」「サンプル」と言わない', !/試作|公開版|サンプル/.test(await text('.dock')), undefined);
@@ -1531,6 +1536,7 @@ async function runOne(browser, c, size, scheme, where) {
     let w = await who();
     check(where, '開いたら、AIにつながるか確かめて「AIが回答」', w.tag === 'AIが回答' && w.state === 'up' && w.side === '' && healthCalls.length === 1, { w, healthCalls });
     check(where, '入力欄の下の1行：質問はAIの提供元にも送る。設定は送らない', w.line === UP_LINE && (await count('.dock .ch-foot-l a[href="#me"]')) === 1, w.line);
+    check(where, 'ホームの聞く欄の下の1行も、質問はAIの提供元にも送ると言う（送らない設定を、送るとは言わない）', (await homeSays()) === HOME_UP_LINE, await homeSays());
     const more = await footMore();
     check(where, '「くわしく」：サーバーとAIの提供元に送る、データだけから出典つきで答える、つながらないときはかんたん応答', more.includes('このサイトのサーバーとAIの提供元（Anthropic）') && more.includes('出典を付けます') && more.includes('かんたん応答') && more.includes('マイページの設定は送りません'), more);
     if (overlay) {
@@ -1807,6 +1813,7 @@ async function runOne(browser, c, size, scheme, where) {
       await page.locator('#ch-pf').check();
       w = await who();
       check(where, '入力欄の上でオンにすると、入力欄の下の1行：設定の要約も送ると言う', w.line === UP_PROFILE_LINE && (await count('.dock .ch-foot-l a[href="#me"]')) === 1 && /送る要約：「立場：/.test(await text('.dock label[for="ch-pf"]')), w.line);
+      check(where, 'ホームの聞く欄の下の1行も、設定の要約も送ると言う', (await homeSays()) === UP_PROFILE_LINE, await homeSays());
       const morePf = await footMore();
       check(
         where,
@@ -1845,6 +1852,7 @@ async function runOne(browser, c, size, scheme, where) {
     w = await who();
     check(where, '届かない：質問する前から、札は「かんたん応答」、横に「AIにつながりません」', w.tag === 'かんたん応答' && w.state === 'down' && w.side === 'AIにつながりません' && chatCalls.length === calls, w);
     check(where, '届かない：1行は「決まった規則で答えます」（AIの提供元に送るとは言わない）', w.line === DOWN_LINE && (await count('.dock .ch-foot-l a')) === 0, w.line);
+    check(where, '届かない：ホームの聞く欄の下の1行も、同じ', (await homeSays()) === DOWN_LINE, await homeSays());
     await ask('防衛費は何に使われているの？');
     await idle();
     by = await byMark();
@@ -1873,6 +1881,7 @@ async function runOne(browser, c, size, scheme, where) {
     let w = await who();
     check(where, '鍵がない：質問する前から、札は「かんたん応答」、横に「AIにつながりません」', w.tag === 'かんたん応答' && w.state === 'down' && w.side === 'AIにつながりません' && chatCalls.length === 0 && healthCalls.length >= 1, { w, chatCalls, healthCalls });
     check(where, '鍵がない：1行は「決まった規則で答えます」（AIの提供元に送るとは言わない）', w.line === DOWN_LINE, w.line);
+    check(where, '鍵がない：ホームの聞く欄の下の1行も、同じ', (await homeSays()) === DOWN_LINE, await homeSays());
     check(where, '鍵がない：AIが答えないので、入力欄の上に切りかえを出さない', (await count('#ch-pf')) === 0, undefined);
     const more = await footMore();
     check(where, '鍵がない：「くわしく」で、AIの提供元には届かないこと、設定は送らないこと', more.includes('AIの提供元には届かず') && more.includes('設定は、つながらないあいだは送りません'), more);
