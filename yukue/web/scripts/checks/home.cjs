@@ -1117,6 +1117,49 @@ async function walkBills(v) {
   check(where, '法案：「くわしく見る」で、その法案のページへ', (await hashNow()).endsWith(encodeURIComponent(last.id)), await hashNow());
 }
 
+/* ---------- ホーム：使える制度。組ごとの制度は、確かめた制度のファイルの組（home.g）と順（home.o）のとおり。細い画面では、組を1つずつ見る ---------- */
+async function walkPrograms(v) {
+  const { where, data, today, go, noOverflow, size } = v;
+  const page = await v.open();
+  await go('home');
+  await page.locator('#homeProgramsH').scrollIntoViewIfNeeded();
+  const read = () =>
+    page.locator('#v-home .hm-prg .hm-pg').evaluateAll(gs =>
+      gs.map(g => ({ name: g.getAttribute('aria-label'), vis: g.getClientRects().length > 0 && getComputedStyle(g).visibility !== 'hidden' && g.querySelector('ol').getClientRects().length > 0, items: [...g.querySelectorAll('ol > li')].map(li => ({ id: decodeURIComponent(li.querySelector('h4 a').getAttribute('href').replace('#find/', '')), amt: li.querySelector('.hm-am').textContent.replace(/\s+/g, ''), until: li.querySelector('.hm-until') ? li.querySelector('.hm-until').textContent : '' })) }))
+    );
+  const tabs = page.locator('#v-home .hm-prg .hm-tabs button');
+  const names = await tabs.allInnerTexts();
+  const groups = await read();
+  const byId = new Map(data.programs.map(p => [p.id, p]));
+  const odd = groups.flatMap(g => {
+    const ps = g.items.map(x => byId.get(x.id));
+    const key = ps[0] && ps[0].home && ps[0].home.g;
+    const order = ps.map(p => (p.home && p.home.o) || 0);
+    // 1つの組は、同じ組の印のある制度だけ。順は、ファイルに書いた順
+    return ps.every(p => p && p.home && p.home.g === key) && order.every((o, i) => !i || o >= order[i - 1]) ? [] : [g];
+  });
+  check(where, '使える制度：組ごとの制度は、確かめた制度のファイルの組と順のとおり', groups.length > 0 && odd.length === 0 && new Set(groups.map(g => g.name)).size === groups.length, odd);
+  const until = groups.flatMap(g => g.items).filter(x => { const p = byId.get(x.id); return x.until !== (p.status === 'open' && p.deadline ? `${forms.dayText(p.deadline, today)}まで` : ''); });
+  check(where, '使える制度：締切のある制度には、その日を添える（通年の制度には、書かない）', until.length === 0, until);
+  // 金額：ファイルに無い数を書かない
+  const amounts = groups.flatMap(g => g.items).filter(x => { const from = flat(JSON.stringify(byId.get(x.id))); return (x.amt.match(/\d[\d,.]*/g) || []).some(n => !from.includes(n)); });
+  check(where, '使える制度：金額の数は、その制度のファイルにある数', amounts.length === 0, amounts);
+  if (size.width < COL.side && (await tabs.first().isVisible())) {
+    const seen = [];
+    for (let i = 0; i < names.length; i++) {
+      await tabs.nth(i).click();
+      const now = (await read()).filter(g => g.vis).map(g => g.name);
+      const on = await tabs.evaluateAll(bs => bs.map(b => b.getAttribute('aria-pressed')));
+      seen.push({ tab: names[i], now, on });
+    }
+    check(where, '使える制度：組の札を押すと、その組だけが出て、押した形も1つだけ', seen.every((s, i) => same(s.now, [s.tab]) && s.on.every((o, k) => o === String(k === i))), seen);
+    await go('about');
+    await go('home');
+    check(where, '使える制度：えらんだ組は、ほかの画面へ行って戻っても、そのまま', same((await read()).filter(g => g.vis).map(g => g.name), [names[names.length - 1]]), names);
+    await noOverflow('home（制度の組をえらんで）');
+  } else check(where, '使える制度：広い画面では、組が全部ならぶ', groups.every(g => g.vis), groups.map(g => [g.name, g.vis]));
+}
+
 /* ---------- ホーム：聞く欄。Enter で、打ったことばのまま「AIに聞く」へ。空なら文で断る。だれが答えるかは、本当のことを言う ---------- */
 async function walkAsk(v) {
   const { where, go, hashNow } = v;
@@ -1207,6 +1250,21 @@ async function pond(R) {
           };
         });
       const p0 = await read();
+      if (c.want.kind === 'deadlines' && !c.want.rows) {
+        // 外すと、その場に「もどす」の1行が残り、数はすぐ減る。もどすと、もとの所へ
+        const first = page.locator('#homeWatchRows li').first();
+        const name = flat(await first.locator('h3').innerText());
+        await first.locator('.hm-drop').click();
+        await page.waitForSelector('#homeWatchRows .k-undo');
+        const off = await read();
+        const focus = await page.evaluate(() => !!(document.activeElement && document.activeElement.closest('#homeWatchRows .k-undo')));
+        const left = await page.evaluate(() => JSON.parse(localStorage.getItem('yukue.watch')).deadlines.length);
+        check(where, 'ホーム：池の締切を「外す」と、数が減り、その場に「もどす」が残る（フォーカスもそこへ）', off.n === p0.n - 1 && left === p0.n - 1 && off.rows.length === p0.rows.length && off.rows[0].includes(name) && off.rows[0].includes('を外しました。') && focus, { off, left, focus });
+        await page.locator('#homeWatchRows .k-undo button').click();
+        await page.waitForFunction(() => !document.querySelector('#homeWatchRows .k-undo'));
+        const on = await read();
+        check(where, 'ホーム：「もどす」で、もとの数と順に戻る', same(on.rows, p0.rows) && on.h === p0.h && (await page.evaluate(() => JSON.parse(localStorage.getItem('yukue.watch')).deadlines.length)) === p0.n, on);
+      }
       await page.evaluate(() => { window.location.hash = 'watch'; });
       await page.waitForSelector('section.view[data-view="watch"]');
       await page.waitForFunction(() => !document.querySelector('#v-watch .file-note[data-state="waiting"]'), null, { timeout: 15000 }).catch(() => undefined);
@@ -1294,4 +1352,4 @@ async function waves(R) {
   }
 }
 
-module.exports = { walk, walkUses, walkGrants, walkBills, walkAsk, pond, empty, waves, grantsSoon, figures, askBrief, made, calls, callsAgenda, midnight, stopped, failed, hold };
+module.exports = { walk, walkUses, walkGrants, walkBills, walkPrograms, walkAsk, pond, empty, waves, grantsSoon, figures, askBrief, made, calls, callsAgenda, midnight, stopped, failed, hold };
