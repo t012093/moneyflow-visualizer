@@ -16,6 +16,16 @@ const { HOWS, openMidnight } = require('./shared/midnight.cjs');
 const { FRAMES, openNotHere } = require('./shared/nothere.cjs');
 const { restOf, restAt, holdFonts, pressWithLateFonts, revealStops } = require('./shared/reveal.cjs');
 const { STAGE_FRAMES, STOP_FRAMES, stageFacts, ranOnce, openStages } = require('./shared/stages.cjs');
+/** 空白と改行を抜いた文字（行のいちばん左は、数・日付・段階が行を分けて並ぶ） */
+const flat = s => (s || '').replace(/\s+/g, '');
+/**
+ * 行のいちばん左の、締切の言い方（docs/dates.md）：「きょう」「あした」「あと2〜99日」のあとに「締切 12月21日（月）」。
+ * 100日より先は、日付だけ（「締切 2027年4月1日（木）」）。空白を抜いた形
+ */
+const dueWant = (date, today) => {
+  const n = forms.daysBetween(today, date);
+  return `${n === 0 ? 'きょう' : n === 1 ? 'あした' : n > 99 ? '' : `あと${n}日`}締切${forms.dayText(date, today)}`;
+};
 /** 政策の動き：並び・絞り込み・0件・開いた中（要点・段階の線・資料・締切・AIの札）、ホームから1件を開く */
 async function walk(v) {
   const { where, data, today, pinned, visible, go, noOverflow, text, count, lifeLine, openUp, caseOf } = v;
@@ -24,7 +34,7 @@ async function walk(v) {
   await go('updates');
   // 決まった言葉で新しさを言わない（「毎日更新」とは書かない）。この一覧を集めた日時を、ホーム・このサイトについてと同じ言い方で
   const upEyebrow = await text('#v-updates .eyebrow');
-  check(where, '見出しの上の言葉：この一覧を集めた日時と、集めたところ（集めていない官報は書かない）', upEyebrow === `集めた日時 ${agoAt(data.updates.generatedAt, today)} ・ 各府省・国会・Jグランツから`, upEyebrow);
+  check(where, '帯の終わりの1行：この一覧を集めた日時と、集めたところ（集めていない官報は書かない）', upEyebrow.replace(/\s+/g, ' ') === `集めた日時 ${agoAt(data.updates.generatedAt, today)} 各府省・国会・Jグランツから`, upEyebrow);
   check(where, '政策の動き：「毎日更新」とは書かない', !(await text('#v-updates')).includes('毎日更新'), undefined);
   const shownAtFirst = await count('.up');
   check(where, '最初に出すのは60件まで', shownAtFirst === Math.min(60, visible.length), { shownAtFirst, visible: visible.length });
@@ -138,7 +148,7 @@ async function walk(v) {
   check(
     where,
     '「条件をはずす」で、種類もことばも戻る',
-    (await page.inputValue('#upQ')) === '' && (await count('.up')) === Math.min(60, visible.length) && (await page.locator('#v-updates .chips[aria-label="種類"] button[aria-pressed="true"]').innerText()) === 'すべて' && (await page.evaluate(() => document.activeElement && document.activeElement.id)) === 'upQ',
+    (await page.inputValue('#upQ')) === '' && (await count('.up')) === Math.min(60, visible.length) && (await page.locator('#v-updates .chips[aria-label="種類"] button[aria-pressed="true"]').allInnerTexts()).map(flat).join() === `すべて${visible.length.toLocaleString('ja-JP')}件` && (await page.evaluate(() => document.activeElement && document.activeElement.id)) === 'upQ',
     await count('.up')
   );
   await upFill(page, '');
@@ -160,7 +170,7 @@ async function walk(v) {
     await openUp(withQa.id);
     const body = page.locator(`[id="up-${withQa.id}"] .up-body`);
     check(where, '要点のある項目：何が変わる／だれに関係／いつから', (await body.locator('.qa div').count()) === 3, undefined);
-    const qaBtns = (await body.locator('.up-acts .btn').allInnerTexts()).map(t => t.trim());
+    const qaBtns = (await body.locator('.up-acts button').allInnerTexts()).map(t => t.trim());
     check(where, '要点のある項目：ウォッチする と AIに聞く のボタン', qaBtns[0] === 'ウォッチする' && qaBtns.includes('AIに聞く'), qaBtns);
     const hrefs = await body.locator('a.srcl').evaluateAll(as => as.map(a => a.getAttribute('href')));
     const want = withQa.links.filter(l => l.url.startsWith('https://')).map(l => l.url);
@@ -174,7 +184,7 @@ async function walk(v) {
     await openUp(noQa.id);
     const body = page.locator(`[id="up-${noQa.id}"] .up-body`);
     // 要点のない項目にも「ウォッチする」（締切があれば「締切をウォッチ」）だけは出す
-    const noQaBtns = (await body.locator('.up-acts .btn').allInnerTexts()).map(t => t.trim());
+    const noQaBtns = (await body.locator('.up-acts button').allInnerTexts()).map(t => t.trim());
     const noQaWant = ['ウォッチする', ...(noQa.deadline && noQa.deadline >= today ? ['締切をウォッチ'] : [])];
     check(where, '要点のない項目：要点の枠は出さず、ボタンはウォッチだけ', (await body.locator('.qa').count()) === 0 && JSON.stringify(noQaBtns) === JSON.stringify(noQaWant), noQaBtns);
     check(where, '要点のない項目：一次情報を出す', (await body.locator('a.srcl').count()) === noQa.links.filter(l => l.url.startsWith('https://')).length, undefined);
@@ -300,9 +310,9 @@ async function walk(v) {
   const due = dueC.item;
   if (due) {
     await upFill(page, due.title);
-    const meta = await text(`[id="up-${due.id}"] .up-meta`);
-    // 締切は「締切 12月21日（月）・あと16日」（docs/dates.md）
-    check(where, '締切を「あとN日」で出す', meta.includes(forms.deadlineLabel(due.deadline, today)), { meta, want: forms.deadlineLabel(due.deadline, today) });
+    const when = flat(await text(`[id="up-${due.id}"] .up-when`));
+    // 締切は、行のいちばん左に「あと16日」「締切 12月21日（月）」（docs/dates.md）
+    check(where, '締切を「あとN日」で出す', when.startsWith(dueWant(due.deadline, today)), { when, want: dueWant(due.deadline, today) });
     await upFill(page, '');
   }
   await dueC.done();
@@ -310,8 +320,8 @@ async function walk(v) {
   const past = pastC.item;
   if (past) {
     await upFill(page, past.title);
-    const meta = await text(`[id="up-${past.id}"] .up-meta`);
-    check(where, '過ぎた締切は「締切 …」と出さない', !meta.includes('締切 '), meta);
+    const row = flat(await text(`[id="up-${past.id}"] .up-when`)) + flat(await text(`[id="up-${past.id}"] .up-meta`));
+    check(where, '過ぎた締切は「締切 …」と出さない', !/締切(?!られ)/.test(row.replace('締め切', '')) && !/あと\d|きょう|あした/.test(row), row);
     await upFill(page, '');
   }
   await pastC.done();
@@ -325,7 +335,7 @@ async function walk(v) {
       continue;
     }
     await upFill(page, u.title);
-    check(where, `「AI要約」の札は題のすぐあと（${u.enriched}）`, (await page.locator(`[id="up-${u.id}"] .up-title .up-ai`).count()) === want && (await page.locator(`[id="up-${u.id}"] .up-meta .up-ai`).count()) === 0, undefined);
+    check(where, `「AI要約」の札は題のすぐあと（${u.enriched}）`, (await page.locator(`[id="up-${u.id}"] .up-title .up-ai`).count()) === want && (await page.locator(`[id="up-${u.id}"] .up-hw .up-ai`).count()) === want, undefined);
     await upFill(page, '');
     if (want) await aiC.done();
   }
@@ -358,15 +368,21 @@ async function walk(v) {
 
 /** 作ったデータ（checks/shared/made.cjs）で：こわれた項目、AIが整えた項目、資料、締切、絞り込み */
 async function made(R) {
+  const { today } = R;
   for (const size of SIZES) {
-    const { where, page, go, noOverflow, fragment, done } = await openMade(R, size);
+    const { where, page, day, go, noOverflow, fragment, done } = await openMade(R, size);
     await go('updates');
     const idsShown = await page.evaluate(() => [...document.querySelectorAll('.up')].map(a => a.id));
     check(where, 'こわれた項目は捨て、ふだん外す発表は出さない', JSON.stringify(idsShown) === JSON.stringify(['up-syn:ai', 'up-syn:odd', 'up-syn:min', 'up-syn:long', 'up-syn:today', 'up-syn:past', 'up-syn:same']), idsShown);
     await noOverflow('updates（長い文字列）');
     const meta = await page.locator('[id="up-syn:ai"] .up-meta').innerText();
-    check(where, 'AIが整えた項目：金額、締切（「AI要約」の札は、下の行ではなく題のすぐあと）', !meta.includes('AI要約') && meta.includes('約10億円') && /締切 (\d{4}年)?\d+月\d+日（[日月火水木金土]）・あと10日/.test(meta), meta);
-    const aiTitle = await page.locator('[id="up-syn:ai"] .up-title').evaluate(t => ({ last: t.lastElementChild && t.lastElementChild.matches('span.up-ai') ? t.lastElementChild.textContent : null, before: t.lastElementChild && t.lastElementChild.previousSibling ? t.lastElementChild.previousSibling.textContent : '' }));
+    const when = flat(await page.locator('[id="up-syn:ai"] .up-when').innerText());
+    check(where, 'AIが整えた項目：金額、締切（「AI要約」の札は、下の行ではなく題のすぐあと）', !`${meta}${when}`.includes('AI要約') && meta.includes('約10億円') && when.startsWith(dueWant(day(10), today)), { meta, when });
+    // 題は、折れ目（wbr と ja-t）で分かれているので、札のほかの文字をつないで読む
+    const aiTitle = await page.locator('[id="up-syn:ai"] .up-title').evaluate(t => {
+      const tag = t.lastElementChild && t.lastElementChild.matches('span.up-ai') ? t.lastElementChild : null;
+      return { last: tag && tag.textContent, before: [...t.childNodes].filter(n => n !== tag).map(n => n.textContent).join('') };
+    });
     check(where, 'AIが整えた項目：「AI要約」の札は、題のすぐあと（行全体がボタンなので、札はリンクにしない）', aiTitle.last === 'AI要約' && aiTitle.before === '給付金の請求期限を延ばす法案', aiTitle);
     check(where, 'AIが整えた項目：段階の印は、いまの段階のことばと、段階の数の点', (await page.locator('[id="up-syn:ai"] .up-stage .sg-w').innerText({ timeout: 3000 }).catch(() => '')).trim() === '審議中' && (await page.locator('[id="up-syn:ai"] .up-stage .sg-d i').count()) === 3, undefined);
     await page.locator('[id="up-syn:ai"] .up-h').click();
@@ -389,7 +405,7 @@ async function made(R) {
       ['ファイル', 'x.bin' + NEW_TAB, 'https://www.example.go.jp/x.bin', '_blank', 'noopener']
     ];
     check(where, '資料：https だけ、種類の印、別のタブで開く（そのことを名前のあとに言う）', JSON.stringify(docRows) === JSON.stringify(docWant), docRows);
-    const ptHead = await aiBody.locator('.up-docs').nth(1).locator('.d-sub').innerText();
+    const ptHead = await aiBody.locator('.up-docs').nth(1).locator('.d-sub').locator('..').innerText();
     check(where, '資料のポイント：「AIが作成」と、確かめてほしいこと', ptHead.includes('資料のポイント') && ptHead.includes('AIが作成') && ptHead.includes('元の文と照らして'), ptHead);
     const pts = await aiBody.locator('ul.pts li').evaluateAll(lis =>
       lis.map(li => {
@@ -412,7 +428,7 @@ async function made(R) {
     await page.locator('[id="up-syn:min"] .up-h').click();
     // 何もない項目でも「ウォッチする」は出す。要点・資料の枠は出さない
     const minBody = page.locator('[id="up-syn:min"] .up-body');
-    const minBtns = (await minBody.locator('.btn').allInnerTexts()).map(t => t.trim());
+    const minBtns = (await minBody.locator('button').allInnerTexts()).map(t => t.trim());
     check(
       where,
       '何もない項目を開いたとき',
@@ -421,8 +437,11 @@ async function made(R) {
         (await minBody.locator('.qa, .up-docs').count()) === 0,
       await minBody.innerText()
     );
-    check(where, 'きょうが締切', (await page.locator('[id="up-syn:today"] .up-meta').innerText()).includes('・きょうまで'), undefined);
-    check(where, '過ぎた締切は出さない', !(await page.locator('[id="up-syn:past"] .up-meta').innerText()).includes('締切'), undefined);
+    const dueToday = flat(await page.locator('[id="up-syn:today"] .up-when').innerText());
+    check(where, 'きょうが締切', dueToday === `きょう締切${forms.dayText(today, today)}補助金`, dueToday);
+    // 公募の段階の無い動きの、過ぎた締切：何が終わったのかを言えないので、種類のことばだけ
+    const duePast = flat(await page.locator('[id="up-syn:past"] .up-when').innerText());
+    check(where, '過ぎた締切は出さない', duePast === '補助金' && !(await page.locator('[id="up-syn:past"] .up-meta').innerText()).includes('締切'), duePast);
     await page.locator('[id="up-syn:same"] .up-h').click();
     check(where, '題と同じ「正式な名前」は出さない', !(await page.locator('[id="up-syn:same"]').innerText()).includes('正式な名前：'), undefined);
     await upOpen(page);
@@ -444,8 +463,8 @@ async function calls(R) {
   for (const size of SIZES) {
     const { where, page, go, inner, card, dayAt, dl, AI_T, CLOSED_T, humanQa, humanQaC, setDock, pressAsk, tour, done } = await openCalls(R, size);
     await upFill(page, 'テスト');
-    const ai = { st: await inner(`${card('syn:ai-call')} .up-stage .up-st`), meta: await inner(`${card('syn:ai-call')} .up-meta`), tag: await page.locator(`${card('syn:ai-call')} .up-title .up-ai`).count() };
-    check(where, '政策の動き：受付中の意見募集は「意見募集中」と締切（あと3日）。AIが書いた動きに「AI要約」', ai.st === '意見募集中' && ai.meta.includes(`締切 ${dl(dayAt(3))}・あと3日`) && ai.tag === 1, ai);
+    const ai = { st: await inner(`${card('syn:ai-call')} .up-stage .up-st`), when: flat(await inner(`${card('syn:ai-call')} .up-when`)), tag: await page.locator(`${card('syn:ai-call')} .up-title .up-ai`).count() };
+    check(where, '政策の動き：受付中の意見募集は「意見募集中」と締切（あと3日）。AIが書いた動きに「AI要約」', ai.st === '意見募集中' && ai.when.startsWith(`あと3日締切${dl(dayAt(3))}意見募集中`) && ai.tag === 1, ai);
     const closed = { title: await inner(`${card('syn:closed-call')} .up-title`), st: await inner(`${card('syn:closed-call')} .up-stage .up-st`), cls: await page.locator(`${card('syn:closed-call')} .up-st.closed`).count(), all: await inner(card('syn:closed-call')) };
     check(
       where,
@@ -561,31 +580,37 @@ async function midnight(R) {
     await page.locator('[id="up-syn:due-tomorrow"] .up-h').click();
     await upOpen(page);
     await page.focus('#upQ');
-    await page.evaluate(() => window.scrollTo(0, 120));
+    // 開いた中を読んでいるところ（開いた中の上の端が、上の帯のすぐ下）。0時に行の高さが変わる動き（きょうが締切だったもの）は、その上にある。
+    // 位置は、スクロールが止まったときに履歴へ書く（App.tsx の useScrollPlace）
+    const bodyTop = () => page.evaluate(() => document.querySelector('[id="up-syn:due-tomorrow"] .up-body').getBoundingClientRect().top);
+    await page.evaluate(() => {
+      const hdr = document.querySelector('.hdr').getBoundingClientRect();
+      window.scrollBy(0, document.querySelector('[id="up-syn:due-tomorrow"] .up-body').getBoundingClientRect().top - hdr.bottom - 8);
+    });
     await page.waitForTimeout(200);
-    const meta = id => inner(`[id="up-${id}"] .up-meta`);
+    const when = async id => flat(await inner(`[id="up-${id}"] .up-when`));
     const st = id => inner(`[id="up-${id}"] .up-stage .up-st`);
-    const u0 = { today: await meta('syn:due-today'), todaySt: await st('syn:due-today'), tomorrow: await meta('syn:due-tomorrow') };
-    check(where, '政策の動き（23時59分）：「きょうまで」と「あと1日」', u0.today.includes(`締切 ${dl0(D)}・きょうまで`) && u0.todaySt === '意見募集中' && u0.tomorrow.includes(`締切 ${dl0(D1)}・あと1日`), u0);
-    const place0 = await page.evaluate(() => ({ y: window.scrollY, top: document.querySelector('[id="up-syn:due-tomorrow"]').getBoundingClientRect().top }));
+    const u0 = { today: await when('syn:due-today'), todaySt: await st('syn:due-today'), tomorrow: await when('syn:due-tomorrow') };
+    check(where, '政策の動き（23時59分）：「きょう」と「あした」', u0.today.startsWith(`きょう締切${dl0(D)}意見募集中`) && u0.todaySt === '意見募集中' && u0.tomorrow.startsWith(`あした締切${dl0(D1)}公募中`), u0);
+    const place0 = { y: await page.evaluate(() => window.scrollY), top: await bodyTop() };
     await cross(
       async () => {
-        check(where, '（確かめの前提）0時の前は、まだ前の日のまま', (await meta('syn:due-today')).includes('・きょうまで'), await meta('syn:due-today'));
+        check(where, '（確かめの前提）0時の前は、まだ前の日のまま', (await when('syn:due-today')).startsWith('きょう締切'), await when('syn:due-today'));
       },
       async () => {
-        check(where, '（確かめの前提）タイマーが動かないあいだは、前の日のまま', (await meta('syn:due-today')).includes('・きょうまで'), await meta('syn:due-today'));
+        check(where, '（確かめの前提）タイマーが動かないあいだは、前の日のまま', (await when('syn:due-today')).startsWith('きょう締切'), await when('syn:due-today'));
       }
     );
-    const u1 = { today: await meta('syn:due-today'), todaySt: await st('syn:due-today'), tomorrow: await meta('syn:due-tomorrow'), tomorrowSt: await st('syn:due-tomorrow') };
+    const u1 = { today: await when('syn:due-today'), todaySt: await st('syn:due-today'), tomorrow: await when('syn:due-tomorrow'), tomorrowSt: await st('syn:due-tomorrow') };
     check(
       where,
-      '政策の動き（0時を過ぎて）：きょうまでだった意見募集は「意見募集は終了」とその日、あと1日だった公募は「きょうまで」（読み込み直さない）',
-      u1.todaySt === '意見募集は終了' && u1.today.includes(`${dl(D)}で締め切られました`) && !u1.today.includes('きょうまで') && u1.tomorrowSt === '公募中' && u1.tomorrow.includes(`締切 ${dl(D1)}・きょうまで`) && (await page.evaluate(() => window.__sameLoad === true)),
+      '政策の動き（0時を過ぎて）：きょうが締切だった意見募集は「意見募集は終了」とその日、あしたが締切だった公募は「きょう」（読み込み直さない）',
+      u1.todaySt === '意見募集は終了' && u1.today.includes(`${dl(D)}で締め切られました`) && !u1.today.includes('きょう') && u1.tomorrowSt === '公募中' && u1.tomorrow.startsWith(`きょう締切${dl(D1)}公募中`) && (await page.evaluate(() => window.__sameLoad === true)),
       u1
     );
     const place1 = await page.evaluate(() => ({
       y: window.scrollY,
-      top: document.querySelector('[id="up-syn:due-tomorrow"]').getBoundingClientRect().top,
+      top: document.querySelector('[id="up-syn:due-tomorrow"] .up-body').getBoundingClientRect().top,
       focus: document.activeElement && document.activeElement.id,
       q: document.getElementById('upQ').value,
       open: document.querySelector('[id="up-syn:due-tomorrow"] .up-h').getAttribute('aria-expanded')
@@ -593,7 +618,7 @@ async function midnight(R) {
     check(
       where,
       '政策の動き：日付が変わっても、読んでいた場所・フォーカス・打った文字・開いたカードはそのまま',
-      place1.y === place0.y && Math.abs(place1.top - place0.top) <= 1 && place1.focus === 'upQ' && place1.q === '日付テスト' && place1.open === 'true',
+      place0.y > 0 && Math.abs(place1.top - place0.top) <= 1 && place1.focus === 'upQ' && place1.q === '日付テスト' && place1.open === 'true',
       { place0, place1 }
     );
     await done();
@@ -716,27 +741,26 @@ async function stages(R) {
     });
     check(where, '段階のことばの札は、公募の状態の札と同じ形', !!looks && JSON.stringify(looks.word) === JSON.stringify(looks.call), looks);
 
-    // AIの札の形：分類の札（.tag の四角い札）とちがう、点線のふちの丸い札に星の印
+    // AIの札の形：同じ行の、ほかのことば（段階・種類・分野・発表元）には無い、細いふちの丸い札。色だけでは分けない。字は15px以上で、題より小さい
     const shape = await page.evaluate(() => {
-      const host = document.querySelector('#v-updates .up-title') || document.body;
+      const row = [...document.querySelectorAll('#v-updates .up')].find(a => a.querySelector('.up-stage') && a.querySelector('.up-meta span'));
+      const host = row.querySelector('.up-title');
       const ai = document.createElement('span');
       ai.className = 'up-ai';
       ai.textContent = 'AI要約';
-      const tag = document.createElement('span');
-      tag.className = 'tag';
-      tag.textContent = '分類';
-      host.append(ai, tag);
-      const a = getComputedStyle(ai);
-      const g = getComputedStyle(tag);
-      const r = { ai: { border: a.borderTopStyle, radius: parseFloat(a.borderTopLeftRadius), star: getComputedStyle(ai, '::before').clipPath }, tag: { border: g.borderTopStyle, radius: parseFloat(g.borderTopLeftRadius) } };
+      host.append(ai);
+      const of = el => {
+        const s = getComputedStyle(el);
+        return { border: s.borderTopStyle === 'none' ? 0 : parseFloat(s.borderTopWidth), radius: parseFloat(s.borderTopLeftRadius), h: el.getBoundingClientRect().height, font: parseFloat(s.fontSize) };
+      };
+      const r = { ai: of(ai), title: of(host), others: [...row.querySelectorAll('.up-stage .sg > span, .up-type, .up-meta > *')].map(of) };
       ai.remove();
-      tag.remove();
       return r;
     });
     check(
       where,
-      'AIの札は、分類の札と形でちがう（点線のふちの丸い札と、星の印。色だけでは分けない）',
-      shape.ai.border === 'dashed' && shape.tag.border !== 'dashed' && shape.ai.radius >= 99 && shape.tag.radius < 8 && /polygon/.test(shape.ai.star),
+      'AIの札は、行のほかのことばと形でちがう（細いふちの丸い札は、AIの札だけ。色だけでは分けない）',
+      shape.ai.border > 0 && shape.ai.radius >= shape.ai.h / 2 - 1 && shape.ai.font >= 15 && shape.ai.font < shape.title.font && shape.others.length >= 3 && shape.others.every(o => o.border === 0),
       shape
     );
     await done();
