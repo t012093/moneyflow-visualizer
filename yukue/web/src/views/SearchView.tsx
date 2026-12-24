@@ -13,7 +13,7 @@ import { useMoreRows } from '../components/search/useMoreRows.ts';
 import { useSearchData } from '../components/search/useSearchData.ts';
 import { useSearchWords } from '../components/search/useSearchWords.ts';
 import { focusAdded } from '../components/viewFocus.ts';
-import { QUERY_MAX, quoteText, searchAll, type SearchResults as Results } from '../lib/search/engine.ts';
+import { officeSay, QUERY_MAX, quoteText, searchAll, type SearchResults as Results } from '../lib/search/engine.ts';
 import type { SearchKind } from '../lib/search/types.ts';
 import { announce, hiddenOf, nextRows, shortSay, tallies } from '../lib/search/view.ts';
 import { tidyText } from '../lib/text.ts';
@@ -70,8 +70,9 @@ export function SearchView() {
   const hidden = arg.noise ? 0 : hiddenOf(results);
   const note = found?.query.clipped ? CLIPPED_NOTE : '';
   const short = found ? shortSay(found, counts, arg.kind) : '';
+  const offices = found ? officeSay(found.query) : '';
   // 読み上げに引くことばは、はじめの QUOTE_MAX 文字まで（さがしたことばの全部は、欄にだけ残す）
-  const said = useSaid(found ? announce({ ...found.query, text: quoteText(found.query.text) }, counts, arg.kind, hidden) + short + note : '');
+  const said = useSaid(found ? announce({ ...found.query, text: quoteText(found.query.text) }, counts, arg.kind, hidden) + offices + short + note : '');
 
   const markAdded = useAddedRows(results);
   // 押したら、打ったことばをすぐアドレスに書く（行数を、そのことばの履歴の項目に書くため）
@@ -94,7 +95,7 @@ export function SearchView() {
 
   return (
     <section className="view" id="v-search" data-view="search">
-      <SearchBand words={words} data={data} found={found} counts={counts} hidden={hidden} note={note} short={short} onSubmit={onSubmit} onClear={clear} />
+      <SearchBand words={words} data={data} found={found} counts={counts} hidden={hidden} note={note} offices={offices} short={short} onSubmit={onSubmit} onClear={clear} />
       <p className="sr" role="status" aria-live="polite">
         {found ? said : ''}
       </p>

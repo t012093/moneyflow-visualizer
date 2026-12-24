@@ -15,10 +15,13 @@
  *   ・3文字までのカタカナのことば（「レジ」）は、長いことばの一部（「クレジット」「レジリエンス」）にも当たりやすいので、
  *     そのことばだけで書いてあるもの（前にもうしろにも、カタカナと長音が続かない）を先に出す。当たるもの自体は減らさない（standsAlone）
  *   ・カタカナだけのことばは、物の名前（「レジ」「パソコン」）のことが多いので、制度の「確かめること」（FieldSpec.kana の欄）も見る
+ *   ・府省や公的な団体の略した名前（「国交省」「JICA」。yukue/shared/offices.ts）は、データに書いてある正式な名前でもさがす。どちらかがあれば当たり。
+ *     正式な名前でもさがしたことは、画面で伝える（officeSay）
  *   ・13桁の法人番号（空白やハイフンが入っていてもよい）は、その支出先に直接当てる。6桁の事業IDも同じ
  *   ・ことばは QUERY_MAX 文字まで。それより長いことばは、はじめの QUERY_MAX 文字でさがし、切ったことを Query.clipped で伝える
  * 種類ごとの並べ方とは別に、種類（まとまり）の並べ方は orderKinds に書く。
  */
+import { SHORT_NAMES } from '../../../../shared/offices.ts';
 import { foldText, foldWidth, markTerms, queryTerms, toHiragana, type TextPart } from '../text.ts';
 import { BONUS, SEARCH_KINDS, type Corpus, type Doc, type FieldSpec, type KindResult, type SearchHit, type SearchKind, type SearchOptions, type ShortFound, type Strength } from './types.ts';
 
@@ -70,12 +73,16 @@ export interface Query {
   terms: string[];
   /** terms のうち、終わりの長音を外したもの（別のことばの途中で切れている所には当てない。hasTerm） */
   cut: ReadonlySet<string>;
+  /** terms のうち、府省や団体の略した名前と、その正式な名前。どちらの名前でも当てる（hasWord） */
+  offices: ReadonlyMap<string, Office>;
   /** terms のうち、カタカナだけで打ったもの */
   kana: ReadonlySet<string>;
   /** terms のうち、SHORT_KANA 文字までのカタカナで打ったものと、打ったままのことば（全角にそろえたもの） */
   short: ReadonlyMap<string, string>;
   /** そろえたことばを、1つの空白でつないだもの（名前とくらべる） */
   whole: string;
+  /** whole の、略した名前を正式な名前にしたもの（略した名前が無ければ、whole と同じ） */
+  named: string;
   /** 13桁の法人番号として読めるとき、その数字 */
   corp: string | null;
   /** 6桁の事業IDとして読めるとき、その数字 */
@@ -159,6 +166,25 @@ export function hasTerm(text: string, term: string, cut: boolean): boolean {
   return false;
 }
 
+/** 略した名前で打ったことば（「国交省」）と、データに書いてある名前（「国土交通省」。folded は、そろえた形） */
+export interface Office {
+  typed: string;
+  name: string;
+  folded: string;
+}
+/** 略した名前（そろえた形）から */
+const OFFICES: ReadonlyMap<string, string> = new Map(Object.entries(SHORT_NAMES).map(([short, name]) => [foldText(short), name]));
+
+/** text（そろえた文）に、さがすことば term があるか。略した名前なら、正式な名前で書いてあってもよい */
+export function hasWord(text: string, term: string, q: MarkQuery): boolean {
+  if (hasTerm(text, term, q.cut.has(term))) return true;
+  const office = q.offices?.get(term);
+  return office !== undefined && text.includes(office.folded);
+}
+
+/** 府省や団体の略した名前（「国交省」「JICA」）でさがしたとき、正式な名前でもさがしていること。無ければ '' */
+export const officeSay = (q: Pick<Query, 'offices'>): string => [...q.offices.values()].map(o => `「${o.typed}」は、「${o.name}」でもさがしています。`).join('');
+
 /** これまでの長さのカタカナのことばは、そのことばだけで書いてあるものを先に出す（standsAlone） */
 export const SHORT_KANA = 3;
 
@@ -213,9 +239,12 @@ export function parseQuery(input: string): Query {
   const terms = [...new Set(typed.map(trimLongVowel))];
   const kana = new Set<string>();
   const short = new Map<string, string>();
+  const offices = new Map<string, Office>();
   for (const w of text.normalize('NFKC').split(/\s+/)) {
-    if (!KATAKANA_WORD.test(w)) continue;
     const term = trimLongVowel(foldText(w));
+    const name = OFFICES.get(term);
+    if (name && !offices.has(term)) offices.set(term, { typed: w, name, folded: foldText(name) });
+    if (!KATAKANA_WORD.test(w)) continue;
     kana.add(term);
     if (w.length <= SHORT_KANA && !short.has(term)) short.set(term, w);
   }
@@ -226,9 +255,11 @@ export function parseQuery(input: string): Query {
     text,
     terms,
     cut,
+    offices,
     kana,
     short,
     whole: terms.join(' '),
+    named: terms.map(t => offices.get(t)?.folded ?? t).join(' '),
     corp: /^\d{13}$/.test(compact) ? compact : null,
     projectId: /^\d{6}$/.test(folded) ? folded : null,
     clipped
@@ -239,7 +270,7 @@ export function parseQuery(input: string): Query {
  * さがすことばの決まり。そろえた文 all が、ことばを全部含むか（ことばが無ければ true）。
  * 「さがす」と、事業・支出先の一覧（lib/projects.ts）が、どちらもこれで決めるので、同じことばなら同じものが見つかる
  */
-export const hasAllWords = (all: string, q: MarkQuery): boolean => q.terms.every(t => hasTerm(all, t, q.cut.has(t)));
+export const hasAllWords = (all: string, q: MarkQuery): boolean => q.terms.every(t => hasWord(all, t, q));
 
 /** ことば全体が番号（13桁の法人番号・6桁の予算事業ID）で、その番号とぴったり同じか。番号の途中には当てない */
 export const isCodeOf = (code: string | undefined, q: Query): boolean => !!code && (code === q.corp || code === q.projectId);
@@ -276,8 +307,8 @@ function nameMatch(value: string, whole: string, cutEnd: boolean): 0 | 1 | 2 {
 }
 
 /** 1件に、ことば term（q のことばの1つ）があるか。カタカナのことばなら、kana の欄も見る */
-export const docHas = (doc: Doc, term: string, q: Pick<Query, 'cut' | 'kana'>): boolean =>
-  hasTerm(doc.all, term, q.cut.has(term)) || (doc.kana !== undefined && q.kana.has(term) && hasTerm(doc.kana, term, q.cut.has(term)));
+export const docHas = (doc: Doc, term: string, q: Query): boolean =>
+  hasWord(doc.all, term, q) || (doc.kana !== undefined && q.kana.has(term) && hasTerm(doc.kana, term, q.cut.has(term)));
 
 /** 当たらなければ null */
 export function scoreDoc(doc: Doc, fields: readonly FieldSpec[], q: Query): Scored | null {
@@ -289,13 +320,12 @@ export function scoreDoc(doc: Doc, fields: readonly FieldSpec[], q: Query): Scor
   const title = doc.f[0] ?? '';
   let titled = true;
   for (const t of q.terms) {
-    const c = cut.has(t);
-    if (titled && !hasTerm(title, t, c)) titled = false;
+    if (titled && !hasWord(title, t, q)) titled = false;
     let best = 0;
     for (let k = 0; k < fields.length; k++) {
       const spec = fields[k];
       const v = doc.f[k];
-      if (spec && v && spec.w > best && hasTerm(v, t, c)) best = spec.w;
+      if (spec && v && spec.w > best && hasWord(v, t, q)) best = spec.w;
     }
     score += best;
   }
@@ -304,10 +334,11 @@ export function scoreDoc(doc: Doc, fields: readonly FieldSpec[], q: Query): Scor
   const cutEnd = cut.size > 0 && cut.has(q.terms[q.terms.length - 1] ?? '');
   for (let k = 0; k < fields.length; k++) {
     const spec = fields[k];
-    if (spec?.org && !org && doc.f[k] === q.whole) org = true;
+    const v = doc.f[k] ?? '';
+    if (spec?.org && !org && v && (v === q.whole || v === q.named)) org = true;
     if (!spec?.name || named === 2) continue;
-    const m = nameMatch(doc.f[k] ?? '', q.whole, cutEnd);
-    if (m > named) named = m;
+    const m = q.offices.size ? Math.max(nameMatch(v, q.whole, cutEnd), nameMatch(v, q.named, cutEnd)) : nameMatch(v, q.whole, cutEnd);
+    if (m > named) named = m as 0 | 1 | 2;
   }
   if (named === 2) score += BONUS.exact;
   // 府省・機関の名前でさがしたときは、その府省・機関のものをみな同じ点数にする（題の書き出しで差をつけない）
@@ -321,20 +352,24 @@ export function scoreDoc(doc: Doc, fields: readonly FieldSpec[], q: Query): Scor
 const BEFORE = 14;
 const AFTER = 36;
 
-const NO_CUT: ReadonlySet<string> = new Set();
-
 /** 印を付けることば（Query のうち、くらべるのに使うもの） */
 export interface MarkQuery {
   terms: readonly string[];
   cut: ReadonlySet<string>;
+  offices?: ReadonlyMap<string, Office>;
 }
 
 /**
  * さがしたことばに当たった所に、印を付けるための区切り（lib/text.ts の markTerms）。当たり方は hasTerm と同じ：終わりの長音を外したことばは、
- * 別のことばの途中で切れている所には付けず、長音が続いていれば、そこまで付ける（「コンピューター」とさがして、最後の「ー」だけを残さない）
+ * 別のことばの途中で切れている所には付けず、長音が続いていれば、そこまで付ける（「コンピューター」とさがして、最後の「ー」だけを残さない）。
+ * 略した名前でさがしたときは、正式な名前にも付ける
  */
 export function markQuery(text: string, q: MarkQuery): TextPart[] {
-  return markTerms(text, q.terms, (folded, at, term) => {
+  const terms = q.terms.flatMap(t => {
+    const office = q.offices?.get(t);
+    return office ? [t, office.folded] : [t];
+  });
+  return markTerms(text, terms, (folded, at, term) => {
     let end = at + term.length;
     if (!q.cut.has(term)) return end;
     if (MID_WORD.test(folded[end] ?? '')) return -1;
@@ -343,12 +378,12 @@ export function markQuery(text: string, q: MarkQuery): TextPart[] {
   });
 }
 
-/** text の中の、ことば terms の前後。1か所に入りきらないことばは、そのことばの前後をあとに続ける */
-function aroundTerms(text: string, terms: readonly string[], cut: ReadonlySet<string>): string {
+/** text の中の、ことば q.terms の前後。1か所に入りきらないことばは、そのことばの前後をあとに続ける */
+function aroundTerms(text: string, q: MarkQuery): string {
   let out = '';
-  let left = terms;
+  let left = q.terms;
   while (left.length) {
-    const parts = markQuery(text, { terms: left, cut });
+    const parts = markQuery(text, { ...q, terms: left });
     const at = parts.findIndex(p => p.hit);
     if (at < 0) break;
     const before = parts.slice(0, at).map(p => p.text).join('');
@@ -356,9 +391,10 @@ function aroundTerms(text: string, terms: readonly string[], cut: ReadonlySet<st
     const piece = (before.length > BEFORE ? '…' + before.slice(before.length - BEFORE) : before) + (after.length > AFTER ? after.slice(0, AFTER) + '…' : after);
     out += out.endsWith('…') && piece.startsWith('…') ? piece.slice(1) : piece;
     // はじめに当たったことばは、必ず入っている（入っていなくても、くり返さない）
-    const first = left.find(t => hasTerm(foldText(parts[at]?.text ?? ''), t, false));
+    const hit = foldText(parts[at]?.text ?? '');
+    const first = left.find(t => hasTerm(hit, t, false) || hasWord(hit, t, q));
     const seen = foldText(piece);
-    left = left.filter(t => t !== first && !hasTerm(seen, t, cut.has(t)));
+    left = left.filter(t => t !== first && !hasWord(seen, t, q));
   }
   return out;
 }
@@ -367,19 +403,19 @@ function aroundTerms(text: string, terms: readonly string[], cut: ReadonlySet<st
  * 題にないことばが当たったとき、どこに当たったかを短く抜き出す（「説明：…年金・医療・介護…」）。
  * 抜き出してよい欄（FieldSpec.ex）だけを見る。題にすべてのことばがあれば undefined。題に無いことばが2つ以上あれば、そのどれもが見えるまで、
  * 同じ欄のほかの所・ほかの欄からも抜き出す（「 ／ 」でつなぐ）。
- * cut は Query.cut（長音を外したことばは、別のことばの途中で切れている所には当てない）、kana は Query.kana（FieldSpec.kana の欄は、カタカナのことばだけ）
+ * FieldSpec.kana の欄は、カタカナのことば（Query.kana）だけを見る
  */
-export function excerptOf(doc: Doc, fields: readonly FieldSpec[], raw: readonly string[], terms: readonly string[], cut: ReadonlySet<string> = NO_CUT, kana: ReadonlySet<string> = NO_CUT): string | undefined {
+export function excerptOf(doc: Doc, fields: readonly FieldSpec[], raw: readonly string[], q: Pick<Query, 'terms' | 'cut' | 'offices' | 'kana'>): string | undefined {
   const title = doc.f[0] ?? '';
-  let missing = terms.filter(t => !hasTerm(title, t, cut.has(t)));
+  let missing = q.terms.filter(t => !hasWord(title, t, q));
   const out: string[] = [];
   for (let k = 1; k < fields.length && missing.length; k++) {
     const spec = fields[k];
     const v = doc.f[k];
     const text = raw[k];
     if (!spec?.ex || !v || !text) continue;
-    const here = missing.filter(t => (!spec.kana || kana.has(t)) && hasTerm(v, t, cut.has(t)));
-    const piece = here.length ? aroundTerms(text.replace(/\s+/g, ' ').trim(), here, cut) : '';
+    const here = missing.filter(t => (!spec.kana || q.kana.has(t)) && hasWord(v, t, q));
+    const piece = here.length ? aroundTerms(text.replace(/\s+/g, ' ').trim(), { ...q, terms: here }) : '';
     if (!piece) continue;
     out.push(`${spec.label ? spec.label + '：' : ''}${piece}`);
     missing = missing.filter(t => !here.includes(t));
@@ -462,7 +498,7 @@ export function searchCorpus(corpus: Corpus, q: Query, limit: number = FIRST_LIM
   const hits: SearchHit[] = top.map(c => {
     const doc = docs[c.i] as Doc;
     const hit: SearchHit = { ...corpus.hit(c.i), score: c.score, exact: c.exact };
-    const excerpt = q.terms.length ? excerptOf(doc, fields, corpus.raw(c.i), q.terms, q.cut, q.kana) : undefined;
+    const excerpt = q.terms.length ? excerptOf(doc, fields, corpus.raw(c.i), q) : undefined;
     if (excerpt) hit.excerpt = excerpt;
     return hit;
   });

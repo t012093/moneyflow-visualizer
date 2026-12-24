@@ -23,7 +23,7 @@ import type {
   UpdateItem,
   UpdateType
 } from '../../shared/types.ts';
-import { field, isHttps, norm, YMD_RE, type Field } from './text.ts';
+import { field, isHttps, norm, wordForms, YMD_RE, type Field } from './text.ts';
 
 /**
  * yukue/data の読み込み。
@@ -787,5 +787,5 @@ export function ministryName(idx: RsIdx, id: string): string {
   return idx.ministries.get(id)?.name ?? id;
 }
 
-/** 名前の比べ方（府省庁・機関の名前を、ことばの一部でも当てる） */
-export const looselyIncludes = (hay: string, needle: string): boolean => norm(hay).includes(norm(needle));
+/** 名前の比べ方（府省庁・機関の名前を、ことばの一部でも、略した名前（「国交省」）でも当てる） */
+export const looselyIncludes = (hay: string, needle: string): boolean => wordForms(norm(needle)).some(x => norm(hay).includes(x));

@@ -10,6 +10,7 @@ import { filterJGrants } from '../jgrants.ts';
 import { corpRows, filterCorps, filterProjects, ministryNames, projectRows } from '../projects.ts';
 import { namesTown } from '../place.ts';
 import { foldText } from '../text.ts';
+import { SHORT_NAMES } from '../../../../shared/offices.ts';
 import type { JGrant } from '../../types.ts';
 import { canonicalKey, jgrantIdOfUrl, programKey } from '../watch.ts';
 import { datasetsCorpus, modelCorpora, payeesCorpus, projectsCorpus } from './corpora.ts';
@@ -314,6 +315,30 @@ describe('実際のデータ：並び', () => {
     }
   });
 
+  it('府省の略した名前（「国交省」）でも、正式な名前と同じものが、同じ順で当たる。一覧（事業・支出先）も同じ', () => {
+    for (const [short, name] of Object.entries(SHORT_NAMES)) {
+      const [a, b] = [searchAll(corpora, short, { noise: true }), searchAll(corpora, name, { noise: true })];
+      for (const kind of SEARCH_KINDS) {
+        const [x, y] = [a.kinds[kind]!, b.kinds[kind]!];
+        // 略した名前のままで書いてあるもの（支出先の「ＮＨＫ…」など）の分だけ、多いことがある
+        expect(x.total, `${short}：${kind}`).toBeGreaterThanOrEqual(y.total);
+        expect(x.strength, `${short}：${kind}`).toBeGreaterThanOrEqual(y.strength);
+        if (x.total === y.total) expect(x.hits.map(h => h.id), `${short}：${kind}`).toEqual(y.hits.map(h => h.id));
+      }
+    }
+    expect(kindsOf('国交省')).toEqual(kindsOf('国土交通省'));
+    const rows = projectRows(index.projects, ministryNames(index));
+    expect(filterProjects(rows, { q: parseQuery('厚労省'), m: '', c: '' }).length).toBe(filterProjects(rows, { q: parseQuery('厚生労働省'), m: '', c: '' }).length);
+    expect(filterCorps(corpRows(payees.items), parseQuery('JICA')).map(r => r.c.n)).toEqual(['独立行政法人国際協力機構']);
+  });
+  it('略した名前の表：団体の正式な名前は、事業か支出先のデータにあるとおり。正式な名前に入っている呼び方は、そのままで当たるので入れない', () => {
+    const names = [corpora.projects, corpora.payees].flatMap(c => c!.docs.map(d => d.all)).join('\n');
+    for (const [short, name] of Object.entries(SHORT_NAMES)) {
+      // 府省の名前は、動きにだけ出てくることがある（集め直すと、無い日もある）ので、データにあるかは見ない
+      if (!/(?:省|庁|委員会)$/.test(name)) expect(names.includes(foldText(name)), `「${name}」が、データに無い`).toBe(true);
+      expect(foldText(name).includes(foldText(short)), `「${short}」は「${name}」に入っている`).toBe(false);
+    }
+  });
   it('府省の名前が支出先にもある・ないで、並びが変わらない（厚生労働省・防衛省も、事業が支出先・データより先）', () => {
     for (const name of ['厚生労働省', '防衛省', 'デジタル庁', 'こども家庭庁']) {
       const order = kindsOf(name);

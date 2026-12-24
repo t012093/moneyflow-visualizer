@@ -40,7 +40,7 @@ import {
   type ProjectsSort,
   type ProjectsTab
 } from '../lib/projects.ts';
-import { parseQuery } from '../lib/search/engine.ts';
+import { officeSay, parseQuery } from '../lib/search/engine.ts';
 import { fmtYen } from '../lib/yen.ts';
 import { useApp, useUi } from '../state/context.ts';
 import { routeHref } from '../state/route.ts';
@@ -208,10 +208,11 @@ function SheetVersion({ index }: { index: RsIndexFile | null }) {
 
 /* ---------- 事業の一覧 ---------- */
 
-/** 一覧の左の列：並べ方、合計、線の意味 */
-function ListNote({ sort, sum, max, over }: { sort: ProjectsSort; sum: MoneySum; max: number; over: boolean }) {
+/** 一覧の左の列：略した名前を正式な名前でもさがしていること、並べ方、合計、線の意味 */
+function ListNote({ offices, sort, sum, max, over }: { offices: string; sort: ProjectsSort; sum: MoneySum; max: number; over: boolean }) {
   return (
     <div className="pj-note-b">
+      {offices && <P className="k-note">{offices}</P>}
       {sum.count > 1 && <P className="k-note">{`${SORTS.find(([k]) => k === sort)?.[1] ?? ''}に並べています。`}</P>}
       {sum.general + sum.special > 0 && (
         <P className="k-note pj-sum">
@@ -294,7 +295,7 @@ function ProjectsList({ index, names, query, set }: { index: RsIndexFile; names:
       headId={LIST_HEAD_ID}
       title={hasConditions(query) ? 'あてはまる事業' : 'すべての事業'}
       n={sum.count || undefined}
-      side={sum.count > 0 && <ListNote sort={query.sort} sum={sum} max={max} over={anyOver} />}
+      side={sum.count > 0 && <ListNote offices={officeSay(q)} sort={query.sort} sum={sum} max={max} over={anyOver} />}
     >
       {sorted.length ? (
         <PagedRows paging={paging} total={sorted.length}>
@@ -341,7 +342,7 @@ function CorpsTab({ query }: { query: ProjectsQuery }) {
       title={q.terms.length ? 'あてはまる支出先' : '支出額の大きい支出先'}
       n={matched.length || undefined}
       unit="法人"
-      note={matched.length > 1 && `記載された支出額の合計の大きい順です。${max > 0 ? `線はその合計です（右はしで${fmtYen(max)}）。` : ''}`}
+      note={officeSay(q) + (matched.length > 1 ? `記載された支出額の合計の大きい順です。${max > 0 ? `線はその合計です（右はしで${fmtYen(max)}）。` : ''}` : '')}
     >
       {matched.length ? (
         <PagedRows paging={paging} total={matched.length}>

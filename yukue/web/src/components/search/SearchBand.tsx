@@ -25,13 +25,15 @@ interface Props {
   hidden: number;
   /** 長すぎることばを切ったこと */
   note: string;
+  /** 略した名前（「国交省」）を、正式な名前でもさがしていること（lib/search/engine.ts の officeSay） */
+  offices: string;
   /** 短いことばが、長いことばの一部に当たっただけのとき（lib/search/view.ts の shortSay） */
   short: string;
   onSubmit: (e: FormEvent<HTMLFormElement>) => void;
   onClear: () => void;
 }
 
-export function SearchBand({ words, data, found, counts, hidden, note, short, onSubmit, onClear }: Props) {
+export function SearchBand({ words, data, found, counts, hidden, note, offices, short, onSubmit, onClear }: Props) {
   const say = found && bandSay(found.query.text, counts, words.arg.kind, hidden);
   return (
     <Band
@@ -64,6 +66,7 @@ export function SearchBand({ words, data, found, counts, hidden, note, short, on
                 {t}
               </P>
             ))}
+            {offices && <P className="k-sup sx-office">{offices}</P>}
             {short && (
               <P className="k-sup sx-short">{short}</P>
             )}

@@ -1,6 +1,7 @@
 /**
  * 日本語の文字合わせと、金額・日付の書き方。どれも純粋な関数。
  */
+import { SHORT_NAMES } from '../../shared/offices.ts';
 
 /**
  * 比べるための形にそろえる：全角・半角（NFKC）、大文字・小文字、カタカナ・ひらがな。
@@ -18,6 +19,15 @@ export function terms(query: string | undefined | null): string[] {
   if (!query) return [];
   return [...new Set(norm(query).split(/[\s,、，]+/).filter(Boolean))];
 }
+
+/** 府省や団体の略した名前（「国交省」「JICA」）→ 正式な名前。どちらも norm() した形（表は画面と共通：yukue/shared/offices.ts） */
+const OFFICES: ReadonlyMap<string, string> = new Map(Object.entries(SHORT_NAMES).map(([short, name]) => [norm(short), norm(name)]));
+
+/** ことば（norm したもの）の、ほかの書き方：略した名前なら、正式な名前でも合うとみなす */
+export const wordForms = (t: string): string[] => {
+  const name = OFFICES.get(t);
+  return name ? [t, name] : [t];
+};
 
 /**
  * 合うものがなかったときに、ゆるめて探し直すことば。
@@ -53,9 +63,10 @@ export function score(fields: readonly Field[], ts: readonly string[]): number {
   let total = 0;
   for (const t of ts) {
     let best = 0;
+    const forms = wordForms(t);
     for (const f of fields) {
-      if (!f.text.includes(t)) continue;
-      const w = f.text.startsWith(t) ? f.w * 1.2 : f.w;
+      if (!forms.some(x => f.text.includes(x))) continue;
+      const w = forms.some(x => f.text.startsWith(x)) ? f.w * 1.2 : f.w;
       if (w > best) best = w;
     }
     if (best === 0) return 0;

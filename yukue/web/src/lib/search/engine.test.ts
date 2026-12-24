@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { budget, update } from '../../test/fixtures.ts';
 import { catalog, grants, matters, programs, rsIndex, rsPayees } from '../../test/searchFixtures.ts';
 import { budgetCorpus, datasetsCorpus, mattersCorpus, payeesCorpus, programsCorpus, projectsCorpus, updatesCorpus } from './corpora.ts';
-import { anyMatch, excerptOf, hasAllWords, hasTerm, makeDoc, markQuery, orderKinds, parseQuery, scoreDoc, searchAll, searchCorpus, trimLongVowel, type Corpora } from './engine.ts';
+import { anyMatch, excerptOf, hasAllWords, hasTerm, makeDoc, markQuery, officeSay, orderKinds, parseQuery, scoreDoc, searchAll, searchCorpus, trimLongVowel, type Corpora } from './engine.ts';
 import { BONUS, W, type Corpus, type FieldSpec, type SearchKind } from './types.ts';
 import { rowsMaxYen } from './view.ts';
 import type { RsIndexFile } from '../../types.ts';
@@ -379,7 +379,7 @@ describe('当たった所の抜き出し', () => {
   });
 
   it('抜き出してよくない欄（府省など、説明の行に出るもの）だけに当たったときは、抜き出さない', () => {
-    expect(excerptOf(c.docs[0]!, c.fields, c.raw(0), parseQuery('財務省').terms)).toBeUndefined();
+    expect(excerptOf(c.docs[0]!, c.fields, c.raw(0), parseQuery('財務省'))).toBeUndefined();
   });
 
   it('題に無いことばが2つ以上あれば、そのどれもが見えるまで、同じ欄の離れた所・ほかの欄からも抜き出す', () => {
@@ -391,7 +391,7 @@ describe('当たった所の抜き出し', () => {
     const at = (title: string, names: string, desc: string, words: string): string | undefined => {
       const raw = [title, names, desc];
       const q = parseQuery(words);
-      return excerptOf(makeDoc(raw, 0), fields, raw, q.terms, q.cut);
+      return excerptOf(makeDoc(raw, 0), fields, raw, q);
     };
     // 題にある「年金」ではなく、題に無い「介護」の前後を出す
     expect(at('年金の話', '', `年金の${'あ'.repeat(50)}介護のこと`, '年金 介護')).toBe(`説明：…${'あ'.repeat(14)}介護のこと`);
@@ -590,6 +590,49 @@ describe('markQuery（当たった所の印）', () => {
   it('全角・半角、いくつかのことば', () => {
     expect(marks('ＤＸの推進とdx人材のﾃﾞｼﾞﾀﾙ教育', 'dx デジタル')).toEqual(['ＤＸ', 'dx', 'ﾃﾞｼﾞﾀﾙ']);
     expect(marks('医療', '')).toEqual([]);
+  });
+});
+
+describe('府省や団体の略した名前（yukue/shared/offices.ts）', () => {
+  const fields: readonly FieldSpec[] = [
+    { key: 't', w: 30, name: true },
+    { key: 'o', w: 5, org: true, ex: true, label: '府省' },
+    { key: 's', w: 3, ex: true, label: '説明' }
+  ];
+  const of = (rows: readonly (readonly [string, string?, string?])[]): Corpus => ({
+    kind: 'projects',
+    fields,
+    docs: rows.map(r => makeDoc([r[0], r[1], r[2]], 0)),
+    raw: i => [rows[i]?.[0] ?? '', rows[i]?.[1] ?? '', rows[i]?.[2] ?? ''],
+    hit: i => ({ kind: 'projects', id: String(i), title: rows[i]?.[0] ?? '', context: '', href: '#', external: false })
+  });
+  const c = of([
+    ['道路の補修', '国土交通省'],
+    ['国土交通省の庁舎', '財務省'],
+    ['国交省の写し', '環境省'],
+    ['港の整備', '国土交通省　海上保安庁'],
+    ['農道の補修', '農林水産省', '国土交通省と連携する'],
+    ['空き家の調査', '総務省']
+  ]);
+  const titles = (q: string): string[] => searchCorpus(c, parseQuery(q), 20).hits.map(h => h.title);
+
+  it('正式な名前で書いてあるものにも、略した名前のままで書いてあるものにも当たる。点数の付け方も、正式な名前でさがしたときと同じ', () => {
+    expect(titles('国交省').sort()).toEqual([...titles('国土交通省'), '国交省の写し'].sort());
+    // 府省の欄がぴったり同じものが先（名前で始まる題より）
+    expect(titles('国交省').slice(0, 2)).toEqual(['道路の補修', '国土交通省の庁舎']);
+    expect(searchCorpus(c, parseQuery('国交省'), 20).strength).toBe(2);
+    expect(titles('国交省　補修')).toEqual(['道路の補修', '農道の補修']);
+    expect(titles('農水省 補修')).toEqual(['農道の補修']);
+  });
+  it('印と抜き出しは、正式な名前にも付く', () => {
+    const q = parseQuery('国交省');
+    expect(markQuery('国土交通省と国交省', q).filter(p => p.hit).map(p => p.text)).toEqual(['国土交通省', '国交省']);
+    expect(searchCorpus(c, parseQuery('国交省 農道'), 20).hits[0]?.excerpt).toBe('説明：国土交通省と連携する');
+  });
+  it('全角・小文字で打っても同じ。正式な名前で打ったとき・略した名前がことばの一部のときは、そのまま', () => {
+    expect(officeSay(parseQuery('ｊｉｃａ 拠出'))).toBe('「jica」は、「国際協力機構」でもさがしています。');
+    expect(officeSay(parseQuery('国交省 農水省'))).toBe('「国交省」は、「国土交通省」でもさがしています。「農水省」は、「農林水産省」でもさがしています。');
+    for (const q of ['国土交通省', '国交省の予算', '道路', '']) expect(officeSay(parseQuery(q)), q).toBe('');
   });
 });
 
