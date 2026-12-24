@@ -15,6 +15,7 @@
  */
 import { useEffect, useRef, type ReactNode } from 'react';
 import type { AddressTarget, Way } from '../state/target.ts';
+import { Ja, P } from './Kit.tsx';
 import { say } from './viewFocus.ts';
 
 export type { Way } from '../state/target.ts';
@@ -59,7 +60,7 @@ export function NotHere({
     return (
       <div className={join('state nh', className)} data-nh="page">
         <H>{title}</H>
-        {text && <p>{text}</p>}
+        {text && <P>{text}</P>}
         <div className="state-act">
           {ways.map(w => (
             <a key={w.href} className="btn btn-ghost" href={w.href}>
@@ -74,7 +75,11 @@ export function NotHere({
     <div className={join('nh nh-line', className)} data-nh="line">
       <p>
         <b>{title}</b>
-        {text && <span>{text}</span>}
+        {text && (
+          <span>
+            <Ja text={text} />
+          </span>
+        )}
       </p>
       {ways.length > 0 && (
         <p className="nh-ways">
@@ -161,7 +166,7 @@ export function NoResults({
   useSayNoResults(text, noResultsKey(conds, typed));
   return (
     <div className={join('nr', className)}>
-      <p className="nr-text">{text}</p>
+      <P className="nr-text">{text}</P>
       {children}
       {conds.some(Boolean) && (
         <button className="btn btn-ghost nr-clear" type="button" onClick={onClear}>

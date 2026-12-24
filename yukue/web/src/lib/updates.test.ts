@@ -7,6 +7,7 @@ import { callProgram, grantProgram } from './callProgram.ts';
 import { areaLabel, areaParts, filterJGrants, isListedGrant, jgrantAreas, jgrantPhase, jgrantProcedureCount, jgrantStatus } from './jgrants.ts';
 import {
   AI_MARK_TEXT,
+  aiTitle,
   aiWritten,
   CABINET_PROMULGATION,
   callCut,
@@ -34,6 +35,7 @@ import {
   resolveBriefing,
   safeLinks,
   sameRound,
+  routineLeft,
   sortUpdates,
   stageName,
   STOPPED,
@@ -91,6 +93,24 @@ describe('政策の動き：並べ方と絞り込み', () => {
   it('人事・入札・会見など（noise）は、「すべての発表を表示」のときだけ出す', () => {
     expect(ids(filterUpdates(sortUpdates(items), ALL))).toEqual(['f', 'c', 'e', 'b', 'a']);
     expect(ids(filterUpdates(sortUpdates(items), { ...ALL, showAll: true }))).toEqual(['f', 'c', 'e', 'b', 'd', 'a']);
+  });
+
+  it('出していない人事などの件数は、ほかの条件に合うものだけ。すべての発表を表示していれば0', () => {
+    expect(routineLeft(items, ALL)).toBe(1);
+    expect(routineLeft(items, { ...ALL, type: 'news', query: '財務' })).toBe(1);
+    expect(routineLeft(items, { ...ALL, type: 'law' })).toBe(0);
+    expect(routineLeft(items, { ...ALL, showAll: true })).toBe(0);
+    expect(routineLeft([], ALL)).toBe(0);
+    // 一覧の件数と足すと、すべての発表を表示したときの件数
+    for (const f of [ALL, { ...ALL, theme: 'other' as const }, { ...ALL, query: '財務' }]) expect(filterUpdates(items, f).length + routineLeft(items, f)).toBe(filterUpdates(items, { ...f, showAll: true }).length);
+  });
+
+  it('AIが整えた動きでも、題が発表元の題と同じなら、題はAIが書いたものではない', () => {
+    const u = { title: '補正予算の概要', originalTitle: '補正予算の概要' };
+    expect(aiTitle({ ...u, enriched: 'ai' })).toBe(false);
+    expect(aiTitle({ ...u, title: '補正予算のあらまし', enriched: 'ai' })).toBe(true);
+    expect(aiTitle({ title: u.title, enriched: 'ai' })).toBe(true);
+    expect(aiTitle({ ...u, title: '補正予算のあらまし', enriched: 'rules' })).toBe(false);
   });
 
   it('種類と分野で絞る', () => {

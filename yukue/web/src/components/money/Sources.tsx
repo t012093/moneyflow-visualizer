@@ -61,7 +61,7 @@ export function SourceList({ refs }: { refs: readonly SourceRef[] }) {
         <li key={r.source.id}>
           <SrcLink link={r.source} />
           {r.wheres.map(w => (
-            <p key={w}>{w}</p>
+            <P key={w}>{w}</P>
           ))}
         </li>
       ))}

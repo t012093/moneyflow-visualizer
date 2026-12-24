@@ -1,5 +1,5 @@
 /**
- * 制度をさがす：合う制度とすべての制度の並べ方、段階ごとの数、「答えると分かること」、カードに出す条件の並べ方、締切。
+ * 制度をさがす：合う制度とすべての制度の並べ方、段階ごとの数、「答えると分かること」、開いた行に出す条件の並べ方、締切。
  * どれも純粋な関数（「きょう」は引数で受け取る）。判定そのものは match.ts（制度のデータの rules）が行う。
  */
 import { LV, type AudId, type GROUPS, type MatchLevel } from '../content.ts';
@@ -318,7 +318,7 @@ export function askFields(list: readonly ProgramMatch[], kind: KindId | ''): Ask
     .sort((a, b) => b.programs.length - a.programs.length || order.indexOf(a.field) - order.indexOf(b.field));
 }
 
-/* ---------- カードの条件 ---------- */
+/* ---------- 開いた行の条件 ---------- */
 
 export interface CardCheck {
   state: RuleCheck['state'];
@@ -330,7 +330,7 @@ export interface CardCheck {
 }
 
 /**
- * カードに出す条件の並び。段階を決めた条件（合わない・設定では分からない）を先に、
+ * 開いた行に出す条件の並び。段階を決めた条件（合わない・設定では分からない）を先に、
  * そのあとにほかの合わない条件、設定で答える項目、合った条件。同じ組のなかはデータの順。
  * 条件の無い制度（立場だけで決まったもの）は、判定の理由（why）を出す。「必要なときに使える」の説明（whenNote）は別に出すので入れない。
  */

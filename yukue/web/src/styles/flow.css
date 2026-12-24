@@ -71,7 +71,7 @@
 .mn-tbl .is-sum :is(th,td){border-bottom-color:var(--ink)}
 .mn-grp th{padding-top:30px!important;border-bottom-color:var(--ink)!important;color:var(--quiet);font-size:16px!important}
 .mn-refs{margin-left:6px;white-space:nowrap}
-.mn-refs a{position:relative;padding:4px 5px;color:var(--quiet);font:400 15px/1.2 var(--font-num);text-align:center;text-decoration-thickness:1px}
+.mn-refs a{position:relative;display:inline-block;min-width:24px;padding:4px 5px;color:var(--quiet);font:400 15px/1.2 var(--font-num);text-align:center;text-decoration-thickness:1px}
 .mn-notes{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px 40px;margin-top:26px;font-size:16px;line-height:1.65}
 .mn-notes>li{display:grid;grid-template-columns:26px minmax(0,1fr)}
 .mn-notes .n{font-size:20px;line-height:32px}
