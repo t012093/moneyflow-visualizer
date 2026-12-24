@@ -54,7 +54,7 @@ describe('結果の形（種類ごと）', () => {
       '再構築'
     );
     expectUniform(hit);
-    expect(hit).toMatchObject({ kind: 'updates', context: '内閣', stage: { n: 3, reached: 1, at: 1, word: '衆議院で審議中' }, badge: { text: '法律', icon: 'law' }, date: '2026-11-25', dateRole: 'event', href: '#updates/gian%3A1', external: false });
+    expect(hit).toMatchObject({ kind: 'updates', context: '内閣', stage: { n: 3, reached: 1, at: 1, word: '衆議院で審議中' }, badge: { text: '法律' }, date: '2026-11-25', dateRole: 'event', href: '#updates/gian%3A1', external: false });
     expect(hit.yen).toBeUndefined();
     expect(hit.call).toBeUndefined();
     expect(hit.ai).toBeUndefined();
@@ -75,7 +75,7 @@ describe('結果の形（種類ごと）', () => {
       '事業再構築'
     );
     expectUniform(hit);
-    expect(hit).toMatchObject({ context: 'Jグランツ掲載', call: { stage, deadline: '2026-12-15' }, badge: { text: '補助金', icon: 'gift' } });
+    expect(hit).toMatchObject({ context: 'Jグランツ掲載', call: { stage, deadline: '2026-12-15' }, badge: { text: '補助金' } });
     // 段階の印のことばは、状態を言わない呼び名（きょうの状態は、状態の札 CallChip が日付で言う）
     expect(hit.stage).toEqual({ n: 4, reached: 1, at: 1, word: '公募' });
     // 締切のないものは、締切を持たない（状態は言わない）
@@ -121,7 +121,7 @@ describe('結果の形（種類ごと）', () => {
       kind: 'matters',
       id: 'm:budget-2027',
       context: '122.3兆円',
-      badge: { text: '予算', icon: 'yen' },
+      badge: { text: '予算' },
       stage: { n: 4, reached: 0, at: 0, word: '概算要求' },
       date: '2026-08-29',
       href: '#watch/m%3Abudget-2027',

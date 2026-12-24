@@ -137,7 +137,7 @@ export function updatesCorpus(
         id: u.id,
         title: u.title,
         context: join([u.ministry]),
-        badge: { text: t.n, icon: t.i },
+        badge: { text: t.n },
         href: routeHref('updates', textArg(u.id)),
         external: false,
         ...(stage ? { stage } : {}),
@@ -227,7 +227,7 @@ export function mattersCorpus(
         id: m.id,
         title: m.title,
         context: join([m.amount]),
-        badge: { text: t.n, icon: t.i },
+        badge: { text: t.n },
         ...matterHref(m),
         ...(u?.stage ? { call: { stage: u.stage, ...(u.deadline ? { deadline: u.deadline } : {}), ...(prog ? { prog } : {}) } } : {}),
         ...(matterAi(m, upById) ? { ai: true } : {})

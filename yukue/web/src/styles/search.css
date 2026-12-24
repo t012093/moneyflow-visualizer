@@ -8,12 +8,14 @@
 .sx-band .k-band-b{padding-top:12px}
 /* 答えがかぎかっこで始まるとき：かっこの左のあきの分だけ、左にそろえる */
 .sx-band.is-quoted .k-ans{text-indent:-.36em}
-/* 種類：答えの下に横に並べる（1023px までは、横に流れる1列：kit.css） */
+/* ひとまとまりで次の行へ送る所（入りきらないときだけ、中で折る） */
+.sx-unit{display:inline-block}
+/* 種類：答えの下に横に並べる（719px までは、横に流れる1列：kit.css） */
 .sx-kinds{margin-top:14px}
-@container main (min-width:1024px){
+@container main (min-width:720px){
   /* 答えの列だけでは8つが入らないので、右の操作の列の下まで使う */
   .sx-kinds{width:calc(100% + 24px + var(--b))}
-  .sx-kinds .k-local{display:flex;flex-wrap:wrap;gap:2px 20px;margin-top:0}
+  .sx-kinds .k-local{display:flex;flex-wrap:wrap;gap:2px 20px;margin:0;padding:0;overflow:visible}
   .sx-kinds .k-local button{padding:5px 0}
 }
 /* 読み上げだけの単位が、横に流れる列の外へはみ出さないように、位置の基準を列に置く */

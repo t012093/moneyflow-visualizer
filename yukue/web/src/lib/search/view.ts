@@ -133,9 +133,6 @@ export function waitBlocks(plan: readonly GroupPlan[]): WaitBlock[] {
 
 const n = (x: number): string => x.toLocaleString('ja-JP');
 
-/** 種類の名前を「、」でつなぐ */
-export const kindList = (kinds: readonly SearchKind[]): string => kinds.map(k => KIND_NAMES[k]).join('、');
-
 /** 定例の発表の呼び名 */
 export const NOISE_NAME = '定例の発表（人事・入札・会見など）';
 
