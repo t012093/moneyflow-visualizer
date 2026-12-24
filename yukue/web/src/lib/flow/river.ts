@@ -120,18 +120,30 @@ function settle(runs: readonly Run[], keep: readonly { x0: number; x1: number; y
     cache.set(key, s);
     return s;
   };
+  // 同じ形・同じ組み合わせの点は、何度も回るあいだに変わらない。1度だけ計算する
+  const own = new Map<Shape, number>(), both = new Map<Shape, Map<Shape, number>>();
   const alone = (i: number, k: Pt): number => {
     const s = get(i, k), run = runs[i];
     if (!s || !run) return 0;
+    const known = own.get(s);
+    if (known !== undefined) return known;
     let v = -Math.max(0, Math.min(run.hw, 90) + 30 - s.r) * 1.6 - Math.abs(k[0] - 0.5) * 9 - Math.abs(k[1] - 0.5) * 9;
     for (const b of keep) for (const p of s.R) if (p[0] > b.x0 && p[0] < b.x1 && p[1] < b.y1) v -= 40 + (b.y1 - p[1]);
+    own.set(s, v);
     return v;
   };
-  const pair = (A: Shape | null, B: Shape | null): number => {
-    if (!A || !B) return 0;
+  const beside = (A: Shape, B: Shape): number => {
     if (crosses(A.R, B.L)) return -600;
     const g = near(A.R, B.L) - 2.1;
     return g < 10 ? g * 24 - 260 : Math.min(g, 26) * 2.2;
+  };
+  const pair = (A: Shape | null, B: Shape | null): number => {
+    if (!A || !B) return 0;
+    let known = both.get(A);
+    if (!known) both.set(A, (known = new Map()));
+    let v = known.get(B);
+    if (v === undefined) known.set(B, (v = beside(A, B)));
+    return v;
   };
   const K: Pt[] = runs.map(() => [0.48, 0.48]);
   const grid: number[] = [];
