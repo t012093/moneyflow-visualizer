@@ -1,0 +1,288 @@
+/**
+ * ホームのはじまり：国の予算の川（出どころ → 使いみち）と、えらんだ使いみちの内訳・3つの数・10年。
+ * 図は読み上げに出ないので、同じ数を、一覧とボタンで読める（components/flow/River.tsx）
+ */
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useRunRecords } from '../../data/runs.ts';
+import { DATA_CREDITS } from '../../lib/about.ts';
+import { collectedText, dateTimeText } from '../../lib/dates.ts';
+import { fileStatus } from '../../data/load.ts';
+import { changeOf, changeText, citedSources, popSource } from '../../lib/flowDetail.ts';
+import type { FlowItem } from '../../lib/flow/lines.ts';
+import { unitText } from '../../lib/flow/lines.ts';
+import { POOL_ID } from '../../lib/flowModel.ts';
+import { amountText } from '../../lib/format.ts';
+import { projectsFigure } from '../../lib/home.ts';
+import { moneyModel, splitHeading, useDetail, type UseDetail } from '../../lib/homeMoney.ts';
+import { useApp, useUi } from '../../state/context.ts';
+import { routeHref, textArg } from '../../state/route.ts';
+import { SrcLink } from '../Bits.tsx';
+import { LOAD_FAILED, LoadFailed } from '../FileNote.tsx';
+import { River } from '../flow/River.tsx';
+import { Split } from '../flow/Split.tsx';
+import { Years, yearsUnit } from '../flow/Years.tsx';
+import { KeepDates } from '../KeepDates.tsx';
+import { Num, P } from '../Kit.tsx';
+import { AskForm } from './AskForm.tsx';
+import { setHome, useHome } from './homeState.ts';
+
+export function Money() {
+  const { model } = useApp();
+  const { budget, fy } = model;
+  const m = useMemo(() => moneyModel(budget), [budget]);
+  const picked = useHome().use;
+  const chosen = picked && m.uses.some(u => u.id === picked) ? picked : m.largest;
+  const detail = useMemo(() => useDetail(budget, chosen), [budget, chosen]);
+  const changes = useMemo(
+    () =>
+      new Map(
+        budget.use.map(u => {
+          const c = changeOf(budget, { id: u.id, kind: 'use' });
+          return [u.id, c && changeText(c).amount];
+        })
+      ),
+    [budget]
+  );
+  const pool = changeOf(budget, { id: POOL_ID, kind: 'pool' });
+  const poolText = pool && changeText(pool);
+  const total = citedSources(fy.srcChip, budget.sources ?? [])[0] ?? null;
+  const [say, asideH] = useAsideHeight();
+  const note = (i: FlowItem): ReactNode => {
+    const c = changes.get(i.id);
+    return c ? (
+      <>
+        <span className="hm-from">前年度から</span>
+        {c}
+      </>
+    ) : null;
+  };
+  const caption = (
+    <>
+      <p className="hm-fy">
+        <span className="nb">{`${fy.label}（${fy.west}）`}</span>
+        <wbr />
+        {fy.kind}
+      </p>
+      <p>単位は兆円</p>
+      {total && (
+        <p>
+          <SrcLink link={{ name: `出典：${ministry(fy.srcChip)}`, url: total.url }} />
+        </p>
+      )}
+      {pool?.source && pool.source.id !== total?.id && (
+        <p>
+          <SrcLink link={{ name: '前年度との比較', url: pool.source.url }} />
+        </p>
+      )}
+    </>
+  );
+  const flow = { sources: m.sources, uses: m.uses, total: m.total, asideH, amount: m.amount };
+  return (
+    <>
+      <River
+        {...flow}
+        chosen={chosen}
+        onPick={use => setHome({ use })}
+        idOf={id => `hu-${id}`}
+        note={note}
+        totalNote={poolText && `前年度から${poolText.amount}${poolText.rate ? `（${poolText.rate}）` : ''}`}
+        caption={caption}
+        parts={detail?.parts}
+        partsEnd={detail && <DetailLink d={detail} />}
+      >
+        <div className="hm-say" ref={say}>
+          <h1>
+            国のお金の、
+            <br />
+            ゆくえ。
+          </h1>
+          <P className="hm-lead">
+            {`国の予算は${amountText({ v: fy.total, exact: fy.exact })}。`}
+            {`${m.from}で集めて、${m.uses.length}つの使いみちに分けます。`}
+            {`線1本が、およそ1兆円です。`}
+          </P>
+          <div className="hm-cap">
+            {poolText && <p>{`前年度から${poolText.amount}`}</p>}
+            {caption}
+          </div>
+          <AskForm />
+          <Collected />
+        </div>
+      </River>
+      {detail && (
+        <Split {...flow} chosen={detail.id} parts={detail.parts} desc={i => detail.desc.get(i.id)} head={<SplitHead d={detail} />}>
+          <Facts d={detail} />
+        </Split>
+      )}
+      <Ten d={detail} />
+    </>
+  );
+}
+
+/** 「財務省「令和8年度予算」」から、出したところの名前だけ */
+const ministry = (chip: string): string => /^[^「」（(]+/.exec(chip)?.[0].trim() ?? chip;
+
+/** 見出しと文の高さを測って、図がその下を通るようにする（欄の下の1行は、つながり方で行数が変わる） */
+function useAsideHeight(): [(el: HTMLDivElement | null) => void, number] {
+  const [h, setH] = useState(440);
+  const ro = useRef<ResizeObserver | null>(null);
+  useEffect(() => () => ro.current?.disconnect(), []);
+  const [ref] = useState(() => (el: HTMLDivElement | null): void => {
+    ro.current?.disconnect();
+    if (!el || typeof ResizeObserver === 'undefined') return;
+    const read = (): void => setH(old => (Math.abs(old - el.offsetHeight) > 1 && el.offsetHeight ? el.offsetHeight : old));
+    ro.current = new ResizeObserver(read);
+    ro.current.observe(el);
+    read();
+  });
+  return [ref, h];
+}
+
+/** いつ集めた内容か（最初の画面で分かるように）。動きと補助金の日時がちがえば、動きだけを言う（補助金は、その節で言う） */
+function Collected() {
+  const { model } = useApp();
+  const { today } = useUi();
+  const { updates, jgrants } = model.data;
+  const at = collectedText(updates.generatedAt, today);
+  if (!at) return null;
+  const grants = fileStatus(model.data, 'jgrants').state === 'missing' ? null : dateTimeText(jgrants.generatedAt, today);
+  const both = grants === dateTimeText(updates.generatedAt, today);
+  return (
+    <p className="hm-got">
+      <KeepDates text={`政策の動き${both ? 'と補助金' : ''}は、${at}に集めました。`} />
+    </p>
+  );
+}
+
+/* ---------- えらんだ使いみち ---------- */
+
+const DetailLink = ({ d }: { d: UseDetail }) => (
+  <a className="lnk" href={routeHref('flow', textArg(d.id))}>
+    {`${d.name}をくわしく見る`}
+  </a>
+);
+
+function SplitHead({ d }: { d: UseDetail }) {
+  const small = d.parts.some(p => p.oku < 1e4);
+  return (
+    <>
+      <h2>{splitHeading(d)}</h2>
+      <p>{`線1本が、およそ1兆円。${small ? '1兆円に満たないものは点線1本です。' : ''}`}</p>
+    </>
+  );
+}
+
+function Facts({ d }: { d: UseDetail }) {
+  const { model } = useApp();
+  const pop = popSource(model.budget);
+  return (
+    <dl className="hm-facts">
+      <div>
+        <dt>{`${d.name}は、国の予算1万円のうち`}</dt>
+        <dd>
+          <Money1 text={d.man} />
+          <small className="hm-q">{`（全体の${d.share}）`}</small>
+        </dd>
+      </div>
+      {d.perCapita && (
+        <div>
+          <dt>国民1人あたりにすると</dt>
+          <dd>
+            <Money1 text={d.perCapita} />
+            {pop && <SrcLink link={{ name: '人口の出典', url: pop.url }} />}
+          </dd>
+        </div>
+      )}
+      {d.change && (
+        <div>
+          <dt>前年度から</dt>
+          <dd>
+            <Money1 text={d.change.amount} />
+            {d.change.rate && <small className="hm-q">{`（${d.change.rate}）`}</small>}
+          </dd>
+        </div>
+      )}
+    </dl>
+  );
+}
+
+/** 「約31.9万円」の数だけを大きく */
+const Money1 = ({ text }: { text: string }) => (
+  <span className="nb">
+    {text.split(/([+−-]?\d[\d,.]*)/).map((t, i) =>
+      i % 2 ? (
+        <span key={i} className="n">
+          {t}
+        </span>
+      ) : (
+        t && <small key={i}>{t}</small>
+      )
+    )}
+  </span>
+);
+
+/* ---------- 10年と、事業・支出先 ---------- */
+
+function Ten({ d }: { d: UseDetail | null }) {
+  return (
+    <section className="hm-ten" aria-label={d ? `${d.name}の移り変わりと、事業ごとのお金` : undefined}>
+      {d?.years && (
+        <div className="hm-ten-y">
+          <div className="hm-ten-h">
+            <h2>{`${d.name}の${d.years.names.length}年`}</h2>
+            <p>{`線1本が、およそ${unitText(yearsUnit(d.years.values))}。各年度の当初予算です。単位は兆円。`}</p>
+            <DetailLink d={d} />
+          </div>
+          <Years years={d.years.names} values={d.years.values} name={d.name} />
+        </div>
+      )}
+      <Projects />
+      <p className="hm-more">
+        <a className="lnk" href={routeHref('flow')}>
+          お金の流れをくわしく見る
+        </a>
+      </p>
+    </section>
+  );
+}
+
+const RS = DATA_CREDITS[0];
+
+/** 事業と支出先の数。収集の記録にある数だけを読む（大きな事業のファイルは、画面を開いたときに） */
+function Projects() {
+  const { store, model } = useApp();
+  const { state, report, retry } = useRunRecords(model.data, () => store.retryFile('run')).datasets;
+  const fig = projectsFigure(state, report?.sources ?? null);
+  return (
+    <div className="hm-pj" aria-busy={fig.kind === 'loading'}>
+      <h2 id="homeProjectsH">事業と支出先</h2>
+      {fig.kind === 'failed' ? (
+        retry ? (
+          <LoadFailed what="事業の数" size="line" onRetry={retry} />
+        ) : (
+          <p role="status">{`${LOAD_FAILED.head('事業の数')}。`}</p>
+        )
+      ) : fig.kind === 'none' ? (
+        <p role="status">{fig.text}</p>
+      ) : fig.kind === 'loading' ? (
+        <p>事業の数を読み込んでいます…</p>
+      ) : (
+        <p>
+          <Num n={fig.projects} after="の事業" />
+          {fig.payees != null && (
+            <>
+              と、
+              <Num n={fig.payees} after="の支出先（法人）" />
+            </>
+          )}
+        </p>
+      )}
+      <p className="hm-pj-a">
+        <a className="lnk" href={routeHref('projects')}>
+          事業と支出先を見る
+        </a>
+        {RS && <SrcLink link={{ name: '出典：行政事業レビュー', url: RS.url }} />}
+      </p>
+    </div>
+  );
+}

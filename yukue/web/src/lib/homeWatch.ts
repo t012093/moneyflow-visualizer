@@ -1,0 +1,28 @@
+/** ホームの「ウォッチ」の池に並べるもの：前回見たときからの変化、近い締切、日の決まっていない節目 */
+import type { ChangeKind, DeadlineTile, WatchSummary } from './watch.ts';
+
+export const POND_CHANGES = 3;
+export const POND_DEADLINES = 5;
+export const POND_NEXT = 2;
+
+export interface HomeWatch {
+  /** 見出しに出す数が、何の数か。変化の数は、上のメニューの数と同じ */
+  count: { kind: 'changes' | 'deadlines'; n: number } | null;
+  changes: WatchSummary['changes'];
+  deadlines: DeadlineTile[];
+  next: WatchSummary['upcoming'];
+  /** ここに出さなかった、ウォッチの中身の数 */
+  more: number;
+}
+
+/** 締切の節目は、締切の行に出すので、節目からは外す */
+const isDeadline = (kind: ChangeKind): boolean => kind === 'deadline';
+
+export function homeWatch(sum: Pick<WatchSummary, 'changes' | 'upcoming' | 'deadlines'>): HomeWatch {
+  const live = sum.deadlines.filter(d => d.left >= 0);
+  const next = sum.upcoming.filter(u => !isDeadline(u.kind) && !u.date);
+  const out = { changes: sum.changes.slice(0, POND_CHANGES), deadlines: live.slice(0, POND_DEADLINES), next: next.slice(0, POND_NEXT) };
+  const more = sum.changes.length - out.changes.length + (live.length - out.deadlines.length) + (next.length - out.next.length);
+  const count = sum.changes.length ? ({ kind: 'changes', n: sum.changes.length } as const) : live.length ? ({ kind: 'deadlines', n: live.length } as const) : null;
+  return { count, ...out, more };
+}

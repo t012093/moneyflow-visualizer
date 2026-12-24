@@ -23,6 +23,8 @@ export interface RiverProps {
   chosen?: string | null;
   /** 使いみちを押したとき（ボタンになる） */
   onPick?: (id: string) => void;
+  /** 使いみちのボタンの id（ページを離れてもどったときに、押した所へフォーカスを返すため） */
+  idOf?: (id: string) => string;
   /** 使いみちの行き先（リンクになる。onPick があるときは使わない） */
   hrefOf?: (id: string) => string;
   /** 金額の書き方。無ければ「39.1」「兆円」「3,778」「億円」 */
@@ -64,7 +66,7 @@ export function River(props: RiverProps) {
 }
 
 /** 使いみち1つの、名前と金額 */
-function Use({ item, amount, note, chosen, onPick, hrefOf }: RiverProps & { item: FlowItem; amount: AmountOf }) {
+function Use({ item, amount, note, chosen, onPick, idOf, hrefOf }: RiverProps & { item: FlowItem; amount: AmountOf }) {
   const a = amount(item);
   const body = (
     <>
@@ -79,7 +81,7 @@ function Use({ item, amount, note, chosen, onPick, hrefOf }: RiverProps & { item
   const on = chosen === item.id;
   if (onPick)
     return (
-      <button type="button" className="fl-use" aria-pressed={on} onClick={() => onPick(item.id)}>
+      <button type="button" id={idOf?.(item.id)} className="fl-use" aria-pressed={on} onClick={() => onPick(item.id)}>
         {body}
       </button>
     );
@@ -125,6 +127,8 @@ function Wide(props: RiverProps & { amount: AmountOf; l: RiverLayout; width: num
   return (
     <div className="fl-wide" style={vars}>
       <div className="fl-flow">
+        {/* 見出しと文は、読む順でいちばん先に（場所は CSS で決まる） */}
+        <div className="fl-aside" style={{ left: pc(ASIDE) }}>{children}</div>
         <svg className="fl-pour" aria-hidden="true" viewBox={`0 0 ${W} ${l.h}`} preserveAspectRatio="none">
           {l.up.map(s => <Strokes key={s.item.id} of={s.strokes} />)}
           {l.down.map(s => <Strokes key={s.item.id} of={s.strokes} on={s.item.id === chosen} />)}
@@ -143,7 +147,6 @@ function Wide(props: RiverProps & { amount: AmountOf; l: RiverLayout; width: num
           {totalNote && <span className="fl-total-note">{totalNote}</span>}
         </p>
         {caption && <div className="fl-cap">{caption}</div>}
-        <div className="fl-aside" style={{ left: pc(ASIDE) }}>{children}</div>
       </div>
       <ul className="fl-uses" style={{ gridTemplateColumns: l.cols.map(c => `minmax(0,${Math.round(c * 10) / 10}fr)`).join(' ') }} aria-label="お金の使いみち">
         {l.down.map(s => (
@@ -167,6 +170,7 @@ function Narrow(props: RiverProps & { amount: AmountOf; l: NarrowLayout }) {
   const split = open >= 0 && parts?.length ? partsNarrow(l, open, parts) : [];
   return (
     <div className="fl-narrow" style={vars}>
+      <div className="fl-nsay">{children}</div>
       {l.labels === 'list' && (
         <ul className="fl-srclist" aria-label="お金の出どころ">
           {l.up.map(s => (
@@ -199,7 +203,6 @@ function Narrow(props: RiverProps & { amount: AmountOf; l: NarrowLayout }) {
           <small>{all.unit}</small>
         </p>
       </div>
-      <div className="fl-nsay">{children}</div>
       <ul className="fl-nuses" aria-label="お金の使いみち">
         {l.down.map((d, i) => {
           const on = i === open, use = <Use {...props} item={d.item} />, pad = { '--pad': d.slim ? 'var(--fl-slim)' : 'var(--fl-txt)' } as CSSProperties, cls = d.slim ? 'is-slim' : '';

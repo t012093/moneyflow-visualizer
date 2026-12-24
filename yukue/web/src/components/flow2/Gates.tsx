@@ -16,6 +16,8 @@ export interface GatesProps {
   /** えらんだ法案の id。無ければ null */
   chosen: string | null;
   onChoose: (id: string) => void;
+  /** 法案のボタンの id（広い画面と細い画面で、ちがう id に） */
+  idOf?: (id: string, wide: boolean) => string;
   /** 細い画面で、残りの行を開いている節目 */
   open: ReadonlySet<Gate>;
   onOpen: (gate: Gate) => void;
@@ -51,7 +53,7 @@ function Story({ bill, children, head }: { bill: BillLine; children?: (bill: Bil
   );
 }
 
-function Name({ b, on, onChoose }: { b: GateBill; on: boolean; onChoose: (id: string) => void }) {
+function Name({ b, on, id, onChoose }: { b: GateBill; on: boolean; id?: string | undefined; onChoose: (id: string) => void }) {
   const { bill, one, small, two } = b;
   const date = (
     <span className="f2-at">
@@ -59,7 +61,7 @@ function Name({ b, on, onChoose }: { b: GateBill; on: boolean; onChoose: (id: st
     </span>
   );
   return (
-    <button type="button" className="f2-bill" style={{ left: `${b.x}%`, top: b.end + 10 }} aria-pressed={on} onClick={() => onChoose(bill.id)}>
+    <button type="button" id={id} className="f2-bill" style={{ left: `${b.x}%`, top: b.end + 10 }} aria-pressed={on} onClick={() => onChoose(bill.id)}>
       <span className="sr">{`${bill.title}：${bill.when}`}</span>
       <span aria-hidden="true" title={one === bill.title ? undefined : bill.title}>
         <span className={`f2-one${two ? '' : ' is-only'}${small ? ' is-small' : ''}`}>
@@ -95,7 +97,7 @@ function Branch({ bills, pitch, chosen }: { bills: readonly GateBill[]; pitch: n
   );
 }
 
-export function Gates({ layout, chosen, onChoose, open, onOpen, children }: GatesProps) {
+export function Gates({ layout, chosen, onChoose, idOf, open, onOpen, children }: GatesProps) {
   const [ref, pour] = usePour<HTMLDivElement>();
   const { wide, narrow, gates, bills } = layout;
   if (!bills.length) return null;
@@ -104,7 +106,7 @@ export function Gates({ layout, chosen, onChoose, open, onOpen, children }: Gate
     const on = b.bill.id === chosen;
     return (
       <div key={b.bill.id} className="f2-row">
-        <button type="button" aria-pressed={on} onClick={() => onChoose(b.bill.id)}>
+        <button type="button" id={idOf?.(b.bill.id, false)} aria-pressed={on} onClick={() => onChoose(b.bill.id)}>
           <Ja text={b.bill.name} />
           <span>
             <Ja text={b.bill.when} />
@@ -142,7 +144,7 @@ export function Gates({ layout, chosen, onChoose, open, onOpen, children }: Gate
         ))}
         <div role="group" aria-label="法案の名前。押すと、その法案の線と経過が分かります">
           {bills.map(b => (
-            <Name key={b.bill.id} b={b} on={b.bill.id === chosen} onChoose={onChoose} />
+            <Name key={b.bill.id} b={b} id={idOf?.(b.bill.id, true)} on={b.bill.id === chosen} onChoose={onChoose} />
           ))}
         </div>
         {now && (

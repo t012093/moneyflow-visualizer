@@ -125,6 +125,10 @@ export interface HomeAgendaRow {
    * AIが書いた動きから名前を写した案件の名前。札は、その題のすぐあと（lib/updates.ts の aiWritten・matterAi）
    */
   ai?: AiSpot;
+  /** 制度の行：その制度の id（金額と対象を添えるため） */
+  program?: string;
+  /** 「締切をウォッチ」に渡すキー（予定と節目の行には無い） */
+  dkey?: string;
 }
 
 export interface AgendaInput {
@@ -147,6 +151,8 @@ export interface AgendaOptions {
   maxAuto?: number;
   /** 日程の決まっていない節目の行の上限（日付のある行のあとに出す） */
   maxUndated?: number;
+  /** 出さない行のキー（ホームで、すぐ上の補助金の帯にもう出ているもの） */
+  skip?: (key: string) => boolean;
 }
 
 const norm = (s: string): string => tidyText(s).normalize('NFKC');
@@ -193,7 +199,7 @@ export function homeAgenda(input: AgendaInput, today: string, opt: AgendaOptions
     return n == null || n < 0 ? null : n;
   };
   const take = (key: string): boolean => {
-    if (seen.has(key)) return false;
+    if (seen.has(key) || opt.skip?.(key)) return false;
     seen.add(key);
     return true;
   };
@@ -243,7 +249,9 @@ export function homeAgenda(input: AgendaInput, today: string, opt: AgendaOptions
       when: next ? dayText(act, today) : dueWhen(act),
       title: next ? `${p.name}：${next.what}の期限` : `${p.name}の締切`,
       note: next ? `申請の締切は${dayText(p.deadline, today)}${by}` : (p.by ?? ''),
-      href: routeHref('find', textArg(p.id))
+      href: routeHref('find', textArg(p.id)),
+      program: p.id,
+      dkey: programKey(p.id)
     });
   }
 
@@ -257,6 +265,7 @@ export function homeAgenda(input: AgendaInput, today: string, opt: AgendaOptions
     title: u.title,
     note: withCut(u.ministry ?? '', cut),
     href: input.hasUpdate(u.id) ? routeHref('updates', textArg(u.id)) : null,
+    dkey: updateKey(u.id),
     ...(aiWritten(u) ? { ai: { first: u.title } } : {})
   });
   for (const u of withDeadline) {

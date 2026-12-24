@@ -42,8 +42,9 @@ button.fl-use:hover b,a.fl-use:hover b{text-decoration:underline;text-decoration
 
 /* ---------- 川（細い画面） ----------
    左の幹は、行の絵から上へ長くのびた線。池と曲がりの絵（.fl-ntop）は地の色を持ち、その下を通る幹を隠す。
-   曲がりの終わりは幹と同じ位置なので、絵の下の端で切れても線はつづいて見える */
-.fl-narrow{position:relative;isolation:isolate;overflow:hidden;overflow:clip;stroke-width:var(--fl-sw)}
+   曲がりの終わりは幹と同じ位置なので、絵の下の端で切れても線はつづいて見える。
+   文書の順は、見出しと文（.fl-nsay）が先。見える順は order で、絵の下に置く */
+.fl-narrow{position:relative;display:flex;flex-direction:column;isolation:isolate;overflow:hidden;overflow:clip;stroke-width:var(--fl-sw)}
 .fl .fl-ground{fill:var(--ground)}
 .fl-nhead{position:relative;z-index:1;height:calc(var(--fl-pool) * var(--z))}
 .fl-ntop{position:absolute;left:0;top:0;width:100%;height:calc(var(--fl-head) * var(--z));overflow:hidden}
@@ -56,7 +57,8 @@ button.fl-use:hover b,a.fl-use:hover b{text-decoration:underline;text-decoration
 .fl-srclist .n{font-size:20px;font-weight:400}
 .fl-narrow .fl-total{left:50%;top:calc(var(--fl-cy) * var(--z));transform:translate(-50%,-53%)}
 .fl-narrow .fl-total .n{font-size:calc(60px * var(--z))}.fl-narrow .fl-total small{font-size:16px;margin-left:5px}
-.fl-nsay{position:relative;z-index:2;padding:calc(80px * var(--z)) var(--m) 14px var(--fl-txt)}
+.fl-nsay{order:1;position:relative;z-index:2;padding:calc(80px * var(--z)) var(--m) 14px var(--fl-txt)}
+.fl-nuses{order:2}
 .fl-row{position:relative;padding-bottom:calc((var(--h) - var(--up)) * var(--z))}
 .fl-row.is-open{padding-bottom:0}
 .fl-bend{position:absolute;left:0;bottom:0;width:100%;height:calc(var(--h) * var(--z));overflow:visible}
