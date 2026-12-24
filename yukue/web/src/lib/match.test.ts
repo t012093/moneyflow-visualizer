@@ -190,12 +190,13 @@ describe('プロフィール', () => {
     expect(cleanProfile({ kind: 'person', sendToAi: true }).sendToAi).toBe(true);
   });
 
-  it('設定をひとことで', () => {
+  it('設定をひとことで（制度をさがすの帯と同じことば）。雇用保険と世帯の年収は、答えていても入れない', () => {
+    expect(applyPreset('person', PF0)).toMatchObject({ koyo: 'yes', income: 'b' });
     expect(profileSummary(PF0)).toBe('');
-    expect(profileSummary(applyPreset('person', PF0))).toBe('個人 ・ 東京都 ・ 子ども：小・中学生 ・ 会社員・公務員');
-    expect(profileSummary(applyPreset('biz', PF0))).toBe('事業者 ・ 大阪府 ・ 個人事業主 ・ 小売・飲食 ・ 従業員3名 ・ 創業2年');
-    expect(profileSummary(pf({ kind: 'npo', oform: 'npo', staff: '5' }))).toBe('NPO・団体 ・ NPO法人 ・ 職員5名');
-    expect(profileSummary(pf({ kind: 'local', pref: '北海道' }))).toBe('自治体 ・ 北海道');
+    expect(profileSummary(applyPreset('person', PF0))).toBe('東京都 ・ 個人 ・ 子ども：小・中学生 ・ 会社員・公務員');
+    expect(profileSummary(applyPreset('biz', PF0))).toBe('大阪府 ・ 個人事業主 ・ 小売・飲食 ・ 創業2年 ・ 従業員3人');
+    expect(profileSummary(pf({ kind: 'npo', oform: 'npo', staff: '5' }))).toBe('NPO法人 ・ 職員5人');
+    expect(profileSummary(pf({ kind: 'local', pref: '北海道' }))).toBe('北海道 ・ 自治体');
   });
 
   it('設定の欄が書かない値（無い都道府県、数字でない人数・年数）は、読まずに捨てる。全角の数字とけた区切りは、欄と同じにそろえる', () => {
