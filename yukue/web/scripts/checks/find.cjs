@@ -359,11 +359,13 @@ async function walk(v) {
         }
       : null;
     const n = forms.daysBetween(today, g.end);
+    // 締切の日と、同じ公募の制度の文にある時刻
+    const until = `${mdOf(g.end)}${forms.timeOf(p.statusText)}まで`;
     check(
       where,
       `Jグランツ：同じ公募の制度（${p.id}）の手順の期限を過ぎた補助金（${g.id}）は、一覧と数に入れたまま、いつまでと文が制度の行と同じで、制度のくわしい内容へのリンクがある`,
       !!jc &&
-        jc.when === flatOf(n > 99 ? `${mdOf(g.end)}まで` : `${n === 0 ? 'きょう' : n === 1 ? 'あした' : `あと${n}日`}${mdOf(g.end)}まで`) &&
+        jc.when === flatOf(n > 99 ? until : `${n === 0 ? 'きょう' : n === 1 ? 'あした' : `あと${n}日`}${until}`) &&
         jc.past === flatOf(`${cut.what}は${mdOf(cut.date)}で締め切られました。すでに依頼した人だけが申請できます。`) &&
         jc.link === 1,
       jc
@@ -752,6 +754,11 @@ async function lists(R) {
     const { page, go, done } = await openSaved(R, where, { width, height: phone ? 844 : 900, phone, saved: { 'yukue.profile': SAVED.biz } });
     /** ページが止まってからの、いまのようす */
     const now = async () => {
+      // 前に数えた分を消してから数える（残っていると、押してすぐの、動きだす前のようすを読む）
+      await page.evaluate(() => {
+        window.ykSame = 0;
+        window.ykLast = null;
+      });
       await page.waitForFunction(() => {
         const w = window;
         w.ykSame = w.ykLast === scrollY ? (w.ykSame || 0) + 1 : 0;

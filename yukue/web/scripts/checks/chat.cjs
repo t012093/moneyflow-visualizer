@@ -309,10 +309,12 @@ async function calls(R) {
 
 /** 公募の動きと、同じ公募の制度の、締切より前に済ませる手順の期限（checks/shared/cutoffs.cjs）：かんたん応答（横に並べて開く幅で） */
 async function cutoffs(R) {
-  const { u, runs } = cutoffCase(R);
+  const { u, p, runs } = cutoffCase(R);
   for (const run of runs.filter(x => x.size.width >= STEP.dock)) {
     const { day } = run;
-    const { where, page, next, passed, md, dlOn, nextText, watchIt, done } = await openCutoff(R, run);
+    // 締切の日と、同じ公募の制度の文にある時刻
+    const until = `${forms.dayText(u.deadline, day)}${forms.timeOf(p.statusText)}まで`;
+    const { where, page, next, passed, md, nextText, watchIt, done } = await openCutoff(R, run);
     await page.evaluate(() => (window.location.hash = 'home'));
     await page.waitForSelector('section.view[data-view="home"]');
     // かんたん応答：公募の締切の文のあとに、手順の期限のこと
@@ -326,7 +328,7 @@ async function cutoffs(R) {
     await page.waitForFunction(k => document.querySelectorAll('.dock .msg.ai').length > k, before, { timeout: 15000 });
     await page.waitForSelector('.dock .msgs[aria-busy="false"]', { timeout: 15000 });
     const a = await page.locator('.dock .msg.ai .bub').last().innerText();
-    const head = `公募は${dlOn(u.deadline, day)}まで（あと${daysUntil(day, u.deadline)}日）です。`;
+    const head = `公募は${until}（あと${daysUntil(day, u.deadline)}日）です。`;
     check(
       where,
       'かんたん応答：公募の締切のあとに、手順の期限のこと（過ぎたら、依頼した人だけが申請できること）',
@@ -349,9 +351,9 @@ async function cutoffs(R) {
     };
     const cutSentence = passed ? `${passed.what}は${md(passed.date)}で締め切られました。すでに依頼した人だけが申請できます。` : `${nextText(next)}です。`;
     const after = await askNow(`「${u.title}」は、その後どうなった？`);
-    check(where, 'かんたん応答：ウォッチの案件の「その後どうなった？」も、公募の締切のあとに手順の期限のこと', after.includes(`「${u.title}」の公募は${dlOn(u.deadline, day)}まで（あと${daysUntil(day, u.deadline)}日）です。${cutSentence}`), after);
+    check(where, 'かんたん応答：ウォッチの案件の「その後どうなった？」も、公募の締切のあとに手順の期限のこと', after.includes(`「${u.title}」の公募は${until}（あと${daysUntil(day, u.deadline)}日）です。${cutSentence}`), after);
     const list = await askNow('いま何をウォッチしている？');
-    const listRow = `${u.title}（公募中・${dlOn(u.deadline, day)}まで・${passed ? '依頼済みの人だけ' : nextText(next)}）`;
+    const listRow = `${u.title}（公募中・${until}・${passed ? '依頼済みの人だけ' : nextText(next)}）`;
     check(where, `かんたん応答：ウォッチの一覧の行も「${listRow}」`, list.includes(listRow), list);
     await done();
   }

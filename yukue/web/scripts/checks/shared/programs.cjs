@@ -47,8 +47,7 @@ function dueWords(p, today) {
     return '受付終了' + (end && end <= today ? forms.dayText(end, today) : '');
   }
   if (p.deadline) {
-    const t = /(\d{1,2})時(?:(\d{1,2})分)?\s*まで/.exec(p.statusText);
-    const until = `${t ? `${Number(t[1])}時${Number(t[2]) ? `${Number(t[2])}分` : ''}` : ''}まで`;
+    const until = `${forms.timeOf(p.statusText)}まで`;
     const n = forms.daysBetween(today, p.deadline);
     const day = forms.dayText(p.deadline, today);
     if (n < 0) return `締切を過ぎました${day}${until}`;

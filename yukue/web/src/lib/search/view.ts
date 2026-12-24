@@ -310,7 +310,7 @@ export function rowDate(hit: Pick<SearchHit, 'date' | 'dateRole'>, today: string
 export function rowDue(hit: Pick<SearchHit, 'due' | 'call'>, today: string): DueView | null {
   if (hit.due) return hit.due;
   const call = hitCall(hit, today);
-  return call?.phase === 'open' ? dueView(call.deadline, today) : null;
+  return call?.phase === 'open' ? dueView(call.deadline, today, call.time) : null;
 }
 
 /** 題や文の1区切り：続けて当たっている（いない）字と、その中の折ってよい所（文節）。brk は、この区切りの前で折ってよいか */

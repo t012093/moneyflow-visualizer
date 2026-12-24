@@ -278,15 +278,15 @@ export function leftText(n: number): string {
   return n > 0 ? `あと${n}日` : n === 0 ? 'きょうまで' : '締切を過ぎました';
 }
 
-/** 「12月14日（月）・あと20日」。きょうが締切なら「12月14日（月）・きょうまで」。過ぎていれば null */
-export function untilLabel(deadline: string | null | undefined, today: string): string | null {
+/** 「12月14日（月）・あと20日」。きょうが締切なら「12月14日（月）・きょうまで」。過ぎていれば null。time は締切の時刻（「17時」。日のすぐあとに） */
+export function untilLabel(deadline: string | null | undefined, today: string, time = ''): string | null {
   const n = daysLeft(deadline, today);
   if (n == null || !deadline) return null;
-  return `${dayText(deadline, today)}・${leftText(n)}`;
+  return `${dayText(deadline, today)}${time}・${leftText(n)}`;
 }
 
-/** 「締切 12月14日（月）・あと20日」。過ぎていれば null。政策の動き・ウォッチ・制度をさがす・ホーム・さがすの締切は、どれもこの形 */
-export function deadlineLabel(deadline: string | null | undefined, today: string): string | null {
-  const s = untilLabel(deadline, today);
+/** 「締切 12月14日（月）・あと20日」（時刻があれば「締切 12月14日（月）17時・あと20日」）。過ぎていれば null。政策の動き・ウォッチ・制度をさがす・ホーム・さがすの締切は、どれもこの形 */
+export function deadlineLabel(deadline: string | null | undefined, today: string, time = ''): string | null {
+  const s = untilLabel(deadline, today, time);
   return s ? `締切 ${s}` : null;
 }

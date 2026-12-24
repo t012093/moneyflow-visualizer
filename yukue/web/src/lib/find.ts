@@ -67,8 +67,8 @@ export function isOver(p: Pick<Program, 'status' | 'deadline' | 'timeUp'>, today
 }
 
 /** 締切の時刻（受付の文の「12月15日 17時まで」から「17時」）。書かれていなければ ''。日付のすぐあとに、間をあけずに置く（「12月15日（火）17時まで」） */
-export function deadlineTime(p: Pick<Program, 'statusText'>): string {
-  const m = /(\d{1,2})時(?:(\d{1,2})分)?\s*まで/.exec(p.statusText);
+export function deadlineTime(p: Partial<Pick<Program, 'statusText'>>): string {
+  const m = /(\d{1,2})時(?:(\d{1,2})分)?\s*まで/.exec(p.statusText ?? '');
   if (!m) return '';
   const h = Number(m[1]);
   if (h > 24) return '';

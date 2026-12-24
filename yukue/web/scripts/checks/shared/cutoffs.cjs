@@ -75,7 +75,6 @@ function cutoffOn(R, { day, size, scheme }) {
   const where = `${where0} ${day}/${size.name}/${scheme}`;
   // 文の中の日付は、その回の時計の日から書く（docs/dates.md：同じ年なら「12月31日（木）」、ちがう年なら「2026年12月31日（木）」）
   const md = ymd => forms.dayText(ymd, day);
-  const dlOn = (ymd, day) => forms.dayText(ymd, day);
   const flat = t => t.replace(/\s+/g, '');
   const nextText = c => (c.left === 0 ? `${c.what}は、きょう${md(c.date)}まで` : `${c.what}は${md(c.date)}まで（あと${c.left}日）`);
   /** 手順の期限の1文：「…の発行依頼は、12月31日（木）まで。あと1日です。」 */
@@ -85,7 +84,7 @@ function cutoffOn(R, { day, size, scheme }) {
   const nx = cuts.find(c => c.date >= day);
   const next = nx ? { ...nx, left: daysUntil(day, nx.date) } : null;
   const passed = cuts.filter(c => c.date < day).pop() || null;
-  return { where, next, passed, md, dlOn, flat, nextText, nextChip };
+  return { where, next, passed, md, flat, nextText, nextChip };
 }
 
 /** 時計をその日に止めて、動きのカード（#updates/<ID>）を開く。終わりは done()（コンソールの確かめをして、文脈を閉じる） */

@@ -106,8 +106,8 @@ export function watchedDue(d: Pick<DeadlineTile, 'date' | 'left' | 'end' | 'time
   return { ...(v?.n === undefined ? {} : { n: v.n }), word: v?.word ?? v?.day ?? '', soon: d.left >= 0 && d.left <= NEAR_DAYS, steps, until };
 }
 
-/** Jグランツの補助金のいつまで（締切の時刻は、データに無い） */
-export const grantDue = (g: Pick<JGrant, 'end'>, today: string): DueView | null => dueView(g.end, today);
+/** Jグランツの補助金のいつまで。締切の時刻は、Jグランツのデータに無いので、同じ公募の、人が確かめた制度に書いてあるとき（time）だけ */
+export const grantDue = (g: Pick<JGrant, 'end'>, today: string, time = ''): DueView | null => dueView(g.end, today, time);
 
 /** 行に出す金額・だれのため・名前：短い言い方があればそれ、無ければ元の文 */
 export const rowAmt = (p: Pick<Program, 'amt' | 'short'>): string => p.short?.amt ?? p.amt;

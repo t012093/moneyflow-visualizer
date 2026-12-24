@@ -16,6 +16,8 @@ import { isOpen, programState } from './money/links.ts';
 import { prepOf, progAct } from './prep.ts';
 import { cleanProfile } from './profile.ts';
 import { deadlineMoment, nextDeadlineMoment, sameTimeUp, stampTimeUp } from './timeUp.ts';
+import { rowDue as hitDue } from './search/view.ts';
+import { rowDue } from './updateRow.ts';
 import { callState, deadlineAhead } from './updates.ts';
 import { deadlinePhrase, deadlineTile, emptyWatch, hitsOf, programKey, readCond, summarizeWatch, updateKey } from './watch.ts';
 import { tileDue } from './watchRow.ts';
@@ -176,11 +178,41 @@ describe('ウォッチ・ホーム・政策の動きも、同じ時刻から', (
     expect(deadlineAhead(other, DAY, callProgram(other, after))).toBe(true);
   });
 
+  it('時刻までの間は、どの画面・答えのことばにも、日付のすぐあとに時刻がある。意見募集と、回のちがう制度の時刻は言わない', () => {
+    const p1 = callProgram(call, before);
+    expect(callState(call, DAY, p1)).toMatchObject({ time: '15時', line: '締切 12月25日（金）15時・きょうまで', note: '公募中・きょう15時まで', short: '公募中・きょう15時まで', sentence: '公募は、きょう12月25日（金）15時までです。' });
+    expect(callState(call, '2026-12-20', p1)).toMatchObject({ line: '締切 12月25日（金）15時・あと5日', note: '公募中・12月25日（金）15時まで', sentence: '公募は12月25日（金）15時まで（あと5日）です。' });
+    expect(callState(other, DAY, callProgram(other, before))).toMatchObject({ time: '', note: '意見募集中・きょうまで' });
+    // 制度の締切が、ほかの回のもの
+    expect(callState(call, '2026-12-20', { ...before.programs[0]!, deadline: '2027-01-29' })).toMatchObject({ time: '', note: '公募中・12月25日（金）まで' });
+    // 行の左
+    expect(rowDue(callState(call, DAY, p1), null, DAY)).toMatchObject({ time: '15時', due: { word: 'きょう', rest: '15時まで' } });
+    const hit = { call: { stage: call.stage!, deadline: DAY, prog: p1! } };
+    expect(hitDue(hit, DAY)).toMatchObject({ word: 'きょう', date: '12月25日（金）', rest: '15時まで' });
+    expect(grantWhen(jgrant({ id: 'g1', end: DAY }), DAY, before.programs[0])).toMatchObject({ word: 'きょう', rest: '15時まで' });
+    expect(programState(before.programs[0]!, '2026-12-20')).toEqual({ text: '締切 12月25日（金）15時・あと5日', soon: true });
+  });
+
   it('ホームの締切と予定：制度の行も、同じ公募の動きの行も消える。意見募集は残る', () => {
     const rows = (m: typeof before) =>
       homeAgenda({ calendar: [], matters: [], programs: m.programs, updates: m.updates, index: m.watchIndex, hasUpdate: () => true }, DAY, { max: 10, maxAuto: 10 }).rows.map(r => r.key);
     expect(rows(before)).toEqual(expect.arrayContaining([key, updateKey('u2')]));
     expect(rows(after)).toEqual([updateKey('u2')]);
+  });
+
+  it('ホームの締切と予定：人が書いた予定のうち、その公募の締切の行も、同じ時刻に消える。同じ日のほかの予定は、その日の終わりまで。行には時刻も添える', () => {
+    const calendar = [
+      { date: DAY, when: '12月25日', title: '試しの公募の締切', note: '15時まで', updateId: 'u1' },
+      { date: DAY, when: '12月25日', title: '試しの会議', note: '' }
+    ];
+    const rows = (m: typeof before, cal: typeof calendar) => homeAgenda({ calendar: cal, matters: [], programs: m.programs, updates: m.updates, index: m.watchIndex, hasUpdate: () => true }, DAY, { max: 10, maxAuto: 10 }).rows;
+    expect(rows(before, calendar).filter(r => r.kind === 'calendar').map(r => r.title)).toEqual(['試しの公募の締切', '試しの会議']);
+    expect(rows(after, calendar).filter(r => r.kind === 'calendar').map(r => r.title)).toEqual(['試しの会議']);
+    expect(rows(before, []).map(r => [r.key, r.time, r.when])).toEqual([
+      [key, '15時', '締切 12月25日（金）15時'],
+      [updateKey('u1'), '15時', '締切 12月25日（金）15時'],
+      [updateKey('u2'), undefined, '締切 12月25日（金）']
+    ]);
   });
 
   it('同じ補助金のJグランツの行は「受付終了」', () => {

@@ -30,7 +30,7 @@ function MatterWhen({ m, call, moved }: { m: Matter; call: CallState | null; mov
       <When
         word={<Phrases text={call.word} />}
         date={day}
-        rest={call.phase === 'open' ? 'まで' : 'に終了'}
+        rest={call.phase === 'open' ? `${call.time}まで` : 'に終了'}
         className={call.phase === 'open' && call.left <= NEAR_DAYS ? 'w-near' : undefined}
       >
         {call.phase === 'open' && <p className="k-date w-left">{leftText(call.left)}</p>}

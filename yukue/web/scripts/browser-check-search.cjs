@@ -281,11 +281,11 @@ const bandOf = page =>
 
 /**
  * 行の左に出す「いつまで」（lib/due.ts の dueView と同じ決まりを、別に書いたもの）：きょう・あした・あとN日（99日まで）・それより先は日付そのもの。
- * 下に日付と「まで」
+ * 下に日付（時刻 time が分かれば、それも）と「まで」
  */
-function dueText(deadline, day) {
+function dueText(deadline, day, time = '') {
   const n = Math.round((Date.parse(deadline + 'T00:00:00Z') - Date.parse(day + 'T00:00:00Z')) / 86400000);
-  const date = forms.dayText(deadline, day);
+  const date = forms.dayText(deadline, day) + time;
   if (n > 99) return `${date}まで`;
   return `${n === 0 ? 'きょう' : n === 1 ? 'あした' : `あと${n}日`}${date}まで`;
 }
@@ -1758,7 +1758,7 @@ async function run() {
         if (both) await page.waitForSelector(`#v-search a.k-go[href="#find/${encodeURIComponent(p.id)}"]`, { timeout: 15000 }).catch(() => {});
         const up = await rowParts(page, `#updates/${encodeURIComponent(u.id)}`);
         // 「公募中（…まで）」の言い方はしない。札のあとの読み上げの一言（「（4段階のうち2段階め）」）は、その言い方ではない
-        const due = dueText(u.deadline, day);
+        const due = dueText(u.deadline, day, forms.timeOf(p.statusText));
         const want = passed ? '' : nextText(next);
         const chips = passed ? ['公募中', '依頼済みの人だけ'] : ['公募中'];
         check(where, `さがす：公募の動きの行は、左に「${due}」と状態のことば「${chips.join('」「')}」${want ? `、題の下に「${want}」` : ''}（「公募中（…まで）」の言い方はしない）`, !!up && up.due === due && up.chips.join('|') === chips.join('|') && up.c.includes(want) && !/公募中（[^）]*まで）/.test(up.all) && (passed || !up.all.includes('依頼済みの人だけ')), up);

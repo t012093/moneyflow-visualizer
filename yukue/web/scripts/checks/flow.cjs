@@ -602,7 +602,7 @@ async function calls(R) {
 
 /** 公募の動きと、同じ公募の制度の、締切より前に済ませる手順の期限（checks/shared/cutoffs.cjs）：「関連する動き」の行 */
 async function cutoffs(R) {
-  const { u, use, runs } = cutoffCase(R);
+  const { u, p, use, runs } = cutoffCase(R);
   for (const run of runs) {
     const { day } = run;
     const { where, page, next, passed, nextText, wide, done } = await openCutoff(R, run);
@@ -617,7 +617,7 @@ async function cutoffs(R) {
       const row = rel.find(r => r.t === strip(u.title));
       // 動きのカードと同じ印（「公募中」、期限を過ぎたら、となりに「依頼済みの人だけ」）と、締切の日付の1行（期限まえは、そのあとに手順の期限）
       const wantChips = passed ? ['公募中', '依頼済みの人だけ'] : ['公募中'];
-      const want = `${forms.deadlineLabel(u.deadline, day)}${passed ? '' : ` ・ ${nextText(next)}`}`;
+      const want = `${forms.deadlineLabel(u.deadline, day, forms.timeOf(p.statusText))}${passed ? '' : ` ・ ${nextText(next)}`}`;
       check(
         where,
         `お金の流れ：関連する動きの行も、印「${wantChips.join('」「')}」と「${want}」`,
