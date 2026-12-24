@@ -125,7 +125,11 @@
 @container main (min-width:719.99px) and (max-width:1023.98px){.f2-row>button{font-size:18px;line-height:26px}}
 
 /* ---------- 新しい動き ---------- */
-.f2-turn{--sw:clamp(1.4px,.146cqw,2.1px);overflow:clip}
+.f2-turn{--sw:clamp(1.4px,.146cqw,2.1px)}
+/* 右から入る曲がりは、行の並びの上（見出しの右がわ）に重ねて、場所を取らない。それぞれの行の線は、並びの上の端で切る */
+.f2-turn .f2-enter.f2-w{height:0}
+.f2-turn .f2-enter.f2-w .f2-art{position:absolute;bottom:0}
+.f2-turn ol{overflow:clip}
 .f2-turn .f2-rule{position:absolute;left:0;bottom:0;pointer-events:none}
 .f2-turn li{min-height:82px;display:grid;grid-template-columns:20.833% minmax(0,1fr);align-items:end;padding:8px var(--padw) 12px 0}
 .f2-turn li>div{min-width:0}
@@ -136,7 +140,7 @@
 .f2-turn li p{color:var(--quiet);font-size:16px;line-height:1.6}
 @container main (max-width:1240px){.f2-turn time .n{font-size:36px}.f2-turn h3{font-size:19px}}
 @container main (max-width:1023.98px){
-  .f2-turn{--sw:calc(1.7px*var(--z)*.93)}
+  .f2-turn{--sw:1.7px}
   .f2-turn li{display:block;min-height:0;padding:10px var(--padn) 12px var(--m)}
   .f2-turn time{display:block;padding:0;font-size:15px;line-height:34px}
   .f2-turn time .n{font-size:30px;line-height:34px}
@@ -146,11 +150,11 @@
 }
 
 /* ---------- 情報源の波 ---------- */
-.f2-waves{--s:1;--sw:clamp(1.4px,.146cqw,2.1px)}
+.f2-waves{--s:1;--sw:calc(clamp(1.4px,.146cqw,2.1px)*var(--thin))}
 .f2-waves .f2-art{overflow:hidden}
 .f2 .is-off{stroke-dasharray:6 5}
-@container main (max-width:719.98px){.f2-waves{--s:.746;--sw:1.55px}}
-@container main (min-width:719.99px) and (max-width:1023.98px){.f2-waves{--z:1;--sw:1.8px}}
+@container main (max-width:719.98px){.f2-waves{--s:.746;--sw:calc(1.55px*var(--thin))}}
+@container main (min-width:719.99px) and (max-width:1023.98px){.f2-waves{--z:1;--sw:calc(1.8px*var(--thin))}}
 
 /* ---------- 色を強制する表示・印刷 ---------- */
 @media (forced-colors:active){
