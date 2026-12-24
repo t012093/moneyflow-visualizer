@@ -6,10 +6,11 @@ import type { CSSProperties, ReactNode } from 'react';
 import { typeInfo } from '../../content.ts';
 import { fileUnsure } from '../../data/fileState.ts';
 import { callProgram } from '../../lib/callProgram.ts';
-import { dayText, deadlineLabel } from '../../lib/dates.ts';
+import { dayText } from '../../lib/dates.ts';
 import { rowAmt, rowWho, shortName } from '../../lib/due.ts';
+import { isOver } from '../../lib/find.ts';
 import { isOpen, movesOf, programsOf, programState } from '../../lib/money/links.ts';
-import { aiTitle, callDetail, callState, twinSeen, updateStage } from '../../lib/updates.ts';
+import { aiTitle, callDetail, callState, deadlineAhead, twinSeen, updateStage } from '../../lib/updates.ts';
 import { NEAR_DAYS, programKey, updateKey } from '../../lib/watch.ts';
 import { useApp, useUi } from '../../state/context.ts';
 import { routeHref, textArg, updatesArg } from '../../state/route.ts';
@@ -68,9 +69,10 @@ function Move({ u }: { u: UpdateItem }) {
   const { today } = useUi();
   // 同じ件の知らせと読み合わせた状態と締切（政策の動きの行と同じ）
   const seen = twinSeen(u, model.upById).item;
-  const st = updateStage(seen, model.matterOf(u.id), fileUnsure(model.data, 'matters') !== null), call = st && callState(seen, today, callProgram(u, model));
+  const prog = callProgram(u, model);
+  const st = updateStage(seen, model.matterOf(u.id), fileUnsure(model.data, 'matters') !== null), call = st && callState(seen, today, prog);
   // 締切をウォッチできるのは、この動きが自分で記録している締切だけ（政策の動きの行と同じ）
-  const open = !!deadlineLabel(u.deadline, today), key = updateKey(u.id), nameId = `fm-${u.id}`;
+  const open = deadlineAhead(u, today, prog), key = updateKey(u.id), nameId = `fm-${u.id}`;
   return (
     <>
       <p className="mn-day">
@@ -129,7 +131,7 @@ function Aid({ p }: { p: Program }) {
           <KeepDates text={state.text} />
         </p>
       )}
-      {!!p.deadline && p.deadline >= today && p.status !== 'closed' && (
+      {!!p.deadline && !isOver(p, today) && (
         <WatchActs className="mn-w" deadline={key}>
           <DeadlineButton dkey={key} name={nameId} />
         </WatchActs>

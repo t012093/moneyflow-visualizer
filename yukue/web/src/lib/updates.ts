@@ -1,7 +1,7 @@
 /** 「政策の動き」の並べ方・絞り込み・ホームに出す分の取り出し。どれも純粋な関数。 */
 import type { Briefing, Matter, MatterEvent, Program, ThemeId, UpdateItem, UpdateType } from '../types.ts';
 import { dayText, daysBetween, deadlineLabel, eventDateLabel, parseYmd } from './dates.ts';
-import { CUT_PAST_NOTE, cutNextText, cutoffOf, cutPastText, statusWord } from './find.ts';
+import { CUT_PAST_NOTE, cutNextText, cutoffOf, cutPastText, isTimeUp, statusWord, type Dated } from './find.ts';
 
 /** 新しい日付が先。同じ日のなかでは、重要度の高い順（同じなら元の順） */
 export function sortUpdates(items: readonly UpdateItem[]): UpdateItem[] {
@@ -391,7 +391,7 @@ export interface CallState {
 }
 
 /** 公募と同じ公募の、人が確かめた制度のうち、締切より前の手順の期限を読むところ（結び方は lib/callProgram.ts の callProgram） */
-export type CallProgram = Pick<Program, 'id' | 'status' | 'deadline' | 'cutoffs'>;
+export type CallProgram = Dated & Pick<Program, 'id'>;
 
 /** 公募の、締切より前に済ませる手順の期限（持続化補助金の「事業支援計画書（様式4）の発行依頼」など）。決めるのは lib/find.ts の cutoffOf */
 export interface CallCut {
@@ -423,6 +423,13 @@ export function callCut(prog: CallProgram | null | undefined, deadline: string, 
   return { prog: prog.id, passed, next, word: passed ? statusWord(prog, today) : null };
 }
 
+/** 締切 deadline の公募と同じ回の制度で、締切の時刻をもう過ぎたか（動きの締切は日付だけなので、その日のうちは、これだけが分かる） */
+const roundTimeUp = (prog: CallProgram | null | undefined, deadline: string, today: string): boolean => !!prog && sameRound(prog, deadline) && isTimeUp(prog, today);
+
+/** この動きの締切が、まだ来ていないか（締切をウォッチするボタンを出すか）。prog は同じ公募の制度（callState と同じ） */
+export const deadlineAhead = (u: Pick<UpdateItem, 'deadline'>, today: string, prog?: CallProgram | null): boolean =>
+  !!u.deadline && !!deadlineLabel(u.deadline, today) && !roundTimeUp(prog, u.deadline, today);
+
 /** 締切の1行に足すことば：期限まではその期限（「…の発行依頼は12月4日（金）まで（あと1日）」）、過ぎたら「依頼済みの人だけ」 */
 export const cutText = (cut: CallCut, today: string): string | null => (cut.passed ? cut.word : cut.next ? cutNextText(cut.next, today) : null);
 
@@ -438,8 +445,9 @@ export function callState(u: Pick<UpdateItem, 'stage' | 'deadline'>, today: stri
   const kind = callKind(u);
   const deadline = u.deadline;
   if (!kind || !deadline || !/^\d{4}-\d{2}-\d{2}$/.test(deadline)) return null;
-  const left = daysBetween(today, deadline);
-  if (left == null) return null;
+  const days = daysBetween(today, deadline);
+  if (days == null) return null;
+  const left = kind === 'call' && roundTimeUp(prog, deadline, today) ? -1 : days;
   const name = CALL_NAME[kind];
   const day = dayText(deadline, today);
   if (left < 0) {
@@ -661,6 +669,17 @@ export function twinSeen(u: UpdateItem, upById: ReadonlyMap<string, UpdateItem>)
 export const isHttps = (url: string | null | undefined): url is string => typeof url === 'string' && /^https:\/\//.test(url);
 export const safeLinks = <T extends { url: string }>(links: readonly T[] | null | undefined): T[] =>
   (links ?? []).filter(l => isHttps(l.url));
+
+/**
+ * 公募の動きと同じ公募のページ（動きのリンクのどれかが、制度の公式のページか申請のページ）の、同じ回の制度。無ければ null。
+ * 公募（callKind が call）の動きだけ（意見募集は、制度の受付ではない）。結ぶ決まりのぜんぶは lib/callProgram.ts の callProgram
+ */
+export function pageProgram(u: Pick<UpdateItem, 'links' | 'stage' | 'deadline'>, programs: readonly Program[]): Program | null {
+  if (callKind(u) !== 'call' || !u.deadline) return null;
+  const pages = new Set(u.links.map(l => l.url).filter(isHttps));
+  if (!pages.size) return null;
+  return programs.find(p => sameRound(p, u.deadline) && [p.link.url, p.apply?.url].some(url => isHttps(url) && pages.has(url))) ?? null;
+}
 
 export interface BriefItem {
   update: UpdateItem;

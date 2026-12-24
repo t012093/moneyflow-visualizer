@@ -7,11 +7,11 @@
 import { AUD, KIND, PREFS, isThemeId } from '../content.ts';
 import type { Audience, JGrant, Matter, Program, ThemeId, UpdateItem } from '../types.ts';
 import { dayText, daysBetween, eventDateLabel, isUsableIso, jstDayOf, leftText, parseYmd } from './dates.ts';
-import { cutNextText, cutoffOf, cutPastText, deadlineTime } from './find.ts';
+import { cutNextText, cutoffOf, cutPastText, deadlineTime, isTimeUp, withDeadline } from './find.ts';
 import { fmtYen } from './format.ts';
 import { areaParts } from './jgrants.ts';
 import { NEXT_PAST_SHORT, nextWord } from './matters.ts';
-import { aiTitle, eventAi, isHttps, matterStage, matterStepName, matterStop, type AiSpot } from './updates.ts';
+import { aiTitle, eventAi, isHttps, matterStage, matterStepName, matterStop, pageProgram, type AiSpot } from './updates.ts';
 
 /* ---------- 保存する形 ---------- */
 
@@ -1049,6 +1049,11 @@ export interface Candidate {
    * 受付の状態と、締切より前に済ませる手順の期限（cutoffs）を、締切の札で読むために持つ
    */
   prog: Program | null;
+  /**
+   * 公募の動きの候補だけ：同じ公募のページの、同じ回の制度（lib/updates.ts の pageProgram）。ウォッチでは別のものとして数えるが、
+   * 締切の時刻（動きには日付しか無い）は、これで読む
+   */
+  round?: Program | null;
   /** 題が、AIが書いた動きの題か（動きの候補だけ。行と答えに「AI要約」の札を付ける。lib/updates.ts の aiTitle） */
   ai: boolean;
 }
@@ -1231,6 +1236,7 @@ export function buildWatchIndex(src: {
       amount: u.amount ?? null,
       news: null,
       prog: null,
+      round: pageProgram(u, src.programs),
       ai
     };
     // Jグランツの補助金（や、同じ補助金の制度）と同じものは、そちらを使う。
@@ -1272,11 +1278,18 @@ export interface Hit {
   noAud: boolean;
 }
 
+/** 締切 end の時刻を、もう過ぎたか（時刻が分かるのは、人が確かめた制度と、同じ公募のものだけ） */
+const endTimeUp = (c: Pick<Candidate, 'prog' | 'round'> | null, end: string, today: string): boolean => {
+  const p = c?.prog ?? c?.round;
+  return !!p && isTimeUp(withDeadline(p, end), today);
+};
+
 /**
  * いま動けるものか：締切を過ぎたもの・受付が終わった制度は、待ち受けに合ったものとして数えない
  * （「次の回を待つ」で入れた待ち受けが、終わった回にすぐ合ってしまわないように）
  */
-const isOpenNow = (c: Pick<Candidate, 'src' | 'end' | 'prog'>, today: string): boolean => !(c.end && c.end < today) && !(c.src === 'program' && c.prog?.status === 'closed');
+const isOpenNow = (c: Pick<Candidate, 'src' | 'end' | 'prog' | 'round'>, today: string): boolean =>
+  !(c.end && (c.end < today || endTimeUp(c, c.end, today))) && !(c.src === 'program' && c.prog?.status === 'closed');
 
 /**
  * 条件に合うもの。種類を言っていなければ、補助金・制度・Jグランツ・人が整えた制度から（法律と税は、種類を言ったときだけ）。
@@ -1636,18 +1649,20 @@ export function deadlineTile(index: WatchIndex, d: { key: string; title: string;
   const live = deadlineInfo(index, d.key);
   const end = live?.date ?? d.date;
   const c = index.byKey.get(d.key) ?? null;
-  const p = c?.prog ?? null;
-  // 手順の期限は、制度の締切と同じ締切の札でだけ読む（制度が無い・受付が終わった・締切を過ぎたものには無い）
-  const cut = p ? cutoffOf({ status: p.status, deadline: end, cutoffs: p.cutoffs }, today) : null;
+  const p = c?.prog ? withDeadline(c.prog, end) : null;
+  // 手順の期限は、この札の締切で読む（制度が無い・受付が終わった・締切を過ぎたものには無い）
+  const cut = p ? cutoffOf(p, today) : null;
   const step = cut?.next ?? null;
-  const endLeft = daysBetween(today, end) ?? 0;
+  // 締切の時刻を過ぎたら、その日のうちでも、締切を過ぎたもの
+  const endLeft = endTimeUp(c, end, today) ? -1 : (daysBetween(today, end) ?? 0);
+  const timed = c?.prog ?? c?.round;
   return {
     key: d.key,
     title: live?.title ?? (d.title || d.key),
     date: step?.date ?? end,
     left: step ? step.left : endLeft,
     end,
-    time: p && p.deadline === end ? deadlineTime(p) : '',
+    time: timed?.deadline === end ? deadlineTime(timed) : '',
     step,
     stepPast: cut?.passed ?? null,
     c,

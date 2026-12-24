@@ -12,7 +12,7 @@ import { routeHref, textArg } from '../../state/route.ts';
 import type { BudgetFile, CatalogFile, JGrant, Matter, Program, RsIndexFile, RsPayeesFile, RunReport, UpdateItem } from '../../types.ts';
 import { callProgram } from '../callProgram.ts';
 import { grantDue, programDue, rowAmt } from '../due.ts';
-import { cutNextText, cutoffOf, statusWord } from '../find.ts';
+import { cutNextText, cutoffOf, statusWord, withDeadline } from '../find.ts';
 import { amountParts, choOf } from '../format.ts';
 import { areaLabel, filterJGrants } from '../jgrants.ts';
 import { aiTitle, aiWritten, callKind, isCallStep, isHttps, lastMarked, lastRecorded, matterAi, matterAiTitle, matterCallUpdate, matterStage, safeLinks, twinSeen, updateStage, type RowStage } from '../updates.ts';
@@ -334,7 +334,7 @@ export function programsCorpus(programs: readonly Program[], grants: readonly JG
           external: false
         };
         const end = x.p.deadline ?? x.g?.end;
-        if (today) out.due = programDue({ ...x.p, ...(end ? { deadline: end } : {}) }, today);
+        if (today) out.due = programDue(end ? withDeadline(x.p, end) : x.p, today);
         return withSource(withDate(out, end, 'deadline'), x.p.link);
       }
       const g = x.g;

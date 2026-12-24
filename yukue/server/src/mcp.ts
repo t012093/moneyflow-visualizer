@@ -31,7 +31,8 @@ export function buildMcpServer(data: DataStore, now: () => Date = () => new Date
         annotations: { title: t.title, readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false }
       },
       async args => {
-        const r = t.run(args, { data, today: todayJst(now()) });
+        const at = now();
+        const r = t.run(args, { data, today: todayJst(at), now: at.getTime() });
         if (!r.ok) return { isError: true, content: [{ type: 'text', text: r.error }] };
         return { content: [{ type: 'text', text: JSON.stringify(r.result) }], structuredContent: r.result };
       }

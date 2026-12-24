@@ -7,12 +7,12 @@
  * 並べて数えるもの（isListedGrant）は、制度を見ずに、Jグランツの受付の日付だけで決める（AIのサーバーと、どの画面の数もそろう）。
  */
 import { PREFS } from '../content.ts';
-import type { JGrant, Program } from '../types.ts';
-import { isCutPast, isOver } from './find.ts';
+import type { JGrant } from '../types.ts';
+import { isCutPast, isOver, type Dated } from './find.ts';
 import { normalizeText } from './updates.ts';
 
 /** 補助金と同じ公募の、人が確かめた制度のうち、きょうの状態を読むところ（無ければ null） */
-export type GrantProgram = Pick<Program, 'status' | 'deadline' | 'cutoffs'>;
+export type GrantProgram = Dated;
 
 /** 対象地域は「東京都 / 神奈川県」のように並ぶことがあるので、1つずつに分ける */
 export function areaParts(area: string | null | undefined): string[] {

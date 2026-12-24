@@ -27,6 +27,9 @@ export const fieldLabel = (field: ProfileField, kind: KindId | ''): string => (f
 
 /* ---------- 締切と受付 ---------- */
 
+/** 受付の状態と締切を決めるのに要るところ */
+export type Dated = Pick<Program, 'status' | 'deadline' | 'cutoffs' | 'timeUp'>;
+
 export interface Due {
   /** 締切（YYYY-MM-DD） */
   date: string;
@@ -35,16 +38,29 @@ export interface Due {
   past: boolean;
 }
 
-/** 締切までの日数。締切のない制度・読めない日付は null */
-export function dueOf(p: Pick<Program, 'deadline'>, today: string): Due | null {
+/** 締切の日のうちに、締切の時刻を過ぎたか（印は lib/timeUp.ts が付ける。日付の無い締切・ほかの日には、印があっても見ない） */
+export const isTimeUp = (p: Pick<Program, 'deadline' | 'timeUp'>, today: string): boolean => p.timeUp === true && p.deadline === today;
+
+/**
+ * 締切を、ほかの所が言う日（end：ウォッチの控え、同じ補助金のJグランツの締切）にした制度。
+ * 時刻を過ぎた印は、この制度の締切の日の印なので、同じ日のときだけ引き継ぐ
+ */
+export const withDeadline = <T extends Dated>(p: T, end: string): T => ({ ...p, deadline: end, timeUp: p.deadline === end ? p.timeUp : undefined });
+
+/**
+ * 締切までの日数。締切のない制度・読めない日付は null。
+ * 締切は、時刻が書かれていればその時刻まで（isTimeUp）、書かれていなければその日の終わりまで
+ */
+export function dueOf(p: Pick<Program, 'deadline' | 'timeUp'>, today: string): Due | null {
   if (!p.deadline) return null;
   const n = daysBetween(today, p.deadline);
   if (n === null) return null;
-  return { date: p.deadline, left: n < 0 ? null : n, past: n < 0 };
+  const past = n < 0 || isTimeUp(p, today);
+  return { date: p.deadline, left: past ? null : n, past };
 }
 
 /** 受付が終わっている：この回の受付が終わった（closed）か、締切を過ぎた。受付中とは言わない */
-export function isOver(p: Pick<Program, 'status' | 'deadline'>, today: string): boolean {
+export function isOver(p: Pick<Program, 'status' | 'deadline' | 'timeUp'>, today: string): boolean {
   if (p.status === 'closed') return true;
   const d = dueOf(p, today);
   return !!d && d.past;
@@ -70,7 +86,7 @@ export interface CutoffState {
  * 締切より前に済ませる手順の期限（持続化補助金の「事業支援計画書（様式4）の発行依頼」など）。
  * 期限の日まで間に合う（その日のうちは next）。受付が終わった制度・締切を過ぎた制度は、どちらも null（締切のほうを伝える）
  */
-export function cutoffOf(p: Pick<Program, 'status' | 'deadline' | 'cutoffs'>, today: string): CutoffState {
+export function cutoffOf(p: Dated, today: string): CutoffState {
   const none: CutoffState = { next: null, passed: null };
   if (!p.cutoffs?.length || isOver(p, today)) return none;
   const list = [...p.cutoffs].sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
@@ -86,7 +102,7 @@ export function cutoffOf(p: Pick<Program, 'status' | 'deadline' | 'cutoffs'>, to
 }
 
 /** 締切は過ぎていないが、先に済ませる手順の期限を過ぎた（その手順を済ませた人だけが申請できる）。「受付中」とは言わない */
-export const isCutPast = (p: Pick<Program, 'status' | 'deadline' | 'cutoffs'>, today: string): boolean => !!cutoffOf(p, today).passed;
+export const isCutPast = (p: Dated, today: string): boolean => !!cutoffOf(p, today).passed;
 
 /** 期限を過ぎたことの1行目（「事業支援計画書（様式4）の発行依頼は12月4日（金）で締め切られました」。日付は lib/dates.ts の dayText） */
 export const cutPastText = (c: { what: string; date: string }, today: string): string => `${c.what}は${dayText(c.date, today)}で締め切られました`;
@@ -119,7 +135,7 @@ export function namesDate(text: string, ymd: string): boolean {
  * 受付の文。データの文（「受付中 ・ 2026年12月15日 17時まで…」）は、締切や先の手順の期限を過ぎたら使わない。
  * 受付が終わった制度（closed）は、データの文のまま（「2026年度の受付は終わりました…」）
  */
-export function statusLine(p: Pick<Program, 'status' | 'statusText' | 'deadline' | 'cutoffs'>, today: string): string {
+export function statusLine(p: Dated & Pick<Program, 'statusText'>, today: string): string {
   if (p.status === 'closed') return p.statusText;
   const due = dueOf(p, today);
   if (due?.past) {
@@ -135,7 +151,7 @@ export function statusLine(p: Pick<Program, 'status' | 'statusText' | 'deadline'
 }
 
 /** 受付の状態をひとことで（「受付中」「これから」「通年」「受付終了」「締切を過ぎました」「依頼済みの人だけ」） */
-export function statusWord(p: Pick<Program, 'status' | 'deadline' | 'cutoffs'>, today: string): string {
+export function statusWord(p: Dated, today: string): string {
   if (p.status === 'closed') return '受付終了';
   if (dueOf(p, today)?.past) return '締切を過ぎました';
   if (isCutPast(p, today)) return '依頼済みの人だけ';
@@ -143,8 +159,6 @@ export function statusWord(p: Pick<Program, 'status' | 'deadline' | 'cutoffs'>, 
 }
 
 /* ---------- 並べ方 ---------- */
-
-type Dated = Pick<Program, 'status' | 'deadline' | 'cutoffs'>;
 
 /**
  * 同じ段階のなかの順：締切のあるもの（近い順）→ 締切のないもの → 先に済ませる手順の期限を過ぎたもの → 受付が終わったもの。

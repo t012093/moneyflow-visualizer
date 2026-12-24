@@ -7,14 +7,14 @@ import type { Program } from '../types.ts';
 import { doneText, type AppRecord, type AppRecords } from './apply.ts';
 import { dayText } from './dates.ts';
 import { COUNT_DAYS, programDue, rowAmt } from './due.ts';
-import { byActDay, cutoffOf, dueOf, isOver, statusLine } from './find.ts';
+import { byActDay, cutoffOf, dueOf, isOver, statusLine, type Dated } from './find.ts';
 import { prepNextText, tsu, type Prep, type PrepItem } from './prep.ts';
 import type { Profile } from './profile.ts';
 import { NEAR_DAYS } from './watch.ts';
 
 /* ---------- 帯 ---------- */
 
-type Dated = Pick<Program, 'status' | 'statusText' | 'deadline' | 'cutoffs' | 'short' | 'amt'>;
+type Shown = Dated & Pick<Program, 'statusText' | 'short' | 'amt'>;
 
 /** 帯の答え：残りの日数（大きな数で出す）か、1文 */
 type ApplyAnswer = { left: number } | { text: string };
@@ -24,7 +24,7 @@ type ApplyAnswer = { left: number } | { text: string };
  * 締切の無い制度に「締切は、決まっていません」とは言わない（「生まれて15日以内」のように、人ごとの期限がある制度が多い）。
  * 受付がいつかを言い、期限は applySupport で、データの文のまま出す
  */
-export function applyAnswer(p: Dated, rec: AppRecord | undefined, today: string): ApplyAnswer {
+export function applyAnswer(p: Shown, rec: AppRecord | undefined, today: string): ApplyAnswer {
   if (rec?.done) return { text: `${doneText(rec.done, today)}に、提出しました。` };
   if (isOver(p, today)) return { text: 'この回の受付は、終わりました。' };
   const left = dueOf(p, today)?.left;
@@ -44,7 +44,7 @@ export function limitText(p: Pick<Program, 'statusText'>): string {
 }
 
 /** 答えの下の1行：日付（太い字）と、そのほか（金額か、期限の説明） */
-export function applySupport(p: Dated, rec: AppRecord | undefined, today: string): { day?: string; text: string } {
+export function applySupport(p: Shown, rec: AppRecord | undefined, today: string): { day?: string; text: string } {
   if (rec?.done) return { text: '結果は、申請先からの知らせを待ちます。' };
   if (isOver(p, today)) return { text: statusLine(p, today) };
   const due = programDue(p, today);
@@ -55,7 +55,7 @@ export function applySupport(p: Dated, rec: AppRecord | undefined, today: string
 }
 
 /** 先に済ませる手順の期限を、帯でも言うか：もうすぐ・過ぎた（依頼を済ませた人だけが申請できる） */
-export function cutInBand(p: Pick<Program, 'status' | 'deadline' | 'cutoffs'>, today: string): boolean {
+export function cutInBand(p: Dated, today: string): boolean {
   const c = cutoffOf(p, today);
   return !!c.passed || (!!c.next && c.next.left <= NEAR_DAYS);
 }
@@ -120,7 +120,7 @@ export function otherText(prep: Pick<Prep, 'form' | 'other'>, pf: Pick<Profile, 
 /** 帯のメニューに並べる数 */
 const MENU_MAX = 4;
 
-type Started = Pick<Program, 'id' | 'apply' | 'status' | 'deadline' | 'cutoffs'>;
+type Started = Dated & Pick<Program, 'id' | 'apply'>;
 
 /** 始めた申請（申請の準備ができる制度だけ）を、マイページと同じ順に（find.ts の byActDay）。提出したものは、そのあと */
 export function startedPrograms<P extends Started>(programs: readonly P[], apps: AppRecords, today: string): P[] {

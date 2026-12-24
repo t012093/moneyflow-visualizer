@@ -9,7 +9,7 @@ import type { Program, ProgramApply } from '../types.ts';
 import { hasDraft, type AppRecord } from './apply.ts';
 import { countPlaceholders, type DraftSpec } from './draft.ts';
 import { shortName } from './due.ts';
-import { isCutPast, isOver } from './find.ts';
+import { isCutPast, isOver, type Dated } from './find.ts';
 import { confirmFor } from './match.ts';
 import type { Profile } from './profile.ts';
 import { readCond, type Condition } from './watch.ts';
@@ -87,7 +87,7 @@ export const holesOf = (spec: DraftSpec | null | undefined, rec: AppRecord | und
 /** 対象の確認の印の名前 */
 export const checkKey = (text: string): string => `c:${text}`;
 
-export function prepOf(p: Pick<Program, 'apply' | 'confirm' | 'status' | 'deadline'>, pf: Profile, rec: AppRecord | undefined, today: string): Prep {
+export function prepOf(p: Pick<Program, 'apply' | 'confirm' | 'status' | 'deadline' | 'timeUp'>, pf: Profile, rec: AppRecord | undefined, today: string): Prep {
   const on = (key: string): boolean => rec?.checks[key] === true;
   const form = prepForm(pf);
   const checks = confirmFor(p, pf).map(name => ({ key: checkKey(name), name, note: '', on: on(checkKey(name)) }));
@@ -149,7 +149,7 @@ export interface ProgAct {
  * 制度の行の、いちばん右のボタン（1つの行に1つ）。rec は申請の準備の記録。lv は設定とくらべた段階（設定がまだなら無し）。
  * chosen は、読む人がもう選んだもの（締切をウォッチしている・準備している）の一覧で、段階を見ずに申請へ進めるとき
  */
-export function progAct(p: Pick<Program, 'apply' | 'status' | 'deadline' | 'cutoffs'>, rec: AppRecord | undefined, today: string, opt: { lv?: MatchLevel | null; chosen?: boolean } = {}): ProgAct {
+export function progAct(p: Dated & Pick<Program, 'apply'>, rec: AppRecord | undefined, today: string, opt: { lv?: MatchLevel | null; chosen?: boolean } = {}): ProgAct {
   const over = isOver(p, today);
   if (rec && (rec.done || over)) return { do: 'open', label: '記録を見る', fill: false };
   if (over) return { do: 'wait', label: '次の回を待つ', fill: false };

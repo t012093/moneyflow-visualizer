@@ -17,7 +17,7 @@ import { cutoffOf, isOpenNow } from './find.ts';
 import { isListedGrant, jgrantPhase } from './jgrants.ts';
 import { nextPassed } from './matters.ts';
 import { tidyText } from './text.ts';
-import { aiTitle, callCut, cutText, matterAiTitle, type AiSpot } from './updates.ts';
+import { aiTitle, callCut, cutText, deadlineAhead, matterAiTitle, type AiSpot } from './updates.ts';
 import { canonicalKey, jgrantKey, NEAR_DAYS, programKey, updateKey, type WatchIndex } from './watch.ts';
 
 /* ---------- 割合の書き方 ---------- */
@@ -195,7 +195,7 @@ export function homeAgenda(input: AgendaInput, today: string, opt: AgendaOptions
     });
   }
 
-  const withDeadline = input.updates.filter(u => !u.noise && !!u.deadline && !!parseYmd(u.deadline) && u.deadline >= today);
+  const withDeadline = input.updates.filter(u => !u.noise && !!u.deadline && !!parseYmd(u.deadline) && deadlineAhead(u, today, callProgram(u, join)));
   const updateRow = (u: UpdateItem, key: string, cut: string | null): HomeAgendaRow => ({
     key,
     kind: 'update',

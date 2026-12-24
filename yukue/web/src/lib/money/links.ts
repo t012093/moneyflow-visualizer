@@ -1,7 +1,7 @@
 /** お金の流れの項目のページに出す、同じ分野の動き・制度・ウォッチ中の締切をえらぶ決まり */
 import type { Program, ThemeId, UpdateItem } from '../../types.ts';
 import { daysLeft, deadlineLabel } from '../dates.ts';
-import { isCutPast, isOver, programsFor, statusWord } from '../find.ts';
+import { isCutPast, isOver, programsFor, statusWord, type Dated } from '../find.ts';
 import { pickByTheme } from '../updates.ts';
 import { deadlineTiles, NEAR_DAYS, type DeadlineTile, type WatchIndex, type WatchState } from '../watch.ts';
 
@@ -16,7 +16,7 @@ export function movesOf(updates: readonly UpdateItem[], theme: ThemeId, max: num
 }
 
 /** いま申請できる制度か（「使える制度」と言ってよいか） */
-export const isOpen = (p: Pick<Program, 'status' | 'deadline' | 'cutoffs'>, today: string): boolean => p.status !== 'soon' && !isOver(p, today) && !isCutPast(p, today);
+export const isOpen = (p: Dated, today: string): boolean => p.status !== 'soon' && !isOver(p, today) && !isCutPast(p, today);
 
 /**
  * 分野の制度：「制度をさがす」と同じ順（締切の近い順）。いま申請できるものがあれば、それだけ（見出しは「使える制度」）。
@@ -33,7 +33,7 @@ export interface ProgramState {
 }
 
 /** 制度の行の、受付のことば：締切が先にあれば締切とあと何日、ほかは状態のことば。いつでも申請できるもの（通年）は何も言わない */
-export function programState(p: Pick<Program, 'status' | 'deadline' | 'cutoffs'>, today: string): ProgramState | null {
+export function programState(p: Dated, today: string): ProgramState | null {
   const word = statusWord(p, today);
   if (isOver(p, today) || isCutPast(p, today)) return { text: word, soon: false };
   const left = daysLeft(p.deadline, today), line = deadlineLabel(p.deadline, today);

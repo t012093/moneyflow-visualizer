@@ -14,6 +14,8 @@ export interface ToolContext {
   data: DataStore;
   /** きょう（日本時間、YYYY-MM-DD） */
   today: string;
+  /** いまの時刻（ミリ秒）。締切に時刻（「15時まで」）が書かれた制度を、その時刻に終わりにする。無ければ、日付だけで見る */
+  now?: number;
   /** 道具が思わぬ失敗をしたときに、くわしいことを書く先（既定は標準エラー出力。結果には入れない） */
   log?: (line: string) => void;
 }
@@ -633,33 +635,47 @@ function cutoffState(p: Prog, today: string) {
   return { passed: list.filter(c => c.date < today).at(-1), next: list.find(c => c.date >= today) };
 }
 
-function curatedOpen(p: Prog, today: string): boolean {
+/** きょうの日付と、いまの時刻（ToolContext） */
+type Clock = Pick<ToolContext, 'today' | 'now'>;
+
+/** 締切の時刻：受付の文の「12月15日 17時まで」の「17時」と、その時刻（ミリ秒。日本時間）。書かれていなければ null（読み方は画面の lib/find.ts の deadlineTime と同じ） */
+function deadlineHour(p: Prog): { text: string; at: number } | null {
+  const m = /(\d{1,2})時(?:(\d{1,2})分)?\s*まで/.exec(p.statusText);
+  const [h, min] = [Number(m?.[1]), Number(m?.[2] ?? 0)];
+  if (!m || !p.deadline || h > 24) return null;
+  return { text: `${h}時${min ? `${min}分` : ''}`, at: Date.parse(`${p.deadline}T00:00:00+09:00`) + (h * 60 + min) * 60_000 };
+}
+
+/** 締切を過ぎたか。時刻が書かれた締切は、その日のうちでも、その時刻から（画面の lib/timeUp.ts と同じ決まり） */
+const pastDeadline = (p: Prog, { today, now }: Clock): boolean => !!p.deadline && (p.deadline < today || (now != null && (deadlineHour(p)?.at ?? Infinity) <= now));
+
+function curatedOpen(p: Prog, clock: Clock): boolean {
   // soon：受付の前か、日程の発表待ち／closed：この年度（この回）の受付は終わった
   if (p.status === 'soon' || p.status === 'closed') return false;
-  if (p.deadline && p.deadline < today) return false;
+  if (pastDeadline(p, clock)) return false;
   // 先に済ませる手順の期限を過ぎたら、すでに済ませた人しか申請できないので「いま受付中」とはしない
-  return !cutoffState(p, today).passed;
+  return !cutoffState(p, clock.today).passed;
 }
 
 /** 受付が終わった回か：この回の受付が終わった（closed）か、締切を過ぎた（画面の lib/find.ts の isOver と同じ決まり） */
-function curatedOver(p: Prog, today: string): boolean {
-  return p.status === 'closed' || (!!p.deadline && p.deadline < today);
-}
+const curatedOver = (p: Prog, clock: Clock): boolean => p.status === 'closed' || pastDeadline(p, clock);
 
 /** 受付の状態の文。締切や、先に済ませる手順の期限を過ぎたら、データの「受付中…」の文は使わない */
-function curatedStatus(p: Prog, today: string): string {
+function curatedStatus(p: Prog, clock: Clock): string {
+  const { today } = clock;
   if (p.status === 'soon' || p.status === 'closed') return p.statusText;
-  // 文の中の日付は「12月15日（火）」の形（text.ts の dayText。docs/dates.md）
-  if (p.deadline && p.deadline < today) return `締切の${dayText(p.deadline, today)}を過ぎました。次の受付は公式ページで確かめてください。`;
+  // 文の中の日付は「12月15日（火）17時」の形（text.ts の dayText。docs/dates.md）
+  const until = p.deadline ? `${dayText(p.deadline, today)}${deadlineHour(p)?.text ?? ''}` : '';
+  if (pastDeadline(p, clock)) return `締切の${until}を過ぎました。次の受付は公式ページで確かめてください。`;
   const { passed } = cutoffState(p, today);
-  if (passed) return `${passed.what}は${dayText(passed.date, today)}で締め切られました。すでに依頼した人だけが${p.deadline ? `、${dayText(p.deadline, today)}までに` : ''}申請できます。`;
+  if (passed) return `${passed.what}は${dayText(passed.date, today)}で締め切られました。すでに依頼した人だけが${until ? `、${until}までに` : ''}申請できます。`;
   return p.statusText;
 }
 
 /** 次に動くべき日：まだの手順の期限か、締切の近いほう */
-function actBy(p: Prog, today: string): string | undefined {
-  const next = cutoffState(p, today).next?.date;
-  const deadline = p.deadline && p.deadline >= today ? p.deadline : undefined;
+function actBy(p: Prog, clock: Clock): string | undefined {
+  const next = cutoffState(p, clock.today).next?.date;
+  const deadline = pastDeadline(p, clock) ? undefined : p.deadline;
   return next && (!deadline || next <= deadline) ? next : deadline;
 }
 
@@ -667,7 +683,8 @@ function jgrantOpen(g: JGrant, today: string): boolean {
   return (!g.start || g.start <= today) && (!g.end || g.end >= today);
 }
 
-function programLite(p: Prog, today: string) {
+function programLite(p: Prog, clock: Clock) {
+  const { today } = clock;
   return {
     id: p.id,
     name: p.name,
@@ -677,9 +694,9 @@ function programLite(p: Prog, today: string) {
     amount: p.amt,
     amountNote: p.amtNote,
     by: p.by,
-    status: curatedStatus(p, today),
-    openNow: curatedOpen(p, today),
-    ...(p.deadline ? { deadline: p.deadline, ...(p.deadline >= today ? { daysLeft: daysBetween(today, p.deadline) } : {}) } : {}),
+    status: curatedStatus(p, clock),
+    openNow: curatedOpen(p, clock),
+    ...(p.deadline ? { deadline: p.deadline, ...(pastDeadline(p, clock) ? {} : { daysLeft: daysBetween(today, p.deadline) }) } : {}),
     // 締切より前に済ませる手順の期限。「締切まであと◯日」より先に伝える
     ...(p.cutoffs?.length
       ? { cutoffs: p.cutoffs.map(c => ({ date: c.date, what: c.what, passed: c.date < today, ...(c.date >= today ? { daysLeft: daysBetween(today, c.date) } : {}) })) }
@@ -687,7 +704,7 @@ function programLite(p: Prog, today: string) {
     ...(p.criteria?.length ? { criteria: p.criteria.slice(0, 4) } : {}),
     // 下書きのひな形がある（申請の準備に「下書き」の段階がある）。受付が終わった回には渡さない
     // （画面も、その回には下書きの段階を出さない：lib/apply.ts の applySteps。無い下書きを約束しない）
-    ...(p.apply?.draft && !curatedOver(p, today) ? { draftHelp: true } : {}),
+    ...(p.apply?.draft && !curatedOver(p, clock) ? { draftHelp: true } : {}),
     checkedAt: p.checkedAt ?? null,
     link: p.link
   };
@@ -937,7 +954,8 @@ const findPrograms = tool({
     source: z.enum(['all', 'curated', 'jgrants']).optional().describe('どちらから探すか（既定 all）'),
     limit: limitArg
   }),
-  handler: (q, { data, today }) => {
+  handler: (q, { data, today, now }) => {
+    const clock = { today, now };
     const ts = terms(q.query);
     const limit = capLimit(q.limit);
     const until = q.deadlineWithinDays != null ? addDays(today, Math.max(0, Math.round(q.deadlineWithinDays))) : null;
@@ -951,11 +969,11 @@ const findPrograms = tool({
       else {
         const keep = (p: Prog) =>
           (!q.audience || p.aud.includes(q.audience)) &&
-          (!q.openNow || curatedOpen(p, today)) &&
-          (!until || ((d => !!d && d <= until)(actBy(p, today))));
+          (!q.openNow || curatedOpen(p, clock)) &&
+          (!until || ((d => !!d && d <= until)(actBy(p, clock))));
         const hits = ts.length ? rank(curated, ts, () => 0, keep) : curated.map(x => x.item).filter(keep);
         const items = hits.slice(0, limit);
-        out.curated = { total: hits.length, items: items.map(p => programLite(p, today)) };
+        out.curated = { total: hits.length, items: items.map(p => programLite(p, clock)) };
         sources.push(...items.flatMap(p => [p.link, ...(p.sources ?? [])]));
         if (q.area) notes.push('主な制度（curated）は国の制度で、地域では絞り込んでいません。');
         if (items.some(p => !p.checkedAt)) notes.push('checkedAt のない制度は、金額や条件を公式ページで確かめる前のものです。');
@@ -1004,7 +1022,7 @@ const search = tool({
     query: queryArg('探すことば'),
     limit: z.number().min(1).max(MAX.limit).optional().describe('種類ごとに返す件数（既定5、最大10）')
   }),
-  handler: ({ query, limit }, { data, today }) => {
+  handler: ({ query, limit }, { data, today, now }) => {
     const ts = terms(query);
     const n = capLimit(limit, 5, 10);
     const groups: Record<string, unknown> = {};
@@ -1025,7 +1043,7 @@ const search = tool({
     if (cur) {
       const hits = rank(cur, ts, () => 0);
       programTotal += hits.length;
-      programs.push(...hits.slice(0, n).map(p => ({ from: '主な制度', ...programLite(p, today) })));
+      programs.push(...hits.slice(0, n).map(p => ({ from: '主な制度', ...programLite(p, { today, now }) })));
       sources.push(...hits.slice(0, n).map(p => p.link));
     }
     const jg = data.jgrants();
@@ -1386,7 +1404,7 @@ const showOnScreen = tool({
     query: z.string().max(ACTION_LABEL_RULE.searchQueryMax).optional(),
     view: z.enum(SCREEN_VIEWS).optional()
   }),
-  handler: (q, { data, today }) => {
+  handler: (q, { data, today, now }) => {
     const fail = (note: string): ToolResult => ({ ok: false, note, sources: [] });
     const done = (screen: ScreenAction): ToolResult => ({ ok: true, screen, sources: [] });
     switch (q.kind) {
@@ -1405,7 +1423,7 @@ const showOnScreen = tool({
         const p = q.id ? data.program(q.id) : null;
         if (!p?.apply) return fail('その制度には、申請の準備の画面がありません。');
         // 受付が終わった回には、申請の準備をすすめない（画面の制度の行も、かんたん応答も、その回には申請の準備を出さない）
-        if (curatedOver(p, today)) return fail('その制度は受付が終わった回なので、申請の準備は開きません。受付の状態と公式ページを伝えてください。');
+        if (curatedOver(p, { today, now })) return fail('その制度は受付が終わった回なので、申請の準備は開きません。受付の状態と公式ページを伝えてください。');
         return done({ label: '申請の準備を開く', action: { kind: 'apply', id: p.id } });
       }
       case 'watch': {
