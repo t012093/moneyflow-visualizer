@@ -1,0 +1,97 @@
+/* 申請の準備（views/ApplyView.tsx・components/apply/）。縦の線と印の形は、kit.css の .k-steps。
+   印のあとの字の列は、広い幅で 64px（丸38 + 間26）、見出しが行の上に来る幅で 58px（丸36 + 間22） */
+.ap{--t:64px}
+
+/* ---------- 帯 ---------- */
+.ap .k-top:focus{outline:0}
+.ap-day{margin-right:16px}
+.ap-cut>*{margin:0;font-size:inherit;line-height:inherit}
+.k-band .ap-cut b{color:inherit}
+.ap-none .k-top{font-size:26px}
+.ap-strip:not(:has(>:not(:empty))){display:none}
+.ap-strip{padding-bottom:28px}
+
+/* ---------- 段階 ---------- */
+/* 見出しは、その段階へ移るボタン */
+.ap-h{display:flex;align-items:baseline;gap:12px;color:inherit;font:inherit;text-align:start}
+.ap-h:hover>:last-child{text-decoration:underline;text-decoration-thickness:2px;text-underline-offset:.22em}
+.k-step .k-state,.k-step .fd-cut{font-size:16px}
+/* 印の丸の中の、押す四角（見えないが、丸いっぱい） */
+.k-o input{position:absolute;inset:0;width:100%;height:100%;margin:0;opacity:0;cursor:pointer}
+.k-o:has(:focus-visible){outline:3px solid var(--ink);outline-offset:3px}
+.k-ck .keep-at{margin-left:var(--t)}
+/* 印のあとに続く文・たたんだ中身 */
+.ap-b{padding:14px 0 0 var(--t)}
+.ap-quiet{color:var(--quiet);font-size:16px;line-height:1.7;word-break:keep-all;overflow-wrap:anywhere}
+.ap-gap{word-spacing:.6em}
+.ap-gap+.lnk{color:var(--ink);white-space:nowrap}
+.ap-msg{font-size:17px;font-weight:700;line-height:1.7;word-break:keep-all;overflow-wrap:anywhere}
+.ap-msg:empty{display:none}
+.ap-words{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 26px}
+.ap-words:empty{display:none}
+.ap-why{margin-top:4px}
+.ap-reasons li{display:grid;grid-template-columns:148px minmax(0,1fr);column-gap:20px;padding:9px 0;border-bottom:1px solid var(--rule-3)}
+.ap-list{display:grid;gap:8px}
+.ap-list li{padding-left:1.1em;text-indent:-1.1em}
+.ap-list li::before{content:"・"}
+/* あてはまる人だけのもの：線の印ではないので、小さな丸。線は、上の並びのものが通っている */
+.ap-some-h{padding-top:22px;font-size:17px;font-weight:700}
+.ap-some li::before,.ap-some li:first-child::after{display:none}
+.ap-some .k-o{width:26px;height:26px;margin:6px}
+.ap-some .k-o .ic{width:14px;height:14px}
+.ap-some .k-t b{font-size:18px}
+.k-ck.ap-some label,.k-ck.ap-some li:first-child label{padding:9px 0}
+/* 印の無い段階は、縦の線が通りぬける */
+.ap-thru .k-b{position:relative}
+.ap-thru .k-b::before,.ap-mid::after{content:"";position:absolute;top:calc(-1*var(--g));bottom:-9000px;left:calc(var(--c) - 1px);width:2px;background:var(--track)}
+.ap-thru.is-passed .k-b::before,.ap-mid.is-line::after{left:calc(var(--c) - 2px);width:4px;background:var(--bar)}
+.ap-mid::after{top:19px}
+.ap-thru .ap-b:first-child{padding-top:0}
+
+/* ---------- 下書き・提出 ---------- */
+.ap-end{display:grid;gap:12px;min-width:0;padding-top:3px;font-size:17px;line-height:1.7;word-break:keep-all;overflow-wrap:anywhere}
+.ap-end h3{font-size:20px;font-weight:700;line-height:1.6}
+.ap-end .k-acts{margin:8px 0}
+.ap-end .fd-cutpast{margin:0}
+.ap-done{display:grid;justify-items:start}
+.ap-done:not(:has(>:not(:empty))){display:none}
+.ap-q{display:grid;gap:8px;max-width:720px;margin-top:8px}
+.ap-q label{font-weight:700}
+.ap-part{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:2px 16px}
+.ap-part span{color:var(--quiet);font-size:16px}
+.ap-hl{display:grid;min-width:0}
+.ap-hl>*{grid-area:1/1}
+.ap-hl .ta{white-space:pre-wrap;overflow-wrap:anywhere;word-break:normal}
+.ap-hl-b{border-color:transparent;color:transparent;pointer-events:none}
+.ap-hl-b mark{background:var(--rule-2);color:transparent;border-radius:3px;box-shadow:0 2px 0 var(--bar)}
+.ap-hl textarea{position:relative;overflow:hidden;background:transparent;resize:none}
+.ap-send{display:grid;gap:6px;max-width:720px;margin-top:14px}
+
+@container main (max-width:1023.98px){
+  .ap{--t:58px}
+  .k-step .k-side>*{width:100%}
+  .k-step .k-state{margin-top:0}
+}
+@container main (max-width:719.98px){
+  .ap-none .k-top{font-size:21px}
+  .ap-day{margin-right:12px}
+  .ap-reasons li{display:block}
+  .ap-reasons b{display:block}
+  .ap-end h3{font-size:18.5px}
+  .ap-end,.ap-msg{font-size:16px}
+  .ap-end .k-acts .btn{max-width:none}
+  .ap-words{gap:2px 24px}
+}
+@media (forced-colors:active){
+  .k-ck li::before,.k-ck li::after,.k-end::before,.ap-mid::after,.ap-thru .k-b::before{forced-color-adjust:none;background:CanvasText}
+  .k-o{border-color:CanvasText;background:Canvas}
+  .is-done .k-o{background:CanvasText;color:Canvas}
+  .is-next .k-o{outline:2px solid CanvasText;outline-offset:4px}
+  .ap-hl-b mark{forced-color-adjust:none;background:none;outline:1px solid CanvasText}
+}
+/* 紙には、たたんだ中身も刷る。押すところは刷らない */
+@media print{
+  .ap .k-fold-b[hidden]{display:grid!important}
+  .ap :is(.k-acts,.ap-words button,.ap-quiet button,.ap-send,.k-fold-t .ic){display:none}
+  .ap .k-ck li,.ap .ap-q{break-inside:avoid}
+}
