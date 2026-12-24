@@ -148,19 +148,23 @@ export function MoneyTable({ fm, use }: { fm: FlowModel; use: FlowUse | null }) 
           </tbody>
         </table>
         {/* 番号は、表の中の番号と同じ順。資料の中の場所は、行の数だけあって長いので、たたんでおく */}
-        <ol className="mn-notes" aria-label="表の出典">
-          {notes.map((n, i) => (
-            <li key={n.id}>
-              <span className="n">{i + 1}</span>
-              <span>
-                <SrcLink link={n} />
-              </span>
-            </li>
-          ))}
-        </ol>
-        <Fold label="資料の中の場所">
-          <SourceList refs={[...refs, ...(pop ? [{ source: pop, where: pop.where ?? null }] : [])]} />
-        </Fold>
+        {notes.length > 0 && (
+          <>
+            <ol className="mn-notes" aria-label="表の出典">
+              {notes.map((n, i) => (
+                <li key={n.id}>
+                  <span className="n">{i + 1}</span>
+                  <span>
+                    <SrcLink link={n} />
+                  </span>
+                </li>
+              ))}
+            </ol>
+            <Fold label="資料の中の場所">
+              <SourceList refs={[...refs, ...(pop ? [{ source: pop, where: pop.where ?? null }] : [])]} />
+            </Fold>
+          </>
+        )}
         <AboutNumbers whole={!use} />
       </div>
     </Block>

@@ -73,7 +73,7 @@ export function WholePage() {
             <a className="btn btn-ghost" href={routeHref('projects')}>
               事業と支出先を見る
             </a>
-            <AskButton question="一般会計について教えて" />
+            <AskButton question="いちばん大きい支出は？" />
           </div>
           <SourceList refs={originOf(budget, { kind: 'whole' })} />
         </div>

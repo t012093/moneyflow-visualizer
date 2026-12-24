@@ -48,6 +48,9 @@
   :is(.cats-left,.cats-sk-head,.cats-foot,.cats-sk-foot){padding-right:0}
   :is(.cats-list,.cats-sk-list){margin-top:14px}
 }
+@container main (max-width:719.98px){
+  .cats-sk-fold{min-height:44px}
+}
 @container main (max-width:599.98px){
   :is(.cats-head,.cats-sk-count) .n{font-size:68px;line-height:68px}
   :is(.cats-top,.cats-sk-top,.cats-line,.cats-sk-line,.cats-sk-fold,.cats-none){font-size:16px}

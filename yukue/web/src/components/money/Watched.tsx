@@ -50,7 +50,7 @@ export function Watched({ theme, name }: { theme: ThemeId; name: string }) {
             ))}
           </ol>
         </div>
-        <StaleLine on={stale.line} n={stale.n} className="mn-stale" />
+        <StaleLine on={stale.line} n={stale.n} />
       </Pond>
     </section>
   );

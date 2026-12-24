@@ -60,6 +60,7 @@ describe('文を分ける', () => {
     });
     expect(lifeLine('短い。短い。')).toEqual({ lead: '短い。', rest: '短い。' });
     expect(lifeLine('一文だけ。')).toEqual({ lead: '一文だけ。', rest: '' });
+    expect(lifeLine(undefined)).toEqual({ lead: '', rest: '' });
     expect(lifeLine('')).toEqual({ lead: '', rest: '' });
   });
 

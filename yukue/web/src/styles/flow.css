@@ -214,12 +214,13 @@
   .mn-tbl tbody tr{display:flex;flex-wrap:wrap;align-items:baseline;padding:14px 0 15px;border-bottom:1px solid var(--rule)}
   .mn-tbl tbody tr:first-child{border-top:2px solid var(--ink)}
   .mn-tbl tbody :is(th,td),.mn-tbl .mn-grp th{width:auto;padding:0!important;border:0}
-  .mn-tbl tbody th:first-child{flex:1 1 0;min-width:0;width:auto}
+  .mn-tbl tbody th:first-child{flex:1 1 40%;min-width:0;width:auto}
   .mn-tbl tbody td.mn-v{flex:none;padding-left:14px!important}
-  .mn-tbl td:not(.mn-v){flex:0 0 auto;min-width:50%;max-width:100%;display:flex;gap:8px;font-size:16px;line-height:1.7;white-space:nowrap}
-  .mn-tbl td:not(.mn-v)::before{content:attr(data-l);color:var(--quiet)}
-  .mn-tbl td.mn-dc{min-width:100%;white-space:normal}
-  .mn-tbl td.mn-dc::before{flex:none}
+  /* 見出しと数字を1行に。見出しが長いときだけ折り返す（数字の中では折らない） */
+  .mn-tbl td:not(.mn-v){flex:0 0 auto;min-width:50%;max-width:100%;font-size:16px;line-height:1.7;text-align:left;white-space:normal;word-break:keep-all}
+  .mn-tbl td:not(.mn-v)::before{content:attr(data-l);margin-right:8px;color:var(--quiet);word-break:normal}
+  .mn-tbl tbody td:not(.mn-v){padding-right:12px!important}
+  .mn-tbl td.mn-dc{min-width:100%}
   .mn-tbl .is-sum{border-bottom-color:var(--ink)}
   .mn-tbl .mn-grp{padding:26px 0 6px;border-bottom:1px solid var(--ink)}
   .mn-tbl .mn-grp:first-child{padding-top:0;border-top:0}
