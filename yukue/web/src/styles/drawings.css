@@ -1,0 +1,40 @@
+/* お金の流れの図（ホームとお金の流れ）。線の色は styles.css の --k0〜--k5、えらんだ流れは --r0〜--r5。
+   横は幅いっぱいに伸ばし、高さと線の太さは px のまま。左右の余白は、ページの余白（--m）と同じ割合にそろえてある */
+.fl{position:relative}
+.fl svg{display:block;max-width:none;pointer-events:none}
+.fl svg path{fill:none;vector-effect:non-scaling-stroke}
+.fl .k0{stroke:var(--k0)}.fl .k1{stroke:var(--k1)}.fl .k2{stroke:var(--k2)}.fl .k3{stroke:var(--k3)}.fl .k4{stroke:var(--k4)}.fl .k5{stroke:var(--k5)}
+.fl .is-on .k0{stroke:var(--r0)}.fl .is-on .k1{stroke:var(--r1)}.fl .is-on .k2{stroke:var(--r2)}.fl .is-on .k3{stroke:var(--r3)}.fl .is-on .k4{stroke:var(--r4)}.fl .is-on .k5{stroke:var(--r5)}
+.fl .ds{stroke-dasharray:6 5}
+.fl svg .fl-deep{fill:var(--deep)}
+
+/* ---------- 川（広い画面） ---------- */
+.fl-wide{max-width:1440px;margin:0 auto}
+.fl-flow{position:relative;height:var(--fl-h)}
+.fl-flow>svg{width:100%;height:100%;stroke-width:var(--fl-sw)}
+.fl-src{position:absolute;inset:0 0 auto}
+.fl-src li{position:absolute;left:var(--x);top:3px;width:max-content;max-width:var(--w);line-height:1.3;font-size:15px;font-weight:700}
+.fl-src b{display:block}
+.fl-src .n{display:block;font-size:clamp(21px,1.8cqw,26px);font-weight:400;line-height:1.1}
+.fl-total{position:absolute;left:32.361%;top:var(--fl-cy);transform:translate(-50%,-52%);color:var(--on-deep);white-space:nowrap;line-height:1;text-align:center}
+.fl-total .n{font-weight:200;font-size:clamp(72px,7.4cqw,106px);letter-spacing:-.01em}
+.fl-total small{font-size:clamp(18px,1.7cqw,24px);margin-left:.35em}
+.fl-total-note{display:block;font-size:16px;line-height:1.4;margin-top:4px}
+.fl-cap{position:absolute;left:58.056%;width:11.6%;top:calc(var(--fl-cy) - 24px);font-size:15px;line-height:1.55;color:var(--quiet)}
+.fl-aside{position:absolute;z-index:1;right:var(--m);top:14px}
+.fl-uses{display:grid;padding:9px var(--m) 0}
+.fl-use{display:flex;flex-direction:column;align-items:flex-start;padding:0 6px 6px 0;line-height:1.4;color:inherit;text-decoration:none}
+.fl-use b{font-size:17px;font-feature-settings:"palt"}
+.fl-amt{white-space:nowrap}
+.fl-use .n{font-size:var(--fl-num);line-height:1.08}
+.fl-use small{font-size:15px;margin-left:3px}
+.fl-use em{font-style:normal;font-size:15px;color:var(--quiet);margin-top:2px}
+button.fl-use:hover b,a.fl-use:hover b{text-decoration:underline;text-decoration-thickness:3px;text-underline-offset:.3em}
+.fl-use[aria-pressed="true"],.fl-use.is-on,.fl-use[aria-pressed="true"] em,.fl-use.is-on em{color:var(--soon)}
+
+/* 上から流れこむ動き。来たときに1回だけ */
+@media (prefers-reduced-motion:no-preference){
+  .fl-pour{animation:fl-pour 1.1s cubic-bezier(.4,0,.2,1)}
+  @keyframes fl-pour{from{clip-path:inset(0 0 100%)}to{clip-path:inset(0 0 -1%)}}
+  .fl path{transition:stroke .4s}
+}
