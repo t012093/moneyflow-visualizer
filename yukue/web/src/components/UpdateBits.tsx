@@ -71,9 +71,11 @@ export const UNRECORDED_MARK = '記録なし';
 
 /**
  * 行の段階の点の読み上げに添える、前の段階の記録のこと（記録なしの段階があるときだけ）：
- * 前の段階がどれも記録なしなら「前の段階の記録はありません」、一部なら「前の段階のうちN段階は、記録がありません」
+ * 前の段階がどれも記録なしなら「前の段階の記録はありません」、一部なら「前の段階のうちN段階は、記録がありません」。
+ * 記録の有無がまだ分からないとき（unsure）は、何も言わない
  */
-export function unrecordedNote(st: Pick<RowStage, 'reached' | 'at' | 'stopped' | 'recorded'>): string {
+export function unrecordedNote(st: Pick<RowStage, 'reached' | 'at' | 'stopped' | 'recorded' | 'unsure'>): string {
+  if (st.unsure) return '';
   const before = Array.from({ length: st.at }, (_, i) => stepForm(st, i));
   const nr = before.filter(f => f === 'nr').length;
   if (!nr) return '';
@@ -156,7 +158,7 @@ export function StageLine({ steps, st }: { steps: readonly string[]; st: RowStag
             </span>
             {/* 進めている段階（属する案件が、まだ着いていない段階）は、ウォッチの段階の線と同じく、半分の塗りの点と点線（.go） */}
             {form === 'go' && <span className="sr">（まだ着いていません。進めているところです）</span>}
-            {form === 'nr' && <span className="tk-d tk-unrec">{UNRECORDED_MARK}</span>}
+            {form === 'nr' && !st.unsure && <span className="tk-d tk-unrec">{UNRECORDED_MARK}</span>}
             {past && <span className="sr">{past.sr}</span>}
           </li>
         );

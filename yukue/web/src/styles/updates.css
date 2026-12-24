@@ -1,78 +1,169 @@
-/* 政策の動き（views/UpdatesView.tsx）。段階の印と線・AIが書いた文の札・まだ決まっていないことの形は、styles/kit.css と styles.css */
+/* 政策の動き（views/UpdatesView.tsx、components/updates/）。帯・節・札の形は kit.css と styles.css、
+   段階の点と線・AIの札・まだ決まっていないことの形も、あちらにある。ここは、この画面だけのもの：
+     種類の切りかえ、条件の札、日ごとの節、行（左に締切・段階・種類、まん中に題、右はしに開く印）、開いた中 */
 
-/*
- * 政策の動きのカードの見出しの行（views/UpdatesView.tsx）：種類・題（見出し h3 の中のボタン）・段階・要約・府省などの並び。
- * 並びの形は、前のボタン全体の形（styles.css の .up-h）と同じ。ボタンは題だけを持ち、押せる所（::after）を行の全体に広げる。
- * フォーカスの枠も、行の全体に出す。styles.css の .up-h の形（グリッド・上下のあき）は、ここで外す（置き場所のクラスから書く）
- */
-.up-hw{position:relative;display:grid;grid-template-columns:78px minmax(0,1fr) auto;gap:3px 14px;padding:14px 0;align-items:start}
-.up-hd{font:inherit;min-width:0}
-.up .up-hd .up-h{display:block;width:100%;padding:0}
-.up .up-hd .up-h::after{content:"";position:absolute;inset:0}
-.up .up-hd .up-h:focus-visible{outline:none}
-.up .up-hd .up-h:focus-visible::after{outline:2px solid var(--accent);outline-offset:2px;border-radius:4px}
-.up-hw:hover .up-title{color:var(--accent)}
-@container main (max-width:620px){
-  .up-hw{grid-template-columns:minmax(0,1fr);gap:4px}
+/* ---------- 帯 ---------- */
+/* 種類：「すべて」の下に、2列。読み上げだけの単位が、せまい幅で横に流れる列の外へはみ出さないように、位置の基準を列に置く */
+.up-types{display:block}
+.up-types .k-local{position:relative;display:grid;grid-template-columns:repeat(2,max-content);column-gap:clamp(18px,2cqw,30px)}
+.up-types li:first-child{grid-column:1/-1}
+.up-types button{padding:5px 0}
+/* 0件は、大きな数にしないで、文の字のまま */
+.up-cnt b:not(.n){font-weight:inherit}
+/* えらんでいる条件：押すと外す */
+.up-conds{margin-top:14px}
+.up-conds .chip{min-height:42px;padding:5px 16px;border-color:var(--deep-line);background:none;color:var(--on-deep);font-size:16px;text-align:start}
+.up-conds .chip:hover{background:rgba(255,255,255,.12)}
+.up-conds .chip .ic{width:12px;height:12px;stroke-width:2.6}
+.up-band .eyebrow{margin-top:14px;color:var(--on-deep-2);font-size:17px;line-height:1.7;word-break:keep-all}
+#upF .ic{width:13px;height:13px;stroke-width:3;transform:rotate(90deg)}
+#upF[aria-expanded="true"] .ic{transform:rotate(-90deg)}
+
+/* ---------- 絞り込みの欄 ---------- */
+/* えらんだ札は、さわっているあいだも、塗りのまま（字が読めるように） */
+#upFP .chip[aria-pressed="true"]:hover{background:var(--fill)}
+#upFP .inp{max-width:560px}
+.up-all{display:inline-flex;align-items:center;gap:12px;min-height:46px;margin-right:12px;font-weight:700;cursor:pointer}
+.up-all input{flex:none;width:22px;height:22px;margin:0}
+
+/* ---------- 日ごとの節 ---------- */
+.feed{padding-top:8px}
+.k-sec+.feed{padding-top:24px}
+.k-sec.up-day{padding-top:48px}
+.up-today{display:block}
+.up-day .k-cnt .n{font-size:48px}
+/* 節の見出しの列に合わせて、右の列に置くもの（もっと見る・0件のこと） */
+.up-end{max-width:1440px;margin:0 auto;padding:30px var(--m) 0 calc(var(--m) + 300px)}
+.feed-more{display:flex;flex-wrap:wrap;align-items:center;gap:12px 22px}
+.feed-more .btn{min-width:208px}
+.feed-more .cap{color:var(--quiet);font-size:16px}
+.up-pt-go{padding-top:18px}
+
+/* ---------- 行 ----------
+   左の列は --w。題は文書では先にあり、締切・段階・種類は、そのうしろから左へ置く */
+.up{--w:196px;border-bottom:1px solid var(--rule)}
+.up-hw{position:relative;display:grid;grid-template-columns:var(--w) minmax(0,1fr) 20px;column-gap:22px;padding:20px 0 22px}
+.k-b>.up:first-child>.up-hw{padding-top:4px}
+.up-n{grid-area:1/2;min-width:0}
+.up-when{grid-area:1/1;min-width:0}
+.up-sign{grid-area:1/3;justify-self:end;padding-top:6px;color:var(--quiet)}
+.up-sign .ic{display:block;width:16px;height:16px;stroke-width:2.6;transform:rotate(90deg)}
+.up-hw:has([aria-expanded="true"]) .up-sign .ic{transform:rotate(-90deg)}
+.up-hw:hover .up-sign{color:var(--ink)}
+.up h3{font-size:21px;line-height:1.5;word-break:keep-all;overflow-wrap:anywhere}
+.up-sum{margin-top:4px;font-size:17px;line-height:1.7;word-break:keep-all;overflow-wrap:anywhere}
+.up-meta{display:flex;flex-wrap:wrap;align-items:baseline;gap:0 20px;margin-top:4px;color:var(--quiet);font-size:16px;line-height:1.7}
+.up-meta>*{min-width:0;overflow-wrap:anywhere}
+.up-meta b,.up-meta .w-on{color:var(--ink);font-weight:700}
+.up-meta .w-on .ic{width:14px;height:14px;margin-right:6px;stroke-width:3;vertical-align:-1px}
+.up-meta .keep-dot{margin-right:7px}
+/* いつまで・段階・種類 */
+.up-when .k-days{font-size:18px}
+.up-when .k-days .n{font-size:40px}
+.up-when .k-days.is-word{font-size:24px;line-height:1.35}
+.up-when .k-date{margin-top:6px}
+.up-when .is-word+.k-date{margin-top:0}
+.up-stage{display:flex;margin-top:2px}
+.up-stage .st{font-size:18px;line-height:1.6}
+.up-stage .st.closed{color:var(--ink);font-weight:700}
+.up-stage:first-child{margin-top:0}
+.up-closed{font-size:16px;line-height:1.6;word-break:keep-all}
+.up-type{color:var(--quiet);font-size:16px;line-height:1.7}
+.up-type:first-child{padding-top:3px}
+/* 締切より前の手順の期限（題の下。リンクがあるので、押せる所の外に） */
+.up .up-cut{margin:-10px 0 22px calc(var(--w) + 22px)}
+
+/* ---------- 開いた中 ----------
+   題の列から右はしまで。左に見出し、右に中身 */
+.up-body{padding:0 0 30px calc(var(--w) + 22px);font-size:17px;line-height:1.7}
+.up-body>*{border-bottom:1px solid var(--rule-3)}
+.up-body>:first-child{border-top:1px solid var(--rule-2)}
+.up-body>:last-child{border-bottom:0}
+.up-body>.ai-help{padding:12px 0}
+.up-part,.qa>div{display:grid;grid-template-columns:176px minmax(0,1fr);column-gap:20px;padding:12px 0}
+.qa>div+div{border-top:1px solid var(--rule-3)}
+.up-body :is(.qa dt,.d-sub){font-size:16px;font-weight:700;line-height:1.8;word-break:keep-all}
+.qa dd,.up-part-b{min-width:0}
+.qa dd{word-break:keep-all;overflow-wrap:anywhere}
+.up-part .wo li:last-child{padding-bottom:0;border-bottom:0}
+.up-body .src{padding:12px 0}
+.up-twin .lnk{margin-left:.4em}
+.up-acts{display:flex;flex-wrap:wrap;align-items:center;gap:6px 28px;padding:12px 0}
+.up-acts :is(.tog,.lnk){font-size:17px}
+.d-sub .up-ai{margin-left:0}
+.up-part-b>.srcs{margin-top:-2px}
+.up-lifew .life{margin-top:8px}
+.up-lifew .file-note{margin-top:10px}
+.docs,.pts{display:grid;gap:8px}
+.docs li{display:grid;grid-template-columns:64px minmax(0,1fr);column-gap:12px;align-items:baseline}
+.doc-k{color:var(--quiet);font-size:16px}
+.docs .lnk,.pt-p{font-weight:500}
+.pt-q{color:var(--quiet);font-size:16px}
+
+/* ==================== 幅で変わる形 ==================== */
+@container main (max-width:1439.98px){.up-end{padding-left:calc(var(--m) + 284px)}}
+@container main (max-width:1240px){
+  .up{--w:160px}
+  .up-end{padding-left:calc(var(--m) + 236px)}
+  .up-part,.qa>div{grid-template-columns:140px minmax(0,1fr)}
+  /* 段階の線は、題の列いっぱいに */
+  .up-lifew{display:block}
+}
+@container main (max-width:1023.98px){
+  .up-types{margin-top:2px}
+  .up-types .k-local{display:flex}
+  .up-types button{padding:11px 0}
+  .up-band .eyebrow{margin-top:10px;font-size:16px}
+  .feed,.k-sec+.feed{padding-top:0}
+  .k-sec.up-day{padding-top:44px}
+  .up-day .k-side{margin-bottom:12px}
+  .up-today{display:inline;margin-right:.3em}
+  .up-day .k-cnt .n{font-size:40px}
+  .up-end{padding-left:var(--m)}
+  .up-part-b>.srcs{margin-top:-7px}
+}
+@container main (max-width:719.98px){
+  /* 一覧に無いことの1文は、太い文のつぎの行から */
+  #v-updates .nh-line b+span{display:block;margin:0}
+  .k-sec.up-day{padding-top:36px}
+  .up-day:first-child{padding-top:26px}
+  .up-day .k-cnt .n{font-size:36px}
+  .up-key{display:none}
+  .up{--w:0px}
+  .up-hw{grid-template-columns:minmax(0,1fr) 16px;column-gap:14px;padding:16px 0 18px}
+  /* いつまで・段階・種類は、題の上の1行に続けて（入らなければ折る） */
+  .up-when{grid-area:1/1/2/-1;display:flex;flex-wrap:wrap;align-items:baseline;gap:0 14px}
+  .up-when>*,.up-when .is-word+.k-date,.up-when .k-date{margin:0;padding:0}
+  .up-when .k-days,.up-stage .st{font-size:17px}
+  .up-when .k-days .n{font-size:36px}
+  .up-when .k-days.is-word{font-size:21px}
+  .up-when .k-date{font-size:16px}
+  .up-n{grid-area:2/1;margin-top:2px}
+  .up-sign{grid-area:2/2}
+  .up h3{font-size:20px}
+  .up-sum{font-size:16px;line-height:1.65}
+  .up-meta{gap:0 16px}
+  .up .up-cut{margin:-6px 0 18px}
+  .up-cut .fd-cut,.up-cut .fd-cutpast{font-size:16px}
+  .up-body{padding:0 0 24px;font-size:16px}
+  .up-part,.qa>div{display:block}
+  .up-acts{gap:0 18px}
+  .up-acts :is(.tog,.lnk){font-size:16px}
+  .up-part-b>.srcs{margin-top:0}
+  .up-lifew .life{margin:10px 0 2px}
+  /* 文字だけのリンクも、指で押せる高さに（行の高さは変えない） */
+  .docs{gap:14px}
+  .docs .lnk,.pt-p,.up-pt-go .lnk,.up-twin .lnk,.up-cut .lnk,.up-body>.ai-help .lnk{padding:10px 0}
+  .feed-more .btn{width:100%;max-width:320px}
+  #upFP .inp{max-width:none}
 }
 
-/*
- * 政策の動きの絞り込みの行（views/UpdatesView.tsx の .up-bar）：件数（数字を先に）・えらんでいる条件の札（押すと外す）・絞り込みのボタンを1行に
- * （入らなければ折り返す）。ボタンで開く絞り込みの欄（.up-fp）に、種類・分野の札、ことばの欄、「すべての発表を表示」。
- * スマホの最初の画面に、動きの題が2つ見えるように、閉じた形から始める
- */
-.up-bar{display:flex;flex-wrap:wrap;align-items:center;gap:8px 10px;margin-bottom:14px;max-width:880px}
-.up-cnt{display:flex;align-items:baseline;gap:2px;font-size:13px;color:var(--ink-2)}
-.up-cnt b{font-size:22px;font-weight:600;line-height:1.1;color:var(--ink);font-variant-numeric:proportional-nums}
-.up-conds{min-width:0}
-.up-bar .up-cond{max-width:100%;white-space:normal;overflow-wrap:anywhere;text-align:start}
-.up-cond .ic{width:13px;height:13px;flex:none}
-.up-cond .ic:last-child{width:12px;height:12px;color:var(--ink-3)}
-.up-cond:hover .ic:last-child{color:var(--ink)}
-.up-bar .up-fb{margin-left:auto}
-.up-fb .ic{transform:rotate(90deg)}
-.up-fb[aria-expanded="true"] .ic{transform:rotate(-90deg)}
-.up-fp{max-width:880px;margin-bottom:14px;padding-top:12px;border-top:1px solid var(--line)}
-.up-fp[hidden]{display:none}
-@container main (max-width:620px){
-  /* スマホ：見出しの下と絞り込みの行の下の空きを少し詰めて、1件目のカードを上から300pxまでに */
-  .up-v .vh{margin-bottom:14px}
-  .up-bar{margin-bottom:10px}
+/* ---------- 紙：日ごとの節は、ふつうの並びに。押すものと、開く印は出さない ---------- */
+@media print{
+  .up-day .k-side{display:flex;align-items:baseline;gap:14px;margin-bottom:6px;break-after:avoid}
+  .up-key,.up-sign,.up-acts,.up-conds .ic,.up-pt-go,.feed-more .btn{display:none}
+  .up-conds .chip{border:0;padding:0;color:var(--ink)}
+  .up-types{display:none}
+  .up-band .eyebrow{color:var(--quiet)}
+  .up-end{padding-left:0}
 }
-
-/*
- * 1件を指すアドレス（#updates/動き）で来たときの「この動き」の節（.up-pt）：その動きだけを開いて、一覧の上に出す。
- * ふちと左の太い線（アクセントの色）で、一覧のカードとちがう、指した1件であることが分かるように。来たときは、この節まで動かす
- */
-.up-pt{max-width:880px;margin-bottom:22px;padding:0 16px 12px;border:1px solid var(--accent);border-left-width:4px;border-radius:12px;background:var(--surface);scroll-margin-top:calc(var(--header-h) + env(safe-area-inset-top,0px) + 16px)}
-.up-pt-h{padding-top:12px;font-size:12px;font-weight:700;letter-spacing:.04em;color:var(--accent)}
-.up-pt-go{padding-top:10px;font-size:13px}
-@container main (max-width:620px){
-  /*
-   * 狭い画面では、節を左右のあき（16px）に12pxずつはみ出させ、ふちと内側のあきをその12pxに収める（左は太い線4px＋8px、右は線1px＋11px）。
-   * 節の中のカードは、一覧のカードと同じ幅になる（段階の線の列が、一覧で開いたときと同じ幅で、句が入る）
-   */
-  .up-pt{margin-inline:-12px;padding:0 11px 10px 8px}
-}
-
-/* カードの右の段階の欄（狭い画面では、題の下の行）。印は、段階の目盛りの上 */
-.up-stage .up-st{font-size:11.5px}
-/* 政策の動きのカードの右の段階の欄：札と点を右にそろえる（狭い画面では、題の下の行で左に） */
-.up-stage .sg{justify-content:flex-end}
-/* 政策の動きの開いた中の段階の線（ウォッチの案件と同じ .life。列の数は段階の数） */
-.up-lifew{display:grid;gap:8px;max-width:720px}
-.up-lifew .life li{padding-inline:2px}
-/* スマホ：ウォッチの案件の段階の線（styles.css の .wm .life）と同じ字の大きさと間。4文字の句（「概算要求」「衆議院で」）が、320px でも列に3px以上の余りを持って入る */
-@media (max-width:759.98px){
-  .up-lifew .life li{font-size:10px;letter-spacing:-.02em;padding-inline:1px}
-}
-/* 締切を過ぎた日付の1行は、受付中のものより目立たせない */
-.up-meta .up-closed{color:var(--ink-3)}
-@container main (max-width:620px){
-  .up-stage .up-sts{justify-content:flex-start}
-  .up-stage .sg{justify-content:flex-start}
-  .up-cut{padding-left:0}
-}
-
-/* 政策の動きの見出しの上の行：日付・時刻・出どころの名前は、途中で折り返さない（まとまりの間でだけ折り返す） */
-.up-v .eyebrow .up-nw{white-space:nowrap}
