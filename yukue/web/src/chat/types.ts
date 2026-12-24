@@ -27,8 +27,8 @@ export type ViewAction =
   | { kind: 'programs'; aud: string; matched?: boolean }
   /** 制度を1つ、「制度をさがす」の一覧の中で開く（#find/制度）。手元の答えだけが使う（サーバーからは届かない） */
   | { kind: 'program'; id: string }
-  /** 画面を切り替えるだけ */
-  | { kind: 'view'; view: ViewId }
+  /** 画面を切り替えるだけ。arg は、その画面の中の節（#about/about-privacy）。手元の答えだけが使う */
+  | { kind: 'view'; view: ViewId; arg?: string }
   /** 申請の準備の画面を開く（申請の記録は作らない） */
   | { kind: 'apply'; id: string }
   /**
