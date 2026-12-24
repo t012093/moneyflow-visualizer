@@ -3328,6 +3328,13 @@ async function moved(R) {
     check(where, '並び：そのあとに、これからの締切が、近い順', coming.every(ahead) && JSON.stringify(coming.map(r => r.date)) === JSON.stringify(near), coming.map(r => r.date));
     await fits('動きがあるとき');
 
+    // 締切の節の、行の前：お知らせは届かないこと
+    const alone = await page.locator('#w-dl').evaluate(s => {
+      const p = s.querySelector('.w-alone');
+      return p && { t: p.textContent, first: !!(p.compareDocumentPosition(s.querySelector('.wd')) & Node.DOCUMENT_POSITION_FOLLOWING), left: Math.abs(p.getBoundingClientRect().left - s.querySelector('.wd').getBoundingClientRect().left) };
+    });
+    check(where, '締切：行の前に、近づいてもお知らせは届かないと言う', !!alone && alone.t === '締切が近づいても、お知らせは届きません。このページを開いて確かめてください。' && alone.first, alone);
+
     // 締切の行：99日先まで、日数。その先は日付。並びは近い順で、過ぎたものは最後
     const tiles = await page.locator('#w-dl .wd').evaluateAll(rs => rs.map(r => ({ id: r.id, left: r.querySelector('.k-when .k-days').textContent.replace(/\s+/g, ''), all: r.querySelector('.k-when').innerText })));
     const order = [...OFFS].filter(n => n >= 0).sort((a, b) => a - b).concat(-3);
@@ -3641,6 +3648,58 @@ async function unread(R) {
 }
 
 /**
+ * 国会の議案の案件に、人が書いた動きがあれば：正式な名前の下にその題（行・はじめにの行・ほかに動いている案件の行）、開いた中に
+ * その3つの答えといつの動きか、時期の記録の無い次の段階には、先の日を言う「いつから」の文。過ぎた日だけの文は、時期の代わりにしない
+ */
+async function laws(R) {
+  const { data, today } = R;
+  const bills = ((data.matters && data.matters.items) || []).filter(m => m.origin === 'bill' && !m.qa && isMovingMatter(m));
+  const handOf = m => data.updates.items.filter(u => m.updateIds.includes(u.id) && u.enriched === 'curated' && u.qa).sort((a, b) => (a.date < b.date ? 1 : -1))[0];
+  const withHand = bills.filter(handOf);
+  if (!withHand.length) return skip('ウォッチ：人が書いた動きのある法案', '行と開いた中', '当てはまる案件が無い');
+  const picks = [...withHand, ...bills.filter(m => !handOf(m)).slice(0, 1)];
+  const later = t => [...t.matchAll(/(\d{4})年(\d{1,2})月(?:(\d{1,2})日)?/g)].some(([, y, m, d]) => { const s = [y, m.padStart(2, '0'), ...(d ? [d.padStart(2, '0')] : [])].join('-'); return s > today.slice(0, s.length); });
+  const seen = new Date(R.NOW_MS).toISOString();
+  for (const frame of PROMISE_FRAMES) {
+    const flat = async l => ((await l.count()) ? (await l.first().textContent()).replace(/\s+/g, '') : null);
+    const squash = t => t.replace(/\s+/g, '');
+    const { where, page, fits, done } = await openPromise(R, '人が書いた動きのある法案', frame, { matters: picks.map(m => ({ id: m.id, cur: m.cur, title: m.title })), seen });
+    await page.waitForSelector('#w-m li.wm h3');
+    for (const m of picks) {
+      const u = handOf(m);
+      const row = page.locator(`#w-m li[id="wm-${m.id}"]`);
+      const says = u && u.title !== m.title ? squash(u.title) : null;
+      check(where, `${m.id}：名前は正式な名前のまま、下に人が書いた題`, (await flat(row.locator('h3'))) === squash(m.title) && (await flat(row.locator('.w-plain'))) === says, await flat(row.locator('.k-sub')));
+      const nx = m.steps[m.cur + 1];
+      const dated = u && later(u.qa.when) ? squash(u.qa.when) : null;
+      const sub = await flat(row.locator('.k-sub'));
+      if (nx && nx !== '公布' && !m.next) check(where, `${m.id}：次の段階の時期`, sub.endsWith(`次の段階は「${nx}」です。${dated || '時期の記録は、まだありません。'}`), sub);
+      await row.locator('.k-act .btn').click();
+      const more = await flat(page.locator(`[id="wlog-${m.id}"]`));
+      const answers = u ? `何が変わる${u.qa.what}だれに関係${u.qa.who}いつから${u.qa.when}この3つは、${forms.dayText(u.date, today)}の政策の動きに書いたものです。` : null;
+      check(where, `${m.id}：開いた中の3つの答え`, u ? more.includes(squash(answers)) : !more.includes('何が変わる'), more.slice(0, 260));
+    }
+    await fits('人が書いた動きのある法案');
+    await done();
+    const start = await openPromise(R, '人が書いた題：足せる案件の行', frame, { seen });
+    await start.page.waitForSelector('#w-start button[id^="wa-"]');
+    const bad = [];
+    let n = 0;
+    for (const b of await start.page.locator('#v-watch button[id^="wa-"]').all()) {
+      const id = (await b.getAttribute('id')).slice(3);
+      const m = bills.find(x => x.id === id);
+      const u = m && handOf(m);
+      if (!u) continue;
+      n++;
+      const t = (await b.evaluate(e => e.closest('li').textContent)).replace(/\s+/g, '');
+      if (!t.includes(squash(u.title)) || (await b.textContent()).includes(u.title)) bad.push([id, t]);
+    }
+    check(start.where, '人が書いた題を、名前の下に（読み上げの名前には入れない）', n > 0 && !bad.length, { n, bad });
+    await start.done();
+  }
+}
+
+/**
  * 足せる案件の行は、見えている「ウォッチする」のことばの真ん中を、ほんとうの座標で押しても足せる（1440 はマウス、390 は指）：
  * はじめにの6行と、ほかに動いている案件のはじめの8行の、どれも。押すと、保存され、「追っている案件」に並ぶ
  */
@@ -3944,4 +4003,4 @@ async function wait(R) {
   }
 }
 
-module.exports = { walk, sizes, track, draft, cutoffDays, calls, cutoffs, cutoffChips, midnight, noFile, notHere, stages, stopped, late, lateStand, hold, reveal, moved, undo, matches, unread, pressWords, others, news, wait };
+module.exports = { walk, sizes, track, draft, cutoffDays, calls, cutoffs, cutoffChips, midnight, noFile, notHere, stages, stopped, late, lateStand, hold, reveal, moved, undo, matches, unread, laws, pressWords, others, news, wait };

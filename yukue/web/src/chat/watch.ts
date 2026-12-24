@@ -1299,7 +1299,7 @@ export function watchAnswer(typed: string, ctx: ChatContext): ChatReply | null {
   const m = named;
   const { body } = askedName(q);
   // 次の節目・次の段階の言い方は、ウォッチの案件の「次の節目」の欄と同じ（lib/matters.ts の nextWord）
-  const nw = nextWord(m, today);
+  const nw = nextWord(m, today, model.upById);
   // 公募・意見募集は「「題」の意見募集は12月18日で締め切られました。」のように、きょうの状態と日付（同じ公募の制度の手順の期限も：callOf）
   const call = callOf(m, ctx);
   // 審議が止まった案件（撤回・廃案でないもの）は、ウォッチの案件の「審議の状況」の欄と同じく、記録だけを言う

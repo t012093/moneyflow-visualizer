@@ -207,6 +207,17 @@ export function calendarEndDate(date: string, when: string): string {
   return m >= 1 && m <= 12 && day >= 1 && day <= 31 && end > date ? end : date;
 }
 
+/**
+ * 文が、きょうより先の日か月（「2027年4月1日」「2027年1月末」）を言っているか。年の無い日付は数えない。
+ * 画面の web/src/lib/dates.ts の namesLaterDay と同じ（そろっていることは画面のテストで確かめる）
+ */
+export function namesLaterDay(text: string, today: string): boolean {
+  return [...text.matchAll(/(\d{4})年(\d{1,2})月(?:(\d{1,2})日)?/g)].some(([, y, m, d]) => {
+    const ymd = [y, m!.padStart(2, '0'), ...(d ? [d.padStart(2, '0')] : [])].join('-');
+    return ymd > today.slice(0, ymd.length);
+  });
+}
+
 /** YYYY-MM-DD に日数を足す */
 export function addDays(ymd: string, days: number): string {
   const t = Date.parse(ymd + 'T00:00:00Z');

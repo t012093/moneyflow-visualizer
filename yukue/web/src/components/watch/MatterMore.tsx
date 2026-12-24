@@ -4,13 +4,14 @@
  */
 import type { ReactNode } from 'react';
 import { typeInfo } from '../../content.ts';
-import { eventDateLabel } from '../../lib/dates.ts';
-import { hasStages, nextWord } from '../../lib/matters.ts';
+import { dayText, eventDateLabel } from '../../lib/dates.ts';
+import { hasStages, matterQa, nextWord } from '../../lib/matters.ts';
 import { eventAi, matterAi, safeLinks } from '../../lib/updates.ts';
 import { stoppedState } from '../../lib/watch.ts';
 import { useApp, useUi } from '../../state/context.ts';
 import type { Matter } from '../../types.ts';
 import { SrcLinks } from '../Bits.tsx';
+import { P } from '../Kit.tsx';
 import { KeepDates } from '../KeepDates.tsx';
 import { AiTag } from '../UpdateBits.tsx';
 import { OpenPoints } from '../WatchBits.tsx';
@@ -60,6 +61,7 @@ function Ways({ m, ai }: { m: Matter; ai: boolean }) {
  * その出来事（「参議院で否決」）。この先のことは言わず、先の段階の記録が無いことだけを言う
  */
 function NextItem({ m, stopped }: { m: Matter; stopped: ReturnType<typeof stoppedState> }) {
+  const { model } = useApp();
   const { today } = useUi();
   if (stopped)
     return (
@@ -70,7 +72,7 @@ function NextItem({ m, stopped }: { m: Matter; stopped: ReturnType<typeof stoppe
         {`${stopped.event ? `${stopped.event}。` : ''}この先の段階の記録はありません。`}
       </Item>
     );
-  const nw = nextWord(m, today);
+  const nw = nextWord(m, today, model.upById);
   if (!nw) return <Item title="次の節目">最後の段階まで進んでいます。</Item>;
   return (
     <Item title="次の節目">
@@ -131,7 +133,8 @@ export function MatterMore({ m, fresh }: { m: Matter; fresh: ReadonlySet<number>
   const { today } = useUi();
   // 題・要約・「何が変わる」などを、AIが書いた動きから写した案件には、政策の動きと同じ札
   const ai = matterAi(m, model.upById);
-  const qa = m.qa ? ([['何が変わる', m.qa.what], ['だれに関係', m.qa.who], ['いつから', m.qa.when]] as const).filter(x => x[1]) : [];
+  const got = matterQa(m, model.upById);
+  const qa = got ? ([['何が変わる', got.qa.what], ['だれに関係', got.qa.who], ['いつから', got.qa.when]] as const).filter(x => x[1]) : [];
   // 段階の無い案件は、かんたん応答と同じく、止まったとは読まない
   const stopped = hasStages(m) ? stoppedState(m, today) : null;
   const links = safeLinks(m.links);
@@ -140,9 +143,11 @@ export function MatterMore({ m, fresh }: { m: Matter; fresh: ReadonlySet<number>
       <Ways m={m} ai={ai} />
       <dl className="k-dl">
         {(m.summary || !qa.length) && <Item title={<>内容{ai && <AiTag link />}</>}><KeepDates text={m.summary || 'この案件の要約は、まだありません。'} /></Item>}
-        {qa.map(([k, v]) => (
+        {qa.map(([k, v], i) => (
           <Item key={k} title={k}>
-            {v}
+            <KeepDates text={v} />
+            {/* 案件が自分で持たず、人が書いた動きから引いたとき：いつの動きのものか（読むのは、上の「政策の動きで読む」） */}
+            {got?.from && i === qa.length - 1 && <P className="k-hint">{`${qa.length > 1 ? `この${qa.length}つは` : 'これは'}、${dayText(got.from.date, today)}の政策の動きに書いたものです。`}</P>}
           </Item>
         ))}
         <Item title="種類と分野">{`${typeInfo(model.upById.get(m.id)?.type ?? m.type).n}（分野：${model.themeName(m.theme)}）`}</Item>

@@ -2000,11 +2000,12 @@ export function summarizeWatch(w: WatchState, index: WatchIndex, deps: WatchDeps
       if (!m || matterStop(m)) return [];
       const ai = aiOf(false, matterAiOf(m) && m.title);
       // 次の節目・次の段階の言い方は、ウォッチの案件を開いた中の「次の節目」の欄・かんたん応答と同じ（lib/matters.ts の nextWord）
-      const nw = nextWord(m, today);
+      const nw = nextWord(m, today, index.upById);
       if (!nw) return [];
       if (nw.kind === 'next') return [{ date: null, text: nw.what, of: `${m.title} ・ ${nw.when}${nw.past ? ` ・ ${NEXT_PAST_SHORT}` : ''}`, kind: 'matter', target: 'wm-' + m.id, ...ai }];
       // 次の段階の時期は、行の短い言い方（文にしない。くわしい文は、案件を開いた中の「次の節目」の欄：lib/matters.ts の nextWord）
-      return [{ date: null, text: `次は「${nw.what}」`, of: `${m.title} ・ ${nw.short}`, kind: 'matter', target: 'wm-' + m.id, ...ai }];
+      // 先の日の文は、案件の名前より先に：法律の正式な名前は長く、ホームの行では、後ろが「…」で切れる
+      return [{ date: null, text: `次は「${nw.what}」`, of: nw.dated ? `${nw.short} ・ ${m.title}` : `${m.title} ・ ${nw.short}`, kind: 'matter', target: 'wm-' + m.id, ...ai }];
     })
   ];
 

@@ -2,7 +2,7 @@ import { z } from 'zod';
 import type { ActionLabelRule, ChatAction, ChatActionKind, ChatViewId } from '../../shared/chat.ts';
 import type { CalendarEntry, CatalogItem, JGrant, Matter, RsProject, RsProjectLite, SourceLink, ThemeId, UpdateItem } from '../../shared/types.ts';
 import { looselyIncludes, ministryName, type Budget, type BudgetEntry, type DataStore, type Indexed, type Prog, type RsIdx } from './data.ts';
-import { addDays, amountText, calendarEndDate, calendarWhenText, capLimit, choOf, clip, dayText, dedupeSources, fmtYen, looserTerms, norm, pct, perPerson, score, terms, YMD_RE, type Amountish } from './text.ts';
+import { addDays, amountText, calendarEndDate, calendarWhenText, capLimit, choOf, clip, dayText, dedupeSources, fmtYen, looserTerms, namesLaterDay, norm, pct, perPerson, score, terms, YMD_RE, type Amountish } from './text.ts';
 
 /**
  * データを調べる道具。MCPサーバーと「AIに聞く」の両方が、この定義をそのまま使う。
@@ -634,9 +634,41 @@ function nextOut(n: NonNullable<Matter['next']>, today: string): { what: string;
   return { what: n.what, when: n.when, ...(note ? { note } : {}) };
 }
 
+/**
+ * 案件の「何が変わる・だれに関係・いつから」。案件に無ければ、人が書いたいちばん新しい動きのもの（from）。画面の web/src/lib/matters.ts の matterQa と同じ
+ * （同じであることは、画面のテストが実際のデータで確かめる）
+ */
+function matterQa(data: DataStore, m: Matter): { qa: NonNullable<Matter['qa']>; from: UpdateItem | null } | null {
+  const from = handWritten(data, m);
+  return m.qa ? { qa: m.qa, from: null } : from?.qa ? { qa: from.qa, from } : null;
+}
+
+/** 案件の動きのうち、人が書いた、いちばん新しいもの（3つの答えを持つもの） */
+function handWritten(data: DataStore, m: Matter): UpdateItem | null {
+  const up = data.updates();
+  return [...new Set([m.id, ...m.updateIds])]
+    .flatMap(id => up?.byId.get(id) ?? [])
+    .filter(u => u.enriched === 'curated' && !!u.qa)
+    .reduce<UpdateItem | null>((a, u) => (a && a.date >= u.date ? a : u), null);
+}
+
+/**
+ * 案件の次に起きること。次の節目（Matter.next）が無くても、時期の記録の無い次の段階について、人が書いた動きの「いつから」が、きょうより先の日か月を
+ * 言っていれば、次の段階の名前とその文（段階の日だとは言わない）。画面の web/src/lib/matters.ts の nextWord と同じ決まり
+ */
+function nextOf(data: DataStore, m: Matter, reached: number, today: string): { what: string; when: string; note?: string; stage?: string | null } | null {
+  if (m.next) return { ...nextOut(m.next, today), stage: stepName(m.steps[m.next.at]) };
+  const step = m.steps[reached + 1];
+  const when = handWritten(data, m)?.qa?.when.trim() ?? '';
+  if (!step || step === '公布' || !when || !namesLaterDay(when, today)) return null;
+  const name = stepName(step) ?? step;
+  return { what: name, when, note: `when は、「${name}」の日ではなく、人が確かめて書いた動きの「いつから」の文です。`, stage: name };
+}
+
 function matterLite(data: DataStore, m: Matter, clock: Clock) {
   // いまの段階のことばは、画面と同じ（matterNow）。進めている段階（まだ着いていない）があれば、着いた段階も添える
   const now = matterNow(data, m);
+  const next = now.stop ? null : nextOf(data, m, now.reached, clock.today);
   return {
     id: m.id,
     title: m.title,
@@ -649,7 +681,7 @@ function matterLite(data: DataStore, m: Matter, clock: Clock) {
     updatedAt: m.updatedAt,
     ...stageDateFields(m, now),
     // 審議が止まった案件は、止まった記録だけ（次の節目は言わない）
-    ...(now.stop ? { stopped: stoppedOut(now.stop) } : m.next ? { next: nextOut(m.next, clock.today) } : {}),
+    ...(now.stop ? { stopped: stoppedOut(now.stop) } : next ? { next: { what: next.what, when: next.when, ...(next.note ? { note: next.note } : {}) } } : {}),
     openPoints: m.open?.length ?? 0,
     ...(m.top ? { active: true } : {})
   };
@@ -1232,6 +1264,8 @@ const getMatter = tool({
     const up = data.updates();
     // いまの段階のことばは、画面と同じ（matterNow）。index は着いた段階。進めている段階があれば、着いた段階の名前も
     const now = matterNow(data, m);
+    const got = matterQa(data, m);
+    const next = now.stop ? null : nextOf(data, m, now.reached, today);
     const related = m.updateIds.slice(0, 10).flatMap(uid => {
       const u = up?.byId.get(uid);
       return u ? [{ id: u.id, date: u.date, title: u.title }] : [];
@@ -1248,7 +1282,9 @@ const getMatter = tool({
       ...matterCall(data, m, { today, now: ms }),
       ...(m.amount ? { amount: m.amount } : {}),
       ...(m.summary ? { summary: m.summary } : {}),
-      ...(m.qa ? { whatChanges: m.qa.what, whoIsAffected: m.qa.who, when: m.qa.when } : {}),
+      ...(got ? { whatChanges: got.qa.what, whoIsAffected: got.qa.who, when: got.qa.when } : {}),
+      // 案件が自分で持たず、動きから引いたとき：どの動きのものか
+      ...(got?.from ? { answersFrom: { id: got.from.id, date: got.from.date, title: got.from.title } } : {}),
       events: m.events.map(e => ({ date: e.date, stage: stepName(m.steps[e.at]), text: e.text, ...(e.links?.length ? { links: e.links } : {}) })),
       open: (m.open ?? []).map(p => ({
         question: p.q,
@@ -1261,8 +1297,8 @@ const getMatter = tool({
       // 審議が止まった案件は、審議状況と止まったことを記録した出来事だけ。次の節目は返さない（記録に無い先のことを言わない）
       ...(now.stop
         ? { stopped: stoppedOut(now.stop) }
-        : m.next
-          ? { next: { ...nextOut(m.next, today), stage: stepName(m.steps[m.next.at]) } }
+        : next
+          ? { next }
           : {}),
       updatedAt: m.updatedAt,
       ...stageDateFields(m, now),
