@@ -1,6 +1,6 @@
 /** 予算と執行の推移：1つの年度に、使えたお金と使ったお金の2本の線（どの年度も同じ目盛り）。内訳の表は、たたんでおく */
 import { fyLabel, fyWest } from '../../lib/dates.ts';
-import { rateOver, yearBars, type YearBar, type YearRow } from '../../lib/project.ts';
+import { noSpentWord, rateOver, yearBars, type YearBar, type YearRow } from '../../lib/project.ts';
 import { fmtRate, fmtYen } from '../../lib/yen.ts';
 import { Fold, P, Section } from '../Kit.tsx';
 import { Yen } from '../RsBits.tsx';
@@ -8,15 +8,15 @@ import { hideTip, showTip } from '../tip.ts';
 import { Out } from './parts.tsx';
 
 /** 図の読み（読み上げ用の1文） */
-function summaryOf(bars: readonly YearBar[], doubt: readonly string[]): string {
+function summaryOf(bars: readonly YearBar[], doubt: readonly string[], sheetYear: number): string {
   const first = bars[0];
   const last = bars[bars.length - 1];
   if (!first || !last) return '';
-  const now = `使えたお金 ${fmtYen(last.available)}、使ったお金 ${last.spent != null ? fmtYen(last.spent) : 'まだなし'}`;
+  const now = `使えたお金 ${fmtYen(last.available)}、使ったお金 ${last.spent != null ? fmtYen(last.spent) : noSpentWord(last.year, sheetYear)}`;
   return `${fyLabel(first.year)}から${fyLabel(last.year)}までの、使えたお金と使ったお金。${fyLabel(last.year)}は${now}。${doubt.length ? `${doubt.join('・')}は、使ったお金が使えたお金より多く書かれていて、シートの数字が合いません。` : ''}`;
 }
 
-export function Years({ rows, sheet }: { rows: YearRow[]; sheet: string | null }) {
+export function Years({ rows, sheetYear, sheet }: { rows: YearRow[]; sheetYear: number; sheet: string | null }) {
   const { bars, max } = yearBars(rows);
   if (!bars.length) return null;
   const doubt = bars.filter(b => b.doubt).map(b => fyLabel(b.year));
@@ -39,9 +39,9 @@ export function Years({ rows, sheet }: { rows: YearRow[]; sheet: string | null }
         )
       }
     >
-      <div className="pj-years" role="img" aria-label={summaryOf(bars, doubt)}>
+      <div className="pj-years" role="img" aria-label={summaryOf(bars, doubt, sheetYear)}>
         {bars.map(b => (
-          <Year key={b.year} b={b} />
+          <Year key={b.year} b={b} none={noSpentWord(b.year, sheetYear)} />
         ))}
       </div>
       <Fold label="内訳の表" className="pj-tbl">
@@ -51,7 +51,8 @@ export function Years({ rows, sheet }: { rows: YearRow[]; sheet: string | null }
   );
 }
 
-function Year({ b }: { b: YearBar }) {
+/** none：使ったお金が書かれていないときのことば（まだなし・記録なし） */
+function Year({ b, none }: { b: YearBar; none: string }) {
   const year = fyLabel(b.year);
   const rate = b.doubt ? '（シートの数字が合いません）' : b.rate != null ? `（執行率 ${fmtRate(b.rate)}）` : '';
   return (
@@ -68,11 +69,11 @@ function Year({ b }: { b: YearBar }) {
           <i
             className={b.doubt ? 'pj-doubt' : undefined}
             style={{ width: `${b.spentPct}%`, background: b.doubt ? undefined : 'var(--k1)' }}
-            onPointerMove={e => showTip(e, b.spent != null ? fmtYen(b.spent) : 'まだなし', `${year} 使ったお金${rate}`)}
+            onPointerMove={e => showTip(e, b.spent != null ? fmtYen(b.spent) : none, `${year} 使ったお金${rate}`)}
             onPointerLeave={hideTip}
           />
         </span>
-        {b.spent != null ? <Yen yen={b.spent} /> : <span className="pj-yet">まだなし</span>}
+        {b.spent != null ? <Yen yen={b.spent} /> : <span className="pj-yet">{none}</span>}
       </div>
     </div>
   );

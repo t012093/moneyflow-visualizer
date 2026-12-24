@@ -151,7 +151,7 @@ function Payee({ data, corp }: { data: PayeePage; corp: RsCorp }) {
         note={
           // 金額が無いと、索引の事業の並びは「支出額の大きい順」ではない
           <>
-            {items.length > 0 && (hasTotal ? `支出額の大きい順に${count(items.length)}つまで。` : `${count(items.length)}つ・金額の記載なし`)}
+            {items.length > 0 && (hasTotal ? `支出額の大きい順に${count(items.length)}つ${left ? 'まで' : ''}。` : `${count(items.length)}つ・金額の記載なし`)}
             {max > 0 && '線は、いちばん大きい支払いとくらべた長さです。'}
           </>
         }

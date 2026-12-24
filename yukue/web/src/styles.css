@@ -147,6 +147,7 @@ input[type="checkbox"],input[type="radio"]{accent-color:var(--fill)}
 .hdr[data-moved]{box-shadow:0 1px 0 var(--rule-2)}
 /* 「本文へ」：Tab で最初に止まるリンク。フォーカスしたときだけ、左上に出す */
 .skip{position:absolute;left:max(12px,env(safe-area-inset-left,0px));top:8px;z-index:60;padding:10px 18px;border-radius:22px;background:var(--fill);color:var(--on-fill);font-weight:700;font-size:16px;line-height:1.4;text-decoration:none}
+.hdr a.skip{color:var(--on-fill)} /* 上のメニューのリンクの色（.hdr a）より先に */
 .skip:not(:focus){width:1px;height:1px;padding:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 .hdr-in{display:flex;align-items:center;gap:34px;height:var(--header-h);max-width:1440px;margin:0 auto;padding-left:max(min(40px,2.778%),env(safe-area-inset-left,0px));padding-right:max(min(40px,2.778%),env(safe-area-inset-right,0px))}
 .hdr a,.hdr button{color:var(--ink);text-decoration:none;white-space:nowrap}

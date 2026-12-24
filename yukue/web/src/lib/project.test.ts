@@ -11,8 +11,11 @@ import {
   exceedsSpent,
   flowBars,
   groupPayees,
+  hasAnyAmount,
   latestSpent,
   methodsOf,
+  noSpentWord,
+  notYetSpent,
   ntaUrl,
   sheetSearchUrl,
   paidShow,
@@ -595,5 +598,36 @@ describe('どの行も上位に入っていないとき、わけを1回だけ言
     expect(allUnlisted([item(listed(10)), item(listed(9, '000002'))], 100)).toBeNull();
     expect(allUnlisted([item(listed(10)), { project: listed(10, '000002'), rows: [payee('社0', 10)], amount: 10 }], 100)).toBeNull();
     expect(allUnlisted([item(listed(10)), item(null)], 100)).toBeNull();
+  });
+});
+
+describe('使ったお金が書かれていないときのことば', () => {
+  it('シートの年度からは「まだなし」、終わった年度は「記録なし」', () => {
+    expect(noSpentWord(2026, 2026)).toBe('まだなし');
+    expect(noSpentWord(2027, 2026)).toBe('まだなし');
+    expect(noSpentWord(2025, 2026)).toBe('記録なし');
+    expect(noSpentWord(2021, 2026)).toBe('記録なし');
+  });
+
+  it('「まだ記録がありません」と言うのは、シートの年度からの事業だけ', () => {
+    const now = yearRow([2026, 100, 0, 0, 0, 100, null, null, null]);
+    const before = yearRow([2025, 0, 50, 0, 0, 50, null, null, null]);
+    const empty = yearRow([2025, 0, 0, 0, 0, null, null, null, null]);
+    expect(notYetSpent([now], 2026, 2026)).toBe(true);
+    expect(notYetSpent([], 2027, 2026)).toBe(true);
+    // 前の年度の行があっても、お金が無かったなら、まだ始まっていない
+    expect(notYetSpent([empty, now], 2026, 2026)).toBe(true);
+    expect(notYetSpent([before, now], 2026, 2026)).toBe(false);
+    expect(notYetSpent([now], 2019, 2026)).toBe(false);
+    expect(notYetSpent([now], null, 2026)).toBe(false);
+  });
+
+  it('シートに金額があるか：年度ごとの金額か、支出先の金額のどれか1つでも', () => {
+    const none = yearRow([2026, 0, 0, 0, 0, null, null, null, null]);
+    expect(hasAnyAmount([], [])).toBe(false);
+    expect(hasAnyAmount([none], [{ amount: 0 }])).toBe(false);
+    expect(hasAnyAmount([none], [{ amount: 0 }, { amount: 1000 }])).toBe(true);
+    expect(hasAnyAmount([yearRow([2025, 0, 30, 0, 0, 30, null, null, null])], [])).toBe(true);
+    expect(hasAnyAmount([yearRow([2025, 0, 0, 0, 0, 0, null, null, 100])], [])).toBe(true);
   });
 });
