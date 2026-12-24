@@ -242,8 +242,11 @@ input[type="checkbox"],input[type="radio"]{accent-color:var(--fill)}
 .state.lf[data-lf="section"] .lf-h{font-size:19px}
 .state:focus{outline:none}
 .state:focus-visible{outline:3px solid var(--ink);outline-offset:6px}
-/* 起動の画面とその失敗、画面のまん中に1つだけ出すとき */
-.main>.state,.main>.boot{max-width:1440px;margin:0 auto;padding-left:var(--m);padding-right:var(--m)}
+/* 本文に1つだけ出すとき（起動と、その失敗。画面・ページを表示できないとき。事業・支出先が見つからないとき）と、
+   ホームの上に出す1行（知らない画面の名前のアドレス）：ほかの画面と同じ左右のあき */
+.main>.state,.main>.view>.state,.main>.nh-line{max-width:1440px;margin:0 auto;padding-left:var(--m);padding-right:var(--m)}
+.main>.nh-line{padding-top:24px;padding-bottom:4px}
+.state p,.state-list{max-width:44em}
 /* 待つのが長くなったときの一言 */
 .wait-note{font-size:16px;color:var(--quiet)}
 /* 起動のあとに届くファイルを待っている・読めなかったときの1行。「もう一度読み込む」は文に続け、入らなければ次の行へ */
