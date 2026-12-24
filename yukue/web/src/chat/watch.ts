@@ -85,7 +85,8 @@ const pointWords = (q: string): string[] =>
  * 札の短い名前（「燃料油」「日程」）、問いのかっこの前（「規模」）、問いの中の意味のある語（「介護報酬」）のどれかが入っていればよい
  */
 export function mentionsPoint(question: string, o: Pick<OpenPoint, 'q' | 's'>): boolean {
-  const q = question.normalize('NFKC');
+  // 「小規模事業者」の「規模」は、点の名前（「規模（総額）」）ではない
+  const q = question.normalize('NFKC').replace(/[大中小]規模/g, '');
   const names = [o.s?.trim() ?? '', o.q.split(/[（(]/)[0]?.trim() ?? '', ...pointWords(o.q)].map(x => x.normalize('NFKC'));
   // 種類のことばだけの名前（「支援金」）は、語のはじめにあるときだけ（「就学支援金」は、ちがう名前）
   return names.some(n => n.length >= 2 && (n.replace(PROG_KIND, '') ? q.includes(n) : new RegExp(`(?<![\\p{L}\\p{N}])${n}|[のはがをに]${n}`, 'u').test(q)));
@@ -954,12 +955,12 @@ function progsNamed(said: string, ctx: ChatContext): Program[] {
 }
 
 /**
- * 略した名前（「休眠預金」「出産一時金」「雇調金」「もの補助」。3字以上。「デジタル化」のような話題は、ちがう）の制度：字が、この順で、1つの制度の名前にだけ出てくるもの。
+ * 略した名前（「休眠預金」「出産一時金」「雇調金」「もの補助」。3字以上。「デジタル化」のような話題と、「一時金」「新制度」のような種類は、ちがう）の制度：字が、この順で、1つの制度の名前にだけ出てくるもの。
  * 話題のことばにも当たりうるので、ほかの読み方（案件・待ち受け）が無いときと、締切と言われたときだけ使う
  */
 function progLike(body: string, ctx: ChatContext): Program[] {
   const b = [...progKey(progSaid(body)).replace(/費$/, '')];
-  if (b.length < 3 || b.at(-1) === '化') return [];
+  if (b.length < 3 || /化$|^新?制度$/.test(b.join('')) || !b.join('').replace(PROG_KIND, '')) return [];
   const has = (name: string): boolean => {
     let at = 0;
     return b.every(c => (at = name.indexOf(c, at) + 1) > 0);

@@ -295,7 +295,7 @@ describe('AIに聞く：ウォッチの聞き方', () => {
     const { ask, store } = setup([hosei, next]);
     expect(ask('来年度の予算案をウォッチして').text).toContain('ウォッチに足しました：「令和9年度予算」');
     store.unwatchMatter('m:r9-budget');
-    for (const q of ['令和9年度の税制改正が決まったら教えて', '就学支援金の所得制限が決まったら教えて']) {
+    for (const q of ['令和9年度の税制改正が決まったら教えて', '就学支援金の所得制限が決まったら教えて', '小規模事業者をウォッチして']) {
       ask(q);
       expect(store.getState().watch.matters, q).toEqual([]);
     }
@@ -458,6 +458,8 @@ describe('AIに聞く：ウォッチの聞き方', () => {
       expect(ask('児童手当てをウォッチして').text).toMatch(/^「児童手当」には、決まった締切がありません。/);
       // いつまでかを聞いただけのとき・決まった締切が無いときは、足さない（受付の状態は chat/local.ts）
       for (const q of ['デジタル化補助金の締切を教えて', '児童手当の締切を知らせて']) expect(answer(q), q).toBeNull();
+      // 種類・話題のことばだけなら、1つの制度の名前にだけあっても、その制度とは読まない
+      for (const q of ['補助金をウォッチして', '商業サービスの補助金をウォッチして', 'デジタル化をウォッチして']) expect(answer(q)!.text, q).not.toContain('の締切');
     });
 
     it('型・回を「の」で付けた名前と「次の公募」：終わった回の公募は足さず、次の回の待ち受け', () => {
