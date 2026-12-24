@@ -648,4 +648,53 @@ async function notHere(R) {
   }
 }
 
-module.exports = { walk, everyItem, entrances, related, ask, calls, cutoffs, notHere };
+/**
+ * この分野の、ウォッチ中の締切：並びはウォッチの画面と同じ（近い順。先に済ませる手順の期限を過ぎて、もう申請できないものは、締切が近くてもあと）。
+ * 外した行は、もとの所に1行（「…を外しました。もどす」）で残り、もどすと同じ所にもどる。締切が同じ日のものどうしでも
+ */
+async function watched(R) {
+  const { browser, data, today } = R;
+  const use = data.budget.use.find(u => u.theme);
+  const src = data.programs.find(p => p.deadline) || data.programs[0];
+  const day = n => new Date(Date.parse(`${today}T00:00:00Z`) + n * 86400000).toISOString().slice(0, 10);
+  const made = [['cut', 2, [{ what: '発行の依頼', date: day(-1) }]], ['far', 9, []], ['one', 5, []], ['two', 5, []]].map(([id, n, cutoffs]) => {
+    const item = { ...src, id: `${cases.SYN}pond-${id}`, name: `作った補助金（${id}）`, status: 'open', theme: use.theme, deadline: day(n), statusText: '受付中', link: { name: 'ページ', url: 'https://example.go.jp/pond' }, cutoffs };
+    delete item.sources;
+    delete item.apply;
+    delete item.short;
+    return item;
+  });
+  const watch = { matters: [], conds: [], deadlines: made.map(p => ({ key: `prog:${p.id}`, title: p.name, date: p.deadline })), follow: [], seen: `${today}T00:00:00.000Z` };
+  for (const size of SIZES) {
+    const where = `ウォッチ中の締切の並び/${size.name}`;
+    const { context, page } = await cases.open(browser, BASE, {
+      options: { viewport: { width: size.width, height: size.height }, locale: 'ja-JP', timezoneId: 'Asia/Tokyo', storageState: { cookies: [], origins: [{ origin: new URL(BASE).origin, localStorage: [{ name: 'yukue.watch', value: JSON.stringify(watch) }] }] } },
+      files: { 'programs/curated.json': [...data.programs, ...made] }
+    });
+    await page.clock.setFixedTime(new Date(`${today}T03:00:00Z`));
+    /** 並び：行の「外す」が指すもの。外した行は、その1行のことば */
+    const rows = sel => page.$$eval(sel, els => els.map(li => li.querySelector('[data-drop]')?.dataset.drop.split('pond-')[1] ?? li.textContent.replace(/[\s\u200b]+/g, '')));
+    await page.goto(BASE + '#watch');
+    await page.waitForSelector('#w-dl [data-drop]');
+    const onWatch = await rows('#w-dl li');
+    await setHash(page, `flow/${use.id}`);
+    await shown(page, `#flow/${use.id}`, use.name);
+    await page.waitForSelector('#fl-watched [data-drop]');
+    const n = () => page.locator('#fl-watched .mn-pn').innerText().then(t => Number(t.replace(/\D/g, '')));
+    const before = await rows('#fl-watched li');
+    check(where, 'お金の流れ：並びは、ウォッチの画面と同じ（近い順。手順の期限を過ぎたものは、締切が近くてもあと）', same(before, ['one', 'two', 'far', 'cut']) && same(onWatch, before) && (await n()) === 4, { before, onWatch });
+    const take = id => page.click(`#fl-watched [data-drop$="pond-${id}"]`);
+    const gone = id => `作った補助金（${id}）を外しました。もどす`;
+    await take('one');
+    await take('far');
+    const after = await rows('#fl-watched li');
+    check(where, 'お金の流れ：外した行は、もとの所に1行で残る。数は、いまウォッチしているもの', same(after, [gone('one'), 'two', gone('far'), 'cut']) && (await n()) === 2, after);
+    await page.locator('#fl-watched li').first().getByRole('button', { name: 'もどす' }).click();
+    const back = await rows('#fl-watched li');
+    const at = await page.evaluate(() => document.activeElement?.dataset.drop ?? '');
+    check(where, 'お金の流れ：もどすと同じ所にもどり、フォーカスは、その行の「外す」へ', same(back, ['one', 'two', gone('far'), 'cut']) && at.endsWith('pond-one') && (await n()) === 3, { back, at });
+    await context.close();
+  }
+}
+
+module.exports = { walk, everyItem, entrances, related, ask, calls, cutoffs, notHere, watched };
