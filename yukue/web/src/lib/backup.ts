@@ -79,11 +79,6 @@ function canon(v: unknown): string {
   return JSON.stringify(v) ?? 'null';
 }
 
-export interface ReadOptions {
-  /** 申請の準備ができる制度のID。渡したときは、ほかのIDの記録があるファイルを断る */
-  applyIds?: ReadonlySet<string>;
-}
-
 /** 読み直しで落ちたり変わったりするところを探す。なければ null */
 function checkProfile(v: unknown): string | null {
   if (!isObj(v)) return 'ファイルの「設定」を読み取れませんでした。';
@@ -101,12 +96,13 @@ function checkProfile(v: unknown): string | null {
   return null;
 }
 
-function checkApps(v: unknown, ids: ReadonlySet<string> | undefined): string | null {
+/** 申請の準備の記録の上限。制度ごとに1つなので、ふつうは載せている制度の数（いまは30ほど）まで */
+export const APPS_CAP = 200;
+
+/** いまの一覧に無い制度の記録も、そのまま読む（前に準備した制度が、一覧から外れることがある。マイページが「いまの一覧に無い」と出す） */
+function checkApps(v: unknown): string | null {
   if (!isObj(v)) return 'ファイルの「申請の準備の記録」を読み取れませんでした。';
-  const keys = Object.keys(v);
-  if (ids && keys.length > ids.size) return 'ファイルの「申請の準備の記録」が多すぎます。';
-  const unknown = ids ? keys.find(k => !ids.has(k)) : undefined;
-  if (unknown !== undefined) return `ファイルの「申請の準備の記録」に、このサイトで準備できない制度（${unknown.slice(0, 40)}）があります。`;
+  if (Object.keys(v).length > APPS_CAP) return `ファイルの「申請の準備の記録」が多すぎます（${APPS_CAP}件まで）。`;
   if (canon(cleanAppRecords(v)) !== canon(v)) return 'ファイルの「申請の準備の記録」に、このサイトで読めない値があります。';
   return null;
 }
@@ -134,7 +130,7 @@ function checkWatch(v: unknown, now: Date): string | null {
  * ファイルの中身（文字）を読む。ゆくえで保存したファイルでなければ、理由を1行で返す（見に来た人のことばで。ファイルの形式や版の名前は言わない）。
  * 読み直しで値が1つでも落ちたり変わったりするファイル（手で書きかえた・こわれた・ほかの版）は、何も変えずに断る
  */
-export function readBackup(text: string, now: Date, opts: ReadOptions = {}): ReadBackup {
+export function readBackup(text: string, now: Date): ReadBackup {
   if (text.length > BACKUP_MAX_BYTES) return refuse('ファイルが大きすぎます。ゆくえで保存したファイルをえらんでください。');
   let raw: unknown;
   try {
@@ -146,7 +142,7 @@ export function readBackup(text: string, now: Date, opts: ReadOptions = {}): Rea
   if (!isObj(raw) || raw.app !== BACKUP_APP || raw.kind !== BACKUP_KIND) return refuse(NOT_BACKUP);
   if (typeof raw.version !== 'number' || !Number.isInteger(raw.version) || raw.version < 1) return refuse(NOT_BACKUP);
   if (raw.version > BACKUP_VERSION) return refuse('このサイトより新しい版で保存したファイルです。何も変えていません。');
-  const why = checkProfile(raw.profile) ?? checkApps(raw.apps, opts.applyIds) ?? checkWatch(raw.watch, now);
+  const why = checkProfile(raw.profile) ?? checkApps(raw.apps) ?? checkWatch(raw.watch, now);
   if (why) return refuse(`${why}${KEEP}`);
   // 保存した日時は、読み込む中身ではなく、見せるだけの印。読めない・扱えない日時なら、出さない
   const t = typeof raw.savedAt === 'string' && isUsableIso(raw.savedAt) ? Date.parse(raw.savedAt) : NaN;

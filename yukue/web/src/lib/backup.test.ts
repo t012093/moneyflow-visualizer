@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { KIND } from '../content.ts';
 import { newAppRecord } from './apply.ts';
-import { BACKUP_MAX_BYTES, backupFileName, backupFromSaved, backupSummary, fileProfile, makeBackup, readBackup, repairWatchDates, type BackupData } from './backup.ts';
+import { APPS_CAP, BACKUP_MAX_BYTES, backupFileName, backupFromSaved, backupSummary, fileProfile, makeBackup, readBackup, repairWatchDates, type BackupData } from './backup.ts';
 import { cleanProfile, PRESETS } from './profile.ts';
 import { emptyWatch, type WatchState } from './watch.ts';
 
@@ -90,8 +90,8 @@ describe('ファイルから読み込む：ちがうファイルは断る', () =
 
 describe('ファイルから読み込む：中身を1つずつ確かめる', () => {
   const file = (patch: Partial<Record<'profile' | 'apps' | 'watch', unknown>>) => JSON.stringify({ ...makeBackup(data, NOW), ...patch });
-  const why = (text: string, ids?: ReadonlySet<string>): string => {
-    const r = readBackup(text, NOW, ids ? { applyIds: ids } : {});
+  const why = (text: string): string => {
+    const r = readBackup(text, NOW);
     return r.ok ? '' : r.message;
   };
 
@@ -132,12 +132,14 @@ describe('ファイルから読み込む：中身を1つずつ確かめる', () 
     expect(r.ok && r.data.profile.sendToAi).toBe(false);
   });
 
-  it('申請の準備の記録：準備できない制度のIDや、読めない値は断る', () => {
-    const ids = new Set(['jizoku-p', 'jizoku-tsujo']);
-    expect(why(file({}), ids)).toBe('');
-    expect(why(file({ apps: { ...data.apps, '__proto__x': newAppRecord() } }), ids)).toBe('ファイルの「申請の準備の記録」に、このサイトで準備できない制度（__proto__x）があります。何も変えていません。');
-    expect(why(file({ apps: { 'jizoku-p': { ...newAppRecord(), step: 9 } } }), ids)).toContain('「申請の準備の記録」に、このサイトで読めない値があります');
-    expect(why(file({ apps: { 'jizoku-p': { ...newAppRecord(), draft: { gaiyo: 3 } } } }), ids)).toContain('「申請の準備の記録」に、このサイトで読めない値があります');
+  it('申請の準備の記録：いまの一覧に無い制度の記録も、そのまま読む。読めない値・多すぎる記録は断る', () => {
+    const apps = { ...data.apps, 'old-hojokin': { ...newAppRecord(), q1: '前に書いた答え' } };
+    expect(readBackup(file({ apps }), NOW)).toMatchObject({ ok: true, data: { apps } });
+    const many = (n: number) => Object.fromEntries(Array.from({ length: n }, (_, i) => [`p${i}`, newAppRecord()]));
+    expect(why(file({ apps: many(APPS_CAP) }))).toBe('');
+    expect(why(file({ apps: many(APPS_CAP + 1) }))).toBe('ファイルの「申請の準備の記録」が多すぎます（200件まで）。何も変えていません。');
+    expect(why(file({ apps: { 'jizoku-p': { ...newAppRecord(), step: 9 } } }))).toContain('「申請の準備の記録」に、このサイトで読めない値があります');
+    expect(why(file({ apps: { 'jizoku-p': { ...newAppRecord(), draft: { gaiyo: 3 } } } }))).toContain('「申請の準備の記録」に、このサイトで読めない値があります');
   });
 
   it('ウォッチ：上限より長い並びは、読み直す前に断る。読めない項目も断る', () => {
