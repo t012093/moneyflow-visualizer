@@ -167,6 +167,12 @@
 /* ---------- 色を強制する表示・印刷 ---------- */
 @media (forced-colors:active){
   .f2 path{stroke:CanvasText!important}
+  /* 縦書きの2けたの数（text-combine-upright）に、ブラウザーが字の下地を自動で塗ると、Chromium では画面ごと落ちる。
+     自動の置きかえを止めて、同じ色を自分で指定する */
+  .f2-bill{forced-color-adjust:none}
+  .f2-bill,.f2-bill .f2-at{color:CanvasText}
+  .f2-bill[aria-pressed="true"],.f2-bill[aria-pressed="true"] .f2-at{color:Highlight}
+  .f2-bill:focus-visible{outline-color:Highlight}
   .f2 .is-on{stroke:Highlight!important}
   .f2-fall .f2-art,.f2-fall .f2-hot{stroke-width:1px!important} /* 1色になるので、帯が塗りつぶしに見えないように細く */
 }

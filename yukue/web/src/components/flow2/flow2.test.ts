@@ -55,6 +55,13 @@ describe('ホームの線の絵', () => {
     expect(gates(bills, null)).not.toContain('経過を見る');
   });
 
+  it('色を強制する表示では、縦書きの名前の色を自動で置きかえさせない（Chromium が落ちるため）', () => {
+    const css = readFileSync(new URL('../../styles/drawings2.css', import.meta.url), 'utf8');
+    const forced = css.slice(css.indexOf('@media (forced-colors:active)'));
+    expect(css).toContain('text-combine-upright');
+    expect(forced).toContain('.f2-bill{forced-color-adjust:none}');
+  });
+
   it('新しい動き：日付は1つの time で、年が違えば年も出す', () => {
     const s = html(h(Turn, { today: T, items: [{ id: 'a', date: '2026-12-14', name: '題', sub: '説明' }, { id: 'b', date: '2025-01-08', name: '前の年' }] }));
     const text = [...s.matchAll(/<time dateTime="[^"]+">(.*?)<\/time>/gi)].map(m => (m[1] ?? '').replace(/<[^>]+>/g, ''));
