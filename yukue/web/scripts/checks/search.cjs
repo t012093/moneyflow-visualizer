@@ -137,7 +137,7 @@ async function calls(R) {
     };
     const rAi = await rowOf('AI題テスト', AI_T);
     const rClosed = await rowOf('テストの補助金', CLOSED_T);
-    // 公募・意見募集の状態は、政策の動きのカードと同じ札（「意見募集中」「公募は終了」）と、締切の日付の1行。段階の点も並べる
+    // 公募・意見募集の状態は、政策の動きの行と同じ札（「意見募集中」「公募は終了」）と、締切の日付の1行。段階の点も並べる
     check(where, 'さがす：AIが書いた題の行に「AI要約」、受付中なら状態の札と締切の日', !!rAi && rAi.ai && rAi.st === '意見募集中' && rAi.dots >= 2 && rAi.due === 'あと3日' && rAi.left.includes(`${dl(dayAt(3))}まで`), rAi);
     check(where, 'さがす：締切を過ぎた公募の行は「公募は終了」の札と締め切られた日（受付中とは言わない）', !!rClosed && !rClosed.ai && rClosed.st === '公募は終了' && rClosed.c.includes(`${dl(dayAt(-3))}で締め切られました`) && rClosed.due === '' && !NOW_WORDS.test(rClosed.left + rClosed.c), rClosed);
     // 法案と予算の案件の行：題を写した動きがAIの題なら札。いまの段階が意見募集なら、ウォッチの案件の札と同じく、きょうの状態と日付（「いま：意見募集」と言わない）

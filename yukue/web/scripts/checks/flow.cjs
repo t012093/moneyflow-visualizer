@@ -615,7 +615,7 @@ async function cutoffs(R) {
       // 日付・残りの日数・短いかっこ書き（.up-nw）は、行が折り返しても途中で折れない（1つの四角に収まる）
       const rel = await readMoves(page);
       const row = rel.find(r => r.t === strip(u.title));
-      // 動きのカードと同じ印（「公募中」、期限を過ぎたら、となりに「依頼済みの人だけ」）と、締切の日付の1行（期限まえは、そのあとに手順の期限）
+      // 動きの行と同じ印（「公募中」、期限を過ぎたら、となりに「依頼済みの人だけ」）と、締切の日付の1行（期限まえは、そのあとに手順の期限）
       const wantChips = passed ? ['公募中', '依頼済みの人だけ'] : ['公募中'];
       const want = `${forms.deadlineLabel(u.deadline, day, forms.timeOf(p.statusText))}${passed ? '' : ` ・ ${nextText(next)}`}`;
       check(

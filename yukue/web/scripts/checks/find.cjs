@@ -441,7 +441,7 @@ async function notHere(R) {
       // 日付は、文と一覧の日の形（「12月16日（水）」：docs/dates.md）
       const endedSaid = `この補助金は、もう一覧に並べていません。受付は${forms.dayText(yesterday, today)}で終わりました。`;
       check(where, '制度をさがす：受付を終えた補助金は、集めた記録の締切の日（きのう）を言う', r2.line.replace(/\s+/g, '').startsWith(endedSaid) && r2.lines === 1, r2.line);
-      check(where, '制度をさがす：受付を終えた補助金のカードは出さない', (await page.locator(`#v-find [id="jg-${ended.id}"], #v-find #fd-here`).count()) === 0, undefined);
+      check(where, '制度をさがす：受付を終えた補助金の行は出さない', (await page.locator(`#v-find [id="jg-${ended.id}"], #v-find #fd-here`).count()) === 0, undefined);
       if (SHOTS) await page.screenshot({ path: path.join(SHOTS, `nothere-find-ended-${width}-${scheme}.png`) });
     }
     await done();
