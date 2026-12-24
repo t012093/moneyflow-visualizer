@@ -39,6 +39,8 @@
 .fl-use em{font-style:normal;font-size:15px;color:var(--quiet);margin-top:2px}
 button.fl-use:hover b,a.fl-use:hover b{text-decoration:underline;text-decoration-thickness:3px;text-underline-offset:.3em}
 .fl-use[aria-pressed="true"],.fl-use.is-on,.fl-use[aria-pressed="true"] em,.fl-use.is-on em{color:var(--soon)}
+/* えらんだ流れは、色のほかに、名前の太い下線でも分かる */
+.fl-use[aria-pressed="true"] b,.fl-use.is-on b{text-decoration:underline;text-decoration-thickness:3px;text-underline-offset:.3em}
 
 /* ---------- 川（細い画面） ----------
    左の幹は、行の絵から上へ長くのびた線。池と曲がりの絵（.fl-ntop）は地の色を持ち、その下を通る幹を隠す。
@@ -187,7 +189,7 @@ button.fl-use:hover b,a.fl-use:hover b{text-decoration:underline;text-decoration
 /* 紙：動かさない。濃い面は紙の色にして（池のうらの線の端をかくす）、数字は墨で（インクを使いすぎない） */
 @media print{
   .fl .fl-pour,.fl .fl-flowin{animation:none}
-  .fl-row,.fl-split-rows li{break-inside:avoid}
+  .fl-row,.fl-pond-row,.fl-split-rows li{break-inside:avoid}
   .fl svg path.fl-deep{fill:var(--ground)}
   .fl-total{color:var(--ink)}
   .fl-pond{--on-deep:var(--ink);--on-deep-2:var(--quiet);--on-deep-soon:var(--soon)}

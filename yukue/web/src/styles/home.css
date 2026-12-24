@@ -35,7 +35,7 @@
 .hm-got{order:1;margin-top:6px;color:var(--quiet);font-size:15px;line-height:1.6}
 /* 年度・単位・出典：広い画面では池の右、細い画面では文の中 */
 .hm-cap{display:none}
-.hm-cap .srcl,.fl-cap .srcl{min-height:24px;padding:0;font-size:15px;font-weight:500}
+.hm-cap .srcl,.fl-cap .srcl{min-height:24px;padding:0;font-size:16px;font-weight:500}
 
 /* ---------- えらんだ使いみち ---------- */
 .fl-split-head h2{font-size:34px;line-height:1.35}
@@ -47,7 +47,7 @@
 .hm-facts small{font-size:16px;white-space:nowrap}
 /* 数と出典のあいだは空き1つ（出典が次の行に折れたとき、行のはじめに字下げを残さない） */
 .hm-facts dd{word-spacing:5px}
-.hm-facts .srcl{padding:0;font-size:15px;font-weight:500;word-spacing:0}
+.hm-facts .srcl{padding:0;font-size:16px;font-weight:500;word-spacing:0}
 
 /* ---------- 10年と、事業・支出先 ---------- */
 .hm-ten{padding-top:60px}
@@ -69,7 +69,7 @@
 .hm-gm{margin-top:3px;color:var(--quiet);font-size:15px;line-height:1.55}
 .hm-cut{margin-top:4px;font-size:15px;line-height:1.55}
 /* 締切をウォッチ・外す・（開いた法案の）ウォッチする：ここでは、ふちのある丸いボタン */
-:is(.hm-gr,.hm-ag) .tog,.hm-drop{margin-top:6px;min-height:36px;padding:5px 15px 5px 12px;border:1.5px solid var(--ink);border-radius:18px;font-size:15px;line-height:1.4}
+:is(.hm-gr,.hm-ag) .tog,.hm-drop{margin-top:6px;min-height:36px;padding:5px 15px 5px 12px;border:1.5px solid var(--ink);border-radius:18px;font-size:16px;line-height:1.4}
 :is(.hm-gr,.hm-ag) .tog[aria-pressed="true"]{border-color:var(--fill);background:var(--fill);color:var(--on-fill)}
 :is(.hm-gr,.hm-ag) .tog:hover{background:var(--hover);text-decoration:none}
 :is(.hm-gr,.hm-ag) .tog[aria-pressed="true"]:hover{background:var(--fill-hover)}
@@ -117,7 +117,7 @@
 /* ---------- 法案 ---------- */
 .hm-bills.is-wait{min-height:900px}
 @container main (min-width:1024px){.hm-bills .f2-gates{margin-top:-68px}.hm-bills .hm-hd{align-items:start}.hm-bills .hm-hd-p{padding-bottom:78px}}
-.hm-bill-a .srcl{font-size:15px}
+.hm-bill-a .srcl{font-size:16px}
 .hm-bill-a{display:flex;flex-direction:column;align-items:flex-start;gap:2px;margin-top:8px}
 
 /* ---------- 使える制度 ---------- */
@@ -194,8 +194,12 @@
   .f2-restb{min-height:44px}
   :is(.hm-gr,.hm-ag) .tog,.hm-drop,.hm-ask-l button{min-height:44px;border-radius:22px}
   /* 見た目の大きさのまま、押せる範囲だけを上下に広げる */
-  .hm a.lnk,.hm :is(h3,h4)>a,.hm-pr h3 button,.brief-item,.hm-fol li a{position:relative}
-  .hm a.lnk::after,.hm :is(h3,h4)>a::after,.hm-pr h3 button::after,.brief-item::after,.hm-fol li a::after{content:"";position:absolute;inset:-10px -4px}
+  .hm :is(h3,h4)>a,.hm-pr h3 button,.brief-item,.hm-fol li a{position:relative}
+  .hm :is(h3,h4)>a::after,.hm-pr h3 button::after,.brief-item::after,.hm-fol li a::after{content:"";position:absolute;inset:-10px -4px}
+  .hm-pr h3>:is(a,button)::after{top:-14px}
+  /* 広げた所が、すぐ下・となりのボタンにかぶらないように */
+  :is(.hm-gr,.hm-ag) .tog,.hm-drop,.hm-fol li .lnk,.hm-facts .srcl{position:relative;z-index:1}
+  .hm-facts .srcl{padding:11px 0}
 }
 @container main (max-width:1023.98px){
   :is(.hm-gr,.hm-ag) .tog,.hm-drop,.hm-ask-l button{min-height:44px;border-radius:22px}

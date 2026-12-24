@@ -17,13 +17,21 @@ async function stretch(page) {
   const tall = await page.evaluate(() => document.documentElement.scrollHeight);
   const height = Math.min(TALLEST, Math.max(tall, was.height));
   await page.setViewportSize({ width: was.width, height });
-  await page.evaluate(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))));
+  await page.evaluate(() => window.scrollTo(0, 0));
+  // 窓が伸びて見えてきた所の読み込みが終わり、高さが決まるまで待つ
+  await page.waitForFunction(() => {
+    const h = document.documentElement.scrollHeight;
+    const same = window.__tall === h ? (window.__tallN || 0) + 1 : 0;
+    window.__tall = h;
+    window.__tallN = same;
+    return same >= 5 && !document.querySelector('.file-note[data-state="waiting"]');
+  });
   return () => page.setViewportSize(was);
 }
 
 /**
  * 見えている字（文字の節の1行ずつ・前後に足した字・欄の中の字と、うすい例）。読み上げだけの字と、重なって見えない字は入れない。
- * { t 字, size, weight, family, color [r,g,b,a]（要素の透け opacity も掛けた）, box [左,上,右,下], el 要素の形, press 押せるものの中か, off 押せないか }
+ * { t 字, size, weight, family, color [r,g,b,a]（要素の透け opacity も掛けた）, box [左,上,右,下], el 要素の形, press 押せるものの中なら、その番号（1から。外は0）, off 押せないか }
  */
 const wordsOf = page =>
   page.evaluate(PRESS => {
@@ -56,6 +64,12 @@ const wordsOf = page =>
       }
       return { ...b, width: b.right - b.left, height: b.bottom - b.top };
     };
+    // 窓に留めたもの（狭い画面で全面に開いた「AIに聞く」・下のメニュー）の下になって、見えていない字は数えない
+    const lids = [...document.querySelectorAll('.dock,.scrim,.tabbar,.keep-float,[role="dialog"]')].filter(e => e.getClientRects().length && getComputedStyle(e).position === 'fixed');
+    const lidOf = el => {
+      const over = lids.filter(e => !e.contains(el)).map(e => e.getBoundingClientRect());
+      return r => over.some(o => r.left < o.right && r.right > o.left && r.top < o.bottom && r.bottom > o.top);
+    };
     const memo = new Map();
     const about = el => {
       if (memo.has(el)) return memo.get(el);
@@ -65,7 +79,7 @@ const wordsOf = page =>
         const cs = getComputedStyle(e);
         opacity *= parseFloat(cs.opacity);
         if (cs.clipPath !== 'none' && e.getBoundingClientRect().width <= 2) seen = false;
-        if (cs.display === 'none' || (e === el && cs.visibility === 'hidden')) seen = false;
+        if (cs.display === 'none' || (e === el && !el.checkVisibility()) || (e === el && cs.visibility === 'hidden')) seen = false;
       }
       const r = { opacity, seen: seen && opacity > 0.02 };
       memo.set(el, r);
@@ -75,6 +89,7 @@ const wordsOf = page =>
     const add = (el, pseudo, t, rects, scale = 1) => {
       const a = about(el);
       if (!a.seen) return;
+      const lid = lidOf(el);
       const cs = getComputedStyle(el, pseudo);
       const svg = el instanceof SVGElement;
       const c = parse(svg ? cs.fill : cs.color);
@@ -82,10 +97,11 @@ const wordsOf = page =>
       for (const full of rects) {
         const r = within(el, full);
         if (r.width < 1 || r.height < full.height / 2) continue;
+        if (lid(r)) continue;
         out.push({
           t: t.trim().slice(0, 40), size: Math.round(parseFloat(cs.fontSize) * scale * 10) / 10, weight: Number(cs.fontWeight), family: cs.fontFamily,
           color: [c[0], c[1], c[2], c[3] * a.opacity], box: [r.left + scrollX, r.top + scrollY, r.right + scrollX, r.bottom + scrollY],
-          el: (el.parentElement ? kind(el.parentElement) + ' > ' : '') + kind(el) + (pseudo || ''), press: !!press, off: !!press && (press.disabled === true || press.getAttribute('aria-disabled') === 'true')
+          el: (el.parentElement ? kind(el.parentElement) + ' > ' : '') + kind(el) + (pseudo || ''), press: press ? 1 + [...document.querySelectorAll(PRESS)].indexOf(press) : 0, off: !!press && (press.disabled === true || press.getAttribute('aria-disabled') === 'true')
         });
       }
     };

@@ -151,6 +151,7 @@ input[type="checkbox"],input[type="radio"]{accent-color:var(--fill)}
 .skip:not(:focus){width:1px;height:1px;padding:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 .hdr-in{display:flex;align-items:center;gap:34px;height:var(--header-h);max-width:1440px;margin:0 auto;padding-left:max(min(40px,2.778%),env(safe-area-inset-left,0px));padding-right:max(min(40px,2.778%),env(safe-area-inset-right,0px))}
 .hdr a,.hdr button{color:var(--ink);text-decoration:none;white-space:nowrap}
+.hdr .skip{color:var(--on-fill)}
 .brand{display:flex;align-items:center;gap:11px;flex:none;min-height:44px;margin-right:auto}
 .brand-mark{display:block;flex:none;width:32px;height:32px;fill:none;stroke-width:2.7}
 .brand-name{font-weight:700;font-size:25px;letter-spacing:.08em;line-height:1}
@@ -174,7 +175,7 @@ input[type="checkbox"],input[type="radio"]{accent-color:var(--fill)}
   .brand{gap:8px}
   .brand-mark{width:27px;height:27px}
   .brand-name{font-size:20px;letter-spacing:.06em}
-  .nav a,.hdr-link,.btn-ai{padding:12px 0;font-size:15px;line-height:20px}
+  .nav a,.hdr-link,.btn-ai{padding:12px 0;font-size:16px;line-height:20px}
   /* 短い名前の項目も、指で押せる幅に（字と線の幅は変えない） */
   .nav a::after{content:"";position:absolute;inset:0 -7px}
   .nav-n{min-width:22px;height:22px;margin-left:5px;padding:0 6px;font-size:14px}
@@ -296,6 +297,7 @@ a.up-ai:hover{border-color:var(--ink);color:var(--ink)}
    せまい画面と、指で操作する端末では、ことばのボタンの押せる範囲を 44px の高さにする */
 @media (max-width:1023.98px),(pointer:coarse){
   button.lnk,.tog,.srcl{padding:10px 0}
+  button.lnk{min-width:44px;text-align:start}
   /* 文の中のリンクは、上下のあきが行の高さを変えないので、字の高さから 44px に */
   a.lnk{padding:12px 0}
   /* リンクになっているAIの札は、小さいまま、押せる範囲だけを広げる */
@@ -341,6 +343,7 @@ a.up-ai:hover{border-color:var(--ink);color:var(--ink)}
   /* 紙では押せないもの（サイトの中のボタン・えらんでいない札）は、刷らない。外のページへのボタンは、番地のついたリンクにして残す */
   .btn:not([target]),button.lnk,.tog,.chip:not([aria-pressed="true"]){display:none}
   .btn[target]{display:inline;width:auto;min-height:0;padding:0;border:0;background:none;color:var(--ink);text-align:start;text-decoration:underline;text-underline-offset:.28em}
+  .srcl{display:inline}
   h1,h2,h3{break-after:avoid}
   article,figure{break-inside:avoid}
   /* 外へのリンクは、番地も刷る。行の全体を押せるように広げた形（::after を重ねる）のリンクも、番地は字のうしろに置く */

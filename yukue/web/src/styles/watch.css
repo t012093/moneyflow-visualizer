@@ -43,7 +43,7 @@
 }
 .wm>.k-more{margin-top:26px}
 /* 段階の線の中：進んだ日と、いちばん新しい動き（押すと、その出来事を開く） */
-.tk-b{font-size:15px;font-weight:500;text-decoration:underline;text-decoration-color:var(--rule);text-decoration-thickness:1px;text-underline-offset:.28em}
+.tk-b{min-height:24px;font-size:16px;font-weight:500;text-decoration:underline;text-decoration-color:var(--rule);text-decoration-thickness:1px;text-underline-offset:.28em}
 .tk-b:hover{text-decoration-color:currentColor;text-decoration-thickness:2px}
 .tk-b .w-new{margin-left:4px}
 .tk-lt{font-weight:500}
@@ -125,18 +125,19 @@ button.qchip:hover{text-decoration-thickness:3px}
   .tk-b{font-size:16px}
   .tk-q{gap:0 12px}
   /* 押せる高さは 44px のまま、行の高さは広げない（点と名前の高さをそろえる） */
-  .life.is-many .tk-b{margin-block:-10px}
+  .life.is-many .tk-b{margin-block:-7px}
+  .life.is-many .tk-q{margin-top:8px}
   .w-others>.btn{width:100%}
 }
 
 /* 指で押すもの：せまい画面と、指で操作する端末では、44px の高さに */
 @container main (max-width:719.98px){
-  .tk-b,.tk-q .qchip{display:inline-flex;flex-wrap:wrap;column-gap:.3em;align-items:center;min-height:44px}
+  .tk-b,.tk-q .qchip{display:inline-flex;flex-wrap:wrap;column-gap:.3em;align-items:center;min-width:44px;min-height:44px}
   .tk-b{white-space:nowrap}
   .w-miss .lnk,.w-hits+.lnk{min-height:44px}
 }
 @media (pointer:coarse){
-  .tk-b,.tk-q .qchip{display:inline-flex;flex-wrap:wrap;column-gap:.3em;align-items:center;min-height:44px}
+  .tk-b,.tk-q .qchip{display:inline-flex;flex-wrap:wrap;column-gap:.3em;align-items:center;min-width:44px;min-height:44px}
   .tk-b{white-space:nowrap}
   .w-miss .lnk,.w-hits+.lnk{min-height:44px}
 }
