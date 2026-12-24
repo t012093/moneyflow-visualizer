@@ -146,7 +146,7 @@ export function LoadFailed({
           <H className="lf-h">{LOAD_FAILED.head(what)}</H>
           <p>{note ? `${LOAD_FAILED.hint}${note}` : LOAD_FAILED.hint}</p>
           <div className="state-act">
-            <button className={size === 'view' ? 'btn btn-solid' : 'btn btn-ghost'} type="button" onClick={e => retryFrom(e, onRetry)}>
+            <button className={size === 'view' ? 'btn' : 'btn btn-ghost'} type="button" onClick={e => retryFrom(e, onRetry)}>
               {LOAD_FAILED.retry}
             </button>
             {children}

@@ -15,6 +15,7 @@ import { IconSprite } from './components/Icons.tsx';
 import { BOOT_WAIT, LongWaitNote } from './components/LongWait.tsx';
 import { revealElement } from './components/reveal.ts';
 import { ShellBoundary } from './components/ShellBoundary.tsx';
+import { HomeFootAfter, HomeFootBefore } from './components/home/FootSources.tsx';
 import { SiteFoot } from './components/SiteFoot.tsx';
 import { NotHereLine } from './components/States.tsx';
 import { FOCUSABLE, firstFocusable, focusQuietly, inBand, mainTarget, readingBand, say, SAY_ID } from './components/viewFocus.ts';
@@ -722,7 +723,13 @@ function Shell() {
               <View />
             </ViewBoundary>
           </main>
-          <SiteFoot view={st.view} collectedAt={model.data.updates.generatedAt} today={st.today} />
+          <SiteFoot
+            view={st.view}
+            collectedAt={model.data.updates.generatedAt}
+            today={st.today}
+            before={(st.view === 'home' || st.view === 'flow') && <HomeFootBefore />}
+            after={(st.view === 'home' || st.view === 'flow') && <HomeFootAfter />}
+          />
         </div>
         <Dock />
       </div>
@@ -764,7 +771,7 @@ function BootScreen({ boot, onRetry }: { boot: Exclude<Boot, { status: 'ready' }
                     ))}
                   </ul>
                 )}
-                <button className="btn btn-solid" type="button" onClick={onRetry}>
+                <button className="btn" type="button" onClick={onRetry}>
                   もう一度読み込む
                 </button>
               </div>

@@ -1,8 +1,10 @@
 /** このサイトについての「出典と利用の条件」。文は、リポジトリの文書とデータの source から写したもの（lib/about.ts） */
 import type { ReactNode } from 'react';
-import { DATA_CREDIT_RULE, DATA_CREDITS, FONT_CREDITS, FONT_LICENSE, humanPage, JGRANTS_PORTAL, plainCiteName, type DataCredit } from '../../lib/about.ts';
+import { DATA_CREDIT_RULE, DATA_CREDITS, FONT_CREDITS, FONT_LICENSE, humanPage, JGRANTS_PORTAL, PHRASE_CREDIT, plainCiteName, type DataCredit } from '../../lib/about.ts';
+import phraseLicense from '../../lib/phrase/LICENSE-budoux.txt?url';
 import { useApp } from '../../state/context.ts';
 import { NewTab, SrcLink } from '../Bits.tsx';
+import { Ext } from '../Icons.tsx';
 import { P, Section } from '../Kit.tsx';
 
 /** 書体のファイルを、このサイトから配っているか（VITE_YUKUE_FONTS=none で作ったときは配らない。vite.config.ts） */
@@ -100,6 +102,18 @@ export function Credits() {
           ) : (
             '書体のファイルは配っていません。お使いの端末にある書体で表示します。'
           )}
+        </Credit>
+        <Credit name="文の折り返し">
+          <p>{`ことばの切れ目で行を変えるために、${PHRASE_CREDIT.name}（${PHRASE_CREDIT.license}）の日本語の表を使っています。`}</p>
+          <More label="著作権の表示と、使う条件">
+            <p>{`${PHRASE_CREDIT.name}：${PHRASE_CREDIT.copyright}`}</p>
+            <a className="srcl" href={phraseLicense} target="_blank" rel="noopener">
+              使う条件の全文（英語）
+              <NewTab />
+              <Ext />
+            </a>
+          </More>
+          <SrcLink link={{ name: PHRASE_CREDIT.name, url: PHRASE_CREDIT.url }} />
         </Credit>
       </dl>
     </Section>

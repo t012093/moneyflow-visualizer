@@ -256,7 +256,7 @@ export const DATA_NAMES: Readonly<Record<DataKey, string>> = {
   calendar: '締切と予定',
   jgrants: '受付中の補助金',
   run: '収集の記録',
-  matters: 'ウォッチの案件'
+  matters: '法案と予算の案件'
 };
 
 /** ファイルの置き場所（data/ の下の path）から、画面での呼び名 */
@@ -338,3 +338,9 @@ export const FONT_CREDITS: readonly FontCredit[] = [
 
 /** 使う条件。リンク先は、各 LICENSE に書かれた案内の場所（http://scripts.sil.org/OFL）の https（README の「書体」） */
 export const FONT_LICENSE = { name: 'SIL Open Font License 1.1', url: 'https://scripts.sil.org/OFL' } as const;
+
+/**
+ * 文を文節の切れ目で折るための表（src/lib/phrase/model.json）。名前・著作権の表示・使う条件は、src/lib/phrase/README.md と
+ * LICENSE-budoux.txt と同じ（条件の全文は、サイトといっしょに配る：components/about/Credits.tsx）
+ */
+export const PHRASE_CREDIT = { name: 'BudouX', copyright: 'Copyright 2021 Google LLC', license: 'Apache License 2.0', url: 'https://github.com/google/budoux' } as const;

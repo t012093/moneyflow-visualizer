@@ -46,7 +46,7 @@ export function WatchPond() {
       key: `c:${c.key}`,
       soon: false,
       body: (
-        <PondGo when={dayText(c.date, today)} onGo={() => store.showWatch(c.target)} sub={<AiAfter text={changeMeta(c.kind, c.of)} ai={c.ai?.second} />}>
+        <PondGo when={c.undated ? '日付は未記録' : dayText(c.date, today)} onGo={() => store.showWatch(c.target)} sub={<AiAfter text={changeMeta(c.kind, c.of)} ai={c.ai?.second} />}>
           <AiAfter text={c.text} ai={c.ai?.first} />
         </PondGo>
       )

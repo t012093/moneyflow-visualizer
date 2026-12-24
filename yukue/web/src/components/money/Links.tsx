@@ -4,6 +4,7 @@
  */
 import type { CSSProperties, ReactNode } from 'react';
 import { typeInfo } from '../../content.ts';
+import { fileUnsure } from '../../data/fileState.ts';
 import { callProgram } from '../../lib/callProgram.ts';
 import { dayText, deadlineLabel } from '../../lib/dates.ts';
 import { rowAmt, rowWho, shortName } from '../../lib/due.ts';
@@ -67,7 +68,7 @@ function Move({ u }: { u: UpdateItem }) {
   const { today } = useUi();
   // 同じ件の知らせと読み合わせた状態と締切（政策の動きのカードと同じ）
   const seen = twinSeen(u, model.upById).item;
-  const st = updateStage(seen, model.matterOf(u.id)), call = st && callState(seen, today, callProgram(u, model));
+  const st = updateStage(seen, model.matterOf(u.id), fileUnsure(model.data, 'matters') !== null), call = st && callState(seen, today, callProgram(u, model));
   // 締切をウォッチできるのは、この動きが自分で記録している締切だけ（政策の動きのカードと同じ）
   const open = !!deadlineLabel(u.deadline, today), key = updateKey(u.id), nameId = `fm-${u.id}`;
   return (

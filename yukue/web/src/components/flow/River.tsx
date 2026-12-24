@@ -41,6 +41,8 @@ export interface RiverProps {
   asideH?: number;
   /** えらんでいる使いみちの内訳（細い画面だけ。その使いみちの行の下に、行ごとに線が分かれる） */
   parts?: readonly FlowItem[];
+  /** 内訳の見出し（読み上げにだけ出す。内訳の名前は h3 なので、その上の h2 がいる） */
+  partsTitle?: string;
   /** 内訳の行き先（無ければ、ただの文字） */
   partHref?: (id: string) => string | undefined;
   /** 内訳の終わりに置くもの（「社会保障をくわしく見る」のリンクなど。細い画面だけ） */
@@ -172,7 +174,7 @@ const pn = (v: number): string => `${Math.round((v / WN) * 1e4) / 100}%`;
 
 /** 細い画面：池から出た線が左の幹になり、使いみちの行のたびに右へ分かれる */
 function Narrow(props: RiverProps & { amount: AmountOf; l: NarrowLayout }) {
-  const { l, amount, total, uses, chosen, children, parts, partHref, partsEnd } = props;
+  const { l, amount, total, uses, chosen, children, parts, partsTitle, partHref, partsEnd } = props;
   const all = okuParts(total ?? uses.reduce((s, u) => s + u.oku, 0));
   const vars = { '--z': l.z, '--fl-sw': `${l.sw}px`, '--fl-head': `${l.h}px`, '--fl-pool': `${l.poolEnd}px`, '--fl-cy': `${l.cy}px`, '--fl-txt': pn(l.text), '--fl-slim': pn(74) } as CSSProperties;
   const row = (id: string): number => l.down.findIndex(d => d.item.id === id), open = chosen ? row(chosen) : -1;
@@ -235,6 +237,7 @@ function Narrow(props: RiverProps & { amount: AmountOf; l: NarrowLayout }) {
           return (
             <li key={d.item.id} style={pad}>
               <div className={`fl-row is-open ${cls}`}><div className="fl-text">{use}</div></div>
+              {partsTitle && <h2 className="sr">{partsTitle}</h2>}
               {main.map(part)}
               {rest.length > 0 && <div className="fl-rest" style={{ '--h': `${main.at(-1)?.h ?? 0}px` } as CSSProperties}>{rest.map(part)}</div>}
               {partsEnd && <div className="fl-pend">{partsEnd}</div>}

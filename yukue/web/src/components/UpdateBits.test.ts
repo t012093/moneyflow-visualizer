@@ -89,7 +89,10 @@ describe('行の中の短いかっこ書きと日付と年度と残りの日数�
   });
 
   it('札を付ける行（AiAfter）でも、日付は折らない。札の位置は変わらない', () => {
-    expect(renderToStaticMarkup(createElement(AiAfter, { text: `${'AIの題'}の締切は12月15日`, ai: 'AIの題' }))).toMatch(/^AIの題<span class="up-ai"[^>]*>[^<]*<\/span>の締切は<span class="up-nw">12月15日<\/span>$/);
+    const cuts = renderToStaticMarkup(createElement(AiAfter, { text: `${'AIの題'}の締切は12月15日（火）17時まで`, ai: 'AIの題' })).replace(/<wbr\/>/g, '｜').replace(/<\/?ja-t>/g, '');
+    // 折ってよい所（｜）は、文節の切れ目だけ。日付の中と、時刻の中には置かない
+    expect(cuts.replace(/｜/g, '')).toMatch(/^AIの題<span class="up-ai"[^>]*>[^<]*<\/span>の締切は12月15日（火）17時まで$/);
+    expect(cuts).toMatch(/｜12月15日（火）｜?17時まで$/);
     expect(lineOf('締切が近づいています（あと9日）')).toBe('締切が近づいています（あと9日）');
   });
 });

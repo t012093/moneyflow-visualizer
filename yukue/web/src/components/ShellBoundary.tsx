@@ -110,7 +110,7 @@ function ShellFailed() {
               <h1>ページを表示できませんでした</h1>
               <p>{saved ? '読み込み直しても直らないときは、このブラウザーに保存した設定を使わずに始められます。' : '少し待ってから、読み込み直してください。'}</p>
               <div className="state-act">
-                <button className="btn btn-solid" type="button" onClick={() => window.location.reload()}>
+                <button className="btn" type="button" onClick={() => window.location.reload()}>
                   読み込み直す
                 </button>
                 {saved && !arm && (

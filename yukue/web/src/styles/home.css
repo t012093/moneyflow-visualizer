@@ -45,7 +45,9 @@
 .hm-facts dd{line-height:1.3}
 .hm-facts .n{font-size:32px}
 .hm-facts small{font-size:16px;white-space:nowrap}
-.hm-facts .srcl{margin-left:10px;padding:0;font-size:15px;font-weight:500}
+/* 数と出典のあいだは空き1つ（出典が次の行に折れたとき、行のはじめに字下げを残さない） */
+.hm-facts dd{word-spacing:5px}
+.hm-facts .srcl{padding:0;font-size:15px;font-weight:500;word-spacing:0}
 
 /* ---------- 10年と、事業・支出先 ---------- */
 .hm-ten{padding-top:60px}
@@ -186,7 +188,10 @@
 }
 
 /* 押せるものの高さ：せまい画面と、指で操作する端末では 44px */
-@media (pointer:coarse){
+@media (max-width:1023.98px),(pointer:coarse){
+  .hm-cap .srcl{display:inline-block;padding:11px 0}
+  .hm-bill-a .srcl{padding:11px 0}
+  .f2-restb{min-height:44px}
   :is(.hm-gr,.hm-ag) .tog,.hm-drop,.hm-ask-l button{min-height:44px;border-radius:22px}
   /* 見た目の大きさのまま、押せる範囲だけを上下に広げる */
   .hm a.lnk,.hm :is(h3,h4)>a,.hm-pr h3 button,.brief-item,.hm-fol li a{position:relative}

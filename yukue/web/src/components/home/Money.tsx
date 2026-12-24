@@ -91,6 +91,7 @@ export function Money() {
         totalNote={poolText && `前年度から${poolText.amount}${poolText.rate ? `（${poolText.rate}）` : ''}`}
         caption={caption}
         parts={detail?.parts}
+        partsTitle={detail ? splitHeading(detail) : undefined}
         partsEnd={detail && <DetailLink d={detail} />}
       >
         <div className="hm-say" ref={say}>
@@ -207,8 +208,7 @@ function Facts({ d }: { d: UseDetail }) {
         <div>
           <dt>国民1人あたりにすると</dt>
           <dd>
-            <Money1 text={d.perCapita} />
-            {pop && <SrcLink link={{ name: '人口の出典', url: pop.url }} />}
+            <Money1 text={d.perCapita} /> {pop && <SrcLink link={{ name: '人口の出典', url: pop.url }} />}
           </dd>
         </div>
       )}

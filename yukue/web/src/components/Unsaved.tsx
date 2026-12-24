@@ -284,7 +284,7 @@ export function UnsavedMark() {
             <p className="keep-pane-h">{`保存できていないもの：${names}`}</p>
             <p id={id + '-why'}>このブラウザーに保存できませんでした。保存を止める設定か、空きがないのかもしれません。このタブを閉じると消えます。</p>
             <div className="keep-act">
-              <button className="btn btn-solid" type="button" ref={saveRef} aria-describedby={id + '-why'} onClick={save}>
+              <button className="btn" type="button" ref={saveRef} aria-describedby={id + '-why'} onClick={save}>
                 ファイルに保存
               </button>
             </div>

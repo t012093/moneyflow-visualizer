@@ -244,14 +244,16 @@ div.k-sup>.srcl{margin-left:12px}
   .pj-tbl .tbl th,.pj-tbl .tbl td{padding-left:12px}
   .pj-tbl .tbl th:first-child{padding-left:0}
   .pj-more-note .lnk{display:block;width:fit-content;margin:4px 0 0}
-  /* 押すところは高さ44pxから。文の中のものは、行の高さを変えずに、押せる所だけを上下に広げる */
+}
+/* 押すところは高さ44pxから。文の中のものは、行の高さを変えずに、押せる所だけを上下に広げる */
+@media (max-width:1023.98px),(pointer:coarse){
   .pj .k-band-b .lnk,.pj .k-fold-t,.pj-crumb a,.pj-more-note .lnk,.pj-note .lnk,.pj-cats .lnk,.pj-title-more,.pj-clamp-w .lnk{display:inline-block;min-height:44px;padding:9px 0;line-height:26px}
   .pj-crumb{gap:0 10px}
   .pj .k-fold-t{display:inline-flex}
   .pj-about>summary{min-height:44px}
   .pj-pp .pj-pp-s{min-height:44px;line-height:26px;padding:9px 0}
   .pj-crumb span{line-height:44px}
-  .pj .pj-term,.k-sup .srcl,.pj-meta .srcl{display:inline-block;margin-block:-10px;padding-block:10px}
+  .pj .pj-term,.pj .k-sup .srcl,.pj-meta .srcl{display:inline-block;margin-block:-10px;padding-block:10px}
   .pj-meta{row-gap:2px}
 }
 

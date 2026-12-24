@@ -12,7 +12,9 @@
 
 /* ---------- 2列の入れ物 ---------- */
 .k-g{--b:208px;display:grid;grid-template-columns:248px minmax(0,1fr);column-gap:52px;max-width:1440px;margin:0 auto;padding:0 var(--m)}
-/* 文節の切れ目（<wbr>）でだけ折る所（components/Kit.tsx の Ja）。1つの文節が幅より長いときだけ、途中で折る */
+/* 文節の切れ目（<wbr>）でだけ折る所（components/Kit.tsx の Ja）。1つの文節が幅より長いときだけ、途中で折る。
+   切れ目を置いた要素には、どこに置いても効く（上の行）。下の行は、文字がまだ入っていないうちや、文が1文節だけのときのため */
+:where(:has(>wbr)){word-break:keep-all;overflow-wrap:anywhere}
 .ja,.k-ans,.k-sup,.k-sec h2,.k-note,.k-row :is(h3,h4),.k-sub,.k-amt,.k-state,.k-empty,.k-band h1,.k-top{word-break:keep-all;overflow-wrap:anywhere}
 
 /* ---------- 帯 ---------- */

@@ -57,7 +57,7 @@ export function runViewAction(store: AppStore, action: ViewAction): void {
 
 /**
  * 答えのもとにするファイルを読めなかったときに、答えの下に付ける「もう一度読み込む」（そのファイルだけを読み直す）。
- * ほかのボタンと並ぶので、どのファイルかを名前で言う（「ウォッチの案件をもう一度読み込む」）
+ * ほかのボタンと並ぶので、どのファイルかを名前で言う（「法案と予算の案件をもう一度読み込む」）
  */
 export const retryAct = (file: OptionalKey): ReplyAction => ({ label: `${DATA_NAMES[file]}をもう一度読み込む`, run: { kind: 'retry', file } });
 
