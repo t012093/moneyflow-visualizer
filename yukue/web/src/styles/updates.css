@@ -5,8 +5,7 @@
 /* ---------- 帯 ---------- */
 /* 種類：「すべて」の下に、2列。読み上げだけの単位が、せまい幅で横に流れる列の外へはみ出さないように、位置の基準を列に置く */
 .up-types{display:block}
-.up-types .k-local{position:relative}
-.up-types .k-local{display:grid;grid-template-columns:repeat(2,max-content);column-gap:clamp(18px,2cqw,30px)}
+.up-types .k-local{position:relative;display:grid;grid-template-columns:repeat(2,max-content);column-gap:clamp(18px,2cqw,30px)}
 .up-types li:first-child{grid-column:1/-1}
 .up-types button{padding:5px 0}
 /* 0件は、大きな数にしないで、文の字のまま */
@@ -152,6 +151,9 @@
   .up-acts :is(.tog,.lnk){font-size:16px}
   .up-part-b>.srcs{margin-top:0}
   .up-lifew .life{margin:10px 0 2px}
+  /* 文字だけのリンクも、指で押せる高さに（行の高さは変えない） */
+  .docs{gap:14px}
+  .docs .lnk,.pt-p,.up-pt-go .lnk,.up-twin .lnk,.up-cut .lnk,.up-body>.ai-help .lnk{padding:10px 0}
   .feed-more .btn{width:100%;max-width:320px}
   #upFP .inp{max-width:none}
 }
@@ -161,6 +163,7 @@
   .up-day .k-side{display:flex;align-items:baseline;gap:14px;margin-bottom:6px;break-after:avoid}
   .up-key,.up-sign,.up-acts,.up-conds .ic,.up-pt-go,.feed-more .btn{display:none}
   .up-conds .chip{border:0;padding:0;color:var(--ink)}
+  .up-types{display:none}
   .up-band .eyebrow{color:var(--quiet)}
   .up-end{padding-left:0}
 }
