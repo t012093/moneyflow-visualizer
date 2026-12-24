@@ -596,10 +596,23 @@ async function sizes(R) {
             }
             return mids.length > 1 && Math.max(...mids) - Math.min(...mids) > 8;
           }).map(el => el.textContent.trim().slice(0, 10));
-          return { navShown, wordShown: shown(act.querySelector('a.hdr-watch')), right: Math.round(right), left: Math.round(left), end: Math.round(act.getBoundingClientRect().right), win: innerWidth, navOver: navShown ? nav.scrollWidth - nav.clientWidth : 0, wrapped };
+          // 項目が、ナビの枠の外へ出ていないか（指で押せる範囲 .nav a::after は、となりとのすき間へ広げてあるので、項目の箱で見る）
+          const box = nav.getBoundingClientRect();
+          const links = [...nav.querySelectorAll('a')].filter(shown).map(a => a.getBoundingClientRect());
+          const navOver = navShown ? Math.round(Math.max(...links.map(r => r.right - box.right), ...links.map(r => box.left - r.left)) * 10) / 10 : 0;
+          // その広げた範囲が、となりの項目や、右の虫めがね・「AIに聞く」の上にかぶって、押せる幅を 44px より狭くしていないか
+          const taken = [...nav.querySelectorAll('a'), ...act.children].filter(shown).flatMap(el => {
+            const r = el.getBoundingClientRect();
+            const y = (r.top + r.bottom) / 2;
+            let n = 0;
+            for (let x = Math.floor(r.left) - 12; x < r.right + 12; x++) if (el.contains(document.elementFromPoint(x + 0.5, y))) n++;
+            return n < 44 ? [`${el.textContent.trim().slice(0, 8)} ${n}`] : [];
+          });
+          return { navShown, wordShown: shown(act.querySelector('a.hdr-watch')), right: Math.round(right), left: Math.round(left), end: Math.round(act.getBoundingClientRect().right), win: innerWidth, navOver, taken, wrapped };
         });
         check(where, `ヘッダーが重ならない：${label}`, h.right <= h.left && h.end <= h.win, h);
         check(where, `ヘッダーのナビが枠からはみ出さず、ことばの途中で折れない：${label}`, h.navOver <= 0 && h.wrapped.length === 0, h);
+        check(where, `ヘッダーの項目は、どれも横に44px以上押せる（となりの項目にかぶられない）：${label}`, h.taken.length === 0, h.taken);
         check(where, `ヘッダー：${STEP.words}px からは文字のナビ、それより狭いと「ウォッチ」だけを右に：${label}`, width >= STEP.words ? h.navShown && !h.wordShown : !h.navShown && h.wordShown, h);
       };
       await page.goto(BASE + '#watch');
