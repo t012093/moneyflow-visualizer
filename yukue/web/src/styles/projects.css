@@ -271,3 +271,6 @@ div.k-sup>.srcl{margin-left:12px}
   .pj-tbl th[scope="row"]{position:static}
   .pj-sk-wrap{min-height:0}
 }
+
+/* 狭い画面で欄に入りきらない見本の文は、字の途中で切らずに「…」（読み上げの名前には全部が入る） */
+#pjQ:placeholder-shown{text-overflow:ellipsis}
