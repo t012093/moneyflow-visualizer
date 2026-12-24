@@ -22,6 +22,11 @@ interface ApiRow {
 
 const str = (v: unknown) => (typeof v === 'string' ? v.trim() : '');
 const day = (v: unknown) => { const d = parseDate(str(v)); return d ? jstDate(d) : null; };
+/**
+ * 受付の最後の日（日本時間）。終わりがちょうど0時の窓口は、その日になった瞬間に閉まるので、申し込めるのは前の日いっぱいまで。
+ * 0時の日付をそのまま締切にすると、もう申し込めない日を締切として出してしまう
+ */
+const lastDay = (v: unknown) => { const d = parseDate(str(v)); return d ? jstDate(new Date(d.getTime() - 1)) : null; };
 
 /**
  * 対象地域の表示。APIは「全国 / 北海道 / 青森県 / …」のように、すべての都道府県を並べて返すことがある。
@@ -90,7 +95,7 @@ export function grantFromApi(row: ApiRow): JGrant | null {
     area: areaLabel(str(row.target_area_search)),
     maxAmount: max,
     start: day(row.acceptance_start_datetime),
-    end: day(row.acceptance_end_datetime),
+    end: lastDay(row.acceptance_end_datetime),
     employees: str(row.target_number_of_employees) || null,
     url: `https://www.jgrants-portal.go.jp/subsidy/${id}`
   });

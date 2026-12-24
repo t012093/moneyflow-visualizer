@@ -239,6 +239,20 @@ test('Jグランツ：締切はいつも年つきで書く（何年も先の締�
   assert.equal(grantToItem({ ...g, end: null }, NOW).summary, 'Jグランツに掲載された補助金です。対象地域は全国です。');
 });
 
+test('Jグランツ：受付の終わりがちょうど0時の窓口は、前の日を締切にする（その日になった瞬間に閉まり、その日にはもう申し込めない）', () => {
+  const until = (end: string) => grantFromApi({ id: 'a0W1', title: '補助金', acceptance_start_datetime: '2026-04-01T15:00:00.000Z', acceptance_end_datetime: end })!.end;
+  assert.equal(until('2026-12-28T15:00:00.000Z'), '2026-12-28', '日本時間の12月29日0時に閉まる');
+  assert.equal(until('2026-12-31T15:00Z'), '2026-12-31', '元日の0時に閉まる窓口の締切は、大みそか');
+  assert.equal(until('2026-12-28T14:59:00.000Z'), '2026-12-28', '23時59分');
+  assert.equal(until('2026-12-28T15:01:00.000Z'), '2026-12-29', '0時1分');
+  assert.equal(until('2026-12-28T03:00:00.000Z'), '2026-12-28', '正午');
+  assert.equal(until('2026-12-28T00:00:00.000Z'), '2026-12-28', '日本時間の9時（世界標準時の0時は、日本の0時ではない）');
+  assert.equal(until('2026-12-28T17:00:00+09:00'), '2026-12-28');
+  assert.equal(until(''), null);
+  // 始まりが0時の窓口は、その日から申し込める
+  assert.equal(grantFromApi({ id: 'a0W1', title: '補助金', acceptance_start_datetime: '2026-04-01T15:00:00.000Z' })!.start, '2026-04-02');
+});
+
 test('Jグランツ：新しい申請を受け付けていない窓口（採択のあとの手続き・公募が終わった補助金・練習用など）には印を付け、申し込みそのものには付けない', () => {
   // 題は、programs/jgrants.json に実際に載っているもの
   const procedures = [

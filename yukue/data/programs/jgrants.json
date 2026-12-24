@@ -303,6 +303,16 @@
       "url": "https://www.jgrants-portal.go.jp/subsidy/a0WJ200000CDbpCMAT"
     },
     {
+      "id": "a0WJ200000CDYZ7MAP",
+      "title": "【久留米市】中小企業止水板等設置事業費補助金（令和8年度）",
+      "area": "福岡県",
+      "maxAmount": 500000,
+      "start": "2026-04-01",
+      "end": "2026-12-28",
+      "employees": "従業員数の制約なし",
+      "url": "https://www.jgrants-portal.go.jp/subsidy/a0WJ200000CDYZ7MAP"
+    },
+    {
       "id": "a0WJ200000CDbPLMA1",
       "title": "【久留米市】中小企業先端設備等導入支援補助金（令和8年度）",
       "area": "福岡県",
@@ -405,14 +415,14 @@
       "url": "https://www.jgrants-portal.go.jp/subsidy/a0WJ200000CDYUQMA5"
     },
     {
-      "id": "a0WJ200000CDYZ7MAP",
-      "title": "【久留米市】中小企業止水板等設置事業費補助金（令和8年度）",
-      "area": "福岡県",
-      "maxAmount": 500000,
-      "start": "2026-04-01",
-      "end": "2026-12-29",
+      "id": "a0WJ200000CDQuHMAX",
+      "title": "令和7年度NBC災害・テロ対策設備整備補助事業",
+      "area": "東京都",
+      "maxAmount": 33762000,
+      "start": "2025-11-04",
+      "end": "2026-12-30",
       "employees": "従業員数の制約なし",
-      "url": "https://www.jgrants-portal.go.jp/subsidy/a0WJ200000CDYZ7MAP"
+      "url": "https://www.jgrants-portal.go.jp/subsidy/a0WJ200000CDQuHMAX"
     },
     {
       "id": "a0WJ200000CDY7KMAX",
@@ -467,16 +477,6 @@
       "procedure": true
     },
     {
-      "id": "a0WJ200000CDQuHMAX",
-      "title": "令和7年度NBC災害・テロ対策設備整備補助事業",
-      "area": "東京都",
-      "maxAmount": 33762000,
-      "start": "2025-11-04",
-      "end": "2026-12-31",
-      "employees": "従業員数の制約なし",
-      "url": "https://www.jgrants-portal.go.jp/subsidy/a0WJ200000CDQuHMAX"
-    },
-    {
       "id": "a0WJ200000CDaTCMA1",
       "title": "令和8年_設備投資_事業化状況報告",
       "area": "栃木県・群馬県・埼玉県など7地域",
@@ -513,7 +513,7 @@
       "area": "東京都",
       "maxAmount": 50000,
       "start": "2026-12-09",
-      "end": "2027-01-01",
+      "end": "2026-12-31",
       "employees": "従業員数の制約なし",
       "url": "https://www.jgrants-portal.go.jp/subsidy/a0WfQ000004IHhdUAG"
     },
@@ -659,6 +659,16 @@
       "url": "https://www.jgrants-portal.go.jp/subsidy/a0WJ200000CDYq2MAH"
     },
     {
+      "id": "a0WJ200000CDa1RMAT",
+      "title": "令和8年度における都型放課後等デイサービス事業補助金",
+      "area": "東京都",
+      "maxAmount": 443200,
+      "start": "2026-07-01",
+      "end": "2027-01-28",
+      "employees": "従業員数の制約なし",
+      "url": "https://www.jgrants-portal.go.jp/subsidy/a0WJ200000CDa1RMAT"
+    },
+    {
       "id": "a0WfQ000004MkbNUAS",
       "title": "【事前着手届出】令和8年度GX戦略地域制度におけるコンビナート等再生に向けた事業化促進事業（二次公募 コンビナート等再生Pre-FEED補助金）",
       "area": "全国",
@@ -760,14 +770,14 @@
       "url": "https://www.jgrants-portal.go.jp/subsidy/a0WfQ000004MnxRUAS"
     },
     {
-      "id": "a0WJ200000CDa1RMAT",
-      "title": "令和8年度における都型放課後等デイサービス事業補助金",
+      "id": "a0WJ200000CDMQvMAP",
+      "title": "令和8年度フィンテック企業等に対するイノベーション支援事業（金融サービス事業化支援補助金）",
       "area": "東京都",
-      "maxAmount": 443200,
-      "start": "2026-07-01",
+      "maxAmount": 4000000,
+      "start": "2026-04-08",
       "end": "2027-01-29",
       "employees": "従業員数の制約なし",
-      "url": "https://www.jgrants-portal.go.jp/subsidy/a0WJ200000CDa1RMAT"
+      "url": "https://www.jgrants-portal.go.jp/subsidy/a0WJ200000CDMQvMAP"
     },
     {
       "id": "a0WJ200000CDYSPMA5",
@@ -798,16 +808,6 @@
       "end": "2027-01-29",
       "employees": "従業員数の制約なし",
       "url": "https://www.jgrants-portal.go.jp/subsidy/a0WfQ000003ZH5uUAG"
-    },
-    {
-      "id": "a0WJ200000CDMQvMAP",
-      "title": "令和8年度フィンテック企業等に対するイノベーション支援事業（金融サービス事業化支援補助金）",
-      "area": "東京都",
-      "maxAmount": 4000000,
-      "start": "2026-04-08",
-      "end": "2027-01-30",
-      "employees": "従業員数の制約なし",
-      "url": "https://www.jgrants-portal.go.jp/subsidy/a0WJ200000CDMQvMAP"
     },
     {
       "id": "a0WJ200000CDYW6MAP",
@@ -860,6 +860,16 @@
       "url": "https://www.jgrants-portal.go.jp/subsidy/a0WJ200000CDYW5MAP"
     },
     {
+      "id": "a0WfQ000004HZ0fUAG",
+      "title": "都城市中小企業退職金等共済加入促進事業補助金（令和8年度）",
+      "area": "宮崎県",
+      "maxAmount": null,
+      "start": "2026-11-25",
+      "end": "2027-01-31",
+      "employees": "300名以下",
+      "url": "https://www.jgrants-portal.go.jp/subsidy/a0WfQ000004HZ0fUAG"
+    },
+    {
       "id": "a0WJ200000CDeRiMAL",
       "title": "令和8年度_受動喫煙防止対策助成金",
       "area": "全国",
@@ -898,16 +908,6 @@
       "end": "2027-02-01",
       "employees": "従業員数の制約なし",
       "url": "https://www.jgrants-portal.go.jp/subsidy/a0WJ200000CDYvPMAX"
-    },
-    {
-      "id": "a0WfQ000004HZ0fUAG",
-      "title": "都城市中小企業退職金等共済加入促進事業補助金（令和8年度）",
-      "area": "宮崎県",
-      "maxAmount": null,
-      "start": "2026-11-25",
-      "end": "2027-02-01",
-      "employees": "300名以下",
-      "url": "https://www.jgrants-portal.go.jp/subsidy/a0WfQ000004HZ0fUAG"
     },
     {
       "id": "a0WJ200000CDYyhMAH",
@@ -1251,6 +1251,26 @@
       "procedure": true
     },
     {
+      "id": "a0WJ200000CDXEmMAP",
+      "title": "令和8年度スキルアップ支援事業",
+      "area": "東京都",
+      "maxAmount": 2500000,
+      "start": "2026-03-01",
+      "end": "2027-02-28",
+      "employees": "従業員数の制約なし",
+      "url": "https://www.jgrants-portal.go.jp/subsidy/a0WJ200000CDXEmMAP"
+    },
+    {
+      "id": "a0WJ200000CDXMiMAP",
+      "title": "令和8年度資格取得サポート助成金",
+      "area": "東京都",
+      "maxAmount": 1000000,
+      "start": "2026-04-30",
+      "end": "2027-02-28",
+      "employees": "従業員数の制約なし",
+      "url": "https://www.jgrants-portal.go.jp/subsidy/a0WJ200000CDXMiMAP"
+    },
+    {
       "id": "a0WJ200000CDYUVMA5",
       "title": "【さいたま市】令和8年度さいたま市創エネ・蓄エネ設備導入補助金",
       "area": "埼玉県",
@@ -1271,16 +1291,6 @@
       "url": "https://www.jgrants-portal.go.jp/subsidy/a0WJ200000CDY6GMAX"
     },
     {
-      "id": "a0WJ200000CDXEmMAP",
-      "title": "令和8年度スキルアップ支援事業",
-      "area": "東京都",
-      "maxAmount": 2500000,
-      "start": "2026-03-01",
-      "end": "2027-03-01",
-      "employees": "従業員数の制約なし",
-      "url": "https://www.jgrants-portal.go.jp/subsidy/a0WJ200000CDXEmMAP"
-    },
-    {
       "id": "a0WJ200000CDa42MAD",
       "title": "令和8年度金融機関と連携したサステナビリティ経営促進事業（SLL／PIF）",
       "area": "東京都",
@@ -1289,16 +1299,6 @@
       "end": "2027-03-01",
       "employees": "従業員数の制約なし",
       "url": "https://www.jgrants-portal.go.jp/subsidy/a0WJ200000CDa42MAD"
-    },
-    {
-      "id": "a0WJ200000CDXMiMAP",
-      "title": "令和8年度資格取得サポート助成金",
-      "area": "東京都",
-      "maxAmount": 1000000,
-      "start": "2026-04-30",
-      "end": "2027-03-01",
-      "employees": "従業員数の制約なし",
-      "url": "https://www.jgrants-portal.go.jp/subsidy/a0WJ200000CDXMiMAP"
     },
     {
       "id": "a0WJ200000CDbyzMAD",
@@ -1410,6 +1410,16 @@
       "employees": "従業員数の制約なし",
       "url": "https://www.jgrants-portal.go.jp/subsidy/a0WJ200000CDX4vMAH",
       "procedure": true
+    },
+    {
+      "id": "a0WJ200000CDY72MAH",
+      "title": "令和8年度東京港物流効率化等事業補助金",
+      "area": "全国",
+      "maxAmount": 272000000,
+      "start": "2026-04-15",
+      "end": "2027-03-30",
+      "employees": "従業員数の制約なし",
+      "url": "https://www.jgrants-portal.go.jp/subsidy/a0WJ200000CDY72MAH"
     },
     {
       "id": "a0WJ200000CDZz6MAH",
@@ -2176,16 +2186,6 @@
       "url": "https://www.jgrants-portal.go.jp/subsidy/a0WJ200000CDY2OMAX"
     },
     {
-      "id": "a0WJ200000CDY72MAH",
-      "title": "令和8年度東京港物流効率化等事業補助金",
-      "area": "全国",
-      "maxAmount": 272000000,
-      "start": "2026-04-15",
-      "end": "2027-03-31",
-      "employees": "従業員数の制約なし",
-      "url": "https://www.jgrants-portal.go.jp/subsidy/a0WJ200000CDY72MAH"
-    },
-    {
       "id": "a0WJ200000CDYk5MAH",
       "title": "令和8年度「年収の壁突破」総合対策促進奨励金",
       "area": "東京都",
@@ -2194,6 +2194,26 @@
       "end": "2027-04-30",
       "employees": "従業員数の制約なし",
       "url": "https://www.jgrants-portal.go.jp/subsidy/a0WJ200000CDYk5MAH"
+    },
+    {
+      "id": "a0WJ200000CDbosMAD",
+      "title": "【令和8年度】地域医療確保に係る緊急・臨時支援事業支援金",
+      "area": "東京都",
+      "maxAmount": 14541000000,
+      "start": "2026-07-06",
+      "end": "2027-05-31",
+      "employees": "従業員数の制約なし",
+      "url": "https://www.jgrants-portal.go.jp/subsidy/a0WJ200000CDbosMAD"
+    },
+    {
+      "id": "a0WJ200000CDaTOMA1",
+      "title": "【令和8年度】地域医療確保に係る緊急・臨時支援事業支援金及び急性期医療臨時支援事業支援金",
+      "area": "東京都",
+      "maxAmount": 15589000000,
+      "start": "2026-07-06",
+      "end": "2027-05-31",
+      "employees": "従業員数の制約なし",
+      "url": "https://www.jgrants-portal.go.jp/subsidy/a0WJ200000CDaTOMA1"
     },
     {
       "id": "a0W2x000005iqyXEAQ",
@@ -2245,26 +2265,6 @@
       "end": "2027-05-31",
       "employees": "従業員数の制約なし",
       "url": "https://www.jgrants-portal.go.jp/subsidy/a0WfQ000003MWE2UAO"
-    },
-    {
-      "id": "a0WJ200000CDbosMAD",
-      "title": "【令和8年度】地域医療確保に係る緊急・臨時支援事業支援金",
-      "area": "東京都",
-      "maxAmount": 14541000000,
-      "start": "2026-07-06",
-      "end": "2027-06-01",
-      "employees": "従業員数の制約なし",
-      "url": "https://www.jgrants-portal.go.jp/subsidy/a0WJ200000CDbosMAD"
-    },
-    {
-      "id": "a0WJ200000CDaTOMA1",
-      "title": "【令和8年度】地域医療確保に係る緊急・臨時支援事業支援金及び急性期医療臨時支援事業支援金",
-      "area": "東京都",
-      "maxAmount": 15589000000,
-      "start": "2026-07-06",
-      "end": "2027-06-01",
-      "employees": "従業員数の制約なし",
-      "url": "https://www.jgrants-portal.go.jp/subsidy/a0WJ200000CDaTOMA1"
     },
     {
       "id": "a0WJ200000CDYimMAH",
@@ -2539,7 +2539,7 @@
       "area": "東京都",
       "maxAmount": null,
       "start": "2023-11-16",
-      "end": "2030-05-31",
+      "end": "2030-05-30",
       "employees": "従業員数の制約なし",
       "url": "https://www.jgrants-portal.go.jp/subsidy/a0WJ2000000pejTMAQ"
     },
@@ -2549,7 +2549,7 @@
       "area": "東京都",
       "maxAmount": 3000000,
       "start": "2025-05-12",
-      "end": "2030-11-15",
+      "end": "2030-11-14",
       "employees": "300名以下",
       "url": "https://www.jgrants-portal.go.jp/subsidy/a0WJ200000CDNiaMAH",
       "procedure": true
@@ -2560,7 +2560,7 @@
       "area": "東京都",
       "maxAmount": 3000000,
       "start": "2026-05-12",
-      "end": "2030-11-15",
+      "end": "2030-11-14",
       "employees": "300名以下",
       "url": "https://www.jgrants-portal.go.jp/subsidy/a0WJ200000CDYkAMAX",
       "procedure": true
@@ -2659,7 +2659,7 @@
       "area": "東京都",
       "maxAmount": null,
       "start": "2026-09-01",
-      "end": "2042-05-07",
+      "end": "2042-05-06",
       "employees": "従業員数の制約なし",
       "url": "https://www.jgrants-portal.go.jp/subsidy/a0WJ200000CDeTtMAL"
     },

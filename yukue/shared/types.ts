@@ -337,7 +337,7 @@ export interface JGrant {
   area: string;
   /** 補助上限額（円）。不明なら null */
   maxAmount: number | null;
-  /** 受付開始・終了（日本時間、YYYY-MM-DD） */
+  /** 受付の始まりの日と、申し込める最後の日（日本時間、YYYY-MM-DD）。終わりがちょうど0時の窓口は、前の日を最後の日にする */
   start: string | null;
   end: string | null;
   /** 対象の従業員規模（APIの表記のまま） */
