@@ -31,6 +31,7 @@ import {
   requestFigure,
   shareBase,
   sheetNames,
+  sheetNamesText,
   yearBars,
   yearRow,
   yearRows
@@ -166,10 +167,12 @@ describe('支出先のまとめ', () => {
     expect(further).toHaveLength(1);
     const g = further[0]!;
     expect(g.name).toBe('郡山市');
-    expect(mixedNames(g)).toBe(true);
+    expect(mixedNames(g)).toBe('ほかの名前の記載を含む');
+    // 2つ以上なら、いくつの名前かも言う（空白だけのちがいは、同じ名前）
+    expect(mixedNames({ name: g.name, rows: [...g.rows, { ...g.rows[0]!, name: '北の市' }, { ...g.rows[0]!, name: '北の　市' }] })).toBe('ほかの2つの名前の記載を含む');
     // 空白や全角・半角だけのちがいは、別の名前にしない
     expect(g.rows.map(r => otherName(r, g.name))).toEqual([null, 'いわき市', null]);
-    expect(mixedNames(groupPayees(list).direct[0]!)).toBe(false);
+    expect(mixedNames(groupPayees(list).direct[0]!)).toBe('');
   });
 
   it('支出先の画面：法人の名前とちがう名前で書かれていれば、シートの名前（2つ以上なら、名前ごとの金額も）', () => {
@@ -180,6 +183,11 @@ describe('支出先のまとめ', () => {
     expect(sheetNames([payee('沖縄総合事務局', 5)], '内閣府')).toEqual([{ name: '沖縄総合事務局', amount: null }]);
     expect(sheetNames([payee('内閣府', 5), payee('内閣府　', 5)], '内閣府')).toBeNull();
     expect(sheetNames([], '内閣府')).toBeNull();
+    expect(sheetNamesText(mixed, 'いわき市')).toBe('シートの名前：郡山市 1.4億円、いわき市 5,051万円');
+    expect(sheetNamesText([payee('内閣府', 5)], '内閣府')).toBeNull();
+    // たくさんの局の名前があるときは、大きい5つまで。のこりは数を言う
+    const many = Array.from({ length: 8 }, (_, i) => payee(`${'東西南北中上下外'[i]}の局`, 1000 * (9 - i)));
+    expect(sheetNamesText(many, '国土交通省')).toBe('シートの名前：東の局 9,000円、西の局 8,000円、南の局 7,000円、北の局 6,000円、中の局 5,000円、ほか3つ');
   });
 
   it('シートに「その他」とだけ書かれた支出先は、画面の「そのほか」と取りちがえない言い方にする', () => {
@@ -619,6 +627,8 @@ describe('どの行も上位に入っていないとき、わけを1回だけ言
 
   it('2つ以上の事業が、同じ件数の一覧に入っていなければ、その件数', () => {
     expect(allUnlisted([item(listed(10)), item(listed(10, '000002'))], 100)).toBe(10);
+    // 1つの支出先に名前がいくつも書かれていて、記載が10より多くても、支出先は10まで
+    expect(allUnlisted([item(listed(10)), item(listed(17, '000002'))], 100)).toBe(10);
   });
 
   it('1つだけ・件数がちがう・載っている行がある・読めない事業があるときは、行ごとに言う', () => {

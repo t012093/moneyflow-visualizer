@@ -11,10 +11,9 @@ import { NotHere } from '../components/States.tsx';
 import { loadRsIndex, loadRsPayees, loadRsProjects, useLazy } from '../data/lazy.ts';
 import { fyLabel } from '../lib/dates.ts';
 import { pieces } from '../lib/format.ts';
-import { allUnlisted, ntaUrl, paidShow, payeeProjects, payeeTotalYear, payeeYearOf, sheetNames, sheetSearchUrl, type PaidShow, type PayeeProject } from '../lib/project.ts';
+import { allUnlisted, listedPayees, ntaUrl, paidShow, payeeProjects, payeeTotalYear, payeeYearOf, sheetNamesText, sheetSearchUrl, type PaidShow, type PayeeProject } from '../lib/project.ts';
 import { barPct, corpIdOf, count, ministryNames, projectsArg } from '../lib/projects.ts';
 import { tidyText } from '../lib/text.ts';
-import { fmtYen } from '../lib/yen.ts';
 import { useUi } from '../state/context.ts';
 import { routeHref } from '../state/route.ts';
 import type { RsCorp, RsIndexFile, RsProject } from '../types.ts';
@@ -210,7 +209,7 @@ function PaidProject({ item, corpName, show, max, ministry, told }: { item: Paye
   const [first] = item.rows;
   const what = first ? tidyText(first.what ?? first.role ?? '') : '';
   const listed = show === 'amount' || show === 'no-amount';
-  const names = sheetNames(item.rows, corpName);
+  const names = sheetNamesText(item.rows, corpName);
   return (
     <Row
       go
@@ -223,9 +222,9 @@ function PaidProject({ item, corpName, show, max, ministry, told }: { item: Paye
       sub={[ministry, item.rows.length > 0 ? (item.direct ? '府省から直接' : 'その先（再委託など）') : ''].filter(Boolean).join(' ・ ')}
       mid={
         <>
-          {names && <P className="pj-pp-w">{`シートの名前：${names.map(x => x.name + (x.amount != null ? ` ${fmtYen(x.amount)}` : '')).join('、')}`}</P>}
+          {names && <P className="pj-pp-w">{names}</P>}
           {what && <P className="pj-pp-w">{`${what}${item.rows.length > 1 ? ` ほか${count(item.rows.length - 1)}件` : ''}`}</P>}
-          {!listed && !told && <P className="pj-pp-w">{whyNone(show, p.payees.length)}</P>}
+          {!listed && !told && <P className="pj-pp-w">{whyNone(show, listedPayees(p))}</P>}
           {isHttps(p.sheet) && (
             <Out className="srcl pj-pp-s" href={p.sheet} name={name}>
               {listed ? '公式のシート' : '公式のシートで見る'}

@@ -120,12 +120,13 @@ function PayeeRow({ g, no, spent, base, max, amounts }: Omit<ListProps, 'colors'
           )}
         </>
       }
-      sub={[...methodsOf(g), mixedNames(g) ? 'ほかの名前の記載を含む' : ''].filter(Boolean).join(' ・ ')}
+      sub={[...methodsOf(g), mixedNames(g)].filter(Boolean).join(' ・ ')}
       mid={
         <>
           {over && <P className="k-state">この年度に使ったお金より大きい</P>}
           <MoreButton open={open} controls={id} onClick={() => setOpen(!open)} of={g.name}>
-            {g.rows.length > 1 ? `契約 ${g.rows.length}件` : '契約の中身'}
+            {/* 1つの記載が、いくつもの契約をまとめていることがあるので、「契約 2件」とは言わない */}
+            {g.rows.length > 1 ? `契約の中身（記載 ${count(g.rows.length)}件）` : '契約の中身'}
           </MoreButton>
         </>
       }

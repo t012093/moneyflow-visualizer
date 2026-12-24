@@ -611,8 +611,9 @@ export interface RsProject {
   methods: string[];
   accounts: string[];
   years: RsYear[];
-  /** 支出先（支出額の大きい順に上位） */
+  /** 支出先（支出額の大きい順に上位10。1つの法人番号に名前がいくつも書かれていれば、名前ごとに分け、全部残すので、10より多いことがある） */
   payees: RsPayee[];
+  /** 記載の数（payees に無い分も） */
   payeeCount: number;
   /** 公式のレビューシート */
   sheet: string | null;
@@ -629,7 +630,7 @@ export interface RsCorp {
   n: string;
   /** 記載された支出額の合計（円）。事業の中の支出の段階が重なると、二重に数えていることがある */
   a: number;
-  /** 記載の件数 */
+  /** シートに載った回数（事業の中のまとまりごと、名前ごとに1回） */
   k: number;
   /** 支出額の大きい事業（予算事業ID、最大5件） */
   p: string[];

@@ -322,6 +322,7 @@ module.exports = ctx => {
       '支出先は、その先（再委託など）だけ': find(p => p.payees.length > 0 && p.payees.every(x => !x.direct)),
       '支出先は、名前だけ': find(p => p.payees.length > 0 && !paid(p)),
       '同じ支出先への記載が、いくつもある': find(p => groupsOf(p).length < p.payees.length),
+      '同じ法人番号に、別の名前がいくつもある（1つの府省の局など）': find(p => groupsOf(p).some(g => new Set(g.others).size > 5)),
       '同じ法人番号に、別の名前の記載がある': all.get('018657') ?? find(p => groupsOf(p).some(g => g.others.length)),
       'シートに「その他」とまとめて書かれた支出先がある': find(p => p.payees.some(x => x.name === 'その他' && x.direct) && spentIn(p)),
       '使えたお金が0なのに、使ったお金がある年度がある': find(p => p.years.some(y => y[5] === 0 && y[6] > 0)),
@@ -377,6 +378,12 @@ module.exports = ctx => {
       };
     });
 
+  /** 行の名前とちがう名前の記載があるときのことば（2つ以上なら、いくつの名前か） */
+  const mixedSay = g => {
+    const n = new Set(g.others.map(x => fold(x).replace(/ /g, ''))).size;
+    return n ? `ほかの${n > 1 ? `${n}${n < 10 ? 'つ' : '個'}の` : ''}名前の記載を含む` : '';
+  };
+
   /** 1つの事業の画面が、そのシートのとおりか */
   function compareSheet(where, p, got) {
     const { index } = ctx.data();
@@ -415,7 +422,7 @@ module.exports = ctx => {
     check(
       where,
       '行の名前とちがう名前の記載は、行でそう言い、契約の中身に、シートの名前を出す',
-      groups.every((g, i) => got.payees[i] && got.payees[i].sub.includes('ほかの名前の記載を含む') === g.others.length > 0 && JSON.stringify([...got.payees[i].others].sort()) === JSON.stringify(g.others.map(n => tight('シートの名前：' + n)).sort())),
+      groups.every((g, i) => got.payees[i] && (got.payees[i].sub.match(/ほかの(?:\d+[つ個]の)?名前の記載を含む/)?.[0] ?? '') === mixedSay(g) && JSON.stringify([...got.payees[i].others].sort()) === JSON.stringify(g.others.map(n => tight('シートの名前：' + n)).sort())),
       { want: groups.filter(g => g.others.length), got: got.payees.map(x => [x.sub, x.others]).slice(0, 6) }
     );
     check(where, '支出先の並びと、支払われた金額（同じ支出先への契約は足す。金額が無ければ「0円」とは言わない）', names && groups.every((g, i) => (g.amount > 0 ? got.payees[i].yen === yenText(g.amount) : got.payees[i].yen === null) && (g.amount > 0 || !paid || got.payees[i].none === '金額の記載なし')), { got: got.payees.map(x => [x.name, x.yen, x.none]).slice(0, 4), want: groups.slice(0, 4) });
@@ -459,6 +466,8 @@ module.exports = ctx => {
     await page.waitForFunction(([id, name]) => location.hash === '#project/' + id && document.querySelector('#v-project .pj-title')?.textContent === name && document.querySelector('#v-project .pj-meta')?.textContent.includes(id), [p.id, tidy(p.name)]);
     const fold = page.locator('#v-project .pj-tbl .k-fold-t[aria-expanded="false"]');
     if (await fold.count()) await fold.click();
+    // ほかの名前の記載がある行は、契約の中身を開いてから読む（閉じているあいだは、中身を文書に置かない）
+    for (const b of await page.locator('#pjPay .pj-pg', { has: page.locator('.k-sub', { hasText: '名前の記載を含む' }) }).locator('button[aria-expanded="false"]').all().then(l => l.reverse())) await b.click();
     await fontsSettled(page);
     return readSheet(page);
   }
@@ -584,12 +593,26 @@ module.exports = ctx => {
         const items = c.p.map(id => ({ id, rows: rowsIn(id, c) })).map(x => ({ ...x, amount: x.rows.length ? sumOf(x.rows, r => r.amount) : null }));
         const want = [...items.filter(x => x.amount != null).sort((a, b) => b.amount - a.amount || byIdOf(a, b)), ...items.filter(x => x.amount == null)];
         check(where, '事業ごとの金額は、その事業のシートに書かれたこの支出先の分。大きい順に', JSON.stringify(got.rows.map(r => [r.to, r.yen])) === JSON.stringify(want.map(x => ['#project/' + x.id, x.amount > 0 ? yenText(x.amount) : null])), { got: got.rows, want: want.map(x => [x.id, x.amount]) });
-        // 法人の名前とちがう名前で書かれた記載は、そのシートの名前を、どれも行に出す
+        // 法人の名前とちがう名前で書かれた記載は、そのシートの名前を行に出す。名前が6つ以上なら、金額の大きい5つと、残りの数
         const plain = n => fold(n).replace(/ /g, '');
+        const sheetNamesIn = rows => {
+          const by = new Map();
+          for (const r of rows) {
+            const g = by.get(plain(r.name)) ?? { name: tight(tidy(r.name)), amount: 0 };
+            g.amount += r.amount;
+            by.set(plain(r.name), g);
+          }
+          return [...by.values()].sort((a, b) => b.amount - a.amount);
+        };
+        const named = (text, names) =>
+          text.includes('シートの名前：') &&
+          names.filter(n => n.amount > (names[5]?.amount ?? -1)).every(n => text.includes(n.name)) &&
+          text.includes('、ほか') === names.length > 5 &&
+          (names.length <= 5 || text.includes(`、ほか${names.length - 5 < 10 ? `${names.length - 5}つ` : `${names.length - 5}個`}`));
         check(
           where,
           'シートの名前が法人の名前とちがうときだけ、シートの名前を行に出す',
-          want.every((x, i) => (x.rows.some(r => plain(r.name) !== plain(c.n)) ? x.rows.every(r => got.rows[i].text.includes(tight(tidy(r.name)))) && got.rows[i].text.includes('シートの名前：') : !got.rows[i].text.includes('シートの名前：'))),
+          want.every((x, i) => (x.rows.some(r => plain(r.name) !== plain(c.n)) ? named(got.rows[i].text, sheetNamesIn(x.rows)) : !got.rows[i].text.includes('シートの名前：'))),
           got.rows.map(r => r.text)
         );
         const max = Math.max(0, ...want.map(x => x.amount ?? 0));

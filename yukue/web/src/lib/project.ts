@@ -8,7 +8,9 @@
  * 金額はどれも円。
  */
 import type { RsPayee, RsProject, RsProjectLite, RsYear } from '../types.ts';
+import { pieces } from './format.ts';
 import { foldText, tidyText } from './text.ts';
+import { fmtYen } from './yen.ts';
 
 /* ---------- 年度ごとの予算と執行 ---------- */
 
@@ -134,10 +136,14 @@ export function otherName(r: Pick<RsPayee, 'name'>, shown: string): string | nul
 }
 
 /**
- * まとめた行に、行の名前とちがう名前の記載があるか。元のシートで、同じ法人番号に別の名前（別の市、支社、1つの府省の中の局など）が
- * 書かれていることがある。まとめても、その名前を消さないために、行と契約の中身で言う
+ * まとめた行に、行の名前とちがう名前の記載があるときの、そのことば（無ければ ''）。元のシートで、同じ法人番号に別の名前
+ * （別の市、支社、1つの府省の中の局など）が書かれていることがある。まとめても、その名前を消さないために、行と契約の中身で言う。
+ * 2つ以上なら、いくつの名前かも言う（10の局の合計が、行の名前の局だけの金額に見えないように）
  */
-export const mixedNames = (g: Pick<PayeeGroup, 'name' | 'rows'>): boolean => g.rows.some(r => otherName(r, g.name) != null);
+export function mixedNames(g: Pick<PayeeGroup, 'name' | 'rows'>): string {
+  const n = new Set(g.rows.filter(r => otherName(r, g.name) != null).map(r => nameKey(r.name))).size;
+  return n ? `ほかの${n > 1 ? `${pieces(n)}の` : ''}名前の記載を含む` : '';
+}
 
 /** シートに「その他」という名前でまとめて書かれた支出先に付ける説明。画面のほかの「そのほか」「一覧に載っていない分」と取りちがえないように */
 export const payeeLabel = (name: string): string => (name === 'その他' ? 'その他（シートに、この名前でまとめて書かれた分）' : name);
@@ -263,7 +269,7 @@ export function flowBars(p: Pick<RsProject, 'years' | 'payees'>, payeeYear: numb
   else if (exceedsSpent(listed, spent)) payees = { kind: 'exceed', listed };
   else {
     const shown = direct.slice(0, top).filter(g => g.amount > 0);
-    const segments: FlowSegment[] = shown.map((g, i) => ({ key: g.key, name: payeeLabel(g.name) + (mixedNames(g) ? '（ほかの名前の記載を含む）' : ''), amount: g.amount, color: i + 1 }));
+    const segments: FlowSegment[] = shown.map((g, i) => ({ key: g.key, name: payeeLabel(g.name) + (mixedNames(g) && `（${mixedNames(g)}）`), amount: g.amount, color: i + 1 }));
     const rest = listed - shown.reduce((s, g) => s + g.amount, 0);
     if (rest > 0) segments.push({ key: 'rest', name: 'そのほか', amount: rest, color: 0 });
     // 丸めのちがい（執行額の 1% 未満）は「一覧に載っていない分」にしない
@@ -427,7 +433,6 @@ export interface PayeeProject {
 /**
  * 支出先の索引（payees.json）が挙げる事業 ids について、その法人への支払いを並べる。
  * 並びは、画面に出す金額（その事業の中の、この法人の記載をすべて足したもの）の大きい順。同じ額なら ID の順。
- * 索引は1つの記載の金額で事業を選んでいるので、足した額では順が入れかわることがある（同じ法人に2つの段階で支払った事業など）。
  * 事業のくわしい記録には上位10件の支出先しかないので、この法人が入っていない事業は、金額なし（null）で、索引の順のままうしろに残す。
  */
 export function payeeProjects(corp: string, ids: readonly string[], projects: readonly RsProject[]): PayeeProject[] {
@@ -441,6 +446,9 @@ export function payeeProjects(corp: string, ids: readonly string[], projects: re
   const known = out.filter(x => x.amount != null).sort((a, b) => (b.amount ?? 0) - (a.amount ?? 0) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
   return [...known, ...out.filter(x => x.amount == null)];
 }
+
+/** 支出先の画面の1行に並べる、シートの名前の数。1つの府省の局などで、10をこえることがある。のこりは数を言う（どれも、事業の画面の契約の中身に出ている） */
+const SHEET_NAMES = 5;
 
 /**
  * 1つの法人への記載が、法人の名前 corpName とちがう名前で書かれているときの、シートの名前（どれも同じ名前なら null）。
@@ -457,6 +465,15 @@ export function sheetNames(rows: readonly RsPayee[], corpName: string): { name: 
   if (!rows.some(r => otherName(r, corpName) != null)) return null;
   const list = [...by.values()].sort((a, b) => b.amount - a.amount);
   return list.map(x => ({ name: x.name, amount: list.length > 1 && x.amount > 0 ? x.amount : null }));
+}
+
+/** シートの名前の1文：「シートの名前：郡山市 1.4億円、いわき市 5,051万円」。どれも法人の名前と同じなら null */
+export function sheetNamesText(rows: readonly RsPayee[], corpName: string): string | null {
+  const names = sheetNames(rows, corpName);
+  if (!names) return null;
+  const said = names.slice(0, SHEET_NAMES).map(x => x.name + (x.amount != null ? ` ${fmtYen(x.amount)}` : ''));
+  const rest = names.length - said.length;
+  return `シートの名前：${said.join('、')}${rest > 0 ? `、ほか${pieces(rest)}` : ''}`;
 }
 
 /**
@@ -479,12 +496,18 @@ export function paidShow(item: Pick<PayeeProject, 'project' | 'rows' | 'amount'>
 }
 
 /**
+ * くわしい記録に、支出額の大きい順にいくつの支出先まで載っているか（多くても10）。1つの支出先に名前がいくつも書かれていると、
+ * 記載の数（payees.length）は10より多い（yukue/collector/src/datasets/rs.ts の TOP_PAYEES）
+ */
+export const listedPayees = (p: Pick<RsProject, 'payees'>): number => Math.min(10, p.payees.length);
+
+/**
  * 支払った事業が2つ以上あって、どの行も「支出額の大きい上位に入っていない」（unlisted）で、上位の件数も同じなら、その件数。
  * 同じわけを行ごとにくり返さず、一覧の上で1回だけ言うため。1つでもちがう行があれば null（行ごとに書く）
  */
 export function allUnlisted(items: readonly Pick<PayeeProject, 'project' | 'rows' | 'amount'>[], corpTotal: number): number | null {
   if (items.length < 2 || !items.every(it => paidShow(it, corpTotal) === 'unlisted')) return null;
-  const listed = new Set(items.map(it => it.project?.payees.length ?? 0));
+  const listed = new Set(items.map(it => (it.project ? listedPayees(it.project) : 0)));
   const [n] = listed;
   return listed.size === 1 && n ? n : null;
 }

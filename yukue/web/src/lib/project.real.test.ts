@@ -123,7 +123,7 @@ describe('支出先の名前（実際のデータ）', () => {
       }
       for (const r of p.payees) expect(seen.has(tidyText(r.name)), `${p.id} ${r.name}`).toBe(true);
     }
-    // 同じ法人番号に別の名前がある所が、いまのデータにはある（2026-10-24 の版で33か所）
+    // 同じ法人番号に別の名前がある所が、いまのデータにはある（2026-11-27 の版で 195か所）
     expect(places).toBeGreaterThan(0);
   });
 });
