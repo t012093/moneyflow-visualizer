@@ -1,6 +1,6 @@
 /**
  * 申請の準備（#apply/制度/段階）。1枚のページに、対象を確かめる → 書類をそろえる → 下書き → 提出する を、1本の縦の線でつないで並べる。
- * 段階は、制度のデータにあるものだけ（lib/apply.ts の applySteps。受付が終わった回には、下書きの段階を出さない）。
+ * 段階は、制度のデータにあるものだけ（lib/apply.ts の applySteps。受付が終わった回には、下書きの段階を出さない。開いているあいだに終わったときは、離れるまで残す）。
  * 段階の見出しを押すと、その段階のアドレスになる（履歴に積む。「戻る」で前の所。動かし方は components/apply/place.ts）。
  * 手伝うのは、ご本人が自分の申請書を書くところまで。提出は、ご本人が公式の窓口で行う（ゆくえは送信を代行しない。理由は content.ts の LAW_NOTE）。
  * 開いただけでは記録を作らない。記録は、印を付けたり、答えを書いたりしたときにできる
@@ -20,7 +20,7 @@ import { SaveNote } from '../components/Unsaved.tsx';
 import { say } from '../components/viewFocus.ts';
 import type { Model } from '../data/model.ts';
 import { applyLead, applySteps, draftText, hasDraft, hasDraftText, newAppRecord, stepIn, type AppRecord } from '../lib/apply.ts';
-import { applyAnswer, applySupport, cutInBand, lineOf, todoOf, type Todo } from '../lib/applyPage.ts';
+import { applyAnswer, applySupport, cutInBand, lineOf, OVER_LINE, todoOf, type Todo } from '../lib/applyPage.ts';
 import { isOver, statusLine } from '../lib/find.ts';
 import { matchProgram } from '../lib/match.ts';
 import { holesOf, prepOf, type Prep } from '../lib/prep.ts';
@@ -144,19 +144,37 @@ function AboutProgram({ p, ap }: { p: Program; ap: ProgramApply }) {
   );
 }
 
+/**
+ * この画面を開いたとき（制度を切りかえたときも）に、まだ受付が終わっていなかったか。下書きを書いているあいだに締切の時刻が来ても、
+ * 打っている欄を消さないため：開いているあいだは下書きの段階を残し、開き直せば出さない
+ */
+function useOpenedInTime(id: string, over: boolean): boolean {
+  const [at, setAt] = useState({ id, open: !over });
+  if (at.id === id) return at.open;
+  setAt({ id, open: !over });
+  return !over;
+}
+
 function Prepare({ p, ap, arg }: { p: Program; ap: ProgramApply; arg: string }) {
   const { store, model } = useApp();
   const st = useUi();
   const today = st.today;
   const over = isOver(p, today);
-  const steps = applySteps(ap, over);
-  const step = applyStepOf(ap, arg, st.apps[p.id], over);
+  const inTime = useOpenedInTime(p.id, over);
+  // 下書きの段階を出さない：開いたときに、もう受付が終わっていた回
+  const noDraft = over && !inTime;
+  const ended = over && inTime;
+  useEffect(() => {
+    if (ended) say(OVER_LINE);
+  }, [ended, p.id]);
+  const steps = applySteps(ap, noDraft);
+  const step = applyStepOf(ap, arg, st.apps[p.id], noDraft);
   const own = useStepPlace(p.id, p.name, arg ? applyArgOf(arg).step : null, step);
   const acts = useApplyActs(p.id, step, own);
   const desk = useDraftDesk(p, ap.draft);
   const a = st.apps[p.id] ?? newAppRecord();
   const prep = prepOf(p, st.pf, st.apps[p.id], today);
-  const spec = over ? null : ap.draft;
+  const spec = noDraft ? null : ap.draft;
   const drafted = hasDraft(ap.draft, a);
   const holes = holesOf(ap.draft, a);
   const todo = todoOf(prep, drafted);
