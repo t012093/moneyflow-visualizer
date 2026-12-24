@@ -18,7 +18,7 @@
   /* 行の区切り（濃い・うすい・いちばんうすい） */
   --rule:#a9c3d2; --rule-2:#c9dae4; --rule-3:#dce7ed;
   /* 測る線：空いている分・たまった分、段階の線のまだの丸 */
-  --track:#b7ccd8; --bar:#2b86ae; --dot-line:#7e9baf;
+  --track:#b7ccd8; --bar:#2b86ae; --dot-line:#7996ab;
   /* 入力と札のふち、おもなボタン、さわったときの地 */
   --field:#56758b; --fill:#0e2a47; --on-fill:#fff; --fill-hover:#1b5e8c; --hover:#e3eff4;
   /* 流れの線：濃いほうから6つ。えらんだ流れは朱の6つ */
@@ -100,7 +100,8 @@ input,select,textarea{font:inherit;color:inherit;letter-spacing:inherit}
 .btn .ic{width:16px;height:16px;stroke-width:2.2}
 .btn-ghost{background:var(--ground);color:var(--ink);border-color:var(--ink)}
 .btn-ghost:hover{background:var(--hover);border-color:var(--ink)}
-.btn:disabled,.btn[aria-disabled="true"],.chip:disabled{opacity:.5;cursor:default}
+/* 押せないあいだ：塗らずに、とぎれた線のふち。ことばは読める濃さのまま（うすく透かすと、読めない） */
+:is(.btn,.chip):is(:disabled,[aria-disabled="true"]){background:var(--ground);border-color:var(--field);border-style:dashed;color:var(--quiet);cursor:default}
 .lnk{font-size:16px;font-weight:700;line-height:1.5;text-decoration:underline;text-decoration-thickness:1.5px;text-underline-offset:.28em}
 button.lnk{padding:5px 0}
 .lnk:hover{text-decoration-thickness:3px}
