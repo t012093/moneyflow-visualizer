@@ -9,9 +9,9 @@ import { split, splitRows, splitTop } from './split.ts';
 import { trunk } from './trunk.ts';
 import { labelledYears, layers, yearLines } from './years.ts';
 
-interface Raw { id: string; name: string; v: number; exact?: { oku: number }; trend?: number[]; drill?: { items: Raw[] } }
+interface Raw { id: string; name: string; short?: string; v: number; exact?: { oku: number }; trend?: number[]; drill?: { items: Raw[] } }
 const budget = JSON.parse(readFileSync(new URL('../../../../data/budget/fy2026.json', import.meta.url), 'utf8')) as { src: Raw[]; use: Raw[] };
-const item = (x: Raw): FlowItem => ({ id: x.id, name: x.name, oku: x.exact?.oku ?? x.v * 1e4 });
+const item = (x: Raw): FlowItem => ({ id: x.id, name: x.short ?? x.name, oku: x.exact?.oku ?? x.v * 1e4 });
 const mk = (v: number[], name = '項目'): FlowItem[] => v.map((x, i) => ({ id: `x${i}`, name: `${name}${i}`, oku: x * 1e4 }));
 const amount: AmountOf = i => okuParts(i.oku);
 const SRC = budget.src.map(item), USE = budget.use.map(item);
@@ -58,6 +58,15 @@ describe('川（細い画面）', () => {
   it('いまのファイル：390px では、出どころの名前と金額が図の中に入る', () => {
     const l = riverNarrow(SRC, USE, { width: 390, amount });
     expect([l.labels, l.down.reduce((s, d) => s + d.n, 0), l.down.map(d => d.slim)]).toEqual(['stand', 122, [false, false, false, true, true, true, true, true]]);
+  });
+  it('いまのファイル：330px からは縦の名前が線にかからずに入り、それより細いと図の外に並べる', () => {
+    const at = [330, 360, 390, 420, 480, 570, 600, 700, 820, 1023].map(width => riverNarrow(SRC, USE, { width, amount }).labels);
+    expect(at.every(l => l === 'stand')).toBe(true);
+    expect(riverNarrow(SRC, USE, { width: 300, amount }).labels).toBe('list');
+  });
+  it('縦の名前に線がかかるときは、名前と金額を図の外に並べる', () => {
+    const many = ['消費税', '所得税', '法人税', '相続税', '揮発油税', '酒税', 'たばこ税', '関税', '印紙収入', 'その他の税', '国債', 'その他収入'].map((name, i) => ({ id: name, name, oku: [26, 25, 20, 3, 2.4, 1.2, 0.9, 1, 1, 6, 29.6, 6.2].map(v => v * 1e4)[i] ?? 0 }));
+    for (const width of [390, 1024]) expect(riverNarrow(many, USE, { width, amount }).labels).toBe('list');
   });
   it('えらんだ使いみちの内訳：幹の線をちょうど使いきり、小さなものは束の外の点線', () => {
     const l = riverNarrow(SRC, USE, { width: 390, amount });

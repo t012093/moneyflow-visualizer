@@ -2,7 +2,7 @@
  * 国の予算の川（細い画面）。池から出た線は左の幹になって下り、使いみちの行のたびに、その分が右へ分かれる。
  * 横は 390 を幅いっぱいに伸ばして使う。縦は px のまま（600px からは 1.5倍）。
  */
-import { clamp, countLines, f2, guessWidth, lineUnit, minRadius, offsets, sCurve, shades, shortAmount, strand, strokes, sum } from './lines.ts';
+import { clamp, countLines, f2, guessWidth, lineUnit, minRadius, offsets, sCurve, shades, shortAmount, strand, strokes, sum, pointAt } from './lines.ts';
 import type { AmountOf, Counted, Cubic, FlowItem, Measure, Stroke } from './lines.ts';
 import { bendHeight, bendPaths, peel, shadesOfUse } from './peel.ts';
 import type { Branch } from './peel.ts';
@@ -45,7 +45,12 @@ export interface NarrowOptions { width: number; total?: number; amount: AmountOf
 const rim = (x: number): number => POOL_N.ry * Math.sqrt(1 - clamp(Math.abs(x - POOL_N.cx) / POOL_N.rx, 0, 1) ** 2);
 const wide = (c: Counted<FlowItem>, s: number): number => (Math.max(1, c.n) - 1) * s;
 
-export function riverNarrow(src: readonly FlowItem[], use: readonly FlowItem[], o: NarrowOptions): NarrowLayout {
+/** 出どころの名前を縦に書いてみて、線にかかるなら、名前と金額を図の外に並べる */
+export const riverNarrow = (src: readonly FlowItem[], use: readonly FlowItem[], o: NarrowOptions): NarrowLayout => lay(src, use, o, true) ?? lay(src, use, o, false);
+
+function lay(src: readonly FlowItem[], use: readonly FlowItem[], o: NarrowOptions, inside: false): NarrowLayout;
+function lay(src: readonly FlowItem[], use: readonly FlowItem[], o: NarrowOptions, inside: boolean): NarrowLayout | null;
+function lay(src: readonly FlowItem[], use: readonly FlowItem[], o: NarrowOptions, inside: boolean): NarrowLayout | null {
   const z = o.width >= 600 ? 1.5 : 1, q = o.width / WN, m = o.measure ?? guessWidth;
   const total = o.total ?? sum(use.map(u => u.oku)), unit = lineUnit(total), lines = Math.round(total / unit);
   const S = countLines(src, unit, lines), U = countLines(use, unit, lines);
@@ -60,7 +65,7 @@ export function riverNarrow(src: readonly FlowItem[], use: readonly FlowItem[], 
   let s0 = 1.55, labels: NarrowLayout['labels'] = 'list', need: number[] = [];
   for (const s of [1.55, 1.4, 1.25, 1.15]) {
     const n = S.map(c => Math.max(wide(c, s) + nameW, numW(c.item)));
-    if (long || sum(n) + (S.length - 1) * 4 > room) continue;
+    if (!inside || long || sum(n) + (S.length - 1) * 4 > room) continue;
     s0 = s;
     need = n;
     labels = 'stand';
@@ -77,15 +82,25 @@ export function riverNarrow(src: readonly FlowItem[], use: readonly FlowItem[], 
   const ringW = 262, s1 = Math.min(1.32, (ringW - (S.length - 1) * 8) / Math.max(1, sum(S.map(c => wide(c, 1))))), body = sum(S.map(c => wide(c, s1)));
   const ringGap = Math.min(46, (ringW - body) / Math.max(1, S.length - 1));
   let e = POOL_N.cx - (body + ringGap * (S.length - 1)) / 2;
+  const seen: { P: Cubic; w0: number; w1: number; name: number; y: number }[] = [];
   const up = S.map((c, i): NarrowSource => {
-    const w = wide(c, s0), left = labels === 'stand' && i < S.length / 2, bx = left ? x + nameW : x, w1 = wide(c, s1), far = Math.abs(e - POOL_N.cx) > Math.abs(e + w1 - POOL_N.cx) ? e : e + w1;
+    // 名前は、線が流れていくのと反対の側に書く
+    const w = wide(c, s0), left = labels === 'stand' && e + wide(c, s1) / 2 > x + (need[i] ?? 0) / 2, bx = left ? x + nameW : x, w1 = wide(c, s1), far = Math.abs(e - POOL_N.cx) > Math.abs(e + w1 - POOL_N.cx) ? e : e + w1;
     const P = sCurve([bx + w / 2, y0], [e + w1 / 2, cy - rim(far) + 5], 0.56, 0.4), lean = clamp(((w / 2 + 3) / minRadius(P) - 0.6) / 0.35, 0, 1);
     const ls = c.n ? strand(P, { o0: offsets(c.n, s0), o1: offsets(c.n, s1), lean, seg: 5, fine: true }) : [];
     const r: NarrowSource = { item: c.item, n: c.n, dash: c.dash, strokes: strokes(ls.map(l => l.d), shades(c.n, i + 1), c.dash), x, nameX: left ? x : x + w + 4 / q };
+    seen.push({ P, w0: w, w1, name: r.nameX, y: 28 + ([...c.item.name].length * namePx * 1.03) / z });
     x += (need[i] ?? 0) + gap;
     e += w1 + ringGap;
     return r;
   });
+  // 縦の名前に、自分の束やとなりの束がかからないか
+  const hits = (l: (typeof seen)[number], b: (typeof seen)[number]): boolean =>
+    Array.from({ length: 41 }, (_, k) => k / 40).some(t => {
+      const [px, py] = pointAt(b.P, 0, t), half = (b.w0 + (b.w1 - b.w0) * t) / 2 + 0.5 / q;
+      return py >= 28 && py <= l.y && px + half > l.name && px - half < l.name + namePx / q;
+    });
+  if (labels === 'stand' && seen.some((l, i) => seen.slice(Math.max(0, i - 1), i + 2).some(b => hits(l, b)))) return null;
 
   // 幹：左から、最後の使いみち … 最初の使いみち。右の束から順に分かれる
   const inner = Math.max(1, sum(U.map(c => wide(c, 1)))), us = Math.min(2, (TRUNK - (U.length - 1) * GAP) / inner);
