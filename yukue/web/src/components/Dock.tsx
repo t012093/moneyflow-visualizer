@@ -16,10 +16,12 @@ import { screenAi, screenLabel, suggestions } from '../chat/screen.ts';
 import { BY_LABEL, whoAnswers } from '../chat/texts.ts';
 import { AI_PROFILE_LOCAL, AI_PROFILE_SWITCH } from '../content.ts';
 import { aiProfileSummary } from '../lib/aiProfile.ts';
+import { entryValueOf } from '../lib/entryState.ts';
 import { followAfter, followTo, type Follow, type Pane } from '../lib/follow.ts';
 import { fmtCho } from '../lib/format.ts';
 import { useMediaQuery } from '../lib/hooks.ts';
 import { imeWatch } from '../lib/ime.ts';
+import { ENTRY_KEY } from '../lib/scrollMemory.ts';
 import { isHttps } from '../lib/updates.ts';
 import { useApp, useChatState, useUi } from '../state/context.ts';
 import { OVERLAY_QUERY } from '../state/store.ts';
@@ -277,6 +279,17 @@ export function Dock() {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
+  }, [store]);
+
+  // かぶせて開いているあいだに、ブラウザーの「戻る」「進む」を押したら、閉じて、もどった画面を見せる（開いたままだと、うしろの画面だけが
+  // 変わって、何も起きなかったように見える。答えが画面を動かしたあとの「戻る」は、聞いた所へもどる）。質問と答えは残る。
+  // popstate は、答えが画面を動かしたとき（新しい項目を積んだとき）にも来るので、前に見た項目（位置の名前がある項目）に来たときだけ
+  useEffect(() => {
+    const onPop = (e: PopStateEvent): void => {
+      if (entryValueOf(e.state, ENTRY_KEY) !== undefined && store.getState().dock && store.isOverlay()) store.setDock(false);
+    };
+    window.addEventListener('popstate', onPop);
+    return () => window.removeEventListener('popstate', onPop);
   }, [store]);
 
   // 入力欄の高さを、中身に合わせる（120px まで）。何か入力するまでは、1行ぶんの自然な高さのまま

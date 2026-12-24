@@ -4,9 +4,9 @@
 const fs = require('fs');
 const path = require('path');
 const cases = require('../lib/cases.cjs');
-const { openSettings } = require('../lib/settings.cjs');
+const { openSettings, readField, setField } = require('../lib/settings.cjs');
 const { STEP } = require('../lib/steps.cjs');
-const { BASE, SHOTS, SIZES, check, skip, upFill } = require('../lib/kit.cjs');
+const { BASE, SHOTS, SIZES, check, skip, upFill, progRules } = require('../lib/kit.cjs');
 /* ---------- 保存できないとき（保存を止める設定・空きがない）：変えたところでそう言い、「保存しました」と言わない。左下の印から、何が残っていないかと「ファイルに保存」 ---------- */
 async function saving(R) {
   const { browser, data, today } = R;
@@ -747,6 +747,182 @@ async function tabs(R) {
   }
 }
 
+/* ---------- もう一度保存する：保存できるようになったら、左下の印から、残っていなかったものをぜんぶ残す ---------- */
+async function again(R) {
+  const { browser, data, today, NOW_MS } = R;
+  const where = 'もう一度保存する';
+  console.log(`\n== ${where} ==`);
+  const { isOverP } = progRules(today);
+  const target = data.programs.find(p => p.apply && p.apply.draft && p.apply.needs.length > 1 && !isOverP(p));
+  // 前に見たときから段階が進んだ案件（「確認ずみにする」が出る）と、まだウォッチしていない案件
+  const moved = data.matters && data.matters.items.find(m => m.cur > 0);
+  const fresh = data.matters && data.matters.items.find(m => m !== moved);
+  if (!target || !moved || !fresh) return skip(where, 'もう一度保存する', `${today} に受付中の、下書きのひな形がある制度か、段階の進んだ案件が、データに無い`);
+  const seed = { matters: [{ id: moved.id, cur: moved.cur - 1, title: moved.title }], conds: [], deadlines: [], follow: [], seen: new Date(NOW_MS - 400 * 86400000).toISOString() };
+  /** 保存を止める・もとにもどす（window.__keepOff）。full：書くと断られる、blocked：ふれるだけで断られる、lost：書けたように見えて、残っていない */
+  const breaker = how => {
+    const real = window.localStorage;
+    const put = Storage.prototype.setItem;
+    window.__keepOff = false;
+    Storage.prototype.setItem = function (k, v) {
+      if (window.__keepOff && how === 'full') throw new DOMException('Quota exceeded', 'QuotaExceededError');
+      if (window.__keepOff && how === 'lost') return undefined;
+      return put.call(this, k, v);
+    };
+    if (how === 'blocked')
+      Object.defineProperty(window, 'localStorage', {
+        configurable: true,
+        get() {
+          if (window.__keepOff) throw new DOMException('The operation is insecure.', 'SecurityError');
+          return real;
+        }
+      });
+  };
+  for (const [how, name, size, scheme] of [
+    ['full', '空きがない', SIZES[0], 'light'],
+    ['blocked', '保存を止める設定', SIZES[1], 'dark'],
+    ['lost', '書けたように見えて残らない', SIZES[1], 'light']
+  ]) {
+    const at = `${name}・${size.name}・${scheme}`;
+    const context = await browser.newContext({
+      viewport: { width: size.width, height: size.height }, colorScheme: scheme, locale: 'ja-JP', reducedMotion: 'reduce', acceptDownloads: true,
+      storageState: { cookies: [], origins: [{ origin: new URL(BASE).origin, localStorage: [{ name: 'yukue.watch', value: JSON.stringify(seed) }] }] }
+    });
+    await context.route('**/*', route => (route.request().url().startsWith(BASE) ? route.continue() : route.abort()));
+    await context.addInitScript(breaker, how);
+    const page = await context.newPage();
+    const errors = [];
+    page.on('pageerror', e => errors.push(String(e)));
+    const go = async hash => {
+      await page.evaluate(h => (location.hash = h), hash);
+      await page.waitForSelector(`section.view[data-view="${hash.split('/')[0]}"]`);
+      await page.waitForLoadState('networkidle');
+    };
+    await page.goto(BASE + '#me');
+    await page.waitForSelector('section.view[data-view="me"]');
+    await page.waitForLoadState('networkidle');
+    await page.evaluate(() => (window.__keepOff = true));
+    const off = [];
+    /** その画面で、保存できていないと言う1行の数（1つだけ）と、その「ファイルに保存」 */
+    const say = async (what, kept) => {
+      const n = await page.locator('#main .keep-note:visible').count();
+      const file = await page.locator('#main .keep-note:visible button:has-text("ファイルに保存")').count();
+      off.push({ what, n, file, kept });
+    };
+
+    // 設定（立場・都道府県・取り組みたいこと）
+    await setField(page, 'kind', 'biz');
+    await setField(page, 'pref', '大阪府');
+    await say('設定', (await readField(page, 'kind')) === 'biz' && (await readField(page, 'pref')) === '大阪府');
+    // ウォッチ：確認ずみ・案件・待ち受け・追う分野
+    await go('watch');
+    await page.click('#v-watch button:has-text("確認ずみにする")');
+    await page.waitForFunction(() => ![...document.querySelectorAll('#v-watch button')].some(b => b.textContent.includes('確認ずみにする')));
+    await page.fill('#standInput', '補助金 研究');
+    await page.click('#v-watch .w-form button[type="submit"]');
+    await page.click('#v-watch button:has-text("待ち受ける")');
+    await page.waitForSelector('#v-watch li[id^="ws-"]');
+    await page.locator('#w-follow .chips button').first().click();
+    await go(`watch/${encodeURIComponent(fresh.id)}`);
+    await page.locator('#w-this button:has-text("ウォッチする")').first().click();
+    await page.waitForSelector(`[id="wm-${fresh.id}"]`);
+    await say('ウォッチ', (await page.locator('#v-watch li.wm').count()) === 2 && (await page.locator('#w-follow .chips button[aria-pressed="true"]').count()) === 1);
+    // 申請の準備：印・答え・下書き・提出の記録
+    await go(`apply/${encodeURIComponent(target.id)}`);
+    await page.locator('#v-apply label[for^="need-"]').first().click();
+    await page.fill('#aq1', '小さなパン屋');
+    await page.fill('#aq2', '新しいオーブンを入れる');
+    await page.click('#ap-make');
+    await page.waitForFunction(() => document.querySelectorAll('#ap-draft textarea').length > 2);
+    await page.click('#ap-done-b');
+    await page.waitForFunction(() => document.getElementById('ap-done-t').textContent.includes('提出ずみ'));
+    await say('申請の準備', (await page.inputValue('#aq1')) === '小さなパン屋' && (await page.locator('#v-apply input[id^="need-"]:checked').count()) === 1);
+    check(where, `${at}：どの画面でも、保存できていないことを1回だけ言い、「ファイルに保存」を出す。入れたものは、画面に残る`, off.every(x => x.n === 1 && x.file === 1 && x.kept), off);
+
+    // 印は墨の太い字と点で、朱（「もうすぐ・いま動いた」だけの色）を使わない
+    const ink = await page.evaluate(() => {
+      const c = document.createElement('i');
+      document.body.append(c);
+      const of = v => {
+        c.style.color = `var(${v})`;
+        return getComputedStyle(c).color;
+      };
+      const want = of('--ink');
+      const dots = [...document.querySelectorAll('.keep-dot')].filter(d => d.getClientRects().length).map(d => getComputedStyle(d).backgroundColor);
+      const mark = getComputedStyle(document.querySelector('.keep-mark'));
+      c.remove();
+      return { want, dots, mark: mark.color, edge: mark.borderTopColor, bold: Number(mark.fontWeight) };
+    });
+    check(where, `${at}：保存できていない印は、墨の点と太い字（朱は使わない）`, ink.dots.length > 0 && ink.dots.every(d => d === ink.want) && ink.mark === ink.want && ink.edge === ink.want && ink.bold >= 700, ink);
+
+    // まだ保存できないあいだに押すと、そう言う（印は残る）
+    await page.click('.keep-mark');
+    const retry = page.locator('.keep-pane button:has-text("もう一度保存する")');
+    const pane = await page.locator('.keep-pane').innerText();
+    await retry.click();
+    const no = await page.locator('.keep-pane .keep-msg').innerText();
+    check(where, `${at}：印を開くと、残っていない3つの名前。まだ保存できないあいだは「もう一度保存する」を押しても、そう言う`, ['設定', 'ウォッチ', '申請の準備'].every(w => pane.includes(w)) && no === 'まだ、このブラウザーに保存できません。' && (await page.locator('.keep-mark').count()) === 1, { pane, no });
+
+    // 保存できるようになったら、1回押すだけで、ぜんぶ残る
+    await page.evaluate(() => (window.__keepOff = false));
+    await retry.click();
+    await page.waitForSelector('.keep-mark', { state: 'detached' });
+    const yes = await page.evaluate(() => {
+      const el = document.activeElement;
+      const r = el.getBoundingClientRect();
+      const tab = document.querySelector('.tabbar').getBoundingClientRect();
+      return { text: el.textContent, in: r.top >= 0 && r.bottom <= (tab.height ? tab.top : innerHeight) + 0.5, notes: document.querySelectorAll('.keep-note').length };
+    });
+    check(where, `${at}：保存できるようになってから押すと、印も1行も消え、「保存しました」と言う（フォーカスはその1行）`, /^(?=.*設定)(?=.*ウォッチ)(?=.*申請の準備).*を、このブラウザーに保存しました。$/.test(yes.text) && yes.in && yes.notes === 0, yes);
+
+    // 読み込み直しても、ぜんぶある
+    await page.reload();
+    await page.waitForSelector('section.view[data-view="apply"]');
+    await page.waitForLoadState('networkidle');
+    const apply = {
+      need: await page.locator('#v-apply input[id^="need-"]:checked').count(), q1: await page.inputValue('#aq1'), q2: await page.inputValue('#aq2'),
+      draft: await page.locator('#ap-draft textarea').evaluateAll(ts => ts.slice(2).some(t => t.value.includes('小さなパン屋'))), done: await page.locator('#ap-done-t').innerText()
+    };
+    await go('watch');
+    const watch = {
+      matters: await page.locator('#v-watch li.wm').count(), stands: await page.locator('#v-watch li[id^="ws-"]').count(), follow: await page.locator('#w-follow .chips button[aria-pressed="true"]').count(),
+      seen: await page.locator('#v-watch button:has-text("確認ずみにする")').count()
+    };
+    await go('me');
+    const me = { kind: await setKept(page, 'kind'), pref: await setKept(page, 'pref') };
+    check(
+      where,
+      `${at}：読み込み直しても、設定・印・答え・下書き・提出の記録・案件・待ち受け・分野・確認ずみが、ぜんぶ残っている`,
+      apply.need === 1 && apply.q1 === '小さなパン屋' && apply.q2 === '新しいオーブンを入れる' && apply.draft && apply.done.includes('提出ずみとして記録しました') && watch.matters === 2 && watch.stands === 1 && watch.follow === 1 && watch.seen === 0 && me.kind === 'biz' && me.pref === '大阪府',
+      { apply, watch, me }
+    );
+    check(where, `${at}：ページは止まらない`, errors.length === 0, errors);
+    await context.close();
+  }
+
+  // 保存されていた中身がこわれていても、画面は出て、そのあとの変更は保存できる
+  const context = await browser.newContext({
+    viewport: { width: 1440, height: 900 }, locale: 'ja-JP', reducedMotion: 'reduce',
+    storageState: { cookies: [], origins: [{ origin: new URL(BASE).origin, localStorage: [['profile', '{こわれた'], ['watch', '[1,2]'], ['apps', '"x"'], ['dock', '{']].map(([k, value]) => ({ name: 'yukue.' + k, value })) }] }
+  });
+  await context.route('**/*', route => (route.request().url().startsWith(BASE) ? route.continue() : route.abort()));
+  const page = await context.newPage();
+  const errors = [];
+  page.on('pageerror', e => errors.push(String(e)));
+  await page.goto(BASE + '#me');
+  await page.waitForSelector('section.view[data-view="me"]');
+  await setField(page, 'kind', 'npo');
+  await page.reload();
+  await page.waitForSelector('section.view[data-view="me"]');
+  check(where, '保存されていた中身がこわれていても、画面は出て、そのあとに入れたものは保存できる', (await setKept(page, 'kind')) === 'npo' && (await page.locator('.keep-mark').count()) === 0 && errors.length === 0, errors);
+  await context.close();
+}
+/** 読み込み直したあとの設定の値（設定の欄は、立場をえらんだあとは閉じている） */
+async function setKept(page, field) {
+  await openSettings(page);
+  return readField(page, field);
+}
+
 /* ---------- 日付の関数で扱えない日時（とても遠い年）：保存されていても画面は出る。ファイルからは、どこが読めないかを言って断る ---------- */
 async function farDates(R) {
   const { browser } = R;
@@ -786,4 +962,4 @@ async function farDates(R) {
   await context.close();
 }
 
-module.exports = { saving, tabs, farDates };
+module.exports = { saving, again, tabs, farDates };

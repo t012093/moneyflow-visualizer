@@ -6,12 +6,15 @@ const path = require('path');
 const forms = require('../date-forms.cjs');
 const cases = require('../lib/cases.cjs');
 const { STEP, under } = require('../lib/steps.cjs');
-const { BASE, SHOTS, SIZES, SCHEMES, JARGON, check, skip, daysUntil, fontsSettled } = require('../lib/kit.cjs');
+const { BASE, SHOTS, SIZES, SCHEMES, JARGON, check, skip, daysUntil, fontsSettled, progRules } = require('../lib/kit.cjs');
 const { SAVED } = require('../lib/visit.cjs');
 const { NOW_WORDS, openCalls } = require('./shared/calls.cjs');
 const { cutoffCase, openCutoff } = require('./shared/cutoffs.cjs');
 const { lateMatterOf, lateWatch, openLate } = require('./shared/late.cjs');
 const { openMade } = require('./shared/made.cjs');
+const { answersOf, NOTHING, flat } = require('./shared/asks.cjs');
+const { factsOf } = require('./shared/flow.cjs');
+const { sectionCounts } = require('./shared/programs.cjs');
 /** AIに聞く：答え方の表示 → 質問の例 → 画面を動かす・戻る → 入力して聞く → 設定を使った答え */
 async function walk(v) {
   const { where, data, today, isOverlay, go, noOverflow, text, count, shot, openDock, closeDock } = v;
@@ -48,13 +51,14 @@ async function walk(v) {
     const cho = /約?([\d.,]+兆円)/.exec(answer);
     check(where, 'チャット：その使いみちのページを開く（いまいる場所・見出しが、その名前。大きな金額は、答えの金額と同じ）', at.cur === debt.name && at.h1.includes(debt.name) && !!cho && at.big.includes(cho[1]), { ...at, answer: cho && cho[1] });
   }
-  // 「戻る」で、もとの画面（ホーム）へ。「進む」で、同じ使いみちのページへ
+  // 「戻る」で、もとの画面（ホーム）へ（かぶさっている「AIに聞く」は閉じる：くわしくは inPlace）。「進む」で、同じ使いみちのページへ
   await page.goBack();
   await page.waitForSelector('section.view[data-view="home"]', { state: 'attached' });
   check(where, 'チャット：「戻る」で、もとの画面へ', (await page.evaluate(() => location.hash)) === '#home', await page.evaluate(() => location.hash));
   await page.goForward();
   await page.waitForSelector('section.view[data-view="flow"]', { state: 'attached' });
   check(where, 'チャット：「進む」で、同じ使いみちのページへ', (await page.evaluate(() => location.hash)) === debtHash && (!debt || (await pageOf()).cur === debt.name), await page.evaluate(() => location.hash));
+  await openDock();
   // 使いみちのページの質問の例は、開いている使いみちについて（ホームの例とは変わる）
   {
     const sugg = await page.locator('.dock .sugg button').allInnerTexts();
@@ -748,4 +752,558 @@ async function panel(R) {
   }
 }
 
-module.exports = { walk, walkNames, made, calls, cutoffs, late, panel };
+/* ---------- 質問の例：どの画面の、どの例も、その画面の名前について、データどおりに答える ---------- */
+async function examples(R) {
+  const { browser, data, today, NOW_MS } = R;
+  const where = 'AIに聞く：質問の例';
+  console.log(`\n== ${where} ==`);
+  const answer = answersOf(R);
+  const F = factsOf(data.budget);
+  const { isOverP } = progRules(today);
+  const matters = data.matters ? data.matters.items : [];
+  const human = m => (m.open || []).some(o => o.by !== 'ai');
+  // 開く動き：まだ決まっていないこと（人が確かめた点）のある案件の動きがあれば、それ（例が「〜が決まったら教えて」になる）
+  const pointed = matters.filter(human).find(m => (m.updateIds || []).some(id => R.visible.some(u => u.id === id)));
+  const plainUp = R.visible.find(u => !matters.some(m => (m.updateIds || []).includes(u.id)));
+  const upOf = m => m.updateIds.find(id => R.visible.some(u => u.id === id));
+  const ready = data.programs.filter(p => p.apply);
+  const open = ready.find(p => !isOverP(p) && p.apply.draft) || ready.find(p => !isOverP(p));
+  const over = ready.find(isOverP);
+  const biz = { 'yukue.profile': SAVED.biz };
+  const person = { 'yukue.profile': SAVED.person };
+  const matter = matters.find(m => m.top) || matters[0];
+  const watched = matter && { 'yukue.watch': { matters: [{ id: matter.id, cur: matter.cur, title: matter.title }], conds: [], deadlines: [], follow: [], seen: new Date(NOW_MS).toISOString() } };
+  const use = data.budget.use.find(u => u.drill && u.id !== 'debt');
+  const mode = name => page => page.click(`.fd-modes button:has-text("${name}")`);
+  const [project, payee] = [R.deepViews.find(d => d.view === 'project'), R.deepViews.find(d => d.view === 'payee')];
+  /** 画面：名前・アドレス・保存しておくもの・開いてからすること・その画面が見せているもの（shared/asks.cjs の place）・例の数（無いはずなら 0） */
+  const places = [
+    { name: 'ホーム', hash: 'home' },
+    { name: 'お金の流れ', hash: 'flow' },
+    { name: `使いみち（${use.name}）`, hash: `flow/${use.id}`, says: use.name },
+    { name: `内訳（${F.largest(use).name}）`, hash: `flow/${F.largest(use).id}`, says: use.name },
+    { name: `財源（${data.budget.src[0].name}）`, hash: `flow/${data.budget.src[0].id}`, says: data.budget.src[0].name },
+    { name: '政策の動き', hash: 'updates' },
+    pointed && { name: '政策の動きの1件（決まっていないことがある案件）', hash: `updates/${encodeURIComponent(upOf(pointed))}`, matter: pointed, says: 'この件' },
+    plainUp && { name: '政策の動きの1件（案件のない動き）', hash: `updates/${encodeURIComponent(plainUp.id)}` },
+    { name: '制度をさがす', hash: 'find' },
+    { name: '制度をさがす（設定あり）', hash: 'find', saved: biz, kind: 'biz' },
+    { name: 'すべての制度（設定あり）', hash: 'find', saved: person, kind: 'person', prep: mode('すべての制度') },
+    { name: '受付中の補助金', hash: 'find', prep: mode('受付中の補助金') },
+    { name: 'ウォッチ', hash: 'watch' },
+    watched && { name: 'ウォッチ（案件あり）', hash: 'watch', saved: watched },
+    watched && { name: 'ウォッチの1件', hash: `watch/${encodeURIComponent(matter.id)}`, saved: watched },
+    { name: '申請の準備', hash: 'apply' },
+    open && { name: `申請の準備（${open.name}）`, hash: `apply/${encodeURIComponent(open.id)}`, program: open, says: open.name },
+    over && { name: `申請の準備（受付が終わった ${over.name}）`, hash: `apply/${encodeURIComponent(over.id)}`, program: over, says: over.name },
+    { name: 'マイページ', hash: 'me' },
+    { name: 'マイページ（設定あり）', hash: 'me', saved: biz, kind: 'biz' },
+    { name: '事業と支出先', hash: 'projects', none: true },
+    project && { name: '1つの事業', hash: `project/${encodeURIComponent(project.id)}`, none: true },
+    payee && { name: '1つの支出先', hash: `payee/${encodeURIComponent(payee.id)}`, none: true },
+    { name: 'さがす', hash: 'search', none: true },
+    { name: 'さがす（ことばあり）', hash: `search/${encodeURIComponent('補助金')}`, none: true },
+    { name: 'このサイトについて', hash: 'about', about: true },
+    { name: 'AIとつなぐ', hash: 'connect' }
+  ];
+  for (const [i, p] of places.entries()) if (!p) skip(where, `画面 ${i + 1}`, 'その種類の項目が、データに無い');
+
+  /** データのどこかにある、公式のページのリンク（答えの出典は、どれもこの中のもの） */
+  const known = new Set(JSON.stringify([data.budget, data.updates, data.programs, data.matters, data.jgrants, data.briefing]).match(/https?:[^"\\\s]+/g));
+  const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, locale: 'ja-JP', reducedMotion: 'reduce' });
+  await context.route('**/*', route => (route.request().url().startsWith(BASE) ? route.continue() : route.abort()));
+  const page = await context.newPage();
+  const errors = [];
+  page.on('console', m => {
+    if (m.type() === 'error' || m.type() === 'warning') errors.push(m.text());
+  });
+  page.on('pageerror', e => errors.push('pageerror: ' + String(e)));
+  await page.goto(BASE + '#about');
+  await page.waitForSelector('section.view[data-view="about"]');
+
+  /** 画面を、保存しておくものだけがある形で、はじめから開く（「AIに聞く」は横に開いたまま） */
+  const openPlace = async p => {
+    await page.evaluate(
+      ([saved, hash]) => {
+        localStorage.clear();
+        for (const [k, v] of Object.entries(saved)) localStorage.setItem(k, JSON.stringify(v));
+        localStorage.setItem('yukue.dock', '1');
+        location.hash = hash;
+      },
+      [p.saved || {}, p.hash]
+    );
+    await page.reload();
+    await page.waitForSelector(`#shell.dock-open section.view[data-view="${p.hash.split('/')[0]}"]`);
+    await page.waitForLoadState('networkidle');
+    if (p.prep) await p.prep(page);
+  };
+  const offered = () => page.locator('.dock .sugg button').allInnerTexts();
+  /** 開いている画面：アドレス・見出し・「無い」と言う文・制度の節の数の合計・ウォッチの1件目の数 */
+  const shown = () =>
+    page.evaluate(() => ({
+      hash: location.hash,
+      views: document.querySelectorAll('section.view').length,
+      h1: [...document.querySelectorAll('#main h1')].filter(h => h.getClientRects().length).map(h => h.textContent.trim())[0] || '',
+      lost: (document.querySelector('#main').innerText.match(/[^。\n]*(?:見つかりません|このサイトにありません|表示できません)[^。\n]*/) || [])[0] || ''
+    }));
+  /** 答えが終わるまで待ち、いちばん新しい答えを読む */
+  const press = async q => {
+    const n = await page.locator('.dock .msg.ai').count();
+    await page.locator('.dock .sugg button').filter({ hasText: q }).first().click();
+    await page.waitForFunction(k => document.querySelectorAll('.dock .msg.ai').length > k && !!document.querySelector('.dock .msgs[aria-busy="false"]'), n, { timeout: 15000 });
+    const more = page.locator('.dock .msg.ai').last().locator('.ch-more');
+    if (await more.count()) await more.click();
+    return page.evaluate(() => {
+      const m = [...document.querySelectorAll('.dock .msg.ai')].pop();
+      const t = el => (el ? el.textContent.trim() : '');
+      return {
+        asked: t([...document.querySelectorAll('.dock .msg.user .bub')].pop()),
+        text: m.querySelector('.bub') ? m.querySelector('.bub').textContent : '',
+        fig: [...m.querySelectorAll('.fig .hb')].map(h => t(h.querySelector('.hb-n')) + t(h.querySelector('.hb-v'))),
+        acts: [...m.querySelectorAll('.act')].map(t),
+        links: [...m.querySelectorAll('.ch-src a')].map(a => ({ name: t(a.querySelector('.ch-chip-n')), url: a.getAttribute('href') })),
+        note: t(m.querySelector('.ch-note'))
+      };
+    });
+  };
+
+  for (const p of places.filter(Boolean)) {
+    await openPlace(p);
+    const list = await offered();
+    if (p.none) {
+      check(where, `${p.name}：この画面のデータからは答えないので、例を出さない（空の帯も残さない）`, list.length === 0 && (await page.locator('.dock .sugg').count()) === 0, list);
+      continue;
+    }
+    check(where, `${p.name}：質問の例を出す${p.says ? '。1つめは、その画面のもの' : ''}`, list.length > 0 && (!p.says || list.slice(0, 2).some(q => q.includes(p.says))), list);
+    for (const [i, q] of list.entries()) {
+      // もとの画面へもどって、つぎの例を押す（前の例がウォッチに足したなどで例が変わっていれば、はじめから開き直す）
+      if (i) {
+        await page.evaluate(h => (location.hash = h), p.hash);
+        await page.waitForSelector(`section.view[data-view="${p.hash.split('/')[0]}"]`);
+        if (p.prep || !(await offered()).includes(q)) await openPlace(p);
+      }
+      const want = answer(q, p);
+      const at = `${p.name}「${q.length > 34 ? q.slice(0, 34) + '…' : q}」`;
+      if (!want) {
+        check(where, `${at}：例の答えの決まりがある（scripts/checks/shared/asks.cjs）`, false, q);
+        continue;
+      }
+      const got = await press(q);
+      const now = await shown();
+      const said = flat(got.text);
+      const missing = want.has.filter(s => !said.includes(flat(s)));
+      const more = want.more ? want.more(got.text) : '';
+      check(where, `${at}：その名前と、データどおりの数で答える。「見つからない」と言わない`, got.asked === q && !missing.length && !more && !NOTHING.test(got.text) && !got.note, { missing, more, note: got.note, text: got.text.slice(0, 300) });
+      if (want.fig) check(where, `${at}：図の行も、データの名前と金額（大きい順）`, JSON.stringify(got.fig.map(flat)) === JSON.stringify(want.fig.map(flat)), { got: got.fig, want: want.fig });
+      // 開いた画面：言ったとおりのもの
+      const to = want.to;
+      const right = to === null ? /^#(?:watch|updates)\//.test(now.hash) : now.hash === to || (to === '#find' && now.hash === '#find');
+      check(where, `${at}：答えたものの画面を開く`, right && now.views === 1 && !!now.h1 && !now.lost, { ...now, want: to });
+      if (want.fit) {
+        const counts = await sectionCounts(page);
+        const n = Number((/制度は(\d+)件/.exec(got.text) || [])[1]);
+        check(where, `${at}：答えの数は、開いた一覧の数と同じ`, ['now', 'cond', 'when', 'over'].reduce((s, k) => s + (counts[k] || 0), 0) === n, { counts, n });
+      }
+      if (want.waits) {
+        const n = Number((/いま(\d+)件/.exec(got.text) || [])[1] || 0);
+        const row = await page.evaluate(() => document.querySelector('#v-watch').innerText.replace(/\s+/g, ''));
+        check(where, `${at}：答えの数は、ウォッチの画面のその待ち受けの数と同じ`, !n || row.includes(`${n}件`), { n });
+      }
+      const odd = got.links.filter(l => !/^https:\/\//.test(l.url) || !known.has(l.url));
+      const twice = got.links.filter((l, k) => got.links.findIndex(o => o.name === l.name) !== k);
+      if (got.links.length) check(where, `${at}：出典は、どれもデータにある公式のページで、名前で見分けられる`, !odd.length && !twice.length, { odd, twice });
+      // ボタン：ほかの画面から押しても、あるものを開く
+      for (const label of got.acts) {
+        await page.evaluate(() => (location.hash = 'projects'));
+        await page.waitForSelector('section.view[data-view="projects"]');
+        await page.locator('.dock .msg.ai').last().locator('.act').filter({ hasText: label }).first().click();
+        await page.waitForSelector('section.view:not([data-view="projects"])');
+        const b = await shown();
+        check(where, `${at}：ボタン「${label}」は、あるものを開く`, b.views === 1 && !!b.h1 && !b.lost && (got.acts.indexOf(label) > 0 || b.hash === now.hash), b);
+      }
+    }
+  }
+  check(where, 'コンソールにエラーや警告がない', errors.length === 0, errors.slice(0, 5));
+  await context.close();
+}
+
+/** 窓の大きさを変えて「AIに聞く」を見る確かめの、新しい文脈とページ。saved は、保存しておくもの */
+async function askPage(browser, { width, height, scale = 1, saved = {}, hash }) {
+  const context = await browser.newContext({
+    viewport: { width, height },
+    deviceScaleFactor: scale,
+    locale: 'ja-JP',
+    reducedMotion: 'reduce',
+    storageState: { cookies: [], origins: [{ origin: new URL(BASE).origin, localStorage: Object.entries(saved).map(([name, v]) => ({ name, value: JSON.stringify(v) })) }] }
+  });
+  await context.route('**/*', route => (route.request().url().startsWith(BASE) ? route.continue() : route.abort()));
+  const page = await context.newPage();
+  const errors = [];
+  page.on('console', m => {
+    if (m.type() === 'error' || m.type() === 'warning') errors.push(m.text());
+  });
+  page.on('pageerror', e => errors.push('pageerror: ' + String(e)));
+  await page.goto(BASE + '#' + hash);
+  await page.waitForSelector(`section.view[data-view="${hash.split('/')[0]}"]`);
+  await page.waitForLoadState('networkidle');
+  await fontsSettled(page);
+  const settled = open => page.waitForSelector(open ? '#shell.dock-open' : '#shell:not(.dock-open)', { state: 'attached' });
+  /** 答えが k 個より多くなり、答え終わるまで */
+  const answered = k => page.waitForFunction(n => document.querySelectorAll('.dock .msg.ai').length > n && !!document.querySelector('.dock .msgs[aria-busy="false"]'), k, { timeout: 15000 });
+  const top = width < STEP.words ? '.tabbar button' : '.hdr .btn-ai';
+  /** その場で押す。page.click は、押す前に要素を見える所まで送り、上に残るメニューを押すときにもページを動かすので、読んでいる所を見る確かめでは使わない */
+  const tap = async sel => {
+    const b = await page.locator(sel).first().boundingBox();
+    await page.mouse.click(b.x + b.width / 2, b.y + b.height / 2);
+  };
+  return { context, page, errors, settled, answered, top, tap };
+}
+
+/* ---------- 閉じたら、もとの所へ：どこから開いても、どう閉じても、フォーカスは開いた所にもどり、ページは動いていない ---------- */
+async function inPlace(R) {
+  const { browser, data } = R;
+  const where = 'AIに聞く：もとの所へ';
+  console.log(`\n== ${where} ==`);
+  const use = data.budget.use.find(u => u.drill && u.id !== 'debt');
+  /** 答えが画面を動かさない質問（さがしても何も無いことば） */
+  const IDLE = 'ぬぬぬぬぬぬ';
+  for (const [width, height] of [
+    [1440, 900],
+    [1000, 800],
+    [390, 844]
+  ]) {
+    const { context, page, errors, settled, answered, top, tap } = await askPage(browser, { width, height, hash: `flow/${use.id}` });
+    const cover = width < STEP.dock;
+    /** 読んでいる所：開くボタンの位置と、スクロールの位置 */
+    const place = sel => page.evaluate(s => ({ y: Math.round(scrollY), at: Math.round(document.querySelector(s).getBoundingClientRect().top), on: document.activeElement === document.querySelector(s), hash: location.hash }), sel);
+    const same = (a, b) => b.on && Math.abs(a.y - b.y) <= 1 && Math.abs(a.at - b.at) <= 1 && a.hash === b.hash;
+    /** かぶさっているあいだ、うしろに触れないか：読み上げの木に、窓の外の押せるものが無い・どこを押しても窓か幕・Tab は中をめぐる */
+    const outside = async () => {
+      const cdp = await context.newCDPSession(page);
+      const { nodes } = await cdp.send('Accessibility.getFullAXTree');
+      const live = nodes.filter(n => !n.ignored && ['link', 'button', 'textbox', 'searchbox', 'checkbox', 'combobox'].includes(n.role && n.role.value) && n.backendDOMNodeId);
+      const out = [];
+      for (const n of live) {
+        const { object } = await cdp.send('DOM.resolveNode', { backendNodeId: n.backendDOMNodeId });
+        const { result } = await cdp.send('Runtime.callFunctionOn', { objectId: object.objectId, functionDeclaration: 'function(){return !!(this.closest ? this : this.parentElement).closest("#dock")}', returnByValue: true });
+        if (!result.value) out.push(n.name ? n.name.value : n.role.value);
+      }
+      await cdp.detach();
+      const hits = await page.evaluate(() => {
+        const bad = new Set();
+        for (let x = 4; x < innerWidth; x += innerWidth / 9) for (let y = 4; y < innerHeight; y += innerHeight / 13) {
+          const el = document.elementFromPoint(x, y);
+          if (el && !el.closest('#dock, .scrim')) bad.add(el.className || el.tagName);
+        }
+        return [...bad];
+      });
+      const tabs = [];
+      const n = await page.locator('#dock').evaluate(d => d.querySelectorAll('a[href],button,textarea,input').length);
+      for (let i = 0; i < n + 2; i++) {
+        await page.keyboard.press('Tab');
+        if (!(await page.evaluate(() => !!document.activeElement.closest('#dock')))) tabs.push(await page.evaluate(() => document.activeElement.className || document.activeElement.tagName));
+      }
+      return { read: out.length, first: out.slice(0, 3), hits, tabs };
+    };
+    const closers = [
+      ['閉じるボタン', () => tap('.dock .icon-btn')],
+      ['Esc', () => page.locator('#q').focus().then(() => page.keyboard.press('Escape'))],
+      ...(cover && width > 440 ? [['幕', () => page.mouse.click(20, height / 2)]] : [])
+    ];
+
+    // 上のメニュー（下のメニュー）から。少し読み進めた所で
+    await page.mouse.wheel(0, 700);
+    await page.waitForFunction(() => scrollY > 400);
+    for (const [name, close] of closers) {
+      const from = await place(top);
+      await tap(top);
+      await settled(true);
+      await page.waitForFunction(() => document.activeElement && document.activeElement.id === 'q');
+      if (cover && name === 'Esc') {
+        const o = await outside();
+        check(where, `${width}px：かぶさっているあいだ、うしろの画面には、読み上げでも、ポインターでも、Tab でも届かない`, o.read === 0 && !o.hits.length && !o.tabs.length, o);
+      }
+      if (!cover && name === 'Esc') check(where, `${width}px：となりに開いているあいだ、本文もメニューも、そのまま使える`, (await page.locator('[inert]').count()) === 0 && (await page.locator('#main a[href]:visible').first().evaluate(a => (a.focus({ preventScroll: true }), document.activeElement === a))), undefined);
+      await close();
+      await settled(false);
+      const to = await place(top);
+      check(where, `${width}px：メニューの「AIに聞く」から開いて、${name}で閉じると、フォーカスはそのボタンへ。ページは動いていない`, from.y > 400 && same({ ...from, on: true }, to), { from, to });
+    }
+
+    // 画面の中の「AIに聞く」から（答えは、いま見ている項目のこと）
+    const inside = '#v-flow .mn-acts button:has-text("AIに聞く")';
+    await page.locator(inside).evaluate(b => b.setAttribute('data-ck', 'ask'));
+    await page.locator(inside).evaluate(b => b.scrollIntoView({ block: 'center' }));
+    for (const [name, close] of closers) {
+      const n = await page.locator('.dock .msg.ai').count();
+      const from = await place('[data-ck="ask"]');
+      await page.locator(inside).focus();
+      await page.keyboard.press('Enter');
+      await settled(true);
+      await answered(n);
+      const said = await page.locator('.dock .msg.ai .bub').last().innerText();
+      await close();
+      await settled(false);
+      const to = await place('[data-ck="ask"]');
+      check(where, `${width}px：画面の中の「AIに聞く」から開いて、${name}で閉じても、同じ`, said.includes(use.long || use.name) && same(from, to), { from, to, said: said.slice(0, 80) });
+    }
+
+    // ホームの欄から（答えが画面を動かさない質問）
+    await page.evaluate(() => (location.hash = 'home'));
+    await page.waitForSelector('#homeAsk');
+    await page.waitForLoadState('networkidle');
+    for (const [name, close] of closers) {
+      const n = await page.locator('.dock .msg.ai').count();
+      await page.locator('#homeAsk').click();
+      const from = await place('#homeAsk');
+      await page.keyboard.type(IDLE);
+      await page.keyboard.press('Enter');
+      await settled(true);
+      await answered(n);
+      await close();
+      await settled(false);
+      const to = await place('#homeAsk');
+      check(where, `${width}px：ホームの欄から聞いて、${name}で閉じると、フォーカスはその欄へ。ページは動いていない`, same(from, to), { from, to });
+    }
+
+    // 答えが画面を動かしたあとの「戻る」：聞いた所へもどる。かぶさっていれば閉じて、もどった画面を見せる。質問と答えは残る
+    {
+      await page.evaluate(() => scrollTo(0, 300));
+      await tap(top);
+      await settled(true);
+      // となりに開くと本文がせまくなり、読んでいた所が同じ高さに残るように、位置の数だけが変わる。開いたあとの位置とくらべる
+      await page.evaluate(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))));
+      const from = await page.evaluate(() => ({ y: Math.round(scrollY), hash: location.hash }));
+      const n = await page.locator('.dock .msg.ai').count();
+      await page.locator('.dock .sugg button').filter({ hasText: '国の借金' }).click();
+      await answered(n);
+      const moved = await page.evaluate(() => location.hash);
+      const still = await page.locator('#shell.dock-open').count();
+      await page.goBack();
+      await page.waitForSelector('section.view[data-view="home"]', { state: 'attached' });
+      if (cover) await settled(false);
+      const at = () => page.evaluate(() => ({ y: Math.round(scrollY), hash: location.hash, open: !!document.querySelector('#shell.dock-open'), focus: document.activeElement === document.body ? 'body' : document.activeElement.id || document.activeElement.className || document.activeElement.tagName }));
+      await page.waitForFunction(y => Math.abs(scrollY - y) <= 1, from.y, { timeout: 5000 }).catch(() => undefined);
+      const back = await at();
+      check(
+        where,
+        `${width}px：答えが画面を動かしたあと、ブラウザーの「戻る」で、聞いた画面の聞いた所へ${cover ? '。かぶさっていた「AIに聞く」は閉じる' : '。「AIに聞く」は、となりに開いたまま'}`,
+        still === 1 && moved === '#flow/debt' && back.hash === from.hash && Math.abs(back.y - from.y) <= 1 && back.open === !cover && back.focus !== 'body',
+        { from, moved, still, back }
+      );
+      if (cover) {
+        await tap(top);
+        await settled(true);
+      }
+      check(where, `${width}px：「戻る」のあとも、質問と答えは残っている`, (await page.locator('.dock .msg.ai').count()) === n + 1, undefined);
+    }
+    check(where, `${width}px：コンソールにエラーや警告がない`, errors.length === 0, errors.slice(0, 5));
+    await context.close();
+  }
+
+  // 窓の幅を変えて、となり⇔かぶせる を行き来しても、打ったことば・カーソル・読んでいた答えの所が、そのまま
+  {
+    const { context, page, settled, answered, top, tap } = await askPage(browser, { width: 1280, height: 800, hash: 'about' });
+    await tap(top);
+    await settled(true);
+    for (const q of ['いちばん大きい支出は？', '税収はどこから来ている？', '国の借金の返済にいくら使っている？']) {
+      const n = await page.locator('.dock .msg.ai').count();
+      await page.fill('#q', q);
+      await page.keyboard.press('Enter');
+      await answered(n);
+    }
+    const TYPED = '防衛費は、去年とくらべて';
+    await page.fill('#q', TYPED);
+    await page.evaluate(() => {
+      document.getElementById('q').setSelectionRange(3, 5);
+      const m = document.querySelector('.dock .msgs');
+      m.scrollTop = Math.round(m.scrollHeight * 0.35);
+    });
+    await page.evaluate(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))));
+    /** 欄のいちばん上に見えている答え（番号と、欄の上からの位置） */
+    const state = () =>
+      page.evaluate(() => {
+        const m = document.querySelector('.dock .msgs');
+        const t = document.getElementById('q');
+        const b = m.getBoundingClientRect();
+        const seen = [...m.querySelectorAll('.msg')].findIndex(x => x.getBoundingClientRect().bottom > b.top + 1);
+        return { words: t.value, sel: [t.selectionStart, t.selectionEnd], focus: document.activeElement.id, seen, role: document.getElementById('dock').getAttribute('role'), end: m.scrollTop + m.clientHeight >= m.scrollHeight - 1 };
+      });
+    const s0 = await state();
+    for (const [w, role] of [
+      [under(STEP.dock), 'dialog'],
+      [STEP.dock, 'complementary'],
+      [under(STEP.sheet), 'dialog'],
+      [1280, 'complementary']
+    ]) {
+      await page.setViewportSize({ width: w, height: 800 });
+      await page.waitForFunction(r => document.getElementById('dock').getAttribute('role') === r, role);
+      const s = await state();
+      check(where, `窓の幅を ${w}px に変えても、打ったことば・カーソル・読んでいた答えが、そのまま`, s.words === TYPED && s.sel.join() === '3,5' && s.focus === 'q' && s.seen === s0.seen && !s.end && !s0.end, { s0, s });
+    }
+    await context.close();
+  }
+}
+
+/* ---------- 小さい窓・電話のキーボードが出ているとき・200%に拡大したとき ---------- */
+async function small(R) {
+  const { browser } = R;
+  const where = 'AIに聞く：小さい窓と拡大';
+  console.log(`\n== ${where} ==`);
+  for (const [name, width, height, scale] of [
+    ['小さい電話', 320, 568, 2],
+    ['電話でキーボードが出ている', 390, 430, 3],
+    ['1440×900 の窓を200%に拡大', 720, 450, 2],
+    ['1280×720 の窓を200%に拡大', 640, 360, 2]
+  ]) {
+    const at = `${name}（${width}×${height}）`;
+    const { context, page, errors, settled, answered, top } = await askPage(browser, { width, height, scale, hash: 'home', saved: { 'yukue.profile': SAVED.biz } });
+    await page.click(top);
+    await settled(true);
+    /** 欄と送信が、窓の中にあって、いちばん上にあるか。部品どうしが重ならないか。字が切れていないか */
+    const look = () =>
+      page.evaluate(() => {
+        const dock = document.getElementById('dock');
+        const box = el => el.getBoundingClientRect();
+        const inWin = el => {
+          const r = box(el);
+          const mid = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+          return r.width > 0 && r.top >= -0.5 && r.left >= -0.5 && r.bottom <= innerHeight + 0.5 && r.right <= innerWidth + 0.5 && !!mid && (el === mid || el.contains(mid));
+        };
+        const parts = [...dock.children].filter(e => e.getClientRects().length && !e.classList.contains('sr'));
+        const clash = parts.flatMap((a, i) => (i && box(a).top < box(parts[i - 1]).bottom - 0.5 ? [`${parts[i - 1].className}/${a.className}`] : []));
+        // 字のある要素のうち、入れ物の横の端・自分の枠からはみ出して、切れているもの（横に流れる質問の例は、流せば読める）
+        const cut = [];
+        const walk = document.createTreeWalker(dock, NodeFilter.SHOW_TEXT);
+        for (let t = walk.nextNode(); t; t = walk.nextNode()) {
+          const el = t.parentElement;
+          if (!t.data.trim() || !el.getClientRects().length || el.closest('.sr, .sugg, textarea')) continue;
+          const g = document.createRange();
+          g.selectNodeContents(t);
+          for (const r of g.getClientRects()) if (r.left < box(dock).left - 0.5 || r.right > box(dock).right + 0.5) cut.push(t.data.slice(0, 20));
+          if (getComputedStyle(el).overflowX !== 'visible' && el.scrollWidth > el.clientWidth + 1) cut.push(t.data.slice(0, 20));
+        }
+        const m = dock.querySelector('.msgs');
+        const last = [...m.querySelectorAll('.msg.ai')].pop();
+        return {
+          field: inWin(document.getElementById('q')), send: inWin(dock.querySelector('.send')), close: inWin(dock.querySelector('.icon-btn')),
+          clash, cut: [...new Set(cut)], room: Math.round(m.clientHeight), foot: Math.round(box(parts[parts.length - 1]).bottom), win: innerHeight,
+          font: Math.min(...[...dock.querySelectorAll('p,span,button,a,textarea')].filter(e => e.getClientRects().length).map(e => parseFloat(getComputedStyle(e).fontSize))), last: Math.round(box(last).height),
+          over: document.documentElement.scrollWidth - innerWidth
+        };
+      });
+    const fine = s => s.field && s.send && s.close && !s.clash.length && !s.cut.length && s.over <= 0 && s.foot <= s.win + 0.5 && s.font >= 15;
+    const s0 = await look();
+    check(where, `${at}：開くと、欄と「送信」が見えていて押せる。重ならず、字が切れない`, fine(s0), s0);
+    for (const [q, what] of [
+      ['税収はどこから来ている？', '図と出典のある答え'],
+      ['私に合う制度は？', '長い答え']
+    ]) {
+      const n = await page.locator('.dock .msg.ai').count();
+      await page.fill('#q', q);
+      await page.click('.dock .send');
+      await answered(n);
+      const more = page.locator('.dock .msg.ai').last().locator('.ch-more');
+      if (await more.count()) await more.click();
+      const s = await look();
+      check(where, `${at}：${what}のあとも、欄と「送信」が見えている。重ならず、字が切れない`, fine(s), s);
+      // いちばん新しい答えは、上から下まで、送って読める（1行が、まるごと欄に入る）
+      const read = await page.evaluate(() => {
+        const m = document.querySelector('.dock .msgs');
+        const last = [...m.querySelectorAll('.msg.ai')].pop();
+        const b = m.getBoundingClientRect();
+        const lost = [];
+        const g = document.createRange();
+        for (const el of last.querySelectorAll('.bub, .act, .fig-t, .hb, .ch-chip-n, .ch-by-l')) {
+          g.selectNodeContents(el);
+          for (const at of ['first', 'last']) {
+            const rects = () => [...g.getClientRects()].filter(r => r.width > 1);
+            const r0 = at === 'first' ? rects()[0] : rects().pop();
+            m.scrollTop += r0.top - b.top - (m.clientHeight - r0.height) / 2;
+            const r = at === 'first' ? rects()[0] : rects().pop();
+            if (r.top < b.top - 0.5 || r.bottom > b.bottom + 0.5) lost.push(`${el.className}：${at}`);
+          }
+        }
+        return { lost, room: m.clientHeight };
+      });
+      check(where, `${at}：${what}は、上から下まで送って読める（読む所は 80px 以上）`, !read.lost.length && read.room >= 80, read);
+    }
+    // 長く打っても、欄と送信が残る
+    await page.fill('#q', '小さなパン屋を始めて2年になります。'.repeat(8));
+    const s2 = await look();
+    check(where, `${at}：長く打っても、欄と「送信」が見えている。重ならない`, fine(s2) && s2.room >= 48, s2);
+    if (SHOTS) await page.screenshot({ path: path.join(SHOTS, `panel-small-${width}x${height}.png`) });
+    check(where, `${at}：コンソールにエラーや警告がない`, errors.length === 0, errors.slice(0, 5));
+    await context.close();
+  }
+}
+
+/* ---------- 打ったことばは、消えない：閉じて開いても、画面が変わっても、データがあとから届いても ---------- */
+async function typed(R) {
+  const { browser } = R;
+  const where = 'AIに聞く：打ったことば';
+  console.log(`\n== ${where} ==`);
+  const WORDS = '来年の予算は、いつ決まりますか';
+  for (const [width, height] of [
+    [1440, 900],
+    [390, 844]
+  ]) {
+    const context = await browser.newContext({ viewport: { width, height }, locale: 'ja-JP', reducedMotion: 'reduce' });
+    // 起動のあとに届くファイル（案件・補助金・まとめ・収集の記録）を、合図するまで止めておく
+    let release;
+    const held = new Promise(r => (release = r));
+    const waiting = [];
+    await context.route('**/*', async route => {
+      const url = route.request().url();
+      if (!url.startsWith(BASE)) return route.abort();
+      if (/\/data\/(?:matters|briefing|programs\/jgrants|runs\/)/.test(url)) {
+        waiting.push(url);
+        await held;
+      }
+      return route.continue();
+    });
+    const page = await context.newPage();
+    await page.goto(BASE + '#home');
+    await page.waitForSelector('section.view[data-view="home"]');
+    const top = width < STEP.words ? '.tabbar button' : '.hdr .btn-ai';
+    const state = sel => page.evaluate(s => ({ v: document.querySelector(s).value, on: document.activeElement === document.querySelector(s), sel: document.querySelector(s).selectionStart }), sel);
+    // ホームの欄と「AIに聞く」の欄に打つ → 止めておいたファイルが届く
+    await page.locator('#homeAsk').click();
+    await page.keyboard.type(WORDS);
+    await page.click(top);
+    await page.waitForSelector('#shell.dock-open');
+    await page.waitForFunction(() => document.activeElement.id === 'q');
+    await page.keyboard.type(WORDS);
+    await page.evaluate(() => document.getElementById('q').setSelectionRange(4, 4));
+    check(where, `${width}px（確かめの前提）：あとから届くファイルを、止めてある`, waiting.length >= 2, waiting);
+    release();
+    await page.waitForLoadState('networkidle');
+    const late = await state('#q');
+    check(where, `${width}px：打っているあいだにデータが届いても、ことばも、フォーカスも、カーソルも、そのまま`, late.v === WORDS && late.on && late.sel === 4, late);
+    check(where, `${width}px：ホームの欄に打ったことばも、そのまま`, (await state('#homeAsk')).v === WORDS, await state('#homeAsk'));
+    // 閉じて、開く
+    await page.keyboard.press('Escape');
+    await page.waitForSelector('#shell:not(.dock-open)');
+    check(where, `${width}px：閉じても、ホームの欄のことばは、そのまま`, (await state('#homeAsk')).v === WORDS, undefined);
+    await page.click(top);
+    await page.waitForSelector('#shell.dock-open');
+    check(where, `${width}px：閉じて、もう一度開いても、打ったことばがある`, (await page.inputValue('#q')) === WORDS, await page.inputValue('#q'));
+    // ほかの画面へ行く（かぶさる幅では、閉じてから）
+    if (width < STEP.dock) await page.click('.dock .icon-btn');
+    for (const view of ['updates', 'about']) {
+      await page.locator(`a[href="#${view}"]`).evaluateAll(as => as.find(a => a.getClientRects().length || true).click());
+      await page.waitForSelector(`section.view[data-view="${view}"]`);
+    }
+    if (width < STEP.dock) await page.click(top);
+    await page.waitForSelector('#shell.dock-open');
+    check(where, `${width}px：画面が変わっても、打ったことばがある`, (await page.inputValue('#q')) === WORDS, await page.inputValue('#q'));
+    // 質問の例を押しても、答えのあと、打ったことばは残る
+    const n = await page.locator('.dock .msg.ai').count();
+    await page.locator('.dock .sugg button').first().click();
+    await page.waitForFunction(k => document.querySelectorAll('.dock .msg.ai').length > k && !!document.querySelector('.dock .msgs[aria-busy="false"]'), n);
+    check(where, `${width}px：質問の例を押して答えが出ても、打ったことばは残る`, (await page.inputValue('#q')) === WORDS, await page.inputValue('#q'));
+    await context.close();
+  }
+}
+
+module.exports = { walk, walkNames, made, calls, cutoffs, late, panel, examples, inPlace, small, typed };
