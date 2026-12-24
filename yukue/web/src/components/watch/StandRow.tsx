@@ -61,7 +61,7 @@ function Hits({ cv, page, more }: { cv: CondView; page: number; more: () => void
             requestAnimationFrame(() => focusAdded(box.current?.children[page], Math.min(rest, PAGE), byKey));
           }}
         >
-          {rest > PAGE ? `つぎの${PAGE}件も見る（のこり${rest}件）` : `ほかの${rest}件も見る`}
+          {rest > PAGE ? `次の${PAGE}件も見る（のこり${rest}件）` : `ほかの${rest}件も見る`}
         </button>
       )}
     </>
@@ -154,7 +154,7 @@ export function StandRow({ cv, grants, undo, focusLater }: { cv: CondView; grant
               <span className="sr">：待ち受け「{cond.q}」</span>
             </button>
           )}
-          <DropButton undo={undo} kind="cond" id={cond.id} what={`待ち受け「${cond.q}」をやめる`} />
+          <DropButton undo={undo} kind="cond" id={cond.id} what={`「${cond.q}」`} />
         </>
       }
       more={

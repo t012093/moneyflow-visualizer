@@ -67,7 +67,7 @@ export function Draft({ draft, grants, onChange, onSave, onCancel }: Props) {
     <div className="w-draft" ref={box}>
       {/* 地域のほかに何も残っていなければ、名前も数も出さず、条件が要ることを言う（保存はできない） */}
       <P className="k-h3">{savable ? `「${draft.q}」を、この条件で待ち受けます` : '待ち受ける条件がありません'}</P>
-      {savable && <P className="k-hint">いらない条件は、押すとはずせます</P>}
+      {savable && <P className="k-hint">いらない条件は、押すと外せます</P>}
       <div className="chips">{COND_FIELDS.flatMap(k => draft[k].map((v, i) => chip(k, v, i)))}</div>
       {rel && <P className="k-hint">{rel}</P>}
       {savable && swapOf(watch.conds, draft) && <P className="k-hint">同じ名前の待ち受けを、この条件に入れかえます。</P>}

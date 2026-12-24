@@ -7,7 +7,7 @@ import type { AppStore } from '../../state/store.ts';
 import { UndoLine, type Undo } from '../Undo.tsx';
 import type { GrantsUnsure } from './types.ts';
 
-/** 前回見たときから新しく出たものの印（朱の1字。読み上げでは「新しい」） */
+/** 前回から新しく出たものの印（朱の1字。読み上げでは「新しい」） */
 export function NewMark() {
   return (
     <span className="w-new">
@@ -16,11 +16,15 @@ export function NewMark() {
   );
 }
 
-/** 行の「外す」。what は、読み上げで添える、何をやめるのか（「：「…」のウォッチをやめる」） */
+/**
+ * 行の「外す」。what は、読み上げで添える、何をやめるのか（「：「…」のウォッチをやめる」）。
+ * 待ち受けの行は、ことばを1つだけ外すボタンも並ぶので、全部をやめるこのボタンは「待ち受けを外す」
+ */
 export function DropButton({ undo, kind, id, what }: { undo: Undo; kind: 'matter' | 'cond' | 'deadline'; id: string; what: string }) {
   return (
     <button className="lnk" type="button" data-drop={`${kind}:${id}`} onClick={() => undo.take(kind, id)}>
-      外す<span className="sr">：{what}</span>
+      {kind === 'cond' ? '待ち受けを外す' : '外す'}
+      <span className="sr">：{what}</span>
     </button>
   );
 }

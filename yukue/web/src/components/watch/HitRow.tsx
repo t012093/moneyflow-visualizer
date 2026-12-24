@@ -48,7 +48,7 @@ export function HitRow({ h, fresh, of }: { h: Hit; fresh: boolean; of: string })
       {(c.end || isHttps(c.url)) && (
         <div className="w-ways">
           {c.end && <DeadlineButton dkey={c.key} name={nameId} />}
-          {isHttps(c.url) && <OfficialLink link={{ name: c.urlName || '公式のページ', url: c.url }} name={nameId} />}
+          {isHttps(c.url) && <OfficialLink link={{ name: c.urlName || '公式ページ', url: c.url }} name={nameId} />}
         </div>
       )}
     </li>

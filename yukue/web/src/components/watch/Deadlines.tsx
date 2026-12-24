@@ -1,6 +1,6 @@
 /**
  * 締切：近い順の行。左の数は、動く日（締切より前に済ませる手順の期限があれば、その期限）まで。下の線は残りの日数（30日で右はしまで）。
- * ボタンは、確かめた制度なら申請の準備（ProgramAct。どの画面でも同じ）、ほかは公式のページ。規則は lib/watch.ts の deadlineTiles、ことばは lib/watchRow.ts
+ * ボタンは、確かめた制度なら申請の準備（ProgramAct。どの画面でも同じ）、ほかは公式ページ。規則は lib/watch.ts の deadlineTiles、ことばは lib/watchRow.ts
  */
 import { useMemo } from 'react';
 import { AI_MARK_TEXT } from '../../lib/aiMark.ts';
@@ -20,7 +20,7 @@ import { AiTag } from '../UpdateBits.tsx';
 import { DropButton, goneOf, GoneRow, openCandidate } from './bits.tsx';
 import type { WatchPart } from './types.ts';
 
-/** 公式のページへのボタン。of は、読み上げで添える行の名前（AIが書いた題なら、［AI要約］「題」） */
+/** 公式ページへのボタン。of は、読み上げで添える行の名前（AIが書いた題なら、［AI要約］「題」） */
 function OfficialButton({ url, name, of }: { url: string; name: string; of: string }) {
   return (
     <a className="btn btn-ghost" href={url} target="_blank" rel="noopener">
@@ -43,10 +43,10 @@ function DeadlineRow({ d, undo }: { d: DeadlineTile; undo: Undo }) {
   const t = tileText(d, c?.src === 'update' ? model.upById.get(c.id)?.ministry : undefined);
   const due = tileDue(d, today);
   // 人が整えた制度があれば、その行（手順の期限の説明がある）を開く。
-  // 受付の終わったJグランツの補助金は「制度をさがす」の一覧に出ないので、画面の中へは開かない（公式のページだけ）
+  // 受付の終わったJグランツの補助金は「制度をさがす」の一覧に出ないので、画面の中へは開かない（公式ページだけ）
   const open = p ? () => store.showProgram(p.id) : c && !(c.src === 'jgrant' && d.left < 0) ? () => openCandidate(store, c) : null;
-  const official = c && isHttps(c.url) ? { url: c.url, name: c.urlName || '公式のページ' } : null;
-  // 制度のボタンが公式のページでなければ、公式のページへは、名前の下の小さなリンクで
+  const official = c && isHttps(c.url) ? { url: c.url, name: c.urlName || '公式ページ' } : null;
+  // 制度のボタンが公式ページでなければ、公式ページへは、名前の下の小さなリンクで
   const small = p && official && progAct(p, st.apps[p.id], today, { chosen: true }).do !== 'site' ? official : null;
   const nameId = `wdt-${d.key}`;
   const marked = `${d.ai ? AI_MARK_TEXT : ''}「${t.name}」`;
@@ -89,7 +89,7 @@ function DeadlineRow({ d, undo }: { d: DeadlineTile; undo: Undo }) {
           )}
           {small && (
             <a className="srcl" href={small.url} target="_blank" rel="noopener" aria-describedby={nameId}>
-              公式のページ
+              公式ページ
               <Ext />
               <NewTab />
             </a>

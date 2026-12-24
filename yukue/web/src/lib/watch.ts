@@ -1191,7 +1191,7 @@ export function buildWatchIndex(src: {
       firstSeen: null,
       end: p.deadline ?? null,
       url: isHttps(p.link.url) ? p.link.url : null,
-      urlName: p.link.name || '公式のページ',
+      urlName: p.link.name || '公式ページ',
       amount: p.amt || null,
       news: null,
       prog: p,

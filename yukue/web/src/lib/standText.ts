@@ -18,13 +18,13 @@ export function draftCapText(hits: number, withoutArea: number, grants: 'waiting
   if (!grants) {
     if (hits) return `いまのデータで、この条件に合うものは${hits}件です。${aud}`;
     return withoutArea
-      ? `いまのデータには、この条件に合うものはありません（地域の条件をはずすと、${withoutArea}件あります）。出てきたら知らせます。`
-      : 'いまのデータには、この条件に合うものはありません。出てきたら知らせます。';
+      ? `いまのデータには、この条件に合うものはありません（地域の条件を外すと、${withoutArea}件あります）。出てきたら、ウォッチとホームに出します。`
+      : 'いまのデータには、この条件に合うものはありません。出てきたら、ウォッチとホームに出します。';
   }
   const late = grants === 'waiting' ? '受付中の補助金は、読み込んでいるところなので、まだ数えていません。' : '受付中の補助金は、読み込めなかったので、数えていません。';
   if (hits) return `読み込めたデータで、この条件に合うものは${hits}件です。${aud}${late}`;
   return withoutArea
-    ? `読み込めたデータには、この条件に合うものはありません（地域の条件をはずすと、${withoutArea}件あります）。${late}`
+    ? `読み込めたデータには、この条件に合うものはありません（地域の条件を外すと、${withoutArea}件あります）。${late}`
     : `読み込めたデータには、この条件に合うものはありません。${late}`;
 }
 
@@ -42,19 +42,19 @@ export function orWithPrev(c: Condition, i: number): boolean {
 }
 
 /**
- * 下書きの札の、読み上げる名前（押すと、その条件をはずす）。value は札に見せる値。
+ * 下書きの札の、読み上げる名前（押すと、その条件を外す）。value は札に見せる値。
  * ことばは、ほかのことばとのつながりも言う：同じ組のことば（「か」：どれか1つ）と、別の組のことば（どれも題にあるものだけ）。
  * 見た目の「か」と「ことば」の札の分け方を、読み上げでも分かるように
  */
 export function chipName(c: Pick<Condition, 'words' | 'group'>, k: CondField, i: number, value: string): string {
-  if (k !== 'words') return `${COND_LABELS[k]}「${value}」をはずす`;
+  if (k !== 'words') return `${COND_LABELS[k]}「${value}」を外す`;
   const sets = wordSets(c);
   const at = sets.findIndex(g => g.includes(c.words[i] ?? ''));
   const own = sets[at] ?? [value];
   const quote = (g: readonly string[]): string => g.map(w => `「${w}」`).join('か');
   const head = own.length > 1 ? `ことば${quote(own)}のうち、「${value}」` : `ことば「${value}」`;
   const others = sets.filter((_, j) => j !== at);
-  return `${head}${others.length ? `（題に${others.map(quote).join('と')}もあるものだけ）` : ''}をはずす`;
+  return `${head}${others.length ? `（題に${others.map(quote).join('と')}もあるものだけ）` : ''}を外す`;
 }
 
 /** ことばの組が2つ以上あるときの一言（チャットの「どれも題にあるものだけ」と同じ）。組の中を「か」でつないでいれば、それも言う */
@@ -64,11 +64,11 @@ export function wordRelNote(c: Pick<Condition, 'words' | 'group'>): string | nul
   return `ことばは、どれも題にあるものだけ${sets.some(g => g.length > 1) ? '（「か」でつないだものは、どれか1つ）' : ''}`;
 }
 
-/** 合わないわけになっていることばの組をはずすボタンの名前（何をはずすか） */
-export const wordMissDropName = (words: readonly string[]): string => `ことば${words.map(w => `「${w}」`).join('と')}をはずす`;
+/** 合わないわけになっていることばの組を外すボタンの名前（何を外すか） */
+export const wordMissDropName = (words: readonly string[]): string => `ことば${words.map(w => `「${w}」`).join('と')}を外す`;
 
-/** ことばをどれもはずすボタンの名前 */
-export const wordMissDropAllName = (words: readonly string[]): string => `ことば${words.map(w => `「${w}」`).join('と')}を、どれもはずす`;
+/** ことばをどれも外すボタンの名前 */
+export const wordMissDropAllName = (words: readonly string[]): string => `ことば${words.map(w => `「${w}」`).join('と')}を、どれも外す`;
 
 /**
  * 待ち受けの条件を、行の1行に：[種類の名前, 値] の並び（「種類 補助金・助成金」「ことば GX」「対象 事業者（マイページから）」）。
