@@ -5,7 +5,7 @@
  * 同じ公募の制度（lib/callProgram.ts：同じJグランツの補助金のページか、同じ公式・申請のページで、しかも同じ回。制度の締切が動きの締切と同じ日）に
  * 手順の期限があれば、動きの状態の印は公式の状態（「公募中」）のまま、期限までは期限の札、期限を過ぎたら「依頼済みの人だけ」の印と
  * 「…で締め切られました。すでに依頼した人だけが申請できます。」（制度をさがすと同じことば）を、動きのカード・お金の流れの関連する動き・
- * かんたん応答で言う。カードから1回押すと、その制度（#find/<ID>）。同じ動きをウォッチすると、ウォッチの案件のカードも同じ印と期限の1行
+ * かんたん応答で言う。カードから1回押すと、その制度（#find/<ID>）。同じ動きをウォッチすると、ウォッチの案件の行も同じ印と期限の1行
  * （そこから1回押すと、その制度）で、かんたん応答の「その後どうなった？」「いま何をウォッチしている？」も同じ期限のことを言う。
  * さがすの行は scripts/browser-check-search.cjs で見る
  */
@@ -78,8 +78,8 @@ function cutoffOn(R, { day, size, scheme }) {
   const dlOn = (ymd, day) => forms.dayText(ymd, day);
   const flat = t => t.replace(/\s+/g, '');
   const nextText = c => (c.left === 0 ? `${c.what}は、きょう${md(c.date)}まで` : `${c.what}は${md(c.date)}まで（あと${c.left}日）`);
-  /** 手順の期限の札：「…の発行依頼 あと1日・12月31日（木）まで」 */
-  const nextChip = c => `${c.what} ${forms.leftText(c.left)}・${md(c.date)}まで`;
+  /** 手順の期限の1文：「…の発行依頼は、12月31日（木）まで。あと1日です。」 */
+  const nextChip = c => `${c.what}は、${md(c.date)}まで。${c.left === 0 ? 'きょうが最後の日です。' : `あと${c.left}日です。`}`;
   // その日の期限（制度をさがすの cutoffOf と同じ：期限の日までは「まだ」、次の日から「過ぎた」）
   const cuts = [...p.cutoffs].sort((a, b) => (a.date < b.date ? -1 : 1));
   const nx = cuts.find(c => c.date >= day);
@@ -139,7 +139,7 @@ async function openCutoff(R, run) {
     const want = p0 ? [md(passed.date), ...(p0.text.split(md(passed.date)).join('').match(/（[^（）]{1,10}）/g) || [])] : [];
     return { ok: ps.length === 1 && want.every(w => p0.kept.includes(w)) && p0.broken.length === 0, want, ps };
   };
-  // 同じ動きを、カードの「ウォッチする」でウォッチの案件にする：ウォッチの案件のカードも、動きのカードと同じ印と、題の下の期限の1行
+  // 同じ動きを、カードの「ウォッチする」でウォッチの案件にする：ウォッチの案件の行も、動きの行と同じことばと、題の下の期限の1行
   const watchIt = async () => {
     await page.goto(BASE + '#updates/' + encodeURIComponent(u.id));
     await page.waitForSelector(`${card} .up-acts`);
@@ -149,8 +149,8 @@ async function openCutoff(R, run) {
     }
     await page.locator(`${card} .up-acts button:has-text("ウォッチする")`).first().click();
     await page.evaluate(() => (window.location.hash = 'watch'));
-    const wcard = `article[id="wm-${u.id}"]`;
-    await page.waitForSelector(`${wcard} .wm-call`, { timeout: 8000 }).catch(() => undefined);
+    const wcard = `li[id="wm-${u.id}"]`;
+    await page.waitForSelector(`${wcard} .k-when`, { timeout: 8000 }).catch(() => undefined);
     return wcard;
   };
   const done = async () => {

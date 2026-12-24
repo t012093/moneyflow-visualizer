@@ -16,12 +16,12 @@
  *   ・審議が止まった法案の動き：#updates/<id> で（320px・1440px、ライト・ダーク）、開いた中の段階の線と行の段階の点も、ウォッチの案件の段階の線と
  *     同じ止まった形（.stp と同じ読み上げ）。動いている法案の動きの線と点は、これまでどおり
  *   ・議員が提出した法案（衆法・参法）：段階の線に「閣議決定」が無く、はじめの段階は「国会審議」
- *   ・進んだ日の読み上げの全文（進んだ日のいちばん多い案件）：「「国会に提出」の段階に進んだ日（6月3日（水））の内容を見る」
- *   ・進めている段階のある案件（令和9年度予算など）：ウォッチの段階の線・ウォッチに足す候補の札・さがすの行・政策の動きの行と開いた中の段階の線・
+ *   ・進んだ日の読み上げの全文（進んだ日のいちばん多い案件）：見えている日付のうしろに「、「国会に提出」の段階に進んだ日（6月3日（水））の内容を見る」
+ *   ・進めている段階のある案件（令和9年度予算など）：ウォッチの段階の線・ウォッチに足す候補の行・さがすの行・政策の動きの行と開いた中の段階の線・
  *     かんたん応答の答えで、同じことばと形（政策の動きの行も、着いた段階の先は進めているところの点）
  *   ・段階の無い発表（#watch/mof:68fcbcfd2d73）：段階の線も「次の節目」も出さず、発表であることと、その日の1行。政策の動きの行にも段階の印を出さない
  *   ・行の大きさの段階の印：段階の数だけの点（いまの段階は、段階の線と同じ形の点）と、いまの段階のことば。ことばの札は、公募の状態の札と同じ形
- *   ・「その後は？」は、どのカードでも右上の同じ所（1440px。320〜390px は、ウォッチの段階の線のところで）
+ *   ・「その後は？」は、どの案件でも、開いた中身のはじめの同じ所（1440px。320〜390px は、ウォッチの段階の線のところで）
  *   ・AIの札：分類の札（.tag）と形がちがう（点線のふちの丸い札と星の印）
  */
 const cases = require('../../lib/cases.cjs');
@@ -177,7 +177,7 @@ async function openStages(R, [width, scheme]) {
     follow(page);
     await closeDock();
     if (watch && view === 'watch') {
-      await page.waitForSelector(`article[id="wm-${watch[0].id}"] ol.life`, { timeout: 15000 }).catch(() => undefined);
+      await page.waitForSelector(`li[id="wm-${watch[0].id}"] ol.life`, { timeout: 15000 }).catch(() => undefined);
       await fontsSettled(page);
     }
     return async () => {
@@ -244,13 +244,13 @@ async function openStopped(R, where, [width, scheme]) {
     }
   };
   const wide = () => page.evaluate(() => ({ doc: document.documentElement.scrollWidth, win: document.documentElement.clientWidth }));
-  /** #watch/<id> の、まだウォッチしていない案件のカード（開いた形） */
+  /** #watch/<id> の、まだウォッチしていない案件の行（開いた形） */
   const openPreview = async id => {
     await page.goto(BASE + '#watch/' + encodeURIComponent(id));
-    await page.waitForSelector(`article[id="wa-${id}"] ol.life`, { timeout: 15000 });
+    await page.waitForSelector(`li[id="wa-${id}"] ol.life`, { timeout: 15000 });
     await closeDock();
     await fontsSettled(page);
-    return `article[id="wa-${id}"]`;
+    return `li[id="wa-${id}"]`;
   };
   const done = async () => {
     check(where, 'コンソールにエラーや警告がない', errors.length === 0, errors.slice(0, 5));

@@ -208,7 +208,7 @@ npm run typecheck
 | --- | --- | --- |
 | `budget/fy2026.json` | 人 | 令和8年度一般会計の歳入・歳出と内訳、10年の推移、項目ごとの正確な金額（億円）と前年度の当初予算（前年度からの増減に使う）。数字ごとの出典は [`docs/budget-sources.md`](docs/budget-sources.md) |
 | `updates/curated.json` | 人 | 人が確かめて書いた動き。収集分より優先して表示する。直したら `reclassify` で一覧（`updates/latest.json`）へ映す |
-| `programs/curated.json` | 人 | 個人・事業者・団体向けの主な制度（金額、公式の条件、設定と見くらべる条件、そろえるもの、一覧の行に出す短い言い方）。出典は [`docs/programs-sources.md`](docs/programs-sources.md) |
+| `programs/curated.json` | 人 | 個人・事業者・団体向けの主な制度（金額、公式の条件、設定と見くらべる条件、そろえるもの、一覧の行に出す短い言い方、ホームの「使える制度をさがす」に出すときの組と順 `home`）。出典は [`docs/programs-sources.md`](docs/programs-sources.md) |
 | `matters/curated.json` | 人 | ウォッチで追う案件（補正予算、来年度予算など）の定義。段階の決め方は [`docs/derive.md`](docs/derive.md) |
 | `calendar.json` | 人 | これからの予定 |
 | `matters.json` | 収集システム | 案件ごとの、いまの段階・出来事・まだ決まっていないこと（動きから組み立てる） |

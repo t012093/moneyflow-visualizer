@@ -72,8 +72,6 @@
 .k-cnt.is-xl .n{font-size:60px}
 .k-note{margin-top:12px;color:var(--quiet);font-size:16px;line-height:1.7}
 .k-b{min-width:0}
-/* 左の見出しの無い、幅いっぱいの節 */
-.k-g.is-full{display:block}
 /* 行の多い節（日ごとの節など）で、読んでいるあいだ、見出しを左に残す */
 @container main (min-width:1024px){.k-sec.is-stick .k-side{position:sticky;top:calc(var(--header-h) + env(safe-area-inset-top,0px) + 24px);align-self:start}}
 
@@ -189,7 +187,6 @@
 .tbl thead th{border-bottom-color:var(--rule);color:var(--quiet);font-size:16px;font-weight:500}
 .tbl tbody th{font-weight:500}
 .tbl td{font-variant-numeric:tabular-nums}
-.tbl tr.grp td,.tbl tr.grp th{padding-top:22px;font-weight:700}
 
 /* ---------- 段階の線（法案・予算が、どこまで進んだか） ----------
    丸から次の丸まで線を引く。着いた所は太い青、いまは二重の丸、まだの所は白い丸。
@@ -263,11 +260,6 @@
 .k-nums li{font-size:17px;font-weight:500;line-height:1.4}
 .k-nums .nb{display:block;font-size:17px;font-weight:700}
 .k-nums .n{margin-right:4px;font-size:56px;font-weight:200;line-height:1.05}
-/* 名前だけの一覧（対象外など） */
-.k-names{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:36px;margin-top:18px}
-.k-names li{padding:12px 0;border-bottom:1px solid var(--rule-2);font-size:17px;line-height:1.55}
-.k-names b{display:block}
-.k-names span{color:var(--quiet);font-size:16px}
 /* 並んだボタン・文のあとのひとこと */
 .k-acts{display:flex;flex-wrap:wrap;align-items:center;gap:12px 22px;margin-top:18px}
 .k-msg{margin-top:14px;font-size:17px;font-weight:700}
@@ -466,7 +458,6 @@
   .k-nums li{font-size:16px}
   .k-acts .btn{width:100%;max-width:420px}
   .k-filter{padding-bottom:20px}
-  .k-names{display:block}
   .tbl{font-size:16px}
 }
 

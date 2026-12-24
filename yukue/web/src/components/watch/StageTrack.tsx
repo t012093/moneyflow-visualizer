@@ -23,7 +23,8 @@ function nextMark(next: MatterNext, step: string): string {
 }
 
 /**
- * 段階の線の、段階に進んだ日のボタンの読み上げ（「「国会に提出」の段階に進んだ日（6月3日（水））の内容を見る」）。
+ * 段階の線の、段階に進んだ日のボタンの、見えている日付（6.03）のうしろの読み上げ（「、「国会に提出」の段階に進んだ日（6月3日（水））の内容を見る」）。
+ * 見えている字も名前に残す（声で操作する人は、見えている字で呼ぶ）。
  * 段階の名前は、かぎかっこに入れて「…の段階」と言う（名前が「国会に提出」のような句でも、「概算要求」のような名詞でも、同じ形で読める）
  */
 const reachLabel = (step: string, day: string): string => `「${step}」の段階に進んだ日（${day}）の内容を見る`;
@@ -59,12 +60,12 @@ export function StageTrack(props: { m: Matter; seen: string; today: string; onEv
         className={latest ? 'tk-d tk-b tk-new' : 'tk-d tk-b'}
         type="button"
         title={`${aiWritten(e.updateId ? model.upById.get(e.updateId) : null) ? AI_MARK_TEXT : ''}${e.text}`}
-        aria-label={latest ? `いちばん新しい動き（${eventDateLabel(e.date, today)}）の内容を見る` : reachLabel(name, eventDateLabel(e.date, today))}
         onClick={() => props.onEvent(idx)}
       >
         {latest && <span className="tk-lt">最新 </span>}
         <time dateTime={e.date}>{trackDate(e.date, today)}</time>
         {isFreshEvent(e, model.watchIndex, seen) && <NewMark />}
+        <span className="sr">、{latest ? `いちばん新しい動き（${eventDateLabel(e.date, today)}）の内容を見る` : reachLabel(name, eventDateLabel(e.date, today))}</span>
       </button>
     );
   };
