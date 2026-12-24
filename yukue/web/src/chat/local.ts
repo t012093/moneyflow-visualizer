@@ -13,9 +13,10 @@ import { AI_MARK_TEXT } from '../lib/aiMark.ts';
 import { callProgram } from '../lib/callProgram.ts';
 import { dayText, daysBetween, fyLabel, jstDayOf, parseYmd } from '../lib/dates.ts';
 import { cutNextText, cutoffOf, fitList, groupPrograms, isOpenNow, isOver, namesDate, programsFor, statusLine, statusWord, type ProgramGroups } from '../lib/find.ts';
-import { changeOf, changeSentence, type Change } from '../lib/flowDetail.ts';
-import { amountText, choOf, fmtCho, sharePct, totalOf } from '../lib/format.ts';
+import { changeOf, changeSentence, changeText, type Change } from '../lib/flowDetail.ts';
+import { amountText, choOf, fmtCho, pieces, sharePct, totalOf } from '../lib/format.ts';
 import { filterJGrants } from '../lib/jgrants.ts';
+import { changeWords } from '../lib/money/words.ts';
 import { matchPrograms, type ProgramMatch } from '../lib/match.ts';
 import { profileSummary, type KindId } from '../lib/profile.ts';
 import { datasetsCorpus, modelCorpora, payeesCorpus, projectsCorpus } from '../lib/search/corpora.ts';
@@ -82,6 +83,39 @@ export function budgetNamesIn(q: string, budget: BudgetFile): BudgetName[] {
 
 /** 「いちばん大きい」「多い順」などのことば */
 const BIGGEST_RE = /一番|いちばん|最大|大きい|多い|順/;
+
+/** 予算と税のことだけを言う語（くらべる質問に出てきても、ほかの話題ではない） */
+const MONEY_WORD_RE = /^(?:国の?|一般会計|特別会計)?(?:予算|税金|税収|税|国税|収入|歳入|歳出|支出|国費|分野|項目|内訳|金額|総額|割合|順番|会計|使途|用途|公費|財政|出費|負担|増減|増加|減少|上昇|増額|減額)+(?:額|費|順|先)?$/;
+
+/** 予算と税のことではない語が、くらべるものとして出てくるか（「一番多い病気は」の「病気」。前のかな（「多い」）は見ず、後ろが助詞か語の切れ目のまとまりだけ） */
+function otherThanMoney(rest: string): boolean {
+  if (/値[上下]が/.test(rest)) return true;
+  for (const m of rest.matchAll(RUN_RE)) {
+    const end = m.index + m[0].length;
+    const after = /^[ぁ-ゟ]*/.exec(rest.slice(end, end + KANA_LOOK + 1))![0];
+    if ((after ? PARTICLE_AFTER.test(after) : bound(rest[end])) && topicRun(m[0]) && !MONEY_WORD_RE.test(m[0])) return true;
+  }
+  return false;
+}
+
+/** 項目をくらべるものさし：いちばん小さい・いちばん増えた・いちばん減った・増減の両方。hard は、決まりでは答えられないもの（「増えた額がいちばん小さい」） */
+type Rank = 'small' | 'up' | 'down' | 'both' | 'hard';
+
+/**
+ * 「いちばん大きい」ではないほうの、くらべる聞き方（「一番小さい支出は？」「いちばん減った予算は？」「増えたのは？」）。
+ * どれのことでもなければ null（「大きい」「多い」だけなら、これまでどおり大きい順で答える）
+ */
+function rankOf(rest: string): Rank | null {
+  const r = rest.replace(/[増減]税/g, '税');
+  const small = /小さ(?!く)|少な(?!く)|最小|最少/.test(r);
+  const up = /増|ふえ|伸び|上が|(?:大き|多)くな/.test(r);
+  const down = /減|へっ|へら|下が|削|(?:小さ|少な)くな/.test(r);
+  if (!up && !down) return small ? 'small' : null;
+  // 「税収はいくら増えた？」は、どれが増えたかを聞いていない
+  if (!BIGGEST_RE.test(r) && !small && !/もっとも|最も|(?:増え|ふえ|伸び|減っ|へっ|上がっ|下がっ|増加し|減少し)た(?:の[はが]|支出|予算|使いみち|分野|項目|税|財源|収入)/.test(r)) return null;
+  if (small || /なぜ|どうして|理由|いつ/.test(r)) return 'hard';
+  return up && down ? 'both' : up ? 'up' : 'down';
+}
 
 /**
  * これまでに借りた合計（残高）を聞くことば。「国の借金はいくら？」も、残高を聞いている（「国債はいくら？」は、財源の国債のこと）。
@@ -254,6 +288,7 @@ export function localAnswer(question: string, ctx: ChatContext, hits: SiteHits =
     if (!rateLaw || src.id !== srcName?.id || !/何[%％パ]|税率/.test(rest)) return a;
     return { ...a, text: `${a.text}\n関連する動きは${aiMark(aiTitle(rateLaw))}「${rateLaw.title}」${stageNote(rateLaw, ctx)}です。${aiMark(aiWritten(rateLaw))}${rateLaw.qa!.when}`, actions: [openUpdate(rateLaw)] };
   }
+  const rank = rankOf(rest);
   if (useName) {
     const u = model.useById.get(useName.id);
     const it = useName.item ? u?.drill?.items.find(x => x.id === useName.item) : undefined;
@@ -261,6 +296,8 @@ export function localAnswer(question: string, ctx: ChatContext, hits: SiteHits =
     // 使いみちと同じ名前の内訳（地方交付税）のページの「AIに聞く」は、その内訳のこと（使いみちで答えると、金額もページも、見ていたものと別になる）
     const here = state.view === 'flow' && /について/.test(rest) ? u?.drill?.items.find(x => x.id === state.arg && x.name === u.name) : undefined;
     if (u && here) return ansItem(u, here, ctx);
+    // 「社会保障の中でいちばん減ったのは？」
+    if (u && rank && /中|内訳|うち/.test(rest)) return ansRank(rank, `${u.name}の内訳`, rankedItems(u, ctx, true), ctx, { share: x => `${u.name}の中の${sharePct(choOf(x) / choOf(u))}` });
     return ansTheme(useName.id, ctx);
   }
   if (debtSpend) return ansTheme('debt', ctx);
@@ -269,7 +306,13 @@ export function localAnswer(question: string, ctx: ChatContext, hits: SiteHits =
   // 「税金が一番使われているのは？」のように使いみちを聞くときは、財源では答えない
   const taxQ = /税/.test(rest) && !/使|支出/.test(rest);
   const topTax = taxQ && BIGGEST_RE.test(rest);
-  if (taxQ || /税収|財源|どこから|発行/.test(rest)) return ansRevenue(undefined, topTax, ctx);
+  // 予算でも税でもないもの（「一番多い病気は？」「出生率が下がったのは？」）は、予算の項目をくらべて答えない
+  if ((rank || BIGGEST_RE.test(rest)) && otherThanMoney(rest)) return ansSearch(searchWords(q));
+  // 「いちばん小さい」「いちばん増えた」「いちばん減った」は、そのものさしで（いちばん大きいものを答えない）
+  const srcQ = taxQ || /財源|収入|歳入/.test(rest);
+  if (rank && srcQ) return ansRank(rank, taxQ ? '税' : '財源', rankedSrc(taxQ, ctx), ctx, { share: x => `財源の${model.fmt.pct(choOf(x))}` });
+  if (rank) return ansRank(rank, '使いみち', rankedUses(ctx), ctx, { deeper: model.budget.use.flatMap(u => rankedItems(u, ctx)), share: x => `国の予算の${model.fmt.pct(choOf(x))}` });
+  if (taxQ || /税収|財源|どこから|発行/.test(rest) || (srcQ && BIGGEST_RE.test(rest))) return ansRevenue(undefined, topTax, ctx);
   if (BIGGEST_RE.test(rest)) return ansBiggest(ctx);
   return ansSearch(searchWords(q));
 }
@@ -686,6 +729,79 @@ function ansBiggest(ctx: ChatContext): ChatReply {
     sources: budgetLinks(ctx, items.map(i => i.src))
   };
 }
+
+/** くらべる項目（使いみちの分野・分野の内訳・財源） */
+interface Ranked {
+  id: string;
+  /** 文の中の名前（「防衛の中の航空自衛隊」） */
+  name: string;
+  /** お金の流れのページの名前（「防衛 › 航空自衛隊」） */
+  page: string;
+  x: FlowUse | DrillItem | FlowSource;
+  change: Change | null;
+}
+
+/**
+ * 「一番小さい支出は？」「いちばん減った予算は？」など、聞かれたものさしで答える（rankOf）。増減は、前年度の当初予算との正確な金額の差だけを使う。
+ * list の中に減ったもの（増えたもの）が無ければ、そう言って、deeper（使いみちなら、すべての分野の内訳）の中でいちばんのものを答える。
+ * share は、いちばん小さいものの割合の言い方（「国の予算の1.8%」「社会保障の中の0.1%」）。
+ * くらべる金額がそろっていなければ、答えられないと言う（いちばん大きいものを、かわりに答えない）
+ */
+function ansRank(rank: Rank, noun: string, list: readonly Ranked[], ctx: ChatContext, { deeper = [], share }: { deeper?: readonly Ranked[]; share: (x: Ranked['x']) => string }): ChatReply {
+  const { fy } = ctx.model;
+  const flow: ReplyAction = { label: 'お金の流れを表示', run: { kind: 'view', view: 'flow' } };
+  const known = list.every(r => r.change);
+  if (rank === 'hard' || !list.length || (rank !== 'small' && !known)) {
+    return { text: `${UNKNOWN_LINE}前年度からの増減は、「お金の流れ」の項目ごとのページで見られます。`, actions: [flow] };
+  }
+  const page = (r: Ranked): ReplyAction => ({ label: `お金の流れ › ${r.page} を表示`, run: { kind: 'flow', id: r.id, drill: false } });
+  const links = (rs: readonly Ranked[]): SourceLink[] | undefined => budgetLinks(ctx, rs.map(r => r.x.exact?.src));
+  if (rank === 'small') {
+    const items = [...list].sort((a, b) => choOf(a.x) - choOf(b.x));
+    const a = items[0]!;
+    const next = items.slice(1, 3).map(r => `${r.name}（${amountText(r.x)}）`).join('、');
+    const least = [...deeper].sort((x, y) => choOf(x.x) - choOf(y.x))[0];
+    // 「その他の税」のように、いくつかをまとめた財源は、何をまとめたものかも言う
+    const desc = 'tax' in a.x && a.x.desc ? a.x.desc : '';
+    return {
+      text: `${noun}でいちばん小さいのは${a.name}の${amountText(a.x)}で、${share(a.x)}です。${desc}${next ? `次が${next}です。` : ''}${least ? `\n分野の内訳まで見ると、いちばん小さいのは${least.name}（${amountText(least.x)}）です。` : ''}`,
+      action: page(a),
+      figure: { title: `${noun}（小さい順）`, items: items.map(r => ({ name: r.page, v: choOf(r.x) })) },
+      source: `出典：${fy.srcChip}`,
+      sources: links([...items, ...(least ? [least] : [])])
+    };
+  }
+  const seen: Ranked[] = [];
+  /** 増えた（sign 1）・減った（sign -1）ものの、いちばんから3つまでの文 */
+  const say = (sign: 1 | -1): { text: string; at: Ranked | null } => {
+    const word = sign > 0 ? '増え' : '減っ';
+    const pick = (rs: readonly Ranked[]): Ranked[] => rs.filter(r => (r.change?.sen ?? 0) * sign > 0).sort((a, b) => (b.change!.sen - a.change!.sen) * sign).slice(0, 3);
+    const top = (rs: readonly Ranked[], head: string): string => {
+      seen.push(...rs);
+      const next = rs.slice(1).map(r => `${r.name}の${changeText(r.change!).amount.slice(1)}`).join('、');
+      return `${head}いちばん${word}たのは${rs[0]!.name}で、${changeWords(rs[0]!.change!)}${next ? `次に${word}たのは、${next}です。` : ''}`;
+    };
+    const here = pick(list);
+    if (here[0]) return { text: top(here, `${noun}で`), at: here[0] };
+    const none = list.every(r => r.change!.sen * sign < 0) ? `${noun}の${pieces(list.length)}は、どれも前年度の当初予算より${sign > 0 ? '減って' : '増えて'}います。` : `${noun}に、前年度の当初予算より${word}たものはありません。`;
+    const under = deeper.every(r => r.change) ? pick(deeper) : [];
+    if (under[0]) return { text: `${none}分野の内訳まで見ると、${top(under, '')}`, at: under[0] };
+    const least = [...list].sort((a, b) => (b.change!.sen - a.change!.sen) * sign)[0]!;
+    seen.push(least);
+    return { text: `${none}${sign > 0 ? '減った' : '増えた'}額がいちばん小さいのは${least.name}で、${changeWords(least.change!)}`, at: null };
+  };
+  const said = rank === 'both' ? [say(1), say(-1)] : [say(rank === 'up' ? 1 : -1)];
+  const at = said.length === 1 ? said[0]!.at : null;
+  return { text: said.map(s => s.text).join('\n'), action: at ? page(at) : flow, source: `出典：${fy.srcChip}`, sources: links(seen) };
+}
+
+/** 使いみちの分野・その内訳・財源を、くらべる形にする */
+const rankedUses = (ctx: ChatContext): Ranked[] =>
+  ctx.model.budget.use.map(u => ({ id: u.id, name: u.name, page: u.name, x: u, change: changeOf(ctx.model.budget, { id: u.id, kind: 'use' }) }));
+const rankedItems = (u: FlowUse, ctx: ChatContext, within = false): Ranked[] =>
+  (u.drill?.items ?? []).map(i => ({ id: i.id, name: within ? i.name : `${u.name}の中の${i.name}`, page: `${u.name} › ${i.name}`, x: i, change: changeOf(ctx.model.budget, { id: i.id, kind: 'item' }) }));
+const rankedSrc = (taxOnly: boolean, ctx: ChatContext): Ranked[] =>
+  ctx.model.budget.src.filter(s => !taxOnly || s.tax).map(s => ({ id: s.id, name: s.name, page: s.name, x: s, change: changeOf(ctx.model.budget, { id: s.id, kind: 'src' }) }));
 
 /**
  * 分野の内訳のひとつを聞かれたとき（説明の欄の「AIに聞く」の「〜について教えて」など）：金額、分野の中の割合、前年度からの増減、説明。

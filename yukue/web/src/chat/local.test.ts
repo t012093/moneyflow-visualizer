@@ -171,6 +171,40 @@ describe('かんたん応答（手元の規則で答える）', () => {
     expect(setup().ask('消費税はいつ下がる？').action?.run).toEqual({ kind: 'flow', id: 'consumption', drill: false });
   });
 
+  it('いちばん小さい・増えた・減った、を聞かれたら、そのものさしで答える（いちばん大きいものを、かわりに答えない）', () => {
+    // 正確な金額（今年度と前年度）の入った予算：防衛だけ減り、内訳は1つだけ減る
+    const { ctx, model } = setup();
+    const exact = (x: { v: number }, d: number) => ({ oku: x.v * 1e4, okuPrev: x.v * 1e4 - d, src: 'mof-yosetsu', where: '' });
+    const budget: BudgetFile = {
+      ...model.budget,
+      use: model.budget.use.map((u, i) => ({ ...u, exact: exact(u, u.id === 'defense' ? -500 : 100 * (i + 1)) })),
+      src: model.budget.src.map((s, i) => ({ ...s, exact: exact(s, 100 * (i + 1)) }))
+    };
+    const ask = (q: string, b = budget): ChatReply => localAnswer(q, { ...ctx(), model: makeModel({ budget: b, updates: { generatedAt: '2026-11-24T09:00:00.000Z', items: updates } }) });
+    const small = [...budget.use].sort((a, b) => a.v - b.v)[0]!;
+    expect(ask('一番小さい支出は？').text).toContain(`使いみちでいちばん小さいのは${small.name}の`);
+    expect(ask('一番小さい支出は？').action?.run).toEqual({ kind: 'flow', id: small.id, drill: false });
+    const up = budget.use.at(-1)!;
+    expect(ask('一番増えた支出は？').text).toContain(`使いみちでいちばん増えたのは${up.name}で、前年度の当初予算から${100 * budget.use.length}億円の増（`);
+    const down = ask('いちばん減った予算は？');
+    expect(down.text).toMatch(/^使いみちでいちばん減ったのは防衛で、前年度の当初予算から500億円の減（−0\.\d%）です。$/);
+    expect(down.action).toEqual({ label: 'お金の流れ › 防衛 を表示', run: { kind: 'flow', id: 'defense', drill: false } });
+    // 減ったものが無ければ、そう言う
+    const tax = ask('一番減った税は？');
+    expect(tax.text).toMatch(/^税の4つは、どれも前年度の当初予算より増えています。増えた額がいちばん小さいのは消費税で、前年度の当初予算から100億円の増/);
+    expect(ask('一番増えた財源は？').text).toContain(`財源でいちばん増えたのは${budget.src.at(-1)!.name}で、`);
+    // くらべる金額が無いとき・決まりで答えられない聞き方は、大きいものを答えずに、そう言う。画面は動かさない
+    for (const a of [ask('いちばん減った予算は？', model.budget), ask('予算が増えたのはなぜ？')]) {
+      expect(a.text).toBe('この質問には、決まった規則では答えられません。前年度からの増減は、「お金の流れ」の項目ごとのページで見られます。');
+      expect(a.action).toBeUndefined();
+      expect(a.actions).toEqual([{ label: 'お金の流れを表示', run: { kind: 'view', view: 'flow' } }]);
+    }
+    // 予算のことではない「一番」は、さがすボタン
+    expect(ask('一番多い病気は？').actions?.[0]?.run.kind).toBe('search');
+    expect(ask('出生率が下がったのは？').actions?.[0]?.run.kind).toBe('search');
+    expect(ask('一番多い税は？').text).toContain('税でいちばん大きいのは消費税');
+  });
+
   it('まとめの答えの出典：ちがう動きのリンクが同じ名前なら、何件目のものかを添える', () => {
     const { store } = setup();
     const item = (n: number) => update({ id: `mhlw:${n}`, date: '2026-11-24', importance: 90, title: `発表${n}`, links: [{ name: '厚生労働省', url: `https://example.go.jp/${n}` }] });
