@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { amountParts, amountText, choOf, fmtCho, fmtOku, fmtYen, makeFormatters, n1, okuParts, textWidth, totalOf, yoyOf } from './format.ts';
+import { amountParts, amountText, choOf, fmtCho, fmtOku, fmtYen, makeFormatters, n1, okuParts, totalOf } from './format.ts';
 
 const fmt = makeFormatters(122.31, 1.2243e8);
 
@@ -85,22 +85,6 @@ describe('金額の書き方', () => {
     expect(fmt.by('cho')(8.98)).toBe('9.0兆円');
     expect(fmt.by('pc')(8.98)).toBe(fmt.pc(8.98));
     expect(fmt.by('man')(8.98)).toBe('734円');
-  });
-
-  it('前年度からの増減は、最後の2つの値から', () => {
-    expect(yoyOf([115.2, 122.3])).toBe('+6.2%');
-    expect(yoyOf([97.5, 97.7, 101.5, 102.7, 106.6, 107.6, 114.4, 112.6])).toBe('−1.6%');
-    expect(yoyOf([6.1, 6.1])).toBe('+0.0%');
-    expect(yoyOf([5])).toBeNull();
-    expect(yoyOf(null)).toBeNull();
-    expect(yoyOf(undefined)).toBeNull();
-  });
-
-  it('文字幅の見積もり：全角は 1.03、半角は 0.6 文字ぶん', () => {
-    expect(textWidth('消費税')).toBeCloseTo(3 * 1.03 * 12, 5);
-    expect(textWidth('26.7')).toBeCloseTo(4 * 0.6 * 12, 5);
-    expect(textWidth('兆', 10)).toBeCloseTo(10.3, 5);
-    expect(textWidth('')).toBe(0);
   });
 });
 

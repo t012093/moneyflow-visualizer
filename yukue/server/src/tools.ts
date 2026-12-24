@@ -413,7 +413,7 @@ function yearRow(y: RsProject['years'][number]) {
 
 /* ---------- 動き・案件 ---------- */
 
-/** 締切まで受け付ける段階の名前（収集システムの段階の名前：collector/src/classify.ts の STEPS）と、状態を言わない呼び名 */
+/** 締切まで受け付ける段階の名前（収集システムの段階の名前：collector/src/classify.ts の STAGES）と、状態を言わない呼び名 */
 const CALL_STEP: Readonly<Record<string, '公募' | '意見募集'>> = { 公募中: '公募', 公募: '公募', 意見募集: '意見募集' };
 
 /** 段階の呼び名を、状態を言わない名前に（「公募中」→「公募」。ほかはそのまま）。いまの状態は callNow が、きょうの日付で決める */
@@ -1404,7 +1404,7 @@ const showOnScreen = tool({
       case 'apply': {
         const p = q.id ? data.program(q.id) : null;
         if (!p?.apply) return fail('その制度には、申請の準備の画面がありません。');
-        // 受付が終わった回には、申請の準備をすすめない（画面の制度のカードも、かんたん応答も、その回には申請の準備を出さない）
+        // 受付が終わった回には、申請の準備をすすめない（画面の制度の行も、かんたん応答も、その回には申請の準備を出さない）
         if (curatedOver(p, today)) return fail('その制度は受付が終わった回なので、申請の準備は開きません。受付の状態と公式ページを伝えてください。');
         return done({ label: '申請の準備を開く', action: { kind: 'apply', id: p.id } });
       }

@@ -6,9 +6,8 @@ import { countLines, f1, minRadius, offsets, strand, strokes } from './lines.ts'
 import type { Counted, Cubic, FlowItem, Stroke } from './lines.ts';
 import { shadesOfUse } from './peel.ts';
 
-/** 線の右の端。文字は、その右（TEXT）から */
+/** 線の右の端。文字は、その右から */
 const END = 574;
-export const SPLIT_TEXT = 600;
 /** 右の列から左へ寄せるときの、いちばん内側の半径 */
 const TURN = 34;
 

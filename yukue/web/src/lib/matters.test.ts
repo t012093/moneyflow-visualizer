@@ -3,8 +3,11 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { matter, update } from '../test/fixtures.ts';
 import type { Matter } from '../types.ts';
-import { buildMatterIndex, CABINET_PROMULGATION, deriveMatters, hasStages, isDeciding, isMoving, matterFromUpdate, NEXT_PAST, NEXT_UNDATED, NEXT_UNDATED_SHORT, nextPassed, nextSentence, nextStepName, nextWord, PROMULGATION_UNDATED, PROMULGATION_UNDATED_SHORT, stoppedWord } from './matters.ts';
+import { buildMatterIndex, CABINET_PROMULGATION, deriveMatters, hasStages, isDeciding, isMoving, matterFromUpdate, NEXT_PAST, NEXT_UNDATED, NEXT_UNDATED_SHORT, nextPassed, nextSentence, nextStepName, nextWord, PROMULGATION_UNDATED, PROMULGATION_UNDATED_SHORT } from './matters.ts';
+import { matterStop } from './updates.ts';
 
+/** 審議が止まった案件の、その状態のことば。動いている案件は null */
+const stoppedWord = (m: Pick<Matter, 'stop' | 'events' | 'origin'>): string | null => matterStop(m)?.label ?? null;
 const LAW = ['検討', '閣議決定', '国会審議', '成立', '公布', '施行'];
 const BUDGET = ['概算要求', '政府案', '国会審議', '成立', '執行', '決算'];
 

@@ -96,23 +96,6 @@ export function makeFormatters(total: number, pop: number): Formatters {
 /** 割合（0〜1）を「35.6%」の形に */
 export const sharePct = (share: number): string => (Number.isFinite(share) ? (share * 100).toFixed(1) : '0.0') + '%';
 
-/** 前年度からの増減（最後の2つの値から）。値が足りなければ null */
-export function yoyOf(trend: readonly number[] | null | undefined): string | null {
-  if (!trend || trend.length < 2) return null;
-  const a = trend[trend.length - 2];
-  const b = trend[trend.length - 1];
-  if (a == null || b == null || a === 0) return null;
-  const p = ((b - a) / a) * 100;
-  return (p >= 0 ? '+' : '−') + Math.abs(p).toFixed(1) + '%';
-}
-
-/** 図のラベルの幅のめやす（px）。全角は 1.03 文字、半角は 0.6 文字ぶんとして数える */
-export function textWidth(s: string, fontSize = 12): number {
-  let w = 0;
-  for (const ch of String(s)) w += (ch.charCodeAt(0) > 255 ? 1.03 : 0.6) * fontSize;
-  return w;
-}
-
 /** 円の金額を「万円」「億円」で書く（Jグランツの補助上限額など）。分からないときは null */
 export function fmtYen(yen: number | null | undefined): string | null {
   if (yen == null || !Number.isFinite(yen) || yen <= 0) return null;

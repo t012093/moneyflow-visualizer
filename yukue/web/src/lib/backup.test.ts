@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { KIND } from '../content.ts';
 import { newAppRecord } from './apply.ts';
-import { BACKUP_MAX_BYTES, backupFileName, backupFromSaved, backupSummary, fileProfile, makeBackup, readBackup, repairWatchDates, writeBackup, type BackupData, type KeyStore } from './backup.ts';
+import { BACKUP_MAX_BYTES, backupFileName, backupFromSaved, backupSummary, fileProfile, makeBackup, readBackup, repairWatchDates, type BackupData } from './backup.ts';
 import { cleanProfile, PRESETS } from './profile.ts';
 import { emptyWatch, type WatchState } from './watch.ts';
 
@@ -19,11 +19,6 @@ const data: BackupData = {
   watch
 };
 const kindName = (k: keyof typeof KIND): string => KIND[k];
-
-function mapStore(): KeyStore & { data: Map<string, string> } {
-  const m = new Map<string, string>();
-  return { data: m, get: k => (m.has(k) ? (JSON.parse(m.get(k) as string) as unknown) : null), set: (k, v) => void m.set(k, JSON.stringify(v)) };
-}
 
 describe('ファイルに保存', () => {
   it('印（app・kind・version）と、保存した日時をつける。名前に日付。「設定の要約をAIに送る」は入れない', () => {
@@ -205,19 +200,7 @@ describe('ファイルから読み込む：中身を1つずつ確かめる', () 
   });
 });
 
-describe('読み込んだ中身を書く', () => {
-  it('起動のときに読む3つの場所に書き、読み返して確かめる', () => {
-    const st = mapStore();
-    expect(writeBackup(data, st)).toBe(true);
-    expect([...st.data.keys()].sort()).toEqual(['apps', 'profile', 'watch']);
-    expect(st.get('watch')).toEqual(watch);
-  });
-
-  it('保存できない場所なら false', () => {
-    const broken: KeyStore = { get: () => null, set: () => undefined };
-    expect(writeBackup(data, broken)).toBe(false);
-  });
-
+describe('読み込む前に見せる中身', () => {
   it('読み込む前に見せる、ひとこと', () => {
     expect(backupSummary(data, kindName)).toBe('設定：事業者 ・ ウォッチ 2件 ・ 申請の準備 1件');
     expect(backupSummary({ profile: cleanProfile(null), apps: {}, watch: emptyWatch(NOW) }, kindName)).toBe('設定：なし ・ ウォッチ 0件 ・ 申請の準備 0件');

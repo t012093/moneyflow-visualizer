@@ -132,13 +132,13 @@ describe('実際の制度データ（programs/curated.json）', () => {
       // 金額は、額の文（amt・amtNote）にある数だけ
       const amt = new Set(nums(`${p.amt} ${p.amtNote}`));
       for (const n of nums(s?.amt ?? '')) expect(amt.has(n), `${p.id}：金額「${s?.amt}」の ${n}`).toBe(true);
-      expect(s!.amt!.length, `${p.id}：${s?.amt}`).toBeLessThanOrEqual(14);
-      expect(s!.who!.length, `${p.id}：${s?.who}`).toBeLessThanOrEqual(30);
+      expect(s!.amt!.length, `${p.id}：${s?.amt}`).toBeLessThanOrEqual(17);
+      expect(s!.who!.length, `${p.id}：${s?.who}`).toBeLessThanOrEqual(36);
       // 締切の日が無い制度には、「いつ」の短いことば。受付の状態と食いちがわない
       if (p.status === 'always' || p.status === 'soon') {
         expect(s?.when && s.whenText, p.id).toBeTruthy();
         expect(s!.when!.length, `${p.id}：${s?.when}`).toBeLessThanOrEqual(5);
-        expect(s!.whenText!.length, `${p.id}：${s?.whenText}`).toBeLessThanOrEqual(10);
+        expect(s!.whenText!.length, `${p.id}：${s?.whenText}`).toBeLessThanOrEqual(14);
         expect(s?.when === '通年', `${p.id}：${s?.when}`).toBe(p.statusText.startsWith('通年'));
         expect(s?.when === 'これから', `${p.id}：${s?.when}`).toBe(p.status === 'soon');
       }

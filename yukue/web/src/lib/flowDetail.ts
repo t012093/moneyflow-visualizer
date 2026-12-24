@@ -8,9 +8,9 @@
  *   ・表の行
  * 数字はどれも、予算のファイル（yukue/data/budget/fy2026.json）にある公表値だけを使う。
  */
-import type { BudgetFile, BudgetSource, DrillItem, ExactAmount, FlowSource, FlowUse } from '../types.ts';
+import type { BudgetFile, BudgetSource, DrillItem, ExactAmount, FlowSource } from '../types.ts';
 import { POOL_ID, parentUseOf, sharedCats, type FlowModel, type FlowNode } from './flowModel.ts';
-import { choOf, n1, totalOf } from './format.ts';
+import { n1, totalOf } from './format.ts';
 import { fyFull, fyLabel } from './dates.ts';
 
 /* ---------- 文を分ける ---------- */
@@ -426,14 +426,6 @@ export function sourceNotes(rows: readonly FlowRow[], extra: readonly BudgetSour
   const notes: BudgetSource[] = [];
   for (const s of [...rows.flatMap(r => r.sources.map(x => x.source)), ...extra]) if (!notes.some(n => n.id === s.id)) notes.push(s);
   return { notes, numberOf: id => notes.findIndex(n => n.id === id) + 1 };
-}
-
-/* ---------- 内訳の大きさ ---------- */
-
-/** 内訳を開いた分野が、全体（一般会計の総額）の中でどれくらいか */
-export function groupScale(budget: BudgetFile, u: Pick<FlowUse, 'v' | 'exact'>): { share: number; total: number } {
-  const total = totalOf(budget.fy);
-  return { share: total > 0 ? choOf(u) / total : 0, total };
 }
 
 /** 項目（分野か内訳）の DrillItem。なければ null */

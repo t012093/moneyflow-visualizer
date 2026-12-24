@@ -28,8 +28,7 @@ import {
   timeText,
   todayJst,
   trackDate,
-  untilLabel,
-  yearCompact
+  untilLabel
 } from './dates.ts';
 
 /*
@@ -134,12 +133,11 @@ describe('短い形（線・印・表のます目だけ）：「12.05」「2026.
     expect(dayCompact('未定', '2026-12-05')).toBe('未定');
   });
 
-  it('月はいつも年つき「2026.04」、年は「2027年」。範囲の終わりは「〜2026.04」と書けるように、月の形だけを返す', () => {
+  it('月はいつも年つき「2026.04」。範囲の終わりは「〜2026.04」と書けるように、月の形だけを返す', () => {
     expect(monthCompact('2026-04')).toBe('2026.04');
     expect(monthCompact('2025-08')).toBe('2025.08');
     expect(`〜${monthCompact('2026-04')}`).toBe('〜2026.04');
     expect(monthCompact('2026-13')).toBe('2026-13');
-    expect(yearCompact(2027)).toBe('2027年');
   });
 
   it('段階の線の日付：日は dayCompact、月は monthCompact', () => {
@@ -278,7 +276,6 @@ describe('2けたの年を書かない', () => {
         ...days.flatMap(d => [dayText(d, today), dayCompact(d, today), eventDateLabel(d, today), trackDate(d, today), deadlineLabel(d, today) ?? '']),
         ...months.flatMap(m => [monthText(m, today), monthCompact(m), trackDate(m, today)]),
         collectedText(COLLECTED, today) ?? '',
-        yearCompact(2027),
         fyFull(2026),
         fyFull(2017)
       ];
