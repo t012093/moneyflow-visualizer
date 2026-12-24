@@ -122,8 +122,8 @@ export function Gates({ layout, chosen, onChoose, open, onOpen, children }: Gate
     );
   };
   return (
-    <div className="f2 f2-gates">
-      <div ref={ref} className={`f2-in f2-w f2-will${pour}`} style={{ '--hh': `${wide.h}px`, '--from': `${gates[3]?.y ?? 0}px` } as CSSProperties} data-two={wide.twoFrom ?? undefined}>
+    <div ref={ref} className={`f2 f2-gates${pour}`}>
+      <div className="f2-in f2-w f2-will" style={{ '--hh': `${wide.h}px`, '--from': `${gates[3]?.y ?? 0}px` } as CSSProperties} data-two={wide.twoFrom ?? undefined}>
         <Art w={wide.w} h={wide.h} className="f2-draw">
           <g className="f2-gate">
             {gates.map(g => (

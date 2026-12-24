@@ -17,7 +17,15 @@
 /* 一度だけ、上から流す */
 @media (prefers-reduced-motion:no-preference){
   .is-pour .f2-art{animation:f2-pour 1.1s cubic-bezier(.4,0,.2,1)}
-  @keyframes f2-pour{from{clip-path:inset(0 -100vw 100% -100vw)}to{clip-path:inset(0 -100vw -1% -100vw)}}
+  @keyframes f2-pour{from{clip-path:inset(0 -3000px 100% -3000px)}to{clip-path:inset(0 -3000px -1% -3000px)}}
+  /* 行の下の線は、上へ長くのびた幹ごと、自分の行まで下りてくる（上を切ると、幹が途切れて見える） */
+  .is-pour .f2-branch,.is-pour .f2-rule{animation-name:f2-fall}
+  @keyframes f2-fall{from{clip-path:inset(-9000px -3000px 900px -3000px)}to{clip-path:inset(-9000px -3000px -9px -3000px)}}
+  /* えらんだ線だけを、一度流す：広い画面は上から、細い画面は幹から右へ */
+  .f2 .is-on{animation:f2-run .9s cubic-bezier(.4,0,.2,1)}
+  .f2-w .is-on{animation-name:f2-drop}
+  @keyframes f2-run{from{clip-path:inset(-9px 100% -9px -9px) fill-box}to{clip-path:inset(-9px) fill-box}}
+  @keyframes f2-drop{from{clip-path:inset(-9px -9px 100% -9px) fill-box}to{clip-path:inset(-9px) fill-box}}
 }
 
 /* ---------- 補助金の帯 ---------- */
@@ -160,10 +168,14 @@
 @media (forced-colors:active){
   .f2 path{stroke:CanvasText!important}
   .f2 .is-on{stroke:Highlight!important}
+  .f2-fall .f2-art,.f2-fall .f2-hot{stroke-width:1px!important} /* 1色になるので、帯が塗りつぶしに見えないように細く */
 }
 @media print{
-  .f2 .f2-art{animation:none!important;stroke-width:.7px}
-  .f2-gates .is-on{stroke-width:2px}
+  .f2 .f2-art,.f2 .is-on{animation:none!important}
+  .f2 .f2-art,.f2 .f2-hot{stroke-width:.7px!important}
+  .f2 .is-on{stroke-width:2px!important}
   .f2-col,.f2-row,.f2-turn li{break-inside:avoid}
-  .f2-more,.f2-restb{display:none!important}
+  /* 紙では押せないので、たたんだ列も出す。残りの法案は「ほか N件」の行を残す（線の行き先が無くならないように） */
+  .f2-fall .f2-col.is-rest{display:block!important}
+  .f2-more{display:none!important}
 }
