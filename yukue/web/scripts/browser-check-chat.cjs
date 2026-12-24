@@ -47,6 +47,7 @@ const os = require('os');
 const path = require('path');
 const faces = require('./lib/faces.cjs');
 const cases = require('./lib/cases.cjs');
+const { pinFrom } = require('./lib/pin.cjs');
 const { STEP } = require('./lib/steps.cjs');
 const { setField } = require('./lib/settings.cjs');
 const { progRules, stopOf } = require('./lib/kit.cjs');
@@ -189,7 +190,6 @@ async function setup() {
 }
 
 const HOUR_MS = 3600 * 1000;
-const DAY_MS = 24 * HOUR_MS;
 /** 画面に出すデータ（public/data）のファイル。無ければ null */
 const dataJson = p => {
   try {
@@ -198,28 +198,8 @@ const dataJson = p => {
     return null;
   }
 };
-/**
- * 確かめの「いま」（ミリ秒。browser-check.cjs の pinOf と同じ決まり）：集めたデータのいちばん新しい日時（政策の動き・補助金・収集の記録・
- * まとめ・案件）の1分あと。日本時間の23時をすぎるときは、次の日の9時。どのブラウザーの文脈の時計もここから始める（run）。
- * かんたん応答の、制度の受付の状態・締切までの日数が、データの古さ（実際の日付）で変わらないように
- */
-function pinOf() {
-  const stamps = [
-    (dataJson('updates/latest.json') || {}).generatedAt,
-    (dataJson('programs/jgrants.json') || {}).generatedAt,
-    (dataJson('runs/latest.json') || {}).finishedAt,
-    (dataJson('runs/datasets.json') || {}).finishedAt,
-    (dataJson('briefing.json') || {}).generatedAt,
-    (dataJson('matters.json') || {}).generatedAt
-  ]
-    .map(s => Date.parse(s || ''))
-    .filter(Number.isFinite);
-  if (!stamps.length) return null;
-  const at = Math.max(...stamps) + 60 * 1000;
-  if (new Date(at + 9 * HOUR_MS).getUTCHours() < 23) return at;
-  const dayStart = Math.floor((at + 9 * HOUR_MS) / DAY_MS) * DAY_MS - 9 * HOUR_MS;
-  return dayStart + DAY_MS + 9 * HOUR_MS;
-}
+/** 確かめの「いま」（ミリ秒。lib/pin.cjs）。どのブラウザーの文脈の時計もここから始める。run のはじめに決める。データに日時が無ければ、実際の時計 */
+let NOW = Date.now();
 
 const fakeRequests = async () => (await fetch(FAKE + '/__requests')).json();
 const fakeReset = () => fetch(FAKE + '/__reset', { method: 'POST' });
@@ -231,9 +211,10 @@ async function run() {
   const browser = await chromium.launch();
   // どの文脈も、サイトの書体が入った状態で測る（ここで1回だけ準備する。えらんだブロックだけ faces で別の状態にする）
   const F = await faces.prepare(browser, { bases: CONFIGS.map(c => site(c.name) + '/'), check });
-  // どの文脈も、時計をデータの日時（pinOf）から始める（時間は、そこから実際の速さで進む）。書体の準備より後に置く（browser-check.cjs と同じ）
-  const pinned = pinOf();
+  // どの文脈も、時計をデータの日時から始める（時間は、そこから実際の速さで進む）。書体の準備より後に置く（browser-check.cjs と同じ）
+  const pinned = await pinFrom(dataJson);
   if (pinned != null) {
+    NOW = pinned;
     console.log(`画面の時計は、データの日時に合わせます：${new Date(pinned).toISOString()}`);
     const plainContext = browser.newContext.bind(browser);
     browser.newContext = async (...args) => {
@@ -847,7 +828,7 @@ async function runOne(browser, c, size, scheme, where) {
       check(where, '送信のボタンにフォーカスを移すと、入力欄の箱の輪は消える', off === 'none', off);
     }
     /*
-     * かんたん応答の、制度の受付・答えられない質問・質問の例（全体レビューの質問。時計はデータの日：pinOf）。
+     * かんたん応答の、制度の受付・答えられない質問・質問の例（全体レビューの質問。時計はデータの日：lib/pin.cjs）。
      *   「いま受付中の補助金は？」：受付中の制度を締切の近い順に締切と。ほかの状態は、カードと同じことばで名前。Jグランツは数と、一覧へのボタン。
      *     答えのあとは「制度をさがす」（すべての制度）。受付中の答えの行は、受付中のカードと同じ制度・同じ締切。ボタンで Jグランツの一覧（同じ数）
      *   「持続化補助金はまだ申し込める？」：その制度のカードの「受付」と同じ文
@@ -889,7 +870,7 @@ async function runOne(browser, c, size, scheme, where) {
         return { t: await answerText(), acts: await acts(), hash: await hash() };
       };
       /** 今日（画面の時計の日。日本時間） */
-      const pinDay = new Date((pinOf() ?? Date.now()) + 9 * HOUR_MS).toISOString().slice(0, 10);
+      const pinDay = new Date(NOW + 9 * HOUR_MS).toISOString().slice(0, 10);
       const rules = progRules(pinDay);
       /** 行のいちばん左（いつまで）の文と、データから、その制度の状態のことば */
       const wordOf = (p, when) =>
@@ -1498,8 +1479,7 @@ async function runOne(browser, c, size, scheme, where) {
       const label = 'かんたん応答：ウォッチした、審議が止まった法案の「その後は？」は、記録だけを言い、次の段階も次の節目も（未定の点が無ければ、未定の点のことも）言わない';
       if (!m) skip(where, label, '実データ（matters.json）に、否決・審議未了・本院議了・参議院議了・議決不要などで止まったことを記録した法案が無い');
       else {
-        const pin = pinOf();
-        const year = new Date((pin == null ? Date.now() : pin) + 9 * HOUR_MS).toISOString().slice(0, 4);
+        const year = new Date(NOW + 9 * HOUR_MS).toISOString().slice(0, 4);
         const DONE_BY = /(?:提出|付託|可決|否決|修正|議決|公布)$/;
         /** 答えの1行め：止まったことを記録した出来事とその日、審議状況のことば。題はかぎかっこで囲む（chat/watch.ts の titleOf） */
         const firstOf = st => {

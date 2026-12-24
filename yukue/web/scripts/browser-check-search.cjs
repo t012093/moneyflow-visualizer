@@ -10,7 +10,7 @@
  *           npx vite preview --outDir <写し> --port 4174 で出す。無ければ、その2つが無い置き場所を、通信を差しかえてまねる）、
  *           YUKUE_SEARCH_ONLY（確かめるところ。コンマで区切る：main・more・words・widths・fail・late・long・rows。無ければ全部）、
  *           YUKUE_LABELS（確かめの1件ずつを書き出すファイル。scripts/lib/kit.cjs）
- * 画面の時計は、データのいちばん新しい日時に合わせる（browser-check.cjs の pinOf と同じ決まり）
+ * 画面の時計は、データのいちばん新しい日時に合わせる（scripts/lib/pin.cjs）
  * 書体はサイトが自分で出している（外の書体のサービスは使わない）ので、外へのリクエストはすべて止めたままで、本物の書体で見られる。
  *
  * 見るところ：1440px と 390px、ライトとダークで、
@@ -68,6 +68,7 @@ const path = require('path');
 const faces = require('./lib/faces.cjs');
 const cases = require('./lib/cases.cjs');
 const { BASE, SHOTS, SIZES, SCHEMES, check, skip, inPart, tally, failures, skipped, useFaces, getJson, stopOf } = require('./lib/kit.cjs');
+const { pinFrom } = require('./lib/pin.cjs');
 const { COL, MORE_WIDTHS, STEP, widths } = require('./lib/steps.cjs');
 // 日付と年度の書き方の決まり（docs/dates.md）を、画面の関数とは別に書いたもの
 const forms = require('./date-forms.cjs');
@@ -335,15 +336,9 @@ const rowParts = (page, href) =>
 
 async function run() {
   const updates = await getJson('updates/latest.json');
-  // どの文脈の時計も、集めたデータのいちばん新しい日時の1分あとから進める（browser-check.cjs の pinOf と同じ決まり。日本時間の23時をすぎるときは、
-  // 次の日の9時）。締切が先にあることを前提にする確かめが、確かめた日で結果を変えないように
-  {
-    const files = await Promise.all(['programs/jgrants.json', 'runs/latest.json', 'runs/datasets.json', 'briefing.json', 'matters.json'].map(f => getJson(f).catch(() => null)));
-    const H = 3600 * 1000;
-    const at = Math.max(...[updates, ...files].map(d => Date.parse((d && (d.generatedAt || d.finishedAt)) || '')).filter(Number.isFinite)) + 60 * 1000;
-    NOW = new Date(at + 9 * H).getUTCHours() < 23 ? at : Math.floor((at + 9 * H) / (24 * H)) * 24 * H - 9 * H + 33 * H;
-    console.log(`画面の時計は、データの日時に合わせます：${new Date(NOW).toISOString()}`);
-  }
+  // どの文脈の時計も、集めたデータのいちばん新しい日時から進める（lib/pin.cjs）。締切が先にあることを前提にする確かめが、確かめた日で結果を変えないように
+  NOW = await pinFrom(getJson);
+  if (NOW != null) console.log(`画面の時計は、データの日時に合わせます：${new Date(NOW).toISOString()}`);
   // データの日（日本時間）。データの日に無い種類の項目を作るときの日付の基にする（cases.cjs）
   const dataDay = new Date(Date.parse(updates.generatedAt) + 9 * 3600 * 1000).toISOString().slice(0, 10);
   const matters = await getJson('matters.json');

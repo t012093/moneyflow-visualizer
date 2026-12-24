@@ -70,6 +70,7 @@ const faces = require('./lib/faces.cjs');
 const cases = require('./lib/cases.cjs');
 // 日付と年度の書き方の決まり（docs/dates.md）を、画面の関数とは別に書いたもの
 const forms = require('./date-forms.cjs');
+const { pinFrom } = require('./lib/pin.cjs');
 const { MORE_WIDTHS } = require('./lib/steps.cjs');
 const { openSettings, readField, setField } = require('./lib/settings.cjs');
 const { ALL, LV_WORD: LV_NAME, FIT, dueWords, groupRules, openAllRows, readRows, sectionCounts } = require('./checks/shared/programs.cjs');
@@ -372,19 +373,9 @@ async function run() {
   await setup();
   const tReady = Date.now();
   /* ---------- データの日時 ---------- */
-  // 確かめの「いま」は、集めたデータのいちばん新しい日時の1分あと（browser-check.cjs の pinOf と同じ決まり。日本時間の23時をすぎるときは、次の日の9時）。
-  // どの文脈の時計も、ここから進める（newPage）。締切が先にあることを前提にする確かめ（受付中の制度が先に並ぶ・申請の準備ができる）が、
-  // 実際の日付で結果を変えないように。データに日時が無ければ、実際の時計のまま
-  const pinNow = async () => {
-    const files = await Promise.all(['updates/latest.json', 'programs/jgrants.json', 'runs/latest.json', 'runs/datasets.json', 'briefing.json', 'matters.json'].map(f => getJson(f).catch(() => null)));
-    const stamps = files.map(d => Date.parse((d && (d.generatedAt || d.finishedAt)) || '')).filter(Number.isFinite);
-    if (!stamps.length) return null;
-    const H = 3600 * 1000;
-    const at = Math.max(...stamps) + 60 * 1000;
-    if (new Date(at + 9 * H).getUTCHours() < 23) return at;
-    return Math.floor((at + 9 * H) / (24 * H)) * 24 * H - 9 * H + 24 * H + 9 * H;
-  };
-  const PIN = await pinNow();
+  // 確かめの「いま」は、集めたデータのいちばん新しい日時（lib/pin.cjs）。どの文脈の時計も、ここから進める（newPage）。締切が先にあることを
+  // 前提にする確かめ（受付中の制度が先に並ぶ・申請の準備ができる）が、実際の日付で結果を変えないように。データに日時が無ければ、実際の時計のまま
+  const PIN = await pinFrom(getJson);
   NOW = PIN;
   const today = PIN == null ? todayJst() : new Date(PIN + 9 * 3600 * 1000).toISOString().slice(0, 10);
   clockDay = today;

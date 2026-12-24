@@ -8,7 +8,7 @@
  * 環境変数： YUKUE_URL（既定 http://127.0.0.1:4173/）、YUKUE_SHOTS（スクリーンショットの保存先。無ければ撮らない）、
  *   YUKUE_LABELS（確かめの1件ずつを書き出すファイル。scripts/lib/kit.cjs）
  *
- * 時計は、データを集めた日時（browser-check.cjs の pinOf と同じ決まり）に止めて始める。画面は checks/shared/pages.cjs の一覧のすべて
+ * 時計は、データを集めた日時（scripts/lib/pin.cjs）に止めて始める。画面は checks/shared/pages.cjs の一覧のすべて
  * （使っている人の設定と記録を置いた形と、はじめての人の形）と、政策の動きの1件・使いみちの中の項目・さがすの入口。見るところ：
  *   ・画面の文字（見えない読み上げの文字と、読み上げの名前・title も）に、2けたの年（「25.08」「25.12.26」「27年」）や、
  *     決まりの外の形（かっこの無い曜日「12.14 月」・斜線「12/14」・ISO「2026-12-14」・「土曜」）が無い
@@ -31,6 +31,7 @@ const path = require('path');
 const faces = require('./lib/faces.cjs');
 const forms = require('./date-forms.cjs');
 const { BASE, SHOTS, check, skip, tally, failures, useFaces, fontsSettled } = require('./lib/kit.cjs');
+const { pinOf } = require('./lib/pin.cjs');
 const { STEP } = require('./lib/steps.cjs');
 const { pagesOf, openAs, toPage, openFolds, openDock } = require('./checks/shared/pages.cjs');
 
@@ -44,19 +45,6 @@ async function getJson(file) {
   return res.json();
 }
 
-/**
- * 確かめの「いま」（browser-check.cjs の pinOf と同じ決まり）：集めたデータのいちばん新しい日時の1分あと。
- * 日本時間の23時をすぎるときは、次の日の9時
- */
-function pinOf(data) {
-  const stamps = [data.updates.generatedAt, data.jgrants && data.jgrants.generatedAt, data.run && data.run.finishedAt, data.datasets && data.datasets.finishedAt, data.briefing && data.briefing.generatedAt, data.matters && data.matters.generatedAt]
-    .map(s => Date.parse(s || ''))
-    .filter(Number.isFinite);
-  const at = Math.max(...stamps) + 60 * 1000;
-  if (new Date(at + 9 * HOUR_MS).getUTCHours() < 23) return at;
-  const dayStart = Math.floor((at + 9 * HOUR_MS) / DAY_MS) * DAY_MS - 9 * HOUR_MS;
-  return dayStart + DAY_MS + 9 * HOUR_MS;
-}
 const jstDay = ms => new Date(ms + 9 * HOUR_MS).toISOString().slice(0, 10);
 
 /** JSON の中の文字をすべて（データの文の集まり。画面の文字がデータの文そのものかを見るため） */

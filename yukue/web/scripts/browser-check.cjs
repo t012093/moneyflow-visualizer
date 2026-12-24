@@ -128,7 +128,8 @@ const { chromium } = require('playwright');
 const { dayGuard } = require('./day-guard.cjs');
 const faces = require('./lib/faces.cjs');
 const cases = require('./lib/cases.cjs');
-const { BASE, SIZES, SCHEMES, check, skip, inPart, tally, failures, skipped, useFaces, getJson, jst, todayJst, HOUR_MS, DAY_MS } = require('./lib/kit.cjs');
+const { pinOf } = require('./lib/pin.cjs');
+const { BASE, SIZES, SCHEMES, check, skip, inPart, tally, failures, skipped, useFaces, getJson, jst, todayJst } = require('./lib/kit.cjs');
 const { visit } = require('./lib/visit.cjs');
 
 /**
@@ -152,7 +153,7 @@ const PARTS = {
   about: 'このサイトについて',
   connect: 'AIとつなぐ',
   search: 'さがす',
-  across: 'どの画面でも同じこと（受付中の補助金の数・新しいタブのひと言）',
+  across: 'どの画面でも同じこと（受付中の補助金の数・新しいタブのひと言・締切の時刻をまたぐとき）',
   keep: '保存できないとき、ほかのタブ、扱えない日時',
   states: 'スクリプトやデータが届かない・読めないとき（どの画面でも、おそい・答えない・こわれている）、画面が壊れたとき、知らない画面の名前',
   fonts: '書体（配っている太さだけか、代わりの書体でのはみ出し、読みに行く時期と量、おくれて届いたときの動き）',
@@ -226,24 +227,6 @@ const STEPS = [...SIZES.flatMap(size => SCHEMES.flatMap(scheme => WALK.map(id =>
   .filter(s => isOn(s.id))
   .filter((_, i) => !SHARD || i % SHARD.of === SHARD.n - 1);
 
-/**
- * 確かめの「いま」（ミリ秒）：集めたデータのいちばん新しい日時（政策の動き・補助金・収集の記録・まとめ・案件）の1分あと。
- * 日本時間の23時をすぎるときは、次の日の9時（ひとつの文脈を使うあいだに、日付が変わらないように）。
- * どのブラウザーの文脈の時計もここから始め（run の browser.newContext）、このスクリプトの「きょう」もこの日にする。
- * 締切がまだ先にあることを前提にする確かめ（締切をウォッチ・「あとN日」・受付中の補助金・申請の準備など）が、
- * データの古さ（実際の日付）で結果を変えないように（データが数週間古くなっても、同じ確かめを同じように行う）
- */
-function pinOf(data) {
-  const stamps = [data.updates.generatedAt, data.jgrants.generatedAt, data.run && data.run.finishedAt, data.datasets && data.datasets.finishedAt, data.briefing && data.briefing.generatedAt, data.matters && data.matters.generatedAt]
-    .map(s => Date.parse(s || ''))
-    .filter(Number.isFinite);
-  if (!stamps.length) return null;
-  const at = Math.max(...stamps) + 60 * 1000;
-  if (new Date(at + 9 * HOUR_MS).getUTCHours() < 23) return at;
-  const dayStart = Math.floor((at + 9 * HOUR_MS) / DAY_MS) * DAY_MS - 9 * HOUR_MS;
-  return dayStart + DAY_MS + 9 * HOUR_MS;
-}
-
 async function run() {
   const data = {
     budget: await getJson('budget/fy2026.json'),
@@ -261,7 +244,7 @@ async function run() {
   const deepViews = [];
   if (data.rs && data.rs.projects.length) deepViews.push({ view: 'project', id: data.rs.projects[0].id, name: data.rs.projects[0].n, kind: '事業' });
   if (data.payees && data.payees.items.length) deepViews.push({ view: 'payee', id: data.payees.items[0].id, name: data.payees.items[0].n, kind: '支出先' });
-  // 確かめの「いま」は、データの日（pinOf）。日時の書かれていないデータだけのときは、始めたときの時計から（そう言う）。
+  // 確かめの「いま」は、データの日（lib/pin.cjs の pinOf）。日時の書かれていないデータだけのときは、始めたときの時計から（そう言う）。
   // どちらでも、どの文脈にも画面の時計を入れる（時計を進めて数える確かめを、データにかかわらず見る。pinned は、いつも入っている）
   const stamped = pinOf(data);
   const pinned = stamped ?? Date.now();
