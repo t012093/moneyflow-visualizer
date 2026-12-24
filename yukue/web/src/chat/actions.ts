@@ -13,7 +13,8 @@ import { asViewAction, type ChatEffect, type ReplyAction, type ViewAction } from
 export function runViewAction(store: AppStore, action: ViewAction): void {
   switch (action.kind) {
     case 'flow':
-      store.selectFlow(action.id, { drill: action.drill });
+      // 使いみちのページには内訳も並ぶので、内訳まで開く指定（action.drill）があっても、同じページを開く
+      store.selectFlow(action.id);
       break;
     case 'updates':
       store.showUpdates(action.type, action.theme);

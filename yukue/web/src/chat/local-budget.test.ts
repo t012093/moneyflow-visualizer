@@ -166,7 +166,7 @@ describe('かんたん応答：実際の予算データのとおりに答える'
     expect(localAnswer('税金が一番使われているのは？', ctx()).text).toMatch(/^使いみちでいちばん大きいのは社会保障の39\.1兆円で/);
   });
 
-  it.skipIf(!real)('画面の質問の例：どの分野も（その他も）、えらんだときと内訳を開いたときの最初の例に、その分野の正式な名前で答える', () => {
+  it.skipIf(!real)('画面の質問の例：どの分野も（その他も）、使いみちのページと、その内訳のページの最初の例に、その分野の正式な名前で答える', () => {
     const model = makeModel({ budget: real! });
     let hash = 'home';
     const env: Env = { readHash: () => hash, writeHash: v => void (hash = v), isOverlay: () => false, now: () => new Date('2026-12-03T03:00:00Z') };
@@ -176,11 +176,11 @@ describe('かんたん応答：実際の予算データのとおりに答える'
       return localAnswer(q, { model, state: st, screen: screenLabel(model, st), today: '2026-12-03' });
     };
     for (const u of real!.use) {
-      for (const drill of [false, true]) {
-        store.selectFlow(u.id, { drill });
+      for (const id of [u.id, ...(u.drill?.items ?? []).slice(0, 1).map(i => i.id)]) {
+        store.selectFlow(id);
         const qs = suggestions(model, store.getState());
-        const where = `${u.id}${drill ? '（内訳）' : ''}`;
-        // 内訳を開いて内訳の項目をえらんでいても、例は開いている分野について
+        const where = id;
+        // 内訳のページでも、例は、その分野について
         expect(qs.slice(0, 2), where).toEqual([`${u.name}は何に使われているの？`, `${u.name}に関係する最近の動きは？`]);
         const a = ask(qs[0]!);
         expect(a.text.startsWith(`${u.long}は`), where).toBe(true);

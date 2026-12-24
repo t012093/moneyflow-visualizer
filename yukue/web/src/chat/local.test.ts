@@ -1278,8 +1278,8 @@ describe('答えに付いた操作で、画面を動かす', () => {
   it('流れ図・動き・制度・申請の準備を開く', () => {
     const { store } = setup();
     runViewAction(store, { kind: 'flow', id: 'defense', drill: true });
-    // 内訳の図で、いちばん大きい内訳をえらぶ（アドレスも #flow/内訳）
-    expect(store.getState()).toMatchObject({ view: 'flow', path: ['defense'], sel: 'f-equip', arg: 'f-equip' });
+    // 使いみちのページ（内訳も、そこに並ぶ）
+    expect(store.getState()).toMatchObject({ view: 'flow', arg: 'defense' });
     runViewAction(store, { kind: 'updates', type: 'law', theme: 'social' });
     expect(store.getState()).toMatchObject({ view: 'updates', upType: 'law', upTheme: 'social' });
     runViewAction(store, { kind: 'update', id: 'curated:bgata' });
@@ -1298,9 +1298,7 @@ describe('答えに付いた操作で、画面を動かす', () => {
     expect(label()).toBe('ホーム');
     store.selectFlow('defense');
     expect(label()).toBe('お金の流れ › 防衛');
-    store.drill('defense');
-    expect(label()).toBe('お金の流れ › 防衛');
-    store.selectNode('f-equip');
+    store.selectFlow('f-equip');
     expect(label()).toBe('お金の流れ › 防衛 › 装備品の購入・開発');
     store.openUpdate('curated:bgata');
     expect(label()).toBe('政策の動き › B型肝炎の給付金、請求できる期限を延ばす改正法が公布');
@@ -1334,7 +1332,7 @@ describe('会話の進行', () => {
     expect(last.text).toContain('防衛関係費は9.0兆円');
     expect(last.action?.label).toBe('お金の流れ › 防衛 を表示');
     expect(last.figure?.items).toHaveLength(4);
-    expect(store.getState()).toMatchObject({ view: 'flow', path: ['defense'], dock: true });
+    expect(store.getState()).toMatchObject({ view: 'flow', arg: 'defense', dock: true });
   });
 
   it('空の質問や、答えている途中の質問は受け付けない', async () => {

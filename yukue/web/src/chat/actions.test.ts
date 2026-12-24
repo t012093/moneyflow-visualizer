@@ -17,9 +17,9 @@ function setup() {
 
 describe('答えに付いた操作で、画面を動かす（すべての種類）', () => {
   const cases: [ViewAction, string, Record<string, unknown>][] = [
-    // 内訳を開く操作は、図の上で開いたときと同じ：いちばん大きい内訳をえらび、アドレスはその内訳（lib/flowNav.ts の breakdownPatch）
-    [{ kind: 'flow', id: 'defense', drill: true }, 'flow/f-equip', { view: 'flow', path: ['defense'], sel: 'f-equip', arg: 'f-equip' }],
-    [{ kind: 'flow', id: 'defense', drill: false }, 'flow/defense', { view: 'flow', path: [], sel: 'defense', arg: 'defense' }],
+    // 使いみちのページには内訳も並ぶので、内訳を開く操作（drill）も、同じページを開く
+    [{ kind: 'flow', id: 'defense', drill: true }, 'flow/defense', { view: 'flow', arg: 'defense' }],
+    [{ kind: 'flow', id: 'defense', drill: false }, 'flow/defense', { view: 'flow', arg: 'defense' }],
     [{ kind: 'updates', type: 'law', theme: 'social' }, 'updates/type=law&theme=social', { view: 'updates', upType: 'law', upTheme: 'social', arg: 'type=law&theme=social' }],
     [{ kind: 'update', id: 'curated:a' }, 'updates/curated%3Aa', { view: 'updates', openUp: 'curated:a' }],
     [{ kind: 'programs', aud: 'biz', matched: true }, 'find', { view: 'find', aud: 'biz', findMode: 'match' }],
