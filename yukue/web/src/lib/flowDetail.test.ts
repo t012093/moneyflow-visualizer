@@ -197,10 +197,12 @@ describe('推移', () => {
       { year: '平成30年度', full: '平成30年度（2018年度）', value: '33.0兆円' },
       { year: '令和元年度', full: '令和元年度（2019年度）', value: '39.1兆円' }
     ]);
+    // 数が年度の数と合わないときは、いちばん新しい年度からそろえる（図と同じ）
     expect(trendPoints([1, 2], [2025], '兆円')).toEqual([
-      { year: '令和7年度', full: '令和7年度（2025年度）', value: '1.0兆円' },
-      { year: '', full: '', value: '2.0兆円' }
+      { year: '', full: '', value: '1.0兆円' },
+      { year: '令和7年度', full: '令和7年度（2025年度）', value: '2.0兆円' }
     ]);
+    expect(trendPoints([2.1, 2.2], [2023, 2024, 2025, 2026], '兆円').map(p => p.year)).toEqual(['令和7年度', '令和8年度']);
     expect(trendPoints([], [2025], '兆円')).toEqual([]);
   });
 });

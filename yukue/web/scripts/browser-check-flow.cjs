@@ -324,9 +324,10 @@ async function run() {
             const cite = document.querySelector('#fl-years .mn-cite');
             const fold = document.querySelector('#fl-years .k-fold-t');
             const after = (a, b) => !!(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
-            return { px: Math.min(...nums.map(e => parseFloat(getComputedStyle(e).fontSize))), order: after(art, cite) && after(cite, fold), links: cite.querySelectorAll('a[href^="https://"]').length, names: [...document.querySelectorAll('#fl-years .fl-yn')].filter(e => e.getClientRects().length).map(e => e.textContent) };
+            return { px: Math.min(...nums.map(e => parseFloat(getComputedStyle(e).fontSize))), order: after(art, cite) && after(cite, fold), links: cite.querySelectorAll('a[href^="https://"]').length, cols: [...document.querySelectorAll('#fl-years .fl-years ol > li')].map(li => ({ name: li.querySelector('.fl-yn')?.textContent ?? null, n: !!li.querySelector('.fl-yv.n') })) };
           });
-          check(w2, '年ごとの図：数字は 14px 以上。はじめとおわりの年度の名前がある', y.px >= 14 && y.names[0] === F.fyShort(0) && y.names[y.names.length - 1] === F.fyShort(fy.years.length - 1), y);
+          const seen = y.cols.flatMap((c, i) => (c.n ? [i] : []));
+          check(w2, '年ごとの図：数字は 14px 以上。書いてあるはじめの数字と、おわりの数字に、その年度の名前がある（数字の無い年に、名前だけを書かない）', y.px >= 14 && y.cols.every((c, i) => c.name === null || (c.n && c.name === F.fyShort(i))) && y.cols[seen[0]].name !== null && y.cols[y.cols.length - 1].name !== null, y);
           check(w2, '年ごとの図：図のあとに、出典の行と、たたんだ表', y.order && y.links > 0, y);
         }
         const list = `#fl-pj-${x.id}`;
