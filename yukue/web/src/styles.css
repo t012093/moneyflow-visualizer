@@ -342,5 +342,6 @@ a.up-ai:hover{border-color:var(--ink);color:var(--ink)}
   .btn[target]{display:inline;width:auto;min-height:0;padding:0;border:0;background:none;color:var(--ink);text-align:start;text-decoration:underline;text-underline-offset:.28em}
   h1,h2,h3{break-after:avoid}
   article,figure{break-inside:avoid}
-  a[target="_blank"][href^="http"]:not(.credit-url):not(.pj-credit a)::after{content:" " attr(href);display:inline;font-size:11px;font-weight:500;line-height:1.4;color:var(--quiet);text-decoration:none;overflow-wrap:anywhere;word-break:break-all;white-space:normal}
+  /* 外へのリンクは、番地も刷る。行の全体を押せるように広げた形（::after を重ねる）のリンクも、番地は字のうしろに置く */
+  a[target="_blank"][href^="http"]:not(.pj-credit a)::after{content:" " attr(href);position:static;display:inline;font-size:11px;font-weight:500;line-height:1.4;color:var(--quiet);text-decoration:none;overflow-wrap:anywhere;word-break:break-all;white-space:normal}
 }
