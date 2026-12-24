@@ -6,7 +6,7 @@
 import { dayText } from '../../lib/dates.ts';
 import { cutoffOf, statusWord, withDeadline } from '../../lib/find.ts';
 import { isHttps } from '../../lib/updates.ts';
-import type { Hit } from '../../lib/watch.ts';
+import { endTime, type Hit } from '../../lib/watch.ts';
 import { useApp, useUi } from '../../state/context.ts';
 import { OfficialLink } from '../Bits.tsx';
 import { CutChip, CutPast } from '../CutLine.tsx';
@@ -37,7 +37,7 @@ export function HitRow({ h, fresh, of }: { h: Hit; fresh: boolean; of: string })
         {c.end && (
           <span>
             {'締切 '}
-            <span className="nb">{dayText(c.end, today)}</span>
+            <span className="nb">{`${dayText(c.end, today)}${endTime(c, c.end)}`}</span>
           </span>
         )}
         {c.amount && <span>{c.amount}</span>}

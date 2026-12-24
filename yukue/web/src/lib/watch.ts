@@ -1283,6 +1283,12 @@ export interface Hit {
   noAud: boolean;
 }
 
+/** 締切 end の時刻（「17時」）。同じ回の、人が確かめた制度に書かれているときだけ。無ければ '' */
+export const endTime = (c: Pick<Candidate, 'prog' | 'round'> | null, end: string): string => {
+  const p = c?.prog ?? c?.round;
+  return p?.deadline === end ? deadlineTime(p) : '';
+};
+
 /** 締切 end の時刻を、もう過ぎたか（時刻が分かるのは、人が確かめた制度と、同じ公募のものだけ） */
 const endTimeUp = (c: Pick<Candidate, 'prog' | 'round'> | null, end: string, today: string): boolean => {
   const p = c?.prog ?? c?.round;
@@ -1675,14 +1681,13 @@ export function deadlineTile(index: WatchIndex, d: { key: string; title: string;
   const step = cut?.next ?? null;
   // 締切の時刻を過ぎたら、その日のうちでも、締切を過ぎたもの
   const endLeft = endTimeUp(c, end, today) ? -1 : (daysBetween(today, end) ?? 0);
-  const timed = c?.prog ?? c?.round;
   return {
     key: d.key,
     title: live?.title ?? (d.title || d.key),
     date: step?.date ?? end,
     left: step ? step.left : endLeft,
     end,
-    time: timed?.deadline === end ? deadlineTime(timed) : '',
+    time: endTime(c, end),
     step,
     stepPast: cut?.passed ?? null,
     c,

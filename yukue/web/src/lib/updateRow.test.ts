@@ -22,7 +22,7 @@ describe('政策の動きの行の、締切（rowDue）', () => {
   });
 
   it('公募・意見募集が終わったら、締め切られた日だけ。あと何日は言わない', () => {
-    expect(rowDue({ phase: 'closed', deadline: '2026-12-15', time: '17時' }, '2026-12-15', TODAY)).toEqual({ due: null, time: '', closed: '12月15日（火）' });
+    expect(rowDue({ phase: 'closed', deadline: '2026-12-15', time: '17時' }, '2026-12-15', TODAY)).toEqual({ due: null, time: '', closed: '12月15日（火）17時' });
     expect(rowDue({ phase: 'closed', deadline: '2025-11-19', time: '' }, null, TODAY).closed).toBe('2025年11月19日（水）');
   });
 
