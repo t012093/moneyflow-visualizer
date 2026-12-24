@@ -441,15 +441,19 @@ export const baseLabel = (s: string): string => s.replace(/（.*$/, '');
  * 「「子育て」」は対象にもなる）は、そのまま1つのことばにするため、かっこを残す
  */
 export function standPhrase(q: string): string {
-  const p = String(q)
+  const said = String(q)
     .normalize('NFKC')
     .trim()
-    .replace(/[。.！!？?\s]+$/, '')
-    .replace(/^(待ち受け|ウォッチ)(に|へ)、?/, '')
+    .replace(/[。.！!？?\s]+$/, '');
+  const bare = said.replace(/^(待ち受け|ウォッチ)(に|へ)、?/, '');
+  // 「ウォッチに、…を入れて」の「入れて」は、頼みのことば
+  const p = (bare === said ? bare : bare.replace(/[をも、]*(入れて|入れたい|足したい|追加したい).*$/, ''))
     .replace(
       /(について|が|を|は|に|も|、)*(新しく)?(出たら|でたら|始まったら|決まったら|きまったら|分かったら|わかったら|進んだら|動いたら|動きがあったら|成立したら|施行されたら|待ち受け|ウォッチして|追って|追いかけて|足して|追加して).*$/,
       ''
     )
+    // 「…をウォッチしたい」「…をウォッチに入れて」（「…をウォッチしたいのではなく、…」は、ちがう）
+    .replace(/[をも]、?ウォッチ((したい|[にへ])[^、。]*)?$/, '')
     .trim()
     .slice(0, 60);
   const inner = /^「([^「」『』]+)」$/.exec(p)?.[1]?.trim();
