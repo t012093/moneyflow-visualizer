@@ -44,6 +44,13 @@ const THEME_RE: readonly (readonly [ThemeId, RegExp])[] = [
   ['industry', /産業|エネルギー|農業|中小企業/]
 ];
 
+/** 質問に出てくる、分野のことば（「年金」） */
+const themeWord = (q: string): string | undefined => THEME_RE.map(([, re]) => re.exec(q)?.[0]).find(Boolean);
+
+/** 「税」「税金」「税制」だけで聞いているか（「税に関係する動き」。「消費税」「減税」「増税」は、語の一部） */
+const TAX_ALONE_RE = /(?<![\p{Script=Han}\p{Script=Katakana}ー])税(?:金|制)?(?![\p{Script=Han}\p{Script=Katakana}ー])/u;
+const TAX_TOPIC_RE = /^(?:税金|税制)$/;
+
 const matchTheme = (q: string, ctx: ChatContext): ThemeId | undefined =>
   THEME_RE.find(([id, re]) => re.test(q) && ctx.model.useById.has(id))?.[0];
 
@@ -79,6 +86,22 @@ export function budgetNamesIn(q: string, budget: BudgetFile): BudgetName[] {
   }
   const inside = (h: BudgetName, o: BudgetName): boolean => o.at <= h.at && h.at + h.len <= o.at + o.len;
   return hits.filter((h, i) => !hits.some((o, j) => j !== i && inside(h, o) && (o.len > h.len || j < i))).sort((a, b) => a.at - b.at);
+}
+
+/** at から len 字のことばが、漢字・カタカナ・英数字の続きの一部ではないか（「厚生年金」の「年金」、「年金機構」の「年金」は、語の一部） */
+const standsAlone = (q: string, at: number, len: number): boolean => !WORD_CHAR.test(q[at - 1] ?? '') && !WORD_CHAR.test(q[at + len] ?? '');
+const WORD_CHAR = /[\p{Script=Han}\p{Script=Katakana}ーA-Za-z0-9Ａ-Ｚａ-ｚ０-９]/u;
+
+/** 質問の中の、制度の名前（「（老齢）」のような終わりのかっこを外した名前も）が書いてある所（はじめと終わりの位置） */
+function programNameSpans(q: string, programs: readonly Program[]): [number, number][] {
+  const out: [number, number][] = [];
+  for (const p of programs) {
+    for (const w of [p.name, p.name.replace(/（[^（）]*）$/, '')]) {
+      const at = q.indexOf(w);
+      if (at >= 0) out.push([at, at + w.length]);
+    }
+  }
+  return out;
 }
 
 /** 「いちばん大きい」「多い順」などのことば */
@@ -210,11 +233,12 @@ export function quotedTitle(q: string): string | undefined {
 
 /**
  * ことばでサイトの中をさがして、1件でも当たるか（「さがす」の画面と同じさがし方：lib/search）。
- * localAnswer は、規則の知らない話題のことばを、これでたしかめてから、さがすボタンを先に出す
+ * localAnswer は、規則の知らない話題のことばを、これでたしかめてから、さがすボタンを先に出す。
+ * null は、読めていないファイルがあって、当たるかどうかを調べきれなかったとき（「見つかりませんでした」とは言わない）
  */
-export type SiteHits = (words: string) => boolean;
+export type SiteHits = (words: string) => boolean | null;
 
-export function localAnswer(question: string, ctx: ChatContext, hits: SiteHits = w => heldHits(w, ctx)): ChatReply {
+export function localAnswer(question: string, ctx: ChatContext, hits: SiteHits = w => heldOrUnsure(w, ctx)): ChatReply {
   const q = question;
   const { model, state } = ctx;
   const w = watchAnswer(q, ctx);
@@ -235,9 +259,12 @@ export function localAnswer(question: string, ctx: ChatContext, hits: SiteHits =
   }
   // 予算の名前（分野・内訳・財源）を先に探し、聞き方は、その名前を除いた残りのことばで見分ける
   // （内訳「国立大学・私学などへの助成」の「私」「助成」や、「陸海空をまとめる部門」の「まとめ」を、制度やまとめの質問と取りちがえない）
-  const names = budgetNamesIn(q, model.budget);
+  // 制度の名前の中に出てくることば（「年金生活者支援給付金」の「年金」）は、予算の名前ではない
+  const inProgram = programNameSpans(q, model.programs);
+  const names = budgetNamesIn(q, model.budget).filter(n => !inProgram.some(([a, b]) => a <= n.at && n.at + n.len <= b));
   const rest = names.reduce((s, n) => s.slice(0, n.at) + '　'.repeat(n.len) + s.slice(n.at + n.len), q);
-  if (/私|わたし|自分|うち/.test(rest) && /制度|補助金|助成|給付|使える|もらえる|合う/.test(rest)) return ansMatched(ctx);
+  // 「私立」「私学」「私的」「私有」などの「私」は、自分のことではない
+  if (/私(?![立学的有道鉄企費募塾設])|わたし|自分|うち/.test(rest) && /制度|補助金|助成|給付|使える|もらえる|合う/.test(rest)) return ansMatched(ctx);
   if (/情報|プライバシー|設定/.test(rest) && /使われ|扱|保存|渡/.test(rest)) return ansPrivacy(state.view === 'about');
   const useName = names.find(n => n.kind !== 'src');
   const srcName = names.find(n => n.kind === 'src');
@@ -260,22 +287,30 @@ export function localAnswer(question: string, ctx: ChatContext, hits: SiteHits =
     const name = named.find(p => p.name === body)?.name;
     const words = name ?? searchWords(body);
     const runs = wholeRuns(q);
-    return handOff(name || words.split(' ').every(w => runs.includes(w) && topicRun(w)) ? words : '', one, hits);
+    return (name || words.split(' ').every(w => runs.includes(w) && topicRun(w))) && words && hits(words) ? ansSearch(words, one.action) : one;
   }
   if (PROGRAM_RE.test(rest)) {
     const aud = matchAud(q);
     // 立場を言わずに、いま受け付けている制度を聞かれたとき（「いま受付中の補助金は？」）
     const list = callQ && aud === 'all' ? ansCalls(ctx) : ansPrograms(aud, ctx);
-    return handOff(topicWords(q, model.programs), list, hits);
+    const topic = topicWords(q, model.programs);
+    // 制度の名前に入っている分野のことば（「年金はいくらもらえる？」の「年金」）は、話題から外れる。立場も受付も聞いていなければ、
+    // 分野に関係のない一覧を答えにせず、そのことばでさがすボタンを先に
+    const word = theme && !topic && aud === 'all' && !callQ ? (useName ? q.slice(useName.at, useName.at + useName.len) : themeWord(rest)) : undefined;
+    return word && topicRun(word) && standsAlone(q, q.indexOf(word), word.length) ? ansSearch(word, list.action) : handOff(topic, list, hits, 'programs');
   }
   // 税率が変わる時期を聞かれたとき（「食料品の消費税はいつから1%になる？」「消費税減税の法律はいつから？」）は、その成立した法律の動きで答える
   const rateLaw = srcName ? rateLawOf(srcName.id, ctx) : undefined;
   if (rateLaw && RATE_CHANGE_RE.test(rest) && !/動き|ニュース|税収|いくら/.test(rest)) return ansUpdate(rateLaw, ctx);
   if (/きょう|今日|けさ|今朝|まとめ/.test(rest)) return ansBrief(ctx);
   if (/最近|動き|ニュース|法律|法案|成立|決定/.test(rest)) {
-    const list = ansUpdates(theme, /成立|公布|法律/.test(rest), ctx);
+    const lawsOnly = /成立|公布|法律/.test(rest);
+    const topic = topicWords(q, model.programs);
+    // 「税に関係する最近の動きは？」：ほかの話題がなければ、種類が「税」の動き（「消費税」のような名前は、さがすボタンのほう）
+    if (!names.length && !theme && TAX_ALONE_RE.test(rest) && (!topic || TAX_TOPIC_RE.test(topic))) return ansUpdates(undefined, lawsOnly, ctx, true);
+    const list = ansUpdates(theme, lawsOnly, ctx);
     // 分野のことば（社会保障・防衛・医療など）があれば、その分野の動き。ほかの話題のことば（「消費税」も）は、さがすボタンを先に
-    return handOff(theme ? '' : topicWords(q, model.programs), list, hits);
+    return handOff(theme ? '' : topic, list, hits, lawsOnly ? 'laws' : 'updates');
   }
   // 使いみちか財源かは、「全体のどれくらい」のような言い方ではなく、名前で決める。
   // 財源の名前が出てこなければ使いみちとして答える。両方が出てくるときは、先に出てくるほう。
@@ -570,14 +605,18 @@ function heldHits(words: string, ctx: ChatContext): boolean {
   return anyHit(held.corpora, words);
 }
 
+/** 手元の4種類でさがす。当たらず、手元のファイルにまだ届いていない・読めなかったものがあれば、null（無いとは言い切れない） */
+const heldOrUnsure = (words: string, ctx: ChatContext): boolean | null =>
+  heldHits(words, ctx) || (fileUnsure(ctx.model.data, 'matters') || fileUnsure(ctx.model.data, 'jgrants') ? null : false);
+
 /** さがすの画面が要るときに読む、大きな3種類（事業・支出先・国のデータの目録。data/lazy.ts。一度読んだものは覚えている） */
 type LaterCorpus = () => Promise<Corpus>;
 const LATER: readonly LaterCorpus[] = [() => loadRsIndex().then(projectsCorpus), () => loadRsPayees().then(payeesCorpus), () => loadCatalog().then(datasetsCorpus)];
 
 /**
  * 大きな3種類の読み込みを、答えるまでに待つ長さ（ミリ秒）。読み込みそのものは、止まった通信は1つごとに15秒たってから失敗とし、遅い回線では120秒まで続く
- * （data/load.ts の LARGE_LIMITS）ので、答えはそれを待たない。過ぎたら、大きな3種類には当たらなかったものとして答える（さがすボタンを先に出さない、
- * 前の回と同じ文）。ただし、画面を動かす操作は、押したときだけ動くボタンにする（lateReply）。読み込みは続き、次の質問とさがすの画面で使う
+ * （data/load.ts の LARGE_LIMITS）ので、答えはそれを待たない。過ぎたら、調べきれなかったと言って、いつもの答えを並べる（handOff）。
+ * 画面を動かす操作は、押したときだけ動くボタンにする（lateReply）。読み込みは続き、次の質問とさがすの画面で使う
  */
 export const LATER_WAIT_MS = 8000;
 
@@ -590,13 +629,15 @@ export const LATER_WAIT_MS = 8000;
 export const LATER_NOTE = '事業・支出先・国のデータを調べています';
 export const LATER_NOTE_MS = 400;
 
-/** 大きな3種類を順に読んで、words に当たるものがあるか（当たったところでやめる。読めなかったものは、当たらなかったものとする） */
-async function laterHits(words: string, later: readonly LaterCorpus[]): Promise<boolean> {
+/** 大きな3種類を順に読んで、words に当たるものがあるか（当たったところでやめる。当たらず、読めなかったものがあれば null） */
+async function laterHits(words: string, later: readonly LaterCorpus[]): Promise<boolean | null> {
+  let unread = false;
   for (const load of later) {
     const c = await load().catch(() => null);
-    if (c && anyHit([c], words)) return true;
+    if (!c) unread = true;
+    else if (anyHit([c], words)) return true;
   }
-  return false;
+  return unread ? null : false;
 }
 
 /**
@@ -644,11 +685,31 @@ function waitWithin<T>(p: Promise<T>, ms: number, signal: AbortSignal | undefine
   });
 }
 
+/** 話題が見つからないときに、かわりに並べる一覧の言い方 */
+const INSTEAD = { programs: '制度の一覧から答えます。', updates: '最近の動きを並べます。', laws: '最近、成立・公布された法律を並べます。' };
+
 /**
  * 話題のことば（words）でさがすボタンを先に出すか、いつもの答え（list）を返すか。さがすボタンを先に出すのは、
- * ことばがあり（topicWords・SPEND_TAIL で決めた、打ったままのまとまり）、サイトの中をさがして当たるものがあるときだけ（空の結果へは連れて行かない）
+ * ことばがあり（topicWords で決めた、打ったままのまとまり）、サイトの中をさがして当たるものがあるときだけ（空の結果へは連れて行かない）。
+ * 当たるものが無ければ、そのことを先に言ってから、いつもの答えを並べる（聞かれたことの答えに見せない。画面も動かさず、ボタンだけにする）。
+ * 調べきれなかったとき（hits が null）は、そう言って、さがすボタンも出す
  */
-const handOff = (words: string, list: ChatReply, hits: SiteHits): ChatReply => (words && hits(words) ? ansSearch(words, list.action) : list);
+function handOff(words: string, list: ChatReply, hits: SiteHits, instead: keyof typeof INSTEAD): ChatReply {
+  const found = words ? hits(words) : false;
+  if (!words) return list;
+  if (found) return ansSearch(words, list.action);
+  const ws = words.split(' ');
+  const about = ws.length === 1 ? `「${words}」のことは、` : `${ws.map(w => `「${w}」`).join('')}の${ws.length === 2 ? '両方' : 'すべて'}に当てはまるものは、`;
+  const lead = `${about}${found === null ? 'いま調べきれませんでした' : 'このサイトのデータには見つかりませんでした'}。`;
+  const late = lateReply(list);
+  const search: ReplyAction[] = found === null ? [{ label: searchLabel(words), run: { kind: 'search', query: words } }] : [];
+  const actions = [...search, ...(late.actions ?? [])];
+  // 並べる動きが無いとき（「…ありません。」の1行だけ）は、見つからなかったことだけを言う
+  if (!list.action) return { text: lead, ...(actions.length ? { actions } : {}) };
+  // 動きの一覧の見出しの行（「最近の動きです。」）は、はじめの文が言うので重ねない
+  const body = instead === 'programs' ? list.text : list.text.slice(list.text.indexOf('\n') + 1);
+  return { ...late, text: `${lead}かわりに、${INSTEAD[instead]}\n${body}`, ...(actions.length ? { actions } : {}) };
+}
 
 /** 問いの終わりの、たずねることば（「にいくら払った？」「はいまどの段階？」「について教えて」）。前に助詞があるものだけ */
 const ASK_TAIL = /(?:に|へ|は|が|を|で|って|とは|では|には|について|の)(?:いま|今)?(?:いくら|いくつ|どれ|どの|どう|どこ|だれ|誰|何|なに|なん|いつ|教えて|おしえて|知りたい|説明|わかりやすく|見せて|みせて).*$/;
@@ -926,13 +987,14 @@ function ansBrief(ctx: ChatContext): ChatReply {
   };
 }
 
-function ansUpdates(theme: ThemeId | undefined, lawsOnly: boolean, ctx: ChatContext): ChatReply {
+/** 最近の動き。theme はその分野だけ、lawsOnly は成立・公布まで進んだ法律だけ、taxOnly は種類が「税」のものだけ */
+function ansUpdates(theme: ThemeId | undefined, lawsOnly: boolean, ctx: ChatContext, taxOnly = false): ChatReply {
   const { model } = ctx;
-  const list = model.visibleUpdates.filter(u => (!theme || u.theme === theme) && (!lawsOnly || isPassedLaw(u))).slice(0, 4);
+  const list = model.visibleUpdates.filter(u => (!theme || u.theme === theme) && (!lawsOnly || isPassedLaw(u)) && (!taxOnly || u.type === 'tax')).slice(0, 4);
   if (!list.length) return { text: NOT_IN_DATA };
   // 並べた動きが、開いた一覧にすべてあるように：成立した税の法律（type が tax）も並ぶときは、種類を絞らない
-  const type = lawsOnly && list.every(u => u.type === 'law') ? 'law' : 'all';
-  const head = lawsOnly ? '最近、成立・公布された法律です。' : `${theme ? model.themeName(theme) + 'に関係する' : '最近の'}動きです。`;
+  const type = taxOnly ? 'tax' : lawsOnly && list.every(u => u.type === 'law') ? 'law' : 'all';
+  const head = taxOnly ? (lawsOnly ? '最近、成立・公布された、税の法律です。' : '税の動きです。') : lawsOnly ? '最近、成立・公布された法律です。' : `${theme ? model.themeName(theme) + 'に関係する' : '最近の'}動きです。`;
   return {
     text: `${head}\n${list
       .map(u => {
@@ -1285,23 +1347,28 @@ export function createLocalProvider(later: readonly LaterCorpus[] = LATER): Chat
       const missed: string[] = [];
       const first = localAnswer(question, context, w => heldHits(w, context) || (missed.push(w), false));
       if (!missed.length) return first;
-      const look = async (): Promise<string[]> => {
-        const found: string[] = [];
-        for (const w of missed) if (await laterHits(w, later)) found.push(w);
+      const look = async (): Promise<Map<string, boolean | null>> => {
+        const found = new Map<string, boolean | null>();
+        for (const w of missed) found.set(w, await laterHits(w, later));
         return found;
       };
       // 読み込みを待つことになったら、何を待っているかを1行で言う（すぐ済めば出さない。答える前・止めたときに消す）
       const note = options?.onActivity;
       const noteTimer = note ? setTimeout(() => note(LATER_NOTE), LATER_NOTE_MS) : undefined;
-      let found: string[] | null;
+      let found: Map<string, boolean | null> | null;
       try {
         found = await waitWithin(look(), LATER_WAIT_MS, options?.signal);
       } finally {
         clearTimeout(noteTimer);
         note?.(null);
       }
-      if (!found) return lateReply(first);
-      return found.length ? localAnswer(question, context, w => heldHits(w, context) || found.includes(w)) : first;
+      const seen = found;
+      const answer = localAnswer(question, context, w => {
+        const held = heldOrUnsure(w, context);
+        const rest = seen ? (seen.get(w) ?? null) : null;
+        return held || rest || (held === null || rest === null ? null : false);
+      });
+      return seen ? answer : lateReply(answer);
     }
   };
 }

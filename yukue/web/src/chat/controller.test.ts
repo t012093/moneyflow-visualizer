@@ -425,6 +425,8 @@ describe('会話の進行（かんたん応答）', () => {
       return { store, chat, hash: () => hash };
     };
     const LIST = { kind: 'programs', aud: 'all' } as const;
+    /** 調べきれなかった話題は、さがすボタンも出す（chat/local.ts の handOff） */
+    const FIND = { kind: 'search', query: '半導体' } as const;
 
     it('かんたん応答：大きなファイルが届かないまま、読む人がほかの画面へ行った。待つ長さを過ぎても画面は動かず、答えの下に一覧のボタン', async () => {
       vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
@@ -441,7 +443,8 @@ describe('会話の進行（かんたん応答）', () => {
         expect(hash()).toBe('updates');
         const m = chat.getState().messages[2]!;
         expect(m.action).toBeUndefined();
-        expect(replyButtons(m).map(b => b.run)).toEqual([LIST]);
+        expect(m.text).toContain('いま調べきれませんでした');
+        expect(replyButtons(m).map(b => b.run)).toEqual([FIND, LIST]);
         expect(m.text).not.toContain('決まった規則では答えられません');
         expect(chat.getState().busy).toBe(false);
       } finally {
@@ -464,8 +467,9 @@ describe('会話の進行（かんたん応答）', () => {
         const m = chat.getState().messages[2]!;
         expect(m.activity).toBeNull();
         expect(m.action).toBeUndefined();
-        expect(replyButtons(m).map(b => b.run)).toEqual([LIST]);
-        chat.runAction(replyButtons(m)[0]!.run);
+        expect(m.text).toContain('いま調べきれませんでした');
+        expect(replyButtons(m).map(b => b.run)).toEqual([FIND, LIST]);
+        chat.runAction(replyButtons(m)[1]!.run);
         expect(store.getState().view).toBe('find');
       } finally {
         vi.useRealTimers();
@@ -539,22 +543,23 @@ describe('会話の進行（かんたん応答）', () => {
       expect(NOTE.stayed).toBe('ほかの画面をご覧になっていたので、画面は動かしていません。下のボタンで開けます。');
     });
 
-    it('かんたん応答：待つ長さのうちに出た答えでも、ほかの画面へ行っていて動かさなかったなら、そう1行で言う。AIにつながらず代わりに答えたときは、その知らせに続ける', async () => {
+    it('かんたん応答：待つ長さのうちに読めずに終わった答えも、画面は動かさず、一覧はボタンで開く（動かさなかったという1行は要らない）。AIにつながらず代わりに答えたときは、その知らせに続ける', async () => {
       vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
       try {
         for (const moved of [true, false]) {
           let release = (): void => {};
           const gate = new Promise<void>(r => (release = r));
-          // 大きなファイルは、release のあとに読めずに終わる（当たらないので、一覧の答え。待つ長さは過ぎていない）
+          // 大きなファイルは、release のあとに読めずに終わる（調べきれないので、一覧はボタンだけ。待つ長さは過ぎていない）
           const { store, chat, hash } = make(createLocalProvider([() => gate.then(() => Promise.reject(new Error('読めません')))]));
           const done = chat.ask(Q);
           if (moved) store.go('updates');
           release();
           await done;
           const m = chat.getState().messages[2]!;
-          expect(m.action?.run, String(moved)).toEqual(LIST);
-          expect(hash(), String(moved)).toBe(moved ? 'updates' : 'find');
-          expect(m.note, String(moved)).toEqual(moved ? { kind: 'stayed', text: NOTE.stayed } : undefined);
+          expect(m.action, String(moved)).toBeUndefined();
+          expect(replyButtons(m).map(b => b.run), String(moved)).toEqual([FIND, LIST]);
+          expect(hash(), String(moved)).toBe(moved ? 'updates' : 'home');
+          expect(m.note, String(moved)).toBeUndefined();
         }
         // AIにつながらず、かんたん応答が代わりに答えた（知らせの欄は1つなので、AIにつながらなかった知らせに続ける）
         let release = (): void => {};

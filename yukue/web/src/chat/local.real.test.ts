@@ -203,11 +203,41 @@ describe('かんたん応答：規則の知らない話題のことば（実際�
   const grantsLabel = (x: ReplyAction): ReplyAction => (x.label === '受付中の補助金（Jグランツ）を表示' ? { ...x, label: '受付中の補助金を表示' } : x);
   /** 前の回の答え（local.round1.ts：コミット c473105 の src/chat/local.ts をそのまま写したもの）を、いまのデータで */
   const before = (q: string): ChatReply => {
-    const a = round1Answer(q, ctx());
+    // 制度の名前の中の予算の名前（「年金生活者支援給付金（老齢）」の「年金」）は、あとの回から、予算の名前と数えない：
+    // 前の回の答えも、その内訳が無い予算で（そのほかの制度の名前と同じ答えになる）
+    const inside = model.programs.filter(p => [p.name, p.name.replace(/（[^（）]*）$/, '')].some(n => q.includes(n))).flatMap(p => budgetNamesIn(p.name, model.budget).map(n => n.item ?? n.id));
+    const c = ctx();
+    const budget = { ...model.budget, use: model.budget.use.map(u => (u.drill ? { ...u, drill: { ...u.drill, items: u.drill.items.filter(i => !inside.includes(i.id)) } } : u)) };
+    const a = round1Answer(q, inside.length ? { ...c, model: { ...c.model, budget } } : c);
     return { ...a, ...(a.action ? { action: grantsLabel(a.action) } : {}), ...(a.actions ? { actions: a.actions.map(grantsLabel) } : {}) };
   };
-  /** 前の回と同じ答え：さがすボタンを先に出さないとき（どのことばも当たらないとしたとき）の答え */
-  const plain = (q: string) => localAnswer(q, ctx(), () => false);
+  /** さがすボタンを先に出さないとき（どのことばも当たらないとしたとき）の答え */
+  const missed = (q: string) => localAnswer(q, ctx(), () => false);
+  /** 話題が見つからないことを先に言う1文と、かわりに並べる一覧の言い方（右は、一覧の答えの見出しの行。制度の一覧は、答えのまま） */
+  const MISSED_RE = /^(?:「([^」]+)」のことは、|((?:「[^」]+」)+)の(?:両方|すべて)に当てはまるものは、)このサイトのデータには見つかりませんでした。かわりに、([^\n]+)\n/;
+  const INSTEAD = new Map([
+    ['制度の一覧から答えます。', ''],
+    ['最近の動きを並べます。', '最近の動きです。\n'],
+    ['最近、成立・公布された法律を並べます。', '最近、成立・公布された法律です。\n']
+  ]);
+  /** 見つからなかった話題のことば（言っていなければ ''） */
+  const missedTopic = (a: ChatReply): string => {
+    const m = MISSED_RE.exec(a.text);
+    return m ? (m[1] ?? m[2]!.slice(1, -1).replaceAll('」「', ' ')) : '';
+  };
+  /**
+   * 前の回と同じ答え：さがすボタンを先に出さないときの答えから、あとの回で足した「見つかりませんでした。かわりに…」の1文を外し、
+   * はじめのボタンを、画面を動かす操作に戻したもの（あとの回から、聞かれたことの答えでない一覧は、画面を動かさない）
+   */
+  const plain = (q: string): ChatReply => {
+    const a = missed(q);
+    const m = MISSED_RE.exec(a.text);
+    if (!m) return a;
+    expect(INSTEAD.has(m[3]!), q).toBe(true);
+    expect(a.action, q).toBeUndefined();
+    const [action, ...more] = a.actions ?? [];
+    return { ...a, text: `${INSTEAD.get(m[3]!)}${a.text.slice(m[0].length)}`, action, actions: more.length ? more : undefined };
+  };
   /** 話題のことば：どのことばも当たるとしたときに、さがすボタンに出ることば（データの中身によらない）。前の回と同じ答えになる質問は '' */
   const topicOf = (q: string): string => {
     const a = localAnswer(q, ctx(), () => true);
@@ -474,6 +504,11 @@ describe('かんたん応答：規則の知らない話題のことば（実際�
     return { ...b, sources: links.map(l => ({ ...l, name: links.some(o => o.name === l.name && at(o.url) !== at(l.url)) ? `${l.name}（${at(l.url) + 1}件目）` : l.name })) };
   };
 
+  const TAX_ONLY = new Map([
+    ['税の動きは？', '税の動きです。'],
+    ['税の法律は？', '最近、成立・公布された、税の法律です。']
+  ]);
+
   /** 成立した税の法律も並べた答えは、あとの回で、並べたものがすべて入る一覧（種類を絞らない）を開くことにした */
   const lawsNow = (b: ChatReply): ChatReply => {
     const run = b.action?.run;
@@ -485,6 +520,14 @@ describe('かんたん応答：規則の知らない話題のことば（実際�
     const differ: string[] = [];
     for (const q of all) {
       if (FALLBACK.has(q)) continue;
+      // 「税」だけの動きは、あとの回から、種類が「税」の動きだけを並べる
+      const tax = TAX_ONLY.get(q);
+      if (tax) {
+        expect(plain(q).text.split('\n')[0], q).toBe(tax);
+        expect(plain(q).action?.run, q).toEqual({ kind: 'updates', type: 'tax', theme: 'all' });
+        expect(plain(q).text.split('\n').slice(1).every(l => l.includes('（税')), q).toBe(true);
+        continue;
+      }
       const a = plain(q);
       const b = before(q);
       const ok = /^[^\n]+が使えそうな制度は\d+件です/.test(b.text)
@@ -501,12 +544,14 @@ describe('かんたん応答：規則の知らない話題のことば（実際�
     }
   });
 
-  it('さがすボタンを先に出すのは、話題のことばがあって、さがして当たるときだけ。そのほかは、前の回と同じ答え（同じ文・同じボタン・画面の動き）', () => {
+  it('さがすボタンを先に出すのは、話題のことばがあって、さがして当たるときだけ。そのほかは、前の回と同じ答え（同じ文・同じボタン・画面の動き。話題のことばが当たらないときは、見つからなかったことを先に言い、画面は動かさない）', () => {
     for (const q of all) {
       const t = topicOf(q);
       if (NEVER.includes(q)) expect(t, q).toBe('');
       if (topicQs.has(q)) expect(t, q).toBe(topicQs.get(q));
-      expect(now(q), q).toEqual(t && hits(t) ? handOff(t, q) : plain(q));
+      expect(now(q), q).toEqual(t && hits(t) ? handOff(t, q) : missed(q));
+      // 見つからなかったことを先に言うのは、話題のことばがあるときだけ（どの話題かも言う）
+      expect(missedTopic(missed(q)), q).toBe(spendQs.has(q) ? '' : t);
     }
   });
 
@@ -514,7 +559,7 @@ describe('かんたん応答：規則の知らない話題のことば（実際�
     expect(all.filter(q => !spendQs.has(q) && !topicQs.has(q) && topicOf(q))).toEqual([]);
   });
 
-  it('どの制度の名前でも：もらえる額・対象・受付・使い方の聞き方は、前の回と同じ答えで、「いくら出る？」には答える。予算・支出の質問は、名前のまま（予算の名前が入った名前は、前の回と同じ答え）', () => {
+  it('どの制度の名前でも：もらえる額・対象・受付・使い方の聞き方は、前の回と同じ答えで、「いくら出る？」には答える。予算・支出の質問は、名前のまま（予算の名前が入った名前も）', () => {
     for (const p of model.programs) {
       for (const q of QUESTIONS.forms.filter(f => !SPEND_FORMS.includes(f)).map(f => f.replace('{N}', p.name))) {
         expect(topicOf(q), q).toBe('');
@@ -523,7 +568,7 @@ describe('かんたん応答：規則の知らない話題のことば（実際�
       expect(now(`${p.name}はいくら出る？`).text, p.name).not.toContain('決まった規則では答えられません');
       for (const f of SPEND_FORMS) {
         const q = f.replace('{N}', p.name);
-        expect(topicOf(q), q).toBe(budgetNamesIn(p.name, model.budget).length ? '' : p.name);
+        expect(topicOf(q), q).toBe(p.name);
       }
     }
   });
