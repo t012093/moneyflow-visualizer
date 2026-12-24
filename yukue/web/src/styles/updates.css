@@ -3,9 +3,9 @@
      種類の切りかえ、条件の札、日ごとの節、行（左に締切・段階・種類、まん中に題、右はしに開く印）、開いた中 */
 
 /* ---------- 帯 ---------- */
-/* 種類：「すべて」の下に、2列。読み上げだけの単位が、せまい幅で横に流れる列の外へはみ出さないように、位置の基準を列に置く */
+/* 種類：「すべて」の下に、2列 */
 .up-types{display:block}
-.up-types .k-local{position:relative;display:grid;grid-template-columns:repeat(2,max-content);column-gap:clamp(18px,2cqw,30px)}
+.up-types .k-local{display:grid;grid-template-columns:repeat(2,max-content);column-gap:clamp(18px,2cqw,30px)}
 .up-types li:first-child{grid-column:1/-1}
 .up-types button{padding:5px 0}
 /* 0件は、大きな数にしないで、文の字のまま */
@@ -15,13 +15,11 @@
 .up-conds .chip{min-height:42px;padding:5px 16px;border-color:var(--deep-line);background:none;color:var(--on-deep);font-size:16px;text-align:start}
 .up-conds .chip:hover{background:rgba(255,255,255,.12)}
 .up-conds .chip .ic{width:12px;height:12px;stroke-width:2.6}
-.up-band .eyebrow{margin-top:14px;color:var(--on-deep-2);font-size:17px;line-height:1.7;word-break:keep-all}
+.up-band .eyebrow{display:flex;flex-wrap:wrap;gap:0 18px;margin-top:14px;color:var(--on-deep-2);font-size:17px;line-height:1.7;word-break:keep-all}
 #upF .ic{width:13px;height:13px;stroke-width:3;transform:rotate(90deg)}
 #upF[aria-expanded="true"] .ic{transform:rotate(-90deg)}
 
 /* ---------- 絞り込みの欄 ---------- */
-/* えらんだ札は、さわっているあいだも、塗りのまま（字が読めるように） */
-#upFP .chip[aria-pressed="true"]:hover{background:var(--fill)}
 #upFP .inp{max-width:560px}
 .up-all{display:inline-flex;align-items:center;gap:12px;min-height:46px;margin-right:12px;font-weight:700;cursor:pointer}
 .up-all input{flex:none;width:22px;height:22px;margin:0}
@@ -154,15 +152,16 @@
   /* 文字だけのリンクも、指で押せる高さに（行の高さは変えない） */
   .docs{gap:14px}
   .docs .lnk,.pt-p,.up-pt-go .lnk,.up-twin .lnk,.up-cut .lnk,.up-body>.ai-help .lnk{padding:10px 0}
-  .feed-more .btn{width:100%;max-width:320px}
+  .feed-more .btn{width:100%;max-width:420px}
   #upFP .inp{max-width:none}
 }
 
 /* ---------- 紙：日ごとの節は、ふつうの並びに。押すものと、開く印は出さない ---------- */
 @media print{
   .up-day .k-side{display:flex;align-items:baseline;gap:14px;margin-bottom:6px;break-after:avoid}
-  .up-key,.up-sign,.up-acts,.up-conds .ic,.up-pt-go,.feed-more .btn{display:none}
-  .up-conds .chip{border:0;padding:0;color:var(--ink)}
+  .up-key,.up-sign,.up-acts,.up-conds .ic,.up-pt-go{display:none}
+  /* えらんでいる条件は、文字だけ残す */
+  .up-conds .chip{display:inline;border:0;padding:0;color:var(--ink)}
   .up-types{display:none}
   .up-band .eyebrow{color:var(--quiet)}
   .up-end{padding-left:0}

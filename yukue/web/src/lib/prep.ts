@@ -105,11 +105,12 @@ export const tsu = (n: number): string => (n < 10 ? `${n}つ` : `${n}個`);
 export const prepCount = (done: number, all: number): string =>
   done >= all ? (all > 1 ? `${tsu(all)}とも、すみました` : 'すみました') : done ? `${tsu(all)}のうち${tsu(done)}` : `${tsu(all)}あります`;
 
-/** 行の中の進みぐあい：書類があれば書類、無ければ対象の確認。どちらも無ければ null */
-export function prepProgress(x: Pick<Prep, 'checks' | 'needs' | 'checked' | 'ready'>): { done: number; all: number; text: string } | null {
+/** 行の中の進みぐあい：書類があれば書類、無ければ対象の確認。どちらも無ければ null。end は、数のあとのことば（電話の幅では出さない） */
+export function prepProgress(x: Pick<Prep, 'checks' | 'needs' | 'checked' | 'ready'>): { done: number; all: number; text: string; end: string } | null {
   const [what, done, all, end] = x.needs.length ? ['書類', x.ready, x.needs.length, 'そろいました'] : ['対象の確認', x.checked, x.checks.length, 'すみました'];
   if (!all) return null;
-  return { done, all, text: `${what}は、${done >= all ? end : done ? `${tsu(all)}のうち${tsu(done)} ${end}` : `${tsu(all)}あります`}。` };
+  if (done && done < all) return { done, all, text: `${what}は、${tsu(all)}のうち${tsu(done)}`, end: `${end}。` };
+  return { done, all, text: `${what}は、${done ? end : `${tsu(all)}あります`}。`, end: '' };
 }
 
 /** 次にすることの1文。書類は、名前のかっこ書きを外して短く */

@@ -135,5 +135,5 @@ button.qchip:hover{text-decoration-thickness:3px}
 
 /* 印刷：足すためのもの（欄・候補・例）と、行のボタンは刷らない */
 @media print{
-  .w-mv .k-go>.ic,#w-moved .k-note,.w-screen,.w-form,.w-draft,.w-ex,.w-start,.k-act,.w-ways,.w-miss .lnk,.k-undo .lnk{display:none!important}
+  .w-mv .k-go>.ic,#w-moved .k-note,.w-screen,.w-form,.w-draft,.w-ex,.w-start,.w-ways,.w-miss .lnk{display:none!important}
 }

@@ -85,7 +85,7 @@ input,select,textarea{font:inherit;color:inherit;letter-spacing:inherit}
 /* 大きな数（Outfit） */
 .n{font-family:var(--font-num);font-weight:300;letter-spacing:-.005em}
 /* 途中で折らないことば（数と単位・日付。.up-nw は、文の中の日付と短いかっこ書き：components/KeepDates.tsx） */
-.nb,.up-nw,.tie{white-space:nowrap}
+.nb,.up-nw,ja-t{white-space:nowrap}
 /* 1つの文。行が足りないときは、文の切れ目で折る */
 .sn{display:inline-block;max-width:100%}
 .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
@@ -272,7 +272,7 @@ input[type="checkbox"],input[type="radio"]{accent-color:var(--fill)}
 .st.closed{color:var(--quiet);font-weight:500}
 .st.soon{color:var(--soon)}
 /* AIが書いた文の印（components/UpdateBits.tsx の AiTag）：ほかの印とちがう、細いふちの小さな札。題や文のすぐあとに置く */
-.up-ai{display:inline-block;margin-left:8px;padding:1px 9px;border:1px solid var(--dot-line);border-radius:12px;color:var(--quiet);font-size:13px;font-weight:500;line-height:1.5;letter-spacing:.02em;white-space:nowrap;text-decoration:none;vertical-align:.12em}
+.up-ai{display:inline-block;margin-left:8px;padding:0 10px;border:1px solid var(--dot-line);border-radius:13px;color:var(--quiet);font-size:15px;font-weight:500;line-height:1.55;letter-spacing:.02em;white-space:nowrap;text-decoration:none;vertical-align:.12em}
 a.up-ai:hover{border-color:var(--ink);color:var(--ink)}
 .ai-help{font-size:16px;line-height:1.7;color:var(--quiet)}
 .ai-help .lnk{margin-left:.6em}
@@ -293,6 +293,9 @@ a.up-ai:hover{border-color:var(--ink);color:var(--ink)}
    せまい画面と、指で操作する端末では、ことばのボタンの押せる範囲を 44px の高さにする */
 @media (max-width:1023.98px),(pointer:coarse){
   .lnk,.tog,.srcl{padding:10px 0}
+  /* リンクになっているAIの札は、小さいまま、押せる範囲だけを広げる */
+  .up-ai-l{position:relative}
+  .up-ai-l::after{content:"";position:absolute;inset:-11px -4px}
 }
 @media (max-width:719.98px){
   .btn{min-height:52px;border-radius:26px}
@@ -323,13 +326,17 @@ a.up-ai:hover{border-color:var(--ink);color:var(--ink)}
   :root{print-color-adjust:exact;-webkit-print-color-adjust:exact;--header-h:40px}
   body{font-size:14px}
   body::before,.skip,.nav,.hdr-act,.dock,.scrim,.tabbar,.keep,.keep-float,.tip,.foot-go{display:none!important}
-  .hdr{position:static;background:none}
+  .hdr{position:static;background:none;box-shadow:none!important}
+  :focus,:focus-visible{outline:0!important}
   .hdr-in{max-width:none;height:auto;min-height:40px;padding:0 0 8px}
   .shell,.shell.dock-open,.col{display:block;min-height:0}
   .main{width:auto;padding:0}
   .main>*,.foot>*{--m:0px}
   .foot-in{padding:24px 0 0}
+  /* 紙では押せないもの（サイトの中のボタン・えらんでいない札）は、刷らない。外のページへのボタンは、番地のついたリンクにして残す */
+  .btn:not([target]),button.lnk,.tog,.chip:not([aria-pressed="true"]){display:none}
+  .btn[target]{display:inline;width:auto;min-height:0;padding:0;border:0;background:none;color:var(--ink);text-align:start;text-decoration:underline;text-underline-offset:.28em}
   h1,h2,h3{break-after:avoid}
   article,figure{break-inside:avoid}
-  a[target="_blank"][href^="http"]:not(.credit-url):not(.pj-credit a)::after{content:" " attr(href);display:inline;font-size:9px;font-weight:500;line-height:1.4;color:var(--quiet);text-decoration:none;overflow-wrap:anywhere;word-break:break-all;white-space:normal}
+  a[target="_blank"][href^="http"]:not(.credit-url):not(.pj-credit a)::after{content:" " attr(href);display:inline;font-size:11px;font-weight:500;line-height:1.4;color:var(--quiet);text-decoration:none;overflow-wrap:anywhere;word-break:break-all;white-space:normal}
 }

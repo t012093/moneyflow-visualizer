@@ -73,7 +73,7 @@ export function argParams(arg: string): URLSearchParams {
 
 /**
  * 申請の準備の段階の、アドレスでの名前（#apply/制度/段階）。並びは content.ts の ASTEPS と同じ
- * （0：対象の確認、1：そろえるもの、2：下書き、3：提出）
+ * （0：対象を確かめる、1：書類をそろえる、2：下書きをつくる、3：提出する）
  */
 export const APPLY_STEP_KEYS = ['check', 'needs', 'draft', 'submit'] as const;
 

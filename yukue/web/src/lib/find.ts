@@ -9,9 +9,6 @@ import type { Match, ProgramMatch, RuleCheck } from './match.ts';
 import { PROFILE_FIELDS, type KindId, type ProfileField } from './profile.ts';
 import { isHttps } from './updates.ts';
 
-/** 段階（合いそうな順） */
-export const LEVELS: readonly MatchLevel[] = (Object.keys(LV) as MatchLevel[]).sort((a, b) => LV[a].o - LV[b].o);
-
 /** 設定の項目の名前（マイページの見出しと同じ言い方）。従業員の数は、NPO・団体では「職員の数」 */
 export const FIELD_LABEL: Record<ProfileField, string> = {
   kids: '子ども',
@@ -286,13 +283,6 @@ export function fitAnswer(g: ProgramGroups): FitAnswer {
   if (g.when.length) return { text: whenName(g.when), n: g.when.length };
   if (g.over.length) return { text: 'いまの設定で合いそうな制度は、どれも受付が終わりました。' };
   return { text: 'いまの設定で合いそうな制度は、ありません。' };
-}
-
-/** 段階ごとの数（どの段階も 0 から） */
-export function levelCounts(list: readonly ProgramMatch[]): Record<MatchLevel, number> {
-  const out = { high: 0, when: 0, later: 0, maybe: 0, no: 0 } satisfies Record<MatchLevel, number>;
-  for (const x of list) out[x.m.lv]++;
-  return out;
 }
 
 /* ---------- 答えると分かること ---------- */

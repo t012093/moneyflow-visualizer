@@ -10,7 +10,7 @@
  *   P・Ja   … 文節の切れ目でだけ折る段落・文（帯の答え・見出し・行の名前などは、渡した文字を、ここが同じように折る）
  * 中身（何を数えるか・何を行にするか）は、それぞれの画面が決める。ここは形だけ
  */
-import { Children, Fragment, isValidElement, useId, useState, type CSSProperties, type HTMLAttributes, type ReactNode } from 'react';
+import { Children, createElement, Fragment, isValidElement, useId, useLayoutEffect, useRef, useState, type CSSProperties, type HTMLAttributes, type ReactNode } from 'react';
 import type { DueView } from '../lib/due.ts';
 import { prefersReducedMotion } from '../lib/hooks.ts';
 import { phrases, tie } from '../lib/phrase.ts';
@@ -22,7 +22,8 @@ const pct = (share: number): string => `${Math.round(Math.min(1, Math.max(0, Num
 
 /**
  * 文節の切れ目に折れ目（<wbr>）を置いた文。切れ目は lib/phrase.ts が決めるので、どのブラウザーでも同じ所で折れる
- * （Safari と Firefox には、文節で折る CSS が無い）。ブラウザーが自分で折る記号の所は、離さない（.tie。lib/phrase.ts の tie）。
+ * （Safari と Firefox には、文節で折る CSS が無い）。ブラウザーが自分で折る記号の所は、離さない（<ja-t>。lib/phrase.ts の tie）。
+ * <span> にしないのは、それぞれの部品の span への決まり（字の大きさ・行を分ける）に当たらないように。
  * 字はそのまま（読み上げ・コピー・検索も同じ）。
  * 置く先は、字のあいだで折らない所（styles/kit.css の .ja など、word-break:keep-all）。title は、制度や発表の題（漢字の長い並びがあるもの）
  */
@@ -35,7 +36,7 @@ export function Ja({ text, title = false }: { text: string; title?: boolean }) {
           <Fragment key={i}>
             {i > 0 && <wbr />}
             {at > 0 && p.slice(0, at)}
-            {at < p.length && <span className="tie">{p.slice(at)}</span>}
+            {at < p.length && createElement('ja-t', null, p.slice(at))}
           </Fragment>
         );
       })}
@@ -123,11 +124,25 @@ export interface LocalItem {
   go?: () => void;
 }
 
+/** えらんでいるもののとなりに見せておく幅（まだ続きがあると分かるように） */
+const LOCAL_EDGE = 40;
+
 /**
  * 帯の中のメニュー。この画面の節へ移る（to）、ほかのアドレスへ（href）、画面の中の切りかえ（on と go）のどれか。
  * 切りかえだけのものは、案内（nav）ではなく、まとまり（group）として名前を付ける。電話の幅では、横に流れる1列になる
  */
 export function Local({ items, label, className }: { items: readonly LocalItem[]; label: string; className?: string }) {
+  const row = useRef<HTMLUListElement>(null);
+  const on = items.findIndex(x => x.on);
+  // 横に流れる幅で、いまえらんでいるものが列の外に隠れないようにする（列の中だけを動かす）
+  useLayoutEffect(() => {
+    const ul = row.current;
+    const li = ul?.children[on];
+    if (!ul || !li || ul.scrollWidth <= ul.clientWidth) return;
+    const [b, r] = [li.getBoundingClientRect(), ul.getBoundingClientRect()];
+    const by = b.right > r.right - LOCAL_EDGE ? b.right - r.right + LOCAL_EDGE : b.left < r.left + LOCAL_EDGE ? b.left - r.left - LOCAL_EDGE : 0;
+    if (by) ul.scrollTo({ left: ul.scrollLeft + by, behavior: 'instant' });
+  }, [on]);
   const inner = (x: LocalItem): ReactNode => (
     <>
       {x.short ? (
@@ -147,7 +162,7 @@ export function Local({ items, label, className }: { items: readonly LocalItem[]
     </>
   );
   const list = (
-    <ul className="k-local">
+    <ul className="k-local" ref={row}>
       {items.map(x => (
         <li key={x.label}>
           {x.href ? (

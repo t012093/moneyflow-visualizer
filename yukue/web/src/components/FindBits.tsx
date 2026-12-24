@@ -145,6 +145,3 @@ export function PagedRows<T>({ id, list, limit, keyOf, row, must }: { id: string
     </div>
   );
 }
-
-// 前の形の画面が、まだここから読み込んでいるもの（FindBitsOld.tsx）
-export { CheckLegend, CutChip, CutPast, DueChip, Fold, LevelMark, LevelTally, OfficialLink, Tick } from './FindBitsOld.tsx';

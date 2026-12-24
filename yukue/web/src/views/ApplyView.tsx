@@ -5,7 +5,7 @@
  * 手伝うのは、ご本人が自分の申請書を書くところまで。提出は、ご本人が公式の窓口で行う（ゆくえは送信を代行しない。理由は content.ts の LAW_NOTE）。
  * 開いただけでは記録を作らない。記録は、印を付けたり、答えを書いたりしたときにできる
  */
-import { useEffect, useRef, useState, type FocusEvent, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { ApplyMenu, ApplyNone } from '../components/apply/ApplyMine.tsx';
 import { DraftStep, KeptDraft } from '../components/apply/ApplyDraft.tsx';
 import { Checked, CheckStep, itemId, NeedsStep, SubmitStep, type StepProps } from '../components/apply/ApplySteps.tsx';
@@ -17,7 +17,7 @@ import { Band, Fold, Ja, Num, P, Section } from '../components/Kit.tsx';
 import { WaitButton } from '../components/ProgramAct.tsx';
 import { NotHereLine } from '../components/States.tsx';
 import { SaveNote } from '../components/Unsaved.tsx';
-import { focusQuietly, say } from '../components/viewFocus.ts';
+import { say } from '../components/viewFocus.ts';
 import type { Model } from '../data/model.ts';
 import { applyLead, applySteps, draftText, hasDraft, newAppRecord, stepIn, type AppRecord } from '../lib/apply.ts';
 import { applyAnswer, applySupport, cutInBand, holesOf, lineOf, todoOf, type Todo } from '../lib/applyPage.ts';
@@ -42,7 +42,7 @@ export function applyTarget(programs: Model['programs'], arg: string, applyId: s
 
 /**
  * いまの段階（content.ts の ASTEPS の番号）。アドレスに段階があればそれ（#apply/制度/段階）。なければ、この端末の記録で
- * 最後に進めた段階。記録もなければ「対象の確認」（ほかの人から届いたアドレスは、そこから始まる）。
+ * 最後に進めた段階。記録もなければ「対象を確かめる」（ほかの人から届いたアドレスは、そこから始まる）。
  * どれも、その制度にない段階（前の版の記録やアドレスが指す「下書き」、受付が終わった回の「下書き」など）なら、その前にある段階のうち、
  * いちばん後ろ（lib/apply.ts の stepIn）。over は、受付が終わった回か（lib/find.ts の isOver）
  */
@@ -178,18 +178,14 @@ function Prepare({ p, ap, arg }: { p: Program; ap: ProgramApply; arg: string }) 
       </button>
     )
   );
-  // 画面を切り替えたときのフォーカスは h1 に来る（App.tsx）。この画面で読みはじめるのは、制度の名前
-  const toName = (e: FocusEvent<HTMLElement>): void => {
-    const name = e.target.tagName === 'H1' && document.getElementById(NAME_ID);
-    if (name) focusQuietly(name);
-  };
   return (
-    <section className="view ap" id="v-apply" data-view="apply" onFocus={toName}>
+    <section className="view ap" id="v-apply" data-view="apply">
       <Band
         title="申請の準備"
         local={<ApplyMenu current={p} />}
         top={
-          <h2 className="k-top" id={NAME_ID}>
+          // この画面で読みはじめるのは、制度の名前（画面を切り替えたときのフォーカス：viewFocus.ts の mainTarget）
+          <h2 className="k-top" id={NAME_ID} data-start>
             <Ja text={p.name} title />
           </h2>
         }

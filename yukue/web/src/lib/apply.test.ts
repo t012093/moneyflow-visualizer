@@ -7,15 +7,15 @@ const DRAFT = { q1: 'Q1', q1ph: '', q2: 'Q2', q2ph: '', parts: [{ id: 'gaiyo', n
 
 describe('申請の準備の段階は、制度のデータにあるものだけ', () => {
   it('下書きのひな形があれば4つ。なければ「下書き」を出さない。そろえるものの一覧がなければ「そろえるもの」も出さない', () => {
-    expect(applySteps({ needs: [NEED], draft: DRAFT }).map(i => ASTEPS[i])).toEqual(['対象の確認', 'そろえるもの', '下書き', '提出']);
-    expect(applySteps({ needs: [NEED], draft: null }).map(i => ASTEPS[i])).toEqual(['対象の確認', 'そろえるもの', '提出']);
-    expect(applySteps({ needs: [], draft: null }).map(i => ASTEPS[i])).toEqual(['対象の確認', '提出']);
-    expect(applySteps({ needs: [], draft: DRAFT }).map(i => ASTEPS[i])).toEqual(['対象の確認', '下書き', '提出']);
+    expect(applySteps({ needs: [NEED], draft: DRAFT }).map(i => ASTEPS[i])).toEqual(['対象を確かめる', '書類をそろえる', '下書きをつくる', '提出する']);
+    expect(applySteps({ needs: [NEED], draft: null }).map(i => ASTEPS[i])).toEqual(['対象を確かめる', '書類をそろえる', '提出する']);
+    expect(applySteps({ needs: [], draft: null }).map(i => ASTEPS[i])).toEqual(['対象を確かめる', '提出する']);
+    expect(applySteps({ needs: [], draft: DRAFT }).map(i => ASTEPS[i])).toEqual(['対象を確かめる', '下書きをつくる', '提出する']);
   });
 
   it('受付が終わった回（over）には、下書きのひな形があっても「下書き」の段階を出さない（無い下書きを約束しない）', () => {
-    expect(applySteps({ needs: [NEED], draft: DRAFT }, true).map(i => ASTEPS[i])).toEqual(['対象の確認', 'そろえるもの', '提出']);
-    expect(applySteps({ needs: [], draft: DRAFT }, true).map(i => ASTEPS[i])).toEqual(['対象の確認', '提出']);
+    expect(applySteps({ needs: [NEED], draft: DRAFT }, true).map(i => ASTEPS[i])).toEqual(['対象を確かめる', '書類をそろえる', '提出する']);
+    expect(applySteps({ needs: [], draft: DRAFT }, true).map(i => ASTEPS[i])).toEqual(['対象を確かめる', '提出する']);
     // 受付中（over でない）は、いままでどおり
     expect(applySteps({ needs: [NEED], draft: DRAFT }, false)).toEqual(applySteps({ needs: [NEED], draft: DRAFT }));
     // 記録やアドレスが「下書き」を指していたら、その前の段階

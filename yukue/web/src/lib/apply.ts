@@ -4,7 +4,7 @@ import { dayText, parseYmd } from './dates.ts';
 import { isHttps } from './updates.ts';
 
 export interface AppRecord {
-  /** 最後にえらんだ段階（content.ts の ASTEPS の番号。0：対象の確認 〜 3：提出。その制度にない段階のこともある：applySteps・stepIn） */
+  /** 最後にえらんだ段階（content.ts の ASTEPS の番号。0：対象を確かめる 〜 3：提出する。その制度にない段階のこともある：applySteps・stepIn） */
   step: number;
   /** そろえたものの印 */
   checks: Record<string, boolean>;

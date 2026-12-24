@@ -285,7 +285,6 @@ export function UnsavedMark() {
             <p id={id + '-why'}>このブラウザーに保存できませんでした。保存を止める設定か、空きがないのかもしれません。このタブを閉じると消えます。</p>
             <div className="keep-act">
               <button className="btn btn-solid" type="button" ref={saveRef} aria-describedby={id + '-why'} onClick={save}>
-                <Ic name="note" />
                 ファイルに保存
               </button>
             </div>
@@ -318,7 +317,6 @@ export function SaveNote({ keys, what, id, inRow = false }: { keys: readonly Sav
         <span id={id}>{`${what ?? unsavedNames(off)}は、このブラウザーに保存できていません。このタブを閉じると消えます。`}</span>
       </p>
       <button className="btn btn-ghost" type="button" onClick={save}>
-        <Ic name="note" />
         ファイルに保存
       </button>
       <p className="keep-msg" role="status">

@@ -13,9 +13,6 @@ import { prepNextText, tsu, type Prep, type PrepItem } from './prep.ts';
 import type { Profile } from './profile.ts';
 import { NEAR_DAYS } from './watch.ts';
 
-/** 段階の見出し（番号は content.ts の ASTEPS と同じ） */
-export const STEP_HEADS = ['対象を確かめる', '書類をそろえる', '下書きをつくる', '提出する'] as const;
-
 /* ---------- 帯 ---------- */
 
 type Dated = Pick<Program, 'status' | 'statusText' | 'deadline' | 'cutoffs' | 'short' | 'amt'>;

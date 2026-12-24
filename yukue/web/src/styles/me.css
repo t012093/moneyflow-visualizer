@@ -33,7 +33,7 @@
   .me-short:first-child,.k-long+.me-short{margin-top:10px}
   .me-short~.me-short{margin-top:0}
   .me-cmp{display:block}
-  .me-cmp .btn{width:100%;max-width:320px;margin-top:20px}
+  .me-cmp .btn{width:100%;max-width:420px;margin-top:20px}
   .me-in{display:block;width:fit-content;margin:6px 0 0}
 }
 @media print{

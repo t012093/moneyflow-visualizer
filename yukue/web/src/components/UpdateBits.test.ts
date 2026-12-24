@@ -6,7 +6,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import { AI_MADE } from '../lib/aiMark.ts';
 import { AI_MARK, updateStage, type RowStage, type Twin } from '../lib/updates.ts';
-import { CutPast } from './FindBits.tsx';
+import { CutPast } from './CutLine.tsx';
 import { update } from '../test/fixtures.ts';
 import { AiAfter, AiHelp, AiTag, KeepDates, StageDots, StageLine, StageMark, stepForm, stoppedStep, TwinLine, UNDATED_MARK, UNRECORDED_MARK, unrecordedNote } from './UpdateBits.tsx';
 
@@ -94,7 +94,7 @@ describe('行の中の短いかっこ書きと日付と年度と残りの日数�
   });
 });
 
-describe('手順の期限を過ぎたことの1文（FindBits.tsx の CutPast。制度のカード・政策の動きのカード・ウォッチの案件と締切の札）', () => {
+describe('手順の期限を過ぎたことの1文（CutLine.tsx の CutPast。制度をさがすと申請の準備・政策の動き・ウォッチの行）', () => {
   const p = { status: 'open' as const, deadline: '2026-12-15', cutoffs: [{ what: '事業支援計画書（様式4）の発行依頼', date: '2026-12-04' }] };
 
   it('日付と短いかっこ書きは、狭い画面でも途中で折らない（KeepDates と同じ囲み）。文の字は変えない', () => {

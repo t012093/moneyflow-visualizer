@@ -3,7 +3,7 @@
  * 段階はアドレス（#apply/制度/段階）にも書くので、「戻る」「進む」と、ほかの画面から段階を指すリンクも、ここで受ける
  */
 import { useEffect, useRef, type RefObject } from 'react';
-import { STEP_HEADS } from '../../lib/applyPage.ts';
+import { ASTEPS } from '../../content.ts';
 import { prefersReducedMotion } from '../../lib/hooks.ts';
 import { placeOf } from '../../lib/scrollMemory.ts';
 import { APPLY_STEP_KEYS } from '../../state/route.ts';
@@ -58,7 +58,7 @@ export function useStepPlace(id: string, name: string, asked: number | null, ste
       // 前に見ていた位置へは、App.tsx が戻すので、動かさない
       if (kept) {
         if (!was) return;
-        say(`申請の準備：${was.id === id ? (STEP_HEADS[step] ?? '') : name}`);
+        say(`申請の準備：${was.id === id ? (ASTEPS[step] ?? '') : name}`);
         if (adrift(step)) (was.id === id ? head(step) : document.getElementById(NAME_ID))?.focus({ preventScroll: true });
       } else if (asked !== null) showStep(step, !!was);
       else if (was) {

@@ -12,9 +12,6 @@
 .ap-strip:not(:has(>:not(:empty))){display:none}
 .ap-strip{padding-bottom:28px}
 
-/* 横に流れるメニューの中の、読み上げだけのことば（件）が、ページの幅を広げないように */
-.ap .k-local{position:relative}
-
 /* ---------- 段階 ---------- */
 /* 見出しは、その段階へ移るボタン */
 .ap-h{display:flex;align-items:baseline;gap:12px;color:inherit;font:inherit;text-align:start}
@@ -81,7 +78,6 @@
   .ap .k-state{margin-top:0}
 }
 @container main (max-width:719.98px){
-  .ap .k-band-b .btn{max-width:none}
   .ap-none .k-top{font-size:21px}
   .ap-day{margin-right:12px}
   .ap-reasons li{display:block}

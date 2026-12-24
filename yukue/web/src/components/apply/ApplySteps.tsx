@@ -1,9 +1,9 @@
 /** 申請の準備の段階（形は styles/kit.css の .k-steps）：対象を確かめる・書類をそろえる・提出する。下書きは ApplyDraft.tsx */
 import { useState, type ReactNode } from 'react';
-import { LV } from '../../content.ts';
+import { ASTEPS, LV } from '../../content.ts';
 import { LAW_SECTION_ID } from '../../lib/about.ts';
 import { doneText, submitLink, type AppRecord } from '../../lib/apply.ts';
-import { otherText, STEP_HEADS, type Line, type Todo } from '../../lib/applyPage.ts';
+import { otherText, type Line, type Todo } from '../../lib/applyPage.ts';
 import { dayText } from '../../lib/dates.ts';
 import { cardChecks, CHECK_WORD, isCutPast, tickLevel, type CardCheck } from '../../lib/find.ts';
 import type { Match } from '../../lib/match.ts';
@@ -42,7 +42,7 @@ export function StepSection({ n, no, now, reached, thru, side, children, acts }:
     <button className="ap-h" id={`${stepId(n)}-b`} type="button" aria-current={now === n ? 'step' : undefined} onClick={() => acts.goStep(n)}>
       <span className="n">{no}</span>
       <span>
-        <Ja text={STEP_HEADS[n] ?? ''} title />
+        <Ja text={ASTEPS[n] ?? ''} title />
       </span>
     </button>
   );

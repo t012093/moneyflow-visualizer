@@ -11,7 +11,7 @@ const text = (s: string): string => s.replace(/<[^>]+>/g, '');
 const shape = (el: ReactElement): string =>
   html(el)
     .replaceAll('<wbr/>', '')
-    .replace(/<span class="tie">([^<]*)<\/span>/g, '$1');
+    .replace(/<\/?ja-t>/g, '');
 
 describe('文（Ja）と数（Num）', () => {
   it('折れ目を足しても、読む字は変わらない。あぶない字は、字のまま出す', () => {
@@ -21,11 +21,11 @@ describe('文（Ja）と数（Num）', () => {
     expect(html(createElement(Ja, { text: '<b>太字</b>の題' }))).not.toContain('<b>');
   });
 
-  it('ブラウザーが自分で折る記号の所は、離さない（.tie）。読む字は変わらない', () => {
+  it('ブラウザーが自分で折る記号の所は、離さない（<ja-t>）。読む字は変わらない', () => {
     const out = html(createElement(Ja, { text: '「ガイドライン（案）」の意見を募集します～電子処方箋～', title: true }));
     expect(text(out)).toBe('「ガイドライン（案）」の意見を募集します～電子処方箋～');
-    expect(out).toMatch(/<span class="tie">[^<]*」の<\/span>/);
-    expect(out).toMatch(/<span class="tie">[^<]*箋～<\/span>$/);
+    expect(out).toMatch(/<ja-t>[^<]*」の<\/ja-t>/);
+    expect(out).toMatch(/<ja-t>[^<]*箋～<\/ja-t>$/);
     expect(html(createElement(Ja, { text: '児童手当' }))).toBe('児童手当');
   });
 
@@ -200,10 +200,10 @@ describe('帯（Band）・メニュー（Local）・節（Section）', () => {
 
 describe('いくつのうち、いくつ（Prog）・たたんだ中身（Fold）', () => {
   it('すんだ数だけ塗り、残りは空き。読みは、ことばで', () => {
-    const out = html(createElement(Prog, { done: 2, all: 4, children: '書類は、4つのうち2つ そろいました。' }));
+    const out = html(createElement(Prog, { done: 2, all: 4, children: '書類は、4つのうち2つそろいました。' }));
     expect(out.match(/class="is-on"/g)).toHaveLength(2);
     expect(out.match(/<i/g)).toHaveLength(4);
-    expect(text(out)).toBe('書類は、4つのうち2つ そろいました。');
+    expect(text(out)).toBe('書類は、4つのうち2つそろいました。');
   });
 
   it('ならんだ大きな数は、ことばの下に。行き先があれば、ことばがリンク', () => {

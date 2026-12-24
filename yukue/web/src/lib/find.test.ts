@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { program, programs } from '../test/fixtures.ts';
 import type { Program } from '../types.ts';
-import { askFields, cardChecks, cutNextText, cutoffOf, deadlineTime, dueOf, fieldLabel, fitAnswer, fitList, groupAll, groupPrograms, isCutPast, isOpenNow, isOver, LEVELS, levelCounts, namesDate, orderMatches, programsFor, reasonsOf, sourcesOf, statusLine, statusWord } from './find.ts';
+import { askFields, cardChecks, cutNextText, cutoffOf, deadlineTime, dueOf, fieldLabel, fitAnswer, fitList, groupAll, groupPrograms, isCutPast, isOpenNow, isOver, namesDate, orderMatches, programsFor, reasonsOf, sourcesOf, statusLine, statusWord } from './find.ts';
 import { matchPrograms, type Match, type ProgramMatch } from './match.ts';
 import { PF0, type Profile } from './profile.ts';
 import { dayText } from './dates.ts';
@@ -47,7 +47,6 @@ describe('締切と受付', () => {
 
 describe('合う制度の並べ方', () => {
   it('段階の順が先。段階は合いそうな順に5つ', () => {
-    expect(LEVELS).toEqual(['high', 'when', 'later', 'maybe', 'no']);
     const list = [pm('a', 'no'), pm('b', 'maybe'), pm('c', 'high'), pm('d', 'when'), pm('e', 'later')];
     expect(ids(orderMatches(list, TODAY))).toEqual(['c', 'd', 'e', 'b', 'a']);
   });
@@ -80,14 +79,6 @@ describe('合う制度の並べ方', () => {
     expect(ids(orderMatches(list, TODAY))).toEqual(['x', 'y']);
     expect(ids(list)).toEqual(before);
     expect(orderMatches([], TODAY)).toEqual([]);
-  });
-
-  it('段階ごとの数（ない段階は 0）', () => {
-    expect(levelCounts([])).toEqual({ high: 0, when: 0, later: 0, maybe: 0, no: 0 });
-    expect(levelCounts([pm('a', 'high'), pm('b', 'high'), pm('c', 'no')])).toEqual({ high: 2, when: 0, later: 0, maybe: 0, no: 1 });
-    const all = matchPrograms(programs, pf({ kind: 'person' }));
-    const n = levelCounts(all);
-    expect(Object.values(n).reduce((a, b) => a + b, 0)).toBe(programs.length);
   });
 });
 

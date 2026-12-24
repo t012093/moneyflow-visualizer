@@ -74,5 +74,5 @@
 }
 /* 紙では、押すもの（ボタン・えらぶ札・設定の欄）を出さない */
 @media print{
-  .fd-row :is(.k-act,.k-more-b,.fd-ask,.fd-ai),.fd-pick,.fd-area,.fd-try,#fd-settings,#fd-no .k-two-b,#fd-asks .k-act,#v-find .k-after button{display:none}
+  .fd-row :is(.fd-ask,.fd-ai),.fd-pick,.fd-area,.fd-try,#fd-settings{display:none}
 }
