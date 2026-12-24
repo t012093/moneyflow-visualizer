@@ -91,6 +91,11 @@ async function openAs(R, who, options = {}, route = null) {
   const page = await context.newPage();
   const errors = [];
   page.on('pageerror', e => errors.push(String(e)));
+  // コンソールのエラーと警告も（止めた外へのリクエストの分は数えない）
+  page.on('console', m => {
+    const from = m.location().url || '';
+    if (/^(?:error|warning)$/.test(m.type()) && (!from || from.startsWith(BASE))) errors.push(`${m.type()}: ${m.text()} ${from}`);
+  });
   return { context, page, errors };
 }
 

@@ -140,7 +140,7 @@ async function paper(R) {
           check(at, '途中で止まらずに、終わりまで確かめる', false, String((e && e.stack) || e).slice(0, 400));
         }
       }
-      check(name + (who === 'new' ? '（はじめて）' : ''), 'ページのエラーがない（印刷）', errors.length === 0, errors.slice(0, 3));
+      check(name + (who === 'new' ? '（はじめて）' : ''), 'コンソールにエラーがない（印刷）', errors.length === 0, errors.slice(0, 3));
       await context.close();
     }
   }));

@@ -233,7 +233,7 @@ async function walk(R, where, at, options) {
         await page.screenshot({ path: path.join(SHOTS, `dates-${where.replace(/[^\w+]+/g, '_')}-${p.name}.png`) });
       }
     }
-    check(`${where}${who === 'new' ? '（はじめて）' : ''}`, 'ページのエラーが無い', errors.length === 0, errors.slice(0, 5));
+    check(`${where}${who === 'new' ? '（はじめて）' : ''}`, 'ページとコンソールのエラーが無い', errors.length === 0, errors.slice(0, 5));
     await context.close();
   }
   check(where, '日付を、ほんとうに読んで見ている', dates > 100, { dates });

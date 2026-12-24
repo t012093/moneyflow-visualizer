@@ -239,9 +239,10 @@ async function firstVisit(R) {
         return false;
       });
       const bodies = [];
-      page.on('response', res => {
+      // 量は「上」のときだけ数える。閉じたあとに読めなかったものは null（数えた形の中に null があれば、量の確かめは落ちる）
+      if (spot === '上') page.on('response', res => {
         const path = res.url().slice(BASE.length);
-        if (/fonts-[^/]*\.css$|\.woff2$/.test(path)) bodies.push(res.body().then(b => ({ path, n: /\.css$/.test(path) ? zlib.gzipSync(b).length : b.length })));
+        if (/fonts-[^/]*\.css$|\.woff2$/.test(path)) bodies.push(res.body().then(b => ({ path, n: /\.css$/.test(path) ? zlib.gzipSync(b).length : b.length }), () => null));
       });
       try {
         await page.goto(BASE + '#' + p.hash);
@@ -271,7 +272,8 @@ async function firstVisit(R) {
         const moved = Math.abs(after.top - before.top);
         check(at, `書体がおくれて届いても、読んでいる所は1行より動かない（${spot}）`, found && moved <= before.line + 1, { text: before.text, moved: Math.round(moved * 10) / 10, line: before.line, page: [before.h, after.h] });
         if (spot === '上') {
-          const size = (await Promise.all(bodies)).reduce((a, b) => a + b.n, 0);
+          const got = await Promise.all(bodies);
+          const size = got.reduce((a, b) => a + (b ? b.n : NaN), 0);
           check(at, '取りに行く書体は、合わせて 1MB 未満（CSS は gzip の量）', size > 100000 && size < 1000000, { KB: Math.round(size / 1000), files: bodies.length });
           const late = log.slice(first).filter(x => x.path.startsWith('data/')).map(x => x.path);
           check(at, '書体は、画面に要るデータをみな取りに行ったあとで読む', first >= 0 && late.length === 0, late);

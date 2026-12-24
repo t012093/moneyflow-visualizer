@@ -530,7 +530,9 @@ async function everyMain(R) {
         await plain.context.close();
         const i = [...want].findIndex((c, k) => c !== here[k]);
         check(at, '届いたら、ページを読み直さなくても、はじめから届いたときと同じ中身になる', same && here === want, { same, n: [here.length, want.length], here: here.slice(Math.max(0, i - 10), i + 40), want: want.slice(Math.max(0, i - 10), i + 40) });
-        check(at, 'ページのエラーがない', errors.length === 0, errors.slice(0, 3));
+        // わざと答えなかったファイルの分は、ブラウザーがコンソールに書く
+        const other = errors.filter(e => !e.includes(file));
+        check(at, 'ページとコンソールのエラーがない', other.length === 0, other.slice(0, 3));
       } catch (e) {
         check(at, '途中で止まらずに、終わりまで確かめる', false, String((e && e.stack) || e).slice(0, 400));
       }

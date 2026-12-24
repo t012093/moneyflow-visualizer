@@ -32,7 +32,7 @@ async function everyPage(R, title, runs, optionsOf, see, fold = true) {
             check(at, '途中で止まらずに、終わりまで確かめる', false, String((e && e.stack) || e).slice(0, 400));
           }
         }
-        check(`${title} ${run.name}${who === 'new' ? '（はじめて）' : ''}`, 'ページのエラーがない', errors.length === 0, errors.slice(0, 3));
+        check(`${title} ${run.name}${who === 'new' ? '（はじめて）' : ''}`, 'ページとコンソールのエラーがない', errors.length === 0, errors.slice(0, 3));
         await context.close();
       }
     })
