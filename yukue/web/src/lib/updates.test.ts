@@ -2,9 +2,9 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { matter, program, update } from '../test/fixtures.ts';
-import type { CalendarEntry, JGrant, Matter, Program, UpdateItem } from '../types.ts';
+import type { JGrant, Matter, Program, UpdateItem } from '../types.ts';
 import { callProgram, grantProgram } from './callProgram.ts';
-import { areaLabel, areaParts, filterJGrants, isListedGrant, jgrantAreas, jgrantPhase, jgrantProcedureCount, jgrantStatus } from './jgrants.ts';
+import { areaLabel, areaParts, filterJGrants, isListedGrant, jgrantAreas, jgrantPhase, jgrantProcedureCount } from './jgrants.ts';
 import {
   AI_MARK_TEXT,
   aiTitle,
@@ -49,7 +49,6 @@ import {
   twinSeen,
   twinStaged,
   typeCounts,
-  upcoming,
   updateStage,
   type UpdateFilter
 } from './updates.ts';
@@ -211,41 +210,6 @@ describe('ホームに出す分', () => {
     expect(resolveBriefing(null, [update({ id: 'n', noise: true })])).toEqual([]);
   });
 
-  it('これからの予定：calendar.json と締切を合わせて、近い順に6件まで', () => {
-    const calendar: CalendarEntry[] = [
-      { date: '2026-12-25', when: '12月下旬', title: '政府案', note: '例年の時期' },
-      { date: '2026-11-20', when: '11.20 金', title: 'もう過ぎた予定', note: '' },
-      { date: '2026-12-14', when: '12.14 月', title: 'GX補助金の締切', note: 'Jグランツ ・ 正午まで', updateId: 'e' },
-      { date: '2026-11-25', when: '11.25 水', title: '検討会', note: '厚生労働省', updateId: 'もう無い' }
-    ];
-    const ups = [
-      ...items,
-      update({ id: 'g', title: '意見募集', ministry: 'こども家庭庁', deadline: '2026-12-18' }),
-      update({ id: 'h', title: '過ぎた締切', deadline: '2026-11-23' }),
-      update({ id: 'i', title: 'きょうが締切', ministry: '総務省', deadline: '2026-11-24' }),
-      update({ id: 'j', title: '入札', deadline: '2026-12-01', noise: true }),
-      update({ id: 'k', title: '日付が読めない', deadline: '12月中' })
-    ];
-    expect(upcoming(calendar, ups, '2026-11-24')).toEqual([
-      { date: '2026-11-24', when: '11月24日（火）', title: 'きょうが締切', note: '締切 ・ 総務省', updateId: 'i' },
-      { date: '2026-11-25', when: '11月25日（水）', title: '検討会', note: '厚生労働省', updateId: undefined },
-      // 同じ動きが両方にあるときは、calendar.json の行を使う（重ねて出さない）。日の決まった予定の日付は、date から書く（lib/dates.ts の calendarWhen）
-      { date: '2026-12-14', when: '12月14日（月）', title: 'GX補助金の締切', note: 'Jグランツ ・ 正午まで', updateId: 'e' },
-      { date: '2026-12-18', when: '12月18日（金）', title: '意見募集', note: '締切 ・ こども家庭庁', updateId: 'g' },
-      { date: '2026-12-25', when: '12月下旬', title: '政府案', note: '例年の時期', updateId: undefined }
-    ]);
-    const many = Array.from({ length: 9 }, (_, n) => update({ id: `m${n}`, deadline: `2026-12-0${n + 1}` }));
-    expect(upcoming([], many, '2026-11-24').map(r => r.date)).toEqual([
-      '2026-12-01',
-      '2026-12-02',
-      '2026-12-03',
-      '2026-12-04',
-      '2026-12-05',
-      '2026-12-06'
-    ]);
-    expect(upcoming([], [], '2026-11-24')).toEqual([]);
-  });
-
   it('分野ごとに目立たせる動き：直近14日の中で、重要度の高い順（同じなら新しい順）', () => {
     const list = [
       update({ id: 'visit', date: '2026-11-24', theme: 'social', importance: 20, title: '視察に参加しました' }),
@@ -329,13 +293,6 @@ describe('Jグランツの受付中の補助金', () => {
     expect(ids(filterJGrants(list, { query: '補助金', area: '大阪府' }, '2026-11-24'))).toEqual([]);
   });
 
-  it('受付の状態', () => {
-    expect(jgrantStatus(list[0]!, '2026-11-24')).toEqual({ cls: 'open', text: '受付中 ・ 12月20日（日）まで' });
-    expect(jgrantStatus(list[2]!, '2026-11-24')).toEqual({ cls: 'open', text: '受付中' });
-    expect(jgrantStatus(list[5]!, '2026-11-24')).toEqual({ cls: 'soon', text: '受付前 ・ 12月1日（火）から' });
-    expect(jgrantStatus(g({ id: 'far', end: '2027-01-31' }), '2026-11-24')).toEqual({ cls: 'open', text: '受付中 ・ 2027年1月31日（日）まで' });
-  });
-
   it('採択のあとの手続き・練習用の窓口（procedure）は、受付中として並べず、数えない。締切を過ぎていないものの数だけを言う', () => {
     const procs = [
       g({ id: 'p-report', title: '［第十回］事業再構築補助金（交付申請等）', start: '2023-09-22', end: '2031-01-21', procedure: true }),
@@ -393,14 +350,6 @@ describe('Jグランツの受付中の補助金', () => {
       }
       expect(isListedGrant(grant, '2026-12-16')).toBe(false);
       expect(ids(filterJGrants(items, { query: '持続化', area: '' }, '2026-12-16'))).toEqual([]);
-    });
-
-    it('札のことばは、制度のカードと同じ（lib/find.ts の statusWord）', () => {
-      expect(jgrantStatus(grant, '2026-12-05', progOf(grant))).toEqual({ cls: 'held', text: '依頼済みの人だけ ・ 12月15日（火）まで' });
-      expect(jgrantStatus(grant, '2026-12-04', progOf(grant))).toEqual({ cls: 'open', text: '受付中 ・ 12月15日（火）まで' });
-      expect(jgrantStatus(lookalike, '2026-12-05', progOf(lookalike))).toEqual({ cls: 'open', text: '受付中 ・ 12月15日（火）まで' });
-      // 制度のデータが受付を終えたと言うときは、Jグランツの締切の前でも、制度のカードと同じ「受付終了」
-      expect(jgrantStatus(grant, '2026-12-05', { ...prog, status: 'closed' })).toEqual({ cls: 'held', text: '受付終了' });
     });
   });
 });

@@ -6,9 +6,8 @@ import { cleanJGrants, cleanPrograms } from '../data/load.ts';
 import files from '../data/files.json';
 import type { JGrant, Program, ProgramRule } from '../types.ts';
 import { grantProgram } from './callProgram.ts';
-import { dayText } from './dates.ts';
 import { cutoffOf, isOver, programsFor, statusWord } from './find.ts';
-import { filterJGrants, jgrantPhase, jgrantStatus } from './jgrants.ts';
+import { filterJGrants, jgrantPhase } from './jgrants.ts';
 import { buildWatchIndex } from './watch.ts';
 import { confirmFor, matchProgram } from './match.ts';
 import { applyLead, applySteps, submitLink } from './apply.ts';
@@ -592,7 +591,6 @@ describe('実際のデータで、Jグランツの補助金と、人が確かめ
           if (next > g.end) continue;
           expect(jgrantPhase(g, c.date, prog), `${g.id} ${c.date}`).not.toBe('held');
           expect(jgrantPhase(g, next, prog), `${g.id} ${next}`).toBe('held');
-          expect(jgrantStatus(g, next, prog)).toEqual({ cls: 'held', text: `${statusWord(prog, next)} ・ ${dayText(g.end, next)}まで` });
           expect(statusWord(prog, next)).toBe('依頼済みの人だけ');
           expect(filterJGrants(list, { query: '', area: '' }, next).some(x => x.id === g.id)).toBe(true);
           seen++;

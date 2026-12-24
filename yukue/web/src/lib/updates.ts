@@ -1,6 +1,6 @@
 /** 「政策の動き」の並べ方・絞り込み・ホームに出す分の取り出し。どれも純粋な関数。 */
-import type { Briefing, CalendarEntry, Matter, MatterEvent, Program, ThemeId, UpdateItem, UpdateType } from '../types.ts';
-import { calendarWhen, dayText, daysBetween, deadlineLabel, eventDateLabel, parseYmd } from './dates.ts';
+import type { Briefing, Matter, MatterEvent, Program, ThemeId, UpdateItem, UpdateType } from '../types.ts';
+import { dayText, daysBetween, deadlineLabel, eventDateLabel, parseYmd } from './dates.ts';
 import { CUT_PAST_NOTE, cutNextText, cutoffOf, cutPastText, statusWord } from './find.ts';
 
 /** 新しい日付が先。同じ日のなかでは、重要度の高い順（同じなら元の順） */
@@ -697,47 +697,6 @@ export function resolveBriefing(briefing: Briefing | null, updates: readonly Upd
     .sort((a, b) => b.importance - a.importance)
     .slice(0, 3)
     .map(update => ({ update, text: update.title, ai: aiTitle(update) }));
-}
-
-export interface AgendaRow {
-  /** 並べ替え用（YYYY-MM-DD） */
-  date: string;
-  /** 表示用（「12.14 月」「12月下旬」） */
-  when: string;
-  title: string;
-  note: string;
-  /** 関連する動き（一覧にあるものだけ） */
-  updateId?: string;
-}
-
-/**
- * 「これからの予定」。calendar.json と、動きに書かれた締切を合わせて、近い順に並べる。
- * きょうより前のものは外す。同じ動きが両方にあるときは、calendar.json の書き方を使う。
- */
-export function upcoming(
-  calendar: readonly CalendarEntry[],
-  updates: readonly UpdateItem[],
-  today: string,
-  max = 6
-): AgendaRow[] {
-  const ids = new Set(updates.map(u => u.id));
-  const rows: AgendaRow[] = [];
-  const linked = new Set<string>();
-  for (const c of calendar) {
-    if (!parseYmd(c.date) || c.date < today) continue;
-    const updateId = c.updateId && ids.has(c.updateId) ? c.updateId : undefined;
-    if (c.updateId) linked.add(c.updateId);
-    rows.push({ date: c.date, when: calendarWhen(c, today).text, title: c.title, note: c.note, updateId });
-  }
-  for (const u of updates) {
-    if (u.noise || !u.deadline || !parseYmd(u.deadline) || u.deadline < today || linked.has(u.id)) continue;
-    rows.push({ date: u.deadline, when: dayText(u.deadline, today), title: u.title, note: `締切 ・ ${u.ministry}`, updateId: u.id });
-  }
-  return rows
-    .map((r, i) => ({ r, i }))
-    .sort((a, b) => (a.r.date < b.r.date ? -1 : a.r.date > b.r.date ? 1 : a.i - b.i))
-    .slice(0, max)
-    .map(x => x.r);
 }
 
 /**

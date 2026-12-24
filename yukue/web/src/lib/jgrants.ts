@@ -1,15 +1,14 @@
 /**
  * Jグランツの「受付中の補助金」の絞り込みと並べ方。1件の補助金が、きょうどうなっているか（jgrantPhase）は、ここだけで決める。
- * 一覧（filterJGrants）・受付の札（jgrantStatus）・「受付中の補助金 N件」の数（どれも isListedGrant。lib/home.ts の grantCounts、
+ * 一覧（filterJGrants）・行の「いつまで」（lib/grantRow.ts の grantWhen）・「受付中の補助金 N件」の数（どれも isListedGrant。lib/home.ts の grantCounts、
  * このサイトについて・さがすの数は filterJGrants の件数）は、どれもこれを使う。
- * 同じ公募の、人が確かめた制度（lib/callProgram.ts の grantProgram で引く。prog）を渡すと、受付の札（jgrantStatus）は、その制度の、
+ * 同じ公募の、人が確かめた制度（lib/callProgram.ts の grantProgram で引く。prog）を渡すと、きょうの状態は、その制度の、
  * 締切より前に済ませる手順の期限（持続化補助金の「事業支援計画書（様式4）の発行依頼」など）も、制度の行と同じ決まり（lib/find.ts）で読む。
  * 並べて数えるもの（isListedGrant）は、制度を見ずに、Jグランツの受付の日付だけで決める（AIのサーバーと、どの画面の数もそろう）。
  */
 import { PREFS } from '../content.ts';
 import type { JGrant, Program } from '../types.ts';
-import { dayText } from './dates.ts';
-import { isCutPast, isOver, statusWord } from './find.ts';
+import { isCutPast, isOver } from './find.ts';
 import { normalizeText } from './updates.ts';
 
 /** 補助金と同じ公募の、人が確かめた制度のうち、きょうの状態を読むところ（無ければ null） */
@@ -54,7 +53,7 @@ export function jgrantAreas(items: readonly JGrant[]): string[] {
  *              補助金として数えない・並べない（AIのサーバーの jgrantIsCall と同じ決まり）
  *   closed：締切を過ぎた（締切の日の終わりまでは受付中）。同じ公募の、人が確かめた制度が受付を終えていれば、それも
  *   held：同じ公募の、人が確かめた制度（prog）の、締切より前に済ませる手順の期限を過ぎた。すでに済ませた人だけが申請できる
- *         （制度の行の「依頼済みの人だけ」。lib/find.ts の isCutPast）。札は制度と同じことばにする（jgrantStatus）
+ *         （制度の行の「依頼済みの人だけ」。lib/find.ts の isCutPast）。そのことは行の中の1文で、制度と同じことばで言う（components/CutLine.tsx の CutPast）
  *   soon：受付の始まる前／open：受付中
  */
 export type JGrantPhase = 'procedure' | 'closed' | 'held' | 'soon' | 'open';
@@ -69,10 +68,10 @@ export function jgrantPhase(g: Pick<JGrant, 'start' | 'end' | 'procedure'>, toda
 }
 
 /**
- * 「受付中の補助金」として並べ、数えるもの：新しく申し込む公募で、締切を過ぎていないもの（受付の始まる前のものも入れる。一覧では「受付前」の札）。
+ * 「受付中の補助金」として並べ、数えるもの：新しく申し込む公募で、締切を過ぎていないもの（受付の始まる前のものも入れる。一覧の行には「受付前」と始まる日）。
  * 一覧（filterJGrants）と、ホーム・このサイトについて・さがすの数は、どれもこれで数える。AIのサーバーの決まり
  * （yukue/server/src/tools.ts の jgrantIsCall と jgrantNotClosed）と同じなので、画面とAIの答えの数がそろう。
- * 同じ公募の制度の手順の期限を過ぎたもの（held）も、Jグランツでは受付中なので、ここでは数える（札は jgrantStatus で制度と同じことば）
+ * 同じ公募の制度の手順の期限を過ぎたもの（held）も、Jグランツでは受付中なので、ここでは数える
  */
 export const isListedGrant = (g: Pick<JGrant, 'start' | 'end' | 'procedure'>, today: string): boolean => {
   const phase = jgrantPhase(g, today);
@@ -129,17 +128,4 @@ export function filterJGrants(items: readonly JGrant[], f: JGrantFilter, today: 
       return ea < eb ? -1 : ea > eb ? 1 : a.i - b.i;
     })
     .map(x => x.g);
-}
-
-/**
- * 受付の状態（右上の丸い印に出す。一覧に並ぶ、受付中と受付前のもの。prog は同じ公募の、人が確かめた制度）。
- * 制度の手順の期限を過ぎたもの（held）は、制度の行と同じことば（lib/find.ts の statusWord：「依頼済みの人だけ」）。
- * 制度のデータが受付を終えたと言うもの（Jグランツの締切はまだ先で、一覧には並ぶ）も、制度の行と同じことば（「受付終了」）
- */
-export function jgrantStatus(g: JGrant, today: string, prog?: GrantProgram | null): { cls: 'open' | 'soon' | 'held'; text: string } {
-  const phase = jgrantPhase(g, today, prog);
-  if (phase === 'held' && prog) return { cls: 'held', text: g.end ? `${statusWord(prog, today)} ・ ${dayText(g.end, today)}まで` : statusWord(prog, today) };
-  if (phase === 'closed' && prog) return { cls: 'held', text: statusWord(prog, today) };
-  if (phase === 'soon' && g.start) return { cls: 'soon', text: `受付前 ・ ${dayText(g.start, today)}から` };
-  return { cls: 'open', text: g.end ? `受付中 ・ ${dayText(g.end, today)}まで` : '受付中' };
 }
