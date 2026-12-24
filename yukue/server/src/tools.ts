@@ -441,7 +441,27 @@ interface CallNow {
   deadline?: string;
   /** 締切の時刻（「17時」）。同じ公募の制度に書かれているときだけ */
   deadlineTime?: string;
+  /** 締切が、この動きではなく、同じ件の知らせの記録のとき、そのこと（twinDeadline） */
+  deadlineNote?: string;
   daysLeft?: number;
+}
+
+/** 同じ件の知らせのリンクの名前の終わりの印（収集システムの collector/src/store.ts の TWIN_MARK） */
+const TWIN_MARK = '（同じ件の知らせ）';
+
+/**
+ * 締切を記録していない公募・意見募集の動き（府省のページの知らせ）に、同じ件の知らせ（e-Gov・Jグランツ）が記録している締切を借りる。
+ * 相手は、印のあるリンクの行き先が最初のリンクの動きで、同じ段階の名前のもの。無ければ null。画面の lib/updates.ts の twinOf・twinDeadline と同じ決まり
+ */
+function twinDeadline(data: DataStore, u: UpdateItem): { deadline: string; note: string } | null {
+  for (const l of u.links) {
+    if (!l.name.endsWith(TWIN_MARK)) continue;
+    const t = data.updates()?.list.find(x => x.item.links[0]?.url === l.url)?.item;
+    if (!t || t.id === u.id) continue;
+    if (!t.deadline || t.stage?.steps[t.stage.index] !== u.stage?.steps[u.stage.index]) return null;
+    return { deadline: t.deadline, note: `締切の日は、同じ件を知らせている${l.name.slice(0, -TWIN_MARK.length)}の記録です。` };
+  }
+  return null;
 }
 
 /**
@@ -449,17 +469,18 @@ interface CallNow {
  * 同じ公募の、人が確かめた制度（callProgram）に締切の時刻が書いてあれば、その日のうちでも、その時刻から終了。締切より前に済ませる手順の期限を
  * 過ぎていれば、制度と同じことばで、済ませた人だけが申請できると言う（openNow は false）。
  * 収集したときの段階の名前（「公募中」「意見募集」）を、締切を過ぎてからも、いまの状態として伝えないため。
- * 画面も同じ決め方をする（web/src/lib/updates.ts の callState）。
+ * 画面も同じ決め方をする（web/src/lib/updates.ts の callState）。締切を記録していない動きは、同じ件の知らせの締切で決める（twinDeadline）。
  * 公募・意見募集の段階でない動きは null。締切の日付がない・読めないものは、状態を決めない（CALL_UNKNOWN）
  */
 function callNow(data: DataStore, u: UpdateItem, clock: Clock): CallNow | null {
   const stage = callStage(u);
   if (!stage) return null;
-  const deadline = u.deadline;
+  const lent = u.deadline ? null : twinDeadline(data, u);
+  const deadline = u.deadline ?? lent?.deadline;
   if (!deadline || !YMD_RE.test(deadline) || Number.isNaN(Date.parse(`${deadline}T00:00:00Z`))) return { stage, status: CALL_UNKNOWN };
-  const prog = stage === '公募' ? callProgram(data, u) : null;
+  const prog = stage === '公募' ? callProgram(data, { ...u, deadline }) : null;
   const hour = prog && deadlineHour(prog);
-  const due = { deadline, ...(hour ? { deadlineTime: hour.text } : {}) };
+  const due = { deadline, ...(hour ? { deadlineTime: hour.text } : {}), ...(lent ? { deadlineNote: lent.note } : {}) };
   if (deadline < clock.today || (prog && pastDeadline(prog, clock))) return { stage, status: `${stage}は終了`, openNow: false, ...due };
   const held = !!prog && !!cutoffState(prog, clock.today).passed;
   return { stage, status: held ? curatedStatus(prog, clock) : `${stage}中`, openNow: !held, ...due, daysLeft: daysBetween(clock.today, deadline) };

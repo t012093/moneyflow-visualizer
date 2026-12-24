@@ -69,7 +69,7 @@ function Move({ u }: { u: UpdateItem }) {
   const { today } = useUi();
   // 同じ件の知らせと読み合わせた状態と締切（政策の動きの行と同じ）
   const seen = twinSeen(u, model.upById).item;
-  const prog = callProgram(u, model);
+  const prog = callProgram(seen, model);
   const st = updateStage(seen, model.matterOf(u.id), fileUnsure(model.data, 'matters') !== null), call = st && callState(seen, today, prog);
   // 締切をウォッチできるのは、この動きが自分で記録している締切だけ（政策の動きの行と同じ）
   const open = deadlineAhead(u, today, prog), key = updateKey(u.id), nameId = `fm-${u.id}`;

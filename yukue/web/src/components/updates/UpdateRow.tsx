@@ -50,10 +50,10 @@ interface Props {
 export function UpdateRow({ u, open, today, watched, anchor = true, onToggle }: Props) {
   const { model } = useApp();
   const row = useRef<HTMLElement>(null);
-  // 同じ公募の、人が確かめた制度に、締切より前の手順の期限があれば、状態の横と題の下でそのことも言う（lib/callProgram.ts）
-  const prog = callProgram(u, model);
   // 同じ件の知らせ（別の情報源が出した、同じ件の動き）が、締切や段階のことばをくわしく記録していれば、それで言う（lib/updates.ts の twinSeen）
   const { item: seen, twin, borrowed } = twinSeen(u, model.upById);
+  // 同じ公募の、人が確かめた制度に、締切より前の手順の期限や締切の時刻があれば、状態の横と題の下でそのことも言う（lib/callProgram.ts。借りた締切でも引く）
+  const prog = callProgram(seen, model);
   const call = callState(seen, today, prog);
   // 行の印と、開いた中の段階の線は、同じことば。属する案件がその段階にまだ着いていなければ、進めているところの形
   const st = updateStage(seen, model.matterOf(u.id), fileUnsure(model.data, 'matters') !== null);

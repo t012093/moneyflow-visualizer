@@ -223,6 +223,11 @@ describe('同じ公募の制度の締切の時刻と手順の期限を、動き�
       writeFileSync(join(d, 'programs/curated.json'), JSON.stringify(progs.map(p => (p.id === 'jizoku-p' ? prog : p))));
       edit('programs/jgrants.json', o => o.items.push(grant));
       edit('matters.json', o => o.items.push({ ...o.items[0], id: 'm:jizoku', title: '小規模事業者持続化補助金の案件', type: 'grant', steps: ['予告', '公募中', '審査', '採択'], cur: 1, events: [], updateIds: ['curated:jizoku'] }));
+      // 締切を記録していない府省のページの知らせ（同じ件の知らせのリンクが、締切のある項目を指す）
+      edit('updates/latest.json', o => {
+        const { deadline: _, ...own } = o.items.find((u: Item) => u.id === 'curated:jizoku');
+        o.items.push({ ...own, id: 'chusho:jizoku', links: [{ name: '中小企業庁', url: 'https://www.chusho.meti.go.jp/x.html' }, { name: `Jグランツ（同じ件の知らせ）`, url: own.links[0].url }] });
+      });
       const c = { ...ctx(store(d), today), ...(now == null ? {} : { now }) };
       const call = (name: string, input: unknown): any => {
         const r = TOOL_BY_NAME.get(name)?.run(input, c);
@@ -232,7 +237,9 @@ describe('同じ公募の制度の締切の時刻と手順の期限を、動き�
       const pick = (x: any) => ({ status: x.status, openNow: x.openNow, daysLeft: x.daysLeft, ...(x.deadlineTime ? { deadlineTime: x.deadlineTime } : {}) });
       const at = (list: Item[], id: string) => list.find(x => x.id === id);
       const s = call('search', { query: '持続化', limit: 10 }).groups;
-      const ups = [call('get_update', { id: 'curated:jizoku' }), at(call('list_updates', { query: '持続化' }).items, 'curated:jizoku'), at(s.updates.items, 'curated:jizoku')].map(pick);
+      const lent = call('get_update', { id: 'chusho:jizoku' });
+      assert.deepEqual([lent.deadline, lent.deadlineNote], [DAY, '締切の日は、同じ件を知らせているJグランツの記録です。']);
+      const ups = [lent, call('get_update', { id: 'curated:jizoku' }), at(call('list_updates', { query: '持続化' }).items, 'curated:jizoku'), at(s.updates.items, 'curated:jizoku')].map(pick);
       const ms2 = [call('get_matter', { id: 'm:jizoku' }), at(call('list_matters', {}).items, 'm:jizoku'), at(s.matters.items, 'm:jizoku')].map(pick);
       for (const x of [...ups, ...ms2]) assert.deepEqual(x, ups[0]);
       const grants = [at(call('find_programs', { source: 'jgrants' }).jgrants.items, GRANT), at(s.programs.items, GRANT)] as any[];
