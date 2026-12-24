@@ -103,7 +103,7 @@ const CALL_NAME: Readonly<Record<CallKind, string>> = { call: '公募', comment:
 
 /**
  * 段階の呼び名を、状態を言わない名前に（「公募中」→「公募」。ほかの呼び名はそのまま）。段階を並べて見せるところ
- * （政策の動きのカードの「段階：」、ウォッチの案件の段階の線）で使う。いまの状態は callState の印と文で言う
+ * （政策の動きの行の「段階：」、ウォッチの案件の段階の線）で使う。いまの状態は callState の印と文で言う
  */
 export function stepLabel(step: string): string {
   const kind = CALL_STEP[step];
@@ -136,7 +136,7 @@ export interface MatterStop {
  * 止まった印（Matter.stop）は、どの案件でも読む。印が無いとき、いちばん新しい出来事の文から読むのは、国会の議案の案件（origin が bill）だけ。
  * 人が定義した案件（curated）の出来事の文には、集めた発表の題（「参院予算委、野党の組み替え動議を否決」は、案件の審議が止まったことではない）も入り、
  * 収集システムも止まった印を付けないので、文に「否決」「未了」などがあっても、止まったとは読まない
- * （読むと、ウォッチのカードの「次の節目」の欄が「審議の状況」に変わり、次の節目の印と予定の行が消える）。
+ * （読むと、ウォッチの案件の「次の節目」の欄が「審議の状況」に変わり、次の節目の印と予定の行が消える）。
  * 成立の段階に着いた法案（steps と cur から）の文も、止まったとは読まない：参議院で否決されたあと、衆議院の再可決で成立した法案は、
  * その議決の日が議案経過のページに載るまで、いちばん新しい出来事が「参議院で否決」のまま
  */
@@ -253,14 +253,14 @@ export function matterStage(m: Pick<Matter, 'id' | 'steps' | 'cur' | 'events' | 
   const at = toward ?? reached;
   // 立っている段階の、案件の動きの段階の呼び名（同じ名前の段階にある動きのうち、いちばん新しいもの）。段階は名前で引く
   // （議員が提出した法案のように、案件の段階の並びを置き直したあとも、前の並びのままの動きの呼び名を引けるように）。
-  // 動きの呼び名は、同じ件の知らせとそろえたもの（twinSeen。政策の動きのカードと同じことば）
+  // 動きの呼び名は、同じ件の知らせとそろえたもの（twinSeen。政策の動きの行と同じことば）
   const own = [m.id, ...m.updateIds]
     .map(id => upById.get(id))
     .map(u => (u ? twinSeen(u, upById).item : u))
     .filter((u): u is UpdateItem => !!u?.stage && u.stage.steps[u.stage.index] === m.steps[at])
     .sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0))[0];
   const step = stepLabel(m.steps[at] ?? '');
-  // 止まった段階のことばは、止まったことを記録した出来事の文（「衆議院で否決」）。審議状況のことば（「本院議了」）は、ウォッチのカードの「審議の状況」の欄で言う
+  // 止まった段階のことばは、止まったことを記録した出来事の文（「衆議院で否決」）。審議状況のことば（「本院議了」）は、ウォッチの案件の「審議の状況」の欄で言う
   const stopEvent = stop?.idx != null ? m.events[stop.idx] : null;
   const label = stopEvent && stopEvent.at === at ? stopEvent.text : own?.stage ? stepLabel(own.stage.label.trim() || step) : step;
   const word = toward != null && label === step ? `${step}に向けて進行中` : label;
@@ -350,7 +350,7 @@ export const callDetail = (s: CallState, today: string): string => (s.cut?.next 
 
 /**
  * 段階の無い案件（段階の情報の無い発表1件から作った案件）について言う1文：発表であることと、その日（「12月4日（金）の発表です。…」）。
- * 段階の線や「次の節目」の代わりに、ウォッチの案件のカードとかんたん応答で、同じ文を出す
+ * 段階の線や「次の節目」の代わりに、ウォッチの案件を開いた中とかんたん応答で、同じ文を出す
  */
 export const noStageText = (m: Pick<Matter, 'updatedAt'>, today: string): string => `${eventDateLabel(m.updatedAt, today)}の発表です。段階の情報はありません。`;
 
@@ -468,7 +468,7 @@ export function callState(u: Pick<UpdateItem, 'stage' | 'deadline'>, today: stri
 }
 
 /**
- * 1行の中に出す段階の言い方（流れ図の関連する動き・さがすの行・ホームの行）。公募・意見募集は、きょうの状態と日付
+ * 1行の中に出す段階の言い方（お金の流れの関連する動き・さがすの行・ホームの行）。公募・意見募集は、きょうの状態と日付
  * （callState の short：「意見募集中（12月18日まで）」「意見募集は12月18日で終了」。prog は callState と同じ）。
  * 締切の日付がなくて状態が分からないときは、段階の名前だけ（「公募」「意見募集」）。ほかの段階は、データの呼び名のまま
  */
@@ -498,7 +498,7 @@ export function matterCallUpdate(m: Pick<Matter, 'id' | 'steps' | 'cur' | 'updat
 
 /**
  * 案件のいまの段階が公募・意見募集で、その段階の動きに締切があれば、その状態（ウォッチの案件の札、さがすの行、チャットの答え）。
- * progOf は、その動きと同じ公募の、人が確かめた制度（lib/callProgram.ts の callProgram）。政策の動きのカードと同じく、
+ * progOf は、その動きと同じ公募の、人が確かめた制度（lib/callProgram.ts の callProgram）。政策の動きの行と同じく、
  * その制度の締切より前の手順の期限も言う（callState の prog）
  */
 export function matterCall(
@@ -599,7 +599,7 @@ export function twinOf(u: Pick<UpdateItem, 'id' | 'links'>, upById: ReadonlyMap<
 
 /**
  * 締切を記録していない動きに、同じ件の知らせが記録している締切を借りる（同じ段階の名前のときだけ。収集システムも、同じ段階の項目だけを組にする）。
- * 借りなければ null。カードの印と日付はこの締切で言い、どの知らせの記録かを、開いた中で言う（components/UpdateBits.tsx の TwinLine）
+ * 借りなければ null。行の印と日付はこの締切で言い、どの知らせの記録かを、開いた中で言う（components/UpdateBits.tsx の TwinLine）
  */
 export function twinDeadline(u: Pick<UpdateItem, 'deadline' | 'stage'>, twin: Twin | null): string | null {
   const t = twin?.item;
@@ -609,7 +609,7 @@ export function twinDeadline(u: Pick<UpdateItem, 'deadline' | 'stage'>, twin: Tw
 
 /**
  * 同じ件の知らせの、いまの段階のことばをそろえる。同じ段階の名前で、この動きのことばが段階の名前だけ（「決定」）、相手のことばが
- * それをくわしく言ったもの（「政令を決定」：段階の名前で終わる、より長いことば）なら、相手のことばにする（どちらのカードも同じことば）。
+ * それをくわしく言ったもの（「政令を決定」：段階の名前で終わる、より長いことば）なら、相手のことばにする（どちらの行も同じことば）。
  * そろえなければ、動きのまま
  */
 export function twinStaged<T extends Pick<UpdateItem, 'stage'>>(u: T, twin: Twin | null): T {
@@ -638,7 +638,7 @@ const seenOf = new WeakMap<ReadonlyMap<string, UpdateItem>, Map<string, TwinSeen
 
 /**
  * 動きを、同じ件の知らせと読み合わせる（twinOf の相手から、締切を借り：twinDeadline、段階のことばをそろえる：twinStaged）。
- * 動きのきょうの状態（公募・意見募集の札と締切）と段階のことばは、どの画面もこれで読む：政策の動きのカード（views/UpdatesView.tsx）、
+ * 動きのきょうの状態（公募・意見募集の札と締切）と段階のことばは、どの画面もこれで読む：政策の動きの行（components/updates/UpdateRow.tsx）、
  * さがすの行（lib/search/corpora.ts の updatesCorpus）、ウォッチの案件の札と、さがす・かんたん応答の案件の状態（matterCallUpdate・matterStage）、
  * ホームの行（views/HomeView.tsx）、お金の流れの関連する動き（views/FlowView.tsx）。同じ件の2つの知らせは、どの画面でも同じ状態と締切になる
  */
@@ -700,7 +700,7 @@ export function resolveBriefing(briefing: Briefing | null, updates: readonly Upd
 }
 
 /**
- * その分野の動きから、目立たせる分をえらぶ（ホームの「フォロー中のテーマ」、流れ図の「関連する動き」、チャット）。
+ * その分野の動きから、目立たせる分をえらぶ（ホームの「追っている分野の動き」、お金の流れの「関連する動き」、かんたん応答）。
  * 直近 days 日のものを、重要度の高い順（同じなら新しい順）に並べる。
  * それで足りないときだけ、もっと前のものを同じ並びで足す。人事・入札・会見などは選ばない。
  */

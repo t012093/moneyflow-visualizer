@@ -170,7 +170,7 @@ describe('1件を指すアドレス', () => {
   });
 
   describe('ウォッチ（#watch/案件）', () => {
-    it('ウォッチ中の案件なら、そのカードまで動かす', () => {
+    it('ウォッチ中の案件なら、その行まで動かす', () => {
       const { store } = setup('home');
       store.watchMatter('m:hosei');
       store.show('#watch/' + encodeURIComponent('m:hosei'));
@@ -178,7 +178,7 @@ describe('1件を指すアドレス', () => {
       expect(store.getState().reveal).toMatchObject({ kind: 'watch', id: 'wm-m:hosei' });
     });
 
-    it('まだウォッチしていない案件なら、上に出す中身のカード（wa-…）まで動かす', () => {
+    it('まだウォッチしていない案件なら、上に出す中身（wa-…）まで動かす', () => {
       const { store } = setup('watch/' + encodeURIComponent('m:budget'));
       expect(store.getState().reveal).toMatchObject({ kind: 'watch', id: 'wa-m:budget' });
     });

@@ -480,8 +480,8 @@ export class AppStore {
    *   #updates                        絞り込みなし
    *   #updates/type=law&q=…&open=…    絞り込み（種類・分野・ことば・すべての発表）と、一覧の中で開いている動き
    *   #updates/動き                   1件を指す形。一覧の上の「この動き」の節に、その動きを開いて出す。一覧は上から（絞り込みなし）
-   * 押してえらぶ条件（種類・分野・すべての発表・条件を外す）は履歴に積み（「戻る」で前の条件へ）、打ったことばと、カードを開く・たたむのは
-   * 積まずに書きかえる。1件を指す形から条件を変えたり、一覧のカードを開いたりすると、条件の形になる（「この動き」の節は消える）。
+   * 押してえらぶ条件（種類・分野・すべての発表・条件を外す）は履歴に積み（「戻る」で前の条件へ）、打ったことばと、行を開く・たたむのは
+   * 積まずに書きかえる。1件を指す形から条件を変えたり、一覧の行を開いたりすると、条件の形になる（「この動き」の節は消える）。
    * 「もっと見る」の深さは、履歴の項目が覚える（views/UpdatesView.tsx が書く。来たときに読む：updatesArrival）
    */
 
@@ -495,14 +495,14 @@ export class AppStore {
   /** 0件の知らせの「条件をはずす」：種類・分野・ことばをまとめて外す（履歴に1つだけ積む） */
   clearUpConds = (): void => this.chooseUp({ upType: 'all', upTheme: 'all', upQuery: '' });
   /**
-   * 一覧のカードを開く・たたむ（履歴は積まない）。1件を指す形（#updates/動き）では、一覧のカードは開いていないので、押したカードを開き、
-   * 条件の形（#updates/open=…）になる。「この動き」の節のカードを開く・たたむのは toggleHere
+   * 一覧の行を開く・たたむ（履歴は積まない）。1件を指す形（#updates/動き）では、一覧の行は開いていないので、押した行を開き、
+   * 条件の形（#updates/open=…）になる。「この動き」の節の行を開く・たたむのは toggleHere
    */
   toggleUp = (id: string): void => {
     const openUp = this.pointedUp() ? id : this.state.openUp === id ? null : id;
     this.replaceUp({ openUp });
   };
-  /** 「この動き」の節のカードを開く・たたむ。アドレス（#updates/動き）は変えない */
+  /** 「この動き」の節の行を開く・たたむ。アドレス（#updates/動き）は変えない */
   toggleHere = (id: string): void => this.set({ openUp: this.state.openUp === id ? null : id });
   moreUpdates = (): void => this.set({ upLimit: this.state.upLimit + PAGE_SIZE });
 
@@ -530,8 +530,8 @@ export class AppStore {
   }
 
   /**
-   * 1件を指す形（#updates/動き）から条件の形へ移るとき、「この動き」の節で開いていた動きは持ち越さない（一覧のカードは開いていない。
-   * 持ち越すと、アドレスに open= が付いて、一覧のうしろのほうのカードが、押していないのに開く）
+   * 1件を指す形（#updates/動き）から条件の形へ移るとき、「この動き」の節で開いていた動きは持ち越さない（一覧の行は開いていない。
+   * 持ち越すと、アドレスに open= が付いて、一覧のうしろのほうの行が、押していないのに開く）
    */
   private leavePointed(patch: Partial<UiState>): Partial<UiState> {
     return this.pointedUp() && !('openUp' in patch) ? { ...patch, openUp: null } : patch;
@@ -544,7 +544,7 @@ export class AppStore {
     this.go('updates', { ...patch, upLimit: PAGE_SIZE, arg: this.updatesArgOf(next) });
   }
 
-  /** 打ったことば・カードの開け閉め：アドレスは条件の形で、履歴は積まずに書きかえる（setArg と同じ） */
+  /** 打ったことば・行の開け閉め：アドレスは条件の形で、履歴は積まずに書きかえる（setArg と同じ） */
   private replaceUp(given: Partial<UiState>): void {
     const patch = this.leavePointed(given);
     const arg = this.updatesArgOf({ ...this.state, ...patch });
@@ -865,7 +865,7 @@ export class AppStore {
     this.go('watch', target ? { reveal: this.nextReveal('watch', target) } : {});
   };
 
-  /** 案件を指す要素の id。ウォッチ中ならそのカード（wm-…）、まだなら、上に出す中身のカード（wa-…。「足す」ボタンと同じ id） */
+  /** 案件を指す要素の id。ウォッチ中ならその行（wm-…）、まだなら、上に出す中身（wa-…。「足す」ボタンと同じ id） */
   private watchTarget(matterId: string): string {
     return (this.isWatching(matterId) ? 'wm-' : 'wa-') + matterId;
   }
@@ -1032,7 +1032,7 @@ export class AppStore {
     return true;
   };
 
-  /** 「確認しました」：前回見た日時をいまにし、案件の段階の控えも、いまの段階にそろえる */
+  /** 「確認ずみにする」：前回見た日時をいまにし、案件の段階の控えも、いまの段階にそろえる */
   markSeen = (): void => {
     if (this.fresh('watch')) {
       this.refuse();

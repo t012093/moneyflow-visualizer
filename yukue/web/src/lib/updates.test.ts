@@ -552,7 +552,7 @@ describe('公募・意見募集の、きょうの状態（callState・stageText�
         expect(callProgram(nextJg, s2)).toBeNull();
       });
 
-      it('カード・行の言い方：手順の期限の前の日も、あとの日も、公募中と締切だけ（「依頼済みの人だけ」と言わない）', () => {
+      it('行の言い方：手順の期限の前の日も、あとの日も、公募中と締切だけ（「依頼済みの人だけ」と言わない）', () => {
         for (const day of ['2026-12-03', '2026-12-04', '2026-12-05']) {
           const s = callState(next, day, callProgram(next, s2));
           expect(s?.cut, day).toBeUndefined();
@@ -586,7 +586,7 @@ describe('公募・意見募集の、きょうの状態（callState・stageText�
     const upById = new Map([[call.id, call]]);
     const progOf = (u: UpdateItem) => (u.id === 'curated:jizoku' ? prog : null);
 
-    it('前の日・その日・次の日：政策の動きのカードと同じ（callState と同じことば）', () => {
+    it('前の日・その日・次の日：政策の動きの行と同じ（callState と同じことば）', () => {
       for (const day of ['2026-12-03', '2026-12-04', '2026-12-05']) expect(matterCall(m, upById, day, progOf), day).toEqual(callState(call, day, prog));
       expect(matterCall(m, upById, '2026-12-03', progOf)?.short).toBe('公募中・12月15日（火）まで・事業支援計画書（様式4）の発行依頼は12月4日（金）まで（あと1日）');
       expect(matterCall(m, upById, '2026-12-04', progOf)?.note).toBe('公募中・12月15日（火）まで・事業支援計画書（様式4）の発行依頼は、きょう12月4日（金）まで');

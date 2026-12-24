@@ -15,12 +15,12 @@ const Doc = ({ url, children, note }: { url: string; children: string; note?: st
   </a>
 );
 
-/** 文の中の資料の名前（「…」）を、その資料へのリンクにする */
+/** 文の中の資料の名前（「…」）を、その資料へのリンクにする。区切りの「・」は前のことばに付けて、行の頭に来ないようにする */
 export function Cite({ text }: { text: string }) {
   const { model } = useApp();
   return (
     <>
-      {citeParts(text, model.budget.sources ?? []).map((p, i) => (p.source ? <Doc key={i} url={p.source.url}>{p.text}</Doc> : <Fragment key={i}>{p.text}</Fragment>))}
+      {citeParts(text.replaceAll(' ・ ', '\u00a0・ '), model.budget.sources ?? []).map((p, i) => (p.source ? <Doc key={i} url={p.source.url}>{p.text}</Doc> : <Fragment key={i}>{p.text}</Fragment>))}
     </>
   );
 }
