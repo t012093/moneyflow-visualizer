@@ -99,7 +99,7 @@ describe('会話の進行（サーバーのAI）', () => {
     const end = b.indexOf('\n\n', b.indexOf('event: action')) + 2;
     const extra =
       'event: action\ndata: {"type":"action","label":"この事業を開く","action":{"kind":"project","id":"002304"}}\n\n' +
-      'event: action\ndata: {"type":"action","label":"「全国健康保険協会」で探す","action":{"kind":"search","query":"全国健康保険協会"}}\n\n';
+      'event: action\ndata: {"type":"action","label":"「全国健康保険協会」でさがす","action":{"kind":"search","query":"全国健康保険協会"}}\n\n';
     const { store, chat, hash } = setup([sse(b.slice(0, end) + extra + b.slice(end))]);
     const go = vi.spyOn(store, 'go');
     await chat.ask('全国健康保険協会には、いくら出ている？');
@@ -373,14 +373,14 @@ describe('会話の進行（かんたん応答）', () => {
     const env: Env = { readHash: () => hash, writeHash: v => void (hash = v), isOverlay: () => false, now: () => new Date('2026-12-03T03:00:00Z') };
     const store = new AppStore(makeModel(), env);
     const go = vi.spyOn(store, 'go');
-    const p: ChatProvider = { kind: 'local', modeLabel: '', footnote: '', ask: async () => ({ text: 'さがせます。', actions: [{ label: '「物価高」で探す', run: { kind: 'search', query: '物価高' } }] }) };
+    const p: ChatProvider = { kind: 'local', modeLabel: '', footnote: '', ask: async () => ({ text: 'さがせます。', actions: [{ label: '「物価高」でさがす', run: { kind: 'search', query: '物価高' } }] }) };
     const chat = new ChatController(store, p, () => true);
     await chat.ask('物価高');
     const m = chat.getState().messages[2]!;
     expect(m.by).toBe('local');
     expect(go).not.toHaveBeenCalled();
     expect(store.getState().view).toBe('home');
-    expect(replyButtons(m).map(b => b.label)).toEqual(['「物価高」で探す']);
+    expect(replyButtons(m).map(b => b.label)).toEqual(['「物価高」でさがす']);
     chat.runAction(m.actions![0]!.run);
     expect(store.getState().view).toBe('search');
     expect(hash).toBe('search/' + encodeURIComponent('物価高'));
@@ -629,7 +629,7 @@ describe('会話の進行（かんたん応答）', () => {
     });
 
     it('サーバーのAI：ほかの画面へ行ったあとに操作が届き（画面は動かさない）、そのあと止めたら、止めた知らせに、画面を動かしていないことを続ける', async () => {
-      const act = { label: '「防衛」で探す', run: { kind: 'search', query: '防衛' } } as const;
+      const act = { label: '「防衛」でさがす', run: { kind: 'search', query: '防衛' } } as const;
       let send = (): void => {};
       const p: ChatProvider = {
         kind: 'ai',

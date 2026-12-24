@@ -635,7 +635,7 @@ export function topicWords(q: string, programs: readonly Program[]): string {
   return [...new Set(runsAt(q).filter(r => before(r) && topicRun(r.run) && !names.has(r.run)).map(r => r.run))].join(' ');
 }
 
-/** 「さがす」の画面と同じ決まりでさがす、手元の4種類（政策の動き・追える案件・制度と補助金・予算の項目）。データと日付が変わるまで作り直さない */
+/** 「さがす」の画面と同じ決まりでさがす、手元の4種類（政策の動き・法案と予算の案件・制度と補助金・予算の項目）。データと日付が変わるまで作り直さない */
 let held: { model: ChatContext['model']; today: string; corpora: Corpus[] } | null = null;
 
 /** corpora のどれかで、words に当たるものがあるか（lib/search の anyMatch。定例の発表だけに当たるものは数えない。さがすの画面も、はじめは数えない） */
@@ -790,7 +790,7 @@ function ansTheme(id: string, ctx: ChatContext): ChatReply {
   const rel = pickByTheme(model.updates, u.theme, 1, ctx.today)[0];
   // 金額・割合・1人あたりは、公表の正確な金額から（お金の流れの画面と同じ書き方。億円は公表の金額を億円に四捨五入したもの）。
   // 1人あたりは、総人口（人口推計）で割った値なので「人口1人あたり」と言う（国民だけで割ったものではない）
-  let text = `${u.long || u.name}は${amountText(u)}で、一般会計の${fmt.pct(choOf(u))}にあたります。人口1人あたりにすると${fmt.pc(choOf(u))}です。`;
+  let text = `${u.long || u.name}は${amountText(u)}で、国の予算の${fmt.pct(choOf(u))}にあたります。人口1人あたりにすると${fmt.pc(choOf(u))}です。`;
   const change = changeOf(model.budget, { id: u.id, kind: 'use' });
   text += changeLine(change);
   const [i0, i1] = items;
@@ -1007,7 +1007,7 @@ function ansRevenue(one: FlowSource | undefined, topTax: boolean, ctx: ChatConte
   if (one) {
     const change = changeOf(model.budget, { id: one.id, kind: 'src' });
     return {
-      text: `${wholeDebt ? `国の借金の総額（国債の残高）は、このサイトのデータにはありません。下の額は、${fy.label}の予算で新しく借りる分です。\n` : ''}${one.name}は${amountText(one)}で、一般会計の財源の${fmt.pct(choOf(one))}です。${changeLine(change)}${one.desc}`,
+      text: `${wholeDebt ? `国の借金の総額（国債の残高）は、このサイトのデータにはありません。下の額は、${fy.label}の予算で新しく借りる分です。\n` : ''}${one.name}は${amountText(one)}で、国の予算の財源の${fmt.pct(choOf(one))}です。${changeLine(change)}${one.desc}`,
       action: { label: `お金の流れ › ${one.name} を表示`, run: { kind: 'flow', id: one.id, drill: false } },
       source: `出典：${fy.srcChip}`,
       // 税目ごとの金額は「予算のポイント」、国債とその他収入は「歳入歳出概算」。前年度との比較は、正確な金額の資料
@@ -1198,7 +1198,7 @@ const matchLine = (x: ProgramMatch, ctx: ChatContext): string => {
 /** 制度を「制度をさがす」の「すべての制度」と同じ決まり（lib/find.ts の programsFor）で、締切の近い順に（受付が終わったもの・締切を過ぎたものは後ろ） */
 const byDeadline = (ps: readonly Program[], today: string): Program[] => programsFor(ps, 'all', today);
 
-/** 制度の公式のページ（https だけ。4件まで） */
+/** 制度の公式ページ（https だけ。4件まで） */
 const programLinks = (ps: readonly Program[]): SourceLink[] | undefined => {
   const out: SourceLink[] = [];
   for (const p of ps) if (isHttps(p.link.url) && !out.some(o => o.url === p.link.url)) out.push({ name: p.name, url: p.link.url });
@@ -1247,7 +1247,7 @@ function ansPrograms(aud: AudId, ctx: ChatContext): ChatReply {
   if (aud === 'all') return pf.kind ? ansMatched(ctx) : ansCalls(ctx);
   if (pf.kind === KIND_OF_AUD[aud]) return ansMatched(ctx, aud);
   const list = stanceList(ctx.model.programs, aud, today);
-  const action: ReplyAction = { label: '制度をさがす を表示', run: { kind: 'programs', aud } };
+  const action: ReplyAction = { label: '「制度をさがす」を表示', run: { kind: 'programs', aud } };
   if (!list.length) return { text: 'その立場に合う制度は、いまの一覧にはありません。', action };
   const shown = list.slice(0, LIST_MAX);
   const jg = jgrantsFor(aud, ctx);
@@ -1299,7 +1299,7 @@ function ansCalls(ctx: ChatContext): ChatReply {
       ...(always ? [`このほか、通年で受け付ける制度が${always}件あります。`] : []),
       ...(jg ? [jg.line] : [])
     ].join('\n'),
-    action: { label: '制度をさがす を表示', run: { kind: 'programs', aud: 'all' } },
+    action: { label: '「制度をさがす」を表示', run: { kind: 'programs', aud: 'all' } },
     actions: jg ? [jg.act] : undefined,
     sources: programLinks(open)
   };
@@ -1348,7 +1348,7 @@ function programAct(p: Program, ctx: ChatContext): Pick<ChatReply, 'action' | 'a
 }
 
 /**
- * 名前で聞かれた制度の、きょうの受付の状態（「制度をさがす」で開いた中の「受付」と同じ statusLine の文）。公式のページを出典に。
+ * 名前で聞かれた制度の、きょうの受付の状態（「制度をさがす」で開いた中の「受付」と同じ statusLine の文）。公式ページを出典に。
  * いくつかの制度に当たって、条件を聞いているときは、それぞれの制度を開くボタンも
  */
 function ansProgramStates(ps: readonly Program[], ctx: ChatContext, q: string): ChatReply {
@@ -1362,7 +1362,7 @@ function ansProgramStates(ps: readonly Program[], ctx: ChatContext, q: string): 
       ? programAct(one, ctx)
       : conds
         ? { actions: ps.map(p => ({ label: `${p.name}を開く`, run: { kind: 'program', id: p.id } })) }
-        : { action: { label: '制度をさがす を表示', run: { kind: 'programs', aud: 'all' } } }),
+        : { action: { label: '「制度をさがす」を表示', run: { kind: 'programs', aud: 'all' } } }),
     sources: programLinks(ps)
   };
 }
@@ -1416,7 +1416,7 @@ function ansMatched(ctx: ChatContext, aud: AudId = 'all'): ChatReply {
   const pf = state.pf;
   if (!pf.kind) {
     return {
-      text: 'まだ設定がありません。マイページで立場や家族のことを入れると、合う制度をお答えできます。入力は任意で、この端末に保存されます。',
+      text: 'まだ設定がありません。マイページで立場や家族のことを入れると、合う制度をお答えできます。入力は任意で、このブラウザーの中にだけ保存します。',
       action: { label: 'マイページを開く', run: { kind: 'view', view: 'me' } }
     };
   }
@@ -1427,7 +1427,7 @@ function ansMatched(ctx: ChatContext, aud: AudId = 'all'): ChatReply {
   if (!ms.length) {
     return {
       text: `いまの設定（${summary}）に合いそうな制度は、いまの一覧にはありません。`,
-      action: { label: '制度をさがす を表示', run: { kind: 'programs', aud, matched: true } }
+      action: { label: '「制度をさがす」を表示', run: { kind: 'programs', aud, matched: true } }
     };
   }
   const shown = ms.slice(0, LIST_MAX);
@@ -1436,7 +1436,7 @@ function ansMatched(ctx: ChatContext, aud: AudId = 'all'): ChatReply {
     text: [
       `いまの設定（${summary}）に合いそうな制度は${ms.length}件です（${groupCounts(groups)}）。`,
       ...shown.map(x => matchLine(x, ctx)),
-      '判定はめやすです。正式な条件は、それぞれの募集要領で確認してください。',
+      '判定は目安です。正式な条件は、それぞれの公式ページで確かめてください。',
       ...(jg ? [jg.line] : [])
     ].join('\n'),
     action: { label: 'あなたに合う制度を表示', run: { kind: 'programs', aud, matched: true } },
@@ -1461,7 +1461,7 @@ function ansApply(p: Program, ctx: ChatContext): ChatReply {
   const steps = applySteps(ap, over);
   const needs = steps.includes(1) ? `\nそろえるものは次のとおりです。\n${ap.needs.map(n => `・${n.name}`).join('\n')}` : '';
   const draft = steps.includes(2) ? `\n申請の準備では、${DRAFT_HELP}` : '';
-  const text = `${first}${p.name}の提出先は、${ap.where}です。${ap.whereNote}${needs}${draft}\n提出はご本人が行います。正式に必要なものは、公募要領や窓口で確認してください。`;
+  const text = `${first}${p.name}の提出先は、${ap.where}です。${ap.whereNote}${needs}${draft}\n提出はご本人が行います。正式に必要なものは、公式の案内か窓口で確かめてください。`;
   // 受付が終わった回には、申請の準備をすすめない（制度の行も、その回には「申請の準備をする」を出さない：lib/prep.ts の progAct）。
   // かわりに、その制度と、次の回を確かめる公式ページ（制度について聞かれたときの答えと同じ：ansProgram）
   if (over) return { text, ...programAct(p, ctx), sources: programLinks([p]) };
@@ -1474,10 +1474,11 @@ function ansApply(p: Program, ctx: ChatContext): ChatReply {
  * 「このサイトについて」で聞かれたとき（here）は、画面を動かさない（その画面の「設定とプライバシー」に同じことがあるので、マイページへ連れて行かない）
  */
 function ansPrivacy(here = false, server: string | null = apiBase()): ChatReply {
-  const head = '入れた設定は、この端末に保存されます。合う制度の判定と、申請の下書きに使います。';
+  const head =
+    '入れた設定は、このブラウザーの中にだけ保存します。合う制度の判定、そろえる書類の一覧、補助金の地域の絞り込み、ウォッチの待ち受けに使います。';
   const text = server
     ? // AIにつながらないときにも本当のことになるように、「AIが答えるとき」に限って言う
-      `${head}「設定の要約をAIに送る」をオンにしたときだけ、「AIに聞く」でAIが答えるとき、短い要約を質問に添えて、このサイトのサーバーとAIの提供元に送ります。はじめはオフです。`
+      `${head}AIに下書きを頼むときは、「設定の要約をAIに送る」をオンにした場合だけ、要約を添えます。「設定の要約をAIに送る」をオンにしたときだけ、「AIに聞く」でAIが答えるとき、短い要約を質問に添えて、このサイトのサーバーとAIの会社（Anthropic）に送ります。はじめはオフです。`
     : `${head}${AI_PROFILE_NONE}`;
   return here ? { text } : { text, action: { label: 'マイページを開く', run: { kind: 'view', view: 'me' } } };
 }

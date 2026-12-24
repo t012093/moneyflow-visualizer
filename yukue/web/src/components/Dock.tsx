@@ -64,7 +64,7 @@ const FOCUSABLE = 'a[href],button:not([disabled]),textarea:not([disabled]),input
 /** はじめに見せる出典の数。ほかは「ほか N件」で開く */
 const SOURCES_SHOWN = 3;
 
-/** 出典：小さなリンク（名前 → 公式のページ。新しいタブで開く） */
+/** 出典：小さなリンク（名前 → 公式ページ。新しいタブで開く） */
 function Sources({ links }: { links: readonly SourceLink[] }) {
   const [open, setOpen] = useState(false);
   const ok = links.filter(l => isHttps(l.url));
@@ -83,7 +83,13 @@ function Sources({ links }: { links: readonly SourceLink[] }) {
       ))}
       {rest > 0 && (
         <button type="button" className="ch-more" aria-expanded={open} onClick={() => setOpen(!open)}>
-          {open ? '出典をたたむ' : `ほか${rest}件`}
+          {open ? (
+            <>
+              とじる<span className="sr">（出典の残り）</span>
+            </>
+          ) : (
+            `ほか${rest}件`
+          )}
         </button>
       )}
     </div>
@@ -315,7 +321,7 @@ export function Dock() {
   const max = chat.provider.maxQuestionChars;
   const notice = cs.notice ?? (over ? `${over.chars.toLocaleString('ja-JP')}字です。${over.max.toLocaleString('ja-JP')}字までにしてから送ってください。` : null);
   const who = whoAnswers(ai ? 'ai' : 'local', cs.ai);
-  // AIにつながると分かっているときだけ、AIの提供元に送ると言う（設定の要約も、そのときだけ送る）
+  // AIにつながると分かっているときだけ、AIの会社に送ると言う（設定の要約も、そのときだけ送る）
   const up = ai && cs.ai === 'up';
   const sendsProfile = up && profileForAi(st.pf) !== undefined;
   // 設定の要約を送るかの切りかえは、AIが答えて、送る要約があるとき（立場をえらんでいるとき）だけ、入力欄の上に出す
@@ -357,7 +363,7 @@ export function Dock() {
             </span>
           )}
         </div>
-        <button className="icon-btn" type="button" aria-label="閉じる" onClick={() => store.setDock(false)}>
+        <button className="icon-btn" type="button" aria-label="とじる" onClick={() => store.setDock(false)}>
           <Ic name="x" />
         </button>
       </header>
@@ -479,7 +485,7 @@ export function Dock() {
           ) : !up ? (
             <Sentences text={who.line} />
           ) : sendsProfile ? (
-            <>質問と{meLink}の要約を、AIの提供元にも送ります。</>
+            <>質問と{meLink}の要約を、AIの会社（Anthropic）にも送ります。</>
           ) : (
             <>
               <Sentences text={who.line} />

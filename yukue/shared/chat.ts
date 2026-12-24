@@ -83,7 +83,7 @@ export type ChatActionKind = ChatAction['kind'];
  * このファイルには型だけを置くので、数は型で決めておき、両方がこの型の値を書く（数がずれると、型の検査で止まる）。
  * - labelMax：ボタンの文字の長さの上限
  * - searchQueryMax：横断検索（kind: 'search'）の query の長さの上限
- * - searchLabelQueryMax：横断検索のボタンは「「ことば」で探す」の形。ことばがこれより長いときは、
+ * - searchLabelQueryMax：横断検索のボタンは「「ことば」でさがす」の形。ことばがこれより長いときは、
  *   かぎかっこの中のことばだけを縮めて「…」を付ける（できあがったボタンの文字は切らない）。
  *   40字のことばでも、ボタンは45字で labelMax におさまる
  */

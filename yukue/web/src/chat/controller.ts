@@ -389,7 +389,7 @@ export class ChatController {
       // 書きかえがこのブラウザーに保存できなかったら、そう言う文（unstored）にかえ、答えの下に「ファイルに保存」を出す
       const stored = reply.effects?.length ? applyChatEffects(store, reply.effects) : true;
       const text = !stored && reply.unstored ? reply.unstored : reply.text;
-      // かんたん応答は、action だけを届いたときに実行する。actions は押されたときだけ（答えられない質問の「〜で探す」は、画面を動かさない）
+      // かんたん応答は、action だけを届いたときに実行する。actions は押されたときだけ（答えられない質問の「〜でさがす」は、画面を動かさない）
       runOnce(reply.action ?? (by === 'ai' ? reply.actions?.[0] : undefined));
       const note = stayed ? withStayed(reply.note) : reply.note;
       if (!streamed && text && !this.reducedMotion()) {

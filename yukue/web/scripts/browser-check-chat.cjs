@@ -71,10 +71,10 @@ const HOSTED_MCP = REAL + '/mcp';
 /* 画面の文言（src/content.ts・src/chat/texts.ts と同じ） */
 const LOCAL_LINE = 'AIではなく、決まった規則で答えます。何も送りません。';
 const DOWN_LINE = 'AIにつながらないため、決まった規則で答えます。';
-const UP_LINE = '質問は、AIの提供元にも送ります。設定は送りません。';
-const UP_PROFILE_LINE = '質問と設定の要約を、AIの提供元にも送ります。';
+const UP_LINE = '質問は、AIの会社（Anthropic）にも送ります。設定は送りません。';
+const UP_PROFILE_LINE = '質問と設定の要約を、AIの会社（Anthropic）にも送ります。';
 /** ホームの聞く欄の下の1行（AIにつながり、設定を送らないとき。設定のことは、送るときだけ言う） */
-const HOME_UP_LINE = '質問は、AIの提供元にも送ります。';
+const HOME_UP_LINE = '質問は、AIの会社（Anthropic）にも送ります。';
 const FALLBACK_NOTE = 'AIにつながらないため、代わりに答えました。';
 /** 答え（の操作）が届いたとき、ほかの画面にいたので画面を動かさなかった答えの知らせ（texts.ts の NOTE.stayed） */
 const STAYED_NOTE = 'ほかの画面をご覧になっていたので、画面は動かしていません。上のボタンで開けます。';
@@ -720,7 +720,7 @@ async function runOne(browser, c, size, scheme, where) {
     check(where, '入力欄の下の1行：AIではなく、決まった規則で答える。何も送らない', w.line === LOCAL_LINE, w.line);
     check(where, 'ホームの聞く欄の下の1行も、同じことを言う（決まった規則で答える。何も送らない）', (await homeSays()) === LOCAL_LINE, await homeSays());
     const more = await footMore();
-    check(where, '「くわしく」：答えられること、この端末の外へは送らない', more.includes('この端末の外へは送りません') && !/提供元|Anthropic/.test(more), more);
+    check(where, '「くわしく」：答えられること、このブラウザーの外へは送らない', more.includes('このブラウザーの外へは送りません') && !/提供元|AIの会社|Anthropic/.test(more), more);
     check(where, '「試作」「公開版」「サンプル」と言わない', !/試作|公開版|サンプル/.test(await text('.dock')), undefined);
     if (overlay) await checkSuggestions();
     await checkSuggestionEnter();
@@ -1256,7 +1256,7 @@ async function runOne(browser, c, size, scheme, where) {
             late.t.startsWith('制度の一覧で、') &&
             !late.t.includes('決まった規則では答えられません') &&
             !late.acts.some(x => x.endsWith('で探す')) &&
-            late.acts[0] === '制度をさがす を表示' &&
+            late.acts[0] === '「制度をさがす」を表示' &&
             late.hash === '#home' &&
             dockOpen &&
             lateFocus,
@@ -1265,9 +1265,9 @@ async function runOne(browser, c, size, scheme, where) {
         await shot('chat-late');
         await noOverflow('待つ長さを過ぎた答え');
         // 一覧のボタンを押すと、「制度をさがす」のすべての制度
-        await lateMsg.locator('.ch-acts .act', { hasText: '制度をさがす を表示' }).first().click().catch(() => undefined);
+        await lateMsg.locator('.ch-acts .act', { hasText: '「制度をさがす」を表示' }).first().click().catch(() => undefined);
         await page.waitForSelector('section.view[data-view="find"]', { timeout: 5000 }).catch(() => undefined);
-        check(where, 'かんたん応答「半導体の補助金は？」（待つ長さを過ぎた答え）：「制度をさがす を表示」を押すと、「制度をさがす」のすべての制度', (await hash()) === '#find' && (await pressedMode()) === 'すべての制度', await hash());
+        check(where, 'かんたん応答「半導体の補助金は？」（待つ長さを過ぎた答え）：「「制度をさがす」を表示」を押すと、「制度をさがす」のすべての制度', (await hash()) === '#find' && (await pressedMode()) === 'すべての制度', await hash());
         await visit('home', 'ホーム');
         // 止めていた事業の一覧を届けてから、止める決まりをはずす（先にはずすと、止めていた通信は、もう届けられない：Route is already handled）
         const arrived = page.waitForResponse(r => BIG.test(r.url()), { timeout: 15000 }).then(
@@ -1283,7 +1283,7 @@ async function runOne(browser, c, size, scheme, where) {
           where,
           'かんたん応答「半導体の補助金は？」：事業の一覧が届いたあとは、さがすボタンを先に。止めた答えは止めたまま、待つ長さを過ぎた答えもそのまま（あとから画面を動かさない）',
           (await arrived) &&
-            now.acts[0] === '「半導体」で探す' &&
+            now.acts[0] === '「半導体」でさがす' &&
             now.hash === '#home' &&
             (await stopMsg.locator('.ch-note[data-kind="stopped"]').count()) === 1 &&
             (await stopMsg.locator('.ch-acts .act').count()) === 0 &&
@@ -1307,8 +1307,8 @@ async function runOne(browser, c, size, scheme, where) {
         const a = await asked(q);
         check(
           where,
-          `かんたん応答「${q}」：答えられないと1行で言い、画面は動かさない。ボタンは「「${w}」で探す」だけ`,
-          a.t === `この質問には、決まった規則では答えられません。下のボタンで、サイトの中を「${w}」でさがせます。` && a.hash === '#home' && JSON.stringify(a.acts) === JSON.stringify([`「${w}」で探す`]),
+          `かんたん応答「${q}」：答えられないと1行で言い、画面は動かさない。ボタンは「「${w}」でさがす」だけ`,
+          a.t === `この質問には、決まった規則では答えられません。下のボタンで、サイトの中を「${w}」でさがせます。` && a.hash === '#home' && JSON.stringify(a.acts) === JSON.stringify([`「${w}」でさがす`]),
           a
         );
         // ボタンが無ければ押さない（そのときは、下の確かめが失敗する）
@@ -1321,27 +1321,27 @@ async function runOne(browser, c, size, scheme, where) {
             .catch(() => undefined);
         }
         const hits = await page.evaluate(() => Number(((document.querySelector('#sx-k-all .n') || {}).textContent || '').replace(/[^\d]/g, '')) || 0);
-        check(where, `「「${w}」で探す」を押すと、さがすの画面（#search/${w}）で、当たりがある`, (await hash()) === `#search/${w}` && hits > 0, { hash: await hash(), hits });
+        check(where, `「「${w}」でさがす」を押すと、さがすの画面（#search/${w}）で、当たりがある`, (await hash()) === `#search/${w}` && hits > 0, { hash: await hash(), hits });
         if (w === '半導体 事業') await shot('chat-unknown-search');
       }
 
       // 規則の知らない話題と、制度・動きを聞くことば：一覧を答えにせず、話題のことばでさがすボタンを先に、一覧を開くボタンを2つめに。画面は動かさない
       for (const [q, w, second] of [
-        ['半導体の補助金は？', '半導体', '制度をさがす を表示'],
+        ['半導体の補助金は？', '半導体', '「制度をさがす」を表示'],
         ['半導体に関する最近の動きは？', '半導体', '政策の動きを表示'],
-        ['児童手当の予算は？', '児童手当', '制度をさがす を表示'],
+        ['児童手当の予算は？', '児童手当', '「制度をさがす」を表示'],
         ['電通への支出は？', '電通', null]
       ]) {
         await visit('home', 'ホーム');
         const a = await asked(q);
-        const want = [`「${w}」で探す`, ...(second ? [second] : [])];
+        const want = [`「${w}」でさがす`, ...(second ? [second] : [])];
         check(
           where,
-          `かんたん応答「${q}」：一覧や制度の説明を答えにせず、画面は動かさない。ボタンは「「${w}」で探す」${second ? `、2つめに「${second}」` : 'だけ'}`,
+          `かんたん応答「${q}」：一覧や制度の説明を答えにせず、画面は動かさない。ボタンは「「${w}」でさがす」${second ? `、2つめに「${second}」` : 'だけ'}`,
           a.t === `この質問には、決まった規則では答えられません。下のボタンで、サイトの中を「${w}」でさがせます。` && a.hash === '#home' && JSON.stringify(a.acts) === JSON.stringify(want),
           a
         );
-        if (w === '半導体' && second === '制度をさがす を表示') {
+        if (w === '半導体' && second === '「制度をさがす」を表示') {
           await shot('chat-handoff');
           // 2つめのボタンで、制度の一覧が開く
           await lastMsg().locator('.ch-acts .act', { hasText: second }).click().catch(() => undefined);
@@ -1357,7 +1357,7 @@ async function runOne(browser, c, size, scheme, where) {
             .waitForFunction(w => (document.querySelector('#sxQ') || {}).value === w && /^[\d,]+件$/.test((document.querySelector('#sx-k-all .n') || {}).textContent || ''), w, { timeout: 15000 })
             .catch(() => undefined);
           const hits = await page.evaluate(() => Number(((document.querySelector('#sx-k-all .n') || {}).textContent || '').replace(/[^\d]/g, '')) || 0);
-          check(where, `「「${w}」で探す」を押すと、さがすの画面（#search/${w}）で、当たりがある`, (await hash()) === `#search/${w}` && hits > 0, { hash: await hash(), hits });
+          check(where, `「「${w}」でさがす」を押すと、さがすの画面（#search/${w}）で、当たりがある`, (await hash()) === `#search/${w}` && hits > 0, { hash: await hash(), hits });
         }
       }
       // さがすことばが2字に満たないときは、さがすボタンを出さない
@@ -1549,10 +1549,10 @@ async function runOne(browser, c, size, scheme, where) {
     await page.waitForFunction(() => document.querySelector('.dock .ch-who')?.dataset.state === 'up', null, { timeout: 8000 }).catch(() => undefined);
     let w = await who();
     check(where, '開いたら、AIにつながるか確かめて「AIが回答」', w.tag === 'AIが回答' && w.state === 'up' && w.side === '' && healthCalls.length === 1, { w, healthCalls });
-    check(where, '入力欄の下の1行：質問はAIの提供元にも送る。設定は送らない', w.line === UP_LINE && (await count('.dock .ch-foot-l a[href="#me"]')) === 1, w.line);
-    check(where, 'ホームの聞く欄の下の1行も、質問はAIの提供元にも送ると言う（送らない設定を、送るとは言わない）', (await homeSays()) === HOME_UP_LINE, await homeSays());
+    check(where, '入力欄の下の1行：質問はAIの会社（Anthropic）にも送る。設定は送らない', w.line === UP_LINE && (await count('.dock .ch-foot-l a[href="#me"]')) === 1, w.line);
+    check(where, 'ホームの聞く欄の下の1行も、質問はAIの会社（Anthropic）にも送ると言う（送らない設定を、送るとは言わない）', (await homeSays()) === HOME_UP_LINE, await homeSays());
     const more = await footMore();
-    check(where, '「くわしく」：サーバーとAIの提供元に送る、データだけから出典つきで答える、つながらないときはかんたん応答', more.includes('このサイトのサーバーとAIの提供元（Anthropic）') && more.includes('出典を付けます') && more.includes('かんたん応答') && more.includes('マイページの設定は送りません'), more);
+    check(where, '「くわしく」：サーバーとAIの会社（Anthropic）に送る、データだけから出典つきで答える、つながらないときはかんたん応答', more.includes('このサイトのサーバーとAIの会社（Anthropic）') && more.includes('出典を付けます') && more.includes('かんたん応答') && more.includes('マイページの設定は送りません'), more);
     if (overlay) {
       await checkSuggestions();
       // 質問の例を1つ送ったので、読み込み直して、会話をはじめからにする
@@ -1884,7 +1884,7 @@ async function runOne(browser, c, size, scheme, where) {
     await page.waitForSelector('.dock .ch-state', { timeout: 10000 }).catch(() => undefined);
     w = await who();
     check(where, '届かない：質問する前から、札は「かんたん応答」、横に「AIにつながりません」', w.tag === 'かんたん応答' && w.state === 'down' && w.side === 'AIにつながりません' && chatCalls.length === calls, w);
-    check(where, '届かない：1行は「決まった規則で答えます」（AIの提供元に送るとは言わない）', w.line === DOWN_LINE && (await count('.dock .ch-foot-l a')) === 0, w.line);
+    check(where, '届かない：1行は「決まった規則で答えます」（AIの会社（Anthropic）に送るとは言わない）', w.line === DOWN_LINE && (await count('.dock .ch-foot-l a')) === 0, w.line);
     check(where, '届かない：ホームの聞く欄の下の1行も、同じ', (await homeSays()) === DOWN_LINE, await homeSays());
     await ask('防衛費は何に使われているの？');
     await idle();
@@ -1913,11 +1913,11 @@ async function runOne(browser, c, size, scheme, where) {
     await page.waitForSelector('.dock .ch-state', { timeout: 10000 }).catch(() => undefined);
     let w = await who();
     check(where, '鍵がない：質問する前から、札は「かんたん応答」、横に「AIにつながりません」', w.tag === 'かんたん応答' && w.state === 'down' && w.side === 'AIにつながりません' && chatCalls.length === 0 && healthCalls.length >= 1, { w, chatCalls, healthCalls });
-    check(where, '鍵がない：1行は「決まった規則で答えます」（AIの提供元に送るとは言わない）', w.line === DOWN_LINE, w.line);
+    check(where, '鍵がない：1行は「決まった規則で答えます」（AIの会社（Anthropic）に送るとは言わない）', w.line === DOWN_LINE, w.line);
     check(where, '鍵がない：ホームの聞く欄の下の1行も、同じ', (await homeSays()) === DOWN_LINE, await homeSays());
     check(where, '鍵がない：AIが答えないので、入力欄の上に切りかえを出さない', (await count('#ch-pf')) === 0, undefined);
     const more = await footMore();
-    check(where, '鍵がない：「くわしく」で、AIの提供元には届かないこと、設定は送らないこと', more.includes('AIの提供元には届かず') && more.includes('設定は、つながらないあいだは送りません'), more);
+    check(where, '鍵がない：「くわしく」で、AIの会社（Anthropic）には届かないこと、設定は送らないこと', more.includes('AIの会社（Anthropic）には届かず') && more.includes('設定は、つながらないあいだは送りません'), more);
     if (overlay) check(where, '押すところは 44px 以上（AIにつながらないとき）', (await smallTargets()).length === 0, await smallTargets());
     const res = page.waitForResponse(r => r.url().endsWith('/api/chat') && r.request().method() === 'POST', { timeout: 15000 });
     await ask('防衛費は何に使われているの？');

@@ -914,14 +914,14 @@ async function examples(R) {
       const odd = got.links.filter(l => !/^https:\/\//.test(l.url) || !known.has(l.url));
       const twice = got.links.filter((l, k) => got.links.findIndex(o => o.name === l.name) !== k);
       if (got.links.length) check(where, `${at}：出典は、どれもデータにある公式のページで、名前で見分けられる`, !odd.length && !twice.length, { odd, twice });
-      // ボタン：ほかの画面から押しても、あるものを開く
+      // ボタン：ほかの画面から押しても、あるものを開く（画面を動かさなかった答え（want.stays）のほかは、1つめは、答えたときに開いた画面）
       for (const label of got.acts) {
         await page.evaluate(() => (location.hash = 'projects'));
         await page.waitForSelector('section.view[data-view="projects"]');
         await page.locator('.dock .msg.ai').last().locator('.act').filter({ hasText: label }).first().click();
         await page.waitForSelector('section.view:not([data-view="projects"])');
         const b = await shown();
-        check(where, `${at}：ボタン「${label}」は、あるものを開く`, b.views === 1 && !!b.h1 && !b.lost && (got.acts.indexOf(label) > 0 || b.hash === now.hash), b);
+        check(where, `${at}：ボタン「${label}」は、あるものを開く`, b.views === 1 && !!b.h1 && !b.lost && (want.stays || got.acts.indexOf(label) > 0 || b.hash === now.hash), b);
       }
     }
   }

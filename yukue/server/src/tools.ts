@@ -131,17 +131,17 @@ const VIEW_NAMES: Record<ChatViewId, string> = {
 export const ACTION_LABEL_RULE: ActionLabelRule = { labelMax: 60, searchQueryMax: 100, searchLabelQueryMax: 40 };
 
 /**
- * 横断検索のボタンの文字（「「ことば」で探す」）。ことばが長いときは、かぎかっこの中のことばだけを縮める
+ * 横断検索のボタンの文字（「「ことば」でさがす」）。ことばが長いときは、かぎかっこの中のことばだけを縮める
  * （できあがった文字は切らない。画面の chat/actions.ts の searchLabel と同じ）
  */
 export function searchLabel(query: string): string {
   const max = ACTION_LABEL_RULE.searchLabelQueryMax;
-  if (query.length <= max) return `「${query}」で探す`;
+  if (query.length <= max) return `「${query}」でさがす`;
   // 「…」の分を1字あけ、サロゲートペアの途中では切らない
   let end = max - 1;
   const c = query.charCodeAt(end - 1);
   if (c >= 0xd800 && c <= 0xdbff) end--;
-  return `「${query.slice(0, end)}…」で探す`;
+  return `「${query.slice(0, end)}…」でさがす`;
 }
 
 /** show_on_screen の view で選べる画面（VIEW_NAMES の並び） */
@@ -1012,8 +1012,8 @@ const findPrograms = tool({
 const search = tool({
   name: 'search',
   title: 'まとめて検索する',
-  summary: '動き・制度・案件・予算・事業・データの目録を、ことばでまとめて探します',
-  label: 'データ全体から探しています',
+  summary: '動き・制度・案件・予算・事業・データの目録を、ことばでまとめてさがします',
+  label: 'データ全体からさがしています',
   description:
     'ことばで、政策の動き・制度と補助金・案件・予算の項目・行政事業レビューの事業・国のデータの目録をまとめて検索し、種類ごとに返します。' +
     '何について聞かれているか、どの道具で調べればよいかが分からないときに、最初に使います。空白で区切ると、すべてを含むものを探します（カタカナとひらがな、全角と半角は区別しません）。' +
@@ -1322,7 +1322,7 @@ const searchDatasets = tool({
   name: 'search_datasets',
   title: '国のデータの目録をさがす',
   summary: 'e-Govデータポータルにある、国のデータの目録をさがします',
-  label: '国のデータの目録を探しています',
+  label: '国のデータの目録をさがしています',
   description:
     'e-Govデータポータルの、国や自治体が公開しているデータセットの目録を、ことば・機関・ファイルの形式（CSV・XLSX・PDF など）でさがします。題、機関、形式、更新日、ページのURLを返します。' +
     '「〇〇の統計データはどこにある？」「CSVで手に入るデータは？」と聞かれたら使います。データの中身は返しません。',
@@ -1417,7 +1417,7 @@ const showOnScreen = tool({
         return done({ label: '政策の動きを表示', action: { kind: 'updates', type: q.type ?? 'all', theme: q.theme ?? 'all' } });
       case 'programs':
         return done({
-          label: q.matched ? 'あなたに合う制度を表示' : '制度をさがす を表示',
+          label: q.matched ? 'あなたに合う制度を表示' : '「制度をさがす」を表示',
           action: { kind: 'programs', aud: q.aud ?? 'all', ...(q.matched ? { matched: true } : {}) }
         });
       case 'apply': {

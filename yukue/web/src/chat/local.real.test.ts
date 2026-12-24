@@ -545,6 +545,26 @@ describe('かんたん応答：規則の知らない話題のことば（実際�
     };
   };
 
+  /**
+   * ことばは、あとの回で、1つのことに1つにそろえた（国の予算・目安・公式ページ・このブラウザー。「制度をさがす」はかぎかっこの中）。
+   * 書きかえるのは、この文とボタンの文字だけ。文が見つからなければ、前の回の答えのまま（＝ちがいとして出る）
+   */
+  const WORDS: readonly (readonly [RegExp, string])[] = [
+    [/で、一般会計の([\d.]+%)にあたります。/g, 'で、国の予算の$1にあたります。'],
+    [/で、一般会計の財源の([\d.]+%)です。/g, 'で、国の予算の財源の$1です。'],
+    [/入力は任意で、この端末に保存されます。$/, '入力は任意で、このブラウザーの中にだけ保存します。'],
+    [/\n判定はめやすです。正式な条件は、それぞれの募集要領で確認してください。/, '\n判定は目安です。正式な条件は、それぞれの公式ページで確かめてください。'],
+    [/提出はご本人が行います。正式に必要なものは、公募要領や窓口で確認してください。$/, '提出はご本人が行います。正式に必要なものは、公式の案内か窓口で確かめてください。'],
+    [
+      /^入れた設定は、この端末に保存されます。合う制度の判定と、申請の下書きに使います。/,
+      '入れた設定は、このブラウザーの中にだけ保存します。合う制度の判定、そろえる書類の一覧、補助金の地域の絞り込み、ウォッチの待ち受けに使います。'
+    ]
+  ];
+  const wordsNow = (b: ChatReply): ChatReply => {
+    const act = <A extends ReplyAction | undefined>(a: A): A => (a && a.label === '制度をさがす を表示' ? { ...a, label: '「制度をさがす」を表示' } : a);
+    return { ...b, text: WORDS.reduce((t, [re, to]) => t.replace(re, to), b.text), ...(b.action ? { action: act(b.action) } : {}), ...(b.actions ? { actions: b.actions.map(act) } : {}) };
+  };
+
   const TAX_ONLY = new Map([
     ['税の動きは？', '税の動きです。'],
     ['税の法律は？', '最近、成立・公布された、税の法律です。']
@@ -570,10 +590,10 @@ describe('かんたん応答：規則の知らない話題のことば（実際�
         continue;
       }
       const a = plain(q);
-      const b = before(q);
+      const b = wordsNow(programNow(q, lawsNow(pageNow(applyNow(before(q))))));
       const ok = /^[^\n]+が使えそうな制度は\d+件です/.test(b.text)
         ? /^[^\n]+が対象の制度は\d+件です/.test(a.text) && same({ text: '', action: a.action, actions: a.actions }, { text: '', action: b.action, actions: b.actions })
-        : same(a, programNow(q, lawsNow(pageNow(applyNow(b)))));
+        : same(a, b);
       if (!ok) differ.push(`${q} → ${a.text.split('\n')[0]}（前の回：${b.text.split('\n')[0]}）`);
     }
     expect(differ).toEqual([]);

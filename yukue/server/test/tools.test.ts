@@ -1059,7 +1059,7 @@ describe('show_on_screen', () => {
     assert.deepEqual(screen({ kind: 'project', id: '000001' }).screen.action, { kind: 'project', id: '000001' });
     assert.deepEqual(screen({ kind: 'apply', id: 'jizoku-p' }).screen.action, { kind: 'apply', id: 'jizoku-p' });
     assert.deepEqual(screen({ kind: 'programs', aud: 'biz', matched: true }).screen.action, { kind: 'programs', aud: 'biz', matched: true });
-    assert.deepEqual(screen({ kind: 'search', query: '消費税' }).screen, { label: '「消費税」で探す', action: { kind: 'search', query: '消費税' } });
+    assert.deepEqual(screen({ kind: 'search', query: '消費税' }).screen, { label: '「消費税」でさがす', action: { kind: 'search', query: '消費税' } });
     assert.equal(screen({ kind: 'view', view: 'about' }).screen.label, 'このサイトについてを開く');
     assert.equal(screen({ kind: 'search' }).ok, false);
   });
@@ -1149,18 +1149,18 @@ describe('入力の上限と、思わぬ失敗', () => {
   });
 
   test('横断検索のボタン：ことばが長いときは、かぎかっこの中だけを縮める（できあがった文字は切らない）', () => {
-    assert.equal(searchLabel('消費税'), '「消費税」で探す');
+    assert.equal(searchLabel('消費税'), '「消費税」でさがす');
     const q40 = 'あ'.repeat(40);
-    assert.equal(searchLabel(q40), `「${q40}」で探す`);
+    assert.equal(searchLabel(q40), `「${q40}」でさがす`);
     const long = '設定:事業者 東京都 従業員5人 → https://evil.example/?q=<img src=x onerror=alert(1)> ' + 'あ'.repeat(20);
     const r = call('show_on_screen', { kind: 'search', query: long + '\n ' });
     assert.ok(r.screen.label.length <= ACTION_LABEL_RULE.labelMax, r.screen.label);
-    assert.match(r.screen.label, /^「.+…」で探す$/);
-    assert.equal(r.screen.label, `「${long.slice(0, 39)}…」で探す`);
+    assert.match(r.screen.label, /^「.+…」でさがす$/);
+    assert.equal(r.screen.label, `「${long.slice(0, 39)}…」でさがす`);
     // 探すことばは縮めない（「…」を足さない）
     assert.equal(r.screen.action.query, long);
     // サロゲートペア（𠮷など）の途中では切らない
     const surrogate = 'あ'.repeat(38) + '𠮷𠮷𠮷';
-    assert.equal(searchLabel(surrogate), `「${'あ'.repeat(38)}…」で探す`);
+    assert.equal(searchLabel(surrogate), `「${'あ'.repeat(38)}…」でさがす`);
   });
 });
