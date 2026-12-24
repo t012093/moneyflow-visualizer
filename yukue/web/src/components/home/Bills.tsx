@@ -22,7 +22,7 @@ export function Bills() {
   if (state === 'waiting' || (state === 'missing' && !bills.length))
     return (
       <section className={`hm-bills hm-sec${state === 'waiting' ? ' is-wait' : ''}`} aria-labelledby="homeBillsH" aria-busy={state === 'waiting'}>
-        <HomeHead id="homeBillsH" title="法案のゆくえ">
+        <HomeHead id="homeBillsH" title="法案のゆくえ" className="is-plain">
           <FileNote keys={['matters']} what="法案" />
         </HomeHead>
       </section>

@@ -52,14 +52,16 @@ export function Money() {
     return c ? (
       <>
         <span className="hm-from">前年度から</span>
-        {c}
+        <span className="nb">{c}</span>
       </>
     ) : null;
   };
   const caption = (
     <>
       <p className="hm-fy">
-        <span className="nb">{`${fy.label}（${fy.west}）`}</span>
+        <span className="nb">{fy.label}</span>
+        <wbr />
+        <span className="nb">{`（${fy.west}）`}</span>
         <wbr />
         {fy.kind}
       </p>
@@ -71,7 +73,7 @@ export function Money() {
       )}
       {pool?.source && pool.source.id !== total?.id && (
         <p>
-          <SrcLink link={{ name: '前年度との比較', url: pool.source.url }} />
+          <SrcLink link={{ name: '前年度の出典', url: pool.source.url }} />
         </p>
       )}
     </>

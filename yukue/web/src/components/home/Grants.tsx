@@ -40,8 +40,17 @@ export function Grants() {
   if (state === 'waiting' || state === 'missing')
     return (
       <section className={`hm-due hm-sec${state === 'waiting' ? ' is-wait' : ''}`} aria-labelledby="homeGrantsH" aria-busy={state === 'waiting'}>
-        <HomeHead id="homeGrantsH" title="受付中の補助金">
+        <HomeHead id="homeGrantsH" title="受付中の補助金" className="is-plain">
           <FileNote keys={['jgrants']} />
+          <GrantLinks />
+        </HomeHead>
+      </section>
+    );
+  if (!layout.total)
+    return (
+      <section className="hm-due hm-sec" aria-labelledby="homeGrantsH">
+        <HomeHead id="homeGrantsH" title="受付中の補助金" className="is-plain">
+          <HomeText>{`Jグランツに出ている補助金を${at ? `、${at}に` : ''}集めました。いま受付中のものは、ありません。`}</HomeText>
           <GrantLinks />
         </HomeHead>
       </section>

@@ -102,7 +102,10 @@ function Meta({ u, today }: { u: UpdateItem; today: string }) {
   return (
     <span className="hm-meta">
       {st && <StageMark st={st} call={call} />}
-      {call && <KeepDates text={callDetail(call, today)} />}
+      {call &&
+        callDetail(call, today)
+          .split(' ・ ')
+          .map(t => <KeepDates key={t} text={t} />)}
       <KeepDates text={[typeInfo(u.type).n, u.ministry].filter(Boolean).join('・')} />
     </span>
   );

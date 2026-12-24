@@ -116,12 +116,12 @@ function lead(any: boolean, kind: 'changes' | 'deadlines' | null, rows: number):
 /** 押すとウォッチの画面の、その行へ行く行 */
 function PondGo({ when, onGo, sub, children }: { when: string; onGo: () => void; sub: ReactNode; children: ReactNode }) {
   return (
-    <div className="hm-pr">
+    <div className="hm-pr is-go">
       <p className="hm-pd is-day">{when}</p>
       <div>
         <h3>
           <button type="button" onClick={onGo}>
-            {children}
+            <span className="hm-cl">{children}</span>
           </button>
         </h3>
         <p>{sub}</p>

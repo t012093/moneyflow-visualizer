@@ -179,7 +179,9 @@ button.fl-use:hover b,a.fl-use:hover b{text-decoration:underline;text-decoration
   .fl svg path[class]{stroke:CanvasText;stroke-opacity:1}
   .fl .is-on path[class]{stroke:Highlight}
   .fl svg path.fl-deep,.fl svg path.fl-ground{fill:Canvas;stroke:none}
-  .fl-total,.fl-pond{color:CanvasText}
+  .fl-total{color:CanvasText}
+  .fl-pond{--on-deep:CanvasText;--on-deep-2:CanvasText;--on-deep-soon:CanvasText;--deep-line:CanvasText;--bar:CanvasText}
+  .fl-pond::before{background:Canvas}
   .fl-use[aria-pressed="true"] b,.fl-use.is-on b{text-decoration:underline;text-decoration-thickness:3px}
 }
 /* 紙：動かさない。濃い面は紙の色にして（池のうらの線の端をかくす）、数字は墨で（インクを使いすぎない） */
@@ -187,7 +189,8 @@ button.fl-use:hover b,a.fl-use:hover b{text-decoration:underline;text-decoration
   .fl .fl-pour,.fl .fl-flowin{animation:none}
   .fl-row,.fl-split-rows li{break-inside:avoid}
   .fl svg path.fl-deep{fill:var(--ground)}
-  .fl-total,.fl-pond{color:var(--ink)}
+  .fl-total{color:var(--ink)}
+  .fl-pond{--on-deep:var(--ink);--on-deep-2:var(--quiet);--on-deep-soon:var(--soon)}
   .fl-pond::before,.fl-edge{display:none}
   .fl-pond-in{padding:0}
 }

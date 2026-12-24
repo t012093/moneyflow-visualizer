@@ -11,7 +11,7 @@ import { useApp, useUi } from '../../state/context.ts';
 import { routeHref } from '../../state/route.ts';
 import { FileNote, fileWaits } from '../FileNote.tsx';
 import { KeepDates } from '../KeepDates.tsx';
-import { dueRow, Row, Rows, Section, When } from '../Kit.tsx';
+import { dueRow, Ja, Row, Rows, Section, When } from '../Kit.tsx';
 import { AiAfter } from '../UpdateBits.tsx';
 import { DeadlineButton } from '../WatchBits.tsx';
 
@@ -61,7 +61,11 @@ export function Agenda() {
 
 /** 締切のある行の「いつまで」。予定（会議・決定）は「まで」と言わない。日付が目安のものは、データのことばのまま */
 function whenOf(r: HomeAgendaRow, today: string): Pick<Parameters<typeof Row>[0], 'when' | 'soon' | 'line'> {
-  if (!r.date || r.days == null) return { when: <When word={r.when} /> };
+  if (!r.date || r.days == null) {
+    // 「例年は12月下旬（令和8年度予算は令和7年12月26日）」のような長いことばは、かっこから先を小さく
+    const at = r.when.indexOf('（');
+    return { when: at > 0 ? <When word={r.when.slice(0, at)} rest={<Ja text={r.when.slice(at)} />} /> : <When word={r.when} /> };
+  }
   const due = dueView(r.date, today);
   if (!due) return { when: <When word={r.when} /> };
   if (r.kind !== 'calendar') return dueRow(due);
@@ -81,9 +85,7 @@ function AgendaRow({ r, today }: { r: HomeAgendaRow; today: string }) {
       nameId={nameId}
       name={
         r.href ? (
-          <a href={r.href}>
-            {name}
-          </a>
+          <a href={r.href}>{name}</a>
         ) : (
           name
         )
