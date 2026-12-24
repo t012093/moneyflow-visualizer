@@ -319,7 +319,11 @@ const VIEW_TAIL = /^(?:の?(?:画面|ページ))?(?:を|に|へ)?(?:見せて|�
 /** このサイトの使い方・データの出どころ・保存したものの消し方を聞かれたとき（政策や予算のことではない質問）。そうでなければ null */
 function ansSite(q: string): ChatReply | null {
   const page = NAMED_VIEWS.find(v => q.startsWith(VIEW_NAMES[v]) && VIEW_TAIL.test(q.slice(VIEW_NAMES[v].length)));
-  if (page) return { text: `「${VIEW_NAMES[page]}」を開きます。`, action: { label: `「${VIEW_NAMES[page]}」を開く`, run: { kind: 'view', view: page } } };
+  if (page) {
+    // 名前の中に「と」「について」のある画面は、かぎかっこで（「マイページを開く」「「事業と支出先」を開く」）
+    const name = /と|について/.test(VIEW_NAMES[page]) ? `「${VIEW_NAMES[page]}」` : VIEW_NAMES[page];
+    return { text: `${name}を開きます。`, action: { label: `${name}を開く`, run: { kind: 'view', view: page } } };
+  }
   const me: ReplyAction = { label: 'マイページを開く', run: { kind: 'view', view: 'me' } };
   if (/(?:設定|記録|履歴|データ|入れた(?:もの|情報)|個人情報|やりとり|全部|ぜんぶ|すべて).{0,6}(?:消し|消す|消せ|けし|削除)/.test(q)) {
     return { text: 'マイページの「すべて消す」で、設定・ウォッチ・申請の準備の記録と、「AIに聞く」のやりとりを、まとめて消せます。', actions: [me] };
@@ -327,7 +331,7 @@ function ansSite(q: string): ChatReply | null {
   if (/(?:ここ|このサイト)(?:から|で|に)?(?:は|も)?(?:そのまま)?申請|申請(?:は|って|も)?(?:ここ|このサイト)|申請の準備(?:って|とは|は何|の使い方)/.test(q)) {
     return { text: `このサイトから申請を送ることはしません。提出は、本人が公式の窓口で行います。\n「申請の準備」は、${APPLY_HELPS}`, actions: [{ label: '申請の準備を開く', run: { kind: 'view', view: 'apply' } }] };
   }
-  if (/^(?:この)?(?:サイト|データ|情報|数字)(?:は|の|って|が)*(?:誰|だれ|何|なに|いつ|どこ|正し|本当|信用|出典|更新)|^出典|^(?:このサイトの)?使い方|^(?:何|なに)ができ|^どうやって使/.test(q)) {
+  if (/^(?:この)?(?:サイト|データ|情報|数字)(?:は|の|って|が|で)*(?:誰|だれ|何|なに|いつ|どこ|正し|本当|信用|出典|更新)|^出典|^(?:このサイトの)?使い方|^(?:何|なに)ができ|^どうやって使/.test(q)) {
     return { text: '集めている情報源、集めた日時、答えの作り方は、「このサイトについて」に書いています。', actions: [{ label: '「このサイトについて」を開く', run: { kind: 'view', view: 'about' } }] };
   }
   return null;

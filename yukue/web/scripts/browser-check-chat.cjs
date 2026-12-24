@@ -1363,6 +1363,27 @@ async function runOne(browser, c, size, scheme, where) {
         check(where, `かんたん応答「${q}」：いままでどおり「${head}」と答え、答えられないとは言わない。さがすボタンを出さない`, a.t.startsWith(head) && !a.t.includes('決まった規則では答えられません') && !a.acts.some(x => x.endsWith('でさがす')), a);
       }
 
+      // 聞かれたことに答えて、そのページを開く（かなの「すくない」・税率がいつ変わるか・国の予算の全体・2つをならべた質問・前の答えの続き）
+      for (const [q, head, h] of [
+        ['一番すくないのは？', '使いみちでいちばん小さいのは', null],
+        ['消費税いつまで1%？', '', '#updates/curated:vat'],
+        ['国の予算はいくら', '国の予算（', '#flow'],
+        ['防衛費は教育費の何倍？', '', '#home'],
+        ['全部消したい', 'マイページの「すべて消す」で、', '#home']
+      ]) {
+        await visit('home', 'ホーム');
+        const a = await asked(q);
+        const at = await hash();
+        check(where, `かんたん応答「${q}」：聞かれたことに答え${h === '#home' ? '、画面は動かさない（ボタンだけ）' : 'て、そのページを開く'}`, a.t.startsWith(head) && !a.t.includes('決まった規則では答えられません') && (h ? at === h : at.startsWith('#flow/')) && a.acts.length > 0, { ...a, at });
+      }
+      await visit('home', 'ホーム');
+      await asked('児童手当いくら');
+      {
+        const a = await asked('条件は？');
+        check(where, 'かんたん応答「児童手当いくら」のあとの「条件は？」：開いている児童手当の、公式ページに書かれている条件。画面は動かさない', a.t.startsWith('児童手当は、') && a.t.includes('公式ページに書かれている条件') && (await hash()) === '#find/jidou', a);
+        await shot('chat-followup');
+      }
+
       // 質問の例：その画面のデータから答えない画面では出さない。「このサイトについて」は入れた情報の扱いだけ（答えられる）
       for (const [h, name, want] of [
         [`project/${PROJECT.id}`, '事業', []],
