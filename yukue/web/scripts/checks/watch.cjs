@@ -3366,6 +3366,30 @@ async function moved(R) {
       await agree(`動きを押したあと・${kind}`, n0);
     }
 
+    // 離れたときの位置へ戻した画面（読み込み直し・「戻る」）でも、動きを押すと、その行へ動く
+    for (const [how, leave] of [
+      ['読み込み直したあと', () => page.reload()],
+      ['「戻る」で来たあと', () => page.evaluate(() => (location.hash = '#me')).then(() => page.waitForSelector('#v-me')).then(() => page.goBack())]
+    ]) {
+      await page.evaluate(() => window.scrollTo({ top: 300, behavior: 'instant' }));
+      await page.waitForTimeout(400);
+      await leave();
+      await page.waitForSelector('#w-moved .w-mv h3 button');
+      await page.waitForLoadState('networkidle');
+      await page.waitForFunction(() => scrollY > 0, undefined, { timeout: 5000 }).catch(() => undefined);
+      await page.waitForTimeout(400);
+      const y = await page.evaluate(() => scrollY);
+      await page.locator('#w-moved .w-mv h3 button').first().click();
+      const went = await page
+        .waitForFunction(() => {
+          const el = document.activeElement;
+          const r = el && el.matches('li.k-row') && el.getBoundingClientRect();
+          return !!r && r.top >= 0 && r.top < innerHeight && el.id;
+        }, undefined, { timeout: 5000 })
+        .then(h => h.jsonValue(), () => '');
+      check(where, `${how}（位置は戻っている）も、動きを押すと、その行へ動く`, y > 0 && !!went, { y, went });
+    }
+
     // 案件と待ち受けを開いた形でも、はみ出さず、押すところは44px以上
     const opens = page.locator('#w-m .k-act button[aria-expanded="false"], #w-stand .k-act button[aria-expanded="false"]');
     while (await opens.count()) await opens.first().click();

@@ -71,6 +71,11 @@ export interface Reveal {
   id: string;
   /** 何回めに指したか。同じ相手をもう一度指したときにも動くように、毎回ふやす（あいだに null になっても、もどさない） */
   n: number;
+  /**
+   * アドレスで来た（リンク・「戻る」「進む」・読み直し・起動）ときの1件か。離れたときの位置へ戻したときは、これには動かさない（App.tsx）。
+   * 画面の中で押したもの（「前回からの動き」の行など）には付かない：位置を戻したあとに押しても、動く
+   */
+  arrived?: true;
 }
 
 export interface UiState {
@@ -314,7 +319,7 @@ export class AppStore {
       reveal: null
     };
     // 1件を指すアドレスで開いたとき（#updates/…　など）は、その1件が見える状態から始める
-    this.state = { ...this.state, ...this.patchForArg(route.view, route.arg) };
+    this.state = { ...this.state, ...this.arrivalPatch(route.view, route.arg) };
     this.pendingArg = this.waitsForArg(route.view, route.arg) ? { view: route.view, arg: route.arg } : null;
     // 前の版が残した「ログインの再現」の記録は、もう使わないので消す
     storage.del('login');
@@ -392,7 +397,7 @@ export class AppStore {
     if (pending && (pending.view !== this.state.view || pending.arg !== this.state.arg || !opt.reveal)) this.pendingArg = null;
     else if (pending && !this.waitsForArg(pending.view, pending.arg)) {
       this.pendingArg = null;
-      Object.assign(patch, this.patchForArg(pending.view, pending.arg));
+      Object.assign(patch, this.arrivalPatch(pending.view, pending.arg));
     }
     this.landing = true;
     try {
@@ -412,8 +417,14 @@ export class AppStore {
   show = (hash: string): void => {
     const { view, arg } = parseRoute(hash);
     if (view === this.state.view && arg === this.state.arg) return;
-    this.set({ view, arg, reveal: null, ...this.patchForArg(view, arg) });
+    this.set({ view, arg, ...this.arrivalPatch(view, arg) });
   };
+
+  /** アドレスで来たときの書きかえ。見せる1件（reveal）には、アドレスで来た印を付ける。1件を指していなければ、前の1件は残さない */
+  private arrivalPatch(view: ViewId, arg: string): Partial<UiState> {
+    const patch = this.patchForArg(view, arg);
+    return { ...patch, reveal: patch.reveal ? { ...patch.reveal, arrived: true } : null };
+  }
 
   /**
    * 1件を指すアドレス（#updates/動き、#find/制度か補助金、#watch/案件、#apply/制度）で来たときに、

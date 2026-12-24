@@ -170,6 +170,18 @@ describe('1件を指すアドレス', () => {
       expect(store.getState().reveal).toBeNull();
     });
 
+    it('アドレスで来たときの1件には印が付き、画面の中で押したものには付かない（位置を戻した画面でも、押せば動く：App.tsx）', () => {
+      const { store } = setup('watch/' + encodeURIComponent('m:hosei'));
+      expect(store.getState().reveal).toMatchObject({ arrived: true });
+      store.show('#updates/u3');
+      expect(store.getState().reveal).toMatchObject({ arrived: true });
+      store.show('#watch');
+      store.showWatch('wm-m:hosei');
+      expect(store.getState().reveal!.arrived).toBeUndefined();
+      store.openUpdate('u3');
+      expect(store.getState().reveal!.arrived).toBeUndefined();
+    });
+
     it('知らない1件のアドレスでも', () => {
       const { store } = setup('updates/u3');
       store.show('#updates/none');
