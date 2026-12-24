@@ -145,6 +145,16 @@ async function walk(v) {
     );
     await page.click('#ap-make');
     check(where, '下書き：もう一度押すと、ひな形にもどる', (await page.locator(`#${one.id}`).inputValue()) === one.v && (await marks()) === holes(v0), undefined);
+    // どの欄を消しても、欄とフォーカスは残り、空の欄は、まだ書くところに数える
+    for (const [i, x] of v0.entries()) {
+      await page.fill(`#${x.id}`, '');
+      const now = await each();
+      check(where, `下書き：欄を消すと「まだ書いていません」。欄もフォーカスも残る（${i + 1}つ目）`, now.length === parts.length && now[i] === 'まだ書いていません' && (await focusIs(page, `#${x.id}`)), now);
+    }
+    check(where, '下書き：空の欄は、書き足すところに数える', (await text(`${D} .k-cn`)).replace(/\s+/g, '') === `書き足すところあと${parts.length}か所`, await text(`${D} .k-cn`));
+    check(where, '下書き：空の下書きは、提出の段階の「下書きをコピー」に出さない', (await count('#ap-submit button:has-text("下書きをコピー")')) === 0, undefined);
+    await page.click('#ap-make');
+    check(where, '下書き：どの欄も空なら、確かめずに、ひな形で作る（消える文が無い）', JSON.stringify(await values()) === JSON.stringify(v0), await status());
     await noOverflow('apply（下書き）');
     await shot('apply-draft');
     // 4 提出する

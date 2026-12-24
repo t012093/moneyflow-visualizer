@@ -318,7 +318,7 @@ export function SubmitStep({ copy, holes, onDone, ...s }: StepProps & { copy: Re
           <CutPast p={p} today={today} />
           {holes > 0 && !s.over && !a.done && (
             <P className="ap-msg">
-              {`下書きに、まだ書き足すところ（【要記入】）が${holes}か所あります。`}
+              {`下書きに、まだ書き足すところが${holes}か所あります。`}
               <Gap />
               <button className="lnk" type="button" onClick={() => s.acts.goStep(2)}>
                 下書きにもどる

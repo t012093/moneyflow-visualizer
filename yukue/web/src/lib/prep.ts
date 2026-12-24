@@ -7,6 +7,7 @@
 import type { MatchLevel } from '../content.ts';
 import type { Program, ProgramApply } from '../types.ts';
 import { hasDraft, type AppRecord } from './apply.ts';
+import { countPlaceholders, type DraftSpec } from './draft.ts';
 import { shortName } from './due.ts';
 import { isCutPast, isOver } from './find.ts';
 import { confirmFor } from './match.ts';
@@ -56,8 +57,11 @@ export interface PrepItem {
   on: boolean;
 }
 
-/** 次にすること：対象の確認の1つ・書類の1つ・下書き・提出。提出した・受付が終わったときは null */
-export type PrepNext = { at: 'check' | 'need'; item: PrepItem } | { at: 'draft' | 'submit' } | null;
+/**
+ * 次にすること：対象の確認の1つ・書類の1つ・下書き・提出。提出した・受付が終わったときは null。
+ * holes は、作った下書きに、まだ書き足すところの数（まだ作っていなければ 0）
+ */
+export type PrepNext = { at: 'check' | 'need'; item: PrepItem } | { at: 'draft'; holes: number } | { at: 'submit' } | null;
 
 export interface Prep {
   form: 'corp' | 'sole' | null;
@@ -74,6 +78,10 @@ export interface Prep {
   ready: number;
   next: PrepNext;
 }
+
+/** 作った下書きの、まだ書き足していない所の数：【要記入】と、空の欄（1つの欄で1か所）。下書きがまだなら 0 */
+export const holesOf = (spec: DraftSpec | null | undefined, rec: AppRecord | undefined): number =>
+  spec && rec && hasDraft(spec, rec) ? spec.parts.reduce((n, x) => n + (rec.draft[x.id]?.trim() ? countPlaceholders([rec.draft[x.id] ?? '']) : 1), 0) : 0;
 
 /** 対象の確認の印の名前 */
 export const checkKey = (text: string): string => `c:${text}`;
@@ -93,8 +101,9 @@ export function prepOf(p: Pick<Program, 'apply' | 'confirm' | 'status' | 'deadli
   const c = checks.find(x => !x.on);
   const n = out.needs.find(x => !x.on);
   const draft = p.apply?.draft;
-  const next: PrepNext =
-    over || rec?.done ? null : c ? { at: 'check', item: c } : n ? { at: 'need', item: n } : draft && !(rec && hasDraft(draft, rec)) ? { at: 'draft' } : { at: 'submit' };
+  const holes = holesOf(draft, rec);
+  const toDraft = !!draft && (holes > 0 || !(rec && hasDraft(draft, rec)));
+  const next: PrepNext = over || rec?.done ? null : c ? { at: 'check', item: c } : n ? { at: 'need', item: n } : toDraft ? { at: 'draft', holes } : { at: 'submit' };
   return { form, checks, ...out, checked: checks.filter(x => x.on).length, ready: out.needs.filter(x => x.on).length, next };
 }
 
@@ -118,7 +127,7 @@ export function prepNextText(next: PrepNext): string {
   if (!next) return '';
   if (next.at === 'check') return 'つぎは、対象になるかを確かめます。';
   if (next.at === 'need') return `つぎの書類は、${next.item.name.replace(/（[^（）]*）$/, '')}です。`;
-  if (next.at === 'draft') return 'つぎは、下書きを作ります。';
+  if (next.at === 'draft') return next.holes ? `下書きに、書き足すところが${next.holes}か所あります。` : 'つぎは、下書きを作ります。';
   return 'ぜんぶ終わりました。あとは、提出するだけです。';
 }
 

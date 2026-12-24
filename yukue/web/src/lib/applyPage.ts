@@ -3,10 +3,9 @@
  * 項目そのもの（対象を確かめる・書類をそろえる）と、次にすることは prep.ts。段階の並びと記録の形は apply.ts
  */
 import { BFORM, KIND, OFORM } from '../content.ts';
-import type { Program, ProgramApply } from '../types.ts';
+import type { Program } from '../types.ts';
 import { doneText, type AppRecord, type AppRecords } from './apply.ts';
 import { dayText, daysBetween } from './dates.ts';
-import { countPlaceholders } from './draft.ts';
 import { COUNT_DAYS, programDue, rowAmt } from './due.ts';
 import { cutoffOf, dueOf, isOver, statusLine } from './find.ts';
 import { prepNextText, tsu, type Prep, type PrepItem } from './prep.ts';
@@ -63,11 +62,6 @@ export function cutInBand(p: Pick<Program, 'status' | 'deadline' | 'cutoffs'>, t
 
 /* ---------- 次にすること ---------- */
 
-type DraftSpec = NonNullable<ProgramApply['draft']>;
-
-/** 下書きの、まだ書き足していない所（【要記入】）の数 */
-export const holesOf = (spec: DraftSpec | null | undefined, rec: AppRecord): number => (spec ? countPlaceholders(spec.parts.map(x => rec.draft[x.id] ?? '')) : 0);
-
 export interface Todo {
   at: 'check' | 'need' | 'draft' | 'submit';
   item?: PrepItem;
@@ -77,13 +71,12 @@ export interface Todo {
 }
 
 /**
- * 次にすることの1文と、帯のボタン。下書きに【要記入】が残っているあいだは、「ぜんぶ終わりました」と言わない。
+ * 次にすることの1文と、帯のボタン。下書きに書き足すところが残っているあいだは、「ぜんぶ終わりました」と言わない（prep.ts の prepOf）。
  * 提出した・受付が終わったときは null
  */
-export function todoOf(prep: Prep, holes: number, drafted: boolean): Todo | null {
+export function todoOf(prep: Prep, drafted: boolean): Todo | null {
   const next = prep.next;
   if (!next) return null;
-  if (next.at === 'submit' && holes) return { at: 'draft', text: `下書きに、書き足すところが${holes}か所あります。`, label: 'つぎの項目へ' };
   if (next.at !== 'submit') return { at: next.at, ...('item' in next ? { item: next.item } : {}), text: prepNextText(next), label: 'つぎの項目へ' };
   const label = '提出へ進む';
   if (prep.some.some(x => !x.on)) return { at: 'submit', text: 'あとは、あてはまる人だけのものを確かめて、提出します。', label };

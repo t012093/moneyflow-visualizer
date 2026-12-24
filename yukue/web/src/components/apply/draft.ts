@@ -6,7 +6,7 @@
  */
 import { useEffect, useRef, useState } from 'react';
 import { requestDraft } from '../../lib/api.ts';
-import { hasDraft, newAppRecord } from '../../lib/apply.ts';
+import { hasDraftText, newAppRecord } from '../../lib/apply.ts';
 import { askDraft, draftStep } from '../../lib/draft.ts';
 import { useApp, useUi } from '../../state/context.ts';
 import type { Program, ProgramApply } from '../../types.ts';
@@ -51,7 +51,8 @@ export function useDraftDesk(p: Program, d: NonNullable<ProgramApply['draft']> |
   useEffect(() => setArm(''), [p.id]);
 
   const a = st.apps[p.id] ?? newAppRecord();
-  const drafted = hasDraft(d, a);
+  // 置きかえると消える文があるか（どの欄も空なら、確かめずに作り、AIがうまくいかなければ、ひな形で作る）
+  const drafted = hasDraftText(d, a);
   const say = (text: string, kind: Note['kind'] = 'info'): void => setNote({ pid: p.id, text, kind });
 
   const needAnswers = (): boolean => {

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { program } from '../test/fixtures.ts';
 import type { Program, ProgramApply } from '../types.ts';
 import { newAppRecord, type AppRecord } from './apply.ts';
-import { applyAnswer, applyMenu, applySupport, cutInBand, holesOf, limitText, lineOf, otherText, startedPrograms, todoOf } from './applyPage.ts';
+import { applyAnswer, applyMenu, applySupport, cutInBand, limitText, lineOf, otherText, startedPrograms, todoOf } from './applyPage.ts';
 import { checkKey, prepOf } from './prep.ts';
 import { PF0 } from './profile.ts';
 
@@ -62,7 +62,7 @@ describe('帯の答え', () => {
 
 describe('次にすること', () => {
   const p = program({ id: 'p', confirm: ['対象か'], apply: applyOf({ needs: [need('a', '納税証明書（その1）'), need('b', 'シート（該当する人だけ）')], draft: DRAFT }) });
-  const todo = (r: AppRecord) => todoOf(prepOf(p, PF0, r, TODAY), holesOf(DRAFT, r), !!r.draft.gaiyo);
+  const todo = (r: AppRecord) => todoOf(prepOf(p, PF0, r, TODAY), !!r.draft.gaiyo);
   const checks = { [checkKey('対象か')]: true, a: true };
 
   it('対象の確認 → 書類 → 下書き → 書き足し → 提出', () => {
@@ -70,14 +70,17 @@ describe('次にすること', () => {
     expect(todo(rec({ checks: { [checkKey('対象か')]: true } }))).toMatchObject({ at: 'need', text: 'つぎの書類は、納税証明書です。', label: 'つぎの項目へ' });
     expect(todo(rec({ checks }))?.at).toBe('draft');
     expect(todo(rec({ checks, draft: { gaiyo: '【要記入：a】と【要記入：b】', x: '済み' } }))).toMatchObject({ at: 'draft', text: '下書きに、書き足すところが2か所あります。' });
+    // 空の欄は、まだ書くところ。「ぜんぶ終わりました」と言わない
+    expect(todo(rec({ checks, draft: { gaiyo: '済み', x: ' ' } }))).toMatchObject({ at: 'draft', text: '下書きに、書き足すところが1か所あります。', label: 'つぎの項目へ' });
+    expect(todo(rec({ checks, draft: { gaiyo: '済み' } }))?.at).toBe('draft');
     expect(todo(rec({ checks, draft: { gaiyo: '済み', x: '済み' } }))).toMatchObject({ at: 'submit', text: 'あとは、あてはまる人だけのものを確かめて、提出します。', label: '提出へ進む' });
     expect(todo(rec({ checks: { ...checks, b: true }, draft: { gaiyo: '済み', x: '済み' } }))?.text).toBe('ぜんぶ終わりました。あとは、提出するだけです。');
   });
 
   it('確かめることも書類も無い制度で「ぜんぶ終わりました」と言わない。提出したら、次は無い', () => {
     const bare = program({ id: 'b', apply: applyOf() });
-    expect(todoOf(prepOf(bare, PF0, undefined, TODAY), 0, false)?.text).toBe('つぎは、提出です。');
-    expect(todoOf(prepOf(bare, PF0, rec({ done: TODAY }), TODAY), 0, false)).toBeNull();
+    expect(todoOf(prepOf(bare, PF0, undefined, TODAY), false)?.text).toBe('つぎは、提出です。');
+    expect(todoOf(prepOf(bare, PF0, rec({ done: TODAY }), TODAY), false)).toBeNull();
   });
 });
 
