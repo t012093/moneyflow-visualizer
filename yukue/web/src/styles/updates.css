@@ -12,7 +12,7 @@
 .up-cnt b:not(.n){font-weight:inherit}
 /* えらんでいる条件：押すと外す */
 .up-conds{margin-top:14px}
-.up-conds .chip{min-height:42px;padding:5px 16px;border-color:var(--deep-line);background:none;color:var(--on-deep);font-size:16px;text-align:start}
+.up-conds .chip{min-height:44px;padding:5px 16px;border-color:var(--deep-line);background:none;color:var(--on-deep);font-size:16px;text-align:start}
 .up-conds .chip:hover{background:rgba(255,255,255,.12)}
 .up-conds .chip .ic{width:12px;height:12px;stroke-width:2.6}
 .up-left{margin-top:14px;font-size:17px;line-height:1.7}

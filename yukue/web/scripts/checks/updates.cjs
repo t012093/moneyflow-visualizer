@@ -379,12 +379,12 @@ async function made(R) {
     const meta = await page.locator('[id="up-syn:ai"] .up-meta').innerText();
     const when = flat(await page.locator('[id="up-syn:ai"] .up-when').innerText());
     check(where, 'AIが整えた項目：金額、締切（「AI要約」の札は、下の行ではなく題のすぐあと）', !`${meta}${when}`.includes('AI要約') && meta.includes('約10億円') && when.startsWith(dueWant(day(10), today)), { meta, when });
-    // 題は、折れ目（wbr と ja-t）で分かれているので、札のほかの文字をつないで読む
+    // 題は、折れ目（wbr と ja-t）で分かれているので、札のほかの文字をつないで読む。題と札のあいだは、空白1つ
     const aiTitle = await page.locator('[id="up-syn:ai"] .up-title').evaluate(t => {
       const tag = t.lastElementChild && t.lastElementChild.matches('span.up-ai') ? t.lastElementChild : null;
       return { last: tag && tag.textContent, before: [...t.childNodes].filter(n => n !== tag).map(n => n.textContent).join('') };
     });
-    check(where, 'AIが整えた項目：「AI要約」の札は、題のすぐあと（行全体がボタンなので、札はリンクにしない）', aiTitle.last === 'AI要約' && aiTitle.before === '給付金の請求期限を延ばす法案', aiTitle);
+    check(where, 'AIが整えた項目：「AI要約」の札は、題のすぐあと（行全体がボタンなので、札はリンクにしない）', aiTitle.last === 'AI要約' && aiTitle.before === '給付金の請求期限を延ばす法案 ', aiTitle);
     check(where, 'AIが整えた項目：段階の印は、いまの段階のことばと、段階の数の点', (await page.locator('[id="up-syn:ai"] .up-stage .sg-w').innerText({ timeout: 3000 }).catch(() => '')).trim() === '審議中' && (await page.locator('[id="up-syn:ai"] .up-stage .sg-d i').count()) === 3, undefined);
     await page.locator('[id="up-syn:ai"] .up-h').click();
     const aiBody = page.locator('[id="up-syn:ai"] .up-body');
@@ -838,7 +838,9 @@ async function stopped(R) {
         return {
           track: lis.map(li => ({
             cls: li.className,
-            line: getComputedStyle(li, '::before').display,
+            // 前の段階とつなぐ線は、前の段階が描く（1つめの段階には無い）。on は、この段階から先への線
+            line: li.previousElementSibling ? getComputedStyle(li.previousElementSibling, '::before').display : '',
+            on: getComputedStyle(li, '::before').display,
             ring: ringOf(li, '::after'),
             plain: plainOf(li, '::after'),
             sr: [...li.querySelectorAll('.sr')].map(x => x.textContent).join('')
@@ -866,7 +868,7 @@ async function stopped(R) {
       check(
         where,
         `止まった法案の動き（#updates/${stopUp.id}）：止まった段階より先の段階（${steps.slice(stopAt + 1).join('・') || 'なし'}）は、ウォッチの案件の段階の線と同じ止まった形（.stp：前の段階とつなぐ線が無く、点は着いていない段階と同じ、ふつうの輪。読み上げは「${STOP_SR}」）`,
-        later.length === 0 || later.every(x => /\bstp\b/.test(x.cls) && x.line === 'none' && x.ring.startsWith('solid ') && x.ring === x.plain && x.sr.includes(STOP_SR)),
+        later.length === 0 || later.every(x => /\bstp\b/.test(x.cls) && x.line === 'none' && x.on === 'none' && x.ring.startsWith('solid ') && x.ring === x.plain && x.sr.includes(STOP_SR)),
         later
       );
       check(
@@ -1892,7 +1894,14 @@ async function fit(R) {
       await page.goto(BASE + '#updates/' + new URLSearchParams({ q: '日あとの意見募集' }).toString());
       await page.waitForSelector('[id="up-syn:due-1"]');
       const got = {};
-      for (const n of dues) got[n] = flat(await page.locator(`[id="up-syn:due${n}"] .up-when`).innerText());
+      for (const n of dues) {
+        // 目で見える文字（段階の点の読み上げは除く）
+        got[n] = await page.locator(`[id="up-syn:due${n}"] .up-when`).evaluate(e => {
+          const c = e.cloneNode(true);
+          for (const s of c.querySelectorAll('.sr')) s.remove();
+          return c.textContent.replace(/\s+/g, '');
+        });
+      }
       const want = Object.fromEntries(dues.map(n => [n, n < 0 ? `意見募集は終了${forms.dayText(at(n), today)}で締め切られました制度` : `${dueWant(at(n), today)}意見募集中制度`]));
       const soon = await page.evaluate(ds => ds.filter(n => !!document.querySelector(`[id="up-syn:due${n}"] .is-soon`)), dues);
       check(where, '締切は、きょう・あした・あと2〜99日、100日より先は日付だけ、過ぎたら締め切られた日で言う', JSON.stringify(got) === JSON.stringify(want), { got, want });
