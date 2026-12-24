@@ -208,11 +208,19 @@ export function lineGap(A: readonly Pt[], B: readonly Pt[]): number {
 
 /* ---------- 金額の文字と、幅のめやす ---------- */
 
+/** 金額の文字。pre は、数字の前に小さく書くことば（「約」） */
+export interface AmountParts {
+  num: string;
+  unit: string;
+  pre?: string;
+}
 /** 金額の書き方（数字と単位） */
-export type AmountOf = (item: FlowItem) => { num: string; unit: string };
+export type AmountOf = (item: FlowItem) => AmountParts;
+/** 数字のまわりの小さな文字（幅を測るとき） */
+export const smallOf = (a: AmountParts): string => (a.pre ?? '') + a.unit;
 
 /** 出どころの金額：兆円は数字だけ（図の説明に「単位は兆円」とある）。ほかの単位は、読みちがえないように単位も書く */
-export const shortAmount = (a: { num: string; unit: string }): { num: string; unit: string } => (a.unit === '兆円' ? { num: a.num, unit: '' } : a);
+export const shortAmount = (a: AmountParts): AmountParts => (a.unit === '兆円' ? { num: a.num, unit: '' } : a);
 
 /** 文字の幅を返す関数（kind：name＝日本語の書体の太字、num＝大きな数の書体） */
 export type Measure = (text: string, size: number, kind: 'name' | 'num') => number;

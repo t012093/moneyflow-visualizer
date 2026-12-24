@@ -1,10 +1,10 @@
 import { useMemo } from 'react';
 import type { CSSProperties, ReactNode } from 'react';
-import { guessWidth } from '../../lib/flow/lines.ts';
+import { guessWidth, smallOf } from '../../lib/flow/lines.ts';
 import type { AmountOf, FlowItem } from '../../lib/flow/lines.ts';
 import { NO_PARTS, trunk } from '../../lib/flow/trunk.ts';
 import { BranchRow } from './Branches.tsx';
-import { defaultAmount } from './River.tsx';
+import { defaultAmount, Figure } from './River.tsx';
 import { useColumn } from './useColumn.ts';
 import '../../styles/drawings.css';
 
@@ -36,14 +36,14 @@ export function Trunk({ parts, total, unit, index, chosen, chosenNote, head, des
   /** 金額が列に入る大きさ（「1万円のうち」など、けたの多い書き方もある） */
   const size = (p: FlowItem, fs: number): number => {
     const a = amount(p), room = wide ? at * 0.229 - 18 : at * (1 - l.pad / l.vb) - 20;
-    return Math.max(26, Math.min(fs * k, Math.floor((room - guessWidth(a.unit, 17, 'name') - 4) / guessWidth(a.num, 1, 'num'))));
+    return Math.max(26, Math.min(fs * k, Math.floor((room - guessWidth(smallOf(a), 17, 'name') - 4) / guessWidth(a.num, 1, 'num'))));
   };
   const row = (b: (typeof l.rows)[number], i: number): ReactNode => {
     const p = b.item, a = amount(p), href = partHref?.(p.id), on = !chosen || chosen === p.id;
     if (p.id === NO_PARTS) return <BranchRow key="all" vb={l.vb} h={b.h} bend={b.bend} on={!chosen}>{null}</BranchRow>;
     return (
       <BranchRow key={p.id} vb={l.vb} h={b.h} bend={b.bend} lead={b.lead} on={on} up={wide ? b.r - 20 : 0} className={`fl-branch${i ? '' : ' is-first'}`} style={{ '--pad': pc(b.pad) } as CSSProperties}>
-        <p className={`fl-amt${chosen && on ? ' is-on' : ''}`} style={{ '--fs': `${size(p, b.fs)}px` } as CSSProperties}><span className="n">{a.num}</span><small>{a.unit}</small></p>
+        <p className={`fl-amt${chosen && on ? ' is-on' : ''}`} style={{ '--fs': `${size(p, b.fs)}px` } as CSSProperties}><Figure a={a} /></p>
         <div>
           <h3>{href ? <a href={href}>{p.name}</a> : p.name}</h3>
           {chosen === p.id && chosenNote && <p className="fl-here">{chosenNote}</p>}

@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { PAGE_SIZE } from '../content.ts';
 import { fakeStorage, jgrant, makeModel, matter, update } from '../test/fixtures.ts';
 import type { AppData } from '../data/load.ts';
-import { AppStore, type Env } from './store.ts';
+import { AppStore, type Env, currentFlow } from './store.ts';
 
 /** 1件を指すアドレス（#flow/…、#updates/…、#find/…、#watch/…、#apply/…）で開いたときと、画面の中から開いたとき */
 
@@ -44,39 +44,34 @@ describe('1件を指すアドレス', () => {
   });
 
   describe('お金の流れ（#flow/項目）', () => {
-    it('使いみちを指して開くと、それがえらばれている', () => {
-      const { store } = setup('flow/defense');
-      expect(store.getState()).toMatchObject({ view: 'flow', arg: 'defense', sel: 'defense', path: [], mode: 'flow' });
+    const page = (hash: string) => currentFlow(makeModel(DATA), setup(hash).store.getState());
+
+    it('使いみち・内訳・財源を指して開くと、その項目のページ', () => {
+      expect(page('flow/defense')).toMatchObject({ kind: 'use', use: { id: 'defense' } });
+      expect(page('flow/s-medical')).toMatchObject({ kind: 'item', use: { id: 'social' }, item: { id: 's-medical' } });
+      expect(page('flow/bond')).toMatchObject({ kind: 'src', source: { id: 'bond' } });
     });
 
-    it('内訳の項目を指して開くと、親の使いみちの内訳が開く', () => {
-      const { store } = setup('flow/s-medical');
-      expect(store.getState()).toMatchObject({ sel: 's-medical', path: ['social'] });
+    it('全体を指すアドレスは2つ（#flow と #flow/pool）。どちらも書きかえない', () => {
+      expect(page('flow')).toEqual({ kind: 'whole' });
+      expect(page('flow/pool')).toEqual({ kind: 'whole' });
+      expect(setup('flow/pool').env.hash).toBe('flow/pool');
+      expect(setup('flow').env.hash).toBe('flow');
     });
 
-    it('財源を指して開ける', () => {
-      const { store } = setup('home');
-      store.show('#flow/bond');
-      expect(store.getState()).toMatchObject({ view: 'flow', sel: 'bond', path: [] });
-    });
-
-    it('知らない項目なら、いつもの状態のまま（アドレスはそのまま）', () => {
+    it('知らない項目なら、全体（アドレスはそのまま）', () => {
       const { store } = setup('flow/nothing');
-      const first = makeModel(DATA).firstUseId;
-      expect(store.getState()).toMatchObject({ view: 'flow', arg: 'nothing', sel: first, path: [] });
+      expect(store.getState()).toMatchObject({ view: 'flow', arg: 'nothing' });
+      expect(page('flow/nothing')).toEqual({ kind: 'whole' });
     });
 
     it('画面の中から開くと、アドレスが #flow/項目 になる', () => {
       const { store, env } = setup('home');
       store.selectFlow('s-medical');
       expect(env.hash).toBe('flow/s-medical');
-      expect(store.getState()).toMatchObject({ view: 'flow', arg: 's-medical', sel: 's-medical', path: ['social'] });
-      // 内訳まで開く指定は、図の上で開いたときと同じ：いちばん大きい内訳をえらび、アドレスはその内訳。開き直しても同じ図
-      store.selectFlow('defense', { drill: true });
-      expect(env.hash).toBe('flow/f-equip');
-      expect(store.getState()).toMatchObject({ sel: 'f-equip', path: ['defense'] });
-      const again = setup('flow/f-equip').store.getState();
-      expect(again).toMatchObject({ view: 'flow', sel: 'f-equip', path: ['defense'] });
+      expect(store.getState()).toMatchObject({ view: 'flow', arg: 's-medical' });
+      store.selectFlow('defense');
+      expect(env.hash).toBe('flow/defense');
       // 知らない項目は、画面だけを開く
       store.selectFlow('nothing');
       expect(env.hash).toBe('flow');

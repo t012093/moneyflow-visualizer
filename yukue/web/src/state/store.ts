@@ -22,8 +22,7 @@ import type { Model } from '../data/model.ts';
 import { cleanAppRecords, localDraft, newAppRecord, type AppRecord, type AppRecords } from '../lib/apply.ts';
 import { repairWatchDates } from '../lib/backup.ts';
 import { todayJst } from '../lib/dates.ts';
-import { findNode, parentUseOf, POOL_ID, type FlowModel, type FlowNode } from '../lib/flowModel.ts';
-import { breakdownPatch } from '../lib/flowNav.ts';
+import { flowPageOf, type FlowPage } from '../lib/flowPage.ts';
 import type { Unit } from '../lib/format.ts';
 import { filterJGrants } from '../lib/jgrants.ts';
 import {
@@ -65,7 +64,6 @@ export type FindMode = 'match' | 'all' | 'jgrants';
 /** この端末に保存するもの（localStorage のキーの「yukue.」より後） */
 export type SaveKey = 'profile' | 'apps' | 'watch';
 export const SAVE_KEYS: readonly SaveKey[] = ['profile', 'apps', 'watch'];
-export type FlowMode = 'flow' | 'table';
 
 export interface Reveal {
   /** up：政策の動き／prog：制度／jg：Jグランツの補助金／watch：ウォッチの画面の中の要素（id そのもの） */
@@ -85,12 +83,8 @@ export interface UiState {
   /** URL の「#画面/」よりあと（1件を指すIDや、さがす条件）。なければ空文字。読み方は state/route.ts */
   arg: string;
   /* お金の流れ */
+  /** 金額の見かた（兆円・億円／1人あたり／1万円のうち）。どの項目のページかは、アドレス（arg）だけが持つ */
   unit: Unit;
-  mode: FlowMode;
-  /** 内訳を開いている使いみち（0〜1件） */
-  path: string[];
-  /** えらんでいる項目 */
-  sel: string;
   /* 政策の動き */
   upType: UpdateType | 'all';
   upTheme: ThemeId | 'all';
@@ -210,19 +204,9 @@ export function viewFromHash(hash: string): ViewId {
   return parseRoute(hash).view;
 }
 
-export interface CurrentFlow {
-  model: FlowModel;
-  isRoot: boolean;
-  /** えらんでいる項目（図にないIDなら、最初の項目に読みかえる） */
-  node: FlowNode | null;
-}
-
-export function currentFlow(model: Model, st: Pick<UiState, 'path' | 'sel'>): CurrentFlow {
-  const open = st.path[0];
-  const fm = (open ? model.drill(open) : null) ?? model.root;
-  const isRoot = fm.key === 'root';
-  const node = findNode(fm, st.sel) ?? findNode(fm, isRoot ? model.firstUseId : fm.key);
-  return { model: fm, isRoot, node };
+/** お金の流れの、いまのページ。ほかの画面と、予算に無い項目のアドレスでは、全体 */
+export function currentFlow(model: Pick<Model, 'budget'>, st: Pick<UiState, 'view' | 'arg'>): FlowPage {
+  return (st.view === 'flow' ? flowPageOf(model.budget, argText(st.arg)) : null) ?? { kind: 'whole' };
 }
 
 /**
@@ -307,9 +291,6 @@ export class AppStore {
       arg: route.arg,
       today: todayJst(env.now()),
       unit: 'cho',
-      mode: 'flow',
-      path: [],
-      sel: model.firstUseId,
       upType: 'all',
       upTheme: 'all',
       upQuery: '',
@@ -439,16 +420,17 @@ export class AppStore {
   };
 
   /**
-   * 1件を指すアドレス（#flow/項目、#updates/動き、#find/制度か補助金、#watch/案件、#apply/制度）で来たときに、
+   * 1件を指すアドレス（#updates/動き、#find/制度か補助金、#watch/案件、#apply/制度）で来たときに、
    * その1件が見える状態にするための書きかえ。知らない相手なら何もしない（その画面の、いつもの状態を出す）。
-   * 条件つきの一覧や、1件だけを出す画面（#projects/…、#search/…、#project/…、#payee/…）は、画面が arg をそのまま読む。
+   * 条件つきの一覧や、1件だけを出す画面（#flow/項目、#projects/…、#search/…、#project/…、#payee/…）は、画面が arg をそのまま読む。
    */
   private patchForArg(view: ViewId, arg: string): Partial<UiState> {
     // 政策の動きは、アドレスが絞り込みと開いている動きを持つ（#updates・#updates/条件）。1件を指す形（#updates/動き）は、その1件
     if (view === 'updates') return this.updatesArrival(arg);
+    // お金の流れは、アドレスがページそのもの。前に「…の事業を見る」で指した所は、もう見せない
+    if (view === 'flow') return { reveal: null };
     if (!arg) return {};
     const id = argText(arg);
-    if (view === 'flow') return this.flowPatch(id) ?? {};
     if (view === 'find') {
       if (this.model.programs.some(p => p.id === id)) return this.programPatch(id);
       if (this.model.data.jgrants.items.some(g => g.id === id)) return this.jgrantPatch(id);
@@ -487,55 +469,16 @@ export class AppStore {
 
   /* ---------- お金の流れ ---------- */
 
-  /** 流れ図の項目をえらんだ状態（アドレス #flow/項目 と同じ図）。図にない相手なら null */
-  private flowPatch(id: string): Partial<UiState> | null {
-    const { model } = this;
-    if (model.useById.has(id)) return { path: [], sel: id, mode: 'flow' };
-    if (model.srcById.has(id) || id === POOL_ID) return { path: [], sel: id, mode: 'flow' };
-    const parent = parentUseOf(model.budget, id);
-    return parent ? { path: [parent.id], sel: id, mode: 'flow' } : null;
-  }
-
   /**
-   * どの画面からでも、流れ図の項目をえらんで「お金の流れ」を開く。アドレスは #flow/項目 になる。
-   * drill で分野の内訳を開くときは、図の上で開いたときと同じ決まり（lib/flowNav.ts の breakdownPatch）：
-   * いちばん大きい内訳をえらび、アドレスは #flow/内訳。こうすると、アドレスで開き直しても同じ内訳の図になる。
-   * 内訳のない分野は、全体の図でその分野をえらぶ
+   * どの画面からでも、その項目のページ（#flow/項目）を開く。予算に無い項目なら、全体（#flow）。
+   * jump は、開いたあとで見せる所（ページの中の要素の id。「防衛の事業を見る」）
    */
-  selectFlow = (id: string, opt: { drill?: boolean } = {}): void => {
-    const open = opt.drill ? breakdownPatch(this.model.budget, id) : null;
-    if (open) {
-      this.go('flow', { ...open, mode: 'flow' });
-      return;
-    }
-    const patch = this.flowPatch(id);
-    this.go('flow', patch ? { ...patch, arg: textArg(id) } : { mode: 'flow' });
-  };
-
-  /** 使いみちの内訳に進む */
-  drill = (id: string): void => {
-    if (!this.model.drill(id)) return;
-    this.set({ path: [id], sel: id, mode: 'flow' });
-  };
-
-  /** 図の項目を押したとき。えらんである使いみちをもう一度押すと、内訳に進む */
-  pickNode = (node: FlowNode): void => {
-    const cur = currentFlow(this.model, this.state).node;
-    if (cur && cur.id === node.id && node.drill) this.drill(node.id);
-    else this.set({ sel: node.id });
-  };
-
-  selectNode = (id: string): void => this.set({ sel: id });
-
-  /** 「全体」に戻る。内訳の中の項目をえらんでいたら、開いていた使いみちをえらび直す */
-  toRoot = (): void => {
-    const open = this.state.path[0];
-    const keep = findNode(this.model.root, this.state.sel) != null;
-    this.set({ path: [], sel: keep ? this.state.sel : (open ?? this.model.firstUseId) });
+  selectFlow = (id: string, jump?: string): void => {
+    const known = flowPageOf(this.model.budget, id) !== null;
+    this.go('flow', { arg: known ? textArg(id) : '', reveal: known && jump ? this.nextReveal('watch', jump) : null });
   };
 
   setUnit = (unit: Unit): void => this.set({ unit });
-  setMode = (mode: FlowMode): void => this.set({ mode });
 
   /* ---------- 政策の動き ---------- */
   /*

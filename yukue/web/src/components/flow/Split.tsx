@@ -4,7 +4,7 @@ import { countLines } from '../../lib/flow/lines.ts';
 import type { FlowItem } from '../../lib/flow/lines.ts';
 import { riverOf, stepOf, W } from '../../lib/flow/river.ts';
 import { split, splitRows, splitTop } from '../../lib/flow/split.ts';
-import { defaultAmount } from './River.tsx';
+import { defaultAmount, Figure } from './River.tsx';
 import type { RiverProps } from './River.tsx';
 import { Strokes } from './Strokes.tsx';
 import { useColumn } from './useColumn.ts';
@@ -66,7 +66,7 @@ function Wide({ parts, amount = defaultAmount, partHref, desc, head, children, x
           const a = amount(p), href = partHref?.(p.id);
           return (
             <li key={p.id} style={{ minHeight: base[i] }}>
-              <p className={`fl-amt${(l.parts[i]?.dash ?? false) ? ' is-small' : ''}`}><span className="n">{a.num}</span><small>{a.unit}</small></p>
+              <p className={`fl-amt${(l.parts[i]?.dash ?? false) ? ' is-small' : ''}`}><Figure a={a} /></p>
               <div>
                 <h3>{href ? <a href={href}>{p.name}</a> : p.name}</h3>
                 {desc && <p>{desc(p)}</p>}

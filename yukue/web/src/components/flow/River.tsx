@@ -2,7 +2,7 @@ import { useMemo } from 'react';
 import type { CSSProperties, ReactNode } from 'react';
 import { okuParts } from '../../lib/format.ts';
 import { shortAmount } from '../../lib/flow/lines.ts';
-import type { AmountOf, FlowItem } from '../../lib/flow/lines.ts';
+import type { AmountOf, AmountParts, FlowItem } from '../../lib/flow/lines.ts';
 import { ASIDE, oval, POOL, RINGS, riverOf, stepOf, W } from '../../lib/flow/river.ts';
 import type { RiverLayout } from '../../lib/flow/river.ts';
 import { partsNarrow, POOL_N, riverNarrow, WN } from '../../lib/flow/riverNarrow.ts';
@@ -63,6 +63,15 @@ export function River(props: RiverProps) {
   );
 }
 
+/** 大きな数字と、その前後の小さなことば（「約」「兆円」） */
+export const Figure = ({ a }: { a: AmountParts }) => (
+  <>
+    {a.pre && <small className="fl-pre">{a.pre}</small>}
+    <span className="n">{a.num}</span>
+    <small>{a.unit}</small>
+  </>
+);
+
 /** 使いみち1つの、名前と金額 */
 function Use({ item, amount, note, chosen, onPick, hrefOf }: RiverProps & { item: FlowItem; amount: AmountOf }) {
   const a = amount(item);
@@ -70,8 +79,7 @@ function Use({ item, amount, note, chosen, onPick, hrefOf }: RiverProps & { item
     <>
       <b>{item.name}</b>
       <span className="fl-amt">
-        <span className="n">{a.num}</span>
-        <small>{a.unit}</small>
+        <Figure a={a} />
       </span>
       {note && <em>{note(item)}</em>}
     </>
@@ -99,6 +107,7 @@ function Source({ item, amount }: { item: FlowItem; amount: AmountOf }) {
     <>
       <b>{item.name}</b>
       <span className="fl-src-n">
+        {a.pre && <span className="fl-src-u">{a.pre}</span>}
         <span className="n">{a.num}</span>
         <span className={short.unit ? 'fl-src-u' : 'sr'}>{a.unit}</span>
       </span>
@@ -107,7 +116,7 @@ function Source({ item, amount }: { item: FlowItem; amount: AmountOf }) {
 }
 
 /** 池と、ふちの線。thin は細い画面（線を6本に、細く） */
-function Pool({ cx, cy, rx, ry, thin }: { cx: number; cy: number; rx: number; ry: number; thin?: boolean }) {
+export function Pool({ cx, cy, rx, ry, thin }: { cx: number; cy: number; rx: number; ry: number; thin?: boolean }) {
   return (
     <>
       <path className="fl-deep" d={oval(cx, cy, rx, ry)} />
@@ -214,7 +223,7 @@ function Narrow(props: RiverProps & { amount: AmountOf; l: NarrowLayout }) {
             return (
               <BranchRow key={b.item.id} vb={WN} h={b.h} bend={b.bend} lead={b.lead} on className={`fl-part ${cls}`}>
                 <h3>{href ? <a href={href}>{b.item.name}</a> : b.item.name}</h3>
-                <p className="fl-amt"><span className="n">{a.num}</span><small>{a.unit}</small></p>
+                <p className="fl-amt"><Figure a={a} /></p>
               </BranchRow>
             );
           };

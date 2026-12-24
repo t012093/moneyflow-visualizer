@@ -1,6 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { PAGE_SIZE, type ViewId } from '../content.ts';
-import { POOL_ID } from '../lib/flowModel.ts';
 import { readCond } from '../lib/watch.ts';
 import { fakeStorage, jgrant, makeModel, matter, program, update } from '../test/fixtures.ts';
 import { DATA_FILES } from '../data/load.ts';
@@ -52,80 +51,49 @@ describe('画面の切り替え（URL の #）', () => {
 });
 
 describe('お金の流れ', () => {
-  it('最初は、いちばん上の使いみちをえらんでいる', () => {
+  it('アドレスに項目が無いときは、全体（どの項目もえらんでいない）', () => {
     const { store, model } = setup();
-    const flow = currentFlow(model, store.getState());
-    expect(flow.isRoot).toBe(true);
-    expect(flow.node?.id).toBe('social');
+    expect(currentFlow(model, store.getState())).toEqual({ kind: 'whole' });
+    store.go('flow');
+    expect(currentFlow(model, store.getState())).toEqual({ kind: 'whole' });
   });
 
-  it('えらんである使いみちをもう一度押すと、内訳に進む', () => {
-    const { store, model } = setup();
-    const defense = model.root.cols[2]!.nodes.find(n => n.id === 'defense')!;
-    store.pickNode(defense);
-    expect(store.getState()).toMatchObject({ sel: 'defense', path: [] });
-    store.pickNode(defense);
-    expect(store.getState()).toMatchObject({ sel: 'defense', path: ['defense'] });
-    const flow = currentFlow(model, store.getState());
-    expect(flow.isRoot).toBe(false);
-    expect(flow.model.key).toBe('defense');
-    // 内訳のない使いみちは、何度押しても進まない
-    const debt = model.root.cols[2]!.nodes.find(n => n.id === 'debt')!;
-    store.toRoot();
-    store.pickNode(debt);
-    store.pickNode(debt);
-    expect(store.getState()).toMatchObject({ sel: 'debt', path: [] });
-  });
-
-  it('財源や一般会計を押しても、内訳には進まない', () => {
-    const { store, model } = setup();
-    const pool = model.root.cols[1]!.nodes[0]!;
-    store.pickNode(pool);
-    store.pickNode(pool);
-    expect(store.getState()).toMatchObject({ sel: POOL_ID, path: [] });
-  });
-
-  it('「全体」に戻ると、開いていた使いみちをえらび直す', () => {
-    const { store, model } = setup();
-    store.drill('defense');
-    store.selectNode('f-equip');
-    expect(currentFlow(model, store.getState()).node?.name).toBe('装備品の購入・開発');
-    store.selectNode('f-base');
-    expect(currentFlow(model, store.getState()).node).toMatchObject({ id: 'f-base', kind: 'item' });
-    store.toRoot();
-    expect(store.getState()).toMatchObject({ sel: 'defense', path: [] });
-  });
-
-  it('ほかの画面から項目を指して開く（使いみち・財源・内訳の項目）', () => {
-    const { store, env } = setup({ hash: 'home' });
-    store.setMode('table');
-    // 内訳を開くときは、図の上で開いたときと同じ決まり：いちばん大きい内訳をえらび、アドレスはその内訳（#flow/f-equip）
-    store.selectFlow('defense', { drill: true });
-    expect(store.getState()).toMatchObject({ view: 'flow', sel: 'f-equip', path: ['defense'], mode: 'flow', arg: 'f-equip' });
-    expect(env.hash).toBe('flow/f-equip');
-    // 開かないときは、全体の図でその分野（#flow/defense）
+  it('ほかの画面から項目を指して開く（使いみち・財源・内訳の項目）。アドレスは、その項目そのもの', () => {
+    const { store, model, env } = setup({ hash: 'home' });
     store.selectFlow('defense');
-    expect(store.getState()).toMatchObject({ sel: 'defense', path: [], arg: 'defense' });
+    expect(store.getState()).toMatchObject({ view: 'flow', arg: 'defense' });
     expect(env.hash).toBe('flow/defense');
+    expect(currentFlow(model, store.getState())).toMatchObject({ kind: 'use', use: { id: 'defense' } });
     store.selectFlow('bond');
-    expect(store.getState()).toMatchObject({ sel: 'bond', path: [] });
+    expect(currentFlow(model, store.getState())).toMatchObject({ kind: 'src', source: { id: 'bond' } });
+    // 内訳のページは、親の使いみちも言う
     store.selectFlow('s-care');
-    expect(store.getState()).toMatchObject({ sel: 's-care', path: ['social'] });
-    // 内訳のない使いみちは、drill を指定しても全体の図のまま
-    store.selectFlow('debt', { drill: true });
-    expect(store.getState()).toMatchObject({ sel: 'debt', path: [] });
-    // 知らないIDでも止まらない
+    expect(currentFlow(model, store.getState())).toMatchObject({ kind: 'item', use: { id: 'social' }, item: { id: 's-care' } });
+    // 知らないIDなら、全体
     store.selectFlow('nothing');
-    expect(store.getState().view).toBe('flow');
+    expect(store.getState()).toMatchObject({ view: 'flow', arg: '' });
+    expect(currentFlow(model, store.getState())).toEqual({ kind: 'whole' });
   });
 
-  it('図にないIDをえらんでいたら、最初の項目に読みかえる', () => {
+  it('ページの中の所を指して開ける（「防衛の事業を見る」）。次に開くページには、持ちこさない', () => {
+    const { store } = setup();
+    store.selectFlow('defense', 'fl-pj-defense-h');
+    expect(store.getState()).toMatchObject({ arg: 'defense', reveal: { kind: 'watch', id: 'fl-pj-defense-h' } });
+    store.selectFlow('social');
+    expect(store.getState().reveal).toBeNull();
+    store.selectFlow('defense', 'fl-pj-defense-h');
+    store.show('#flow/f-equip');
+    expect(store.getState().reveal).toBeNull();
+    // 知らない項目では、指さない
+    store.selectFlow('nothing', 'fl-pj-defense-h');
+    expect(store.getState().reveal).toBeNull();
+  });
+
+  it('ほかの画面にいるときは、その画面のアドレスをお金の流れの項目と読まない', () => {
     const { store, model } = setup();
-    store.selectNode('zzz');
-    expect(currentFlow(model, store.getState()).node?.id).toBe('social');
-    store.drill('defense');
-    store.selectNode('zzz');
-    expect(currentFlow(model, store.getState()).node?.id).toBe('defense');
+    store.selectFlow('defense');
+    store.go('updates');
+    expect(currentFlow(model, store.getState())).toEqual({ kind: 'whole' });
   });
 });
 

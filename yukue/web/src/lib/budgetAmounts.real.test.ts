@@ -10,10 +10,10 @@ import { AppStore, type Env } from '../state/store.ts';
 import { makeModel } from '../test/fixtures.ts';
 import type { BudgetFile, DrillItem, ExactAmount, FlowSource, FlowUse } from '../types.ts';
 import { changeOf, changeText, flowRows, sentences } from './flowDetail.ts';
-import { layoutFlow } from './flowLayout.ts';
 import { drillModel, rootModel, type FlowModel } from './flowModel.ts';
-import { amountText, fmtCho, fmtOku } from './format.ts';
+import { amountText, fmtCho, fmtOku, makeFormatters } from './format.ts';
 import { amountLabel, spendingBar } from './home.ts';
+import { amountIn } from './money/amounts.ts';
 import { catsNote } from './projects.ts';
 import { budgetCorpus } from './search/corpora.ts';
 import { rowAmount } from './search/view.ts';
@@ -73,9 +73,11 @@ describe('予算の金額は、公表の金額を億円に四捨五入したも�
   it('お金の流れ：図の項目・図のラベル・表の行・説明の欄の大きな金額が、公表の金額と同じ', () => {
     for (const m of models()) {
       for (const nd of m.cols.flatMap(c => c.nodes)) expect(fmtCho(nd.v), `${m.key}/${nd.id}`).toBe(official(okuOf(nd.id)));
-      for (const width of [1000, 390]) {
-        const l = layoutFlow(m, width, { fmt: fmtCho });
-        for (const n of l.nodes) if (n.label && n.node.kind !== 'pool') expect(n.label.value.replace(/兆$/, '兆円'), `${m.key}/${n.node.id}`).toBe(official(okuOf(n.node.id)));
+      // 図の金額（数字と単位を、分けて書く）
+      const amount = amountIn(makeFormatters(budget.fy.total, budget.fy.pop), 'cho');
+      for (const nd of m.cols.flatMap(c => c.nodes)) {
+        const a = amount({ id: nd.id, name: nd.name, oku: nd.v * 1e4 });
+        expect(a.num + a.unit, `${m.key}/${nd.id}`).toBe(official(okuOf(nd.id)));
       }
       for (const r of flowRows(budget, m)) expect(fmtCho(r.node.v), r.node.id).toBe(official(okuOf(r.node.id)));
     }

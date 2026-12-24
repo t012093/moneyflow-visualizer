@@ -2,7 +2,7 @@
  * 国の予算の川（広い画面）。出どころの束が上から池に入り、使いみちの束が池から出て、下の列に着く。
  * 横は 1440 を幅いっぱいに伸ばして使う（高さは px のまま）。文字が入る間は、画面の幅から計算して空ける。
  */
-import { clamp, countLines, f2, guessWidth, lineUnit, minRadius, offsets, pointAt, sCurve, shades, shortAmount, strand, strokes, sum } from './lines.ts';
+import { clamp, countLines, f2, guessWidth, lineUnit, minRadius, offsets, pointAt, sCurve, shades, shortAmount, smallOf, strand, strokes, sum } from './lines.ts';
 import type { AmountOf, Counted, Cubic, FlowItem, Measure, Pt, Stroke } from './lines.ts';
 
 /** 図の横の大きさ（左右の余白 40 を含む） */
@@ -216,7 +216,7 @@ export function riverWide(src: readonly FlowItem[], use: readonly FlowItem[], o:
   /** 出どころの金額の幅（兆円でないときは、小さな単位も） */
   const numW = (item: FlowItem): number => {
     const a = shortAmount(o.amount(item));
-    return m(a.num, srcNum, 'num') + m(a.unit, 15, 'name');
+    return m(a.num, srcNum, 'num') + m(smallOf(a), 15, 'name');
   };
   const topOf = (fit: Fit): { x: number[]; labelW: number[] } | null => {
     if (!S.length) return { x: [], labelW: [] };
@@ -240,7 +240,7 @@ export function riverWide(src: readonly FlowItem[], use: readonly FlowItem[], o:
   const colsOf = (fit: Fit): number[] | null =>
     columnsOf(U.map(c => {
       const a = o.amount(c.item);
-      return Math.max(w1(c, fit.s) + 14, (Math.max(foldedWidth(c.item.name, 17, m), m(a.num, fit.numPx, 'num') + 3 + m(a.unit, 15, 'name')) + 12) / q);
+      return Math.max(w1(c, fit.s) + 14, (Math.max(foldedWidth(c.item.name, 17, m), m(a.num, fit.numPx, 'num') + 3 + m(smallOf(a), 15, 'name')) + 12) / q);
     }), W - 2 * M);
 
   const tries: Omit<Fit, 'numPx'>[] = [
@@ -300,7 +300,7 @@ const kept = new Map<string, RiverLayout | null>();
 export function riverOf(src: readonly FlowItem[], use: readonly FlowItem[], o: RiverOptions): RiverLayout | null {
   const say = (i: FlowItem): string => {
     const a = o.amount(i);
-    return [i.id, i.name, i.oku, a.num, a.unit].join(':');
+    return [i.id, i.name, i.oku, smallOf(a), a.num].join(':');
   };
   const key = [o.width, o.total, o.asideH, src.map(say).join(), use.map(say).join()].join('|'), hit = kept.get(key);
   if (hit !== undefined) return hit;

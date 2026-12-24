@@ -2,7 +2,7 @@
  * 国の予算の川（細い画面）。池から出た線は左の幹になって下り、使いみちの行のたびに、その分が右へ分かれる。
  * 横は 390 を幅いっぱいに伸ばして使う。縦は px のまま（600px からは 1.5倍）。
  */
-import { clamp, countLines, f2, guessWidth, lineUnit, minRadius, offsets, sCurve, shades, shortAmount, strand, strokes, sum, pointAt } from './lines.ts';
+import { clamp, countLines, f2, guessWidth, lineUnit, minRadius, offsets, sCurve, shades, shortAmount, smallOf, strand, strokes, sum, pointAt } from './lines.ts';
 import type { AmountOf, Counted, Cubic, FlowItem, Measure, Stroke } from './lines.ts';
 import { bendHeight, bendPaths, peel, shadesOfUse } from './peel.ts';
 import type { Branch } from './peel.ts';
@@ -57,7 +57,7 @@ function lay(src: readonly FlowItem[], use: readonly FlowItem[], o: NarrowOption
   const nameW = (z > 1 ? 21 : 19) / q, namePx = z > 1 ? 16 : 15, numPx = z > 1 ? 24 : 18;
   const numW = (i: FlowItem): number => {
     const a = shortAmount(o.amount(i));
-    return (m(a.num, numPx, 'num') + m(a.unit, 15, 'name') + 5) / q;
+    return (m(a.num, numPx, 'num') + m(smallOf(a), 15, 'name') + 5) / q;
   };
 
   // 出どころ：名前と金額が入る線の間をさがす。入らなければ、文字を図の外に出す
