@@ -31,6 +31,7 @@ const path = require('path');
 const faces = require('./lib/faces.cjs');
 const forms = require('./date-forms.cjs');
 const { BASE, SHOTS, check, skip, tally, failures, useFaces, fontsSettled } = require('./lib/kit.cjs');
+const { STEP } = require('./lib/steps.cjs');
 const { pagesOf, openAs, toPage, openFolds, openDock } = require('./checks/shared/pages.cjs');
 
 const WIDTHS = [390, 1440];
@@ -104,7 +105,7 @@ const textsOf = page =>
         const el = n.parentElement;
         if (!el || el.closest('script, style, template, code, pre, textarea')) continue;
         const t = n.textContent.replace(/\s+/g, ' ').trim();
-        if (t) out.push({ t, kind: 'text', inBlock: !!el.closest(BLOCK), el: el.tagName.toLowerCase() + (el.className && typeof el.className === 'string' ? '.' + el.className.split(' ')[0] : '') });
+        if (t) out.push({ t, kind: 'text', inBlock: !!el.closest(BLOCK), live: !!el.closest('[aria-live]'), el: el.tagName.toLowerCase() + (el.className && typeof el.className === 'string' ? '.' + el.className.split(' ')[0] : '') });
       }
       for (const el of root.querySelectorAll('[aria-label], [title], [alt], [placeholder], [aria-description]')) {
         for (const a of ['aria-label', 'title', 'alt', 'placeholder', 'aria-description']) {
@@ -115,7 +116,7 @@ const textsOf = page =>
       // ブロックの文字（いくつもの節に分かれた日付も、まとめて見る：「12.14」と「 月」が別の節のとき）
       for (const el of root.querySelectorAll(BLOCK)) {
         const t = (el.textContent || '').replace(/\s+/g, ' ').trim();
-        if (t && t.length <= 2000) out.push({ t, kind: 'block', el: el.tagName.toLowerCase() });
+        if (t && t.length <= 20000) out.push({ t, kind: 'block', el: el.tagName.toLowerCase() });
       }
     }
     return out;
@@ -214,6 +215,7 @@ async function walk(R, where, at, options) {
     const { context, page, errors, corpus } = await visit(R, who, at, options);
     for (const p of [...pagesOf(R), ...morePages(R)].filter(x => x.who === who)) {
       await toPage(page, p);
+      await page.waitForFunction(() => !/読み込んでいます/.test(document.querySelector('main').innerText), null, { timeout: 30000 });
       await openFolds(page);
       // たたんだ説明は、どれも開いて見る（見えないままの文字も、読み上げでは読まれる）
       await page.evaluate(() => document.querySelectorAll('#main details:not([open])').forEach(d => d.setAttribute('open', '')));
@@ -224,7 +226,8 @@ async function walk(R, where, at, options) {
       const told = truths(texts, corpusText, day);
       dates += told.n;
       check(`${where} ${p.name}`, '日付：曜日と年の書き方が正しく、「あとN日」「きょう」「N日前」は、となりの日付と合う', told.bad.length === 0, told.bad.slice(0, 6));
-      seen.set(p.name, texts.filter(x => x.kind !== 'block').map(x => x.t));
+      // 「お知らせ」の欄（aria-live）は、読み込みの途中で言ったことが残るので、端末どうしではくらべない
+      seen.set(p.name, texts.filter(x => x.kind !== 'block' && !x.live).map(x => x.t));
       if (SHOTS) {
         fs.mkdirSync(SHOTS, { recursive: true });
         await page.screenshot({ path: path.join(SHOTS, `dates-${where.replace(/[^\w+]+/g, '_')}-${p.name}.png`) });
@@ -247,12 +250,12 @@ async function places(R, width, at) {
   const lifeDates = data.budget.life.map(s => s.d);
   check(where, 'お金の流れの段階の線：データの日付（決まりの短い形かことば）のとおり', life.length === lifeDates.length && lifeDates.every((d, i) => life[i].includes(d)), { life, lifeDates });
   check(where, 'お金の流れの段階の線：短い形は4けたの年（「2025.08」「〜2026.04」「2027年」）', lifeDates.every(d => /^〜?\d{4}\.\d{2}(?:\.\d{2})?$|^\d{4}年$|^[^\d]+$/.test(d)), lifeDates);
-  const axis = await page.$$eval('#v-flow .fl-yn', ts => ts.map(t => t.textContent.trim()).filter(Boolean));
-  const years = data.budget.fy.years || [];
-  if (years.length) {
-    const ends = [forms.fyLabel(years[0]), forms.fyLabel(years[years.length - 1])];
-    check(where, '10年の推移の軸：元号の年度（見出しの年度と同じ書き方）', ends.every(e => axis.some(a => a.replace(/\s+/g, '') === e)) && !axis.some(a => /^\d{4}年度$/.test(a)), { axis, ends });
-  }
+  // 軸の名前：広い窓はどの年も。せまい窓は、見えているはじめの数字の年と、いちばん新しい年（components/flow/Years.tsx）
+  const axis = await page.$$eval('#v-flow .fl-years li', lis => lis.map(li => ({ name: ((li.querySelector('.fl-yn') || {}).textContent || '').replace(/\s+/g, ''), figure: !li.querySelector('.fl-yv').matches('.sr') })));
+  const years = (data.budget.fy.years || []).slice(-axis.length).map(forms.fyLabel);
+  const first = axis.findIndex(a => a.figure);
+  const named = width >= STEP.tall ? years : years.map((y, i) => (i === first || i === years.length - 1 ? y : ''));
+  check(where, '10年の推移の軸：元号の年度（見出しの年度と同じ書き方）で、名前は、そばの数字の年', years.length > 1 && first >= 0 && JSON.stringify(axis.map(a => a.name)) === JSON.stringify(named), { axis: axis.map(a => a.name), named });
   // さがすの入口は、事業の一覧を読んだあとにシートの年度を言う。事業でさがしてから、同じページのまま入口へもどる
   if (data.rs && data.rs.sheetYear) {
     const sheet = `${forms.fyFull(data.rs.sheetYear)}のシート`;
