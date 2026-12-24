@@ -10,10 +10,10 @@ import { AppStore, type Env } from '../state/store.ts';
 import { makeModel } from '../test/fixtures.ts';
 import type { BudgetFile, DrillItem, ExactAmount, FlowSource, FlowUse } from '../types.ts';
 import { changeOf, changeText, flowRows, sentences } from './flowDetail.ts';
-import { layoutFlow } from './flowLayout.ts';
 import { drillModel, rootModel, type FlowModel } from './flowModel.ts';
-import { amountText, fmtCho, fmtOku } from './format.ts';
-import { amountLabel, spendingBar } from './home.ts';
+import { amountText, fmtCho, fmtOku, makeFormatters } from './format.ts';
+import { moneyModel } from './homeMoney.ts';
+import { amountIn } from './money/amounts.ts';
 import { catsNote } from './projects.ts';
 import { budgetCorpus } from './search/corpora.ts';
 import { rowAmount } from './search/view.ts';
@@ -73,9 +73,11 @@ describe('予算の金額は、公表の金額を億円に四捨五入したも�
   it('お金の流れ：図の項目・図のラベル・表の行・説明の欄の大きな金額が、公表の金額と同じ', () => {
     for (const m of models()) {
       for (const nd of m.cols.flatMap(c => c.nodes)) expect(fmtCho(nd.v), `${m.key}/${nd.id}`).toBe(official(okuOf(nd.id)));
-      for (const width of [1000, 390]) {
-        const l = layoutFlow(m, width, { fmt: fmtCho });
-        for (const n of l.nodes) if (n.label && n.node.kind !== 'pool') expect(n.label.value.replace(/兆$/, '兆円'), `${m.key}/${n.node.id}`).toBe(official(okuOf(n.node.id)));
+      // 図の金額（数字と単位を、分けて書く）
+      const amount = amountIn(makeFormatters(budget.fy.total, budget.fy.pop), 'cho');
+      for (const nd of m.cols.flatMap(c => c.nodes)) {
+        const a = amount({ id: nd.id, name: nd.name, oku: nd.v * 1e4 });
+        expect(a.num + a.unit, `${m.key}/${nd.id}`).toBe(official(okuOf(nd.id)));
       }
       for (const r of flowRows(budget, m)) expect(fmtCho(r.node.v), r.node.id).toBe(official(okuOf(r.node.id)));
     }
@@ -94,22 +96,21 @@ describe('予算の金額は、公表の金額を億円に四捨五入したも�
       }
   });
 
-  it('ホームのお金の帯：総額と使いみちの金額は、お金の流れの画面と同じ文字。帯の長さと順は公表の金額の割合', () => {
-    const bar = spendingBar(budget);
-    const root = rootModel(budget);
-    const flowText = new Map(root.cols.flatMap(c => c.nodes).map(n => [n.id, fmtCho(n.v)]));
-    expect(amountLabel(bar.totalAmount)).toBe(official(budget.fy.exact!.oku));
-    expect(amountLabel(bar.totalAmount)).toBe(flowText.get('pool'));
-    expect(bar.segments).toHaveLength(budget.use.length);
-    const sum = budget.use.reduce((t, u) => t + u.exact!.oku, 0);
-    for (const s of bar.segments) {
-      expect(amountLabel(s.amount), s.id).toBe(official(okuOf(s.id)));
-      expect(amountLabel(s.amount), s.id).toBe(flowText.get(s.id));
-      expect(s.share, s.id).toBeCloseTo(okuOf(s.id) / sum, 12);
+  it('ホームのお金の流れ：使いみちの金額は、お金の流れの画面と同じ文字。束の太さのもとは、公表の金額', () => {
+    const m = moneyModel(budget);
+    const flowText = new Map(rootModel(budget).cols.flatMap(c => c.nodes).map(n => [n.id, fmtCho(n.v)]));
+    const text = (id: string): string => {
+      const a = m.amount({ id, name: '', oku: 0 });
+      return a.num + a.unit;
+    };
+    expect(m.total).toBeCloseTo(budget.fy.exact!.oku, 6);
+    expect(m.uses.map(u => u.id)).toEqual(budget.use.map(u => u.id));
+    for (const u of m.uses) {
+      expect(u.oku, u.id).toBeCloseTo(okuOf(u.id), 6);
+      expect(text(u.id), u.id).toBe(official(okuOf(u.id)));
+      expect(text(u.id), u.id).toBe(flowText.get(u.id));
     }
-    const order = [...budget.use].sort((a, b) => b.exact!.oku - a.exact!.oku).map(u => u.id);
-    expect(bar.segments.map(s => s.id)).toEqual(order);
-    expect(bar.largest?.id).toBe(order[0]);
+    expect(m.largest).toBe([...budget.use].sort((a, b) => b.exact!.oku - a.exact!.oku)[0]!.id);
   });
 
   it('事業の一覧のくらべの文：予算の資料の金額は、お金の流れの画面と同じ文字', () => {

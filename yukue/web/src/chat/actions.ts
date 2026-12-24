@@ -13,7 +13,8 @@ import { asViewAction, type ChatEffect, type ReplyAction, type ViewAction } from
 export function runViewAction(store: AppStore, action: ViewAction): void {
   switch (action.kind) {
     case 'flow':
-      store.selectFlow(action.id, { drill: action.drill });
+      // 使いみちのページには内訳も並ぶので、内訳まで開く指定（action.drill）があっても、同じページを開く
+      store.selectFlow(action.id);
       break;
     case 'updates':
       store.showUpdates(action.type, action.theme);
@@ -56,7 +57,7 @@ export function runViewAction(store: AppStore, action: ViewAction): void {
 
 /**
  * 答えのもとにするファイルを読めなかったときに、答えの下に付ける「もう一度読み込む」（そのファイルだけを読み直す）。
- * ほかのボタンと並ぶので、どのファイルかを名前で言う（「ウォッチの案件をもう一度読み込む」）
+ * ほかのボタンと並ぶので、どのファイルかを名前で言う（「法案と予算の案件をもう一度読み込む」）
  */
 export const retryAct = (file: OptionalKey): ReplyAction => ({ label: `${DATA_NAMES[file]}をもう一度読み込む`, run: { kind: 'retry', file } });
 

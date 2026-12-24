@@ -17,7 +17,7 @@ import type { SourceLink, ThemeId } from '../types.ts';
  * #project/予算事業ID、#payee/法人番号、#search/ことば など。
  */
 export type ViewAction =
-  /** お金の流れで項目をえらぶ。drill なら内訳まで開く */
+  /** お金の流れの、項目のページを開く。drill（内訳まで開く指定）は受け取るだけ：使いみちのページには、内訳がいつも出る */
   | { kind: 'flow'; id: string; drill: boolean }
   /** 政策の動きを、種類と分野で絞り込む（'all' は絞り込まない） */
   | { kind: 'updates'; type: string; theme: string }

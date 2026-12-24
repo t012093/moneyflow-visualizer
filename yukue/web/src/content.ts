@@ -1,6 +1,6 @@
 /** 画面にそのまま出す決まった文言と選択肢。データ（yukue/data）に入っていないものをここに置く。 */
 import type { Audience, SourceLink, SourceStatus, ThemeId, UpdateType } from './types.ts';
-import type { IconName, TabIconName } from './components/Icons.tsx';
+import type { TabIconName } from './components/Icons.tsx';
 
 export type ViewId =
   | 'home'
@@ -85,18 +85,18 @@ export const NAV_FOOT: readonly NavItem[] = [
 ];
 
 /** 動きの種類。'news' は、どれにも当てはまらない発表 */
-export const TYPES: Record<UpdateType, { n: string; i: IconName }> = {
-  law: { n: '法律', i: 'law' },
-  budget: { n: '予算', i: 'yen' },
-  tax: { n: '税', i: 'pct' },
-  system: { n: '制度', i: 'flag' },
-  grant: { n: '補助金', i: 'gift' },
-  news: { n: '発表', i: 'news' }
+export const TYPES: Record<UpdateType, { n: string }> = {
+  law: { n: '法律' },
+  budget: { n: '予算' },
+  tax: { n: '税' },
+  system: { n: '制度' },
+  grant: { n: '補助金' },
+  news: { n: '発表' }
 };
 export const TYPE_IDS = Object.keys(TYPES) as UpdateType[];
 export const isUpdateType = (v: string): v is UpdateType => Object.hasOwn(TYPES, v);
 /** 知らない種類が来たら「発表」として扱う */
-export const typeInfo = (t: string): { n: string; i: IconName } => (isUpdateType(t) ? TYPES[t] : TYPES.news);
+export const typeInfo = (t: string): { n: string } => (isUpdateType(t) ? TYPES[t] : TYPES.news);
 
 /** 分野のID（型と同じ一覧を、実行時の確認にも使う） */
 const THEME_KEYS: Record<ThemeId, true> = {

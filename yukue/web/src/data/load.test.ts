@@ -107,6 +107,12 @@ describe('読み込んだデータの形を確かめる', () => {
     expect(cleanCalendar('x')).toBeNull();
   });
 
+  it('制度の、ホームに出す組と順（home）：読めないものは落とし、制度そのものは残す', () => {
+    const at = (home: unknown) => cleanPrograms([{ id: 'a', name: '制度', home }])?.map(p => p.home);
+    expect(at({ g: 'life', o: 1 })).toEqual([{ g: 'life', o: 1 }]);
+    for (const bad of [undefined, null, 'life', { g: 'other', o: 1 }, { g: 'life' }, { g: 'life', o: '1' }]) expect(at(bad), JSON.stringify(bad)).toEqual([undefined]);
+  });
+
   it('予算：人が整えるファイルなので、形がちがえば全体を通さない', () => {
     expect(isBudget(budget)).toBe(true);
     expect(isBudget({ ...budget, use: [] })).toBe(false);

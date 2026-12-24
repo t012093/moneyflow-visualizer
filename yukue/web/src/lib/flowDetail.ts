@@ -64,8 +64,9 @@ export function splitLead(text: string, max = 80): { lead: string; rest: string 
  * 予算のいま（lifeNote）を、図の上に見せる1文と、たたんでおく残りに分ける。図の上には、はじめの1文だけを出す
  * （図より上の文を短くして、スマホの最初の画面に図を出すため。残りの文は、出典といっしょに1つのボタンで開く）
  */
-export function lifeLine(note: string): { lead: string; rest: string } {
-  return splitLead(note, 0);
+export function lifeLine(note: string | undefined): { lead: string; rest: string } {
+  // 読み込みの確かめは、この文が無いファイルも通す（data/load.ts の isBudget）
+  return splitLead(note ?? '', 0);
 }
 
 /* ---------- 正式な名前 ---------- */

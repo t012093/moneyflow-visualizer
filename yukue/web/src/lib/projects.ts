@@ -14,7 +14,7 @@ import { fmtCho } from './format.ts';
 import { rateOver } from './project.ts';
 import { placeOf } from './scrollMemory.ts';
 import { foldText, hasAllTerms, tidyText } from './text.ts';
-import { fmtYen } from './yen.ts';
+import { fmtRate, fmtYen } from './yen.ts';
 
 /* ---------- さがす条件 ⇔ URL ---------- */
 
@@ -187,6 +187,29 @@ export function projectMarks(p: RsProjectLite): ProjectMarks {
     growth: ch?.pct != null && ch.pct >= GROWTH ? ch.pct : null,
     newRequest: p.b === 0 && (p.q ?? 0) > 0
   };
+}
+
+/** 行の名前の下に並べる、短いことば。いま並べている数（執行率・要求）は、別の1行（orderLine）で言うので、ここでは言わない */
+export function projectWords(p: RsProjectLite, sort: ProjectsSort): string[] {
+  const m = projectMarks(p);
+  const out: string[] = [];
+  if (m.specialOnly) out.push('特別会計のみ');
+  if (sort !== 'rate' && m.lowRate != null) out.push(`執行率 ${fmtRate(m.lowRate)}`);
+  if (sort !== 'request' && m.growth != null) out.push(`要求 ${fmtChange(m.growth)}`);
+  if (sort !== 'request' && m.newRequest) out.push('来年度に新しく要求');
+  return out;
+}
+
+/**
+ * 執行率・要求の順のときに、行に出す、並べている数の1行。予算の順では null（金額の列にある）。
+ * 100%を超える執行率は、使えたお金より多く使ったと書かれていて合わないので、数として出さない
+ */
+export function orderLine(p: RsProjectLite, sort: ProjectsSort): string | null {
+  if (sort === 'rate') return p.r == null ? '執行率の記載なし' : rateOver(p.r) ? '前年度のシートの数字が合いません' : `前年度の執行率 ${fmtRate(p.r)}`;
+  if (sort !== 'request') return null;
+  const ch = requestChange(p);
+  if (!ch) return '来年度の要求の記載なし';
+  return `今年度より ${fmtYenChange(ch.diff)}（${ch.pct != null ? fmtChange(ch.pct) : '今年度は当初予算なし'}）`;
 }
 
 /* ---------- 府省・主要経費の順位 ---------- */

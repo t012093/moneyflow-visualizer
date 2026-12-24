@@ -10,6 +10,7 @@ import { routeHref, textArg } from '../state/route.ts';
 import type { Program } from '../types.ts';
 import { CutChip, CutPast } from './CutLine.tsx';
 import { KeepDates } from './KeepDates.tsx';
+import { Ja } from './Kit.tsx';
 
 // 途中で折らないことば（日付・短いかっこ書き・年度・残りの日数）は、制度の手順の期限の1文（CutLine.tsx）でも使うので、
 // 別の小さなファイル（KeepDates.tsx）に置き、ここからも、これまでどおり読み込めるようにする
@@ -230,19 +231,19 @@ export function AiHelp({ kind = 'summary' }: { kind?: AiKind }) {
  * （「題の締切」なら題のあと、2行目の「追っている案件 ・ 題 ・ 未定」なら題のあと。サイトや人が書いた「の締切」「・ 未定」の横には付けない）。
  * 題をかぎかっこで囲んだ文（「「題」が出ました」）では、札は閉じかっこのあと（「題」［AI要約］が出ました）。かっこの中に札を入れない。
  * ai が無ければ文だけ。文の中に見つからないときは、札を落とさないように、文の終わりに付ける。
- * 文の中の短いかっこ書きと日付と年度と残りの日数は、途中で折らない（KeepDates）
+ * 文は、題のように文節の切れ目で折る（Kit.tsx の Ja。日付と短いかっこ書きは、途中で折らない）
  */
 export function AiAfter({ text, ai }: { text: string; ai?: string | null }) {
-  if (!ai) return <KeepDates text={text} />;
+  if (!ai) return <Ja text={text} title />;
   const at = text.indexOf(ai);
   // かぎかっこで囲んだ題なら、閉じかっこまでを題の側に
   const quoted = at > 0 && text[at - 1] === '「' && text[at + ai.length] === '」';
   const end = at < 0 ? text.length : at + ai.length + (quoted ? 1 : 0);
   return (
     <>
-      <KeepDates text={text.slice(0, end)} />
+      <Ja text={text.slice(0, end)} title />
       <AiTag />
-      <KeepDates text={text.slice(end)} />
+      <Ja text={text.slice(end)} title />
     </>
   );
 }

@@ -38,7 +38,7 @@ export class ViewBoundary extends Component<Props, State> {
           <h1>この画面を表示できませんでした</h1>
           <p>画面を作るところで、思わぬ問題が起きました。読み込み直すか、メニューからほかの画面へ移って、もう一度開いてください。</p>
           <div className="state-act">
-            <button className="btn btn-solid" type="button" onClick={() => window.location.reload()}>
+            <button className="btn" type="button" onClick={() => window.location.reload()}>
               読み込み直す
             </button>
             {!this.props.atHome && (

@@ -4,12 +4,14 @@
  * 大きなデータ（事業・支出先・国のデータ）は、同じファイルなら1回だけ作る（WeakMap で覚えておく）。
  */
 import { typeInfo } from '../../content.ts';
+import { fileUnsure } from '../../data/fileState.ts';
 import type { Lazy } from '../../data/lazy.ts';
 import type { Model } from '../../data/model.ts';
 import { CATALOG_SOURCE_ID, heldCount, RS_SOURCE_ID, type HeldKey } from '../../data/runs.ts';
 import { routeHref, textArg } from '../../state/route.ts';
 import type { BudgetFile, CatalogFile, JGrant, Matter, Program, RsIndexFile, RsPayeesFile, RunReport, UpdateItem } from '../../types.ts';
 import { callProgram } from '../callProgram.ts';
+import { grantDue, programDue, rowAmt } from '../due.ts';
 import { cutNextText, cutoffOf, statusWord } from '../find.ts';
 import { amountParts, choOf } from '../format.ts';
 import { areaLabel, filterJGrants } from '../jgrants.ts';
@@ -110,13 +112,15 @@ const UPDATE_FIELDS: readonly FieldSpec[] = [
  * AIが書いた題・要約には ai の印。ownerOf は、動きが属する案件（段階の印を、案件の段階の線と同じ形にする：lib/updates.ts の updateStage）。
  * いまの段階の日付が記録に無い動き（stage の undated。一覧では「成立」なのに、成立させた議決の日が記録に無い法案）の日付は、その段階の日ではないので、
  * 記録のいちばん新しい出来事の日を「最後の記録」（dateRole の last）として出す。
- * 段階と締切は、同じ件の知らせと読み合わせたもの（lib/updates.ts の twinSeen。upById は動きの一覧：政策の動きのカードと同じ状態・締切・ことば）
+ * 段階と締切は、同じ件の知らせと読み合わせたもの（lib/updates.ts の twinSeen。upById は動きの一覧：政策の動きのカードと同じ状態・締切・ことば）。
+ * unsure は、案件のファイルがまだ届いていないか、読めなかったこと（そのあいだは、前の段階を「記録なし」と言わない：updateStage）
  */
 export function updatesCorpus(
   items: readonly UpdateItem[],
   progOf: (u: UpdateItem) => Program | null = () => null,
   ownerOf: (u: UpdateItem) => Matter | null = () => null,
-  upById: ReadonlyMap<string, UpdateItem> = new Map()
+  upById: ReadonlyMap<string, UpdateItem> = new Map(),
+  unsure = false
 ): Corpus {
   return corpus(
     'updates',
@@ -130,13 +134,13 @@ export function updatesCorpus(
       const prog = seen.stage && callKind(seen) ? progOf(u) : null;
       const call = seen.stage && callKind(seen) ? { stage: seen.stage, ...(seen.deadline ? { deadline: seen.deadline } : {}), ...(prog ? { prog } : {}) } : null;
       const owner = ownerOf(u);
-      const stage = updateStage(seen, owner);
+      const stage = updateStage(seen, owner, unsure);
       const out: HitBase = {
         kind: 'updates',
         id: u.id,
         title: u.title,
         context: join([u.ministry]),
-        badge: { text: t.n, icon: t.i },
+        badge: { text: t.n },
         href: routeHref('updates', textArg(u.id)),
         external: false,
         ...(stage ? { stage } : {}),
@@ -226,7 +230,7 @@ export function mattersCorpus(
         id: m.id,
         title: m.title,
         context: join([m.amount]),
-        badge: { text: t.n, icon: t.i },
+        badge: { text: t.n },
         ...matterHref(m),
         ...(u?.stage ? { call: { stage: u.stage, ...(u.deadline ? { deadline: u.deadline } : {}), ...(prog ? { prog } : {}) } } : {}),
         ...(matterAi(m, upById) ? { ai: true } : {})
@@ -316,30 +320,36 @@ export function programsCorpus(programs: readonly Program[], grants: readonly JG
     (x, v) => makeDoc(v, 'p' in x ? PROGRAM_RANK : x.g.end ? PROGRAM_RANK / 2 - ymdNumber(x.g.end) : 0),
     x => {
       if ('p' in x) {
-        // 締切より前に済ませる手順の期限がまだなら、何がいつまでかを説明の先頭に（右の日付は締切のまま）。
+        // 締切より前に済ませる手順の期限がまだなら、何がいつまでかを説明の先頭に（行の左の日付は締切のまま）。
         // 「制度をさがす」のカードの札と同じことば（lib/find.ts の cutNextText）
         const next = today ? cutoffOf(x.p, today).next : null;
         const out: HitBase = {
           kind: 'programs',
           id: x.p.id,
           title: x.p.name,
-          context: join([next ? cutNextText(next, today) : '', shortWho(x.p.who), x.p.amt]),
+          context: join([next ? cutNextText(next, today) : '', x.p.short?.who ?? shortWho(x.p.who)]),
+          amt: rowAmt(x.p),
           badge: programBadge(x.p, today),
           href: routeHref('find', textArg(x.p.id)),
           external: false
         };
-        return withSource(withDate(out, x.p.deadline ?? x.g?.end, 'deadline'), x.p.link);
+        const end = x.p.deadline ?? x.g?.end;
+        if (today) out.due = programDue({ ...x.p, ...(end ? { deadline: end } : {}) }, today);
+        return withSource(withDate(out, end, 'deadline'), x.p.link);
       }
       const g = x.g;
       const out: HitBase = {
         kind: 'programs',
         id: `jgrants:${g.id}`,
         title: g.title,
-        context: join(['Jグランツ', areaLabel(g.area), g.maxAmount != null ? `上限 ${fmtYen(g.maxAmount)}` : '']),
+        context: join(['Jグランツ', areaLabel(g.area)]),
+        amt: g.maxAmount != null ? `上限 ${fmtYen(g.maxAmount)}` : '',
         badge: today && g.start && g.start > today ? { text: '受付前', tone: 'soon' } : { text: '受付中', tone: 'open' },
         href: routeHref('find', textArg(g.id)),
         external: false
       };
+      const due = today ? grantDue(g, today) : null;
+      if (due) out.due = due;
       return withSource(withDate(out, g.end, 'deadline'), { name: 'Jグランツ', url: g.url });
     }
   );
@@ -537,7 +547,7 @@ export function modelCorpora(
     return key.startsWith('jg:') ? key.slice(3) : null;
   };
   return {
-    updates: updatesCorpus(model.updates, u => callProgram(u, model), u => model.matterOf?.(u.id) ?? null, model.upById),
+    updates: updatesCorpus(model.updates, u => callProgram(u, model), u => model.matterOf?.(u.id) ?? null, model.upById, fileUnsure(model.data, 'matters') !== null),
     matters: mattersCorpus(model.matters, model.upById, u => callProgram(u, model)),
     programs: programsCorpus(model.programs, grants, { today, grantOf }),
     budget: budgetCorpus(model.budget)

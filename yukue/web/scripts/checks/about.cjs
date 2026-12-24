@@ -410,7 +410,7 @@ async function noFile(R) {
     const about = await page.locator('#v-about').innerText();
     if (!empty)
       check(where, '読めないときは（ファイルが無いときも）「このサイトについて」で、ふつうの名前で伝え、そのファイルだけを読み直せる', about.includes('読み込めなかったデータ：ウォッチの案件（読み込めませんでした）') && !about.includes('matters.json') && !about.includes('まだありません') && (await page.locator('#v-about .about-miss button:has-text("もう一度読み込む")').count()) === 1 && (await page.locator('#v-about .about-miss button:has-text("ページを読み込み直す")').count()) === 0, about.slice(0, 400));
-    else check(where, '中身が0件のときは、知らせずに動きから組み立てる', !about.includes('ウォッチの案件（') && !about.includes('matters.json'), undefined);
+    else check(where, '中身が0件のときは、知らせずに動きから組み立てる', !about.includes('法案と予算の案件（') && !about.includes('matters.json'), undefined);
     await done();
   }
 }

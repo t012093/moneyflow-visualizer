@@ -15,6 +15,7 @@ import { IconSprite } from './components/Icons.tsx';
 import { BOOT_WAIT, LongWaitNote } from './components/LongWait.tsx';
 import { revealElement } from './components/reveal.ts';
 import { ShellBoundary } from './components/ShellBoundary.tsx';
+import { HomeFootAfter, HomeFootBefore } from './components/home/FootSources.tsx';
 import { SiteFoot } from './components/SiteFoot.tsx';
 import { NotHereLine } from './components/States.tsx';
 import { FOCUSABLE, firstFocusable, focusQuietly, inBand, mainTarget, readingBand, say, SAY_ID } from './components/viewFocus.ts';
@@ -28,6 +29,7 @@ import { DataLoadError, DATA_FILES, landFile, loadData, readOptional, waitFile, 
 import { buildModel } from './data/model.ts';
 import { aboutSectionOf, missingText } from './lib/about.ts';
 import { apiBase } from './lib/api.ts';
+import { flowTitle } from './lib/flowPage.ts';
 import { prefersReducedMotion } from './lib/hooks.ts';
 import { docTitle } from './lib/nav.ts';
 import { corpIdOf, projectIdOf } from './lib/projects.ts';
@@ -79,7 +81,7 @@ const revealTarget = (r: Reveal): string =>
   r.kind === 'up' ? 'up-' + r.id : r.kind === 'prog' ? 'prog-' + r.id : r.kind === 'jg' ? 'jg-' + r.id : r.id;
 
 /** 「そのさき」が変わったら別のページとして扱う画面（1件を指す画面）。条件つきの一覧では、打つたびに上へ戻さない */
-const PAGE_PER_ARG: ReadonlySet<ViewId> = new Set<ViewId>(['project', 'payee']);
+const PAGE_PER_ARG: ReadonlySet<ViewId> = new Set<ViewId>(['flow', 'project', 'payee']);
 
 /**
  * 「戻る」「進む」で来た画面と、読み込み直した画面を、離れたときの位置で見せる（lib/scrollMemory.ts）。
@@ -514,7 +516,7 @@ let activated: { el: Element; inDock: boolean } | null = null;
  *   見出しや開いた行がまだ描かれていない（データを読んでいる）ときは、いったん本文の入れ物などに置き、データが届いて落ち着いたら、
  *   フォーカスがそのままならそこへ移す
  */
-function useViewArrival(view: ViewId, page: string, reveal: Reveal | null): void {
+function useViewArrival(page: string, name: string, reveal: Reveal | null): void {
   /**
    * 前に扱った画面（最初の画面から始める：最初の画面では、フォーカスも読み上げも動かさない）。開発用の StrictMode（src/main.tsx）は
    * 最初の画面で effect を2回動かすので、回数ではなく、画面がちがうかでくらべる
@@ -554,7 +556,7 @@ function useViewArrival(view: ViewId, page: string, reveal: Reveal | null): void
     handled.current = page;
     const act = activated;
     activated = null;
-    say(VIEW_NAMES[view]);
+    say(name);
     const traversed = scrollMemory.traversed;
     /**
      * 置く先。best は、ねらった所が見つかったか（見つからなければ、データが届いて描き終えたあとで、もう一度さがす）。
@@ -614,17 +616,17 @@ function useViewArrival(view: ViewId, page: string, reveal: Reveal | null): void
       cancelAnimationFrame(frame);
       afterRestore = null;
     };
-    // 画面が切り替わったときだけ（view と reveal は、そのときの値を使う）
+    // 画面が切り替わったときだけ（name と reveal は、そのときの値を使う）
   }, [page]);
 }
 
 /**
- * ページの題。事業・支出先は名前が読めたら名前を入れる（読めるまでは画面の名前だけ）。
+ * ページの題。お金の流れの項目のページは、項目の名前（item）を入れる。事業・支出先は名前が読めたら名前を入れる（読めるまでは画面の名前だけ）。
  * 名前のファイルは、その画面が読むものと同じ（読み込みは1回だけ）。
  */
-function useDocTitle(view: ViewId, arg: string): void {
+function useDocTitle(view: ViewId, arg: string, item: string | null): void {
   useEffect(() => {
-    document.title = docTitle(view, view === 'search' ? parseSearchArg(arg).q : null);
+    document.title = docTitle(view, view === 'search' ? parseSearchArg(arg).q : item);
     let live = true;
     const named = (name: string | undefined): void => {
       if (live && name) document.title = docTitle(view, name);
@@ -636,7 +638,7 @@ function useDocTitle(view: ViewId, arg: string): void {
     return () => {
       live = false;
     };
-  }, [view, arg]);
+  }, [view, arg, item]);
 }
 
 function Shell() {
@@ -658,7 +660,9 @@ function Shell() {
   const route = `${st.view}/${st.arg}`;
   const page = PAGE_PER_ARG.has(st.view) ? route : st.view;
   useScrollPlace(route, page);
-  useDocTitle(st.view, st.arg);
+  // お金の流れの項目のページは、項目の名前を題にし、着いたことを読み上げる
+  const item = st.view === 'flow' ? flowTitle(model.budget, argText(st.arg)) : null;
+  useDocTitle(st.view, st.arg, item);
 
   // 開いたままのタブで日付が変わったときも、届いたファイルと同じく、フォーカスと見ている所を保つ（holdPlace。state/dayHold.ts）
   const dayHold = useRef<DayHold | null>(null);
@@ -703,7 +707,7 @@ function Shell() {
   }, [section]);
 
   // 画面が切り替わったら、画面の名前を読み上げ、フォーカスを本文へ（上の「見せる」の動きのあとに置く）
-  useViewArrival(st.view, page, reveal);
+  useViewArrival(page, item ?? VIEW_NAMES[st.view], reveal);
 
   // 知らない画面の名前のアドレス（#なにか）では、ホームを出し、その上に「その画面は、このサイトにありません」と1行（アドレスは書きかえない）
   const unknown = useSyncExternalStore(subscribeHash, () => unknownView(window.location.hash));
@@ -719,7 +723,13 @@ function Shell() {
               <View />
             </ViewBoundary>
           </main>
-          <SiteFoot view={st.view} collectedAt={model.data.updates.generatedAt} today={st.today} />
+          <SiteFoot
+            view={st.view}
+            collectedAt={model.data.updates.generatedAt}
+            today={st.today}
+            before={(st.view === 'home' || st.view === 'flow') && <HomeFootBefore />}
+            after={(st.view === 'home' || st.view === 'flow') && <HomeFootAfter />}
+          />
         </div>
         <Dock />
       </div>
@@ -761,7 +771,7 @@ function BootScreen({ boot, onRetry }: { boot: Exclude<Boot, { status: 'ready' }
                     ))}
                   </ul>
                 )}
-                <button className="btn btn-solid" type="button" onClick={onRetry}>
+                <button className="btn" type="button" onClick={onRetry}>
                   もう一度読み込む
                 </button>
               </div>

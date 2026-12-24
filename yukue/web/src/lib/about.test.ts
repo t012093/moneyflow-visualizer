@@ -20,6 +20,7 @@ import {
   DATA_CREDIT_RULE,
   DATA_CREDITS,
   FONT_CREDITS,
+  PHRASE_CREDIT,
   FONT_LICENSE,
   LAW_SECTION_ID,
   aboutSectionOf,
@@ -331,5 +332,15 @@ describe('出典と利用の条件は、リポジトリにある文とデータ�
     expect(part).toContain('http://scripts.sil.org/OFL');
     expect(FONT_LICENSE.url).toBe('https://scripts.sil.org/OFL');
     expect(part).toContain(FONT_LICENSE.url);
+  });
+
+  it('文の折り返しの表：名前・著作権の表示・使う条件は、いっしょに配る全文（LICENSE-budoux.txt）と、フォルダーの説明と同じ', () => {
+    const text = readFileSync(web('src/lib/phrase/LICENSE-budoux.txt'), 'utf8');
+    const note = readFileSync(web('src/lib/phrase/README.md'), 'utf8');
+    expect(text.split('\n').slice(0, 2)).toEqual([`${PHRASE_CREDIT.name} (${PHRASE_CREDIT.url})`, PHRASE_CREDIT.copyright]);
+    expect(text).toMatch(/Apache License\s+Version 2\.0, January 2004/);
+    expect(PHRASE_CREDIT.license).toBe('Apache License 2.0');
+    expect(note).toContain(PHRASE_CREDIT.copyright);
+    expect(note).toContain(PHRASE_CREDIT.url);
   });
 });

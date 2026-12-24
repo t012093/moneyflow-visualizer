@@ -1,5 +1,6 @@
 /** 画面の CSS の約束のうち、ファイルを読めば確かめられるもの：色の濃さ、暗い色、動きを減らす設定、起動の形との食い違い。 */
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 
 const read = (path: string): string => readFileSync(new URL(path, import.meta.url), 'utf8');
@@ -87,5 +88,19 @@ describe('起動の形（index.html）と、画面の CSS', () => {
     const used = [...index.matchAll(/var\(--([\w-]+)/g)].map(m => m[1]!);
     expect(used.length).toBeGreaterThan(0);
     for (const v of used) expect(light[v], v).toBeDefined();
+  });
+});
+
+describe('変数', () => {
+  // 名前をまちがえた変数・なくした変数は、色なし（文字は親の色、地は透明）になるだけで、どこにもエラーが出ない
+  it('CSS と画面が使う変数（--名前）は、どれも、どこかで決めてある', () => {
+    const dir = fileURLToPath(new URL('.', import.meta.url));
+    const files = readdirSync(dir, { recursive: true, encoding: 'utf8' }).filter(f => /\.(?:css|tsx?)$/.test(f) && !/\.test\.tsx?$|(?:^|\/)test\//.test(f));
+    const text = (f: string): string => readFileSync(dir + f, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+    const all = files.map(f => ({ f, s: text(f) }));
+    // 決める所：CSS の「--名前:」と、画面が付ける style の '--名前'。名前を組み立てる所（var(--k${n})）は、名前が分からないので見ない
+    const made = new Set(all.flatMap(({ s }) => [...s.matchAll(/(?:^|[{;,\s'"[])(--[\w-]+)['"\]]?\s*:/g)].map(m => m[1])));
+    const lost = all.flatMap(({ f, s }) => [...new Set([...s.matchAll(/var\((--[\w-]+)(?![\w-]|\$\{)/g)].map(m => m[1]))].filter(v => !made.has(v)).map(v => `${f} ${v}`));
+    expect(lost).toEqual([]);
   });
 });

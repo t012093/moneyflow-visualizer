@@ -12,8 +12,10 @@
 
 /* ---------- 2列の入れ物 ---------- */
 .k-g{--b:208px;display:grid;grid-template-columns:248px minmax(0,1fr);column-gap:52px;max-width:1440px;margin:0 auto;padding:0 var(--m)}
-/* 文節の切れ目（<wbr>）でだけ折る所（components/Kit.tsx の Ja）。1つの文節が幅より長いときだけ、途中で折る */
-.ja,.k-ans,.k-sup,.k-sec h2,.k-note,.k-row h3,.k-sub,.k-amt,.k-state,.k-empty,.k-band h1,.k-top{word-break:keep-all;overflow-wrap:anywhere}
+/* 文節の切れ目（<wbr>）でだけ折る所（components/Kit.tsx の Ja）。1つの文節が幅より長いときだけ、途中で折る。
+   切れ目を置いた要素には、どこに置いても効く（上の行）。下の行は、文字がまだ入っていないうちや、文が1文節だけのときのため */
+:where(:has(>wbr)){word-break:keep-all;overflow-wrap:anywhere}
+.ja,.k-ans,.k-sup,.k-sec h2,.k-note,.k-row :is(h3,h4),.k-sub,.k-amt,.k-state,.k-empty,.k-band h1,.k-top{word-break:keep-all;overflow-wrap:anywhere}
 
 /* ---------- 帯 ---------- */
 .k-band{position:relative;background:var(--deep);color:var(--on-deep);padding:36px 0 88px}
@@ -107,7 +109,7 @@
 .k-date{margin-top:10px;font-size:17px;line-height:1.5}
 .is-word+.k-date{margin-top:4px}
 /* 名前・だれのため・金額 */
-.k-row h3{font-size:21px;font-weight:700;line-height:1.5}
+.k-row :is(h3,h4){font-size:21px;font-weight:700;line-height:1.5}
 .k-sub{margin-top:3px;color:var(--quiet);font-size:17px;line-height:1.7}
 .k-amt{font-size:20px;font-weight:700;line-height:1.55}
 .k-amt.is-none{color:var(--quiet);font-size:16px;font-weight:500;line-height:1.95}
@@ -119,7 +121,7 @@
 .k-more{grid-column:var(--nc)/-1;min-width:0}
 /* 行のどこを押しても、名前のリンクかボタン（.k-go）が動く。ほかの押せるものと、開いた中身は、その上に重ねる */
 .k-go{display:inline;color:inherit;font:inherit;text-align:start;text-decoration:none}
-.is-go .k-go::after{content:"";position:absolute;inset:0;z-index:1}
+.is-go .k-go::after{content:"";position:absolute;inset:0 -8px;z-index:1}
 .is-go:hover .k-go,.k-go:hover{text-decoration:underline;text-decoration-thickness:2px;text-underline-offset:.22em}
 .is-go .k-go:focus-visible{outline:0}
 .is-go .k-go:focus-visible::after{outline:3px solid var(--ink);outline-offset:-3px}
@@ -152,8 +154,6 @@
 
 /* 押すと開く、くわしい中身（components/Kit.tsx の Fold） */
 .k-fold-t{display:inline-flex;align-items:center;gap:9px;padding:8px 0;font-size:17px;font-weight:700;line-height:1.5;text-align:start;text-decoration:underline;text-decoration-thickness:1.5px;text-underline-offset:.28em}
-/* せまい画面と、指で操作する端末では、押せる範囲を 44px の高さに（ことばのボタンと同じ：styles.css） */
-@media (max-width:1023.98px),(pointer:coarse){.k-fold-t{padding:10px 0}}
 .k-fold-t:hover{text-decoration-thickness:3px}
 .k-fold-t .ic{width:13px;height:13px;stroke-width:3;transform:rotate(90deg);transition:transform .15s}
 .k-fold-t[aria-expanded="true"] .ic{transform:rotate(-90deg)}
@@ -324,11 +324,11 @@
   .k-row.no-when{grid-template-columns:minmax(0,1fr) var(--b)}
   .k-row.no-when.no-act{grid-template-columns:minmax(0,1fr) var(--ca)}
   .k-row:not(.is-law,.no-act) .k-name{display:contents}
-  .k-row:not(.no-act) :is(h3,.k-sub,.k-prog,.k-amt,.k-more-b,.k-state){grid-column:var(--nc)}
+  .k-row:not(.no-act) :is(h3,h4,.k-sub,.k-prog,.k-amt,.k-more-b,.k-state){grid-column:var(--nc)}
   .k-row:not(.is-law,.no-act) .k-when{grid-row:1/span 7}
   .k-row .k-act{grid-column:calc(var(--nc) + 1)}
   .k-row:not(.is-law) .k-act{grid-row:1/span 7}
-  .k-row h3{order:1}
+  .k-row :is(h3,h4){order:1}
   .k-row .k-sub{order:2}
   .k-row .k-prog,.k-row .k-state{order:3}
   .k-row:not(.no-act) .k-amt{order:4;margin-top:6px}
@@ -410,7 +410,7 @@
   .k-row,.k-row.no-when,.k-row.no-act,.k-row.no-when.no-act,.k-row.is-law.no-act,.k-row.is-law.no-when.no-act{grid-template-columns:minmax(0,1fr) auto;column-gap:0;padding:22px 0 24px}
   .k-rows>.k-row:first-child{padding-top:0}
   .k-row .k-name,.k-row .k-act{display:contents}
-  .k-row .k-when,.k-row h3,.k-row .k-sub,.k-row .k-prog,.k-row .k-state,.k-row .k-more,.k-undo{grid-column:1/-1}
+  .k-row .k-when,.k-row :is(h3,h4),.k-row .k-sub,.k-row .k-prog,.k-row .k-state,.k-row .k-more,.k-undo{grid-column:1/-1}
   .k-when{display:flex;flex-wrap:wrap;align-items:baseline;column-gap:14px}
   .k-days{font-size:17px}
   .k-days .n{margin:0 3px;font-size:48px}
@@ -418,7 +418,7 @@
   .k-days.is-word{font-size:24px}
   .k-days.is-day{font-size:22px}
   .k-date,.is-word+.k-date{margin:0}
-  .k-row h3{order:1;margin-top:10px;font-size:20px}
+  .k-row :is(h3,h4){order:1;margin-top:10px;font-size:20px}
   .k-row.no-when h3{margin-top:0}
   .k-row .k-sub{order:2;font-size:16px;line-height:1.65}
   .k-row .k-prog,.k-row .k-state{order:3;font-size:16px}
@@ -426,6 +426,7 @@
   .k-seg i{width:26px}
   .k-row .life{order:3;grid-column:1/-1;margin:14px 0 6px}
   .k-row .k-amt{order:4;grid-column:1;margin-top:6px;font-size:19px}
+  .k-row .k-amt.is-none{font-size:16px}
   .k-row .k-amt:empty{display:none}
   .k-row .tog{order:5;grid-column:2;justify-self:end}
   .k-row .btn{order:6;grid-column:1;width:100%;max-width:420px;margin-top:10px}
@@ -467,6 +468,15 @@
   .k-filter{padding-bottom:20px}
   .k-names{display:block}
   .tbl{font-size:16px}
+}
+
+/* ---------- 指で押すもの ----------
+   せまい画面と、指で操作する端末では、押せる範囲を 44px に（ことばのボタンは styles.css） */
+@media (max-width:1023.98px),(pointer:coarse){
+  .k-fold-t,.k-det>summary{padding:10px 0}
+  /* 名前だけが押せる行（ほかにボタンのある行）。押せる範囲だけを、上下に広げる */
+  .k-row:not(.is-go) :is(h3,h4) .k-go{padding:8px 0}
+  .k-act .lnk{min-width:44px;text-align:center}
 }
 
 /* ---------- ハイコントラスト：塗りだけで描いた線と丸を、文字の色の線で囲む ---------- */

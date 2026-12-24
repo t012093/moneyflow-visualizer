@@ -60,6 +60,7 @@ describe('文を分ける', () => {
     });
     expect(lifeLine('短い。短い。')).toEqual({ lead: '短い。', rest: '短い。' });
     expect(lifeLine('一文だけ。')).toEqual({ lead: '一文だけ。', rest: '' });
+    expect(lifeLine(undefined)).toEqual({ lead: '', rest: '' });
     expect(lifeLine('')).toEqual({ lead: '', rest: '' });
   });
 
@@ -271,9 +272,9 @@ describe('表', () => {
   });
 
   it('横棒：金額が0や負なら長さ0。項目がなければ空', () => {
-    const m: FlowModel = { key: 'x', cols: [{ title: 'A', nodes: [{ id: 'a', name: 'a', v: 0, kind: 'use' }, { id: 'b', name: 'b', v: -1, kind: 'use' }] }], links: [] };
+    const m: FlowModel = { key: 'x', cols: [{ title: 'A', nodes: [{ id: 'a', name: 'a', v: 0, kind: 'use' }, { id: 'b', name: 'b', v: -1, kind: 'use' }] }] };
     expect(flowRows(budget, m).map(r => r.bar)).toEqual([0, 0]);
-    expect(flowRows(budget, { key: 'x', cols: [], links: [] })).toEqual([]);
+    expect(flowRows(budget, { key: 'x', cols: [] })).toEqual([]);
   });
 
   it('表の下の資料は、はじめに出てきた順に番号をふる（人口の資料などは、そのあとに足す）', () => {

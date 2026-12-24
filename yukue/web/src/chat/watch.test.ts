@@ -1606,7 +1606,7 @@ describe('AIに聞く：ウォッチの答えの中で、AIが書いた題・文
   });
 });
 
-describe('AIに聞く：起動のあとに届くファイル（ウォッチの案件・受付中の補助金）が、まだ届いていない・読めなかったとき', () => {
+describe('AIに聞く：起動のあとに届くファイル（法案と予算の案件・受付中の補助金）が、まだ届いていない・読めなかったとき', () => {
   /** ふつうに読めた画面でウォッチしてから、そのファイルがまだ届いていない（読めなかった）データに置きかえる（起動のあとと同じ形） */
   function lateSetup(late: 'waiting' | 'failed', keys: ('matters' | 'jgrants')[], watch = true) {
     const s = setup();
@@ -1632,14 +1632,14 @@ describe('AIに聞く：起動のあとに届くファイル（ウォッチの�
     const { ask } = lateSetup('waiting', ['matters']);
     for (const q of ['「令和8年度 第2次補正予算」は、その後どうなった？', '第2次補正予算は、その後どうなった？', 'その後どうなった？']) {
       const a = ask(q);
-      expect(a.text, q).toBe('「令和8年度 第2次補正予算」の中身（ウォッチの案件）を読み込んでいます…。読み込めたら、もう一度聞いてください。');
+      expect(a.text, q).toBe('「令和8年度 第2次補正予算」の中身（法案と予算の案件）を読み込んでいます…。読み込めたら、もう一度聞いてください。');
       expect(a.action?.run, q).toEqual({ kind: 'watch', id: 'm:hosei2' });
     }
     const f = lateSetup('failed', ['matters']).ask('第2次補正予算は、その後どうなった？');
-    expect(f.text).toBe('「令和8年度 第2次補正予算」の中身（ウォッチの案件）を読み込めませんでした。下のボタンで、もう一度読み込めます。');
+    expect(f.text).toBe('「令和8年度 第2次補正予算」の中身（法案と予算の案件）を読み込めませんでした。下のボタンで、もう一度読み込めます。');
     expect(f.action?.run).toEqual({ kind: 'watch', id: 'm:hosei2' });
     // 答えの下に、案件のファイルだけを読み直すボタン（届いたときに動くのは action だけ）
-    expect(f.actions).toEqual([{ label: 'ウォッチの案件をもう一度読み込む', run: { kind: 'retry', file: 'matters' } }]);
+    expect(f.actions).toEqual([{ label: '法案と予算の案件をもう一度読み込む', run: { kind: 'retry', file: 'matters' } }]);
   });
 
   it('答えの下の「もう一度読み込む」は、そのファイルだけを読み直す（store.retryFile）。待っているあいだは、ボタンを付けない', () => {
@@ -1653,7 +1653,7 @@ describe('AIに聞く：起動のあとに届くファイル（ウォッチの�
   it('「〜が決まったら教えて」：ウォッチしている案件は、動き1件だけの代わりとして足し直さず、中身を読み込んでいると言う', () => {
     const s = lateSetup('waiting', ['matters']);
     const a = s.ask('第2次補正予算が決まったら教えて');
-    expect(a.text).toBe('「令和8年度 第2次補正予算」の中身（ウォッチの案件）を読み込んでいます…。読み込めたら、もう一度聞いてください。');
+    expect(a.text).toBe('「令和8年度 第2次補正予算」の中身（法案と予算の案件）を読み込んでいます…。読み込めたら、もう一度聞いてください。');
     expect(a.effects).toBeUndefined();
     expect(s.store.getState().watch.matters.map(m => m.id)).toEqual(['m:hosei2']);
     const f = lateSetup('failed', ['matters']).ask('第2次補正予算をウォッチしたい');
@@ -1667,8 +1667,8 @@ describe('AIに聞く：起動のあとに届くファイル（ウォッチの�
       const a = lateSetup(late, ['matters']).ask('商法の改正案は、その後どうなった？');
       expect(a.text).toContain('「商法及び国際海上物品運送法の一部を改正する法律案」は、いま「参議院で審議中」の段階です。');
       expect(a.text).toContain('・11月16日（月） 参議院で審議中');
-      expect(a.text).toContain(late === 'waiting' ? 'ウォッチの案件を読み込んでから分かります（読み込んでいます…）' : 'ウォッチの案件を読み込めなかったので、この案件のほかの動き、まだ決まっていないこと、次の節目は分かりません。');
-      expect(a.actions, late).toEqual(late === 'failed' ? [{ label: 'ウォッチの案件をもう一度読み込む', run: { kind: 'retry', file: 'matters' } }] : undefined);
+      expect(a.text).toContain(late === 'waiting' ? '法案と予算の案件を読み込んでから分かります（読み込んでいます…）' : '法案と予算の案件を読み込めなかったので、この案件のほかの動き、まだ決まっていないこと、次の節目は分かりません。');
+      expect(a.actions, late).toEqual(late === 'failed' ? [{ label: '法案と予算の案件をもう一度読み込む', run: { kind: 'retry', file: 'matters' } }] : undefined);
       expect(a.text).not.toContain('まだ整理されていません');
       expect(a.text).not.toContain('次の段階');
       expect(a.text).not.toContain('まだウォッチしていません');
@@ -1679,17 +1679,17 @@ describe('AIに聞く：起動のあとに届くファイル（ウォッチの�
     const w = lateSetup('waiting', ['matters', 'jgrants']).ask('いま何をウォッチしている？');
     expect(w.text).toContain('いまウォッチしているのは、案件1件、待ち受け1件、締切1件です。');
     expect(w.text).toContain('・令和8年度 第2次補正予算（中身を読み込んでいます…）');
-    expect(w.text).toContain('ウォッチの案件・受付中の補助金を読み込んでいます…。');
+    expect(w.text).toContain('法案と予算の案件・受付中の補助金を読み込んでいます…。');
     expect(w.text).not.toContain('変化はありません');
     const f = lateSetup('failed', ['matters']).ask('いま何をウォッチしている？');
     expect(f.text).toContain('いまウォッチしているのは、案件1件、');
     expect(f.text).toContain('・令和8年度 第2次補正予算（中身を読み込めませんでした）');
-    expect(f.text).toContain('ウォッチの案件を読み込めなかったので、前回見たときからの変化を言い切れません。下のボタンで、もう一度読み込めます。');
+    expect(f.text).toContain('法案と予算の案件を読み込めなかったので、前回見たときからの変化を言い切れません。下のボタンで、もう一度読み込めます。');
     expect(f.text).not.toContain('変化はありません');
     expect(f.action?.run).toEqual({ kind: 'watch' });
-    expect(f.actions).toEqual([{ label: 'ウォッチの案件をもう一度読み込む', run: { kind: 'retry', file: 'matters' } }]);
+    expect(f.actions).toEqual([{ label: '法案と予算の案件をもう一度読み込む', run: { kind: 'retry', file: 'matters' } }]);
     // 2つとも読めなかったら、ファイルごとにボタン
-    expect(lateSetup('failed', ['matters', 'jgrants']).ask('いま何をウォッチしている？').actions?.map(a => a.label)).toEqual(['ウォッチの案件をもう一度読み込む', '受付中の補助金をもう一度読み込む']);
+    expect(lateSetup('failed', ['matters', 'jgrants']).ask('いま何をウォッチしている？').actions?.map(a => a.label)).toEqual(['法案と予算の案件をもう一度読み込む', '受付中の補助金をもう一度読み込む']);
     // 読めていれば、ふだんどおり（ボタンなし）
     expect(setup().ask('いま何をウォッチしている？').actions).toBeUndefined();
   });
@@ -1800,7 +1800,7 @@ describe('AIに聞く：AIが書いた題の案件を、題を引かずに聞く
       const list = s.ask('いま何をウォッチしている？').text;
       expect(list, kind).toContain(`追っている案件\n・［AI要約］${AI_T}（${state}）\n・令和8年度 第2次補正予算（${state}）`);
       const after = s.ask(`「${AI_T}」は、その後どうなった？`).text;
-      expect(after, kind).toMatch(new RegExp(`^［AI要約］「${AI_T}」の中身（ウォッチの案件）を読み込`));
+      expect(after, kind).toMatch(new RegExp(`^［AI要約］「${AI_T}」の中身（法案と予算の案件）を読み込`));
       // 人が書いた題には付けない
       expect(s.ask('第2次補正予算は、その後どうなった？').text, kind).toMatch(/^「令和8年度 第2次補正予算」の中身/);
     }

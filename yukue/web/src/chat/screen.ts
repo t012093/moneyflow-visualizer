@@ -13,10 +13,10 @@ import { ptName } from './watch.ts';
 export function screenLabel(model: Model, st: UiState): string {
   let t = VIEW_NAMES[st.view];
   if (st.view === 'flow') {
-    const open = st.path[0] ? model.useById.get(st.path[0]) : undefined;
-    if (open) t += ' › ' + open.name;
-    const name = currentFlow(model, st).node?.name;
-    if (name && (!open || name !== open.name)) t += ' › ' + name;
+    const page = currentFlow(model, st);
+    if (page.kind === 'use' || page.kind === 'item') t += ' › ' + page.use.name;
+    if (page.kind === 'item') t += ' › ' + page.item.name;
+    if (page.kind === 'src') t += ' › ' + page.source.name;
   }
   if (st.view === 'updates' && st.openUp) {
     const u = model.upById.get(st.openUp);
@@ -80,13 +80,12 @@ export const BRIEF_QUESTION = '最近の大きな動きをまとめて教えて'
 /** 入力欄の上に出す質問の例。today（日本時間）は、ウォッチの例を選ぶのに使う */
 export function suggestions(model: Model, st: UiState, today: string = todayJst()): string[] {
   if (st.view === 'flow') {
-    const nd = currentFlow(model, st).node;
-    // 分野をえらんでいるとき、または分野の内訳を開いているとき（内訳の項目をえらんでいても）は、その分野について聞く
-    const group = (nd ? model.useById.get(nd.id) : undefined) ?? (st.path[0] ? model.useById.get(st.path[0]) : undefined);
-    if (group) {
-      return [`${group.name}は何に使われているの？`, `${group.name}に関係する最近の動きは？`, 'いちばん大きい支出は？'];
+    const page = currentFlow(model, st);
+    // 使いみちと、その内訳のページでは、その使いみち（分野）について聞く
+    if (page.kind === 'use' || page.kind === 'item') {
+      return [`${page.use.name}は何に使われているの？`, `${page.use.name}に関係する最近の動きは？`, 'いちばん大きい支出は？'];
     }
-    if (nd && model.srcById.has(nd.id)) return [`${nd.name}は全体のどれくらい？`, '税収はどこから来ている？', 'いちばん大きい支出は？'];
+    if (page.kind === 'src') return [`${page.source.name}は全体のどれくらい？`, '税収はどこから来ている？', 'いちばん大きい支出は？'];
     return ['いちばん大きい支出は？', '国の借金の返済にいくら使っている？', '税収はどこから来ている？'];
   }
   if (st.view === 'updates') {
