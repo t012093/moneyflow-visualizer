@@ -1250,16 +1250,16 @@ describe('かんたん応答：制度の受付（「制度をさがす」と同�
     // ふだん外す発表（人事・入札など）だけに当たるものは数えない（さがすの画面も、はじめは出さない）
     for (const items of [[], [{ ...semi, noise: true }]]) {
       const a = ask(items, '半導体の補助金は？');
-      expect(a.text.startsWith('「半導体」のことは、このサイトのデータには見つかりませんでした。かわりに、制度の一覧から答えます。\n制度の一覧で、')).toBe(true);
+      expect(a.text.startsWith('「半導体」ということばは、このサイトのデータには見つかりませんでした。かわりに、制度の一覧から答えます。\n制度の一覧で、')).toBe(true);
       expect(a.action).toBeUndefined();
       expect(a.actions?.map(x => x.run)).toEqual([{ kind: 'programs', aud: 'all' }]);
     }
     // 動きの一覧は、見出しの行を重ねない。2つの話題は、両方に当てはまるものが無いと言う
     const other = update({ id: 'o', date: '2026-11-22', title: '検討会を開催' });
-    expect(ask([other], '半導体の動きは？').text).toMatch(/^「半導体」のことは、このサイトのデータには見つかりませんでした。かわりに、最近の動きを並べます。\n・11月22日（日） 検討会を開催（/);
-    expect(ask([other], '酪農の後継者の動きは？').text).toMatch(/^「酪農」「後継者」の両方に当てはまるものは、このサイトのデータには見つかりませんでした。かわりに、/);
+    expect(ask([other], '半導体の動きは？').text).toMatch(/^「半導体」ということばは、このサイトのデータには見つかりませんでした。かわりに、最近の動きを並べます。\n・11月22日（日） 検討会を開催（/);
+    expect(ask([other], '酪農の後継者の動きは？').text).toMatch(/^「酪農」「後継者」の両方が入ったものは、このサイトのデータには見つかりませんでした。かわりに、/);
     // 並べる動きも無ければ、見つからなかったことだけ
-    expect(ask([other], '半導体の法律は？')).toEqual({ text: '「半導体」のことは、このサイトのデータには見つかりませんでした。' });
+    expect(ask([other], '半導体の法律は？')).toEqual({ text: '「半導体」ということばは、このサイトのデータには見つかりませんでした。' });
   });
 
   it('「税に関係する動きは？」は、種類が「税」の動き。「私立」「私学」の「私」は、自分のことではない。「年金はいくらもらえる？」に、分野に関係のない一覧を答えない', () => {
@@ -1291,7 +1291,7 @@ describe('かんたん応答：制度の受付（「制度をさがす」と同�
     expect((await ask([semi], '半導体の補助金は？')).actions?.map(x => x.run.kind)).toEqual(['search', 'programs']);
     // このテストでは、事業・支出先・国のデータの目録のファイルは読めない：「見つかりませんでした」とは言わない
     const none = await ask([], '半導体の補助金は？');
-    expect(none.text.startsWith('「半導体」のことは、いま調べきれませんでした。かわりに、制度の一覧から答えます。\n')).toBe(true);
+    expect(none.text.startsWith('「半導体」ということばは、いま調べきれませんでした。かわりに、制度の一覧から答えます。\n')).toBe(true);
     expect(none.action).toBeUndefined();
     expect(none.actions?.map(x => x.run)).toEqual([{ kind: 'search', query: '半導体' }, { kind: 'programs', aud: 'all' }]);
     // どれも読めて、当たらなければ、見つからなかったと言う
@@ -1299,7 +1299,7 @@ describe('かんたん応答：制度の受付（「制度をさがす」と同�
     const st = new AppStore(model, env).getState();
     const ctx = { model, state: st, screen: screenLabel(model, st), today: '2026-11-24' };
     const read = createLocalProvider([async () => modelCorpora(model, '2026-11-24').updates!]);
-    expect((await read.ask('半導体の補助金は？', ctx)).text.startsWith('「半導体」のことは、このサイトのデータには見つかりませんでした。かわりに、制度の一覧から答えます。\n')).toBe(true);
+    expect((await read.ask('半導体の補助金は？', ctx)).text.startsWith('「半導体」ということばは、このサイトのデータには見つかりませんでした。かわりに、制度の一覧から答えます。\n')).toBe(true);
   });
 
   describe('かんたん応答（provider）：大きなデータ（事業・支出先・国のデータの目録）の読み込みを待つとき', () => {
@@ -1347,7 +1347,7 @@ describe('かんたん応答：制度の受付（「制度をさがす」と同�
         await p;
         // おくれて届いた答えが、ひとりでに画面を動かさないように：操作は、押したときだけ動くボタン（actions）に
         expect(got).toEqual(localAnswer(Q, ctx, () => null));
-        expect(got?.text.startsWith('「半導体」のことは、いま調べきれませんでした。かわりに、制度の一覧から答えます。\n')).toBe(true);
+        expect(got?.text.startsWith('「半導体」ということばは、いま調べきれませんでした。かわりに、制度の一覧から答えます。\n')).toBe(true);
         expect(got?.actions?.map(x => x.run)).toEqual([{ kind: 'search', query: '半導体' }, { kind: 'programs', aud: 'all' }]);
         expect(got?.action).toBeUndefined();
       } finally {
