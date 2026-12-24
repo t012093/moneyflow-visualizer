@@ -35,7 +35,7 @@ function ChangeRow({ c, rest }: { c: WatchChange; rest: boolean }) {
       name={
         <button className="k-go" type="button" onClick={() => store.showWatch(c.target)}>
           <span className="sr">{`${CHANGE_LABEL[c.kind]}：`}</span>
-          <AiAfter text={c.text} ai={c.ai?.first} />
+          {c.ai?.first ? <AiAfter text={c.text} ai={c.ai.first} /> : <Ja text={c.text} title />}
           <Ic name="chev" />
         </button>
       }

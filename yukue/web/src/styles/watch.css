@@ -19,6 +19,7 @@
 .w-mv .k-date,.w-cand .k-date{margin-top:3px}
 .w-mv h3,.w-cand h3{font-size:19px;line-height:1.6}
 .w-mv .k-name{padding-right:40px}
+.k-row.w-mv .k-name{grid-column:var(--nc)/-1}
 .w-mv .k-sub,.w-cand .k-sub{margin-top:0;font-size:16px}
 .w-mv .k-go>.ic{position:absolute;right:6px;top:50%;width:16px;height:16px;margin-top:-8px;stroke-width:2.4}
 .w-cand .tog{padding-top:4px}
@@ -98,6 +99,11 @@ button.qchip:hover{text-decoration-thickness:3px}
 .w-notify{margin-top:18px}
 
 /* ==================== 幅で変わる形 ==================== */
+/* 金額を名前の下へ置く幅（kit.css）：手順・公式のページは、だれのためかのあとに。「出ていません」は、せまい列でも1行に */
+@container main (min-width:719.99px) and (max-width:1240px){
+  .k-row .w-mid{order:3;grid-column:var(--nc)}
+  .ws .k-days.is-word{font-size:25px}
+}
 @container main (max-width:719.98px){
   .k-row.w-mv,.k-row.w-cand{padding:14px 0 15px}
   .k-row.w-mv h3,.k-row.w-cand h3{margin-top:2px;font-size:18px}
@@ -115,13 +121,15 @@ button.qchip:hover{text-decoration-thickness:3px}
   /* 縦にならべた段階の線：名前のとなりに日付、その下に、いまのことば・時期・決まっていないこと */
   .life.is-many .tk-w{display:inline-block;margin:0 0 0 12px;padding:0;border:0}
   .life.is-many .tk-x{display:inline;margin-left:12px}
-  .life button{min-height:32px}
+  .tk-b{font-size:16px}
+  /* 押せる高さは 44px のまま、行の高さは広げない（点と名前の高さをそろえる） */
+  .life.is-many .tk-b{margin-block:-10px}
   .w-others>.btn{width:100%}
 }
 
 /* 指で押すもの：せまい画面と、指で操作する端末では、44px の高さに */
-@media (max-width:1023.98px),(pointer:coarse){
-  .tk-b,.tk-q .qchip{display:inline-flex;column-gap:.3em;align-items:center;min-height:44px}
+@media (max-width:719.98px),(pointer:coarse){
+  .tk-b,.tk-q .qchip{display:inline-flex;flex-wrap:wrap;column-gap:.3em;white-space:nowrap;align-items:center;min-height:44px}
 }
 
 @media (forced-colors:active){
@@ -130,5 +138,5 @@ button.qchip:hover{text-decoration-thickness:3px}
 
 /* 印刷：足すためのもの（欄・候補・例）と、行のボタンは刷らない */
 @media print{
-  .w-screen,.w-form,.w-draft,.w-ex,.w-start,.k-act,.w-ways,.w-miss .lnk,.k-undo .lnk{display:none!important}
+  .w-mv .k-go>.ic,#w-moved .k-note,.w-screen,.w-form,.w-draft,.w-ex,.w-start,.k-act,.w-ways,.w-miss .lnk,.k-undo .lnk{display:none!important}
 }
