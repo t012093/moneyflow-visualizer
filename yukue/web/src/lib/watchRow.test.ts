@@ -2,10 +2,14 @@ import { describe, expect, it } from 'vitest';
 import { program } from '../test/fixtures.ts';
 import type { Program } from '../types.ts';
 import type { Candidate, ChangeKind, DeadlineTile, WatchSummary } from './watch.ts';
-import { BAND_ANSWER, bandState, changesByKind, firstPart, orderTiles, tileDue, tileText } from './watchRow.ts';
+import { BAND_ANSWER, bandState as stateOf, changesByKind, firstPart, orderTiles, tileDue, tileText, unreadText } from './watchRow.ts';
 
 const TODAY = '2026-12-24';
 const none = { waiting: 0, failed: 0 };
+const AT = '2026-12-16T19:30:13.035Z';
+/** 前回よりあとに集めた情報があるとき（下の「新しい情報が無いとき」のほかは、どれもこれ） */
+const NEWER = { seen: '2026-12-10T03:00:00.000Z', checkedAt: AT };
+const bandState = (n: number, watching: boolean, unsure: typeof none, from = NEWER) => stateOf(n, watching, unsure, from);
 
 describe('帯の答え', () => {
   it('動きがあれば、ファイルが届いていなくても数を言う', () => {
@@ -16,6 +20,27 @@ describe('帯の答え', () => {
     expect(bandState(0, true, none)).toBe('calm');
     expect(bandState(0, true, { waiting: 1, failed: 0 })).toBe('waiting');
     expect(bandState(0, true, { waiting: 1, failed: 1 })).toBe('failed');
+  });
+  it('前回よりあとに集めた情報が無いとき（前・同じ時刻・分からない）は、「動きはありません」と言わない', () => {
+    const on = (seen: string, checkedAt: string) => bandState(0, true, none, { seen, checkedAt });
+    expect(on('2026-12-10T03:00:00.000Z', AT)).toBe('calm');
+    expect(on('2026-12-18T01:00:00.000Z', AT)).toBe('unread');
+    expect(on(AT, AT)).toBe('unread');
+    expect(on('2026-12-10T03:00:00.000Z', '')).toBe('unread');
+    // 時刻の書き方がちがっても、時刻でくらべる（日本時間の 12月17日 4:00 は、4:30 より前）
+    expect(on('2026-12-17T04:00:00+09:00', AT)).toBe('calm');
+    // 変わったと分かっているもの（締切が近づいた、など）と、ファイルを待っている・読めなかったことは、先に言う
+    const old = { seen: '2026-12-18T01:00:00.000Z', checkedAt: AT };
+    expect(bandState(2, true, none, old)).toBe('moved');
+    expect(bandState(0, true, { waiting: 1, failed: 0 }, old)).toBe('waiting');
+    expect(bandState(0, true, { waiting: 0, failed: 1 }, old)).toBe('failed');
+    expect(bandState(0, false, none, old)).toBe('empty');
+  });
+  it('「新しい情報は、まだありません。」のつづき：いつ集めた情報までかと、このあと。日時が分からなければ、このあとのことだけ', () => {
+    expect(BAND_ANSWER.unread).toBe('新しい情報は、まだありません。');
+    expect(unreadText(AT, TODAY)).toBe('いちばん新しい情報は、12月17日（木）4:30に集めたものです。このあとに集めた情報に動きがあれば、ここに出します。');
+    expect(unreadText('', TODAY)).toBe('このあとに集めた情報に動きがあれば、ここに出します。');
+    expect(unreadText('', TODAY, 'ウォッチとホーム')).toBe('このあとに集めた情報に動きがあれば、ウォッチとホームに出します。');
   });
   it('何も置いていなければ、ファイルのことは言わない', () => {
     expect(bandState(0, false, { waiting: 1, failed: 0 })).toBe('empty');

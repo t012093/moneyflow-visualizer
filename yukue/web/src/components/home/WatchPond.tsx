@@ -9,6 +9,7 @@ import { homeWatch, pondDeadlines } from '../../lib/homeWatch.ts';
 import { removedKey, watchWith } from '../../lib/removed.ts';
 import { grantMeta } from '../../lib/homeGrants.ts';
 import { changeMeta, hasWatches, summarizeWatch, type DeadlineTile } from '../../lib/watch.ts';
+import { BAND_ANSWER, bandState, unreadText, type BandState } from '../../lib/watchRow.ts';
 import { useApp, useUi } from '../../state/context.ts';
 import { routeHref, textArg } from '../../state/route.ts';
 import { FileNote, fileWaits, watchNeeds } from '../FileNote.tsx';
@@ -30,10 +31,13 @@ export function WatchPond() {
   const { store, model } = useApp();
   const { watch, today } = useUi();
   const undo = useUndo();
-  const w = homeWatch(store.watchSummary());
+  const sum = store.watchSummary();
+  const w = homeWatch(sum);
   const needs = watchNeeds(watch);
   const waits = fileWaits(model.data, needs);
   const unsure = waits.waiting.length > 0 || waits.failed.length > 0;
+  // ウォッチの帯と同じ決め方（lib/watchRow.ts）
+  const state = bandState(sum.changes.length, hasWatches(watch), { waiting: waits.waiting.length, failed: waits.failed.length }, { seen: watch.seen, checkedAt: model.watchIndex.checkedAt });
   const stale = useStale();
   const drop = (d: DeadlineTile): void => stale.act(() => undo.take('deadline', d.key));
   // 外した行は、もとあった所に、もどすための1行として残す
@@ -87,7 +91,11 @@ export function WatchPond() {
                 'ウォッチ中の動き'
               )}
             </h2>
-            {!unsure && <HomeText>{lead(hasWatches(watch), w.count?.kind ?? null, lines.length, w.deadlines.length > 0)}</HomeText>}
+            {!unsure && (
+              <HomeText>
+                <KeepDates text={lead(state, w.count?.kind ?? null, lines.length, w.deadlines.length > 0, unreadText(model.watchIndex.checkedAt, today))} />
+              </HomeText>
+            )}
             <FileNote keys={needs} />
             <StaleLine on={stale.line} n={stale.n} />
             <p className="hm-links">
@@ -112,11 +120,12 @@ export function WatchPond() {
   );
 }
 
-/** due は、下に締切の行が並ぶか（無ければ、締切のことは言わない） */
-function lead(any: boolean, kind: 'changes' | 'deadlines' | null, rows: number, due: boolean): string {
-  if (!any) return '気になる法案や補助金をウォッチに入れておくと、動きがあったときと、締切が近づいたときに、ここに出ます。';
+/** due は、下に締切の行が並ぶか（無ければ、締切のことは言わない）。unread は、前回よりあとに集めた情報が無いときの、つづきの文 */
+function lead(state: BandState, kind: 'changes' | 'deadlines' | null, rows: number, due: boolean, unread: string): string {
+  if (state === 'empty') return '気になる法案や補助金をウォッチに入れておくと、動きがあったときと、締切が近づいたときに、ここに出ます。';
   if (kind === 'changes') return due ? '前回から変わったことと、近い締切です。' : '前回から変わったことです。';
   if (kind === 'deadlines') return 'えらんだ締切が、近い順に並びます。';
+  if (state === 'unread') return `${rows ? '次の節目です。' : ''}${BAND_ANSWER.unread}${unread}${rows ? '' : 'これからの締切や節目は、いまはありません。'}`;
   return rows ? '次の節目です。前回から、変化はありません。' : '前回から、変化はありません。これからの締切や節目も、いまはありません。';
 }
 

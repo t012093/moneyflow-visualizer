@@ -124,6 +124,8 @@
 .is-go .k-go:focus-visible{outline:0}
 .is-go .k-go:focus-visible::after{outline:3px solid var(--ink);outline-offset:-3px}
 .is-go .k-act>*,.is-go .k-more,.is-go .lnk,.is-go .tog,.is-go .srcl,.is-go .up-ai-l{position:relative;z-index:2}
+/* 押せる形に見せるだけのことば（aria-hidden。「ウォッチする」など）は、重ねない：押したら、下の名前のボタンが受ける */
+.is-go :is(.k-act>*,.lnk,.tog,.srcl)[aria-hidden=true]{z-index:auto;pointer-events:none}
 /* 外したあとの、もとにもどす1行 */
 .k-undo{grid-column:1/-1;color:var(--quiet);font-size:17px}
 .k-undo b{font-weight:500}

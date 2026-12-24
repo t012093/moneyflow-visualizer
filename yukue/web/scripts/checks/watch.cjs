@@ -63,7 +63,7 @@ const bigLeft = (today, date) => {
 };
 
 /**
- * 「前回からの動き」の数が、出ているところのどれでも同じか：上のメニューの数、帯の1文の数（動きが無いときは「動きはありません」で、数を書かない）、
+ * 「前回からの動き」の数が、出ているところのどれでも同じか：上のメニューの数、帯の1文の数（動きが無いとき・新しい情報がまだ無いときは、数を書かない）、
  * 読み上げの文、行の数（はじめは3件まで見せて、残りは「ほかのN件も見る」）。帯のメニューの数（締切・案件・待ち受け・分野）も、
  * 節の数と、外した行を除いた行の数と同じ。返すのは、読んだもの全部（ok のほかは、失敗したときに見る）
  */
@@ -425,13 +425,15 @@ async function walk(v) {
   // 7. 「確認ずみにする」で0件に。読み込み直しても残る
   await go('watch');
   await page.click('#v-watch .k-band-b button:has-text("確認ずみにする")');
+  // 画面の時計は、データを集めたあと。確認ずみにした時よりあとの情報はまだ無いので、「動きはありません」とは言い切らない
+  const unread = forms.unread(data.updates.generatedAt, today);
   check(
     where,
-    'ウォッチ：「確認ずみにする」で、動きはありませんと言い、数を消す（大きな0は出さない）',
-    (await text('#w-digest .k-ans')) === '前回から、動きはありません。' && (await count('#w-digest .n, #w-moved')) === 0 && (await sameCount(page)).ok && (await headerCount()) === 0 && (await page.evaluate(() => document.activeElement && document.activeElement.id)) === 'w-digest',
+    'ウォッチ：「確認ずみにする」で、新しい情報はまだ無いと言い、数を消す（大きな0は出さない）',
+    (await text('#w-digest .k-ans')) === unread.answer && (await count('#w-digest .n, #w-moved')) === 0 && (await sameCount(page)).ok && (await headerCount()) === 0 && (await page.evaluate(() => document.activeElement && document.activeElement.id)) === 'w-digest',
     await text('#w-digest')
   );
-  check(where, 'ウォッチ：確認ずみにした日は「きょうから」と言う', (await text('#w-digest')).includes('きょうからあとの動きを、数えています。'), await text('#w-digest'));
+  check(where, 'ウォッチ：いつ集めた情報までかと、このあとどうなるかを言う', (await text('#w-digest .k-sup')) === unread.body, await text('#w-digest'));
   const seenNow = await page.evaluate(() => JSON.parse(localStorage.getItem('yukue.watch')).seen);
   check(where, 'ウォッチ：見た時刻を保存する', seenNow > back, seenNow);
   await page.reload();
@@ -440,7 +442,7 @@ async function walk(v) {
   check(
     where,
     'ウォッチ：読み込み直しても残る（案件・待ち受け・締切・0件）',
-    (await count(card)) === 1 && (await count(`[id="${ws.id}"]`)) === 1 && (await count('#v-watch .wd')) === (jg ? 1 : 0) && (await text('#w-digest .k-ans')) === '前回から、動きはありません。' && (await headerCount()) === 0,
+    (await count(card)) === 1 && (await count(`[id="${ws.id}"]`)) === 1 && (await count('#v-watch .wd')) === (jg ? 1 : 0) && (await text('#w-digest .k-ans')) === unread.answer && (await headerCount()) === 0,
     undefined
   );
   // 政策の動きにも「ウォッチ中」の印
@@ -3412,7 +3414,7 @@ async function moved(R) {
     await page.locator('#v-watch .k-band button', { hasText: '確認ずみにする' }).click();
     await page.waitForFunction(() => !document.querySelector('#w-moved'));
     await agree('確認ずみにしたあと', 0);
-    check(where, '確認ずみにしたら、帯は「前回から、動きはありません。」', (await page.locator('#w-digest .k-ans').innerText()).replace(/\s+/g, '') === '前回から、動きはありません。', undefined);
+    check(where, '確認ずみにしたら、帯は「新しい情報は、まだありません。」', (await page.locator('#w-digest .k-ans').innerText()).replace(/\s+/g, '') === forms.unread(data.updates.generatedAt, today).answer, undefined);
     await page.locator('[data-drop="deadline:up:yk-off1"]').click();
     await page.waitForSelector('#v-watch li.w-gone');
     await agree('確認ずみのあと、外したあと', 0);
@@ -3592,6 +3594,95 @@ async function matches(R) {
     const wrong = allIds.filter(t => closed.includes(t) && !openNow.has(t));
     check(where, `全部開いた数は、「いま合うもの」の数と同じで、その中に、受付の終わったものは無い`, allIds.length === first.n && wrong.length === 0, { n: first.n, opened: allIds.length, wrong });
     await fits('合うものを全部開いたとき');
+    await done();
+  }
+}
+
+/**
+ * 「前回から、動きはありません。」と言うのは、前回よりあとに集めた情報を見たときだけ。前回が、いちばん新しい情報を集めた時よりあとなら、
+ * 「新しい情報は、まだありません。」と、いつ集めた情報までか。ウォッチの帯・ホームの池・「AIに聞く」の答えが、同じことを言う
+ */
+async function unread(R) {
+  const { data, today } = R;
+  const at = [data.updates.generatedAt, data.jgrants && data.jgrants.generatedAt].filter(Boolean).sort().pop();
+  const said = forms.unread(at, today);
+  const m = data.matters && data.matters.items.find(x => isMovingMatter(x) && !x.top && x.updatedAt < addDays(today, -3));
+  if (!m) return skip('ウォッチの約束：新しい情報が無いとき', '帯の文', '3日より前から動きの無い案件が無い');
+  // ひとつも変わらない人：いまの段階のまま、出来事は、足したときにどれも見せた（控え）
+  const watch = ms => ({ matters: [{ id: m.id, cur: m.cur, title: m.title }], seen: new Date(ms).toISOString() });
+  const HOUR = 3600000;
+  for (const [name, ms, calm] of [
+    ['集めた時より前から数えている', Date.parse(at) - 12 * HOUR, true],
+    ['集めた時よりあとから数えている', Date.parse(at) + 60000, false],
+    ['集めた時と同じ時', Date.parse(at), false]
+  ]) {
+    for (const frame of PROMISE_FRAMES) {
+      const { where, page, fits, done } = await openPromise(R, `新しい情報が無いとき／${name}`, frame, watch(ms));
+      const flat = async sel => (await page.locator(sel).first().innerText()).replace(/\s+/g, '');
+      await page.waitForFunction(() => !document.querySelector('#v-watch .file-note[data-state="waiting"]'));
+      const band = [await flat('#w-digest .k-ans'), await flat('#w-digest .k-sup')];
+      check(where, 'ウォッチの帯', calm ? band[0] === '前回から、動きはありません。' && band[1].endsWith('からあとの動きを、数えています。') : band[0] === said.answer && band[1] === said.body, band);
+      await fits('帯');
+      await page.evaluate(() => (location.hash = '#home'));
+      await page.waitForSelector('.hm-pond .hm-p');
+      const lead = await flat('.hm-pond .hm-p');
+      check(where, 'ホームの池も、同じことを言う', calm ? lead === '次の節目です。前回から、変化はありません。' : lead === `次の節目です。${said.answer}${said.body}`, lead);
+      await page.click(frame.width < STEP.words ? '.tabbar button' : '.hdr .btn-ai');
+      await page.waitForSelector('#shell.dock-open');
+      await page.fill('#q', 'いま何をウォッチしている？');
+      await page.keyboard.press('Enter');
+      // 文は少しずつ出る。下のボタンが出たら、終わり
+      await page.waitForSelector('.dock .msg.ai:last-of-type .act');
+      const talk = await flat('.dock .msg.ai:last-of-type');
+      check(where, '「AIに聞く」の答えも、同じことを言う', calm ? talk.includes('前回から、動きはありません。') && !talk.includes(said.answer) : talk.includes(`${said.answer}${said.body.replace('ここに出します', 'ウォッチとホームに出します')}`) && !talk.includes('動きはありません'), talk.slice(-220));
+      await done();
+    }
+  }
+}
+
+/**
+ * 足せる案件の行は、見えている「ウォッチする」のことばの真ん中を、ほんとうの座標で押しても足せる（1440 はマウス、390 は指）：
+ * はじめにの6行と、ほかに動いている案件のはじめの8行の、どれも。押すと、保存され、「追っている案件」に並ぶ
+ */
+async function pressWords(R) {
+  for (const frame of PROMISE_FRAMES) {
+    const { where, page, done } = await openPromise(R, 'ウォッチするのことば', frame, { seen: new Date(R.NOW_MS).toISOString() });
+    const saved = () => page.evaluate(() => JSON.parse(localStorage.getItem('yukue.watch')).matters.map(m => m.id));
+    const add = async (list, id) => {
+      const tog = page.locator(`${list} li:has(button[id="wa-${id}"]) .k-act .tog`);
+      const word = (await tog.innerText()).trim();
+      await tog.scrollIntoViewIfNeeded();
+      // 下のメニューや上の帯の下にならない高さで
+      await tog.evaluate(el => el.scrollIntoView({ block: 'center', behavior: 'instant' }));
+      const b = await tog.boundingBox();
+      const at = [b.x + b.width / 2, b.y + b.height / 2];
+      await (frame.hasTouch ? page.touchscreen.tap(...at) : page.mouse.click(...at));
+      await page.waitForSelector(`#w-m li[id="wm-${id}"]`, { timeout: 3000 }).catch(() => undefined);
+      return { id, word, saved: (await saved()).includes(id), row: await page.locator(`#w-m li[id="wm-${id}"]`).count() };
+    };
+    const good = x => /ウォッチする$/.test(x.word) && x.saved && x.row === 1;
+    const idsOf = list => page.locator(`${list} button[id^="wa-"]`).evaluateAll(bs => bs.map(b => b.id.slice(3)));
+    const first = await idsOf('#w-start');
+    const got = [];
+    for (const id of first) {
+      got.push(await add('#w-start', id));
+      // 次の行を、また何も置いていないところから
+      await page.evaluate(() => localStorage.setItem('yukue.watch', JSON.stringify({ matters: [], conds: [], deadlines: [], follow: [], seen: new Date().toISOString() })));
+      // 離れたときの位置へ戻さずに、上から（戻る途中で押さないように）
+      await page.evaluate(() => scrollTo({ top: 0, behavior: 'instant' }));
+      await page.waitForTimeout(400);
+      await page.reload();
+      await page.waitForSelector('#w-start .w-cand');
+      await page.waitForLoadState('networkidle');
+    }
+    check(where, 'はじめに：どの行も、「ウォッチする」のことばを押すと足せる', got.length > 0 && got.every(good), got.filter(x => !good(x)));
+    // 足すと「はじめに」が無くなり、「ほかに動いている案件」が出る
+    await add('#w-start', first[0]);
+    await page.locator('.w-others > .btn').click();
+    await page.waitForSelector('#w-others .w-cand');
+    const more = [];
+    for (const id of (await idsOf('#w-others')).slice(0, 8)) more.push(await add('#w-others', id));
+    check(where, 'ほかに動いている案件：どの行も、「ウォッチする」のことばを押すと足せる', more.length > 0 && more.every(good), more.filter(x => !good(x)));
     await done();
   }
 }
@@ -3853,4 +3944,4 @@ async function wait(R) {
   }
 }
 
-module.exports = { walk, sizes, track, draft, cutoffDays, calls, cutoffs, cutoffChips, midnight, noFile, notHere, stages, stopped, late, lateStand, hold, reveal, moved, undo, matches, others, news, wait };
+module.exports = { walk, sizes, track, draft, cutoffDays, calls, cutoffs, cutoffChips, midnight, noFile, notHere, stages, stopped, late, lateStand, hold, reveal, moved, undo, matches, unread, pressWords, others, news, wait };

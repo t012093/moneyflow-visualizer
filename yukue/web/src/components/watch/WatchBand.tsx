@@ -6,9 +6,10 @@ import { fileNames } from '../../data/fileState.ts';
 import type { OptionalKey } from '../../data/load.ts';
 import { dayText } from '../../lib/dates.ts';
 import type { WatchSummary } from '../../lib/watch.ts';
-import { BAND_ANSWER, changesByKind, firstPart, PARTS, type BandState } from '../../lib/watchRow.ts';
+import { BAND_ANSWER, changesByKind, firstPart, hasNewer, PARTS, unreadText, type BandState } from '../../lib/watchRow.ts';
 import { useApp, useUi } from '../../state/context.ts';
 import { FileNote, fileWaits } from '../FileNote.tsx';
+import { KeepDates } from '../KeepDates.tsx';
 import { Band, jumpTo, Local, Num, P } from '../Kit.tsx';
 
 interface Props {
@@ -44,16 +45,24 @@ function Why({ notes, saidBelow }: { notes: OptionalKey[]; saidBelow: OptionalKe
 }
 
 function Support({ sum, state, unsure, notes, saidBelow }: Pick<Props, 'sum' | 'state' | 'unsure' | 'notes' | 'saidBelow'>) {
-  const { today } = useUi();
+  const { model } = useApp();
+  const { today, watch } = useUi();
   // 数えはじめる日。最後にこの画面を見た日ではない（見ただけでは動かず、「確認ずみにする」を押すと動く）
   const from = sum.seenDay === today ? 'きょう' : dayText(sum.seenDay, today);
   if (state === 'empty')
     return <P className="k-sup">追いかけたい案件、待っている補助金や制度、申し込みの締切をウォッチに入れておくと、次に開いたとき、動いたことをここにまとめて出します。</P>;
-  const seen = (
-    <P className="k-sup is-s">
-      <span className="nb">{from}</span>からあとの動きを、数えています。
-    </P>
-  );
+  const { checkedAt } = model.watchIndex;
+  // 前回よりあとに集めた情報が無ければ、いつの情報までを見たか（日付だけで決まる、締切が近づいたことがあるときも）。あれば、数えはじめた日
+  const seen =
+    !unsure && !hasNewer(checkedAt, watch.seen) ? (
+      <P className="k-sup is-s">
+        <KeepDates text={unreadText(checkedAt, today)} />
+      </P>
+    ) : (
+      <P className="k-sup is-s">
+        <span className="nb">{from}</span>からあとの動きを、数えています。
+      </P>
+    );
   return (
     <>
       {state === 'moved' && <p className="sr">{`${from}からあとに、${sum.changes.length}件の変化があります`}</p>}

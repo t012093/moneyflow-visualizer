@@ -174,7 +174,7 @@ const REST = [
   'home.midnight', 'updates.midnight', 'watch.midnight', 'watch.noFile', 'about.noFile',
   'updates.notHere', 'find.notHere', 'watch.notHere', 'flow.notHere', 'states.notHere', 'apply.notHere',
   'across.grantCounts', 'home.grantsSoon', 'watch.sizes', 'watch.track',
-  'watch.stages', 'search.stages', 'updates.stages', 'watch.stopped', 'watch.moved', 'watch.undo', 'watch.matches', 'watch.others', 'watch.news', 'watch.wait', 'home.stopped', 'updates.stopped',
+  'watch.stages', 'search.stages', 'updates.stages', 'watch.stopped', 'watch.moved', 'watch.undo', 'watch.matches', 'watch.pressWords', 'watch.unread', 'watch.others', 'watch.news', 'watch.wait', 'home.stopped', 'updates.stopped',
   'watch.draft', 'header.sizes', 'header.room', 'home.figures', 'home.askBrief', 'home.manyBills',
   'states.crash', 'keep.saving', 'keep.again', 'keep.tabs', 'keep.typing', 'keep.farDates', 'states.shell', 'search.back', 'header.focusTop', 'header.hitAreas', 'header.focusTabs', 'watch.cutoffDays',
   'fonts.fallback', 'fonts.afterData', 'fonts.weights', 'fonts.firstVisit', 'states.boot', 'states.failed', 'states.everyMain', 'find.failed', 'about.failed', 'states.silent',

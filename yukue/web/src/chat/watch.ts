@@ -54,7 +54,7 @@ import {
   wordLines
 } from '../lib/watch.ts';
 import { wordMissDropAllName, wordMissDropName } from '../lib/standText.ts';
-import { BAND_ANSWER } from '../lib/watchRow.ts';
+import { BAND_ANSWER, bandState, unreadText } from '../lib/watchRow.ts';
 import type { Matter, OpenPoint, Program, SourceLink } from '../types.ts';
 // AIが整理した点に添える「（AIが整理）」（画面の札・段階の線の札と同じ定数から作ったもの）
 import { AI_ARRANGED_TEXT, AI_MARK_TEXT } from '../lib/aiMark.ts';
@@ -1217,8 +1217,11 @@ export function watchAnswer(typed: string, ctx: ChatContext): ChatReply | null {
         action: { label: 'ウォッチを開く', run: { kind: 'watch' } }
       };
     }
+    // 帯の答えと同じ決め方（lib/watchRow.ts の bandState）：前回よりあとに集めた情報が無ければ、動いていないとは言わない
+    const { checkedAt } = model.watchIndex;
+    const band = bandState(n, true, { waiting: unsure.waiting.length, failed: unsure.failed.length }, { seen: state.watch.seen, checkedAt });
     const changes = [
-      ...(n ? [`前回から、${n}件の動きがあります。`] : unsure.waiting.length || unsure.failed.length ? [] : [BAND_ANSWER.calm]),
+      ...(band === 'moved' ? [`前回から、${n}件の動きがあります。`] : band === 'calm' ? [BAND_ANSWER.calm] : band === 'unread' ? [`${BAND_ANSWER.unread}${unreadText(checkedAt, today, 'ウォッチとホーム')}`] : []),
       ...(unsure.waiting.length ? [`${fileNames(unsure.waiting)}を読み込んでいます…。${n ? '読み込めたら、ほかにも動きがあるかもしれません。' : '前回からの動きは、読み込めてから分かります。'}`] : []),
       ...(unsure.failed.length ? [`${fileNames(unsure.failed)}を読み込めなかったので、前回からの動きを言い切れません。${RETRY_LINE}`] : [])
     ];
