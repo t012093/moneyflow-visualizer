@@ -327,7 +327,7 @@ function ansSite(q: string): ChatReply | null {
     return { text: `${name}を開きます。`, action: { label: `${name}を開く`, run: { kind: 'view', view: page } } };
   }
   const me: ReplyAction = { label: 'マイページを開く', run: { kind: 'view', view: 'me' } };
-  if (/(?:設定|記録|履歴|データ|入れた(?:もの|情報)|個人情報|やりとり|全部|ぜんぶ|すべて).{0,6}(?:消し|消す|消せ|けし|削除)/.test(q)) {
+  if (/(?:設定|記録|履歴|データ|入れた(?:もの|情報)|個人情報|やりとり|全部|ぜんぶ|すべて).{0,6}(?:消し|消す|消せ|けし|削除)/.test(q) && !/法律|法案|動き|ニュース|制度|補助金|予算/.test(q)) {
     return { text: 'マイページの「すべて消す」で、設定・ウォッチ・申請の準備の記録と、「AIに聞く」のやりとりを、まとめて消せます。', actions: [me] };
   }
   if (/(?:ここ|このサイト)(?:から|で|に)?(?:は|も)?(?:そのまま)?申請|申請(?:は|って|も)?(?:ここ|このサイト)|申請の準備(?:って|とは|は何|の使い方)/.test(q)) {
@@ -341,7 +341,7 @@ function ansSite(q: string): ChatReply | null {
 
 function answerOf(q: string, ctx: ChatContext, hits: SiteHits): ChatReply {
   const { model, state } = ctx;
-  const w = watchAnswer(q, ctx) ?? ansHere(q, ctx, hits) ?? ansSite(q);
+  const w = watchAnswer(q, ctx);
   if (w) return w;
   const quoted = quotedTitle(q);
   if (quoted) {
@@ -350,6 +350,8 @@ function answerOf(q: string, ctx: ChatContext, hits: SiteHits): ChatReply {
     const p = model.programs.find(x => x.name === quoted);
     if (p) return p.apply && /申請|書類|提出/.test(q) && !condOnly(q) ? ansApply(p, ctx) : ansProgram(p, ctx, q);
   }
+  const page = ansHere(q, ctx, hits) ?? ansSite(q);
+  if (page) return page;
   // 「この件を説明して」は、政策の動きで開いている項目（開いた動きの「AIに聞く」は、AIが書いた題を聞いた文に引かず、「この件」で聞く）
   const here = !quoted && /^(この件|この動き)/.test(q) && state.view === 'updates' && state.openUp ? model.upById.get(state.openUp) : undefined;
   if (here) return ansUpdate(here, ctx);

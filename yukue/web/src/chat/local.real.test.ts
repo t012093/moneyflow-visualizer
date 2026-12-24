@@ -826,6 +826,10 @@ describe('かんたん応答（実際のデータ）：聞かれたことに答�
       expect(ask(q).actions?.[0]?.run, q).toEqual({ kind: 'view', view: 'about' });
     }
     for (const q of ['全部消したい', '設定を消す方法は？', '履歴を消して']) check(q, 'マイページの「すべて消す」で、', null);
+    // 政策のことを聞いていれば、消し方ではない
+    expect(ask('規制をすべて削除する法律は？').text).not.toContain('マイページ');
+    // 題を「」で引いた質問は、題のことばが何でも、その動き
+    for (const u of model.updates.filter(u => !u.noise && !/[「」]/.test(u.title))) expect(ask(`「${u.title}」について教えて`).text, u.title).not.toMatch(/^(?:集めている情報源|マイページの「すべて消す」|このサイトから申請を)/);
     check('申請はここでできるの？', 'このサイトから申請を送ることはしません。提出は、本人が公式の窓口で行います。', null);
     for (const [q, view] of [['お金の流れを見せて', 'flow'], ['マイページを開いて', 'me'], ['ウォッチを見せて', 'watch']]) check(q!, `${q!.split(/を/)[0]}を開きます。`, { kind: 'view', view });
     // 制度の「使い方」は、制度の答え
