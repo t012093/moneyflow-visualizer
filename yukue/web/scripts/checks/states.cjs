@@ -456,9 +456,9 @@ const told = page =>
     };
   });
 
-/** 制度をさがすの中の、別の一覧（受付中の補助金）へ。起動に要るファイルは届いているので、えらぶボタンは出る */
+/** 制度をさがすの中の、別の一覧（受付中の補助金）へ。起動に要るファイル（制度）が届いていないあいだは、えらぶボタンがまだ無い（届いたあとで toPage がえらぶ） */
 async function pickMode(page, p) {
-  if (!p.mode) return;
+  if (!p.mode || MAIN_FILE[p.name] === 'programs/curated.json') return;
   await page.locator('#v-find .fd-modes button', { hasText: p.mode }).click();
 }
 
