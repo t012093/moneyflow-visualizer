@@ -8,7 +8,9 @@
  * 金額はどれも円。
  */
 import type { RsPayee, RsProject, RsProjectLite, RsYear } from '../types.ts';
+import { pieces } from './format.ts';
 import { foldText, tidyText } from './text.ts';
+import { fmtYen } from './yen.ts';
 
 /* ---------- 年度ごとの予算と執行 ---------- */
 
@@ -442,6 +444,9 @@ export function payeeProjects(corp: string, ids: readonly string[], projects: re
   return [...known, ...out.filter(x => x.amount == null)];
 }
 
+/** 支出先の画面の1行に並べる、シートの名前の数。1つの府省の局などで、10をこえることがある。のこりは数を言う（どれも、事業の画面の契約の中身に出ている） */
+const SHEET_NAMES = 5;
+
 /**
  * 1つの法人への記載が、法人の名前 corpName とちがう名前で書かれているときの、シートの名前（どれも同じ名前なら null）。
  * 2つ以上の名前があれば、名前ごとの金額（大きい順）も添える：別の相手への支払いが、この法人への支払いに見えないように
@@ -457,6 +462,15 @@ export function sheetNames(rows: readonly RsPayee[], corpName: string): { name: 
   if (!rows.some(r => otherName(r, corpName) != null)) return null;
   const list = [...by.values()].sort((a, b) => b.amount - a.amount);
   return list.map(x => ({ name: x.name, amount: list.length > 1 && x.amount > 0 ? x.amount : null }));
+}
+
+/** シートの名前の1文：「シートの名前：郡山市 1.4億円、いわき市 5,051万円」。どれも法人の名前と同じなら null */
+export function sheetNamesText(rows: readonly RsPayee[], corpName: string): string | null {
+  const names = sheetNames(rows, corpName);
+  if (!names) return null;
+  const said = names.slice(0, SHEET_NAMES).map(x => x.name + (x.amount != null ? ` ${fmtYen(x.amount)}` : ''));
+  const rest = names.length - said.length;
+  return `シートの名前：${said.join('、')}${rest > 0 ? `、ほか${pieces(rest)}` : ''}`;
 }
 
 /**
@@ -479,12 +493,18 @@ export function paidShow(item: Pick<PayeeProject, 'project' | 'rows' | 'amount'>
 }
 
 /**
+ * くわしい記録に、支出額の大きい順にいくつの支出先まで載っているか（多くても10）。1つの支出先に名前がいくつも書かれていると、
+ * 記載の数（payees.length）は10より多い（yukue/collector/src/datasets/rs.ts の TOP_PAYEES）
+ */
+export const listedPayees = (p: Pick<RsProject, 'payees'>): number => Math.min(10, p.payees.length);
+
+/**
  * 支払った事業が2つ以上あって、どの行も「支出額の大きい上位に入っていない」（unlisted）で、上位の件数も同じなら、その件数。
  * 同じわけを行ごとにくり返さず、一覧の上で1回だけ言うため。1つでもちがう行があれば null（行ごとに書く）
  */
 export function allUnlisted(items: readonly Pick<PayeeProject, 'project' | 'rows' | 'amount'>[], corpTotal: number): number | null {
   if (items.length < 2 || !items.every(it => paidShow(it, corpTotal) === 'unlisted')) return null;
-  const listed = new Set(items.map(it => it.project?.payees.length ?? 0));
+  const listed = new Set(items.map(it => (it.project ? listedPayees(it.project) : 0)));
   const [n] = listed;
   return listed.size === 1 && n ? n : null;
 }

@@ -31,6 +31,7 @@ import {
   requestFigure,
   shareBase,
   sheetNames,
+  sheetNamesText,
   yearBars,
   yearRow,
   yearRows
@@ -180,6 +181,11 @@ describe('支出先のまとめ', () => {
     expect(sheetNames([payee('沖縄総合事務局', 5)], '内閣府')).toEqual([{ name: '沖縄総合事務局', amount: null }]);
     expect(sheetNames([payee('内閣府', 5), payee('内閣府　', 5)], '内閣府')).toBeNull();
     expect(sheetNames([], '内閣府')).toBeNull();
+    expect(sheetNamesText(mixed, 'いわき市')).toBe('シートの名前：郡山市 1.4億円、いわき市 5,051万円');
+    expect(sheetNamesText([payee('内閣府', 5)], '内閣府')).toBeNull();
+    // たくさんの局の名前があるときは、大きい5つまで。のこりは数を言う
+    const many = Array.from({ length: 8 }, (_, i) => payee(`${'東西南北中上下外'[i]}の局`, 1000 * (9 - i)));
+    expect(sheetNamesText(many, '国土交通省')).toBe('シートの名前：東の局 9,000円、西の局 8,000円、南の局 7,000円、北の局 6,000円、中の局 5,000円、ほか3つ');
   });
 
   it('シートに「その他」とだけ書かれた支出先は、画面の「そのほか」と取りちがえない言い方にする', () => {
@@ -619,6 +625,8 @@ describe('どの行も上位に入っていないとき、わけを1回だけ言
 
   it('2つ以上の事業が、同じ件数の一覧に入っていなければ、その件数', () => {
     expect(allUnlisted([item(listed(10)), item(listed(10, '000002'))], 100)).toBe(10);
+    // 1つの支出先に名前がいくつも書かれていて、記載が10より多くても、支出先は10まで
+    expect(allUnlisted([item(listed(10)), item(listed(17, '000002'))], 100)).toBe(10);
   });
 
   it('1つだけ・件数がちがう・載っている行がある・読めない事業があるときは、行ごとに言う', () => {

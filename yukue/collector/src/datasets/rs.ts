@@ -11,7 +11,7 @@ import { columns, type CsvTable } from './csv.ts';
 
 /** detail/NNN.json の1ファイルあたりの件数 */
 export const RS_SHARD_SIZE = 100;
-/** 事業ごとに残す支出先の数（支出額の大きい順） */
+/** 事業ごとに残す支出先の数（支出額の大きい順）。1つの支出先に名前がいくつも書かれていれば、その記載は全部残すので、記載の数はこれより多いことがある */
 const TOP_PAYEES = 10;
 /** 事業の概要などの長い文を、何文字まで残すか */
 const TEXT_MAX = 300;
@@ -64,6 +64,9 @@ const WS_END = new RegExp(`[${WS}]+$`);
 export function strip(s: string | undefined): string {
   return (s ?? '').replace(WS_BOTH, '');
 }
+
+/** 同じ法人番号の中で名前をくらべるための形（全角・半角、大文字・小文字、空白だけのちがいは、同じ名前とする） */
+const nameKey = (name: string): string => name.normalize('NFKC').toLowerCase().replace(/\s+/g, '');
 
 /** 偶数への丸め（Python の round）。ちょうど半分のときだけ、Math.round と結果がちがう（2.5 → 2、3.5 → 4） */
 export function roundHalfEven(x: number): number {
@@ -208,6 +211,9 @@ interface Entry {
   max: number;
 }
 
+/** 事業の中の、1つの支出先：まとまりの中の、1つの法人番号（なければ名前） */
+const payeeKey = (e: Pick<Entry, 'block' | 'name' | 'corp'>): string => JSON.stringify([e.block, e.corp ?? e.name]);
+
 const METHODS = [
   ['直接実施', '実施方法ー直接実施'],
   ['補助', '実施方法ー補助'],
@@ -291,7 +297,8 @@ export function buildRs(raw: RsInput): RsOutput {
     if (cell(r, lc['担当組織からの支出']) === 'TRUE' && to) getOrCreate(direct, projectId(r[lc['予算事業ID']]), () => new Set<string>()).add(to);
   }
 
-  // 支出先：事業ごとに、（まとまり、法人番号または名前）でまとめる
+  // 支出先：事業ごとに、（まとまり、法人番号、名前）でまとめる。1つのまとまりの中で、同じ法人番号に別の名前（1つの府省の中の局、
+  // 番号の書きまちがいのある別の県など）が書かれていることがあるので、法人番号だけではまとめない（2つ目からの名前と金額が消えてしまう）
   const blocks = new Map<string, Map<string, Block>>();
   const entries = new Map<string, Map<string, Entry>>();
   for (const r of input.payments.rows) {
@@ -306,7 +313,7 @@ export function buildRs(raw: RsInput): RsOutput {
     const number = strip(r[yc['法人番号']]);
     const corp = isCorporateNumber(number) ? number : null;
     const mine = getOrCreate(entries, p, () => new Map<string, Entry>());
-    const e = getOrCreate(mine, JSON.stringify([block, corp ?? name]), (): Entry => ({ block, name, corp, amount: 0, sum: 0, n: 0, method: null, what: null, max: -1 }));
+    const e = getOrCreate(mine, JSON.stringify(corp ? [block, corp, nameKey(name)] : [block, name]), (): Entry => ({ block, name, corp, amount: 0, sum: 0, n: 0, method: null, what: null, max: -1 }));
     const total = num(r[yc['支出先の合計支出額']]);
     if (total !== null) e.amount = Math.max(e.amount, total);
     const amount = n0(r[yc['金額']]);
@@ -368,6 +375,11 @@ export function buildRs(raw: RsInput): RsOutput {
     mt.exec += prev?.exec ?? 0;
 
     const payees = [...(entries.get(id)?.values() ?? [])].sort((a, b) => b.amount - a.amount || compareText(a.block, b.block) || compareText(a.name, b.name));
+    // 上位の支出先（まとまりの中の、1つの法人番号か、番号のない名前）。その記載は、名前が分かれていても全部残す
+    // （1つの府省のたくさんの局が、ほかの支出先を上位から押し出さないように）
+    const sums = new Map<string, number>();
+    for (const e of payees) sums.set(payeeKey(e), (sums.get(payeeKey(e)) ?? 0) + e.amount);
+    const top = new Set([...sums].sort((a, b) => b[1] - a[1]).slice(0, TOP_PAYEES).map(([key]) => key));
     for (const e of payees) {
       if (!e.corp) continue;
       const c = getOrCreate(corps, e.corp, () => ({ id: e.corp!, n: e.name, a: 0, k: 0, uses: [] }));
@@ -392,7 +404,7 @@ export function buildRs(raw: RsInput): RsOutput {
       methods: METHODS.filter(([, column]) => ['1', 'TRUE'].includes(strip(r[pc[column]]))).map(([label]) => label),
       accounts: [...accounts].sort(compareText),
       years: [...x.years.entries()].sort((a, b) => a[0] - b[0]).map(([y, v]): RsYear => [y, v.initial, v.supp, v.carry, v.reserve, v.total, v.exec, v.rate, v.request]),
-      payees: payees.slice(0, TOP_PAYEES).map((e): RsPayee => {
+      payees: payees.filter(e => top.has(payeeKey(e))).map((e): RsPayee => {
         const block = myBlocks?.get(e.block);
         return { name: e.name, corp: e.corp, amount: e.amount, n: e.n, method: e.method, what: e.what, role: block?.role || null, direct: block?.direct ?? false };
       }),

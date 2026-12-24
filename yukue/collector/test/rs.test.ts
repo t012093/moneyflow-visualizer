@@ -26,12 +26,12 @@ const fixture = (name: string) => readFileSync(new URL(`./fixtures/rs/${name}`, 
 const expected = JSON.parse(fixture('expected.json')) as { index: RsIndexFile; details: RsDetailFile[]; payees: RsPayeesFile };
 const SHEETS = new Map([['000012', '00000000-0000-4000-8000-000000000012'], ['000003', '00000000-0000-4000-8000-000000000003'], ['000007', '00000000-0000-4000-8000-000000000007']]);
 
-function build(sheets: ReadonlyMap<string, string> = SHEETS): RsOutput {
+function build(sheets: ReadonlyMap<string, string> = SHEETS, payments = fixture('5-1.csv')): RsOutput {
   return buildRs({
     year: 2026,
     projects: parseCsvTable(fixture('1-2.csv')),
     budgets: parseCsvTable(fixture('2-1.csv')),
-    payments: parseCsvTable(fixture('5-1.csv')),
+    payments: parseCsvTable(payments),
     links: parseCsvTable(fixture('5-2.csv')),
     sheets,
     generatedAt: '2026-11-25T00:00:00.000Z',
@@ -155,6 +155,29 @@ test('組み立て：支出先は（まとまり、法人番号または名前�
   // 支出先ごとの合計がないときは、契約の金額を足す。検査用の数字が合わない番号は外す
   const p7 = details[0].items.find(p => p.id === '000007')!;
   assert.deepEqual(p7.payees.map(p => [p.name, p.corp, p.amount, p.n, p.what, p.direct]), [['うみねこ組合', null, 1000, 2, '機器の更新（その１）', false]]);
+});
+
+test('組み立て：1つのまとまりの中で、同じ法人番号に別の名前が書かれていれば、名前ごとに分け、金額も名前ごとに残す', () => {
+  // 1つの府省の中の局や、自治体の番号の書きまちがいなど。まとめると、2つ目からの名前と金額が消える
+  const row = (name: string, corp: string, total: number, what: string) => `12,A,研修の実施,3,研修の会場と運営,900,${name},${corp},${total},${what},${total},その他`;
+  const { details, payees } = build(SHEETS, fixture('5-1.csv').trimEnd() + '\n' + [row('みなと地方局', '2101000000003', 700, '運営'), row('かもめ地方局', '2101000000003', 650, '運営'), row('みなと　地方局', '2101000000003', 700, '点検'), ''].join('\n'));
+  const p12 = details[0].items.find(p => p.id === '000012')!;
+  assert.deepEqual(p12.payees.filter(p => p.corp === '2101000000003').map(p => [p.name, p.amount, p.n]), [
+    ['みなと地方局', 700, 2], // 空白や、全角・半角だけのちがいは、同じ名前
+    ['かもめ地方局', 650, 1]
+  ]);
+  assert.equal(p12.payeeCount, 6);
+  const c = payees.items.find(x => x.id === '2101000000003')!;
+  assert.deepEqual([c.a, c.k, c.p], [1200 + 700 + 650, 3, ['000003', '000012']]);
+});
+
+test('組み立て：上位10の支出先は、法人番号ごとに数える（1つの番号にたくさんの名前があっても、ほかの支出先を押し出さない）', () => {
+  const row = (name: string, total: number) => `3,A,補修の実施,12,点検と補修,7900,${name},2101000000003,${total},業務,${total},その他`;
+  const { details } = build(SHEETS, fixture('5-1.csv').trimEnd() + '\n' + [row('北の局', 1150), row('南の局', 1150), row('東の局', 10), ''].join('\n'));
+  const was = expected.details[0].items.find(p => p.id === '000003')!;
+  const p3 = details[0].items.find(p => p.id === '000003')!;
+  assert.deepEqual(p3.payees.map(p => p.name), ['支出先01', '北の局', '南の局', ...was.payees.slice(1).map(p => p.name), '東の局']);
+  assert.equal(p3.payeeCount, was.payeeCount + 3);
 });
 
 test('組み立て：支出先は上位10件だけ残し、法人の索引には11件目より下も入れる', () => {
