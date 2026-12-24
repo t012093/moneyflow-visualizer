@@ -2265,7 +2265,7 @@ async function noFile(R) {
       check(
         where,
         '読めないときは（ファイルが無いときも）、動きから案件を作らず、読めなかったと書いて、読み直せる',
-        sugg.length === 0 && (await note.getAttribute('data-state')) === 'failed' && (await note.innerText()).includes('ウォッチの案件を読み込めませんでした。') && (await note.locator('button:has-text("もう一度読み込む")').count()) === 1 && !JARGON.test(await note.innerText()),
+        sugg.length === 0 && (await note.getAttribute('data-state')) === 'failed' && (await note.innerText()).includes('法案と予算の案件を読み込めませんでした。') && (await note.locator('button:has-text("もう一度読み込む")').count()) === 1 && !JARGON.test(await note.innerText()),
         { sugg, note: await note.innerText().catch(() => '') }
       );
       // アドレスが、動きではない案件を指している：ファイルが読めないあいだは「ここにはありません」と言わず、読めなかったと書いて読み直せる
@@ -2282,7 +2282,7 @@ async function noFile(R) {
       const failedLines = () => page.locator('#v-watch [data-lf][data-state="failed"]').evaluateAll(ls => ls.map(l => ({ text: l.textContent.trim(), card: !!l.closest('[id^="wm-"]') })));
       const retries = () => page.locator('#v-watch button', { hasText: 'もう一度読み込む' }).count();
       const oneLine = await failedLines();
-      check(where, 'アドレスの案件：読めなかった1行と「もう一度読み込む」は、画面に1つだけ（「はじめに」に重ねない）', oneLine.length === 1 && oneLine[0].text.startsWith('ウォッチの案件を読み込めませんでした。') && (await retries()) === 1, { oneLine, retries: await retries() });
+      check(where, 'アドレスの案件：読めなかった1行と「もう一度読み込む」は、画面に1つだけ（「はじめに」に重ねない）', oneLine.length === 1 && oneLine[0].text.startsWith('法案と予算の案件を読み込めませんでした。') && (await retries()) === 1, { oneLine, retries: await retries() });
       // 読み直して読めたら：その案件は、本当にいまのデータに無いので、一覧の上に1行（アドレスは変えない）
       file.broken = false;
       await page.locator('#v-watch #w-this button:has-text("もう一度読み込む")').click();
@@ -2296,7 +2296,7 @@ async function noFile(R) {
       );
       file.broken = true;
       // 待ち受けだけを置いているとき（「ほかに動いている案件」の1行）と、案件を追っているとき（帯の1行と、案件の行）も、
-      // 画面全体の「ウォッチの案件を読み込めませんでした」は1つ。追っている案件の行には、その行の中身のことを言う1行が残る
+      // 画面全体の「法案と予算の案件を読み込めませんでした」は1つ。追っている案件の行には、その行の中身のことを言う1行が残る
       if (label === 'HTMLが返る') {
         const pointAt = async () => {
           await page.goto('about:blank');
@@ -2326,7 +2326,7 @@ async function noFile(R) {
           await page.waitForFunction(() => (JSON.parse(localStorage.getItem('yukue.watch') || '{}').conds || []).length === 1);
           await pointAt();
           const lines = await failedLines();
-          check(where, '待ち受けだけのとき：読めなかった1行と「もう一度読み込む」は、画面に1つだけ', lines.length === 1 && lines[0].text.startsWith('ウォッチの案件を読み込めませんでした。') && (await retries()) === 1, { lines, retries: await retries() });
+          check(where, '待ち受けだけのとき：読めなかった1行と「もう一度読み込む」は、画面に1つだけ', lines.length === 1 && lines[0].text.startsWith('法案と予算の案件を読み込めませんでした。') && (await retries()) === 1, { lines, retries: await retries() });
         }
         // 案件を追う（案件のファイルを読めるあいだに、候補から1つ）。追うのは、案件のファイルにしか無い案件（id が動きの id でないもの。
         // 「令和9年度予算」など）。動きと同じ id の案件（法案）は、ファイルが読めないあいだも、その動きだけの案件としてカードが出る
@@ -2364,7 +2364,7 @@ async function noFile(R) {
           check(
             where,
             '案件を追っているとき：画面全体の1行は1つ（帯に重ねない）、追っている案件の行には、その中身の1行',
-            whole.length === 1 && whole[0].text.startsWith('ウォッチの案件を読み込めませんでした。') && lines.filter(l => l.card).every(l => l.text.startsWith('この案件の中身を読み込めませんでした。')) && lines.length === 2,
+            whole.length === 1 && whole[0].text.startsWith('法案と予算の案件を読み込めませんでした。') && lines.filter(l => l.card).every(l => l.text.startsWith('この案件の中身を読み込めませんでした。')) && lines.length === 2,
             lines
           );
           // 帯は、数を言い切れないこととそのわけを、自分でも言う（上の節の1行は「この案件」のこととして読めるので）。
@@ -2386,7 +2386,7 @@ async function noFile(R) {
             where,
             '案件を追っているとき：帯は「数えきれません」と言って数を出さず、言い切れないわけの1行がある（「確認ずみにする」は出さず、「もう一度読み込む」は重ねない。画面全体のボタンは1つ）',
             !!dig &&
-              dig.notes.some(x => x.state === 'failed' && x.text.startsWith('ウォッチの案件を読み込めなかったので、前回見たときからの変化を言い切れません。')) &&
+              dig.notes.some(x => x.state === 'failed' && x.text.startsWith('法案と予算の案件を読み込めなかったので、前回見たときからの変化を言い切れません。')) &&
               dig.answer === '前回からの動きを、数えきれません。' &&
               dig.n === 0 &&
               !dig.seen &&
@@ -2944,7 +2944,7 @@ if (lateMatter) {
       waitText
     );
     const digest = await page.locator('#v-watch .k-band').innerText();
-    check(where, `届くまでは「動きはありません」とも言わず、「確認ずみにする」も出さない（${scheme}）`, digest.includes('前回からの動きを、数えています。') && digest.includes('ウォッチの案件を読み込んでいます…') && !digest.includes('ありません') && (await page.locator('#v-watch button:has-text("確認ずみにする")').count()) === 0, digest);
+    check(where, `届くまでは「動きはありません」とも言わず、「確認ずみにする」も出さない（${scheme}）`, digest.includes('前回からの動きを、数えています。') && digest.includes('法案と予算の案件を読み込んでいます…') && !digest.includes('ありません') && (await page.locator('#v-watch button:has-text("確認ずみにする")').count()) === 0, digest);
     if (SHOTS) await page.screenshot({ path: path.join(SHOTS, `late-matters-waiting-390-${scheme}.png`) });
     // 届く前に、待ち受けの欄に打って、そこにフォーカスを置いておく
     const inp = page.locator('#standInput');
