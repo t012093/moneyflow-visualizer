@@ -80,6 +80,7 @@ module.exports = ctx => {
         const bar = li.querySelector('.pj-bar');
         return {
           to: li.querySelector('a')?.getAttribute('href') ?? '',
+          yen: (li.querySelector('.k-amt')?.textContent ?? '').replace(/[\s\u200b]+/g, ''),
           row: li.getBoundingClientRect().width,
           box: bar ? bar.getBoundingClientRect().width : 0,
           parts: bar ? [...bar.children].map(i => i.getBoundingClientRect().width) : []
@@ -153,9 +154,12 @@ module.exports = ctx => {
       const s = sumOf(want, p => p.b - p.g);
       const wantSum = g + s > 0 ? [tight(`今年度の当初予算は、計 ${yenText(g + s)}${g > 0 && s > 0 ? `（一般会計 ${yenText(g)}・特別会計 ${yenText(s)}）` : ''}。`)] : [];
       check(where, '当初予算の合計は、あてはまる事業を足したもの', JSON.stringify(sum) === JSON.stringify(wantSum), { sum, wantSum });
+      const shown = want.slice(0, 60);
+      const seen = await lines(page, '#pjList .pj-list > li');
+      const wrong = seen.filter((g, i) => g.yen !== (shown[i].b > 0 ? yenText(shown[i].b) : '当初予算なし'));
+      check(where, '行の金額は、その事業の今年度の当初予算', seen.length === shown.length && wrong.length === 0, wrong.slice(0, 3));
       if (o.sort !== 'rate') {
-        const shown = want.slice(0, 60);
-        const bad = badLines(await lines(page, '#pjList .pj-list > li'), shown.map(p => [p.g, p.b - p.g]), Math.max(...want.map(p => p.b)));
+        const bad = badLines(seen, shown.map(p => [p.g, p.b - p.g]), Math.max(...want.map(p => p.b)));
         check(where, '行の下の線の長さは、その行の予算 ÷ いちばん大きい予算（1px まで）', bad.length === 0, bad.slice(0, 3));
       }
       const got = await pressAll(page);
@@ -183,7 +187,10 @@ module.exports = ctx => {
         check(where, '1つも無いことば：数も一覧も出さず、無いことと、ことばを消すボタンを出す', said.length === 0 && (await page.locator('#pjList .pj-list').count()) === 0 && (await page.locator('#pjList .nr button').count()) >= 1, said);
         continue;
       }
-      const bad = badLines(await lines(page, '#pjList .pj-list > li'), want.slice(0, 60).map(c => [c.a]), Math.max(...want.map(c => c.a)));
+      const seen = await lines(page, '#pjList .pj-list > li');
+      const wrong = seen.filter((g, i) => g.yen !== (want[i].a > 0 ? yenText(want[i].a) : '金額の記載なし'));
+      check(where, '行の金額は、その法人の記載された支出額の合計', wrong.length === 0, wrong.slice(0, 3));
+      const bad = badLines(seen, want.slice(0, 60).map(c => [c.a]), Math.max(...want.map(c => c.a)));
       check(where, '行の下の線の長さは、その法人の合計 ÷ いちばん大きい合計（1px まで）', bad.length === 0, bad.slice(0, 3));
       const got = await pressAll(page);
       const at = got.hrefs.findIndex((h, i) => h !== '#payee/' + want[i]?.id);

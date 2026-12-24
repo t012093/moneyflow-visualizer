@@ -12,10 +12,14 @@
  *   YUKUE_ABSENT_URL  data/rs を除いたビルドの場所。あれば、それで「ファイルが無いときも、読み込めなかったと伝える」を確かめる。
  *                     無ければ、data/rs へのリクエストに、置き場所がファイルの代わりに返す最初のページ（HTML）を返して確かめる
  *   YUKUE_SHOTS       スクリーンショットの保存先（無ければ撮らない）
+ *   YUKUE_ONLY        確かめる部分の名前（「,」で並べる。下の PARTS。例 sheets,counts）。無ければ全部
+ *   YUKUE_LABELS      確かめの名前と結果を書き出すファイル（scripts/lib/kit.cjs）
+ *
+ * データのファイルとくらべる確かめ（数・合計・線の長さ・こまった形のシート・こわれたファイル）は、scripts/checks/projects-data.cjs にまとめてある。
  *
  * 見るところ：1440px と 390px、ライトとダークで、
  *   ・コンソールのエラーがない（外へのリクエストはすべて止める）、ページが横にはみ出さない
- *   ・条件が無いときの全体の姿（事業の数と合計、府省ごと・主要経費ごとの順位、「すべて見る」）
+ *   ・条件が無いときの全体の姿（帯の事業の数、一般会計と特別会計の合計、府省ごと・主要経費ごとの順位、「すべて見る」）
  *   ・ことばを打つと、一覧とアドレスが変わる（フォーカスもスクロール位置も失わない。履歴は積まない）
  *   ・全体の姿の府省の横棒から条件をえらぶ（履歴を積む。「戻る」で戻れる）
  *   ・一覧から事業を開く → いちばん大きい支出先を開く → 2回戻ると、一覧の同じ位置に戻る。画面が変わるたびに、画面の名前を1回だけ
@@ -28,11 +32,11 @@
  *     動かさない）、次の Tab は足した行の続き、足した件数を1回だけ読み上げる。「前の60件を見る」
  *     「1件目から見る」、深いところから開いて「戻る」と同じ範囲・同じ位置。押す前と後で、続けて置いている行の横棒の長さは同じ
  *     （目盛りは置いている範囲ではなく、並べた全部から）。支出先のタブ、予算の順・要求の順も同じ
- *   ・一覧の横棒（320・390・1440px、ライトとダーク）：どの並べ方でも、はじめの画面の横棒が、どれも最小の幅ということはない。
+ *   ・一覧の行の下の線（320・390・1440px、ライトとダーク）：どの並べ方でも、はじめの画面の線が、どれも最小の幅（1px）ということはない。
  *     執行率の順は、予算の横棒ではなく執行率の横棒（0〜100%の決まった目盛りで端まで。使わなかったお金はしま。100%超は合わない印のしまだけ）と、
- *     その見方を一覧の上に。額の順（予算・要求・支出先）は額の横棒のまま
+ *     その見方を一覧の見出しの横（電話では上）に。額の順（予算・要求・支出先）は額の横棒のまま
  *   ・支出先の合計が執行額を超える事業（割合を出さない）、少し（1%以内）超える事業（割合を足しても100%以下）、特別会計だけの事業、
- *     執行の記録がない事業、支出先の金額がどれも0の事業（年度も0円も出さない）、区分が2つ以上の事業、とても長い名前（3行でたたむ）
+ *     執行の記録がない事業（「まだ」と言うのは、今年度からの事業だけ）、支出先の金額がどれも0の事業（年度も0円も出さない）、区分が2つ以上の事業、とても長い名前（3行でたたむ）
  *   ・支出先の画面の事業は、出している金額の大きい順。それぞれに公式のシートへのリンク
  *   ・金額が0の記載は、支出先の画面でも事業の画面と同じく「金額の記載なし」（0円・横棒を出さない）。合計が0の法人は合計に年度を付けず、
  *     支出先がどれも0の事業で「上位10件に入っていない」と言わない。執行額の記録がない年度の事業に記載のある法人も、合計に年度を付けない
@@ -52,8 +56,8 @@
  *   ・さがす欄で日本語を変換しているあいだは、絞り込まず、アドレスも読み上げも変えない。決めたら1回で絞り込み、
  *     打ち終えて落ち着いたら件数を1回だけ読み上げる（CDP の Input.imeSetComposition・insertText で変換をまねる）
  *   ・ほかの幅（320・600・760・919・920・1180px）でも、はみ出さない
- *   ・部品「この区分の事業」：実際の内訳の主要経費で、幅 320・440・560px の枠に入る。予算（一般会計と特別会計）の大きい順で、
- *     特別会計から払う事業に印。予算の資料とのくらべ（ほぼ同じ／合わない）を一覧の下に1行で。くわしい説明と特別会計から払う事業の数は
+ *   ・部品「この区分の事業」：実際の内訳の主要経費で、幅 320・768・1440px の枠に入る。予算（一般会計と特別会計）の大きい順で、
+ *     特別会計から払う事業に印。予算の資料とのくらべ（ほぼ同じ／合わない）を1文で。くわしい説明と特別会計から払う事業の数は
  *     「数え方のちがい」にたたむ。最後に出典。読み込み中の形は、届いたあとと同じ高さ（色の凡例の行と、事業の行の高さ）で、届いても下が動かない
  * 測るのは、サイトの書体が入った状態（scripts/lib/faces.cjs。部品だけのページにも、YUKUE_URL のビルドの書体を入れる）。
  * 代わりの書体（書体のスタイルシートを空で答える）でも、320px と 1440px で、はみ出しをもう一度見回す。
@@ -103,7 +107,7 @@ const paramsArg = o => {
 };
 /**
  * 予算と執行の推移の目盛り（lib/project.ts の yearBars と同じ）：使えたお金と、合う年度の使ったお金の最大。
- * 合わない年度（執行率100%超）の使ったお金がそれをこえるときだけ、いちばん上で止める（capped）
+ * 合わない年度（執行率100%超）の使ったお金がそれをこえるときだけ、右はしで止める（capped）
  */
 const yearScale = p => {
   const rows = p.years.map(y => {
@@ -918,14 +922,14 @@ async function project(v) {
       return i ? i.getBoundingClientRect().width / el.getBoundingClientRect().width : 0;
     });
     check(where, '数字が合わない事業：支出先の横棒は、支出先の金額の目盛り', fill > 0.9, fill);
-    // 推移：合わない年度の使ったお金はいちばん上で止め、印を付ける。ほかの年度の横棒が見える
+    // 推移：合わない年度の使ったお金は右はしで止め、印を付ける。ほかの年度の横棒が見える
     const yr = await page.evaluate(() =>
       [...document.querySelectorAll('.pj-yr-b')].map(b => [...b.querySelectorAll('i')].map(i => ({ h: i.getBoundingClientRect().width / i.parentElement.getBoundingClientRect().width, doubt: i.classList.contains('pj-doubt') })))
     );
     const doubtBars = yr.flat().filter(x => x.doubt);
     const others = yr.flat().filter(x => !x.doubt);
     check(where, '数字が合わない事業：推移の目盛りは、合わない年度の執行額で決めない', doubtBars.length >= 1 && doubtBars.every(x => x.h <= 1.01) && Math.max(...others.map(x => x.h)) > 0.9, yr);
-    // 凡例の「いちばん上で止めています」は、止めた年度があるときだけ
+    // 凡例の「右はしで止めています」は、止めた年度があるときだけ
     const legend = await page.locator('#pjYear .pj-legend').innerText();
     check(where, '数字が合わない事業：推移の凡例は、止めたときだけ「右はしで止めています」', legend.includes('数字が合わない年度') && legend.includes('右はしで止めています') === yearScale(p).capped, { id: p.id, legend });
     await page.locator('.pj-tbl .k-fold-t').click();
@@ -935,7 +939,7 @@ async function project(v) {
     await shot('project-unreconciled');
   } else check(where, 'データに、支出先の年度の執行率が100%を超える事業がある', false);
   if (picks.doubtShown) {
-    // 合わない年度の使ったお金が目盛りの中に収まる事業：実際の高さで描き、凡例に「いちばん上で止めています」と書かない
+    // 合わない年度の使ったお金が目盛りの中に収まる事業：実際の長さで描き、凡例に「右はしで止めています」と書かない
     const p = picks.doubtShown;
     await go('project/' + p.id);
     await page.waitForSelector('#v-project .pj-years');
@@ -1185,7 +1189,7 @@ async function keys(v) {
   check(where, 'タブは押された状態を伝える', (await page.locator('.pj-tabs button[aria-pressed="true"]').count()) === 1);
 
   /* ---------- 電話の幅：押すところは44px以上（文の中のリンクは除く） ---------- */
-  if (size.width < 560) {
+  if (size.width < STEP.words) {
     for (const h of ['projects', 'project/000001', 'payee/' + corps[0].id]) {
       await go(h);
       await page.waitForSelector(h === 'projects' ? '.pj-over' : '#v-' + h.split('/')[0] + ' .pj-title');
@@ -1430,7 +1434,7 @@ async function windowed() {
     await page.locator('#pjQ').fill('');
     await page.waitForFunction(t => { const c = document.querySelector('#pjList .feed-more:not(#pjEarlier) .cap'); return !/q=/.test(location.hash) && c && c.textContent.startsWith(t); }, `${num(total)}件のうち、`);
     check(where, '打ったことばを消して元の条件に戻すと、60件から（前に出していた件数は引き継がない）', (await rowsNow()) === 60 && (await page.locator('#pjEarlier').count()) === 0 && (await label()) === `${num(total)}件のうち、60件を表示しています`, { rows: await rowsNow(), label: await label() });
-    if (size.width < 1440) {
+    if (size.width < STEP.dock) {
       // いちばん下まで（5,000件あまり）：置く行は240件のまま。最後は件数の行だけ。上で確かめた「執行率の順・条件なし・60件」から押していく
       let presses = 0;
       let peak = 0;
