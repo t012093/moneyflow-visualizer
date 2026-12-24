@@ -1,0 +1,400 @@
+/*
+ * 部分「states」：スクリプトやデータが届かない・読めないとき、画面が壊れたとき、知らない画面の名前のアドレス。
+ * （1つの画面だけの「読めないとき」は、その画面の部分にある：home.failed・find.failed・about.failed・watch.late など）
+ */
+const fs = require('fs');
+const path = require('path');
+const { STEP } = require('../lib/steps.cjs');
+const { BASE, SHOTS, SIZES, JARGON, check } = require('../lib/kit.cjs');
+const { FRAMES, openNotHere } = require('./shared/nothere.cjs');
+/* ---------- 画面が壊れたとき：本文の場所に知らせを出し、ナビはそのまま使える ---------- */
+async function crash(R) {
+  const { browser } = R;
+  const where = '画面が壊れたとき';
+  console.log(`\n== ${where} ==`);
+  for (const size of SIZES) {
+    const context = await browser.newContext({ viewport: { width: size.width, height: size.height }, locale: 'ja-JP' });
+    await context.route('**/*', route => (route.request().url().startsWith(BASE) ? route.continue() : route.abort()));
+    // ホームの画面（id が v-home の section）を作るところで、問題を起こす
+    await context.addInitScript(() => {
+      const set = Element.prototype.setAttribute;
+      Element.prototype.setAttribute = function (name, value) {
+        if (name === 'id' && value === 'v-home') throw new Error('確かめるために、ホームの画面を作るところで起こした問題');
+        return set.call(this, name, value);
+      };
+    });
+    const page = await context.newPage();
+    const pageErrors = [];
+    page.on('pageerror', e => pageErrors.push(String(e)));
+    await page.goto(BASE + '#home');
+    await page.waitForSelector('#v-failed');
+    const box = page.locator('#v-failed .state');
+    check(where, `${size.name}：「この画面を表示できませんでした」と、読み込み直すボタン`, (await box.getAttribute('role')) === 'alert' && (await box.locator('h1').innerText()) === 'この画面を表示できませんでした' && (await box.locator('button:has-text("読み込み直す")').count()) === 1, undefined);
+    check(where, `${size.name}：ホームにいるときは「ホームへ」を出さない`, (await box.locator('a[href="#home"]').count()) === 0, undefined);
+    check(where, `${size.name}：上のナビ（狭い幅は下のタブ）は残る`, size.width >= STEP.words ? await page.locator('.hdr .nav a[href="#flow"]').isVisible() : await page.locator('.tabbar a[href="#flow"]').isVisible(), undefined);
+    if (size.width >= STEP.words) await page.click('.hdr .nav a[href="#flow"]');
+    else await page.click('.tabbar a[href="#flow"]');
+    await page.waitForSelector('section.view[data-view="flow"]');
+    check(where, `${size.name}：ナビで、ほかの画面へ移れる`, (await page.locator('#v-failed').count()) === 0 && (await page.locator('svg.fl g.nd').count()) > 5, undefined);
+    check(where, `${size.name}：ページ全体は止まらない`, pageErrors.length === 0, pageErrors);
+    await context.close();
+  }
+}
+
+/* ---------- 画面全体が出せないとき：サイトの名前と1文、読み込み直す・保存した設定を使わずに始める（消す前にファイルに保存できる） ---------- */
+async function shell(R) {
+  const { browser } = R;
+  const where = '画面全体が出せないとき';
+  console.log(`\n== ${where} ==`);
+  for (const [size, scheme] of [
+    [SIZES[0], 'light'],
+    [SIZES[1], 'dark'],
+    // ふだんのヘッダーが印だけになる幅（360px 未満）でも、サイトの名前を出す
+    [{ name: '320', width: 320, height: 640 }, 'light']
+  ]) {
+    const at = `${size.name}・${scheme}`;
+    const context = await browser.newContext({ viewport: { width: size.width, height: size.height }, colorScheme: scheme, locale: 'ja-JP', acceptDownloads: true });
+    await context.route('**/*', route => (route.request().url().startsWith(BASE) ? route.continue() : route.abort()));
+    // 確かめるために、日時を文字にする関数を、合図のあとだけ壊す（ナビのウォッチの数を描くところでも使う。
+    // その数は、ウォッチの中身かきょうが変わったときだけ数え直すので、壊したあとにウォッチに1件足して、数え直させる）
+    await context.addInitScript(() => {
+      const iso = Date.prototype.toISOString;
+      Date.prototype.toISOString = function () {
+        if (window.__break) throw new RangeError('Invalid time value');
+        return iso.call(this);
+      };
+    });
+    const page = await context.newPage();
+    await page.goto(BASE + '#me');
+    await page.waitForSelector('section.view[data-view="me"]');
+    await page.click('#v-me button:has-text("例でためす：創業2年の個人事業主")');
+    await page.evaluate(() => (window.location.hash = 'watch'));
+    await page.waitForSelector('section.view[data-view="watch"]');
+    await page.evaluate(() => (window.__break = true));
+    await page.locator('#v-watch .w-start button[id^="wa-"]').first().click();
+    await page.waitForSelector('#v-broken');
+    const box = page.locator('#v-broken .shell-failed');
+    check(
+      where,
+      `${at}：サイトの名前と、「ページを表示できませんでした」と1文、読み込み直す・保存した設定を使わずに始める`,
+      (await page.locator('.hdr .brand-name').innerText()) === 'ゆくえ' &&
+        (await page.locator('.hdr .brand-name').isVisible()) &&
+        (await box.getAttribute('role')) === 'alert' &&
+        (await box.locator('h1').innerText()) === 'ページを表示できませんでした' &&
+        (await box.locator('p').first().innerText()) === '読み込み直しても直らないときは、このブラウザーに保存した設定を使わずに始められます。' &&
+        (await box.locator('button:has-text("読み込み直す")').count()) === 1 &&
+        (await box.locator('button:has-text("保存した設定を使わずに始める")').count()) === 1,
+      await box.innerText()
+    );
+    await page.evaluate(() => (window.__break = false));
+    await page.click('#v-broken button:has-text("保存した設定を使わずに始める")');
+    check(where, `${at}：消す前に、ファイルに保存できる（フォーカスはそのボタンへ）`, (await page.evaluate(() => document.activeElement && document.activeElement.textContent)) === 'ファイルに保存' && (await box.locator('button:has-text("消して始める")').count()) === 1 && (await box.locator('button:has-text("やめる")').count()) === 1, undefined);
+    if (SHOTS) await page.screenshot({ path: path.join(SHOTS, `shell-failed-${size.name}-${scheme}.png`) });
+    // 「やめる」（キーボードで）：消すかどうかの欄を閉じ、フォーカスを「保存した設定を使わずに始める」に戻す（フォーカスを落とさない）
+    await box.locator('button:has-text("やめる")').focus();
+    await page.keyboard.press('Enter');
+    check(
+      where,
+      `${at}：「やめる」で閉じ、フォーカスは「保存した設定を使わずに始める」へ戻る`,
+      (await box.locator('button:has-text("消して始める")').count()) === 0 && (await page.evaluate(() => document.activeElement && document.activeElement.textContent.trim())) === '保存した設定を使わずに始める',
+      await page.evaluate(() => document.activeElement && document.activeElement.outerHTML.slice(0, 80))
+    );
+    await page.click('#v-broken button:has-text("保存した設定を使わずに始める")');
+    const [dl] = await Promise.all([page.waitForEvent('download'), page.click('#v-broken button:has-text("ファイルに保存")')]);
+    const file = JSON.parse(fs.readFileSync(await dl.path(), 'utf8'));
+    check(where, `${at}：保存したファイルに、設定が入る`, file.app === 'yukue' && file.profile.kind === 'biz' && (await page.locator('.shell-failed-msg').innerText()).startsWith('ファイルに保存しました'), file.profile && file.profile.kind);
+    await Promise.all([page.waitForEvent('load'), page.click('#v-broken button:has-text("消して始める")')]);
+    await page.waitForSelector('section.view[data-view="home"]');
+    const keys = await page.evaluate(() => Object.keys(localStorage).filter(k => k.startsWith('yukue.')));
+    check(where, `${at}：消して始めると、ホームが出て、このサイトが保存したものは残らない`, keys.length === 0 && (await page.locator('#v-broken').count()) === 0, keys);
+    const m = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+    check(where, `${at}：横にはみ出さない`, m <= 0, m);
+    await context.close();
+  }
+  // 起動のときの組み立て（データを読んだあと）で止まったときも、読み込み中のままにしない
+  const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, locale: 'ja-JP' });
+  await context.route('**/*', route => (route.request().url().startsWith(BASE) ? route.continue() : route.abort()));
+  await context.addInitScript(() => {
+    const mm = window.matchMedia.bind(window);
+    window.matchMedia = q => {
+      if (window.__breakMM) throw new Error('確かめるために壊した matchMedia');
+      return mm(q);
+    };
+    const f = window.fetch.bind(window);
+    window.fetch = async (...args) => {
+      const r = await f(...args);
+      if (String(args[0]).includes('/data/')) window.__breakMM = true;
+      return r;
+    };
+  });
+  const page = await context.newPage();
+  await page.goto(BASE + '#home');
+  await page.waitForSelector('#v-broken', { timeout: 10000 }).catch(() => undefined);
+  check(where, '起動のときに止まっても、読み込み中のままにせず、受け皿を出す（保存したものが無ければ「読み込み直す」だけ）', (await page.locator('#v-broken').count()) === 1 && (await page.locator('.state[role="status"]').count()) === 0 && (await page.locator('#v-broken button').count()) === 1, await page.locator('#root').innerText());
+  await context.close();
+}
+
+/* ---------- スクリプトが届かないとき：index.html だけで、サイトの名前と、読み込み直すリンクを出す。安全の決まり（CSP と referrer） ---------- */
+async function boot(R) {
+  const { browser } = R;
+  const where = 'スクリプトが届かない';
+  console.log(`\n== ${where} ==`);
+  // 書体は画面のスクリプトが読むので、スクリプトが届かない人には書体も届かない。共通の準備（scripts/lib/faces.cjs）は何もしない
+  const context = await browser.newContext({ viewport: { width: 320, height: 700 }, locale: 'ja-JP', faces: 'first-visit' });
+  let blockJs = true;
+  await context.route('**/*', route => {
+    const url = route.request().url();
+    if (!url.startsWith(BASE)) return route.abort();
+    if (blockJs && /\/assets\/index-[^/]*\.js$/.test(url)) return route.abort();
+    return route.continue();
+  });
+  const page = await context.newPage();
+  await page.goto(BASE + '#flow');
+  const t0 = Date.now();
+  const first = (await page.locator('#root').innerText()).trim();
+  check(where, 'すぐに：サイトの名前と「読み込んでいます…」', first.startsWith('ゆくえ（仮称）') && first.includes('読み込んでいます…') && !first.includes('読み込めていません'), first);
+  // 遅い回線でスクリプトが届くまでの数秒は、読み込めないとは言わない（index.html：10秒）
+  await page.waitForTimeout(5000);
+  const mid = (await page.locator('#root').innerText()).trim();
+  check(where, '5秒では、まだ「読み込んでいます…」（遅い回線を、読み込めないと言わない）', mid.includes('読み込んでいます…') && !mid.includes('読み込めていません'), mid);
+  await page.waitForFunction(() => getComputedStyle(document.querySelector('.boot-late')).visibility === 'visible', null, { timeout: 15000 }).catch(() => undefined);
+  const late = (await page.locator('#root').innerText()).trim();
+  const link = await page.locator('.boot-late a').getAttribute('href');
+  check(where, 'しばらくしても画面ができなければ：読み込めていないと伝え、読み込み直すリンク（置き場所から取り直す「?」）', late.includes('ページを読み込めていません。') && link === '?' && !late.includes('読み込んでいます…') && Date.now() - t0 >= 9000, { late, link, after: Date.now() - t0 });
+  const look = await page.locator('.boot-late a').evaluate(a => ({ line: getComputedStyle(a).textDecorationLine, color: getComputedStyle(a).color, text: getComputedStyle(a.parentElement).color }));
+  check(where, '読み込み直すリンクは、リンクと分かる形（下線と色）', look.line.includes('underline') && look.color !== look.text, look);
+  if (SHOTS) await page.screenshot({ path: `${SHOTS}/boot-nojs-320-light.png` });
+  const m = await page.evaluate(() => ({ doc: document.documentElement.scrollWidth, win: innerWidth }));
+  check(where, '320px でも、はみ出さない', m.doc <= m.win, m);
+  // スクリプトが届くようになってから、リンクで読み込み直すと、画面が出る。キーボードでも押せて、アドレスは # より後もそのまま（public/reload.js）
+  blockJs = false;
+  await page.focus('.boot-late a');
+  await page.keyboard.press('Enter');
+  const back = await page.waitForSelector('section.view[data-view="flow"]', { timeout: 15000 }).then(() => true, () => false);
+  // 画面ができると、お金の流れは、えらんでいる項目をアドレスに足す（#flow → #flow/項目。FlowView.tsx）。「?」で取り直したときは、# が消えてホームになる
+  const backUrl = page.url();
+  check(where, '読み込み直すリンクで、同じアドレス（# より後も）のまま画面が出る', back && (await page.locator('.boot').count()) === 0 && (backUrl === BASE + '#flow' || backUrl.startsWith(BASE + '#flow/')), backUrl);
+  await context.close();
+
+  // public/reload.js も届かないときは、リンクの「?」のとおりに置き場所から取り直す（# より後は消えるが、画面は出る）
+  {
+    const c4 = await browser.newContext({ viewport: { width: 390, height: 700 }, locale: 'ja-JP' });
+    let block = true;
+    await c4.route('**/*', route => {
+      const url = route.request().url();
+      if (!url.startsWith(BASE)) return route.abort();
+      if (block && /\/assets\/index-[^/]*\.js$|\/reload\.js$/.test(url)) return route.abort();
+      return route.continue();
+    });
+    const p4 = await c4.newPage();
+    await p4.goto(BASE + '#flow');
+    block = false;
+    await p4.evaluate(() => document.querySelector('.boot-late a').click());
+    const shown = await p4.waitForSelector('section.view[data-view="home"]', { timeout: 15000 }).then(() => true, () => false);
+    check(where, '小さなファイルも届かないときは、「?」で置き場所から取り直して画面が出る', shown && new URL(p4.url()).search === '' && p4.url().startsWith(BASE), p4.url());
+    await c4.close();
+  }
+
+  // スクリプトを止めたブラウザー：サイトの名前と、JavaScript を有効にしてほしい1行だけ（待っている・通信を確かめて、とは言わない）
+  {
+    const c5 = await browser.newContext({ viewport: { width: 320, height: 700 }, locale: 'ja-JP', javaScriptEnabled: false });
+    await c5.route('**/*', route => (route.request().url().startsWith(BASE) ? route.continue() : route.abort()));
+    const p5 = await c5.newPage();
+    await p5.goto(BASE + '#flow');
+    await p5.waitForTimeout(1000);
+    const text = (await p5.locator('body').innerText()).replace(/\s+/g, ' ').trim();
+    check(where, 'スクリプトを止めたとき：サイトの名前と JavaScript の1行だけ（「読み込んでいます」「読み込めていません」を出さない）', text === 'ゆくえ（仮称） このページを表示するには、JavaScript を有効にしてください。', text);
+    if (SHOTS) await p5.screenshot({ path: `${SHOTS}/boot-noscript-320-light.png` });
+    await c5.close();
+  }
+
+  // 画面の CSS も届かないときは、ブラウザーの色で出す（暗い色の設定なら暗く）
+  const c3 = await browser.newContext({ viewport: { width: 390, height: 700 }, locale: 'ja-JP', colorScheme: 'dark' });
+  await c3.route('**/*', route => {
+    const url = route.request().url();
+    if (!url.startsWith(BASE) || /\/assets\/index-[^/]*\.(?:js|css)$/.test(url)) return route.abort();
+    return route.continue();
+  });
+  const p3 = await c3.newPage();
+  await p3.goto(BASE + '#home');
+  const scheme = await p3.evaluate(() => getComputedStyle(document.documentElement).colorScheme);
+  check(where, '暗い色の設定では、CSS が届かなくても暗い地で出す', scheme === 'dark', scheme);
+  if (SHOTS) await p3.screenshot({ path: `${SHOTS}/boot-nocss-390-dark.png` });
+  await c3.close();
+
+  const c2 = await browser.newContext({ viewport: { width: 1440, height: 900 }, locale: 'ja-JP' });
+  await c2.route('**/*', route => (route.request().url().startsWith(BASE) ? route.continue() : route.abort()));
+  // 決まりに止められたもの（style の属性・スクリプト・つなぐ先）を数える
+  await c2.addInitScript(() => {
+    window.__cspHits = [];
+    document.addEventListener('securitypolicyviolation', e => window.__cspHits.push(`${e.effectiveDirective} ${e.blockedURI}`));
+  });
+  const p2 = await c2.newPage();
+  await p2.goto(BASE + '#home');
+  await p2.waitForSelector('section.view[data-view="home"]');
+  check(where, '画面ができたら、index.html の表示は残らない', (await p2.locator('.boot').count()) === 0, undefined);
+  const meta = await p2.evaluate(() => ({
+    csp: document.querySelector('meta[http-equiv="Content-Security-Policy"]')?.getAttribute('content') ?? null,
+    referrer: document.querySelector('meta[name="referrer"]')?.getAttribute('content') ?? null,
+    cspFirst: document.head.querySelector('meta[http-equiv="Content-Security-Policy"]') === document.head.querySelectorAll('meta')[1]
+  }));
+  const rules = new Map((meta.csp || '').split(';').map(r => r.trim().split(/\s+/)).map(([k, ...v]) => [k, v.join(' ')]));
+  check(where, '安全の決まり（CSP）：スクリプトはこのサイトからだけ、プラグインなし、<base> の書きかえなし', rules.get('script-src') === "'self'" && rules.get('object-src') === "'none'" && rules.get('base-uri') === "'none'" && /^'self'( https?:\/\/\S+)?$/.test(rules.get('connect-src') || '') && meta.cspFirst, meta);
+  check(where, 'リンク先に、どのページから来たかを送らない（referrer）', meta.referrer === 'no-referrer', meta.referrer);
+  // style の属性は許さない（画面の色や長さは要素の style に直接書くので、決まりにかからない）。どの画面でも止められるものがない
+  check(where, '安全の決まり（CSP）：style の属性を許す決まりは書かない', !rules.has('style-src-attr') && !/'unsafe-inline'/.test(meta.csp || ''), meta.csp);
+  const cspViews = ['home', 'flow', 'updates', 'find', 'watch', 'me', 'apply', 'connect', 'about', 'projects', 'search/' + encodeURIComponent('子育て')];
+  for (const v of cspViews) {
+    await p2.evaluate(h => {
+      window.location.hash = h;
+    }, v);
+    await p2.waitForSelector(`section.view[data-view="${v.split('/')[0]}"]`);
+    await p2.waitForTimeout(400);
+  }
+  // ホームの帯（色と長さを React の style で付ける）が、決まりの下でも出ている
+  await p2.evaluate(() => {
+    window.location.hash = 'home';
+  });
+  await p2.waitForSelector('#v-home .hm-seg');
+  const seg = await p2.locator('#v-home .hm-seg').first().evaluate(a => ({ grow: getComputedStyle(a).flexGrow, bg: getComputedStyle(a).backgroundColor, w: a.getBoundingClientRect().width }));
+  const hits = await p2.evaluate(() => window.__cspHits);
+  check(where, `安全の決まりの下で、${cspViews.length}の画面に止められたものがない`, hits.length === 0, hits.slice(0, 5));
+  check(where, '安全の決まりの下でも、ホームの帯の色と長さが付く', Number(seg.grow) > 0 && seg.bg !== 'rgba(0, 0, 0, 0)' && seg.w > 20, seg);
+  await c2.close();
+}
+
+/* ---------- データが届かないとき（サーバーが答えないまま）：時間を区切って、読み直せる形にする ---------- */
+async function silent(R) {
+  const { browser, NOW_MS } = R;
+  const where = 'データが届かない';
+  console.log(`\n== ${where} ==`);
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  let silent = true;
+  let asked;
+  const seen = new Promise(r => (asked = r));
+  const hung = [];
+  await context.route('**/*', route => {
+    const url = route.request().url();
+    if (!url.startsWith(BASE)) return route.abort();
+    if (silent && url.includes('/data/budget/')) {
+      // 答えない（あとで片づける）
+      hung.push(route);
+      asked();
+      return undefined;
+    }
+    return route.continue();
+  });
+  const page = await context.newPage();
+  // 画面の時計だけを進める（実際に15秒待たない）
+  await page.clock.install({ time: NOW_MS });
+  await page.goto(BASE + '#home');
+  await seen;
+  await page.waitForSelector('.state[role="status"]');
+  check(where, 'はじめは「読み込んでいます」の一言だけ', (await page.locator('.state').innerText()).trim() === 'データを読み込んでいます…', await page.locator('.state').innerText());
+  await page.clock.fastForward('00:05');
+  await page.waitForSelector('.state[role="status"] .wait-note', { timeout: 5000 });
+  const note = await page.locator('.state .wait-note').innerText();
+  check(where, '待つのが長くなったら、まだ待っていることを言葉で伝える', note.includes('まだ読み込んでいます'), note);
+  await page.clock.fastForward('00:11');
+  await page.waitForSelector('.state[role="alert"]', { timeout: 5000 });
+  const msg = await page.locator('.state').innerText();
+  check(where, '答えが無いままでも、時間を区切って「読み込めませんでした」に変わる（どのデータかを、ふつうの名前で）', msg.includes('データを読み込めませんでした') && msg.includes('予算の数字（読み込めませんでした）') && !JARGON.test(msg), msg);
+  silent = false;
+  for (const r of hung) await r.abort().catch(() => undefined);
+  await page.click('.state button');
+  await page.waitForSelector('section.view[data-view="home"]');
+  check(where, '「もう一度読み込む」で読み直せる', (await page.locator('#v-home').count()) === 1, undefined);
+  await context.close();
+}
+
+/* ---------- 読み込み中、動きを減らす設定 ---------- */
+async function loading(R) {
+  const { browser } = R;
+  const where = '読み込み中・動きを減らす';
+  console.log(`\n== ${where} ==`);
+  const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, reducedMotion: 'reduce' });
+  let release;
+  const gate = new Promise(r => (release = r));
+  await context.route('**/*', async route => {
+    const url = route.request().url();
+    if (!url.startsWith(BASE)) return route.abort();
+    if (url.includes('/data/')) await gate;
+    return route.continue();
+  });
+  const page = await context.newPage();
+  await page.goto(BASE);
+  await page.waitForSelector('.state[role="status"]');
+  check(where, '読み込み中の表示', (await page.locator('.state').innerText()).trim() === 'データを読み込んでいます…', undefined);
+  release();
+  await page.waitForSelector('section.view[data-view="home"]');
+  // 「一度に出す」は、かかった時間ではなく、ページがしたことで見る（混んだ機械でも同じ結果になるように）：
+  // 新しい答えの吹き出しが持った文字を、変わるたびにすべて書きとめ、途中までの文字が一度も出ず、出たのは最後の文字だけかを見る
+  const before = await page.locator('.dock .msg.ai').count();
+  await page.evaluate(n => {
+    const seen = (window.__bubbleTexts = []);
+    new MutationObserver(() => {
+      const msgs = document.querySelectorAll('.dock .msg.ai');
+      for (let i = n; i < msgs.length; i++) {
+        const b = msgs[i].querySelector('.bub:not(.thinking)');
+        const t = b ? b.textContent : '';
+        if (t && seen[seen.length - 1] !== t) seen.push(t);
+      }
+    }).observe(document.body, { subtree: true, childList: true, characterData: true });
+  }, before);
+  await page.click('.dock .sugg button >> nth=1');
+  await page.waitForSelector('.dock .msg.ai .act');
+  const texts = await page.evaluate(() => window.__bubbleTexts);
+  const final = await page.locator('.dock .msg.ai').last().locator('.bub:not(.thinking)').textContent();
+  check(where, '動きを減らす設定では、答えを一度に出す', texts.length === 1 && texts[0] === final, { texts: texts.length, first: (texts[0] || '').slice(0, 30), final: (final || '').slice(0, 30) });
+  const dur = await page.evaluate(() => getComputedStyle(document.querySelector('.fl .rib')).transitionDuration);
+  check(where, '動きを減らす設定では、図の変化を待たせない', dur === '0s', dur);
+  await context.close();
+}
+
+/** 知らない画面の名前（checks/shared/nothere.cjs）：ホームを出し、その上に1行 */
+async function notHere(R) {
+  for (const [width, scheme] of FRAMES) {
+    const { where, page, arrive, fromHome, once, sayOf, done } = await openNotHere(R, [width, scheme]);
+    await fromHome();
+    const title = '「updatez」という画面は、このサイトにありません。';
+    const r = await arrive('updatez', 'home');
+    check(where, '知らない画面の名前：ホームを出し、その上に1行', r.lines === 1 && r.line.startsWith(title) && r.line.includes('ホームを出しています。'), r);
+    check(where, '知らない画面の名前：行き先はサイト内をさがす。アドレスは書きかえない', JSON.stringify(r.ways) === JSON.stringify([['#search', 'サイト内をさがす']]) && r.hash === '#updatez', r);
+    check(where, '知らない画面の名前：1回だけ読み上げる', once(r.said, sayOf(title, 'ホームを出しています。')), r.said);
+    if (SHOTS) await page.screenshot({ path: path.join(SHOTS, `nothere-view-${width}-${scheme}.png`) });
+    await page.evaluate(() => (window.location.hash = 'home'));
+    await page.waitForFunction(() => !document.querySelector('main .nh-line'), null, { timeout: 4000 }).catch(() => undefined);
+    check(where, '知らない画面の名前：ホームへ行くと、1行は消える', (await page.locator('main .nh-line').count()) === 0, undefined);
+    await done();
+  }
+}
+
+/** データが読めないとき（必須のファイル。無くてもよいファイルが無いときは、find.failed・about.failed） */
+async function failed(R) {
+  const { browser } = R;
+  const where = '読み込みの失敗';
+  console.log(`\n== ${where} ==`);
+  const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  let fail = true;
+  await context.route('**/*', route => {
+    const url = route.request().url();
+    if (!url.startsWith(BASE)) return route.abort();
+    if (fail && url.includes('/data/budget/')) return route.fulfill({ status: 503, body: 'busy' });
+    if (fail && url.includes('/data/updates/')) return route.fulfill({ status: 200, contentType: 'application/json', body: '{"items": [' });
+    if (url.includes('/data/programs/jgrants.json')) return route.fulfill({ status: 404, body: '' });
+    return route.continue();
+  });
+  const page = await context.newPage();
+  await page.goto(BASE + '#flow');
+  await page.waitForSelector('.state[role="alert"]');
+  const msg = await page.locator('.state').innerText();
+  check(where, '読めなかったことと、どのデータかを、ふつうの名前で伝える（ファイルの名前と応答の番号は出さない）', msg.includes('データを読み込めませんでした') && msg.includes('予算の数字（読み込めませんでした）') && msg.includes('政策の動き（読み込めませんでした）') && !msg.includes('.json') && !msg.includes('503'), msg);
+  check(where, '上のナビは出ている', (await page.locator('.hdr .nav a[aria-current="page"]').innerText()) === 'お金の流れ', undefined);
+  fail = false;
+  await page.click('.state button');
+  await page.waitForSelector('section.view[data-view="flow"]');
+  check(where, '「もう一度読み込む」で読み直せる', (await page.locator('svg.fl g.nd').count()) > 5, undefined);
+  await context.close();
+}
+
+module.exports = { crash, shell, boot, silent, loading, notHere, failed };
