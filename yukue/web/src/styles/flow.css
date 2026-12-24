@@ -123,6 +123,7 @@
 .fl-pond-head>.lnk{display:inline-block;padding:9px 0}
 .mn-pl{display:grid;grid-template-columns:132px minmax(0,1fr) auto;column-gap:20px;align-items:center;padding:14px 0 16px}
 .mn-left{font-size:17px;font-weight:700;white-space:nowrap}
+.mn-left b{white-space:normal}
 .mn-left .n{margin:0 3px;font-size:46px;font-weight:300;line-height:1}
 .is-soon .mn-left{color:var(--on-deep-soon)}
 .mn-pl h3{font-size:18px;font-weight:700;line-height:1.5}

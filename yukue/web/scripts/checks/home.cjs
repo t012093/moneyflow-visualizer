@@ -1291,6 +1291,76 @@ async function pond(R) {
   }
 }
 
+/*
+ * ---------- ウォッチ中の締切の行：いつまでか（年・日・曜日・時刻）を、どの幅でも切らず、「外す」に重ねず、日付の途中で折らない。
+ * お金の流れの池も、同じことを言う（手順の期限が無い・過ぎた・まだ・過ぎたものとまだのもの）。時計は年の終わり（締切に年が付く、いちばん長い形）と、年の初め ----------
+ */
+async function duePonds(R) {
+  const { browser, data, today } = R;
+  const y = Number(today.slice(0, 4));
+  const use = data.budget.use.find(u => u.theme);
+  const src = data.programs.find(p => p.deadline) || data.programs[0];
+  const id = `${cases.SYN}due`;
+  const ask = '事業支援計画書（様式4）の発行依頼';
+  const end = `${y + 1}-01-07`;
+  const RUNS = [
+    { name: '手順の期限は無い', day: `${y}-12-25`, cutoffs: [], left: 'あと13日', steps: [], near: true },
+    { name: '手順の期限を過ぎた', day: `${y}-12-25`, cutoffs: [{ what: ask, date: `${y}-12-18` }], left: '依頼済みの人だけ', steps: [d => `${ask}は${d(`${y}-12-18`)}で締め切られました。`], near: false },
+    { name: '手順の期限がまだ', day: `${y}-12-25`, cutoffs: [{ what: ask, date: `${y}-12-30` }], left: 'あと5日', steps: [d => `${ask}は${d(`${y}-12-30`)}まで（あと5日）。`], ahead: true, near: true },
+    { name: '過ぎた期限と、まだの期限', day: `${y}-12-25`, cutoffs: [{ what: '申し込み', date: `${y}-12-18` }, { what: ask, date: `${y}-12-30` }], left: '依頼済みの人だけ', steps: [d => `申し込みは${d(`${y}-12-18`)}で締め切られました。`, d => `${ask}は${d(`${y}-12-30`)}まで（あと5日）。`], ahead: true, near: false },
+    { name: '年の初め', day: `${y + 1}-01-05`, cutoffs: [], left: 'あと2日', steps: [], near: true }
+  ];
+  for (const r of RUNS) {
+    const item = { ...src, id, name: '作った補助金（通常枠）', status: 'open', theme: use.theme, deadline: end, statusText: `受付中 ・ ${y + 1}年1月7日 17時まで`, link: { name: 'ページ', url: 'https://example.go.jp/due' }, cutoffs: r.cutoffs };
+    delete item.sources;
+    delete item.apply;
+    const watch = { matters: [], conds: [], deadlines: [{ key: `prog:${id}`, title: item.name, date: end }], follow: [], seen: `${r.day}T00:00:00.000Z` };
+    const { context, page } = await cases.open(browser, BASE, {
+      options: { viewport: { width: 390, height: 844 }, locale: 'ja-JP', timezoneId: 'Asia/Tokyo', storageState: { cookies: [], origins: [{ origin: new URL(BASE).origin, localStorage: [{ name: 'yukue.watch', value: JSON.stringify(watch) }] }] } },
+      files: { 'programs/curated.json': [...data.programs, item] }
+    });
+    await page.clock.setFixedTime(new Date(`${r.day}T03:00:00Z`));
+    const d = ymd => forms.dayText(ymd, r.day);
+    const want = flat(`${r.steps.map(f => f(d)).join('')}${r.ahead ? '申請は' : ''}${d(end)}17時まで`);
+    for (const [name, hash, sel, leftSel] of [['ホーム', '#home', '#homeWatchRows li', '.hm-pd'], ['お金の流れ', `#flow/${use.id}`, '#fl-watched li', '.mn-left']]) {
+      const where = `ウォッチ中の締切の行/${r.name}/${name}`;
+      await page.goto(BASE + hash);
+      await page.waitForSelector(`${sel} [data-drop]`);
+      await page.evaluate(() => document.fonts.ready);
+      const bad = [];
+      let said = null;
+      for (const width of [320, 340, 360, 390, 430, 720, 1024, 1440]) {
+        await page.setViewportSize({ width, height: 844 });
+        await page.waitForTimeout(80);
+        const v = await page.locator(sel).first().evaluate((li, leftSel) => {
+          const p = li.querySelector('h3 + p');
+          const drop = li.querySelector('[data-drop]').getBoundingClientRect();
+          const dates = [...p.querySelectorAll('.up-nw')].filter(e => /日/.test(e.textContent)).map(e => {
+            const g = document.createRange();
+            g.selectNodeContents(e);
+            const rs = [...g.getClientRects()].filter(q => q.width > 1);
+            const [left, right, top, bottom] = [Math.min(...rs.map(q => q.left)), Math.max(...rs.map(q => q.right)), Math.min(...rs.map(q => q.top)), Math.max(...rs.map(q => q.bottom))];
+            let cut = right > innerWidth;
+            for (let a = e.parentElement; a && a !== li.parentElement; a = a.parentElement) {
+              const q = a.getBoundingClientRect();
+              if (/hidden|clip/.test(getComputedStyle(a).overflow) && (right > q.right + 1 || bottom > q.bottom + 1)) cut = true;
+            }
+            const hit = right > drop.left + 1 && left < drop.right - 1 && bottom > drop.top + 1 && top < drop.bottom - 1;
+            return { text: e.textContent, lines: new Set(rs.map(q => Math.round(q.bottom))).size, cut, hit };
+          });
+          return { left: li.querySelector(leftSel).textContent.replace(/\s+/g, ''), text: p.textContent.replace(/\s+/g, ''), near: li.classList.contains('is-soon'), dates };
+        }, leftSel);
+        said = v;
+        const no = v.dates.filter(x => x.cut || x.hit || x.lines > 1);
+        if (!v.dates.length || no.length) bad.push({ width, no });
+      }
+      check(where, '残りの日数（期限を過ぎたら「依頼済みの人だけ」で、知らせの色にしない）と、手順の期限と、時刻までの締切を言う', said.left === r.left && said.near === r.near && said.text.startsWith(want), { said, want });
+      check(where, '日付と時刻は、320〜1440px のどの幅でも、切れず、途中で折れず、「外す」に重ならない', bad.length === 0, bad);
+    }
+    await context.close();
+  }
+}
+
 /* ---------- ホーム：中身の無い節は、出さないか、本当のことを言う（予定が無い・補助金が無い・法案が無い・まとめが無い） ---------- */
 async function empty(R) {
   const { browser, data } = R;
@@ -1352,4 +1422,4 @@ async function waves(R) {
   }
 }
 
-module.exports = { walk, walkUses, walkGrants, walkBills, walkPrograms, walkAsk, pond, empty, waves, grantsSoon, figures, askBrief, made, calls, callsAgenda, midnight, stopped, failed, hold };
+module.exports = { walk, walkUses, walkGrants, walkBills, walkPrograms, walkAsk, pond, duePonds, empty, waves, grantsSoon, figures, askBrief, made, calls, callsAgenda, midnight, stopped, failed, hold };

@@ -151,6 +151,7 @@ src/
     watchRow.ts, standText.ts  ウォッチの画面のことば：帯の1文・中のメニュー・締切の行（watchRow.ts）、待ち受けの条件（standText.ts）
     due.ts                 行のいちばん左に出す「いつまで」。99日先までは残りの日数、その先は日付を大きく。制度をさがす・マイページ・ウォッチ・申請の準備・
                            ホームで同じ形になるように、ここだけで決める
+                           ウォッチ中の締切の行のことば（watchedDue）は、ホームの池とお金の流れの池で同じ
     find.ts                制度のえらび方：組（groupPrograms・groupAll・fitList）と並び（byDue・programsFor）、受付のようすのことば、先に済ませる手順の期限（cutoffOf）、
                            設定とくらべた理由（reasonsOf）、帯の答え
     prep.ts                申請の準備の中身（対象を確かめる・書類をそろえる）と進み、制度の行のいちばん右のボタン（progAct）。確かめた印は、対象の文そのものを

@@ -4,12 +4,11 @@
  */
 import { useMemo, type ReactNode } from 'react';
 import { dayText } from '../../lib/dates.ts';
-import { dueView, rowAmt } from '../../lib/due.ts';
-import { cutNextText, cutPastText } from '../../lib/find.ts';
+import { rowAmt, watchedDue } from '../../lib/due.ts';
 import { homeWatch, pondDeadlines } from '../../lib/homeWatch.ts';
 import { removedKey, watchWith } from '../../lib/removed.ts';
 import { grantMeta } from '../../lib/homeGrants.ts';
-import { changeMeta, endLabel, hasWatches, NEAR_DAYS, summarizeWatch, type DeadlineTile } from '../../lib/watch.ts';
+import { changeMeta, hasWatches, summarizeWatch, type DeadlineTile } from '../../lib/watch.ts';
 import { useApp, useUi } from '../../state/context.ts';
 import { routeHref, textArg } from '../../state/route.ts';
 import { FileNote, fileWaits, watchNeeds } from '../FileNote.tsx';
@@ -46,7 +45,7 @@ export function WatchPond() {
   const due = (whole ? pondDeadlines(w.deadlines, whole, new Set(gone.keys())) : w.deadlines).map((d): Line => {
     const r = gone.get(d.key);
     if (r) return { key: removedKey(r), soon: false, body: <UndoLine name={r.item.title} onBack={() => undo.back(r)} /> };
-    return { key: d.key, soon: !d.stepPast && d.left <= NEAR_DAYS, body: <Deadline d={d} today={today} onDrop={() => drop(d)} /> };
+    return { key: d.key, soon: watchedDue(d, today).soon, body: <Deadline d={d} today={today} onDrop={() => drop(d)} /> };
   });
   const lines: Line[] = [
     ...w.changes.map(c => ({
@@ -139,7 +138,7 @@ function PondGo({ when, onGo, sub, children }: { when: string; onGo: () => void;
 
 function Deadline({ d, today, onDrop }: { d: DeadlineTile; today: string; onDrop: () => void }) {
   const { model } = useApp();
-  const v = dueView(d.date, today);
+  const v = watchedDue(d, today);
   const nameId = `hw-${d.key}`;
   const name = <AiAfter text={d.title} ai={d.ai ? d.title : null} />;
   const c = d.c;
@@ -147,17 +146,17 @@ function Deadline({ d, today, onDrop }: { d: DeadlineTile; today: string; onDrop
   const meta = c?.prog ? rowAmt(c.prog) : grant ? grantMeta(grant, today, false).join('・') : '';
   return (
     <div className="hm-pr">
-      <p className={v?.n && !d.stepPast ? 'hm-pd' : 'hm-pd is-day'}>{d.stepPast ? '依頼済みの人だけ' : v?.n ? <Num n={v.n} before="あと" after="日" /> : (v?.word ?? v?.day)}</p>
+      <p className={v.n === undefined ? 'hm-pd is-day' : 'hm-pd'}>{v.n === undefined ? v.word : <Num n={v.n} before="あと" after="日" />}</p>
       <div>
         <h3 id={nameId}>{c ? <a href={routeHref(c.src === 'update' ? 'updates' : 'find', textArg(c.id))}>{name}</a> : name}</h3>
         <p>
-          {(d.stepPast || d.step) && (
-            <span className="sn">
-              <KeepDates text={d.stepPast ? `${cutPastText(d.stepPast, today)}。` : d.step ? `${cutNextText(d.step, today)}。` : ''} />
+          {v.steps.map(s => (
+            <span key={s} className="sn">
+              <KeepDates text={s} />
             </span>
-          )}
+          ))}
           <span className="nb">
-            <KeepDates text={`${d.step ? '申請は' : ''}${endLabel(d, today)}まで`} />
+            <KeepDates text={v.until} />
           </span>
           {meta && <span className="hm-pm">{meta}</span>}
         </p>
