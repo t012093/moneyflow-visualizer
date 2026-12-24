@@ -2,7 +2,7 @@ import { z } from 'zod';
 import type { ActionLabelRule, ChatAction, ChatActionKind, ChatViewId } from '../../shared/chat.ts';
 import type { CatalogItem, JGrant, Matter, RsProject, RsProjectLite, SourceLink, ThemeId, UpdateItem } from '../../shared/types.ts';
 import { looselyIncludes, ministryName, type Budget, type BudgetEntry, type DataStore, type Indexed, type Prog, type RsIdx } from './data.ts';
-import { addDays, amountText, calendarWhenText, capLimit, choOf, clip, dayText, dedupeSources, fmtYen, looserTerms, norm, pct, perPerson, score, terms, YMD_RE, type Amountish } from './text.ts';
+import { addDays, amountText, calendarEndDate, calendarWhenText, capLimit, choOf, clip, dayText, dedupeSources, fmtYen, looserTerms, norm, pct, perPerson, score, terms, YMD_RE, type Amountish } from './text.ts';
 
 /**
  * データを調べる道具。MCPサーバーと「AIに聞く」の両方が、この定義をそのまま使う。
@@ -1353,7 +1353,8 @@ const getCalendar = tool({
     if (!cal) return unavailable('予定');
     const until = addDays(today, Math.min(366, Math.max(0, Math.round(days ?? 60))));
     const up = data.updates();
-    const hits = cal.filter(c => c.date >= today && c.date <= until);
+    // 日の決まっていない予定（「12月下旬」）は、並べ替えのための日を過ぎても、その時期が終わるまで「これから」
+    const hits = cal.filter(c => calendarEndDate(c.date, c.when) >= today && c.date <= until);
     const n = capLimit(limit);
     const items = hits.slice(0, n).map(c => {
       const u = c.updateId ? up?.byId.get(c.updateId) : undefined;
