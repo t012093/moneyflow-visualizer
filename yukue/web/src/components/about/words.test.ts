@@ -6,10 +6,10 @@ const status = (over: Partial<CollectionStatus> = {}): CollectionStatus => ({ gr
 
 describe('集められなかった情報源の1文', () => {
   it('1つでも集められていなければ、その数と、わけのある所', () => {
-    expect(failText(status({ failing: 1 }), null)).toBe('1件。わけと、発表元のページは、下の表にあります。');
-    expect(failText(status({ failing: 1 }), null, ['国税庁 新着情報'])).toBe('1件（国税庁 新着情報）。わけと、発表元のページは、下の表にあります。');
-    expect(failText(status({ failing: 4 }), null, ['あ', 'い', 'う', 'え'])).toBe('4件。わけと、発表元のページは、下の表にあります。');
-    expect(failText(status({ failing: 1200 }), 'ほかの1つは、定例の発表しか届いていません')).toContain('1,200件。');
+    expect(failText(status({ failing: 1 }), null)).toBe('1つ。わけと、発表元のページは、下の「情報源ごとの記録を見る」を開くと出ます。');
+    expect(failText(status({ failing: 1 }), null, ['国税庁 新着情報'])).toBe('1つ（国税庁 新着情報）。わけと、発表元のページは、下の「情報源ごとの記録を見る」を開くと出ます。');
+    expect(failText(status({ failing: 4 }), null, ['あ', 'い', 'う', 'え'])).toBe('4つ。わけと、発表元のページは、下の「情報源ごとの記録を見る」を開くと出ます。');
+    expect(failText(status({ failing: 1200 }), 'ほかの1つは、定例の発表しか届いていません')).toContain('1,200個。');
   });
   it('読めていない記録があるあいだは、「どれも集められています」と言い切らない', () => {
     expect(failText(status(), null)).toBe('どれも集められています。');
@@ -29,10 +29,11 @@ describe('載せている数', () => {
   });
 });
 
-describe('取り方ごとの数', () => {
-  it('0 の取り方は言わない。数は、前のことばから離れない', () => {
+describe('集め方ごとの数', () => {
+  it('0 の集め方は言わない。数は、前のことばから離れない', () => {
     const kinds = Object.fromEntries(Object.keys(status().kinds).map((k, i) => [k, i === 0 ? 13 : i === 1 ? 2 : 0])) as CollectionStatus['kinds'];
     expect(kindsText(kinds).split('・')).toHaveLength(2);
-    expect(kindsText(kinds)).toMatch(/\u00a013・.+\u00a02$/);
+    expect(kindsText(kinds)).toMatch(/^集め方：.+\u00a013・.+\u00a02$/);
+    expect(kindsText(status().kinds)).toBe('');
   });
 });

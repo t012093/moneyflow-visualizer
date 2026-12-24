@@ -123,9 +123,9 @@ export function latestIso(values: readonly (string | null | undefined)[]): strin
 export interface SourceOverview {
   /** 情報源の数 */
   sources: number;
-  /** 直近の記録で取れなかった情報源の数（手で取り込む情報源は、数えない） */
+  /** 直近の記録で集められなかった情報源の数（手で取り込む情報源は、数えない） */
   failing: number;
-  /** 取り方ごとの数 */
+  /** 集め方ごとの数 */
   kinds: Record<SourceStatus['kind'], number>;
   /** 最後に取れた日時（どの情報源でも、いちばん新しいもの） */
   lastOk: string | null;
@@ -160,7 +160,7 @@ export interface RunRecord {
 /** 収集の記録は2つ：政策の動きと補助金（runs/latest.json。毎日）と、大きなデータ（runs/datasets.json。毎週と手で） */
 export const COLLECTION_GROUPS = [
   { key: 'updates', label: '政策の動き・補助金' },
-  { key: 'datasets', label: '事業・データの目録' }
+  { key: 'datasets', label: '事業と、国のデータの目録' }
 ] as const;
 
 export type CollectionKey = (typeof COLLECTION_GROUPS)[number]['key'];
@@ -171,7 +171,7 @@ export interface CollectionGroup {
   state: RecordState;
   /** この記録の情報源の数（読めていなければ 0） */
   sources: number;
-  /** 直近の記録で取れなかった情報源の数 */
+  /** 直近の記録で集められなかった情報源の数 */
   failing: number;
   /** 最後に取れた日時（ISO）。どれからも取れていなければ null */
   lastOk: string | null;
@@ -189,7 +189,7 @@ export interface CollectionStatus {
   unread: CollectionGroup[];
 }
 
-/** 2つの収集の記録から、情報源の数・取れなかった数・記録ごとの最後に取れた日時を出す */
+/** 2つの収集の記録から、情報源の数・集められなかった数・記録ごとの最後に取れた日時を出す */
 export function collectionStatus(updates: RunRecord, datasets: RunRecord): CollectionStatus {
   const records: Record<CollectionKey, RunRecord> = { updates, datasets };
   const groups = COLLECTION_GROUPS.map(({ key, label }): CollectionGroup => {
@@ -211,7 +211,7 @@ export function collectionStatus(updates: RunRecord, datasets: RunRecord): Colle
 
 /**
  * 記録ごとの一行（ホームの「データの新しさ」と、このページのまとめ）。
- * 「11月25日（水）7:38（8日前） ・ 21の情報源」（日時は lib/dates.ts の collectedText）。取れなかった情報源があれば「（2つは取れませんでした）」。
+ * 「11月25日（水）7:38（8日前） ・ 21の情報源」（日時は lib/dates.ts の collectedText）。集められなかった情報源があれば「（2つは集められませんでした）」。
  * 読めなかった記録は、読めなかったと言う（数は出さない。0 とは言わない）
  */
 export function groupLine(g: CollectionGroup, today: string): string {
@@ -220,8 +220,8 @@ export function groupLine(g: CollectionGroup, today: string): string {
   if (g.state === 'failed') return '収集の記録を読み込めませんでした';
   if (!g.sources) return '収集の記録は、まだありません';
   const at = collectedText(g.lastOk, today);
-  const fail = g.failing ? `（${pieces(g.failing)}は取れませんでした）` : '';
-  return at ? `${at} ・ ${g.sources}の情報源${fail}` : `${g.sources}の情報源から、まだ取れていません`;
+  const fail = g.failing ? `（${pieces(g.failing)}は集められませんでした）` : '';
+  return at ? `${at} ・ ${g.sources}の情報源${fail}` : `${g.sources}の情報源から、まだ集められていません`;
 }
 
 /** Jグランツの、人が読むページ（情報源の URL は機械が読む窓口なので、人には こちらを案内する） */
@@ -268,8 +268,8 @@ type DataKey = keyof typeof files;
 export const DATA_NAMES: Readonly<Record<DataKey, string>> = {
   budget: '予算の数字',
   updates: '政策の動き',
-  programs: '制度の一覧',
-  briefing: '動きのまとめ',
+  programs: '制度',
+  briefing: '新しい動き',
   calendar: '締切と予定',
   jgrants: '受付中の補助金',
   run: '収集の記録',

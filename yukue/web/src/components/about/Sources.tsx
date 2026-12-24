@@ -4,7 +4,6 @@
  * まだ届いていない・読めなかった数は、数の代わりに、そう書く（0 とは言わない）
  */
 import type { ReactNode } from 'react';
-import { FETCH_KIND } from '../../content.ts';
 import { fileStatus, OPTIONAL_KEYS, DATA_FILES } from '../../data/load.ts';
 import { CATALOG_SOURCE_ID, heldCount, listedCount, RS_SOURCE_ID, type RunRecords } from '../../data/runs.ts';
 import {
@@ -32,7 +31,7 @@ import { fileNames, fileWaits } from '../FileNote.tsx';
 import { KeepDates } from '../KeepDates.tsx';
 import { P, Row, Rows, Section, When } from '../Kit.tsx';
 import { SourceLog, type LogRow } from './SourceLog.tsx';
-import { failText, heldFigure, kindsText, type Figure } from './words.ts';
+import { failText, heldFigure, kindsText, kindText, type Figure } from './words.ts';
 
 const count = (n: number): string => n.toLocaleString('ja-JP');
 /** Jグランツの情報源の ID（収集システムの登録名）。受付中の補助金の数も添える */
@@ -47,7 +46,7 @@ interface SubjectProps {
   fig: Figure;
   unit: string;
   what: ReactNode;
-  /** 取り方・いつ集めたか・ほかの数（「 ・ 」でつなぐ） */
+  /** 集め方・いつ集めたか・ほかの数（「 ・ 」でつなぐ） */
   meta: (string | null | undefined | false)[];
   /** このサイトの中の、それを見る画面 */
   go?: { label: string; href: string };
@@ -234,7 +233,7 @@ export function Sources({ records, status, today }: { records: RunRecords; statu
           fig={jgFig}
           unit="件"
           what="Jグランツに出ている補助金の、名前・受付の期間・対象の地域・上限額"
-          meta={[jg ? FETCH_KIND[jg.kind] : null, lastOkOf(jg, today)]}
+          meta={[jg ? kindText(jg.kind) : null, lastOkOf(jg, today)]}
           link={{ name: 'Jグランツ', url: JGRANTS_PORTAL }}
           failed={!!jg && !jg.ok && '直近の収集は失敗しました。'}
         />
@@ -242,7 +241,7 @@ export function Sources({ records, status, today }: { records: RunRecords; statu
           name="事業と支出先"
           fig={heldFigure(records.datasets, heldCount(rs, 'projects'))}
           unit="事業"
-          what="国の事業ごとの予算・執行と、お金が渡った先（行政事業レビュー）"
+          what="国の事業ごとの予算・執行と、支出先（行政事業レビュー）"
           meta={[rsPayees != null && `支出先（法人）は ${count(rsPayees)}`, ...(rsManual ? ['公開された表の取り込み（年に数回）', manualText(rs, today)] : ['公開された表の取り込み（年に数回、手で）', lastOkOf(rs, today)])]}
           go={{ label: '事業と支出先を見る', href: routeHref('projects') }}
           link={{ name: '行政事業レビュー見える化サイト', url: 'https://rssystem.go.jp' }}
@@ -253,7 +252,7 @@ export function Sources({ records, status, today }: { records: RunRecords; statu
           fig={heldFigure(records.datasets, heldCount(cat, 'datasets'))}
           unit="件"
           what="府省などが公開しているデータの、名前・提供元・形式"
-          meta={[cat ? FETCH_KIND[cat.kind] : null, lastOkOf(cat, today)]}
+          meta={[cat ? kindText(cat.kind) : null, lastOkOf(cat, today)]}
           link={{ name: 'e-Govデータポータル', url: 'https://data.e-gov.go.jp' }}
           failed={!!cat && !cat.ok && '直近の収集は失敗しました（前に集めたものを載せています）。'}
         />
@@ -267,7 +266,7 @@ export function Sources({ records, status, today }: { records: RunRecords; statu
           link={budgetHome ? { name: fy.srcChip, url: budgetHome.url } : null}
         />
         <Subject
-          name="制度の一覧"
+          name="制度"
           fig={{ n: model.programs.length, none: null }}
           unit="の制度"
           what="個人・事業者・団体向けの主な制度の、金額と条件"

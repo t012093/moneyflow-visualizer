@@ -146,7 +146,7 @@ export function FoldTitle({ name }: { name: string }) {
       </h1>
       {(over || open) && (
         <button className="lnk pj-title-more" type="button" aria-expanded={open} aria-controls={id} onClick={() => setOpen(!open)}>
-          {open ? '名前をたたむ' : '名前をすべて見る'}
+          {open ? '名前をとじる' : '名前をすべて見る'}
         </button>
       )}
     </>

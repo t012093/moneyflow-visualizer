@@ -501,7 +501,7 @@ async function overview(v) {
   await allBtn.click();
   check(where, '「すべて見る」で全部', (await page.locator('#pjRankM > li').count()) === index.ministries.length && (await allBtn.getAttribute('aria-expanded')) === 'true');
   await allBtn.click();
-  check(where, 'たたむと8つ', (await page.locator('#pjRankM > li').count()) === 8 && (await allBtn.getAttribute('aria-expanded')) === 'false');
+  check(where, 'とじると8つ', (await page.locator('#pjRankM > li').count()) === 8 && (await allBtn.getAttribute('aria-expanded')) === 'false');
   check(where, '一覧は60件', (await page.locator('.pj-list > li').count()) === Math.min(60, lite.length));
   check(where, '「このデータについて」はたたんである', (await page.locator('details.pj-about').getAttribute('open')) === null);
   // 見えている文で比べる（読み上げだけの「新しいタブで開きます」は、出典のリンクの中にあることを別に確かめる）
@@ -790,7 +790,7 @@ async function project(v) {
     const h0 = await page.locator('.pj-clamp-w p').first().evaluate(el => el.clientHeight);
     await more.click();
     const h1 = await page.locator('.pj-clamp-w p').first().evaluate(el => el.clientHeight);
-    check(where, '「続きを読む」で全文', (await more.getAttribute('aria-expanded')) === 'true' && h1 > h0 && (await more.innerText()).includes('たたむ'), { h0, h1 });
+    check(where, '「続きを読む」で全文', (await more.getAttribute('aria-expanded')) === 'true' && h1 > h0 && (await more.innerText()).includes('とじる'), { h0, h1 });
     await more.click();
   }
   const ct = page.locator('.pj-pg .k-more-b').first();

@@ -294,11 +294,11 @@ async function walk(v) {
   // データの新しさ：収集の記録ごとに、最後に取れた日時と情報源の数（大きなデータの記録は、あとから読む）
   await page.waitForFunction(() => !(document.querySelector('.home-fresh') || {}).textContent?.includes('読み込んでいます'), null, { timeout: 8000 }).catch(() => undefined);
   const fresh = flat(await text('.home-fresh'));
-  for (const [label, rec] of [['政策の動き・補助金', data.run], ['事業・データの目録', data.datasets]]) {
+  for (const [label, rec] of [['政策の動き・補助金', data.run], ['事業と、国のデータの目録', data.datasets]]) {
     if (!rec) continue;
     const at = groupAt(rec.sources, today);
     const ng = rec.sources.filter(s => !s.ok).length;
-    check(where, `ホーム：データの新しさ（${label}：日本時間・何日前・情報源の数）`, fresh.includes(flat(`${label}${at} ・ ${rec.sources.length}の情報源${ng ? `（${ng}つは取れませんでした）` : ''}`)), fresh);
+    check(where, `ホーム：データの新しさ（${label}：日本時間・何日前・情報源の数）`, fresh.includes(flat(`${label}${at} ・ ${rec.sources.length}の情報源${ng ? `（${ng}つは集められませんでした）` : ''}`)), fresh);
   }
   check(where, 'ホーム：データの新しさに、ファイルの名前や英語の略語を出さない', !JARGON.test(fresh), fresh);
   // 出典：川は財務省の資料、事業と支出先は行政事業レビュー、補助金はJグランツ
@@ -763,7 +763,7 @@ async function failed(R) {
   const brief = await page.locator('.hm-news .file-note').innerText().catch(() => '');
   const grants = await page.locator('#v-home .hm-due').innerText();
   check(where, 'ホーム：締切と予定が読めなければ、そう書き（「ありません」とは言わない）、読み直せる', /締切と予定(・[^。]+)?を読み込めませんでした。/.test(flat(agenda)) && !agenda.includes('いまのところありません') && (await page.locator('#homeAgenda .file-note button:has-text("もう一度読み込む")').count()) === 1 && !JARGON.test(agenda), agenda);
-  check(where, 'ホーム：動きのまとめが読めなければ、そう書いて読み直せる（代わりに出す動きの下に）', flat(brief).includes('動きのまとめを読み込めませんでした。') && brief.includes('もう一度読み込む'), brief);
+  check(where, 'ホーム：新しい動きのまとめが読めなければ、そう書いて読み直せる（代わりに出す動きの下に）', flat(brief).includes('新しい動きを読み込めませんでした。') && brief.includes('もう一度読み込む'), brief);
   check(where, 'ホーム：補助金の節も、読めなかったと書く（0 とも「—」とも、「ありません」とも書かない）', grants.includes('読み込めませんでした') && !/—|(^|\D)0件|ありません/.test(grants), grants);
   if (SHOTS) await page.screenshot({ path: path.join(SHOTS, 'late-home-failed-1440-light.png'), fullPage: true });
   fail = false;

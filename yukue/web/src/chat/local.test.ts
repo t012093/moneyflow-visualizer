@@ -231,7 +231,7 @@ describe('かんたん応答（手元の規則で答える）', () => {
       expect(a.text, late).not.toMatch(/集めた中で/);
       // 届いたときに動くのは、ふだんと同じ「政策の動きを表示」。読めなかったときは、その下に、まとめだけを読み直すボタン
       expect(a.action?.run, late).toEqual({ kind: 'updates', type: 'all', theme: 'all' });
-      expect(a.actions, late).toEqual(late === 'failed' ? [{ label: '動きのまとめをもう一度読み込む', run: { kind: 'retry', file: 'briefing' } }] : undefined);
+      expect(a.actions, late).toEqual(late === 'failed' ? [{ label: '新しい動きをもう一度読み込む', run: { kind: 'retry', file: 'briefing' } }] : undefined);
     }
     // ファイルは読めて、まとめがまだ無い（briefing が null）ときは、ふだんどおり何も言わない
     const none = makeModel({ updates: { generatedAt: '2026-11-24T09:00:00.000Z', items: updates }, briefing: null });

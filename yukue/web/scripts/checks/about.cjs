@@ -19,11 +19,11 @@ const { REPLIES, openNoFile } = require('./shared/nofile.cjs');
 
 const WEB = path.join(__dirname, '../..');
 const SECTIONS = ['about-sources', 'about-credits', 'about-rules', 'about-limits', 'about-privacy', 'about-apply'];
-/** 取り方の呼び名（この順に数を言う） */
-const HOW = { rss: '新着の配信', api: 'データの窓口', html: 'ページの巡回', file: 'ファイルの取り込み' };
+/** 集め方の呼び名（この順に数を言う） */
+const HOW = { rss: '新着の配信', api: 'データの提供口', html: 'ページを見に行く', file: 'ファイルの取り込み' };
 /** 2つの収集の記録の名前（ホームとこのページで同じ） */
 const UPDATES = '政策の動き・補助金';
-const DATASETS = '事業・データの目録';
+const DATASETS = '事業と、国のデータの目録';
 const RECORD_FILES = { updates: 'data/runs/latest.json', datasets: 'data/runs/datasets.json' };
 const LOG = '#about-log';
 
@@ -36,6 +36,7 @@ const failedOf = sources => sources.filter(s => !s.ok && !isManual(s));
 /** 同じ id は1つに数える */
 const uniq = sources => [...new Map([...sources].reverse().map(s => [s.id, s])).values()];
 const kindsOf = sources =>
+  '集め方：' +
   Object.keys(HOW)
     .map(k => [k, sources.filter(s => s.kind === k).length])
     .filter(([, n]) => n)
@@ -49,7 +50,7 @@ function lineOf(rec, today) {
   if (!rec || !rec.sources.length) return '収集の記録は、まだありません';
   const at = groupAt(rec.sources, today);
   const bad = failedOf(rec.sources).length;
-  return at ? `${at} ・ ${rec.sources.length}の情報源${bad ? `（${bad}つは取れませんでした）` : ''}` : `${rec.sources.length}の情報源から、まだ取れていません`;
+  return at ? `${at} ・ ${rec.sources.length}の情報源${bad ? `（${bad}つは集められませんでした）` : ''}` : `${rec.sources.length}の情報源から、まだ集められていません`;
 }
 
 /** 画面に描かれている文（読み上げだけの文は除く）と、いまの形 */
@@ -101,7 +102,7 @@ const readLog = page =>
         state: tr.dataset.state,
         name: flat(c.querySelector('th').textContent),
         link: (tr.querySelector('th a') || { getAttribute: () => null }).getAttribute('href'),
-        how: main(cell('取り方')),
+        how: main(cell('集め方')),
         result: main(cell('結果')),
         why: subs(cell('結果')),
         listed: main(cell('掲載中')),
@@ -221,7 +222,7 @@ function wrongRows(rows, sources, { listed, routine, routineIds, grants, today }
     if (!r) return say('行', s.name);
     const name = s.id === 'jgrants' ? 'Jグランツ（補助金の一覧）' : s.name;
     if (r.name !== name) say('名前', name);
-    if (r.how !== HOW[s.kind]) say('取り方', HOW[s.kind]);
+    if (r.how !== HOW[s.kind]) say('集め方', HOW[s.kind]);
     const state = isManual(s) ? 'manual' : s.ok ? (routineIds.includes(s.id) ? 'routine' : 'ok') : s.failures > 1 ? 'failing' : 'failed';
     if (r.state !== state) say('印', state);
     const last = s.lastOk || (s.ok ? s.checkedAt : null);
@@ -272,9 +273,9 @@ async function walk(v) {
     const rules = await page.locator('#about-rules details.fold-row').evaluateAll(ds => ds.map(d => ({ head: d.querySelector('.fold-h').textContent.trim(), by: [...d.querySelector('.fold-m').childNodes].filter(n => n.nodeType === 3).map(n => n.data).join('').trim() })));
     const chatRow = rules.find(r => r.head === '「AIに聞く」の答え');
     check(where, 'このサイトについて：規則とAIは、1つ1行で、だれが作るかの印つき', rules.length >= 6 && rules.every(r => r.by && r.by.split('と').every(m => ['規則', 'AI', '人'].includes(m))) && !!chatRow && chatRow.by === '規則', rules);
-    const brief = rules.find(r => r.head === '動きのまとめ');
+    const brief = rules.find(r => r.head === '新しい動き');
     const method = data.briefing && data.briefing.method;
-    check(where, 'このサイトについて：動きのまとめの作り方は、まとめのファイルに書いてあるとおり', !!brief && (!data.briefing || brief.by === (method === 'ai' ? '規則とAI' : method === 'curated' ? '人' : '規則')), { brief, method });
+    check(where, 'このサイトについて：新しい動きの作り方は、まとめのファイルに書いてあるとおり', !!brief && (!data.briefing || brief.by === (method === 'ai' ? '規則とAI' : method === 'curated' ? '人' : '規則')), { brief, method });
     // 段階は、題か説明に段階を言うことばがあるときと、閣議で決めた案件にだけ付ける（collector/src/classify.ts）。分からないときに付けないことを、ここでも言う
     const stageFold = page.locator('#about-rules details.fold-row', { has: page.locator('.fold-h', { hasText: '種類・分野・段階・重要度' }) });
     await stageFold.locator('summary').click();
@@ -318,7 +319,7 @@ async function walk(v) {
       routine: s => (fromUpdates(s) ? routineN[s.id] || 0 : 0),
       routineIds, grants, today
     });
-    check(where, 'このサイトについて：情報源ごとの記録の、どの行も、収集の記録のとおり（名前・取り方・結果とわけ・掲載中の件数・取れた件数・確認の日時）', wrong.length === 0, wrong.slice(0, 5));
+    check(where, 'このサイトについて：情報源ごとの記録の、どの行も、収集の記録のとおり（名前・集め方・結果とわけ・掲載中の件数・取れた件数・確認の日時）', wrong.length === 0, wrong.slice(0, 5));
     const marks = { fail: await count(`${LOG} .st.fail`), manual: rows.filter(r => r.state === 'manual').length, routine: rows.filter(r => r.state === 'routine').length };
     check(where, 'このサイトについて：失敗した収集元の印（手で取り込むものは「手で更新」、定例の発表しか届いていないものは「定例の発表だけ」）', marks.fail === ng.length && marks.manual === all.filter(isManual).length && marks.routine === routineIds.length, { marks, ng: ng.map(s => s.id), routineIds });
     // 集められなかったものは、発表元のページへ行ける
@@ -351,10 +352,10 @@ async function walk(v) {
     check(where, 'このサイトについて：情報源のリンクは、人が読むページへ', tblLinks.length > 0 && tblLinks.every(human), tblLinks.filter(h => !human(h)));
     checkTable(where, await tableLines(page));
 
-    // 帯・節の見出し・節の注・たたんだ表の見出しの、情報源の数と取り方の数
+    // 帯・節の見出し・節の注・たたんだ表の見出しの、情報源の数と集め方の数
     const n = String(num(sources.length));
     check(where, 'このサイトについて：情報源の数は、どこでも収集の記録の数（帯・節・表の見出し）', seen.band.n === n && seen.band.ans === `${n}の情報源から、国のお金と政策の動きを集めています。` && seen.count === `${n}の情報源` && seen.log === `情報源ごとの記録を見る（${n}）`, { n, band: seen.band, count: seen.count, log: seen.log });
-    check(where, 'このサイトについて：取り方ごとの数は、収集の記録のとおり', seen.note === kindsOf(sources), { note: seen.note, want: kindsOf(sources) });
+    check(where, 'このサイトについて：集め方ごとの数は、収集の記録のとおり', seen.note === kindsOf(sources), { note: seen.note, want: kindsOf(sources) });
     const lines = [[UPDATES, data.run], [DATASETS, data.datasets]].map(([k, rec]) => [k, lineOf(rec, today)]);
     const got = seen.when.filter(w => w.k.endsWith('の収集')).map(w => [w.k.replace(/の収集$/, ''), w.v]);
     check(where, 'このサイトについて：直近の収集（記録ごとの日時と情報源の数）', JSON.stringify(got) === JSON.stringify(lines), { got, lines });
@@ -362,8 +363,8 @@ async function walk(v) {
     // まとめの一言：集められなかった数と名前、わけのある所。無ければ「どれも集められています」
     const say = seen.when[0];
     const wantSay = ng.length
-      ? `${num(ng.length)}件${ng.length <= 3 ? `（${ng.map(s => s.name).join('、')}）` : ''}。わけと、発表元のページは、下の表にあります。${routineIds.length ? `ほかに${routineIds.length}つは、定例の発表しか届いていません。` : ''}`
-      : routineIds.length ? `${routineIds.length}つは、定例の発表しか届いていません（下の表）。` : 'どれも集められています。';
+      ? `${num(ng.length)}${ng.length < 10 ? 'つ' : '個'}${ng.length <= 3 ? `（${ng.map(s => s.name).join('、')}）` : ''}。わけと、発表元のページは、下の「情報源ごとの記録を見る」を開くと出ます。${routineIds.length ? `ほかに${routineIds.length}つは、定例の発表しか届いていません。` : ''}`
+      : routineIds.length ? `${routineIds.length}つは、定例の発表しか届いていません（くわしくは、下の「情報源ごとの記録を見る」）。` : 'どれも集められています。';
     check(where, 'このサイトについて：集められなかった情報源の数と名前を言い、わけのある所を言う', say.k === '集められなかった情報源' && say.v === wantSay && say.failing === ng.length > 0, { say, wantSay });
     // 帯のボタンで、その表が開き、そこへ行く
     await page.evaluate(sel => (document.querySelector(sel).open = false), LOG);
@@ -382,7 +383,7 @@ async function walk(v) {
       事業と支出先: held && held.projects != null ? `${num(held.projects)}事業` : '',
       国のデータの目録: cat && (cat.held || cat.ok) ? `${num(cat.held ? cat.held.datasets : cat.fetched)}件` : '',
       お金の流れ: `${papers}の資料`,
-      制度の一覧: `${num(data.programs.length)}の制度`
+      制度: `${num(data.programs.length)}の制度`
     };
     const gotN = Object.fromEntries(seen.subjects.map(s => [s.name, s.n]));
     check(where, 'このサイトについて：載せているもの6つの数は、どれもデータのファイルのとおり', JSON.stringify(gotN) === JSON.stringify(wants), { gotN, wants });
@@ -405,7 +406,7 @@ async function walk(v) {
       if (isManual(realRs)) check(where, 'このサイトについて：手で取り込むものは「手で更新」と最後に取り込んだ日（失敗とは書かない）', rs.text.includes(`手で更新 ・ 最後に取り込んだのは ${agoAt(realRs.lastOk || realRs.checkedAt, today)}`) && !rs.text.includes('失敗') && !rs.failing, rs.text);
     } else skip(where, 'このサイトについて：支出先（法人）の数も、収集の記録の取り込んだ数', '収集の記録（datasets.json）に、事業と支出先（rs）が無い');
     const checkedDay = data.programs.map(p => p.checkedAt || '').sort().pop();
-    check(where, 'このサイトについて：制度を確かめた日は、制度のファイルのいちばん新しい日', !checkedDay || subj('制度の一覧').text.includes(`${forms.dayText(checkedDay, today)}までに確認`), { checkedDay, text: subj('制度の一覧').text });
+    check(where, 'このサイトについて：制度を確かめた日は、制度のファイルのいちばん新しい日', !checkedDay || subj('制度').text.includes(`${forms.dayText(checkedDay, today)}までに確認`), { checkedDay, text: subj('制度').text });
     const failingUpd = failedOf(data.run.sources.filter(s => s.id !== 'jgrants')).length;
     check(where, 'このサイトについて：政策の動きに、集められなかった情報源があれば、そこでも数を言う', failingUpd ? upd.failing && upd.state.join() === `${failingUpd}つの情報源は、集められませんでした。` : !upd.failing && upd.state.length === 0, { failingUpd, state: upd.state });
     await noOverflow('about（記録を開く）');
@@ -594,15 +595,15 @@ async function made(R) {
     const why = id => rows[all.findIndex(s => s.id === id)].why[0];
     check(where, '収集元：集められなかったわけを、ふつうのことばで言う（応答の番号・英語のエラー・住所は出さない）', why('ng') === '相手のサイトが、応えられない状態でした' && why('once') === '時間までに、返事がありませんでした' && why('rs') === '相手のサイトが、応えられない状態でした' && rows.every(r => !/HTTP|503|500|eeee|時間切れ/.test(r.text)), rows.filter(r => r.why.length).map(r => r.why));
     const about = await page.evaluate(() => document.getElementById('v-about').textContent);
-    check(where, '収集元：取り方の呼び名は、ふつうのことば', Object.values(HOW).every(h => about.includes(h)) && !JARGON.test(about), (about.match(new RegExp(JARGON.source, 'g')) || []).slice(0, 5));
+    check(where, '収集元：集め方の呼び名は、ふつうのことば', Object.values(HOW).every(h => about.includes(h)) && !JARGON.test(about), (about.match(new RegExp(JARGON.source, 'g')) || []).slice(0, 5));
     const seen = await readPage(page);
     check(
       where,
-      '収集元：まとめの数（情報源の数と取り方、集められなかった数と名前、記録ごとの直近の収集は日本時間）',
-      seen.band.n === '6' && seen.count === '6の情報源' && seen.note === '新着の配信 2・データの窓口 1・ページの巡回 2・ファイルの取り込み 1' &&
-        seen.when[0].v === '3件（失敗した収集元、1回だけ失敗した収集元、事業のファイル）。わけと、発表元のページは、下の表にあります。' &&
-        seen.when[1].v === `${groupAt(synRun.sources, today)} ・ 5の情報源（2つは取れませんでした）` &&
-        seen.when[2].v === `${groupAt(synDatasets.sources, today)} ・ 1の情報源（1つは取れませんでした）` &&
+      '収集元：まとめの数（情報源の数と集め方、集められなかった数と名前、記録ごとの直近の収集は日本時間）',
+      seen.band.n === '6' && seen.count === '6の情報源' && seen.note === '集め方：新着の配信 2・データの提供口 1・ページを見に行く 2・ファイルの取り込み 1' &&
+        seen.when[0].v === '3つ（失敗した収集元、1回だけ失敗した収集元、事業のファイル）。わけと、発表元のページは、下の「情報源ごとの記録を見る」を開くと出ます。' &&
+        seen.when[1].v === `${groupAt(synRun.sources, today)} ・ 5の情報源（2つは集められませんでした）` &&
+        seen.when[2].v === `${groupAt(synDatasets.sources, today)} ・ 1の情報源（1つは集められませんでした）` &&
         !about.includes('1,244'),
       { band: seen.band, note: seen.note, when: seen.when }
     );
@@ -751,10 +752,10 @@ async function late(R) {
   const { data } = R;
   const lateMatter = lateMatterOf(data);
   const where = 'データが届かない';
-  /** 「このサイトについて」の「動きのまとめ」の行：だれが作るかと、たたんだ本文 */
+  /** 「このサイトについて」の「新しい動き」の行：だれが作るかと、たたんだ本文 */
   const briefRow = page =>
     page.evaluate(() => {
-      const d = [...document.querySelectorAll('#about-rules details.fold-row')].find(x => x.querySelector('.fold-h').textContent.trim() === '動きのまとめ');
+      const d = [...document.querySelectorAll('#about-rules details.fold-row')].find(x => x.querySelector('.fold-h').textContent.trim() === '新しい動き');
       return d ? { by: d.querySelector('.fold-m').textContent, body: d.querySelector('.fold-b').textContent, state: (d.querySelector('.file-note') || {}).dataset?.state ?? null } : null;
     });
   for (const mode of ['waiting', 'failed']) {
@@ -765,8 +766,8 @@ async function late(R) {
     const row = await briefRow(page);
     check(
       where,
-      `このサイトについて：まとめのファイルが${mode === 'waiting' ? '届くまで' : '読めなければ'}、「動きのまとめ」に作り方の印を付けず、${mode === 'waiting' ? '読み込んでいます' : '読めなかったと書いて読み直せる'}`,
-      !!row && row.by === '' && row.state === mode && (mode === 'waiting' ? row.body.includes('動きのまとめを読み込んでいます…') : row.body.includes('動きのまとめを読み込めませんでした。') && row.body.includes('もう一度読み込む')) && !row.body.includes('規則で選んでいます'),
+      `このサイトについて：まとめのファイルが${mode === 'waiting' ? '届くまで' : '読めなければ'}、「新しい動き」に作り方の印を付けず、${mode === 'waiting' ? '読み込んでいます' : '読めなかったと書いて読み直せる'}`,
+      !!row && row.by === '' && row.state === mode && (mode === 'waiting' ? row.body.includes('新しい動きを読み込んでいます…') : row.body.includes('新しい動きを読み込めませんでした。') && row.body.includes('もう一度読み込む')) && !row.body.includes('規則で選んでいます'),
       row
     );
     check(where, `コンソールにエラーがない（このサイトについて・${mode}）`, errors.length === 0, errors.slice(0, 5));
