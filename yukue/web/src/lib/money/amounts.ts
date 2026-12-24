@@ -37,5 +37,5 @@ export const amountBy = (fmt: Formatters, unit: Unit, x: { words: AmountParts; c
 /** 図に渡す項目（金額は億円と、そのことば） */
 export const flowItem = (x: Amountish & { id: string; name: string; short?: string }): FlowItem => ({ id: x.id, name: x.short ?? x.name, oku: choOf(x) * 1e4, words: amountParts(x) });
 
-/** 大きな数字の、文字の大きさを1としたときの幅のめやす（けたの多い金額が、列に入る大きさを決める） */
+/** 大きな数字の、文字の大きさを1としたときの幅の目安（けたの多い金額が、列に入る大きさを決める） */
 export const figureWidth = (num: string): number => Math.round([...num].reduce((w, c) => w + (/[.,]/.test(c) ? 0.27 : c === '1' ? 0.42 : 0.62), 0) * 100) / 100;
