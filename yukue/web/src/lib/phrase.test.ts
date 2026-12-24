@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { phrases } from './phrase.ts';
+import { phrases, tie } from './phrase.ts';
 
 /** 切れ目に「｜」を入れて見せる */
 const cut = (text: string, title = false): string => phrases(text, title).join('｜');
@@ -24,7 +24,10 @@ describe('文節の切れ目（phrases）', () => {
       ['令和8年度の一般会計は122.3兆円です', '122.3兆円'],
       ['補助の上限は最大9,000万円まで', '9,000万円'],
       ['あと15日で締め切ります', 'あと15日'],
-      ['令和8（2026）年8月から始まります', '令和8（2026）年8月']
+      ['令和8（2026）年8月から始まります', '令和8（2026）年8月'],
+      ['転換して6か月後から申請できます', '6か月後'],
+      ['訓練経費の45〜75%を助成', '45〜75%'],
+      ['月1万〜3万円を支給', '1万〜3万円']
     ] as const) {
       expect(phrases(text).some(p => p.includes(whole)), `${text} → ${cut(text)}`).toBe(true);
     }
@@ -60,6 +63,36 @@ describe('文節の切れ目（phrases）', () => {
     expect(Math.max(...phrases(t, true).map(p => p.length))).toBeLessThanOrEqual(14);
   });
 
+  it('長いまとまりは、記号・ことばの切れ目・漢字の並びの切れやすい所で、もう一段分ける', () => {
+    for (const [text, want] of [
+      ['独立行政法人農業者年金基金法施行令の一部を改正する政令', '独立行政法人｜農業者年金｜基金法施行令の｜一部を｜改正する｜政令'],
+      ['第280回社会保障審議会介護給付費分科会', '第280回社会保障審議会｜介護給付費分科会'],
+      ['令和8年度再生材供給サプライチェーン構築実証事業', '令和8年度｜再生材供給｜サプライチェーン｜構築実証｜事業'],
+      ['株式会社WinGrow及び株式会社ConnectEarthに対する行政処分', '株式会社WinGrow及び｜株式会社｜ConnectEarthに｜対する｜行政処分']
+    ] as const) {
+      expect(cut(text, true)).toBe(want);
+    }
+    // 1字だけが残る所や、知らない漢字の並びでは、分けない
+    expect(cut('甲乙丙丁戊己庚辛壬癸子丑寅卯')).toBe('甲乙丙丁戊己庚辛壬癸子丑寅卯');
+  });
+
+  it('「～」：副題をひらくものは、前で切る。とじるものと、範囲のものは、前で切らない', () => {
+    expect(cut('薬の記事を公開しました～電子処方箋で便利に～', true)).toMatch(/公開しました｜～電子処方箋で｜便利に～$/);
+    expect(cut('令和8年12月4日（金）～令和8年12月10日（木）に開く', true)).toMatch(/12月4日（金）～｜?令和8年12月10日（木）に/);
+    for (const p of phrases('デジタルガバナンス・コード4.0～AI時代における企業価値向上に向けて～（案）', true)) expect(p).not.toMatch(/^[～〜]$/);
+  });
+
+  it('ブラウザーが自分で折る記号の所を、離さない（tie）', () => {
+    const held = (p: string): string => p.slice(tie(p));
+    // 短いまとまりは、ぜんぶ
+    for (const p of ['「GX」の', '（原本）など。', '開催～', '出勤簿・タイム']) expect(held(p)).toBe(p);
+    // 記号の無いまとまりと、かっこで始まるだけのまとまりは、何もしない
+    for (const p of ['申請できそうな', '制度は、', '「令和8年度']) expect(held(p)).toBe('');
+    // 長いまとまりは、終わりのかっこと「～」のまわりだけ
+    expect(held('（ウクライナ避難民採用企業コース）')).toBe('ース）');
+    expect(held('「令和8年度金融庁政策評価実施計画」の')).toBe('計画」の');
+  });
+
   it('アドレスや型番のように、日本語の字が無い文は分けない', () => {
     expect(phrases('https://www.jgrants-portal.go.jp/')).toEqual(['https://www.jgrants-portal.go.jp/']);
     expect(phrases('IT-2026 A/B')).toEqual(['IT-2026 A/B']);
@@ -70,7 +103,7 @@ describe('文節の切れ目（phrases）', () => {
     for (const p of file) {
       for (const [text, title] of [[p.name, true], [p.short?.who ?? p.who, false]] as const) {
         const longest = phrases(text, title).reduce((a, b) => (b.length > a.length ? b : a), '');
-        expect(longest.length, `${longest} ← ${cut(text, title)}`).toBeLessThanOrEqual(17);
+        expect(longest.length, `${longest} ← ${cut(text, title)}`).toBeLessThanOrEqual(13);
       }
     }
   });

@@ -9,8 +9,13 @@
  *   ・行のはじめに来てはいけない字（、。」）ー っ など）の前と、行の終わりに来てはいけない字（「（ など）のあとでは切らない
  *   ・よく出ることばの途中（KEEP）と、短いかっこ書きの中では切らない
  *   ・補助金の題の、長い漢字の並びは、ことばの切れ目（TITLE_HEAD）でも折れるようにする（phrases の title）
+ *   ・それでも長いまとまり（LONG。電話の1行や、細い列に入らない）は、記号・ことばの切れ目・漢字の並びの切れやすい所で、もう一段分ける（fit）
+ *
+ * まとまりの中でも、ブラウザーは記号や空きのところで折る。閉じるかっこのあとの助詞や、副題をとじる「～」が
+ * 行のはじめに残らないように、離さない所（tie）も決める
  */
 import model from './phrase/model.json' with { type: 'json' };
+import { SUFFIX, WORDS } from './phrase/words.ts';
 
 /** BudouX の日本語の表：となり合う字の並び（UW：1字、BW：2字、TW：3字。番号は切れ目からの位置）ごとの点 */
 const TABLE = new Map(Object.entries(model).map(([k, group]) => [k, new Map(Object.entries(group))] as const));
@@ -38,16 +43,16 @@ const KEEP = [
   '現在事項全部証明書', '交付申請', '電子申請', '都道府県', '市区町村', '高校生年代', '最低賃金', '事業場内', '補助対象', '健康保険', '雇用保険', '自己負担', '福祉事務所',
   '社会福祉協議会', 'ハローワーク', '全日制', 'こども家庭庁', '翌月分', '事業活動', '生産活動', '日本民間公益活動連携機構', '出生後休業支援給付金', '1人につき',
   '希望どおり', '学生かどうか', '休業支援', '受動喫煙', '次世代自動車', '電気自動車', '燃料電池自動車', 'ふるさと納税', '電波遮へい対策', '全体最適化', '当初予算', '補正予算',
-  '病気やけがで', 'ものづくり', '決まって', '集めて', '聞いて'
+  '病気やけがで', 'ものづくり', '決まって', '集めて', '聞いて', '受け取', 'その他', 'パブリック・コメント', '消費生活', '労働者災害補償保険法', '公正取引委員会'
 ];
 
-/** 数と単位・日付・年度は、ひとまとまり */
+/** 数と単位・日付・年度は、ひとまとまり。短い範囲（「45〜75％」「1万〜3万円」）も */
 const NUM = '[0-9０-９][0-9０-９,，.．]*';
 const WHOLE = new RegExp(
   [
     `(?:令和|平成|昭和)?${NUM}(?:（${NUM}）)?年(?:度)?(?:${NUM}月)?(?:${NUM}日)?(?:（[日月火水木金土]）)?`,
     `${NUM}月${NUM}日(?:（[日月火水木金土]）)?`,
-    `(?:約|第|あと|およそ|ほか)?${NUM}(?:兆|億|万|千|百)*(?:円|人|件|年|か月|カ月|ヶ月|週間|日間|日|時間|時|分の${NUM}|分|％|%|歳|社|つ|本|回|月|割|倍|号|条|項|段階|種類|棟|台|校|戸|か所|ページ)?`,
+    `(?:約|第|あと|およそ|ほか)?(?:${NUM}[兆億万千百]?[〜～])?${NUM}[兆億万千百]*(?:円|人|件|年|か月|カ月|ヶ月|週間|日間|日|時間|時|分の${NUM}|分|％|%|歳|社|つ|本|回|月|割|倍|号|条|項|段階|種類|棟|台|校|戸|か所|ページ)?(?:後|前|以内|以上|以下|未満)?`,
     'その[0-9０-９]+'
   ].join('|'),
   'g'
@@ -75,10 +80,27 @@ const AFTER = new RegExp(
 /** 補助金の題で、長い漢字の並びを折ってよい所（このことばの前） */
 const TITLE_HEAD = /(?<=[一-龥々ァ-ヴーA-Za-z0-9等]{2})(?=補助金|助成金|奨励金|支援金|交付金|事業(?!者|主|所|化|承継)|支援|促進|推進|導入|整備|対策|(?<!研究)開発|(?<!共同)研究|構築|強化|改善|改修|活用|普及)/g;
 
+/** 範囲の「～」か（「12月4日（金）～12月10日」「20～80％」）：前もうしろも、数や日付 */
+const isRange = (before: string, after: string): boolean => /[0-9０-９日月年度円人回件時分歳倍割条％%）)]$/.test(before) && /^(?:[0-9０-９令平昭同約翌]|（[日月火水木金土]）)/.test(after);
+
+/** 副題をひらく「～」が、まだとじていないか */
+const inWave = (text: string): boolean => [...text.matchAll(/[～〜]/g)].filter(m => !isRange(text.slice(0, m.index), text.slice(m.index + 1))).length % 2 === 1;
+
+/** 「～」のところで切ってはいけないか。副題をひらく「～」は、前で切ってよく、うしろでは切らない。とじる「～」と範囲の「～」は、その逆 */
+function waveJoined(a: string, b: string): boolean {
+  if (/^[～〜]/.test(b)) return isRange(a, b.slice(1)) || inWave(a) || !/^.[^\s、。，．」』）】〕》～〜]/.test(b);
+  const before = a.slice(0, -1);
+  return !isRange(before, b) && !inWave(before);
+}
+
 /** 切ってはいけない所か（前の文 a と、あとの文 b のあいだ） */
 function joined(a: string, b: string): boolean {
-  if (NO_START.test(b) || NO_END.test(a)) return true;
-  if (/\s$/.test(a) || /^\s/.test(b)) return true;
+  if (/^[～〜]/.test(b) || /[～〜]$/.test(a)) {
+    if (waveJoined(a, b)) return true;
+  }
+  if ((NO_START.test(b) && !/^[～〜]/.test(b)) || NO_END.test(a.trimEnd())) return true;
+  if (/^\s/.test(b)) return true;
+  if (/\s$/.test(a)) return false;
   if (ASCII_END.test(a) && ASCII_START.test(b)) return true;
   // 「お」「ご」は、次の語の頭（「お問い合わせ」「ご本人」）
   if (/[おご]$/.test(a)) return true;
@@ -96,6 +118,79 @@ function joined(a: string, b: string): boolean {
   );
 }
 
+/** ひとまとまりの中（数と単位、日付、短いかっこ書き、よく出ることば）の位置。ここでは切らない */
+function held(text: string): Set<number> {
+  const no = new Set<number>();
+  const hold = (from: number, to: number): void => {
+    for (let i = from + 1; i < to; i++) no.add(i);
+  };
+  for (const m of text.matchAll(WHOLE)) hold(m.index, m.index + m[0].length);
+  // 短いかっこ書き（「（その一）」「（大企業）」）の中では折らない
+  for (const m of text.matchAll(/（[^（）]{1,6}）/g)) hold(m.index, m.index + m[0].length);
+  for (const w of KEEP) for (let i = text.indexOf(w); i >= 0; i = text.indexOf(w, i + 1)) hold(i, i + w.length);
+  return no;
+}
+
+/** 字の数にした幅（英数字と半角の記号は、約半分） */
+function wide(s: string): number {
+  let n = 0;
+  for (const c of s) n += c <= '\x7e' ? 0.55 : 1;
+  return n;
+}
+
+/** これより長いまとまりは、電話の1行や細い列に入らないで、ことばの途中で折れることがある */
+const LONG = 11;
+
+/** 長いまとまりを分ける所。前にあるものほど、よい切れ目 */
+const WEAK: readonly RegExp[] = [
+  // かっこの前、助詞の続かないかっこのあと、副題の「～」の前、範囲の「～」のあと
+  /(?<=[^\s（【「『〔［《＜(])(?=[（【「『〔［《＜(])|(?<=[）】」』〕］》＞)])(?=[^\s、。）】」』〕］》＞)ぁ-ん・])|(?=[～〜])|(?<=[～〜])/g,
+  // 区切りの記号と、ならべることばのあと
+  /(?<=[・：:／/_,，×＋]|及び|並びに|又は|若しくは|および|または|もしくは)/g,
+  // 年度・回・日付のあと、会や機関の名前のあと、「第○回」と、役所の文によく出ることばの前
+  /(?<=[0-9０-９]年度|[0-9０-９][回次号期]|審議会|委員会|分科会|部会|協議会|調査会|検討会|懇談会|審査会|機構|法人|会社|大臣|補正|当初|(?<=[一-龥ァ-ヴー]{2})等)(?=[一-龥々ァ-ヴA-Za-z第])|(?<=[一-龥々ァ-ヴー]{2})(?=第[0-9０-９]|補助金|助成金|奨励金|支援金|交付金|給付金|事業(?!者|主|所|化|承継)|支援|促進|推進|導入|整備|対策|(?<!研究)開発|(?<!共同)研究|構築|強化|改善|改修|活用|普及|制度|計画|基準|認定|試験|検討|実施|管理|設備|施設|申請|届出|報告|調査|講習|研修|訓練|表彰|会議|会合|審査|技術|システム|プロジェクト|センター|ネットワーク|ガイドライン|プラットフォーム|サービス|ワーキンググループ|サミット|メッセージ|アワード)/g,
+  // 字の種類が変わる所
+  /(?<=[一-龥々])(?=[ァ-ヴA-Za-z])|(?<=[ァ-ヴーA-Za-z])(?=[一-龥々])|(?<=[ぁ-ん])(?=[一-龥々ァ-ヴA-Za-z])/g
+];
+
+/** まとまり p を分ける位置。無ければ 0 */
+function weakest(p: string): number {
+  const no = held(p);
+  const half = wide(p) / 2;
+  const off = (i: number): number => Math.abs(wide(p.slice(0, i)) - half);
+  // かたほうが1字だけになる所や、行のはじめ・終わりに来てはいけない字の所では、分けない
+  const fits = (i: number): boolean => !no.has(i) && wide(p.slice(0, i)) >= 2 && wide(p.slice(i)) >= 2 && !joined(p.slice(0, i), p.slice(i));
+  // 同じよさの所がいくつもあれば、まん中に近い所
+  for (const re of WEAK) {
+    const at = [...p.matchAll(re)].map(m => m.index).filter(fits);
+    if (at.length) return at.reduce((best, i) => (off(i) < off(best) ? i : best));
+  }
+  return kanjiCut(p, fits, off);
+}
+
+/** 漢字だけの長い並びを分ける位置（前もうしろも、知っていることばになる所）。無ければ 0 */
+function kanjiCut(p: string, fits: (i: number) => boolean, off: (i: number) => number): number {
+  let [best, top] = [0, 0];
+  for (const m of p.matchAll(/[一-龥々]{4,}/g)) {
+    const [from, to] = [m.index, m.index + m[0].length];
+    for (let i = from + 2; i <= to - 2; i++) {
+      if (WORDS.has(p.slice(i - 1, i + 1)) || SUFFIX.has(p.charAt(i)) || !fits(i)) continue;
+      const after = WORDS.has(p.slice(i, i + 2));
+      const before = WORDS.has(p.slice(i - 2, i)) || (SUFFIX.has(p.charAt(i - 1)) && WORDS.has(p.slice(i - 3, i - 1)));
+      const n = (after ? 2 : 0) + (before ? 2 : 0) - off(i) / 20;
+      if ((after || before) && n > top) [best, top] = [i, n];
+    }
+  }
+  return best;
+}
+
+/** 長いまとまりを、もう一段分ける */
+function fit(p: string): string[] {
+  if (wide(p) <= LONG) return [p];
+  const i = weakest(p);
+  return i ? [...fit(p.slice(0, i)), ...fit(p.slice(i))] : [p];
+}
+
 function split(text: string, title: boolean): string[] {
   const at = new Set<number>(boundaries(text));
   for (const m of text.matchAll(AFTER)) at.add(m.index + m[0].length);
@@ -106,24 +201,26 @@ function split(text: string, title: boolean): string[] {
     // かっこの前後
     for (const m of text.matchAll(/(?<=[^\s（【「『〔［])(?=[（【「『［])|(?<=[】）」』］])(?=[^\s、。）】」』］をにはがのとでへもや・／])/g)) at.add(m.index);
   }
-  // 「、」「。」のあと
-  for (const m of text.matchAll(/[、。](?=.)/g)) at.add(m.index + 1);
-  const drop = (from: number, to: number): void => {
-    for (let i = from + 1; i < to; i++) at.delete(i);
-  };
-  for (const m of text.matchAll(WHOLE)) if (m[0]) drop(m.index, m.index + m[0].length);
-  // 短いかっこ書き（「（その一）」「（大企業）」）の中では折らない
-  for (const m of text.matchAll(/（[^（）]{1,6}）/g)) drop(m.index, m.index + m[0].length);
-  for (const w of KEEP) for (let i = text.indexOf(w); i >= 0; i = text.indexOf(w, i + 1)) drop(i, i + w.length);
-  const cuts = [...at].filter(p => p > 0 && p < text.length && !joined(text.slice(0, p), text.slice(p))).sort((x, y) => x - y);
-  const out: string[] = [];
-  let from = 0;
-  for (const p of cuts) {
-    out.push(text.slice(from, p));
-    from = p;
-  }
-  out.push(text.slice(from));
-  return out;
+  // 「、」「。」と空きのあと
+  for (const m of text.matchAll(/[、。\s](?=.)/g)) at.add(m.index + 1);
+  const no = held(text);
+  const cuts = [...at].filter(p => p > 0 && p < text.length && !no.has(p) && !joined(text.slice(0, p), text.slice(p))).sort((x, y) => x - y);
+  return [...cuts, text.length].flatMap((p, i) => fit(text.slice(cuts[i - 1] ?? 0, p)));
+}
+
+/** 中で折らない、短いまとまり（字の数）。これより長いものまで折らないと、細い列からはみ出す */
+const SHORT = 9;
+
+/**
+ * まとまりの中で、どこからうしろを離さないか（その位置）。どこで折れてもよければ、終わりの位置。
+ * ブラウザーは、文節の切れ目でなくても、記号や空きのところで折る：
+ *   ・記号のある短いまとまり（「「GX」の」「（原本）など。」「開催～」）は、ぜんぶ離さない
+ *   ・長いまとまりは、終わりの、とじるかっこ・「～」と、その前後の字だけ（「）」や「の」だけの行を作らない）
+ */
+export function tie(p: string): number {
+  if (!/[^ぁ-んァ-ヶー一-龥々0-9０-９A-Za-z、。]/.test(p.replace(/^[「『（【〔［《＜(]+/, ''))) return p.length;
+  if (wide(p) <= SHORT) return 0;
+  return /.{1,2}[）」』】〕］》＞)～〜][ぁ-ん、。）」』】]*$/.exec(p)?.index ?? p.length;
 }
 
 const cache = new Map<string, string[]>();

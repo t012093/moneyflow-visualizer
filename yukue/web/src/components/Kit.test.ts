@@ -7,8 +7,11 @@ import { Band, dueRow, Fold, Go, Ja, Local, MoreArea, MoreButton, Num, Nums, P, 
 const html = (el: ReactElement): string => renderToStaticMarkup(el);
 /** 読む字だけ（折れ目 <wbr> と印を除く） */
 const text = (s: string): string => s.replace(/<[^>]+>/g, '');
-/** 形だけ（折れ目を除いた HTML）。折れ目の場所は、「文（Ja）と数（Num）」と lib/phrase.test.ts で確かめる */
-const shape = (el: ReactElement): string => html(el).replaceAll('<wbr/>', '');
+/** 形だけ（折れ目 <wbr> と、離さない所の印を除いた HTML）。折れ目の場所は、「文（Ja）と数（Num）」と lib/phrase.test.ts で確かめる */
+const shape = (el: ReactElement): string =>
+  html(el)
+    .replaceAll('<wbr/>', '')
+    .replace(/<span class="tie">([^<]*)<\/span>/g, '$1');
 
 describe('文（Ja）と数（Num）', () => {
   it('折れ目を足しても、読む字は変わらない。あぶない字は、字のまま出す', () => {
@@ -16,6 +19,14 @@ describe('文（Ja）と数（Num）', () => {
     expect(out).toContain('<wbr/>');
     expect(text(out)).toBe('いま申請できそうな制度は、3件。');
     expect(html(createElement(Ja, { text: '<b>太字</b>の題' }))).not.toContain('<b>');
+  });
+
+  it('ブラウザーが自分で折る記号の所は、離さない（.tie）。読む字は変わらない', () => {
+    const out = html(createElement(Ja, { text: '「ガイドライン（案）」の意見を募集します～電子処方箋～', title: true }));
+    expect(text(out)).toBe('「ガイドライン（案）」の意見を募集します～電子処方箋～');
+    expect(out).toMatch(/<span class="tie">[^<]*」の<\/span>/);
+    expect(out).toMatch(/<span class="tie">[^<]*箋～<\/span>$/);
+    expect(html(createElement(Ja, { text: '児童手当' }))).toBe('児童手当');
   });
 
   it('帯の答え・見出し・行の名前に渡した文字は、文節で折る。中の要素（数・リンク）は、そのまま', () => {
