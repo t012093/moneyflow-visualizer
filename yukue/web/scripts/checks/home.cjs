@@ -1382,12 +1382,12 @@ async function oddUses(R) {
     await page.goto(BASE + '#home');
     await page.locator(`#hu-${bare.id}`).click();
     await page.waitForSelector(`#hu-${bare.id}[aria-pressed="true"]`);
-    const got = await readUse(page);
+    const got = (await readUse(page)) || { head: '', parts: [], facts: [], links: [] };
     const c = changeOfItem(bare);
     const seen = await page.evaluate(id => {
-      const box = document.querySelector('#v-home .fl-split') || document.querySelector(`#hu-${id}`).closest('li');
-      const h = box.querySelector('h2').getBoundingClientRect();
-      return { h: h.width > 40 && h.height > 20, right: Math.max(...[...box.querySelectorAll('h2, .hm-facts dd')].map(e => e.getBoundingClientRect().right)) <= innerWidth };
+      const box = document.querySelector('#v-home .fl-split') || document.querySelector(`#hu-${id}`).closest('li'); // どちらも無ければ null
+      const h = box && box.querySelector('h2') && box.querySelector('h2').getBoundingClientRect();
+      return !!h && { h: h.width > 40 && h.height > 20, right: Math.max(...[...box.querySelectorAll('h2, .hm-facts dd')].map(e => e.getBoundingClientRect().right)) <= innerWidth };
     }, bare.id);
     check(where, '内訳のデータが無い使いみちを押すと、見出しと、1万円のうち・1人あたり・前年度からの3つの数が見える', got.head === flat(headOf(bare, [])) && got.parts.length === 0 && got.facts.length === (c ? 3 : 2) && seen.h && seen.right, { head: got.head, facts: got.facts, seen });
     check(where, '内訳のデータが無い使いみちにも、くわしく見るリンクがある', got.links.some(l => l.href === `#flow/${bare.id}` && l.text.includes(flat(bare.name))), got.links);

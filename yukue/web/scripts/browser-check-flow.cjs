@@ -254,12 +254,23 @@ async function run() {
         check(w, `どのリンクとボタンも、真ん中を押すとそれに当たる：${what}`, p.n > 0 && p.miss.length === 0, p.miss);
       };
 
-      /* 名前の中の、折れないまとまり（かっこ書き）がいちばん長いページ */
-      const word = x => Math.max(0, ...(x.name.match(/（[^（）]+）/g) || []).map(w => w.length));
-      const long = F.items.map(i => i.x).reduce((a, b) => (word(b) > word(a) ? b : a));
-      if (word(long)) {
-        await arrive(page, ...at(long));
-        await fits(where, `${long.name}（かっこ書きのいちばん長い名前）`);
+      /* どの項目のページも、見出しの名前（折れないまとまりのいちばん長いもの）が、スマホの画面の中におさまる */
+      if (width <= 430 && scheme === SCHEMES[0]) {
+        const over = [];
+        for (const w of width === WIDTHS[0] ? [width, 360, 430] : [width]) {
+          await page.setViewportSize({ width: w, height: heightOf(w) });
+          for (const { x } of F.items) {
+            await arrive(page, ...at(x));
+            const right = await page.evaluate(() => {
+              const r = document.createRange();
+              r.selectNodeContents(document.querySelector('#v-flow .mn-head h1'));
+              return Math.max(...[...r.getClientRects()].map(b => b.right)) - innerWidth;
+            });
+            if (right > -4) over.push({ w, id: x.id, right });
+          }
+        }
+        await page.setViewportSize({ width, height: heightOf(width) });
+        check(where, `どの項目のページ（${F.items.length}）でも、名前がスマホの画面の幅におさまる`, F.items.length > 0 && over.length === 0, over);
       }
 
       /* 全体 */
