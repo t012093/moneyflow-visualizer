@@ -76,12 +76,12 @@ div.k-sup>.srcl{margin-left:12px}
 /* 待っているとき・読めないとき・無いとき：節と同じ所に */
 .pj-sk-wrap{min-height:60vh;padding-top:56px}
 .pj-sk-b{grid-column:2;display:grid;gap:10px;align-content:start}
-.pj>.state{max-width:1440px;margin:0 auto;padding:56px var(--m)}
+.pj>.state.lf,.pj>.state.nh{max-width:1440px;margin:0 auto;padding:56px var(--m)}
 .pj>.state>*{max-width:44em}
 .pj>.file-note{max-width:1440px;margin:0 auto;padding:44px var(--m) 0}
-@container main (min-width:1023.99px){.pj>.state,.pj>.file-note{padding-left:calc(var(--m) + 236px)}}
-@container main (min-width:1240.01px){.pj>.state,.pj>.file-note{padding-left:calc(var(--m) + 284px)}}
-@container main (min-width:1439.99px){.pj>.state,.pj>.file-note{padding-left:calc(var(--m) + 300px)}}
+@container main (min-width:1023.99px){.pj>.state.lf,.pj>.state.nh,.pj>.file-note{padding-left:calc(var(--m) + 236px)}}
+@container main (min-width:1240.01px){.pj>.state.lf,.pj>.state.nh,.pj>.file-note{padding-left:calc(var(--m) + 284px)}}
+@container main (min-width:1439.99px){.pj>.state.lf,.pj>.state.nh,.pj>.file-note{padding-left:calc(var(--m) + 300px)}}
 
 /* ---------- 1つの事業・1つの支出先の帯 ---------- */
 .pj-crumb{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:2px 10px;margin-bottom:22px;color:var(--on-deep-3);font-size:16px;line-height:1.6}
@@ -93,6 +93,7 @@ div.k-sup>.srcl{margin-left:12px}
 .pj-title-more{margin-top:4px}
 .pj-clamp-w>.lnk{margin-top:4px}
 .pj-head .k-top{margin:22px 0 0}
+.pj-head .btn{white-space:nowrap}
 /* 大きな数を1つ。のこりは、その下に、名前・数・添えることばの3つの列にそろえて */
 .pj-keys{margin-top:20px}
 .pj-keys>.k-sup{margin-top:14px}
@@ -165,7 +166,7 @@ div.k-sup>.srcl{margin-left:12px}
 /* 年度の列は、表を横にずらしても残す */
 .pj-tbl th[scope="row"]{position:sticky;left:0;z-index:1;background:var(--ground);white-space:nowrap}
 .pj-tbl th small{display:block;color:var(--quiet);font-size:15px;line-height:1.4}
-.pj-tbl thead th{white-space:normal;word-break:keep-all;line-height:1.45;vertical-align:bottom}
+.pj-tbl thead th{white-space:normal;word-break:keep-all;overflow-wrap:normal;line-height:1.45;vertical-align:bottom}
 .pj-tbl .pj-more-note{margin-top:12px}
 .pj-tbl-cue{display:none;color:var(--quiet);font-size:16px}
 
@@ -197,6 +198,7 @@ div.k-sup>.srcl{margin-left:12px}
   .pj-note-b{width:100%}
   .pj-foot{padding-top:44px}
   .pj-sk-wrap{padding-top:44px}
+  .pj>.state.lf,.pj>.state.nh{padding-top:44px;padding-bottom:44px}
 }
 @container main (max-width:719.98px){
   .pj-sels{gap:14px}
@@ -217,6 +219,7 @@ div.k-sup>.srcl{margin-left:12px}
   .pj-item .k-amt,.pj-pg .k-amt,.pj-pp .k-amt{text-align:left}
   .k-band .pj-title{font-size:24px;line-height:1.5}
   .pj-meta,.pj-keys dt,.pj-fig-s{font-size:16px}
+  .pj-head .k-band-b{flex-wrap:wrap;gap:6px 20px}
   .pj-keys{margin-top:12px}
   .pj-keys .pj-figs{display:block}
   .pj-figs>div:not(.is-main){display:flex;flex-wrap:wrap;gap:0 12px;margin-top:6px}
@@ -242,9 +245,11 @@ div.k-sup>.srcl{margin-left:12px}
   .pj-tbl .tbl th:first-child{padding-left:0}
   .pj-more-note .lnk{display:block;width:fit-content;margin:4px 0 0}
   /* 押すところは高さ44pxから。文の中のものは、行の高さを変えずに、押せる所だけを上下に広げる */
-  .pj-crumb a,.pj-more-note .lnk,.pj-note .lnk,.pj-cats .lnk,.pj-title-more,.pj-clamp-w .lnk{min-height:44px;padding:9px 0;line-height:26px}
+  .pj .k-band-b .lnk,.pj .k-fold-t,.pj-crumb a,.pj-more-note .lnk,.pj-note .lnk,.pj-cats .lnk,.pj-title-more,.pj-clamp-w .lnk{display:inline-block;min-height:44px;padding:9px 0;line-height:26px}
   .pj-crumb{gap:0 10px}
-  .pj-crumb a{display:inline-block}
+  .pj .k-fold-t{display:inline-flex}
+  .pj-about>summary{min-height:44px}
+  .pj-pp .pj-pp-s{min-height:44px;line-height:26px;padding:9px 0}
   .pj-crumb span{line-height:44px}
   .pj .pj-term,.k-sup .srcl,.pj-meta .srcl{display:inline-block;margin-block:-10px;padding-block:10px}
   .pj-meta{row-gap:2px}

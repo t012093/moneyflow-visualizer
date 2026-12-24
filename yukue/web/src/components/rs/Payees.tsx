@@ -147,10 +147,13 @@ function Contracts({ rows, amounts }: { rows: readonly RsPayee[]; amounts: boole
   return (
     <ul className="pj-ct">
       {rows.map((r, i) => {
-        const facts = [r.method, r.n > 1 ? `${count(r.n)}件の契約をまとめた記載` : '', r.role && r.what ? `役割：${tidyText(r.role)}` : ''].filter(Boolean);
+        const what = tidyText(r.what ?? '');
+        const role = tidyText(r.role ?? '');
+        // 役割は、概要と同じ文なら、くり返さない
+        const facts = [r.method, r.n > 1 ? `${count(r.n)}件の契約をまとめた記載` : '', what && role && role !== what ? `役割：${role}` : ''].filter(Boolean);
         return (
           <li key={i}>
-            <P className="pj-ct-w">{r.what ? tidyText(r.what) : r.role ? tidyText(r.role) : '契約の概要の記載なし'}</P>
+            <P className="pj-ct-w">{what || role || '契約の概要の記載なし'}</P>
             {facts.length > 0 && <P className="pj-ct-m">{facts.join(' ・ ')}</P>}
             <p className="pj-ct-v">{amounts && r.amount > 0 ? <Yen yen={r.amount} /> : '金額の記載なし'}</p>
           </li>

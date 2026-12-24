@@ -7,7 +7,7 @@
  */
 import { useDeferredValue, useMemo } from 'react';
 import { SrcLink } from '../components/Bits.tsx';
-import { Band, Local, Num, P, Section } from '../components/Kit.tsx';
+import { Band, Ja, Local, Num, P, Section } from '../components/Kit.tsx';
 import { useSayCount, useTypedWords } from '../components/listWords.ts';
 import { ACCOUNT_COLOR, LazyFailure, corpsOf, rowsOf, useLazyHeld } from '../components/RsBits.tsx';
 import { AboutData } from '../components/rs/AboutData.tsx';
@@ -143,10 +143,10 @@ function ProjectsBand({ query, index, failed, setTab }: BandProps) {
 
 /** 載せている数の1文。待っているあいだは、同じ幅の見えない数で場所をとる。数が分からないときは、できることを言う */
 function Held({ of, n, unit, waiting }: { of: string; n: number | null; unit: string; waiting: boolean }) {
-  if (n == null && !waiting) return <>{`${of}を、ことばでさがせます。`}</>;
+  if (n == null && !waiting) return <Ja text={`${of}を、ことばでさがせます。`} />;
   return (
     <>
-      {`載せている${of}は、`}
+      <Ja text={`載せている${of}は、`} />
       <span className={n == null ? 'pj-hold' : undefined} aria-hidden={n == null || undefined}>
         <Num n={n ?? '0,000'} after={`${unit}。`} />
       </span>
