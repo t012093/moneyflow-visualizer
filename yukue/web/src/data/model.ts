@@ -1,6 +1,6 @@
 /** 読み込んだデータから、画面のあちこちで使う索引と書式をまとめて作る。 */
 import { makeFormatters, type Formatters } from '../lib/format.ts';
-import { drillModel, rootModel, type FlowModel, type FlowNode } from '../lib/flowModel.ts';
+import { drillModel, rootModel, type FlowModel } from '../lib/flowModel.ts';
 import { buildMatterIndex } from '../lib/matters.ts';
 import { sortUpdates, withoutNoise } from '../lib/updates.ts';
 import { buildWatchIndex, type WatchIndex } from '../lib/watch.ts';
@@ -20,13 +20,9 @@ export interface Model {
   /** 既定の一覧に出す動き（人事・入札・会見などを外したもの） */
   visibleUpdates: readonly UpdateItem[];
   programs: readonly Program[];
-  /** 最初にえらんでおく使いみち */
-  firstUseId: string;
   /** 分野の色（CSS の値。例：var(--t1)） */
   themeVar: (theme: string | null | undefined) => string;
   themeName: (theme: string) => string;
-  /** 図の項目の色 */
-  nodeColor: (node: Pick<FlowNode, 'kind' | 'theme'>) => string;
   /** 全体の図 */
   root: FlowModel;
   /** 内訳の図。内訳のない使いみちなら null */
@@ -83,7 +79,7 @@ export function buildModel(data: AppData, prev?: Model): Model {
 }
 
 /** 予算だけから作る部品 */
-function budgetParts(budget: BudgetFile): Pick<Model, 'fmt' | 'useById' | 'srcById' | 'firstUseId' | 'themeVar' | 'themeName' | 'nodeColor' | 'root' | 'drill'> {
+function budgetParts(budget: BudgetFile): Pick<Model, 'fmt' | 'useById' | 'srcById' | 'themeVar' | 'themeName' | 'root' | 'drill'> {
   const themes: Record<string, { name: string; c: string } | undefined> = budget.themes;
   const fallback = themes.other;
   const themeVar = (theme: string | null | undefined): string => {
@@ -96,10 +92,8 @@ function budgetParts(budget: BudgetFile): Pick<Model, 'fmt' | 'useById' | 'srcBy
     fmt: makeFormatters(budget.fy.total, budget.fy.pop),
     useById: new Map(budget.use.map(u => [u.id, u])),
     srcById: new Map(budget.src.map(s => [s.id, s])),
-    firstUseId: budget.use[0]?.id ?? '',
     themeVar,
     themeName,
-    nodeColor: node => (node.kind === 'pool' ? 'var(--flow-pool)' : node.theme ? themeVar(node.theme) : 'var(--flow-neutral)'),
     root: rootModel(budget),
     drill(id) {
       if (!drills.has(id)) drills.set(id, drillModel(budget, id));
