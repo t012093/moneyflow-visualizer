@@ -977,7 +977,9 @@ async function run() {
       const { context, page, errors } = await newPage(browser, { viewport: { width: size.width, height: size.height }, colorScheme: 'light' }, AI_BASE, apiRoute);
       const text = sel => page.locator(sel).first().innerText();
       const count = sel => page.locator(sel).count();
-      const status = () => text('#v-apply .apply-card [role="status"]');
+      const status = () => text('#ap-draft .ap-msg[role="status"]');
+      /** 押したあと、AIの下書きができたと言うまで待つ（頼んだとたんに「書いています…」に変わるので、前の知らせとは取りちがえない） */
+      const made = p => p.waitForFunction(() => document.querySelector('#ap-draft .ap-msg[role="status"]').textContent.startsWith('AIが下書きを作りました。'), null, { timeout: 8000 });
       const parts = draftTarget.apply.draft.parts;
       /** AIに頼む。下書きがあって、置きかえの確認を求められたら、もう一度押す */
       const askAi = async () => {
@@ -993,12 +995,12 @@ async function run() {
         if (!SHOTS) return;
         fs.mkdirSync(SHOTS, { recursive: true });
         await page.addStyleTag({ content: '.hdr,.tabbar{visibility:hidden !important}' }).then(h => h.evaluate(e => (e.id = 'shot-hide')));
-        await page.locator('#v-me section:has(#fd-ai-h)').screenshot({ path: path.join(SHOTS, `${name}-${size.name}-light.png`) });
+        await page.locator('#me-info').screenshot({ path: path.join(SHOTS, `${name}-${size.name}-light.png`) });
         await page.evaluate(() => document.getElementById('shot-hide').remove());
       };
 
       await start(page, AI_BASE, 'me');
-      await page.click('#v-me button:has-text("例でためす：創業2年の個人事業主")');
+      await page.click('#v-me button:has-text("創業2年の個人事業主")');
       {
         // 「設定の要約をAIに送る」は、はじめはオフ（例でためしても、オンにはしない）。切りかえのそばに、送る要約を全部書く（切らない）。
         // 手元の規則とのちがいは、すぐ下のたたんだ説明（「AIに送るものと、送ったあと」）で言う（長い文は、たたむ）
@@ -1020,7 +1022,7 @@ async function run() {
       await page.locator('#pf-ai').check();
       check(where, 'マイページ：オンにすると、送る要約を1行で書く', /^設定の要約をAIに送る\s*送る要約：「立場：事業者／.+」/.test(await text('#v-me label[for="pf-ai"]')), await text('#v-me label[for="pf-ai"]'));
       check(where, 'マイページ：サーバーがあり、設定を使うときは、いつ設定の要約を送るかを1行で書く', (await text('#v-me')).includes('AIに聞くときと、AIに下書きを頼むときに、設定の要約を送ります。'), undefined);
-      const meFold = page.locator('#v-me button.fd-fold:has-text("AIに送るものと、送ったあと")');
+      const meFold = page.locator('#me-info .k-fold-t:has-text("AIに送るものと、送ったあと")');
       await meFold.click();
       const meSent = await page.locator(`[id="${await meFold.getAttribute('aria-controls')}"]`).evaluate(e => (e.hidden ? '(閉じている)' : e.innerText));
       check(
@@ -1054,16 +1056,16 @@ async function run() {
       {
         // 設定のファイルは「設定の要約をAIに送る」を持ち運ばない。オンと書いてあるファイルも、オフで読み込む（オンにするのは、この端末で本人が切りかえたとき）
         await page.locator('#pf-ai').check();
-        const [dl] = await Promise.all([page.waitForEvent('download'), page.click('#v-me .fd-store button:has-text("ファイルに保存")')]);
+        const [dl] = await Promise.all([page.waitForEvent('download'), page.click('#me-keep button:has-text("ファイルに保存")')]);
         const saved = JSON.parse(fs.readFileSync(await dl.path(), 'utf8'));
         check(where, 'ファイル：「設定の要約をAIに送る」は入れない（オンにしていても）', saved.profile && saved.profile.kind === 'biz' && !('sendToAi' in saved.profile), saved.profile);
-        await page.setInputFiles('#v-me .fd-store input[type="file"]', { name: 'on.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify({ ...saved, profile: { ...saved.profile, sendToAi: true } })) });
-        await page.waitForSelector('#v-me .fd-load:not(.bad)');
-        const pre = await text('#v-me .fd-load');
+        await page.setInputFiles('#me-keep input[type="file"]', { name: 'on.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify({ ...saved, profile: { ...saved.profile, sendToAi: true } })) });
+        await page.waitForSelector('#me-keep div.me-load');
+        const pre = await text('#me-keep div.me-load');
         check(where, 'ファイル：オンと書いてあるファイルも受け取り、置きかえる前に、オフになると言う', pre.includes('「設定の要約をAIに送る」は、オフになります（この端末で、またオンにできます）。'), pre);
         await page.click('#v-me button:has-text("この内容で置きかえる")');
-        await page.waitForFunction(() => (document.querySelector('#v-me .fd-store .f-save') || {}).textContent?.startsWith('ファイルから読み込みました'), null, { timeout: 5000 }).catch(() => {});
-        const res = await text('#v-me .fd-store .f-save');
+        await page.waitForFunction(s => (document.querySelector(s) || {}).textContent?.startsWith('ファイルから読み込みました'), MSG, { timeout: 5000 }).catch(() => {});
+        const res = await text(MSG);
         check(
           where,
           'ファイル：読み込むと、オフ（保存もオフ）。結果の1行も、オフになったと言う',
@@ -1071,23 +1073,23 @@ async function run() {
           res
         );
         // オフのときに読み込んでも、切りかえのことは言わない（変わらないので）
-        await page.setInputFiles('#v-me .fd-store input[type="file"]', { name: 'on.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify({ ...saved, profile: { ...saved.profile, sendToAi: true } })) });
-        await page.waitForSelector('#v-me .fd-load:not(.bad)');
-        check(where, 'ファイル：オフのときは、切りかえのことを言わない', !(await text('#v-me .fd-load')).includes('設定の要約をAIに送る'), await text('#v-me .fd-load'));
-        await page.click('#v-me .fd-load button:has-text("やめる")');
+        await page.setInputFiles('#me-keep input[type="file"]', { name: 'on.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify({ ...saved, profile: { ...saved.profile, sendToAi: true } })) });
+        await page.waitForSelector('#me-keep div.me-load');
+        check(where, 'ファイル：オフのときは、切りかえのことを言わない', !(await text('#me-keep div.me-load')).includes('設定の要約をAIに送る'), await text('#me-keep div.me-load'));
+        await page.click('#me-keep div.me-load button:has-text("やめる")');
       }
       await page.locator('#pf-ai').check();
       await go(page, 'apply/' + draftTarget.id);
-      await page.click('#v-apply .life button:has-text("下書き")');
+      await pressStep(page, 'draft');
       check(where, '「AIに下書きを頼む」を出す', (await count('#v-apply button:has-text("AIに下書きを頼む")')) === 1, undefined);
       // 申請の準備にも、同じ切りかえを出す（マイページでオンにしたので、オン）
-      check(where, '申請の準備：「設定の要約をAIに送る」を出し、マイページと同じ（オン）。送る要約を1行で書く', (await page.locator('#ad-ai').isChecked()) && /送る要約：「立場：事業者／.+」/.test(await text('#v-apply label[for="ad-ai"]')), await text('#v-apply .fd-send'));
-      check(where, '送るもの：1行（2つの答えと、設定の要約）', (await text('#v-apply .fd-send p')).includes('2つの答えと、設定の要約') && !(await page.locator('#v-apply .fd-send code').isVisible()), await text('#v-apply .fd-send'));
-      await page.click('#v-apply .fd-send button.fd-fold');
-      check(where, '送るもの：開くと、要約そのものと送り先', (await page.locator('#v-apply .fd-send code').isVisible()) && (await text('#v-apply .fd-send')).includes('AIの会社（Anthropic）'), await text('#v-apply .fd-send'));
+      check(where, '申請の準備：「設定の要約をAIに送る」を出し、マイページと同じ（オン）。送る要約を1行で書く', (await page.locator('#ad-ai').isChecked()) && /送る要約：「立場：事業者／.+」/.test(await text('#v-apply label[for="ad-ai"]')), await text('#v-apply .ap-send'));
+      check(where, '送るもの：1行（2つの答えと、設定の要約）', (await text('#v-apply .ap-send p')).includes('2つの答えと、設定の要約') && !(await page.locator('#v-apply .ap-send .k-fold-b').isVisible()), await text('#v-apply .ap-send'));
+      await page.click('#v-apply .ap-send .k-fold-t');
+      check(where, '送るもの：開くと、要約そのものと送り先', (await page.locator('#v-apply .ap-send .k-fold-b').isVisible()) && /設定の要約：「立場：事業者／.+」/.test(await text('#v-apply .ap-send .k-fold-b')) && (await text('#v-apply .ap-send')).includes('AIの会社（Anthropic）'), await text('#v-apply .ap-send'));
       {
         // 手元の規則とのちがい（オフでも、このブラウザーの中で設定を使う）は、切りかえのそばに並べず、開いた説明で言う
-        const apSent = await text('#v-apply .fd-send');
+        const apSent = await text('#v-apply .ap-send');
         check(
           where,
           '送るもの：開くと、ファイルから読み込んでもオフになることと、オフでも手元で設定を使うことを書く。切りかえのそばには並べない',
@@ -1102,7 +1104,7 @@ async function run() {
       // 下書きがまだ無いときに断られる：ひな形で作り、サーバーが言った待ち時間を添える
       reply = { status: 429, body: { error: { code: 'rate_limited', message: '短い時間に多く使われています。しばらくしてから、もう一度お試しください。' } }, headers: { 'Retry-After': '120' } };
       await page.click('#v-apply button:has-text("AIに下書きを頼む")');
-      await page.waitForFunction(() => /^AIの下書きを使え/.test(document.querySelector('#v-apply .apply-card [role="status"]').textContent));
+      await page.waitForFunction(() => /^AIの下書きを使え/.test(document.querySelector('#ap-draft .ap-msg[role="status"]').textContent));
       const tpl = await page.locator('#v-apply textarea[id^="ad-"]').first().inputValue();
       check(
         where,
@@ -1113,12 +1115,12 @@ async function run() {
       // うまくいく（いまの下書きを置きかえるので、もう一度押す）
       reply = ok;
       await askAi();
-      await page.waitForSelector('#v-apply .fd-why.ai');
+      await made(page);
       const body0 = sent[sent.length - 1] || {};
       check(where, 'うまくいく：送ったのは制度・2つの答え・設定の要約だけ', body0.programId === draftTarget.id && body0.answers && body0.answers.q1 === Q1 && body0.answers.q2 === Q2 && /^立場：事業者/.test(body0.profile || '') && Object.keys(body0).sort().join() === 'answers,profile,programId', body0);
       const v0 = await page.locator('#v-apply textarea[id^="ad-"]').first().inputValue();
-      check(where, 'うまくいく：AIの下書きが入り、【要記入】に印', v0.startsWith('AIの下書き：') && (await count('#v-apply .fd-hl-back mark')) === parts.length && (await status()).startsWith('AIが下書きを作りました。'), v0);
-      check(where, 'うまくいく：AIの注意を添える', (await text('#v-apply .apply-card')).includes('これは下書きです。事実を確かめてください。'), undefined);
+      check(where, 'うまくいく：AIの下書きが入り、【要記入】に印', v0.startsWith('AIの下書き：') && (await count('#v-apply .ap-hl-b mark')) === parts.length && (await status()).startsWith('AIが下書きを作りました。'), v0);
+      check(where, 'うまくいく：AIの注意を添える', (await text('#ap-draft')).includes('これは下書きです。事実を確かめてください。'), undefined);
       if (SHOTS) await page.screenshot({ path: path.join(SHOTS, `apply-ai-${size.name}-light.png`), fullPage: true });
       // 置きかえる前に、もう一度押す（その間は送らない）
       const n0 = sent.length;
@@ -1139,7 +1141,7 @@ async function run() {
         const n = sent.length;
         const keep0 = await page.locator('#v-apply textarea[id^="ad-"]').evaluateAll(ts => ts.map(t => t.value));
         await askAi();
-        await page.waitForFunction(() => /^AIの下書きを使え/.test(document.querySelector('#v-apply .apply-card [role="status"]').textContent));
+        await page.waitForFunction(() => /^AIの下書きを使え/.test(document.querySelector('#ap-draft .ap-msg[role="status"]').textContent));
         const msg = await status();
         const now = await page.locator('#v-apply textarea[id^="ad-"]').evaluateAll(ts => ts.map(t => t.value));
         check(
@@ -1155,10 +1157,10 @@ async function run() {
       reply = ok;
       const keep = await page.locator('#v-apply textarea[id^="ad-"]').first().inputValue();
       await askAi();
-      await page.waitForSelector('#v-apply button:has-text("やめる")');
+      await page.waitForSelector('#ap-draft button:has-text("やめる")');
       check(where, '書いている間は、知らせて、やめられる', (await status()) === 'AIが下書きを書いています…', await status());
-      await page.click('#v-apply button:has-text("やめる")');
-      await page.waitForFunction(() => /取り消しました/.test(document.querySelector('#v-apply .apply-card [role="status"]').textContent));
+      await page.click('#ap-draft button:has-text("やめる")');
+      await page.waitForFunction(() => /取り消しました/.test(document.querySelector('#ap-draft .ap-msg[role="status"]').textContent));
       release();
       hold = null;
       check(where, 'やめると、下書きは変えない', (await page.locator('#v-apply textarea[id^="ad-"]').first().inputValue()) === keep && (await status()) === '取り消しました。下書きは変えていません。', await status());
@@ -1166,17 +1168,17 @@ async function run() {
       await go(page, 'me');
       await page.locator('#pf-ai').uncheck();
       await go(page, 'apply/' + draftTarget.id);
-      check(where, '設定を使わないときは「設定は送りません」と書く', (await text('#v-apply .fd-send')).includes('（設定は送りません）') && (await count('#v-apply .fd-send code')) === 0, await text('#v-apply .fd-send'));
+      check(where, '設定を使わないときは「設定は送りません」と書く', (await text('#v-apply .ap-send')).includes('（設定は送りません）') && !(await page.locator('#v-apply .ap-send').evaluate(e => e.textContent)).includes('設定の要約：'), await text('#v-apply .ap-send'));
       // 申請の準備の切りかえは、マイページと同じ設定を変える（ここでオンにすると、マイページでもオン。切ると、また送らない）
       check(where, '申請の準備の切りかえも、マイページで切ったのでオフ', !(await page.locator('#ad-ai').isChecked()) && (await text('#v-apply label[for="ad-ai"]')).includes('オンにすると送る要約：「立場：事業者／'), await text('#v-apply label[for="ad-ai"]'));
       await page.locator('#ad-ai').check();
-      check(where, '申請の準備でオンにすると、送るものに設定の要約が入る', (await text('#v-apply .fd-send p')).includes('2つの答えと、設定の要約'), await text('#v-apply .fd-send p'));
+      check(where, '申請の準備でオンにすると、送るものに設定の要約が入る', (await text('#v-apply .ap-send p')).includes('2つの答えと、設定の要約'), await text('#v-apply .ap-send p'));
       await page.locator('#ad-ai').uncheck();
-      check(where, '申請の準備で切ると、また「設定は送りません」', (await text('#v-apply .fd-send')).includes('（設定は送りません）'), await text('#v-apply .fd-send'));
+      check(where, '申請の準備で切ると、また「設定は送りません」', (await text('#v-apply .ap-send')).includes('（設定は送りません）'), await text('#v-apply .ap-send'));
       reply = ok;
       const n1 = sent.length;
       await askAi();
-      await page.waitForSelector('#v-apply .fd-why.ai');
+      await made(page);
       check(where, '設定を使わないときは、要約を送らない', sent.length === n1 + 1 && !('profile' in sent[n1]), sent[n1]);
       {
         // ほかのタブ（B。知らせが届いていない）：A で「設定の要約をAIに送る」をオンにしてから B を開き、A で切る。
@@ -1187,31 +1189,31 @@ async function run() {
         b.on('pageerror', e => errors.push('pageerror(B): ' + String(e)));
         await b.addInitScript(() => window.addEventListener('storage', e => e.stopImmediatePropagation(), true));
         await b.goto(AI_BASE + '#apply/' + draftTarget.id);
-        await b.waitForSelector('#v-apply .fd-send');
+        await b.waitForSelector('#v-apply .ap-send');
         await closeDock(b);
         check(where, '（確かめの前提）B は「設定の要約をAIに送る」がオン', await b.locator('#ad-ai').isChecked(), undefined);
         await page.locator('#ad-ai').uncheck();
-        const bStatus = () => b.locator('#v-apply .apply-card [role="status"]').first().innerText();
+        const bStatus = () => b.locator('#ap-draft .ap-msg[role="status"]').first().innerText();
         const n2 = sent.length;
         reply = ok;
         await b.click('#v-apply button:has-text("AIに下書きを頼む")');
         check(
           where,
           'ほかのタブで「設定の要約をAIに送る」を切ったあと、知らせが届いていないタブで頼むと、送らずに、いまの設定（オフ）を出して1行',
-          sent.length === n2 && !(await b.locator('#ad-ai').isChecked()) && (await bStatus()) === STALE && (await b.locator('#v-apply .fd-send p').first().innerText()).includes('（設定は送りません）'),
+          sent.length === n2 && !(await b.locator('#ad-ai').isChecked()) && (await bStatus()) === STALE && (await b.locator('#v-apply .ap-send p').first().innerText()).includes('（設定は送りません）'),
           { sent: sent.length - n2, said: await bStatus() }
         );
         const bArmed = b.locator('#v-apply button:has-text("もう一度押すと置きかえます")');
         await b.click('#v-apply button:has-text("AIに下書きを頼む")');
         if (await bArmed.count()) await bArmed.click();
-        await b.waitForSelector('#v-apply .fd-why.ai');
+        await made(b);
         check(where, 'それを見てから押し直すと、設定の要約なしで送る', sent.length === n2 + 1 && !('profile' in sent[n2]), sent[n2]);
         // 待つあいだに、ほかのタブ（B）が記録を変えた：届いた下書きは書かずに残す。入れると、フォーカスは入れた下書きの最初の欄へ
         let release2;
         hold = new Promise(r => (release2 = r));
         reply = ok;
         await askAi();
-        await page.waitForSelector('#v-apply button:has-text("やめる")');
+        await page.waitForSelector('#ap-draft button:has-text("やめる")');
         const Q2B = Q2 + '（B が書き足した）';
         await b.fill('#aq2', Q2B);
         await page.waitForFunction(v => document.querySelector('#aq2').value === v, Q2B);
@@ -1301,12 +1303,20 @@ async function run() {
         await page.evaluate(() => document.getElementById('shot-hide').remove());
       };
       await start(page, BASE, 'me');
-      await page.click('#v-me button:has-text("例でためす：創業2年の個人事業主")');
+      await page.click('#v-me button:has-text("創業2年の個人事業主")');
       await go(page, 'find');
-      if (await count('#v-find details.more')) await page.click('#v-find details.more summary');
-      const order = await page.evaluate(lvs => [...document.querySelectorAll('#v-find .fd-card')].map(a => ({ id: a.id.slice(5), lv: lvs.find(l => a.classList.contains(l)) || '', over: a.classList.contains('over'), cutpast: a.classList.contains('cutpast') })), LVS);
-      check(where, '並べ方（段階 → 動くべき日の近い順 → 締切なし → 期限を過ぎたもの → 受付が終わったもの）', order.length === programs.length && inOrderOn(order, day), order.map(x => `${x.lv}:${x.id}`));
-      check(where, '受付が終わった印・期限を過ぎた印は、その制度だけ', order.every(x => x.over === isOverOn(byId.get(x.id), day) && x.cutpast === isCutPastOn(byId.get(x.id), day)), order.filter(x => x.over || x.cutpast));
+      const said = await text('#v-find .k-band .k-ans');
+      const counts = await sectionCounts(page);
+      await openAllRows(page);
+      const order = await readRows(page);
+      const G = groupRules(day);
+      check(where, '並べ方（することの組 → 段階 → 動くべき日の近い順 → 締切なし → 期限を過ぎたもの → 受付が終わったもの）', order.length === programs.length && order.every(r => r.group === G.fitOf(byId.get(r.id), r.lv)) && G.inOrder(order, programs), order.map(x => `${x.group}/${x.lv}:${x.id}`));
+      check(where, 'いつまでのことばは、その日の時計のとおり（受付が終わったと言うのは、その制度だけ）', order.every(x => x.when === dueWords(byId.get(x.id), day)), order.filter(x => x.when !== dueWords(byId.get(x.id), day)).map(x => `${x.id}：${x.when} ≠ ${dueWords(byId.get(x.id), day)}`));
+      const cutRows = await page.locator('#v-find .fd-row:has(.fd-cutpast)').evaluateAll(ls => ls.map(l => l.id.slice(5)).sort());
+      check(where, '手順の期限を過ぎたことの文は、その制度だけ', JSON.stringify(cutRows) === JSON.stringify(order.map(x => x.id).filter(id => isCutPastOn(byId.get(id), day)).sort()), cutRows);
+      // 期限・締切を過ぎた制度は、「いま申請できそう」の数に入れない（帯の答えも、その日の数）
+      const lead = ['now', 'cond', 'when'].find(g => counts[g]);
+      check(where, '帯の答えの数は、いちばん上の組の行の数（期限・締切を過ぎた制度を「いま申請できそう」に数えない）', !!lead && said.includes(`${order.filter(r => r.group === lead).length}件`) && order.filter(r => r.group === 'now').every(r => !isOverOn(byId.get(r.id), day) && !isCutPastOn(byId.get(r.id), day)), { said, counts });
       for (const p of cutProgs) {
         const card = `[id="prog-${p.id}"]`;
         const cut = [...p.cutoffs].sort((a, b) => (a.date < b.date ? -1 : 1))[0];
@@ -1314,117 +1324,102 @@ async function run() {
         const over = isOverOn(p, day);
         const past = !over && cut.date < day;
         const cutLeft = daysBetween(day, cut.date);
-        const dlLeft = daysBetween(day, p.deadline);
-        // カードのたたんだ「申請のしかた」も開いて、カード全体の文を見る
-        await page.locator(`${card} .fd-tabs button:has-text("申請のしかた")`).click();
+        const row = order.find(r => r.id === p.id);
+        // 行の「くわしく」も開いて、行全体の文を見る
+        await page.locator(`${card} .k-more-b`).click();
         const all = await text(card);
-        const how = flat(await text(`${card} .fd-pane`));
-        const due = flat(await text(`${card} .fd-due`));
-        const applyBtn = await page.locator(`${card} .prog-act button:has-text("申請の準備をする")`).evaluateAll(bs => bs.map(b => ({ t: b.textContent.trim(), solid: b.classList.contains('btn-solid') })));
+        const how = flat(await page.locator(`${card} .fd-dl > div`).evaluateAll(ds => ds.find(d => d.querySelector('dt').textContent === '受付').querySelector('dd').textContent));
+        const due = row.when;
+        const act = await page.locator(`${card} .k-act [data-act], ${card} .k-act button:not(.tog), ${card} .k-act a.btn`).evaluateAll(bs => [...new Set(bs)].map(b => ({ t: b.firstChild.textContent, ghost: b.classList.contains('btn-ghost') })));
+        const can = act.filter(b => /^(申請の準備をする|条件を確かめる)/.test(b.t));
         if (over) {
           check(
             where,
-            `${p.id}：締切を過ぎたら、受付終了の札だけ。「受付中」・申請の準備・締切のウォッチを出さない`,
-            due === '締切を過ぎました' && (await count(`${card} .fd-cut, ${card} .fd-cutpast`)) === 0 && !all.includes('受付中') && applyBtn.length === 0 && (await count(`${card} .prog-act button:has-text("締切をウォッチ")`)) === 0 && how.includes(flat(`受付：締切の${fullDate(p.deadline)}${t}を過ぎました。次の受付は、公式ページで確かめてください。`)),
-            { due, how, applyBtn }
+            `${p.id}：締切を過ぎたら、過ぎたことだけを言う。「受付中」・申請の準備・締切のウォッチを出さない`,
+            due.startsWith('締切を過ぎました') && row.group === (row.lv === 'no' ? 'no' : 'over') && (await count(`${card} .fd-cut, ${card} .fd-cutpast`)) === 0 && !all.includes('受付中') && can.length === 0 && act.length === 1 && act[0].t === '次の回を待つ' && (await count(`${card} .k-act button:has-text("ウォッチする")`)) === 0 && how === flat(`締切の${fullDate(p.deadline)}${t}を過ぎました。次の受付は、公式ページで確かめてください。`),
+            { due, how, act }
           );
           if (p === p0 && scheme === 'light') await shotEl('clock-over', card);
         } else if (past) {
-          const cp = flat(await text(`${card} .fd-cutpast`));
+          const cp = flat(await page.locator(`${card} .fd-cutpast`).evaluate(e => e.textContent));
           check(
             where,
-            `${p.id}：期限（${cut.date}）を過ぎたら、札ではなく注意の文。「受付中」と書かず、依頼した人だけが申請できると書く`,
+            `${p.id}：期限（${cut.date}）を過ぎたら、残りの日数ではなく注意の文。「受付中」と書かず、依頼した人だけが申請できると書く`,
             (await count(`${card} .fd-cut`)) === 0 &&
               cp === flat(`${cut.what}は${md(cut.date)}で締め切られました。すでに依頼した人だけが申請できます。`) &&
               !all.includes('受付中') &&
-              due.startsWith(dlLeft === 0 ? 'きょうまで' : `あと${dlLeft}日`) &&
-              how.includes(flat(`受付：${cut.what}は${md(cut.date)}で締め切られました。すでに依頼した人だけが、${fullDate(p.deadline)}${t}まで申請できます。`)) &&
-              (!p.apply || (applyBtn.length === 1 && applyBtn[0].t === '申請の準備をする（依頼済みの人）' && !applyBtn[0].solid)),
-            { cp, due, how, applyBtn }
+              row.group === (row.lv === 'no' ? 'no' : row.lv === 'when' || row.lv === 'later' ? 'when' : 'cond') &&
+              how === flat(`${cut.what}は${md(cut.date)}で締め切られました。すでに依頼した人だけが、${fullDate(p.deadline)}${t}まで申請できます。`) &&
+              (!p.apply || (can.length === 1 && can[0].t === '申請の準備をする（依頼済みの人）' && can[0].ghost)),
+            { cp, due, how, act }
           );
           if (p === p0) await shotEl('clock-cutpast', card);
         } else {
-          const chip = await page.locator(`${card} .prog-top .fd-cut`).evaluateAll(es => es.map(e => ({ t: e.textContent.replace(/\s+/g, ''), near: e.classList.contains('near') })));
+          const chip = await page.locator(`${card} .k-name .fd-cut`).evaluateAll(es => es.map(e => ({ t: e.textContent.replace(/\s+/g, ''), near: e.classList.contains('near') })));
           check(
             where,
-            `${p.id}：期限（${cut.date}）の前は、締切の札のとなりに期限の札（${cutLeft === 0 ? 'きょうまで' : `あと${cutLeft}日`}）`,
+            `${p.id}：期限（${cut.date}）の前は、締切のほかに、期限の文（${cutLeft === 0 ? 'きょうが最後の日' : `あと${cutLeft}日`}）`,
             chip.length === 1 &&
-              chip[0].t === flat(`${cut.what}${cutLeft === 0 ? 'きょうまで' : `あと${cutLeft}日`}・${md(cut.date)}まで`) &&
+              chip[0].t === flat(`${cut.what}は、${md(cut.date)}まで。${cutLeft === 0 ? 'きょうが最後の日です。' : `あと${cutLeft}日です。`}`) &&
               chip[0].near === cutLeft <= 14 &&
               (await count(`${card} .fd-cutpast`)) === 0 &&
-              due.startsWith(`あと${dlLeft}日`) &&
               (!t || due.includes(t)) &&
-              (!p.apply || (applyBtn.length === 1 && applyBtn[0].t === '申請の準備をする' && applyBtn[0].solid)),
-            { chip, due, applyBtn }
+              (!p.apply || (can.length === 1 && (row.lv === 'high' ? can[0].t === '申請の準備をする' && !can[0].ghost : can[0].t === '条件を確かめる'))),
+            { chip, due, act }
           );
-          // 作った制度：受付の文（たたんだ「申請のしかた」）は、作った締切の日を言う。写したもとの制度の、ほかの回の締切や
-          // 受付の終わりを言わない（カードの締切の札と食い違わない）
+          // 作った制度：受付の文（くわしくの「受付」）は、作った締切の日を言う。写したもとの制度の、ほかの回の締切や
+          // 受付の終わりを言わない（行の締切と食い違わない）
           if (cases.isSyn(p)) {
-            const said = (flat(p.statusText).match(/\d{4}年\d{1,2}月\d{1,2}日/) || [])[0];
-            check(where, `${p.id}（作った制度）：受付の文は、締切の札と同じ締切の日（${dataDate(p.deadline)}）を言う`, how.includes(flat(`受付：${p.statusText}`)) && said === dataDate(p.deadline) && !/終わり|締め切られ|過ぎ/.test(p.statusText), { how, statusText: p.statusText });
+            const told = (flat(p.statusText).match(/\d{4}年\d{1,2}月\d{1,2}日/) || [])[0];
+            check(where, `${p.id}（作った制度）：受付の文は、行の締切と同じ日（${dataDate(p.deadline)}）を言う`, how === flat(p.statusText) && told === dataDate(p.deadline) && !/終わり|締め切られ|過ぎ/.test(p.statusText), { how, statusText: p.statusText });
           }
           if (p === p0) await shotEl(cutLeft === 0 ? 'clock-cut-today' : 'clock-cut', card);
         }
       }
       await noOverflow(page, check, where, '制度をさがす（時計を動かす）', '#v-find');
-      // Jグランツの同じ補助金のカード：制度のカードと同じ状態とことば（期限の札・締め切られたことの文）と、制度のカードへのリンク。
-      // 期限を過ぎても、Jグランツの締切までは一覧と数に入れたまま（ほかの画面・AIのサーバーと同じ数）、札と文が「依頼済みの人だけ」になる
+      // Jグランツの同じ補助金の行：制度の行と同じことば（期限の文・締め切られたことの文）と、制度の行へのリンク。
+      // 期限を過ぎても、Jグランツの締切までは一覧と数に入れたまま（ほかの画面・AIのサーバーと同じ数）、文が「依頼した人だけ」になる
       if (jgTied) {
         const pcard = `[id="prog-${p0.id}"]`;
-        const progCut = (await count(`${pcard} .fd-cut`)) ? flat(await text(`${pcard} .fd-cut`)) : '';
-        const progPast = (await count(`${pcard} .fd-cutpast`)) ? flat(await text(`${pcard} .fd-cutpast`)) : '';
+        const textIn = async sel => ((await count(sel)) ? flat(await page.locator(sel).first().evaluate(e => e.textContent)) : '');
+        const progCut = await textIn(`${pcard} .fd-cut`);
+        const progPast = await textIn(`${pcard} .fd-cutpast`);
         const over = isOverOn(p0, day);
         const past = !over && isCutPastOn(p0, day);
         const n = listedByTitle(jgTied, day);
-        await page.click('#v-find .seg button:has-text("受付中の補助金（Jグランツ）")');
+        await page.click('#v-find .fd-modes button:has-text("受付中の補助金")');
         await page.waitForSelector('#jgQ');
         await page.fill('#jgQ', jgTied.title);
-        // 絞ったあとの画面にだけあるもの（件数）を待つ
-        await page.waitForFunction(want => (document.querySelector('#v-find .ctrl [role="status"]') || {}).textContent === want, `${n}件`, { timeout: 5000 }).catch(() => {});
-        const got = {
-          status: await text('#v-find .ctrl [role="status"]'),
-          inList: await count(`#v-find > .progs [id="jg-${jgTied.id}"]`)
-        };
-        const card = `#v-find > .progs [id="jg-${jgTied.id}"]`;
-        const jc = (await count(card))
-          ? {
-              st: flat(await text(`${card} .prog-top .st`)),
-              held: await page.locator(card).evaluate(el => el.classList.contains('held')),
-              cut: (await count(`${card} .fd-cut`)) ? flat(await text(`${card} .fd-cut`)) : '',
-              past: (await count(`${card} .fd-cutpast`)) ? flat(await text(`${card} .fd-cutpast`)) : '',
-              link: await page.locator(`${card} a.lnk[href="#find/${encodeURIComponent(p0.id)}"]`).count()
-            }
+        // 絞ったあとの画面にだけあるもの（見出しと件数）を待つ
+        await page.waitForFunction(want => (document.querySelector('#fd-grants h2') || {}).textContent === '見つかった補助金' && document.querySelector('#fd-grants .k-cnt').textContent === want, `${n}件`, { timeout: 5000 }).catch(() => {});
+        const card = `#fd-grants [id="jg-${jgTied.id}"]`;
+        const got = { status: await page.locator('#fd-grants .k-cnt').textContent(), inList: await count(card) };
+        const jc = got.inList
+          ? { when: await textIn(`${card} .k-when`), cut: await textIn(`${card} .fd-cut`), past: await textIn(`${card} .fd-cutpast`), all: await text(card), link: await page.locator(`${card} a.fd-same[href="#find/${encodeURIComponent(p0.id)}"]`).count() }
           : null;
+        const wantWhen = dueWords({ status: 'open', statusText: '', deadline: jgTied.end }, day);
         if (over) {
           check(where, `Jグランツの同じ補助金（${jgTied.id}）：締切を過ぎたら、一覧に出さない`, got.status === `${n}件` && !jc, { got, jc });
         } else if (past) {
           check(
             where,
-            `Jグランツの同じ補助金（${jgTied.id}）：期限を過ぎても一覧と数に入れたまま（ほかの画面と同じ数）、札と文は制度のカードと同じ「依頼済みの人だけ」`,
-            got.status === `${n}件` &&
-              got.inList === 1 &&
-              !!jc &&
-              jc.held &&
-              jc.st === flat(`依頼済みの人だけ ・ ${md(p0.deadline)}まで`) &&
-              jc.past === progPast &&
-              jc.past === flat(`${cut0.what}は${md(cut0.date)}で締め切られました。すでに依頼した人だけが申請できます。`) &&
-              jc.cut === '' &&
-              jc.link === 1,
+            `Jグランツの同じ補助金（${jgTied.id}）：期限を過ぎても一覧と数に入れたまま（ほかの画面と同じ数）、文は制度の行と同じ「すでに依頼した人だけ」`,
+            got.status === `${n}件` && got.inList === 1 && jc.when === wantWhen && !jc.all.includes('受付中') && jc.past === progPast && jc.past === flat(`${cut0.what}は${md(cut0.date)}で締め切られました。すでに依頼した人だけが申請できます。`) && jc.cut === '' && jc.link === 1,
             { got, jc, progPast }
           );
           if (scheme === 'light' && SHOTS) await shotEl('clock-jg-cutpast', card);
         } else {
           check(
             where,
-            `Jグランツの同じ補助金（${jgTied.id}）：期限の前は受付中の一覧に入り、制度のカードと同じ期限の札と、制度のカードへのリンク`,
-            got.status === `${n}件` && got.inList === 1 && !!jc && !jc.held && jc.st.startsWith('受付中') && jc.cut === progCut && jc.cut !== '' && jc.past === '' && jc.link === 1,
-            { got, jc, progCut }
+            `Jグランツの同じ補助金（${jgTied.id}）：期限の前は受付中の一覧に入り、制度の行と同じ期限の文と、制度の行へのリンク`,
+            got.status === `${n}件` && got.inList === 1 && jc.when === wantWhen && jc.cut === progCut && jc.cut !== '' && jc.past === '' && jc.link === 1,
+            { got, jc, progCut, wantWhen }
           );
           if (scheme === 'light' && SHOTS) await shotEl('clock-jg-cut', card);
         }
         await noOverflow(page, check, where, 'Jグランツ（時計を動かす）', '#v-find');
         await page.fill('#jgQ', '');
-        await page.click('#v-find .seg button:has-text("あなたに合う制度")');
+        await page.click('#v-find .fd-modes button:has-text("合う制度")');
       }
       // 申請の準備
       const pa = cutProgs.find(p => p.apply);
@@ -1432,36 +1427,35 @@ async function run() {
         const cut = [...pa.cutoffs].sort((a, b) => (a.date < b.date ? -1 : 1))[0];
         const over = isOverOn(pa, day);
         const past = !over && cut.date < day;
+        const near = !over && !past && daysBetween(day, cut.date) <= 14;
         await go(page, 'apply/' + pa.id);
+        await page.waitForSelector('#ap-name');
         const top = await text('#v-apply');
-        const head = { cut: await count('#v-apply .fd-apply-due .fd-cut'), due: await count('#v-apply .fd-apply-due .fd-due'), cutpast: await count('#v-apply > .fd-cutpast'), over: await count('#v-apply > .fd-why.fd-over'), step0: await count('#v-apply .apply-card .fd-cutpast, #v-apply .apply-card .fd-over') };
-        // 受付が終わった・期限を過ぎたことの文は、段階の線のすぐ下に1回だけ（段階のカードの中で、くり返さない）
+        const BAND = '#v-apply .k-band';
+        const ans = flat(await text(`${BAND} .k-ans`));
+        const sup = flat(await page.locator(`${BAND} .k-sup`).evaluateAll(es => es.map(e => e.textContent).join('')));
+        const left = daysBetween(day, pa.deadline);
+        const wantAns = left > 99 ? `締切は、${md(pa.deadline)}です。` : left === 0 ? '締切は、きょうです。' : left === 1 ? '締切は、あしたです。' : `締切まで、あと${left}日。`;
+        const head = { cut: await count(`${BAND} .fd-cut`), cutpast: await count(`${BAND} .fd-cutpast`), stepCut: await count('#v-apply .k-steps .fd-cut'), stepPast: await count('#v-apply .k-steps .fd-cutpast'), atEnd: await count('#ap-end .fd-cutpast') };
+        // 受付が終わった・期限を過ぎたことは、帯で言う（受付の終わりは1回だけ。期限を過ぎたことは、窓口を開くボタンのそばでも、もう1回だけ）。
         // 受付の終わりの文の締切の日は、文と一覧の日の形（docs/dates.md）
+        const told = top.split(`${cut.what}は${md(cut.date)}で締め切られました`).length - 1;
         if (over) {
-          const why = flat(await text('#v-apply > .fd-why'));
-          check(where, '申請の準備：締切を過ぎたら、段階の線の下に受付終了（1回だけ）。期限と締切の札は出さず、「受付中」と書かない', head.over === 1 && head.cut + head.due + head.cutpast === 0 && head.step0 === 0 && !top.includes('受付中') && why.startsWith(flat(`この制度の受付は終わっています。締切の${fullDate(pa.deadline)}${timeOf(pa)}を過ぎました。`)), { ...head, why });
-        } else if (past) check(where, '申請の準備：期限を過ぎたら、段階の線の下に注意の文（1回だけ。締切の札は残す）。「受付中」と書かない', head.cutpast === 1 && head.cut === 0 && head.due === 1 && head.step0 === 0 && top.split(`${cut.what}は${md(cut.date)}で締め切られました`).length === 2 && !top.includes('受付中'), head);
-        else check(where, '申請の準備：見出しの下に、期限の札と締切の札', head.cut === 1 && head.due === 1 && head.cutpast + head.over + head.step0 === 0, head);
+          check(where, '申請の準備：締切を過ぎたら、帯で受付の終わりを言う。期限と残りの日数は出さず、「受付中」と書かない', ans === 'この回の受付は、終わりました。' && head.cut + head.cutpast + head.stepCut + head.stepPast === 0 && !top.includes('受付中') && sup.startsWith(flat(`締切の${fullDate(pa.deadline)}${timeOf(pa)}を過ぎました。`)), { ...head, ans, sup });
+        } else if (past) check(where, '申請の準備：期限を過ぎたら、帯と、窓口を開くボタンのそばに注意の文（1回ずつ。締切は残す）。「受付中」と書かない', ans === wantAns && head.cutpast === 1 && head.atEnd === 1 && head.stepPast === 1 && head.cut + head.stepCut === 0 && told === 2 && !top.includes('受付中'), { ...head, ans, told });
+        else check(where, '申請の準備：帯に締切まで、段階の見出しの下に期限の文（もうすぐなら、帯にも）', ans === wantAns && head.stepCut === 1 && head.cut === (near ? 1 : 0) && head.cutpast + head.stepPast === 0 && (left > 99 || sup.startsWith(flat(`${md(pa.deadline)}${timeOf(pa)}まで`))), { ...head, near, ans, wantAns, sup });
         if (scheme === 'light' || past) {
           if (SHOTS) await page.screenshot({ path: path.join(SHOTS, `clock-apply-${over ? 'over' : past ? 'cutpast' : 'cut'}-${size.name}-${scheme}.png`) });
         }
         const st = await stored(page);
         check(where, '申請の準備を開いただけでは、記録を作らない', !st.apps || !st.apps[pa.id], st.apps);
-        await page.click('#v-apply .life button:has-text("提出")');
-        const sub = await text('#v-apply .apply-card');
-        const ext = await page.locator('#v-apply .apply-card a.btn[target="_blank"]').evaluateAll(as => as.map(a => a.className));
-        const done = await count('#adone');
-        if (over) check(where, '提出：締切を過ぎたら、窓口を開くボタンと「提出した」を出さない', ext.length === 0 && done === 0 && !sub.includes('受付中'), { ext, done });
-        else if (past) {
-          const all = await text('#v-apply');
-          check(
-            where,
-            '提出：期限を過ぎたら、窓口を開くボタンは目立たせない（依頼した人のため）。「受付中」と書かない。締め切られたことは、段階の線の下に1回だけ',
-            ext.length === 1 && ext[0].includes('btn-ghost') && done === 1 && !sub.includes('受付中') && (await text('#v-apply > .fd-cutpast')).includes(`${cut.what}は${md(cut.date)}で締め切られました`) && all.split(`${cut.what}は${md(cut.date)}で締め切られました`).length === 2,
-            { ext, done }
-          );
-        }
-        else check(where, '提出：期限の前は、窓口を開くボタンと「提出した」', ext.length === 1 && ext[0].includes('btn-solid') && done === 1, { ext, done });
+        await pressStep(page, 'submit');
+        const sub = await text('#ap-submit');
+        const ext = await page.locator('#ap-end a.btn[target="_blank"]').evaluateAll(as => as.map(a => a.className));
+        const done = await count('#ap-done-b');
+        if (over) check(where, '提出：締切を過ぎたら、窓口を開くボタンと「提出したら、記録する」を出さない', ext.length === 0 && done === 0 && !sub.includes('受付中'), { ext, done });
+        else if (past) check(where, '提出：期限を過ぎたら、窓口を開くボタンは目立たせない（依頼した人のため）。「受付中」と書かない', ext.length === 1 && ext[0].split(/\s+/).includes('btn-ghost') && done === 1 && !sub.includes('受付中'), { ext, done });
+        else check(where, '提出：期限の前は、窓口を開くボタンと「提出したら、記録する」', ext.length === 1 && !ext[0].split(/\s+/).includes('btn-ghost') && done === 1, { ext, done });
       } else check(where, '申請の準備（時計を動かす）：先に済ませる手順の期限のある制度に、申請の準備のあるものがある（無ければ作る：cases.cjs の cutoffProgram）', false, cutProgs.map(p => p.id));
       await context.close();
       check(where, 'コンソールのエラー・警告がない', errors.length === 0, errors);
