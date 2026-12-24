@@ -459,6 +459,8 @@ module.exports = ctx => {
     await page.waitForFunction(([id, name]) => location.hash === '#project/' + id && document.querySelector('#v-project .pj-title')?.textContent === name && document.querySelector('#v-project .pj-meta')?.textContent.includes(id), [p.id, tidy(p.name)]);
     const fold = page.locator('#v-project .pj-tbl .k-fold-t[aria-expanded="false"]');
     if (await fold.count()) await fold.click();
+    // ほかの名前の記載がある行は、契約の中身を開いてから読む（閉じているあいだは、中身を文書に置かない）
+    for (const b of await page.locator('#pjPay .pj-pg', { has: page.locator('.k-sub', { hasText: 'ほかの名前' }) }).locator('button[aria-expanded="false"]').all().then(l => l.reverse())) await b.click();
     await fontsSettled(page);
     return readSheet(page);
   }
