@@ -78,6 +78,9 @@ export interface Reveal {
   arrived?: true;
 }
 
+/** 「制度をさがす」の、どの一覧を、どう絞って出しているか */
+export type FindList = Pick<UiState, 'aud' | 'findMode' | 'jgQuery' | 'jgArea' | 'jgLimit'>;
+
 export interface UiState {
   view: ViewId;
   /**
@@ -98,12 +101,22 @@ export interface UiState {
   upAll: boolean;
   upLimit: number;
   openUp: string | null;
-  /* 制度をさがす */
+  /* 制度をさがす（いま見せている一覧） */
   aud: AudId;
   findMode: FindMode;
   jgQuery: string;
   jgArea: string;
   jgLimit: number;
+  /**
+   * 1件を指すアドレス（#find/制度か補助金）が一覧を替えているあいだ、読む人が自分でえらんでいた一覧。#find に戻ったら、これを出す。
+   * null は、いま見せている一覧が、読む人のもの
+   */
+  findOwn: FindList | null;
+  /**
+   * 1件を指すアドレスから、メニュー・リンク・「戻る」で #find に来た回数。一覧が替わるので、App.tsx は別のページとして扱う
+   * （新しく来たら上から、「戻る」なら離れたときの位置から）。画面の中で一覧をえらんで1件を外したときは、ふやさない（ページもフォーカスも動かさない）
+   */
+  findN: number;
   /* 申請の準備 */
   applyId: string | null;
   /* AIに聞く */
@@ -304,6 +317,8 @@ export class AppStore {
       jgQuery: '',
       jgArea: '',
       jgLimit: PAGE_SIZE,
+      findOwn: null,
+      findN: 0,
       applyId: null,
       // 「AIに聞く」は、はじめは閉じておく（本文を広く使う）。前に開いたままにした人には、広い画面なら開いて出す
       dock: !env.isOverlay() && storage.getRaw('dock') === '1',
@@ -417,7 +432,9 @@ export class AppStore {
   show = (hash: string): void => {
     const { view, arg } = parseRoute(hash);
     if (view === this.state.view && arg === this.state.arg) return;
-    this.set({ view, arg, ...this.arrivalPatch(view, arg) });
+    // 同じ「制度をさがす」の中で、1件を指すアドレスから #find へ
+    const findN = this.state.findN + (view === 'find' && !arg && this.state.view === 'find' ? 1 : 0);
+    this.set({ view, arg, findN, ...this.arrivalPatch(view, arg) });
   };
 
   /** アドレスで来たときの書きかえ。見せる1件（reveal）には、アドレスで来た印を付ける。1件を指していなければ、前の1件は残さない */
@@ -434,13 +451,13 @@ export class AppStore {
   private patchForArg(view: ViewId, arg: string): Partial<UiState> {
     // 政策の動きは、アドレスが絞り込みと開いている動きを持つ（#updates・#updates/条件）。1件を指す形（#updates/動き）は、その1件
     if (view === 'updates') return this.updatesArrival(arg);
-    if (!arg) return {};
     const id = argText(arg);
     if (view === 'find') {
       if (this.model.programs.some(p => p.id === id)) return this.programPatch(id);
       if (this.model.data.jgrants.items.some(g => g.id === id)) return this.jgrantPatch(id);
-      return {};
+      return this.ownList();
     }
+    if (!arg) return {};
     if (view === 'watch') return this.model.matterOf(id) ? { reveal: this.nextReveal('watch', this.watchTarget(id)) } : {};
     if (view === 'apply') {
       // 段階つきのアドレス（#apply/制度/段階）も、制度のIDだけで見る（applyArgOf）。知らない制度なら何もしない（画面が「見つからない」を出す）
@@ -457,7 +474,8 @@ export class AppStore {
   go = (view: ViewId, patch: Partial<UiState> = {}): void => {
     const arg = patch.arg ?? '';
     // 政策の動きは、アドレスが絞り込みを持つ。画面だけのアドレス（#updates）で開くときは、前の絞り込みを残さない（読み直しても同じ一覧）
-    const plain = view === 'updates' && !arg ? UPDATES_PLAIN : {};
+    // 制度をさがすも、1件を指していなければ、読む人がえらんだ一覧（patch がえらぶ所だけを変える）
+    const plain = arg ? {} : view === 'updates' ? UPDATES_PLAIN : view === 'find' ? this.ownList() : {};
     this.set({ reveal: null, ...plain, ...patch, view, arg });
     const path = routePath(view, arg);
     if (this.env.readHash() !== path) this.env.writeHash(path);
@@ -610,12 +628,33 @@ export class AppStore {
 
   /* ---------- 制度をさがす ---------- */
 
-  setAud = (aud: AudId): void => this.set({ aud });
+  /*
+   * どのアドレスが、どの一覧を見せるか：
+   *   #find                   読む人が最後にえらんだ一覧（どの一覧か・立場・補助金のことばと地域・どこまで出したか）
+   *   #find/制度か補助金       その1件がある一覧。読む人がえらんだ一覧は findOwn に取っておき、#find に戻ったら出す
+   * 1件を指すアドレスで、ほかの一覧や立場をえらんだら、アドレスから1件を外す（履歴に積むので、「戻る」で1件へもどる）
+   */
 
-  setFindMode = (findMode: FindMode): void => {
-    if (this.state.view === 'find') this.set({ findMode });
-    else this.go('find', { findMode });
-  };
+  /** 読む人がえらんだ一覧を、見せている一覧にもどす */
+  private ownList(): Partial<UiState> {
+    return this.state.findOwn ? { ...this.state.findOwn, findOwn: null } : {};
+  }
+
+  /** 1件を指すアドレスが一覧を替える前に、読む人がえらんだ一覧を取っておく（1件から別の1件へ移ったときは、はじめのもの） */
+  private keepList(): FindList {
+    const { aud, findMode, jgQuery, jgArea, jgLimit, findOwn } = this.state;
+    return findOwn ?? { aud, findMode, jgQuery, jgArea, jgLimit };
+  }
+
+  // 立場は、すべての制度の一覧を絞る
+  setAud = (aud: AudId): void => this.chooseList(this.state.arg ? { aud, findMode: 'all' } : { aud });
+  setFindMode = (findMode: FindMode): void => this.chooseList({ findMode });
+
+  /** 読む人が一覧をえらんだ。ほかの画面からなら「制度をさがす」を開く */
+  private chooseList(patch: Partial<FindList>): void {
+    if (this.state.view === 'find' && !this.state.arg) this.set(patch);
+    else this.go('find', patch);
+  }
 
   /** 立場で絞って「制度をさがす」を開く（チャットの答えのボタン）。matched なら「あなたに合う制度」を開く */
   showPrograms = (aud: string, matched = false): void => {
@@ -623,7 +662,7 @@ export class AppStore {
   };
 
   private programPatch(id: string): Partial<UiState> {
-    return { aud: 'all', findMode: 'all', reveal: this.nextReveal('prog', id) };
+    return { aud: 'all', findMode: 'all', findOwn: this.keepList(), reveal: this.nextReveal('prog', id) };
   }
 
   /** 1つの制度を、すべての制度の一覧の中で見せる。アドレスは #find/制度 になる */
@@ -635,7 +674,7 @@ export class AppStore {
     const list = filterJGrants(this.model.data.jgrants.items, { query: '', area: '' }, this.state.today);
     const at = list.findIndex(g => g.id === id);
     const jgLimit = Math.max(PAGE_SIZE, Math.ceil((at + 1) / PAGE_SIZE) * PAGE_SIZE);
-    return { findMode: 'jgrants', jgQuery: '', jgArea: '', jgLimit, reveal: this.nextReveal('jg', id) };
+    return { findMode: 'jgrants', jgQuery: '', jgArea: '', jgLimit, findOwn: this.keepList(), reveal: this.nextReveal('jg', id) };
   }
 
   /** Jグランツの補助金を1件、受付中の一覧の中で見せる（絞り込みは外し、その件まで表示をふやす）。アドレスは #find/補助金 になる */
@@ -651,8 +690,9 @@ export class AppStore {
     this.go('find', { findMode: 'jgrants', jgQuery: '', jgArea: '', jgLimit: PAGE_SIZE });
   };
 
-  setJgQuery = (jgQuery: string): void => this.set({ jgQuery, jgLimit: PAGE_SIZE });
-  setJgArea = (jgArea: string): void => this.set({ jgArea, jgLimit: PAGE_SIZE });
+  // 補助金を指すアドレス（#find/補助金）の画面で絞ったら、その一覧が、読む人のえらんだ一覧になる（その1件は、上に出たまま）
+  setJgQuery = (jgQuery: string): void => this.set({ jgQuery, jgLimit: PAGE_SIZE, findOwn: null });
+  setJgArea = (jgArea: string): void => this.set({ jgArea, jgLimit: PAGE_SIZE, findOwn: null });
   moreJGrants = (): void => this.set({ jgLimit: this.state.jgLimit + PAGE_SIZE });
 
   /* ---------- 設定 ---------- */
@@ -808,8 +848,12 @@ export class AppStore {
   toggleKid = (v: KidsId): boolean => this.savePf(pf => ({ ...pf, kids: toggleKid(pf.kids, v) }));
   toggleAim = (v: AimId): boolean => this.savePf(pf => ({ ...pf, aims: toggleAim(pf.aims, v) }));
 
-  /** 「例でためす」 */
-  usePreset = (id: PresetId): boolean => this.savePf(pf => applyPreset(id, pf), { findMode: 'match' });
+  /** 「例でためす」。制度をさがすでは、合う制度の一覧をえらんだことになる */
+  usePreset = (id: PresetId): boolean => {
+    if (!this.savePf(pf => applyPreset(id, pf), { ...this.ownList(), findMode: 'match' })) return false;
+    if (this.state.view === 'find') this.setFindMode('match');
+    return true;
+  };
 
   setSendToAi = (sendToAi: boolean): boolean => this.savePf(pf => ({ ...pf, sendToAi }));
 
