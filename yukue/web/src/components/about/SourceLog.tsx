@@ -9,6 +9,7 @@ import { collectedParts, collectedText } from '../../lib/dates.ts';
 import { useUi } from '../../state/context.ts';
 import type { SourceStatus } from '../../types.ts';
 import { NewTab } from '../Bits.tsx';
+import { KeepDates } from '../KeepDates.tsx';
 
 export const LOG_ID = 'about-log';
 const count = (n: number): string => n.toLocaleString('ja-JP');
@@ -41,7 +42,7 @@ function Checked({ iso }: { iso: string | null | undefined }) {
 function Result({ s, state }: { s: SourceStatus; state: ReturnType<typeof sourceState> }) {
   const { today } = useUi();
   // 手で取り込むものは、集められた・られなかったの代わりに、最後に取り込んだ日
-  if (state === 'manual') return <>{manualText(s, today)}</>;
+  if (state === 'manual') return <KeepDates text={manualText(s, today)} />;
   if (state === 'routine')
     return (
       <>
@@ -57,7 +58,7 @@ function Result({ s, state }: { s: SourceStatus; state: ReturnType<typeof source
       <b className="st fail">集められませんでした</b>
       <span className="ab-sub">{failReason(s)}</span>
       {streak && <span className="ab-sub">{streak}</span>}
-      {lastOk && <span className="ab-sub">{`最後に集められたのは ${lastOk}`}</span>}
+      {lastOk && <span className="ab-sub"><KeepDates text={`最後に集められたのは ${lastOk}`} /></span>}
     </>
   );
 }

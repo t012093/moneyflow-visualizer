@@ -152,25 +152,31 @@ const tableLines = page =>
         for (const p of date.querySelectorAll('.ab-pc')) if (whole(p) > 1) out.pieces.push(`${name}：「${p.textContent}」`);
       }
       // 件数のまとまり：もとの文の中の場所を、描かれた行で
-      const walkCount = document.createTreeWalker(cell, NodeFilter.SHOW_TEXT);
-      const nodes = [];
-      let all = '';
-      while (walkCount.nextNode()) {
-        nodes.push([walkCount.currentNode, all.length]);
-        all += walkCount.currentNode.data;
-      }
-      const at = i => {
-        const [n, from] = nodes.filter(([, f]) => f <= i).pop();
-        return [n, i - from];
+      const broken = (el, re) => {
+        const w = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+        const nodes = [];
+        let all = '';
+        while (w.nextNode()) {
+          nodes.push([w.currentNode, all.length]);
+          all += w.currentNode.data;
+        }
+        const at = i => {
+          const [n, from] = nodes.filter(([, f]) => f <= i).pop();
+          return [n, i - from];
+        };
+        const found = [...all.matchAll(re)];
+        for (const m of found) {
+          const r = document.createRange();
+          r.setStart(...at(m.index));
+          const [n, o] = at(m.index + m[0].length - 1);
+          r.setEnd(n, o + 1);
+          if (linesOf(r) > 1) out.pieces.push(`${name}：「${m[0]}」`);
+        }
+        return found.length;
       };
-      for (const m of all.matchAll(/(?:取得|新着)\s[\d,]+件/g)) {
-        out.counted++;
-        const r = document.createRange();
-        r.setStart(...at(m.index));
-        const [n, o] = at(m.index + m[0].length - 1);
-        r.setEnd(n, o + 1);
-        if (linesOf(r) > 1) out.pieces.push(`${name}：「${m[0]}」`);
-      }
+      out.counted += broken(cell, /(?:取得|新着)\s[\d,]+件/g);
+      // 結果の欄の日付（最後に集められた日・取り込んだ日）も、日と曜日のあいだや、日の途中で折らない
+      broken(tr.querySelector('td[data-label="結果"]'), /\d+月\d+日（.）|\d+:\d\d/g);
       const row = tr.getBoundingClientRect();
       for (const td of tr.children) {
         const box = td.getBoundingClientRect();
@@ -194,7 +200,7 @@ const tableLines = page =>
 function checkTable(where, m) {
   const shape = m.narrow ? '1つずつ縦に並べた形' : '表の形';
   check(where, `情報源ごとの記録は、${shape}`, m.stacked === m.narrow, { stacked: m.stacked, main: m.main });
-  check(where, `${shape}の「直近の確認」：日付・時刻・「に確認」・件数のまとまりの途中で折り返さない`, m.rows > 0 && m.dated > 0 && m.counted > 0 && m.pieces.length === 0, { rows: m.rows, dated: m.dated, counted: m.counted, pieces: m.pieces.slice(0, 4), cols: m.cols });
+  check(where, `${shape}の「結果」と「直近の確認」：日付・時刻・「に確認」・件数のまとまりの途中で折り返さない`, m.rows > 0 && m.dated > 0 && m.counted > 0 && m.pieces.length === 0, { rows: m.rows, dated: m.dated, counted: m.counted, pieces: m.pieces.slice(0, 4), cols: m.cols });
   check(where, '情報源ごとの記録：どの行の字も、欄と行の中に収まる', m.past.length === 0, m.past.slice(0, 4));
 }
 
