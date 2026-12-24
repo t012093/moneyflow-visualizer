@@ -6,10 +6,16 @@ const fs = require('fs');
 const path = require('path');
 const { STEP } = require('../lib/steps.cjs');
 const { BASE, SHOTS, SIZES, JARGON, check } = require('../lib/kit.cjs');
+const { riverOf } = require('./shared/flow.cjs');
 const { FRAMES, openNotHere } = require('./shared/nothere.cjs');
+/** お金の流れが、データの使いみちをみな出しているか（空の画面や、途中で止まった画面でない） */
+const flowWhole = async (page, data) => {
+  const uses = (await riverOf(page)).use.map(u => u.href);
+  return uses.length > 0 && data.budget.use.every(u => uses.includes(`#flow/${u.id}`));
+};
 /* ---------- 画面が壊れたとき：本文の場所に知らせを出し、ナビはそのまま使える ---------- */
 async function crash(R) {
-  const { browser } = R;
+  const { browser, data } = R;
   const where = '画面が壊れたとき';
   console.log(`\n== ${where} ==`);
   for (const size of SIZES) {
@@ -35,7 +41,7 @@ async function crash(R) {
     if (size.width >= STEP.words) await page.click('.hdr .nav a[href="#flow"]');
     else await page.click('.tabbar a[href="#flow"]');
     await page.waitForSelector('section.view[data-view="flow"]');
-    check(where, `${size.name}：ナビで、ほかの画面へ移れる`, (await page.locator('#v-failed').count()) === 0 && (await page.locator('svg.fl g.nd').count()) > 5, undefined);
+    check(where, `${size.name}：ナビで、ほかの画面へ移れる`, (await page.locator('#v-failed').count()) === 0 && (await flowWhole(page, data)), undefined);
     check(where, `${size.name}：ページ全体は止まらない`, pageErrors.length === 0, pageErrors);
     await context.close();
   }
@@ -49,8 +55,9 @@ async function shell(R) {
   for (const [size, scheme] of [
     [SIZES[0], 'light'],
     [SIZES[1], 'dark'],
-    // ふだんのヘッダーが印だけになる幅（360px 未満）でも、サイトの名前を出す
-    [{ name: '320', width: 320, height: 640 }, 'light']
+    // ふだんのヘッダーが印だけになる幅（STEP.brandName より狭い）でも、サイトの名前を出す
+    [{ name: '320', width: 320, height: 640 }, 'light'],
+    [{ name: '320', width: 320, height: 640 }, 'dark']
   ]) {
     const at = `${size.name}・${scheme}`;
     const context = await browser.newContext({ viewport: { width: size.width, height: size.height }, colorScheme: scheme, locale: 'ja-JP', acceptDownloads: true });
@@ -71,7 +78,7 @@ async function shell(R) {
     await page.evaluate(() => (window.location.hash = 'watch'));
     await page.waitForSelector('section.view[data-view="watch"]');
     await page.evaluate(() => (window.__break = true));
-    await page.locator('#v-watch .w-start button[id^="wa-"]').first().click();
+    await page.locator('#v-watch #w-start button[id^="wa-"]').first().click();
     await page.waitForSelector('#v-broken');
     const box = page.locator('#v-broken .shell-failed');
     check(
@@ -161,8 +168,9 @@ async function boot(R) {
   const late = (await page.locator('#root').innerText()).trim();
   const link = await page.locator('.boot-late a').getAttribute('href');
   check(where, 'しばらくしても画面ができなければ：読み込めていないと伝え、読み込み直すリンク（置き場所から取り直す「?」）', late.includes('ページを読み込めていません。') && link === '?' && !late.includes('読み込んでいます…') && Date.now() - t0 >= 9000, { late, link, after: Date.now() - t0 });
-  const look = await page.locator('.boot-late a').evaluate(a => ({ line: getComputedStyle(a).textDecorationLine, color: getComputedStyle(a).color, text: getComputedStyle(a.parentElement).color }));
-  check(where, '読み込み直すリンクは、リンクと分かる形（下線と色）', look.line.includes('underline') && look.color !== look.text, look);
+  // このサイトのリンクは、色ではなく下線と太さで分かる（docs/design.md。朱は「もうすぐ・いま動いた」だけに使う）
+  const look = await page.locator('.boot-late a').evaluate(a => ({ line: getComputedStyle(a).textDecorationLine, weight: Number(getComputedStyle(a).fontWeight), text: Number(getComputedStyle(a.parentElement).fontWeight) }));
+  check(where, '読み込み直すリンクは、リンクと分かる形（下線と太さ）', look.line.includes('underline') && look.weight >= 700 && look.weight > look.text, look);
   if (SHOTS) await page.screenshot({ path: `${SHOTS}/boot-nojs-320-light.png` });
   const m = await page.evaluate(() => ({ doc: document.documentElement.scrollWidth, win: innerWidth }));
   check(where, '320px でも、はみ出さない', m.doc <= m.win, m);
@@ -251,15 +259,15 @@ async function boot(R) {
     await p2.waitForSelector(`section.view[data-view="${v.split('/')[0]}"]`);
     await p2.waitForTimeout(400);
   }
-  // ホームの帯（色と長さを React の style で付ける）が、決まりの下でも出ている
+  // お金の流れの表の、金額の棒（長さを React の style の変数で付ける）が、決まりの下でも出ている
   await p2.evaluate(() => {
-    window.location.hash = 'home';
+    window.location.hash = 'flow';
   });
-  await p2.waitForSelector('#v-home .hm-seg');
-  const seg = await p2.locator('#v-home .hm-seg').first().evaluate(a => ({ grow: getComputedStyle(a).flexGrow, bg: getComputedStyle(a).backgroundColor, w: a.getBoundingClientRect().width }));
+  await p2.waitForSelector('#v-flow .mn-tbl .mn-bar', { state: 'attached' });
+  const bars = await p2.evaluate(() => [...document.querySelectorAll('#v-flow .mn-tbl .mn-bar')].filter(b => b.getClientRects().length).map(b => ({ w: b.getBoundingClientRect().width, bg: getComputedStyle(b).backgroundColor })));
   const hits = await p2.evaluate(() => window.__cspHits);
   check(where, `安全の決まりの下で、${cspViews.length}の画面に止められたものがない`, hits.length === 0, hits.slice(0, 5));
-  check(where, '安全の決まりの下でも、ホームの帯の色と長さが付く', Number(seg.grow) > 0 && seg.bg !== 'rgba(0, 0, 0, 0)' && seg.w > 20, seg);
+  check(where, '安全の決まりの下でも、お金の流れの表の棒の色と長さが付く', bars.length > 2 && bars.every(b => b.w > 0 && b.bg !== 'rgba(0, 0, 0, 0)') && new Set(bars.map(b => Math.round(b.w))).size > 2, bars.slice(0, 5));
   await c2.close();
 }
 
@@ -341,13 +349,18 @@ async function loading(R) {
       }
     }).observe(document.body, { subtree: true, childList: true, characterData: true });
   }, before);
+  // 「AIに聞く」は、はじめは閉じている
+  await page.click('.hdr .btn-ai');
+  await page.waitForSelector('#shell.dock-open');
   await page.click('.dock .sugg button >> nth=1');
   await page.waitForSelector('.dock .msg.ai .act');
   const texts = await page.evaluate(() => window.__bubbleTexts);
   const final = await page.locator('.dock .msg.ai').last().locator('.bub:not(.thinking)').textContent();
   check(where, '動きを減らす設定では、答えを一度に出す', texts.length === 1 && texts[0] === final, { texts: texts.length, first: (texts[0] || '').slice(0, 30), final: (final || '').slice(0, 30) });
-  const dur = await page.evaluate(() => getComputedStyle(document.querySelector('.fl .rib')).transitionDuration);
-  check(where, '動きを減らす設定では、図の変化を待たせない', dur === '0s', dur);
+  // 図の線（えらんだときに色を変え、はじめに流れて見せる）は、変わりも動きも持たない
+  const moves = await page.evaluate(() => [...document.querySelectorAll('.fl path, .fl, .f2 path, .f2')].map(e => getComputedStyle(e)).filter(cs => cs.transitionDuration !== '0s' || cs.animationName !== 'none').length);
+  const paths = await page.locator('.fl path').count();
+  check(where, '動きを減らす設定では、図の変化を待たせない', paths > 0 && moves === 0, { paths, moves });
   await context.close();
 }
 
@@ -371,7 +384,7 @@ async function notHere(R) {
 
 /** データが読めないとき（必須のファイル。無くてもよいファイルが無いときは、find.failed・about.failed） */
 async function failed(R) {
-  const { browser } = R;
+  const { browser, data } = R;
   const where = '読み込みの失敗';
   console.log(`\n== ${where} ==`);
   const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
@@ -389,11 +402,11 @@ async function failed(R) {
   await page.waitForSelector('.state[role="alert"]');
   const msg = await page.locator('.state').innerText();
   check(where, '読めなかったことと、どのデータかを、ふつうの名前で伝える（ファイルの名前と応答の番号は出さない）', msg.includes('データを読み込めませんでした') && msg.includes('予算の数字（読み込めませんでした）') && msg.includes('政策の動き（読み込めませんでした）') && !msg.includes('.json') && !msg.includes('503'), msg);
-  check(where, '上のナビは出ている', (await page.locator('.hdr .nav a[aria-current="page"]').innerText()) === 'お金の流れ', undefined);
+  check(where, '上のナビは出ている', (await page.locator('.hdr .nav a[aria-current="page"]').textContent()) === 'お金の流れ', undefined);
   fail = false;
   await page.click('.state button');
   await page.waitForSelector('section.view[data-view="flow"]');
-  check(where, '「もう一度読み込む」で読み直せる', (await page.locator('svg.fl g.nd').count()) > 5, undefined);
+  check(where, '「もう一度読み込む」で読み直せる', await flowWhole(page, data), await riverOf(page).then(r => r.use.length));
   await context.close();
 }
 

@@ -1,8 +1,14 @@
 /*
  * 部分「fonts」：書体。（ほかの部分は、サイトの書体が入った状態で測る：scripts/lib/faces.cjs）
  */
+const fs = require('fs');
+const path = require('path');
 const { STEP } = require('../lib/steps.cjs');
 const { BASE, VIEWS, SITE, VIEW_TITLES, check, skip } = require('../lib/kit.cjs');
+/** このサイトが配る書体と太さ（「Zen Kaku Gothic New 500」）。読む所は src/fonts.ts の1か所だけなので、そこから読む */
+const SHIPPED = [...fs.readFileSync(path.join(__dirname, '../../src/fonts.ts'), 'utf8').matchAll(/^import '@fontsource\/([a-z-]+)\/(\d+)\.css';/gm)]
+  .map(([, name, weight]) => `${name.replace(/(^|-)([a-z])/g, (_, dash, c) => (dash ? ' ' : '') + c.toUpperCase())} ${weight}`)
+  .sort();
 /* ---------- 代わりの書体：書体のスタイルシートを空で答え（書体は1つも届かない）、320px と 1440px で、どの画面もはみ出しの見回りをもう一度 ---------- */
 // 書体が届く前の画面と、書体を読めない人の画面も、はみ出さず、ヘッダーが重ならない
 async function fallback(R) {
@@ -122,12 +128,12 @@ async function afterData(R) {
     const faces = css.match(/@font-face\s*\{[^}]*\}/g) || [];
     const kinds = [...new Set(faces.map(f => `${(/font-family:\s*["']?([^;"'}]+)/.exec(f) || [])[1]} ${(/font-weight:\s*(\d+)/.exec(f) || [])[1]}`))].sort();
     check(where, '書体の CSS に、書体のファイルを埋めこまない（使う文字の範囲の分だけ、あとから取りに行く）', faces.length > 0 && !/url\(\s*["']?data:/.test(css), css.slice(0, 200));
-    check(where, '書体の CSS は、使う書体と太さだけ', JSON.stringify(kinds) === JSON.stringify(['IBM Plex Mono 400', 'IBM Plex Sans JP 400', 'IBM Plex Sans JP 600', 'Zen Old Mincho 700']), kinds);
+    check(where, '書体の CSS は、使う書体と太さだけ', JSON.stringify(kinds) === JSON.stringify(SHIPPED), kinds);
     const gz = require('zlib').gzipSync(Buffer.from(css)).length;
     check(where, '書体の CSS は、gzip で 64KB より小さい', gz < 64 * 1024, gz);
   }
   const shown = await page.evaluate(() => getComputedStyle(document.querySelector('#v-projects h1')).fontFamily);
-  check(where, '画面の書体の指定はそのまま（書体が届くまでは代わりの書体）', /IBM Plex Sans JP|Zen Old Mincho/.test(shown), shown);
+  check(where, '画面の書体の指定はそのまま（書体が届くまでは代わりの書体）', /^"?Zen Kaku Gothic New/.test(shown), shown);
   await context.close();
 }
 
