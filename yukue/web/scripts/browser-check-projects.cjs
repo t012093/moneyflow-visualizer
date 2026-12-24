@@ -2387,6 +2387,9 @@ async function component() {
           const close = Math.abs(general - amount) <= Math.max(50e8, amount * 0.01);
           const line = tight(await card.locator('.cats-line').innerText());
           check(where, `${item.id}・幅${w}：予算の資料とのくらべを1文で`, line.includes(close ? 'ほぼ同じ' : '合いません') && (line.match(/。/g) || []).length === 1, { line, close });
+          // 本文が広い幅では1行に。320px では文が枠より長いので、2行まで
+          const rowsOf = await card.locator('.cats-line').evaluate(el => Math.round(el.getBoundingClientRect().height / parseFloat(getComputedStyle(el).lineHeight)));
+          check(where, `${item.id}・幅${w}：予算の資料とのくらべが収まる行の数`, rowsOf >= 1 && rowsOf <= (Number(w) < STEP.sheet ? 2 : 1), rowsOf);
           const foldB = card.locator('.cats-fold .k-fold-t');
           const foldT = tight(await foldB.innerText());
           check(where, `${item.id}・幅${w}：くわしい説明はたたむ`, (await foldB.getAttribute('aria-expanded')) === 'false' && foldT.startsWith('数え方のちがい') && !(await card.locator('.cats-note').isVisible()), foldT);
