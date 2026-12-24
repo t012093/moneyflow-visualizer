@@ -5,7 +5,10 @@ const fs = require('fs');
 const cases = require('../lib/cases.cjs');
 const { check } = require('../lib/kit.cjs');
 const { SAVED } = require('../lib/visit.cjs');
-/** マイページ：段階ごとの数 → すべて消す → もう1つの例 → 数の欄と日本語入力 → ファイルに保存・読み込み */
+const { FIT, openAllRows, sectionCounts } = require('./shared/programs.cjs');
+/** 「記録の保存」の節の、したことを言う1行 */
+const MSG = '#me-keep .me-msg';
+/** マイページ：設定とくらべた数 → 設定の一覧と欄 → すべて消す → もう1つの例 → 数の欄と日本語入力 → ファイルに保存・読み込み */
 async function walk(v) {
   const { where, size, data, today, isOverlay, go, noOverflow, text, count, shot, openDock, closeDock, caseOf } = v;
   // 会社員の設定がある所から（制度をさがすの「例でためす：子育て中の会社員」を押したあとと同じ）
@@ -19,32 +22,48 @@ async function walk(v) {
     await closeDock();
     await openDock();
   }
-  // 段階ごとの数（制度をさがすの、絞りこみの札）
+  // 設定とくらべた数（制度をさがすの、節の見出しの数。無い節は 0）
   await go('find');
-  const LVS = ['high', 'when', 'later', 'maybe', 'no'];
-  const chipCount = async lv => Number(await page.locator(`#v-find .fd-chips button:has(.fd-mk.${lv}) b`).innerText());
-  const pCounts = {};
-  for (const lv of LVS) pCounts[lv] = await chipCount(lv);
+  const counts = await sectionCounts(page);
   await go('me');
-  const tally = (await page.locator('#v-me .fd-tally li b').allInnerTexts()).map(Number);
-  check(where, 'マイページ：段階ごとの数（制度をさがすと同じ）', JSON.stringify(tally) === JSON.stringify(LVS.map(lv => pCounts[lv])), tally);
-  check(where, 'マイページ：設定はこのブラウザーの中にだけあると書く', (await text('#v-me .fd-store')).includes('このブラウザーの中にだけあります'), undefined);
-  check(where, 'マイページ：「サンプル」と書かない', !(await text('#v-me')).includes('サンプル'), undefined);
-  await page.click('#v-me .fd-store button:has-text("すべて消す")');
+  /** 「この設定でくらべた、Nの制度」の、5つの組の名前と数 */
+  const tallyOf = () => page.locator('#v-me .me-cmp .k-nums > li').evaluateAll(ls => ls.map(li => [li.textContent.replace(/[\d,]+件.*$/, '').trim(), parseInt(li.textContent.match(/([\d,]+)件/)[1].replace(/,/g, ''), 10)]));
+  const tally = await tallyOf();
+  check(where, 'マイページ：設定とくらべた5つの組の名前と数が、制度をさがすと同じ', JSON.stringify(tally) === JSON.stringify(Object.keys(FIT).map(g => [FIT[g], counts[g] || 0])), { tally, counts });
+  check(where, 'マイページ：くらべた数の合計は、載せている制度の数（見出しの数とも同じ）', tally.reduce((n, [, k]) => n + k, 0) === data.programs.length && (await text('#v-me .me-cmp h3')).replace(/\s/g, '') === `この設定でくらべた、${data.programs.length}の制度`, await text('#v-me .me-cmp h3'));
+  check(where, 'マイページ：準備している申請もウォッチも無いときの帯の数は、「いま申請できそう」の数', !counts.now || (await text('#v-me .k-band .k-ans')) === `いま申請できそうな制度は、${counts.now}件。`, await text('#v-me .k-band .k-ans'));
+  await page.click('#v-me .k-band button:has-text("合う制度を見る")');
+  await page.waitForSelector('#v-find .fd-modes button[aria-pressed="true"]:has-text("合う制度")');
+  check(where, 'マイページ：帯の「合う制度を見る」で、合う制度の一覧へ', (await count('#fd-now, #fd-cond, #fd-when')) > 0, undefined);
+  await go('me');
+  check(where, 'マイページ：設定はこのブラウザーの中にだけあると書く', (await text('#me-keep')).includes('このブラウザーの中にだけあります'), undefined);
+  check(where, 'マイページ：「サンプル」「見本」と書かない', !/サンプル|見本/.test(await text('#v-me')), undefined);
+  // 設定の一覧：答えた項目はそのことば、答えていない項目は「（空いています）」。「設定を変える」で欄が開き、とじると一覧にもどる
+  const listed = () => page.locator('#me-form dl > div').evaluateAll(ds => ds.map(d => [d.querySelector('dt').textContent, d.querySelector('dd').textContent]));
+  const answers = await listed();
+  check(where, 'マイページ：いまの設定を、項目と答えで見せる（答えていない項目も、空いていると言う）', JSON.stringify(answers.slice(0, 2)) === JSON.stringify([['立場', '個人'], ['都道府県', '東京都']]) && answers.length === 6 && answers.every(([, a]) => a), answers);
+  await page.click('#v-me [data-open="settings"]');
+  await page.waitForSelector('#pf-kind');
+  check(where, 'マイページ：「設定を変える」で欄が開き、フォーカスは欄へ', (await page.locator('#v-me [data-open="settings"]').getAttribute('aria-expanded')) === 'true' && (await page.waitForFunction(() => document.getElementById('me-form').contains(document.activeElement), null, { timeout: 3000 }).then(() => true).catch(() => false)), undefined);
+  await page.click('#v-me [data-open="settings"]');
+  await page.waitForSelector('#me-form dl');
+  check(where, 'マイページ：「設定をとじる」で一覧にもどり、フォーカスはボタンに残る', JSON.stringify(await listed()) === JSON.stringify(answers) && (await page.waitForFunction(() => document.activeElement && document.activeElement.matches('[data-open="settings"]'), null, { timeout: 3000 }).then(() => true).catch(() => false)), undefined);
+  await page.click('#me-keep button:has-text("すべて消す")');
   check(where, '消す前に、もう一度たしかめる', (await count('#v-me button:has-text("もう一度押すと、すべて消えます")')) === 1 && (await page.evaluate(() => localStorage.getItem('yukue.profile'))) !== null, undefined);
   await page.click('#v-me button:has-text("もう一度押すと、すべて消えます")');
   check(
     where,
     'すべて消す（このサイトが保存したもの：設定・申請の記録・ウォッチ・パネルの開け閉めなど）',
-    (await page.evaluate(() => Object.keys(localStorage).every(k => !k.startsWith('yukue.')))) && (await text('#v-me .fd-store .f-save')).startsWith('すべて消しました。'),
-    await text('#v-me .fd-store .f-save')
+    (await page.evaluate(() => Object.keys(localStorage).every(k => !k.startsWith('yukue.')))) && (await text(MSG)).startsWith('すべて消しました。') && (await page.evaluate(() => document.activeElement.matches('#me-keep .me-msg'))),
+    await text(MSG)
   );
-  await page.click('#v-me button:has-text("例でためす：創業2年の個人事業主")');
-  check(where, 'マイページ：保存したことを伝える', (await text('#v-me .me-card .f-save')) === 'このブラウザーに保存しました', await text('#v-me .me-card .f-save'));
+  check(where, 'マイページ：立場をえらぶ前は、帯のボタンが「立場をえらぶ」で、立場の項目にフォーカスを移す', (await text('#v-me .k-band .btn')) === '立場をえらぶ' && (await page.click('#v-me .k-band .btn'), await page.waitForFunction(() => document.activeElement && !!document.activeElement.closest('#pf-kind'), null, { timeout: 3000 }).then(() => true).catch(() => false)), await text('#v-me .k-band .btn'));
+  await page.click('#me-form button:has-text("創業2年の個人事業主")');
+  check(where, 'マイページ：保存したことを伝える', (await text('#me-form .k-fields > .k-msg[role="status"]')) === 'このブラウザーに保存しました。', await text('#me-form .k-fields > .k-msg[role="status"]'));
   check(where, 'マイページ：事業者の項目が出る', (await page.locator('#pf-staff').inputValue()) === '3' && (await page.locator('#pf-years').inputValue()) === '2', undefined);
   /*
    * 数の欄と日本語入力（Chromium の IME の命令 Input.imeSetComposition・insertText で、入力方法を動かす）：
-   * 変換しているあいだは、入力方法が組み立てている字をそのまま見せ、設定にも「いまの設定で合う制度」の数にも入れない。
+   * 変換しているあいだは、入力方法が組み立てている字をそのまま見せ、設定にも「この設定でくらべた制度」の数にも入れない。
    * 確定したら全角の数字を半角にして数として保存し（１２ → 12）、合う制度の数は 12 で数える（入力方法を使わずに 12 と打ったときと同じ数）。
    * 前は、変換中に欄の値を書きかえて「１」「１２」が「112」と出て、確定で 11212 が入っていた。
    * 読めない字は黙って落とさない：数字でない字（「12人」の「人」、「十二」）は、確定したとき・欄を離れたときに、欄のすぐ下の1行（role=status）で言う。
@@ -56,7 +75,7 @@ async function walk(v) {
       page.evaluate(() => ({
         shown: document.getElementById('pf-staff').value,
         stored: JSON.parse(localStorage.getItem('yukue.profile') || '{}').staff,
-        tally: [...document.querySelectorAll('#v-me .fd-tally li b')].map(b => b.textContent).join(','),
+        tally: [...document.querySelectorAll('#v-me .me-cmp .k-nums > li')].map(b => b.textContent).join(','),
         note: document.getElementById('n-staff') ? document.getElementById('n-staff').textContent : null,
         role: document.getElementById('n-staff') ? document.getElementById('n-staff').getAttribute('role') : null
       }));
@@ -99,20 +118,21 @@ async function walk(v) {
     const kanji = await field();
     check(where, 'マイページ：変換で「十二」と入れると、保存せず、数字で入れてほしいと欄の下の1行で言う', kanji.shown === '' && kanji.stored === '' && kanji.note !== null && kanji.note.includes('「十二」') && kanji.note.includes('数字'), kanji);
     /*
-     * その1行の置き場所：欄の枠（.field）の中ではなく、横に並んだ項目（.f-row）の直下に置き、並びの幅いっぱいに出す（keep.css の .f-row > .keep-stale）。
+     * その1行の置き場所：欄の枠（.k-field）の中ではなく、そのすぐ下に、欄の並び（.k-fields）の幅いっぱいに出す。
      * 欄の説明（h-staff）とその1行（n-staff）を、欄の aria-describedby で読む。前は枠の中にあって、1440px では1つの欄の幅（約200px）に押しこまれていた
      */
     const place = await page.evaluate(() => {
       const n = document.getElementById('n-staff');
-      const row = n && n.closest('.f-row');
-      const f = document.getElementById('pf-staff').closest('.field');
+      const f = document.getElementById('pf-staff').closest('.k-field');
+      const row = f.closest('.k-fields');
       const w = el => (el ? Math.round(el.getBoundingClientRect().width) : 0);
-      return { parentIsRow: !!n && !!n.parentElement && n.parentElement.classList.contains('f-row'), inField: !!n && !!n.closest('.field'), cols: row ? getComputedStyle(row).gridTemplateColumns.split(' ').length : 0, note: w(n), row: w(row), field: w(f), below: !!n && Math.round(n.getBoundingClientRect().top) >= Math.round(f.getBoundingClientRect().bottom), describedby: document.getElementById('pf-staff').getAttribute('aria-describedby') };
+      const next = f.nextElementSibling === n;
+      return { next, inField: !!n && !!n.closest('.k-field'), note: w(n), row: w(row), below: !!n && Math.round(n.getBoundingClientRect().top) >= Math.round(f.getBoundingClientRect().bottom), cut: n.scrollWidth > n.clientWidth + 1, describedby: document.getElementById('pf-staff').getAttribute('aria-describedby') };
     });
     check(
       where,
-      `マイページ：数の欄の1行は、欄の枠の外で、横に並んだ項目の幅いっぱい（${size.name}px）。欄の下に出て、欄の説明として読む`,
-      place.parentIsRow && !place.inField && place.row > 0 && Math.abs(place.note - place.row) <= 1 && place.below && place.describedby === 'h-staff n-staff' && (place.cols === 1 || place.note > place.field) && (size.width < 1440 || place.cols > 1),
+      `マイページ：数の欄の1行は、欄の枠の外のすぐ下で、欄の並びの幅いっぱい（${size.name}px）。欄の説明として読む`,
+      place.next && !place.inField && place.row > 0 && Math.abs(place.note - place.row) <= 1 && place.below && !place.cut && place.describedby === 'h-staff n-staff',
       place
     );
     /*
@@ -151,14 +171,11 @@ async function walk(v) {
   await shot('me');
   // ファイルに保存 → すべて消す → 読み込む → 設定とウォッチがもどる
   await go('find');
-  // 締切をウォッチできる、あなたに合う制度のカード。データの日に無ければ、事業者の受付中の制度を作り（cases.cjs の openProgramFor）、
+  // 締切をウォッチできる、あなたに合う制度の行。データの日に無ければ、事業者の受付中の制度を作り（cases.cjs の openProgramFor）、
   // 設定とウォッチをこの文脈から写した、作った場合の文脈で、保存から読み込みまでを見る（この文脈の設定とウォッチは、そのまま）
-  const dlFirst = () =>
-    page.evaluate(() => {
-      const b = [...document.querySelectorAll('#v-find .fd-card .prog-act button')].find(x => x.textContent.includes('締切をウォッチ'));
-      const art = b && b.closest('.prog');
-      return art ? { id: art.id.replace(/^prog-/, '') } : null;
-    });
+  await openAllRows(page);
+  const DL = '#v-find .fd-row:not(#fd-no .fd-row) .k-act button.tog';
+  const dlFirst = () => page.evaluate(sel => (document.querySelector(sel) ? { id: document.querySelector(sel).closest('.fd-row').id.replace(/^prog-/, '') } : null), DL);
   const dlC = await caseOf(
     'ファイルに保存・読み込み：ウォッチした締切も保存して戻す',
     await dlFirst(),
@@ -169,14 +186,17 @@ async function walk(v) {
     `${today} より先に締切のある、事業者に合う制度が、データに無い`,
     '#find'
   );
-  const dlBtn = page.locator('#v-find .fd-card .prog-act button:has-text("締切をウォッチ")').first();
-  const hasDl = (await dlBtn.count()) > 0;
+  await openAllRows(page);
+  const dlBtn = page.locator(DL).first();
+  const hasDl = (await dlBtn.count()) > 0 && (await dlBtn.evaluate(b => b.firstChild.textContent + b.getAttribute('aria-pressed'))).includes('false');
   if (hasDl) await dlBtn.click();
-  check(where, 'ファイルに保存・読み込み：あなたに合う制度のカードに「締切をウォッチ」がある（データに無ければ作る）', hasDl, dlC.item);
+  check(where, 'ファイルに保存・読み込み：あなたに合う制度の行に「ウォッチする」があり、押すと「ウォッチ中」になる（データに無ければ作る）', hasDl && (await dlBtn.getAttribute('aria-pressed')) === 'true' && (await dlBtn.textContent()).includes('ウォッチ中'), dlC.item);
   await go('me');
+  // ウォッチしている締切があるときは、帯がその数を言い、「ウォッチを見る」がある
+  if (hasDl) check(where, 'マイページ：ウォッチした締切の数を、帯が言う（「ウォッチを見る」もある）', (await text('#v-me .k-band .k-ans')) === 'ウォッチ中の締切は、1件。' && (await count('#v-me .k-band a[href="#watch"]')) === 1, await text('#v-me .k-band .k-ans'));
   const stored = () => page.evaluate(() => ({ profile: JSON.parse(localStorage.getItem('yukue.profile')), watch: JSON.parse(localStorage.getItem('yukue.watch')) }));
   const before = await stored();
-  const [download] = await Promise.all([page.waitForEvent('download'), page.click('#v-me .fd-store button:has-text("ファイルに保存")')]);
+  const [download] = await Promise.all([page.waitForEvent('download'), page.click('#me-keep button:has-text("ファイルに保存")')]);
   const backupPath = await download.path();
   const backup = JSON.parse(fs.readFileSync(backupPath, 'utf8'));
   check(
@@ -189,30 +209,31 @@ async function walk(v) {
       (!hasDl || (!!before.watch && !!backup.watch && backup.watch.deadlines.length === before.watch.deadlines.length && before.watch.deadlines.length >= 1)),
     { name: download.suggestedFilename(), deadlines: backup.watch && backup.watch.deadlines }
   );
-  await page.click('#v-me .fd-store button:has-text("すべて消す")');
+  check(where, 'ファイルに保存したことを、名前といっしょに言う', (await text(MSG)) === `ファイルに保存しました（yukue-settings-${today}.json）。`, await text(MSG));
+  await page.click('#me-keep button:text-is("すべて消す")');
   await page.click('#v-me button:has-text("もう一度押すと、すべて消えます")');
   const wiped = await stored();
   check(where, 'すべて消したあとは、設定もウォッチもない', wiped.profile === null && wiped.watch === null, wiped);
-  await page.setInputFiles('#v-me .fd-store input[type="file"]', { name: 'other.json', mimeType: 'application/json', buffer: Buffer.from('{"hello":1}') });
-  await page.waitForSelector('#v-me .fd-load.bad');
-  check(where, 'ちがうファイルは断り、何も変えない', (await text('#v-me .fd-load.bad')).includes('ゆくえで保存した設定のファイルではありません') && (await stored()).profile === null, await text('#v-me .fd-load.bad'));
-  await page.setInputFiles('#v-me .fd-store input[type="file"]', backupPath);
-  await page.waitForSelector('#v-me .fd-load:not(.bad)');
-  check(where, '読み込む前に、ファイルの中身を見せる', (await text('#v-me .fd-load')).includes('設定：事業者') && (await stored()).profile === null, await text('#v-me .fd-load'));
+  await page.setInputFiles('#me-keep input.me-file', { name: 'other.json', mimeType: 'application/json', buffer: Buffer.from('{"hello":1}') });
+  await page.waitForSelector('#me-keep .me-load[role="alert"]');
+  check(where, 'ちがうファイルは断り、何も変えない', (await text('#me-keep .me-load[role="alert"]')).includes('ゆくえで保存した設定のファイルではありません') && (await stored()).profile === null, await text('#me-keep .me-load[role="alert"]'));
+  await page.setInputFiles('#me-keep input.me-file', backupPath);
+  await page.waitForSelector('#me-keep .me-load[role="group"]');
+  check(where, '読み込む前に、ファイルの中身を見せる', (await text('#me-keep .me-load')).includes('設定：事業者') && (await stored()).profile === null, await text('#me-keep .me-load'));
   // 読み込みは、ページを読み直さずに画面へ反映する（読み直すと、目印が消える）
   await page.evaluate(() => {
     window.__noReload = true;
   });
   await page.click('#v-me button:has-text("この内容で置きかえる")');
-  await page.waitForFunction(() => (document.querySelector('#v-me .fd-store .f-save') || {}).textContent?.startsWith('ファイルから読み込みました'), null, { timeout: 5000 }).catch(() => {});
+  await page.waitForFunction(() => (document.querySelector('#me-keep .me-msg') || {}).textContent?.startsWith('ファイルから読み込みました'), null, { timeout: 5000 }).catch(() => {});
   const back = await stored();
   check(
     where,
     '読み込むと、設定とウォッチがもどる（ページは読み直さない）',
     JSON.stringify(back.profile) === JSON.stringify(before.profile) &&
       (!hasDl || JSON.stringify(back.watch && back.watch.deadlines) === JSON.stringify(before.watch.deadlines)) &&
-      (await text('#v-me .fd-store .f-save')).startsWith('ファイルから読み込みました') && (await page.locator('#pf-staff').inputValue()) === '3' && (await page.evaluate(() => window.__noReload === true)),
-    { back, status: await text('#v-me .fd-store .f-save') }
+      (await text(MSG)).startsWith('ファイルから読み込みました') && (await page.locator('#pf-staff').inputValue()) === '3' && (await page.evaluate(() => window.__noReload === true)),
+    { back, status: await text(MSG) }
   );
   if (isOverlay) await closeDock();
   if (dlC.files) {
