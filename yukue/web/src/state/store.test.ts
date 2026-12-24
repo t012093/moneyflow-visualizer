@@ -337,6 +337,11 @@ describe('制度をさがす・申請の準備', () => {
     store.openApply('it-dx');
     store.setAnswer('it-dx', 'q1', '答');
     expect(store.getState().apps['it-dx']?.q1).toBe('答');
+    // 段階を先へ進めてから書きはじめたら、その段階を覚える
+    store.takeOut('app', 'it-dx');
+    store.go('apply', { applyId: 'it-dx', arg: 'it-dx/draft' });
+    store.setAnswer('it-dx', 'q1', '答');
+    expect(store.getState().apps['it-dx']).toMatchObject({ step: 2, q1: '答' });
     // もう記録のある制度は、そのまま
     store.openApply('jidou');
     expect(store.getState().apps.jidou).toMatchObject({ step: 1, checks: { id: true } });

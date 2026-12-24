@@ -1176,8 +1176,14 @@ export class AppStore {
     return this.putApp(id, change, patch);
   }
 
+  /** はじめの記録。段階を先へ進めてから（記録はまだ無い）書きはじめたら、その段階から（次に開いたとき、書いていた所を開く） */
+  private firstApp(id: string): AppRecord {
+    const { view, applyId, arg } = this.state;
+    return { ...newAppRecord(), step: (view === 'apply' && applyId === id && applyArgOf(arg).step) || 0 };
+  }
+
   private putApp(id: string, change: (rec: AppRecord) => AppRecord, patch: Partial<UiState> = {}): boolean {
-    const apps = { ...this.state.apps, [id]: change(this.state.apps[id] ?? newAppRecord()) };
+    const apps = { ...this.state.apps, [id]: change(this.state.apps[id] ?? this.firstApp(id)) };
     this.set({ ...patch, apps, ...this.write('apps', apps) });
     return true;
   }

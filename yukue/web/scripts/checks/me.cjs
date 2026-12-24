@@ -43,7 +43,8 @@ async function walk(v) {
     for (const view of ['find', 'me']) {
       await go(view);
       if (view === 'find') await page.click('#v-find .fd-modes button:has-text("合う制度")');
-      bands[view] = [await text(`#v-${view} .k-band .k-ans`), (await page.locator(`#v-${view} .k-band`).innerText()).replace(/\s+/g, '').match(/[^。]*ほかに\d+件(?:です)?。/)?.[0].replace(/^この設定で、\d+の制度とくらべました。/, '') ?? ''];
+      // ほかの組の数の文。せまい画面の制度をさがすでは、前に設定の要約が付く
+      bands[view] = [await text(`#v-${view} .k-band .k-ans`), (await page.locator(`#v-${view} .k-band`).innerText()).replace(/\s+/g, '').match(/(?:条件を確かめれば|必要なとき|これから)[^。]*ほかに\d+件(?:です)?。/)?.[0] ?? ''];
     }
     check(where, `マイページ：帯の答えは、制度をさがすと同じ文と数（${name}）`, !!bands.me[0] && JSON.stringify(bands.me) === JSON.stringify(bands.find), bands);
   }
