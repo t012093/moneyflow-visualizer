@@ -49,12 +49,14 @@ export function useStepPlace(id: string, name: string, asked: number | null, ste
       showStep(step);
       return undefined;
     }
+    // この履歴の項目で前に見ていた位置があるか（「戻る」「進む」・読み込み直し）。App.tsx は、来た項目にすぐ位置を書くので、その前（中の部品の effect は先に動く）に読む
+    const kept = placeOf(window.history.state);
     let ran = false;
     // 画面を切り替えたときの「いちばん上から見せる」（App.tsx）のあとに動かす
     const frame = requestAnimationFrame(() => {
       ran = true;
-      // この履歴の項目で前に見ていた位置があれば（「戻る」「進む」・読み込み直し）、App.tsx がそこへ戻すので、動かさない
-      if (placeOf(window.history.state)) {
+      // 前に見ていた位置へは、App.tsx が戻すので、動かさない
+      if (kept) {
         if (!was) return;
         say(`申請の準備：${was.id === id ? (STEP_HEADS[step] ?? '') : name}`);
         if (adrift(step)) (was.id === id ? head(step) : document.getElementById(NAME_ID))?.focus({ preventScroll: true });

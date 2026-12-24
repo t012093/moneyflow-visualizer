@@ -165,14 +165,14 @@ function Prepare({ p, ap, arg }: { p: Program; ap: ProgramApply; arg: string }) 
   const onPut = (): void => acts.backTo(`ad-${ap.draft?.parts[0]?.id ?? ''}`);
   const props = (n: number): StepProps => ({ p, ap, a, prep, todo, line, no: steps.indexOf(n) + 1, now: step, over, acts });
   const action = a.done ? (
-    <button className="lnk" type="button" onClick={() => onDone(false, '')}>
+    <button className="lnk" key="undo" type="button" onClick={() => onDone(false, '')}>
       提出の記録を消す
     </button>
   ) : over ? (
     <WaitButton p={p} />
   ) : (
     todo && (
-      <button className="btn" type="button" onClick={() => showItem(todoId(todo, prep, ap, a))}>
+      <button className="btn" key="next" type="button" onClick={() => showItem(todoId(todo, prep, ap, a))}>
         {todo.label}
       </button>
     )

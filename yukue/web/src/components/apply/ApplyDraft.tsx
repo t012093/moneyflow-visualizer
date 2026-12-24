@@ -1,5 +1,5 @@
 /** 申請の準備の「下書きをつくる」：2つの質問、下書きを作るボタン、AIに送るもの、下書きの欄。操作は draft.ts */
-import { Fragment } from 'react';
+import { Fragment, useEffect, useRef } from 'react';
 import { AI_PROFILE_LOCAL, AI_PROFILE_RULE } from '../../content.ts';
 import { apiBase } from '../../lib/api.ts';
 import { hasDraft } from '../../lib/apply.ts';
@@ -10,10 +10,13 @@ import { AiSwitch } from '../AiSwitch.tsx';
 import { Ic } from '../Icons.tsx';
 import { Fold, P } from '../Kit.tsx';
 import { StaleText } from '../Unsaved.tsx';
+import { focusQuietly } from '../viewFocus.ts';
 import { Law, StepSection, type StepProps } from './ApplySteps.tsx';
 import type { DraftDesk } from './draft.ts';
 
 type Spec = NonNullable<ProgramApply['draft']>;
+/** 「AIに下書きを頼む」のボタンの id */
+const AI_ID = 'ap-ai';
 
 /** 下書きの1つの欄。【要記入：…】に色をつける（うしろに同じ文を置いて印をつけ、入力欄は透明にする） */
 function DraftField({ id, label, value, onChange }: { id: string; label: string; value: string; onChange: (v: string) => void }) {
@@ -106,6 +109,15 @@ export function DraftStep({ spec: d, desk, holes, onPut, ...s }: StepProps & { s
   const ready = drafted && !holes;
   const count = !drafted ? '2つの質問に答えます' : holes ? `書き足すところ あと${holes}か所` : '書き足すところは、もうありません';
   const mark = [ready && 'is-done', s.line.on.has('draft') && 'is-line', s.todo?.at === 'draft' && 'is-next'].filter(Boolean).join(' ');
+  // AIの答えを待つあいだに押したボタン（「やめる」・押せなくなったボタン）からフォーカスが外れていたら、「AIに下書きを頼む」へ戻す
+  const waited = useRef(false);
+  const { busy } = desk;
+  useEffect(() => {
+    const at = document.activeElement;
+    const b = document.getElementById(AI_ID);
+    if (waited.current && !busy && b && (!at || at === document.body)) focusQuietly(b);
+    waited.current = busy;
+  }, [busy]);
   const ask = (k: 'q1' | 'q2') => (
     <div className="ap-q">
       <label htmlFor={`a${k}`}>{d[k]}</label>
@@ -127,7 +139,7 @@ export function DraftStep({ spec: d, desk, holes, onPut, ...s }: StepProps & { s
               {desk.arm === 'local' ? 'もう一度押すと置きかえます' : drafted ? 'ひな形で作り直す' : 'ひな形で下書きを作る'}
             </button>
             {server && (
-              <button className="btn btn-ghost" type="button" onClick={() => void desk.makeAi()} disabled={desk.busy}>
+              <button className="btn btn-ghost" id={AI_ID} type="button" onClick={() => void desk.makeAi()} disabled={desk.busy}>
                 {desk.arm === 'ai' ? 'もう一度押すと置きかえます' : 'AIに下書きを頼む'}
               </button>
             )}
