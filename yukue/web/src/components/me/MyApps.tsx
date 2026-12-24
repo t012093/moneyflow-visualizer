@@ -102,7 +102,7 @@ export function LiveApps() {
   return (
     <Section id="me-apps" title="準備している申請" n={now || undefined} note={now > 0 && (lines ? '締切が近い順。下の線は、残りの日数です（右はしで30日）。' : undefined)}>
       <StaleLine on={stale.line} n={stale.n} className="keep-at" />
-      {!list.live.length && (
+      {!list.live.length && !list.lost.length && (
         <>
           <P className="k-empty">まだありません。</P>
           <P className="k-text">

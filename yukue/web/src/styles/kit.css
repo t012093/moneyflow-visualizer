@@ -151,6 +151,8 @@
 
 /* 押すと開く、くわしい中身（components/Kit.tsx の Fold） */
 .k-fold-t{display:inline-flex;align-items:center;gap:9px;padding:8px 0;font-size:17px;font-weight:700;line-height:1.5;text-align:start;text-decoration:underline;text-decoration-thickness:1.5px;text-underline-offset:.28em}
+/* せまい画面と、指で操作する端末では、押せる範囲を 44px の高さに（ことばのボタンと同じ：styles.css） */
+@media (max-width:1023.98px),(pointer:coarse){.k-fold-t{padding:10px 0}}
 .k-fold-t:hover{text-decoration-thickness:3px}
 .k-fold-t .ic{width:13px;height:13px;stroke-width:3;transform:rotate(90deg);transition:transform .15s}
 .k-fold-t[aria-expanded="true"] .ic{transform:rotate(-90deg)}

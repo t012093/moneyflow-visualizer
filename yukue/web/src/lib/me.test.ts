@@ -76,6 +76,10 @@ describe('帯の答えと、いちばんのボタン', () => {
     expect(h.lines.map(said)).toEqual(['どれも、受付が終わっています。']);
     expect(h.act).toMatchObject({ do: 'apply', label: '記録を見る' });
   });
+  it('いまの一覧に無い制度の記録だけがあれば、「まだありません」と言わず、その数を言う', () => {
+    expect(head({ gone1: rec(), gone2: rec() }, { kind: 'person', now: 2, fit: 3 }).lines.map(said)).toEqual(['いまの一覧に無い制度の記録が、2件あります。']);
+    expect(head({ gone1: rec(), done: rec({ done: '2026-12-01' }) }, { kind: 'person', now: 2, fit: 3 }).lines.map(said)).not.toContain('準備している申請は、まだありません。');
+  });
   it('申請が無ければ、ウォッチ中の締切', () => {
     const h = head({}, { kind: 'person', tiles: [tile(2, '2026-12-26', { time: '17時' }), tile(20, '2027-01-13')] });
     expect(answer(h)).toBe('ウォッチ中の締切は、2件。');

@@ -6,6 +6,7 @@ const path = require('path');
 const forms = require('../date-forms.cjs');
 const cases = require('../lib/cases.cjs');
 const { setField } = require('../lib/settings.cjs');
+const { COL, MORE_WIDTHS, widths } = require('../lib/steps.cjs');
 const { SAVED } = require('../lib/visit.cjs');
 const { SHOTS, SIZES, DAY_MS, check, skip, LIVE, spyLive, liveLog, settleSay, listedGrants, norm, progRules } = require('../lib/kit.cjs');
 const { openCalls } = require('./shared/calls.cjs');
@@ -13,6 +14,7 @@ const { openNoGrants } = require('./shared/late.cjs');
 const { openMade } = require('./shared/made.cjs');
 const { FIT, ALL, groupRules, openAllRows, readRows, sectionCounts } = require('./shared/programs.cjs');
 const { FRAMES, openNotHere } = require('./shared/nothere.cjs');
+const { openSaved, people, shortOf } = require('./shared/records.cjs');
 const { revealStops } = require('./shared/reveal.cjs');
 /**
  * 制度の行のいちばん左（いつまで）の文を、確かめの側で別に作る（日付は docs/dates.md の決まり：date-forms.cjs）。
@@ -512,4 +514,241 @@ async function reveal(R) {
   await revealStops(R, where, kinds, grantFile);
 }
 
-module.exports = { walk, made, calls, notHere, failed, reveal };
+/**
+ * 行の右のボタン：ことばは、申請の準備のようす（まだ・準備している・提出した・準備の途中で受付が終わった）で決まり、押すと、その制度が開く。
+ * 制度をさがすの2つの一覧とマイページで、同じ制度には同じボタン
+ */
+async function acts(R) {
+  const { data, today } = R;
+  const { isOverP, isCutPastP } = progRules(today);
+  for (const [width, scheme] of [[1440, 'light'], [390, 'dark']]) {
+    const where = `行のボタン/${width}`;
+    console.log(`\n== ${where} ==`);
+    const who = people(data, today);
+    const { page, go, apps, focusOn, done } = await openSaved(R, where, { width, scheme, saved: { 'yukue.profile': SAVED.person, 'yukue.apps': who.apps } });
+    const wordOf = (p, lv, chosen) => {
+      const rec = who.apps[p.id];
+      if (rec && (rec.done || isOverP(p))) return '記録を見る';
+      if (isOverP(p)) return '次の回を待つ';
+      if (!p.apply) return '公式ページを開く';
+      if (rec) return '準備を続ける';
+      if (isCutPastP(p)) return '申請の準備をする（依頼済みの人）';
+      return !chosen && lv && lv !== 'high' ? '条件を確かめる' : '申請の準備をする';
+    };
+    await go('find');
+    for (const list of ['すべての制度', '合う制度']) {
+      await page.click(`#v-find .fd-modes button:has-text("${list}")`);
+      await openAllRows(page);
+      const rows = await readRows(page);
+      const bad = rows.filter(r => !r.act.startsWith(`${wordOf(data.programs.find(p => p.id === r.id), r.lv)}：`));
+      check(where, `${list}：どの行のボタンも、申請の準備のようすに合うことば`, rows.length === data.programs.length && bad.length === 0, bad.slice(0, 4).map(r => `${r.id}　${r.act}`));
+    }
+    const kinds = [['準備を続ける', who.begun], ['記録を見る', who.sent], ['記録を見る', who.late]];
+    for (const [word, p] of kinds) {
+      if (!p) {
+        skip(where, `「${word}」のボタン`, '合う制度がデータに無い');
+        continue;
+      }
+      const btn = `[id="prog-${p.id}"] button[data-act]`;
+      await page.click(btn);
+      await page.waitForSelector('#ap-name');
+      check(where, `制度をさがすの「${word}」（${p.id}）で、その制度の準備が開く`, (await page.locator('#ap-name').innerText()) === p.name && (await page.evaluate(() => decodeURIComponent(location.hash))).startsWith(`#apply/${p.id}`), await page.locator('#ap-name').innerText());
+      await page.goBack();
+      await page.waitForSelector(btn);
+      check(where, `「戻る」で制度をさがすにもどると、一覧は開いたまま、フォーカスは押したボタンへ（${p.id}）`, await focusOn(btn), await page.evaluate(() => document.activeElement.outerHTML.slice(0, 120)));
+    }
+    // 開いて戻っただけでは、記録は変わらない
+    check(where, '記録を見て戻っただけでは、申請の記録は変わらない', JSON.stringify(await apps()) === JSON.stringify(who.apps), await apps());
+    await go('me');
+    for (const [word, p] of kinds.filter(([, p]) => p)) {
+      const row = `#v-me [data-app="${p.id}"]`;
+      check(where, `マイページの行のボタンも、同じことば（${word}：${p.id}）`, (await page.locator(`${row} button[data-act]`).textContent()) === `${word}：${shortOf(p)}`, await page.locator(`${row} .k-act`).textContent());
+      await page.click(`${row} button[data-act]`);
+      await page.waitForSelector('#ap-name');
+      check(where, `マイページの「${word}」（${p.id}）で、その制度の準備が開く`, (await page.locator('#ap-name').innerText()) === p.name, await page.locator('#ap-name').innerText());
+      await go('me');
+    }
+    // 次の回を待つ：押すとウォッチの待ち受けに入り、もう一度押すと外れる
+    const wait = data.programs.find(p => isOverP(p) && !who.apps[p.id]);
+    if (wait) {
+      await go('find');
+      const b = page.locator(`[id="prog-${wait.id}"] .k-act button`).first();
+      const conds = () => page.evaluate(() => ((JSON.parse(localStorage.getItem('yukue.watch') || '{}') || {}).conds || []).length);
+      const n0 = await conds();
+      await b.click();
+      const on = { n: await conds(), pressed: await b.getAttribute('aria-pressed'), t: await b.textContent() };
+      await b.click();
+      check(where, `受付が終わった制度（${wait.id}）の「次の回を待つ」で、ウォッチの待ち受けに入り、もう一度押すと外れる`, on.n === n0 + 1 && on.pressed === 'true' && on.t === `待ち受け中：${shortOf(wait)}` && (await conds()) === n0 && (await b.getAttribute('aria-pressed')) === 'false', on);
+    } else skip(where, '「次の回を待つ」', '受付が終わった制度がデータに無い');
+    await done();
+  }
+}
+
+/**
+ * 載せたものだけを言う：制度をさがす・マイページ・申請の準備に出る金額・日付・制度の名前が、どれもデータのファイル（と、保存した記録）にある。
+ * 画面が作った数や、前の見本の日付・名前が残っていないか
+ */
+async function facts(R) {
+  const { data, today } = R;
+  const where = '載せたものだけ';
+  console.log(`\n== ${where} ==`);
+  const who = people(data, today);
+  const flat = s => String(s).normalize('NFKC').replace(/\s+/g, '');
+  /** 文の中の日（YYYY-MM-DD。年の無い日は、月と日だけ）と金額（「5万円」。上限・最大などの前のことばは取らない） */
+  const DAY = /(?:(\d{4})年)?(\d{1,2})月(\d{1,2})日/g;
+  const YEN = /[\d,.]+(?:兆|億|万|千)?(?:[\d,]+万?)?円/g;
+  const daysIn = s => [...flat(s).matchAll(DAY)].map(m => `${m[1] || ''}/${Number(m[2])}/${Number(m[3])}`);
+  const yenIn = s => [...flat(s).matchAll(YEN)].map(m => m[0].replace(/,/g, ''));
+  const strings = [];
+  const walkIn = x => {
+    if (typeof x === 'string') strings.push(x);
+    else if (Array.isArray(x)) x.forEach(walkIn);
+    else if (x && typeof x === 'object') Object.values(x).forEach(walkIn);
+  };
+  walkIn(data.programs);
+  const DAYS = new Set();
+  const YENS = new Set();
+  const addDay = ymd => {
+    const [y, m, d] = ymd.split('-').map(Number);
+    for (const k of [`${y}/${m}/${d}`, `/${m}/${d}`]) DAYS.add(k);
+  };
+  for (const s of strings) {
+    if (/^\d{4}-\d{2}-\d{2}$/.test(s)) addDay(s);
+    for (const d of daysIn(s)) DAYS.add(d).add(d.replace(/^\d+/, ''));
+    for (const y of yenIn(s)) YENS.add(y);
+  }
+  for (const g of data.jgrants.items) for (const x of [g.start, g.end]) if (x) addDay(x.slice(0, 10));
+  for (const g of data.jgrants.items) for (const s of [g.title, g.area, g.employees]) if (s) (daysIn(s).forEach(d => DAYS.add(d).add(d.replace(/^\d+/, ''))), yenIn(s).forEach(y => YENS.add(y)));
+  addDay(forms.jstOf(data.jgrants.generatedAt).ymd);
+  for (const x of [today, who.yesterday]) addDay(x);
+  // 補助金の上限額：円の数を、画面と同じ決まり（1万円から先は万円・億円）で
+  const man = yen => {
+    if (yen < 1e4) return `${yen}円`;
+    const n = yen / 1e4 >= 100 ? Math.round(yen / 1e4) : Math.round(yen / 1e3) / 10;
+    return n < 1e4 ? `${n}万円` : `${Math.floor(n / 1e4)}億${n % 1e4 ? `${n % 1e4}万` : ''}円`;
+  };
+  for (const g of data.jgrants.items) if (g.maxAmount) YENS.add(man(g.maxAmount));
+  // 設定の項目のことば（世帯の年収のめやす「370万〜910万円」）は、データではなく、えらぶ札
+  const NAMES = new Set([...data.programs.flatMap(p => [p.name, shortOf(p)]), ...data.jgrants.items.map(g => g.title)]);
+  const { page, go, done } = await openSaved(R, where, { width: 1440, saved: { 'yukue.profile': SAVED.person, 'yukue.apps': who.apps, 'yukue.watch': { deadlines: data.programs.filter(p => p.deadline && p.deadline >= today).map(p => ({ key: `p:${p.id}` })) } } });
+  /** いまの画面の、開けるものをみな開いてから、文と行の名前を読む */
+  const look = async name => {
+    await page.evaluate(() => document.querySelectorAll('main .k-more-b[aria-expanded="false"], main .k-fold-t[aria-expanded="false"]').forEach(b => b.click()));
+    await page.waitForFunction(() => !document.querySelector('main .k-more-b[aria-expanded="false"], main .k-fold-t[aria-expanded="false"]'));
+    const t = await page.evaluate(() => {
+      const main = document.getElementById('main').cloneNode(true);
+      main.querySelectorAll('#pf-income, .fd-facts, .k-dl2, textarea, select, .foot').forEach(el => el.remove());
+      // 要素の切れ目で、となりの数がつながらないように
+      main.querySelectorAll('p, li, dd, dt, h1, h2, h3, div, span.nb, b, button').forEach(el => el.append(' '));
+      return { text: main.textContent, names: [...document.querySelectorAll('main .fd-row h3, main [data-app] h3, main #ap-name')].map(h => h.textContent) };
+    });
+    // 数と単位のあいだに要素の切れ目がある所（大きな数）は、日付と金額には無い
+    const text = t.text.replace(/ +/g, ' ');
+    const days = [...new Set(text.split(' ').flatMap(daysIn))].filter(d => !DAYS.has(d));
+    const yens = [...new Set(text.split(' ').flatMap(yenIn))].filter(y => !YENS.has(y));
+    const names = t.names.filter(n => !NAMES.has(n) && n !== 'いまの一覧に無い制度の記録');
+    check(where, `${name}：日付は、どれもデータか記録にある日`, days.length === 0, days);
+    check(where, `${name}：金額は、どれもデータにある金額`, yens.length === 0, yens);
+    check(where, `${name}：行の名前は、どれもデータの名前`, names.length === 0, names);
+    check(where, `${name}：見本の文が残っていない`, !/見本|サンプル|はじめの例にもどす/.test(text), (text.match(/.{0,20}(見本|サンプル|はじめの例にもどす).{0,20}/) || [])[0]);
+  };
+  await go('find');
+  for (const m of ['合う制度', 'すべての制度', '受付中の補助金']) {
+    await page.click(`#v-find .fd-modes button:has-text("${m}")`);
+    if (m !== '受付中の補助金') await openAllRows(page);
+    await look(`制度をさがす（${m}）`);
+  }
+  await go('me');
+  await look('マイページ');
+  for (const p of data.programs.filter(x => x.apply)) {
+    await go(`apply/${encodeURIComponent(p.id)}`);
+    await page.waitForFunction(n => document.getElementById('ap-name').textContent === n, p.name);
+    await look(`申請の準備（${p.id}）`);
+  }
+  await done();
+}
+
+/** 3つの画面（制度をさがす・マイページ・申請の準備）の大きさ：どの幅でもはみ出さない・切れない。電話では、最初の画面に1行目が入り、指で押せる */
+async function sizes(R) {
+  const { data, today } = R;
+  const who = people(data, today);
+  const saved = { 'yukue.profile': SAVED.person, 'yukue.apps': who.apps };
+  const id = (who.begun || data.programs.find(p => p.apply)).id;
+  const VIEWS = [
+    ['制度をさがす（合う制度）', 'find', '合う制度', '#fd-now .fd-row, #fd-cond .fd-row, #fd-when .fd-row'],
+    ['制度をさがす（すべて）', 'find', 'すべての制度', '#v-find .fd-row'],
+    ['制度をさがす（補助金）', 'find', '受付中の補助金', '#v-find .fd-jg'],
+    ['マイページ', 'me', '', '#me-apps .k-row'],
+    ['申請の準備', `apply/${id}`, '', '#ap-check .k-ck li, #ap-needs .k-ck li']
+  ];
+  const { page, go, done } = await openSaved(R, '大きさ', { width: 1440, saved });
+  for (const [name, hash, mode, first] of VIEWS) {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await go(hash);
+    if (mode) await page.click(`#v-find .fd-modes button:has-text("${mode}")`);
+    await page.evaluate(() => document.querySelectorAll('main .k-more-b[aria-expanded="false"]').forEach((b, i) => i < 3 && b.click()));
+    const bad = [];
+    const small = [];
+    for (const w of widths(...MORE_WIDTHS, 360, 390, 1280, COL.widest, 1920)) {
+      await page.setViewportSize({ width: w, height: 900 });
+      const r = await page.evaluate(() => {
+        const out = { doc: document.documentElement.scrollWidth - innerWidth, cut: [], small: [] };
+        const main = document.getElementById('main').getBoundingClientRect();
+        // 横に送る列（帯のメニュー・立場と地域の札）は、列の中で送って見る。ここでは見ない
+        for (const el of document.querySelectorAll('main .view *')) {
+          if (!el.childNodes.length || ![...el.childNodes].some(n => n.nodeType === 3 && n.textContent.trim())) continue;
+          const b = el.getBoundingClientRect();
+          const st = getComputedStyle(el);
+          if (!b.width || st.visibility === 'hidden' || el.closest('.sr, option, .k-local, .fd-aud, .fd-area .chips, .ap-hl-b')) continue;
+          const what = `${el.tagName.toLowerCase()}.${el.className} ${el.textContent.trim().slice(0, 20)}`;
+          if (b.right > main.right + 1 || b.left < main.left - 1 || (st.overflowX !== 'visible' && el.scrollWidth > el.clientWidth + 1)) out.cut.push(what);
+          if (parseFloat(st.fontSize) < 15 && !el.closest('.ai-tag')) out.small.push(`${st.fontSize} ${what}`);
+        }
+        return out;
+      });
+      if (r.doc > 0 || r.cut.length) bad.push({ w, doc: r.doc, cut: r.cut.slice(0, 3) });
+      if (r.small.length) small.push({ w, small: r.small.slice(0, 3) });
+    }
+    check('大きさ', `${name}：どの幅でも、横にはみ出さず、文字が欠けない`, bad.length === 0, bad.slice(0, 4));
+    check('大きさ', `${name}：どの幅でも、15px より小さい字が無い`, small.length === 0, small.slice(0, 4));
+  }
+  await done();
+  // 電話（390×844、指で操作する）：最初の画面に1行目の名前が入る。指で押すものは、高さ44px
+  const ph = await openSaved(R, '大きさ', { width: 390, height: 844, saved, phone: true });
+  for (const [name, hash, mode, first] of VIEWS) {
+    const { page } = ph;
+    await ph.go(hash);
+    if (mode) await page.click(`#v-find .fd-modes button:has-text("${mode}")`);
+    await page.evaluate(() => scrollTo(0, 0));
+    const f = await page.evaluate(sel => {
+      const row = document.querySelector(sel);
+      const n = row && (row.querySelector('h3, label') || row).getBoundingClientRect();
+      const tab = document.querySelector('.tabbar').getBoundingClientRect();
+      return { bottom: n && Math.round(n.bottom), fold: Math.round(tab.top) };
+    }, first);
+    check('大きさ', `${name}：電話の最初の画面に、1行目の名前が見えている`, !!f.bottom && f.bottom <= f.fold, f);
+    await page.evaluate(() => document.querySelectorAll('main .k-more-b[aria-expanded="false"]').forEach((b, i) => i < 3 && b.click()));
+    const low = await page.evaluate(() =>
+      [...document.querySelectorAll('main .view :is(button, a[href], select, input:not([type="checkbox"], [type="file"]))')]
+        .filter(el => el.getClientRects().length && !el.closest('.sr'))
+        .map(el => {
+          const b = el.getBoundingClientRect();
+          // 疑似要素で広げた押せる範囲も数える：上下 22px の所を押したときに、その要素に当たるか
+          el.scrollIntoView({ block: 'center' });
+          const r = el.getClientRects()[0];
+          const x = r.left + Math.min(r.width / 2, 40);
+          const y = r.top + r.height / 2;
+          const hits = d => {
+            const at = document.elementFromPoint(x, y + d);
+            return !!at && (el.contains(at) || at === el);
+          };
+          return { t: `${el.className} ${el.textContent.trim().slice(0, 16)}`, h: Math.round(b.height), ok: r.height >= 43.5 || (hits(-20) && hits(20)) };
+        })
+        .filter(x => !x.ok)
+    );
+    check('大きさ', `${name}：電話では、押すものの高さが 44px ある`, low.length === 0, { n: low.length, low: low.slice(0, 6) });
+  }
+  await ph.done();
+}
+
+module.exports = { walk, made, calls, notHere, failed, reveal, acts, facts, sizes };

@@ -3,9 +3,10 @@
  */
 const fs = require('fs');
 const cases = require('../lib/cases.cjs');
-const { check } = require('../lib/kit.cjs');
+const { check, skip, progRules } = require('../lib/kit.cjs');
 const { SAVED } = require('../lib/visit.cjs');
 const { FIT, openAllRows, sectionCounts } = require('./shared/programs.cjs');
+const { RECORD, openSaved, people, shortOf } = require('./shared/records.cjs');
 /** 「記録の保存」の節の、したことを言う1行 */
 const MSG = '#me-keep .me-msg';
 /** マイページ：設定とくらべた数 → 設定の一覧と欄 → すべて消す → もう1つの例 → 数の欄と日本語入力 → ファイルに保存・読み込み */
@@ -242,4 +243,92 @@ async function walk(v) {
   }
 }
 
-module.exports = { walk };
+/** やめる → もどす：マイページの「準備している申請」。記録は、印・答え・下書きまで元のまま、同じ場所にもどる。画面を移ると、1行は片づく */
+async function undo(R) {
+  const { data, today } = R;
+  const who = people(data, today);
+  const ids = [who.begun, who.late].filter(Boolean).map(p => p.id);
+  // 答えと下書きもある記録（もどしたとき、どれも欠けないように）と、いまの一覧に無い制度の記録
+  const rich = { ...RECORD, step: 2, checks: { a: true, 'c:確かめた文': true }, q1: '答え1', q2: '答え2', draft: { x: '書いた下書き' } };
+  const apps = { ...who.apps, [who.begun.id]: { ...rich, checks: { ...rich.checks, ...who.apps[who.begun.id].checks } } };
+  for (const [width, scheme] of [[1440, 'dark'], [390, 'light']]) {
+    const where = `やめる・もどす/${width}`;
+    console.log(`\n== ${where} ==`);
+    const { page, go, apps: stored, focusOn, done } = await openSaved(R, where, { width, scheme, saved: { 'yukue.profile': SAVED.person, 'yukue.apps': apps } });
+    const order = () => page.locator('#me-apps [data-app]').evaluateAll(ls => ls.map(l => l.dataset.app));
+    const count = () => page.locator('#me-apps .k-cnt').innerText();
+    const before = await order();
+    check(where, '準備している申請：提出していない記録だけが並び、提出した申請は別の節', JSON.stringify([...before].sort()) === JSON.stringify([...ids].sort()) && (await page.locator('#me-done [data-app]').evaluateAll(ls => ls.map(l => l.dataset.app))).join() === (who.sent ? who.sent.id : '') && (await count()) === `${ids.length}件`, before);
+    for (const id of ids) {
+      const p = data.programs.find(x => x.id === id);
+      await page.click(`[data-drop="app:${id}"]`);
+      const line = page.locator('#me-apps .k-undo');
+      check(where, `やめる（${id}）：その場所に「…の準備の記録を消しました。もどす」が残り、フォーカスは「もどす」へ`, (await line.count()) === 1 && (await line.innerText()).replace(/\s+/g, '') === `${shortOf(p)}の準備の記録を消しました。もどす`.replace(/\s+/g, '') && (await focusOn('#me-apps .k-undo button')), await line.allInnerTexts());
+      check(where, `やめる（${id}）：記録は消え、数も1つ減る（ほかの申請の記録は、そのまま）`, !(await stored())[id] && Object.keys(await stored()).length === Object.keys(apps).length - 1 && (ids.length === 1 ? (await page.locator('#me-apps .k-cnt').count()) === 0 : (await count()) === `${ids.length - 1}件`), await stored());
+      await line.locator('button').click();
+      check(where, `もどす（${id}）：記録は元の中身のまま、同じ場所にもどり、フォーカスは「やめる」へ`, JSON.stringify((await stored())[id]) === JSON.stringify(apps[id]) && JSON.stringify(await order()) === JSON.stringify(before) && (await count()) === `${ids.length}件` && (await focusOn(`[data-drop="app:${id}"]`)), { stored: (await stored())[id], order: await order() });
+    }
+    // やめたまま、ほかの画面へ行って戻ると、1行は無く、記録も無い
+    await page.click(`[data-drop="app:${ids[0]}"]`);
+    await page.waitForSelector('#me-apps .k-undo');
+    await go('find');
+    await go('me');
+    check(where, 'やめたまま、ほかの画面へ行って戻ると、1行は片づき、記録は消えたまま', (await page.locator('#me-apps .k-undo').count()) === 0 && !(await stored())[ids[0]] && !(await order()).includes(ids[0]), await order());
+    await done();
+  }
+}
+
+/** 何も保存していない人・いまの一覧に無い記録・たくさん提出した人のマイページ */
+async function states(R) {
+  const { data, today } = R;
+  const { isOverP } = progRules(today);
+  const where = 'マイページのようす';
+  console.log(`\n== ${where} ==`);
+  const ans = page => page.locator('#v-me .k-band .k-ans').innerText();
+  {
+    const { page, done } = await openSaved(R, where, { width: 1440 });
+    const heads = await page.locator('#v-me .k-sec').evaluateAll(ss => ss.map(s => s.id));
+    check(where, '何も無いとき：設定が先に並び、帯は、立場をえらぶことをすすめる（0件とは言わない）', heads[0] === 'me-settings' && (await ans(page)) === `立場をえらぶと、${data.programs.length}の制度とくらべます。` && (await page.locator('#v-me .k-band .btn').innerText()) === '立場をえらぶ', { heads, ans: await ans(page) });
+    check(where, '何も無いとき：どこにも大きな0が無く、「準備している申請」は、まだ無いことと、始め方を言う', !(await page.locator('#v-me .k-cnt, #v-me .k-ans .n').allInnerTexts()).some(t => /^0/.test(t)) && (await page.locator('#me-apps').innerText()).includes('まだありません。') && (await page.locator('#me-apps a[href="#find"]').count()) === 1, await page.locator('#me-apps').innerText());
+    check(where, '何も無いとき：「提出した申請」の節と、「ウォッチをすべて消す」は無い', (await page.locator('#me-done').count()) === 0 && (await page.locator('#me-keep button:has-text("ウォッチをすべて消す")').count()) === 0, undefined);
+    await done();
+  }
+  {
+    // いまの一覧に無い制度の記録は、名前を言えないが、残っていることを言い、消せて、もどせる
+    const lost = { 'zz-gone': { ...RECORD, checks: { a: true } } };
+    const { page, apps, focusOn, done } = await openSaved(R, where, { width: 390, saved: { 'yukue.profile': SAVED.person, 'yukue.apps': lost } });
+    const row = page.locator('#me-apps [data-app="zz-gone"]');
+    check(where, 'いまの一覧に無い制度の記録：残っていることを言う', (await row.count()) === 1 && (await row.innerText()).includes('前に準備した制度が、いまの一覧にありません。') && !(await page.locator('#me-apps').innerText()).includes('まだありません。'), await page.locator('#me-apps').innerText());
+    await page.click('[data-drop="app:zz-gone"]');
+    const gone = !(await apps())['zz-gone'];
+    await page.click('#me-apps .k-undo button');
+    check(where, 'いまの一覧に無い制度の記録：消せて、もどせる', gone && JSON.stringify(await apps()) === JSON.stringify(lost) && (await focusOn('[data-drop="app:zz-gone"]')), await apps());
+    await done();
+  }
+  {
+    // 提出した申請がたくさん：新しい順に5件、残りは数を言ってたたむ
+    const can = data.programs.filter(p => p.apply);
+    const day = n => new Date(Date.parse(today + 'T00:00:00Z') - n * 86400000).toISOString().slice(0, 10);
+    const apps = Object.fromEntries(can.map((p, i) => [p.id, { ...RECORD, step: 3, done: day((i * 7) % can.length) }]));
+    const { page, done } = await openSaved(R, where, { width: 390, saved: { 'yukue.profile': SAVED.person, 'yukue.apps': apps } });
+    const want = [...can].sort((a, b) => (apps[a.id].done < apps[b.id].done ? 1 : -1)).map(p => p.id);
+    const seen = () => page.locator('#me-done [data-app]').evaluateAll(ls => ls.filter(l => l.getClientRects().length).map(l => l.dataset.app));
+    const first = await seen();
+    check(where, '提出した申請がたくさんあるとき：新しい順に5件を出し、残りは数を言ってたたむ', JSON.stringify(first) === JSON.stringify(want.slice(0, 5)) && (await page.locator('#me-done .k-cnt').innerText()) === `${can.length}件` && (await page.locator('#me-done .k-fold-t').innerText()) === `前に提出したもの（${can.length - 5}件）`, first);
+    await page.click('#me-done .k-fold-t');
+    check(where, '提出した申請：開くと、残りも新しい順に並ぶ', JSON.stringify(await seen()) === JSON.stringify(want), (await seen()).length);
+    // 準備している申請が無いとき、帯は、つぎに言えることと、提出した数
+    check(where, '提出した申請だけのとき：帯は「準備している申請は0件」と言わず、提出した数も言う', !/0件/.test(await page.locator('#v-me .k-band').innerText()) && (await page.locator('#v-me .k-band').innerText()).replace(/\s/g, '').includes(`提出した申請は、${can.length}件です。`), await page.locator('#v-me .k-band').innerText());
+    await done();
+  }
+  {
+    // 準備している申請が、どれも受付の終わったもの
+    const over = data.programs.filter(p => p.apply && isOverP(p));
+    if (!over.length) return skip(where, 'どれも受付が終わった申請', '申請の準備があり、受付が終わった制度が、データに無い');
+    const { page, done } = await openSaved(R, where, { width: 1440, saved: { 'yukue.profile': SAVED.biz, 'yukue.apps': Object.fromEntries(over.map(p => [p.id, RECORD])) } });
+    check(where, '準備している申請が、どれも受付の終わったものなら、そう言い、ボタンは「記録を見る」', (await page.locator('#v-me .k-band').innerText()).replace(/\s/g, '').includes('どれも、受付が終わっています。') && (await page.locator('#v-me .k-band .btn').textContent()).startsWith('記録を見る：') && (await page.locator('#me-apps [data-app] [data-act]').allTextContents()).every(t => t.startsWith('記録を見る')), await page.locator('#v-me .k-band').innerText());
+    await done();
+  }
+}
+
+module.exports = { walk, undo, states };

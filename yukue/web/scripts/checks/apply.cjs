@@ -7,7 +7,8 @@ const cases = require('../lib/cases.cjs');
 const { check, skip, progRules } = require('../lib/kit.cjs');
 const { SAVED } = require('../lib/visit.cjs');
 const { FRAMES, openNotHere } = require('./shared/nothere.cjs');
-const { LV_WORD, openAllRows } = require('./shared/programs.cjs');
+const { LV_WORD, openAllRows, readRows } = require('./shared/programs.cjs');
+const { headCount, openSaved, tsu } = require('./shared/records.cjs');
 /** 申請の準備の4つの段階（対象を確かめる → 書類をそろえる → 下書きをつくる → 提出する）と、マイページに残る記録 */
 async function walk(v) {
   const { where, data, today, go, noOverflow, text, count, shot, caseOf, hashNow } = v;
@@ -232,4 +233,122 @@ async function notHere(R) {
   }
 }
 
-module.exports = { walk, notHere };
+/**
+ * 順に進める：帯のボタン「つぎの項目へ」は、まだ済んでいないはじめの項目へフォーカスを移す。印を付けるたびに、見出しの下の数が合う。
+ * ぜんぶ済むと「提出へ進む」になり、提出する所へ移る。申請の準備のあるどの制度でも（下書きの段階のある制度は、下書きの欄まで）
+ */
+async function order(R) {
+  const { data, today } = R;
+  const { isOverP } = progRules(today);
+  const where = '順に進める';
+  console.log(`\n== ${where} ==`);
+  const width = { person: 390, biz: 1440 };
+  for (const [kind, w] of Object.entries(width)) {
+    const { page, go, apps, focusOn, done } = await openSaved(R, where, { width: w, saved: { 'yukue.profile': SAVED[kind] } });
+    const mine = data.programs.filter(p => p.apply && (kind === 'biz' ? p.aud.includes('biz') : !p.aud.includes('biz')));
+    const next = page.locator('#v-apply .k-band .k-band-b .btn');
+    for (const p of mine) {
+      await go(`apply/${encodeURIComponent(p.id)}`);
+      await page.waitForFunction(n => document.getElementById('ap-name').textContent === n, p.name);
+      check(where, `${p.id}：アドレスで開いただけでは、記録を作らない`, !(await apps())[p.id], undefined);
+      const steps = await page.locator('#v-apply .k-steps > section h2').evaluateAll(hs => hs.map(h => h.textContent));
+      const want = ['対象を確かめる', p.apply.needs.length && '書類をそろえる', p.apply.draft && !isOverP(p) && '下書きをつくる', '提出する'].filter(Boolean).map((s, i) => `${i + 1}${s}`);
+      check(where, `${p.id}：段階は、データにあるものだけが、番号の順に並ぶ`, JSON.stringify(steps) === JSON.stringify(want), steps);
+      if (isOverP(p)) {
+        check(where, `${p.id}：受付が終わった回では、進めるボタンの代わりに「次の回を待つ」。窓口のボタンも、提出の記録のボタンも出さない`, (await next.textContent()).startsWith('次の回を待つ') && (await page.locator('#ap-submit a.btn, #ap-done-b').count()) === 0 && (await page.locator('#v-apply .k-band .k-ans').innerText()) === 'この回の受付は、終わりました。', await next.textContent());
+        continue;
+      }
+      const list = await page.locator('#ap-check .k-ck:not(.ap-some) input, #ap-needs .k-ck:not(.ap-some) input').evaluateAll(xs => xs.map(x => x.id));
+      const nCheck = list.filter(id => id.startsWith('check-')).length;
+      const bad = [];
+      for (let i = 0; i < list.length; i++) {
+        if ((await next.innerText()) !== 'つぎの項目へ') bad.push(`${i}：${await next.innerText()}`);
+        await next.click();
+        if (!(await focusOn(`[id="${list[i]}"]`))) bad.push(`${i}：フォーカスが ${list[i]} でなく ${await page.evaluate(() => document.activeElement.id)}`);
+        await page.keyboard.press('Space');
+        await page.waitForFunction(id => document.getElementById(id).checked, list[i]);
+        const at = i < nCheck ? '#ap-check' : '#ap-needs';
+        const said = await page.locator(`${at} .k-cn`).innerText();
+        const say = i < nCheck ? headCount(i + 1, nCheck) : headCount(i + 1 - nCheck, list.length - nCheck);
+        if (said !== say) bad.push(`${i}：「${said}」≠「${say}」`);
+      }
+      check(where, `${p.id}：「つぎの項目へ」は、まだ済んでいないはじめの項目へ。印を付けるたびに、数が合う（${list.length}項目）`, bad.length === 0, bad.slice(0, 4));
+      if (p.apply.draft) {
+        await next.click();
+        const q1 = await focusOn('#aq1');
+        await page.fill('#aq1', '書いた答え');
+        await next.click();
+        const q2 = await focusOn('#aq2');
+        await page.fill('#aq2', '書いた答え');
+        await next.click();
+        const make = await focusOn('#ap-make');
+        await page.click('#ap-make');
+        await next.click();
+        check(where, `${p.id}：下書きでは、空いている答え → 作るボタン → 書き足すところの残る欄へ`, q1 && q2 && make && (await focusOn('textarea[id^="ad-"]')), { q1, q2, make });
+        for (const id of await page.locator('textarea[id^="ad-"]').evaluateAll(ts => ts.map(t => t.id))) await page.fill(`#${id}`, '書き終えた文。');
+      }
+      const last = await next.innerText();
+      await next.click();
+      check(where, `${p.id}：ぜんぶ済むと「提出へ進む」になり、提出する所へフォーカスを移す`, last === '提出へ進む' && (await focusOn('#ap-end')) && (await page.locator('#ap-end a.btn[target="_blank"]').count()) === 1, last);
+      // 印は、もう一度押すと外れ、数ももどる
+      if (list.length > nCheck) {
+        await page.locator(`[id="${list.at(-1)}"]`).focus();
+        await page.keyboard.press('Space');
+        const n = list.length - nCheck;
+        check(where, `${p.id}：印を外すと、数と「つぎの項目へ」ももどる`, (await page.locator('#ap-needs .k-cn').innerText()) === headCount(n - 1, n) && (await next.innerText()) === 'つぎの項目へ', await page.locator('#ap-needs .k-cn').innerText());
+      }
+    }
+    await agree(R, { page, go, apps, kind, where: `${where}・数が合う/${kind}`, mine: mine.filter(p => !isOverP(p)) });
+    await done();
+  }
+}
+
+/** 進みぐあいが、どの画面でも同じ：申請の準備の見出しの下の数・マイページの行・準備する制度をえらぶ画面の行・制度をさがすのボタン */
+async function agree(R, { page, go, apps, kind, where, mine }) {
+  // 申請の準備で1つずつ印を付けて（いろいろな数になるように、制度ごとに外す数を変える）、その場の数を読む
+  const want = {};
+  for (const [k, p] of mine.entries()) {
+    await go(`apply/${encodeURIComponent(p.id)}`);
+    await page.waitForFunction(n => document.getElementById('ap-name').textContent === n, p.name);
+    const boxes = page.locator('#ap-needs .k-ck:not(.ap-some) input');
+    const at = (await boxes.count()) ? '#ap-needs' : '#ap-check';
+    const all = page.locator(`${at} .k-ck:not(.ap-some) input`);
+    const n = await all.count();
+    for (let i = 0; i < n; i++) {
+      if ((await all.nth(i).isChecked()) === i < k % (n + 1)) continue;
+      await all.nth(i).focus();
+      await page.keyboard.press('Space');
+    }
+    if (n) want[p.id] = { what: at === '#ap-needs' ? '書類' : '対象の確認', done: k % (n + 1), all: n, said: await page.locator(`${at} .k-cn`).innerText() };
+  }
+  const bad = Object.entries(want).filter(([, w]) => w.said !== headCount(w.done, w.all));
+  check(where, '申請の準備：見出しの下の数は、付けた印の数', Object.keys(want).length > 0 && bad.length === 0, bad);
+  /** 行の進みぐあいの文：「書類は、4つのうち2つ」 */
+  const textOf = w => (w.done && w.done < w.all ? `${w.what}は、${tsu(w.all)}のうち${tsu(w.done)}` : w.done ? `${w.what}は、${w.what === '書類' ? 'そろいました' : 'すみました'}。` : `${w.what}は、${tsu(w.all)}あります。`);
+  const rowsOf = sel => page.locator(sel).evaluateAll(ls => ls.map(li => ({ id: (li.querySelector('[data-act]') || {}).dataset?.act, text: (li.querySelector('.k-prog') || { textContent: '' }).textContent, segs: li.querySelectorAll('.k-prog .k-seg > *').length, on: li.querySelectorAll('.k-prog .k-seg > .is-on, .k-prog .k-seg > .on').length })));
+  const compare = (name, rows) => {
+    const got = Object.fromEntries(rows.map(r => [r.id, r]));
+    const off = Object.entries(want).filter(([id, w]) => !got[id] || !got[id].text.startsWith(textOf(w)));
+    check(where, `${name}：どの申請も、申請の準備と同じ数を言う（${Object.keys(want).length}件）`, off.length === 0, off.slice(0, 3).map(([id, w]) => ({ id, want: textOf(w), got: got[id] })));
+  };
+  await go('me');
+  compare('マイページの「準備している申請」', await rowsOf('#me-apps [data-app]'));
+  const live = Object.values(await apps()).filter(a => !a.done).length;
+  check(where, 'マイページ：帯の数・メニューの数・節の見出しの数・行の数が同じ', (await page.locator('#v-me .k-band .k-ans').innerText()) === `準備している申請は、${live}件。` && (await page.locator('#me-apps .k-cnt').innerText()) === `${live}件` && (await page.locator('#me-apps [data-app]').count()) === live && (await page.locator('#v-me .k-local button').first().textContent()).includes(String(live)), { live, band: await page.locator('#v-me .k-band .k-ans').innerText(), head: await page.locator('#me-apps .k-cnt').innerText() });
+  // 帯のボタンは、いちばん上の行（締切のいちばん近い申請）を開く
+  const top = await page.locator('#me-apps [data-app]').first().getAttribute('data-app');
+  await page.click('#v-me .k-band .btn');
+  await page.waitForSelector('#ap-name');
+  check(where, 'マイページ：帯の「準備を続ける」は、いちばん上の申請を開く', (await page.evaluate(() => decodeURIComponent(location.hash))).startsWith(`#apply/${top}`), top);
+  // 準備する制度をえらぶ画面（知らない制度のアドレス）にも、同じ数
+  await go('apply/zz-no-such');
+  await page.waitForSelector('#ap-mine');
+  compare('準備する制度をえらぶ画面', await rowsOf('#ap-mine .k-row'));
+  await go('find');
+  await page.click('#v-find .fd-modes button:has-text("すべての制度")');
+  await openAllRows(page);
+  const acts = Object.fromEntries((await readRows(page)).map(r => [r.id, r.act]));
+  check(where, '制度をさがす：印を付けた制度のボタンは「準備を続ける」', Object.keys(want).every(id => acts[id].startsWith('準備を続ける：')), Object.keys(want).map(id => acts[id]).filter(a => !a.startsWith('準備を続ける：')));
+}
+
+module.exports = { walk, notHere, order };
