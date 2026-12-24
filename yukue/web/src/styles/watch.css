@@ -11,7 +11,7 @@
 /* 帯の、数を言い切れないわけ */
 .w-why .file-note{color:var(--on-deep-2);font-size:inherit;line-height:inherit}
 .w-why:not(:has(.file-note)){display:none}
-.k-date.is-moved{font-weight:700}
+.k-date .is-moved{font-weight:700}
 
 /* ---------- 前回からの動き・足せる案件：行の全体が1つのボタン。高さは低めに ---------- */
 .k-row.w-mv,.k-row.w-cand{padding:18px 0 19px}
@@ -36,6 +36,11 @@
 .k-when .k-date+.k-date{margin-top:0}
 .w-amt{margin-right:14px;color:var(--ink)}
 .wm>.life{grid-column:var(--nc)/-1}
+/* 左の列が高いとき（締切・残りの日数・動いたこと）も、段階の線は題のすぐ下に */
+@container main (min-width:720px){
+  .wm{grid-template-rows:auto 1fr}
+  .wm>.k-when{grid-row:1/span 2}
+}
 .wm>.k-more{margin-top:26px}
 /* 段階の線の中：進んだ日と、いちばん新しい動き（押すと、その出来事を開く） */
 .life button{color:inherit;font:inherit;text-align:start}
@@ -46,12 +51,13 @@
 .tk-w{display:block;margin-top:5px;padding-top:4px;border-top:1px solid var(--rule);font-weight:700}
 .tk-x{display:block}
 /* まだ決まっていないこと：実線の下線は発表で「未定」、点線の下線は発表に書かれていない */
-.tk-q{display:flex;flex-wrap:wrap;gap:0 12px;margin-top:4px}
+.tk-q{display:flex;flex-wrap:wrap;align-items:center;gap:0 12px;margin-top:4px}
 .qchip{display:inline;color:var(--ink);text-decoration:underline;text-decoration-thickness:1.5px;text-underline-offset:.28em}
 .qchip.silent{text-decoration-style:dotted;text-decoration-thickness:2.5px}
 button.qchip:hover{text-decoration-thickness:3px}
 .tk-qa{white-space:nowrap}
 /* 開いた中身 */
+.wm .wo>li:last-child{padding-bottom:0;border-bottom:0}
 .w-ways{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 28px}
 .wm .k-dl .srcs{gap:0 24px}
 .w-ev li{display:grid;grid-template-columns:128px minmax(0,1fr);column-gap:18px}
@@ -75,6 +81,8 @@ button.qchip:hover{text-decoration-thickness:3px}
 .w-hit{padding:14px 0 12px;border-bottom:1px solid var(--rule-2)}
 .w-hit h4{font-size:18px;line-height:1.55;word-break:keep-all}
 .w-hit .k-go:hover{text-decoration-thickness:2px}
+.w-facts .w-new{margin:0}
+.w-hit .tog{order:0}
 .w-facts{display:flex;flex-wrap:wrap;gap:0 20px;font-size:17px;line-height:1.7}
 .w-hits+.lnk{margin-top:12px}
 /* 何にも合わないわけになっていることば */
@@ -100,6 +108,8 @@ button.qchip:hover{text-decoration-thickness:3px}
   .k-row .w-mid,.k-row .up-cut{order:3;grid-column:1/-1}
   .k-row.wm>.life{grid-column:1/-1}
   .wm>.k-more,.ws>.k-more{margin-top:18px}
+  /* ボタンの無い行（外すだけ）は、下のあきを詰める */
+  .k-row:not(:has(.btn)) .k-act>.lnk{margin-top:0}
   .w-ev li{display:block}
   .w-ev time{display:block}
   /* 縦にならべた段階の線：名前のとなりに日付、その下に、いまのことば・時期・決まっていないこと */

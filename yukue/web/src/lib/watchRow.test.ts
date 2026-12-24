@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { program } from '../test/fixtures.ts';
 import type { Program } from '../types.ts';
 import type { Candidate, ChangeKind, DeadlineTile, WatchSummary } from './watch.ts';
-import { BAND_ANSWER, bandState, changesByKind, firstPart, tileDue, tileText } from './watchRow.ts';
+import { BAND_ANSWER, bandState, changesByKind, firstPart, orderTiles, tileDue, tileText } from './watchRow.ts';
 
 const TODAY = '2026-12-24';
 const none = { waiting: 0, failed: 0 };
@@ -61,6 +61,11 @@ describe('締切の行', () => {
     const due = tileDue(tile({ c: cand({ src: 'program', prog: prog({ status: 'closed' }) }), left: 14 }), TODAY);
     expect(due.n).toBeUndefined();
     expect(due.soon).toBe(false);
+  });
+  it('並び：終わったもの（受付終了・過ぎた締切）は、まだ動けるもののあと', () => {
+    const closed = tile({ key: 'prog:p1', c: cand({ src: 'program', prog: program({ id: 'p1', status: 'closed', deadline: null }) }), date: '2026-12-30', end: '2026-12-30', left: 6 });
+    const past = tile({ key: 'jg:past', date: '2026-12-20', end: '2026-12-20', left: -4 });
+    expect(orderTiles([closed, tile({ key: 'jg:a' }), past], TODAY).map(d => d.key)).toEqual(['jg:a', 'prog:p1', 'jg:past']);
   });
   it('ことば：Jグランツは対象の地域と上限額（無ければ、そう言う）。動きは種類と府省。金額が分からないことは「記載なし」と言わない', () => {
     expect(tileText(tile({ c: cand({ amount: '上限 3,500万円' }) }))).toMatchObject({ who: '対象の地域：全国', amount: '上限 3,500万円', noAmount: '' });

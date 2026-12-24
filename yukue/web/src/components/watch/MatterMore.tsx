@@ -67,11 +67,11 @@ function NextItem({ m, stopped }: { m: Matter; stopped: ReturnType<typeof stoppe
         {stopped.date && stopped.day && <time dateTime={stopped.date}>{`${stopped.day}　`}</time>}
         <b>{stopped.label}</b>
         <br />
-        {`${stopped.event ? `${stopped.event}。` : ''}この先の段階の記録はありません`}
+        {`${stopped.event ? `${stopped.event}。` : ''}この先の段階の記録はありません。`}
       </Item>
     );
   const nw = nextWord(m, today);
-  if (!nw) return <Item title="次の節目">最後の段階まで進んでいます</Item>;
+  if (!nw) return <Item title="次の節目">最後の段階まで進んでいます。</Item>;
   return (
     <Item title="次の節目">
       <b>{nw.what}</b>
@@ -145,7 +145,7 @@ export function MatterMore({ m, seen }: { m: Matter; seen: string }) {
             {v}
           </Item>
         ))}
-        <Item title="種類と分野">{`${typeInfo(model.upById.get(m.id)?.type ?? m.type).n}・${model.themeName(m.theme)}`}</Item>
+        <Item title="種類と分野">{`${typeInfo(model.upById.get(m.id)?.type ?? m.type).n}（分野：${model.themeName(m.theme)}）`}</Item>
         {/* 審議が止まった案件は、未定の点が1つも無ければ、この欄を出さない（これから決まることとしては読ませない） */}
         {!(stopped && !m.open?.length) && (
           <Item title="まだ決まっていないこと" id={`wo-${m.id}`}>

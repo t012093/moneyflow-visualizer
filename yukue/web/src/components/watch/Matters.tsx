@@ -64,7 +64,11 @@ export function Matters({ views, n, seen, file, notes, others, onAdd, undo, focu
       side={
         points && (
           <P className="k-note w-legend" aria-hidden="true">
-            <span className="qchip said">未定</span>は、発表で「未定」。<span className="qchip silent">未定</span>は、発表に書かれていないこと。
+            {'まだ決まっていないことの下線は、'}
+            <span className="qchip">実線</span>
+            {'が発表で「未定」とされたこと、'}
+            <span className="qchip silent">点線</span>
+            {'が発表に書かれていないことです。'}
           </P>
         )
       }

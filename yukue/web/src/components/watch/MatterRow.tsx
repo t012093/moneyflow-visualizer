@@ -35,7 +35,7 @@ function MatterWhen({ m, call, moved }: { m: Matter; call: CallState | null; mov
       >
         {call.phase === 'open' && <p className="k-date w-left">{leftText(call.left)}</p>}
         {call.cut?.word && <p className="k-date">{call.cut.word}</p>}
-        {moved && <p className="k-date is-moved">前回から動きました</p>}
+        {moved && <p className="k-date"><span className="is-moved">前回から動きました</span></p>}
       </When>
     );
   }
@@ -44,8 +44,8 @@ function MatterWhen({ m, call, moved }: { m: Matter; call: CallState | null; mov
   const word = matterStageWord(m, model.upById) ?? typeInfo(model.upById.get(m.id)?.type ?? m.type).n;
   return (
     <When word={<Phrases text={word} />}>
-      <p className={moved ? 'k-date is-moved' : 'k-date'}>{moved ? '前回から動きました' : '最新の動き'}</p>
       <p className="k-date">
+        <span className={moved ? 'is-moved' : undefined}>{moved ? '前回から動きました' : '最新の動き'}</span>{' '}
         <DayInColumn text={eventDateLabel(day, today)} />
       </p>
     </When>

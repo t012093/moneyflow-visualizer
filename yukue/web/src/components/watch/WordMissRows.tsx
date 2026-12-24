@@ -29,8 +29,8 @@ export function WordMissRows({ shown, more, whole, onDrop }: { shown: WordGroupF
         <li key={f.words.join('\n')}>
           <span>{line(wordMissText(f), f.rest === null ? '' : `${f.rest}件`)}</span>
           {f.rest !== null && (
-            <button className="lnk" type="button" aria-label={wordMissDropName(f.words)} onClick={() => onDrop(f.words)}>
-              はずす
+            <button className="lnk" type="button" onClick={() => onDrop(f.words)}>
+              {wordMissDropName(f.words)}
             </button>
           )}
         </li>
@@ -43,8 +43,8 @@ export function WordMissRows({ shown, more, whole, onDrop }: { shown: WordGroupF
       {whole && (
         <li className="w-miss-all">
           <span>{line(wordMissWholeText(whole.rest), `${whole.rest}件`)}</span>
-          <button className="lnk" type="button" aria-label={wordMissDropAllName(whole.words)} onClick={() => onDrop(whole.words)}>
-            どれもはずす
+          <button className="lnk" type="button" onClick={() => onDrop(whole.words)}>
+            {wordMissDropAllName(whole.words)}
           </button>
         </li>
       )}

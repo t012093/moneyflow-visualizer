@@ -29,9 +29,9 @@ export function HitRow({ h, fresh, of }: { h: Hit; fresh: boolean; of: string })
           <Ja text={c.title} title />
           {c.ai && <AiTag />}
         </button>
-        {fresh && <NewMark />}
       </h4>
       <p className="w-facts">
+        {fresh && <NewMark />}
         <span>{c.src === 'jgrant' ? 'Jグランツ' : c.kind}</span>
         {facts && passed && <b>{statusWord(facts, today)}</b>}
         {c.end && (

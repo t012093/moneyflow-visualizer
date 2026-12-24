@@ -11,7 +11,7 @@ import { KeepDates } from '../KeepDates.tsx';
 import { MoreArea, P, Row, When } from '../Kit.tsx';
 import { THEME_SCOPE_NOTE } from '../WatchBits.tsx';
 import { focusAdded } from '../viewFocus.ts';
-import { DropButton, NewMark } from './bits.tsx';
+import { DropButton } from './bits.tsx';
 import { HitRow } from './HitRow.tsx';
 import type { GrantsUnsure, WatchPart } from './types.ts';
 import { WordMissRows } from './WordMissRows.tsx';
@@ -35,7 +35,7 @@ function StandWhen({ cv, grants }: { cv: CondView; grants: GrantsUnsure }) {
         </>
       }
     >
-      {cv.fresh.size > 0 && <p className="k-date is-moved">{`前回から ${cv.fresh.size}件`}</p>}
+      {cv.fresh.size > 0 && <p className="k-date"><span className="is-moved">{`前回から ${cv.fresh.size}件`}</span></p>}
     </When>
   );
 }
@@ -117,12 +117,7 @@ export function StandRow({ cv, grants, undo, focusLater }: { cv: CondView; grant
       tabIndex={-1}
       nameId={`wst-${cond.id}`}
       when={<StandWhen cv={cv} grants={grants} />}
-      name={
-        <>
-          {`「${cond.q}」`}
-          {fresh.size > 0 && <NewMark />}
-        </>
-      }
+      name={`「${cond.q}」`}
       sub={
         top ? (
           <>

@@ -64,10 +64,10 @@ export function wordRelNote(c: Pick<Condition, 'words' | 'group'>): string | nul
   return `ことばは、どれも題にあるものだけ${sets.some(g => g.length > 1) ? '（「か」でつないだものは、どれか1つ）' : ''}`;
 }
 
-/** 合わないわけになっていることばの組をはずすボタンの、読み上げる名前（何をはずすか） */
+/** 合わないわけになっていることばの組をはずすボタンの名前（何をはずすか） */
 export const wordMissDropName = (words: readonly string[]): string => `ことば${words.map(w => `「${w}」`).join('と')}をはずす`;
 
-/** ことばをどれもはずすボタンの、読み上げる名前（何をはずすか。見えている文字「どれもはずす」を含む） */
+/** ことばをどれもはずすボタンの名前 */
 export const wordMissDropAllName = (words: readonly string[]): string => `ことば${words.map(w => `「${w}」`).join('と')}を、どれもはずす`;
 
 /**

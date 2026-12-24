@@ -73,6 +73,12 @@ export function tileDue(d: DeadlineTile, today: string): DueView {
   return dueView(d.date, today, d.step ? '' : d.time) ?? { word: '締切', date: d.end, soon: false, over: false };
 }
 
+/** 締切の並び：近い順（lib/watch.ts の deadlineTiles）のうち、終わったもの（締切を過ぎた・受付が終わった）は、まだ動けるもののあとに */
+export function orderTiles(tiles: readonly DeadlineTile[], today: string): DeadlineTile[] {
+  const over = (d: DeadlineTile): number => (tileDue(d, today).over ? 1 : 0);
+  return [...tiles].sort((a, b) => over(a) - over(b));
+}
+
 export interface TileText {
   /** 行の名前（制度は短い名前） */
   name: string;

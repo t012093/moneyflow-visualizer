@@ -2,12 +2,13 @@
  * 締切：近い順の行。左の数は、動く日（締切より前に済ませる手順の期限があれば、その期限）まで。下の線は残りの日数（30日で右はしまで）。
  * ボタンは、確かめた制度なら申請の準備（ProgramAct。どの画面でも同じ）、ほかは公式のページ。規則は lib/watch.ts の deadlineTiles、ことばは lib/watchRow.ts
  */
+import { useMemo } from 'react';
 import { eventDateLabel } from '../../lib/dates.ts';
 import { AI_MARK_TEXT } from '../../lib/aiMark.ts';
 import { endLabel, NEAR_DAYS, type DeadlineTile } from '../../lib/watch.ts';
 import { progAct } from '../../lib/prep.ts';
 import { isHttps } from '../../lib/updates.ts';
-import { tileDue, tileText } from '../../lib/watchRow.ts';
+import { orderTiles, tileDue, tileText } from '../../lib/watchRow.ts';
 import { useApp, useUi } from '../../state/context.ts';
 import { NewTab } from '../Bits.tsx';
 import { CutPast } from '../CutLine.tsx';
@@ -87,7 +88,7 @@ function DeadlineRow({ d, undo }: { d: DeadlineTile; undo: Undo }) {
         )
       }
       sub={t.who}
-      amount={t.amount}
+      amount={t.amount || undefined}
       noAmount={t.noAmount}
       mid={
         <div className="w-mid">
@@ -131,11 +132,12 @@ function Note({ line }: { line: boolean }) {
 /** tiles は、外した行も入れた並び。n は、いまウォッチしている数 */
 export function Deadlines({ tiles, n, undo }: { tiles: readonly DeadlineTile[]; n: number } & Pick<WatchPart, 'undo'>) {
   const { today } = useUi();
+  const list = useMemo(() => orderTiles(tiles, today), [tiles, today]);
   return (
     <Section id="w-dl" headId="w-dh" title="締切" n={n || undefined} live note={n ? <Note line={tiles.some(d => tileDue(d, today).line !== undefined)} /> : undefined}>
       {tiles.length > 0 && (
         <Rows ordered label="ウォッチ中の締切">
-          {tiles.map(d => {
+          {list.map(d => {
             const gone = goneOf(undo, 'deadline', d.key);
             return gone ? <GoneRow key={d.key} r={gone} undo={undo} name={tileText(d).name} /> : <DeadlineRow key={d.key} d={d} undo={undo} />;
           })}
