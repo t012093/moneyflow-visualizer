@@ -152,15 +152,7 @@ function Prepare({ p, ap, arg }: { p: Program; ap: ProgramApply; arg: string }) 
   const step = applyStepOf(ap, arg, st.apps[p.id], over);
   const own = useStepPlace(p.id, p.name, arg ? applyArgOf(arg).step : null, step);
   const acts = useApplyActs(p.id, step, own);
-  const desk = useDraftDesk(p, ap.draft, acts);
-  /** 押したものが消える操作のあとに、フォーカスを置く所（描いたあとで移す） */
-  const after = useRef('');
-  useEffect(() => {
-    const el = after.current && document.getElementById(after.current);
-    after.current = '';
-    if (el) focusQuietly(el);
-  });
-
+  const desk = useDraftDesk(p, ap.draft);
   const a = st.apps[p.id] ?? newAppRecord();
   const prep = prepOf(p, st.pf, st.apps[p.id], today);
   const spec = over ? null : ap.draft;
@@ -169,13 +161,8 @@ function Prepare({ p, ap, arg }: { p: Program; ap: ProgramApply; arg: string }) 
   const todo = todoOf(prep, holes, drafted);
   const line = lineOf(prep, spec ? drafted && !holes : null);
   const answer = applyAnswer(p, a, today);
-  const onDone = (on: boolean, at: string): void =>
-    acts.act(() => {
-      if (store.setDone(p.id, on)) after.current = on ? 'ap-done-t' : at ? 'ap-done-b' : NAME_ID;
-    }, at);
-  const onPut = (): void => {
-    after.current = `ad-${ap.draft?.parts[0]?.id ?? ''}`;
-  };
+  const onDone = (on: boolean, at: string): void => acts.act(() => store.setDone(p.id, on), at, on ? 'ap-done-t' : at ? 'ap-done-b' : NAME_ID);
+  const onPut = (): void => acts.backTo(`ad-${ap.draft?.parts[0]?.id ?? ''}`);
   const props = (n: number): StepProps => ({ p, ap, a, prep, todo, line, no: steps.indexOf(n) + 1, now: step, over, acts });
   const action = a.done ? (
     <button className="lnk" type="button" onClick={() => onDone(false, '')}>

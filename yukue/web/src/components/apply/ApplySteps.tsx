@@ -37,9 +37,9 @@ export interface StepProps {
 const cls = (...x: (string | false | null | undefined)[]): string => x.filter(Boolean).join(' ');
 
 /** 段階の節。見出しは、その段階のアドレスへ移るボタン。thru は、印の無い段階（縦の線が、そのまま通りぬける） */
-export function StepSection({ n, no, now, reached, thru, side, children, goStep }: Pick<StepProps, 'no' | 'now'> & { n: number; reached: boolean; thru?: boolean; side?: ReactNode; children: ReactNode; goStep: (n: number) => void }) {
+export function StepSection({ n, no, now, reached, thru, side, children, acts }: Pick<StepProps, 'no' | 'now' | 'acts'> & { n: number; reached: boolean; thru?: boolean; side: ReactNode; children: ReactNode }) {
   const title = (
-    <button className="ap-h" id={`${stepId(n)}-b`} type="button" aria-current={now === n ? 'step' : undefined} onClick={() => goStep(n)}>
+    <button className="ap-h" id={`${stepId(n)}-b`} type="button" aria-current={now === n ? 'step' : undefined} onClick={() => acts.goStep(n)}>
       <span className="n">{no}</span>
       <span>
         <Ja text={STEP_HEADS[n] ?? ''} title />
@@ -47,7 +47,7 @@ export function StepSection({ n, no, now, reached, thru, side, children, goStep 
     </button>
   );
   return (
-    <Section id={stepId(n)} title={title} className={cls('k-step', reached && 'is-passed', thru && 'ap-thru')} side={side}>
+    <Section id={stepId(n)} title={title} className={cls('k-step', reached && 'is-passed', thru && 'ap-thru')} side={<>{side}{acts.staleHere(stepId(n))}</>}>
       {children}
     </Section>
   );
@@ -184,7 +184,7 @@ export function CheckStep({ m, ...s }: StepProps & { m: Match | null }) {
     </>
   );
   return (
-    <StepSection n={0} no={s.no} now={s.now} reached={s.line.reached(0)} thru={!prep.checks.length} side={side} goStep={s.acts.goStep}>
+    <StepSection n={0} no={s.no} now={s.now} reached={s.line.reached(0)} thru={!prep.checks.length} side={side} acts={s.acts}>
       {prep.checks.length > 0 && <Ticks {...s} items={prep.checks} label="設定では分からないので、自分で確かめること" />}
       <div className="ap-b">
         {!m && (
@@ -236,7 +236,7 @@ export function NeedsStep(s: StepProps) {
     </>
   );
   return (
-    <StepSection n={1} no={s.no} now={s.now} reached={s.line.reached(1)} thru={!prep.needs.length} side={side} goStep={s.acts.goStep}>
+    <StepSection n={1} no={s.no} now={s.now} reached={s.line.reached(1)} thru={!prep.needs.length} side={side} acts={s.acts}>
       {prep.needs.length > 0 && <Ticks {...s} items={prep.needs} label="いるもの" />}
       {prep.some.length > 0 && (
         <>
@@ -297,7 +297,7 @@ export function SubmitStep({ copy, holes, onDone, ...s }: StepProps & { copy: Re
   const past = isCutPast(p, today);
   const link = submitLink(ap, s.over);
   return (
-    <StepSection n={3} no={s.no} now={s.now} reached={s.line.reached(3)} side={<p className="k-cn">ご本人が行います</p>} goStep={s.acts.goStep}>
+    <StepSection n={3} no={s.no} now={s.now} reached={s.line.reached(3)} side={<p className="k-cn">ご本人が行います</p>} acts={s.acts}>
       <div className={cls('k-end', a.done ? 'is-done' : s.todo?.at === 'submit' && 'is-next')} id="ap-end">
         <span className="k-o" aria-hidden="true">
           <Ic name="check" />

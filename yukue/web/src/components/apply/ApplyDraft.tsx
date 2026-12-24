@@ -1,4 +1,5 @@
 /** 申請の準備の「下書きをつくる」：2つの質問、下書きを作るボタン、AIに送るもの、下書きの欄。操作は draft.ts */
+import { Fragment } from 'react';
 import { AI_PROFILE_LOCAL, AI_PROFILE_RULE } from '../../content.ts';
 import { apiBase } from '../../lib/api.ts';
 import { hasDraft } from '../../lib/apply.ts';
@@ -108,17 +109,17 @@ export function DraftStep({ spec: d, desk, holes, onPut, ...s }: StepProps & { s
   const ask = (k: 'q1' | 'q2') => (
     <div className="ap-q">
       <label htmlFor={`a${k}`}>{d[k]}</label>
-      <textarea className="ta" id={`a${k}`} rows={3} placeholder={d[`${k}ph`]} value={a[k]} onChange={e => s.acts.act(() => store.setAnswer(p.id, k, e.target.value))} />
+      <textarea className="ta" id={`a${k}`} rows={3} placeholder={d[`${k}ph`]} value={a[k]} onChange={e => s.acts.act(() => store.setAnswer(p.id, k, e.target.value), k)} />
+      {s.acts.staleHere(k)}
     </div>
   );
   return (
-    <StepSection n={2} no={s.no} now={s.now} reached={s.line.reached(2)} side={<P className="k-cn" role="status">{count}</P>} goStep={s.acts.goStep}>
+    <StepSection n={2} no={s.no} now={s.now} reached={s.line.reached(2)} side={<P className="k-cn" role="status">{count}</P>} acts={s.acts}>
       <div className={`k-end ap-mid ${mark}`}>
         <span className="k-o" aria-hidden="true">
           <Ic name="check" />
         </span>
         <div className="ap-end">
-          <Law />
           {ask('q1')}
           {ask('q2')}
           <div className="k-acts">
@@ -137,10 +138,16 @@ export function DraftStep({ spec: d, desk, holes, onPut, ...s }: StepProps & { s
             )}
           </div>
           <DraftNote desk={desk} />
+          <Law />
           <KeptDraft desk={desk} spec={d} onPut={onPut} />
           {desk.aiNote && <p className="ap-quiet">{desk.aiNote}</p>}
-          {drafted &&
-            d.parts.map(x => <DraftField key={x.id} id={`ad-${x.id}`} label={x.name} value={a.draft[x.id] ?? ''} onChange={v => s.acts.act(() => store.setDraftPart(p.id, x.id, v))} />)}
+          {/* 欄が消えても（ほかのタブで記録が消された）、書けなかったことの1行は、欄のあった所に出す */}
+          {d.parts.map(x => (
+            <Fragment key={x.id}>
+              {drafted && <DraftField id={`ad-${x.id}`} label={x.name} value={a.draft[x.id] ?? ''} onChange={v => s.acts.act(() => store.setDraftPart(p.id, x.id, v), x.id, 'aq1')} />}
+              {s.acts.staleHere(x.id)}
+            </Fragment>
+          ))}
           {server && <SendNote desk={desk} />}
         </div>
       </div>

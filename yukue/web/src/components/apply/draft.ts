@@ -11,7 +11,6 @@ import { askDraft, draftStep } from '../../lib/draft.ts';
 import { useApp, useUi } from '../../state/context.ts';
 import type { Program, ProgramApply } from '../../types.ts';
 import { claimStale, STALE_LINE, type StaleArea } from '../Unsaved.tsx';
-import type { ApplyActs } from './record.tsx';
 
 /** ボタンのあとの知らせ。stale は、ほかのタブで記録が変わっていて書かなかった（n はその操作の番号。次に何かを書いたら消す） */
 export type Note = { pid: string; text: string; kind: 'info' | 'ai' | 'fallback' | 'stale'; n?: number };
@@ -37,7 +36,7 @@ export interface DraftDesk {
   dropKept: () => void;
 }
 
-export function useDraftDesk(p: Program, d: NonNullable<ProgramApply['draft']> | null, acts: Pick<ApplyActs, 'lost' | 'claim'>): DraftDesk {
+export function useDraftDesk(p: Program, d: NonNullable<ProgramApply['draft']> | null): DraftDesk {
   const { store } = useApp();
   const st = useUi();
   const [note, setNote] = useState<Note | null>(null);
@@ -66,13 +65,9 @@ export function useDraftDesk(p: Program, d: NonNullable<ProgramApply['draft']> |
     say('もう一度押すと、いまの下書きを置きかえます。');
     return false;
   };
-  /** ほかのタブで記録が変わっていて、しなかったとき：知らせの行で言う。記録が消えていたら、最初の段階へ戻って、帯の下で言う */
+  /** ほかのタブで記録が変わっていて、しなかったとき：知らせの行で言う */
   const refused = (): void => {
     setArm('');
-    if (acts.lost()) {
-      acts.claim();
-      return;
-    }
     const n = store.getState().stale;
     claimStale(n);
     setNote({ pid: p.id, text: STALE_LINE, kind: 'stale', n });
