@@ -30,38 +30,11 @@ import { fileNames, fileWaits } from '../FileNote.tsx';
 import { KeepDates } from '../KeepDates.tsx';
 import { P, Row, Rows, Section, When } from '../Kit.tsx';
 import { SourceLog, type LogRow } from './SourceLog.tsx';
+import { failText, heldFigure, kindsText, type Figure } from './words.ts';
 
 const count = (n: number): string => n.toLocaleString('ja-JP');
 /** Jグランツの情報源の ID（収集システムの登録名）。受付中の補助金の数も添える */
 const JGRANTS_SOURCE_ID = 'jgrants';
-const KINDS = Object.keys(FETCH_KIND) as SourceStatus['kind'][];
-const kindsText = (kinds: Record<SourceStatus['kind'], number>): string =>
-  KINDS.filter(k => kinds[k] > 0)
-    .map(k => `${FETCH_KIND[k]} ${kinds[k]}`)
-    .join('・');
-
-/** 数の代わりに出す一言（読み込み中・まだない・読めなかった）と、読み直すボタン */
-interface NoFigure {
-  text: string;
-  retry?: (() => void) | undefined;
-}
-interface Figure {
-  n: number | null;
-  none: NoFigure | null;
-}
-
-/**
- * 大きなデータの数。収集の記録の held（なければ、成功した回の件数）から読む（data/runs.ts の heldCount）。
- * 記録に数がないときは、そう書く（大きなファイルを読んで数えることはしない）
- */
-function heldFigure(record: RunRecords['datasets'], n: number | null): Figure {
-  if (n != null) return { n, none: null };
-  if (record.state === 'loading') return { n: null, none: { text: '数を読み込んでいます…' } };
-  if (record.state === 'failed') return { n: null, none: { text: '数を読み込めませんでした。', retry: record.retry } };
-  if (record.state === 'absent') return { n: null, none: { text: 'まだ集めていません。' } };
-  return { n: null, none: { text: '数は、収集の記録にありません。' } };
-}
-
 const lastOkOf = (s: SourceStatus | null, today: string): string | null => {
   const at = s ? collectedText(s.ok ? (s.checkedAt ?? s.lastOk) : s.lastOk, today) : null;
   return at ? `最後に集めたのは ${at}` : null;
@@ -120,14 +93,6 @@ function Subject({ name, fig, unit, what, meta, go, link, failed }: SubjectProps
       }
     />
   );
-}
-
-/** 集められなかった情報源があるか、の1文 */
-function failText(status: CollectionStatus, routineSay: string | null): string {
-  if (status.failing > 0) return `${count(status.failing)}件。わけは、下の表にあります。${routineSay ? `ほかに${routineSay}。` : ''}`;
-  if (status.loading) return 'もう1つの記録を読み込んでいます…';
-  if (routineSay) return `${routineSay}（下の表）。`;
-  return status.unread.length ? '読めた記録の中では、どれも集められています。' : 'どれも集められています。';
 }
 
 export function Sources({ records, status, today }: { records: RunRecords; status: CollectionStatus; today: string }) {
@@ -253,7 +218,7 @@ export function Sources({ records, status, today }: { records: RunRecords; statu
           unit="件"
           what={run ? `府省・官邸・国会など${count(updSources.length)}の情報源の、新着の発表（題・日付・発表元へのリンク）` : '府省・官邸・国会などの、新着の発表（題・日付・発表元へのリンク）'}
           meta={[
-            ...(run ? [kindsText(upd.kinds), `新しく加わった動き ${count(run.totals.added)}件`, upd.lastOk && `最後に集めたのは ${collectedText(upd.lastOk, today)}`] : [groupLine(status.groups[0]!, today)]),
+            ...(run ? [kindsText(upd.kinds), `新しく加わった動き\u00a0${count(run.totals.added)}件`, upd.lastOk && `最後に集めたのは ${collectedText(upd.lastOk, today)}`] : [groupLine(status.groups[0]!, today)]),
             routine > 0 && `ほかに${count(routine)}件の定例の発表（人事・入札・会見など）は、ふだんは出しません`
           ]}
           go={{ label: '政策の動きを見る', href: routeHref('updates') }}

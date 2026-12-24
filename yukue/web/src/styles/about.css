@@ -2,7 +2,7 @@
 .k-text+.k-dl{margin-top:22px}
 .ab-when dt{word-break:keep-all}
 .ab-when .is-b{font-weight:700}
-.ab-again{margin-left:1em;font-size:inherit}
+.ab-again{display:inline;min-height:0;margin-left:1em;padding:0;font-size:inherit}
 .ab-miss{margin-top:18px}
 .ab-miss:focus{outline:0}
 .ab-h3{margin:44px 0 22px}
@@ -18,6 +18,7 @@
 .ab-more>summary{font-size:16px}
 /* 札（AI要約 など）の実物 */
 .ab-ai{display:flex;flex-wrap:wrap;gap:8px 14px;margin-bottom:10px}
+.ab-ai>*{margin-left:0}
 .ab-refs{display:flex;margin-top:12px}
 .ab-law{margin-top:26px}
 .ab-law .ab-refs{margin-top:16px}
@@ -35,11 +36,16 @@
 .ab-sub{display:block;color:var(--quiet)}
 .ab-pc{white-space:nowrap}
 .ab-tbl :is(th,td){word-break:auto-phrase}
-@container main (min-width:720px){.ab-when>div{grid-template-columns:234px minmax(0,1fr)}}
+@container main (min-width:720px){
+  .ab-when>div{grid-template-columns:234px minmax(0,1fr)}
+  /* 金額もボタンも無い行なので、名前の列を、右はしまで使う */
+  #about-sources .k-row{grid-template-columns:174px minmax(0,1fr)}
+  #about-sources .k-row .k-name{grid-column:2}
+}
 @container main (max-width:719.98px){
   .k-row .ab-go{order:4;grid-column:1/-1}
   .ab-h3{margin:34px 0 18px}
-  .ab-again{display:block;margin:4px 0 0}
+  .ab-again{display:block;min-height:44px;margin:0}
   /* 1つずつ縦に：名前の下に、見出しと値 */
   .ab-tbl,.ab-tbl tbody,.ab-tbl tr,.ab-tbl tbody th,.ab-tbl td{display:block;width:auto!important}
   .ab-tbl thead{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}

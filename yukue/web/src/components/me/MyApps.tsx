@@ -98,8 +98,9 @@ export function LiveApps() {
   const stale = useStale();
   const goneOf = (id: string): Removed | undefined => undo.gone.find(r => r.kind === 'app' && r.id === id);
   const list = myApps(model.programs, appsWith(st.apps, undo.gone), st.today);
-  const now = list.live.filter(x => !goneOf(x.p.id)).length;
-  const lines = list.live.some(x => programDue(x.p, st.today).line !== undefined);
+  const shown = list.live.filter(x => !goneOf(x.p.id));
+  const now = shown.length;
+  const lines = shown.some(x => programDue(x.p, st.today).line !== undefined);
   return (
     <Section id="me-apps" title="準備している申請" n={now || undefined} note={now > 0 && (lines ? '締切が近い順。下の線は、残りの日数です（右はしで30日）。' : undefined)}>
       <StaleLine on={stale.line} n={stale.n} className="keep-at" />

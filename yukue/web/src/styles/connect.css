@@ -10,7 +10,7 @@
 .cn-repo label{font-weight:700}
 /* コピーできるコマンド・設定：欄と同じふち。長い行は、この中だけで横に動かす */
 .cn-snip{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:12px;align-items:start}
-.cn-snip pre{min-height:50px;overflow-x:auto;padding:12px 16px;border:1.5px solid var(--field);border-radius:8px}
+.cn-snip pre{min-height:50px;margin:0;overflow-x:auto;padding:12px 16px;border:1.5px solid var(--field);border-radius:8px}
 .cn-snip code,.cn-code{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
 .cn-snip code{font-size:15px;line-height:1.65}
 .cn-snip .btn{min-width:124px}
@@ -21,4 +21,10 @@
   .cn-snip{grid-template-columns:minmax(0,1fr)}
   .cn-snip .btn{justify-self:start}
   .cn-code{grid-row:2;grid-column:1;overflow-wrap:anywhere}
+}
+/* 紙では、長いコマンドも折って全部出す。押すものは出さない */
+@media print{
+  .cn-snip{grid-template-columns:minmax(0,1fr)}
+  .cn-snip .btn,.cn-repo{display:none}
+  .cn-snip pre{white-space:pre-wrap;overflow-wrap:anywhere}
 }
