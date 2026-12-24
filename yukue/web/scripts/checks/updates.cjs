@@ -35,7 +35,7 @@ async function walk(v) {
   await go('updates');
   // 決まった言葉で新しさを言わない（「毎日更新」とは書かない）。この一覧を集めた日時を、ホーム・このサイトについてと同じ言い方で
   const upEyebrow = await text('#v-updates .eyebrow');
-  check(where, '帯の終わりの1行：この一覧を集めた日時と、集めたところ（集めていない官報は書かない）', upEyebrow.replace(/\s+/g, ' ') === `集めた日時 ${agoAt(data.updates.generatedAt, today)} 各府省・国会・補助金の${page.viewportSize().width < 1024 ? '' : '申請システム'}「Jグランツ」から`, upEyebrow);
+  check(where, '帯の終わりの1行：この一覧を集めた日時と、集めたところ（集めていない官報は書かない）', upEyebrow.replace(/\s+/g, ' ') === `集めた日時 ${agoAt(data.updates.generatedAt, today)} 各府省・国会・補助金の${page.viewportSize().width < 720 ? '' : '申請システム'}「Jグランツ」から`, upEyebrow);
   check(where, '政策の動き：「毎日更新」とは書かない', !(await text('#v-updates')).includes('毎日更新'), undefined);
   const shownAtFirst = await count('.up');
   check(where, '最初に出すのは60件まで', shownAtFirst === Math.min(60, visible.length), { shownAtFirst, visible: visible.length });

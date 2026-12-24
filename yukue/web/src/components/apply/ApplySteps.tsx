@@ -273,6 +273,8 @@ export function Law({ children }: { children?: string }) {
       <Gap />
       <a className="lnk" href={routeHref('about', LAW_SECTION_ID)}>
         代わりに出さない理由
+        {/* 電話の幅では、1行に収める */}
+        <span className="k-long">（「このサイトについて」へ）</span>
       </a>
     </P>
   );
