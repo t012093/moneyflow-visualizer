@@ -1,7 +1,7 @@
 /**
  * 画面全体の受け皿。上のナビ・本文・「AIに聞く」・下のタブのどこかを描くところや、起動のときの組み立てで思わぬ問題が起きたとき
  * （このブラウザーに保存した値や、読み込んだファイルが原因のときも）、何も出ない白い画面にしない。
- * サイトの名前と1文、出口を出す：読み込み直す／保存した設定を使わずに始める（消す前に、まだ読めるなら、ファイルに保存できる）。
+ * サイトの名前と1文、出口を出す：読み込み直す／保存したものを消して始める（消す前に、まだ読めるなら、ファイルに保存できる）。
  * 本文だけの問題は、本文の受け皿（components/ViewBoundary.tsx）が受けて、ナビは残す。
  * 原因は、React が開発者向けの表示（コンソール）に書く。
  */
@@ -66,7 +66,7 @@ function ShellFailed() {
   const [msg, setMsg] = useState('');
   const firstRef = useRef<HTMLButtonElement>(null);
   const startRef = useRef<HTMLButtonElement>(null);
-  /** 「やめる」で閉じたか（閉じたら、フォーカスを「保存した設定を使わずに始める」に戻す） */
+  /** 「やめる」で閉じたか（閉じたら、フォーカスを「保存したものを消して始める」に戻す） */
   const back = useRef(false);
 
   // 「使わずに始める」を開いたら、その中の最初のボタンにフォーカスを移す。「やめる」で閉じたら、開いたボタンに戻す
@@ -108,7 +108,7 @@ function ShellFailed() {
           <section className="view" id="v-broken" data-view="broken">
             <div className="state shell-failed" role="alert">
               <h1>ページを表示できませんでした</h1>
-              <p>{saved ? '読み込み直しても直らないときは、このブラウザーに保存した設定を使わずに始められます。' : '少し待ってから、読み込み直してください。'}</p>
+              <p>{saved ? '読み込み直しても直らないときは、このブラウザーに保存したものを消して、始められます。' : '少し待ってから、読み込み直してください。'}</p>
               <div className="state-act">
                 <button className="btn" type="button" onClick={() => window.location.reload()}>
                   読み込み直す
@@ -123,12 +123,12 @@ function ShellFailed() {
                       setArm(true);
                     }}
                   >
-                    保存した設定を使わずに始める
+                    保存したものを消して始める
                   </button>
                 )}
               </div>
               {arm && (
-                <div className="shell-failed-arm" role="group" aria-label="保存した設定を使わずに始める">
+                <div className="shell-failed-arm" role="group" aria-label="保存したものを消して始める">
                   <p>{backup ? '設定・ウォッチ・申請の準備の記録を、このブラウザーから消して始めます。消す前に、ファイルに保存できます。' : '設定・ウォッチ・申請の準備の記録を、このブラウザーから消して始めます。'}</p>
                   <div className="state-act">
                     {backup && (

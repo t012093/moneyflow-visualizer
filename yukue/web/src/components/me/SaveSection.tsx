@@ -154,7 +154,7 @@ export function SaveSection({ onReset }: { onReset: () => void }) {
           {unsaved ? (
             <p className="k-text">
               <b>{`いまは、このブラウザーに保存できていません（${unsavedNames(st.unsaved)}）。`}</b>
-              このタブを閉じると消えるので、ファイルに保存してください。
+              このタブをとじると消えるので、ファイルに保存してください。
             </p>
           ) : (
             <P className="k-text ja">

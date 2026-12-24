@@ -58,7 +58,7 @@ async function saving(R) {
     check(
       where,
       `${at}：マイページ：設定のところで、保存できていないと言い、「保存しました」と言わない`,
-      (await page.locator('#v-me .keep-note').innerText()).includes('この設定は、このブラウザーに保存できていません。このタブを閉じると消えます。') && !me.includes('保存しました') && (await page.locator('#v-me .keep-note button:has-text("ファイルに保存")').count()) === 1,
+      (await page.locator('#v-me .keep-note').innerText()).includes('この設定は、このブラウザーに保存できていません。このタブをとじると消えます。') && !me.includes('保存しました') && (await page.locator('#v-me .keep-note button:has-text("ファイルに保存")').count()) === 1,
       me.slice(0, 300)
     );
     check(where, `${at}：保存する場所の欄も、いまは保存できていないと言う`, (await page.locator('#me-keep .k-text').first().innerText()).includes('いまは、このブラウザーに保存できていません（設定）'), await page.locator('#me-keep .k-text').first().innerText());
@@ -132,7 +132,7 @@ async function saving(R) {
       check(
         where,
         `${at}：政策の動き：押したボタンは「ウォッチ中（このタブだけ）」。すぐあとに、保存できていないと1行と「ファイルに保存」`,
-        label === 'ウォッチ中（このタブだけ）' && descText === 'ウォッチの変更は、このブラウザーに保存できていません。このタブを閉じると消えます。' && (await note.locator('button:has-text("ファイルに保存")').count()) === 1,
+        label === 'ウォッチ中（このタブだけ）' && descText === 'ウォッチの変更は、このブラウザーに保存できていません。このタブをとじると消えます。' && (await note.locator('button:has-text("ファイルに保存")').count()) === 1,
         { label, descText }
       );
       // 同じ並びのほかのボタン（お金の流れで見る など）より後ろ、並びの最後の行に、幅いっぱいで出す
@@ -227,7 +227,7 @@ async function saving(R) {
       check(
         where,
         `${at}：お金の流れ：待ち受けは「（このタブだけ）」と言い、チェックの印を出さない。すぐあとに1行と「ファイルに保存」。フォーカスは「ウォッチで見る」`,
-        one(v1) && v1.desc === 'この待ち受けは、このブラウザーに保存できていません。このタブを閉じると消えます。' && v1.at === 'ウォッチで見る',
+        one(v1) && v1.desc === 'この待ち受けは、このブラウザーに保存できていません。このタブをとじると消えます。' && v1.at === 'ウォッチで見る',
         v1
       );
       if (SHOTS) await page.screenshot({ path: path.join(SHOTS, `unsaved-flow-stand-${mode}-${size.name}-${scheme}.png`) });
@@ -294,7 +294,7 @@ async function saving(R) {
     }
     // 制度をさがす：「例でためす」と「締切をウォッチ」の画面でも言う（保存できていないものの呼び名を並べる）
     await go('find');
-    check(where, `${at}：制度をさがす：設定・ウォッチは保存できていないと言う`, (await page.locator('#v-find .keep-note').innerText()).includes('設定・ウォッチは、このブラウザーに保存できていません。このタブを閉じると消えます。'), await page.locator('#v-find .keep-note').innerText().catch(() => ''));
+    check(where, `${at}：制度をさがす：設定・ウォッチは保存できていないと言う`, (await page.locator('#v-find .keep-note').innerText()).includes('設定・ウォッチは、このブラウザーに保存できていません。このタブをとじると消えます。'), await page.locator('#v-find .keep-note').innerText().catch(() => ''));
     // 申請の準備：段階を進めたところで言う。データの日に受付中で下書きのある制度が無ければ、作った制度を答える、
     // 同じ保存の止め方の、作った場合の文脈で（scripts/lib/cases.cjs）
     const applyC = cases.real(target) ? null : cases.openDraftProgram(data, today);

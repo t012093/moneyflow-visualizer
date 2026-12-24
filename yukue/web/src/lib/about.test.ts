@@ -13,7 +13,6 @@ import {
   DATA_NAMES,
   dataName,
   humanPage,
-  missingText,
   plainCiteName,
   DATA_CREDIT_RULE,
   DATA_CREDITS,
@@ -282,10 +281,9 @@ describe('読めなかったデータの、ふつうの名前', () => {
     expect(dataName('nope.json')).toBe('データの一部');
   });
 
-  it('読めなかったことを、ファイルの名前も応答の番号も出さずに言う', () => {
-    expect(missingText({ path: files.run ?? '' })).toBe('収集の記録（読み込めませんでした）');
-    expect(missingText({ path: files.briefing ?? '' })).toBe('新しい動き（読み込めませんでした）');
-    for (const path of Object.values(files)) expect(missingText({ path })).not.toMatch(/\d{3}|\.json/);
+  it('読めなかったデータは、ファイルの名前でなく、画面での呼び名で言う', () => {
+    expect(dataName(files.run ?? '')).toBe('収集の記録');
+    expect(dataName(files.briefing ?? '')).toBe('新しい動き');
   });
 });
 

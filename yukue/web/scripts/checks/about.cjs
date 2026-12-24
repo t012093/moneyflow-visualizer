@@ -723,7 +723,7 @@ async function noFile(R) {
     if (!empty) {
       const miss = page.locator('#v-about .ab-miss');
       const say = flat(await miss.innerText());
-      check(where, '読めないときは（ファイルが無いときも）「このサイトについて」で、ふつうの名前で伝え、そのファイルだけを読み直せる', say.startsWith('読み込めなかったデータ：法案と予算の案件（読み込めませんでした）。') && !about.includes('matters.json') && !say.includes('まだありません') && (await miss.locator('button:has-text("もう一度読み込む")').count()) === 1 && (await miss.locator('button:has-text("ページを読み込み直す")').count()) === 0, say);
+      check(where, '読めないときは（ファイルが無いときも）「このサイトについて」で、ふつうの名前で伝え、そのファイルだけを読み直せる', say.startsWith('読み込めなかったデータ：法案と予算の案件。') && !about.includes('matters.json') && !say.includes('まだありません') && (await miss.locator('button:has-text("もう一度読み込む")').count()) === 1 && (await miss.locator('button:has-text("ページを読み込み直す")').count()) === 0, say);
       file.broken = false;
       await miss.locator('button').click();
       await page.waitForFunction(() => !document.querySelector('#v-about .ab-miss'), null, { timeout: 8000 }).catch(() => undefined);
@@ -741,7 +741,7 @@ async function failed(R) {
   await page.waitForSelector('#v-about .ab-miss button', { timeout: 8000 }).catch(() => undefined);
   const about = await page.evaluate(() => document.getElementById('v-about').textContent);
   const say = flat(await page.locator('#v-about .ab-miss').innerText());
-  check(where, '読めなかったデータを「このサイトについて」に、ふつうの名前で出す（無いファイルも「読み込めませんでした」とし、読み直せる）', say.startsWith('読み込めなかったデータ：受付中の補助金（読み込めませんでした）。') && !about.includes('jgrants.json') && !say.includes('まだありません') && (await page.locator('#v-about .ab-miss button').count()) === 1, say);
+  check(where, '読めなかったデータを「このサイトについて」に、ふつうの名前で出す（無いファイルも「読み込めませんでした」とし、読み直せる）', say.startsWith('読み込めなかったデータ：受付中の補助金。') && !about.includes('jgrants.json') && !say.includes('まだありません') && (await page.locator('#v-about .ab-miss button').count()) === 1, say);
   const jg = (await readPage(page)).subjects[1];
   check(where, '受付中の補助金の行：数の代わりに、読み込めなかったと書く（0 とも「—」とも書かない）', jg.name === '受付中の補助金' && jg.n === '' && jg.state.join() === '数を読み込めませんでした。' && !/—|まだ集めていません|\b0件/.test(jg.text), jg);
   await context.close();

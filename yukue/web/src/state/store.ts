@@ -533,7 +533,7 @@ export class AppStore {
   setUpAll = (upAll: boolean): void => this.chooseUp({ upAll });
   /** 条件の札の「×」：ことばの条件を外す（打ち直しではなく、えらんで外すので、履歴に積む） */
   clearUpQuery = (): void => this.chooseUp({ upQuery: '' });
-  /** 0件の知らせの「条件をはずす」：種類・分野・ことばをまとめて外す（履歴に1つだけ積む） */
+  /** 0件の知らせの「条件を外す」：種類・分野・ことばをまとめて外す（履歴に1つだけ積む） */
   clearUpConds = (): void => this.chooseUp({ upType: 'all', upTheme: 'all', upQuery: '' });
   /**
    * 一覧の行を開く・たたむ（履歴は積まない）。1件を指す形（#updates/動き）では、一覧の行は開いていないので、押した行を開き、

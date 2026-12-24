@@ -315,7 +315,7 @@ export function UnsavedMark() {
           </button>
           <div className="keep-pane" id={id} hidden={!open}>
             <p className="keep-pane-h">{`保存できていないもの：${names}`}</p>
-            <p id={id + '-why'}>このブラウザーに保存できませんでした。保存を止める設定か、空きがないのかもしれません。このタブを閉じると消えます。</p>
+            <p id={id + '-why'}>このブラウザーに保存できませんでした。保存を止める設定か、空きがないのかもしれません。このタブをとじると消えます。</p>
             <div className="keep-act">
               <button className="btn" type="button" ref={saveRef} aria-describedby={id + '-why'} onClick={saveFile}>
                 ファイルに保存
@@ -350,7 +350,7 @@ export function SaveNote({ keys, what, id, inRow = false }: { keys: readonly Sav
     <div className={inRow ? 'keep-note keep-in' : 'keep-note'}>
       <p className="keep-note-t">
         <i className="keep-dot" aria-hidden="true" />
-        <span id={id}>{`${what ?? unsavedNames(off)}は、このブラウザーに保存できていません。このタブを閉じると消えます。`}</span>
+        <span id={id}>{`${what ?? unsavedNames(off)}は、このブラウザーに保存できていません。このタブをとじると消えます。`}</span>
       </p>
       <button className="btn btn-ghost" type="button" onClick={save}>
         ファイルに保存

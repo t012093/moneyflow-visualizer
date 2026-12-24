@@ -48,7 +48,7 @@ async function crash(R) {
   }
 }
 
-/* ---------- 画面全体が出せないとき：サイトの名前と1文、読み込み直す・保存した設定を使わずに始める（消す前にファイルに保存できる） ---------- */
+/* ---------- 画面全体が出せないとき：サイトの名前と1文、読み込み直す・保存したものを消して始める（消す前にファイルに保存できる） ---------- */
 async function shell(R) {
   const { browser } = R;
   const where = '画面全体が出せないとき';
@@ -85,30 +85,30 @@ async function shell(R) {
     const box = page.locator('#v-broken .shell-failed');
     check(
       where,
-      `${at}：サイトの名前と、「ページを表示できませんでした」と1文、読み込み直す・保存した設定を使わずに始める`,
+      `${at}：サイトの名前と、「ページを表示できませんでした」と1文、読み込み直す・保存したものを消して始める`,
       (await page.locator('.hdr .brand-name').innerText()) === 'ゆくえ' &&
         (await page.locator('.hdr .brand-name').isVisible()) &&
         (await box.getAttribute('role')) === 'alert' &&
         (await box.locator('h1').innerText()) === 'ページを表示できませんでした' &&
-        (await box.locator('p').first().innerText()) === '読み込み直しても直らないときは、このブラウザーに保存した設定を使わずに始められます。' &&
+        (await box.locator('p').first().innerText()) === '読み込み直しても直らないときは、このブラウザーに保存したものを消して、始められます。' &&
         (await box.locator('button:has-text("読み込み直す")').count()) === 1 &&
-        (await box.locator('button:has-text("保存した設定を使わずに始める")').count()) === 1,
+        (await box.locator('button:has-text("保存したものを消して始める")').count()) === 1,
       await box.innerText()
     );
     await page.evaluate(() => (window.__break = false));
-    await page.click('#v-broken button:has-text("保存した設定を使わずに始める")');
+    await page.click('#v-broken button:has-text("保存したものを消して始める")');
     check(where, `${at}：消す前に、ファイルに保存できる（フォーカスはそのボタンへ）`, (await page.evaluate(() => document.activeElement && document.activeElement.textContent)) === 'ファイルに保存' && (await box.locator('button:has-text("消して始める")').count()) === 1 && (await box.locator('button:has-text("やめる")').count()) === 1, undefined);
     if (SHOTS) await page.screenshot({ path: path.join(SHOTS, `shell-failed-${size.name}-${scheme}.png`) });
-    // 「やめる」（キーボードで）：消すかどうかの欄を閉じ、フォーカスを「保存した設定を使わずに始める」に戻す（フォーカスを落とさない）
+    // 「やめる」（キーボードで）：消すかどうかの欄を閉じ、フォーカスを「保存したものを消して始める」に戻す（フォーカスを落とさない）
     await box.locator('button:has-text("やめる")').focus();
     await page.keyboard.press('Enter');
     check(
       where,
-      `${at}：「やめる」で閉じ、フォーカスは「保存した設定を使わずに始める」へ戻る`,
-      (await box.locator('button:has-text("消して始める")').count()) === 0 && (await page.evaluate(() => document.activeElement && document.activeElement.textContent.trim())) === '保存した設定を使わずに始める',
+      `${at}：「やめる」で閉じ、フォーカスは「保存したものを消して始める」へ戻る`,
+      (await box.locator('button:has-text("消して始める")').count()) === 0 && (await page.evaluate(() => document.activeElement && document.activeElement.textContent.trim())) === '保存したものを消して始める',
       await page.evaluate(() => document.activeElement && document.activeElement.outerHTML.slice(0, 80))
     );
-    await page.click('#v-broken button:has-text("保存した設定を使わずに始める")');
+    await page.click('#v-broken button:has-text("保存したものを消して始める")');
     const [dl] = await Promise.all([page.waitForEvent('download'), page.click('#v-broken button:has-text("ファイルに保存")')]);
     const file = JSON.parse(fs.readFileSync(await dl.path(), 'utf8'));
     check(where, `${at}：保存したファイルに、設定が入る`, file.app === 'yukue' && file.profile.kind === 'biz' && (await page.locator('.shell-failed-msg').innerText()).startsWith('ファイルに保存しました'), file.profile && file.profile.kind);
@@ -308,7 +308,7 @@ async function silent(R) {
   await page.clock.fastForward('00:11');
   await page.waitForSelector('.state[role="alert"]', { timeout: 5000 });
   const msg = await page.locator('.state').innerText();
-  check(where, '答えが無いままでも、時間を区切って「読み込めませんでした」に変わる（どのデータかを、ふつうの名前で）', msg.includes('データを読み込めませんでした') && msg.includes('予算の数字（読み込めませんでした）') && !JARGON.test(msg), msg);
+  check(where, '答えが無いままでも、時間を区切って「読み込めませんでした」に変わる（どのデータかを、ふつうの名前で）', msg.includes('データを読み込めませんでした') && msg.includes('予算の数字') && !JARGON.test(msg), msg);
   silent = false;
   for (const r of hung) await r.abort().catch(() => undefined);
   await page.click('.state button');
@@ -403,7 +403,7 @@ async function failed(R) {
   await page.goto(BASE + '#flow');
   await page.waitForSelector('.state[role="alert"]');
   const msg = await page.locator('.state').innerText();
-  check(where, '読めなかったことと、どのデータかを、ふつうの名前で伝える（ファイルの名前と応答の番号は出さない）', msg.includes('データを読み込めませんでした') && msg.includes('予算の数字（読み込めませんでした）') && msg.includes('政策の動き（読み込めませんでした）') && !msg.includes('.json') && !msg.includes('503'), msg);
+  check(where, '読めなかったことと、どのデータかを、ふつうの名前で伝える（ファイルの名前と応答の番号は出さない）', msg.includes('データを読み込めませんでした') && msg.includes('予算の数字') && msg.includes('政策の動き') && !msg.includes('.json') && !msg.includes('503'), msg);
   check(where, '上のナビは出ている', (await page.locator('.hdr .nav a[aria-current="page"]').textContent()) === 'お金の流れ', undefined);
   fail = false;
   await page.click('.state button');

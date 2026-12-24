@@ -115,7 +115,7 @@ async function walk(v) {
   check(where, `キーワード「${kw}」で絞る`, (await count('.up')) === Math.min(60, expected), { got: await count('.up'), expected });
   if (pinned != null) await spyLive(page);
   await upFill(page, 'このことばはどこにもないはず');
-  // 0件の知らせは、どの画面とも同じ形：何をさがしたかを言い、条件をはずすボタンを出す（はずすと一覧に戻り、フォーカスはことばの欄へ）
+  // 0件の知らせは、どの画面とも同じ形：何をさがしたかを言い、条件を外すボタンを出す（はずすと一覧に戻り、フォーカスはことばの欄へ）
   check(where, '合うものがないとき、何をさがしたかを言う', (await text('#v-updates .nr .nr-text')) === '「このことばはどこにもないはず」に合う動きは、ありません。', await text('#v-updates .feed'));
   // 0件の知らせは、読み上げの欄にしない（打つたびに文が変わり、打つたびに読み上げてしまう）。0件になったときに1回だけ、
   // 打つ手が止まってから「お知らせ」の欄で読む。0件のまま打ち足しても読み直さず、押してえらぶ条件（種類）を変えたら1回読み直す
@@ -144,11 +144,11 @@ async function walk(v) {
     const chip = (await liveLog(page)).slice(beforeChip);
     check(where, '0件：押してえらぶ条件を変えたら、1回だけ言い直す', JSON.stringify(chip) === JSON.stringify([{ at: 'ykSay', text: '「法律」「このことばはどこにもないはず」に合う動きは、ありません。' }]), chip);
   }
-  await page.click('#v-updates .nr .nr-clear:has-text("条件をはずす")');
+  await page.click('#v-updates .nr .nr-clear:has-text("条件を外す")');
   await page.waitForSelector('#v-updates .nr', { state: 'detached' });
   check(
     where,
-    '「条件をはずす」で、種類もことばも戻る',
+    '「条件を外す」で、種類もことばも戻る',
     (await page.inputValue('#upQ')) === '' && (await count('.up')) === Math.min(60, visible.length) && (await page.locator('#v-updates .chips[aria-label="種類"] button[aria-pressed="true"]').allInnerTexts()).map(flat).join() === `すべて${visible.length.toLocaleString('ja-JP')}件` && (await page.evaluate(() => document.activeElement && document.activeElement.id)) === 'upQ',
     await count('.up')
   );

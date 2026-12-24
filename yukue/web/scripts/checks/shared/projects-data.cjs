@@ -151,7 +151,7 @@ module.exports = ctx => {
       const said = await page.locator('#pjList .k-cnt .n').allInnerTexts();
       const sum = (await page.locator('#pjList .pj-sum').allInnerTexts()).map(tight);
       if (!want.length) {
-        check(where, '1件も無い条件：数も一覧も出さず、無いことと、条件をはずすボタンを出す', said.length === 0 && sum.length === 0 && (await page.locator('#pjList .pj-list').count()) === 0 && (await page.locator('#pjList .nr').count()) === 1 && (await page.locator('#pjList .nr button').count()) >= 1, { said, sum });
+        check(where, '1件も無い条件：数も一覧も出さず、無いことと、条件を外すボタンを出す', said.length === 0 && sum.length === 0 && (await page.locator('#pjList .pj-list').count()) === 0 && (await page.locator('#pjList .nr').count()) === 1 && (await page.locator('#pjList .nr button').count()) >= 1, { said, sum });
         continue;
       }
       const g = sumOf(want, p => p.g);

@@ -28,7 +28,7 @@ import { VIEW_NAMES, type ViewId } from './content.ts';
 import { loadRsIndex, loadRsPayees } from './data/lazy.ts';
 import { DataLoadError, DATA_FILES, landFile, loadData, readOptional, waitFile, whenDataQuiet, type AppData, type Landing, type MissingFile, type OptionalKey } from './data/load.ts';
 import { buildModel } from './data/model.ts';
-import { aboutSectionOf, missingText } from './lib/about.ts';
+import { aboutSectionOf, dataName } from './lib/about.ts';
 import { apiBase } from './lib/api.ts';
 import { flowTitle } from './lib/flowPage.ts';
 import { prefersReducedMotion } from './lib/hooks.ts';
@@ -773,7 +773,7 @@ function BootScreen({ boot, onRetry }: { boot: Exclude<Boot, { status: 'ready' }
                   <ul className="state-list">
                     {boot.failures.map(f => (
                       <li key={f.path}>
-                        <Ja text={missingText(f)} />
+                        <Ja text={dataName(f.path)} />
                       </li>
                     ))}
                   </ul>

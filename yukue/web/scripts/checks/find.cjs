@@ -297,7 +297,7 @@ async function walk(v) {
     check(where, `Jグランツ：キーワード「${word}」で絞る`, (await count(LISTED)) === Math.min(60, hit), { got: await count(LISTED), hit });
     if (pinned != null) await spyLive(page);
     await page.fill('#jgQ', 'このことばはどこにもないはず');
-    // 0件の知らせは、どの画面とも同じ形：何をさがしたかを言い、条件をはずすボタンを出す
+    // 0件の知らせは、どの画面とも同じ形：何をさがしたかを言い、条件を外すボタンを出す
     check(where, 'Jグランツ：合うものがないとき、何をさがしたかを言う', (await text('#v-find .nr .nr-text')) === '「このことばはどこにもないはず」に合う受付中の補助金は、ありません。', await text('#v-find .nr'));
     // 読み上げの欄にはしない。0件になったときに1回だけ「お知らせ」の欄で言い、0件のまま打ち足しても、どの読み上げの欄の文も変わらない
     // （件数の欄は「0件」のまま）
@@ -315,9 +315,9 @@ async function walk(v) {
       const typing = (await liveLog(page)).slice(first.length);
       check(where, 'Jグランツ：0件のまま打ち足しても、読み上げの欄の文は変わらない', typing.length === 0, typing);
     }
-    await page.click('#v-find .nr .nr-clear:has-text("条件をはずす")');
+    await page.click('#v-find .nr .nr-clear:has-text("条件を外す")');
     await page.waitForSelector('#v-find .nr', { state: 'detached' });
-    check(where, 'Jグランツ：「条件をはずす」で一覧に戻り、フォーカスはことばの欄へ', (await page.inputValue('#jgQ')) === '' && (await count(LISTED)) === Math.min(60, open.length) && (await focusIs(page, '#jgQ')), await count(LISTED));
+    check(where, 'Jグランツ：「条件を外す」で一覧に戻り、フォーカスはことばの欄へ', (await page.inputValue('#jgQ')) === '' && (await count(LISTED)) === Math.min(60, open.length) && (await focusIs(page, '#jgQ')), await count(LISTED));
     await page.fill('#jgQ', '');
     if (open.length > 60) {
       await page.click('#v-find .fd-more button');

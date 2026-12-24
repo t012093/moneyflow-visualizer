@@ -585,7 +585,7 @@ async function run() {
       const line = `${box} [data-lf="line"]`;
       await page.waitForSelector(`${line} button`);
       const noFile = strip(await page.locator(line).innerText());
-      check(where, 'ファイルが無いときも、読み込めなかったと1行で小さく知らせ、読み直せる', noFile.includes('この区分の事業を読み込めませんでした。') && !noFile.includes('まだ取り込まれていません') && (await page.locator(`${line}[role="status"] button`).innerText()) === 'もう一度読み込む', noFile);
+      check(where, 'ファイルが無いときも、読み込めなかったと1行で小さく知らせ、読み直せる', noFile.includes('事業の一覧を読み込めませんでした。') && !noFile.includes('まだ取り込まれていません') && (await page.locator(`${line}[role="status"] button`).innerText()) === 'もう一度読み込む', noFile);
       check(where, '事業のデータが無いときも、ほかの所（図・出典・ほかの使いみち）は、いつもどおり', (await page.locator('#v-flow .fl-branch').count()) > 0 && (await page.locator('#fl-origin a').count()) > 0 && (await page.locator('#fl-others li a').count()) === budget.use.length);
       mode = 'fail';
       await arrive(page, ...at(item));
@@ -612,7 +612,7 @@ async function run() {
       // 読み込み中の形に入れかえると行が消えるので、待つのは長くて5秒（ここで決めるのは、下の確かめ）
       await page.waitForFunction(sel => document.querySelector(sel)?.getAttribute('aria-busy') === 'true', line, { timeout: 5000 }).catch(() => undefined);
       const during = await page.evaluate(sel => { const b = document.querySelector(sel); return { onLine: !!b && document.activeElement === b, text: b ? b.textContent.trim() : '' }; }, line);
-      check(where, '読み直しているあいだは、同じ1行のまま「読み込んでいます」で、フォーカスは行に残る', during.onLine && during.text === 'この区分の事業を読み込んでいます…', during);
+      check(where, '読み直しているあいだは、同じ1行のまま「読み込んでいます」で、フォーカスは行に残る', during.onLine && during.text === '事業の一覧を読み込んでいます…', during);
       mode = 'ok';
       for (const r of held.splice(0)) await r.continue();
       await page.waitForSelector(`${box} a.cats-row`);

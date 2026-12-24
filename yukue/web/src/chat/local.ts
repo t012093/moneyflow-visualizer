@@ -1070,8 +1070,8 @@ export function briefLead(briefing: Briefing | null, tops: readonly { update: Pi
 
 /** 動きのまとめ（briefing.json）が、まだ届いていない・読めなかったときに、はじめに言う1行 */
 const BRIEF_LATE = {
-  waiting: '動きのまとめは、まだ読み込んでいるところです（読み込めたら、もう一度聞いてください）。',
-  failed: '動きのまとめを読み込めませんでした（下のボタンで、もう一度読み込めます）。'
+  waiting: '新しい動きは、まだ読み込んでいるところです（読み込めたら、もう一度聞いてください）。',
+  failed: '新しい動きを読み込めませんでした（下のボタンで、もう一度読み込めます）。'
 } as const;
 
 /**

@@ -2437,7 +2437,7 @@ async function component() {
       const line = '.pj-fail[data-lf="line"]';
       await p2.waitForSelector(line);
       const noFile = await p2.locator(line).first().innerText();
-      check(where, '部品：データが無いときも、読み込めなかったと1行で小さく知らせる', noFile.includes('この区分の事業を読み込めませんでした。') && !noFile.includes('まだ取り込まれていません') && (await p2.locator(`${line} button.lnk`).first().innerText()) === 'もう一度読み込む', noFile);
+      check(where, '部品：データが無いときも、読み込めなかったと1行で小さく知らせる', noFile.includes('事業の一覧を読み込めませんでした。') && !noFile.includes('まだ取り込まれていません') && (await p2.locator(`${line} button.lnk`).first().innerText()) === 'もう一度読み込む', noFile);
       await c2.unroute('**/data/rs/index.json');
       const abort = r => r.abort();
       await c2.route('**/data/rs/index.json', abort);

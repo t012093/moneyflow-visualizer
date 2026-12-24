@@ -5,7 +5,6 @@
  *   ・出典と利用の条件の文（リポジトリの文書とデータの source から写したもの。思い出して書かない）
  */
 import files from '../data/files.json';
-import type { MissingFile } from '../data/load.ts';
 import type { RunReport, SourceStatus, UpdateItem } from '../types.ts';
 import { collectedText, daysBetween, jstDayOf } from './dates.ts';
 import { pieces } from './format.ts';
@@ -280,13 +279,6 @@ export const DATA_NAMES: Readonly<Record<DataKey, string>> = {
 export function dataName(path: string): string {
   const key = (Object.keys(files) as DataKey[]).find(k => files[k] === path);
   return key ? DATA_NAMES[key] : 'データの一部';
-}
-
-/**
- * 読めなかったデータの一言：「収集の記録（読み込めませんでした）」。置かれていないものも、見に来た人には同じ
- */
-export function missingText(m: Pick<MissingFile, 'path'>): string {
-  return `${dataName(m.path)}（読み込めませんでした）`;
 }
 
 /* ---------- 出典と利用の条件 ---------- */

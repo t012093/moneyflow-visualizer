@@ -220,8 +220,8 @@ describe('ファイルから読み込む：中身を1つずつ確かめる', () 
 
 describe('読み込む前に見せる中身', () => {
   it('読み込む前に見せる、ひとこと', () => {
-    expect(backupSummary(data, kindName)).toBe('設定：事業者 ・ ウォッチ 2件 ・ 申請の準備 1件');
-    expect(backupSummary({ profile: cleanProfile(null), apps: {}, watch: emptyWatch(NOW) }, kindName)).toBe('設定：なし ・ ウォッチ 0件 ・ 申請の準備 0件');
+    expect(backupSummary(data, kindName)).toBe('設定：事業者 ・ ウォッチ 2件 ・ 申請の準備の記録 1件');
+    expect(backupSummary({ profile: cleanProfile(null), apps: {}, watch: emptyWatch(NOW) }, kindName)).toBe('設定：なし ・ ウォッチ 0件 ・ 申請の準備の記録 0件');
   });
 });
 

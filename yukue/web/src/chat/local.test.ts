@@ -345,7 +345,7 @@ describe('かんたん応答（手元の規則で答える）', () => {
       const store = new AppStore(model, env);
       const a = localAnswer('きょうの動きをまとめて教えて', { model, state: store.getState(), screen: screenLabel(model, store.getState()), today: '2026-11-24' });
       const [first, second] = a.text.split('\n');
-      expect(first, late).toBe(late === 'waiting' ? '動きのまとめは、まだ読み込んでいるところです（読み込めたら、もう一度聞いてください）。' : '動きのまとめを読み込めませんでした（下のボタンで、もう一度読み込めます）。');
+      expect(first, late).toBe(late === 'waiting' ? '新しい動きは、まだ読み込んでいるところです（読み込めたら、もう一度聞いてください）。' : '新しい動きを読み込めませんでした（下のボタンで、もう一度読み込めます）。');
       expect(second, late).toMatch(/^11月24日（火）までの1週間に発表された動きのうち、とくに大きなものは次の\d件です。$/);
       expect(a.text, late).not.toMatch(/集めた中で/);
       // 届いたときに動くのは、ふだんと同じ「政策の動きを表示」。読めなかったときは、その下に、まとめだけを読み直すボタン

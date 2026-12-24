@@ -195,13 +195,13 @@ export function backupFromSaved(raw: Record<'profile' | 'apps' | 'watch', string
   return { profile: cleanProfile(parse(raw.profile)), apps: cleanAppRecords(parse(raw.apps)), watch: repairWatchDates(cleanWatch(parse(raw.watch), now), now) };
 }
 
-/** 中身をひとことで（読み込む前に見せる）：「設定：事業者 ・ ウォッチ 3件 ・ 申請の準備 1件」 */
+/** 中身をひとことで（読み込む前に見せる）：「設定：事業者 ・ ウォッチ 3件 ・ 申請の準備の記録 1件」 */
 export function backupSummary(d: BackupData, kindName: (k: Exclude<Profile['kind'], ''>) => string): string {
   const w = d.watch;
   const n = w.matters.length + w.conds.length + w.deadlines.length;
   return [
     `設定：${d.profile.kind ? kindName(d.profile.kind) : 'なし'}`,
     `ウォッチ ${hasWatches(w) ? n : 0}件`,
-    `申請の準備 ${Object.keys(d.apps).length}件`
+    `申請の準備の記録 ${Object.keys(d.apps).length}件`
   ].join(' ・ ');
 }

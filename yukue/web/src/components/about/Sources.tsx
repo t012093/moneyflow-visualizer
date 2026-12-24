@@ -7,12 +7,12 @@ import type { ReactNode } from 'react';
 import { fileStatus, OPTIONAL_KEYS, DATA_FILES } from '../../data/load.ts';
 import { CATALOG_SOURCE_ID, heldCount, listedCount, RS_SOURCE_ID, type RunRecords } from '../../data/runs.ts';
 import {
+  dataName,
   groupLine,
   isManual,
   JGRANTS_PORTAL,
   latestIso,
   manualText,
-  missingText,
   routineNote,
   routineOnlyIds,
   sourceName,
@@ -195,7 +195,7 @@ export function Sources({ records, status, today }: { records: RunRecords; statu
       </dl>
       {missing.length > 0 && (
         <p className="k-state ab-miss" role="status" tabIndex={-1}>
-          {`読み込めなかったデータ：${missing.map(missingText).join('、')}。`}
+          {`読み込めなかったデータ：${missing.map(m => dataName(m.path)).join('、')}。`}
           {others.failed.length > 0 && (
             <button
               className="lnk ab-again"

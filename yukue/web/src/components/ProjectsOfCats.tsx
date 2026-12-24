@@ -38,7 +38,7 @@ const T = ({ children }: { children: string }) => <span className="cats-skt">{ch
  */
 function Skeleton({ limit, names }: { limit: number; names: readonly string[] }) {
   return (
-    <div className="cats cats-loading" role="status" aria-label="この区分の事業を読み込んでいます">
+    <div className="cats cats-loading" role="status" aria-label="事業の一覧を読み込んでいます">
       <div className="cats-sk-head" aria-hidden="true">
         <p className="cats-sk-count">
           <span className="n">
@@ -132,7 +132,7 @@ export function ProjectsOfCats({ cats, limit = 5, amount }: ProjectsOfCatsProps)
   if (ix.status === 'error')
     return (
       <div className="cats is-failed">
-        <LazyFailure state={ix} what="この区分の事業" size="line" />
+        <LazyFailure state={ix} what="事業の一覧" size="line" />
       </div>
     );
 
@@ -146,7 +146,7 @@ export function ProjectsOfCats({ cats, limit = 5, amount }: ProjectsOfCatsProps)
     <div className="cats">
       <div className="cats-left">
         {sum.count === 0 ? (
-          <P className="cats-none">この区分に入れられている事業は、レビューのシートにはありません。</P>
+          <P className="cats-none">この使いみちに入れられている事業は、レビューのシートにはありません。</P>
         ) : (
           <p className="cats-head">
             <span className="n">{count(sum.count)}</span>
@@ -163,7 +163,7 @@ export function ProjectsOfCats({ cats, limit = 5, amount }: ProjectsOfCatsProps)
             </p>
           </>
         ) : (
-          sum.count > 0 && <P className="cats-none">この区分の事業には、今年度の当初予算がありません。</P>
+          sum.count > 0 && <P className="cats-none">ここに入る事業には、今年度の当初予算がありません。</P>
         )}
       </div>
       {sum.top.length > 0 && (

@@ -462,7 +462,7 @@ if (lateMatter) {
     check(
       where,
       `チャット：まとめを聞かれたら、まとめのファイルが${mode === 'waiting' ? 'まだ届いていない' : '読めなかった'}と先に言う（${mode}）`,
-      brief.text.startsWith(mode === 'waiting' ? '動きのまとめは、まだ読み込んでいるところです' : '動きのまとめを読み込めませんでした') && (mode === 'waiting' || brief.buttons.includes('新しい動きをもう一度読み込む')),
+      brief.text.startsWith(mode === 'waiting' ? '新しい動きは、まだ読み込んでいるところです' : '新しい動きを読み込めませんでした') && (mode === 'waiting' || brief.buttons.includes('新しい動きをもう一度読み込む')),
       brief
     );
     const dl = await askChat(page, '締切が近いものは？');

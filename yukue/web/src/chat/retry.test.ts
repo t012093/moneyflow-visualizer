@@ -51,7 +51,7 @@ describe('答えの下の「もう一度読み込む」（読めなかったフ�
     const s = setup();
     await s.chat.ask('きょうの動きをまとめて教えて');
     const before = s.last();
-    expect(before.text).toMatch(/^動きのまとめを読み込めませんでした/);
+    expect(before.text).toMatch(/^新しい動きを読み込めませんでした/);
     // 読み直す前は、答えの文がそう言っているので、何も足さない
     expect(before.note).toBeUndefined();
     const labels = replyButtons(before).map(b => b.label);
