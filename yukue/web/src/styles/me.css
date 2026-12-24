@@ -23,6 +23,9 @@
 .me-info{font-size:17px;line-height:1.75}
 .me-info li+li{margin-top:4px}
 .me-to{margin-top:16px}
+@container main (min-width:720px) and (max-width:1240px){
+  .me-cmp .k-nums{grid-template-columns:repeat(3,max-content)}
+}
 @container main (max-width:719.98px){
   .me-set-b{position:static}
   .me-short{display:block}

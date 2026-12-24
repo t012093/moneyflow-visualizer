@@ -155,9 +155,10 @@ export function SaveSection({ onReset }: { onReset: () => void }) {
               このタブを閉じると消えるので、ファイルに保存してください。
             </p>
           ) : (
-            <P className="k-text">
-              <span className="sn">設定・ウォッチ・申請の準備の記録は、このブラウザーの中にだけあります。</span>
-              <span className="sn">ほかの端末へ移すときは、ファイルに保存して、移した先で読み込みます。</span>
+            <P className="k-text ja">
+              設定・ウォッチ・申請の準備の記録は、このブラウザーの中にだけあります。
+              <br />
+              ほかの端末へ移すときは、ファイルに保存して、移した先で読み込みます。
             </P>
           )}
         </div>
@@ -191,7 +192,7 @@ export function SaveSection({ onReset }: { onReset: () => void }) {
         {msg}
       </p>
       <div className="k-two me-wipe">
-        <p className="k-hint" id="me-wipe-what">{`すべて消すと消えるもの：${WIPE_NOTE}`}</p>
+        <P className="k-hint ja" id="me-wipe-what">{`すべて消すと消えるもの：${WIPE_NOTE}`}</P>
         <div className="k-two-b">
           <TwicePress armed={arm === 'all'} label="すべて消す" sure="もう一度押すと、すべて消えます" what="me-wipe-what" onClick={wipeAll} />
           {watching && <TwicePress armed={arm === 'watch'} label="ウォッチをすべて消す" sure="もう一度押すと、ウォッチが消えます" onClick={wipeWatch} />}

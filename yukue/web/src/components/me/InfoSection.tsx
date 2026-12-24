@@ -8,7 +8,7 @@ import { apiBase } from '../../lib/api.ts';
 import { useUi } from '../../state/context.ts';
 import { routeHref } from '../../state/route.ts';
 import { AiSwitch } from '../AiSwitch.tsx';
-import { Fold, Section } from '../Kit.tsx';
+import { Fold, Ja, Section } from '../Kit.tsx';
 import { StaleLine, useStale } from '../Unsaved.tsx';
 
 /** AIに設定を渡すかどうかの1文（サーバーにつないだ作り） */
@@ -31,10 +31,12 @@ export function InfoSection() {
           <StaleLine on={stale.line} n={stale.n} className="keep-at" />
         </div>
       )}
-      <ul className="me-info">
-        <li>設定は、このブラウザーの中にだけ保存します。サーバーには保存しません。</li>
-        <li>合う制度の判定は、このブラウザーの中で行います。</li>
-        <li>{server ? aiNow(summary !== undefined, pf.sendToAi) : AI_PROFILE_NONE}</li>
+      <ul className="me-info ja">
+        {['設定は、このブラウザーの中にだけ保存します。サーバーには保存しません。', '合う制度の判定は、このブラウザーの中で行います。', server ? aiNow(summary !== undefined, pf.sendToAi) : AI_PROFILE_NONE].map((t, i) => (
+          <li key={i}>
+            <Ja text={t} />
+          </li>
+        ))}
       </ul>
       {server && (
         // スイッチを切りかえても開いたままで、中身だけが変わる

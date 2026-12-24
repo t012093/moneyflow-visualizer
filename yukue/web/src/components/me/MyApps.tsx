@@ -26,9 +26,14 @@ function Progress({ p, rec }: AppEntry) {
   const at = prepProgress(prep);
   const next = prep.next && prep.next.at !== 'need' ? prepNextText(prep.next) : '';
   if (!at) return next ? <P className="k-state">{next}</P> : null;
+  // 「書類は、4つのうち2つ そろいました。」：電話の幅では、数まで
+  const cut = at.text.indexOf(' ');
   return (
     <Prog done={at.done} all={at.all}>
-      <span className="sn">{at.text}</span>
+      <span className="sn">
+        {cut < 0 ? at.text : at.text.slice(0, cut)}
+        {cut >= 0 && <span className="k-long">{at.text.slice(cut)}</span>}
+      </span>
       {at.done >= at.all && <span className="sn">{next}</span>}
     </Prog>
   );

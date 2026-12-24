@@ -1,0 +1,29 @@
+/* 1行の見出しを押すと開く行（components/Folds.tsx）。行のどこを押しても開く。印は、右はしの山形 */
+.fold-rows>li{border-bottom:1px solid var(--rule)}
+.fold-row>summary{display:grid;grid-template-columns:minmax(0,1fr) auto 14px;column-gap:22px;align-items:baseline;padding:18px 4px 18px 0;list-style:none;cursor:pointer}
+.is-marked .fold-row>summary{grid-template-columns:104px minmax(0,1fr) auto 14px}
+.fold-rows>li:first-child summary{padding-top:4px}
+.fold-row>summary::-webkit-details-marker{display:none}
+.fold-row>summary::after{content:"";grid-column:-2;align-self:center;width:9px;height:9px;border:solid currentColor;border-width:0 2.2px 2.2px 0;transform:translateY(-3px) rotate(45deg);transition:transform .15s}
+.fold-row[open]>summary::after{transform:translateY(2px) rotate(-135deg)}
+.fold-m{font-size:17px;font-weight:700}
+.fold-h{font-size:19px;font-weight:700;line-height:1.6}
+.fold-row>summary:hover .fold-h{text-decoration:underline;text-decoration-thickness:2px;text-underline-offset:.22em}
+.fold-b{max-width:46em;padding:0 0 24px;font-size:17px;line-height:1.8}
+.is-marked .fold-b{margin-left:126px}
+.fold-b>*+*{margin-top:12px}
+@container main (max-width:719.98px){
+  .fold-row>summary{column-gap:14px;padding:16px 4px 16px 0}
+  .is-marked .fold-row>summary{grid-template-columns:62px minmax(0,1fr) auto 14px}
+  .is-marked .fold-b{margin-left:0}
+  .fold-m{font-size:16px}
+  .fold-h{font-size:18px}
+  .fold-b{font-size:16px}
+}
+@media (prefers-reduced-motion:reduce){.fold-row>summary::after{transition:none}}
+/* 印刷では、たたんだ文も読めるように */
+@media print{
+  .fold-row::details-content{content-visibility:visible;block-size:auto}
+  .fold-row>summary::after{display:none}
+  .fold-rows>li{break-inside:avoid}
+}
