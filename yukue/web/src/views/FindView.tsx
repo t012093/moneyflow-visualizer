@@ -31,7 +31,7 @@ import '../styles/find.css';
 const settingsButton = (): HTMLElement | null => document.querySelector<HTMLElement>('[data-open="settings"]');
 
 /**
- * 横に送る列（帯のメニュー・立場の札）の、押してあるものが、列の端で切れていたら、列の中だけを送って見せる
+ * 横に送る列（帯のメニュー・立場と地域の札）の、押してあるものが、列の端で切れていたら、列の中だけを送って見せる
  * （アドレスや読み込み直しで、それを押した状態で来たとき。ページは動かさない。なめらかに動かさない）
  */
 function keepPressedInRow(row: HTMLElement): void {
@@ -48,7 +48,7 @@ function usePressedInRows(...on: readonly unknown[]): void {
   useLayoutEffect(() => {
     let live = true;
     const fix = (): void => {
-      if (live) for (const row of document.querySelectorAll<HTMLElement>('.fd-modes .k-local, .fd-aud')) keepPressedInRow(row);
+      if (live) for (const row of document.querySelectorAll<HTMLElement>('.fd-modes .k-local, .fd-aud, .fd-area .chips')) keepPressedInRow(row);
     };
     fix();
     void document.fonts?.ready.then(fix);
@@ -189,7 +189,7 @@ export function FindView() {
   };
   const onSetting = (field: ProfileField): void => setEdit({ field });
 
-  usePressedInRows(mode, st.aud, has);
+  usePressedInRows(mode, st.aud, st.jgArea, has);
   useFocusOnArg(st.arg);
 
   const go = (m: FindMode) => ({ on: mode === m, go: () => store.setFindMode(m) });

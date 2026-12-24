@@ -45,8 +45,11 @@
  *     ファイルの名前・応答の番号・英語の略語を見せない。読めなかったデータは、ふつうの名前で
  *   ・さがす：「もっと見る」のあとで1件を開き、「戻る」で戻ると、広げた行と位置のまま
  *   ・流れ図：2段の内訳（分野と内訳）に進める／説明の欄の順と出典のリンク／事業の一覧（主要経費のある内訳だけ）／えらんだ項目とアドレス・戻る／単位と表の切り替え／強調
- *   ・「例でためす」で、あなたに合う制度の一覧が変わる
- *   ・申請の準備の4つの段階が進む
+ *   ・制度をさがす：「例でためす」で、あなたに合う制度の一覧が変わる。帯の答えの数は、いちばん上の組の行の数と同じ。組の見出しの数を足すと、
+ *     制度の数。行のボタンのことばは、準備の記録のとおりで、押すとその制度の申請の準備が開く。金額・日付・名前は、データのファイルにあるものだけ
+ *   ・申請の準備：1枚に並ぶ4つの段階と、押すとその段階へ動くこと、印を付けて数が進むこと（マイページの行の数とも同じ）、
+ *     「提出した」と、その取り消し
+ *   ・マイページ：準備している申請・提出した申請（一覧から無くなった制度の記録も、数を言う）、「やめる」と「もどす」、保存・読み込みと「すべて消す」
  *   ・チャットが質問の例に答え、画面を動かす
  *   ・政策の動き（キーワード、すべての発表、もっと見る、締切、正式な名前、リンク、資料と資料のポイント）と、Jグランツの一覧。
  *     段階はデータにあるときだけ（段階の無い制度の発表には札も並びも出さない。閣議で決めた制度の案件は、決める前の段階を言わない。
@@ -137,6 +140,7 @@ const REST = [
   'fonts.fallback', 'fonts.afterData', 'states.boot', 'states.failed', 'find.failed', 'about.failed', 'states.silent',
   'watch.late', 'home.failed', 'watch.lateStand', 'watch.hold', 'home.hold', 'chat.late', 'chat.panel', 'about.late',
   'updates.address', 'updates.firstScreen', 'updates.pointed', 'updates.place', 'updates.wheel', 'find.reveal', 'updates.reveal', 'watch.reveal',
+  'find.acts', 'find.facts', 'find.sizes', 'me.undo', 'me.states', 'apply.order',
   'across.newTab', 'print.paper', 'forced.colours', 'states.loading'
 ];
 
