@@ -63,6 +63,9 @@
  *   ・政策の動き（キーワード、すべての発表、もっと見る、締切、正式な名前、リンク、資料と資料のポイント）と、Jグランツの一覧。
  *     段階はデータにあるときだけ（段階の無い制度の発表には札も並びも出さない。閣議で決めた制度の案件は、決める前の段階を言わない。
  *     閣議で配っただけの資料は、段階も「決定」も言わない）
+ *   ・政策の動きの約束：種類の数・帯の1文の数・「もっと見る」でたどれる行の数・日ごとの節の数が同じ。数に入れていない発表の件数と、えらんでいる条件を帯で言う。
+ *     行の段階のことば・点・読み上げと、開いた中の段階の線が、同じ段階を言う。「AI要約」の札は、AIが書いた題か要約のあとだけ（発表元の題には付けない）。
+ *     案件のファイルが遅い・読めないあいだは「記録なし」と言わない。320〜1920px で、はみ出さず、字は15px以上、指で使う幅では押すところが44px以上
  *   ・ウォッチ：はじめの一歩（候補の案件・待ち受けの例）→ 案件を足して中身を開く → 待ち受けを保存する
  *     → 制度をさがすで締切をウォッチする → 動きの数がナビ・ホーム・ウォッチでそろう → 「確認ずみにする」で0件
  *     → 読み込み直しても残る → マイページで、すべて消す。案件のファイル（matters.json）が無いときも
@@ -148,6 +151,7 @@ const REST = [
   'states.crash', 'keep.saving', 'keep.tabs', 'keep.farDates', 'states.shell', 'search.back', 'header.focusTop', 'header.hitAreas', 'header.focusTabs', 'watch.cutoffDays',
   'fonts.fallback', 'fonts.afterData', 'states.boot', 'states.failed', 'find.failed', 'about.failed', 'states.silent',
   'watch.late', 'home.failed', 'watch.lateStand', 'watch.hold', 'home.hold', 'chat.late', 'chat.panel', 'about.late',
+  'updates.numbers', 'updates.hidden', 'updates.sameStep', 'updates.marks', 'updates.matters', 'updates.fit',
   'updates.address', 'updates.firstScreen', 'updates.pointed', 'updates.place', 'updates.wheel', 'find.reveal', 'updates.reveal', 'watch.reveal',
   'find.acts', 'find.facts', 'find.sizes', 'me.undo', 'me.states', 'apply.order',
   'across.newTab', 'print.paper', 'forced.colours', 'states.loading'
