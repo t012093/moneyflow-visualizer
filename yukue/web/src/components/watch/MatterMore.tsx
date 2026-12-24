@@ -158,7 +158,7 @@ export function MatterMore({ m, fresh }: { m: Matter; fresh: ReadonlySet<number>
           <Events m={m} fresh={fresh} />
         </Item>
         {links.length > 0 && (
-          <Item title="一次情報">
+          <Item title="公式ページ">
             <span className="srcs">
               <SrcLinks links={links} />
             </span>

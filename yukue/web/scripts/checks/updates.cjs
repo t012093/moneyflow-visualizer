@@ -437,7 +437,7 @@ async function made(R) {
       where,
       '何もない項目を開いたとき',
       JSON.stringify(minBtns) === JSON.stringify(['ウォッチする']) &&
-        (await minBody.innerText()).trim().endsWith('この発表には、一次情報のリンクがありません。') &&
+        (await minBody.innerText()).trim().endsWith('この発表には、公式ページのリンクがありません。') &&
         (await minBody.locator('.qa, .up-docs').count()) === 0,
       await minBody.innerText()
     );

@@ -123,7 +123,7 @@ const AUD_IDS = Object.keys(AUD) as AudId[];
 
 const ALL_NOTES: Record<AllGroupId, ReactNode> = {
   dated: LINE_NOTE,
-  always: '決まった締切日が無い制度と、これから受付が始まる制度です。生まれた日などから数える期限や、学校・団体ごとの締切があることもあります。',
+  always: '決まった締切日が無い制度と、これから受付が始まる制度です。生まれた日などから数える期限や、学校・団体ごとの締切がある制度もあります。',
   held: '先に済ませる手順の期限を過ぎました。その手順を済ませた人だけが申請できます。',
   over: OVER_NOTE
 };

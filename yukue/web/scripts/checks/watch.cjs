@@ -243,8 +243,8 @@ async function walk(v) {
   const more = await page.locator(`[id="wlog-${mid}"]`).innerText();
   check(
     where,
-    'ウォッチ：開くと、内容・まだ決まっていないこと・次の節目・これまでの経過・一次情報、「その後は？」',
-    (await openBtn.getAttribute('aria-expanded')) === 'true' && ['内容', 'まだ決まっていないこと', '次の節目', 'これまでの経過', 'その後は？'].every(w => more.includes(w)) && (!mfile || !(mfile.links || []).length || more.includes('一次情報')),
+    'ウォッチ：開くと、内容・まだ決まっていないこと・次の節目・これまでの経過・公式ページ、「その後は？」',
+    (await openBtn.getAttribute('aria-expanded')) === 'true' && ['内容', 'まだ決まっていないこと', '次の節目', 'これまでの経過', 'その後は？'].every(w => more.includes(w)) && (!mfile || !(mfile.links || []).length || more.includes('公式ページ')),
     more.slice(0, 200)
   );
   const dropName = await page.locator(`[data-drop="matter:${mid}"]`).evaluate(b => b.textContent);

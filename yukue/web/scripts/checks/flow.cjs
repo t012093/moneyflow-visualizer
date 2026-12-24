@@ -642,7 +642,7 @@ async function notHere(R) {
     await page.waitForSelector('#v-flow .fl-river a.fl-use');
     check(where, 'お金の流れ：図に無い項目を指すと、図の上に1行。図は出る', r.lines === 1 && r.line.startsWith(title) && (await count('#v-flow .fl-river a.fl-use')) === R.data.budget.use.length && r.first && r.ways.some(([h]) => h === '#flow'), r);
     check(where, 'お金の流れ：アドレスを書きかえない（黙って別の項目に変えない）', (await page.evaluate(() => decodeURIComponent(location.hash))) === '#flow/zz-もう無い項目', await page.evaluate(() => location.hash));
-    check(where, 'お金の流れ：1回だけ読み上げる', once(r.said, sayOf(title, '下の図から、えらび直せます。')), r.said);
+    check(where, 'お金の流れ：1回だけ読み上げる', once(r.said, sayOf(title, '下の図から、えらびなおせます。')), r.said);
     if (SHOTS) await page.screenshot({ path: path.join(SHOTS, `nothere-flow-${width}-${scheme}.png`) });
     await done();
   }

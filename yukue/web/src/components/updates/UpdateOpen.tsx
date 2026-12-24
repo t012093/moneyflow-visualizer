@@ -1,6 +1,6 @@
 /**
  * 動きを開いた中。上から、AIの札の説明、3つの答え（何が変わる・だれに関係・いつから）、まだ決まっていないこと、段階、
- * できること（ウォッチ・お金の流れ・AIに聞く）、資料、正式な名前、同じ件の知らせ、一次情報。どれも、記録があるものだけを出す
+ * できること（ウォッチ・お金の流れ・AIに聞く）、資料、正式な名前、同じ件の知らせ、公式ページ。どれも、記録があるものだけを出す
  */
 import { callProgram } from '../../lib/callProgram.ts';
 import { aiWritten, deadlineAhead, safeLinks, type RowStage, type Twin } from '../../lib/updates.ts';
@@ -77,7 +77,7 @@ export function UpdateOpen({ id, u, st, twin, borrowed, today }: Props) {
   const { model } = useApp();
   const matterId = model.matterIdOf(u.id);
   const matter = model.matterOf(matterId);
-  // 相手の一次情報のリンクも並ぶ（名前の終わりの「（同じ件の知らせ）」で、相手の発表元のページと分かる）
+  // 相手の公式ページのリンクも並ぶ（名前の終わりの「（同じ件の知らせ）」で、相手の発表元のページと分かる）
   const links = safeLinks(u.links);
   const formal = u.originalTitle && u.originalTitle !== u.title ? u.originalTitle : null;
   const docs = u.docs ?? [];
@@ -107,13 +107,13 @@ export function UpdateOpen({ id, u, st, twin, borrowed, today }: Props) {
       )}
       {twin && <TwinLine twin={twin} borrowed={borrowed} />}
       {links.length > 0 && (
-        <OpenPart label="一次情報">
+        <OpenPart label="公式ページ">
           <p className="srcs">
             <SrcLinks links={links} />
           </p>
         </OpenPart>
       )}
-      {!u.qa && !formal && !links.length && !u.stage && !docs.length && <p className="src">この発表には、一次情報のリンクがありません。</p>}
+      {!u.qa && !formal && !links.length && !u.stage && !docs.length && <p className="src">この発表には、公式ページのリンクがありません。</p>}
     </div>
   );
 }
