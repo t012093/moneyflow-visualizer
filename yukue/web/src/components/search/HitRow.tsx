@@ -4,7 +4,7 @@
  *   まん中 … 題（さがしたことばに印）、状態・府省など、題に無いことばが当たった所
  *   右     … 金額。下の区切りの上の線は、締切までの日数か、出ている行の中での額の長さ
  */
-import { Fragment, type ReactNode } from 'react';
+import type { ReactNode } from 'react';
 import { hitCall, hitContext, markedParts, rowAmount, rowDate, rowDue, yenLine } from '../../lib/search/view.ts';
 import type { DueView } from '../../lib/due.ts';
 import type { SearchHit } from '../../lib/search/types.ts';
@@ -155,13 +155,13 @@ function HitText({ hit, due, terms, today }: { hit: SearchHit; due: DueView | nu
 function Marked({ text, terms, title = false, tail }: { text: string; terms: readonly string[]; title?: boolean; tail?: ReactNode }) {
   const parts = markedParts(text, terms, title);
   return parts.map((p, i) => {
-    const end = tail && i === parts.length - 1 ? tail : null;
-    const inner = p.pieces.map((t, k) => [k > 0 && <wbr key={k} />, end && !p.hit && k === p.pieces.length - 1 ? <Tail key="t" text={t} tail={end} /> : t]);
-    return [p.brk && <wbr key={`b${i}`} />, p.hit ? <mark key={i}>{inner}</mark> : <span key={i}>{inner}</span>, p.hit && end && <Fragment key="e">{end}</Fragment>];
+    const last = i === parts.length - 1;
+    const inner = p.pieces.map((t, k) => [k > 0 && <wbr key={k} />, last && k === p.pieces.length - 1 ? <Tail key="t" text={t} tail={tail} /> : t]);
+    return [p.brk && <wbr key={`b${i}`} />, p.hit ? <mark key={i}>{inner}</mark> : <span key={i}>{inner}</span>];
   });
 }
 
-/** 終わりの2字と、そのあとに続けるものを、離さない（矢印だけが次の行に残らないように） */
+/** 終わりの2字と、そのあとに続けるものを、離さない（長い社名の終わりの1字や、矢印だけが、次の行に残らないように） */
 function Tail({ text, tail }: { text: string; tail: ReactNode }) {
   const at = Math.max(0, text.length - 2);
   return (

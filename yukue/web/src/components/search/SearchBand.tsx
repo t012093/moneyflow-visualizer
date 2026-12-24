@@ -46,7 +46,9 @@ export function SearchBand({ words, data, found, counts, hidden, note, onSubmit,
           <>
             国の情報を
             <Num n={SEARCH_KINDS.length} after="種類、" />
-            まとめてさがせます。
+            まとめて
+            <wbr />
+            さがせます。
           </>
         )
       }
@@ -150,14 +152,15 @@ function Examples({ data }: { data: SearchData }) {
 
 /** 種類の切りかえ：1つ押すとその種類だけ、もう一度押すか「すべて」で全部にもどる。0件の種類も、件数つきで並べる */
 function Kinds({ counts, kind, onKind }: { counts: KindTally[]; kind: SearchKind | null; onKind: (kind: SearchKind | null) => void }) {
-  // 種類が横に流れる幅で、えらんだ種類が見えない所にあれば、見える所まで送る（リンクや「戻る」で来たとき）
+  // 種類が横に流れる幅で、えらんだ種類が見えない所にあれば、見える所まで送る（リンクや「戻る」で来たとき。件数が出て、ならびの長さが変わったときも）
+  const wide = counts.map(t => String(tallyMark(t).n)).join('');
   useEffect(() => {
     const on = document.querySelector<HTMLElement>('.sx-kinds [aria-pressed="true"]');
     const list = on?.closest('ul');
     if (!on || !list || list.scrollWidth <= list.clientWidth) return;
     const [a, b] = [on.getBoundingClientRect(), list.getBoundingClientRect()];
     if (a.left < b.left || a.right > b.right) list.scrollLeft += a.left - b.left - (b.width - a.width) / 2;
-  }, [kind]);
+  }, [kind, wide]);
   const all: LocalItem = { id: 'sx-k-all', label: 'すべて', n: `${totalOf(counts).toLocaleString('ja-JP')}${unsureOf(counts) ? '+' : ''}`, on: !kind, go: () => onKind(null) };
   return (
     <Local
