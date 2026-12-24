@@ -19,7 +19,7 @@
 .mn-pj>.cats{margin-top:30px}
 
 /* ---------- 頭 ---------- */
-.mn-head{--us:clamp(24px,calc(var(--cw)*.024),34px);--cw:min(100cqw,1440px);display:grid;grid-template-columns:minmax(0,1.14fr) minmax(0,1fr);column-gap:40px;align-items:end}
+.mn-head{grid-template-rows:auto 1fr auto;--us:clamp(24px,calc(var(--cw)*.024),34px);--cw:min(100cqw,1440px);display:grid;grid-template-columns:minmax(0,1.14fr) minmax(0,1fr);column-gap:40px;align-items:end}
 .mn-crumbs{grid-column:1/-1;display:flex;flex-wrap:wrap;align-items:center;gap:0 12px;font-size:16px;line-height:24px}
 .mn-crumbs a{padding:10px 0}
 .mn-crumbs span{color:var(--soon);font-weight:700}
@@ -58,7 +58,8 @@
    行の下の細い線の上に、金額の太い線（--bar-w が、合計を100%とした長さ） */
 .mn-tbl{width:100%;margin-top:26px;border-collapse:separate;border-spacing:0;table-layout:fixed}
 .mn-tbl th,.mn-tbl td{padding:12px 0 13px 20px;border-bottom:1px solid var(--rule);font-size:17px;font-weight:500;line-height:1.5;text-align:right;vertical-align:baseline}
-.mn-tbl th:first-child{width:31%;padding-left:0;text-align:left}
+.mn-tbl th.mn-dc{width:18.5%}
+.mn-tbl th:first-child{width:27%;padding-left:0;text-align:left}
 .mn-tbl thead th{border-bottom:2px solid var(--ink);font-size:16px;font-weight:700;vertical-align:bottom}
 .mn-tbl tbody tr{position:relative}
 .mn-tbl tbody th :is(a:not(.mn-refs a),b){font-size:18px;font-weight:700}
@@ -134,6 +135,8 @@
 .mn-fall{width:100%;overflow:visible}
 .mn-fan ul{display:grid;grid-template-columns:repeat(var(--cols),minmax(0,1fr));padding:10px var(--m) 0}
 .mn-fan a{display:block;padding:0 6px 8px 0;color:inherit;line-height:1.4;text-decoration:none}
+.mn-fan li>a>span{display:flex;height:100%;flex-direction:column;justify-content:space-between}
+.mn-fan li>a{height:100%}
 .mn-tuft{display:none!important}
 .mn-fan b,.mn-springs b{display:block;font-size:clamp(15px,1.24cqw,17px);font-weight:700;font-feature-settings:"palt"}
 .mn-oa{display:block;white-space:nowrap}
@@ -161,6 +164,7 @@
   .mn-lead,.mn-whole>p{font-size:16px}
   .mn-units{gap:0 18px}.mn-units button{font-size:16px}
   .mn-tbl th,.mn-tbl td{padding-left:14px;font-size:16px}
+  .mn-rate{display:block}
   .mn-rows li{padding-right:20px}
   .mn-day .n{font-size:32px}
 }
@@ -196,7 +200,7 @@
   .mn-fan{margin-top:14px;stroke-width:1.2px}
   .mn-fan ul{display:block;padding:0}
   .mn-fan a{display:grid;grid-template-columns:33.333% minmax(0,1fr);column-gap:16px;align-items:center;min-height:56px;padding:4px var(--m) 4px 0}
-  .mn-fan a>span{display:flex;align-items:baseline;justify-content:space-between;gap:10px}
+  .mn-fan li>a>span{height:auto;flex-direction:row;align-items:baseline;gap:10px}
   .mn-fan b{font-size:17px}
   .mn-oa .n{font-size:30px}
 }
@@ -210,13 +214,15 @@
   .mn-tbl tbody :is(th,td),.mn-tbl .mn-grp th{width:auto;padding:0!important;border:0}
   .mn-tbl tbody th:first-child{flex:1 1 0;min-width:0;width:auto}
   .mn-tbl tbody td.mn-v{flex:none;padding-left:14px!important}
-  .mn-tbl td:not(.mn-v){flex:0 0 auto;min-width:50%;display:flex;gap:8px;font-size:16px;line-height:1.7;white-space:nowrap}
+  .mn-tbl td:not(.mn-v){flex:0 0 auto;min-width:50%;max-width:100%;display:flex;gap:8px;font-size:16px;line-height:1.7;white-space:nowrap}
   .mn-tbl td:not(.mn-v)::before{content:attr(data-l);color:var(--quiet)}
-  .mn-tbl td.mn-dc{min-width:100%}
+  .mn-tbl td.mn-dc{min-width:100%;white-space:normal}
+  .mn-tbl td.mn-dc::before{flex:none}
   .mn-tbl .is-sum{border-bottom-color:var(--ink)}
   .mn-tbl .mn-grp{padding:26px 0 6px;border-bottom:1px solid var(--ink)}
   .mn-tbl .mn-grp:first-child{padding-top:0;border-top:0}
   .mn-refs a{padding:7px 8px}
+  .mn-rate{display:inline}
 }
 /* ---------- 599px まで ---------- */
 @container main (max-width:599.98px){

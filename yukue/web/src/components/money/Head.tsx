@@ -9,7 +9,7 @@ import { fmtShare } from '../../lib/yen.ts';
 import { useApp, useUi } from '../../state/context.ts';
 import { routeHref, textArg } from '../../state/route.ts';
 import { Figure } from '../flow/River.tsx';
-import { Ja, P } from '../Kit.tsx';
+import { Ja } from '../Kit.tsx';
 import { Say } from './Block.tsx';
 import { Cite, UnitNote } from './Sources.tsx';
 
@@ -98,7 +98,7 @@ export function ItemHead({ page, lines }: { page: Exclude<FlowPage, { kind: 'who
         <Figure a={big} />
       </p>
       <div className="mn-lead">
-        {desc && <P>{desc}</P>}
+        {desc && <Say>{desc}</Say>}
         <Say className="mn-facts">{words + (change ? changeWords(change) : '')}</Say>
         <Units />
         <Caption lines={lines}>

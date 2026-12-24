@@ -51,7 +51,7 @@ export function WholePage() {
         hrefOf={itemHref}
         amount={amount}
         note={note}
-        caption={<P>{`${fy.label}（${fy.west}）の${fy.kind}。財源と使いみちの合計です。`}</P>}
+        caption={<P>財源と使いみちの、それぞれの合計です。</P>}
         {...(all ? { totalNote: `前年度から${all.amount}${all.rate ? `（${all.rate}）` : ''}` } : {})}
       >
         <div className="mn-whole">

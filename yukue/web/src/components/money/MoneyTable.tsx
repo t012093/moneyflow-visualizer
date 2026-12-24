@@ -26,7 +26,7 @@ function ChangeMark({ c }: { c: Change }) {
       {t.rate && (
         <>
           <wbr />
-          <span className="nb">{`（${t.rate}）`}</span>
+          <span className="nb mn-rate">{`（${t.rate}）`}</span>
         </>
       )}
       {t.dir !== 'flat' && <span className="sr">{t.word}</span>}
@@ -114,7 +114,7 @@ export function MoneyTable({ fm, use }: { fm: FlowModel; use: FlowUse | null }) 
                 {unit === 'pc' && popRef}
               </th>
               {hasChange && (
-                <th scope="col" role="columnheader">
+                <th scope="col" role="columnheader" className="mn-dc">
                   前年度から
                 </th>
               )}
