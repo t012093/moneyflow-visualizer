@@ -659,7 +659,8 @@ describe('AIに聞く：ウォッチの聞き方', () => {
     let hash = 'home';
     const env: Env = { readHash: () => hash, writeHash: v => void (hash = v), isOverlay: () => false, now: () => new Date('2026-12-02T03:00:00Z') };
     const model = makeModel({ updates: { generatedAt: '2026-12-01T21:00:00.000Z', items: updates } });
-    expect(model.mattersFromFile).toBe(false);
+    expect(model.data.matters.items).toEqual([]);
+    expect(model.matters.length).toBeGreaterThan(0);
     const store = new AppStore(model, env);
     const ctx = (): ChatContext => ({ model, state: store.getState(), screen: screenLabel(model, store.getState()), today: TODAY });
     const a = watchAnswer('商法の改正案は、その後どうなった？', ctx());

@@ -1,8 +1,8 @@
 import { readFileSync } from 'node:fs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { calendarWhenText as serverCalendarWhen, dayText as serverDayText } from '../../../server/src/text.ts';
+import { addDays } from '../test/days.ts';
 import {
-  addDays,
   ageText,
   calendarWhen,
   collectedParts,

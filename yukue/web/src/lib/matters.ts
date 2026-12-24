@@ -176,8 +176,6 @@ export function deriveMatters(updates: readonly UpdateItem[]): Matter[] {
 export interface MatterIndex {
   /** 一覧に出す案件（matters.json か、動きから組み立てたもの。ファイルを待っている・読めなかったときは空） */
   matters: readonly Matter[];
-  /** matters.json から読んだか */
-  fromFile: boolean;
   /** 案件のID（または動きのID）から案件を引く。一覧に無い動きは、その動きだけの案件にする */
   matterOf: (id: string) => Matter | null;
   /** 動きのIDから、それが属する案件のIDを引く（無ければ動きのIDのまま） */
@@ -195,8 +193,7 @@ export function buildMatterIndex(
   upById: ReadonlyMap<string, UpdateItem>,
   opt: { derive: boolean } = { derive: true }
 ): MatterIndex {
-  const fromFile = fileItems.length > 0;
-  const matters = fromFile ? fileItems : opt.derive ? deriveMatters(updates) : [];
+  const matters = fileItems.length > 0 ? fileItems : opt.derive ? deriveMatters(updates) : [];
   const byId = new Map(matters.map(m => [m.id, m]));
   const byUpdate = new Map<string, string>();
   for (const m of matters) if (upById.has(m.id)) byUpdate.set(m.id, m.id);
@@ -205,7 +202,6 @@ export function buildMatterIndex(
   const small = new Map<string, Matter>();
   return {
     matters,
-    fromFile,
     matterOf(id) {
       // 案件の一覧ができる前に動きのIDでウォッチしたものも、いまその動きを含む案件として引く
       const owner = byUpdate.get(id);

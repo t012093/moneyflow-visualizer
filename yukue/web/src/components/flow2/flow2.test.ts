@@ -3,7 +3,7 @@ import { createElement as h, type ReactNode } from 'react';
 import { renderToStaticMarkup as html } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import type { MattersFile } from '../../types.ts';
-import { addDays } from '../../lib/dates.ts';
+import { addDays } from '../../test/days.ts';
 import { billLines, type Gate } from '../../lib/flow2/bills.ts';
 import { fallLayout } from '../../lib/flow2/fall.ts';
 import { gatesLayout } from '../../lib/flow2/gates.ts';

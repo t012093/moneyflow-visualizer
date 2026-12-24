@@ -188,7 +188,6 @@ describe('審議が止まった法案（否決して「本院議了」など）'
 describe('案件の索引', () => {
   it('ファイルが無ければ動きから組み立て、一覧に無い動きも小さな案件として引ける（同じものを返す）', () => {
     const idx = buildMatterIndex([], updates, byId);
-    expect(idx.fromFile).toBe(false);
     expect(idx.matters.length).toBe(6);
     const a = idx.matterOf('mof:1');
     expect(a?.title).toBe('年金の検討会を開催');
@@ -203,7 +202,6 @@ describe('案件の索引', () => {
       matter({ id: 'gian:kaku-222-21', type: 'law', steps: LAW, cur: 2, origin: 'bill', updateIds: ['gian:kaku-222-21', 'curated:vat'] })
     ];
     const idx = buildMatterIndex(file, updates, byId);
-    expect(idx.fromFile).toBe(true);
     expect(idx.matters).toBe(file);
     expect(idx.matterIdOf('curated:hosei2')).toBe('m:hosei2');
     expect(idx.matterIdOf('curated:vat')).toBe('gian:kaku-222-21');

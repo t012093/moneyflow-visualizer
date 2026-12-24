@@ -30,8 +30,6 @@ export interface Model {
    * ファイルがまだ届いていない・読めなかったときは空（代わりを組み立てない。画面は fileStatus でそのことを言う）
    */
   matters: readonly Matter[];
-  /** 案件を matters.json から読んだか */
-  mattersFromFile: boolean;
   /** 案件のID（または動きのID）から案件を引く。一覧に無い動きは、その動きだけの小さな案件にする */
   matterOf: (id: string) => Matter | null;
   /** 動きのIDから、それが属する案件のIDを引く（無ければ動きのIDのまま） */
@@ -61,7 +59,6 @@ export function buildModel(data: AppData, prev?: Model): Model {
     visibleUpdates: ups.visibleUpdates,
     programs: data.programs,
     matters: matters.matters,
-    mattersFromFile: matters.fromFile,
     matterOf: matters.matterOf,
     matterIdOf: matters.matterIdOf,
     watchIndex: buildWatchIndex({

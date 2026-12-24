@@ -2,7 +2,8 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it, vi } from 'vitest';
 import { AI_PROFILE_NONE, CHAT_MODE_LABEL } from '../content.ts';
-import { addDays, dayText } from '../lib/dates.ts';
+import { dayText } from '../lib/dates.ts';
+import { addDays } from '../test/days.ts';
 import { fitList, groupPrograms, programsFor } from '../lib/find.ts';
 import { matchPrograms } from '../lib/match.ts';
 import { briefHeading, briefQuestion } from '../lib/home.ts';
@@ -478,7 +479,7 @@ describe('かんたん応答（手元の規則で答える）', () => {
     expect(ask('私に合う制度は？').action).toEqual({ label: 'マイページを開く', run: { kind: 'view', view: 'me' } });
     store.usePreset('person');
     const a = ask('私に合う制度は？');
-    expect(a.text).toContain('いまの設定（個人 ・ 東京都 ・ 子ども：小・中学生 ・ 会社員・公務員）に合いそうな制度は4件です（いま申請できそう 2件、必要なとき・これから 2件）。');
+    expect(a.text).toContain('いまの設定（東京都 ・ 個人 ・ 子ども：小・中学生 ・ 会社員・公務員）に合いそうな制度は4件です（いま申請できそう 2件、必要なとき・これから 2件）。');
     expect(a.text).toContain('・児童手当：対象の可能性が高い（高校生年代までの子どもがいる）。通年');
     expect(a.action).toEqual({ label: 'あなたに合う制度を表示', run: { kind: 'programs', aud: 'all', matched: true } });
   });

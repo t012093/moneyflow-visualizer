@@ -68,14 +68,6 @@ export function daysBetween(from: string, to: string): number | null {
   return Math.round((utcOf(b) - utcOf(a)) / DAY_MS);
 }
 
-/** 'YYYY-MM-DD' の n 日あと（n が負なら前）。読めない日付と、扱える範囲の外に出るときは、そのまま返す */
-export function addDays(ymd: string, n: number): string {
-  const p = parseYmd(ymd);
-  if (!p) return ymd;
-  const t = utcOf(p) + n * DAY_MS;
-  return isUsableTime(t - JST_OFFSET_MS) ? new Date(t).toISOString().slice(0, 10) : ymd;
-}
-
 /** ISO 8601 の日時が、日本時間で何日か（'YYYY-MM-DD'）。読めないとき・扱える範囲の外（isUsableTime）のときは null */
 export function jstDayOf(iso: string | null | undefined): string | null {
   if (!iso) return null;

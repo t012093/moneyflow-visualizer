@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import type { JGrantsFile } from '../../types.ts';
-import { addDays } from '../dates.ts';
+import { addDays } from '../../test/days.ts';
 import { filterJGrants } from '../jgrants.ts';
 import type { Pt } from './curve.ts';
 import { FALL_DAYS, FALL_MAX, NARROW_STEPS, WIDE_STEPS, fallLayout, fallList, nearGroups, nearLines, type FallArt, type FallDay, type FallGrant } from './fall.ts';
