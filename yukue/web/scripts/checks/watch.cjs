@@ -6,7 +6,7 @@ const path = require('path');
 /** 日付の書き方の決まり（docs/dates.md）を、確かめの側で別に書いたもの */
 const forms = require('../date-forms.cjs');
 const cases = require('../lib/cases.cjs');
-const { STEP, under, widths, PHONES } = require('../lib/steps.cjs');
+const { STEP, COL, under, widths, PHONES } = require('../lib/steps.cjs');
 const {
   BASE, SHOTS, SIZES, SCHEMES, DAY_MS, JARGON, check, skip, upFill, listedGrants, pickByTheme, STOPPED, stopOf, isMovingMatter,
   daysUntil, jst, fontsSettled
@@ -86,6 +86,48 @@ async function sameCount(page) {
     return out;
   });
 }
+
+/**
+ * 日付（「12月25日（金）」）・時刻（「17時」）・「あと何日」・件数と金額（「24件」「50万円」）が、行の途中で折れていないか。sel の中の、目に見える文を
+ * 1文字ずつの矩形で見る（年のある日付が折れてよいのは「2027年」のあとだけ：docs/dates.md）。返すのは、見つけた数と、折れたもの
+ */
+const tornWords = (page, sel) =>
+  page.evaluate(sel => {
+    const WORD = /\d{1,2}月\d{1,2}日(?:（[日月火水木金土]）)?|\d{1,2}時(?:\d{1,2}分)?|あと[\d,]+日|[\d,.]+(?:万|億|兆)?(?:円|件)/g;
+    const out = { n: 0, torn: [] };
+    const blocks = new Set();
+    for (const root of document.querySelectorAll(sel)) {
+      const tw = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+      for (let n = tw.nextNode(); n; n = tw.nextNode()) {
+        if (n.parentElement.closest('.sr') || !n.parentElement.getClientRects().length) continue;
+        let b = n.parentElement;
+        while (['inline', 'contents'].includes(getComputedStyle(b).display)) b = b.parentElement;
+        blocks.add(b);
+      }
+    }
+    for (const b of blocks) {
+      const cs = [];
+      const tw = document.createTreeWalker(b, NodeFilter.SHOW_TEXT);
+      for (let n = tw.nextNode(); n; n = tw.nextNode()) {
+        if (n.parentElement.closest('.sr')) continue;
+        for (let i = 0; i < n.length; i++) {
+          const r = document.createRange();
+          r.setStart(n, i);
+          r.setEnd(n, i + 1);
+          const x = [...r.getClientRects()].find(y => y.width > 0);
+          if (x) cs.push({ c: n.data[i], top: x.top, bottom: x.bottom, left: x.left });
+        }
+      }
+      const text = cs.map(x => x.c).join('');
+      for (const m of text.matchAll(WORD)) {
+        out.n++;
+        const part = cs.slice(m.index, m.index + m[0].length);
+        // 次の行に落ちると、左へもどり、上の端が前の字の下の端より下になる（字の大きさがちがう「あと」「12」「日」は、同じ行でも上の端がずれる）
+        if (part.some((x, i) => i > 0 && x.left < part[i - 1].left && x.top >= part[i - 1].bottom - 4)) out.torn.push(`「${m[0]}」 ${text.slice(Math.max(0, m.index - 12), m.index + 16)}`);
+      }
+    }
+    return out;
+  }, sel);
 
 const sameSet = (a, b) => a.length === b.length && [...a].sort().join('\n') === [...b].sort().join('\n');
 
@@ -455,7 +497,7 @@ async function walk(v) {
 /* ---------- ウォッチ：いろいろな幅で、はみ出さない・ヘッダーが重ならない ---------- */
 async function sizes(R) {
   const { browser, NOW_MS } = R;
-  for (const width of widths(320, STEP.table, STEP.phone, under(STEP.words), STEP.words, STEP.navLoose - 20, STEP.navLoose + 5, STEP.navLoose + 30, STEP.dock, STEP.field)) {
+  for (const width of widths(320, STEP.brandBoth, under(STEP.words), STEP.words, under(COL.rows), COL.rows, STEP.full, under(COL.side), COL.side, STEP.dock, under(COL.amount), STEP.loose)) {
     for (const scheme of SCHEMES) {
       const where = `ウォッチ/${width}/${scheme}`;
       const context = await browser.newContext({ viewport: { width, height: 900 }, colorScheme: scheme, locale: 'ja-JP' });
@@ -507,18 +549,19 @@ async function sizes(R) {
             const mids = [];
             const tw = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
             for (let n = tw.nextNode(); n; n = tw.nextNode()) {
-              if (n.parentElement.closest('.sr') || !n.textContent.trim()) continue;
+              // 読み上げだけの文と、せまい幅で目から隠したことば（.nav-long）は見ない
+              if (n.parentElement.closest('.sr') || getComputedStyle(n.parentElement).clipPath !== 'none' || !n.textContent.trim()) continue;
               const r = document.createRange();
               r.selectNodeContents(n);
               for (const x of r.getClientRects()) if (x.width > 2) mids.push((x.top + x.bottom) / 2);
             }
             return mids.length > 1 && Math.max(...mids) - Math.min(...mids) > 8;
           }).map(el => el.textContent.trim().slice(0, 10));
-          return { navShown, eyeShown: shown(document.querySelector('.hdr a.hdr-link[href="#watch"]')), right: Math.round(right), left: Math.round(left), end: Math.round(act.getBoundingClientRect().right), win: innerWidth, navOver: navShown ? nav.scrollWidth - nav.clientWidth : 0, wrapped };
+          return { navShown, wordShown: shown(act.querySelector('a.hdr-watch')), right: Math.round(right), left: Math.round(left), end: Math.round(act.getBoundingClientRect().right), win: innerWidth, navOver: navShown ? nav.scrollWidth - nav.clientWidth : 0, wrapped };
         });
         check(where, `ヘッダーが重ならない：${label}`, h.right <= h.left && h.end <= h.win, h);
         check(where, `ヘッダーのナビが枠からはみ出さず、ことばの途中で折れない：${label}`, h.navOver <= 0 && h.wrapped.length === 0, h);
-        check(where, `ヘッダー：${STEP.words}px からは文字のナビ、それより狭いと目のアイコン：${label}`, width >= STEP.words ? h.navShown && !h.eyeShown : !h.navShown && h.eyeShown, h);
+        check(where, `ヘッダー：${STEP.words}px からは文字のナビ、それより狭いと「ウォッチ」だけを右に：${label}`, width >= STEP.words ? h.navShown && !h.wordShown : !h.navShown && h.wordShown, h);
       };
       await page.goto(BASE + '#watch');
       await page.waitForSelector('section.view[data-view="watch"]');
@@ -526,16 +569,16 @@ async function sizes(R) {
       await noOverflow('watch（はじめて）');
       await header('変化なし');
       // 案件・待ち受け・締切を置き、案件の中身を開く
-      const first = page.locator('#v-watch .w-start button[id^="wa-"]').first();
+      const first = page.locator('#v-watch #w-start button[id^="wa-"]').first();
       if (await first.count()) await first.click();
-      const ex = page.locator('#w-stand button.w-addc').first();
+      const ex = page.locator('#w-stand .w-ex button').first();
       if (await ex.count()) await ex.click();
       await go('find');
-      await page.click('#v-find .seg button:has-text("受付中の補助金（Jグランツ）")');
-      const dl = page.locator('#v-find .prog .prog-act button:has-text("締切をウォッチ")');
+      await page.click('#v-find .fd-modes button:has-text("受付中の補助金")');
+      const dl = page.locator('#v-find .fd-jg .tog[aria-pressed="false"]');
       for (let i = 0; i < Math.min(2, await dl.count()); i++) await dl.first().click();
       await noOverflow('find（Jグランツ、締切をウォッチ）');
-      await page.click('#v-find .seg button:has-text("すべての制度")');
+      await page.click('#v-find .fd-modes button:has-text("すべての制度")');
       // 前回見たのを60日前にして読み込み直す（変化の数が出る）
       await page.evaluate(iso => {
         const w = JSON.parse(localStorage.getItem('yukue.watch'));
@@ -547,9 +590,9 @@ async function sizes(R) {
       await page.reload();
       await page.waitForSelector('section.view[data-view="watch"]');
       await closeDock();
-      const opener = page.locator('#v-watch .wm-open').first();
+      const opener = page.locator('#v-watch .wm .k-act button[aria-expanded]').first();
       if (await opener.count()) await opener.click();
-      const more = page.locator('#v-watch .ws .w-row-a .mini').first();
+      const more = page.locator('#v-watch .ws .k-act button[aria-expanded]').first();
       if (await more.count()) await more.click();
       await page.waitForTimeout(150);
       await noOverflow('watch（変化あり、中身を開く）');
@@ -572,7 +615,7 @@ async function sizes(R) {
 
 /*
  * ---------- ウォッチ：狭い幅の段階の線（6つの段階） ----------
- * 実データのどの案件もウォッチして並べ、320・360・390px で、段階の名前と次の節目の時期が、ことばの途中で折れない。
+ * 実データのどの案件もウォッチして並べ、320・360・390px と、横にならんだ列がせまくなる幅（COL.rows・COL.side・COL.amount）で、段階の名前と次の節目の時期が、ことばの途中で折れない。
  * 折れてよいところは、画面の決まり（components/UpdateBits.tsx の phraseParts）からではなく、ここに手で書いた句の切れ目（PHRASES。「国会に｜提出」は
  * よく、「国会に提｜出」「受け｜付け開始」はだめ）。1つの句が列より長いとき（その句を折らずに並べた幅で測る）だけ、句の中で折れてよい。
  * どのときも、行が「、」「。」「）」「」」「ー」などで始まらない。ひらがなも「、」も無い名前（「概算要求」）は、それで1つの句。
@@ -684,8 +727,9 @@ async function track(R) {
   // 政策の動きの開いた中の段階の線を見る、段階のある動き。データに無ければ、閣議の実際の案件を写して、閣議で決めた案件の形
   // （段階のある動き）にしたもの（cases.cjs の decidedKakugi）を、この文脈の動きのファイルに足して答える
   const stagedUpC = cases.reals(data.updates.items.filter(u => !u.noise && u.stage && Array.isArray(u.stage.steps) && u.stage.steps.length)).length ? null : cases.decidedKakugi(data);
-  for (const width of PHONES) {
-    for (const scheme of SCHEMES) {
+  // 電話の幅のほか、段階の線が横にならび、列がせまくなる幅（行を1列に積むのをやめたところ・見出しが左の列に入ったところ・金額が自分の列に出たところ）でも
+  for (const width of widths(...PHONES, COL.rows, COL.side, COL.amount)) {
+    for (const scheme of width < COL.rows ? SCHEMES : SCHEMES.slice(0, 1)) {
       const where = `ウォッチの段階の線/${width}/${scheme}`;
       console.log(`\n== ${where} ==`);
       if (!realMatters.length) {
@@ -721,7 +765,7 @@ async function track(R) {
         await page.click('.dock .icon-btn');
         await page.waitForSelector('#shell:not(.dock-open)');
       }
-      await page.waitForFunction(n => document.querySelectorAll('#v-watch article.wm ol.life').length >= n, watched.length, { timeout: 10000 }).catch(() => undefined);
+      await page.waitForFunction(n => document.querySelectorAll('#v-watch li.wm ol.life').length >= n, watched.length, { timeout: 10000 }).catch(() => undefined);
       await fontsSettled(page);
       const t = await page.evaluate(([longId, phrases, phraseId]) => {
         /** 行のはじめに来てはいけない字 */
@@ -800,8 +844,8 @@ async function track(R) {
           });
           return { lines, bad, why, unknown: parts ? null : text };
         };
-        const cards = [...document.querySelectorAll('#v-watch article.wm')].filter(a => a.querySelector('ol.life'));
-        const out = { cards: cards.length, labels: 0, broken: [], unknown: [], seen: [], close: [], chips: 0, outside: [], tagGaps: [], phrases: 0, tight: [], asks: [], doc: document.documentElement.scrollWidth, win: innerWidth };
+        const cards = [...document.querySelectorAll('#v-watch li.wm')].filter(a => a.querySelector('ol.life'));
+        const out = { cards: cards.length, labels: 0, broken: [], unknown: [], seen: [], close: [], chips: 0, outside: [], tagGaps: [], phrases: 0, tight: [], doc: document.documentElement.scrollWidth, win: innerWidth };
         for (const a of cards) {
           const id = a.id.replace(/^wm-/, '');
           const marks = [];
@@ -819,13 +863,16 @@ async function track(R) {
                 out.phrases++;
                 const pw = phraseWidth(el, li, p);
                 const room = roomOf(li);
-                if (room - pw < 3) out.tight.push(`${id}「${p}」${pw.toFixed(2)}px／列 ${room.toFixed(2)}px`);
+                // 横にならべた線のいちばん右の列は、中身の幅に合わせて広がる（styles/kit.css の .life の auto）。余りは無くてよいが、足りなければだめ
+                const grows = !li.nextElementSibling && getComputedStyle(li.parentElement).display === 'grid';
+                if (room - pw < (grows ? -0.1 : 3)) out.tight.push(`${id}「${p}」${pw.toFixed(2)}px／列 ${room.toFixed(2)}px`);
               }
             }
             const box = li.getBoundingClientRect();
             for (const el of li.querySelectorAll('.tk-d, .qchip, .up-ai')) {
               const r = el.getBoundingClientRect();
-              marks.push({ col, t: el.textContent, r });
+              // 重なりは字で見る（指で押せる 44px の高さは、縦にならべた線では、となりの行の余白にかかる）
+              for (const x of textRects(el)) marks.push({ col, t: el.textContent, r: x });
               if (el.matches('.tk-d')) continue;
               out.chips++;
               if (r.left < box.left - 0.5 || r.right > box.right + 0.5) out.outside.push(`${id} ${col + 1}列目「${el.textContent.slice(0, 8)}」${Math.round(r.left)}〜${Math.round(r.right)}（列 ${Math.round(box.left)}〜${Math.round(box.right)}）`);
@@ -839,20 +886,15 @@ async function track(R) {
               const h = Math.max(q.r.left - p.r.right, p.r.left - q.r.right);
               if (h < 2) out.close.push(`${id}「${p.t.slice(0, 6)}」と「${q.t.slice(0, 6)}」の間 ${h.toFixed(1)}px`);
             }
-          // 「その後は？」の位置（カードの右上からの距離）
-          const ask = [...a.querySelectorAll('.wm-top button')].find(x => x.textContent.includes('その後は'));
-          if (ask) {
-            const [ra, rb] = [a.getBoundingClientRect(), ask.getBoundingClientRect()];
-            out.asks.push({ id, right: Math.round((ra.right - rb.right) * 10) / 10, top: Math.round((rb.top - ra.top) * 10) / 10 });
-          }
           if (id !== longId) continue;
           for (const qa of a.querySelectorAll('.tk-q .tk-qa')) {
             const chip = qa.querySelector('.qchip');
             const tag = qa.querySelector('.up-ai');
             const sib = qa.nextElementSibling;
             const next = sib && (sib.matches('.qchip') ? sib : sib.querySelector('.qchip'));
-            const at = el => el.getBoundingClientRect();
-            out.tagGaps.push({ s: chip.textContent, toTag: Math.round(gap(at(chip), at(tag)) * 10) / 10, toNext: next ? Math.round(gap(at(tag), at(next)) * 10) / 10 : null });
+            // 目に見える近さ：札の字どうしの、いちばん近いところ（指で押せる高さの余白は数えない）
+            const near = (p, q) => Math.round(Math.min(...textRects(p).flatMap(x => textRects(q).map(y => gap(x, y)))) * 10) / 10;
+            out.tagGaps.push({ s: chip.textContent, toTag: near(chip, tag), toNext: next ? near(tag, next) : null });
           }
         }
         return out;
@@ -884,12 +926,12 @@ async function track(R) {
       // 実データの名前は、句の中で折れない（句の切れ目でだけ折れる）
       const wide = await page.evaluate(
         ([longId, phrases, phraseId]) => {
-          const els = [...document.querySelectorAll('#v-watch article.wm ol.life .tk-l, #v-watch article.wm ol.life .tk-w, #v-watch article.wm ol.life .tk-x')];
+          const els = [...document.querySelectorAll('#v-watch li.wm ol.life .tk-l, #v-watch li.wm ol.life .tk-w, #v-watch li.wm ol.life .tk-x')];
           const was = els.map(el => el.style.letterSpacing);
           for (const el of els) el.style.letterSpacing = `${(parseFloat(getComputedStyle(el).letterSpacing) || 0) + 0.35}px`;
           const out = { labels: 0, broken: [] };
           for (const el of els) {
-            const id = el.closest('article.wm').id.replace(/^wm-/, '');
+            const id = el.closest('li.wm').id.replace(/^wm-/, '');
             if (id === longId || id === phraseId) continue;
             const cs = [];
             const tw = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
@@ -924,13 +966,6 @@ async function track(R) {
         [LONG_M, PHRASES, PHRASE_M]
       );
       check(where, 'ウォッチの段階の線：字の幅が広い機械のまね（1字ごとに +0.35px）でも、実データの名前は句の中で折れない', wide.labels > 0 && wide.broken.length === 0, { labels: wide.labels, broken: wide.broken.slice(0, 8) });
-      const ask0 = t.asks[0];
-      check(
-        where,
-        'ウォッチ：「その後は？」は、どのカードでも右上の同じ所（ひとつだけ下の行に落ちない）',
-        t.asks.length === watched.length && t.asks.every(x => Math.abs(x.right - ask0.right) <= 0.5 && Math.abs(x.top - ask0.top) <= 0.5),
-        t.asks.filter(x => !ask0 || Math.abs(x.right - ask0.right) > 0.5 || Math.abs(x.top - ask0.top) > 0.5).slice(0, 5)
-      );
       check(where, 'ウォッチの段階の線：段階の名前・日付・次の節目の時期・未定の札が、隣の列のものと重ならず、くっつかない（横に2px以上あく）', t.close.length === 0, t.close.slice(0, 8));
       check(
         where,
@@ -949,9 +984,34 @@ async function track(R) {
       check(where, 'コンソールにエラーや警告がない', errors.length === 0, errors.slice(0, 5));
       if (SHOTS) {
         fs.mkdirSync(SHOTS, { recursive: true });
-        await page.locator(`article[id="wm-${LONG_M}"]`).screenshot({ path: path.join(SHOTS, `watch-track-${width}-${scheme}.png`) });
-        await page.locator(`article[id="wm-${PHRASE_M}"]`).screenshot({ path: path.join(SHOTS, `watch-phrases-${width}-${scheme}.png`) });
+        await page.locator(`li[id="wm-${LONG_M}"]`).screenshot({ path: path.join(SHOTS, `watch-track-${width}-${scheme}.png`) });
+        await page.locator(`li[id="wm-${PHRASE_M}"]`).screenshot({ path: path.join(SHOTS, `watch-phrases-${width}-${scheme}.png`) });
       }
+      // 「その後は？」は、どの案件でも、開いた中身のはじめの同じ所（ひとつだけ、次の行に落ちたり、ほかのボタンのあとになったりしない）
+      const asks = await page.evaluate(() => {
+        const rows = [...document.querySelectorAll('#v-watch li.wm')];
+        for (const b of rows.map(a => a.querySelector('.k-act button[aria-expanded="false"]'))) b?.click();
+        return new Promise(done =>
+          requestAnimationFrame(() =>
+            requestAnimationFrame(() =>
+              done(
+                rows.map(a => {
+                  const box = a.querySelector('[id^="wlog-"]').getBoundingClientRect();
+                  const b = [...a.querySelectorAll('[id^="wlog-"] button')].find(x => x.textContent.includes('その後は'));
+                  const r = b?.getBoundingClientRect();
+                  return { id: a.id, left: r ? Math.round((r.left - box.left) * 10) / 10 : null, top: r ? Math.round((r.top - box.top) * 10) / 10 : null, seen: !!r && r.height > 0 };
+                })
+              )
+            )
+          )
+        );
+      });
+      check(
+        where,
+        'ウォッチ：「その後は？」は、どの案件でも、開いた中身のはじめの同じ所',
+        asks.length === watched.length && asks.every(x => x.seen && Math.abs(x.left - asks[0].left) <= 0.5 && Math.abs(x.top - asks[0].top) <= 0.5),
+        asks.filter(x => !x.seen || Math.abs(x.left - asks[0].left) > 0.5 || Math.abs(x.top - asks[0].top) > 0.5).slice(0, 5)
+      );
       /*
        * 政策の動きの開いた中の段階の線（components/UpdateBits.tsx の StageLine。ウォッチの段階の線と同じ形）も、同じ幅で：
        * 段階の並び・いまの段階・ことばのちがう動きを1件ずつ開き、どの句も列に3px以上の余りを持って入り、句の中で折れない（字の色は関係ないので、はじめの色だけ）
@@ -993,7 +1053,7 @@ async function track(R) {
                     li.appendChild(probe);
                     const w = probe.getBoundingClientRect().width;
                     probe.remove();
-                    if (room - w < 3) out.tight.push(`「${p}」${w.toFixed(2)}px／列 ${room.toFixed(2)}px`);
+                    if (room - w < (!li.nextElementSibling && getComputedStyle(li.parentElement).display === 'grid' ? -0.1 : 3)) out.tight.push(`「${p}」${w.toFixed(2)}px／列 ${room.toFixed(2)}px`);
                   }
                   // 句のはじめ以外で始まる行があれば、句の中で折れた（1文字ずつの矩形で測る）
                   let end = 0;
@@ -1041,9 +1101,9 @@ async function draft(R) {
   // 下の3つの確かめ（中小企業向け・ことばをどれもはずした数・個人向け）は、受付中の補助金に合う数を見る。データの日に受付中の補助金
   // （Jグランツ）が無ければ、実際の補助金を写して受付中にしたもの（cases.cjs の openGrant）を、どの幅の文脈でも、Jグランツのファイルに足して答える
   const draftGrantC = cases.reals(listedGrants(data, today)).length ? null : cases.openGrant(data, today);
-  for (const label of ['待ち受けの下書き：決まりの外のことばの行（と、待ち受けの札の行）', '待ち受けの下書きと札：ことばをどれもはずした数の行', '前の読み方の札「法人や個人の補助金」：対象だけなら合うものがあるときの一言'])
+  for (const label of ['待ち受けの下書き：決まりの外のことばの行（と、保存した待ち受けの行）', '待ち受けの下書きと行：ことばをどれもはずした数の行', '前の読み方の待ち受け「法人や個人の補助金」：対象だけなら合うものがあるときの一言'])
     cases.ran('待ち受けの下書き', label, draftGrantC ? draftGrantC.item : { id: `受付中の補助金 ${listedGrants(data, today).length}件` }, `${today} のデータに、受付中の補助金が無い`, draftGrantC && draftGrantC.from);
-  for (const width of widths(320, 390, STEP.phone, 1440)) {
+  for (const width of widths(320, 390, STEP.words, 1440)) {
     for (const scheme of SCHEMES) {
       const where = `待ち受けの下書き/${width}/${scheme}`;
       const context = await browser.newContext({ viewport: { width, height: 900 }, colorScheme: scheme, locale: 'ja-JP' });
@@ -1068,8 +1128,8 @@ async function draft(R) {
         await page.waitForFunction(
           p => {
             const d = document.querySelector('#v-watch .w-draft');
-            const cap = d && d.querySelector('.cap');
-            return !!cap && d.querySelector('.d-sub').textContent.includes(`「${p}」`) && !cap.textContent.includes('読み込');
+            const cap = d && d.querySelector('.w-draft-n');
+            return !!cap && d.querySelector('.k-h3').textContent.includes(`「${p}」`) && !cap.textContent.includes('読み込');
           },
           phrase
         );
@@ -1078,7 +1138,7 @@ async function draft(R) {
         await page.click(`${W} .w-draft button:has-text("やめる")`);
         await page.waitForSelector(`${W} .w-draft`, { state: 'detached' });
       };
-      const capOf = () => text(`${W} .w-draft .cap`);
+      const capOf = () => text(`${W} .w-draft-n`);
       const chipNames = () => page.locator(`${W} .w-draft .chips button`).evaluateAll(bs => bs.map(b => b.getAttribute('aria-label')));
       /** 見張りの行の、文・数・ボタン（名前と高さ）と、数が折り返していないか、行の中ではみ出していないか */
       const missRows = sel =>
@@ -1092,7 +1152,7 @@ async function draft(R) {
               num: b ? b.textContent : '',
               numLines: b ? b.getClientRects().length : 0,
               inside: !!span && span.scrollWidth <= span.clientWidth + 1 && li.scrollWidth <= li.clientWidth + 1,
-              btn: btn ? { name: btn.getAttribute('aria-label'), h: Math.round(btn.getBoundingClientRect().height), text: btn.textContent.trim() } : null
+              btn: btn ? { h: Math.round(btn.getBoundingClientRect().height), text: btn.textContent.trim(), label: btn.getAttribute('aria-label') } : null
             };
           })
         );
@@ -1114,7 +1174,7 @@ async function draft(R) {
       if (!n0) {
         // 数が読めないのは、データに無いときだけ（一言の形が変わったのなら、見ないで済ませずに失敗にする）
         check(where, '待ち受けの下書き：中小企業向けの補助金の数の一言が読める', cap0.startsWith('いまのデータには、この条件に合うものはありません'), cap0);
-        check(where, '待ち受けの下書き：決まりの外のことばの行（と、待ち受けの札の行）：中小企業向けの補助金がある（受付中の補助金が無ければ作っている）', false, cap0);
+        check(where, '待ち受けの下書き：決まりの外のことばの行（と、保存した待ち受けの行）：中小企業向けの補助金がある（受付中の補助金が無ければ作っている）', false, cap0);
       } else {
         // 2. 決まりの外の言い方（「ならば」）：残ったことばと、それをはずした数を、数の一言の下に。ボタンは札の「×」と同じ
         const phrase = '中小企業ならば使える補助金';
@@ -1128,7 +1188,7 @@ async function draft(R) {
         check(
           where,
           '待ち受けの下書き：行のボタンは、はずすことばを名前で言う（狭い画面では高さ44px以上）',
-          !!row.btn && row.btn.name === 'ことば「中小企業ならば」をはずす' && row.btn.text === 'はずす' && (width >= STEP.phone || row.btn.h >= 44),
+          !!row.btn && row.btn.text === 'ことば「中小企業ならば」をはずす' && row.btn.label === null && (width >= COL.rows || row.btn.h >= 44),
           row.btn
         );
         check(where, '待ち受けの下書き：ことばの札も、これまでどおり押してはずせる', (await chipNames()).includes('ことば「中小企業ならば」をはずす'), await chipNames());
@@ -1149,29 +1209,29 @@ async function draft(R) {
         );
         await cancel();
 
-        // 3. 保存した待ち受けの札にも同じ行。ボタンで、そのことばをはずした待ち受けに置きかえる（チャットで足した待ち受けを直すところ）
+        // 3. 保存した待ち受けにも同じ行。ボタンで、そのことばをはずした待ち受けに置きかえる（チャットで足した待ち受けを直すところ）
         await draftOf(phrase);
         await page.click(`${W} .w-draft button:has-text("保存する")`);
         await page.waitForSelector(`${W} .ws .w-miss li`);
         const cardRows = await missRows(`${W} .ws`);
-        check(where, '待ち受けの札：何にも合わなければ、下書きと同じ行とボタン', cardRows.length === 1 && cardRows[0].text === want && !!cardRows[0].btn && cardRows[0].btn.name === 'ことば「中小企業ならば」をはずす' && (width >= STEP.phone || cardRows[0].btn.h >= 44), cardRows);
+        check(where, '待ち受けの行：何にも合わなければ、下書きと同じ行とボタン', cardRows.length === 1 && cardRows[0].text === want && !!cardRows[0].btn && cardRows[0].btn.text === 'ことば「中小企業ならば」をはずす' && (width >= COL.rows || cardRows[0].btn.h >= 44), cardRows);
         if (SHOTS) await page.locator(`${W} .ws`).first().screenshot({ path: path.join(SHOTS, `watch-card-miss-${width}-${scheme}.png`) });
         const oldId = await page.locator(`${W} .ws`).first().getAttribute('id');
         await page.click(`${W} .ws .w-miss button`);
         await page.waitForFunction(id => !document.getElementById(id) && !!document.querySelector('#v-watch .ws'), oldId);
-        // フォーカスは、置きかえた札が描かれた次のフレームで移る（ほかの「足した札へ移る」と同じ）。移るのを待ってから見る
+        // フォーカスは、置きかえた行が描かれた次のフレームで移る（ほかの「足した行へ移る」と同じ）。移るのを待ってから見る
         await page
           .waitForFunction(() => !!document.activeElement && document.activeElement === document.querySelector('#v-watch .ws'), null, { timeout: 3000 })
           .catch(() => undefined);
         const card = await page.evaluate(() => {
           const el = document.querySelector('#v-watch .ws');
-          return { text: el.innerText, focus: document.activeElement === el, miss: !!el.querySelector('.w-miss') };
+          return { text: el.innerText, n: Number(el.querySelector('.k-when .n')?.textContent ?? 0), focus: document.activeElement === el, miss: !!el.querySelector('.w-miss') };
         });
         const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('yukue.watch')).conds);
         check(
           where,
-          '待ち受けの札：行のボタンで、そのことばをはずした待ち受けに置きかえ、合う数はその行の数',
-          card.text.includes(`いま合うもの ${n0}件`) && !card.miss && card.focus && saved.length === 1 && saved[0].words.length === 0,
+          '待ち受けの行：行のボタンで、そのことばをはずした待ち受けに置きかえ、合う数はその行の数',
+          card.text.includes(`${n0}件を見る`) && card.n === n0 && !card.miss && card.focus && saved.length === 1 && saved[0].words.length === 0,
           { card: card.text.slice(0, 160), saved }
         );
         await noOverflow('待ち受けの札（置きかえたあと）');
@@ -1181,7 +1241,7 @@ async function draft(R) {
       }
 
       // 3b. どのことばも題にはあるのに、1つずつはずしても合うものが出ない条件（「高齢者向けの住宅の補助金」）：
-      //     組ごとの行は出せないので、ことばをどれもはずした数を1行で。ボタンは、ことばを全部はずす（下書きも、札も）
+      //     組ごとの行は出せないので、ことばをどれもはずした数を1行で。ボタンは、ことばを全部はずす（下書きも、保存した待ち受けも）
       if (away === null) {
         away = { words: [], n: 0 };
         for (const w of ['住宅', '高齢者', '学生', '介護', '教育', '観光', '医療', '防災']) {
@@ -1197,7 +1257,7 @@ async function draft(R) {
         }
       }
       if (away.words.length < 2) {
-        check(where, '待ち受けの下書きと札：ことばをどれもはずした数の行：題にはあるが補助金の題には無いことばが2つある', false, away);
+        check(where, '待ち受けの下書きと行：ことばをどれもはずした数の行：題にはあるが補助金の題には無いことばが2つある', false, away);
       } else {
         const [a, b] = away.words;
         const phrase = `${a}の${b}の補助金`;
@@ -1217,8 +1277,8 @@ async function draft(R) {
         check(where, '待ち受けの下書き：その行の数は折り返さず、行からはみ出さない', row.numLines === 1 && row.inside, row);
         check(
           where,
-          '待ち受けの下書き：その行のボタンは、はずすことばを全部、名前で言う（見えている文字を含む。狭い画面では高さ44px以上）',
-          !!row.btn && row.btn.name === nameAll && row.btn.text === 'どれもはずす' && row.btn.name.includes(row.btn.text) && (width >= STEP.phone || row.btn.h >= 44),
+          '待ち受けの下書き：その行のボタンは、はずすことばを全部、名前で言う（狭い画面では高さ44px以上）',
+          !!row.btn && row.btn.text === nameAll && row.btn.label === null && (width >= COL.rows || row.btn.h >= 44),
           row.btn
         );
         await noOverflow('待ち受けの下書き（ことばをどれもはずした数の行）');
@@ -1242,27 +1302,27 @@ async function draft(R) {
         const cardRows = await missRows(`${W} .ws`);
         check(
           where,
-          '待ち受けの札：下書きと同じ行とボタン（ことばをどれもはずした数）',
-          cardRows.length === 1 && cardRows[0].text === wantAll && !!cardRows[0].btn && cardRows[0].btn.name === nameAll && cardRows[0].numLines === 1 && cardRows[0].inside && (width >= STEP.phone || cardRows[0].btn.h >= 44),
+          '待ち受けの行：下書きと同じ行とボタン（ことばをどれもはずした数）',
+          cardRows.length === 1 && cardRows[0].text === wantAll && !!cardRows[0].btn && cardRows[0].btn.text === nameAll && cardRows[0].numLines === 1 && cardRows[0].inside && (width >= COL.rows || cardRows[0].btn.h >= 44),
           cardRows
         );
         if (SHOTS) await page.locator(`${W} .ws`).first().screenshot({ path: path.join(SHOTS, `watch-card-miss-all-${width}-${scheme}.png`) });
         const oldId = await page.locator(`${W} .ws`).first().getAttribute('id');
         await page.click(`${W} .ws .w-miss button`);
         await page.waitForFunction(id => !document.getElementById(id) && !!document.querySelector('#v-watch .ws'), oldId);
-        // フォーカスは、置きかえた札が描かれた次のフレームで移る。移るのを待ってから見る
+        // フォーカスは、置きかえた行が描かれた次のフレームで移る。移るのを待ってから見る
         await page
           .waitForFunction(() => !!document.activeElement && document.activeElement === document.querySelector('#v-watch .ws'), null, { timeout: 3000 })
           .catch(() => undefined);
         const card = await page.evaluate(() => {
           const el = document.querySelector('#v-watch .ws');
-          return { text: el.innerText, focus: document.activeElement === el, miss: !!el.querySelector('.w-miss') };
+          return { text: el.innerText, n: Number(el.querySelector('.k-when .n')?.textContent ?? 0), focus: document.activeElement === el, miss: !!el.querySelector('.w-miss') };
         });
         const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('yukue.watch')).conds);
         check(
           where,
-          '待ち受けの札：そのボタンで、ことばを全部はずした待ち受けに置きかえ、合う数はその行の数',
-          card.text.includes(`いま合うもの ${away.n}件`) && !card.miss && card.focus && saved.length === 1 && saved[0].words.length === 0,
+          '待ち受けの行：そのボタンで、ことばを全部はずした待ち受けに置きかえ、合う数はその行の数',
+          card.text.includes(`${away.n}件を見る`) && card.n === away.n && !card.miss && card.focus && saved.length === 1 && saved[0].words.length === 0,
           { card: card.text.slice(0, 160), saved }
         );
         await noOverflow('待ち受けの札（ことばを全部はずしたあと）');
@@ -1273,7 +1333,7 @@ async function draft(R) {
 
       // 4. ことばの組が2つ：どれも題に要ることを一言で。札の名前は、ほかの組との関係を言う
       await draftOf('建築 DX');
-      const rel = await page.locator(`${W} .w-draft .d-sub small`).allInnerTexts();
+      const rel = await page.locator(`${W} .w-draft .k-hint`).allInnerTexts();
       const names = await chipNames();
       check(
         where,
@@ -1283,7 +1343,7 @@ async function draft(R) {
       );
       await cancel();
       await draftOf('建築か省エネのDX');
-      const rel2 = await page.locator(`${W} .w-draft .d-sub small`).allInnerTexts();
+      const rel2 = await page.locator(`${W} .w-draft .k-hint`).allInnerTexts();
       const names2 = await chipNames();
       check(
         where,
@@ -1293,7 +1353,7 @@ async function draft(R) {
       );
       await cancel();
 
-      // 5. 前の読み方で保存した「法律と税」「全国の補助金」：いまの読み方と同じ意味なので、札に一言は出ない
+      // 5. 前の読み方で保存した「法律と税」「全国の補助金」：いまの読み方と同じ意味なので、一言は出ない
       const legacy = [
         { id: 'slegacy1', q: '法律と税', kind: ['法律', '税'], words: [], aud: [], theme: [], area: ['全国'] },
         { id: 'slegacy2', q: '全国の補助金', kind: ['補助金・助成金'], words: [], aud: [], theme: [], area: ['全国'] }
@@ -1313,29 +1373,35 @@ async function draft(R) {
       await page.waitForSelector('[id="ws-slegacy1"]');
       await page.waitForSelector('[id="ws-slegacy2"]');
       await page.waitForSelector('[id="ws-slegacy3"]');
+      /** 待ち受けの条件の限りの一言（合うものがあれば、開いた一覧の上に。無ければ、条件の下に）を、見えている形で読む */
+      const capsOf = async id => {
+        const b = page.locator(`[id="${id}"] .k-act button[aria-expanded="false"]`);
+        if (await b.count()) await b.click();
+        return page.locator(`[id="${id}"] .w-limits .k-hint:visible`).allInnerTexts();
+      };
       if (!personN) {
         check(where, '待ち受けの下書き：個人向けの補助金の数の一言が読める', personCap.startsWith('いまのデータには、この条件に合うものはありません'), personCap);
-        check(where, '前の読み方の札「法人や個人の補助金」：個人向けの補助金がある（受付中の補助金が無ければ作っている）', false, personCap);
+        check(where, '前の読み方の待ち受け「法人や個人の補助金」：個人向けの補助金がある（受付中の補助金が無ければ作っている）', false, personCap);
       } else {
-        const caps = await page.locator('[id="ws-slegacy3"] .cap').allInnerTexts();
+        const caps = await capsOf('ws-slegacy3');
         check(
           where,
-          '前の読み方の札「法人や個人の補助金」：対象「個人」が入っていないことだけを言う（対象だけなら合うものがあるので、「いまはありません」とも、入れ直すようにも言わない）',
+          '前の読み方の待ち受け「法人や個人の補助金」：対象「個人」が入っていないことだけを言う（対象だけなら合うものがあるので、「いまはありません」とも、入れ直すようにも言わない）',
           caps.includes('「個人」は、この条件に入っていません。') && !caps.some(t => /いまはありません|入れ直して/.test(t)),
           { caps, personN }
         );
       }
       for (const c of legacy) {
-        const caps = await page.locator(`[id="ws-${c.id}"] .cap`).allInnerTexts();
+        const caps = await capsOf(`ws-${c.id}`);
         const body = await text(`[id="ws-${c.id}"]`);
         check(
           where,
-          `前の読み方の札「${c.q}」：入れたことばと同じ意味なので、ちがいの一言も、入れ直すようにも言わない`,
-          !caps.some(t => /入っていません|入れ直して|だけでも合います|いまはありません/.test(t)) && /いま合うもの \d+件|まだ出ていません/.test(body),
+          `前の読み方の待ち受け「${c.q}」：入れたことばと同じ意味なので、ちがいの一言も、入れ直すようにも言わない`,
+          !caps.some(t => /入っていません|入れ直して|だけでも合います|いまはありません/.test(t)) && /\d+件\s*いま合うもの|まだ\s*出ていません/.test(body),
           { caps, body: body.slice(0, 120) }
         );
       }
-      await noOverflow('前の読み方の札');
+      await noOverflow('前の読み方の待ち受け');
       if (SHOTS) await page.locator('#w-stand').screenshot({ path: path.join(SHOTS, `watch-legacy-cards-${width}-${scheme}.png`) });
       check(where, 'コンソールにエラーや警告がない', errors.length === 0, errors.slice(0, 5));
       await context.close();
@@ -1345,7 +1411,7 @@ async function draft(R) {
 
 /* ---------- ウォッチ：締切より前に済ませる手順の期限（時計を動かして） ---------- */
 // 期限（cutoffs）のある制度のデータから、日を決める：期限の前日・当日・翌日、締切の当日・翌日（日本時間の正午）。
-// その制度の締切をウォッチした札・前回からの変化・ホームの行・チャットの答えが、同じ日（動く日）とことばになっているか
+// その制度の締切をウォッチした行・前回からの動き・ホームの行・チャットの答えが、同じ日（動く日）とことばになっているか
 async function cutoffDays(R) {
   const { browser, data, today } = R;
   // 期限のある、受付を終えていない制度がデータに無ければ（公募の回が終わると、制度のデータから期限が外れる）、実際の制度を写して、
@@ -1428,17 +1494,22 @@ async function cutoffDays(R) {
         ts.map(t => ({
           id: t.id,
           cls: t.className,
-          left: [...t.querySelector('.wd-left').childNodes].filter(n => !(n.classList && n.classList.contains('sr'))).map(n => n.textContent).join(''),
-          sr: (t.querySelector('.wd-left .sr') || { textContent: '' }).textContent,
-          title: t.querySelector('.w-row-t').textContent,
-          step: (t.querySelector('.wd-step') || { textContent: '' }).textContent,
+          left: (t.querySelector('.k-when .k-days') || { textContent: '' }).textContent,
+          date: [...((t.querySelector('.k-when .k-date') || {}).childNodes || [])].map(n => [...n.childNodes].filter(x => !(x.classList && x.classList.contains('sr'))).map(x => x.textContent).join('')).join(''),
+          sr: (t.querySelector('.k-when .sr') || { textContent: '' }).textContent,
+          title: t.querySelector('h3').textContent,
+          step: (t.querySelector('.fd-cut') || { textContent: '' }).textContent,
           cutpast: (t.querySelector('.fd-cutpast') || { textContent: '' }).textContent,
-          meta: t.querySelector('.w-row-m').textContent,
-          apply: !!t.querySelector('.w-row-a button')
+          meta: [...t.querySelectorAll('.w-mid > .k-sub')].map(x => x.textContent).join(''),
+          line: !!t.querySelector('.k-line'),
+          bar: t.style.getPropertyValue('--l'),
+          apply: [...t.querySelectorAll('.k-act a, .k-act button:not([data-drop])')].map(x => x.textContent)
         }))
       );
       // 変化の文（読み上げだけの「締切：」は見ない）
-      const digest = await page.$$eval('#w-digest .rows .row .row-t', rs => rs.map(r => [...r.childNodes].filter(n => !(n.classList && n.classList.contains('sr'))).map(n => n.textContent).join('').trim()));
+      const digest = await page.$$eval('#w-moved .w-mv h3', rs => rs.map(r => { const c = r.cloneNode(true); c.querySelectorAll('.sr').forEach(x => x.remove()); return c.textContent.trim(); }));
+      const same = await sameCount(page);
+      check(where, '前回からの動き：帯・上のメニュー・行の数が、時計の日が変わっても同じ', same.ok, same);
       const wants = [];
       /** 前回からの変化として出るはずの文（同じ期限の制度がいくつあれば、その数だけ） */
       const changes = [];
@@ -1451,19 +1522,21 @@ async function cutoffDays(R) {
         const left = next ? daysUntil(day, next.date) : daysUntil(day, p.deadline);
         wants.push({ p, tile, next, passed, over, left });
         if (!tile) {
-          check(where, `${p.id}：締切の札がある`, false, tiles.map(t => t.id));
+          check(where, `${p.id}：締切の行がある`, false, tiles.map(t => t.id));
           continue;
         }
-        check(where, `${p.id}：札の締切は、制度の締切`, flat(tile.meta).startsWith(flat(`締切 ${mdw(p.deadline)}`)), tile.meta);
+        // 締切：手順の期限が先に来るときは名前の下に「締切 …」、ほかは大きな数のすぐ下に
+        const endAt = next ? tile.meta : daysUntil(day, p.deadline) > 99 ? tile.left : tile.date;
+        check(where, `${p.id}：行の締切は、制度の締切`, flat(endAt).startsWith(flat(`${next ? '締切 ' : ''}${mdw(p.deadline)}`)), { endAt, tile });
         if (over) {
-          check(where, `${p.id}：締切を過ぎたら、手順の期限のことは言わず「締切を過ぎました」`, tile.left === '締切を過ぎました' && tile.cls.includes('past') && !tile.step && !tile.cutpast && !tile.apply, tile);
+          check(where, `${p.id}：締切を過ぎたら、手順の期限のことは言わず「締切を過ぎました」`, tile.left === '締切を過ぎました' && tile.cls.includes('is-over') && !tile.cls.includes('is-soon') && !tile.line && !tile.step && !tile.cutpast && !tile.apply.some(x => /申請の準備をする/.test(x)), tile);
           check(where, `${p.id}：締切を過ぎたら、変化として知らせない`, !digest.some(t => cuts.some(c => t.startsWith(c.what))), digest);
         } else if (next) {
-          const want = left === 0 ? 'きょうまで' : `あと${left}日`;
+          const want = bigLeft(day, next.date);
           check(
             where,
-            `${p.id}：期限（${next.date}）の前は、大きな数は期限まで（${want}）。何がいつまでかの札と、締切`,
-            tile.left === want && tile.sr === `（${next.what}の期限）` && flat(tile.step) === flat(`${next.what}${mdw(next.date)}まで`) && !tile.cutpast && tile.cls.includes('near') === left <= 7 && tile.apply === !!p.apply,
+            `${p.id}：期限（${next.date}）の前は、大きな数は期限まで（${want}）。何がいつまでかの1文と、締切。線の長さも期限まで（右はしで30日）、朱は14日まで`,
+            tile.left === want && (left > 99 || flat(tile.date) === flat(`${mdw(next.date)}まで`)) && tile.sr === `（${next.what}の期限）` && flat(tile.step) === flat(`${next.what}は、${mdw(next.date)}まで。`) && !tile.cutpast && tile.cls.includes('is-soon') === left <= 14 && Math.abs(parseFloat(tile.bar) - Math.min(1, Math.max(0.015, left / 30)) * 100) < 0.6 && tile.apply.some(x => /申請の準備をする/.test(x)) === !!p.apply,
             tile
           );
           // 前回見たときは、まだ14日より先で、いま14日以内なら、変化
@@ -1472,8 +1545,8 @@ async function cutoffDays(R) {
         } else if (passed) {
           check(
             where,
-            `${p.id}：期限（${passed.date}）を過ぎたら「あと何日」ではなく、ひとことと、制度のカードと同じ注意の文`,
-            tile.left === '依頼済みの人だけ' && tile.cls.includes('wd-cutpast') && !tile.cls.includes('near') && !tile.step && flat(tile.cutpast) === flat(`${passed.what}は${md(passed.date)}で締め切られました。すでに依頼した人だけが申請できます。`) && tile.apply === !!p.apply,
+            `${p.id}：期限（${passed.date}）を過ぎたら「あと何日」ではなく、ひとことと、制度をさがすの行と同じ注意の文`,
+            tile.left === '依頼済みの人だけ' && !tile.cls.includes('is-over') && !tile.cls.includes('is-soon') && !tile.line && !tile.step && flat(tile.cutpast) === flat(`${passed.what}は${md(passed.date)}で締め切られました。すでに依頼した人だけが申請できます。`) && tile.apply.some(x => /申請の準備をする/.test(x)) === !!p.apply,
             tile
           );
           if (passed.date >= seenDay) changes.push(`${passed.what}は${md(passed.date)}で締め切られました`);
@@ -1484,9 +1557,9 @@ async function cutoffDays(R) {
         check(where, `前回からの変化：「${c}」を、制度ごとに1件（${n}件）`, digest.filter(t => t === c).length === n, digest);
       }
       // 並び：受付中（動く日の近い順）→ 手順の期限を過ぎたもの → 締切を過ぎたもの
-      const rank = t => (t.cls.includes('past') && !t.cls.includes('wd-cutpast') ? 2 : t.cls.includes('wd-cutpast') ? 1 : 0);
+      const rank = t => (t.cls.includes('is-over') ? 2 : t.left === '依頼済みの人だけ' ? 1 : 0);
       const ranks = tiles.map(rank);
-      check(where, '締切の札の並び：受付中 → 手順の期限を過ぎたもの → 締切を過ぎたもの', ranks.every((r, i) => i === 0 || ranks[i - 1] <= r), tiles.map(t => `${rank(t)}:${t.id}`));
+      check(where, '締切の行の並び：受付中 → 手順の期限を過ぎたもの → 締切を過ぎたもの', ranks.every((r, i) => i === 0 || ranks[i - 1] <= r), tiles.map(t => `${rank(t)}:${t.id}`));
       if (mid) {
         const at = tiles.findIndex(t => t.id === 'wd-jg:' + mid.id);
         const w0 = wants.find(x => x.tile);
@@ -1518,7 +1591,7 @@ async function cutoffDays(R) {
         const ans = await page.locator('.dock .msg.ai .bub').last().innerText();
         for (const w of wants) {
           if (!w.tile) continue;
-          const line = (ans.split('\n').find(l => l.startsWith(`・${w.tile.title}：`)) || '').trim();
+          const line = (ans.split('\n').find(l => l.startsWith(`・${hitTitle(w.p)}：`) || l.startsWith(`・${w.p.name}：`)) || '').trim();
           if (w.over) check(where, `チャット：${w.p.id} の締切を過ぎたら「締切を過ぎました」`, line.endsWith('（締切を過ぎました）'), line);
           else if (w.next)
             check(
@@ -1529,8 +1602,8 @@ async function cutoffDays(R) {
             );
           else if (w.passed) check(where, `チャット：${w.p.id} は、期限を過ぎたことを言い、「あと何日」と言わない`, line.includes(`${w.passed.what}は${md(w.passed.date)}で締め切られました。すでに依頼した人だけが、${md(w.p.deadline)}`) && !line.includes('あと'), line);
         }
-        // 「確認しました」のあと、ホームの「これからの節目と締切」も同じ日とことば（ホームに出る3行の中のもの）
-        if (await count('#w-digest button:has-text("確認しました")')) await page.click('#w-digest button:has-text("確認しました")');
+        // 「確認ずみにする」のあと、ホームの「これからの節目と締切」も同じ日とことば（ホームに出る3行の中のもの）
+        if (await count('#v-watch .k-band-b button:has-text("確認ずみにする")')) await page.click('#v-watch .k-band-b button:has-text("確認ずみにする")');
         await page.evaluate(() => {
           window.location.hash = 'home';
         });
@@ -1539,26 +1612,26 @@ async function cutoffDays(R) {
         for (const w of wants) {
           if (!w.tile || w.over || tiles.indexOf(w.tile) >= 3) continue;
           const dot = ymd => forms.dayCompact(ymd, day);
-          if (w.next) check(where, `ホーム：${w.p.id} の行は、期限の日と名前`, rows.some(r => r.d === dot(w.next.date) && r.t === `${w.next.what}の期限` && r.s.includes(w.tile.title)), rows);
-          else if (w.passed) check(where, `ホーム：${w.p.id} の行は、締切の日と、期限を過ぎたこと`, rows.some(r => r.d === dot(w.p.deadline) && r.t === `${w.tile.title}の締切` && r.s.includes(`${w.passed.what}は${md(w.passed.date)}で締め切られました`)), rows);
+          if (w.next) check(where, `ホーム：${w.p.id} の行は、期限の日と名前`, rows.some(r => r.d === dot(w.next.date) && r.t === `${w.next.what}の期限` && r.s.includes(w.p.name)), rows);
+          else if (w.passed) check(where, `ホーム：${w.p.id} の行は、締切の日と、期限を過ぎたこと`, rows.some(r => r.d === dot(w.p.deadline) && r.t === `${w.p.name}の締切` && r.s.includes(`${w.passed.what}は${md(w.passed.date)}で締め切られました`)), rows);
         }
-        // 札の題から、制度のカード（手順の期限の札と説明がある）を開く
+        // 行の名前から、制度をさがすの行（手順の期限の1文がある）を開く
         await page.evaluate(() => {
           window.location.hash = 'watch';
         });
         await page.waitForSelector('#w-dl .wd');
         const w0 = wants.find(x => x.tile && !x.over);
         if (w0) {
-          await page.click(`[id="wd-prog:${w0.p.id}"] .w-row-t button`);
+          await page.click(`[id="wd-prog:${w0.p.id}"] h3 button`);
           await page.waitForSelector(`[id="prog-${w0.p.id}"]`);
           const hash = await page.evaluate(() => location.hash);
           const card = `[id="prog-${w0.p.id}"]`;
-          check(where, `札の題から、制度のカード（#find/${w0.p.id}）を開き、同じ期限の札か注意の文がある`, decodeURIComponent(hash) === `#find/${w0.p.id}` && (await count(w0.next ? `${card} .fd-cut` : `${card} .fd-cutpast`)) === 1, hash);
+          check(where, `行の名前から、制度をさがすの行（#find/${w0.p.id}）を開き、同じ期限の1文か注意の文がある`, decodeURIComponent(hash) === `#find/${w0.p.id}` && (await count(w0.next ? `${card} .k-name .fd-cut` : `${card} .k-name .fd-cutpast`)) === 1, hash);
         }
       }
 
-      // 待ち受けに合った行も、同じ補助金の制度の手順の期限で読む：期限の前は何がいつまでかの札（制度のカードと同じことば）と締切、
-      // 過ぎたら「依頼済みの人だけ」と制度のカードと同じ注意の文（受付中のようには見せない）。締切を過ぎたら、どちらも出さない
+      // 待ち受けに合った行も、同じ補助金の制度の手順の期限で読む：期限の前は何がいつまでかの1文（制度をさがすの行と同じことば）と締切、
+      // 過ぎたら「依頼済みの人だけ」と制度をさがすの行と同じ注意の文（受付中のようには見せない）。締切を過ぎたら、どちらも出さない
       if (condWords.length) {
         await page.evaluate(words => {
           const w = JSON.parse(localStorage.getItem('yukue.watch'));
@@ -1573,14 +1646,14 @@ async function cutoffDays(R) {
           await page.waitForSelector('#shell:not(.dock-open)');
         }
         for (const b of await page.locator('[id^="ws-bc-cut-"] button[aria-controls^="wsl-"][aria-expanded="false"]').all()) await b.click();
-        const hits = await page.$$eval('[id^="ws-bc-cut-"] .whit', rs =>
+        const hits = await page.$$eval('[id^="ws-bc-cut-"] .w-hit', rs =>
           rs.map(r => ({
-            title: r.querySelector('.w-row-t .w-lk').textContent,
-            meta: r.querySelector('.w-row-m').textContent,
-            st: (r.querySelector('.w-row-m .st') || { textContent: '' }).textContent,
-            step: (r.querySelector('.wd-step') || { textContent: '' }).textContent,
+            title: r.querySelector('h4 .k-go').textContent,
+            meta: r.querySelector('.w-facts').textContent,
+            st: (r.querySelector('.w-facts b') || { textContent: '' }).textContent,
+            step: (r.querySelector('.fd-cut') || { textContent: '' }).textContent,
             cutpast: (r.querySelector('.fd-cutpast') || { textContent: '' }).textContent,
-            watchBtn: !!r.querySelector('.w-row-a button')
+            watchBtn: !!r.querySelector('.w-ways .tog')
           }))
         );
         for (const w of wants) {
@@ -1593,22 +1666,22 @@ async function cutoffDays(R) {
           } else if (w.next) {
             check(
               where,
-              `待ち受けの行：${w.p.id} は期限（${w.next.date}）の前、何がいつまでかの札（制度のカードと同じことば）と締切`,
-              flat(h.step) === flat(`${w.next.what}${forms.leftText(w.left)}・${md(w.next.date)}まで`) && !h.st && !h.cutpast && flat(h.meta).includes('締切') && h.watchBtn,
+              `待ち受けの行：${w.p.id} は期限（${w.next.date}）の前、何がいつまでかの1文（制度をさがすの行と同じことば）と締切`,
+              flat(h.step) === flat(`${w.next.what}は、${md(w.next.date)}まで。${w.left === 0 ? 'きょうが最後の日です。' : `あと${w.left}日です。`}`) && !h.st && !h.cutpast && flat(h.meta).includes('締切') && h.watchBtn,
               h
             );
           } else if (w.passed) {
             check(
               where,
-              `待ち受けの行：${w.p.id} は期限（${w.passed.date}）を過ぎたら「依頼済みの人だけ」と注意の文。何がいつまでかの札は出さない`,
+              `待ち受けの行：${w.p.id} は期限（${w.passed.date}）を過ぎたら「依頼済みの人だけ」と注意の文。何がいつまでかの1文は出さない`,
               h.st === '依頼済みの人だけ' && !h.step && flat(h.cutpast) === flat(`${w.passed.what}は${md(w.passed.date)}で締め切られました。すでに依頼した人だけが申請できます。`) && flat(h.meta).includes('締切'),
               h
             );
           }
         }
         // 日付・時刻・「あと何日」は、途中で折り返さない（「12」と「月4日」、「17」と「時」に分かれない）
-        const torn = await page.$$eval('#w-dl .w-nw, #w-stand .w-nw', es => es.filter(e => e.getClientRects().length > 1).map(e => e.textContent));
-        check(where, '締切の札と待ち受けの行：日付・時刻・「あと何日」は途中で折り返さない', (await count('#w-dl .w-nw')) > 0 && torn.length === 0, torn);
+        const torn = await tornWords(page, '#v-watch .k-band, #w-moved, #w-dl, #w-stand');
+        check(where, '帯・動き・締切・待ち受けの行：日付・時刻・「あと何日」・件数・金額は途中で折り返さない', torn.n > 0 && torn.torn.length === 0, torn);
         if (SHOTS) await page.locator('#w-stand').screenshot({ path: path.join(SHOTS, `watch-cutoff-hits-${day}-${size.name}-${scheme}.png`) });
         const m2 = await page.evaluate(() => ({ doc: document.documentElement.scrollWidth, body: document.body.scrollWidth, win: window.innerWidth }));
         check(where, '横にはみ出さない：待ち受けに合った行（時計を動かす）', m2.doc <= m2.win && m2.body <= m2.win, m2);
@@ -2319,7 +2392,7 @@ async function stages(R) {
     await page.reload();
     await page.waitForSelector('section.view[data-view="watch"]');
     await closeDock();
-    await page.waitForFunction(n => document.querySelectorAll('#v-watch article.wm ol.life').length >= n, want.length, { timeout: 15000 }).catch(() => undefined);
+    await page.waitForFunction(n => document.querySelectorAll('#v-watch li.wm ol.life').length >= n, want.length, { timeout: 15000 }).catch(() => undefined);
     await fontsSettled(page);
     const t = await page.evaluate(want => {
       const out = { cards: 0, bad: [], asks: [] };
