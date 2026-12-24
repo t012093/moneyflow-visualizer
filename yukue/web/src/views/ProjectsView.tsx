@@ -161,7 +161,7 @@ function Held({ of, n, unit, waiting }: { of: string; n: number | null; unit: st
 function WordField({ query }: { query: ProjectsQuery }) {
   const { store } = useApp();
   const typed = useTypedWords(query.q, q => store.setArg(projectsArg({ ...query, q })));
-  // 何をさがす欄か（読み上げの名前も、見える案内も同じ）
+  // 何をさがす欄か（読み上げの名前と、見える案内）
   const hint = query.tab === 'payees' ? '法人名か法人番号でさがす' : '事業名・府省・主要経費・予算事業IDでさがす';
   return (
     <div className="k-ask">
@@ -172,7 +172,8 @@ function WordField({ query }: { query: ProjectsQuery }) {
         className="inp"
         id="pjQ"
         type="search"
-        placeholder={hint}
+        // 電話の幅で、「でさがす」のために、さがせる欄の名前が切れないように
+        placeholder={hint.replace(/でさがす$/, '')}
         autoComplete="off"
         enterKeyHint="search"
         {...typed}

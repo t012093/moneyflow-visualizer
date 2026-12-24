@@ -167,10 +167,12 @@ describe('支出先のまとめ', () => {
     expect(further).toHaveLength(1);
     const g = further[0]!;
     expect(g.name).toBe('郡山市');
-    expect(mixedNames(g)).toBe(true);
+    expect(mixedNames(g)).toBe('ほかの名前の記載を含む');
+    // 2つ以上なら、いくつの名前かも言う（空白だけのちがいは、同じ名前）
+    expect(mixedNames({ name: g.name, rows: [...g.rows, { ...g.rows[0]!, name: '北の市' }, { ...g.rows[0]!, name: '北の　市' }] })).toBe('ほかの2つの名前の記載を含む');
     // 空白や全角・半角だけのちがいは、別の名前にしない
     expect(g.rows.map(r => otherName(r, g.name))).toEqual([null, 'いわき市', null]);
-    expect(mixedNames(groupPayees(list).direct[0]!)).toBe(false);
+    expect(mixedNames(groupPayees(list).direct[0]!)).toBe('');
   });
 
   it('支出先の画面：法人の名前とちがう名前で書かれていれば、シートの名前（2つ以上なら、名前ごとの金額も）', () => {

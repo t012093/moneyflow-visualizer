@@ -136,10 +136,14 @@ export function otherName(r: Pick<RsPayee, 'name'>, shown: string): string | nul
 }
 
 /**
- * まとめた行に、行の名前とちがう名前の記載があるか。元のシートで、同じ法人番号に別の名前（別の市、支社、1つの府省の中の局など）が
- * 書かれていることがある。まとめても、その名前を消さないために、行と契約の中身で言う
+ * まとめた行に、行の名前とちがう名前の記載があるときの、そのことば（無ければ ''）。元のシートで、同じ法人番号に別の名前
+ * （別の市、支社、1つの府省の中の局など）が書かれていることがある。まとめても、その名前を消さないために、行と契約の中身で言う。
+ * 2つ以上なら、いくつの名前かも言う（10の局の合計が、行の名前の局だけの金額に見えないように）
  */
-export const mixedNames = (g: Pick<PayeeGroup, 'name' | 'rows'>): boolean => g.rows.some(r => otherName(r, g.name) != null);
+export function mixedNames(g: Pick<PayeeGroup, 'name' | 'rows'>): string {
+  const n = new Set(g.rows.filter(r => otherName(r, g.name) != null).map(r => nameKey(r.name))).size;
+  return n ? `ほかの${n > 1 ? `${pieces(n)}の` : ''}名前の記載を含む` : '';
+}
 
 /** シートに「その他」という名前でまとめて書かれた支出先に付ける説明。画面のほかの「そのほか」「一覧に載っていない分」と取りちがえないように */
 export const payeeLabel = (name: string): string => (name === 'その他' ? 'その他（シートに、この名前でまとめて書かれた分）' : name);
@@ -265,7 +269,7 @@ export function flowBars(p: Pick<RsProject, 'years' | 'payees'>, payeeYear: numb
   else if (exceedsSpent(listed, spent)) payees = { kind: 'exceed', listed };
   else {
     const shown = direct.slice(0, top).filter(g => g.amount > 0);
-    const segments: FlowSegment[] = shown.map((g, i) => ({ key: g.key, name: payeeLabel(g.name) + (mixedNames(g) ? '（ほかの名前の記載を含む）' : ''), amount: g.amount, color: i + 1 }));
+    const segments: FlowSegment[] = shown.map((g, i) => ({ key: g.key, name: payeeLabel(g.name) + (mixedNames(g) && `（${mixedNames(g)}）`), amount: g.amount, color: i + 1 }));
     const rest = listed - shown.reduce((s, g) => s + g.amount, 0);
     if (rest > 0) segments.push({ key: 'rest', name: 'そのほか', amount: rest, color: 0 });
     // 丸めのちがい（執行額の 1% 未満）は「一覧に載っていない分」にしない

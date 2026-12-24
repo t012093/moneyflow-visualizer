@@ -120,7 +120,7 @@ function PayeeRow({ g, no, spent, base, max, amounts }: Omit<ListProps, 'colors'
           )}
         </>
       }
-      sub={[...methodsOf(g), mixedNames(g) ? 'ほかの名前の記載を含む' : ''].filter(Boolean).join(' ・ ')}
+      sub={[...methodsOf(g), mixedNames(g)].filter(Boolean).join(' ・ ')}
       mid={
         <>
           {over && <P className="k-state">この年度に使ったお金より大きい</P>}

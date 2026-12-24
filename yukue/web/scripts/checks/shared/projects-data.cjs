@@ -322,6 +322,7 @@ module.exports = ctx => {
       '支出先は、その先（再委託など）だけ': find(p => p.payees.length > 0 && p.payees.every(x => !x.direct)),
       '支出先は、名前だけ': find(p => p.payees.length > 0 && !paid(p)),
       '同じ支出先への記載が、いくつもある': find(p => groupsOf(p).length < p.payees.length),
+      '同じ法人番号に、別の名前がいくつもある（1つの府省の局など）': find(p => groupsOf(p).some(g => new Set(g.others).size > 5)),
       '同じ法人番号に、別の名前の記載がある': all.get('018657') ?? find(p => groupsOf(p).some(g => g.others.length)),
       'シートに「その他」とまとめて書かれた支出先がある': find(p => p.payees.some(x => x.name === 'その他' && x.direct) && spentIn(p)),
       '使えたお金が0なのに、使ったお金がある年度がある': find(p => p.years.some(y => y[5] === 0 && y[6] > 0)),
@@ -377,6 +378,12 @@ module.exports = ctx => {
       };
     });
 
+  /** 行の名前とちがう名前の記載があるときのことば（2つ以上なら、いくつの名前か） */
+  const mixedSay = g => {
+    const n = new Set(g.others.map(x => fold(x).replace(/ /g, ''))).size;
+    return n ? `ほかの${n > 1 ? `${n}${n < 10 ? 'つ' : '個'}の` : ''}名前の記載を含む` : '';
+  };
+
   /** 1つの事業の画面が、そのシートのとおりか */
   function compareSheet(where, p, got) {
     const { index } = ctx.data();
@@ -415,7 +422,7 @@ module.exports = ctx => {
     check(
       where,
       '行の名前とちがう名前の記載は、行でそう言い、契約の中身に、シートの名前を出す',
-      groups.every((g, i) => got.payees[i] && got.payees[i].sub.includes('ほかの名前の記載を含む') === g.others.length > 0 && JSON.stringify([...got.payees[i].others].sort()) === JSON.stringify(g.others.map(n => tight('シートの名前：' + n)).sort())),
+      groups.every((g, i) => got.payees[i] && (got.payees[i].sub.match(/ほかの(?:\d+[つ個]の)?名前の記載を含む/)?.[0] ?? '') === mixedSay(g) && JSON.stringify([...got.payees[i].others].sort()) === JSON.stringify(g.others.map(n => tight('シートの名前：' + n)).sort())),
       { want: groups.filter(g => g.others.length), got: got.payees.map(x => [x.sub, x.others]).slice(0, 6) }
     );
     check(where, '支出先の並びと、支払われた金額（同じ支出先への契約は足す。金額が無ければ「0円」とは言わない）', names && groups.every((g, i) => (g.amount > 0 ? got.payees[i].yen === yenText(g.amount) : got.payees[i].yen === null) && (g.amount > 0 || !paid || got.payees[i].none === '金額の記載なし')), { got: got.payees.map(x => [x.name, x.yen, x.none]).slice(0, 4), want: groups.slice(0, 4) });
