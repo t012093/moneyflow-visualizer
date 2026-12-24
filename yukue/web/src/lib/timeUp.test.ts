@@ -171,7 +171,7 @@ describe('ウォッチ・ホーム・政策の動きも、同じ時刻から', (
   it('同じ公募の動き：公募は終了と言い、締切をウォッチするボタンも出さない。意見募集は、制度の受付ではないので、日付だけで見る', () => {
     expect(callProgram(call, after)?.id).toBe('a');
     expect(callState(call, DAY, callProgram(call, before))).toMatchObject({ phase: 'open', left: 0 });
-    expect(callState(call, DAY, callProgram(call, after))).toMatchObject({ phase: 'closed', left: -1, line: '12月25日（金）で締め切られました' });
+    expect(callState(call, DAY, callProgram(call, after))).toMatchObject({ phase: 'closed', left: -1, line: '12月25日（金）15時で締め切られました', short: '公募は12月25日（金）15時で終了', sentence: '公募は12月25日（金）15時で締め切られました。' });
     expect(deadlineAhead(call, DAY, callProgram(call, before))).toBe(true);
     expect(deadlineAhead(call, DAY, callProgram(call, after))).toBe(false);
     expect(callState(other, DAY, callProgram(other, after))).toMatchObject({ phase: 'open', left: 0 });
