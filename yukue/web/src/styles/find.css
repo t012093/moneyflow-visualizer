@@ -38,7 +38,7 @@
 .fd-no-list:not([hidden]){margin-top:26px;border-top:1px solid var(--rule)}
 .fd-no-list .k-row:first-child{padding-top:28px}
 .fd-result{margin-top:26px}
-.fd-result .k-nums{column-gap:20px}
+.fd-result .k-nums{align-items:end;column-gap:20px}
 .fd-more{display:flex;flex-wrap:wrap;align-items:center;gap:10px 22px;font-size:16px}
 
 /* 地域：札と、ほかの地域をえらぶ欄 */
@@ -65,6 +65,8 @@
   .fd-pick{padding-top:18px}
   .fd-pick+.k-sec{padding-top:26px}
   .fd-row :is(.fd-why,.fd-cut,.fd-cutpast,.fd-same){grid-column:1/-1;font-size:16px}
+  /* 「ウォッチする」を押したあとの知らせ（保存できていない・ほかのタブで変わった）は、ボタンの下に */
+  .fd-row .keep-in{order:7;grid-column:1/-1;margin-top:12px}
   /* 補助金の行には「くわしく」が無いので、ボタンを幅いっぱいまで */
   .fd-jg .btn{grid-column:1/-1}
   .fd-other .sel{flex:1;min-width:0;max-width:none}
@@ -73,4 +75,8 @@
   .fd-aud{flex-wrap:nowrap;margin:0 calc(-1*var(--m));padding:3px var(--m);overflow-x:auto;scrollbar-width:none}
   .fd-aud::-webkit-scrollbar{display:none}
   .fd-aud .chip{flex:none}
+}
+/* 紙では、押すもの（ボタン・えらぶ札・設定の欄）を出さない */
+@media print{
+  .fd-row :is(.k-act,.k-more-b,.fd-ask,.fd-ai),.fd-pick,.fd-area,.fd-try,#fd-settings,#fd-no .k-two-b,#fd-asks .k-act,#v-find .k-after button{display:none}
 }
