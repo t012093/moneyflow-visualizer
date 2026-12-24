@@ -319,7 +319,7 @@ export function RsCredit({ source }: { source: RsIndexFile['source'] }) {
           ）
         </>
       )}
-      。ゆくえで集計し、表示のために加工しています。
+      <Ja text="。ゆくえで集計し、表示のために加工しています。" />
     </p>
   );
 }
