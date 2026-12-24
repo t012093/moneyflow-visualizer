@@ -1,5 +1,6 @@
 /** プロフィール（自分の設定）。この端末にだけ保存する。 */
-import { AIMS, BFORM, INCOME, INDUSTRY, KIDS, KIND, KOYO, OFORM, WORK } from '../content.ts';
+import { AIMS, BFORM, INCOME, INDUSTRY, KIDS, KIND, KOYO, OFORM, PREFS, WORK } from '../content.ts';
+import { plainCount } from './ime.ts';
 
 export type KindId = keyof typeof KIND;
 export type KidsId = keyof typeof KIDS;
@@ -63,21 +64,25 @@ const pick = <T extends string>(map: Record<T, string>, v: unknown): T | '' =>
   typeof v === 'string' && Object.hasOwn(map, v) ? (v as T) : '';
 const pickMany = <T extends string>(map: Record<T, string>, v: unknown): T[] =>
   Array.isArray(v) ? [...new Set(v.filter((x): x is T => typeof x === 'string' && Object.hasOwn(map, x)))] : [];
-const text = (v: unknown): string => (typeof v === 'string' ? v : typeof v === 'number' && Number.isFinite(v) ? String(v) : '');
+/** 数の欄の値：欄が書くもの（6けたまでの数字）だけ。ほかの字があれば、当て推量で読まずに捨てる */
+const count = (v: unknown): string => {
+  const s = typeof v === 'string' || typeof v === 'number' ? plainCount(String(v)) : '';
+  return /^\d{1,6}$/.test(s) ? s : '';
+};
 
-/** 保存されていた値を、いまの型に合わせて読み直す（知らない値は捨てる） */
+/** 保存されていた値を、いまの型に合わせて読み直す（知らない値・設定の欄が書かない値は捨てる） */
 export function cleanProfile(saved: unknown): Profile {
   if (!isObj(saved)) return { ...PF0, kids: [], aims: [] };
   return {
     kind: pick(KIND, saved.kind),
-    pref: text(saved.pref),
+    pref: typeof saved.pref === 'string' && PREFS.includes(saved.pref) ? saved.pref : '',
     kids: pickMany(KIDS, saved.kids),
     work: pick(WORK, saved.work),
     koyo: pick(KOYO, saved.koyo),
     income: pick(INCOME, saved.income),
     bform: pick(BFORM, saved.bform),
-    staff: text(saved.staff),
-    years: text(saved.years),
+    staff: count(saved.staff),
+    years: count(saved.years),
     industry: pick(INDUSTRY, saved.industry),
     aims: pickMany(AIMS, saved.aims),
     oform: pick(OFORM, saved.oform),
