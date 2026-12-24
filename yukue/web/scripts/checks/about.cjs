@@ -276,7 +276,7 @@ async function walk(v) {
     const brief = rules.find(r => r.head === '新しい動き');
     const method = data.briefing && data.briefing.method;
     check(where, 'このサイトについて：新しい動きの作り方は、まとめのファイルに書いてあるとおり', !!brief && (!data.briefing || brief.by === (method === 'ai' ? '規則とAI' : method === 'curated' ? '人' : '規則')), { brief, method });
-    // 段階は、題か説明に段階を言うことばがあるときと、閣議で決めた案件にだけ付ける（collector/src/classify.ts）。分からないときに付けないことを、ここでも言う
+    // 段階は、題か説明に段階を言うことばがあるときと、元のページから段階が分かる案件（閣議・国会・意見募集・補助金）に付ける（collector/src/classify.ts と sources/）。分からないときに付けないことを、ここでも言う
     const stageFold = page.locator('#about-rules details.fold-row', { has: page.locator('.fold-h', { hasText: '種類・分野・段階・重要度' }) });
     await stageFold.locator('summary').click();
     const stageBody = (await stageFold.locator('.fold-b').innerText()).trim();
