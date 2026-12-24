@@ -1,10 +1,10 @@
-/** 政策の動きの絞り込みの欄（帯の「絞り込む」で開く）：分野、ことば、すべての発表。えらぶと、すぐ一覧に効く */
+/** 政策の動きの絞り込みの欄（帯の「絞り込む」で開く）：分野、ことば、定例の発表。えらぶと、すぐ一覧に効く */
 import { useMemo, type ChangeEvent, type CompositionEvent } from 'react';
 import { isThemeId } from '../../content.ts';
 import { useApp, useUi } from '../../state/context.ts';
 import type { ThemeId } from '../../types.ts';
 import { Chip } from '../Bits.tsx';
-import { Section } from '../Kit.tsx';
+import { Ja, Section } from '../Kit.tsx';
 
 /** さがす欄の文字と、その受け取り（components/listWords.ts の useTypedWords） */
 interface Typed {
@@ -44,7 +44,7 @@ export function UpdateFilters({ typed }: { typed: Typed }) {
   const st = useUi();
   const routine = model.updates.some(u => u.noise);
   return (
-    <Section id="upFP" title="絞り込み" note="発表元がちがっても、種類といまの段階をそろえて並べます。">
+    <Section id="upFP" title="絞り込み" note="分野やことばで、一覧の動きを絞れます。">
       <Themes />
       <div className="k-field">
         <label className="k-label" htmlFor="upQ">
@@ -55,11 +55,13 @@ export function UpdateFilters({ typed }: { typed: Typed }) {
         </div>
       </div>
       <div className="k-field">
-        <p className="k-label">人事・入札・会見など</p>
+        <p className="k-label">
+          <Ja text="定例の発表（人事・入札・会見など）" />
+        </p>
         <div className="k-opts">
           <label className="up-all" htmlFor="upAll">
             <input type="checkbox" id="upAll" checked={st.upAll} aria-describedby="upAllN" onChange={e => store.setUpAll(e.target.checked)} />
-            <span>すべての発表を表示</span>
+            <span>定例の発表も出す</span>
           </label>
           <span className="k-hint" id="upAllN">
             {routine ? 'ふだんの一覧には出していません。' : 'いまの一覧には、ありません。'}

@@ -164,7 +164,7 @@ describe('政策の動き', () => {
     expect(store.getState().openUp).toBeNull();
   });
 
-  it('押してえらんだ条件（種類・分野・すべての発表・条件を外す）は、アドレスに書いて履歴に積む', () => {
+  it('押してえらんだ条件（種類・分野・定例の発表・条件を外す）は、アドレスに書いて履歴に積む', () => {
     const { store, env, pushed, replaced } = track();
     store.setUpType('law');
     expect(env.hash).toBe('updates/type=law');
@@ -252,7 +252,7 @@ describe('政策の動き', () => {
     expect(env.hash).toBe('updates/type=law');
     expect(pushed).toEqual(['updates/type=law']);
     expect(pointedUpdateId(model, store.getState())).toBeNull();
-    // 打ったことば・「すべての発表」でも、節で開いていた動きは持ち越さない（アドレスに open= が付かない）
+    // 打ったことば・「定例の発表も出す」でも、節で開いていた動きは持ち越さない（アドレスに open= が付かない）
     store.show('#updates/u130');
     store.setUpQuery('子');
     expect(env.hash).toBe('updates/q=%E5%AD%90');

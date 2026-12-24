@@ -35,7 +35,7 @@ async function walk(v) {
   await go('updates');
   // 決まった言葉で新しさを言わない（「毎日更新」とは書かない）。この一覧を集めた日時を、ホーム・このサイトについてと同じ言い方で
   const upEyebrow = await text('#v-updates .eyebrow');
-  check(where, '帯の終わりの1行：この一覧を集めた日時と、集めたところ（集めていない官報は書かない）', upEyebrow.replace(/\s+/g, ' ') === `集めた日時 ${agoAt(data.updates.generatedAt, today)} 各府省・国会・Jグランツから`, upEyebrow);
+  check(where, '帯の終わりの1行：この一覧を集めた日時と、集めたところ（集めていない官報は書かない）', upEyebrow.replace(/\s+/g, ' ') === `集めた日時 ${agoAt(data.updates.generatedAt, today)} 各府省・国会・補助金の申請システム「Jグランツ」から`, upEyebrow);
   check(where, '政策の動き：「毎日更新」とは書かない', !(await text('#v-updates')).includes('毎日更新'), undefined);
   const shownAtFirst = await count('.up');
   check(where, '最初に出すのは60件まで', shownAtFirst === Math.min(60, visible.length), { shownAtFirst, visible: visible.length });
@@ -84,17 +84,17 @@ async function walk(v) {
     await page.click('.feed-more button');
     check(where, 'もっと見る：60件ずつふえる', (await count('.up')) === Math.min(120, visible.length), await count('.up'));
   } else skip(where, 'もっと見る：60件ずつふえる', `ふだん出す動きが60件より多くない（${visible.length}件）`);
-  // すべての発表
+  // 定例の発表も出す
   await upOpen(page);
   await page.locator('#upAll').check();
   const allShown = await count('.up');
-  check(where, 'すべての発表を表示', allShown === Math.min(60, data.updates.items.length), allShown);
+  check(where, '「定例の発表も出す」', allShown === Math.min(60, data.updates.items.length), allShown);
   await upOpen(page);
   await page.locator('#upAll').uncheck();
-  // 人事などが混ざる：ふだん外す発表のいちばん新しい1件は、ふだんは出ず、「すべての発表」で出る（ことばの欄にその題を入れて見る。
+  // 人事などが混ざる：ふだん外す発表のいちばん新しい1件は、ふだんは出ず、「定例の発表も出す」で出る（ことばの欄にその題を入れて見る。
   // 動きが60件より多いと、はじめの60件にふだん外す発表が入るとはかぎらないので、1件を決めて見る）。データに無ければ、ふだん外す発表でない、
   // いちばん新しい実際の動きを写して、ふだん外す印を付けたもので見る（cases.cjs の noiseUpdate）
-  const nzC = await caseOf('すべての発表：人事などが混ざる', data.updates.items.filter(u => u.noise).sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0))[0], () => cases.noiseUpdate(data), 'データに、ふだん外す発表が無い', '#updates');
+  const nzC = await caseOf('定例の発表も出す：人事などが混ざる', data.updates.items.filter(u => u.noise).sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0))[0], () => cases.noiseUpdate(data), 'データに、ふだん外す発表が無い', '#updates');
   const nz = nzC.item;
   if (nz) {
     await upFill(page, nz.title);
@@ -102,7 +102,7 @@ async function walk(v) {
     await page.locator('#upAll').check();
     await page.waitForSelector(`[id="up-${nz.id}"]`, { timeout: 5000 }).catch(() => undefined);
     const all = await count(`[id="up-${nz.id}"]`);
-    check(where, 'すべての発表：人事などが混ざる（ふだん外す発表の1件は、ふだんは出ず、すべての発表で出る）', usual === 0 && all === 1, { usual, all });
+    check(where, '定例の発表も出す：人事などが混ざる（ふだん外す発表の1件は、ふだんは出ず、「定例の発表も出す」で出る）', usual === 0 && all === 1, { usual, all });
     await page.locator('#upAll').uncheck();
     await upFill(page, '');
   }
@@ -258,7 +258,7 @@ async function walk(v) {
   await cabinetC.done();
   // 閣議で配っただけの資料（ページの「配布」の欄。集めたときの説明は「…の閣議で、資料として配布されました。」）は、決めたことではない。
   // 行に段階の札と目盛りを出さず、開いた中にも「段階：」の行と「決定」を出さない（前は、印の無い案件をすべて「閣議で決定」と書き、
-  // 「労働力調査報告」に閣議決定の札を付けていた）。定型の扱いなので、「すべての発表を表示」で見る
+  // 「労働力調査報告」に閣議決定の札を付けていた）。定型の扱いなので、「定例の発表も出す」で見る
   const handedC = await caseOf(
     '閣議で配った資料：段階も「決定」も言わない',
     data.updates.items.find(u => u.sourceId === 'kakugi' && /^\d+月\d+日の閣議で、資料として配布されました。/.test(u.summary)),
@@ -447,7 +447,7 @@ async function made(R) {
     check(where, '題と同じ「正式な名前」は出さない', !(await page.locator('[id="up-syn:same"]').innerText()).includes('正式な名前：'), undefined);
     await upOpen(page);
     await page.locator('#upAll').check();
-    check(where, 'すべての発表を表示：人事なども出る（同じ日は重要度の高い順で先頭）', (await page.locator('.up').first().getAttribute('id')) === 'up-syn:noise', await page.locator('.up').first().getAttribute('id'));
+    check(where, '定例の発表も出す：人事なども出る（同じ日は重要度の高い順で先頭）', (await page.locator('.up').first().getAttribute('id')) === 'up-syn:noise', await page.locator('.up').first().getAttribute('id'));
     await upOpen(page);
     await page.locator('#upAll').uncheck();
     await upFill(page, 'どこかの省');
@@ -1101,7 +1101,7 @@ async function firstScreen(R) {
       const p = document.querySelector('#v-updates .eyebrow');
       if (!p) return ['（集めた日時の行が無い）'];
       const text = p.textContent;
-      const words = ['集めた日時', '各府省', '国会', 'Jグランツから', ...(text.match(/(?:\d{4}年)?\d+月\d+日（[日月火水木金土]）\d+:\d+|（[^）]+）/g) || [])];
+      const words = ['集めた日時', '各府省', '国会', '補助金の', '申請システム', '「Jグランツ」から', ...(text.match(/(?:\d{4}年)?\d+月\d+日（[日月火水木金土]）\d+:\d+|（[^）]+）/g) || [])];
       const nodes = [];
       const walker = document.createTreeWalker(p, NodeFilter.SHOW_TEXT);
       for (let n = walker.nextNode(); n; n = walker.nextNode()) nodes.push(n);
@@ -1565,7 +1565,7 @@ async function hidden(R) {
   const routine = ['news', 'news', 'system'].map((type, i) => ({ id: `syn:hide${i}`, sourceId: src.sourceId, firstSeen: src.firstSeen, date: src.date, type, theme: 'social', title: `${TITLE}${i + 1}`, summary: '', ministry: '確認省', importance: 1, enriched: 'rules', links: [], noise: true }));
   const items = [...routine, ...data.updates.items];
   const noise = items.filter(u => u.noise);
-  const said = n => (n ? `人事・入札・会見などの${n.toLocaleString('ja-JP')}件は、数に入れていません。` : '');
+  const said = n => (n ? `定例の発表（人事・入札・会見など）${n.toLocaleString('ja-JP')}件は、数に入れていません。` : '');
   for (const frame of NEW_FRAMES) {
     const where = `政策の動きの隠しているもの/${frame[0]}/${frame[2]}`;
     console.log(`\n== ${where} ==`);
@@ -1587,14 +1587,14 @@ async function hidden(R) {
     await upOpen(page);
     await page.locator('#upAll').check();
     const b1 = await bandOf(page);
-    check(where, '「すべての発表を表示」で、人事などの発表も数に入り、行にも出る。入れていないことの1文は消え、条件の札で言う', b1.left === '' && b1.n === items.length && b1.kinds[0].n === items.length && b1.conds.join() === 'すべての発表' && b1.line.startsWith('載せている動きは、'), b1);
+    check(where, '「定例の発表も出す」で、人事などの発表も数に入り、行にも出る。入れていないことの1文は消え、条件の札で言う', b1.left === '' && b1.n === items.length && b1.kinds[0].n === items.length && b1.conds.join() === '定例の発表も' && b1.line.startsWith('載せている動きは、'), b1);
     await upFill(page, TITLE);
     await page.waitForFunction(() => document.querySelectorAll('#v-updates .feed article.up').length === 3);
     await page.locator('#upAll').uncheck();
     await page.waitForSelector('#v-updates .nr');
     const b2 = await bandOf(page);
     const nr = (await page.locator('#v-updates .nr').innerText()).replace(/\s+/g, '');
-    check(where, '条件に合うのが人事などの発表だけのとき：0件（大きな数にしない）と、入れていない3件と、並べる方法を言う', b2.line === '条件に合う動きは、0件です。' && b2.big === 0 && b2.left === said(3) && nr.includes(`「${TITLE}」に合う動きは、ありません。`) && nr.includes('人事・入札・会見などは、「すべての発表を表示」で並べます。'), { b2, nr });
+    check(where, '条件に合うのが人事などの発表だけのとき：0件（大きな数にしない）と、入れていない3件と、並べる方法を言う', b2.line === '条件に合う動きは、0件です。' && b2.big === 0 && b2.left === said(3) && nr.includes(`「${TITLE}」に合う動きは、ありません。`) && nr.includes('定例の発表（人事・入札・会見など）は、「定例の発表も出す」で並べます。'), { b2, nr });
     await s.done();
 
     // 実データのまま：人事などの発表が無ければ、何も言わない。条件は、欄をたたんでいても、4つとも帯の札で言う。札は1つずつ外せる
@@ -1603,7 +1603,7 @@ async function hidden(R) {
     const args = { type: 'news', theme, q: 'の', all: '1' };
     const r = await openFeed(R, where, frame, { hash: '#updates/' + new URLSearchParams(args).toString() });
     const match = { type: u => kindOf(u) === 'news', theme: u => u.theme === theme, q: u => norm(`${u.title}\n${u.summary}\n${u.ministry}`).includes('の'), all: () => true };
-    const words = { type: '発表', theme: themeName, q: '「の」', all: 'すべての発表' };
+    const words = { type: '発表', theme: themeName, q: '「の」', all: '定例の発表も' };
     let on = ['type', 'theme', 'q', 'all'];
     for (;;) {
       const b = await bandOf(r.page);

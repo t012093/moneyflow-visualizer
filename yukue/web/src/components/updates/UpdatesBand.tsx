@@ -25,7 +25,9 @@ function Collected({ today }: { today: string }) {
       <span>
         <span className="up-nw">各府省・</span>
         <span className="up-nw">国会・</span>
-        <span className="up-nw">Jグランツから</span>
+        <span className="up-nw">補助金の</span>
+        <span className="up-nw">申請システム</span>
+        <span className="up-nw">「Jグランツ」から</span>
       </span>
     </p>
   );
@@ -45,10 +47,10 @@ export function UpdatesBand({ n, conds, open, onOpen }: Props) {
   const { store, model } = useApp();
   const st = useUi();
   const counts = typeCounts(model.updates, { type: 'all', theme: st.upTheme, query: st.upQuery, showAll: st.upAll });
-  /** 出していない、人事・入札・会見など（帯の件数にも、種類の数にも入れていない） */
+  /** 出していない、定例の発表（人事・入札・会見など。帯の件数にも、種類の数にも入れていない） */
   const left = routineLeft(model.updates, { type: st.upType, theme: st.upTheme, query: st.upQuery, showAll: st.upAll });
   const kinds = [{ k: 'all' as const, label: 'すべて' }, ...TYPE_IDS.map(k => ({ k, label: TYPES[k].n }))];
-  /** 一覧を減らす条件があるか（「すべての発表」は、増やす条件） */
+  /** 一覧を減らす条件があるか（「定例の発表も」は、増やす条件） */
   const narrowed = conds.some(c => c.key !== 'all');
   // 札は消えるので、フォーカスは絞り込みのボタンへ
   const drop = (c: UpdateCond): void => {
@@ -82,7 +84,7 @@ export function UpdatesBand({ n, conds, open, onOpen }: Props) {
               ))}
             </div>
           )}
-          {left > 0 && <P className="k-sup up-left">{`人事・入札・会見などの${left.toLocaleString('ja-JP')}件は、数に入れていません。`}</P>}
+          {left > 0 && <P className="k-sup up-left">{`定例の発表（人事・入札・会見など）${left.toLocaleString('ja-JP')}件は、数に入れていません。`}</P>}
           <Collected today={st.today} />
         </>
       }
