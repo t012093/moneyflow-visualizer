@@ -252,6 +252,7 @@ div.k-sup>.srcl{margin-left:12px}
 /* 押すところは高さ44pxから。文の中のものは、行の高さを変えずに、押せる所だけを上下に広げる */
 @media (max-width:1023.98px),(pointer:coarse){
   .pj .k-band-b .lnk,.pj .k-fold-t,.pj-crumb a,.pj-more-note .lnk,.pj-note .lnk,.pj-cats .lnk,.pj-title-more,.pj-clamp-w .lnk{display:inline-block;min-height:44px;padding:9px 0;line-height:26px}
+  .pj-more-note .lnk{display:block;width:fit-content;margin:0}
   .pj-crumb{gap:0 10px}
   .pj .k-fold-t{display:inline-flex}
   .pj-about>summary{min-height:44px}

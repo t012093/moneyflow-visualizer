@@ -592,3 +592,49 @@ describe('markQuery（当たった所の印）', () => {
     expect(marks('医療', '')).toEqual([]);
   });
 });
+
+describe('短いカタカナのことば（3文字まで）：そのことばだけで書いてあるものを、先に', () => {
+  const fields: readonly FieldSpec[] = [
+    { key: 't', w: 30, name: true },
+    { key: 'c', w: 3, ex: true, kana: true, label: '確かめること' }
+  ];
+  const of = (rows: readonly (readonly [string, string?])[]): Corpus => ({
+    kind: 'programs',
+    fields,
+    docs: rows.map(([t, c]) => makeDoc([t, c], 0, { kana: 1 })),
+    raw: i => [rows[i]?.[0] ?? '', rows[i]?.[1] ?? ''],
+    hit: i => ({ kind: 'programs', id: String(i), title: rows[i]?.[0] ?? '', context: '', href: '#', external: false })
+  });
+  const titles = (c: Corpus, q: string): string[] => searchCorpus(c, parseQuery(q), 20).hits.map(h => h.title);
+  const found = (c: Corpus, q: string) => searchCorpus(c, parseQuery(q), 20).short;
+
+  it('「レジ」：クレジット・レジリエンスは、題がことばで始まっていても、あとに。1件も減らさない', () => {
+    const c = of([['レジリエンス強化'], ['クレジット制度'], ['ＰＯＳレジの改修'], ['ソフトウェア', '（レジやパソコンなどの機器）']]);
+    expect(titles(c, 'レジ')).toEqual(['ＰＯＳレジの改修', 'ソフトウェア', 'レジリエンス強化', 'クレジット制度']);
+    expect(titles(c, 'ﾚｼﾞ')).toEqual(titles(c, 'レジ'));
+    expect(found(c, 'レジ')).toEqual({ alone: 2, hidden: 0, longer: ['レジリエンス', 'クレジット'] });
+  });
+  it('そのことばだけ：記号・漢字・英字・ひらがなが隣にあってもよい。長音が続けば、長いことばの一部', () => {
+    const c = of([['バス・タクシー'], ['路線バス'], ['BRTバスの整備'], ['バスー'], ['ばす停'], ['マイクロバス'], ['よりフォーラム']]);
+    expect(found(c, 'バス')).toMatchObject({ alone: 4, longer: ['バスー', 'マイクロバス'] });
+    expect(found(c, 'リフォ')).toMatchObject({ alone: 0, longer: [] });
+  });
+  it('3つ以上の音のことばは、終わりの長音のちがいを、ちがうことばとみなさない（さがすときと同じ）', () => {
+    const c = of([['サーバーワークス'], ['サーバーの更新'], ['人口センサス']]);
+    expect(titles(c, 'サーバ')).toEqual(['サーバーの更新', 'サーバーワークス']);
+    expect(found(c, 'センサ')).toMatchObject({ alone: 0, longer: ['センサス'] });
+  });
+  it('4文字以上のカタカナ・ひらがな・漢字のことばの並びは、変わらない', () => {
+    const c = of([['クレジットカード'], ['クレジット制度'], ['ごみの処理']]);
+    for (const q of ['クレジット', 'ごみ', '制度']) expect(found(c, q), q).toBeUndefined();
+  });
+  it('「確かめること」（kana の欄）は、カタカナのことばだけで見る。ひらがなで書いてある所には当てない', () => {
+    const c = of([['ソフトウェア', 'レジやパソコンなどの機器か。使っていないか'], ['その他', '']]);
+    expect(titles(c, 'パソコン')).toEqual(['ソフトウェア']);
+    expect(searchCorpus(c, parseQuery('パソコン'), 1).hits[0]?.excerpt).toBe('確かめること：レジやパソコンなどの機器か。使っていないか');
+    for (const q of ['機器', 'イカ', 'いか']) expect(titles(c, q), q).toEqual([]);
+  });
+  it('種類の順：そのことばだけのものがある種類が、題に長いことばのある種類より先', () => {
+    expect(orderKinds([{ kind: 'projects', strength: 2 }, { kind: 'programs', strength: 0, short: { alone: 1, hidden: 0, longer: [] } }])).toEqual(['programs', 'projects']);
+  });
+});

@@ -1,7 +1,10 @@
 /** 何も見つからなかったとき：帯の1文（見つからなかったこと）の下に、つぎにできることと、何をさがしたか */
-import type { ReactNode } from 'react';
+import { useMemo, type ReactNode } from 'react';
+import { ASK_CITY } from '../../lib/about.ts';
+import { namesTown } from '../../lib/place.ts';
 import { plainSearchArg } from '../../lib/search/arg.ts';
 import { quoteText } from '../../lib/search/engine.ts';
+import { fewerWords } from '../../lib/search/fewer.ts';
 import { KIND_NAMES, SEARCH_KINDS } from '../../lib/search/types.ts';
 import { noHitHelp, PART_DONE, PART_NAME, stateWord } from '../../lib/search/view.ts';
 import { routeHref } from '../../state/route.ts';
@@ -9,12 +12,13 @@ import { LOAD_FAILED } from '../FileNote.tsx';
 import { P, Section } from '../Kit.tsx';
 import type { ResultsProps } from './SearchResults.tsx';
 
-/** 「ことばを減らす」の札に見せる長さ。札は折り返さないので、320px の幅に入る長さまで（行き先は、そのことばの全部でさがす） */
-const WORD_CHIP_MAX = 16;
-
 export function NoHits({ results, data, onClear }: ResultsProps) {
-  const { states, grants, retry } = data;
-  const help = noHitHelp(results.query, states, grants);
+  const { corpora, states, grants, retry } = data;
+  const { text } = results.query;
+  const help = noHitHelp(states, grants);
+  const fewer = useMemo(() => fewerWords(text, corpora), [text, corpora]);
+  // 読めていない種類があるあいだは、件数を言わない（押した先の数は、もっと多いかもしれない）
+  const sure = !help.loading.length && !help.skipped.length && !help.part;
   const searched = SEARCH_KINDS.filter(k => states[k] === 'ready');
   // 受付中の補助金をまださがせていなければ、制度と補助金は「人が確かめた制度だけ」をさがした
   const names = searched.map(k => (k === 'programs' && help.part ? `${KIND_NAMES[k]}（${PART_DONE}だけ）` : KIND_NAMES[k]));
@@ -26,15 +30,21 @@ export function NoHits({ results, data, onClear }: ResultsProps) {
   return (
     <Section id="sx-s-none" headId="sx-nh" className="sx-nohit" title="さがし方を変える">
       <dl className="k-dl">
-        {help.words.length > 0 && (
-          <Line name="ことばを減らす">
+        {fewer && (
+          <Line name={fewer.drop ? 'ことばを1つ減らす' : '1つのことばでさがす'}>
             <span className="chips">
-              {help.words.map(w => (
-                <a key={w} className="chip" href={routeHref('search', plainSearchArg(w))}>
-                  {quoteText(w, WORD_CHIP_MAX)}
+              {fewer.tries.map(t => (
+                <a key={t.text} className="chip" href={routeHref('search', plainSearchArg(t.text))}>
+                  {quoteText(t.text)}
+                  {sure && <small>{`${t.hits.toLocaleString('ja-JP')}件`}</small>}
                 </a>
               ))}
             </span>
+          </Line>
+        )}
+        {namesTown(text) && (
+          <Line name="市区町村の制度">
+            <P>{`市区町村の制度は、Jグランツに出ている補助金のほかは、載せていません。${ASK_CITY}`}</P>
           </Line>
         )}
         <Line name="書き方を変える">

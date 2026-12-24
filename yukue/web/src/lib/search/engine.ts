@@ -12,12 +12,15 @@
  *   ・かなの終わりの長音（ー）は、ことばの側で外してくらべる（「コンピューター」と「コンピュータ」は、どちらでも両方に当たる）。
  *     ただし外すのは、3つ以上の音が残るときだけ（「カー」を「か」にすると、関係のないものに当たる）。
  *     外したことばは、別のことばの途中で切れる所（「エコカ」と「エコカンパニー」）には当てない
+ *   ・3文字までのカタカナのことば（「レジ」）は、長いことばの一部（「クレジット」「レジリエンス」）にも当たりやすいので、
+ *     そのことばだけで書いてあるもの（前にもうしろにも、カタカナと長音が続かない）を先に出す。当たるもの自体は減らさない（standsAlone）
+ *   ・カタカナだけのことばは、物の名前（「レジ」「パソコン」）のことが多いので、制度の「確かめること」（FieldSpec.kana の欄）も見る
  *   ・13桁の法人番号（空白やハイフンが入っていてもよい）は、その支出先に直接当てる。6桁の事業IDも同じ
  *   ・ことばは QUERY_MAX 文字まで。それより長いことばは、はじめの QUERY_MAX 文字でさがし、切ったことを Query.clipped で伝える
  * 種類ごとの並べ方とは別に、種類（まとまり）の並べ方は orderKinds に書く。
  */
-import { foldText, markTerms, queryTerms, type TextPart } from '../text.ts';
-import { BONUS, SEARCH_KINDS, type Corpus, type Doc, type FieldSpec, type KindResult, type SearchHit, type SearchKind, type SearchOptions, type Strength } from './types.ts';
+import { foldText, foldWidth, markTerms, queryTerms, toHiragana, type TextPart } from '../text.ts';
+import { BONUS, SEARCH_KINDS, type Corpus, type Doc, type FieldSpec, type KindResult, type SearchHit, type SearchKind, type SearchOptions, type ShortFound, type Strength } from './types.ts';
 
 /** 1つの種類について、はじめに出す件数 */
 export const FIRST_LIMIT = 5;
@@ -34,6 +37,12 @@ export function foldField(v: FieldValue): string {
     .join('\n');
 }
 
+/** ひらがなを、当たらない記号にする。カタカナのことばだけで見る欄（FieldSpec.kana）で、「イカ」が「…していないか」に当たらないように */
+function katakanaOnly(v: FieldValue): FieldValue {
+  const drop = (s: string): string => s.normalize('NFKC').replace(/[ぁ-ゖ]/g, '・');
+  return v == null ? v : typeof v === 'string' ? drop(v) : v.map(drop);
+}
+
 /** 欄の値を、画面に出す1つの文字列にする（並びは「、」でつなぐ） */
 export function rawField(v: FieldValue): string {
   if (v == null) return '';
@@ -41,10 +50,12 @@ export function rawField(v: FieldValue): string {
   return v.filter(Boolean).join('、');
 }
 
-/** 1件を、さがしやすい形にする（そろえるのは、ここで1回だけ） */
-export function makeDoc(values: readonly FieldValue[], rank: number, extra: { code?: string; noise?: boolean } = {}): Doc {
-  const f = values.map(foldField);
-  const doc: Doc = { f, all: f.filter(Boolean).join('\n'), rank: Number.isFinite(rank) ? rank : 0 };
+/** 1件を、さがしやすい形にする（そろえるのは、ここで1回だけ）。kana は、カタカナのことばのときだけ見る欄の番号（FieldSpec.kana） */
+export function makeDoc(values: readonly FieldValue[], rank: number, extra: { code?: string; noise?: boolean; kana?: number } = {}): Doc {
+  const f = values.map((v, k) => foldField(k === extra.kana ? katakanaOnly(v) : v));
+  const doc: Doc = { f, all: f.filter((v, k) => v && k !== extra.kana).join('\n'), rank: Number.isFinite(rank) ? rank : 0 };
+  const kana = extra.kana === undefined ? '' : f[extra.kana];
+  if (kana) doc.kana = kana;
   if (extra.code) doc.code = extra.code;
   if (extra.noise) doc.noise = true;
   return doc;
@@ -59,6 +70,10 @@ export interface Query {
   terms: string[];
   /** terms のうち、終わりの長音を外したもの（別のことばの途中で切れている所には当てない。hasTerm） */
   cut: ReadonlySet<string>;
+  /** terms のうち、カタカナだけで打ったもの */
+  kana: ReadonlySet<string>;
+  /** terms のうち、SHORT_KANA 文字までのカタカナで打ったものと、打ったままのことば（全角にそろえたもの） */
+  short: ReadonlyMap<string, string>;
   /** そろえたことばを、1つの空白でつないだもの（名前とくらべる） */
   whole: string;
   /** 13桁の法人番号として読めるとき、その数字 */
@@ -144,6 +159,47 @@ export function hasTerm(text: string, term: string, cut: boolean): boolean {
   return false;
 }
 
+/** これまでの長さのカタカナのことばは、そのことばだけで書いてあるものを先に出す（standsAlone） */
+export const SHORT_KANA = 3;
+
+/** カタカナと長音 */
+const KATAKANA = /[ァ-ヶー]/;
+const KATAKANA_WORD = /^[ァ-ヶ][ァ-ヶー]*$/;
+const HIRAGANA_WORD = /^[ぁ-ゖ][ぁ-ゖー]*$/;
+
+/**
+ * text（書いてあるまま）の中で、短いことば term（そろえたもの）が当たっている所を、ひと続きのカタカナの中のどこか、として返す。
+ * alone：そのことばだけで書いてある（すぐ前にも、すぐあとにも、カタカナと長音が無い。「ごみ」のように、ひらがなで書いてあるものも）。
+ * longer：カタカナで書いてあるときの、それを含む、ひと続きのカタカナ。「よりフォーラム」のように、ひらがなとカタカナにまたがる所は、どちらでもない。
+ * 終わりの長音のちがい（「サーバ」と「サーバー」）は、さがすときと同じく、3つ以上の音があることばなら、ちがうことばとはみなさない
+ */
+function kanaSpots(text: string, term: string): { alone: boolean; longer: string | null }[] {
+  const written = foldWidth(text);
+  const folded = toHiragana(written);
+  const out: { alone: boolean; longer: string | null }[] = [];
+  for (let at = folded.indexOf(term); at >= 0; at = folded.indexOf(term, at + 1)) {
+    let from = at;
+    let to = at + term.length;
+    if (moraCount(term) >= MIN_TRIMMED_MORAE) while (written[to] === 'ー') to++;
+    const end = to;
+    while (from > 0 && KATAKANA.test(written[from - 1] ?? '')) from--;
+    while (KATAKANA.test(written[to] ?? '')) to++;
+    const as = written.slice(at, at + term.length);
+    const kata = KATAKANA_WORD.test(as);
+    const alone = from === at && to === end && (kata || HIRAGANA_WORD.test(as));
+    out.push({ alone, longer: kata && !alone ? written.slice(from, to) : null });
+  }
+  return out;
+}
+
+/** 短いカタカナのことばが、どれも、そのことばだけで書いてある所を持つか（values は、項目のもとの欄） */
+export const standsAlone = (values: readonly string[], q: Pick<Query, 'short'>): boolean =>
+  [...q.short.keys()].every(t => values.some(v => kanaSpots(v, t).some(s => s.alone)));
+
+/** 例に引く、長いことばの数と、その長さ（これより長いひと続きは、帯の1文に引かない） */
+const SHORT_EXAMPLES = 3;
+const LONGER_MAX = 12;
+
 export function parseQuery(input: string): Query {
   // 長すぎることばは、そろえる前に切る（そろえるのも、くらべるのも、切ったあとのことばだけ）
   const { text, clipped } = clipQuery(input);
@@ -155,6 +211,14 @@ export function parseQuery(input: string): Query {
     if (s !== t) cut.add(s);
   }
   const terms = [...new Set(typed.map(trimLongVowel))];
+  const kana = new Set<string>();
+  const short = new Map<string, string>();
+  for (const w of text.normalize('NFKC').split(/\s+/)) {
+    if (!KATAKANA_WORD.test(w)) continue;
+    const term = trimLongVowel(foldText(w));
+    kana.add(term);
+    if (w.length <= SHORT_KANA && !short.has(term)) short.set(term, w);
+  }
   const folded = foldText(text);
   // 全角の数字やハイフンは foldText（NFKC）で半角になる。区切りを取って、数字だけかを見る
   const compact = folded.replace(NUMBER_SEPARATORS, '');
@@ -162,6 +226,8 @@ export function parseQuery(input: string): Query {
     text,
     terms,
     cut,
+    kana,
+    short,
     whole: terms.join(' '),
     corp: /^\d{13}$/.test(compact) ? compact : null,
     projectId: /^\d{6}$/.test(folded) ? folded : null,
@@ -209,12 +275,16 @@ function nameMatch(value: string, whole: string, cutEnd: boolean): 0 | 1 | 2 {
   return best;
 }
 
+/** 1件に、ことば term（q のことばの1つ）があるか。カタカナのことばなら、kana の欄も見る */
+export const docHas = (doc: Doc, term: string, q: Pick<Query, 'cut' | 'kana'>): boolean =>
+  hasTerm(doc.all, term, q.cut.has(term)) || (doc.kana !== undefined && q.kana.has(term) && hasTerm(doc.kana, term, q.cut.has(term)));
+
 /** 当たらなければ null */
 export function scoreDoc(doc: Doc, fields: readonly FieldSpec[], q: Query): Scored | null {
   if (isCodeOf(doc.code, q)) return { score: BONUS.exact * 2, exact: true, org: false, titled: true };
   if (!q.terms.length) return null;
   const { cut } = q;
-  if (!hasAllWords(doc.all, q)) return null;
+  if (!q.terms.every(t => docHas(doc, t, q))) return null;
   let score = 0;
   const title = doc.f[0] ?? '';
   let titled = true;
@@ -297,9 +367,9 @@ function aroundTerms(text: string, terms: readonly string[], cut: ReadonlySet<st
  * 題にないことばが当たったとき、どこに当たったかを短く抜き出す（「説明：…年金・医療・介護…」）。
  * 抜き出してよい欄（FieldSpec.ex）だけを見る。題にすべてのことばがあれば undefined。題に無いことばが2つ以上あれば、そのどれもが見えるまで、
  * 同じ欄のほかの所・ほかの欄からも抜き出す（「 ／ 」でつなぐ）。
- * cut は Query.cut（長音を外したことばは、別のことばの途中で切れている所には当てない）
+ * cut は Query.cut（長音を外したことばは、別のことばの途中で切れている所には当てない）、kana は Query.kana（FieldSpec.kana の欄は、カタカナのことばだけ）
  */
-export function excerptOf(doc: Doc, fields: readonly FieldSpec[], raw: readonly string[], terms: readonly string[], cut: ReadonlySet<string> = NO_CUT): string | undefined {
+export function excerptOf(doc: Doc, fields: readonly FieldSpec[], raw: readonly string[], terms: readonly string[], cut: ReadonlySet<string> = NO_CUT, kana: ReadonlySet<string> = NO_CUT): string | undefined {
   const title = doc.f[0] ?? '';
   let missing = terms.filter(t => !hasTerm(title, t, cut.has(t)));
   const out: string[] = [];
@@ -308,7 +378,7 @@ export function excerptOf(doc: Doc, fields: readonly FieldSpec[], raw: readonly 
     const v = doc.f[k];
     const text = raw[k];
     if (!spec?.ex || !v || !text) continue;
-    const here = missing.filter(t => hasTerm(v, t, cut.has(t)));
+    const here = missing.filter(t => (!spec.kana || kana.has(t)) && hasTerm(v, t, cut.has(t)));
     const piece = here.length ? aroundTerms(text.replace(/\s+/g, ' ').trim(), here, cut) : '';
     if (!piece) continue;
     out.push(`${spec.label ? spec.label + '：' : ''}${piece}`);
@@ -319,15 +389,30 @@ export function excerptOf(doc: Doc, fields: readonly FieldSpec[], raw: readonly 
 
 /* ---------- 1つの種類をさがす ---------- */
 
+/** 行（もとの欄）の中の、短いことばを一部に含む長いことば。出てくる順に、重ならないように */
+function longerWords(rows: readonly (readonly string[])[], q: Query): string[] {
+  const out = new Set<string>();
+  for (const values of rows) {
+    for (const t of q.short.keys()) {
+      for (const v of values) for (const s of kanaSpots(v, t)) if (s.longer && s.longer.length <= LONGER_MAX) out.add(s.longer);
+    }
+    if (out.size >= SHORT_EXAMPLES) break;
+  }
+  return [...out].slice(0, SHORT_EXAMPLES);
+}
+
 interface Cand {
   i: number;
+  /** 短いカタカナのことばが、そのことばだけで書いてある（ほかのことばでさがしたときは、どれも false） */
+  alone: boolean;
   score: number;
   rank: number;
   exact: boolean;
 }
 
-/** 並び：点数の高い順 → rank の大きい順 → データの順 */
-const before = (a: Cand, b: Cand): boolean => a.score > b.score || (a.score === b.score && (a.rank > b.rank || (a.rank === b.rank && a.i < b.i)));
+/** 並び：短いカタカナのことばだけで書いてあるもの → 点数の高い順 → rank の大きい順 → データの順 */
+const before = (a: Cand, b: Cand): boolean =>
+  a.alone !== b.alone ? a.alone : a.score > b.score || (a.score === b.score && (a.rank > b.rank || (a.rank === b.rank && a.i < b.i)));
 
 /**
  * 1つの種類をさがす。当たった件数と、上から limit 件を返す。
@@ -341,21 +426,25 @@ export function searchCorpus(corpus: Corpus, q: Query, limit: number = FIRST_LIM
   let strength: Strength = 0;
   const { docs, fields } = corpus;
   const cap = Math.max(0, Math.floor(limit));
+  const short: ShortFound | null = q.short.size ? { alone: 0, hidden: 0, longer: [] } : null;
   for (let i = 0; i < docs.length; i++) {
     const doc = docs[i];
     if (!doc) continue;
     const s = scoreDoc(doc, fields, q);
     if (!s) continue;
+    const alone = !!short && standsAlone(corpus.raw(i), q);
     if (doc.noise && !opts.noise) {
       hidden++;
+      if (short && alone) short.hidden++;
       continue;
     }
     total++;
+    if (short && alone) short.alone++;
     if (s.exact) exact = true;
     if (s.exact || s.org) strength = 2;
     else if (s.titled && strength < 1) strength = 1;
     if (!cap) continue;
-    const c: Cand = { i, score: s.score, rank: doc.rank, exact: s.exact };
+    const c: Cand = { i, alone, score: s.score, rank: doc.rank, exact: s.exact };
     if (top.length === cap) {
       const last = top[cap - 1];
       if (!last || !before(c, last)) continue;
@@ -373,11 +462,12 @@ export function searchCorpus(corpus: Corpus, q: Query, limit: number = FIRST_LIM
   const hits: SearchHit[] = top.map(c => {
     const doc = docs[c.i] as Doc;
     const hit: SearchHit = { ...corpus.hit(c.i), score: c.score, exact: c.exact };
-    const excerpt = q.terms.length ? excerptOf(doc, fields, corpus.raw(c.i), q.terms, q.cut) : undefined;
+    const excerpt = q.terms.length ? excerptOf(doc, fields, corpus.raw(c.i), q.terms, q.cut, q.kana) : undefined;
     if (excerpt) hit.excerpt = excerpt;
     return hit;
   });
-  return { kind: corpus.kind, total, hidden, hits, exact, strength };
+  if (short) short.longer = longerWords(top.filter(c => !c.alone).map(c => corpus.raw(c.i)), q);
+  return { kind: corpus.kind, total, hidden, hits, exact, strength, ...(short ? { short } : {}) };
 }
 
 export type Corpora = Partial<Record<SearchKind, Corpus>>;
@@ -402,7 +492,7 @@ export function searchAll(corpora: Corpora, text: string, opts: SearchOptions = 
 
 /**
  * 種類（まとまり）を出す順。
- * 決まり：当たり方の強い種類を先に出す。強さは3段階（types.ts の Strength）。
+ * 決まり：短いカタカナのことばだけで書いてあるもの（ShortFound.alone）がある種類が、いちばん先。そのあとは、当たり方の強い種類を先に出す。強さは3段階（types.ts の Strength）。
  *   ① 名前、または府省・機関の名前が、ことばとぴったり同じものがある種類（法人番号・事業IDが当たった種類も）
  *   ② 題にすべてのことばを含むものがある種類
  *   ③ 説明や府省の名前の一部などにだけ当たった種類（「防衛」とさがして、防衛省の事業に当たった、など）
@@ -413,9 +503,10 @@ export function searchAll(corpora: Corpora, text: string, opts: SearchOptions = 
  * 事業より先に来ることはない（同じ段階なので、決まった順で事業が先）。
  * 点数そのものを種類をまたいでくらべないのは、種類によって欄の数も件数もちがい、くらべても意味がないから。
  */
-export function orderKinds(results: readonly Pick<KindResult, 'kind' | 'strength'>[]): SearchKind[] {
+export function orderKinds(results: readonly Pick<KindResult, 'kind' | 'strength' | 'short'>[]): SearchKind[] {
   const pos = (k: SearchKind): number => SEARCH_KINDS.indexOf(k);
-  return [...results].sort((a, b) => b.strength - a.strength || pos(a.kind) - pos(b.kind)).map(r => r.kind);
+  const alone = (r: Pick<KindResult, 'short'>): number => (r.short?.alone ? 1 : 0);
+  return [...results].sort((a, b) => alone(b) - alone(a) || b.strength - a.strength || pos(a.kind) - pos(b.kind)).map(r => r.kind);
 }
 
 /** 当たったものが1件でもあるか（ことばの例をえらぶとき用。全部を数えずに、見つけたところでやめる） */

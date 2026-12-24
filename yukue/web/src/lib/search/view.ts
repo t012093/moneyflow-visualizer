@@ -10,10 +10,9 @@ import { paramsArg, routeHref } from '../../state/route.ts';
 import { dayText, parseYmd } from '../dates.ts';
 import { dueView, type DueView } from '../due.ts';
 import { phrases } from '../phrase.ts';
-import { foldText } from '../text.ts';
 import { cutText, callState, type CallState } from '../updates.ts';
 import { yenParts, type YenParts } from '../yen.ts';
-import { markQuery, orderKinds, quoteText, trimLongVowel, type MarkQuery, type Query, type SearchResults } from './engine.ts';
+import { markQuery, orderKinds, quoteText, type MarkQuery, type Query, type SearchResults } from './engine.ts';
 import { KIND_NAMES, SEARCH_KINDS, type SearchHit, type SearchKind, type Strength } from './types.ts';
 
 /** 種類ごとのデータの状態。ready：さがせる／loading：読み込み中／failed：読み込めなかった */
@@ -101,7 +100,7 @@ export interface GroupPlan {
 export function groupPlan(results: SearchResults | null, states: KindStates, filter: SearchKind | null, grants: PartState = null): GroupPlan[] {
   if (filter) return [{ kind: filter, state: states[filter] }];
   const ready = SEARCH_KINDS.filter(k => states[k] === 'ready' && (results?.kinds[k]?.total ?? 0) > 0);
-  const ordered = orderKinds(ready.map(kind => ({ kind, strength: results?.kinds[kind]?.strength ?? 0 })));
+  const ordered = orderKinds(ready.map(kind => ({ kind, strength: results?.kinds[kind]?.strength ?? 0, short: results?.kinds[kind]?.short })));
   const onlyHidden = SEARCH_KINDS.filter(k => states[k] === 'ready' && (results?.kinds[k]?.total ?? 0) === 0 && (results?.kinds[k]?.hidden ?? 0) > 0);
   const partial: SearchKind[] = grants && states.programs === 'ready' && (results?.kinds.programs?.total ?? 0) === 0 ? ['programs'] : [];
   const waiting = SEARCH_KINDS.filter(k => states[k] !== 'ready');
@@ -178,25 +177,7 @@ export function announce(q: Query, list: readonly KindTally[], filter: SearchKin
   return `${head}${waits.length ? `${waits.join('、')}は読み込み中です。` : ''}${fails.length ? `${fails.join('、')}は読み込めませんでした。` : ''}`;
 }
 
-/** ためすことばの数の上限 */
-const HELP_WORDS = 4;
-
-/**
- * ことばを減らしてためすときの、1語ずつのことば。同じことばは1つに（「モニター モニタ」「介護 カイゴ」のように、
- * さがすときに同じ字になるもの。押しても同じ結果になる札を、2つ並べない）。1つしか残らなければ、減らしようがないので空
- */
-function helpWords(text: string): string[] {
-  const byTerm = new Map<string, string>();
-  for (const w of text.split(/[\s　]+/).filter(Boolean)) {
-    const key = trimLongVowel(foldText(w));
-    if (key && !byTerm.has(key)) byTerm.set(key, w);
-  }
-  return byTerm.size > 1 ? [...byTerm.values()].slice(0, HELP_WORDS) : [];
-}
-
 export interface NoHitHelp {
-  /** ことばを減らしてためすときの、1語ずつのことば（ちがうことばが2語以上のときだけ） */
-  words: string[];
   /** 読めなかったので、さがせなかった種類 */
   skipped: SearchKind[];
   /** まだ読み込み中の種類（これから当たるかもしれない） */
@@ -205,11 +186,10 @@ export interface NoHitHelp {
   part?: Exclude<PartState, null>;
 }
 
-/** 見つからなかったときの次の手。grants は、受付中の補助金の状態 */
-export function noHitHelp(q: Query, states: KindStates, grants: PartState = null): NoHitHelp {
+/** 見つからなかったときに、さがせなかったもの（ことばを1つ減らしてためすことばは fewer.ts）。grants は、受付中の補助金の状態 */
+export function noHitHelp(states: KindStates, grants: PartState = null): NoHitHelp {
   const part = grants && states.programs === 'ready' ? { part: grants } : {};
   return {
-    words: helpWords(q.text),
     skipped: SEARCH_KINDS.filter(k => states[k] === 'failed'),
     loading: SEARCH_KINDS.filter(k => states[k] === 'loading'),
     ...part
@@ -258,6 +238,31 @@ export function bandSay(text: string, list: readonly KindTally[], filter: Search
   else if (filter && !hidden && !unsureOf(list)) sup.push('ほかの種類にも、ありませんでした。');
   if (waits.length) return { lead: `${topic}${SO_FAR}見つかっていません。`, sup };
   return { lead: `${topic}${fails.length && !filter ? '読み込めた種類には、' : ''}ありませんでした。`, sup };
+}
+
+/** 短いカタカナのことばだけで書いてあるものが、見つかったものの何分の1より少なければ、そう言うか */
+const FEW_ALONE = 10;
+
+/**
+ * 短いカタカナのことば（「レジ」）でさがしたとき、見つかったものの多くが、長いことばの一部（「クレジット」）に当たっただけなら、そう言う1文。
+ *   ・そのことばだけで書いてあるものが1つも無いときと、1割に満たないとき。ほかのときと、短いことばが2つ以上のときは、何も言わない
+ *   ・読み込み中のものがあるあいだは言わない（これから見つかるかもしれない）。無いときの文は、出していない定例の発表にあるときも言わない
+ *   ・ほかのことばといっしょにさがしたときは「見つからなかった」と言わない（そのことばだけなら、見つかるかもしれない）
+ * 例のことばは、画面に出ている行から（まとまりを出す順）
+ */
+export function shortSay(results: SearchResults, list: readonly KindTally[], filter: SearchKind | null = null): string {
+  const { short, terms } = results.query;
+  const [word] = short.values();
+  const counted = filter ? list.filter(t => t.kind === filter) : list;
+  const total = totalOf(counted);
+  if (!word || short.size > 1 || !total || counted.some(t => t.state === 'loading' || t.part === 'loading')) return '';
+  const kinds = orderKinds(Object.values(results.kinds).filter(k => counted.some(t => t.kind === k.kind && t.total))).flatMap(k => results.kinds[k]?.short ?? []);
+  const alone = kinds.reduce((sum, k) => sum + k.alone, 0);
+  if (alone * FEW_ALONE >= total || (!alone && kinds.some(k => k.hidden))) return '';
+  const longer = [...new Set(kinds.flatMap(k => k.longer))].slice(0, 3).map(w => `「${w}」`);
+  if (alone) return `「${word}」だけのことばがあるのは${n(alone)}件で、先に並べています。ほかは、${longer.slice(0, 2).join('')}${longer.length ? 'など、' : ''}長いことばの一部です。`;
+  const inside = `${longer.join('')}${longer.length ? 'など、' : ''}長いことばの一部に入っているものです。`;
+  return terms.length > 1 || filter ? `この中に、「${word}」だけのことばはありません。${inside}` : `「${word}」だけのことばは、見つかりませんでした。下は、${inside}`;
 }
 
 /** 読み込み中の種類があるあいだの、数の前のことば */

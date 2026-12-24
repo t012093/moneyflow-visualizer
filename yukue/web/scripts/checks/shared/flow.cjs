@@ -210,4 +210,40 @@ const yearsOf = page =>
     return [...document.querySelectorAll('#fl-years .fl-years ol > li')].map(li => ({ said: li.textContent.replace(/\s+/g, ''), outer: num(li.querySelector('.fl-yv')), inner: num(li.querySelector('.fl-yo')), year: li.querySelector('.fl-yn')?.textContent ?? null }));
   });
 
-module.exports = { factsOf, lineProblems, headOf, linesOf, trunkOf, riverOf, tableOf, yearsOf, strip };
+/**
+ * 年ごとの図の、描いてある線の数：年ごとに、その年の幅の4割の所を通る横の線を数える。
+ * 予算の全体と重ねた図では、軸（--axis）の上が「そのほか」（rest）、下がこの項目（own）。1つだけの図は、すべて own。高さが同じ所の線は1本に数える
+ */
+const drawnYears = page =>
+  page.evaluate(() => {
+    const box = document.querySelector('#fl-years .fl-years');
+    if (!box) return [];
+    const n = box.querySelectorAll('ol > li').length;
+    const wide = box.querySelector('svg').viewBox.baseVal.width / n;
+    const axis = box.classList.contains('is-two') ? parseFloat(getComputedStyle(box).getPropertyValue('--axis')) : -Infinity;
+    const pieces = [];
+    for (const path of box.querySelectorAll('svg path')) {
+      let x = 0;
+      let y = 0;
+      for (const [, cmd, args] of path.getAttribute('d').matchAll(/([MCHVL])([^MCHVL]*)/g)) {
+        const v = (args.match(/-?\d*\.?\d+/g) || []).map(Number);
+        if (cmd === 'H') pieces.push({ from: Math.min(x, v[0]), to: Math.max(x, (x = v[0])), y });
+        else if (cmd === 'V') y = v[0];
+        else [x, y] = v.slice(-2);
+      }
+    }
+    return Array.from({ length: n }, (_, i) => {
+      const at = (i + 0.4) * wide;
+      const ys = [...new Set(pieces.filter(p => p.from <= at && p.to >= at).map(p => p.y))];
+      return { own: ys.filter(v => v > axis).length, rest: ys.filter(v => v <= axis).length };
+    });
+  });
+
+/** 年ごとの図の線の数は、どの年も、その年の金額（兆円）を線1本の金額（億円）で割った数と、1本もちがわない（0から数える。伸びを大きく見せない）。ちがう年を返す */
+const drawnProblems = (got, values, whole, unit) => {
+  const off = (lines, cho) => Math.abs(lines - (cho * 1e4) / unit) >= 1;
+  if (got.length !== values.length) return [`年の数 ${got.length}（データは ${values.length}）`];
+  return got.map((g, i) => ({ i, ...g, v: values[i], w: whole ? whole[i] : null })).filter(g => off(g.own, g.v) || (whole ? off(g.rest, Math.max(0, g.w - g.v)) : g.rest > 0));
+};
+
+module.exports = { factsOf, lineProblems, headOf, linesOf, trunkOf, riverOf, tableOf, yearsOf, drawnYears, drawnProblems, strip };

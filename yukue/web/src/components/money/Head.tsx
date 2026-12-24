@@ -1,6 +1,6 @@
 /** お金の流れの、ページの頭：いまいる場所、項目の名前、大きな金額、説明、金額の見かたの切りかえ、図の線の数え方と出典 */
 import { Fragment, type CSSProperties, type ReactNode } from 'react';
-import { changeOf, lifeLine, splitLead } from '../../lib/flowDetail.ts';
+import { changeOf, laterOnItem, splitLead } from '../../lib/flowDetail.ts';
 import { pageItem, pageTerm, type FlowPage } from '../../lib/flowPage.ts';
 import { amountText, choOf, fmtCho, sharePct, totalOf } from '../../lib/format.ts';
 import { amountBy, amountWords, figureWidth, UNITS } from '../../lib/money/amounts.ts';
@@ -51,12 +51,12 @@ function Crumbs({ page }: { page: Exclude<FlowPage, { kind: 'whole' }> }) {
   );
 }
 
-/** 図の説明：線の数え方、どの年のどの予算か、出典、見かたの説明、そのあとに決まったこと（補正予算） */
+/** 図の説明：線の数え方、どの年のどの予算か、出典、見かたの説明。全体のページでは増減が何とのちがいか、項目のページではそのあとに決まったこと（補正予算） */
 export function Caption({ lines, whole = false, children }: { lines: LineCount; whole?: boolean; children?: ReactNode }) {
   const { fy } = useApp().model;
   const { unit } = useUi();
   // 全体のページでは、すぐ下の「予算のいま」が言う
-  const later = whole ? '' : lifeLine(fy.lifeNote).lead;
+  const later = whole ? '' : laterOnItem(fy.lifeNote);
   return (
     <div className="mn-cap">
       <Say>{lineWords(lines).join('')}</Say>
@@ -67,6 +67,19 @@ export function Caption({ lines, whole = false, children }: { lines: LineCount; 
       {(unit !== 'cho' || whole) && (
         <p>
           <UnitNote unit={unit} />
+        </p>
+      )}
+      {whole && (
+        <p className="ja">
+          名前の下の
+          <wbr />
+          <span className="nb">+ と − は、</span>
+          <wbr />
+          前年度の
+          <wbr />
+          当初予算との
+          <wbr />
+          ちがいです。
         </p>
       )}
       {later && <Say>{later}</Say>}

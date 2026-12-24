@@ -17,6 +17,7 @@ import {
   flowRows,
   groupRefs,
   itemOf,
+  laterOnItem,
   lifeLine,
   lifeSources,
   officialTerm,
@@ -61,6 +62,14 @@ describe('文を分ける', () => {
     expect(lifeLine('一文だけ。')).toEqual({ lead: '一文だけ。', rest: '' });
     expect(lifeLine(undefined)).toEqual({ lead: '', rest: '' });
     expect(lifeLine('')).toEqual({ lead: '', rest: '' });
+  });
+
+  it('項目のページ：補正予算の金額は、国の予算全体のものだと添える。金額の無い文には添えない', () => {
+    expect(laterOnItem('6月5日に補正予算（+3.1兆円）が成立しました。11月24日に指示されました。')).toBe(
+      '6月5日に補正予算（+3.1兆円）が成立しました。これは国の予算全体の額で、このページの金額（当初予算）には入っていません。'
+    );
+    expect(laterOnItem('4月7日に当初予算が成立しました。')).toBe('4月7日に当初予算が成立しました。');
+    expect(laterOnItem(undefined)).toBe('');
   });
 
   it('資料の中の場所を「、」で分ける（かっこの中の「、」では分けない）', () => {

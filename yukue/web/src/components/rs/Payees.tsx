@@ -1,13 +1,13 @@
 /** 1つの事業の支出先：府省から直接と、その先（再委託など）に分けて、法人ごとの行に。行のつづきに、契約の中身 */
 import { useId, useState } from 'react';
 import { fyLabel } from '../../lib/dates.ts';
-import { colorByKey, directTotal, exceedsSpent, groupPayees, methodsOf, mixedNames, otherName, payeeLabel, payeeListKind, payeeScale, rateOver, type FlowBars, type PayeeGroup, type YearRow } from '../../lib/project.ts';
+import { colorByKey, directTotal, endsAtDirect, exceedsSpent, groupPayees, methodsOf, mixedNames, otherName, payeeLabel, payeeListKind, payeeScale, rateOver, type FlowBars, type PayeeGroup, type YearRow } from '../../lib/project.ts';
 import { barPct, count } from '../../lib/projects.ts';
 import { tidyText } from '../../lib/text.ts';
 import { fmtShare, fmtYen } from '../../lib/yen.ts';
 import { routeHref } from '../../state/route.ts';
 import type { RsPayee, RsProject } from '../../types.ts';
-import { Go, MoreArea, MoreButton, P, Row, Rows, Section } from '../Kit.tsx';
+import { Go, Ja, MoreArea, MoreButton, P, Row, Rows, Section } from '../Kit.tsx';
 import { Bar, Yen, payeeColor } from '../RsBits.tsx';
 import { Out } from './parts.tsx';
 
@@ -50,9 +50,14 @@ export function Payees({ project: p, rows, bars, payeeYear, sheet }: PayeesProps
       )}
       {direct.length > 0 && <PayeeList title="府省から直接" groups={direct} {...list} />}
       {further.length > 0 && <PayeeList title="その先（再委託など）" note="府省から受け取った先が、さらに支払った相手です。府省から直接の金額と重なります。" groups={further} {...list} />}
-      {more > 0 && (
+      {(more > 0 || endsAtDirect(p)) && (
         <p className="pj-more-note">
-          <span>{`シートには、このほかに${count(more)}件の記載があります。`}</span>
+          {more > 0 ? (
+            <span>{`シートには、このほかに${count(more)}件の記載があります。`}</span>
+          ) : (
+            // 大きな機構や基金が1つだけ載っている事業で、そこがお金を使いきったと読めないように
+            <Ja text="このシートに載っている支出先は、ここまでです。この先に支払い（再委託など）があっても、このシートには書かれていません。" />
+          )}
           {sheet && (
             <Out className="lnk" href={sheet}>
               公式のシートで見る

@@ -190,6 +190,12 @@ export function payeeScale(amounts: readonly number[], listed: number, spent: nu
 export const directTotal = (groups: readonly Pick<PayeeGroup, 'amount' | 'direct'>[]): number => groups.reduce((s, g) => s + (g.direct ? g.amount : 0), 0);
 
 /**
+ * シートの支出先が、府省から直接の相手だけで終わっているか（その先の再委託などは、シートに無い）。
+ * データに全部の記載がある事業だけ（大きい順の10件までしか無い事業は、のこりの中に、その先の相手がいるかもしれない）
+ */
+export const endsAtDirect = (p: Pick<RsProject, 'payees' | 'payeeCount'>): boolean => p.payees.length > 0 && p.payeeCount <= p.payees.length && p.payees.every(x => x.direct);
+
+/**
  * 支出先の一覧に、どの年度のものとして見出しを付けるか。
  *   names-only  金額がどれも0（シートに名前だけが載っている）。年度も金額も書かない
  *   no-exec     支出先の年度（シートの年度の前年度）の執行額の記録がない事業。その年度の支払いとは書かない

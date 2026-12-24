@@ -2,7 +2,7 @@
  * ホームのはじまり：国の予算の川（出どころ → 使いみち）と、えらんだ使いみちの内訳・3つの数・10年。
  * 図は読み上げに出ないので、同じ数を、一覧とボタンで読める（components/flow/River.tsx）
  */
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useMemo, type ReactNode } from 'react';
 import { useRunRecords } from '../../data/runs.ts';
 import { DATA_CREDITS } from '../../lib/about.ts';
 import { collectedText, dateTimeText } from '../../lib/dates.ts';
@@ -18,6 +18,7 @@ import { useApp, useUi } from '../../state/context.ts';
 import { routeHref, textArg } from '../../state/route.ts';
 import { SrcLink } from '../Bits.tsx';
 import { LOAD_FAILED, LoadFailed } from '../FileNote.tsx';
+import { asideHeight } from '../flow/asideHeight.ts';
 import { River } from '../flow/River.tsx';
 import { Split } from '../flow/Split.tsx';
 import { Years, yearsUnit } from '../flow/Years.tsx';
@@ -26,6 +27,9 @@ import { Ja, Num } from '../Kit.tsx';
 import { AskForm } from './AskForm.tsx';
 import { setHome, useHome } from './homeState.ts';
 import { keepAt } from './keepAt.ts';
+
+/** はじめの値は、広い画面（1400px から）でのいつもの高さ（欄の下の1行は、つながり方で行数が変わる） */
+const useAsideHeight = asideHeight(510);
 
 export function Money() {
   const { model } = useApp();
@@ -147,32 +151,6 @@ const Line = ({ text }: { text: string }) => (
 
 /** 「財務省「令和8年度予算」」から、出したところの名前だけ */
 const ministry = (chip: string): string => /^[^「」（(]+/.exec(chip)?.[0].trim() ?? chip;
-
-/**
- * 前に測った高さ。「戻る」で来たとき、はじめから同じ形で描かないと、もとの位置に戻せない。
- * はじめの値は、広い画面（1400px から）でのいつもの高さ：当たっていれば、いちばん計算の重い図を1度だけで描ける（ちがえば、測ってから描きなおす）
- */
-let lastAside = 510;
-
-/** 見出しと文の高さを測って、図がその下を通るようにする（欄の下の1行は、つながり方で行数が変わる） */
-function useAsideHeight(): [(el: HTMLDivElement | null) => void, number] {
-  const [h, setH] = useState(lastAside);
-  const ro = useRef<ResizeObserver | null>(null);
-  useEffect(() => () => ro.current?.disconnect(), []);
-  const [ref] = useState(() => (el: HTMLDivElement | null): void => {
-    ro.current?.disconnect();
-    if (!el || typeof ResizeObserver === 'undefined') return;
-    const read = (): void => {
-      if (!el.offsetHeight || Math.abs(lastAside - el.offsetHeight) <= 1) return;
-      lastAside = el.offsetHeight;
-      setH(lastAside);
-    };
-    ro.current = new ResizeObserver(read);
-    ro.current.observe(el);
-    read();
-  });
-  return [ref, h];
-}
 
 /** いつ集めた内容か（最初の画面で分かるように）。動きと補助金の日時がちがえば、動きだけを言う（補助金は、その節で言う） */
 function Collected() {
