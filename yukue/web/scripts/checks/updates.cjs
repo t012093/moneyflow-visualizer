@@ -949,16 +949,18 @@ async function address(R) {
       await page.waitForSelector('#shell:not(.dock-open)');
     }
     const s0 = await state(page);
-    // 件数は、絞り込みの行（ボタン #upF と同じ行）に、数字を先に。読み上げの欄ではない
+    // 件数は、帯の1文の中に、数字を先に。絞り込みのボタン（#upF）と同じ帯にあり、どちらも最初の画面に見える（条件を変えた結果が、その場で分かる）。
+    // 読み上げの欄ではない
     const cntLine = await page.evaluate(LIVE => {
       const c = document.querySelector('#v-updates .up-cnt');
       const f = document.getElementById('upF');
       if (!c || !f) return null;
       const a = c.getBoundingClientRect();
       const b = f.getBoundingClientRect();
-      return { sameRow: a.top < b.bottom && b.top < a.bottom, live: !!c.closest(LIVE) || !!c.querySelector(LIVE), first: c.firstElementChild && c.firstElementChild.tagName };
+      const floor = document.querySelector('.tabbar').getBoundingClientRect().top;
+      return { line: (c.closest('p, div') || c).textContent.trim(), sameBand: !!c.closest('.k-band') && c.closest('.k-band') === f.closest('.k-band'), seen: Math.min(a.top, b.top) >= 0 && Math.max(a.bottom, b.bottom) <= floor, live: !!c.closest(LIVE) || !!c.querySelector(LIVE), first: c.firstElementChild && c.firstElementChild.tagName };
     }, LIVE);
-    check(where, '件数は、絞り込みのボタンと同じ行に「N件」（数字が先。読み上げの欄ではない）', s0.cnt === `${n(visible.length)}件` && !!cntLine && cntLine.sameRow && !cntLine.live && cntLine.first === 'B', { cnt: s0.cnt, cntLine });
+    check(where, '件数は、絞り込みのボタンと同じ帯に「N件」（数字が先。どちらも最初の画面に見える。読み上げの欄ではない）', s0.cnt === `${n(visible.length)}件` && !!cntLine && cntLine.line === `載せている動きは、${n(visible.length)}件。` && cntLine.sameBand && cntLine.seen && !cntLine.live && cntLine.first === 'B', { cnt: s0.cnt, cntLine });
     check(where, '絞り込みの欄は、ボタン（aria-expanded="false"）でたたんだ形から', (await page.getAttribute('#upF', 'aria-expanded')) === 'false' && (await page.locator('#upFP').isHidden()), undefined);
 
     // 押してえらぶ条件：アドレスに書いて、履歴に積む
@@ -1013,9 +1015,11 @@ async function address(R) {
     check(
       where,
       '読み直すと、同じ条件（種類・ことば）・同じ開いた動き・同じ位置（開いたカードが画面の同じ高さ）',
-      s4.hash === openHash && s4.q === lawWord && s4.cnt === s3.cnt && JSON.stringify(s4.conds) === JSON.stringify(s3.conds) && JSON.stringify(s4.open) === JSON.stringify([`up-${target.id}`]) && s4.y > 0 && Math.abs(topAfter - topBefore) <= 2,
+      s4.hash === openHash && s4.cnt === s3.cnt && JSON.stringify(s4.conds) === JSON.stringify(s3.conds) && JSON.stringify(s4.open) === JSON.stringify([`up-${target.id}`]) && s4.y > 0 && Math.abs(topAfter - topBefore) <= 2,
       { s4, yBefore, topBefore, topAfter }
     );
+    // 欄はたたんだ形から出る（あることばは、帯の条件の札で見える）。開くと、打ったことばが入っている。このあとの「戻る」「進む」は、開いたままで
+    check(where, '読み直したあとも、絞り込みの欄を開くと、打ったことばが入っている', (await page.locator('#upQ').count()) === 0 && (await upOpen(page), (await state(page)).q === lawWord), await state(page));
     // 「戻る」：種類をえらぶ前（#updates）へ。「進む」：同じ条件・同じ開いた動き
     await page.goBack();
     await page.waitForFunction(() => location.hash === '#updates');
@@ -1079,20 +1083,20 @@ async function address(R) {
 }
 
 /*
- * スマホの最初の画面に動きの題。
- * 最初の画面（390×844・360×740、明暗）：絞り込みは1行（件数・条件の札・ボタン）にたたみ、1件目は上から300pxまで。
- *   390×844 は動きの題が2つ見え、360×740 は1つめの題と2つめの題の1行めが見える。
+ * スマホの最初の画面に動きの題（docs/design.md：最初の一覧の1行めは、最初の画面に）。
+ * 390×844・360×740、明暗。絞り込みの欄はたたんで出し、種類の切りかえは横に流れる1行。1つめの題の全部が、下のタブより上に見える。
+ * 条件を1つえらんで、帯に札が出ているときも、1つめの題の1行めまで見える
  */
 async function firstScreen(R) {
-  const { browser } = R;
+  const { browser, visible } = R;
   const where = '政策の動きのアドレスと件数';
   console.log(`\n== ${where}（最初の画面） ==`);
-  // 見出しの上の行（集めた日時・出どころ）：語のまとまりの途中で折り返さない（「Jグ｜ランツ」「各府｜省」にならない）。
+  // 帯の終わりの行（集めた日時・出どころ）：語のまとまりの途中で折り返さない（「Jグ｜ランツ」「各府｜省」にならない）。
   // 語の文字の範囲が、画面の上で1行に収まっているかを見る（作り方によらない）
   const eyebrowSplit = page =>
     page.evaluate(() => {
       const p = document.querySelector('#v-updates .eyebrow');
-      if (!p) return ['（見出しの上の行が無い）'];
+      if (!p) return ['（集めた日時の行が無い）'];
       const text = p.textContent;
       const words = ['集めた日時', '各府省', '国会', 'Jグランツから', ...(text.match(/(?:\d{4}年)?\d+月\d+日（[日月火水木金土]）\d+:\d+|（[^）]+）/g) || [])];
       const nodes = [];
@@ -1120,45 +1124,55 @@ async function firstScreen(R) {
       }
       return torn;
     });
-  // 最初の画面：絞り込みは1行にたたみ、1件目は上から300pxまで（スマホの2つの大きさ・明暗）。
-  // 390×844 は動きの題が2つとも下のタブより上に見える。360×740 は、1つめの題が全部、2つめの題は1行めまで見える
-  // （実データの題は4行になることがあり、2つめを全部入れるにはカードの中身を削ることになるため）
-  for (const [w, h, both] of [
-    [390, 844, true],
-    [360, 740, false]
+  for (const [w, h] of [
+    [390, 844],
+    [360, 740]
   ]) {
     for (const scheme of ['light', 'dark']) {
       const context = await browser.newContext({ viewport: { width: w, height: h }, colorScheme: scheme, locale: 'ja-JP' });
       const page = await context.newPage();
+      const look = () =>
+        page.evaluate(() => {
+          const floor = document.querySelector('.tabbar').getBoundingClientRect().top;
+          const card = document.querySelector('#v-updates .feed article.up');
+          const t = card.querySelector('.up-title');
+          const box = t.getBoundingClientRect();
+          // 種類の切りかえ：どの種類も同じ高さの1行に
+          const kinds = new Set([...document.querySelectorAll('#v-updates .up-types li')].map(li => Math.round(li.getBoundingClientRect().top)));
+          return {
+            row: Math.round(card.getBoundingClientRect().top),
+            title: [Math.round(box.top), Math.round(box.bottom)],
+            line1: Math.round(t.closest('h3').getBoundingClientRect().top + parseFloat(getComputedStyle(t).lineHeight)),
+            floor: Math.round(floor),
+            folded: !document.getElementById('upFP'),
+            kindRows: kinds.size,
+            wide: document.documentElement.scrollWidth - document.documentElement.clientWidth
+          };
+        });
       await page.goto(BASE + '#updates');
       await shown(page);
       await fontsSettled(page);
-      const m = await page.evaluate(both => {
-        const tab = document.querySelector('.tabbar');
-        const floor = tab && getComputedStyle(tab).display !== 'none' ? tab.getBoundingClientRect().top : innerHeight;
-        const cards = [...document.querySelectorAll('#v-updates .feed article.up')];
-        const titles = cards.slice(0, 2).map(c => c.querySelector('.up-title'));
-        // 2つめの題の1行めの下の端：題の上の端に、行の高さを足したもの
-        const lineBottom = t => t.getBoundingClientRect().top + parseFloat(getComputedStyle(t).lineHeight);
-        const bar = document.querySelector('#v-updates .up-bar');
-        // 1行：絞り込みの行の中のもの（件数・ボタン）が、どれも同じ高さの帯に重なる
-        const rs = bar ? [...bar.children].map(c => c.getBoundingClientRect()) : [];
-        const oneRow = rs.length > 1 && Math.max(...rs.map(r => r.top)) < Math.min(...rs.map(r => r.bottom));
-        const rt = titles.map(t => t.getBoundingClientRect());
-        const two = titles.length === 2 && rt[0].top >= 0 && rt[0].bottom <= floor && (both ? rt[1].bottom <= floor : lineBottom(titles[1]) <= floor);
-        return { firstTop: cards.length ? Math.round(cards[0].getBoundingClientRect().top) : null, two, titles: rt.map(r => [Math.round(r.top), Math.round(r.bottom)]), floor: Math.round(floor), oneRow, wide: document.documentElement.scrollWidth - document.documentElement.clientWidth };
-      }, both);
-      check(`${where}/${w}x${h}/${scheme}`, `最初の画面：絞り込みは1行、動きの題が${both ? '2つ' : '1つと、2つめの1行め'}まで見え、1件目は上から300pxまで、横にはみ出さない`, m.oneRow && m.two && m.firstTop !== null && m.firstTop <= 300 && m.wide <= 0, m);
+      const m = await look();
+      check(`${where}/${w}x${h}/${scheme}`, '最初の画面：絞り込みの欄はたたみ、種類は1行。1つめの動きの題が全部、下のタブより上に見える。横にはみ出さない', m.folded && m.kindRows === 1 && m.title[0] >= 0 && m.title[1] <= m.floor && m.wide <= 0, m);
       const torn = await eyebrowSplit(page);
-      check(`${where}/${w}x${h}/${scheme}`, '見出しの上の行：集めた日時・出どころの名前は、語の途中で折り返さない', torn.length === 0, torn);
+      check(`${where}/${w}x${h}/${scheme}`, '集めた日時の行：集めた日時・出どころの名前は、語の途中で折り返さない', torn.length === 0, torn);
       if (SHOTS) {
         fs.mkdirSync(SHOTS, { recursive: true });
         await page.screenshot({ path: path.join(SHOTS, `updates-first-${w}x${h}-${scheme}.png`) });
       }
+      // 種類を1つえらぶ：帯に条件の札が1行ふえても、1つめの題の1行めは最初の画面に
+      const type = (visible.find(u => u.type !== 'news') || visible[0]).type;
+      await page.goto('about:blank');
+      await page.goto(`${BASE}#updates/type=${type}`);
+      await shown(page);
+      await page.waitForSelector('#v-updates .up-conds button');
+      await fontsSettled(page);
+      const c = await look();
+      check(`${where}/${w}x${h}/${scheme}`, '条件を1つえらんだ最初の画面：1つめの動きの題の1行めまで、下のタブより上に見える。横にはみ出さない', c.folded && c.line1 <= c.floor && c.wide <= 0, c);
       await context.close();
     }
   }
-  // いちばん狭い幅（320）でも、見出しの上の行は語の途中で折り返さない
+  // いちばん狭い幅（320）でも、集めた日時の行は語の途中で折り返さない
   {
     const context = await browser.newContext({ viewport: { width: 320, height: 640 }, locale: 'ja-JP' });
     const page = await context.newPage();
@@ -1166,7 +1180,7 @@ async function firstScreen(R) {
     await shown(page);
     await fontsSettled(page);
     const torn = await eyebrowSplit(page);
-    check(`${where}/320x640`, '見出しの上の行：集めた日時・出どころの名前は、語の途中で折り返さない', torn.length === 0, torn);
+    check(`${where}/320x640`, '集めた日時の行：集めた日時・出どころの名前は、語の途中で折り返さない', torn.length === 0, torn);
     await context.close();
   }
 }
@@ -1177,7 +1191,7 @@ async function firstScreen(R) {
  * 一覧の中の場所へは、節のリンクを押したときだけ。「戻る」で来た画面へ
  */
 async function pointed(R) {
-  const { browser, visible, F } = R;
+  const { browser, visible, F, today } = R;
   const where = '政策の動きのアドレスと件数';
   console.log(`\n== ${where}（#updates/動き） ==`);
   // #updates/動き：ほかの画面から、一覧のうしろのほうの動きを指して来る（うしろに60件ある動き。少なければ、いちばん下の動き）
@@ -1203,7 +1217,7 @@ async function pointed(R) {
       const pt = document.querySelector('#v-updates .up-pt');
       const h = pt && document.getElementById(pt.getAttribute('aria-labelledby'));
       const a = document.activeElement;
-      const cs = pt ? getComputedStyle(pt) : null;
+      const feed = document.querySelector('#v-updates .feed');
       return {
         head: h ? h.textContent.trim() : null,
         inPt: pt ? pt.querySelectorAll('article.up').length : 0,
@@ -1213,7 +1227,8 @@ async function pointed(R) {
         feedFirst: (document.querySelector('#v-updates .feed article.up') || {}).id || '',
         feedOpen: document.querySelectorAll('#v-updates .feed .up-body').length,
         ids: document.querySelectorAll(sel).length,
-        mark: cs ? parseFloat(cs.borderLeftWidth) : 0,
+        above: !!pt && !!feed && pt.getBoundingClientRect().bottom <= feed.getBoundingClientRect().top && !!h && h.tagName === 'H2',
+        note: pt ? (pt.querySelector('.k-note') || {}).textContent || '' : '',
         go: pt ? (pt.querySelector('.up-pt-go a') || {}).getAttribute?.('href') : null,
         top: pt ? Math.round(pt.getBoundingClientRect().top) : null
       };
@@ -1221,8 +1236,8 @@ async function pointed(R) {
     const goHref = '#updates/' + new URLSearchParams({ open: far.id }).toString();
     check(
       where,
-      '#updates/動き：「この動き」の節に、その動きだけを開いて出す（太い線の印）。フォーカスは、その題のボタン',
-      r.head === 'この動き' && r.inPt === 1 && r.open === 1 && r.ids === 1 && r.mark >= 3 && !!r.focus && r.focus.h3 && r.focus.up && r.focus.expanded === 'true',
+      '#updates/動き：「この動き」の節に、その動きだけを開いて、一覧の上に、発表の日といっしょに出す。フォーカスは、その題のボタン',
+      r.head === 'この動き' && r.inPt === 1 && r.open === 1 && r.ids === 1 && r.above && r.note === `${forms.dayText(far.date, today)}の発表です。` && !!r.focus && r.focus.h3 && r.focus.up && r.focus.expanded === 'true',
       r
     );
     // 一覧の1件目は、画面の並べ方（新しい日付が先、同じ日は重要度の高い順、同じなら元の順。lib/updates.ts の sortUpdates）で決まる。

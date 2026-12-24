@@ -15,6 +15,8 @@
 .up-conds .chip{min-height:42px;padding:5px 16px;border-color:var(--deep-line);background:none;color:var(--on-deep);font-size:16px;text-align:start}
 .up-conds .chip:hover{background:rgba(255,255,255,.12)}
 .up-conds .chip .ic{width:12px;height:12px;stroke-width:2.6}
+.up-left{margin-top:14px;font-size:17px;line-height:1.7}
+.up-left+.eyebrow{margin-top:0}
 .up-band .eyebrow{display:flex;flex-wrap:wrap;gap:0 18px;margin-top:14px;color:var(--on-deep-2);font-size:17px;line-height:1.7;word-break:keep-all}
 #upF .ic{width:13px;height:13px;stroke-width:3;transform:rotate(90deg)}
 #upF[aria-expanded="true"] .ic{transform:rotate(-90deg)}
@@ -111,7 +113,8 @@
   .up-types{margin-top:2px}
   .up-types .k-local{display:flex}
   .up-types button{padding:11px 0}
-  .up-band .eyebrow{margin-top:10px;font-size:16px}
+  .up-band .eyebrow,.up-left{margin-top:10px;font-size:16px}
+  .up-left+.eyebrow{margin-top:0}
   .feed,.k-sec+.feed{padding-top:0}
   .k-sec.up-day{padding-top:44px}
   .up-day .k-side{margin-bottom:12px}
@@ -125,12 +128,15 @@
   #v-updates .nh-line b+span{display:block;margin:0}
   .k-sec.up-day{padding-top:36px}
   .up-day:first-child{padding-top:26px}
+  .up-day .k-side{min-height:38px}
   .up-day .k-cnt .n{font-size:36px}
   .up-key{display:none}
   .up{--w:0px}
   .up-hw{grid-template-columns:minmax(0,1fr) 16px;column-gap:14px;padding:16px 0 18px}
   /* いつまで・段階・種類は、題の上の1行に続けて（入らなければ折る） */
-  .up-when{grid-area:1/1/2/-1;display:flex;flex-wrap:wrap;align-items:baseline;gap:0 14px}
+  /* 高さの下限は、この行と日の見出しの高さを、サイトの書体が届く前と後で同じに保つため（1行ごとに1〜2pxずつ変わると、
+     読み込み直して戻した位置が、書体が届いたときにずれる） */
+  .up-when{grid-area:1/1/2/-1;display:flex;flex-wrap:wrap;align-items:baseline;gap:0 14px;min-height:29px}
   .up-when>*,.up-when .is-word+.k-date,.up-when .k-date{margin:0;padding:0}
   .up-when .k-days,.up-stage .st{font-size:17px}
   .up-when .k-days .n{font-size:36px}

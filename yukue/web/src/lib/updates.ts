@@ -54,6 +54,13 @@ export function typeCounts(items: readonly UpdateItem[], f: UpdateFilter): Map<U
   return n;
 }
 
+/**
+ * 人事・入札・会見などのうち、「すべての発表を表示」にしていないので一覧に出していない件数（ほかの条件には合うものだけ）。
+ * 表示にしていれば 0
+ */
+export const routineLeft = (items: readonly UpdateItem[], f: UpdateFilter): number =>
+  f.showAll ? 0 : filterUpdates(items.filter(u => u.noise), { ...f, showAll: true }).length;
+
 export interface DayGroup {
   date: string;
   items: UpdateItem[];
