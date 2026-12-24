@@ -131,6 +131,66 @@ describe('待ち受け：まだ見せていなかったものを知らせる', (
   });
 });
 
+describe('待ち受け：一度見せたものは、もう言わない', () => {
+  const a = jgrant({ id: 'a', title: '省エネ機器の補助', start: '2026-11-16', end: '2027-01-29' });
+  const b = jgrant({ id: 'b', title: '省エネ診断の補助', start: '2026-11-17', end: '2027-01-29' });
+  /** at の日に「確認ずみにする」を押した */
+  const confirm = (c: Condition, ix: WatchIndex, at: string): Condition => ({ ...c, shown: shownHits(c, ix, at.slice(0, 10), themeName, at, true) });
+
+  it('一覧から一度外れて、もどった補助金（集めた回に、たまたま無かった）を、また「始まりました」と言わない', () => {
+    const c = confirm(noted('省エネの補助金', build({ jgrants: [a, b] })), build({ jgrants: [b] }), '2026-12-01T03:00:00.000Z');
+    expect(changes({ conds: [c], seen: '2026-12-01T03:00:00.000Z' }, build({ jgrants: [a, b] }))).toEqual([]);
+  });
+
+  it('前の控えは残るが、上限を超えたら古いものから落とす（いま合っているものは、いつも残る）', () => {
+    const many = (from: number, n: number) => Array.from({ length: n }, (_, i) => jgrant({ id: `g${from + i}`, title: `省エネの補助${from + i}` }));
+    const c = confirm(noted('省エネの補助金', build({ jgrants: many(0, 700) })), build({ jgrants: many(600, 700) }), '2026-12-01T03:00:00.000Z');
+    expect(c.shown?.keys).toHaveLength(1000);
+    expect(many(600, 700).every(g => c.shown?.keys?.includes(`jg:${g.id}`))).toBe(true);
+  });
+
+  it('受付が終わったことを確かめた制度は、次に受付が始まったら、また言う（締切の日の無い回でも）', () => {
+    const p = (over: Partial<Program>) => build({ programs: [program({ id: 'gyomu', name: '業務改善助成金', kind: '助成金', deadline: undefined, ...over })] });
+    const c = confirm(noted('業務改善助成金', p({ status: 'open' })), p({ status: 'closed' }), '2026-12-01T03:00:00.000Z');
+    expect(changes({ conds: [c], seen: '2026-12-01T03:00:00.000Z' }, p({ status: 'open' }))).toEqual([[null, '「業務改善助成金」を、いま受け付けています']]);
+  });
+
+  describe('同じ件の意見募集（府省のページと e-Gov）は、1回だけ知らせる', () => {
+    const TITLE = '住民基本台帳法施行令等の一部を改正する政令（案）に対する意見募集';
+    const comment = (id: string, url: string, day: string, deadline: string | undefined, twin?: [string, string]) =>
+      update({
+        id,
+        type: 'system',
+        title: TITLE,
+        date: day,
+        firstSeen: `${day}T06:00:00.000Z`,
+        deadline,
+        stage: { steps: ['検討', '意見募集', '決定', '施行'], index: 1, label: '意見募集' },
+        links: [{ name: '一次情報', url }, ...(twin ? [{ name: `${twin[0]}（同じ件の知らせ）`, url: twin[1] }] : [])]
+      });
+    const [SOUMU, EGOV] = ['https://www.soumu.go.jp/a.html', 'https://public-comment.e-gov.go.jp/1'];
+    const first = comment('soumu:1', SOUMU, '2026-11-24', undefined);
+    const pair = [comment('pubcomment:1', EGOV, '2026-11-25', '2026-12-28', ['総務省', SOUMU]), comment('soumu:1', SOUMU, '2026-11-24', undefined, ['e-Gov', EGOV])];
+    const words = `「${TITLE}」が出ました`;
+
+    it('府省の知らせを確かめたあとで、同じ件が e-Gov に載っても、もう言わない。確かめる前に両方そろっても、1件', () => {
+      const c = noted('意見募集', build({ updates: [first] }));
+      expect(c.shown?.keys).toEqual(['up:soumu:1']);
+      expect(changes({ conds: [c] }, build({ updates: pair }))).toEqual([]);
+      const before = sumOf({ conds: [noted('意見募集', build())] }, build({ updates: pair }));
+      expect(before.changes.map(x => [x.key, x.text])).toEqual([['up:pubcomment:1', words]]);
+      // 両方を控えるので、そのあとも言わない
+      expect(changes({ conds: [noted('意見募集', build({ updates: pair }))] }, build({ updates: pair }))).toEqual([]);
+    });
+
+    it('題が同じでも、別の回の意見募集（同じ件の印が無い）は、それぞれ知らせる', () => {
+      const c = noted('意見募集', build({ updates: [first] }));
+      const next = comment('pubcomment:2', 'https://public-comment.e-gov.go.jp/2', '2026-12-01', '2027-01-20');
+      expect(changes({ conds: [c] }, build({ updates: [next, ...pair] }))).toEqual([['2026-12-01', words]]);
+    });
+  });
+});
+
 describe('追っている案件：まだ見せていなかった出来事を知らせる', () => {
   const steps = ['検討', '閣議決定', '国会審議', '成立', '公布', '施行'];
   const ev = (date: string, text: string) => ({ date, at: 2, text });
@@ -188,6 +248,9 @@ describe('足しただけでは、「前回からの動き」は増えない', (
     const d = watchedDeadline(far, 'jg:near', at)!;
     expect(changes({ deadlines: [d] }, far, '2026-12-13')).toEqual([]);
     expect(changes({ deadlines: [d] }, far, '2026-12-14')).toEqual([['2026-12-28', '締切が近づいています（あと14日）']]);
+    // 同じ補助金が、まだ確かめていない待ち受けにも合っているとき：始まったことと、締切が近いことは、別のこと。どちらも言う
+    const c = noted('省エネの補助金', build());
+    expect(changes({ conds: [c], deadlines: [d] }, far, '2026-12-24')).toEqual([['2026-11-30', '「省エネ機器の補助」の受付が始まりました'], ['2026-12-28', '締切が近づいています（あと4日）']]);
   });
 });
 

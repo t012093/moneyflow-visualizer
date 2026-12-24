@@ -714,7 +714,7 @@ describe('ウォッチ', () => {
     expect(sum.changes.map(c => [c.key, c.date])).toEqual([
       ['ev:m:hosei2:1', '2026-11-28'],
       ['ev:m:hosei2:0', '2026-11-24'],
-      ['jg:j1', '2026-12-10']
+      ['dl:jg:j1', '2026-12-10']
     ]);
     expect(store.watchSummary()).toBe(sum);
     store.markSeen();
