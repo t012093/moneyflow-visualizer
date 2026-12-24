@@ -38,9 +38,6 @@
 .ab-tbl :is(th,td){word-break:auto-phrase}
 @container main (min-width:720px){
   .ab-when>div{grid-template-columns:234px minmax(0,1fr)}
-  /* 金額もボタンも無い行なので、名前の列を、右はしまで使う */
-  #about-sources .k-row{grid-template-columns:174px minmax(0,1fr)}
-  #about-sources .k-row .k-name{grid-column:2}
 }
 @container main (max-width:719.98px){
   .k-row .ab-go{order:4;grid-column:1/-1}

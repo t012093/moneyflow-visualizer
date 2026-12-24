@@ -15,7 +15,7 @@
  */
 /// <reference path="../env.d.ts" />
 // ↑ __YUKUE_FONTS__ の宣言（テストの型の確かめでも読むように）
-import { readingBand } from './viewFocus.ts';
+import { focusQuietly, readingBand } from './viewFocus.ts';
 
 const MARK_MS = 2400;
 
@@ -129,7 +129,7 @@ export function revealElement(el: HTMLElement, opt: { smooth: boolean; focus?: b
   if (following++ === 0) for (const e of anchorRoots()) e.style.overflowAnchor = 'none';
   const to = want();
   window.scrollTo({ top: to, behavior });
-  if (opt.focus) el.focus({ preventScroll: true });
+  if (opt.focus) focusQuietly(el);
   if (opt.mark) {
     el.classList.add('w-hi');
     window.setTimeout(() => el.classList.remove('w-hi'), MARK_MS);

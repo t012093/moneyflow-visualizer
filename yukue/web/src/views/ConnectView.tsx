@@ -189,7 +189,7 @@ export function ConnectView() {
   const parts = [<Hosted key="hosted" url={hosted} />, <Home key="local" />];
   if (!hosted) parts.reverse();
   return (
-    <>
+    <section className="view" id="v-connect" data-view="connect">
       <Band
         title="AIとつなぐ"
         local={<Local label="このページの中" items={[{ label: 'できること', to: 'cn-can' }, ...ways, { label: 'コネクターの道具', short: '道具', n: tools, unit: '種類', to: 'cn-tools' }]} />}
@@ -242,6 +242,6 @@ export function ConnectView() {
           ))}
         </Folds>
       </Section>
-    </>
+    </section>
   );
 }

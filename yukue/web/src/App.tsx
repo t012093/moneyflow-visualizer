@@ -413,10 +413,15 @@ function useScrollPlace(route: string, page: string): void {
   }, [route, page]);
 }
 
-/** 本文の中で、フォーカスした（開いた）要素の目印（あとで同じ要素をさがせるもの：リンクの行き先か id）。目印にできなければ null */
+/**
+ * 本文の中で、フォーカスした（開いた）要素の目印（あとで同じ要素をさがせるもの：リンクの行き先か、制度のボタンの data-act か、id）。
+ * 目印にできなければ null
+ */
 function focusMark(el: Element): string | null {
   const href = el.closest('a[href]')?.getAttribute('href');
   if (href) return `a[href="${CSS.escape(href)}"]`;
+  const act = el.closest('[data-act]')?.getAttribute('data-act');
+  if (act) return `[data-act="${CSS.escape(act)}"]`;
   return el.id ? `#${CSS.escape(el.id)}` : null;
 }
 

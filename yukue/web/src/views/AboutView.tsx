@@ -106,7 +106,7 @@ export function AboutView() {
   // 数は、2つの収集の記録がどちらも片づいてから（読めなかった記録があるときも、読めた分の数は節の中で言う）
   const known = !status.loading && status.sources > 0;
   return (
-    <>
+    <section className="view" id="v-about" data-view="about">
       <Band
         title="このサイトについて"
         local={
@@ -248,6 +248,6 @@ export function AboutView() {
           <Refs links={LAW_LINKS} />
         </div>
       </Section>
-    </>
+    </section>
   );
 }

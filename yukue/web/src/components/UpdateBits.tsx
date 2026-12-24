@@ -39,7 +39,7 @@ export interface StoppedStep {
 
 /**
  * 審議が止まった案件（lib/updates.ts の matterStage・updateStage の stopped）の、止まった段階より先の段階の形。止まっていない案件と、止まった段階までは null。
- * ウォッチの案件の段階の線（views/WatchView.tsx の StageTrack）、政策の動きの段階の線（StageLine）、行の段階の点（StageDots）で、同じ形にする：
+ * ウォッチの案件の段階の線（components/watch/StageTrack.tsx）、政策の動きの段階の線（StageLine）、行の段階の点（StageDots）で、同じ形にする：
  * class は stp（これから進む道としては描かない。前の段階とつなぐ線を引かず、点は着いていない段階と同じ、ふつうの輪。styles/kit.css の .life の決まり）、
  * 段階の線では、その段階の読み上げに sr の一言を添える（行の点は読み上げない）
  */
@@ -54,7 +54,7 @@ export function stoppedStep(st: Pick<RowStage, 'at' | 'stopped'>, i: number): St
 export type StepForm = 'done' | 'nr' | 'now' | 'go' | 'stp' | '';
 
 /**
- * i 番めの段階の形。ウォッチの案件の段階の線（views/WatchView.tsx の StageTrack）、政策の動きの段階の線（StageLine）、行の段階の点（StageDots）は、
+ * i 番めの段階の形。ウォッチの案件の段階の線（components/watch/StageTrack.tsx）、政策の動きの段階の線（StageLine）、行の段階の点（StageDots）は、
  * どれもこれで決める。いま立っている段階より前（着いた段階より前と、進めている段階があるときの着いた段階）は、日付のある記録
  * （lib/updates.ts の recorded：その段階に置いた出来事）がある段階だけを済みの形にし、記録の無い段階は記録なしの形（済みの形にしない。
  * 発表1件の動きのように、前の段階の記録を持たないものは、前の段階がどれも記録なし）。いまの段階の形は、記録があってもなくても同じ

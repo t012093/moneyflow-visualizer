@@ -292,8 +292,7 @@ a.up-ai:hover{border-color:var(--ink);color:var(--ink)}
 /* ---------- 指で押すもの ----------
    せまい画面と、指で操作する端末では、ことばのボタンの押せる範囲を 44px の高さにする */
 @media (max-width:1023.98px),(pointer:coarse){
-  button.lnk,.tog{padding:10px 0}
-  .srcl{padding:9px 0}
+  .lnk,.tog,.srcl{padding:10px 0}
 }
 @media (max-width:719.98px){
   .btn{min-height:52px;border-radius:26px}

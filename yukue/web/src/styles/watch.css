@@ -1,9 +1,8 @@
 /* ウォッチ（views/WatchView.tsx と components/watch/）。帯・節・行・段階の線は styles/kit.css。ここは、この画面だけの形 */
 
-/* ほかの画面やボタンから、この行へ動いてきたとき（しばらくだけ。components/reveal.ts） */
-.w-hi{outline:3px solid var(--deep-line);outline-offset:6px;border-radius:4px}
-.k-row:focus,.k-sec:focus,#w-digest:focus,.k-dl>div:focus,.w-ev li:focus{outline:0}
-.k-row:focus-visible,#w-digest:focus-visible,.k-dl>div:focus-visible,.w-ev li:focus-visible{outline:3px solid var(--ink);outline-offset:6px;border-radius:2px}
+/* ほかの画面やボタンから動いてくる所（行と節は kit.css） */
+#w-digest:focus,.k-dl>div:focus,.w-ev li:focus{outline:0}
+#w-digest:focus-visible,.k-dl>div:focus-visible,.w-ev li:focus-visible{outline:3px solid var(--ink);outline-offset:6px;border-radius:2px}
 #w-digest:focus-visible{outline-color:var(--on-deep)}
 /* 前回見たときから新しく出たもの：朱の1字 */
 .w-new{margin-left:8px;color:var(--soon);font-size:16px;font-weight:700;white-space:nowrap}
@@ -128,16 +127,10 @@ button.qchip:hover{text-decoration-thickness:3px}
 
 /* 指で押すもの：せまい画面と、指で操作する端末では、44px の高さに */
 @container main (max-width:719.98px){
-  .w-find{display:inline-flex;align-items:center;min-height:44px}
   .tk-b,.tk-q .qchip{display:inline-flex;flex-wrap:wrap;column-gap:.3em;white-space:nowrap;align-items:center;min-height:44px}
 }
 @media (pointer:coarse){
-  .w-find{display:inline-flex;align-items:center;min-height:44px}
   .tk-b,.tk-q .qchip{display:inline-flex;flex-wrap:wrap;column-gap:.3em;white-space:nowrap;align-items:center;min-height:44px}
-}
-
-@media (forced-colors:active){
-  .w-hi{outline-color:Highlight}
 }
 
 /* 印刷：足すためのもの（欄・候補・例）と、行のボタンは刷らない */

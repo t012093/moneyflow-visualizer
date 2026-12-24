@@ -18,7 +18,7 @@ import { AUD } from '../content.ts';
 import { fitAnswer, groupPrograms, programsFor, type FitAnswer } from '../lib/find.ts';
 import { isListedGrant } from '../lib/jgrants.ts';
 import { matchPrograms } from '../lib/match.ts';
-import type { PresetId, ProfileField } from '../lib/profile.ts';
+import { PRESET_NAMES, type PresetId, type ProfileField } from '../lib/profile.ts';
 import { settingWords } from '../lib/settings.ts';
 import { useApp, useUi } from '../state/context.ts';
 import { argText, routeHref } from '../state/route.ts';
@@ -133,12 +133,7 @@ function TryExamples() {
       <span aria-hidden="true">
         <Either long="例でためす" short="例：" />
       </span>
-      {(
-        [
-          ['person', '子育て中の会社員'],
-          ['biz', '創業2年の個人事業主']
-        ] as const
-      ).map(([id, text]) => (
+      {PRESET_NAMES.map(([id, text]) => (
         <button key={id} className="lnk" type="button" onClick={() => use(id)}>
           <span className="sr">例でためす：</span>
           {text}

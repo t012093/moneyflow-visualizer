@@ -96,7 +96,7 @@ export function Start(props: { suggested: readonly Matter[]; examples: readonly 
         </Rows>
       )}
       <Examples items={props.examples} onAdd={props.onExample} />
-      <P className="k-text k-after">締切は、「制度をさがす」と「政策の動き」の「締切をウォッチ」から置けます。</P>
+      <P className="k-text k-after">締切は、「制度をさがす」の「ウォッチする」や、「政策の動き」の「締切をウォッチ」から置けます。</P>
     </Section>
   );
 }

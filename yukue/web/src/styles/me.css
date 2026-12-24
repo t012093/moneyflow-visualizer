@@ -14,8 +14,6 @@
 .me-cmp-none{margin-top:34px}
 /* 開いた設定の欄は長いので、「設定をとじる」が見えたまま付いてくる */
 .me-set-b{position:sticky;top:calc(var(--header-h) + env(safe-area-inset-top,0px) + 24px)}
-/* えらんである札は、上に乗せているあいだも塗りのまま（白い字が、うすい地に消えないように） */
-#me-form .chip[aria-pressed="true"]:hover{background:var(--fill)}
 #me-form .keep-note{margin-top:18px}
 /* 記録の保存 */
 .me-file{display:none}

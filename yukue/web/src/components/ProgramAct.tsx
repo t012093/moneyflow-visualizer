@@ -1,6 +1,7 @@
 /**
  * 制度の行の、いちばん右のボタン。制度をさがす・マイページ・ウォッチで、同じ制度には、いつも同じボタン（決まりは lib/prep.ts の progAct）。
  *   申請の準備をする／準備を続ける（塗り）、記録を見る・条件を確かめる・公式ページを開く・次の回を待つ（ふち）
+ * data-act は、申請の準備から「戻る」でもどったときに、押したボタンへフォーカスを返すための目印（App.tsx の focusMark）
  */
 import type { MatchLevel } from '../content.ts';
 import { shortName } from '../lib/due.ts';
@@ -29,7 +30,7 @@ export function ProgramAct({ p, lv, chosen }: { p: Program; lv?: MatchLevel | nu
       </a>
     ) : null;
   return (
-    <button className={act.fill ? 'btn' : 'btn btn-ghost'} type="button" onClick={() => store.startApply(p.id)}>
+    <button className={act.fill ? 'btn' : 'btn btn-ghost'} type="button" data-act={p.id} onClick={() => store.startApply(p.id)}>
       {act.label}
       {of}
     </button>

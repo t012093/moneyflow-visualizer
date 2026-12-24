@@ -14,8 +14,6 @@
 .fd-why{margin-top:2px;font-size:17px;line-height:1.7;word-break:keep-all;overflow-wrap:anywhere}
 .fd-part{display:inline-block;margin-right:1em}
 .fd-same{display:inline-block;margin-top:6px}
-.fd-row:focus{outline:0}
-.fd-row:focus-visible,.fd-row.w-hi{outline:3px solid var(--deep-line);outline-offset:6px;border-radius:4px}
 
 /* 立場の札は、その下の一覧と、ひとつながりに */
 .fd-pick{align-items:center;padding-top:50px}
@@ -49,7 +47,7 @@
 
 /* 金額を名前の下へ置く幅：行の中の1行も、名前の列へ */
 @container main (max-width:1240px){
-  .fd-row :is(.fd-why,.fd-cut,.fd-cutpast,.fd-same){grid-column:var(--nc);order:3}
+  .fd-row :is(.fd-why,.fd-same){grid-column:var(--nc);order:3}
   .fd-row .fd-same{order:5;justify-self:start}
 }
 @container main (max-width:1023.98px){
@@ -64,9 +62,7 @@
   .fd-wide{display:none}
   .fd-pick{padding-top:18px}
   .fd-pick+.k-sec{padding-top:26px}
-  .fd-row :is(.fd-why,.fd-cut,.fd-cutpast,.fd-same){grid-column:1/-1;font-size:16px}
-  /* 「ウォッチする」を押したあとの知らせ（保存できていない・ほかのタブで変わった）は、ボタンの下に */
-  .fd-row .keep-in{order:7;grid-column:1/-1;margin-top:12px}
+  .fd-row :is(.fd-why,.fd-same){grid-column:1/-1;font-size:16px}
   /* 補助金の行には「くわしく」が無いので、ボタンを幅いっぱいまで */
   .fd-jg .btn{grid-column:1/-1}
   .fd-other .sel{flex:1;min-width:0;max-width:none}

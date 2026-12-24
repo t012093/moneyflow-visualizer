@@ -85,7 +85,7 @@ export function WatchBand(props: Props) {
         <button className="btn" type="button" onClick={props.onStart}>
           {props.startLabel}
         </button>
-        <a className="lnk w-find" href="#find">
+        <a className="lnk" href="#find">
           制度をさがす
         </a>
       </>

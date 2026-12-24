@@ -93,7 +93,7 @@ export function MeView() {
 
   const off = st.unsaved.length > 0;
   return (
-    <>
+    <section className="view" id="v-me" data-view="me">
       <Band
         title="マイページ"
         local={<Local items={local} label="このページの中" />}
@@ -144,6 +144,6 @@ export function MeView() {
       ))}
       <SaveSection onReset={() => setReset(n => n + 1)} />
       <InfoSection />
-    </>
+    </section>
   );
 }

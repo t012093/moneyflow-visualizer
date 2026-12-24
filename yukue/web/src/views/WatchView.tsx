@@ -30,7 +30,7 @@ import { prefersReducedMotion } from '../lib/hooks.ts';
 import { isDeciding, isMoving } from '../lib/matters.ts';
 import { watchWith } from '../lib/removed.ts';
 import { exampleConditions, hasWatches, summarizeWatch, watchedMatter, type Condition, type WatchSummary } from '../lib/watch.ts';
-import { bandState, PARTS } from '../lib/watchRow.ts';
+import { bandState } from '../lib/watchRow.ts';
 import { useApp, useUi } from '../state/context.ts';
 import { argText } from '../state/route.ts';
 import { watchTarget } from '../state/target.ts';
@@ -110,11 +110,6 @@ export function WatchView() {
   }, [moving]);
   const examples = useMemo(() => exampleConditions(model.watchIndex, today, model.themeName, st.pf, w.conds), [model, today, st.pf, w.conds]);
 
-  // ほかの画面・かんたん応答が、この節や見出しを指して開くことがある（store.showWatch）。そこへフォーカスを移せるようにしておく
-  useEffect(() => {
-    for (const id of [...Object.values(PARTS), 'w-mh']) document.getElementById(id)?.setAttribute('tabindex', '-1');
-  }, []);
-
   const addMatter = (id: string): void => {
     store.watchMatter(id);
     store.showWatch('wm-' + id);
@@ -123,7 +118,7 @@ export function WatchView() {
   const canPick = starting && suggested.length > 0;
 
   return (
-    <>
+    <section className="view" id="v-watch" data-view="watch">
       <WatchBand
         sum={sum}
         state={state}
@@ -193,6 +188,6 @@ export function WatchView() {
         </div>
         <P className="k-text w-notify">前回からの変化は、このサイトを開いたときに出します。メールやアプリへのお知らせはありません。</P>
       </Section>
-    </>
+    </section>
   );
 }

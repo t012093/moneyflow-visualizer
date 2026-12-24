@@ -8,14 +8,17 @@ import { NEAR_DAYS } from '../lib/watch.ts';
 import type { Program } from '../types.ts';
 import { KeepDates } from './KeepDates.tsx';
 
-/** 期限の前：「事業支援計画書（様式4）の発行依頼は、12月4日（金）まで。あと1日です。」（日付は lib/dates.ts の dayText）。もうすぐなら日数を朱に */
-export function CutChip({ p, today }: { p: Program; today: string }) {
+/**
+ * 期限の前：「事業支援計画書（様式4）の発行依頼は、12月4日（金）まで。あと1日です。」（日付は lib/dates.ts の dayText）。もうすぐなら日数を朱に。
+ * counted は、行の左の大きな数が、この期限までの日数のとき（ウォッチの締切）。同じ日数を、1つの行で2回は言わない
+ */
+export function CutChip({ p, today, counted }: { p: Program; today: string; counted?: boolean }) {
   const { next } = cutoffOf(p, today);
   if (!next) return null;
   return (
     <p className={`fd-cut${next.left <= NEAR_DAYS ? ' near' : ''}`}>
       <KeepDates text={`${next.what}は、${dayText(next.date, today)}まで。`} />
-      <b className="up-nw">{next.left === 0 ? 'きょうが最後の日です。' : `あと${next.left}日です。`}</b>
+      {!counted && <b className="up-nw">{next.left === 0 ? 'きょうが最後の日です。' : `あと${next.left}日です。`}</b>}
     </p>
   );
 }

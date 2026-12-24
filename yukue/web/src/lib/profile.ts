@@ -93,6 +93,12 @@ export const PRESETS: Record<PresetId, Partial<Profile>> = {
   biz: { kind: 'biz', pref: '大阪府', bform: 'sole', staff: '3', years: '2', industry: 'shop', aims: ['sales', 'wage'] }
 };
 
+/** 例の名前（「例でためす：…」） */
+export const PRESET_NAMES: readonly (readonly [PresetId, string])[] = [
+  ['person', '子育て中の会社員'],
+  ['biz', '創業2年の個人事業主']
+];
+
 export const applyPreset = (id: PresetId, current: Profile): Profile => cleanProfile({ ...PRESETS[id], sendToAi: current.sendToAi });
 
 /** 設定をひとことで（「個人 ・ 東京都 ・ 子ども：小・中学生 ・ 会社員・公務員」） */

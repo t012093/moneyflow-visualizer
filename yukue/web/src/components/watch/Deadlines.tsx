@@ -78,7 +78,7 @@ function DeadlineRow({ d, undo }: { d: DeadlineTile; undo: Undo }) {
           {d.stepPast && facts && <CutPast p={facts} today={today} />}
           {d.step && facts && (
             <>
-              <CutChip p={facts} today={today} />
+              <CutChip p={facts} today={today} counted />
               <p className="k-sub">
                 {'締切 '}
                 <span className="nb">{endLabel(d, today)}</span>
@@ -137,9 +137,9 @@ export function Deadlines({ tiles, n, undo }: { tiles: readonly DeadlineTile[]; 
         <>
           <P className="k-empty">ウォッチ中の締切は、ありません。</P>
           <P className="k-text">
-            「制度をさがす」や「政策の動き」で「締切をウォッチ」を押すと、ここに並びます。
+            「制度をさがす」の「ウォッチする」や、「政策の動き」の「締切をウォッチ」を押すと、ここに並びます。
           </P>
-          <a className="lnk w-find" href="#find">
+          <a className="lnk" href="#find">
             制度をさがす
           </a>
         </>
