@@ -1875,12 +1875,12 @@ async function runOne(browser, c, size, scheme, where) {
       });
       await page.check('#pf-ai');
       const stored = () => page.evaluate(() => JSON.parse(localStorage.getItem('yukue.profile')).sendToAi === true);
-      const lost = { on: await page.locator('#pf-ai').isChecked(), mark: await count('.keep-mark'), note: await count('#v-me .keep-note'), stored: await stored() };
+      const lost = { on: await page.locator('#pf-ai').isChecked(), mark: await count('.keep-mark'), says: (await text('#me-keep .k-text')).includes('保存できていません（設定）'), stored: await stored() };
       await page.evaluate(() => (Storage.prototype.setItem = window.__put));
       await page.click('.keep-mark');
       await page.click('.keep-pane button:has-text("もう一度保存する")');
       await page.waitForSelector('.keep-mark', { state: 'detached' });
-      check(where, '切りかえを保存できないと、そう言う（画面ではオンのまま）。「もう一度保存する」で残る', lost.on && lost.mark === 1 && lost.note === 1 && !lost.stored && (await stored()) && (await page.locator('#pf-ai').isChecked()), lost);
+      check(where, '切りかえを保存できないと、そう言う（画面ではオンのまま）。「もう一度保存する」で残る', lost.on && lost.mark === 1 && lost.says && !lost.stored && (await stored()) && (await page.locator('#pf-ai').isChecked()), lost);
       await page.uncheck('#pf-ai');
       await openDock();
     } else {
