@@ -6,7 +6,7 @@
  */
 import { AUD, KIND, PREFS, isThemeId } from '../content.ts';
 import type { Audience, JGrant, Matter, Program, ThemeId, UpdateItem } from '../types.ts';
-import { dayText, daysBetween, eventDateLabel, jstDayOf, leftText, parseYmd } from './dates.ts';
+import { dayText, daysBetween, eventDateLabel, isUsableIso, jstDayOf, leftText, parseYmd } from './dates.ts';
 import { cutNextText, cutoffOf, cutPastText, deadlineTime } from './find.ts';
 import { fmtYen } from './format.ts';
 import { areaParts } from './jgrants.ts';
@@ -38,6 +38,22 @@ export interface WatchedMatter {
    * 案件がデータから消えたあとも、控えの題に「AI要約」の札を付けるため。この印ができる前に保存した控えには無い（だれが書いたか分からないので、札は付けない）
    */
   ai?: boolean;
+  /** ここまで見せた（keys は、そのときあった出来事：eventNote） */
+  shown?: Shown;
+}
+
+/**
+ * ここまで見せた、という控え。足したとき（案件・待ち受け・締切）と「確認ずみにする」のとき（案件・待ち受け）に書く。
+ * 「前回からの動き」は、これに無かったもの。前回見た日と、出来事や受付開始の日付とをくらべるだけでは、あとから集まったものを落とす：
+ * 議案の経過はその日より後に載り、受付が始まってから載る補助金もある。開いたままのタブで「確認ずみにする」を押した人には、そのあいだに集まったものが見えていない。
+ * 足したときに書くので、足しただけで「前回からの動き」が増えることもない。
+ * この控えができる前に保存したものには無い。データのファイルがそろっていないあいだに書いたものは、日時だけ（どちらも、日時でくらべる）
+ */
+export interface Shown {
+  /** 書いた日時（ISO 8601） */
+  at: string;
+  /** 見せたもの。待ち受けは、合っていたもののキー（noteKeys）。案件は、出来事（eventNote） */
+  keys?: string[];
 }
 
 /** 待ち受けの条件。どの欄も、画面に出す言い方のまま持つ（分野だけは ID） */
@@ -56,6 +72,8 @@ export interface Condition {
   aud: string[];
   theme: ThemeId[];
   area: string[];
+  /** ここまで見せた（保存した条件だけ。keys は、そのとき合っていたもの） */
+  shown?: Shown;
 }
 
 /** 締切をウォッチしているもの。データから消えても残せるように、名前と日付の控えを持つ */
@@ -67,6 +85,8 @@ export interface WatchedDeadline {
   date: string;
   /** 控えの題（title）が、AIが書いた動きの題か（watchedDeadline が書く。読み方は WatchedMatter の ai と同じ） */
   ai?: boolean;
+  /** 足した日時（keys は無い）。足したときにもう近かった締切を、「締切が近づいています」と数えないように */
+  shown?: Shown;
 }
 
 export interface WatchState {
@@ -103,15 +123,34 @@ const strList = (v: unknown, maxItems = 10, maxLen = 60): string[] =>
 const KEY_RE = /^(jg|up|prog):\S{1,200}$/;
 const YMD_RE = /^\d{4}-\d{2}-\d{2}$/;
 
-/** 同じ文字列から、いつも同じ短いIDを作る（FNV-1a） */
-export function condIdOf(q: string): string {
+/** 同じ文字列から、いつも同じ短い印を作る（FNV-1a） */
+function hashOf(q: string): string {
   let h = 0x811c9dc5;
   for (let i = 0; i < q.length; i++) {
     h ^= q.charCodeAt(i);
     h = Math.imul(h, 0x01000193) >>> 0;
   }
-  return 's' + h.toString(36);
+  return h.toString(36);
 }
+
+/** 待ち受けのID。同じことばなら、いつも同じ */
+export const condIdOf = (q: string): string => 's' + hashOf(q);
+
+/** 案件の出来事を、見せたものとして控えるときの形（「2026-12-14:1x2y3z」。日付と、文の印） */
+const eventNote = (e: Pick<Matter['events'][number], 'date' | 'text'>): string => `${e.date}:${hashOf(e.text)}`;
+const EVENT_NOTE_RE = /^\d{4}-\d{2}(?:-\d{2})?:[0-9a-z]{1,8}$/;
+/** 1つの控えに書くものの数の上限。これより多ければ、日時だけを控える */
+const SHOWN_MAX = 1000;
+
+/** 見せたものの控えを読み直す。日時が扱えなければ、控えごと捨てる。中身の形がちがえば、日時だけを残す */
+function shownField(v: unknown, key: RegExp | null): { shown?: Shown } {
+  if (!isObj(v) || typeof v.at !== 'string' || !isUsableIso(v.at)) return {};
+  const ok = !!key && Array.isArray(v.keys) && v.keys.length <= SHOWN_MAX && v.keys.every(k => typeof k === 'string' && key.test(k));
+  return { shown: { at: new Date(v.at).toISOString(), ...(ok ? { keys: [...(v.keys as string[])] } : {}) } };
+}
+
+/** 見せたものの控えを書く。多すぎるときは、日時だけ */
+const shownNow = (at: string, keys: readonly string[]): Shown => ({ at, ...(keys.length <= SHOWN_MAX ? { keys: [...keys] } : {}) });
 
 export function cleanCondition(v: unknown): Condition | null {
   if (!isObj(v)) return null;
@@ -131,7 +170,8 @@ export function cleanCondition(v: unknown): Condition | null {
     ...(group ? { group } : {}),
     aud: strList(v.aud),
     theme,
-    area: strList(v.area)
+    area: strList(v.area),
+    ...shownField(v.shown, KEY_RE)
   };
 }
 
@@ -182,8 +222,14 @@ export function wordSets(c: Pick<Condition, 'words' | 'group'>): string[][] {
   return sets;
 }
 
-/** 読み直したあとに残す数 */
-const KEEP = { matters: 200, conds: 50, deadlines: 200 } as const;
+/** 足せる待ち受けの数（state/store.ts の addCondition。ここまで来たら、ウォッチの「待ち受け」の節がそう言う） */
+export const STANDS_MAX = 100;
+/**
+ * 読み直したあとに残す数。どれも、足せる数より多い（足したものが、次に開いたときに、だまって消えないように）：
+ * 案件と締切は、データにある数（案件は数十件、締切のあるものは数百件）より多い。待ち受けは STANDS_MAX の2倍（外したものは、足したあとでももどせるので）。
+ * ファイルから読むとき（lib/backup.ts）も、同じ数で見る
+ */
+export const WATCH_MAX = { matters: 1000, conds: 2 * STANDS_MAX, deadlines: 1000 } as const;
 /** 1つの並びから読む項目の数の上限。とても長い並び（こわれた・手で書きかえたもの）でも、読む手間をここで止める */
 export const WATCH_READ_LIMIT = 5000;
 
@@ -211,18 +257,18 @@ export function cleanWatch(raw: unknown, now: Date): WatchState {
   const matters: WatchedMatter[] = [];
   const matterIds = new Set<string>();
   for (const m of head(raw.matters)) {
-    if (matters.length >= KEEP.matters) break;
+    if (matters.length >= WATCH_MAX.matters) break;
     if (!isObj(m)) continue;
     const id = text(m.id, 200);
     if (!id || matterIds.has(id)) continue;
     matterIds.add(id);
     const cur = typeof m.cur === 'number' && Number.isInteger(m.cur) && m.cur >= 0 ? m.cur : -1;
-    matters.push({ id, cur, ...stepField(m.step), title: text(m.title, 300), ...aiFlag(m.ai) });
+    matters.push({ id, cur, ...stepField(m.step), title: text(m.title, 300), ...aiFlag(m.ai), ...shownField(m.shown, EVENT_NOTE_RE) });
   }
   const conds: Condition[] = [];
   const condIds = new Set<string>();
   for (const c of head(raw.conds)) {
-    if (conds.length >= KEEP.conds) break;
+    if (conds.length >= WATCH_MAX.conds) break;
     const n = cleanCondition(c);
     // 地域のほかに条件が1つも残らないものは、すべてに合ってしまうので捨てる
     if (n && isSavable(n) && !condIds.has(n.id)) {
@@ -233,13 +279,13 @@ export function cleanWatch(raw: unknown, now: Date): WatchState {
   const deadlines: WatchedDeadline[] = [];
   const keys = new Set<string>();
   for (const d of head(raw.deadlines)) {
-    if (deadlines.length >= KEEP.deadlines) break;
+    if (deadlines.length >= WATCH_MAX.deadlines) break;
     if (!isObj(d)) continue;
     const key = text(d.key, 210);
     const date = text(d.date, 10);
     if (!KEY_RE.test(key) || !YMD_RE.test(date) || keys.has(key)) continue;
     keys.add(key);
-    deadlines.push({ key, title: text(d.title, 300), date, ...aiFlag(d.ai) });
+    deadlines.push({ key, title: text(d.title, 300), date, ...aiFlag(d.ai), ...shownField(d.shown, null) });
   }
   const follow = new Set<ThemeId>();
   for (const x of head(raw.follow)) if (typeof x === 'string' && isThemeId(x)) follow.add(x);
@@ -270,9 +316,9 @@ export function resolveMatterIds(w: WatchState, matterIdOf: (id: string) => stri
       if (id === m.id) matters[at] = m;
       continue;
     }
-    // 案件が変われば段階の並びも変わるので、段階の控えは「分からない」にする（番号は -1 にし、段階の名前は持たせない。
-    // 題の控えと、その題をだれが書いたかの印は、そのまま）
-    matters.push(id === m.id ? m : { id, cur: -1, title: m.title, ...aiFlag(m.ai) });
+    // 案件が変われば段階の並びも出来事も変わるので、段階の控えは「分からない」にし（番号は -1。段階の名前は持たせない）、見せた出来事の控えは
+    // 日時だけにする。題の控えと、その題をだれが書いたかの印は、そのまま
+    matters.push(id === m.id ? m : { id, cur: -1, title: m.title, ...aiFlag(m.ai), ...(m.shown ? { shown: { at: m.shown.at } } : {}) });
   }
   return changed ? { ...w, matters } : w;
 }
@@ -280,10 +326,22 @@ export function resolveMatterIds(w: WatchState, matterIdOf: (id: string) => stri
 /**
  * 追っている案件の控えを書く（足したとき・「確認ずみにする」のとき。state/store.ts）。いまの段階（番号と、段階の名前）と題を写し、
  * 題が、AIが書いた題なら ai: true（lib/updates.ts の matterAiTitle と同じ決まり：案件と同じIDの動きの題をAIが書いたか）。
- * 段階の名前は、読み直しで残る名前（stepField）のときだけ書く（段階の無い案件には無い）
+ * 段階の名前は、読み直しで残る名前（stepField）のときだけ書く（段階の無い案件には無い）。at は、いまの日時（いまある出来事を、見せたものとして控える）
  */
-export function watchedMatter(id: string, m: Pick<Matter, 'id' | 'cur' | 'title' | 'steps'>, index: Pick<WatchIndex, 'aiTitles'>): WatchedMatter {
-  return { id, cur: m.cur, ...stepField(m.steps[m.cur]), title: m.title, ...(index.aiTitles.has(m.id) ? { ai: true } : {}) };
+export function watchedMatter(
+  id: string,
+  m: Pick<Matter, 'id' | 'cur' | 'title' | 'steps' | 'events'>,
+  index: Pick<WatchIndex, 'aiTitles'>,
+  at: string
+): WatchedMatter {
+  return {
+    id,
+    cur: m.cur,
+    ...stepField(m.steps[m.cur]),
+    title: m.title,
+    ...(index.aiTitles.has(m.id) ? { ai: true } : {}),
+    shown: shownNow(at, m.events.map(eventNote))
+  };
 }
 
 /** 議員が提出した法案（衆法・参法）の案件のID（collector/src/sources/shugiin.ts の kindCodeOf の shu・san） */
@@ -785,14 +843,24 @@ const sameWords = (a: Pick<Condition, 'words' | 'group'>, b: Pick<Condition, 'wo
   return key(a) === key(b);
 };
 
+const sameName = (a: Condition, b: Condition): boolean => a.id === b.id || a.q === b.q;
+const sameFields = (a: Condition, b: Condition, but?: CondField): boolean => COND_FIELDS.every(k => k === but || (k === 'words' ? sameWords(a, b) : sameSet(a[k], b[k])));
+/** 条件のうち、名前（入れたことば）が言うもの。マイページから入った対象と地域は、言っていないのと同じ形にそろえる */
+const saidOf = (c: Condition): Condition => ({ ...c, aud: c.aud.filter(x => !x.endsWith(FROM_PROFILE)), area: c.area.map(x => (x.endsWith(FROM_PROFILE) ? '全国' : x)) });
+
 /**
- * 同じ待ち受け（すでにあれば、足さずにそれを使う）。
- * 入れたことばが同じか、種類・ことば（組も）・対象・分野・地域のどれもが同じものだけを同じとみなす
+ * 同じ待ち受け（すでにあれば、足さずにそれを使う）。種類・ことば（組も）・対象・分野・地域のどれもが同じものを同じとみなす
  * （「東京都の省エネの補助金」と「大阪府の省エネの補助金」、「子育ての補助金」と「事業者向けの子育ての補助金」は別のもの）。
+ * 名前（入れたことば）が同じなら、前の読み方で保存した、条件のちがうものも使う（ちがいは gapNote が言う）。ただし、ちがいが
+ * マイページから入った対象・地域だけなら、同じではない：設定を変えた人が同じことばを入れたのは、いまの設定で待つため（swapOf）
  */
-export function nearCondition(conds: readonly Condition[], c: Condition): Condition | null {
-  return conds.find(s => s.id === c.id || s.q === c.q || COND_FIELDS.every(k => (k === 'words' ? sameWords(s, c) : sameSet(s[k], c[k])))) ?? null;
-}
+export const nearCondition = (conds: readonly Condition[], c: Condition): Condition | null => conds.find(s => sameFields(s, c) || (sameName(s, c) && !sameFields(saidOf(s), saidOf(c)))) ?? null;
+
+/** その名前のものを、もう待ち受けているか（制度の「次の回を待つ」）。マイページから入った対象と、地域は、ちがっていてもよい */
+export const namedCondition = (conds: readonly Condition[], c: Condition): Condition | null => conds.find(s => sameName(s, c) || sameFields(saidOf(s), saidOf(c), 'area')) ?? null;
+
+/** 名前が同じで、マイページから入った対象・地域だけがちがう待ち受け。足すと、これと入れかわる（state/store.ts の addCondition） */
+export const swapOf = (conds: readonly Condition[], c: Condition): Condition | null => (nearCondition(conds, c) ? null : (conds.find(s => sameName(s, c)) ?? null));
 
 /**
  * 入れたことば（q）と、条件の欄が合っているか。q をいまの読み方で読み直してくらべる。
@@ -973,9 +1041,9 @@ export interface Candidate {
   amount: string | null;
   /**
    * 同じ補助金を指す動き（人が書いた「2次公募を受付中」など）のうち、いちばん新しく見つけたもの。
-   * Jグランツの補助金と同じものとして1件に数えたうえで、その動きが新しく出たことも知らせるために持つ
+   * Jグランツの補助金と同じものとして1件に数えたうえで、その動きが新しく出たことも知らせるために持つ（key は、その動きのキー）
    */
-  news: { title: string; firstSeen: string; ai: boolean } | null;
+  news: { key: string; title: string; firstSeen: string; ai: boolean } | null;
   /**
    * 人が整えた制度（制度そのものと、制度と同じものとしてまとめたJグランツの補助金・動き）。
    * 受付の状態と、締切より前に済ませる手順の期限（cutoffs）を、締切の札で読むために持つ
@@ -1171,7 +1239,7 @@ export function buildWatchIndex(src: {
     if (same) {
       fillGaps(same, c);
       byKey.set(own, same);
-      if (own !== key && u.firstSeen && (!same.news || same.news.firstSeen < u.firstSeen)) same.news = { title: u.title, firstSeen: u.firstSeen, ai };
+      if (own !== key && u.firstSeen && (!same.news || same.news.firstSeen < u.firstSeen)) same.news = { key: own, title: u.title, firstSeen: u.firstSeen, ai };
       continue;
     }
     byKey.set(key, c);
@@ -1387,24 +1455,92 @@ const isLater = (a: string | null | undefined, b: string): boolean => {
   return !Number.isNaN(x) && !Number.isNaN(y) && x > y;
 };
 
-/** Jグランツの補助金の受付開始日が、前回見た日より後で、きょうまでに来ているか */
-const startedSince = (c: Candidate, seen: string, today: string): boolean => {
-  const seenDay = jstDayOf(seen) ?? '';
-  return c.src === 'jgrant' && !!c.start && c.start > seenDay && c.start <= today;
-};
+/** その項目を、最後に見せた日時：「確認ずみにする」を押した日時（seen）と、足した日時の、あとのほう */
+const sinceOf = (seen: string, x: { shown?: Shown }): string => (x.shown && isLater(x.shown.at, seen) ? x.shown.at : seen);
 
 /**
- * 前回見たときより後に出てきたか。Jグランツは受付開始日（同じ補助金を指す動きを、前回より後に見つけたときも）、
- * 動きは最初に見つけた日時、制度は同じ補助金を指す動きを見つけた日時で見る
+ * 見せていなかった動き・出来事でも、最後に見せた日（base）より、これより前の日付のものは、「前回からの動き」にしない（日数）。
+ * あとから集まるのは、ふつう数日のうち。これより前のものは、前からあった記録を足したり、読み方を直したりして、出てきただけのもの。
+ * 補助金と制度は、いま申し込めるものなので、いつのものでも知らせる
  */
-export function isFreshHit(c: Candidate, seen: string, today: string): boolean {
-  if (startedSince(c, seen, today)) return true;
-  if (c.src === 'update') return isLater(c.firstSeen, seen);
-  return isLater(c.news?.firstSeen, seen);
+const LATE_DAYS = 31;
+/** この日（YYYY-MM-DD。日本時間）より前のものは、前からあったもの。読めない日時なら空（どの日付も、これより前ではない） */
+const oldLine = (base: string): string => {
+  const t = Date.parse(base);
+  return Number.isNaN(t) ? '' : (jstDayOf(new Date(t - LATE_DAYS * 86_400_000).toISOString()) ?? '');
+};
+
+/** まだ受付の始まっていないJグランツの補助金か（始まった日に知らせる） */
+const notStarted = (c: Pick<Candidate, 'src' | 'start'>, today: string): boolean => c.src === 'jgrant' && !!c.start && c.start > today;
+
+/** Jグランツの補助金の受付開始日が、最後に見せた日より後で、きょうまでに来ているか */
+const startedSince = (c: Candidate, base: string, today: string): boolean =>
+  c.src === 'jgrant' && !!c.start && c.start > (jstDayOf(base) ?? '') && !notStarted(c, today);
+
+/**
+ * 待ち受けに合ったものが、どう新しいか。
+ *   itself … それ自身が新しい（受付が始まった・新しく出た・受付が終わっていた制度が、また受け付けるようになった）
+ *   news   … 前から合っていたものに、新しい知らせが出た（同じ補助金を指す動き）
+ */
+export type Fresh = 'itself' | 'news';
+
+/** 控えの無い待ち受けの見方：Jグランツは受付開始日、動きは最初に見つけた日時、知らせも最初に見つけた日時で、base（最後に見せた日時）より後か */
+function freshByDate(c: Candidate, base: string, today: string): Fresh | null {
+  if (startedSince(c, base, today)) return 'itself';
+  if (c.src === 'update') return isLater(c.firstSeen, base) ? 'itself' : null;
+  return isLater(c.news?.firstSeen, base) ? 'news' : null;
 }
 
 /**
- * 案件の出来事が、前回見たときより後に出てきたか。
+ * 制度を、見せたものとして控えるときのキー。受付の前と、受付中の回（締切の日）を分ける：受付が始まったとき・次の回が始まったときに、また知らせる。
+ * 受付が終わった制度は、そもそも合わない（hitsOf）ので、控えに入らない
+ */
+const programNote = (p: Program): string => programKey(p.id) + (p.status === 'soon' ? '~soon' : p.status === 'open' && p.deadline ? `~${p.deadline}` : '');
+/**
+ * 合ったものを、見せたものとして控えるときのキー。まとめたときのキー（key）ではなく、そのもの自身のキー：
+ * Jグランツの補助金を指す知らせだけが載っているあいだも、key は、その補助金のキーになる（あとで補助金そのものが載ったら、知らせる）
+ */
+const noteKey = (c: Candidate): string => (c.src === 'program' && c.prog ? programNote(c.prog) : c.src === 'update' ? updateKey(c.id) : c.key);
+/** 控えに書くキー。1つにまとまっているもの（補助金と、同じ補助金の制度・知らせ）は、どれも書く（あとで分かれても、新しいとは言わないように） */
+const noteKeys = (c: Candidate, today: string): string[] => [
+  ...(notStarted(c, today) ? [] : [noteKey(c)]),
+  ...(c.prog ? [programNote(c.prog)] : []),
+  ...(c.news ? [c.news.key] : [])
+];
+
+/**
+ * 待ち受けに合っているものを、見せたものとして控える（足したときと「確認ずみにする」のとき。state/store.ts）。まだ受付の始まっていない補助金は入れない
+ * （始まった日に知らせる）。whole は、データのファイルがそろっているか。そろっていなければ、前の控えに、いま見えているものを足す
+ * （前の控えが無ければ、日時だけ。見えていないものを、見せたことにしない）
+ */
+export function shownHits(cond: Condition, index: WatchIndex, today: string, themeName: (t: ThemeId) => string, at: string, whole: boolean): Shown {
+  const before = whole ? [] : cond.shown?.keys;
+  if (!before) return { at };
+  return shownNow(at, [...new Set([...before, ...hitsOf(cond, index, today, themeName).flatMap(h => noteKeys(h.c, today))])]);
+}
+
+/** 待ち受けに合ったもののうち、まだ見せていなかったもの（キーと、どう新しいか）。控え（cond.shown の keys）があれば、控えに無いもの */
+export function freshHits(cond: Condition, hits: readonly Hit[], seen: string, today: string): Map<string, Fresh> {
+  const base = sinceOf(seen, cond);
+  const known = cond.shown?.keys && new Set(cond.shown.keys);
+  const old = oldLine(base);
+  const isOld = (day: string | null): boolean => !!day && day < old;
+  const how = (c: Candidate): Fresh | null => {
+    if (!known) return freshByDate(c, base, today);
+    if (startedSince(c, base, today)) return 'itself';
+    if (!known.has(noteKey(c)) && !notStarted(c, today) && !(c.src === 'update' && isOld(jstDayOf(c.firstSeen) ?? c.date))) return 'itself';
+    return c.news && !known.has(c.news.key) && !isOld(jstDayOf(c.news.firstSeen)) ? 'news' : null;
+  };
+  const out = new Map<string, Fresh>();
+  for (const { c } of hits) {
+    const f = how(c);
+    if (f) out.set(c.key, f);
+  }
+  return out;
+}
+
+/**
+ * 案件の出来事が、前回見たときより後に出てきたか（見せた出来事の控えが無いときの見方：freshEvents）。
  * もとの動きを最初に見つけた日時が分かればそれで（動きは、その日付より1日以上あとに集まることが多い）、
  * 分からなければ出来事の日付で見る
  */
@@ -1480,13 +1616,13 @@ export function deadlineInfo(index: WatchIndex, key: string): { title: string; d
 }
 
 /**
- * 締切の控えを書く（「締切をウォッチ」。state/store.ts）。データの名前と締切を写し、名前が、AIが書いた動きの題なら ai: true。
+ * 締切の控えを書く（「締切をウォッチ」。state/store.ts）。データの名前と締切、足した日時（at）を写し、名前が、AIが書いた動きの題なら ai: true。
  * データに締切の無いものは null（足さない）
  */
-export function watchedDeadline(index: WatchIndex, key: string): WatchedDeadline | null {
+export function watchedDeadline(index: WatchIndex, key: string, at: string): WatchedDeadline | null {
   const info = deadlineInfo(index, key);
   if (!info) return null;
-  return { key, title: info.title, date: info.date, ...(index.byKey.get(key)?.ai ? { ai: true } : {}) };
+  return { key, title: info.title, date: info.date, ...(index.byKey.get(key)?.ai ? { ai: true } : {}), shown: { at } };
 }
 
 /** 締切の札の組：0 受付中（動く日の近い順）／1 先に済ませる手順の期限を過ぎたもの（動く日の近い順）／2 締切を過ぎたもの（新しく過ぎた順） */
@@ -1611,6 +1747,31 @@ export interface MatterView {
 }
 
 /**
+ * 追っている案件の出来事のうち、まだ見せていなかったもの（events の番号）。控え（w.shown の keys）があれば、控えに無いもの。
+ * 日付と文が同じ控えを先に合わせ、残った出来事は、日付か文が同じ控えが残っていれば、書き方や日付が直されただけとみなす
+ */
+export function freshEvents(v: MatterView, index: Pick<WatchIndex, 'updateSeen'>, seen: string): ReadonlySet<number> {
+  const out = new Set<number>();
+  if (!v.m) return out;
+  const base = sinceOf(seen, v.w);
+  const keys = v.w.shown?.keys;
+  if (!keys) {
+    v.m.events.forEach((e, i) => isFreshEvent(e, index, base) && out.add(i));
+    return out;
+  }
+  const left = [...keys];
+  const take = (at: number): boolean => at >= 0 && left.splice(at, 1).length > 0;
+  const rest = v.m.events.map((e, i) => ({ e, i, note: eventNote(e) })).filter(x => !take(left.indexOf(x.note)));
+  const old = oldLine(base);
+  for (const { e, i, note } of rest) {
+    const [day, words] = note.split(':') as [string, string];
+    if (take(left.findIndex(k => k.startsWith(`${day}:`) || k.endsWith(`:${words}`)))) continue;
+    if (e.date >= old.slice(0, e.date.length)) out.add(i);
+  }
+  return out;
+}
+
+/**
  * 追っている案件が、前回見たときから動いたか：新しい出来事があるか、段階が進んだか（summarizeWatch が変化として数えるのと同じ決まり）。
  * 同じ出来事を待ち受けのほうで数えたときも、案件の行では「前回から動きました」と言う
  */
@@ -1618,14 +1779,14 @@ export function matterMoved(v: MatterView, index: Pick<WatchIndex, 'updateSeen'>
   const { w, m } = v;
   if (!m) return false;
   const was = watchedAt(w, m);
-  return m.events.some(e => isFreshEvent(e, index, seen)) || (was >= 0 && m.cur > was);
+  return freshEvents(v, index, seen).size > 0 || (was >= 0 && m.cur > was);
 }
 
 export interface CondView {
   cond: Condition;
   hits: Hit[];
-  /** 前回見たときより後に出てきたもののキー */
-  fresh: ReadonlySet<string>;
+  /** 前回見たときより後に出てきたもののキーと、どう新しいか */
+  fresh: ReadonlyMap<string, Fresh>;
 }
 
 export interface UpcomingRow {
@@ -1657,9 +1818,16 @@ export interface WatchDeps {
   themeName: (t: ThemeId) => string;
 }
 
+/** 待ち受けに新しく合ったもの（それ自身が新しいもの）を言う1行。制度は、いまの受付の状態で言う（いつ始まったかは、データに無い） */
+const hitText = (c: Candidate): string => {
+  if (c.src === 'jgrant' && c.start) return `「${c.title}」の受付が始まりました`;
+  if (c.src !== 'program') return `「${c.title}」が出ました`;
+  return c.prog?.status === 'open' ? `「${c.title}」を、いま受け付けています` : `「${c.title}」が、合うものに加わりました`;
+};
+
 /**
  * いまのウォッチの中身と、前回見たときからの変化をまとめる。
- * 変化として数えるのは：追っている案件の、前回見た日より後の日付の出来事／待ち受けに新しく合ったもの／
+ * 変化として数えるのは：追っている案件の、まだ見せていなかった出来事／待ち受けに新しく合ったもの（どちらも Shown の控えとくらべる）／
  * 前回から締切（締切より前に済ませる手順の期限があれば、その期限）まで14日以内に入ったもの、または前回のあとで手順の期限を過ぎたもの／
  * 段階が進んだ案件（その案件の新しい出来事を数えていないとき。控えの段階を、段階の名前でいまの段階の並びの番号に読みかえてくらべる：watchedAt）。
  * 現実の1つの出来事は、1回だけ数える（同じ補助金が2つの待ち受けに合っても、案件の出来事でもあっても1件）。
@@ -1674,7 +1842,7 @@ export function summarizeWatch(w: WatchState, index: WatchIndex, deps: WatchDeps
     });
   const conds: CondView[] = w.conds.map(cond => {
     const hits = hitsOf(cond, index, today, deps.themeName);
-    return { cond, hits, fresh: new Set(hits.filter(h => isFreshHit(h.c, w.seen, today)).map(h => h.c.key)) };
+    return { cond, hits, fresh: freshHits(cond, hits, w.seen, today) };
   });
   const deadlines = deadlineTiles(w, index, today);
 
@@ -1692,36 +1860,38 @@ export function summarizeWatch(w: WatchState, index: WatchIndex, deps: WatchDeps
   };
   // 1. 待ち受けに、新しく合ったもの
   for (const cv of conds) {
-    for (const h of cv.hits) {
-      if (!cv.fresh.has(h.c.key)) continue;
-      const started = startedSince(h.c, w.seen, today);
-      const news = !started && h.c.src !== 'update' ? h.c.news : null;
+    for (const { c } of cv.hits) {
+      const how = cv.fresh.get(c.key);
+      if (!how) continue;
+      const news = how === 'news' ? c.news : null;
+      const day = news ? jstDayOf(news.firstSeen) : c.src === 'jgrant' ? c.start : (jstDayOf(c.firstSeen) ?? c.date);
       push({
-        key: h.c.key,
+        key: c.key,
         kind: 'cond',
-        date: (started ? h.c.start : (jstDayOf(h.c.firstSeen ?? h.c.news?.firstSeen) ?? h.c.date)) ?? today,
-        text: started ? `「${h.c.title}」の受付が始まりました` : news ? `「${news.title}」が出ました` : `「${h.c.title}」が出ました`,
+        // 制度のデータには、受付が始まった日が無い（日付は出さない）
+        date: day ?? today,
+        ...(day ? {} : { undated: true as const }),
+        text: news ? `「${news.title}」が出ました` : hitText(c),
         of: `待ち受け「${cv.cond.q}」`,
         target: 'ws-' + cv.cond.id,
-        ...aiOf(news ? news.ai && news.title : h.c.ai && h.c.title)
+        ...aiOf(news ? news.ai && news.title : c.ai && c.title)
       });
     }
   }
   // 2. 追っている案件の、新しい出来事。3. 新しい出来事が無いのに、段階が進んだ案件
   for (const { w: wm, m } of matters) {
     if (!m) continue;
-    let fresh = false;
+    const fresh = freshEvents({ w: wm, m }, index, w.seen);
     const mAi = matterAiOf(m);
     m.events.forEach((e, i) => {
-      if (!isFreshEvent(e, index, w.seen)) return;
-      fresh = true;
+      if (!fresh.has(i)) return;
       // 出来事の文は、もとになった動きの題（collector の derive/matters.ts）
       const eAi = !!index.upById && eventAi(e, index.upById);
       push({ key: e.updateId ? canonicalKey(index, updateKey(e.updateId)) : `ev:${m.id}:${i}`, kind: 'matter', date: e.date, text: e.text, of: m.title, target: 'wm-' + m.id, ...aiOf(eAi && e.text, mAi && m.title) });
     });
     // 控えの段階は、いまの段階の並びの番号に読みかえてからくらべる（watchedAt。段階の並びが変わった議員の法案でも、同じ段階どうしをくらべる）
     const was = watchedAt(wm, m);
-    if (!fresh && was >= 0 && m.cur > was) {
+    if (!fresh.size && was >= 0 && m.cur > was) {
       // 日付は、その段階に進んだ日（段階の線の点の下と同じ日）。記録に無ければ、無いとだけ言う（きょう進んだようには言わない）
       const st = matterStage(m, index.upById ?? new Map());
       const day = st?.reachedOn[st.reached]?.date;
@@ -1741,16 +1911,19 @@ export function summarizeWatch(w: WatchState, index: WatchIndex, deps: WatchDeps
   }
   // 4. 前回から、動く日（締切か、締切より前に済ませる手順の期限）まで14日以内に入ったもの。
   //    日付は動く日（「12月3日（木）　きょうが締切です」と読めるように）。前回見たときにはまだだった手順の期限を過ぎたものは、そのこと（「…は12月4日で締め切られました」）を1件にする
+  const added = new Map(w.deadlines.map(d => [d.key, jstDayOf(sinceOf(w.seen, d)) ?? seenDay]));
   for (const d of deadlines) {
     if (d.left < 0) continue;
     const key = canonicalKey(index, d.key);
     const target = 'wd-' + d.key;
+    // 前回見た日と、足した日の、あとのほうから数える（足したときにもう近かったものは、変化ではない）
+    const from = added.get(d.key) ?? seenDay;
     if (d.stepPast) {
-      const was = daysBetween(seenDay, d.stepPast.date);
+      const was = daysBetween(from, d.stepPast.date);
       if (was != null && was >= 0) push({ key, kind: 'deadline', date: d.stepPast.date, text: cutPastText(d.stepPast, today), of: d.title, target, ...aiOf(false, d.ai && d.title) });
       continue;
     }
-    const before = daysBetween(seenDay, d.date);
+    const before = daysBetween(from, d.date);
     if (before == null || before <= NEAR_DAYS || d.left > NEAR_DAYS) continue;
     const text = d.step
       ? d.left === 0

@@ -26,9 +26,10 @@ import {
   changeMeta,
   cleanCondition,
   COND_FIELDS,
+  freshHits,
   isFreshEvent,
-  isFreshHit,
   isSavable,
+  namedCondition,
   nearCondition,
   noAudNote,
   readCond,
@@ -39,6 +40,7 @@ import {
   stoppedRecord,
   stoppedState,
   summarizeWatch,
+  swapOf,
   updateKey,
   watchedAt,
   watchedDeadline,
@@ -272,6 +274,28 @@ describe('ことばを条件に読みかえる', () => {
       expect(dropFromCond(x, 'kind', 0).words, p).toEqual(c.words);
       expect(condGap(dropFromCond(x, 'kind', 0)), p).toEqual({ missing: [], extra: [] });
     }
+  });
+
+  it('同じことばでも、マイページの設定がちがえば、同じ待ち受けではない（引っこしたあとの「省エネの補助金」）。足すと、前のものと入れかわる', () => {
+    const at = (pref: string, kind: '' | 'biz' = '') => readCond('省エネの補助金', { kind, pref });
+    const tokyo = at('東京都');
+    for (const c of [at('大阪府'), at(''), at('東京都', 'biz')]) {
+      expect(c.id).toBe(tokyo.id);
+      expect(nearCondition([tokyo], c)).toBeNull();
+      expect(swapOf([tokyo], c)).toBe(tokyo);
+    }
+    expect(swapOf([tokyo], at('東京都'))).toBeNull();
+    expect(swapOf([tokyo], readCond('住宅の補助金'))).toBeNull();
+    // 前の読み方で保存したもの（「省エネ」を捨てた）は、名前が言うことがちがう：入れかえずに、それを使う（ちがいは gapNote が言う）
+    const old: Condition = { ...readCond('省エネの補助金'), words: [], group: undefined };
+    expect(nearCondition([old], at('大阪府'))).toBe(old);
+    expect(swapOf([old], at('大阪府'))).toBeNull();
+  });
+
+  it('制度の「次の回を待つ」：同じ名前か、同じことばのものがあれば、設定や地域がちがっても、もう待ち受けている', () => {
+    const c = readCond('業務改善助成金', { kind: '', pref: '大阪府' });
+    for (const s of [readCond('業務改善助成金', { kind: 'biz', pref: '東京都' }), readCond('業務改善の助成金'), readCond('東京都の業務改善の助成金')]) expect(namedCondition([s], c), s.q).toBe(s);
+    for (const q of ['人材開発の助成金', '業務改善の給付', '事業者向けの業務改善の助成金']) expect(namedCondition([readCond(q)], c), q).toBeNull();
   });
 
   it('地域だけ、対象だけがちがう条件は、別の待ち受けとして足せる', () => {
@@ -577,14 +601,14 @@ describe('条件に合うものをさがす', () => {
     expect(hits[0]?.why).toBe('分野が「産業・エネルギー」');
   });
 
-  it('新しく出たもの：Jグランツは前回より後に受付が始まったもの（これからのものは、まだ数えない）、動きは前回より後に見つけたもの', () => {
-    const c = (k: string) => index.byKey.get(k)!;
-    expect(isFreshHit(c('jg:tokyo'), SEEN, TODAY)).toBe(true);
-    expect(isFreshHit(c('jg:shoene'), SEEN, TODAY)).toBe(false);
-    expect(isFreshHit(c('jg:later'), SEEN, TODAY)).toBe(false);
-    expect(isFreshHit(c('up:mhlw:dx'), SEEN, TODAY)).toBe(true);
-    expect(isFreshHit(c('up:curated:gx'), SEEN, TODAY)).toBe(false);
-    expect(isFreshHit(c('prog:hojo'), SEEN, TODAY)).toBe(false);
+  it('新しく出たもの（見せたものの控えが無い、前に保存した待ち受け）：Jグランツは前回より後に受付が始まったもの（これからのものは、まだ数えない）、動きは前回より後に見つけたもの', () => {
+    const fresh = (k: string) => freshHits(readCond('省エネ'), [{ c: index.byKey.get(k)!, why: '', noAud: false }], SEEN, TODAY).get(k) ?? null;
+    expect(fresh('jg:tokyo')).toBe('itself');
+    expect(fresh('jg:shoene')).toBeNull();
+    expect(fresh('jg:later')).toBeNull();
+    expect(fresh('up:mhlw:dx')).toBe('itself');
+    expect(fresh('up:curated:gx')).toBeNull();
+    expect(fresh('prog:hojo')).toBeNull();
   });
 
   it('待ち受けの例は、いまのデータで合うものがある話題だけ。合う数の多い順で、待ち受け中のものは出さない', () => {
@@ -1132,7 +1156,7 @@ describe('前回見たときからの変化', () => {
       expect(ix.byKey.get('up:pc:human')?.ai).toBe(false);
       expect([...ix.aiTitles]).toEqual([AI, 'up:jg-ai']);
       const jg = ix.byKey.get('jg:shoene');
-      expect([jg?.title, jg?.ai, jg?.news]).toEqual([grants[0]!.title, false, { title: 'AIの題：省エネ補助金の公募', firstSeen: '2026-11-30T00:00:00.000Z', ai: true }]);
+      expect([jg?.title, jg?.ai, jg?.news]).toEqual([grants[0]!.title, false, { key: 'up:up:jg-ai', title: 'AIの題：省エネ補助金の公募', firstSeen: '2026-11-30T00:00:00.000Z', ai: true }]);
     });
 
     it('締切の札：データの題がAIの題なら ai。ウォッチの控えの題だけのもの（データに無い）は付けない', () => {
@@ -1280,10 +1304,10 @@ describe('段階の控えは、段階の名前でくらべる（議員が提出�
 
   it('いまの控えは段階の名前を持ち、名前でくらべる。いまの並びに無い名前なら、何も言わない', () => {
     // 足したとき（・「確認しました」のとき）の控え：番号と段階の名前
-    const added = watchedMatter('gian:shu-222-6', shu({ cur: 0 }), index);
-    expect(added).toEqual({ id: 'gian:shu-222-6', cur: 0, step: '国会審議', title: '議員が提出した法律案' });
+    const added = watchedMatter('gian:shu-222-6', shu({ cur: 0 }), index, SEEN);
+    expect(added).toMatchObject({ id: 'gian:shu-222-6', cur: 0, step: '国会審議', title: '議員が提出した法律案', shown: { at: SEEN } });
     expect(changesOf(added, shu())).toEqual(advanced(shu(), '成立'));
-    expect(changesOf(watchedMatter('gian:shu-222-6', shu(), index), shu())).toEqual([]);
+    expect(changesOf(watchedMatter('gian:shu-222-6', shu(), index, SEEN), shu())).toEqual([]);
     // 名前は番号より先：番号が、いまの並びの別の段階（2は公布）を指していても、名前の段階の番号でくらべる
     expect(watchedAt({ cur: 2, step: '国会審議' }, shu())).toBe(0);
     // いまの並びに無い名前（並びが変わって無くなった段階）は、分からない
@@ -1341,14 +1365,16 @@ describe('段階の控えは、段階の名前でくらべる（議員が提出�
       { id: 'm:f', cur: 1, title: 'F' }
     ]);
     // 書いた控え（watchedMatter）は、保存して読み直しても同じ（ファイルに保存した控えも、読み直しで変わらない：lib/backup.ts の checkWatch）
-    const saved: WatchState = { ...emptyWatch(now), matters: [watchedMatter('gian:shu-222-6', shu(), index)] };
-    expect(saved.matters).toEqual([{ id: 'gian:shu-222-6', cur: 1, step: '成立', title: '議員が提出した法律案' }]);
+    const saved: WatchState = { ...emptyWatch(now), matters: [watchedMatter('gian:shu-222-6', shu(), index, SEEN)] };
+    expect(saved.matters).toMatchObject([{ id: 'gian:shu-222-6', cur: 1, step: '成立', title: '議員が提出した法律案' }]);
     expect(cleanWatch(JSON.parse(JSON.stringify(saved)), now)).toEqual(saved);
     // 読み直しで残らない長い名前は書かない。段階の無い案件（発表1件）にも、名前は無い
-    expect(watchedMatter('m:long', { id: 'm:long', cur: 0, title: 'L', steps: ['あ'.repeat(61)] }, index)).toEqual({ id: 'm:long', cur: 0, title: 'L' });
-    expect(watchedMatter('mof:1', { id: 'mof:1', cur: 0, title: '発表', steps: [] }, index)).toEqual({ id: 'mof:1', cur: 0, title: '発表' });
-    // 案件のIDをそろえ直したら、段階の控えは分からない（番号は -1、名前は持たない）。そろえ直さない控えは、名前もそのまま
-    expect(resolveMatterIds(saved, () => 'm:other').matters).toEqual([{ id: 'm:other', cur: -1, title: '議員が提出した法律案' }]);
+    const none = { at: SEEN, keys: [] };
+    expect(watchedMatter('m:long', { id: 'm:long', cur: 0, title: 'L', steps: ['あ'.repeat(61)], events: [] }, index, SEEN)).toEqual({ id: 'm:long', cur: 0, title: 'L', shown: none });
+    expect(watchedMatter('mof:1', { id: 'mof:1', cur: 0, title: '発表', steps: [], events: [] }, index, SEEN)).toEqual({ id: 'mof:1', cur: 0, title: '発表', shown: none });
+    // 案件のIDをそろえ直したら、段階の控えは分からない（番号は -1、名前は持たない）。見せた出来事も、別の案件のものなので、日時だけ残す。
+    // そろえ直さない控えは、そのまま
+    expect(resolveMatterIds(saved, () => 'm:other').matters).toEqual([{ id: 'm:other', cur: -1, title: '議員が提出した法律案', shown: { at: SEEN } }]);
     expect(resolveMatterIds(saved, id => id)).toBe(saved);
   });
 });
@@ -1575,16 +1601,17 @@ describe('控えの題を、AIが書いたか（データから消えたあと�
 
   it('控えを書くとき：AIが書いた題なら ai: true、人の題には印を付けない（無いまま）', () => {
     const steps = ['検討', '意見募集', '決定', '開始'];
-    expect(watchedMatter('pc:ai', { id: 'pc:ai', cur: 1, title: AI_UP.title, steps }, live)).toEqual({ id: 'pc:ai', cur: 1, step: '意見募集', title: AI_UP.title, ai: true });
-    expect(watchedMatter('pc:human', { id: 'pc:human', cur: 1, title: HUMAN_UP.title, steps }, live)).toEqual({ id: 'pc:human', cur: 1, step: '意見募集', title: HUMAN_UP.title });
-    expect(watchedDeadline(live, 'up:pc:ai')).toEqual({ key: 'up:pc:ai', title: AI_UP.title, date: '2026-12-19', ai: true });
-    expect(watchedDeadline(live, 'up:pc:human')).toEqual({ key: 'up:pc:human', title: HUMAN_UP.title, date: '2026-12-20' });
+    const none = { at: SEEN, keys: [] };
+    expect(watchedMatter('pc:ai', { id: 'pc:ai', cur: 1, title: AI_UP.title, steps, events: [] }, live, SEEN)).toEqual({ id: 'pc:ai', cur: 1, step: '意見募集', title: AI_UP.title, ai: true, shown: none });
+    expect(watchedMatter('pc:human', { id: 'pc:human', cur: 1, title: HUMAN_UP.title, steps, events: [] }, live, SEEN)).toEqual({ id: 'pc:human', cur: 1, step: '意見募集', title: HUMAN_UP.title, shown: none });
+    expect(watchedDeadline(live, 'up:pc:ai', SEEN)).toEqual({ key: 'up:pc:ai', title: AI_UP.title, date: '2026-12-19', ai: true, shown: { at: SEEN } });
+    expect(watchedDeadline(live, 'up:pc:human', SEEN)).toEqual({ key: 'up:pc:human', title: HUMAN_UP.title, date: '2026-12-20', shown: { at: SEEN } });
     // データに締切の無いものは書かない
-    expect(watchedDeadline(gone, 'up:pc:ai')).toBeNull();
+    expect(watchedDeadline(gone, 'up:pc:ai', SEEN)).toBeNull();
   });
 
   it('締切の札：データにあればデータの題の印、データから消えたら控えの印。印の無い前の控えには付けない', () => {
-    const d = watchedDeadline(live, 'up:pc:ai')!;
+    const d = watchedDeadline(live, 'up:pc:ai', SEEN)!;
     const w: WatchState = { ...emptyWatch(new Date(SEEN)), deadlines: [d, { key: 'up:pc:old', title: '前に保存した控えの題', date: '2026-12-21' }] };
     expect(deadlineTiles(w, live, TODAY).map(t => [t.key, t.ai])).toEqual([['up:pc:ai', true], ['up:pc:old', false]]);
     const after = deadlineTiles(w, gone, TODAY);
@@ -1600,7 +1627,7 @@ describe('控えの題を、AIが書いたか（データから消えたあと�
   });
 
   it('消えた締切の行（変化・これからの締切）も、控えの印で札を付ける', () => {
-    const w: WatchState = { ...emptyWatch(new Date(SEEN)), deadlines: [watchedDeadline(live, 'up:pc:ai')!] };
+    const w: WatchState = { ...emptyWatch(new Date(SEEN)), deadlines: [watchedDeadline(live, 'up:pc:ai', SEEN)!] };
     const sum = summarizeWatch(w, gone, { matterOf: () => null, themeName }, '2026-12-10');
     expect(sum.changes.map(c => [c.text, c.of, c.ai])).toEqual([['締切が近づいています（あと9日）', AI_UP.title, { second: AI_UP.title }]]);
     const calm = summarizeWatch({ ...w, seen: '2026-12-10T00:00:00.000Z' }, gone, { matterOf: () => null, themeName }, '2026-12-10');

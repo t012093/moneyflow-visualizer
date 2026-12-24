@@ -16,9 +16,10 @@ import { AiTag } from './UpdateBits.tsx';
 
 /**
  * ウォッチが保存できていないあいだ、案件・締切・待ち受けの「している・していない」が、このブラウザーに保存されている中身とちがうか
- * （ちがえば、このタブの中だけのこと。タブを閉じると、保存されている中身にもどる）。保存できていれば、どれも false
+ * （ちがえば、このタブの中だけのこと。タブを閉じると、保存されている中身にもどる）。保存できていれば、どれも false。
+ * cond の same は、同じ待ち受けの見分け方（lib/watch.ts の nearCondition・namedCondition）
  */
-export function useWatchKept(): { matter: (id: string) => boolean; deadline: (key: string) => boolean; cond: (c: Condition) => boolean } {
+export function useWatchKept(): { matter: (id: string) => boolean; deadline: (key: string) => boolean; cond: (c: Condition, same?: typeof nearCondition) => boolean } {
   const { store, model } = useApp();
   const st = useUi();
   const stored = st.unsaved.includes('watch') ? store.storedWatch() : null;
@@ -30,12 +31,20 @@ export function useWatchKept(): { matter: (id: string) => boolean; deadline: (ke
       const k = canonicalKey(index, key);
       return store.isDeadlineWatched(key) !== stored.deadlines.some(d => canonicalKey(index, d.key) === k);
     },
-    cond: c => !!stored && !!nearCondition(st.watch.conds, c) !== !!nearCondition(stored.conds, c)
+    cond: (c, same = nearCondition) => !!stored && !!same(st.watch.conds, c) !== !!same(stored.conds, c)
   };
 }
 
-/** 「ウォッチ中」の言い方。このブラウザーに保存できていなければ、このタブの中だけのことだと言う */
-export const watchingLabel = (off: boolean): string => (off ? 'ウォッチ中（このタブだけ）' : 'ウォッチ中');
+/** 「ウォッチ中」の言い方。このブラウザーに保存できていなければ、このタブの中だけのことだと言う（せまい列でも、かっこの中では折れない） */
+export const watchingLabel = (off: boolean, word = 'ウォッチ中'): ReactNode =>
+  off ? (
+    <span>
+      {word}
+      <span className="nb">（このタブだけ）</span>
+    </span>
+  ) : (
+    word
+  );
 
 /** ボタンの並び（WatchActs）の中にあるとき：知らせの1行の id と、操作を包む関数（しなかった操作を、並びで見分ける） */
 const RowCtx = createContext<{ noteId: string; act: (fn: () => unknown) => void } | null>(null);
@@ -60,9 +69,10 @@ export function WatchActs({ className, matter, deadline, children }: { className
 }
 
 /**
- * 1つの入口の、知らせの出し方。並び（WatchActs）の中なら、並びが出す。並びの外なら、入口のすぐあとに出す（ボタンの並びの最後の行に、幅いっぱい）
+ * 1つの入口の、知らせの出し方。並び（WatchActs）の中なら、並びが出す。並びの外なら、入口のすぐあとに出す（ボタンの並びの最後の行に、幅いっぱい）。
+ * 制度の「次の回を待つ」（components/ProgramAct.tsx）も使う
  */
-function useEntry(kept: boolean): { act: (fn: () => unknown) => void; describedBy: string | undefined; notes: ReactNode } {
+export function useEntry(kept: boolean): { act: (fn: () => unknown) => void; describedBy: string | undefined; notes: ReactNode } {
   const row = useContext(RowCtx);
   const own = useStale();
   const ownId = useId();

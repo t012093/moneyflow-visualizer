@@ -114,7 +114,10 @@ export function WatchView() {
     store.watchMatter(id);
     store.showWatch('wm-' + id);
   };
-  const addExample = (c: Condition): void => store.showWatch('ws-' + store.addCondition(c).id);
+  const addExample = (c: Condition): void => {
+    const saved = store.addCondition(c);
+    if (saved) store.showWatch('ws-' + saved.id);
+  };
   const canPick = starting && suggested.length > 0;
 
   return (
@@ -151,7 +154,7 @@ export function WatchView() {
           <Rows>
             <MatterRow
               key={preview.id}
-              v={{ w: watchedMatter(preview.id, preview, model.watchIndex), m: preview }}
+              v={{ w: watchedMatter(preview.id, preview, model.watchIndex, w.seen), m: preview }}
               seen={w.seen}
               undo={undo}
               focusLater={focusLater}
