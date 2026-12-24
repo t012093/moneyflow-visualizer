@@ -5,13 +5,13 @@
 import { useMemo, useRef } from 'react';
 import { fileStatus } from '../../data/load.ts';
 import { JGRANTS_PORTAL } from '../../lib/about.ts';
-import { keyProgram } from '../../lib/callProgram.ts';
+import { grantProgram } from '../../lib/callProgram.ts';
 import { collectedText, dayText } from '../../lib/dates.ts';
 import { fallLayout, fallList, type FallGroup, type FallLayout } from '../../lib/flow2/fall.ts';
 import { grantCounts } from '../../lib/home.ts';
 import { grantMeta, grantRound, nearGrants, OPEN_MAX } from '../../lib/homeGrants.ts';
-import { isListedGrant } from '../../lib/jgrants.ts';
-import { canonicalKey, jgrantKey } from '../../lib/watch.ts';
+import { isListedGrant, jgrantPhase } from '../../lib/jgrants.ts';
+import { jgrantKey } from '../../lib/watch.ts';
 import { useApp, useUi } from '../../state/context.ts';
 import { routeHref, textArg } from '../../state/route.ts';
 import type { JGrant } from '../../types.ts';
@@ -156,7 +156,8 @@ function Column({ g, byId }: { g: FallGroup; byId: ReadonlyMap<string, JGrant> }
 function Grant({ g, withDay, today }: { g: JGrant; withDay: boolean; today: string }) {
   const { model } = useApp();
   const id = `hj-${g.id}`;
-  const round = grantRound(keyProgram(canonicalKey(model.watchIndex, jgrantKey(g.id)), model), g.end, today);
+  const prog = grantProgram(g, model);
+  const round = grantRound(prog, g.end, today);
   return (
     <li>
       <h4 id={id}>
@@ -172,7 +173,7 @@ function Grant({ g, withDay, today }: { g: JGrant; withDay: boolean; today: stri
       <p className="hm-gm">
         <KeepDates text={grantMeta(g, today, withDay).join('・')} />
       </p>
-      <DeadlineButton dkey={jgrantKey(g.id)} name={id} />
+      {jgrantPhase(g, today, prog) !== 'closed' && <DeadlineButton dkey={jgrantKey(g.id)} name={id} />}
     </li>
   );
 }
