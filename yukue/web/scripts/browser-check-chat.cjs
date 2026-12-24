@@ -1251,12 +1251,13 @@ async function runOne(browser, c, size, scheme, where) {
         const dockOpen = (await count('#shell.dock-open')) === 1;
         check(
           where,
-          'かんたん応答「半導体の補助金は？」：事業の一覧が届かないままなら、決まった長さで待つのをやめ、前の回と同じ答え（制度の一覧。さがすボタンを出さない）。画面は動かさず（「AIに聞く」も開いたまま、フォーカスもその中）、答えの下に一覧を開くボタン',
+          'かんたん応答「半導体の補助金は？」：事業の一覧が届かないままなら、決まった長さで待つのをやめ、「いま調べきれませんでした」と先に言ってから、制度の一覧（ボタンは、さがすを先に、一覧を2つめに）。画面は動かさず（「AIに聞く」も開いたまま、フォーカスもその中）、答えの下に一覧を開くボタン',
           held.length === 1 &&
-            late.t.startsWith('制度の一覧で、') &&
+            late.t.startsWith('「半導体」のことは、いま調べきれませんでした。かわりに、制度の一覧から答えます。') &&
+            late.t.includes('制度の一覧で、') &&
             !late.t.includes('決まった規則では答えられません') &&
-            !late.acts.some(x => x.endsWith('で探す')) &&
-            late.acts[0] === '「制度をさがす」を表示' &&
+            late.acts[0] === '「半導体」でさがす' &&
+            late.acts[1] === '「制度をさがす」を表示' &&
             late.hash === '#home' &&
             dockOpen &&
             lateFocus,
@@ -1325,11 +1326,11 @@ async function runOne(browser, c, size, scheme, where) {
         if (w === '半導体 事業') await shot('chat-unknown-search');
       }
 
-      // 規則の知らない話題と、制度・動きを聞くことば：一覧を答えにせず、話題のことばでさがすボタンを先に、一覧を開くボタンを2つめに。画面は動かさない
+      // 規則の知らない話題と、制度・動きを聞くことば：一覧を答えにせず、話題のことばでさがすボタンを先に、一覧（か、その制度）を開くボタンを2つめに。画面は動かさない
       for (const [q, w, second] of [
         ['半導体の補助金は？', '半導体', '「制度をさがす」を表示'],
         ['半導体に関する最近の動きは？', '半導体', '政策の動きを表示'],
-        ['児童手当の予算は？', '児童手当', '「制度をさがす」を表示'],
+        ['児童手当の予算は？', '児童手当', 'この制度を開く'],
         ['電通への支出は？', '電通', null]
       ]) {
         await visit('home', 'ホーム');
@@ -1378,7 +1379,7 @@ async function runOne(browser, c, size, scheme, where) {
       ]) {
         await visit('home', 'ホーム');
         const a = await asked(q);
-        check(where, `かんたん応答「${q}」：いままでどおり「${head}」と答え、答えられないとは言わない。さがすボタンを出さない`, a.t.startsWith(head) && !a.t.includes('決まった規則では答えられません') && !a.acts.some(x => x.endsWith('で探す')), a);
+        check(where, `かんたん応答「${q}」：いままでどおり「${head}」と答え、答えられないとは言わない。さがすボタンを出さない`, a.t.startsWith(head) && !a.t.includes('決まった規則では答えられません') && !a.acts.some(x => x.endsWith('でさがす')), a);
       }
 
       // 質問の例：その画面のデータから答えない画面では出さない。「このサイトについて」は入れた情報の扱いだけ（答えられる）
@@ -1401,6 +1402,39 @@ async function runOne(browser, c, size, scheme, where) {
           // 「このサイトについて」の質問の例は、その画面の「設定とプライバシー」と同じことなので、画面を動かさずに答える（マイページへ連れて行かない）
           if (h === 'about') check(where, `質問の例「${q}」（このサイトについて）：画面は動かさず、マイページへのボタンも出さない`, a.hash === '#about' && a.acts.length === 0, { hash: a.hash, acts: a.acts });
         }
+      }
+
+      // 制度を開いた中の「条件を「AIに聞く」で見る」：サーバーが無いので「AIに確認」とは言わない。条件の行で答え、開いている制度の画面は動かさない
+      {
+        await visit('find/jidou', '制度をさがす');
+        const btn = page.locator('#v-find button:has-text("条件を「AIに聞く」で見る")').first();
+        await btn.waitFor({ timeout: 8000 }).catch(() => undefined);
+        const n = await count('.dock .msg.ai');
+        const before = await hash();
+        if (overlay) await closeDock();
+        await btn.click({ timeout: 5000 }).catch(() => undefined);
+        await page.waitForFunction(k => document.querySelectorAll('.dock .msg.ai').length > k, n, { timeout: 8000 }).catch(() => undefined);
+        await idle();
+        const t = (await lastMsg().locator('.bub').last().textContent()) || '';
+        check(
+          where,
+          '制度を開いた中の「条件を「AIに聞く」で見る」：公式ページに書かれている条件を1行ずつ答え、開いている制度の画面のまま',
+          t.startsWith('児童手当は、') && t.includes('公式ページに書かれている条件：\n・') && t.includes('\n・担当：') && before === '#find/jidou' && (await hash()) === before && (await count('#v-find button:has-text("条件をAIに確認")')) === 0,
+          { t: t.slice(0, 200), before, hash: await hash() }
+        );
+      }
+      // マイページの「すべて消す」：「AIに聞く」のやりとりも消え、はじめのあいさつだけになる
+      {
+        await visit('me', 'マイページ');
+        const had = await count('.dock .msg');
+        if (overlay) await closeDock();
+        await page.locator('#me-keep button:has-text("すべて消す")').first().click();
+        await page.locator('#me-keep button:has-text("もう一度押すと、すべて消えます")').click();
+        await page.waitForFunction(() => /すべて消しました/.test((document.querySelector('#me-keep .me-msg') || {}).textContent || ''), null, { timeout: 5000 }).catch(() => undefined);
+        const saidWiped = await text('#me-keep .me-msg');
+        await openDock();
+        const left = { msgs: await count('.dock .msg'), user: await count('.dock .msg.user'), said: saidWiped };
+        check(where, '「すべて消す」で、「AIに聞く」のやりとりも消え、あいさつだけになる（そうも言う）', had > 1 && left.msgs === 1 && left.user === 0 && left.said.includes('「AIに聞く」のやりとりも消しました。'), { had, ...left });
       }
     }
     /*
