@@ -83,7 +83,7 @@ export interface Reveal {
 }
 
 /** 「制度をさがす」の、どの一覧を、どう絞って出しているか */
-export type FindList = Pick<UiState, 'aud' | 'findMode' | 'jgQuery' | 'jgArea' | 'jgLimit'>;
+export type FindList = Pick<UiState, 'aud' | 'findMode' | 'jgQuery' | 'jgArea' | 'jgSize' | 'jgLimit'>;
 
 export interface UiState {
   view: ViewId;
@@ -110,6 +110,8 @@ export interface UiState {
   findMode: FindMode;
   jgQuery: string;
   jgArea: string;
+  /** 設定の従業員（職員）の数で申し込めるものだけにする */
+  jgSize: boolean;
   jgLimit: number;
   /**
    * 1件を指すアドレス（#find/制度か補助金）が一覧を替えているあいだ、読む人が自分でえらんでいた一覧。#find に戻ったら、これを出す。
@@ -320,6 +322,7 @@ export class AppStore {
       findMode: 'match',
       jgQuery: '',
       jgArea: '',
+      jgSize: false,
       jgLimit: PAGE_SIZE,
       findOwn: null,
       findN: 0,
@@ -651,8 +654,8 @@ export class AppStore {
 
   /** 1件を指すアドレスが一覧を替える前に、読む人がえらんだ一覧を取っておく（1件から別の1件へ移ったときは、はじめのもの） */
   private keepList(): FindList {
-    const { aud, findMode, jgQuery, jgArea, jgLimit, findOwn } = this.state;
-    return findOwn ?? { aud, findMode, jgQuery, jgArea, jgLimit };
+    const { aud, findMode, jgQuery, jgArea, jgSize, jgLimit, findOwn } = this.state;
+    return findOwn ?? { aud, findMode, jgQuery, jgArea, jgSize, jgLimit };
   }
 
   // 立場は、すべての制度の一覧を絞る
@@ -683,7 +686,7 @@ export class AppStore {
     const list = filterJGrants(this.model.data.jgrants.items, { query: '', area: '' }, this.state.today);
     const at = list.findIndex(g => g.id === id);
     const jgLimit = Math.max(PAGE_SIZE, Math.ceil((at + 1) / PAGE_SIZE) * PAGE_SIZE);
-    return { findMode: 'jgrants', jgQuery: '', jgArea: '', jgLimit, findOwn: this.keepList(), reveal: this.nextReveal('jg', id) };
+    return { findMode: 'jgrants', jgQuery: '', jgArea: '', jgSize: false, jgLimit, findOwn: this.keepList(), reveal: this.nextReveal('jg', id) };
   }
 
   /** Jグランツの補助金を1件、受付中の一覧の中で見せる（絞り込みは外し、その件まで表示をふやす）。アドレスは #find/補助金 になる */
@@ -692,16 +695,17 @@ export class AppStore {
   };
 
   /**
-   * 受付中の補助金（Jグランツ）の一覧を、ことばと地域で絞らずに開く（チャットの答えのボタン。答えの「受付中の補助金（Jグランツ）はN件です」と
+   * 受付中の補助金（Jグランツ）の一覧を、ことば・地域・規模で絞らずに開く（チャットの答えのボタン。答えの「受付中の補助金（Jグランツ）はN件です」と
    * 同じ数が並ぶように。読む人が一覧の上で打ったことば・えらんだ地域は、ほかの道（画面の切りかえ・ホームのリンク）では残る）
    */
   showJGrantList = (): void => {
-    this.go('find', { findMode: 'jgrants', jgQuery: '', jgArea: '', jgLimit: PAGE_SIZE });
+    this.go('find', { findMode: 'jgrants', jgQuery: '', jgArea: '', jgSize: false, jgLimit: PAGE_SIZE });
   };
 
   // 補助金を指すアドレス（#find/補助金）の画面で絞ったら、その一覧が、読む人のえらんだ一覧になる（その1件は、上に出たまま）
   setJgQuery = (jgQuery: string): void => this.set({ jgQuery, jgLimit: PAGE_SIZE, findOwn: null });
   setJgArea = (jgArea: string): void => this.set({ jgArea, jgLimit: PAGE_SIZE, findOwn: null });
+  setJgSize = (jgSize: boolean): void => this.set({ jgSize, jgLimit: PAGE_SIZE, findOwn: null });
   moreJGrants = (): void => this.set({ jgLimit: this.state.jgLimit + PAGE_SIZE });
 
   /* ---------- 設定 ---------- */

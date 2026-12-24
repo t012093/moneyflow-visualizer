@@ -34,18 +34,6 @@ export function areaLabel(area: string | null | undefined, max = 2): string {
   return `${parts.slice(0, max).join('、')}、ほか${parts.length - max}地域`;
 }
 
-/** データに出てくる地域の一覧。「全国」、都道府県（北から）、それ以外の順 */
-export function jgrantAreas(items: readonly JGrant[]): string[] {
-  const set = new Set<string>();
-  for (const g of items) for (const a of areaParts(g.area)) set.add(a);
-  const rank = (a: string): number => {
-    if (a === '全国') return -1;
-    const i = PREFS.indexOf(a);
-    return i >= 0 ? i : PREFS.length;
-  };
-  return [...set].sort((a, b) => rank(a) - rank(b) || a.localeCompare(b, 'ja'));
-}
-
 /**
  * 補助金の、きょうの状態。
  *   procedure：新しく申し込む公募ではない。採択のあとの手続き（交付申請・実績報告など）と練習用の窓口（JGrant.procedure。
@@ -85,38 +73,56 @@ export function jgrantProcedureCount(items: readonly Pick<JGrant, 'end' | 'proce
 
 export interface JGrantFilter {
   query: string;
-  /** '' はすべての地域。地域の名前なら、そこを対象に書いているもの。nearArea の値なら、全国のものと、その都道府県のもの */
+  /** '' はすべての地域。都道府県か「全国」なら、そこを対象に書いているもの。nearArea の値なら、全国のものと、その都道府県のもの */
   area: string;
+  /** 従業員（職員）の数。規模の合わないものを外す。無ければ、規模では絞らない */
+  staff?: number | null;
 }
 
 const NEAR = 'near:';
 /** 「全国と大阪府」：その都道府県の人が使える補助金を、ひとまとめに絞るときの値 */
 export const nearArea = (pref: string): string => NEAR + pref;
 
+/** 「全国と、設定の都道府県」：設定が変われば、いっしょに変わる（areaNow） */
+export const OWN_AREA = NEAR;
+
 /**
- * いま効かせる地域の値。「全国と〈県〉」は設定の都道府県のことなので、えらんだあとで設定が変われば、いまの都道府県に読みかえ、
- * 都道府県が空になれば、すべての地域にもどす（画面に無い札で絞ったままにしない）
+ * いま効かせる地域の値。OWN_AREA は、いまの設定の都道府県に読みかえ、都道府県が空なら、すべての地域にもどす（画面に無い札で絞ったままにしない）。
+ * 読む人が自分でえらんだ都道府県は、設定が変わっても、そのまま
  */
-export const areaNow = (area: string, pref: string): string => (area.startsWith(NEAR) ? (pref ? nearArea(pref) : '') : area);
+export const areaNow = (area: string, pref: string): string => (area === OWN_AREA ? (pref ? nearArea(pref) : '') : area);
+
+/** 絞りこんだ地域の都道府県（「全国と〈県〉」「〈県〉だけ」。どちらでもなければ ''） */
+export const areaPref = (area: string): string => (area.startsWith(NEAR) ? area.slice(NEAR.length) : PREFS.includes(area) ? area : '');
 
 /** 絞りこんだ地域の、画面に出す名前（すべての地域なら ''） */
-export const areaName = (area: string): string => (area.startsWith(NEAR) ? `全国と${area.slice(NEAR.length)}` : area);
+export const areaName = (area: string): string => (area.startsWith(NEAR) ? `全国と${areaPref(area)}` : area && `${area}だけ`);
 
-/** 地域で絞る：全国と〈県〉は、「北海道・宮城県など15地域」のように「・」で並べた中の県も見る */
+/** 地域で絞る：都道府県は、「北海道・宮城県など15地域」のように「・」で並べた中の県も見る */
 function inArea(g: Pick<JGrant, 'area'>, area: string): boolean {
   const parts = areaParts(g.area);
-  if (!area.startsWith(NEAR)) return parts.includes(area);
-  const pref = area.slice(NEAR.length);
-  return parts.includes('全国') || parts.some(p => p.split('・').some(x => x === pref || x.startsWith(`${pref}など`)));
+  const pref = areaPref(area);
+  if (!pref) return parts.includes(area);
+  return (area.startsWith(NEAR) && parts.includes('全国')) || parts.some(p => p.split('・').some(x => x === pref || x.startsWith(`${pref}など`)));
 }
 
-/** 受付中と受付前の公募だけを残し（締切を過ぎたもの、採択のあとの手続き・練習用の窓口は外す）、キーワード（題・地域）と地域で絞る。締切の近い順 */
+/**
+ * 従業員が n 人の事業者・団体に、規模が合うか。Jグランツの書き方は「300名以下」「901名以上」「従業員数の制約なし」（その数も入る）。
+ * 書いていない・読めない規模は、合わないとは言えないので、合うものとして残す
+ */
+export function fitsStaff(employees: string | null | undefined, n: number): boolean {
+  const limits = [...(employees ?? '').normalize('NFKC').replace(/,/g, '').matchAll(/(\d+)\s*[名人]\s*(以下|以上)/g)];
+  return limits.every(([, k, way]) => (way === '以下' ? n <= Number(k) : n >= Number(k)));
+}
+
+/** 受付中と受付前の公募だけを残し（締切を過ぎたもの、採択のあとの手続き・練習用の窓口は外す）、キーワード（題・地域）・地域・規模で絞る。締切の近い順 */
 export function filterJGrants(items: readonly JGrant[], f: JGrantFilter, today: string): JGrant[] {
   const terms = normalizeText(f.query).split(/\s+/).filter(Boolean);
   return items
     .filter(g => {
       if (!isListedGrant(g, today)) return false;
       if (f.area && !inArea(g, f.area)) return false;
+      if (f.staff != null && !fitsStaff(g.employees, f.staff)) return false;
       if (!terms.length) return true;
       const hay = normalizeText(`${g.title}\n${g.area}`);
       return terms.every(t => hay.includes(t));

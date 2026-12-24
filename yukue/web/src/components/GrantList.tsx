@@ -1,18 +1,21 @@
 /**
- * 制度をさがすの「受付中の補助金」：Jグランツの公開APIから集めたもの。帯に、ことばでさがす欄（GrantSearch）、下に、地域の札と、締切の近い順の一覧。
+ * 制度をさがすの「受付中の補助金」：Jグランツの公開APIから集めたもの。帯に、ことばでさがす欄（GrantSearch）、下に、都道府県と規模の札と、締切の近い順の一覧。
  * 一覧のファイルは起動のあとに届くので、まだ・読めなかった・集めたが受付中のものが無い、を分けて言う（lib/jgrantsFile.ts）
  */
 import { useEffect, useId, useMemo } from 'react';
-import { PAGE_SIZE } from '../content.ts';
+import { PAGE_SIZE, PREFS } from '../content.ts';
 import { DATA_FILES, fileStatus } from '../data/load.ts';
 import { dataName } from '../lib/about.ts';
 import { grantProgram } from '../lib/callProgram.ts';
 import { collectedText } from '../lib/dates.ts';
 import { grantAmt, grantSub, grantWhen } from '../lib/grantRow.ts';
-import { areaName, areaNow, filterJGrants, isListedGrant, jgrantAreas, jgrantPhase, jgrantProcedureCount, nearArea } from '../lib/jgrants.ts';
+import { fieldLabel } from '../lib/find.ts';
+import { areaName, areaNow, areaPref, filterJGrants, isListedGrant, jgrantPhase, jgrantProcedureCount, nearArea, OWN_AREA } from '../lib/jgrants.ts';
 import { jgrantsState, type JGrantsState } from '../lib/jgrantsFile.ts';
+import { staffOf } from '../lib/match.ts';
 import { isHttps } from '../lib/updates.ts';
 import { jgrantKey } from '../lib/watch.ts';
+import type { KindId } from '../lib/profile.ts';
 import { useApp, useUi } from '../state/context.ts';
 import { argText, routeHref, textArg } from '../state/route.ts';
 import type { UiState } from '../state/store.ts';
@@ -51,7 +54,7 @@ export function useGrants(): Grants {
 /**
  * アドレスの補助金（#find/補助金）を見せるために、ストアが一覧を深くした分（store の jgrantPatch が、その補助金まで jgLimit をふやす）。
  * その補助金は一覧の上の「この補助金」に出すので、一覧はいつもどおり上から並べる（何百件も並べて、そこまで動かさない）。
- * 「もっと見る」で足した分だけ深くする。絞り込みを変えて浅くなったら（setJgQuery・setJgArea）、ストアの数のまま。
+ * 「もっと見る」で足した分だけ深くする。絞り込みを変えて浅くなったら（setJgQuery・setJgArea・setJgSize）、ストアの数のまま。
  * ほかの画面へ行って戻っても、同じ「指した」あいだは覚えておく
  */
 let deepened: { n: number; at: number } | null = null;
@@ -162,36 +165,67 @@ function PointedGrant({ g }: { g: JGrant }) {
   );
 }
 
-/** 地域の札（設定に都道府県があれば「全国と〈県〉」も）と、ほかの地域をえらぶ欄 */
-function AreaFilter({ area, areas }: { area: string; areas: readonly string[] }) {
+/**
+ * 都道府県をえらぶ欄と、地域の札。えらぶと「全国と〈県〉」（全国の補助金も、その県で使えるので）になり、「〈県〉だけ」にも絞れる。
+ * えらんでいなければ、設定の都道府県の札を出しておく。そのあとに、規模の札（SizeFilter）
+ */
+function Filters({ area }: { area: string }) {
   const { store } = useApp();
   const { pf } = useUi();
-  const near = pf.pref ? nearArea(pf.pref) : '';
-  const pills = [['', 'すべての地域'], ...(near ? [[near, areaName(near)]] : []), ['全国', '全国だけ']] as [string, string][];
-  const others = areas.filter(a => a !== '全国');
+  const pref = areaPref(area) || pf.pref;
+  const near = (p: string): string => (p === pf.pref ? OWN_AREA : nearArea(p));
+  const pills: [value: string, text: string, on: boolean][] = [
+    ['', 'すべての地域', area === ''],
+    ...(pref ? [near(pref), pref].map((v): [string, string, boolean] => [v, areaName(areaNow(v, pf.pref)), area === areaNow(v, pf.pref)]) : []),
+    ['全国', '全国だけ', area === '全国']
+  ];
   return (
     <div className="k-filter fd-area">
+      <p className="fd-other">
+        <label htmlFor="jgArea">都道府県</label>
+        <select className="sel" id="jgArea" value={areaPref(area)} onChange={e => store.setJgArea(e.target.value && near(e.target.value))}>
+          <option value="">えらばない</option>
+          {PREFS.map(p => (
+            <option key={p} value={p}>
+              {p}
+            </option>
+          ))}
+        </select>
+      </p>
       <div className="chips" role="group" aria-label="地域">
-        {pills.map(([v, text]) => (
-          <Chip key={v} value={v || 'all'} pressed={area === v} onClick={() => store.setJgArea(v)}>
+        {pills.map(([v, text, on]) => (
+          <Chip key={v} value={v || 'all'} pressed={on} onClick={() => store.setJgArea(v)}>
             {text}
           </Chip>
         ))}
       </div>
-      {others.length > 0 && (
-        <p className="fd-other">
-          <label htmlFor="jgArea">ほかの地域</label>
-          <select className="sel" id="jgArea" value={others.includes(area) ? area : ''} onChange={e => store.setJgArea(e.target.value)}>
-            <option value="">えらぶ</option>
-            {others.map(a => (
-              <option key={a} value={a}>
-                {a}
-              </option>
-            ))}
-          </select>
-        </p>
-      )}
+      <SizeFilter />
     </div>
+  );
+}
+
+/** 「従業員4人で申し込めるもの」（団体は「職員4人で…」） */
+const sizeName = (kind: KindId | '', n: number): string => `${kind === 'npo' ? '職員' : '従業員'}${n}人で申し込めるもの`;
+
+/** 規模の札：設定の従業員（職員）の数で絞る。数がまだなら、入れると絞れることを1行で（事業者と団体だけ） */
+function SizeFilter() {
+  const { store } = useApp();
+  const { pf, jgSize } = useUi();
+  if (pf.kind !== 'biz' && pf.kind !== 'npo') return null;
+  const n = staffOf(pf);
+  if (n !== null)
+    return (
+      <div className="chips">
+        <Chip value="size" pressed={jgSize} onClick={() => store.setJgSize(!jgSize)}>
+          {sizeName(pf.kind, n)}
+        </Chip>
+      </div>
+    );
+  return (
+    <p className="fd-size">
+      <a className="lnk" href={routeHref('me', 'staff')}>{`${fieldLabel('staff', pf.kind)}を設定に入れる`}</a>
+      <Ja text="と、規模の合わないものを外せます。" />
+    </p>
   );
 }
 
@@ -215,8 +249,9 @@ function Found({ file }: { file: JGrantsFile }) {
   const st = useUi();
   const { today } = st;
   const area = areaNow(st.jgArea, st.pf.pref);
-  const areas = useMemo(() => jgrantAreas(file.items), [file.items]);
-  const list = useMemo(() => filterJGrants(file.items, { query: st.jgQuery, area }, today), [file.items, st.jgQuery, area, today]);
+  // 規模で絞るのは、設定に数があるあいだだけ（数を消したら、札も絞りも無くなる）
+  const staff = st.jgSize ? staffOf(st.pf) : null;
+  const list = useMemo(() => filterJGrants(file.items, { query: st.jgQuery, area, staff }, today), [file.items, st.jgQuery, area, staff, today]);
   const shown = list.slice(0, jgLimitOf(st));
   // アドレスが指している補助金（#find/補助金。一覧に並ぶもの）
   const argId = st.arg ? argText(st.arg) : '';
@@ -233,8 +268,8 @@ function Found({ file }: { file: JGrantsFile }) {
   return (
     <>
       {pointed && <PointedGrant g={pointed} />}
-      <Section id="fd-grants" title={st.jgQuery.trim() || area ? '見つかった補助金' : '受付中の補助金'} n={list.length} live note={LINE_NOTE}>
-        <AreaFilter area={area} areas={areas} />
+      <Section id="fd-grants" title={st.jgQuery.trim() || area || staff !== null ? '見つかった補助金' : '受付中の補助金'} n={list.length} live note={LINE_NOTE}>
+        <Filters area={area} />
         {shown.length ? (
           <Rows ordered>
             {shown.map(g => (
@@ -243,7 +278,7 @@ function Found({ file }: { file: JGrantsFile }) {
           </Rows>
         ) : (
           <NoResults
-            conds={[st.jgQuery.trim(), areaName(area)]}
+            conds={[st.jgQuery.trim(), areaName(area), staff === null ? '' : sizeName(st.pf.kind, staff)]}
             typed={st.jgQuery.trim()}
             what="受付中の補助金"
             className="fd-none"
@@ -252,6 +287,7 @@ function Found({ file }: { file: JGrantsFile }) {
               document.getElementById('jgQ')?.focus();
               store.setJgQuery('');
               store.setJgArea('');
+              store.setJgSize(false);
             }}
           />
         )}

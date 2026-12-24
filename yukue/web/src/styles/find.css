@@ -39,8 +39,9 @@
 .fd-result .k-nums{align-items:end;column-gap:20px}
 .fd-more{display:flex;flex-wrap:wrap;align-items:center;gap:10px 22px;font-size:16px}
 
+/* 補助金の絞り込み：都道府県をえらぶ欄と、地域の札、規模の札（か、数を設定に入れる案内） */
+.fd-size{font-size:16px;color:var(--quiet)}
 .fd-end+.fd-end{margin-top:10px}
-/* 地域：札と、ほかの地域をえらぶ欄 */
 .fd-other{display:flex;align-items:center;gap:12px;font-size:17px}
 .fd-other label{flex:none}
 .fd-other .sel{width:auto;max-width:300px;height:46px;font-size:17px}

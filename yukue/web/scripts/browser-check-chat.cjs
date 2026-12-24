@@ -972,6 +972,8 @@ async function runOne(browser, c, size, scheme, where) {
         if (overlay) await closeDock();
         const area = await page.$$eval('#jgArea option', os => (os.find(o => o.value) || { value: '' }).value);
         await page.selectOption('#jgArea', area);
+        // えらぶと「全国と〈県〉」。地域で絞れることを見るので、「〈県〉だけ」にする
+        await page.locator('#v-find .fd-area .chips button', { hasText: `${area}だけ` }).click();
         const word = await page.locator('#fd-grants .k-rows > .fd-jg h3').first().textContent();
         await page.fill('#jgQ', word);
         const narrowed = await jgCount();

@@ -289,14 +289,15 @@ describe('制度をさがす・申請の準備', () => {
     store.setFindMode('jgrants');
     store.setJgQuery('省エネ');
     store.setJgArea('東京都');
+    store.setJgSize(true);
     store.moreJGrants();
     store.go('home');
     store.setFindMode('jgrants');
-    expect(store.getState()).toMatchObject({ view: 'find', findMode: 'jgrants', jgQuery: '省エネ', jgArea: '東京都' });
+    expect(store.getState()).toMatchObject({ view: 'find', findMode: 'jgrants', jgQuery: '省エネ', jgArea: '東京都', jgSize: true });
     store.go('home');
     store.showJGrantList();
     expect(env.hash).toBe('find');
-    expect(store.getState()).toMatchObject({ view: 'find', findMode: 'jgrants', jgQuery: '', jgArea: '', jgLimit: PAGE_SIZE });
+    expect(store.getState()).toMatchObject({ view: 'find', findMode: 'jgrants', jgQuery: '', jgArea: '', jgSize: false, jgLimit: PAGE_SIZE });
   });
 
   it('申請の準備：記録を作り、段階と入力を残す', () => {

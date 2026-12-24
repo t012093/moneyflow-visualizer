@@ -47,6 +47,9 @@ const num = (v: string): number | null => {
   return Number.isFinite(n) && n >= 0 ? n : null;
 };
 
+/** 設定の従業員（職員）の数。その立場に項目が無い・まだ・読めなければ null */
+export const staffOf = (pf: Profile): number | null => (pf.kind && PROFILE_FIELDS[pf.kind].includes('staff') ? num(pf.staff) : null);
+
 const uniq = (list: string[]): string[] => [...new Set(list.filter(t => t !== ''))];
 
 /** 設定では決められない条件か（anyOf が空。見くらべるものが何もない条件も、合ったことにしない） */
@@ -97,7 +100,7 @@ export function confirmFor(p: Pick<Program, 'confirm'>, pf: Profile): string[] {
   const all = uniq(p.confirm ?? []);
   const k = pf.kind;
   if (!k) return all;
-  const staff = PROFILE_FIELDS[k].includes('staff') ? num(pf.staff) : null;
+  const staff = staffOf(pf);
   return all.filter(c => {
     if (FOR_NPO.test(c) && k !== 'npo') return false;
     if (FOR_TRADE.test(c) && k === 'biz' && pf.industry === 'make') return false;
