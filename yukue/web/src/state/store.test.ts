@@ -653,11 +653,11 @@ describe('ウォッチ', () => {
     clock = new Date('2026-12-02T03:00:00.000Z');
     store.checkDay();
     const sum = store.watchSummary();
-    // 新しい順：近づいた締切（日付は締切の日、12/10）、政府案の決定（11/28）、編成の指示（11/24）
+    // もう起きたことを新しい順に（政府案の決定 11/28、編成の指示 11/24）、そのあとに、近づいた締切（12/10）
     expect(sum.changes.map(c => [c.key, c.date])).toEqual([
-      ['jg:j1', '2026-12-10'],
       ['ev:m:hosei2:1', '2026-11-28'],
-      ['ev:m:hosei2:0', '2026-11-24']
+      ['ev:m:hosei2:0', '2026-11-24'],
+      ['jg:j1', '2026-12-10']
     ]);
     expect(store.watchSummary()).toBe(sum);
     store.markSeen();

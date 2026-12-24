@@ -170,7 +170,7 @@ describe('制度の行の、いちばん右のボタン（progAct）', () => {
 
 describe('「次の回を待つ」で待ち受けに入れることば', () => {
   const index = buildWatchIndex({ updates: [], jgrants: [], jgrantsAt: '', updatesAt: '', programs: real });
-  it('回のある制度（補助金・助成金）のことばは、待ち受けとして保存でき、その制度に合う', () => {
+  it('回のある制度（補助金・助成金）のことばは、待ち受けとして保存でき、受付中のその制度に合う（受付が終わったものは、次の回が出るまで合わない）', () => {
     const rounds = real.filter(p => /補助金|助成金/.test(p.name));
     expect(rounds.length).toBeGreaterThan(8);
     for (const p of rounds) {
@@ -179,7 +179,7 @@ describe('「次の回を待つ」で待ち受けに入れることば', () => {
         expect(isSavable(c), p.name).toBe(true);
         expect(cleanCondition(c), p.name).not.toBeNull();
       }
-      expect(hitsOf(readCond(waitWords(p)), index, TODAY, () => '').some(h => h.c.id === p.id), p.name).toBe(true);
+      expect(hitsOf(readCond(waitWords(p)), index, TODAY, () => '').some(h => h.c.id === p.id), p.name).toBe(p.status !== 'closed' && !(p.deadline && p.deadline < TODAY));
     }
   });
 

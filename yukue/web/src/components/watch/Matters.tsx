@@ -1,0 +1,94 @@
+/** 追っている案件：1行に1件（MatterRow）。そのあとに、ほかに動いている案件（たたんでおき、押すと足せる行が出る） */
+import { useState } from 'react';
+import type { OptionalKey } from '../../data/load.ts';
+import type { MatterView } from '../../lib/watch.ts';
+import type { Matter } from '../../types.ts';
+import { FileNote } from '../FileNote.tsx';
+import { P, Rows, Section } from '../Kit.tsx';
+import { goneOf, GoneRow } from './bits.tsx';
+import { LaterMatter, LostMatter, MatterRow } from './MatterRow.tsx';
+import { CandidateRow } from './Start.tsx';
+import type { WatchPart } from './types.ts';
+
+/** 「ほかに動いている案件」に出す数 */
+const MORE_LIMIT = 8;
+
+/** ほかに動いている案件。数とボタンの1行。押すと、1回押すだけで足せる行が出る */
+function Others({ list, onAdd }: { list: readonly Matter[]; onAdd: (id: string) => void }) {
+  const [open, setOpen] = useState(false);
+  if (!list.length) return null;
+  return (
+    <div className="k-after w-others w-screen">
+      <button className="btn btn-ghost" type="button" aria-expanded={open} aria-controls="w-others" onClick={() => setOpen(!open)}>
+        {open ? 'ほかに動いている案件をとじる' : `ほかに動いている案件を見る（${list.length}件）`}
+      </button>
+      <div id="w-others" hidden={!open}>
+        {open && (
+          <Rows label="ほかに動いている案件">
+            {list.map(m => (
+              <CandidateRow key={m.id} m={m} onAdd={onAdd} />
+            ))}
+          </Rows>
+        )}
+      </div>
+    </div>
+  );
+}
+
+interface Props extends WatchPart {
+  /** 外した行も入れた並び */
+  views: readonly MatterView[];
+  /** いま追っている数 */
+  n: number;
+  seen: string;
+  /** 案件のファイル：届いた・待っている・読めなかった */
+  file: 'ready' | 'waiting' | 'missing';
+  /** この節で「読み込んでいます」「読み込めませんでした」を言うファイル */
+  notes: OptionalKey[];
+  /** ほかに動いている案件。上の「はじめに」が候補を出しているときは、渡さない（null） */
+  others: readonly Matter[] | null;
+  onAdd: (id: string) => void;
+}
+
+export function Matters({ views, n, seen, file, notes, others, onAdd, undo, focusLater }: Props) {
+  // 未定の点の付いた段階があるときだけ、その下線の読み方も言う（読み上げでは、点が1つずつ自分で言う）
+  const points = views.some(v => v.m?.open?.length && !goneOf(undo, 'matter', v.w.id));
+  return (
+    <Section
+      id="w-m"
+      headId="w-mh"
+      title="追っている案件"
+      n={n || undefined}
+      live
+      note={n ? '線は、どこまで進んだかです。' : undefined}
+      side={
+        points && (
+          <P className="k-note w-legend" aria-hidden="true">
+            <span className="qchip said">未定</span>は、発表で「未定」。<span className="qchip silent">未定</span>は、発表に書かれていないこと。
+          </P>
+        )
+      }
+    >
+      {views.length > 0 && (
+        <Rows label="追っている案件">
+          {views.map(v => {
+            const gone = goneOf(undo, 'matter', v.w.id);
+            if (gone) return <GoneRow key={v.w.id} r={gone} undo={undo} name={v.m?.title || v.w.title || v.w.id} />;
+            if (v.m) return <MatterRow key={v.w.id} v={{ ...v, m: v.m }} seen={seen} undo={undo} focusLater={focusLater} />;
+            return file === 'ready' ? <LostMatter key={v.w.id} w={v.w} undo={undo} /> : <LaterMatter key={v.w.id} w={v.w} failed={file === 'missing'} />;
+          })}
+        </Rows>
+      )}
+      {!views.length && (
+        <>
+          <P className="k-empty">いま追っている案件はありません。</P>
+          <P className="k-text">
+            {others ? '「政策の動き」で項目を開き、「ウォッチする」を押すと、ここに並びます。' : '上の候補から選ぶか、「政策の動き」で「ウォッチする」を押してください。'}
+          </P>
+        </>
+      )}
+      <FileNote keys={notes} what="ほかに動いている案件" className="k-after" />
+      {others && <Others list={others.slice(0, MORE_LIMIT)} onAdd={onAdd} />}
+    </Section>
+  );
+}

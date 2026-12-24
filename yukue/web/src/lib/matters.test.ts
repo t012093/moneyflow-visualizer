@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { matter, update } from '../test/fixtures.ts';
 import type { Matter } from '../types.ts';
-import { buildMatterIndex, CABINET_PROMULGATION, deriveMatters, hasStages, isDeciding, isMoving, matterFromUpdate, NEXT_UNDATED, NEXT_UNDATED_SHORT, nextStepName, nextWord, PROMULGATION_UNDATED, PROMULGATION_UNDATED_SHORT, stoppedWord } from './matters.ts';
+import { buildMatterIndex, CABINET_PROMULGATION, deriveMatters, hasStages, isDeciding, isMoving, matterFromUpdate, NEXT_UNDATED, NEXT_UNDATED_SHORT, nextSentence, nextStepName, nextWord, PROMULGATION_UNDATED, PROMULGATION_UNDATED_SHORT, stoppedWord } from './matters.ts';
 
 const LAW = ['検討', '閣議決定', '国会審議', '成立', '公布', '施行'];
 const BUDGET = ['概算要求', '政府案', '国会審議', '成立', '執行', '決算'];
@@ -281,5 +281,21 @@ describe('次の節目・次の段階の言い方（nextWord）：ウォッチ�
     expect(nextWord(matter({ ...enacted, stop: '参議院議了' }), TODAY)).toBeNull();
     expect(nextWord(matter({ ...enacted, cur: LAW.length - 1 }), TODAY)).toBeNull();
     expect(nextWord(matter({ id: 'x', steps: [], cur: 0 }), TODAY)).toBeNull();
+  });
+});
+
+describe('ウォッチの行の1文（この先のこと）', () => {
+  const TODAY = '2026-12-02';
+  const at = (index: number, label: string): Matter => matterFromUpdate(update({ id: 'gian:x', date: '2026-11-20', type: 'law', sourceId: 'shugiin', title: 'X法案', stage: { steps: LAW, index, label } }));
+  it('次の節目が分かれば名前と時期、分からなければ次の段階と、時期の記録が無いこと', () => {
+    expect(nextSentence({ ...at(2, '参議院で審議中'), next: { what: '成立', when: '例年12月下旬' } } as Matter, TODAY)).toBe('つぎの節目は「成立」です。例年12月下旬。');
+    expect(nextSentence(at(2, '参議院で審議中'), TODAY)).toBe(`つぎの段階は「成立」です。${NEXT_UNDATED}。`);
+  });
+  it('最後まで進んだもの、審議が止まったもの、段階の無い発表', () => {
+    expect(nextSentence(at(5, '施行'), TODAY)).toBe('最後の段階まで進んでいます。');
+    expect(nextSentence(at(2, '撤回'), TODAY)).toBe('この先の段階の記録はありません。');
+    const plain = matterFromUpdate(update({ id: 'mhlw:2', date: '2026-11-24', type: 'system', sourceId: 'mhlw', title: '通知' }));
+    expect(nextSentence(plain, TODAY)).toContain('11月24日');
+    expect(nextSentence(plain, TODAY)).not.toContain('つぎの');
   });
 });
