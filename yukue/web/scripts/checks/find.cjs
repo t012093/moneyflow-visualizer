@@ -106,6 +106,9 @@ async function walk(v) {
   check(where, '例（会社員）：設定で見られる条件が1つも合わない制度は、「いまの設定では、合わない見込み」と理由を行に出し、「条件を確かめれば使える」に入れない', off.includes('kyushokusha') && JSON.stringify(offRows.map(r => r.id).sort()) === JSON.stringify([...off].sort()) && offRows.every(r => r.group === 'when'), { off, offRows });
   const offWhy = await page.locator('#v-find #fd-when .fd-row:has(.fd-why)').evaluateAll(ls => ls.map(li => ({ id: li.id.slice(5), why: li.querySelector('.fd-why').textContent })));
   check(where, '例（会社員）：その理由は、データの条件の文', offWhy.length === off.length && offWhy.every(x => progOf(x.id).rules.some(r => r.no === x.why)), offWhy);
+  const CITY = 'この一覧に、市区町村が独自に行う手当や助成は入っていません。お住まいの市区町村のページで確かめてください。';
+  const cityText = async () => (await page.locator('#v-find .fd-end').allTextContents()).filter(t => t === CITY).length;
+  check(where, '例（会社員）：一覧の終わりに、市区町村だけの制度は載せていないことを書く', (await cityText()) === 1, await page.locator('#v-find .fd-end').allTextContents());
   const personNo = person.filter(r => r.group === 'no').length;
   check(where, '例（会社員）：対象外は折りたたむ', personNo >= 1 && noSec.open === 'false' && noSec.rows === 0 && noSec.t.startsWith(`${personNo}件を見る`) && noSec.n === `${personNo}件`, noSec);
   check(where, '例（会社員）：あなたに合う制度が上に並ぶ', person[0].group === 'now' && person[0].lv === 'high', person.slice(0, 4));
@@ -232,6 +235,7 @@ async function walk(v) {
       x
     );
   }
+  check(where, '事業者の一覧には、市区町村の手当や助成のことを書かない', (await cityText()) === 0, undefined);
   await noOverflow('find（事業者）');
   await shot('find-biz');
   // 項目を変えると、判定が変わる（従業員の数に上限のある制度が、対象外に回る）

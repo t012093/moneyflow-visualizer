@@ -39,6 +39,7 @@
 .fd-result .k-nums{align-items:end;column-gap:20px}
 .fd-more{display:flex;flex-wrap:wrap;align-items:center;gap:10px 22px;font-size:16px}
 
+.fd-end+.fd-end{margin-top:10px}
 /* 地域：札と、ほかの地域をえらぶ欄 */
 .fd-other{display:flex;align-items:center;gap:12px;font-size:17px}
 .fd-other label{flex:none}
