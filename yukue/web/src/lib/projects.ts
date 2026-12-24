@@ -372,9 +372,10 @@ export function catsNote(names: readonly string[], sum: Pick<CatsSummary, 'gener
 export function catsLine(sum: Pick<CatsSummary, 'general' | 'count' | 'budget'>, amount?: number | null): string {
   const yen = amount != null && Number.isFinite(amount) ? amount * 1e12 : null;
   const cmp = sum.count > 0 ? compareWithBudget(sum.general, yen) : null;
-  // 特別会計の分もある区分では、全部を足すと合わないので、合うのは一般会計の分だと言う
-  if (cmp === 'close') return compareWithBudget(sum.budget, yen) === 'close' ? '足すと、上の予算額とほぼ同じです。' : '一般会計の分は、上の予算額とほぼ同じです。';
-  if (cmp === 'apart') return '足しても、上の予算額とは合いません。';
+  const all = compareWithBudget(sum.budget, yen) === 'close';
+  // 特別会計の分もある区分では、一般会計の分だけを足すか、全部を足すかで、合う合わないが分かれることがある。そのときは、一般会計の分のことだと言う
+  if (cmp === 'close') return all ? '足すと、上の予算額とほぼ同じです。' : '一般会計の分は、上の予算額とほぼ同じです。';
+  if (cmp === 'apart') return all ? '一般会計の分は、上の予算額と合いません。' : '足しても、上の予算額とは合いません。';
   return '予算の資料とは、数え方がちがいます。';
 }
 
