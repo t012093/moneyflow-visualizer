@@ -368,6 +368,8 @@ a.up-ai:hover{border-color:var(--ink);color:var(--ink)}
   .btn:not([target]),button.lnk,.tog,.chip:not([aria-pressed="true"]){display:none}
   .btn[target]{display:inline;width:auto;min-height:0;padding:0;border:0;background:none;color:var(--ink);text-align:start;text-decoration:underline;text-underline-offset:.28em}
   .srcl{display:inline}
+  /* 横に流れるメニューの、続きのある側をうすくする印は、紙では付けない */
+  [data-more]{-webkit-mask-image:none;mask-image:none}
   h1,h2,h3{break-after:avoid}
   article,figure{break-inside:avoid}
   /* 外へのリンクは、番地も刷る。行の全体を押せるように広げた形（::after を重ねる）のリンクも、番地は字のうしろに置く */
