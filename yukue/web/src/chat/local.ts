@@ -38,6 +38,7 @@ import { billAnswer } from './bills.ts';
 import { budgetWhenAsk, calendarLine, calendarSaid, dueAnswer } from './dues.ts';
 import { absentIn, needsIn, whichAsk, withoutNeeds, type Absent } from './needs.ts';
 import { isOf, officeAsk, underOf, type OfficeAsk } from './office.ts';
+import { besideLine, besideTax, taxFirst } from './taxes.ts';
 import type { ChatContext, ChatProvider, ChatReply, ReplyAction } from './types.ts';
 import { nameSaid, nameScorer, watchAnswer } from './watch.ts';
 
@@ -478,7 +479,9 @@ function answerOf(q: string, ctx: ChatContext, hits: SiteHits, rs: RsReader): Ch
   const useName = names.find(n => n.kind !== 'src');
   const srcName = names.find(n => n.kind === 'src');
   // 分野：名前（「その他」も）があればその分野、なければ分野のことば（年金・自衛隊・返済など）
-  const theme = (useName && model.useById.get(useName.id)?.theme) || matchTheme(q, ctx);
+  // 「地方消費税」「防衛特別法人税」の「地方」「防衛」は、分野のことではない（chat/taxes.ts）
+  const beside = besideTax(q);
+  const theme = beside ? undefined : (useName && model.useById.get(useName.id)?.theme) || matchTheme(q, ctx);
   // 制度の名前（「持続化補助金はまだ申し込める？」の「持続化補助金」）。予算の名前が出てくる質問は、予算として答える
   const part = budgetPartsIn(q, model.budget, true)[0];
   // 「教育の予算は？」「奨学金の予算は？」は、名前に「教育」のある制度のことではなく、その分野・内訳の予算（制度の名前をそのまま言っていれば、制度のこと）
@@ -536,7 +539,9 @@ function answerOf(q: string, ctx: ChatContext, hits: SiteHits, rs: RsReader): Ch
   if (taxTalk || /最近|動き|ニュース|法律|法案|成立|決定/.test(rest)) {
     const lawsOnly = /成立|公布|法律/.test(rest);
     const topic = topicWords(q, model.programs);
-    if (taxTalk && !TAX_TOPIC_RE.test(taxTalk)) return handOff(topic || taxTalk, ansUpdates(undefined, lawsOnly, ctx, 'tax'), hits, 'tax', ctx);
+    // 「消費税減税の動きは？」：税率を変える法律が一覧にあれば、それ（「消費税減税」ということばでは見つからない）
+    if (rateLaw && /(?<!軽)減税|増税/.test(topic)) return ansUpdate(rateLaw, ctx);
+    if (beside || (taxTalk && !TAX_TOPIC_RE.test(taxTalk))) return handOff(topic || beside?.said || taxTalk!, ansUpdates(undefined, lawsOnly, ctx, 'tax'), hits, 'tax', ctx);
     // 「税に関係する最近の動きは？」：ほかの話題がなければ、種類が「税」の動き（「消費税」のような名前は、さがすボタンのほう）
     if (!names.length && !theme && TAX_ALONE_RE.test(rest) && (!topic || TAX_TOPIC_RE.test(topic))) return ansUpdates(undefined, lawsOnly, ctx, 'tax');
     const list = ansUpdates(theme, lawsOnly, ctx);
@@ -550,12 +555,22 @@ function answerOf(q: string, ctx: ChatContext, hits: SiteHits, rs: RsReader): Ch
   // 使いみちか財源かは、「全体のどれくらい」のような言い方ではなく、名前で決める。
   // 財源の名前が出てこなければ使いみちとして答える。両方が出てくるときは、先に出てくるほう。
   // ただし「国の借金の返済」「国債の利払い」は、財源の国債ではなく、使いみちの国債費
-  const debtSpend = /返済|利払|償還/.test(rest) && model.useById.has('debt');
-  const src = srcName && !debtSpend && (!useName || srcName.at < useName.at) ? model.srcById.get(srcName.id) : undefined;
+  const debtSpend = (/返済|利払|償還/.test(rest) || (srcName?.id === 'bond' && /利子|利息/.test(rest))) && model.useById.has('debt');
+  if (beside?.base === null) return USE_RE.test(q) ? ansTaxUse(q, ctx) : ansOtherTax(beside.said, ctx);
+  // 「中小企業の法人税は？」は、税のこと（「中小企業」は、額のほかの話題）
+  const taxOf = !!useName && !!srcName && !!model.srcById.get(srcName.id)?.tax && q.slice(useName.at + useName.len, srcName.at) === 'の' ? q.slice(useName.at, useName.at + useName.len) : '';
+  const src = srcName && !debtSpend && (!useName || taxOf || srcName.at < useName.at) ? model.srcById.get(srcName.id) : undefined;
   if (src) {
     // 復興特別所得税・地方消費税は、国の一般会計の所得税・消費税とは、使いみちが別
-    if (USE_RE.test(q)) return /復興特別|地方消費税|地方法人税/.test(q) ? ansTaxUse(q, ctx) : ansSourceUse(src, ctx);
+    if (USE_RE.test(q)) return beside ? ansTaxUse(q, ctx) : ansSourceUse(src, ctx);
     const a = ansRevenue(src, false, ctx, src.id === 'bond' && WHOLE_DEBT_RE.test(q) && !NEW_DEBT_RE.test(q));
+    // 額だけでは、聞かれたことの答えにならないとき（「所得税の減税は？」「地方消費税は？」）。額の前に言う
+    const said = beside?.said ?? q.slice(srcName!.at, srcName!.at + srcName!.len);
+    const left = beside ? rest.replace(beside.said.replace(beside.base!, '　'.repeat(srcName!.len)), '　'.repeat(said.length)) : rest;
+    const first = taxFirst(q, left, said, src, `${taxOf} ${topicWords(left, model.programs)}`, !!rateLaw);
+    if (first && 'words' in first) return handOff(first.words, a, hits, 'revenue', ctx);
+    const line = beside ? besideLine(beside, q) : first?.line;
+    if (line) return { ...a, text: `${line}\n${a.text}` };
     // 「消費税は何%？」：いまの税率の答えに、成立した法律で変わることを添える
     if (!rateLaw || src.id !== srcName?.id || !/何[%％パ]|税率/.test(rest)) return a;
     return { ...a, text: `${a.text}\n関連する動きは${aiMark(aiTitle(rateLaw))}「${rateLaw.title}」${stageNote(rateLaw, ctx)}です。${aiMark(aiWritten(rateLaw))}${rateLaw.qa!.when}`, actions: [openUpdate(rateLaw)] };
@@ -604,7 +619,10 @@ function answerOf(q: string, ctx: ChatContext, hits: SiteHits, rs: RsReader): Ch
   const srcQ = taxQ || /財源|収入|歳入/.test(rest);
   if (rank && srcQ) return ansRank(rank, taxQ ? '税' : '財源', rankedSrc(taxQ, ctx), ctx, { share: x => `財源の${model.fmt.pct(choOf(x))}` });
   if (rank) return ansRank(rank, '使いみち', rankedUses(ctx), ctx, { deeper: model.budget.use.flatMap(u => rankedItems(u, ctx)), share: x => `国の予算の${model.fmt.pct(choOf(x))}` });
-  if (taxQ || /税収|財源|どこから|発行/.test(rest) || (srcQ && BIGGEST_RE.test(rest))) return ansRevenue(undefined, topTax, ctx);
+  if (taxQ || /税収|財源|どこから|発行/.test(rest) || (srcQ && BIGGEST_RE.test(rest))) {
+    const a = ansRevenue(undefined, topTax, ctx);
+    return beside ? { ...a, text: `${besideLine(beside, q)}\n${a.text}` } : a;
+  }
   if (BIGGEST_RE.test(rest)) return ansBiggest(ctx);
   if (/^(?:国の?)?(?:歳入|収入)(?!印紙)/.test(rest)) return ansRevenue(undefined, false, ctx);
   if (isTotalQ(q, ctx)) return ansTotal(ctx);
@@ -967,7 +985,7 @@ function waitWithin<T>(p: Promise<T>, ms: number, signal: AbortSignal | undefine
 }
 
 /** 話題が見つからないときに、かわりに並べる一覧の言い方 */
-const INSTEAD = { programs: '制度の一覧から答えます。', updates: '最近の動きを並べます。', laws: '最近、成立・公布された法律を並べます。', tax: '税の動きを並べます。' };
+const INSTEAD = { programs: '制度の一覧から答えます。', updates: '最近の動きを並べます。', laws: '最近、成立・公布された法律を並べます。', tax: '税の動きを並べます。', revenue: '国の予算に入る額を答えます。' };
 
 /**
  * 話題のことば（words）でさがすボタンを先に出すか、いつもの答え（list）を返すか。さがすボタンを先に出すのは、
@@ -993,7 +1011,7 @@ function handOff(words: string, list: ChatReply, hits: SiteHits, instead: keyof 
   // 並べる動きが無いとき（「…ありません。」の1行だけ）は、見つからなかったことだけを言う
   if (!list.action) return { text: lead, ...(actions.length ? { actions } : {}) };
   // 動きの一覧の見出しの行（「最近の動きです。」）は、はじめの文が言うので重ねない
-  const body = instead === 'programs' ? list.text : list.text.slice(list.text.indexOf('\n') + 1);
+  const body = instead === 'programs' || instead === 'revenue' ? list.text : list.text.slice(list.text.indexOf('\n') + 1);
   return { ...late, text: `${lead}${plan ? '' : 'かわりに、'}${INSTEAD[instead]}\n${body}`, ...(actions.length ? { actions } : {}) };
 }
 
