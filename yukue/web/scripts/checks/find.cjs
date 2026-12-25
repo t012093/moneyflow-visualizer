@@ -551,6 +551,17 @@ async function acts(R) {
       return !chosen && lv && lv !== 'high' ? '条件を確かめる' : '申請の準備をする';
     };
     await go('find');
+    // 一覧を切りかえると、下がぜんぶ入れかわる。フォーカスは押したボタンに残るので、帯の答えを読み上げる
+    await page.evaluate(() => {
+      const el = document.querySelector('#v-find .k-band [role="status"]');
+      new MutationObserver(() => window.__said.push(el.textContent)).observe(el, { childList: true, characterData: true, subtree: true });
+    });
+    for (const list of ['すべての制度', '受付中の補助金', '合う制度']) {
+      await page.evaluate(() => (window.__said = []));
+      await page.click(`#v-find .fd-modes button:has-text("${list}")`);
+      const r = await page.evaluate(() => ({ answer: document.querySelector('#v-find .k-band .k-ans').textContent, said: window.__said, on: document.activeElement.getAttribute('aria-pressed') }));
+      check(where, `「${list}」に切りかえると、帯の答えを、そのまま1回だけ読み上げる`, r.said.length === 1 && r.said[0] === r.answer && /。$/.test(r.answer) && r.on === 'true', r);
+    }
     for (const list of ['すべての制度', '合う制度']) {
       await page.click(`#v-find .fd-modes button:has-text("${list}")`);
       await openAllRows(page);
