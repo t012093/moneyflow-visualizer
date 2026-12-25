@@ -1,10 +1,10 @@
 /**
- * 「AIに聞く」のうち、ウォッチに関わる聞き方。ほかの聞き方より先に、手元の規則で答える（デザインのファイル design/yukue-sample/index.html の watchAnswer にあたる）。
+ * 「AIに聞く」のうち、ウォッチに関わる聞き方。締切と予定（chat/dues.ts）のほかの聞き方より先に、手元の規則で答える（デザインのファイル design/yukue-sample/index.html の watchAnswer にあたる）。
  *   ・「〜は、その後どうなった？」……案件の進み具合と、まだ決まっていないこと（「この件」なら、政策の動きで開いている項目）
  *   ・「〜が決まったら教えて」……その案件をウォッチに足す（決まっていない点の名前が入っていれば、その点を答える）
  *   ・「（制度の名前）をウォッチして」「…の締切が近づいたら教えて」……その制度の締切をウォッチに足す（受付が終わっていれば、次の回を待ち受ける）
  *   ・「〜が出たら教えて」「〜を待ち受けたい」……条件にして待ち受ける（近い条件がすでにあれば、それを使う）
- *   ・「締切が近いものは？」「いま何をウォッチしている？」「待ち受けって何？」
+ *   ・「締切が近いものは？」（ウォッチしている締切が無ければ、いま受付中の制度と補助金の、締切の近いもの）「いま何をウォッチしている？」「待ち受けって何？」
  * 「出たら」を含むだけの質問（「補助金が出たらどうなる？」）は、頼みごととしては受け取らない。
  */
 import { fileNames, fileUnsure, fileWaits, watchNeeds } from '../data/fileState.ts';
@@ -12,18 +12,15 @@ import { callProgram } from '../lib/callProgram.ts';
 import { eventDateLabel } from '../lib/dates.ts';
 import { shortName } from '../lib/due.ts';
 import { isOver, statusLine } from '../lib/find.ts';
-import { filterJGrants } from '../lib/jgrants.ts';
 import { hasStages, nextWord } from '../lib/matters.ts';
 import { bareName, waitCond, waitWords } from '../lib/prep.ts';
 import {
   BASIS,
-  byDeadline,
   canonicalKey,
   COND_FIELDS,
   COND_LABELS,
   deadlineInfo,
   deadlinePhrase,
-  deadlineRank,
   deadlineTile,
   exampleConditions,
   freshEvents,
@@ -62,6 +59,7 @@ import { AI_ARRANGED_TEXT, AI_MARK_TEXT } from '../lib/aiMark.ts';
 import { eventAi, matterAiTitle, matterCall, matterStageWord, matterStop, noStageText, safeLinks, stepLabel, twinOf, type CallState } from '../lib/updates.ts';
 import { argText } from '../state/route.ts';
 import { retryAct } from './actions.ts';
+import { nearAsk, nearDues } from './dues.ts';
 import type { ChatContext, ChatReply } from './types.ts';
 
 const WHEN_NEW = /出たら|でたら|始まったら/;
@@ -1329,7 +1327,7 @@ export function watchAnswer(typed: string, ctx: ChatContext): ChatReply | null {
       actions: unsure.failed.length ? unsure.failed.map(retryAct) : undefined
     };
   }
-  if (/締め?切|〆切|しめきり/.test(q) && /近|迫|せま/.test(q)) {
+  if (nearAsk(q)) {
     // 並びは締切の札と同じ（締切より前に済ませる手順の期限がまだなら、その期限の近い順。期限を過ぎたものは、受付中のもののあと）
     const list = sum.deadlines;
     // 受付中の補助金がまだ届いていない・読めなかったら、補助金の締切は、ウォッチに置いたときの日付（いまの一覧で確かめていない）
@@ -1346,33 +1344,8 @@ export function watchAnswer(typed: string, ctx: ChatContext): ChatReply | null {
         actions: stale.length ? retry : undefined
       };
     }
-    // 受付中の補助金を、締切の札と同じ読み方で（同じ補助金の制度に、締切より前に済ませる手順の期限があれば、その期限で並べ、先に言う）。
-    // その期限を過ぎたもの（依頼した人だけが申請できるもの）は、受付中としては数えないので出さない
-    const soon = filterJGrants(model.data.jgrants.items, { query: '', area: '' }, today)
-      .flatMap(g => (g.end ? [deadlineTile(model.watchIndex, { key: jgrantKey(g.id), title: g.title, date: g.end }, today)] : []))
-      .filter(d => deadlineRank(d) === 0)
-      .sort(byDeadline)
-      .slice(0, 3);
-    // 受付中の補助金が、まだ届いていない・読めなかったら、締切の近いものは「無い」のではなく、まだ見ていない
-    const late = grants
-      ? [
-          grants === 'waiting'
-            ? '受付中の補助金（Jグランツ）は、まだ読み込んでいるところです。読み込めたら、もう一度聞いてください。'
-            : `受付中の補助金（Jグランツ）を読み込めませんでした。${RETRY_LINE}`
-        ]
-      : [];
-    return {
-      text: [
-        'いま、締切をウォッチしているものはありません。「制度をさがす」で「ウォッチする」を押すと、ウォッチに並びます。',
-        ...(soon.length ? ['受付中の補助金（Jグランツ）で、締切の近いものは次のとおりです。', ...soon.map(d => deadlineLine(d, today))] : []),
-        ...late
-      ].join('\n'),
-      action:
-        soon.length || grants
-          ? { label: '受付中の補助金を表示', run: { kind: 'programs', aud: 'jgrants' } }
-          : { label: 'ウォッチを開く', run: { kind: 'watch', target: 'w-dl' } },
-      actions: retry
-    };
+    // ウォッチしている締切が無ければ、いま受付中の制度と補助金の、締切の近いもの（chat/dues.ts）
+    return nearDues(ctx, 'いま、締切をウォッチしているものはありません。「制度をさがす」で「ウォッチする」を押すと、ウォッチに並びます。');
   }
   const asked = /どうなった|その後|続報/.test(q);
   // 案件のファイルを待っている・読めなかったときは、ウォッチしている案件を、動き1件だけの代わりの中身では答えない

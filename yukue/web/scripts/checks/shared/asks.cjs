@@ -28,7 +28,7 @@ function answersOf({ data, today, visible }) {
   const F = factsOf(data.budget);
   const { use, src } = data.budget;
   const matters = data.matters ? data.matters.items : [];
-  const { isOverP } = progRules(today);
+  const { isOverP, isCutPastP, actByP } = progRules(today);
   const bySize = xs => [...xs].sort((a, b) => F.okuOf(b) - F.okuOf(a));
   const share = oku => `${((oku / F.totalOku) * 100).toFixed(1)}%`;
   const fromUse = u => {
@@ -114,13 +114,19 @@ function answersOf({ data, today, visible }) {
     if ((m = /^(.+)が決まったら教えて$/.exec(q)) && place.matter) return { has: ['ウォッチに足しました', `「${place.matter.title}」`, (place.matter.open || []).find(o => o.by !== 'ai').q], to: `#watch/${enc(place.matter.id)}`, about: place.matter };
     if ((m = /^(.+)が出たら教えて$/.exec(q))) return { has: ['待ち受けに足しました', `「${m[1]}」`], waits: true, to: '#watch' };
     if (q === '締切が近いものは？') {
-      const list = listedGrants(data, today).filter(g => g.end);
+      // 何もウォッチしていなければ、人が確かめた制度と、受付中の補助金（Jグランツ。同じ公募の制度があるものは、制度のほうだけ）を、動く日の近い順に5件まで
+      const open = data.programs.filter(p => p.status === 'open' && p.deadline);
+      const called = id => open.some(p => [p.link, ...(p.sources || [])].some(l => l && (l.url || '').includes(`/subsidy/${id}`)));
+      const list = [
+        ...open.filter(p => !isOverP(p) && !isCutPastP(p)).map(p => ({ name: p.name, day: actByP(p) })),
+        ...listedGrants(data, today).filter(g => g.end && !called(g.id)).map(g => ({ name: g.title, day: g.end }))
+      ];
       return {
-        has: [],
+        has: [`締切のある補助金は、${list.length}件`],
         more: t => {
-          const got = rows(t).map(r => list.find(g => r.startsWith(g.title)));
-          const least = [...list].map(g => g.end).sort();
-          return got.length && got.every(Boolean) && got.every((g, i) => g.end === least[i]) ? '' : `締切の近い順でない：${rows(t).slice(0, 3)}`;
+          const got = rows(t).map(r => list.find(x => r.startsWith(x.name)));
+          const least = list.map(x => x.day).sort();
+          return got.length === Math.min(5, list.length) && got.every(Boolean) && got.every((x, i) => x.day === least[i]) ? '' : `締切の近い順でない：${rows(t).slice(0, 5)}`;
         },
         to: '#find'
       };

@@ -34,6 +34,7 @@ import { applyProgramOf, currentFlow } from '../state/store.ts';
 import type { Briefing, BudgetFile, DrillItem, FlowSource, FlowUse, Program, RsIndexFile, SourceLink, ThemeId, UpdateItem } from '../types.ts';
 import { ACTION_LABEL_RULE, retryAct, searchLabel } from './actions.ts';
 import { aboutMe, briefAsk, CHANNEL_RE, DAY_WORD, dayAsk, doItForMeAsk, isNounLike, needAsk, NOT_THE_PROGRAM_RE, notifyAsk, plainNews, saysThing, sentAsk, thingToBuy, toolLike, townIn, USE_RE, watchHelpAsk, whoAsk } from './asks.ts';
+import { budgetWhenAsk, calendarLine, calendarSaid, dueAnswer } from './dues.ts';
 import { absentIn, needsIn, whichAsk, withoutNeeds, type Absent } from './needs.ts';
 import { isOf, officeAsk, underOf, type OfficeAsk } from './office.ts';
 import type { ChatContext, ChatProvider, ChatReply, ReplyAction } from './types.ts';
@@ -416,7 +417,12 @@ function answerOf(q: string, ctx: ChatContext, hits: SiteHits, rs: RsReader): Ch
   const { model, state } = ctx;
   const self = ansSelf(q);
   if (self) return self;
-  const w = watchAnswer(q, ctx);
+  // 締切と予定（「きょうが締切の補助金は？」「今月の締切は？」「今後の予定は？」「税制改正大綱はいつ？」：chat/dues.ts）。ウォッチの締切の規則より先に見る
+  const due = dueAnswer(q, ctx);
+  if (due) return due;
+  // 「令和9年度予算はいつ決まる？」は、その予算の案件の答え（いまの段階と、次の節目の時期）
+  const when = budgetWhenAsk(q, model.matters);
+  const w = (when && watchAnswer(when, ctx)) || watchAnswer(q, ctx);
   // 「省エネの補助金が出たらメールで教えて」：待ち受けに足して、メールは届かないことも言う
   if (w) return w.effects && CHANNEL_RE.test(q) ? { ...w, text: `${w.text}\n${NO_MAIL}`, ...(w.unstored ? { unstored: `${w.unstored}\n${NO_MAIL}` } : {}) } : w;
   if (doItForMeAsk(q)) {
@@ -510,7 +516,7 @@ function answerOf(q: string, ctx: ChatContext, hits: SiteHits, rs: RsReader): Ch
     // 制度の名前に入っている分野のことば（「年金はいくらもらえる？」の「年金」）は、話題から外れる。立場も受付も聞いていなければ、
     // 分野に関係のない一覧を答えにせず、そのことばでさがすボタンを先に
     const own = theme && !topic && aud === 'all' && !callQ ? (useName ? q.slice(useName.at, useName.at + useName.len) : themeWord(rest)) : undefined;
-    return own && topicRun(own) && standsAlone(q, q.indexOf(own), own.length) ? ansSearch(own, list.action) : handOff(topic, list, hits, 'programs');
+    return own && topicRun(own) && standsAlone(q, q.indexOf(own), own.length) ? ansSearch(own, list.action) : handOff(topic, list, hits, 'programs', ctx);
   }
   // 税率が変わる時期を聞かれたとき（「食料品の消費税はいつから1%になる？」「消費税減税の法律はいつから？」）は、その成立した法律の動きで答える
   // 税の名前を言わない「税率が変わるのはいつ？」は、税率を変える法律があれば、それで。税のページの「いつ下がるの？」は、その税のこと
@@ -528,15 +534,15 @@ function answerOf(q: string, ctx: ChatContext, hits: SiteHits, rs: RsReader): Ch
   if (taxTalk || /最近|動き|ニュース|法律|法案|成立|決定/.test(rest)) {
     const lawsOnly = /成立|公布|法律/.test(rest);
     const topic = topicWords(q, model.programs);
-    if (taxTalk && !TAX_TOPIC_RE.test(taxTalk)) return handOff(topic || taxTalk, ansUpdates(undefined, lawsOnly, ctx, 'tax'), hits, 'tax');
+    if (taxTalk && !TAX_TOPIC_RE.test(taxTalk)) return handOff(topic || taxTalk, ansUpdates(undefined, lawsOnly, ctx, 'tax'), hits, 'tax', ctx);
     // 「税に関係する最近の動きは？」：ほかの話題がなければ、種類が「税」の動き（「消費税」のような名前は、さがすボタンのほう）
     if (!names.length && !theme && TAX_ALONE_RE.test(rest) && (!topic || TAX_TOPIC_RE.test(topic))) return ansUpdates(undefined, lawsOnly, ctx, 'tax');
     const list = ansUpdates(theme, lawsOnly, ctx);
     // 閣議の案件だけを並べる一覧は無いので、一般の動きを答えにせず、「閣議決定」ということばでさがす
     const cabinet = /閣議(?:決定)?/.exec(rest)?.[0];
-    if (!theme && !topic && cabinet) return handOff(cabinet, list, hits, 'updates');
+    if (!theme && !topic && cabinet) return handOff(cabinet, list, hits, 'updates', ctx);
     // 分野のことば（社会保障・防衛・医療など）があれば、その分野の動き。ほかの話題のことば（「消費税」も）は、さがすボタンを先に
-    return handOff(theme ? '' : topic, list, hits, lawsOnly ? 'laws' : 'updates');
+    return handOff(theme ? '' : topic, list, hits, lawsOnly ? 'laws' : 'updates', ctx);
   }
   if (pair) return ansPair(q, pair, ctx);
   // 使いみちか財源かは、「全体のどれくらい」のような言い方ではなく、名前で決める。
@@ -964,23 +970,27 @@ const INSTEAD = { programs: '制度の一覧から答えます。', updates: '�
  * ことばがあり（topicWords で決めた、打ったままのまとまり）、サイトの中をさがして当たるものがあるときだけ（空の結果へは連れて行かない）。
  * 当たるものが無ければ、そのことを先に言ってから、いつもの答えを並べる（聞かれたことの答えに見せない。画面も動かさず、ボタンだけにする）。
  * 確かめたのは、ことばが載っているかだけなので、そのとおりに言う（「IT導入補助金」は、いまは「デジタル化・AI導入補助金」の名前で載っている）。
- * 調べきれなかったとき（hits が null）は、そう言って、さがすボタンも出す
+ * 調べきれなかったとき（hits が null）は、そう言って、さがすボタンも出す。
+ * 人が書いた予定（calendar.json）にあることば（「税制改正大綱」）は、さがす画面には出ないが、サイトに載せているので、見つからなかったとは言わず、その予定を言う
  */
-function handOff(words: string, list: ChatReply, hits: SiteHits, instead: keyof typeof INSTEAD): ChatReply {
+function handOff(words: string, list: ChatReply, hits: SiteHits, instead: keyof typeof INSTEAD, ctx: ChatContext): ChatReply {
   const found = words ? hits(words) : false;
   if (!words) return list;
   if (found) return ansSearch(words, list.action);
   const ws = words.split(' ');
   const about = ws.length === 1 ? `「${words}」ということばは、` : `${ws.map(w => `「${w}」`).join('')}の${ws.length === 2 ? '両方' : 'すべて'}が入ったものは、`;
-  const lead = `${about}${found === null ? 'いま調べきれませんでした' : 'このサイトのデータには見つかりませんでした'}。`;
+  const plan = calendarSaid(words, ctx.model.data.calendar);
+  const lead = plan ? calendarLine(plan.c, ctx.today) : `${about}${found === null ? 'いま調べきれませんでした' : 'このサイトのデータには見つかりませんでした'}。`;
   const late = lateReply(list);
   const search: ReplyAction[] = found === null ? [{ label: searchLabel(words), run: { kind: 'search', query: words } }] : [];
   const actions = [...search, ...(late.actions ?? [])];
+  // 予定にあることばなら、関係のない制度の一覧は並べない（「第3号被保険者制度は廃止される？」）
+  if (plan && instead === 'programs') return { text: lead, actions: [...search, { label: '政策の動きを表示', run: { kind: 'updates', type: 'all', theme: 'all' } }] };
   // 並べる動きが無いとき（「…ありません。」の1行だけ）は、見つからなかったことだけを言う
   if (!list.action) return { text: lead, ...(actions.length ? { actions } : {}) };
   // 動きの一覧の見出しの行（「最近の動きです。」）は、はじめの文が言うので重ねない
   const body = instead === 'programs' ? list.text : list.text.slice(list.text.indexOf('\n') + 1);
-  return { ...late, text: `${lead}かわりに、${INSTEAD[instead]}\n${body}`, ...(actions.length ? { actions } : {}) };
+  return { ...late, text: `${lead}${plan ? '' : 'かわりに、'}${INSTEAD[instead]}\n${body}`, ...(actions.length ? { actions } : {}) };
 }
 
 /** 問いの終わりの、たずねることば（「にいくら払った？」「はいまどの段階？」「について教えて」）。前に助詞があるものだけ */

@@ -16,6 +16,7 @@ import type { Corpus } from '../lib/search/types.ts';
 import { isHttps, resolveBriefing } from '../lib/updates.ts';
 import { AppStore, findModeOf, type Env } from '../state/store.ts';
 import { runViewAction, searchLabel } from './actions.ts';
+import { budgetWhenAsk, dueAsk } from './dues.ts';
 import { budgetNamesIn, localAnswer, wholeRuns } from './local.ts';
 import { localAnswer as round1Answer } from './local.round1.ts';
 import { screenLabel } from './screen.ts';
@@ -676,6 +677,8 @@ describe('かんたん応答：規則の知らない話題のことば（実際�
     const differ: string[] = [];
     for (const q of all) {
       if (FALLBACK.has(q)) continue;
+      // 日・期間の締切と、予算がいつ決まるかは、あとの回から、聞かれたことに答える（chat/dues.ts。答えは dues.test.ts が確かめる）
+      if (dueAsk(q, today) || budgetWhenAsk(q, model.matters)) continue;
       // 「税」だけの動きは、あとの回から、種類が「税」の動きだけを並べる
       const tax = TAX_ONLY.get(q);
       if (tax) {
