@@ -1202,7 +1202,7 @@ async function runOne(browser, c, size, scheme, where) {
         await visit('home', 'ホーム');
         const n = await count('.dock .msg.ai');
         const sent = page.waitForRequest(r => BIG.test(r.url()), { timeout: 10000 }).then(() => true, () => false);
-        await ask('半導体の補助金は？');
+        await ask('半導体に関する最近の動きは？');
         const waiting = await sent;
         // 待っているあいだは、何を待っているかを1行で言う（「考えています…」のままにしない。読み上げの欄にも同じ1行）
         const waitLine = page.locator('.dock .msg.ai').nth(n).locator('.ch-act');
@@ -1212,7 +1212,7 @@ async function runOne(browser, c, size, scheme, where) {
         );
         check(
           where,
-          'かんたん応答「半導体の補助金は？」：事業の一覧を待っているあいだは、「事業・支出先・国のデータを調べています」と1行で言う（「考えています…」は出さない。読み上げの欄にも同じ1行）',
+          'かんたん応答「半導体に関する最近の動きは？」：事業の一覧を待っているあいだは、「事業・支出先・国のデータを調べています」と1行で言う（「考えています…」は出さない。読み上げの欄にも同じ1行）',
           waitNote.line === '事業・支出先・国のデータを調べています' && waitNote.thinking === 0 && waitNote.status === waitNote.line,
           waitNote
         );
@@ -1227,25 +1227,25 @@ async function runOne(browser, c, size, scheme, where) {
         const stopped = { waiting, back, held: held.length, note: await stopMsg.locator('.ch-note[data-kind="stopped"]').innerText().catch(() => ''), text: await stopMsg.locator('.bub').count(), line: await stopMsg.locator('.ch-act').count(), acts: await stopMsg.locator('.ch-acts .act').allInnerTexts(), hash: await hash(), focus: await focusInDock() };
         check(
           where,
-          'かんたん応答「半導体の補助金は？」：事業の一覧が届かないあいだに「止める」を押すと、待つのをやめて、短い知らせ「止めました。」だけ（「ここまでの答えです」と言わず、調べている1行も消える）。送信のボタンにもどり（ファイルは届いていないまま）、画面は動かさず、フォーカスは「AIに聞く」の中',
+          'かんたん応答「半導体に関する最近の動きは？」：事業の一覧が届かないあいだに「止める」を押すと、待つのをやめて、短い知らせ「止めました。」だけ（「ここまでの答えです」と言わず、調べている1行も消える）。送信のボタンにもどり（ファイルは届いていないまま）、画面は動かさず、フォーカスは「AIに聞く」の中',
           waiting && back && held.length === 1 && stopped.note === '止めました。' && stopped.text === 0 && stopped.line === 0 && stopped.acts.length === 0 && stopped.hash === '#home' && stopped.focus,
           stopped
         );
         await shot('chat-stopped');
         // 届かないまま、もう一度聞く
-        const late = await asked('半導体の補助金は？');
+        const late = await asked('半導体に関する最近の動きは？');
         const lateMsg = page.locator('.dock .msg.ai').nth(n + 1);
         const lateFocus = await focusInDock();
         const dockOpen = (await count('#shell.dock-open')) === 1;
         check(
           where,
-          'かんたん応答「半導体の補助金は？」：事業の一覧が届かないままなら、決まった長さで待つのをやめ、「いま調べきれませんでした」と先に言ってから、制度の一覧（ボタンは、さがすを先に、一覧を2つめに）。画面は動かさず（「AIに聞く」も開いたまま、フォーカスもその中）、答えの下に一覧を開くボタン',
+          'かんたん応答「半導体に関する最近の動きは？」：事業の一覧が届かないままなら、決まった長さで待つのをやめ、「いま調べきれませんでした」と先に言ってから、最近の動き（ボタンは、さがすを先に、一覧を2つめに）。画面は動かさず（「AIに聞く」も開いたまま、フォーカスもその中）、答えの下に一覧を開くボタン',
           held.length === 1 &&
-            late.t.startsWith('「半導体」ということばは、いま調べきれませんでした。かわりに、制度の一覧から答えます。') &&
-            late.t.includes('制度の一覧で、') &&
+            late.t.startsWith('「半導体」ということばは、いま調べきれませんでした。かわりに、最近の動きを並べます。') &&
+            /\n・12月\d+日（.）/.test(late.t) &&
             !late.t.includes('決まった規則では答えられません') &&
             late.acts[0] === '「半導体」でさがす' &&
-            late.acts[1] === '「制度をさがす」を表示' &&
+            late.acts[1] === '政策の動きを表示' &&
             late.hash === '#home' &&
             dockOpen &&
             lateFocus,
@@ -1253,10 +1253,10 @@ async function runOne(browser, c, size, scheme, where) {
         );
         await shot('chat-late');
         await noOverflow('待つ長さを過ぎた答え');
-        // 一覧のボタンを押すと、「制度をさがす」のすべての制度
-        await lateMsg.locator('.ch-acts .act', { hasText: '「制度をさがす」を表示' }).first().click().catch(() => undefined);
-        await page.waitForSelector('section.view[data-view="find"]', { timeout: 5000 }).catch(() => undefined);
-        check(where, 'かんたん応答「半導体の補助金は？」（待つ長さを過ぎた答え）：「「制度をさがす」を表示」を押すと、「制度をさがす」のすべての制度', (await hash()) === '#find' && (await pressedMode()) === 'すべての制度', await hash());
+        // 一覧のボタンを押すと、「政策の動き」のすべての動き
+        await lateMsg.locator('.ch-acts .act', { hasText: '政策の動きを表示' }).first().click().catch(() => undefined);
+        await page.waitForSelector('section.view[data-view="updates"]', { timeout: 5000 }).catch(() => undefined);
+        check(where, 'かんたん応答「半導体に関する最近の動きは？」（待つ長さを過ぎた答え）：「政策の動きを表示」を押すと、「政策の動き」', (await hash()) === '#updates', await hash());
         await visit('home', 'ホーム');
         // 止めていた事業の一覧を届けてから、止める決まりをはずす（先にはずすと、止めていた通信は、もう届けられない：Route is already handled）
         const arrived = page.waitForResponse(r => BIG.test(r.url()), { timeout: 15000 }).then(
@@ -1266,11 +1266,11 @@ async function runOne(browser, c, size, scheme, where) {
         for (const r of held.splice(0)) await r.continue();
         await page.unroute(BIG);
         // 事業の一覧を使う答えが出たときには、届いたファイルは読み終わっている（そのあとで、前の答えが画面を動かしていないかを見る）
-        const now = await asked('半導体の補助金は？');
+        const now = await asked('半導体に関する最近の動きは？');
         const lateAfter = { acts: await lateMsg.locator('.ch-acts .act').allInnerTexts(), t: (await lateMsg.locator('.bub').last().textContent()) || '' };
         check(
           where,
-          'かんたん応答「半導体の補助金は？」：事業の一覧が届いたあとは、さがすボタンを先に。止めた答えは止めたまま、待つ長さを過ぎた答えもそのまま（あとから画面を動かさない）',
+          'かんたん応答「半導体に関する最近の動きは？」：事業の一覧が届いたあとは、さがすボタンを先に。止めた答えは止めたまま、待つ長さを過ぎた答えもそのまま（あとから画面を動かさない）',
           (await arrived) &&
             now.acts[0] === '「半導体」でさがす' &&
             now.hash === '#home' &&
@@ -1315,19 +1315,24 @@ async function runOne(browser, c, size, scheme, where) {
       }
 
       // 規則の知らない話題と、制度・動きを聞くことば：一覧を答えにせず、話題のことばでさがすボタンを先に、一覧（か、その制度）を開くボタンを2つめに。画面は動かさない
-      for (const [q, w, second] of [
-        ['半導体の補助金は？', '半導体', '「制度をさがす」を表示'],
+      for (const [q, w, second, text] of [
+        [
+          '半導体の補助金は？',
+          '半導体',
+          '「制度をさがす」を表示',
+          '名前や説明に「半導体」とある制度や、受付中の補助金（Jグランツ）は、いまの一覧にはありません。\n下のボタンで、政策の動きや国の事業を「半導体」でさがせます。'
+        ],
         ['半導体に関する最近の動きは？', '半導体', '政策の動きを表示'],
         ['児童手当の予算は？', '児童手当', 'この制度を開く'],
         ['電通への支出は？', '電通', null]
-      ]) {
+      ].map(([q, w, second, text]) => [q, w, second, text || `この質問には、決まった規則では答えられません。下のボタンで、サイトの中を「${w}」でさがせます。`])) {
         await visit('home', 'ホーム');
         const a = await asked(q);
         const want = [`「${w}」でさがす`, ...(second ? [second] : [])];
         check(
           where,
           `かんたん応答「${q}」：一覧や制度の説明を答えにせず、画面は動かさない。ボタンは「「${w}」でさがす」${second ? `、2つめに「${second}」` : 'だけ'}`,
-          a.t === `この質問には、決まった規則では答えられません。下のボタンで、サイトの中を「${w}」でさがせます。` && a.hash === '#home' && JSON.stringify(a.acts) === JSON.stringify(want),
+          a.t === text && a.hash === '#home' && JSON.stringify(a.acts) === JSON.stringify(want),
           a
         );
         if (w === '半導体' && second === '「制度をさがす」を表示') {
@@ -1991,7 +1996,7 @@ async function runOne(browser, c, size, scheme, where) {
       await page.waitForSelector('.dock .ch-state', { timeout: 10000 }).catch(() => undefined);
       const n = await count('.dock .msg.ai');
       const sent = page.waitForRequest(r => BIG.test(r.url()), { timeout: 15000 }).then(() => true, () => false);
-      await ask('半導体の補助金は？');
+      await ask('半導体に関する最近の動きは？');
       const waiting = await sent;
       const waitLine = page.locator('.dock .msg.ai').nth(n).locator('.ch-act');
       const waitNote = await waitLine.waitFor({ timeout: 3000 }).then(

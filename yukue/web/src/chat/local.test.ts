@@ -680,11 +680,11 @@ describe('かんたん応答（手元の規則で答える）', () => {
     expect(about.actions).toBeUndefined();
     store.go('home');
     // 答えられない質問：そう1行で言い、打ったことばでサイトの中をさがすボタン（押したときだけ動く。画面は動かさない）
-    const other = ask('こんにちは');
-    expect(other.text).toBe('この質問には、決まった規則では答えられません。下のボタンで、サイトの中を「こんにちは」でさがせます。');
+    const other = ask('ラーメン');
+    expect(other.text).toBe('この質問には、決まった規則では答えられません。下のボタンで、サイトの中を「ラーメン」でさがせます。');
     expect(other.text).not.toMatch(/試作|サンプル/);
     expect(other.action).toBeUndefined();
-    expect(other.actions).toEqual([{ label: '「こんにちは」でさがす', run: { kind: 'search', query: 'こんにちは' } }]);
+    expect(other.actions).toEqual([{ label: '「ラーメン」でさがす', run: { kind: 'search', query: 'ラーメン' } }]);
   });
 
   it('申請の準備の画面では、その制度のそろえるものを答える', () => {

@@ -681,7 +681,10 @@ describe('かんたん応答：規則の知らない話題のことば（実際�
     // 事業のデータ（大きいので、聞かれたときに読む）を読む前の答え。読んだあとの答えは、下の「府省の名前」
     [/^こども家庭庁の予算は？$/, '府省ごとの事業と予算は、「事業と支出先」で見られます。'],
     [/^ガソリン税の暫定税率は？$/, 'この質問には、決まった規則では答えられません。下のボタンで、サイトの中を「ガソリン税 暫定税率」でさがせます。'],
-    [/^(?:このサイトは誰が作っているの|データはどこから)？$/, '集めている情報源、集めた日時、答えの作り方は、「このサイトについて」に書いています。'],
+    [/^データはどこから？$/, '集めている情報源、集めた日時、答えの作り方は、「このサイトについて」に書いています。'],
+    // サイトそのもののことは、本当のことを答える（chat/site.ts）
+    [/^このサイトは誰が作っているの？$/, '国や府省の公式サイトではありません。'],
+    [/^こんにちは$/, 'こんにちは。'],
     [/^(?:予算|日本の予算は？)$/, `国の予算（${model.fy.label}の一般会計・当初予算）は122.3兆円です。`],
     [/^(?:定額減税はまだ|防衛増税の動きは|減税の動きは)？$/, '税の動きです。'],
     // まだ予算データに無い年度は、どの年度のことかと、まだ入っていないことを言う（前は「聞かれた年度や、補正予算の額ではありません」とだけ）
@@ -728,6 +731,7 @@ describe('かんたん応答：規則の知らない話題のことば（実際�
     const law = budget.sources?.find(x => x.id === s?.rule?.src);
     return s?.rule && law && b.text.includes(s.desc) ? { ...b, text: b.text.replace(s.desc, `${s.desc}${s.rule.text}`), sources: [...(b.sources ?? []), { name: law.name, url: law.url }] } : b;
   };
+  const HOW_LINE = /^(?:提出先とそろえる書類は、制度ごとにちがいます。「[^」]+の必要な書類は？」のように、1つずつ聞いてください。|問い合わせや相談の窓口は、制度ごとにちがいます。電話番号などは載せていないので、それぞれの公式ページで確かめてください。)\n/;
   /** 立場の制度が5件より多ければ、あとの回から、一覧のボタンを「（立場）の制度をすべて見る」にした。a の文に、並べた件数と残りの件数がそろっているか */
   const listNow = (a: ChatReply, b: ChatReply): ChatReply | null => {
     const m = /^([^\n]+)が対象の制度は(\d+)件です/.exec(a.text);
@@ -752,12 +756,18 @@ describe('かんたん応答：規則の知らない話題のことば（実際�
         expect(plain(q).text.split('\n').slice(1).every(l => l.includes('（税')), q).toBe(true);
         continue;
       }
-      const a = plain(q);
+      const now = plain(q);
       const first = changed(q);
       if (first) {
-        expect(a.text.startsWith(first), `${q}：${a.text}`).toBe(true);
+        expect(now.text.startsWith(first), `${q}：${now.text}`).toBe(true);
         continue;
       }
+      // 制度の申請方法・提出先は、あとの回から、申請の準備と同じ答え（site.test.ts が確かめる）。制度を1つに決めずに聞かれたときは、
+      // 1つずつ聞く聞き方の1行を先に置く（そのあとは、前の回と同じ）
+      if (model.programs.some(p => p.apply && q === `${p.name}の申請方法は？`)) continue;
+      const how = HOW_LINE.exec(now.text)?.[0] ?? '';
+      if (how) expect(q).toMatch(/申請|申込|提出|書類|手続|問い合わせ|相談|連絡/);
+      const a = { ...now, text: now.text.slice(how.length) };
       const old = ruleNow(wordsNow(programNow(q, lawsNow(pageNow(applyNow(before(q)))))));
       const b = isShort(a) ? shortOf(a, old) : old;
       const list = listNow(a, b);
@@ -1041,7 +1051,7 @@ describe('かんたん応答（実際のデータ）：聞かれたことに答�
   });
 
   it('このサイトのこと（出典・使い方・消し方・申請を送れるか・画面の名前）：予算や税収で答えない', () => {
-    for (const q of ['データはどこから？', 'このサイトって何', 'このサイトで何ができる？', '出典は？', '使い方教えて']) {
+    for (const q of ['データはどこから？', '出典は？']) {
       check(q, '集めている情報源、集めた日時、答えの作り方は、「このサイトについて」に書いています。', null);
       expect(ask(q).actions?.[0]?.run, q).toEqual({ kind: 'view', view: 'about' });
     }

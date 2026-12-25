@@ -150,8 +150,8 @@ export default defineConfig(({ mode }) => {
     },
     server: {
       host: '127.0.0.1',
-      // 画面のフォルダーの外では、コネクターの道具の一覧（サーバーが書き出した JSON）と、サーバーと同じものを使う表と決まり（府省や団体の略した名前・ほかの書き方・相談先の番号・消費税の率の読み方）だけを読ませる
-      fs: { allow: [here, resolve(here, '../server/connector-tools.json'), ...['offices', 'spellings', 'helplines', 'vatRate'].map(f => resolve(here, `../shared/${f}.ts`))] }
+      // 画面のフォルダーの外では、コネクターの道具の一覧（サーバーが書き出した JSON）と、サーバーと同じものを使う表と決まり（府省や団体の略した名前・ほかの書き方・相談先の番号・消費税の率の読み方・このサイトのことの文）だけを読ませる
+      fs: { allow: [here, resolve(here, '../server/connector-tools.json'), ...['offices', 'spellings', 'helplines', 'vatRate', 'siteFacts'].map(f => resolve(here, `../shared/${f}.ts`))] }
     },
     preview: { host: '127.0.0.1' },
     test: {

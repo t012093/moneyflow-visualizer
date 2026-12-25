@@ -1,10 +1,23 @@
 import { describe, expect, it } from 'vitest';
+import { isOver } from '../lib/find.ts';
 import { filterJGrants } from '../lib/jgrants.ts';
 import { acts, ask, data, model, open, prog, today } from '../test/realData.ts';
 import { ABSENT, absentIn, NEEDS, needsIn, whichAsk } from './needs.ts';
 
 /** 困りごと・したいことの見分け（chat/needs.ts）と、その答え（chat/local.ts の ansNeed）。答えは実際のデータ（yukue/data）で確かめ、名前・件数はデータから読む */
 const ids = (q: string): string[] => needsIn(q).map(n => n.id);
+
+/** 困りごと・したいことといっしょに、どこへ行くか・何をするか・手続きを聞く質問 */
+const WAY: Record<string, readonly string[]> = {
+  quit: ['退職したらどこに行けばいい？', '会社をやめたら何をすればいい？', '仕事を辞めたらまず何をする？', '失業したらどこに相談すればいい？', '会社を辞めたら必要な手続きは？'],
+  birth: ['子どもが生まれたらどこに届ける？', '子どもが生まれたら何をすればいい？', '出産したら何の手続きがある？', '妊娠したらどこに相談する？'],
+  sick: ['病気で働けないときはどこに相談する？'],
+  ward: ['入院の手続きは？'],
+  rent: ['家賃が払えないときはどこに相談する？'],
+  poor: ['生活に困っています。どこに相談すればいい？'],
+  single: ['ひとり親の支援はどこに相談する？', '離婚の手続きは？'],
+  found: ['お店を始めるにはどこに相談する？', '創業の相談はどこ？']
+};
 
 /** 載せていないことを聞く質問と、答えのことば（say）・さがすことば（なければ ''） */
 const LACK: Record<string, readonly [string, string]> = {
@@ -26,8 +39,10 @@ const LACK: Record<string, readonly [string, string]> = {
   '年金はいつからもらえる？': ['年金を受け取る年齢や金額、手続き', '年金'],
   '年金はいつ振り込まれる？': ['年金を受け取る年齢や金額、手続き', '年金'],
   '遺族年金は？': ['年金を受け取る年齢や金額、手続き', '年金'],
+  '年金事務所はどこ？': ['年金を受け取る年齢や金額、手続き', '年金'],
   // 個人
   '介護の支援は？': ['介護をするときや受けるときに、個人が使う制度', '介護'],
+  '介護はどこに相談すればいい？': ['介護をするときや受けるときに、個人が使う制度', '介護'],
   '親の介護でお金がかかる': ['介護をするときや受けるときに、個人が使う制度', '介護'],
   '障害者がもらえる手当は？': ['特別児童扶養手当など、障害のある人や子どものための制度', '障害者'],
   '障害年金はもらえる？': ['特別児童扶養手当など、障害のある人や子どものための制度', '障害年金'],
@@ -52,6 +67,7 @@ const LACK: Record<string, readonly [string, string]> = {
   '移住したい': ['地方に移り住むときの制度', '移住'],
   '農業を始めたい': ['農業や漁業を始めるときの制度', '農業'],
   '結婚したらもらえるお金は？': ['結婚したときの制度', '結婚'],
+  '結婚の手続きは？': ['結婚したときの制度', '結婚'],
   '奨学金を返せない': ['奨学金を返すときの制度', '奨学金'],
   '国民年金が払えない': ['税金や保険料が払えないときの制度', '国民年金'],
   '住民税が払えない': ['税金や保険料が払えないときの制度', '住民税'],
@@ -116,6 +132,11 @@ describe('どんなときのことか', () => {
     // どの行も、どれかの質問で当たる（使われない行を残さない）
     const seen = new Set(Object.keys(SAID).flatMap(k => k.split(',')));
     expect(NEEDS.map(n => n.id).filter(id => !seen.has(id))).toEqual([]);
+  });
+
+  it('どこへ行くか・何をするか・手続きを聞かれても、どんなときのことかを読む（個人のことと、事業を始めることだけ）', () => {
+    for (const [need, qs] of Object.entries(WAY)) for (const q of qs) expect(ids(q).join(), q).toBe(need);
+    for (const q of ['賃上げの手続きは？', '販路の相談はどこ？', '従業員の研修の申請は？', '介護の相談窓口は？', '大学の手続きの予算は？']) expect(ids(q), q).toEqual([]);
   });
 
   it('従業員のことか、本人のことかを見分ける', () => {
@@ -187,6 +208,25 @@ describe('困りごとの答え（実際のデータ）', () => {
       else expect(a.text, q).toContain('市区町村の制度は、ほとんど載せていません');
       for (const store of [open('home', 'person'), open('home', 'biz'), open('find'), open('flow/social'), open('updates')]) expect(ask(q, store).text, q).toBe(a.text);
     }
+  });
+
+  it('どこへ行くか・何をするかを聞かれたら、制度ごとの提出先と、一覧に載せていない手続きのことも言う。聞いていなければ、言わない', () => {
+    for (const [need, qs] of Object.entries(WAY)) {
+      const n = NEEDS.find(x => x.id === need)!;
+      const open = n.ids.map(prog).filter(p => p.apply && !isOver(p, today));
+      expect(open.length, need).toBeGreaterThan(0);
+      for (const q of qs) {
+        const t = ask(q).text;
+        for (const p of open) expect(t, `${q}：${p.id}`).toContain(`　提出先：${p.apply!.where}\n`);
+        expect(t.split('提出先：').length - 1, q).toBe(open.length);
+        if (n.also) expect(t, q).toContain(`\n${n.also}\n`);
+      }
+      const plain = ask(Q[need]!).text;
+      expect(plain, need).not.toContain('提出先：');
+      if (n.also) expect(plain, need).not.toContain(n.also);
+    }
+    // ここに書いた手続きは、ほんとうに一覧に無い
+    for (const w of ['出生届', '開業届', '登記']) expect(model.programs.filter(p => p.name.includes(w)), w).toEqual([]);
   });
 
   it('2つ以上のときは、1つずつの制度を、重ねずに並べる', () => {

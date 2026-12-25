@@ -4,6 +4,7 @@ import { APIError } from '@anthropic-ai/sdk';
 import type { BetaContentBlock, BetaMessageParam, BetaToolResultBlockParam } from '@anthropic-ai/sdk/resources/beta/messages/messages';
 import type { ChatEvent, ChatRequest } from '../../shared/chat.ts';
 import { HELPLINES, helplineText } from '../../shared/helplines.ts';
+import { SITE_FACTS } from '../../shared/siteFacts.ts';
 import { buildMessages, callReserveUsd, charTokens, echoContent, firstCallReserveUsd, fitJson, runChat, shrinkJson, SYSTEM_PROMPT, validateChatRequest, type ChatDeps, type MeterRefusal, type UsageMeter } from '../src/chat.ts';
 import type { UsageCount } from '../src/anthropic.ts';
 import { fakeClient, store, testConfig, text, toolUse, type FakeTurn } from './helpers.ts';
@@ -87,6 +88,13 @@ describe('会話の進行（にせのクライアント）', () => {
     // 表のほかの番号は書かない
     const known = new Set(Object.values(HELPLINES).flatMap(t => [t.lead, ...t.more, ...t.lines.flatMap(h => [h.tel, h.note ?? ''])]).join(' ').match(/[0-9][0-9-]{2,}|#[0-9]+/g));
     for (const tel of part.match(/[0-9][0-9-]{2,}|#[0-9]+/g) ?? []) assert.ok(known.has(tel) || ['110', '119'].includes(tel), tel);
+  });
+
+  test('指示文：このサイトそのもののことは、画面のかんたん応答と同じ文（yukue/shared/siteFacts.ts）だけから答える。AIであることを隠さない', () => {
+    const part = SYSTEM_PROMPT.slice(SYSTEM_PROMPT.indexOf('## このサイトのことを聞かれたとき'), SYSTEM_PROMPT.indexOf('## データの扱い'));
+    for (const t of Object.values(SITE_FACTS)) assert.ok(part.includes(`\n- ${t}\n`), t);
+    assert.match(part, /AIだと答えます/);
+    assert.match(part, /AIの会社（Anthropic）に送って/);
   });
 
   test('道具を呼んでから答える：調べている表示、道具の結果、出典', async () => {
