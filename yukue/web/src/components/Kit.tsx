@@ -370,6 +370,42 @@ export function DayInColumn({ text }: { text: string }) {
 /** 行のいちばん左：いつまで。大きな数（「あと2日」。3けたからは、列に入る大きさに）か、ことばか、日付そのもの。その下に日付 */
 export function When({ word, n, day, before = 'あと', after = '日', date, rest, children, className }: WhenProps) {
   return (
+/** いちばん左の列（広い画面で174px）の1行に入る、「1月17日（日）17時まで」の字数。これより長いものを箱にすると、3行に分かれる */
+const DAY_REST_FITS = 13;
+
+/**
+ * 列に置く日付（太い字）と、そのあとのことば（「まで」「17時まで」）。月・日・曜日とそのあとは、ひとまとまりにして、
+ * 「2027年」だけを前の行に残してよい（日付のあとの「まで」だけの行を作らない）。ほかのことばは、列が細いときだけ、その前で折れる
+ */
+export function DayAndRest({ date, rest }: { date: string; rest: string }) {
+  const [, year = '', day = date] = /^(\d{4}年)?(.+)$/.exec(date) ?? [];
+  const d = <b className="nb">{day}</b>;
+  return (
+    <>
+      {year && (
+        <>
+          <b className="nb">{year}</b>
+          <wbr />
+        </>
+      )}
+      {rest === 'まで' ? (
+        <span className="nb">
+          {d}
+          {rest}
+        </span>
+      ) : day.length + rest.length > DAY_REST_FITS ? (
+        <>
+          {d}
+          <wbr />
+          <span className="nb">{rest}</span>
+        </>
+      ) : (
+        createElement('ja-b', null, d, <wbr />, <span className="nb">{rest}</span>)
+      )}
+    </>
+  );
+}
+
     <div className={className ? `k-when ${className}` : 'k-when'}>
       {word !== undefined ? (
         <p className="k-days is-word">{typeof word === 'string' ? <Ja text={word} /> : word}</p>
@@ -382,8 +418,14 @@ export function When({ word, n, day, before = 'あと', after = '日', date, res
       )}
       {(date || rest) && (
         <p className="k-date">
-          {date && <b>{typeof date === 'string' ? <DayInColumn text={date} /> : date}</b>}
-          {rest && (date ? <span className="nb">{rest}</span> : rest)}
+          {typeof date === 'string' && typeof rest === 'string' ? (
+            <DayAndRest date={date} rest={rest} />
+          ) : (
+            <>
+              {date && <b>{typeof date === 'string' ? <DayInColumn text={date} /> : date}</b>}
+              {rest && (date ? <span className="nb">{rest}</span> : rest)}
+            </>
+          )}
         </p>
       )}
       {children}

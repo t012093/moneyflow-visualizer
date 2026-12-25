@@ -105,6 +105,8 @@
 .k-days.is-day{font-size:24px}
 .is-soon .k-days,.is-moved{color:var(--soon)}
 .k-date{margin-top:10px;font-size:17px;line-height:1.5}
+/* 列が少し細い幅では、日と時刻は1行に入らないので、「2027年1月7日（木）」のあとで折る */
+@container main (min-width:719.99px) and (max-width:1239.98px){.k-date ja-b{display:inline}}
 .is-word+.k-date{margin-top:4px}
 /* 名前・だれのため・金額 */
 .k-row :is(h3,h4){font-size:21px;font-weight:700;line-height:1.5}

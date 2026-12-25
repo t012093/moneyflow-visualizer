@@ -85,7 +85,10 @@ describe('いつまで（When・dueRow）', () => {
 
   it('年の付いた日付は、「2027年」のあとでだけ折れる。月・日・曜日は、1つのまとまり', () => {
     const next = html(createElement(When, { n: 15, date: '2027年1月7日（木）', rest: '17時まで' }));
-    expect(next).toContain('<b><span class="nb">2027年</span><wbr/><span class="nb">1月7日（木）</span></b><span class="nb">17時まで</span>');
+    expect(next).toContain('<p class="k-date"><b class="nb">2027年</b><wbr/><ja-b><b class="nb">1月7日（木）</b><wbr/><span class="nb">17時まで</span></ja-b></p>');
+    // 時刻が無ければ、「まで」だけが次の行に残らない
+    const day = html(createElement(When, { n: 15, date: '2027年1月7日（木）', rest: 'まで' }));
+    expect(day).toContain('<p class="k-date"><b class="nb">2027年</b><wbr/><span class="nb"><b class="nb">1月7日（木）</b>まで</span></p>');
     expect(html(createElement(When, { n: 2, date: '12月25日（金）' }))).toContain('<b><span class="nb">12月25日（金）</span></b>');
   });
 
