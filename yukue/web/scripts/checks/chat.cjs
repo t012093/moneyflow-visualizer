@@ -817,6 +817,9 @@ async function panel(R) {
       return { lines: bub.textContent.split('\n').filter(x => /^・/.test(x)).length, items: bub.querySelectorAll('ul[role="list"] > li').length, folded, slip, head };
     });
     check(where, '答えの「・」の行は、どれも一覧の1件。折れた行は印の右にそろい、「：」などで始まらない', form.items === form.lines && !form.slip.length && !form.head.length, form);
+    // 読み上げでは、どこからが自分の質問かを、ことばで言う（目では、右によせた色つきの箱で分かる）
+    const heard = await page.locator('.dock .msg.user').evaluateAll(us => us.map(u => ({ all: u.textContent, q: u.querySelector('.bub').textContent, seen: [...u.querySelectorAll('.sr')].some(s => s.getBoundingClientRect().width > 1) })));
+    check(where, '自分の質問の前に、読み上げだけの「あなたの質問：」がある', heard.length === 2 && heard.every(h => h.all === `あなたの質問：${h.q}` && !h.seen), heard);
     // 上へ戻して読んでいるあいだは、つぎの答えを待つまで動かさない
     if (two.max > 200) {
       await page.evaluate(() => (document.querySelector('.dock .msgs').scrollTop = 0));

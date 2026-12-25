@@ -16,7 +16,7 @@
  *      かんたん応答が答え、そのことを答えのいちばん上に出す。設定の要約は送らない。
  *      かんたん応答が大きなデータを待つあいだは、ここでも、何を待っているかを1行で言う
  * どれも 1440px と 390px、ライトとダークで、コンソールのエラーがなく、横にはみ出さないこと。390px では、押すところが 44px 以上、
- * 質問の例は横に流れる1列で、キーボードで移ると全部見える。質問の例を Enter で押すと、フォーカスは「AIに聞く」の中（入力欄）に移る（1440px でも）。
+ * 質問の例は（はじめの1問までは）横に流れる1列で、キーボードで移ると全部見える。質問の例を Enter で押すと、フォーカスは「AIに聞く」の中（入力欄）に移る（1440px でも）。
  * 「AIとつなぐ」の最初の画面の、文の字数も出す。
  * 390px（本文にかぶさって開く）では、「AIに聞く」は対話の窓：role=dialog・aria-modal、うしろ（ヘッダー・本文・下のタブ）は触れない（inert）、
  * Tab・Shift+Tab は窓の中をめぐる、Esc で閉じて開いたボタンへフォーカスを戻す。1440px（横に並べて開く）では窓にしない。
@@ -512,7 +512,7 @@ async function runOne(browser, c, size, scheme, where) {
         }
       return bad;
     });
-  /** 質問の例：狭い画面では横に流れる1列。キーボードで移ると、その例が全部見える。広い画面では、どれも欄の中に収まる */
+  /** 質問の例（はじめの1問の前）：狭い画面では横に流れる1列。キーボードで移ると、その例が全部見える。広い画面では、どれも欄の中に収まる */
   const checkSuggestions = async () => {
     const n = await count('.dock .sugg button');
     check(where, '質問の例が出ている', n >= 1, n);
@@ -546,7 +546,7 @@ async function runOne(browser, c, size, scheme, where) {
       const users = await count('.dock .msg.user');
       await page.locator('.dock .sugg button').nth(1).click();
       await page.waitForFunction(k => document.querySelectorAll('.dock .msg.user').length > k, users, { timeout: 5000 }).catch(() => undefined);
-      check(where, '端で切れて見えている質問の例を押すと、その質問を送る', (await count('.dock .msg.user')) === users + 1 && (await page.locator('.dock .msg.user').last().innerText()) === q2, q2);
+      check(where, '端で切れて見えている質問の例を押すと、その質問を送る', (await count('.dock .msg.user')) === users + 1 && (await page.locator('.dock .msg.user .bub').last().innerText()) === q2, q2);
       await idle();
       // 指やマウスで押しても、フォーカスは押す前の所（入力欄）に残る（消えた列といっしょに、ページの外へ落ちない）
       const at = await page.evaluate(() => (document.activeElement ? document.activeElement.id || document.activeElement.tagName : ''));
@@ -566,7 +566,7 @@ async function runOne(browser, c, size, scheme, where) {
       const a = document.activeElement;
       return { inDock: !!a && !!a.closest('.dock'), id: a ? a.id || a.tagName : '' };
     });
-    check(where, '質問の例を Enter で押すと、その質問を送り、フォーカスは「AIに聞く」の中（入力欄）に移る', (await page.locator('.dock .msg.user').last().innerText()) === q && at.inDock && at.id === 'q', { q, at });
+    check(where, '質問の例を Enter で押すと、その質問を送り、フォーカスは「AIに聞く」の中（入力欄）に移る', (await page.locator('.dock .msg.user .bub').last().innerText()) === q && at.inDock && at.id === 'q', { q, at });
     await shot('chat-sugg-enter');
     // 狭い画面：キーボードで質問の例に移ってから、ほかの質問の例を指やマウスで押しても、その質問を送り、フォーカスは入力欄へ
     // （押した例にはフォーカスが移らないので、キーボードで移った例に残すと、列が消えたときに body へ落ちる）
@@ -582,7 +582,7 @@ async function runOne(browser, c, size, scheme, where) {
         await idle();
       }
       const at2 = await page.evaluate(() => (document.activeElement ? document.activeElement.id || document.activeElement.tagName : ''));
-      check(where, 'キーボードで質問の例に移ってから、ほかの質問の例を指やマウスで押すと、その質問を送り、フォーカスは入力欄へ（body へ落ちない）', n >= 2 && (await page.locator('.dock .msg.user').last().innerText()) === q2 && at2 === 'q', { n, q2, at2 });
+      check(where, 'キーボードで質問の例に移ってから、ほかの質問の例を指やマウスで押すと、その質問を送り、フォーカスは入力欄へ（body へ落ちない）', n >= 2 && (await page.locator('.dock .msg.user .bub').last().innerText()) === q2 && at2 === 'q', { n, q2, at2 });
     }
   };
   /** 公開の場所の節が、「いまは公開していません」と言っているか */
@@ -795,7 +795,7 @@ async function runOne(browser, c, size, scheme, where) {
       await page.keyboard.press('Enter');
       await page.waitForFunction(k => document.querySelectorAll('.dock .msg.user').length > k, n0);
       await idle();
-      check(where, 'ふつうの Enter は送る（改行もそのまま）', (await users()) === n0 + 1 && (await page.locator('.dock .msg.user').last().innerText()) === '防衛費は\n何に使われているの？' && (await page.locator('#q').inputValue()) === '', await page.locator('.dock .msg.user').last().innerText());
+      check(where, 'ふつうの Enter は送る（改行もそのまま）', (await users()) === n0 + 1 && (await page.locator('.dock .msg.user .bub').last().innerText()) === '防衛費は\n何に使われているの？' && (await page.locator('#q').inputValue()) === '', await page.locator('.dock .msg.user .bub').last().innerText());
       await cdp.detach();
     }
     /*

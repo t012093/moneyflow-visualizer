@@ -256,7 +256,7 @@ async function openCalls(R, size) {
     await page.waitForSelector('.dock .msgs[aria-busy="false"]', { timeout: 15000 });
     await page.waitForSelector('.dock .ctx b');
     return {
-      q: (await page.locator('.dock .msg.user').last().innerText()).trim(),
+      q: (await page.locator('.dock .msg.user .bub').last().innerText()).trim(),
       a: await page.locator('.dock .msg.ai .bub').last().innerText(),
       hash: await page.evaluate(() => decodeURIComponent(location.hash)),
       ...(await ctxNow())

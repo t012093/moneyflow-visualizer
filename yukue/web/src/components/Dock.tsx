@@ -514,6 +514,7 @@ export function Dock() {
         {cs.messages.map(m =>
           m.role === 'user' ? (
             <div className="msg user" key={m.id}>
+              <span className="sr">あなたの質問：</span>
               <div className="bub">{m.text}</div>
             </div>
           ) : (
