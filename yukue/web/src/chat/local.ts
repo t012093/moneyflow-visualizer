@@ -4,7 +4,7 @@
  * ウォッチに関わる聞き方（chat/watch.ts）は、ほかより先に見る。
  * 答えの根拠は、画面に出しているデータだけ。お金の流れの数字には、予算データ（yukue/data/budget）の出典のリンクを付ける。
  */
-import { holdsWord, otherSpellings } from '../../../shared/spellings.ts';
+import { fullNames, holdsWord, otherSpellings } from '../../../shared/spellings.ts';
 import { AI_PROFILE_NONE, AUD, CHAT_FOOTNOTE, CHAT_MODE_LABEL, GROUPS, KIND, LV, typeInfo, VIEW_NAMES, type AudId, type ViewId } from '../content.ts';
 import { fileUnsure } from '../data/fileState.ts';
 import { loadCatalog, loadRsIndex, loadRsPayees } from '../data/lazy.ts';
@@ -308,15 +308,14 @@ export type SiteHits = (words: string) => boolean | null;
 export type RsReader = () => RsIndexFile | null | undefined;
 
 /**
- * 同じものの、ほかの言い方。答える前に、名前のほうにそろえる
- *   ・制度の名前を略した言い方（「もの補助」）と、よくある書きまちがい（「住宅確保給付金」）
+ * 同じものの、ほかの言い方。答える前に、名前のほうにそろえる（略した呼び名の「もの補助」「公選法」は、shared/spellings.ts の fullNames）
+ *   ・よくある書きまちがい（「住宅確保給付金」）
  *   ・予算の分野の名前に「支援」を付けた言い方で、予算・動き・法律を聞いているとき（「子育て支援の予算は？」）。「子育て支援は？」は、使える制度のこと
  *   ・「消費税の地方分」は、地方消費税のこと
  *   ・「少子化対策」は、予算の書類の「少子化対策費」が子ども・子育てのことなので、予算を聞いているときだけ。「少子化対策の動きは？」は、そのことばのままさがす
  *   ・予算の書類の「地方交付税交付金等」と、「私学助成」（予算の内訳の「国立大学・私学などへの助成」に入っている）は、国のお金の額のこと
  */
 const SAID_AS: readonly (readonly [RegExp, string])[] = [
-  [/もの補助(?!金)/g, 'ものづくり補助金'],
   [/住宅確保給付金/g, '住居確保給付金'],
   [/消費税の(?:うちの?、?)?地方(?:の|に(?:行く|いく|入る|回る))?分/g, '地方消費税'],
   [/子育て支援(?=費|の(?:予算|お金|動き|うごき|ニュース|法律|法案))/g, '子ども・子育て'],
@@ -327,7 +326,7 @@ const SAID_AS: readonly (readonly [RegExp, string])[] = [
 ];
 
 export function localAnswer(typed: string, ctx: ChatContext, hits: SiteHits = w => heldOrUnsure(w, ctx), rs: RsReader = () => undefined): ChatReply {
-  const question = SAID_AS.reduce((q, [re, name]) => q.replace(re, name), typed);
+  const question = SAID_AS.reduce((q, [re, name]) => q.replace(re, name), fullNames(typed));
   const a = answerOf(question, ctx, hits, rs);
   // 予算の額の答えは、いつも、予算データの年度の当初予算（「防衛費の補正予算は？」「来年度の防衛費は？」「去年の防衛費は？」の答えに見せない）
   const lead = (isFlow(a.action) || isFlow(a.actions?.[0])) && !vatOf(question, ctx) ? otherYear(question, ctx) : '';

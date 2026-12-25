@@ -68,10 +68,11 @@ import type { ChatContext, ChatReply, ReplyAction } from './types.ts';
 const WHEN_NEW = /出たら|でたら|始まったら/;
 const WHEN_SET = /決まったら|きまったら|分かったら|わかったら|進んだら|動いたら|動きがあったら|成立したら|施行されたら|変わったら|変更されたら|改正されたら|再開したら|再開されたら/;
 
-/** 「この件」「それ」など、名前のかわりの言い方 */
-const vague = (s: string): boolean => !s || /^(これ|この|それ|その|あれ)/.test(s);
-/** いま見ているもののことだけを言った頼み（「この法案」「いま開いている案件」）。何も開いていなければ、題のことば（「こ」）の待ち受けにはしない */
-const POINTING = /^(?:これ|それ|あれ|(?:この|その|あの|(?:いま|今)?(?:開いて|見て)い?る)(?:もの|法律?案?|案件|件|補助金|制度|動き|項目|予算|ほう)?)$/;
+/** いま見ているもののことだけを言った頼み（「この法案」「いま見てる案件」「こっち」）。何も開いていなければ、題のことば（「こ」）の待ち受けにはしない */
+const POINTING =
+  /^(?:(?:こ|そ|あ)れ(?:と同じ(?:もの|の|法律?案?|案件))?|[こそ]っち|[こそ]ちら|もう(?:片方|一方|[1一]つ)(?:の(?:ほう|方|もの|法律?案|案件))?|(?:[こそあ]の|[こそ]っちの|[こそ]ちらの|表示中の|(?:いま|今)?(?:開いて|見て|表示して)い?る)(?:もの|の|やつ|法律?案?|議?案件?|件|補助金|制度|動き|項目|予算|ほう|方|ページ|画面)?)$/;
+/** 「この件」「それ」「いま見てる法案」など、名前のかわりの言い方 */
+const vague = (s: string): boolean => !s || /^(これ|この|それ|その|あれ)/.test(s) || (!s.startsWith('もう') && POINTING.test(s));
 /** 決まっていない点の短い名前。段階の線の札と同じ名前（s）を使い、無ければ問いのかっこの前（「規模（総額）」→「規模」） */
 export const ptName = (o: Pick<OpenPoint, 'q' | 's'>): string => o.s?.trim() || (o.q.split(/[（(]/)[0] ?? o.q);
 
@@ -129,6 +130,10 @@ const GENERIC = /^(法律|法案|法律案|改正|改正案|改正法|一部|予
  */
 const KIND_TAIL = /(給付金|手当)$/;
 
+/** だれが・いつ・どこに出したかを言うことば（「参議院議員が出した」「内閣が決めた」「今の国会に」「12月4日に」）と、どの改正の題にもある「一部を改正する」。案件の名前ではない */
+const NO_NAME =
+  /一部を改正する(?:等の)?(?:法律案?)?|(?:衆議院|参議院|衆院|参院)(?:の?(?:与党|野党))?(?:の?議員)?(?:ら|たち|有志)?(?=[がのはをにへで、]|から|による|提出)|(?:内閣|政府)(?=[がのはに、]|から|による|提出|案)|閣議決定(?:し|され)た|(?:(?:今|いま|今度|この|先)の?)?国会(?=[にでの、])|\d+月\d+日(?:\([日月火水木金土]\))?/g;
+
 /**
  * 名前の言い方の字の読み。待ち受けの条件の読み方（readCond）が、ことばとして残した語だけを見る（どこを読むかは readCond の決まりのまま。ここで書き直さない）。
  *   mask：名前の字（true）。readCond が残した語の字のうち、ありふれたことば（GENERIC）の語と、語の終わりの種類のことば（KIND_TAIL）を除いたもの。
@@ -152,6 +157,7 @@ function nameMask(b: string): { mask: boolean[]; heads: boolean[] } {
       if (name.length >= 2 && !GENERIC.test(f)) mask.fill(true, i, i + name.length);
     }
   }
+  for (const m of b.matchAll(NO_NAME)) mask.fill(false, m.index, m.index + m[0].length);
   // 年度は、ほかに名前の字があれば、名前の字にしない（「令和9年度の税制改正」は、年度が同じだけの「令和9年度予算」のことではない）
   const year = /予算/.test(b) ? null : /(?:令和\d+|20\d\d)年度?/.exec(up);
   if (year) {
@@ -644,7 +650,7 @@ const pointLine = (o: Pick<OpenPoint, 'by'>, text: string): string => `・${text
  * 手続きのことばの一覧（話題の名前ではない）。データの段階の名前（案件の steps、動きの段階の steps と label。processTerms）に無いが、
  * どの案件にもある手続きの名前。これだけを言った頼み（「見直しが決まったら教えて」）は、どの案件のことでもない
  */
-const PROCESS_WORDS: readonly string[] = ['見直し', '検討会', '審議会', '施行期日', '基本方針', 'パブリックコメント', 'パブコメ', '結果'];
+const PROCESS_WORDS: readonly string[] = ['見直し', '検討会', '審議会', '施行期日', '施行日', '基本方針', '政令案', '政令', '省令案', '省令', '告示案', '告示', 'パブリックコメント', 'パブコメ', '結果'];
 
 /** 手続きのことばだけで頼まれたときの、待ち受けの答えの2行目 */
 export const PROCESS_ONLY_LINE = '手続きや段階のことばだけで、どの案件の名前でもないので、案件は決めずに、このことばで待ち受けます。';
@@ -663,12 +669,12 @@ function processTerms(model: ChatContext['model']): string[] {
 }
 
 /**
- * 頼みの言い方（standPhrase）が、手続きのことばだけか。待ち受けの読み方（readCond）が種類・対象・地域として読んだ部分を除いた
- * ことばの、どれもが、手続きのことば（processTerms）とつなぎの字だけでできているとき。そのときは、どの案件の名前でもないので、
- * 名前から案件を決めず、待ち受けにする（ことばが1つも無いときは、これまでどおり）
+ * 頼みの言い方（standPhrase）が、手続きのことばだけか。待ち受けの読み方（readCond）が種類・対象・地域として読んだ部分と、ありふれたことば
+ * （GENERIC：「制度の見直し」の「制度」）を除いたことばの、どれもが、手続きのことば（processTerms）とつなぎの字だけでできているとき。
+ * そのときは、どの案件の名前でもないので、名前から案件を決めず、待ち受けにする（ことばが1つも無いときは、これまでどおり）
  */
 function processOnly(p: string, ctx: ChatContext): boolean {
-  const words = p ? readCond(p).words : [];
+  const words = p ? readCond(dropBy(p, ctx)).words.filter(w => !GENERIC.test(w)) : [];
   if (!words.length) return false;
   const terms = processTerms(ctx.model);
   return words.every(w => {
@@ -706,8 +712,53 @@ function bracketTwins(m: Matter, typed: string, ctx: ChatContext): { pick: Matte
   return withSaid.length === 1 ? { pick: withSaid[0] ?? null, twins: [] } : { pick: null, twins: all };
 }
 
+/**
+ * 名前の前に付く、つなぎのことばと、いつ・どこで知ったか（「えっと、」「この前」「ニュースで見た、」「今の国会に」「12月4日に」）。案件の名前ではないので、
+ * 案件をさがすときは除く（待ち受けの条件は、入れたことばのまま読む）
+ */
+const LEAD_IN =
+  /^(?:(?:えー?っと|ええと|あの[ーう]?|すみません|それ(?:から|に)(?!は)|それ[とで](?!は|同じ|お願)|あと(?!は)|(?:次|今度|つぎ)は|(?:さっき|この(?:前|間|あいだ)|こないだ|先日|先週|先月|昨日|きのう|最近|[春夏秋冬](?=に))[にの]?(?:見た|聞いた)?|(?:ニュース|新聞|テレビ|ネット)で(?:見た|聞いた|読んだ|やって(?:い)?た)|(?:第\d+回|今の?|いまの?|今度の|この)?国会[にで]|(?:(?:令和|20)\d+年)?\d+月(?:\d+日)?に)、?)+(?=.{2})/;
+
+/**
+ * 頼みの前に、別の案件のことを言い終えた部分（「Aはもうウォッチしているので、」「Aは否決されたけど、」「Aはもう見ました。」「Aはやめて、」「Aではなく、」「Aとは別に、」）。
+ */
+const ASIDE =
+  /^.*(?:(?:では?|じゃ)な(?:く(?:っ?て)?|い(?:ほう|方)で)|と(?:は)?別に|の?(?:ほか|他)に|以外に|に加えて|より[もは]?|やめて|不要|[要い]らない|パス|(?:ウォッチ|やめ|見(?=た|て|まし)|成立|可決|締め?切|否決|廃案|撤回|[要い]らない|不要|対象外|いい(?=[のでんけ])|結構|だめ|終わ)[^、。!?\n「」]{0,16}?(?:ので|んで|から|けど|けれども?|が|し|です|ます|まし?た|でした|ありがとう(?:ございます)?))[、。!\n]+/;
+/** ウォッチに足す・待ち受ける頼み */
+const ASKS = new RegExp(`ウォッチ|待ち受け|(?:${WHEN_SET.source}|${WHEN_NEW.source}).*(?:教え|知らせ|しらせ|通知)`);
+/**
+ * 別の案件のことを言ってから頼む文なら、頼んでいるほうだけ。「…は否決されたけど、また出たら教えて」は、はじめに言ったものの次の回の頼み。
+ * 頼んでいるほうに名前も「これ」も無ければ（「商法の改正案はまだ成立していないので、成立したら教えて」）、文のまま。かぎかっこの題のあとなら、「これ」のときだけ
+ * （「衆議院議員提出の「…」は否決されたので、参議院議員提出のほうを」は、pickTwin が読む）
+ */
+function askedPart(q: string): string {
+  const said = q.normalize('NFKC');
+  const n = ASIDE.exec(said)?.[0].length ?? 0;
+  const rest = said.slice(n);
+  if (!n || !ASKS.test(rest)) return q;
+  const again = /^(?:また|もう一度|(?:次|つぎ|新しい)(?:の|もの|のもの|回|公募|募集)*)[がを、]?/.exec(rest)?.[0];
+  if (again && !standPhrase(rest.slice(again.length))) return `${said.split('は')[0]!}が${rest.slice(again.length)}`;
+  const p = standPhrase(rest).replace(LEAD_IN, '');
+  if (/「/.test(said.slice(0, n))) return POINTING.test(p) ? rest : q;
+  return p.length >= 2 && !/^(?:その|同じ|[代か]わりの|(?:ほか|他|別|次)の)/.test(p) ? rest : q;
+}
+
+/** 名前のはじめの、府省の名前（「国土交通省が決めた」「経産省が発表した」「総務省の」） */
+const OFFICE_DID = /^[^、のがはをにで]{1,10}[省庁](?:の|(?:が|から|により)[^のを、]{0,8}?(?:決め|決定し|出し|出され|発表し|発表され|公表し|公表され|まとめ|作っ|定め|公布し|改正し|募集し|進め)(?:た|てい?る)の?、?)/;
+/**
+ * 名前のはじめの、出し手のことば（submitWords：「内閣が閣議決定した」「参議院議員提出の」「政府が決めた」。府省なら OFFICE_DID）を除いた名前。無ければ、名前のまま。
+ * 出し手の法案（billSaidBy）が無いときに、出し手のことばの字（「内閣」「国土交通省」）が当たる、関係の無い項目をえらばないように。案件のファイルを待っている・読めなかったときは、
+ * 除かない（ほかの出し手の、同じ名前の法案かもしれないので。billSaidBy と同じ）
+ */
+const dropBy = (name: string, ctx: ChatContext): string => {
+  if (mattersLate(ctx)) return name;
+  const key = nameKey(name);
+  const bare = ['衆議院', '参議院', '内閣', '政府'].reduce((s, by) => s.replace(new RegExp(`^${submitWords(by)}[の、]{0,2}`), ''), key.replace(OFFICE_DID, ''));
+  return bare === key ? name : bare;
+};
+
 /** ウォッチに足す頼みの、名前の部分と、かぎかっこの題。「、」は残す（名前を区切る字：nameScorer の NAME_SEP。「医薬品、医療機器」は2つの語として読む） */
-const watchedName = (q: string): { x: string; quoted: string | undefined } => ({ x: standPhrase(q).replace(/[\s「」]/g, ''), quoted: /「(.+?)」/.exec(q)?.[1] });
+const watchedName = (q: string): { x: string; quoted: string | undefined } => ({ x: standPhrase(q).replace(/[\s「」]/g, '').replace(LEAD_IN, ''), quoted: /「(.+?)」/.exec(q)?.[1] });
 
 /**
  * 頼みの名前に似た案件が、審議の止まったもの（onlyLike）か、受付の終わった公募（closedLike）しか無いとき、その案件。名前が似ているだけでは、
@@ -716,8 +767,27 @@ const watchedName = (q: string): { x: string; quoted: string | undefined } => ({
 function stoppedLike(q: string, ctx: ChatContext): Matter | null {
   const { x, quoted } = watchedName(q);
   if (!x || (!quoted && processOnly(standPhrase(q), ctx)) || billSaidBy(x, quoted, LIKE_MIN, ctx)) return null;
-  const m = pickMatter(x, quoted, LIKE_MIN, ctx, kindOnly(x, quoted, ctx));
-  return m && (onlyLike(m, x, ctx) || closedLike(m, x, ctx)) ? m : null;
+  const name = dropBy(x, ctx);
+  const m = pickMatter(name, quoted, LIKE_MIN, ctx, kindOnly(name, quoted, ctx));
+  return m && (onlyLike(m, name, ctx) || closedLike(m, name, ctx)) ? m : null;
+}
+
+/** 同じだけ似ている案件（evenLike）を並べる数 */
+const EVEN_ROWS = 5;
+/**
+ * 名前から決めた案件 m と、同じだけ似ている、題のちがう案件（m が先）。その中のどれかを開いていれば、それだけ。名前の法律から始まる題の法案（startsWith）・
+ * 題のほとんどを言った案件・ウォッチ中の案件と、国の予算（「補正予算」は、いちばん新しい回のこと）なら、m だけ。m が案件の一覧（data/matters.json）の
+ * ものなら、くらべるのも一覧の中だけ（「消費税をウォッチして」は、消費税率を下げる法律のこと。その法律の政令の発表とは、くらべない）
+ */
+function evenLike(m: Matter, name: string, keep: ((m: Matter) => boolean) | undefined, ctx: ChatContext): Matter[] {
+  if (m.type === 'budget' || startsWith(name, ctx)(m) || saysTitle(name, m, ctx) || isWatched(ctx, m.id)) return [m];
+  const { matters } = ctx.model;
+  const like = likenessTo(name, ctx);
+  const seen = new Set([nameKey(m.title)]);
+  const others = (matters.some(x => x.id === m.id) ? matters : matterPool(ctx)).filter(x => (keep?.(x) ?? true) && like(x) === like(m) && !onlyLike(x, name, ctx) && !seen.has(nameKey(x.title)) && !!seen.add(nameKey(x.title)));
+  const same = oneCase([m, ...others], ctx);
+  const here = same.find(x => x.id === ctxMatter(ctx)?.id);
+  return here ? [here] : same;
 }
 
 /** 「〜が決まったら教えて」：案件をウォッチに足す。名前がなければ、いま開いている項目のこととして読む */
@@ -728,12 +798,19 @@ function matterAnswer(q: string, ctx: ChatContext): ChatReply | null {
   // 開いている項目の案件の未定の点なら、その案件（「この件」と同じ）
   const proc = !quoted && processOnly(p, ctx);
   const said = billSaidBy(x, quoted, LIKE_MIN, ctx);
-  const keep = watchOnly(x, quoted, ctx);
-  const like = proc || said || !x ? null : ((quoted ? null : pickBare(x, ctx)) ?? pickMatter(x, quoted, LIKE_MIN, ctx, keep) ?? (quoted ? null : lawNamed(x, ctx)));
-  // 名前が似ているだけの、審議が止まった案件は、足さない（stoppedLike）
-  const named = like && onlyLike(like, x, ctx) ? null : like;
+  const name = dropBy(x, ctx);
+  const keep = watchOnly(name, quoted, ctx);
+  const like = proc || said || !name ? null : ((quoted ? null : pickBare(name, ctx)) ?? pickMatter(name, quoted, LIKE_MIN, ctx, keep) ?? (quoted ? null : lawNamed(name, ctx)));
+  // 名前が似ているだけの、審議が止まった案件（stoppedLike）と、言われた出し手のものでない案件は、足さない：「参議院議員が出した消費税ゼロの法案」に、衆議院議員提出の
+  // 「消費税の税率を…」。「内閣提出の…の法案」に、府省の発表。名前がそのままなら、出し手がちがっていても、その法案（「政府が出した国籍法の改正案」）
+  const his = (m: Matter): boolean => {
+    if (quoted || name === x) return true;
+    if (!isBill(m, ctx)) return !/法律?案/.test(name) || nameKey(m.title).includes(nameKey(name));
+    return nameKey(x).replace(/^政府/, '内閣').startsWith(houseOf(m, ctx)!) || onlyName(nameKey(name), nameKey(m.title));
+  };
+  const named = like && (onlyLike(like, name, ctx) || !his(like)) ? null : like;
   // かっこ書きを除くと同じ題が2つ以上あり、言い方のかっこ書きで1つに決まらなければ、どれとも決めず、そう言う
-  const br = named && !quoted ? bracketTwins(named, x, ctx) : { pick: named, twins: [] };
+  const br = named && !quoted ? bracketTwins(named, name, ctx) : { pick: named, twins: [] };
   if (br.twins.length) {
     // 言い方の例は、並べた題のはじめのものの、終わりのかっこ書き（「（第4回）」「（老齢）」。どの題にも無い例は出さない）
     const eg = br.twins[0]?.title.match(BRACKET)?.at(-1);
@@ -745,8 +822,21 @@ function matterAnswer(q: string, ctx: ChatContext): ChatReply | null {
       ].join('\n')
     };
   }
+  // 同じだけ似ている案件が2つ以上あれば（「エネルギーの法律」「下水道法の政令」）、はじめの1つに決めず、並べて聞き直す
+  const even = br.pick && !quoted && !said && !vague(x) ? evenLike(br.pick, name.replace(BEFORE_NAME, ''), keep, ctx) : [];
+  if (even.length > 1) {
+    return {
+      text: [
+        `「${standPhrase(q)}」に似た名前の案件が、${even.length}件あります。どれのことか決められないので、ウォッチには足していません。`,
+        ...even.slice(0, EVEN_ROWS).map(m => `・${titleOf(m, ctx)}（${stepNote(m, ctx)}）`),
+        ...(even.length > EVEN_ROWS ? [`ほか${even.length - EVEN_ROWS}件`] : []),
+        `案件の名前を、もう少し長く入れて、もう一度聞いてください。まだ出ていないものを待つなら、「${standPhrase(q)}が出たら教えて」と聞いてください。`
+      ].join('\n')
+    };
+  }
+  const found = even[0] ?? br.pick;
   // 「国籍法と公職選挙法をウォッチして」：1つだけ足して、もう1つを黙って落とさない
-  const several = quoted || said || !br.pick || saysTitle(x, br.pick, ctx) ? [] : x.split(/と|や/).map(w => (w.length < 2 ? null : (pickMatter(w, undefined, LIKE_MIN, ctx, keep) ?? lawNamed(w, ctx))));
+  const several = quoted || said || !found || saysTitle(name, found, ctx) ? [] : name.split(/と|や/).map(w => (w.length < 2 ? null : (pickMatter(w, undefined, LIKE_MIN, ctx, keep) ?? lawNamed(w, ctx))));
   if (several.length > 1 && several.every(Boolean) && new Set(several.map(m => m!.id)).size === several.length) {
     return {
       text: [`名前に当たる案件が、${several.length}件あります。ウォッチには1件ずつ足せます（まだ、どれも足していません）。`, ...several.map(m => `・${titleOf(m!, ctx)}（${stepNote(m!, ctx)}）`), '案件の名前を1つだけ入れて、もう一度聞いてください。'].join('\n')
@@ -754,16 +844,16 @@ function matterAnswer(q: string, ctx: ChatContext): ChatReply | null {
   }
   const cm = ctxMatter(ctx);
   const pts = (m: Matter): OpenPoint[] => (m.open ?? []).filter(o => mentionsPoint(q, o));
-  /** 名前も開いている項目もないとき：ウォッチ中の案件と一覧の案件のうち、言われた未定の点を持つものが1つだけなら、それ */
+  /** 名前も開いている項目もないとき：ウォッチ中の案件と一覧の案件のうち、言われた未定の点を持つものが1つだけなら、それ（出し手を言った頼みは、点のことではない） */
   const byPoint = (): Matter | null => {
     const { model, state } = ctx;
     const ids = [...new Set([...state.watch.matters.map(w => w.id), ...model.matters.map(x => x.id)])];
-    const found = ids.map(id => model.matterOf(id)).filter((m): m is Matter => !!m && pts(m).length > 0 && (keep?.(m) ?? true) && !onlyLike(m, x, ctx));
-    return found.length === 1 ? (found[0] ?? null) : null;
+    const having = ids.map(id => model.matterOf(id)).filter((m): m is Matter => !!m && pts(m).length > 0 && (keep?.(m) ?? true) && !onlyLike(m, name, ctx));
+    return having.length === 1 ? (having[0] ?? null) : null;
   };
-  const picked = vague(x) && cm ? cm : br.pick || (cm && pts(cm).length ? cm : null) || (proc ? null : byPoint());
+  const picked = vague(x) && cm ? cm : found || (cm && pts(cm).length ? cm : null) || (proc || name !== x ? null : byPoint());
   // 題が同じ案件が2つ以上あり（衆法と参法）、どれのことか決まらなければ、ウォッチには足さず、そう言う（pickTwin）
-  const twin = said ?? (picked && picked === br.pick ? pickTwin(picked, q, ctx) : picked);
+  const twin = said ?? (picked && picked === found ? pickTwin(picked, q, ctx) : picked);
   if (!twin) return null;
   if (Array.isArray(twin)) {
     return { text: [`「${twin[0]!.title}」という題の案件が、${twin.length}件あります。どれのことか決められないので、ウォッチには足していません。`, ...twinLines(twin, ctx), twinAsk(twin, ctx)].join('\n') };
@@ -774,7 +864,7 @@ function matterAnswer(q: string, ctx: ChatContext): ChatReply | null {
   const kept = was && onlyHere(ctx, w => w.matters.some(x => x.id === m.id));
   const hit = pts(m);
   const open = m.open ?? [];
-  const lines = [was ? `${titleOf(m, ctx)}は、すでにウォッチしています。` : `ウォッチに足しました：${titleOf(m, ctx)}`, stepSentence(m, ctx), ...(said || picked === br.pick ? alsoLike(m, x.replace(BEFORE_NAME, ''), ctx) : [])];
+  const lines = [was ? `${titleOf(m, ctx)}は、すでにウォッチしています。` : `ウォッチに足しました：${titleOf(m, ctx)}`, stepSentence(m, ctx), ...(said || picked === found ? alsoLike(m, x.replace(BEFORE_NAME, ''), ctx) : [])];
   // 聞かれた点も、並べる点も、AIが整理した点なら「（AIが整理）」を添える（pointLine）
   if (hit.length) lines.push(...hit.map(o => pointLine(o, `${o.q}：${BASIS[o.basis]}（分かる時期の目安：${o.due || 'まだ示されていません'}）`)));
   // 点の名前の中にも「、」があるので、1行に1つ
@@ -807,7 +897,7 @@ function standHelp(ctx: ChatContext): string {
 
 /** 「その後どうなった？」の、かぎかっこの題と、名前の部分 */
 function askedName(q: string): { quoted: string | undefined; body: string } {
-  return { quoted: /「(.+?)」/.exec(q)?.[1], body: q.replace(/は?、?(その後|どうなった|続報).*$/, '').replace(/[\s、。？?！!「」]/g, '') };
+  return { quoted: /「(.+?)」/.exec(q)?.[1], body: q.replace(/は?、?(その後|どうなった|続報).*$/, '').replace(/[\s、。？?！!「」]/g, '').replace(LEAD_IN, '') };
 }
 
 /** ウォッチの控えの題が、AIが書いた題か（控えの ai の印。題が無ければ、案件のIDか「ウォッチしている案件」を言うので、印は付けない） */
@@ -855,7 +945,7 @@ function laterAnswer(w: WatchState['matters'][number], late: 'waiting' | 'failed
 }
 
 /** 法案の名前の前に付く、いまある院・結果・出し手のことば */
-const BEFORE_NAME = /^(?:(?:参院|衆院|参議院|衆議院|国会)(?:の|で(?=[^の]))|(?:否決|可決|成立|廃案|撤回|提出|審議)(?:に?なった|された|した|中の)|(?:政府案?|首相|総理)(?:の|が(?:出|提出)した))+(?=.{2})/;
+const BEFORE_NAME = /^(?:(?:参院|衆院|参議院|衆議院|国会)(?:の|で(?=[^の])|を(?:通過|通っ)し?た|[にへ](?:送られ|送付され|提出され|出され)た)|(?:否決|可決|成立|廃案|撤回|提出|審議)(?:に?なった|された|した|中の)|(?:政府案?|首相|総理)(?:の|が(?:出|提出)した))+(?=.{2})/;
 /** 前置き（BEFORE_NAME）を除いた名前の案件。前置きが言うもの（否決・廃案なら、審議が止まったもの。政府なら、内閣が出したもの）だけから */
 function pickBare(body: string, ctx: ChatContext): Matter | null {
   const said = BEFORE_NAME.exec(body)?.[0];
@@ -1162,9 +1252,13 @@ function programAnswer(ps: readonly Program[], ctx: ChatContext, q: string): Cha
   };
 }
 
-/** 打ちまちがい（「法安」）と、年度の言い方（「来年度の予算案」→「令和9年度予算」。画面の日の年度から数える：asks.ts の yearsSaid）を、データのことばに */
+/**
+ * 打ちまちがい（「法安」）・院や出し手の略した言い方（「参院議員が出した」「衆法の」「閣法の」。かぎかっこの題の中は、そのまま）・年度の言い方
+ * （「来年度の予算案」→「令和9年度予算」。画面の日の年度から数える：asks.ts の yearsSaid）を、データのことばに
+ */
 const usualWords = (q: string, { today }: ChatContext): string =>
   q
+    .replace(/「[^」]*」|([衆参])院(?!選)|(?<!内)([衆参閣])法の/g, (all, house?: string, law?: string) => (house ? `${house}議院` : !law ? all : law === '閣' ? '内閣提出の' : `${law}議院議員提出の`))
     .replace(/(法律?)安(?=[はがをのも、]|$)/g, '$1案')
     .replace(/((?:再来|来|今|本)年度?)の?((?:第[\d一二三四]次)?(?:補正)?予算)案?(?=[はがをのも、]|$)/g, (all, y: string, b: string) => {
       const [said] = yearsSaid(y, today);
@@ -1250,11 +1344,11 @@ function openMatter(m: Matter, ctx: ChatContext): ReplyAction {
 
 export function watchAnswer(typed: string, ctx: ChatContext): ChatReply | null {
   const { model, state, today } = ctx;
-  const q = usualWords(typed, ctx);
+  const q = askedPart(usualWords(typed, ctx));
   const tell = /教えて|知らせて|しらせて|通知/.test(q);
   const add = /(足し|追加し|入れ)(て|たい)/.test(q);
   const set = WHEN_SET.test(q) && tell;
-  const follow = /ウォッチ(して(?![いる])|したい)/.test(q) || (/ウォッチ(に|へ)/.test(q) && add);
+  const follow = /ウォッチ(して(?![いる]|ま[すせ])|したい)/.test(q) || (/ウォッチ(に|へ)/.test(q) && add);
   const stand = (WHEN_NEW.test(q) && tell) || /待ち受け(て(?![いる])|たい)/.test(q) || (/待ち受け(に|へ)/.test(q) && add);
 
   // 外す頼み：ここからは外せないので、外す場所を言う（「デジタル化補助金のウォッチをやめて」に、制度の説明で答えない）
@@ -1294,7 +1388,7 @@ export function watchAnswer(typed: string, ctx: ChatContext): ChatReply | null {
     const saved = late ? laterWatched(q, ctx) : null;
     if (saved && late) return laterAnswer(saved, late);
     // 「来年度の予算が決まったら教えて」：その年度の予算の案件。記録が無ければ、似た名前のものを足さず、そう言う
-    const said = /「/.test(typed) ? null : budgetSaid(standPhrase(typed), today);
+    const said = /「/.test(typed) ? null : budgetSaid(standPhrase(askedPart(typed)), today);
     const year = said?.year ? budgetMatter(said, ctx) : null;
     if (said?.year && (!year || year.none)) {
       if (late) return budgetLater(late);
@@ -1404,7 +1498,7 @@ export function watchAnswer(typed: string, ctx: ChatContext): ChatReply | null {
     return { text: standHelp(ctx), action: { label: 'ウォッチを開く', run: { kind: 'watch', target: 'w-stand' } } };
   }
   const sum = summaryOf(ctx);
-  if (/ウォッチ|待ち受け/.test(q) && /何を|なにを|どれ|一覧|ている|てる|中の|いくつ|何件/.test(q)) {
+  if (/ウォッチ|待ち受け/.test(q) && /何を|なにを|どれ|一覧|てい?(?:る|ます)|中の|いくつ|何件/.test(q)) {
     const part = (h: string, rows: string[]): string[] => (rows.length ? [h, ...rows] : []);
     const n = sum.changes.length;
     // 案件のファイルを待っている・読めなかったときは、保存してある題で数えて並べる（中身が無いので段階は言わない。0件とも言わない）

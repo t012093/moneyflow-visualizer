@@ -8,7 +8,7 @@ import { appData, matter, update } from '../test/fixtures.ts';
 import { data as realData, today as realDay } from '../test/realData.ts';
 import type { AppData } from '../data/load.ts';
 import type { Matter } from '../types.ts';
-import { billAsk, billTopic } from './bills.ts';
+import { billAsk, billTopic, lawOnly } from './bills.ts';
 import { localAnswer } from './local.ts';
 import { screenLabel } from './screen.ts';
 import type { ChatReply } from './types.ts';
@@ -234,6 +234,9 @@ describe('話題や名前を言った法案', () => {
     const real = asker(realData, realDay);
     expect(real('公選法の改正は？')).toEqual(real('公職選挙法の改正は？'));
     expect(real('警職法の改正は？')).toEqual(real('警察官職務執行法の改正は？'));
+    // 制度の名前の法律は、略した名前ではない（「児童手当法」は、題にある「児童扶養手当法」のことではない）
+    expect(realData.matters.items.some(m => m.title.startsWith('児童扶養手当法'))).toBe(true);
+    expect(real('児童手当法の改正は？').text).toMatch(/^名前に「児童手当法」が入った法案と法律は、このサイトの記録/);
     const own = [
       bill('kaku-1', '個人情報の保護に関する法律の一部を改正する法律案', '衆議院で審議中', { events: [{ date: '2026-12-08', at: 0, text: '提出' }] }),
       bill('kaku-2', '民間資金等の活用に関する法律の一部を改正する法律案', '衆議院で審議中', { events: [{ date: '2026-12-08', at: 0, text: '提出' }] })
@@ -241,6 +244,19 @@ describe('話題や名前を言った法案', () => {
     const few = asker(appData({ matters: { generatedAt: '2026-12-16T19:30:00.000Z', items: own.map(b => b.m) }, updates: { generatedAt: '2026-12-16T19:30:00.000Z', items: own.map(b => b.u) } }), DAY);
     expect(few('個人情報保護法の改正は？').text).toMatch(/^「個人情報の保護に関する法律の一部を改正する法律案」は、いま「/);
     expect(few('民法の改正は？').text).toMatch(/^名前に「民法」が入った法案と法律は、このサイトの記録/);
+  });
+
+  it('法律の名前だけでも、その法案か法律が記録にあれば答える。無ければ、ほかの答え（制度・予算・さがすボタン）のまま', () => {
+    const real = asker(realData, realDay);
+    for (const q of ['国籍法は？', '国籍法', '国籍法について教えて', '国籍法って？']) expect(real(q), q).toEqual(real('国籍法の改正は？'));
+    for (const q of ['公職選挙法', '公選法', '公選法は？']) expect(real(q), q).toEqual(real('公職選挙法の改正は？'));
+    expect(real('警職法は？')).toEqual(real('警察官職務執行法の改正は？'));
+    expect(real('児童手当法は？').text).toMatch(/^児童手当は、/);
+    expect(real('生活保護法は？').text).toMatch(/^生活保護は、/);
+    expect(real('消費税法は？').text).toMatch(/^消費税は26\.7兆円/);
+    for (const q of ['民法は？', '憲法']) expect(real(q).text, q).not.toContain('にはありません');
+    for (const q of ['補助金の申請方法は？', '司法', '方法は？', '国籍法はいつできた']) expect(lawOnly(q), q).toBeNull();
+    expect(['国籍法のことを教えてください', '民法'].map(lawOnly)).toEqual(['国籍法', '民法']);
   });
 
   it('実際のデータで：分野の法案は、その分野の法律と法案だけ（府省の発表を並べない）。分野の法律は、これまでどおり成立した法律の並び', () => {

@@ -6,7 +6,7 @@ import { anyMatch, excerptOf, hasAllWords, hasTerm, makeDoc, markQuery, officeSa
 import { BONUS, W, type Corpus, type FieldSpec, type SearchKind } from './types.ts';
 import { rowsMaxYen } from './view.ts';
 import type { RsIndexFile } from '../../types.ts';
-import { holdsWord, otherSpellings, wordAt } from '../../../../shared/spellings.ts';
+import { fullNames, holdsWord, otherSpellings, wordAt } from '../../../../shared/spellings.ts';
 import { foldText } from '../text.ts';
 
 const FIELDS: readonly FieldSpec[] = [
@@ -645,6 +645,8 @@ describe('同じことばの、ほかの書き方（yukue/shared/spellings.ts）
     expect(otherSpellings('子供手当').sort()).toEqual(['こども手当', '子ども手当'].sort());
     expect(otherSpellings('児童手当て')).toEqual(['児童手当']);
     expect(otherSpellings('もの補助')).toEqual(['ものづくり補助金']);
+    expect(otherSpellings('公選法')).toEqual(['公職選挙法']);
+    expect(['もの補助と公選法の改正', 'もの補助金', '道交法'].map(fullNames)).toEqual(['ものづくり補助金と公職選挙法の改正', 'もの補助金', '道路交通法']);
     expect(otherSpellings('高校の無償化')).toEqual(['高校無償化']);
     expect(otherSpellings('子どもの手当て')).toEqual(expect.arrayContaining(['子どもの手当', '子ども手当', 'こども手当', '子供手当']));
     for (const w of ['it導入の補助金', '大学の授業料の減免']) expect(otherSpellings(w), w).toContain(w.replaceAll('の', ''));

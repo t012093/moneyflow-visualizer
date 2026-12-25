@@ -309,6 +309,133 @@ describe('AIに聞く：ウォッチの聞き方', () => {
     expect(store.getState().watch.conds).toEqual([]);
   });
 
+  it('いま見ているもののことを、どう言っても、開いている案件。何も開いていなければ、どの案件か分からないと言う。「もう片方」は、どれのことか決めない', () => {
+    const SHOWN = ['いま見てる法案をウォッチして', 'いま開いているものをウォッチして', 'いま見ているページをウォッチして', '表示中の法案をウォッチして', 'こっちもウォッチして', 'こちらもウォッチしてください', '次はこれをウォッチして', 'それをお願い、ウォッチして', 'それと同じ法案をウォッチして'];
+    for (const q of SHOWN) {
+      const { ask, store } = setup();
+      expect(ask(q).text, q).toMatch(/^どの案件のことか、分かりませんでした。/);
+      expect([store.getState().watch.matters, store.getState().watch.conds], q).toEqual([[], []]);
+      store.openUpdate('curated:hosei2');
+      ask(q);
+      expect(store.getState().watch.matters.map(m => m.id), q).toEqual([hosei.id]);
+    }
+    for (const q of ['もう片方もウォッチして', 'もう一方の法案をウォッチして', 'もう1つのほうをウォッチして']) {
+      const { ask, store } = setup();
+      store.openUpdate('curated:hosei2');
+      expect(ask(q).text, q).toMatch(/^どの案件のことか、分かりませんでした。/);
+      expect([store.getState().watch.matters, store.getState().watch.conds], q).toEqual([[], []]);
+    }
+  });
+
+  describe('名前のまわりのことばを、名前と読まない', () => {
+    const bill = (id: string, title: string, by = '参議院議員提出の法案') => matter({ id, title, origin: 'bill', type: 'law', steps: LAW, cur: 2, summary: `${by}です。`, events: [{ date: '2026-11-20', at: 2, text: '提出' }] });
+    const nation = bill('gian:san-222-12', '国籍法の一部を改正する法律案');
+    const tax = bill('gian:shu-222-1', '消費税の税率を引き下げる法律案', '衆議院議員提出の法案');
+    // 出し手やいつのことばの字（「内閣」「国会」「12月4日」）が題にある、関係の無い発表
+    const near = [
+      update({ id: 'kakugi:1', date: '2026-11-30', type: 'system', title: '第221回国会の衆議院及び参議院において採択された請願の処理について' }),
+      update({ id: 'pubcomment:1', date: '2026-11-29', type: 'system', title: '児童手当システムに関して内閣総理大臣が定める機能要件の標準の一部を改正する告示（案）に関する御意見の募集について' }),
+      update({ id: 'mof:2', date: '2026-11-28', type: 'news', title: '12月4日に開く検討会のお知らせ' }),
+      update({ id: 'mlit:1', date: '2026-11-27', type: 'system', title: '下水道法等の一部を改正する法律の施行期日を定める政令', ministry: '国土交通省', stage: { steps: ['検討', '意見募集', '決定', '開始'], index: 2, label: '政令を決定' } })
+    ];
+    const watched = (q: string): string[] => {
+      const { ask, store } = setup([hosei, nation, tax], near);
+      ask(q);
+      return store.getState().watch.matters.map(m => m.id);
+    };
+
+    it('名前の前の、つなぎのことばと、いつ・どこで知ったか', () => {
+      for (const w of ['えっと、', 'あの、', 'すみません、', 'それから、', 'あと', '次は', '今度は、', 'ニュースで見た、', 'さっき見た', 'この前の', '先月', '今の国会に', '第222回国会に', '12月4日に', '令和8年12月に']) {
+        expect(watched(`${w}国籍法の改正案をウォッチして`), w).toEqual([nation.id]);
+      }
+      const { ask } = setup([hosei, nation, tax], near);
+      expect(ask('ニュースで見た国籍法の改正案は、その後どうなった？').text).toContain('「国籍法の一部を改正する法律案」は、いま「国会審議」の段階です。');
+    });
+
+    it('頼みの前の、別の案件のこと（もうウォッチしている・否決された・それではなく・それとは別に）', () => {
+      for (const w of [
+        '第2次補正予算はもうウォッチしているので、',
+        '第2次補正予算はウォッチしましたが、',
+        '第2次補正予算はもう見ました。',
+        '第2次補正予算ではなく、',
+        '第2次補正予算じゃなくて、',
+        '第2次補正予算とは別に、',
+        '第2次補正予算のほかに、',
+        '第2次補正予算に加えて、',
+        '第2次補正予算はやめて、',
+        '第2次補正予算は不要、',
+        '第2次補正予算はいらない、',
+        '第2次補正予算より、',
+        '第2次補正予算をウォッチしてるけど、',
+        '消費税の引き下げ法案は否決されたので、',
+        '消費税の引き下げ法案はもういいので、'
+      ]) {
+        expect(watched(`${w}国籍法の改正案をウォッチして`), w).toEqual([nation.id]);
+        expect(watched(`${w}国籍法の改正案もウォッチして`), w).toEqual([nation.id]);
+      }
+      // はじめに言ったものの、次の回・その後の頼みなら、はじめに言ったもの
+      const { ask, store } = setup([hosei, nation, tax], near);
+      expect(ask('消費税の引き下げ法案は否決されたけど、また出たら教えて').text.split('\n')[0]).toBe('待ち受けに足しました：「消費税の引き下げ法案」');
+      expect(ask('省エネの補助金は締め切られたけど、次の公募が始まったら教えて').text.split('\n')[0]).toBe('待ち受けに足しました：「省エネの補助金」');
+      expect(store.getState().watch.matters).toEqual([]);
+      expect(watched('国籍法の改正案はまだ成立していないので、成立したら教えて')).toEqual([nation.id]);
+      expect(watched('国籍法の改正案が気になるので、ウォッチして')).toEqual([nation.id]);
+    });
+
+    it('名前の前の出し手：その出し手の法案が無ければ、出し手のことばを除いた名前でさがす。似ているだけの、ちがう出し手の法案は足さない', () => {
+      for (const w of ['内閣が出した', '政府が決めた', '衆議院議員が提出した', '内閣が閣議決定した']) expect(watched(`${w}国籍法の改正案をウォッチして`), w).toEqual([nation.id]);
+      for (const w of ['内閣が決めた', '政府が出した', '国土交通省が決めた', '国交省が発表した', '国土交通省の']) expect(watched(`${w}下水道法の施行期日の政令をウォッチして`), w).toEqual(['mlit:1']);
+      for (const q of ['参議院議員が出した消費税ゼロの法案をウォッチして', '内閣が決めたことをウォッチして', '政府が出した法案が成立したら教えて', '内閣が出した法律の施行日が決まったら教えて']) expect(watched(q), q).toEqual([]);
+    });
+
+    it('略した出し手と院（「参院議員が出した」「衆法の」「閣法の」「衆院を通過した」）も、名前とは読まない', () => {
+      for (const w of ['参院議員が出した', '参法の', '参院議員提出の', '参院で審議中の', '参議院に送られた', '衆院を通過した', '衆議院を通った', '国会に提出された', '閣法の']) {
+        expect(watched(`${w}国籍法の改正案をウォッチして`), w).toEqual([nation.id]);
+      }
+      for (const w of ['衆法の', '衆院議員が出した', '衆院で審議中の']) expect(watched(`${w}消費税の引き下げ法案をウォッチして`), w).toEqual([tax.id]);
+      // かぎかっこの題の中は、そのまま読む
+      const { ask } = setup([hosei, nation, tax], near);
+      expect(ask('「参院議員提出の法案」をウォッチして').text.split('\n')[0]).toBe('待ち受けに足しました：「「参院議員提出の法案」」');
+    });
+
+    it('同じだけ似ている案件が2つ以上あれば、はじめの1つに決めず、並べて聞き直す。開いているもの・もうウォッチしているものがあれば、それ', () => {
+      const other = update({ id: 'mlit:2', date: '2026-11-27', type: 'system', title: '下水道法等の一部を改正する法律の施行に伴う関係政令の整備等に関する政令', ministry: '国土交通省', stage: { steps: ['検討', '意見募集', '決定', '開始'], index: 2, label: '政令を決定' } });
+      const { ask, store } = setup([hosei, nation, tax], [...near, other]);
+      const a = ask('下水道法の政令をウォッチして');
+      expect(a.text.split('\n')).toEqual([
+        '「下水道法の政令」に似た名前の案件が、2件あります。どれのことか決められないので、ウォッチには足していません。',
+        '・「下水道法等の一部を改正する法律の施行期日を定める政令」（政令を決定）',
+        '・「下水道法等の一部を改正する法律の施行に伴う関係政令の整備等に関する政令」（政令を決定）',
+        '案件の名前を、もう少し長く入れて、もう一度聞いてください。まだ出ていないものを待つなら、「下水道法の政令が出たら教えて」と聞いてください。'
+      ]);
+      expect([a.effects, a.action, store.getState().watch.matters]).toEqual([undefined, undefined, []]);
+      // 長く言えば決まる
+      ask('下水道法の施行期日の政令をウォッチして');
+      expect(store.getState().watch.matters.map(m => m.id)).toEqual(['mlit:1']);
+      // もうウォッチしているほうがあれば、それ。開いているほうがあれば、それ
+      expect(ask('下水道法の政令をウォッチして').text).toMatch(/^「下水道法等の一部を改正する法律の施行期日を定める政令」は、すでにウォッチしています。/);
+      const open = setup([hosei, nation, tax], [...near, other]);
+      open.store.openUpdate('mlit:2');
+      open.ask('下水道法の政令をウォッチして');
+      expect(open.store.getState().watch.matters.map(m => m.id)).toEqual(['mlit:2']);
+    });
+
+    it('国の予算は、いちばん新しい回に決める。案件の一覧のものなら、府省の発表とはくらべない', () => {
+      const first = matter({ id: 'm:hosei1', title: '令和8年度 補正予算（第1号）', type: 'budget', events: [{ date: '2026-11-10', at: 5, text: '執行' }] });
+      const about = update({ id: 'mof:3', date: '2026-11-27', type: 'news', title: '消費税の税率の引下げに関する政令', stage: { steps: ['検討', '意見募集', '決定', '開始'], index: 2, label: '政令を決定' } });
+      for (const [q, id] of [['補正予算をウォッチして', hosei.id], ['消費税をウォッチして', tax.id]] as const) {
+        const { ask, store } = setup([hosei, first, nation, tax], [...near, about]);
+        ask(q);
+        expect(store.getState().watch.matters.map(m => m.id), q).toEqual([id]);
+      }
+    });
+
+    it('どの改正の題にもある「一部を改正する」だけ・「制度の見直し」「国土交通省の政令」だけでは、どの案件とも決めない', () => {
+      for (const q of ['一部を改正する法律案をウォッチして', '特許法の一部を改正する法律案をウォッチして', '制度の見直しが決まったら教えて', '国土交通省の政令をウォッチして', '国土交通省の動きをウォッチして']) expect(watched(q), q).toEqual([]);
+      expect(watched('国籍法の一部を改正する法律案をウォッチして')).toEqual([nation.id]);
+    });
+  });
+
   it('外す頼み：ここでは外せないことと、外す場所を言う', () => {
     const { ask, store } = setup();
     ask('商法の法案をウォッチして');
@@ -912,15 +1039,20 @@ describe('AIに聞く：ウォッチの聞き方', () => {
         '衆議院議員提出のもの以外の消費税の引き下げ法案をウォッチして',
         '衆議院議員提出の消費税の引き下げ法案じゃないほうをウォッチして',
         '衆議院議員提出の消費税の引き下げ法案の対案をウォッチして',
-        '衆議院議員提出の消費税の引き下げ法案は不要です。商法の改正案をウォッチして',
-        '衆議院議員提出の消費税の引き下げ法案をウォッチしたいのではなく、商法の改正案をウォッチして',
-        '衆議院議員提出の消費税の引き下げ法案をウォッチに入れたいわけじゃなくて、商法の改正案をウォッチして',
-        '衆議院議員提出のと参議院議員提出の消費税の引き下げ法案をウォッチして',
-        // 法案でない案件（補正予算）は、「内閣提出の」を除いて当てはめない
-        '内閣提出の第2次補正予算案をウォッチして'
+        '衆議院議員提出のと参議院議員提出の消費税の引き下げ法案をウォッチして'
       ]) {
         expect(added(q, ctx()), q).toBeNull();
       }
+      // 別の案件のことを言い終えていれば、頼んでいるほう
+      for (const q of [
+        '衆議院議員提出の消費税の引き下げ法案は不要です。商法の改正案をウォッチして',
+        '衆議院議員提出の消費税の引き下げ法案をウォッチしたいのではなく、商法の改正案をウォッチして',
+        '衆議院議員提出の消費税の引き下げ法案をウォッチに入れたいわけじゃなくて、商法の改正案をウォッチして'
+      ]) {
+        expect(added(q, ctx()), q).toBe('gian:kaku-222-21');
+      }
+      // 法案でない案件（補正予算）は、出し手のことばを除いた名前でさがす
+      expect(added('内閣提出の第2次補正予算案をウォッチして', ctx())).toBe(hosei.id);
       expect(watchAnswer('参議院議員提出の消費税の引き下げ法案は、その後どうなった？', ctx())).toBeNull();
       expect(watchAnswer('衆議院議員提出ではなく、参議院議員提出の消費税の引き下げ法案は、その後どうなった？', ctx())).toBeNull();
     });
@@ -960,9 +1092,9 @@ describe('AIに聞く：ウォッチの聞き方', () => {
       }
       expect(added('内閣が提出した負担軽減の法案をウォッチして', ctx())).toBe(tax.id);
       for (const q of ['参議院議員提出の一部を改正する法律案をウォッチして', '参議院議員提出の法律の一部を改正する法律案をウォッチして']) expect(added(q, ctx()), q).toBeNull();
-      // 「法案」と言わなければ、法案でない案件（計画の見直し）のことかもしれないので、法案とは決めない
+      // 「法案」と言わなければ、法案とは決めない（計画の見直しは、法案でない案件）
       expect(added('内閣が決めたエネルギーの法案をウォッチして', ctx())).toBe(energy.id);
-      expect(added('内閣が決めたエネルギーの見直しをウォッチして', ctx())).toBeNull();
+      expect(added('内閣が決めたエネルギーの見直しをウォッチして', ctx())).toBe(plan.id);
     });
 
     it('案件のファイルを待っている・読めなかったときは、出し手のことばを除いた名前ではさがさない（動き1件だけの代わりで答えない）', () => {
